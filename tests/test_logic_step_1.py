@@ -29,13 +29,13 @@ def create_mock_buildings_table(conn: duckdb.DuckDBPyConnection) -> str:
     [GLOBAL-DOC-1] Generates a dummy table simulating Overture Maps Building schema.
     """
     table_name = "mock_buildings"
+    # [REG-BLD-SCH-01] Mock creation matching actual Overture downloaded Parquet schema
     conn.execute(f"""
         CREATE OR REPLACE TEMP TABLE {table_name} AS SELECT
             'bld_1' AS id,
             ST_GeomFromText('POLYGON((4.35 50.80, 4.35 50.801, 4.351 50.801, 4.351 50.80, 4.35 50.80))') AS geometry,
             {{'xmin': 4.35, 'ymin': 50.80, 'xmax': 4.351, 'ymax': 50.801}} AS bbox,
             1 AS version,
-            0.85 AS confidence,
             'commercial' AS "class",
             'shop' AS subtype,
             15.5 AS height,
@@ -129,15 +129,12 @@ def create_mock_transportation_table(conn: duckdb.DuckDBPyConnection) -> str:
             ST_GeomFromText('LINESTRING(4.35 50.80, 4.36 50.81)') AS geometry,
             {{'xmin': 4.35, 'ymin': 50.80, 'xmax': 4.36, 'ymax': 50.81}} AS bbox,
             1 AS version,
-            0.90 AS confidence,
             'primary' AS "class",
             'road' AS subclass,
             [] AS connectors,
             [] AS routes,
             [] AS access_restrictions,
-            0 AS level,
-            'paved' AS surface,
-            [] AS flags,
+            'paved' AS road_surface,
             {{'primary': 'Main Street', 'common': map(['en'], ['Main Street']), 'rules': []}} AS names,
             [] AS sources
     """)

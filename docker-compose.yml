@@ -1,28 +1,33 @@
+# docker-compose.yml
 services:
   geo-etl:
     build:
       context: .
       dockerfile: Dockerfile
-    
     container_name: geo-etl
-    tty: true        # Keep TTY open for interactive terminal
-    stdin_open: true # Keep STDIN open
-    
-    # Mount the current directory to /app for Hot Reloading
-    # The 'data/' folder will be automatically included in this mapping
+    tty: true        # Garde le terminal interactif ouvert
+    stdin_open: true 
     volumes:
       - ./:/app
-    
     ports:
-      # Expose port for local web server (Kepler.gl visualization)
-      # Run 'python -m http.server 8000' inside the container
       - "8000:8000"
-    
     environment:
       - PYTHONUNBUFFERED=1
-      # Ensure Python finds local packages ('core', 'steps', etc.) at the root level
       - PYTHONPATH=/app
-    
-    # Keep the container alive in the background
-    # Access it using: docker exec -it geo-etl-dev bash
+    # Maintient le conteneur ETL en vie en arrière-plan
     command: tail -f /dev/null
+
+  geo-viewer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: geo-viewer
+    volumes:
+      - ./:/app
+    ports:
+      - "8501:8501"
+    environment:
+      - PYTHONUNBUFFERED=1
+      - PYTHONPATH=/app
+    # Lance automatiquement le tableau de bord Streamlit
+    command: streamlit run tools/viewer.py --server.port=8501 --server.address=0.0.0.0

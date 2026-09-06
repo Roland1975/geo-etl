@@ -14,13 +14,15 @@ docker-compose up -d --build
 
 # Vérification de l'environnement
 docker exec -it geo-etl ls -l
+docker exec -it geo-viewer ls -l
 
 # Entrer dans le container
 docker exec -it geo-etl bash
 
-# Kepler
-python -m http.server 8000
-http://localhost:8000/carte_kepler.html
+# viewer
+http://localhost:8501
+
+
 
 🧪 Tests Unitaires (Pytest)
 

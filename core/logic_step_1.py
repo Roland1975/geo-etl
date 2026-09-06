@@ -28,10 +28,8 @@ class Step1Processor:
             FROM {source_expression}
             WHERE bbox.xmin >= {min_lon} AND bbox.ymin >= {min_lat}
               AND bbox.xmax <= {max_lon} AND bbox.ymax <= {max_lat}
-              AND confidence >= {confidence_threshold}
               {category_predicate}
         ),
-        -- STREAMING_CHUNK:Executing spatial topologies for buildings...
         reprojected_geom AS (
             SELECT id, theme, type, version,
                 ST_Multi(ST_MakeValid(ST_Transform(geometry, 'EPSG:4326', 'EPSG:3812'))) AS base_geom,
@@ -56,6 +54,7 @@ class Step1Processor:
         """
         self.conn.execute(f"CREATE TABLE {output_table_name} AS {sql_query}")
 
+
     def process_transportation(self, source_expression: str, output_table_name: str, categories_filter: list[str] | None = None, confidence_threshold: float = 0.70) -> None:
         min_lon, min_lat, max_lon, max_lat = self.toi_bbox
         category_predicate = self._build_category_predicate(categories_filter, '"class"')
@@ -66,10 +65,8 @@ class Step1Processor:
             FROM {source_expression}
             WHERE bbox.xmin >= {min_lon} AND bbox.ymin >= {min_lat}
               AND bbox.xmax <= {max_lon} AND bbox.ymax <= {max_lat}
-              AND confidence >= {confidence_threshold}
               {category_predicate}
         ),
-        -- STREAMING_CHUNK:Executing spatial topologies for transportation...
         reprojected_geom AS (
             SELECT id, theme, type, version,
                 ST_Multi(ST_MakeValid(ST_Transform(geometry, 'EPSG:4326', 'EPSG:3812'))) AS base_geom,
@@ -84,9 +81,9 @@ class Step1Processor:
         ),
         final_schema AS (
             SELECT id, geom AS geometry, theme, type, version,
-                {{ 'subtype': subtype, 'class': "class", 'subclass': subclass, 'connectors': connectors,
-                   'routes': routes, 'access_restrictions': access_restrictions, 'level': level,
-                   'surface': surface, 'flags': flags, 'names': names, 'sources': sources }} AS misc
+                {{ 'class': "class", 'subclass': subclass, 'connectors': connectors,
+                   'routes': routes, 'access_restrictions': access_restrictions,
+                   'road_surface': road_surface, 'names': names, 'sources': sources }} AS misc
             FROM simplified_geom
         )
         SELECT * FROM final_schema;
@@ -107,7 +104,6 @@ class Step1Processor:
               AND confidence >= {confidence_threshold}
               {category_predicate}
         ),
-        -- STREAMING_CHUNK:Executing spatial topologies for places...
         final_schema AS (
             SELECT id,
                 ST_Multi(ST_MakeValid(ST_Transform(geometry, 'EPSG:4326', 'EPSG:3812'))) AS geometry,
