@@ -1,0 +1,22 @@
+#pip install -r requirements.txt
+
+
+#Core Packages
+duckdb>=1.0.0
+pydantic>=2.0.0
+xxhash>=3.0.0
+psutil>=5.9.0
+
+# UI Tools
+pandas==2.2.2
+pyarrow==17.0.0
+geopandas>=0.14.0
+keplergl>=0.3.2
+
+#Testing (Colors & Details)
+pytest>=8.0.0
+pytest-sugar>=1.0.0
+
+#Geospatial & Data Source Extensions
+h3>=3.7.0
+overturemaps>=0.1.0

@@ -1,0 +1,28 @@
+services:
+  geo-etl:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    
+    container_name: geo-etl
+    tty: true        # Keep TTY open for interactive terminal
+    stdin_open: true # Keep STDIN open
+    
+    # Mount the current directory to /app for Hot Reloading
+    # The 'data/' folder will be automatically included in this mapping
+    volumes:
+      - ./:/app
+    
+    ports:
+      # Expose port for local web server (Kepler.gl visualization)
+      # Run 'python -m http.server 8000' inside the container
+      - "8000:8000"
+    
+    environment:
+      - PYTHONUNBUFFERED=1
+      # Ensure Python finds local packages ('core', 'steps', etc.) at the root level
+      - PYTHONPATH=/app
+    
+    # Keep the container alive in the background
+    # Access it using: docker exec -it geo-etl-dev bash
+    command: tail -f /dev/null
