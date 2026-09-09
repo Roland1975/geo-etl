@@ -1,46 +1,46 @@
-# Désactive les suggestions CLI Docker sous Windows (optionnel)
-```bash
+# Disable Docker CLI hints on Windows (optional)
+```powershell
 $env:DOCKER_CLI_HINTS="false"
 ```
 
-```
+```powershell
 cd C:\Users\rolan\Downloads\geo_etl\py\
 ```
 
-# Arrêter l'environnement s'il est déjà en cours
+# Stop the environment if it is already running
 ```bash
 docker-compose down
 ```
 
-# Construire et démarrer le conteneur en arrière-plan
+# Build and start the container in the background
 ```bash
 docker-compose -p geo_etl up -d
 ```
 
-# Vérification de l'environnement
+# Environment Check
 ```bash
 docker exec -it geo-etl ls -l
 ```
 
-# Entrer dans le container
+# Enter the container
 ```bash
 docker exec -it geo-etl bash
 ```
 
-# docu md & html
+# MD & HTML documentation
 ```bash
 docker exec -it geo-etl python tools/generate_md_dict.py
 ```
 
-# Tests Unitaires (Pytest)
-Lancer tous les tests :
+# Unit Tests (Pytest)
+Run all tests:
 ```bash
 docker exec -it geo-etl pytest tests/ -v
 ```
 
-# Exécution de l'ETL (Orchestrateur)
+# ETL Execution (Orchestrator)
 
-Pour lancer le pipeline complet, exécutez le script principal. L'orchestrateur lira la configuration depuis config/config.toml et générera un nouveau Run isolé et horodaté dans le dossier data/runs/.
+To launch the complete pipeline, run the main script. The orchestrator will read the configuration from config/settings.ini and generate a new isolated, timestamped Run in the data/runs/ folder.
 
 ```bash
 docker exec -it geo-etl python main.py
@@ -51,15 +51,15 @@ Overture
 docker exec -it geo-etl python tools/download_overture.py
 ```
 
-# Analyse des Données (DuckDB CLI)
+# Data Analysis (DuckDB CLI)
 
-Vous pouvez interagir directement avec les fichiers .parquet générés à chaque étape en utilisant le client CLI DuckDB intégré au conteneur.
+You can interact directly with the .parquet files generated at each step using the integrated DuckDB CLI client within the container.
 
-Ouvrir l'interface DuckDB :
+Open the DuckDB interface:
 ```bash
 docker exec -it geo-etl duckdb
 ```
-Exemples de requêtes utiles (dans l'invite DuckDB) :
+Useful query examples (inside the DuckDB prompt):
 
 ```sql
 SELECT *
@@ -70,17 +70,27 @@ FROM 'data/in/overture_parquet/places.parquet';
 SUMMARIZE SELECT * FROM 'data/in/overture_parquet/places.parquet';
 ```
 
-Quitter DuckDB :
+Exit DuckDB:
 ```bash
 .quit
 ```
 
-# Interaction avec l'IA (Gemini)
+# github
+git checkout main
+git add .
+git commit -m "XYZ"
+git push origin main
+# Create a tag locally
+git tag v0.11
+# Push that tag to Github
+git push origin v0.11
 
-1. Concaténation du Code Source
+# AI Interaction (Gemini)
 
-Pour transférer le code complet à Gemini lors d'une session d'audit, exécutez ce script PowerShell. Il parcourra l'arborescence (en excluant les dossiers de données) et fusionnera tous les fichiers .py, .toml, .html et .sql dans un fichier texte unique code_a_auditer.txt.
+1. Source Code Concatenation
 
-```bash
-Get-ChildItem -Recurse -File | Where-Object { $_.FullName -notmatch '[\\/]data[\\/]' -and $_.Extension -match "\.(py|toml|html|sql)$" } | ForEach-Object { "`n`n========================================`nFICHIER : $($_.FullName)`n========================================`n"; Get-Content $_.FullName } | Out-File -FilePath code_a_auditer.txt -Encoding utf8
+To transfer the complete code to Gemini during an audit session, execute this PowerShell script. It will parse the directory tree (excluding data folders) and merge all .py, .ini, .html, and .sql files into a single text file named code_a_auditer.txt.
+
+```powershell
+Get-ChildItem -Recurse -File | Where-Object { $_.FullName -notmatch '[\\/]data[\\/]' -and $_.Extension -match "\.(py\vert{}ini\vert{}html\vert{}sql)$" } | ForEach-Object { "`n`n========================================`nFILE : $($_.FullName)`n========================================`n"; Get-Content $_.FullName } | Out-File -FilePath code_a_auditer.txt -Encoding utf8
 ```

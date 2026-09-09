@@ -6,16 +6,15 @@ from core.logic_step_3 import Step3Processor
 
 @pytest.fixture
 def memory_db():
-    # [GLOBAL-ARC-1] Architecture: Base DuckDB In-Memory
     conn = duckdb.connect(':memory:')
     conn.execute("INSTALL spatial; LOAD spatial;")
     yield conn
     conn.close()
 
 def create_mock_filtered_master(conn: duckdb.DuckDBPyConnection) -> str:
-    # [GLOBAL-TST-01] TDD Architecture: Isolation In-Memory via SQL Mocks
     table_name = "mock_filtered_master"
     
+    # Let's generate a valid H3 index for Brussels
     lat, lng = 50.80, 4.35
     if hasattr(h3, 'latlng_to_cell'): h_str = h3.latlng_to_cell(lat, lng, 11)
     else: h_str = h3.geo_to_h3(lat, lng, 11)
@@ -29,16 +28,28 @@ def create_mock_filtered_master(conn: duckdb.DuckDBPyConnection) -> str:
     """)
     return table_name
 
-def test_process_clipping(memory_db):
+# --- ATOMIC TESTS ---
+
+def test_step3_intersection(memory_db):
+    """[REG-H3-CLIP-XX] Verifies that the spatial clipping generated valid row fragments."""
     processor = Step3Processor(memory_db)
     source_expression = create_mock_filtered_master(memory_db)
     
-    # [GLOBAL-ARC-10] Enforces strict MULTIPOINT contract internally post-clipping
     processor.process_clipping(source_expression, "out_clipped_res11", resolution=11, expected_geom_type="MULTIPOINT")
     
-    # [GLOBAL-TST-02] Encapsulated Verification Logic
-    # [REG-H3-SCH-02] Clipped Table Schema strict validation
-    assert processor.verify_schema_types("out_clipped_res11", {"clipped_geom": "GEOMETRY", "h3_index": "BIGINT", "id": "VARCHAR"})
-    # [REG-H3-CLIP-XX] Spatial clipping 1-N generated a valid intersection and preserved the index
-    assert processor.verify_row_count("out_clipped_res11", 1)
-    assert processor.verify_valid_h3_index("out_clipped_res11")
+    assert processor.verify_row_count("out_clipped_res11", 1), "Clipping did not generate any fragments."
+    assert processor.verify_valid_h3_index("out_clipped_res11"), "Generated fragment has an invalid H3 index."
+
+def test_step3_clipped_schema(memory_db):
+    """[REG-H3-SCH-02] Verifies the strict schema structure for the 1-N clipped tables."""
+    processor = Step3Processor(memory_db)
+    source_expression = create_mock_filtered_master(memory_db)
+    
+    processor.process_clipping(source_expression, "out_schema_res11", resolution=11, expected_geom_type="MULTIPOINT")
+    
+    expected_schema = {
+        "h3_index": "BIGINT",
+        "id": "VARCHAR",
+        "clipped_geom": "GEOMETRY"
+    }
+    assert processor.verify_schema_types("out_schema_res11", expected_schema)
