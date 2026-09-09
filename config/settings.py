@@ -1,51 +1,45 @@
 # config/settings.py
+import os
+import configparser
+import ast
 
-# [GLOBAL-CFG-1] [GLOBAL-CFG-2] Configuration file for the ETL Pipeline
-# Flat dictionary design with dot notation to avoid nested JSON-like structures
-CONFIG = {
-    # --- GLOBAL ---
-    "global.export_parquet": True,
-    "global.output_base_dir": "data/runs",
-    "global.filter_script_path": "core/filters.py",
-    # [GLOBAL-DEF-TOI] Dynamic Bounding Box & Name for Uccle, Brussels, Belgium (WGS84 EPSG:4326)
-    # "global.toi_name": "uccle_all",
-    # "global.toi": [4.3100, 50.7700, 4.4000, 50.8300],
-    # "global.toi_name": "uccle_center",
-    # "global.toi": [4.3400, 50.7900, 4.3700, 50.8100],
-    "global.toi_name": "uccle_churchill",
-    "global.toi": [4.3400, 50.8080, 4.3750, 50.8180],
+def load_config(ini_file_name="settings.ini") -> dict:
+    """
+    [GLOBAL-CFG-1] Dynamically loads the INI file and maps it to a flat dot-notation dictionary.
+    This guarantees 100% backward compatibility with the ETL pipeline without modifying main.py.
+    """
+    config_path = os.path.join(os.path.dirname(__file__), ini_file_name)
     
-    # --- STEP 0 (Raw Network Download) ---
-    # [GLOBAL-CFG-2] Granular activation for Step 0
-    "step_0.enabled": True,
-    # [REG-DL-01] Thematic inputs selection for download execution
-    "step_0.transportation": True,
-    "step_0.buildings": False,
-    "step_0.places": False,
-    
-    # --- STEP 1 (Spatial & Semantic Processing) ---
-    # [GLOBAL-CFG-2] Granular activation for Step 1
-    "step_1.enabled": True,
-    
-    # [REG-GEN-SRC-01] Data Routing Strategy
-    "step_1.load_step_0_current_run": True,
-    "step_1.in_fallback_dir": "data/in/step_0_stable",
-    
-    # [REG-GEN-SRC-01] Thematic inputs selection for processing
-    "step_1.transportation": True,
-    "step_1.buildings": False,
-    "step_1.places": False,
-    
-    # [REG-PLC-QUAL-01] Global confidence threshold to exclude doubtful features
-    "step_1.confidence": 0.70,
-    
-    # [REG-PLC-SEM-01] Strict In-Memory semantic filtering (Default: ["*"] for all)
-    "step_1.buildings_categories": ["*"],
-    "step_1.transportation_categories": ["*"],
-    "step_1.places_categories": [
-        "restaurant", "cafe", "bakery", "fast_food",
-        "supermarket", "convenience_store", "clothing_store",
-        "hospital", "pharmacy", "clinic", "dentist",
-        "bank", "hair_salon", "school"
-    ]
-}
+    if not os.path.exists(config_path):
+        raise FileNotFoundError(f"Missing configuration file: {config_path}")
+
+    parser = configparser.ConfigParser()
+    parser.read(config_path, encoding='utf-8')
+
+    config_dict = {}
+
+    for section in parser.sections():
+        for key, value in parser.items(section):
+            # Create the flat key, e.g., "step_1.enabled"
+            flat_key = f"{section}.{key}"
+            val_str = value.strip()
+            
+            # Type Inference (Booleans, Floats, Ints, Lists)
+            if val_str.lower() == 'true':
+                parsed_val = True
+            elif val_str.lower() == 'false':
+                parsed_val = False
+            else:
+                try:
+                    # Safely evaluates strings like "[8, 9, 10]" into Python lists or "5.0" to floats
+                    parsed_val = ast.literal_eval(val_str)
+                except (ValueError, SyntaxError):
+                    # If it's just a normal text string (like "data/runs")
+                    parsed_val = val_str
+            
+            config_dict[flat_key] = parsed_val
+
+    return config_dict
+
+# The pipeline simply imports this CONFIG object as before
+CONFIG = load_config()

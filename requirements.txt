@@ -21,11 +21,15 @@ overturemaps>=0.1.0
 
 
 #UI Tools & Visualization (Kepler + Streamlit)
-keplergl>=0.3.2
-streamlit>=1.32.0
-pydeck>=0.8.1b0
+#keplergl>=0.3.2
+#streamlit>=1.32.0
+#pydeck>=0.8.1b0
 
 
+# doc .md & .html dans tools/generate_md_dict.py
+pyyaml>=6.0.1
+jsonref>=1.1.0
+requests>=2.32.0
 
 
 #Testing (Colors & Details)

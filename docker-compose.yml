@@ -9,25 +9,8 @@ services:
     stdin_open: true 
     volumes:
       - ./:/app
-    ports:
-      - "8000:8000"
     environment:
       - PYTHONUNBUFFERED=1
       - PYTHONPATH=/app
     # Maintient le conteneur ETL en vie en arrière-plan
     command: tail -f /dev/null
-
-  geo-viewer:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: geo-viewer
-    volumes:
-      - ./:/app
-    ports:
-      - "8501:8501"
-    environment:
-      - PYTHONUNBUFFERED=1
-      - PYTHONPATH=/app
-    # Lance automatiquement le tableau de bord Streamlit
-    command: streamlit run tools/viewer.py --server.port=8501 --server.address=0.0.0.0

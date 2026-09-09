@@ -1,5 +1,4 @@
-# Dockerfile
-# Environnement unifié pour l'ETL (DuckDB/CLI) et le Viewer (Streamlit/GDAL)
+# Environnement pour l'ETL (DuckDB/CLI) et traitements géospatiaux
 
 FROM python:3.11-slim
 
@@ -31,14 +30,11 @@ RUN wget https://github.com/duckdb/duckdb/releases/download/v1.0.0/duckdb_cli-li
 
 WORKDIR /app
 
-# Copie et installation des dépendances Python unifiées
+# Copie et installation des dépendances Python
 COPY requirements.txt .
 RUN pip install --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
 COPY . .
-
-# Ports : 8000 pour tests web locaux (Kepler) / 8501 pour Streamlit
-EXPOSE 8000 8501
 
 CMD ["bash"]
