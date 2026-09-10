@@ -17,22 +17,24 @@ class Step4ValhallaProcessor:
     [OBJ-01] Answers complex spatial questions combining POI, Transport Mode, and Time.
     Handles dynamic reprojection CRS:3812 -> CRS:4326 -> CRS:3812.
     """
-    def __init__(self, conn: duckdb.DuckDBPyConnection, api_url: str = "http://localhost:8002"):
+    def __init__(self, conn: duckdb.DuckDBPyConnection, api_url: str = "http://localhost:8002", smoothing_profiles: dict = None):
         """
         [GLOBAL-DOC-2] Algorithmic workflow:
-        1. Bind the class instance to the provided DuckDB connection and routing API target.
+        1. Bind the class instance to the provided DuckDB connection, routing API target, and smoothing configurations.
         2. Force-load required geospatial extensions.
         3. Initialize thread-safe locking properties and memory variables for monitoring.
         4. Register the Python Arrow UDF into DuckDB.
         """
-        # 1. Bind the class instance to the provided DuckDB connection and routing API target.
+        # 1. Bind the class instance to the provided DuckDB connection, routing API target, and smoothing configurations.
         self.conn = conn
         self.api_url = api_url
+        # [REG-VAL-03] Assign dynamic smoothing dict mapping
+        self.smoothing_profiles = smoothing_profiles or {}
+        
         # 2. Force-load required geospatial extensions.
         self.conn.execute("INSTALL spatial; LOAD spatial;")
         
         # 3. Initialize thread-safe locking properties and memory variables for monitoring.
-        # [GLOBAL-ARC-18] Memory Tracking & [GLOBAL-ARC-19] Progress Tracking State
         self.total_calls = 0
         self.processed_calls = 0
         self.peak_memory_mb = 0.0
@@ -79,11 +81,11 @@ class Step4ValhallaProcessor:
         2. Unpack PyArrow column arrays into standard Python lists.
         3. Trigger thread-safe internal progress tracking natively using the batch size.
         4. Establish a persistent `requests.Session()` to reuse TCP sockets (`[GLOBAL-ARC-21]`).
-        5. Define a worker function (`fetch`) that builds the payload and executes the POST request.
+        5. Define a worker function (`fetch`) that dynamically extracts smoothing params and executes the POST request.
         6. Distribute the array workload across a ThreadPoolExecutor for HTTP Concurrency (`[GLOBAL-ARC-21]`).
         7. Evaluate thread outputs: raise trapped ValueErrors or return valid GeoJSON strings.
         8. Repackage the output list as a PyArrow Array and return it to DuckDB.
-        9. Register the UDF using `type="arrow"` and crucially `side_effects=True` to block optimizer duplicates.
+        9. Register the UDF using `type="arrow"`, `side_effects=True`, and `null_handling="special"`.
         """
         
         # 1. Define nested Python Arrow UDF to process data in blocks ([GLOBAL-ARC-20]).
@@ -105,16 +107,24 @@ class Step4ValhallaProcessor:
             # 4. Establish a persistent `requests.Session()` to reuse TCP sockets ([GLOBAL-ARC-21]).
             with requests.Session() as session:
                 
-                # 5. Define a worker function (`fetch`) that builds the payload and executes the POST request.
+                # 5. Define a worker function (`fetch`) that dynamically extracts smoothing params and executes the POST request.
                 def fetch(idx):
                     lon, lat, costing, contour = lons[idx], lats[idx], costings[idx], contours[idx]
                     if lon is None or lat is None: return None
+                    
+                    # [REG-VAL-03] Extract Dynamic Smoothing Parameters based on Matrix (Mode x Contour)
+                    mode_profile = self.smoothing_profiles.get(costing, {})
+                    contour_profile = mode_profile.get(contour, {})
+                    denoise_val = contour_profile.get("denoise", 0.1)     # Default safety fallback
+                    generalize_val = contour_profile.get("generalize", 10.0) # Default safety fallback
                     
                     payload = {
                         "locations": [{"lat": lat, "lon": lon}],
                         "costing": costing,
                         "contours": [{"time": contour}],
-                        "polygons": True
+                        "polygons": True,
+                        "denoise": denoise_val,
+                        "generalize": generalize_val
                     }
                     try:
                         response = session.post(f"{self.api_url}/isochrone", json=payload, timeout=30)
@@ -142,14 +152,15 @@ class Step4ValhallaProcessor:
             # 8. Repackage the output list as a PyArrow Array and return it to DuckDB.
             return pa.array(results, type=pa.string())
 
-        # 9. Register the UDF using `type="arrow"` and crucially `side_effects=True` to block optimizer duplicates.
+        # 9. Register the UDF using `type="arrow"`, `side_effects=True`, and `null_handling="special"`.
         self.conn.create_function(
             "valhalla_isochrone_geojson_udf", 
             _valhalla_isochrone_arrow_udf, 
             [float, float, str, int], 
             str,
             type="arrow",
-            side_effects=True  # [GLOBAL-ARC-16] Prevent optimizer double execution
+            side_effects=True,          # [GLOBAL-ARC-16] Prevent optimizer double execution
+            null_handling="special"     # [GLOBAL-ARC-14] Allow UDF to return NULL safely without crashing DuckDB
         )
 
     def enforce_strict_multipart_geometry(self, table_name: str, geom_col: str, expected_type: str) -> None:

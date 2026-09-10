@@ -16,7 +16,9 @@ def create_mock_places_for_valhalla(conn: duckdb.DuckDBPyConnection) -> str:
     1. Provide 2 distinct Points representing POIs stored strictly in Lambert 2008 format.
     2. Write and output mock table.
     """
+    # 1. Provide 2 distinct Points representing POIs stored strictly in Lambert 2008 format.
     table_name = "mock_places_valhalla"
+    # 2. Write and output mock table.
     conn.execute(f"""
         CREATE OR REPLACE TEMP TABLE {table_name} AS 
         SELECT 'plc_1' AS id, ST_Multi(ST_GeomFromText('POINT(148000 169000)')) AS geometry
@@ -33,7 +35,9 @@ def create_mock_blob_places_for_valhalla(conn: duckdb.DuckDBPyConnection) -> str
     1. Provide Point geometry strictly cast as raw WKB BLOB to test system hydration.
     2. Write and output mock table.
     """
+    # 1. Provide Point geometry strictly cast as raw WKB BLOB to test system hydration.
     table_name = "mock_blob_places_valhalla"
+    # 2. Write and output mock table.
     conn.execute(f"""
         CREATE OR REPLACE TEMP TABLE {table_name} AS 
         SELECT 'blob_1' AS id, ST_AsWKB(ST_Multi(ST_GeomFromText('POINT(148000 169000)'))) AS geometry
@@ -48,8 +52,10 @@ def mock_valhalla_valid_response(*args, **kwargs):
     1. Returns a MagicMock conforming to the standard Valhalla feature collection.
     2. Injects a simple Polygon structure imitating a routing contour map.
     """
+    # 1. Returns a MagicMock conforming to the standard Valhalla feature collection.
     mock_response = MagicMock()
     mock_response.raise_for_status.return_value = None
+    # 2. Injects a simple Polygon structure imitating a routing contour map.
     mock_response.json.return_value = {
         "type": "FeatureCollection",
         "features": [{"type": "Feature", "properties": {"contour": 5}, "geometry": {"type": "Polygon", "coordinates": [[[4.34, 50.80], [4.35, 50.80], [4.35, 50.81], [4.34, 50.81], [4.34, 50.80]]]}}]
@@ -63,6 +69,7 @@ def mock_valhalla_invalid_response(*args, **kwargs):
     [GLOBAL-DOC-2] Algorithmic workflow:
     1. Return a MagicMock stripping the necessary inner `coordinates` array to force a parsing failure.
     """
+    # 1. Return a MagicMock stripping the necessary inner `coordinates` array to force a parsing failure.
     mock_response = MagicMock()
     mock_response.raise_for_status.return_value = None
     mock_response.json.return_value = {
@@ -72,6 +79,30 @@ def mock_valhalla_invalid_response(*args, **kwargs):
     return mock_response
 
 # --- ATOMIC TESTS ---
+@patch('requests.Session.post')
+def test_dynamic_smoothing_profiles(mock_post, memory_db):
+    """
+    [GLOBAL-DOC-3] Test Documentation:
+    * Objective: Verify that the PyArrow HTTP worker correctly maps the configured `denoise` and `generalize` parameters based on the matrix (costing x contour).
+    * Test Data Rationale: Feeds an explicit mock dict assigning extreme generalization (500m) to a 15-minute auto routing.
+    * Tested Rules: [REG-VAL-03].
+    * Expected Outcome: The intercepted HTTP JSON payload must explicitly contain `denoise: 0.8` and `generalize: 500`.
+    * Example: An auto route at 15m gets highly simplified compared to a pedestrian route at 5m.
+    """
+    mock_post.side_effect = mock_valhalla_valid_response
+    mock_profiles = {"auto": {15: {"denoise": 0.8, "generalize": 500.0}}}
+    
+    processor = Step4ValhallaProcessor(memory_db, api_url="http://mock-valhalla", smoothing_profiles=mock_profiles)
+    source_table = create_mock_places_for_valhalla(memory_db)
+    
+    processor.process_isochrones(source_table, "out_smooth", "auto", [15])
+    
+    # Extract the payload passed to the last requests.Session.post call
+    call_args = mock_post.call_args[1]['json']
+    
+    assert call_args['denoise'] == 0.8, "[REG-VAL-03] Smoothing Profile Violation: The requested 'denoise' parameter was not properly injected into the payload."
+    assert call_args['generalize'] == 500.0, "[REG-VAL-03] Smoothing Profile Violation: The requested 'generalize' parameter was not properly injected into the payload."
+
 @patch('requests.Session.post', side_effect=mock_valhalla_valid_response)
 def test_udf_optimizer_double_execution_prevention(mock_post, memory_db):
     """
@@ -138,8 +169,8 @@ def test_valhalla_empty_state_resilience(mock_post, memory_db):
     [GLOBAL-DOC-3] Test Documentation:
     * Objective: Ensure the pipeline survives catastrophic occurrences where the routing API is entirely unreachable or completely offline.
     * Test Data Rationale: Applies a generic `requests.exceptions.ConnectionError` mimicking server denial.
-    * Tested Rules: [GLOBAL-ARC-14].
-    * Expected Outcome: The execution gracefully yields an empty table possessing the exact architectural schema structure, avoiding a complete batch process crash.
+    * Tested Rules: [GLOBAL-ARC-14], [GLOBAL-ARC-16].
+    * Expected Outcome: By mandating `null_handling="special"` in the UDF [GLOBAL-ARC-16], DuckDB correctly tolerates the Python layer returning `None`. The execution gracefully yields an empty table [GLOBAL-ARC-14] without throwing an `InvalidInputException`.
     * Example: A routing execution on an offline container results in 0 rows securely containing the `isochrone_geom` column template.
     """
     processor = Step4ValhallaProcessor(memory_db, api_url="http://mock-valhalla")
@@ -185,6 +216,7 @@ class TestStep4Contracts(GeometryContractMixin, MultithreadContractMixin, BlobHy
         [GLOBAL-DOC-2] Algorithmic workflow:
         1. Initialize Step4ValhallaProcessor for mixin validations.
         """
+        # 1. Initialize Step4ValhallaProcessor for mixin validations.
         return Step4ValhallaProcessor(memory_db)
 
     def get_multithread_tasks(self):
@@ -192,6 +224,7 @@ class TestStep4Contracts(GeometryContractMixin, MultithreadContractMixin, BlobHy
         [GLOBAL-DOC-2] Algorithmic workflow:
         1. Emulate tasks mirroring routing model cost profiles.
         """
+        # 1. Emulate tasks mirroring routing model cost profiles.
         return ["auto", "bicycle", "pedestrian"]
 
     def execute_multithread_worker(self, config, task):
@@ -201,14 +234,17 @@ class TestStep4Contracts(GeometryContractMixin, MultithreadContractMixin, BlobHy
         2. Assign task string logic to duckdb connection map.
         3. Retrieve output lengths and terminate context bounds.
         """
+        # 1. Set explicit mocking to override API HTTP behavior directly within thread borders.
         costing = task
         # Mocking context inside the thread worker is mandatory for correct concurrent interception
         with patch('requests.Session.post', side_effect=mock_valhalla_valid_response):
+            # 2. Assign task string logic to duckdb connection map.
             conn = get_duckdb_connection(config, context_id=f"test4_{costing}")
             source_table = create_mock_places_for_valhalla(conn)
             processor = Step4ValhallaProcessor(conn)
             
             processor.process_isochrones(source_table, f"out_{costing}", costing, [5])
+            # 3. Retrieve output lengths and terminate context bounds.
             res = conn.execute(f"SELECT COUNT(*) FROM out_{costing}").fetchone()[0]
             conn.close()
             return res
@@ -219,6 +255,7 @@ class TestStep4Contracts(GeometryContractMixin, MultithreadContractMixin, BlobHy
         [GLOBAL-DOC-2] Algorithmic workflow:
         1. Push execution towards binary simulated mock geometries table.
         """
+        # 1. Push execution towards binary simulated mock geometries table.
         return create_mock_blob_places_for_valhalla(conn)
 
     def execute_blob_processing(self, processor, table_name):
@@ -226,5 +263,6 @@ class TestStep4Contracts(GeometryContractMixin, MultithreadContractMixin, BlobHy
         [GLOBAL-DOC-2] Algorithmic workflow:
         1. Inject binary testing entity seamlessly into routing iteration loop.
         """
+        # 1. Inject binary testing entity seamlessly into routing iteration loop.
         with patch('requests.Session.post', side_effect=mock_valhalla_valid_response):
             processor.process_isochrones(table_name, "out_blob_mixin", "auto", [5])
