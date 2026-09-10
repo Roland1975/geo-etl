@@ -6,21 +6,33 @@ import logging
 import duckdb
 from typing import Dict, Any
 
+# [GLOBAL-ARC-12] Dynamic schemas list
+from config.settings import OVERTURE_SCHEMAS
+
 logger = logging.getLogger(__name__)
 
 def run_step_0(config: Dict[str, Any], run_dir: str) -> None:
     """
-    [GLOBAL-DOC-1] 1. Executes the Overture Maps download logic.
-    [GLOBAL-DOC-1] 2. Applies spatial filtering via Bounding Box.
-    [GLOBAL-DOC-1] 3. Saves results in the current run's step_0 folder.
+    [GLOBAL-DOC-1] Executes the Overture Maps download logic dynamically based on v0.13 architecture.
+    
+    [GLOBAL-DOC-2] Algorithmic workflow:
+    1. Validation: Verify if the step is enabled in the configuration; abort if disabled.
+    2. Bounding Box Extraction: Retrieve and validate the Area of Interest (TOI) coordinates.
+    3. Environment Setup: Create the target output directory for the current run.
+    4. Schema Selection: Filter the active Overture Maps schemas based on configuration flags.
+    5. Download Execution: Iterate over selected schemas, construct the CLI command for the `overturemaps` tool, and execute the subprocess.
+    6. Integrity Check: Verify the downloaded GeoParquet file by natively counting the extracted rows using DuckDB.
     """
+    
+    # 1. Validation: Verify if the step is enabled in the configuration; abort if disabled.
     if not config.get("step_0.enabled", False):
         logger.info("Step 0 (Download) is explicitly disabled. Skipping.")
         return
 
     logger.info("Starting Step 0: Overture Maps Raw Network Download.")
 
-    # [GLOBAL-DEF-TOI] Dynamic Bounding Box & Name (using dot notation)
+    # 2. Bounding Box Extraction: Retrieve and validate the Area of Interest (TOI) coordinates.
+    # [GLOBAL-DEF-TOI] Dynamic Bounding Box & Name
     toi_name = config.get("global.toi_name", "unknown")
     toi = config.get("global.toi")
     if not toi or len(toi) != 4:
@@ -30,42 +42,45 @@ def run_step_0(config: Dict[str, Any], run_dir: str) -> None:
     min_lon, min_lat, max_lon, max_lat = toi
     bbox_str = f"{min_lon},{min_lat},{max_lon},{max_lat}"
     
-    # [REG-DL-02] Target directory is now inside the current run folder
+    # 3. Environment Setup: Create the target output directory for the current run.
     out_dir = os.path.join(run_dir, "step_0")
     os.makedirs(out_dir, exist_ok=True)
     
-    # Map theme to Overture type
-    theme_mapping = {
-        "buildings": "building",
-        "transportation": "segment",
-        "places": "place"
-    }
+    # 4. Schema Selection: Filter the active Overture Maps schemas based on configuration flags.
+    # [REG-DL-01] Dynamic execution of overturemaps CLI per activated schema
+    schemas_to_run = [s for s in OVERTURE_SCHEMAS if config.get(f"step_0.{s}", False)]
     
-    # [REG-DL-01] Execution of overturemaps CLI per activated theme (using dot notation)
-    for theme, overture_type in theme_mapping.items():
-        if config.get(f"step_0.{theme}", False):
-            out_file = os.path.join(out_dir, f"{theme}_{toi_name}.parquet")
+    if not schemas_to_run:
+        logger.warning("Step 0 is enabled but no schemas are activated in settings.ini.")
+        return
+
+    # 5. Download Execution: Iterate over selected schemas, construct the CLI command for the `overturemaps` tool, and execute the subprocess.
+    for schema in schemas_to_run:
+        # e.g., "buildings_building" splits into theme="buildings", overture_type="building"
+        theme, overture_type = schema.split('_', 1)
+        
+        out_file = os.path.join(out_dir, f"{schema}_{toi_name}.parquet")
+        
+        logger.info(f"Downloading Overture '{schema}' for BBOX: {bbox_str}")
+        
+        cmd = [
+            "overturemaps", "download",
+            "--bbox", bbox_str,
+            "--type", overture_type, # Maps perfectly to Overture's CLI flag
+            "-f", "geoparquet",
+            "-o", out_file
+        ]
+        
+        try:
+            subprocess.run(cmd, check=True)
             
-            logger.info(f"Downloading Overture '{theme}' for BBOX: {bbox_str}")
-            
-            cmd = [
-                "overturemaps", "download",
-                "--bbox", bbox_str,
-                "--type", overture_type,
-                "-f", "geoparquet",
-                "-o", out_file
-            ]
-            
+            # 6. Integrity Check: Verify the downloaded GeoParquet file by natively counting the extracted rows using DuckDB.
             try:
-                subprocess.run(cmd, check=True)
+                count = duckdb.query(f"SELECT COUNT(*) FROM read_parquet('{out_file}')").fetchone()[0]
+                logger.info(f"Successfully downloaded {schema} -> {count} entries extracted.")
+            except Exception:
+                logger.info(f"Successfully downloaded {schema} to {out_file}")
                 
-                # Count extracted rows natively using DuckDB on the Parquet file
-                try:
-                    count = duckdb.query(f"SELECT COUNT(*) FROM read_parquet('{out_file}')").fetchone()[0]
-                    logger.info(f"Successfully downloaded {theme} -> {count} entries extracted.")
-                except Exception:
-                    logger.info(f"Successfully downloaded {theme} to {out_file}")
-                    
-            except subprocess.CalledProcessError as e:
-                logger.error(f"Failed to download {theme}: {str(e)}")
-                raise e
+        except subprocess.CalledProcessError as e:
+            logger.error(f"Failed to download {schema}: {str(e)}")
+            raise e

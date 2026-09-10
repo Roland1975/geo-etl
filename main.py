@@ -13,6 +13,10 @@ from steps.step_0 import run_step_0
 from steps.step_1 import run_step_1
 from steps.step_2 import run_step_2
 from steps.step_3 import run_step_3
+from steps.step_4 import run_step_4
+
+# [GLOBAL-ARC-12] The 15 Overture Maps v1.18 schemas
+from config.settings import CONFIG, OVERTURE_SCHEMAS
 from core.engine import clean_temp_spill
 
 # ANSI Color Codes for Console Highlights
@@ -23,6 +27,7 @@ COLOR_YELLOW = "\033[93m"
 COLOR_MAGENTA = "\033[95m"
 COLOR_BOLD_YELLOW = "\033[1;93m"
 COLOR_RESET = "\033[0m"
+
 
 class ColorConsoleFormatter(logging.Formatter):
     """
@@ -91,12 +96,10 @@ def freeze_run_artifacts(run_dir: str) -> None:
     """
     [GLOBAL-ARC-4] Freezes configuration and scripts to guarantee exact reproducibility of the Run.
     """
-    # Freeze the INI settings file
     config_ini = "config/settings.ini"
     if os.path.exists(config_ini):
         shutil.copy(config_ini, os.path.join(run_dir, "settings.ini"))
         
-    # Freeze the Python bridge just in case
     config_src = "config/settings.py"
     if os.path.exists(config_src):
         shutil.copy(config_src, os.path.join(run_dir, "settings.py"))
@@ -105,52 +108,67 @@ def freeze_run_artifacts(run_dir: str) -> None:
     if os.path.exists(filter_src):
         shutil.copy(filter_src, os.path.join(run_dir, os.path.basename(filter_src)))
 
-def format_bool(val: bool) -> str:
-    return f"{COLOR_GREEN}✔ True{COLOR_RESET}" if val else f"{COLOR_RED}✖ False{COLOR_RESET}"
-
-def display_execution_plan(run_id: str, run_dir: str):
+def display_global_execution_plan(run_id: str, run_dir: str):
+    """
+    Displays strictly the global execution parameters upfront.
+    """
     main_logger.info("==================================================")
-    main_logger.info(f"🚀 {COLOR_BOLD_YELLOW}STARTING GEO ETL PIPELINE{COLOR_RESET}")
+    main_logger.info(f"🚀 {COLOR_BOLD_YELLOW}STARTING GEO ETL PIPELINE (v0.13 Data-Driven){COLOR_RESET}")
     main_logger.info("==================================================")
     main_logger.info(f"Run ID: {COLOR_CYAN}{run_id}{COLOR_RESET}")
     main_logger.info(f"Environment frozen in: {COLOR_CYAN}{run_dir}{COLOR_RESET}")
     main_logger.info(f"Engine Mode: {COLOR_MAGENTA}{CONFIG.get('engine.mode', 'memory').upper()}{COLOR_RESET}")
-    main_logger.info("")
-    main_logger.info("Pipeline Execution Plan:")
-    
-    s0_enabled = CONFIG.get("step_0.enabled", False)
-    s0_status = f"{COLOR_GREEN}🟢 ENABLED{COLOR_RESET}" if s0_enabled else f"{COLOR_RED}🔴 DISABLED{COLOR_RESET}"
-    main_logger.info(f"   - Step 0 (Extract WGS84):           {s0_status}")
-    if s0_enabled:
-        main_logger.info(f"       -> Buildings:      {format_bool(CONFIG.get('step_0.buildings', False))}")
-        main_logger.info(f"       -> Places:         {format_bool(CONFIG.get('step_0.places', False))}")
-        main_logger.info(f"       -> Transportation: {format_bool(CONFIG.get('step_0.transportation', False))}")
-
-    s1_enabled = CONFIG.get("step_1.enabled", False)
-    s1_status = f"{COLOR_GREEN}🟢 ENABLED{COLOR_RESET}" if s1_enabled else f"{COLOR_RED}🔴 DISABLED{COLOR_RESET}"
-    main_logger.info(f"   - Step 1 (H3 & Lambert Reproject):  {s1_status}")
-    if s1_enabled:
-        main_logger.info(f"       -> Buildings:      {format_bool(CONFIG.get('step_1.buildings', False))}")
-        main_logger.info(f"       -> Places:         {format_bool(CONFIG.get('step_1.places', False))}")
-        main_logger.info(f"       -> Transportation: {format_bool(CONFIG.get('step_1.transportation', False))}")
-
-    s2_enabled = CONFIG.get("step_2.enabled", False)
-    s2_status = f"{COLOR_GREEN}🟢 ENABLED{COLOR_RESET}" if s2_enabled else f"{COLOR_RED}🔴 DISABLED{COLOR_RESET}"
-    main_logger.info(f"   - Step 2 (Semantic Filtering):      {s2_status}")
-    if s2_enabled:
-        main_logger.info(f"       -> Buildings:      {format_bool(CONFIG.get('step_2.buildings', False))}")
-        main_logger.info(f"       -> Places:         {format_bool(CONFIG.get('step_2.places', False))}")
-        main_logger.info(f"       -> Transportation: {format_bool(CONFIG.get('step_2.transportation', False))}")
-
-    s3_enabled = CONFIG.get("step_3.enabled", False)
-    s3_status = f"{COLOR_GREEN}🟢 ENABLED{COLOR_RESET}" if s3_enabled else f"{COLOR_RED}🔴 DISABLED{COLOR_RESET}"
-    main_logger.info(f"   - Step 3 (Spatial Clipping 1-N):    {s3_status}")
-        
     main_logger.info("==================================================")
+
+def log_step_context(step_id: str, title: str, config: dict, run_dir: str, reads_from: str = None, schema_source_step: str = None):
+    """
+    [GLOBAL-ARC-4] Dynamically formats the Step Context in the console.
+    Resolves data routing strategy (Fallback vs Current Run) and explicit schema parameters just-in-time.
+    """
+    main_logger.info("")
+    main_logger.info(f"{COLOR_BOLD_YELLOW}{title}{COLOR_RESET}")
+    
+    # 1. Fallback & Routing Strategy [REG-GEN-SRC-01]
+    if reads_from:
+        use_current = config.get(f"{step_id}.load_step_{reads_from}_current_run", True)
+        if use_current:
+            config[f"{step_id}.input_dir"] = os.path.join(run_dir, f"step_{reads_from}")
+            main_logger.info(f"   🔗 Routing Strategy: {COLOR_GREEN}CURRENT RUN{COLOR_RESET} -> {COLOR_CYAN}{config[f'{step_id}.input_dir']}{COLOR_RESET}")
+        else:
+            config[f"{step_id}.input_dir"] = config.get(f"{step_id}.in_fallback_dir")
+            main_logger.info(f"   🔗 Routing Strategy: {COLOR_YELLOW}FALLBACK DIR{COLOR_RESET} -> {COLOR_CYAN}{config[f'{step_id}.input_dir']}{COLOR_RESET}")
+    
+    # 2. Execution parameters (Schemas)
+    main_logger.info("   ⚙️ Active Schemas & Parameters:")
+    schemas_found = False
+    
+    # Step 3 specifically inherits Step 2's enabled schemas
+    target_schema_step = schema_source_step if schema_source_step else step_id
+    
+    for schema in OVERTURE_SCHEMAS:
+        if config.get(f"{target_schema_step}.{schema}", False):
+            main_logger.info(f"       -> {schema.ljust(30)} {COLOR_GREEN}✔ True{COLOR_RESET}")
+            schemas_found = True
+    
+    # Valhalla unique parameters logic
+    if step_id == "step_4":
+        models = config.get("step_4.isochrone_costing_models", [])
+        contours = config.get("step_4.isochrone_contours_minutes", [])
+        main_logger.info(f"       -> Routing Models: {COLOR_CYAN}{models}{COLOR_RESET}")
+        main_logger.info(f"       -> Time Contours:  {COLOR_CYAN}{contours} min{COLOR_RESET}")
+    elif not schemas_found:
+         main_logger.info(f"       -> {COLOR_RED}No schemas activated{COLOR_RESET}")
 
 def main() -> None:
     """
-    [GLOBAL-DOC-1] Orchestrates the ETL pipeline across 4 stages.
+    [GLOBAL-DOC-1] Orchestrates the ETL pipeline across 5 stages (including Valhalla).
+    
+    [GLOBAL-DOC-2] Algorithmic workflow:
+    1. Establish run identifiers and prepare logging artifacts.
+    2. Display global run constants (Mode, Engine).
+    3. Evaluate configuration flags and trigger pipeline steps sequentially.
+    4. Inject contextual logging prior to executing individual processing steps.
+    5. Ensure strict cleanup of temp spills upon success or critical aborts.
     """
     start_time = time.time()
 
@@ -163,56 +181,37 @@ def main() -> None:
     setup_run_logger(run_dir)
     freeze_run_artifacts(run_dir)
     
-    display_execution_plan(run_id, run_dir)
+    display_global_execution_plan(run_id, run_dir)
     
     try:
         # STEP 0
         if CONFIG.get("step_0.enabled", False):
-            main_logger.info("")
-            main_logger.info(f"{COLOR_BOLD_YELLOW}⚙️  --- [ STEP 0: RAW NETWORK DOWNLOAD (WGS84) ] --- ⚙️{COLOR_RESET}")
+            log_step_context("step_0", "⚙️    --- [ STEP 0: RAW NETWORK DOWNLOAD (WGS84) ] --- ⚙️", CONFIG, run_dir)
             run_step_0(CONFIG, run_dir)
         
         # STEP 1
         if CONFIG.get("step_1.enabled", False):
-            main_logger.info("")
-            main_logger.info(f"{COLOR_BOLD_YELLOW}🧊 --- [ STEP 1: H3 INDEXATION & LAMBERT 2008 CONVERSION ] --- 🧊{COLOR_RESET}")
-            
-            if CONFIG.get("step_1.load_step_0_current_run", True):
-                CONFIG["step_1.input_dir"] = os.path.join(run_dir, "step_0")
-                main_logger.info(f"🔗 Routing: Reading Step 0 data from CURRENT RUN -> {COLOR_CYAN}{CONFIG['step_1.input_dir']}{COLOR_RESET}")
-            else:
-                CONFIG["step_1.input_dir"] = CONFIG.get("step_1.in_fallback_dir")
-                main_logger.info(f"🔗 Routing: Reading Step 0 data from FALLBACK DIR -> {COLOR_CYAN}{CONFIG['step_1.input_dir']}{COLOR_RESET}")
-            
+            # Step 1 reads from Step 0
+            log_step_context("step_1", "🧬 --- [ STEP 1: H3 INDEXATION & LAMBERT 2008 CONVERSION ] --- 🧬", CONFIG, run_dir, reads_from="0")
             run_step_1(CONFIG, run_dir)
 
         # STEP 2
         if CONFIG.get("step_2.enabled", False):
-            main_logger.info("")
-            main_logger.info(f"{COLOR_BOLD_YELLOW}🧠 --- [ STEP 2: SEMANTIC & SPATIAL FILTERING ] --- 🧠{COLOR_RESET}")
-            
-            if CONFIG.get("step_2.load_step_1_current_run", True):
-                CONFIG["step_2.input_dir"] = os.path.join(run_dir, "step_1")
-                main_logger.info(f"🔗 Routing: Reading Step 1 data from CURRENT RUN -> {COLOR_CYAN}{CONFIG['step_2.input_dir']}{COLOR_RESET}")
-            else:
-                CONFIG["step_2.input_dir"] = CONFIG.get("step_2.in_fallback_dir")
-                main_logger.info(f"🔗 Routing: Reading Step 1 data from FALLBACK DIR -> {COLOR_CYAN}{CONFIG['step_2.input_dir']}{COLOR_RESET}")
-            
+            # Step 2 reads from Step 1
+            log_step_context("step_2", "🧠 --- [ STEP 2: SEMANTIC & SPATIAL FILTERING ] --- 🧠", CONFIG, run_dir, reads_from="1")
             run_step_2(CONFIG, run_dir)
 
         # STEP 3
         if CONFIG.get("step_3.enabled", False):
-            main_logger.info("")
-            main_logger.info(f"{COLOR_BOLD_YELLOW}✂️  --- [ STEP 3: SPATIAL CLIPPING (1-N) ] --- ✂️{COLOR_RESET}")
-            
-            if CONFIG.get("step_3.load_step_2_current_run", True):
-                CONFIG["step_3.input_dir"] = os.path.join(run_dir, "step_2")
-                main_logger.info(f"🔗 Routing: Reading Step 2 data from CURRENT RUN -> {COLOR_CYAN}{CONFIG['step_3.input_dir']}{COLOR_RESET}")
-            else:
-                CONFIG["step_3.input_dir"] = CONFIG.get("step_3.in_fallback_dir")
-                main_logger.info(f"🔗 Routing: Reading Step 2 data from FALLBACK DIR -> {COLOR_CYAN}{CONFIG['step_3.input_dir']}{COLOR_RESET}")
-            
+            # Step 3 reads from Step 2, and dynamically relies on Step 2's activated schemas
+            log_step_context("step_3", "✂️    --- [ STEP 3: SPATIAL CLIPPING (1-N) ] --- ✂️", CONFIG, run_dir, reads_from="2", schema_source_step="step_2")
             run_step_3(CONFIG, run_dir)
+
+        # STEP 4 (Valhalla)
+        if CONFIG.get("step_4.enabled", False):
+            # Step 4 reads from Step 2
+            log_step_context("step_4", "🗺️    --- [ STEP 4: VALHALLA ROUTING & ISOCHRONES ] --- 🗺️", CONFIG, run_dir, reads_from="2")
+            run_step_4(CONFIG, run_dir)
             
         # Clean Temp Spill-to-Disk folders to free up disk space
         clean_temp_spill(CONFIG)

@@ -4,9 +4,19 @@ import h3
 
 class Step3Processor:
     def __init__(self, conn: duckdb.DuckDBPyConnection):
+        """
+        [GLOBAL-DOC-2] Algorithmic workflow:
+        1. Bind the current class instance to the isolated DuckDB connection.
+        2. Force-load geospatial capabilities into memory.
+        3. Define a Python UDF to translate an integer H3 cell into a WKT polygon boundary.
+        4. Register the UDF natively into DuckDB to empower spatial SQL operations.
+        """
+        # 1. Bind the current class instance to the isolated DuckDB connection.
         self.conn = conn
+        # 2. Force-load geospatial capabilities into memory.
         self.conn.execute("INSTALL spatial; LOAD spatial;")
 
+        # 3. Define a Python UDF to translate an integer H3 cell into a WKT polygon boundary.
         def _h3_cell_to_boundary_wkt_udf(h3_index_int):
             if h3_index_int is None: return None
             h_str = hex(h3_index_int)[2:] 
@@ -16,14 +26,27 @@ class Step3Processor:
             if coords_list[0] != coords_list[-1]: coords_list.append(coords_list[0])
             return f"POLYGON(({', '.join(coords_list)}))"
 
+        # 4. Register the UDF natively into DuckDB to empower spatial SQL operations.
         self.conn.create_function("h3_cell_to_boundary_wkt_udf", _h3_cell_to_boundary_wkt_udf, [int], str)
 
     # --- ACTIVE DATA CONTRACT ---
     def enforce_strict_multipart_geometry(self, table_name: str, geom_col: str, expected_type: str) -> None:
+        """
+        [GLOBAL-DOC-2] Algorithmic workflow:
+        1. Bypass validation if target type is universally 'GEOMETRY'.
+        2. Query distinct actual geometry types from the processed table.
+        3. Translate integer WKB types into human-readable definitions.
+        4. Raise a ValueError if any fragments violate the mandated MULTI* standard.
+        """
+        # 1. Bypass validation if target type is universally 'GEOMETRY'.
+        if expected_type.upper() == "GEOMETRY": return
+        
+        # 2. Query distinct actual geometry types from the processed table.
         query = f"SELECT DISTINCT ST_GeometryType({geom_col}) FROM {table_name} WHERE {geom_col} IS NOT NULL"
         rows = self.conn.execute(query).fetchall()
         if not rows: return
         
+        # 3. Translate integer WKB types into human-readable definitions.
         types = []
         wkb_mapping = {1: 'POINT', 2: 'LINESTRING', 3: 'POLYGON', 4: 'MULTIPOINT', 5: 'MULTILINESTRING', 6: 'MULTIPOLYGON', 7: 'GEOMETRYCOLLECTION'}
         for row in rows:
@@ -33,30 +56,66 @@ class Step3Processor:
             elif val is not None:
                 types.append(str(val).upper().replace(' Z', '').replace(' M', ''))
                 
+        # 4. Raise a ValueError if any fragments violate the mandated MULTI* standard.
         types = list(set(types))
         if len(types) > 1 or (types and types[0] != expected_type.upper()):
-            raise ValueError(f"Geometry Contract Violation in '{table_name}': Expected strictly {expected_type.upper()}, but found {types}.")
+            raise ValueError(f"[GLOBAL-ARC-10] Contract Violation in '{table_name}': Expected {expected_type.upper()}, found {types}.")
 
     def verify_schema_types(self, table_name: str, expected_types: dict) -> bool:
+        """
+        [GLOBAL-DOC-2] Algorithmic workflow:
+        1. Describe table to acquire active column types.
+        2. Verify that expected keys exist and map to the exact data types requested.
+        """
+        # 1. Describe table to acquire active column types.
         query = f"DESCRIBE {table_name}"
         actual_types = {row[0]: row[1] for row in self.conn.execute(query).fetchall()}
+        # 2. Verify that expected keys exist and map to the exact data types requested.
         for col, expected_type in expected_types.items():
             if col not in actual_types or expected_type not in actual_types[col]: return False
         return True
 
     def verify_row_count(self, table_name: str, expected_count: int) -> bool:
+        """
+        [GLOBAL-DOC-2] Algorithmic workflow:
+        1. Fetch table length dynamically and evaluate equality.
+        """
+        # 1. Fetch table length dynamically and evaluate equality.
         return self.conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()[0] == expected_count
 
     def verify_valid_h3_index(self, table_name: str) -> bool:
+        """
+        [GLOBAL-DOC-2] Algorithmic workflow:
+        1. Probe the first available H3 index to ensure integer casting was successful.
+        """
+        # 1. Probe the first available H3 index to ensure integer casting was successful.
         res = self.conn.execute(f"SELECT h3_index FROM {table_name} LIMIT 1").fetchone()
         return res is not None and res[0] > 0
 
     # --- CORE LOGIC ---
     def process_clipping(self, source_expression: str, output_table_name: str, resolution: int, expected_geom_type: str) -> None:
+        """
+        [GLOBAL-DOC-2] Algorithmic workflow:
+        1. Perform runtime introspection to determine if incoming geometry is read as BLOB or native GEOMETRY.
+        2. Construct dynamic geometry hydration expression to prevent Binder exceptions.
+        3. Define nested CTEs to unnest arrays, convert indices to hex boundaries, and perform the surgical intersection.
+        4. Execute SQL table creation filtering out fragments resolving to empty intersections.
+        5. Enforce strict geometric schema compliance on the new fragments.
+        """
+        # 1. Perform runtime introspection to determine if incoming geometry is read as BLOB or native GEOMETRY.
+        # [GLOBAL-ARC-13] Dynamic Parquet Hydration via Python Introspection
+        desc_info = self.conn.execute(f"DESCRIBE SELECT geometry FROM {source_expression}").fetchone()
+        col_type = desc_info[1].upper() if desc_info else "GEOMETRY"
+        
+        # 2. Construct dynamic geometry hydration expression to prevent Binder exceptions.
+        geom_expr = "ST_GeomFromWKB(geometry)" if "BLOB" in col_type else "geometry"
+        
+        # 3. Define nested CTEs to unnest arrays, convert indices to hex boundaries, and perform the surgical intersection.
         h3_col = f"h3_res{resolution}"
         sql_query = f"""
+        -- [REG-H3-CLIP-XX] Spatial 1-N Unnesting
         WITH unnested AS (
-            SELECT id, geometry AS master_geom, unnest({h3_col}) AS h3_index
+            SELECT id, {geom_expr} AS master_geom, unnest({h3_col}) AS h3_index
             FROM {source_expression} WHERE {h3_col} IS NOT NULL
         ),
         h3_boundaries AS (
@@ -67,7 +126,11 @@ class Step3Processor:
             SELECT h3_index, id, ST_Multi(ST_Intersection(master_geom, hex_geom_3812)) AS clipped_geom
             FROM h3_boundaries
         )
+        -- [REG-H3-SCH-02] Lightweight Clipped Table Schema definition
         SELECT * FROM clipped WHERE ST_IsEmpty(clipped_geom) = FALSE ORDER BY h3_index;
         """
+        # 4. Execute SQL table creation filtering out fragments resolving to empty intersections.
         self.conn.execute(f"CREATE TABLE {output_table_name} AS {sql_query}")
+        
+        # 5. Enforce strict geometric schema compliance on the new fragments.
         self.enforce_strict_multipart_geometry(output_table_name, "clipped_geom", expected_geom_type)

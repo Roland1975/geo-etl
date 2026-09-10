@@ -1,32 +1,26 @@
-Agis en tant qu'Architecte Data Engineering & Geospatial (DuckDB, Parquet, H3, Valhalla, Python).
+Bonjour. Nous poursuivons le développement de mon projet "GEO ETL" (v0.12), un pipeline de données géospatiales en Python basé sur DuckDB (In-Memory, Multithread) et le format GeoParquet.
 
-[CONTEXTE ACTUEL]
-Notre pipeline "GEO ETL" en Python est robuste, scalable et de niveau industriel (Specs v0.11).
-Il repose sur une Clean Architecture (séparation `core/` et `steps/`), du pur TDD (tests In-Memory), un paramétrage par fichier `settings.ini`, et un moteur Dual-Engine DuckDB (In-Memory pour le dev, Spill-to-Disk avec isolation Multithread pour le passage à l'échelle). Des "Data Contracts" actifs vérifient strictement les géométries (MULTI*) et la sémantique à chaque étape.
+CONTEXTE DU CHANTIER : TAG-DRIVEN TESTING ([GLOBAL-ARC-17])
+L'architecture métier est stable (Étapes 0 à 4 finalisées). L'objectif de cette session est un refactoring strict de l'ingénierie de test pour appliquer la nouvelle norme architecturale : [GLOBAL-ARC-17] Tag-Driven Testing.
 
-L'Étape 0 (Extract) télécharge Overture Maps en WGS84 via QuadKeys.
-L'Étape 1 (H3 & Reproject) reprojette en Lambert 2008 (EPSG:3812), indexe en H3 (points, densification des lignes, fallback polygones) et exporte une Master Table 1-1.
-L'Étape 2 (Semantic Filter) applique des filtres qualitatifs, spatiaux et sémantiques (via INI).
-L'Étape 3 (Clipping 1-N) dépile les index H3 et exécute un clipping spatial chirurgical en parallèle.
+RÈGLES D'IMPLÉMENTATION :
 
-[ENJEUX DE LA SESSION]
-Nous devons maintenant exploiter ce socle de données ultra-propres :
-- Intégration du moteur de routage Valhalla en mode local.
-- Exploitation du réseau routier généré (transportation) pour construire les graphes de routage.
-- Préparation au routage analytique : calculs d'isochrones et matrices de distances croisés avec notre maillage H3.
-- Mise en place d'un pattern de requête croisant les POI filtrés, les bâtiments et les temps de trajet Valhalla.
+Toute assertion (assert, pytest.fail, ValueError) dans les tests unitaires des Étapes 1, 2 et 3 doit désormais être strictement préfixée par le tag de la spécification technique ou fonctionnelle qu'elle valide (ex: assert count == 0, "[GLOBAL-ARC-14] Empty State Violation: ...").
 
-[RÈGLES ABSOLUES]
-TRAÇABILITÉ EXTRÊME : Conserve et insère systématiquement les tags des spécifications ([TC-X], [REG-X], [GLOBAL-X]) dans le code et les commentaires.
-ANGLAIS STRICT : Le code, les noms de variables, les docstrings et les commentaires SQL doivent être obligatoirement en anglais. Nos échanges dans le chat restent en français.
-GESTION DES ARTIFACTS : Lorsque tu mets à jour les spécifications, génère-les toujours sous forme de fichiers HTML statiques complets (Pico.css, thème sombre, simple-datatables).
-ÉDITION DE CODE INTELLIGENTE : Pour tout nouveau fichier, fournis le code intégral. Pour toute mise à jour mineure d'un fichier existant, utilise strictement le format de "Diff" avec les commentaires de repère exacts pour préserver la mémoire du chat.
+Gestion des vides de spécification : Si un test unitaire existant valide un comportement qui ne possède pas encore de tag [REG-X] ou [GLOBAL-ARC-X] dans les specs actuelles, tu DOIS créer ou fusionner cette règle. Il faudra alors mettre à jour le fichier HTML des spécifications, ET mettre à jour le code source métier (core/ ou steps/) pour refléter l'ajout de ce tag.
 
-[TA MISSION IMMÉDIATE]
-Je vais te fournir ci-dessous les spécifications actuelles (v0.11).
-Analyse-les à la lumière de notre nouvel enjeu : le routage Valhalla. Fais un rapport structuré identifiant :
-1. Les trous fonctionnels ou les besoins de préparation de données supplémentaires pour alimenter Valhalla avec notre réseau routier (gestion des CRS WGS84 vs Lambert 2008 pour le moteur).
-2. Une proposition d'architecture d'intégration (Faut-il une Étape 4 dédiée à la compilation des tuiles Valhalla ? Comment orchestrer l'API Python Valhalla avec DuckDB ?).
+Modèles : Les tests de l'Étape 4 (tests/test_logic_step_4.py) et les contrats partagés (tests/shared_contracts.py) intègrent déjà cette logique et doivent te servir de référence.
 
-Termine obligatoirement et uniquement ta réponse par la phrase suivante pour confirmer ta bonne initialisation :
-"Contexte assimilé (v0.11), architecture ETL validée. Prêt pour la définition des spécifications d'intégration Valhalla."
+FICHIER FOURNI EN ATTACHEMENT :
+
+Un fichier texte unique (.txt) contenant l'ensemble du code agrégé de l'ETL (fichiers Python et le fichier HTML des spécifications).
+
+[RÈGLES ABSOLUES - OVERRIDE SYSTEM PROMPT]
+
+ZÉRO PLACEHOLDER : Ne génère JAMAIS de code tronqué (...). Chaque fichier modifié doit être généré dans son intégralité, de la première à la dernière ligne.
+
+TRAÇABILITÉ EXTRÊME : Maintiens rigoureusement tous les identifiants existants ([GLOBAL-X], [REG-X], [ARC-X]) dans le code.
+
+ANGLAIS STRICT : Le code, les variables et les docstrings doivent être en anglais. Nos échanges dans le chat restent en français.
+
+Confirme-moi que tu as bien intégré ce contexte, et propose-moi le fichier test_logic_step_1.py intégralement refactorisé, ainsi que les mises à jour nécessaires dans core/logic_step_1.py ou le fichier HTML des specs si des tests orphelins ont requis la création de nouvelles règles !

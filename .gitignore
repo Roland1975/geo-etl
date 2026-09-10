@@ -20,6 +20,7 @@ tmp/
 .parquet
 .log
 code_a_auditer.txt
+docs_overture.txt
 
 .vscode/
 .idea/

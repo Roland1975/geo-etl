@@ -3,10 +3,18 @@ import os
 import configparser
 import ast
 
+# [GLOBAL-ARC-12] Single source of truth for the 15 Overture Maps v1.18 schemas
+OVERTURE_SCHEMAS = [
+    "addresses_address", "base_bathymetry", "base_infrastructure",
+    "base_land", "base_land_cover", "base_land_use", "base_water",
+    "buildings_building", "buildings_building_part",
+    "divisions_division", "divisions_division_area", "divisions_division_boundary",
+    "places_place", "transportation_connector", "transportation_segment"
+]
+
 def load_config(ini_file_name="settings.ini") -> dict:
     """
     [GLOBAL-CFG-1] Dynamically loads the INI file and maps it to a flat dot-notation dictionary.
-    This guarantees 100% backward compatibility with the ETL pipeline without modifying main.py.
     """
     config_path = os.path.join(os.path.dirname(__file__), ini_file_name)
     
@@ -20,26 +28,21 @@ def load_config(ini_file_name="settings.ini") -> dict:
 
     for section in parser.sections():
         for key, value in parser.items(section):
-            # Create the flat key, e.g., "step_1.enabled"
             flat_key = f"{section}.{key}"
             val_str = value.strip()
             
-            # Type Inference (Booleans, Floats, Ints, Lists)
             if val_str.lower() == 'true':
                 parsed_val = True
             elif val_str.lower() == 'false':
                 parsed_val = False
             else:
                 try:
-                    # Safely evaluates strings like "[8, 9, 10]" into Python lists or "5.0" to floats
                     parsed_val = ast.literal_eval(val_str)
                 except (ValueError, SyntaxError):
-                    # If it's just a normal text string (like "data/runs")
                     parsed_val = val_str
             
             config_dict[flat_key] = parsed_val
 
     return config_dict
 
-# The pipeline simply imports this CONFIG object as before
 CONFIG = load_config()

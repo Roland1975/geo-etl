@@ -5,12 +5,31 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: geo-etl
-    tty: true        # Garde le terminal interactif ouvert
+    tty: true        # Keeps the interactive terminal open
     stdin_open: true 
     volumes:
       - ./:/app
     environment:
       - PYTHONUNBUFFERED=1
       - PYTHONPATH=/app
-    # Maintient le conteneur ETL en vie en arrière-plan
+    # Keeps the ETL container alive in the background
     command: tail -f /dev/null
+    depends_on:
+      - valhalla
+
+  valhalla:
+    image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
+    container_name: valhalla
+    ports:
+      - "8002:8002"
+    volumes:
+      # [REG-VAL-01] Persistent directory for the generated routing tiles and config
+      - ./data/valhalla_tiles:/custom_files
+      # Read-only mount of the OSM PBF file into Valhalla's expected directory for auto-building
+      - ./data/in/osm/2026-09-09/belgium.osm.pbf:/custom_files/belgium.osm.pbf:ro
+    environment:
+      # [REG-VAL-01] Disabling heavy features for a faster local build targeted at standard routing
+      - build_elevation=False
+      - build_admins=False
+      - build_timezones=False
+      - serve_tiles=True

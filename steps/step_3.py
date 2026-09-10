@@ -5,72 +5,103 @@ from typing import Dict, Any
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from core.logic_step_3 import Step3Processor
 from core.engine import get_duckdb_connection
+from core.logic_step_1 import Step1Processor
 
 logger = logging.getLogger(__name__)
 
-def _execute_clipping_and_export(config: Dict[str, Any], source_expr: str, theme: str, res: int, step3_run_dir: str, toi_name: str) -> int:
+# [GLOBAL-ARC-12] Single source of truth for the 15 Overture schemas
+from config.settings import OVERTURE_SCHEMAS
+
+def _execute_clipping_and_export(config: Dict[str, Any], source_expr: str, schema: str, res: int, step3_run_dir: str, toi_name: str) -> int:
     """
-    Exécution locale par Thread : Instancie une base DuckDB via la Factory.
-    Si engine.mode='disk', le thread aura son propre dossier de Swap isolé.
+    [GLOBAL-DOC-2] Algorithmic workflow:
+    1. Establish an isolated In-Memory DuckDB connection tailored for this schema and resolution.
+    2. Initialize the Step3Processor using the thread-safe connection.
+    3. Dynamically retrieve the expected geometry contract from Step 1's mapping.
+    4. Execute the spatial clipping (1-N) logic.
+    5. Count and export the resulting lightweight fragments to a GeoParquet file.
+    6. Close the connection and return the generated fragment count.
     """
-    context_id = f"{theme}_res{res}"
-    
-    # Appel de la Factory avec le contexte du thread
+    # 1. Establish an isolated In-Memory DuckDB connection tailored for this schema and resolution.
+    context_id = f"{schema}_res{res}"
     conn = get_duckdb_connection(config, context_id=context_id)
+    
+    # 2. Initialize the Step3Processor using the thread-safe connection.
     processor = Step3Processor(conn)
     
-    table_name = f"tmp_clipped_{theme}_res{res}"
-    out_parquet = os.path.join(step3_run_dir, f"{theme}_clipped_res{res}_{toi_name}.parquet")
+    table_name = f"tmp_clipped_{schema}_res{res}"
+    out_parquet = os.path.join(step3_run_dir, f"{schema}_clipped_res{res}_{toi_name}.parquet")
     
-    theme_to_geom = {
-        "buildings": "MULTIPOLYGON",
-        "transportation": "MULTILINESTRING",
-        "places": "MULTIPOINT"
-    }
-    expected_geom = theme_to_geom.get(theme, "GEOMETRY")
+    # 3. Dynamically retrieve the expected geometry contract from Step 1's mapping.
+    expected_geom = Step1Processor.SCHEMA_MAPPING.get(schema, {}).get("geom", "GEOMETRY")
     
-    logger.info(f"Executing Spatial Clipping for {theme} at H3 Resolution {res}...")
-    processor.process_clipping(source_expr, table_name, res, expected_geom_type=expected_geom)
+    logger.info(f"Executing Spatial Clipping for {schema} at H3 Resolution {res}...")
     
+    # 4. Execute the spatial clipping (1-N) logic.
+    processor.process_clipping(source_expression=source_expr, output_table_name=table_name, resolution=res, expected_geom_type=expected_geom)
+    
+    # 5. Count and export the resulting lightweight fragments to a GeoParquet file.
     count = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()[0]
-    
-    logger.info(f"Exporting 1-N clipped table for {theme} (Res {res})...")
+    logger.info(f"Exporting 1-N clipped table for {schema} (Res {res})...")
     conn.execute(f"COPY {table_name} TO '{out_parquet}' (FORMAT PARQUET)")
-    logger.info(f"Successfully clipped {theme} at Res {res} -> \033[1;92m{count}\033[0m row fragments saved.")
+    logger.info(f"Successfully clipped {schema} at Res {res} -> \033[1;92m{count}\033[0m row fragments saved.")
     
+    # 6. Close the connection and return the generated fragment count.
     conn.close()
     return count
 
 def run_step_3(config: Dict[str, Any], run_dir: str) -> None:
+    """
+    [GLOBAL-DOC-1] Executes the Spatial Clipping (1-N Cardinality Generation).
+    
+    [GLOBAL-DOC-2] Algorithmic workflow:
+    1. Exit if Step 3 is explicitly disabled in the configuration.
+    2. Extract TOI configuration and spatial parameters (resolutions).
+    3. Validate and map the dynamic input routing directory.
+    4. Filter target schemas configured for this pipeline run.
+    5. Construct the output directory layout for Step 3.
+    6. Launch concurrent multithreaded workers calculating the cross-product of schemas * resolutions.
+    7. Aggregate fragments generated and cleanly exit.
+    """
+    # 1. Exit if Step 3 is explicitly disabled in the configuration.
     if not config.get("step_3.enabled", False):
         logger.info("Step 3 (Spatial Clipping) is explicitly disabled. Skipping.")
         return
 
     logger.info("Starting Step 3: Spatial Clipping (1-N Cardinality Generation).")
+    
+    # 2. Extract TOI configuration and spatial parameters (resolutions).
     toi_name = config.get("global.toi_name", "unknown")
     h3_resolutions = config.get("step_1.h3_resolutions", [8, 9, 10, 11])
     
+    # 3. Validate and map the dynamic input routing directory.
     input_dir = config.get("step_3.input_dir")
     if not input_dir: raise ValueError("step_3.input_dir must be configured.")
 
+    # 4. Filter target schemas configured for this pipeline run.
+    schemas_to_run = [s for s in OVERTURE_SCHEMAS if config.get(f"step_2.{s}", False)]
+    if not schemas_to_run: return
+
+    # 5. Construct the output directory layout for Step 3.
     step3_run_dir = os.path.join(run_dir, "step_3")
     os.makedirs(step3_run_dir, exist_ok=True)
     
-    themes = [t for t in ["buildings", "transportation", "places"] if config.get(f"step_2.{t}", False)]
-    if not themes: return
-
     total_fragments = 0
-    with ThreadPoolExecutor(max_workers=min(len(themes) * len(h3_resolutions), 12)) as executor:
+    # 6. Launch concurrent multithreaded workers calculating the cross-product of schemas * resolutions.
+    with ThreadPoolExecutor(max_workers=min(len(schemas_to_run) * len(h3_resolutions), 12)) as executor:
         futures_map = {}
-        for theme in themes:
-            local_input_path = os.path.join(input_dir, f"out_filtered_{theme}_{toi_name}.parquet" if "step_2" not in input_dir else f"{theme}_{toi_name}.parquet")
-            if not os.path.exists(local_input_path): raise FileNotFoundError(local_input_path)
+        for schema in schemas_to_run:
+            local_input_path = os.path.join(input_dir, f"{schema}_{toi_name}.parquet")
+            
+            if not os.path.exists(local_input_path):
+                logger.warning(f"Source file not found: {local_input_path}. Skipping.")
+                continue
             
             for res in h3_resolutions:
-                # On passe 'config' en premier paramètre
-                future = executor.submit(_execute_clipping_and_export, config, f"read_parquet('{local_input_path}')", theme, res, step3_run_dir, toi_name)
-                futures_map[future] = f"{theme}_res{res}"
+                future = executor.submit(_execute_clipping_and_export, config, f"read_parquet('{local_input_path}')", schema, res, step3_run_dir, toi_name)
+                futures_map[future] = f"{schema}_res{res}"
                 
+        # 7. Aggregate fragments generated and cleanly exit.
         for future in as_completed(futures_map):
             try: 
                 total_fragments += future.result()

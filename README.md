@@ -75,15 +75,19 @@ Exit DuckDB:
 .quit
 ```
 
-# github
+# Github
+```bash
 git checkout main
 git add .
 git commit -m "XYZ"
 git push origin main
+
 # Create a tag locally
 git tag v0.11
+
 # Push that tag to Github
 git push origin v0.11
+```
 
 # AI Interaction (Gemini)
 
@@ -92,5 +96,11 @@ git push origin v0.11
 To transfer the complete code to Gemini during an audit session, execute this PowerShell script. It will parse the directory tree (excluding data folders) and merge all .py, .ini, .html, and .sql files into a single text file named code_a_auditer.txt.
 
 ```powershell
-Get-ChildItem -Recurse -File | Where-Object { $_.FullName -notmatch '[\\/]data[\\/]' -and $_.Extension -match "\.(py\vert{}ini\vert{}html\vert{}sql)$" } | ForEach-Object { "`n`n========================================`nFILE : $($_.FullName)`n========================================`n"; Get-Content $_.FullName } | Out-File -FilePath code_a_auditer.txt -Encoding utf8
+Get-ChildItem -Recurse -File | Where-Object { $_.FullName -notmatch '[\\/]data[\\/]' -and ($_.Extension -match "\.(py|ini|html|sql)$" -or $_.Name -match "^(Dockerfile|docker-compose\.yml|requirements\.txt)$") } | ForEach-Object { "`n`n========================================`nFILE : $($_.FullName)`n========================================`n"; Get-Content $_.FullName } | Out-File -FilePath code_a_auditer.txt -Encoding utf8
+```
+
+2. Schema Overture Maps
+
+```powershell
+Get-ChildItem -Path "data\in\schema_documentation" -Recurse -Filter *.md | ForEach-Object { "`n`n========================================`nFILE : $($_.Name)`n========================================`n"; Get-Content $_.FullName } | Out-File -FilePath docs_overture.txt -Encoding utf8
 ```
