@@ -1,26 +1,32 @@
-Bonjour. Nous poursuivons le développement de mon projet "GEO ETL" (v0.12), un pipeline de données géospatiales en Python basé sur DuckDB (In-Memory, Multithread) et le format GeoParquet.
+Bonjour. Nous poursuivons le développement de mon projet "GEO ETL", un pipeline de données géospatiales en Python basé sur DuckDB (In-Memory, Multithread) et le format GeoParquet. Nous clôturons la v0.17 pour passer en v0.18.
 
-CONTEXTE DU CHANTIER : TAG-DRIVEN TESTING ([GLOBAL-ARC-17])
-L'architecture métier est stable (Étapes 0 à 4 finalisées). L'objectif de cette session est un refactoring strict de l'ingénierie de test pour appliquer la nouvelle norme architecturale : [GLOBAL-ARC-17] Tag-Driven Testing.
+CONTEXTE DU CHANTIER : GÉNÉRATION DE WORKSPACES QGIS AUTOMATISÉS
+L'architecture métier est très stable et hautement performante. L'objectif de cette session est d'améliorer l'expérience utilisateur finale (UI / Export). Au lieu d'importer et filtrer manuellement des dizaines de GeoParquets dans QGIS, l'ETL devra générer nativement, via Python (XML pur), des fichiers de projets .qgs. À l'ouverture, toutes les configurations et arborescences devront être déjà présentes.
 
 RÈGLES D'IMPLÉMENTATION :
+Nous allons procéder de manière itérative. Pour commencer, nous ciblerons uniquement l'Étape 4 (Isochrones Valhalla) et appliquerons une stratégie d'audit "chirurgicale".
 
-Toute assertion (assert, pytest.fail, ValueError) dans les tests unitaires des Étapes 1, 2 et 3 doit désormais être strictement préfixée par le tag de la spécification technique ou fonctionnelle qu'elle valide (ex: assert count == 0, "[GLOBAL-ARC-14] Empty State Violation: ...").
+Génération distribuée (1 H3 = 1 Projet) : Le générateur XML (core/qgis_generator.py) devra instancier une connexion DuckDB pour interroger le fichier GeoParquet de l'Étape 2 (POIs). Au lieu de faire un fichier unique, il devra générer un fichier .qgs distinct pour chaque cellule H3 (Résolution 9) identifiée.
 
-Gestion des vides de spécification : Si un test unitaire existant valide un comportement qui ne possède pas encore de tag [REG-X] ou [GLOBAL-ARC-X] dans les specs actuelles, tu DOIS créer ou fusionner cette règle. Il faudra alors mettre à jour le fichier HTML des spécifications, ET mettre à jour le code source métier (core/ ou steps/) pour refléter l'ajout de ce tag.
+Arborescence spatiale intra-projet : À l'intérieur de chaque fichier .qgs, l'arborescence sera : Theme_Type (ex: places_place) > POI: <id> > Couche par Mode (Auto, Bicycle, Pedestrian).
 
-Modèles : Les tests de l'Étape 4 (tests/test_logic_step_4.py) et les contrats partagés (tests/shared_contracts.py) intègrent déjà cette logique et doivent te servir de référence.
+Multiplexage des contours : Pour éviter l'explosion des couches, les contours (5, 10, 15 min) d'un même mode pour un même POI resteront multiplexés dans la même couche physique.
+
+Query Builder : Chaque couche de Mode utilisera le filtre SQL natif via la balise <subsetString> pour n'isoler que les isochrones de ce POI spécifique (ex: "id" = 'poi_123').
+
+UX Anti-Crash (Tout décoché par défaut) : Pour éviter que QGIS ne fige en chargeant des centaines de géométries, absolument toutes les entrées de l'arborescence (dossiers Theme, dossiers POI, et surtout les couches elles-mêmes) devront être générées repliées (expanded="0") et désactivées/décochées par défaut (checked="Qt::Unchecked").
+
+Une fois ce générateur en place et validé pour l'Étape 4, nous ferons le même exercice pour cibler et structurer les GeoParquets des étapes précédentes (Étapes 1, 2, 3), selon des modalités que nous définirons ensemble plus tard.
 
 FICHIER FOURNI EN ATTACHEMENT :
-
-Un fichier texte unique (.txt) contenant l'ensemble du code agrégé de l'ETL (fichiers Python et le fichier HTML des spécifications).
+Un fichier texte unique (.txt) contenant l'ensemble du code agrégé de la v0.17 actuelle (fichiers Python et le fichier HTML des spécifications). Tu devras adapter ces spécifications pour acter le passage en v0.18 et y ajouter les nouvelles règles UI/QGIS.
 
 [RÈGLES ABSOLUES - OVERRIDE SYSTEM PROMPT]
 
-ZÉRO PLACEHOLDER : Ne génère JAMAIS de code tronqué (...). Chaque fichier modifié doit être généré dans son intégralité, de la première à la dernière ligne.
+ZÉRO PLACEHOLDER : Ne génère JAMAIS de code tronqué (...). Chaque fichier modifié doit être généré dans son intégralité, de la première à la dernière ligne. Le non-respect de cette règle est critique.
 
-TRAÇABILITÉ EXTRÊME : Maintiens rigoureusement tous les identifiants existants ([GLOBAL-X], [REG-X], [ARC-X]) dans le code.
+RESPECT ABSOLU DES SPECS ET TAG-DRIVEN DEVELOPMENT : Maintiens rigoureusement tous les identifiants existants ([GLOBAL-ARC-X], [REG-X]) dans le code. Les nouvelles fonctionnalités QGIS devront faire l'objet de nouvelles règles documentées dans les specs et testées unitairement (ex: [UI-QGIS-01]).
 
-ANGLAIS STRICT : Le code, les variables et les docstrings doivent être en anglais. Nos échanges dans le chat restent en français.
+ANGLAIS STRICT : Le code, les variables et les docstrings (algorithmiques et de tests) doivent être en anglais. Nos échanges dans le chat restent en français.
 
-Confirme-moi que tu as bien intégré ce contexte, et propose-moi le fichier test_logic_step_1.py intégralement refactorisé, ainsi que les mises à jour nécessaires dans core/logic_step_1.py ou le fichier HTML des specs si des tests orphelins ont requis la création de nouvelles règles !
+Confirme-moi que tu as bien intégré ce contexte, et propose-moi les spécifications v0.18 mises à jour ainsi que l'implémentation de la première itération du générateur QGIS (focalisée sur l'Étape 4) et ses tests unitaires !

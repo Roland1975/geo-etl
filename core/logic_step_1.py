@@ -291,7 +291,7 @@ class Step1Processor:
             reprojected AS (
                 SELECT id, theme, type, version,
                     ST_Multi(ST_MakeValid(geometry)) AS orig_wgs84,
-                    ST_Transform(ST_Multi(ST_MakeValid(geometry)), 'EPSG:4326', 'EPSG:3812') AS geom_3812,
+                    ST_Transform(ST_Multi(ST_MakeValid(geometry)), 'OGC:CRS84', 'EPSG:3812') AS geom_3812,
                     * EXCLUDE (id, theme, type, version, geometry)
                 FROM source_filtered
             ),
@@ -335,7 +335,7 @@ class Step1Processor:
             WHERE bbox.xmin >= {min_lon} AND bbox.ymin >= {min_lat} AND bbox.xmax <= {max_lon} AND bbox.ymax <= {max_lat}
         ),
         struct_base AS (
-            SELECT id, theme, type, version, ST_Transform(ST_Multi(ST_MakeValid(geometry)), 'EPSG:4326', 'EPSG:3812') AS geometry,
+            SELECT id, theme, type, version, ST_Transform(ST_Multi(ST_MakeValid(geometry)), 'OGC:CRS84', 'EPSG:3812') AS geometry,
             {misc_struct_sql} FROM source_filtered
         ),
         -- [REG-H3-POLY-02] Metric densification step
@@ -345,7 +345,7 @@ class Step1Processor:
         ),
         -- [REG-H3-POLY-XX] Line string densification to unnested points for H3 polyfill
         unnested_points AS (
-            SELECT id, ST_Transform(ST_GeomFromWKB(unnest(ST_DumpPoints_UDF(ST_AsWKB(geom_densified)))), 'EPSG:3812', 'EPSG:4326') AS pt_wgs84
+            SELECT id, ST_Transform(ST_GeomFromWKB(unnest(ST_DumpPoints_UDF(ST_AsWKB(geom_densified)))), 'EPSG:3812', 'OGC:CRS84') AS pt_wgs84
             FROM densified
         ),
         h3_cells AS (

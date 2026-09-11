@@ -21,11 +21,12 @@ def create_mock_filtered_master(conn: duckdb.DuckDBPyConnection) -> str:
     else: h_str = h3.geo_to_h3(lat, lng, 11)
     
     # 2. Build a duckdb table simulating a semantic-filtered POI with resolution arrays.
+    # [GLOBAL-ARC-10] Forcing OGC:CRS84 to avoid X/Y inversion
     conn.execute(f"""
         CREATE OR REPLACE TEMP TABLE {table_name} AS 
         SELECT
             'feat_1' AS id,
-            ST_Transform(ST_Multi(ST_GeomFromText('POINT({lng} {lat})')), 'EPSG:4326', 'EPSG:3812') AS geometry,
+            ST_Transform(ST_Multi(ST_GeomFromText('POINT({lng} {lat})')), 'OGC:CRS84', 'EPSG:3812') AS geometry,
             [{int(h_str, 16)}::BIGINT] AS h3_res11,
             [{int(h_str, 16)}::BIGINT] AS h3_res10,
             [{int(h_str, 16)}::BIGINT] AS h3_res9
@@ -47,11 +48,12 @@ def create_mock_blob_master(conn: duckdb.DuckDBPyConnection) -> str:
     else: h_str = h3.geo_to_h3(lat, lng, 11)
     
     # 2. Build a table explicitly converting the spatial object to a raw BLOB.
+    # [GLOBAL-ARC-10] Forcing OGC:CRS84 to avoid X/Y inversion
     conn.execute(f"""
         CREATE OR REPLACE TEMP TABLE {table_name} AS 
         SELECT
             'blob_feat_1' AS id,
-            ST_AsWKB(ST_Transform(ST_GeomFromText('POINT({lng} {lat})'), 'EPSG:4326', 'EPSG:3812')) AS geometry,
+            ST_AsWKB(ST_Transform(ST_GeomFromText('POINT({lng} {lat})'), 'OGC:CRS84', 'EPSG:3812')) AS geometry,
             [{int(h_str, 16)}::BIGINT] AS h3_res11
     """)
     # 3. Return table name.

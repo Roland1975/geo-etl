@@ -119,7 +119,7 @@ class Step3Processor:
             FROM {source_expression} WHERE {h3_col} IS NOT NULL
         ),
         h3_boundaries AS (
-            SELECT id, master_geom, h3_index, ST_Transform(ST_GeomFromText(h3_cell_to_boundary_wkt_udf(h3_index)), 'EPSG:4326', 'EPSG:3812') AS hex_geom_3812
+            SELECT id, master_geom, h3_index, ST_Transform(ST_GeomFromText(h3_cell_to_boundary_wkt_udf(h3_index)), 'OGC:CRS84', 'EPSG:3812') AS hex_geom_3812
             FROM unnested
         ),
         clipped AS (

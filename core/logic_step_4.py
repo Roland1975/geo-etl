@@ -234,8 +234,8 @@ class Step4ValhallaProcessor:
         sql_query = f"""
         WITH source_points AS (
             SELECT id, 
-                   ST_X(ST_Transform(ST_Centroid({geom_expr}), 'EPSG:3812', 'EPSG:4326')) as lon,
-                   ST_Y(ST_Transform(ST_Centroid({geom_expr}), 'EPSG:3812', 'EPSG:4326')) as lat
+                   ST_X(ST_Transform(ST_Centroid({geom_expr}), 'EPSG:3812', 'OGC:CRS84')) as lon,
+                   ST_Y(ST_Transform(ST_Centroid({geom_expr}), 'EPSG:3812', 'OGC:CRS84')) as lat
             FROM {source_expression}
         ),
         unnested_contours AS (
@@ -248,7 +248,7 @@ class Step4ValhallaProcessor:
         )
         -- 4. Finalize CTE wrapping Valhalla GeoJSON string back into robust EPSG:3812 geometries.
         SELECT id, '{costing}' AS costing, contour,
-               ST_Multi(ST_MakeValid(ST_Transform(ST_GeomFromGeoJSON(geojson_str), 'EPSG:4326', 'EPSG:3812'))) AS isochrone_geom
+               ST_Multi(ST_MakeValid(ST_Transform(ST_GeomFromGeoJSON(geojson_str), 'OGC:CRS84', 'EPSG:3812'))) AS isochrone_geom
         FROM valhalla_api WHERE geojson_str IS NOT NULL;
         """
         # 5. Execute table creation query.

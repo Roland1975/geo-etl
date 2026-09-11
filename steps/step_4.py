@@ -5,6 +5,7 @@ from typing import Dict, Any
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from core.logic_step_4 import Step4ValhallaProcessor
 from core.engine import get_duckdb_connection
+from core.qgis_generator import QGISWorkspaceGenerator
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +57,8 @@ def run_step_4(config: Dict[str, Any], run_dir: str) -> None:
     4. Resolve input directory dynamically based on data routing strategy.
     5. Construct expected input file path and skip if missing.
     6. Launch concurrent multithreaded workers to query the local Valhalla engine per transport mode.
-    7. Aggregate total generated contours and conclude step.
+    7. Aggregate total generated contours.
+    8. Generate distributed QGIS workspaces bound to the current run's outputs.
     """
     # 1. Exit process if Step 4 is explicitly disabled in configuration.
     if not config.get("step_4.enabled", False):
@@ -102,7 +104,7 @@ def run_step_4(config: Dict[str, Any], run_dir: str) -> None:
             future = executor.submit(_execute_and_export, config, source_expr, out_table, out_parquet, costing, contours, api_url, smoothing_profiles)
             futures_map[future] = costing
             
-        # 7. Aggregate total generated contours and conclude step.
+        # 7. Aggregate total generated contours.
         for future in as_completed(futures_map):
             costing = futures_map[future]
             try:
@@ -111,4 +113,27 @@ def run_step_4(config: Dict[str, Any], run_dir: str) -> None:
                 logger.error(f"Critical failure while processing Valhalla routing for {costing}: {str(e)}")
                 raise e
                 
-    logger.info(f"Step 4 processing successfully concluded. Total isochrones saved: \033[1;92m{total_saved}\033[0m.")
+    logger.info(f"Step 4 routing processing successfully concluded. Total isochrones saved: \033[1;92m{total_saved}\033[0m.")
+
+    # 8. Generate distributed QGIS workspaces bound to the current run's outputs.
+    # [UI-QGIS-01] Automatically generate the presentation layer after data generation.
+    logger.info("Starting automated QGIS Workspace generation for Step 4...")
+    qgis_out_dir = os.path.join(step4_run_dir, "workspaces")
+    
+    conn_qgis = get_duckdb_connection(config, context_id="step4_qgis")
+    try:
+        generator = QGISWorkspaceGenerator(
+            conn=conn_qgis,
+            step4_dir=step4_run_dir,
+            toi_name=toi_name,
+            costing_models=costing_models,
+            contours=contours
+        )
+        source_expr = f"read_parquet('{input_file}')"
+        files_generated = generator.generate_workspaces(source_expression=source_expr, output_dir=qgis_out_dir)
+        logger.info(f"Successfully generated \033[1;92m{files_generated}\033[0m QGIS workspace(s) in {qgis_out_dir}.")
+    except Exception as e:
+        logger.error(f"Failed to generate QGIS workspaces: {str(e)}")
+        raise e
+    finally:
+        conn_qgis.close()
