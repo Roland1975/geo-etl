@@ -9,6 +9,7 @@ services:
     stdin_open: true 
     volumes:
       - ./:/app
+      - ./data:/app/data
     environment:
       - PYTHONUNBUFFERED=1
       - PYTHONPATH=/app
