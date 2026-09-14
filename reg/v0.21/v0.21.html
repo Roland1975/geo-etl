@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GEO ETL - Functional & Technical Specifications v0.21</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/simple-datatables@latest/dist/style.css">
+    <style>
+        :root { --pico-font-size: 1.10rem; }
+        body { padding: 20px; font-size: var(--pico-font-size); }
+        .header-container { display: flex; flex-direction: column; margin-bottom: 20px; border-bottom: 1px solid var(--pico-muted-border-color); padding-bottom: 15px; }
+        .header-title h1 { margin: 0; font-size: 1.8rem; display: flex; align-items: center; gap: 15px; }
+        .version-badge { font-size: 1rem; background-color: var(--pico-primary-background); color: var(--pico-primary-inverse); padding: 2px 8px; border-radius: 4px; font-weight: bold; }
+        .header-title p { margin: 8px 0 0 0; color: var(--pico-muted-color); font-size: 1.1rem; }
+        
+        table { width: 100%; font-size: 1.05rem; }
+        td, th { vertical-align: top; padding: 12px 14px; }
+        code { font-size: 0.9em; white-space: pre-wrap; word-break: break-word; }
+        .schema-code { font-size: 0.85em; color: #93c5fd; display: block; margin-top: 4px; padding-left: 10px; border-left: 2px solid #3b82f6; font-family: monospace; }
+        .tc-desc { font-size: 0.85em; color: var(--pico-muted-color); line-height: 1.4; margin-top: 4px; }
+        
+        .badge-step { display: inline-block; padding: 4px 10px; border-radius: 4px; font-size: 0.9rem; font-weight: bold; background-color: var(--pico-primary-background); color: var(--pico-primary-inverse); white-space: nowrap; }
+        .badge-step-context { background-color: #0d9488; color: #ffffff; }
+        .badge-step-objectif { background-color: #be185d; color: #ffffff; }
+        .badge-step-global { background-color: #6366f1; color: #ffffff; }
+        .badge-step-schema { background-color: #3b82f6; color: #ffffff; }
+        .badge-step-test { background-color: #14b8a6; color: #ffffff; }
+        .badge-step-config { background-color: #f59e0b; color: #ffffff; }
+        .badge-step-0 { background-color: #0284c7; color: #ffffff; }
+        .badge-step-1 { background-color: #d97706; color: #ffffff; }
+        .badge-step-2 { background-color: #e11d48; color: #ffffff; }
+        .badge-step-3 { background-color: #9333ea; color: #ffffff; }
+        .badge-step-4 { background-color: #059669; color: #ffffff; }
+        .badge-step-export { background-color: #f43f5e; color: #ffffff; }
+        
+        .badge-reg { display: inline-block; padding: 4px 10px; border-radius: 4px; font-size: 0.9rem; font-weight: bold; font-family: monospace; background-color: var(--pico-card-background-color); border: 1px solid var(--pico-muted-border-color); white-space: nowrap; }
+        .badge-tc { display: inline-block; margin: 2px; padding: 4px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: bold; font-family: monospace; background-color: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); white-space: nowrap; }
+        .badge-tc-na { display: inline-block; margin: 2px; padding: 4px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: bold; font-family: monospace; background-color: var(--pico-muted-border-color); color: var(--pico-muted-color); border: 1px solid var(--pico-muted-border-color); white-space: nowrap; }
+        
+        .io-tag { display: inline-block; padding: 2px 6px; border-radius: 3px; font-size: 0.8rem; font-weight: bold; font-family: monospace; margin-right: 5px; }
+        .io-in { background-color: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4); }
+        .io-out { background-color: rgba(34, 197, 94, 0.2); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.4); }
+        .io-block { margin-bottom: 8px; }
+        .io-block:last-child { margin-bottom: 0; }
+    </style>
+</head>
+<body>
+
+<main class="container-fluid">
+    <div class="header-container">
+        <div class="header-title">
+            <h1>GEO ETL - Functional & Technical Specifications <span class="version-badge">v0.21</span></h1>
+            <p>Parquet Data Contracts, Explicit Target Schemas & Datatypes, H3 Res 8 Granularity, Subtype Fallbacks</p>
+        </div>
+    </div>
+
+    <table id="specsTable" class="striped">
+        <thead>
+            <tr>
+                <th style="width: 7%;">Step</th>
+                <th style="width: 12%;">Identifier (ID)</th>
+                <th style="width: 13%;">Input / Output</th>
+                <th style="width: 30%;">Description & Data Types</th>
+                <th style="width: 15%;">Implementation</th>
+                <th style="width: 10%;">TC (Unit Test)</th>
+                <th style="width: 13%;">TC Description</th>
+            </tr>
+        </thead>
+        <tbody>
+            
+            <!-- CONTEXT AND OBJECTIVE -->
+            <tr>
+                <td><span class="badge-step badge-step-context">CONTEXT</span></td>
+                <td><span class="badge-reg">CTX-01</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Engineering</div><div class="io-block"><span class="io-tag io-out">OUT</span> GeoParquet</div></td>
+                <td>Full ingestion of the 15 Overture Maps schemas (v1.18) via a multi-step pipeline. The orchestrator integrates Valhalla routing processes seamlessly into the overall pipeline architecture via UDF integration directly into SQL.</td>
+                <td><code>--</code></td>
+                <td><span class="badge-tc-na">N/A</span></td>
+                <td><div class="tc-desc">Project framing and orchestration.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-objectif">OBJECTIVE</span></td>
+                <td><span class="badge-reg">OBJ-01</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Questions</div><div class="io-block"><span class="io-tag io-out">OUT</span> Fast Analytics</div></td>
+                <td>Answers complex spatial questions combining Points of Interest (POIs), Transport Modes, and Time contours leveraging H3 indexing and local Valhalla routing.</td>
+                <td><code>--</code></td>
+                <td><span class="badge-tc-na">N/A</span></td>
+                <td><div class="tc-desc">Project framing and use-cases.</div></td>
+            </tr>
+
+            <!-- GLOBAL ARCHITECTURE -->
+            <tr>
+                <td><span class="badge-step badge-step-global">GLOBAL</span></td>
+                <td><span class="badge-reg">GLOBAL-ARC-1</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Python ETL</div><div class="io-block"><span class="io-tag io-out">OUT</span> DuckDB Factory</div></td>
+                <td><b>Dual-Engine Architecture:</b> Uses <code>core/engine.py</code> for dynamic toggling between execution modes. <b>Memory Mode</b>: Maximum speed. <b>Disk Mode</b>: Massive scalability via Spill-to-Disk constraints.</td>
+                <td><code>get_duckdb_connection()</code></td>
+                <td><span class="badge-tc">memory_db</span></td>
+                <td><div class="tc-desc">Pytest fixture providing a shared In-Memory DuckDB engine.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-global">GLOBAL</span></td>
+                <td><span class="badge-reg">GLOBAL-ARC-2</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Orchestrator</div><div class="io-block"><span class="io-tag io-out">OUT</span> Core Logic</div></td>
+                <td><b>Clean Architecture:</b> Strict separation of concerns. I/O operations and Multithreading are handled in <code>steps/</code>. SQL logic, Data Contracts, and Python UDFs are strictly encapsulated within <code>core/</code>.</td>
+                <td><code>StepXProcessor</code></td>
+                <td><span class="badge-tc">All tests</span></td>
+                <td><div class="tc-desc">Tests instantiate Processor classes without interacting with file I/O.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-global">GLOBAL</span></td>
+                <td><span class="badge-reg">GLOBAL-ARC-4</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Pipeline Run</div><div class="io-block"><span class="io-tag io-out">OUT</span> Frozen Artifacts</div></td>
+                <td><b>Logging & Traceability:</b> Custom colored console formatting for readability, paired with ANSI-stripped file logs. Freezes configuration and scripts at runtime to guarantee exact reproducibility of the execution context.</td>
+                <td><code>freeze_run_artifacts()</code></td>
+                <td><span class="badge-tc-na">N/A</span></td>
+                <td><div class="tc-desc">Evaluated visually at runtime in the console.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-global">GLOBAL</span></td>
+                <td><span class="badge-reg">GLOBAL-ARC-10</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Mixed Geometries</div><div class="io-block"><span class="io-tag io-out">OUT</span> EPSG:3812 MULTI*</div></td>
+                <td><b>Geometric Data Contract:</b> Enforces Lambert 2008 (EPSG:3812). Strict axis order mapping is enforced by banning EPSG:4326 in favor of <code>OGC:CRS84</code> (Lon/Lat) to prevent PROJ XY inversions. Forces strict MULTI* geometry types. Drops 3D dimensions (Z/M). Explicit tolerance for mixed <code>GEOMETRY</code> schemas.</td>
+                <td><code>GeometryContractMixin</code></td>
+                <td><span class="badge-tc">test_strict_geometry_rejection</span><br><br><span class="badge-tc">test_mixed_geometry_tolerance</span></td>
+                <td><div class="tc-desc">Mixin validating geometric validity across all processors. Error messages are explicitly tagged [GLOBAL-ARC-10].</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-global">GLOBAL</span></td>
+                <td><span class="badge-reg">GLOBAL-ARC-11</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> ThreadPool</div><div class="io-block"><span class="io-tag io-out">OUT</span> Thread-Safe Execution</div></td>
+                <td><b>Multithread Isolation (Race Condition Prevention):</b> Each concurrent Thread MUST instantiate its own isolated DuckDB connection via the factory to prevent I/O and Catalog collision.</td>
+                <td><code>MultithreadContractMixin</code></td>
+                <td><span class="badge-tc">test_multithread_isolation</span></td>
+                <td><div class="tc-desc">Mixin simulating concurrent tasks. Assertions explicitly bubble up the [GLOBAL-ARC-11] tag on isolation failure.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-global">GLOBAL</span></td>
+                <td><span class="badge-reg">GLOBAL-ARC-12</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> tuple(theme, type)</div><div class="io-block"><span class="io-tag io-out">OUT</span> Generic Core Logic</div></td>
+                <td><b>Dynamic Feature Processing & Single Source of Truth:</b> Data-Driven Python engine. Eliminates hardcoded methods per theme, replaced by a dynamic architecture capable of ingesting any of the 15 Overture schemas configured in the <code>OVERTURE_SCHEMAS</code> constant.</td>
+                <td><code>process_feature()</code></td>
+                <td><span class="badge-tc">All atomic tests</span></td>
+                <td><div class="tc-desc">Validates business logic via the generic <code>process_feature()</code> entry point.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-global">GLOBAL</span></td>
+                <td><span class="badge-reg">GLOBAL-ARC-13</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> GeoParquet</div><div class="io-block"><span class="io-tag io-out">OUT</span> GEOMETRY / BLOB</div></td>
+                <td><b>Dynamic Spatial Hydration (Introspection):</b> Given DuckDB's occasionally unstable GeoParquet metadata inference, the ETL uses Python introspection (<code>DESCRIBE SELECT</code>) prior to execution to dynamically inject <code>ST_GeomFromWKB()</code> casting only when binary <code>BLOB</code> types are detected. Contract ensured globally via Mixin.</td>
+                <td><code>BlobHydrationContractMixin</code></td>
+                <td><span class="badge-tc">test_blob_hydration_resilience</span></td>
+                <td><div class="tc-desc">Globally injected Mixin that forces a binary mock table into processors. Test fails with explicitly tagged [GLOBAL-ARC-13] error if introspection is missing.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-global">GLOBAL</span></td>
+                <td><span class="badge-reg">GLOBAL-ARC-14</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Empty Table</div><div class="io-block"><span class="io-tag io-out">OUT</span> Empty Table (Strict Schema)</div></td>
+                <td><b>Empty State Resilience:</b> The pipeline guarantees continuous execution even if a layer is entirely emptied by semantic/spatial filters (or API connection drops). Business logic queries must not crash on 0 rows and must output a file respecting the Data Contract Schema.</td>
+                <td><code>CREATE TABLE ... AS</code></td>
+                <td><span class="badge-tc">test_step3_empty_state_resilience</span><br><br><span class="badge-tc">test_valhalla_empty_state_resilience</span></td>
+                <td><div class="tc-desc">Validates that datasets with 0 rows (or failed routing requests) process without SQL errors. Assertions explicitly tagged [GLOBAL-ARC-14].</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-global">GLOBAL</span></td>
+                <td><span class="badge-reg">GLOBAL-ARC-15</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Sparse Parquet Struct</div><div class="io-block"><span class="io-tag io-out">OUT</span> Safe Filter Bypass</div></td>
+                <td><b>Safe Semantic Introspection:</b> Because Overture exports sparse <code>misc</code> Structs (missing the `class` key if no entity uses it), the ETL safely probes key existence using a <code>try...except duckdb.BinderException</code> block. If missing, a safe bypass (<code>WHERE 1=0</code>) is dynamically injected to prevent Binder crashes.</td>
+                <td><code>try...except BinderException</code></td>
+                <td><span class="badge-tc">test_missing_struct_key_resilience</span></td>
+                <td><div class="tc-desc">Verifies that forcing a missing struct key resolves safely to 0 rows.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-global">GLOBAL</span></td>
+                <td><span class="badge-reg">GLOBAL-ARC-16</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Python Logic</div><div class="io-block"><span class="io-tag io-out">OUT</span> SQL UDF Pipeline</div></td>
+                <td><b>UDF Extensibility, Leak Prevention & NULL Resilience:</b> Complex operations must be wrapped in Python UDFs triggering exceptions natively. <b>Crucially, all network-bound UDFs must be registered with <code>side_effects=True</code> (to prevent DuckDB SQL optimizer from evaluating UDFs multiple times) AND <code>null_handling="special"</code> (to prevent <code>InvalidInputException</code> when the UDF gracefully returns NULL during empty states/failures).</b></td>
+                <td><code>create_function(..., side_effects=True, null_handling="special")</code></td>
+                <td><span class="badge-tc">test_udf_optimizer_double_execution_prevention</span><br><br><span class="badge-tc">test_valhalla_empty_state_resilience</span></td>
+                <td><div class="tc-desc">Explicitly verifies that the UDF catches malformed API responses, is never executed multiple times by the SQL optimizer, and handles API downtime (NULL returns) without crashing. Failures must bubble up natively.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-global">GLOBAL</span></td>
+                <td><span class="badge-reg">GLOBAL-ARC-17</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Assertion</div><div class="io-block"><span class="io-tag io-out">OUT</span> Tagged Error String</div></td>
+                <td><b>Tag-Driven Testing:</b> All unit tests strictly prefix their <code>AssertionError</code>, <code>ValueError</code>, or <code>pytest.fail</code> messages with the specific <code>[REG-X]</code> or <code>[GLOBAL-ARC-X]</code> identifier they validate. This ensures any CI/CD test failure immediately points to the violated functional or technical specification.</td>
+                <td><code>assert X == Y, "[REG-...] ..."</code></td>
+                <td><span class="badge-tc">All tests</span></td>
+                <td><div class="tc-desc">Testing norm applied across all `tests/` suite files.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-global">GLOBAL</span></td>
+                <td><span class="badge-reg">GLOBAL-ARC-18</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> psutil Module</div><div class="io-block"><span class="io-tag io-out">OUT</span> Float (MB)</div></td>
+                <td><b>Granular Memory Tracking:</b> Captures Peak Memory (RSS footprint in MB) natively during intensive processing stages (e.g. inside Python UDFs or thread iterations) to prevent Out-Of-Memory exceptions and provide high observability.</td>
+                <td><code>psutil.Process()</code></td>
+                <td><span class="badge-tc">test_progress_and_memory_tracking</span></td>
+                <td><div class="tc-desc">Explicitly asserts that memory footprint (> 0.0 MB) is captured during execution, tagged with [GLOBAL-ARC-18].</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-global">GLOBAL</span></td>
+                <td><span class="badge-reg">GLOBAL-ARC-19</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> SQL Iteration</div><div class="io-block"><span class="io-tag io-out">OUT</span> ProgressBar %</div></td>
+                <td><b>UDF Progress Tracking:</b> Computes the total expected calls prior to heavy executions and implements a thread-safe incrementer (<code>threading.Lock</code>) mapped directly inside SQL iterations to emit real-time logging progression (in %).</td>
+                <td><code>self.lock</code></td>
+                <td><span class="badge-tc">test_progress_and_memory_tracking</span></td>
+                <td><div class="tc-desc">Validates pre-calculation (`total_calls`) and thread-safe execution counting (`processed_calls`), tagged with [GLOBAL-ARC-19].</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-global">GLOBAL</span></td>
+                <td><span class="badge-reg">GLOBAL-ARC-20</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> DuckDB SQL</div><div class="io-block"><span class="io-tag io-out">OUT</span> PyArrow Chunks</div></td>
+                <td><b>Vectorized Data Integration (Arrow UDFs):</b> To prevent Python Garbage Collector saturation and linear memory leaks, high-volume UDFs must process data in blocks using PyArrow arrays (<code>type="arrow"</code>) rather than row-by-row scalar execution.</td>
+                <td><code>type="arrow"</code></td>
+                <td><span class="badge-tc-na">N/A</span></td>
+                <td><div class="tc-desc">Architecture enforced in Python bindings.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-global">GLOBAL</span></td>
+                <td><span class="badge-reg">GLOBAL-ARC-21</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> PyArrow Batch</div><div class="io-block"><span class="io-tag io-out">OUT</span> HTTP Threads</div></td>
+                <td><b>HTTP Batch Concurrency & Pooling:</b> Network-bound operations within Arrow UDFs must share a persistent <code>requests.Session()</code> to reuse TCP connections, and distribute row-level API calls concurrently via a <code>ThreadPoolExecutor</code> to maximize throughput and memory stability.</td>
+                <td><code>requests.Session()</code></td>
+                <td><span class="badge-tc-na">N/A</span></td>
+                <td><div class="tc-desc">Architecture enforced in Python bindings.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-global">GLOBAL</span></td>
+                <td><span class="badge-reg">GLOBAL-DOC-2</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Python Function</div><div class="io-block"><span class="io-tag io-out">OUT</span> Structured Docstring</div></td>
+                <td><b>Algorithmic Documentation Standard:</b> Every Python function must include a docstring detailing its algorithm in numbered steps (1, 2, 3...). These steps must be strictly mirrored as inline comments within the code block to guarantee readability and logic flow mapping.</td>
+                <td><code>""" 1. Do X... """</code></td>
+                <td><span class="badge-tc-na">N/A</span></td>
+                <td><div class="tc-desc">Code review enforced.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-global">GLOBAL</span></td>
+                <td><span class="badge-reg">GLOBAL-DOC-3</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Pytest Function</div><div class="io-block"><span class="io-tag io-out">OUT</span> Structured Docstring</div></td>
+                <td><b>Test Documentation Standard:</b> Unit test docstrings must explicitly detail the Objective, Test Data Rationale (why these mocks), Tested Rules (linked to logic tags), Expected Outcome, and an illustrative Example.</td>
+                <td><code>""" Objective: ... """</code></td>
+                <td><span class="badge-tc-na">N/A</span></td>
+                <td><div class="tc-desc">Code review enforced.</div></td>
+            </tr>
+
+            <!-- GLOBAL CONFIGURATION -->
+            <tr>
+                <td><span class="badge-step badge-step-config">CONFIG</span></td>
+                <td><span class="badge-reg">GLOBAL-CFG-1</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> settings.ini</div><div class="io-block"><span class="io-tag io-out">OUT</span> Python Dict</div></td>
+                <td><b>Dynamic INI Configuration Bridge:</b> Externalizes all ETL parameters into an INI file, mapped to a flat dot-notation Python dictionary. Uses <code>ast.literal_eval</code> for strong typing (Lists, Booleans).</td>
+                <td><code>configparser</code></td>
+                <td><span class="badge-tc-na">N/A</span></td>
+                <td><div class="tc-desc">Bridge evaluates upon ETL launch.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-config">CONFIG</span></td>
+                <td><span class="badge-reg">GLOBAL-CFG-2</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> INI Booleans</div><div class="io-block"><span class="io-tag io-out">OUT</span> Execution Path</div></td>
+                <td><b>Granular Activation:</b> Permits turning specific steps (0 to 4) entirely ON or OFF without modifying the python codebase.</td>
+                <td><code>config.get("step_X.enabled")</code></td>
+                <td><span class="badge-tc-na">N/A</span></td>
+                <td><div class="tc-desc">Handled implicitly in step orchestrators.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-config">CONFIG</span></td>
+                <td><span class="badge-reg">GLOBAL-DEF-TOI</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> settings.ini</div><div class="io-block"><span class="io-tag io-out">OUT</span> BBOX Array</div></td>
+                <td><b>Area of Interest Definition:</b> Specifies the exact bounding box <code>global.toi</code> (min_lon, min_lat, max_lon, max_lat) and <code>global.toi_name</code> applied dynamically during Step 0 and Step 1.</td>
+                <td><code>"global.toi": [...]</code></td>
+                <td><span class="badge-tc">config_toi</span></td>
+                <td><div class="tc-desc">Fixture mocking the bounding box array.</div></td>
+            </tr>
+
+            <!-- EXPLICIT DATA SCHEMAS (DATA CONTRACTS) -->
+            <tr>
+                <td><span class="badge-step badge-step-schema">SCHEMA</span></td>
+                <td><span class="badge-reg">REG-H3-SCH-01</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Step 1 / 2</div><div class="io-block"><span class="io-tag io-out">OUT</span> Master GeoParquet</div></td>
+                <td>
+                    <b>Master Table Schema (1-1 Cardinality):</b> Strictly defines the architecture of output tables for Step 1 (Indexation) and Step 2 (Filtered Master).
+                    <span class="schema-code">id : VARCHAR</span>
+                    <span class="schema-code">geometry : GEOMETRY (EPSG:3812 MULTI*)</span>
+                    <span class="schema-code">theme : VARCHAR</span>
+                    <span class="schema-code">type : VARCHAR</span>
+                    <span class="schema-code">version : INTEGER</span>
+                    <span class="schema-code">misc : STRUCT (Nested Overture JSON)</span>
+                    <span class="schema-code">h3_resX : BIGINT[] (Array of H3 Cells)</span>
+                </td>
+                <td><code>SELECT id, geometry, ...</code></td>
+                <td><span class="badge-tc">test_step1_master_schema</span></td>
+                <td><div class="tc-desc">Strict validation of the resulting output schema datatypes.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-schema">SCHEMA</span></td>
+                <td><span class="badge-reg">REG-H3-SCH-02</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Step 3</div><div class="io-block"><span class="io-tag io-out">OUT</span> Clipped GeoParquet</div></td>
+                <td>
+                    <b>Lightweight Clipped Table Schema (1-N Cardinality):</b> Highly optimized architecture strictly dropping heavy JSON structures to accelerate spatial queries.
+                    <span class="schema-code">h3_index : BIGINT</span>
+                    <span class="schema-code">id : VARCHAR</span>
+                    <span class="schema-code">clipped_geom : GEOMETRY (EPSG:3812 MULTI*)</span>
+                </td>
+                <td><code>SELECT h3_index, id...</code></td>
+                <td><span class="badge-tc">test_step3_clipped_schema</span></td>
+                <td><div class="tc-desc">Validates lightweight schema. Enforces MULTI* contract post-intersection.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-schema">SCHEMA</span></td>
+                <td><span class="badge-reg">REG-VAL-SCH-01</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Step 4</div><div class="io-block"><span class="io-tag io-out">OUT</span> Isochrone GeoParquet</div></td>
+                <td>
+                    <b>Isochrone Table Schema (Routing Outputs):</b> Maps the analytical outputs generated by the local Valhalla engine back to the origin POIs.
+                    <span class="schema-code">id : VARCHAR (Origin POI ID)</span>
+                    <span class="schema-code">costing : VARCHAR ('auto', 'bicycle'...)</span>
+                    <span class="schema-code">contour : INTEGER (e.g., 5, 10, 15)</span>
+                    <span class="schema-code">isochrone_geom : GEOMETRY (EPSG:3812 MULTIPOLYGON)</span>
+                </td>
+                <td><code>SELECT id, costing, ...</code></td>
+                <td><span class="badge-tc">test_isochrone_reprojection</span></td>
+                <td><div class="tc-desc">Validates data presence, routing attributes, and strict MULTIPOLYGON conversion.</div></td>
+            </tr>
+
+            <!-- STEP 0 -->
+            <tr>
+                <td><span class="badge-step badge-step-0">STEP 0</span></td>
+                <td><span class="badge-reg">REG-DL-01</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> TOI BBOX</div><div class="io-block"><span class="io-tag io-out">OUT</span> WGS84 GeoParquet</div></td>
+                <td>Raw Overture Maps network extraction via the official CLI (leveraging QuadKey bounds). Iterates dynamically over activated schemas defined in the <code>[step_0]</code> INI section.
+                    <span class="schema-code">Schema OUT: Default Overturemaps CLI output (WGS84 OGC:CRS84 strict lon/lat).</span>
+                </td>
+                <td><code>overturemaps</code></td>
+                <td><span class="badge-tc-na">N/A</span></td>
+                <td><div class="tc-desc">External binary process (subprocess).</div></td>
+            </tr>
+
+            <!-- STEP 1 -->
+            <tr>
+                <td><span class="badge-step badge-step-1">STEP 1</span></td>
+                <td><span class="badge-reg">REG-GEN-SRC-01</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Data Strategy</div><div class="io-block"><span class="io-tag io-out">OUT</span> Directory Path</div></td>
+                <td><b>Data Routing Strategy:</b> Allows the ETL to read inputs from the current pipeline run (if previous steps are executed consecutively) or fallback to a stable baseline directory.</td>
+                <td><code>load_step_X_current_run</code></td>
+                <td><span class="badge-tc-na">N/A</span></td>
+                <td><div class="tc-desc">Config evaluation rule in main.py.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-1">STEP 1</span></td>
+                <td><span class="badge-reg">REG-GEN-GEO-01</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Overture WGS84</div><div class="io-block"><span class="io-tag io-out">OUT</span> Native Filter</div></td>
+                <td>Native Spatial Pre-Filtering: DuckDB aggressively prunes out-of-bounds geometries leveraging Overture's native <code>bbox</code> struct before processing. Reprojects strictly from `OGC:CRS84` to `EPSG:3812` to prevent axis inversion.</td>
+                <td><code>WHERE bbox.xmin >=</code></td>
+                <td><span class="badge-tc">test_step1_bbox_filter</span></td>
+                <td><div class="tc-desc">Verifies strict elimination of geometries lying outside the TOI BBOX.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-1">STEP 1</span></td>
+                <td><span class="badge-reg">REG-H3-RES-01</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> config.settings</div><div class="io-block"><span class="io-tag io-out">OUT</span> Dynamic Array</div></td>
+                <td><b>Hierarchical H3 Resolutions:</b> Resolves dynamically from the <code>step_1.h3_resolutions</code> list to generate N target H3 columns.</td>
+                <td><code>self.h3_resolutions</code></td>
+                <td><span class="badge-tc">h3_resolutions</span></td>
+                <td><div class="tc-desc">Pytest fixture injecting the [8, 9, 10, 11] array.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-1">STEP 1</span></td>
+                <td><span class="badge-reg">REG-H3-POLY-02</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> config.settings</div><div class="io-block"><span class="io-tag io-out">OUT</span> Float (meters)</div></td>
+                <td><b>Metric Densification Distance:</b> Sets the line segmentization interval in meters (Lambert 2008 CRS) via <code>step_1.segmentize_step_m</code>.</td>
+                <td><code>self.segmentize_step_m</code></td>
+                <td><span class="badge-tc">test_step1_densification</span></td>
+                <td><div class="tc-desc">Verifies the parameter correctly influences node generation.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-1">STEP 1</span></td>
+                <td><span class="badge-reg">REG-H3-POLY-XX</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Lines / Polygons</div><div class="io-block"><span class="io-tag io-out">OUT</span> H3 Array Cells</div></td>
+                <td>H3 Polyfill Strategies (Python UDFs) mapped per schema: Metric Densification (ST_Segmentize_UDF) for Lines. Fallback <code>ST_PointOnSurface</code> for small Polygons, and direct spatial indexing for Points.</td>
+                <td><code>ST_Segmentize_UDF</code></td>
+                <td><span class="badge-tc">test_step1_densification</span></td>
+                <td><div class="tc-desc">Validates that complex geometries yield > 1 H3 cell index.</div></td>
+            </tr>
+
+            <!-- STEP 2 -->
+            <tr>
+                <td><span class="badge-step badge-step-2">STEP 2</span></td>
+                <td><span class="badge-reg">REG-PLC-QUAL-01</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Master Table</div><div class="io-block"><span class="io-tag io-out">OUT</span> High-Fi Entities</div></td>
+                <td>Global confidence threshold: Strictly eliminates entities possessing an Overture confidence score strictly below the configured threshold (e.g., 0.70).</td>
+                <td><code>misc['confidence'] >=</code></td>
+                <td><span class="badge-tc">test_places_confidence_filter</span></td>
+                <td><div class="tc-desc">Validates rejection of a mock featuring <code>confidence=0.40</code>.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-2">STEP 2</span></td>
+                <td><span class="badge-reg">REG-FLT-GEO-01</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Master Table</div><div class="io-block"><span class="io-tag io-out">OUT</span> Polygons >= 20m²</div></td>
+                <td>Strict Spatial Area Filter: Targets specific themes (e.g., buildings) to eliminate aberrant micro-polygons (sheds, artifacts) directly via their physical surface area in Lambert 2008.</td>
+                <td><code>ST_Area(geometry) >= 20.0</code></td>
+                <td><span class="badge-tc">test_buildings_area_filter</span></td>
+                <td><div class="tc-desc">A 1m² polygon mock is formally eliminated.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-2">STEP 2</span></td>
+                <td><span class="badge-reg">REG-FLT-SEM-01</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Master Table</div><div class="io-block"><span class="io-tag io-out">OUT</span> Targeted Entities</div></td>
+                <td><b>Universal Semantic Contracts:</b> Applies strict category filtering mapped to the <code>_categories</code> lists configured in the INI for all 15 schemas. Evaluates and raises <code>ValueError</code> upon detected semantic pollution post-execution.</td>
+                <td><code>enforce_strict_categories</code></td>
+                <td><span class="badge-tc">test_*_semantic_filter</span></td>
+                <td><div class="tc-desc">Verifies successful elimination of out-of-dictionary categories (e.g., "ruin").</div></td>
+            </tr>
+
+            <!-- STEP 3 -->
+            <tr>
+                <td><span class="badge-step badge-step-3">STEP 3</span></td>
+                <td><span class="badge-reg">REG-H3-CLIP-XX</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Filtered Master</div><div class="io-block"><span class="io-tag io-out">OUT</span> Exploded 1-N Geo</div></td>
+                <td>Spatial 1-N Unnesting: De-stacks feature arrays based on Target H3 Resolutions. Performs inverse UDF H3 reprojection from <code>OGC:CRS84</code>, and executes surgical spatial clipping (ST_Intersection).</td>
+                <td><code>ST_Intersection(...)</code></td>
+                <td><span class="badge-tc">test_step3_intersection</span></td>
+                <td><div class="tc-desc">Verifies intersection generates valid spatial fragments and correct H3 indices.</div></td>
+            </tr>
+
+            <!-- STEP 4 : VALHALLA -->
+            <tr>
+                <td><span class="badge-step badge-step-4">STEP 4</span></td>
+                <td><span class="badge-reg">REG-VAL-01</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> belgium.osm.pbf</div><div class="io-block"><span class="io-tag io-out">OUT</span> Valhalla Routing Tiles</div></td>
+                <td><b>Valhalla Graph Build:</b> The Dockerized Valhalla engine natively compiles (mjolnir) its routing tiles targeting a localized static OSM PBF file provided via <code>step_4.osm_pbf_path</code>.</td>
+                <td><code>valhalla_build_tiles</code></td>
+                <td><span class="badge-tc-na">N/A</span></td>
+                <td><div class="tc-desc">Isolated local C++ compilation via Container entrypoint.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-4">STEP 4</span></td>
+                <td><span class="badge-reg">REG-VAL-02</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Points EPSG:3812</div><div class="io-block"><span class="io-tag io-out">OUT</span> Polygons EPSG:3812</div></td>
+                <td><b>Isochrone Analytics (UDF Integration):</b> Performs "on-the-fly" Coordinate System reprojection (Lambert 2008 &rarr; <code>OGC:CRS84</code>) for origin centroids. Unnests time contours in pure SQL, executes routing calls via DuckDB Arrow UDF, extracts geometry objects explicitly, and handles reverse reprojection.</td>
+                <td><code>valhalla_isochrone_geojson_udf()</code></td>
+                <td><span class="badge-tc">test_isochrone_reprojection</span><br><br><span class="badge-tc">test_valhalla_malformed_response_enforcement</span></td>
+                <td><div class="tc-desc">Validates CRS:3812 consistency round-trip, explicit UDF pipeline error handling, and robust resilience against malformed API outputs. All assertions explicitly tagged [REG-VAL-02].</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-4">STEP 4</span></td>
+                <td><span class="badge-reg">REG-VAL-03</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> INI Dict</div><div class="io-block"><span class="io-tag io-out">OUT</span> API Payload</div></td>
+                <td><b>Dynamic Isochrone Smoothing:</b> Applies dynamic <code>denoise</code> and <code>generalize</code> parameters based on a specific (Costing Mode × Contour Time) matrix defined in the configuration to prevent polygon explosion at high travel times.</td>
+                <td><code>payload['generalize']</code></td>
+                <td><span class="badge-tc">test_dynamic_smoothing_profiles</span></td>
+                <td><div class="tc-desc">Intercepts the HTTP POST payload inside the PyArrow UDF to rigorously ensure the correct smoothing parameters are dynamically assigned.</div></td>
+            </tr>
+
+            <!-- UI / EXPORT : QGIS -->
+            <tr>
+                <td><span class="badge-step badge-step-export">UI / EXPORT</span></td>
+                <td><span class="badge-reg">UI-QGIS-01</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Step 2 Master</div><div class="io-block"><span class="io-tag io-out">OUT</span> Distributed .qgs</div></td>
+                <td><b>Distributed Generation (1 H3_8 = 1 Project):</b> Natively queries distinct H3 Resolution 8 cells from DuckDB to group outputs by spatial neighborhood. Generates one distinct, standalone XML QGIS project file (<code>.qgs</code>) strictly scoped per H3 cell.</td>
+                <td><code>QGISWorkspaceGenerator</code></td>
+                <td><span class="badge-tc">test_qgis_distributed_generation</span></td>
+                <td><div class="tc-desc">Asserts exact match between queried distinct H3_8 cells and generated .qgs files on disk.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-export">UI / EXPORT</span></td>
+                <td><span class="badge-reg">UI-QGIS-02</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> JSON Introspection</div><div class="io-block"><span class="io-tag io-out">OUT</span> XML UI Tree</div></td>
+                <td><b>Deep Spatial Tree Architecture:</b> Enforces a strict internal <code>layer-tree-group</code> XML structure nesting by schema family, explicit Subtype, and identifier: <code>Theme_Type_Subtype &gt; POI: &lt;id&gt; &gt; Mode_Contour</code>. Introspects Overture JSON dicts safely in Python to resolve the dynamic subtype with a robust <code>unknown</code> fallback.</td>
+                <td><code>layer-tree-group</code></td>
+                <td><span class="badge-tc">test_qgis_spatial_tree_and_anticrash</span></td>
+                <td><div class="tc-desc">Parses generated XML to ensure structural integrity of the hierarchy down to the subtype node.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-export">UI / EXPORT</span></td>
+                <td><span class="badge-reg">UI-QGIS-03</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Step 4 Parquets</div><div class="io-block"><span class="io-tag io-out">OUT</span> Granular Layers</div></td>
+                <td><b>Granular Layer Generation & Query Builder:</b> Abandons opacity-multiplexing in favor of explicit analytical granularity. Binds 9 discrete physical MapLayers per POI (3 Modes × 3 Contours) via a composite native OGR URI suffix (<code>|subset="id"='x' AND "contour"='y'</code>) to prevent memory overload.</td>
+                <td><code>ogr_datasource_uri</code></td>
+                <td><span class="badge-tc">test_qgis_multiplexing_and_query_builder</span></td>
+                <td><div class="tc-desc">Validates data source relative path routing and ensures the OGR native subset string explicitly filters by both POI ID and Time Contour directly in the URI.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-export">UI / EXPORT</span></td>
+                <td><span class="badge-reg">UI-QGIS-04</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> XML Nodes</div><div class="io-block"><span class="io-tag io-out">OUT</span> Safe UI Load</div></td>
+                <td><b>UX Anti-Crash Strategy:</b> Explicitly injects <code>expanded="0"</code> and <code>checked="Qt::Unchecked"</code> directives across all layer tree groups and items to prevent rendering lockups upon opening highly dense workspaces.</td>
+                <td><code>expanded="0"</code></td>
+                <td><span class="badge-tc">test_qgis_spatial_tree_and_anticrash</span></td>
+                <td><div class="tc-desc">Asserts that absolutely all group levels are properly collapsed and unchecked by default.</div></td>
+            </tr>
+        </tbody>
+    </table>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/simple-datatables@latest"></script>
+<script>
+    document.addEventListener("DOMContentLoaded", () => {
+        new simpleDatatables.DataTable("#specsTable", {
+            paging: false, searchable: true, sortable: true,
+            labels: { placeholder: "Search...", noRows: "No rules found", info: "{rows} total entries" }
+        });
+    });
+</script>
+</body>
+</html>

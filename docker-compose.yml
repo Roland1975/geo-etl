@@ -6,7 +6,7 @@ services:
       dockerfile: Dockerfile
     container_name: geo-etl
     tty: true        # Keeps the interactive terminal open
-    stdin_open: true 
+    stdin_open: true
     volumes:
       - ./:/app
       - ./data:/app/data
@@ -15,6 +15,28 @@ services:
       - PYTHONPATH=/app
     # Keeps the ETL container alive in the background
     command: tail -f /dev/null
+    depends_on:
+      - valhalla
+
+  qgis:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: qgis-desktop
+    network_mode: "host"
+    environment:
+      - DISPLAY=${DISPLAY}
+      - QT_QPA_PLATFORM=xcb
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix
+      - /datadisk:/datadisk
+      - ./:/app
+      - ./data:/app/data
+      # NOUVEAU : Sauvegarde l'état de l'interface, les plugins et les paramètres
+      - ./qgis_profile:/root/.local/share/QGIS/QGIS3
+    devices:
+      - /dev/dri:/dev/dri
+    command: qgis
     depends_on:
       - valhalla
 

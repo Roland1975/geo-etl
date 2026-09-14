@@ -13,7 +13,7 @@ __pycache__/
 .pytest_cache/
 .coverage
 htmlcov/
-
+qgis_profile/
 
 data/
 tmp/

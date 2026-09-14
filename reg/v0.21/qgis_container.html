@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Résumé : Architecture Docker QGIS &amp; GeoParquet</title>
+  <style>
+    :root {
+      --primary-color: #2c3e50;
+      --accent-color: #5aa430; /* Vert QGIS */
+      --bg-color: #f8f9fa;
+      --text-color: #333;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      line-height: 1.6;
+      color: var(--text-color);
+      background-color: var(--bg-color);
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 2rem;
+    }
+
+    .container {
+      background-color: #ffffff;
+      padding: 2rem 3rem;
+      border-radius: 8px;
+      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+    }
+
+    h1 {
+      color: var(--primary-color);
+      border-bottom: 3px solid var(--accent-color);
+      padding-bottom: 0.5rem;
+      margin-top: 0;
+    }
+
+    h2 {
+      color: var(--primary-color);
+      margin-top: 2rem;
+      border-bottom: 1px solid #eee;
+      padding-bottom: 0.3rem;
+    }
+
+    h3 {
+      color: var(--primary-color);
+      margin-top: 1.5rem;
+    }
+
+    ul {
+      padding-left: 1.5rem;
+    }
+
+    li {
+      margin-bottom: 0.5rem;
+    }
+
+    code {
+      background-color: #f1f3f5;
+      padding: 0.2rem 0.4rem;
+      border-radius: 4px;
+      font-family: Consolas, Monaco, "Courier New", monospace;
+      font-size: 0.9em;
+      color: #d63384;
+    }
+
+    pre {
+      background-color: #f1f3f5;
+      padding: 1rem;
+      border-radius: 6px;
+      overflow-x: auto;
+      margin: 1rem 0;
+    }
+
+    pre code {
+      background-color: transparent;
+      padding: 0;
+      color: #212529;
+      font-size: 0.95em;
+    }
+
+    .highlight {
+      background-color: #e8f5e9;
+      border-left: 4px solid var(--accent-color);
+      padding: 1rem;
+      margin: 1.5rem 0;
+      border-radius: 0 4px 4px 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Architecture du Conteneur QGIS</h1>
+    <p>Ce document résume les choix techniques pour conteneuriser QGIS avec le support de <code>pyarrow</code> (GeoParquet) et <code>h3-py</code>, avec redirection graphique X11.</p>
+
+    <div class="highlight">
+      <strong>L'objectif principal :</strong> Créer un environnement performant, léger et graphiquement stable pour manipuler des données spatiales avancées.
+    </div>
+
+    <h2>1. L'approche &laquo;&nbsp;Sans Conda&nbsp;&raquo; (apt + pip)</h2>
+    <p>L'utilisation de Miniconda a été écartée au profit d'une installation directe via le gestionnaire de paquets de l'OS et <code>pip</code>. Les raisons sont les suivantes :</p>
+    <ul>
+      <li><strong>Intégration PyQGIS (Stabilité) :</strong> QGIS est fortement couplé aux librairies C++ (Qt, GDAL). L'utilisation de <code>pip install --break-system-packages</code> permet d'installer les dépendances sur le Python natif de l'OS. Cela évite les conflits de librairies dynamiques (<code>.so</code>) et les plantages de l'interface graphique.</li>
+      <li><strong>Légèreté :</strong> Conda duplique l'environnement Python et télécharge ses propres binaires système. S'en passer réduit considérablement la taille de l'image Docker finale.</li>
+      <li><strong>Vitesse de build :</strong> Le téléchargement de roues (wheels) pré-compilées via <code>pip</code> est beaucoup plus rapide que la résolution d'environnement de Conda.</li>
+    </ul>
+
+    <h2>2. L'automatisation via <code>startup.py</code></h2>
+    <p>Plutôt que de modifier des fichiers XML complexes, on exploite le fait que QGIS exécute automatiquement tout script Python nommé <code>startup.py</code> placé dans le dossier de profil utilisateur (<code>/root/.local/share/QGIS/QGIS3/</code>) au lancement.</p>
+    
+    <h3>Ce que fait le script :</h3>
+    <ul>
+      <li><strong>Définition des Favoris :</strong> Il utilise l'API <code>QgsSettings</code> pour épingler automatiquement le répertoire de données partagé (ex&nbsp;: <code>/workspace</code>) dans l'explorateur (Browser) de QGIS dès l'ouverture.</li>
+      <li><strong>Ergonomie des Popups :</strong> Il configure l'outil d'identification (Identify Tool) pour ouvrir systématiquement le formulaire d'attributs d'une géométrie sous forme de fenêtre volante (popup), au lieu de l'afficher dans le panneau latéral par défaut.</li>
+    </ul>
+
+    <h2>3. Lancement du Conteneur</h2>
+    <p>Le transfert de l'interface graphique vers le système hôte (X11 Forwarding) est assuré par le partage du socket X11. La commande d'exécution type est :</p>
+    <pre><code>docker run -it --rm --net=host -e DISPLAY=$DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix:ro -v /chemin/vers/donnees:/workspace mon_image_qgis</code></pre>
+  </div>
+</body>
+</html>
