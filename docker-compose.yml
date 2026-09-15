@@ -1,11 +1,12 @@
-# docker-compose.yml
 services:
   geo-etl:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: geo-etl
-    tty: true        # Keeps the interactive terminal open
+    # Prevents file permission issues on host volumes by running as a standard user
+    user: "1000:1001"
+    tty: true
     stdin_open: true
     volumes:
       - ./:/app
@@ -13,7 +14,7 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - PYTHONPATH=/app
-    # Keeps the ETL container alive in the background
+    # Keeps the container alive in the background for interactive execution
     command: tail -f /dev/null
     depends_on:
       - valhalla
@@ -23,18 +24,30 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: qgis-desktop
+    # Ensures generated projects and profile settings belong to the host user
+    user: "1000:1001"
+    # Required for proper X11 graphical server communication
     network_mode: "host"
     environment:
+      # GUI rendering variables
       - DISPLAY=${DISPLAY}
       - QT_QPA_PLATFORM=xcb
+      # Redirects home to an accessible directory for non-root execution
+      - HOME=/tmp
+      # Points to the X server authorization cookie
+      - XAUTHORITY=/tmp/.Xauthority
     volumes:
+      # Mounts the X11 socket to allow graphical interface rendering
       - /tmp/.X11-unix:/tmp/.X11-unix
+      # Injects the host's X11 authorization cookie as read-only
+      - ${HOME}/.Xauthority:/tmp/.Xauthority:ro
       - /datadisk:/datadisk
       - ./:/app
       - ./data:/app/data
-      # NOUVEAU : Sauvegarde l'état de l'interface, les plugins et les paramètres
-      - ./qgis_profile:/root/.local/share/QGIS/QGIS3
+      # Persists QGIS user profile, settings, and plugins locally on the host
+      - ./qgis_profile:/tmp/.local/share/QGIS/QGIS3
     devices:
+      # Passes GPU access for hardware acceleration
       - /dev/dri:/dev/dri
     command: qgis
     depends_on:
@@ -46,12 +59,12 @@ services:
     ports:
       - "8002:8002"
     volumes:
-      # [REG-VAL-01] Persistent directory for the generated routing tiles and config
+      # Persistent directory for the generated routing tiles
       - ./data/valhalla_tiles:/custom_files
-      # Read-only mount of the OSM PBF file into Valhalla's expected directory for auto-building
+      # Read-only mount of the OSM extract to automatically trigger Valhalla's auto-build script
       - ./data/in/osm/2026-09-09/belgium.osm.pbf:/custom_files/belgium.osm.pbf:ro
     environment:
-      # [REG-VAL-01] Disabling heavy features for a faster local build targeted at standard routing
+      # Disables heavy features to significantly speed up the local tile building process
       - build_elevation=False
       - build_admins=False
       - build_timezones=False
