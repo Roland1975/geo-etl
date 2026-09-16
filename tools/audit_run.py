@@ -58,8 +58,8 @@ def audit_run(run_name: str):
                 f.write(summary_df.to_string(index=False) + "\n\n")
 
                 # 2. Execute and append the random sample using Pandas
-                f.write("--- 🎲 DATA PREVIEW (2 Random Rows) ---\n")
-                sample_df = conn.sql(f"SELECT * FROM read_parquet('{filepath}') USING SAMPLE 2 ROWS;").df()
+                f.write("--- 🎲 DATA PREVIEW (10 Random Rows) ---\n")
+                sample_df = conn.sql(f"SELECT * FROM read_parquet('{filepath}') USING SAMPLE 10 ROWS;").df()
                 f.write(sample_df.to_string(index=False) + "\n\n\n")
                 
             except Exception as e:

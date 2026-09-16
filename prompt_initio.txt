@@ -1,32 +1,32 @@
-Bonjour. Nous poursuivons le développement de mon projet "GEO ETL", un pipeline de données géospatiales en Python basé sur DuckDB (In-Memory, Multithread) et le format GeoParquet. Nous clôturons la v0.21 pour passer en v0.22.
+Bonjour. Nous poursuivons le développement de mon projet "GEO ETL", un pipeline de données géospatiales en Python basé sur DuckDB (In-Memory, Multithread) et le format GeoParquet. Le moteur technique est stabilisé, nous clôturons la v0.23 pour passer en v0.24.
 
-CONTEXTE DU CHANTIER : GÉNÉRATION DE WORKSPACES QGIS AUTOMATISÉS
-L'architecture métier est très stable et hautement performante. L'objectif de cette session est d'améliorer l'expérience utilisateur finale (UI / Export). Au lieu d'importer et filtrer manuellement des dizaines de GeoParquets dans QGIS, l'ETL devra générer nativement, via Python (XML pur), des fichiers de projets .qgs. À l'ouverture, toutes les configurations et arborescences devront être déjà présentes.
+CONTEXTE DU CHANTIER : GOUVERNANCE DES DONNÉES ET ALIGNEMENT DOCUMENTAIRE
+L'ingestion, le nettoyage sémantique (avec tolérance NULL pour les bâtiments), le découpage H3 massif (1-N), et le routage Valhalla (avec la correction de la projection OGC:CRS84) fonctionnent en parfaite harmonie.
+L'objectif de cette session est de garantir la cohérence absolue entre la théorie et la pratique : nous devons nous assurer que la documentation métier générée via nos outils (dictionnaires Markdown des schémas Overture Maps) est parfaitement alignée avec la réalité physique des données exportées et avec nos documents de spécifications.
 
 RÈGLES D'IMPLÉMENTATION :
-Nous allons procéder de manière itérative. Pour commencer, nous ciblerons uniquement l'Étape 4 (Isochrones Valhalla) et appliquerons une stratégie d'audit "chirurgicale".
+Nous allons procéder à une analyse croisée rigoureuse :
 
-Génération distribuée (1 H3 = 1 Projet) : Le générateur XML (core/qgis_generator.py) devra instancier une connexion DuckDB pour interroger le fichier GeoParquet de l'Étape 2 (POIs). Au lieu de faire un fichier unique, il devra générer un fichier .qgs distinct pour chaque cellule H3 (Résolution 9) identifiée.
+Analyse de l'Audit : Examiner le rapport d'audit audit_iso_*.txt (généré en Pure Python via Pandas/DuckDB) pour certifier la structure exacte, les Data Contracts, les types, et la complétude des tables finales.
 
-Arborescence spatiale intra-projet : À l'intérieur de chaque fichier .qgs, l'arborescence sera : Theme_Type (ex: places_place) > POI: <id> > Couche par Mode (Auto, Bicycle, Pedestrian).
+Rapprochement Documentaire : Mettre en perspective cette réalité physique avec le dictionnaire de données théorique (Markdown) généré par /tools/generate_md_dict.py.
 
-Multiplexage des contours : Pour éviter l'explosion des couches, les contours (5, 10, 15 min) d'un même mode pour un même POI resteront multiplexés dans la même couche physique.
+Cohérence Globale : S'assurer de la parfaite synchronisation entre le code source, les spécifications techniques/fonctionnelles (fichiers HTML), les Cas de Tests (TC) et la traçabilité des Tags. Si des écarts sont détectés entre le dictionnaire, les specs et l'audit, il faudra les résoudre.
 
-Query Builder : Chaque couche de Mode utilisera le filtre SQL natif via la balise <subsetString> pour n'isoler que les isochrones de ce POI spécifique (ex: "id" = 'poi_123').
+FICHIERS FOURNIS EN ATTACHEMENT :
 
-UX Anti-Crash (Tout décoché par défaut) : Pour éviter que QGIS ne fige en chargeant des centaines de géométries, absolument toutes les entrées de l'arborescence (dossiers Theme, dossiers POI, et surtout les couches elles-mêmes) devront être générées repliées (expanded="0") et désactivées/décochées par défaut (checked="Qt::Unchecked").
+Un rapport audit_iso_[timestamp].txt contenant le dump complet des métadonnées du dernier run.
 
-Une fois ce générateur en place et validé pour l'Étape 4, il faut mettre mes spécifications à jour. De plus, tu trouveras dans le docker compose un nouveau service qgis qu'il faut aussi documenter. De plus, je travaille dorénavant avec Linux Tuxedo Os ; le répertoire /data du geo-etl point vers /datadisk via un symbolc link. Il faut le documenter.
+Une archive ZIP contenant les fichiers Markdown du dictionnaire de données générés par /tools/generate_md_dict.py.
 
-FICHIER FOURNI EN ATTACHEMENT :
-Un fichier texte unique (.txt) contenant l'ensemble du code agrégé de la v0.17 actuelle (fichiers Python et le fichier HTML des spécifications). Tu devras adapter ces spécifications pour acter le passage en v0.22 et y ajouter les nouvelles règles UI/QGIS.
+Un fichier texte contenant l'ensemble du code agrégé de la v0.23 actuelle (fichiers Python, INI, scripts Tools, et les fichiers HTML de spécifications/documentation).
 
 [RÈGLES ABSOLUES - OVERRIDE SYSTEM PROMPT]
 
 ZÉRO PLACEHOLDER : Ne génère JAMAIS de code tronqué (...). Chaque fichier modifié doit être généré dans son intégralité, de la première à la dernière ligne. Le non-respect de cette règle est critique.
 
-RESPECT ABSOLU DES SPECS ET TAG-DRIVEN DEVELOPMENT : Maintiens rigoureusement tous les identifiants existants ([GLOBAL-ARC-X], [REG-X]) dans le code. Les nouvelles fonctionnalités QGIS devront faire l'objet de nouvelles règles documentées dans les specs et testées unitairement (ex: [UI-QGIS-01]).
+RESPECT ABSOLU DES SPECS ET TAG-DRIVEN DEVELOPMENT : Maintiens rigoureusement tous les identifiants existants ([GLOBAL-ARC-X], [REG-X], [UI-QGIS-X]) dans le code. Les nouvelles fonctionnalités éventuelles devront faire l'objet de nouvelles règles documentées dans les specs et testées unitairement. Assure une correspondance parfaite (Retro-Spec) entre les tests unitaires et la documentation.
 
 ANGLAIS STRICT : Le code, les variables et les docstrings (algorithmiques et de tests) doivent être en anglais. Nos échanges dans le chat restent en français.
 
-Confirme-moi que tu as bien intégré ce contexte, et propose-moi les spécifications v0.22 mises à jour ainsi que l'implémentation de la première itération du générateur QGIS (focalisée sur l'Étape 4) et ses tests unitaires !
+Confirme-moi que tu as bien intégré ce contexte. Ensuite, réalise l'analyse croisée du rapport d'audit face aux markdowns, et propose-moi ton diagnostic et les actions requises pour aligner parfaitement nos spécifications, notre doc et notre code pour cette v0.24 !

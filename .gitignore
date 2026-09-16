@@ -26,3 +26,5 @@ docs_overture.txt
 .idea/
 .venv
 venv-geo-etl/
+audit_*.txt
+data/audit/
