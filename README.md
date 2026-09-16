@@ -75,6 +75,7 @@ ls -l data
 
 ### ETL Execution (Orchestrator)
 To launch the complete pipeline, run the main script. The orchestrator reads configuration from `config/settings.ini` and generates a new isolated, timestamped Run in the `data/runs/` folder.
+
 ```bash
 docker exec -it geo-etl python main.py
 ```
@@ -84,7 +85,9 @@ You can interact directly with the `.parquet` files generated at each step using
 ```bash
 docker exec -it geo-etl duckdb
 ```
+
 *Useful query examples inside the DuckDB prompt*:
+
 ```sql
 SELECT * FROM 'data/in/overture_parquet/places.parquet';
 SUMMARIZE SELECT * FROM 'data/in/overture_parquet/places.parquet';
@@ -109,9 +112,12 @@ docker exec -it geo-etl python tools/generate_md_dict.py
 docker exec -it geo-etl pytest tests/ -v
 ```
 
+
 ### Git Workflow
 The manual Git process has been replaced by the `release.sh` script. You must provide a commit message and a version tag as arguments to automatically stage, commit, tag, and push your changes.
+
 ```bash
+# message to commit
 ./release.sh "Your commit message" v0.14
 ```
 
@@ -126,18 +132,13 @@ Parses the directory tree (excluding data folders) and merges all `.py`, `.ini`,
 **Linux (Bash):**
 
 ```bash
-find . -type f \
-  -not -path "*/data/*" \
-  -not -path "*/__pycache__/*" \
-  -not -path "*/.git/*" \
-  \( -name "*.py" -o -name "*.ini" -o -name "*.html" -o -name "*.sql" -o -name "Dockerfile" -o -name "docker-compose.yml" -o -name "requirements.txt" \) \
-  -exec sh -c 'for f; do echo -e "\n\n========================================\nFILE : $f\n========================================"; cat "$f"; done' _ {} + > code_a_auditer.txt
-```
 
-**Windows (PowerShell):**
-
-```powershell
-Get-ChildItem -Recurse -File | Where-Object { $_.FullName -notmatch '[\\/]data[\\/]' -and ($_.Extension -match "\.(py|ini|html|sql)$" -or $_.Name -match "^(Dockerfile|docker-compose\.yml|requirements\.txt)$") } | ForEach-Object { "`n`n========================================`nFILE : $($_.FullName)`n========================================`n"; Get-Content $_.FullName } | Out-File -FilePath code_a_auditer.txt -Encoding utf8
+git ls-files | grep -E '\.(py|ini|sql)$|^Dockerfile$|^docker-compose\.yml$|^requirements\.txt$' | grep -v '^reg/' | while read -r f; do
+  if [ -f "$f" ]; then
+    echo -e "\n\n========================================\nFILE : $f\n========================================"
+    cat "$f"
+  fi
+done > code_a_auditer.txt
 ```
 
 ### 2. Overture Maps Schema Concatenation
@@ -146,12 +147,6 @@ Get-ChildItem -Recurse -File | Where-Object { $_.FullName -notmatch '[\\/]data[\
 
 ```bash
 find data/in/schema_documentation -type f -name "*.md" -exec sh -c 'for f; do echo -e "\n\n========================================\nFILE : $f\n========================================"; cat "$f"; done' _ {} + > docs_overture.txt
-```
-
-**Windows (PowerShell):**
-
-```powershell
-Get-ChildItem -Path "data\in\schema_documentation" -Recurse -Filter *.md | ForEach-Object { "`n`n========================================`nFILE : $($_.Name)`n========================================`n"; Get-Content $_.FullName } | Out-File -FilePath docs_overture.txt -Encoding utf8
 ```
 
 *(Note: If you experience Docker CLI hints on Windows, you can disable them by running `$env:DOCKER_CLI_HINTS="false"`).*

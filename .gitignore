@@ -24,3 +24,5 @@ docs_overture.txt
 
 .vscode/
 .idea/
+.venv
+venv-geo-etl/
