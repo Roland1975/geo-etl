@@ -231,6 +231,7 @@ class Step4ValhallaProcessor:
         contours_sql = "[" + ", ".join(map(str, contours)) + "]"
 
         # 3. Compile deeply nested CTE processing sequential logic: Reprojection, Unnesting, HTTP UDF execution.
+        # [FIX] Forcing OGC:CRS84 to strictly avoid X/Y inversion bugs with PROJ during Lat/Lon extraction
         sql_query = f"""
         WITH source_points AS (
             SELECT id, 
@@ -246,7 +247,6 @@ class Step4ValhallaProcessor:
             SELECT id, contour, valhalla_isochrone_geojson_udf(lon, lat, '{costing}', contour) AS geojson_str
             FROM unnested_contours
         )
-        -- 4. Finalize CTE wrapping Valhalla GeoJSON string back into robust EPSG:3812 geometries.
         SELECT id, '{costing}' AS costing, contour,
                ST_Multi(ST_MakeValid(ST_Transform(ST_GeomFromGeoJSON(geojson_str), 'OGC:CRS84', 'EPSG:3812'))) AS isochrone_geom
         FROM valhalla_api WHERE geojson_str IS NOT NULL;

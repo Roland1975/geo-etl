@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GEO ETL - Functional & Technical Specifications v0.21</title>
+    <title>GEO ETL - Functional & Technical Specifications v0.23</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/simple-datatables@latest/dist/style.css">
     <style>
@@ -33,6 +33,7 @@
         .badge-step-3 { background-color: #9333ea; color: #ffffff; }
         .badge-step-4 { background-color: #059669; color: #ffffff; }
         .badge-step-export { background-color: #f43f5e; color: #ffffff; }
+        .badge-step-infra { background-color: #475569; color: #ffffff; }
         
         .badge-reg { display: inline-block; padding: 4px 10px; border-radius: 4px; font-size: 0.9rem; font-weight: bold; font-family: monospace; background-color: var(--pico-card-background-color); border: 1px solid var(--pico-muted-border-color); white-space: nowrap; }
         .badge-tc { display: inline-block; margin: 2px; padding: 4px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: bold; font-family: monospace; background-color: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); white-space: nowrap; }
@@ -50,8 +51,8 @@
 <main class="container-fluid">
     <div class="header-container">
         <div class="header-title">
-            <h1>GEO ETL - Functional & Technical Specifications <span class="version-badge">v0.21</span></h1>
-            <p>Parquet Data Contracts, Explicit Target Schemas & Datatypes, H3 Res 8 Granularity, Subtype Fallbacks</p>
+            <h1>GEO ETL - Functional & Technical Specifications <span class="version-badge">v0.23</span></h1>
+            <p>Parquet Data Contracts, H3 Res 9 Distribution, QGIS Multiplexing, Tuxedo OS Optimization & Pure Python Auditing</p>
         </div>
     </div>
 
@@ -87,6 +88,26 @@
                 <td><code>--</code></td>
                 <td><span class="badge-tc-na">N/A</span></td>
                 <td><div class="tc-desc">Project framing and use-cases.</div></td>
+            </tr>
+
+            <!-- INFRASTRUCTURE & TOOLS -->
+            <tr>
+                <td><span class="badge-step badge-step-infra">INFRA</span></td>
+                <td><span class="badge-reg">INFRA-01</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Tuxedo OS</div><div class="io-block"><span class="io-tag io-out">OUT</span> Docker Vol</div></td>
+                <td><b>Workstation Storage & QGIS Orchestration:</b> Optimized for high-performance Linux Tuxedo OS environments. The primary <code>/data</code> pipeline directory maps to a dedicated <code>/datadisk</code> partition via symbolic linking, ensuring accelerated I/O. Additionally, a containerized <code>qgis</code> service is provisioned via Docker Compose, attached to the host's X11 socket to render the UI flawlessly without polluting the host system.</td>
+                <td><code>docker-compose</code></td>
+                <td><span class="badge-tc-na">N/A</span></td>
+                <td><div class="tc-desc">Infrastructure hardware and software mappings.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-infra">TOOL</span></td>
+                <td><span class="badge-reg">TOOL-AUDIT-01</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Python Script</div><div class="io-block"><span class="io-tag io-out">OUT</span> TXT Report</div></td>
+                <td><b>Pure Python Architecture QA:</b> Empowers automated validation through a standalone pure-Python DuckDB script (<code>tools/audit_run.py</code>) parsing runs sequentially. Injects <code>SET max_line_width=10000;</code> internally guaranteeing generated ASCII summary arrays and random sample extracts are fully un-truncated.</td>
+                <td><code>duckdb.connect()</code></td>
+                <td><span class="badge-tc-na">N/A</span></td>
+                <td><div class="tc-desc">Manual execution validation providing complete visibility over metadata.</div></td>
             </tr>
 
             <!-- GLOBAL ARCHITECTURE -->
@@ -177,7 +198,7 @@
                 <td><div class="io-block"><span class="io-tag io-in">IN</span> Python Logic</div><div class="io-block"><span class="io-tag io-out">OUT</span> SQL UDF Pipeline</div></td>
                 <td><b>UDF Extensibility, Leak Prevention & NULL Resilience:</b> Complex operations must be wrapped in Python UDFs triggering exceptions natively. <b>Crucially, all network-bound UDFs must be registered with <code>side_effects=True</code> (to prevent DuckDB SQL optimizer from evaluating UDFs multiple times) AND <code>null_handling="special"</code> (to prevent <code>InvalidInputException</code> when the UDF gracefully returns NULL during empty states/failures).</b></td>
                 <td><code>create_function(..., side_effects=True, null_handling="special")</code></td>
-                <td><span class="badge-tc">test_udf_optimizer_double_execution_prevention</span><br><br><span class="badge-tc">test_valhalla_empty_state_resilience</span></td>
+                <td><span class="badge-tc">test_udf_optimizer_double_execution_prevention</span><br><br><span class="badge-tc">test_valhalla_empty_state_resilience</span><br><br><span class="badge-tc">test_valhalla_malformed_response_enforcement</span></td>
                 <td><div class="tc-desc">Explicitly verifies that the UDF catches malformed API responses, is never executed multiple times by the SQL optimizer, and handles API downtime (NULL returns) without crashing. Failures must bubble up natively.</div></td>
             </tr>
             <tr>
@@ -213,8 +234,8 @@
                 <td><div class="io-block"><span class="io-tag io-in">IN</span> DuckDB SQL</div><div class="io-block"><span class="io-tag io-out">OUT</span> PyArrow Chunks</div></td>
                 <td><b>Vectorized Data Integration (Arrow UDFs):</b> To prevent Python Garbage Collector saturation and linear memory leaks, high-volume UDFs must process data in blocks using PyArrow arrays (<code>type="arrow"</code>) rather than row-by-row scalar execution.</td>
                 <td><code>type="arrow"</code></td>
-                <td><span class="badge-tc-na">N/A</span></td>
-                <td><div class="tc-desc">Architecture enforced in Python bindings.</div></td>
+                <td><span class="badge-tc">test_isochrone_reprojection</span></td>
+                <td><div class="tc-desc">Architecture enforced natively within Python bindings. Validated through end-to-end integration matching.</div></td>
             </tr>
             <tr>
                 <td><span class="badge-step badge-step-global">GLOBAL</span></td>
@@ -223,7 +244,7 @@
                 <td><b>HTTP Batch Concurrency & Pooling:</b> Network-bound operations within Arrow UDFs must share a persistent <code>requests.Session()</code> to reuse TCP connections, and distribute row-level API calls concurrently via a <code>ThreadPoolExecutor</code> to maximize throughput and memory stability.</td>
                 <td><code>requests.Session()</code></td>
                 <td><span class="badge-tc-na">N/A</span></td>
-                <td><div class="tc-desc">Architecture enforced in Python bindings.</div></td>
+                <td><div class="tc-desc">Architecture enforced natively within Python bindings.</div></td>
             </tr>
             <tr>
                 <td><span class="badge-step badge-step-global">GLOBAL</span></td>
@@ -405,10 +426,10 @@
                 <td><span class="badge-step badge-step-2">STEP 2</span></td>
                 <td><span class="badge-reg">REG-FLT-SEM-01</span></td>
                 <td><div class="io-block"><span class="io-tag io-in">IN</span> Master Table</div><div class="io-block"><span class="io-tag io-out">OUT</span> Targeted Entities</div></td>
-                <td><b>Universal Semantic Contracts:</b> Applies strict category filtering mapped to the <code>_categories</code> lists configured in the INI for all 15 schemas. Evaluates and raises <code>ValueError</code> upon detected semantic pollution post-execution.</td>
+                <td><b>Universal Semantic Contracts:</b> Applies strict category filtering mapped to the <code>_categories</code> lists configured in the INI for all 15 schemas. Evaluates and raises <code>ValueError</code> upon detected semantic pollution. <b>Important Override:</b> Building entities missing class structures gracefully bypass semantic destruction, actively allowing <code>NULL</code> classes to survive[cite: 1].</td>
                 <td><code>enforce_strict_categories</code></td>
-                <td><span class="badge-tc">test_*_semantic_filter</span></td>
-                <td><div class="tc-desc">Verifies successful elimination of out-of-dictionary categories (e.g., "ruin").</div></td>
+                <td><span class="badge-tc">test_places_semantic_filter</span><br><br><span class="badge-tc">test_buildings_semantic_filter</span><br><br><span class="badge-tc">test_transportation_semantic_filter</span></td>
+                <td><div class="tc-desc">Verifies successful elimination of out-of-dictionary categories across varying themes (e.g., "ruin" building deleted).</div></td>
             </tr>
 
             <!-- STEP 3 -->
@@ -436,7 +457,7 @@
                 <td><span class="badge-step badge-step-4">STEP 4</span></td>
                 <td><span class="badge-reg">REG-VAL-02</span></td>
                 <td><div class="io-block"><span class="io-tag io-in">IN</span> Points EPSG:3812</div><div class="io-block"><span class="io-tag io-out">OUT</span> Polygons EPSG:3812</div></td>
-                <td><b>Isochrone Analytics (UDF Integration):</b> Performs "on-the-fly" Coordinate System reprojection (Lambert 2008 &rarr; <code>OGC:CRS84</code>) for origin centroids. Unnests time contours in pure SQL, executes routing calls via DuckDB Arrow UDF, extracts geometry objects explicitly, and handles reverse reprojection.</td>
+                <td><b>Isochrone Analytics (UDF Integration):</b> Unnests time contours in pure SQL, executes routing calls via DuckDB Arrow UDF, extracts geometry explicitly, and handles reverse reprojection. <b>Important Override:</b> Employs <code>OGC:CRS84</code> strings internally to explicitly silence the PROJ inversion bug causing standard WGS84 (EPSG:4326) representations to flip X/Y (Lat/Lon) matrices into Somalian coordinates[cite: 1].</td>
                 <td><code>valhalla_isochrone_geojson_udf()</code></td>
                 <td><span class="badge-tc">test_isochrone_reprojection</span><br><br><span class="badge-tc">test_valhalla_malformed_response_enforcement</span></td>
                 <td><div class="tc-desc">Validates CRS:3812 consistency round-trip, explicit UDF pipeline error handling, and robust resilience against malformed API outputs. All assertions explicitly tagged [REG-VAL-02].</div></td>
@@ -456,28 +477,28 @@
                 <td><span class="badge-step badge-step-export">UI / EXPORT</span></td>
                 <td><span class="badge-reg">UI-QGIS-01</span></td>
                 <td><div class="io-block"><span class="io-tag io-in">IN</span> Step 2 Master</div><div class="io-block"><span class="io-tag io-out">OUT</span> Distributed .qgs</div></td>
-                <td><b>Distributed Generation (1 H3_8 = 1 Project):</b> Natively queries distinct H3 Resolution 8 cells from DuckDB to group outputs by spatial neighborhood. Generates one distinct, standalone XML QGIS project file (<code>.qgs</code>) strictly scoped per H3 cell.</td>
+                <td><b>Distributed Generation (1 H3_9 = 1 Project):</b> Natively queries distinct H3 Resolution 9 cells from DuckDB to group outputs by spatial neighborhood. Generates one distinct, standalone XML QGIS project file (<code>.qgs</code>) strictly scoped per H3 cell.</td>
                 <td><code>QGISWorkspaceGenerator</code></td>
                 <td><span class="badge-tc">test_qgis_distributed_generation</span></td>
-                <td><div class="tc-desc">Asserts exact match between queried distinct H3_8 cells and generated .qgs files on disk.</div></td>
+                <td><div class="tc-desc">Asserts exact match between queried distinct H3_9 cells and generated .qgs files on disk.</div></td>
             </tr>
             <tr>
                 <td><span class="badge-step badge-step-export">UI / EXPORT</span></td>
                 <td><span class="badge-reg">UI-QGIS-02</span></td>
                 <td><div class="io-block"><span class="io-tag io-in">IN</span> JSON Introspection</div><div class="io-block"><span class="io-tag io-out">OUT</span> XML UI Tree</div></td>
-                <td><b>Deep Spatial Tree Architecture:</b> Enforces a strict internal <code>layer-tree-group</code> XML structure nesting by schema family, explicit Subtype, and identifier: <code>Theme_Type_Subtype &gt; POI: &lt;id&gt; &gt; Mode_Contour</code>. Introspects Overture JSON dicts safely in Python to resolve the dynamic subtype with a robust <code>unknown</code> fallback.</td>
+                <td><b>Deep Spatial Tree Architecture:</b> Enforces a strict internal <code>layer-tree-group</code> XML structure nesting by schema family and identifier: <code>Theme_Type &gt; POI: &lt;id&gt; &gt; Mode</code>. Drops complex subtype evaluation in favor of robust logical groups.</td>
                 <td><code>layer-tree-group</code></td>
                 <td><span class="badge-tc">test_qgis_spatial_tree_and_anticrash</span></td>
-                <td><div class="tc-desc">Parses generated XML to ensure structural integrity of the hierarchy down to the subtype node.</div></td>
+                <td><div class="tc-desc">Parses generated XML to ensure structural integrity of the hierarchy mapping strictly to Theme_Type.</div></td>
             </tr>
             <tr>
                 <td><span class="badge-step badge-step-export">UI / EXPORT</span></td>
                 <td><span class="badge-reg">UI-QGIS-03</span></td>
                 <td><div class="io-block"><span class="io-tag io-in">IN</span> Step 4 Parquets</div><div class="io-block"><span class="io-tag io-out">OUT</span> Granular Layers</div></td>
-                <td><b>Granular Layer Generation & Query Builder:</b> Abandons opacity-multiplexing in favor of explicit analytical granularity. Binds 9 discrete physical MapLayers per POI (3 Modes × 3 Contours) via a composite native OGR URI suffix (<code>|subset="id"='x' AND "contour"='y'</code>) to prevent memory overload.</td>
+                <td><b>Multiplexed Contours & Query Builder:</b> Contours (5, 10, 15 min) for the same mode remain multiplexed in the same physical layer. Generates 1 discrete map layer per transport mode. Binds via native OGR URI suffix (<code>|subset="id"='x'</code>) to isolate the specific POI without hardcoding temporal contours.</td>
                 <td><code>ogr_datasource_uri</code></td>
                 <td><span class="badge-tc">test_qgis_multiplexing_and_query_builder</span></td>
-                <td><div class="tc-desc">Validates data source relative path routing and ensures the OGR native subset string explicitly filters by both POI ID and Time Contour directly in the URI.</div></td>
+                <td><div class="tc-desc">Validates data source relative path routing and ensures the OGR native subset string explicitly filters solely by POI ID.</div></td>
             </tr>
             <tr>
                 <td><span class="badge-step badge-step-export">UI / EXPORT</span></td>

@@ -86,7 +86,7 @@ class Step2Processor:
         if not categories or "*" in categories: return
         # 2. Execute an inverse query to count rows possessing unauthorized categories.
         cat_sql = ", ".join([f"'{c}'" for c in categories])
-        query = f"SELECT COUNT(*) FROM {table_name} WHERE {column_path} NOT IN ({cat_sql})"
+        query = f"SELECT COUNT(*) FROM {table_name} WHERE {column_path} NOT IN ({cat_sql}) AND {column_path} IS NOT NULL"
         violations = self.conn.execute(query).fetchone()[0]
         # 3. Raise exception highlighting semantic pollution if unauthorized rows survive.
         if violations > 0:
@@ -142,7 +142,13 @@ class Step2Processor:
             try:
                 self.conn.execute(f"SELECT {cat_path} FROM {source_expression} LIMIT 1")
                 cat_list = ", ".join([f"'{c}'" for c in categories_filter])
-                where_clauses.append(f"{cat_path} IN ({cat_list})")
+                
+                # [FIX] Overture rarely classifies buildings. Allow NULL values to bypass the strict category filter.
+                if theme == "buildings":
+                    where_clauses.append(f"({cat_path} IN ({cat_list}) OR {cat_path} IS NULL)")
+                else:
+                    where_clauses.append(f"{cat_path} IN ({cat_list})")
+                
                 has_cat_key = True
             except duckdb.BinderException:
                 where_clauses.append("1=0")
