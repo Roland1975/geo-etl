@@ -1,5 +1,5 @@
 <!-- specs_v0.29.html -->
-<!-- VERSION ID: SPC29 -->
+<!-- VERSION ID: SPC29B -->
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
 
@@ -344,7 +344,7 @@
                         1, 2). Dynamically parses the nested <code>misc</code> STRUCT to discover 100% of contextual
                         attributes. Enforces strict topological distinction between Polygons (<code>ST_Area</code>) and
                         Lines/Points (<code>ST_Length</code>) without calculating irrelevant quantiles.</td>
-                    <td><code>step_99_semantic.py</code></td>
+                    <td><code>step_99_semantic.py + Jinja2</code></td>
                     <td><span class="badge-tc-na">N/A</span></td>
                     <td>
                         <div class="tc-desc">Granular visibility into data richness per ETL step.</div>
@@ -363,7 +363,7 @@
                         <code>theme.type</code>. Evaluates absolute values, percentages, and Top 10 distinct
                         distributions.
                     </td>
-                    <td><code>step_99_semantic.py</code></td>
+                    <td><code>step_99_semantic.py + Jinja2</code></td>
                     <td><span class="badge-tc-na">N/A</span></td>
                     <td>
                         <div class="tc-desc">Visualizes the pipeline's destructive and enriching behaviors across
@@ -401,7 +401,7 @@
                         Fragmentation Rates (Explosion Factor), identifies H3 Hotspots, flags Micro-Debris, and builds
                         Routing Coverage Matrices (Costing × Contour) with Spatial Reach Area statistics
                         (Min/Max/Avg/Std).</td>
-                    <td><code>step_99_spatial.py</code></td>
+                    <td><code>step_99_spatial.py + Jinja2</code></td>
                     <td><span class="badge-tc-na">N/A</span></td>
                     <td>
                         <div class="tc-desc">Validates Valhalla yield and mathematical precision post-clipping.</div>
@@ -418,7 +418,7 @@
                         templating. Centralizes navigation across semantic arrays, spatial analytics, raw system logs,
                         and distributed QGIS workspaces within a unified dashboard perfectly isolated inside
                         <code>data/runs/&lt;run_id&gt;/step_99/index.html</code>.</td>
-                    <td><code>step_99_portal.py</code></td>
+                    <td><code>step_99_portal.py + Jinja2</code></td>
                     <td><span class="badge-tc">test_step99_execution</span></td>
                     <td>
                         <div class="tc-desc">Validates Jinja2 context assembly and HTML compilation at the very end of

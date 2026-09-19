@@ -1,5 +1,5 @@
 <!-- pipeline_v0.29.html -->
-<!-- VERSION ID: PPL29 -->
+<!-- VERSION ID: PPL29B -->
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
 
@@ -340,7 +340,8 @@
                 (<code>step_99_semantic.py</code>) [TOOL-AUDIT-02, TOOL-AUDIT-03, TOOL-AUDIT-04]
                 <ul class="level-2">
                     <li><span class="sub-badge">2.1</span> Generates isolated HTML matrices per step mapping Presence %,
-                        Cardinality, and Value Distributions.</li>
+                        Cardinality, and Value Distributions, rendered dynamically via <strong>Jinja2
+                            templating</strong> to ensure a strict Separation of Concerns.</li>
                     <li><span class="sub-badge">2.2</span> Produces a Global Comparison Dashboard featuring an
                         Outer-Join visualizer tracing attribute migration from Root fields to nested <code>misc</code>
                         structs, and highlighting data dropped by precise INI Filters.</li>
@@ -350,7 +351,8 @@
                 (<code>step_99_spatial.py</code>) [TOOL-AUDIT-05]
                 <ul class="level-2">
                     <li><span class="sub-badge">3.1</span> Computes Fragmentation Metrics (Explosion Factor) and
-                        identifies dense H3 Hotspots.</li>
+                        identifies dense H3 Hotspots, rendering outputs via a <strong>Jinja2 template</strong> for
+                        clarity and maintainability.</li>
                     <li><span class="sub-badge">3.2</span> Audits Isochrone API routing yields (Success Rates vs
                         Baselines) and computes Spatial Reach Area variance (Min, Max, Avg, Median, Std) across Costing
                         Models and Contours.</li>
@@ -360,8 +362,8 @@
                 (<code>step_99_portal.py</code>) [UI-PORTAL-01]
                 <ul class="level-2">
                     <li><span class="sub-badge">4.1</span> Scans the <code>step_99</code> runtime directory to generate
-                        a unified Jinja2 static HTML dashboard aggregating semantic reports, spatial analytics, raw
-                        logs, and QGIS workspaces.</li>
+                        a unified <strong>Jinja2 static HTML dashboard</strong> aggregating semantic reports, spatial
+                        analytics, raw logs, and QGIS workspaces.</li>
                     <li><span class="sub-badge">4.2</span> Ensures perfect runtime isolation by outputting all HTML and
                         TXT artifacts exclusively into <code>data/runs/&lt;run_id&gt;/step_99/</code>.</li>
                 </ul>

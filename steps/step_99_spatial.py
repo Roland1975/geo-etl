@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# VERSION ID: SP929
+# VERSION ID: SP930
 
 import sys
 import duckdb
@@ -156,105 +156,23 @@ def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
 
     return results
 
-def generate_html_dashboard(step3_data: Dict[str, Any], step4_data: Dict[str, Any], output_path: str, run_name: str) -> None:
+def generate_html_dashboard(step3_data: Dict[str, Any], step4_data: Dict[str, Any], output_path: str, run_name: str, base_dir: Path) -> None:
+    from jinja2 import Environment, FileSystemLoader
     
-    concepts_html = f'''
-    <section class="step-card" id="concepts">
-        <h2 class="step-title">{UI["CONCEPTS_TITLE"]}</h2>
-        <div class="grid">
-            <div style="padding: 1rem; background: var(--pico-form-element-disabled-background-color); border-radius: var(--pico-border-radius); border: 1px solid var(--pico-muted-border-color);">
-                <h5 style="color: #60a5fa; margin-bottom: 0.5rem;">{UI["CONCEPT_EXPLOSION"]}</h5>
-                <p style="font-size: 0.9em; margin-bottom: 0;">{UI["CONCEPT_EXPLOSION_DEF"]}</p>
-            </div>
-            <div style="padding: 1rem; background: var(--pico-form-element-disabled-background-color); border-radius: var(--pico-border-radius); border: 1px solid var(--pico-muted-border-color);">
-                <h5 style="color: #f87171; margin-bottom: 0.5rem;">{UI["CONCEPT_DEBRIS"]}</h5>
-                <p style="font-size: 0.9em; margin-bottom: 0;">{UI["CONCEPT_DEBRIS_DEF"]}</p>
-            </div>
-            <div style="padding: 1rem; background: var(--pico-form-element-disabled-background-color); border-radius: var(--pico-border-radius); border: 1px solid var(--pico-muted-border-color);">
-                <h5 style="color: #c084fc; margin-bottom: 0.5rem;">{UI["CONCEPT_HOTSPOTS"]}</h5>
-                <p style="font-size: 0.9em; margin-bottom: 0;">{UI["CONCEPT_HOTSPOTS_DEF"]}</p>
-            </div>
-        </div>
-    </section>
-    '''
-
-    step3_html = f'<p class="secondary"><i>{UI["NO_DATA_S3"]}</i></p>' if not step3_data else ""
-    if step3_data:
-        s3_rows = ""
-        for filename, data in step3_data.items():
-            frag_html = f'<div style="margin-bottom: 8px;"><strong>{UI["TOTAL_FRAGMENTS"]}:</strong> <span style="color: #60a5fa;">{data["total_fragments"]:,}</span><br><strong>{UI["UNIQUE_IDS"]}:</strong> <span style="color: #34d399;">{data["unique_ids"]:,}</span><br><div style="margin-top: 6px; padding: 4px 8px; background: rgba(59, 130, 246, 0.1); border-radius: 4px; border: 1px solid rgba(59, 130, 246, 0.3); display: inline-block;"><strong>{UI["EXPLOSION_FACTOR"]}:</strong> {data["explosion_factor"]:.2f} <i>{UI["FRAG_AVG"]}</i></div></div>'
-            multi_badge = f'<span style="color: #34d399; font-weight: bold;">{UI["VALID_OK"]} ({" / ".join(data["geom_types"])})</span>' if data["multi_compliant"] else f'<span style="color: #f87171; font-weight: bold;">{UI["WARNING"]}! Non-Multi found</span>'
-            debris_badge = f'<span style="color: #34d399;">0</span>' if data["debris_count"] == 0 else f'<span style="color: #f87171; font-weight: bold;">{data["debris_count"]:,} fragments</span>'
-            topo_html = f'<div style="margin-bottom: 8px;"><strong>{UI["GEOM_CONTRACT"]}:</strong> {multi_badge}<br><div style="margin-top: 6px;"><strong>{UI["MICRO_DEBRIS"]}:</strong> {debris_badge}<br><span style="font-size: 0.8em; color: var(--pico-muted-color);">{UI["DEBRIS_DESC"]}</span></div></div>'
-            hotspots_html = '<div style="font-size: 0.9em; display: flex; flex-direction: column; gap: 4px;">' + "".join([f'<div style="display: flex; justify-content: space-between; border-bottom: 1px dashed var(--pico-muted-border-color);"><code>{h}</code> <span style="color: #c084fc;">{c:,}</span></div>' for h, c in data["hotspots"]]) + '</div>'
-            s3_rows += f'<tr><td style="font-family: monospace; font-size: 0.9em; vertical-align: middle;">{filename}</td><td style="vertical-align: top;">{frag_html}</td><td style="vertical-align: top;">{topo_html}</td><td style="vertical-align: top;">{hotspots_html}</td></tr>'
-        step3_html = f'<div class="overflow-auto"><table class="striped"><thead><tr><th style="width: 25%;">{UI["FILE"]}</th><th style="width: 25%;">{UI["METRICS"]}</th><th style="width: 25%;">{UI["TOPOLOGY"]}</th><th style="width: 25%;">{UI["H3_HOTSPOTS"]}</th></tr></thead><tbody>{s3_rows}</tbody></table></div>'
-
-    step4_html = f'<p class="secondary"><i>{UI["NO_DATA_S4"]}</i></p>' if not step4_data or not step4_data["matrix"] else ""
-    if step4_data and step4_data["matrix"]:
-        y = step4_data["global_yield"]
-        yield_html = f'<div class="grid" style="margin-bottom: 2rem; gap: 1rem;"><div style="background-color: var(--pico-form-element-disabled-background-color); padding: 1.5rem; border-radius: var(--pico-border-radius); border: 1px solid var(--pico-muted-border-color); text-align: center;"><h5 style="color: var(--pico-muted-color); margin-bottom: 0.5rem;">{UI["POIS_BASELINE"]}</h5><strong style="font-size: 1.8rem; color: #60a5fa;">{y["baseline_pois"]:,}</strong></div><div style="background-color: var(--pico-form-element-disabled-background-color); padding: 1.5rem; border-radius: var(--pico-border-radius); border: 1px solid var(--pico-muted-border-color); text-align: center;"><h5 style="color: var(--pico-muted-color); margin-bottom: 0.5rem;">{UI["POIS_ROUTED"]}</h5><strong style="font-size: 1.8rem; color: #34d399;">{y["routed_pois"]:,}</strong></div><div style="background-color: var(--pico-form-element-disabled-background-color); padding: 1.5rem; border-radius: var(--pico-border-radius); border: 1px solid var(--pico-muted-border-color); text-align: center;"><h5 style="color: var(--pico-muted-color); margin-bottom: 0.5rem;">{UI["SUCCESS_RATE"]}</h5><strong style="font-size: 1.8rem; color: #f59e0b;">{y["success_rate"]:.1f}%</strong></div></div>'
-        s4_rows = ""
-        for r in step4_data["matrix"]:
-            mc = "#3b82f6" if r["costing"] == "auto" else "#10b981" if r["costing"] == "bicycle" else "#a855f7"
-            mb = f'<span style="background-color: {mc}; color: white; padding: 4px 10px; border-radius: 4px; font-weight: bold; text-transform: capitalize;">{r["costing"]}</span>'
-            ib = f'<span style="color: #34d399;">0</span>' if r["invalid_count"] == 0 else f'<span style="color: #f87171; font-weight: bold;">{r["invalid_count"]:,}</span>'
-            reach_html = f'<div style="font-size: 0.85em; text-align: left; font-family: monospace;"><span style="color: #fbbf24;">{UI["MIN"]}:</span> {r["min"]:.3f} | <span style="color: #fbbf24;">{UI["MAX"]}:</span> {r["max"]:.3f}<br><span style="color: #34d399;">{UI["AVG"]}:</span> {r["avg"]:.3f} | <span style="color: #34d399;">{UI["MED"]}:</span> {r["med"]:.3f}<br><span style="color: #a855f7;">{UI["STD"]}:</span> {r["std"]:.3f}</div>'
-            s4_rows += f'<tr><td style="vertical-align: middle;">{mb}</td><td style="vertical-align: middle; font-weight: bold;">{r["contour"]} min</td><td style="vertical-align: middle; color: #93c5fd;">{r["iso_count"]:,}</td><td style="vertical-align: middle;">{reach_html}</td><td style="vertical-align: middle;">{ib}</td></tr>'
-        step4_html = yield_html + f'<h4 style="color: var(--pico-primary); margin-top: 2rem;">{UI["MATRIX_TITLE"]}</h4><div class="overflow-auto"><table class="striped" style="text-align: center;"><thead><tr><th style="width: 15%;">{UI["COSTING"]}</th><th style="width: 15%;">{UI["CONTOUR"]}</th><th style="width: 15%;">{UI["ISO_COUNT"]}</th><th style="width: 40%; text-align: left;">{UI["REACH_STATS"]}</th><th style="width: 15%;">{UI["INVALID_GEOMS"]}</th></tr></thead><tbody>{s4_rows}</tbody></table></div>'
-
-    html_content = f"""<!DOCTYPE html>
-<html lang="en" data-theme="dark">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{UI["DASHBOARD_TITLE"]}</title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
-    <style>
-        body {{ padding: 20px; font-size: 1.05rem; }}
-        .step-card {{ background-color: var(--pico-form-element-disabled-background-color); border: 1px solid var(--pico-form-element-border-color); border-radius: var(--pico-border-radius); padding: 1.5rem 2rem; margin-bottom: 2rem; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1); }}
-        .step-title {{ color: var(--pico-primary); border-bottom: 2px solid var(--pico-primary-background); padding-bottom: 0.5rem; margin-bottom: 1.5rem; font-size: 1.5rem; }}
-        table {{ font-size: 0.95rem; }}
-        th, td {{ padding: 12px; }}
-        ::-webkit-scrollbar {{ width: 8px; }}
-        ::-webkit-scrollbar-track {{ background: var(--pico-form-element-disabled-background-color); border-radius: 4px; }}
-        ::-webkit-scrollbar-thumb {{ background: #475569; border-radius: 4px; }}
-        ::-webkit-scrollbar-thumb:hover {{ background: #64748b; }}
-    </style>
-</head>
-<body class="container-fluid">
-    <hgroup style="margin-bottom: 2rem;">
-        <h1>{UI["DASHBOARD_TITLE"]}</h1>
-        <p>{UI["RUN"]}: <code>{run_name}</code> - {UI["DASHBOARD_SUB"]}</p>
-    </hgroup>
+    env = Environment(loader=FileSystemLoader(str(base_dir / "templates")))
+    template = env.get_template("spatial_dashboard.html.j2")
     
-    <nav style="margin-bottom: 2rem; background: var(--pico-form-element-disabled-background-color); padding: 1rem; border-radius: var(--pico-border-radius); border: 1px solid var(--pico-muted-border-color);">
-        <strong style="color: var(--pico-primary);">{UI["NAV_TOC"]}</strong>
-        <ul style="display: flex; flex-wrap: wrap; gap: 10px; list-style: none; padding: 0; margin-top: 10px;">
-            <li><a href="#concepts" style="background-color: var(--pico-primary-background); color: var(--pico-primary-inverse); padding: 4px 12px; border-radius: 4px; text-decoration: none; font-size: 0.9em; display: inline-block; font-weight: bold;">{UI["CONCEPTS_TITLE"]}</a></li>
-            <li><a href="#step3" style="background-color: var(--pico-primary-background); color: var(--pico-primary-inverse); padding: 4px 12px; border-radius: 4px; text-decoration: none; font-size: 0.9em; display: inline-block; font-weight: bold;">{UI["STEP_3_TITLE"]}</a></li>
-            <li><a href="#step4" style="background-color: var(--pico-primary-background); color: var(--pico-primary-inverse); padding: 4px 12px; border-radius: 4px; text-decoration: none; font-size: 0.9em; display: inline-block; font-weight: bold;">{UI["STEP_4_TITLE"]}</a></li>
-        </ul>
-    </nav>
-
-    {concepts_html}
-
-    <section class="step-card" id="step3">
-        <h2 class="step-title">{UI["STEP_3_TITLE"]}</h2>
-        {step3_html}
-    </section>
-
-    <section class="step-card" id="step4">
-        <h2 class="step-title">{UI["STEP_4_TITLE"]}</h2>
-        {step4_html}
-    </section>
-</body>
-</html>
-"""
     try:
-        with open(output_path, 'w', encoding='utf-8') as f: f.write(html_content)
+        with open(output_path, 'w', encoding='utf-8') as f:
+            f.write(template.render(
+                UI=UI,
+                run_name=run_name,
+                step3_data=step3_data,
+                step4_data=step4_data
+            ))
         print(f"✅ Generated Spatial Analytics Dashboard at: {output_path}")
-    except IOError as e: print(f"❌ Error writing Spatial HTML output: {e}")
+    except IOError as e:
+        print(f"❌ Error writing Spatial HTML output: {e}")
 
 def run_spatial_analytics_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> None:
     run_dir = base_dir / "data" / "runs" / run_name
@@ -267,4 +185,4 @@ def run_spatial_analytics_audit(run_name: str, base_dir: Path, conn: duckdb.Duck
     step3_data = audit_step_3(run_name, base_dir, conn)
     step4_data = audit_step_4(run_name, base_dir, conn)
     
-    generate_html_dashboard(step3_data, step4_data, str(audit_dir / f"spatial_audit_analytics_{run_name}.html"), run_name)
+    generate_html_dashboard(step3_data, step4_data, str(audit_dir / f"spatial_audit_analytics_{run_name}.html"), run_name, base_dir)

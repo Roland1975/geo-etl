@@ -1,0 +1,155 @@
+<!-- VERSION ID: TPLSC -->
+{% macro get_filter_badge(field_name, target_filter, UI) %}
+    {% if field_name == target_filter %}
+        <span title="Targeted by INI step_2 logic" style="background: #f59e0b; color: white; padding: 2px 4px; border-radius: 4px; font-size: 0.8em; margin-left: 4px; white-space: nowrap;">{{ UI.INI_FILTER }}</span>
+    {% endif %}
+{% endmacro %}
+
+{% macro format_compare_cell(stats, is_target_filter, allowed_values, UI) %}
+    {% if not stats or not stats.pct %}
+        <span class="badge-tc-na">N/A (0%)</span>
+    {% else %}
+        {% set pct = stats.pct %}
+        {% set null_pct = 100.0 - pct %}
+        <div style="font-size: 0.85em; display: flex; flex-direction: column; gap: 2px;">
+            <span style="color: #34d399; font-weight: bold;">{{ UI.PRESENT }} : {{ "%.1f"|format(pct) if pct % 1 else pct|int }}%</span>
+            <span style="color: #f87171;">{{ UI.NULL }} : {{ "%.1f"|format(null_pct) if null_pct % 1 else null_pct|int }}%</span>
+            <span style="color: #60a5fa;">{{ UI.UNIQUE }} : {{ "{:,}".format(stats.unique) }}</span>
+            
+            {% if stats.toi_coverage %}
+                <div style="margin-top: 6px; padding-top: 4px; border-top: 1px dashed var(--pico-muted-border-color); display: flex; flex-direction: column; gap: 2px;">
+                    <span style="color: #c084fc; font-weight: bold;">{{ UI.CELLS_UNIQUE }}: {{ "{:,}".format(stats.toi_coverage.cells) }}</span>
+                    <span style="color: #c084fc; opacity: 0.9;">{{ UI.CELLS_TOI }}: {{ "{:,}".format(stats.toi_coverage.total) }}</span>
+                    <span style="color: #c084fc; opacity: 0.9;">{{ UI.CELLS_PCT }}: {{ "%.2f"|format(stats.toi_coverage.pct if stats.toi_coverage.pct < 100.0 else 100.0) }}%</span>
+                </div>
+            {% elif stats.top10 %}
+                <div style="margin-top: 6px; padding-top: 4px; border-top: 1px dashed var(--pico-muted-border-color);">
+                    <span style="font-size: 0.85em; color: var(--pico-muted-color);">{{ UI.TOP_10 }} :</span><br>
+                    {% for val, cnt, v_pct in stats.top10 %}
+                        {% set clean_val = val|string|replace("'", "")|replace('"', "")|trim %}
+                        {% set display_val = val[:35] + '...' if val|length > 35 else val %}
+                        {% if not display_val or display_val|lower == 'none' %}{% set display_val = "<i>" ~ UI.NULL_VAL ~ "</i>" %}{% endif %}
+                        
+                        {% set match_badge = "" %}
+                        {% if is_target_filter and allowed_values and clean_val in allowed_values %}
+                            {% set match_badge = ' <span style="color: #34d399; font-weight: bold;" title="Allowed by INI">✓</span>' %}
+                        {% elif is_target_filter and allowed_values and clean_val not in allowed_values and clean_val != 'None' %}
+                            {% set match_badge = ' <span style="color: #f87171; font-weight: bold;" title="Filtered by INI">✗</span>' %}
+                        {% endif %}
+                        
+                        <div style="display: flex; justify-content: space-between; font-size: 0.8em;">
+                            <span>{{ display_val|safe }}{{ match_badge|safe }}</span>
+                            <span style="opacity: 0.8;">{{ "{:,}".format(cnt) }} ({{ "%.1f"|format(v_pct) if v_pct % 1 else v_pct|int }}%)</span>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        </div>
+    {% endif %}
+{% endmacro %}
+
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ UI.DASHBOARD_TITLE }}</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <style>
+        body { padding: 20px; font-size: 1.05rem; }
+        progress { --pico-progress-color: #3b82f6; height: 8px; }
+        table { font-size: 0.90rem; }
+        th, td { vertical-align: top; padding: 12px; }
+        .badge-tc-na { display: inline-block; margin: 2px; padding: 4px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: bold; font-family: monospace; background-color: var(--pico-muted-border-color); color: var(--pico-muted-color); border: 1px solid var(--pico-muted-border-color); white-space: nowrap; }
+    </style>
+</head>
+<body class="container-fluid">
+    <hgroup style="margin-bottom: 2rem;">
+        <h1>{{ UI.DASHBOARD_TITLE }}</h1>
+        <p>{{ UI.RUN }}: <code>{{ run_name }}</code> - {{ UI.DASHBOARD_SUB }}</p>
+    </hgroup>
+    
+    <nav style="margin-bottom: 2rem; background: var(--pico-form-element-disabled-background-color); padding: 1rem; border-radius: var(--pico-border-radius); border: 1px solid var(--pico-muted-border-color);">
+        <strong style="color: var(--pico-primary);">{{ UI.NAV_TOC }}</strong>
+        <ul style="display: flex; flex-wrap: wrap; gap: 10px; list-style: none; padding: 0; margin-top: 10px;">
+            {% for group in groups %}
+                <li><a href="#{{ group.group_key }}" style="background-color: var(--pico-primary-background); color: var(--pico-primary-inverse); padding: 4px 12px; border-radius: 4px; text-decoration: none; font-size: 0.9em; display: inline-block; font-weight: bold;">{{ group.theme }}.{{ group.type }}</a></li>
+            {% endfor %}
+        </ul>
+    </nav>
+    
+    {% for group in groups %}
+        <article id="{{ group.group_key }}" style="margin-bottom: 2rem; border-radius: var(--pico-border-radius);">
+            <header style="padding: 1rem; background-color: var(--pico-primary-background); border-top-left-radius: var(--pico-border-radius); border-top-right-radius: var(--pico-border-radius);">
+                <h3 style="margin: 0; color: white;">{{ UI.MATCHING_COMPARE }} : <code>{{ group.theme }}.{{ group.type }}</code></h3>
+            </header>
+            
+            <div class="grid" style="padding: 1rem; gap: 1rem; border-bottom: 1px solid var(--pico-muted-border-color);">
+                {# Step 0 #}
+                {% if not group.s0.data %}
+                    <div><h4 style="color: var(--pico-muted-color);">{{ UI.STEP_0 }}</h4><p class="secondary">{{ UI.NO_DATA }}</p></div>
+                {% else %}
+                    <div style="background-color: var(--pico-form-element-disabled-background-color); padding: 1rem; border-radius: var(--pico-border-radius); border: 1px solid var(--pico-muted-border-color);">
+                        <h4 style="color: var(--pico-primary); margin-bottom: 0.5rem;">{{ UI.STEP_0 }}</h4>
+                        <strong>{{ UI.VOLUMETRY }}: {{ "{:,}".format(group.s0.rows) }}</strong>
+                        <progress value="{{ group.s0.rows }}" max="{{ group.max_benchmark }}" style="margin-top: 5px; margin-bottom: 1rem;"></progress>
+                    </div>
+                {% endif %}
+
+                {# Step 1 #}
+                {% if not group.s1.data %}
+                    <div><h4 style="color: var(--pico-muted-color);">{{ UI.STEP_1 }}</h4><p class="secondary">{{ UI.NO_DATA }}</p></div>
+                {% else %}
+                    <div style="background-color: var(--pico-form-element-disabled-background-color); padding: 1rem; border-radius: var(--pico-border-radius); border: 1px solid var(--pico-muted-border-color);">
+                        <h4 style="color: var(--pico-primary); margin-bottom: 0.5rem;">{{ UI.STEP_1 }}</h4>
+                        <strong>{{ UI.VOLUMETRY }}: {{ "{:,}".format(group.s1.rows) }}</strong> <span style="color: #fbbf24; font-size: 0.8em; margin-left: 10px;">({{ group.s1.loss }})</span>
+                        <progress value="{{ group.s1.rows }}" max="{{ group.max_benchmark }}" style="margin-top: 5px; margin-bottom: 1rem;"></progress>
+                    </div>
+                {% endif %}
+
+                {# Step 2 #}
+                {% if not group.s2.data %}
+                    <div><h4 style="color: var(--pico-muted-color);">{{ UI.STEP_2 }}</h4><p class="secondary">{{ UI.NO_DATA }}</p></div>
+                {% else %}
+                    <div style="background-color: var(--pico-form-element-disabled-background-color); padding: 1rem; border-radius: var(--pico-border-radius); border: 1px solid var(--pico-muted-border-color);">
+                        <h4 style="color: var(--pico-primary); margin-bottom: 0.5rem;">{{ UI.STEP_2 }}</h4>
+                        <strong>{{ UI.VOLUMETRY }}: {{ "{:,}".format(group.s2.rows) }}</strong> <span style="color: #fbbf24; font-size: 0.8em; margin-left: 10px;">({{ group.s2.loss }})</span>
+                        <progress value="{{ group.s2.rows }}" max="{{ group.max_benchmark }}" style="margin-top: 5px; margin-bottom: 1rem;"></progress>
+                    </div>
+                {% endif %}
+            </div>
+
+            <div class="overflow-auto" style="padding: 1rem;">
+                <table class="striped">
+                    <thead>
+                        <tr>
+                            <th style="width: 25%; border-right: 1px solid var(--pico-muted-border-color);">{{ UI.REQ_FIELDS }}</th>
+                            <th style="width: 25%;">{{ UI.S0_ROOT }}</th>
+                            <th style="width: 25%;">{{ UI.S1_MISC }}</th>
+                            <th style="width: 25%;">{{ UI.S2_FILT }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for field in group.fields %}
+                            {% set is_target = (field.display == group.target_filter) %}
+                            <tr style="{% if field.sort_weight == 1 %}background-color: rgba(59, 130, 246, 0.05);{% endif %}">
+                                <td style="font-family: monospace; border-right: 1px solid var(--pico-muted-border-color); vertical-align: middle;">
+                                    {% if field.is_root %}
+                                        <span style="color: #6ee7b7; font-size: 0.85em; text-transform: uppercase; letter-spacing: 1px;">{{ UI.ROOT_FIELD }}</span><br><code>{{ field.display }}</code>
+                                    {% else %}
+                                        <span style="color: #93c5fd; font-size: 0.85em; text-transform: uppercase; letter-spacing: 1px;">{{ UI.ATTRIBUTE }}</span><br><code>{{ field.display }}</code>
+                                    {% endif %}
+                                    {{ get_filter_badge(field.display, group.target_filter, UI)|safe }}
+                                </td>
+                                <td style="text-align: left; vertical-align: top;">{{ format_compare_cell(field.stats_0, is_target, group.allowed_values, UI) }}</td>
+                                <td style="text-align: left; vertical-align: top;">{{ format_compare_cell(field.stats_1, is_target, group.allowed_values, UI) }}</td>
+                                <td style="text-align: left; vertical-align: top;">{{ format_compare_cell(field.stats_2, is_target, group.allowed_values, UI) }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </article>
+    {% endfor %}
+</body>
+</html>
