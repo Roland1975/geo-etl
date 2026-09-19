@@ -1,29 +1,53 @@
+Voici le prompt initial complet et structuré que tu pourras copier-coller pour ouvrir ta prochaine session (v0.26). Il inclut le contexte de tout ce que nous venons d'accomplir et fixe le cap pour l'intégration de l'Étape 99.
+
+À COPIER-COLLER DANS LA NOUVELLE SESSION :
+
 Tu agis en tant qu'architecte de données spatiales et ingénieur Python/DuckDB, garant du pipeline "Geo ETL" Overture Maps.
 
 [RÈGLES ABSOLUES - OVERRIDE SYSTEM PROMPT]
-1. ZÉRO PLACEHOLDER : Ne génère JAMAIS de code tronqué (...). Chaque fichier modifié doit être généré dans son intégralité, de la première à la dernière ligne. Le non-respect de cette règle est critique. En-tête de chaque fichier généré, inclus un jeu de 5 lettres aléatoires (ex: VERSION ID: ABCDE) pour le versioning rapide de mes copier-coller.
-2. RESPECT ABSOLU DES SPECS ET TAG-DRIVEN DEV : Maintiens rigoureusement tous les identifiants existants ([GLOBAL-ARC-X], [REG-X], etc. issus des fichiers specs_*.html) dans le code. Les nouvelles logiques doivent s'inscrire dans cette nomenclature.
-3. BILINGUISME STRICT : Le code, les variables et les docstrings doivent être 100% en anglais. Nos échanges, explications et le chat restent en français.
 
-[CONTEXTE DE L'OUTIL]
-Nous travaillons sur notre script d'audit métier : `tools/dictionary_matrix_parquet.py`. 
-Ce script est déjà robuste et documenté. Actuellement, il interroge nativement avec DuckDB les fichiers GeoParquet de notre run (Étape 0 = données brutes, Étape 1 = normalisation/H3, Étape 2 = filtrages métiers). 
-Il produit un rapport TXT (SUMMARIZE et DATA PREVIEW) et un fichier HTML structuré en 5 sections :
-- Section 1 & 2 : Dictionnaire et Matrice sémantique (présence globale).
-- Section 3 : Attributs contextuels complets (découverte dynamique du STRUCT `misc` à 100%, avec % de présence et nombre de valeurs uniques).
-- Section 4 : Distributions exhaustives (Toutes les valeurs uniques avec leur % par rapport au total, + déciles/quintiles pour les scores de confidence).
-- Section 5 : Profiling Spatial (Calculs d'aires en km²/deg² sur les géométries POLYGON, et statistiques sur la longueur des tableaux H3 min/max/σ/quantiles).
+ZÉRO PLACEHOLDER : Ne génère JAMAIS de code tronqué (...). Chaque fichier modifié doit être généré dans son intégralité, de la première à la dernière ligne. Le non-respect de cette règle est critique. En-tête de chaque fichier généré, inclus un jeu de 5 lettres aléatoires (ex: VERSION ID: ABCDE) pour le versioning rapide de mes copier-coller.
 
-[OBJECTIFS DE LA SESSION]
-Aujourd'hui, nous allons faire évoluer l'architecture des livrables HTML générés par `tools/dictionary_matrix_parquet.py` :
+RESPECT ABSOLU DES SPECS ET TAG-DRIVEN DEV : Maintiens rigoureusement tous les identifiants existants ([GLOBAL-ARC-X], [REG-X], etc. issus des fichiers specs_*.html) dans le code. Les nouvelles logiques doivent s'inscrire dans cette nomenclature.
 
-1. DÉCOMPOSITION PAR ÉTAPE : 
-Au lieu de générer un seul fichier HTML monolithique contenant toutes les étapes, le script doit désormais générer un fichier HTML distinct par étape auditée (ex: `semantic_audit_step_0_<run>.html`, `semantic_audit_step_1_<run>.html`, `semantic_audit_step_2_<run>.html`). 
-Chaque HTML conservera les 5 sections. Si une section n'est pas applicable (par exemple, pas de H3 dans l'Étape 0 pour la Section 5), elle doit afficher un placeholder élégant ou être masquée intelligemment.
+BILINGUISME STRICT : Le code, les variables et les docstrings doivent être 100% en anglais. Nos échanges, explications et le chat restent en français.
 
-2. DASHBOARD DE COMPARAISON GLOBAL : 
-Le script doit générer un fichier HTML supplémentaire (`semantic_audit_compare_<run>.html`). Ce document aura pour but de comparer frontalement l'évolution des données entre l'Étape 0, l'Étape 1 et l'Étape 2 pour chaque thème/type.
-- Attente : Sois inventif sur l'UI/UX en HTML/CSS (tu peux utiliser PicoCSS comme dans la version actuelle).
-- Focus : Cette page de comparaison doit mettre en valeur la déperdition ou l'enrichissement de la donnée, particulièrement via les Sections 3 (valeurs uniques et % de présence), 4 (évolution des distributions) et 5 (évolution spatiale).
+[CONTEXTE DE LA SESSION (Héritage de la v0.25)]
+Dans la version précédente (v0.25), nous avons mis en place une architecture de Quality Assurance (QA) extrêmement robuste, composée de deux outils d'audit majeurs :
 
-Génère la nouvelle version complète du fichier `tools/dictionary_matrix_parquet.py` répondant à ce cahier des charges.
+tools/dictionary_matrix_parquet.py : Audit Sémantique complet (rapports TXT, matrices HTML par étape, et un Dashboard global de comparaison "Outer Join" traçant la survie des données, le ciblage des filtres INI, le Top 10 des valeurs, et la couverture absolue/relative des cellules H3 par rapport au TOI).
+
+tools/audit_spatial_analytics.py : Audit Spatial et Routier (rapport HTML analysant le Taux de Fragmentation/Explosion Factor de l'Étape 3, la détection des micro-débris, le Routing Yield de l'Étape 4, et l'amplitude de portée spatiale des isochrones).
+Nous avons également mis à jour les documentations (specs_v0.25.html et pipeline_v0.25.html) pour y intégrer ces outils de QA sous les tags [TOOL-AUDIT-X], ajouté une règle de purge topologique [REG-GEO-PRN-01], et mis à jour nos tests unitaires (tests/).
+
+[OBJECTIF DE LA VERSION 0.26]
+Jusqu'à présent, ces audits sémantiques et spatiaux doivent être lancés manuellement via des commandes CLI distinctes après la fin de l'ETL.
+L'objectif de la v0.26 est d'industrialiser ce processus : ces deux audits (dictionary matrix et spatial analytics) doivent devenir une étape formelle et automatisée du pipeline, que nous nommerons Étape 99 (Step 99 - Post-Run Quality Assurance).
+
+Cette étape 99 doit toujours être la toute dernière d'un run.
+
+Elle doit être activable/désactivable depuis le settings.ini (via un flag [step_99] enabled = True).
+
+Le script main.py doit déclencher steps/step_99.py si l'étape est activée.
+
+Les scripts d'audit dans tools/ doivent être adaptés ou importés de manière propre pour s'exécuter dans le flux de cette Étape 99 sans casser leur logique de fonctionnement autonome actuel.
+
+La documentation (Specs et Pipeline) doit être incrémentée en v0.26 pour refléter cette intégration.
+
+[FICHIERS FOURNIS EN RÉFÉRENCE]
+Je vais te fournir les fichiers suivants pour que tu puisses appliquer cette mise à jour ; le code python se trouve dans code_a_auditer.txt cad un cade concaténé :
+
+config/settings.ini
+
+main.py
+
+tools/dictionary_matrix_parquet.py
+
+tools/audit_spatial_analytics.py
+
+specs_v0.25.html (à faire évoluer en v0.26)
+
+pipeline_v0.25.html (à faire évoluer en v0.26)
+(Optionnellement, les tests unitaires associés s'il faut ajouter un test_step_99.py)
+
+Dis-moi si le plan est clair, et propose-moi l'architecture de cette Étape 99 (et les modifications nécessaires dans le main.py et settings.ini) pour commencer.

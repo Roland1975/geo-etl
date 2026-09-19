@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # FILE: tools/audit_spatial_analytics.py
-# VERSION ID: W8B4T
+# VERSION ID: P4L9X
 
 """
 Tool: Spatial Analytics & Routing Auditor
@@ -279,6 +279,19 @@ def generate_html_dashboard(step3_data: dict, step4_data: dict, output_path: str
         print(f"✅ Generated Spatial Analytics Dashboard at: {output_path}")
     except IOError as e: print(f"❌ Error writing Spatial HTML output: {e}")
 
+def run_spatial_analytics_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> None:
+    """Entry point for automated execution via orchestrator"""
+    audit_dir = base_dir / "data" / "audit" / run_name
+    audit_dir.mkdir(parents=True, exist_ok=True)
+    
+    txt_path = generate_txt_audit(run_name, base_dir, conn)
+    print(f"✅ TXT Spatial Audit successfully generated at: {txt_path}")
+    
+    step3_data = audit_step_3(run_name, base_dir, conn)
+    step4_data = audit_step_4(run_name, base_dir, conn)
+    
+    generate_html_dashboard(step3_data, step4_data, str(audit_dir / f"spatial_audit_analytics_{run_name}.html"), run_name)
+
 def main():
     if len(sys.argv) < 2:
         print("❌ Error: Missing run_name parameter.")
@@ -286,21 +299,14 @@ def main():
         
     run_name = sys.argv[1]
     project_root = Path(__file__).resolve().parent.parent
-    audit_dir = project_root / "data" / "audit" / run_name
-    audit_dir.mkdir(parents=True, exist_ok=True)
     
     conn = duckdb.connect(':memory:')
     conn.execute("INSTALL spatial; LOAD spatial;")
     
     try:
-        txt_path = generate_txt_audit(run_name, project_root, conn)
-        print(f"✅ TXT Spatial Audit successfully generated at: {txt_path}")
-        
-        step3_data = audit_step_3(run_name, project_root, conn)
-        step4_data = audit_step_4(run_name, project_root, conn)
-        
-        generate_html_dashboard(step3_data, step4_data, str(audit_dir / f"spatial_audit_analytics_{run_name}.html"), run_name)
-    finally: conn.close()
+        run_spatial_analytics_audit(run_name, project_root, conn)
+    finally: 
+        conn.close()
 
 if __name__ == "__main__":
     main()

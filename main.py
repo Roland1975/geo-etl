@@ -1,4 +1,5 @@
 # main.py
+# VERSION ID: P4Y2H
 import os
 import sys
 import shutil
@@ -14,6 +15,7 @@ from steps.step_1 import run_step_1
 from steps.step_2 import run_step_2
 from steps.step_3 import run_step_3
 from steps.step_4 import run_step_4
+from steps.step_99 import run_step_99
 
 # [GLOBAL-ARC-12] The 15 Overture Maps v1.18 schemas
 from config.settings import CONFIG, OVERTURE_SCHEMAS
@@ -113,7 +115,7 @@ def display_global_execution_plan(run_id: str, run_dir: str):
     Displays strictly the global execution parameters upfront.
     """
     main_logger.info("==================================================")
-    main_logger.info(f"🚀 {COLOR_BOLD_YELLOW}STARTING GEO ETL PIPELINE (v0.13 Data-Driven){COLOR_RESET}")
+    main_logger.info(f"🚀 {COLOR_BOLD_YELLOW}STARTING GEO ETL PIPELINE (v0.26 Data-Driven){COLOR_RESET}")
     main_logger.info("==================================================")
     main_logger.info(f"Run ID: {COLOR_CYAN}{run_id}{COLOR_RESET}")
     main_logger.info(f"Environment frozen in: {COLOR_CYAN}{run_dir}{COLOR_RESET}")
@@ -156,19 +158,24 @@ def log_step_context(step_id: str, title: str, config: dict, run_dir: str, reads
         contours = config.get("step_4.isochrone_contours_minutes", [])
         main_logger.info(f"       -> Routing Models: {COLOR_CYAN}{models}{COLOR_RESET}")
         main_logger.info(f"       -> Time Contours:  {COLOR_CYAN}{contours} min{COLOR_RESET}")
+    elif step_id == "step_99":
+        main_logger.info(f"       -> Semantic Matrix:  {COLOR_CYAN}{config.get('step_99.run_semantic_matrix', True)}{COLOR_RESET}")
+        main_logger.info(f"       -> Spatial Analytics: {COLOR_CYAN}{config.get('step_99.run_spatial_analytics', True)}{COLOR_RESET}")
+        schemas_found = True
     elif not schemas_found:
          main_logger.info(f"       -> {COLOR_RED}No schemas activated{COLOR_RESET}")
 
 def main() -> None:
     """
-    [GLOBAL-DOC-1] Orchestrates the ETL pipeline across 5 stages (including Valhalla).
+    [GLOBAL-DOC-1] Orchestrates the ETL pipeline across 5 stages (including Valhalla) + QA Automation.
     
     [GLOBAL-DOC-2] Algorithmic workflow:
     1. Establish run identifiers and prepare logging artifacts.
     2. Display global run constants (Mode, Engine).
     3. Evaluate configuration flags and trigger pipeline steps sequentially.
     4. Inject contextual logging prior to executing individual processing steps.
-    5. Ensure strict cleanup of temp spills upon success or critical aborts.
+    5. Trigger Post-Run QA Audits (Step 99) if enabled.
+    6. Ensure strict cleanup of temp spills upon success or critical aborts.
     """
     start_time = time.time()
 
@@ -212,6 +219,11 @@ def main() -> None:
             # Step 4 reads from Step 2
             log_step_context("step_4", "🗺️    --- [ STEP 4: VALHALLA ROUTING & ISOCHRONES ] --- 🗺️", CONFIG, run_dir, reads_from="2")
             run_step_4(CONFIG, run_dir)
+            
+        # STEP 99 (Post-Run Quality Assurance)
+        if CONFIG.get("step_99.enabled", False):
+            log_step_context("step_99", "🔬    --- [ STEP 99: POST-RUN QUALITY ASSURANCE ] --- 🔬", CONFIG, run_dir)
+            run_step_99(CONFIG, run_dir)
             
         # Clean Temp Spill-to-Disk folders to free up disk space
         clean_temp_spill(CONFIG)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # FILE: tools/dictionary_matrix_parquet.py
-# VERSION ID: V9B2L
+# VERSION ID: X7M9B
 
 """
 Tool: Distributed GeoParquet Auditor & Semantic Comparison Dashboard
@@ -955,6 +955,25 @@ def generate_compare_html(schemas_data: dict, output_path: str, run_name: str, i
         print(f"✅ Generated Comparison Dashboard HTML at: {output_path}")
     except IOError as e: print(f"❌ Error writing Comparison Dashboard HTML output: {e}")
 
+def run_semantic_matrix_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> None:
+    """Entry point for automated execution via orchestrator"""
+    audit_dir = base_dir / "data" / "audit" / run_name
+    audit_dir.mkdir(parents=True, exist_ok=True)
+    
+    toi_h3_totals = get_toi_h3_totals(base_dir)
+    ini_filters = get_ini_filters(base_dir, run_name)
+    
+    txt_path = generate_txt_audit(run_name, base_dir, conn)
+    print(f"✅ TXT Audit successfully generated at: {txt_path}")
+    schemas_data = audit_parquet_files(run_name, base_dir, conn, toi_h3_totals)
+    
+    if not schemas_data: 
+        print("⚠️ Warning: No valid Step 0/1/2 schemas extracted for the HTML Matrix.")
+    else:
+        for target_step in ['step_0', 'step_1', 'step_2']:
+            generate_step_html(target_step, schemas_data, str(audit_dir / f"semantic_audit_{target_step}_{run_name}.html"), run_name)
+        generate_compare_html(schemas_data, str(audit_dir / f"semantic_audit_compare_{run_name}.html"), run_name, ini_filters)
+
 def main():
     if len(sys.argv) < 2:
         print("❌ Error: Missing run_name parameter.")
@@ -962,25 +981,14 @@ def main():
         
     run_name = sys.argv[1]
     project_root = Path(__file__).resolve().parent.parent
-    audit_dir = project_root / "data" / "audit" / run_name
-    audit_dir.mkdir(parents=True, exist_ok=True)
-    
-    toi_h3_totals = get_toi_h3_totals(project_root)
-    ini_filters = get_ini_filters(project_root, run_name)
     
     conn = duckdb.connect(':memory:')
     conn.execute("INSTALL spatial; LOAD spatial;")
     
     try:
-        txt_path = generate_txt_audit(run_name, project_root, conn)
-        print(f"✅ TXT Audit successfully generated at: {txt_path}")
-        schemas_data = audit_parquet_files(run_name, project_root, conn, toi_h3_totals)
-        if not schemas_data: print("⚠️ Warning: No valid Step 0/1/2 schemas extracted for the HTML Matrix.")
-        else:
-            for target_step in ['step_0', 'step_1', 'step_2']:
-                generate_step_html(target_step, schemas_data, str(audit_dir / f"semantic_audit_{target_step}_{run_name}.html"), run_name)
-            generate_compare_html(schemas_data, str(audit_dir / f"semantic_audit_compare_{run_name}.html"), run_name, ini_filters)
-    finally: conn.close()
+        run_semantic_matrix_audit(run_name, project_root, conn)
+    finally: 
+        conn.close()
 
 if __name__ == "__main__":
     main()
