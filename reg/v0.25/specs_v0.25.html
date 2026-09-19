@@ -52,7 +52,7 @@
     <div class="header-container">
         <div class="header-title">
             <h1>GEO ETL - Functional & Technical Specifications <span class="version-badge">v0.25</span></h1>
-            <p>Parquet Data Contracts, H3 Res 8 Distribution, QGIS Multiplexing, Tuxedo OS Optimization, Pure Python Auditing & Anti-OOM Resource Confinement</p>
+            <p>Parquet Data Contracts, Semantic Comparison Dashboards, H3 Coverage Analytics, QGIS Multiplexing & Anti-OOM Resource Confinement</p>
         </div>
     </div>
 
@@ -103,11 +103,38 @@
             <tr>
                 <td><span class="badge-step badge-step-infra">TOOL</span></td>
                 <td><span class="badge-reg">TOOL-AUDIT-01</span></td>
-                <td><div class="io-block"><span class="io-tag io-in">IN</span> Python Script</div><div class="io-block"><span class="io-tag io-out">OUT</span> TXT Report</div></td>
-                <td><b>Pure Python Architecture QA:</b> Empowers automated validation through a standalone pure-Python DuckDB script (<code>tools/audit_run.py</code>) parsing runs sequentially. Injects <code>SET max_line_width=10000;</code> internally guaranteeing generated ASCII summary arrays and random sample extracts are fully un-truncated.</td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> GeoParquet</div><div class="io-block"><span class="io-tag io-out">OUT</span> TXT Report</div></td>
+                <td><b>Ultra-Light TXT Audit:</b> Standalone pure-Python DuckDB script (<code>tools/dictionary_matrix_parquet.py</code>) parsing pipeline runs sequentially. Generates a fast ASCII summary (<code>SUMMARIZE</code>) and a 2-row data preview.</td>
                 <td><code>duckdb.connect()</code></td>
                 <td><span class="badge-tc-na">N/A</span></td>
-                <td><div class="tc-desc">Manual execution validation providing complete visibility over metadata.</div></td>
+                <td><div class="tc-desc">Fast manual execution validation providing immediate visibility over schema metadata.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-infra">TOOL</span></td>
+                <td><span class="badge-reg">TOOL-AUDIT-02</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> GeoParquet</div><div class="io-block"><span class="io-tag io-out">OUT</span> HTML Matrices</div></td>
+                <td><b>Step-Specific Semantic Matrices:</b> Generates dedicated HTML reports per processing step (0, 1, 2). Dynamically parses the nested <code>misc</code> STRUCT to discover 100% of contextual attributes. Enforces strict topological distinction between Polygons (<code>ST_Area</code>) and Lines/Points (<code>ST_Length</code>) without calculating irrelevant quantiles.</td>
+                <td><code>dictionary_matrix_parquet.py</code></td>
+                <td><span class="badge-tc-na">N/A</span></td>
+                <td><div class="tc-desc">Granular visibility into data richness per ETL step.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-infra">TOOL</span></td>
+                <td><span class="badge-reg">TOOL-AUDIT-03</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Run Metrics</div><div class="io-block"><span class="io-tag io-out">OUT</span> HTML Dashboard</div></td>
+                <td><b>Comparison Dashboard & Outer Join:</b> Generates a global HTML dashboard mapping attribute presence across Step 0 (Root Level), Step 1, and Step 2 (Nested <code>misc</code> Level). Highlights volumetric survival rates and data loss/enrichment dynamically per <code>theme.type</code>. Evaluates absolute values, percentages, and Top 10 distinct distributions.</td>
+                <td><code>dictionary_matrix_parquet.py</code></td>
+                <td><span class="badge-tc-na">N/A</span></td>
+                <td><div class="tc-desc">Visualizes the pipeline's destructive and enriching behaviors across states.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-infra">TOOL</span></td>
+                <td><span class="badge-reg">TOOL-AUDIT-04</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> settings.ini</div><div class="io-block"><span class="io-tag io-out">OUT</span> Dashboard Tags</div></td>
+                <td><b>Smart INI & H3 Traceability:</b> Dynamically parses the run's <code>settings.ini</code> to visually flag (🎯 INI Filter) attributes targeted by semantic filters, tracking authorized/rejected values in the Top 10 with explicit markers (✓/✗). Calculates exact H3 Coverage by comparing unnested unique cells used against the absolute maximum TOI capacity calculated via the <code>h3</code> library.</td>
+                <td><code>configparser & UNNEST</code></td>
+                <td><span class="badge-tc-na">N/A</span></td>
+                <td><div class="tc-desc">Connects configuration intents to physical Parquet realities seamlessly.</div></td>
             </tr>
             <tr>
                 <td><span class="badge-step badge-step-infra">TOOL</span></td>
@@ -531,7 +558,7 @@
                 <td><span class="badge-step badge-step-export">UI / EXPORT</span></td>
                 <td><span class="badge-reg">UI-QGIS-02</span></td>
                 <td><div class="io-block"><span class="io-tag io-in">IN</span> JSON Introspection</div><div class="io-block"><span class="io-tag io-out">OUT</span> XML UI Tree</div></td>
-                <td><b>Deep Spatial Tree Architecture:</b> Enforces a strict internal <code>layer-tree-group</code> XML structure nesting by schema family and identifier: <code>Theme_Type_Subtype &gt; POI: &lt;id&gt; &gt; Mode</code>. Evaluates the nested <code>misc</code> struct dynamically to resolve subtype fallback routing safely.</td>
+                <td><b>Deep Spatial Tree Architecture:</b> Enforces a strict internal <code>layer-tree-group</code> XML structure nesting by schema family and identifier: <code>Theme_Type_Subtype &gt; POI: &lt;id&gt; &gt; Mode</code>. Evaluates the nested <code>misc</code> struct dynamically (cascading through <code>misc['subtype']</code>, <code>misc['class']</code>, and <code>misc['categories']['primary']</code>) to resolve the UI category fallback safely.</td>
                 <td><code>layer-tree-group</code></td>
                 <td><span class="badge-tc">test_qgis_spatial_tree_and_anticrash</span></td>
                 <td><div class="tc-desc">Parses generated XML to ensure structural integrity of the hierarchy mapping strictly to Theme_Type_Subtype.</div></td>
