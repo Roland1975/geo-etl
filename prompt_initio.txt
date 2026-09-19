@@ -1,4 +1,4 @@
-Voici le prompt initial complet et structuré que tu pourras copier-coller pour ouvrir ta prochaine session (v0.26). Il inclut le contexte de tout ce que nous venons d'accomplir et fixe le cap pour l'intégration de l'Étape 99.
+Voici le prompt initial complet et structuré, prêt à être copié-collé pour ouvrir ta prochaine session (v0.27). Il intègre parfaitement le contexte de notre discussion sur le typage statique et fige les modalités industrielles de Mypy.
 
 À COPIER-COLLER DANS LA NOUVELLE SESSION :
 
@@ -12,42 +12,32 @@ RESPECT ABSOLU DES SPECS ET TAG-DRIVEN DEV : Maintiens rigoureusement tous les i
 
 BILINGUISME STRICT : Le code, les variables et les docstrings doivent être 100% en anglais. Nos échanges, explications et le chat restent en français.
 
-[CONTEXTE DE LA SESSION (Héritage de la v0.25)]
-Dans la version précédente (v0.25), nous avons mis en place une architecture de Quality Assurance (QA) extrêmement robuste, composée de deux outils d'audit majeurs :
+[CONTEXTE DE LA SESSION (Héritage de la v0.26)]
+Dans la version précédente (v0.26), nous avons brillamment industrialisé notre architecture d'assurance qualité en créant l'Étape 99 (Post-Run Quality Assurance). Cette étape orchestre automatiquement l'audit sémantique et l'audit spatial à la fin d'un run, tout en maintenant la compatibilité des scripts en mode CLI standalone.
+Lors de cette intégration, un test unitaire nous a sauvés d'un crash lié à une incompatibilité de types (Path de pathlib vs str). Cela a mis en évidence le besoin de durcir notre architecture avec une analyse statique des types, en amont de nos tests dynamiques (Pytest).
 
-tools/dictionary_matrix_parquet.py : Audit Sémantique complet (rapports TXT, matrices HTML par étape, et un Dashboard global de comparaison "Outer Join" traçant la survie des données, le ciblage des filtres INI, le Top 10 des valeurs, et la couverture absolue/relative des cellules H3 par rapport au TOI).
+[OBJECTIF DE LA VERSION 0.27]
+L'objectif exclusif de la v0.27 est de mettre en place le Standard Industriel d'analyse statique avec Mypy (Exécution séquentielle). L'idée est de positionner Mypy comme une barrière de péage stricte : l'analyse des types doit réussir avant que Pytest ne puisse s'exécuter.
 
-tools/audit_spatial_analytics.py : Audit Spatial et Routier (rapport HTML analysant le Taux de Fragmentation/Explosion Factor de l'Étape 3, la détection des micro-débris, le Routing Yield de l'Étape 4, et l'amplitude de portée spatiale des isochrones).
-Nous avons également mis à jour les documentations (specs_v0.25.html et pipeline_v0.25.html) pour y intégrer ces outils de QA sous les tags [TOOL-AUDIT-X], ajouté une règle de purge topologique [REG-GEO-PRN-01], et mis à jour nos tests unitaires (tests/).
+Voici tes missions pour cette version :
 
-[OBJECTIF DE LA VERSION 0.26]
-Jusqu'à présent, ces audits sémantiques et spatiaux doivent être lancés manuellement via des commandes CLI distinctes après la fin de l'ETL.
-L'objectif de la v0.26 est d'industrialiser ce processus : ces deux audits (dictionary matrix et spatial analytics) doivent devenir une étape formelle et automatisée du pipeline, que nous nommerons Étape 99 (Step 99 - Post-Run Quality Assurance).
+Mettre à jour requirements.txt pour inclure mypy>=1.8.0.
 
-Cette étape 99 doit toujours être la toute dernière d'un run.
+Créer un fichier Makefile à la racine du projet. Ce fichier doit contenir une commande make test exécutable depuis mon host, qui enchaînera séquentiellement l'exécution de Mypy puis de Pytest à l'intérieur du conteneur Docker (via docker exec -it geo-etl ...).
 
-Elle doit être activable/désactivable depuis le settings.ini (via un flag [step_99] enabled = True).
+Créer ou mettre à jour les configurations nécessaires (ex: pyproject.toml ou .mypy.ini si tu le juges utile pour ignorer proprement les librairies tierces non typées comme DuckDB ou Shapely).
 
-Le script main.py doit déclencher steps/step_99.py si l'étape est activée.
+Passer en revue le code Python existant (qui sera fourni) et corriger/durcir les annotations de type (Type Hints) pour que Mypy passe avec succès (notamment corriger les signatures exigeant explicitement des objets Path au lieu de str là où c'est approprié).
 
-Les scripts d'audit dans tools/ doivent être adaptés ou importés de manière propre pour s'exécuter dans le flux de cette Étape 99 sans casser leur logique de fonctionnement autonome actuel.
-
-La documentation (Specs et Pipeline) doit être incrémentée en v0.26 pour refléter cette intégration.
+Mettre à jour la documentation (specs_v0.26.html vers v0.27 et pipeline_v0.26.html vers v0.27) pour y inscrire cette nouvelle norme architecturale [GLOBAL-ARC-24] d'analyse statique.
 
 [FICHIERS FOURNIS EN RÉFÉRENCE]
-Je vais te fournir les fichiers suivants pour que tu puisses appliquer cette mise à jour ; le code python se trouve dans code_a_auditer.txt cad un cade concaténé :
+Je vais te fournir les fichiers suivants pour que tu puisses appliquer cette mise à jour ; le code python se trouve dans code_a_auditer.txt (un code concaténé de tous nos scripts) :
 
-config/settings.ini
+code_a_auditer.txt
 
-main.py
+specs_v0.26.html (à faire évoluer en v0.27)
 
-tools/dictionary_matrix_parquet.py
+pipeline_v0.26.html (à faire évoluer en v0.27)
 
-tools/audit_spatial_analytics.py
-
-specs_v0.25.html (à faire évoluer en v0.26)
-
-pipeline_v0.25.html (à faire évoluer en v0.26)
-(Optionnellement, les tests unitaires associés s'il faut ajouter un test_step_99.py)
-
-Dis-moi si le plan est clair, et propose-moi l'architecture de cette Étape 99 (et les modifications nécessaires dans le main.py et settings.ini) pour commencer.
+Dis-moi si le plan est clair, et propose-moi en premier lieu le contenu du Makefile, du requirements.txt mis à jour, et d'un éventuel fichier de configuration pour Mypy afin de poser les fondations.

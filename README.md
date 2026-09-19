@@ -102,14 +102,17 @@ docker exec -it geo-etl bash
 # Check DuckDB version
 docker exec -it geo-etl duckdb --version
 
-# Download Overture dataset
-docker exec -it geo-etl python tools/download_overture.py
+# ---------------------------------------------------------
+# CI/CD Tollgate: Run Static Analysis (Mypy) & Unit Tests
+# ---------------------------------------------------------
+# Recommended: Run both sequentially via Makefile
+make test
 
-# Generate MD & HTML documentation
-docker exec -it geo-etl python tools/generate_md_dict.py
-
-# Run all Unit Tests (Pytest)
-docker exec -it geo-etl pytest tests/ -v
+# Manual fallback (if 'make' is not available on the host):
+# 1. Static Type Audit
+docker exec -it geo-etl python -m mypy core steps tests tools main.py
+# 2. Dynamic Tests
+docker exec -it geo-etl python -m pytest -v -W ignore::DeprecationWarning
 ```
 
 
@@ -132,7 +135,6 @@ Parses the directory tree (excluding data folders) and merges all `.py`, `.ini`,
 **Linux (Bash):**
 
 ```bash
-
 git ls-files | grep -E '\.(py|ini|sql)$|^Dockerfile$|^docker-compose\.yml$|^requirements\.txt$' | grep -v '^reg/' | while read -r f; do
   if [ -f "$f" ]; then
     echo -e "\n\n========================================\nFILE : $f\n========================================"

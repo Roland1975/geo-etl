@@ -1,36 +1,7 @@
 #!/usr/bin/env python3
-# FILE: tools/dictionary_matrix_parquet.py
-# VERSION ID: X7M9B
-
-"""
-Tool: Distributed GeoParquet Auditor & Semantic Comparison Dashboard
-Path: tools/dictionary_matrix_parquet.py
-Description: Natively queries Overture GeoParquet files using DuckDB to generate:
-             1. A full TXT audit report (SUMMARIZE & DATA PREVIEW)
-             2. Distinct HTML documentation pages for each ETL step (0, 1, 2) containing Semantic Matrices.
-             3. A Global Comparison Dashboard HTML highlighting data loss/enrichment across steps.
-             
-Algorithm steps:
-    [STEP 1] Setup & Initialization: Initialize DuckDB, load the spatial extension, and compute TOI H3 constraints.
-    [STEP 2] File Scanning: Scan the run directory to identify all GeoParquet files across step_0, step_1, and step_2.
-    [STEP 3] TXT Audit Generation: Generate a lightweight text report featuring DuckDB SUMMARIZE stats and a 2-row preview.
-    [STEP 4] Deep Semantic Parsing: Iterate through each Parquet file to:
-        - [4.1] Extract Root Columns (excluding 'misc').
-        - [4.2] Dynamically parse the nested `misc` STRUCT to discover 100% of contextual attributes [GLOBAL-ARC-15].
-        - [4.3] Calculate exact presence (%), unique cardinality, and Top 10 values for all discovered fields (excluding ID/Geom).
-        - [4.4] Evaluate H3 arrays (step 1 & 2) to accurately calculate unique cell coverage and distribution % relative to the TOI.
-        - [4.5] Compute Spatial Area, Length, and H3 Coverage statistics categorized by Geometry Type (Polygons vs Lines/Points) [GLOBAL-ARC-13].
-        - [4.6] Calculate global row counts for volumetric comparison.
-    [STEP 5] Step-Specific HTML Generation: Assemble the structured HTML report strictly filtered by processing step.
-    [STEP 6] Comparison Dashboard Generation: Map metrics across steps to highlight data survival, semantic enrichment, and exact INI filter matching.
-    [STEP 7] Export: Save the final TXT and HTML assets to the dedicated data/audit/<run_name>/ folder.
-
-Usage:
-    docker exec -it geo-etl python tools/dictionary_matrix_parquet.py <run_name>
-"""
+# VERSION ID: DMP28
 
 import sys
-import os
 import re
 import ast
 import configparser
@@ -38,13 +9,12 @@ import duckdb
 import pandas as pd
 import h3
 from pathlib import Path
+from typing import Dict, Any, List, Optional, Set
 
-# Pandas configuration tailored for readable, lightweight text output
 pd.set_option('display.max_columns', None)
 pd.set_option('display.width', 2000)
 
-# Localization and UI static strings mapping (Strictly English)
-UI = {
+UI: Dict[str, str] = {
     "ROOT_FIELD": "ROOT FIELD",
     "ATTRIBUTE": "ATTRIBUTE",
     "INI_FILTER": "🎯 INI FILTER",
@@ -101,8 +71,7 @@ UI = {
     "H3_ARRAYS": "H3 Index Arrays"
 }
 
-# Maps Overture Schemas to their respective INI filtering target logic (Step 2 configuration)
-FILTER_MAPPINGS = {
+FILTER_MAPPINGS: Dict[str, str] = {
     "places_place": "categories.primary",
     "buildings_building": "class",
     "transportation_segment": "class",
@@ -116,9 +85,8 @@ FILTER_MAPPINGS = {
     "divisions_division_boundary": "subtype"
 }
 
-def get_toi_h3_totals(base_dir: Path) -> dict:
-    """Calculates the absolute maximum number of H3 cells in the configured Target Area of Interest (TOI)."""
-    totals = {}
+def get_toi_h3_totals(base_dir: Path) -> Dict[int, int]:
+    totals: Dict[int, int] = {}
     try:
         config_path = base_dir / "config" / "settings.ini"
         if not config_path.exists():
@@ -126,7 +94,7 @@ def get_toi_h3_totals(base_dir: Path) -> dict:
         
         parser = configparser.ConfigParser()
         parser.read(config_path, encoding='utf-8')
-        toi_str = parser.get("global", "toi", fallback=None)
+        toi_str = parser.get("global", "toi", fallback="")
         if not toi_str:
             return totals
             
@@ -150,9 +118,8 @@ def get_toi_h3_totals(base_dir: Path) -> dict:
         
     return totals
 
-def get_ini_filters(base_dir: Path, run_name: str) -> dict:
-    """Extracts explicit categories arrays from settings.ini for Step 2, prioritizing the frozen run config."""
-    filters = {}
+def get_ini_filters(base_dir: Path, run_name: str) -> Dict[str, List[str]]:
+    filters: Dict[str, List[str]] = {}
     config_path = base_dir / "data" / "runs" / run_name / "settings.ini"
     if not config_path.exists():
         config_path = base_dir / "config" / "settings.ini"
@@ -195,13 +162,13 @@ def generate_txt_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConne
 
             try:
                 f.write("--- 📊 SCHEMA & NULL STATS ---\n")
-                summary_df = conn.sql(f"SUMMARIZE SELECT * FROM read_parquet('{filepath}');").df()
+                summary_df = conn.sql(f"SUMMARIZE SELECT * FROM read_parquet('{filepath.as_posix()}');").df()
                 columns_to_keep = ['column_name', 'column_type', 'null_percentage']
                 summary_df = summary_df[[c for c in columns_to_keep if c in summary_df.columns]]
                 f.write(summary_df.to_string(index=False) + "\n\n")
 
                 f.write("--- 🎲 DATA PREVIEW (2 Random Rows) ---\n")
-                sample_df = conn.sql(f"SELECT * FROM read_parquet('{filepath}') USING SAMPLE 2 ROWS;").df()
+                sample_df = conn.sql(f"SELECT * FROM read_parquet('{filepath.as_posix()}') USING SAMPLE 2 ROWS;").df()
                 
                 drop_targets = [c for c in HEAVY_COLS_TO_DROP if c in sample_df.columns]
                 if drop_targets:
@@ -216,12 +183,13 @@ def generate_txt_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConne
                 f.write(f"❌ Error reading file {filepath.name}:\n{str(e)}\n\n\n")
     return output_file
 
-def get_top_level_struct_keys(struct_str: str) -> list:
-    """Parses a DuckDB STRUCT(...) definition string to extract all top-level keys."""
+def get_top_level_struct_keys(struct_str: str) -> List[str]:
     match = re.match(r'^STRUCT\((.*)\)$', struct_str, flags=re.DOTALL)
     if not match: return []
     inner = match.group(1)
-    keys, current_segment, depth = [], [], 0
+    keys: List[str] = []
+    current_segment: List[str] = []
+    depth = 0
     for char in inner:
         if char in ('(', '{', '['): depth += 1
         elif char in (')', '}', ']'): depth -= 1
@@ -240,14 +208,15 @@ def get_top_level_struct_keys(struct_str: str) -> list:
         if k_match: keys.append(k_match.group(1))
     return keys
 
-def get_field_stats(conn: duckdb.DuckDBPyConnection, file_path: str, field_path: str, is_array: bool = False, skip_top10: bool = False, toi_h3_totals: dict = None) -> dict:
-    """Returns exact presence percentage, unique cardinality, and Top 10 values safely. Supports array unnesting for H3 coverage."""
-    stats = {'pct': 0.0, 'unique': 0, 'top10': []}
+def get_field_stats(conn: duckdb.DuckDBPyConnection, file_path: str, field_path: str, is_array: bool = False, skip_top10: bool = False, toi_h3_totals: Optional[Dict[int, int]] = None) -> Dict[str, Any]:
+    stats: Dict[str, Any] = {'pct': 0.0, 'unique': 0, 'top10': []}
     try:
-        total_rows = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{file_path}')").fetchone()[0]
+        res_tot = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{file_path}')").fetchone()
+        total_rows = res_tot[0] if res_tot else 0
         if total_rows == 0: return stats
         
-        count_val = conn.execute(f"SELECT COUNT({field_path}) FROM read_parquet('{file_path}')").fetchone()[0]
+        res_cnt = conn.execute(f"SELECT COUNT({field_path}) FROM read_parquet('{file_path}')").fetchone()
+        count_val = res_cnt[0] if res_cnt else 0
         stats['pct'] = (count_val * 100.0) / total_rows if total_rows > 0 else 0.0
         
         if is_array:
@@ -255,7 +224,8 @@ def get_field_stats(conn: duckdb.DuckDBPyConnection, file_path: str, field_path:
         else:
             uniq_query = f"SELECT COUNT(DISTINCT {field_path}) FROM read_parquet('{file_path}') WHERE {field_path} IS NOT NULL"
             
-        stats['unique'] = conn.execute(uniq_query).fetchone()[0]
+        res_uniq = conn.execute(uniq_query).fetchone()
+        stats['unique'] = res_uniq[0] if res_uniq else 0
         
         if count_val > 0:
             is_h3 = "h3_res" in field_path
@@ -288,7 +258,7 @@ def get_field_stats(conn: duckdb.DuckDBPyConnection, file_path: str, field_path:
     except Exception: pass
     return stats
 
-def get_field_distribution(conn: duckdb.DuckDBPyConnection, file_path: str, field_path: str) -> list:
+def get_field_distribution(conn: duckdb.DuckDBPyConnection, file_path: str, field_path: str) -> List[tuple]:
     try:
         query = f"SELECT CAST({field_path} AS VARCHAR) as val, (COUNT(*) * 100.0) / (SELECT COUNT(*) FROM read_parquet('{file_path}')) as pct FROM read_parquet('{file_path}') WHERE {field_path} IS NOT NULL GROUP BY val ORDER BY pct DESC"
         rows = conn.execute(query).fetchall()
@@ -296,7 +266,7 @@ def get_field_distribution(conn: duckdb.DuckDBPyConnection, file_path: str, fiel
     except duckdb.BinderException:
         return []
 
-def get_confidence_distribution(conn: duckdb.DuckDBPyConnection, file_path: str, field_path: str) -> list:
+def get_confidence_distribution(conn: duckdb.DuckDBPyConnection, file_path: str, field_path: str) -> List[tuple]:
     try:
         query = f"""
             SELECT 
@@ -319,9 +289,8 @@ def get_confidence_distribution(conn: duckdb.DuckDBPyConnection, file_path: str,
     except duckdb.BinderException:
         return []
 
-def get_spatial_and_h3_stats(conn: duckdb.DuckDBPyConnection, file_path: str, root_cols: list, step: str, toi_h3_totals: dict) -> dict:
-    """Computes distinct spatial metrics (Area/Length) and H3 Array Coverage percentages without quantiles."""
-    stats = {
+def get_spatial_and_h3_stats(conn: duckdb.DuckDBPyConnection, file_path: str, root_cols: List[str], step: str, toi_h3_totals: Dict[int, int]) -> Dict[str, Any]:
+    stats: Dict[str, Any] = {
         "polygons": {"area": None, "h3": {}, "unit": "km²"},
         "lines": {"length": None, "h3": {}, "unit": "km"},
         "points": {"h3": {}}
@@ -336,8 +305,8 @@ def get_spatial_and_h3_stats(conn: duckdb.DuckDBPyConnection, file_path: str, ro
             
         h3_cols = [c for c in root_cols if c.startswith("h3_res")]
             
-        # 1. POLYGONS
-        poly_count = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{file_path}') WHERE ST_GeometryType({geom_expr}) IN ('POLYGON', 'MULTIPOLYGON')").fetchone()[0]
+        res_poly = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{file_path}') WHERE ST_GeometryType({geom_expr}) IN ('POLYGON', 'MULTIPOLYGON')").fetchone()
+        poly_count = res_poly[0] if res_poly else 0
         if poly_count > 0:
             area_q = f"SELECT MIN(ST_Area({geom_expr}::GEOGRAPHY))/1000000.0, MAX(ST_Area({geom_expr}::GEOGRAPHY))/1000000.0, STDDEV(ST_Area({geom_expr}::GEOGRAPHY))/1000000.0 FROM read_parquet('{file_path}') WHERE ST_GeometryType({geom_expr}) IN ('POLYGON', 'MULTIPOLYGON')" if step == 'step_0' else f"SELECT MIN(ST_Area({geom_expr}))/1000000.0, MAX(ST_Area({geom_expr}))/1000000.0, STDDEV(ST_Area({geom_expr}))/1000000.0 FROM read_parquet('{file_path}') WHERE ST_GeometryType({geom_expr}) IN ('POLYGON', 'MULTIPOLYGON')"
             if step == 'step_0': stats["polygons"]["unit"] = "km² (geography)"
@@ -349,7 +318,9 @@ def get_spatial_and_h3_stats(conn: duckdb.DuckDBPyConnection, file_path: str, ro
                 
             for h3_col in h3_cols:
                 try:
-                    unique_cells = conn.execute(f"SELECT COUNT(DISTINCT h3_val) FROM (SELECT UNNEST({h3_col}) as h3_val FROM read_parquet('{file_path}') WHERE {h3_col} IS NOT NULL AND ST_GeometryType({geom_expr}) IN ('POLYGON', 'MULTIPOLYGON'))").fetchone()[0]
+                    res_h3 = conn.execute(f"SELECT COUNT(DISTINCT h3_val) FROM (SELECT UNNEST({h3_col}) as h3_val FROM read_parquet('{file_path}') WHERE {h3_col} IS NOT NULL AND ST_GeometryType({geom_expr}) IN ('POLYGON', 'MULTIPOLYGON'))").fetchone()
+                    if not res_h3: continue
+                    unique_cells = res_h3[0]
                     res_match = re.search(r'h3_res(\d+)', h3_col)
                     if res_match and toi_h3_totals:
                         res_val = int(res_match.group(1))
@@ -357,8 +328,8 @@ def get_spatial_and_h3_stats(conn: duckdb.DuckDBPyConnection, file_path: str, ro
                         stats["polygons"]["h3"][h3_col] = {"cells": unique_cells, "total": total_toi, "pct": min(100.0, (unique_cells / total_toi) * 100.0)}
                 except duckdb.Error: pass
 
-        # 2. LINES
-        line_count = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{file_path}') WHERE ST_GeometryType({geom_expr}) IN ('LINESTRING', 'MULTILINESTRING')").fetchone()[0]
+        res_line = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{file_path}') WHERE ST_GeometryType({geom_expr}) IN ('LINESTRING', 'MULTILINESTRING')").fetchone()
+        line_count = res_line[0] if res_line else 0
         if line_count > 0:
             len_q = f"SELECT MIN(ST_Length({geom_expr}::GEOGRAPHY))/1000.0, MAX(ST_Length({geom_expr}::GEOGRAPHY))/1000.0, STDDEV(ST_Length({geom_expr}::GEOGRAPHY))/1000.0 FROM read_parquet('{file_path}') WHERE ST_GeometryType({geom_expr}) IN ('LINESTRING', 'MULTILINESTRING')" if step == 'step_0' else f"SELECT MIN(ST_Length({geom_expr}))/1000.0, MAX(ST_Length({geom_expr}))/1000.0, STDDEV(ST_Length({geom_expr}))/1000.0 FROM read_parquet('{file_path}') WHERE ST_GeometryType({geom_expr}) IN ('LINESTRING', 'MULTILINESTRING')"
             if step == 'step_0': stats["lines"]["unit"] = "km (geography)"
@@ -370,7 +341,9 @@ def get_spatial_and_h3_stats(conn: duckdb.DuckDBPyConnection, file_path: str, ro
             
             for h3_col in h3_cols:
                 try:
-                    unique_cells = conn.execute(f"SELECT COUNT(DISTINCT h3_val) FROM (SELECT UNNEST({h3_col}) as h3_val FROM read_parquet('{file_path}') WHERE {h3_col} IS NOT NULL AND ST_GeometryType({geom_expr}) IN ('LINESTRING', 'MULTILINESTRING'))").fetchone()[0]
+                    res_h3 = conn.execute(f"SELECT COUNT(DISTINCT h3_val) FROM (SELECT UNNEST({h3_col}) as h3_val FROM read_parquet('{file_path}') WHERE {h3_col} IS NOT NULL AND ST_GeometryType({geom_expr}) IN ('LINESTRING', 'MULTILINESTRING'))").fetchone()
+                    if not res_h3: continue
+                    unique_cells = res_h3[0]
                     res_match = re.search(r'h3_res(\d+)', h3_col)
                     if res_match and toi_h3_totals:
                         res_val = int(res_match.group(1))
@@ -378,12 +351,14 @@ def get_spatial_and_h3_stats(conn: duckdb.DuckDBPyConnection, file_path: str, ro
                         stats["lines"]["h3"][h3_col] = {"cells": unique_cells, "total": total_toi, "pct": min(100.0, (unique_cells / total_toi) * 100.0)}
                 except duckdb.Error: pass
 
-        # 3. POINTS
-        point_count = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{file_path}') WHERE ST_GeometryType({geom_expr}) IN ('POINT', 'MULTIPOINT')").fetchone()[0]
+        res_pt = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{file_path}') WHERE ST_GeometryType({geom_expr}) IN ('POINT', 'MULTIPOINT')").fetchone()
+        point_count = res_pt[0] if res_pt else 0
         if point_count > 0:
             for h3_col in h3_cols:
                 try:
-                    unique_cells = conn.execute(f"SELECT COUNT(DISTINCT h3_val) FROM (SELECT UNNEST({h3_col}) as h3_val FROM read_parquet('{file_path}') WHERE {h3_col} IS NOT NULL AND ST_GeometryType({geom_expr}) IN ('POINT', 'MULTIPOINT'))").fetchone()[0]
+                    res_h3 = conn.execute(f"SELECT COUNT(DISTINCT h3_val) FROM (SELECT UNNEST({h3_col}) as h3_val FROM read_parquet('{file_path}') WHERE {h3_col} IS NOT NULL AND ST_GeometryType({geom_expr}) IN ('POINT', 'MULTIPOINT'))").fetchone()
+                    if not res_h3: continue
+                    unique_cells = res_h3[0]
                     res_match = re.search(r'h3_res(\d+)', h3_col)
                     if res_match and toi_h3_totals:
                         res_val = int(res_match.group(1))
@@ -394,9 +369,9 @@ def get_spatial_and_h3_stats(conn: duckdb.DuckDBPyConnection, file_path: str, ro
     except duckdb.BinderException: pass
     return stats
 
-def audit_parquet_files(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection, toi_h3_totals: dict) -> dict:
+def audit_parquet_files(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection, toi_h3_totals: Dict[int, int]) -> Dict[str, Any]:
     run_dir = base_dir / "data" / "runs" / run_name
-    results = {}
+    results: Dict[str, Any] = {}
     file_pattern = re.compile(r'([a-z]+)_([a-z_]+?)_[a-zA-Z0-9_]+.*')
 
     parquet_files = []
@@ -414,22 +389,27 @@ def audit_parquet_files(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConn
         match = file_pattern.search(file_name)
         if not match:
              try:
-                 theme = conn.execute(f"SELECT theme FROM read_parquet('{file_path}') LIMIT 1").fetchone()[0]
-                 feature_type = conn.execute(f"SELECT type FROM read_parquet('{file_path}') LIMIT 1").fetchone()[0]
+                 res_theme = conn.execute(f"SELECT theme FROM read_parquet('{file_path.as_posix()}') LIMIT 1").fetchone()
+                 theme = str(res_theme[0]) if res_theme else "unknown"
+                 res_type = conn.execute(f"SELECT type FROM read_parquet('{file_path.as_posix()}') LIMIT 1").fetchone()
+                 feature_type = str(res_type[0]) if res_type else "unknown"
              except Exception: continue
         else:
              theme, feature_type = match.group(1), match.group(2)
             
         schema_key = f"{step}_{theme}_{feature_type}"
         print(f"     [HTML] Profiling Matrix & Distributions: {step.upper()} | {theme}_{feature_type}...")
-        str_path = str(file_path).replace('\\', '/')
+        str_path = file_path.as_posix()
         
-        try: total_rows = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{str_path}')").fetchone()[0]
-        except duckdb.Error: total_rows = 0
+        try: 
+            res_tot = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{str_path}')").fetchone()
+            total_rows = res_tot[0] if res_tot else 0
+        except duckdb.Error: 
+            total_rows = 0
 
         try:
              root_cols_res = conn.execute(f"SELECT column_name FROM (DESCRIBE SELECT * FROM read_parquet('{str_path}'))").fetchall()
-             root_cols = [r[0] for r in root_cols_res if r[0] != 'misc']
+             root_cols = [str(r[0]) for r in root_cols_res if r[0] != 'misc']
         except duckdb.Error: continue
         
         root_stats = {}
@@ -441,7 +421,7 @@ def audit_parquet_files(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConn
 
         try:
             misc_type_res = conn.execute(f"SELECT column_type FROM (DESCRIBE SELECT * FROM read_parquet('{str_path}')) WHERE column_name = 'misc'").fetchone()
-            all_misc_keys = get_top_level_struct_keys(misc_type_res[0]) if misc_type_res else []
+            all_misc_keys = get_top_level_struct_keys(str(misc_type_res[0])) if misc_type_res else []
         except duckdb.BinderException:
             all_misc_keys = []
             
@@ -484,7 +464,7 @@ def audit_parquet_files(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConn
             stats = get_field_stats(conn, str_path, f'misc."{key}"', toi_h3_totals=toi_h3_totals)
             if stats['pct'] > 0: misc_all_stats[key] = stats
 
-        distributions = {}
+        distributions: Dict[str, Any] = {}
         for d_key, (path_0, path_12) in sem_paths.items():
             d_path = path_0 if step == 'step_0' else path_12
             presence = semantic_stats[d_key]['pct']
@@ -520,19 +500,18 @@ def audit_parquet_files(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConn
     return results
 
 def get_filter_badge(field_name: str, target_filter: str) -> str:
-    """Injects a visual badge if the field is the target of the INI filter."""
     if field_name == target_filter:
         return f' <span title="Targeted by INI step_2 logic" style="background: #f59e0b; color: white; padding: 2px 4px; border-radius: 4px; font-size: 0.8em; margin-left: 4px; white-space: nowrap;">{UI["INI_FILTER"]}</span>'
     return ''
 
-def format_cell(stats: dict, cardinality: str) -> str:
+def format_cell(stats: Optional[Dict[str, Any]], cardinality: str) -> str:
     if stats is None or stats.get('pct', 0.0) == 0.0:
         return '<span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span>'
     pct = stats['pct']
     pct_text = f"{int(pct)}% {UI['PRESENT'].lower()}" if pct.is_integer() else f"{pct:.1f}% {UI['PRESENT'].lower()}"
     return f'<div style="line-height: 1.3;"><span class="badge-tc">{cardinality}</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">{pct_text}</span></div>'
 
-def format_dist_cell(dist_data: dict) -> str:
+def format_dist_cell(dist_data: Optional[Dict[str, Any]]) -> str:
     if not dist_data: return '<span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span>'
     null_pct = dist_data["null_pct"]
     null_str = f"{int(null_pct)}%" if null_pct.is_integer() else f"{null_pct:.1f}%"
@@ -547,9 +526,9 @@ def format_dist_cell(dist_data: dict) -> str:
     html += '</div>'
     return html
 
-def format_spatial_block(title: str, stats: dict, format_type: str = "float") -> str:
+def format_spatial_block(title: str, stats: Optional[Dict[str, Any]], format_type: str = "float") -> str:
     if not stats: return ""
-    def fmt(v):
+    def fmt(v: Any) -> str:
         if v is None: return "N/A"
         if format_type == "int": return f"{int(v)}"
         val_str = f"{v:.6f}"
@@ -565,7 +544,7 @@ def format_spatial_block(title: str, stats: dict, format_type: str = "float") ->
     html += f'</div></div>'
     return html
 
-def format_h3_coverage_block(title: str, stats: dict) -> str:
+def format_h3_coverage_block(title: str, stats: Optional[Dict[str, Any]]) -> str:
     if not stats: return ""
     cells = stats.get('cells', 0)
     total = stats.get('total', 1)
@@ -580,7 +559,7 @@ def format_h3_coverage_block(title: str, stats: dict) -> str:
     html += f'</div></div>'
     return html
 
-def format_compare_cell(stats: dict, is_target_filter: bool = False, allowed_values: list = None) -> str:
+def format_compare_cell(stats: Optional[Dict[str, Any]], is_target_filter: bool = False, allowed_values: Optional[List[str]] = None) -> str:
     if not stats or stats.get('pct') is None or stats.get('pct') == 0:
         return f'<span class="badge-tc-na">N/A (0%)</span>'
         
@@ -630,7 +609,7 @@ def format_compare_cell(stats: dict, is_target_filter: bool = False, allowed_val
     </div>
     '''
 
-def generate_step_html(target_step: str, schemas_data: dict, output_path: str, run_name: str) -> None:
+def generate_step_html(target_step: str, schemas_data: Dict[str, Any], output_path: str, run_name: str) -> None:
     dict_rows, matrix_rows, contextual_rows, dist_rows = "", "", "", ""
     spatial_poly_rows, spatial_lines_pts_rows = "", ""
 
@@ -644,7 +623,7 @@ def generate_step_html(target_step: str, schemas_data: dict, output_path: str, r
         step_badge = f'<span class="badge-step" style="background-color: #64748b; font-size: 0.8rem; margin-right: 8px;">{data["step"].upper()}</span>'
         sem, com, ctx_filtered, root_cols = data["semantic"], data["common"], data["contextual"], data.get("root_columns", {})
         misc_all, dists, spat = data.get("misc_all", {}), data.get("distributions", {}), data.get("spatial", {})
-        target_filter = FILTER_MAPPINGS.get(f"{data['theme']}_{data['type']}")
+        target_filter = FILTER_MAPPINGS.get(f"{data['theme']}_{data['type']}", "")
 
         semantic_badges = []
         if sem["class"].get('pct', 0) > 0: semantic_badges.append(f'<span class="badge-tc">class{get_filter_badge("class", target_filter)}</span>')
@@ -834,8 +813,8 @@ def generate_step_html(target_step: str, schemas_data: dict, output_path: str, r
     except IOError as e: print(f"❌ Error writing HTML output for {target_step}: {e}")
 
 
-def generate_compare_html(schemas_data: dict, output_path: str, run_name: str, ini_filters: dict) -> None:
-    compare_matrix = {}
+def generate_compare_html(schemas_data: Dict[str, Any], output_path: str, run_name: str, ini_filters: Dict[str, List[str]]) -> None:
+    compare_matrix: Dict[str, Any] = {}
     for key, data in schemas_data.items():
         theme, feature_type, step = data["theme"], data["type"], data["step"]
         group_key = f"{theme}_{feature_type}"
@@ -850,7 +829,7 @@ def generate_compare_html(schemas_data: dict, output_path: str, run_name: str, i
     for group_key, multi_step_data in sorted(compare_matrix.items()):
         theme, ftype = multi_step_data["theme"], multi_step_data["type"]
         schema_key = f"{theme}_{ftype}"
-        target_filter = FILTER_MAPPINGS.get(schema_key)
+        target_filter = FILTER_MAPPINGS.get(schema_key, "")
         allowed_values = ini_filters.get(schema_key, [])
         
         s0, s1, s2 = multi_step_data.get("step_0"), multi_step_data.get("step_1"), multi_step_data.get("step_2")
@@ -860,7 +839,7 @@ def generate_compare_html(schemas_data: dict, output_path: str, run_name: str, i
         loss_1_pct = f"{-((row_0 - row_1)/row_0 * 100):.1f}%" if row_0 > 0 else "0%"
         loss_2_pct = f"{-((row_1 - row_2)/row_1 * 100):.1f}%" if row_1 > 0 else "0%"
         
-        unified_fields = set()
+        unified_fields: Set[str] = set()
         sem_keys = ["subtype", "class", "subclass", "basic_category", "confidence", "sources_confidence", "cat_primary", "cat_alternate"]
         for s in [s0, s1, s2]:
             if not s: continue
@@ -876,7 +855,7 @@ def generate_compare_html(schemas_data: dict, output_path: str, run_name: str, i
 
         if "categories" in unified_fields and "cat_primary" in unified_fields: unified_fields.discard("categories")
         
-        def field_sort_weight(f):
+        def field_sort_weight(f: str) -> tuple:
             core = ["id", "geometry", "theme", "type", "version"]
             sem = ["subtype", "class", "subclass", "basic_category", "cat_primary", "cat_alternate", "confidence", "sources_confidence"]
             if f in core: return (0, core.index(f))
@@ -905,7 +884,7 @@ def generate_compare_html(schemas_data: dict, output_path: str, run_name: str, i
             row_bg = "background-color: rgba(59, 130, 246, 0.05);" if field_sort_weight(field)[0] == 1 else ""
             table_rows += f'<tr style="{row_bg}"><td style="font-family: monospace; border-right: 1px solid var(--pico-muted-border-color); vertical-align: middle;">{row_title}{filter_badge}</td><td style="text-align: left; vertical-align: top;">{c0}</td><td style="text-align: left; vertical-align: top;">{c1}</td><td style="text-align: left; vertical-align: top;">{c2}</td></tr>'
 
-        def render_volumetrics(step_data, step_title, rows, loss_text=None, max_rows=1):
+        def render_volumetrics(step_data: Optional[Dict[str, Any]], step_title: str, rows: int, loss_text: Optional[str] = None, max_rows: int = 1) -> str:
             if not step_data: return f'<div><h4 style="color: var(--pico-muted-color);">{step_title}</h4><p class="secondary">{UI["NO_DATA"]}</p></div>'
             prog_val, prog_max = (rows if rows > 0 else 0), (max_rows if max_rows > 0 else 1)
             loss_span = f'<span style="color: #fbbf24; font-size: 0.8em; margin-left: 10px;">({loss_text})</span>' if loss_text else ''
@@ -956,7 +935,6 @@ def generate_compare_html(schemas_data: dict, output_path: str, run_name: str, i
     except IOError as e: print(f"❌ Error writing Comparison Dashboard HTML output: {e}")
 
 def run_semantic_matrix_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> None:
-    """Entry point for automated execution via orchestrator"""
     audit_dir = base_dir / "data" / "audit" / run_name
     audit_dir.mkdir(parents=True, exist_ok=True)
     
@@ -974,7 +952,7 @@ def run_semantic_matrix_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDB
             generate_step_html(target_step, schemas_data, str(audit_dir / f"semantic_audit_{target_step}_{run_name}.html"), run_name)
         generate_compare_html(schemas_data, str(audit_dir / f"semantic_audit_compare_{run_name}.html"), run_name, ini_filters)
 
-def main():
+def main() -> None:
     if len(sys.argv) < 2:
         print("❌ Error: Missing run_name parameter.")
         sys.exit(1)

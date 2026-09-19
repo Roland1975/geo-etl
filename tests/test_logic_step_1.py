@@ -1,25 +1,17 @@
-# tests/test_logic_step_1.py
-# VERSION ID: P9M2K
+# VERSION ID: TS128
 import duckdb
 import pytest
+from typing import List, Any, Dict
 from core.logic_step_1 import Step1Processor
 from core.engine import get_duckdb_connection
 from tests.shared_contracts import GeometryContractMixin, MultithreadContractMixin
 
 @pytest.fixture
-def config_toi():
-    """
-    [GLOBAL-DOC-2] Algorithmic workflow:
-    1. Returns a bounding box array corresponding to the Uccle, Brussels Area of Interest.
-    """
+def config_toi() -> List[float]:
     return [4.3400, 50.8080, 4.3750, 50.8180]
 
 @pytest.fixture
-def h3_resolutions():
-    """
-    [GLOBAL-DOC-2] Algorithmic workflow:
-    1. Returns an array of hierarchical H3 resolutions to compute.
-    """
+def h3_resolutions() -> List[int]:
     return [8, 9, 10]
 
 # --- MOCKS ---
@@ -82,29 +74,32 @@ def create_mock_base_land_mixed(conn: duckdb.DuckDBPyConnection) -> str:
     return table_name
 
 # --- ATOMIC TESTS ---
-def test_step1_bbox_filter(memory_db, config_toi, h3_resolutions):
+def test_step1_bbox_filter(memory_db: duckdb.DuckDBPyConnection, config_toi: List[float], h3_resolutions: List[int]) -> None:
     processor = Step1Processor(memory_db, config_toi, h3_resolutions)
     processor.process_feature(create_mock_places_for_bbox(memory_db), "out_bbox_places", "places", "place")
-    res_in = memory_db.execute("SELECT count(*) FROM out_bbox_places WHERE id = 'plc_in'").fetchone()[0]
-    res_out = memory_db.execute("SELECT count(*) FROM out_bbox_places WHERE id = 'plc_out'").fetchone()[0]
     
-    assert res_in == 1, "[REG-GEN-GEO-01] Spatial Filter Violation: Feature inside BBOX was incorrectly eliminated."
-    assert res_out == 0, "[REG-GEN-GEO-01] Spatial Filter Violation: Feature outside BBOX was not eliminated."
+    res_in = memory_db.execute("SELECT count(*) FROM out_bbox_places WHERE id = 'plc_in'").fetchone()
+    count_in = res_in[0] if res_in else 0
+    res_out = memory_db.execute("SELECT count(*) FROM out_bbox_places WHERE id = 'plc_out'").fetchone()
+    count_out = res_out[0] if res_out else 0
+    
+    assert count_in == 1, "[REG-GEN-GEO-01] Spatial Filter Violation: Feature inside BBOX was incorrectly eliminated."
+    assert count_out == 0, "[REG-GEN-GEO-01] Spatial Filter Violation: Feature outside BBOX was not eliminated."
 
-def test_step1_densification(memory_db, config_toi, h3_resolutions):
+def test_step1_densification(memory_db: duckdb.DuckDBPyConnection, config_toi: List[float], h3_resolutions: List[int]) -> None:
     processor = Step1Processor(memory_db, config_toi, h3_resolutions, segmentize_step_m=5.0)
     processor.process_feature(create_mock_transportation_for_densification(memory_db), "out_transportation", "transportation", "segment")
     
     assert processor.verify_densification_success("out_transportation", "h3_res10"), "[REG-H3-POLY-XX] H3 Polyfill Violation: Complex geometries must yield > 1 H3 cell index."
 
-def test_step1_master_schema(memory_db, config_toi, h3_resolutions):
+def test_step1_master_schema(memory_db: duckdb.DuckDBPyConnection, config_toi: List[float], h3_resolutions: List[int]) -> None:
     processor = Step1Processor(memory_db, config_toi, h3_resolutions)
     processor.process_feature(create_mock_buildings_for_schema(memory_db), "out_buildings", "buildings", "building")
     expected_schema = {"geometry": "GEOMETRY", "misc": "STRUCT", "h3_res10": "BIGINT[]"}
     
     assert processor.verify_schema_types("out_buildings", expected_schema), "[REG-H3-SCH-01] Schema Violation: Master Table schema data types mismatch."
 
-def test_step1_mixed_geometry_contract(memory_db, config_toi, h3_resolutions):
+def test_step1_mixed_geometry_contract(memory_db: duckdb.DuckDBPyConnection, config_toi: List[float], h3_resolutions: List[int]) -> None:
     processor = Step1Processor(memory_db, config_toi, h3_resolutions)
     processor.process_feature(create_mock_base_land_mixed(memory_db), "out_base_land_mixed", "base", "land")
     
@@ -112,22 +107,24 @@ def test_step1_mixed_geometry_contract(memory_db, config_toi, h3_resolutions):
 
 # --- MIXIN CONTRACT TESTS ---
 class TestStep1Contracts(GeometryContractMixin, MultithreadContractMixin):
-    def get_processor(self, memory_db):
-        return Step1Processor(memory_db, [0,0,0,0], [8], 5.0)
+    def get_processor(self, memory_db: duckdb.DuckDBPyConnection) -> Step1Processor:
+        return Step1Processor(memory_db, [0.0, 0.0, 0.0, 0.0], [8], 5.0)
 
-    def get_multithread_tasks(self):
+    def get_multithread_tasks(self) -> List[Any]:
         return [
             ("places", "place", create_mock_places_for_bbox),
             ("transportation", "segment", create_mock_transportation_for_densification),
             ("buildings", "building", create_mock_buildings_for_schema)
         ]
 
-    def execute_multithread_worker(self, config, task):
+    def execute_multithread_worker(self, config: Dict[str, Any], task: Any) -> int:
         theme, feature_type, mock_func = task
         conn = get_duckdb_connection(config, context_id=f"test1_{theme}")
         source_table = mock_func(conn)
         processor = Step1Processor(conn, [4.3400, 50.8080, 4.3750, 50.8180], [8, 9, 10])
         processor.process_feature(source_table, f"out_{theme}", theme, feature_type)
-        res = conn.execute(f"SELECT COUNT(*) FROM out_{theme}").fetchone()[0]
+        
+        res = conn.execute(f"SELECT COUNT(*) FROM out_{theme}").fetchone()
+        count = res[0] if res else 0
         conn.close()
-        return res
+        return int(count)

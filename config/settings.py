@@ -1,7 +1,9 @@
-# config/settings.py
+# VERSION ID: CFG27
 import os
 import configparser
 import ast
+from pathlib import Path
+from typing import Dict, Any
 
 # [GLOBAL-ARC-12] Single source of truth for the 15 Overture Maps v1.18 schemas
 OVERTURE_SCHEMAS = [
@@ -12,25 +14,26 @@ OVERTURE_SCHEMAS = [
     "places_place", "transportation_connector", "transportation_segment"
 ]
 
-def load_config(ini_file_name="settings.ini") -> dict:
+def load_config(ini_file_name: str = "settings.ini") -> Dict[str, Any]:
     """
     [GLOBAL-CFG-1] Dynamically loads the INI file and maps it to a flat dot-notation dictionary.
     """
-    config_path = os.path.join(os.path.dirname(__file__), ini_file_name)
+    config_path = Path(__file__).parent / ini_file_name
     
-    if not os.path.exists(config_path):
+    if not config_path.exists():
         raise FileNotFoundError(f"Missing configuration file: {config_path}")
 
     parser = configparser.ConfigParser()
     parser.read(config_path, encoding='utf-8')
 
-    config_dict = {}
+    config_dict: Dict[str, Any] = {}
 
     for section in parser.sections():
         for key, value in parser.items(section):
             flat_key = f"{section}.{key}"
             val_str = value.strip()
             
+            parsed_val: Any
             if val_str.lower() == 'true':
                 parsed_val = True
             elif val_str.lower() == 'false':

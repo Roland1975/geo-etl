@@ -1,7 +1,7 @@
-# core/engine.py
+# VERSION ID: ENG27
 import duckdb
-import os
 import shutil
+from pathlib import Path
 from typing import Dict, Any
 
 def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> duckdb.DuckDBPyConnection:
@@ -11,19 +11,19 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
     """
     conn = duckdb.connect(':memory:')
     
-    mode = config.get("engine.mode", "memory").lower()
+    mode = str(config.get("engine.mode", "memory")).lower()
     
     if mode == "disk":
-        base_temp_dir = config.get("engine.temp_dir", "data/temp_spill")
-        mem_limit = config.get("engine.max_memory", "16GB")
+        base_temp_dir = Path(str(config.get("engine.temp_dir", "data/temp_spill")))
+        mem_limit = str(config.get("engine.max_memory", "16GB"))
         
         # Isolation absolue : Chaque contexte (ou thread) reçoit son propre dossier de Swap
         # Cela évite les conflits d'E/S quand 12 threads déchargent sur le disque en même temps.
-        thread_temp_dir = os.path.join(base_temp_dir, context_id)
-        os.makedirs(thread_temp_dir, exist_ok=True)
+        thread_temp_dir = base_temp_dir / context_id
+        thread_temp_dir.mkdir(parents=True, exist_ok=True)
         
         # Configuration active du moteur DuckDB
-        conn.execute(f"PRAGMA temp_directory='{thread_temp_dir}'")
+        conn.execute(f"PRAGMA temp_directory='{thread_temp_dir.as_posix()}'")
         conn.execute(f"PRAGMA memory_limit='{mem_limit}'")
         # [FIX] Out of Memory Exception on massive geometries
         # Empêche DuckDB de conserver les résultats ordonnés, ce qui libère massivement la RAM
@@ -38,7 +38,7 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
 
 def clean_temp_spill(config: Dict[str, Any]) -> None:
     """Nettoie les dossiers de swap après une exécution réussie."""
-    if config.get("engine.mode", "memory").lower() == "disk":
-        base_temp_dir = config.get("engine.temp_dir", "data/temp_spill")
-        if os.path.exists(base_temp_dir):
+    if str(config.get("engine.mode", "memory")).lower() == "disk":
+        base_temp_dir = Path(str(config.get("engine.temp_dir", "data/temp_spill")))
+        if base_temp_dir.exists():
             shutil.rmtree(base_temp_dir, ignore_errors=True)

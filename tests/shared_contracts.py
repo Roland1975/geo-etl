@@ -1,17 +1,18 @@
-# tests/shared_contracts.py
+# VERSION ID: TSC27
 import pytest
 import concurrent.futures
 import duckdb
+from typing import Any, List, Dict
 
 class GeometryContractMixin:
     """
     [GLOBAL-ARC-10] Generic class guaranteeing all processors share the same 
     geometric tolerance and rejection logic.
     """
-    def get_processor(self, memory_db):
+    def get_processor(self, memory_db: duckdb.DuckDBPyConnection) -> Any:
         raise NotImplementedError()
 
-    def create_mock_mixed_geom_table(self, conn, table_name="mock_mixed_geom_contract"):
+    def create_mock_mixed_geom_table(self, conn: duckdb.DuckDBPyConnection, table_name: str = "mock_mixed_geom_contract") -> str:
         conn.execute(f"""
             CREATE OR REPLACE TEMP TABLE {table_name} AS 
             SELECT 1 AS id, ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))') AS geom
@@ -22,7 +23,7 @@ class GeometryContractMixin:
         """)
         return table_name
 
-    def test_strict_geometry_rejection(self, memory_db):
+    def test_strict_geometry_rejection(self, memory_db: duckdb.DuckDBPyConnection) -> None:
         processor = self.get_processor(memory_db)
         table_name = self.create_mock_mixed_geom_table(memory_db)
         
@@ -30,7 +31,7 @@ class GeometryContractMixin:
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
             processor.enforce_strict_multipart_geometry(table_name, "geom", "MULTIPOLYGON")
 
-    def test_mixed_geometry_tolerance(self, memory_db):
+    def test_mixed_geometry_tolerance(self, memory_db: duckdb.DuckDBPyConnection) -> None:
         processor = self.get_processor(memory_db)
         table_name = self.create_mock_mixed_geom_table(memory_db)
         try:
@@ -45,15 +46,15 @@ class MultithreadContractMixin:
     [GLOBAL-ARC-11] Generic class guaranteeing DuckDB connection isolation 
     during multithreaded execution to prevent Catalog Race Conditions.
     """
-    def get_multithread_tasks(self):
+    def get_multithread_tasks(self) -> List[Any]:
         """Returns the list of arguments to pass to concurrent workers."""
         raise NotImplementedError()
 
-    def execute_multithread_worker(self, config, task):
+    def execute_multithread_worker(self, config: Dict[str, Any], task: Any) -> int:
         """Defines the isolated atomic behavior of a thread for the tested step."""
         raise NotImplementedError()
 
-    def test_multithread_isolation(self):
+    def test_multithread_isolation(self) -> None:
         config = {"engine.mode": "memory"}
         tasks = self.get_multithread_tasks()
         
@@ -69,16 +70,16 @@ class BlobHydrationContractMixin:
     [GLOBAL-ARC-13] Generic class ensuring processors dynamically hydrate binary BLOBs 
     to GEOMETRY prior to spatial operations.
     """
-    def get_blob_mock_table(self, conn):
+    def get_blob_mock_table(self, conn: duckdb.DuckDBPyConnection) -> str:
         """Returns the name of a table containing BLOB geometry columns."""
         raise NotImplementedError()
 
-    def execute_blob_processing(self, processor, table_name):
+    def execute_blob_processing(self, processor: Any, table_name: str) -> None:
         """Executes the processor logic against the BLOB table."""
         raise NotImplementedError()
 
-    def test_blob_hydration_resilience(self, memory_db):
-        processor = self.get_processor(memory_db)
+    def test_blob_hydration_resilience(self, memory_db: duckdb.DuckDBPyConnection) -> None:
+        processor = self.get_processor(memory_db)  # type: ignore
         table_name = self.get_blob_mock_table(memory_db)
         try:
             self.execute_blob_processing(processor, table_name)

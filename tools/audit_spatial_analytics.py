@@ -1,44 +1,16 @@
 #!/usr/bin/env python3
-# FILE: tools/audit_spatial_analytics.py
-# VERSION ID: P4L9X
-
-"""
-Tool: Spatial Analytics & Routing Auditor
-Path: tools/audit_spatial_analytics.py
-Description: Natively queries engineered GeoParquet files (Steps 3 & 4) using DuckDB to generate:
-             1. A txt spatial report.
-             2. An HTML Dashboard focusing on Spatial Fragmentation (1-N) and Routing Yields.
-             
-Algorithm steps:
-    [STEP 1] Setup & Initialization: Initialize DuckDB, load spatial extension.
-    [STEP 2] Audit Step 3 (Spatial Clipping):
-        - Compute the Fragmentation Rate (Explosion Factor) comparing unique IDs vs output rows.
-        - Identify H3 Hotspots (cells containing the most fragments).
-        - Validate strict topological contracts (MULTI* compliance) and micro-debris detection.
-        - [GLOBAL-ARC-13] Dynamically hydrate BLOB geometries using ST_GeomFromWKB if needed.
-    [STEP 3] Audit Step 4 (Valhalla Isochrones):
-        - Calculate Routing Yield by comparing successfully routed POIs against the Step 2 baseline.
-        - Generate a Coverage Matrix (Costing x Contour).
-        - Compute the Spatial Reach stats (Min, Max, Avg, Median, Std in km²) to validate isochrone expansion logic.
-        - Perform ST_IsValid checks on routing polygons.
-        - [GLOBAL-ARC-13] Dynamically hydrate BLOB geometries using ST_GeomFromWKB if needed.
-    [STEP 4] HTML Dashboard Generation: Assemble the Pico CSS report mapping all spatial metrics and methodology concepts.
-    [STEP 5] Export: Save TXT and HTML to data/audit/<run_name>/.
-
-Usage:
-    docker exec -it geo-etl python tools/audit_spatial_analytics.py <run_name>
-"""
+# VERSION ID: ASA27
 
 import sys
-import os
 import duckdb
 import pandas as pd
 from pathlib import Path
+from typing import Dict, Any
 
 pd.set_option('display.max_columns', None)
 pd.set_option('display.width', 2000)
 
-UI = {
+UI: Dict[str, str] = {
     "DASHBOARD_TITLE": "Spatial Analytics & Routing Audit",
     "DASHBOARD_SUB": "Visualizing Spatial Fragmentation (Step 3) and Isochrone Yields (Step 4)",
     "RUN": "Run",
@@ -101,39 +73,42 @@ def generate_txt_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConne
         for filepath in step3_files + step4_files:
             f.write("=" * 80 + "\n" + f"📁 FILE: {filepath.relative_to(base_dir)}\n" + "=" * 80 + "\n")
             try:
-                summary_df = conn.sql(f"SUMMARIZE SELECT * FROM read_parquet('{filepath}');").df()
+                summary_df = conn.sql(f"SUMMARIZE SELECT * FROM read_parquet('{filepath.as_posix()}');").df()
                 f.write(summary_df[['column_name', 'column_type']].to_string(index=False) + "\n\n")
             except Exception as e:
                 f.write(f"Error reading file: {str(e)}\n\n")
 
     return output_file
 
-def audit_step_3(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> dict:
-    results = {}
+def audit_step_3(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> Dict[str, Any]:
+    results: Dict[str, Any] = {}
     step3_dir = base_dir / "data" / "runs" / run_name / "step_3"
     
     if not step3_dir.exists(): return results
 
     for filepath in step3_dir.glob("*.parquet"):
-        str_path = str(filepath).replace('\\', '/')
+        str_path = filepath.as_posix()
         try:
             geom_expr = "clipped_geom"
             try: conn.execute(f"SELECT ST_GeometryType(clipped_geom) FROM read_parquet('{str_path}') LIMIT 1")
             except duckdb.Error: geom_expr = "ST_GeomFromWKB(clipped_geom)"
 
             counts = conn.execute(f"SELECT COUNT(*), COUNT(DISTINCT id) FROM read_parquet('{str_path}')").fetchone()
+            if not counts: continue
             total_fragments, unique_ids = counts[0], counts[1]
             explosion_factor = (total_fragments / unique_ids) if unique_ids > 0 else 0.0
 
             geom_types = conn.execute(f"SELECT DISTINCT ST_GeometryType({geom_expr}) FROM read_parquet('{str_path}')").fetchall()
-            types_list = [t[0].upper() for t in geom_types if t[0]]
+            types_list = [str(t[0]).upper() for t in geom_types if t[0]]
             is_multi_compliant = all(t.startswith('MULTI') for t in types_list) if types_list else True
             
             debris_count = 0
             if any('POLYGON' in t for t in types_list):
-                debris_count = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{str_path}') WHERE ST_Area({geom_expr}) < 1.0").fetchone()[0]
+                res = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{str_path}') WHERE ST_Area({geom_expr}) < 1.0").fetchone()
+                debris_count = res[0] if res else 0
             elif any('LINE' in t for t in types_list):
-                debris_count = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{str_path}') WHERE ST_Length({geom_expr}) < 0.1").fetchone()[0]
+                res = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{str_path}') WHERE ST_Length({geom_expr}) < 0.1").fetchone()
+                debris_count = res[0] if res else 0
 
             hotspots = conn.execute(f"SELECT CAST(h3_index AS VARCHAR) as h3_str, COUNT(*) as cnt FROM read_parquet('{str_path}') GROUP BY h3_str ORDER BY cnt DESC LIMIT 5").fetchall()
 
@@ -146,8 +121,8 @@ def audit_step_3(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
             
     return results
 
-def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> dict:
-    results = {"global_yield": {"baseline_pois": 0, "routed_pois": 0, "success_rate": 0.0}, "matrix": []}
+def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> Dict[str, Any]:
+    results: Dict[str, Any] = {"global_yield": {"baseline_pois": 0, "routed_pois": 0, "success_rate": 0.0}, "matrix": []}
     run_dir = base_dir / "data" / "runs" / run_name
     step2_dir, step4_dir = run_dir / "step_2", run_dir / "step_4"
     
@@ -156,14 +131,16 @@ def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
     try:
         baseline_file = list(step2_dir.glob("places_place_*.parquet"))
         if baseline_file:
-            results["global_yield"]["baseline_pois"] = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{str(baseline_file[0]).replace(chr(92), '/')}')").fetchone()[0]
-            results["global_yield"]["routed_pois"] = conn.execute(f"SELECT COUNT(DISTINCT id) FROM read_parquet('{str(step4_dir).replace(chr(92), '/')}/*.parquet')").fetchone()[0]
+            res_base = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{baseline_file[0].as_posix()}')").fetchone()
+            results["global_yield"]["baseline_pois"] = res_base[0] if res_base else 0
+            res_routed = conn.execute(f"SELECT COUNT(DISTINCT id) FROM read_parquet('{step4_dir.as_posix()}/*.parquet')").fetchone()
+            results["global_yield"]["routed_pois"] = res_routed[0] if res_routed else 0
             if results["global_yield"]["baseline_pois"] > 0:
                 results["global_yield"]["success_rate"] = (results["global_yield"]["routed_pois"] / results["global_yield"]["baseline_pois"]) * 100.0
     except duckdb.Error: pass
 
     for filepath in step4_dir.glob("*.parquet"):
-        str_path = str(filepath).replace('\\', '/')
+        str_path = filepath.as_posix()
         try:
             geom_expr = "isochrone_geom"
             try: conn.execute(f"SELECT ST_GeometryType(isochrone_geom) FROM read_parquet('{str_path}') LIMIT 1")
@@ -172,14 +149,14 @@ def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
             rows = conn.execute(f"SELECT costing, contour, COUNT(*) as iso_count, COUNT(DISTINCT id) as unique_origins, MIN(ST_Area({geom_expr}))/1000000.0 as min_reach, MAX(ST_Area({geom_expr}))/1000000.0 as max_reach, AVG(ST_Area({geom_expr}))/1000000.0 as avg_reach, APPROX_QUANTILE(ST_Area({geom_expr}), 0.5)/1000000.0 as med_reach, STDDEV(ST_Area({geom_expr}))/1000000.0 as std_reach, SUM(CASE WHEN ST_IsValid({geom_expr}) = false THEN 1 ELSE 0 END) as invalid_count FROM read_parquet('{str_path}') GROUP BY costing, contour ORDER BY costing, contour").fetchall()
             for r in rows:
                 results["matrix"].append({
-                    "costing": r[0], "contour": r[1], "iso_count": r[2], "unique_origins": r[3],
-                    "min": r[4] or 0.0, "max": r[5] or 0.0, "avg": r[6] or 0.0, "med": r[7] or 0.0, "std": r[8] or 0.0, "invalid_count": r[9] or 0
+                    "costing": str(r[0]), "contour": int(r[1]), "iso_count": int(r[2]), "unique_origins": int(r[3]),
+                    "min": float(r[4] or 0.0), "max": float(r[5] or 0.0), "avg": float(r[6] or 0.0), "med": float(r[7] or 0.0), "std": float(r[8] or 0.0), "invalid_count": int(r[9] or 0)
                 })
         except duckdb.Error as e: print(f"Error auditing Step 4 file {filepath.name}: {e}")
 
     return results
 
-def generate_html_dashboard(step3_data: dict, step4_data: dict, output_path: str, run_name: str):
+def generate_html_dashboard(step3_data: Dict[str, Any], step4_data: Dict[str, Any], output_path: str, run_name: str) -> None:
     
     concepts_html = f'''
     <section class="step-card" id="concepts">
@@ -280,7 +257,6 @@ def generate_html_dashboard(step3_data: dict, step4_data: dict, output_path: str
     except IOError as e: print(f"❌ Error writing Spatial HTML output: {e}")
 
 def run_spatial_analytics_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> None:
-    """Entry point for automated execution via orchestrator"""
     audit_dir = base_dir / "data" / "audit" / run_name
     audit_dir.mkdir(parents=True, exist_ok=True)
     
@@ -292,7 +268,7 @@ def run_spatial_analytics_audit(run_name: str, base_dir: Path, conn: duckdb.Duck
     
     generate_html_dashboard(step3_data, step4_data, str(audit_dir / f"spatial_audit_analytics_{run_name}.html"), run_name)
 
-def main():
+def main() -> None:
     if len(sys.argv) < 2:
         print("❌ Error: Missing run_name parameter.")
         sys.exit(1)

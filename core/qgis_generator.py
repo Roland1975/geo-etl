@@ -1,10 +1,10 @@
-# core/qgis_generator.py
-# VERSION ID: J3B4P
+# VERSION ID: QGS2F
 import duckdb
 import os
 import xml.etree.ElementTree as ET
 import json
-from typing import List
+from pathlib import Path
+from typing import List, Tuple, Dict
 import logging
 
 logger = logging.getLogger(__name__)
@@ -12,14 +12,12 @@ logger = logging.getLogger(__name__)
 class QGISWorkspaceGenerator:
     """
     [UI-QGIS-01] Distributed QGIS Workspace generation engine.
-    Answers the need to natively provide pre-configured workspaces directly from DuckDB.
     """
     
-    # [GLOBAL-ARC-10] Hardcoded Mathematical CRS Definitions to strictly silence QGIS prompts
     LAMBERT_2008_WKT = 'PROJCRS["BD72 / Belgian Lambert 2008",BASEGEOGCRS["BD72",DATUM["Reseau National Belge 1972",ELLIPSOID["International 1924",6378388,297,LENGTHUNIT["metre",1]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]],ID["EPSG",4272]],CONVERSION["Belgian Lambert 2008",METHOD["Lambert Conic Conformal (2SP)",ID["EPSG",9802]],PARAMETER["Latitude of false origin",50.797815,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8821]],PARAMETER["Longitude of false origin",4.35921583333333,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8822]],PARAMETER["Latitude of 1st standard parallel",49.8333333333333,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8823]],PARAMETER["Latitude of 2nd standard parallel",51.1666666666667,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8824]],PARAMETER["Easting at false origin",649328,LENGTHUNIT["metre",1],ID["EPSG",8826]],PARAMETER["Northing at false origin",665262,LENGTHUNIT["metre",1],ID["EPSG",8827]]],CS[Cartesian,2],AXIS["easting (X)",east,ORDER[1],LENGTHUNIT["metre",1]],AXIS["northing (Y)",north,ORDER[2],LENGTHUNIT["metre",1]],USAGE[SCOPE["Engineering survey, topographic mapping."],AREA["Belgium - onshore."],BBOX[49.5,2.5,51.51,6.4]],ID["EPSG",3812]]'
     LAMBERT_2008_PROJ4 = '+proj=lcc +lat_1=49.8333333333333 +lat_2=51.1666666666667 +lat_0=50.797815 +lon_0=4.35921583333333 +x_0=649328 +y_0=665262 +ellps=intl +towgs84=-106.8686,52.2978,-103.7239,0.3366,-0.457,1.8422,-1.2747 +units=m +no_defs'
 
-    def __init__(self, conn: duckdb.DuckDBPyConnection, step4_dir: str, toi_name: str, costing_models: List[str], contours: List[int], h3_resolution: int):
+    def __init__(self, conn: duckdb.DuckDBPyConnection, step4_dir: Path, toi_name: str, costing_models: List[str], contours: List[int], h3_resolution: int):
         self.conn = conn
         self.step4_dir = step4_dir
         self.toi_name = toi_name
@@ -80,7 +78,7 @@ class QGISWorkspaceGenerator:
         except Exception:
             return "unknown"
 
-    def _create_minimal_qgis_tree(self) -> tuple:
+    def _create_minimal_qgis_tree(self) -> Tuple[ET.Element, ET.Element, ET.Element]:
         qgis = ET.Element('qgis', version="3.40.7-Bratislava")
         
         project_crs = ET.SubElement(qgis, 'projectCrs')
@@ -98,7 +96,7 @@ class QGISWorkspaceGenerator:
         
         return qgis, projectlayers, layer_tree_root
 
-    def generate_workspaces(self, source_expression: str, output_dir: str) -> int:
+    def generate_workspaces(self, source_expression: str, output_dir: Path) -> int:
         h3_col = f"h3_res{self.h3_resolution}"
         query_h3 = f"""
             SELECT DISTINCT unnest({h3_col}) as h3_cell 
@@ -111,7 +109,7 @@ class QGISWorkspaceGenerator:
             logger.error(f"Failed to query H3 indices from source expression: {e}")
             return 0
 
-        os.makedirs(output_dir, exist_ok=True)
+        output_dir.mkdir(parents=True, exist_ok=True)
         files_generated = 0
 
         for h3_cell in h3_cells:
@@ -124,7 +122,7 @@ class QGISWorkspaceGenerator:
             """
             pois = self.conn.execute(query_pois).fetchall()
 
-            themes = {}
+            themes: Dict[str, List[str]] = {}
             for poi_id, theme, feat_type, misc_json in pois:
                 subtype = self._extract_subtype(misc_json)
                 theme_key = f"{theme}_{feat_type}_{subtype}"
@@ -143,8 +141,8 @@ class QGISWorkspaceGenerator:
                             layer_id = f"{mode}_{contour}_{poi_id}_{h3_cell}"
                             layer_name = f"{mode.capitalize()} {contour} min"
                             
-                            target_parquet = os.path.join(self.step4_dir, f"isochrones_{mode}_{self.toi_name}.parquet")
-                            parquet_path = os.path.relpath(target_parquet, output_dir).replace('\\', '/')
+                            target_parquet = self.step4_dir / f"isochrones_{mode}_{self.toi_name}.parquet"
+                            parquet_path = os.path.relpath(str(target_parquet), str(output_dir)).replace('\\', '/')
                             
                             ogr_datasource_uri = f"{parquet_path}|subset=\"id\" = '{poi_id}' AND \"contour\" = {contour}"
                             
@@ -162,8 +160,8 @@ class QGISWorkspaceGenerator:
                             ET.SubElement(maplayer, 'subsetString').text = f"\"id\" = '{poi_id}' AND \"contour\" = {contour}"
 
             tree = ET.ElementTree(qgis)
-            out_path = os.path.join(output_dir, f"workspace_h3_res{self.h3_resolution}_{h3_cell}.qgs")
-            tree.write(out_path, encoding="utf-8", xml_declaration=True)
+            out_path = output_dir / f"workspace_h3_res{self.h3_resolution}_{h3_cell}.qgs"
+            tree.write(str(out_path), encoding="utf-8", xml_declaration=True)
             files_generated += 1
 
         return files_generated
