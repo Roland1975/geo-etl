@@ -52,7 +52,7 @@
     <div class="header-container">
         <div class="header-title">
             <h1>GEO ETL - Functional & Technical Specifications <span class="version-badge">v0.25</span></h1>
-            <p>Parquet Data Contracts, Semantic Comparison Dashboards, H3 Coverage Analytics, QGIS Multiplexing & Anti-OOM Resource Confinement</p>
+            <p>Parquet Data Contracts, Semantic Dashboards, H3 Coverage Analytics, Topological Pruning & Anti-OOM Confinement</p>
         </div>
     </div>
 
@@ -135,6 +135,15 @@
                 <td><code>configparser & UNNEST</code></td>
                 <td><span class="badge-tc-na">N/A</span></td>
                 <td><div class="tc-desc">Connects configuration intents to physical Parquet realities seamlessly.</div></td>
+            </tr>
+            <tr>
+                <td><span class="badge-step badge-step-infra">TOOL</span></td>
+                <td><span class="badge-reg">TOOL-AUDIT-05</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Step 3/4 Data</div><div class="io-block"><span class="io-tag io-out">OUT</span> Spatial HTML</div></td>
+                <td><b>Spatial Analytics & Routing Audit:</b> Standalone tool (<code>tools/audit_spatial_analytics.py</code>) tailored for 1-N cardinality sets. Computes Fragmentation Rates (Explosion Factor), identifies H3 Hotspots, flags Micro-Debris, and builds Routing Coverage Matrices (Costing × Contour) with Spatial Reach Area statistics (Min/Max/Avg/Std).</td>
+                <td><code>audit_spatial_analytics.py</code></td>
+                <td><span class="badge-tc-na">N/A</span></td>
+                <td><div class="tc-desc">Validates Valhalla yield and mathematical precision post-clipping.</div></td>
             </tr>
             <tr>
                 <td><span class="badge-step badge-step-infra">TOOL</span></td>
@@ -454,7 +463,7 @@
                 <td><b>Hierarchical H3 Resolutions:</b> Resolves dynamically from the <code>step_1.h3_resolutions</code> list to generate N target H3 columns.</td>
                 <td><code>self.h3_resolutions</code></td>
                 <td><span class="badge-tc">h3_resolutions</span></td>
-                <td><div class="tc-desc">Pytest fixture injecting the [8, 9, 10, 11] array.</div></td>
+                <td><div class="tc-desc">Pytest fixture injecting the [8, 9, 10] array.</div></td>
             </tr>
             <tr>
                 <td><span class="badge-step badge-step-1">STEP 1</span></td>
@@ -514,6 +523,15 @@
                 <td><span class="badge-tc">test_step3_intersection</span></td>
                 <td><div class="tc-desc">Verifies intersection generates valid spatial fragments and correct H3 indices.</div></td>
             </tr>
+            <tr>
+                <td><span class="badge-step badge-step-3">STEP 3</span></td>
+                <td><span class="badge-reg">REG-GEO-PRN-01</span></td>
+                <td><div class="io-block"><span class="io-tag io-in">IN</span> Clipped Fragment</div><div class="io-block"><span class="io-tag io-out">OUT</span> Purged Debris</div></td>
+                <td><b>Micro-Debris Pruning Thresholds:</b> Triggers the active rejection of topological micro-artifacts generated during spatial 1-N clipping against Hex boundaries. Drops generated fragments whose <code>ST_Area()</code> falls below <code>step_3.prune_debris_area_m2</code> or whose <code>ST_Length()</code> falls below <code>step_3.prune_debris_length_m</code>. Prevents geometric rendering pollution.</td>
+                <td><code>ST_Area() >=</code></td>
+                <td><span class="badge-tc-na">N/A</span></td>
+                <td><div class="tc-desc">Validates active pruning of millimeter-scale shards resulting from intersections.</div></td>
+            </tr>
 
             <!-- STEP 4 : VALHALLA -->
             <tr>
@@ -538,7 +556,7 @@
                 <td><span class="badge-step badge-step-4">STEP 4</span></td>
                 <td><span class="badge-reg">REG-VAL-03</span></td>
                 <td><div class="io-block"><span class="io-tag io-in">IN</span> INI Dict</div><div class="io-block"><span class="io-tag io-out">OUT</span> API Payload</div></td>
-                <td><b>Dynamic Isochrone Smoothing:</b> Applies dynamic <code>denoise</code> and <code>generalize</code> parameters based on a specific (Costing Mode × Contour Time) matrix defined in the configuration to prevent polygon explosion at high travel times.</td>
+                <td><b>Dynamic Isochrone Smoothing:</b> Applies dynamic <code>denoise</code> and <code>generalize</code> parameters based on a specific (Costing Mode × Contour Time) matrix defined in the configuration to prevent polygon explosion at high travel times (e.g. <code>auto 15 min</code> strictly generalized).</td>
                 <td><code>payload['generalize']</code></td>
                 <td><span class="badge-tc">test_dynamic_smoothing_profiles</span></td>
                 <td><div class="tc-desc">Intercepts the HTTP POST payload inside the PyArrow UDF to rigorously ensure the correct smoothing parameters are dynamically assigned.</div></td>

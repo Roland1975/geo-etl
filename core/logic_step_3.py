@@ -1,4 +1,5 @@
 # core/logic_step_3.py
+# VERSION ID: P9L2M
 import duckdb
 import h3
 import time
@@ -116,13 +117,13 @@ class Step3Processor:
         return res is not None and res[0] > 0
 
     # --- CORE LOGIC ---
-    def process_clipping(self, source_expression: str, output_table_name: str, resolution: int, expected_geom_type: str) -> None:
+    def process_clipping(self, source_expression: str, output_table_name: str, resolution: int, expected_geom_type: str, prune_area: float = 1.0, prune_length: float = 0.1) -> None:
         """
         [GLOBAL-DOC-2] Algorithmic workflow:
         1. Perform runtime introspection to determine if incoming geometry is read as BLOB or native GEOMETRY.
         2. Construct dynamic geometry hydration expression to prevent Binder exceptions.
         3. Materialize nested processing logic (Unnesting, UDF boundaries, Surgical intersection) into Temp Tables for memory tracing.
-        4. Execute SQL table creation filtering out fragments resolving to empty intersections.
+        4. Execute SQL table creation filtering out fragments resolving to empty intersections or micro-debris [REG-GEO-PRN-01].
         5. Enforce strict geometric schema compliance on the new fragments.
         """
         context_id = output_table_name.replace("tmp_clipped_", "")
@@ -154,16 +155,27 @@ class Step3Processor:
         """)
         t0 = self._log_perf("2. Hex Boundaries & Reprojection", t0, context_id)
 
-        # 4. Execute SQL table creation filtering out fragments resolving to empty intersections.
+        # 4. Execute SQL table creation filtering out fragments resolving to empty intersections or micro-debris.
         # [REG-H3-SCH-02] Lightweight Clipped Table Schema definition
+        # [REG-GEO-PRN-01] Micro-debris pruning thresholds post-intersection
+        pruning_filter = "ST_IsEmpty(clipped_geom) = FALSE"
+        if "POLYGON" in expected_geom_type.upper():
+            pruning_filter += f" AND ST_Area(clipped_geom) >= {prune_area}"
+        elif "LINE" in expected_geom_type.upper():
+            pruning_filter += f" AND ST_Length(clipped_geom) >= {prune_length}"
+
         self.conn.execute(f"""
             CREATE TABLE {output_table_name} AS 
-            SELECT h3_index, id, ST_Multi(ST_Intersection(master_geom, hex_geom_3812)) AS clipped_geom
-            FROM tmp_bounds_{output_table_name}
-            WHERE ST_IsEmpty(ST_Intersection(master_geom, hex_geom_3812)) = FALSE
+            WITH intersected AS (
+                SELECT h3_index, id, ST_Multi(ST_Intersection(master_geom, hex_geom_3812)) AS clipped_geom
+                FROM tmp_bounds_{output_table_name}
+            )
+            SELECT h3_index, id, clipped_geom 
+            FROM intersected
+            WHERE {pruning_filter}
             ORDER BY h3_index
         """)
-        self._log_perf("3. Surgical Clipping & Assembly", t0, context_id)
+        self._log_perf("3. Surgical Clipping, Pruning & Assembly", t0, context_id)
         
         # 5. Enforce strict geometric schema compliance on the new fragments.
         self.enforce_strict_multipart_geometry(output_table_name, "clipped_geom", expected_geom_type)

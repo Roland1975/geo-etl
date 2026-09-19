@@ -1,4 +1,5 @@
 # steps/step_3.py
+# VERSION ID: Q8N1V
 import os
 import logging
 from typing import Dict, Any
@@ -9,16 +10,15 @@ from core.logic_step_1 import Step1Processor
 
 logger = logging.getLogger(__name__)
 
-# [GLOBAL-ARC-12] Single source of truth for the 15 Overture schemas
 from config.settings import OVERTURE_SCHEMAS
 
-def _execute_clipping_and_export(config: Dict[str, Any], source_expr: str, schema: str, res: int, step3_run_dir: str, toi_name: str) -> int:
+def _execute_clipping_and_export(config: Dict[str, Any], source_expr: str, schema: str, res: int, step3_run_dir: str, toi_name: str, prune_area: float, prune_length: float) -> int:
     """
     [GLOBAL-DOC-2] Algorithmic workflow:
     1. Establish an isolated In-Memory DuckDB connection tailored for this schema and resolution.
     2. Initialize the Step3Processor using the thread-safe connection.
     3. Dynamically retrieve the expected geometry contract from Step 1's mapping.
-    4. Execute the spatial clipping (1-N) logic.
+    4. Execute the spatial clipping (1-N) logic enforcing micro-debris pruning.
     5. Count and export the resulting lightweight fragments to a GeoParquet file.
     6. Close the connection and return the generated fragment count.
     """
@@ -37,8 +37,15 @@ def _execute_clipping_and_export(config: Dict[str, Any], source_expr: str, schem
     
     logger.info(f"Executing Spatial Clipping for {schema} at H3 Resolution {res}...")
     
-    # 4. Execute the spatial clipping (1-N) logic.
-    processor.process_clipping(source_expression=source_expr, output_table_name=table_name, resolution=res, expected_geom_type=expected_geom)
+    # 4. Execute the spatial clipping (1-N) logic enforcing micro-debris pruning.
+    processor.process_clipping(
+        source_expression=source_expr, 
+        output_table_name=table_name, 
+        resolution=res, 
+        expected_geom_type=expected_geom,
+        prune_area=prune_area,
+        prune_length=prune_length
+    )
     
     # 5. Count and export the resulting lightweight fragments to a GeoParquet file.
     count = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()[0]
@@ -56,7 +63,7 @@ def run_step_3(config: Dict[str, Any], run_dir: str) -> None:
     
     [GLOBAL-DOC-2] Algorithmic workflow:
     1. Exit if Step 3 is explicitly disabled in the configuration.
-    2. Extract TOI configuration and spatial parameters (resolutions).
+    2. Extract TOI configuration, spatial parameters, and micro-debris thresholds.
     3. Validate and map the dynamic input routing directory.
     4. Filter target schemas configured for this pipeline run.
     5. Construct the output directory layout for Step 3.
@@ -70,9 +77,12 @@ def run_step_3(config: Dict[str, Any], run_dir: str) -> None:
 
     logger.info("Starting Step 3: Spatial Clipping (1-N Cardinality Generation).")
     
-    # 2. Extract TOI configuration and spatial parameters (resolutions).
+    # 2. Extract TOI configuration, spatial parameters, and micro-debris thresholds.
     toi_name = config.get("global.toi_name", "unknown")
-    h3_resolutions = config.get("step_1.h3_resolutions", [8, 9, 10, 11])
+    h3_resolutions = config.get("step_1.h3_resolutions", [8, 9, 10])
+    
+    prune_area = config.get("step_3.prune_debris_area_m2", 1.0)
+    prune_length = config.get("step_3.prune_debris_length_m", 0.1)
     
     # 3. Validate and map the dynamic input routing directory.
     input_dir = config.get("step_3.input_dir")
@@ -98,7 +108,17 @@ def run_step_3(config: Dict[str, Any], run_dir: str) -> None:
                 continue
             
             for res in h3_resolutions:
-                future = executor.submit(_execute_clipping_and_export, config, f"read_parquet('{local_input_path}')", schema, res, step3_run_dir, toi_name)
+                future = executor.submit(
+                    _execute_clipping_and_export, 
+                    config, 
+                    f"read_parquet('{local_input_path}')", 
+                    schema, 
+                    res, 
+                    step3_run_dir, 
+                    toi_name,
+                    prune_area,
+                    prune_length
+                )
                 futures_map[future] = f"{schema}_res{res}"
                 
         # 7. Aggregate fragments generated and cleanly exit.

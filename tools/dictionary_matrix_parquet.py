@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # FILE: tools/dictionary_matrix_parquet.py
-# VERSION ID: QZN82
+# VERSION ID: V9B2L
 
 """
 Tool: Distributed GeoParquet Auditor & Semantic Comparison Dashboard
@@ -43,7 +43,7 @@ from pathlib import Path
 pd.set_option('display.max_columns', None)
 pd.set_option('display.width', 2000)
 
-# Localization and UI static strings mapping
+# Localization and UI static strings mapping (Strictly English)
 UI = {
     "ROOT_FIELD": "ROOT FIELD",
     "ATTRIBUTE": "ATTRIBUTE",
@@ -663,29 +663,37 @@ def generate_step_html(target_step: str, schemas_data: dict, output_path: str, r
         elif sem["confidence"].get('pct', 0) > 0: quality_html = '<code>confidence</code> (Root of <code>misc</code>)'
         elif sem["sources_confidence"].get('pct', 0) > 0: quality_html = '<code>sources[].confidence</code>'
         
-        h3_badge = '<span class="badge-tc">h3_resX</span>' if not is_step_0 and com.get("h3_res8", {}).get('pct', 0) > 0 else f'<span class="badge-tc-na" style="text-decoration: line-through;">h3_resX</span>'
+        h3_rep_stat = {}
+        h3_col_name = "h3_resX"
+        for key, val in com.items():
+            if key.startswith("h3_res") and val.get("pct", 0) > 0:
+                h3_rep_stat = val
+                h3_col_name = key
+                break
+                
+        h3_badge = f'<span class="badge-tc">{h3_col_name}</span>' if not is_step_0 and h3_rep_stat.get('pct', 0) > 0 else f'<span class="badge-tc-na" style="text-decoration: line-through;">h3_resX</span>'
         common_fields_html = f'<div class="io-block"><span class="badge-tc">id</span> <span class="badge-tc">geometry</span> <span class="badge-tc">theme</span> <span class="badge-tc">type</span> <span class="badge-tc">version</span> {h3_badge}</div>'
 
         dict_rows += f"<tr><td style='vertical-align: middle;'>{step_badge}<span class='badge-step badge-step-schema'>{data['theme']}</span><br><code>{data['type']}</code></td><td style='vertical-align: middle;'>{common_fields_html}</td><td style='vertical-align: middle;'>{sem_html}{ctx_html}</td><td style='vertical-align: middle;'>{quality_html}</td></tr>"
-        h3_matrix_cell = f'<td style="vertical-align: middle; border-right: 2px solid var(--pico-muted-border-color);"><span class="badge-tc-na">{UI["NA_STEP_0"]}</span></td>' if is_step_0 else f'<td style="vertical-align: middle; border-right: 2px solid var(--pico-muted-border-color);">{format_cell(com.get("h3_res8", {}), "0-n")}</td>'
+        h3_matrix_cell = f'<td style="vertical-align: middle; border-right: 2px solid var(--pico-muted-border-color);"><span class="badge-tc-na">{UI["NA_STEP_0"]}</span></td>' if is_step_0 else f'<td style="vertical-align: middle; border-right: 2px solid var(--pico-muted-border-color);">{format_cell(h3_rep_stat, "0-n")}</td>'
 
         matrix_rows += f"""<tr>
             <td style="text-align: left; vertical-align: middle;">{step_badge}<span class="badge-step badge-step-schema">{data['theme']}</span></td>
             <td style="text-align: left; vertical-align: middle;"><code>{data['type']}</code></td>
-            <td style="vertical-align: middle;">{format_cell(com["id"], '1-1')}</td>
-            <td style="vertical-align: middle;">{format_cell(com["geometry"], '1-1')}</td>
-            <td style="vertical-align: middle;">{format_cell(com["theme"], '1-1')}</td>
-            <td style="vertical-align: middle;">{format_cell(com["type"], '1-1')}</td>
-            <td style="vertical-align: middle;">{format_cell(com["version"], '1-1')}</td>
+            <td style="vertical-align: middle;">{format_cell(com.get("id", {}), '1-1')}</td>
+            <td style="vertical-align: middle;">{format_cell(com.get("geometry", {}), '1-1')}</td>
+            <td style="vertical-align: middle;">{format_cell(com.get("theme", {}), '1-1')}</td>
+            <td style="vertical-align: middle;">{format_cell(com.get("type", {}), '1-1')}</td>
+            <td style="vertical-align: middle;">{format_cell(com.get("version", {}), '1-1')}</td>
             {h3_matrix_cell}
-            <td style="vertical-align: middle;">{format_cell(sem["subtype"], '0-1')}</td>
-            <td style="vertical-align: middle;">{format_cell(sem["class"], '0-1')}</td>
-            <td style="vertical-align: middle;">{format_cell(sem["subclass"], '0-1')}</td>
-            <td style="vertical-align: middle;">{format_cell(sem["basic_category"], '0-1')}</td>
-            <td style="vertical-align: middle;">{format_cell(sem["confidence"], '0-1')}</td>
-            <td style="vertical-align: middle;">{format_cell(sem["sources_confidence"], '0-n')}</td>
-            <td style="vertical-align: middle;">{format_cell(sem["cat_primary"], '0-1')}</td>
-            <td style="vertical-align: middle;">{format_cell(sem["cat_alternate"], '0-n')}</td>
+            <td style="vertical-align: middle;">{format_cell(sem.get("subtype", {}), '0-1')}</td>
+            <td style="vertical-align: middle;">{format_cell(sem.get("class", {}), '0-1')}</td>
+            <td style="vertical-align: middle;">{format_cell(sem.get("subclass", {}), '0-1')}</td>
+            <td style="vertical-align: middle;">{format_cell(sem.get("basic_category", {}), '0-1')}</td>
+            <td style="vertical-align: middle;">{format_cell(sem.get("confidence", {}), '0-1')}</td>
+            <td style="vertical-align: middle;">{format_cell(sem.get("sources_confidence", {}), '0-n')}</td>
+            <td style="vertical-align: middle;">{format_cell(sem.get("cat_primary", {}), '0-1')}</td>
+            <td style="vertical-align: middle;">{format_cell(sem.get("cat_alternate", {}), '0-n')}</td>
         </tr>"""
 
         root_badges = []
@@ -825,6 +833,7 @@ def generate_step_html(target_step: str, schemas_data: dict, output_path: str, r
         print(f"✅ Generated Step-Specific HTML Audit ({target_step.upper()}) at: {output_path}")
     except IOError as e: print(f"❌ Error writing HTML output for {target_step}: {e}")
 
+
 def generate_compare_html(schemas_data: dict, output_path: str, run_name: str, ini_filters: dict) -> None:
     compare_matrix = {}
     for key, data in schemas_data.items():
@@ -851,10 +860,14 @@ def generate_compare_html(schemas_data: dict, output_path: str, run_name: str, i
         loss_1_pct = f"{-((row_0 - row_1)/row_0 * 100):.1f}%" if row_0 > 0 else "0%"
         loss_2_pct = f"{-((row_1 - row_2)/row_1 * 100):.1f}%" if row_1 > 0 else "0%"
         
-        unified_fields = set(["id", "geometry", "theme", "type", "version", "h3_res8"])
+        unified_fields = set()
         sem_keys = ["subtype", "class", "subclass", "basic_category", "confidence", "sources_confidence", "cat_primary", "cat_alternate"]
         for s in [s0, s1, s2]:
             if not s: continue
+            for k in ["id", "geometry", "theme", "type", "version"]:
+                if s["common"].get(k, {}).get("pct", 0) > 0: unified_fields.add(k)
+            for k in s.get("common", {}).keys():
+                if k.startswith("h3_res") and s["common"].get(k, {}).get("pct", 0) > 0: unified_fields.add(k)
             for k in sem_keys:
                 if s["semantic"].get(k, {}).get("pct", 0) > 0: unified_fields.add(k)
             for k in s.get("misc_all", {}).keys(): unified_fields.add(k)
@@ -864,9 +877,10 @@ def generate_compare_html(schemas_data: dict, output_path: str, run_name: str, i
         if "categories" in unified_fields and "cat_primary" in unified_fields: unified_fields.discard("categories")
         
         def field_sort_weight(f):
-            core = ["id", "geometry", "theme", "type", "version", "h3_res8", "h3_res9", "h3_res10", "h3_res11", "h3_res12"]
+            core = ["id", "geometry", "theme", "type", "version"]
             sem = ["subtype", "class", "subclass", "basic_category", "cat_primary", "cat_alternate", "confidence", "sources_confidence"]
             if f in core: return (0, core.index(f))
+            if f.startswith("h3_res"): return (0, 99)
             if f in sem: return (1, sem.index(f))
             return (2, f)
             
@@ -924,13 +938,18 @@ def generate_compare_html(schemas_data: dict, output_path: str, run_name: str, i
         <h1>{UI["DASHBOARD_TITLE"]}</h1>
         <p>{UI["RUN"]}: <code>{run_name}</code> - {UI["DASHBOARD_SUB"]}</p>
     </hgroup>
+    
     <nav style="margin-bottom: 2rem; background: var(--pico-form-element-disabled-background-color); padding: 1rem; border-radius: var(--pico-border-radius); border: 1px solid var(--pico-muted-border-color);">
         <strong style="color: var(--pico-primary);">{UI["NAV_TOC"]}</strong>
-        <ul style="display: flex; flex-wrap: wrap; gap: 10px; list-style: none; padding: 0; margin-top: 10px;">{toc_links}</ul>
+        <ul style="display: flex; flex-wrap: wrap; gap: 10px; list-style: none; padding: 0; margin-top: 10px;">
+            {toc_links}
+        </ul>
     </nav>
+    
     {html_articles}
 </body>
-</html>"""
+</html>
+"""
     try:
         with open(output_path, 'w', encoding='utf-8') as f: f.write(html_content)
         print(f"✅ Generated Comparison Dashboard HTML at: {output_path}")
@@ -939,7 +958,6 @@ def generate_compare_html(schemas_data: dict, output_path: str, run_name: str, i
 def main():
     if len(sys.argv) < 2:
         print("❌ Error: Missing run_name parameter.")
-        print("Usage: python tools/dictionary_matrix_parquet.py <run_name>")
         sys.exit(1)
         
     run_name = sys.argv[1]
