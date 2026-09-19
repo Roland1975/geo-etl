@@ -1,6 +1,11 @@
 # core/logic_step_3.py
 import duckdb
 import h3
+import time
+import logging
+import psutil
+
+logger = logging.getLogger(__name__)
 
 class Step3Processor:
     def __init__(self, conn: duckdb.DuckDBPyConnection):
@@ -19,15 +24,33 @@ class Step3Processor:
         # 3. Define a Python UDF to translate an integer H3 cell into a WKT polygon boundary.
         def _h3_cell_to_boundary_wkt_udf(h3_index_int):
             if h3_index_int is None: return None
-            h_str = hex(h3_index_int)[2:] 
-            if hasattr(h3, 'cell_to_boundary'): boundary = h3.cell_to_boundary(h_str)
-            else: boundary = h3.h3_to_geo_boundary(h_str)
-            coords_list = [f"{pt[1]} {pt[0]}" for pt in boundary]
-            if coords_list[0] != coords_list[-1]: coords_list.append(coords_list[0])
-            return f"POLYGON(({', '.join(coords_list)}))"
+            try:
+                h_str = hex(h3_index_int)[2:] 
+                if hasattr(h3, 'cell_to_boundary'): boundary = h3.cell_to_boundary(h_str)
+                else: boundary = h3.h3_to_geo_boundary(h_str)
+                coords_list = [f"{pt[1]} {pt[0]}" for pt in boundary]
+                if coords_list[0] != coords_list[-1]: coords_list.append(coords_list[0])
+                return f"POLYGON(({', '.join(coords_list)}))"
+            except Exception:
+                return None
 
         # 4. Register the UDF natively into DuckDB to empower spatial SQL operations.
-        self.conn.create_function("h3_cell_to_boundary_wkt_udf", _h3_cell_to_boundary_wkt_udf, [int], str)
+        self.conn.create_function("h3_cell_to_boundary_wkt_udf", _h3_cell_to_boundary_wkt_udf, [int], str, null_handling="special")
+
+    def _log_perf(self, stage: str, start_time: float, schema_context: str) -> float:
+        """
+        [GLOBAL-ARC-18] Granular Memory and Performance Tracking.
+        
+        [GLOBAL-DOC-2] Algorithmic workflow:
+        1. Calculate elapsed time since provided start marker.
+        2. Probe system for current Resident Set Size (RSS) memory utilization.
+        3. Emit standard logger info containing schema context, operation stage, time, and RAM footprint.
+        4. Return the current timestamp to serve as the baseline for the next operation.
+        """
+        elapsed = time.time() - start_time
+        mem_mb = psutil.Process().memory_info().rss / (1024 * 1024)
+        logger.info(f"   📊 [{schema_context}] {stage} completed in {elapsed:.2f}s | RAM: {mem_mb:.1f} MB")
+        return time.time()
 
     # --- ACTIVE DATA CONTRACT ---
     def enforce_strict_multipart_geometry(self, table_name: str, geom_col: str, expected_type: str) -> None:
@@ -98,10 +121,13 @@ class Step3Processor:
         [GLOBAL-DOC-2] Algorithmic workflow:
         1. Perform runtime introspection to determine if incoming geometry is read as BLOB or native GEOMETRY.
         2. Construct dynamic geometry hydration expression to prevent Binder exceptions.
-        3. Define nested CTEs to unnest arrays, convert indices to hex boundaries, and perform the surgical intersection.
+        3. Materialize nested processing logic (Unnesting, UDF boundaries, Surgical intersection) into Temp Tables for memory tracing.
         4. Execute SQL table creation filtering out fragments resolving to empty intersections.
         5. Enforce strict geometric schema compliance on the new fragments.
         """
+        context_id = output_table_name.replace("tmp_clipped_", "")
+        t0 = time.time()
+
         # 1. Perform runtime introspection to determine if incoming geometry is read as BLOB or native GEOMETRY.
         # [GLOBAL-ARC-13] Dynamic Parquet Hydration via Python Introspection
         desc_info = self.conn.execute(f"DESCRIBE SELECT geometry FROM {source_expression}").fetchone()
@@ -109,28 +135,35 @@ class Step3Processor:
         
         # 2. Construct dynamic geometry hydration expression to prevent Binder exceptions.
         geom_expr = "ST_GeomFromWKB(geometry)" if "BLOB" in col_type else "geometry"
-        
-        # 3. Define nested CTEs to unnest arrays, convert indices to hex boundaries, and perform the surgical intersection.
         h3_col = f"h3_res{resolution}"
-        sql_query = f"""
-        -- [REG-H3-CLIP-XX] Spatial 1-N Unnesting
-        WITH unnested AS (
+        
+        # 3. Materialize nested processing logic into Temp Tables for memory tracing.
+        # [REG-H3-CLIP-XX] Spatial 1-N Unnesting
+        self.conn.execute(f"""
+            CREATE TEMP TABLE tmp_unnest_{output_table_name} AS 
             SELECT id, {geom_expr} AS master_geom, unnest({h3_col}) AS h3_index
             FROM {source_expression} WHERE {h3_col} IS NOT NULL
-        ),
-        h3_boundaries AS (
-            SELECT id, master_geom, h3_index, ST_Transform(ST_GeomFromText(h3_cell_to_boundary_wkt_udf(h3_index)), 'OGC:CRS84', 'EPSG:3812') AS hex_geom_3812
-            FROM unnested
-        ),
-        clipped AS (
-            SELECT h3_index, id, ST_Multi(ST_Intersection(master_geom, hex_geom_3812)) AS clipped_geom
-            FROM h3_boundaries
-        )
-        -- [REG-H3-SCH-02] Lightweight Clipped Table Schema definition
-        SELECT * FROM clipped WHERE ST_IsEmpty(clipped_geom) = FALSE ORDER BY h3_index;
-        """
+        """)
+        t0 = self._log_perf("1. Array Unnesting", t0, context_id)
+
+        self.conn.execute(f"""
+            CREATE TEMP TABLE tmp_bounds_{output_table_name} AS 
+            SELECT id, master_geom, h3_index, 
+                   ST_Transform(ST_GeomFromText(h3_cell_to_boundary_wkt_udf(h3_index)), 'OGC:CRS84', 'EPSG:3812') AS hex_geom_3812
+            FROM tmp_unnest_{output_table_name}
+        """)
+        t0 = self._log_perf("2. Hex Boundaries & Reprojection", t0, context_id)
+
         # 4. Execute SQL table creation filtering out fragments resolving to empty intersections.
-        self.conn.execute(f"CREATE TABLE {output_table_name} AS {sql_query}")
+        # [REG-H3-SCH-02] Lightweight Clipped Table Schema definition
+        self.conn.execute(f"""
+            CREATE TABLE {output_table_name} AS 
+            SELECT h3_index, id, ST_Multi(ST_Intersection(master_geom, hex_geom_3812)) AS clipped_geom
+            FROM tmp_bounds_{output_table_name}
+            WHERE ST_IsEmpty(ST_Intersection(master_geom, hex_geom_3812)) = FALSE
+            ORDER BY h3_index
+        """)
+        self._log_perf("3. Surgical Clipping & Assembly", t0, context_id)
         
         # 5. Enforce strict geometric schema compliance on the new fragments.
         self.enforce_strict_multipart_geometry(output_table_name, "clipped_geom", expected_geom_type)

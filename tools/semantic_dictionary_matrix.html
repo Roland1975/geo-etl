@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>GEO ETL - Semantic Dictionary, Matrix & Contextual Presence</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <style>
+        :root { --pico-font-size: 1.05rem; }
+        body { padding: 20px; font-size: var(--pico-font-size); }
+        .step-card { 
+            background-color: var(--pico-form-element-disabled-background-color); 
+            border: 1px solid var(--pico-form-element-border-color); 
+            border-radius: var(--pico-border-radius); 
+            padding: 1.5rem 2rem; 
+            margin-bottom: 2rem; 
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        .step-title { 
+            color: var(--pico-primary); 
+            border-bottom: 2px solid var(--pico-primary-background); 
+            padding-bottom: 0.5rem; 
+            margin-bottom: 1.5rem;
+            font-size: 1.5rem;
+        }
+        ul.level-1 { list-style-type: none; padding-left: 0; }
+        ul.level-1 > li { margin-bottom: 1.5rem; font-weight: 600; color: var(--pico-h1-color); }
+        ul.level-2 { list-style-type: none; padding-left: 1.2rem; margin-top: 0.5rem; border-left: 2px solid var(--pico-muted-border-color); }
+        ul.level-2 > li { margin-bottom: 0.5rem; font-weight: normal; color: var(--pico-color); font-size: 0.95em; }
+        .num-badge { 
+            background-color: var(--pico-primary-background); 
+            color: var(--pico-primary-inverse); 
+            padding: 0.1rem 0.5rem; 
+            border-radius: 4px; 
+            font-family: monospace; 
+            font-size: 0.9em;
+            margin-right: 0.5rem;
+        }
+        .sub-badge {
+            color: var(--pico-muted-color);
+            font-family: monospace;
+            font-size: 0.9em;
+            margin-right: 0.5rem;
+        }
+        .badge-step-schema { background-color: #3b82f6; color: #ffffff; padding: 4px 10px; border-radius: 4px; font-size: 0.9rem; font-weight: bold; white-space: nowrap; display: inline-block; margin-bottom: 4px; }
+        .badge-tc { display: inline-block; margin: 2px; padding: 4px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: bold; font-family: monospace; background-color: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); white-space: nowrap; }
+        .badge-tc-na { display: inline-block; margin: 2px; padding: 4px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: bold; font-family: monospace; background-color: var(--pico-muted-border-color); color: var(--pico-muted-color); border: 1px solid var(--pico-muted-border-color); white-space: nowrap; }
+        .schema-code { font-size: 0.85em; color: #93c5fd; display: block; margin-top: 6px; padding-left: 10px; border-left: 2px solid #3b82f6; font-family: monospace; }
+        .io-block { margin-bottom: 8px; }
+        table { font-size: 0.90rem; }
+        th, td { vertical-align: top; padding: 12px; }
+    </style>
+</head>
+<body class="container-fluid">
+    <!-- DICTIONARY SECTION -->
+    <section class="step-card" id="semantic-dictionary">
+        <h2 class="step-title">Step 1 Addendum: Semantic Schema Dictionary</h2>
+        <ul class="level-1">
+            <li><span class="num-badge">1.</span> Semantic Attributes Mapping.
+                <ul class="level-2">
+                    <li><span class="sub-badge">1.1</span> This dictionary dynamically maps the common and semantic attributes for each audited GeoParquet schema.</li>
+                    <li><span class="sub-badge">1.2</span> It serves as the single source of truth to configure the INI semantic filters, preventing <code>duckdb.BinderException</code> errors.</li>
+                </ul>
+            </li>
+        </ul>
+        <div class="overflow-auto">
+            <table class="striped">
+                <thead>
+                    <tr>
+                        <th style="width: 15%;">Theme / Type</th>
+                        <th style="width: 25%;">Common Fields</th>
+                        <th style="width: 35%;">Semantic Attributes (<code>misc</code>)</th>
+                        <th style="width: 25%;">Quality (Confidence Path)</th>
+                    </tr>
+                </thead>
+                <tbody>
+            <tr>
+                <td style="vertical-align: middle;">
+                    <span class="badge-step badge-step-schema">addresses</span><br>
+                    <code>address</code>
+                </td>
+                <td style="vertical-align: middle;"><div class="io-block"><span class="badge-tc">id</span> <span class="badge-tc">geometry</span> <span class="badge-tc">theme</span> <span class="badge-tc">type</span> <span class="badge-tc">version</span> <span class="badge-tc">h3_resX</span></div></td>
+                <td style="vertical-align: middle;">
+                    <div class="io-block"><span class="badge-tc-na">N/A</span> No class/subtype available.</div>
+                    <div class="schema-code">Contextual: street, number, postcode.</div>
+                </td>
+                <td style="vertical-align: middle;"><code>sources[].confidence</code></td>
+            </tr>
+            <tr>
+                <td style="vertical-align: middle;">
+                    <span class="badge-step badge-step-schema">base</span><br>
+                    <code>bathymetry</code>
+                </td>
+                <td style="vertical-align: middle;"><div class="io-block"><span class="badge-tc">id</span> <span class="badge-tc">geometry</span> <span class="badge-tc">theme</span> <span class="badge-tc">type</span> <span class="badge-tc">version</span> <span class="badge-tc">h3_resX</span></div></td>
+                <td style="vertical-align: middle;">
+                    <div class="io-block"><span class="badge-tc-na">N/A</span> No class/subtype available.</div>
+                    <div class="schema-code">Contextual: depth, cartography.</div>
+                </td>
+                <td style="vertical-align: middle;"><code>sources[].confidence</code></td>
+            </tr>
+            <tr>
+                <td style="vertical-align: middle;">
+                    <span class="badge-step badge-step-schema">base</span><br>
+                    <code>infrastructure</code>
+                </td>
+                <td style="vertical-align: middle;"><div class="io-block"><span class="badge-tc">id</span> <span class="badge-tc">geometry</span> <span class="badge-tc">theme</span> <span class="badge-tc">type</span> <span class="badge-tc">version</span> <span class="badge-tc">h3_resX</span></div></td>
+                <td style="vertical-align: middle;">
+                    <div class="io-block"><span class="badge-tc">class</span> <span class="badge-tc">subtype</span></div>
+                    <div class="schema-code">Contextual: names, level, surface, height.</div>
+                </td>
+                <td style="vertical-align: middle;"><code>sources[].confidence</code></td>
+            </tr>
+            <tr>
+                <td style="vertical-align: middle;">
+                    <span class="badge-step badge-step-schema">base</span><br>
+                    <code>land</code>
+                </td>
+                <td style="vertical-align: middle;"><div class="io-block"><span class="badge-tc">id</span> <span class="badge-tc">geometry</span> <span class="badge-tc">theme</span> <span class="badge-tc">type</span> <span class="badge-tc">version</span> <span class="badge-tc">h3_resX</span></div></td>
+                <td style="vertical-align: middle;">
+                    <div class="io-block"><span class="badge-tc">class</span> <span class="badge-tc">subtype</span></div>
+                    <div class="schema-code">Contextual: names, level, surface, elevation.</div>
+                </td>
+                <td style="vertical-align: middle;"><code>sources[].confidence</code></td>
+            </tr>
+            <tr>
+                <td style="vertical-align: middle;">
+                    <span class="badge-step badge-step-schema">base</span><br>
+                    <code>water</code>
+                </td>
+                <td style="vertical-align: middle;"><div class="io-block"><span class="badge-tc">id</span> <span class="badge-tc">geometry</span> <span class="badge-tc">theme</span> <span class="badge-tc">type</span> <span class="badge-tc">version</span> <span class="badge-tc">h3_resX</span></div></td>
+                <td style="vertical-align: middle;">
+                    <div class="io-block"><span class="badge-tc">class</span> <span class="badge-tc">subtype</span></div>
+                    <div class="schema-code">Contextual: names, level, is_intermittent, is_salt.</div>
+                </td>
+                <td style="vertical-align: middle;"><code>sources[].confidence</code></td>
+            </tr>
+            <tr>
+                <td style="vertical-align: middle;">
+                    <span class="badge-step badge-step-schema">buildings</span><br>
+                    <code>building</code>
+                </td>
+                <td style="vertical-align: middle;"><div class="io-block"><span class="badge-tc">id</span> <span class="badge-tc">geometry</span> <span class="badge-tc">theme</span> <span class="badge-tc">type</span> <span class="badge-tc">version</span> <span class="badge-tc">h3_resX</span></div></td>
+                <td style="vertical-align: middle;">
+                    <div class="io-block"><span class="badge-tc">class</span> <span class="badge-tc">subtype</span></div>
+                    <div class="schema-code">Contextual: names, level, height, roof_shape, facade_color, is_underground.</div>
+                </td>
+                <td style="vertical-align: middle;"><code>sources[].confidence</code></td>
+            </tr>
+            <tr>
+                <td style="vertical-align: middle;">
+                    <span class="badge-step badge-step-schema">places</span><br>
+                    <code>place</code>
+                </td>
+                <td style="vertical-align: middle;"><div class="io-block"><span class="badge-tc">id</span> <span class="badge-tc">geometry</span> <span class="badge-tc">theme</span> <span class="badge-tc">type</span> <span class="badge-tc">version</span> <span class="badge-tc">h3_resX</span></div></td>
+                <td style="vertical-align: middle;">
+                    <div class="io-block"><span class="badge-tc">categories.primary</span> <span class="badge-tc">categories.alternate</span></div>
+                    <div class="schema-code">Contextual: postcode, names, taxonomy, brand.</div>
+                </td>
+                <td style="vertical-align: middle;"><code>confidence</code> (Root of <code>misc</code>)<br><code>sources[].confidence</code></td>
+            </tr>
+            <tr>
+                <td style="vertical-align: middle;">
+                    <span class="badge-step badge-step-schema">transportation</span><br>
+                    <code>connector</code>
+                </td>
+                <td style="vertical-align: middle;"><div class="io-block"><span class="badge-tc">id</span> <span class="badge-tc">geometry</span> <span class="badge-tc">theme</span> <span class="badge-tc">type</span> <span class="badge-tc">version</span> <span class="badge-tc">h3_resX</span></div></td>
+                <td style="vertical-align: middle;">
+                    <div class="io-block"><span class="badge-tc-na">N/A</span> No class/subtype available.</div>
+                    
+                </td>
+                <td style="vertical-align: middle;"><code>sources[].confidence</code></td>
+            </tr>
+            <tr>
+                <td style="vertical-align: middle;">
+                    <span class="badge-step badge-step-schema">transportation</span><br>
+                    <code>segment</code>
+                </td>
+                <td style="vertical-align: middle;"><div class="io-block"><span class="badge-tc">id</span> <span class="badge-tc">geometry</span> <span class="badge-tc">theme</span> <span class="badge-tc">type</span> <span class="badge-tc">version</span> <span class="badge-tc">h3_resX</span></div></td>
+                <td style="vertical-align: middle;">
+                    <div class="io-block"><span class="badge-tc">class</span> <span class="badge-tc">subclass</span> <span class="badge-tc">subtype</span></div>
+                    <div class="schema-code">Contextual: names, surface, speed_limits, access_restrictions.</div>
+                </td>
+                <td style="vertical-align: middle;"><code>sources[].confidence</code></td>
+            </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- MATRIX SECTION -->
+    <section class="step-card" id="semantic-matrix">
+        <h2 class="step-title">Step 2 Addendum: Semantic Schema Matrix</h2>
+        <ul class="level-1">
+            <li><span class="num-badge">1.</span> Cardinality & Presence Statistics Mapping Matrix.
+                <ul class="level-2">
+                    <li><span class="sub-badge">1.1</span> This cross-reference matrix explicitly exposes Overture's structural heterogeneity, including Cardinality bounds (<code>1-1</code>, <code>0-1</code>, <code>0-n</code>).</li>
+                    <li><span class="sub-badge">1.2</span> It automatically extracts and converts the Null Percentage to <strong>% Présent (Non-Null Probability)</strong> directly from the GeoParquet SUMMARIZE audits for unparalleled data observability.</li>
+                </ul>
+            </li>
+        </ul>
+        <div class="overflow-auto">
+            <table class="striped" style="text-align: center;">
+                <thead>
+                    <tr>
+                        <th style="text-align: left; vertical-align: middle;">Theme</th>
+                        <th style="text-align: left; vertical-align: middle;">Type</th>
+                        <th style="vertical-align: middle;"><code>id</code></th>
+                        <th style="vertical-align: middle;"><code>geometry</code></th>
+                        <th style="vertical-align: middle;"><code>theme</code></th>
+                        <th style="vertical-align: middle;"><code>type</code></th>
+                        <th style="vertical-align: middle;"><code>version</code></th>
+                        <th style="vertical-align: middle; border-right: 2px solid var(--pico-muted-border-color);"><code>h3_resX</code></th>
+                        <th style="vertical-align: middle;"><code>subtype</code></th>
+                        <th style="vertical-align: middle;"><code>class</code></th>
+                        <th style="vertical-align: middle;"><code>subclass</code></th>
+                        <th style="vertical-align: middle;"><code>confidence</code></th>
+                        <th style="vertical-align: middle;"><code>sources[].confidence</code></th>
+                        <th style="vertical-align: middle;"><code>categories.primary</code></th>
+                        <th style="vertical-align: middle;"><code>categories.alternate</code></th>
+                    </tr>
+                </thead>
+                <tbody>
+                <tr>
+                    <td style="text-align: left; vertical-align: middle;"><span class="badge-step badge-step-schema">addresses</span></td>
+                    <td style="text-align: left; vertical-align: middle;"><code>address</code></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle; border-right: 2px solid var(--pico-muted-border-color);"><div style="line-height: 1.3;"><span class="badge-tc">0-n</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-n</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                </tr>
+                <tr>
+                    <td style="text-align: left; vertical-align: middle;"><span class="badge-step badge-step-schema">base</span></td>
+                    <td style="text-align: left; vertical-align: middle;"><code>bathymetry</code></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle; border-right: 2px solid var(--pico-muted-border-color);"><div style="line-height: 1.3;"><span class="badge-tc">0-n</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-n</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                </tr>
+                <tr>
+                    <td style="text-align: left; vertical-align: middle;"><span class="badge-step badge-step-schema">base</span></td>
+                    <td style="text-align: left; vertical-align: middle;"><code>infrastructure</code></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle; border-right: 2px solid var(--pico-muted-border-color);"><div style="line-height: 1.3;"><span class="badge-tc">0-n</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-n</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                </tr>
+                <tr>
+                    <td style="text-align: left; vertical-align: middle;"><span class="badge-step badge-step-schema">base</span></td>
+                    <td style="text-align: left; vertical-align: middle;"><code>land</code></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle; border-right: 2px solid var(--pico-muted-border-color);"><div style="line-height: 1.3;"><span class="badge-tc">0-n</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-n</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                </tr>
+                <tr>
+                    <td style="text-align: left; vertical-align: middle;"><span class="badge-step badge-step-schema">base</span></td>
+                    <td style="text-align: left; vertical-align: middle;"><code>water</code></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle; border-right: 2px solid var(--pico-muted-border-color);"><div style="line-height: 1.3;"><span class="badge-tc">0-n</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-n</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                </tr>
+                <tr>
+                    <td style="text-align: left; vertical-align: middle;"><span class="badge-step badge-step-schema">buildings</span></td>
+                    <td style="text-align: left; vertical-align: middle;"><code>building</code></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle; border-right: 2px solid var(--pico-muted-border-color);"><div style="line-height: 1.3;"><span class="badge-tc">0-n</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-n</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                </tr>
+                <tr>
+                    <td style="text-align: left; vertical-align: middle;"><span class="badge-step badge-step-schema">places</span></td>
+                    <td style="text-align: left; vertical-align: middle;"><code>place</code></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle; border-right: 2px solid var(--pico-muted-border-color);"><div style="line-height: 1.3;"><span class="badge-tc">0-n</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-n</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-n</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                </tr>
+                <tr>
+                    <td style="text-align: left; vertical-align: middle;"><span class="badge-step badge-step-schema">transportation</span></td>
+                    <td style="text-align: left; vertical-align: middle;"><code>connector</code></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle; border-right: 2px solid var(--pico-muted-border-color);"><div style="line-height: 1.3;"><span class="badge-tc">0-n</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-n</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                </tr>
+                <tr>
+                    <td style="text-align: left; vertical-align: middle;"><span class="badge-step badge-step-schema">transportation</span></td>
+                    <td style="text-align: left; vertical-align: middle;"><code>segment</code></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">1-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle; border-right: 2px solid var(--pico-muted-border-color);"><div style="line-height: 1.3;"><span class="badge-tc">0-n</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">100% présent</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-1</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><div style="line-height: 1.3;"><span class="badge-tc">0-n</span><br><span class="tc-desc" style="font-size: 0.8em; color: var(--pico-muted-color); display: inline-block; margin-top: 3px;">N/A</span></div></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na" style="color: #64748b; background: transparent; border-color: #334155;">-</span></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+    
+    <!-- CONTEXTUAL SECTION -->
+    <section class="step-card" id="semantic-contextual">
+        <h2 class="step-title">Step 3 Addendum: Contextual Attributes Presence</h2>
+        <ul class="level-1">
+            <li><span class="num-badge">1.</span> Contextual Fields Mapping.
+                <ul class="level-2">
+                    <li><span class="sub-badge">1.1</span> Details the availability of supplementary contextual fields embedded within the <code>misc</code> STRUCT.</li>
+                    <li><span class="sub-badge">1.2</span> Evaluates the probability of presence (<strong>% Présent</strong>) for each attribute based on the summary report. <em>(Displays N/A if DuckDB SUMMARIZE does not unnest the STRUCT natively in the audit)</em>.</li>
+                </ul>
+            </li>
+        </ul>
+        <div class="overflow-auto">
+            <table class="striped" style="text-align: left;">
+                <thead>
+                    <tr>
+                        <th style="width: 15%;">Theme</th>
+                        <th style="width: 15%;">Type</th>
+                        <th style="width: 70%;">Contextual Attributes Presence</th>
+                    </tr>
+                </thead>
+                <tbody>
+                <tr>
+                    <td style="vertical-align: middle;"><span class="badge-step badge-step-schema">addresses</span></td>
+                    <td style="vertical-align: middle;"><code>address</code></td>
+                    <td style="vertical-align: middle;"><div style="display: flex; flex-wrap: wrap; gap: 8px;"><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">street <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">number <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">postcode <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span></div></td>
+                </tr>
+                <tr>
+                    <td style="vertical-align: middle;"><span class="badge-step badge-step-schema">base</span></td>
+                    <td style="vertical-align: middle;"><code>bathymetry</code></td>
+                    <td style="vertical-align: middle;"><div style="display: flex; flex-wrap: wrap; gap: 8px;"><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">depth <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">cartography <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span></div></td>
+                </tr>
+                <tr>
+                    <td style="vertical-align: middle;"><span class="badge-step badge-step-schema">base</span></td>
+                    <td style="vertical-align: middle;"><code>infrastructure</code></td>
+                    <td style="vertical-align: middle;"><div style="display: flex; flex-wrap: wrap; gap: 8px;"><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">names <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">level <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">surface <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">height <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span></div></td>
+                </tr>
+                <tr>
+                    <td style="vertical-align: middle;"><span class="badge-step badge-step-schema">base</span></td>
+                    <td style="vertical-align: middle;"><code>land</code></td>
+                    <td style="vertical-align: middle;"><div style="display: flex; flex-wrap: wrap; gap: 8px;"><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">names <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">level <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">surface <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">elevation <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span></div></td>
+                </tr>
+                <tr>
+                    <td style="vertical-align: middle;"><span class="badge-step badge-step-schema">base</span></td>
+                    <td style="vertical-align: middle;"><code>water</code></td>
+                    <td style="vertical-align: middle;"><div style="display: flex; flex-wrap: wrap; gap: 8px;"><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">names <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">level <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">is_intermittent <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">is_salt <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span></div></td>
+                </tr>
+                <tr>
+                    <td style="vertical-align: middle;"><span class="badge-step badge-step-schema">buildings</span></td>
+                    <td style="vertical-align: middle;"><code>building</code></td>
+                    <td style="vertical-align: middle;"><div style="display: flex; flex-wrap: wrap; gap: 8px;"><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">names <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">level <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">height <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">roof_shape <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">facade_color <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">is_underground <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span></div></td>
+                </tr>
+                <tr>
+                    <td style="vertical-align: middle;"><span class="badge-step badge-step-schema">places</span></td>
+                    <td style="vertical-align: middle;"><code>place</code></td>
+                    <td style="vertical-align: middle;"><div style="display: flex; flex-wrap: wrap; gap: 8px;"><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">postcode <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">names <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">taxonomy <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">brand <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span></div></td>
+                </tr>
+                <tr>
+                    <td style="vertical-align: middle;"><span class="badge-step badge-step-schema">transportation</span></td>
+                    <td style="vertical-align: middle;"><code>connector</code></td>
+                    <td style="vertical-align: middle;"><span class="badge-tc-na">No contextual attributes found</span></td>
+                </tr>
+                <tr>
+                    <td style="vertical-align: middle;"><span class="badge-step badge-step-schema">transportation</span></td>
+                    <td style="vertical-align: middle;"><code>segment</code></td>
+                    <td style="vertical-align: middle;"><div style="display: flex; flex-wrap: wrap; gap: 8px;"><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">names <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">surface <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">speed_limits <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span><span class="badge-tc" style="background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.4);">access_restrictions <span style="opacity:0.7; margin-left:4px;">(N/A)</span></span></div></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+</body>
+</html>

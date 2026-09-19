@@ -78,7 +78,7 @@ def create_mock_missing_struct_key(conn: duckdb.DuckDBPyConnection) -> str:
     # 2. Insert a mock row explicitly simulating a sparse GeoParquet structure where the required analytical semantic struct key is completely absent.
     conn.execute(f"""
         CREATE OR REPLACE TEMP TABLE {table_name} AS 
-        SELECT 'feat_1' AS id, ST_Multi(ST_GeomFromText('POINT(0 0)')) AS geometry, 'base' AS theme, 'bathymetry' AS type, 1 AS version, {{'sources': 'osm'}} AS misc, [123] AS h3_res11
+        SELECT 'feat_1' AS id, ST_Multi(ST_GeomFromText('POINT(0 0)')) AS geometry, 'base' AS theme, 'land_use' AS type, 1 AS version, {{'sources': 'osm'}} AS misc, [123] AS h3_res11
     """)
     # 3. Return table reference string.
     return table_name
@@ -169,10 +169,10 @@ def test_missing_struct_key_resilience(memory_db):
     * Test Data Rationale: Feeds an entity explicitly deprived of the queried 'misc.class' dictionary path.
     * Tested Rules: [GLOBAL-ARC-15].
     * Expected Outcome: The Python introspection intercepts the missing element and converts the SQL logic to gracefully evaluate the entire file payload as 0 matched rows.
-    * Example: An ocean bathymetry feature with no designated structural class is safely filtered out rather than causing a pipeline termination.
+    * Example: A land_use feature with no designated structural class is safely filtered out rather than causing a pipeline termination.
     """
     processor = Step2Processor(memory_db)
-    processor.process_feature(create_mock_missing_struct_key(memory_db), "out_resilient", "base", "bathymetry", categories_filter=["ocean"])
+    processor.process_feature(create_mock_missing_struct_key(memory_db), "out_resilient", "base", "land_use", categories_filter=["residential"])
     
     assert processor.verify_row_count("out_resilient", 0), "[GLOBAL-ARC-15] Semantic Introspection Violation: Missing key should safely evaluate to 0 rows without crashing."
 

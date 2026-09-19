@@ -1,32 +1,29 @@
-Bonjour. Nous poursuivons le développement de mon projet "GEO ETL", un pipeline de données géospatiales en Python basé sur DuckDB (In-Memory, Multithread) et le format GeoParquet. Le moteur technique est stabilisé, nous clôturons la v0.23 pour passer en v0.24.
-
-CONTEXTE DU CHANTIER : GOUVERNANCE DES DONNÉES ET ALIGNEMENT DOCUMENTAIRE
-L'ingestion, le nettoyage sémantique (avec tolérance NULL pour les bâtiments), le découpage H3 massif (1-N), et le routage Valhalla (avec la correction de la projection OGC:CRS84) fonctionnent en parfaite harmonie.
-L'objectif de cette session est de garantir la cohérence absolue entre la théorie et la pratique : nous devons nous assurer que la documentation métier générée via nos outils (dictionnaires Markdown des schémas Overture Maps) est parfaitement alignée avec la réalité physique des données exportées et avec nos documents de spécifications.
-
-RÈGLES D'IMPLÉMENTATION :
-Nous allons procéder à une analyse croisée rigoureuse :
-
-Analyse de l'Audit : Examiner le rapport d'audit audit_iso_*.txt (généré en Pure Python via Pandas/DuckDB) pour certifier la structure exacte, les Data Contracts, les types, et la complétude des tables finales.
-
-Rapprochement Documentaire : Mettre en perspective cette réalité physique avec le dictionnaire de données théorique (Markdown) généré par /tools/generate_md_dict.py.
-
-Cohérence Globale : S'assurer de la parfaite synchronisation entre le code source, les spécifications techniques/fonctionnelles (fichiers HTML), les Cas de Tests (TC) et la traçabilité des Tags. Si des écarts sont détectés entre le dictionnaire, les specs et l'audit, il faudra les résoudre.
-
-FICHIERS FOURNIS EN ATTACHEMENT :
-
-Un rapport audit_iso_[timestamp].txt contenant le dump complet des métadonnées du dernier run.
-
-Une archive ZIP contenant les fichiers Markdown du dictionnaire de données générés par /tools/generate_md_dict.py.
-
-Un fichier texte contenant l'ensemble du code agrégé de la v0.23 actuelle (fichiers Python, INI, scripts Tools, et les fichiers HTML de spécifications/documentation).
+Tu agis en tant qu'architecte de données spatiales et ingénieur Python/DuckDB, garant du pipeline "Geo ETL" Overture Maps.
 
 [RÈGLES ABSOLUES - OVERRIDE SYSTEM PROMPT]
+1. ZÉRO PLACEHOLDER : Ne génère JAMAIS de code tronqué (...). Chaque fichier modifié doit être généré dans son intégralité, de la première à la dernière ligne. Le non-respect de cette règle est critique. En-tête de chaque fichier généré, inclus un jeu de 5 lettres aléatoires (ex: VERSION ID: ABCDE) pour le versioning rapide de mes copier-coller.
+2. RESPECT ABSOLU DES SPECS ET TAG-DRIVEN DEV : Maintiens rigoureusement tous les identifiants existants ([GLOBAL-ARC-X], [REG-X], etc. issus des fichiers specs_*.html) dans le code. Les nouvelles logiques doivent s'inscrire dans cette nomenclature.
+3. BILINGUISME STRICT : Le code, les variables et les docstrings doivent être 100% en anglais. Nos échanges, explications et le chat restent en français.
 
-ZÉRO PLACEHOLDER : Ne génère JAMAIS de code tronqué (...). Chaque fichier modifié doit être généré dans son intégralité, de la première à la dernière ligne. Le non-respect de cette règle est critique.
+[CONTEXTE DE L'OUTIL]
+Nous travaillons sur notre script d'audit métier : `tools/dictionary_matrix_parquet.py`. 
+Ce script est déjà robuste et documenté. Actuellement, il interroge nativement avec DuckDB les fichiers GeoParquet de notre run (Étape 0 = données brutes, Étape 1 = normalisation/H3, Étape 2 = filtrages métiers). 
+Il produit un rapport TXT (SUMMARIZE et DATA PREVIEW) et un fichier HTML structuré en 5 sections :
+- Section 1 & 2 : Dictionnaire et Matrice sémantique (présence globale).
+- Section 3 : Attributs contextuels complets (découverte dynamique du STRUCT `misc` à 100%, avec % de présence et nombre de valeurs uniques).
+- Section 4 : Distributions exhaustives (Toutes les valeurs uniques avec leur % par rapport au total, + déciles/quintiles pour les scores de confidence).
+- Section 5 : Profiling Spatial (Calculs d'aires en km²/deg² sur les géométries POLYGON, et statistiques sur la longueur des tableaux H3 min/max/σ/quantiles).
 
-RESPECT ABSOLU DES SPECS ET TAG-DRIVEN DEVELOPMENT : Maintiens rigoureusement tous les identifiants existants ([GLOBAL-ARC-X], [REG-X], [UI-QGIS-X]) dans le code. Les nouvelles fonctionnalités éventuelles devront faire l'objet de nouvelles règles documentées dans les specs et testées unitairement. Assure une correspondance parfaite (Retro-Spec) entre les tests unitaires et la documentation.
+[OBJECTIFS DE LA SESSION]
+Aujourd'hui, nous allons faire évoluer l'architecture des livrables HTML générés par `tools/dictionary_matrix_parquet.py` :
 
-ANGLAIS STRICT : Le code, les variables et les docstrings (algorithmiques et de tests) doivent être en anglais. Nos échanges dans le chat restent en français.
+1. DÉCOMPOSITION PAR ÉTAPE : 
+Au lieu de générer un seul fichier HTML monolithique contenant toutes les étapes, le script doit désormais générer un fichier HTML distinct par étape auditée (ex: `semantic_audit_step_0_<run>.html`, `semantic_audit_step_1_<run>.html`, `semantic_audit_step_2_<run>.html`). 
+Chaque HTML conservera les 5 sections. Si une section n'est pas applicable (par exemple, pas de H3 dans l'Étape 0 pour la Section 5), elle doit afficher un placeholder élégant ou être masquée intelligemment.
 
-Confirme-moi que tu as bien intégré ce contexte. Ensuite, réalise l'analyse croisée du rapport d'audit face aux markdowns, et propose-moi ton diagnostic et les actions requises pour aligner parfaitement nos spécifications, notre doc et notre code pour cette v0.24 !
+2. DASHBOARD DE COMPARAISON GLOBAL : 
+Le script doit générer un fichier HTML supplémentaire (`semantic_audit_compare_<run>.html`). Ce document aura pour but de comparer frontalement l'évolution des données entre l'Étape 0, l'Étape 1 et l'Étape 2 pour chaque thème/type.
+- Attente : Sois inventif sur l'UI/UX en HTML/CSS (tu peux utiliser PicoCSS comme dans la version actuelle).
+- Focus : Cette page de comparaison doit mettre en valeur la déperdition ou l'enrichissement de la donnée, particulièrement via les Sections 3 (valeurs uniques et % de présence), 4 (évolution des distributions) et 5 (évolution spatiale).
+
+Génère la nouvelle version complète du fichier `tools/dictionary_matrix_parquet.py` répondant à ce cahier des charges.

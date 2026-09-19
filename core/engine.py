@@ -25,6 +25,11 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
         # Configuration active du moteur DuckDB
         conn.execute(f"PRAGMA temp_directory='{thread_temp_dir}'")
         conn.execute(f"PRAGMA memory_limit='{mem_limit}'")
+        # [FIX] Out of Memory Exception on massive geometries
+        # Empêche DuckDB de conserver les résultats ordonnés, ce qui libère massivement la RAM
+        conn.execute("PRAGMA preserve_insertion_order=false")
+        # [FIX] Active le déversement sur le disque des grands objets (GEOMETRY, JSON) pour respecter la limite
+        conn.execute("PRAGMA threads=1") 
         
     # Chargement global de l'extension spatiale
     conn.execute("INSTALL spatial; LOAD spatial;")
