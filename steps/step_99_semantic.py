@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# VERSION ID: DMP28
+# VERSION ID: SE929
 
 import sys
 import re
@@ -142,7 +142,7 @@ def get_ini_filters(base_dir: Path, run_name: str) -> Dict[str, List[str]]:
 
 def generate_txt_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> Path:
     run_dir = base_dir / "data" / "runs" / run_name
-    audit_dir = base_dir / "data" / "audit" / run_name
+    audit_dir = run_dir / "step_99"
     output_file = audit_dir / f"{run_name}.txt"
 
     parquet_files = sorted(run_dir.rglob("*.parquet"))
@@ -812,7 +812,6 @@ def generate_step_html(target_step: str, schemas_data: Dict[str, Any], output_pa
         print(f"✅ Generated Step-Specific HTML Audit ({target_step.upper()}) at: {output_path}")
     except IOError as e: print(f"❌ Error writing HTML output for {target_step}: {e}")
 
-
 def generate_compare_html(schemas_data: Dict[str, Any], output_path: str, run_name: str, ini_filters: Dict[str, List[str]]) -> None:
     compare_matrix: Dict[str, Any] = {}
     for key, data in schemas_data.items():
@@ -935,7 +934,8 @@ def generate_compare_html(schemas_data: Dict[str, Any], output_path: str, run_na
     except IOError as e: print(f"❌ Error writing Comparison Dashboard HTML output: {e}")
 
 def run_semantic_matrix_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> None:
-    audit_dir = base_dir / "data" / "audit" / run_name
+    run_dir = base_dir / "data" / "runs" / run_name
+    audit_dir = run_dir / "step_99"
     audit_dir.mkdir(parents=True, exist_ok=True)
     
     toi_h3_totals = get_toi_h3_totals(base_dir)
@@ -951,22 +951,3 @@ def run_semantic_matrix_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDB
         for target_step in ['step_0', 'step_1', 'step_2']:
             generate_step_html(target_step, schemas_data, str(audit_dir / f"semantic_audit_{target_step}_{run_name}.html"), run_name)
         generate_compare_html(schemas_data, str(audit_dir / f"semantic_audit_compare_{run_name}.html"), run_name, ini_filters)
-
-def main() -> None:
-    if len(sys.argv) < 2:
-        print("❌ Error: Missing run_name parameter.")
-        sys.exit(1)
-        
-    run_name = sys.argv[1]
-    project_root = Path(__file__).resolve().parent.parent
-    
-    conn = duckdb.connect(':memory:')
-    conn.execute("INSTALL spatial; LOAD spatial;")
-    
-    try:
-        run_semantic_matrix_audit(run_name, project_root, conn)
-    finally: 
-        conn.close()
-
-if __name__ == "__main__":
-    main()

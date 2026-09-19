@@ -1,0 +1,197 @@
+<!-- VERSION ID: PTL29 -->
+<!-- [UI-PORTAL-01] Jinja2 Master Template for the Run Quality Assurance Portal -->
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>GEO ETL QA Portal - {{ run_id }}</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <style>
+        :root {
+            --pico-font-size: 1.05rem;
+        }
+        body { 
+            padding-top: 2rem; 
+            padding-bottom: 3rem; 
+        }
+        .portal-header {
+            margin-bottom: 3rem;
+            border-bottom: 2px solid var(--pico-muted-border-color);
+            padding-bottom: 1.5rem;
+        }
+        .portal-header h1 {
+            color: var(--pico-primary);
+            margin-bottom: 0.2rem;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .run-badge {
+            background-color: var(--pico-primary-background);
+            color: var(--pico-primary-inverse);
+            padding: 4px 12px;
+            border-radius: 8px;
+            font-size: 0.9rem;
+            font-family: monospace;
+            font-weight: bold;
+        }
+        .report-card {
+            background-color: var(--pico-form-element-disabled-background-color);
+            border: 1px solid var(--pico-form-element-border-color);
+            border-radius: var(--pico-border-radius);
+            padding: 1.5rem;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        .report-card h3 {
+            color: var(--pico-h1-color);
+            border-bottom: 1px solid var(--pico-muted-border-color);
+            padding-bottom: 0.5rem;
+            margin-bottom: 1rem;
+            font-size: 1.3rem;
+        }
+        .report-card h3 span.icon {
+            margin-right: 8px;
+        }
+        .report-list {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            flex-grow: 1;
+        }
+        .report-list li {
+            margin-bottom: 1rem;
+            padding: 0.75rem;
+            background-color: rgba(0, 0, 0, 0.15);
+            border-radius: 6px;
+            border-left: 4px solid var(--pico-primary);
+        }
+        .report-list li.spatial { border-left-color: #c084fc; }
+        .report-list li.semantic { border-left-color: #3b82f6; }
+        .report-list li.logs { border-left-color: #94a3b8; }
+        
+        .report-title {
+            font-weight: bold;
+            font-size: 1.05rem;
+            display: block;
+            margin-bottom: 0.25rem;
+            color: var(--pico-color);
+        }
+        .report-desc {
+            font-size: 0.85rem;
+            color: var(--pico-muted-color);
+            display: block;
+            margin-bottom: 0.75rem;
+            line-height: 1.4;
+        }
+        .report-btn {
+            padding: 0.3rem 0.8rem;
+            font-size: 0.85rem;
+            display: inline-block;
+            text-decoration: none;
+            text-align: center;
+        }
+        .empty-state {
+            color: var(--pico-muted-color);
+            font-style: italic;
+            font-size: 0.95rem;
+        }
+    </style>
+</head>
+<body class="container">
+    
+    <header class="portal-header">
+        <h1>
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+                <polyline points="2 17 12 22 22 17"></polyline>
+                <polyline points="2 12 12 17 22 12"></polyline>
+            </svg>
+            Quality Assurance Portal
+        </h1>
+        <p>Execution ID: <span class="run-badge">{{ run_id }}</span> &nbsp;|&nbsp; Generated on: <code>{{ timestamp }}</code></p>
+    </header>
+
+    <main class="grid">
+        
+        <!-- Semantic Audits Module -->
+        <article class="report-card">
+            <h3><span class="icon">🧠</span> Semantic Processing Matrices</h3>
+            {% if semantic_reports %}
+                <ul class="report-list">
+                    {% for report in semantic_reports %}
+                        <li class="semantic">
+                            <span class="report-title">{{ report.title }}</span>
+                            <span class="report-desc">{{ report.description }}</span>
+                            <a href="{{ report.filename }}" target="_blank" class="report-btn" role="button" class="outline">Open Dashboard</a>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p class="empty-state">No semantic reports generated in this run.</p>
+            {% endif %}
+        </article>
+
+        <!-- Spatial Audits Module -->
+        <article class="report-card">
+            <h3><span class="icon">🗺️</span> Spatial & Routing Analytics</h3>
+            {% if spatial_reports %}
+                <ul class="report-list">
+                    {% for report in spatial_reports %}
+                        <li class="spatial">
+                            <span class="report-title">{{ report.title }}</span>
+                            <span class="report-desc">{{ report.description }}</span>
+                            <a href="{{ report.filename }}" target="_blank" class="report-btn" role="button" class="outline">Open Dashboard</a>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p class="empty-state">No spatial analytics reports generated in this run.</p>
+            {% endif %}
+        </article>
+
+        <!-- System Logs & Exports Module -->
+        <article class="report-card">
+            <h3><span class="icon">⚙️</span> QGIS & System Artifacts</h3>
+            
+            <ul class="report-list">
+                <!-- QGIS Workspaces -->
+                {% if qgis_workspaces and qgis_workspaces.count > 0 %}
+                    <li class="logs" style="border-left-color: #10b981;">
+                        <span class="report-title">QGIS Isochrone Workspaces</span>
+                        <span class="report-desc">{{ qgis_workspaces.count }} distributed .qgs files generated in <code>../step_4/workspaces/</code>.</span>
+                    </li>
+                {% else %}
+                    <li class="logs" style="border-left-color: #475569;">
+                        <span class="report-title">QGIS Workspaces</span>
+                        <span class="report-desc">No workspaces generated for this run.</span>
+                    </li>
+                {% endif %}
+
+                <!-- TXT Audits & Logs -->
+                {% if system_logs %}
+                    {% for log in system_logs %}
+                        <li class="logs">
+                            <span class="report-title">{{ log.title }}</span>
+                            <span class="report-desc">{{ log.description }}</span>
+                            <a href="{{ log.filename }}" target="_blank" class="report-btn" role="button" class="secondary outline">View File</a>
+                        </li>
+                    {% endfor %}
+                {% endif %}
+                
+                <!-- Main Execution Log -->
+                <li class="logs" style="border-left-color: #f59e0b;">
+                    <span class="report-title">Raw Execution Log</span>
+                    <span class="report-desc">Full ANSI-stripped pipeline execution trace.</span>
+                    <a href="../execution.log" target="_blank" class="report-btn" role="button" class="secondary outline">View execution.log</a>
+                </li>
+            </ul>
+        </article>
+
+    </main>
+
+</body>
+</html>

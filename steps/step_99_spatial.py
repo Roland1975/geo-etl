@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# VERSION ID: ASA27
+# VERSION ID: SP929
 
 import sys
 import duckdb
@@ -58,7 +58,7 @@ UI: Dict[str, str] = {
 
 def generate_txt_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> Path:
     run_dir = base_dir / "data" / "runs" / run_name
-    audit_dir = base_dir / "data" / "audit" / run_name
+    audit_dir = run_dir / "step_99"
     output_file = audit_dir / f"{run_name}_spatial.txt"
 
     step3_files = sorted(run_dir.rglob("step_3/*.parquet"))
@@ -257,7 +257,8 @@ def generate_html_dashboard(step3_data: Dict[str, Any], step4_data: Dict[str, An
     except IOError as e: print(f"❌ Error writing Spatial HTML output: {e}")
 
 def run_spatial_analytics_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> None:
-    audit_dir = base_dir / "data" / "audit" / run_name
+    run_dir = base_dir / "data" / "runs" / run_name
+    audit_dir = run_dir / "step_99"
     audit_dir.mkdir(parents=True, exist_ok=True)
     
     txt_path = generate_txt_audit(run_name, base_dir, conn)
@@ -267,22 +268,3 @@ def run_spatial_analytics_audit(run_name: str, base_dir: Path, conn: duckdb.Duck
     step4_data = audit_step_4(run_name, base_dir, conn)
     
     generate_html_dashboard(step3_data, step4_data, str(audit_dir / f"spatial_audit_analytics_{run_name}.html"), run_name)
-
-def main() -> None:
-    if len(sys.argv) < 2:
-        print("❌ Error: Missing run_name parameter.")
-        sys.exit(1)
-        
-    run_name = sys.argv[1]
-    project_root = Path(__file__).resolve().parent.parent
-    
-    conn = duckdb.connect(':memory:')
-    conn.execute("INSTALL spatial; LOAD spatial;")
-    
-    try:
-        run_spatial_analytics_audit(run_name, project_root, conn)
-    finally: 
-        conn.close()
-
-if __name__ == "__main__":
-    main()

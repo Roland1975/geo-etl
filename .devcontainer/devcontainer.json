@@ -10,12 +10,16 @@
                 "ms-python.vscode-pylance",
                 "matangover.mypy",
                 "ms-vscode.makefile-tools",
+                "ms-vscode.live-server",
+                "shd101wyy.markdown-preview-enhanced",
                 "tamasfe.even-better-toml"
             ],
             "settings": {
                 "python.defaultInterpreterPath": "/opt/conda/bin/python",
                 "python.testing.pytestEnabled": true,
-                "python.testing.pytestArgs": ["tests"],
+                "python.testing.pytestArgs": [
+                    "tests"
+                ],
                 "python.testing.unittestEnabled": false,
                 "mypy.runUsingActiveInterpreter": true,
                 "editor.formatOnSave": true

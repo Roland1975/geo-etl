@@ -1,11 +1,12 @@
-# VERSION ID: ST928
+# VERSION ID: S99QA
 import logging
 from pathlib import Path
 from typing import Dict, Any
 from core.engine import get_duckdb_connection
 
-from tools.dictionary_matrix_parquet import run_semantic_matrix_audit
-from tools.audit_spatial_analytics import run_spatial_analytics_audit
+from steps.step_99_semantic import run_semantic_matrix_audit
+from steps.step_99_spatial import run_spatial_analytics_audit
+from steps.step_99_portal import generate_qa_portal
 
 logger = logging.getLogger(__name__)
 
@@ -35,10 +36,14 @@ def run_step_99(config: Dict[str, Any], run_dir: Path) -> None:
             logger.info("   🗺️  Triggering Spatial Analytics Audit [TOOL-AUDIT-05]...")
             run_spatial_analytics_audit(run_name, base_dir, conn)
             
+        # [UI-PORTAL-01] Execute portal generator last to index all generated files
+        logger.info("   🌐 Generating QA Hub Portal [UI-PORTAL-01]...")
+        generate_qa_portal(run_name, base_dir)
+            
     except Exception as e:
         logger.error(f"Critical failure during Step 99 QA automation: {str(e)}")
         raise e
     finally:
         conn.close()
     
-    logger.info("Step 99 QA Audits successfully concluded.")
+    logger.info("Step 99 QA Audits & Portal successfully concluded.")

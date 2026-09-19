@@ -1,14 +1,15 @@
-# VERSION ID: TS928
+# VERSION ID: TS929
 import os
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 from steps.step_99 import run_step_99
 from config.settings import StrictConfig
 
+@patch("steps.step_99.generate_qa_portal")
 @patch("steps.step_99.run_spatial_analytics_audit")
 @patch("steps.step_99.run_semantic_matrix_audit")
 @patch("steps.step_99.get_duckdb_connection")
-def test_step99_execution(mock_get_conn: MagicMock, mock_semantic: MagicMock, mock_spatial: MagicMock) -> None:
+def test_step99_execution(mock_get_conn: MagicMock, mock_semantic: MagicMock, mock_spatial: MagicMock, mock_portal: MagicMock) -> None:
     mock_conn = MagicMock()
     mock_get_conn.return_value = mock_conn
     
@@ -26,4 +27,5 @@ def test_step99_execution(mock_get_conn: MagicMock, mock_semantic: MagicMock, mo
     mock_get_conn.assert_called_once()
     mock_semantic.assert_called_once_with("ISO_test", expected_base_dir, mock_conn)
     mock_spatial.assert_called_once_with("ISO_test", expected_base_dir, mock_conn)
+    mock_portal.assert_called_once_with("ISO_test", expected_base_dir)
     mock_conn.close.assert_called_once()
