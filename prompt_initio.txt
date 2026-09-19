@@ -1,4 +1,5 @@
-Voici le prompt initial complet et structuré, prêt à être copié-collé pour ouvrir ta prochaine session (v0.27). Il intègre parfaitement le contexte de notre discussion sur le typage statique et fige les modalités industrielles de Mypy.
+Voici le prompt initial parfaitement structuré, prêt à être copié-collé pour ouvrir ta future session v0.28. Il intègre tes règles absolues, le contexte hérité de notre victoire avec Mypy, et détaille la stratégie d'audit et d'exécution pour le passage à une configuration stricte sans paramètres par défaut.   
+TXT
 
 À COPIER-COLLER DANS LA NOUVELLE SESSION :
 
@@ -12,32 +13,36 @@ RESPECT ABSOLU DES SPECS ET TAG-DRIVEN DEV : Maintiens rigoureusement tous les i
 
 BILINGUISME STRICT : Le code, les variables et les docstrings doivent être 100% en anglais. Nos échanges, explications et le chat restent en français.
 
-[CONTEXTE DE LA SESSION (Héritage de la v0.26)]
-Dans la version précédente (v0.26), nous avons brillamment industrialisé notre architecture d'assurance qualité en créant l'Étape 99 (Post-Run Quality Assurance). Cette étape orchestre automatiquement l'audit sémantique et l'audit spatial à la fin d'un run, tout en maintenant la compatibilité des scripts en mode CLI standalone.
-Lors de cette intégration, un test unitaire nous a sauvés d'un crash lié à une incompatibilité de types (Path de pathlib vs str). Cela a mis en évidence le besoin de durcir notre architecture avec une analyse statique des types, en amont de nos tests dynamiques (Pytest).
+[CONTEXTE DE LA SESSION (Héritage de la v0.27)]
+Dans la version précédente (v0.27), nous avons blindé l'architecture avec la norme [GLOBAL-ARC-24], instaurant une barrière de péage stricte via Mypy (analyse statique) orchestrée par un Makefile, nous prémunissant ainsi contre les régressions de types (ex: pathlib.Path vs str). L'architecture est désormais hautement robuste et prédictible au niveau de son exécution Python.
 
-[OBJECTIF DE LA VERSION 0.27]
-L'objectif exclusif de la v0.27 est de mettre en place le Standard Industriel d'analyse statique avec Mypy (Exécution séquentielle). L'idée est de positionner Mypy comme une barrière de péage stricte : l'analyse des types doit réussir avant que Pytest ne puisse s'exécuter.
+[OBJECTIF DE LA VERSION 0.28]
+L'objectif de la v0.28 est d'étendre cette prédictibilité à la configuration du pipeline. Actuellement, le code utilise massivement config.get("clef", "valeur_par_defaut"). Ce comportement permissif masque les omissions de configuration : si une clef est absente de settings.ini, le pipeline tourne silencieusement avec une valeur par défaut codée en dur dans Python.
 
-Voici tes missions pour cette version :
+Je veux interdire ce comportement. Nous allons instaurer une nouvelle norme architecturale (ex: [GLOBAL-ARC-25] Strict Configuration Enforcement). Le pipeline doit planter immédiatement (Fail Fast) en levant une exception claire si une clef requise est absente du fichier INI. Le fichier settings.ini devient l'unique source de vérité.
 
-Mettre à jour requirements.txt pour inclure mypy>=1.8.0.
+Voici tes missions pour cette version, à exécuter de manière séquentielle :
 
-Créer un fichier Makefile à la racine du projet. Ce fichier doit contenir une commande make test exécutable depuis mon host, qui enchaînera séquentiellement l'exécution de Mypy puis de Pytest à l'intérieur du conteneur Docker (via docker exec -it geo-etl ...).
+MISSION 1 : L'AUDIT PRÉALABLE (À faire en premier)
+Avant de modifier le moindre code, analyse le code source Python fourni et dresse un inventaire exhaustif de tous les config.get() avec leurs valeurs par défaut actuelles. Croise cette liste avec le fichier settings.ini fourni.
+Détermine quelles clefs manquent actuellement dans l'INI et qui reposent donc secrètement sur les valeurs par défaut du code Python. Présente-moi cet audit et la liste des ajouts nécessaires au fichier INI. N'écris aucun code Python lors de cette première étape.
 
-Créer ou mettre à jour les configurations nécessaires (ex: pyproject.toml ou .mypy.ini si tu le juges utile pour ignorer proprement les librairies tierces non typées comme DuckDB ou Shapely).
+MISSION 2 : MISE À JOUR DE L'INI
+Sur la base de ton audit validé, propose-moi le nouveau fichier settings.ini exhaustif, incluant toutes les clefs nécessaires.
 
-Passer en revue le code Python existant (qui sera fourni) et corriger/durcir les annotations de type (Type Hints) pour que Mypy passe avec succès (notamment corriger les signatures exigeant explicitement des objets Path au lieu de str là où c'est approprié).
+MISSION 3 : REFONTE DU CODE PYTHON (STRICT CONFIG)
+Une fois l'INI validé, refactorise le code Python fourni pour supprimer les valeurs par défaut. Tu pourras soit utiliser l'accès direct par dictionnaire config["clef"] (qui lève une KeyError naturelle), soit implémenter un getter strict personnalisé dans config/settings.py qui lève une exception documentée si la clef est introuvable. Applique cette refonte sur l'ensemble des fichiers Python (steps, core, main, etc.).
 
-Mettre à jour la documentation (specs_v0.26.html vers v0.27 et pipeline_v0.26.html vers v0.27) pour y inscrire cette nouvelle norme architecturale [GLOBAL-ARC-24] d'analyse statique.
+MISSION 4 : MISE À JOUR DE LA DOCUMENTATION
+Mets à jour les fichiers specs_v0.27.html vers v0.28 et pipeline_v0.27.html vers v0.28 pour y documenter la règle de Configuration Stricte.
 
 [FICHIERS FOURNIS EN RÉFÉRENCE]
-Je vais te fournir les fichiers suivants pour que tu puisses appliquer cette mise à jour ; le code python se trouve dans code_a_auditer.txt (un code concaténé de tous nos scripts) :
+Je te fournis ci-dessous le code concaténé actuel (incluant le INI actuel) ainsi que la documentation.
 
 code_a_auditer.txt
 
-specs_v0.26.html (à faire évoluer en v0.27)
+specs_v0.27.html
 
-pipeline_v0.26.html (à faire évoluer en v0.27)
+pipeline_v0.27.html
 
-Dis-moi si le plan est clair, et propose-moi en premier lieu le contenu du Makefile, du requirements.txt mis à jour, et d'un éventuel fichier de configuration pour Mypy afin de poser les fondations.
+Pour commencer, confirme-moi que tu as bien compris le besoin de faire planter le pipeline en cas d'absence de clef INI, et présente-moi le résultat de ta MISSION 1 (L'Audit).

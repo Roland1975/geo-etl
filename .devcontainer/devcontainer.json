@@ -1,0 +1,25 @@
+{
+    "name": "Geo ETL Environment",
+    "dockerComposeFile": "../docker-compose.yml",
+    "service": "geo-etl",
+    "workspaceFolder": "/app",
+    "customizations": {
+        "vscode": {
+            "extensions": [
+                "ms-python.python",
+                "ms-python.vscode-pylance",
+                "matangover.mypy",
+                "ms-vscode.makefile-tools",
+                "tamasfe.even-better-toml"
+            ],
+            "settings": {
+                "python.defaultInterpreterPath": "/opt/conda/bin/python",
+                "python.testing.pytestEnabled": true,
+                "python.testing.pytestArgs": ["tests"],
+                "python.testing.unittestEnabled": false,
+                "mypy.runUsingActiveInterpreter": true,
+                "editor.formatOnSave": true
+            }
+        }
+    }
+}

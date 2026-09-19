@@ -4,7 +4,7 @@
 
 **1. Build the unified environment** (Required on first launch or after dependency changes):
 ```bash
-docker compose build
+docker compose build geo-etl
 ```
 
 **2. Launch background services (ETL & Valhalla Routing)**:
