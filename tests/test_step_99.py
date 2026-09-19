@@ -1,8 +1,9 @@
-# VERSION ID: TS927
+# VERSION ID: TS928
 import os
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 from steps.step_99 import run_step_99
+from config.settings import StrictConfig
 
 @patch("steps.step_99.run_spatial_analytics_audit")
 @patch("steps.step_99.run_semantic_matrix_audit")
@@ -11,11 +12,10 @@ def test_step99_execution(mock_get_conn: MagicMock, mock_semantic: MagicMock, mo
     mock_conn = MagicMock()
     mock_get_conn.return_value = mock_conn
     
-    config = {
-        "step_99.enabled": True,
-        "step_99.run_semantic_matrix": True,
-        "step_99.run_spatial_analytics": True
-    }
+    config = StrictConfig()
+    config["step_99.enabled"] = True
+    config["step_99.run_semantic_matrix"] = True
+    config["step_99.run_spatial_analytics"] = True
     
     run_dir = Path("fake_base") / "data" / "runs" / "ISO_test"
     

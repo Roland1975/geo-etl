@@ -30,34 +30,34 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
     return int(count)
 
 def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
-    if not config.get("step_4.enabled", False):
+    if not bool(config["step_4.enabled"]):
         logger.info("Step 4 (Valhalla) is explicitly disabled. Skipping.")
         return
 
     logger.info("Starting Step 4: Valhalla Routing & Isochrones Analytics.")
     
-    api_url = str(config.get("step_4.valhalla_api_url", "http://localhost:8002"))
-    costing_models = config.get("step_4.isochrone_costing_models", ["auto", "bicycle", "pedestrian"])
-    contours = config.get("step_4.isochrone_contours_minutes", [5, 10, 15])
+    api_url = str(config["step_4.valhalla_api_url"])
+    costing_models = config["step_4.isochrone_costing_models"]
+    contours = config["step_4.isochrone_contours_minutes"]
     
     if not isinstance(costing_models, list): costing_models = ["auto"]
     if not isinstance(contours, list): contours = [5]
     
-    smoothing_profiles = config.get("step_4.isochrone_smoothing_profiles", {})
+    smoothing_profiles = config["step_4.isochrone_smoothing_profiles"]
     if not isinstance(smoothing_profiles, dict): smoothing_profiles = {}
         
-    toi_name = str(config.get("global.toi_name", "unknown"))
+    toi_name = str(config["global.toi_name"])
     
-    h3_resolutions = config.get("step_1.h3_resolutions", [8, 9, 10])
+    h3_resolutions = config["step_1.h3_resolutions"]
     if not isinstance(h3_resolutions, list): h3_resolutions = [8]
     macro_h3_res = min(h3_resolutions) if h3_resolutions else 8
     
     step4_run_dir = run_dir / "step_4"
     step4_run_dir.mkdir(parents=True, exist_ok=True)
     
-    input_dir_str = config.get("step_4.input_dir")
+    input_dir_str = config["step_4.input_dir"]
     if not input_dir_str:
-        raise ValueError("Missing mandatory config key: 'step_4.input_dir'")
+        raise ValueError("[GLOBAL-ARC-25] step_4.input_dir cannot be strictly empty.")
     input_dir = Path(str(input_dir_str))
 
     input_file = input_dir / f"places_place_{toi_name}.parquet"

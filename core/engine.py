@@ -1,4 +1,4 @@
-# VERSION ID: ENG27
+# VERSION ID: ENG28
 import duckdb
 import shutil
 from pathlib import Path
@@ -11,11 +11,11 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
     """
     conn = duckdb.connect(':memory:')
     
-    mode = str(config.get("engine.mode", "memory")).lower()
+    mode = str(config["engine.mode"]).lower()
     
     if mode == "disk":
-        base_temp_dir = Path(str(config.get("engine.temp_dir", "data/temp_spill")))
-        mem_limit = str(config.get("engine.max_memory", "16GB"))
+        base_temp_dir = Path(str(config["engine.temp_dir"]))
+        mem_limit = str(config["engine.max_memory"])
         
         # Isolation absolue : Chaque contexte (ou thread) reçoit son propre dossier de Swap
         # Cela évite les conflits d'E/S quand 12 threads déchargent sur le disque en même temps.
@@ -38,7 +38,7 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
 
 def clean_temp_spill(config: Dict[str, Any]) -> None:
     """Nettoie les dossiers de swap après une exécution réussie."""
-    if str(config.get("engine.mode", "memory")).lower() == "disk":
-        base_temp_dir = Path(str(config.get("engine.temp_dir", "data/temp_spill")))
+    if str(config["engine.mode"]).lower() == "disk":
+        base_temp_dir = Path(str(config["engine.temp_dir"]))
         if base_temp_dir.exists():
             shutil.rmtree(base_temp_dir, ignore_errors=True)

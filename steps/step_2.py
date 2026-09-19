@@ -29,19 +29,19 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
     return int(count)
 
 def run_step_2(config: Dict[str, Any], run_dir: Path) -> None:
-    if not config.get("step_2.enabled", False):
+    if not bool(config["step_2.enabled"]):
         logger.info("Step 2 (Semantic Filtering) is explicitly disabled. Skipping.")
         return
 
     logger.info("Starting Step 2: Spatial & Semantic Processing.")
 
-    toi_name = str(config.get("global.toi_name", "unknown"))
-    input_dir_str = config.get("step_2.input_dir")
+    toi_name = str(config["global.toi_name"])
+    input_dir_str = config["step_2.input_dir"]
     if not input_dir_str:
-        raise ValueError("Missing mandatory config key: 'step_2.input_dir'")
+        raise ValueError("[GLOBAL-ARC-25] step_2.input_dir cannot be strictly empty.")
     input_dir = Path(str(input_dir_str))
 
-    schemas_to_run = [s for s in OVERTURE_SCHEMAS if config.get(f"step_2.{s}", False)]
+    schemas_to_run = [s for s in OVERTURE_SCHEMAS if bool(config[f"step_2.{s}"])]
     if not schemas_to_run:
         logger.warning("Step 2 is enabled but no schemas are activated.")
         return
@@ -62,11 +62,11 @@ def run_step_2(config: Dict[str, Any], run_dir: Path) -> None:
                 logger.warning(f"Source file not found: {local_input_path}. Skipping.")
                 continue
                 
-            cat_filter = config.get(f"step_2.{schema}_categories", ["*"])
+            cat_filter = config[f"step_2.{schema}_categories"]
             if not isinstance(cat_filter, list):
                 cat_filter = ["*"]
                 
-            confidence = float(config.get("step_2.confidence", 0.70))
+            confidence = float(config["step_2.confidence"])
             
             source_expr = f"read_parquet('{local_input_path.as_posix()}')"
             output_table_name = f"out_filtered_{schema}"

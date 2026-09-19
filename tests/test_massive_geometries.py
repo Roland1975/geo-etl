@@ -4,6 +4,7 @@ import pytest
 from typing import List, Generator
 from core.logic_step_1 import Step1Processor
 from core.engine import get_duckdb_connection
+from tests.shared_contracts import get_mock_config
 
 def create_mock_massive_ocean(conn: duckdb.DuckDBPyConnection) -> str:
     table_name = "mock_massive_ocean"
@@ -33,7 +34,7 @@ class TestMassiveGeometriesResilience:
 
     @pytest.fixture
     def memory_db(self) -> Generator[duckdb.DuckDBPyConnection, None, None]:
-        conn = get_duckdb_connection({"engine.mode": "memory"}, context_id="test_massive")
+        conn = get_duckdb_connection(get_mock_config(), context_id="test_massive")
         yield conn
         conn.close()
 

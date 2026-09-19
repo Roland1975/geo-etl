@@ -11,16 +11,16 @@ from config.settings import OVERTURE_SCHEMAS
 logger = logging.getLogger(__name__)
 
 def run_step_0(config: Dict[str, Any], run_dir: Path) -> None:
-    if not config.get("step_0.enabled", False):
+    if not bool(config["step_0.enabled"]):
         logger.info("Step 0 (Download) is explicitly disabled. Skipping.")
         return
 
     logger.info("Starting Step 0: Overture Maps Raw Network Download.")
 
-    toi_name = str(config.get("global.toi_name", "unknown"))
-    toi = config.get("global.toi")
+    toi_name = str(config["global.toi_name"])
+    toi = config["global.toi"]
     if not toi or not isinstance(toi, list) or len(toi) != 4:
-        logger.error("Invalid or missing 'global.toi' bounding box in config.")
+        logger.error("[GLOBAL-ARC-25] Invalid or missing 'global.toi' bounding box in config.")
         sys.exit(1)
         
     min_lon, min_lat, max_lon, max_lat = toi
@@ -29,7 +29,7 @@ def run_step_0(config: Dict[str, Any], run_dir: Path) -> None:
     out_dir = run_dir / "step_0"
     out_dir.mkdir(parents=True, exist_ok=True)
     
-    schemas_to_run = [s for s in OVERTURE_SCHEMAS if config.get(f"step_0.{s}", False)]
+    schemas_to_run = [s for s in OVERTURE_SCHEMAS if bool(config[f"step_0.{s}"])]
     
     if not schemas_to_run:
         logger.warning("Step 0 is enabled but no schemas are activated in settings.ini.")

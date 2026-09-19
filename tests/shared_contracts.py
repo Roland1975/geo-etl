@@ -1,8 +1,16 @@
-# VERSION ID: TSC27
+# VERSION ID: TSC28
 import pytest
 import concurrent.futures
 import duckdb
 from typing import Any, List, Dict
+from config.settings import StrictConfig
+
+def get_mock_config() -> StrictConfig:
+    conf = StrictConfig()
+    conf["engine.mode"] = "memory"
+    conf["engine.temp_dir"] = "data/temp_spill"
+    conf["engine.max_memory"] = "4GB"
+    return conf
 
 class GeometryContractMixin:
     """
@@ -55,7 +63,7 @@ class MultithreadContractMixin:
         raise NotImplementedError()
 
     def test_multithread_isolation(self) -> None:
-        config = {"engine.mode": "memory"}
+        config = get_mock_config()
         tasks = self.get_multithread_tasks()
         
         with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:

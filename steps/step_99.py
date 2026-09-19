@@ -13,7 +13,7 @@ def run_step_99(config: Dict[str, Any], run_dir: Path) -> None:
     """
     [REG-QA-01] Executes automated Post-Run Quality Assurance (QA).
     """
-    if not config.get("step_99.enabled", False):
+    if not bool(config["step_99.enabled"]):
         logger.info("Step 99 (Post-Run QA) is explicitly disabled. Skipping.")
         return
 
@@ -27,11 +27,11 @@ def run_step_99(config: Dict[str, Any], run_dir: Path) -> None:
     conn = get_duckdb_connection(config, context_id=context_id)
     
     try:
-        if config.get("step_99.run_semantic_matrix", True):
+        if bool(config["step_99.run_semantic_matrix"]):
             logger.info("   🔍 Triggering Semantic Matrix Audit [TOOL-AUDIT-02, TOOL-AUDIT-03]...")
             run_semantic_matrix_audit(run_name, base_dir, conn)
             
-        if config.get("step_99.run_spatial_analytics", True):
+        if bool(config["step_99.run_spatial_analytics"]):
             logger.info("   🗺️  Triggering Spatial Analytics Audit [TOOL-AUDIT-05]...")
             run_spatial_analytics_audit(run_name, base_dir, conn)
             

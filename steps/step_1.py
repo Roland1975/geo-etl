@@ -29,29 +29,29 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
     return int(count)
 
 def run_step_1(config: Dict[str, Any], run_dir: Path) -> None:
-    if not config.get("step_1.enabled", False):
+    if not bool(config["step_1.enabled"]):
         logger.info("Step 1 (H3 Indexation) is explicitly disabled. Skipping.")
         return
 
     logger.info("Starting Step 1: Spatial Anchoring, H3 Polyfill & Master Table Generation.")
 
-    toi_name = str(config.get("global.toi_name", "unknown"))
-    toi_bbox = config.get("global.toi", [])
+    toi_name = str(config["global.toi_name"])
+    toi_bbox = config["global.toi"]
     if not isinstance(toi_bbox, list):
-        raise ValueError("global.toi must be a list of floats.")
+        raise ValueError("[GLOBAL-ARC-25] global.toi must be a list of floats.")
         
-    h3_resolutions = config.get("step_1.h3_resolutions", [8, 9, 10, 11])
+    h3_resolutions = config["step_1.h3_resolutions"]
     if not isinstance(h3_resolutions, list):
         h3_resolutions = [8, 9, 10]
         
-    segmentize_step_m = float(config.get("step_1.segmentize_step_m", 5.0))
+    segmentize_step_m = float(config["step_1.segmentize_step_m"])
     
-    input_dir_str = config.get("step_1.input_dir")
+    input_dir_str = config["step_1.input_dir"]
     if not input_dir_str:
-        raise ValueError("Missing mandatory config key: 'step_1.input_dir'")
+        raise ValueError("[GLOBAL-ARC-25] step_1.input_dir cannot be strictly empty.")
     input_dir = Path(str(input_dir_str))
 
-    schemas_to_run = [s for s in OVERTURE_SCHEMAS if config.get(f"step_1.{s}", False)]
+    schemas_to_run = [s for s in OVERTURE_SCHEMAS if bool(config[f"step_1.{s}"])]
     if not schemas_to_run:
         logger.warning("Step 1 is enabled but no schemas are activated in settings.ini.")
         return

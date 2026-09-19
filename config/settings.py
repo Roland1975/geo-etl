@@ -1,4 +1,4 @@
-# VERSION ID: CFG27
+# VERSION ID: CFG28
 import os
 import configparser
 import ast
@@ -14,9 +14,26 @@ OVERTURE_SCHEMAS = [
     "places_place", "transportation_connector", "transportation_segment"
 ]
 
-def load_config(ini_file_name: str = "settings.ini") -> Dict[str, Any]:
+class StrictConfig(dict):
     """
-    [GLOBAL-CFG-1] Dynamically loads the INI file and maps it to a flat dot-notation dictionary.
+    [GLOBAL-ARC-25] Strict Configuration Enforcement.
+    Overrides the default dict to forbid permissive .get() and enforce Fail Fast on missing keys.
+    """
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+
+    def __getitem__(self, key: str) -> Any:
+        try:
+            return super().__getitem__(key)
+        except KeyError:
+            raise KeyError(f"[GLOBAL-ARC-25] Strict Configuration Enforcement: Missing required configuration key '{key}' in settings.ini.")
+
+    def get(self, key: str, default: Any = None) -> Any:
+        raise AttributeError("[GLOBAL-ARC-25] Permissive .get() is strictly forbidden to prevent silent fallback values. Use direct dictionary access config['key'].")
+
+def load_config(ini_file_name: str = "settings.ini") -> StrictConfig:
+    """
+    [GLOBAL-CFG-1] Dynamically loads the INI file and maps it to a flat dot-notation StrictConfig dictionary.
     """
     config_path = Path(__file__).parent / ini_file_name
     
@@ -26,7 +43,7 @@ def load_config(ini_file_name: str = "settings.ini") -> Dict[str, Any]:
     parser = configparser.ConfigParser()
     parser.read(config_path, encoding='utf-8')
 
-    config_dict: Dict[str, Any] = {}
+    config_dict = StrictConfig()
 
     for section in parser.sections():
         for key, value in parser.items(section):

@@ -42,25 +42,26 @@ def _execute_clipping_and_export(config: Dict[str, Any], source_expr: str, schem
     return int(count)
 
 def run_step_3(config: Dict[str, Any], run_dir: Path) -> None:
-    if not config.get("step_3.enabled", False):
+    if not bool(config["step_3.enabled"]):
         logger.info("Step 3 (Spatial Clipping) is explicitly disabled. Skipping.")
         return
 
     logger.info("Starting Step 3: Spatial Clipping (1-N Cardinality Generation).")
     
-    toi_name = str(config.get("global.toi_name", "unknown"))
-    h3_resolutions = config.get("step_1.h3_resolutions", [8, 9, 10])
+    toi_name = str(config["global.toi_name"])
+    h3_resolutions = config["step_1.h3_resolutions"]
     if not isinstance(h3_resolutions, list):
         h3_resolutions = [8, 9, 10]
     
-    prune_area = float(config.get("step_3.prune_debris_area_m2", 1.0))
-    prune_length = float(config.get("step_3.prune_debris_length_m", 0.1))
+    prune_area = float(config["step_3.prune_debris_area_m2"])
+    prune_length = float(config["step_3.prune_debris_length_m"])
     
-    input_dir_str = config.get("step_3.input_dir")
-    if not input_dir_str: raise ValueError("step_3.input_dir must be configured.")
+    input_dir_str = config["step_3.input_dir"]
+    if not input_dir_str: 
+        raise ValueError("[GLOBAL-ARC-25] step_3.input_dir cannot be strictly empty.")
     input_dir = Path(str(input_dir_str))
 
-    schemas_to_run = [s for s in OVERTURE_SCHEMAS if config.get(f"step_2.{s}", False)]
+    schemas_to_run = [s for s in OVERTURE_SCHEMAS if bool(config[f"step_2.{s}"])]
     if not schemas_to_run: return
 
     step3_run_dir = run_dir / "step_3"
