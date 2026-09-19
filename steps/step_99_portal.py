@@ -1,4 +1,4 @@
-# VERSION ID: PO929
+# VERSION ID: PO930
 import os
 import datetime
 from pathlib import Path
@@ -37,10 +37,11 @@ def generate_qa_portal(run_name: str, base_dir: Path) -> None:
                 elif "step_1" in fname: title = "Step 1 (H3) Semantic Matrix"
                 elif "step_2" in fname: title = "Step 2 (Filtered) Semantic Matrix"
                 elif "compare" in fname: title = "Global Comparison Dashboard"
+                elif "exploration" in fname: title = "Data Exploration Results (SQL Snippets)"
                 
                 semantic_reports.append({
                     "title": title,
-                    "description": f"Audit matrix detailing metadata presence for {fname}.",
+                    "description": f"Audit matrix detailing metadata presence for {fname}." if "exploration" not in fname else "Exploratory SQL queries focusing on primary categories and road capacities.",
                     "filename": rel_path
                 })
             elif "spatial_audit_" in fname:

@@ -1,4 +1,4 @@
-# VERSION ID: MAN28
+# VERSION ID: MAN30
 import os
 import sys
 import shutil
@@ -114,7 +114,7 @@ def display_global_execution_plan(run_id: str, run_dir: Path) -> None:
     Displays strictly the global execution parameters upfront.
     """
     main_logger.info("==================================================")
-    main_logger.info(f"🚀 {COLOR_BOLD_YELLOW}STARTING GEO ETL PIPELINE (v0.28 Strict-Config){COLOR_RESET}")
+    main_logger.info(f"🚀 {COLOR_BOLD_YELLOW}STARTING GEO ETL PIPELINE (v0.30 Strict-Config){COLOR_RESET}")
     main_logger.info("==================================================")
     main_logger.info(f"Run ID: {COLOR_CYAN}{run_id}{COLOR_RESET}")
     main_logger.info(f"Environment frozen in: {COLOR_CYAN}{run_dir.as_posix()}{COLOR_RESET}")
@@ -160,6 +160,7 @@ def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: 
     elif step_id == "step_99":
         main_logger.info(f"       -> Semantic Matrix:  {COLOR_CYAN}{config['step_99.run_semantic_matrix']}{COLOR_RESET}")
         main_logger.info(f"       -> Spatial Analytics: {COLOR_CYAN}{config['step_99.run_spatial_analytics']}{COLOR_RESET}")
+        main_logger.info(f"       -> Exploration Queries: {COLOR_CYAN}{config['step_99.run_exploration_queries']}{COLOR_RESET}")
         schemas_found = True
     elif not schemas_found:
          main_logger.info(f"       -> {COLOR_RED}No schemas activated{COLOR_RESET}")

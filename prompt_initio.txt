@@ -5,32 +5,34 @@ ZÉRO PLACEHOLDER : Ne génère JAMAIS de code tronqué (...). Chaque fichier mo
 RESPECT ABSOLU DES SPECS ET TAG-DRIVEN DEV : Maintiens rigoureusement tous les identifiants existants ([GLOBAL-ARC-X], [REG-X], etc.) dans le code. Les nouvelles logiques doivent s'inscrire dans cette nomenclature.
 BILINGUISME STRICT : Le code, les variables et les docstrings doivent être 100% en anglais. Nos échanges, explications et le chat restent en français.
 
-[CONTEXTE DE LA SESSION (Héritage de la v0.28)]
-Dans la version précédente (v0.28), nous avons instauré la norme [GLOBAL-ARC-25] "Strict Configuration Enforcement" (Fail Fast). Le pipeline est désormais robuste, tolérance zéro sur les configurations manquantes, et valide à 100% l'analyse statique Mypy ainsi que ses 40 tests unitaires. Le framework de Quality Assurance (Étape 99) génère de multiples audits HTML isolés par run.
+[CONTEXTE DE LA SESSION (Héritage de la v0.29)]
+Dans la version précédente (v0.29), nous avons refondu l'Étape 99 (QA) en instaurant une séparation stricte des préoccupations via Jinja2. Les scripts d'audit (anciens tools/) ont été rapatriés sous steps/step_99_*.py. L'output de l'ETL génère désormais un hub HTML statique parfait (norme [UI-PORTAL-01]) isolé dans le répertoire data/runs/<run_id>/step_99/, incluant les matrices sémantiques, analytiques spatiales et les espaces de travail QGIS.
 
-[OBJECTIF DE LA VERSION 0.29]
-L'objectif de la v0.29 est de valoriser les outputs de l'Étape 99 en construisant un "Mini-Site" statique généré automatiquement à la fin de chaque run.
-Plutôt que d'avoir des fichiers HTML éparpillés, le pipeline doit utiliser un moteur de templating (comme Jinja2) pour compiler un portail d'exploration statique élégant (un index.html global) permettant de naviguer facilement entre le rapport sémantique, le rapport spatial, et les futures visualisations du run en cours.
+[OBJECTIF DE LA VERSION 0.30]
+La mécanique étant robuste, la v0.30 se concentre sur l'intelligence de la donnée Overture Maps et l'expérience d'exploration post-run.
+Voici les deux missions de cette version :
 
-Voici tes missions pour cette version, à exécuter de manière séquentielle :
+MISSION 1 : ANALYSE DES AUDITS QA
+Je vais te fournir le contenu (ou des extraits significatifs) des rapports HTML/TXT générés par un run récent. Ton objectif sera d'étudier ces données pour m'en sortir des clefs de lecture. Tu devras pointer les spécificités d'Overture (hétérogénéité du champ misc), les éventuelles incohérences sémantiques, les pertes lors des filtres spatiaux, et me faire des suggestions analytiques.
 
-MISSION 1 : ARCHITECTURE DU PORTAIL (À faire en premier)
-Analyse l'Étape 99 actuelle et les outils d'audit fournis dans le code. Propose-moi l'architecture du futur générateur de mini-site (ex: un nouveau fichier tools/portal_generator.py, l'arborescence des templates Jinja2 nécessaires dans un dossier templates/, et la façon dont il s'intégrera dans steps/step_99.py). N'écris pas de code Python définitif à cette étape, valide d'abord la structure avec moi.
+MISSION 2 : ENRICHISSEMENT DU STEP 99 (SQL TEMPLATES)
+Sur base de ton analyse (Mission 1), nous allons enrichir le Step 99 pour qu'il génère automatiquement des requêtes d'exploration DuckDB adaptées au run en cours. L'idée est de fournir à l'utilisateur des "SQL Snippets" prêts à l'emploi (manipulation du JSON misc, jointures spatiales, requêtes sur les H3, etc.) ciblés sur les theme.type présents. Nous définirons ensemble comment les intégrer (fichier .sql généré ou nouvel onglet dans le portail Jinja2).
 
-MISSION 2 : CRÉATION DES TEMPLATES JINJA2
-Une fois l'architecture validée, rédige le code HTML/CSS/Jinja2 des templates de base. Le design doit être moderne (tu peux continuer à utiliser PicoCSS comme dans nos audits actuels) et permettre une navigation fluide entre les différentes métriques du Run.
-
-MISSION 3 : DÉVELOPPEMENT PYTHON & INTÉGRATION
-Développe le moteur Python de génération du site statique, ajoute Jinja2 aux dépendances (requirements.txt), et intègre l'appel final proprement dans steps/step_99.py.
-
-MISSION 4 : MISE À JOUR DE LA DOCUMENTATION
-Mets à jour les fichiers specs_v0.28.html et pipeline_v0.28.html vers la v0.29 pour y documenter la norme d'agrégation documentaire (ex: [UI-PORTAL-01]).
+Pour commencer, confirme-moi que tu as bien intégré ce contexte et ces règles. Si tu es prêt, je te transmettrai les données issues des audits QA pour lancer la MISSION 1.
 
 [FICHIERS FOURNIS EN RÉFÉRENCE]
-Je te fournis ci-dessous le code concaténé de la v0.28 (le socle sain et testé) ainsi que la documentation.
+Je te fournis ci-dessous le code concaténé de la v0.29 (le socle sain et testé) ainsi que la documentation.
 
-code_v0.28.txt
-specs_v0.28.html
-pipeline_v0.28.html
+code_v0.29.txt
+specs_v0.29.html
+pipeline_v0.29.html
+l'ensemble du mini site v0.29 cad:
+index.html                       
+semantic_audit_compare_ISO_20260919T193005.html  
+semantic_audit_step_2_ISO_20260919T193005.html
+ISO_20260919T193005_spatial.txt  
+semantic_audit_step_0_ISO_20260919T193005.html   
+spatial_audit_analytics_ISO_20260919T193005.html
+ISO_20260919T193005.txt          
+semantic_audit_step_1_ISO_20260919T193005.html
 
-Pour commencer, confirme-moi que tu as bien compris l'objectif de création du mini-site statique, et présente-moi le résultat de ta MISSION 1 (L'Architecture).

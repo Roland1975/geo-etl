@@ -1,4 +1,6 @@
-# VERSION ID: S99QA
+# steps/step_99.py
+# VERSION ID: ST991
+
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -6,6 +8,7 @@ from core.engine import get_duckdb_connection
 
 from steps.step_99_semantic import run_semantic_matrix_audit
 from steps.step_99_spatial import run_spatial_analytics_audit
+from steps.step_99_exploration import run_exploration_audit
 from steps.step_99_portal import generate_qa_portal
 
 logger = logging.getLogger(__name__)
@@ -35,6 +38,10 @@ def run_step_99(config: Dict[str, Any], run_dir: Path) -> None:
         if bool(config["step_99.run_spatial_analytics"]):
             logger.info("   🗺️  Triggering Spatial Analytics Audit [TOOL-AUDIT-05]...")
             run_spatial_analytics_audit(run_name, base_dir, conn)
+            
+        if bool(config["step_99.run_exploration_queries"]):
+            logger.info("   🚀 Triggering Data Exploration Audit [TOOL-AUDIT-06]...")
+            run_exploration_audit(run_name, base_dir, conn)
             
         # [UI-PORTAL-01] Execute portal generator last to index all generated files
         logger.info("   🌐 Generating QA Hub Portal [UI-PORTAL-01]...")
