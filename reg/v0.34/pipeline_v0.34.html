@@ -6,7 +6,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>GEO ETL v0.34 - Data Contracts Workflow</title>
+    <title>GEO ETL v0.34 - Algorithmic Workflow & Specifications</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
     <style>
         body {
@@ -100,28 +100,28 @@
 
     <hgroup>
         <h1>GEO ETL Pipeline <span class="version-badge">v0.34</span></h1>
-        <p>Data Contracts Paradigm, Architectural Tollgates & QGIS Audit Architecture</p>
+        <p>Algorithmic Workflow, Data Contracts & UI Generation Logic</p>
     </hgroup>
 
     <!-- PRE-FLIGHT -->
     <section class="step-card" style="border-left: 4px solid var(--pico-primary);">
-        <h2 class="step-title">Pre-Flight: Static Type Auditing & Strict Configuration (Tollgate)</h2>
+        <h2 class="step-title">Pre-Flight: Static Auditing & Tollgates</h2>
         <ul class="level-1">
-            <li><span class="num-badge">0.</span> CI/CD Integration & Defense [GLOBAL-ARC-24].
+            <li><span class="num-badge">1.</span> CI/CD Integration & Defense.
                 <ul class="level-2">
-                    <li><span class="sub-badge">0.1</span> Before allocating runtime memory, the architecture enforces a
-                        strict Mypy Static Type Verification acting as an absolute Tollgate barrier.</li>
-                    <li><span class="sub-badge">0.2</span> Triggered systematically via <code>make test</code> before
-                        dynamically engaging Pytest Tag-Driven evaluation matrices mapped 1-to-1 with Data Contracts.
-                    </li>
+                    <li><span class="sub-badge">1.1</span> Enforce absolute Tollgate barrier via strict Mypy Static Type
+                        Verification before runtime memory allocation [GLOBAL-ARC-24].</li>
+                    <li><span class="sub-badge">1.2</span> Execute Pytest Tag-Driven matrix explicitly mapping tests
+                        1-to-1 with Data Contracts.</li>
                 </ul>
             </li>
-            <li><span class="num-badge">0.5</span> Strict Configuration Enforcement [GLOBAL-ARC-25].
+            <li><span class="num-badge">2.</span> Strict Configuration Parsing [GLOBAL-CFG-1].
                 <ul class="level-2">
-                    <li><span class="sub-badge">0.5.1</span> The ETL strictly rejects permissive
-                        <code>config.get("key", "default")</code> fallbacks, forcing explicit definitions in
-                        <code>settings.ini</code> to guarantee traceability.
-                    </li>
+                    <li><span class="sub-badge">2.1</span> Deny permissive <code>config.get("key", "default")</code>
+                        fallbacks. Throw Fail-Fast <code>KeyError</code> if values are missing in
+                        <code>settings.ini</code> to guarantee runtime traceability [GLOBAL-ARC-25].</li>
+                    <li><span class="sub-badge">2.2</span> Evaluate pipeline stages dynamically via strictly enforced
+                        <code>step_X.enabled</code> boolean flags [GLOBAL-CFG-2].</li>
                 </ul>
             </li>
         </ul>
@@ -129,13 +129,33 @@
 
     <!-- STEP 0 -->
     <section class="step-card">
-        <h2 class="step-title">Step 0: Raw Network Extraction & BBOX Clipping</h2>
+        <h2 class="step-title">Step 0: Raw Network Extraction</h2>
         <ul class="level-1">
-            <li><span class="num-badge">1.</span> Overture Remote Extraction [REG-DL-01].
+            <li><span class="num-badge">1.</span> Evaluate Activation & Scope.
                 <ul class="level-2">
-                    <li><span class="sub-badge">1.1</span> Target INI Overture Schemas dynamically and execute system
-                        subprocess calling the <code>overturemaps</code> CLI restricting the bounding box footprint.
-                    </li>
+                    <li><span class="sub-badge">1.1</span> Verify <code>step_0.enabled</code> boolean flag.</li>
+                    <li><span class="sub-badge">1.2</span> Extract the <code>global.toi</code> coordinate array
+                        <code>[min_lon, min_lat, max_lon, max_lat]</code> acting as the global geographical boundary
+                        [GLOBAL-DEF-TOI].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">2.</span> Remote Subprocess Execution.
+                <ul class="level-2">
+                    <li><span class="sub-badge">2.1</span> Loop through activated <code>step_0.theme_type</code> schemas
+                        [REG-DL-01].</li>
+                    <li><span class="sub-badge">2.2</span> Inject exact bounding box into system subprocess calling the
+                        <code>overturemaps</code> CLI to physically restrict cloud egress payload.</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">3.</span> Data Contract (Extraction Schema).
+                <ul class="level-2">
+                    <li><span class="sub-badge">3.1</span> <strong>Input CRS:</strong> N/A (Cloud).</li>
+                    <li><span class="sub-badge">3.2</span> <strong>Output CRS:</strong> OGC:CRS84 (Strict WGS84 enforced
+                        natively by Overture).</li>
+                    <li><span class="sub-badge">3.3</span> <strong>Cardinality:</strong> 1-1 (One row per geographical
+                        entity).</li>
+                    <li><span class="sub-badge">3.4</span> <strong>GeoParquet Format:</strong> Native nested schema
+                        carrying the raw <code>bbox</code> and deeply nested JSON components.</li>
                 </ul>
             </li>
         </ul>
@@ -145,36 +165,71 @@
     <section class="step-card">
         <h2 class="step-title">Step 1: Spatial Anchoring & Master Densification</h2>
         <ul class="level-1">
-            <li><span class="num-badge">1.</span> Concurrent Architecture & Anti-OOM Resource Confinement
-                [GLOBAL-ARC-23].
+            <li><span class="num-badge">1.</span> Launch Concurrent Architecture.
                 <ul class="level-2">
-                    <li><span class="sub-badge">1.1</span> Isolate DuckDB connections explicitly per thread
+                    <li><span class="sub-badge">1.1</span> Resolve routing inputs directing logic either towards Step 0
+                        outputs or fallback offline directories [REG-GEN-SRC-01].</li>
+                    <li><span class="sub-badge">1.2</span> Isolate DuckDB connections explicitly per thread
                         (<code>context_id</code>) to prevent catalog collisions [GLOBAL-ARC-11].</li>
-                    <li><span class="sub-badge">1.2</span> Enforce <code>PRAGMA threads=1</code> globally to prevent
-                        explosive internal multipliers.</li>
+                    <li><span class="sub-badge">1.3</span> Enforce <code>PRAGMA threads=1</code> natively to confine RAM
+                        footprints and stop explosive multi-threading [GLOBAL-ARC-23].</li>
                 </ul>
             </li>
-            <li><span class="num-badge">2.</span> Execute geometric contracts and topological degradation checks.
+            <li><span class="num-badge">2.</span> Execute Geometric Pruning & Reprojection.
                 <ul class="level-2">
-                    <li><span class="sub-badge">2.1</span> <strong>Strict Massive Geometry Pre-Clipping:</strong>
-                        Execute physical intersection before any H3 densification.</li>
-                    <li><span class="sub-badge">2.2</span> <strong>Geometric Degradation Resilience
-                            [GLOBAL-ARC-22]:</strong> Enforce dimension filtering post-clipping to safely discard 1D
-                        edge artifacts created from Polygon intersections.</li>
-                    <li><span class="sub-badge">2.3</span> <strong>EPSG:3812 MULTI* Contract [GLOBAL-ARC-10]:</strong>
-                        Transform surviving clipped vectors natively applying Lambert 2008 without PROJ axis inversions,
-                        strictly casting to MULTI*.</li>
+                    <li><span class="sub-badge">2.1</span> <strong>Pre-Filtering:</strong> Filter out-of-bounds rows
+                        comparing root <code>bbox</code> columns directly to the TOI [REG-GEN-GEO-01].</li>
+                    <li><span class="sub-badge">2.2</span> <strong>Physical Pre-Clipping:</strong> Perform
+                        <code>ST_Intersection</code> strictly BEFORE H3 indexation.</li>
+                    <li><span class="sub-badge">2.3</span> <strong>Degradation Resilience:</strong> Purge 1D edge
+                        artifacts post-intersection by asserting strict topological dimension bounds via
+                        <code>ST_GeometryType</code> [GLOBAL-ARC-22].</li>
+                    <li><span class="sub-badge">2.4</span> <strong>Reprojection:</strong> Natively transform vectors via
+                        <code>ST_Transform</code> safely without PROJ axis inversions. Explicitly cast results wrapped
+                        in <code>ST_Multi</code> [GLOBAL-ARC-10].</li>
                 </ul>
             </li>
-            <li><span class="num-badge">3.</span> Parametric QGIS UI Generation [UI-QGIS-07, 08, 09].
+            <li><span class="num-badge">3.</span> H3 Polyfill & Stringification.
                 <ul class="level-2">
-                    <li><span class="sub-badge">3.1</span> Spawns decentralized <code>.qgs</code> workspaces iterating
-                        over H3 cells with K-Ring 2 fragmentation [UI-QGIS-07].</li>
-                    <li><span class="sub-badge">3.2</span> Routes scale generations via Greedy Set Cover mathematically
-                        eliminating redundant files into <code>/details/</code>, <code>/overview/</code>, and
-                        <code>/toi/</code> [UI-QGIS-08].</li>
-                    <li><span class="sub-badge">3.3</span> Injects EPSG:3857 OpenStreetMap Base Layers and dynamic
-                        white-buffered H3 labeling [UI-QGIS-09].</li>
+                    <li><span class="sub-badge">3.1</span> Consolidate varying JSON attributes into the flat
+                        <code>misc</code> struct.</li>
+                    <li><span class="sub-badge">3.2</span> Densify linear geometries segmenting nodes every
+                        <code>segmentize_step_m</code> [REG-H3-POLY-02].</li>
+                    <li><span class="sub-badge">3.3</span> Compute <code>h3_resX</code> arrays utilizing dynamically
+                        mapped hierarchical bounds [REG-H3-RES-01], immediately duplicating them into
+                        <code>h3_resX_str</code> to bypass GDAL Array limitations inside OGR filters [UI-QGIS-06].</li>
+                    <li><span class="sub-badge">3.4</span> Stringify the misc struct into <code>qgis_misc_str</code> to
+                        bypass GDAL struct limitations.</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">4.</span> Parametric QGIS Generation (Set Cover).
+                <ul class="level-2">
+                    <li><span class="sub-badge">4.1</span> Spawn temporary <code>h3_grid_res10.parquet</code> containing
+                        hex geometry mapped to VARCHAR indices (circumventing QGIS BIGINT crashes) [UI-QGIS-05].</li>
+                    <li><span class="sub-badge">4.2</span> Calculate <strong>Greedy Set Cover</strong> mathematically
+                        routing scale logic to eliminate redundant files by dropping overlapped K-Ring neighbors
+                        [UI-QGIS-08].</li>
+                    <li><span class="sub-badge">4.3</span> Assemble 3-Axis Audit trees (Spatial, Schema, Semantic)
+                        [UI-QGIS-07], injecting dynamic EPSG:3857 OSM Base maps and white-buffered labeling
+                        [UI-QGIS-09].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">5.</span> Data Contract (Master Schema).
+                <ul class="level-2">
+                    <li><span class="sub-badge">5.1</span> <strong>Input CRS:</strong> OGC:CRS84 (WGS84).</li>
+                    <li><span class="sub-badge">5.2</span> <strong>Output CRS:</strong> EPSG:3812 (Lambert 2008).</li>
+                    <li><span class="sub-badge">5.3</span> <strong>Cardinality:</strong> 1-1 (Master data layout).</li>
+                    <li><span class="sub-badge">5.4</span> <strong>GeoParquet Contract [REG-H3-SCH-01]:</strong>
+                        <div class="schema-block">
+                            id : VARCHAR<br>
+                            geometry : GEOMETRY (EPSG:3812 MULTI*)<br>
+                            theme / type : VARCHAR<br>
+                            misc : STRUCT (Nested payload)<br>
+                            qgis_misc_str : VARCHAR (Stringified JSON payload)<br>
+                            h3_resX : BIGINT[] (Native Spatial Index Arrays)<br>
+                            h3_resX_str : VARCHAR (Stringified Arrays for OGR)
+                        </div>
+                    </li>
                 </ul>
             </li>
         </ul>
@@ -184,21 +239,34 @@
     <section class="step-card">
         <h2 class="step-title">Step 2: Semantic Pruning & Quality Filtering</h2>
         <ul class="level-1">
-            <li><span class="num-badge">1.</span> Execute semantic & quality pruning.
+            <li><span class="num-badge">1.</span> Safe Introspection & Filtering.
                 <ul class="level-2">
-                    <li><span class="sub-badge">1.1</span> Prune entities possessing unauthorized semantic categories
-                        based on the actively probed <code>misc</code> path [REG-FLT-SEM-01], utilizing Safe Semantic
-                        Introspection <code>try...except</code> bypassing [GLOBAL-ARC-15].</li>
-                    <li><span class="sub-badge">1.2</span> Eliminate entities dropping strictly below the
-                        <code>step_2.confidence</code> threshold [REG-PLC-QUAL-01].
-                    </li>
+                    <li><span class="sub-badge">1.1</span> Probe strict structural paths (e.g.
+                        <code>misc['categories']['primary']</code>) wrapping the SQL evaluation in a
+                        <code>try...except</code> block handling <code>BinderException</code> to dynamically inject
+                        <code>WHERE 1=0</code> bypasses [GLOBAL-ARC-15].</li>
+                    <li><span class="sub-badge">1.2</span> Execute INI Dictionary filtering dropping unauthorized
+                        entities [REG-FLT-SEM-01].</li>
+                    <li><span class="sub-badge">1.3</span> Reject entities strictly dropping below the
+                        <code>step_2.confidence</code> value [REG-PLC-QUAL-01].</li>
+                    <li><span class="sub-badge">1.4</span> Append geometric metrics (e.g. Area > 20 m²) for buildings
+                        [REG-FLT-GEO-01].</li>
                 </ul>
             </li>
-            <li><span class="num-badge">2.</span> Parametric QGIS UI Generation [UI-QGIS-07, 08, 09].
+            <li><span class="num-badge">2.</span> Parametric QGIS Generation (Filtered).
                 <ul class="level-2">
-                    <li><span class="sub-badge">2.1</span> Reproduces the 3-scale Set Cover architecture specifically
-                        reflecting the filtered master datasets, maintaining strict node collapsing via UX Anti-Crash
-                        [UI-QGIS-04].</li>
+                    <li><span class="sub-badge">2.1</span> Replicate Set Cover routing generation natively matched
+                        against the filtered Master outputs [UI-QGIS-08].</li>
+                    <li><span class="sub-badge">2.2</span> Enforce strict UX Anti-Crash state mapping
+                        <code>checked="Qt::Unchecked"</code> globally [UI-QGIS-04].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">3.</span> Data Contract (Filtered Schema).
+                <ul class="level-2">
+                    <li><span class="sub-badge">3.1</span> <strong>Input/Output CRS:</strong> EPSG:3812 (Lambert 2008).
+                    </li>
+                    <li><span class="sub-badge">3.2</span> <strong>Cardinality:</strong> 1-1 (Strictly equivalent to
+                        Step 1 schema structure, reduced volumetry).</li>
                 </ul>
             </li>
         </ul>
@@ -206,22 +274,43 @@
 
     <!-- STEP 3 -->
     <section class="step-card">
-        <h2 class="step-title">Step 3: Spatial Unnesting & Fragment Intersection</h2>
+        <h2 class="step-title">Step 3: Spatial Clipping (1-N Fragmentation)</h2>
         <ul class="level-1">
-            <li><span class="num-badge">1.</span> Execute unnesting, clipping & topological purging.
+            <li><span class="num-badge">1.</span> Hydration & Array Unnesting.
                 <ul class="level-2">
-                    <li><span class="sub-badge">1.1</span> Explode target <code>h3_resX</code> arrays natively via SQL
-                        <code>unnest()</code> transitioning to 1-N cardinality.
+                    <li><span class="sub-badge">1.1</span> Introspect geometries casting <code>ST_GeomFromWKB()</code>
+                        dynamically if BLOB compression is detected [GLOBAL-ARC-13].</li>
+                    <li><span class="sub-badge">1.2</span> Explode spatial targets via <code>unnest(h3_resX)</code>
+                        shifting the pipeline into 1-N cardinality.</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">2.</span> Micro-Debris Pruning.
+                <ul class="level-2">
+                    <li><span class="sub-badge">2.1</span> Extract Hexagon boundaries applying <code>ST_Transform</code>
+                        via UDF.</li>
+                    <li><span class="sub-badge">2.2</span> Process topological shatter (<code>ST_Intersection</code>).
                     </li>
-                    <li><span class="sub-badge">1.2</span> <strong>Micro-Debris Pruning [REG-GEO-PRN-01]:</strong>
-                        Actively purge topological slivers resulting from hex boundaries by dynamically casting
-                        <code>ST_GeometryType(geom)::VARCHAR ILIKE</code> and dropping polygons &lt; 1.0 m2 or lines
-                        &lt; 0.1
-                        m.
+                    <li><span class="sub-badge">2.3</span> Prune boundary artifacts utilizing
+                        <code>ST_GeometryType::VARCHAR ILIKE</code> dynamically stripping out polygons &lt; 1 m² or
+                        lines &lt; 0.1 m while safely bypassing points [REG-GEO-PRN-01].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">3.</span> Data Contract (Clipped Schema).
+                <ul class="level-2">
+                    <li><span class="sub-badge">3.1</span> <strong>Input/Output CRS:</strong> EPSG:3812 (Lambert 2008).
                     </li>
-                    <li><span class="sub-badge">1.3</span> <strong>Empty State Resilience [GLOBAL-ARC-14]:</strong>
-                        Ensure 0-row outputs maintain structural schema without throwing SQL binder exceptions if
-                        pruning destroys all rows.</li>
+                    <li><span class="sub-badge">3.2</span> <strong>Cardinality:</strong> 1-N (One origin row spawns N
+                        fragmented rows).</li>
+                    <li><span class="sub-badge">3.3</span> <strong>GeoParquet Contract [REG-H3-SCH-02]:</strong>
+                        <div class="schema-block">
+                            h3_index : BIGINT (The isolated unnested H3 cell)<br>
+                            id : VARCHAR (Original POI/Entity ID)<br>
+                            clipped_geom : GEOMETRY (EPSG:3812 MULTI*)
+                        </div>
+                    </li>
+                    <li><span class="sub-badge">3.4</span> <strong>Performance Strip:</strong> The entire
+                        <code>misc</code> JSON payload is inherently purged to minimize the RAM cost of spatial
+                        geometric fragmentation.</li>
                 </ul>
             </li>
         </ul>
@@ -231,23 +320,49 @@
     <section class="step-card">
         <h2 class="step-title">Step 4: Valhalla Routing (Isochrones)</h2>
         <ul class="level-1">
-            <li><span class="num-badge">1.</span> PyArrow Batch Target Configurations & Routing Execution.
+            <li><span class="num-badge">1.</span> Network UDF & Error Bounds.
                 <ul class="level-2">
-                    <li><span class="sub-badge">1.1</span> Execute Python PyArrow batch UDFs sending HTTP POST requests
-                        to Valhalla [GLOBAL-ARC-20, GLOBAL-ARC-21].</li>
-                    <li><span class="sub-badge">1.2</span> <strong>Strict Error Bubbling [GLOBAL-ARC-27]:</strong> Any
-                        Valhalla API timeout, network drop, or malformed GeoJSON strictly raises a fatal exception
-                        (Fail-Fast), halting the ETL to prevent silent data corruption.</li>
+                    <li><span class="sub-badge">1.1</span> Register <code>valhalla_isochrone_geojson_udf</code> mapping
+                        PyArrow batches (<code>type="arrow"</code>) to strictly isolate Python GC saturation
+                        [GLOBAL-ARC-20].</li>
+                    <li><span class="sub-badge">1.2</span> Enforce strict Exception Bubbling (Fail-Fast). Network drops
+                        actively abort the ETL run rather than silently yielding NULL values [GLOBAL-ARC-27].</li>
+                    <li><span class="sub-badge">1.3</span> Mount internal tile sets referencing custom Valhalla PBF
+                        builds [REG-VAL-01].</li>
                 </ul>
             </li>
-            <li><span class="num-badge">2.</span> Generate Distributed QGIS Workspaces.
+            <li><span class="num-badge">2.</span> Isochrone Reprojection.
                 <ul class="level-2">
-                    <li><span class="sub-badge">2.1</span> Aggregate output tables querying the native
-                        <code>h3_res8</code> column [UI-QGIS-01].
+                    <li><span class="sub-badge">2.1</span> Calculate dynamic smoothing (<code>denoise</code> /
+                        <code>generalize</code>) according to Transport Mode & Contour bounds [REG-VAL-03].</li>
+                    <li><span class="sub-badge">2.2</span> Reproject resulting GeoJSON multipolygons immediately from
+                        WGS84 back into EPSG:3812 enforcing the geometric contract [REG-VAL-02].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">3.</span> QGIS Multiplexing.
+                <ul class="level-2">
+                    <li><span class="sub-badge">3.1</span> Generate explicit QGS shells clustering routing results using
+                        the macro <code>h3_res8</code> dimension [UI-QGIS-01].</li>
+                    <li><span class="sub-badge">3.2</span> Multiplex physical files via complex
+                        <code>subsetString</code> clauses targeting directly <code>"id" = 'POI' AND "contour" = X</code>
+                        [UI-QGIS-03].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">4.</span> Data Contract (Routing Schema).
+                <ul class="level-2">
+                    <li><span class="sub-badge">4.1</span> <strong>Origin CRS:</strong> OGC:CRS84 (Dynamic WGS84
+                        generation in PyArrow).</li>
+                    <li><span class="sub-badge">4.2</span> <strong>Output CRS:</strong> EPSG:3812 (Lambert 2008).</li>
+                    <li><span class="sub-badge">4.3</span> <strong>Cardinality:</strong> 1-N (One origin point spawns
+                        multiple temporal polygons).</li>
+                    <li><span class="sub-badge">4.4</span> <strong>GeoParquet Contract:</strong>
+                        <div class="schema-block">
+                            id : VARCHAR (Routing origin ID)<br>
+                            costing : VARCHAR ('auto', 'bicycle', 'pedestrian')<br>
+                            contour : INTEGER (Threshold in minutes)<br>
+                            isochrone_geom : GEOMETRY (EPSG:3812 MULTIPOLYGON)
+                        </div>
                     </li>
-                    <li><span class="sub-badge">2.2</span> Multiplex temporal contours mapping one physical layer per
-                        mode utilizing an OGR <code>subsetString</code> [UI-QGIS-03], ensuring all layers default to
-                        unchecked (Qt::Unchecked) [UI-QGIS-04].</li>
                 </ul>
             </li>
         </ul>
@@ -255,26 +370,34 @@
 
     <!-- STEP 99: POST-RUN AUDITING (QA) -->
     <section class="step-card">
-        <h2 class="step-title">Step 99: Automated Post-Run Quality Assurance</h2>
+        <h2 class="step-title">Step 99: Quality Assurance & Portal</h2>
         <ul class="level-1">
-            <li><span class="num-badge">1.</span> <strong>Orchestration (step_99.py)</strong>
+            <li><span class="num-badge">1.</span> In-Memory Orchestration.
                 <ul class="level-2">
-                    <li><span class="sub-badge">1.1</span> Initiates a dedicated In-Memory DuckDB instance to prevent
-                        catalog collisions during heavy GeoParquet scanning. SQL Audits are backed by generated mock
-                        Parquet tables [GLOBAL-ARC-28] to prevent blind SQL testing.</li>
+                    <li><span class="sub-badge">1.1</span> Trigger orchestrator execution reading granular QA toggles
+                        natively from the configuration dictionary [REG-QA-01].</li>
+                    <li><span class="sub-badge">1.2</span> Spawn a dedicated DuckDB <code>:memory:</code> instance
+                        decoupled from the pipeline write streams.</li>
+                    <li><span class="sub-badge">1.3</span> Bypass Blind Mocks executing raw SQL against physical
+                        temporary files [GLOBAL-ARC-28].</li>
                 </ul>
             </li>
-            <li><span class="num-badge">2.</span> <strong>Semantic & Volumetric Audit</strong> [TOOL-AUDIT-02]
+            <li><span class="num-badge">2.</span> Analytical Executions.
                 <ul class="level-2">
-                    <li><span class="sub-badge">2.1</span> Generates isolated HTML matrices mapping Presence %,
-                        Cardinality, and Value Distributions, rendered dynamically via <strong>Jinja2
-                            templating</strong>.</li>
+                    <li><span class="sub-badge">2.1</span> <strong>Semantic Matrices:</strong> Calculate JSON presence
+                        ratios and categorical distributions via Jinja2 extraction [TOOL-AUDIT-02].</li>
+                    <li><span class="sub-badge">2.2</span> <strong>Spatial Audits:</strong> Compute physical Explosion
+                        Factors (Fragmentation rates) and locate dense H3 hotspots [TOOL-AUDIT-05].</li>
+                    <li><span class="sub-badge">2.3</span> <strong>Data Exploration:</strong> Execute dynamic SQL
+                        targeting <code>places</code> and <code>transportation</code> to extract business directories
+                        and network speeds [TOOL-AUDIT-06].</li>
                 </ul>
             </li>
-            <li><span class="num-badge">3.</span> <strong>Spatial Analytics Audit</strong> [TOOL-AUDIT-05]
+            <li><span class="num-badge">3.</span> Portal Assembly.
                 <ul class="level-2">
-                    <li><span class="sub-badge">3.1</span> Computes Fragmentation Metrics (Explosion Factor), H3
-                        Hotspots, and Isochrone yield via a <strong>Jinja2 template</strong>.</li>
+                    <li><span class="sub-badge">3.1</span> Generate the central <code>index.html</code> PicoCSS
+                        dashboard routing links dynamically towards all HTML matrices, SQL snippets, and mapped QGIS
+                        Workspaces [UI-PORTAL-01].</li>
                 </ul>
             </li>
         </ul>

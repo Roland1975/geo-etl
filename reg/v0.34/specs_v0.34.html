@@ -263,10 +263,46 @@
                     <button class="tax-btn" onclick="applyCustomFilter('id', 'GLOBAL-CFG')">GLOBAL-CFG</button>
                     <span class="tax-desc">Configuration parsing and parameter evaluation.</span>
                 </div>
+                <div class="tax-group tax-indent-1">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'GLOBAL-DEF')">GLOBAL-DEF</button>
+                    <span class="tax-desc">Global architectural definitions and boundaries.</span>
+                </div>
 
                 <div class="tax-group" style="margin-top: 1rem;">
                     <button class="tax-btn" onclick="applyCustomFilter('id', 'REG-')">REG</button>
                     <span class="tax-desc">Core Business & Geoprocessing Rules.</span>
+                </div>
+                <div class="tax-group tax-indent-1">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'REG-DL')">REG-DL</button>
+                    <span class="tax-desc">Overture remote schema targetting rules.</span>
+                </div>
+                <div class="tax-group tax-indent-1">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'REG-GEN')">REG-GEN</button>
+                    <span class="tax-desc">General pre-processing routines & routing.</span>
+                </div>
+                <div class="tax-group tax-indent-1">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'REG-H3')">REG-H3</button>
+                    <span class="tax-desc">H3 Spatial Indexing integration & Schemas.</span>
+                </div>
+                <div class="tax-group tax-indent-1">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'REG-GEO')">REG-GEO</button>
+                    <span class="tax-desc">Detailed spatial and topological transformations.</span>
+                </div>
+                <div class="tax-group tax-indent-1">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'REG-FLT')">REG-FLT</button>
+                    <span class="tax-desc">Attribute and physical filtering.</span>
+                </div>
+                <div class="tax-group tax-indent-1">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'REG-PLC-QUAL')">REG-PLC-QUAL</button>
+                    <span class="tax-desc">Places Quality thresholds (Confidence scoring).</span>
+                </div>
+                <div class="tax-group tax-indent-1">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'REG-VAL')">REG-VAL</button>
+                    <span class="tax-desc">Valhalla routing and smoothing execution.</span>
+                </div>
+                <div class="tax-group tax-indent-1">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'REG-QA')">REG-QA</button>
+                    <span class="tax-desc">Automated Quality Assurance execution logic.</span>
                 </div>
             </article>
 
@@ -321,6 +357,348 @@
                 </tr>
             </thead>
             <tbody>
+                <!-- GLOBAL ARC & CFG -->
+                <tr data-id="GLOBAL-ARC-1">
+                    <td><span class="badge-reg">GLOBAL-ARC-1</span></td>
+                    <td><span class="perimeter-tag">GLOBAL</span></td>
+                    <td><strong>Dual-Engine Architecture:</strong> Uses dynamic toggling between execution modes. Memory
+                        Mode (speed) vs Disk Mode (Out-of-Core scaling).</td>
+                    <td><code>get_duckdb_connection()</code></td>
+                    <td><span class="badge-tc-na">N/A</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-2">
+                    <td><span class="badge-reg">GLOBAL-ARC-2</span></td>
+                    <td><span class="perimeter-tag">GLOBAL</span></td>
+                    <td><strong>Clean Architecture:</strong> Strict separation of concerns. I/O handled in
+                        <code>steps/</code>. SQL logic encapsulated within <code>core/</code>.
+                    </td>
+                    <td><code>StepXProcessor</code></td>
+                    <td><span class="badge-tc-na">N/A</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-4">
+                    <td><span class="badge-reg">GLOBAL-ARC-4</span></td>
+                    <td><span class="perimeter-tag">GLOBAL</span></td>
+                    <td><strong>Logging & Traceability:</strong> Custom colored console formatting. Freezes
+                        configuration (settings.ini/py) at runtime to guarantee reproducibility.</td>
+                    <td><code>freeze_run_artifacts()</code></td>
+                    <td><span class="badge-tc-na">N/A</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-10">
+                    <td><span class="badge-reg">GLOBAL-ARC-10</span></td>
+                    <td><span class="perimeter-tag">STEP 1</span> <span class="perimeter-tag">STEP 2</span> <span
+                            class="perimeter-tag">STEP 3</span> <span class="perimeter-tag">STEP 4</span></td>
+                    <td><strong>Geometric Data Contract:</strong> Enforces Lambert 2008 (EPSG:3812). Banning EPSG:4326
+                        in favor of OGC:CRS84 (Lon/Lat). Forces strict MULTI* geometry types. Drops 3D dimensions (Z/M).
+                        Explicit tolerance for mixed GEOMETRY schemas.</td>
+                    <td><code>enforce_strict_multipart_geometry()</code></td>
+                    <td><span class="badge-tc">test_GLOBAL_ARC_10_geometry.py</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-11">
+                    <td><span class="badge-reg">GLOBAL-ARC-11</span></td>
+                    <td><span class="perimeter-tag">STEP 1</span> <span class="perimeter-tag">STEP 2</span> <span
+                            class="perimeter-tag">STEP 4</span></td>
+                    <td><strong>Multithread Isolation:</strong> Concurrent Threads MUST instantiate isolated DuckDB
+                        connections via the factory to prevent I/O and Catalog collisions.</td>
+                    <td><code>get_duckdb_connection(context_id)</code></td>
+                    <td><span class="badge-tc">test_GLOBAL_ARC_11_isolation.py</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-12">
+                    <td><span class="badge-reg">GLOBAL-ARC-12</span></td>
+                    <td><span class="perimeter-tag">GLOBAL</span></td>
+                    <td><strong>Dynamic Feature Processing:</strong> Data-Driven Python engine. Eliminates hardcoded
+                        methods per theme, supporting all 15 Overture schemas via <code>OVERTURE_SCHEMAS</code>.</td>
+                    <td><code>process_feature()</code></td>
+                    <td><span class="badge-tc-na">N/A</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-13">
+                    <td><span class="badge-reg">GLOBAL-ARC-13</span></td>
+                    <td><span class="perimeter-tag">STEP 3</span> <span class="perimeter-tag">STEP 4</span></td>
+                    <td><strong>Dynamic Spatial Hydration:</strong> Uses Python introspection
+                        (<code>DESCRIBE SELECT</code>) prior to execution to dynamically inject
+                        <code>ST_GeomFromWKB()</code> casting only when binary BLOB types are detected in GeoParquet
+                        files.
+                    </td>
+                    <td><code>DESCRIBE SELECT</code></td>
+                    <td><span class="badge-tc">test_GLOBAL_ARC_14_empty_states.py</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-14">
+                    <td><span class="badge-reg">GLOBAL-ARC-14</span></td>
+                    <td><span class="perimeter-tag">STEP 3</span> <span class="perimeter-tag">STEP 4</span></td>
+                    <td><strong>Empty State Resilience:</strong> Pipeline guarantees execution for emptied layers,
+                        safely bypassing execution while strictly outputting a 0-row GeoParquet respecting the Data
+                        Contract Schema.</td>
+                    <td><code>CREATE TABLE ... AS</code></td>
+                    <td><span class="badge-tc">test_GLOBAL_ARC_14_empty_states.py</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-15">
+                    <td><span class="badge-reg">GLOBAL-ARC-15</span></td>
+                    <td><span class="perimeter-tag">STEP 2</span> <span class="perimeter-tag">QA 99</span></td>
+                    <td><strong>Safe Semantic Introspection:</strong> Probes sparse <code>misc</code> Struct keys using
+                        a <code>try...except duckdb.BinderException</code> block. Injects safe bypasses
+                        (<code>WHERE 1=0</code>) to prevent Binder crashes.</td>
+                    <td><code>try...except BinderException</code></td>
+                    <td><span class="badge-tc">test_REG_FLT_SEM_01_semantic.py</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-16">
+                    <td><span class="badge-reg">GLOBAL-ARC-16</span></td>
+                    <td><span class="perimeter-tag">STEP 4</span></td>
+                    <td><strong>UDF Optimizer Leak Prevention:</strong> Network-bound UDFs must be registered with
+                        <code>side_effects=True</code> to prevent DuckDB SQL optimizer from evaluating UDFs multiple
+                        times, and <code>null_handling="special"</code>.
+                    </td>
+                    <td><code>side_effects=True</code></td>
+                    <td><span class="badge-tc">test_REG_VAL_02_reprojection.py</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-17">
+                    <td><span class="badge-reg">GLOBAL-ARC-17</span></td>
+                    <td><span class="perimeter-tag">GLOBAL</span></td>
+                    <td><strong>Tag-Driven Testing:</strong> All unit tests strictly prefix their error messages with
+                        the specific <code>[REG-X]</code> or <code>[GLOBAL-ARC-X]</code> identifier. Tests must be
+                        mapped 1-to-1 to rules.</td>
+                    <td><code>assert X == Y, "[REG-...] ..."</code></td>
+                    <td><span class="badge-tc-na">N/A</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-18">
+                    <td><span class="badge-reg">GLOBAL-ARC-18</span></td>
+                    <td><span class="perimeter-tag">STEP 1</span> <span class="perimeter-tag">STEP 4</span></td>
+                    <td><strong>Memory Tracking:</strong> Captures Peak Memory (RSS footprint in MB) natively during
+                        intensive processing stages via <code>psutil.Process()</code> to prevent Out-Of-Memory
+                        exceptions.</td>
+                    <td><code>psutil.Process()</code></td>
+                    <td><span class="badge-tc-na">N/A</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-19">
+                    <td><span class="badge-reg">GLOBAL-ARC-19</span></td>
+                    <td><span class="perimeter-tag">STEP 4</span></td>
+                    <td><strong>Progress Tracking:</strong> Implements a thread-safe incrementer
+                        (<code>threading.Lock</code>) mapped directly inside SQL iterations to emit real-time logging
+                        progression.</td>
+                    <td><code>self.lock</code></td>
+                    <td><span class="badge-tc-na">N/A</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-20">
+                    <td><span class="badge-reg">GLOBAL-ARC-20</span></td>
+                    <td><span class="perimeter-tag">STEP 4</span></td>
+                    <td><strong>Vectorized Data Integration:</strong> High-volume UDFs must process data in blocks using
+                        PyArrow arrays (<code>type="arrow"</code>) to prevent Python GC saturation.</td>
+                    <td><code>type="arrow"</code></td>
+                    <td><span class="badge-tc">test_REG_VAL_02_reprojection.py</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-21">
+                    <td><span class="badge-reg">GLOBAL-ARC-21</span></td>
+                    <td><span class="perimeter-tag">STEP 4</span></td>
+                    <td><strong>HTTP Batch Pooling:</strong> Network-bound operations must share a persistent
+                        <code>requests.Session()</code> and distribute calls concurrently via a
+                        <code>ThreadPoolExecutor</code>.
+                    </td>
+                    <td><code>requests.Session()</code></td>
+                    <td><span class="badge-tc">test_REG_VAL_03_smoothing.py</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-22">
+                    <td><span class="badge-reg">GLOBAL-ARC-22</span></td>
+                    <td><span class="perimeter-tag">STEP 1</span> <span class="perimeter-tag">STEP 3</span></td>
+                    <td><strong>Geometric Degradation Resilience:</strong> Bounding box intersections causing
+                        mathematical degradation (e.g., POLYGON degrading to LINESTRING) must be strictly filtered to
+                        retain only schemas matching the expected topological dimension.</td>
+                    <td><code>ST_GeometryType() IN (...)</code></td>
+                    <td><span class="badge-tc">test_GLOBAL_ARC_22_degradation.py</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-23">
+                    <td><span class="badge-reg">GLOBAL-ARC-23</span></td>
+                    <td><span class="perimeter-tag">STEP 1</span> <span class="perimeter-tag">STEP 3</span></td>
+                    <td><strong>Anti-OOM Resource Confinement:</strong> DuckDB connections MUST enforce
+                        <code>PRAGMA threads=1</code> globally to prevent explosive thread multipliers. Parallelism must
+                        be exclusively managed by Python.
+                    </td>
+                    <td><code>PRAGMA threads=1</code></td>
+                    <td><span class="badge-tc">test_GLOBAL_ARC_23_anti_oom.py</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-24">
+                    <td><span class="badge-reg">GLOBAL-ARC-24</span></td>
+                    <td><span class="perimeter-tag">GLOBAL</span></td>
+                    <td><strong>Static Type Analysis Tollgate (Mypy):</strong> Enforces strict static type checking via
+                        Mypy prior to runtime execution, ignoring C-extensions while enforcing <code>pathlib.Path</code>
+                        usage.</td>
+                    <td><code>make test</code></td>
+                    <td><span class="badge-tc-na">N/A</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-25">
+                    <td><span class="badge-reg">GLOBAL-ARC-25</span></td>
+                    <td><span class="perimeter-tag">CONFIG</span></td>
+                    <td><strong>Strict Configuration Enforcement:</strong> Forbids permissive
+                        <code>.get(key, default)</code> access. Pipeline fails (Fail Fast) with <code>KeyError</code> if
+                        config keys are missing in <code>settings.ini</code>.
+                    </td>
+                    <td><code>StrictConfig</code></td>
+                    <td><span class="badge-tc">test_GLOBAL_ARC_25_config.py</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-26">
+                    <td><span class="badge-reg">GLOBAL-ARC-26</span></td>
+                    <td><span class="perimeter-tag">GLOBAL</span></td>
+                    <td><strong>Strict File Headers:</strong> Every generated file must contain a standardized two-line
+                        comment block: 1) Relative path 2) Unique 5-character Version ID.</td>
+                    <td><code>File Header Protocol</code></td>
+                    <td><span class="badge-tc-na">N/A</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-27">
+                    <td><span class="badge-reg">GLOBAL-ARC-27</span></td>
+                    <td><span class="perimeter-tag">GLOBAL</span></td>
+                    <td><strong>Anti-Swallowed Exceptions (Fail-Fast):</strong> <code>try...except</code> blocks must
+                        log and immediately re-raise (<code>raise e</code>) caught exceptions (network/SQL drops) to
+                        trigger the orchestrator's halt.</td>
+                    <td><code>logger.error(); raise e</code></td>
+                    <td><span class="badge-tc">test_GLOBAL_ARC_27_fail_fast.py</span></td>
+                </tr>
+                <tr data-id="GLOBAL-ARC-28">
+                    <td><span class="badge-reg">GLOBAL-ARC-28</span></td>
+                    <td><span class="perimeter-tag">QA 99</span></td>
+                    <td><strong>SQL Integration Testing (Anti-Blind Mocks):</strong> Unit tests executing raw SQL
+                        against external files must generate physical dummy Parquet files (via <code>COPY ... TO</code>)
+                        to validate schema bindings.</td>
+                    <td><code>duckdb COPY TO</code></td>
+                    <td><span class="badge-tc">test_TOOL_AUDIT_05_spatial.py</span></td>
+                </tr>
+                <tr data-id="GLOBAL-CFG-1">
+                    <td><span class="badge-reg">GLOBAL-CFG-1</span></td>
+                    <td><span class="perimeter-tag">CONFIG</span></td>
+                    <td><strong>Dynamic Configuration Mapping:</strong> Dynamically loads the INI file and maps it to a
+                        flat dot-notation StrictConfig dictionary for Python access.</td>
+                    <td><code>load_config()</code></td>
+                    <td><span class="badge-tc">test_GLOBAL_ARC_25_config.py</span></td>
+                </tr>
+                <tr data-id="GLOBAL-CFG-2">
+                    <td><span class="badge-reg">GLOBAL-CFG-2</span></td>
+                    <td><span class="perimeter-tag">GLOBAL</span></td>
+                    <td><strong>Granular Stage Activation:</strong> Controls pipeline execution step-by-step via boolean
+                        flags explicitly defined in the INI (e.g., <code>step_1.enabled</code>).</td>
+                    <td><code>settings.ini</code></td>
+                    <td><span class="badge-tc-na">N/A</span></td>
+                </tr>
+                <tr data-id="GLOBAL-DEF-TOI">
+                    <td><span class="badge-reg">GLOBAL-DEF-TOI</span></td>
+                    <td><span class="perimeter-tag">GLOBAL</span></td>
+                    <td><strong>Dynamic Bounding Box:</strong> Global geographical footprint (WGS84 EPSG:4326) defining
+                        the Area of Interest for Overture extraction and spatial clipping constraints.</td>
+                    <td><code>global.toi</code></td>
+                    <td><span class="badge-tc-na">N/A</span></td>
+                </tr>
+
+                <!-- REG / BUSINESS -->
+                <tr data-id="REG-DL-01">
+                    <td><span class="badge-reg">REG-DL-01</span></td>
+                    <td><span class="perimeter-tag">STEP 0</span></td>
+                    <td><strong>Thematic Extraction Validation:</strong> Verifies that only schemas explicitly flagged
+                        as true in <code>settings.ini</code> are actively pulled from the Overture CLI.</td>
+                    <td><code>step_0.theme_type = True</code></td>
+                    <td><span class="badge-tc-na">N/A</span></td>
+                </tr>
+                <tr data-id="REG-GEN-SRC-01">
+                    <td><span class="badge-reg">REG-GEN-SRC-01</span></td>
+                    <td><span class="perimeter-tag">GLOBAL</span></td>
+                    <td><strong>Data Routing Strategy:</strong> Dynamically routes data inputs between the current live
+                        run outputs or fallback stable directories to permit modular execution.</td>
+                    <td><code>load_step_X_current_run</code></td>
+                    <td><span class="badge-tc-na">N/A</span></td>
+                </tr>
+                <tr data-id="REG-GEN-GEO-01">
+                    <td><span class="badge-reg">REG-GEN-GEO-01</span></td>
+                    <td><span class="perimeter-tag">STEP 1</span></td>
+                    <td><strong>Strict BBOX Pre-Filtering:</strong> Entities strictly outside global.toi must be
+                        eliminated prior to H3 Polyfill to prevent processing massive out-of-bounds artifacts.</td>
+                    <td><code>WHERE bbox.xmax >= ...</code></td>
+                    <td><span class="badge-tc">test_REG_GEN_GEO_01_bbox.py</span></td>
+                </tr>
+                <tr data-id="REG-H3-POLY-02">
+                    <td><span class="badge-reg">REG-H3-POLY-02</span></td>
+                    <td><span class="perimeter-tag">STEP 1</span></td>
+                    <td><strong>Metric Densification:</strong> Line networks must be densified via segmentization in
+                        EPSG:3812 before unnesting points to ensure precise H3 coverage.</td>
+                    <td><code>ST_Segmentize_UDF</code></td>
+                    <td><span class="badge-tc">test_GLOBAL_ARC_10_geometry.py</span></td>
+                </tr>
+                <tr data-id="REG-H3-RES-01">
+                    <td><span class="badge-reg">REG-H3-RES-01</span></td>
+                    <td><span class="perimeter-tag">STEP 1</span></td>
+                    <td><strong>Hierarchical Resolutions:</strong> Adaptative H3 indexing generating multi-resolution
+                        arrays (e.g., 8, 9, 10) natively optimized for varying urban topologies.</td>
+                    <td><code>h3_resolutions</code></td>
+                    <td><span class="badge-tc-na">N/A</span></td>
+                </tr>
+                <tr data-id="REG-H3-SCH-01">
+                    <td><span class="badge-reg">REG-H3-SCH-01</span></td>
+                    <td><span class="perimeter-tag">STEP 1</span> <span class="perimeter-tag">STEP 2</span></td>
+                    <td><strong>GeoParquet Master Schema:</strong> Enforces standard schema across all 15 schemas (id,
+                        geometry, theme, type, version, misc, qgis_misc_str, h3_resX, h3_resX_str).</td>
+                    <td><code>DESCRIBE table</code></td>
+                    <td><span class="badge-tc">test_REG_H3_SCH_01_parquet_contracts.py</span></td>
+                </tr>
+                <tr data-id="REG-PLC-QUAL-01">
+                    <td><span class="badge-reg">REG-PLC-QUAL-01</span></td>
+                    <td><span class="perimeter-tag">STEP 2</span></td>
+                    <td><strong>Places Quality Filtering:</strong> Eliminates entities dropping strictly below the
+                        configured confidence threshold in <code>misc['confidence']</code>.</td>
+                    <td><code>WHERE confidence >= X</code></td>
+                    <td><span class="badge-tc">test_REG_PLC_QUAL_01_confidence.py</span></td>
+                </tr>
+                <tr data-id="REG-FLT-SEM-01">
+                    <td><span class="badge-reg">REG-FLT-SEM-01</span></td>
+                    <td><span class="perimeter-tag">STEP 2</span></td>
+                    <td><strong>Semantic Targeting:</strong> Prune entities possessing unauthorized semantic categories
+                        utilizing safe dynamic struct path resolving from the INI file.</td>
+                    <td><code>WHERE class IN (...)</code></td>
+                    <td><span class="badge-tc">test_REG_FLT_SEM_01_semantic.py</span></td>
+                </tr>
+                <tr data-id="REG-FLT-GEO-01">
+                    <td><span class="badge-reg">REG-FLT-GEO-01</span></td>
+                    <td><span class="perimeter-tag">STEP 2</span></td>
+                    <td><strong>Geometric Pruning:</strong> Applies metric filters specifically targeting buildings,
+                        removing footprints under 20.0 m2.</td>
+                    <td><code>ST_Area(geometry) >= 20.0</code></td>
+                    <td><span class="badge-tc">test_REG_FLT_SEM_01_semantic.py</span></td>
+                </tr>
+                <tr data-id="REG-GEO-PRN-01">
+                    <td><span class="badge-reg">REG-GEO-PRN-01</span></td>
+                    <td><span class="perimeter-tag">STEP 3</span></td>
+                    <td><strong>Micro-Debris Pruning:</strong> Employs a conditional <code>CASE WHEN</code> segregation
+                        utilizing <code>ST_GeometryType(geom)::VARCHAR ILIKE ...</code> to isolate Polygons (< 1.0 m2)
+                            and Lines (< 0.1 m) without corrupting mixed schemas.</td>
+                    <td><code>ST_GeometryType::VARCHAR</code></td>
+                    <td><span class="badge-tc">test_REG_GEO_PRN_01_pruning.py</span></td>
+                </tr>
+                <tr data-id="REG-VAL-01">
+                    <td><span class="badge-reg">REG-VAL-01</span></td>
+                    <td><span class="perimeter-tag">STEP 4</span></td>
+                    <td><strong>Valhalla Graph Build:</strong> Targets local OSM PBF extracts and custom Valhalla JSON
+                        configurations mapping to docker tile generation.</td>
+                    <td><code>valhalla_config_path</code></td>
+                    <td><span class="badge-tc-na">N/A</span></td>
+                </tr>
+                <tr data-id="REG-VAL-02">
+                    <td><span class="badge-reg">REG-VAL-02</span></td>
+                    <td><span class="perimeter-tag">STEP 4</span></td>
+                    <td><strong>Isochrone Reprojection:</strong> Transforms dynamically generated WGS84 GeoJSON
+                        isochrones back to EPSG:3812 geometry multipolygons.</td>
+                    <td><code>ST_Transform</code></td>
+                    <td><span class="badge-tc">test_REG_VAL_02_reprojection.py</span></td>
+                </tr>
+                <tr data-id="REG-VAL-03">
+                    <td><span class="badge-reg">REG-VAL-03</span></td>
+                    <td><span class="perimeter-tag">STEP 4</span></td>
+                    <td><strong>Dynamic Smoothing:</strong> Injects aggressive Valhalla smoothing dynamically (denoise,
+                        generalize) based on the transport mode and time contour bounds.</td>
+                    <td><code>smoothing_profiles</code></td>
+                    <td><span class="badge-tc">test_REG_VAL_03_smoothing.py</span></td>
+                </tr>
+                <tr data-id="REG-QA-01">
+                    <td><span class="badge-reg">REG-QA-01</span></td>
+                    <td><span class="perimeter-tag">QA 99</span></td>
+                    <td><strong>QA Automation:</strong> Orchestrates the automated triggering of the multi-faceted
+                        auditing architecture (Semantic, Spatial, Exploration) reading directly from settings.</td>
+                    <td><code>run_step_99()</code></td>
+                    <td><span class="badge-tc-na">N/A</span></td>
+                </tr>
+
+                <!-- UI & TOOLS -->
                 <tr data-id="UI-QGIS-01">
                     <td><span class="badge-reg">UI-QGIS-01</span></td>
                     <td><span class="perimeter-tag">STEP 4</span></td>
@@ -361,8 +739,8 @@
                     <td><span class="badge-reg">UI-QGIS-05</span></td>
                     <td><span class="perimeter-tag">STEP 1</span> <span class="perimeter-tag">STEP 2</span></td>
                     <td><strong>Grid Generation (BIGINT Bug):</strong> QGIS fails to process BIGINT correctly. The
-                        generator explicitly creates a temporary `h3_grid_res10.parquet` storing the Hex geometries via
-                        UDF while CASTing the H3 indices strictly to VARCHAR.</td>
+                        generator explicitly creates a temporary <code>h3_grid_res10.parquet</code> storing the Hex
+                        geometries via UDF while CASTing the H3 indices strictly to VARCHAR.</td>
                     <td><code>CAST(h3_index AS VARCHAR)</code></td>
                     <td><span class="badge-tc">test_UI_QGIS_05_h3_grid.py</span></td>
                 </tr>
@@ -370,8 +748,8 @@
                     <td><span class="badge-reg">UI-QGIS-06</span></td>
                     <td><span class="perimeter-tag">STEP 1</span> <span class="perimeter-tag">STEP 2</span></td>
                     <td><strong>OGR Array Filter Hack:</strong> GDAL/OGR cannot natively filter DuckDB BIGINT[] arrays
-                        via `list_contains`. The SQL `subsetString` ruse mandates casting the array to string and
-                        injecting a wildcrafted `LIKE` clause.</td>
+                        via <code>list_contains</code>. The SQL <code>subsetString</code> ruse mandates casting the
+                        array to string and injecting a wildcrafted <code>LIKE</code> clause.</td>
                     <td><code>CAST("h3_res" AS character varying) LIKE</code></td>
                     <td><span class="badge-tc">test_UI_QGIS_06_ogr_filter.py</span></td>
                 </tr>
@@ -403,6 +781,43 @@
                         <code>h3_resX_str</code> variables.</td>
                     <td><code>_add_osm_layer()</code></td>
                     <td><span class="badge-tc">test_UI_QGIS_07_audit_tree.py</span></td>
+                </tr>
+                <tr data-id="TOOL-AUDIT-02">
+                    <td><span class="badge-reg">TOOL-AUDIT-02</span></td>
+                    <td><span class="perimeter-tag">QA 99</span></td>
+                    <td><strong>Semantic Matrices:</strong> Generates HTML reports dynamically parsing nested
+                        <code>misc</code> structs. Enforces strict topological distinction between Area and Length
+                        without calculating irrelevant quantiles.
+                    </td>
+                    <td><code>step_99_semantic.py</code></td>
+                    <td><span class="badge-tc-na">N/A</span></td>
+                </tr>
+                <tr data-id="TOOL-AUDIT-05">
+                    <td><span class="badge-reg">TOOL-AUDIT-05</span></td>
+                    <td><span class="perimeter-tag">QA 99</span></td>
+                    <td><strong>Spatial Analytics Audit:</strong> Computes Fragmentation Rates (Explosion Factor),
+                        identifies H3 Hotspots, and builds Routing Coverage Matrices with Spatial Reach Area statistics.
+                    </td>
+                    <td><code>step_99_spatial.py</code></td>
+                    <td><span class="badge-tc">test_TOOL_AUDIT_05_spatial.py</span></td>
+                </tr>
+                <tr data-id="TOOL-AUDIT-06">
+                    <td><span class="badge-reg">TOOL-AUDIT-06</span></td>
+                    <td><span class="perimeter-tag">QA 99</span></td>
+                    <td><strong>Data Exploration Audit:</strong> Runs targeted SQL queries dynamically based on the
+                        filtered Step 2 datasets, extracting business directory info and road capacities into standard
+                        HTML tables.</td>
+                    <td><code>step_99_exploration.py</code></td>
+                    <td><span class="badge-tc-na">N/A</span></td>
+                </tr>
+                <tr data-id="UI-PORTAL-01">
+                    <td><span class="badge-reg">UI-PORTAL-01</span></td>
+                    <td><span class="perimeter-tag">QA 99</span></td>
+                    <td><strong>QA Hub Portal:</strong> Static HTML aggregator relying on PicoCSS and Jinja2.
+                        Centralizes navigation across semantic arrays, spatial analytics, exploratory data tables, and
+                        QGIS workspaces.</td>
+                    <td><code>Jinja2 + PicoCSS</code></td>
+                    <td><span class="badge-tc-na">N/A</span></td>
                 </tr>
             </tbody>
         </table>
