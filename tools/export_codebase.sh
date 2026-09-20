@@ -1,34 +1,52 @@
 #!/bin/bash
 # tools/export_codebase.sh
-# VERSION ID: SH032
+# VERSION ID: EXP32
+#
+# ==============================================================================
+# UTILISATION INDÉPENDANTE :
+# Ce script permet de concaténer l'ensemble de la codebase pertinente
+# dans un fichier texte unique pour faciliter les audits de code ou les LLMs.
+# Il doit toujours être exécuté depuis la racine du projet.
+#
+# Rendre exécutable (une seule fois) :
+#   chmod +x tools/export_codebase.sh
+#
+# Commande :
+#   ./tools/export_codebase.sh <version>
+#
+# Exemple :
+#   ./tools/export_codebase.sh v0.32
+# ==============================================================================
 
 export_codebase() {
     local version=$1
 
-    # Guard clause: Ensure version parameter is provided
+    # Vérification stricte (Fail-Fast) du paramètre de version
     if [ -z "$version" ]; then
-        echo "Error: Version parameter is strictly required. Usage: ./export_codebase.sh v0.32"
-        return 1
+        echo "❌ Erreur : Le paramètre de version est strictement requis."
+        echo "💡 Usage : ./tools/export_codebase.sh v0.32"
+        exit 1
     fi
 
     local output_dir="data"
-    local output_file="${output_dir}/code_${version}.txt"
+    local output_file="${output_dir}/code_a_auditer_${version}.txt"
 
-    # Ensure the output directory exists before redirection
+    # Création du dossier data/ s'il n'existe pas encore
     mkdir -p "$output_dir"
 
-    echo "Extracting current codebase to ${output_file}..."
+    echo "📦 Extraction de la codebase vers ${output_file}..."
 
-    # Execute the Git and Grep pipeline, redirecting output to the versioned file
-    git ls-files | grep -E '\.(py|ini|sql)$|^Dockerfile$|^docker-compose\.yml$|^requirements\.txt$' | grep -v '^reg/' | while read -r f; do
+    # Pipeline Git et Grep pour filtrer et concaténer les fichiers
+    # (Inclut .py, .ini, .sql, .html, Dockerfile, docker-compose.yml, requirements.txt)
+    git ls-files | grep -E '\.(py|ini|sql|html)$|^Dockerfile$|^docker-compose\.yml$|^requirements\.txt$' | grep -v '^reg/' | while read -r f; do
         if [ -f "$f" ]; then
             echo -e "\n\n========================================\nFILE : $f\n========================================"
             cat "$f"
         fi
     done > "$output_file"
 
-    echo "Export successfully completed: ${output_file}"
+    echo "✅ Export terminé avec succès : ${output_file}"
 }
 
-# Execute the function passing the first script argument
+# Exécution de la fonction avec le premier argument passé au script
 export_codebase "$1"

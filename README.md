@@ -115,32 +115,38 @@ docker exec -it geo-etl python -m mypy core steps tests tools main.py
 docker exec -it geo-etl python -m pytest -v -W ignore::DeprecationWarning
 ```
 
-
 ### Git Workflow
-The manual Git process has been replaced by the `release.sh` script. You must provide a commit message and a version tag as arguments to automatically stage, commit, tag, and push your changes.
+The manual Git process has been replaced by the `tools/release.sh` script. You can provide a commit message and a version tag as arguments to automatically stage, commit, tag, and push your changes, or run it interactively.
 
 ```bash
-# message to commit
-./release.sh "Your commit message" v0.14
+# Option A: Interactive mode
+./tools/release.sh
+
+# Option B: Direct arguments mode
+./tools/release.sh "Your commit message" v0.32
 ```
 
 ---
 ## Code Audit & Concatenation Tools
 
-To transfer the complete codebase or documentation during an audit session, use the following scripts based on your OS.
+To transfer the complete codebase or documentation during an audit session, use the following tools. The code extraction now safely outputs to the ignored `data/` directory to avoid polluting the git index.
 
-### 1. Source Code Concatenation
-Parses the directory tree (excluding data folders) and merges all `.py`, `.ini`, `.html`, `.sql`, `Dockerfile`, `docker-compose.yml`, and `requirements.txt` files into a single text file named `code_a_auditer.txt`.
+### 1. Source Code Concatenation (Versioned)
+Parses the directory tree (excluding data folders) and merges all `.py`, `.ini`, `.html`, `.sql`, `Dockerfile`, `docker-compose.yml`, and `requirements.txt` files into a single text file named `code_a_auditer_<version>.txt` located in the `data/` folder.
 
-**Linux (Bash):**
-
+**Option A: Using Makefile (Recommended)**
 ```bash
-git ls-files | grep -E '\.(py|ini|sql)$|^Dockerfile$|^docker-compose\.yml$|^requirements\.txt$' | grep -v '^reg/' | while read -r f; do
-  if [ -f "$f" ]; then
-    echo -e "\n\n========================================\nFILE : $f\n========================================"
-    cat "$f"
-  fi
-done > code_a_auditer.txt
+# Run the export target and pass the version via the 'v' variable
+make export v=v0.32
+```
+
+**Option B: Using the Bash script directly**
+```bash
+# Ensure the script is executable (only needed once)
+chmod +x tools/export_codebase.sh
+
+# Execute with the version as an argument
+./tools/export_codebase.sh v0.32
 ```
 
 ### 2. Overture Maps Schema Concatenation

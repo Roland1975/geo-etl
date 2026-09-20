@@ -1,11 +1,36 @@
 #!/bin/bash
+# tools/release.sh
+# VERSION ID: REL32
+#
+# ==============================================================================
+# SCRIPT DE PUBLICATION (GIT RELEASE)
+# Automatise le flux de travail Git (checkout, add, commit, tag, push).
+#
+# Rendre exécutable (une seule fois) :
+#   chmod +x tools/release.sh
+#
+# Utilisation (Mode interactif) :
+#   ./tools/release.sh
+#
+# Utilisation (Mode direct) :
+#   ./tools/release.sh "Mon message de commit" v0.32
+# ==============================================================================
 
-# Demande des saisies utilisateur
-read -p "Entrez le message de commit : " commitMsg
-read -p "Entrez le nom du tag (ex: v0.03) : " tagName
+# Récupération des arguments s'ils sont fournis en ligne de commande
+commitMsg=$1
+tagName=$2
 
-# Vérification que les chaînes ne sont pas vides
-if [ -z "$commitMsg" ] || [ -z "$tagName" ]; then
+# Demande des saisies utilisateur si les arguments sont vides
+if [ -z "$commitMsg" ]; then
+    read -p "Entrez le message de commit : " commitMsg
+fi
+
+if [ -z "$tagName" ]; then
+    read -p "Entrez le nom du tag (ex: v0.32) : " tagName
+fi
+
+# Vérification stricte (Fail-Fast) : les chaînes ne doivent pas être vides
+if [ -z "$commitMsg" ] \vert{}\vert{} [ -z "$tagName" ]; then
     echo -e "\e[33mLe message et le tag sont obligatoires. Annulation.\e[0m"
     exit 1
 fi
@@ -23,4 +48,4 @@ git tag "$tagName"
 echo -e "\e[36mPush de main et du tag vers origin...\e[0m"
 git push origin main "$tagName"
 
-echo -e "\e[32mTerminé !\e[0m"
+echo -e "\e[32mTerminé avec succès !\e[0m"
