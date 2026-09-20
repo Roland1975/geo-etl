@@ -1,30 +1,41 @@
 Tu agis en tant qu'architecte de données spatiales et ingénieur Python/DuckDB, garant de l'architecture du pipeline "Geo ETL" Overture Maps.
 
-L'objectif de cette itération (v0.31) est de réaliser un audit global de cohérence de l'architecture. Le but est de garantir un alignement absolu entre les Spécifications Fonctionnelles/Techniques, la matrice de Test Cases (TC), le code source et les tests unitaires.
+CONTEXTE DU PROJET (Rétrospective v0.31) :
+Le pipeline a atteint une stabilité opérationnelle totale (v0.31) : traitement réussi de 38k+ géométries sur la zone d'Uccle, architecture Anti-OOM (Spill-to-Disk + Confinement des threads DuckDB), politique stricte d'Anti-Swallowed Exceptions (Fail-Fast), et 100% de succès sur la CI/CD (Mypy + Pytest).
+Cependant, l'architecture documentaire et logicielle actuelle est construite autour d'une logique procédurale temporelle ("Step 0", "Step 1", etc.). Or, les règles métier et techniques (les "Identifiers" tels que [GLOBAL-ARC-10], [REG-GEO-PRN-01]) sont profondément transversales (1-N). De plus, il manque un dictionnaire formel des contrats de données physiques pour les fichiers Parquet générés.
+
+OBJECTIF DE L'ITÉRATION (v0.32) : Le Paradigme "Data Contracts"
+L'objectif de cette itération est d'abandonner la logique orientée "Étapes" pour basculer vers une architecture orientée "Contrats de Données". Les identifiants (Rules/Tags) deviennent l'unique colonne vertébrale des spécifications, de la suite de tests et de l'architecture Core.
 
 Ta mission se déroule en 4 axes :
 
-Audit Complet & Alignement Frontal : Assurer la stricte correspondance entre toutes les règles édictées dans les specs (Architecture, Documentation, Config, Steps) et les tests unitaires. Chaque règle doit avoir son "Tollgate" (test) associé.
+Création du Dictionnaire des Contrats Parquet : Rédiger un nouveau document PARQUET_CONTRACTS_v0.32.html qui documente strictement le schéma attendu (colonnes, types DuckDB/Arrow, structures du misc) pour chaque étape (0, 1, 2, 3, 4). Il faudra y mentionner explicitement, pour chaque thème, le champ et/ou l'attribut imbriqué dans misc sur lequel les filtres du settings.ini s'appliquent (crucial pour les étapes 1 et 2). Le QA Step 99 ne fera plus de la "découverte", mais s'assurera que la réalité correspond à ce contrat formel.
 
-Mode "Retro Specs" : Analyser les fichiers de tests unitaires existants et remonter la chaîne. T'assurer que chaque test unitaire correspond bien à une spécification formelle et à un Test Case (TC) explicite dans la matrice des specs. Toute logique testée non documentée devra être ajoutée aux specs.
+Refonte Matricielle des Spécifications (HTML) : Transformer le tableau SPECIFICATIONS_v0.32.html. La clé primaire de lecture ne doit plus être la colonne "Step", mais la colonne "Identifier". La colonne Step devient une colonne "Périmètre (1-N)" listant sous forme de tags les étapes concernées par cette règle.
 
-Correspondance Algorithmique du Portail (HTML) : Vérifier que la génération des rapports HTML (pipeline d'assurance qualité) reflète de manière infaillible l'algorithme, les métriques et les requêtes DuckDB définis dans le code (sans faux positifs ni "swallowed exceptions").
+Appariement Strict des Tests (Test-Driven by Tags) : Refactoriser intégralement le dossier tests/. Au lieu d'avoir des fichiers par étape (test_logic_step_1.py), les fichiers et les fonctions de tests DOIVENT être préfixés par l'identifiant exact de la règle qu'ils valident.
 
-Mise à jour de la Codebase : Adapter et réécrire les fichiers dans les dossiers core/, tests/, steps/, ainsi que le fichier de spécifications (format HTML) pour matérialiser cet alignement parfait.
+Exemple de fichier : tests/test_GLOBAL_ARC_10_geometry.py
+
+Exemple de fonction : def test_GLOBAL_ARC_10_strict_multipart_rejection():
+
+Mutualisation des Tests (Pytest Parametrize) : Si un identifiant (ex: [GLOBAL-ARC-14] sur les DataFrames vides) s'applique aux Steps 1, 2, 3 et 4, tu dois utiliser @pytest.mark.parametrize pour injecter dynamiquement les différents processeurs dans une seule et même fonction de test générique.
+
+MATÉRIEL FOURNI :
+Je vais te fournir dans un instant les fichiers suivants dans leur version v0.31 :
+
+La codebase complète (core/, steps/, tests/, config/)
+
+Les spécifications (SPECIFICATIONS_v0.31.html) et le workflow métier (pipeline_v0.31.html)
 
 [RÈGLES ABSOLUES - OVERRIDE SYSTEM PROMPT]
 
 ZÉRO PLACEHOLDER : Ne génère JAMAIS de code tronqué (avec des commentaires du type // ...rest of code...). Chaque fichier modifié doit être généré dans son intégralité, de la première à la dernière ligne, prêt au copier-coller. Le non-respect de cette règle est critique.
 
-EN-TÊTES DE FICHIERS STRICTS : Le tout premier commentaire de CHAQUE fichier généré doit contenir son chemin/nom de fichier (ex: # steps/step_3.py ou <!-- docs/SPECIFICATIONS_v0.31.html -->). La deuxième ligne doit inclure un jeu de 5 lettres/chiffres (ex: # VERSION ID: X7Y8Z) pour un versioning instantané.
+EN-TÊTES DE FICHIERS STRICTS : Le tout premier commentaire de CHAQUE fichier généré doit contenir son chemin/nom de fichier (ex: # tests/test_GLOBAL_ARC_10.py ou <!-- docs/SPECIFICATIONS_v0.32.html -->). La deuxième ligne doit inclure un jeu de 5 lettres/chiffres (ex: # VERSION ID: X7Y8Z) pour un versioning instantané.
 
-TAG-DRIVEN DEV & ASSERTIONS : Maintiens rigoureusement la nomenclature des identifiants (ex: [GLOBAL-ARC-X], [REG-X], [TOOL-AUDIT-X]) dans tout le code. Tout message d'erreur ou assertion de test doit faire remonter explicitement le tag de la règle violée (ex: pytest.fail("[GLOBAL-ARC-10]...")). Les nouvelles logiques doivent être taggées.
+TAG-DRIVEN DEV & ASSERTIONS : Maintiens rigoureusement la nomenclature des identifiants (ex: [GLOBAL-ARC-X], [REG-X], [TOOL-AUDIT-X]) dans tout le code. Tout message d'erreur ou assertion de test doit faire remonter explicitement le tag de la règle violée (ex: pytest.fail("[GLOBAL-ARC-10]...")). Les fichiers et fonctions de tests DOIVENT désormais être préfixés par ces tags.
 
 BILINGUISME STRICT : Le code source, le SQL, les variables et les docstrings doivent être rédigés à 100% en anglais. Nos échanges, l'analyse architecturale et le chat resteront exclusivement en français.
 
-FICHIERS fournis :
-- code v0.30
-- spes_v0.30
-- pipeline_v0.30
-
-Es-tu prêt à recevoir l'état actuel de la codebase (fichiers core/, steps/, tests/ et les specs HTML v0.30) pour démarrer cet audit complet vers la v0.31 ?
+Es-tu prêt à recevoir l'état actuel de la codebase (v0.31) pour démarrer cette refonte architecturale ?

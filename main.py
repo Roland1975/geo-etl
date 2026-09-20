@@ -115,7 +115,7 @@ def display_global_execution_plan(run_id: str, run_dir: Path) -> None:
     Displays strictly the global execution parameters upfront.
     """
     main_logger.info("==================================================")
-    main_logger.info(f"🚀 {COLOR_BOLD_YELLOW}STARTING GEO ETL PIPELINE (v0.31 Strict-Architecture){COLOR_RESET}")
+    main_logger.info(f"🚀 {COLOR_BOLD_YELLOW}STARTING GEO ETL PIPELINE ){COLOR_RESET}")
     main_logger.info("==================================================")
     main_logger.info(f"Run ID: {COLOR_CYAN}{run_id}{COLOR_RESET}")
     main_logger.info(f"Environment frozen in: {COLOR_CYAN}{run_dir.as_posix()}{COLOR_RESET}")

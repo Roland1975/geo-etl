@@ -1,0 +1,27 @@
+# tests/test_GLOBAL_ARC_14_empty_states.py
+# VERSION ID: TGA14
+import duckdb
+import pytest
+from core.logic_step_3 import Step3Processor
+from core.logic_step_4 import Step4ValhallaProcessor
+
+def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnection) -> None:
+    """
+    [GLOBAL-ARC-14] Empty State Resilience.
+    """
+    memory_db.execute("CREATE TEMP TABLE mock_empty AS SELECT 'id1' AS id, ST_Multi(ST_GeomFromText('POINT(0 0)')) AS geometry, [123]::BIGINT[] AS h3_res8 WHERE 1=0")
+    
+    processor3 = Step3Processor(memory_db)
+    processor3.process_clipping("mock_empty", "out_empty_3", 8, "MULTIPOLYGON")
+    
+    processor4 = Step4ValhallaProcessor(memory_db, api_url="http://mock")
+    processor4.process_isochrones("mock_empty", "out_empty_4", "auto", [5])
+    
+    res3 = memory_db.execute("SELECT COUNT(*) FROM out_empty_3").fetchone()
+    count3 = res3[0] if res3 else 0
+    
+    res4 = memory_db.execute("SELECT COUNT(*) FROM out_empty_4").fetchone()
+    count4 = res4[0] if res4 else 0
+    
+    assert count3 == 0, "[GLOBAL-ARC-14] Empty State Violation."
+    assert count4 == 0, "[GLOBAL-ARC-14] Empty State Violation."
