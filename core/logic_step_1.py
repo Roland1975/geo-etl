@@ -1,4 +1,5 @@
-# VERSION ID: LGC1B
+# core/logic_step_1.py
+# VERSION ID: LGC11
 import duckdb
 import h3
 import shapely.wkb
@@ -56,8 +57,9 @@ class Step1Processor:
                 geom = shapely.wkb.loads(geom_blob)
                 if geom.is_empty: return None
                 return shapely.wkb.dumps(geom.segmentize(step))
-            except Exception:
-                return None
+            except Exception as e:
+                logger.error(f"[GLOBAL-ARC-27] Error in _segmentize_udf: {e}")
+                raise e
 
         def _dump_points_udf(geom_blob: Optional[bytes]) -> List[bytes]:
             if geom_blob is None: return []
@@ -76,8 +78,9 @@ class Step1Processor:
                             points.extend([shapely.geometry.Point(c) for c in line.coords])
                 
                 return [shapely.wkb.dumps(p) for p in points]
-            except Exception:
-                return []
+            except Exception as e:
+                logger.error(f"[GLOBAL-ARC-27] Error in _dump_points_udf: {e}")
+                raise e
 
         def _h3_latlng_to_cell_udf(lat: Optional[float], lng: Optional[float], res: int) -> Optional[int]:
             if lat is None or lng is None: return None
@@ -87,8 +90,9 @@ class Step1Processor:
                 else:
                     h_str = h3.geo_to_h3(lat, lng, res)
                 return int(h_str, 16)
-            except Exception:
-                return None
+            except Exception as e:
+                logger.error(f"[GLOBAL-ARC-27] Error in _h3_latlng_to_cell_udf for lat {lat}, lng {lng}: {e}")
+                raise e
 
         def _h3_polygon_wkb_to_cells_udf(geom_blob: Optional[bytes], res: int) -> List[int]:
             if geom_blob is None: return []
@@ -113,8 +117,9 @@ class Step1Processor:
                         c = h3.polyfill(geo_dict, res, geo_json_conformant=True)
                     cells.update((int(x, 16) for x in c))
                 return list(cells)
-            except Exception:
-                return []
+            except Exception as e:
+                logger.error(f"[GLOBAL-ARC-27] Error in _h3_polygon_wkb_to_cells_udf: {e}")
+                raise e
 
         self.conn.create_function("ST_Segmentize_UDF", _segmentize_udf, [bytes, float], bytes, null_handling="special") # type: ignore
         self.conn.create_function("ST_DumpPoints_UDF", _dump_points_udf, [bytes], 'BLOB[]', null_handling="special") # type: ignore
@@ -207,6 +212,7 @@ class Step1Processor:
 
         t0 = time.time()
         
+        # [REG-GEN-GEO-01] Pre-Filtering out of bounds geometries strictly
         self.conn.execute(f"""
             CREATE TEMP TABLE tmp_filtered_{schema_key} AS 
             SELECT *, '{theme}' AS theme, '{feature_type}' AS type
@@ -252,6 +258,7 @@ class Step1Processor:
 
         t0 = time.time()
         
+        # [REG-GEN-GEO-01] Pre-Filtering out of bounds geometries strictly
         self.conn.execute(f"""
             CREATE TEMP TABLE tmp_filtered_lines_{schema_key} AS 
             SELECT *, '{theme}' AS theme, '{feature_type}' AS type

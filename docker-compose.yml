@@ -1,3 +1,5 @@
+# docker-compose.yml
+# VERSION ID: DCY31
 services:
   geo-etl:
     build:

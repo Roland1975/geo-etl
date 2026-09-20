@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# VERSION ID: SE930
+# steps/step_99_semantic.py
+# VERSION ID: SE931
 
 import sys
 import re
@@ -8,8 +9,11 @@ import configparser
 import duckdb
 import pandas as pd
 import h3
+import logging
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Set
+
+logger = logging.getLogger(__name__)
 
 pd.set_option('display.max_columns', None)
 pd.set_option('display.width', 2000)
@@ -111,7 +115,7 @@ def get_toi_h3_totals(base_dir: Path) -> Dict[int, int]:
                 cells = h3.polyfill(geo_json, res, geo_json_conformant=True)
             totals[res] = len(cells)
     except Exception as e:
-        print(f"Warning: Could not compute TOI H3 totals: {e}")
+        logger.warning(f"Could not compute TOI H3 totals: {e}")
     return totals
 
 def get_ini_filters(base_dir: Path, run_name: str) -> Dict[str, List[str]]:
@@ -140,17 +144,16 @@ def generate_txt_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConne
 
     parquet_files = sorted(run_dir.rglob("*.parquet"))
     if not parquet_files:
-        print(f"⚠️ No .parquet files found in {run_dir} for TXT audit.")
+        logger.warning(f"No .parquet files found in {run_dir} for TXT audit.")
         return output_file
 
-    print(f"📄 Starting Ultra-Light TXT Audit ({len(parquet_files)} files)...")
+    logger.info(f"📄 Starting Ultra-Light TXT Audit ({len(parquet_files)} files)...")
     HEAVY_COLS_TO_DROP = ['geometry', 'orig_wgs84', 'geom_3812', 'clipped_geom', 'isochrone_geom']
     
     with open(output_file, "w", encoding="utf-8") as f:
         f.write(f"=== GEO ETL AUDIT REPORT ===\nRUN: {run_name}\nFILES: {len(parquet_files)}\n\n")
         for filepath in parquet_files:
             relative_path = filepath.relative_to(base_dir)
-            print(f"     [TXT] Summarizing: {filepath.name}")
             f.write("=" * 100 + "\n" + f"📁 FILE: {relative_path}\n" + "=" * 100 + "\n\n")
 
             try:
@@ -170,7 +173,9 @@ def generate_txt_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConne
                 for col in sample_df.columns: sample_df[col] = sample_df[col].astype(str).str.slice(0, 40)
                 f.write(sample_df.to_string(index=False) + "\n\n\n")
             except Exception as e:
-                f.write(f"❌ Error reading file {filepath.name}:\n{str(e)}\n\n\n")
+                # [GLOBAL-ARC-27] Strict error bubbling
+                logger.error(f"Error reading file {filepath.name} for TXT Audit: {e}")
+                raise e
     return output_file
 
 def get_top_level_struct_keys(struct_str: str) -> List[str]:
@@ -240,8 +245,12 @@ def get_field_stats(conn: duckdb.DuckDBPyConnection, file_path: str, field_path:
                 top10_res = conn.execute(top10_query).fetchall()
                 stats['top10'] = [(str(r[0]), int(r[1]), float(r[2])) for r in top10_res]
                 
-    except duckdb.BinderException: pass
-    except Exception: pass
+    except duckdb.BinderException: 
+        # [GLOBAL-ARC-15] Safe Semantic Introspection
+        pass
+    except Exception as e:
+        logger.error(f"[GLOBAL-ARC-27] Error in get_field_stats: {e}")
+        raise e
     return stats
 
 def get_field_distribution(conn: duckdb.DuckDBPyConnection, file_path: str, field_path: str) -> List[tuple]:
@@ -249,7 +258,9 @@ def get_field_distribution(conn: duckdb.DuckDBPyConnection, file_path: str, fiel
         query = f"SELECT CAST({field_path} AS VARCHAR) as val, (COUNT(*) * 100.0) / (SELECT COUNT(*) FROM read_parquet('{file_path}')) as pct FROM read_parquet('{file_path}') WHERE {field_path} IS NOT NULL GROUP BY val ORDER BY pct DESC"
         rows = conn.execute(query).fetchall()
         return [(str(r[0]), float(r[1])) for r in rows]
-    except duckdb.BinderException: return []
+    except duckdb.BinderException: 
+        # [GLOBAL-ARC-15] Safe Semantic Introspection
+        return []
 
 def get_confidence_distribution(conn: duckdb.DuckDBPyConnection, file_path: str, field_path: str) -> List[tuple]:
     try:
@@ -271,7 +282,9 @@ def get_confidence_distribution(conn: duckdb.DuckDBPyConnection, file_path: str,
         """
         rows = conn.execute(query).fetchall()
         return [(str(r[0]), float(r[1])) for r in rows]
-    except duckdb.BinderException: return []
+    except duckdb.BinderException: 
+        # [GLOBAL-ARC-15] Safe Semantic Introspection
+        return []
 
 def get_spatial_and_h3_stats(conn: duckdb.DuckDBPyConnection, file_path: str, root_cols: List[str], step: str, toi_h3_totals: Dict[int, int]) -> Dict[str, Any]:
     stats: Dict[str, Any] = {"polygons": {"area": None, "h3": {}, "unit": "km²"}, "lines": {"length": None, "h3": {}, "unit": "km"}, "points": {"h3": {}}}
@@ -344,7 +357,13 @@ def get_spatial_and_h3_stats(conn: duckdb.DuckDBPyConnection, file_path: str, ro
                         stats["points"]["h3"][h3_col] = {"cells": unique_cells, "total": total_toi, "pct": min(100.0, (unique_cells / total_toi) * 100.0)}
                 except duckdb.Error: pass
 
-    except duckdb.BinderException: pass
+    except duckdb.BinderException: 
+        # [GLOBAL-ARC-15] Safe Semantic Introspection
+        pass
+    except Exception as e:
+        logger.error(f"[GLOBAL-ARC-27] Error in get_spatial_and_h3_stats: {e}")
+        raise e
+        
     return stats
 
 def audit_parquet_files(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection, toi_h3_totals: Dict[int, int]) -> Dict[str, Any]:
@@ -360,7 +379,7 @@ def audit_parquet_files(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConn
                 if f.is_file() and not f.name.startswith('.') and 'isochrones' not in f.name and 'clipped' not in f.name:
                      parquet_files.append((step, f))
 
-    print(f"\n📊 Starting Native DuckDB Semantic Audit for HTML Matrices...")
+    logger.info(f"\n📊 Starting Native DuckDB Semantic Audit for HTML Matrices...")
 
     for step, file_path in parquet_files:
         file_name = file_path.name
@@ -376,7 +395,6 @@ def audit_parquet_files(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConn
              theme, feature_type = match.group(1), match.group(2)
             
         schema_key = f"{step}_{theme}_{feature_type}"
-        print(f"     [HTML] Profiling Matrix & Distributions: {step.upper()} | {theme}_{feature_type}...")
         str_path = file_path.as_posix()
         
         try: 
@@ -494,9 +512,10 @@ def generate_step_html(target_step: str, schemas_data: Dict[str, Any], output_pa
                 is_step_0=(target_step == 'step_0'),
                 FILTER_MAPPINGS=FILTER_MAPPINGS
             ))
-        print(f"✅ Generated Step-Specific HTML Audit ({target_step.upper()}) at: {output_path}")
-    except IOError as e: 
-        print(f"❌ Error writing HTML output for {target_step}: {e}")
+        logger.info(f"✅ Generated Step-Specific HTML Audit ({target_step.upper()}) at: {output_path}")
+    except IOError as e:
+        logger.error(f"❌ Error writing HTML output for {target_step}: {e}")
+        raise e
 
 def generate_compare_html(schemas_data: Dict[str, Any], output_path: str, run_name: str, ini_filters: Dict[str, List[str]], base_dir: Path) -> None:
     from jinja2 import Environment, FileSystemLoader
@@ -591,10 +610,10 @@ def generate_compare_html(schemas_data: Dict[str, Any], output_path: str, run_na
                 run_name=run_name,
                 groups=groups_context
             ))
-        print(f"✅ Generated Comparison Dashboard HTML at: {output_path}")
-    except IOError as e: 
-        print(f"❌ Error writing Comparison Dashboard HTML output: {e}")
-
+        logger.info(f"✅ Generated Comparison Dashboard HTML at: {output_path}")
+    except IOError as e:
+        logger.error(f"❌ Error writing Comparison Dashboard HTML output: {e}")
+        raise e
 
 def run_semantic_matrix_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> None:
     run_dir = base_dir / "data" / "runs" / run_name
@@ -605,11 +624,11 @@ def run_semantic_matrix_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDB
     ini_filters = get_ini_filters(base_dir, run_name)
     
     txt_path = generate_txt_audit(run_name, base_dir, conn)
-    print(f"✅ TXT Audit successfully generated at: {txt_path}")
+    logger.info(f"✅ TXT Audit successfully generated at: {txt_path}")
     schemas_data = audit_parquet_files(run_name, base_dir, conn, toi_h3_totals)
     
     if not schemas_data: 
-        print("⚠️ Warning: No valid Step 0/1/2 schemas extracted for the HTML Matrix.")
+        logger.warning("⚠️ Warning: No valid Step 0/1/2 schemas extracted for the HTML Matrix.")
     else:
         for target_step in ['step_0', 'step_1', 'step_2']:
             generate_step_html(target_step, schemas_data, str(audit_dir / f"semantic_audit_{target_step}_{run_name}.html"), run_name, base_dir)

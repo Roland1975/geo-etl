@@ -1,4 +1,5 @@
-# VERSION ID: MAN30
+# main.py
+# VERSION ID: MAN31
 import os
 import sys
 import shutil
@@ -114,7 +115,7 @@ def display_global_execution_plan(run_id: str, run_dir: Path) -> None:
     Displays strictly the global execution parameters upfront.
     """
     main_logger.info("==================================================")
-    main_logger.info(f"🚀 {COLOR_BOLD_YELLOW}STARTING GEO ETL PIPELINE (v0.30 Strict-Config){COLOR_RESET}")
+    main_logger.info(f"🚀 {COLOR_BOLD_YELLOW}STARTING GEO ETL PIPELINE (v0.31 Strict-Architecture){COLOR_RESET}")
     main_logger.info("==================================================")
     main_logger.info(f"Run ID: {COLOR_CYAN}{run_id}{COLOR_RESET}")
     main_logger.info(f"Environment frozen in: {COLOR_CYAN}{run_dir.as_posix()}{COLOR_RESET}")
@@ -128,7 +129,6 @@ def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: 
     main_logger.info("")
     main_logger.info(f"{COLOR_BOLD_YELLOW}{title}{COLOR_RESET}")
     
-    # 1. Fallback & Routing Strategy [REG-GEN-SRC-01]
     if reads_from:
         use_current = bool(config[f"{step_id}.load_step_{reads_from}_current_run"])
         if use_current:
@@ -140,7 +140,6 @@ def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: 
             config[f"{step_id}.input_dir"] = fallback
             main_logger.info(f"   🔗 Routing Strategy: {COLOR_YELLOW}FALLBACK DIR{COLOR_RESET} -> {COLOR_CYAN}{fallback}{COLOR_RESET}")
     
-    # 2. Execution parameters (Schemas)
     main_logger.info("   ⚙️ Active Schemas & Parameters:")
     schemas_found = False
     
@@ -225,6 +224,7 @@ def main() -> None:
         main_logger.error("")
         main_logger.error(f"❌ {COLOR_RED}ETL PIPELINE ABORTED CRITICALLY{COLOR_RESET} (Time: {elapsed_time:.2f}s)")
         main_logger.error(f"Reason: {str(e)}")
+        # [GLOBAL-ARC-27] Strict Exception Bubbling
         raise e
 
 if __name__ == "__main__":

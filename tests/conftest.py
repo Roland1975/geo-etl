@@ -1,4 +1,5 @@
-# VERSION ID: TCF27
+# tests/conftest.py
+# VERSION ID: TCF31
 import duckdb
 import pytest
 from typing import Generator

@@ -1,4 +1,5 @@
-# VERSION ID: QGS2F
+# core/qgis_generator.py
+# VERSION ID: QGS31
 import duckdb
 import os
 import xml.etree.ElementTree as ET
@@ -75,7 +76,8 @@ class QGISWorkspaceGenerator:
             if 'categories' in misc and misc['categories'] and 'primary' in misc['categories']:
                 return str(misc['categories']['primary']).replace(' ', '_').lower()
             return "unknown"
-        except Exception:
+        except Exception as e:
+            logger.warning(f"Failed to parse subtype from misc json: {e}")
             return "unknown"
 
     def _create_minimal_qgis_tree(self) -> Tuple[ET.Element, ET.Element, ET.Element]:
@@ -106,8 +108,8 @@ class QGISWorkspaceGenerator:
         try:
             h3_cells = [row[0] for row in self.conn.execute(query_h3).fetchall()]
         except duckdb.BinderException as e:
-            logger.error(f"Failed to query H3 indices from source expression: {e}")
-            return 0
+            logger.error(f"[GLOBAL-ARC-27] Failed to query H3 indices from source expression: {e}")
+            raise e
 
         output_dir.mkdir(parents=True, exist_ok=True)
         files_generated = 0

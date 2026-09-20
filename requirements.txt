@@ -1,4 +1,5 @@
-# VERSION ID: RQ29B
+# requirements.txt
+# VERSION ID: REQ31
 #utilisé dans Dockerfile : pip install -r requirements.txt
 
 #Core ETL Packages

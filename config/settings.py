@@ -1,4 +1,5 @@
-# VERSION ID: CFG28
+# config/settings.py
+# VERSION ID: CFG31
 import os
 import configparser
 import ast
@@ -38,7 +39,7 @@ def load_config(ini_file_name: str = "settings.ini") -> StrictConfig:
     config_path = Path(__file__).parent / ini_file_name
     
     if not config_path.exists():
-        raise FileNotFoundError(f"Missing configuration file: {config_path}")
+        raise FileNotFoundError(f"[GLOBAL-ARC-25] Missing configuration file: {config_path}")
 
     parser = configparser.ConfigParser()
     parser.read(config_path, encoding='utf-8')

@@ -1,4 +1,5 @@
-# VERSION ID: LGC4E
+# core/logic_step_4.py
+# VERSION ID: LGC41
 import duckdb
 import requests
 import json
@@ -27,6 +28,7 @@ class Step4ValhallaProcessor:
         self._register_udfs()
 
     def _update_progress(self, costing: str, batch_size: int = 1) -> None:
+        # [GLOBAL-ARC-19] Thread-safe progress tracking
         with self.lock:
             self.processed_calls += batch_size
             current_mem = psutil.Process().memory_info().rss / (1024 * 1024)
@@ -43,6 +45,7 @@ class Step4ValhallaProcessor:
     def _register_udfs(self) -> None:
         
         def _valhalla_isochrone_arrow_udf(lon_col: pa.Array, lat_col: pa.Array, costing_col: pa.Array, contour_col: pa.Array) -> pa.Array:
+            # [GLOBAL-ARC-20] Arrow vectorized batches
             lons = lon_col.to_pylist()
             lats = lat_col.to_pylist()
             costings = costing_col.to_pylist()
@@ -55,6 +58,7 @@ class Step4ValhallaProcessor:
             costing_val = costings[0] if costings else "unknown"
             self._update_progress(costing_val, batch_size)
             
+            # [GLOBAL-ARC-21] TCP Connection Pooling
             with requests.Session() as session:
                 
                 def fetch(idx: int) -> Optional[str]:
@@ -86,17 +90,17 @@ class Step4ValhallaProcessor:
                         
                         raise ValueError(f"[REG-VAL-02] Invalid Valhalla API response format for [{lat}, {lon}]. Missing valid geometry coordinates.")
                         
-                    except ValueError as ve:
-                        raise ve
-                    except requests.exceptions.RequestException as e:
-                        logger.warning(f"[REG-VAL-02] Valhalla API Connection Failure for Origin [{lat}, {lon}]: {e}")
-                        return None
+                    except Exception as e:
+                        # [GLOBAL-ARC-27] Strict Exception Bubbling (Fail-Fast for Network Errors)
+                        logger.error(f"[REG-VAL-02] Valhalla API Failure for Origin [{lat}, {lon}]: {e}")
+                        raise e
                         
                 with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
                     results = list(executor.map(fetch, range(batch_size)))
                     
             return pa.array(results, type=pa.string())
 
+        # [GLOBAL-ARC-16] side_effects=True prevents double optimizer execution
         self.conn.create_function(
             "valhalla_isochrone_geojson_udf", 
             _valhalla_isochrone_arrow_udf, 
@@ -141,8 +145,11 @@ class Step4ValhallaProcessor:
         try:
             desc_info = self.conn.execute(f"DESCRIBE SELECT geometry FROM {source_expression}").fetchone()
             col_type = str(desc_info[1]).upper() if desc_info else "GEOMETRY"
-        except Exception:
-            col_type = "GEOMETRY"
+        except duckdb.BinderException:
+            # [GLOBAL-ARC-14] Empty state fallback
+            logger.warning(f"Table or Geometry missing in {source_expression}. Skipping Routing execution.")
+            self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT NULL AS id, NULL AS costing, NULL::INTEGER AS contour, NULL::GEOMETRY AS isochrone_geom WHERE 1=0")
+            return
             
         geom_expr = "ST_GeomFromWKB(geometry)" if "BLOB" in col_type else "geometry"
         contours_sql = "[" + ", ".join(map(str, contours)) + "]"

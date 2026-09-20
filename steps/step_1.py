@@ -1,4 +1,5 @@
-# VERSION ID: ST128
+# steps/step_1.py
+# VERSION ID: ST131
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
@@ -13,19 +14,26 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
     logger.info(f"Executing H3 Indexing & Geometry processing for: {theme}_{feature_type}...")
     
     context_id = f"step1_{theme}_{feature_type}"
+    # [GLOBAL-ARC-11] Isolation Multithread
     conn = get_duckdb_connection(config, context_id=context_id)
     
     processor = Step1Processor(conn, toi_bbox, h3_resolutions, segmentize_step_m)
-    processor.process_feature(source_expression=source_expr, output_table_name=table_name, theme=theme, feature_type=feature_type)
     
-    res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
-    count = res[0] if res else 0
-    
-    logger.info(f"Exporting {theme}_{feature_type} Master Table to Parquet...")
-    conn.execute(f"COPY {table_name} TO '{out_parquet.as_posix()}' (FORMAT PARQUET)")
-    logger.info(f"Successfully processed {theme}_{feature_type} -> \033[1;92m{count}\033[0m entries saved.")
-    
-    conn.close()
+    try:
+        processor.process_feature(source_expression=source_expr, output_table_name=table_name, theme=theme, feature_type=feature_type)
+        
+        res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
+        count = res[0] if res else 0
+        
+        logger.info(f"Exporting {theme}_{feature_type} Master Table to Parquet...")
+        conn.execute(f"COPY {table_name} TO '{out_parquet.as_posix()}' (FORMAT PARQUET)")
+        logger.info(f"Successfully processed {theme}_{feature_type} -> \033[1;92m{count}\033[0m entries saved.")
+    except Exception as e:
+        logger.error(f"Critical execution error in Step 1 Thread for '{theme}_{feature_type}': {e}")
+        raise e
+    finally:
+        conn.close()
+        
     return int(count)
 
 def run_step_1(config: Dict[str, Any], run_dir: Path) -> None:
@@ -69,7 +77,6 @@ def run_step_1(config: Dict[str, Any], run_dir: Path) -> None:
             local_input_path = input_dir / f"{schema}_{toi_name}.parquet"
             
             if not local_input_path.exists():
-                logger.warning(f"Source file not found: {local_input_path}. Skipping.")
                 continue
             
             source_expr = f"read_parquet('{local_input_path.as_posix()}')"
@@ -84,6 +91,7 @@ def run_step_1(config: Dict[str, Any], run_dir: Path) -> None:
             try:
                 total_saved += future.result()
             except Exception as e:
+                # [GLOBAL-ARC-27] Orchestrator Fail Fast
                 logger.error(f"Critical failure while processing schema {schema}: {str(e)}")
                 raise e
                 

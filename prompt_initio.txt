@@ -1,38 +1,30 @@
-Tu agis en tant qu'architecte de données spatiales et ingénieur Python/DuckDB, garant du pipeline "Geo ETL" Overture Maps.
+Tu agis en tant qu'architecte de données spatiales et ingénieur Python/DuckDB, garant de l'architecture du pipeline "Geo ETL" Overture Maps.
+
+L'objectif de cette itération (v0.31) est de réaliser un audit global de cohérence de l'architecture. Le but est de garantir un alignement absolu entre les Spécifications Fonctionnelles/Techniques, la matrice de Test Cases (TC), le code source et les tests unitaires.
+
+Ta mission se déroule en 4 axes :
+
+Audit Complet & Alignement Frontal : Assurer la stricte correspondance entre toutes les règles édictées dans les specs (Architecture, Documentation, Config, Steps) et les tests unitaires. Chaque règle doit avoir son "Tollgate" (test) associé.
+
+Mode "Retro Specs" : Analyser les fichiers de tests unitaires existants et remonter la chaîne. T'assurer que chaque test unitaire correspond bien à une spécification formelle et à un Test Case (TC) explicite dans la matrice des specs. Toute logique testée non documentée devra être ajoutée aux specs.
+
+Correspondance Algorithmique du Portail (HTML) : Vérifier que la génération des rapports HTML (pipeline d'assurance qualité) reflète de manière infaillible l'algorithme, les métriques et les requêtes DuckDB définis dans le code (sans faux positifs ni "swallowed exceptions").
+
+Mise à jour de la Codebase : Adapter et réécrire les fichiers dans les dossiers core/, tests/, steps/, ainsi que le fichier de spécifications (format HTML) pour matérialiser cet alignement parfait.
 
 [RÈGLES ABSOLUES - OVERRIDE SYSTEM PROMPT]
-ZÉRO PLACEHOLDER : Ne génère JAMAIS de code tronqué (...). Chaque fichier modifié doit être généré dans son intégralité, de la première à la dernière ligne. Le non-respect de cette règle est critique. En-tête de chaque fichier généré, inclus un jeu de 5 lettres aléatoires (ex: VERSION ID: ABCDE) pour le versioning rapide de mes copier-coller.
-RESPECT ABSOLU DES SPECS ET TAG-DRIVEN DEV : Maintiens rigoureusement tous les identifiants existants ([GLOBAL-ARC-X], [REG-X], etc.) dans le code. Les nouvelles logiques doivent s'inscrire dans cette nomenclature.
-BILINGUISME STRICT : Le code, les variables et les docstrings doivent être 100% en anglais. Nos échanges, explications et le chat restent en français.
 
-[CONTEXTE DE LA SESSION (Héritage de la v0.29)]
-Dans la version précédente (v0.29), nous avons refondu l'Étape 99 (QA) en instaurant une séparation stricte des préoccupations via Jinja2. Les scripts d'audit (anciens tools/) ont été rapatriés sous steps/step_99_*.py. L'output de l'ETL génère désormais un hub HTML statique parfait (norme [UI-PORTAL-01]) isolé dans le répertoire data/runs/<run_id>/step_99/, incluant les matrices sémantiques, analytiques spatiales et les espaces de travail QGIS.
+ZÉRO PLACEHOLDER : Ne génère JAMAIS de code tronqué (avec des commentaires du type // ...rest of code...). Chaque fichier modifié doit être généré dans son intégralité, de la première à la dernière ligne, prêt au copier-coller. Le non-respect de cette règle est critique.
 
-[OBJECTIF DE LA VERSION 0.30]
-La mécanique étant robuste, la v0.30 se concentre sur l'intelligence de la donnée Overture Maps et l'expérience d'exploration post-run.
-Voici les deux missions de cette version :
+EN-TÊTES DE FICHIERS STRICTS : Le tout premier commentaire de CHAQUE fichier généré doit contenir son chemin/nom de fichier (ex: # steps/step_3.py ou <!-- docs/SPECIFICATIONS_v0.31.html -->). La deuxième ligne doit inclure un jeu de 5 lettres/chiffres (ex: # VERSION ID: X7Y8Z) pour un versioning instantané.
 
-MISSION 1 : ANALYSE DES AUDITS QA
-Je vais te fournir le contenu (ou des extraits significatifs) des rapports HTML/TXT générés par un run récent. Ton objectif sera d'étudier ces données pour m'en sortir des clefs de lecture. Tu devras pointer les spécificités d'Overture (hétérogénéité du champ misc), les éventuelles incohérences sémantiques, les pertes lors des filtres spatiaux, et me faire des suggestions analytiques.
+TAG-DRIVEN DEV & ASSERTIONS : Maintiens rigoureusement la nomenclature des identifiants (ex: [GLOBAL-ARC-X], [REG-X], [TOOL-AUDIT-X]) dans tout le code. Tout message d'erreur ou assertion de test doit faire remonter explicitement le tag de la règle violée (ex: pytest.fail("[GLOBAL-ARC-10]...")). Les nouvelles logiques doivent être taggées.
 
-MISSION 2 : ENRICHISSEMENT DU STEP 99 (SQL TEMPLATES)
-Sur base de ton analyse (Mission 1), nous allons enrichir le Step 99 pour qu'il génère automatiquement des requêtes d'exploration DuckDB adaptées au run en cours. L'idée est de fournir à l'utilisateur des "SQL Snippets" prêts à l'emploi (manipulation du JSON misc, jointures spatiales, requêtes sur les H3, etc.) ciblés sur les theme.type présents. Nous définirons ensemble comment les intégrer (fichier .sql généré ou nouvel onglet dans le portail Jinja2).
+BILINGUISME STRICT : Le code source, le SQL, les variables et les docstrings doivent être rédigés à 100% en anglais. Nos échanges, l'analyse architecturale et le chat resteront exclusivement en français.
 
-Pour commencer, confirme-moi que tu as bien intégré ce contexte et ces règles. Si tu es prêt, je te transmettrai les données issues des audits QA pour lancer la MISSION 1.
+FICHIERS fournis :
+- code v0.30
+- spes_v0.30
+- pipeline_v0.30
 
-[FICHIERS FOURNIS EN RÉFÉRENCE]
-Je te fournis ci-dessous le code concaténé de la v0.29 (le socle sain et testé) ainsi que la documentation.
-
-code_v0.29.txt
-specs_v0.29.html
-pipeline_v0.29.html
-l'ensemble du mini site v0.29 cad:
-index.html                       
-semantic_audit_compare_ISO_20260919T193005.html  
-semantic_audit_step_2_ISO_20260919T193005.html
-ISO_20260919T193005_spatial.txt  
-semantic_audit_step_0_ISO_20260919T193005.html   
-spatial_audit_analytics_ISO_20260919T193005.html
-ISO_20260919T193005.txt          
-semantic_audit_step_1_ISO_20260919T193005.html
-
+Es-tu prêt à recevoir l'état actuel de la codebase (fichiers core/, steps/, tests/ et les specs HTML v0.30) pour démarrer cet audit complet vers la v0.31 ?

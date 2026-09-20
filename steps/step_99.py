@@ -1,5 +1,5 @@
 # steps/step_99.py
-# VERSION ID: ST991
+# VERSION ID: ST993
 
 import logging
 from pathlib import Path
@@ -48,6 +48,7 @@ def run_step_99(config: Dict[str, Any], run_dir: Path) -> None:
         generate_qa_portal(run_name, base_dir)
             
     except Exception as e:
+        # [GLOBAL-ARC-27] Strict Exception Bubbling
         logger.error(f"Critical failure during Step 99 QA automation: {str(e)}")
         raise e
     finally:

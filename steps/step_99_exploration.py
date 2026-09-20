@@ -1,4 +1,5 @@
-# VERSION ID: EXP30
+# steps/step_99_exploration.py
+# VERSION ID: EXP31
 import duckdb
 import pandas as pd
 from pathlib import Path
@@ -41,8 +42,9 @@ def run_exploration_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyCo
             df_poi = conn.execute(query_poi).df()
             poi_html = df_poi.to_html(classes="striped", index=False, na_rep="N/A")
         except Exception as e:
+            # [GLOBAL-ARC-27] Strict Exception Bubbling
             logger.error(f"Error executing POI exploration query: {e}")
-            poi_html = f"<p>Error executing POI query: {e}</p>"
+            raise e
 
     # Query 2: Network Capacity
     net_html = "<p>No transportation segment data found in Step 2.</p>"
@@ -63,8 +65,9 @@ def run_exploration_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyCo
             df_net = conn.execute(query_net).df()
             net_html = df_net.to_html(classes="striped", index=False, na_rep="N/A")
         except Exception as e:
+            # [GLOBAL-ARC-27] Strict Exception Bubbling
             logger.error(f"Error executing Network exploration query: {e}")
-            net_html = f"<p>Error executing Network query: {e}</p>"
+            raise e
 
     # Build Standalone HTML compatible with the portal's PicoCSS framework
     html_content = f"""<!DOCTYPE html>

@@ -1,4 +1,5 @@
-# VERSION ID: PO930
+# steps/step_99_portal.py
+# VERSION ID: PO931
 import os
 import datetime
 from pathlib import Path
@@ -79,7 +80,11 @@ def generate_qa_portal(run_name: str, base_dir: Path) -> None:
     output_html = template.render(context)
     
     output_path = step99_dir / "index.html"
-    with open(output_path, "w", encoding="utf-8") as f:
-        f.write(output_html)
-        
-    logger.info(f"   🌐 [UI-PORTAL-01] QA Portal generated successfully at: {output_path.as_posix()}")
+    try:
+        with open(output_path, "w", encoding="utf-8") as f:
+            f.write(output_html)
+        logger.info(f"   🌐 [UI-PORTAL-01] QA Portal generated successfully at: {output_path.as_posix()}")
+    except Exception as e:
+        # [GLOBAL-ARC-27] Strict Exception Bubbling
+        logger.error(f"Failed to generate QA Portal HTML: {e}")
+        raise e

@@ -1,4 +1,5 @@
-# VERSION ID: ST228
+# steps/step_2.py
+# VERSION ID: ST231
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
@@ -13,19 +14,26 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
     logger.info(f"Applying semantic and spatial filters for: {theme}_{feature_type}...")
     
     context_id = f"step2_{theme}_{feature_type}"
+    # [GLOBAL-ARC-11] Isolation Multithread
     conn = get_duckdb_connection(config, context_id=context_id)
     
     processor = Step2Processor(conn)
-    processor.process_feature(source_expression=source_expr, output_table_name=table_name, theme=theme, feature_type=feature_type, categories_filter=cat_filter, confidence_threshold=conf)
     
-    res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
-    count = res[0] if res else 0
-    
-    logger.info(f"Exporting filtered {theme}_{feature_type} Master Table to Parquet...")
-    conn.execute(f"COPY {table_name} TO '{out_parquet.as_posix()}' (FORMAT PARQUET)")
-    logger.info(f"Successfully filtered {theme}_{feature_type} -> \033[1;92m{count}\033[0m valid entries kept.")
-    
-    conn.close()
+    try:
+        processor.process_feature(source_expression=source_expr, output_table_name=table_name, theme=theme, feature_type=feature_type, categories_filter=cat_filter, confidence_threshold=conf)
+        
+        res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
+        count = res[0] if res else 0
+        
+        logger.info(f"Exporting filtered {theme}_{feature_type} Master Table to Parquet...")
+        conn.execute(f"COPY {table_name} TO '{out_parquet.as_posix()}' (FORMAT PARQUET)")
+        logger.info(f"Successfully filtered {theme}_{feature_type} -> \033[1;92m{count}\033[0m valid entries kept.")
+    except Exception as e:
+        logger.error(f"Critical execution error in Step 2 Thread for '{theme}_{feature_type}': {e}")
+        raise e
+    finally:
+        conn.close()
+        
     return int(count)
 
 def run_step_2(config: Dict[str, Any], run_dir: Path) -> None:
@@ -59,7 +67,6 @@ def run_step_2(config: Dict[str, Any], run_dir: Path) -> None:
             local_input_path = input_dir / f"{schema}_{toi_name}.parquet"
             
             if not local_input_path.exists():
-                logger.warning(f"Source file not found: {local_input_path}. Skipping.")
                 continue
                 
             cat_filter = config[f"step_2.{schema}_categories"]
@@ -80,6 +87,7 @@ def run_step_2(config: Dict[str, Any], run_dir: Path) -> None:
             try:
                 total_saved += future.result()
             except Exception as e:
+                # [GLOBAL-ARC-27] Orchestrator Fail Fast
                 logger.error(f"Critical failure while processing schema {schema}: {str(e)}")
                 raise e
                 

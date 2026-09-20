@@ -1,4 +1,5 @@
-# VERSION ID: TS428
+# tests/test_logic_step_4.py
+# VERSION ID: TS432
 import duckdb
 import pytest
 import requests
@@ -97,11 +98,30 @@ def test_valhalla_malformed_response_enforcement(mock_post: MagicMock, memory_db
         processor.process_isochrones(source_table, "out_malformed", "auto", [5])
 
 @patch('requests.Session.post', side_effect=requests.exceptions.ConnectionError("API Down"))
-def test_valhalla_empty_state_resilience(mock_post: MagicMock, memory_db: duckdb.DuckDBPyConnection) -> None:
+def test_valhalla_api_failure_fail_fast(mock_post: MagicMock, memory_db: duckdb.DuckDBPyConnection) -> None:
+    """
+    [GLOBAL-ARC-27] Validates that network interruptions are explicitly bubbled up 
+    (Fail Fast) rather than silently returning an empty GeoParquet file.
+    """
     processor = Step4ValhallaProcessor(memory_db, api_url="http://mock-valhalla")
     source_table = create_mock_places_for_valhalla(memory_db)
     
-    processor.process_isochrones(source_table, "out_isochrones_empty", "auto", [5])
+    with pytest.raises(duckdb.InvalidInputException, match=r"API Down"):
+        processor.process_isochrones(source_table, "out_isochrones_fail", "auto", [5])
+
+@patch('requests.Session.post')
+def test_valhalla_empty_state_resilience(mock_post: MagicMock, memory_db: duckdb.DuckDBPyConnection) -> None:
+    """
+    [GLOBAL-ARC-14] Validates that processing an empty POI list correctly outputs 
+    an empty table retaining the proper geometry schema without hitting the API.
+    """
+    processor = Step4ValhallaProcessor(memory_db, api_url="http://mock-valhalla")
+    
+    # FIX: Initialize the source table structure in memory_db before copying it
+    create_mock_places_for_valhalla(memory_db)
+    memory_db.execute("CREATE TEMP TABLE mock_empty_valhalla AS SELECT * FROM mock_places_valhalla WHERE 1=0")
+    
+    processor.process_isochrones("mock_empty_valhalla", "out_isochrones_empty", "auto", [5])
     
     res_emp = memory_db.execute("SELECT COUNT(*) FROM out_isochrones_empty").fetchone()
     count_emp = res_emp[0] if res_emp else 0

@@ -1,4 +1,5 @@
-# VERSION ID: ST028
+# steps/step_0.py
+# VERSION ID: ST031
 import sys
 import subprocess
 import logging
@@ -54,10 +55,12 @@ def run_step_0(config: Dict[str, Any], run_dir: Path) -> None:
             try:
                 res = duckdb.query(f"SELECT COUNT(*) FROM read_parquet('{out_file.as_posix()}')").fetchone()
                 count = res[0] if res else 0
-                logger.info(f"Successfully downloaded {schema} -> {count} entries extracted.")
-            except Exception:
-                logger.info(f"Successfully downloaded {schema} to {out_file.name}")
+                logger.info(f"Successfully downloaded {schema} -> \033[1;92m{count}\033[0m entries extracted.")
+            except Exception as e:
+                # [GLOBAL-ARC-27] Strict Exception Bubbling
+                logger.error(f"[GLOBAL-ARC-27] Verification failed after Overture download: {e}")
+                raise e
                 
         except subprocess.CalledProcessError as e:
-            logger.error(f"Failed to download {schema}: {str(e)}")
+            logger.error(f"Failed to download {schema} via Overture Maps CLI: {str(e)}")
             raise e

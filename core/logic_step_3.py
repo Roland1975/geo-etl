@@ -1,4 +1,5 @@
-# VERSION ID: LGC3D
+# core/logic_step_3.py
+# VERSION ID: LGC31
 import duckdb
 import h3
 import time
@@ -9,6 +10,9 @@ from typing import Optional, Dict
 logger = logging.getLogger(__name__)
 
 class Step3Processor:
+    """
+    [GLOBAL-ARC-12] Dynamic Feature Processing engine for Spatial 1-N Clipping.
+    """
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
         self.conn.execute("INSTALL spatial; LOAD spatial;")
@@ -17,14 +21,21 @@ class Step3Processor:
             if h3_index_int is None: return None
             try:
                 h_str = hex(h3_index_int)[2:] 
-                if hasattr(h3, 'cell_to_boundary'): boundary = h3.cell_to_boundary(h_str)
-                else: boundary = h3.h3_to_geo_boundary(h_str)
+                if hasattr(h3, 'cell_to_boundary'): 
+                    boundary = h3.cell_to_boundary(h_str)
+                else: 
+                    boundary = h3.h3_to_geo_boundary(h_str)
+                
                 coords_list = [f"{pt[1]} {pt[0]}" for pt in boundary]
-                if coords_list[0] != coords_list[-1]: coords_list.append(coords_list[0])
+                if coords_list[0] != coords_list[-1]: 
+                    coords_list.append(coords_list[0])
                 return f"POLYGON(({', '.join(coords_list)}))"
-            except Exception:
-                return None
+            except Exception as e:
+                # [GLOBAL-ARC-27] Strict Error Bubbling
+                logger.error(f"UDF Error in H3 boundary generation: {e}")
+                raise e
 
+        # [GLOBAL-ARC-16] UDF Null Resilience
         self.conn.create_function("h3_cell_to_boundary_wkt_udf", _h3_cell_to_boundary_wkt_udf, [int], str, null_handling="special") # type: ignore
 
     def _log_perf(self, stage: str, start_time: float, schema_context: str) -> float:
@@ -65,17 +76,23 @@ class Step3Processor:
         count = res[0] if res else 0
         return count == expected_count
 
-    def verify_valid_h3_index(self, table_name: str) -> bool:
-        res = self.conn.execute(f"SELECT h3_index FROM {table_name} LIMIT 1").fetchone()
-        return res is not None and res[0] > 0
-
     def process_clipping(self, source_expression: str, output_table_name: str, resolution: int, expected_geom_type: str, prune_area: float = 1.0, prune_length: float = 0.1) -> None:
+        """
+        [REG-GEO-PRN-01] Micro-Debris Pruning applied via robust topological evaluation.
+        """
         context_id = output_table_name.replace("tmp_clipped_", "")
         t0 = time.time()
 
-        desc_info = self.conn.execute(f"DESCRIBE SELECT geometry FROM {source_expression}").fetchone()
-        col_type = str(desc_info[1]).upper() if desc_info else "GEOMETRY"
-        
+        # [GLOBAL-ARC-13] Blob Hydration Check
+        try:
+            desc_info = self.conn.execute(f"DESCRIBE SELECT geometry FROM {source_expression}").fetchone()
+            col_type = str(desc_info[1]).upper() if desc_info else "GEOMETRY"
+        except duckdb.BinderException:
+            # [GLOBAL-ARC-14] Empty State Resilience / Missing Table
+            logger.warning(f"Table or Geometry missing in {source_expression}. Triggering empty state logic.")
+            self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT NULL AS h3_index, NULL AS id, NULL::GEOMETRY AS clipped_geom WHERE 1=0")
+            return
+            
         geom_expr = "ST_GeomFromWKB(geometry)" if "BLOB" in col_type else "geometry"
         h3_col = f"h3_res{resolution}"
         
@@ -94,11 +111,17 @@ class Step3Processor:
         """)
         t0 = self._log_perf("2. Hex Boundaries & Reprojection", t0, context_id)
 
-        pruning_filter = "ST_IsEmpty(clipped_geom) = FALSE"
-        if "POLYGON" in expected_geom_type.upper():
-            pruning_filter += f" AND ST_Area(clipped_geom) >= {prune_area}"
-        elif "LINE" in expected_geom_type.upper():
-            pruning_filter += f" AND ST_Length(clipped_geom) >= {prune_length}"
+        # [REG-GEO-PRN-01] Mixed Geometry Topological Filter
+        pruning_filter = f"""
+            ST_IsEmpty(clipped_geom) = FALSE
+            AND (
+                CASE 
+                    WHEN ST_GeometryType(clipped_geom)::VARCHAR ILIKE '%POLYGON%' THEN ST_Area(clipped_geom) >= {prune_area}
+                    WHEN ST_GeometryType(clipped_geom)::VARCHAR ILIKE '%LINESTRING%' THEN ST_Length(clipped_geom) >= {prune_length}
+                    ELSE TRUE
+                END
+            )
+        """
 
         self.conn.execute(f"""
             CREATE TABLE {output_table_name} AS 
@@ -113,4 +136,5 @@ class Step3Processor:
         """)
         self._log_perf("3. Surgical Clipping, Pruning & Assembly", t0, context_id)
         
+        # [GLOBAL-ARC-10] Enforce Geometry Contract
         self.enforce_strict_multipart_geometry(output_table_name, "clipped_geom", expected_geom_type)

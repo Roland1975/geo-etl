@@ -1,4 +1,5 @@
-# VERSION ID: ST428
+# steps/step_4.py
+# VERSION ID: ST431
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
@@ -13,20 +14,30 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
     logger.info(f"Generating '{costing}' Isochrones via Valhalla...")
     
     context_id = f"step4_{costing}"
+    # [GLOBAL-ARC-11] Isolation Multithread
     conn = get_duckdb_connection(config, context_id=context_id)
     
     processor = Step4ValhallaProcessor(conn, api_url=api_url, smoothing_profiles=smoothing_profiles)
-    processor.process_isochrones(source_expression=source_expr, output_table_name=table_name, costing=costing, contours=contours)
     
-    res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
-    count = res[0] if res else 0
-    
-    logger.info(f"Exporting Isochrones ({costing}) Master Table to Parquet...")
-    conn.execute(f"COPY {table_name} TO '{out_parquet.as_posix()}' (FORMAT PARQUET)")
-    
-    logger.info(f"Successfully processed {costing} isochrones -> \033[1;92m{count}\033[0m features saved. (Peak RAM: {processor.peak_memory_mb:.1f} MB)")
-    
-    conn.close()
+    try:
+        processor.process_isochrones(source_expression=source_expr, output_table_name=table_name, costing=costing, contours=contours)
+        
+        res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
+        count = res[0] if res else 0
+        
+        if bool(config["global.export_parquet"]):
+            logger.info(f"Exporting Isochrones ({costing}) Master Table to Parquet...")
+            conn.execute(f"COPY {table_name} TO '{out_parquet.as_posix()}' (FORMAT PARQUET)")
+            
+        logger.info(f"Successfully processed {costing} isochrones -> \033[1;92m{count}\033[0m features saved. (Peak RAM: {processor.peak_memory_mb:.1f} MB)")
+        
+    except Exception as e:
+        # [GLOBAL-ARC-27] Catch and Raise (Fail Fast)
+        logger.error(f"Critical execution error in Valhalla Thread '{costing}': {e}")
+        raise e
+    finally:
+        conn.close()
+        
     return int(count)
 
 def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
@@ -84,6 +95,7 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
             try:
                 total_saved += future.result()
             except Exception as e:
+                # [GLOBAL-ARC-27] Orchestrator Fail Fast
                 logger.error(f"Critical failure while processing Valhalla routing for {costing}: {str(e)}")
                 raise e
                 
