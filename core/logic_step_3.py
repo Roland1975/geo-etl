@@ -1,5 +1,5 @@
 # core/logic_step_3.py
-# VERSION ID: LGC31
+# VERSION ID: LGC35
 import duckdb
 import h3
 import time
@@ -64,21 +64,10 @@ class Step3Processor:
         if len(types) > 1 or (types and types[0] != expected_type.upper()):
             raise ValueError(f"[GLOBAL-ARC-10] Contract Violation in '{table_name}': Expected {expected_type.upper()}, found {types}.")
 
-    def verify_schema_types(self, table_name: str, expected_types: Dict[str, str]) -> bool:
-        query = f"DESCRIBE {table_name}"
-        actual_types = {row[0]: row[1] for row in self.conn.execute(query).fetchall()}
-        for col, expected_type in expected_types.items():
-            if col not in actual_types or expected_type not in actual_types[col]: return False
-        return True
-
-    def verify_row_count(self, table_name: str, expected_count: int) -> bool:
-        res = self.conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
-        count = res[0] if res else 0
-        return count == expected_count
-
     def process_clipping(self, source_expression: str, output_table_name: str, resolution: int, expected_geom_type: str, prune_area: float = 1.0, prune_length: float = 0.1) -> None:
         """
         [REG-GEO-PRN-01] Micro-Debris Pruning applied via robust topological evaluation.
+        [REG-H3-SCH-02] Spatial Clipping Contract 1-N propagation.
         """
         context_id = output_table_name.replace("tmp_clipped_", "")
         t0 = time.time()
@@ -88,9 +77,9 @@ class Step3Processor:
             desc_info = self.conn.execute(f"DESCRIBE SELECT geometry FROM {source_expression}").fetchone()
             col_type = str(desc_info[1]).upper() if desc_info else "GEOMETRY"
         except duckdb.BinderException:
-            # [GLOBAL-ARC-14] Empty State Resilience / Missing Table
+            # [GLOBAL-ARC-14] Empty State Resilience
             logger.warning(f"Table or Geometry missing in {source_expression}. Triggering empty state logic.")
-            self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT NULL AS h3_index, NULL AS id, NULL::GEOMETRY AS clipped_geom WHERE 1=0")
+            self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT NULL::BIGINT AS h3_index, NULL AS h3_index_str, NULL AS id, NULL AS theme, NULL AS type, NULL::GEOMETRY AS clipped_geom WHERE 1=0")
             return
             
         geom_expr = "ST_GeomFromWKB(geometry)" if "BLOB" in col_type else "geometry"
@@ -98,14 +87,14 @@ class Step3Processor:
         
         self.conn.execute(f"""
             CREATE TEMP TABLE tmp_unnest_{output_table_name} AS 
-            SELECT id, {geom_expr} AS master_geom, unnest({h3_col}) AS h3_index
+            SELECT id, theme, type, {geom_expr} AS master_geom, unnest({h3_col}) AS h3_index
             FROM {source_expression} WHERE {h3_col} IS NOT NULL
         """)
         t0 = self._log_perf("1. Array Unnesting", t0, context_id)
 
         self.conn.execute(f"""
             CREATE TEMP TABLE tmp_bounds_{output_table_name} AS 
-            SELECT id, master_geom, h3_index, 
+            SELECT id, theme, type, master_geom, h3_index, 
                    ST_Transform(ST_GeomFromText(h3_cell_to_boundary_wkt_udf(h3_index)), 'OGC:CRS84', 'EPSG:3812') AS hex_geom_3812
             FROM tmp_unnest_{output_table_name}
         """)
@@ -126,10 +115,10 @@ class Step3Processor:
         self.conn.execute(f"""
             CREATE TABLE {output_table_name} AS 
             WITH intersected AS (
-                SELECT h3_index, id, ST_Multi(ST_Intersection(master_geom, hex_geom_3812)) AS clipped_geom
+                SELECT h3_index, CAST(h3_index AS VARCHAR) AS h3_index_str, id, theme, type, ST_Multi(ST_Intersection(master_geom, hex_geom_3812)) AS clipped_geom
                 FROM tmp_bounds_{output_table_name}
             )
-            SELECT h3_index, id, clipped_geom 
+            SELECT h3_index, h3_index_str, id, theme, type, clipped_geom 
             FROM intersected
             WHERE {pruning_filter}
             ORDER BY h3_index

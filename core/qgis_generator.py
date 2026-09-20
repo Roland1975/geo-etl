@@ -1,5 +1,5 @@
 # core/qgis_generator.py
-# VERSION ID: QGS45
+# VERSION ID: QGS37
 import duckdb
 import os
 import xml.etree.ElementTree as ET
@@ -16,6 +16,8 @@ class QGISWorkspaceGenerator:
     [UI-QGIS-01] Distributed QGIS Workspace generation engine.
     [UI-QGIS-07] Parametric Audit Tree generation (Spatial, Schema, Semantic).
     [UI-QGIS-08] Greedy Set Cover optimization (Details, Overview).
+    [UI-QGIS-10] Fragmentation Audit (Step 3).
+    [UI-QGIS-11] Routing Audit (Step 4).
     """
     
     LAMBERT_2008_WKT = 'PROJCRS["BD72 / Belgian Lambert 2008",BASEGEOGCRS["BD72",DATUM["Reseau National Belge 1972",ELLIPSOID["International 1924",6378388,297,LENGTHUNIT["metre",1]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]],ID["EPSG",4272]],CONVERSION["Belgian Lambert 2008",METHOD["Lambert Conic Conformal (2SP)",ID["EPSG",9802]],PARAMETER["Latitude of false origin",50.797815,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8821]],PARAMETER["Longitude of false origin",4.35921583333333,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8822]],PARAMETER["Latitude of 1st standard parallel",49.8333333333333,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8823]],PARAMETER["Latitude of 2nd standard parallel",51.1666666666667,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8824]],PARAMETER["Easting at false origin",649328,LENGTHUNIT["metre",1],ID["EPSG",8826]],PARAMETER["Northing at false origin",665262,LENGTHUNIT["metre",1],ID["EPSG",8827]]],CS[Cartesian,2],AXIS["easting (X)",east,ORDER[1],LENGTHUNIT["metre",1]],AXIS["northing (Y)",north,ORDER[2],LENGTHUNIT["metre",1]],USAGE[SCOPE["Engineering survey, topographic mapping."],AREA["Belgium - onshore."],BBOX[49.5,2.5,51.51,6.4]],ID["EPSG",3812]]'
@@ -51,8 +53,10 @@ class QGISWorkspaceGenerator:
             ET.SubElement(spatialrefsys, 'authid').text = "EPSG:3857"
 
     def _build_renderer_element(self, maplayer: ET.Element, color_mode: str, geom_type: str, semantic_val: Optional[str] = None) -> None:
-        if color_mode == "grid":
-            color = "255,180,50"
+        if color_mode == "grid": color = "255,180,50"
+        elif color_mode == "auto": color = "30,120,250"
+        elif color_mode == "bicycle": color = "230,100,50"
+        elif color_mode == "pedestrian": color = "50,200,100"
         elif semantic_val:
             hash_val = int(hashlib.md5(semantic_val.encode('utf-8')).hexdigest(), 16)
             color = f"{50 + (hash_val & 0xFF) % 150},{50 + ((hash_val >> 8) & 0xFF) % 150},{50 + ((hash_val >> 16) & 0xFF) % 150}"
@@ -92,6 +96,7 @@ class QGISWorkspaceGenerator:
         project_crs = ET.SubElement(qgis, 'projectCrs')
         self._build_crs_element(project_crs, epsg=3812, is_project=True)
         projectlayers = ET.SubElement(qgis, 'projectlayers')
+        # [UI-QGIS-04] Strict UX Anti-Crash State
         layer_tree_root = ET.SubElement(qgis, 'layer-tree-group', name="", expanded="0", checked="Qt::Unchecked")
         
         properties = ET.SubElement(qgis, 'properties')
@@ -117,14 +122,14 @@ class QGISWorkspaceGenerator:
         ET.SubElement(pipe, 'rasterrenderer', type="singlebandcolordata", opacity="1", alphaBand="-1", band="1")
 
     def _add_labeling(self, maplayer: ET.Element, field_name: str) -> None:
-        """Injects dynamic automatic labels with a white buffer for legibility over OSM."""
         labeling = ET.SubElement(maplayer, 'labeling', type="simple")
         settings = ET.SubElement(labeling, 'settings', calloutType="simple")
         text_style = ET.SubElement(settings, 'text-style', fieldName=field_name, fontSize="8", textColor="0,0,0,255", isExpression="0")
         ET.SubElement(text_style, 'text-buffer', bufferDraw="1", bufferColor="255,255,255,255", bufferSize="0.8", bufferOpacity="0.8")
 
-    def _add_layer(self, projectlayers: ET.Element, parent_group: ET.Element, layer_name: str, file_path: Path, subset_string: str, geom_type: str = "Polygon", color_mode: str = "feature", semantic_val: Optional[str] = None) -> None:
+    def _add_layer(self, projectlayers: ET.Element, parent_group: ET.Element, layer_name: str, file_path: Path, subset_string: str, geom_type: str = "Polygon", color_mode: str = "feature", semantic_val: Optional[str] = None, label_field: Optional[str] = None) -> None:
         layer_id = f"lyr_{hash(layer_name + subset_string + str(file_path))}".replace('-', 'M')
+        # [UI-QGIS-04] Default Unchecked
         ET.SubElement(parent_group, 'layer-tree-layer', name=layer_name, id=layer_id, expanded="0", checked="Qt::Checked" if color_mode=="grid" else "Qt::Unchecked", providerKey="ogr")
         
         maplayer = ET.SubElement(projectlayers, 'maplayer', type="vector", geometry=geom_type)
@@ -139,8 +144,11 @@ class QGISWorkspaceGenerator:
         ET.SubElement(maplayer, 'provider').text = "ogr"
         ET.SubElement(maplayer, 'subsetString').text = subset_string
         
-        field_name = "h3_index" if color_mode == "grid" else f"h3_res{self.h3_resolution}_str"
-        self._add_labeling(maplayer, field_name)
+        if label_field:
+            self._add_labeling(maplayer, label_field)
+        else:
+            field_name = "h3_index" if color_mode == "grid" else f"h3_res{self.h3_resolution}_str"
+            self._add_labeling(maplayer, field_name)
 
     def _generate_h3_grid(self, h3_cells: List[int], out_parquet: Path) -> None:
         def _h3_cell_to_boundary_wkt_udf_qgis(h3_index_int: Optional[int]) -> Optional[str]:
@@ -156,7 +164,11 @@ class QGISWorkspaceGenerator:
                 logger.error(f"UDF Error in H3 QGIS grid generation: {e}")
                 raise e
 
-        self.conn.create_function("h3_cell_to_boundary_wkt_udf_qgis", _h3_cell_to_boundary_wkt_udf_qgis, [int], str, null_handling="special") # type: ignore
+        try:
+            self.conn.create_function("h3_cell_to_boundary_wkt_udf_qgis", _h3_cell_to_boundary_wkt_udf_qgis, [int], str, null_handling="special") # type: ignore
+        except duckdb.NotImplementedException:
+            pass # [GLOBAL-ARC-29] Safe idempotence. Function is already registered.
+
         cells_str = ", ".join(map(str, h3_cells))
         query = f"""
             CREATE TEMP TABLE tmp_h3_grid AS 
@@ -168,10 +180,6 @@ class QGISWorkspaceGenerator:
         self.conn.execute("DROP TABLE tmp_h3_grid")
 
     def _compute_cover_centers(self, cells: Set[int], ring_size: int) -> List[int]:
-        """
-        [UI-QGIS-08] Parametric Greedy Set Cover optimization.
-        Eliminates any cell already covered by the specified K-Ring radius of a selected center.
-        """
         import h3
         remaining = set(cells)
         centers = []
@@ -183,8 +191,20 @@ class QGISWorkspaceGenerator:
             for r in ring_hexes:
                 remaining.discard(int(r, 16))
         return centers
+        
+    def _extract_subtype(self, misc_json_str: str) -> str:
+        if not misc_json_str: return "unknown"
+        try:
+            misc = json.loads(misc_json_str)
+            if 'subtype' in misc and misc['subtype']: return str(misc['subtype']).replace(' ', '_').lower()
+            if 'class' in misc and misc['class']: return str(misc['class']).replace(' ', '_').lower()
+            if 'categories' in misc and misc['categories'] and 'primary' in misc['categories']: return str(misc['categories']['primary']).replace(' ', '_').lower()
+            return "unknown"
+        except Exception:
+            return "unknown"
 
     def generate_audit_workspaces(self, step_dir: Path, step_id: str) -> int:
+        """[UI-QGIS-07] Master Audit generation (Steps 1 & 2)"""
         parquet_files = list(step_dir.glob("*.parquet"))
         if not parquet_files: return 0
             
@@ -207,7 +227,9 @@ class QGISWorkspaceGenerator:
                 file_h3_map[pq.name] = sorted(list(pq_h3))
                 file_disc_h3_map[pq.name] = pq_disc
             except duckdb.Error as e:
-                logger.warning(f"Failed to query {pq.name} for QGIS audit: {e}")
+                # [GLOBAL-ARC-27] Strict Exception Bubbling
+                logger.error(f"[GLOBAL-ARC-27] Failed to query {pq.name} for QGIS audit: {e}")
+                raise e
 
         if not all_h3_cells: return 0
 
@@ -228,7 +250,6 @@ class QGISWorkspaceGenerator:
         import h3
         files_generated = 0
 
-        # --- GENERATE TOI (GRID SKELETON ONLY - RING 5) ---
         toi_dir = workspaces_dir / "toi"
         toi_dir.mkdir(parents=True, exist_ok=True)
         self.current_out_dir = toi_dir
@@ -250,12 +271,8 @@ class QGISWorkspaceGenerator:
             ET.ElementTree(q_toi).write(str(toi_dir / f"toi_skeleton_res{self.h3_resolution}_{center_cell}.qgs"), encoding="utf-8", xml_declaration=True)
             files_generated += 1
 
-        modes = [
-            ("details", sorted(list(all_h3_cells)), 2),
-            ("overview", self._compute_cover_centers(all_h3_cells, 2), 2)
-        ]
+        modes = [("details", sorted(list(all_h3_cells)), 2), ("overview", self._compute_cover_centers(all_h3_cells, 2), 2)]
 
-        # --- GENERATE PROJECTS BY AXIS ---
         for mode, center_list, ring_size in modes:
             for center_cell in center_list:
                 hex_str = hex(center_cell)[2:]
@@ -265,11 +282,9 @@ class QGISWorkspaceGenerator:
                 
                 grid_filter = "h3_index IN (" + ",".join(f"'{c}'" for c in active_cells) + ")"
                 
-                # SPATIAL AXIS
                 axis1_dir = workspaces_dir / mode / "axis_spatial"
                 axis1_dir.mkdir(parents=True, exist_ok=True)
                 self.current_out_dir = axis1_dir
-                
                 q1, p1, r1 = self._create_minimal_qgis_tree()
                 grp1 = _group(r1, f"Spatial-First (Center: {center_cell} - Ring {ring_size})")
                 self._add_layer(p1, grp1, "H3 K-Ring 2 Grid", grid_parquet, grid_filter, "Polygon", "grid")
@@ -282,11 +297,9 @@ class QGISWorkspaceGenerator:
                 ET.ElementTree(q1).write(str(axis1_dir / f"spatial_res{self.h3_resolution}_{center_cell}.qgs"), encoding="utf-8", xml_declaration=True)
                 files_generated += 1
                 
-                # SCHEMA AXIS
                 axis2_dir = workspaces_dir / mode / "axis_schema"
                 axis2_dir.mkdir(parents=True, exist_ok=True)
                 self.current_out_dir = axis2_dir
-                
                 q2, p2, r2 = self._create_minimal_qgis_tree()
                 grp2 = _group(r2, f"Schema-First (Center: {center_cell} - Ring {ring_size})")
                 self._add_layer(p2, grp2, "H3 K-Ring 2 Grid", grid_parquet, grid_filter, "Polygon", "grid")
@@ -301,11 +314,9 @@ class QGISWorkspaceGenerator:
                 ET.ElementTree(q2).write(str(axis2_dir / f"schema_res{self.h3_resolution}_{center_cell}.qgs"), encoding="utf-8", xml_declaration=True)
                 files_generated += 1
                 
-                # SEMANTIC AXIS
                 axis3_dir = workspaces_dir / mode / "axis_semantic"
                 axis3_dir.mkdir(parents=True, exist_ok=True)
                 self.current_out_dir = axis3_dir
-                
                 q3, p3, r3 = self._create_minimal_qgis_tree()
                 grp3 = _group(r3, f"Semantic-First (Center: {center_cell} - Ring {ring_size})")
                 self._add_layer(p3, grp3, "H3 K-Ring 2 Grid", grid_parquet, grid_filter, "Polygon", "grid")
@@ -327,103 +338,143 @@ class QGISWorkspaceGenerator:
                 ET.ElementTree(q3).write(str(axis3_dir / f"semantic_res{self.h3_resolution}_{center_cell}.qgs"), encoding="utf-8", xml_declaration=True)
                 files_generated += 1
 
-        # --- GENERATE PROJECTS BY THEME ---
-        for pq in parquet_files:
-            theme_cells = file_h3_map.get(pq.name, [])
-            if not theme_cells: continue
-            
-            theme_modes = [
-                ("details", theme_cells, 2),
-                ("overview", self._compute_cover_centers(set(theme_cells), 2), 2)
-            ]
-            
-            for mode, center_list, ring_size in theme_modes:
-                theme_dir = workspaces_dir / mode / f"theme_{pq.stem}"
-                theme_dir.mkdir(parents=True, exist_ok=True)
-                self.current_out_dir = theme_dir
-                
-                for center_cell in center_list:
-                    hex_str = hex(center_cell)[2:]
-                    ring_hexes = h3.grid_disk(hex_str, ring_size) if hasattr(h3, 'grid_disk') else h3.k_ring(hex_str, ring_size)
-                    active_cells = sorted([int(h, 16) for h in ring_hexes if int(h, 16) in theme_cells])
-                    grid_filter = "h3_index IN (" + ",".join(f"'{c}'" for c in active_cells) + ")"
-                    
-                    qt, pt, rt = self._create_minimal_qgis_tree()
-                    
-                    grp_spat = _group(rt, f"Spatial View (Center: {center_cell} - Ring {ring_size})")
-                    self._add_layer(pt, grp_spat, "H3 K-Ring 2 Grid", grid_parquet, grid_filter, "Polygon", "grid")
-                    for h3_val in active_cells:
-                        hg = _group(grp_spat, f"res_{self.h3_resolution}_{h3_val}")
-                        self._add_layer(pt, hg, pq.stem, pq, f"\"{h3_col}_str\" LIKE '%{h3_val}%'", _get_geom(pq.name), "feature")
-                        
-                    disc_map = file_disc_h3_map.get(pq.name, {})
-                    if disc_map:
-                        grp_sem = _group(rt, f"Semantic View (Center: {center_cell} - Ring {ring_size})")
-                        self._add_layer(pt, grp_sem, "H3 K-Ring 2 Grid", grid_parquet, grid_filter, "Polygon", "grid")
-                        for disc in sorted(disc_map.keys()):
-                            valid_cells = [c for c in active_cells if c in disc_map[disc]]
-                            if not valid_cells: continue
-                            dg = _group(grp_sem, disc)
-                            for h3_val in valid_cells:
-                                hg = _group(dg, f"res_{self.h3_resolution}_{h3_val}")
-                                self._add_layer(pt, hg, pq.stem, pq, f"\"{h3_col}_str\" LIKE '%{h3_val}%' AND \"qgis_misc_str\" LIKE '%{disc}%'", _get_geom(pq.name), "feature", semantic_val=disc)
-                    
-                    self._add_osm_layer(pt, rt)
-                    ET.ElementTree(qt).write(str(theme_dir / f"{pq.stem}_res{self.h3_resolution}_{center_cell}.qgs"), encoding="utf-8", xml_declaration=True)
-                    files_generated += 1
-
         return files_generated
 
-    def _extract_subtype(self, misc_json_str: str) -> str:
-        if not misc_json_str: return "unknown"
-        try:
-            misc = json.loads(misc_json_str)
-            if 'subtype' in misc and misc['subtype']: return str(misc['subtype']).replace(' ', '_').lower()
-            if 'class' in misc and misc['class']: return str(misc['class']).replace(' ', '_').lower()
-            if 'categories' in misc and misc['categories'] and 'primary' in misc['categories']: return str(misc['categories']['primary']).replace(' ', '_').lower()
-            return "unknown"
-        except Exception as e:
-            logger.warning(f"Failed to parse subtype from misc json: {e}")
-            return "unknown"
-
-    def generate_workspaces(self, source_expression: str, output_dir: Path) -> int:
-        h3_col = f"h3_res{self.h3_resolution}"
-        query_h3 = f"""SELECT DISTINCT unnest({h3_col}) as h3_cell FROM {source_expression} WHERE {h3_col} IS NOT NULL"""
-        try: h3_cells = [row[0] for row in self.conn.execute(query_h3).fetchall()]
-        except duckdb.BinderException as e:
-            logger.error(f"[GLOBAL-ARC-27] Failed to query H3 indices from source expression: {e}")
-            raise e
-
-        output_dir.mkdir(parents=True, exist_ok=True)
-        self.current_out_dir = output_dir
+    def generate_fragmentation_workspaces(self, step3_dir: Path, step_id: str = "step_3") -> int:
+        """[UI-QGIS-10] Fragmentation Audit generation (Set Cover)."""
+        parquet_files = list(step3_dir.glob("*_clipped.parquet"))
+        if not parquet_files: return 0
+        
+        all_h3_cells: Set[int] = set()
+        file_h3_map: Dict[str, List[int]] = {}
+        
+        for pq in parquet_files:
+            try:
+                rows = self.conn.execute(f"SELECT DISTINCT h3_index FROM read_parquet('{pq.as_posix()}') WHERE h3_index IS NOT NULL").fetchall()
+                pq_h3 = [r[0] for r in rows]
+                file_h3_map[pq.name] = pq_h3
+                all_h3_cells.update(pq_h3)
+            except duckdb.Error as e:
+                # [GLOBAL-ARC-27] Strict Exception Bubbling
+                logger.error(f"[GLOBAL-ARC-27] Failed to query {pq.name} for Fragmentation Audit: {e}")
+                raise e
+                
+        if not all_h3_cells: return 0
+        
+        workspaces_dir = step3_dir / "workspaces"
+        workspaces_dir.mkdir(parents=True, exist_ok=True)
+        
+        grid_parquet = workspaces_dir / f"h3_grid_fragmentation.parquet"
+        self._generate_h3_grid(list(all_h3_cells), grid_parquet)
+        
+        modes = [
+            ("details", sorted(list(all_h3_cells)), 2),
+            ("overview", self._compute_cover_centers(all_h3_cells, 2), 2)
+        ]
+        
         files_generated = 0
+        for mode, center_list, ring_size in modes:
+            mode_dir = workspaces_dir / mode / "axis_fragmentation"
+            mode_dir.mkdir(parents=True, exist_ok=True)
+            self.current_out_dir = mode_dir
+            
+            for center_cell in center_list:
+                hex_str = hex(center_cell)[2:]
+                import h3
+                ring_hexes = h3.grid_disk(hex_str, ring_size) if hasattr(h3, 'grid_disk') else h3.k_ring(hex_str, ring_size)
+                active_cells = sorted([int(h, 16) for h in ring_hexes if int(h, 16) in all_h3_cells])
+                if not active_cells: continue
+                
+                grid_filter = "h3_index IN (" + ",".join(f"'{c}'" for c in active_cells) + ")"
+                
+                q, p, r = self._create_minimal_qgis_tree()
+                grp = ET.SubElement(r, 'layer-tree-group', name=f"Fragmentation View (Center: {center_cell} - Ring {ring_size})", expanded="0", checked="Qt::Unchecked")
+                
+                self._add_layer(p, grp, "H3 K-Ring 2 Grid", grid_parquet, grid_filter, "Polygon", "grid")
+                
+                for pq in parquet_files:
+                    valid_cells = [c for c in active_cells if c in file_h3_map.get(pq.name, [])]
+                    if not valid_cells: continue
+                    pg = ET.SubElement(grp, 'layer-tree-group', name=pq.stem, expanded="0", checked="Qt::Unchecked")
+                    for h3_val in valid_cells:
+                        hg = ET.SubElement(pg, 'layer-tree-group', name=f"frag_{h3_val}", expanded="0", checked="Qt::Unchecked")
+                        self._add_layer(p, hg, pq.stem, pq, f"\"h3_index_str\" = '{h3_val}'", "Polygon", "feature", label_field="h3_index_str")
+                        
+                self._add_osm_layer(p, r)
+                ET.ElementTree(q).write(str(mode_dir / f"fragmentation_{center_cell}.qgs"), encoding="utf-8", xml_declaration=True)
+                files_generated += 1
+                
+        return files_generated
 
-        for h3_cell in h3_cells:
-            qgis, projectlayers, layer_tree_root = self._create_minimal_qgis_tree()
-            pois = self.conn.execute(f"SELECT id, theme, type, to_json(misc) as misc_json FROM {source_expression} WHERE list_contains({h3_col}, {h3_cell})").fetchall()
-            themes: Dict[str, List[str]] = {}
-            for poi_id, theme, feat_type, misc_json in pois:
-                subtype = self._extract_subtype(misc_json)
-                theme_key = f"{theme}_{feat_type}_{subtype}"
-                if theme_key not in themes: themes[theme_key] = []
-                themes[theme_key].append(poi_id)
-
-            for theme_key, poi_ids in themes.items():
-                theme_group = ET.SubElement(layer_tree_root, 'layer-tree-group', name=theme_key, expanded="0", checked="Qt::Unchecked")
-                for poi_id in poi_ids:
-                    poi_group = ET.SubElement(theme_group, 'layer-tree-group', name=f"POI: {poi_id}", expanded="0", checked="Qt::Unchecked")
-                    for mode in self.costing_models:
+    def generate_routing_workspaces(self, step4_dir: Path) -> int:
+        """[UI-QGIS-11] Routing Audit generation (Set Cover utilizing Macro Cells)."""
+        parquet_files = list(step4_dir.glob("isochrones_*.parquet"))
+        if not parquet_files: return 0
+        
+        all_macro_cells: Set[int] = set()
+        file_macro_map: Dict[str, List[int]] = {}
+        
+        for pq in parquet_files:
+            try:
+                rows = self.conn.execute(f"SELECT DISTINCT h3_macro FROM read_parquet('{pq.as_posix()}') WHERE h3_macro IS NOT NULL").fetchall()
+                pq_macro = [r[0] for r in rows]
+                file_macro_map[pq.name] = pq_macro
+                all_macro_cells.update(pq_macro)
+            except duckdb.Error as e:
+                # [GLOBAL-ARC-27] Strict Exception Bubbling
+                logger.error(f"[GLOBAL-ARC-27] Failed to query {pq.name} for Routing Audit: {e}")
+                raise e
+                
+        if not all_macro_cells: return 0
+        
+        workspaces_dir = step4_dir / "workspaces"
+        workspaces_dir.mkdir(parents=True, exist_ok=True)
+        
+        grid_parquet = workspaces_dir / f"h3_grid_routing.parquet"
+        self._generate_h3_grid(list(all_macro_cells), grid_parquet)
+        
+        modes = [
+            ("details", sorted(list(all_macro_cells)), 1),
+            ("overview", self._compute_cover_centers(all_macro_cells, 1), 1)
+        ]
+        
+        files_generated = 0
+        for mode, center_list, ring_size in modes:
+            mode_dir = workspaces_dir / mode / "axis_routing"
+            mode_dir.mkdir(parents=True, exist_ok=True)
+            self.current_out_dir = mode_dir
+            
+            for center_cell in center_list:
+                hex_str = hex(center_cell)[2:]
+                import h3
+                ring_hexes = h3.grid_disk(hex_str, ring_size) if hasattr(h3, 'grid_disk') else h3.k_ring(hex_str, ring_size)
+                active_cells = sorted([int(h, 16) for h in ring_hexes if int(h, 16) in all_macro_cells])
+                if not active_cells: continue
+                
+                grid_filter = "h3_index IN (" + ",".join(f"'{c}'" for c in active_cells) + ")"
+                
+                q, p, r = self._create_minimal_qgis_tree()
+                grp = ET.SubElement(r, 'layer-tree-group', name=f"Routing View (Macro Center: {center_cell} - Ring {ring_size})", expanded="0", checked="Qt::Unchecked")
+                
+                self._add_layer(p, grp, "H3 K-Ring Grid", grid_parquet, grid_filter, "Polygon", "grid")
+                
+                for active_macro in active_cells:
+                    macro_grp = ET.SubElement(grp, 'layer-tree-group', name=f"Macro {active_macro}", expanded="0", checked="Qt::Unchecked")
+                    
+                    for mode_name in self.costing_models:
+                        mode_grp = ET.SubElement(macro_grp, 'layer-tree-group', name=mode_name.capitalize(), expanded="0", checked="Qt::Unchecked")
                         for contour in self.contours:
-                            layer_id = f"{mode}_{contour}_{poi_id}_{h3_cell}"
-                            layer_name = f"{mode.capitalize()} {contour} min"
-                            target_parquet = self.step4_dir / f"isochrones_{mode}_{self.toi_name}.parquet"
-                            subset = f"\"id\" = '{poi_id}' AND \"contour\" = {contour}"
-                            self._add_layer(projectlayers, poi_group, layer_name, target_parquet, subset, "Polygon", mode)
-
-            self._add_osm_layer(projectlayers, layer_tree_root)
-            tree = ET.ElementTree(qgis)
-            out_path = output_dir / f"workspace_h3_res{self.h3_resolution}_{h3_cell}.qgs"
-            tree.write(str(out_path), encoding="utf-8", xml_declaration=True)
-            files_generated += 1
-
+                            contour_grp = ET.SubElement(mode_grp, 'layer-tree-group', name=f"{contour} min", expanded="0", checked="Qt::Unchecked")
+                            
+                            for pq in parquet_files:
+                                if active_macro not in file_macro_map.get(pq.name, []): continue
+                                if f"_{mode_name}_" not in pq.name: continue
+                                
+                                subset_str = f"\"h3_macro_str\" = '{active_macro}' AND \"contour\" = {contour}"
+                                self._add_layer(p, contour_grp, f"Isochrones {contour}m", pq, subset_str, "Polygon", mode_name, label_field="id")
+                                
+                self._add_osm_layer(p, r)
+                ET.ElementTree(q).write(str(mode_dir / f"routing_{center_cell}.qgs"), encoding="utf-8", xml_declaration=True)
+                files_generated += 1
+                
         return files_generated

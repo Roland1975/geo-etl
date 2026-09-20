@@ -38,7 +38,7 @@ def worker_step4(config: Any, task_id: str) -> int:
     conn = get_duckdb_connection(config, f"ctx_4_{task_id}")
     try:
         table = f"mock_places_isolation_{task_id}"
-        conn.execute(f"CREATE TABLE {table} AS SELECT 'id1' as id, ST_GeomFromText('POINT(649328 665262)') as geometry")
+        conn.execute(f"CREATE TABLE {table} AS SELECT 'id1' as id, 't' as theme, 't' as type, [613046197090779135]::BIGINT[] as h3_res8, ST_GeomFromText('POINT(649328 665262)') as geometry")
         proc = Step4ValhallaProcessor(conn, "http://mock:80", {})
         proc.process_isochrones(table, f"out_4_{task_id}", "auto", [5])
         res = conn.execute(f"SELECT COUNT(*) FROM out_4_{task_id}").fetchone()
@@ -56,7 +56,6 @@ def test_GLOBAL_ARC_11_multithread_isolation(mock_post: MagicMock, worker_func: 
     Mocks the Valhalla HTTP request to prevent [GLOBAL-ARC-27] strict bubbling 
     from crashing the test on 'mock:80' NameResolutionError.
     """
-    # 1. Simuler une réponse HTTP valide avec un polygone GeoJSON classique
     mock_resp = MagicMock()
     mock_resp.json.return_value = {
         "features": [{"geometry": {"type": "Polygon", "coordinates": [[[4.3, 50.8], [4.3, 50.9], [4.4, 50.9], [4.4, 50.8], [4.3, 50.8]]]}}]
@@ -67,7 +66,6 @@ def test_GLOBAL_ARC_11_multithread_isolation(mock_post: MagicMock, worker_func: 
     config = get_mock_config()
     tasks = ["a", "b", "c"]
     
-    # 2. Exécuter les 3 tâches isolées
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
         futures = [executor.submit(worker_func, config, t) for t in tasks]
         for future in concurrent.futures.as_completed(futures):

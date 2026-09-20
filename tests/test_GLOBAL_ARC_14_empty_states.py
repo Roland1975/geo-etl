@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: TGA14
+# VERSION ID: TGA36
 import duckdb
 import pytest
 from core.logic_step_3 import Step3Processor
@@ -9,7 +9,7 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     """
     [GLOBAL-ARC-14] Empty State Resilience.
     """
-    memory_db.execute("CREATE TEMP TABLE mock_empty AS SELECT 'id1' AS id, ST_Multi(ST_GeomFromText('POINT(0 0)')) AS geometry, [123]::BIGINT[] AS h3_res8 WHERE 1=0")
+    memory_db.execute("CREATE TEMP TABLE mock_empty AS SELECT 'id1' AS id, 't' as theme, 't' as type, ST_Multi(ST_GeomFromText('POINT(0 0)')) AS geometry, [613046197090779135]::BIGINT[] AS h3_res8 WHERE 1=0")
     
     processor3 = Step3Processor(memory_db)
     processor3.process_clipping("mock_empty", "out_empty_3", 8, "MULTIPOLYGON")

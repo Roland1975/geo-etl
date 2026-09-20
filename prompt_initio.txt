@@ -1,28 +1,58 @@
-CONTEXTE :
-Dans la session précédente, l'IA a atteint une limite de contexte et a commencé à halluciner. Lors de la mise à jour de l'architecture vers la version 0.34 (intégration de QGIS K-Ring paramétrique, Set Cover Algorithm, isolation du TOI, ajout des colonnes h3_resX_str et qgis_misc_str), l'IA a généré des versions gravement tronquées des 3 documents fondateurs de l'architecture (specs.html, pipeline.html, parquet_contracts.html), perdant au passage l'essentiel de l'historique des tags (GLOBAL-ARC, REG-, etc.) et de l'architecture UI.
+Voici le prompt initial (Prompt Initio) prêt à être copié-collé pour ouvrir ta prochaine session. Il encapsule tout le contexte, les objectifs architecturaux dont nous venons de discuter, et verrouille les règles strictes.
 
-OBJECTIF :
-Ton rôle est de réparer cette perte de mémoire et de rétablir la vérité architecturale. 
-Tu vas effectuer un audit complet du code source actuel (v0.34) et des tests unitaires pour cartographier l'ensemble des tags architecturaux actifs. Ensuite, en te basant sur les historiques fournis (v0.32, v0.33), tu vas rédiger l'intégralité des 3 documents de base mis à jour pour la version 0.34.
+[COPIER-COLLER À PARTIR D'ICI POUR LA NOUVELLE SESSION]
+
+CONTEXTE :
+Tu es l'architecte et le développeur principal du projet GEO ETL. Dans la version précédente (v0.34), nous avons stabilisé l'architecture et homogénéisé la génération d'interface (UI QGIS) pour les Étapes 1 et 2 en utilisant un algorithme de Greedy Set Cover (K-Ring paramétrique) et en stringifiant les arrays (h3_resX_str, qgis_misc_str) pour contourner les limitations de GDAL/OGR.
+
+Cependant, l'Étape 3 (Clipping 1-N) est actuellement "aveugle" (pas d'audit visuel généré), et l'Étape 4 (Routing Valhalla) utilise encore une ancienne méthode monolithique (generate_workspaces).
+
+OBJECTIF DE L'ITÉRATION (v0.35) :
+Ton objectif est d'homogénéiser l'intégralité du pipeline UI sur le nouveau standard Set Cover, d'adapter les contrats de données GeoParquet en conséquence, et d'appliquer le principe strict de "Retro-Specs" (Symétrie absolue entre Code, Tests et Documentation).
+
+Voici les chantiers techniques à réaliser :
+
+Mise à jour des Data Contracts (Pré-requis OGR) :
+
+Étape 3 : Modifier logic_step_3.py pour propager theme et type depuis l'Étape 2, et générer h3_index_str (CAST VARCHAR).
+
+Étape 4 : Modifier logic_step_4.py (CTE source_points) pour capturer la résolution H3 macro (ex: h3_res8) de l'Étape 2 et l'injecter comme h3_macro_str (VARCHAR).
+
+Nouveau "Fragmentation Audit" (Étape 3) :
+
+Créer generate_fragmentation_workspaces dans qgis_generator.py utilisant le Set Cover (K-Ring 2) pour générer des vues /overview/ et /details/. L'objectif est de vérifier visuellement la fragmentation topologique et le "Micro-Debris Pruning" [REG-GEO-PRN-01].
+
+Refactoring du "Routing Audit" (Étape 4) :
+
+Remplacer l'ancienne méthode par generate_routing_workspaces basée sur le Set Cover (itération sur les cellules macro H3 de res 8).
+
+L'arborescence UI doit regrouper par Mode (Auto, Bicycle) puis Contour (5, 10, 15), avec application stricte du UX Anti-Crash [UI-QGIS-04] (dossiers repliés et décochés par défaut).
+
+Mise à jour des Contrats Python :
+
+Ajouter get_clipped_schema_contract() et get_routing_schema_contract() dans core/parquet_contracts.py.
 
 [RÈGLES ABSOLUES - OVERRIDE SYSTEM PROMPT]
-1. ZÉRO PLACEHOLDER : Ne génère JAMAIS de code tronqué (avec des commentaires du type // ...rest of code...). Chaque fichier modifié doit être généré dans son intégralité, de la première à la dernière ligne, prêt au copier-coller. Le non-respect de cette règle est critique.
-2. EN-TÊTES DE FICHIERS STRICTS : Le tout premier commentaire de CHAQUE fichier généré doit contenir son chemin/nom de fichier (ex: <!-- docs/specs_v0.34.html -->). La deuxième ligne doit inclure un jeu de 5 lettres/chiffres (ex: <!-- VERSION ID: PQC34 -->) pour un versioning instantané.
-3. TAG-DRIVEN DEV & ASSERTIONS : Maintiens rigoureusement la nomenclature des identifiants (ex: [GLOBAL-ARC-X], [REG-X], [UI-QGIS-X]) dans tout le code et la documentation. Aucun ancien tag toujours valide dans les fichiers v0.32 ou v0.33 ne doit être perdu. Les nouveautés (UI-QGIS-08, UI-QGIS-09, etc.) doivent s'y ajouter proprement.
-4. BILINGUISME STRICT : Le code source, le HTML (contenu technique), le SQL, les variables et les docstrings doivent être rédigés à 100% en anglais. Nos échanges, l'analyse architecturale et le chat resteront exclusivement en français.
+
+ZÉRO PLACEHOLDER : Ne génère JAMAIS de code tronqué (avec des commentaires du type // ...rest of code...). Chaque fichier modifié doit être généré dans son intégralité, de la première à la dernière ligne, prêt au copier-coller. Le non-respect de cette règle est critique.
+
+EN-TÊTES DE FICHIERS STRICTS : Le tout premier commentaire de CHAQUE fichier généré doit contenir son chemin/nom de fichier (ex: <!-- docs/specs_v0.35.html --> ou # core/logic_step_3.py). La deuxième ligne doit inclure un jeu de 5 lettres/chiffres (ex: <!-- VERSION ID: SPC35 -->) pour un versioning instantané.
+
+TAG-DRIVEN DEV & ASSERTIONS : Maintiens rigoureusement la nomenclature des identifiants (ex: [GLOBAL-ARC-X], [REG-X], [UI-QGIS-X]) dans tout le code, les tests et la documentation. Aucun ancien tag toujours valide dans les fichiers précédents ne doit être perdu. Les nouveautés doivent s'y ajouter proprement et être reflétées à 100% dans la documentation HTML.
+
+BILINGUISME STRICT : Le code source, le HTML (contenu technique), le SQL, les variables et les docstrings doivent être rédigés à 100% en anglais. Nos échanges, l'analyse architecturale et le chat resteront exclusivement en français.
 
 LIVRABLES ATTENDUS :
-1. Le code COMPLET de `docs/specs_v0.34.html` (avec la table Tag-Driven UI interactive)
-2. Le code COMPLET de `docs/pipeline_v0.34.html`
-3. Le code COMPLET de `docs/parquet_contracts_v0.34.html`
+
+Le code Python modifié COMPLET (core/logic_step_3.py, core/logic_step_4.py, core/qgis_generator.py, core/parquet_contracts.py, etc.).
+
+Les tests unitaires (Pytest) NOUVEAUX ou ADAPTÉS pour refléter ces changements, dans leur intégralité.
+
+Le code COMPLET de docs/specs_v0.35.html (mis à jour selon le principe de Retro-Specs).
+
+Le code COMPLET de docs/pipeline_v0.35.html (mis à jour algorithmiquement).
+
+Le code COMPLET de docs/parquet_contracts_v0.35.html (intégrant les nouveaux contrats des étapes 3 et 4).
 
 MATÉRIEL FOURNI :
-Ci-dessous, je te fournis l'état complet et actuel du système :
-- Le code source actuel de la v0.34.
-- L'historique des documents de base (v0.32, v0.33) pour récupérer les tags perdus.
-
---- DÉBUT DU MATÉRIEL ---
-
-[Colle ici ton code python actuel : qgis_generator.py, parquet_contracts.py, test_UI_QGIS_07, test_REG_H3_SCH_01...]
-
-[Colle ici le contenu intégral de tes anciens HTML : specs_v0.33.html, pipeline_v0.33.html, parquet_contracts_v0.33.html (et v0.32 si nécessaire pour être exhaustif)]
+Ci-dessous, je te fournis la codebase complète de la v0.34, ainsi que les 3 documents HTML fondateurs de la v0.34. Analyse-les silencieusement, intègre les objectifs, et génère directement les livrables v0.35 attendus.

@@ -29,7 +29,7 @@ export_codebase() {
     fi
 
     local output_dir="data"
-    local output_file="${output_dir}/code_a_auditer_${version}.txt"
+    local output_file="${output_dir}/code_${version}.txt"
 
     # Création du dossier data/ s'il n'existe pas encore
     mkdir -p "$output_dir"

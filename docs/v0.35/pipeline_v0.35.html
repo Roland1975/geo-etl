@@ -1,0 +1,410 @@
+<!-- docs/pipeline_v0.35.html -->
+<!-- VERSION ID: PPL35 -->
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>GEO ETL v0.35 - Algorithmic Workflow & Specifications</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <style>
+        body {
+            padding-top: 2rem;
+            padding-bottom: 3rem;
+            font-size: 1.05rem;
+        }
+
+        .step-card {
+            background-color: var(--pico-form-element-disabled-background-color);
+            border: 1px solid var(--pico-form-element-border-color);
+            border-radius: 8px;
+            padding: 1.5rem 2rem;
+            margin-bottom: 2rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        h2.step-title {
+            color: var(--pico-primary);
+            border-bottom: 2px solid var(--pico-primary-background);
+            padding-bottom: 0.5rem;
+            margin-bottom: 1.5rem;
+            font-size: 1.5rem;
+        }
+
+        ul.level-1 {
+            list-style-type: none;
+            padding-left: 0;
+        }
+
+        ul.level-1>li {
+            margin-bottom: 1.5rem;
+            font-weight: 600;
+            color: var(--pico-h1-color);
+        }
+
+        ul.level-2 {
+            list-style-type: none;
+            padding-left: 1.2rem;
+            margin-top: 0.5rem;
+            border-left: 2px solid var(--pico-muted-border-color);
+        }
+
+        ul.level-2>li {
+            margin-bottom: 0.5rem;
+            font-weight: normal;
+            color: var(--pico-color);
+            font-size: 0.95em;
+        }
+
+        .num-badge {
+            background-color: var(--pico-primary-background);
+            color: var(--pico-primary-inverse);
+            padding: 0.1rem 0.5rem;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 0.9em;
+            margin-right: 0.5rem;
+        }
+
+        .sub-badge {
+            color: var(--pico-muted-color);
+            font-family: monospace;
+            font-size: 0.9em;
+            margin-right: 0.5rem;
+        }
+
+        .schema-block {
+            background-color: var(--pico-background-color);
+            padding: 1rem;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 0.9em;
+            margin-top: 0.5rem;
+            border: 1px solid var(--pico-muted-border-color);
+        }
+
+        .version-badge {
+            background-color: var(--pico-primary);
+            color: var(--pico-primary-inverse);
+            padding: 0.2rem 0.6rem;
+            border-radius: 8px;
+            font-size: 0.5em;
+            vertical-align: middle;
+            margin-left: 0.5rem;
+        }
+    </style>
+</head>
+
+<body class="container">
+
+    <hgroup>
+        <h1>GEO ETL Pipeline <span class="version-badge">v0.35</span></h1>
+        <p>Algorithmic Workflow, Data Contracts & UI Generation Logic</p>
+    </hgroup>
+
+    <!-- PRE-FLIGHT -->
+    <section class="step-card" style="border-left: 4px solid var(--pico-primary);">
+        <h2 class="step-title">Pre-Flight: Static Auditing & Tollgates</h2>
+        <ul class="level-1">
+            <li><span class="num-badge">1.</span> CI/CD Integration & Defense.
+                <ul class="level-2">
+                    <li><span class="sub-badge">1.1</span> Enforce absolute Tollgate barrier via strict Mypy Static Type
+                        Verification before runtime memory allocation [GLOBAL-ARC-24].</li>
+                    <li><span class="sub-badge">1.2</span> Execute Pytest Tag-Driven matrix explicitly mapping tests
+                        1-to-1 with Data Contracts.</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">2.</span> Strict Configuration Parsing [GLOBAL-CFG-1].
+                <ul class="level-2">
+                    <li><span class="sub-badge">2.1</span> Deny permissive <code>config.get("key", "default")</code>
+                        access. Absolutely no hardcoded fallback values are permitted in the codebase. Throw Fail-Fast
+                        <code>KeyError</code> if values are missing in
+                        <code>settings.ini</code> to guarantee runtime traceability [GLOBAL-ARC-25].
+                    </li>
+                    <li><span class="sub-badge">2.2</span> Evaluate pipeline stages dynamically via strictly enforced
+                        <code>step_X.enabled</code> boolean flags [GLOBAL-CFG-2].
+                    </li>
+                </ul>
+            </li>
+        </ul>
+    </section>
+
+    <!-- STEP 0 -->
+    <section class="step-card">
+        <h2 class="step-title">Step 0: Raw Network Extraction</h2>
+        <ul class="level-1">
+            <li><span class="num-badge">1.</span> Evaluate Activation & Scope.
+                <ul class="level-2">
+                    <li><span class="sub-badge">1.1</span> Verify <code>step_0.enabled</code> boolean flag.</li>
+                    <li><span class="sub-badge">1.2</span> Extract the <code>global.toi</code> coordinate array
+                        <code>[min_lon, min_lat, max_lon, max_lat]</code> acting as the global geographical boundary
+                        [GLOBAL-DEF-TOI].
+                    </li>
+                </ul>
+            </li>
+            <li><span class="num-badge">2.</span> Remote Subprocess Execution.
+                <ul class="level-2">
+                    <li><span class="sub-badge">2.1</span> Loop through activated <code>step_0.theme_type</code> schemas
+                        [REG-DL-01].</li>
+                    <li><span class="sub-badge">2.2</span> Inject exact bounding box into system subprocess calling the
+                        <code>overturemaps</code> CLI to physically restrict cloud egress payload.
+                    </li>
+                </ul>
+            </li>
+            <li><span class="num-badge">3.</span> Data Contract (Extraction Schema).
+                <ul class="level-2">
+                    <li><span class="sub-badge">3.1</span> <strong>Input CRS:</strong> N/A (Cloud).</li>
+                    <li><span class="sub-badge">3.2</span> <strong>Output CRS:</strong> OGC:CRS84 (Strict WGS84 enforced
+                        natively by Overture).</li>
+                    <li><span class="sub-badge">3.3</span> <strong>Cardinality:</strong> 1-1 (One row per geographical
+                        entity).</li>
+                    <li><span class="sub-badge">3.4</span> <strong>GeoParquet Format:</strong> Native nested schema
+                        carrying the raw <code>bbox</code> and deeply nested JSON components.</li>
+                </ul>
+            </li>
+        </ul>
+    </section>
+
+    <!-- STEP 1 -->
+    <section class="step-card">
+        <h2 class="step-title">Step 1: Spatial Anchoring & Master Densification</h2>
+        <ul class="level-1">
+            <li><span class="num-badge">1.</span> Launch Concurrent Architecture.
+                <ul class="level-2">
+                    <li><span class="sub-badge">1.1</span> Resolve routing inputs directing logic either towards Step 0
+                        outputs or fallback offline directories [REG-GEN-SRC-01].</li>
+                    <li><span class="sub-badge">1.2</span> Isolate DuckDB connections explicitly per thread
+                        (<code>context_id</code>) to prevent catalog collisions [GLOBAL-ARC-11].</li>
+                    <li><span class="sub-badge">1.3</span> Enforce <code>PRAGMA threads=1</code> natively to confine RAM
+                        footprints and stop explosive multi-threading [GLOBAL-ARC-23].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">2.</span> Execute Geometric Pruning & Reprojection.
+                <ul class="level-2">
+                    <li><span class="sub-badge">2.1</span> <strong>Pre-Filtering:</strong> Filter out-of-bounds rows
+                        comparing root <code>bbox</code> columns directly to the TOI [REG-GEN-GEO-01].</li>
+                    <li><span class="sub-badge">2.2</span> <strong>Physical Pre-Clipping:</strong> Perform
+                        <code>ST_Intersection</code> strictly BEFORE H3 indexation.
+                    </li>
+                    <li><span class="sub-badge">2.3</span> <strong>Degradation Resilience:</strong> Purge 1D edge
+                        artifacts post-intersection by asserting strict topological dimension bounds via
+                        <code>ST_GeometryType</code> [GLOBAL-ARC-22].
+                    </li>
+                    <li><span class="sub-badge">2.4</span> <strong>Reprojection:</strong> Natively transform vectors via
+                        <code>ST_Transform</code> safely without PROJ axis inversions. Explicitly cast results wrapped
+                        in <code>ST_Multi</code> [GLOBAL-ARC-10].
+                    </li>
+                </ul>
+            </li>
+            <li><span class="num-badge">3.</span> H3 Polyfill & Stringification.
+                <ul class="level-2">
+                    <li><span class="sub-badge">3.1</span> Consolidate varying JSON attributes into the flat
+                        <code>misc</code> struct.
+                    </li>
+                    <li><span class="sub-badge">3.2</span> Densify linear geometries segmenting nodes every
+                        <code>segmentize_step_m</code> [REG-H3-POLY-02].
+                    </li>
+                    <li><span class="sub-badge">3.3</span> Compute <code>h3_resX</code> arrays utilizing dynamically
+                        mapped hierarchical bounds [REG-H3-RES-01], immediately duplicating them into
+                        <code>h3_resX_str</code> to bypass GDAL Array limitations inside OGR filters [UI-QGIS-06].
+                    </li>
+                    <li><span class="sub-badge">3.4</span> Stringify the misc struct into <code>qgis_misc_str</code> to
+                        bypass GDAL struct limitations.</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">4.</span> Parametric QGIS Generation (Set Cover).
+                <ul class="level-2">
+                    <li><span class="sub-badge">4.1</span> Spawn temporary <code>h3_grid_res10.parquet</code> containing
+                        hex geometry mapped to VARCHAR indices (circumventing QGIS BIGINT crashes) [UI-QGIS-05].</li>
+                    <li><span class="sub-badge">4.2</span> Calculate <strong>Greedy Set Cover</strong> mathematically
+                        routing scale logic to eliminate redundant files by dropping overlapped K-Ring neighbors
+                        [UI-QGIS-08].</li>
+                    <li><span class="sub-badge">4.3</span> Assemble 3-Axis Audit trees (Spatial, Schema, Semantic)
+                        [UI-QGIS-07], injecting dynamic EPSG:3857 OSM Base maps and white-buffered labeling
+                        [UI-QGIS-09].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">5.</span> Data Contract (Master Schema).
+                <ul class="level-2">
+                    <li><span class="sub-badge">5.1</span> <strong>Input CRS:</strong> OGC:CRS84 (WGS84).</li>
+                    <li><span class="sub-badge">5.2</span> <strong>Output CRS:</strong> EPSG:3812 (Lambert 2008).</li>
+                    <li><span class="sub-badge">5.3</span> <strong>Cardinality:</strong> 1-1 (Master data layout).</li>
+                    <li><span class="sub-badge">5.4</span> <strong>GeoParquet Contract [REG-H3-SCH-01]:</strong>
+                        <div class="schema-block">
+                            id : VARCHAR<br>
+                            geometry : GEOMETRY (EPSG:3812 MULTI*)<br>
+                            theme / type : VARCHAR<br>
+                            misc : STRUCT (Nested payload)<br>
+                            qgis_misc_str : VARCHAR (Stringified JSON payload)<br>
+                            h3_resX : BIGINT[] (Native Spatial Index Arrays)<br>
+                            h3_resX_str : VARCHAR (Stringified Arrays for OGR)
+                        </div>
+                    </li>
+                </ul>
+            </li>
+        </ul>
+    </section>
+
+    <!-- STEP 2 -->
+    <section class="step-card">
+        <h2 class="step-title">Step 2: Semantic Pruning & Quality Filtering</h2>
+        <ul class="level-1">
+            <li><span class="num-badge">1.</span> Safe Introspection & Filtering.
+                <ul class="level-2">
+                    <li><span class="sub-badge">1.1</span> Probe strict structural paths (e.g.
+                        <code>misc['categories']['primary']</code>) wrapping the SQL evaluation in a
+                        <code>try...except</code> block handling <code>BinderException</code> to dynamically inject
+                        <code>WHERE 1=0</code> bypasses [GLOBAL-ARC-15].
+                    </li>
+                    <li><span class="sub-badge">1.2</span> Execute INI Dictionary filtering dropping unauthorized
+                        entities [REG-FLT-SEM-01].</li>
+                    <li><span class="sub-badge">1.3</span> Reject entities strictly dropping below the
+                        <code>step_2.confidence</code> value [REG-PLC-QUAL-01].
+                    </li>
+                    <li><span class="sub-badge">1.4</span> Append geometric metrics (e.g. Area > 20 m²) for buildings
+                        [REG-FLT-GEO-01].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">2.</span> Parametric QGIS Generation (Filtered).
+                <ul class="level-2">
+                    <li><span class="sub-badge">2.1</span> Replicate Set Cover routing generation natively matched
+                        against the filtered Master outputs [UI-QGIS-08].</li>
+                    <li><span class="sub-badge">2.2</span> Enforce strict UX Anti-Crash state mapping
+                        <code>checked="Qt::Unchecked"</code> globally [UI-QGIS-04].
+                    </li>
+                </ul>
+            </li>
+            <li><span class="num-badge">3.</span> Data Contract (Filtered Schema).
+                <ul class="level-2">
+                    <li><span class="sub-badge">3.1</span> <strong>Input/Output CRS:</strong> EPSG:3812 (Lambert 2008).
+                    </li>
+                    <li><span class="sub-badge">3.2</span> <strong>Cardinality:</strong> 1-1 (Strictly equivalent to
+                        Step 1 schema structure, reduced volumetry).</li>
+                </ul>
+            </li>
+        </ul>
+    </section>
+
+    <!-- STEP 3 -->
+    <section class="step-card">
+        <h2 class="step-title">Step 3: Spatial Clipping (1-N Fragmentation)</h2>
+        <ul class="level-1">
+            <li><span class="num-badge">1.</span> Hydration & Array Unnesting.
+                <ul class="level-2">
+                    <li><span class="sub-badge">1.1</span> Introspect geometries dynamically bypassing blobs
+                        [GLOBAL-ARC-13].</li>
+                    <li><span class="sub-badge">1.2</span> Explode spatial targets via <code>unnest(h3_resX)</code>
+                        shifting into 1-N cardinality.</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">2.</span> Micro-Debris Pruning.
+                <ul class="level-2">
+                    <li><span class="sub-badge">2.1</span> Prune boundary artifacts dynamically utilizing
+                        <code>ST_GeometryType::VARCHAR ILIKE</code> without corrupting mixed schemas [REG-GEO-PRN-01].
+                    </li>
+                </ul>
+            </li>
+            <li><span class="num-badge">3.</span> QGIS Set Cover Generation [UI-QGIS-10].
+                <ul class="level-2">
+                    <li><span class="sub-badge">3.1</span> Generates highly-decentralized fragmentation audit projects
+                        natively relying on K-Ring 2 Set Cover elimination routing via <code>h3_index_str</code>.</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">4.</span> Data Contract (Clipped Schema).
+                <ul class="level-2">
+                    <li><span class="sub-badge">4.1</span> <strong>Cardinality:</strong> 1-N (One row per fragment).
+                    </li>
+                    <li><span class="sub-badge">4.2</span> <strong>GeoParquet Contract [REG-H3-SCH-02]:</strong>
+                        <div class="schema-block">
+                            h3_index : BIGINT<br>
+                            h3_index_str : VARCHAR (For QGIS Audit UI)<br>
+                            id / theme / type : VARCHAR<br>
+                            clipped_geom : GEOMETRY
+                        </div>
+                    </li>
+                </ul>
+            </li>
+        </ul>
+    </section>
+
+    <!-- STEP 4 -->
+    <section class="step-card">
+        <h2 class="step-title">Step 4: Valhalla Routing (Isochrones)</h2>
+        <ul class="level-1">
+            <li><span class="num-badge">1.</span> Network UDF & Error Bounds.
+                <ul class="level-2">
+                    <li><span class="sub-badge">1.1</span> Isolate PyArrow vectorization [GLOBAL-ARC-20] & Fail-Fast
+                        network aborts [GLOBAL-ARC-27].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">2.</span> Isochrone Reprojection.
+                <ul class="level-2">
+                    <li><span class="sub-badge">2.1</span> Reproject GeoJSON instantly back into EPSG:3812 [REG-VAL-02].
+                    </li>
+                </ul>
+            </li>
+            <li><span class="num-badge">3.</span> QGIS Set Cover Generation [UI-QGIS-11].
+                <ul class="level-2">
+                    <li><span class="sub-badge">3.1</span> Reroutes monolithic XML files applying K-Ring 1 Macro Set
+                        Cover directly on captured <code>h3_macro_str</code>.</li>
+                    <li><span class="sub-badge">3.2</span> Enforces strict UX Anti-Crash state mapping nested Mode and
+                        Contour folders as <code>Qt::Unchecked</code> [UI-QGIS-04].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">4.</span> Data Contract (Routing Schema).
+                <ul class="level-2">
+                    <li><span class="sub-badge">4.1</span> <strong>Cardinality:</strong> 1-N.</li>
+                    <li><span class="sub-badge">4.2</span> <strong>GeoParquet Contract [REG-H3-SCH-03]:</strong>
+                        <div class="schema-block">
+                            id / theme / type : VARCHAR<br>
+                            costing : VARCHAR ('auto', 'bicycle', 'pedestrian')<br>
+                            contour : INTEGER (Threshold in minutes)<br>
+                            h3_macro : BIGINT (Macro spatial anchor)<br>
+                            h3_macro_str : VARCHAR (Stringified Macro UI Hook)<br>
+                            isochrone_geom : GEOMETRY
+                        </div>
+                    </li>
+                </ul>
+            </li>
+        </ul>
+    </section>
+
+    <!-- STEP 99: POST-RUN AUDITING (QA) -->
+    <section class="step-card">
+        <h2 class="step-title">Step 99: Quality Assurance & Portal</h2>
+        <ul class="level-1">
+            <li><span class="num-badge">1.</span> In-Memory Orchestration.
+                <ul class="level-2">
+                    <li><span class="sub-badge">1.1</span> Trigger orchestrator execution reading granular QA toggles
+                        natively from the configuration dictionary [REG-QA-01].</li>
+                    <li><span class="sub-badge">1.2</span> Spawn a dedicated DuckDB <code>:memory:</code> instance
+                        decoupled from the pipeline write streams.</li>
+                    <li><span class="sub-badge">1.3</span> Bypass Blind Mocks executing raw SQL against physical
+                        temporary files [GLOBAL-ARC-28].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">2.</span> Analytical Executions.
+                <ul class="level-2">
+                    <li><span class="sub-badge">2.1</span> <strong>Semantic Matrices:</strong> Calculate JSON presence
+                        ratios and categorical distributions via Jinja2 extraction [TOOL-AUDIT-02].</li>
+                    <li><span class="sub-badge">2.2</span> <strong>Spatial Audits:</strong> Compute physical Explosion
+                        Factors (Fragmentation rates) and locate dense H3 hotspots [TOOL-AUDIT-05].</li>
+                    <li><span class="sub-badge">2.3</span> <strong>Data Exploration:</strong> Execute dynamic SQL
+                        targeting <code>places</code> and <code>transportation</code> to extract business directories
+                        and network speeds [TOOL-AUDIT-06].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">3.</span> Portal Assembly.
+                <ul class="level-2">
+                    <li><span class="sub-badge">3.1</span> Generate the central <code>index.html</code> PicoCSS
+                        dashboard routing links dynamically towards all HTML matrices, SQL snippets, and mapped QGIS
+                        Workspaces [UI-PORTAL-01].</li>
+                </ul>
+            </li>
+        </ul>
+    </section>
+
+</body>
+
+</html>

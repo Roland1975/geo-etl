@@ -1,5 +1,5 @@
 # steps/step_4.py
-# VERSION ID: ST431
+# VERSION ID: ST435
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
@@ -10,7 +10,7 @@ from core.qgis_generator import QGISWorkspaceGenerator
 
 logger = logging.getLogger(__name__)
 
-def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: str, out_parquet: Path, costing: str, contours: List[int], api_url: str, smoothing_profiles: Dict[str, Any]) -> int:
+def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: str, out_parquet: Path, costing: str, contours: List[int], api_url: str, smoothing_profiles: Dict[str, Any], macro_res: int) -> int:
     logger.info(f"Generating '{costing}' Isochrones via Valhalla...")
     
     context_id = f"step4_{costing}"
@@ -20,7 +20,7 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
     processor = Step4ValhallaProcessor(conn, api_url=api_url, smoothing_profiles=smoothing_profiles)
     
     try:
-        processor.process_isochrones(source_expression=source_expr, output_table_name=table_name, costing=costing, contours=contours)
+        processor.process_isochrones(source_expression=source_expr, output_table_name=table_name, costing=costing, contours=contours, macro_res=macro_res)
         
         res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
         count = res[0] if res else 0
@@ -87,7 +87,7 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
             out_parquet = step4_run_dir / f"isochrones_{costing}_{toi_name}.parquet"
             source_expr = f"read_parquet('{input_file.as_posix()}')"
             
-            future = executor.submit(_execute_and_export, config, source_expr, out_table, out_parquet, str(costing), contours, api_url, smoothing_profiles)
+            future = executor.submit(_execute_and_export, config, source_expr, out_table, out_parquet, str(costing), contours, api_url, smoothing_profiles, macro_h3_res)
             futures_map[future] = costing
             
         for future in as_completed(futures_map):
@@ -102,7 +102,6 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
     logger.info(f"Step 4 routing processing successfully concluded. Total isochrones saved: \033[1;92m{total_saved}\033[0m.")
 
     logger.info(f"Starting automated QGIS Workspace generation for Step 4 (Clustered by Res {macro_h3_res})...")
-    qgis_out_dir = step4_run_dir / "workspaces"
     
     conn_qgis = get_duckdb_connection(config, context_id="step4_qgis")
     try:
@@ -114,9 +113,9 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
             contours=contours,
             h3_resolution=macro_h3_res
         )
-        source_expr = f"read_parquet('{input_file.as_posix()}')"
-        files_generated = generator.generate_workspaces(source_expression=source_expr, output_dir=qgis_out_dir)
-        logger.info(f"Successfully generated \033[1;92m{files_generated}\033[0m QGIS workspace(s) in {qgis_out_dir}.")
+        # [UI-QGIS-11] Set Cover Routing generation
+        files_generated = generator.generate_routing_workspaces(step4_run_dir)
+        logger.info(f"Successfully generated \033[1;92m{files_generated}\033[0m QGIS workspace(s) in {step4_run_dir / 'workspaces'}.")
     except Exception as e:
         logger.error(f"Failed to generate QGIS workspaces: {str(e)}")
         raise e
