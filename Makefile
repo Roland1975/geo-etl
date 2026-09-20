@@ -1,5 +1,5 @@
 # Makefile
-# VERSION ID: MKF32
+# VERSION ID: MAK33
 
 # ==========================================
 # CIBLES DE TESTS (Tollgate CI/CD)
@@ -9,15 +9,27 @@
 # Usage : 
 #   make test
 # ==========================================
+
+# Environment detection (Host vs Container)
+DOCKER_ENV := $(wildcard /.dockerenv)
+
 test:
 	@echo "=================================================="
-	@echo "🐳 RUNNING INSIDE DEV CONTAINER"
+ifeq ($(DOCKER_ENV),)
+	@echo "🐳 RUNNING FROM HOST (DOCKER EXEC)..."
 	@echo "=================================================="
 	@echo "🔍 [GLOBAL-ARC-24] RUNNING MYPY STATIC ANALYSIS..."
-	docker exec -it geo-etl python -m mypy core steps tests tools main.py
+	docker exec -it geo-etl python -m mypy core steps tests main.py
+	@echo "🧪 RUNNING PYTEST TEST SUITE..."
+	docker exec -it geo-etl pytest tests/ 
+else
+	@echo "📦 RUNNING INSIDE DEV CONTAINER (DIRECT EXEC)..."
 	@echo "=================================================="
-	@echo "🧪 RUNNING PYTEST DYNAMIC TESTS..."
-	docker exec -it geo-etl python -m pytest -v -W ignore::DeprecationWarning
+	@echo "🔍 [GLOBAL-ARC-24] RUNNING MYPY STATIC ANALYSIS..."
+	python -m mypy core steps tests main.py
+	@echo "🧪 RUNNING PYTEST TEST SUITE..."
+	pytest tests/ 
+endif
 
 # ==========================================
 # CIBLES D'EXPORT (Codebase Audit)

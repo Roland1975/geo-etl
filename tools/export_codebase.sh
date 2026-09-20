@@ -38,7 +38,7 @@ export_codebase() {
 
     # Pipeline Git et Grep pour filtrer et concaténer les fichiers
     # (Inclut .py, .ini, .sql, .html, Dockerfile, docker-compose.yml, requirements.txt)
-    git ls-files | grep -E '\.(py|ini|sql|html)$|^Dockerfile$|^docker-compose\.yml$|^requirements\.txt$' | grep -v '^reg/' | while read -r f; do
+    git ls-files | grep -E '\.(py|ini|sql|html|sh)$|^Dockerfile$|^Makefile$|^docker-compose\.yml$|^requirements\.txt$' | grep -v '^reg/' | while read -r f; do
         if [ -f "$f" ]; then
             echo -e "\n\n========================================\nFILE : $f\n========================================"
             cat "$f"

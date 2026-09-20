@@ -1,5 +1,5 @@
 # core/logic_step_1.py
-# VERSION ID: LGC11
+# VERSION ID: LGC12
 import duckdb
 import h3
 import shapely.wkb
@@ -182,12 +182,16 @@ class Step1Processor:
         for res in self.h3_resolutions:
             if strategy == "point":
                 centroid = "ST_Centroid(clipped_wgs84)"
-                cols.append(f"[h3_latlng_to_cell_udf(ST_Y({centroid}), ST_X({centroid}), {res})] AS h3_res{res}")
+                h3_val = f"[h3_latlng_to_cell_udf(ST_Y({centroid}), ST_X({centroid}), {res})]"
             elif strategy in ["polygon", "mixed"]:
                 poly_expr = f"h3_polygon_wkb_to_cells_udf(ST_AsWKB(clipped_wgs84), {res})"
                 centroid = f"ST_Centroid(clipped_wgs84)"
                 fallback = f"CASE WHEN {centroid} IS NULL THEN [] ELSE [h3_latlng_to_cell_udf(ST_Y({centroid}), ST_X({centroid}), {res})] END"
-                cols.append(f"CASE WHEN length({poly_expr}) = 0 THEN {fallback} ELSE {poly_expr} END AS h3_res{res}")
+                h3_val = f"CASE WHEN length({poly_expr}) = 0 THEN {fallback} ELSE {poly_expr} END"
+            
+            cols.append(f"{h3_val} AS h3_res{res}")
+            # [UI-QGIS-06] QGIS Bypass: Native Array-to-String Casting for OGR compatibility
+            cols.append(f"CAST({h3_val} AS VARCHAR) AS h3_res{res}_str")
         return ",\n".join(cols)
 
     def process_feature(self, source_expression: str, output_table_name: str, theme: str, feature_type: str) -> None:
@@ -243,7 +247,7 @@ class Step1Processor:
         h3_cols_sql = self._generate_h3_columns(mapping["strategy"])
         self.conn.execute(f"""
             CREATE TABLE {output_table_name} AS 
-            SELECT id, geometry, theme, type, version, misc, {h3_cols_sql}
+            SELECT id, geometry, theme, type, version, misc, to_json(misc) AS qgis_misc_str, {h3_cols_sql}
             FROM tmp_reprojected_{schema_key}
         """)
         self._log_perf("4. H3 Indexing & Final Assembly", t0, schema_key)
@@ -254,7 +258,9 @@ class Step1Processor:
         h3_agg_cols, h3_select_cols = [], []
         for res in self.h3_resolutions:
             h3_agg_cols.append(f"list(DISTINCT h3_latlng_to_cell_udf(ST_Y(pt_wgs84), ST_X(pt_wgs84), {res})) AS h3_res{res}")
+            h3_agg_cols.append(f"CAST(list(DISTINCT h3_latlng_to_cell_udf(ST_Y(pt_wgs84), ST_X(pt_wgs84), {res})) AS VARCHAR) AS h3_res{res}_str")
             h3_select_cols.append(f"h.h3_res{res}")
+            h3_select_cols.append(f"h.h3_res{res}_str")
 
         t0 = time.time()
         
@@ -311,7 +317,7 @@ class Step1Processor:
 
         self.conn.execute(f"""
             CREATE TABLE {output_table_name} AS 
-            SELECT s.id, s.geometry, s.theme, s.type, s.version, s.misc, {", ".join(h3_select_cols)}
+            SELECT s.id, s.geometry, s.theme, s.type, s.version, s.misc, to_json(s.misc) AS qgis_misc_str, {", ".join(h3_select_cols)}
             FROM tmp_base_lines_{schema_key} s 
             LEFT JOIN tmp_h3_{schema_key} h ON s.id = h.id
         """)

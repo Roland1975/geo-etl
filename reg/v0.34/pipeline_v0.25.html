@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>GEO ETL v0.25 - Algorithmic Workflow & Specifications</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <style>
+        body {
+            padding-top: 2rem;
+            padding-bottom: 3rem;
+        }
+
+        .step-card {
+            background-color: var(--pico-form-element-disabled-background-color);
+            border: 1px solid var(--pico-form-element-border-color);
+            border-radius: var(--pico-border-radius);
+            padding: 1.5rem 2rem;
+            margin-bottom: 2rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        h2.step-title {
+            color: var(--pico-primary);
+            border-bottom: 2px solid var(--pico-primary-background);
+            padding-bottom: 0.5rem;
+            margin-bottom: 1.5rem;
+            font-size: 1.5rem;
+        }
+
+        ul.level-1 {
+            list-style-type: none;
+            padding-left: 0;
+        }
+
+        ul.level-1>li {
+            margin-bottom: 1.5rem;
+            font-weight: 600;
+            color: var(--pico-h1-color);
+        }
+
+        ul.level-2 {
+            list-style-type: none;
+            padding-left: 1.2rem;
+            margin-top: 0.5rem;
+            border-left: 2px solid var(--pico-muted-border-color);
+        }
+
+        ul.level-2>li {
+            margin-bottom: 0.5rem;
+            font-weight: normal;
+            color: var(--pico-color);
+            font-size: 0.95em;
+        }
+
+        .num-badge {
+            background-color: var(--pico-primary-background);
+            color: var(--pico-primary-inverse);
+            padding: 0.1rem 0.5rem;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 0.9em;
+            margin-right: 0.5rem;
+        }
+
+        .sub-badge {
+            color: var(--pico-muted-color);
+            font-family: monospace;
+            font-size: 0.9em;
+            margin-right: 0.5rem;
+        }
+
+        .schema-block {
+            background-color: var(--pico-background-color);
+            padding: 1rem;
+            border-radius: var(--pico-border-radius);
+            font-family: monospace;
+            font-size: 0.9em;
+            margin-top: 0.5rem;
+            border: 1px solid var(--pico-muted-border-color);
+        }
+
+        .version-badge {
+            background-color: var(--pico-primary);
+            color: var(--pico-primary-inverse);
+            padding: 0.2rem 0.6rem;
+            border-radius: 8px;
+            font-size: 0.5em;
+            vertical-align: middle;
+            margin-left: 0.5rem;
+        }
+    </style>
+</head>
+
+<body class="container">
+
+    <hgroup>
+        <h1>GEO ETL Pipeline <span class="version-badge">v0.25</span></h1>
+        <p>Algorithmic Workflow & Technical Specifications</p>
+    </hgroup>
+
+    <!-- STEP 0 -->
+    <section class="step-card">
+        <h2 class="step-title">Step 0: Raw Network Extraction & BBOX Clipping</h2>
+        <ul class="level-1">
+            <li><span class="num-badge">1.</span> Verify Step 0 activation in the global configuration.
+                <ul class="level-2">
+                    <li><span class="sub-badge">1.1</span> Evaluate the <code>step_0.enabled</code> boolean flag within
+                        <code>settings.ini</code>.</li>
+                    <li><span class="sub-badge">1.2</span> Abort the download process gracefully if evaluated to false.
+                    </li>
+                </ul>
+            </li>
+            <li><span class="num-badge">2.</span> Extract spatial bounding box coordinates and export name.
+                <ul class="level-2">
+                    <li><span class="sub-badge">2.1</span> Retrieve the <code>global.toi</code> array representing
+                        <code>[min_lon, min_lat, max_lon, max_lat]</code>.</li>
+                    <li><span class="sub-badge">2.2</span> Extract the string identifier defining the region via
+                        <code>global.toi_name</code>.</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">3.</span> Target INI Overture Schemas.
+                <ul class="level-2">
+                    <li><span class="sub-badge">3.1</span> Loop through the 15 supported schemas
+                        (<code>theme_type</code>) such as <code>places_place</code>, <code>buildings_building</code>,
+                        <code>transportation_segment</code>, etc.</li>
+                    <li><span class="sub-badge">3.2</span> Trigger download exclusively for schemas flagged as true in
+                        the INI file via <code>step_0.theme_type = True</code>.</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">4.</span> Execute a system subprocess calling the <code>overturemaps</code> CLI.
+                <ul class="level-2">
+                    <li><span class="sub-badge">4.1</span> Construct the strict CLI shell command array extracting the
+                        <code>type</code> parameter for the Overture tool.</li>
+                    <li><span class="sub-badge">4.2</span> Inject the formatted coordinate array into the
+                        <code>--bbox</code> CLI flag restricting the download footprint.</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">5.</span> Data Contract (Schema & CRS).
+                <ul class="level-2">
+                    <li><span class="sub-badge">5.1</span> <strong>Input CRS:</strong> N/A (Direct remote cloud
+                        extraction).</li>
+                    <li><span class="sub-badge">5.2</span> <strong>Output CRS:</strong> OGC:CRS84 (Strict WGS84 native
+                        emission by Overture Maps without PROJ inversion).</li>
+                    <li><span class="sub-badge">5.3</span> <strong>Cardinality:</strong> 1-1 (One row equals one
+                        geographical entity).</li>
+                    <li><span class="sub-badge">5.4</span> <strong>GeoParquet Schema:</strong> Native Overture Schema
+                        (Highly nested varying JSON structures, format strictly enforced as <code>geoparquet</code> via
+                        CLI. Contains root-level <code>bbox</code> and scattered business attributes).</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">6.</span> Verify generated file integrity.
+                <ul class="level-2">
+                    <li><span class="sub-badge">6.1</span> Export output locally named
+                        <code>{schema}_{toi_name}.parquet</code>.</li>
+                    <li><span class="sub-badge">6.2</span> Execute a native row count query using DuckDB on the newly
+                        downloaded file to confirm successful spatial retrieval.</li>
+                </ul>
+            </li>
+        </ul>
+    </section>
+
+    <!-- STEP 1 -->
+    <section class="step-card">
+        <h2 class="step-title">Step 1: Spatial Anchoring & Master Densification</h2>
+        <ul class="level-1">
+            <li><span class="num-badge">1.</span> Target INI Overture Schemas & Strategy.
+                <ul class="level-2">
+                    <li><span class="sub-badge">1.1</span> Verify <code>step_1.enabled</code>.</li>
+                    <li><span class="sub-badge">1.2</span> Route input directory targeting Step 0 (or fallback) via
+                        <code>load_step_0_current_run</code>.</li>
+                    <li><span class="sub-badge">1.3</span> Filter processing exclusively for schemas flagged via
+                        <code>step_1.theme_type = True</code>.</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">2.</span> Launch concurrent multithreaded processes & Anti-OOM Resource
+                Confinement [GLOBAL-ARC-23].
+                <ul class="level-2">
+                    <li><span class="sub-badge">2.1</span> Allocate thread workers via <code>ThreadPoolExecutor</code>.
+                    </li>
+                    <li><span class="sub-badge">2.2</span> Isolate DuckDB connections explicitly per thread
+                        (<code>context_id</code>) to prevent catalog collisions [GLOBAL-ARC-11].</li>
+                    <li><span class="sub-badge">2.3</span> Enforce <code>PRAGMA threads=1</code> and
+                        <code>PRAGMA preserve_insertion_order=false</code> within DuckDB connections to prevent
+                        explosive internal thread multipliers and force strict spill-to-disk compliance under RAM limits
+                        [GLOBAL-ARC-23].</li>
+                    <li><span class="sub-badge">2.4</span> Register Python UDFs with
+                        <code>null_handling="special"</code>: <code>ST_Segmentize_UDF</code>,
+                        <code>h3_latlng_to_cell_udf</code>, and <code>h3_polygon_wkb_to_cells_udf</code>
+                        [GLOBAL-ARC-16].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">3.</span> Execute spatial pre-filtering, physical pre-clipping & reprojection.
+                <ul class="level-2">
+                    <li><span class="sub-badge">3.1</span> Load the incoming Native GeoParquet file.</li>
+                    <li><span class="sub-badge">3.2</span> Intersect bounding envelopes dynamically via
+                        <code>WHERE bbox.xmax >= min_lon AND bbox.xmin <= max_lon AND bbox.ymax >= min_lat AND bbox.ymin <= max_lat</code>
+                        [REG-GEN-GEO-01].</li>
+                    <li><span class="sub-badge">3.3</span> <strong>Strict Massive Geometry Pre-Clipping
+                            [REG-GEO-CLIP-01]:</strong> Execute a strict physical intersection
+                        <code>ST_Intersection(geometry, ST_GeomFromText(bbox_wkt))</code> BEFORE any H3 densification or
+                        polyfill operation to completely eliminate out-of-bounds coordinate payloads (e.g. continental
+                        ocean polygons or country-scale boundary lines).</li>
+                    <li><span class="sub-badge">3.4</span> <strong>Geometric Degradation Resilience
+                            [GLOBAL-ARC-22]:</strong> Enforce topological dimension filtering post-clipping (e.g.,
+                        ensuring intersected polygons retain <code>POLYGON</code> or <code>MULTIPOLYGON</code> types) to
+                        safely discard 1-dimensional edge artifacts without raising contract violations.</li>
+                    <li><span class="sub-badge">3.5</span> Transform surviving clipped vectors natively applying
+                        <code>ST_Transform(ST_Multi(clipped_wgs84), 'OGC:CRS84', 'EPSG:3812')</code> to guarantee
+                        Lambert 2008 alignment without PROJ axis inversions [GLOBAL-ARC-10].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">4.</span> Execute densification & indexation.
+                <ul class="level-2">
+                    <li><span class="sub-badge">4.1</span> Wrap all varying Overture JSON properties dynamically into a
+                        single structural column named <code>misc</code> via introspection. The heavy raw
+                        <code>bbox</code> column is intentionally dropped here to minimize memory footprint.</li>
+                    <li><span class="sub-badge">4.2</span> Perform metric densification on linear features computing
+                        vertices at an interval defined by <code>step_1.segmentize_step_m</code> [REG-H3-POLY-02].</li>
+                    <li><span class="sub-badge">4.3</span> Compute multiple spatial indices mapping targets defined by
+                        the <code>step_1.h3_resolutions</code> array, delegating small polygons (< 1e-7 area) to
+                            centroid fallbacks to avoid heavy polyfill deadlocks [REG-H3-POLY-XX].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">5.</span> Data Contract (Schema & CRS).
+                <ul class="level-2">
+                    <li><span class="sub-badge">5.1</span> <strong>Input CRS:</strong> OGC:CRS84 (WGS84).</li>
+                    <li><span class="sub-badge">5.2</span> <strong>Output CRS:</strong> EPSG:3812 (Lambert 2008).</li>
+                    <li><span class="sub-badge">5.3</span> <strong>Cardinality:</strong> 1-1 (Master data layout).</li>
+                    <li><span class="sub-badge">5.4</span> <strong>GeoParquet Master Schema [REG-H3-SCH-01]:</strong>
+                        <div class="schema-block">
+                            id : VARCHAR<br>
+                            geometry : GEOMETRY (EPSG:3812 MULTI*)<br>
+                            theme : VARCHAR<br>
+                            type : VARCHAR<br>
+                            version : INTEGER<br>
+                            misc : STRUCT (Nested Overture JSON. Explicitly excludes 'bbox')<br>
+                            h3_resX : BIGINT[] (Arrays of H3 Cells, e.g., h3_res8 to h3_res10)
+                        </div>
+                    </li>
+                </ul>
+            </li>
+            <li><span class="num-badge">6.</span> Validate & Export.
+                <ul class="level-2">
+                    <li><span class="sub-badge">6.1</span> Assert explicit Multi-part geometry conversion wrapping
+                        inputs via <code>ST_Multi</code> and validate schema contract integrity via
+                        <code>enforce_strict_multipart_geometry</code> [GLOBAL-ARC-10].</li>
+                    <li><span class="sub-badge">6.2</span> Export the standardized table as
+                        <code>{schema}_{toi_name}.parquet</code>.</li>
+                </ul>
+            </li>
+        </ul>
+    </section>
+
+    <!-- STEP 2 -->
+    <section class="step-card">
+        <h2 class="step-title">Step 2: Semantic Pruning & Quality Filtering</h2>
+        <ul class="level-1">
+            <li><span class="num-badge">1.</span> Target INI Overture Schemas & Filters.
+                <ul class="level-2">
+                    <li><span class="sub-badge">1.1</span> Verify <code>step_2.enabled</code> and route inputs reading
+                        Master tables from Step 1.</li>
+                    <li><span class="sub-badge">1.2</span> Target schemas activated via
+                        <code>step_2.theme_type = True</code>.</li>
+                    <li><span class="sub-badge">1.3</span> Load the specific semantic dictionary filters bound to the
+                        schema via <code>step_2.theme_type_categories</code>.</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">2.</span> Introspect structure for safety bypass [GLOBAL-ARC-15].
+                <ul class="level-2">
+                    <li><span class="sub-badge">2.1</span> Resolve the targeted dictionary path dynamically
+                        (specifically extracting <code>misc['class']</code>, <code>misc['subtype']</code>, or
+                        <code>misc['categories']['primary']</code> depending on schema architecture).</li>
+                    <li><span class="sub-badge">2.2</span> Execute a safe test query targeting the JSON path in the
+                        <code>misc</code> column.</li>
+                    <li><span class="sub-badge">2.3</span> Inject a <code>WHERE 1=0</code> bypass gracefully avoiding
+                        <code>BinderException</code> if the structural key is completely absent.</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">3.</span> Execute semantic & quality pruning.
+                <ul class="level-2">
+                    <li><span class="sub-badge">3.1</span> Prune entities possessing unauthorized semantic categories
+                        based on the actively probed <code>misc</code> path, rejecting those outside the INI array
+                        [REG-FLT-SEM-01]. <strong>Important Override:</strong> Building entities missing class
+                        structures natively bypass semantic destruction, gracefully allowing <code>NULL</code> classes
+                        to survive.</li>
+                    <li><span class="sub-badge">3.2</span> Eliminate entities dropping strictly below the
+                        <code>step_2.confidence</code> threshold by actively reading the <code>misc['confidence']</code>
+                        key [REG-PLC-QUAL-01].</li>
+                    <li><span class="sub-badge">3.3</span> Apply metric filters targeting
+                        <code>buildings_building</code>, removing footprints matching
+                        <code>ST_Area(geometry) < 20.0</code> [REG-FLT-GEO-01].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">4.</span> Verify semantic integrity.
+                <ul class="level-2">
+                    <li><span class="sub-badge">4.1</span> Query the table inversely targeting leftover unauthorized
+                        category tags.</li>
+                    <li><span class="sub-badge">4.2</span> Raise an exception explicitly halting the pipeline ensuring
+                        zero semantic pollution survives [REG-FLT-SEM-01].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">5.</span> Data Contract (Schema & CRS).
+                <ul class="level-2">
+                    <li><span class="sub-badge">5.1</span> <strong>Input CRS:</strong> EPSG:3812 (Lambert 2008).</li>
+                    <li><span class="sub-badge">5.2</span> <strong>Output CRS:</strong> EPSG:3812 (Lambert 2008).</li>
+                    <li><span class="sub-badge">5.3</span> <strong>Cardinality:</strong> 1-1 (Master data layout).</li>
+                    <li><span class="sub-badge">5.4</span> <strong>GeoParquet Master Schema [REG-H3-SCH-01]:</strong>
+                        (Strictly identical to Step 1, purely filtered)
+                        <div class="schema-block">
+                            id : VARCHAR<br>
+                            geometry : GEOMETRY (EPSG:3812 MULTI*)<br>
+                            theme : VARCHAR<br>
+                            type : VARCHAR<br>
+                            version : INTEGER<br>
+                            misc : STRUCT (Nested Overture JSON. Explicitly excludes 'bbox')<br>
+                            h3_resX : BIGINT[] (Arrays of H3 Cells, e.g., h3_res8 to h3_res10)
+                        </div>
+                    </li>
+                </ul>
+            </li>
+        </ul>
+    </section>
+
+    <!-- STEP 3 -->
+    <section class="step-card">
+        <h2 class="step-title">Step 3: Spatial Unnesting & Fragment Intersection</h2>
+        <ul class="level-1">
+            <li><span class="num-badge">1.</span> Target Configurations & Concurrency Confinement [GLOBAL-ARC-23].
+                <ul class="level-2">
+                    <li><span class="sub-badge">1.1</span> Verify <code>step_3.enabled</code> and route inputs
+                        extracting datasets directly generated by Step 2.</li>
+                    <li><span class="sub-badge">1.2</span> Inherit activated schemas directly from Step 2 configuration
+                        dynamically.</li>
+                    <li><span class="sub-badge">1.3</span> Launch concurrent worker threads calculating the explicit
+                        cross-product workload targeting (schemas × H3 resolutions), strictly capping active workers
+                        (e.g. <code>max_workers=3</code>) when memory limits or heavy unnesting dictate resource
+                        confinement.</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">2.</span> Execute unnesting & clipping operations [REG-H3-CLIP-XX].
+                <ul class="level-2">
+                    <li><span class="sub-badge">2.1</span> Load the fully attributed Step 2 Parquet.</li>
+                    <li><span class="sub-badge">2.2</span> Introspect the <code>geometry</code> column applying
+                        <code>ST_GeomFromWKB()</code> dynamically if BLOBs are detected [GLOBAL-ARC-13].</li>
+                    <li><span class="sub-badge">2.3</span> Explode target <code>h3_resX</code> arrays natively via SQL
+                        <code>unnest()</code> transitioning to 1-N cardinality.</li>
+                    <li><span class="sub-badge">2.4</span> Generate bounding polygons natively from H3 indices
+                        transforming boundaries sequentially from OGC:CRS84 to EPSG:3812 via registered UDFs.</li>
+                    <li><span class="sub-badge">2.5</span> Compute surgical spatial slicing utilizing
+                        <code>ST_Intersection</code> restricted between the entity geometry and cell bounds.</li>
+                    <li><span class="sub-badge">2.6</span> Discard spatial fragments evaluating to
+                        <code>ST_IsEmpty() = TRUE</code>. Ensure 0-row outputs maintain structural schema without
+                        throwing SQL binder exceptions [GLOBAL-ARC-14].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">3.</span> Data Contract (Schema & CRS).
+                <ul class="level-2">
+                    <li><span class="sub-badge">3.1</span> <strong>Input CRS:</strong> EPSG:3812 (Lambert 2008).</li>
+                    <li><span class="sub-badge">3.2</span> <strong>Output CRS:</strong> EPSG:3812 (Lambert 2008).</li>
+                    <li><span class="sub-badge">3.3</span> <strong>Cardinality:</strong> 1-N (Shattered geometries per
+                        H3 intersection).</li>
+                    <li><span class="sub-badge">3.4</span> <strong>GeoParquet Clipped Schema [REG-H3-SCH-02]:</strong>
+                        <div class="schema-block">
+                            h3_index : BIGINT (The targeted spatial H3 cell)<br>
+                            id : VARCHAR (Original POI/Entity ID)<br>
+                            clipped_geom : GEOMETRY (EPSG:3812 MULTI*)
+                        </div>
+                    </li>
+                </ul>
+            </li>
+            <li><span class="num-badge">4.</span> Enforce architectural lightness.
+                <ul class="level-2">
+                    <li><span class="sub-badge">4.1</span> Strip out the heavy <code>misc</code> struct and all
+                        non-essential columns implicitly. The <code>misc</code> payload is <strong>completely
+                            discarded</strong> here to maximize spatial query performance and lower the RAM footprint of
+                        the 1-N fragments.</li>
+                    <li><span class="sub-badge">4.2</span> Explicitly enforce <code>MULTI*</code> compliance
+                        post-intersection before exporting to GeoParquet [GLOBAL-ARC-10].</li>
+                </ul>
+            </li>
+        </ul>
+    </section>
+
+    <!-- STEP 4 -->
+    <section class="step-card">
+        <h2 class="step-title">Step 4: Isochrone Analytics & Distributed UI Generation</h2>
+        <ul class="level-1">
+            <li><span class="num-badge">1.</span> Target Configurations & Routing Execution.
+                <ul class="level-2">
+                    <li><span class="sub-badge">1.1</span> Verify <code>step_4.enabled</code> targeting strictly the
+                        <code>places_place</code> output from Step 2. The <code>misc</code> struct is entirely ignored
+                        by the routing engine, which strictly consumes <code>id</code> and <code>geometry</code>
+                        centroids.</li>
+                    <li><span class="sub-badge">1.2</span> Extract routing lists mapping
+                        <code>isochrone_costing_models</code> and <code>isochrone_contours_minutes</code>.</li>
+                    <li><span class="sub-badge">1.3</span> Isolate multi-threading mapping one DuckDB connection purely
+                        per transport costing mode [GLOBAL-ARC-11].</li>
+                    <li><span class="sub-badge">1.4</span> Execute Python PyArrow batch UDFs sending HTTP POST requests
+                        to the Valhalla routing service, resolving endpoint dynamically via
+                        <code>step_4.valhalla_api_url</code> (supporting Docker internal container routing, e.g.,
+                        <code>http://valhalla:8002</code>) [GLOBAL-ARC-20, GLOBAL-ARC-21].</li>
+                    <li><span class="sub-badge">1.5</span> Unnest contours sequentially and inject variables mapped from
+                        the <code>isochrone_smoothing_profiles</code> dynamically [REG-VAL-03].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">2.</span> Generate Distributed QGIS Workspaces.
+                <ul class="level-2">
+                    <li><span class="sub-badge">2.1</span> Aggregate output tables querying the native
+                        <code>h3_res8</code> column identifying localized spatial clusters [UI-QGIS-01].</li>
+                    <li><span class="sub-badge">2.2</span> Spawn distinct <code>.qgs</code> XML shells targeting one
+                        single H3 Resolution 8 cell per file.</li>
+                    <li><span class="sub-badge">2.3</span> Build UI tree grouping explicitly by
+                        <code>Theme_Type_Subtype</code> parent nodes and <code>POI: &lt;id&gt;</code> sub-nodes. Parses
+                        the nested <code>misc</code> struct dynamically (cascading through <code>misc['subtype']</code>,
+                        <code>misc['class']</code>, and <code>misc['categories']['primary']</code>) to resolve the UI
+                        category fallback safely [UI-QGIS-02].</li>
+                    <li><span class="sub-badge">2.4</span> Force Anti-Crash safety attributes
+                        (<code>expanded="0"</code>, <code>checked="Qt::Unchecked"</code>) recursively [UI-QGIS-04].</li>
+                    <li><span class="sub-badge">2.5</span> Multiplex temporal contours mapping one physical layer per
+                        mode utilizing an OGR <code>subsetString</code> restricted exclusively to the POI ID and
+                        explicit Contour [UI-QGIS-03].</li>
+                </ul>
+            </li>
+            <li><span class="num-badge">3.</span> Data Contract (Schema & CRS).
+                <ul class="level-2">
+                    <li><span class="sub-badge">3.1</span> <strong>Input CRS:</strong> EPSG:3812 (Centroids temporarily
+                        reprojected strictly to <code>OGC:CRS84</code> inside UDF logic for Valhalla to preserve the
+                        X=Lon/Y=Lat axis order and actively prevent PROJ inversion bugs) [REG-VAL-02].</li>
+                    <li><span class="sub-badge">3.2</span> <strong>Output CRS:</strong> EPSG:3812 (Routing polygons
+                        translated cleanly back to Lambert 2008).</li>
+                    <li><span class="sub-badge">3.3</span> <strong>Cardinality:</strong> 1-N (Multiple isochrone
+                        contours emitted per single originating POI).</li>
+                    <li><span class="sub-badge">3.4</span> <strong>GeoParquet Routing Schema [REG-VAL-SCH-01]:</strong>
+                        <div class="schema-block">
+                            id : VARCHAR (Origin POI ID)<br>
+                            costing : VARCHAR ('auto', 'bicycle', 'pedestrian')<br>
+                            contour : INTEGER (Time in minutes)<br>
+                            isochrone_geom : GEOMETRY (EPSG:3812 MULTIPOLYGON)
+                        </div>
+                    </li>
+                </ul>
+            </li>
+        </ul>
+    </section>
+
+</body>
+
+</html>

@@ -1,73 +1,73 @@
 # tests/test_GLOBAL_ARC_11_isolation.py
-# VERSION ID: TGA11
+# VERSION ID: TST36
 import pytest
 import concurrent.futures
-import duckdb
-from typing import Dict, Any
-from unittest.mock import patch
-
+from typing import Any
+from unittest.mock import patch, MagicMock
 from core.engine import get_duckdb_connection
 from core.logic_step_1 import Step1Processor
 from core.logic_step_2 import Step2Processor
 from core.logic_step_4 import Step4ValhallaProcessor
 from tests.conftest import get_mock_config
 
-def create_mock_places(conn: duckdb.DuckDBPyConnection) -> str:
-    table_name = "mock_places_isolation"
-    conn.execute(f"""
-        CREATE OR REPLACE TEMP TABLE {table_name} AS 
-        SELECT 'plc_1' AS id, ST_Multi(ST_GeomFromText('POINT(4.35 50.81)')) AS geometry,
-        {{'xmin': 4.35, 'ymin': 50.81, 'xmax': 4.35, 'ymax': 50.81}} AS bbox,
-        1 AS version, 'places' AS theme, 'place' AS type, 0.9 AS confidence, 
-        {{'categories': {{'primary': 'cafe'}}}} AS misc
-    """)
-    return table_name
+def worker_step1(config: Any, task_id: str) -> int:
+    conn = get_duckdb_connection(config, f"ctx_1_{task_id}")
+    try:
+        table = f"in_1_{task_id}"
+        conn.execute(f"CREATE TABLE {table} AS SELECT 'id1' as id, ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))') as geometry, 't' as theme, 't' as type, 1 as version, {{'__empty': true}} as misc, {{'xmin': -1, 'ymin': -1, 'xmax': 2, 'ymax': 2}} as bbox")
+        proc = Step1Processor(conn, [-1, -1, 2, 2], [10], 5.0)
+        proc.process_feature(table, f"out_1_{task_id}", "t", "t")
+        res = conn.execute(f"SELECT COUNT(*) FROM out_1_{task_id}").fetchone()
+        return res[0] if res else 0
+    finally:
+        conn.close()
 
-def worker_step1(config: Dict[str, Any], task_id: str) -> int:
-    conn = get_duckdb_connection(config, context_id=f"step1_{task_id}")
-    table = create_mock_places(conn)
-    processor = Step1Processor(conn, [4.34, 50.80, 4.37, 50.82], [8])
-    processor.process_feature(table, f"out_1_{task_id}", "places", "place")
-    res = conn.execute(f"SELECT COUNT(*) FROM out_1_{task_id}").fetchone()
-    count = res[0] if res else 0
-    conn.close()
-    return int(count)
+def worker_step2(config: Any, task_id: str) -> int:
+    conn = get_duckdb_connection(config, f"ctx_2_{task_id}")
+    try:
+        table = f"in_2_{task_id}"
+        conn.execute(f"CREATE TABLE {table} AS SELECT 'id1' as id, ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))') as geometry, 't' as theme, 't' as type, 1 as version, {{'class': 'test', 'confidence': 0.9}} as misc")
+        proc = Step2Processor(conn)
+        proc.process_feature(table, f"out_2_{task_id}", "t", "t", ["test"], 0.8)
+        res = conn.execute(f"SELECT COUNT(*) FROM out_2_{task_id}").fetchone()
+        return res[0] if res else 0
+    finally:
+        conn.close()
 
-def worker_step2(config: Dict[str, Any], task_id: str) -> int:
-    conn = get_duckdb_connection(config, context_id=f"step2_{task_id}")
-    table = create_mock_places(conn)
-    processor = Step2Processor(conn)
-    processor.process_feature(table, f"out_2_{task_id}", "places", "place", categories_filter=["*"], confidence_threshold=0.5)
-    res = conn.execute(f"SELECT COUNT(*) FROM out_2_{task_id}").fetchone()
-    count = res[0] if res else 0
-    conn.close()
-    return int(count)
-
-def worker_step4(config: Dict[str, Any], task_id: str) -> int:
-    mock_response = patch('requests.Session.post').start()
-    mock_response.return_value.raise_for_status.return_value = None
-    mock_response.return_value.json.return_value = {"type": "FeatureCollection", "features": [{"geometry": {"type": "Polygon", "coordinates": [[[0,0],[0,1],[1,1],[1,0],[0,0]]]}}]}
-    
-    conn = get_duckdb_connection(config, context_id=f"step4_{task_id}")
-    table = create_mock_places(conn)
-    processor = Step4ValhallaProcessor(conn, api_url="http://mock")
-    processor.process_isochrones(table, f"out_4_{task_id}", "auto", [5])
-    res = conn.execute(f"SELECT COUNT(*) FROM out_4_{task_id}").fetchone()
-    count = res[0] if res else 0
-    conn.close()
-    patch.stopall()
-    return int(count)
+def worker_step4(config: Any, task_id: str) -> int:
+    conn = get_duckdb_connection(config, f"ctx_4_{task_id}")
+    try:
+        table = f"mock_places_isolation_{task_id}"
+        conn.execute(f"CREATE TABLE {table} AS SELECT 'id1' as id, ST_GeomFromText('POINT(649328 665262)') as geometry")
+        proc = Step4ValhallaProcessor(conn, "http://mock:80", {})
+        proc.process_isochrones(table, f"out_4_{task_id}", "auto", [5])
+        res = conn.execute(f"SELECT COUNT(*) FROM out_4_{task_id}").fetchone()
+        return res[0] if res else 0
+    finally:
+        conn.close()
 
 PROCESSOR_WORKERS = [worker_step1, worker_step2, worker_step4]
 
 @pytest.mark.parametrize("worker_func", PROCESSOR_WORKERS)
-def test_GLOBAL_ARC_11_multithread_isolation(worker_func: Any) -> None:
+@patch('requests.Session.post')
+def test_GLOBAL_ARC_11_multithread_isolation(mock_post: MagicMock, worker_func: Any) -> None:
     """
     [GLOBAL-ARC-11] Isolation Multithread.
+    Mocks the Valhalla HTTP request to prevent [GLOBAL-ARC-27] strict bubbling 
+    from crashing the test on 'mock:80' NameResolutionError.
     """
+    # 1. Simuler une réponse HTTP valide avec un polygone GeoJSON classique
+    mock_resp = MagicMock()
+    mock_resp.json.return_value = {
+        "features": [{"geometry": {"type": "Polygon", "coordinates": [[[4.3, 50.8], [4.3, 50.9], [4.4, 50.9], [4.4, 50.8], [4.3, 50.8]]]}}]
+    }
+    mock_resp.raise_for_status.return_value = None
+    mock_post.return_value = mock_resp
+
     config = get_mock_config()
     tasks = ["a", "b", "c"]
     
+    # 2. Exécuter les 3 tâches isolées
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
         futures = [executor.submit(worker_func, config, t) for t in tasks]
         for future in concurrent.futures.as_completed(futures):

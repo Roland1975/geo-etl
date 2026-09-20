@@ -36,11 +36,7 @@ services:
       - QT_QPA_PLATFORM=xcb
       # Redirects home to an accessible directory for non-root execution
       - HOME=/tmp
-      # Points to the X server authorization cookie
-      - XAUTHORITY=/tmp/.Xauthority
     volumes:
-      # Mounts the X11 socket to allow graphical interface rendering
-      - /tmp/.X11-unix:/tmp/.X11-unix
       # Injects the host's X11 authorization cookie as read-only
       - ${HOME}/.Xauthority:/tmp/.Xauthority:ro
       - /datadisk:/datadisk

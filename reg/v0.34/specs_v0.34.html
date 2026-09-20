@@ -1,0 +1,468 @@
+<!-- docs/specs_v0.34.html -->
+<!-- VERSION ID: SPC34 -->
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GEO ETL - Functional & Technical Specifications v0.34</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/simple-datatables@latest/dist/style.css">
+    <style>
+        :root {
+            --pico-font-size: 1.10rem;
+        }
+
+        body {
+            padding: 20px;
+            font-size: var(--pico-font-size);
+        }
+
+        .header-container {
+            display: flex;
+            flex-direction: column;
+            margin-bottom: 20px;
+            border-bottom: 1px solid var(--pico-muted-border-color);
+            padding-bottom: 15px;
+        }
+
+        .header-title h1 {
+            margin: 0;
+            font-size: 1.8rem;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .version-badge {
+            font-size: 1rem;
+            background-color: var(--pico-primary-background);
+            color: var(--pico-primary-inverse);
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-weight: bold;
+        }
+
+        .header-title p {
+            margin: 8px 0 0 0;
+            color: var(--pico-muted-color);
+            font-size: 1.1rem;
+        }
+
+        /* Taxonomy & Control Panel Styles */
+        .taxonomy-panel {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+
+        @media (max-width: 992px) {
+            .taxonomy-panel {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .taxonomy-card {
+            background: var(--pico-form-element-disabled-background-color);
+            padding: 1.5rem;
+            border-radius: 8px;
+            border: 1px solid var(--pico-muted-border-color);
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        .taxonomy-card h3 {
+            font-size: 1.2rem;
+            color: var(--pico-primary);
+            margin-bottom: 1rem;
+            border-bottom: 1px solid var(--pico-muted-border-color);
+            padding-bottom: 0.5rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .reset-btn {
+            font-size: 0.8rem;
+            padding: 4px 12px;
+            background-color: var(--pico-secondary-background);
+            color: var(--pico-secondary-inverse);
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        .reset-btn:hover {
+            opacity: 0.8;
+        }
+
+        .tax-group {
+            margin-bottom: 0.8rem;
+            display: flex;
+            align-items: baseline;
+        }
+
+        .tax-btn {
+            font-family: monospace;
+            font-size: 0.8rem;
+            padding: 2px 8px;
+            margin-right: 10px;
+            cursor: pointer;
+            background: var(--pico-primary-background);
+            color: var(--pico-primary-inverse);
+            border: none;
+            border-radius: 4px;
+            transition: opacity 0.2s;
+            white-space: nowrap;
+            display: inline-block;
+        }
+
+        .tax-btn:hover {
+            opacity: 0.7;
+            box-shadow: 0 0 5px rgba(255, 255, 255, 0.3);
+        }
+
+        .tax-desc {
+            font-size: 0.9rem;
+            color: var(--pico-color);
+        }
+
+        .tax-indent-1 {
+            padding-left: 1.5rem;
+            border-left: 2px solid var(--pico-muted-border-color);
+            margin-top: 0.4rem;
+        }
+
+        .tax-indent-2 {
+            padding-left: 3rem;
+            border-left: 2px solid var(--pico-muted-border-color);
+            margin-top: 0.4rem;
+        }
+
+        /* Table & Badge Styles */
+        table {
+            width: 100%;
+            font-size: 1.00rem;
+        }
+
+        td,
+        th {
+            vertical-align: top;
+            padding: 12px 14px;
+        }
+
+        code {
+            font-size: 0.9em;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+
+        .perimeter-tag {
+            display: inline-block;
+            margin: 2px;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            font-weight: bold;
+            font-family: monospace;
+            background-color: var(--pico-muted-border-color);
+            color: var(--pico-color);
+            white-space: nowrap;
+        }
+
+        .badge-reg {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 0.9rem;
+            font-weight: bold;
+            font-family: monospace;
+            background-color: var(--pico-primary-background);
+            color: var(--pico-primary-inverse);
+            white-space: nowrap;
+        }
+
+        .badge-tc {
+            display: inline-block;
+            margin: 2px;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            font-family: monospace;
+            background-color: rgba(16, 185, 129, 0.15);
+            color: #34d399;
+            border: 1px solid rgba(16, 185, 129, 0.4);
+            white-space: nowrap;
+        }
+
+        .badge-tc-na {
+            display: inline-block;
+            margin: 2px;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            font-family: monospace;
+            background-color: var(--pico-muted-border-color);
+            color: var(--pico-muted-color);
+            border: 1px solid var(--pico-muted-border-color);
+            white-space: nowrap;
+        }
+
+        .custom-controls {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: var(--pico-form-element-disabled-background-color);
+            padding: 10px 15px;
+            border-radius: 8px;
+            border: 1px solid var(--pico-muted-border-color);
+            margin-bottom: 15px;
+        }
+
+        .custom-search-input {
+            width: 300px;
+            margin: 0 !important;
+            padding: 6px 12px !important;
+        }
+
+        .active-filter-label {
+            font-weight: bold;
+            color: var(--pico-primary);
+        }
+    </style>
+</head>
+
+<body>
+
+    <main class="container-fluid">
+        <div class="header-container">
+            <div class="header-title">
+                <h1>GEO ETL - Tag-Driven Matrix <span class="version-badge">v0.34</span></h1>
+                <p>Data Contracts, Architectural Rules & Strict Test Mappings</p>
+            </div>
+        </div>
+
+        <section class="taxonomy-panel">
+            <article class="taxonomy-card">
+                <h3>
+                    <span>🏷️ Rule Identifiers Taxonomy</span>
+                    <button class="reset-btn" onclick="applyCustomFilter('reset', '')">Reset Filter</button>
+                </h3>
+
+                <div class="tax-group">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'GLOBAL-')">GLOBAL</button>
+                    <span class="tax-desc">Pipeline-wide architectural mechanisms.</span>
+                </div>
+                <div class="tax-group tax-indent-1">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'GLOBAL-ARC')">GLOBAL-ARC</button>
+                    <span class="tax-desc">Core constraints (Memory limits, Thread Locks, Fail-Fast, Exceptions).</span>
+                </div>
+                <div class="tax-group tax-indent-1">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'GLOBAL-CFG')">GLOBAL-CFG</button>
+                    <span class="tax-desc">Configuration parsing and parameter evaluation.</span>
+                </div>
+
+                <div class="tax-group" style="margin-top: 1rem;">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'REG-')">REG</button>
+                    <span class="tax-desc">Core Business & Geoprocessing Rules.</span>
+                </div>
+            </article>
+
+            <article class="taxonomy-card">
+                <h3>
+                    <span>🧩 Tooling & UI</span>
+                </h3>
+                <div class="tax-group" style="margin-top: 1rem;">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'UI-')">UI</button>
+                    <span class="tax-desc">User Interface & Final Deliverables.</span>
+                </div>
+                <div class="tax-group tax-indent-1">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'UI-QGIS')">UI-QGIS</button>
+                    <span class="tax-desc">XML Tree mapping, layer multiplexing, and anti-crash constraints.</span>
+                </div>
+                <div class="tax-group tax-indent-1">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'UI-PORTAL')">UI-PORTAL</button>
+                    <span class="tax-desc">Jinja2 Dashboard UI generation and file indexing.</span>
+                </div>
+
+                <div class="tax-group" style="margin-top: 1rem;">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'TOOL-')">TOOL</button>
+                    <span class="tax-desc">Quality Assurance (QA) Execution Modules.</span>
+                </div>
+                <div class="tax-group tax-indent-1">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'TOOL-AUDIT')">TOOL-AUDIT</button>
+                    <span class="tax-desc">DuckDB pure-SQL audits (Nulls, H3 Hotspots, Fragmentation).</span>
+                </div>
+            </article>
+        </section>
+
+        <div class="custom-controls">
+            <div>
+                <span>Active Filter: </span>
+                <span id="activeFilterLabel" class="active-filter-label">None (Showing all rules)</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px;">
+                <span id="rowCountLabel" style="font-weight: bold; color: var(--pico-muted-color);"></span>
+                <input type="text" id="customSearchInput" class="custom-search-input" placeholder="Search everywhere..."
+                    onkeyup="applyTextFilter(this.value)">
+            </div>
+        </div>
+
+        <table id="specsTable" class="striped">
+            <thead>
+                <tr>
+                    <th style="width: 15%;">Identifier (Rule)</th>
+                    <th style="width: 15%;">Perimeter (1-N)</th>
+                    <th style="width: 40%;">Description & Business Logic</th>
+                    <th style="width: 15%;">Implementation</th>
+                    <th style="width: 15%;">Test File Binding</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr data-id="UI-QGIS-01">
+                    <td><span class="badge-reg">UI-QGIS-01</span></td>
+                    <td><span class="perimeter-tag">STEP 4</span></td>
+                    <td><strong>H3 Distribution:</strong> Aggregate output tables querying the native
+                        <code>h3_res8</code> column to spawn distinct .qgs XML shells targeting one single H3 cell per
+                        file.
+                    </td>
+                    <td><code>QGISWorkspaceGenerator</code></td>
+                    <td><span class="badge-tc">test_UI_QGIS_01_h3_distribution.py</span></td>
+                </tr>
+                <tr data-id="UI-QGIS-02">
+                    <td><span class="badge-reg">UI-QGIS-02</span></td>
+                    <td><span class="perimeter-tag">STEP 4</span></td>
+                    <td><strong>Spatial Tree Mapping:</strong> Dynamic XML grouping based on theme, type, and semantic
+                        subtype within the generated project files.</td>
+                    <td><code>layer-tree-group</code></td>
+                    <td><span class="badge-tc">test_UI_QGIS_02_spatial_tree.py</span></td>
+                </tr>
+                <tr data-id="UI-QGIS-03">
+                    <td><span class="badge-reg">UI-QGIS-03</span></td>
+                    <td><span class="perimeter-tag">STEP 4</span></td>
+                    <td><strong>Layer Multiplexing:</strong> Isochrones linked to individual POIs utilizing strict
+                        <code>subsetString</code> OGR parameters.
+                    </td>
+                    <td><code>subsetString</code></td>
+                    <td><span class="badge-tc">test_UI_QGIS_03_layer_routing.py</span></td>
+                </tr>
+                <tr data-id="UI-QGIS-04">
+                    <td><span class="badge-reg">UI-QGIS-04</span></td>
+                    <td><span class="perimeter-tag">STEP 1</span> <span class="perimeter-tag">STEP 2</span> <span
+                            class="perimeter-tag">STEP 4</span></td>
+                    <td><strong>UX Anti-Crash:</strong> All generated layers and folders must be collapsed and unchecked
+                        by default (Qt::Unchecked) to prevent host UI freezes when loading massive audit files.</td>
+                    <td><code>checked="Qt::Unchecked"</code></td>
+                    <td><span class="badge-tc">test_UI_QGIS_04_ux_anticrash.py</span></td>
+                </tr>
+                <tr data-id="UI-QGIS-05">
+                    <td><span class="badge-reg">UI-QGIS-05</span></td>
+                    <td><span class="perimeter-tag">STEP 1</span> <span class="perimeter-tag">STEP 2</span></td>
+                    <td><strong>Grid Generation (BIGINT Bug):</strong> QGIS fails to process BIGINT correctly. The
+                        generator explicitly creates a temporary `h3_grid_res10.parquet` storing the Hex geometries via
+                        UDF while CASTing the H3 indices strictly to VARCHAR.</td>
+                    <td><code>CAST(h3_index AS VARCHAR)</code></td>
+                    <td><span class="badge-tc">test_UI_QGIS_05_h3_grid.py</span></td>
+                </tr>
+                <tr data-id="UI-QGIS-06">
+                    <td><span class="badge-reg">UI-QGIS-06</span></td>
+                    <td><span class="perimeter-tag">STEP 1</span> <span class="perimeter-tag">STEP 2</span></td>
+                    <td><strong>OGR Array Filter Hack:</strong> GDAL/OGR cannot natively filter DuckDB BIGINT[] arrays
+                        via `list_contains`. The SQL `subsetString` ruse mandates casting the array to string and
+                        injecting a wildcrafted `LIKE` clause.</td>
+                    <td><code>CAST("h3_res" AS character varying) LIKE</code></td>
+                    <td><span class="badge-tc">test_UI_QGIS_06_ogr_filter.py</span></td>
+                </tr>
+                <tr data-id="UI-QGIS-07">
+                    <td><span class="badge-reg">UI-QGIS-07</span></td>
+                    <td><span class="perimeter-tag">STEP 1</span> <span class="perimeter-tag">STEP 2</span></td>
+                    <td><strong>Parametric K-Ring 2 Audit Tree Mapping:</strong> Automatically generates highly
+                        decentralized <code>.qgs</code> workspaces iterating over individual H3 central cells, mapping 3
+                        distinct analysis views (Spatial-First, Schema-First, Semantic-First) strictly matched to the
+                        data.</td>
+                    <td><code>generate_audit_workspaces()</code></td>
+                    <td><span class="badge-tc">test_UI_QGIS_07_audit_tree.py</span></td>
+                </tr>
+                <tr data-id="UI-QGIS-08">
+                    <td><span class="badge-reg">UI-QGIS-08</span></td>
+                    <td><span class="perimeter-tag">STEP 1</span> <span class="perimeter-tag">STEP 2</span></td>
+                    <td><strong>Greedy Set Cover Optimization:</strong> Implements mathematical Set Cover for
+                        <code>/overview/</code> and <code>/toi/</code> modes. Dynamically eliminates redundant K-Ring
+                        overlapped neighbors to drastically reduce file count while maintaining 100% topological
+                        coverage.</td>
+                    <td><code>_compute_cover_centers()</code></td>
+                    <td><span class="badge-tc">test_UI_QGIS_07_audit_tree.py</span></td>
+                </tr>
+                <tr data-id="UI-QGIS-09">
+                    <td><span class="badge-reg">UI-QGIS-09</span></td>
+                    <td><span class="perimeter-tag">STEP 1</span> <span class="perimeter-tag">STEP 2</span></td>
+                    <td><strong>Base Mapping & UX Labeling:</strong> Dynamically injects EPSG:3857 OpenStreetMap WMS
+                        pipe layers and automatic white-buffered H3 labeling, mapped strictly to the
+                        <code>h3_resX_str</code> variables.</td>
+                    <td><code>_add_osm_layer()</code></td>
+                    <td><span class="badge-tc">test_UI_QGIS_07_audit_tree.py</span></td>
+                </tr>
+            </tbody>
+        </table>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/simple-datatables@latest"></script>
+    <script>
+        let currentFilterType = '';
+        let currentFilterValue = '';
+        let currentTextQuery = '';
+
+        document.addEventListener("DOMContentLoaded", () => {
+            window.dt = new simpleDatatables.DataTable("#specsTable", { paging: false, searchable: false, sortable: true });
+            updateResultCount();
+            window.dt.on('datatable.sort', function () { setTimeout(runFilters, 50); });
+        });
+
+        function applyCustomFilter(type, value) {
+            currentFilterType = type;
+            currentFilterValue = value;
+            const label = document.getElementById("activeFilterLabel");
+            if (type === 'reset') {
+                label.innerText = "None (Showing all rules)";
+                currentFilterType = ''; currentFilterValue = '';
+            } else {
+                label.innerHTML = `Filter <span class="badge-reg" style="margin-left:5px;">${value}*</span>`;
+            }
+            runFilters();
+        }
+
+        function applyTextFilter(query) {
+            currentTextQuery = query.toLowerCase().trim();
+            runFilters();
+        }
+
+        function runFilters() {
+            const rows = document.querySelectorAll("#specsTable tbody tr");
+            let count = 0;
+            rows.forEach(row => {
+                let matchTaxonomy = true;
+                if (currentFilterValue) {
+                    if (currentFilterType === 'id') {
+                        const idAttr = row.getAttribute('data-id') || '';
+                        matchTaxonomy = idAttr.startsWith(currentFilterValue);
+                    }
+                }
+                let matchText = true;
+                if (currentTextQuery) { matchText = row.innerText.toLowerCase().includes(currentTextQuery); }
+
+                if (matchTaxonomy && matchText) { row.style.display = ''; count++; }
+                else { row.style.display = 'none'; }
+            });
+            updateResultCount(count);
+        }
+
+        function updateResultCount(count) {
+            if (count === undefined) count = document.querySelectorAll("#specsTable tbody tr").length;
+            document.getElementById("rowCountLabel").innerText = `${count} active rules`;
+        }
+    </script>
+</body>
+
+</html>

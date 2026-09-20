@@ -1,11 +1,12 @@
 # steps/step_1.py
-# VERSION ID: ST131
+# VERSION ID: ST133
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from core.logic_step_1 import Step1Processor
 from core.engine import get_duckdb_connection
+from core.qgis_generator import QGISWorkspaceGenerator
 from config.settings import OVERTURE_SCHEMAS
 
 logger = logging.getLogger(__name__)
@@ -96,3 +97,22 @@ def run_step_1(config: Dict[str, Any], run_dir: Path) -> None:
                 raise e
                 
     logger.info(f"Step 1 processing successfully concluded. Total geometries processed: \033[1;92m{total_saved}\033[0m.")
+
+    # [UI-QGIS-07] Generate Step 1 Audit Workspace
+    logger.info("Generating QGIS QA Audit Workspace for Step 1...")
+    conn_qgis = get_duckdb_connection(config, context_id="step1_qgis")
+    try:
+        generator = QGISWorkspaceGenerator(
+            conn=conn_qgis,
+            step4_dir=step1_run_dir, # Safe backward compatibility mapping
+            toi_name=toi_name,
+            costing_models=[],
+            contours=[],
+            h3_resolution=10
+        )
+        generator.generate_audit_workspaces(step1_run_dir, "step_1")
+    except Exception as e:
+        logger.error(f"Failed to generate QGIS workspace for Step 1: {e}")
+        raise e
+    finally:
+        conn_qgis.close()
