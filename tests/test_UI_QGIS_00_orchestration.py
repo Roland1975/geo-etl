@@ -26,7 +26,7 @@ def _prepare_config(step_prefix: str, tmp_path: Path) -> StrictConfig:
     
     return config
 
-@patch("core.qgis_generator.QGISWorkspaceGenerator.generate_audit_workspaces")
+@patch("core.qgis_workspaces.QGISWorkspaceGenerator.generate_audit_workspaces")
 def test_UI_QGIS_orchestration_step_1(mock_gen: MagicMock, tmp_path: Path) -> None:
     """
     [UI-QGIS-12] Orchestration Hook Enforcement.
@@ -38,7 +38,7 @@ def test_UI_QGIS_orchestration_step_1(mock_gen: MagicMock, tmp_path: Path) -> No
     run_step_1(config, tmp_path)
     assert mock_gen.call_count == 1, "[UI-QGIS-12] Step 1 QGIS Audit generation was bypassed by the orchestrator."
 
-@patch("core.qgis_generator.QGISWorkspaceGenerator.generate_audit_workspaces")
+@patch("core.qgis_workspaces.QGISWorkspaceGenerator.generate_audit_workspaces")
 def test_UI_QGIS_orchestration_step_2(mock_gen: MagicMock, tmp_path: Path) -> None:
     """
     [UI-QGIS-12] Orchestration Hook Enforcement.
@@ -50,7 +50,7 @@ def test_UI_QGIS_orchestration_step_2(mock_gen: MagicMock, tmp_path: Path) -> No
     run_step_2(config, tmp_path)
     assert mock_gen.call_count == 1, "[UI-QGIS-12] Step 2 QGIS Audit generation was bypassed by the orchestrator."
 
-@patch("core.qgis_generator.QGISWorkspaceGenerator.generate_fragmentation_workspaces")
+@patch("core.qgis_workspaces.QGISWorkspaceGenerator.generate_fragmentation_workspaces")
 def test_UI_QGIS_orchestration_step_3(mock_gen: MagicMock, tmp_path: Path) -> None:
     """
     [UI-QGIS-12] Orchestration Hook Enforcement.
@@ -64,7 +64,7 @@ def test_UI_QGIS_orchestration_step_3(mock_gen: MagicMock, tmp_path: Path) -> No
     assert mock_gen.call_count == 1, "[UI-QGIS-12] Step 3 Fragmentation Audit generation was bypassed by the orchestrator."
 
 @patch("requests.Session.post")
-@patch("core.qgis_generator.QGISWorkspaceGenerator.generate_routing_workspaces")
+@patch("core.qgis_workspaces.QGISWorkspaceGenerator.generate_routing_workspaces")
 def test_UI_QGIS_orchestration_step_4(mock_gen: MagicMock, mock_post: MagicMock, tmp_path: Path) -> None:
     """
     [UI-QGIS-12] Orchestration Hook Enforcement.

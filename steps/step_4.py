@@ -1,12 +1,12 @@
 # steps/step_4.py
-# VERSION ID: ST435
+# VERSION ID: ST437
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from core.logic_step_4 import Step4ValhallaProcessor
 from core.engine import get_duckdb_connection
-from core.qgis_generator import QGISWorkspaceGenerator
+from core.qgis_workspaces import QGISWorkspaceGenerator
 
 logger = logging.getLogger(__name__)
 
@@ -14,7 +14,6 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
     logger.info(f"Generating '{costing}' Isochrones via Valhalla...")
     
     context_id = f"step4_{costing}"
-    # [GLOBAL-ARC-11] Isolation Multithread
     conn = get_duckdb_connection(config, context_id=context_id)
     
     processor = Step4ValhallaProcessor(conn, api_url=api_url, smoothing_profiles=smoothing_profiles)
@@ -32,7 +31,6 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
         logger.info(f"Successfully processed {costing} isochrones -> \033[1;92m{count}\033[0m features saved. (Peak RAM: {processor.peak_memory_mb:.1f} MB)")
         
     except Exception as e:
-        # [GLOBAL-ARC-27] Catch and Raise (Fail Fast)
         logger.error(f"Critical execution error in Valhalla Thread '{costing}': {e}")
         raise e
     finally:
@@ -95,7 +93,6 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
             try:
                 total_saved += future.result()
             except Exception as e:
-                # [GLOBAL-ARC-27] Orchestrator Fail Fast
                 logger.error(f"Critical failure while processing Valhalla routing for {costing}: {str(e)}")
                 raise e
                 
@@ -113,7 +110,6 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
             contours=contours,
             h3_resolution=macro_h3_res
         )
-        # [UI-QGIS-11] Set Cover Routing generation
         files_generated = generator.generate_routing_workspaces(step4_run_dir)
         logger.info(f"Successfully generated \033[1;92m{files_generated}\033[0m QGIS workspace(s) in {step4_run_dir / 'workspaces'}.")
     except Exception as e:

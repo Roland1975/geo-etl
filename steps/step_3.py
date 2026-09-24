@@ -1,10 +1,10 @@
 # steps/step_3.py
-# VERSION ID: ST341
+# VERSION ID: ST337
 import logging
 from pathlib import Path
 from typing import Dict, Any
 from core.engine import get_duckdb_connection
-from core.qgis_generator import QGISWorkspaceGenerator
+from core.qgis_workspaces import QGISWorkspaceGenerator
 from core.logic_step_3 import Step3Processor
 from config.settings import OVERTURE_SCHEMAS
 
@@ -43,13 +43,11 @@ def run_step_3(config: Dict[str, Any], run_dir: Path) -> None:
         minx, miny, maxx, maxy = toi_bbox[0], toi_bbox[1], toi_bbox[2], toi_bbox[3]
         toi_wkt = f"POLYGON(({minx} {miny}, {maxx} {miny}, {maxx} {maxy}, {minx} {maxy}, {minx} {miny}))"
         
-        # [REG-GEO-01] Dynamic reprojection of TOI to Lambert 2008 (EPSG:3812) for metric operations
         conn.execute(f"""
             CREATE TEMP TABLE temp_toi AS 
             SELECT ST_Transform(ST_GeomFromText('{toi_wkt}'), 'EPSG:4326', 'EPSG:3812') AS geom
         """)
         
-        # Strict Mypy compliance: handling potential None return from fetchone()
         row = conn.execute("SELECT ST_AsWKB(geom) FROM temp_toi").fetchone()
         if not row:
             raise ValueError("Failed to project TOI bounding box to Lambert 2008.")
@@ -71,7 +69,6 @@ def run_step_3(config: Dict[str, Any], run_dir: Path) -> None:
             
             logger.info(f"   -> Processing {schema} (1-N Fragmentation & Pruning)...")
             
-            # [GLOBAL-ARC-10] Fetch exact geometry types to enforce contract dynamically
             types_res = conn.execute(f"SELECT DISTINCT ST_GeometryType(geometry) FROM read_parquet('{in_path}') WHERE geometry IS NOT NULL").fetchall()
             geom_types = set([str(r[0]).upper() for r in types_res if r[0]])
             
@@ -120,7 +117,6 @@ def run_step_3(config: Dict[str, Any], run_dir: Path) -> None:
         files_generated = generator.generate_fragmentation_workspaces(out_dir)
         logger.info(f"Successfully generated \033[1;92m{files_generated}\033[0m QGIS fragmentation workspace(s) in {out_dir / 'workspaces'}.")
     except Exception as e:
-        # [GLOBAL-ARC-27] Enforce Fail Fast if generation crashes
         logger.error(f"Failed to generate QGIS workspaces for Step 3: {str(e)}")
         raise e
     finally:

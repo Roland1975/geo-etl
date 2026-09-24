@@ -1,12 +1,12 @@
 # steps/step_2.py
-# VERSION ID: ST233
+# VERSION ID: ST237
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from core.logic_step_2 import Step2Processor
 from core.engine import get_duckdb_connection
-from core.qgis_generator import QGISWorkspaceGenerator
+from core.qgis_workspaces import QGISWorkspaceGenerator
 from config.settings import OVERTURE_SCHEMAS
 
 logger = logging.getLogger(__name__)
@@ -15,7 +15,6 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
     logger.info(f"Applying semantic and spatial filters for: {theme}_{feature_type}...")
     
     context_id = f"step2_{theme}_{feature_type}"
-    # [GLOBAL-ARC-11] Isolation Multithread
     conn = get_duckdb_connection(config, context_id=context_id)
     
     processor = Step2Processor(conn)
@@ -88,19 +87,17 @@ def run_step_2(config: Dict[str, Any], run_dir: Path) -> None:
             try:
                 total_saved += future.result()
             except Exception as e:
-                # [GLOBAL-ARC-27] Orchestrator Fail Fast
                 logger.error(f"Critical failure while processing schema {schema}: {str(e)}")
                 raise e
                 
     logger.info(f"Step 2 processing successfully concluded. Grand total saved: \033[1;92m{total_saved}\033[0m entries.")
 
-    # [UI-QGIS-07] Generate Step 2 Audit Workspace
     logger.info("Generating QGIS QA Audit Workspace for Step 2...")
     conn_qgis = get_duckdb_connection(config, context_id="step2_qgis")
     try:
         generator = QGISWorkspaceGenerator(
             conn=conn_qgis,
-            step4_dir=step2_run_dir, # Safe backward compatibility mapping
+            step4_dir=step2_run_dir,
             toi_name=toi_name,
             costing_models=[],
             contours=[],

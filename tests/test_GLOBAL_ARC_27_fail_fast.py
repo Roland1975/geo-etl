@@ -6,7 +6,7 @@ import requests
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 from core.logic_step_4 import Step4ValhallaProcessor
-from core.qgis_generator import QGISWorkspaceGenerator
+from core.qgis_workspaces import QGISWorkspaceGenerator
 
 @patch('requests.Session.post')
 def test_GLOBAL_ARC_27_fail_fast_routing(mock_post: MagicMock, memory_db: duckdb.DuckDBPyConnection) -> None:
@@ -22,7 +22,7 @@ def test_GLOBAL_ARC_27_fail_fast_routing(mock_post: MagicMock, memory_db: duckdb
     with pytest.raises(duckdb.InvalidInputException, match=r"API Down"):
         processor.process_isochrones("mock_rout", "out_fail", "auto", [5])
 
-@patch("core.qgis_generator.QGISWorkspaceGenerator._generate_h3_grid")
+@patch("core.qgis_workspaces.QGISWorkspaceGenerator._generate_h3_grid")
 def test_GLOBAL_ARC_27_fail_fast_qgis_generator(mock_grid: MagicMock, memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
     """
     [GLOBAL-ARC-27] Strict Exception Bubbling (Fail-Fast).

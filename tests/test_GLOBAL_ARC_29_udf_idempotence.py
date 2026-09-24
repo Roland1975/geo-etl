@@ -3,7 +3,7 @@
 import duckdb
 import pytest
 from pathlib import Path
-from core.qgis_generator import QGISWorkspaceGenerator
+from core.qgis_workspaces import QGISWorkspaceGenerator
 from tests.conftest import get_mock_config
 
 def test_GLOBAL_ARC_29_udf_idempotence(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:

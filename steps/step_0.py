@@ -1,5 +1,5 @@
 # steps/step_0.py
-# VERSION ID: ST031
+# VERSION ID: ST038
 import sys
 import subprocess
 import logging
@@ -27,6 +27,11 @@ def run_step_0(config: Dict[str, Any], run_dir: Path) -> None:
     min_lon, min_lat, max_lon, max_lat = toi
     bbox_str = f"{min_lon},{min_lat},{max_lon},{max_lat}"
     
+    try:
+        release_version = str(config["step_0.overture_release"])
+    except KeyError:
+        release_version = ""
+    
     out_dir = run_dir / "step_0"
     out_dir.mkdir(parents=True, exist_ok=True)
     
@@ -40,7 +45,11 @@ def run_step_0(config: Dict[str, Any], run_dir: Path) -> None:
         theme, overture_type = schema.split('_', 1)
         
         out_file = out_dir / f"{schema}_{toi_name}.parquet"
-        logger.info(f"Downloading Overture '{schema}' for BBOX: {bbox_str}")
+        
+        log_msg = f"Downloading Overture '{schema}' for BBOX: {bbox_str}"
+        if release_version:
+            log_msg += f" (Pinned Release: {release_version})"
+        logger.info(log_msg)
         
         cmd = [
             "overturemaps", "download",
@@ -50,8 +59,16 @@ def run_step_0(config: Dict[str, Any], run_dir: Path) -> None:
             "-o", str(out_file)
         ]
         
+        if release_version:
+            cmd.extend(["--release", release_version])
+        
         try:
             subprocess.run(cmd, check=True)
+            
+            if not out_file.exists():
+                logger.warning(f"No data found for {schema} in the specified BBOX. Skipping.")
+                continue
+                
             try:
                 res = duckdb.query(f"SELECT COUNT(*) FROM read_parquet('{out_file.as_posix()}')").fetchone()
                 count = res[0] if res else 0

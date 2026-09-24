@@ -31,11 +31,9 @@ class Step3Processor:
                     coords_list.append(coords_list[0])
                 return f"POLYGON(({', '.join(coords_list)}))"
             except Exception as e:
-                # [GLOBAL-ARC-27] Strict Error Bubbling
                 logger.error(f"UDF Error in H3 boundary generation: {e}")
                 raise e
 
-        # [GLOBAL-ARC-16] UDF Null Resilience
         self.conn.create_function("h3_cell_to_boundary_wkt_udf", _h3_cell_to_boundary_wkt_udf, [int], str, null_handling="special") # type: ignore
 
     def _log_perf(self, stage: str, start_time: float, schema_context: str) -> float:
@@ -65,19 +63,13 @@ class Step3Processor:
             raise ValueError(f"[GLOBAL-ARC-10] Contract Violation in '{table_name}': Expected {expected_type.upper()}, found {types}.")
 
     def process_clipping(self, source_expression: str, output_table_name: str, resolution: int, expected_geom_type: str, prune_area: float = 1.0, prune_length: float = 0.1) -> None:
-        """
-        [REG-GEO-PRN-01] Micro-Debris Pruning applied via robust topological evaluation.
-        [REG-H3-SCH-02] Spatial Clipping Contract 1-N propagation.
-        """
         context_id = output_table_name.replace("tmp_clipped_", "")
         t0 = time.time()
 
-        # [GLOBAL-ARC-13] Blob Hydration Check
         try:
             desc_info = self.conn.execute(f"DESCRIBE SELECT geometry FROM {source_expression}").fetchone()
             col_type = str(desc_info[1]).upper() if desc_info else "GEOMETRY"
         except duckdb.BinderException:
-            # [GLOBAL-ARC-14] Empty State Resilience
             logger.warning(f"Table or Geometry missing in {source_expression}. Triggering empty state logic.")
             self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT NULL::BIGINT AS h3_index, NULL AS h3_index_str, NULL AS id, NULL AS theme, NULL AS type, NULL::GEOMETRY AS clipped_geom WHERE 1=0")
             return
@@ -100,7 +92,6 @@ class Step3Processor:
         """)
         t0 = self._log_perf("2. Hex Boundaries & Reprojection", t0, context_id)
 
-        # [REG-GEO-PRN-01] Mixed Geometry Topological Filter
         pruning_filter = f"""
             ST_IsEmpty(clipped_geom) = FALSE
             AND (
@@ -125,5 +116,4 @@ class Step3Processor:
         """)
         self._log_perf("3. Surgical Clipping, Pruning & Assembly", t0, context_id)
         
-        # [GLOBAL-ARC-10] Enforce Geometry Contract
         self.enforce_strict_multipart_geometry(output_table_name, "clipped_geom", expected_geom_type)

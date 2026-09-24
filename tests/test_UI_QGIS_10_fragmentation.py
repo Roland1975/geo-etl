@@ -5,7 +5,7 @@ import pytest
 import xml.etree.ElementTree as ET
 import h3
 from pathlib import Path
-from core.qgis_generator import QGISWorkspaceGenerator
+from core.qgis_workspaces import QGISWorkspaceGenerator
 from core.engine import get_duckdb_connection
 from tests.conftest import get_mock_config
 

@@ -4,7 +4,7 @@ import duckdb
 import pytest
 import h3
 from pathlib import Path
-from core.qgis_generator import QGISWorkspaceGenerator
+from core.qgis_workspaces import QGISWorkspaceGenerator
 
 def test_UI_QGIS_01_h3_distribution(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
     """

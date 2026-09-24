@@ -28,7 +28,6 @@ class Step4ValhallaProcessor:
         self._register_udfs()
 
     def _update_progress(self, costing: str, batch_size: int = 1) -> None:
-        # [GLOBAL-ARC-19] Thread-safe progress tracking
         with self.lock:
             self.processed_calls += batch_size
             current_mem = psutil.Process().memory_info().rss / (1024 * 1024)
@@ -44,7 +43,6 @@ class Step4ValhallaProcessor:
 
     def _register_udfs(self) -> None:
         def _valhalla_isochrone_arrow_udf(lon_col: pa.Array, lat_col: pa.Array, costing_col: pa.Array, contour_col: pa.Array) -> pa.Array:
-            # [GLOBAL-ARC-20] Arrow vectorized batches
             lons = lon_col.to_pylist()
             lats = lat_col.to_pylist()
             costings = costing_col.to_pylist()
@@ -57,7 +55,6 @@ class Step4ValhallaProcessor:
             costing_val = costings[0] if costings else "unknown"
             self._update_progress(costing_val, batch_size)
             
-            # [GLOBAL-ARC-21] TCP Connection Pooling
             with requests.Session() as session:
                 def fetch(idx: int) -> Optional[str]:
                     lon, lat, costing, contour = lons[idx], lats[idx], costings[idx], contours[idx]
@@ -89,7 +86,6 @@ class Step4ValhallaProcessor:
                         raise ValueError(f"[REG-VAL-02] Invalid Valhalla API response format for [{lat}, {lon}]. Missing valid geometry coordinates.")
                         
                     except Exception as e:
-                        # [GLOBAL-ARC-27] Strict Exception Bubbling (Fail-Fast for Network Errors)
                         logger.error(f"[REG-VAL-02] Valhalla API Failure for Origin [{lat}, {lon}]: {e}")
                         raise e
                         
@@ -98,7 +94,6 @@ class Step4ValhallaProcessor:
                     
             return pa.array(results, type=pa.string())
 
-        # [GLOBAL-ARC-16] side_effects=True prevents double optimizer execution
         self.conn.create_function(
             "valhalla_isochrone_geojson_udf", 
             _valhalla_isochrone_arrow_udf, 
@@ -130,9 +125,6 @@ class Step4ValhallaProcessor:
             raise ValueError(f"[GLOBAL-ARC-10] Contract Violation in '{table_name}': Expected {expected_type.upper()}, found {types}.")
 
     def process_isochrones(self, source_expression: str, output_table_name: str, costing: str, contours: List[int], macro_res: int = 8) -> None:
-        """
-        [REG-H3-SCH-03] Resolves Isochrones while embedding the spatial macro-anchor mapping for UI processing.
-        """
         try:
             res_poi = self.conn.execute(f"SELECT COUNT(*) FROM {source_expression}").fetchone()
             poi_count = res_poi[0] if res_poi else 0
@@ -145,7 +137,6 @@ class Step4ValhallaProcessor:
             desc_info = self.conn.execute(f"DESCRIBE SELECT geometry FROM {source_expression}").fetchone()
             col_type = str(desc_info[1]).upper() if desc_info else "GEOMETRY"
         except duckdb.BinderException:
-            # [GLOBAL-ARC-14] Empty state fallback
             logger.warning(f"Table or Geometry missing in {source_expression}. Skipping Routing execution.")
             self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT NULL AS id, NULL AS theme, NULL AS type, NULL AS costing, NULL::INTEGER AS contour, NULL::BIGINT AS h3_macro, NULL AS h3_macro_str, NULL::GEOMETRY AS isochrone_geom WHERE 1=0")
             return

@@ -91,7 +91,6 @@ class Step2Processor:
                 
                 has_cat_key = True
             except duckdb.BinderException:
-                # [GLOBAL-ARC-15] Safe Semantic Introspection
                 where_clauses.append("1=0")
         else:
             where_clauses.append("1=1")
@@ -100,7 +99,6 @@ class Step2Processor:
             self.conn.execute(f"SELECT misc['confidence'] FROM {source_expression} LIMIT 1")
             where_clauses.append(f"try_cast(misc['confidence'] AS FLOAT) >= {confidence_threshold}")
         except duckdb.BinderException:
-            # [GLOBAL-ARC-15] Safe Semantic Introspection
             pass
 
         if theme == "buildings" and feature_type == "building":

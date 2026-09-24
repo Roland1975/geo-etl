@@ -1,10 +1,11 @@
 # tests/test_UI_QGIS_06_ogr_filter.py
-# VERSION ID: TST36
+# VERSION ID: TST37
 import pytest
 import xml.etree.ElementTree as ET
 import h3
 from pathlib import Path
-from core.qgis_generator import QGISWorkspaceGenerator
+from core.qgis_workspaces import QGISWorkspaceGenerator
+from core.qgis_builder import QGISBuilder
 from core.engine import get_duckdb_connection
 from tests.conftest import get_mock_config
 
@@ -20,7 +21,7 @@ def test_UI_QGIS_06_ogr_array_cast_hack(tmp_path: Path) -> None:
         generator = QGISWorkspaceGenerator(conn, tmp_path, "uccle", [], [], 10)
         generator.current_out_dir = tmp_path
         
-        qgis, projectlayers, root_group = generator._create_minimal_qgis_tree()
+        qgis, projectlayers, root_group = QGISBuilder.create_minimal_qgis_tree()
         dummy_parquet = tmp_path / "places_place_uccle.parquet"
         dummy_parquet.touch()
         
@@ -31,7 +32,8 @@ def test_UI_QGIS_06_ogr_array_cast_hack(tmp_path: Path) -> None:
         # The new native string matching expectation
         subset_str = f"\"h3_res10_str\" LIKE '%{h3_val}%'"
         
-        generator._add_layer(projectlayers, root_group, "Test Layer", dummy_parquet, subset_str, "Geometry", "feature")
+        # FIXED: Injected tmp_path (Path) and 10 (int) to match the new Builder signature
+        QGISBuilder.add_layer(projectlayers, root_group, "Test Layer", dummy_parquet, subset_str, tmp_path, 10, "Geometry", "feature")
         
         layer = projectlayers.find('maplayer')
         assert layer is not None, "[UI-QGIS-06] Maplayer not appended to tree."

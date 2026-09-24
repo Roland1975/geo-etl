@@ -5,7 +5,7 @@ import pytest
 import xml.etree.ElementTree as ET
 import h3
 from pathlib import Path
-from core.qgis_generator import QGISWorkspaceGenerator
+from core.qgis_workspaces import QGISWorkspaceGenerator
 
 def test_UI_QGIS_02_spatial_tree(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
     """

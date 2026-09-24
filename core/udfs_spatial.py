@@ -1,0 +1,79 @@
+# core/udfs_spatial.py
+# VERSION ID: UDF37
+import h3
+import shapely.wkb
+import shapely.geometry
+import logging
+from typing import List, Optional
+
+logger = logging.getLogger(__name__)
+
+def _segmentize_udf(geom_blob: Optional[bytes], step: float) -> Optional[bytes]:
+    if geom_blob is None: return None
+    try:
+        geom = shapely.wkb.loads(geom_blob)
+        if geom.is_empty: return None
+        return shapely.wkb.dumps(geom.segmentize(step))
+    except Exception as e:
+        logger.error(f"[GLOBAL-ARC-27] Error in _segmentize_udf: {e}")
+        raise e
+
+def _dump_points_udf(geom_blob: Optional[bytes]) -> List[bytes]:
+    if geom_blob is None: return []
+    try:
+        geom = shapely.wkb.loads(geom_blob)
+        if geom.is_empty: return []
+        
+        points = []
+        geoms = geom.geoms if hasattr(geom, 'geoms') else [geom]
+        
+        for g in geoms:
+            if g.geom_type in ('LineString', 'LinearRing'):
+                points.extend([shapely.geometry.Point(c) for c in g.coords])
+            elif g.geom_type == 'MultiLineString':
+                for line in g.geoms:
+                    points.extend([shapely.geometry.Point(c) for c in line.coords])
+        
+        return [shapely.wkb.dumps(p) for p in points]
+    except Exception as e:
+        logger.error(f"[GLOBAL-ARC-27] Error in _dump_points_udf: {e}")
+        raise e
+
+def _h3_latlng_to_cell_udf(lat: Optional[float], lng: Optional[float], res: int) -> Optional[int]:
+    if lat is None or lng is None: return None
+    try:
+        if hasattr(h3, 'latlng_to_cell'):
+            h_str = h3.latlng_to_cell(lat, lng, res)
+        else:
+            h_str = h3.geo_to_h3(lat, lng, res)
+        return int(h_str, 16)
+    except Exception as e:
+        logger.error(f"[GLOBAL-ARC-27] Error in _h3_latlng_to_cell_udf for lat {lat}, lng {lng}: {e}")
+        raise e
+
+def _h3_polygon_wkb_to_cells_udf(geom_blob: Optional[bytes], res: int) -> List[int]:
+    if geom_blob is None: return []
+    try:
+        geom = shapely.wkb.loads(geom_blob)
+        if geom.is_empty: return []
+
+        if geom.area < 1e-7:
+            return []
+
+        cells: set[int] = set()
+        geoms_to_process = geom.geoms if hasattr(geom, 'geoms') else [geom]
+        
+        for g in geoms_to_process:
+            if g.geom_type not in ('Polygon', 'MultiPolygon'):
+                continue
+            
+            geo_dict = shapely.geometry.mapping(g)
+            if hasattr(h3, 'polygon_to_cells'):
+                c = h3.polygon_to_cells(h3.geo_to_h3shape(geo_dict), res)
+            else:
+                c = h3.polyfill(geo_dict, res, geo_json_conformant=True)
+            cells.update((int(x, 16) for x in c))
+        return list(cells)
+    except Exception as e:
+        logger.error(f"[GLOBAL-ARC-27] Error in _h3_polygon_wkb_to_cells_udf: {e}")
+        raise e

@@ -1,5 +1,5 @@
 # steps/step_99_spatial.py
-# VERSION ID: SP936
+# VERSION ID: SPA37
 
 import sys
 import logging
@@ -8,56 +8,12 @@ import pandas as pd
 from pathlib import Path
 from typing import Dict, Any
 
+from config.ui_labels import UI_SPATIAL as UI
+
 logger = logging.getLogger(__name__)
 
 pd.set_option('display.max_columns', None)
 pd.set_option('display.width', 2000)
-
-UI: Dict[str, str] = {
-    "DASHBOARD_TITLE": "Spatial Analytics & Routing Audit",
-    "DASHBOARD_SUB": "Visualizing Spatial Fragmentation (Step 3) and Isochrone Yields (Step 4)",
-    "RUN": "Run",
-    "NAV_TOC": "Quick Navigation (Table of Contents):",
-    "CONCEPTS_TITLE": "Concepts & Methodologies",
-    "CONCEPT_EXPLOSION": "Explosion Factor (Fragmentation Rate)",
-    "CONCEPT_EXPLOSION_DEF": "Ratio of generated fragments to original unique entities (Total Fragments / Unique Entities). Example: A road segment crossing 3 distinct H3 cells is split into 3 pieces. Its Explosion Factor is 3.00.",
-    "CONCEPT_DEBRIS": "Micro-Debris Detection",
-    "CONCEPT_DEBRIS_DEF": "Topological artifacts (slivers) created during spatial intersection (ST_Intersection). Defined here as polygons < 1 m² or lines < 0.1 m. Example: A building barely touching a hex boundary creates a useless 0.05 m² fragment.",
-    "CONCEPT_HOTSPOTS": "H3 Hotspots (Fragment Density)",
-    "CONCEPT_HOTSPOTS_DEF": "Identifies the hexagonal cells concentrating the highest volume of geometry fragments. Highly useful for spotting dense urban cores or complex network intersections.",
-    "STEP_3_TITLE": "Step 3: Spatial Clipping (1-N Fragmentation)",
-    "STEP_4_TITLE": "Step 4: Valhalla Routing (Isochrones)",
-    "NO_DATA_S3": "No Step 3 (Clipped) data found in this run.",
-    "NO_DATA_S4": "No Step 4 (Isochrones) data found in this run.",
-    "TOTAL_FRAGMENTS": "Total Fragments",
-    "UNIQUE_IDS": "Unique Entities",
-    "EXPLOSION_FACTOR": "Explosion Factor",
-    "GEOM_CONTRACT": "MULTI* Compliance",
-    "MICRO_DEBRIS": "Micro-Debris Detected",
-    "H3_HOTSPOTS": "Top 5 H3 Hotspots (Fragment Density)",
-    "FILE": "File",
-    "METRICS": "Fragmentation Metrics",
-    "TOPOLOGY": "Topological Integrity",
-    "ROUTING_YIELD": "Global Routing Yield",
-    "POIS_BASELINE": "Target POIs (Step 2 Baseline)",
-    "POIS_ROUTED": "Successfully Routed POIs",
-    "SUCCESS_RATE": "Success Rate",
-    "COSTING": "Transport Mode",
-    "CONTOUR": "Time Contour (min)",
-    "ISO_COUNT": "Isochrones Generated",
-    "REACH_STATS": "Spatial Reach Stats (km²)",
-    "INVALID_GEOMS": "Invalid Geometries",
-    "MATRIX_TITLE": "Coverage Matrix & Spatial Reach",
-    "DEBRIS_DESC": "< 1m² (Polygons) or < 0.1m (Lines)",
-    "FRAG_AVG": "fragments / entity",
-    "VALID_OK": "100% Valid",
-    "WARNING": "Warning",
-    "MIN": "Min",
-    "MAX": "Max",
-    "AVG": "Avg",
-    "MED": "Med",
-    "STD": "σ"
-}
 
 def generate_txt_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> Path:
     run_dir = base_dir / "data" / "runs" / run_name

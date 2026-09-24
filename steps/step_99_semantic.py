@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # steps/step_99_semantic.py
-# VERSION ID: SE931
+# VERSION ID: SEM37
 
 import sys
 import re
@@ -13,67 +13,12 @@ import logging
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Set
 
+from config.ui_labels import UI_SEMANTIC as UI
+
 logger = logging.getLogger(__name__)
 
 pd.set_option('display.max_columns', None)
 pd.set_option('display.width', 2000)
-
-UI: Dict[str, str] = {
-    "ROOT_FIELD": "ROOT FIELD",
-    "ATTRIBUTE": "ATTRIBUTE",
-    "INI_FILTER": "🎯 INI FILTER",
-    "PRESENT": "Present",
-    "NULL": "Null",
-    "UNIQUE": "Unique",
-    "TOP_10": "Top 10",
-    "EMPTY": "empty",
-    "NULL_VAL": "null",
-    "CELLS_UNIQUE": "Unique Cells Used",
-    "CELLS_TOI": "TOI Total Capacity",
-    "CELLS_PCT": "Coverage",
-    "VOLUMETRY": "Volumetry",
-    "NO_DATA": "No data available.",
-    "STEP_0": "Step 0 (Raw WGS84)",
-    "STEP_1": "Step 1 (Lambert & H3)",
-    "STEP_2": "Step 2 (Filtered)",
-    "NAV_TOC": "Quick Navigation (Table of Contents):",
-    "MATCHING_COMPARE": "Matching & Comparison",
-    "REQ_FIELDS": "Required Fields & misc Attributes",
-    "S0_ROOT": "Step 0 (Root Level)",
-    "S1_MISC": "Step 1 (Nested misc Level)",
-    "S2_FILT": "Step 2 (Filtered Entities)",
-    "DASHBOARD_TITLE": "Semantic Pipeline Comparison Dashboard",
-    "DASHBOARD_SUB": "Visualizing Volumetric Survival and Precise Attributes Outer-Join Mapping",
-    "STEP_AUDIT_TITLE": "Native GeoParquet Audit",
-    "RUN": "Run",
-    "DICT_SEC": "Section 1: Semantic Schema Dictionary",
-    "MATRIX_SEC": "Section 2: Semantic Schema Matrix",
-    "CTX_SEC": "Section 3: Comprehensive Attributes Presence",
-    "DIST_SEC": "Section 4: Value Distributions (Comprehensive)",
-    "SPAT_POLY_SEC": "Section 5: Geometric & H3 Array Statistics (Polygons)",
-    "SPAT_LINE_PT_SEC": "Section 5 bis: Geometric & H3 Array Statistics (Lines & Points)",
-    "NO_POLY": "No Polygon geometries found in this run.",
-    "NO_LINE_PT": "No Point or Line geometries found in this run.",
-    "NA_STEP_0": "N/A (Step 0)",
-    "NA_H3_STEP_0": "H3 Spatial Indexing applies in Step 1",
-    "NO_H3_DATA": "No H3 Data",
-    "NA_PT_AREA": "0-Dimensional (Points) - No Area/Length applicable",
-    "H3_PT_ALWAYS_1": "(Always 1 for points)",
-    "COMMON_FIELDS": "Common Fields",
-    "SEMANTIC_ATTR": "Semantic Attributes",
-    "QUALITY_CONF": "Quality (Confidence)",
-    "THEME_TYPE": "Theme / Type",
-    "ATTR_MAP_MATRIX": "Attributes Mapping & Presence Matrix",
-    "MIN": "Min",
-    "MAX": "Max",
-    "STDDEV": "σ",
-    "CTX_MISC": "Contextual (misc)",
-    "NO_SEM_HIERARCHY": "No semantic hierarchy available.",
-    "NO_ATTR_FOUND": "No attributes found",
-    "GEOM_AREA": "Geometry Area",
-    "GEOM_LEN": "Geometry Length / Info",
-    "H3_ARRAYS": "H3 Index Arrays"
-}
 
 FILTER_MAPPINGS: Dict[str, str] = {
     "places_place": "categories.primary",

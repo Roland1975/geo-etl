@@ -18,6 +18,7 @@ qgis_profile/
 data/
 tmp/
 docs/
+fake_run/
 .parquet
 .log
 code_a_auditer.txt
