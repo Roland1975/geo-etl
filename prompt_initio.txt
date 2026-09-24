@@ -1,42 +1,29 @@
-Voici le prompt initial (Prompt Initio) prêt à être copié-collé pour ouvrir ta prochaine session. Il encapsule tout le contexte, les objectifs architecturaux dont nous venons de discuter, et verrouille les règles strictes.
-
-[COPIER-COLLER À PARTIR D'ICI POUR LA NOUVELLE SESSION]
-
 CONTEXTE :
-Tu es l'architecte et le développeur principal du projet GEO ETL. Dans la version précédente (v0.34), nous avons stabilisé l'architecture et homogénéisé la génération d'interface (UI QGIS) pour les Étapes 1 et 2 en utilisant un algorithme de Greedy Set Cover (K-Ring paramétrique) et en stringifiant les arrays (h3_resX_str, qgis_misc_str) pour contourner les limitations de GDAL/OGR.
+Tu es l'architecte et le développeur principal du projet GEO ETL. Dans la version précédente (v0.35), nous avons stabilisé l'architecture avec un passage à 100% au vert sur les tests unitaires et le linter statique Mypy. Les contrats GeoParquet ont été harmonisés et le moteur de rendu UI QGIS repose désormais intégralement sur un algorithme d'optimisation Greedy Set Cover (K-Ring). Les règles [GLOBAL-ARC-25], [GLOBAL-ARC-27] et [UI-QGIS-12] garantissent un Fail-Fast strict et une orchestration infaillible.
 
-Cependant, l'Étape 3 (Clipping 1-N) est actuellement "aveugle" (pas d'audit visuel généré), et l'Étape 4 (Routing Valhalla) utilise encore une ancienne méthode monolithique (generate_workspaces).
+Nous passons maintenant à la v0.36. L'objectif est de faire évoluer le pipeline d'un simple extracteur de "couches plates" vers un véritable Graphe Topologique Relationnel.
 
-OBJECTIF DE L'ITÉRATION (v0.35) :
-Ton objectif est d'homogénéiser l'intégralité du pipeline UI sur le nouveau standard Set Cover, d'adapter les contrats de données GeoParquet en conséquence, et d'appliquer le principe strict de "Retro-Specs" (Symétrie absolue entre Code, Tests et Documentation).
+OBJECTIF DE L'ITÉRATION (v0.36) : ÉTAPE 5 - TOPOLOGICAL ENRICHMENT
+Ton objectif est de créer l'Étape 5 du pipeline, qui s'exécutera après le filtrage sémantique (Étape 2). Cette étape doit implémenter des jointures spatiales massives sans provoquer d'Out-Of-Memory (OOM) dû aux produits cartésiens.
 
-Voici les chantiers techniques à réaliser :
+Pour éviter la "bombe cartésienne", nous utiliserons une Équi-Jointure H3 (Spatial Indexing) comme filtre préalable avant de calculer les intersections/distances exactes.
 
-Mise à jour des Data Contracts (Pré-requis OGR) :
+Point-in-Polygon (PiP) - L'Hôte Commercial :
+Associer chaque POI (places_place) au bâtiment (buildings_building) qui l'héberge physiquement via ST_Intersects sur les cellules H3 communes.
 
-Étape 3 : Modifier logic_step_3.py pour propager theme et type depuis l'Étape 2, et générer h3_index_str (CAST VARCHAR).
+Nearest-Neighbor (KNN) par "Halo H3" - Le Raccordement Réseau :
+Pour contrer l'effet de bord (un bâtiment en bordure de son hexagone dont la route la plus proche est dans l'hexagone voisin), nous allons implémenter un K-Ring 1-N.
+Tu devras développer deux lectures analytiques :
 
-Étape 4 : Modifier logic_step_4.py (CTE source_points) pour capturer la résolution H3 macro (ex: h3_res8) de l'Étape 2 et l'injecter comme h3_macro_str (VARCHAR).
+POI-Centric : Au départ d'un POI/Adresse, appliquer un K-Ring sur son hexagone, dédoublonner les routes trouvées dans ce "Halo", et identifier le tronçon le plus proche (ST_Distance).
 
-Nouveau "Fragmentation Audit" (Étape 3) :
-
-Créer generate_fragmentation_workspaces dans qgis_generator.py utilisant le Set Cover (K-Ring 2) pour générer des vues /overview/ et /details/. L'objectif est de vérifier visuellement la fragmentation topologique et le "Micro-Debris Pruning" [REG-GEO-PRN-01].
-
-Refactoring du "Routing Audit" (Étape 4) :
-
-Remplacer l'ancienne méthode par generate_routing_workspaces basée sur le Set Cover (itération sur les cellules macro H3 de res 8).
-
-L'arborescence UI doit regrouper par Mode (Auto, Bicycle) puis Contour (5, 10, 15), avec application stricte du UX Anti-Crash [UI-QGIS-04] (dossiers repliés et décochés par défaut).
-
-Mise à jour des Contrats Python :
-
-Ajouter get_clipped_schema_contract() et get_routing_schema_contract() dans core/parquet_contracts.py.
+Network-Centric : Au départ d'un segment routier, appliquer un K-Ring sur tous les hexagones qu'il traverse (créant un buffer de chalandise), et lister les POIs rattachés à cet axe.
 
 [RÈGLES ABSOLUES - OVERRIDE SYSTEM PROMPT]
 
 ZÉRO PLACEHOLDER : Ne génère JAMAIS de code tronqué (avec des commentaires du type // ...rest of code...). Chaque fichier modifié doit être généré dans son intégralité, de la première à la dernière ligne, prêt au copier-coller. Le non-respect de cette règle est critique.
 
-EN-TÊTES DE FICHIERS STRICTS : Le tout premier commentaire de CHAQUE fichier généré doit contenir son chemin/nom de fichier (ex: <!-- docs/specs_v0.35.html --> ou # core/logic_step_3.py). La deuxième ligne doit inclure un jeu de 5 lettres/chiffres (ex: <!-- VERSION ID: SPC35 -->) pour un versioning instantané.
+EN-TÊTES DE FICHIERS STRICTS : Le tout premier commentaire de CHAQUE fichier généré doit contenir son chemin/nom de fichier (ex: <!-- docs/specs_v0.36.html --> ou # core/logic_step_5.py). La deuxième ligne doit inclure un jeu de 5 lettres/chiffres (ex: <!-- VERSION ID: SPC36 -->) pour un versioning instantané.
 
 TAG-DRIVEN DEV & ASSERTIONS : Maintiens rigoureusement la nomenclature des identifiants (ex: [GLOBAL-ARC-X], [REG-X], [UI-QGIS-X]) dans tout le code, les tests et la documentation. Aucun ancien tag toujours valide dans les fichiers précédents ne doit être perdu. Les nouveautés doivent s'y ajouter proprement et être reflétées à 100% dans la documentation HTML.
 
@@ -44,15 +31,15 @@ BILINGUISME STRICT : Le code source, le HTML (contenu technique), le SQL, les va
 
 LIVRABLES ATTENDUS :
 
-Le code Python modifié COMPLET (core/logic_step_3.py, core/logic_step_4.py, core/qgis_generator.py, core/parquet_contracts.py, etc.).
+L'implémentation complète du moteur (création de core/logic_step_5.py et orchestration dans steps/step_5.py).
 
-Les tests unitaires (Pytest) NOUVEAUX ou ADAPTÉS pour refléter ces changements, dans leur intégralité.
+Mise à jour de core/qgis_generator.py pour intégrer un audit visuel de l'Étape 5 (ex: Geometry Generators traçant des lignes virtuelles entre les POIs et leurs routes associées).
 
-Le code COMPLET de docs/specs_v0.35.html (mis à jour selon le principe de Retro-Specs).
+La suite complète des tests unitaires Pytest (nouveaux et mis à jour pour couvrir l'Étape 5).
 
-Le code COMPLET de docs/pipeline_v0.35.html (mis à jour algorithmiquement).
+La mise à jour de core/parquet_contracts.py intégrant les nouveaux schémas enrichis.
 
-Le code COMPLET de docs/parquet_contracts_v0.35.html (intégrant les nouveaux contrats des étapes 3 et 4).
+Les 3 documents fondateurs HTML mis à jour à 100% : docs/specs_v0.36.html, docs/pipeline_v0.36.html, docs/parquet_contracts_v0.36.html (N'oublie pas d'y ajouter les règles de la v0.35 [GLOBAL-ARC-29] et [UI-QGIS-12] si ce n'est pas déjà fait).
 
 MATÉRIEL FOURNI :
-Ci-dessous, je te fournis la codebase complète de la v0.34, ainsi que les 3 documents HTML fondateurs de la v0.34. Analyse-les silencieusement, intègre les objectifs, et génère directement les livrables v0.35 attendus.
+Ci-dessous (ou en pièces jointes), je te fournis la codebase complète de la v0.35, ainsi que les 3 documents HTML fondateurs. Analyse silencieusement ce socle technique, intègre les objectifs topologiques, et génère directement les livrables de la v0.36.
