@@ -3,6 +3,15 @@
     "dockerComposeFile": "../docker-compose.yml",
     "service": "geo-etl",
     "workspaceFolder": "/app",
+    "forwardPorts": [
+        3000,
+        3001
+    ],
+    "portsAttributes": {
+        ".*": {
+            "onAutoForward": "ignore"
+        }
+    },
     "customizations": {
         "vscode": {
             "extensions": [
@@ -15,6 +24,8 @@
                 "tamasfe.even-better-toml"
             ],
             "settings": {
+                "python.terminal.activateEnvironment": false,
+                "remote.autoForwardPorts": false,
                 "python.defaultInterpreterPath": "/opt/conda/bin/python",
                 "python.testing.pytestEnabled": true,
                 "python.testing.pytestArgs": [

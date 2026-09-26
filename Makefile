@@ -43,7 +43,7 @@ endif
 export:
 	@if [ -z "$(v)" ]; then \
 		echo "❌ Erreur : La variable de version 'v' n'est pas définie."; \
-		echo "💡 Usage : make export v=v0.32"; \
+		echo "💡 Usage : make export v=v0.xx"; \
 		exit 1; \
 	fi
 	@chmod +x tools/export_codebase.sh

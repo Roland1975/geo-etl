@@ -7,7 +7,7 @@ services:
       dockerfile: Dockerfile
     container_name: geo-etl
     # Prevents file permission issues on host volumes by running as a standard user
-    user: "1000:1001"
+    user: "1000:1000"
     tty: true
     stdin_open: true
     volumes:
@@ -27,7 +27,7 @@ services:
       dockerfile: Dockerfile
     container_name: qgis-desktop
     # Ensures generated projects and profile settings belong to the host user
-    user: "1000:1001"
+    user: "1000:1000"
     # Required for proper X11 graphical server communication
     network_mode: "host"
     environment:
