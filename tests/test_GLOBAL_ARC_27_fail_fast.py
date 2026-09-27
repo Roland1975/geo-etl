@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_27_fail_fast.py
-# VERSION ID: TST38
+# VERSION ID: TST39
 import duckdb
 import pytest
 import requests
@@ -36,8 +36,8 @@ def test_GLOBAL_ARC_27_fail_fast_qgis_generator(mock_grid: MagicMock, memory_db:
     pq_audit = tmp_path / "bad_schema.parquet"
     memory_db.execute(f"COPY (SELECT 1 AS id) TO '{pq_audit.as_posix()}' (FORMAT PARQUET)")
     
-    # 2. Feature Store Generator (needs feature_store_*.parquet to pass the glob filter)
-    pq_fs = tmp_path / "feature_store_bad_schema.parquet"
+    # 2. Feature Store Generator (needs feature_store_res8_*.parquet to pass the glob filter)
+    pq_fs = tmp_path / "feature_store_res8_bad_schema.parquet"
     memory_db.execute(f"COPY (SELECT 1 AS id) TO '{pq_fs.as_posix()}' (FORMAT PARQUET)")
     
     # 3. Matrix Generator (needs isochrones_*.parquet to pass the glob filter)

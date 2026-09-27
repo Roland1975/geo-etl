@@ -1,5 +1,5 @@
 # tests/test_UI_QGIS_03_layer_routing.py
-# VERSION ID: TST38
+# VERSION ID: TUQ39
 import duckdb
 import pytest
 import xml.etree.ElementTree as ET
@@ -30,7 +30,8 @@ def test_UI_QGIS_03_layer_routing(memory_db: duckdb.DuckDBPyConnection, tmp_path
     generator = QGISWorkspaceGenerator(memory_db, step4_dir=tmp_path, toi_name="test", costing_models=["auto"], contours=[15], h3_resolution=8)
     generator.generate_matrix_workspaces(tmp_path)
     
-    qgs_file = tmp_path / "workspaces" / "coverage_matrix_audit.qgs"
+    # Correction : Cible le nom de fichier généré dynamiquement avec la résolution (res8)
+    qgs_file = tmp_path / "workspaces" / "coverage_matrix_audit_res8.qgs"
     tree = ET.parse(qgs_file)
     root = tree.getroot()
     

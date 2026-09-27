@@ -1,5 +1,5 @@
 # tests/test_UI_QGIS_01_h3_distribution.py
-# VERSION ID: TST38
+# VERSION ID: TST39
 import duckdb
 import pytest
 import h3
@@ -34,4 +34,4 @@ def test_UI_QGIS_01_h3_distribution(memory_db: duckdb.DuckDBPyConnection, tmp_pa
     count = generator.generate_matrix_workspaces(tmp_path)
     
     assert count == 1, "[UI-QGIS-01] Coverage Matrix workspace generation failed."
-    assert (tmp_path / "workspaces" / "coverage_matrix_audit.qgs").exists(), "[UI-QGIS-01] Workspace file missing."
+    assert (tmp_path / "workspaces" / "coverage_matrix_audit_res8.qgs").exists(), "[UI-QGIS-01] Workspace file missing."

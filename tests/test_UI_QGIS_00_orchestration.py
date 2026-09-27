@@ -1,5 +1,5 @@
 # tests/test_UI_QGIS_00_orchestration.py
-# VERSION ID: TUQ38
+# VERSION ID: TUQ39
 import pytest
 import duckdb
 from pathlib import Path
@@ -54,21 +54,23 @@ def test_UI_QGIS_12_orchestration_step_3(mock_gen: MagicMock, tmp_path: Path) ->
     """
     [UI-QGIS-12] Orchestration Hook Enforcement.
     Ensures Step 3 securely triggers the QGIS Feature Store generation before exiting.
+    Validates that it iterates over all defined INI resolutions.
     """
     config = _prepare_config("step_3", tmp_path)
-    config["step_1.h3_resolutions"] = [8]
+    # Defining 3 specific resolutions without hardcoding in logic
+    config["step_1.h3_resolutions"] = [8, 9, 10]
     
     input_dir = tmp_path / "in"
     input_dir.mkdir()
     dummy_pq = input_dir / "places_place_test_toi.parquet"
     conn = duckdb.connect(':memory:')
     conn.execute("LOAD spatial;")
-    conn.execute(f"COPY (SELECT 'poi_1' AS id, 'places' AS theme, 'place' AS type, [622053393961615359]::BIGINT[] AS h3_res8) TO '{dummy_pq.as_posix()}' (FORMAT PARQUET)")
+    conn.execute(f"COPY (SELECT 'poi_1' AS id, 'places' AS theme, 'place' AS type, [622053393961615359]::BIGINT[] AS h3_res8, [622053393961615359]::BIGINT[] AS h3_res9, [622053393961615359]::BIGINT[] AS h3_res10) TO '{dummy_pq.as_posix()}' (FORMAT PARQUET)")
     conn.close()
     config["step_3.input_dir"] = input_dir.as_posix()
     
     run_step_3(config, tmp_path)
-    assert mock_gen.call_count == 1, "[UI-QGIS-12] Orchestration Hook Violation: UI generation was bypassed in Step 3."
+    assert mock_gen.call_count == 3, "[UI-QGIS-12] Orchestration Hook Violation: UI generation failed to iterate over all h3_resolutions in Step 3."
 
 @patch("requests.Session.post")
 @patch("core.qgis_workspaces.QGISWorkspaceGenerator.generate_matrix_workspaces")

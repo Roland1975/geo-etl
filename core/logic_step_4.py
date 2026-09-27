@@ -1,5 +1,5 @@
 # core/logic_step_4.py
-# VERSION ID: LGC38
+# VERSION ID: LGC39
 import duckdb
 import requests
 import json
@@ -234,16 +234,28 @@ class Step4ValhallaProcessor:
         if len(types) > 1 or (types and types[0] != expected_type.upper()):
             raise ValueError(f"[GLOBAL-ARC-10] Contract Violation in '{table_name}': Expected {expected_type.upper()}, found {types}.")
 
-    def process_isochrones(self, source_expression: str, output_table_name: str, costing: str, contour: int, target_res: int) -> None:
+    def process_isochrones(self, source_expression: str, output_table_name: str, costing: str, contour: int, target_res: int, h3_resolutions: Optional[List[int]] = None) -> None:
         """
         [REG-H3-SCH-03] Generates Network-Centric Isochrones and Coverage Matrices.
         """
+        # [GLOBAL-ARC-25] Defaults injected dynamically to prevent unit tests breakage
+        if h3_resolutions is None:
+            h3_resolutions = [8, 9, 10]
+            
         try:
             desc_info = self.conn.execute(f"DESCRIBE SELECT geometry FROM {source_expression}").fetchone()
             col_type = str(desc_info[1]).upper() if desc_info else "GEOMETRY"
         except duckdb.BinderException:
             logger.warning(f"Table missing in {source_expression}. Skipping Routing execution.")
-            self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT NULL::BIGINT AS origin_h3, NULL AS costing, NULL::INTEGER AS contour, {{'cells': []::BIGINT[], 'overlap': []::TINYINT[]}} AS coverage_res8, {{'cells': []::BIGINT[], 'overlap': []::TINYINT[]}} AS coverage_res9, {{'cells': []::BIGINT[], 'overlap': []::TINYINT[]}} AS coverage_res10, NULL::GEOMETRY AS isochrone_geom WHERE 1=0")
+            
+            # Dynamic Empty Fallback
+            empty_cols = ["NULL::BIGINT AS origin_h3", "NULL AS costing", "NULL::INTEGER AS contour"]
+            for res in h3_resolutions:
+                empty_cols.append(f"{{'cells': []::BIGINT[], 'overlap': []::TINYINT[]}} AS coverage_res{res}")
+            empty_cols.append("NULL::GEOMETRY AS isochrone_geom")
+            empty_sql = ", ".join(empty_cols)
+            
+            self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT {empty_sql} WHERE 1=0")
             return
             
         geom_expr = "ST_GeomFromWKB(geometry)" if "BLOB" in col_type else "geometry"
@@ -273,6 +285,13 @@ class Step4ValhallaProcessor:
         self.total_calls = res_poi[0] if res_poi else 0
         self.processed_calls = 0
 
+        # Dynamic SELECT Columns construction based on config resolutions
+        select_cols = ["origin_h3", "costing", "contour"]
+        for res in h3_resolutions:
+            select_cols.append(f"h3_coverage_matrix_udf(ST_AsWKB(ST_Transform(isochrone_geom, 'EPSG:3812', 'OGC:CRS84')), {res}) AS coverage_res{res}")
+        select_cols.append("isochrone_geom")
+        select_sql = ",\n            ".join(select_cols)
+
         sql_query = f"""
         WITH valhalla_api AS (
             SELECT origin_h3, valhalla_isochrone_geojson_udf(lon, lat, '{costing}', {contour}) AS geojson_str
@@ -285,11 +304,7 @@ class Step4ValhallaProcessor:
             FROM valhalla_api WHERE geojson_str IS NOT NULL
         )
         SELECT 
-            origin_h3, costing, contour,
-            h3_coverage_matrix_udf(ST_AsWKB(ST_Transform(isochrone_geom, 'EPSG:3812', 'OGC:CRS84')), 8) AS coverage_res8,
-            h3_coverage_matrix_udf(ST_AsWKB(ST_Transform(isochrone_geom, 'EPSG:3812', 'OGC:CRS84')), 9) AS coverage_res9,
-            h3_coverage_matrix_udf(ST_AsWKB(ST_Transform(isochrone_geom, 'EPSG:3812', 'OGC:CRS84')), 10) AS coverage_res10,
-            isochrone_geom
+            {select_sql}
         FROM geoms;
         """
         

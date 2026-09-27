@@ -1,5 +1,5 @@
 # tests/test_UI_QGIS_11_matrices.py
-# VERSION ID: TUQ38
+# VERSION ID: TUQ39
 import duckdb
 import pytest
 import xml.etree.ElementTree as ET
@@ -19,8 +19,8 @@ def test_UI_QGIS_10_11_matrices_and_fs_audit(tmp_path: Path) -> None:
     conn = get_duckdb_connection(config, context_id="test_ui_11")
     
     try:
-        # Mock Feature Store (Step 3)
-        pq_path_3 = tmp_path / "feature_store_test.parquet"
+        # Mock Feature Store (Step 3) - Explicitly injecting res8 into filename
+        pq_path_3 = tmp_path / "feature_store_res8_test.parquet"
         conn.execute(f"""
             CREATE TABLE mock_fs AS 
             SELECT 
@@ -56,19 +56,19 @@ def test_UI_QGIS_10_11_matrices_and_fs_audit(tmp_path: Path) -> None:
         assert count_mat == 1, "[UI-QGIS-11] Coverage Matrix workspace generation failed."
         
         # Verify Sample Parquet Physical File (Feature Store)
-        sample_fs_file = tmp_path / "workspaces" / "audit_feature_store_sample50.parquet"
+        sample_fs_file = tmp_path / "workspaces" / "audit_feature_store_sample50_res8.parquet"
         assert sample_fs_file.exists(), "[UI-QGIS-10] Deterministic sample file missing."
         res_fs = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{sample_fs_file.as_posix()}')").fetchone()
         assert res_fs is not None and res_fs[0] == 1, "Feature store sample count incorrect."
         
         # Verify Sample Parquet Physical File (Coverage Matrix)
-        sample_mat_file = tmp_path / "workspaces" / "audit_matrix_sample50.parquet"
+        sample_mat_file = tmp_path / "workspaces" / "audit_matrix_sample50_res8.parquet"
         assert sample_mat_file.exists(), "[UI-QGIS-11] Deterministic sample file missing."
         res_mat = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{sample_mat_file.as_posix()}')").fetchone()
         assert res_mat is not None and res_mat[0] == 1, "Coverage matrix sample count incorrect."
         
         # Inspect Overlap UI Styling in Matrix QGS
-        qgs_mat = tmp_path / "workspaces" / "coverage_matrix_audit.qgs"
+        qgs_mat = tmp_path / "workspaces" / "coverage_matrix_audit_res8.qgs"
         tree = ET.parse(qgs_mat)
         root = tree.getroot()
         

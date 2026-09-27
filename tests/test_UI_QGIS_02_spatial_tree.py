@@ -1,5 +1,5 @@
 # tests/test_UI_QGIS_02_spatial_tree.py
-# VERSION ID: TST38
+# VERSION ID: TST39
 import duckdb
 import pytest
 import xml.etree.ElementTree as ET
@@ -30,11 +30,11 @@ def test_UI_QGIS_02_spatial_tree(memory_db: duckdb.DuckDBPyConnection, tmp_path:
     generator = QGISWorkspaceGenerator(memory_db, step4_dir=tmp_path, toi_name="test", costing_models=["auto"], contours=[15], h3_resolution=8)
     generator.generate_matrix_workspaces(tmp_path)
     
-    qgs_file = tmp_path / "workspaces" / "coverage_matrix_audit.qgs"
+    qgs_file = tmp_path / "workspaces" / "coverage_matrix_audit_res8.qgs"
     tree = ET.parse(qgs_file)
     root = tree.getroot()
     
-    matrix_group = root.find('.//layer-tree-group[@name="Coverage Matrix Audit (Sample 50 Origins)"]')
+    matrix_group = root.find('.//layer-tree-group[@name="Coverage Matrix Audit (Res 8 - Sample 50 Origins)"]')
     assert matrix_group is not None, "[UI-QGIS-02] Spatial Tree Violation. Matrix group missing."
     
     core_layer = matrix_group.find('.//layer-tree-layer[@name="Coverage Core (Overlap 0)"]')

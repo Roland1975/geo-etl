@@ -1,8 +1,8 @@
 # steps/step_4.py
-# VERSION ID: ST438
+# VERSION ID: ST439
 import logging
 from pathlib import Path
-from typing import Dict, Any
+from typing import Dict, Any, List
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from core.logic_step_4 import Step4ValhallaProcessor
@@ -12,7 +12,7 @@ from core.parquet_contracts import ParquetContractValidator
 
 logger = logging.getLogger(__name__)
 
-def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: str, out_parquet: Path, costing: str, contour: int, api_url: str, smoothing_profiles: Dict[str, Any], target_res: int) -> int:
+def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: str, out_parquet: Path, costing: str, contour: int, api_url: str, smoothing_profiles: Dict[str, Any], target_res: int, h3_resolutions: List[int]) -> int:
     logger.info(f"Generating '{costing}' ({contour}m) Isochrones via Network-Centric Seed (Res {target_res})...")
     
     context_id = f"step4_{costing}_{contour}"
@@ -21,7 +21,7 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
     processor = Step4ValhallaProcessor(conn, api_url=api_url, smoothing_profiles=smoothing_profiles)
     
     try:
-        processor.process_isochrones(source_expression=source_expr, output_table_name=table_name, costing=costing, contour=contour, target_res=target_res)
+        processor.process_isochrones(source_expression=source_expr, output_table_name=table_name, costing=costing, contour=contour, target_res=target_res, h3_resolutions=h3_resolutions)
         
         res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
         count = res[0] if res else 0
@@ -30,8 +30,8 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
             logger.info(f"Exporting Base Coverage Matrix ({costing}-{contour}m) to Parquet...")
             conn.execute(f"COPY {table_name} TO '{out_parquet.as_posix()}' (FORMAT PARQUET)")
             
-            # [GLOBAL-ARC-27] Enforce Data Contract via Fail-Fast
-            contract = ParquetContractValidator.get_coverage_schema_contract([8, 9, 10])
+            # [GLOBAL-ARC-27] Enforce Data Contract via Fail-Fast natively linked to dynamic resolutions
+            contract = ParquetContractValidator.get_coverage_schema_contract(h3_resolutions)
             ParquetContractValidator.validate_file(conn, out_parquet, contract, require_misc=False)
             
         logger.info(f"Successfully processed {costing}-{contour}m isochrones -> \033[1;92m{count}\033[0m features saved. (Peak RAM: {processor.peak_memory_mb:.1f} MB)")
@@ -54,6 +54,11 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
         return
 
     logger.info("🗺️  Starting Step 4: Network-Centric Valhalla Routing & Adaptative Origins.")
+    
+    # [GLOBAL-ARC-25] Strictly extracting configurations from settings.ini
+    h3_resolutions = config["step_1.h3_resolutions"]
+    if not isinstance(h3_resolutions, list) or not h3_resolutions:
+        raise ValueError("[GLOBAL-ARC-25] step_1.h3_resolutions must be a non-empty list.")
     
     api_url = str(config["step_4.valhalla_api_url"])
     costing_models = config["step_4.isochrone_costing_models"]
@@ -96,7 +101,7 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
                 out_parquet = step4_run_dir / f"isochrones_{costing}_{contour}m_{toi_name}.parquet"
                 source_expr = f"read_parquet('{input_file.as_posix()}')"
                 
-                future = executor.submit(_execute_and_export, config, source_expr, out_table, out_parquet, str(costing), int(contour), api_url, smoothing_profiles, target_res)
+                future = executor.submit(_execute_and_export, config, source_expr, out_table, out_parquet, str(costing), int(contour), api_url, smoothing_profiles, target_res, h3_resolutions)
                 futures_map[future] = f"{costing}_{contour}m"
             
         for future in as_completed(futures_map):
@@ -112,13 +117,15 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
     logger.info("Starting automated QGIS Workspace generation for Step 4 (Coverage Matrix)...")
     conn_qgis = get_duckdb_connection(config, context_id="step4_qgis")
     try:
+        # Utilizing the base (widest) resolution for QGIS representation of the coverage matrix
+        base_res = h3_resolutions[0]
         generator = QGISWorkspaceGenerator(
             conn=conn_qgis,
             step4_dir=step4_run_dir,
             toi_name=toi_name,
             costing_models=[str(c) for c in costing_models],
             contours=contours,
-            h3_resolution=8
+            h3_resolution=int(base_res)
         )
         if hasattr(generator, "generate_matrix_workspaces"):
             files_generated = generator.generate_matrix_workspaces(step4_run_dir)

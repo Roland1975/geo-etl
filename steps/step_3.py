@@ -1,5 +1,5 @@
 # steps/step_3.py
-# VERSION ID: ST338
+# VERSION ID: ST339
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -33,11 +33,10 @@ def run_step_3(config: Dict[str, Any], run_dir: Path) -> None:
     processor = Step3Processor(conn)
     
     try:
-        try:
-            h3_resolutions = config["step_1.h3_resolutions"]
-        except KeyError:
-            h3_resolutions = [8, 9, 10]
-        base_res = h3_resolutions[0] if isinstance(h3_resolutions, list) and h3_resolutions else 8
+        # [GLOBAL-ARC-25] Strictly extracting resolutions from settings.ini
+        h3_resolutions = config["step_1.h3_resolutions"]
+        if not isinstance(h3_resolutions, list) or not h3_resolutions:
+            raise ValueError("[GLOBAL-ARC-25] step_1.h3_resolutions must be a non-empty list.")
         
         # Identify valid parquet files from Step 2
         source_tables = []
@@ -52,28 +51,30 @@ def run_step_3(config: Dict[str, Any], run_dir: Path) -> None:
             in_path = input_files[0].as_posix()
             view_name = f"view_{schema}"
             # Create a localized view to abstract paths for the processor
-            conn.execute(f"CREATE VIEW {view_name} AS SELECT * FROM read_parquet('{in_path}')")
+            conn.execute(f"CREATE OR REPLACE VIEW {view_name} AS SELECT * FROM read_parquet('{in_path}')")
             source_tables.append(view_name)
         
-        out_table = "out_feature_store"
-        out_file = out_dir / f"feature_store_res{base_res}_{toi_name}.parquet"
+        logger.info(f"   -> Processing {len(source_tables)} active schemas into Unified Spatial Node Schema across {len(h3_resolutions)} resolutions...")
         
-        logger.info(f"   -> Processing {len(source_tables)} active schemas into Unified Spatial Node Schema...")
-        
-        processor.process_feature_store(
-            source_tables=source_tables,
-            output_table_name=out_table,
-            resolution=base_res
-        )
-        
-        if bool(config["global.export_parquet"]):
-            conn.execute(f"COPY {out_table} TO '{out_file.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD')")
-            logger.info(f"      [✔] Exported Spatial Feature Store: {out_file.name}")
+        for res in h3_resolutions:
+            out_table = f"out_feature_store_res{res}"
+            out_file = out_dir / f"feature_store_res{res}_{toi_name}.parquet"
             
-            # [GLOBAL-ARC-27] Enforce Data Contract via Fail-Fast
-            contract = ParquetContractValidator.get_node_schema_contract()
-            ParquetContractValidator.validate_file(conn, out_file, contract, require_misc=False)
-            logger.info("      [✔] Data Contract [REG-H3-SCH-02] validated successfully.")
+            logger.info(f"      -> Building Node Schema for Resolution {res}...")
+            processor.process_feature_store(
+                source_tables=source_tables,
+                output_table_name=out_table,
+                resolution=int(res)
+            )
+            
+            if bool(config["global.export_parquet"]):
+                conn.execute(f"COPY {out_table} TO '{out_file.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD')")
+                logger.info(f"         [✔] Exported Spatial Feature Store: {out_file.name}")
+                
+                # [GLOBAL-ARC-27] Enforce Data Contract via Fail-Fast
+                contract = ParquetContractValidator.get_node_schema_contract()
+                ParquetContractValidator.validate_file(conn, out_file, contract, require_misc=False)
+                logger.info("         [✔] Data Contract [REG-H3-SCH-02] validated successfully.")
 
     except Exception as e:
         logger.error(f"Failed during Step 3 execution: {str(e)}")
@@ -86,20 +87,21 @@ def run_step_3(config: Dict[str, Any], run_dir: Path) -> None:
     logger.info("Starting automated QGIS Workspace generation for Step 3 (Feature Store)...")
     conn_qgis = get_duckdb_connection(config, context_id="step3_qgis")
     try:
-        generator = QGISWorkspaceGenerator(
-            conn=conn_qgis,
-            step4_dir=out_dir, 
-            toi_name=toi_name,
-            costing_models=[],
-            contours=[],
-            h3_resolution=base_res
-        )
-        # [UI-QGIS-10] Safely check for method presence (Will be implemented fully in Iteration 5)
-        if hasattr(generator, "generate_feature_store_workspaces"):
-            files_generated = generator.generate_feature_store_workspaces(out_dir, "step_3")
-            logger.info(f"Successfully generated \033[1;92m{files_generated}\033[0m QGIS Feature Store workspace(s) in {out_dir / 'workspaces'}.")
-        else:
-            logger.warning("QGISWorkspaceGenerator.generate_feature_store_workspaces method not yet implemented (Pending Iteration 5). Skipping UI generation.")
+        for res in h3_resolutions:
+            generator = QGISWorkspaceGenerator(
+                conn=conn_qgis,
+                step4_dir=out_dir, 
+                toi_name=toi_name,
+                costing_models=[],
+                contours=[],
+                h3_resolution=int(res)
+            )
+            # [UI-QGIS-10] Safely check for method presence
+            if hasattr(generator, "generate_feature_store_workspaces"):
+                files_generated = generator.generate_feature_store_workspaces(out_dir, "step_3")
+                logger.info(f"Successfully generated \033[1;92m{files_generated}\033[0m QGIS Feature Store workspace(s) for Res {res} in {out_dir / 'workspaces'}.")
+            else:
+                logger.warning("QGISWorkspaceGenerator.generate_feature_store_workspaces method not yet implemented. Skipping UI generation.")
             
     except Exception as e:
         logger.error(f"Failed to generate QGIS workspaces for Step 3: {str(e)}")

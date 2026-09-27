@@ -1,5 +1,5 @@
 # core/qgis_workspaces.py
-# VERSION ID: QGW38
+# VERSION ID: QGW39
 import duckdb
 import os
 import xml.etree.ElementTree as ET
@@ -213,14 +213,14 @@ class QGISWorkspaceGenerator:
         [UI-QGIS-10] Feature Store Visual Audit.
         Utilizes simple deterministic random sampling to prevent QGIS crash.
         """
-        parquet_files = list(step3_dir.glob("feature_store_*.parquet"))
+        parquet_files = list(step3_dir.glob(f"feature_store_res{self.h3_resolution}_*.parquet"))
         if not parquet_files: return 0
         
         workspaces_dir = step3_dir / "workspaces"
         workspaces_dir.mkdir(parents=True, exist_ok=True)
         self.current_out_dir = workspaces_dir
         
-        sampled_pq = workspaces_dir / "audit_feature_store_sample50.parquet"
+        sampled_pq = workspaces_dir / f"audit_feature_store_sample50_res{self.h3_resolution}.parquet"
         
         self.conn.execute(f"""
             CREATE TEMP TABLE tmp_fs_sample AS 
@@ -240,12 +240,12 @@ class QGISWorkspaceGenerator:
         self.conn.execute(f"COPY audit_fs TO '{sampled_pq.as_posix()}' (FORMAT PARQUET)")
         
         q, p, r = QGISBuilder.create_minimal_qgis_tree()
-        grp = ET.SubElement(r, 'layer-tree-group', name="Feature Store Audit (Sample 50)", expanded="1", checked="Qt::Checked")
+        grp = ET.SubElement(r, 'layer-tree-group', name=f"Feature Store Audit (Res {self.h3_resolution} - Sample 50)", expanded="1", checked="Qt::Checked")
         
         QGISBuilder.add_layer(p, grp, "Node Schema Mapping", sampled_pq, "", self.current_out_dir, self.h3_resolution, "Polygon", "feature", label_field="h3_index_str")
         QGISBuilder.add_osm_layer(p, r)
         
-        ET.ElementTree(q).write(str(workspaces_dir / "feature_store_audit.qgs"), encoding="utf-8", xml_declaration=True)
+        ET.ElementTree(q).write(str(workspaces_dir / f"feature_store_audit_res{self.h3_resolution}.qgs"), encoding="utf-8", xml_declaration=True)
         
         self.conn.execute("DROP TABLE audit_fs")
         self.conn.execute("DROP TABLE tmp_fs_sample")
@@ -255,6 +255,7 @@ class QGISWorkspaceGenerator:
         """
         [UI-QGIS-11] Coverage Matrix Visual Audit.
         Applies robust positional unnesting CTE to extract Overlap 0 (Core) and 1 (Fringe) cleanly.
+        Dynamically targets self.h3_resolution.
         """
         parquet_files = list(step4_dir.glob("isochrones_*.parquet"))
         if not parquet_files: return 0
@@ -264,11 +265,11 @@ class QGISWorkspaceGenerator:
         self.current_out_dir = workspaces_dir
         
         union_paths = ", ".join([f"'{pq.as_posix()}'" for pq in parquet_files])
-        sampled_pq = workspaces_dir / "audit_matrix_sample50.parquet"
+        sampled_pq = workspaces_dir / f"audit_matrix_sample50_res{self.h3_resolution}.parquet"
         
         self.conn.execute(f"""
             CREATE TEMP TABLE tmp_matrix_sample AS 
-            SELECT origin_h3, costing, contour, coverage_res8 
+            SELECT origin_h3, costing, contour, coverage_res{self.h3_resolution} AS coverage_target
             FROM read_parquet([{union_paths}]) 
             USING SAMPLE 50
         """)
@@ -279,8 +280,8 @@ class QGISWorkspaceGenerator:
             WITH unnested_matrix AS (
                 SELECT 
                     origin_h3, costing, contour,
-                    unnest(coverage_res8.cells) AS cell,
-                    unnest(coverage_res8.overlap) AS overlap
+                    unnest(coverage_target.cells) AS cell,
+                    unnest(coverage_target.overlap) AS overlap
                 FROM tmp_matrix_sample
             )
             SELECT 
@@ -293,14 +294,14 @@ class QGISWorkspaceGenerator:
         self.conn.execute(f"COPY audit_matrix TO '{sampled_pq.as_posix()}' (FORMAT PARQUET)")
         
         q, p, r = QGISBuilder.create_minimal_qgis_tree()
-        grp = ET.SubElement(r, 'layer-tree-group', name="Coverage Matrix Audit (Sample 50 Origins)", expanded="1", checked="Qt::Checked")
+        grp = ET.SubElement(r, 'layer-tree-group', name=f"Coverage Matrix Audit (Res {self.h3_resolution} - Sample 50 Origins)", expanded="1", checked="Qt::Checked")
         
         QGISBuilder.add_layer(p, grp, "Coverage Core (Overlap 0)", sampled_pq, "\"overlap\" = 0", self.current_out_dir, self.h3_resolution, "Polygon", "feature", label_field="origin_h3_str")
         QGISBuilder.add_layer(p, grp, "Coverage Fringe (Overlap 1)", sampled_pq, "\"overlap\" = 1", self.current_out_dir, self.h3_resolution, "Polygon", "grid")
         
         QGISBuilder.add_osm_layer(p, r)
         
-        ET.ElementTree(q).write(str(workspaces_dir / "coverage_matrix_audit.qgs"), encoding="utf-8", xml_declaration=True)
+        ET.ElementTree(q).write(str(workspaces_dir / f"coverage_matrix_audit_res{self.h3_resolution}.qgs"), encoding="utf-8", xml_declaration=True)
         
         self.conn.execute("DROP TABLE audit_matrix")
         self.conn.execute("DROP TABLE tmp_matrix_sample")
