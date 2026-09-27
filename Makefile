@@ -1,5 +1,5 @@
 # Makefile
-# VERSION ID: MAK33
+# VERSION ID: MAK41
 
 # ==========================================
 # CIBLES DE TESTS (Tollgate CI/CD)
@@ -38,7 +38,7 @@ endif
 # Nécessite de passer la version via la variable système 'v'.
 # 
 # Usage : 
-#   make export v=v0.32
+#   make export v=v0.40
 # ==========================================
 export:
 	@if [ -z "$(v)" ]; then \
@@ -46,5 +46,5 @@ export:
 		echo "💡 Usage : make export v=v0.xx"; \
 		exit 1; \
 	fi
-	@chmod +x tools/export_codebase.sh
-	@./tools/export_codebase.sh $(v)
+	@chmod +x tools/export_codebase.py
+	@python tools/export_codebase.py $(v)

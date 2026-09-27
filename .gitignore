@@ -1,4 +1,5 @@
 # .gitignore
+# VERSION ID: GIG40
 
 # Environnements virtuels
 .env
@@ -47,3 +48,5 @@ docs/*/*
 # 4. On force la conservation UNIQUEMENT des dossiers yaml et templates
 !docs/*/yaml/
 !docs/*/templates/
+# 5. On force la conservation du prompt d'initialisation
+!docs/*/prompt_initio.txt
