@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # tools/export_codebase.py
-# VERSION ID: EXP44
+# VERSION ID: EXP45
 
 import os
 import sys
@@ -73,8 +73,8 @@ def export_codebase(version: str) -> None:
         
         prompt_file = Path(f"docs/{version}/prompt_initio.txt")
         if prompt_file.is_file():
-            with open(prompt_file, "r", encoding="utf-8") as f:
-                out_f.write(f.read().strip())
+            with open(prompt_file, "r", encoding="utf-8") as prompt_f:
+                out_f.write(prompt_f.read().strip())
         else:
             warning_msg = f"⚠️ WARNING: Prompt file not found at {prompt_file.as_posix()}.\n"
             out_f.write(warning_msg)
@@ -87,8 +87,8 @@ def export_codebase(version: str) -> None:
         out_f.write("================================================================================\n")
         out_f.write("[SECTION 2: PROJECT TREE]\n")
         out_f.write("================================================================================\n")
-        for f in all_files:
-            out_f.write(f"{f}\n")
+        for filepath in all_files:
+            out_f.write(f"{filepath}\n")
         out_f.write("\n\n")
 
         # ======================================================================
@@ -100,14 +100,14 @@ def export_codebase(version: str) -> None:
         
         include_pattern = re.compile(r'\.(py|ini|sql|html|sh|yaml|j2)$|^Dockerfile$|^Makefile$|^docker-compose\.yml$|^requirements\.txt$')
         
-        for f in all_files:
-            if f.startswith("reg/"): continue
-            if f.startswith(f"docs/{version}/yaml/") and f.endswith(".yaml"): continue
-            if f == f"docs/{version}/prompt_initio.txt": continue
+        for filepath in all_files:
+            if filepath.startswith("reg/"): continue
+            if filepath.startswith(f"docs/{version}/yaml/") and filepath.endswith(".yaml"): continue
+            if filepath == f"docs/{version}/prompt_initio.txt": continue
             
-            if include_pattern.search(f):
-                out_f.write(f"\n\n========================================\nFILE : {f}\n========================================\n")
-                with open(f, "r", encoding="utf-8") as src_f:
+            if include_pattern.search(filepath):
+                out_f.write(f"\n\n========================================\nFILE : {filepath}\n========================================\n")
+                with open(filepath, "r", encoding="utf-8") as src_f:
                     out_f.write(src_f.read())
         out_f.write("\n\n")
 
