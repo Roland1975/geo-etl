@@ -1,10 +1,34 @@
 # tests/test_GLOBAL_ARC_25_config.py
-# VERSION ID: TGA29
+# VERSION ID: TGA42
 import pytest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 from steps.step_3 import run_step_3
-from config.settings import StrictConfig, OVERTURE_SCHEMAS
+from config.settings import StrictConfig, OVERTURE_SCHEMAS, load_config
+
+def test_GLOBAL_ARC_25_fragmented_load(tmp_path: Path) -> None:
+    """
+    [GLOBAL-ARC-25] Strict Config Compliance.
+    Validates that load_config correctly reads, sequentially merges, 
+    and flattens multiple INI fragments into a single StrictConfig.
+    """
+    ini_dir = tmp_path / "ini"
+    ini_dir.mkdir()
+    
+    # Create mock INI fragments
+    (ini_dir / "00_global.ini").write_text("[global]\ntoi_name = fragment_test\nexport_parquet = True\n")
+    (ini_dir / "01_step_0.ini").write_text("[step_0]\nenabled = True\n")
+    
+    with patch("config.settings.Path") as mock_path:
+        # Hijack the Path resolution in load_config to point to our temp dir
+        mock_path.return_value.parent = tmp_path
+        
+        config = load_config(ini_dir_name="ini")
+        
+        # Verify flat dot-notation mapping across fragments
+        assert config["global.toi_name"] == "fragment_test", "Failed to parse 00_global.ini"
+        assert config["global.export_parquet"] is True, "Failed to parse boolean in 00_global.ini"
+        assert config["step_0.enabled"] is True, "Failed to parse boolean in 01_step_0.ini"
 
 @patch("steps.step_3.get_duckdb_connection")
 @patch("pathlib.Path.glob")
@@ -26,7 +50,8 @@ def test_GLOBAL_ARC_25_strict_config_compliance(mock_glob: MagicMock, mock_conn:
     # [GLOBAL-ARC-25] Explicitly providing the dependency to avoid unhandled KeyError
     config["step_1.h3_resolutions"] = [8, 9, 10]
     
-    for schema in OVERTURE_SCHEMAS: config[f"step_3.{schema}"] = False
+    for schema in OVERTURE_SCHEMAS: 
+        config[f"step_3.{schema}"] = False
     config["step_3.addresses_address"] = True
 
     mock_glob.return_value = [MagicMock(as_posix=lambda: "dummy.parquet", stem="dummy")]
@@ -37,7 +62,8 @@ def test_GLOBAL_ARC_25_strict_config_compliance(mock_glob: MagicMock, mock_conn:
     try:
         run_step_3(config, tmp_path)
     except AttributeError as e:
-        if "get" in str(e): pytest.fail(f"[GLOBAL-ARC-25] StrictConfig violation: .get() method used.")
+        if "get" in str(e): 
+            pytest.fail(f"[GLOBAL-ARC-25] StrictConfig violation: .get() method used.")
         raise e
     except KeyError as e:
         pytest.fail(f"[GLOBAL-ARC-25] StrictConfig violation: Unhandled missing config key accessed: {e}")

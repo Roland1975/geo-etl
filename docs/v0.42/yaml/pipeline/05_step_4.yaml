@@ -1,0 +1,25 @@
+# docs/v0.42/yaml/pipeline/05_step_4.yaml
+# VERSION ID: PPL42
+steps:
+  - id: "step_4"
+    title: "Step 4: Network-Centric Routing & Coverage Matrix"
+    tasks:
+      - id: "1"
+        name: "Parametric Routing Profiles & Exact Origins"
+        details:
+          - "Extract strictly precise <code>origin_centroid</code> in WGS84 before H3 indexing."
+          - "Loop over explicit <code>routing_profiles</code> tuples defined in the configuration combining mode, time contour, and target resolution dynamically [REG-VAL-05]."
+      - id: "2"
+        name: "Broad & Narrow Phase Overlap [REG-H3-OVL-01]"
+        details:
+          - "Execute Broad Phase native Polyfill for internal coverage (<code>overlap = 0</code>)."
+          - "Compute K-Ring 1 border and execute Narrow Phase intersection mapping partial overlap states (<code>overlap = 1</code>) to guarantee 100% spatial recall."
+      - id: "3"
+        name: "QGIS Coverage Audit Generation [UI-QGIS-11]"
+        details:
+          - "Enforces deterministic sampling using <code>USING SAMPLE 50 ROWS (rand_seed:=42)</code> to safely visualize matrix arrays."
+      - id: "4"
+        name: "Data Contract (Coverage Schema)"
+        details:
+          - "<strong>Cardinality:</strong> 1-N (One row per dynamic <code>origin_h3</code>)."
+          - "<strong>GeoParquet Contract [REG-H3-SCH-03]:</strong> Strictly validated at runtime against <code>config/parquet_contracts.yaml</code> SSOT [GLOBAL-ARC-30]."

@@ -1,0 +1,6 @@
+# docs/v0.42/yaml/specs/00_document.yaml
+# VERSION ID: SPC42
+document:
+  title: "GEO ETL - Tag-Driven Matrix"
+  version: "v0.42"
+  description: "Data Contracts, Architectural Rules & Strict Test Mappings (Token-Driven Refactoring & Run Time Capsules)"

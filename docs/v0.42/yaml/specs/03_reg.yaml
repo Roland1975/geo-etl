@@ -1,0 +1,163 @@
+# docs/v0.42/yaml/specs/03_reg.yaml
+# VERSION ID: SPC42
+specifications:
+  - id: "REG-DL-01"
+    perimeters:
+      - "STEP 0"
+    title: "Thematic Extraction Validation"
+    description: "Verifies that only schemas explicitly flagged as true in <code>settings.ini</code> are actively pulled from the Overture CLI."
+    implementation: "step_0.theme_type = True"
+    test_binding: "N/A"
+
+  - id: "REG-GEN-SRC-01"
+    perimeters:
+      - "GLOBAL"
+    title: "Data Routing Strategy"
+    description: "Dynamically routes data inputs between the current live run outputs or fallback stable directories to permit modular execution."
+    implementation: "load_step_X_current_run"
+    test_binding: "N/A"
+
+  - id: "REG-GEN-GEO-01"
+    perimeters:
+      - "STEP 1"
+    title: "Strict BBOX Pre-Filtering"
+    description: "Entities strictly outside global.toi must be eliminated prior to H3 Polyfill to prevent processing massive out-of-bounds artifacts."
+    implementation: "WHERE bbox.xmax >= ..."
+    test_binding: "test_REG_GEN_GEO_01_bbox.py"
+
+  - id: "REG-H3-POLY-02"
+    perimeters:
+      - "STEP 1"
+    title: "Metric Densification"
+    description: "Line networks must be densified via segmentization in EPSG:3812 before unnesting points to ensure precise H3 coverage."
+    implementation: "core/udfs_spatial.py::_segmentize_udf"
+    test_binding: "test_GLOBAL_ARC_10_geometry.py"
+
+  - id: "REG-H3-RES-01"
+    perimeters:
+      - "STEP 1"
+    title: "Hierarchical Resolutions"
+    description: "Adaptative H3 indexing generating multi-resolution arrays (e.g., 8, 9, 10) natively optimized for varying urban topologies."
+    implementation: "h3_resolutions"
+    test_binding: "N/A"
+
+  - id: "REG-H3-SCH-01"
+    perimeters:
+      - "STEP 1"
+      - "STEP 2"
+    title: "GeoParquet Master Schema"
+    description: "Enforces standard schema across all 15 schemas. Reads dynamically from the YAML SSOT."
+    implementation: "ParquetContractValidator"
+    test_binding: "test_REG_H3_SCH_01_parquet_contracts.py"
+
+  - id: "REG-H3-SCH-02"
+    perimeters:
+      - "STEP 3"
+    title: "GeoParquet Node Schema (Feature Store)"
+    description: "Enforces the Spatial Feature Store (Node Schema) pivoting the primary key to <code>h3_index</code> and horizontalizing entity IDs into <code>VARCHAR[]</code> arrays. Reads dynamically from the YAML SSOT."
+    implementation: "get_node_schema_contract()"
+    test_binding: "test_REG_H3_SCH_02_03_contracts.py"
+
+  - id: "REG-H3-SCH-03"
+    perimeters:
+      - "STEP 4"
+    title: "GeoParquet Coverage Matrix Schema"
+    description: "Enforces the Isochrone Coverage Matrix, structuring overlap data into <code>STRUCT(cells BIGINT[], overlap TINYINT[])</code> by resolution. Reads dynamically from the YAML SSOT."
+    implementation: "get_coverage_schema_contract()"
+    test_binding: "test_REG_H3_SCH_02_03_contracts.py"
+
+  - id: "REG-H3-OVL-01"
+    perimeters:
+      - "STEP 4"
+    title: "Isochrone Overlap Mechanics"
+    description: "Integrates overlap state (0=100% included, 1=partial/border) utilizing Broad/Narrow phase K-Ring 1 intersection to guarantee 100% spatial recall."
+    implementation: "Narrow Phase K-Ring 1 Intersection"
+    test_binding: "test_REG_H3_OVL_01_overlap.py"
+
+  - id: "REG-PLC-QUAL-01"
+    perimeters:
+      - "STEP 2"
+    title: "Places Quality Filtering"
+    description: "Eliminates entities dropping strictly below the configured confidence threshold in <code>misc['confidence']</code>."
+    implementation: "WHERE confidence >= X"
+    test_binding: "test_REG_PLC_QUAL_01_confidence.py"
+
+  - id: "REG-FLT-SEM-01"
+    perimeters:
+      - "STEP 2"
+    title: "Semantic Targeting"
+    description: "Prune entities possessing unauthorized semantic categories utilizing safe dynamic struct path resolving from the INI file."
+    implementation: "WHERE class IN (...)"
+    test_binding: "test_REG_FLT_SEM_01_semantic.py"
+
+  - id: "REG-FLT-GEO-01"
+    perimeters:
+      - "STEP 2"
+    title: "Geometric Pruning"
+    description: "Applies metric filters specifically targeting buildings, removing footprints under 20.0 m2."
+    implementation: "ST_Area(geometry) >= 20.0"
+    test_binding: "test_REG_FLT_SEM_01_semantic.py"
+
+  - id: "REG-FLT-DEDUP-01"
+    perimeters:
+      - "STEP 2"
+    title: "Hybrid Anti-Stacking Deduplication"
+    description: "Resolves overlapping points (e.g., stacked apartments or multiple POIs in one building) using H3 micro-clustering (Res 14/15) and semantic keys. Condenses identical geometries into a single row while pushing sibling UUIDs into an array."
+    implementation: "siblings_ids = list(id) FILTER (WHERE id != FIRST(id))"
+    test_binding: "test_REG_FLT_DEDUP_01_stacking.py"
+
+  - id: "REG-VAL-01"
+    perimeters:
+      - "STEP 4"
+    title: "Valhalla Graph Build"
+    description: "Targets local OSM PBF extracts and custom Valhalla JSON configurations mapping to docker tile generation."
+    implementation: "valhalla_config_path"
+    test_binding: "N/A"
+
+  - id: "REG-VAL-02"
+    perimeters:
+      - "STEP 4"
+    title: "Isochrone Reprojection"
+    description: "Transforms dynamically generated WGS84 GeoJSON isochrones back to EPSG:3812 geometry multipolygons."
+    implementation: "ST_Transform"
+    test_binding: "test_REG_VAL_02_reprojection.py"
+
+  - id: "REG-VAL-03"
+    perimeters:
+      - "STEP 4"
+    title: "Dynamic Smoothing"
+    description: "Injects aggressive Valhalla smoothing dynamically (denoise, generalize) based on the transport mode and time contour bounds."
+    implementation: "smoothing_profiles"
+    test_binding: "test_REG_VAL_03_smoothing.py"
+
+  - id: "REG-VAL-04"
+    perimeters:
+      - "STEP 4"
+    title: "Adaptative Resolution"
+    description: "Validates that a single input road segment is correctly densified and dynamically mapped to the requested H3 target resolution for the Valhalla starting origin based on effort."
+    implementation: "target_res"
+    test_binding: "test_REG_VAL_04_adaptative.py"
+
+  - id: "REG-VAL-05"
+    perimeters:
+      - "STEP 4"
+    title: "Parametric Routing Profiles & Exact Origins"
+    description: "Replaces combinatorial routing loops with explicit <code>routing_profiles</code> mapping transport modes, contours, and target resolutions. Extracts the exact WGS84 native coordinate <code>origin_centroid</code> for network seeding instead of relying on geometric approximations."
+    implementation: "origin_centroid = ST_Transform(ST_Centroid(...))"
+    test_binding: "test_REG_VAL_05_parametric.py"
+
+  - id: "REG-METRICS-01"
+    perimeters:
+      - "STEP 5"
+    title: "Accessibility Metrics Engine"
+    description: "Resolves isochrone multi-overlap and eliminates double counting natively in DuckDB using <code>list(DISTINCT unnest())</code>. Performs strict EQUI-JOIN between the Coverage Matrix and the Spatial Feature Store."
+    implementation: "list(DISTINCT unnest(places_ids))"
+    test_binding: "test_REG_METRICS_01_consolidation.py"
+
+  - id: "REG-QA-01"
+    perimeters:
+      - "QA 99"
+    title: "QA Automation"
+    description: "Orchestrates the automated triggering of the multi-faceted auditing architecture (Semantic, Spatial, Exploration) reading directly from settings."
+    implementation: "run_step_99()"
+    test_binding: "N/A"

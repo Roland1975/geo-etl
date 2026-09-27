@@ -1,5 +1,5 @@
 # steps/step_99_exploration.py
-# VERSION ID: EXP37
+# VERSION ID: EXP42
 import duckdb
 import pandas as pd
 from pathlib import Path
@@ -70,9 +70,9 @@ def run_exploration_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyCo
             logger.error(f"Error executing Network exploration query: {e}")
             raise e
 
-    # Template Rendering
+    # Template Rendering (Cohésion Spatiale)
     try:
-        env = Environment(loader=FileSystemLoader(str(base_dir / "templates")))
+        env = Environment(loader=FileSystemLoader(str(base_dir / "steps" / "templates")))
         template = env.get_template("exploration.html.j2")
         html_content = template.render(
             run_name=run_name,

@@ -1,0 +1,22 @@
+# docs/v0.42/yaml/pipeline/07_step_99.yaml
+# VERSION ID: PPL42
+steps:
+  - id: "step_99"
+    title: "Step 99: Quality Assurance & Portal"
+    tasks:
+      - id: "1"
+        name: "In-Memory Orchestration"
+        details:
+          - "Trigger orchestrator execution reading granular QA toggles natively from the configuration dictionary [REG-QA-01]."
+          - "Spawn a dedicated DuckDB <code>:memory:</code> instance decoupled from the pipeline write streams."
+          - "Bypass Blind Mocks executing raw SQL against physical temporary files [GLOBAL-ARC-28]."
+      - id: "2"
+        name: "Analytical Executions"
+        details:
+          - "<strong>Semantic Matrices:</strong> Calculate JSON presence ratios and categorical distributions utilizing externalized <code>config/ui_labels.py</code> dictionaries [TOOL-AUDIT-02]."
+          - "<strong>Spatial Audits:</strong> Compute Feature Store capacity and Matrix over-coverage utilizing vector arrays natively [TOOL-AUDIT-05]."
+          - "<strong>Data Exploration:</strong> Execute dynamic SQL targeting <code>places</code> and <code>transportation</code> to extract business directories injected directly into <code>exploration.html.j2</code> [TOOL-AUDIT-06]."
+      - id: "3"
+        name: "Portal Assembly"
+        details:
+          - "Generate the central <code>index.html</code> PicoCSS dashboard routing links dynamically towards all HTML matrices, SQL snippets, and mapped QGIS Workspaces [UI-PORTAL-01]."

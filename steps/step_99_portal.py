@@ -1,5 +1,5 @@
 # steps/step_99_portal.py
-# VERSION ID: PO931
+# VERSION ID: PO942
 import os
 import datetime
 from pathlib import Path
@@ -73,7 +73,8 @@ def generate_qa_portal(run_name: str, base_dir: Path) -> None:
         "system_logs": system_logs
     }
     
-    templates_dir = base_dir / "templates"
+    # Template Rendering (Cohésion Spatiale)
+    templates_dir = base_dir / "steps" / "templates"
     env = Environment(loader=FileSystemLoader(str(templates_dir)))
     template = env.get_template("portal_index.html.j2")
     

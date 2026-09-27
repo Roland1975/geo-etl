@@ -1,6 +1,5 @@
-#!/usr/bin/env python
 # tools/export_codebase.py
-# VERSION ID: EXP46
+# VERSION ID: EXP47
 
 import os
 import sys
@@ -101,6 +100,7 @@ def export_codebase(version: str) -> None:
         
         for filepath in all_files:
             if filepath.startswith("reg/"): continue
+            # [FIX] On omet les yaml documentaires ici car ils seront dumpés dans la section 4
             if filepath.startswith(f"docs/{version}/yaml/") and filepath.endswith(".yaml"): continue
             if filepath == f"docs/{version}/prompt_initio.txt": continue
             
@@ -119,7 +119,8 @@ def export_codebase(version: str) -> None:
         
         yaml_dir = Path(f"docs/{version}/yaml")
         if yaml_dir.is_dir():
-            yaml_files = sorted(yaml_dir.glob("*.yaml"))
+            # [FIX] Passage de glob à rglob pour lire récursivement pipeline/ et specs/
+            yaml_files = sorted(yaml_dir.rglob("*.yaml"))
             for yf in yaml_files:
                 if yf.is_file():
                     out_f.write(f"\n\n========================================\nFILE : {yf.as_posix()}\n========================================\n")
@@ -134,6 +135,6 @@ def export_codebase(version: str) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Extract GEO ETL codebase physically to a single file without Git.")
-    parser.add_argument("version", type=str, help="Target version (e.g., v0.41)")
+    parser.add_argument("version", type=str, help="Target version (e.g., v0.42)")
     args = parser.parse_args()
     export_codebase(args.version)

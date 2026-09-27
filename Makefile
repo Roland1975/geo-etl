@@ -53,19 +53,19 @@ endif
 # ==========================================
 # CIBLES DE DOCUMENTATION (HTML)
 # ==========================================
-# Génère la documentation statique HTML à partir des YAML.
-# Nécessite de passer la version via la variable système 'v'.
+# Génère la documentation statique HTML à partir des YAML d'une Time Capsule.
+# Nécessite de passer la version via 'v' et le répertoire du Run via 'r'.
 # 
 # Usage : 
-#   make doc v=v0.41
+#   make doc v=v0.42 r=data/runs/ISO_XXXXXX
 # ==========================================
 doc:
-	@if [ -z "$(v)" ]; then \
-		echo "❌ Erreur : La variable de version 'v' n'est pas définie."; \
-		echo "💡 Usage : make doc v=v0.xx"; \
+	@if [ -z "$(v)" ] || [ -z "$(r)" ]; then \
+		echo "❌ Erreur : Les variables 'v' (version) et 'r' (run_dir) sont requises."; \
+		echo "💡 Usage : make doc v=v0.42 r=data/runs/ISO_XXXXXX"; \
 		exit 1; \
 	fi
-	@python tools/generate_docs.py $(v)
+	@python tools/generate_docs.py $(v) --run-dir $(r)
 
 # ==========================================
 # CIBLES D'EXPORT (Codebase Audit)
@@ -74,7 +74,7 @@ doc:
 # Nécessite de passer la version via la variable système 'v'.
 # 
 # Usage : 
-#   make export v=v0.41
+#   make export v=v0.42
 # ==========================================
 export:
 	@if [ -z "$(v)" ]; then \
@@ -92,7 +92,7 @@ export:
 # Nécessite un message 'm' et un tag 'v'.
 # 
 # Usage : 
-#   make release m="feat: ma nouvelle feature" v=v0.41
+#   make release m="feat: ma nouvelle feature" v=v0.42
 # ==========================================
 release:
 	@if [ -z "$(m)" ] || [ -z "$(v)" ]; then \

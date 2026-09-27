@@ -1,0 +1,21 @@
+# docs/v0.42/yaml/pipeline/06_step_5.yaml
+# VERSION ID: PPL42
+steps:
+  - id: "step_5"
+    title: "Step 5: Analytical Consolidation & Metrics"
+    tasks:
+      - id: "1"
+        name: "Matrix & Feature Store Extraction"
+        details:
+          - "Execute UNNEST() on the Step 4 Coverage Matrix arrays."
+          - "Perform strictly typed INNER JOIN against the Step 3 Feature Store using H3 spatial index mapping [REG-METRICS-01]."
+      - id: "2"
+        name: "Overlap Resolution & Anti-Double Counting"
+        details:
+          - "Resolve overlapping K-Ring matrices natively by applying <code>list(DISTINCT unnest(places_ids))</code>."
+          - "Guarantee perfect uniqueness per routing origin before emitting scalar counts."
+      - id: "3"
+        name: "Data Contract (Metrics Schema)"
+        details:
+          - "<strong>Cardinality:</strong> 1-1 (One row per origin/costing/contour)."
+          - "<strong>GeoParquet Contract:</strong> Strictly validated at runtime against <code>config/parquet_contracts.yaml</code> SSOT [GLOBAL-ARC-30]."

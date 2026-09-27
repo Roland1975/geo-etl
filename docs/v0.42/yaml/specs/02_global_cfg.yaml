@@ -1,0 +1,34 @@
+# docs/v0.42/yaml/specs/02_global_cfg.yaml
+# VERSION ID: SPC42
+specifications:
+  - id: "GLOBAL-CFG-1"
+    perimeters:
+      - "CONFIG"
+    title: "Dynamic Configuration Mapping"
+    description: "Dynamically loads the INI file and maps it to a flat dot-notation StrictConfig dictionary for Python access."
+    implementation: "load_config()"
+    test_binding: "test_GLOBAL_ARC_25_config.py"
+
+  - id: "GLOBAL-CFG-2"
+    perimeters:
+      - "GLOBAL"
+    title: "Granular Stage Activation"
+    description: "Controls pipeline execution step-by-step via boolean flags explicitly defined in the INI (e.g., <code>step_1.enabled</code>)."
+    implementation: "settings.ini"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-DEF-TOI"
+    perimeters:
+      - "GLOBAL"
+    title: "Dynamic Bounding Box"
+    description: "Global geographical footprint (WGS84 EPSG:4326) defining the Area of Interest for Overture extraction and spatial clipping constraints."
+    implementation: "global.toi"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-DOC-1"
+    perimeters:
+      - "GLOBAL"
+    title: "Pipeline Orchestration"
+    description: "Orchestrates the ETL pipeline across 5 stages + QA Automation via the main entrypoint."
+    implementation: "main.py::main()"
+    test_binding: "N/A"

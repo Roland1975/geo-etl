@@ -1,5 +1,5 @@
 # steps/step_99_spatial.py
-# VERSION ID: SPA39
+# VERSION ID: SPA42
 
 import sys
 import logging
@@ -179,7 +179,8 @@ def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
 def generate_html_dashboard(step3_data: Dict[str, Any], step4_data: Dict[str, Any], output_path: str, run_name: str, base_dir: Path) -> None:
     from jinja2 import Environment, FileSystemLoader
     
-    env = Environment(loader=FileSystemLoader(str(base_dir / "templates")))
+    # FIX: Cohésion Spatiale - Pointing strictly to steps/templates
+    env = Environment(loader=FileSystemLoader(str(base_dir / "steps" / "templates")))
     template = env.get_template("spatial_dashboard.html.j2")
     
     try:

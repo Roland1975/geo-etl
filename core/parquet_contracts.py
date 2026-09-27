@@ -1,8 +1,9 @@
 # core/parquet_contracts.py
-# VERSION ID: PQC41
+# VERSION ID: PQC42
 import duckdb
 import logging
-from typing import List, Dict
+import yaml
+from typing import List, Dict, Any
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -12,83 +13,91 @@ class ParquetContractValidator:
     [REG-H3-SCH-01] Validates GeoParquet schemas against strict architectural contracts.
     Enforces Fail-Fast [GLOBAL-ARC-27] if structural drift is detected.
     """
-    
-    @staticmethod
-    def get_master_schema_contract(resolutions: List[int], include_siblings: bool = False) -> Dict[str, str]:
+    _yaml_cache: Dict[str, Any] = {}
+
+    @classmethod
+    def _load_yaml(cls) -> Dict[str, Any]:
+        """
+        [GLOBAL-ARC-30] SSOT Enforcement.
+        Loads and caches the YAML specifications dynamically.
+        """
+        if not cls._yaml_cache:
+            contract_path = Path("config/parquet_contracts.yaml")
+            if not contract_path.exists():
+                raise FileNotFoundError(f"[GLOBAL-ARC-30] SSOT Contract missing: {contract_path}")
+            with open(contract_path, 'r', encoding='utf-8') as f:
+                cls._yaml_cache = yaml.safe_load(f)
+        return cls._yaml_cache
+
+    @classmethod
+    def _get_step_contract(cls, step_name_start: str) -> Dict[str, str]:
+        """
+        Extracts the explicit column type mappings for a given pipeline step from the YAML SSOT.
+        """
+        data = cls._load_yaml()
+        for contract in data.get('contracts', []):
+            if contract.get('step', '').startswith(step_name_start):
+                return {col['name']: col['type'] for col in contract.get('columns', [])}
+        raise ValueError(f"[GLOBAL-ARC-30] Missing contract for step starting with: {step_name_start}")
+
+    @classmethod
+    def get_master_schema_contract(cls, resolutions: List[int], include_siblings: bool = False) -> Dict[str, str]:
         """
         Returns the strictly expected column names and DuckDB SQL types for the Master Tables.
         [REG-FLT-DEDUP-01] Dynamically includes siblings_ids array for Step 2 outputs.
         """
-        contract = {
-            'id': 'VARCHAR',
-            'geometry': 'GEOMETRY',
-            'theme': 'VARCHAR',
-            'type': 'VARCHAR',
-            'version': 'INTEGER',
-            'misc': 'STRUCT',  # <-- FIX : Réintégration de la structure sémantique
-            'qgis_misc_str': 'VARCHAR'
-        }
+        base_contract = cls._get_step_contract("Step 1")
+        contract = {}
         
-        if include_siblings:
-            contract['siblings_ids'] = 'VARCHAR[]'
-            
-        for res in resolutions:
-            contract[f'h3_res{res}'] = 'BIGINT[]'
-            contract[f'h3_res{res}_str'] = 'VARCHAR'
-            
+        # Dynamically evaluate templated variable schemas defined in the SSOT
+        for col_name, col_type in base_contract.items():
+            if col_name == 'h3_resX':
+                for res in resolutions:
+                    contract[f'h3_res{res}'] = col_type
+            elif col_name == 'h3_resX_str':
+                for res in resolutions:
+                    contract[f'h3_res{res}_str'] = col_type
+            elif col_name == 'siblings_ids':
+                if include_siblings:
+                    contract[col_name] = col_type
+            else:
+                contract[col_name] = col_type
+                
         return contract
 
-    @staticmethod
-    def get_node_schema_contract() -> Dict[str, str]:
+    @classmethod
+    def get_node_schema_contract(cls) -> Dict[str, str]:
         """
         [REG-H3-SCH-02] 1-1 Spatial Feature Store (Node Schema) Contract.
         Horizontalizes entities via vector arrays per spatial cell, replacing legacy 1-N clipping.
         """
-        return {
-            'h3_index': 'BIGINT',
-            'h3_index_str': 'VARCHAR',
-            'places_ids': 'VARCHAR[]',
-            'buildings_ids': 'VARCHAR[]',
-            'transportation_segment_ids': 'VARCHAR[]',
-            'transportation_connector_ids': 'VARCHAR[]',
-            'addresses_ids': 'VARCHAR[]',
-            'infrastructure_ids': 'VARCHAR[]',
-            'water_ids': 'VARCHAR[]',
-            'land_use_ids': 'VARCHAR[]'
-        }
+        return cls._get_step_contract("Step 3")
 
-    @staticmethod
-    def get_coverage_schema_contract(resolutions: List[int]) -> Dict[str, str]:
+    @classmethod
+    def get_coverage_schema_contract(cls, resolutions: List[int]) -> Dict[str, str]:
         """
         [REG-H3-SCH-03] Isochrone Coverage Matrix Contract.
         Integrates Broad/Narrow phase overlapping states [REG-H3-OVL-01] and precise origin centroids [REG-VAL-05].
         """
-        contract = {
-            'origin_h3': 'BIGINT',
-            'origin_centroid': 'GEOMETRY',
-            'costing': 'VARCHAR',
-            'contour': 'INTEGER',
-            'isochrone_geom': 'GEOMETRY'
-        }
-        for res in resolutions:
-            contract[f'coverage_res{res}'] = 'STRUCT'
-            
+        base_contract = cls._get_step_contract("Step 4")
+        contract = {}
+        
+        for col_name, col_type in base_contract.items():
+            if col_name == 'coverage_resX':
+                for res in resolutions:
+                    contract[f'coverage_res{res}'] = col_type
+            else:
+                contract[col_name] = col_type
+                
         return contract
 
-    @staticmethod
-    def get_metrics_schema_contract() -> Dict[str, str]:
+    @classmethod
+    def get_metrics_schema_contract(cls) -> Dict[str, str]:
         """
         [REG-METRICS-01] Accessibility Metrics Engine Contract for Step 5.
         Outputs strict, deduplicated scalar access counts.
         """
-        return {
-            'origin_h3': 'BIGINT',
-            'origin_centroid': 'GEOMETRY',
-            'costing': 'VARCHAR',
-            'contour': 'INTEGER',
-            'accessible_places_count': 'INTEGER',
-            'accessible_places_ids': 'VARCHAR[]'
-        }
+        return cls._get_step_contract("Step 5")
 
     @classmethod
     def validate_file(cls, conn: duckdb.DuckDBPyConnection, file_path: Path, expected_contract: Dict[str, str], require_misc: bool = True) -> bool:

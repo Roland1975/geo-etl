@@ -1,14 +1,23 @@
 # main.py
-# VERSION ID: MAN41
+# VERSION ID: MAN43
 import os
 import sys
 import shutil
 import logging
 import time
 import re
+import configparser
+import yaml
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Callable
+
+# [GLOBAL-ARC-24] Mypy-compliant conditional import and type hinting
+try:
+    from tools.generate_docs import generate_html_docs
+    _generate_docs: Optional[Callable[[Path, str], None]] = generate_html_docs
+except ImportError:
+    _generate_docs = None
 
 # [GLOBAL-CFG-1] Direct Python import of the configuration (via the INI bridge)
 from config.settings import CONFIG, OVERTURE_SCHEMAS
@@ -93,22 +102,88 @@ def setup_run_logger(run_dir: Path) -> None:
     file_handler.setFormatter(StripANSIFormatter())
     logging.getLogger().addHandler(file_handler)
 
-def freeze_run_artifacts(run_dir: Path) -> None:
+def build_consolidated_yaml(source_dir: Path, array_key: str) -> Dict[str, Any]:
     """
-    [GLOBAL-ARC-4] Freezes configuration and scripts to guarantee exact reproducibility of the Run.
+    Dynamically reads fragmented YAML files and merges their arrays into a single dictionary.
     """
-    config_ini = Path("config/settings.ini")
-    if config_ini.exists():
-        shutil.copy(str(config_ini), str(run_dir / "settings.ini"))
+    consolidated: Dict[str, Any] = {"document": {}, array_key: []}
+    if not source_dir.exists(): 
+        return consolidated
         
+    for yf in sorted(source_dir.glob("*.yaml")):
+        with open(yf, 'r', encoding='utf-8') as f:
+            data = yaml.safe_load(f)
+            if not data: 
+                continue
+                
+            if "document" in data and isinstance(data["document"], dict):
+                current_doc = consolidated.get("document")
+                if isinstance(current_doc, dict):
+                    current_doc.update(data["document"])
+                    
+            if array_key in data and isinstance(data[array_key], list):
+                current_arr = consolidated.get(array_key)
+                if isinstance(current_arr, list):
+                    current_arr.extend(data[array_key])
+                    
+    return consolidated
+
+def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str = "v0.42") -> None:
+    """
+    [GLOBAL-ARC-4] Time Capsule: Freezes configuration, unifies fragmented YAMLs, 
+    and triggers localized HTML documentation generation.
+    """
+    # 1. Unify and Freeze INI Configuration
+    parser = configparser.ConfigParser()
+    for flat_key, val in config.items():
+        if "." in flat_key:
+            section, key = flat_key.split(".", 1)
+            if not parser.has_section(section):
+                parser.add_section(section)
+            # Maintain proper string representation for ast.literal_eval fallback
+            if isinstance(val, str):
+                parser.set(section, key, val)
+            else:
+                parser.set(section, key, str(val))
+                
+    with open(run_dir / "settings.ini", "w", encoding="utf-8") as f:
+        parser.write(f)
+        
+    # Freeze Python settings logic & specific runtime scripts
     config_src = Path("config/settings.py")
     if config_src.exists():
         shutil.copy(str(config_src), str(run_dir / "settings.py"))
         
-    filter_script = str(CONFIG["global.filter_script_path"])
+    # Strictly accessing without .get() [GLOBAL-ARC-25]
+    filter_script = str(config["global.filter_script_path"])
     filter_src = Path(filter_script)
     if filter_src.exists():
         shutil.copy(str(filter_src), str(run_dir / filter_src.name))
+
+    # 2. YAML Unification (Time Capsule)
+    yaml_run_dir = run_dir / "yaml"
+    yaml_run_dir.mkdir(parents=True, exist_ok=True)
+    
+    pipeline_data = build_consolidated_yaml(Path(f"docs/{version}/yaml/pipeline"), "steps")
+    specs_data = build_consolidated_yaml(Path(f"docs/{version}/yaml/specs"), "specifications")
+    
+    if pipeline_data["document"] or pipeline_data["steps"]:
+        with open(yaml_run_dir / "pipeline.yaml", "w", encoding="utf-8") as f:
+            yaml.dump(pipeline_data, f, sort_keys=False, allow_unicode=True)
+            
+    if specs_data["document"] or specs_data["specifications"]:
+        with open(yaml_run_dir / "specs.yaml", "w", encoding="utf-8") as f:
+            yaml.dump(specs_data, f, sort_keys=False, allow_unicode=True)
+            
+    contracts_src = Path("config/parquet_contracts.yaml")
+    if contracts_src.exists():
+        shutil.copy(str(contracts_src), str(yaml_run_dir / "parquet_contracts.yaml"))
+
+    # 3. HTML Documentation Generation within the Capsule
+    if _generate_docs is not None:
+        _generate_docs(run_dir, version)
+    else:
+        main_logger.warning("tools.generate_docs.generate_html_docs utility not found. Skipping HTML Time Capsule generation.")
 
 def display_global_execution_plan(run_id: str, run_dir: Path) -> None:
     """
@@ -177,7 +252,7 @@ def main() -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
     
     setup_run_logger(run_dir)
-    freeze_run_artifacts(run_dir)
+    freeze_run_artifacts(run_dir, CONFIG, version="v0.42")
     
     display_global_execution_plan(run_id, run_dir)
     

@@ -1,5 +1,5 @@
 # config/settings.py
-# VERSION ID: CFG40
+# VERSION ID: CFG42
 import os
 import configparser
 import ast
@@ -27,22 +27,28 @@ class StrictConfig(dict):
         try:
             return super().__getitem__(key)
         except KeyError:
-            raise KeyError(f"[GLOBAL-ARC-25] Strict Configuration Enforcement: Missing required configuration key '{key}' in settings.ini.")
+            raise KeyError(f"[GLOBAL-ARC-25] Strict Configuration Enforcement: Missing required configuration key '{key}' in INI fragments.")
 
     def get(self, key: str, default: Any = None) -> Any:
         raise AttributeError("[GLOBAL-ARC-25] Permissive .get() is strictly forbidden to prevent silent fallback values. Use direct dictionary access config['key'].")
 
-def load_config(ini_file_name: str = "settings.ini") -> StrictConfig:
+def load_config(ini_dir_name: str = "ini") -> StrictConfig:
     """
-    [GLOBAL-CFG-1] Dynamically loads the INI file and maps it to a flat dot-notation StrictConfig dictionary.
+    [GLOBAL-CFG-1] Dynamically loads all fragmented INI files from the directory,
+    merges them sequentially, and maps them to a flat dot-notation StrictConfig dictionary.
     """
-    config_path = Path(__file__).parent / ini_file_name
+    config_dir = Path(__file__).parent / ini_dir_name
     
-    if not config_path.exists():
-        raise FileNotFoundError(f"[GLOBAL-ARC-25] Missing configuration file: {config_path}")
+    if not config_dir.exists():
+        raise FileNotFoundError(f"[GLOBAL-ARC-25] Missing configuration directory: {config_dir}")
+
+    ini_files = sorted(config_dir.glob("*.ini"))
+    if not ini_files:
+        raise FileNotFoundError(f"[GLOBAL-ARC-25] No INI configuration fragments found in: {config_dir}")
 
     parser = configparser.ConfigParser()
-    parser.read(config_path, encoding='utf-8')
+    # Read all INI files sequentially to build the consolidated runtime configuration
+    parser.read([str(f) for f in ini_files], encoding='utf-8')
 
     config_dict = StrictConfig()
 
