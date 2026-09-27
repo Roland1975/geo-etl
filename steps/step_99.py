@@ -1,5 +1,5 @@
 # steps/step_99.py
-# VERSION ID: ST993
+# VERSION ID: ST994
 
 import logging
 from pathlib import Path
@@ -32,7 +32,7 @@ def run_step_99(config: Dict[str, Any], run_dir: Path) -> None:
     
     try:
         if bool(config["step_99.run_semantic_matrix"]):
-            logger.info("   🔍 Triggering Semantic Matrix Audit [TOOL-AUDIT-02, TOOL-AUDIT-03]...")
+            logger.info("   🔍 Triggering Semantic Matrix Audit [TOOL-AUDIT-02]...")
             run_semantic_matrix_audit(run_name, base_dir, conn)
             
         if bool(config["step_99.run_spatial_analytics"]):

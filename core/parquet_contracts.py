@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: PQC38
+# VERSION ID: PQC39
 import duckdb
 import logging
 from typing import List, Dict
@@ -44,6 +44,10 @@ class ParquetContractValidator:
             'places_ids': 'VARCHAR[]',
             'buildings_ids': 'VARCHAR[]',
             'transportation_segment_ids': 'VARCHAR[]',
+            'transportation_connector_ids': 'VARCHAR[]',
+            'addresses_ids': 'VARCHAR[]',
+            'infrastructure_ids': 'VARCHAR[]',
+            'water_ids': 'VARCHAR[]',
             'land_use_ids': 'VARCHAR[]'
         }
 

@@ -1,5 +1,5 @@
 # steps/step_99_spatial.py
-# VERSION ID: SPA38
+# VERSION ID: SPA39
 
 import sys
 import logging
@@ -44,6 +44,7 @@ def audit_step_3(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
     """
     [TOOL-AUDIT-05] Spatial Analytics execution referencing strictly REG-H3-SCH-02 (Node Schema).
     Computes Anti-Explosion deduplication metrics natively on vectorized arrays.
+    Updated for v0.39 to include Addresses, Connectors, Infrastructure, and Water.
     """
     results: Dict[str, Any] = {}
     step3_dir = base_dir / "data" / "runs" / run_name / "step_3"
@@ -56,24 +57,60 @@ def audit_step_3(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
             counts = conn.execute(f"SELECT COUNT(h3_index) FROM read_parquet('{str_path}')").fetchone()
             total_cells = counts[0] if counts else 0
             
+            # Massive Vectorized Aggregation across all 7 Feature Store arrays
             metrics = conn.execute(f"""
                 SELECT 
-                    (SELECT SUM(len(places_ids)) FROM read_parquet('{str_path}')) AS total_places_refs,
-                    (SELECT COUNT(DISTINCT p) FROM (SELECT unnest(places_ids) AS p FROM read_parquet('{str_path}'))) AS unique_places,
-                    (SELECT SUM(len(buildings_ids)) FROM read_parquet('{str_path}')) AS total_buildings_refs,
-                    (SELECT COUNT(DISTINCT b) FROM (SELECT unnest(buildings_ids) AS b FROM read_parquet('{str_path}'))) AS unique_buildings
+                    (SELECT SUM(len(places_ids)) FROM read_parquet('{str_path}')),
+                    (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(places_ids) AS e FROM read_parquet('{str_path}'))),
+                    (SELECT SUM(len(buildings_ids)) FROM read_parquet('{str_path}')),
+                    (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(buildings_ids) AS e FROM read_parquet('{str_path}'))),
+                    (SELECT SUM(len(transportation_segment_ids)) FROM read_parquet('{str_path}')),
+                    (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(transportation_segment_ids) AS e FROM read_parquet('{str_path}'))),
+                    (SELECT SUM(len(transportation_connector_ids)) FROM read_parquet('{str_path}')),
+                    (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(transportation_connector_ids) AS e FROM read_parquet('{str_path}'))),
+                    (SELECT SUM(len(addresses_ids)) FROM read_parquet('{str_path}')),
+                    (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(addresses_ids) AS e FROM read_parquet('{str_path}'))),
+                    (SELECT SUM(len(infrastructure_ids)) FROM read_parquet('{str_path}')),
+                    (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(infrastructure_ids) AS e FROM read_parquet('{str_path}'))),
+                    (SELECT SUM(len(water_ids)) FROM read_parquet('{str_path}')),
+                    (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(water_ids) AS e FROM read_parquet('{str_path}')))
             """).fetchone()
             
             if not metrics: continue
             
-            tot_p, uniq_p, tot_b, uniq_b = metrics[0] or 0, metrics[1] or 0, metrics[2] or 0, metrics[3] or 0
+            # Safely unpack the tuple (Replacing Nones with 0s)
+            vals = [m or 0 for m in metrics]
+            t_p, u_p, t_b, u_b, t_s, u_s, t_c, u_c, t_a, u_a, t_i, u_i, t_w, u_w = vals
             
-            explosion_factor_places = (tot_p / uniq_p) if uniq_p > 0 else 0.0
-            explosion_factor_buildings = (tot_b / uniq_b) if uniq_b > 0 else 0.0
+            # Calculate explosion factors for each theme safely
+            factors = [
+                (t_p / u_p) if u_p > 0 else 0.0,
+                (t_b / u_b) if u_b > 0 else 0.0,
+                (t_s / u_s) if u_s > 0 else 0.0,
+                (t_c / u_c) if u_c > 0 else 0.0,
+                (t_a / u_a) if u_a > 0 else 0.0,
+                (t_i / u_i) if u_i > 0 else 0.0,
+                (t_w / u_w) if u_w > 0 else 0.0
+            ]
+            global_explosion = max(factors) if factors else 0.0
+            total_uniques = sum([u_p, u_b, u_s, u_c, u_a, u_i, u_w])
+
+            # Prepare breakdown payload for Jinja2 Badges
+            breakdown = [
+                {"label": "Addresses", "count": u_a, "color": "#fbbf24"},
+                {"label": "Places", "count": u_p, "color": "#60a5fa"},
+                {"label": "Buildings", "count": u_b, "color": "#f472b6"},
+                {"label": "Roads", "count": u_s, "color": "#9ca3af"},
+                {"label": "Connectors", "count": u_c, "color": "#34d399"},
+                {"label": "Infra", "count": u_i, "color": "#a855f7"},
+                {"label": "Water", "count": u_w, "color": "#38bdf8"}
+            ]
 
             # Dynamic identification of Hotspots utilizing the strictly defined h3_index_str
             hotspots = conn.execute(f"""
-                SELECT h3_index_str, (len(places_ids) + len(buildings_ids) + len(transportation_segment_ids)) as cnt 
+                SELECT h3_index_str, 
+                       (len(places_ids) + len(buildings_ids) + len(transportation_segment_ids) + 
+                        len(transportation_connector_ids) + len(addresses_ids) + len(infrastructure_ids) + len(water_ids)) as cnt 
                 FROM read_parquet('{str_path}')
                 WHERE h3_index_str IS NOT NULL
                 ORDER BY cnt DESC 
@@ -82,8 +119,9 @@ def audit_step_3(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
 
             results[filepath.name] = {
                 "total_fragments": total_cells, 
-                "unique_ids": uniq_p + uniq_b, 
-                "explosion_factor": max(explosion_factor_places, explosion_factor_buildings),
+                "unique_ids": total_uniques,
+                "breakdown": breakdown,
+                "explosion_factor": global_explosion,
                 "geom_types": ["NODE_SCHEMA_ARRAYS"], 
                 "multi_compliant": True, 
                 "debris_count": 0, 

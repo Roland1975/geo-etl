@@ -1,5 +1,6 @@
+#!/usr/bin/env python
 # tools/generate_docs.py
-# VERSION ID: DOC36
+# VERSION ID: DOC39
 import sys
 import argparse
 import logging

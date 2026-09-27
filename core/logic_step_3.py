@@ -1,5 +1,5 @@
 # core/logic_step_3.py
-# VERSION ID: LGC38
+# VERSION ID: LGC39
 import duckdb
 import time
 import logging
@@ -40,7 +40,11 @@ class Step3Processor:
                     NULL AS h3_index_str, 
                     []::VARCHAR[] AS places_ids, 
                     []::VARCHAR[] AS buildings_ids, 
-                    []::VARCHAR[] AS transportation_segment_ids, 
+                    []::VARCHAR[] AS transportation_segment_ids,
+                    []::VARCHAR[] AS transportation_connector_ids,
+                    []::VARCHAR[] AS addresses_ids,
+                    []::VARCHAR[] AS infrastructure_ids,
+                    []::VARCHAR[] AS water_ids,
                     []::VARCHAR[] AS land_use_ids 
                 WHERE 1=0
             """)
@@ -76,6 +80,10 @@ class Step3Processor:
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'places'), []::VARCHAR[]) AS places_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'buildings'), []::VARCHAR[]) AS buildings_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'transportation' AND type = 'segment'), []::VARCHAR[]) AS transportation_segment_ids,
+                COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'transportation' AND type = 'connector'), []::VARCHAR[]) AS transportation_connector_ids,
+                COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'addresses'), []::VARCHAR[]) AS addresses_ids,
+                COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'base' AND type = 'infrastructure'), []::VARCHAR[]) AS infrastructure_ids,
+                COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'base' AND type = 'water'), []::VARCHAR[]) AS water_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'base' AND type = 'land_use'), []::VARCHAR[]) AS land_use_ids
             FROM tmp_unified_nodes
             GROUP BY h3_index

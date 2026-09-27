@@ -19,7 +19,7 @@ def test_UI_QGIS_10_11_matrices_and_fs_audit(tmp_path: Path) -> None:
     conn = get_duckdb_connection(config, context_id="test_ui_11")
     
     try:
-        # Mock Feature Store (Step 3) - Explicitly injecting res8 into filename
+        # Mock Feature Store (Step 3) - Explicitly injecting res8 into filename and v0.39 schema
         pq_path_3 = tmp_path / "feature_store_res8_test.parquet"
         conn.execute(f"""
             CREATE TABLE mock_fs AS 
@@ -29,6 +29,10 @@ def test_UI_QGIS_10_11_matrices_and_fs_audit(tmp_path: Path) -> None:
                 ['p1']::VARCHAR[] as places_ids, 
                 []::VARCHAR[] as buildings_ids,
                 []::VARCHAR[] as transportation_segment_ids,
+                []::VARCHAR[] as transportation_connector_ids,
+                []::VARCHAR[] as addresses_ids,
+                []::VARCHAR[] as infrastructure_ids,
+                []::VARCHAR[] as water_ids,
                 []::VARCHAR[] as land_use_ids
         """)
         conn.execute(f"COPY mock_fs TO '{pq_path_3.as_posix()}' (FORMAT PARQUET)")

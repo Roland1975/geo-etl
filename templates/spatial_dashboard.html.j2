@@ -1,4 +1,5 @@
-<!-- VERSION ID: TPLSP -->
+<!-- templates/spatial_dashboard.html.j2 -->
+<!-- VERSION ID: TPL39 -->
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
@@ -61,9 +62,9 @@
                     <thead>
                         <tr>
                             <th style="width: 25%;">{{ UI.FILE }}</th>
-                            <th style="width: 25%;">{{ UI.METRICS }}</th>
-                            <th style="width: 25%;">{{ UI.TOPOLOGY }}</th>
-                            <th style="width: 25%;">{{ UI.H3_HOTSPOTS }}</th>
+                            <th style="width: 35%;">{{ UI.METRICS }}</th>
+                            <th style="width: 20%;">{{ UI.TOPOLOGY }}</th>
+                            <th style="width: 20%;">{{ UI.H3_HOTSPOTS }}</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -73,8 +74,20 @@
                             <td style="vertical-align: top;">
                                 <div style="margin-bottom: 8px;">
                                     <strong>{{ UI.TOTAL_FRAGMENTS }}:</strong> <span style="color: #60a5fa;">{{ "{:,}".format(data.total_fragments) }}</span><br>
-                                    <strong>{{ UI.UNIQUE_IDS }}:</strong> <span style="color: #34d399;">{{ "{:,}".format(data.unique_ids) }}</span><br>
-                                    <div style="margin-top: 6px; padding: 4px 8px; background: rgba(59, 130, 246, 0.1); border-radius: 4px; border: 1px solid rgba(59, 130, 246, 0.3); display: inline-block;">
+                                    <strong>{{ UI.UNIQUE_IDS }}:</strong> <span style="color: #34d399; font-weight: bold;">{{ "{:,}".format(data.unique_ids) }}</span><br>
+                                    
+                                    <!-- NOUVEAU: Badges de breakdown par thème v0.39 -->
+                                    <div style="margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px;">
+                                        {% for b in data.breakdown %}
+                                            {% if b.count > 0 %}
+                                                <span style="font-size: 0.75em; padding: 2px 8px; background-color: {{ b.color }}20; color: {{ b.color }}; border: 1px solid {{ b.color }}60; border-radius: 4px; font-weight: bold;">
+                                                    {{ b.label }}: {{ "{:,}".format(b.count) }}
+                                                </span>
+                                            {% endif %}
+                                        {% endfor %}
+                                    </div>
+                                    
+                                    <div style="padding: 4px 8px; background: rgba(59, 130, 246, 0.1); border-radius: 4px; border: 1px solid rgba(59, 130, 246, 0.3); display: inline-block;">
                                         <strong>{{ UI.EXPLOSION_FACTOR }}:</strong> {{ "%.2f"|format(data.explosion_factor) }} <i>{{ UI.FRAG_AVG }}</i>
                                     </div>
                                 </div>
@@ -104,7 +117,7 @@
                                 <div style="font-size: 0.9em; display: flex; flex-direction: column; gap: 4px;">
                                     {% for h, c in data.hotspots %}
                                         <div style="display: flex; justify-content: space-between; border-bottom: 1px dashed var(--pico-muted-border-color);">
-                                            <code>{{ h }}</code> <span style="color: #c084fc;">{{ "{:,}".format(c) }}</span>
+                                            <code>{{ h }}</code> <span style="color: #c084fc; font-weight: bold;">{{ "{:,}".format(c) }}</span>
                                         </div>
                                     {% endfor %}
                                 </div>

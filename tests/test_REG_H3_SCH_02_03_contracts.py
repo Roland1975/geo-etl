@@ -1,19 +1,19 @@
-# tests/test_REG_H3_SCH_02_03_v038.py
-# VERSION ID: TST38
+# tests/test_REG_H3_SCH_02_03_contracts.py
+# VERSION ID: TST42
 import pytest
 from pathlib import Path
 from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import get_mock_config
 
-def test_REG_H3_SCH_02_03_v038_contracts_compliance(tmp_path: Path) -> None:
+def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
     """
-    [REG-H3-SCH-02] & [REG-H3-SCH-03] Validation of the new v0.38 data contracts.
+    [REG-H3-SCH-02] & [REG-H3-SCH-03] Validation of the data contracts.
     Ensures the Spatial Feature Store (Node Schema) and Coverage Matrix schemas
     are strictly enforced via the Fail-Fast mechanism.
     """
     config = get_mock_config()
-    conn = get_duckdb_connection(config, context_id="test_schema_02_03_v038")
+    conn = get_duckdb_connection(config, context_id="test_schema_02_03_contracts")
     
     try:
         # ---------------------------------------------------------
@@ -22,7 +22,7 @@ def test_REG_H3_SCH_02_03_v038_contracts_compliance(tmp_path: Path) -> None:
         pq_path_3 = tmp_path / "mock_feature_store.parquet"
         conn.execute("INSTALL spatial; LOAD spatial;")
         
-        # Using DuckDB array literal syntax
+        # Using DuckDB array literal syntax with the complete Node schema columns
         conn.execute(f"""
             CREATE TABLE mock_step3 AS 
             SELECT 
@@ -30,8 +30,12 @@ def test_REG_H3_SCH_02_03_v038_contracts_compliance(tmp_path: Path) -> None:
                 '622053393961615359'::VARCHAR as h3_index_str,
                 ['poi_1', 'poi_2']::VARCHAR[] as places_ids,
                 ['bld_1']::VARCHAR[] as buildings_ids,
-                []::VARCHAR[] as transportation_segment_ids,
-                []::VARCHAR[] as land_use_ids
+                ['seg_1', 'seg_2']::VARCHAR[] as transportation_segment_ids,
+                ['conn_1']::VARCHAR[] as transportation_connector_ids,
+                ['add_1', 'add_2']::VARCHAR[] as addresses_ids,
+                ['infra_1']::VARCHAR[] as infrastructure_ids,
+                ['wat_1']::VARCHAR[] as water_ids,
+                ['land_1']::VARCHAR[] as land_use_ids
         """)
         conn.execute(f"COPY mock_step3 TO '{pq_path_3.as_posix()}' (FORMAT PARQUET)")
         

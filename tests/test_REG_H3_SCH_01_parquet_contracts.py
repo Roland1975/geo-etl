@@ -1,5 +1,5 @@
 # tests/test_REG_H3_SCH_01_parquet_contracts.py
-# VERSION ID: TST47
+# VERSION ID: TST48
 import pytest
 from pathlib import Path
 from core.engine import get_duckdb_connection
@@ -8,7 +8,7 @@ from tests.conftest import get_mock_config
 def test_REG_H3_SCH_01_master_schema_compliance(tmp_path: Path) -> None:
     """
     [REG-H3-SCH-01] Validates that the GeoParquet output strictly adheres
-    to the v0.34 data contract, including the new QGIS-specific string variables.
+    to the v0.39 data contract, including the new QGIS-specific string variables.
     """
     config = get_mock_config()
     conn = get_duckdb_connection(config, context_id="test_schema_01")

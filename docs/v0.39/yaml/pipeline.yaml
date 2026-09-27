@@ -1,8 +1,8 @@
-# docs/v0.38/yaml/pipeline.yaml
-# VERSION ID: PPL38
+# docs/v0.39/yaml/pipeline.yaml
+# VERSION ID: PPL39
 document:
   title: "GEO ETL Pipeline"
-  version: "v0.38"
+  version: "v0.39"
   description: "Algorithmic Workflow, Data Contracts & UI Generation Logic"
 
 steps:

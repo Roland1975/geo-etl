@@ -1,8 +1,8 @@
-# docs/v0.38/yaml/specs.yaml
-# VERSION ID: SPC38
+# docs/v0.39/yaml/specs.yaml
+# VERSION ID: SPC41
 document:
   title: "GEO ETL - Tag-Driven Matrix"
-  version: "v0.38"
+  version: "v0.39"
   description: "Data Contracts, Architectural Rules & Strict Test Mappings"
 
 specifications:
@@ -288,7 +288,7 @@ specifications:
     title: "GeoParquet Node Schema (Feature Store)"
     description: "Enforces the Spatial Feature Store (Node Schema) pivoting the primary key to <code>h3_index</code> and horizontalizing entity IDs into <code>VARCHAR[]</code> arrays."
     implementation: "get_node_schema_contract()"
-    test_binding: "test_REG_H3_SCH_02_03_v038.py"
+    test_binding: "test_REG_H3_SCH_02_03_contracts.py"
 
   - id: "REG-H3-SCH-03"
     perimeters:
@@ -296,7 +296,7 @@ specifications:
     title: "GeoParquet Coverage Matrix Schema"
     description: "Enforces the Isochrone Coverage Matrix, structuring overlap data into <code>STRUCT(cells BIGINT[], overlap TINYINT[])</code> by resolution."
     implementation: "get_coverage_schema_contract()"
-    test_binding: "test_REG_H3_SCH_02_03_v038.py"
+    test_binding: "test_REG_H3_SCH_02_03_contracts.py"
 
   - id: "REG-H3-OVL-01"
     perimeters:
@@ -390,7 +390,7 @@ specifications:
     perimeters:
       - "UI QGIS"
     title: "Layer Multiplexing"
-    description: "Layer Multiplexing (OGR URI). Ensures subsetString correctly targets the overlap fields in v0.38 matrix rendering."
+    description: "Layer Multiplexing (OGR URI). Ensures subsetString correctly targets the overlap fields in v0.39 matrix rendering."
     implementation: "subsetString"
     test_binding: "test_UI_QGIS_03_layer_routing.py"
 
@@ -487,7 +487,7 @@ specifications:
     title: "Spatial Analytics Audit"
     description: "Computes Feature Store capacity and Matrix over-coverage utilizing vector arrays natively."
     implementation: "step_99_spatial.py + ui_labels.py"
-    test_binding: "N/A"
+    test_binding: "test_TOOL_AUDIT_05_spatial.py"
 
   - id: "TOOL-AUDIT-06"
     perimeters:

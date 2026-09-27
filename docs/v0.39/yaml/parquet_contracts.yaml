@@ -1,8 +1,8 @@
-# docs/v0.38/yaml/parquet_contracts.yaml
-# VERSION ID: PQC38
+# docs/v0.39/yaml/parquet_contracts.yaml
+# VERSION ID: PQC39
 document:
   title: "GeoParquet Data Contracts"
-  version: "v0.38"
+  version: "v0.39"
   description: "Physical schema definitions, Feature Store matrices, and dynamic misc struct mappings dictating the ETL flow."
 
 contracts:
@@ -103,6 +103,18 @@ contracts:
       - name: "transportation_segment_ids"
         type: "VARCHAR[]"
         description: "Vectorized array of intersecting Road Segment IDs."
+      - name: "transportation_connector_ids"
+        type: "VARCHAR[]"
+        description: "Vectorized array of intersecting Transportation Connector IDs."
+      - name: "addresses_ids"
+        type: "VARCHAR[]"
+        description: "Vectorized array of intersecting Address IDs."
+      - name: "infrastructure_ids"
+        type: "VARCHAR[]"
+        description: "Vectorized array of intersecting Infrastructure IDs."
+      - name: "water_ids"
+        type: "VARCHAR[]"
+        description: "Vectorized array of intersecting Water IDs."
       - name: "land_use_ids"
         type: "VARCHAR[]"
         description: "Vectorized array of intersecting Land Use IDs."
