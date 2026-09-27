@@ -1,0 +1,46 @@
+<!-- docs/v0.36/templates/pipeline.html.j2 -->
+<!-- VERSION ID: DOC36 -->
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ document.title }} {{ document.version }}</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <style>
+        body { padding-top: 2rem; padding-bottom: 3rem; font-size: 1.05rem; }
+        .step-card { background-color: var(--pico-form-element-disabled-background-color); border: 1px solid var(--pico-form-element-border-color); border-radius: 8px; padding: 1.5rem 2rem; margin-bottom: 2rem; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1); }
+        h2.step-title { color: var(--pico-primary); border-bottom: 2px solid var(--pico-primary-background); padding-bottom: 0.5rem; margin-bottom: 1.5rem; font-size: 1.5rem; }
+        ul.level-1 { list-style-type: none; padding-left: 0; }
+        ul.level-1>li { margin-bottom: 1.5rem; font-weight: 600; color: var(--pico-h1-color); }
+        ul.level-2 { list-style-type: none; padding-left: 1.2rem; margin-top: 0.5rem; border-left: 2px solid var(--pico-muted-border-color); }
+        ul.level-2>li { margin-bottom: 0.5rem; font-weight: normal; color: var(--pico-color); font-size: 0.95em; }
+        .num-badge { background-color: var(--pico-primary-background); color: var(--pico-primary-inverse); padding: 0.1rem 0.5rem; border-radius: 4px; font-family: monospace; font-size: 0.9em; margin-right: 0.5rem; }
+        .sub-badge { color: var(--pico-muted-color); font-family: monospace; font-size: 0.9em; margin-right: 0.5rem; }
+        .version-badge { background-color: var(--pico-primary); color: var(--pico-primary-inverse); padding: 0.2rem 0.6rem; border-radius: 8px; font-size: 0.5em; vertical-align: middle; margin-left: 0.5rem; }
+    </style>
+</head>
+<body class="container">
+    <hgroup>
+        <h1>{{ document.title }} <span class="version-badge">{{ document.version }}</span></h1>
+        <p>{{ document.description }}</p>
+    </hgroup>
+
+    {% for step in steps %}
+    <section class="step-card"{% if step.id == "pre_flight" %} style="border-left: 4px solid var(--pico-primary);"{% endif %}>
+        <h2 class="step-title">{{ step.title }}</h2>
+        <ul class="level-1">
+{%- for task in step.tasks %}
+            <li><span class="num-badge">{{ task.id }}.</span> {{ task.name }}.
+                <ul class="level-2">
+{%- for idx in range(task.details|length) %}
+                    <li><span class="sub-badge">{{ task.id }}.{{ idx + 1 }}</span> {{ task.details[idx] }}</li>
+{%- endfor %}
+                </ul>
+            </li>
+{%- endfor %}
+        </ul>
+    </section>
+    {% endfor %}
+</body>
+</html>

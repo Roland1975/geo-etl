@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_27_fail_fast.py
-# VERSION ID: TGA38
+# VERSION ID: TST38
 import duckdb
 import pytest
 import requests
@@ -15,12 +15,14 @@ def test_GLOBAL_ARC_27_fail_fast_routing(mock_post: MagicMock, memory_db: duckdb
     Validates that network interruptions are explicitly bubbled up.
     """
     mock_post.side_effect = requests.exceptions.ConnectionError("API Down")
-    memory_db.execute("CREATE TEMP TABLE mock_rout AS SELECT '1' AS id, 't' as theme, 't' as type, [613046197090779135]::BIGINT[] as h3_res8, ST_Multi(ST_GeomFromText('POINT(148 169)')) AS geometry")
+    # v0.38: Origin must be a LineString (road network)
+    memory_db.execute("CREATE TEMP TABLE mock_rout AS SELECT '1' AS id, 'transportation' as theme, 'segment' as type, [613046197090779135]::BIGINT[] as h3_res8, ST_Multi(ST_GeomFromText('LINESTRING(148000 169000, 148050 169050)')) AS geometry")
     
     processor = Step4ValhallaProcessor(memory_db, api_url="http://mock")
     
     with pytest.raises(duckdb.InvalidInputException, match=r"API Down"):
-        processor.process_isochrones("mock_rout", "out_fail", "auto", [5])
+        # v0.38 signature: source, target, costing, contour(int), target_res(int)
+        processor.process_isochrones("mock_rout", "out_fail", "auto", 5, 8)
 
 @patch("core.qgis_workspaces.QGISWorkspaceGenerator._generate_h3_grid")
 def test_GLOBAL_ARC_27_fail_fast_qgis_generator(mock_grid: MagicMock, memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
@@ -34,19 +36,19 @@ def test_GLOBAL_ARC_27_fail_fast_qgis_generator(mock_grid: MagicMock, memory_db:
     pq_audit = tmp_path / "bad_schema.parquet"
     memory_db.execute(f"COPY (SELECT 1 AS id) TO '{pq_audit.as_posix()}' (FORMAT PARQUET)")
     
-    # 2. Fragmentation Generator (needs *_clipped.parquet to pass the glob filter)
-    pq_frag = tmp_path / "bad_schema_clipped.parquet"
-    memory_db.execute(f"COPY (SELECT 1 AS id) TO '{pq_frag.as_posix()}' (FORMAT PARQUET)")
+    # 2. Feature Store Generator (needs feature_store_*.parquet to pass the glob filter)
+    pq_fs = tmp_path / "feature_store_bad_schema.parquet"
+    memory_db.execute(f"COPY (SELECT 1 AS id) TO '{pq_fs.as_posix()}' (FORMAT PARQUET)")
     
-    # 3. Routing Generator (needs isochrones_*.parquet to pass the glob filter)
-    pq_rout = tmp_path / "isochrones_bad_schema.parquet"
-    memory_db.execute(f"COPY (SELECT 1 AS id) TO '{pq_rout.as_posix()}' (FORMAT PARQUET)")
+    # 3. Matrix Generator (needs isochrones_*.parquet to pass the glob filter)
+    pq_mat = tmp_path / "isochrones_bad_schema.parquet"
+    memory_db.execute(f"COPY (SELECT 1 AS id) TO '{pq_mat.as_posix()}' (FORMAT PARQUET)")
     
     with pytest.raises(duckdb.BinderException):
         generator.generate_audit_workspaces(tmp_path, "step_1")
         
     with pytest.raises(duckdb.BinderException):
-        generator.generate_fragmentation_workspaces(tmp_path)
+        generator.generate_feature_store_workspaces(tmp_path, "step_3")
         
     with pytest.raises(duckdb.BinderException):
-        generator.generate_routing_workspaces(tmp_path)
+        generator.generate_matrix_workspaces(tmp_path)

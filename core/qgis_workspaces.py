@@ -1,5 +1,5 @@
 # core/qgis_workspaces.py
-# VERSION ID: QGW37
+# VERSION ID: QGW38
 import duckdb
 import os
 import xml.etree.ElementTree as ET
@@ -17,9 +17,8 @@ class QGISWorkspaceGenerator:
     """
     [UI-QGIS-01] Distributed QGIS Workspace generation engine.
     [UI-QGIS-07] Parametric Audit Tree generation (Spatial, Schema, Semantic).
-    [UI-QGIS-08] Greedy Set Cover optimization (Details, Overview).
-    [UI-QGIS-10] Fragmentation Audit (Step 3).
-    [UI-QGIS-11] Routing Audit (Step 4).
+    [UI-QGIS-10] Feature Store Audit via Deterministic Sampling.
+    [UI-QGIS-11] Coverage Matrix Audit Overlap styling.
     """
     
     def __init__(self, conn: duckdb.DuckDBPyConnection, step4_dir: Path, toi_name: str, costing_models: List[str], contours: List[int], h3_resolution: int):
@@ -30,8 +29,9 @@ class QGISWorkspaceGenerator:
         self.contours = contours
         self.h3_resolution = h3_resolution
         self.current_out_dir: Optional[Path] = None
+        self._register_qgis_udf()
 
-    def _generate_h3_grid(self, h3_cells: List[int], out_parquet: Path) -> None:
+    def _register_qgis_udf(self) -> None:
         def _h3_cell_to_boundary_wkt_udf_qgis(h3_index_int: Optional[int]) -> Optional[str]:
             if h3_index_int is None: return None
             try:
@@ -48,8 +48,9 @@ class QGISWorkspaceGenerator:
         try:
             self.conn.create_function("h3_cell_to_boundary_wkt_udf_qgis", _h3_cell_to_boundary_wkt_udf_qgis, [int], str, null_handling="special") # type: ignore
         except duckdb.NotImplementedException:
-            pass # [GLOBAL-ARC-29] Safe idempotence. Function is already registered.
+            pass # [GLOBAL-ARC-29] Safe idempotence.
 
+    def _generate_h3_grid(self, h3_cells: List[int], out_parquet: Path) -> None:
         cells_str = ", ".join(map(str, h3_cells))
         query = f"""
             CREATE TEMP TABLE tmp_h3_grid AS 
@@ -95,7 +96,6 @@ class QGISWorkspaceGenerator:
                 file_h3_map[pq.name] = sorted(list(pq_h3))
                 file_disc_h3_map[pq.name] = pq_disc
             except duckdb.Error as e:
-                # [GLOBAL-ARC-27] Strict Exception Bubbling
                 logger.error(f"[GLOBAL-ARC-27] Failed to query {pq.name} for QGIS audit: {e}")
                 raise e
 
@@ -208,141 +208,100 @@ class QGISWorkspaceGenerator:
 
         return files_generated
 
-    def generate_fragmentation_workspaces(self, step3_dir: Path, step_id: str = "step_3") -> int:
-        """[UI-QGIS-10] Fragmentation Audit generation (Set Cover)."""
-        parquet_files = list(step3_dir.glob("*_clipped.parquet"))
+    def generate_feature_store_workspaces(self, step3_dir: Path, step_id: str = "step_3") -> int:
+        """
+        [UI-QGIS-10] Feature Store Visual Audit.
+        Utilizes simple deterministic random sampling to prevent QGIS crash.
+        """
+        parquet_files = list(step3_dir.glob("feature_store_*.parquet"))
         if not parquet_files: return 0
-        
-        all_h3_cells: Set[int] = set()
-        file_h3_map: Dict[str, List[int]] = {}
-        
-        for pq in parquet_files:
-            try:
-                rows = self.conn.execute(f"SELECT DISTINCT h3_index FROM read_parquet('{pq.as_posix()}') WHERE h3_index IS NOT NULL").fetchall()
-                pq_h3 = [r[0] for r in rows]
-                file_h3_map[pq.name] = pq_h3
-                all_h3_cells.update(pq_h3)
-            except duckdb.Error as e:
-                # [GLOBAL-ARC-27] Strict Exception Bubbling
-                logger.error(f"[GLOBAL-ARC-27] Failed to query {pq.name} for Fragmentation Audit: {e}")
-                raise e
-                
-        if not all_h3_cells: return 0
         
         workspaces_dir = step3_dir / "workspaces"
         workspaces_dir.mkdir(parents=True, exist_ok=True)
+        self.current_out_dir = workspaces_dir
         
-        grid_parquet = workspaces_dir / f"h3_grid_fragmentation.parquet"
-        self._generate_h3_grid(list(all_h3_cells), grid_parquet)
+        sampled_pq = workspaces_dir / "audit_feature_store_sample50.parquet"
         
-        modes = [
-            ("details", sorted(list(all_h3_cells)), 2),
-            ("overview", H3Optimizer.compute_cover_centers(all_h3_cells, 2), 2)
-        ]
+        self.conn.execute(f"""
+            CREATE TEMP TABLE tmp_fs_sample AS 
+            SELECT * FROM read_parquet('{parquet_files[0].as_posix()}') 
+            USING SAMPLE 50
+        """)
         
-        files_generated = 0
-        for mode, center_list, ring_size in modes:
-            mode_dir = workspaces_dir / mode / "axis_fragmentation"
-            mode_dir.mkdir(parents=True, exist_ok=True)
-            self.current_out_dir = mode_dir
-            
-            for center_cell in center_list:
-                hex_str = hex(center_cell)[2:]
-                import h3
-                ring_hexes = h3.grid_disk(hex_str, ring_size) if hasattr(h3, 'grid_disk') else h3.k_ring(hex_str, ring_size)
-                active_cells = sorted([int(h, 16) for h in ring_hexes if int(h, 16) in all_h3_cells])
-                if not active_cells: continue
-                
-                grid_filter = "h3_index IN (" + ",".join(f"'{c}'" for c in active_cells) + ")"
-                
-                q, p, r = QGISBuilder.create_minimal_qgis_tree()
-                grp = ET.SubElement(r, 'layer-tree-group', name=f"Fragmentation View (Center: {center_cell} - Ring {ring_size})", expanded="0", checked="Qt::Unchecked")
-                
-                QGISBuilder.add_layer(p, grp, "H3 K-Ring 2 Grid", grid_parquet, grid_filter, self.current_out_dir, self.h3_resolution, "Polygon", "grid")
-                
-                for pq in parquet_files:
-                    valid_cells = [c for c in active_cells if c in file_h3_map.get(pq.name, [])]
-                    if not valid_cells: continue
-                    pg = ET.SubElement(grp, 'layer-tree-group', name=pq.stem, expanded="0", checked="Qt::Unchecked")
-                    for h3_val in valid_cells:
-                        hg = ET.SubElement(pg, 'layer-tree-group', name=f"frag_{h3_val}", expanded="0", checked="Qt::Unchecked")
-                        QGISBuilder.add_layer(p, hg, pq.stem, pq, f"\"h3_index_str\" = '{h3_val}'", self.current_out_dir, self.h3_resolution, "Polygon", "feature", label_field="h3_index_str")
-                        
-                QGISBuilder.add_osm_layer(p, r)
-                ET.ElementTree(q).write(str(mode_dir / f"fragmentation_{center_cell}.qgs"), encoding="utf-8", xml_declaration=True)
-                files_generated += 1
-                
-        return files_generated
+        self.conn.execute(f"""
+            CREATE TABLE audit_fs AS 
+            SELECT 
+                h3_index, h3_index_str, 
+                len(places_ids) AS count_places,
+                len(buildings_ids) AS count_buildings,
+                ST_Transform(ST_GeomFromText(h3_cell_to_boundary_wkt_udf_qgis(h3_index)), 'OGC:CRS84', 'EPSG:3812') AS geometry
+            FROM tmp_fs_sample
+        """)
+        self.conn.execute(f"COPY audit_fs TO '{sampled_pq.as_posix()}' (FORMAT PARQUET)")
+        
+        q, p, r = QGISBuilder.create_minimal_qgis_tree()
+        grp = ET.SubElement(r, 'layer-tree-group', name="Feature Store Audit (Sample 50)", expanded="1", checked="Qt::Checked")
+        
+        QGISBuilder.add_layer(p, grp, "Node Schema Mapping", sampled_pq, "", self.current_out_dir, self.h3_resolution, "Polygon", "feature", label_field="h3_index_str")
+        QGISBuilder.add_osm_layer(p, r)
+        
+        ET.ElementTree(q).write(str(workspaces_dir / "feature_store_audit.qgs"), encoding="utf-8", xml_declaration=True)
+        
+        self.conn.execute("DROP TABLE audit_fs")
+        self.conn.execute("DROP TABLE tmp_fs_sample")
+        return 1
 
-    def generate_routing_workspaces(self, step4_dir: Path) -> int:
-        """[UI-QGIS-11] Routing Audit generation (Set Cover utilizing Macro Cells)."""
+    def generate_matrix_workspaces(self, step4_dir: Path) -> int:
+        """
+        [UI-QGIS-11] Coverage Matrix Visual Audit.
+        Applies robust positional unnesting CTE to extract Overlap 0 (Core) and 1 (Fringe) cleanly.
+        """
         parquet_files = list(step4_dir.glob("isochrones_*.parquet"))
         if not parquet_files: return 0
         
-        all_macro_cells: Set[int] = set()
-        file_macro_map: Dict[str, List[int]] = {}
-        
-        for pq in parquet_files:
-            try:
-                rows = self.conn.execute(f"SELECT DISTINCT h3_macro FROM read_parquet('{pq.as_posix()}') WHERE h3_macro IS NOT NULL").fetchall()
-                pq_macro = [r[0] for r in rows]
-                file_macro_map[pq.name] = pq_macro
-                all_macro_cells.update(pq_macro)
-            except duckdb.Error as e:
-                # [GLOBAL-ARC-27] Strict Exception Bubbling
-                logger.error(f"[GLOBAL-ARC-27] Failed to query {pq.name} for Routing Audit: {e}")
-                raise e
-                
-        if not all_macro_cells: return 0
-        
         workspaces_dir = step4_dir / "workspaces"
         workspaces_dir.mkdir(parents=True, exist_ok=True)
+        self.current_out_dir = workspaces_dir
         
-        grid_parquet = workspaces_dir / f"h3_grid_routing.parquet"
-        self._generate_h3_grid(list(all_macro_cells), grid_parquet)
+        union_paths = ", ".join([f"'{pq.as_posix()}'" for pq in parquet_files])
+        sampled_pq = workspaces_dir / "audit_matrix_sample50.parquet"
         
-        modes = [
-            ("details", sorted(list(all_macro_cells)), 1),
-            ("overview", H3Optimizer.compute_cover_centers(all_macro_cells, 1), 1)
-        ]
+        self.conn.execute(f"""
+            CREATE TEMP TABLE tmp_matrix_sample AS 
+            SELECT origin_h3, costing, contour, coverage_res8 
+            FROM read_parquet([{union_paths}]) 
+            USING SAMPLE 50
+        """)
         
-        files_generated = 0
-        for mode, center_list, ring_size in modes:
-            mode_dir = workspaces_dir / mode / "axis_routing"
-            mode_dir.mkdir(parents=True, exist_ok=True)
-            self.current_out_dir = mode_dir
-            
-            for center_cell in center_list:
-                hex_str = hex(center_cell)[2:]
-                import h3
-                ring_hexes = h3.grid_disk(hex_str, ring_size) if hasattr(h3, 'grid_disk') else h3.k_ring(hex_str, ring_size)
-                active_cells = sorted([int(h, 16) for h in ring_hexes if int(h, 16) in all_macro_cells])
-                if not active_cells: continue
-                
-                grid_filter = "h3_index IN (" + ",".join(f"'{c}'" for c in active_cells) + ")"
-                
-                q, p, r = QGISBuilder.create_minimal_qgis_tree()
-                grp = ET.SubElement(r, 'layer-tree-group', name=f"Routing View (Macro Center: {center_cell} - Ring {ring_size})", expanded="0", checked="Qt::Unchecked")
-                
-                QGISBuilder.add_layer(p, grp, "H3 K-Ring Grid", grid_parquet, grid_filter, self.current_out_dir, self.h3_resolution, "Polygon", "grid")
-                
-                for active_macro in active_cells:
-                    macro_grp = ET.SubElement(grp, 'layer-tree-group', name=f"Macro {active_macro}", expanded="0", checked="Qt::Unchecked")
-                    
-                    for mode_name in self.costing_models:
-                        mode_grp = ET.SubElement(macro_grp, 'layer-tree-group', name=mode_name.capitalize(), expanded="0", checked="Qt::Unchecked")
-                        for contour in self.contours:
-                            contour_grp = ET.SubElement(mode_grp, 'layer-tree-group', name=f"{contour} min", expanded="0", checked="Qt::Unchecked")
-                            
-                            for pq in parquet_files:
-                                if active_macro not in file_macro_map.get(pq.name, []): continue
-                                if f"_{mode_name}_" not in pq.name: continue
-                                
-                                subset_str = f"\"h3_macro_str\" = '{active_macro}' AND \"contour\" = {contour}"
-                                QGISBuilder.add_layer(p, contour_grp, f"Isochrones {contour}m", pq, subset_str, self.current_out_dir, self.h3_resolution, "Polygon", mode_name, label_field="id")
-                                
-                QGISBuilder.add_osm_layer(p, r)
-                ET.ElementTree(q).write(str(mode_dir / f"routing_{center_cell}.qgs"), encoding="utf-8", xml_declaration=True)
-                files_generated += 1
-                
-        return files_generated
+        # FIX: Positional Unnesting in DuckDB (Valid Syntax)
+        self.conn.execute(f"""
+            CREATE TABLE audit_matrix AS 
+            WITH unnested_matrix AS (
+                SELECT 
+                    origin_h3, costing, contour,
+                    unnest(coverage_res8.cells) AS cell,
+                    unnest(coverage_res8.overlap) AS overlap
+                FROM tmp_matrix_sample
+            )
+            SELECT 
+                origin_h3, CAST(origin_h3 AS VARCHAR) AS origin_h3_str, costing, contour,
+                cell AS h3_index, CAST(cell AS VARCHAR) AS h3_index_str, overlap,
+                ST_Transform(ST_GeomFromText(h3_cell_to_boundary_wkt_udf_qgis(cell)), 'OGC:CRS84', 'EPSG:3812') AS geometry
+            FROM unnested_matrix
+            WHERE cell IS NOT NULL
+        """)
+        self.conn.execute(f"COPY audit_matrix TO '{sampled_pq.as_posix()}' (FORMAT PARQUET)")
+        
+        q, p, r = QGISBuilder.create_minimal_qgis_tree()
+        grp = ET.SubElement(r, 'layer-tree-group', name="Coverage Matrix Audit (Sample 50 Origins)", expanded="1", checked="Qt::Checked")
+        
+        QGISBuilder.add_layer(p, grp, "Coverage Core (Overlap 0)", sampled_pq, "\"overlap\" = 0", self.current_out_dir, self.h3_resolution, "Polygon", "feature", label_field="origin_h3_str")
+        QGISBuilder.add_layer(p, grp, "Coverage Fringe (Overlap 1)", sampled_pq, "\"overlap\" = 1", self.current_out_dir, self.h3_resolution, "Polygon", "grid")
+        
+        QGISBuilder.add_osm_layer(p, r)
+        
+        ET.ElementTree(q).write(str(workspaces_dir / "coverage_matrix_audit.qgs"), encoding="utf-8", xml_declaration=True)
+        
+        self.conn.execute("DROP TABLE audit_matrix")
+        self.conn.execute("DROP TABLE tmp_matrix_sample")
+        return 1

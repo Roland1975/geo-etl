@@ -1,12 +1,11 @@
 # tests/test_GLOBAL_ARC_10_geometry.py
-# VERSION ID: TGA10
+# VERSION ID: TGA38
 import pytest
 import duckdb
 from typing import Type, Any, Dict, Generator
 
 from core.logic_step_1 import Step1Processor
 from core.logic_step_2 import Step2Processor
-from core.logic_step_3 import Step3Processor
 from core.logic_step_4 import Step4ValhallaProcessor
 
 @pytest.fixture
@@ -30,10 +29,11 @@ def create_mock_mixed_geom_table(conn: duckdb.DuckDBPyConnection, table_name: st
     return table_name
 
 # [GLOBAL-ARC-10] Matrix Injection: Mutualizing processors that must comply with the Geometric Contract.
+# Note: Step3Processor is strictly excluded in v0.38 as the Feature Store (Node Schema)
+# handles ID arrays and no longer interacts with physical geometries.
 PROCESSOR_MATRIX = [
     (Step1Processor, {"toi_bbox": [0.0, 0.0, 0.0, 0.0], "h3_resolutions": [8], "segmentize_step_m": 5.0}),
     (Step2Processor, {}),
-    (Step3Processor, {}),
     (Step4ValhallaProcessor, {"api_url": "http://mock-valhalla", "smoothing_profiles": {}})
 ]
 

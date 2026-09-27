@@ -1,5 +1,5 @@
 # core/logic_step_2.py
-# VERSION ID: LGC21
+# VERSION ID: LGC38
 import duckdb
 import logging
 from typing import List, Optional
@@ -97,11 +97,13 @@ class Step2Processor:
         
         try:
             self.conn.execute(f"SELECT misc['confidence'] FROM {source_expression} LIMIT 1")
+            # [REG-PLC-QUAL-01] Confidence Filter
             where_clauses.append(f"try_cast(misc['confidence'] AS FLOAT) >= {confidence_threshold}")
         except duckdb.BinderException:
             pass
 
         if theme == "buildings" and feature_type == "building":
+            # [REG-FLT-GEO-01] Geometric Pruning
             where_clauses.append("ST_Area(geometry) >= 20.0")
 
         full_where = " AND ".join(where_clauses)

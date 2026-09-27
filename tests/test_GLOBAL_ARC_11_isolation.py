@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_11_isolation.py
-# VERSION ID: TST36
+# VERSION ID: TST38
 import pytest
 import concurrent.futures
 from typing import Any
@@ -14,8 +14,9 @@ def worker_step1(config: Any, task_id: str) -> int:
     conn = get_duckdb_connection(config, f"ctx_1_{task_id}")
     try:
         table = f"in_1_{task_id}"
-        conn.execute(f"CREATE TABLE {table} AS SELECT 'id1' as id, ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))') as geometry, 't' as theme, 't' as type, 1 as version, {{'__empty': true}} as misc, {{'xmin': -1, 'ymin': -1, 'xmax': 2, 'ymax': 2}} as bbox")
-        proc = Step1Processor(conn, [-1, -1, 2, 2], [10], 5.0)
+        # Valid WGS84 and BBOX for Uccle, Brussels to prevent H3 Polyfill explosion and PROJ errors
+        conn.execute(f"CREATE TABLE {table} AS SELECT 'id1' as id, ST_GeomFromText('POLYGON((4.3 50.8, 4.3 50.801, 4.301 50.801, 4.301 50.8, 4.3 50.8))') as geometry, 't' as theme, 't' as type, 1 as version, {{'__empty': true}} as misc, {{'xmin': 4.3, 'ymin': 50.8, 'xmax': 4.31, 'ymax': 50.81}} as bbox")
+        proc = Step1Processor(conn, [4.3, 50.8, 4.31, 50.81], [10], 5.0)
         proc.process_feature(table, f"out_1_{task_id}", "t", "t")
         res = conn.execute(f"SELECT COUNT(*) FROM out_1_{task_id}").fetchone()
         return res[0] if res else 0
@@ -26,7 +27,8 @@ def worker_step2(config: Any, task_id: str) -> int:
     conn = get_duckdb_connection(config, f"ctx_2_{task_id}")
     try:
         table = f"in_2_{task_id}"
-        conn.execute(f"CREATE TABLE {table} AS SELECT 'id1' as id, ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))') as geometry, 't' as theme, 't' as type, 1 as version, {{'class': 'test', 'confidence': 0.9}} as misc")
+        # Valid EPSG:3812
+        conn.execute(f"CREATE TABLE {table} AS SELECT 'id1' as id, ST_GeomFromText('POLYGON((649000 665000, 649000 665010, 649010 665010, 649010 665000, 649000 665000))') as geometry, 't' as theme, 't' as type, 1 as version, {{'class': 'test', 'confidence': 0.9}} as misc")
         proc = Step2Processor(conn)
         proc.process_feature(table, f"out_2_{task_id}", "t", "t", ["test"], 0.8)
         res = conn.execute(f"SELECT COUNT(*) FROM out_2_{task_id}").fetchone()
@@ -38,9 +40,10 @@ def worker_step4(config: Any, task_id: str) -> int:
     conn = get_duckdb_connection(config, f"ctx_4_{task_id}")
     try:
         table = f"mock_places_isolation_{task_id}"
-        conn.execute(f"CREATE TABLE {table} AS SELECT 'id1' as id, 't' as theme, 't' as type, [613046197090779135]::BIGINT[] as h3_res8, ST_GeomFromText('POINT(649328 665262)') as geometry")
+        # Valid EPSG:3812
+        conn.execute(f"CREATE TABLE {table} AS SELECT 'id1' as id, 't' as theme, 't' as type, [613046197090779135]::BIGINT[] as h3_res8, ST_GeomFromText('LINESTRING(649000 665000, 649050 665050)') as geometry")
         proc = Step4ValhallaProcessor(conn, "http://mock:80", {})
-        proc.process_isochrones(table, f"out_4_{task_id}", "auto", [5])
+        proc.process_isochrones(table, f"out_4_{task_id}", "auto", 5, 8)
         res = conn.execute(f"SELECT COUNT(*) FROM out_4_{task_id}").fetchone()
         return res[0] if res else 0
     finally:
@@ -51,14 +54,10 @@ PROCESSOR_WORKERS = [worker_step1, worker_step2, worker_step4]
 @pytest.mark.parametrize("worker_func", PROCESSOR_WORKERS)
 @patch('requests.Session.post')
 def test_GLOBAL_ARC_11_multithread_isolation(mock_post: MagicMock, worker_func: Any) -> None:
-    """
-    [GLOBAL-ARC-11] Isolation Multithread.
-    Mocks the Valhalla HTTP request to prevent [GLOBAL-ARC-27] strict bubbling 
-    from crashing the test on 'mock:80' NameResolutionError.
-    """
     mock_resp = MagicMock()
+    # Valid Brussels coordinates
     mock_resp.json.return_value = {
-        "features": [{"geometry": {"type": "Polygon", "coordinates": [[[4.3, 50.8], [4.3, 50.9], [4.4, 50.9], [4.4, 50.8], [4.3, 50.8]]]}}]
+        "features": [{"geometry": {"type": "Polygon", "coordinates": [[[4.34, 50.8], [4.35, 50.8], [4.35, 50.81], [4.34, 50.81], [4.34, 50.8]]]}}]
     }
     mock_resp.raise_for_status.return_value = None
     mock_post.return_value = mock_resp
@@ -69,4 +68,4 @@ def test_GLOBAL_ARC_11_multithread_isolation(mock_post: MagicMock, worker_func: 
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
         futures = [executor.submit(worker_func, config, t) for t in tasks]
         for future in concurrent.futures.as_completed(futures):
-            assert future.result() >= 0, "[GLOBAL-ARC-11] Isolation Violation."
+            assert future.result() >= 0

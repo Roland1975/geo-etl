@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: PQC35
+# VERSION ID: PQC38
 import duckdb
 import logging
 from typing import List, Dict
@@ -33,34 +33,36 @@ class ParquetContractValidator:
         return contract
 
     @staticmethod
-    def get_clipped_schema_contract() -> Dict[str, str]:
+    def get_node_schema_contract() -> Dict[str, str]:
         """
-        [REG-H3-SCH-02] 1-N Spatial Fragmentation Contract.
+        [REG-H3-SCH-02] 1-1 Spatial Feature Store (Node Schema) Contract.
+        Horizontalizes entities via vector arrays per spatial cell, replacing legacy 1-N clipping.
         """
         return {
             'h3_index': 'BIGINT',
             'h3_index_str': 'VARCHAR',
-            'id': 'VARCHAR',
-            'theme': 'VARCHAR',
-            'type': 'VARCHAR',
-            'clipped_geom': 'GEOMETRY'
+            'places_ids': 'VARCHAR[]',
+            'buildings_ids': 'VARCHAR[]',
+            'transportation_segment_ids': 'VARCHAR[]',
+            'land_use_ids': 'VARCHAR[]'
         }
 
     @staticmethod
-    def get_routing_schema_contract() -> Dict[str, str]:
+    def get_coverage_schema_contract(resolutions: List[int]) -> Dict[str, str]:
         """
-        [REG-H3-SCH-03] Isochrone Routing Contract.
+        [REG-H3-SCH-03] Isochrone Coverage Matrix Contract.
+        Integrates Broad/Narrow phase overlapping states [REG-H3-OVL-01].
         """
-        return {
-            'id': 'VARCHAR',
-            'theme': 'VARCHAR',
-            'type': 'VARCHAR',
+        contract = {
+            'origin_h3': 'BIGINT',
             'costing': 'VARCHAR',
             'contour': 'INTEGER',
-            'h3_macro': 'BIGINT',
-            'h3_macro_str': 'VARCHAR',
             'isochrone_geom': 'GEOMETRY'
         }
+        for res in resolutions:
+            contract[f'coverage_res{res}'] = 'STRUCT'
+            
+        return contract
 
     @classmethod
     def validate_file(cls, conn: duckdb.DuckDBPyConnection, file_path: Path, expected_contract: Dict[str, str], require_misc: bool = True) -> bool:
@@ -81,16 +83,24 @@ class ParquetContractValidator:
                     
                 actual_type = actual_columns[col_name]
                 
-                # DuckDB array typing and Geometry CRS representation check
+                # DuckDB array typing, Struct and Geometry CRS representation check
                 if expected_type == 'BIGINT[]' and not actual_type.startswith('BIGINT['):
                      msg = f"[REG-H3-SCH-X] Type mismatch for '{col_name}'. Expected array of BIGINT, got {actual_type}"
+                     logger.error(msg)
+                     raise TypeError(msg)
+                elif expected_type == 'VARCHAR[]' and not actual_type.startswith('VARCHAR['):
+                     msg = f"[REG-H3-SCH-X] Type mismatch for '{col_name}'. Expected array of VARCHAR, got {actual_type}"
                      logger.error(msg)
                      raise TypeError(msg)
                 elif expected_type == 'GEOMETRY' and not actual_type.startswith('GEOMETRY'):
                      msg = f"[REG-H3-SCH-X] Type mismatch for '{col_name}'. Expected GEOMETRY, got {actual_type}"
                      logger.error(msg)
                      raise TypeError(msg)
-                elif expected_type not in ['BIGINT[]', 'GEOMETRY'] and actual_type != expected_type:
+                elif expected_type == 'STRUCT' and not actual_type.startswith('STRUCT'):
+                     msg = f"[REG-H3-SCH-X] Type mismatch for '{col_name}'. Expected STRUCT, got {actual_type}"
+                     logger.error(msg)
+                     raise TypeError(msg)
+                elif expected_type not in ['BIGINT[]', 'VARCHAR[]', 'GEOMETRY', 'STRUCT'] and actual_type != expected_type:
                     msg = f"[REG-H3-SCH-X] Type mismatch for '{col_name}'. Expected {expected_type}, got {actual_type}"
                     logger.error(msg)
                     raise TypeError(msg)

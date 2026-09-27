@@ -1,5 +1,5 @@
 # core/logic_step_4.py
-# VERSION ID: LGC35
+# VERSION ID: LGC38
 import duckdb
 import requests
 import json
@@ -8,11 +8,19 @@ import psutil
 import threading
 import pyarrow as pa
 import concurrent.futures
+import h3
 from typing import List, Dict, Any, Optional
+
+from core.udfs_spatial import _segmentize_udf, _dump_points_udf, _h3_latlng_to_cell_udf
 
 logger = logging.getLogger(__name__)
 
 class Step4ValhallaProcessor:
+    """
+    [GLOBAL-ARC-12] Dynamic Feature Processing engine for Network-Centric Isochrones.
+    Calculates dynamic origins using adaptative H3 resolution, and outputs a 
+    Coverage Matrix [REG-H3-OVL-01] utilizing Broad/Narrow phase evaluation.
+    """
     def __init__(self, conn: duckdb.DuckDBPyConnection, api_url: str = "http://localhost:8002", smoothing_profiles: Optional[Dict[str, Any]] = None):
         self.conn = conn
         self.api_url = api_url
@@ -27,7 +35,7 @@ class Step4ValhallaProcessor:
         
         self._register_udfs()
 
-    def _update_progress(self, costing: str, batch_size: int = 1) -> None:
+    def _update_progress(self, costing: str, contour: int, batch_size: int = 1) -> None:
         with self.lock:
             self.processed_calls += batch_size
             current_mem = psutil.Process().memory_info().rss / (1024 * 1024)
@@ -39,9 +47,112 @@ class Step4ValhallaProcessor:
                 interval = max(1, self.total_calls // 10)
                 if self.processed_calls % interval == 0 or self.processed_calls >= self.total_calls:
                     pct = min((self.processed_calls / self.total_calls) * 100, 100)
-                    logger.info(f"   ⏳ [{costing.upper()}] Routing Progress: {self.processed_calls}/{self.total_calls} ({pct:.0f}%) | RAM: {current_mem:.1f} MB")
+                    logger.info(f"   ⏳ [{costing.upper()} - {contour}m] Routing Progress: {self.processed_calls}/{self.total_calls} ({pct:.0f}%) | RAM: {current_mem:.1f} MB")
 
     def _register_udfs(self) -> None:
+        # Register core spatial densification UDFs
+        self.conn.create_function("ST_Segmentize_UDF", _segmentize_udf, [bytes, float], bytes, null_handling="special") # type: ignore
+        self.conn.create_function("ST_DumpPoints_UDF", _dump_points_udf, [bytes], 'BLOB[]', null_handling="special") # type: ignore
+        self.conn.create_function("h3_latlng_to_cell_udf", _h3_latlng_to_cell_udf, [float, float, int], int, null_handling="special") # type: ignore
+
+        def _h3_center_lng_udf(h3_index: int) -> float:
+            h_str = hex(h3_index)[2:]
+            return h3.cell_to_latlng(h_str)[1] if hasattr(h3, 'cell_to_latlng') else h3.h3_to_geo(h_str)[1]
+            
+        def _h3_center_lat_udf(h3_index: int) -> float:
+            h_str = hex(h3_index)[2:]
+            return h3.cell_to_latlng(h_str)[0] if hasattr(h3, 'cell_to_latlng') else h3.h3_to_geo(h_str)[0]
+            
+        self.conn.create_function("h3_center_lng_udf", _h3_center_lng_udf, [int], float, null_handling="special") # type: ignore
+        self.conn.create_function("h3_center_lat_udf", _h3_center_lat_udf, [int], float, null_handling="special") # type: ignore
+
+        # [REG-H3-OVL-01] Broad/Narrow Phase Coverage Matrix Evaluator
+        def _h3_coverage_matrix_udf(geom_blob_wgs84: Optional[bytes], res: int) -> dict:
+            if geom_blob_wgs84 is None: return {'cells': [], 'overlap': []}
+            try:
+                import shapely.wkb
+                import shapely.geometry
+                import h3
+                
+                geom = shapely.wkb.loads(geom_blob_wgs84)
+                if geom.is_empty: return {'cells': [], 'overlap': []}
+                
+                polygons = geom.geoms if hasattr(geom, 'geoms') else [geom]
+                all_cells = []
+                all_overlaps = []
+                
+                def get_cell_geom(h: str) -> shapely.geometry.Polygon:
+                    if hasattr(h3, 'cell_to_boundary'): boundary = h3.cell_to_boundary(h)
+                    else: boundary = h3.h3_to_geo_boundary(h)
+                    coords = [(pt[1], pt[0]) for pt in boundary] # Convert (lat, lng) to (lng, lat)
+                    if coords[0] != coords[-1]: coords.append(coords[0])
+                    return shapely.geometry.Polygon(coords)
+
+                for poly in polygons:
+                    if poly.is_empty: continue
+                    
+                    # Broad Phase: Core Polyfill
+                    geo_dict = shapely.geometry.mapping(poly)
+                    if hasattr(h3, 'polygon_to_cells'):
+                        core_cells = h3.polygon_to_cells(h3.geo_to_h3shape(geo_dict), res)
+                    else:
+                        core_cells = h3.polyfill(geo_dict, res, geo_json_conformant=True)
+                        
+                    core_cells_set = set(core_cells)
+                    fringe_cells_set = set()
+                    
+                    # Empty Polyfill fallback for extremely thin polygons
+                    if not core_cells_set:
+                        centroid = poly.centroid
+                        if hasattr(h3, 'latlng_to_cell'):
+                            c_str = h3.latlng_to_cell(centroid.y, centroid.x, res)
+                        else:
+                            c_str = h3.geo_to_h3(centroid.y, centroid.x, res)
+                        if hasattr(h3, 'grid_disk'): ring = h3.grid_disk(c_str, 1)
+                        else: ring = h3.k_ring(c_str, 1)
+                        fringe_cells_set.update(ring)
+                    else:
+                        # Narrow Phase: K-Ring 1 Border computation
+                        for c in core_cells_set:
+                            if hasattr(h3, 'grid_disk'): ring = h3.grid_disk(c, 1)
+                            else: ring = h3.k_ring(c, 1)
+                            fringe_cells_set.update(ring)
+                            
+                    fringe_cells_set = fringe_cells_set - core_cells_set
+                    
+                    # Core Cells evaluation (Overlap 0 vs 1)
+                    for c in core_cells_set:
+                        cg = get_cell_geom(c)
+                        cg_area = cg.area
+                        if cg_area > 0 and (poly.intersection(cg).area / cg_area) >= 0.99:
+                            all_cells.append(int(c, 16))
+                            all_overlaps.append(0)
+                        else:
+                            all_cells.append(int(c, 16))
+                            all_overlaps.append(1)
+                            
+                    # Border/Fringe Cells evaluation (Strict Intersection)
+                    for c in fringe_cells_set:
+                        cg = get_cell_geom(c)
+                        if poly.intersects(cg):
+                            all_cells.append(int(c, 16))
+                            all_overlaps.append(1)
+                
+                return {'cells': all_cells, 'overlap': all_overlaps}
+            except Exception as e:
+                logger.error(f"[REG-H3-OVL-01] Error in coverage matrix UDF: {e}")
+                raise e
+
+        # Explicit struct casting for DuckDB nested dictionary output
+        self.conn.create_function(
+            "h3_coverage_matrix_udf", 
+            _h3_coverage_matrix_udf, 
+            [bytes, int], 
+            'STRUCT(cells BIGINT[], overlap TINYINT[])', 
+            null_handling="special"
+        ) # type: ignore
+
+        # Valhalla Vectorized PyArrow UDF [GLOBAL-ARC-20]
         def _valhalla_isochrone_arrow_udf(lon_col: pa.Array, lat_col: pa.Array, costing_col: pa.Array, contour_col: pa.Array) -> pa.Array:
             lons = lon_col.to_pylist()
             lats = lat_col.to_pylist()
@@ -53,7 +164,8 @@ class Step4ValhallaProcessor:
                 return pa.array([], type=pa.string())
             
             costing_val = costings[0] if costings else "unknown"
-            self._update_progress(costing_val, batch_size)
+            contour_val = contours[0] if contours else 0
+            self._update_progress(costing_val, contour_val, batch_size)
             
             with requests.Session() as session:
                 def fetch(idx: int) -> Optional[str]:
@@ -83,7 +195,7 @@ class Step4ValhallaProcessor:
                             if geom and "coordinates" in geom:
                                 return str(json.dumps(geom))
                         
-                        raise ValueError(f"[REG-VAL-02] Invalid Valhalla API response format for [{lat}, {lon}]. Missing valid geometry coordinates.")
+                        raise ValueError(f"[REG-VAL-02] Invalid API format for [{lat}, {lon}]. Missing coordinates.")
                         
                     except Exception as e:
                         logger.error(f"[REG-VAL-02] Valhalla API Failure for Origin [{lat}, {lon}]: {e}")
@@ -115,61 +227,75 @@ class Step4ValhallaProcessor:
         wkb_mapping = {1: 'POINT', 2: 'LINESTRING', 3: 'POLYGON', 4: 'MULTIPOINT', 5: 'MULTILINESTRING', 6: 'MULTIPOLYGON', 7: 'GEOMETRYCOLLECTION'}
         for row in rows:
             val = row[0]
-            if isinstance(val, int):
-                types.append(wkb_mapping.get(val % 1000, str(val)).upper())
-            elif val is not None:
-                types.append(str(val).upper().replace(' Z', '').replace(' M', ''))
+            if isinstance(val, int): types.append(wkb_mapping.get(val % 1000, str(val)).upper())
+            elif val is not None: types.append(str(val).upper().replace(' Z', '').replace(' M', ''))
                 
         types = list(set(types))
         if len(types) > 1 or (types and types[0] != expected_type.upper()):
             raise ValueError(f"[GLOBAL-ARC-10] Contract Violation in '{table_name}': Expected {expected_type.upper()}, found {types}.")
 
-    def process_isochrones(self, source_expression: str, output_table_name: str, costing: str, contours: List[int], macro_res: int = 8) -> None:
-        try:
-            res_poi = self.conn.execute(f"SELECT COUNT(*) FROM {source_expression}").fetchone()
-            poi_count = res_poi[0] if res_poi else 0
-            self.total_calls = poi_count * len(contours)
-            self.processed_calls = 0
-        except Exception:
-            self.total_calls = 0
-
+    def process_isochrones(self, source_expression: str, output_table_name: str, costing: str, contour: int, target_res: int) -> None:
+        """
+        [REG-H3-SCH-03] Generates Network-Centric Isochrones and Coverage Matrices.
+        """
         try:
             desc_info = self.conn.execute(f"DESCRIBE SELECT geometry FROM {source_expression}").fetchone()
             col_type = str(desc_info[1]).upper() if desc_info else "GEOMETRY"
         except duckdb.BinderException:
-            logger.warning(f"Table or Geometry missing in {source_expression}. Skipping Routing execution.")
-            self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT NULL AS id, NULL AS theme, NULL AS type, NULL AS costing, NULL::INTEGER AS contour, NULL::BIGINT AS h3_macro, NULL AS h3_macro_str, NULL::GEOMETRY AS isochrone_geom WHERE 1=0")
+            logger.warning(f"Table missing in {source_expression}. Skipping Routing execution.")
+            self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT NULL::BIGINT AS origin_h3, NULL AS costing, NULL::INTEGER AS contour, {{'cells': []::BIGINT[], 'overlap': []::TINYINT[]}} AS coverage_res8, {{'cells': []::BIGINT[], 'overlap': []::TINYINT[]}} AS coverage_res9, {{'cells': []::BIGINT[], 'overlap': []::TINYINT[]}} AS coverage_res10, NULL::GEOMETRY AS isochrone_geom WHERE 1=0")
             return
             
         geom_expr = "ST_GeomFromWKB(geometry)" if "BLOB" in col_type else "geometry"
-        contours_sql = "[" + ", ".join(map(str, contours)) + "]"
+        
+        self.conn.execute(f"""
+            CREATE TEMP TABLE tmp_valhalla_inputs_{output_table_name} AS
+            WITH segments AS (
+                SELECT {geom_expr} AS geom FROM {source_expression} 
+                WHERE ST_GeometryType({geom_expr}) IN ('LINESTRING', 'MULTILINESTRING')
+            ),
+            densified AS (
+                SELECT ST_GeomFromWKB(ST_Segmentize_UDF(ST_AsWKB(geom), 5.0)) AS geom FROM segments
+            ),
+            points AS (
+                SELECT ST_Transform(ST_GeomFromWKB(unnest(ST_DumpPoints_UDF(ST_AsWKB(geom)))), 'EPSG:3812', 'OGC:CRS84') AS pt_wgs84 
+                FROM densified
+            ),
+            origins AS (
+                SELECT DISTINCT h3_latlng_to_cell_udf(ST_Y(pt_wgs84), ST_X(pt_wgs84), {target_res}) AS origin_h3 
+                FROM points WHERE pt_wgs84 IS NOT NULL
+            )
+            SELECT origin_h3, h3_center_lng_udf(origin_h3) AS lon, h3_center_lat_udf(origin_h3) AS lat
+            FROM origins WHERE origin_h3 IS NOT NULL
+        """)
+
+        res_poi = self.conn.execute(f"SELECT COUNT(*) FROM tmp_valhalla_inputs_{output_table_name}").fetchone()
+        self.total_calls = res_poi[0] if res_poi else 0
+        self.processed_calls = 0
 
         sql_query = f"""
-        WITH source_points AS (
-            SELECT id, theme, type, 
-                   h3_res{macro_res}[1] AS h3_macro,
-                   CAST(h3_res{macro_res}[1] AS VARCHAR) AS h3_macro_str,
-                   ST_X(ST_Transform(ST_Centroid({geom_expr}), 'EPSG:3812', 'OGC:CRS84')) as lon,
-                   ST_Y(ST_Transform(ST_Centroid({geom_expr}), 'EPSG:3812', 'OGC:CRS84')) as lat
-            FROM {source_expression}
-            WHERE h3_res{macro_res} IS NOT NULL AND array_length(h3_res{macro_res}) > 0
+        WITH valhalla_api AS (
+            SELECT origin_h3, valhalla_isochrone_geojson_udf(lon, lat, '{costing}', {contour}) AS geojson_str
+            FROM tmp_valhalla_inputs_{output_table_name}
         ),
-        unnested_contours AS (
-            SELECT id, theme, type, h3_macro, h3_macro_str, lon, lat, unnest({contours_sql}) AS contour
-            FROM source_points
-        ),
-        valhalla_api AS (
-            SELECT id, theme, type, h3_macro, h3_macro_str, contour, valhalla_isochrone_geojson_udf(lon, lat, '{costing}', contour) AS geojson_str
-            FROM unnested_contours
+        geoms AS (
+            SELECT 
+                origin_h3, '{costing}' AS costing, {contour} AS contour,
+                ST_Multi(ST_MakeValid(ST_Transform(ST_GeomFromGeoJSON(geojson_str), 'OGC:CRS84', 'EPSG:3812'))) AS isochrone_geom
+            FROM valhalla_api WHERE geojson_str IS NOT NULL
         )
-        SELECT id, theme, type, '{costing}' AS costing, contour, h3_macro, h3_macro_str,
-               ST_Multi(ST_MakeValid(ST_Transform(ST_GeomFromGeoJSON(geojson_str), 'OGC:CRS84', 'EPSG:3812'))) AS isochrone_geom
-        FROM valhalla_api WHERE geojson_str IS NOT NULL;
+        SELECT 
+            origin_h3, costing, contour,
+            h3_coverage_matrix_udf(ST_AsWKB(ST_Transform(isochrone_geom, 'EPSG:3812', 'OGC:CRS84')), 8) AS coverage_res8,
+            h3_coverage_matrix_udf(ST_AsWKB(ST_Transform(isochrone_geom, 'EPSG:3812', 'OGC:CRS84')), 9) AS coverage_res9,
+            h3_coverage_matrix_udf(ST_AsWKB(ST_Transform(isochrone_geom, 'EPSG:3812', 'OGC:CRS84')), 10) AS coverage_res10,
+            isochrone_geom
+        FROM geoms;
         """
         
         self.conn.execute(f"CREATE TABLE {output_table_name} AS {sql_query}")
+        self.conn.execute(f"DROP TABLE tmp_valhalla_inputs_{output_table_name}")
         
         res_cnt = self.conn.execute(f"SELECT COUNT(*) FROM {output_table_name}").fetchone()
-        count = res_cnt[0] if res_cnt else 0
-        if count > 0:
+        if res_cnt and res_cnt[0] > 0:
             self.enforce_strict_multipart_geometry(output_table_name, "isochrone_geom", "MULTIPOLYGON")

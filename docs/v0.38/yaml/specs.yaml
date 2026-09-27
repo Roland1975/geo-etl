@@ -1,0 +1,506 @@
+# docs/v0.38/yaml/specs.yaml
+# VERSION ID: SPC38
+document:
+  title: "GEO ETL - Tag-Driven Matrix"
+  version: "v0.38"
+  description: "Data Contracts, Architectural Rules & Strict Test Mappings"
+
+specifications:
+  - id: "GLOBAL-ARC-1"
+    perimeters:
+      - "GLOBAL"
+    title: "Dual-Engine Architecture"
+    description: "Uses dynamic toggling between execution modes. Memory Mode (speed) vs Disk Mode (Out-of-Core scaling)."
+    implementation: "get_duckdb_connection()"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-2"
+    perimeters:
+      - "GLOBAL"
+    title: "Clean Architecture"
+    description: "Strict separation of concerns. I/O handled in <code>steps/</code>. SQL logic, UI builders, and math optimizers strictly isolated within <code>core/</code> and <code>config/</code>."
+    implementation: "StepXProcessor, QGISWorkspaceGenerator, QGISBuilder, H3Optimizer"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-4"
+    perimeters:
+      - "GLOBAL"
+    title: "Logging & Traceability"
+    description: "Custom colored console formatting. Freezes configuration (settings.ini/py) at runtime to guarantee reproducibility."
+    implementation: "freeze_run_artifacts()"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-10"
+    perimeters:
+      - "STEP 1"
+      - "STEP 2"
+      - "STEP 3"
+      - "STEP 4"
+    title: "Geometric Data Contract"
+    description: "Enforces Lambert 2008 (EPSG:3812). Banning EPSG:4326 in favor of OGC:CRS84 (Lon/Lat). Forces strict MULTI* geometry types. Drops 3D dimensions (Z/M). Explicit tolerance for mixed <code>GEOMETRY</code> schemas."
+    implementation: "enforce_strict_multipart_geometry()"
+    test_binding: "test_GLOBAL_ARC_10_geometry.py"
+
+  - id: "GLOBAL-ARC-11"
+    perimeters:
+      - "STEP 1"
+      - "STEP 2"
+      - "STEP 4"
+    title: "Multithread Isolation"
+    description: "Concurrent Threads MUST instantiate isolated DuckDB connections via the factory to prevent I/O and Catalog collisions."
+    implementation: "get_duckdb_connection(context_id)"
+    test_binding: "test_GLOBAL_ARC_11_isolation.py"
+
+  - id: "GLOBAL-ARC-12"
+    perimeters:
+      - "GLOBAL"
+    title: "Dynamic Feature Processing"
+    description: "Data-Driven Python engine. Eliminates hardcoded methods per theme, supporting all 15 Overture schemas via <code>OVERTURE_SCHEMAS</code>."
+    implementation: "process_feature()"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-13"
+    perimeters:
+      - "STEP 3"
+      - "STEP 4"
+    title: "Dynamic Spatial Hydration"
+    description: "Uses Python introspection (<code>DESCRIBE SELECT</code>) prior to execution to dynamically inject <code>ST_GeomFromWKB()</code> casting only when binary BLOB types are detected in GeoParquet files."
+    implementation: "DESCRIBE SELECT"
+    test_binding: "test_GLOBAL_ARC_14_empty_states.py"
+
+  - id: "GLOBAL-ARC-14"
+    perimeters:
+      - "STEP 3"
+      - "STEP 4"
+    title: "Empty State Resilience"
+    description: "Pipeline guarantees execution for emptied layers, safely bypassing execution while strictly outputting a 0-row GeoParquet respecting the Data Contract Schema."
+    implementation: "CREATE TABLE ... AS"
+    test_binding: "test_GLOBAL_ARC_14_empty_states.py"
+
+  - id: "GLOBAL-ARC-15"
+    perimeters:
+      - "STEP 2"
+      - "QA 99"
+    title: "Safe Semantic Introspection"
+    description: "Probes sparse <code>misc</code> Struct keys using a <code>try...except duckdb.BinderException</code> block. Injects safe bypasses (<code>WHERE 1=0</code>) to prevent Binder crashes."
+    implementation: "try...except BinderException"
+    test_binding: "test_REG_FLT_SEM_01_semantic.py"
+
+  - id: "GLOBAL-ARC-16"
+    perimeters:
+      - "STEP 4"
+    title: "UDF Optimizer Leak Prevention"
+    description: "Network-bound UDFs must be registered with <code>side_effects=True</code> to prevent DuckDB SQL optimizer from evaluating UDFs multiple times, and <code>null_handling=\"special\"</code>."
+    implementation: "side_effects=True"
+    test_binding: "test_REG_VAL_02_reprojection.py"
+
+  - id: "GLOBAL-ARC-17"
+    perimeters:
+      - "GLOBAL"
+    title: "Tag-Driven Testing"
+    description: "All unit tests strictly prefix their error messages with the specific <code>[REG-X]</code> or <code>[GLOBAL-ARC-X]</code> identifier. Tests must be mapped 1-to-1 to rules."
+    implementation: "assert X == Y, \"[REG-...] ...\""
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-18"
+    perimeters:
+      - "STEP 1"
+      - "STEP 4"
+    title: "Memory Tracking"
+    description: "Captures Peak Memory (RSS footprint in MB) natively during intensive processing stages via <code>psutil.Process()</code> to prevent Out-Of-Memory exceptions."
+    implementation: "psutil.Process()"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-19"
+    perimeters:
+      - "STEP 4"
+    title: "Progress Tracking"
+    description: "Implements a thread-safe incrementer (<code>threading.Lock</code>) mapped directly inside SQL iterations to emit real-time logging progression."
+    implementation: "self.lock"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-20"
+    perimeters:
+      - "STEP 4"
+    title: "Vectorized Data Integration"
+    description: "High-volume UDFs must process data in blocks using PyArrow arrays (<code>type=\"arrow\"</code>) to prevent Python GC saturation."
+    implementation: "type=\"arrow\""
+    test_binding: "test_REG_VAL_02_reprojection.py"
+
+  - id: "GLOBAL-ARC-21"
+    perimeters:
+      - "STEP 4"
+    title: "HTTP Batch Pooling"
+    description: "Network-bound operations must share a persistent <code>requests.Session()</code> and distribute calls concurrently via a <code>ThreadPoolExecutor</code>."
+    implementation: "requests.Session()"
+    test_binding: "test_REG_VAL_03_smoothing.py"
+
+  - id: "GLOBAL-ARC-22"
+    perimeters:
+      - "STEP 1"
+      - "STEP 3"
+    title: "Geometric Degradation Resilience"
+    description: "Bounding box intersections causing mathematical degradation (e.g., <code>POLYGON</code> degrading to <code>LINESTRING</code>) must be strictly filtered to retain only schemas matching the expected topological dimension."
+    implementation: "ST_GeometryType() IN (...)"
+    test_binding: "test_GLOBAL_ARC_22_degradation.py"
+
+  - id: "GLOBAL-ARC-23"
+    perimeters:
+      - "STEP 1"
+      - "STEP 3"
+    title: "Anti-OOM Resource Confinement"
+    description: "DuckDB connections MUST enforce <code>PRAGMA threads=1</code> globally to prevent explosive thread multipliers. Parallelism must be exclusively managed by Python."
+    implementation: "PRAGMA threads=1"
+    test_binding: "test_GLOBAL_ARC_23_anti_oom.py"
+
+  - id: "GLOBAL-ARC-24"
+    perimeters:
+      - "GLOBAL"
+    title: "Static Type Analysis Tollgate (Mypy)"
+    description: "Enforces strict static type checking via Mypy prior to runtime execution, ignoring C-extensions while enforcing <code>pathlib.Path</code> usage."
+    implementation: "make test"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-25"
+    perimeters:
+      - "CONFIG"
+    title: "Strict Configuration Enforcement"
+    description: "Forbids permissive <code>.get(key, default)</code> access. Absolutely no hardcoded fallback values or default parameters are allowed within the Python execution logic. The pipeline must fail (Fail Fast) with a <code>KeyError</code> if configuration keys are missing in <code>settings.ini</code>, ensuring the INI file remains the absolute single source of truth."
+    implementation: "StrictConfig"
+    test_binding: "test_GLOBAL_ARC_25_config.py"
+
+  - id: "GLOBAL-ARC-26"
+    perimeters:
+      - "GLOBAL"
+    title: "Strict File Headers"
+    description: "Every generated file must contain a standardized two-line comment block: 1) Relative path 2) Unique 5-character Version ID."
+    implementation: "File Header Protocol"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-27"
+    perimeters:
+      - "GLOBAL"
+    title: "Anti-Swallowed Exceptions (Fail-Fast)"
+    description: "<code>try...except</code> blocks must log and immediately re-raise (<code>raise e</code>) caught exceptions (network/SQL drops) to trigger the orchestrator's halt."
+    implementation: "logger.error(); raise e"
+    test_binding: "test_GLOBAL_ARC_27_fail_fast.py"
+
+  - id: "GLOBAL-ARC-28"
+    perimeters:
+      - "QA 99"
+    title: "SQL Integration Testing (Anti-Blind Mocks)"
+    description: "Unit tests executing raw SQL against external files must generate physical dummy Parquet files containing a valid schema (via <code>COPY ... TO</code>) to validate schema bindings, rather than relying on empty <code>touch()</code> files."
+    implementation: "duckdb COPY TO"
+    test_binding: "test_TOOL_AUDIT_05_spatial.py"
+
+  - id: "GLOBAL-ARC-29"
+    perimeters:
+      - "UI QGIS"
+    title: "UDF Idempotence & Connection Resilience"
+    description: "Registering native UDFs multiple times within the same DuckDB connection context raises a <code>NotImplementedException</code>. Generators must safely catch this to remain idempotent and callable in loops."
+    implementation: "try...except NotImplementedException"
+    test_binding: "test_GLOBAL_ARC_29_udf_idempotence.py"
+
+  - id: "GLOBAL-CFG-1"
+    perimeters:
+      - "CONFIG"
+    title: "Dynamic Configuration Mapping"
+    description: "Dynamically loads the INI file and maps it to a flat dot-notation StrictConfig dictionary for Python access."
+    implementation: "load_config()"
+    test_binding: "test_GLOBAL_ARC_25_config.py"
+
+  - id: "GLOBAL-CFG-2"
+    perimeters:
+      - "GLOBAL"
+    title: "Granular Stage Activation"
+    description: "Controls pipeline execution step-by-step via boolean flags explicitly defined in the INI (e.g., <code>step_1.enabled</code>)."
+    implementation: "settings.ini"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-DEF-TOI"
+    perimeters:
+      - "GLOBAL"
+    title: "Dynamic Bounding Box"
+    description: "Global geographical footprint (WGS84 EPSG:4326) defining the Area of Interest for Overture extraction and spatial clipping constraints."
+    implementation: "global.toi"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-DOC-1"
+    perimeters:
+      - "GLOBAL"
+    title: "Pipeline Orchestration"
+    description: "Orchestrates the ETL pipeline across 5 stages + QA Automation via the main entrypoint."
+    implementation: "main.py::main()"
+    test_binding: "N/A"
+
+  - id: "REG-DL-01"
+    perimeters:
+      - "STEP 0"
+    title: "Thematic Extraction Validation"
+    description: "Verifies that only schemas explicitly flagged as true in <code>settings.ini</code> are actively pulled from the Overture CLI."
+    implementation: "step_0.theme_type = True"
+    test_binding: "N/A"
+
+  - id: "REG-GEN-SRC-01"
+    perimeters:
+      - "GLOBAL"
+    title: "Data Routing Strategy"
+    description: "Dynamically routes data inputs between the current live run outputs or fallback stable directories to permit modular execution."
+    implementation: "load_step_X_current_run"
+    test_binding: "N/A"
+
+  - id: "REG-GEN-GEO-01"
+    perimeters:
+      - "STEP 1"
+    title: "Strict BBOX Pre-Filtering"
+    description: "Entities strictly outside global.toi must be eliminated prior to H3 Polyfill to prevent processing massive out-of-bounds artifacts."
+    implementation: "WHERE bbox.xmax >= ..."
+    test_binding: "test_REG_GEN_GEO_01_bbox.py"
+
+  - id: "REG-H3-POLY-02"
+    perimeters:
+      - "STEP 1"
+    title: "Metric Densification"
+    description: "Line networks must be densified via segmentization in EPSG:3812 before unnesting points to ensure precise H3 coverage."
+    implementation: "core/udfs_spatial.py::_segmentize_udf"
+    test_binding: "test_GLOBAL_ARC_10_geometry.py"
+
+  - id: "REG-H3-RES-01"
+    perimeters:
+      - "STEP 1"
+    title: "Hierarchical Resolutions"
+    description: "Adaptative H3 indexing generating multi-resolution arrays (e.g., 8, 9, 10) natively optimized for varying urban topologies."
+    implementation: "h3_resolutions"
+    test_binding: "N/A"
+
+  - id: "REG-H3-SCH-01"
+    perimeters:
+      - "STEP 1"
+      - "STEP 2"
+    title: "GeoParquet Master Schema"
+    description: "Enforces standard schema across all 15 schemas."
+    implementation: "ParquetContractValidator"
+    test_binding: "test_REG_H3_SCH_01_parquet_contracts.py"
+
+  - id: "REG-H3-SCH-02"
+    perimeters:
+      - "STEP 3"
+    title: "GeoParquet Node Schema (Feature Store)"
+    description: "Enforces the Spatial Feature Store (Node Schema) pivoting the primary key to <code>h3_index</code> and horizontalizing entity IDs into <code>VARCHAR[]</code> arrays."
+    implementation: "get_node_schema_contract()"
+    test_binding: "test_REG_H3_SCH_02_03_v038.py"
+
+  - id: "REG-H3-SCH-03"
+    perimeters:
+      - "STEP 4"
+    title: "GeoParquet Coverage Matrix Schema"
+    description: "Enforces the Isochrone Coverage Matrix, structuring overlap data into <code>STRUCT(cells BIGINT[], overlap TINYINT[])</code> by resolution."
+    implementation: "get_coverage_schema_contract()"
+    test_binding: "test_REG_H3_SCH_02_03_v038.py"
+
+  - id: "REG-H3-OVL-01"
+    perimeters:
+      - "STEP 4"
+    title: "Isochrone Overlap Mechanics"
+    description: "Integrates overlap state (0=100% included, 1=partial/border) utilizing Broad/Narrow phase K-Ring 1 intersection to guarantee 100% spatial recall."
+    implementation: "Narrow Phase K-Ring 1 Intersection"
+    test_binding: "test_REG_H3_OVL_01_overlap.py"
+
+  - id: "REG-PLC-QUAL-01"
+    perimeters:
+      - "STEP 2"
+    title: "Places Quality Filtering"
+    description: "Eliminates entities dropping strictly below the configured confidence threshold in <code>misc['confidence']</code>."
+    implementation: "WHERE confidence >= X"
+    test_binding: "test_REG_PLC_QUAL_01_confidence.py"
+
+  - id: "REG-FLT-SEM-01"
+    perimeters:
+      - "STEP 2"
+    title: "Semantic Targeting"
+    description: "Prune entities possessing unauthorized semantic categories utilizing safe dynamic struct path resolving from the INI file."
+    implementation: "WHERE class IN (...)"
+    test_binding: "test_REG_FLT_SEM_01_semantic.py"
+
+  - id: "REG-FLT-GEO-01"
+    perimeters:
+      - "STEP 2"
+    title: "Geometric Pruning"
+    description: "Applies metric filters specifically targeting buildings, removing footprints under 20.0 m2."
+    implementation: "ST_Area(geometry) >= 20.0"
+    test_binding: "test_REG_FLT_SEM_01_semantic.py"
+
+  - id: "REG-VAL-01"
+    perimeters:
+      - "STEP 4"
+    title: "Valhalla Graph Build"
+    description: "Targets local OSM PBF extracts and custom Valhalla JSON configurations mapping to docker tile generation."
+    implementation: "valhalla_config_path"
+    test_binding: "N/A"
+
+  - id: "REG-VAL-02"
+    perimeters:
+      - "STEP 4"
+    title: "Isochrone Reprojection"
+    description: "Transforms dynamically generated WGS84 GeoJSON isochrones back to EPSG:3812 geometry multipolygons."
+    implementation: "ST_Transform"
+    test_binding: "test_REG_VAL_02_reprojection.py"
+
+  - id: "REG-VAL-03"
+    perimeters:
+      - "STEP 4"
+    title: "Dynamic Smoothing"
+    description: "Injects aggressive Valhalla smoothing dynamically (denoise, generalize) based on the transport mode and time contour bounds."
+    implementation: "smoothing_profiles"
+    test_binding: "test_REG_VAL_03_smoothing.py"
+
+  - id: "REG-VAL-04"
+    perimeters:
+      - "STEP 4"
+    title: "Adaptative Resolution"
+    description: "Validates that a single input road segment is correctly densified and dynamically mapped to the requested H3 target resolution for the Valhalla starting origin based on effort."
+    implementation: "target_res"
+    test_binding: "test_REG_VAL_04_adaptative.py"
+
+  - id: "REG-QA-01"
+    perimeters:
+      - "QA 99"
+    title: "QA Automation"
+    description: "Orchestrates the automated triggering of the multi-faceted auditing architecture (Semantic, Spatial, Exploration) reading directly from settings."
+    implementation: "run_step_99()"
+    test_binding: "N/A"
+
+  - id: "UI-QGIS-01"
+    perimeters:
+      - "UI QGIS"
+    title: "QGIS Workspace Builder Engine"
+    description: "Distributed QGIS Workspace generation engine handling pure XML ElementTree construction and style routing logic."
+    implementation: "QGISBuilder"
+    test_binding: "test_UI_QGIS_01_h3_distribution.py"
+
+  - id: "UI-QGIS-02"
+    perimeters:
+      - "UI QGIS"
+    title: "Spatial Tree Mapping"
+    description: "Ensures XML folders are grouped correctly for Coverage Matrix Overlap (Core vs Fringe) inside the layer tree."
+    implementation: "layer-tree-group"
+    test_binding: "test_UI_QGIS_02_spatial_tree.py"
+
+  - id: "UI-QGIS-03"
+    perimeters:
+      - "UI QGIS"
+    title: "Layer Multiplexing"
+    description: "Layer Multiplexing (OGR URI). Ensures subsetString correctly targets the overlap fields in v0.38 matrix rendering."
+    implementation: "subsetString"
+    test_binding: "test_UI_QGIS_03_layer_routing.py"
+
+  - id: "UI-QGIS-04"
+    perimeters:
+      - "STEP 1"
+      - "STEP 2"
+      - "STEP 4"
+    title: "UX Anti-Crash"
+    description: "All generated layers and nested group folders must be collapsed and unchecked by default (Qt::Unchecked) to prevent massive memory lockups."
+    implementation: "checked=\"Qt::Unchecked\""
+    test_binding: "test_UI_QGIS_04_ux_anticrash.py"
+
+  - id: "UI-QGIS-05"
+    perimeters:
+      - "STEP 1"
+      - "STEP 2"
+    title: "Grid Generation (BIGINT Bug)"
+    description: "QGIS fails to process BIGINT correctly. The generator explicitly creates a temporary <code>h3_grid_res10.parquet</code> storing the Hex geometries via UDF while CASTing the H3 indices strictly to VARCHAR."
+    implementation: "CAST(h3_index AS VARCHAR)"
+    test_binding: "test_UI_QGIS_05_h3_grid.py"
+
+  - id: "UI-QGIS-06"
+    perimeters:
+      - "STEP 1"
+      - "STEP 2"
+    title: "OGR Array Filter Hack"
+    description: "GDAL/OGR cannot natively filter DuckDB BIGINT[] arrays via <code>list_contains</code>. The SQL <code>subsetString</code> ruse mandates casting the array to string and injecting a wildcrafted <code>LIKE</code> clause."
+    implementation: "CAST(\"h3_res\" AS character varying) LIKE"
+    test_binding: "test_UI_QGIS_06_ogr_filter.py"
+
+  - id: "UI-QGIS-07"
+    perimeters:
+      - "STEP 1"
+      - "STEP 2"
+    title: "Parametric K-Ring 2 Audit Tree Mapping"
+    description: "Automatically generates highly decentralized <code>.qgs</code> workspaces iterating over individual H3 central cells, mapping 3 distinct analysis views (Spatial-First, Schema-First, Semantic-First) strictly matched to the data."
+    implementation: "QGISWorkspaceGenerator.generate_audit_workspaces()"
+    test_binding: "test_UI_QGIS_07_audit_tree.py"
+
+  - id: "UI-QGIS-08"
+    perimeters:
+      - "STEP 1"
+      - "STEP 2"
+    title: "Greedy Set Cover Optimization"
+    description: "Implements mathematical Set Cover for <code>/overview/</code> and <code>/toi/</code> modes avoiding nested file overlap explosion."
+    implementation: "H3Optimizer.compute_cover_centers()"
+    test_binding: "test_UI_QGIS_07_audit_tree.py"
+
+  - id: "UI-QGIS-09"
+    perimeters:
+      - "STEP 1"
+      - "STEP 2"
+    title: "Base Mapping & UX Labeling"
+    description: "Dynamically injects EPSG:3857 OpenStreetMap WMS pipe layers and automatic white-buffered H3 labeling, mapped strictly to the <code>h3_resX_str</code> variables."
+    implementation: "QGISBuilder.add_osm_layer()"
+    test_binding: "test_UI_QGIS_07_audit_tree.py"
+
+  - id: "UI-QGIS-10"
+    perimeters:
+      - "STEP 3"
+    title: "Feature Store Audit"
+    description: "Generates set cover workspaces to validate the spatial feature store aggregation without physical geometries."
+    implementation: "QGISWorkspaceGenerator.generate_feature_store_workspaces"
+    test_binding: "test_UI_QGIS_11_matrices.py"
+
+  - id: "UI-QGIS-11"
+    perimeters:
+      - "STEP 4"
+    title: "Coverage Matrix Audit"
+    description: "Audits the overlap (0 vs 1) mechanics via sampled matrix workspaces, enforcing deterministic sampling (seed:=42) for UI stability."
+    implementation: "QGISWorkspaceGenerator.generate_matrix_workspaces"
+    test_binding: "test_UI_QGIS_11_matrices.py"
+
+  - id: "UI-QGIS-12"
+    perimeters:
+      - "GLOBAL"
+    title: "Orchestration Hook Enforcement"
+    description: "Evaluated pipeline steps have a strict structural obligation to invoke their corresponding UI generation engines before successful exit. A missing hook constitutes an orchestration failure."
+    implementation: "mock_gen.call_count == 1"
+    test_binding: "test_UI_QGIS_00_orchestration.py"
+
+  - id: "TOOL-AUDIT-02"
+    perimeters:
+      - "QA 99"
+    title: "Semantic Matrices"
+    description: "Generates HTML reports dynamically parsing nested <code>misc</code> structs. Enforces strict topological distinction between Area and Length without calculating irrelevant quantiles."
+    implementation: "step_99_semantic.py + ui_labels.py"
+    test_binding: "N/A"
+
+  - id: "TOOL-AUDIT-05"
+    perimeters:
+      - "QA 99"
+    title: "Spatial Analytics Audit"
+    description: "Computes Feature Store capacity and Matrix over-coverage utilizing vector arrays natively."
+    implementation: "step_99_spatial.py + ui_labels.py"
+    test_binding: "N/A"
+
+  - id: "TOOL-AUDIT-06"
+    perimeters:
+      - "QA 99"
+    title: "Data Exploration Audit"
+    description: "Runs targeted SQL queries dynamically based on the filtered Step 2 datasets, extracting business directory info and road capacities into standard HTML tables."
+    implementation: "step_99_exploration.py + exploration.html.j2"
+    test_binding: "N/A"
+
+  - id: "UI-PORTAL-01"
+    perimeters:
+      - "QA 99"
+    title: "QA Hub Portal"
+    description: "Static HTML aggregator relying on PicoCSS and Jinja2. Centralizes navigation across semantic arrays, spatial analytics, exploratory data tables, and QGIS workspaces."
+    implementation: "Jinja2 + PicoCSS"
+    test_binding: "N/A"

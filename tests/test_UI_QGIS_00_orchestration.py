@@ -1,5 +1,5 @@
 # tests/test_UI_QGIS_00_orchestration.py
-# VERSION ID: TUQ05
+# VERSION ID: TUQ38
 import pytest
 import duckdb
 from pathlib import Path
@@ -13,7 +13,6 @@ from config.settings import OVERTURE_SCHEMAS, StrictConfig
 from tests.conftest import get_mock_config
 
 def _prepare_config(step_prefix: str, tmp_path: Path) -> StrictConfig:
-    """Helper method to populate the StrictConfig and avoid KeyErrors."""
     config = get_mock_config()
     config[f"{step_prefix}.enabled"] = True
     config[f"{step_prefix}.input_dir"] = tmp_path.as_posix()
@@ -27,51 +26,61 @@ def _prepare_config(step_prefix: str, tmp_path: Path) -> StrictConfig:
     return config
 
 @patch("core.qgis_workspaces.QGISWorkspaceGenerator.generate_audit_workspaces")
-def test_UI_QGIS_orchestration_step_1(mock_gen: MagicMock, tmp_path: Path) -> None:
+def test_UI_QGIS_12_orchestration_step_1(mock_gen: MagicMock, tmp_path: Path) -> None:
     """
     [UI-QGIS-12] Orchestration Hook Enforcement.
+    Ensures Step 1 securely triggers the QGIS Audit Workspace generation before exiting.
     """
     config = _prepare_config("step_1", tmp_path)
     config["step_1.h3_resolutions"] = [8]
     config["step_1.segmentize_step_m"] = 5.0
-    
     run_step_1(config, tmp_path)
-    assert mock_gen.call_count == 1, "[UI-QGIS-12] Step 1 QGIS Audit generation was bypassed by the orchestrator."
+    assert mock_gen.call_count == 1, "[UI-QGIS-12] Orchestration Hook Violation: UI generation was bypassed in Step 1."
 
 @patch("core.qgis_workspaces.QGISWorkspaceGenerator.generate_audit_workspaces")
-def test_UI_QGIS_orchestration_step_2(mock_gen: MagicMock, tmp_path: Path) -> None:
+def test_UI_QGIS_12_orchestration_step_2(mock_gen: MagicMock, tmp_path: Path) -> None:
     """
     [UI-QGIS-12] Orchestration Hook Enforcement.
+    Ensures Step 2 securely triggers the QGIS Audit Workspace generation before exiting.
     """
     config = _prepare_config("step_2", tmp_path)
     config["step_2.places_place_categories"] = ["*"]
     config["step_2.confidence"] = 0.5
-    
     run_step_2(config, tmp_path)
-    assert mock_gen.call_count == 1, "[UI-QGIS-12] Step 2 QGIS Audit generation was bypassed by the orchestrator."
+    assert mock_gen.call_count == 1, "[UI-QGIS-12] Orchestration Hook Violation: UI generation was bypassed in Step 2."
 
-@patch("core.qgis_workspaces.QGISWorkspaceGenerator.generate_fragmentation_workspaces")
-def test_UI_QGIS_orchestration_step_3(mock_gen: MagicMock, tmp_path: Path) -> None:
+@patch("core.qgis_workspaces.QGISWorkspaceGenerator.generate_feature_store_workspaces")
+def test_UI_QGIS_12_orchestration_step_3(mock_gen: MagicMock, tmp_path: Path) -> None:
     """
     [UI-QGIS-12] Orchestration Hook Enforcement.
+    Ensures Step 3 securely triggers the QGIS Feature Store generation before exiting.
     """
     config = _prepare_config("step_3", tmp_path)
-    config["step_3.prune_debris_area_m2"] = 1.0
-    config["step_3.prune_debris_length_m"] = 0.1
     config["step_1.h3_resolutions"] = [8]
     
+    input_dir = tmp_path / "in"
+    input_dir.mkdir()
+    dummy_pq = input_dir / "places_place_test_toi.parquet"
+    conn = duckdb.connect(':memory:')
+    conn.execute("LOAD spatial;")
+    conn.execute(f"COPY (SELECT 'poi_1' AS id, 'places' AS theme, 'place' AS type, [622053393961615359]::BIGINT[] AS h3_res8) TO '{dummy_pq.as_posix()}' (FORMAT PARQUET)")
+    conn.close()
+    config["step_3.input_dir"] = input_dir.as_posix()
+    
     run_step_3(config, tmp_path)
-    assert mock_gen.call_count == 1, "[UI-QGIS-12] Step 3 Fragmentation Audit generation was bypassed by the orchestrator."
+    assert mock_gen.call_count == 1, "[UI-QGIS-12] Orchestration Hook Violation: UI generation was bypassed in Step 3."
 
 @patch("requests.Session.post")
-@patch("core.qgis_workspaces.QGISWorkspaceGenerator.generate_routing_workspaces")
-def test_UI_QGIS_orchestration_step_4(mock_gen: MagicMock, mock_post: MagicMock, tmp_path: Path) -> None:
+@patch("core.qgis_workspaces.QGISWorkspaceGenerator.generate_matrix_workspaces")
+def test_UI_QGIS_12_orchestration_step_4(mock_gen: MagicMock, mock_post: MagicMock, tmp_path: Path) -> None:
     """
     [UI-QGIS-12] Orchestration Hook Enforcement.
+    Ensures Step 4 securely triggers the QGIS Coverage Matrix generation before exiting.
     """
+    # Valid Brussels WGS84 coordinates to prevent PROJ network timeouts
     mock_resp = MagicMock()
     mock_resp.json.return_value = {
-        "features": [{"geometry": {"type": "Polygon", "coordinates": [[[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]]]}}]
+        "features": [{"geometry": {"type": "Polygon", "coordinates": [[[4.34, 50.8], [4.35, 50.8], [4.35, 50.81], [4.34, 50.81], [4.34, 50.8]]]}}]
     }
     mock_resp.raise_for_status.return_value = None
     mock_post.return_value = mock_resp
@@ -83,26 +92,17 @@ def test_UI_QGIS_orchestration_step_4(mock_gen: MagicMock, mock_post: MagicMock,
     config["step_4.isochrone_smoothing_profiles"] = {}
     config["step_1.h3_resolutions"] = [8]
     
-    # [GLOBAL-ARC-28] Generate a real (minimal) Parquet file with schema
     input_dir = tmp_path / "in"
-    input_dir.mkdir()
-    input_file = input_dir / "places_place_test_toi.parquet"
+    input_dir.mkdir(exist_ok=True)
+    input_file = input_dir / "transportation_segment_test_toi.parquet"
     
     conn = duckdb.connect(':memory:')
-    conn.execute("INSTALL spatial; LOAD spatial;")
-    conn.execute(f"""
-        COPY (
-            SELECT 
-                'test_id' AS id, 
-                'places' AS theme, 
-                'place' AS type, 
-                ST_GeomFromText('POINT(0 0)') AS geometry, 
-                [888]::BIGINT[] as h3_res8
-        ) TO '{input_file.as_posix()}' (FORMAT PARQUET)
-    """)
+    conn.execute("LOAD spatial;")
+    # Valid Belgian Lambert 2008 coordinates
+    conn.execute(f"COPY (SELECT 'test_id' AS id, 'transportation' AS theme, 'segment' AS type, ST_GeomFromText('LINESTRING(649000 665000, 649050 665050)') AS geometry, [888]::BIGINT[] as h3_res8) TO '{input_file.as_posix()}' (FORMAT PARQUET)")
     conn.close()
     
     config["step_4.input_dir"] = input_dir.as_posix()
     
     run_step_4(config, tmp_path)
-    assert mock_gen.call_count == 1, "[UI-QGIS-12] Step 4 Routing Audit generation was bypassed by the orchestrator."
+    assert mock_gen.call_count == 1, "[UI-QGIS-12] Orchestration Hook Violation: UI generation was bypassed in Step 4."

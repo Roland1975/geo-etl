@@ -1,5 +1,5 @@
 # steps/step_99_spatial.py
-# VERSION ID: SPA37
+# VERSION ID: SPA38
 
 import sys
 import logging
@@ -20,14 +20,14 @@ def generate_txt_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConne
     audit_dir = run_dir / "step_99"
     output_file = audit_dir / f"{run_name}_spatial.txt"
 
-    step3_files = sorted(run_dir.rglob("step_3/*_clipped.parquet"))
+    step3_files = sorted(run_dir.rglob("step_3/feature_store_*.parquet"))
     step4_files = sorted(run_dir.rglob("step_4/isochrones_*.parquet"))
     
     with open(output_file, "w", encoding="utf-8") as f:
         f.write(f"=== GEO ETL SPATIAL ANALYTICS REPORT ===\n")
         f.write(f"RUN: {run_name}\n")
-        f.write(f"STEP 3 FILES: {len(step3_files)}\n")
-        f.write(f"STEP 4 FILES: {len(step4_files)}\n\n")
+        f.write(f"FEATURE STORE FILES: {len(step3_files)}\n")
+        f.write(f"COVERAGE MATRIX FILES: {len(step4_files)}\n\n")
 
         for filepath in step3_files + step4_files:
             f.write("=" * 80 + "\n" + f"📁 FILE: {filepath.relative_to(base_dir)}\n" + "=" * 80 + "\n")
@@ -41,96 +41,99 @@ def generate_txt_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConne
     return output_file
 
 def audit_step_3(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> Dict[str, Any]:
-    """[TOOL-AUDIT-05] Spatial Analytics execution referencing strictly REG-H3-SCH-02."""
+    """
+    [TOOL-AUDIT-05] Spatial Analytics execution referencing strictly REG-H3-SCH-02 (Node Schema).
+    Computes Anti-Explosion deduplication metrics natively on vectorized arrays.
+    """
     results: Dict[str, Any] = {}
     step3_dir = base_dir / "data" / "runs" / run_name / "step_3"
     
     if not step3_dir.exists(): return results
 
-    for filepath in step3_dir.glob("*_clipped.parquet"):
+    for filepath in step3_dir.glob("feature_store_*.parquet"):
         str_path = filepath.as_posix()
         try:
-            # Contract explicitly maps geometry to 'clipped_geom'
-            geom_expr = "clipped_geom"
-            try: 
-                conn.execute(f"SELECT ST_GeometryType(clipped_geom) FROM read_parquet('{str_path}') LIMIT 1")
-            except duckdb.Error: 
-                geom_expr = "ST_GeomFromWKB(clipped_geom)"
-
-            counts = conn.execute(f"SELECT COUNT(*), COUNT(DISTINCT id) FROM read_parquet('{str_path}')").fetchone()
-            if not counts: continue
-            total_fragments, unique_ids = counts[0], counts[1]
-            explosion_factor = (total_fragments / unique_ids) if unique_ids > 0 else 0.0
-
-            geom_types = conn.execute(f"SELECT DISTINCT ST_GeometryType({geom_expr}) FROM read_parquet('{str_path}')").fetchall()
-            types_list = [str(t[0]).upper() for t in geom_types if t[0]]
-            is_multi_compliant = all(t.startswith('MULTI') for t in types_list) if types_list else True
+            counts = conn.execute(f"SELECT COUNT(h3_index) FROM read_parquet('{str_path}')").fetchone()
+            total_cells = counts[0] if counts else 0
             
-            debris_count = 0
-            if any('POLYGON' in t for t in types_list):
-                res = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{str_path}') WHERE ST_Area({geom_expr}) < 1.0").fetchone()
-                debris_count = res[0] if res else 0
-            elif any('LINE' in t for t in types_list):
-                res = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{str_path}') WHERE ST_Length({geom_expr}) < 0.1").fetchone()
-                debris_count = res[0] if res else 0
+            metrics = conn.execute(f"""
+                SELECT 
+                    (SELECT SUM(len(places_ids)) FROM read_parquet('{str_path}')) AS total_places_refs,
+                    (SELECT COUNT(DISTINCT p) FROM (SELECT unnest(places_ids) AS p FROM read_parquet('{str_path}'))) AS unique_places,
+                    (SELECT SUM(len(buildings_ids)) FROM read_parquet('{str_path}')) AS total_buildings_refs,
+                    (SELECT COUNT(DISTINCT b) FROM (SELECT unnest(buildings_ids) AS b FROM read_parquet('{str_path}'))) AS unique_buildings
+            """).fetchone()
+            
+            if not metrics: continue
+            
+            tot_p, uniq_p, tot_b, uniq_b = metrics[0] or 0, metrics[1] or 0, metrics[2] or 0, metrics[3] or 0
+            
+            explosion_factor_places = (tot_p / uniq_p) if uniq_p > 0 else 0.0
+            explosion_factor_buildings = (tot_b / uniq_b) if uniq_b > 0 else 0.0
 
             # Dynamic identification of Hotspots utilizing the strictly defined h3_index_str
             hotspots = conn.execute(f"""
-                SELECT h3_index_str, COUNT(*) as cnt 
+                SELECT h3_index_str, (len(places_ids) + len(buildings_ids) + len(transportation_segment_ids)) as cnt 
                 FROM read_parquet('{str_path}')
                 WHERE h3_index_str IS NOT NULL
-                GROUP BY h3_index_str 
                 ORDER BY cnt DESC 
                 LIMIT 5
             """).fetchall()
 
             results[filepath.name] = {
-                "total_fragments": total_fragments, "unique_ids": unique_ids, "explosion_factor": explosion_factor,
-                "geom_types": types_list, "multi_compliant": is_multi_compliant, "debris_count": debris_count, "hotspots": hotspots
+                "total_fragments": total_cells, 
+                "unique_ids": uniq_p + uniq_b, 
+                "explosion_factor": max(explosion_factor_places, explosion_factor_buildings),
+                "geom_types": ["NODE_SCHEMA_ARRAYS"], 
+                "multi_compliant": True, 
+                "debris_count": 0, 
+                "hotspots": hotspots
             }
         except duckdb.Error as e:
-            logger.error(f"Error auditing Step 3 file {filepath.name}: {e}")
+            logger.error(f"Error auditing Step 3 Feature Store {filepath.name}: {e}")
             raise e
             
     return results
 
 def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> Dict[str, Any]:
-    """[TOOL-AUDIT-05] Spatial Analytics execution referencing strictly REG-H3-SCH-03."""
+    """
+    [TOOL-AUDIT-05] Spatial Analytics execution referencing strictly REG-H3-SCH-03 (Coverage Matrix).
+    Restores true Spatial Reach (km²) calculations natively via ST_Area.
+    """
     results: Dict[str, Any] = {"global_yield": {"baseline_pois": 0, "routed_pois": 0, "success_rate": 0.0}, "matrix": []}
     run_dir = base_dir / "data" / "runs" / run_name
-    step2_dir, step4_dir = run_dir / "step_2", run_dir / "step_4"
+    step4_dir = run_dir / "step_4"
     
     if not step4_dir.exists(): return results
-
-    try:
-        baseline_file = list(step2_dir.glob("places_place_*.parquet"))
-        if baseline_file:
-            res_base = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{baseline_file[0].as_posix()}')").fetchone()
-            results["global_yield"]["baseline_pois"] = res_base[0] if res_base else 0
-            res_routed = conn.execute(f"SELECT COUNT(DISTINCT id) FROM read_parquet('{step4_dir.as_posix()}/isochrones_*.parquet')").fetchone()
-            results["global_yield"]["routed_pois"] = res_routed[0] if res_routed else 0
-            if results["global_yield"]["baseline_pois"] > 0:
-                results["global_yield"]["success_rate"] = (results["global_yield"]["routed_pois"] / results["global_yield"]["baseline_pois"]) * 100.0
-    except duckdb.Error as e: 
-        logger.warning(f"Could not calculate global routing yield baseline: {e}")
 
     for filepath in step4_dir.glob("isochrones_*.parquet"):
         str_path = filepath.as_posix()
         try:
-            geom_expr = "isochrone_geom"
-            try: 
-                conn.execute(f"SELECT ST_GeometryType(isochrone_geom) FROM read_parquet('{str_path}') LIMIT 1")
-            except duckdb.Error: 
-                geom_expr = "ST_GeomFromWKB(isochrone_geom)"
-                
-            rows = conn.execute(f"SELECT costing, contour, COUNT(*) as iso_count, COUNT(DISTINCT id) as unique_origins, MIN(ST_Area({geom_expr}))/1000000.0 as min_reach, MAX(ST_Area({geom_expr}))/1000000.0 as max_reach, AVG(ST_Area({geom_expr}))/1000000.0 as avg_reach, APPROX_QUANTILE(ST_Area({geom_expr}), 0.5)/1000000.0 as med_reach, STDDEV(ST_Area({geom_expr}))/1000000.0 as std_reach, SUM(CASE WHEN ST_IsValid({geom_expr}) = false THEN 1 ELSE 0 END) as invalid_count FROM read_parquet('{str_path}') GROUP BY costing, contour ORDER BY costing, contour").fetchall()
+            # FIX: Restauration du calcul exact de la surface via isochrone_geom (EPSG:3812 = m²)
+            rows = conn.execute(f"""
+                SELECT 
+                    costing, contour,
+                    COUNT(*) as iso_count,
+                    COUNT(DISTINCT origin_h3) as unique_origins,
+                    MIN(ST_Area(isochrone_geom))/1000000.0 as min_reach,
+                    MAX(ST_Area(isochrone_geom))/1000000.0 as max_reach,
+                    AVG(ST_Area(isochrone_geom))/1000000.0 as avg_reach,
+                    APPROX_QUANTILE(ST_Area(isochrone_geom), 0.5)/1000000.0 as med_reach,
+                    STDDEV(ST_Area(isochrone_geom))/1000000.0 as std_reach,
+                    SUM(CASE WHEN ST_IsValid(isochrone_geom) = false THEN 1 ELSE 0 END) as invalid_count
+                FROM read_parquet('{str_path}')
+                GROUP BY costing, contour
+                ORDER BY costing, contour
+            """).fetchall()
+            
             for r in rows:
                 results["matrix"].append({
                     "costing": str(r[0]), "contour": int(r[1]), "iso_count": int(r[2]), "unique_origins": int(r[3]),
-                    "min": float(r[4] or 0.0), "max": float(r[5] or 0.0), "avg": float(r[6] or 0.0), "med": float(r[7] or 0.0), "std": float(r[8] or 0.0), "invalid_count": int(r[9] or 0)
+                    "min": float(r[4] or 0), "max": float(r[5] or 0), "avg": float(r[6] or 0), 
+                    "med": float(r[7] or 0.0), "std": float(r[8] or 0.0), "invalid_count": int(r[9] or 0)
                 })
         except duckdb.Error as e: 
-            logger.error(f"Error auditing Step 4 file {filepath.name}: {e}")
+            logger.error(f"Error auditing Step 4 Matrix {filepath.name}: {e}")
             raise e
 
     return results

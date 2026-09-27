@@ -1,32 +1,49 @@
+# .gitignore
 
+# Environnements virtuels
 .env
 .venv/
 env
 venv/
 ENV/
+venv-geo-etl/
 
-
-
+# Cache Python et Tests
 __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Profils et IDE
 qgis_profile/
-
-data/
-tmp/
-docs/
-fake_run/
-.parquet
-.log
-code_a_auditer.txt
-docs_overture.txt
-
 .vscode/
 .idea/
-.venv
-venv-geo-etl/
+
+# Données et temporaires
+data/
+tmp/
+fake_run/
+
+# Extensions de fichiers
+*.parquet
+*.log
+
+# Exports et audits texte
+code_a_auditer.txt
+docs_overture.txt
 audit_*.txt
-data/audit/
+
+# ==========================================
+# RÈGLES DE DOCUMENTATION STRICTES (docs/)
+# ==========================================
+# 1. On ignore tout le contenu du dossier docs
+docs/*
+# 2. On autorise Git à "voir" les dossiers de version (ex: docs/v0.38/)
+!docs/*/
+# 3. On ignore TOUT le contenu à l'intérieur de ces dossiers (html, .md, .txt)
+docs/*/*
+# 4. On force la conservation UNIQUEMENT des dossiers yaml et templates
+!docs/*/yaml/
+!docs/*/templates/

@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: MAN31
+# VERSION ID: MAN38
 import os
 import sys
 import shutil
@@ -115,7 +115,7 @@ def display_global_execution_plan(run_id: str, run_dir: Path) -> None:
     Displays strictly the global execution parameters upfront.
     """
     main_logger.info("==================================================")
-    main_logger.info(f"🚀 {COLOR_BOLD_YELLOW}STARTING GEO ETL PIPELINE ){COLOR_RESET}")
+    main_logger.info(f"🚀 {COLOR_BOLD_YELLOW}STARTING GEO ETL PIPELINE{COLOR_RESET}")
     main_logger.info("==================================================")
     main_logger.info(f"Run ID: {COLOR_CYAN}{run_id}{COLOR_RESET}")
     main_logger.info(f"Environment frozen in: {COLOR_CYAN}{run_dir.as_posix()}{COLOR_RESET}")
@@ -166,7 +166,7 @@ def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: 
 
 def main() -> None:
     """
-    [GLOBAL-DOC-1] Orchestrates the ETL pipeline across 5 stages (including Valhalla) + QA Automation.
+    [GLOBAL-DOC-1] Orchestrates the ETL pipeline across 5 stages + QA Automation.
     """
     start_time = time.time()
 
@@ -199,15 +199,15 @@ def main() -> None:
 
         # STEP 3
         if bool(CONFIG["step_3.enabled"]):
-            log_step_context("step_3", "✂️    --- [ STEP 3: SPATIAL CLIPPING (1-N) ] --- ✂️", CONFIG, run_dir, reads_from="2", schema_source_step="step_2")
+            log_step_context("step_3", "🧩    --- [ STEP 3: SPATIAL FEATURE STORE (NODE SCHEMA) ] --- 🧩", CONFIG, run_dir, reads_from="2", schema_source_step="step_2")
             run_step_3(CONFIG, run_dir)
 
-        # STEP 4 (Valhalla)
+        # STEP 4
         if bool(CONFIG["step_4.enabled"]):
-            log_step_context("step_4", "🗺️    --- [ STEP 4: VALHALLA ROUTING & ISOCHRONES ] --- 🗺️", CONFIG, run_dir, reads_from="2")
+            log_step_context("step_4", "🌐    --- [ STEP 4: NETWORK-CENTRIC ROUTING & COVERAGE MATRIX ] --- 🌐", CONFIG, run_dir, reads_from="2")
             run_step_4(CONFIG, run_dir)
             
-        # STEP 99 (Post-Run Quality Assurance)
+        # STEP 99
         if bool(CONFIG["step_99.enabled"]):
             log_step_context("step_99", "🔬    --- [ STEP 99: POST-RUN QUALITY ASSURANCE ] --- 🔬", CONFIG, run_dir)
             run_step_99(CONFIG, run_dir)
