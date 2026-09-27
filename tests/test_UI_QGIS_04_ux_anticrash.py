@@ -1,11 +1,13 @@
 # tests/test_UI_QGIS_04_ux_anticrash.py
-# VERSION ID: TUQ36
+# VERSION ID: TUQ41
 import duckdb
 import pytest
 import xml.etree.ElementTree as ET
 import h3
 from pathlib import Path
 from core.qgis_workspaces import QGISWorkspaceGenerator
+from core.parquet_contracts import ParquetContractValidator
+from tests.conftest import ContractMockBuilder
 
 def test_UI_QGIS_04_ux_anticrash(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
     """
@@ -16,11 +18,19 @@ def test_UI_QGIS_04_ux_anticrash(memory_db: duckdb.DuckDBPyConnection, tmp_path:
     cell_hex = h3.latlng_to_cell(50.8, 4.3, 8) if hasattr(h3, 'latlng_to_cell') else h3.geo_to_h3(50.8, 4.3, 8)
     cell_int = int(cell_hex, 16)
 
+    contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=True)
+    rows = [{
+        "id": "'p1'",
+        "theme": "'places'",
+        "type": "'place'",
+        "h3_res8": f"[{cell_int}]::BIGINT[]",
+        "h3_res8_str": f"'[{cell_int}]'",
+        "misc": "{'categories': {'primary': 'cafe'}}",
+        "qgis_misc_str": "'{\"subtype\": \"cafe\"}'"
+    }]
+    
+    ContractMockBuilder.create_table(memory_db, "mock_poi", contract, rows)
     pq_path = tmp_path / "places_place_test.parquet"
-    memory_db.execute(f"""
-        CREATE TABLE mock_poi AS 
-        SELECT 'p1' AS id, 'places' AS theme, 'place' AS type, [{cell_int}]::BIGINT[] AS h3_res8, CAST('[{cell_int}]' AS VARCHAR) AS h3_res8_str, {{'categories': {{'primary': 'cafe'}}}} AS misc, '{{"subtype": "cafe"}}' AS qgis_misc_str
-    """)
     memory_db.execute(f"COPY mock_poi TO '{pq_path.as_posix()}' (FORMAT PARQUET)")
     
     generator = QGISWorkspaceGenerator(memory_db, step4_dir=tmp_path, toi_name="test", costing_models=[], contours=[], h3_resolution=8)

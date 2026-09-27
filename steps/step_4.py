@@ -1,5 +1,5 @@
 # steps/step_4.py
-# VERSION ID: ST439
+# VERSION ID: ST440
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
@@ -47,7 +47,7 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
 def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
     """
     [REG-H3-SCH-03] Network-Centric Routing & Adaptative Coverage.
-    Iterates strictly on (costing, contour) tuples.
+    Iterates strictly on (mode, contour, target_res) parameter tuples defined in settings.ini.
     """
     if not bool(config["step_4.enabled"]):
         logger.info("Step 4 (Valhalla) is explicitly disabled. Skipping.")
@@ -60,12 +60,11 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
     if not isinstance(h3_resolutions, list) or not h3_resolutions:
         raise ValueError("[GLOBAL-ARC-25] step_1.h3_resolutions must be a non-empty list.")
     
+    routing_profiles = config["step_4.routing_profiles"]
+    if not isinstance(routing_profiles, list):
+        raise ValueError("[GLOBAL-ARC-25] step_4.routing_profiles must be a strictly evaluated list of dictionaries.")
+        
     api_url = str(config["step_4.valhalla_api_url"])
-    costing_models = config["step_4.isochrone_costing_models"]
-    contours = config["step_4.isochrone_contours_minutes"]
-    
-    if not isinstance(costing_models, list): costing_models = ["auto"]
-    if not isinstance(contours, list): contours = [5]
     
     smoothing_profiles = config["step_4.isochrone_smoothing_profiles"]
     if not isinstance(smoothing_profiles, dict): smoothing_profiles = {}
@@ -89,20 +88,20 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
 
     total_saved = 0
     
-    with ThreadPoolExecutor(max_workers=min(len(costing_models) * len(contours), 6)) as executor:
+    with ThreadPoolExecutor(max_workers=min(len(routing_profiles), 6)) as executor:
         futures_map = {}
         
-        for costing in costing_models:
-            for contour in contours:
-                # [REG-VAL-04] Dynamic Origin Resolution based on effort profile
-                target_res = 11 if costing == 'pedestrian' else 9 if costing == 'bicycle' else 8
-                
-                out_table = f"out_iso_{costing}_{contour}"
-                out_parquet = step4_run_dir / f"isochrones_{costing}_{contour}m_{toi_name}.parquet"
-                source_expr = f"read_parquet('{input_file.as_posix()}')"
-                
-                future = executor.submit(_execute_and_export, config, source_expr, out_table, out_parquet, str(costing), int(contour), api_url, smoothing_profiles, target_res, h3_resolutions)
-                futures_map[future] = f"{costing}_{contour}m"
+        for profile in routing_profiles:
+            costing = str(profile.get("mode", "auto"))
+            contour = int(profile.get("contour", 5))
+            target_res = int(profile.get("target_res", 8))
+            
+            out_table = f"out_iso_{costing}_{contour}"
+            out_parquet = step4_run_dir / f"isochrones_{costing}_{contour}m_{toi_name}.parquet"
+            source_expr = f"read_parquet('{input_file.as_posix()}')"
+            
+            future = executor.submit(_execute_and_export, config, source_expr, out_table, out_parquet, costing, contour, api_url, smoothing_profiles, target_res, h3_resolutions)
+            futures_map[future] = f"{costing}_{contour}m"
             
         for future in as_completed(futures_map):
             task_id = futures_map[future]
@@ -117,21 +116,25 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
     logger.info("Starting automated QGIS Workspace generation for Step 4 (Coverage Matrix)...")
     conn_qgis = get_duckdb_connection(config, context_id="step4_qgis")
     try:
+        # Dynamically evaluate the unique bounds for the QGIS matrix styling logic
+        unique_modes = list(set([str(p.get("mode", "auto")) for p in routing_profiles]))
+        unique_contours = list(set([int(p.get("contour", 5)) for p in routing_profiles]))
+        
         # Utilizing the base (widest) resolution for QGIS representation of the coverage matrix
         base_res = h3_resolutions[0]
         generator = QGISWorkspaceGenerator(
             conn=conn_qgis,
             step4_dir=step4_run_dir,
             toi_name=toi_name,
-            costing_models=[str(c) for c in costing_models],
-            contours=contours,
+            costing_models=unique_modes,
+            contours=unique_contours,
             h3_resolution=int(base_res)
         )
         if hasattr(generator, "generate_matrix_workspaces"):
             files_generated = generator.generate_matrix_workspaces(step4_run_dir)
             logger.info(f"Successfully generated \033[1;92m{files_generated}\033[0m QGIS matrix workspace(s).")
         else:
-            logger.warning("QGISWorkspaceGenerator.generate_matrix_workspaces method not yet implemented (Pending Iteration 5). Skipping UI generation.")
+            logger.warning("QGISWorkspaceGenerator.generate_matrix_workspaces method not yet implemented. Skipping UI generation.")
     except Exception as e:
         logger.error(f"Failed to generate QGIS workspaces: {str(e)}")
         raise e

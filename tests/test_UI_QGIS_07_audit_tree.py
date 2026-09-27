@@ -1,12 +1,13 @@
 # tests/test_UI_QGIS_07_audit_tree.py
-# VERSION ID: TST45
+# VERSION ID: TST46
 import pytest
 import xml.etree.ElementTree as ET
 import h3
 from pathlib import Path
 from core.qgis_workspaces import QGISWorkspaceGenerator
 from core.engine import get_duckdb_connection
-from tests.conftest import get_mock_config
+from core.parquet_contracts import ParquetContractValidator
+from tests.conftest import get_mock_config, ContractMockBuilder
 
 def test_UI_QGIS_07_3_axis_audit_tree_and_anticrash(tmp_path: Path) -> None:
     """
@@ -27,13 +28,28 @@ def test_UI_QGIS_07_3_axis_audit_tree_and_anticrash(tmp_path: Path) -> None:
         cell_int_1 = int(cell_hex_1, 16)
         cell_int_2 = int(cell_hex_2, 16)
         
+        contract = ParquetContractValidator.get_master_schema_contract([10], include_siblings=True)
+        rows = [
+            {
+                "id": "'poi_1'",
+                "theme": "'places'", "type": "'place'",
+                "h3_res10": f"[{cell_int_1}::BIGINT]",
+                "h3_res10_str": f"'[{cell_int_1}]'",
+                "misc": "{'categories': {'primary': 'restaurant'}}",
+                "qgis_misc_str": "'{\"primary\": \"restaurant\"}'"
+            },
+            {
+                "id": "'poi_2'",
+                "theme": "'places'", "type": "'place'",
+                "h3_res10": f"[{cell_int_2}::BIGINT]",
+                "h3_res10_str": f"'[{cell_int_2}]'",
+                "misc": "{'categories': {'primary': 'cafe'}}",
+                "qgis_misc_str": "'{\"primary\": \"cafe\"}'"
+            }
+        ]
+        
+        ContractMockBuilder.create_table(conn, "mock_places", contract, rows)
         pq_path = tmp_path / "places_place_uccle.parquet"
-        conn.execute(f"""
-            CREATE TABLE mock_places AS 
-            SELECT 'poi_1' as id, [{cell_int_1}::BIGINT] as h3_res10, CAST('[{cell_int_1}]' AS VARCHAR) as h3_res10_str, {{'categories': {{'primary': 'restaurant'}}}} as misc
-            UNION ALL
-            SELECT 'poi_2' as id, [{cell_int_2}::BIGINT] as h3_res10, CAST('[{cell_int_2}]' AS VARCHAR) as h3_res10_str, {{'categories': {{'primary': 'cafe'}}}} as misc
-        """)
         conn.execute(f"COPY mock_places TO '{pq_path.as_posix()}' (FORMAT PARQUET)")
         
         generator = QGISWorkspaceGenerator(conn, tmp_path, "uccle", [], [], 10)

@@ -1,8 +1,9 @@
 # core/logic_step_2.py
-# VERSION ID: LGC38
+# VERSION ID: LGC41
 import duckdb
 import logging
 from typing import List, Optional
+from core.udfs_spatial import _h3_latlng_to_cell_udf
 
 logger = logging.getLogger(__name__)
 
@@ -10,6 +11,10 @@ class Step2Processor:
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
         self.conn.execute("INSTALL spatial; LOAD spatial;")
+        self._register_udfs()
+
+    def _register_udfs(self) -> None:
+        self.conn.create_function("h3_latlng_to_cell_udf", _h3_latlng_to_cell_udf, [float, float, int], int, null_handling="special") # type: ignore
 
     def enforce_strict_multipart_geometry(self, table_name: str, geom_col: str, expected_type: str) -> None:
         if expected_type.upper() == "GEOMETRY": return
@@ -107,7 +112,62 @@ class Step2Processor:
             where_clauses.append("ST_Area(geometry) >= 20.0")
 
         full_where = " AND ".join(where_clauses)
-        sql_query = f"SELECT * FROM {source_expression} WHERE {full_where};"
+        
+        # Discover dynamic H3 resolutions present in the input to aggregate them properly
+        try:
+            desc = self.conn.execute(f"DESCRIBE SELECT * FROM {source_expression}").fetchall()
+            h3_cols = [r[0] for r in desc if r[0].startswith('h3_res')]
+            h3_aggs = [f"FIRST({c}) AS {c}" for c in h3_cols]
+            h3_aggs_str = ", ".join(h3_aggs)
+            if h3_aggs_str:
+                h3_aggs_str = ", " + h3_aggs_str
+                
+            h3_cols_str = ", ".join(h3_cols)
+            if h3_cols_str:
+                h3_cols_str = ", " + h3_cols_str
+        except duckdb.BinderException:
+            h3_aggs_str = ""
+            h3_cols_str = ""
+
+        # [REG-FLT-DEDUP-01] Hybrid Anti-Stacking Deduplication
+        # Splitting into grouped vs clustered CTEs cleanly circumvents nested aggregate BinderExceptions
+        sql_query = f"""
+        WITH pre_filtered AS (
+            SELECT * FROM {source_expression} WHERE {full_where}
+        ),
+        grouped AS (
+            SELECT 
+                list(id) AS all_ids,
+                FIRST(geometry) AS geometry,
+                theme,
+                type,
+                FIRST(version) AS version,
+                FIRST(misc) AS misc,
+                qgis_misc_str
+                {h3_aggs_str}
+            FROM pre_filtered
+            GROUP BY 
+                theme, 
+                type, 
+                h3_latlng_to_cell_udf(ST_Y(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))), ST_X(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))), 15),
+                qgis_misc_str
+        ),
+        clustered AS (
+            SELECT 
+                all_ids[1] AS id,
+                COALESCE(all_ids[2:], []::VARCHAR[]) AS siblings_ids,
+                geometry,
+                theme,
+                type,
+                version,
+                misc,
+                qgis_misc_str
+                {h3_cols_str}
+            FROM grouped
+        )
+        SELECT * FROM clustered;
+        """
+        
         self.conn.execute(f"CREATE TABLE {output_table_name} AS {sql_query}")
         
         if has_cat_key and cat_path:

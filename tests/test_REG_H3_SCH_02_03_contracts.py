@@ -1,5 +1,5 @@
 # tests/test_REG_H3_SCH_02_03_contracts.py
-# VERSION ID: TST42
+# VERSION ID: TST43
 import pytest
 from pathlib import Path
 from core.engine import get_duckdb_connection
@@ -52,6 +52,7 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
             CREATE TABLE mock_step4 AS 
             SELECT 
                 622053393961615359::BIGINT as origin_h3,
+                ST_GeomFromText('POINT(4.35 50.81)') as origin_centroid,
                 'auto'::VARCHAR as costing,
                 15::INTEGER as contour,
                 {{'cells': [622053393961615359, 622053393961615360]::BIGINT[], 'overlap': [0, 1]::TINYINT[]}} as coverage_res8,

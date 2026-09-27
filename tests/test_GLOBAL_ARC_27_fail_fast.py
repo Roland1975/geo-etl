@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_27_fail_fast.py
-# VERSION ID: TST39
+# VERSION ID: TST42
 import duckdb
 import pytest
 import requests
@@ -7,6 +7,8 @@ from pathlib import Path
 from unittest.mock import patch, MagicMock
 from core.logic_step_4 import Step4ValhallaProcessor
 from core.qgis_workspaces import QGISWorkspaceGenerator
+from core.parquet_contracts import ParquetContractValidator
+from tests.conftest import ContractMockBuilder
 
 @patch('requests.Session.post')
 def test_GLOBAL_ARC_27_fail_fast_routing(mock_post: MagicMock, memory_db: duckdb.DuckDBPyConnection) -> None:
@@ -15,13 +17,20 @@ def test_GLOBAL_ARC_27_fail_fast_routing(mock_post: MagicMock, memory_db: duckdb
     Validates that network interruptions are explicitly bubbled up.
     """
     mock_post.side_effect = requests.exceptions.ConnectionError("API Down")
-    # v0.38: Origin must be a LineString (road network)
-    memory_db.execute("CREATE TEMP TABLE mock_rout AS SELECT '1' AS id, 'transportation' as theme, 'segment' as type, [613046197090779135]::BIGINT[] as h3_res8, ST_Multi(ST_GeomFromText('LINESTRING(148000 169000, 148050 169050)')) AS geometry")
+    
+    contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=True)
+    rows = [{
+        "id": "'1'",
+        "theme": "'transportation'",
+        "type": "'segment'",
+        "h3_res8": "[613046197090779135]::BIGINT[]",
+        "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(148000 169000, 148050 169050)'))"
+    }]
+    ContractMockBuilder.create_table(memory_db, "mock_rout", contract, rows)
     
     processor = Step4ValhallaProcessor(memory_db, api_url="http://mock")
     
     with pytest.raises(duckdb.InvalidInputException, match=r"API Down"):
-        # v0.38 signature: source, target, costing, contour(int), target_res(int)
         processor.process_isochrones("mock_rout", "out_fail", "auto", 5, 8)
 
 @patch("core.qgis_workspaces.QGISWorkspaceGenerator._generate_h3_grid")

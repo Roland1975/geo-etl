@@ -1,5 +1,5 @@
 # config/settings.py
-# VERSION ID: CFG31
+# VERSION ID: CFG40
 import os
 import configparser
 import ast
@@ -58,6 +58,7 @@ def load_config(ini_file_name: str = "settings.ini") -> StrictConfig:
                 parsed_val = False
             else:
                 try:
+                    # Natively handles lists of dictionaries (e.g. routing_profiles)
                     parsed_val = ast.literal_eval(val_str)
                 except (ValueError, SyntaxError):
                     parsed_val = val_str

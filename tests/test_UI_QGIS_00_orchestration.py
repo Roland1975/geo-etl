@@ -1,5 +1,5 @@
 # tests/test_UI_QGIS_00_orchestration.py
-# VERSION ID: TUQ39
+# VERSION ID: TUQ40
 import pytest
 import duckdb
 from pathlib import Path
@@ -89,8 +89,7 @@ def test_UI_QGIS_12_orchestration_step_4(mock_gen: MagicMock, mock_post: MagicMo
 
     config = _prepare_config("step_4", tmp_path)
     config["step_4.valhalla_api_url"] = "http://mock"
-    config["step_4.isochrone_costing_models"] = ["auto"]
-    config["step_4.isochrone_contours_minutes"] = [5]
+    config["step_4.routing_profiles"] = [{"mode": "auto", "contour": 5, "target_res": 8}]
     config["step_4.isochrone_smoothing_profiles"] = {}
     config["step_1.h3_resolutions"] = [8]
     

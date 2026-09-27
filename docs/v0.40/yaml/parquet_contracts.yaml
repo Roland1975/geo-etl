@@ -1,8 +1,8 @@
-# docs/v0.39/yaml/parquet_contracts.yaml
-# VERSION ID: PQC39
+# docs/v0.40/yaml/parquet_contracts.yaml
+# VERSION ID: PQC40
 document:
   title: "GeoParquet Data Contracts"
-  version: "v0.39"
+  version: "v0.40"
   description: "Physical schema definitions, Feature Store matrices, and dynamic misc struct mappings dictating the ETL flow."
 
 contracts:
@@ -44,6 +44,9 @@ contracts:
       - name: "id"
         type: "VARCHAR"
         description: "Overture Maps global entity identifier."
+      - name: "siblings_ids"
+        type: "VARCHAR[]"
+        description: "Array of overlapping UUIDs deduplicated via H3 micro-clustering [REG-FLT-DEDUP-01]."
       - name: "geometry"
         type: "GEOMETRY"
         description: "Reprojected, BBOX-clipped MULTI* geometry."
@@ -127,6 +130,9 @@ contracts:
       - name: "origin_h3"
         type: "BIGINT"
         description: "Network-Centric origin H3 cell (dynamic resolution)."
+      - name: "origin_centroid"
+        type: "GEOMETRY"
+        description: "Native WGS84 exact point extracted from the network geometry used as Valhalla origin [REG-VAL-05]."
       - name: "costing"
         type: "VARCHAR"
         description: "Transport model (e.g., auto, bicycle, pedestrian)."
@@ -145,3 +151,27 @@ contracts:
       - name: "isochrone_geom"
         type: "GEOMETRY"
         description: "Legacy Valhalla-generated footprint (Kept solely for QGIS Audit)."
+
+  - step: "Step 5: Analytical Consolidation & Metrics"
+    metadata:
+      target_crs: "N/A (Tabular Metrics Output)"
+      geometry: "origin_centroid (WGS84) [REG-METRICS-01]"
+    columns:
+      - name: "origin_h3"
+        type: "BIGINT"
+        description: "Network-Centric origin H3 cell."
+      - name: "origin_centroid"
+        type: "GEOMETRY"
+        description: "Exact WGS84 point of origin mapping to Step 4."
+      - name: "costing"
+        type: "VARCHAR"
+        description: "Transport model."
+      - name: "contour"
+        type: "INTEGER"
+        description: "Time contour limit (in minutes)."
+      - name: "accessible_places_count"
+        type: "INTEGER"
+        description: "Total number of unique POIs accessible, strictly deduplicated."
+      - name: "accessible_places_ids"
+        type: "VARCHAR[]"
+        description: "Deduplicated array of accessible POI UUIDs."

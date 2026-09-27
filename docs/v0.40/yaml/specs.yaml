@@ -1,8 +1,8 @@
-# docs/v0.39/yaml/specs.yaml
-# VERSION ID: SPC41
+# docs/v0.40/yaml/specs.yaml
+# VERSION ID: SPC40
 document:
   title: "GEO ETL - Tag-Driven Matrix"
-  version: "v0.39"
+  version: "v0.40"
   description: "Data Contracts, Architectural Rules & Strict Test Mappings"
 
 specifications:
@@ -63,6 +63,7 @@ specifications:
     perimeters:
       - "STEP 3"
       - "STEP 4"
+      - "STEP 5"
     title: "Dynamic Spatial Hydration"
     description: "Uses Python introspection (<code>DESCRIBE SELECT</code>) prior to execution to dynamically inject <code>ST_GeomFromWKB()</code> casting only when binary BLOB types are detected in GeoParquet files."
     implementation: "DESCRIBE SELECT"
@@ -72,6 +73,7 @@ specifications:
     perimeters:
       - "STEP 3"
       - "STEP 4"
+      - "STEP 5"
     title: "Empty State Resilience"
     description: "Pipeline guarantees execution for emptied layers, safely bypassing execution while strictly outputting a 0-row GeoParquet respecting the Data Contract Schema."
     implementation: "CREATE TABLE ... AS"
@@ -148,6 +150,7 @@ specifications:
     perimeters:
       - "STEP 1"
       - "STEP 3"
+      - "STEP 5"
     title: "Anti-OOM Resource Confinement"
     description: "DuckDB connections MUST enforce <code>PRAGMA threads=1</code> globally to prevent explosive thread multipliers. Parallelism must be exclusively managed by Python."
     implementation: "PRAGMA threads=1"
@@ -330,6 +333,14 @@ specifications:
     implementation: "ST_Area(geometry) >= 20.0"
     test_binding: "test_REG_FLT_SEM_01_semantic.py"
 
+  - id: "REG-FLT-DEDUP-01"
+    perimeters:
+      - "STEP 2"
+    title: "Hybrid Anti-Stacking Deduplication"
+    description: "Resolves overlapping points (e.g., stacked apartments or multiple POIs in one building) using H3 micro-clustering (Res 14/15) and semantic keys. Condenses identical geometries into a single row while pushing sibling UUIDs into an array."
+    implementation: "siblings_ids = list(id) FILTER (WHERE id != FIRST(id))"
+    test_binding: "test_REG_FLT_DEDUP_01_stacking.py"
+
   - id: "REG-VAL-01"
     perimeters:
       - "STEP 4"
@@ -361,6 +372,22 @@ specifications:
     description: "Validates that a single input road segment is correctly densified and dynamically mapped to the requested H3 target resolution for the Valhalla starting origin based on effort."
     implementation: "target_res"
     test_binding: "test_REG_VAL_04_adaptative.py"
+
+  - id: "REG-VAL-05"
+    perimeters:
+      - "STEP 4"
+    title: "Parametric Routing Profiles & Exact Origins"
+    description: "Replaces combinatorial routing loops with explicit <code>routing_profiles</code> mapping transport modes, contours, and target resolutions. Extracts the exact WGS84 native coordinate <code>origin_centroid</code> for network seeding instead of relying on geometric approximations."
+    implementation: "origin_centroid = ST_Transform(ST_Centroid(...))"
+    test_binding: "test_REG_VAL_05_parametric.py"
+
+  - id: "REG-METRICS-01"
+    perimeters:
+      - "STEP 5"
+    title: "Accessibility Metrics Engine"
+    description: "Resolves isochrone multi-overlap and eliminates double counting natively in DuckDB using <code>list(DISTINCT unnest())</code>. Performs strict EQUI-JOIN between the Coverage Matrix and the Spatial Feature Store."
+    implementation: "list(DISTINCT unnest(places_ids))"
+    test_binding: "test_REG_METRICS_01_consolidation.py"
 
   - id: "REG-QA-01"
     perimeters:

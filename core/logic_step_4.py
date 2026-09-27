@@ -1,5 +1,5 @@
 # core/logic_step_4.py
-# VERSION ID: LGC39
+# VERSION ID: LGC40
 import duckdb
 import requests
 import json
@@ -20,6 +20,7 @@ class Step4ValhallaProcessor:
     [GLOBAL-ARC-12] Dynamic Feature Processing engine for Network-Centric Isochrones.
     Calculates dynamic origins using adaptative H3 resolution, and outputs a 
     Coverage Matrix [REG-H3-OVL-01] utilizing Broad/Narrow phase evaluation.
+    Extracts the exact WGS84 native coordinate `origin_centroid` [REG-VAL-05].
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection, api_url: str = "http://localhost:8002", smoothing_profiles: Optional[Dict[str, Any]] = None):
         self.conn = conn
@@ -237,6 +238,7 @@ class Step4ValhallaProcessor:
     def process_isochrones(self, source_expression: str, output_table_name: str, costing: str, contour: int, target_res: int, h3_resolutions: Optional[List[int]] = None) -> None:
         """
         [REG-H3-SCH-03] Generates Network-Centric Isochrones and Coverage Matrices.
+        Uses origin_centroid [REG-VAL-05] strictly extracted from physical network traces.
         """
         # [GLOBAL-ARC-25] Defaults injected dynamically to prevent unit tests breakage
         if h3_resolutions is None:
@@ -248,8 +250,8 @@ class Step4ValhallaProcessor:
         except duckdb.BinderException:
             logger.warning(f"Table missing in {source_expression}. Skipping Routing execution.")
             
-            # Dynamic Empty Fallback
-            empty_cols = ["NULL::BIGINT AS origin_h3", "NULL AS costing", "NULL::INTEGER AS contour"]
+            # Dynamic Empty Fallback including origin_centroid
+            empty_cols = ["NULL::BIGINT AS origin_h3", "NULL::GEOMETRY AS origin_centroid", "NULL AS costing", "NULL::INTEGER AS contour"]
             for res in h3_resolutions:
                 empty_cols.append(f"{{'cells': []::BIGINT[], 'overlap': []::TINYINT[]}} AS coverage_res{res}")
             empty_cols.append("NULL::GEOMETRY AS isochrone_geom")
@@ -274,10 +276,13 @@ class Step4ValhallaProcessor:
                 FROM densified
             ),
             origins AS (
-                SELECT DISTINCT h3_latlng_to_cell_udf(ST_Y(pt_wgs84), ST_X(pt_wgs84), {target_res}) AS origin_h3 
+                SELECT 
+                    h3_latlng_to_cell_udf(ST_Y(pt_wgs84), ST_X(pt_wgs84), {target_res}) AS origin_h3,
+                    FIRST(pt_wgs84) AS origin_centroid
                 FROM points WHERE pt_wgs84 IS NOT NULL
+                GROUP BY 1
             )
-            SELECT origin_h3, h3_center_lng_udf(origin_h3) AS lon, h3_center_lat_udf(origin_h3) AS lat
+            SELECT origin_h3, origin_centroid, ST_X(origin_centroid) AS lon, ST_Y(origin_centroid) AS lat
             FROM origins WHERE origin_h3 IS NOT NULL
         """)
 
@@ -286,7 +291,7 @@ class Step4ValhallaProcessor:
         self.processed_calls = 0
 
         # Dynamic SELECT Columns construction based on config resolutions
-        select_cols = ["origin_h3", "costing", "contour"]
+        select_cols = ["origin_h3", "origin_centroid", "costing", "contour"]
         for res in h3_resolutions:
             select_cols.append(f"h3_coverage_matrix_udf(ST_AsWKB(ST_Transform(isochrone_geom, 'EPSG:3812', 'OGC:CRS84')), {res}) AS coverage_res{res}")
         select_cols.append("isochrone_geom")
@@ -294,12 +299,12 @@ class Step4ValhallaProcessor:
 
         sql_query = f"""
         WITH valhalla_api AS (
-            SELECT origin_h3, valhalla_isochrone_geojson_udf(lon, lat, '{costing}', {contour}) AS geojson_str
+            SELECT origin_h3, origin_centroid, valhalla_isochrone_geojson_udf(lon, lat, '{costing}', {contour}) AS geojson_str
             FROM tmp_valhalla_inputs_{output_table_name}
         ),
         geoms AS (
             SELECT 
-                origin_h3, '{costing}' AS costing, {contour} AS contour,
+                origin_h3, origin_centroid, '{costing}' AS costing, {contour} AS contour,
                 ST_Multi(ST_MakeValid(ST_Transform(ST_GeomFromGeoJSON(geojson_str), 'OGC:CRS84', 'EPSG:3812'))) AS isochrone_geom
             FROM valhalla_api WHERE geojson_str IS NOT NULL
         )

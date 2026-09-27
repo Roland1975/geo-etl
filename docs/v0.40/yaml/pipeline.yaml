@@ -1,8 +1,8 @@
-# docs/v0.39/yaml/pipeline.yaml
-# VERSION ID: PPL39
+# docs/v0.40/yaml/pipeline.yaml
+# VERSION ID: PPL40
 document:
   title: "GEO ETL Pipeline"
-  version: "v0.39"
+  version: "v0.40"
   description: "Algorithmic Workflow, Data Contracts & UI Generation Logic"
 
 steps:
@@ -89,15 +89,21 @@ steps:
           - "Reject entities strictly dropping below the <code>step_2.confidence</code> value [REG-PLC-QUAL-01]."
           - "Append geometric metrics (e.g. Area > 20 m²) for buildings [REG-FLT-GEO-01]."
       - id: "2"
+        name: "Hybrid Anti-Stacking Deduplication [REG-FLT-DEDUP-01]"
+        details:
+          - "Compute H3 Resolution 15 micro-cells on feature centroids."
+          - "Execute Semantic GROUP BY clustering based on type, street attributes, or local spatial proximity."
+          - "Retain FIRST(id) as master and aggregate remaining identical IDs into the <code>siblings_ids</code> array to prevent downstream explosion."
+      - id: "3"
         name: "Parametric QGIS Generation (Filtered)"
         details:
           - "Replicate Set Cover routing generation natively matched against the filtered Master outputs [UI-QGIS-08]."
           - "Enforce strict UX Anti-Crash state mapping <code>checked=\"Qt::Unchecked\"</code> globally [UI-QGIS-04]."
-      - id: "3"
+      - id: "4"
         name: "Data Contract (Filtered Schema)"
         details:
           - "<strong>Input/Output CRS:</strong> EPSG:3812 (Lambert 2008)."
-          - "<strong>Cardinality:</strong> 1-1 (Strictly equivalent to Step 1 schema structure, reduced volumetry)."
+          - "<strong>Cardinality:</strong> 1-1 (Reduced volumetry with aggregated <code>siblings_ids</code>)."
 
   - id: "step_3"
     title: "Step 3: Spatial Feature Store (Node Schema)"
@@ -125,10 +131,10 @@ steps:
     title: "Step 4: Network-Centric Routing & Coverage Matrix"
     tasks:
       - id: "1"
-        name: "Network-Centric Seeding & Adaptative Resolution"
+        name: "Parametric Routing Profiles & Exact Origins"
         details:
-          - "Isolate routing origins strictly to filtered transportation segments (Network-Centric) rather than individual POIs."
-          - "Compute source H3 cell resolutions dynamically at runtime (e.g., Res 11 for Pedestrian, Res 8 for Auto) adjusting to the costing contour."
+          - "Extract strictly precise <code>origin_centroid</code> in WGS84 before H3 indexing."
+          - "Loop over explicit <code>routing_profiles</code> tuples defined in the configuration combining mode, time contour, and target resolution dynamically [REG-VAL-05]."
       - id: "2"
         name: "Broad & Narrow Phase Overlap [REG-H3-OVL-01]"
         details:
@@ -142,7 +148,26 @@ steps:
         name: "Data Contract (Coverage Schema)"
         details:
           - "<strong>Cardinality:</strong> 1-N (One row per dynamic <code>origin_h3</code>)."
-          - "<strong>GeoParquet Contract [REG-H3-SCH-03]:</strong><div class=\"schema-block\">origin_h3 : BIGINT<br>costing : VARCHAR ('auto', 'bicycle', 'pedestrian')<br>contour : INTEGER (Threshold in minutes)<br>coverage_resX : STRUCT(cells BIGINT[], overlap TINYINT[])<br>isochrone_geom : GEOMETRY</div>"
+          - "<strong>GeoParquet Contract [REG-H3-SCH-03]:</strong><div class=\"schema-block\">origin_h3 : BIGINT<br>origin_centroid : GEOMETRY<br>costing : VARCHAR<br>contour : INTEGER<br>coverage_resX : STRUCT(cells BIGINT[], overlap TINYINT[])<br>isochrone_geom : GEOMETRY</div>"
+
+  - id: "step_5"
+    title: "Step 5: Analytical Consolidation & Metrics"
+    tasks:
+      - id: "1"
+        name: "Matrix & Feature Store Extraction"
+        details:
+          - "Execute UNNEST() on the Step 4 Coverage Matrix arrays."
+          - "Perform strictly typed INNER JOIN against the Step 3 Feature Store using H3 spatial index mapping [REG-METRICS-01]."
+      - id: "2"
+        name: "Overlap Resolution & Anti-Double Counting"
+        details:
+          - "Resolve overlapping K-Ring matrices natively by applying <code>list(DISTINCT unnest(places_ids))</code>."
+          - "Guarantee perfect uniqueness per routing origin before emitting scalar counts."
+      - id: "3"
+        name: "Data Contract (Metrics Schema)"
+        details:
+          - "<strong>Cardinality:</strong> 1-1 (One row per origin/costing/contour)."
+          - "<strong>GeoParquet Contract:</strong><div class=\"schema-block\">origin_h3 : BIGINT<br>origin_centroid : GEOMETRY<br>costing : VARCHAR<br>contour : INTEGER<br>accessible_places_count : INTEGER<br>accessible_places_ids : VARCHAR[]</div>"
 
   - id: "step_99"
     title: "Step 99: Quality Assurance & Portal"

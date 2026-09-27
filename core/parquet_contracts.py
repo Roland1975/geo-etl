@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: PQC39
+# VERSION ID: PQC41
 import duckdb
 import logging
 from typing import List, Dict
@@ -14,9 +14,10 @@ class ParquetContractValidator:
     """
     
     @staticmethod
-    def get_master_schema_contract(resolutions: List[int]) -> Dict[str, str]:
+    def get_master_schema_contract(resolutions: List[int], include_siblings: bool = False) -> Dict[str, str]:
         """
         Returns the strictly expected column names and DuckDB SQL types for the Master Tables.
+        [REG-FLT-DEDUP-01] Dynamically includes siblings_ids array for Step 2 outputs.
         """
         contract = {
             'id': 'VARCHAR',
@@ -24,8 +25,13 @@ class ParquetContractValidator:
             'theme': 'VARCHAR',
             'type': 'VARCHAR',
             'version': 'INTEGER',
+            'misc': 'STRUCT',  # <-- FIX : Réintégration de la structure sémantique
             'qgis_misc_str': 'VARCHAR'
         }
+        
+        if include_siblings:
+            contract['siblings_ids'] = 'VARCHAR[]'
+            
         for res in resolutions:
             contract[f'h3_res{res}'] = 'BIGINT[]'
             contract[f'h3_res{res}_str'] = 'VARCHAR'
@@ -55,10 +61,11 @@ class ParquetContractValidator:
     def get_coverage_schema_contract(resolutions: List[int]) -> Dict[str, str]:
         """
         [REG-H3-SCH-03] Isochrone Coverage Matrix Contract.
-        Integrates Broad/Narrow phase overlapping states [REG-H3-OVL-01].
+        Integrates Broad/Narrow phase overlapping states [REG-H3-OVL-01] and precise origin centroids [REG-VAL-05].
         """
         contract = {
             'origin_h3': 'BIGINT',
+            'origin_centroid': 'GEOMETRY',
             'costing': 'VARCHAR',
             'contour': 'INTEGER',
             'isochrone_geom': 'GEOMETRY'
@@ -67,6 +74,21 @@ class ParquetContractValidator:
             contract[f'coverage_res{res}'] = 'STRUCT'
             
         return contract
+
+    @staticmethod
+    def get_metrics_schema_contract() -> Dict[str, str]:
+        """
+        [REG-METRICS-01] Accessibility Metrics Engine Contract for Step 5.
+        Outputs strict, deduplicated scalar access counts.
+        """
+        return {
+            'origin_h3': 'BIGINT',
+            'origin_centroid': 'GEOMETRY',
+            'costing': 'VARCHAR',
+            'contour': 'INTEGER',
+            'accessible_places_count': 'INTEGER',
+            'accessible_places_ids': 'VARCHAR[]'
+        }
 
     @classmethod
     def validate_file(cls, conn: duckdb.DuckDBPyConnection, file_path: Path, expected_contract: Dict[str, str], require_misc: bool = True) -> bool:
