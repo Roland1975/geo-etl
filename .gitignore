@@ -45,8 +45,7 @@ docs/*
 !docs/*/
 # 3. On ignore TOUT le contenu à l'intérieur de ces dossiers (html, .md, .txt)
 docs/*/*
-# 4. On force la conservation UNIQUEMENT des dossiers yaml et templates
+# 4. On force la conservation UNIQUEMENT des dossiers yaml
 !docs/*/yaml/
-!docs/*/templates/
 # 5. On force la conservation du prompt d'initialisation
 !docs/*/prompt_initio.txt

@@ -1,5 +1,5 @@
 # core/logic_step_4.py
-# VERSION ID: LGC40
+# VERSION ID: LGC41
 import duckdb
 import requests
 import json
@@ -12,6 +12,7 @@ import h3
 from typing import List, Dict, Any, Optional
 
 from core.udfs_spatial import _segmentize_udf, _dump_points_udf, _h3_latlng_to_cell_udf
+from core.utils_assertions import enforce_strict_multipart_geometry
 
 logger = logging.getLogger(__name__)
 
@@ -218,22 +219,8 @@ class Step4ValhallaProcessor:
         ) # type: ignore
 
     def enforce_strict_multipart_geometry(self, table_name: str, geom_col: str, expected_type: str) -> None:
-        if expected_type.upper() == "GEOMETRY": return
-        
-        query = f"SELECT DISTINCT ST_GeometryType({geom_col}) FROM {table_name} WHERE {geom_col} IS NOT NULL"
-        rows = self.conn.execute(query).fetchall()
-        if not rows: return
-        
-        types = []
-        wkb_mapping = {1: 'POINT', 2: 'LINESTRING', 3: 'POLYGON', 4: 'MULTIPOINT', 5: 'MULTILINESTRING', 6: 'MULTIPOLYGON', 7: 'GEOMETRYCOLLECTION'}
-        for row in rows:
-            val = row[0]
-            if isinstance(val, int): types.append(wkb_mapping.get(val % 1000, str(val)).upper())
-            elif val is not None: types.append(str(val).upper().replace(' Z', '').replace(' M', ''))
-                
-        types = list(set(types))
-        if len(types) > 1 or (types and types[0] != expected_type.upper()):
-            raise ValueError(f"[GLOBAL-ARC-10] Contract Violation in '{table_name}': Expected {expected_type.upper()}, found {types}.")
+        """[GLOBAL-ARC-31] Delegated to core.utils_assertions to optimize tokens."""
+        enforce_strict_multipart_geometry(self.conn, table_name, geom_col, expected_type)
 
     def process_isochrones(self, source_expression: str, output_table_name: str, costing: str, contour: int, target_res: int, h3_resolutions: Optional[List[int]] = None) -> None:
         """

@@ -1,5 +1,5 @@
 # core/logic_step_1.py
-# VERSION ID: LGC37
+# VERSION ID: LGC41
 import duckdb
 import logging
 import time
@@ -11,6 +11,7 @@ from core.udfs_spatial import (
     _h3_latlng_to_cell_udf, 
     _h3_polygon_wkb_to_cells_udf
 )
+from core.utils_assertions import enforce_strict_multipart_geometry, verify_row_count
 
 logger = logging.getLogger(__name__)
 
@@ -59,24 +60,8 @@ class Step1Processor:
         self.conn.create_function("h3_polygon_wkb_to_cells_udf", _h3_polygon_wkb_to_cells_udf, [bytes, int], 'BIGINT[]', null_handling="special") # type: ignore
 
     def enforce_strict_multipart_geometry(self, table_name: str, geom_col: str, expected_type: str) -> None:
-        if expected_type == "GEOMETRY": return
-        
-        query = f"SELECT DISTINCT ST_GeometryType({geom_col}) FROM {table_name} WHERE {geom_col} IS NOT NULL"
-        rows = self.conn.execute(query).fetchall()
-        if not rows: return
-        
-        types = []
-        wkb_mapping = {1: 'POINT', 2: 'LINESTRING', 3: 'POLYGON', 4: 'MULTIPOINT', 5: 'MULTILINESTRING', 6: 'MULTIPOLYGON'}
-        for row in rows:
-            val = row[0]
-            if isinstance(val, int):
-                types.append(wkb_mapping.get(val % 1000, str(val)).upper())
-            elif val is not None:
-                types.append(str(val).upper().replace(' Z', '').replace(' M', ''))
-                
-        types = list(set(types))
-        if len(types) > 1 or (types and types[0] != expected_type.upper()):
-            raise ValueError(f"[GLOBAL-ARC-10] Contract Violation in '{table_name}': Expected {expected_type.upper()}, found {types}.")
+        """[GLOBAL-ARC-31] Delegated to core.utils_assertions to optimize tokens."""
+        enforce_strict_multipart_geometry(self.conn, table_name, geom_col, expected_type)
 
     def verify_schema_types(self, table_name: str, expected_types: Dict[str, str]) -> bool:
         query = f"DESCRIBE {table_name}"
@@ -87,9 +72,8 @@ class Step1Processor:
         return True
 
     def verify_row_count(self, table_name: str, expected_count: int) -> bool:
-        res = self.conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
-        count = res[0] if res else 0
-        return count == expected_count
+        """[GLOBAL-ARC-31] Delegated to core.utils_assertions to optimize tokens."""
+        return verify_row_count(self.conn, table_name, expected_count)
 
     def verify_densification_success(self, table_name: str, h3_col: str) -> bool:
         res = self.conn.execute(f"SELECT len({h3_col}) FROM {table_name} LIMIT 1").fetchone()

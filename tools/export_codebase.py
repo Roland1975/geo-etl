@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # tools/export_codebase.py
-# VERSION ID: EXP45
+# VERSION ID: EXP46
 
 import os
 import sys
@@ -31,11 +31,10 @@ def get_physical_files() -> list[str]:
         # Élagage Top-Down : Empêche la fouille des dossiers exclus
         dirs[:] = [d for d in dirs if d not in EXCLUDED_DIRS]
         
-        # Règle spéciale pour 'docs/' : on ne garde que yaml/, templates/ et prompt_initio.txt
+        # Règle spéciale pour 'docs/' : on ne garde strictement que yaml/
         if rel_root.startswith('docs'):
-            # Si on est dans un sous-dossier de docs/ qui n'est ni yaml ni templates, on l'exclut
             parts = rel_root.split(os.sep)
-            if len(parts) >= 3 and parts[2] not in ['yaml', 'templates']:
+            if len(parts) >= 3 and parts[2] not in ['yaml']:
                 continue
                 
         for file in files:
@@ -47,7 +46,7 @@ def get_physical_files() -> list[str]:
             
             # Application stricte des règles pour docs/
             if rel_path.startswith('docs/'):
-                if not (rel_path.endswith('.yaml') or rel_path.endswith('.j2') or rel_path.endswith('prompt_initio.txt')):
+                if not (rel_path.endswith('.yaml') or rel_path.endswith('prompt_initio.txt')):
                     continue
 
             all_files.append(rel_path)

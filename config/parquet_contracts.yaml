@@ -1,9 +1,9 @@
-# docs/v0.40/yaml/parquet_contracts.yaml
-# VERSION ID: PQC40
+# config/parquet_contracts.yaml
+# VERSION ID: PQC41
 document:
-  title: "GeoParquet Data Contracts"
-  version: "v0.40"
-  description: "Physical schema definitions, Feature Store matrices, and dynamic misc struct mappings dictating the ETL flow."
+  title: "GeoParquet Data Contracts (Runtime SSOT)"
+  version: "v0.41"
+  description: "[GLOBAL-ARC-30] Single Source of Truth for physical schemas, validated dynamically at runtime."
 
 contracts:
   - step: "Step 0: Raw Network Extraction"
@@ -27,10 +27,10 @@ contracts:
         type: "INTEGER"
         description: "Data increment version."
       - name: "bbox"
-        type: "STRUCT(xmin, ymin, xmax, ymax)"
-        description: "Native bounding box for pre-filtering."
+        type: "STRUCT"
+        description: "Native bounding box for pre-filtering (STRUCT: xmin, ymin, xmax, ymax)."
       - name: "update_time"
-        type: "VARCHAR / TIMESTAMP"
+        type: "VARCHAR"
         description: "Last entity update timestamp."
       - name: "misc"
         type: "STRUCT"
@@ -39,7 +39,7 @@ contracts:
   - step: "Step 1 & Step 2: H3 Indexation & Semantic Master"
     metadata:
       target_crs: "EPSG:3812 (Lambert 2008)"
-      geometry: "<strong>MULTI* Enforced</strong> [GLOBAL-ARC-10]"
+      geometry: "MULTI* Enforced [GLOBAL-ARC-10]"
     columns:
       - name: "id"
         type: "VARCHAR"
@@ -67,7 +67,7 @@ contracts:
         description: "Stringified extraction of semantic subtypes bypassing GDAL subsetString STRUCT parsing limitations [UI-QGIS-09]."
       - name: "h3_resX"
         type: "BIGINT[]"
-        description: "Array of intersecting H3 spatial indices (Resolutions 8, 9, 10)."
+        description: "Array of intersecting H3 spatial indices (Dynamic Resolutions)."
       - name: "h3_resX_str"
         type: "VARCHAR"
         description: "Stringified representation for QGIS LIKE filtering [UI-QGIS-06]."
@@ -89,7 +89,7 @@ contracts:
   - step: "Step 3: Spatial Feature Store (Node Schema)"
     metadata:
       target_crs: "EPSG:3812"
-      cardinality: "<strong>1-1 per Spatial Cell</strong> (Horizontalized) [REG-H3-SCH-02]"
+      cardinality: "1-1 per Spatial Cell (Horizontalized) [REG-H3-SCH-02]"
     columns:
       - name: "h3_index"
         type: "BIGINT"
@@ -139,15 +139,9 @@ contracts:
       - name: "contour"
         type: "INTEGER"
         description: "Time contour limit (in minutes)."
-      - name: "coverage_res8"
-        type: "STRUCT(cells BIGINT[], overlap TINYINT[])"
-        description: "Nested coverage matrix for Resolution 8."
-      - name: "coverage_res9"
-        type: "STRUCT(cells BIGINT[], overlap TINYINT[])"
-        description: "Nested coverage matrix for Resolution 9."
-      - name: "coverage_res10"
-        type: "STRUCT(cells BIGINT[], overlap TINYINT[])"
-        description: "Nested coverage matrix for Resolution 10."
+      - name: "coverage_resX"
+        type: "STRUCT"
+        description: "Nested coverage matrix mapped dynamically. Format: STRUCT(cells BIGINT[], overlap TINYINT[])."
       - name: "isochrone_geom"
         type: "GEOMETRY"
         description: "Legacy Valhalla-generated footprint (Kept solely for QGIS Audit)."

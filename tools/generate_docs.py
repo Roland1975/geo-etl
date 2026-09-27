@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # tools/generate_docs.py
-# VERSION ID: DOC39
+# VERSION ID: DOC42
 import sys
 import argparse
 import logging
@@ -25,44 +25,43 @@ def main() -> None:
     Fuses YAML data contracts with Jinja2 templates to generate static HTML docs.
     """
     parser = argparse.ArgumentParser(description="GEO ETL - Data-Driven Documentation Generator")
-    parser.add_argument("version", type=str, help="Target version (e.g., v0.36)")
+    parser.add_argument("version", type=str, help="Target version (e.g., v0.41)")
     args = parser.parse_args()
 
     version: str = args.version
     docs_dir: Path = Path("docs") / version
     yaml_dir: Path = docs_dir / "yaml"
-    tpl_dir: Path = docs_dir / "templates"
+    tpl_dir: Path = Path("tools") / "templates"
     html_dir: Path = docs_dir / "html"
 
     # [GLOBAL-ARC-27] Strict I/O validation (Fail-Fast)
-    if not yaml_dir.exists() or not tpl_dir.exists():
-        logger.error(f"[GLOBAL-ARC-27] Required directories (yaml/ or templates/) do not exist for version {version}.")
+    if not tpl_dir.exists():
+        logger.error(f"[GLOBAL-ARC-27] Required directory {tpl_dir.as_posix()} does not exist.")
         sys.exit(1)
 
     html_dir.mkdir(parents=True, exist_ok=True)
 
     logger.info(f"🚀 Starting Data-Driven Documentation Generation for {version}...")
-    logger.info(f"📂 Source YAML: {yaml_dir.as_posix()}")
+    logger.info(f"📂 Source YAMLs: config/ and {yaml_dir.as_posix()}")
     logger.info(f"📂 Source Templates: {tpl_dir.as_posix()}")
     logger.info(f"📂 Target HTML: {html_dir.as_posix()}")
 
     env = Environment(loader=FileSystemLoader(str(tpl_dir)))
 
-    # Target mappings: (YAML Input, Jinja2 Template, HTML Output)
-    targets: List[Tuple[str, str, str]] = [
-        ("parquet_contracts.yaml", "parquet_contracts.html.j2", f"parquet_contracts_{version}.html"),
-        ("pipeline.yaml", "pipeline.html.j2", f"pipeline_{version}.html"),
-        ("specs.yaml", "specs.html.j2", f"specs_{version}.html")
+    # Target mappings: (YAML Input Path, Jinja2 Template, HTML Output)
+    targets: List[Tuple[Path, str, str]] = [
+        (Path("config/parquet_contracts.yaml"), "parquet_contracts.html.j2", f"parquet_contracts_{version}.html"),
+        (yaml_dir / "pipeline.yaml", "pipeline.html.j2", f"pipeline_{version}.html"),
+        (yaml_dir / "specs.yaml", "specs.html.j2", f"specs_{version}.html")
     ]
 
     success_count = 0
 
-    for yaml_file, tpl_file, out_file in targets:
-        yaml_path = yaml_dir / yaml_file
+    for yaml_path, tpl_file, out_file in targets:
         out_path = html_dir / out_file
         
         if not yaml_path.exists():
-            logger.warning(f"⚠️ YAML source {yaml_file} not found in {yaml_dir.as_posix()}. Skipping.")
+            logger.warning(f"⚠️ YAML source {yaml_path.name} not found at {yaml_path.as_posix()}. Skipping.")
             continue
             
         try:
@@ -83,7 +82,7 @@ def main() -> None:
             
         except Exception as e:
             # [GLOBAL-ARC-27] Strict Exception Bubbling
-            logger.error(f"[GLOBAL-ARC-27] Failed to process {yaml_file}: {e}")
+            logger.error(f"[GLOBAL-ARC-27] Failed to process {yaml_path.name}: {e}")
             sys.exit(1)
 
     logger.info(f"🎉 Documentation generation completed successfully! ({success_count}/{len(targets)} files)")

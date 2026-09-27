@@ -1,5 +1,28 @@
 # Makefile
-# VERSION ID: MAK41
+# VERSION ID: MAK42
+
+# Environment detection (Host vs Container)
+DOCKER_ENV := $(wildcard /.dockerenv)
+
+# ==========================================
+# CIBLES D'EXÉCUTION (Pipeline)
+# ==========================================
+# Exécute le pipeline ETL principal.
+# 
+# Usage : 
+#   make etl
+# ==========================================
+etl:
+	@echo "=================================================="
+ifeq ($(DOCKER_ENV),)
+	@echo "🐳 RUNNING FROM HOST (DOCKER EXEC)..."
+	@echo "=================================================="
+	docker exec -it geo-etl python main.py
+else
+	@echo "📦 RUNNING INSIDE DEV CONTAINER (DIRECT EXEC)..."
+	@echo "=================================================="
+	python main.py
+endif
 
 # ==========================================
 # CIBLES DE TESTS (Tollgate CI/CD)
@@ -9,10 +32,6 @@
 # Usage : 
 #   make test
 # ==========================================
-
-# Environment detection (Host vs Container)
-DOCKER_ENV := $(wildcard /.dockerenv)
-
 test:
 	@echo "=================================================="
 ifeq ($(DOCKER_ENV),)
@@ -32,13 +51,30 @@ else
 endif
 
 # ==========================================
+# CIBLES DE DOCUMENTATION (HTML)
+# ==========================================
+# Génère la documentation statique HTML à partir des YAML.
+# Nécessite de passer la version via la variable système 'v'.
+# 
+# Usage : 
+#   make doc v=v0.41
+# ==========================================
+doc:
+	@if [ -z "$(v)" ]; then \
+		echo "❌ Erreur : La variable de version 'v' n'est pas définie."; \
+		echo "💡 Usage : make doc v=v0.xx"; \
+		exit 1; \
+	fi
+	@python tools/generate_docs.py $(v)
+
+# ==========================================
 # CIBLES D'EXPORT (Codebase Audit)
 # ==========================================
 # Concatène la codebase dans un fichier texte unique versionné dans data/.
 # Nécessite de passer la version via la variable système 'v'.
 # 
 # Usage : 
-#   make export v=v0.40
+#   make export v=v0.41
 # ==========================================
 export:
 	@if [ -z "$(v)" ]; then \
@@ -48,3 +84,21 @@ export:
 	fi
 	@chmod +x tools/export_codebase.py
 	@python tools/export_codebase.py $(v)
+
+# ==========================================
+# CIBLES DE PUBLICATION (Release)
+# ==========================================
+# Automatise le flux Git (add, commit, tag, push).
+# Nécessite un message 'm' et un tag 'v'.
+# 
+# Usage : 
+#   make release m="feat: ma nouvelle feature" v=v0.41
+# ==========================================
+release:
+	@if [ -z "$(m)" ] || [ -z "$(v)" ]; then \
+		echo "❌ Erreur : Les variables 'm' (message) et 'v' (version) sont requises."; \
+		echo "💡 Usage : make release m=\"feat: message\" v=v0.xx"; \
+		exit 1; \
+	fi
+	@chmod +x tools/release.sh
+	@./tools/release.sh "$(m)" "$(v)"

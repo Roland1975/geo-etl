@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: MAN38
+# VERSION ID: MAN41
 import os
 import sys
 import shutil
@@ -151,10 +151,10 @@ def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: 
                 schemas_found = True
     
     if step_id == "step_4":
-        models = config["step_4.isochrone_costing_models"]
-        contours = config["step_4.isochrone_contours_minutes"]
-        main_logger.info(f"       -> Routing Models: {COLOR_CYAN}{models}{COLOR_RESET}")
-        main_logger.info(f"       -> Time Contours:  {COLOR_CYAN}{contours} min{COLOR_RESET}")
+        profiles = config["step_4.routing_profiles"]
+        main_logger.info(f"       -> Routing Profiles: {COLOR_CYAN}{len(profiles)} active{COLOR_RESET}")
+        for p in profiles:
+            main_logger.info(f"          - Mode: {p.get('mode')}, Contour: {p.get('contour')}m, Res: {p.get('target_res')}")
         schemas_found = True
     elif step_id == "step_99":
         main_logger.info(f"       -> Semantic Matrix:  {COLOR_CYAN}{config['step_99.run_semantic_matrix']}{COLOR_RESET}")

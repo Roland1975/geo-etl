@@ -1,12 +1,12 @@
 # steps/step_2.py
-# VERSION ID: ST237
+# VERSION ID: ST241
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
-from concurrent.futures import ThreadPoolExecutor, as_completed
+
 from core.logic_step_2 import Step2Processor
 from core.engine import get_duckdb_connection
-from core.qgis_workspaces import QGISWorkspaceGenerator
+from steps.utils_execution import execute_concurrent_batch, trigger_qgis_generation
 from config.settings import OVERTURE_SCHEMAS
 
 logger = logging.getLogger(__name__)
@@ -57,55 +57,37 @@ def run_step_2(config: Dict[str, Any], run_dir: Path) -> None:
     step2_run_dir = run_dir / "step_2"
     step2_run_dir.mkdir(parents=True, exist_ok=True)
 
-    total_saved = 0
-
-    with ThreadPoolExecutor(max_workers=min(len(schemas_to_run), 12)) as executor:
-        futures_map = {}
+    # [GLOBAL-ARC-31] Centralized task dispatching
+    tasks = []
+    for schema in schemas_to_run:
+        theme, feature_type = schema.split('_', 1)
+        local_input_path = input_dir / f"{schema}_{toi_name}.parquet"
         
-        for schema in schemas_to_run:
-            theme, feature_type = schema.split('_', 1)
-            local_input_path = input_dir / f"{schema}_{toi_name}.parquet"
+        if not local_input_path.exists():
+            continue
             
-            if not local_input_path.exists():
-                continue
-                
-            cat_filter = config[f"step_2.{schema}_categories"]
-            if not isinstance(cat_filter, list):
-                cat_filter = ["*"]
-                
-            confidence = float(config["step_2.confidence"])
+        cat_filter = config[f"step_2.{schema}_categories"]
+        if not isinstance(cat_filter, list):
+            cat_filter = ["*"]
             
-            source_expr = f"read_parquet('{local_input_path.as_posix()}')"
-            output_table_name = f"out_filtered_{schema}"
-            output_parquet_path = step2_run_dir / f"{schema}_{toi_name}.parquet"
-            
-            future = executor.submit(_execute_and_export, config, source_expr, output_table_name, output_parquet_path, theme, feature_type, cat_filter, confidence)
-            futures_map[future] = schema
-            
-        for future in as_completed(futures_map):
-            schema = futures_map[future]
-            try:
-                total_saved += future.result()
-            except Exception as e:
-                logger.error(f"Critical failure while processing schema {schema}: {str(e)}")
-                raise e
-                
+        confidence = float(config["step_2.confidence"])
+        
+        source_expr = f"read_parquet('{local_input_path.as_posix()}')"
+        output_table_name = f"out_filtered_{schema}"
+        output_parquet_path = step2_run_dir / f"{schema}_{toi_name}.parquet"
+        
+        args = (config, source_expr, output_table_name, output_parquet_path, theme, feature_type, cat_filter, confidence)
+        tasks.append((_execute_and_export, args, schema))
+        
+    total_saved = execute_concurrent_batch(tasks, max_workers=min(len(schemas_to_run), 12))
     logger.info(f"Step 2 processing successfully concluded. Grand total saved: \033[1;92m{total_saved}\033[0m entries.")
 
-    logger.info("Generating QGIS QA Audit Workspace for Step 2...")
-    conn_qgis = get_duckdb_connection(config, context_id="step2_qgis")
-    try:
-        generator = QGISWorkspaceGenerator(
-            conn=conn_qgis,
-            step4_dir=step2_run_dir,
-            toi_name=toi_name,
-            costing_models=[],
-            contours=[],
-            h3_resolution=10
-        )
-        generator.generate_audit_workspaces(step2_run_dir, "step_2")
-    except Exception as e:
-        logger.error(f"Failed to generate QGIS workspace for Step 2: {e}")
-        raise e
-    finally:
-        conn_qgis.close()
+    # [GLOBAL-ARC-31] Centralized QGIS Orchestration
+    init_kwargs = {
+        "step4_dir": step2_run_dir,
+        "toi_name": toi_name,
+        "costing_models": [],
+        "contours": [],
+        "h3_resolution": 10
+    }
+    trigger_qgis_generation(config, "step2_qgis", init_kwargs, "generate_audit_workspaces", (step2_run_dir, "step_2"))

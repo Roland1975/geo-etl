@@ -1,8 +1,8 @@
-# docs/v0.40/yaml/specs.yaml
-# VERSION ID: SPC40
+# docs/v0.41/yaml/specs.yaml
+# VERSION ID: SPC41
 document:
   title: "GEO ETL - Tag-Driven Matrix"
-  version: "v0.40"
+  version: "v0.41"
   description: "Data Contracts, Architectural Rules & Strict Test Mappings"
 
 specifications:
@@ -204,6 +204,22 @@ specifications:
     implementation: "try...except NotImplementedException"
     test_binding: "test_GLOBAL_ARC_29_udf_idempotence.py"
 
+  - id: "GLOBAL-ARC-30"
+    perimeters:
+      - "GLOBAL"
+    title: "Contract-Driven Runtime"
+    description: "Designates <code>config/parquet_contracts.yaml</code> as the Single Source of Truth (SSOT) executable at runtime. Strictly forbids hardcoded data schemas in Python classes. Validation and test mocks hydrate dynamically from this YAML."
+    implementation: "ParquetContractValidator._load_yaml()"
+    test_binding: "test_REG_H3_SCH_01_parquet_contracts.py"
+
+  - id: "GLOBAL-ARC-31"
+    perimeters:
+      - "GLOBAL"
+    title: "Code Deduplication & Token Optimization"
+    description: "Thread pool orchestration, exception bubbling, QGIS generation hooks, and geometrical assertions must strictly utilize shared utilities (<code>utils_execution.py</code>, <code>utils_assertions.py</code>, <code>utils_mock.py</code>) to minimize token consumption and boilerplate."
+    implementation: "execute_concurrent_batch(), trigger_qgis_generation()"
+    test_binding: "test_GLOBAL_ARC_11_isolation.py"
+
   - id: "GLOBAL-CFG-1"
     perimeters:
       - "CONFIG"
@@ -281,7 +297,7 @@ specifications:
       - "STEP 1"
       - "STEP 2"
     title: "GeoParquet Master Schema"
-    description: "Enforces standard schema across all 15 schemas."
+    description: "Enforces standard schema across all 15 schemas. Reads dynamically from the YAML SSOT."
     implementation: "ParquetContractValidator"
     test_binding: "test_REG_H3_SCH_01_parquet_contracts.py"
 
@@ -289,7 +305,7 @@ specifications:
     perimeters:
       - "STEP 3"
     title: "GeoParquet Node Schema (Feature Store)"
-    description: "Enforces the Spatial Feature Store (Node Schema) pivoting the primary key to <code>h3_index</code> and horizontalizing entity IDs into <code>VARCHAR[]</code> arrays."
+    description: "Enforces the Spatial Feature Store (Node Schema) pivoting the primary key to <code>h3_index</code> and horizontalizing entity IDs into <code>VARCHAR[]</code> arrays. Reads dynamically from the YAML SSOT."
     implementation: "get_node_schema_contract()"
     test_binding: "test_REG_H3_SCH_02_03_contracts.py"
 
@@ -297,7 +313,7 @@ specifications:
     perimeters:
       - "STEP 4"
     title: "GeoParquet Coverage Matrix Schema"
-    description: "Enforces the Isochrone Coverage Matrix, structuring overlap data into <code>STRUCT(cells BIGINT[], overlap TINYINT[])</code> by resolution."
+    description: "Enforces the Isochrone Coverage Matrix, structuring overlap data into <code>STRUCT(cells BIGINT[], overlap TINYINT[])</code> by resolution. Reads dynamically from the YAML SSOT."
     implementation: "get_coverage_schema_contract()"
     test_binding: "test_REG_H3_SCH_02_03_contracts.py"
 
