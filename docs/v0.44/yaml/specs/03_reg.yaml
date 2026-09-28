@@ -1,5 +1,5 @@
-# docs/v0.43/yaml/specs/03_reg.yaml
-# VERSION ID: SPC43
+# docs/v0.44/yaml/specs/03_reg.yaml
+# VERSION ID: SPC44
 specifications:
   - id: "REG-DL-01"
     perimeters:
@@ -133,16 +133,16 @@ specifications:
   - id: "REG-VAL-04"
     perimeters:
       - "STEP 4"
-    title: "Macro/Micro Separation & Seed Resolution"
-    description: "Validates that origins are seeded at the strictly specified origin_seed_resolution, and that outputs correctly pivot between Macro (Res 9) and Micro (Res 10) flattened structures."
-    implementation: "target_res & origin_seed_resolution"
+    title: "Asymmetric Seeding & Macro/Micro Separation"
+    description: "Introduces Asymmetric Seeding. If origin_res exists, it utilizes Fast Tabular UNNEST. If missing, it falls back to Dynamic Geometric Densification. Validates that outputs correctly pivot between Macro (Res 9) and Micro (Res 10) flattened structures."
+    implementation: "target_res & origin_res extraction"
     test_binding: "test_REG_VAL_04_adaptative.py"
 
   - id: "REG-VAL-05"
     perimeters:
       - "STEP 4"
-    title: "Parametric Routing Profiles & Exact Origins"
-    description: "Replaces combinatorial routing loops with explicit <code>routing_profiles</code>. Extracts the exact WGS84 native coordinate <code>origin_centroid</code> for network seeding, and dynamically injects speed modifiers into the Valhalla costing_options."
+    title: "Parametric Routing Profiles & Centroid Origins"
+    description: "Replaces combinatorial routing loops with explicit <code>routing_profiles</code>. Extracts WGS84 coordinates either via mathematical hex centroids (Tabular) or native ST_Centroid extraction (Geometric). Dynamically injects speed modifiers into Valhalla costing_options."
     implementation: "origin_centroid & costing_options"
     test_binding: "test_REG_VAL_05_parametric.py"
 

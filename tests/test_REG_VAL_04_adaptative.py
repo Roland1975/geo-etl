@@ -1,29 +1,49 @@
 # tests/test_REG_VAL_04_adaptative.py
-# VERSION ID: TST43
+# VERSION ID: TST44
 import duckdb
 import pytest
 import h3
 from unittest.mock import patch, MagicMock
 from core.logic_step_4 import Step4ValhallaProcessor
+from core.parquet_contracts import ParquetContractValidator
+from tests.conftest import ContractMockBuilder
 
 @patch('requests.Session.post')
-def test_REG_VAL_04_macro_micro_schema(mock_post: MagicMock, memory_db: duckdb.DuckDBPyConnection) -> None:
+def test_REG_VAL_04_macro_micro_schema_and_asymmetric_seeding(mock_post: MagicMock, memory_db: duckdb.DuckDBPyConnection) -> None:
     """
-    [REG-VAL-04] Macro/Micro Separation & Seed Resolution.
-    Validates that origins are seeded at the strictly specified origin_res,
-    and that the outputs correctly pivot between Macro (Res 9) and Micro (Res 10) flattened structures.
+    [REG-VAL-04] Asymmetric Seeding & Macro/Micro Separation.
+    Validates that origins are seeded via Fast Tabular Mode if origin_res exists,
+    or Geometric Densification if missing. Outputs must pivot between Macro (Res 9) 
+    and Micro (Res 10) flattened structures.
     """
     # Mock Valhalla Response
     mock_post.return_value.json.return_value = {
         "features": [{"geometry": {"type": "Polygon", "coordinates": [[[4.34, 50.8], [4.35, 50.8], [4.35, 50.81], [4.34, 50.81], [4.34, 50.8]]]}}]
     }
     
-    # Insert a dummy habitable road segment
-    memory_db.execute("CREATE TEMP TABLE mock_road AS SELECT 'road_1' AS id, 'transportation' as theme, 'segment' as type, ST_Multi(ST_GeomFromText('LINESTRING(148000 169000, 148050 169050)')) AS geometry, {'class': 'primary'} AS misc")
+    # Build strict mock using ContractMockBuilder [GLOBAL-ARC-28]
+    contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=True)
+    
+    # Using a known valid cell mapped approximately to Brussels (EPSG:3812)
+    cell_hex = h3.latlng_to_cell(50.8, 4.34, 8) if hasattr(h3, 'latlng_to_cell') else h3.geo_to_h3(50.8, 4.34, 8)
+    cell_int = int(cell_hex, 16)
+    
+    rows = [{
+        "id": "'road_1'",
+        "theme": "'transportation'",
+        "type": "'segment'",
+        "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(649000 665000, 649050 665050)'))",
+        "h3_res8": f"[{cell_int}]::BIGINT[]",
+        "h3_res8_str": f"'[{cell_int}]'",
+        "misc": "{'class': 'primary'}"
+    }]
+    
+    ContractMockBuilder.create_table(memory_db, "mock_road", contract, rows)
     
     processor = Step4ValhallaProcessor(memory_db, api_url="http://mock")
     
-    # 1. Test Micro Phase Output (Target Res: 10, Origin Res: 11)
+    # 1. Test Micro Phase Output & Geometric Mode (Target Res: 10, Origin Res: 11)
+    # h3_res11 does not exist in the mock -> falls back to ST_Segmentize_UDF
     processor.process_isochrones(
         source_expression="mock_road", 
         output_table_name="out_iso_micro", 
@@ -41,7 +61,8 @@ def test_REG_VAL_04_macro_micro_schema(mock_post: MagicMock, memory_db: duckdb.D
     actual_seed_res_micro = h3.get_resolution(hex(origin_val_micro[0])[2:])
     assert actual_seed_res_micro == 11, f"[REG-VAL-04] Seed Resolution Violation: Expected Res 11, got {actual_seed_res_micro}."
     
-    # 2. Test Macro Phase Output (Target Res: 9, Origin Res: 8)
+    # 2. Test Macro Phase Output & Tabular Mode (Target Res: 9, Origin Res: 8)
+    # h3_res8 exists in the mock -> uses Fast Tabular UNNEST
     processor.process_isochrones(
         source_expression="mock_road", 
         output_table_name="out_iso_macro", 

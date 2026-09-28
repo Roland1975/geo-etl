@@ -1,5 +1,5 @@
 # core/logic_step_4.py
-# VERSION ID: LGC43
+# VERSION ID: LGC44
 import json
 import duckdb
 import logging
@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 class Step4ValhallaProcessor:
     """
     [GLOBAL-ARC-12] Dynamic Feature Processing engine for Network-Centric Isochrones.
-    Calculates dynamic origins using fixed seed resolution, and outputs a Flattened
+    Calculates dynamic origins using Asymmetric Seeding [REG-VAL-04] and outputs a Flattened
     Macro/Micro Table [REG-H3-OVL-01] optimized for Broad/Narrow phase SQL intersections.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection, api_url: str = "http://localhost:8002", smoothing_profiles: Optional[Dict[str, Any]] = None, habitable_roads_classes: Optional[List[str]] = None):
@@ -75,6 +75,24 @@ class Step4ValhallaProcessor:
                 
         self.conn.create_function("h3_to_parent_udf", _h3_to_parent_udf, [int, int], int, null_handling="special") # type: ignore
 
+        # [REG-VAL-05] Mathematical Centroid Extraction for Fast Tabular Mode
+        def _h3_cell_to_lat_udf(h3_index: int) -> float:
+            if h3_index is None: return 0.0
+            try:
+                h_str = hex(h3_index)[2:]
+                return h3.cell_to_latlng(h_str)[0] if hasattr(h3, 'cell_to_latlng') else h3.h3_to_geo(h_str)[0]
+            except Exception: return 0.0
+
+        def _h3_cell_to_lng_udf(h3_index: int) -> float:
+            if h3_index is None: return 0.0
+            try:
+                h_str = hex(h3_index)[2:]
+                return h3.cell_to_latlng(h_str)[1] if hasattr(h3, 'cell_to_latlng') else h3.h3_to_geo(h_str)[1]
+            except Exception: return 0.0
+
+        self.conn.create_function("h3_cell_to_lat_udf", _h3_cell_to_lat_udf, [int], float, null_handling="special") # type: ignore
+        self.conn.create_function("h3_cell_to_lng_udf", _h3_cell_to_lng_udf, [int], float, null_handling="special") # type: ignore
+
         # Valhalla Vectorized PyArrow UDF [GLOBAL-ARC-20] via Factory
         valhalla_arrow_udf = build_valhalla_isochrone_udf(self.api_url, self.smoothing_profiles, self._update_progress)
         self.conn.create_function(
@@ -90,7 +108,7 @@ class Step4ValhallaProcessor:
     def process_isochrones(self, source_expression: str, output_table_name: str, profile: Dict[str, Any]) -> None:
         """
         [REG-H3-SCH-03] Generates Network-Centric Isochrones and Flattened Macro/Micro Tables.
-        Uses origin_res strictly extracted from habitable network traces to maximize pooling.
+        [REG-VAL-04] Implements Asymmetric Seeding to strictly optimize centroid extractions.
         """
         costing = str(profile.get("mode", "auto"))
         contour = int(profile.get("contour", 5))
@@ -102,8 +120,9 @@ class Step4ValhallaProcessor:
         opts_str = json.dumps(opts) if opts else ""
             
         try:
-            desc_info = self.conn.execute(f"DESCRIBE SELECT geometry FROM {source_expression}").fetchone()
-            col_type = str(desc_info[1]).upper() if desc_info else "GEOMETRY"
+            desc_info = self.conn.execute(f"DESCRIBE SELECT * FROM {source_expression}").fetchall()
+            columns = {str(row[0]): str(row[1]).upper() for row in desc_info}
+            col_type = columns.get("geometry", "GEOMETRY")
         except duckdb.BinderException:
             logger.warning(f"Table missing in {source_expression}. Skipping Routing execution.")
             
@@ -119,32 +138,57 @@ class Step4ValhallaProcessor:
         geom_expr = "ST_GeomFromWKB(geometry)" if "BLOB" in col_type else "geometry"
         roads_sql = ", ".join([f"'{r}'" for r in self.habitable_roads_classes])
         
-        # Target EXCLUSIVELY habitable network segments dynamically driven by config
-        self.conn.execute(f"""
-            CREATE TEMP TABLE tmp_valhalla_inputs_{output_table_name} AS
-            WITH segments AS (
-                SELECT {geom_expr} AS geom 
-                FROM {source_expression} 
-                WHERE ST_GeometryType({geom_expr}) IN ('LINESTRING', 'MULTILINESTRING')
-                  AND misc['class'] IN ({roads_sql})
-            ),
-            densified AS (
-                SELECT ST_GeomFromWKB(ST_Segmentize_UDF(ST_AsWKB(geom), 5.0)) AS geom FROM segments
-            ),
-            points AS (
-                SELECT ST_Transform(ST_GeomFromWKB(unnest(ST_DumpPoints_UDF(ST_AsWKB(geom)))), 'EPSG:3812', 'OGC:CRS84') AS pt_wgs84 
-                FROM densified
-            ),
-            origins AS (
+        # [REG-VAL-04] Asymmetric Seeding Architecture
+        target_h3_col = f"h3_res{origin_res}"
+        has_origin_res = target_h3_col in columns
+
+        if has_origin_res:
+            logger.info(f"   [REG-VAL-04] Origin Res {origin_res} detected. Using Fast Tabular Mode (Mathematical Centroids).")
+            origins_sql = f"""
+                WITH segments AS (
+                    SELECT unnest({target_h3_col}) AS origin_h3
+                    FROM {source_expression}
+                    WHERE misc['class'] IN ({roads_sql})
+                ),
+                origins AS (
+                    SELECT DISTINCT origin_h3
+                    FROM segments
+                    WHERE origin_h3 IS NOT NULL
+                )
                 SELECT 
-                    h3_latlng_to_cell_udf(ST_Y(pt_wgs84), ST_X(pt_wgs84), {origin_res}) AS origin_h3,
-                    FIRST(pt_wgs84) AS origin_centroid
-                FROM points WHERE pt_wgs84 IS NOT NULL
-                GROUP BY 1
-            )
-            SELECT origin_h3, origin_centroid, ST_X(origin_centroid) AS lon, ST_Y(origin_centroid) AS lat
-            FROM origins WHERE origin_h3 IS NOT NULL
-        """)
+                    origin_h3,
+                    h3_cell_to_lng_udf(origin_h3) AS lon, 
+                    h3_cell_to_lat_udf(origin_h3) AS lat
+                FROM origins
+            """
+        else:
+            logger.info(f"   [REG-VAL-04] Origin Res {origin_res} missing. Using Dynamic Geometric Mode (Densification).")
+            origins_sql = f"""
+                WITH segments AS (
+                    SELECT {geom_expr} AS geom 
+                    FROM {source_expression} 
+                    WHERE ST_GeometryType({geom_expr}) IN ('LINESTRING', 'MULTILINESTRING')
+                      AND misc['class'] IN ({roads_sql})
+                ),
+                densified AS (
+                    SELECT ST_GeomFromWKB(ST_Segmentize_UDF(ST_AsWKB(geom), 5.0)) AS geom FROM segments
+                ),
+                points AS (
+                    SELECT ST_Transform(ST_GeomFromWKB(unnest(ST_DumpPoints_UDF(ST_AsWKB(geom)))), 'EPSG:3812', 'OGC:CRS84') AS pt_wgs84 
+                    FROM densified
+                ),
+                origins AS (
+                    SELECT 
+                        h3_latlng_to_cell_udf(ST_Y(pt_wgs84), ST_X(pt_wgs84), {origin_res}) AS origin_h3,
+                        FIRST(pt_wgs84) AS origin_centroid
+                    FROM points WHERE pt_wgs84 IS NOT NULL
+                    GROUP BY 1
+                )
+                SELECT origin_h3, ST_X(origin_centroid) AS lon, ST_Y(origin_centroid) AS lat
+                FROM origins WHERE origin_h3 IS NOT NULL
+            """
+
+        self.conn.execute(f"CREATE TEMP TABLE tmp_valhalla_inputs_{output_table_name} AS {origins_sql}")
 
         res_poi = self.conn.execute(f"SELECT COUNT(*) FROM tmp_valhalla_inputs_{output_table_name}").fetchone()
         self.total_calls = res_poi[0] if res_poi else 0

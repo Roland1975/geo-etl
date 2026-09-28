@@ -1,14 +1,16 @@
-# docs/v0.42/yaml/pipeline/05_step_4.yaml
-# VERSION ID: PPL42
+# docs/v0.44/yaml/pipeline/05_step_4.yaml
+# VERSION ID: PPL44
 steps:
   - id: "step_4"
     title: "Step 4: Network-Centric Routing & Coverage Matrix"
     tasks:
       - id: "1"
-        name: "Parametric Routing Profiles & Exact Origins"
+        name: "Asymmetric Seeding & Parametric Routing [REG-VAL-04]"
         details:
-          - "Extract strictly precise <code>origin_centroid</code> in WGS84 before H3 indexing."
-          - "Loop over explicit <code>routing_profiles</code> tuples defined in the configuration combining mode, time contour, and target resolution dynamically [REG-VAL-05]."
+          - "Introspect source tables dynamically to determine the existence of the requested <code>origin_res</code>."
+          - "<strong>Fast Tabular Mode:</strong> If resolution exists, unnest pre-computed H3 arrays and calculate direct mathematical centroids, bypassing heavy geometrical operations."
+          - "<strong>Dynamic Geometric Mode:</strong> If resolution is missing, fallback to <code>ST_Segmentize_UDF</code> densification and WGS84 point extraction."
+          - "Loop over explicit <code>routing_profiles</code> tuples combining mode, time contour, and target resolution dynamically [REG-VAL-05]."
       - id: "2"
         name: "Broad & Narrow Phase Overlap [REG-H3-OVL-01]"
         details:
