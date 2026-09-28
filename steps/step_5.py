@@ -1,5 +1,5 @@
 # steps/step_5.py
-# VERSION ID: ST541
+# VERSION ID: ST543
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -11,8 +11,8 @@ from steps.utils_execution import execute_concurrent_batch
 
 logger = logging.getLogger(__name__)
 
-def _execute_and_export(config: Dict[str, Any], matrix_expr: str, fs_expr: str, table_name: str, out_parquet: Path, resolution: int, task_label: str) -> int:
-    logger.info(f"Processing Accessibility Metrics for {task_label} (Base Res {resolution})...")
+def _execute_and_export(config: Dict[str, Any], matrix_expr: str, fs_expr: str, table_name: str, out_parquet: Path, target_res: int, task_label: str) -> int:
+    logger.info(f"Processing Accessibility Metrics for {task_label} (Target Res {target_res})...")
     
     context_id = f"step5_{task_label}"
     conn = get_duckdb_connection(config, context_id=context_id)
@@ -23,7 +23,7 @@ def _execute_and_export(config: Dict[str, Any], matrix_expr: str, fs_expr: str, 
             matrix_expr=matrix_expr, 
             fs_expr=fs_expr, 
             output_table_name=table_name, 
-            resolution=resolution
+            target_res=target_res
         )
         
         res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
@@ -47,8 +47,8 @@ def _execute_and_export(config: Dict[str, Any], matrix_expr: str, fs_expr: str, 
 
 def run_step_5(config: Dict[str, Any], run_dir: Path) -> None:
     """
-    [REG-METRICS-01] Analytical Consolidation & Accessibility Metrics.
-    Loops through dynamically generated Step 4 Isochrones and joins them against the Step 3 Feature Store.
+    [REG-METRICS-01] Analytical Consolidation & Metrics.
+    Loops through dynamically generated Step 4 Macro/Micro tables and joins them against the Step 3 Feature Store.
     """
     if not bool(config["step_5.enabled"]):
         logger.info("Step 5 (Metrics Consolidation) is explicitly disabled. Skipping.")
@@ -56,12 +56,10 @@ def run_step_5(config: Dict[str, Any], run_dir: Path) -> None:
 
     logger.info("📈 Starting Step 5: Analytical Consolidation & Metrics Generation.")
 
-    h3_resolutions = config["step_1.h3_resolutions"]
-    if not isinstance(h3_resolutions, list) or not h3_resolutions:
-        raise ValueError("[GLOBAL-ARC-25] step_1.h3_resolutions must be a non-empty list.")
-    
-    # We use the widest/base resolution defined in the pipeline to maximize network reach evaluation
-    base_res = int(h3_resolutions[0])
+    routing_profiles = config["step_4.routing_profiles"]
+    if not isinstance(routing_profiles, list):
+        raise ValueError("[GLOBAL-ARC-25] step_4.routing_profiles must be a valid list.")
+        
     toi_name = str(config["global.toi_name"])
     
     step5_run_dir = run_dir / "step_5"
@@ -71,15 +69,9 @@ def run_step_5(config: Dict[str, Any], run_dir: Path) -> None:
     step3_input_dir = Path(str(config["step_5.input_dir_step_3"])) if str(config["step_5.input_dir_step_3"]) else run_dir / "step_3"
     step4_input_dir = Path(str(config["step_5.input_dir_step_4"])) if str(config["step_5.input_dir_step_4"]) else run_dir / "step_4"
 
-    fs_file = list(step3_input_dir.glob(f"feature_store_res{base_res}_*.parquet"))
-    if not fs_file:
-        logger.warning(f"Feature Store file for resolution {base_res} not found in {step3_input_dir}. Skipping Step 5.")
-        return
-    fs_expr = f"read_parquet('{fs_file[0].as_posix()}')"
-
     matrix_files = list(step4_input_dir.glob("isochrones_*.parquet"))
     if not matrix_files:
-        logger.warning(f"No Coverage Matrix files found in {step4_input_dir}. Skipping Step 5.")
+        logger.warning(f"No Macro/Micro Coverage tables found in {step4_input_dir}. Skipping Step 5.")
         return
 
     # [GLOBAL-ARC-31] Centralized task dispatching
@@ -89,11 +81,26 @@ def run_step_5(config: Dict[str, Any], run_dir: Path) -> None:
         parts = matrix_file.name.replace("isochrones_", "").replace(f"_{toi_name}.parquet", "").replace(".parquet", "")
         task_label = parts
         
+        # Dynamically map the correct target_res from the routing profile
+        target_res = 9
+        task_costing = task_label.split('_')[0]
+        task_contour = task_label.split('_')[1].replace('m', '')
+        for p in routing_profiles:
+            if str(p.get("mode")) == task_costing and str(p.get("contour")) == task_contour:
+                target_res = int(p.get("target_res", 9))
+                break
+                
+        fs_file = list(step3_input_dir.glob(f"feature_store_res{target_res}_*.parquet"))
+        if not fs_file:
+            logger.warning(f"Feature Store file for resolution {target_res} not found in {step3_input_dir} for {task_label}. Skipping.")
+            continue
+            
+        fs_expr = f"read_parquet('{fs_file[0].as_posix()}')"
         out_table = f"out_metrics_{task_label.replace('-', '_')}"
         out_parquet = step5_run_dir / f"metrics_{task_label}_{toi_name}.parquet"
         matrix_expr = f"read_parquet('{matrix_file.as_posix()}')"
         
-        args = (config, matrix_expr, fs_expr, out_table, out_parquet, base_res, task_label)
+        args = (config, matrix_expr, fs_expr, out_table, out_parquet, target_res, task_label)
         tasks.append((_execute_and_export, args, task_label))
         
     total_saved = execute_concurrent_batch(tasks, max_workers=min(len(matrix_files), 6))

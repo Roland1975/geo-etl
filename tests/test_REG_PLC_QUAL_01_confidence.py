@@ -1,9 +1,10 @@
 # tests/test_REG_PLC_QUAL_01_confidence.py
-# VERSION ID: TRP41
+# VERSION ID: TRP43
 import duckdb
 import pytest
 from core.logic_step_2 import Step2Processor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils_assertions import verify_survival, verify_elimination
 from tests.conftest import ContractMockBuilder
 
 def test_REG_PLC_QUAL_01_confidence(memory_db: duckdb.DuckDBPyConnection) -> None:
@@ -35,5 +36,5 @@ def test_REG_PLC_QUAL_01_confidence(memory_db: duckdb.DuckDBPyConnection) -> Non
     processor = Step2Processor(memory_db)
     processor.process_feature("mock_conf", "out_conf", "places", "place", categories_filter=["*"], confidence_threshold=0.7)
     
-    assert processor.verify_survival("out_conf", "valid"), "[REG-PLC-QUAL-01] Confidence Filter Violation: Valid entity dropped."
-    assert processor.verify_elimination("out_conf", "low"), "[REG-PLC-QUAL-01] Confidence Filter Violation: Low confidence entity survived."
+    assert verify_survival(memory_db, "out_conf", "valid"), "[REG-PLC-QUAL-01] Confidence Filter Violation: Valid entity dropped."
+    assert verify_elimination(memory_db, "out_conf", "low"), "[REG-PLC-QUAL-01] Confidence Filter Violation: Low confidence entity survived."

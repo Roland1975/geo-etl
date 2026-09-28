@@ -1,5 +1,5 @@
 # core/qgis_workspaces.py
-# VERSION ID: QGW39
+# VERSION ID: QGW43
 import duckdb
 import os
 import xml.etree.ElementTree as ET
@@ -254,8 +254,7 @@ class QGISWorkspaceGenerator:
     def generate_matrix_workspaces(self, step4_dir: Path) -> int:
         """
         [UI-QGIS-11] Coverage Matrix Visual Audit.
-        Applies robust positional unnesting CTE to extract Overlap 0 (Core) and 1 (Fringe) cleanly.
-        Dynamically targets self.h3_resolution.
+        Adapts to the new v0.43 flattened Macro/Micro schema using UNION BY NAME.
         """
         parquet_files = list(step4_dir.glob("isochrones_*.parquet"))
         if not parquet_files: return 0
@@ -265,43 +264,36 @@ class QGISWorkspaceGenerator:
         self.current_out_dir = workspaces_dir
         
         union_paths = ", ".join([f"'{pq.as_posix()}'" for pq in parquet_files])
-        sampled_pq = workspaces_dir / f"audit_matrix_sample50_res{self.h3_resolution}.parquet"
+        sampled_pq = workspaces_dir / f"audit_matrix_sample50.parquet"
         
+        # duckdb UNION BY NAME handles missing h3_cell_res9/10 gracefully between Macro and Micro tables
         self.conn.execute(f"""
             CREATE TEMP TABLE tmp_matrix_sample AS 
-            SELECT origin_h3, costing, contour, coverage_res{self.h3_resolution} AS coverage_target
-            FROM read_parquet([{union_paths}]) 
+            SELECT origin_h3, costing, contour, 
+                   COALESCE(try_cast(h3_cell_res9 AS BIGINT), try_cast(h3_cell_res10 AS BIGINT)) AS h3_index 
+            FROM read_parquet([{union_paths}], union_by_name=true) 
             USING SAMPLE 50
         """)
         
-        # FIX: Positional Unnesting in DuckDB (Valid Syntax)
         self.conn.execute(f"""
             CREATE TABLE audit_matrix AS 
-            WITH unnested_matrix AS (
-                SELECT 
-                    origin_h3, costing, contour,
-                    unnest(coverage_target.cells) AS cell,
-                    unnest(coverage_target.overlap) AS overlap
-                FROM tmp_matrix_sample
-            )
             SELECT 
                 origin_h3, CAST(origin_h3 AS VARCHAR) AS origin_h3_str, costing, contour,
-                cell AS h3_index, CAST(cell AS VARCHAR) AS h3_index_str, overlap,
-                ST_Transform(ST_GeomFromText(h3_cell_to_boundary_wkt_udf_qgis(cell)), 'OGC:CRS84', 'EPSG:3812') AS geometry
-            FROM unnested_matrix
-            WHERE cell IS NOT NULL
+                h3_index, CAST(h3_index AS VARCHAR) AS h3_index_str,
+                ST_Transform(ST_GeomFromText(h3_cell_to_boundary_wkt_udf_qgis(h3_index)), 'OGC:CRS84', 'EPSG:3812') AS geometry
+            FROM tmp_matrix_sample
+            WHERE h3_index IS NOT NULL
         """)
         self.conn.execute(f"COPY audit_matrix TO '{sampled_pq.as_posix()}' (FORMAT PARQUET)")
         
         q, p, r = QGISBuilder.create_minimal_qgis_tree()
-        grp = ET.SubElement(r, 'layer-tree-group', name=f"Coverage Matrix Audit (Res {self.h3_resolution} - Sample 50 Origins)", expanded="1", checked="Qt::Checked")
+        grp = ET.SubElement(r, 'layer-tree-group', name=f"Coverage Matrix Audit (Sample 50 Origins)", expanded="1", checked="Qt::Checked")
         
-        QGISBuilder.add_layer(p, grp, "Coverage Core (Overlap 0)", sampled_pq, "\"overlap\" = 0", self.current_out_dir, self.h3_resolution, "Polygon", "feature", label_field="origin_h3_str")
-        QGISBuilder.add_layer(p, grp, "Coverage Fringe (Overlap 1)", sampled_pq, "\"overlap\" = 1", self.current_out_dir, self.h3_resolution, "Polygon", "grid")
+        QGISBuilder.add_layer(p, grp, "Coverage Cells", sampled_pq, "", self.current_out_dir, 9, "Polygon", "feature", label_field="origin_h3_str")
         
         QGISBuilder.add_osm_layer(p, r)
         
-        ET.ElementTree(q).write(str(workspaces_dir / f"coverage_matrix_audit_res{self.h3_resolution}.qgs"), encoding="utf-8", xml_declaration=True)
+        ET.ElementTree(q).write(str(workspaces_dir / f"coverage_matrix_audit.qgs"), encoding="utf-8", xml_declaration=True)
         
         self.conn.execute("DROP TABLE audit_matrix")
         self.conn.execute("DROP TABLE tmp_matrix_sample")

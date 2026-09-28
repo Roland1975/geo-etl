@@ -1,17 +1,13 @@
 # core/logic_step_1.py
-# VERSION ID: LGC41
+# VERSION ID: LGC43
 import duckdb
 import logging
 import time
-import psutil
 from typing import List, Dict, Any, Optional
-from core.udfs_spatial import (
-    _segmentize_udf, 
-    _dump_points_udf, 
-    _h3_latlng_to_cell_udf, 
-    _h3_polygon_wkb_to_cells_udf
-)
-from core.utils_assertions import enforce_strict_multipart_geometry, verify_row_count
+
+from core.udfs_spatial import register_core_spatial_udfs
+from core.utils_execution import log_perf
+from core.utils_assertions import enforce_strict_multipart_geometry
 
 logger = logging.getLogger(__name__)
 
@@ -45,23 +41,7 @@ class Step1Processor:
         self.segmentize_step_m = segmentize_step_m
         
         self.conn.execute("INSTALL spatial; LOAD spatial;")
-        self._register_udfs()
-
-    def _log_perf(self, stage: str, start_time: float, schema_context: str) -> float:
-        elapsed = time.time() - start_time
-        mem_mb = psutil.Process().memory_info().rss / (1024 * 1024)
-        logger.info(f"   📊 [{schema_context}] {stage} completed in {elapsed:.2f}s | RAM: {mem_mb:.1f} MB")
-        return time.time()
-
-    def _register_udfs(self) -> None:
-        self.conn.create_function("ST_Segmentize_UDF", _segmentize_udf, [bytes, float], bytes, null_handling="special") # type: ignore
-        self.conn.create_function("ST_DumpPoints_UDF", _dump_points_udf, [bytes], 'BLOB[]', null_handling="special") # type: ignore
-        self.conn.create_function("h3_latlng_to_cell_udf", _h3_latlng_to_cell_udf, [float, float, int], int, null_handling="special") # type: ignore
-        self.conn.create_function("h3_polygon_wkb_to_cells_udf", _h3_polygon_wkb_to_cells_udf, [bytes, int], 'BIGINT[]', null_handling="special") # type: ignore
-
-    def enforce_strict_multipart_geometry(self, table_name: str, geom_col: str, expected_type: str) -> None:
-        """[GLOBAL-ARC-31] Delegated to core.utils_assertions to optimize tokens."""
-        enforce_strict_multipart_geometry(self.conn, table_name, geom_col, expected_type)
+        register_core_spatial_udfs(self.conn)
 
     def verify_schema_types(self, table_name: str, expected_types: Dict[str, str]) -> bool:
         query = f"DESCRIBE {table_name}"
@@ -70,10 +50,6 @@ class Step1Processor:
         for col, expected_type in expected_types.items():
             if col not in actual_types or expected_type not in actual_types[col]: return False
         return True
-
-    def verify_row_count(self, table_name: str, expected_count: int) -> bool:
-        """[GLOBAL-ARC-31] Delegated to core.utils_assertions to optimize tokens."""
-        return verify_row_count(self.conn, table_name, expected_count)
 
     def verify_densification_success(self, table_name: str, h3_col: str) -> bool:
         res = self.conn.execute(f"SELECT len({h3_col}) FROM {table_name} LIMIT 1").fetchone()
@@ -139,7 +115,7 @@ class Step1Processor:
             FROM {source_expression}
             WHERE bbox.xmax >= {min_lon} AND bbox.xmin <= {max_lon} AND bbox.ymax >= {min_lat} AND bbox.ymin <= {max_lat}
         """)
-        t0 = self._log_perf("1. BBOX Pre-Filtering", t0, schema_key)
+        t0 = log_perf("1. BBOX Pre-Filtering", t0, schema_key)
 
         self.conn.execute(f"""
             CREATE TEMP TABLE tmp_intersected_{schema_key} AS 
@@ -149,7 +125,7 @@ class Step1Processor:
                 {misc_struct_sql}
             FROM tmp_filtered_{schema_key}
         """)
-        t0 = self._log_perf("2. Spatial Intersection", t0, schema_key)
+        t0 = log_perf("2. Spatial Intersection", t0, schema_key)
 
         self.conn.execute(f"""
             CREATE TEMP TABLE tmp_reprojected_{schema_key} AS 
@@ -158,7 +134,7 @@ class Step1Processor:
             FROM tmp_intersected_{schema_key}
             WHERE ST_IsEmpty(clipped_wgs84) = FALSE {geom_filter}
         """)
-        t0 = self._log_perf("3. Reprojection & Contract Filter", t0, schema_key)
+        t0 = log_perf("3. Reprojection & Contract Filter", t0, schema_key)
 
         h3_cols_sql = self._generate_h3_columns(mapping["strategy"])
         self.conn.execute(f"""
@@ -166,9 +142,9 @@ class Step1Processor:
             SELECT id, geometry, theme, type, version, misc, to_json(misc) AS qgis_misc_str, {h3_cols_sql}
             FROM tmp_reprojected_{schema_key}
         """)
-        self._log_perf("4. H3 Indexing & Final Assembly", t0, schema_key)
+        log_perf("4. H3 Indexing & Final Assembly", t0, schema_key)
         
-        self.enforce_strict_multipart_geometry(output_table_name, "geometry", mapping["geom"])
+        enforce_strict_multipart_geometry(self.conn, output_table_name, "geometry", mapping["geom"])
 
     def _process_lines(self, source_expression: str, output_table_name: str, theme: str, feature_type: str, misc_struct_sql: str, min_lon: float, min_lat: float, max_lon: float, max_lat: float, bbox_wkt: str, schema_key: str, geom_filter: str) -> None:
         h3_agg_cols, h3_select_cols = [], []
@@ -187,7 +163,7 @@ class Step1Processor:
             FROM {source_expression}
             WHERE bbox.xmax >= {min_lon} AND bbox.xmin <= {max_lon} AND bbox.ymax >= {min_lat} AND bbox.ymin <= {max_lat}
         """)
-        t0 = self._log_perf("1. BBOX Pre-Filtering", t0, schema_key)
+        t0 = log_perf("1. BBOX Pre-Filtering", t0, schema_key)
 
         self.conn.execute(f"""
             CREATE TEMP TABLE tmp_intersected_lines_{schema_key} AS 
@@ -197,7 +173,7 @@ class Step1Processor:
                 {misc_struct_sql}
             FROM tmp_filtered_lines_{schema_key}
         """)
-        t0 = self._log_perf("2. Spatial Intersection", t0, schema_key)
+        t0 = log_perf("2. Spatial Intersection", t0, schema_key)
 
         self.conn.execute(f"""
             CREATE TEMP TABLE tmp_base_lines_{schema_key} AS 
@@ -206,7 +182,7 @@ class Step1Processor:
             FROM tmp_intersected_lines_{schema_key}
             WHERE ST_IsEmpty(clipped_wgs84) = FALSE {geom_filter}
         """)
-        t0 = self._log_perf("3. Reprojection & Struct Base", t0, schema_key)
+        t0 = log_perf("3. Reprojection & Struct Base", t0, schema_key)
 
         self.conn.execute(f"""
             CREATE TEMP TABLE tmp_densified_{schema_key} AS 
@@ -216,20 +192,20 @@ class Step1Processor:
             )) AS geom_densified
             FROM tmp_base_lines_{schema_key}
         """)
-        t0 = self._log_perf("4. Metric Densification", t0, schema_key)
+        t0 = log_perf("4. Metric Densification", t0, schema_key)
 
         self.conn.execute(f"""
             CREATE TEMP TABLE tmp_unnested_{schema_key} AS 
             SELECT id, ST_Transform(ST_GeomFromWKB(unnest(ST_DumpPoints_UDF(ST_AsWKB(geom_densified)))), 'EPSG:3812', 'OGC:CRS84') AS pt_wgs84
             FROM tmp_densified_{schema_key}
         """)
-        t0 = self._log_perf("5. Point Unnesting (WKB -> Geometry)", t0, schema_key)
+        t0 = log_perf("5. Point Unnesting (WKB -> Geometry)", t0, schema_key)
 
         self.conn.execute(f"""
             CREATE TEMP TABLE tmp_h3_{schema_key} AS 
             SELECT id, {", ".join(h3_agg_cols)} FROM tmp_unnested_{schema_key} GROUP BY id
         """)
-        t0 = self._log_perf("6. H3 Matrix Aggregation", t0, schema_key)
+        t0 = log_perf("6. H3 Matrix Aggregation", t0, schema_key)
 
         self.conn.execute(f"""
             CREATE TABLE {output_table_name} AS 
@@ -237,6 +213,6 @@ class Step1Processor:
             FROM tmp_base_lines_{schema_key} s 
             LEFT JOIN tmp_h3_{schema_key} h ON s.id = h.id
         """)
-        self._log_perf("7. Master Schema Assembly", t0, schema_key)
+        log_perf("7. Master Schema Assembly", t0, schema_key)
         
-        self.enforce_strict_multipart_geometry(output_table_name, "geometry", "MULTILINESTRING")
+        enforce_strict_multipart_geometry(self.conn, output_table_name, "geometry", "MULTILINESTRING")

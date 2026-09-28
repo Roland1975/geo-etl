@@ -1,9 +1,10 @@
 # tests/test_REG_FLT_SEM_01_semantic.py
-# VERSION ID: TRF41
+# VERSION ID: TRF43
 import duckdb
 import pytest
 from core.logic_step_2 import Step2Processor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils_assertions import verify_survival, verify_elimination
 from tests.conftest import ContractMockBuilder
 
 def test_REG_FLT_SEM_01_semantic(memory_db: duckdb.DuckDBPyConnection) -> None:
@@ -36,8 +37,8 @@ def test_REG_FLT_SEM_01_semantic(memory_db: duckdb.DuckDBPyConnection) -> None:
     processor = Step2Processor(memory_db)
     processor.process_feature("mock_sem", "out_sem", "places", "place", categories_filter=["restaurant"], confidence_threshold=0.0)
     
-    assert processor.verify_survival("out_sem", "valid"), "[REG-FLT-SEM-01] Semantic Filter Violation: Expected entity dropped."
-    assert processor.verify_elimination("out_sem", "bad"), "[REG-FLT-SEM-01] Semantic Filter Violation: Unauthorized entity survived."
+    assert verify_survival(memory_db, "out_sem", "valid"), "[REG-FLT-SEM-01] Semantic Filter Violation: Expected entity dropped."
+    assert verify_elimination(memory_db, "out_sem", "bad"), "[REG-FLT-SEM-01] Semantic Filter Violation: Unauthorized entity survived."
 
 def test_REG_FLT_GEO_01_building_area(memory_db: duckdb.DuckDBPyConnection) -> None:
     """
@@ -73,5 +74,5 @@ def test_REG_FLT_GEO_01_building_area(memory_db: duckdb.DuckDBPyConnection) -> N
     processor = Step2Processor(memory_db)
     processor.process_feature("mock_bld", "out_bld", "buildings", "building", categories_filter=["residential"], confidence_threshold=0.0)
     
-    assert processor.verify_survival("out_bld", "large_valid"), "[REG-FLT-GEO-01] Geometric Filter Violation: Valid building (>= 20m2) was incorrectly dropped."
-    assert processor.verify_elimination("out_bld", "small_dropped"), "[REG-FLT-GEO-01] Geometric Filter Violation: Building (< 20m2) improperly survived the filter."
+    assert verify_survival(memory_db, "out_bld", "large_valid"), "[REG-FLT-GEO-01] Geometric Filter Violation: Valid building (>= 20m2) was incorrectly dropped."
+    assert verify_elimination(memory_db, "out_bld", "small_dropped"), "[REG-FLT-GEO-01] Geometric Filter Violation: Building (< 20m2) improperly survived the filter."

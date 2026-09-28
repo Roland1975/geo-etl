@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_10_geometry.py
-# VERSION ID: TGA38
+# VERSION ID: TGA43
 import pytest
 import duckdb
 from typing import Type, Any, Dict, Generator
@@ -7,6 +7,7 @@ from typing import Type, Any, Dict, Generator
 from core.logic_step_1 import Step1Processor
 from core.logic_step_2 import Step2Processor
 from core.logic_step_4 import Step4ValhallaProcessor
+from core.utils_assertions import enforce_strict_multipart_geometry
 
 @pytest.fixture
 def memory_db() -> Generator[duckdb.DuckDBPyConnection, None, None]:
@@ -28,9 +29,6 @@ def create_mock_mixed_geom_table(conn: duckdb.DuckDBPyConnection, table_name: st
     """)
     return table_name
 
-# [GLOBAL-ARC-10] Matrix Injection: Mutualizing processors that must comply with the Geometric Contract.
-# Note: Step3Processor is strictly excluded in v0.38 as the Feature Store (Node Schema)
-# handles ID arrays and no longer interacts with physical geometries.
 PROCESSOR_MATRIX = [
     (Step1Processor, {"toi_bbox": [0.0, 0.0, 0.0, 0.0], "h3_resolutions": [8], "segmentize_step_m": 5.0}),
     (Step2Processor, {}),
@@ -47,11 +45,12 @@ def test_GLOBAL_ARC_10_strict_multipart_rejection(
     [GLOBAL-ARC-10] Geometric Data Contract.
     Validates that the processor explicitly and violently rejects non-compliant geometries.
     """
+    # The processor is instantiated to ensure internal setup does not crash
     processor = processor_class(memory_db, **init_args)
     table_name = create_mock_mixed_geom_table(memory_db)
     
     with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
-        processor.enforce_strict_multipart_geometry(table_name, "geom", "MULTIPOLYGON")
+        enforce_strict_multipart_geometry(memory_db, table_name, "geom", "MULTIPOLYGON")
 
 @pytest.mark.parametrize("processor_class, init_args", PROCESSOR_MATRIX)
 def test_GLOBAL_ARC_10_mixed_geometry_tolerance(
@@ -68,6 +67,6 @@ def test_GLOBAL_ARC_10_mixed_geometry_tolerance(
     table_name = create_mock_mixed_geom_table(memory_db)
     
     try:
-        processor.enforce_strict_multipart_geometry(table_name, "geom", "GEOMETRY")
+        enforce_strict_multipart_geometry(memory_db, table_name, "geom", "GEOMETRY")
     except ValueError as e:
         pytest.fail(f"[GLOBAL-ARC-10] Contract Violation: The 'GEOMETRY' contract improperly rejected mixed geometries. Caught: {e}")

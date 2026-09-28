@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_27_fail_fast.py
-# VERSION ID: TST42
+# VERSION ID: TST43
 import duckdb
 import pytest
 import requests
@@ -24,14 +24,15 @@ def test_GLOBAL_ARC_27_fail_fast_routing(mock_post: MagicMock, memory_db: duckdb
         "theme": "'transportation'",
         "type": "'segment'",
         "h3_res8": "[613046197090779135]::BIGINT[]",
-        "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(148000 169000, 148050 169050)'))"
+        "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(148000 169000, 148050 169050)'))",
+        "misc": "{'class': 'primary'}"
     }]
     ContractMockBuilder.create_table(memory_db, "mock_rout", contract, rows)
     
     processor = Step4ValhallaProcessor(memory_db, api_url="http://mock")
     
     with pytest.raises(duckdb.InvalidInputException, match=r"API Down"):
-        processor.process_isochrones("mock_rout", "out_fail", "auto", 5, 8)
+        processor.process_isochrones("mock_rout", "out_fail", {"mode": "auto", "contour": 5, "origin_res": 8, "target_res": 9})
 
 @patch("core.qgis_workspaces.QGISWorkspaceGenerator._generate_h3_grid")
 def test_GLOBAL_ARC_27_fail_fast_qgis_generator(mock_grid: MagicMock, memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:

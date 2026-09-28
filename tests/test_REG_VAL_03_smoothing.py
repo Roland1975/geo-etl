@@ -1,5 +1,5 @@
 # tests/test_REG_VAL_03_smoothing.py
-# VERSION ID: TST38
+# VERSION ID: TST43
 import duckdb
 import pytest
 from unittest.mock import patch, MagicMock
@@ -15,7 +15,7 @@ def test_REG_VAL_03_smoothing_profiles(mock_post: MagicMock, memory_db: duckdb.D
     mock_post.return_value.json.return_value = {
         "features": [{"geometry": {"type": "Polygon", "coordinates": [[[4.34, 50.8], [4.35, 50.8], [4.35, 50.81], [4.34, 50.81], [4.34, 50.8]]]}}]
     }
-    # Valid EPSG:3812
+    # Valid EPSG:3812 with habitable road class
     memory_db.execute("""
         CREATE TEMP TABLE mock_poi AS 
         SELECT 
@@ -23,12 +23,13 @@ def test_REG_VAL_03_smoothing_profiles(mock_post: MagicMock, memory_db: duckdb.D
             'transportation' as theme, 
             'segment' as type, 
             [613046197090779135]::BIGINT[] as h3_res8, 
-            ST_Multi(ST_GeomFromText('LINESTRING(649000 665000, 649050 665050)')) AS geometry
+            ST_Multi(ST_GeomFromText('LINESTRING(649000 665000, 649050 665050)')) AS geometry,
+            {'class': 'primary'} AS misc
     """)
     
     mock_profiles = {"auto": {15: {"denoise": 0.8, "generalize": 500.0}}}
     processor = Step4ValhallaProcessor(memory_db, api_url="http://mock", smoothing_profiles=mock_profiles)
-    processor.process_isochrones("mock_poi", "out_smooth", "auto", 15, 8)
+    processor.process_isochrones("mock_poi", "out_smooth", {"mode": "auto", "contour": 15, "origin_res": 8, "target_res": 9})
     
     call_args = mock_post.call_args[1]['json']
     assert call_args['denoise'] == 0.8, "[REG-VAL-03] Smoothing Profile Violation."

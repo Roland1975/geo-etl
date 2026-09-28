@@ -1,36 +1,55 @@
 # steps/step_4.py
-# VERSION ID: ST441
+# VERSION ID: ST443
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
 
 from core.logic_step_4 import Step4ValhallaProcessor
 from core.engine import get_duckdb_connection
-from steps.utils_execution import execute_concurrent_batch, trigger_qgis_generation
 from core.parquet_contracts import ParquetContractValidator
+from steps.utils_execution import execute_concurrent_batch, trigger_qgis_generation
 
 logger = logging.getLogger(__name__)
 
-def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: str, out_parquet: Path, costing: str, contour: int, api_url: str, smoothing_profiles: Dict[str, Any], target_res: int, h3_resolutions: List[int]) -> int:
-    logger.info(f"Generating '{costing}' ({contour}m) Isochrones via Network-Centric Seed (Res {target_res})...")
+def _execute_and_export(
+    config: Dict[str, Any], 
+    source_expr: str, 
+    table_name: str, 
+    out_parquet: Path, 
+    profile: Dict[str, Any], 
+    api_url: str, 
+    smoothing_profiles: Dict[str, Any], 
+    habitable_roads: List[str]
+) -> int:
+    costing = str(profile.get("mode", "auto"))
+    contour = int(profile.get("contour", 5))
+    target_res = int(profile.get("target_res", 9))
+    origin_res = int(profile.get("origin_res", 8))
+    
+    logger.info(f"Generating '{costing}' ({contour}m) Isochrones via Network-Centric Seed (Origin Res {origin_res} -> Target Res {target_res})...")
     
     context_id = f"step4_{costing}_{contour}"
     conn = get_duckdb_connection(config, context_id=context_id)
     
-    processor = Step4ValhallaProcessor(conn, api_url=api_url, smoothing_profiles=smoothing_profiles)
+    processor = Step4ValhallaProcessor(
+        conn, 
+        api_url=api_url, 
+        smoothing_profiles=smoothing_profiles, 
+        habitable_roads_classes=habitable_roads
+    )
     
     try:
-        processor.process_isochrones(source_expression=source_expr, output_table_name=table_name, costing=costing, contour=contour, target_res=target_res, h3_resolutions=h3_resolutions)
+        processor.process_isochrones(source_expression=source_expr, output_table_name=table_name, profile=profile)
         
         res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
         count = res[0] if res else 0
         
         if bool(config["global.export_parquet"]):
-            logger.info(f"Exporting Base Coverage Matrix ({costing}-{contour}m) to Parquet...")
+            logger.info(f"Exporting Flattened Macro/Micro Table ({costing}-{contour}m) to Parquet...")
             conn.execute(f"COPY {table_name} TO '{out_parquet.as_posix()}' (FORMAT PARQUET)")
             
             # [GLOBAL-ARC-27] Enforce Data Contract via Fail-Fast natively linked to dynamic resolutions
-            contract = ParquetContractValidator.get_coverage_schema_contract(h3_resolutions)
+            contract = ParquetContractValidator.get_coverage_schema_contract(target_res)
             ParquetContractValidator.validate_file(conn, out_parquet, contract, require_misc=False)
             
         logger.info(f"Successfully processed {costing}-{contour}m isochrones -> \033[1;92m{count}\033[0m features saved. (Peak RAM: {processor.peak_memory_mb:.1f} MB)")
@@ -46,18 +65,13 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
 def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
     """
     [REG-H3-SCH-03] Network-Centric Routing & Adaptative Coverage.
-    Iterates strictly on (mode, contour, target_res) parameter tuples defined in settings.ini.
+    Iterates strictly on profiles to generate physically separated Macro/Micro tables.
     """
     if not bool(config["step_4.enabled"]):
         logger.info("Step 4 (Valhalla) is explicitly disabled. Skipping.")
         return
 
-    logger.info("🗺️  Starting Step 4: Network-Centric Valhalla Routing & Adaptative Origins.")
-    
-    # [GLOBAL-ARC-25] Strictly extracting configurations from settings.ini
-    h3_resolutions = config["step_1.h3_resolutions"]
-    if not isinstance(h3_resolutions, list) or not h3_resolutions:
-        raise ValueError("[GLOBAL-ARC-25] step_1.h3_resolutions must be a non-empty list.")
+    logger.info("🗺️  Starting Step 4: Network-Centric Valhalla Routing & Macro/Micro Separation.")
     
     routing_profiles = config["step_4.routing_profiles"]
     if not isinstance(routing_profiles, list):
@@ -68,6 +82,14 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
     smoothing_profiles = config["step_4.isochrone_smoothing_profiles"]
     if not isinstance(smoothing_profiles, dict): smoothing_profiles = {}
         
+    # Dynamically fetched from INI to avoid hardcoded SQL logic
+    habitable_roads = config["step_4.habitable_roads_classes"]
+    if not isinstance(habitable_roads, list):
+        habitable_roads = ["primary", "secondary", "tertiary", "residential"]
+        
+    # Global scaling constraint
+    max_threads = int(config["global.max_threads"])
+    
     toi_name = str(config["global.toi_name"])
     
     step4_run_dir = run_dir / "step_4"
@@ -78,7 +100,7 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
         raise ValueError("[GLOBAL-ARC-25] step_4.input_dir cannot be strictly empty.")
     input_dir = Path(str(input_dir_str))
 
-    # [REG-H3-SCH-03] Using Road Networks for accurate origins instead of isolated POIs
+    # [REG-H3-SCH-03] Using Road Networks for accurate origins
     input_file = input_dir / f"transportation_segment_{toi_name}.parquet"
     
     if not input_file.exists():
@@ -90,22 +112,22 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
     for profile in routing_profiles:
         costing = str(profile.get("mode", "auto"))
         contour = int(profile.get("contour", 5))
-        target_res = int(profile.get("target_res", 8))
         
         out_table = f"out_iso_{costing}_{contour}"
         out_parquet = step4_run_dir / f"isochrones_{costing}_{contour}m_{toi_name}.parquet"
         source_expr = f"read_parquet('{input_file.as_posix()}')"
         
-        args = (config, source_expr, out_table, out_parquet, costing, contour, api_url, smoothing_profiles, target_res, h3_resolutions)
+        args = (config, source_expr, out_table, out_parquet, profile, api_url, smoothing_profiles, habitable_roads)
         tasks.append((_execute_and_export, args, f"{costing}_{contour}m"))
         
-    total_saved = execute_concurrent_batch(tasks, max_workers=min(len(routing_profiles), 6))
+    # Pool sizing strictly governed by config, bounded by profile count
+    total_saved = execute_concurrent_batch(tasks, max_workers=min(len(routing_profiles), max_threads))
     logger.info(f"Step 4 routing processing successfully concluded. Total origins routed: \033[1;92m{total_saved}\033[0m.")
 
     # [GLOBAL-ARC-31] Centralized QGIS Orchestration
     unique_modes = list(set([str(p.get("mode", "auto")) for p in routing_profiles]))
     unique_contours = list(set([int(p.get("contour", 5)) for p in routing_profiles]))
-    base_res = int(h3_resolutions[0])
+    base_res = min([int(p.get("target_res", 9)) for p in routing_profiles])
     
     init_kwargs = {
         "step4_dir": step4_run_dir,

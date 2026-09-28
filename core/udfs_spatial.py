@@ -1,9 +1,10 @@
 # core/udfs_spatial.py
-# VERSION ID: UDF37
+# VERSION ID: UDF43
 import h3
 import shapely.wkb
 import shapely.geometry
 import logging
+import duckdb
 from typing import List, Optional
 
 logger = logging.getLogger(__name__)
@@ -77,3 +78,13 @@ def _h3_polygon_wkb_to_cells_udf(geom_blob: Optional[bytes], res: int) -> List[i
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] Error in _h3_polygon_wkb_to_cells_udf: {e}")
         raise e
+
+def register_core_spatial_udfs(conn: duckdb.DuckDBPyConnection) -> None:
+    """
+    [GLOBAL-ARC-31] Code Deduplication & Token Optimization.
+    Centralized registration of core spatial UDFs for DuckDB.
+    """
+    conn.create_function("ST_Segmentize_UDF", _segmentize_udf, [bytes, float], bytes, null_handling="special") # type: ignore
+    conn.create_function("ST_DumpPoints_UDF", _dump_points_udf, [bytes], 'BLOB[]', null_handling="special") # type: ignore
+    conn.create_function("h3_latlng_to_cell_udf", _h3_latlng_to_cell_udf, [float, float, int], int, null_handling="special") # type: ignore
+    conn.create_function("h3_polygon_wkb_to_cells_udf", _h3_polygon_wkb_to_cells_udf, [bytes, int], 'BIGINT[]', null_handling="special") # type: ignore

@@ -1,5 +1,5 @@
 # tests/test_REG_VAL_04_adaptative.py
-# VERSION ID: TST38
+# VERSION ID: TST43
 import duckdb
 import pytest
 import h3
@@ -7,50 +7,54 @@ from unittest.mock import patch, MagicMock
 from core.logic_step_4 import Step4ValhallaProcessor
 
 @patch('requests.Session.post')
-def test_REG_VAL_04_adaptative_origin_resolution(mock_post: MagicMock, memory_db: duckdb.DuckDBPyConnection) -> None:
+def test_REG_VAL_04_macro_micro_schema(mock_post: MagicMock, memory_db: duckdb.DuckDBPyConnection) -> None:
     """
-    [REG-VAL-04] Network-Centric & Adaptative Resolution.
-    Validates that a single input road segment is correctly densified and dynamically
-    mapped to the requested H3 target resolution for the Valhalla starting origin.
+    [REG-VAL-04] Macro/Micro Separation & Seed Resolution.
+    Validates that origins are seeded at the strictly specified origin_res,
+    and that the outputs correctly pivot between Macro (Res 9) and Micro (Res 10) flattened structures.
     """
     # Mock Valhalla Response
     mock_post.return_value.json.return_value = {
         "features": [{"geometry": {"type": "Polygon", "coordinates": [[[4.34, 50.8], [4.35, 50.8], [4.35, 50.81], [4.34, 50.81], [4.34, 50.8]]]}}]
     }
     
-    # Insert a dummy road segment
-    memory_db.execute("CREATE TEMP TABLE mock_road AS SELECT 'road_1' AS id, 'transportation' as theme, 'segment' as type, ST_Multi(ST_GeomFromText('LINESTRING(148000 169000, 148050 169050)')) AS geometry")
+    # Insert a dummy habitable road segment
+    memory_db.execute("CREATE TEMP TABLE mock_road AS SELECT 'road_1' AS id, 'transportation' as theme, 'segment' as type, ST_Multi(ST_GeomFromText('LINESTRING(148000 169000, 148050 169050)')) AS geometry, {'class': 'primary'} AS misc")
     
     processor = Step4ValhallaProcessor(memory_db, api_url="http://mock")
     
-    # 1. Test Pedestrian Mode (Target Res: 11)
+    # 1. Test Micro Phase Output (Target Res: 10, Origin Res: 11)
     processor.process_isochrones(
         source_expression="mock_road", 
-        output_table_name="out_iso_ped", 
-        costing="pedestrian", 
-        contour=5, 
-        target_res=11
+        output_table_name="out_iso_micro", 
+        profile={"mode": "pedestrian", "contour": 5, "origin_res": 11, "target_res": 10}
     )
     
-    res_ped = memory_db.execute("SELECT origin_h3 FROM out_iso_ped LIMIT 1").fetchone()
-    assert res_ped is not None, "Failed to generate origin points for pedestrian."
+    res_micro = memory_db.execute("DESCRIBE out_iso_micro").fetchall()
+    columns_micro = [r[0] for r in res_micro]
     
-    origin_hex_ped = hex(res_ped[0])[2:]
-    actual_res_ped = h3.get_resolution(origin_hex_ped)
-    assert actual_res_ped == 11, f"[REG-VAL-04] Adaptative Resolution Violation: Expected Res 11 for Pedestrian, got {actual_res_ped}."
+    assert "h3_cell_res10" in columns_micro, "[REG-VAL-04] Micro Phase Schema Violation: Missing h3_cell_res10."
+    assert "parent_h3_res9" in columns_micro, "[REG-VAL-04] Micro Phase Schema Violation: Missing parent_h3_res9."
     
-    # 2. Test Auto Mode (Target Res: 8)
+    origin_val_micro = memory_db.execute("SELECT origin_h3 FROM out_iso_micro LIMIT 1").fetchone()
+    assert origin_val_micro is not None, "Failed to generate origin points for micro."
+    actual_seed_res_micro = h3.get_resolution(hex(origin_val_micro[0])[2:])
+    assert actual_seed_res_micro == 11, f"[REG-VAL-04] Seed Resolution Violation: Expected Res 11, got {actual_seed_res_micro}."
+    
+    # 2. Test Macro Phase Output (Target Res: 9, Origin Res: 8)
     processor.process_isochrones(
         source_expression="mock_road", 
-        output_table_name="out_iso_auto", 
-        costing="auto", 
-        contour=10, 
-        target_res=8
+        output_table_name="out_iso_macro", 
+        profile={"mode": "auto", "contour": 10, "origin_res": 8, "target_res": 9}
     )
     
-    res_auto = memory_db.execute("SELECT origin_h3 FROM out_iso_auto LIMIT 1").fetchone()
-    assert res_auto is not None, "Failed to generate origin points for auto."
+    res_macro = memory_db.execute("DESCRIBE out_iso_macro").fetchall()
+    columns_macro = [r[0] for r in res_macro]
     
-    origin_hex_auto = hex(res_auto[0])[2:]
-    actual_res_auto = h3.get_resolution(origin_hex_auto)
-    assert actual_res_auto == 8, f"[REG-VAL-04] Adaptative Resolution Violation: Expected Res 8 for Auto, got {actual_res_auto}."
+    assert "h3_cell_res9" in columns_macro, "[REG-VAL-04] Macro Phase Schema Violation: Missing h3_cell_res9."
+    assert "h3_cell_res10" not in columns_macro, "[REG-VAL-04] Macro Phase Schema Violation: h3_cell_res10 should not be present."
+    
+    origin_val_macro = memory_db.execute("SELECT origin_h3 FROM out_iso_macro LIMIT 1").fetchone()
+    assert origin_val_macro is not None, "Failed to generate origin points for macro."
+    actual_seed_res_macro = h3.get_resolution(hex(origin_val_macro[0])[2:])
+    assert actual_seed_res_macro == 8, f"[REG-VAL-04] Seed Resolution Violation: Expected Res 8, got {actual_seed_res_macro}."

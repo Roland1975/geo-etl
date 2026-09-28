@@ -1,15 +1,10 @@
 # core/logic_step_2.py
-# VERSION ID: LGC42
+# VERSION ID: LGC43
 import duckdb
 import logging
 from typing import List, Optional
-from core.udfs_spatial import _h3_latlng_to_cell_udf
-from core.utils_assertions import (
-    enforce_strict_multipart_geometry,
-    verify_row_count,
-    verify_survival,
-    verify_elimination
-)
+
+from core.udfs_spatial import register_core_spatial_udfs
 
 logger = logging.getLogger(__name__)
 
@@ -17,26 +12,7 @@ class Step2Processor:
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
         self.conn.execute("INSTALL spatial; LOAD spatial;")
-        self._register_udfs()
-
-    def _register_udfs(self) -> None:
-        self.conn.create_function("h3_latlng_to_cell_udf", _h3_latlng_to_cell_udf, [float, float, int], int, null_handling="special") # type: ignore
-
-    def enforce_strict_multipart_geometry(self, table_name: str, geom_col: str, expected_type: str) -> None:
-        """[GLOBAL-ARC-31] Delegated to core.utils_assertions to optimize tokens."""
-        enforce_strict_multipart_geometry(self.conn, table_name, geom_col, expected_type)
-
-    def verify_row_count(self, table_name: str, expected_count: int) -> bool:
-        """[GLOBAL-ARC-31] Delegated to core.utils_assertions to optimize tokens."""
-        return verify_row_count(self.conn, table_name, expected_count)
-
-    def verify_survival(self, table_name: str, expected_id: str) -> bool:
-        """[GLOBAL-ARC-31] Delegated to core.utils_assertions to optimize tokens."""
-        return verify_survival(self.conn, table_name, expected_id)
-
-    def verify_elimination(self, table_name: str, unexpected_id: str) -> bool:
-        """[GLOBAL-ARC-31] Delegated to core.utils_assertions to optimize tokens."""
-        return verify_elimination(self.conn, table_name, unexpected_id)
+        register_core_spatial_udfs(self.conn)
 
     def enforce_strict_categories(self, table_name: str, column_path: str, categories: Optional[List[str]]) -> None:
         if not categories or "*" in categories: return

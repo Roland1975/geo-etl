@@ -1,10 +1,11 @@
 # core/logic_step_3.py
-# VERSION ID: LGC39
+# VERSION ID: LGC43
 import duckdb
 import time
 import logging
-import psutil
 from typing import List
+
+from core.utils_execution import log_perf
 
 logger = logging.getLogger(__name__)
 
@@ -16,12 +17,6 @@ class Step3Processor:
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
-
-    def _log_perf(self, stage: str, start_time: float, context_id: str) -> float:
-        elapsed = time.time() - start_time
-        mem_mb = psutil.Process().memory_info().rss / (1024 * 1024)
-        logger.info(f"   📊 [{context_id}] {stage} completed in {elapsed:.2f}s | RAM: {mem_mb:.1f} MB")
-        return time.time()
 
     def process_feature_store(self, source_tables: List[str], output_table_name: str, resolution: int) -> None:
         """
@@ -68,7 +63,7 @@ class Step3Processor:
             CREATE TEMP TABLE tmp_unified_nodes AS 
             {unified_sql}
         """)
-        t0 = self._log_perf("1. Array Unnesting & Unified Spatial Map Build", t0, context_id)
+        t0 = log_perf("1. Array Unnesting & Unified Spatial Map Build", t0, context_id)
 
         # 2. Anti-Explosion Deduplication & Horizontalization [REG-H3-SCH-02]
         # Using COALESCE to ensure strictly typed empty arrays [] instead of NULLs
@@ -90,7 +85,7 @@ class Step3Processor:
             ORDER BY h3_index
         """
         self.conn.execute(aggregation_sql)
-        self._log_perf("2. Spatial EQUI-JOIN Aggregation (Node Schema Built)", t0, context_id)
+        log_perf("2. Spatial EQUI-JOIN Aggregation (Node Schema Built)", t0, context_id)
         
         # Clean up temporary footprint
         self.conn.execute("DROP TABLE tmp_unified_nodes")

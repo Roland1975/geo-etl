@@ -1,5 +1,5 @@
 # tests/test_REG_VAL_02_reprojection.py
-# VERSION ID: TST38
+# VERSION ID: TST43
 import duckdb
 import pytest
 from unittest.mock import patch, MagicMock
@@ -16,7 +16,7 @@ def test_REG_VAL_02_reprojection(mock_post: MagicMock, memory_db: duckdb.DuckDBP
         "features": [{"geometry": {"type": "Polygon", "coordinates": [[[4.34, 50.8], [4.35, 50.8], [4.35, 50.81], [4.34, 50.81], [4.34, 50.8]]]}}]
     }
     
-    # Strictly valid Belgian Lambert 2008 coordinates (EPSG:3812)
+    # Strictly valid Belgian Lambert 2008 coordinates (EPSG:3812) with habitable road class
     memory_db.execute("""
         CREATE TEMP TABLE mock_poi AS 
         SELECT 
@@ -24,11 +24,12 @@ def test_REG_VAL_02_reprojection(mock_post: MagicMock, memory_db: duckdb.DuckDBP
             'transportation' as theme, 
             'segment' as type, 
             [613046197090779135]::BIGINT[] as h3_res8, 
-            ST_Multi(ST_GeomFromText('LINESTRING(649000 665000, 649050 665050)')) AS geometry
+            ST_Multi(ST_GeomFromText('LINESTRING(649000 665000, 649050 665050)')) AS geometry,
+            {'class': 'primary'} AS misc
     """)
     
     processor = Step4ValhallaProcessor(memory_db, api_url="http://mock")
-    processor.process_isochrones("mock_poi", "out_iso", "auto", 5, 8)
+    processor.process_isochrones("mock_poi", "out_iso", {"mode": "auto", "contour": 5, "origin_res": 8, "target_res": 9})
     
     res = memory_db.execute("SELECT ST_XMin(isochrone_geom) FROM out_iso").fetchone()
     xmin = float(res[0]) if res and res[0] is not None else 0.0

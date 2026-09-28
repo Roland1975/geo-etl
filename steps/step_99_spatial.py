@@ -1,5 +1,5 @@
 # steps/step_99_spatial.py
-# VERSION ID: SPA42
+# VERSION ID: SPA43
 
 import sys
 import logging
@@ -44,7 +44,6 @@ def audit_step_3(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
     """
     [TOOL-AUDIT-05] Spatial Analytics execution referencing strictly REG-H3-SCH-02 (Node Schema).
     Computes Anti-Explosion deduplication metrics natively on vectorized arrays.
-    Updated for v0.39 to include Addresses, Connectors, Infrastructure, and Water.
     """
     results: Dict[str, Any] = {}
     step3_dir = base_dir / "data" / "runs" / run_name / "step_3"
@@ -137,6 +136,7 @@ def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
     """
     [TOOL-AUDIT-05] Spatial Analytics execution referencing strictly REG-H3-SCH-03 (Coverage Matrix).
     Restores true Spatial Reach (km²) calculations natively via ST_Area.
+    Aggregates first via a DISTINCT CTE to prevent artificially multiplying metrics by the flattened H3 Macro/Micro cells.
     """
     results: Dict[str, Any] = {"global_yield": {"baseline_pois": 0, "routed_pois": 0, "success_rate": 0.0}, "matrix": []}
     run_dir = base_dir / "data" / "runs" / run_name
@@ -148,7 +148,12 @@ def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
         str_path = filepath.as_posix()
         try:
             # FIX: Restauration du calcul exact de la surface via isochrone_geom (EPSG:3812 = m²)
+            # L'utilisation de unique_origins permet de ne pas surévaluer les surfaces du fait de l'aplatissement Macro/Micro.
             rows = conn.execute(f"""
+                WITH unique_origins AS (
+                    SELECT DISTINCT origin_h3, costing, contour, isochrone_geom
+                    FROM read_parquet('{str_path}')
+                )
                 SELECT 
                     costing, contour,
                     COUNT(*) as iso_count,
@@ -159,7 +164,7 @@ def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
                     APPROX_QUANTILE(ST_Area(isochrone_geom), 0.5)/1000000.0 as med_reach,
                     STDDEV(ST_Area(isochrone_geom))/1000000.0 as std_reach,
                     SUM(CASE WHEN ST_IsValid(isochrone_geom) = false THEN 1 ELSE 0 END) as invalid_count
-                FROM read_parquet('{str_path}')
+                FROM unique_origins
                 GROUP BY costing, contour
                 ORDER BY costing, contour
             """).fetchall()
@@ -179,7 +184,6 @@ def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
 def generate_html_dashboard(step3_data: Dict[str, Any], step4_data: Dict[str, Any], output_path: str, run_name: str, base_dir: Path) -> None:
     from jinja2 import Environment, FileSystemLoader
     
-    # FIX: Cohésion Spatiale - Pointing strictly to steps/templates
     env = Environment(loader=FileSystemLoader(str(base_dir / "steps" / "templates")))
     template = env.get_template("spatial_dashboard.html.j2")
     

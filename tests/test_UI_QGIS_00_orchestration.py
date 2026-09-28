@@ -1,5 +1,5 @@
 # tests/test_UI_QGIS_00_orchestration.py
-# VERSION ID: TUQ42
+# VERSION ID: TUQ43
 import pytest
 import duckdb
 from pathlib import Path
@@ -18,6 +18,10 @@ def _prepare_config(step_prefix: str, tmp_path: Path) -> StrictConfig:
     config[f"{step_prefix}.input_dir"] = tmp_path.as_posix()
     config["global.export_parquet"] = False
     config["global.toi"] = [4.34, 50.80, 4.37, 50.82]
+    
+    # Injecting new global thread limiter and habitable road filters for StrictConfig
+    config["global.max_threads"] = 6
+    config["step_4.habitable_roads_classes"] = ["primary", "secondary", "tertiary", "residential"]
     
     for schema in OVERTURE_SCHEMAS:
         config[f"{step_prefix}.{schema}"] = False
@@ -57,7 +61,6 @@ def test_UI_QGIS_12_orchestration_step_3(mock_gen: MagicMock, tmp_path: Path) ->
     Validates that it iterates over all defined INI resolutions.
     """
     config = _prepare_config("step_3", tmp_path)
-    # Defining 3 specific resolutions without hardcoding in logic
     config["step_1.h3_resolutions"] = [8, 9, 10]
     
     input_dir = tmp_path / "in"
@@ -79,7 +82,6 @@ def test_UI_QGIS_12_orchestration_step_4(mock_gen: MagicMock, mock_post: MagicMo
     [UI-QGIS-12] Orchestration Hook Enforcement.
     Ensures Step 4 securely triggers the QGIS Coverage Matrix generation before exiting.
     """
-    # Valid Brussels WGS84 coordinates to prevent PROJ network timeouts
     mock_resp = MagicMock()
     mock_resp.json.return_value = {
         "features": [{"geometry": {"type": "Polygon", "coordinates": [[[4.34, 50.8], [4.35, 50.8], [4.35, 50.81], [4.34, 50.81], [4.34, 50.8]]]}}]
@@ -89,9 +91,8 @@ def test_UI_QGIS_12_orchestration_step_4(mock_gen: MagicMock, mock_post: MagicMo
 
     config = _prepare_config("step_4", tmp_path)
     config["step_4.valhalla_api_url"] = "http://mock"
-    config["step_4.routing_profiles"] = [{"mode": "auto", "contour": 5, "target_res": 8}]
+    config["step_4.routing_profiles"] = [{"mode": "auto", "contour": 5, "origin_res": 8, "target_res": 9}]
     config["step_4.isochrone_smoothing_profiles"] = {}
-    config["step_1.h3_resolutions"] = [8]
     
     input_dir = tmp_path / "in"
     input_dir.mkdir(exist_ok=True)
@@ -99,8 +100,7 @@ def test_UI_QGIS_12_orchestration_step_4(mock_gen: MagicMock, mock_post: MagicMo
     
     conn = duckdb.connect(':memory:')
     conn.execute("LOAD spatial;")
-    # Valid Belgian Lambert 2008 coordinates
-    conn.execute(f"COPY (SELECT 'test_id' AS id, 'transportation' AS theme, 'segment' AS type, ST_GeomFromText('LINESTRING(649000 665000, 649050 665050)') AS geometry, [888]::BIGINT[] as h3_res8) TO '{input_file.as_posix()}' (FORMAT PARQUET)")
+    conn.execute(f"COPY (SELECT 'test_id' AS id, 'transportation' AS theme, 'segment' AS type, ST_GeomFromText('LINESTRING(649000 665000, 649050 665050)') AS geometry, [888]::BIGINT[] as h3_res8, {{'class': 'primary'}} AS misc) TO '{input_file.as_posix()}' (FORMAT PARQUET)")
     conn.close()
     
     config["step_4.input_dir"] = input_dir.as_posix()

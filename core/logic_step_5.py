@@ -1,5 +1,5 @@
 # core/logic_step_5.py
-# VERSION ID: LGC40
+# VERSION ID: LGC43
 import duckdb
 import logging
 from typing import Optional
@@ -9,14 +9,14 @@ logger = logging.getLogger(__name__)
 class Step5MetricsProcessor:
     """
     [REG-METRICS-01] Accessibility Metrics Engine.
-    Performs EQUI-JOIN between Step 4 Coverage Matrices and Step 3 Feature Store.
+    Performs Flattened EQUI-JOIN between Step 4 Macro/Micro tables and Step 3 Feature Store.
     Resolves multi-overlap double counting natively.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
         self.conn.execute("INSTALL spatial; LOAD spatial;")
 
-    def process_metrics(self, matrix_expr: str, fs_expr: str, output_table_name: str, resolution: int) -> None:
+    def process_metrics(self, matrix_expr: str, fs_expr: str, output_table_name: str, target_res: int) -> None:
         try:
             # [GLOBAL-ARC-15] Verify tables and columns dynamically
             self.conn.execute(f"DESCRIBE SELECT * FROM {matrix_expr}")
@@ -27,7 +27,6 @@ class Step5MetricsProcessor:
                 CREATE TABLE {output_table_name} AS 
                 SELECT 
                     NULL::BIGINT AS origin_h3,
-                    NULL::GEOMETRY AS origin_centroid,
                     NULL::VARCHAR AS costing,
                     NULL::INTEGER AS contour,
                     0::INTEGER AS accessible_places_count,
@@ -36,25 +35,21 @@ class Step5MetricsProcessor:
             """)
             return
 
-        # [REG-METRICS-01] Matrix Unnesting & EQUI-JOIN with distinct aggregation
+        cell_col = f"h3_cell_res{target_res}"
+
+        # [REG-METRICS-01] Flattened INNER JOIN with distinct aggregation
         sql_query = f"""
         WITH origins AS (
             -- Preserves all routed origins perfectly even if they intersect 0 physical POIs
-            SELECT DISTINCT origin_h3, origin_centroid, costing, contour 
-            FROM {matrix_expr}
-        ),
-        matrix_unnested AS (
-            SELECT 
-                origin_h3,
-                unnest(coverage_res{resolution}.cells) AS h3_index
+            SELECT DISTINCT origin_h3, costing, contour 
             FROM {matrix_expr}
         ),
         fs_joined AS (
             SELECT 
                 m.origin_h3,
                 unnest(fs.places_ids) AS place_id
-            FROM matrix_unnested m
-            INNER JOIN {fs_expr} fs ON m.h3_index = fs.h3_index
+            FROM {matrix_expr} m
+            INNER JOIN {fs_expr} fs ON m.{cell_col} = fs.h3_index
             WHERE fs.places_ids IS NOT NULL
         ),
         agg_places AS (
@@ -68,7 +63,6 @@ class Step5MetricsProcessor:
         )
         SELECT 
             o.origin_h3,
-            o.origin_centroid,
             o.costing,
             o.contour,
             COALESCE(a.accessible_places_count, 0::INTEGER) AS accessible_places_count,

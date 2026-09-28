@@ -1,5 +1,5 @@
-# docs/v0.42/yaml/specs/03_reg.yaml
-# VERSION ID: SPC42
+# docs/v0.43/yaml/specs/03_reg.yaml
+# VERSION ID: SPC43
 specifications:
   - id: "REG-DL-01"
     perimeters:
@@ -61,17 +61,17 @@ specifications:
   - id: "REG-H3-SCH-03"
     perimeters:
       - "STEP 4"
-    title: "GeoParquet Coverage Matrix Schema"
-    description: "Enforces the Isochrone Coverage Matrix, structuring overlap data into <code>STRUCT(cells BIGINT[], overlap TINYINT[])</code> by resolution. Reads dynamically from the YAML SSOT."
+    title: "GeoParquet Isochrone Flattened Schema (Macro/Micro)"
+    description: "Enforces the flattened Isochrone Schema (Macro Res 9 or Micro Res 10). Reads dynamically from the YAML SSOT and strictly validates against the requested target_res."
     implementation: "get_coverage_schema_contract()"
     test_binding: "test_REG_H3_SCH_02_03_contracts.py"
 
   - id: "REG-H3-OVL-01"
     perimeters:
       - "STEP 4"
-    title: "Isochrone Overlap Mechanics"
-    description: "Integrates overlap state (0=100% included, 1=partial/border) utilizing Broad/Narrow phase K-Ring 1 intersection to guarantee 100% spatial recall."
-    implementation: "Narrow Phase K-Ring 1 Intersection"
+    title: "Flattened Macro/Micro Polyfill"
+    description: "Replaces the legacy complex coverage matrix with a direct, native polyfill returning a simple list of BIGINT H3 cells for immediate SQL flattening (UNNEST), eliminating Overlap phases."
+    implementation: "h3_polyfill_udf"
     test_binding: "test_REG_H3_OVL_01_overlap.py"
 
   - id: "REG-PLC-QUAL-01"
@@ -133,25 +133,25 @@ specifications:
   - id: "REG-VAL-04"
     perimeters:
       - "STEP 4"
-    title: "Adaptative Resolution"
-    description: "Validates that a single input road segment is correctly densified and dynamically mapped to the requested H3 target resolution for the Valhalla starting origin based on effort."
-    implementation: "target_res"
+    title: "Macro/Micro Separation & Seed Resolution"
+    description: "Validates that origins are seeded at the strictly specified origin_seed_resolution, and that outputs correctly pivot between Macro (Res 9) and Micro (Res 10) flattened structures."
+    implementation: "target_res & origin_seed_resolution"
     test_binding: "test_REG_VAL_04_adaptative.py"
 
   - id: "REG-VAL-05"
     perimeters:
       - "STEP 4"
     title: "Parametric Routing Profiles & Exact Origins"
-    description: "Replaces combinatorial routing loops with explicit <code>routing_profiles</code> mapping transport modes, contours, and target resolutions. Extracts the exact WGS84 native coordinate <code>origin_centroid</code> for network seeding instead of relying on geometric approximations."
-    implementation: "origin_centroid = ST_Transform(ST_Centroid(...))"
+    description: "Replaces combinatorial routing loops with explicit <code>routing_profiles</code>. Extracts the exact WGS84 native coordinate <code>origin_centroid</code> for network seeding, and dynamically injects speed modifiers into the Valhalla costing_options."
+    implementation: "origin_centroid & costing_options"
     test_binding: "test_REG_VAL_05_parametric.py"
 
   - id: "REG-METRICS-01"
     perimeters:
       - "STEP 5"
     title: "Accessibility Metrics Engine"
-    description: "Resolves isochrone multi-overlap and eliminates double counting natively in DuckDB using <code>list(DISTINCT unnest())</code>. Performs strict EQUI-JOIN between the Coverage Matrix and the Spatial Feature Store."
-    implementation: "list(DISTINCT unnest(places_ids))"
+    description: "Performs strict Flattened EQUI-JOIN between the Macro/Micro Matrix and the Spatial Feature Store, eliminating the need for complex unnesting while preserving the list(DISTINCT) double-counting safeguard."
+    implementation: "INNER JOIN ON h3_cell_resX"
     test_binding: "test_REG_METRICS_01_consolidation.py"
 
   - id: "REG-QA-01"

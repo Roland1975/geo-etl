@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: PQC42
+# VERSION ID: PQC43
 import duckdb
 import logging
 import yaml
@@ -74,18 +74,19 @@ class ParquetContractValidator:
         return cls._get_step_contract("Step 3")
 
     @classmethod
-    def get_coverage_schema_contract(cls, resolutions: List[int]) -> Dict[str, str]:
+    def get_coverage_schema_contract(cls, target_res: int) -> Dict[str, str]:
         """
-        [REG-H3-SCH-03] Isochrone Coverage Matrix Contract.
-        Integrates Broad/Narrow phase overlapping states [REG-H3-OVL-01] and precise origin centroids [REG-VAL-05].
+        [REG-H3-SCH-03] Isochrone Flattened Schema Contract (Macro/Micro).
+        Reflects the radical architectural shift from Arrays to 1-1 flattening.
         """
         base_contract = cls._get_step_contract("Step 4")
         contract = {}
         
         for col_name, col_type in base_contract.items():
-            if col_name == 'coverage_resX':
-                for res in resolutions:
-                    contract[f'coverage_res{res}'] = col_type
+            if col_name == 'h3_cell_res9':
+                if target_res == 9: contract[col_name] = col_type
+            elif col_name in ['h3_cell_res10', 'parent_h3_res9']:
+                if target_res == 10: contract[col_name] = col_type
             else:
                 contract[col_name] = col_type
                 

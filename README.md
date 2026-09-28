@@ -157,4 +157,8 @@ chmod +x tools/export_codebase.sh
 find data/in/schema_documentation -type f -name "*.md" -exec sh -c 'for f; do echo -e "\n\n========================================\nFILE : $f\n========================================"; cat "$f"; done' _ {} + > docs_overture.txt
 ```
 
+## GTFS
+https://data.gtfs.be
+
+
 *(Note: If you experience Docker CLI hints on Windows, you can disable them by running `$env:DOCKER_CLI_HINTS="false"`).*

@@ -1,5 +1,5 @@
 # tests/test_REG_METRICS_01_consolidation.py
-# VERSION ID: TST40
+# VERSION ID: TST43
 import duckdb
 import pytest
 from core.logic_step_5 import Step5MetricsProcessor
@@ -16,18 +16,16 @@ def test_REG_METRICS_01_anti_double_counting(memory_db: duckdb.DuckDBPyConnectio
     [REG-METRICS-01] Accessibility Metrics Engine.
     Validates the rigorous anti-double counting algorithm via `list(DISTINCT unnest())`.
     Simulates a Valhalla routing origin overlapping two distinct H3 cells where a POI (poi_2)
-    sits precisely on the boundary (overlap=1), triggering geometric inclusion in both Feature Store arrays.
+    sits precisely on the boundary, triggering geometric inclusion in both Feature Store arrays.
+    Adapted for v0.43 Flattened Macro/Micro Schema (INNER JOIN on h3_cell_res9).
     """
     
-    # 1. Mocking Step 4: Coverage Matrix (1 origin covering 2 H3 cells)
+    # 1. Mocking Step 4: Macro Coverage Matrix (1 origin covering 2 H3 cells at Res 9)
     memory_db.execute("""
         CREATE TEMP TABLE mock_matrix AS 
-        SELECT 
-            111222333::BIGINT AS origin_h3,
-            ST_GeomFromText('POINT(4.35 50.81)') AS origin_centroid,
-            'pedestrian' AS costing,
-            15 AS contour,
-            {'cells': [888000111, 888000222]::BIGINT[], 'overlap': [0, 1]::TINYINT[]} AS coverage_res8
+        SELECT 111222333::BIGINT AS origin_h3, 'pedestrian' AS costing, 15 AS contour, 888000111::BIGINT AS h3_cell_res9
+        UNION ALL
+        SELECT 111222333::BIGINT AS origin_h3, 'pedestrian' AS costing, 15 AS contour, 888000222::BIGINT AS h3_cell_res9
     """)
     
     # 2. Mocking Step 3: Spatial Feature Store
@@ -49,7 +47,7 @@ def test_REG_METRICS_01_anti_double_counting(memory_db: duckdb.DuckDBPyConnectio
         matrix_expr="mock_matrix", 
         fs_expr="mock_fs", 
         output_table_name="out_metrics", 
-        resolution=8
+        target_res=9
     )
     
     # 3. Assertions
@@ -79,17 +77,16 @@ def test_REG_METRICS_01_empty_origins_preserved(memory_db: duckdb.DuckDBPyConnec
         CREATE TEMP TABLE mock_matrix_empty AS 
         SELECT 
             999888777::BIGINT AS origin_h3,
-            ST_GeomFromText('POINT(4.36 50.82)') AS origin_centroid,
             'pedestrian' AS costing,
             5 AS contour,
-            {'cells': [555444333]::BIGINT[], 'overlap': [0]::TINYINT[]} AS coverage_res8
+            555444333::BIGINT AS h3_cell_res9
     """)
     
     # Feature store is empty for that cell (no rows or null array)
     memory_db.execute("CREATE TEMP TABLE mock_fs_empty AS SELECT 0::BIGINT AS h3_index, []::VARCHAR[] AS places_ids WHERE 1=0")
     
     processor = Step5MetricsProcessor(memory_db)
-    processor.process_metrics("mock_matrix_empty", "mock_fs_empty", "out_metrics_empty", 8)
+    processor.process_metrics("mock_matrix_empty", "mock_fs_empty", "out_metrics_empty", 9)
     
     res = memory_db.execute("SELECT origin_h3, accessible_places_count, accessible_places_ids FROM out_metrics_empty").fetchone()
     

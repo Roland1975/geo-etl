@@ -43,26 +43,24 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
         assert ParquetContractValidator.validate_file(conn, pq_path_3, contract_3, require_misc=False), "[REG-H3-SCH-02] Node Schema validation failed."
         
         # ---------------------------------------------------------
-        # Step 4 Contract Emulation (Isochrone Coverage Matrix)
+        # Step 4 Contract Emulation (Isochrone Flattened Macro Schema)
         # ---------------------------------------------------------
         pq_path_4 = tmp_path / "mock_coverage_matrix.parquet"
         
-        # Create a mock coverage structure with 'cells' (BIGINT[]) and 'overlap' (TINYINT[])
+        # Create a mock flattened structure for Target Res 9 (Macro Phase)
         conn.execute(f"""
             CREATE TABLE mock_step4 AS 
             SELECT 
                 622053393961615359::BIGINT as origin_h3,
-                ST_GeomFromText('POINT(4.35 50.81)') as origin_centroid,
                 'auto'::VARCHAR as costing,
                 15::INTEGER as contour,
-                {{'cells': [622053393961615359, 622053393961615360]::BIGINT[], 'overlap': [0, 1]::TINYINT[]}} as coverage_res8,
-                {{'cells': []::BIGINT[], 'overlap': []::TINYINT[]}} as coverage_res9,
-                {{'cells': []::BIGINT[], 'overlap': []::TINYINT[]}} as coverage_res10,
+                622053393961615359::BIGINT as h3_cell_res9,
                 ST_GeomFromText('POLYGON((4.3 50.8, 4.3 50.81, 4.31 50.81, 4.3 50.8))') as isochrone_geom
         """)
         conn.execute(f"COPY mock_step4 TO '{pq_path_4.as_posix()}' (FORMAT PARQUET)")
         
-        contract_4 = ParquetContractValidator.get_coverage_schema_contract([8, 9, 10])
+        # Strictly testing the Macro contract (Target Res = 9)
+        contract_4 = ParquetContractValidator.get_coverage_schema_contract(target_res=9)
         assert ParquetContractValidator.validate_file(conn, pq_path_4, contract_4, require_misc=False), "[REG-H3-SCH-03] Coverage Schema validation failed."
         
     finally:

@@ -1,5 +1,5 @@
 # tests/test_TOOL_AUDIT_05_spatial.py
-# VERSION ID: TST41
+# VERSION ID: TST43
 import duckdb
 import pytest
 from pathlib import Path
@@ -10,7 +10,7 @@ def test_TOOL_AUDIT_05_and_GLOBAL_ARC_28_spatial_analytics(memory_db: duckdb.Duc
     [TOOL-AUDIT-05] Spatial Analytics Audit.
     [GLOBAL-ARC-28] Anti-Blind Mocks (using strict COPY TO instead of empty touches).
     Validates that the spatial metrics (Explosion Factor, Reach, Routing Yield)
-    correctly parse the strictly defined v0.39 schemas from Parquet files.
+    correctly parse the strictly defined v0.43 schemas from Parquet files.
     """
     run_name = "test_run"
     base_dir = tmp_path
@@ -44,7 +44,7 @@ def test_TOOL_AUDIT_05_and_GLOBAL_ARC_28_spatial_analytics(memory_db: duckdb.Duc
     memory_db.execute(f"COPY mock_fs TO '{fs_file.as_posix()}' (FORMAT PARQUET)")
     
     # ---------------------------------------------------------
-    # 2. Step 4 - Isochrone Coverage Mocking (Anti-Blind Mock)
+    # 2. Step 4 - Flattened Macro Mocking (Anti-Blind Mock)
     # ---------------------------------------------------------
     iso_file = step4_dir / "isochrones_auto_5.parquet"
     memory_db.execute(f"""
@@ -53,6 +53,7 @@ def test_TOOL_AUDIT_05_and_GLOBAL_ARC_28_spatial_analytics(memory_db: duckdb.Duc
             622053393961615359::BIGINT as origin_h3,
             'auto'::VARCHAR as costing,
             5::INTEGER as contour,
+            622053393961615359::BIGINT as h3_cell_res9,
             ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))') as isochrone_geom
     """)
     # [GLOBAL-ARC-28] Strict Parquet file generation

@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_11_isolation.py
-# VERSION ID: TST41
+# VERSION ID: TST43
 import pytest
 import concurrent.futures
 from typing import Any
@@ -65,12 +65,13 @@ def worker_step4(config: Any, task_id: str) -> int:
             "id": "'id1'", 
             "theme": "'transportation'", "type": "'segment'", 
             "h3_res8": "[613046197090779135]::BIGINT[]", 
-            "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(649000 665000, 649050 665050)'))"
+            "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(649000 665000, 649050 665050)'))",
+            "misc": "{'class': 'primary'}"
         }]
         ContractMockBuilder.create_table(conn, table, contract, rows)
         
         proc = Step4ValhallaProcessor(conn, "http://mock:80", {})
-        proc.process_isochrones(table, f"out_4_{task_id}", "auto", 5, 8)
+        proc.process_isochrones(table, f"out_4_{task_id}", {"mode": "auto", "contour": 5, "origin_res": 8, "target_res": 9})
         res = conn.execute(f"SELECT COUNT(*) FROM out_4_{task_id}").fetchone()
         return res[0] if res else 0
     finally:

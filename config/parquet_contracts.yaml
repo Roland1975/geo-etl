@@ -1,8 +1,8 @@
 # config/parquet_contracts.yaml
-# VERSION ID: PQC41
+# VERSION ID: PQC43
 document:
   title: "GeoParquet Data Contracts (Runtime SSOT)"
-  version: "v0.41"
+  version: "v0.43"
   description: "[GLOBAL-ARC-30] Single Source of Truth for physical schemas, validated dynamically at runtime."
 
 contracts:
@@ -122,41 +122,41 @@ contracts:
         type: "VARCHAR[]"
         description: "Vectorized array of intersecting Land Use IDs."
 
-  - step: "Step 4: Isochrone Coverage Matrix"
+  - step: "Step 4: Isochrone Flattened Schema (Macro/Micro)"
     metadata:
-      target_crs: "N/A (Matrix Output)"
+      target_crs: "EPSG:3812"
       origin_crs: "Computed dynamically from WGS84 network centroids. [REG-H3-SCH-03]"
     columns:
       - name: "origin_h3"
         type: "BIGINT"
-        description: "Network-Centric origin H3 cell (dynamic resolution)."
-      - name: "origin_centroid"
-        type: "GEOMETRY"
-        description: "Native WGS84 exact point extracted from the network geometry used as Valhalla origin [REG-VAL-05]."
+        description: "Network-Centric origin H3 cell (dynamic seed resolution)."
       - name: "costing"
         type: "VARCHAR"
         description: "Transport model (e.g., auto, bicycle, pedestrian)."
       - name: "contour"
         type: "INTEGER"
         description: "Time contour limit (in minutes)."
-      - name: "coverage_resX"
-        type: "STRUCT"
-        description: "Nested coverage matrix mapped dynamically. Format: STRUCT(cells BIGINT[], overlap TINYINT[])."
+      - name: "h3_cell_res9"
+        type: "BIGINT"
+        description: "Flattened H3 cell at resolution 9 (Macro Phase). Present if target_res=9."
+      - name: "h3_cell_res10"
+        type: "BIGINT"
+        description: "Flattened H3 cell at resolution 10 (Micro Phase). Present if target_res=10."
+      - name: "parent_h3_res9"
+        type: "BIGINT"
+        description: "Mathematical parent at res 9 for fast broad-phase JOIN. Present if target_res=10."
       - name: "isochrone_geom"
         type: "GEOMETRY"
-        description: "Legacy Valhalla-generated footprint (Kept solely for QGIS Audit)."
+        description: "Native Valhalla-generated footprint."
 
   - step: "Step 5: Analytical Consolidation & Metrics"
     metadata:
       target_crs: "N/A (Tabular Metrics Output)"
-      geometry: "origin_centroid (WGS84) [REG-METRICS-01]"
+      geometry: "origin_h3 mappings [REG-METRICS-01]"
     columns:
       - name: "origin_h3"
         type: "BIGINT"
         description: "Network-Centric origin H3 cell."
-      - name: "origin_centroid"
-        type: "GEOMETRY"
-        description: "Exact WGS84 point of origin mapping to Step 4."
       - name: "costing"
         type: "VARCHAR"
         description: "Transport model."

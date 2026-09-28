@@ -1,5 +1,5 @@
-# docs/v0.42/yaml/specs/01_global_arc.yaml
-# VERSION ID: SPC42
+# docs/v0.43/yaml/specs/01_global_arc.yaml
+# VERSION ID: SPC43
 specifications:
   - id: "GLOBAL-ARC-1"
     perimeters:
@@ -185,11 +185,12 @@ specifications:
 
   - id: "GLOBAL-ARC-28"
     perimeters:
+      - "TESTS"
       - "QA 99"
-    title: "SQL Integration Testing (Anti-Blind Mocks)"
-    description: "Unit tests executing raw SQL against external files must generate physical dummy Parquet files containing a valid schema (via <code>COPY ... TO</code>) to validate schema bindings, rather than relying on empty <code>touch()</code> files."
-    implementation: "duckdb COPY TO"
-    test_binding: "test_TOOL_AUDIT_05_spatial.py"
+    title: "SSOT-Driven Mocks (Anti-Blind Mocks)"
+    description: "All mock tables and physical dummy Parquet files used in unit tests MUST be instantiated via the `ContractMockBuilder` to strictly inherit the YAML SSOT schemas. Hardcoding raw SQL (`CREATE TABLE mock AS SELECT...`) with arbitrary or partial columns is strictly forbidden to prevent `BinderException` drifts during architectural pivots."
+    implementation: "ContractMockBuilder.create_table()"
+    test_binding: "tests/utils_mock.py"
 
   - id: "GLOBAL-ARC-29"
     perimeters:

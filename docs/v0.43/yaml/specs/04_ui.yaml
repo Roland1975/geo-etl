@@ -1,5 +1,5 @@
-# docs/v0.42/yaml/specs/04_ui.yaml
-# VERSION ID: SPC42
+# docs/v0.43/yaml/specs/04_ui.yaml
+# VERSION ID: SPC43
 specifications:
   - id: "UI-QGIS-01"
     perimeters:
@@ -8,22 +8,6 @@ specifications:
     description: "Distributed QGIS Workspace generation engine handling pure XML ElementTree construction and style routing logic."
     implementation: "QGISBuilder"
     test_binding: "test_UI_QGIS_01_h3_distribution.py"
-
-  - id: "UI-QGIS-02"
-    perimeters:
-      - "UI QGIS"
-    title: "Spatial Tree Mapping"
-    description: "Ensures XML folders are grouped correctly for Coverage Matrix Overlap (Core vs Fringe) inside the layer tree."
-    implementation: "layer-tree-group"
-    test_binding: "test_UI_QGIS_02_spatial_tree.py"
-
-  - id: "UI-QGIS-03"
-    perimeters:
-      - "UI QGIS"
-    title: "Layer Multiplexing"
-    description: "Layer Multiplexing (OGR URI). Ensures subsetString correctly targets the overlap fields in v0.39 matrix rendering."
-    implementation: "subsetString"
-    test_binding: "test_UI_QGIS_03_layer_routing.py"
 
   - id: "UI-QGIS-04"
     perimeters:
@@ -92,7 +76,7 @@ specifications:
     perimeters:
       - "STEP 4"
     title: "Coverage Matrix Audit"
-    description: "Audits the overlap (0 vs 1) mechanics via sampled matrix workspaces, enforcing deterministic sampling (seed:=42) for UI stability."
+    description: "Audits the flattened Macro/Micro schema via sampled matrix workspaces, enforcing deterministic sampling (seed:=42) and leveraging union_by_name for unified visualization without overlap styling."
     implementation: "QGISWorkspaceGenerator.generate_matrix_workspaces"
     test_binding: "test_UI_QGIS_11_matrices.py"
 

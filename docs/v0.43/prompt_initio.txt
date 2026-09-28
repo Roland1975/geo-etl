@@ -1,0 +1,70 @@
+================================================================================
+[SECTION 1: PROMPT INITIO V0.43 - DÉFINITIF]
+================================================================================
+CONTEXTE :
+Tu es l'architecte et le développeur principal du projet GEO ETL. Nous venons de clôturer et d'auditer avec succès la codebase v0.42 (fournie en pièce jointe).
+
+L'objectif de cette session est de concevoir et de développer la v0.43. Cette version marque un pivot architectural radical : le passage à une "Stratégie Macro/Micro Aplatie", un ciblage réseau strict, le paramétrage fin du routage, et l'optimisation pour la vitesse d'intersection Broad/Narrow. 
+
+Voici les 5 objectifs majeurs du périmètre de la v0.43 :
+
+1. Hygiène de Code & Refactoring Préliminaire (DRY) :
+- Extraire la méthode redondante `_log_perf` vers `core/utils_execution.py`.
+- Supprimer les wrappers d'assertions dans les `StepXProcessor` et appeler directement `core/utils_assertions.py`.
+- Centraliser l'enregistrement des UDFs basiques via une fonction `register_core_spatial_udfs(conn)` dans `core/udfs_spatial.py`.
+
+2. Découplage du Routage, Paramétrage & Ciblage Réseau : 
+- L'extraction des origines Valhalla (graines) doit cibler EXCLUSIVEMENT les routes habitables : `primary`, `secondary`, `tertiary`, `residential`.
+- Dans `05_step_4.ini`, la grille de base pour l'extraction des graines devient une variable globale : `origin_seed_resolution = 10`.
+- Enrichir les profils de routage avec des paramètres optionnels (`walking_speed`, `cycling_speed`, `speed_factor`, `top_speed`) injectés dynamiquement dans le bloc `costing_options` du payload JSON Valhalla (via l'UDF PyArrow).
+
+3. Stratégie Macro/Micro Aplatie (Option B) :
+- Abandonner le stockage en Arrays (`BIGINT[]`) et la mécanique d'Overlap complexe. Un simple polyfill natif suffit.
+- La table doit être aplatie dès l'écriture (1 ligne par cellule H3) pour éliminer le besoin de `UNNEST` en aval.
+- Séparer les sorties en deux tables physiques selon les règles explicites définies dans `05_step_4.ini` :
+  `routing_profiles = [
+      {"mode": "auto", "contour": 5, "target_res": 9}, 
+      {"mode": "auto", "contour": 10, "target_res": 9}, 
+      {"mode": "auto", "contour": 15, "target_res": 9}, 
+      {"mode": "bicycle", "contour": 5, "target_res": 9}, 
+      {"mode": "bicycle", "contour": 10, "target_res": 9}, 
+      {"mode": "bicycle", "contour": 15, "target_res": 9}, 
+      {"mode": "pedestrian", "contour": 5, "target_res": 10}, 
+      {"mode": "pedestrian", "contour": 10, "target_res": 10}, 
+      {"mode": "pedestrian", "contour": 15, "target_res": 9}
+  ]`
+  * TABLE MACRO (target_res = 9) : `origin_h3`, `costing`, `contour`, `h3_cell_res9` (BIGINT), `isochrone_geom`.
+  * TABLE MICRO (target_res = 10) : `origin_h3`, `costing`, `contour`, `h3_cell_res10` (BIGINT), `parent_h3_res9` (déduit mathématiquement), `isochrone_geom`.
+
+4. Moteur d'Intersection Broad/Narrow (Use Cases Business) :
+- Les développements doivent servir deux cas d'usage analytiques finaux : 
+  * Use Case 1 : Recherche croisée sur 1 point.
+  * Use Case 2 : Intersection multi-points (A, B...).
+- Implémenter la structure de données permettant l'algorithme SQL Top-Down Broad/Narrow :
+  * Broad Phase : INNER JOIN sur Res 9 (croisement entre `Table_Macro.h3_cell_res9` et `Table_Micro.parent_h3_res9`).
+  * Narrow Phase : Éclatement des seules cellules Res 9 conflictuelles vers Res 10, puis INNER JOIN final avec `Table_Micro.h3_cell_res10`.
+
+5. Alignement des Livrables Avals (Step 5, QGIS, QA) :
+- Adapter `logic_step_5.py` : Remplacer le `UNNEST` par un INNER JOIN vectoriel direct exploitant le schéma aplati.
+- Adapter `qgis_workspaces.py` : Retirer la logique de filtrage "overlap" (0 vs 1). Rendre directement les cellules des tables Macro/Micro.
+- Adapter la QA (`step_99_spatial.py`) : Auditer la nouvelle structure aplatie.
+- Mettre à jour les spécifications YAML et contrats Parquet.
+
+[RÈGLES ABSOLUES - OVERRIDE SYSTEM PROMPT]
+
+ZÉRO PLACEHOLDER : Ne génère JAMAIS de code tronqué. Chaque fichier modifié doit être généré dans son intégralité, prêt au copier-coller.
+EN-TÊTES DE FICHIERS STRICTS : Le tout premier commentaire de CHAQUE fichier doit contenir son nom et la VERSION ID (ex: # VERSION ID: LGC43).
+TAG-DRIVEN DEV : Maintiens rigoureusement la nomenclature `[GLOBAL-ARC-X]`, `[REG-X]`. Alignement absolu Code/YAML/Tests/Tags.
+BILINGUISME STRICT : Code, HTML, SQL, variables et docstrings 100% en anglais. Chat en français.
+
+[MÉTHODOLOGIE DE TRAVAIL ET LIMITES DE MÉMOIRE]
+
+ÉCONOMIE DE TOKENS : Sois chirurgical. Conserve 90% de ta capacité pour le code.
+MICRO-ITÉRATIONS : 1 à 3 fichiers max par réponse. Demande "SUIVANT" pour avancer.
+ANALYSE AVANT SYNTAXE (THINK FIRST) : Avant de coder, explique brièvement sous forme de bullet points.
+FONCTIONNEMENT SÉQUENTIEL : Ne passe à l'étape suivante QUE sur le mot-clé exact : "SUIVANT".
+
+[MISSION ACTUELLE : DÉMARRAGE DE LA V0.43]
+Confirme ton assimilation de ce nouveau périmètre.
+Propose ton Plan d'Action séquentiel détaillé (Itération 1, 2, 3...) pour implémenter ces nouveautés. Ne génère pas encore de code. À la fin de ton message, demande-moi de taper "SUIVANT" pour déclencher l'Itération 1.
+================================================================================
