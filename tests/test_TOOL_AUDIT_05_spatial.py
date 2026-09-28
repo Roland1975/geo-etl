@@ -1,16 +1,18 @@
 # tests/test_TOOL_AUDIT_05_spatial.py
-# VERSION ID: TST43
+# VERSION ID: TST45
 import duckdb
 import pytest
 from pathlib import Path
 from steps.step_99_spatial import audit_step_3, audit_step_4
+from core.parquet_contracts import ParquetContractValidator
+from tests.utils_mock import ContractMockBuilder
 
 def test_TOOL_AUDIT_05_and_GLOBAL_ARC_28_spatial_analytics(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
     """
     [TOOL-AUDIT-05] Spatial Analytics Audit.
-    [GLOBAL-ARC-28] Anti-Blind Mocks (using strict COPY TO instead of empty touches).
+    [GLOBAL-ARC-28] SSOT-Driven Mocks (Anti-Blind Mocks).
     Validates that the spatial metrics (Explosion Factor, Reach, Routing Yield)
-    correctly parse the strictly defined v0.43 schemas from Parquet files.
+    correctly parse the strictly defined v0.45 schemas from Parquet files.
     """
     run_name = "test_run"
     base_dir = tmp_path
@@ -23,40 +25,33 @@ def test_TOOL_AUDIT_05_and_GLOBAL_ARC_28_spatial_analytics(memory_db: duckdb.Duc
     step4_dir.mkdir(parents=True, exist_ok=True)
     
     # ---------------------------------------------------------
-    # 1. Step 3 - Feature Store Mocking (Anti-Blind Mock)
+    # 1. Step 3 - Feature Store Mocking (SSOT-Driven)
     # ---------------------------------------------------------
     fs_file = step3_dir / "feature_store_res8_test.parquet"
-    memory_db.execute(f"""
-        CREATE TABLE mock_fs AS 
-        SELECT 
-            622053393961615359::BIGINT as h3_index,
-            '622053393961615359'::VARCHAR as h3_index_str,
-            ['poi_1', 'poi_2']::VARCHAR[] as places_ids,
-            ['bld_1']::VARCHAR[] as buildings_ids,
-            ['seg_1']::VARCHAR[] as transportation_segment_ids,
-            []::VARCHAR[] as transportation_connector_ids,
-            []::VARCHAR[] as addresses_ids,
-            []::VARCHAR[] as infrastructure_ids,
-            []::VARCHAR[] as water_ids,
-            []::VARCHAR[] as land_use_ids
-    """)
-    # [GLOBAL-ARC-28] Strict Parquet file generation
+    contract_fs = ParquetContractValidator.get_node_schema_contract()
+    rows_fs = [{
+        "h3_index": "622053393961615359::BIGINT",
+        "h3_index_str": "'622053393961615359'",
+        "places_ids": "['poi_1', 'poi_2']::VARCHAR[]",
+        "buildings_ids": "['bld_1']::VARCHAR[]",
+        "transportation_segment_ids": "['seg_1']::VARCHAR[]"
+    }]
+    ContractMockBuilder.create_table(memory_db, "mock_fs", contract_fs, rows_fs)
     memory_db.execute(f"COPY mock_fs TO '{fs_file.as_posix()}' (FORMAT PARQUET)")
     
     # ---------------------------------------------------------
-    # 2. Step 4 - Flattened Macro Mocking (Anti-Blind Mock)
+    # 2. Step 4 - Flattened Macro Mocking (SSOT-Driven)
     # ---------------------------------------------------------
     iso_file = step4_dir / "isochrones_auto_5.parquet"
-    memory_db.execute(f"""
-        CREATE TABLE mock_iso AS 
-        SELECT 
-            622053393961615359::BIGINT as origin_h3,
-            'auto'::VARCHAR as costing,
-            5::INTEGER as contour,
-            622053393961615359::BIGINT as h3_cell_res9,
-            ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))') as isochrone_geom
-    """)
-    # [GLOBAL-ARC-28] Strict Parquet file generation
+    contract_iso = ParquetContractValidator.get_coverage_schema_contract(target_res=9)
+    rows_iso = [{
+        "origin_h3": "622053393961615359::BIGINT",
+        "costing": "'auto'",
+        "contour": "5",
+        "h3_cell_res9": "622053393961615359::BIGINT",
+        "isochrone_geom": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')"
+    }]
+    ContractMockBuilder.create_table(memory_db, "mock_iso", contract_iso, rows_iso)
     memory_db.execute(f"COPY mock_iso TO '{iso_file.as_posix()}' (FORMAT PARQUET)")
     
     # ---------------------------------------------------------

@@ -1,8 +1,10 @@
 # tests/test_REG_METRICS_01_consolidation.py
-# VERSION ID: TST43
+# VERSION ID: TST45
 import duckdb
 import pytest
 from core.logic_step_5 import Step5MetricsProcessor
+from core.parquet_contracts import ParquetContractValidator
+from tests.utils_mock import ContractMockBuilder
 
 @pytest.fixture
 def memory_db() -> duckdb.DuckDBPyConnection:
@@ -17,29 +19,28 @@ def test_REG_METRICS_01_anti_double_counting(memory_db: duckdb.DuckDBPyConnectio
     Validates the rigorous anti-double counting algorithm via `list(DISTINCT unnest())`.
     Simulates a Valhalla routing origin overlapping two distinct H3 cells where a POI (poi_2)
     sits precisely on the boundary, triggering geometric inclusion in both Feature Store arrays.
-    Adapted for v0.43 Flattened Macro/Micro Schema (INNER JOIN on h3_cell_res9).
+    Adapted for Flattened Macro/Micro Schema (INNER JOIN on h3_cell_res9).
+    Strictly enforces SSOT Mocks [GLOBAL-ARC-28].
     """
-    
     # 1. Mocking Step 4: Macro Coverage Matrix (1 origin covering 2 H3 cells at Res 9)
-    memory_db.execute("""
-        CREATE TEMP TABLE mock_matrix AS 
-        SELECT 111222333::BIGINT AS origin_h3, 'pedestrian' AS costing, 15 AS contour, 888000111::BIGINT AS h3_cell_res9
-        UNION ALL
-        SELECT 111222333::BIGINT AS origin_h3, 'pedestrian' AS costing, 15 AS contour, 888000222::BIGINT AS h3_cell_res9
-    """)
+    contract_iso = ParquetContractValidator.get_coverage_schema_contract(target_res=9)
+    rows_iso = [
+        {"origin_h3": "111222333::BIGINT", "costing": "'pedestrian'", "contour": "15", "h3_cell_res9": "888000111::BIGINT"},
+        {"origin_h3": "111222333::BIGINT", "costing": "'pedestrian'", "contour": "15", "h3_cell_res9": "888000222::BIGINT"}
+    ]
+    ContractMockBuilder.create_table(memory_db, "mock_matrix", contract_iso, rows_iso)
     
     # 2. Mocking Step 3: Spatial Feature Store
     # - Cell 888000111 holds poi_1 and poi_2
     # - Cell 888000222 holds poi_2 and poi_3
     # poi_2 is mathematically duplicated across the two physical arrays
-    memory_db.execute("""
-        CREATE TEMP TABLE mock_fs AS 
-        SELECT 888000111::BIGINT AS h3_index, ['poi_1', 'poi_2']::VARCHAR[] AS places_ids
-        UNION ALL
-        SELECT 888000222::BIGINT AS h3_index, ['poi_2', 'poi_3']::VARCHAR[] AS places_ids
-        UNION ALL
-        SELECT 888000999::BIGINT AS h3_index, ['poi_4']::VARCHAR[] AS places_ids
-    """)
+    contract_fs = ParquetContractValidator.get_node_schema_contract()
+    rows_fs = [
+        {"h3_index": "888000111::BIGINT", "places_ids": "['poi_1', 'poi_2']::VARCHAR[]"},
+        {"h3_index": "888000222::BIGINT", "places_ids": "['poi_2', 'poi_3']::VARCHAR[]"},
+        {"h3_index": "888000999::BIGINT", "places_ids": "['poi_4']::VARCHAR[]"}
+    ]
+    ContractMockBuilder.create_table(memory_db, "mock_fs", contract_fs, rows_fs)
     
     processor = Step5MetricsProcessor(memory_db)
     
@@ -73,17 +74,15 @@ def test_REG_METRICS_01_empty_origins_preserved(memory_db: duckdb.DuckDBPyConnec
     Validates that a valid routed origin intersecting NO POIs natively survives the process
     and correctly defaults to a count of 0 and an empty array instead of being dropped by the JOIN.
     """
-    memory_db.execute("""
-        CREATE TEMP TABLE mock_matrix_empty AS 
-        SELECT 
-            999888777::BIGINT AS origin_h3,
-            'pedestrian' AS costing,
-            5 AS contour,
-            555444333::BIGINT AS h3_cell_res9
-    """)
+    # Matrix
+    contract_iso = ParquetContractValidator.get_coverage_schema_contract(target_res=9)
+    rows_iso = [{"origin_h3": "999888777::BIGINT", "costing": "'pedestrian'", "contour": "5", "h3_cell_res9": "555444333::BIGINT"}]
+    ContractMockBuilder.create_table(memory_db, "mock_matrix_empty", contract_iso, rows_iso)
     
-    # Feature store is empty for that cell (no rows or null array)
-    memory_db.execute("CREATE TEMP TABLE mock_fs_empty AS SELECT 0::BIGINT AS h3_index, []::VARCHAR[] AS places_ids WHERE 1=0")
+    # Feature store is empty for that cell (no rows)
+    contract_fs = ParquetContractValidator.get_node_schema_contract()
+    ContractMockBuilder.create_table(memory_db, "mock_fs_populated", contract_fs, [{"h3_index": "0::BIGINT"}])
+    memory_db.execute("CREATE TEMP TABLE mock_fs_empty AS SELECT * FROM mock_fs_populated WHERE 1=0")
     
     processor = Step5MetricsProcessor(memory_db)
     processor.process_metrics("mock_matrix_empty", "mock_fs_empty", "out_metrics_empty", 9)

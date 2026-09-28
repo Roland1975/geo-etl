@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: MAN43
+# VERSION ID: MAN45
 import os
 import sys
 import shutil
@@ -128,7 +128,7 @@ def build_consolidated_yaml(source_dir: Path, array_key: str) -> Dict[str, Any]:
                     
     return consolidated
 
-def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str = "v0.42") -> None:
+def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str = "v0.45") -> None:
     """
     [GLOBAL-ARC-4] Time Capsule: Freezes configuration, unifies fragmented YAMLs, 
     and triggers localized HTML documentation generation.
@@ -252,7 +252,7 @@ def main() -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
     
     setup_run_logger(run_dir)
-    freeze_run_artifacts(run_dir, CONFIG, version="v0.42")
+    freeze_run_artifacts(run_dir, CONFIG, version="v0.45")
     
     display_global_execution_plan(run_id, run_dir)
     

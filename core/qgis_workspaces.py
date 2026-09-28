@@ -1,5 +1,5 @@
 # core/qgis_workspaces.py
-# VERSION ID: QGW43
+# VERSION ID: QGW46
 import duckdb
 import os
 import xml.etree.ElementTree as ET
@@ -254,7 +254,8 @@ class QGISWorkspaceGenerator:
     def generate_matrix_workspaces(self, step4_dir: Path) -> int:
         """
         [UI-QGIS-11] Coverage Matrix Visual Audit.
-        Adapts to the new v0.43 flattened Macro/Micro schema using UNION BY NAME.
+        Adapts to the new v0.43 flattened Macro/Micro schema using UNION BY NAME safely,
+        introspecting columns dynamically to avoid BinderExceptions when generating partial matrices.
         """
         parquet_files = list(step4_dir.glob("isochrones_*.parquet"))
         if not parquet_files: return 0
@@ -266,11 +267,23 @@ class QGISWorkspaceGenerator:
         union_paths = ", ".join([f"'{pq.as_posix()}'" for pq in parquet_files])
         sampled_pq = workspaces_dir / f"audit_matrix_sample50.parquet"
         
-        # duckdb UNION BY NAME handles missing h3_cell_res9/10 gracefully between Macro and Micro tables
+        # Dynamic introspection: handles cases where ONLY Macro or ONLY Micro profiles were generated
+        desc = self.conn.execute(f"DESCRIBE SELECT * FROM read_parquet([{union_paths}], union_by_name=true)").fetchall()
+        cols = [r[0] for r in desc]
+        
+        if "h3_cell_res9" in cols and "h3_cell_res10" in cols:
+            h3_expr = "COALESCE(try_cast(h3_cell_res9 AS BIGINT), try_cast(h3_cell_res10 AS BIGINT))"
+        elif "h3_cell_res9" in cols:
+            h3_expr = "try_cast(h3_cell_res9 AS BIGINT)"
+        elif "h3_cell_res10" in cols:
+            h3_expr = "try_cast(h3_cell_res10 AS BIGINT)"
+        else:
+            h3_expr = "NULL::BIGINT"
+            
         self.conn.execute(f"""
             CREATE TEMP TABLE tmp_matrix_sample AS 
             SELECT origin_h3, costing, contour, 
-                   COALESCE(try_cast(h3_cell_res9 AS BIGINT), try_cast(h3_cell_res10 AS BIGINT)) AS h3_index 
+                   {h3_expr} AS h3_index 
             FROM read_parquet([{union_paths}], union_by_name=true) 
             USING SAMPLE 50
         """)

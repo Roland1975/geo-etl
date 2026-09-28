@@ -1,14 +1,37 @@
 # tests/test_REG_GEN_GEO_01_bbox.py
-# VERSION ID: TRG01
+# VERSION ID: TRG45
 import duckdb
 import pytest
 from core.logic_step_1 import Step1Processor
+from core.parquet_contracts import ParquetContractValidator
+from tests.utils_mock import ContractMockBuilder
 
 def test_REG_GEN_GEO_01_bbox_filter(memory_db: duckdb.DuckDBPyConnection) -> None:
     """
     [REG-GEN-GEO-01] Strict BBOX Pre-Filtering.
+    Strictly utilizes SSOT Mocks [GLOBAL-ARC-28] to ensure the Step 0 schema
+    is physically accurate before evaluating the spatial pruning logic.
     """
-    memory_db.execute("CREATE TEMP TABLE mock_plc AS SELECT 'in' AS id, ST_GeomFromText('POINT(4.35 50.81)') AS geometry, {'xmin': 4.35, 'ymin': 50.81, 'xmax': 4.35, 'ymax': 50.81} AS bbox, 1 AS version, 'a' AS theme, 'b' AS type, {'__empty': true} AS misc UNION ALL SELECT 'out' AS id, ST_GeomFromText('POINT(2.35 48.85)') AS geometry, {'xmin': 2.35, 'ymin': 48.85, 'xmax': 2.35, 'ymax': 48.85} AS bbox, 1 AS version, 'a' AS theme, 'b' AS type, {'__empty': true} AS misc")
+    contract = ParquetContractValidator._get_step_contract("Step 0")
+    
+    rows = [
+        {
+            "id": "'in'", 
+            "geometry": "ST_GeomFromText('POINT(4.35 50.81)')", 
+            "bbox": "{'xmin': 4.35, 'ymin': 50.81, 'xmax': 4.35, 'ymax': 50.81}",
+            "theme": "'places'",
+            "type": "'place'"
+        },
+        {
+            "id": "'out'", 
+            "geometry": "ST_GeomFromText('POINT(2.35 48.85)')", 
+            "bbox": "{'xmin': 2.35, 'ymin': 48.85, 'xmax': 2.35, 'ymax': 48.85}",
+            "theme": "'places'",
+            "type": "'place'"
+        }
+    ]
+    
+    ContractMockBuilder.create_table(memory_db, "mock_plc", contract, rows)
     
     processor = Step1Processor(memory_db, [4.34, 50.80, 4.37, 50.82], [8])
     processor.process_feature("mock_plc", "out_bbox", "places", "place")
@@ -19,5 +42,5 @@ def test_REG_GEN_GEO_01_bbox_filter(memory_db: duckdb.DuckDBPyConnection) -> Non
     res_out = memory_db.execute("SELECT COUNT(*) FROM out_bbox WHERE id = 'out'").fetchone()
     count_out = res_out[0] if res_out else 0
     
-    assert count_in == 1, "[REG-GEN-GEO-01] Spatial Filter Violation."
-    assert count_out == 0, "[REG-GEN-GEO-01] Spatial Filter Violation."
+    assert count_in == 1, "[REG-GEN-GEO-01] Spatial Filter Violation: Entity inside TOI was dropped."
+    assert count_out == 0, "[REG-GEN-GEO-01] Spatial Filter Violation: Entity outside TOI survived."

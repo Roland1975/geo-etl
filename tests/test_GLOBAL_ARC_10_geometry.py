@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_10_geometry.py
-# VERSION ID: TGA43
+# VERSION ID: TGA46
 import pytest
 import duckdb
 from typing import Type, Any, Dict, Generator
@@ -8,6 +8,8 @@ from core.logic_step_1 import Step1Processor
 from core.logic_step_2 import Step2Processor
 from core.logic_step_4 import Step4ValhallaProcessor
 from core.utils_assertions import enforce_strict_multipart_geometry
+from core.parquet_contracts import ParquetContractValidator
+from tests.utils_mock import ContractMockBuilder
 
 @pytest.fixture
 def memory_db() -> Generator[duckdb.DuckDBPyConnection, None, None]:
@@ -18,15 +20,19 @@ def memory_db() -> Generator[duckdb.DuckDBPyConnection, None, None]:
     conn.close()
 
 def create_mock_mixed_geom_table(conn: duckdb.DuckDBPyConnection, table_name: str = "mock_mixed_geom") -> str:
-    """Generates a mock table simulating spatial degradation (mixed geometric topologies)."""
-    conn.execute(f"""
-        CREATE OR REPLACE TEMP TABLE {table_name} AS 
-        SELECT 1 AS id, ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))') AS geom
-        UNION ALL
-        SELECT 2 AS id, ST_GeomFromText('POINT(0 0)') AS geom
-        UNION ALL
-        SELECT 3 AS id, ST_GeomFromText('LINESTRING(0 0, 1 1)') AS geom
-    """)
+    """
+    Generates a mock table simulating spatial degradation (mixed geometric topologies).
+    Strictly mapped to the YAML SSOT via ContractMockBuilder to prevent schema drift.
+    """
+    contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=False)
+    
+    rows = [
+        {"id": "'1'", "geometry": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')"},
+        {"id": "'2'", "geometry": "ST_GeomFromText('POINT(0 0)')"},
+        {"id": "'3'", "geometry": "ST_GeomFromText('LINESTRING(0 0, 1 1)')"}
+    ]
+    
+    ContractMockBuilder.create_table(conn, table_name, contract, rows)
     return table_name
 
 PROCESSOR_MATRIX = [
@@ -50,7 +56,8 @@ def test_GLOBAL_ARC_10_strict_multipart_rejection(
     table_name = create_mock_mixed_geom_table(memory_db)
     
     with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
-        enforce_strict_multipart_geometry(memory_db, table_name, "geom", "MULTIPOLYGON")
+        # Correctly targeting "geometry" as per the SSOT
+        enforce_strict_multipart_geometry(memory_db, table_name, "geometry", "MULTIPOLYGON")
 
 @pytest.mark.parametrize("processor_class, init_args", PROCESSOR_MATRIX)
 def test_GLOBAL_ARC_10_mixed_geometry_tolerance(
@@ -67,6 +74,6 @@ def test_GLOBAL_ARC_10_mixed_geometry_tolerance(
     table_name = create_mock_mixed_geom_table(memory_db)
     
     try:
-        enforce_strict_multipart_geometry(memory_db, table_name, "geom", "GEOMETRY")
+        enforce_strict_multipart_geometry(memory_db, table_name, "geometry", "GEOMETRY")
     except ValueError as e:
         pytest.fail(f"[GLOBAL-ARC-10] Contract Violation: The 'GEOMETRY' contract improperly rejected mixed geometries. Caught: {e}")

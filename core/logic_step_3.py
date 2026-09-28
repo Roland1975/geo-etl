@@ -1,5 +1,5 @@
 # core/logic_step_3.py
-# VERSION ID: LGC43
+# VERSION ID: LGC45
 import duckdb
 import time
 import logging
@@ -32,7 +32,7 @@ class Step3Processor:
                 CREATE TABLE {output_table_name} AS 
                 SELECT 
                     NULL::BIGINT AS h3_index, 
-                    NULL AS h3_index_str, 
+                    NULL::VARCHAR AS h3_index_str, 
                     []::VARCHAR[] AS places_ids, 
                     []::VARCHAR[] AS buildings_ids, 
                     []::VARCHAR[] AS transportation_segment_ids,

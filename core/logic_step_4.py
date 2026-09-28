@@ -1,5 +1,5 @@
 # core/logic_step_4.py
-# VERSION ID: LGC44
+# VERSION ID: LGC45
 import json
 import duckdb
 import logging
@@ -128,9 +128,9 @@ class Step4ValhallaProcessor:
             
             # Dynamic Empty Fallback respecting the Flattened Schema
             if target_res == 9:
-                empty_sql = "NULL::BIGINT AS origin_h3, NULL AS costing, NULL::INTEGER AS contour, NULL::BIGINT AS h3_cell_res9, NULL::GEOMETRY AS isochrone_geom"
+                empty_sql = "NULL::BIGINT AS origin_h3, NULL::VARCHAR AS costing, NULL::INTEGER AS contour, NULL::BIGINT AS h3_cell_res9, NULL::GEOMETRY AS isochrone_geom"
             else:
-                empty_sql = "NULL::BIGINT AS origin_h3, NULL AS costing, NULL::INTEGER AS contour, NULL::BIGINT AS h3_cell_res10, NULL::BIGINT AS parent_h3_res9, NULL::GEOMETRY AS isochrone_geom"
+                empty_sql = "NULL::BIGINT AS origin_h3, NULL::VARCHAR AS costing, NULL::INTEGER AS contour, NULL::BIGINT AS h3_cell_res10, NULL::BIGINT AS parent_h3_res9, NULL::GEOMETRY AS isochrone_geom"
             
             self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT {empty_sql} WHERE 1=0")
             return

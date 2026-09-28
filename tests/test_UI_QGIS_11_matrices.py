@@ -1,12 +1,13 @@
 # tests/test_UI_QGIS_11_matrices.py
-# VERSION ID: TUQ43
+# VERSION ID: TUQ45
 import duckdb
 import pytest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from core.qgis_workspaces import QGISWorkspaceGenerator
 from core.engine import get_duckdb_connection
-from tests.conftest import get_mock_config
+from core.parquet_contracts import ParquetContractValidator
+from tests.conftest import get_mock_config, ContractMockBuilder
 
 def test_UI_QGIS_10_11_matrices_and_fs_audit(tmp_path: Path) -> None:
     """
@@ -14,41 +15,34 @@ def test_UI_QGIS_10_11_matrices_and_fs_audit(tmp_path: Path) -> None:
     [UI-QGIS-11] Coverage Matrix Audit.
     Ensures that deterministic sampling (rand_seed:=42) is enforced to extract non-geometric
     matricial schemas into viewable QGIS workspaces without crashing the client interface.
+    Strictly utilizes SSOT Mocks [GLOBAL-ARC-28].
     """
     config = get_mock_config()
     conn = get_duckdb_connection(config, context_id="test_ui_11")
     
     try:
-        # Mock Feature Store (Step 3) - Explicitly injecting res8 into filename and v0.43 schema
+        # Mock Feature Store (Step 3) - Explicitly injecting res8 into filename and v0.45 schema
         pq_path_3 = tmp_path / "feature_store_res8_test.parquet"
-        conn.execute(f"""
-            CREATE TABLE mock_fs AS 
-            SELECT 
-                622053393961615359::BIGINT as h3_index, 
-                '622053393961615359'::VARCHAR as h3_index_str, 
-                ['p1']::VARCHAR[] as places_ids, 
-                []::VARCHAR[] as buildings_ids,
-                []::VARCHAR[] as transportation_segment_ids,
-                []::VARCHAR[] as transportation_connector_ids,
-                []::VARCHAR[] as addresses_ids,
-                []::VARCHAR[] as infrastructure_ids,
-                []::VARCHAR[] as water_ids,
-                []::VARCHAR[] as land_use_ids
-        """)
+        contract_fs = ParquetContractValidator.get_node_schema_contract()
+        rows_fs = [{
+            "h3_index": "622053393961615359::BIGINT",
+            "h3_index_str": "'622053393961615359'",
+            "places_ids": "['p1']::VARCHAR[]"
+        }]
+        ContractMockBuilder.create_table(conn, "mock_fs", contract_fs, rows_fs)
         conn.execute(f"COPY mock_fs TO '{pq_path_3.as_posix()}' (FORMAT PARQUET)")
         
         # Mock Coverage Matrix (Step 4 - Flattened Macro Schema)
         pq_path_4 = tmp_path / "isochrones_auto_test.parquet"
-        conn.execute(f"""
-            CREATE TABLE mock_rout AS 
-            SELECT 
-                622053393961615359::BIGINT as origin_h3, 
-                'auto' as costing, 
-                5 as contour, 
-                622053393961615359::BIGINT as h3_cell_res9,
-                NULL::BIGINT as h3_cell_res10,
-                ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))') as isochrone_geom
-        """)
+        contract_iso = ParquetContractValidator.get_coverage_schema_contract(target_res=9)
+        rows_iso = [{
+            "origin_h3": "622053393961615359::BIGINT",
+            "costing": "'auto'",
+            "contour": "5",
+            "h3_cell_res9": "622053393961615359::BIGINT",
+            "isochrone_geom": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')"
+        }]
+        ContractMockBuilder.create_table(conn, "mock_rout", contract_iso, rows_iso)
         conn.execute(f"COPY mock_rout TO '{pq_path_4.as_posix()}' (FORMAT PARQUET)")
         
         generator = QGISWorkspaceGenerator(conn, tmp_path, "test", ["auto"], [5], 8)
@@ -67,7 +61,7 @@ def test_UI_QGIS_10_11_matrices_and_fs_audit(tmp_path: Path) -> None:
         assert res_fs is not None and res_fs[0] == 1, "Feature store sample count incorrect."
         
         # Verify Sample Parquet Physical File (Coverage Matrix)
-        # Note: v0.43 generates a single unified sample file via UNION BY NAME
+        # Note: generates a single unified sample file via UNION BY NAME
         sample_mat_file = tmp_path / "workspaces" / "audit_matrix_sample50.parquet"
         assert sample_mat_file.exists(), "[UI-QGIS-11] Deterministic sample file missing."
         res_mat = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{sample_mat_file.as_posix()}')").fetchone()
