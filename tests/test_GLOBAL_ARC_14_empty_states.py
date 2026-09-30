@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: TST46
+# VERSION ID: TST51
 import duckdb
 import pytest
 from core.logic_step_3 import Step3Processor
@@ -11,17 +11,13 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     """
     [GLOBAL-ARC-14] Empty State Resilience.
     Ensures gracefully bypassing empty tables while maintaining contract schemas.
-    Strictly enforces [GLOBAL-ARC-28] by generating the empty mock via ContractMockBuilder
+    Strictly enforces [GLOBAL-ARC-28] by generating the empty mock natively via ContractMockBuilder
     to guarantee absolute physical schema compliance before evaluation.
     """
     contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=False)
     
-    # ContractMockBuilder strictly refuses to generate 0-row tables to prevent accidents.
-    # We generate a 1-row compliant table, injecting the exact struct key expected by Step 4,
-    # then clone its schema into a strict 0-row empty state.
-    rows = [{"id": "'dummy'", "misc": "{'class': 'primary'}"}]
-    ContractMockBuilder.create_table(memory_db, "mock_populated", contract, rows)
-    memory_db.execute("CREATE TEMP TABLE mock_empty AS SELECT * FROM mock_populated WHERE 1=0")
+    # [GLOBAL-ARC-28] Native Empty State generation without SQL hacks
+    ContractMockBuilder.create_table(memory_db, "mock_empty", contract, rows=[])
     
     # Step 3 Test (Feature Store)
     processor3 = Step3Processor(memory_db)

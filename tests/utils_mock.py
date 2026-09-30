@@ -1,7 +1,7 @@
 # tests/utils_mock.py
-# VERSION ID: UMK41
+# VERSION ID: UMK52
 import duckdb
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 
 class ContractMockBuilder:
     """
@@ -24,18 +24,16 @@ class ContractMockBuilder:
     }
 
     @classmethod
-    def create_table(cls, conn: duckdb.DuckDBPyConnection, table_name: str, contract: Dict[str, str], rows: List[Dict[str, Any]]) -> None:
+    def create_table(cls, conn: duckdb.DuckDBPyConnection, table_name: str, contract: Dict[str, str], rows: Optional[List[Dict[str, Any]]] = None) -> None:
+        """
+        Generates a temporary table perfectly aligned with the SSOT.
+        [GLOBAL-ARC-14] Natively supports empty state generation (rows=None or []).
+        """
         if not rows:
-            raise ValueError("[GLOBAL-ARC-17] Test Mock Violation: Cannot create an empty mock table.")
-        
-        selects = []
-        for row in rows:
+            # Generate empty schema strictly mapped to DuckDB types via dummy inference + LIMIT 0
             cols = []
             for col_name, col_type in contract.items():
-                # Exact type match
                 default_val = cls.DEFAULT_VALUES.get(col_type, "NULL")
-                
-                # Structural prefix overrides (handling dynamic lengths like STRUCT(...) or arrays)
                 if col_type.startswith('STRUCT'):
                     default_val = "{'__empty': true}"
                 elif col_type.startswith('BIGINT['):
@@ -44,14 +42,35 @@ class ContractMockBuilder:
                     default_val = "[]::VARCHAR[]"
                 elif col_type.startswith('TINYINT['):
                     default_val = "[]::TINYINT[]"
-
-                # Apply user override if provided in the test
-                val = row.get(col_name, default_val)
-                cols.append(f"{val} AS {col_name}")
+                
+                cols.append(f"{default_val} AS {col_name}")
             
-            selects.append("SELECT " + ", ".join(cols))
-        
-        sql = f"CREATE TEMP TABLE {table_name} AS\n" + "\nUNION ALL\n".join(selects)
+            sql = f"CREATE TEMP TABLE {table_name} AS SELECT " + ", ".join(cols) + " LIMIT 0"
+        else:
+            selects = []
+            for row in rows:
+                cols = []
+                for col_name, col_type in contract.items():
+                    # Exact type match
+                    default_val = cls.DEFAULT_VALUES.get(col_type, "NULL")
+                    
+                    # Structural prefix overrides (handling dynamic lengths like STRUCT(...) or arrays)
+                    if col_type.startswith('STRUCT'):
+                        default_val = "{'__empty': true}"
+                    elif col_type.startswith('BIGINT['):
+                        default_val = "[]::BIGINT[]"
+                    elif col_type.startswith('VARCHAR['):
+                        default_val = "[]::VARCHAR[]"
+                    elif col_type.startswith('TINYINT['):
+                        default_val = "[]::TINYINT[]"
+
+                    # Apply user override if provided in the test
+                    val = row.get(col_name, default_val)
+                    cols.append(f"{val} AS {col_name}")
+                
+                selects.append("SELECT " + ", ".join(cols))
+            
+            sql = f"CREATE TEMP TABLE {table_name} AS\n" + "\nUNION ALL\n".join(selects)
         
         try:
             conn.execute(sql)

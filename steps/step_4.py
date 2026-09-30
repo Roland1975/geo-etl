@@ -1,5 +1,5 @@
 # steps/step_4.py
-# VERSION ID: ST450
+# VERSION ID: ST451
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
@@ -110,7 +110,7 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
         costing = str(profile.get("mode", "auto"))
         contour = int(profile.get("contour", 5))
         
-        # Dynamic Routing Strategy for Transit Mode
+        # [REG-VAL-04] Strict Network-Centric Routing
         if costing == "transit":
             input_file = input_dir / f"transit_route_{toi_name}.parquet"
             try:

@@ -1,5 +1,5 @@
-# docs/v0.42/yaml/pipeline/02_step_1.yaml
-# VERSION ID: PPL42
+# docs/v0.51/yaml/pipeline/02_step_1.yaml
+# VERSION ID: PPL51
 steps:
   - id: "step_1"
     title: "Step 1: Spatial Anchoring & Master Densification"

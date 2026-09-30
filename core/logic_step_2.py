@@ -1,5 +1,5 @@
 # core/logic_step_2.py
-# VERSION ID: LGC50
+# VERSION ID: LGC51
 import duckdb
 import logging
 from typing import List, Optional
@@ -105,7 +105,16 @@ class Step2Processor:
             h3_aggs_str = ""
             h3_cols_str = ""
 
-        # [REG-FLT-DEDUP-01] Hybrid Anti-Stacking Deduplication
+        # [REG-FLT-DEDUP-01] Hybrid Anti-Stacking Deduplication (Strictly scoped to Points)
+        schema_key = f"{theme}_{feature_type}"
+        is_point = schema_key in ["places_place", "transit_stop", "addresses_address"]
+        
+        if is_point:
+            group_by_clause = f"theme, type, h3_latlng_to_cell_udf(ST_Y(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))), ST_X(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))), {dedup_h3_resolution}), qgis_misc_str"
+        else:
+            # Bypass spatial clustering for Polygons/Lines to avoid topological collisions
+            group_by_clause = "id, theme, type, qgis_misc_str"
+
         sql_query = f"""
         WITH pre_filtered AS (
             SELECT * FROM {source_expression} WHERE {full_where}
@@ -121,11 +130,7 @@ class Step2Processor:
                 qgis_misc_str
                 {h3_aggs_str}
             FROM pre_filtered
-            GROUP BY 
-                theme, 
-                type, 
-                h3_latlng_to_cell_udf(ST_Y(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))), ST_X(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))), {dedup_h3_resolution}),
-                qgis_misc_str
+            GROUP BY {group_by_clause}
         ),
         clustered AS (
             SELECT 

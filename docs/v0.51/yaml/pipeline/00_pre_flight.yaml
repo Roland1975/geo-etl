@@ -1,8 +1,8 @@
-# docs/v0.42/yaml/pipeline/00_pre_flight.yaml
-# VERSION ID: PPL42
+# docs/v0.51/yaml/pipeline/00_pre_flight.yaml
+# VERSION ID: PPL51
 document:
   title: "GEO ETL Pipeline"
-  version: "v0.42"
+  version: "v0.51"
   description: "Algorithmic Workflow, Data Contracts & UI Generation Logic (Token-Driven Refactoring & Run Time Capsules)"
 
 steps:

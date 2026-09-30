@@ -36,12 +36,19 @@ class Step3Processor:
                     NULL::VARCHAR AS h3_index_str, 
                     []::VARCHAR[] AS places_ids, 
                     []::VARCHAR[] AS buildings_ids, 
+                    []::VARCHAR[] AS buildings_part_ids,
                     []::VARCHAR[] AS transportation_segment_ids,
                     []::VARCHAR[] AS transportation_connector_ids,
                     []::VARCHAR[] AS addresses_ids,
                     []::VARCHAR[] AS infrastructure_ids,
                     []::VARCHAR[] AS water_ids,
+                    []::VARCHAR[] AS bathymetry_ids,
                     []::VARCHAR[] AS land_use_ids,
+                    []::VARCHAR[] AS land_ids,
+                    []::VARCHAR[] AS land_cover_ids,
+                    []::VARCHAR[] AS divisions_ids,
+                    []::VARCHAR[] AS divisions_area_ids,
+                    []::VARCHAR[] AS divisions_boundary_ids,
                     []::VARCHAR[] AS transit_stops_ids,
                     []::VARCHAR[] AS transit_routes_ids
                 WHERE 1=0
@@ -85,20 +92,27 @@ class Step3Processor:
         t0 = log_perf("1. Array Unnesting, Sibling Extraction & Map Build", t0, context_id)
 
         # 2. Anti-Explosion Deduplication & Horizontalization [REG-H3-SCH-02]
-        # Using COALESCE to ensure strictly typed empty arrays [] instead of NULLs
+        # Exhaustive schema extraction ensuring zero data leak
         aggregation_sql = f"""
             CREATE TABLE {output_table_name} AS 
             SELECT 
                 h3_index,
                 CAST(h3_index AS VARCHAR) AS h3_index_str,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'places'), []::VARCHAR[]) AS places_ids,
-                COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'buildings'), []::VARCHAR[]) AS buildings_ids,
+                COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'buildings' AND type = 'building'), []::VARCHAR[]) AS buildings_ids,
+                COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'buildings' AND type = 'building_part'), []::VARCHAR[]) AS buildings_part_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'transportation' AND type = 'segment'), []::VARCHAR[]) AS transportation_segment_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'transportation' AND type = 'connector'), []::VARCHAR[]) AS transportation_connector_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'addresses'), []::VARCHAR[]) AS addresses_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'base' AND type = 'infrastructure'), []::VARCHAR[]) AS infrastructure_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'base' AND type = 'water'), []::VARCHAR[]) AS water_ids,
+                COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'base' AND type = 'bathymetry'), []::VARCHAR[]) AS bathymetry_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'base' AND type = 'land_use'), []::VARCHAR[]) AS land_use_ids,
+                COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'base' AND type = 'land'), []::VARCHAR[]) AS land_ids,
+                COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'base' AND type = 'land_cover'), []::VARCHAR[]) AS land_cover_ids,
+                COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'divisions' AND type = 'division'), []::VARCHAR[]) AS divisions_ids,
+                COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'divisions' AND type = 'division_area'), []::VARCHAR[]) AS divisions_area_ids,
+                COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'divisions' AND type = 'division_boundary'), []::VARCHAR[]) AS divisions_boundary_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'transit' AND type = 'stop'), []::VARCHAR[]) AS transit_stops_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'transit' AND type = 'route'), []::VARCHAR[]) AS transit_routes_ids
             FROM tmp_unified_nodes

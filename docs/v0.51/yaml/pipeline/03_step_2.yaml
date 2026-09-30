@@ -1,5 +1,5 @@
-# docs/v0.42/yaml/pipeline/03_step_2.yaml
-# VERSION ID: PPL42
+# docs/v0.51/yaml/pipeline/03_step_2.yaml
+# VERSION ID: PPL51
 steps:
   - id: "step_2"
     title: "Step 2: Semantic Pruning & Quality Filtering"
@@ -14,6 +14,7 @@ steps:
       - id: "2"
         name: "Hybrid Anti-Stacking Deduplication [REG-FLT-DEDUP-01]"
         details:
+          - "Strictly targeting Point geometries (<code>places_place</code>, <code>transit_stop</code>, <code>addresses_address</code>) to avoid spatial collisions."
           - "Compute H3 Resolution 15 micro-cells on feature centroids."
           - "Execute Semantic GROUP BY clustering based on type, street attributes, or local spatial proximity."
           - "Retain FIRST(id) as master and aggregate remaining identical IDs into the <code>siblings_ids</code> array to prevent downstream explosion."
@@ -26,4 +27,4 @@ steps:
         name: "Data Contract (Filtered Schema)"
         details:
           - "<strong>Input/Output CRS:</strong> EPSG:3812 (Lambert 2008)."
-          - "<strong>Cardinality:</strong> 1-1 (Reduced volumetry with aggregated <code>siblings_ids</code>)."
+          - "<strong>Cardinality:</strong> 1-1 (Reduced volumetry with aggregated <code>siblings_ids</code> for Points)."

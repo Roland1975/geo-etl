@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_28_anti_blind_mocks.py
-# VERSION ID: TST53
+# VERSION ID: TST51
 import pytest
 import re
 from pathlib import Path
@@ -12,16 +12,13 @@ def test_GLOBAL_ARC_28_strict_mock_compliance() -> None:
     """
     tests_dir = Path("tests")
     
-    # [BUGFIX] Regex durcie : intercepte TOUT "CREATE TABLE" ou "CREATE TEMP TABLE", 
-    # peu importe le nom de la table (plus de faille via "test_...").
     forbidden_patterns = [
         re.compile(r"CREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TABLE\s+", re.IGNORECASE),
         re.compile(r"COPY\s*\(\s*SELECT", re.IGNORECASE)
     ]
     
-    # utils_mock.py is the Factory. test_GLOBAL_ARC_14 is whitelisted because it 
-    # explicitly clones a valid ContractMockBuilder table to test the Empty State.
-    allowed_files = {"utils_mock.py", "test_GLOBAL_ARC_14_empty_states.py", "test_GLOBAL_ARC_28_anti_blind_mocks.py"}
+    # utils_mock.py is the Factory. test_GLOBAL_ARC_28_anti_blind_mocks.py is this meta-test.
+    allowed_files = {"utils_mock.py", "test_GLOBAL_ARC_28_anti_blind_mocks.py"}
     
     violations = []
     

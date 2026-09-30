@@ -1,5 +1,5 @@
-# docs/v0.44/yaml/pipeline/05_step_4.yaml
-# VERSION ID: PPL44
+# docs/v0.51/yaml/pipeline/05_step_4.yaml
+# VERSION ID: PPL51
 steps:
   - id: "step_4"
     title: "Step 4: Network-Centric Routing & Coverage Matrix"
@@ -7,15 +7,15 @@ steps:
       - id: "1"
         name: "Asymmetric Seeding & Parametric Routing [REG-VAL-04]"
         details:
+          - "Strictly utilize linear networks (<code>transportation_segment</code>, <code>transit_route</code>) as points of origin for multimodal routing."
           - "Introspect source tables dynamically to determine the existence of the requested <code>origin_res</code>."
-          - "<strong>Fast Tabular Mode:</strong> If resolution exists, unnest pre-computed H3 arrays and calculate direct mathematical centroids, bypassing heavy geometrical operations."
+          - "<strong>Fast Tabular Mode:</strong> If resolution exists, unnest pre-computed H3 arrays and calculate direct mathematical centroids."
           - "<strong>Dynamic Geometric Mode:</strong> If resolution is missing, fallback to <code>ST_Segmentize_UDF</code> densification and WGS84 point extraction."
           - "Loop over explicit <code>routing_profiles</code> tuples combining mode, time contour, and target resolution dynamically [REG-VAL-05]."
       - id: "2"
         name: "Broad & Narrow Phase Overlap [REG-H3-OVL-01]"
         details:
-          - "Execute Broad Phase native Polyfill for internal coverage (<code>overlap = 0</code>)."
-          - "Compute K-Ring 1 border and execute Narrow Phase intersection mapping partial overlap states (<code>overlap = 1</code>) to guarantee 100% spatial recall."
+          - "Execute Flattened Macro/Micro Polyfill directly utilizing native H3 UDFs to emit arrays for immediate UNNEST flattening."
       - id: "3"
         name: "QGIS Coverage Audit Generation [UI-QGIS-11]"
         details:

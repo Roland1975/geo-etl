@@ -30,7 +30,7 @@ specifications:
       - "STEP 1"
       - "STEP 4"
     title: "Metric Densification"
-    description: "Line networks must be densified via segmentization in EPSG:3812 before unnesting points to ensure precise H3 coverage. The densification step is now globally controlled by the <code>segmentize_step_m</code> INI parameter across both Master Table generation and Valhalla dynamic geometric seeding."
+    description: "Line networks must be densified via segmentization in EPSG:3812 before unnesting points to ensure precise H3 coverage. Controlled globally by <code>segmentize_step_m</code>."
     implementation: "core/udfs_spatial.py::_segmentize_udf"
     test_binding: "test_GLOBAL_ARC_10_geometry.py"
 
@@ -47,7 +47,7 @@ specifications:
       - "STEP 1"
       - "STEP 2"
     title: "GeoParquet Master Schema"
-    description: "Enforces standard schema across all 15 schemas. Reads dynamically from the YAML SSOT."
+    description: "Enforces standard schema across all schemas. Reads dynamically from the YAML SSOT."
     implementation: "ParquetContractValidator"
     test_binding: "test_REG_H3_SCH_01_parquet_contracts.py"
 
@@ -55,7 +55,7 @@ specifications:
     perimeters:
       - "STEP 3"
     title: "GeoParquet Node Schema (Feature Store)"
-    description: "Enforces the Spatial Feature Store (Node Schema) pivoting the primary key to <code>h3_index</code> and horizontalizing entity IDs into <code>VARCHAR[]</code> arrays (including GTFS STIB <code>transit_stops_ids</code> and <code>transit_routes_ids</code>). Generation is strictly decoupled from Master resolutions via <code>target_resolutions</code>."
+    description: "Enforces the Spatial Feature Store (Node Schema) pivoting the primary key to <code>h3_index</code> and horizontalizing entity IDs into exhaustive <code>VARCHAR[]</code> arrays for all active layers. This explicitly includes linear networks (<code>transportation_segment_ids</code>, <code>transit_routes_ids</code>), ensuring networks used as origins in Step 4 are also mathematically capturable as destinations here. Generation is strictly decoupled from Master resolutions via <code>target_resolutions</code>."
     implementation: "get_node_schema_contract()"
     test_binding: "test_REG_H3_SCH_02_03_contracts.py"
 
@@ -104,7 +104,7 @@ specifications:
       - "STEP 2"
       - "STEP 3"
     title: "Hybrid Anti-Stacking Deduplication"
-    description: "Resolves overlapping points (e.g., stacked apartments or multiple POIs in one building) using H3 micro-clustering driven by the <code>dedup_h3_resolution</code> INI parameter. Condenses identical geometries into a single row while pushing sibling UUIDs into an array. Step 3 Feature Store generation MUST unnest <code>siblings_ids</code> to ensure these clustered entities are fully represented in downstream analytics volumetry."
+    description: "Resolves overlapping points sharing the exact same location (e.g., 20 apartment addresses in the same building, multiple POIs in one mall, or grouped GTFS transit stops on a platform) using H3 micro-clustering. Strictly applied to Point schemas (<code>addresses_address</code>, <code>places_place</code>, <code>transit_stop</code>) to avoid topological collisions on lines or polygons. Condenses identical geometries into a single row while pushing sibling UUIDs into an array. Step 3 Feature Store generation MUST unnest <code>siblings_ids</code> to ensure volumetry is fully represented downstream."
     implementation: "siblings_ids = list(id) FILTER (WHERE id != FIRST(id))"
     test_binding: "test_REG_FLT_DEDUP_01_stacking.py"
 
@@ -136,7 +136,7 @@ specifications:
     perimeters:
       - "STEP 4"
     title: "Asymmetric Seeding & Macro/Micro Separation"
-    description: "Introduces Asymmetric Seeding. If origin_res exists, it utilizes Fast Tabular UNNEST. If missing, it falls back to Dynamic Geometric Densification. Validates that outputs correctly pivot between Macro (Res 9) and Micro (Res 10) flattened structures."
+    description: "Strictly anchors origin seeding exclusively to linear networks (<code>transportation_segment</code> for roads, <code>transit_route</code> for tram/bus lines). Note: Networks act solely as routing seeds here; their capture as accessible destinations within the isochrone is governed by the Feature Store [REG-H3-SCH-02]. Introduces Asymmetric Seeding utilizing Fast Tabular UNNEST if resolution exists, or dynamic Geometric Densification if missing. Validates that outputs correctly pivot between Macro (Res 9) and Micro (Res 10) flattened structures."
     implementation: "target_res & origin_res extraction"
     test_binding: "test_REG_VAL_04_adaptative.py"
 
@@ -144,7 +144,7 @@ specifications:
     perimeters:
       - "STEP 4"
     title: "Parametric Routing Profiles & Centroid Origins"
-    description: "Replaces combinatorial routing loops with explicit <code>routing_profiles</code> (including the new multimodal <code>transit</code> mode). Dynamically injects speed modifiers and transit time approximations (<code>date_time</code>) into Valhalla costing_options."
+    description: "Replaces combinatorial routing loops with explicit <code>routing_profiles</code>. Dynamically injects speed modifiers and transit time approximations (<code>date_time</code>) into Valhalla costing_options, anchored explicitly to network segments."
     implementation: "origin_centroid & costing_options"
     test_binding: "test_REG_VAL_05_parametric.py"
 
@@ -152,7 +152,7 @@ specifications:
     perimeters:
       - "STEP 5"
     title: "Accessibility Metrics Engine"
-    description: "Performs strict Flattened EQUI-JOIN between the Macro/Micro Matrix and the Spatial Feature Store, eliminating the need for complex unnesting while preserving the list(DISTINCT) double-counting safeguard. Includes multimodal transit accessibility metrics."
+    description: "Performs strict Flattened EQUI-JOIN between the Macro/Micro Matrix and the Spatial Feature Store, eliminating the need for complex unnesting while preserving the list(DISTINCT) double-counting safeguard. Includes multimodal expanded metrics for Places, Buildings, and Transit nodes."
     implementation: "INNER JOIN ON h3_cell_resX"
     test_binding: "test_REG_METRICS_01_consolidation.py"
 

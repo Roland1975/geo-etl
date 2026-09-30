@@ -1,5 +1,5 @@
 # core/logic_step_5.py
-# VERSION ID: LGC52
+# VERSION ID: LGC51
 import duckdb
 import logging
 from typing import Optional
@@ -13,7 +13,7 @@ class Step5MetricsProcessor:
     [REG-METRICS-01] Accessibility Metrics Engine.
     Performs Flattened EQUI-JOIN between Step 4 Macro/Micro tables and Step 3 Feature Store.
     Resolves multi-overlap double counting natively.
-    Includes GTFS Multimodal node integration.
+    Includes GTFS Multimodal node and Building integration.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
@@ -46,7 +46,6 @@ class Step5MetricsProcessor:
 
         # [REG-METRICS-01] Flattened INNER JOIN with distinct aggregation (Multimodal)
         # Calculates intersections independently to avoid ZIP arrays interference
-        # [BUGFIX] Aliases 'at' renamed to 'agg_t' to avoid SQL 'AT TIME ZONE' reserved keyword conflict
         sql_query = f"""
         WITH origins AS (
             -- Preserves all routed origins perfectly even if they intersect 0 physical entities
@@ -57,7 +56,8 @@ class Step5MetricsProcessor:
             SELECT 
                 m.origin_h3,
                 fs.places_ids,
-                fs.transit_stops_ids
+                fs.transit_stops_ids,
+                fs.buildings_ids
             FROM {matrix_expr} m
             INNER JOIN {fs_expr} fs ON m.{cell_col} = fs.h3_index
         ),
@@ -66,6 +66,9 @@ class Step5MetricsProcessor:
         ),
         unnested_transit AS (
             SELECT origin_h3, unnest(transit_stops_ids) AS transit_stop_id FROM fs_joined
+        ),
+        unnested_buildings AS (
+            SELECT origin_h3, unnest(buildings_ids) AS building_id FROM fs_joined
         ),
         agg_places AS (
             SELECT 
@@ -84,6 +87,15 @@ class Step5MetricsProcessor:
             FROM unnested_transit
             WHERE transit_stop_id IS NOT NULL
             GROUP BY origin_h3
+        ),
+        agg_buildings AS (
+            SELECT 
+                origin_h3,
+                COUNT(DISTINCT building_id) AS accessible_buildings_count,
+                list(DISTINCT building_id) AS accessible_buildings_ids
+            FROM unnested_buildings
+            WHERE building_id IS NOT NULL
+            GROUP BY origin_h3
         )
         SELECT 
             o.origin_h3,
@@ -92,10 +104,13 @@ class Step5MetricsProcessor:
             CAST(COALESCE(agg_p.accessible_places_count, 0) AS INTEGER) AS accessible_places_count,
             COALESCE(agg_p.accessible_places_ids, []::VARCHAR[]) AS accessible_places_ids,
             CAST(COALESCE(agg_t.accessible_transit_stops_count, 0) AS INTEGER) AS accessible_transit_stops_count,
-            COALESCE(agg_t.accessible_transit_stops_ids, []::VARCHAR[]) AS accessible_transit_stops_ids
+            COALESCE(agg_t.accessible_transit_stops_ids, []::VARCHAR[]) AS accessible_transit_stops_ids,
+            CAST(COALESCE(agg_b.accessible_buildings_count, 0) AS INTEGER) AS accessible_buildings_count,
+            COALESCE(agg_b.accessible_buildings_ids, []::VARCHAR[]) AS accessible_buildings_ids
         FROM origins o
         LEFT JOIN agg_places agg_p ON o.origin_h3 = agg_p.origin_h3
         LEFT JOIN agg_transit agg_t ON o.origin_h3 = agg_t.origin_h3
+        LEFT JOIN agg_buildings agg_b ON o.origin_h3 = agg_b.origin_h3
         """
         
         self.conn.execute(f"CREATE TABLE {output_table_name} AS {sql_query}")

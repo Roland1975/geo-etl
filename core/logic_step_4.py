@@ -1,5 +1,5 @@
 # core/logic_step_4.py
-# VERSION ID: LGC51
+# VERSION ID: LGC52
 import json
 import duckdb
 import logging
@@ -148,8 +148,16 @@ class Step4ValhallaProcessor:
         geom_expr = "ST_GeomFromWKB(geometry)" if "BLOB" in col_type else "geometry"
         roads_sql = ", ".join([f"'{r}'" for r in self.habitable_roads_classes])
         
-        # Transit routes bypass the habitable_roads filtering
-        class_filter = "1=1" if costing == "transit" else f"misc['class'] IN ({roads_sql})"
+        # [GLOBAL-ARC-15] Safe Semantic Introspection for habitable roads
+        if costing == "transit":
+            class_filter = "1=1"
+        else:
+            try:
+                self.conn.execute(f"SELECT misc['class'] FROM {source_expression} LIMIT 1")
+                class_filter = f"misc['class'] IN ({roads_sql})"
+            except duckdb.BinderException:
+                # Safe fallback if the column structure is completely missing (e.g., empty state)
+                class_filter = "1=0"
         
         # [REG-VAL-04] Asymmetric Seeding Architecture
         target_h3_col = f"h3_res{origin_res}"

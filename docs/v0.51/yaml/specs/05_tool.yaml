@@ -1,5 +1,5 @@
-# docs/v0.42/yaml/specs/05_tool.yaml
-# VERSION ID: SPC42
+# docs/v0.51/yaml/specs/05_tool.yaml
+# VERSION ID: SPC51
 specifications:
   - id: "TOOL-AUDIT-02"
     perimeters:

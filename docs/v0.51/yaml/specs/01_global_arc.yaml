@@ -50,7 +50,7 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Dynamic Feature Processing"
-    description: "Data-Driven Python engine. Eliminates hardcoded methods per theme, supporting all 15 Overture schemas via <code>OVERTURE_SCHEMAS</code>."
+    description: "Data-Driven Python engine. Eliminates hardcoded methods per theme, supporting all Overture/GTFS schemas via <code>OVERTURE_SCHEMAS</code>."
     implementation: "process_feature()"
     test_binding: "N/A"
 
@@ -188,7 +188,7 @@ specifications:
       - "TESTS"
       - "QA 99"
     title: "SSOT-Driven Mocks (Anti-Blind Mocks)"
-    description: "All mock tables and physical dummy Parquet files used in unit tests MUST be instantiated via the `ContractMockBuilder` to strictly inherit the YAML SSOT schemas. Hardcoding raw SQL (`CREATE TABLE mock AS SELECT...`) with arbitrary or partial columns is strictly forbidden, explicitly including UI QGIS formatting tests."
+    description: "All mock tables and physical dummy Parquet files used in unit tests MUST be instantiated via the `ContractMockBuilder` to strictly inherit the YAML SSOT schemas. The Mock Builder natively supports empty state table generation without triggering parser failure. Hardcoding raw SQL (`CREATE TABLE mock AS SELECT...`) with arbitrary or partial columns is strictly forbidden."
     implementation: "ContractMockBuilder.create_table()"
     test_binding: "tests/utils_mock.py"
 

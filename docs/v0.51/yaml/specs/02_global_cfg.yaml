@@ -1,5 +1,5 @@
-# docs/v0.42/yaml/specs/02_global_cfg.yaml
-# VERSION ID: SPC42
+# docs/v0.51/yaml/specs/02_global_cfg.yaml
+# VERSION ID: SPC51
 specifications:
   - id: "GLOBAL-CFG-1"
     perimeters:
@@ -21,7 +21,7 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Dynamic Bounding Box"
-    description: "Global geographical footprint (WGS84 EPSG:4326) defining the Area of Interest for Overture extraction and spatial clipping constraints."
+    description: "Global geographical footprint (WGS84 EPSG:4326) defining the Area of Interest for extraction and spatial clipping constraints."
     implementation: "global.toi"
     test_binding: "N/A"
 
