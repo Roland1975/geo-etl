@@ -1,5 +1,5 @@
 # tests/test_UI_QGIS_00_orchestration.py
-# VERSION ID: TUQ50
+# VERSION ID: TUQ51
 import pytest
 import duckdb
 from pathlib import Path
@@ -25,6 +25,7 @@ def _prepare_config(step_prefix: str, tmp_path: Path) -> StrictConfig:
     config["step_1.segmentize_step_m"] = 5.0
     config["step_2.building_min_area_m2"] = 20.0
     config["step_2.dedup_h3_resolution"] = 15
+    config["step_3.target_resolutions"] = [9, 10]
     config["step_4.habitable_roads_classes"] = ["primary", "secondary", "tertiary", "residential"]
     config["step_4.valhalla_timeout_sec"] = 30
     config["step_4.transit_time"] = "2026-09-30T08:00:00"
@@ -63,10 +64,11 @@ def test_UI_QGIS_12_orchestration_step_3(mock_gen: MagicMock, tmp_path: Path) ->
     """
     [UI-QGIS-12] Orchestration Hook Enforcement.
     Ensures Step 3 securely triggers the QGIS Feature Store generation before exiting.
-    Validates that it iterates over all defined INI resolutions.
+    Validates that it iterates strictly over target_resolutions.
     """
     config = _prepare_config("step_3", tmp_path)
     config["step_1.h3_resolutions"] = [8, 9, 10]
+    config["step_3.target_resolutions"] = [9, 10]
     
     input_dir = tmp_path / "in"
     input_dir.mkdir()
@@ -78,7 +80,9 @@ def test_UI_QGIS_12_orchestration_step_3(mock_gen: MagicMock, tmp_path: Path) ->
     config["step_3.input_dir"] = input_dir.as_posix()
     
     run_step_3(config, tmp_path)
-    assert mock_gen.call_count == 3, "[UI-QGIS-12] Orchestration Hook Violation: UI generation failed to iterate over all h3_resolutions in Step 3."
+    
+    # Asserting exactly 2 calls since target_resolutions is [9, 10]
+    assert mock_gen.call_count == 2, "[UI-QGIS-12] Orchestration Hook Violation: UI generation failed to iterate correctly over target_resolutions in Step 3."
 
 @patch("requests.Session.post")
 @patch("core.qgis_workspaces.QGISWorkspaceGenerator.generate_matrix_workspaces")

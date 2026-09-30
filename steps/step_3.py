@@ -1,5 +1,5 @@
 # steps/step_3.py
-# VERSION ID: ST347
+# VERSION ID: ST351
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -31,12 +31,12 @@ def run_step_3(config: Dict[str, Any], run_dir: Path) -> None:
     context_id = "step3_feature_store"
     conn = get_duckdb_connection(config, context_id=context_id)
     processor = Step3Processor(conn)
-    
+
     try:
-        # [GLOBAL-ARC-25] Strictly extracting resolutions from settings.ini
-        h3_resolutions = config["step_1.h3_resolutions"]
-        if not isinstance(h3_resolutions, list) or not h3_resolutions:
-            raise ValueError("[GLOBAL-ARC-25] step_1.h3_resolutions must be a non-empty list.")
+        # [BUGFIX] Lecture de la nouvelle variable découplée pour ignorer la res 8
+        target_resolutions = config["step_3.target_resolutions"]
+        if not isinstance(target_resolutions, list) or not target_resolutions:
+            raise ValueError("[GLOBAL-ARC-25] step_3.target_resolutions must be a non-empty list.")
         
         # Identify valid parquet files from Step 2
         source_tables = []
@@ -54,9 +54,9 @@ def run_step_3(config: Dict[str, Any], run_dir: Path) -> None:
             conn.execute(f"CREATE OR REPLACE VIEW {view_name} AS SELECT * FROM read_parquet('{in_path}')")
             source_tables.append(view_name)
         
-        logger.info(f"   -> Processing {len(source_tables)} active schemas into Unified Spatial Node Schema across {len(h3_resolutions)} resolutions...")
+        logger.info(f"   -> Processing {len(source_tables)} active schemas into Unified Spatial Node Schema across {len(target_resolutions)} resolutions...")
         
-        for res in h3_resolutions:
+        for res in target_resolutions:
             out_table = f"out_feature_store_res{res}"
             out_file = out_dir / f"feature_store_res{res}_{toi_name}.parquet"
             
@@ -87,7 +87,7 @@ def run_step_3(config: Dict[str, Any], run_dir: Path) -> None:
     logger.info("Starting automated QGIS Workspace generation for Step 3 (Feature Store)...")
     conn_qgis = get_duckdb_connection(config, context_id="step3_qgis")
     try:
-        for res in h3_resolutions:
+        for res in target_resolutions:
             generator = QGISWorkspaceGenerator(
                 conn=conn_qgis,
                 step4_dir=out_dir, 

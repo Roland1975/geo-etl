@@ -1,5 +1,5 @@
 # docs/v0.47/yaml/specs/03_reg.yaml
-# VERSION ID: SPC47
+# VERSION ID: SPC50
 specifications:
   - id: "REG-DL-01"
     perimeters:
@@ -28,8 +28,9 @@ specifications:
   - id: "REG-H3-POLY-02"
     perimeters:
       - "STEP 1"
+      - "STEP 4"
     title: "Metric Densification"
-    description: "Line networks must be densified via segmentization in EPSG:3812 before unnesting points to ensure precise H3 coverage."
+    description: "Line networks must be densified via segmentization in EPSG:3812 before unnesting points to ensure precise H3 coverage. The densification step is now globally controlled by the <code>segmentize_step_m</code> INI parameter across both Master Table generation and Valhalla dynamic geometric seeding."
     implementation: "core/udfs_spatial.py::_segmentize_udf"
     test_binding: "test_GLOBAL_ARC_10_geometry.py"
 
@@ -54,7 +55,7 @@ specifications:
     perimeters:
       - "STEP 3"
     title: "GeoParquet Node Schema (Feature Store)"
-    description: "Enforces the Spatial Feature Store (Node Schema) pivoting the primary key to <code>h3_index</code> and horizontalizing entity IDs into <code>VARCHAR[]</code> arrays (now including GTFS STIB <code>transit_stops_ids</code> and <code>transit_routes_ids</code>). Reads dynamically from the YAML SSOT."
+    description: "Enforces the Spatial Feature Store (Node Schema) pivoting the primary key to <code>h3_index</code> and horizontalizing entity IDs into <code>VARCHAR[]</code> arrays (including GTFS STIB <code>transit_stops_ids</code> and <code>transit_routes_ids</code>). Generation is strictly decoupled from Master resolutions via <code>target_resolutions</code>."
     implementation: "get_node_schema_contract()"
     test_binding: "test_REG_H3_SCH_02_03_contracts.py"
 
@@ -94,15 +95,15 @@ specifications:
     perimeters:
       - "STEP 2"
     title: "Geometric Pruning"
-    description: "Applies metric filters specifically targeting buildings, removing footprints under 20.0 m2."
-    implementation: "ST_Area(geometry) >= 20.0"
+    description: "Applies metric filters specifically targeting buildings, removing footprints under the configurable <code>building_min_area_m2</code> INI threshold."
+    implementation: "ST_Area(geometry) >= building_min_area_m2"
     test_binding: "test_REG_FLT_SEM_01_semantic.py"
 
   - id: "REG-FLT-DEDUP-01"
     perimeters:
       - "STEP 2"
     title: "Hybrid Anti-Stacking Deduplication"
-    description: "Resolves overlapping points (e.g., stacked apartments or multiple POIs in one building) using H3 micro-clustering (Res 14/15) and semantic keys. Condenses identical geometries into a single row while pushing sibling UUIDs into an array."
+    description: "Resolves overlapping points (e.g., stacked apartments or multiple POIs in one building) using H3 micro-clustering driven by the <code>dedup_h3_resolution</code> INI parameter. Condenses identical geometries into a single row while pushing sibling UUIDs into an array."
     implementation: "siblings_ids = list(id) FILTER (WHERE id != FIRST(id))"
     test_binding: "test_REG_FLT_DEDUP_01_stacking.py"
 

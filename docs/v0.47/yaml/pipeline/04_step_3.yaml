@@ -1,12 +1,13 @@
-# docs/v0.42/yaml/pipeline/04_step_3.yaml
-# VERSION ID: PPL42
+# docs/v0.50/yaml/pipeline/04_step_3.yaml
+# VERSION ID: PPL50
 steps:
   - id: "step_3"
     title: "Step 3: Spatial Feature Store (Node Schema)"
     tasks:
       - id: "1"
-        name: "Hydration & Spatial EQUI-JOIN"
+        name: "Resolution Decoupling & Hydration"
         details:
+          - "Read <code>target_resolutions</code> from INI to strictly decouple Feature Store generation (e.g., Res 9, 10) from Master Table seeding outputs."
           - "Unnest H3 resolution arrays from Step 2 filtered outputs."
           - "Execute strict DuckDB EQUI-JOIN on <code>h3_index</code> to horizontalize spatial relationships."
       - id: "2"

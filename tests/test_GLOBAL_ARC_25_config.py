@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_25_config.py
-# VERSION ID: TGA47
+# VERSION ID: TGA51
 import pytest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
@@ -46,10 +46,11 @@ def test_GLOBAL_ARC_25_strict_config_compliance(mock_glob: MagicMock, mock_conn:
     config["step_3.prune_debris_area_m2"] = 1.0
     config["step_3.prune_debris_length_m"] = 0.1
     config["global.export_parquet"] = False
-    config["ui_qgis.sample_size"] = 10  # [v0.47] UX Parameter
+    config["ui_qgis.sample_size"] = 10
     
     # [GLOBAL-ARC-25] Explicitly providing the dependency to avoid unhandled KeyError
     config["step_1.h3_resolutions"] = [8, 9, 10]
+    config["step_3.target_resolutions"] = [9, 10]
     
     for schema in OVERTURE_SCHEMAS: 
         config[f"step_3.{schema}"] = False

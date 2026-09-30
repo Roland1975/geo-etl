@@ -1,6 +1,6 @@
-# docs/v0.47/yaml/specs/00_document.yaml
-# VERSION ID: SPC47
+# docs/v0.50/yaml/specs/00_document.yaml
+# VERSION ID: SPC50
 document:
   title: "GEO ETL - Tag-Driven Matrix"
-  version: "v0.47"
-  description: "Data Contracts, Architectural Rules & Strict Test Mappings (GTFS Multimodal Integration, Node Schema Evolution & UX Sampling)"
+  version: "v0.50"
+  description: "Data Contracts, Architectural Rules & Strict Test Mappings (GTFS Multimodal Integration, Node Schema Decoupling & Complete INI Modularity)"
