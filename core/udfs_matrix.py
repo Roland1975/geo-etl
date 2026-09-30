@@ -1,5 +1,5 @@
 # core/udfs_matrix.py
-# VERSION ID: UDF43
+# VERSION ID: UDF50
 import logging
 import json
 import pyarrow as pa
@@ -28,7 +28,6 @@ def h3_polyfill_udf(geom_blob_wgs84: Optional[bytes], res: int) -> list:
             return []
         
         polygons = geom.geoms if hasattr(geom, 'geoms') else [geom]
-        # Correction Mypy : annotation explicite du set
         all_cells: Set[int] = set()
         
         for poly in polygons:
@@ -60,7 +59,7 @@ def h3_polyfill_udf(geom_blob_wgs84: Optional[bytes], res: int) -> list:
         logger.error(f"[REG-H3-OVL-01] Error in polyfill UDF: {e}")
         raise e
 
-def build_valhalla_isochrone_udf(api_url: str, smoothing_profiles: Dict[str, Any], progress_callback: Callable[[str, int, int], None]) -> Callable:
+def build_valhalla_isochrone_udf(api_url: str, smoothing_profiles: Dict[str, Any], progress_callback: Callable[[str, int, int], None], timeout_sec: int = 30) -> Callable:
     """
     [GLOBAL-ARC-20] Valhalla Vectorized PyArrow UDF Factory.
     Dynamically injects routing speed modifiers into the costing_options block.
@@ -91,26 +90,36 @@ def build_valhalla_isochrone_udf(api_url: str, smoothing_profiles: Dict[str, Any
                 denoise_val = contour_profile.get("denoise", 0.1)
                 generalize_val = contour_profile.get("generalize", 10.0)
                 
+                # Valhalla natively expects "multimodal" for transit routing.
+                api_costing = "multimodal" if costing == "transit" else costing
+                
                 payload = {
                     "locations": [{"lat": lat, "lon": lon}],
-                    "costing": costing,
+                    "costing": api_costing,
                     "contours": [{"time": contour}],
                     "polygons": True,
                     "denoise": denoise_val,
                     "generalize": generalize_val
                 }
                 
-                # Dynamic injection of speed modifiers and optional profile settings
+                # Dynamic injection of speed modifiers and optional profile settings (e.g. transit date_time)
                 if opt_str:
                     try:
                         parsed_opts = json.loads(opt_str)
                         if parsed_opts:
-                            payload["costing_options"] = {costing: parsed_opts}
+                            if "date_time" in parsed_opts:
+                                dt = parsed_opts.pop("date_time")
+                                # Valhalla strictly expects YYYY-MM-DDTHH:MM without seconds
+                                if "value" in dt and isinstance(dt["value"], str) and len(dt["value"]) > 16:
+                                    dt["value"] = dt["value"][:16]
+                                payload["date_time"] = dt
+                            if parsed_opts:
+                                payload["costing_options"] = {api_costing: parsed_opts}
                     except Exception:
                         pass
                         
                 try:
-                    response = session.post(f"{api_url}/isochrone", json=payload, timeout=30)
+                    response = session.post(f"{api_url}/isochrone", json=payload, timeout=timeout_sec)
                     response.raise_for_status()
                     data = response.json()
                     

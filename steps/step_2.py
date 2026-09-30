@@ -1,5 +1,5 @@
 # steps/step_2.py
-# VERSION ID: ST241
+# VERSION ID: ST250
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
@@ -11,7 +11,7 @@ from config.settings import OVERTURE_SCHEMAS
 
 logger = logging.getLogger(__name__)
 
-def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: str, out_parquet: Path, theme: str, feature_type: str, cat_filter: List[str], conf: float) -> int:
+def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: str, out_parquet: Path, theme: str, feature_type: str, cat_filter: List[str], conf: float, bldg_min_area: float, dedup_res: int) -> int:
     logger.info(f"Applying semantic and spatial filters for: {theme}_{feature_type}...")
     
     context_id = f"step2_{theme}_{feature_type}"
@@ -20,7 +20,16 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
     processor = Step2Processor(conn)
     
     try:
-        processor.process_feature(source_expression=source_expr, output_table_name=table_name, theme=theme, feature_type=feature_type, categories_filter=cat_filter, confidence_threshold=conf)
+        processor.process_feature(
+            source_expression=source_expr, 
+            output_table_name=table_name, 
+            theme=theme, 
+            feature_type=feature_type, 
+            categories_filter=cat_filter, 
+            confidence_threshold=conf,
+            building_min_area_m2=bldg_min_area,
+            dedup_h3_resolution=dedup_res
+        )
         
         res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
         count = res[0] if res else 0
@@ -57,6 +66,9 @@ def run_step_2(config: Dict[str, Any], run_dir: Path) -> None:
     step2_run_dir = run_dir / "step_2"
     step2_run_dir.mkdir(parents=True, exist_ok=True)
 
+    bldg_min_area = float(config["step_2.building_min_area_m2"])
+    dedup_res = int(config["step_2.dedup_h3_resolution"])
+
     # [GLOBAL-ARC-31] Centralized task dispatching
     tasks = []
     for schema in schemas_to_run:
@@ -76,7 +88,7 @@ def run_step_2(config: Dict[str, Any], run_dir: Path) -> None:
         output_table_name = f"out_filtered_{schema}"
         output_parquet_path = step2_run_dir / f"{schema}_{toi_name}.parquet"
         
-        args = (config, source_expr, output_table_name, output_parquet_path, theme, feature_type, cat_filter, confidence)
+        args = (config, source_expr, output_table_name, output_parquet_path, theme, feature_type, cat_filter, confidence, bldg_min_area, dedup_res)
         tasks.append((_execute_and_export, args, schema))
         
     total_saved = execute_concurrent_batch(tasks, max_workers=min(len(schemas_to_run), 12))
@@ -88,6 +100,7 @@ def run_step_2(config: Dict[str, Any], run_dir: Path) -> None:
         "toi_name": toi_name,
         "costing_models": [],
         "contours": [],
-        "h3_resolution": 10
+        "h3_resolution": 10,
+        "sample_size": int(config["ui_qgis.sample_size"])
     }
     trigger_qgis_generation(config, "step2_qgis", init_kwargs, "generate_audit_workspaces", (step2_run_dir, "step_2"))

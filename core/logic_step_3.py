@@ -1,5 +1,5 @@
 # core/logic_step_3.py
-# VERSION ID: LGC45
+# VERSION ID: LGC47
 import duckdb
 import time
 import logging
@@ -40,7 +40,9 @@ class Step3Processor:
                     []::VARCHAR[] AS addresses_ids,
                     []::VARCHAR[] AS infrastructure_ids,
                     []::VARCHAR[] AS water_ids,
-                    []::VARCHAR[] AS land_use_ids 
+                    []::VARCHAR[] AS land_use_ids,
+                    []::VARCHAR[] AS transit_stops_ids,
+                    []::VARCHAR[] AS transit_routes_ids
                 WHERE 1=0
             """)
             return
@@ -79,7 +81,9 @@ class Step3Processor:
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'addresses'), []::VARCHAR[]) AS addresses_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'base' AND type = 'infrastructure'), []::VARCHAR[]) AS infrastructure_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'base' AND type = 'water'), []::VARCHAR[]) AS water_ids,
-                COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'base' AND type = 'land_use'), []::VARCHAR[]) AS land_use_ids
+                COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'base' AND type = 'land_use'), []::VARCHAR[]) AS land_use_ids,
+                COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'transit' AND type = 'stop'), []::VARCHAR[]) AS transit_stops_ids,
+                COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'transit' AND type = 'route'), []::VARCHAR[]) AS transit_routes_ids
             FROM tmp_unified_nodes
             GROUP BY h3_index
             ORDER BY h3_index

@@ -1,5 +1,5 @@
 # steps/step_99_exploration.py
-# VERSION ID: EXP42
+# VERSION ID: EXP48
 import duckdb
 import pandas as pd
 from pathlib import Path
@@ -42,6 +42,10 @@ def run_exploration_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyCo
             """
             df_poi = conn.execute(query_poi).df()
             poi_html = df_poi.to_html(classes="striped", index=False, na_rep="N/A")
+        except duckdb.BinderException as e:
+            # [GLOBAL-ARC-15] Safe Semantic Introspection
+            logger.warning(f"   [GLOBAL-ARC-15] Sparse POI struct lacks queried keys: {e}")
+            poi_html = "<p><em>Sparse 'misc' struct in current run lacks expected POI keys (categories, etc.). Exploration bypassed.</em></p>"
         except Exception as e:
             # [GLOBAL-ARC-27] Strict Exception Bubbling
             logger.error(f"Error executing POI exploration query: {e}")
@@ -65,6 +69,10 @@ def run_exploration_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyCo
             """
             df_net = conn.execute(query_net).df()
             net_html = df_net.to_html(classes="striped", index=False, na_rep="N/A")
+        except duckdb.BinderException as e:
+            # [GLOBAL-ARC-15] Safe Semantic Introspection
+            logger.warning(f"   [GLOBAL-ARC-15] Sparse Network struct lacks queried keys: {e}")
+            net_html = "<p><em>Sparse 'misc' struct in current run lacks expected Network keys (speed_limits, road_surface, etc.). Exploration bypassed.</em></p>"
         except Exception as e:
             # [GLOBAL-ARC-27] Strict Exception Bubbling
             logger.error(f"Error executing Network exploration query: {e}")

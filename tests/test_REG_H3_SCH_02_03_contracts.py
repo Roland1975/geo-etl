@@ -1,5 +1,5 @@
 # tests/test_REG_H3_SCH_02_03_contracts.py
-# VERSION ID: TST43
+# VERSION ID: TST47
 import pytest
 from pathlib import Path
 from core.engine import get_duckdb_connection
@@ -22,7 +22,7 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
         pq_path_3 = tmp_path / "mock_feature_store.parquet"
         conn.execute("INSTALL spatial; LOAD spatial;")
         
-        # Using DuckDB array literal syntax with the complete Node schema columns
+        # Using DuckDB array literal syntax with the complete Node schema columns (v0.47 : Added Transit)
         conn.execute(f"""
             CREATE TABLE mock_step3 AS 
             SELECT 
@@ -35,7 +35,9 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
                 ['add_1', 'add_2']::VARCHAR[] as addresses_ids,
                 ['infra_1']::VARCHAR[] as infrastructure_ids,
                 ['wat_1']::VARCHAR[] as water_ids,
-                ['land_1']::VARCHAR[] as land_use_ids
+                ['land_1']::VARCHAR[] as land_use_ids,
+                ['stop_1']::VARCHAR[] as transit_stops_ids,
+                ['route_1']::VARCHAR[] as transit_routes_ids
         """)
         conn.execute(f"COPY mock_step3 TO '{pq_path_3.as_posix()}' (FORMAT PARQUET)")
         

@@ -1,5 +1,5 @@
-# docs/v0.43/yaml/specs/04_ui.yaml
-# VERSION ID: SPC43
+# docs/v0.47/yaml/specs/04_ui.yaml
+# VERSION ID: SPC47
 specifications:
   - id: "UI-QGIS-01"
     perimeters:
@@ -68,7 +68,7 @@ specifications:
     perimeters:
       - "STEP 3"
     title: "Feature Store Audit"
-    description: "Generates set cover workspaces to validate the spatial feature store aggregation without physical geometries."
+    description: "Generates set cover workspaces to validate the spatial feature store aggregation without physical geometries. Utilizes the configurable <code>ui_qgis.sample_size</code> INI parameter to prevent visual rendering lockups."
     implementation: "QGISWorkspaceGenerator.generate_feature_store_workspaces"
     test_binding: "test_UI_QGIS_11_matrices.py"
 
@@ -76,7 +76,7 @@ specifications:
     perimeters:
       - "STEP 4"
     title: "Coverage Matrix Audit"
-    description: "Audits the flattened Macro/Micro schema via sampled matrix workspaces, enforcing deterministic sampling (seed:=42) and leveraging union_by_name for unified visualization without overlap styling."
+    description: "Audits the flattened Macro/Micro schema via sampled matrix workspaces, enforcing deterministic sampling (seed:=42, size controlled by <code>ui_qgis.sample_size</code>) and leveraging union_by_name for unified visualization."
     implementation: "QGISWorkspaceGenerator.generate_matrix_workspaces"
     test_binding: "test_UI_QGIS_11_matrices.py"
 

@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: MAN45
+# VERSION ID: MAN48
 import os
 import sys
 import shutil
@@ -103,9 +103,6 @@ def setup_run_logger(run_dir: Path) -> None:
     logging.getLogger().addHandler(file_handler)
 
 def build_consolidated_yaml(source_dir: Path, array_key: str) -> Dict[str, Any]:
-    """
-    Dynamically reads fragmented YAML files and merges their arrays into a single dictionary.
-    """
     consolidated: Dict[str, Any] = {"document": {}, array_key: []}
     if not source_dir.exists(): 
         return consolidated
@@ -128,19 +125,17 @@ def build_consolidated_yaml(source_dir: Path, array_key: str) -> Dict[str, Any]:
                     
     return consolidated
 
-def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str = "v0.45") -> None:
+def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str = "v0.47") -> None:
     """
     [GLOBAL-ARC-4] Time Capsule: Freezes configuration, unifies fragmented YAMLs, 
     and triggers localized HTML documentation generation.
     """
-    # 1. Unify and Freeze INI Configuration
     parser = configparser.ConfigParser()
     for flat_key, val in config.items():
         if "." in flat_key:
             section, key = flat_key.split(".", 1)
             if not parser.has_section(section):
                 parser.add_section(section)
-            # Maintain proper string representation for ast.literal_eval fallback
             if isinstance(val, str):
                 parser.set(section, key, val)
             else:
@@ -149,18 +144,15 @@ def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str = "
     with open(run_dir / "settings.ini", "w", encoding="utf-8") as f:
         parser.write(f)
         
-    # Freeze Python settings logic & specific runtime scripts
     config_src = Path("config/settings.py")
     if config_src.exists():
         shutil.copy(str(config_src), str(run_dir / "settings.py"))
         
-    # Strictly accessing without .get() [GLOBAL-ARC-25]
     filter_script = str(config["global.filter_script_path"])
     filter_src = Path(filter_script)
     if filter_src.exists():
         shutil.copy(str(filter_src), str(run_dir / filter_src.name))
 
-    # 2. YAML Unification (Time Capsule)
     yaml_run_dir = run_dir / "yaml"
     yaml_run_dir.mkdir(parents=True, exist_ok=True)
     
@@ -179,16 +171,12 @@ def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str = "
     if contracts_src.exists():
         shutil.copy(str(contracts_src), str(yaml_run_dir / "parquet_contracts.yaml"))
 
-    # 3. HTML Documentation Generation within the Capsule
     if _generate_docs is not None:
         _generate_docs(run_dir, version)
     else:
         main_logger.warning("tools.generate_docs.generate_html_docs utility not found. Skipping HTML Time Capsule generation.")
 
 def display_global_execution_plan(run_id: str, run_dir: Path) -> None:
-    """
-    Displays strictly the global execution parameters upfront.
-    """
     main_logger.info("==================================================")
     main_logger.info(f"🚀 {COLOR_BOLD_YELLOW}STARTING GEO ETL PIPELINE{COLOR_RESET}")
     main_logger.info("==================================================")
@@ -214,22 +202,35 @@ def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: 
             fallback = str(config[f"{step_id}.in_fallback_dir"])
             config[f"{step_id}.input_dir"] = fallback
             main_logger.info(f"   🔗 Routing Strategy: {COLOR_YELLOW}FALLBACK DIR{COLOR_RESET} -> {COLOR_CYAN}{fallback}{COLOR_RESET}")
+            
+    elif step_id == "step_5":
+        # Custom dual routing logging for Step 5
+        use_s3 = bool(config["step_5.load_step_3_current_run"])
+        p3 = (run_dir / "step_3").as_posix() if use_s3 else str(config["step_5.in_fallback_dir_step_3"])
+        c3 = COLOR_GREEN if use_s3 else COLOR_YELLOW
+        use_s4 = bool(config["step_5.load_step_4_current_run"])
+        p4 = (run_dir / "step_4").as_posix() if use_s4 else str(config["step_5.in_fallback_dir_step_4"])
+        c4 = COLOR_GREEN if use_s4 else COLOR_YELLOW
+        main_logger.info(f"   🔗 Routing Strategy (Feature Store): {c3}{'CURRENT RUN' if use_s3 else 'FALLBACK DIR'}{COLOR_RESET} -> {COLOR_CYAN}{p3}{COLOR_RESET}")
+        main_logger.info(f"   🔗 Routing Strategy (Coverage Matrix): {c4}{'CURRENT RUN' if use_s4 else 'FALLBACK DIR'}{COLOR_RESET} -> {COLOR_CYAN}{p4}{COLOR_RESET}")
     
     main_logger.info("   ⚙️ Active Schemas & Parameters:")
     schemas_found = False
     
-    if step_id not in ["step_4", "step_99"]:
+    # [BUGFIX v0.48] Exclude Step 5 from the extraction schema validation loop
+    if step_id not in ["step_4", "step_5", "step_99"]:
         target_schema_step = schema_source_step if schema_source_step else step_id
         for schema in OVERTURE_SCHEMAS:
             if bool(config[f"{target_schema_step}.{schema}"]):
                 main_logger.info(f"       -> {schema.ljust(30)} {COLOR_GREEN}✔ True{COLOR_RESET}")
                 schemas_found = True
     
-    if step_id == "step_4":
+    if step_id == "step_4" or step_id == "step_5":
         profiles = config["step_4.routing_profiles"]
         main_logger.info(f"       -> Routing Profiles: {COLOR_CYAN}{len(profiles)} active{COLOR_RESET}")
-        for p in profiles:
-            main_logger.info(f"          - Mode: {p.get('mode')}, Contour: {p.get('contour')}m, Res: {p.get('target_res')}")
+        if step_id == "step_4":
+            for p in profiles:
+                main_logger.info(f"          - Mode: {p.get('mode')}, Contour: {p.get('contour')}m, Res: {p.get('target_res')}")
         schemas_found = True
     elif step_id == "step_99":
         main_logger.info(f"       -> Semantic Matrix:  {COLOR_CYAN}{config['step_99.run_semantic_matrix']}{COLOR_RESET}")
@@ -238,6 +239,7 @@ def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: 
         schemas_found = True
     elif not schemas_found:
          main_logger.info(f"       -> {COLOR_RED}No schemas activated{COLOR_RESET}")
+
 
 def main() -> None:
     """
@@ -252,14 +254,14 @@ def main() -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
     
     setup_run_logger(run_dir)
-    freeze_run_artifacts(run_dir, CONFIG, version="v0.45")
+    freeze_run_artifacts(run_dir, CONFIG, version="v0.47")
     
     display_global_execution_plan(run_id, run_dir)
     
     try:
         # STEP 0
         if bool(CONFIG["step_0.enabled"]):
-            log_step_context("step_0", "⚙️    --- [ STEP 0: RAW NETWORK DOWNLOAD (WGS84) ] --- ⚙️", CONFIG, run_dir)
+            log_step_context("step_0", "⚙️️    --- [ STEP 0: RAW NETWORK DOWNLOAD (WGS84) ] --- ⚙️", CONFIG, run_dir)
             run_step_0(CONFIG, run_dir)
         
         # STEP 1
@@ -282,6 +284,12 @@ def main() -> None:
             log_step_context("step_4", "🌐    --- [ STEP 4: NETWORK-CENTRIC ROUTING & COVERAGE MATRIX ] --- 🌐", CONFIG, run_dir, reads_from="2")
             run_step_4(CONFIG, run_dir)
             
+        # STEP 5
+        if bool(CONFIG["step_5.enabled"]):
+            log_step_context("step_5", "📈    --- [ STEP 5: ANALYTICAL CONSOLIDATION & METRICS ] --- 📈", CONFIG, run_dir)
+            from steps.step_5 import run_step_5
+            run_step_5(CONFIG, run_dir)
+            
         # STEP 99
         if bool(CONFIG["step_99.enabled"]):
             log_step_context("step_99", "🔬    --- [ STEP 99: POST-RUN QUALITY ASSURANCE ] --- 🔬", CONFIG, run_dir)
@@ -301,6 +309,7 @@ def main() -> None:
         main_logger.error(f"Reason: {str(e)}")
         # [GLOBAL-ARC-27] Strict Exception Bubbling
         raise e
+
 
 if __name__ == "__main__":
     main()

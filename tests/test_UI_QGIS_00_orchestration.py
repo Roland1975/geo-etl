@@ -1,5 +1,5 @@
 # tests/test_UI_QGIS_00_orchestration.py
-# VERSION ID: TUQ43
+# VERSION ID: TUQ50
 import pytest
 import duckdb
 from pathlib import Path
@@ -18,10 +18,16 @@ def _prepare_config(step_prefix: str, tmp_path: Path) -> StrictConfig:
     config[f"{step_prefix}.input_dir"] = tmp_path.as_posix()
     config["global.export_parquet"] = False
     config["global.toi"] = [4.34, 50.80, 4.37, 50.82]
+    config["ui_qgis.sample_size"] = 10
     
-    # Injecting new global thread limiter and habitable road filters for StrictConfig
+    # Injecting global thread limiter, missing modular constraints and habitable road filters for StrictConfig
     config["global.max_threads"] = 6
+    config["step_1.segmentize_step_m"] = 5.0
+    config["step_2.building_min_area_m2"] = 20.0
+    config["step_2.dedup_h3_resolution"] = 15
     config["step_4.habitable_roads_classes"] = ["primary", "secondary", "tertiary", "residential"]
+    config["step_4.valhalla_timeout_sec"] = 30
+    config["step_4.transit_time"] = "2026-09-30T08:00:00"
     
     for schema in OVERTURE_SCHEMAS:
         config[f"{step_prefix}.{schema}"] = False
@@ -37,7 +43,6 @@ def test_UI_QGIS_12_orchestration_step_1(mock_gen: MagicMock, tmp_path: Path) ->
     """
     config = _prepare_config("step_1", tmp_path)
     config["step_1.h3_resolutions"] = [8]
-    config["step_1.segmentize_step_m"] = 5.0
     run_step_1(config, tmp_path)
     assert mock_gen.call_count == 1, "[UI-QGIS-12] Orchestration Hook Violation: UI generation was bypassed in Step 1."
 

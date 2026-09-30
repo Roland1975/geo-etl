@@ -1,5 +1,5 @@
 # core/qgis_builder.py
-# VERSION ID: QGB37
+# VERSION ID: QGB47
 import os
 import xml.etree.ElementTree as ET
 import hashlib
@@ -41,6 +41,7 @@ class QGISBuilder:
         elif color_mode == "auto": color = "30,120,250"
         elif color_mode == "bicycle": color = "230,100,50"
         elif color_mode == "pedestrian": color = "50,200,100"
+        elif color_mode == "transit": color = "168,85,247"  # [v0.47] Purple for GTFS Transit
         elif semantic_val:
             hash_val = int(hashlib.md5(semantic_val.encode('utf-8')).hexdigest(), 16)
             color = f"{50 + (hash_val & 0xFF) % 150},{50 + ((hash_val >> 8) & 0xFF) % 150},{50 + ((hash_val >> 16) & 0xFF) % 150}"

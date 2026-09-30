@@ -1,6 +1,0 @@
-# docs/v0.43/yaml/specs/00_document.yaml
-# VERSION ID: SPC43
-document:
-  title: "GEO ETL - Tag-Driven Matrix"
-  version: "v0.43"
-  description: "Data Contracts, Architectural Rules & Strict Test Mappings (Flattened Macro/Micro Strategy & Parametric Routing)"

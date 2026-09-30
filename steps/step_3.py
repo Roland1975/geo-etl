@@ -1,5 +1,5 @@
 # steps/step_3.py
-# VERSION ID: ST339
+# VERSION ID: ST347
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -94,7 +94,8 @@ def run_step_3(config: Dict[str, Any], run_dir: Path) -> None:
                 toi_name=toi_name,
                 costing_models=[],
                 contours=[],
-                h3_resolution=int(res)
+                h3_resolution=int(res),
+                sample_size=int(config["ui_qgis.sample_size"])
             )
             # [UI-QGIS-10] Safely check for method presence
             if hasattr(generator, "generate_feature_store_workspaces"):

@@ -1,5 +1,5 @@
 # steps/step_99_spatial.py
-# VERSION ID: SPA43
+# VERSION ID: SPA47
 
 import sys
 import logging
@@ -56,7 +56,7 @@ def audit_step_3(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
             counts = conn.execute(f"SELECT COUNT(h3_index) FROM read_parquet('{str_path}')").fetchone()
             total_cells = counts[0] if counts else 0
             
-            # Massive Vectorized Aggregation across all 7 Feature Store arrays
+            # Massive Vectorized Aggregation across all 9 Feature Store arrays (v0.47: Added Transit)
             metrics = conn.execute(f"""
                 SELECT 
                     (SELECT SUM(len(places_ids)) FROM read_parquet('{str_path}')),
@@ -72,14 +72,18 @@ def audit_step_3(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
                     (SELECT SUM(len(infrastructure_ids)) FROM read_parquet('{str_path}')),
                     (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(infrastructure_ids) AS e FROM read_parquet('{str_path}'))),
                     (SELECT SUM(len(water_ids)) FROM read_parquet('{str_path}')),
-                    (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(water_ids) AS e FROM read_parquet('{str_path}')))
+                    (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(water_ids) AS e FROM read_parquet('{str_path}'))),
+                    (SELECT SUM(len(transit_stops_ids)) FROM read_parquet('{str_path}')),
+                    (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(transit_stops_ids) AS e FROM read_parquet('{str_path}'))),
+                    (SELECT SUM(len(transit_routes_ids)) FROM read_parquet('{str_path}')),
+                    (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(transit_routes_ids) AS e FROM read_parquet('{str_path}')))
             """).fetchone()
             
             if not metrics: continue
             
             # Safely unpack the tuple (Replacing Nones with 0s)
             vals = [m or 0 for m in metrics]
-            t_p, u_p, t_b, u_b, t_s, u_s, t_c, u_c, t_a, u_a, t_i, u_i, t_w, u_w = vals
+            t_p, u_p, t_b, u_b, t_s, u_s, t_c, u_c, t_a, u_a, t_i, u_i, t_w, u_w, t_ts, u_ts, t_tr, u_tr = vals
             
             # Calculate explosion factors for each theme safely
             factors = [
@@ -89,10 +93,12 @@ def audit_step_3(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
                 (t_c / u_c) if u_c > 0 else 0.0,
                 (t_a / u_a) if u_a > 0 else 0.0,
                 (t_i / u_i) if u_i > 0 else 0.0,
-                (t_w / u_w) if u_w > 0 else 0.0
+                (t_w / u_w) if u_w > 0 else 0.0,
+                (t_ts / u_ts) if u_ts > 0 else 0.0,
+                (t_tr / u_tr) if u_tr > 0 else 0.0
             ]
             global_explosion = max(factors) if factors else 0.0
-            total_uniques = sum([u_p, u_b, u_s, u_c, u_a, u_i, u_w])
+            total_uniques = sum([u_p, u_b, u_s, u_c, u_a, u_i, u_w, u_ts, u_tr])
 
             # Prepare breakdown payload for Jinja2 Badges
             breakdown = [
@@ -102,14 +108,17 @@ def audit_step_3(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
                 {"label": "Roads", "count": u_s, "color": "#9ca3af"},
                 {"label": "Connectors", "count": u_c, "color": "#34d399"},
                 {"label": "Infra", "count": u_i, "color": "#a855f7"},
-                {"label": "Water", "count": u_w, "color": "#38bdf8"}
+                {"label": "Water", "count": u_w, "color": "#38bdf8"},
+                {"label": "Transit Stops", "count": u_ts, "color": "#facc15"},
+                {"label": "Transit Routes", "count": u_tr, "color": "#818cf8"}
             ]
 
             # Dynamic identification of Hotspots utilizing the strictly defined h3_index_str
             hotspots = conn.execute(f"""
                 SELECT h3_index_str, 
                        (len(places_ids) + len(buildings_ids) + len(transportation_segment_ids) + 
-                        len(transportation_connector_ids) + len(addresses_ids) + len(infrastructure_ids) + len(water_ids)) as cnt 
+                        len(transportation_connector_ids) + len(addresses_ids) + len(infrastructure_ids) + len(water_ids) +
+                        len(transit_stops_ids) + len(transit_routes_ids)) as cnt 
                 FROM read_parquet('{str_path}')
                 WHERE h3_index_str IS NOT NULL
                 ORDER BY cnt DESC 

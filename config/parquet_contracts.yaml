@@ -1,8 +1,8 @@
 # config/parquet_contracts.yaml
-# VERSION ID: PQC45
+# VERSION ID: PQC47
 document:
   title: "GeoParquet Data Contracts (Runtime SSOT)"
-  version: "v0.45"
+  version: "v0.47"
   description: "[GLOBAL-ARC-30] Single Source of Truth for physical schemas, validated dynamically at runtime."
 
 contracts:
@@ -121,6 +121,12 @@ contracts:
       - name: "land_use_ids"
         type: "VARCHAR[]"
         description: "Vectorized array of intersecting Land Use IDs."
+      - name: "transit_stops_ids"
+        type: "VARCHAR[]"
+        description: "Vectorized array of intersecting Transit Stop IDs (GTFS STIB)."
+      - name: "transit_routes_ids"
+        type: "VARCHAR[]"
+        description: "Vectorized array of intersecting Transit Route IDs (GTFS STIB)."
 
   - step: "Step 4: Isochrone Flattened Schema (Macro/Micro)"
     metadata:

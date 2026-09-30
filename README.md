@@ -160,5 +160,7 @@ find data/in/schema_documentation -type f -name "*.md" -exec sh -c 'for f; do ec
 ## GTFS
 https://data.gtfs.be
 
+## H3 Viewer
+[https://cellandshape.com/h3-viewer](https://cellandshape.com/h3-viewer#g=1.N4IgbiBcCMA0IGMCmAbFVQGcCemAuSAtlCABYDMI8KSYqU0ADPJqkggQCZQDaAugF94YAJZIA7hkRIAdgQBOvACwA6cgDYArACYNATnLkA7ND0AOE7E2MVZ6NCUm9O9drNKlfeAC8A9r+IYVW0lRiM9Z3VwpXUIgQEgA)
 
 *(Note: If you experience Docker CLI hints on Windows, you can disable them by running `$env:DOCKER_CLI_HINTS="false"`).*

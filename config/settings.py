@@ -1,18 +1,19 @@
 # config/settings.py
-# VERSION ID: CFG42
+# VERSION ID: CFG47
 import os
 import configparser
 import ast
 from pathlib import Path
 from typing import Dict, Any
 
-# [GLOBAL-ARC-12] Single source of truth for the 15 Overture Maps v1.18 schemas
+# [GLOBAL-ARC-12] Single source of truth for the schemas (Overture Maps + GTFS Transit)
 OVERTURE_SCHEMAS = [
     "addresses_address", "base_bathymetry", "base_infrastructure",
     "base_land", "base_land_cover", "base_land_use", "base_water",
     "buildings_building", "buildings_building_part",
     "divisions_division", "divisions_division_area", "divisions_division_boundary",
-    "places_place", "transportation_connector", "transportation_segment"
+    "places_place", "transportation_connector", "transportation_segment",
+    "transit_stop", "transit_route"  # [v0.47] GTFS STIB Modularity Integration
 ]
 
 class StrictConfig(dict):

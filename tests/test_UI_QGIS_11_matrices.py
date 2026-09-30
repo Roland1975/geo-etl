@@ -1,5 +1,5 @@
 # tests/test_UI_QGIS_11_matrices.py
-# VERSION ID: TUQ45
+# VERSION ID: TUQ47
 import duckdb
 import pytest
 import xml.etree.ElementTree as ET
@@ -21,7 +21,7 @@ def test_UI_QGIS_10_11_matrices_and_fs_audit(tmp_path: Path) -> None:
     conn = get_duckdb_connection(config, context_id="test_ui_11")
     
     try:
-        # Mock Feature Store (Step 3) - Explicitly injecting res8 into filename and v0.45 schema
+        # Mock Feature Store (Step 3) - Explicitly injecting res8 into filename and v0.47 schema
         pq_path_3 = tmp_path / "feature_store_res8_test.parquet"
         contract_fs = ParquetContractValidator.get_node_schema_contract()
         rows_fs = [{
@@ -45,7 +45,8 @@ def test_UI_QGIS_10_11_matrices_and_fs_audit(tmp_path: Path) -> None:
         ContractMockBuilder.create_table(conn, "mock_rout", contract_iso, rows_iso)
         conn.execute(f"COPY mock_rout TO '{pq_path_4.as_posix()}' (FORMAT PARQUET)")
         
-        generator = QGISWorkspaceGenerator(conn, tmp_path, "test", ["auto"], [5], 8)
+        # [v0.47] Injection explicite de sample_size=50 pour matcher les anciens noms de fichiers testés
+        generator = QGISWorkspaceGenerator(conn, tmp_path, "test", ["auto"], [5], 8, sample_size=50)
         
         # Execute UI generation
         count_fs = generator.generate_feature_store_workspaces(tmp_path, "step_3")
@@ -61,7 +62,6 @@ def test_UI_QGIS_10_11_matrices_and_fs_audit(tmp_path: Path) -> None:
         assert res_fs is not None and res_fs[0] == 1, "Feature store sample count incorrect."
         
         # Verify Sample Parquet Physical File (Coverage Matrix)
-        # Note: generates a single unified sample file via UNION BY NAME
         sample_mat_file = tmp_path / "workspaces" / "audit_matrix_sample50.parquet"
         assert sample_mat_file.exists(), "[UI-QGIS-11] Deterministic sample file missing."
         res_mat = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{sample_mat_file.as_posix()}')").fetchone()

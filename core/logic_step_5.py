@@ -1,5 +1,5 @@
 # core/logic_step_5.py
-# VERSION ID: LGC43
+# VERSION ID: LGC48
 import duckdb
 import logging
 from typing import Optional
@@ -38,6 +38,7 @@ class Step5MetricsProcessor:
         cell_col = f"h3_cell_res{target_res}"
 
         # [REG-METRICS-01] Flattened INNER JOIN with distinct aggregation
+        # [BUGFIX] Strict CAST to INTEGER enforced to comply with the Parquet SSOT contract
         sql_query = f"""
         WITH origins AS (
             -- Preserves all routed origins perfectly even if they intersect 0 physical POIs
@@ -65,7 +66,7 @@ class Step5MetricsProcessor:
             o.origin_h3,
             o.costing,
             o.contour,
-            COALESCE(a.accessible_places_count, 0::INTEGER) AS accessible_places_count,
+            CAST(COALESCE(a.accessible_places_count, 0) AS INTEGER) AS accessible_places_count,
             COALESCE(a.accessible_places_ids, []::VARCHAR[]) AS accessible_places_ids
         FROM origins o
         LEFT JOIN agg_places a ON o.origin_h3 = a.origin_h3

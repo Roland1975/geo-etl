@@ -1,5 +1,5 @@
 # core/logic_step_4.py
-# VERSION ID: LGC45
+# VERSION ID: LGC50
 import json
 import duckdb
 import logging
@@ -20,12 +20,13 @@ class Step4ValhallaProcessor:
     Calculates dynamic origins using Asymmetric Seeding [REG-VAL-04] and outputs a Flattened
     Macro/Micro Table [REG-H3-OVL-01] optimized for Broad/Narrow phase SQL intersections.
     """
-    def __init__(self, conn: duckdb.DuckDBPyConnection, api_url: str = "http://localhost:8002", smoothing_profiles: Optional[Dict[str, Any]] = None, habitable_roads_classes: Optional[List[str]] = None):
+    def __init__(self, conn: duckdb.DuckDBPyConnection, api_url: str = "http://localhost:8002", smoothing_profiles: Optional[Dict[str, Any]] = None, habitable_roads_classes: Optional[List[str]] = None, segmentize_step_m: float = 5.0, valhalla_timeout_sec: int = 30):
         self.conn = conn
         self.api_url = api_url
         self.smoothing_profiles = smoothing_profiles or {}
-        # Safe fallback to prevent breaking unit tests
         self.habitable_roads_classes = habitable_roads_classes or ['primary', 'secondary', 'tertiary', 'residential']
+        self.segmentize_step_m = segmentize_step_m
+        self.valhalla_timeout_sec = valhalla_timeout_sec
         
         self.conn.execute("INSTALL spatial; LOAD spatial;")
         
@@ -94,7 +95,7 @@ class Step4ValhallaProcessor:
         self.conn.create_function("h3_cell_to_lng_udf", _h3_cell_to_lng_udf, [int], float, null_handling="special") # type: ignore
 
         # Valhalla Vectorized PyArrow UDF [GLOBAL-ARC-20] via Factory
-        valhalla_arrow_udf = build_valhalla_isochrone_udf(self.api_url, self.smoothing_profiles, self._update_progress)
+        valhalla_arrow_udf = build_valhalla_isochrone_udf(self.api_url, self.smoothing_profiles, self._update_progress, self.valhalla_timeout_sec)
         self.conn.create_function(
             "valhalla_isochrone_geojson_udf", 
             valhalla_arrow_udf, 
@@ -138,6 +139,9 @@ class Step4ValhallaProcessor:
         geom_expr = "ST_GeomFromWKB(geometry)" if "BLOB" in col_type else "geometry"
         roads_sql = ", ".join([f"'{r}'" for r in self.habitable_roads_classes])
         
+        # Transit routes bypass the habitable_roads filtering
+        class_filter = "1=1" if costing == "transit" else f"misc['class'] IN ({roads_sql})"
+        
         # [REG-VAL-04] Asymmetric Seeding Architecture
         target_h3_col = f"h3_res{origin_res}"
         has_origin_res = target_h3_col in columns
@@ -148,7 +152,7 @@ class Step4ValhallaProcessor:
                 WITH segments AS (
                     SELECT unnest({target_h3_col}) AS origin_h3
                     FROM {source_expression}
-                    WHERE misc['class'] IN ({roads_sql})
+                    WHERE {class_filter}
                 ),
                 origins AS (
                     SELECT DISTINCT origin_h3
@@ -168,10 +172,10 @@ class Step4ValhallaProcessor:
                     SELECT {geom_expr} AS geom 
                     FROM {source_expression} 
                     WHERE ST_GeometryType({geom_expr}) IN ('LINESTRING', 'MULTILINESTRING')
-                      AND misc['class'] IN ({roads_sql})
+                      AND {class_filter}
                 ),
                 densified AS (
-                    SELECT ST_GeomFromWKB(ST_Segmentize_UDF(ST_AsWKB(geom), 5.0)) AS geom FROM segments
+                    SELECT ST_GeomFromWKB(ST_Segmentize_UDF(ST_AsWKB(geom), {self.segmentize_step_m})) AS geom FROM segments
                 ),
                 points AS (
                     SELECT ST_Transform(ST_GeomFromWKB(unnest(ST_DumpPoints_UDF(ST_AsWKB(geom)))), 'EPSG:3812', 'OGC:CRS84') AS pt_wgs84 

@@ -1,5 +1,5 @@
 # core/logic_step_2.py
-# VERSION ID: LGC43
+# VERSION ID: LGC50
 import duckdb
 import logging
 from typing import List, Optional
@@ -23,62 +23,73 @@ class Step2Processor:
         if violations > 0:
             raise ValueError(f"[REG-FLT-SEM-01] Semantic Violation in '{table_name}': {violations} rows with unauthorized categories.")
 
-    def _get_category_path(self, theme: str, feature_type: str) -> Optional[str]:
+    def _get_category_paths(self, theme: str, feature_type: str) -> List[str]:
+        """
+        [GLOBAL-ARC-15] Fallback paths to dynamically absorb Overture schema drifts.
+        """
         schema_key = f"{theme}_{feature_type}"
         paths = {
-            "places_place": "misc['categories']['primary']",
-            "buildings_building": "misc['class']",
-            "buildings_building_part": None,
-            "transportation_segment": "misc['class']",
-            "transportation_connector": None,
-            "base_land_use": "misc['class']",
-            "base_land": "misc['class']",
-            "base_land_cover": "misc['subtype']",
-            "base_water": "misc['class']",
-            "base_bathymetry": None,
-            "base_infrastructure": "misc['class']",
-            "divisions_division": "misc['subtype']",
-            "divisions_division_area": "misc['subtype']",
-            "divisions_division_boundary": "misc['subtype']",
-            "addresses_address": None
+            "places_place": ["misc['categories']['primary']", "misc['categories']['main']", "misc['categories']", "misc['basic_category']", "misc['class']"],
+            "buildings_building": ["misc['class']", "misc['subtype']"],
+            "buildings_building_part": [],
+            "transportation_segment": ["misc['class']", "misc['subtype']"],
+            "transportation_connector": [],
+            "base_land_use": ["misc['class']", "misc['subtype']"],
+            "base_land": ["misc['class']", "misc['subtype']"],
+            "base_land_cover": ["misc['subtype']", "misc['class']"],
+            "base_water": ["misc['class']", "misc['subtype']"],
+            "base_bathymetry": [],
+            "base_infrastructure": ["misc['class']", "misc['subtype']"],
+            "divisions_division": ["misc['subtype']", "misc['class']"],
+            "divisions_division_area": ["misc['subtype']", "misc['class']"],
+            "divisions_division_boundary": ["misc['subtype']", "misc['class']"],
+            "addresses_address": [],
+            "transit_stop": [],
+            "transit_route": ["misc['route_type']", "misc['route_short_name']"]
         }
-        return paths.get(schema_key, "misc['class']")
+        return paths.get(schema_key, ["misc['class']", "misc['subtype']"])
 
-    def process_feature(self, source_expression: str, output_table_name: str, theme: str, feature_type: str, categories_filter: Optional[List[str]] = None, confidence_threshold: float = 0.70) -> None:
-        cat_path = self._get_category_path(theme, feature_type)
+    def process_feature(self, source_expression: str, output_table_name: str, theme: str, feature_type: str, categories_filter: Optional[List[str]] = None, confidence_threshold: float = 0.70, building_min_area_m2: float = 20.0, dedup_h3_resolution: int = 15) -> None:
+        cat_paths = self._get_category_paths(theme, feature_type)
         where_clauses = []
         has_cat_key = False
+        valid_cat_path = None
         
-        if cat_path and categories_filter and "*" not in categories_filter:
+        # [GLOBAL-ARC-15] Safe Semantic Introspection
+        for cp in cat_paths:
             try:
-                self.conn.execute(f"SELECT {cat_path} FROM {source_expression} LIMIT 1")
-                cat_list = ", ".join([f"'{c}'" for c in categories_filter])
-                
-                if theme == "buildings":
-                    where_clauses.append(f"({cat_path} IN ({cat_list}) OR {cat_path} IS NULL)")
-                else:
-                    where_clauses.append(f"{cat_path} IN ({cat_list})")
-                
-                has_cat_key = True
+                self.conn.execute(f"SELECT {cp} FROM {source_expression} LIMIT 1")
+                valid_cat_path = cp
+                break
             except duckdb.BinderException:
-                where_clauses.append("1=0")
+                continue
+        
+        if valid_cat_path and categories_filter and "*" not in categories_filter:
+            cat_list = ", ".join([f"'{c}'" for c in categories_filter])
+            if theme == "buildings":
+                where_clauses.append(f"({valid_cat_path} IN ({cat_list}) OR {valid_cat_path} IS NULL)")
+            else:
+                where_clauses.append(f"{valid_cat_path} IN ({cat_list})")
+            has_cat_key = True
+        elif categories_filter and "*" not in categories_filter:
+            where_clauses.append("1=0")
         else:
             where_clauses.append("1=1")
         
+        # [REG-PLC-QUAL-01] Confidence Filter
         try:
             self.conn.execute(f"SELECT misc['confidence'] FROM {source_expression} LIMIT 1")
-            # [REG-PLC-QUAL-01] Confidence Filter
             where_clauses.append(f"try_cast(misc['confidence'] AS FLOAT) >= {confidence_threshold}")
         except duckdb.BinderException:
             pass
 
         if theme == "buildings" and feature_type == "building":
             # [REG-FLT-GEO-01] Geometric Pruning
-            where_clauses.append("ST_Area(geometry) >= 20.0")
+            where_clauses.append(f"ST_Area(geometry) >= {building_min_area_m2}")
 
         full_where = " AND ".join(where_clauses)
         
-        # Discover dynamic H3 resolutions present in the input to aggregate them properly
+        # Discover dynamic H3 resolutions
         try:
             desc = self.conn.execute(f"DESCRIBE SELECT * FROM {source_expression}").fetchall()
             h3_cols = [r[0] for r in desc if r[0].startswith('h3_res')]
@@ -95,7 +106,6 @@ class Step2Processor:
             h3_cols_str = ""
 
         # [REG-FLT-DEDUP-01] Hybrid Anti-Stacking Deduplication
-        # Splitting into grouped vs clustered CTEs cleanly circumvents nested aggregate BinderExceptions
         sql_query = f"""
         WITH pre_filtered AS (
             SELECT * FROM {source_expression} WHERE {full_where}
@@ -114,7 +124,7 @@ class Step2Processor:
             GROUP BY 
                 theme, 
                 type, 
-                h3_latlng_to_cell_udf(ST_Y(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))), ST_X(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))), 15),
+                h3_latlng_to_cell_udf(ST_Y(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))), ST_X(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))), {dedup_h3_resolution}),
                 qgis_misc_str
         ),
         clustered AS (
@@ -135,5 +145,5 @@ class Step2Processor:
         
         self.conn.execute(f"CREATE TABLE {output_table_name} AS {sql_query}")
         
-        if has_cat_key and cat_path:
-            self.enforce_strict_categories(output_table_name, cat_path, categories_filter)
+        if has_cat_key and valid_cat_path:
+            self.enforce_strict_categories(output_table_name, valid_cat_path, categories_filter)

@@ -1,5 +1,5 @@
 # steps/step_1.py
-# VERSION ID: ST141
+# VERSION ID: ST147
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
@@ -92,6 +92,7 @@ def run_step_1(config: Dict[str, Any], run_dir: Path) -> None:
         "toi_name": toi_name,
         "costing_models": [],
         "contours": [],
-        "h3_resolution": 10
+        "h3_resolution": 10,
+        "sample_size": int(config["ui_qgis.sample_size"])
     }
     trigger_qgis_generation(config, "step1_qgis", init_kwargs, "generate_audit_workspaces", (step1_run_dir, "step_1"))

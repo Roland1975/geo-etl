@@ -1,5 +1,5 @@
 # core/logic_step_1.py
-# VERSION ID: LGC43
+# VERSION ID: LGC47
 import duckdb
 import logging
 import time
@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 class Step1Processor:
     """
-    [GLOBAL-ARC-12] Dynamic Feature Processing engine for all 15 Overture Maps schemas.
+    [GLOBAL-ARC-12] Dynamic Feature Processing engine for all schemas (Overture + GTFS).
     """
     
     SCHEMA_MAPPING: Dict[str, Dict[str, str]] = {
@@ -32,6 +32,8 @@ class Step1Processor:
         "places_place": {"geom": "MULTIPOINT", "strategy": "point"},
         "transportation_connector": {"geom": "MULTIPOINT", "strategy": "point"},
         "transportation_segment": {"geom": "MULTILINESTRING", "strategy": "line"},
+        "transit_stop": {"geom": "MULTIPOINT", "strategy": "point"},      # [v0.47] GTFS integration
+        "transit_route": {"geom": "MULTILINESTRING", "strategy": "line"},   # [v0.47] GTFS integration
     }
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, toi_bbox: List[float], h3_resolutions: List[int], segmentize_step_m: float = 5.0):

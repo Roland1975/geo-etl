@@ -1,5 +1,5 @@
 # core/qgis_workspaces.py
-# VERSION ID: QGW46
+# VERSION ID: QGW47
 import duckdb
 import os
 import xml.etree.ElementTree as ET
@@ -21,13 +21,14 @@ class QGISWorkspaceGenerator:
     [UI-QGIS-11] Coverage Matrix Audit Overlap styling.
     """
     
-    def __init__(self, conn: duckdb.DuckDBPyConnection, step4_dir: Path, toi_name: str, costing_models: List[str], contours: List[int], h3_resolution: int):
+    def __init__(self, conn: duckdb.DuckDBPyConnection, step4_dir: Path, toi_name: str, costing_models: List[str], contours: List[int], h3_resolution: int, sample_size: int = 10):
         self.conn = conn
         self.step4_dir = step4_dir
         self.toi_name = toi_name
         self.costing_models = costing_models
         self.contours = contours
         self.h3_resolution = h3_resolution
+        self.sample_size = sample_size
         self.current_out_dir: Optional[Path] = None
         self._register_qgis_udf()
 
@@ -211,7 +212,7 @@ class QGISWorkspaceGenerator:
     def generate_feature_store_workspaces(self, step3_dir: Path, step_id: str = "step_3") -> int:
         """
         [UI-QGIS-10] Feature Store Visual Audit.
-        Utilizes simple deterministic random sampling to prevent QGIS crash.
+        Utilizes INI parameterized deterministic random sampling to prevent QGIS crash.
         """
         parquet_files = list(step3_dir.glob(f"feature_store_res{self.h3_resolution}_*.parquet"))
         if not parquet_files: return 0
@@ -220,12 +221,12 @@ class QGISWorkspaceGenerator:
         workspaces_dir.mkdir(parents=True, exist_ok=True)
         self.current_out_dir = workspaces_dir
         
-        sampled_pq = workspaces_dir / f"audit_feature_store_sample50_res{self.h3_resolution}.parquet"
+        sampled_pq = workspaces_dir / f"audit_feature_store_sample{self.sample_size}_res{self.h3_resolution}.parquet"
         
         self.conn.execute(f"""
             CREATE TEMP TABLE tmp_fs_sample AS 
             SELECT * FROM read_parquet('{parquet_files[0].as_posix()}') 
-            USING SAMPLE 50
+            USING SAMPLE {self.sample_size}
         """)
         
         self.conn.execute(f"""
@@ -240,7 +241,7 @@ class QGISWorkspaceGenerator:
         self.conn.execute(f"COPY audit_fs TO '{sampled_pq.as_posix()}' (FORMAT PARQUET)")
         
         q, p, r = QGISBuilder.create_minimal_qgis_tree()
-        grp = ET.SubElement(r, 'layer-tree-group', name=f"Feature Store Audit (Res {self.h3_resolution} - Sample 50)", expanded="1", checked="Qt::Checked")
+        grp = ET.SubElement(r, 'layer-tree-group', name=f"Feature Store Audit (Res {self.h3_resolution} - Sample {self.sample_size})", expanded="1", checked="Qt::Checked")
         
         QGISBuilder.add_layer(p, grp, "Node Schema Mapping", sampled_pq, "", self.current_out_dir, self.h3_resolution, "Polygon", "feature", label_field="h3_index_str")
         QGISBuilder.add_osm_layer(p, r)
@@ -263,9 +264,9 @@ class QGISWorkspaceGenerator:
         workspaces_dir = step4_dir / "workspaces"
         workspaces_dir.mkdir(parents=True, exist_ok=True)
         self.current_out_dir = workspaces_dir
-        
+
         union_paths = ", ".join([f"'{pq.as_posix()}'" for pq in parquet_files])
-        sampled_pq = workspaces_dir / f"audit_matrix_sample50.parquet"
+        sampled_pq = workspaces_dir / f"audit_matrix_sample{self.sample_size}.parquet"
         
         # Dynamic introspection: handles cases where ONLY Macro or ONLY Micro profiles were generated
         desc = self.conn.execute(f"DESCRIBE SELECT * FROM read_parquet([{union_paths}], union_by_name=true)").fetchall()
@@ -285,7 +286,7 @@ class QGISWorkspaceGenerator:
             SELECT origin_h3, costing, contour, 
                    {h3_expr} AS h3_index 
             FROM read_parquet([{union_paths}], union_by_name=true) 
-            USING SAMPLE 50
+            USING SAMPLE {self.sample_size}
         """)
         
         self.conn.execute(f"""

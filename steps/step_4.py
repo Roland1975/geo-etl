@@ -1,5 +1,5 @@
 # steps/step_4.py
-# VERSION ID: ST443
+# VERSION ID: ST450
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
@@ -19,7 +19,9 @@ def _execute_and_export(
     profile: Dict[str, Any], 
     api_url: str, 
     smoothing_profiles: Dict[str, Any], 
-    habitable_roads: List[str]
+    habitable_roads: List[str],
+    segmentize_step_m: float,
+    valhalla_timeout_sec: int
 ) -> int:
     costing = str(profile.get("mode", "auto"))
     contour = int(profile.get("contour", 5))
@@ -35,7 +37,9 @@ def _execute_and_export(
         conn, 
         api_url=api_url, 
         smoothing_profiles=smoothing_profiles, 
-        habitable_roads_classes=habitable_roads
+        habitable_roads_classes=habitable_roads,
+        segmentize_step_m=segmentize_step_m,
+        valhalla_timeout_sec=valhalla_timeout_sec
     )
     
     try:
@@ -82,12 +86,12 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
     smoothing_profiles = config["step_4.isochrone_smoothing_profiles"]
     if not isinstance(smoothing_profiles, dict): smoothing_profiles = {}
         
-    # Dynamically fetched from INI to avoid hardcoded SQL logic
     habitable_roads = config["step_4.habitable_roads_classes"]
     if not isinstance(habitable_roads, list):
         habitable_roads = ["primary", "secondary", "tertiary", "residential"]
         
-    # Global scaling constraint
+    segmentize_step_m = float(config["step_1.segmentize_step_m"])
+    valhalla_timeout_sec = int(config["step_4.valhalla_timeout_sec"])
     max_threads = int(config["global.max_threads"])
     
     toi_name = str(config["global.toi_name"])
@@ -100,27 +104,33 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
         raise ValueError("[GLOBAL-ARC-25] step_4.input_dir cannot be strictly empty.")
     input_dir = Path(str(input_dir_str))
 
-    # [REG-H3-SCH-03] Using Road Networks for accurate origins
-    input_file = input_dir / f"transportation_segment_{toi_name}.parquet"
-    
-    if not input_file.exists():
-        logger.warning(f"Source Network file not found: {input_file}. Skipping Valhalla Routing.")
-        return
-
     # [GLOBAL-ARC-31] Centralized task dispatching
     tasks = []
     for profile in routing_profiles:
         costing = str(profile.get("mode", "auto"))
         contour = int(profile.get("contour", 5))
         
+        # Dynamic Routing Strategy for Transit Mode
+        if costing == "transit":
+            input_file = input_dir / f"transit_route_{toi_name}.parquet"
+            try:
+                profile["date_time"] = {"type": 1, "value": str(config["step_4.transit_time"])}
+            except KeyError:
+                pass
+        else:
+            input_file = input_dir / f"transportation_segment_{toi_name}.parquet"
+            
+        if not input_file.exists():
+            logger.warning(f"Source Network file not found: {input_file}. Skipping Valhalla Routing for {costing}-{contour}m.")
+            continue
+            
         out_table = f"out_iso_{costing}_{contour}"
         out_parquet = step4_run_dir / f"isochrones_{costing}_{contour}m_{toi_name}.parquet"
         source_expr = f"read_parquet('{input_file.as_posix()}')"
         
-        args = (config, source_expr, out_table, out_parquet, profile, api_url, smoothing_profiles, habitable_roads)
+        args = (config, source_expr, out_table, out_parquet, profile, api_url, smoothing_profiles, habitable_roads, segmentize_step_m, valhalla_timeout_sec)
         tasks.append((_execute_and_export, args, f"{costing}_{contour}m"))
         
-    # Pool sizing strictly governed by config, bounded by profile count
     total_saved = execute_concurrent_batch(tasks, max_workers=min(len(routing_profiles), max_threads))
     logger.info(f"Step 4 routing processing successfully concluded. Total origins routed: \033[1;92m{total_saved}\033[0m.")
 
@@ -134,6 +144,7 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
         "toi_name": toi_name,
         "costing_models": unique_modes,
         "contours": unique_contours,
-        "h3_resolution": base_res
+        "h3_resolution": base_res,
+        "sample_size": int(config["ui_qgis.sample_size"])
     }
     trigger_qgis_generation(config, "step4_qgis", init_kwargs, "generate_matrix_workspaces", (step4_run_dir,))
