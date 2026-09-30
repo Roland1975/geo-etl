@@ -1,5 +1,5 @@
 # core/logic_step_4.py
-# VERSION ID: LGC50
+# VERSION ID: LGC51
 import json
 import duckdb
 import logging
@@ -11,6 +11,7 @@ from typing import List, Dict, Any, Optional
 from core.udfs_spatial import _segmentize_udf, _dump_points_udf, _h3_latlng_to_cell_udf
 from core.udfs_matrix import h3_polyfill_udf, build_valhalla_isochrone_udf
 from core.utils_assertions import enforce_strict_multipart_geometry
+from core.parquet_contracts import ParquetContractValidator
 
 logger = logging.getLogger(__name__)
 
@@ -127,12 +128,20 @@ class Step4ValhallaProcessor:
         except duckdb.BinderException:
             logger.warning(f"Table missing in {source_expression}. Skipping Routing execution.")
             
-            # Dynamic Empty Fallback respecting the Flattened Schema
-            if target_res == 9:
-                empty_sql = "NULL::BIGINT AS origin_h3, NULL::VARCHAR AS costing, NULL::INTEGER AS contour, NULL::BIGINT AS h3_cell_res9, NULL::GEOMETRY AS isochrone_geom"
-            else:
-                empty_sql = "NULL::BIGINT AS origin_h3, NULL::VARCHAR AS costing, NULL::INTEGER AS contour, NULL::BIGINT AS h3_cell_res10, NULL::BIGINT AS parent_h3_res9, NULL::GEOMETRY AS isochrone_geom"
+            # [GLOBAL-ARC-14] Dynamic Empty Fallback referencing SSOT [GLOBAL-ARC-30]
+            contract = ParquetContractValidator.get_coverage_schema_contract(target_res)
+            empty_cols = []
+            for col_name, col_type_expected in contract.items():
+                if col_type_expected == 'GEOMETRY':
+                    empty_cols.append(f"NULL::GEOMETRY AS {col_name}")
+                elif col_type_expected.endswith('[]'):
+                    empty_cols.append(f"[]::{col_type_expected} AS {col_name}")
+                elif col_type_expected == 'INTEGER':
+                    empty_cols.append(f"NULL::INTEGER AS {col_name}")
+                else:
+                    empty_cols.append(f"NULL::{col_type_expected} AS {col_name}")
             
+            empty_sql = ", ".join(empty_cols)
             self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT {empty_sql} WHERE 1=0")
             return
             

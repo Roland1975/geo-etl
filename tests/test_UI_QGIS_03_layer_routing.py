@@ -1,31 +1,35 @@
 # tests/test_UI_QGIS_03_layer_routing.py
-# VERSION ID: TUQ43
+# VERSION ID: TUQ51
 import duckdb
 import pytest
 import xml.etree.ElementTree as ET
 import h3
 from pathlib import Path
 from core.qgis_workspaces import QGISWorkspaceGenerator
+from core.parquet_contracts import ParquetContractValidator
+from tests.conftest import ContractMockBuilder
 
 def test_UI_QGIS_03_layer_routing(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
     """
     [UI-QGIS-03] Layer Multiplexing (OGR URI).
-    Ensures matrix workspaces no longer inject overlap subset filters in v0.43.
+    Ensures matrix workspaces no longer inject overlap subset filters.
+    [GLOBAL-ARC-28] Uses ContractMockBuilder strictly.
     """
     cell_hex = h3.latlng_to_cell(50.8, 4.3, 9) if hasattr(h3, 'latlng_to_cell') else h3.geo_to_h3(50.8, 4.3, 9)
     cell_int = int(cell_hex, 16)
 
     pq_path = tmp_path / "isochrones_auto_test.parquet"
-    memory_db.execute(f"""
-        CREATE TABLE mock_poi AS 
-        SELECT 
-            {cell_int}::BIGINT as origin_h3, 
-            'auto' as costing, 
-            15 as contour, 
-            {cell_int}::BIGINT as h3_cell_res9,
-            NULL::BIGINT as h3_cell_res10,
-            ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))') as isochrone_geom
-    """)
+    
+    contract = ParquetContractValidator.get_coverage_schema_contract(target_res=9)
+    rows = [{
+        "origin_h3": "622053393961615359::BIGINT", 
+        "costing": "'auto'", 
+        "contour": "15", 
+        "h3_cell_res9": f"{cell_int}::BIGINT",
+        "isochrone_geom": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')"
+    }]
+    
+    ContractMockBuilder.create_table(memory_db, "mock_poi", contract, rows)
     memory_db.execute(f"COPY mock_poi TO '{pq_path.as_posix()}' (FORMAT PARQUET)")
     
     generator = QGISWorkspaceGenerator(memory_db, step4_dir=tmp_path, toi_name="test", costing_models=["auto"], contours=[15], h3_resolution=8)

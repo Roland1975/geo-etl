@@ -1,5 +1,5 @@
 <!-- templates/spatial_dashboard.html.j2 -->
-<!-- VERSION ID: TPL39 -->
+<!-- VERSION ID: TPL51 -->
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
@@ -31,6 +31,7 @@
             <li><a href="#concepts" style="background-color: var(--pico-primary-background); color: var(--pico-primary-inverse); padding: 4px 12px; border-radius: 4px; text-decoration: none; font-size: 0.9em; display: inline-block; font-weight: bold;">{{ UI.CONCEPTS_TITLE }}</a></li>
             <li><a href="#step3" style="background-color: var(--pico-primary-background); color: var(--pico-primary-inverse); padding: 4px 12px; border-radius: 4px; text-decoration: none; font-size: 0.9em; display: inline-block; font-weight: bold;">{{ UI.STEP_3_TITLE }}</a></li>
             <li><a href="#step4" style="background-color: var(--pico-primary-background); color: var(--pico-primary-inverse); padding: 4px 12px; border-radius: 4px; text-decoration: none; font-size: 0.9em; display: inline-block; font-weight: bold;">{{ UI.STEP_4_TITLE }}</a></li>
+            <li><a href="#step5" style="background-color: var(--pico-primary-background); color: var(--pico-primary-inverse); padding: 4px 12px; border-radius: 4px; text-decoration: none; font-size: 0.9em; display: inline-block; font-weight: bold;">{{ UI.STEP_5_TITLE }}</a></li>
         </ul>
     </nav>
 
@@ -76,7 +77,6 @@
                                     <strong>{{ UI.TOTAL_FRAGMENTS }}:</strong> <span style="color: #60a5fa;">{{ "{:,}".format(data.total_fragments) }}</span><br>
                                     <strong>{{ UI.UNIQUE_IDS }}:</strong> <span style="color: #34d399; font-weight: bold;">{{ "{:,}".format(data.unique_ids) }}</span><br>
                                     
-                                    <!-- NOUVEAU: Badges de breakdown par thème v0.39 -->
                                     <div style="margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px;">
                                         {% for b in data.breakdown %}
                                             {% if b.count > 0 %}
@@ -186,6 +186,55 @@
                                         <span style="color: #34d399;">0</span>
                                     {% else %}
                                         <span style="color: #f87171; font-weight: bold;">{{ "{:,}".format(r.invalid_count) }}</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endif %}
+    </section>
+
+    <section class="step-card" id="step5">
+        <h2 class="step-title">{{ UI.STEP_5_TITLE }}</h2>
+        {% if not step5_data or not step5_data.metrics %}
+            <p class="secondary"><i>{{ UI.NO_DATA_S5 }}</i></p>
+        {% else %}
+            <div class="overflow-auto">
+                <table class="striped" style="text-align: center;">
+                    <thead>
+                        <tr>
+                            <th style="width: 15%;">{{ UI.COSTING }}</th>
+                            <th style="width: 10%;">{{ UI.CONTOUR }}</th>
+                            <th style="width: 15%;">{{ UI.TOTAL_ORIGINS }}</th>
+                            <th style="width: 20%; color: #60a5fa;">{{ UI.AVG_PLACES }} ({{ UI.MAX }})</th>
+                            <th style="width: 20%; color: #facc15;">{{ UI.AVG_TRANSIT }} ({{ UI.MAX }})</th>
+                            <th style="width: 20%; color: #f87171;">{{ UI.ZERO_ACCESS }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for r in step5_data.metrics %}
+                            {% set mc = "#3b82f6" if r.costing == "auto" else "#10b981" if r.costing == "bicycle" else "#a855f7" %}
+                            <tr>
+                                <td style="vertical-align: middle;">
+                                    <span style="background-color: {{ mc }}; color: white; padding: 4px 10px; border-radius: 4px; font-weight: bold; text-transform: capitalize;">{{ r.costing }}</span>
+                                </td>
+                                <td style="vertical-align: middle; font-weight: bold;">{{ r.contour }} min</td>
+                                <td style="vertical-align: middle;">{{ "{:,}".format(r.total_origins) }}</td>
+                                <td style="vertical-align: middle; color: #93c5fd;">
+                                    <strong style="font-size: 1.1em;">{{ "%.1f"|format(r.avg_places) }}</strong> 
+                                    <span style="opacity: 0.7; font-size: 0.8em; margin-left: 4px;">({{ "{:,}".format(r.max_places) }})</span>
+                                </td>
+                                <td style="vertical-align: middle; color: #fef08a;">
+                                    <strong style="font-size: 1.1em;">{{ "%.1f"|format(r.avg_transit) }}</strong> 
+                                    <span style="opacity: 0.7; font-size: 0.8em; margin-left: 4px;">({{ "{:,}".format(r.max_transit) }})</span>
+                                </td>
+                                <td style="vertical-align: middle;">
+                                    {% if r.zero_access == 0 %}
+                                        <span style="color: #34d399; font-weight: bold;">0</span>
+                                    {% else %}
+                                        <span style="color: #f87171; font-weight: bold;">{{ "{:,}".format(r.zero_access) }}</span>
                                     {% endif %}
                                 </td>
                             </tr>

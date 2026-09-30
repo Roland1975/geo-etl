@@ -1,5 +1,5 @@
 # config/ui_labels.py
-# VERSION ID: UIL39
+# VERSION ID: UIL51
 from typing import Dict
 
 UI_SEMANTIC: Dict[str, str] = {
@@ -61,7 +61,7 @@ UI_SEMANTIC: Dict[str, str] = {
 
 UI_SPATIAL: Dict[str, str] = {
     "DASHBOARD_TITLE": "Spatial Analytics & Routing Audit",
-    "DASHBOARD_SUB": "Visualizing Spatial Fragmentation (Step 3) and Isochrone Yields (Step 4)",
+    "DASHBOARD_SUB": "Visualizing Spatial Fragmentation (Step 3), Routing Yields (Step 4), and Multimodal Accessibility (Step 5)",
     "RUN": "Run",
     "NAV_TOC": "Quick Navigation (Table of Contents):",
     "CONCEPTS_TITLE": "Concepts & Methodologies",
@@ -71,10 +71,12 @@ UI_SPATIAL: Dict[str, str] = {
     "CONCEPT_DEBRIS_DEF": "Topological artifacts (slivers) created during spatial intersection (ST_Intersection). Defined here as polygons < 1 m² or lines < 0.1 m. Example: A building barely touching a hex boundary creates a useless 0.05 m² fragment.",
     "CONCEPT_HOTSPOTS": "H3 Hotspots (Fragment Density)",
     "CONCEPT_HOTSPOTS_DEF": "Identifies the hexagonal cells concentrating the highest volume of geometry fragments. Highly useful for spotting dense urban cores or complex network intersections.",
-    "STEP_3_TITLE": "Step 3: Spatial Clipping (1-N Fragmentation)",
-    "STEP_4_TITLE": "Step 4: Valhalla Routing (Isochrones)",
-    "NO_DATA_S3": "No Step 3 (Clipped) data found in this run.",
-    "NO_DATA_S4": "No Step 4 (Isochrones) data found in this run.",
+    "STEP_3_TITLE": "Step 3: Spatial Feature Store (Horizontalization)",
+    "STEP_4_TITLE": "Step 4: Valhalla Routing (Coverage Matrix)",
+    "STEP_5_TITLE": "Step 5: Multimodal Accessibility Metrics",
+    "NO_DATA_S3": "No Step 3 (Feature Store) data found in this run.",
+    "NO_DATA_S4": "No Step 4 (Coverage Matrix) data found in this run.",
+    "NO_DATA_S5": "No Step 5 (Metrics) data found in this run.",
     "TOTAL_FRAGMENTS": "Total Fragments",
     "UNIQUE_IDS": "Unique Entities",
     "EXPLOSION_FACTOR": "Explosion Factor",
@@ -102,5 +104,11 @@ UI_SPATIAL: Dict[str, str] = {
     "MAX": "Max",
     "AVG": "Avg",
     "MED": "Med",
-    "STD": "σ"
+    "STD": "σ",
+    "TOTAL_ORIGINS": "Total Origins",
+    "AVG_PLACES": "Avg POIs",
+    "MAX_PLACES": "Max POIs",
+    "AVG_TRANSIT": "Avg Transit",
+    "MAX_TRANSIT": "Max Transit",
+    "ZERO_ACCESS": "Zero Access (Deserts)"
 }

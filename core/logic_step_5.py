@@ -1,8 +1,10 @@
 # core/logic_step_5.py
-# VERSION ID: LGC48
+# VERSION ID: LGC52
 import duckdb
 import logging
 from typing import Optional
+
+from core.parquet_contracts import ParquetContractValidator
 
 logger = logging.getLogger(__name__)
 
@@ -11,6 +13,7 @@ class Step5MetricsProcessor:
     [REG-METRICS-01] Accessibility Metrics Engine.
     Performs Flattened EQUI-JOIN between Step 4 Macro/Micro tables and Step 3 Feature Store.
     Resolves multi-overlap double counting natively.
+    Includes GTFS Multimodal node integration.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
@@ -23,53 +26,76 @@ class Step5MetricsProcessor:
             self.conn.execute(f"DESCRIBE SELECT * FROM {fs_expr}")
         except duckdb.BinderException:
             logger.warning(f"[GLOBAL-ARC-14] Missing inputs for {output_table_name}. Generating Empty State contract.")
-            self.conn.execute(f"""
-                CREATE TABLE {output_table_name} AS 
-                SELECT 
-                    NULL::BIGINT AS origin_h3,
-                    NULL::VARCHAR AS costing,
-                    NULL::INTEGER AS contour,
-                    0::INTEGER AS accessible_places_count,
-                    []::VARCHAR[] AS accessible_places_ids
-                WHERE 1=0
-            """)
+            
+            # [GLOBAL-ARC-14] Dynamic Empty Fallback referencing SSOT [GLOBAL-ARC-30]
+            contract = ParquetContractValidator.get_metrics_schema_contract()
+            empty_cols = []
+            for col_name, col_type_expected in contract.items():
+                if col_type_expected.endswith('[]'):
+                    empty_cols.append(f"[]::{col_type_expected} AS {col_name}")
+                elif col_type_expected == 'INTEGER':
+                    empty_cols.append(f"0::INTEGER AS {col_name}")
+                else:
+                    empty_cols.append(f"NULL::{col_type_expected} AS {col_name}")
+            
+            empty_sql = ", ".join(empty_cols)
+            self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT {empty_sql} WHERE 1=0")
             return
 
         cell_col = f"h3_cell_res{target_res}"
 
-        # [REG-METRICS-01] Flattened INNER JOIN with distinct aggregation
-        # [BUGFIX] Strict CAST to INTEGER enforced to comply with the Parquet SSOT contract
+        # [REG-METRICS-01] Flattened INNER JOIN with distinct aggregation (Multimodal)
+        # Calculates intersections independently to avoid ZIP arrays interference
+        # [BUGFIX] Aliases 'at' renamed to 'agg_t' to avoid SQL 'AT TIME ZONE' reserved keyword conflict
         sql_query = f"""
         WITH origins AS (
-            -- Preserves all routed origins perfectly even if they intersect 0 physical POIs
+            -- Preserves all routed origins perfectly even if they intersect 0 physical entities
             SELECT DISTINCT origin_h3, costing, contour 
             FROM {matrix_expr}
         ),
         fs_joined AS (
             SELECT 
                 m.origin_h3,
-                unnest(fs.places_ids) AS place_id
+                fs.places_ids,
+                fs.transit_stops_ids
             FROM {matrix_expr} m
             INNER JOIN {fs_expr} fs ON m.{cell_col} = fs.h3_index
-            WHERE fs.places_ids IS NOT NULL
+        ),
+        unnested_places AS (
+            SELECT origin_h3, unnest(places_ids) AS place_id FROM fs_joined
+        ),
+        unnested_transit AS (
+            SELECT origin_h3, unnest(transit_stops_ids) AS transit_stop_id FROM fs_joined
         ),
         agg_places AS (
             SELECT 
                 origin_h3,
-                -- [REG-METRICS-01] Equivalent to list(DISTINCT unnest(places_ids)) resolving overlaps securely
                 COUNT(DISTINCT place_id) AS accessible_places_count,
                 list(DISTINCT place_id) AS accessible_places_ids
-            FROM fs_joined
+            FROM unnested_places
+            WHERE place_id IS NOT NULL
+            GROUP BY origin_h3
+        ),
+        agg_transit AS (
+            SELECT 
+                origin_h3,
+                COUNT(DISTINCT transit_stop_id) AS accessible_transit_stops_count,
+                list(DISTINCT transit_stop_id) AS accessible_transit_stops_ids
+            FROM unnested_transit
+            WHERE transit_stop_id IS NOT NULL
             GROUP BY origin_h3
         )
         SELECT 
             o.origin_h3,
             o.costing,
             o.contour,
-            CAST(COALESCE(a.accessible_places_count, 0) AS INTEGER) AS accessible_places_count,
-            COALESCE(a.accessible_places_ids, []::VARCHAR[]) AS accessible_places_ids
+            CAST(COALESCE(agg_p.accessible_places_count, 0) AS INTEGER) AS accessible_places_count,
+            COALESCE(agg_p.accessible_places_ids, []::VARCHAR[]) AS accessible_places_ids,
+            CAST(COALESCE(agg_t.accessible_transit_stops_count, 0) AS INTEGER) AS accessible_transit_stops_count,
+            COALESCE(agg_t.accessible_transit_stops_ids, []::VARCHAR[]) AS accessible_transit_stops_ids
         FROM origins o
-        LEFT JOIN agg_places a ON o.origin_h3 = a.origin_h3
+        LEFT JOIN agg_places agg_p ON o.origin_h3 = agg_p.origin_h3
+        LEFT JOIN agg_transit agg_t ON o.origin_h3 = agg_t.origin_h3
         """
         
         self.conn.execute(f"CREATE TABLE {output_table_name} AS {sql_query}")

@@ -1,30 +1,34 @@
 # tests/test_UI_QGIS_01_h3_distribution.py
-# VERSION ID: TST43
+# VERSION ID: TUQ51
 import duckdb
 import pytest
 import h3
 from pathlib import Path
 from core.qgis_workspaces import QGISWorkspaceGenerator
+from core.parquet_contracts import ParquetContractValidator
+from tests.conftest import ContractMockBuilder
 
 def test_UI_QGIS_01_h3_distribution(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
     """
     [UI-QGIS-01] H3 Distributed grouping.
     Validates that matrix files generate a unified workspace using the flattened Macro/Micro schema.
+    [GLOBAL-ARC-28] Uses ContractMockBuilder strictly.
     """
     cell_hex_1 = h3.latlng_to_cell(50.8, 4.3, 9) if hasattr(h3, 'latlng_to_cell') else h3.geo_to_h3(50.8, 4.3, 9)
     cell_int_1 = int(cell_hex_1, 16)
     
     pq_path = tmp_path / "isochrones_auto_test.parquet"
-    memory_db.execute(f"""
-        CREATE TABLE mock_poi AS 
-        SELECT 
-            622053393961615359::BIGINT as origin_h3, 
-            'auto' as costing, 
-            5 as contour, 
-            {cell_int_1}::BIGINT as h3_cell_res9,
-            NULL::BIGINT as h3_cell_res10,
-            ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))') as isochrone_geom
-    """)
+    
+    contract = ParquetContractValidator.get_coverage_schema_contract(target_res=9)
+    rows = [{
+        "origin_h3": "622053393961615359::BIGINT", 
+        "costing": "'auto'", 
+        "contour": "5", 
+        "h3_cell_res9": f"{cell_int_1}::BIGINT",
+        "isochrone_geom": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')"
+    }]
+    
+    ContractMockBuilder.create_table(memory_db, "mock_poi", contract, rows)
     memory_db.execute(f"COPY mock_poi TO '{pq_path.as_posix()}' (FORMAT PARQUET)")
     
     generator = QGISWorkspaceGenerator(memory_db, step4_dir=tmp_path, toi_name="test", costing_models=["auto"], contours=[15], h3_resolution=8)

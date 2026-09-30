@@ -1,5 +1,5 @@
 # steps/step_99_spatial.py
-# VERSION ID: SPA47
+# VERSION ID: SPA51
 
 import sys
 import logging
@@ -22,14 +22,16 @@ def generate_txt_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConne
 
     step3_files = sorted(run_dir.rglob("step_3/feature_store_*.parquet"))
     step4_files = sorted(run_dir.rglob("step_4/isochrones_*.parquet"))
+    step5_files = sorted(run_dir.rglob("step_5/metrics_*.parquet"))
     
     with open(output_file, "w", encoding="utf-8") as f:
         f.write(f"=== GEO ETL SPATIAL ANALYTICS REPORT ===\n")
         f.write(f"RUN: {run_name}\n")
         f.write(f"FEATURE STORE FILES: {len(step3_files)}\n")
-        f.write(f"COVERAGE MATRIX FILES: {len(step4_files)}\n\n")
+        f.write(f"COVERAGE MATRIX FILES: {len(step4_files)}\n")
+        f.write(f"METRICS FILES: {len(step5_files)}\n\n")
 
-        for filepath in step3_files + step4_files:
+        for filepath in step3_files + step4_files + step5_files:
             f.write("=" * 80 + "\n" + f"📁 FILE: {filepath.relative_to(base_dir)}\n" + "=" * 80 + "\n")
             try:
                 summary_df = conn.sql(f"SUMMARIZE SELECT * FROM read_parquet('{filepath.as_posix()}');").df()
@@ -56,7 +58,7 @@ def audit_step_3(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
             counts = conn.execute(f"SELECT COUNT(h3_index) FROM read_parquet('{str_path}')").fetchone()
             total_cells = counts[0] if counts else 0
             
-            # Massive Vectorized Aggregation across all 9 Feature Store arrays (v0.47: Added Transit)
+            # Massive Vectorized Aggregation across all 9 Feature Store arrays (v0.51: Transit Included)
             metrics = conn.execute(f"""
                 SELECT 
                     (SELECT SUM(len(places_ids)) FROM read_parquet('{str_path}')),
@@ -156,8 +158,6 @@ def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
     for filepath in step4_dir.glob("isochrones_*.parquet"):
         str_path = filepath.as_posix()
         try:
-            # FIX: Restauration du calcul exact de la surface via isochrone_geom (EPSG:3812 = m²)
-            # L'utilisation de unique_origins permet de ne pas surévaluer les surfaces du fait de l'aplatissement Macro/Micro.
             rows = conn.execute(f"""
                 WITH unique_origins AS (
                     SELECT DISTINCT origin_h3, costing, contour, isochrone_geom
@@ -190,7 +190,49 @@ def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
 
     return results
 
-def generate_html_dashboard(step3_data: Dict[str, Any], step4_data: Dict[str, Any], output_path: str, run_name: str, base_dir: Path) -> None:
+def audit_step_5(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> Dict[str, Any]:
+    """
+    [TOOL-AUDIT-05] Spatial Analytics for Accessibility Metrics [REG-METRICS-01].
+    Evaluates Multimodal routing yields (Places + Transit).
+    """
+    results: Dict[str, Any] = {"metrics": []}
+    step5_dir = base_dir / "data" / "runs" / run_name / "step_5"
+    
+    if not step5_dir.exists(): return results
+
+    for filepath in step5_dir.glob("metrics_*.parquet"):
+        str_path = filepath.as_posix()
+        try:
+            rows = conn.execute(f"""
+                SELECT 
+                    costing, contour,
+                    COUNT(origin_h3) as total_origins,
+                    AVG(accessible_places_count) as avg_places,
+                    MAX(accessible_places_count) as max_places,
+                    AVG(accessible_transit_stops_count) as avg_transit,
+                    MAX(accessible_transit_stops_count) as max_transit,
+                    SUM(CASE WHEN accessible_places_count = 0 AND accessible_transit_stops_count = 0 THEN 1 ELSE 0 END) as zero_access
+                FROM read_parquet('{str_path}')
+                GROUP BY costing, contour
+            """).fetchall()
+            
+            for r in rows:
+                results["metrics"].append({
+                    "file": filepath.name,
+                    "costing": str(r[0]), "contour": int(r[1]),
+                    "total_origins": int(r[2]),
+                    "avg_places": float(r[3] or 0), "max_places": int(r[4] or 0),
+                    "avg_transit": float(r[5] or 0), "max_transit": int(r[6] or 0),
+                    "zero_access": int(r[7] or 0)
+                })
+        except duckdb.Error as e: 
+            logger.error(f"Error auditing Step 5 Metrics {filepath.name}: {e}")
+            raise e
+
+    results["metrics"] = sorted(results["metrics"], key=lambda x: (x["costing"], x["contour"]))
+    return results
+
+def generate_html_dashboard(step3_data: Dict[str, Any], step4_data: Dict[str, Any], step5_data: Dict[str, Any], output_path: str, run_name: str, base_dir: Path) -> None:
     from jinja2 import Environment, FileSystemLoader
     
     env = Environment(loader=FileSystemLoader(str(base_dir / "steps" / "templates")))
@@ -202,9 +244,10 @@ def generate_html_dashboard(step3_data: Dict[str, Any], step4_data: Dict[str, An
                 UI=UI,
                 run_name=run_name,
                 step3_data=step3_data,
-                step4_data=step4_data
+                step4_data=step4_data,
+                step5_data=step5_data
             ))
-        logger.info(f"✅ Generated Spatial Analytics Dashboard at: {output_path}")
+        logger.info(f"✅ Generated Spatial & Accessibility Dashboard at: {output_path}")
     except IOError as e:
         logger.error(f"❌ Error writing Spatial HTML output: {e}")
         raise e
@@ -219,5 +262,6 @@ def run_spatial_analytics_audit(run_name: str, base_dir: Path, conn: duckdb.Duck
     
     step3_data = audit_step_3(run_name, base_dir, conn)
     step4_data = audit_step_4(run_name, base_dir, conn)
+    step5_data = audit_step_5(run_name, base_dir, conn)
     
-    generate_html_dashboard(step3_data, step4_data, str(audit_dir / f"spatial_audit_analytics_{run_name}.html"), run_name, base_dir)
+    generate_html_dashboard(step3_data, step4_data, step5_data, str(audit_dir / f"spatial_audit_analytics_{run_name}.html"), run_name, base_dir)

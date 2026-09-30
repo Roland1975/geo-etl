@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_27_fail_fast.py
-# VERSION ID: TST43
+# VERSION ID: TST52
 import duckdb
 import pytest
 import requests
@@ -39,21 +39,29 @@ def test_GLOBAL_ARC_27_fail_fast_qgis_generator(mock_grid: MagicMock, memory_db:
     """
     [GLOBAL-ARC-27] Strict Exception Bubbling (Fail-Fast).
     Validates that schema drifts (BinderException) in QGIS generation bubble up immediately.
+    [GLOBAL-ARC-28] Strictly complies via ContractMockBuilder. We intentionally cross-wire 
+    valid SSOT contracts to the wrong files to cleanly trigger the schema drift exceptions.
     """
     generator = QGISWorkspaceGenerator(memory_db, tmp_path, "test", [], [], 8)
     
-    # 1. Audit Generator (needs any parquet file)
+    # 1. Audit Generator expects Master Schema (Step 1/2). We feed it Node Schema (Step 3).
     pq_audit = tmp_path / "bad_schema.parquet"
-    memory_db.execute(f"COPY (SELECT 1 AS id) TO '{pq_audit.as_posix()}' (FORMAT PARQUET)")
+    contract_fs = ParquetContractValidator.get_node_schema_contract()
+    ContractMockBuilder.create_table(memory_db, "mock_audit", contract_fs, [{"h3_index": "622053393961615359::BIGINT"}])
+    memory_db.execute(f"COPY mock_audit TO '{pq_audit.as_posix()}' (FORMAT PARQUET)")
     
-    # 2. Feature Store Generator (needs feature_store_res8_*.parquet to pass the glob filter)
+    # 2. Feature Store Generator expects Node Schema (Step 3). We feed it Step 0 Schema.
     pq_fs = tmp_path / "feature_store_res8_bad_schema.parquet"
-    memory_db.execute(f"COPY (SELECT 1 AS id) TO '{pq_fs.as_posix()}' (FORMAT PARQUET)")
+    contract_raw = ParquetContractValidator._get_step_contract("Step 0")
+    ContractMockBuilder.create_table(memory_db, "mock_fs", contract_raw, [{"id": "'1'"}])
+    memory_db.execute(f"COPY mock_fs TO '{pq_fs.as_posix()}' (FORMAT PARQUET)")
     
-    # 3. Matrix Generator (needs isochrones_*.parquet to pass the glob filter)
+    # 3. Matrix Generator expects Coverage Schema (Step 4). We feed it Step 0 Schema.
     pq_mat = tmp_path / "isochrones_bad_schema.parquet"
-    memory_db.execute(f"COPY (SELECT 1 AS id) TO '{pq_mat.as_posix()}' (FORMAT PARQUET)")
+    ContractMockBuilder.create_table(memory_db, "mock_mat", contract_raw, [{"id": "'2'"}])
+    memory_db.execute(f"COPY mock_mat TO '{pq_mat.as_posix()}' (FORMAT PARQUET)")
     
+    # Due to the cross-wired schemas, DuckDB will throw BinderExceptions looking for missing columns
     with pytest.raises(duckdb.BinderException):
         generator.generate_audit_workspaces(tmp_path, "step_1")
         

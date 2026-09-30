@@ -1,5 +1,5 @@
 # core/logic_step_3.py
-# VERSION ID: LGC47
+# VERSION ID: LGC51
 import duckdb
 import time
 import logging
@@ -22,6 +22,7 @@ class Step3Processor:
         """
         Consolidates filtered entities from Step 2 into a strictly spatialized Node Schema.
         Leverages DuckDB EQUI-JOIN and list(DISTINCT id) to prevent statistical explosion [GLOBAL-ARC-23].
+        Unpacks 'siblings_ids' to restore entities compressed during Deduplication [REG-FLT-DEDUP-01].
         """
         context_id = "feature_store_build"
         t0 = time.time()
@@ -49,14 +50,30 @@ class Step3Processor:
 
         h3_col = f"h3_res{resolution}"
         
-        # 1. Unify and Unnest all sources dynamically
+        # 1. Unify and Unnest all sources dynamically, unpacking siblings_ids [REG-FLT-DEDUP-01]
         union_queries = []
         for tbl in source_tables:
+            try:
+                desc = self.conn.execute(f"DESCRIBE SELECT * FROM {tbl}").fetchall()
+                cols = [r[0] for r in desc]
+                has_siblings = "siblings_ids" in cols
+            except duckdb.BinderException:
+                has_siblings = False
+
+            # Concatenates the master ID with its deduplicated siblings to fully restore volumetry
+            if has_siblings:
+                id_expr = "unnest(list_concat([id], COALESCE(siblings_ids, []::VARCHAR[])))"
+            else:
+                id_expr = "id"
+
             # Safely unnest the target resolution array to create a 1-N flat spatial map per feature
             union_queries.append(f"""
-                SELECT id, theme, type, unnest({h3_col}) AS h3_index 
-                FROM {tbl} 
-                WHERE {h3_col} IS NOT NULL
+                SELECT id, theme, type, unnest(h3_array) AS h3_index 
+                FROM (
+                    SELECT {id_expr} AS id, theme, type, {h3_col} AS h3_array 
+                    FROM {tbl} 
+                    WHERE {h3_col} IS NOT NULL
+                )
             """)
         
         unified_sql = " UNION ALL ".join(union_queries)
@@ -65,7 +82,7 @@ class Step3Processor:
             CREATE TEMP TABLE tmp_unified_nodes AS 
             {unified_sql}
         """)
-        t0 = log_perf("1. Array Unnesting & Unified Spatial Map Build", t0, context_id)
+        t0 = log_perf("1. Array Unnesting, Sibling Extraction & Map Build", t0, context_id)
 
         # 2. Anti-Explosion Deduplication & Horizontalization [REG-H3-SCH-02]
         # Using COALESCE to ensure strictly typed empty arrays [] instead of NULLs

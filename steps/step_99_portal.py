@@ -1,5 +1,5 @@
 # steps/step_99_portal.py
-# VERSION ID: PO942
+# VERSION ID: PO951
 import os
 import datetime
 from pathlib import Path
@@ -47,8 +47,8 @@ def generate_qa_portal(run_name: str, base_dir: Path) -> None:
                 })
             elif "spatial_audit_" in fname:
                 spatial_reports.append({
-                    "title": "Spatial Analytics Dashboard",
-                    "description": "Fragmentation metrics (Explosion Factor) and Valhalla routing yields.",
+                    "title": "Spatial & Accessibility Dashboard",
+                    "description": "Fragmentation metrics, Valhalla routing yields, and Step 5 Multimodal Accessibility stats.",
                     "filename": rel_path
                 })
         elif fname.endswith(".txt"):

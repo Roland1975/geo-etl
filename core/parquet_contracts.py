@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: PQC43
+# VERSION ID: PQC51
 import duckdb
 import logging
 import yaml
@@ -96,7 +96,7 @@ class ParquetContractValidator:
     def get_metrics_schema_contract(cls) -> Dict[str, str]:
         """
         [REG-METRICS-01] Accessibility Metrics Engine Contract for Step 5.
-        Outputs strict, deduplicated scalar access counts.
+        Outputs strict, deduplicated scalar access counts including multimodal transit nodes.
         """
         return cls._get_step_contract("Step 5")
 

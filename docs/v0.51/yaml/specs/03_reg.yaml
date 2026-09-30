@@ -1,5 +1,5 @@
-# docs/v0.47/yaml/specs/03_reg.yaml
-# VERSION ID: SPC50
+# docs/v0.51/yaml/specs/03_reg.yaml
+# VERSION ID: SPC51
 specifications:
   - id: "REG-DL-01"
     perimeters:
@@ -102,8 +102,9 @@ specifications:
   - id: "REG-FLT-DEDUP-01"
     perimeters:
       - "STEP 2"
+      - "STEP 3"
     title: "Hybrid Anti-Stacking Deduplication"
-    description: "Resolves overlapping points (e.g., stacked apartments or multiple POIs in one building) using H3 micro-clustering driven by the <code>dedup_h3_resolution</code> INI parameter. Condenses identical geometries into a single row while pushing sibling UUIDs into an array."
+    description: "Resolves overlapping points (e.g., stacked apartments or multiple POIs in one building) using H3 micro-clustering driven by the <code>dedup_h3_resolution</code> INI parameter. Condenses identical geometries into a single row while pushing sibling UUIDs into an array. Step 3 Feature Store generation MUST unnest <code>siblings_ids</code> to ensure these clustered entities are fully represented in downstream analytics volumetry."
     implementation: "siblings_ids = list(id) FILTER (WHERE id != FIRST(id))"
     test_binding: "test_REG_FLT_DEDUP_01_stacking.py"
 
@@ -151,7 +152,7 @@ specifications:
     perimeters:
       - "STEP 5"
     title: "Accessibility Metrics Engine"
-    description: "Performs strict Flattened EQUI-JOIN between the Macro/Micro Matrix and the Spatial Feature Store, eliminating the need for complex unnesting while preserving the list(DISTINCT) double-counting safeguard."
+    description: "Performs strict Flattened EQUI-JOIN between the Macro/Micro Matrix and the Spatial Feature Store, eliminating the need for complex unnesting while preserving the list(DISTINCT) double-counting safeguard. Includes multimodal transit accessibility metrics."
     implementation: "INNER JOIN ON h3_cell_resX"
     test_binding: "test_REG_METRICS_01_consolidation.py"
 

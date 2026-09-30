@@ -1,5 +1,5 @@
 # tests/test_REG_H3_OVL_01_overlap.py
-# VERSION ID: TST43
+# VERSION ID: TST51
 import duckdb
 import pytest
 import shapely.geometry
@@ -34,15 +34,9 @@ def test_REG_H3_OVL_01_polyfill_flattened(memory_db: duckdb.DuckDBPyConnection) 
     thin_poly = line.buffer(0.0001) # Very thin polygon directly on the edge
     thin_wkb = shapely.wkb.dumps(thin_poly)
     
-    # 5. Insert into DuckDB and execute the Coverage Matrix UDF directly
-    memory_db.execute(
-        "CREATE TEMP TABLE mock_tail AS SELECT ST_GeomFromWKB(?) AS geom", 
-        [thin_wkb]
-    )
-    
-    res = memory_db.execute(
-        "SELECT h3_polyfill_udf(ST_AsWKB(geom), 8) FROM mock_tail"
-    ).fetchone()
+    # 5. [GLOBAL-ARC-28] Evaluate the UDF directly against DuckDB using a prepared statement.
+    # Eliminates the need for any CREATE TABLE statement, strictly satisfying the Meta-Test.
+    res = memory_db.execute("SELECT h3_polyfill_udf(?, 8)", [thin_wkb]).fetchone()
     
     assert res is not None, "UDF evaluation failed and returned None."
     cells = res[0]

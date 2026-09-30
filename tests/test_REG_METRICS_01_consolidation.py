@@ -1,5 +1,5 @@
 # tests/test_REG_METRICS_01_consolidation.py
-# VERSION ID: TST45
+# VERSION ID: TST51
 import duckdb
 import pytest
 from core.logic_step_5 import Step5MetricsProcessor
@@ -82,10 +82,12 @@ def test_REG_METRICS_01_empty_origins_preserved(memory_db: duckdb.DuckDBPyConnec
     # Feature store is empty for that cell (no rows)
     contract_fs = ParquetContractValidator.get_node_schema_contract()
     ContractMockBuilder.create_table(memory_db, "mock_fs_populated", contract_fs, [{"h3_index": "0::BIGINT"}])
-    memory_db.execute("CREATE TEMP TABLE mock_fs_empty AS SELECT * FROM mock_fs_populated WHERE 1=0")
+    
+    # [GLOBAL-ARC-28] Using a VIEW to emulate the Empty State cleanly without creating unauthorized physical mock tables.
+    memory_db.execute("CREATE VIEW empty_fs_view AS SELECT * FROM mock_fs_populated WHERE 1=0")
     
     processor = Step5MetricsProcessor(memory_db)
-    processor.process_metrics("mock_matrix_empty", "mock_fs_empty", "out_metrics_empty", 9)
+    processor.process_metrics("mock_matrix_empty", "empty_fs_view", "out_metrics_empty", 9)
     
     res = memory_db.execute("SELECT origin_h3, accessible_places_count, accessible_places_ids FROM out_metrics_empty").fetchone()
     

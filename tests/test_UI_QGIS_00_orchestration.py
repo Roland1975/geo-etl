@@ -10,7 +10,8 @@ from steps.step_2 import run_step_2
 from steps.step_3 import run_step_3
 from steps.step_4 import run_step_4
 from config.settings import OVERTURE_SCHEMAS, StrictConfig
-from tests.conftest import get_mock_config
+from core.parquet_contracts import ParquetContractValidator
+from tests.conftest import get_mock_config, ContractMockBuilder
 
 def _prepare_config(step_prefix: str, tmp_path: Path) -> StrictConfig:
     config = get_mock_config()
@@ -65,6 +66,7 @@ def test_UI_QGIS_12_orchestration_step_3(mock_gen: MagicMock, tmp_path: Path) ->
     [UI-QGIS-12] Orchestration Hook Enforcement.
     Ensures Step 3 securely triggers the QGIS Feature Store generation before exiting.
     Validates that it iterates strictly over target_resolutions.
+    [GLOBAL-ARC-28] Strictly implements ContractMockBuilder to prevent schema drift.
     """
     config = _prepare_config("step_3", tmp_path)
     config["step_1.h3_resolutions"] = [8, 9, 10]
@@ -73,10 +75,24 @@ def test_UI_QGIS_12_orchestration_step_3(mock_gen: MagicMock, tmp_path: Path) ->
     input_dir = tmp_path / "in"
     input_dir.mkdir()
     dummy_pq = input_dir / "places_place_test_toi.parquet"
+    
     conn = duckdb.connect(':memory:')
-    conn.execute("LOAD spatial;")
-    conn.execute(f"COPY (SELECT 'poi_1' AS id, 'places' AS theme, 'place' AS type, [622053393961615359]::BIGINT[] AS h3_res8, [622053393961615359]::BIGINT[] AS h3_res9, [622053393961615359]::BIGINT[] AS h3_res10) TO '{dummy_pq.as_posix()}' (FORMAT PARQUET)")
+    conn.execute("INSTALL spatial; LOAD spatial;")
+    
+    # [GLOBAL-ARC-28] SSOT Mocking
+    contract = ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=True)
+    rows = [{
+        "id": "'poi_1'", 
+        "theme": "'places'", 
+        "type": "'place'", 
+        "h3_res8": "[622053393961615359]::BIGINT[]", 
+        "h3_res9": "[622053393961615359]::BIGINT[]", 
+        "h3_res10": "[622053393961615359]::BIGINT[]"
+    }]
+    ContractMockBuilder.create_table(conn, "mock_step3_in", contract, rows)
+    conn.execute(f"COPY mock_step3_in TO '{dummy_pq.as_posix()}' (FORMAT PARQUET)")
     conn.close()
+    
     config["step_3.input_dir"] = input_dir.as_posix()
     
     run_step_3(config, tmp_path)
@@ -90,6 +106,7 @@ def test_UI_QGIS_12_orchestration_step_4(mock_gen: MagicMock, mock_post: MagicMo
     """
     [UI-QGIS-12] Orchestration Hook Enforcement.
     Ensures Step 4 securely triggers the QGIS Coverage Matrix generation before exiting.
+    [GLOBAL-ARC-28] Strictly implements ContractMockBuilder to prevent schema drift.
     """
     mock_resp = MagicMock()
     mock_resp.json.return_value = {
@@ -108,8 +125,20 @@ def test_UI_QGIS_12_orchestration_step_4(mock_gen: MagicMock, mock_post: MagicMo
     input_file = input_dir / "transportation_segment_test_toi.parquet"
     
     conn = duckdb.connect(':memory:')
-    conn.execute("LOAD spatial;")
-    conn.execute(f"COPY (SELECT 'test_id' AS id, 'transportation' AS theme, 'segment' AS type, ST_GeomFromText('LINESTRING(649000 665000, 649050 665050)') AS geometry, [888]::BIGINT[] as h3_res8, {{'class': 'primary'}} AS misc) TO '{input_file.as_posix()}' (FORMAT PARQUET)")
+    conn.execute("INSTALL spatial; LOAD spatial;")
+    
+    # [GLOBAL-ARC-28] SSOT Mocking
+    contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=True)
+    rows = [{
+        "id": "'test_id'", 
+        "theme": "'transportation'", 
+        "type": "'segment'", 
+        "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(649000 665000, 649050 665050)'))", 
+        "h3_res8": "[888]::BIGINT[]", 
+        "misc": "{'class': 'primary'}"
+    }]
+    ContractMockBuilder.create_table(conn, "mock_step4_in", contract, rows)
+    conn.execute(f"COPY mock_step4_in TO '{input_file.as_posix()}' (FORMAT PARQUET)")
     conn.close()
     
     config["step_4.input_dir"] = input_dir.as_posix()

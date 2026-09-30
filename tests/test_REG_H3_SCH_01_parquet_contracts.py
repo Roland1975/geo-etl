@@ -1,36 +1,39 @@
 # tests/test_REG_H3_SCH_01_parquet_contracts.py
-# VERSION ID: TST48
+# VERSION ID: TST53
 import pytest
 from pathlib import Path
 from core.engine import get_duckdb_connection
-from tests.conftest import get_mock_config
+from core.parquet_contracts import ParquetContractValidator
+from tests.conftest import get_mock_config, ContractMockBuilder
 
 def test_REG_H3_SCH_01_master_schema_compliance(tmp_path: Path) -> None:
     """
     [REG-H3-SCH-01] Validates that the GeoParquet output strictly adheres
-    to the v0.39 data contract, including the new QGIS-specific string variables.
+    to the defined data contract, including the new QGIS-specific string variables.
+    [GLOBAL-ARC-28] Refactored to strictly use ContractMockBuilder.
     """
     config = get_mock_config()
     conn = get_duckdb_connection(config, context_id="test_schema_01")
     
     try:
-        # 1. Simuler l'empreinte d'une table générée par l'étape 1
-        pq_path = tmp_path / "mock_master_schema.parquet"
+        pq_path = tmp_path / "test_master_schema.parquet"
         conn.execute("INSTALL spatial; LOAD spatial;")
-        conn.execute(f"""
-            CREATE TABLE mock_schema AS 
-            SELECT 
-                'uuid-1234'::VARCHAR as id,
-                ST_GeomFromText('POINT(4.3 50.8)') as geometry,
-                'places'::VARCHAR as theme,
-                'place'::VARCHAR as type,
-                1::INTEGER as version,
-                {{'categories': {{'primary': 'restaurant'}}}} as misc,
-                '{{ "categories": {{ "primary": "restaurant" }} }}'::VARCHAR as qgis_misc_str,
-                [622053393961615359::BIGINT] as h3_res10,
-                '[622053393961615359]'::VARCHAR as h3_res10_str
-        """)
-        conn.execute(f"COPY mock_schema TO '{pq_path.as_posix()}' (FORMAT PARQUET)")
+        
+        # 1. Utilisation stricte du Builder
+        contract = ParquetContractValidator.get_master_schema_contract([10], include_siblings=False)
+        rows = [{
+            "id": "'uuid-1234'",
+            "geometry": "ST_GeomFromText('POINT(4.3 50.8)')",
+            "theme": "'places'",
+            "type": "'place'",
+            "version": "1",
+            "misc": "{'categories': {'primary': 'restaurant'}}",
+            "qgis_misc_str": "'{ \"categories\": { \"primary\": \"restaurant\" } }'",
+            "h3_res10": "[622053393961615359]::BIGINT[]",
+            "h3_res10_str": "'[622053393961615359]'"
+        }]
+        ContractMockBuilder.create_table(conn, "test_schema", contract, rows)
+        conn.execute(f"COPY test_schema TO '{pq_path.as_posix()}' (FORMAT PARQUET)")
         
         # 2. Re-lecture stricte via le driver Parquet
         columns = conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{pq_path.as_posix()}')").fetchall()
@@ -50,7 +53,6 @@ def test_REG_H3_SCH_01_master_schema_compliance(tmp_path: Path) -> None:
         for col_name, expected_type in expected_core.items():
             assert col_name in col_dict, f"[REG-H3-SCH-01] Contract violation: Missing mandatory column '{col_name}'."
             
-            # Gestion des types DuckDB embarquant des métadonnées (GEOMETRY(CRS), BIGINT[...])
             if expected_type == 'GEOMETRY':
                 assert col_dict[col_name].startswith('GEOMETRY'), f"[REG-H3-SCH-01] Type mismatch for '{col_name}': Expected GEOMETRY, got {col_dict[col_name]}."
             else:

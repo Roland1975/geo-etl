@@ -1,5 +1,5 @@
 # steps/step_5.py
-# VERSION ID: ST543
+# VERSION ID: ST551
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -32,7 +32,7 @@ def _execute_and_export(config: Dict[str, Any], matrix_expr: str, fs_expr: str, 
         if bool(config["global.export_parquet"]):
             conn.execute(f"COPY {table_name} TO '{out_parquet.as_posix()}' (FORMAT PARQUET)")
             
-            # [GLOBAL-ARC-27] Enforce Step 5 Data Contract
+            # [GLOBAL-ARC-27] Enforce Step 5 Data Contract (including Multimodal integration)
             contract = ParquetContractValidator.get_metrics_schema_contract()
             ParquetContractValidator.validate_file(conn, out_parquet, contract, require_misc=False)
             
@@ -54,7 +54,7 @@ def run_step_5(config: Dict[str, Any], run_dir: Path) -> None:
         logger.info("Step 5 (Metrics Consolidation) is explicitly disabled. Skipping.")
         return
 
-    logger.info("📈 Starting Step 5: Analytical Consolidation & Metrics Generation.")
+    logger.info("📈 Starting Step 5: Analytical Consolidation & Multimodal Metrics Generation.")
 
     routing_profiles = config["step_4.routing_profiles"]
     if not isinstance(routing_profiles, list):

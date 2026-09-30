@@ -1,8 +1,8 @@
 # config/parquet_contracts.yaml
-# VERSION ID: PQC47
+# VERSION ID: PQC51
 document:
   title: "GeoParquet Data Contracts (Runtime SSOT)"
-  version: "v0.47"
+  version: "v0.51"
   description: "[GLOBAL-ARC-30] Single Source of Truth for physical schemas, validated dynamically at runtime."
 
 contracts:
@@ -171,7 +171,13 @@ contracts:
         description: "Time contour limit (in minutes)."
       - name: "accessible_places_count"
         type: "INTEGER"
-        description: "Total number of unique POIs accessible, strictly deduplicated."
+        description: "Total number of unique POIs accessible, strictly deduplicated (including unpacked siblings_ids)."
       - name: "accessible_places_ids"
         type: "VARCHAR[]"
         description: "Deduplicated array of accessible POI UUIDs."
+      - name: "accessible_transit_stops_count"
+        type: "INTEGER"
+        description: "Total number of unique GTFS Transit Stops accessible, strictly deduplicated."
+      - name: "accessible_transit_stops_ids"
+        type: "VARCHAR[]"
+        description: "Deduplicated array of accessible GTFS Transit Stop UUIDs."

@@ -1,5 +1,5 @@
-# docs/v0.42/yaml/pipeline/06_step_5.yaml
-# VERSION ID: PPL42
+# docs/v0.51/yaml/pipeline/06_step_5.yaml
+# VERSION ID: PPL51
 steps:
   - id: "step_5"
     title: "Step 5: Analytical Consolidation & Metrics"
@@ -10,10 +10,10 @@ steps:
           - "Execute UNNEST() on the Step 4 Coverage Matrix arrays."
           - "Perform strictly typed INNER JOIN against the Step 3 Feature Store using H3 spatial index mapping [REG-METRICS-01]."
       - id: "2"
-        name: "Overlap Resolution & Anti-Double Counting"
+        name: "Overlap Resolution & Multimodal Counting"
         details:
-          - "Resolve overlapping K-Ring matrices natively by applying <code>list(DISTINCT unnest(places_ids))</code>."
-          - "Guarantee perfect uniqueness per routing origin before emitting scalar counts."
+          - "Resolve overlapping K-Ring matrices natively by applying <code>list(DISTINCT unnest(places_ids))</code> and <code>list(DISTINCT unnest(transit_stops_ids))</code>."
+          - "Guarantee perfect uniqueness per routing origin before emitting scalar counts for both Places and Transit Stops."
       - id: "3"
         name: "Data Contract (Metrics Schema)"
         details:

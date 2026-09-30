@@ -1,5 +1,5 @@
-# docs/v0.43/yaml/specs/01_global_arc.yaml
-# VERSION ID: SPC43
+# docs/v0.51/yaml/specs/01_global_arc.yaml
+# VERSION ID: SPC51
 specifications:
   - id: "GLOBAL-ARC-1"
     perimeters:
@@ -188,7 +188,7 @@ specifications:
       - "TESTS"
       - "QA 99"
     title: "SSOT-Driven Mocks (Anti-Blind Mocks)"
-    description: "All mock tables and physical dummy Parquet files used in unit tests MUST be instantiated via the `ContractMockBuilder` to strictly inherit the YAML SSOT schemas. Hardcoding raw SQL (`CREATE TABLE mock AS SELECT...`) with arbitrary or partial columns is strictly forbidden to prevent `BinderException` drifts during architectural pivots."
+    description: "All mock tables and physical dummy Parquet files used in unit tests MUST be instantiated via the `ContractMockBuilder` to strictly inherit the YAML SSOT schemas. Hardcoding raw SQL (`CREATE TABLE mock AS SELECT...`) with arbitrary or partial columns is strictly forbidden, explicitly including UI QGIS formatting tests."
     implementation: "ContractMockBuilder.create_table()"
     test_binding: "tests/utils_mock.py"
 
