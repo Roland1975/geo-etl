@@ -1,5 +1,9 @@
 # docs/v0.52/yaml/specs/01_global_arc.yaml
-# VERSION ID: SPC52
+# VERSION ID: 01
+document:
+  title: "Architectural Constraints (GLOBAL-ARC)"
+  description: "Règles fondamentales d'architecture, de gestion mémoire et de résilience du pipeline."
+
 specifications:
   - id: "GLOBAL-ARC-1"
     perimeters:
@@ -21,7 +25,7 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Logging & Traceability"
-    description: "Formatage console couleur personnalisé. Le système fige la configuration (settings.ini/py) au moment de l'exécution via une capsule temporelle (Time Capsule) garantissant une reproductibilité totale."
+    description: "Formatage console couleur personnalisé. Le système fige la configuration au moment de l'exécution via une capsule temporelle (Time Capsule) garantissant une reproductibilité totale."
     implementation: "freeze_run_artifacts()"
     test_binding: "N/A"
 
@@ -50,7 +54,7 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Dynamic Feature Processing"
-    description: "Moteur Python piloté par la donnée (Data-Driven). Supprime les méthodes codées en dur par thématique, supportant dynamiquement tous les schémas géospatiaux déclarés via OVERTURE_SCHEMAS."
+    description: "Moteur Python piloté par la donnée (Data-Driven). Supprime les méthodes codées en dur par thématique, supportant dynamiquement tous les schémas géospatiaux déclarés."
     implementation: "process_feature()"
     test_binding: "N/A"
 
@@ -171,7 +175,7 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Strict File Headers"
-    description: "Chaque fichier doit inclure un bloc d'en-tête standard: chemin relatif complet et identifiant de version à 5 caractères."
+    description: "Chaque fichier doit inclure un bloc d'en-tête standard: chemin relatif complet et identifiant unique propre au cycle de vie du fichier (ex: VERSION ID: XXX01)."
     implementation: "File Header Protocol"
     test_binding: "N/A"
 

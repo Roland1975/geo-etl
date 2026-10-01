@@ -1,5 +1,5 @@
 # tests/test_REG_VAL_02_reprojection.py
-# VERSION ID: TST45
+# VERSION ID: 01
 import duckdb
 import pytest
 from unittest.mock import patch, MagicMock

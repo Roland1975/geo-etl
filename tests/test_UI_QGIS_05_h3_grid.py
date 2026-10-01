@@ -1,5 +1,5 @@
 # tests/test_UI_QGIS_05_h3_grid.py
-# VERSION ID: TST35
+# VERSION ID: 01
 import pytest
 import h3
 from pathlib import Path

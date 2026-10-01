@@ -1,5 +1,5 @@
 # core/qgis_workspaces.py
-# VERSION ID: QGW47
+# VERSION ID: 01
 import duckdb
 import os
 import xml.etree.ElementTree as ET

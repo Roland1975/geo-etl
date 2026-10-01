@@ -1,6 +1,6 @@
 #!/bin/bash
 # tools/release.sh
-# VERSION ID: REL32
+# VERSION ID: 01
 #
 # ==============================================================================
 # SCRIPT DE PUBLICATION (GIT RELEASE)
@@ -13,7 +13,7 @@
 #   ./tools/release.sh
 #
 # Utilisation (Mode direct) :
-#   ./tools/release.sh "Mon message de commit" v0.32
+#   ./tools/release.sh "Mon message de commit" vX.XX
 # ==============================================================================
 
 # Récupération des arguments s'ils sont fournis en ligne de commande
@@ -26,11 +26,11 @@ if [ -z "$commitMsg" ]; then
 fi
 
 if [ -z "$tagName" ]; then
-    read -p "Entrez le nom du tag (ex: v0.32) : " tagName
+    read -p "Entrez le nom du tag (ex: vX.XX) : " tagName
 fi
 
 # Vérification stricte (Fail-Fast) : les chaînes ne doivent pas être vides
-if [ -z "$commitMsg" ] \vert{}\vert{} [ -z "$tagName" ]; then
+if [ -z "$commitMsg" ] || [ -z "$tagName" ]; then
     echo -e "\e[33mLe message et le tag sont obligatoires. Annulation.\e[0m"
     exit 1
 fi

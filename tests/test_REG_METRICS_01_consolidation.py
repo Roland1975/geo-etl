@@ -1,5 +1,5 @@
 # tests/test_REG_METRICS_01_consolidation.py
-# VERSION ID: TST51
+# VERSION ID: 01
 import duckdb
 import pytest
 from core.logic_step_5 import Step5MetricsProcessor

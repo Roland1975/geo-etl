@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_27_fail_fast.py
-# VERSION ID: TST52
+# VERSION ID: 01
 import duckdb
 import pytest
 import requests

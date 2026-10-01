@@ -1,5 +1,5 @@
 # docs/v0.52/yaml/pipeline/01_step_0.yaml
-# VERSION ID: PPL52
+# VERSION ID: 01
 steps:
   - id: "step_0"
     title: "Step 0: Raw Network & Transit Extraction"

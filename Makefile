@@ -1,5 +1,5 @@
 # Makefile
-# VERSION ID: MAK42
+# VERSION ID: MAK01
 
 # Environment detection (Host vs Container)
 DOCKER_ENV := $(wildcard /.dockerenv)
@@ -57,12 +57,12 @@ endif
 # Nécessite de passer la version via 'v' et le répertoire du Run via 'r'.
 # 
 # Usage : 
-#   make doc v=v0.42 r=data/runs/ISO_XXXXXX
+#   make doc v=vX.XX r=data/runs/ISO_XXXXXX
 # ==========================================
 doc:
 	@if [ -z "$(v)" ] || [ -z "$(r)" ]; then \
 		echo "❌ Erreur : Les variables 'v' (version) et 'r' (run_dir) sont requises."; \
-		echo "💡 Usage : make doc v=v0.42 r=data/runs/ISO_XXXXXX"; \
+		echo "💡 Usage : make doc v=vX.XX r=data/runs/ISO_XXXXXX"; \
 		exit 1; \
 	fi
 	@python tools/generate_docs.py $(v) --run-dir $(r)
@@ -74,12 +74,12 @@ doc:
 # Nécessite de passer la version via la variable système 'v'.
 # 
 # Usage : 
-#   make export v=v0.42
+#   make export v=vX.XX
 # ==========================================
 export:
 	@if [ -z "$(v)" ]; then \
 		echo "❌ Erreur : La variable de version 'v' n'est pas définie."; \
-		echo "💡 Usage : make export v=v0.xx"; \
+		echo "💡 Usage : make export v=vX.XX"; \
 		exit 1; \
 	fi
 	@chmod +x tools/export_codebase.py
@@ -92,12 +92,12 @@ export:
 # Nécessite un message 'm' et un tag 'v'.
 # 
 # Usage : 
-#   make release m="feat: ma nouvelle feature" v=v0.42
+#   make release m="feat: ma nouvelle feature" v=vX.XX
 # ==========================================
 release:
 	@if [ -z "$(m)" ] || [ -z "$(v)" ]; then \
 		echo "❌ Erreur : Les variables 'm' (message) et 'v' (version) sont requises."; \
-		echo "💡 Usage : make release m=\"feat: message\" v=v0.xx"; \
+		echo "💡 Usage : make release m=\"feat: message\" v=vX.XX"; \
 		exit 1; \
 	fi
 	@chmod +x tools/release.sh

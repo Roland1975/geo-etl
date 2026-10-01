@@ -1,5 +1,9 @@
 # docs/v0.52/yaml/specs/05_tool.yaml
-# VERSION ID: SPC52
+# VERSION ID: 01
+document:
+  title: "Tooling & Analytics Rules (TOOL-X)"
+  description: "Règles dictant le comportement des outils analytiques de post-traitement et d'audit de la qualité des données."
+
 specifications:
   - id: "TOOL-AUDIT-02"
     perimeters:

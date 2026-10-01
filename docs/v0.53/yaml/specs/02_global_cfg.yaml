@@ -1,5 +1,9 @@
 # docs/v0.52/yaml/specs/02_global_cfg.yaml
-# VERSION ID: SPC52
+# VERSION ID: 01
+document:
+  title: "Configuration & Orchestration Rules (GLOBAL-CFG / GLOBAL-DEF)"
+  description: "Règles régissant l'initialisation, le routage d'exécution et la définition du contexte géographique global."
+
 specifications:
   - id: "GLOBAL-CFG-1"
     perimeters:

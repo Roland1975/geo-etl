@@ -1,5 +1,6 @@
 # main.py
-# VERSION ID: MAN52
+# VERSION ID: MAN01
+
 import os
 import sys
 import shutil
@@ -108,12 +109,12 @@ def get_latest_doc_version(docs_dir: Path = Path("docs")) -> str:
     Prevents Time Capsule failure by resolving the active documentation branch.
     """
     if not docs_dir.exists():
-        return "v0.52" # Fallback if entirely missing
+        return "v0.00" 
         
     versions = [d.name for d in docs_dir.iterdir() if d.is_dir() and re.match(r'^v\d+\.\d+$', d.name)]
     
     if not versions:
-        return "v0.52"
+        return "v0.00"
         
     # Numerical sort to ensure v0.10 correctly supersedes v0.9
     versions.sort(key=lambda v: [int(x) for x in v.lstrip('v').split('.')])
@@ -310,7 +311,7 @@ def main() -> None:
             
         # STEP 99
         if bool(CONFIG["step_99.enabled"]):
-            log_step_context("step_99", "🔬    --- [ STEP 99: POST-RUN QUALITY ASSURANCE ] --- 🔬", CONFIG, run_dir)
+            log_step_context("step_99", "🔬    --- [ STEP 99: POST-RUN QUALITY Assurance ] --- 🔬", CONFIG, run_dir)
             run_step_99(CONFIG, run_dir)
             
         clean_temp_spill(CONFIG)

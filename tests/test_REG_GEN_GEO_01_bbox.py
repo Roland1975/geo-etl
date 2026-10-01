@@ -1,5 +1,5 @@
 # tests/test_REG_GEN_GEO_01_bbox.py
-# VERSION ID: TRG45
+# VERSION ID: 01
 import duckdb
 import pytest
 from core.logic_step_1 import Step1Processor

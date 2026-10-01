@@ -1,5 +1,5 @@
 # tests/conftest.py
-# VERSION ID: TCF47
+# VERSION ID: 01
 import os
 # [OPTIMIZATION] Disable PROJ network requests to prevent 20-second CDN timeouts during ST_Transform
 os.environ["PROJ_NETWORK"] = "OFF"

@@ -1,5 +1,5 @@
 # tests/utils_mock.py
-# VERSION ID: UMK52
+# VERSION ID: 01
 import duckdb
 from typing import Dict, Any, List, Optional
 

@@ -1,5 +1,9 @@
 # docs/v0.52/yaml/specs/04_ui.yaml
-# VERSION ID: SPC52
+# VERSION ID: 01
+document:
+  title: "User Interface & Visualization Rules (UI-X)"
+  description: "Règles dictant la génération des Workspaces QGIS, les optimisations de rendu graphique et l'assemblage du portail HTML."
+
 specifications:
   - id: "UI-QGIS-01"
     perimeters:

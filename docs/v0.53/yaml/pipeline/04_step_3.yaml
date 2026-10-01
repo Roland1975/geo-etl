@@ -1,5 +1,5 @@
 # docs/v0.52/yaml/pipeline/04_step_3.yaml
-# VERSION ID: PPL52
+# VERSION ID: 01
 steps:
   - id: "step_3"
     title: "Step 3: Spatial Feature Store (Node Schema)"

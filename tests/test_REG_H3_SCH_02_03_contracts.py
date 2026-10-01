@@ -1,5 +1,5 @@
 # tests/test_REG_H3_SCH_02_03_contracts.py
-# VERSION ID: TST53
+# VERSION ID: 01
 import pytest
 from pathlib import Path
 from core.engine import get_duckdb_connection

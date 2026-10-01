@@ -1,5 +1,5 @@
 # core/h3_optimizer.py
-# VERSION ID: H3O37
+# VERSION ID: 01
 import h3
 from typing import Set, List
 

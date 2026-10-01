@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: PQC51
+# VERSION ID: 01
 import duckdb
 import logging
 import yaml

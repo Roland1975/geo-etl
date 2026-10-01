@@ -1,5 +1,6 @@
 # tools/generate_docs.py
-# VERSION ID: DOC52
+# VERSION ID: 01
+
 import sys
 import argparse
 import logging
@@ -18,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 def generate_html_docs(run_dir: Path, version: str) -> None:
     """
-    [UI-PORTAL-X] Data-Driven Documentation Generator (Time Capsule Mode)
+    [UI-PORTAL-01] Data-Driven Documentation Generator (Time Capsule Mode)
     Fuses the Run's unified YAML data contracts with Jinja2 templates.
     """
     yaml_dir = run_dir / "yaml"
@@ -36,10 +37,11 @@ def generate_html_docs(run_dir: Path, version: str) -> None:
     env = Environment(loader=FileSystemLoader(str(tpl_dir)))
 
     # Target mappings: (YAML Input Path, Jinja2 Template, HTML Output)
+    # Output files are agnostic, the macro-version is only used to find the source YAMLs
     targets: List[Tuple[Path, str, str]] = [
-        (yaml_dir / "parquet_contracts.yaml", "parquet_contracts.html.j2", f"parquet_contracts_{version}.html"),
-        (yaml_dir / "pipeline.yaml", "pipeline.html.j2", f"pipeline_{version}.html"),
-        (yaml_dir / "specs.yaml", "specs.html.j2", f"specs_{version}.html")
+        (yaml_dir / "parquet_contracts.yaml", "parquet_contracts.html.j2", "parquet_contracts.html"),
+        (yaml_dir / "pipeline.yaml", "pipeline.html.j2", "pipeline.html"),
+        (yaml_dir / "specs.yaml", "specs.html.j2", "specs.html")
     ]
 
     success_count = 0
@@ -48,7 +50,7 @@ def generate_html_docs(run_dir: Path, version: str) -> None:
         out_path = html_dir / out_file
         
         if not yaml_path.exists():
-            logger.warning(f"⚠️️ YAML source {yaml_path.name} not found in capsule. Skipping.")
+            logger.warning(f"⚠️ YAML source {yaml_path.name} not found in capsule. Skipping.")
             continue
             
         try:
@@ -75,7 +77,7 @@ def generate_html_docs(run_dir: Path, version: str) -> None:
 def main() -> None:
     """Standalone CLI execution"""
     parser = argparse.ArgumentParser(description="GEO ETL - Docs Generator")
-    parser.add_argument("version", type=str, help="Target version (e.g., v0.52)")
+    parser.add_argument("version", type=str, help="Target macro-version directory (e.g., vX.XX)")
     parser.add_argument("--run-dir", type=str, required=True, help="Target Run Directory")
     args = parser.parse_args()
     

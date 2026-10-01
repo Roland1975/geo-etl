@@ -1,5 +1,6 @@
 # config/ui_labels.py
-# VERSION ID: UIL51
+# VERSION ID: 01
+
 from typing import Dict
 
 UI_SEMANTIC: Dict[str, str] = {

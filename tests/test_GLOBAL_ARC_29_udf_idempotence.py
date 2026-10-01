@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_29_udf_idempotence.py
-# VERSION ID: TGA29
+# VERSION ID: 01
 import duckdb
 import pytest
 from pathlib import Path

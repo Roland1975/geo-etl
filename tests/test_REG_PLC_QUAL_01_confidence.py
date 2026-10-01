@@ -1,5 +1,5 @@
 # tests/test_REG_PLC_QUAL_01_confidence.py
-# VERSION ID: TRP43
+# VERSION ID: 01
 import duckdb
 import pytest
 from core.logic_step_2 import Step2Processor

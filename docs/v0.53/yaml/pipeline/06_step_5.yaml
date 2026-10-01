@@ -1,5 +1,5 @@
 # docs/v0.52/yaml/pipeline/06_step_5.yaml
-# VERSION ID: PPL52
+# VERSION ID: 01
 steps:
   - id: "step_5"
     title: "Step 5: Analytical Consolidation & Metrics"

@@ -1,8 +1,7 @@
 # config/parquet_contracts.yaml
-# VERSION ID: PQC51
+# VERSION ID: 01
 document:
   title: "GeoParquet Data Contracts (Runtime SSOT)"
-  version: "v0.51"
   description: "[GLOBAL-ARC-30] Single Source of Truth for physical schemas, validated dynamically at runtime."
 
 contracts:

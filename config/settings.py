@@ -1,5 +1,6 @@
 # config/settings.py
-# VERSION ID: CFG47
+# VERSION ID: 01
+
 import os
 import configparser
 import ast
@@ -13,7 +14,7 @@ OVERTURE_SCHEMAS = [
     "buildings_building", "buildings_building_part",
     "divisions_division", "divisions_division_area", "divisions_division_boundary",
     "places_place", "transportation_connector", "transportation_segment",
-    "transit_stop", "transit_route"  # [v0.47] GTFS STIB Modularity Integration
+    "transit_stop", "transit_route"
 ]
 
 class StrictConfig(dict):

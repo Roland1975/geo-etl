@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_10_geometry.py
-# VERSION ID: TGA46
+# VERSION ID: 01
 import pytest
 import duckdb
 from typing import Type, Any, Dict, Generator

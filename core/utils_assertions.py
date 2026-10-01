@@ -1,5 +1,5 @@
 # core/utils_assertions.py
-# VERSION ID: UTL41
+# VERSION ID: 01
 import duckdb
 import logging
 

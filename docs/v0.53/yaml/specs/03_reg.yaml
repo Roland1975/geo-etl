@@ -1,5 +1,9 @@
 # docs/v0.52/yaml/specs/03_reg.yaml
-# VERSION ID: SPC52
+# VERSION ID: 01
+document:
+  title: "Business & Geoprocessing Rules (REG-X)"
+  description: "Règles métier, filtrages sémantiques, déduplications topologiques et contrats spatiaux définissant la transformation de la donnée."
+
 specifications:
   - id: "REG-DL-01"
     perimeters:

@@ -1,5 +1,5 @@
 # tests/test_REG_H3_SCH_01_master.py
-# VERSION ID: TRH45
+# VERSION ID: 01
 import duckdb
 import pytest
 from core.logic_step_1 import Step1Processor

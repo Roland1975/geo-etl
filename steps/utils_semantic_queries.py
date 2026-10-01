@@ -1,5 +1,5 @@
 # steps/utils_semantic_queries.py
-# VERSION ID: USQ42
+# VERSION ID: 01
 import re
 import logging
 import duckdb

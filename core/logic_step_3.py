@@ -1,5 +1,5 @@
 # core/logic_step_3.py
-# VERSION ID: LGC51
+# VERSION ID: 01
 import duckdb
 import time
 import logging

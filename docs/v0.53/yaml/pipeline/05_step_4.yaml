@@ -1,5 +1,5 @@
 # docs/v0.52/yaml/pipeline/05_step_4.yaml
-# VERSION ID: PPL52
+# VERSION ID: 01
 steps:
   - id: "step_4"
     title: "Step 4: Network-Centric Routing & Coverage Matrix"

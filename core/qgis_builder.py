@@ -1,5 +1,5 @@
 # core/qgis_builder.py
-# VERSION ID: QGB47
+# VERSION ID: 01
 import os
 import xml.etree.ElementTree as ET
 import hashlib

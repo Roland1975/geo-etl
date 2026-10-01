@@ -1,5 +1,5 @@
 # tests/test_UI_QGIS_06_ogr_filter.py
-# VERSION ID: TST37
+# VERSION ID: 01
 import pytest
 import xml.etree.ElementTree as ET
 import h3

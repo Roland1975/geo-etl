@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_25_config.py
-# VERSION ID: TGA51
+# VERSION ID: 01
 import pytest
 from pathlib import Path
 from unittest.mock import patch, MagicMock

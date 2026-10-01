@@ -1,5 +1,5 @@
 # tests/test_REG_VAL_03_smoothing.py
-# VERSION ID: TST51
+# VERSION ID: 01
 import duckdb
 import pytest
 from unittest.mock import patch, MagicMock

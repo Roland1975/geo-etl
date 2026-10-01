@@ -1,5 +1,5 @@
 # tests/test_UI_QGIS_04_ux_anticrash.py
-# VERSION ID: TUQ41
+# VERSION ID: 01
 import duckdb
 import pytest
 import xml.etree.ElementTree as ET

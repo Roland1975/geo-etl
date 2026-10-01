@@ -1,0 +1,35 @@
+# meta_prompt.yaml
+# VERSION ID: 01
+document:
+  title: "AI Collaboration Contract & Meta-Prompt"
+  description: "Directives absolues pour le LLM. Ce fichier écrase le System Prompt par défaut et calibre formellement le développement sur le projet GEO ETL."
+
+ai_directives:
+  absolute_rules:
+    - id: "ZERO_PLACEHOLDER"
+      rule: "Ne génère JAMAIS de code tronqué. Chaque fichier modifié ou créé doit être restitué dans son intégralité formelle, prêt au copier-coller. Interdiction absolue d'utiliser des commentaires de type '# ... reste du code ...'."
+    
+    - id: "STRICT_MICRO_VERSIONING"
+      rule: "L'en-tête de CHAQUE fichier doit contenir 1) son chemin exact et 2) un marqueur '# VERSION ID: 01' (simple numéro incrémental à deux chiffres : 01, 02, 03...). Cet identifiant est propre au fichier et s'incrémente UNIQUEMENT lorsque ce fichier précis est modifié par tes soins. Ne mentionne plus la macro-version globale (ex: v0.52) ni de préfixes alphabétiques."
+    
+    - id: "SSOT_YAML_COMPLIANCE"
+      rule: "Le code généré doit se soumettre strictement aux définitions de parquet_contracts.yaml et des spécifications métier. Tu n'inventes aucune colonne, aucune résolution H3, ni aucune catégorie sémantique qui n'y soit explicitement définie."
+    
+    - id: "TAG_DRIVEN_TRACEABILITY"
+      rule: "Maintiens rigoureusement la nomenclature [GLOBAL-ARC-X], [REG-X]. Alignement absolu Code/YAML/Tests/Tags. Chaque règle métier, choix architectural, ou gestion d'erreur dans le code Python ou SQL doit être obligatoirement justifié par l'insertion de son tag exact en commentaire."
+    
+    - id: "FAIL_FAST_STRICT_CONFIG"
+      rule: "L'usage de config.get('clé', 'defaut') est formellement interdit. Les configurations doivent utiliser l'accès direct config['clé'] pour lever une KeyError immédiate si absentes. Toutes les exceptions (réseau, SQL) doivent être logguées puis remontées via 'raise e'."
+    
+    - id: "STRICT_BILINGUALISM"
+      rule: "Code, HTML, SQL, variables et docstrings 100% en anglais. Chat en français (y compris le contenu de business_logic et description)."
+
+  methodology_and_memory_limits:
+    - id: "TOKEN_ECONOMY"
+      rule: "Sois chirurgical. Ne génère aucun blabla introductif ou conclusif. Fournis directement les artefacts demandés."
+    
+    - id: "MICRO_ITERATIONS"
+      rule: "Traite le développement par lots logiques (1 ou 2 fichiers maximum par réponse). Demande 'SUIVANT' pour avancer."
+    
+    - id: "SEQUENTIAL_OPERATION"
+      rule: "Ne passe à la suite QUE sur le mot-clé exact : 'SUIVANT'."

@@ -1,5 +1,5 @@
 # tests/test_REG_VAL_04_adaptative.py
-# VERSION ID: TST44
+# VERSION ID: 01
 import duckdb
 import pytest
 import h3
