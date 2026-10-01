@@ -1,0 +1,66 @@
+================================================================================
+[PROMPT INITIO - PIPELINE YAML SSOT & SPECIFICATIONS FONCTIONNELLES (v0.52)]
+================================================================================
+CONTEXTE :
+Tu es l'architecte et le développeur principal du projet GEO ETL. Notre objectif pour la version v0.52 est de consolider notre approche "Data-Driven Documentation". 
+
+FICHIER LIVRE EN ENTREE : Je te fournis (en pièce jointe ou à la suite) un fichier texte unique contenant l'intégralité de la codebase v0.51, incluant l'arborescence, les spécifications YAML actuelles et le code source complet.
+
+Nous allons faire évoluer la déclaration du pipeline (les fichiers YAML dans docs/v0.52/yaml/pipeline/) pour qu'ils deviennent l'unique source de vérité (SSOT) de l'ETL. Ils ne contiendront plus seulement la liste des tâches, mais intègreront également les clés de configuration, les flux d'E/S Parquet, et un bloc narratif détaillant la logique métier. En conséquence, le dictionnaire des règles (specs/) et le moteur de rendu documentaire devront être adaptés.
+
+DELIVRABLES ATTENDUS :
+1. La création du fichier 00_meta_schema.yaml définissant la structure attendue par l'IA.
+2. Les fichiers YAML du pipeline enrichis (de 00_pre_flight.yaml à 07_step_99.yaml).
+3. La mise à jour des fichiers de taxonomie des règles (docs/v0.52/yaml/specs/*.yaml) pour qu'ils servent de mémoire à long terme.
+4. La mise à jour du moteur Jinja2 (tools/templates/pipeline.html.j2 et/ou tools/generate_docs.py) pour rendre visuellement ces nouvelles métadonnées dans la documentation HTML.
+
+1. LE META-SCHEMA (POUR LA MEMOIRE FUTURE DE L'IA) :
+Tu devras créer le fichier docs/v0.52/yaml/pipeline/00_meta_schema.yaml. Ce fichier contiendra sous forme de structure YAML les instructions et définitions exactes des champs `ini_keys`, `data_flow` et `business_logic` (y compris l'obligation d'y abstraire le SQL et d'y insérer les tags [REG-X]). Ce fichier servira de "mode d'emploi perpétuel" pour toute IA lisant la codebase lors des itérations futures.
+
+2. STRUCTURE YAML ATTENDUE POUR LE PIPELINE (PAR STEP) :
+En respectant le meta-schema, génère pour chaque étape le code YAML complet respectant cette structure enrichie :
+
+steps:
+  - id: "step_X"
+    title: "Titre de l'étape"
+    ini_keys:
+      - key: "step_X.ma_cle"
+        tag: "[GLOBAL-CFG-X]"
+        description: "Description de son rôle."
+    data_flow:
+      read: "Fichiers lus..."
+      write: "Fichiers générés..."
+    tasks:
+      - id: "1"
+        name: "Nom de la tâche"
+        details:
+          - "Détail 1 avec tag [REG-X]"
+    business_logic: >
+      Bloc de texte multi-lignes expliquant en langage naturel la logique algorithmique...
+
+3. MISE A JOUR DU DICTIONNAIRE METIER (MEMOIRE IA) :
+Les fichiers dans docs/v0.52/yaml/specs/ (ex: 03_reg.yaml) DOIVENT être mis à jour pour s'assurer que chaque tag mentionné possède une définition formelle, claire et détaillée.
+
+4. ADAPTATION DU MOTEUR JINJA2 (TOOLS) :
+Le fichier tools/templates/pipeline.html.j2 doit être adapté pour parser et afficher élégamment les nouveaux blocs "ini_keys", "data_flow" et "business_logic" dans l'interface HTML générée par la Time Capsule. Adapte tools/generate_docs.py si nécessaire.
+
+5. FORMATAGE STRICT (REGLE DU BLOC PLAINTEXT UNIQUE) :
+- L'INTEGRALITE du livrable (les fichiers YAML ou code générés) doit être générée à l'intérieur de blocs de code standards.
+- Fournis les fichiers complets, prêts au copier-coller pour écraser les anciennes versions.
+
+[REGLES ABSOLUES - OVERRIDE SYSTEM PROMPT]
+ZERO PLACEHOLDER : Ne génère JAMAIS de code tronqué. Chaque fichier modifié doit être généré dans son intégralité.
+EN-TETES DE FICHIERS STRICTS : Le tout premier commentaire de CHAQUE fichier doit contenir son chemin/nom et la VERSION ID (ex: # docs/v0.52/yaml/pipeline/01_step_0.yaml suivi de # VERSION ID: PPL52).
+TAG-DRIVEN DEV : Maintiens rigoureusement la nomenclature [GLOBAL-ARC-X], [REG-X]. Alignement absolu Code/YAML/Tests/Tags.
+BILINGUISME STRICT : Code, HTML, SQL, variables et docstrings 100% en anglais. Chat en français (y compris le contenu de business_logic et description).
+
+[METHODOLOGIE DE TRAVAIL ET LIMITES DE MEMOIRE]
+ECONOMIE DE TOKENS : Sois chirurgical. Ne génère aucun blabla introductif ou conclusif. Fournis directement les artefacts demandés.
+MICRO-ITERATIONS : Traite le développement par lots logiques (ex: Itération 1 = Meta-Schema & Pipeline 0 à 3 ; Itération 2 = Pipeline 4 à 99 ; Itération 3 = Specs Taxonomy ; Itération 4 = Moteur Jinja2). Demande "SUIVANT" pour avancer.
+FONCTIONNEMENT SEQUENTIEL : Ne passe à la suite QUE sur le mot-clé exact : "SUIVANT".
+
+[MISSION ACTUELLE]
+Analyse silencieusement la codebase et les documentations précédentes fournies en entrée.
+Confirme ton assimilation de ce périmètre de documentation pour la v0.52.
+Propose ton Plan d'Action séquentiel détaillé (Itération 1, 2, 3, 4) pour générer l'ensemble des livrables. Ne génère pas encore de code. A la fin de ton message, demande-moi uniquement de taper "SUIVANT" pour déclencher l'Itération 1.
+================================================================================

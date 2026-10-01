@@ -1,0 +1,45 @@
+# docs/v0.52/yaml/pipeline/04_step_3.yaml
+# VERSION ID: PPL52
+steps:
+  - id: "step_3"
+    title: "Step 3: Spatial Feature Store (Node Schema)"
+    ini_keys:
+      - key: "step_3.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape 3."
+      - key: "step_3.target_resolutions"
+        tag: "[REG-H3-SCH-02]"
+        description: "Découple la génération du Feature Store en listant explicitement les résolutions H3 de sortie (ex: [9, 10])."
+    data_flow:
+      read: "Filtered GeoParquets from Step 2 (from current run or local fallback)."
+      write: "Horizontalized feature_store_resX_toi.parquet files, written in data/runs/ISO_XXXXXX/step_3/."
+    tasks:
+      - id: "1"
+        name: "Resolution Decoupling & Exhaustive Hydration"
+        details:
+          - "Read target_resolutions from INI to strictly decouple Feature Store generation (e.g., Res 9, 10) from Master Table seeding outputs."
+          - "Execute dynamic EQUI-JOIN across ALL activated Step 2 schemas mapping all 17 available geometries to prevent data leaks."
+          - "Unnest H3 resolution arrays from Step 2 filtered outputs to horizontalize spatial relationships."
+      - id: "2"
+        name: "Anti-Explosion Deduplication & Siblings Unpacking"
+        details:
+          - "Enforce list(DISTINCT id) aggregation during array construction to eliminate statistical double-counting of large geometries crossing multiple hexes [GLOBAL-ARC-23]."
+          - "Unpack and inject siblings_ids into the primary point arrays to fully restore the volumetry of entities compressed during Step 2 clustering [REG-FLT-DEDUP-01]."
+      - id: "3"
+        name: "QGIS Set Cover Generation [UI-QGIS-10]"
+        details:
+          - "Generate virtual layer workspaces to visually audit the horizontalized Feature Store mapping without relying on fragmented physical geometries."
+      - id: "4"
+        name: "Data Contract (Node Schema)"
+        details:
+          - "Cardinality: 1-1 per Spatial Cell."
+          - "GeoParquet Contract [REG-H3-SCH-02]: Strictly validated at runtime against config/parquet_contracts.yaml SSOT [GLOBAL-ARC-30]."
+    business_logic: >
+      Le Step 3 pivote l'architecture en passant d'une vue orientée "entité" vers une vue orientée "cellule spatiale" (Node Schema) [REG-H3-SCH-02]. 
+      Contrairement aux itérations précédentes effectuant du clipping géométrique lourd, le moteur génère ici un Feature Store en horizontalisant 
+      les relations via des jointures strictes (EQUI-JOIN) sur l'index H3 désiré (target_resolutions) [GLOBAL-ARC-12]. 
+      Pour prévenir l'explosion statistique des grandes entités (ex: routes ou lacs) traversant plusieurs cellules, l'agrégation 
+      force un list(DISTINCT id) natif [GLOBAL-ARC-23]. De plus, les éléments compressés lors de la déduplication ponctuelle du Step 2 
+      (stockés dans siblings_ids) sont déballés (unpacking) et réinjectés dans les vecteurs finaux pour rétablir une volumétrie sémantique 
+      et analytique parfaite [REG-FLT-DEDUP-01]. L'intégrité de la sortie est strictement validée contre le schéma SSOT [GLOBAL-ARC-30] 
+      avant de déléguer l'audit visuel par échantillonnage à QGIS [UI-QGIS-10].

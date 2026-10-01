@@ -1,0 +1,48 @@
+# docs/v0.52/yaml/pipeline/01_step_0.yaml
+# VERSION ID: PPL52
+steps:
+  - id: "step_0"
+    title: "Step 0: Raw Network & Transit Extraction"
+    ini_keys:
+      - key: "step_0.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape 0."
+      - key: "step_0.overture_enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Autorise la communication avec les serveurs d'Overture Maps."
+      - key: "step_0.gtfs_stib_enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Autorise l'ingestion asynchrone des archives statiques GTFS de la STIB."
+      - key: "global.toi"
+        tag: "[GLOBAL-DEF-TOI]"
+        description: "Tableau de coordonnées (Bounding Box WGS84) délimitant le territoire d'extraction."
+      - key: "step_0.[schema_name]"
+        tag: "[REG-DL-01]"
+        description: "Bascule granulaire activant ou ignorant le téléchargement d'une thématique spécifique (ex: base_water)."
+    data_flow:
+      read: "Overture Maps Cloud API and local archive (data/in/gtfs/stib/be-stib-gtfs.zip)."
+      write: "Native raw GeoParquets stored in data/runs/ISO_XXXXXX/step_0/ (OGC:CRS84 System)."
+    tasks:
+      - id: "1"
+        name: "Evaluate Activation & Scope"
+        details:
+          - "Verify step_0.enabled boolean flag alongside overture_enabled and gtfs_stib_enabled."
+          - "Extract the global.toi coordinate array [min_lon, min_lat, max_lon, max_lat] acting as the geographical boundary [GLOBAL-DEF-TOI]."
+      - id: "2"
+        name: "Remote Subprocess & Local GTFS Execution"
+        details:
+          - "Loop through activated Overture Maps schemas [REG-DL-01] to natively inject bounding boxes into the CLI."
+          - "Read local GTFS STIB archive natively via DuckDB mapping Stops to Points and Shapes to Linestrings."
+      - id: "3"
+        name: "Data Contract (Extraction Schema)"
+        details:
+          - "Input CRS: N/A (Cloud/ZIP)."
+          - "Output CRS: OGC:CRS84 (Strict WGS84)."
+          - "GeoParquet Format: Native nested schema validated via YAML SSOT [GLOBAL-ARC-30]. Metadata encapsulated inside misc struct."
+    business_logic: >
+      Cette étape gère l'acquisition brute des données selon le périmètre spatial strict défini par la Bounding Box [GLOBAL-DEF-TOI]. 
+      Le téléchargement des données Overture est orchestré via un subprocess appelant la CLI officielle, appliquant le filtre spatial directement à la source. 
+      En parallèle, le module GTFS modélise les données de transit : les arrêts physiques (Stops) sont traduits en points géométriques, 
+      tandis que les trajets du réseau (Shapes) sont reconstruits vectoriellement en Linestrings continus [GLOBAL-ARC-12]. 
+      Afin d'unifier ces deux mondes, toute métadonnée tierce (comme l'opérateur ou le type de route GTFS) 
+      est contrainte et encapsulée dynamiquement dans une structure JSON nommée "misc", forgeant ainsi un contrat géospatial de niveau 0 strictement unifié.

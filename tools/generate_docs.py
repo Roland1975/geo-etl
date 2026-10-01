@@ -1,5 +1,5 @@
 # tools/generate_docs.py
-# VERSION ID: DOC42
+# VERSION ID: DOC52
 import sys
 import argparse
 import logging
@@ -48,7 +48,7 @@ def generate_html_docs(run_dir: Path, version: str) -> None:
         out_path = html_dir / out_file
         
         if not yaml_path.exists():
-            logger.warning(f"⚠️ YAML source {yaml_path.name} not found in capsule. Skipping.")
+            logger.warning(f"⚠️️ YAML source {yaml_path.name} not found in capsule. Skipping.")
             continue
             
         try:
@@ -75,7 +75,7 @@ def generate_html_docs(run_dir: Path, version: str) -> None:
 def main() -> None:
     """Standalone CLI execution"""
     parser = argparse.ArgumentParser(description="GEO ETL - Docs Generator")
-    parser.add_argument("version", type=str, help="Target version (e.g., v0.42)")
+    parser.add_argument("version", type=str, help="Target version (e.g., v0.52)")
     parser.add_argument("--run-dir", type=str, required=True, help="Target Run Directory")
     args = parser.parse_args()
     

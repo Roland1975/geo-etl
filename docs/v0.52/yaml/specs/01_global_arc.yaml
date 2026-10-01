@@ -1,0 +1,217 @@
+# docs/v0.52/yaml/specs/01_global_arc.yaml
+# VERSION ID: SPC52
+specifications:
+  - id: "GLOBAL-ARC-1"
+    perimeters:
+      - "GLOBAL"
+    title: "Dual-Engine Architecture"
+    description: "Bascule dynamique entre le mode d'exécution en mémoire (optimisé pour la vitesse) et le mode disque (spill-to-disk permettant une mise à l'échelle Out-of-Core)."
+    implementation: "get_duckdb_connection()"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-2"
+    perimeters:
+      - "GLOBAL"
+    title: "Clean Architecture"
+    description: "Séparation stricte des responsabilités. Les flux I/O résident dans steps/, tandis que la logique SQL, les générateurs d'UI et les optimiseurs mathématiques sont isolés dans core/ et config/."
+    implementation: "StepXProcessor, QGISWorkspaceGenerator, QGISBuilder, H3Optimizer"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-4"
+    perimeters:
+      - "GLOBAL"
+    title: "Logging & Traceability"
+    description: "Formatage console couleur personnalisé. Le système fige la configuration (settings.ini/py) au moment de l'exécution via une capsule temporelle (Time Capsule) garantissant une reproductibilité totale."
+    implementation: "freeze_run_artifacts()"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-10"
+    perimeters:
+      - "STEP 1"
+      - "STEP 2"
+      - "STEP 3"
+      - "STEP 4"
+    title: "Geometric Data Contract"
+    description: "Impose le système de projection Lambert 2008 (EPSG:3812), bannit l'EPSG:4326 au profit de l'OGC:CRS84 et force des types géométriques MULTI* stricts en ignorant les dimensions 3D (Z/M)."
+    implementation: "enforce_strict_multipart_geometry()"
+    test_binding: "test_GLOBAL_ARC_10_geometry.py"
+
+  - id: "GLOBAL-ARC-11"
+    perimeters:
+      - "STEP 1"
+      - "STEP 2"
+      - "STEP 4"
+    title: "Multithread Isolation"
+    description: "Les threads concurrents doivent instancier des connexions DuckDB strictement isolées via la Factory pour prévenir toute collision de catalogue ou d'entrées/sorties."
+    implementation: "get_duckdb_connection(context_id)"
+    test_binding: "test_GLOBAL_ARC_11_isolation.py"
+
+  - id: "GLOBAL-ARC-12"
+    perimeters:
+      - "GLOBAL"
+    title: "Dynamic Feature Processing"
+    description: "Moteur Python piloté par la donnée (Data-Driven). Supprime les méthodes codées en dur par thématique, supportant dynamiquement tous les schémas géospatiaux déclarés via OVERTURE_SCHEMAS."
+    implementation: "process_feature()"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-13"
+    perimeters:
+      - "STEP 3"
+      - "STEP 4"
+      - "STEP 5"
+    title: "Dynamic Spatial Hydration"
+    description: "Utilise l'introspection Python (DESCRIBE SELECT) avant l'exécution pour injecter dynamiquement le casting ST_GeomFromWKB() uniquement lorsque des types binaires (BLOB) sont détectés."
+    implementation: "DESCRIBE SELECT"
+    test_binding: "test_GLOBAL_ARC_14_empty_states.py"
+
+  - id: "GLOBAL-ARC-14"
+    perimeters:
+      - "STEP 3"
+      - "STEP 4"
+      - "STEP 5"
+    title: "Empty State Resilience"
+    description: "Garantit la continuité de la pipeline face à des couches vides en court-circuitant l'exécution lourde et en générant un GeoParquet de zéro ligne respectant strictement le schéma contractuel."
+    implementation: "CREATE TABLE ... AS"
+    test_binding: "test_GLOBAL_ARC_14_empty_states.py"
+
+  - id: "GLOBAL-ARC-15"
+    perimeters:
+      - "STEP 2"
+      - "QA 99"
+    title: "Safe Semantic Introspection"
+    description: "Sonde les clés de la structure dynamique 'misc' via un bloc try...except interceptant les BinderException, injectant un contournement (WHERE 1=0) pour éviter les plantages sur les schémas altérés."
+    implementation: "try...except BinderException"
+    test_binding: "test_REG_FLT_SEM_01_semantic.py"
+
+  - id: "GLOBAL-ARC-16"
+    perimeters:
+      - "STEP 4"
+    title: "UDF Optimizer Leak Prevention"
+    description: "Les UDFs liées aux requêtes réseau Valhalla doivent impérativement être enregistrées avec side_effects=True pour empêcher l'optimiseur DuckDB de les évaluer plusieurs fois inutilement."
+    implementation: "side_effects=True"
+    test_binding: "test_REG_VAL_02_reprojection.py"
+
+  - id: "GLOBAL-ARC-17"
+    perimeters:
+      - "GLOBAL"
+    title: "Tag-Driven Testing"
+    description: "Tous les tests unitaires doivent préfixer leurs messages d'erreur avec l'identifiant exact de la règle (ex: [REG-X]). Les tests sont ainsi mappés de manière bijective aux contrats."
+    implementation: "assert X == Y, \"[REG-...] ...\""
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-18"
+    perimeters:
+      - "STEP 1"
+      - "STEP 4"
+    title: "Memory Tracking"
+    description: "Capture l'empreinte mémoire maximale en temps réel (Peak RAM) lors des phases de traitement intensives via psutil pour diagnostiquer proactivement les exceptions Out-Of-Memory."
+    implementation: "psutil.Process()"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-19"
+    perimeters:
+      - "STEP 4"
+    title: "Progress Tracking"
+    description: "Implémente un incrémenteur thread-safe via threading.Lock directement couplé aux itérations de l'UDF SQL pour fournir une journalisation d'avancement robuste."
+    implementation: "self.lock"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-20"
+    perimeters:
+      - "STEP 4"
+    title: "Vectorized Data Integration"
+    description: "Les fonctions UDF à forte volumétrie traitent les données par blocs en utilisant des vecteurs natifs PyArrow (type='arrow') afin d'éviter la saturation du Garbage Collector."
+    implementation: "type=\"arrow\""
+    test_binding: "test_REG_VAL_02_reprojection.py"
+
+  - id: "GLOBAL-ARC-21"
+    perimeters:
+      - "STEP 4"
+    title: "HTTP Batch Pooling"
+    description: "Les opérations réseau réutilisent une session HTTP persistante (requests.Session) et distribuent les appels de façon asynchrone via un ThreadPoolExecutor."
+    implementation: "requests.Session()"
+    test_binding: "test_REG_VAL_03_smoothing.py"
+
+  - id: "GLOBAL-ARC-22"
+    perimeters:
+      - "STEP 1"
+      - "STEP 3"
+    title: "Geometric Degradation Resilience"
+    description: "Les intersections géométriques provoquant une dégradation mathématique (ex: un polygone devenant une ligne) sont strictement filtrées pour maintenir la dimension topologique attendue."
+    implementation: "ST_GeometryType() IN (...)"
+    test_binding: "test_GLOBAL_ARC_22_degradation.py"
+
+  - id: "GLOBAL-ARC-23"
+    perimeters:
+      - "STEP 1"
+      - "STEP 3"
+      - "STEP 5"
+    title: "Anti-OOM Resource Confinement"
+    description: "Applique PRAGMA threads=1 au niveau des connexions DuckDB pour interdire l'explosion des threads internes. Le parallélisme est exclusivement régi par Python."
+    implementation: "PRAGMA threads=1"
+    test_binding: "test_GLOBAL_ARC_23_anti_oom.py"
+
+  - id: "GLOBAL-ARC-24"
+    perimeters:
+      - "GLOBAL"
+    title: "Static Type Analysis Tollgate (Mypy)"
+    description: "Impose une vérification statique des types Python via Mypy (Tollgate CI/CD) avant exécution et allocation mémoire, obligeant notamment l'utilisation de pathlib.Path."
+    implementation: "make test"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-25"
+    perimeters:
+      - "CONFIG"
+    title: "Strict Configuration Enforcement"
+    description: "Interdit l'accès permissif aux variables (pas de fallback par défaut dans le code). Lève immédiatement une KeyError (Fail-Fast) si des clés manquent dans le dictionnaire StrictConfig."
+    implementation: "StrictConfig"
+    test_binding: "test_GLOBAL_ARC_25_config.py"
+
+  - id: "GLOBAL-ARC-26"
+    perimeters:
+      - "GLOBAL"
+    title: "Strict File Headers"
+    description: "Chaque fichier doit inclure un bloc d'en-tête standard: chemin relatif complet et identifiant de version à 5 caractères."
+    implementation: "File Header Protocol"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-27"
+    perimeters:
+      - "GLOBAL"
+    title: "Anti-Swallowed Exceptions (Fail-Fast)"
+    description: "Les blocs try...except doivent journaliser puis lever immédiatement l'exception (raise e) pour déclencher l'arrêt de l'orchestrateur plutôt que de poursuivre sur un état corrompu."
+    implementation: "logger.error(); raise e"
+    test_binding: "test_GLOBAL_ARC_27_fail_fast.py"
+
+  - id: "GLOBAL-ARC-28"
+    perimeters:
+      - "TESTS"
+      - "QA 99"
+    title: "SSOT-Driven Mocks (Anti-Blind Mocks)"
+    description: "Les tables temporaires des tests unitaires DOIVENT être générées via ContractMockBuilder pour hériter du schéma défini dans le YAML SSOT. Le SQL en dur est formellement interdit."
+    implementation: "ContractMockBuilder.create_table()"
+    test_binding: "tests/utils_mock.py"
+
+  - id: "GLOBAL-ARC-29"
+    perimeters:
+      - "UI QGIS"
+    title: "UDF Idempotence & Connection Resilience"
+    description: "L'enregistrement multiple d'une UDF native dans DuckDB lève une NotImplementedException. Les générateurs capturent cette erreur silencieusement pour garantir l'idempotence."
+    implementation: "try...except NotImplementedException"
+    test_binding: "test_GLOBAL_ARC_29_udf_idempotence.py"
+
+  - id: "GLOBAL-ARC-30"
+    perimeters:
+      - "GLOBAL"
+    title: "Contract-Driven Runtime"
+    description: "Désigne config/parquet_contracts.yaml comme l'Unique Source de Vérité (SSOT) au runtime. Interdit strictement le codage en dur des schémas de base de données dans les classes Python."
+    implementation: "ParquetContractValidator._load_yaml()"
+    test_binding: "test_REG_H3_SCH_01_parquet_contracts.py"
+
+  - id: "GLOBAL-ARC-31"
+    perimeters:
+      - "GLOBAL"
+    title: "Code Deduplication & Token Optimization"
+    description: "L'orchestration des pools de threads et les assertions géométriques doivent strictement utiliser les utilitaires partagés (utils_execution.py) pour réduire l'empreinte logicielle."
+    implementation: "execute_concurrent_batch(), trigger_qgis_generation()"
+    test_binding: "test_GLOBAL_ARC_11_isolation.py"

@@ -1,0 +1,6 @@
+# docs/v0.52/yaml/specs/00_document.yaml
+# VERSION ID: SPC52
+document:
+  title: "GEO ETL - Tag-Driven Matrix"
+  version: "v0.52"
+  description: "Contrats de données, règles architecturales et mappages stricts des tests. Ce dictionnaire sert de Single Source of Truth (SSOT) et de mémoire perpétuelle pour l'IA."

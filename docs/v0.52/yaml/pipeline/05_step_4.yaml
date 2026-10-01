@@ -1,0 +1,58 @@
+# docs/v0.52/yaml/pipeline/05_step_4.yaml
+# VERSION ID: PPL52
+steps:
+  - id: "step_4"
+    title: "Step 4: Network-Centric Routing & Coverage Matrix"
+    ini_keys:
+      - key: "step_4.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape 4."
+      - key: "step_4.valhalla_api_url"
+        tag: "[REG-VAL-02]"
+        description: "Point de terminaison (URI) du moteur de routage Docker Valhalla local."
+      - key: "step_4.valhalla_timeout_sec"
+        tag: "[GLOBAL-ARC-27]"
+        description: "Délai maximum de réponse autorisé par l'API avant de déclencher un Fail-Fast."
+      - key: "step_4.habitable_roads_classes"
+        tag: "[REG-VAL-04]"
+        description: "Liste des classes du réseau routier autorisées comme points de départ pour le Asymmetric Seeding."
+      - key: "step_4.routing_profiles"
+        tag: "[REG-VAL-05]"
+        description: "Matrice de profils définissant le mode de transport, l'isochrone (en minutes), les modificateurs de vitesse et les résolutions d'origine/cible."
+      - key: "step_4.isochrone_smoothing_profiles"
+        tag: "[REG-VAL-03]"
+        description: "Dictionnaire pilotant dynamiquement la généralisation et le lissage géométrique (denoise/generalize) des isochrones Valhalla."
+    data_flow:
+      read: "Transportation or transit network GeoParquets (transportation_segment, transit_route) from Step 2."
+      write: "isochrones_X_Ym_toi.parquet files containing the Flattened Macro/Micro Schema, written in data/runs/ISO_XXXXXX/step_4/."
+    tasks:
+      - id: "1"
+        name: "Asymmetric Seeding & Parametric Routing [REG-VAL-04]"
+        details:
+          - "Strictly utilize linear networks (transportation_segment, transit_route) as points of origin for multimodal routing."
+          - "Introspect source tables dynamically to determine the existence of the requested origin_res."
+          - "Fast Tabular Mode: If resolution exists, unnest pre-computed H3 arrays and calculate direct mathematical centroids."
+          - "Dynamic Geometric Mode: If resolution is missing, fallback to ST_Segmentize_UDF densification and WGS84 point extraction."
+          - "Loop over explicit routing_profiles tuples combining mode, time contour, and target resolution dynamically [REG-VAL-05]."
+      - id: "2"
+        name: "Broad & Narrow Phase Overlap [REG-H3-OVL-01]"
+        details:
+          - "Execute Flattened Macro/Micro Polyfill directly utilizing native H3 UDFs to emit arrays for immediate UNNEST flattening."
+      - id: "3"
+        name: "QGIS Coverage Audit Generation [UI-QGIS-11]"
+        details:
+          - "Enforce deterministic sampling using USING SAMPLE 50 ROWS (rand_seed:=42) to safely visualize matrix arrays without UI freezing."
+      - id: "4"
+        name: "Data Contract (Coverage Schema)"
+        details:
+          - "Cardinality: 1-N (One row per dynamic origin_h3)."
+          - "GeoParquet Contract [REG-H3-SCH-03]: Strictly validated at runtime against config/parquet_contracts.yaml SSOT [GLOBAL-ARC-30]."
+    business_logic: >
+      Cette étape orchestre la modélisation de l'accessibilité multimodale. Elle introduit le "Asymmetric Seeding" [REG-VAL-04] : 
+      les origines des isochrones ne reposent plus sur des bâtiments statiques, mais s'ancrent exclusivement sur les nœuds du 
+      réseau de transport filtré par "habitable_roads_classes". Le moteur introspecte dynamiquement la donnée pour choisir entre 
+      un routage accéléré (Fast Tabular Mode) fondé sur les centroïdes mathématiques H3 de l'infrastructure existante, ou une densification 
+      géométrique forcée si la résolution d'origine manque au contrat. Les requêtes sont expédiées massivement à l'API Valhalla via 
+      des UDF vectorisées PyArrow [GLOBAL-ARC-20] en respectant les "routing_profiles" paramétriques (mode, isochrone, modificateurs de vitesse) [REG-VAL-05] 
+      et les lissages [REG-VAL-03]. À la réception, les polygones WGS84 sont reprojetés en Lambert 2008 [REG-VAL-02], puis aplatis (Flattened) instantanément 
+      via une stratégie de Polyfill native (orientée Macro ou Micro) éliminant l'ancienne complexité des matrices imbriquées [REG-H3-OVL-01].

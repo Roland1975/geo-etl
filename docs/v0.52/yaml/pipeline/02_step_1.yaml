@@ -1,0 +1,60 @@
+# docs/v0.52/yaml/pipeline/02_step_1.yaml
+# VERSION ID: PPL52
+steps:
+  - id: "step_1"
+    title: "Step 1: Spatial Anchoring & Master Densification"
+    ini_keys:
+      - key: "step_1.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape 1."
+      - key: "step_1.load_step_0_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Contrôle si le moteur consomme les données extraites lors de cette session ou pioche dans le dossier de secours."
+      - key: "step_1.h3_resolutions"
+        tag: "[REG-H3-RES-01]"
+        description: "Tableau des résolutions d'indexation spatiale H3 à générer (ex: [8, 9, 10])."
+      - key: "step_1.segmentize_step_m"
+        tag: "[REG-H3-POLY-02]"
+        description: "Pas métrique forçant l'ajout de sommets intermédiaires (densification) sur les segments routiers."
+    data_flow:
+      read: "WGS84 Parquets (from current run or data/in/step_0_stable/)."
+      write: "Reprojected Parquets (EPSG:3812) containing native H3 indexing, written in data/runs/ISO_XXXXXX/step_1/."
+    tasks:
+      - id: "1"
+        name: "Launch Concurrent Architecture"
+        details:
+          - "Resolve routing inputs directing logic either towards Step 0 outputs or fallback offline directories [REG-GEN-SRC-01]."
+          - "Dispatch execution via centralized Thread Pool utility to strictly confine RAM footprints and enforce Exception Bubbling [GLOBAL-ARC-31]."
+      - id: "2"
+        name: "Execute Geometric Pruning & Reprojection"
+        details:
+          - "Filter out-of-bounds rows comparing root bbox columns directly to the TOI [REG-GEN-GEO-01]."
+          - "Perform physical ST_Intersection strictly BEFORE H3 indexation."
+          - "Purge 1D edge artifacts post-intersection by asserting strict topological dimension bounds [GLOBAL-ARC-22]."
+          - "Transform vectors natively via ST_Transform to EPSG:3812 safely."
+      - id: "3"
+        name: "H3 Polyfill & Stringification"
+        details:
+          - "Consolidate varying JSON attributes into the flat misc struct."
+          - "Densify linear geometries segmenting nodes every segmentize_step_m [REG-H3-POLY-02]."
+          - "Compute h3_resX arrays utilizing mapped hierarchical bounds [REG-H3-RES-01], duplicating them into h3_resX_str [UI-QGIS-06]."
+      - id: "4"
+        name: "Parametric QGIS Generation (Set Cover)"
+        details:
+          - "Spawn temporary h3_grid_resX.parquet with VARCHAR indices to prevent QGIS BIGINT overflows [UI-QGIS-05]."
+          - "Calculate Greedy Set Cover mathematically to eliminate redundant files in the QGIS tree [UI-QGIS-08]."
+          - "Assemble 3-Axis Audit trees (Spatial, Schema, Semantic) utilizing safe orchestration hooks [UI-QGIS-12]."
+      - id: "5"
+        name: "Data Contract (Master Schema)"
+        details:
+          - "Input CRS: OGC:CRS84 (WGS84)."
+          - "Output CRS: EPSG:3812 (Lambert 2008)."
+          - "Cardinality: 1-1 (Master data layout strictly validated via SSOT [GLOBAL-ARC-30])."
+    business_logic: >
+      Le Step 1 opère comme l'ancre géospatiale du pipeline. 
+      Pour protéger le moteur d'une explosion RAM due aux vecteurs hors-zones, un pré-filtrage natif sur la "bbox" est effectué [REG-GEN-GEO-01] [GLOBAL-ARC-23]. 
+      L'intersection physique (ST_Intersection) est exécutée. Si cette coupe provoque une dégénérescence topologique (ex: un polygone tranché devenant une simple ligne), 
+      l'artéfact est rejeté [GLOBAL-ARC-22]. Les géométries, reprojetées en Lambert 2008 (métrique), voient leurs réseaux linéaires densifiés via l'injection 
+      de sommets intermédiaires [REG-H3-POLY-02] ; cela garantit une capture H3 haute résolution même sur les très longs segments d'autoroute sans virage. 
+      Les index H3 sont générés dynamiquement sous forme de vecteurs (Arrays) et convertis en chaînes de caractères pour contourner les limitations 
+      de filtres natifs QGIS/OGR [UI-QGIS-06]. Finalement, l'orchestrateur génère les espaces de travail visuels via un algorithme "Greedy Set Cover" [UI-QGIS-08].

@@ -1,0 +1,26 @@
+# docs/v0.52/yaml/specs/05_tool.yaml
+# VERSION ID: SPC52
+specifications:
+  - id: "TOOL-AUDIT-02"
+    perimeters:
+      - "QA 99"
+    title: "Semantic Matrices"
+    description: "Moteur d'inspection sémantique dynamique désossant les structures imbriquées 'misc' (JSON) pour dresser une cartographie exhaustive de la prévalence des attributs et de leurs distributions."
+    implementation: "step_99_semantic.py + ui_labels.py"
+    test_binding: "N/A"
+
+  - id: "TOOL-AUDIT-05"
+    perimeters:
+      - "QA 99"
+    title: "Spatial Analytics Audit"
+    description: "Calculateur SQL natif évaluant l'impact topologique de la pipeline : quantifie le taux de fragmentation vectorielle, l'efficacité spatiale du Feature Store, et la performance du graphe Valhalla."
+    implementation: "step_99_spatial.py + ui_labels.py"
+    test_binding: "test_TOOL_AUDIT_05_spatial.py"
+
+  - id: "TOOL-AUDIT-06"
+    perimeters:
+      - "QA 99"
+    title: "Data Exploration Audit"
+    description: "Interprète SQL interactif à finalité exploratoire générant des annuaires métiers consolidés (noms des lieux, classes routières) encapsulés directement dans le rapport HTML."
+    implementation: "step_99_exploration.py + exploration.html.j2"
+    test_binding: "N/A"

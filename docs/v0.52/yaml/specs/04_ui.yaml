@@ -1,11 +1,11 @@
-# docs/v0.51/yaml/specs/04_ui.yaml
-# VERSION ID: SPC51
+# docs/v0.52/yaml/specs/04_ui.yaml
+# VERSION ID: SPC52
 specifications:
   - id: "UI-QGIS-01"
     perimeters:
       - "UI QGIS"
     title: "QGIS Workspace Builder Engine"
-    description: "Distributed QGIS Workspace generation engine handling pure XML ElementTree construction and style routing logic."
+    description: "Moteur de génération centralisé pour QGIS gérant la logique pure de construction XML (ElementTree) et de colorisation visuelle pour des Workspaces distribués."
     implementation: "QGISBuilder"
     test_binding: "test_UI_QGIS_01_h3_distribution.py"
 
@@ -15,7 +15,7 @@ specifications:
       - "STEP 2"
       - "STEP 4"
     title: "UX Anti-Crash"
-    description: "All generated layers and nested group folders must be collapsed and unchecked by default (Qt::Unchecked) to prevent massive memory lockups."
+    description: "Force tous les dossiers de groupes et les couches géographiques générés à être décochés par défaut (Qt::Unchecked) pour empêcher les gels de rendu graphique (freeze)."
     implementation: "checked=\"Qt::Unchecked\""
     test_binding: "test_UI_QGIS_04_ux_anticrash.py"
 
@@ -24,7 +24,7 @@ specifications:
       - "STEP 1"
       - "STEP 2"
     title: "Grid Generation (BIGINT Bug)"
-    description: "QGIS fails to process BIGINT correctly. The generator explicitly creates a temporary <code>h3_grid_res10.parquet</code> storing the Hex geometries via UDF while CASTing the H3 indices strictly to VARCHAR."
+    description: "Pour éviter les plantages dus à la limite QGIS des BIGINT, le générateur crée physiquement un GeoParquet temporaire forçant le casting SQL des identifiants vers le type VARCHAR."
     implementation: "CAST(h3_index AS VARCHAR)"
     test_binding: "test_UI_QGIS_05_h3_grid.py"
 
@@ -33,7 +33,7 @@ specifications:
       - "STEP 1"
       - "STEP 2"
     title: "OGR Array Filter Hack"
-    description: "GDAL/OGR cannot natively filter DuckDB BIGINT[] arrays via <code>list_contains</code>. The SQL <code>subsetString</code> ruse mandates casting the array to string and injecting a wildcrafted <code>LIKE</code> clause."
+    description: "Contourne l'incapacité native de GDAL/OGR à filtrer un tableau DuckDB. Injecte une clause SQL LIKE dans la subsetString en s'appuyant sur la représentation textuelle h3_resX_str."
     implementation: "CAST(\"h3_res\" AS character varying) LIKE"
     test_binding: "test_UI_QGIS_06_ogr_filter.py"
 
@@ -42,7 +42,7 @@ specifications:
       - "STEP 1"
       - "STEP 2"
     title: "Parametric K-Ring 2 Audit Tree Mapping"
-    description: "Automatically generates highly decentralized <code>.qgs</code> workspaces iterating over individual H3 central cells, mapping 3 distinct analysis views (Spatial-First, Schema-First, Semantic-First) strictly matched to the data."
+    description: "Crée des espaces de travail d'audit éclatés (.qgs) autour des cellules H3 centrales, générant systématiquement trois vues analytiques (Spatial, Schema, Semantic) cartographiant la donnée."
     implementation: "QGISWorkspaceGenerator.generate_audit_workspaces()"
     test_binding: "test_UI_QGIS_07_audit_tree.py"
 
@@ -51,7 +51,7 @@ specifications:
       - "STEP 1"
       - "STEP 2"
     title: "Greedy Set Cover Optimization"
-    description: "Implements mathematical Set Cover for <code>/overview/</code> and <code>/toi/</code> modes avoiding nested file overlap explosion."
+    description: "Applique un algorithme mathématique de couverture d'ensemble (Set Cover) pour éliminer la création de fichiers QGIS d'audit redondants."
     implementation: "H3Optimizer.compute_cover_centers()"
     test_binding: "test_UI_QGIS_07_audit_tree.py"
 
@@ -60,7 +60,7 @@ specifications:
       - "STEP 1"
       - "STEP 2"
     title: "Base Mapping & UX Labeling"
-    description: "Dynamically injects EPSG:3857 OpenStreetMap WMS pipe layers and automatic white-buffered H3 labeling, mapped strictly to the <code>h3_resX_str</code> variables."
+    description: "Intègre OpenStreetMap via un canal WMS et injecte une symbolisation d'étiquettes à tampon blanc ancrées sur la variable h3_resX_str."
     implementation: "QGISBuilder.add_osm_layer()"
     test_binding: "test_UI_QGIS_07_audit_tree.py"
 
@@ -68,7 +68,7 @@ specifications:
     perimeters:
       - "STEP 3"
     title: "Feature Store Audit"
-    description: "Generates set cover workspaces to validate the spatial feature store aggregation without physical geometries. Utilizes the configurable <code>ui_qgis.sample_size</code> INI parameter to prevent visual rendering lockups."
+    description: "Délivre des Workspaces cartographiques Set Cover pour auditer l'horizontalisation du Feature Store. Emploie le paramètre INI sample_size pour déclencher un échantillonnage déterministe limitant la charge."
     implementation: "QGISWorkspaceGenerator.generate_feature_store_workspaces"
     test_binding: "test_UI_QGIS_11_matrices.py"
 
@@ -76,7 +76,7 @@ specifications:
     perimeters:
       - "STEP 4"
     title: "Coverage Matrix Audit"
-    description: "Audits the flattened Macro/Micro schema via sampled matrix workspaces, enforcing deterministic sampling (seed:=42, size controlled by <code>ui_qgis.sample_size</code>) and leveraging union_by_name for unified visualization."
+    description: "Conçoit les espaces visuels de validation pour le modèle de routage Macro/Micro en interrogeant les GeoParquets à la volée avec une approche d'échantillonnage de sécurité (seed:=42)."
     implementation: "QGISWorkspaceGenerator.generate_matrix_workspaces"
     test_binding: "test_UI_QGIS_11_matrices.py"
 
@@ -84,7 +84,7 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Orchestration Hook Enforcement"
-    description: "Evaluated pipeline steps have a strict structural obligation to invoke their corresponding UI generation engines before successful exit. A missing hook constitutes an orchestration failure."
+    description: "Assure que chaque étape métier de la pipeline (Step 1 à 4) fait appel de manière stricte à son moteur de génération UI spécifique avant toute fermeture de thread."
     implementation: "mock_gen.call_count == 1"
     test_binding: "test_UI_QGIS_00_orchestration.py"
 
@@ -92,6 +92,6 @@ specifications:
     perimeters:
       - "QA 99"
     title: "QA Hub Portal"
-    description: "Static HTML aggregator relying on PicoCSS and Jinja2. Centralizes navigation across semantic arrays, spatial analytics, exploratory data tables, and QGIS workspaces."
+    description: "Portail HTML agrégateur (PicoCSS et Jinja2) offrant au data engineer un point d'accès unifié vers toutes les matrices d'audit sémantiques, dashboards spatiaux et journaux d'exécution."
     implementation: "Jinja2 + PicoCSS"
     test_binding: "N/A"

@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: MAN48
+# VERSION ID: MAN52
 import os
 import sys
 import shutil
@@ -14,7 +14,7 @@ from typing import Dict, Any, Optional, Callable
 
 # [GLOBAL-ARC-24] Mypy-compliant conditional import and type hinting
 try:
-    from tools.generate_docs import generate_html_docs
+    from tools.generate_docs import generate_html_docs  # type: ignore
     _generate_docs: Optional[Callable[[Path, str], None]] = generate_html_docs
 except ImportError:
     _generate_docs = None
@@ -102,6 +102,23 @@ def setup_run_logger(run_dir: Path) -> None:
     file_handler.setFormatter(StripANSIFormatter())
     logging.getLogger().addHandler(file_handler)
 
+def get_latest_doc_version(docs_dir: Path = Path("docs")) -> str:
+    """
+    Scans the docs/ directory and dynamically returns the latest semantic version folder (e.g., 'v0.52').
+    Prevents Time Capsule failure by resolving the active documentation branch.
+    """
+    if not docs_dir.exists():
+        return "v0.52" # Fallback if entirely missing
+        
+    versions = [d.name for d in docs_dir.iterdir() if d.is_dir() and re.match(r'^v\d+\.\d+$', d.name)]
+    
+    if not versions:
+        return "v0.52"
+        
+    # Numerical sort to ensure v0.10 correctly supersedes v0.9
+    versions.sort(key=lambda v: [int(x) for x in v.lstrip('v').split('.')])
+    return versions[-1]
+
 def build_consolidated_yaml(source_dir: Path, array_key: str) -> Dict[str, Any]:
     consolidated: Dict[str, Any] = {"document": {}, array_key: []}
     if not source_dir.exists(): 
@@ -125,10 +142,10 @@ def build_consolidated_yaml(source_dir: Path, array_key: str) -> Dict[str, Any]:
                     
     return consolidated
 
-def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str = "v0.47") -> None:
+def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str) -> None:
     """
     [GLOBAL-ARC-4] Time Capsule: Freezes configuration, unifies fragmented YAMLs, 
-    and triggers localized HTML documentation generation.
+    and triggers localized HTML documentation generation based on the dynamically resolved version.
     """
     parser = configparser.ConfigParser()
     for flat_key, val in config.items():
@@ -217,7 +234,6 @@ def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: 
     main_logger.info("   ⚙️ Active Schemas & Parameters:")
     schemas_found = False
     
-    # [BUGFIX v0.48] Exclude Step 5 from the extraction schema validation loop
     if step_id not in ["step_4", "step_5", "step_99"]:
         target_schema_step = schema_source_step if schema_source_step else step_id
         for schema in OVERTURE_SCHEMAS:
@@ -254,14 +270,16 @@ def main() -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
     
     setup_run_logger(run_dir)
-    freeze_run_artifacts(run_dir, CONFIG, version="v0.47")
+    
+    latest_version = get_latest_doc_version()
+    freeze_run_artifacts(run_dir, CONFIG, version=latest_version)
     
     display_global_execution_plan(run_id, run_dir)
     
     try:
         # STEP 0
         if bool(CONFIG["step_0.enabled"]):
-            log_step_context("step_0", "⚙️️    --- [ STEP 0: RAW NETWORK DOWNLOAD (WGS84) ] --- ⚙️", CONFIG, run_dir)
+            log_step_context("step_0", "⚙    --- [ STEP 0: RAW NETWORK DOWNLOAD (WGS84) ] --- ⚙️", CONFIG, run_dir)
             run_step_0(CONFIG, run_dir)
         
         # STEP 1
