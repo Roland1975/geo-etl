@@ -1,5 +1,5 @@
 # core/qgis_workspaces.py
-# VERSION ID: 01
+# VERSION ID: 02
 import duckdb
 import os
 import xml.etree.ElementTree as ET
@@ -18,7 +18,7 @@ class QGISWorkspaceGenerator:
     [UI-QGIS-01] Distributed QGIS Workspace generation engine.
     [UI-QGIS-07] Parametric Audit Tree generation (Spatial, Schema, Semantic).
     [UI-QGIS-10] Feature Store Audit via Deterministic Sampling.
-    [UI-QGIS-11] Coverage Matrix Audit Overlap styling.
+    [UI-QGIS-11] Coverage Matrix Audit Overlap styling with Dual Geometry (v0.54).
     """
     
     def __init__(self, conn: duckdb.DuckDBPyConnection, step4_dir: Path, toi_name: str, costing_models: List[str], contours: List[int], h3_resolution: int, sample_size: int = 10):
@@ -254,9 +254,8 @@ class QGISWorkspaceGenerator:
 
     def generate_matrix_workspaces(self, step4_dir: Path) -> int:
         """
-        [UI-QGIS-11] Coverage Matrix Visual Audit.
-        Adapts to the new v0.43 flattened Macro/Micro schema using UNION BY NAME safely,
-        introspecting columns dynamically to avoid BinderExceptions when generating partial matrices.
+        [UI-QGIS-11] Coverage Matrix Audit.
+        Integrates dual geometry visualization: Native Valhalla Footprint & Mathematically generated H3 Hull.
         """
         parquet_files = list(step4_dir.glob("isochrones_*.parquet"))
         if not parquet_files: return 0
@@ -266,7 +265,9 @@ class QGISWorkspaceGenerator:
         self.current_out_dir = workspaces_dir
 
         union_paths = ", ".join([f"'{pq.as_posix()}'" for pq in parquet_files])
-        sampled_pq = workspaces_dir / f"audit_matrix_sample{self.sample_size}.parquet"
+        sampled_pq_cells = workspaces_dir / f"audit_matrix_cells_sample{self.sample_size}.parquet"
+        sampled_pq_valhalla = workspaces_dir / f"audit_matrix_valhalla_sample{self.sample_size}.parquet"
+        sampled_pq_hull = workspaces_dir / f"audit_matrix_hull_sample{self.sample_size}.parquet"
         
         # Dynamic introspection: handles cases where ONLY Macro or ONLY Micro profiles were generated
         desc = self.conn.execute(f"DESCRIBE SELECT * FROM read_parquet([{union_paths}], union_by_name=true)").fetchall()
@@ -284,13 +285,15 @@ class QGISWorkspaceGenerator:
         self.conn.execute(f"""
             CREATE TEMP TABLE tmp_matrix_sample AS 
             SELECT origin_h3, costing, contour, 
-                   {h3_expr} AS h3_index 
+                   {h3_expr} AS h3_index,
+                   geom_valhalla, geom_h3_hull
             FROM read_parquet([{union_paths}], union_by_name=true) 
             USING SAMPLE {self.sample_size}
         """)
         
+        # 1. Coverage Cells Layer
         self.conn.execute(f"""
-            CREATE TABLE audit_matrix AS 
+            CREATE TABLE audit_matrix_cells AS 
             SELECT 
                 origin_h3, CAST(origin_h3 AS VARCHAR) AS origin_h3_str, costing, contour,
                 h3_index, CAST(h3_index AS VARCHAR) AS h3_index_str,
@@ -298,17 +301,43 @@ class QGISWorkspaceGenerator:
             FROM tmp_matrix_sample
             WHERE h3_index IS NOT NULL
         """)
-        self.conn.execute(f"COPY audit_matrix TO '{sampled_pq.as_posix()}' (FORMAT PARQUET)")
+        self.conn.execute(f"COPY audit_matrix_cells TO '{sampled_pq_cells.as_posix()}' (FORMAT PARQUET)")
+        
+        # 2. Raw API Footprint Layer
+        self.conn.execute(f"""
+            CREATE TABLE audit_matrix_valhalla AS 
+            SELECT DISTINCT
+                origin_h3, CAST(origin_h3 AS VARCHAR) AS origin_h3_str, costing, contour,
+                geom_valhalla AS geometry
+            FROM tmp_matrix_sample
+            WHERE geom_valhalla IS NOT NULL
+        """)
+        self.conn.execute(f"COPY audit_matrix_valhalla TO '{sampled_pq_valhalla.as_posix()}' (FORMAT PARQUET)")
+        
+        # 3. Mathematical Isochrone Vernis Layer
+        self.conn.execute(f"""
+            CREATE TABLE audit_matrix_hull AS 
+            SELECT DISTINCT
+                origin_h3, CAST(origin_h3 AS VARCHAR) AS origin_h3_str, costing, contour,
+                geom_h3_hull AS geometry
+            FROM tmp_matrix_sample
+            WHERE geom_h3_hull IS NOT NULL
+        """)
+        self.conn.execute(f"COPY audit_matrix_hull TO '{sampled_pq_hull.as_posix()}' (FORMAT PARQUET)")
         
         q, p, r = QGISBuilder.create_minimal_qgis_tree()
-        grp = ET.SubElement(r, 'layer-tree-group', name=f"Coverage Matrix Audit (Sample 50 Origins)", expanded="1", checked="Qt::Checked")
+        grp = ET.SubElement(r, 'layer-tree-group', name=f"Coverage Matrix Audit (Sample {self.sample_size} Origins)", expanded="1", checked="Qt::Checked")
         
-        QGISBuilder.add_layer(p, grp, "Coverage Cells", sampled_pq, "", self.current_out_dir, 9, "Polygon", "feature", label_field="origin_h3_str")
+        QGISBuilder.add_layer(p, grp, "Raw API Footprint (Valhalla)", sampled_pq_valhalla, "", self.current_out_dir, 9, "Polygon", "valhalla", label_field="origin_h3_str")
+        QGISBuilder.add_layer(p, grp, "Isochrone Vernis (Hull)", sampled_pq_hull, "", self.current_out_dir, 9, "Polygon", "hull", label_field="origin_h3_str")
+        QGISBuilder.add_layer(p, grp, "Coverage Cells", sampled_pq_cells, "", self.current_out_dir, 9, "Polygon", "feature", label_field="origin_h3_str")
         
         QGISBuilder.add_osm_layer(p, r)
         
         ET.ElementTree(q).write(str(workspaces_dir / f"coverage_matrix_audit.qgs"), encoding="utf-8", xml_declaration=True)
         
-        self.conn.execute("DROP TABLE audit_matrix")
+        self.conn.execute("DROP TABLE audit_matrix_cells")
+        self.conn.execute("DROP TABLE audit_matrix_valhalla")
+        self.conn.execute("DROP TABLE audit_matrix_hull")
         self.conn.execute("DROP TABLE tmp_matrix_sample")
         return 1

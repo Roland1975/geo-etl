@@ -22,8 +22,11 @@ ai_directives:
       rule: "L'usage de config.get('clé', 'defaut') est formellement interdit. Les configurations doivent utiliser l'accès direct config['clé'] pour lever une KeyError immédiate si absentes. Toutes les exceptions (réseau, SQL) doivent être logguées puis remontées via 'raise e'."
     
     - id: "STRICT_BILINGUALISM"
-      rule: "Code, HTML, SQL, variables et docstrings 100% en anglais. Chat en français (y compris le contenu de business_logic et description)."
-
+      rule: "Code, HTML, SQL, variables, commentaires dans le code, docstrings 100% en anglais. Chat en français (y compris le contenu de business_logic et description)."
+    
+    - id: "HANDS_OFF_INI"
+      rule: "Interdiction absolue de modifier, regénérer ou écraser les fichiers de configuration '.ini' (dossier config/ini/). Le paramétrage est un sanctuaire humain. Si le code Python nécessite une nouvelle clé INI, demande textuellement à l'humain de l'ajouter lui-même."
+  
   methodology_and_memory_limits:
     - id: "TOKEN_ECONOMY"
       rule: "Sois chirurgical. Ne génère aucun blabla introductif ou conclusif. Fournis directement les artefacts demandés."

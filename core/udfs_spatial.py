@@ -1,13 +1,21 @@
 # core/udfs_spatial.py
-# VERSION ID: 01
+# VERSION ID: 03
 import h3
 import shapely.wkb
 import shapely.geometry
 import logging
 import duckdb
-from typing import List, Optional
+from typing import List, Optional, Set
 
 logger = logging.getLogger(__name__)
+
+__all__ = [
+    "_segmentize_udf", 
+    "_dump_points_udf", 
+    "_h3_latlng_to_cell_udf", 
+    "_h3_polygon_wkb_to_cells_udf", 
+    "register_core_spatial_udfs"
+]
 
 def _segmentize_udf(geom_blob: Optional[bytes], step: float) -> Optional[bytes]:
     if geom_blob is None: return None
@@ -61,7 +69,7 @@ def _h3_polygon_wkb_to_cells_udf(geom_blob: Optional[bytes], res: int) -> List[i
         if geom.area < 1e-7:
             return []
 
-        cells: set[int] = set()
+        cells: Set[int] = set()
         geoms_to_process = geom.geoms if hasattr(geom, 'geoms') else [geom]
         
         for g in geoms_to_process:

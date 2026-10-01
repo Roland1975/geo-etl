@@ -1,5 +1,5 @@
 # steps/step_99_semantic.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import re
 import ast
@@ -150,7 +150,7 @@ def audit_parquet_files(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConn
         
         root_stats = {}
         for col in root_cols:
-            skip_top10 = col in ['id', 'geometry', 'geom_3812', 'clipped_geom', 'isochrone_geom', 'update_time', 'updatetime']
+            skip_top10 = col in ['id', 'geometry', 'geom_3812', 'clipped_geom', 'isochrone_geom', 'geom_valhalla', 'geom_h3_hull', 'update_time', 'updatetime']
             is_arr = col.startswith('h3_res') and step in ['step_1', 'step_2']
             stats = get_field_stats(conn, str_path, f'"{col}"', is_array=is_arr, skip_top10=skip_top10, toi_h3_totals=toi_h3_totals)
             if stats['pct'] > 0: 

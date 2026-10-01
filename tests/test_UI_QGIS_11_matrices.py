@@ -1,5 +1,5 @@
 # tests/test_UI_QGIS_11_matrices.py
-# VERSION ID: 01
+# VERSION ID: 02
 import duckdb
 import pytest
 import xml.etree.ElementTree as ET
@@ -15,6 +15,7 @@ def test_UI_QGIS_10_11_matrices_and_fs_audit(tmp_path: Path) -> None:
     [UI-QGIS-11] Coverage Matrix Audit.
     Ensures that deterministic sampling (rand_seed:=42) is enforced to extract non-geometric
     matricial schemas into viewable QGIS workspaces without crashing the client interface.
+    Validates dual-geometry layers styling mapping in QGIS workspace.
     Strictly utilizes SSOT Mocks [GLOBAL-ARC-28].
     """
     config = get_mock_config()
@@ -32,7 +33,7 @@ def test_UI_QGIS_10_11_matrices_and_fs_audit(tmp_path: Path) -> None:
         ContractMockBuilder.create_table(conn, "mock_fs", contract_fs, rows_fs)
         conn.execute(f"COPY mock_fs TO '{pq_path_3.as_posix()}' (FORMAT PARQUET)")
         
-        # Mock Coverage Matrix (Step 4 - Flattened Macro Schema)
+        # Mock Coverage Matrix (Step 4 - Flattened Macro Schema with Dual Geometry)
         pq_path_4 = tmp_path / "isochrones_auto_test.parquet"
         contract_iso = ParquetContractValidator.get_coverage_schema_contract(target_res=9)
         rows_iso = [{
@@ -40,7 +41,8 @@ def test_UI_QGIS_10_11_matrices_and_fs_audit(tmp_path: Path) -> None:
             "costing": "'auto'",
             "contour": "5",
             "h3_cell_res9": "622053393961615359::BIGINT",
-            "isochrone_geom": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')"
+            "geom_valhalla": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')",
+            "geom_h3_hull": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')"
         }]
         ContractMockBuilder.create_table(conn, "mock_rout", contract_iso, rows_iso)
         conn.execute(f"COPY mock_rout TO '{pq_path_4.as_posix()}' (FORMAT PARQUET)")
@@ -61,11 +63,14 @@ def test_UI_QGIS_10_11_matrices_and_fs_audit(tmp_path: Path) -> None:
         res_fs = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{sample_fs_file.as_posix()}')").fetchone()
         assert res_fs is not None and res_fs[0] == 1, "Feature store sample count incorrect."
         
-        # Verify Sample Parquet Physical File (Coverage Matrix)
-        sample_mat_file = tmp_path / "workspaces" / "audit_matrix_sample50.parquet"
-        assert sample_mat_file.exists(), "[UI-QGIS-11] Deterministic sample file missing."
-        res_mat = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{sample_mat_file.as_posix()}')").fetchone()
-        assert res_mat is not None and res_mat[0] == 1, "Coverage matrix sample count incorrect."
+        # Verify Sample Parquet Physical Files for Matrix (Dual Geometries)
+        sample_mat_valhalla = tmp_path / "workspaces" / "audit_matrix_valhalla_sample50.parquet"
+        sample_mat_hull = tmp_path / "workspaces" / "audit_matrix_hull_sample50.parquet"
+        sample_mat_cells = tmp_path / "workspaces" / "audit_matrix_cells_sample50.parquet"
+        
+        assert sample_mat_valhalla.exists(), "[UI-QGIS-11] Valhalla sample file missing."
+        assert sample_mat_hull.exists(), "[UI-QGIS-11] Hull sample file missing."
+        assert sample_mat_cells.exists(), "[UI-QGIS-11] Cells sample file missing."
         
         # Inspect Base Layers in Matrix QGS
         qgs_mat = tmp_path / "workspaces" / "coverage_matrix_audit.qgs"
@@ -73,15 +78,17 @@ def test_UI_QGIS_10_11_matrices_and_fs_audit(tmp_path: Path) -> None:
         root = tree.getroot()
         
         layers = root.findall('.//maplayer')
-        assert len(layers) >= 1, "[UI-QGIS-11] Expected Data layers in Workspace."
+        assert len(layers) >= 3, "[UI-QGIS-11] Expected all 3 Data layers (Valhalla, Hull, Cells) in Workspace."
         
-        coverage_found = False
+        expected_layers = {"Raw API Footprint (Valhalla)", "Isochrone Vernis (Hull)", "Coverage Cells"}
+        found_layers = set()
+        
         for l in layers:
             name_node = l.find('layername')
-            if name_node is not None and name_node.text == "Coverage Cells":
-                coverage_found = True
+            if name_node is not None and name_node.text in expected_layers:
+                found_layers.add(name_node.text)
                 
-        assert coverage_found, "[UI-QGIS-11] Coverage Cells styling logic missing from QGIS workspace."
+        assert len(found_layers) == 3, f"[UI-QGIS-11] Styling layers missing from QGIS workspace. Found: {found_layers}"
 
     finally:
         conn.close()

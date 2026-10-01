@@ -1,8 +1,8 @@
-# docs/v0.52/yaml/pipeline/05_step_4.yaml
-# VERSION ID: 01
+# docs/v0.54/yaml/pipeline/05_step_4.yaml
+# VERSION ID: 02
 steps:
   - id: "step_4"
-    title: "Step 4: Network-Centric Routing & Coverage Matrix"
+    title: "Step 4: Network-Centric Routing & Dual Geometry Matrix"
     ini_keys:
       - key: "step_4.enabled"
         tag: "[GLOBAL-CFG-2]"
@@ -24,7 +24,7 @@ steps:
         description: "Dictionnaire pilotant dynamiquement la généralisation et le lissage géométrique (denoise/generalize) des isochrones Valhalla."
     data_flow:
       read: "Transportation or transit network GeoParquets (transportation_segment, transit_route) from Step 2."
-      write: "isochrones_X_Ym_toi.parquet files containing the Flattened Macro/Micro Schema, written in data/runs/ISO_XXXXXX/step_4/."
+      write: "isochrones_X_Ym_toi.parquet files containing the Flattened Macro/Micro Schema with Dual Geometries, written in data/runs/ISO_XXXXXX/step_4/."
     tasks:
       - id: "1"
         name: "Asymmetric Seeding & Parametric Routing [REG-VAL-04]"
@@ -35,24 +35,27 @@ steps:
           - "Dynamic Geometric Mode: If resolution is missing, fallback to ST_Segmentize_UDF densification and WGS84 point extraction."
           - "Loop over explicit routing_profiles tuples combining mode, time contour, and target resolution dynamically [REG-VAL-05]."
       - id: "2"
-        name: "Broad & Narrow Phase Overlap [REG-H3-OVL-01]"
+        name: "Broad & Narrow Phase Overlap & Dual Geometry Hull [REG-H3-OVL-01]"
         details:
           - "Execute Flattened Macro/Micro Polyfill directly utilizing native H3 UDFs to emit arrays for immediate UNNEST flattening."
+          - "Reproject native Valhalla API footprint to EPSG:3812 as geom_valhalla."
+          - "Generate mathematical isochrone 'Vernis' (geom_h3_hull) via ST_ConvexHull wrapping all active H3 cells."
       - id: "3"
         name: "QGIS Coverage Audit Generation [UI-QGIS-11]"
         details:
-          - "Enforce deterministic sampling using USING SAMPLE 50 ROWS (rand_seed:=42) to safely visualize matrix arrays without UI freezing."
+          - "Enforce deterministic sampling using USING SAMPLE X ROWS (rand_seed:=42) to safely visualize matrix arrays."
+          - "Route both geom_valhalla (dashed reference) and geom_h3_hull (solid envelope) to visual workspaces to track long-tail overlaps."
       - id: "4"
         name: "Data Contract (Coverage Schema)"
         details:
           - "Cardinality: 1-N (One row per dynamic origin_h3)."
           - "GeoParquet Contract [REG-H3-SCH-03]: Strictly validated at runtime against config/parquet_contracts.yaml SSOT [GLOBAL-ARC-30]."
     business_logic: >
-      Cette étape orchestre la modélisation de l'accessibilité multimodale. Elle introduit le "Asymmetric Seeding" [REG-VAL-04] : 
-      les origines des isochrones ne reposent plus sur des bâtiments statiques, mais s'ancrent exclusivement sur les nœuds du 
-      réseau de transport filtré par "habitable_roads_classes". Le moteur introspecte dynamiquement la donnée pour choisir entre 
-      un routage accéléré (Fast Tabular Mode) fondé sur les centroïdes mathématiques H3 de l'infrastructure existante, ou une densification 
-      géométrique forcée si la résolution d'origine manque au contrat. Les requêtes sont expédiées massivement à l'API Valhalla via 
-      des UDF vectorisées PyArrow [GLOBAL-ARC-20] en respectant les "routing_profiles" paramétriques (mode, isochrone, modificateurs de vitesse) [REG-VAL-05] 
-      et les lissages [REG-VAL-03]. À la réception, les polygones WGS84 sont reprojetés en Lambert 2008 [REG-VAL-02], puis aplatis (Flattened) instantanément 
-      via une stratégie de Polyfill native (orientée Macro ou Micro) éliminant l'ancienne complexité des matrices imbriquées [REG-H3-OVL-01].
+      Cette étape orchestre la modélisation de l'accessibilité multimodale. Elle utilise le "Asymmetric Seeding" [REG-VAL-04] 
+      pour ancrer les origines isochrones exclusivement sur les nœuds du réseau de transport réel. 
+      Les requêtes sont expédiées massivement à l'API Valhalla via des UDF vectorisées PyArrow [GLOBAL-ARC-20]. 
+      À la réception, les polygones WGS84 sont reprojetés en Lambert 2008 sous le nom de "geom_valhalla" [REG-VAL-02], puis aplatis (Flattened) instantanément 
+      via une stratégie de Polyfill native éliminant l'ancienne complexité des matrices imbriquées [REG-H3-OVL-01]. 
+      L'innovation architecturale de la v0.54 introduit "geom_h3_hull" : un isochrone secondaire agissant comme un vernis 
+      généré mathématiquement (ST_ConvexHull) autour des cellules H3 capturées. Cela offre une double géométrie 
+      qui solidifie les calculs de surface (Reach) et expose visuellement les écarts de couverture du Polyfill dans l'UI.

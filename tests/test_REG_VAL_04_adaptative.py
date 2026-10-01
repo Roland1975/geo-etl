@@ -1,5 +1,5 @@
 # tests/test_REG_VAL_04_adaptative.py
-# VERSION ID: 01
+# VERSION ID: 02
 import duckdb
 import pytest
 import h3
@@ -15,6 +15,7 @@ def test_REG_VAL_04_macro_micro_schema_and_asymmetric_seeding(mock_post: MagicMo
     Validates that origins are seeded via Fast Tabular Mode if origin_res exists,
     or Geometric Densification if missing. Outputs must pivot between Macro (Res 9) 
     and Micro (Res 10) flattened structures.
+    Ensures Dual Geometry attributes are successfully populated.
     """
     # Mock Valhalla Response
     mock_post.return_value.json.return_value = {
@@ -55,6 +56,8 @@ def test_REG_VAL_04_macro_micro_schema_and_asymmetric_seeding(mock_post: MagicMo
     
     assert "h3_cell_res10" in columns_micro, "[REG-VAL-04] Micro Phase Schema Violation: Missing h3_cell_res10."
     assert "parent_h3_res9" in columns_micro, "[REG-VAL-04] Micro Phase Schema Violation: Missing parent_h3_res9."
+    assert "geom_valhalla" in columns_micro, "[REG-VAL-04] Micro Phase Schema Violation: Missing geom_valhalla."
+    assert "geom_h3_hull" in columns_micro, "[REG-VAL-04] Micro Phase Schema Violation: Missing geom_h3_hull."
     
     origin_val_micro = memory_db.execute("SELECT origin_h3 FROM out_iso_micro LIMIT 1").fetchone()
     assert origin_val_micro is not None, "Failed to generate origin points for micro."
@@ -74,6 +77,8 @@ def test_REG_VAL_04_macro_micro_schema_and_asymmetric_seeding(mock_post: MagicMo
     
     assert "h3_cell_res9" in columns_macro, "[REG-VAL-04] Macro Phase Schema Violation: Missing h3_cell_res9."
     assert "h3_cell_res10" not in columns_macro, "[REG-VAL-04] Macro Phase Schema Violation: h3_cell_res10 should not be present."
+    assert "geom_valhalla" in columns_macro, "[REG-VAL-04] Macro Phase Schema Violation: Missing geom_valhalla."
+    assert "geom_h3_hull" in columns_macro, "[REG-VAL-04] Macro Phase Schema Violation: Missing geom_h3_hull."
     
     origin_val_macro = memory_db.execute("SELECT origin_h3 FROM out_iso_macro LIMIT 1").fetchone()
     assert origin_val_macro is not None, "Failed to generate origin points for macro."

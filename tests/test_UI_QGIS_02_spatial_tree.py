@@ -1,5 +1,5 @@
 # tests/test_UI_QGIS_02_spatial_tree.py
-# VERSION ID: 01
+# VERSION ID: 02
 import duckdb
 import pytest
 import xml.etree.ElementTree as ET
@@ -26,7 +26,8 @@ def test_UI_QGIS_02_spatial_tree(memory_db: duckdb.DuckDBPyConnection, tmp_path:
         "costing": "'auto'", 
         "contour": "15", 
         "h3_cell_res9": f"{cell_int}::BIGINT",
-        "isochrone_geom": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')"
+        "geom_valhalla": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')",
+        "geom_h3_hull": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')"
     }]
     
     ContractMockBuilder.create_table(memory_db, "mock_poi", contract, rows)
@@ -39,7 +40,7 @@ def test_UI_QGIS_02_spatial_tree(memory_db: duckdb.DuckDBPyConnection, tmp_path:
     tree = ET.parse(qgs_file)
     root = tree.getroot()
     
-    matrix_group = root.find('.//layer-tree-group[@name="Coverage Matrix Audit (Sample 50 Origins)"]')
+    matrix_group = root.find('.//layer-tree-group[@name="Coverage Matrix Audit (Sample 10 Origins)"]')
     assert matrix_group is not None, "[UI-QGIS-02] Spatial Tree Violation. Matrix group missing."
     
     core_layer = matrix_group.find('.//layer-tree-layer[@name="Coverage Cells"]')

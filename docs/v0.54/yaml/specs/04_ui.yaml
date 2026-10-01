@@ -1,5 +1,5 @@
-# docs/v0.52/yaml/specs/04_ui.yaml
-# VERSION ID: 01
+# docs/v0.54/yaml/specs/04_ui.yaml
+# VERSION ID: 02
 document:
   title: "User Interface & Visualization Rules (UI-X)"
   description: "Règles dictant la génération des Workspaces QGIS, les optimisations de rendu graphique et l'assemblage du portail HTML."
@@ -79,8 +79,8 @@ specifications:
   - id: "UI-QGIS-11"
     perimeters:
       - "STEP 4"
-    title: "Coverage Matrix Audit"
-    description: "Conçoit les espaces visuels de validation pour le modèle de routage Macro/Micro en interrogeant les GeoParquets à la volée avec une approche d'échantillonnage de sécurité (seed:=42)."
+    title: "Coverage Matrix Audit & Dual Geometry"
+    description: "Conçoit les espaces visuels de validation pour le modèle de routage Macro/Micro en interrogeant les GeoParquets à la volée avec une approche d'échantillonnage de sécurité (seed:=42). Intègre la visualisation Dual Geometry (Empreinte Valhalla WGS84 projetée vs Enveloppe Vernis H3)."
     implementation: "QGISWorkspaceGenerator.generate_matrix_workspaces"
     test_binding: "test_UI_QGIS_11_matrices.py"
 

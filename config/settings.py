@@ -1,5 +1,5 @@
 # config/settings.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import os
 import configparser
@@ -48,7 +48,7 @@ def load_config(ini_dir_name: str = "ini") -> StrictConfig:
     if not ini_files:
         raise FileNotFoundError(f"[GLOBAL-ARC-25] No INI configuration fragments found in: {config_dir}")
 
-    parser = configparser.ConfigParser()
+    parser = configparser.ConfigParser(inline_comment_prefixes=(';', '#'))
     # Read all INI files sequentially to build the consolidated runtime configuration
     parser.read([str(f) for f in ini_files], encoding='utf-8')
 

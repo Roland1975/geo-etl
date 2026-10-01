@@ -1,5 +1,5 @@
 # tests/test_UI_QGIS_01_h3_distribution.py
-# VERSION ID: 01
+# VERSION ID: 02
 import duckdb
 import pytest
 import h3
@@ -11,7 +11,7 @@ from tests.conftest import ContractMockBuilder
 def test_UI_QGIS_01_h3_distribution(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
     """
     [UI-QGIS-01] H3 Distributed grouping.
-    Validates that matrix files generate a unified workspace using the flattened Macro/Micro schema.
+    Validates that matrix files generate a unified workspace using the flattened Macro/Micro schema with dual geometries.
     [GLOBAL-ARC-28] Uses ContractMockBuilder strictly.
     """
     cell_hex_1 = h3.latlng_to_cell(50.8, 4.3, 9) if hasattr(h3, 'latlng_to_cell') else h3.geo_to_h3(50.8, 4.3, 9)
@@ -25,7 +25,8 @@ def test_UI_QGIS_01_h3_distribution(memory_db: duckdb.DuckDBPyConnection, tmp_pa
         "costing": "'auto'", 
         "contour": "5", 
         "h3_cell_res9": f"{cell_int_1}::BIGINT",
-        "isochrone_geom": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')"
+        "geom_valhalla": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')",
+        "geom_h3_hull": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')"
     }]
     
     ContractMockBuilder.create_table(memory_db, "mock_poi", contract, rows)

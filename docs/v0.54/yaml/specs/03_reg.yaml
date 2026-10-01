@@ -1,5 +1,5 @@
-# docs/v0.52/yaml/specs/03_reg.yaml
-# VERSION ID: 01
+# docs/v0.54/yaml/specs/03_reg.yaml
+# VERSION ID: 02
 document:
   title: "Business & Geoprocessing Rules (REG-X)"
   description: "Règles métier, filtrages sémantiques, déduplications topologiques et contrats spatiaux définissant la transformation de la donnée."
@@ -66,17 +66,17 @@ specifications:
   - id: "REG-H3-SCH-03"
     perimeters:
       - "STEP 4"
-    title: "GeoParquet Isochrone Flattened Schema (Macro/Micro)"
-    description: "Contrat encadrant la génération du schéma Isochrone aplati, validé strictement au runtime selon la résolution cible requise (Macro Res 9 ou Micro Res 10)."
+    title: "GeoParquet Isochrone Flattened Schema (Macro/Micro) & Dual Geometry"
+    description: "Contrat encadrant la génération du schéma Isochrone aplati. Impose désormais l'export de deux colonnes géométriques : geom_valhalla (empreinte API re-projetée) et geom_h3_hull (isochrone 'vernis' mathématique enveloppant les cellules H3)."
     implementation: "get_coverage_schema_contract()"
     test_binding: "test_REG_H3_SCH_02_03_contracts.py"
 
   - id: "REG-H3-OVL-01"
     perimeters:
       - "STEP 4"
-    title: "Flattened Macro/Micro Polyfill"
-    description: "Remplace l'ancienne architecture de matrices imbriquées par un calcul Polyfill direct, retournant une liste de cellules BIGINT prête pour un aplatissement natif (UNNEST)."
-    implementation: "h3_polyfill_udf"
+    title: "Flattened Macro/Micro Polyfill & Vernis Hull"
+    description: "Remplace l'ancienne architecture de matrices imbriquées par un calcul Polyfill direct. Ajoute la génération d'un isochrone 'vernis' (geom_h3_hull) via la fonction ST_ConvexHull ou équivalent, appliquée sur les géométries exactes des cellules H3."
+    implementation: "h3_polyfill_udf, ST_ConvexHull"
     test_binding: "test_REG_H3_OVL_01_overlap.py"
 
   - id: "REG-PLC-QUAL-01"

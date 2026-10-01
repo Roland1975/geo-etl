@@ -1,5 +1,5 @@
 # core/logic_step_4.py
-# VERSION ID: 01
+# VERSION ID: 02
 import json
 import duckdb
 import logging
@@ -94,6 +94,23 @@ class Step4ValhallaProcessor:
 
         self.conn.create_function("h3_cell_to_lat_udf", _h3_cell_to_lat_udf, [int], float, null_handling="special") # type: ignore
         self.conn.create_function("h3_cell_to_lng_udf", _h3_cell_to_lng_udf, [int], float, null_handling="special") # type: ignore
+
+        # [REG-H3-SCH-03] UDF to generate the exact polygon WKB of an H3 cell for Hull calculation
+        def _h3_cell_to_polygon_wkb_udf(h3_index: int) -> Optional[bytes]:
+            if h3_index is None: return None
+            try:
+                import shapely.geometry, shapely.wkb, h3
+                h_str = hex(h3_index)[2:]
+                boundary = h3.cell_to_boundary(h_str) if hasattr(h3, 'cell_to_boundary') else h3.h3_to_geo_boundary(h_str)
+                coords = [(pt[1], pt[0]) for pt in boundary]
+                if coords[0] != coords[-1]: coords.append(coords[0])
+                poly = shapely.geometry.Polygon(coords)
+                return shapely.wkb.dumps(poly)
+            except Exception as e:
+                logger.error(f"UDF Hull Gen Error: {e}")
+                return None
+
+        self.conn.create_function("h3_cell_to_polygon_wkb_udf", _h3_cell_to_polygon_wkb_udf, [int], bytes, null_handling="special") # type: ignore
 
         # Valhalla Vectorized PyArrow UDF [GLOBAL-ARC-20] via Factory
         valhalla_arrow_udf = build_valhalla_isochrone_udf(self.api_url, self.smoothing_profiles, self._update_progress, self.valhalla_timeout_sec)
@@ -225,14 +242,31 @@ class Step4ValhallaProcessor:
             geoms AS (
                 SELECT 
                     origin_h3, '{costing}' AS costing, {contour} AS contour,
-                    ST_Multi(ST_MakeValid(ST_Transform(ST_GeomFromGeoJSON(geojson_str), 'OGC:CRS84', 'EPSG:3812'))) AS isochrone_geom
+                    ST_Multi(ST_MakeValid(ST_Transform(ST_GeomFromGeoJSON(geojson_str), 'OGC:CRS84', 'EPSG:3812'))) AS geom_valhalla
                 FROM valhalla_api WHERE geojson_str IS NOT NULL
+            ),
+            h3_arrays AS (
+                SELECT origin_h3, costing, contour, geom_valhalla,
+                h3_polyfill_udf(ST_AsWKB(ST_Transform(geom_valhalla, 'EPSG:3812', 'OGC:CRS84')), 9) AS h3_cells
+                FROM geoms
+            ),
+            unnested AS (
+                SELECT origin_h3, costing, contour, geom_valhalla,
+                unnest(h3_cells) AS h3_cell_res9
+                FROM h3_arrays
+            ),
+            hulls AS (
+                SELECT origin_h3, costing, contour,
+                ST_ConvexHull(ST_Union_Agg(ST_Transform(ST_GeomFromWKB(h3_cell_to_polygon_wkb_udf(h3_cell_res9)), 'OGC:CRS84', 'EPSG:3812'))) AS geom_h3_hull
+                FROM unnested
+                GROUP BY origin_h3, costing, contour
             )
             SELECT 
-                origin_h3, costing, contour,
-                unnest(h3_polyfill_udf(ST_AsWKB(ST_Transform(isochrone_geom, 'EPSG:3812', 'OGC:CRS84')), 9)) AS h3_cell_res9,
-                isochrone_geom
-            FROM geoms;
+                u.origin_h3, u.costing, u.contour, u.h3_cell_res9,
+                u.geom_valhalla,
+                ST_Multi(h.geom_h3_hull) AS geom_h3_hull
+            FROM unnested u
+            LEFT JOIN hulls h ON u.origin_h3 = h.origin_h3 AND u.costing = h.costing AND u.contour = h.contour;
             """
         else:
             sql_query = f"""
@@ -243,22 +277,33 @@ class Step4ValhallaProcessor:
             geoms AS (
                 SELECT 
                     origin_h3, '{costing}' AS costing, {contour} AS contour,
-                    ST_Multi(ST_MakeValid(ST_Transform(ST_GeomFromGeoJSON(geojson_str), 'OGC:CRS84', 'EPSG:3812'))) AS isochrone_geom
+                    ST_Multi(ST_MakeValid(ST_Transform(ST_GeomFromGeoJSON(geojson_str), 'OGC:CRS84', 'EPSG:3812'))) AS geom_valhalla
                 FROM valhalla_api WHERE geojson_str IS NOT NULL
             ),
-            unnested AS (
-                SELECT 
-                    origin_h3, costing, contour,
-                    unnest(h3_polyfill_udf(ST_AsWKB(ST_Transform(isochrone_geom, 'EPSG:3812', 'OGC:CRS84')), 10)) AS h3_cell_res10,
-                    isochrone_geom
+            h3_arrays AS (
+                SELECT origin_h3, costing, contour, geom_valhalla,
+                h3_polyfill_udf(ST_AsWKB(ST_Transform(geom_valhalla, 'EPSG:3812', 'OGC:CRS84')), 10) AS h3_cells
                 FROM geoms
+            ),
+            unnested AS (
+                SELECT origin_h3, costing, contour, geom_valhalla,
+                unnest(h3_cells) AS h3_cell_res10
+                FROM h3_arrays
+            ),
+            hulls AS (
+                SELECT origin_h3, costing, contour,
+                ST_ConvexHull(ST_Union_Agg(ST_Transform(ST_GeomFromWKB(h3_cell_to_polygon_wkb_udf(h3_cell_res10)), 'OGC:CRS84', 'EPSG:3812'))) AS geom_h3_hull
+                FROM unnested
+                GROUP BY origin_h3, costing, contour
             )
             SELECT 
-                origin_h3, costing, contour,
-                h3_cell_res10,
-                h3_to_parent_udf(h3_cell_res10, 9) AS parent_h3_res9,
-                isochrone_geom
-            FROM unnested;
+                u.origin_h3, u.costing, u.contour,
+                u.h3_cell_res10,
+                h3_to_parent_udf(u.h3_cell_res10, 9) AS parent_h3_res9,
+                u.geom_valhalla,
+                ST_Multi(h.geom_h3_hull) AS geom_h3_hull
+            FROM unnested u
+            LEFT JOIN hulls h ON u.origin_h3 = h.origin_h3 AND u.costing = h.costing AND u.contour = h.contour;
             """
         
         self.conn.execute(f"CREATE TABLE {output_table_name} AS {sql_query}")
@@ -266,4 +311,5 @@ class Step4ValhallaProcessor:
         
         res_cnt = self.conn.execute(f"SELECT COUNT(*) FROM {output_table_name}").fetchone()
         if res_cnt and res_cnt[0] > 0:
-            enforce_strict_multipart_geometry(self.conn, output_table_name, "isochrone_geom", "MULTIPOLYGON")
+            enforce_strict_multipart_geometry(self.conn, output_table_name, "geom_valhalla", "MULTIPOLYGON")
+            enforce_strict_multipart_geometry(self.conn, output_table_name, "geom_h3_hull", "MULTIPOLYGON")

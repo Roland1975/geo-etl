@@ -1,5 +1,5 @@
 # tests/test_REG_H3_SCH_02_03_contracts.py
-# VERSION ID: 01
+# VERSION ID: 02
 import pytest
 from pathlib import Path
 from core.engine import get_duckdb_connection
@@ -44,7 +44,7 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
         assert ParquetContractValidator.validate_file(conn, pq_path_3, contract_3, require_misc=False), "[REG-H3-SCH-02] Node Schema validation failed."
         
         # ---------------------------------------------------------
-        # Step 4 Contract Emulation (Isochrone Flattened Macro Schema)
+        # Step 4 Contract Emulation (Isochrone Flattened Macro Schema w/ Dual Geometry)
         # ---------------------------------------------------------
         pq_path_4 = tmp_path / "test_coverage_matrix.parquet"
         
@@ -54,7 +54,8 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
             "costing": "'auto'",
             "contour": "15",
             "h3_cell_res9": "622053393961615359::BIGINT",
-            "isochrone_geom": "ST_GeomFromText('POLYGON((4.3 50.8, 4.3 50.81, 4.31 50.81, 4.3 50.8))')"
+            "geom_valhalla": "ST_Multi(ST_GeomFromText('POLYGON((4.3 50.8, 4.3 50.81, 4.31 50.81, 4.3 50.8))'))",
+            "geom_h3_hull": "ST_Multi(ST_GeomFromText('POLYGON((4.3 50.8, 4.3 50.81, 4.31 50.81, 4.3 50.8))'))"
         }]
         ContractMockBuilder.create_table(conn, "test_step4", contract_4, rows_4)
         conn.execute(f"COPY test_step4 TO '{pq_path_4.as_posix()}' (FORMAT PARQUET)")

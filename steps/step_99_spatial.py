@@ -1,5 +1,5 @@
 # steps/step_99_spatial.py
-# VERSION ID: 01
+# VERSION ID: 04
 
 import sys
 import logging
@@ -146,7 +146,7 @@ def audit_step_3(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
 def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> Dict[str, Any]:
     """
     [TOOL-AUDIT-05] Spatial Analytics execution referencing strictly REG-H3-SCH-03 (Coverage Matrix).
-    Restores true Spatial Reach (km²) calculations natively via ST_Area.
+    Restores true Spatial Reach (km²) calculations natively via ST_Area evaluated on geom_h3_hull (Isochrone 'Vernis').
     Aggregates first via a DISTINCT CTE to prevent artificially multiplying metrics by the flattened H3 Macro/Micro cells.
     """
     results: Dict[str, Any] = {"global_yield": {"baseline_pois": 0, "routed_pois": 0, "success_rate": 0.0}, "matrix": []}
@@ -160,19 +160,19 @@ def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
         try:
             rows = conn.execute(f"""
                 WITH unique_origins AS (
-                    SELECT DISTINCT origin_h3, costing, contour, isochrone_geom
+                    SELECT DISTINCT origin_h3, costing, contour, geom_h3_hull
                     FROM read_parquet('{str_path}')
                 )
                 SELECT 
                     costing, contour,
                     COUNT(*) as iso_count,
                     COUNT(DISTINCT origin_h3) as unique_origins,
-                    MIN(ST_Area(isochrone_geom))/1000000.0 as min_reach,
-                    MAX(ST_Area(isochrone_geom))/1000000.0 as max_reach,
-                    AVG(ST_Area(isochrone_geom))/1000000.0 as avg_reach,
-                    APPROX_QUANTILE(ST_Area(isochrone_geom), 0.5)/1000000.0 as med_reach,
-                    STDDEV(ST_Area(isochrone_geom))/1000000.0 as std_reach,
-                    SUM(CASE WHEN ST_IsValid(isochrone_geom) = false THEN 1 ELSE 0 END) as invalid_count
+                    MIN(ST_Area(geom_h3_hull))/1000000.0 as min_reach,
+                    MAX(ST_Area(geom_h3_hull))/1000000.0 as max_reach,
+                    AVG(ST_Area(geom_h3_hull))/1000000.0 as avg_reach,
+                    APPROX_QUANTILE(ST_Area(geom_h3_hull), 0.5)/1000000.0 as med_reach,
+                    STDDEV(ST_Area(geom_h3_hull))/1000000.0 as std_reach,
+                    SUM(CASE WHEN ST_IsValid(geom_h3_hull) = false THEN 1 ELSE 0 END) as invalid_count
                 FROM unique_origins
                 GROUP BY costing, contour
                 ORDER BY costing, contour

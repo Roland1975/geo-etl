@@ -1,5 +1,5 @@
 # config/parquet_contracts.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
   title: "GeoParquet Data Contracts (Runtime SSOT)"
   description: "[GLOBAL-ARC-30] Single Source of Truth for physical schemas, validated dynamically at runtime."
@@ -171,9 +171,12 @@ contracts:
       - name: "parent_h3_res9"
         type: "BIGINT"
         description: "Mathematical parent at res 9 for fast broad-phase JOIN. Present if target_res=10."
-      - name: "isochrone_geom"
+      - name: "geom_valhalla"
         type: "GEOMETRY"
-        description: "Native Valhalla-generated footprint."
+        description: "Native Valhalla-generated footprint reprojected to EPSG:3812."
+      - name: "geom_h3_hull"
+        type: "GEOMETRY"
+        description: "Mathematical hull (e.g., ST_ConvexHull) of the H3 polyfill cells (Isochrone 'Vernis')."
 
   - step: "Step 5: Analytical Consolidation & Metrics"
     metadata:

@@ -1,5 +1,5 @@
 # steps/utils_semantic_render.py
-# VERSION ID: 01
+# VERSION ID: 02
 import logging
 import duckdb
 from pathlib import Path
@@ -24,7 +24,7 @@ def generate_txt_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConne
         return output_file
 
     logger.info(f"📄 Starting Ultra-Light TXT Audit ({len(parquet_files)} files)...")
-    HEAVY_COLS_TO_DROP = ['geometry', 'orig_wgs84', 'geom_3812', 'clipped_geom', 'isochrone_geom']
+    HEAVY_COLS_TO_DROP = ['geometry', 'orig_wgs84', 'geom_3812', 'clipped_geom', 'isochrone_geom', 'geom_valhalla', 'geom_h3_hull']
     
     with open(output_file, "w", encoding="utf-8") as f:
         f.write(f"=== GEO ETL AUDIT REPORT ===\nRUN: {run_name}\nFILES: {len(parquet_files)}\n\n")

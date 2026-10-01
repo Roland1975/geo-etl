@@ -1,5 +1,5 @@
 # core/qgis_builder.py
-# VERSION ID: 01
+# VERSION ID: 02
 import os
 import xml.etree.ElementTree as ET
 import hashlib
@@ -41,7 +41,9 @@ class QGISBuilder:
         elif color_mode == "auto": color = "30,120,250"
         elif color_mode == "bicycle": color = "230,100,50"
         elif color_mode == "pedestrian": color = "50,200,100"
-        elif color_mode == "transit": color = "168,85,247"  # [v0.47] Purple for GTFS Transit
+        elif color_mode == "transit": color = "168,85,247"
+        elif color_mode == "valhalla": color = "150,150,150"
+        elif color_mode == "hull": color = "30,200,100"
         elif semantic_val:
             hash_val = int(hashlib.md5(semantic_val.encode('utf-8')).hexdigest(), 16)
             color = f"{50 + (hash_val & 0xFF) % 150},{50 + ((hash_val >> 8) & 0xFF) % 150},{50 + ((hash_val >> 16) & 0xFF) % 150}"
@@ -52,7 +54,13 @@ class QGISBuilder:
 
         renderer = ET.SubElement(maplayer, 'renderer-v2', type="singleSymbol", symbollevels="0", forceraster="0", enableorderby="0")
         symbols = ET.SubElement(renderer, 'symbols')
-        alpha = "0.3" if color_mode == "grid" else "0.8"
+        
+        if color_mode == "valhalla":
+            alpha = "0.2"
+        elif color_mode == "grid" or color_mode == "hull":
+            alpha = "0.4"
+        else:
+            alpha = "0.8"
         
         if geom_type == "Point":
             symbol = ET.SubElement(symbols, 'symbol', alpha=alpha, type="marker", name="0", clip_to_extent="1", force_rhr="0")
@@ -70,9 +78,20 @@ class QGISBuilder:
             symbol = ET.SubElement(symbols, 'symbol', alpha=alpha, type="fill", name="0", clip_to_extent="1", force_rhr="0")
             layer = ET.SubElement(symbol, 'layer', {"class": "SimpleFill", "enabled": "1", "locked": "0", "pass": "0"})
             ET.SubElement(layer, 'prop', k="color", v=f"{color},255")
-            ET.SubElement(layer, 'prop', k="outline_color", v="30,30,30,255")
-            ET.SubElement(layer, 'prop', k="outline_width", v="0.5" if color_mode == "grid" else "0.2")
-            ET.SubElement(layer, 'prop', k="style", v="no" if color_mode == "grid" else "solid")
+            
+            if color_mode == "valhalla":
+                ET.SubElement(layer, 'prop', k="outline_color", v="100,100,100,255")
+                ET.SubElement(layer, 'prop', k="outline_style", v="dash")
+                ET.SubElement(layer, 'prop', k="outline_width", v="0.4")
+                ET.SubElement(layer, 'prop', k="style", v="solid")
+            elif color_mode == "hull":
+                ET.SubElement(layer, 'prop', k="outline_color", v=f"{color},255")
+                ET.SubElement(layer, 'prop', k="outline_width", v="0.6")
+                ET.SubElement(layer, 'prop', k="style", v="no")
+            else:
+                ET.SubElement(layer, 'prop', k="outline_color", v="30,30,30,255")
+                ET.SubElement(layer, 'prop', k="outline_width", v="0.5" if color_mode == "grid" else "0.2")
+                ET.SubElement(layer, 'prop', k="style", v="no" if color_mode == "grid" else "solid")
             
         ET.SubElement(maplayer, 'blendMode').text = "0"
 

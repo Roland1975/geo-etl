@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_25_config.py
-# VERSION ID: 01
+# VERSION ID: 03
 import pytest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
@@ -29,6 +29,33 @@ def test_GLOBAL_ARC_25_fragmented_load(tmp_path: Path) -> None:
         assert config["global.toi_name"] == "fragment_test", "Failed to parse 00_global.ini"
         assert config["global.export_parquet"] is True, "Failed to parse boolean in 00_global.ini"
         assert config["step_0.enabled"] is True, "Failed to parse boolean in 01_step_0.ini"
+
+def test_GLOBAL_CFG_1_inline_comments_parsing(tmp_path: Path) -> None:
+    """
+    [GLOBAL-CFG-1] Dynamic Configuration Mapping.
+    Validates that inline comments (using ';' or '#') are correctly stripped by the configparser,
+    allowing strings like 'False ; comment' to be accurately evaluated as strict boolean False.
+    """
+    ini_dir = tmp_path / "ini"
+    ini_dir.mkdir()
+    
+    # Mock INI fragment with heavy inline commenting
+    mock_ini_content = """[step_x]
+active = False ; This is a comment
+mode = True # This is another comment
+threshold = 15.5 ; Numerical comment
+"""
+    (ini_dir / "01_test.ini").write_text(mock_ini_content)
+    
+    with patch("config.settings.Path") as mock_path:
+        mock_path.return_value.parent = tmp_path
+        config = load_config(ini_dir_name="ini")
+        
+        # Assertions to guarantee the values are strictly typed and free of trailing comments
+        assert config["step_x.active"] is False, "Inline comment prevented False from being parsed as boolean."
+        assert config["step_x.mode"] is True, "Inline comment prevented True from being parsed as boolean."
+        # ast.literal_eval correctly evaluates '15.5' as a float
+        assert config["step_x.threshold"] == 15.5, "Numerical string parsing failed due to comment."
 
 @patch("steps.step_3.get_duckdb_connection")
 @patch("pathlib.Path.glob")

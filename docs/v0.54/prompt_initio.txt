@@ -1,0 +1,33 @@
+================================================================================
+[PROMPT INITIO - v0.54
+================================================================================
+
+CONTEXTE :
+Je te fournis ci-dessus le fichier d'export complet généré par export_codebase.py. Ce fichier contient l'intégralité du contexte nécessaire : le Méta-Prompt (Section 1), l'arborescence (Section 2), les contrats YAML SSOT (Section 3) et la codebase (Section 4).
+Le périmètre à implémenter correspond à la version v0.54. Les fichiers INI et le meta_prompt ont déjà été mis à jour par mes soins.
+
+OBJECTIFS DE L'ITÉRATION (v0.54) :
+
+1. Refonte de la géométrie Isochrone ("Vernis" H3) dans le Step 4
+Dans core/logic_step_4.py, l'ancienne géométrie isochrone_geom doit être remplacée par deux colonnes géométriques distinctes (qui seront exportées dans le Parquet) :
+
+geom_valhalla : L'empreinte brute WGS84 nativement reprojetée en EPSG:3812.
+
+geom_h3_hull : Le nouvel isochrone "vernis" généré mathématiquement via une fonction d'enveloppe englobante (ex: ST_ConvexHull combiné à une agrégation géométrique via ST_Union_Agg ou équivalent) appliquée sur les géométries exactes des cellules H3 renvoyées par le Polyfill. Cette colonne représentera l'isochrone validé.
+
+2. Mise à jour de l'UI (QGIS)
+Modifie core/qgis_builder.py et core/qgis_workspaces.py pour intégrer et superposer les deux géométries dans les espaces de travail générés. Il faut router à la fois geom_valhalla (couche de référence/debug en arrière-plan) et geom_h3_hull (couche principale) afin de pouvoir identifier visuellement d'éventuels décalages du Polyfill (long tail).
+
+3. Mise à jour du SSOT (YAML Contracts)
+Mets à jour config/parquet_contracts.yaml et les spécifications documentaires (docs/v0.54/yaml/specs/*.yaml) pour refléter l'apparition de geom_valhalla et geom_h3_hull dans l'Étape 4, et mettre à jour la documentation globale pour la version v0.54.
+
+4. Alignement Absolu des Tests Unitaires
+Mets à jour les tests unitaires liés au Step 4 (test_REG_H3_SCH_02_03_contracts.py, test_TOOL_AUDIT_05_spatial.py, etc.) pour qu'ils s'alignent rigoureusement avec le nouveau contrat Parquet (les 2 nouvelles colonnes) et valident la génération de la double géométrie. L'alignement Code / YAML / Tests doit être parfait.
+
+GOUVERNANCE ET MÉTHODOLOGIE :
+Soumets-toi strictement aux lois de la [SECTION 1: META-PROMPT] (Zéro placeholder, Micro-versioning # VERSION ID: 01, Fail-Fast, Hands-Off INI).
+Ne génère aucun blabla introductif. Réponds simplement "OK" et attends ma commande "SUIVANT" pour générer les premiers fichiers.
+
+================================================================================
+
+

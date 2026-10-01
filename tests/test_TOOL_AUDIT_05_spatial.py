@@ -1,5 +1,5 @@
 # tests/test_TOOL_AUDIT_05_spatial.py
-# VERSION ID: 01
+# VERSION ID: 02
 import duckdb
 import pytest
 from pathlib import Path
@@ -12,7 +12,7 @@ def test_TOOL_AUDIT_05_and_GLOBAL_ARC_28_spatial_analytics(memory_db: duckdb.Duc
     [TOOL-AUDIT-05] Spatial Analytics Audit.
     [GLOBAL-ARC-28] SSOT-Driven Mocks (Anti-Blind Mocks).
     Validates that the spatial metrics (Explosion Factor, Reach, Routing Yield)
-    correctly parse the strictly defined v0.45 schemas from Parquet files.
+    correctly parse the strictly defined v0.54 schemas (including Dual Geometries) from Parquet files.
     """
     run_name = "test_run"
     base_dir = tmp_path
@@ -40,7 +40,7 @@ def test_TOOL_AUDIT_05_and_GLOBAL_ARC_28_spatial_analytics(memory_db: duckdb.Duc
     memory_db.execute(f"COPY mock_fs TO '{fs_file.as_posix()}' (FORMAT PARQUET)")
     
     # ---------------------------------------------------------
-    # 2. Step 4 - Flattened Macro Mocking (SSOT-Driven)
+    # 2. Step 4 - Flattened Macro Mocking with Dual Geometry (SSOT-Driven)
     # ---------------------------------------------------------
     iso_file = step4_dir / "isochrones_auto_5.parquet"
     contract_iso = ParquetContractValidator.get_coverage_schema_contract(target_res=9)
@@ -49,7 +49,8 @@ def test_TOOL_AUDIT_05_and_GLOBAL_ARC_28_spatial_analytics(memory_db: duckdb.Duc
         "costing": "'auto'",
         "contour": "5",
         "h3_cell_res9": "622053393961615359::BIGINT",
-        "isochrone_geom": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')"
+        "geom_valhalla": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')",
+        "geom_h3_hull": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')"
     }]
     ContractMockBuilder.create_table(memory_db, "mock_iso", contract_iso, rows_iso)
     memory_db.execute(f"COPY mock_iso TO '{iso_file.as_posix()}' (FORMAT PARQUET)")

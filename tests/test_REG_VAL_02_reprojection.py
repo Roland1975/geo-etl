@@ -1,5 +1,5 @@
 # tests/test_REG_VAL_02_reprojection.py
-# VERSION ID: 01
+# VERSION ID: 02
 import duckdb
 import pytest
 from unittest.mock import patch, MagicMock
@@ -11,7 +11,7 @@ from tests.utils_mock import ContractMockBuilder
 def test_REG_VAL_02_reprojection(mock_post: MagicMock, memory_db: duckdb.DuckDBPyConnection) -> None:
     """
     [REG-VAL-02] Isochrone Reprojection.
-    Ensures Valhalla WGS84 outputs are forcibly reprojected to EPSG:3812.
+    Ensures Valhalla WGS84 outputs are forcibly reprojected to EPSG:3812 on the geom_valhalla field.
     Strictly utilizes SSOT Mocks [GLOBAL-ARC-28].
     """
     # Valid Brussels WGS84 coordinates from Valhalla JSON mock
@@ -36,7 +36,7 @@ def test_REG_VAL_02_reprojection(mock_post: MagicMock, memory_db: duckdb.DuckDBP
     processor = Step4ValhallaProcessor(memory_db, api_url="http://mock")
     processor.process_isochrones("mock_poi", "out_iso", {"mode": "auto", "contour": 5, "origin_res": 8, "target_res": 9})
     
-    res = memory_db.execute("SELECT ST_XMin(isochrone_geom) FROM out_iso").fetchone()
+    res = memory_db.execute("SELECT ST_XMin(geom_valhalla) FROM out_iso").fetchone()
     xmin = float(res[0]) if res and res[0] is not None else 0.0
     
     # Valid X coordinates in Lambert 2008 are around 649000. If reprojection failed, it would remain around 4.34.
