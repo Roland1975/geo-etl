@@ -1,5 +1,5 @@
 # core/logic_step_4.py
-# VERSION ID: 02
+# VERSION ID: 07
 import json
 import duckdb
 import logging
@@ -8,7 +8,13 @@ import threading
 import h3
 from typing import List, Dict, Any, Optional
 
-from core.udfs_spatial import _segmentize_udf, _dump_points_udf, _h3_latlng_to_cell_udf
+from core.udfs_spatial import (
+    _segmentize_udf, 
+    _dump_points_udf, 
+    _h3_latlng_to_cell_udf,
+    adaptive_hull_wkb,
+    parse_hull_profile
+)
 from core.udfs_matrix import h3_polyfill_udf, build_valhalla_isochrone_udf
 from core.utils_assertions import enforce_strict_multipart_geometry
 from core.parquet_contracts import ParquetContractValidator
@@ -21,13 +27,29 @@ class Step4ValhallaProcessor:
     Calculates dynamic origins using Asymmetric Seeding [REG-VAL-04] and outputs a Flattened
     Macro/Micro Table [REG-H3-OVL-01] optimized for Broad/Narrow phase SQL intersections.
     """
-    def __init__(self, conn: duckdb.DuckDBPyConnection, api_url: str = "http://localhost:8002", smoothing_profiles: Optional[Dict[str, Any]] = None, habitable_roads_classes: Optional[List[str]] = None, segmentize_step_m: float = 5.0, valhalla_timeout_sec: int = 30):
+    def __init__(
+        self, 
+        conn: duckdb.DuckDBPyConnection, 
+        api_url: str = "http://localhost:8002", 
+        smoothing_profiles: Optional[Dict[str, Any]] = None, 
+        habitable_roads_classes: Optional[List[str]] = None, 
+        segmentize_step_m: float = 5.0, 
+        valhalla_timeout_sec: int = 30,
+        config: Optional[Dict[str, Any]] = None
+    ):
         self.conn = conn
         self.api_url = api_url
         self.smoothing_profiles = smoothing_profiles or {}
         self.habitable_roads_classes = habitable_roads_classes or ['primary', 'secondary', 'tertiary', 'residential']
         self.segmentize_step_m = segmentize_step_m
         self.valhalla_timeout_sec = valhalla_timeout_sec
+        
+        # [GLOBAL-ARC-25] Rattachement direct à la configuration injectée ou au SSOT
+        if config is not None:
+            self.config = config
+        else:
+            from config.settings import CONFIG
+            self.config = CONFIG
         
         self.conn.execute("INSTALL spatial; LOAD spatial;")
         
@@ -56,6 +78,9 @@ class Step4ValhallaProcessor:
         self.conn.create_function("ST_Segmentize_UDF", _segmentize_udf, [bytes, float], bytes, null_handling="special") # type: ignore
         self.conn.create_function("ST_DumpPoints_UDF", _dump_points_udf, [bytes], 'BLOB[]', null_handling="special") # type: ignore
         self.conn.create_function("h3_latlng_to_cell_udf", _h3_latlng_to_cell_udf, [float, float, int], int, null_handling="special") # type: ignore
+
+        # [REG-VAL-06] UDF Morphologique Adaptative
+        self.conn.create_function("adaptive_hull_wkb", adaptive_hull_wkb, [bytes, str, float, float], bytes, null_handling="special") # type: ignore
 
         # [REG-H3-OVL-01] Flat Native Polyfill Strategy
         self.conn.create_function(
@@ -95,23 +120,6 @@ class Step4ValhallaProcessor:
         self.conn.create_function("h3_cell_to_lat_udf", _h3_cell_to_lat_udf, [int], float, null_handling="special") # type: ignore
         self.conn.create_function("h3_cell_to_lng_udf", _h3_cell_to_lng_udf, [int], float, null_handling="special") # type: ignore
 
-        # [REG-H3-SCH-03] UDF to generate the exact polygon WKB of an H3 cell for Hull calculation
-        def _h3_cell_to_polygon_wkb_udf(h3_index: int) -> Optional[bytes]:
-            if h3_index is None: return None
-            try:
-                import shapely.geometry, shapely.wkb, h3
-                h_str = hex(h3_index)[2:]
-                boundary = h3.cell_to_boundary(h_str) if hasattr(h3, 'cell_to_boundary') else h3.h3_to_geo_boundary(h_str)
-                coords = [(pt[1], pt[0]) for pt in boundary]
-                if coords[0] != coords[-1]: coords.append(coords[0])
-                poly = shapely.geometry.Polygon(coords)
-                return shapely.wkb.dumps(poly)
-            except Exception as e:
-                logger.error(f"UDF Hull Gen Error: {e}")
-                return None
-
-        self.conn.create_function("h3_cell_to_polygon_wkb_udf", _h3_cell_to_polygon_wkb_udf, [int], bytes, null_handling="special") # type: ignore
-
         # Valhalla Vectorized PyArrow UDF [GLOBAL-ARC-20] via Factory
         valhalla_arrow_udf = build_valhalla_isochrone_udf(self.api_url, self.smoothing_profiles, self._update_progress, self.valhalla_timeout_sec)
         self.conn.create_function(
@@ -128,13 +136,13 @@ class Step4ValhallaProcessor:
         """
         [REG-H3-SCH-03] Generates Network-Centric Isochrones and Flattened Macro/Micro Tables.
         [REG-VAL-04] Implements Asymmetric Seeding to strictly optimize centroid extractions.
+        [REG-VAL-06] Applies parametric hull geometry resolution (Convex vs Concave Smoothed).
         """
         costing = str(profile.get("mode", "auto"))
         contour = int(profile.get("contour", 5))
         target_res = int(profile.get("target_res", 9))
         origin_res = int(profile.get("origin_res", 8))
         
-        # Extract optional speed parameters for the Valhalla UDF (Excluding origin_res)
         opts = {k: v for k, v in profile.items() if k not in ["mode", "contour", "target_res", "origin_res"]}
         opts_str = json.dumps(opts) if opts else ""
             
@@ -144,8 +152,6 @@ class Step4ValhallaProcessor:
             col_type = columns.get("geometry", "GEOMETRY")
         except duckdb.BinderException:
             logger.warning(f"Table missing in {source_expression}. Skipping Routing execution.")
-            
-            # [GLOBAL-ARC-14] Dynamic Empty Fallback referencing SSOT [GLOBAL-ARC-30]
             contract = ParquetContractValidator.get_coverage_schema_contract(target_res)
             empty_cols = []
             for col_name, col_type_expected in contract.items():
@@ -165,7 +171,6 @@ class Step4ValhallaProcessor:
         geom_expr = "ST_GeomFromWKB(geometry)" if "BLOB" in col_type else "geometry"
         roads_sql = ", ".join([f"'{r}'" for r in self.habitable_roads_classes])
         
-        # [GLOBAL-ARC-15] Safe Semantic Introspection for habitable roads
         if costing == "transit":
             class_filter = "1=1"
         else:
@@ -173,10 +178,8 @@ class Step4ValhallaProcessor:
                 self.conn.execute(f"SELECT misc['class'] FROM {source_expression} LIMIT 1")
                 class_filter = f"misc['class'] IN ({roads_sql})"
             except duckdb.BinderException:
-                # Safe fallback if the column structure is completely missing (e.g., empty state)
                 class_filter = "1=0"
         
-        # [REG-VAL-04] Asymmetric Seeding Architecture
         target_h3_col = f"h3_res{origin_res}"
         has_origin_res = target_h3_col in columns
 
@@ -198,6 +201,8 @@ class Step4ValhallaProcessor:
                     h3_cell_to_lng_udf(origin_h3) AS lon, 
                     h3_cell_to_lat_udf(origin_h3) AS lat
                 FROM origins
+                WHERE origin_h3 IS NOT NULL
+                ORDER BY origin_h3 ASC
             """
         else:
             logger.info(f"   [REG-VAL-04] Origin Res {origin_res} missing. Using Dynamic Geometric Mode (Densification).")
@@ -223,7 +228,9 @@ class Step4ValhallaProcessor:
                     GROUP BY 1
                 )
                 SELECT origin_h3, ST_X(origin_centroid) AS lon, ST_Y(origin_centroid) AS lat
-                FROM origins WHERE origin_h3 IS NOT NULL
+                FROM origins 
+                WHERE origin_h3 IS NOT NULL
+                ORDER BY origin_h3 ASC
             """
 
         self.conn.execute(f"CREATE TEMP TABLE tmp_valhalla_inputs_{output_table_name} AS {origins_sql}")
@@ -232,7 +239,10 @@ class Step4ValhallaProcessor:
         self.total_calls = res_poi[0] if res_poi else 0
         self.processed_calls = 0
 
-        # Physical separation of tables based on explicit configuration (Macro vs Micro)
+        # [REG-VAL-06] Expression SQL dynamique de l'enveloppe
+        hull_expr = get_hull_sql_expression(self.config, costing, contour, geom_cells_col="geom_valhalla")
+
+        # [PERF] On factorise ST_Multi({hull_expr}) dans le CTE hulls (1 calcul par origine) AVANT le unnest
         if target_res == 9:
             sql_query = f"""
             WITH valhalla_api AS (
@@ -245,28 +255,19 @@ class Step4ValhallaProcessor:
                     ST_Multi(ST_MakeValid(ST_Transform(ST_GeomFromGeoJSON(geojson_str), 'OGC:CRS84', 'EPSG:3812'))) AS geom_valhalla
                 FROM valhalla_api WHERE geojson_str IS NOT NULL
             ),
-            h3_arrays AS (
-                SELECT origin_h3, costing, contour, geom_valhalla,
-                h3_polyfill_udf(ST_AsWKB(ST_Transform(geom_valhalla, 'EPSG:3812', 'OGC:CRS84')), 9) AS h3_cells
-                FROM geoms
-            ),
-            unnested AS (
-                SELECT origin_h3, costing, contour, geom_valhalla,
-                unnest(h3_cells) AS h3_cell_res9
-                FROM h3_arrays
-            ),
             hulls AS (
-                SELECT origin_h3, costing, contour,
-                ST_ConvexHull(ST_Union_Agg(ST_Transform(ST_GeomFromWKB(h3_cell_to_polygon_wkb_udf(h3_cell_res9)), 'OGC:CRS84', 'EPSG:3812'))) AS geom_h3_hull
-                FROM unnested
-                GROUP BY origin_h3, costing, contour
+                SELECT 
+                    origin_h3, costing, contour,
+                    geom_valhalla,
+                    ST_Multi({hull_expr}) AS geom_h3_hull
+                FROM geoms
             )
             SELECT 
-                u.origin_h3, u.costing, u.contour, u.h3_cell_res9,
-                u.geom_valhalla,
-                ST_Multi(h.geom_h3_hull) AS geom_h3_hull
-            FROM unnested u
-            LEFT JOIN hulls h ON u.origin_h3 = h.origin_h3 AND u.costing = h.costing AND u.contour = h.contour;
+                origin_h3, costing, contour,
+                unnest(h3_polyfill_udf(ST_AsWKB(ST_Transform(geom_valhalla, 'EPSG:3812', 'OGC:CRS84')), 9)) AS h3_cell_res9,
+                geom_valhalla,
+                geom_h3_hull
+            FROM hulls;
             """
         else:
             sql_query = f"""
@@ -280,30 +281,28 @@ class Step4ValhallaProcessor:
                     ST_Multi(ST_MakeValid(ST_Transform(ST_GeomFromGeoJSON(geojson_str), 'OGC:CRS84', 'EPSG:3812'))) AS geom_valhalla
                 FROM valhalla_api WHERE geojson_str IS NOT NULL
             ),
-            h3_arrays AS (
-                SELECT origin_h3, costing, contour, geom_valhalla,
-                h3_polyfill_udf(ST_AsWKB(ST_Transform(geom_valhalla, 'EPSG:3812', 'OGC:CRS84')), 10) AS h3_cells
+            hulls AS (
+                SELECT 
+                    origin_h3, costing, contour,
+                    geom_valhalla,
+                    ST_Multi({hull_expr}) AS geom_h3_hull
                 FROM geoms
             ),
             unnested AS (
-                SELECT origin_h3, costing, contour, geom_valhalla,
-                unnest(h3_cells) AS h3_cell_res10
-                FROM h3_arrays
-            ),
-            hulls AS (
-                SELECT origin_h3, costing, contour,
-                ST_ConvexHull(ST_Union_Agg(ST_Transform(ST_GeomFromWKB(h3_cell_to_polygon_wkb_udf(h3_cell_res10)), 'OGC:CRS84', 'EPSG:3812'))) AS geom_h3_hull
-                FROM unnested
-                GROUP BY origin_h3, costing, contour
+                SELECT 
+                    origin_h3, costing, contour,
+                    unnest(h3_polyfill_udf(ST_AsWKB(ST_Transform(geom_valhalla, 'EPSG:3812', 'OGC:CRS84')), 10)) AS h3_cell_res10,
+                    geom_valhalla,
+                    geom_h3_hull
+                FROM hulls
             )
             SELECT 
-                u.origin_h3, u.costing, u.contour,
-                u.h3_cell_res10,
-                h3_to_parent_udf(u.h3_cell_res10, 9) AS parent_h3_res9,
-                u.geom_valhalla,
-                ST_Multi(h.geom_h3_hull) AS geom_h3_hull
-            FROM unnested u
-            LEFT JOIN hulls h ON u.origin_h3 = h.origin_h3 AND u.costing = h.costing AND u.contour = h.contour;
+                origin_h3, costing, contour,
+                h3_cell_res10,
+                h3_to_parent_udf(h3_cell_res10, 9) AS parent_h3_res9,
+                geom_valhalla,
+                geom_h3_hull
+            FROM unnested;
             """
         
         self.conn.execute(f"CREATE TABLE {output_table_name} AS {sql_query}")
@@ -313,3 +312,23 @@ class Step4ValhallaProcessor:
         if res_cnt and res_cnt[0] > 0:
             enforce_strict_multipart_geometry(self.conn, output_table_name, "geom_valhalla", "MULTIPOLYGON")
             enforce_strict_multipart_geometry(self.conn, output_table_name, "geom_h3_hull", "MULTIPOLYGON")
+
+def get_hull_sql_expression(
+    config: Dict[str, Any], 
+    mode: str, 
+    contour: int, 
+    geom_cells_col: str = "geom_cells_3812"
+) -> str:
+    """
+    [REG-VAL-06] Generates the optimal DuckDB SQL clause for geom_h3_hull based on the INI configuration.
+    Uses native C++ ST_ConvexHull when convex is requested, or the Shapely adaptive UDF for concave/smoothed hulls.
+    """
+    profile = parse_hull_profile(config, mode, contour)
+    method = str(profile.get("method", "convex")).lower()
+    
+    if method == "concave":
+        ratio = float(profile.get("ratio", 0.05))
+        tolerance = float(profile.get("tolerance", 25.0))
+        return f"ST_GeomFromWKB(adaptive_hull_wkb(ST_AsWKB({geom_cells_col}), 'concave', {ratio}, {tolerance}))"
+    else:
+        return f"ST_ConvexHull({geom_cells_col})"

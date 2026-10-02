@@ -1,5 +1,5 @@
-# docs/v0.54/yaml/specs/04_ui.yaml
-# VERSION ID: 02
+# docs/v0.55/yaml/specs/04_ui.yaml
+# VERSION ID: 06
 document:
   title: "User Interface & Visualization Rules (UI-X)"
   description: "Règles dictant la génération des Workspaces QGIS, les optimisations de rendu graphique et l'assemblage du portail HTML."
@@ -95,7 +95,7 @@ specifications:
   - id: "UI-PORTAL-01"
     perimeters:
       - "QA 99"
-    title: "QA Hub Portal"
-    description: "Portail HTML agrégateur (PicoCSS et Jinja2) offrant au data engineer un point d'accès unifié vers toutes les matrices d'audit sémantiques, dashboards spatiaux et journaux d'exécution."
-    implementation: "Jinja2 + PicoCSS"
-    test_binding: "N/A"
+    title: "QA Hub Portal & Geometry Laboratory"
+    description: "Portail HTML agrégateur (PicoCSS et Jinja2) offrant un point d'accès unifié. Intègre MapLibre GL JS et Turf.js pour le web-mapping interactif (Laboratory Multi-Geometry : Trace Valhalla, Convex Hull, Concave Équilibré 0.15, Concave Serré 0.05, Concave Serré Lissé 25m et cellules H3) échantillonné par mode avec filtrage dynamique et comparateur chiffré de surfaces."
+    implementation: "Jinja2 + MapLibre GL JS + Shapely Concave/Simplify Synthesis"
+    test_binding: "test_UI_PORTAL_01_geojson.py"

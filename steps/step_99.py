@@ -1,5 +1,5 @@
 # steps/step_99.py
-# VERSION ID: 01
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -45,7 +45,7 @@ def run_step_99(config: Dict[str, Any], run_dir: Path) -> None:
             
         # [UI-PORTAL-01] Execute portal generator last to index all generated files
         logger.info("   🌐 Generating QA Hub Portal [UI-PORTAL-01]...")
-        generate_qa_portal(run_name, base_dir)
+        generate_qa_portal(config, run_name, base_dir)
             
     except Exception as e:
         # [GLOBAL-ARC-27] Strict Exception Bubbling

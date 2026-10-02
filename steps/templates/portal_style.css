@@ -1,0 +1,158 @@
+/* steps/templates/portal_style.css */
+/* VERSION ID: 01 */
+
+:root {
+    --pico-font-size: 1.05rem;
+}
+
+body {
+    padding-top: 2rem;
+    padding-bottom: 3rem;
+}
+
+.portal-header {
+    margin-bottom: 3rem;
+    border-bottom: 2px solid var(--pico-muted-border-color);
+    padding-bottom: 1.5rem;
+}
+
+.portal-header h1 {
+    color: var(--pico-primary);
+    margin-bottom: 0.2rem;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.run-badge {
+    background-color: var(--pico-primary-background);
+    color: var(--pico-primary-inverse);
+    padding: 4px 12px;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    font-family: monospace;
+    font-weight: bold;
+}
+
+.report-card {
+    background-color: var(--pico-form-element-disabled-background-color);
+    border: 1px solid var(--pico-form-element-border-color);
+    border-radius: var(--pico-border-radius);
+    padding: 1.5rem;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+}
+
+.report-card h3 {
+    color: var(--pico-h1-color);
+    border-bottom: 1px solid var(--pico-muted-border-color);
+    padding-bottom: 0.5rem;
+    margin-bottom: 1rem;
+    font-size: 1.3rem;
+}
+
+.report-card h3 span.icon {
+    margin-right: 8px;
+}
+
+.report-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    flex-grow: 1;
+}
+
+.report-list li {
+    margin-bottom: 1rem;
+    padding: 0.75rem;
+    background-color: rgba(0, 0, 0, 0.15);
+    border-radius: 6px;
+    border-left: 4px solid var(--pico-primary);
+}
+
+.report-list li.spatial {
+    border-left-color: #c084fc;
+}
+
+.report-list li.semantic {
+    border-left-color: #3b82f6;
+}
+
+.report-list li.logs {
+    border-left-color: #94a3b8;
+}
+
+.report-title {
+    font-weight: bold;
+    font-size: 1.05rem;
+    display: block;
+    margin-bottom: 0.25rem;
+    color: var(--pico-color);
+}
+
+.report-desc {
+    font-size: 0.85rem;
+    color: var(--pico-muted-color);
+    display: block;
+    margin-bottom: 0.75rem;
+    line-height: 1.4;
+}
+
+.report-btn {
+    padding: 0.3rem 0.8rem;
+    font-size: 0.85rem;
+    display: inline-block;
+    text-decoration: none;
+    text-align: center;
+}
+
+.empty-state {
+    color: var(--pico-muted-color);
+    font-style: italic;
+    font-size: 0.95rem;
+}
+
+/* MapLibre Dark Mode Overrides */
+.maplibregl-popup-content {
+    background-color: var(--pico-background-color);
+    color: var(--pico-color);
+    border: 1px solid var(--pico-muted-border-color);
+    border-radius: var(--pico-border-radius);
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.5);
+    padding: 12px 15px;
+}
+
+.maplibregl-popup-close-button {
+    color: var(--pico-color);
+    font-size: 1.2rem;
+    padding: 4px;
+}
+
+.maplibregl-popup-close-button:hover {
+    background-color: transparent;
+    color: var(--pico-primary);
+}
+
+.maplibregl-popup-anchor-bottom .maplibregl-popup-tip {
+    border-top-color: var(--pico-muted-border-color);
+}
+
+.maplibregl-popup-anchor-top .maplibregl-popup-tip {
+    border-bottom-color: var(--pico-muted-border-color);
+}
+
+.layer-toggles label {
+    display: flex;
+    align-items: center;
+    margin-bottom: 6px;
+    font-size: 0.9em;
+    cursor: pointer;
+}
+
+.layer-toggles input[type="checkbox"] {
+    margin-right: 10px;
+    width: 1.1em;
+    height: 1.1em;
+}

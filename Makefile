@@ -102,3 +102,19 @@ release:
 	fi
 	@chmod +x tools/release.sh
 	@./tools/release.sh "$(m)" "$(v)"
+
+# ==========================================
+# CIBLES DE NETTOYAGE
+# ==========================================
+# Purge les caches locaux et les artefacts de compilation.
+# 
+# Usage : 
+#   make clean
+# ==========================================
+clean:
+	@echo "=================================================="
+	@echo "🧹 NETTOYAGE DES CACHES ET ARTEFACTS..."
+	@echo "=================================================="
+	rm -rf .mypy_cache .pytest_cache
+	find . -type d -name "__pycache__" -exec rm -rf {} +
+	@echo "✅ Environnement nettoyé."

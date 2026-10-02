@@ -1,0 +1,28 @@
+================================================================================
+PROMPT INITIO - v0.55
+================================================================================
+
+OBJECTIFS DE L'ITÉRATION (v0.55c) :
+
+1. Extraction et Reprojection GeoJSON à la volée (DuckDB)
+Dans steps/step_99_portal.py, implémente une fonction d'échantillonnage exploitant une connexion DuckDB en mémoire. Cette fonction doit cibler les isochrones générés à l'Étape 4, extraire une origine aléatoire (USING SAMPLE 1), reprojeter geom_valhalla et geom_h3_hull depuis EPSG:3812 vers OGC:CRS84 (WGS84), et formater le résultat final sous forme de FeatureCollection GeoJSON.
+
+2. Intégration Native UI (MapLibre GL JS)
+Modifie le master template Jinja2 (steps/templates/portal_index.html.j2) pour y embarquer MapLibre GL JS. Injecte le GeoJSON généré par l'Étape 99 pour superposer la double géométrie de manière interactive :
+- La géométrie Valhalla (source brute) doit apparaître en contour tireté (debug).
+- La géométrie H3 (vernis) doit apparaître en polygone plein translucide.
+- Ajoute une heuristique JavaScript simple pour centrer automatiquement la vue (fitBounds) sur les coordonnées du GeoJSON injecté.
+
+3. Alignement des Tests Unitaires
+Mets à jour ou crée les tests unitaires associés à l'Étape 99 (ex: test_UI_PORTAL_01.py ou test_step_99.py) pour valider la robustesse de l'extraction GeoJSON. Il faudra mocker DuckDB pour s'assurer que le portail se génère correctement même si l'Étape 4 est vide (Empty State) ou si l'extraction échoue.
+
+4. Mise à jour de la Documentation (YAML)
+Mets à jour les spécifications documentaires (docs/v0.55/yaml/specs/*.yaml) pour documenter l'apparition du Web-Mapping natif dans le portail QA. Le contrat de données (parquet_contracts.yaml) ne change pas pour cette itération purement UI.
+
+GOUVERNANCE ET MÉTHODOLOGIE :
+Soumets-toi strictement aux lois de la [SECTION 1: META-PROMPT] (Zéro placeholder, Micro-versioning # VERSION ID: 01, Fail-Fast, Hands-Off INI).
+Environnement Devcontainer (Docker) : Si une nouvelle librairie Python ou dépendance système est techniquement indispensable, elle doit impérativement être déclarée et justifiée via la modification de requirements.txt et/ou Dockerfile. (Pour MapLibre, privilégie le chargement CDN dans le template HTML).
+Ne génère aucun blabla introductif. Réponds simplement "OK" et attends ma commande "SUIVANT" pour générer les premiers fichiers.
+================================================================================
+
+

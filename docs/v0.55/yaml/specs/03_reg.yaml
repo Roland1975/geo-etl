@@ -152,6 +152,15 @@ specifications:
     implementation: "origin_centroid & costing_options"
     test_binding: "test_REG_VAL_05_parametric.py"
 
+  - id: "REG-VAL-06"
+    perimeters:
+      - "STEP 4"
+      - "STEP 99"
+    title: "Parametric Adaptive Isochrone Hull & Strict Zero-Fallback"
+    description: "Sélectionne dynamiquement l'enveloppe morphologique optimale (Convex vs Concave lissé) selon le doublet (mode, contour) explicitement configuré dans l'INI. Interdit formellement toute valeur de repli par défaut (aucun fallback permissif) : tout profil non déclaré lève immédiatement une KeyError [GLOBAL-ARC-25]."
+    implementation: "core.udfs_spatial.parse_hull_profile & steps.step_4.run_step_4"
+    test_binding: "tests/test_REG_VAL_06_adaptive_hull.py"
+
   - id: "REG-METRICS-01"
     perimeters:
       - "STEP 5"

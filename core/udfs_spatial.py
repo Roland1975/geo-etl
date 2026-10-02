@@ -1,21 +1,16 @@
 # core/udfs_spatial.py
 # VERSION ID: 03
-import h3
-import shapely.wkb
-import shapely.geometry
+import ast
+import json
 import logging
 import duckdb
-from typing import List, Optional, Set
+import h3
+import shapely
+import shapely.wkb
+import shapely.geometry
+from typing import List, Optional, Dict, Any
 
 logger = logging.getLogger(__name__)
-
-__all__ = [
-    "_segmentize_udf", 
-    "_dump_points_udf", 
-    "_h3_latlng_to_cell_udf", 
-    "_h3_polygon_wkb_to_cells_udf", 
-    "register_core_spatial_udfs"
-]
 
 def _segmentize_udf(geom_blob: Optional[bytes], step: float) -> Optional[bytes]:
     if geom_blob is None: return None
@@ -69,7 +64,7 @@ def _h3_polygon_wkb_to_cells_udf(geom_blob: Optional[bytes], res: int) -> List[i
         if geom.area < 1e-7:
             return []
 
-        cells: Set[int] = set()
+        cells: set[int] = set()
         geoms_to_process = geom.geoms if hasattr(geom, 'geoms') else [geom]
         
         for g in geoms_to_process:
@@ -96,3 +91,72 @@ def register_core_spatial_udfs(conn: duckdb.DuckDBPyConnection) -> None:
     conn.create_function("ST_DumpPoints_UDF", _dump_points_udf, [bytes], 'BLOB[]', null_handling="special") # type: ignore
     conn.create_function("h3_latlng_to_cell_udf", _h3_latlng_to_cell_udf, [float, float, int], int, null_handling="special") # type: ignore
     conn.create_function("h3_polygon_wkb_to_cells_udf", _h3_polygon_wkb_to_cells_udf, [bytes, int], 'BIGINT[]', null_handling="special") # type: ignore
+
+def adaptive_hull_wkb(
+    geom_wkb: Optional[bytes], 
+    method: str = "convex", 
+    ratio: float = 0.05, 
+    tolerance: float = 25.0
+) -> Optional[bytes]:
+    """
+    [REG-VAL-06] Computes the adaptive morphological hull (Convex or Concave + Smoothing)
+    in metric Belgian Lambert 2008 (EPSG:3812).
+    """
+    if geom_wkb is None:
+        return None
+    try:
+        geom = shapely.wkb.loads(geom_wkb)
+        if geom.is_empty:
+            return None
+        
+        if method.lower() == "concave" and hasattr(shapely, "concave_hull"):
+            hull = shapely.concave_hull(geom, ratio=ratio)
+            if tolerance > 0.0:
+                hull = hull.buffer(15.0).buffer(-15.0).simplify(tolerance, preserve_topology=True)
+        else:
+            hull = geom.convex_hull
+            
+        return shapely.wkb.dumps(hull)
+    except Exception as e:
+        logger.warning(f"Failed to calculate adaptive hull: {e}")
+        return None
+
+def parse_hull_profile(config: Dict[str, Any], mode: str, contour: int) -> Dict[str, Any]:
+    """
+    [REG-VAL-06] Extracts the parametric hull configuration for a given transport mode and contour.
+    [GLOBAL-ARC-25] Strict fail-fast evaluation: raises KeyError if the profile is not explicitly defined in the INI.
+    No silent default fallback allowed.
+    """
+    key = "step_4.isochrone_hull_profiles" if "step_4.isochrone_hull_profiles" in config else "isochrone_hull_profiles"
+    if key not in config:
+        raise KeyError(f"[GLOBAL-ARC-25] Configuration key '{key}' is missing from INI.")
+
+    raw = config[key]
+    if isinstance(raw, str):
+        try:
+            profiles = json.loads(raw)
+        except Exception:
+            profiles = ast.literal_eval(raw)
+    elif isinstance(raw, dict):
+        profiles = raw
+    else:
+        raise ValueError(f"[GLOBAL-ARC-25] 'step_4.isochrone_hull_profiles' must be a dict or valid JSON/dict string, got {type(raw)}.")
+
+    if mode not in profiles:
+        raise KeyError(f"[GLOBAL-ARC-25] Missing hull profile definition for mode '{mode}' in INI [step_4.isochrone_hull_profiles].")
+
+    mode_contours = profiles[mode]
+    if not isinstance(mode_contours, dict):
+        raise ValueError(f"[GLOBAL-ARC-25] Hull contours for mode '{mode}' must be a dictionary of contours.")
+
+    if contour in mode_contours:
+        profile = mode_contours[contour]
+    elif str(contour) in mode_contours:
+        profile = mode_contours[str(contour)]
+    else:
+        raise KeyError(f"[GLOBAL-ARC-25] Missing hull profile definition for mode '{mode}' and contour {contour}m in INI [step_4.isochrone_hull_profiles].")
+
+    if not isinstance(profile, dict) or "method" not in profile:
+        raise ValueError(f"[GLOBAL-ARC-25] Hull profile for mode '{mode}' and contour {contour}m must explicitly specify a 'method' ('convex' or 'concave').")
+
+    return profile
