@@ -1,0 +1,32 @@
+# config/contracts/03_step_4.yaml
+# VERSION ID: 01
+contracts:
+  - step: "Step 4: Isochrone Flattened Schema (Macro/Micro)"
+    metadata:
+      target_crs: "EPSG:3812"
+      origin_crs: "Computed dynamically from WGS84 network centroids. [REG-H3-SCH-03]"
+    columns:
+      - name: "origin_h3"
+        type: "BIGINT"
+        description: "Network-Centric origin H3 cell (dynamic seed resolution)."
+      - name: "costing"
+        type: "VARCHAR"
+        description: "Transport model (e.g., auto, bicycle, pedestrian)."
+      - name: "contour"
+        type: "INTEGER"
+        description: "Time contour limit (in minutes)."
+      - name: "h3_cell_res9"
+        type: "BIGINT"
+        description: "Flattened H3 cell at resolution 9 (Macro Phase). Present if target_res=9."
+      - name: "h3_cell_res10"
+        type: "BIGINT"
+        description: "Flattened H3 cell at resolution 10 (Micro Phase). Present if target_res=10."
+      - name: "parent_h3_res9"
+        type: "BIGINT"
+        description: "Mathematical parent at res 9 for fast broad-phase JOIN. Present if target_res=10."
+      - name: "geom_valhalla"
+        type: "GEOMETRY"
+        description: "Native Valhalla-generated footprint reprojected to EPSG:3812."
+      - name: "geom_h3_hull"
+        type: "GEOMETRY"
+        description: "Strict adaptive morphological hull derived exclusively from the H3 cells spatial aggregate (geom_cells_3812) to ensure perfect topological parity [GLOBAL-ARC-32]."

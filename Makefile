@@ -1,5 +1,5 @@
 # Makefile
-# VERSION ID: MAK01
+# VERSION ID: MAK02
 
 # Environment detection (Host vs Container)
 DOCKER_ENV := $(wildcard /.dockerenv)
@@ -84,6 +84,35 @@ export:
 	fi
 	@chmod +x tools/export_codebase.py
 	@python tools/export_codebase.py $(v)
+
+# ==========================================
+# CIBLES DE MAINTENANCE (Mise à jour des chemins)
+# ==========================================
+# Met à jour récursivement les chemins obsolètes (ex: docs/v0.55b/) 
+# vers la nouvelle version dans le répertoire de documentation fraîchement dupliqué.
+# 
+# Usage : 
+#   make update_paths v=v0.56
+# ==========================================
+update_paths:
+	@if [ -z "$(v)" ]; then \
+		echo "❌ Erreur : La variable 'v' (version) est requise."; \
+		echo "💡 Usage : make update_paths v=v0.56"; \
+		exit 1; \
+	fi
+	@if [ ! -d "docs/$(v)" ]; then \
+		echo "❌ Erreur : Le répertoire docs/$(v) n'existe pas."; \
+		exit 1; \
+	fi
+	@echo "=================================================="
+	@echo "🔄 MISE À JOUR DES CHEMINS D'ACCÈS VERS docs/$(v)/"
+	@echo "=================================================="
+ifeq ($(DOCKER_ENV),)
+	@docker exec -it geo-etl bash -c "find docs/$(v) -type f \( -name '*.yaml' -o -name '*.txt' \) -exec sed -i -E 's|docs/v[0-9]+\.[0-9]+[a-z]?|docs/$(v)|g' {} +"
+else
+	@find docs/$(v) -type f \( -name '*.yaml' -o -name '*.txt' \) -exec sed -i -E 's|docs/v[0-9]+\.[0-9]+[a-z]?|docs/$(v)|g' {} +
+endif
+	@echo "✅ Fichiers mis à jour avec succès dans docs/$(v)/"
 
 # ==========================================
 # CIBLES DE PUBLICATION (Release)

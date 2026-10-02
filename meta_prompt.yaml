@@ -36,3 +36,12 @@ ai_directives:
     
     - id: "SEQUENTIAL_OPERATION"
       rule: "Ne passe à la suite QUE sur le mot-clé exact : 'SUIVANT'."
+
+    - id: "STRICT_MICRO_MODULARITY"
+      rule: "Token Economy. Aucun fichier généré ne doit dépasser idéalement 150 à 200 lignes. L'architecture doit être fractale : divise les responsabilités complexes en sous-fichiers importables."
+    
+    - id: "STRICT_LANGUAGE_ISOLATION"
+      rule: "Interdiction de mélanger massivement les langages. Le SQL lourd (> 10 lignes) doit résider dans des fichiers '.sql' dédiés et lus par Python. Le JavaScript lourd et les Macros Jinja2 doivent être extraits dans des sous-fichiers 'components/xxx.j2' et importés via la balise d'inclusion Jinja2."
+    
+    - id: "DECOUPLED_VERSIONING"
+      rule: "Chaque sous-composant (le fichier SQL, le composant JS, le module Python) possède son propre '# VERSION ID'. Lorsqu'une logique change, modifie UNIQUEMENT le sous-fichier concerné, en incrémentant son propre VERSION ID, sans regénérer le fichier parent qui l'importe."

@@ -1,5 +1,5 @@
 # tools/generate_docs.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import sys
 import argparse
@@ -37,7 +37,6 @@ def generate_html_docs(run_dir: Path, version: str) -> None:
     env = Environment(loader=FileSystemLoader(str(tpl_dir)))
 
     # Target mappings: (YAML Input Path, Jinja2 Template, HTML Output)
-    # Output files are agnostic, the macro-version is only used to find the source YAMLs
     targets: List[Tuple[Path, str, str]] = [
         (yaml_dir / "parquet_contracts.yaml", "parquet_contracts.html.j2", "parquet_contracts.html"),
         (yaml_dir / "pipeline.yaml", "pipeline.html.j2", "pipeline.html"),
@@ -49,9 +48,9 @@ def generate_html_docs(run_dir: Path, version: str) -> None:
     for yaml_path, tpl_file, out_file in targets:
         out_path = html_dir / out_file
         
+        # [GLOBAL-ARC-4] Strict Fail-Fast instead of a silent warning
         if not yaml_path.exists():
-            logger.warning(f"⚠️ YAML source {yaml_path.name} not found in capsule. Skipping.")
-            continue
+            raise FileNotFoundError(f"[GLOBAL-ARC-4] Time Capsule integrity failed: Missing YAML source {yaml_path.name}.")
             
         try:
             with open(yaml_path, 'r', encoding='utf-8') as f:

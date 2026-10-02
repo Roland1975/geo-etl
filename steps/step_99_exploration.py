@@ -1,5 +1,5 @@
 # steps/step_99_exploration.py
-# VERSION ID: 01
+# VERSION ID: 02
 import duckdb
 import pandas as pd
 from pathlib import Path
@@ -27,19 +27,9 @@ def run_exploration_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyCo
     poi_files = list(step2_dir.glob("places_place_*.parquet"))
     if poi_files:
         try:
-            query_poi = f"""
-                SELECT 
-                    id, 
-                    misc.categories."primary" AS primary_category,
-                    try_cast(misc.confidence AS FLOAT) AS confidence,
-                    misc."names"."primary" AS name,
-                    misc.phones[1] AS phone,
-                    misc.websites[1] AS website
-                FROM read_parquet('{poi_files[0].as_posix()}')
-                WHERE misc.categories."primary" IS NOT NULL
-                ORDER BY confidence DESC
-                LIMIT 100
-            """
+            sql_template_poi = Path("steps/sql/step99_exploration_poi.sql").read_text(encoding="utf-8")
+            query_poi = sql_template_poi.format(poi_file_path=poi_files[0].as_posix())
+            
             df_poi = conn.execute(query_poi).df()
             poi_html = df_poi.to_html(classes="striped", index=False, na_rep="N/A")
         except duckdb.BinderException as e:
@@ -56,17 +46,9 @@ def run_exploration_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyCo
     net_files = list(step2_dir.glob("transportation_segment_*.parquet"))
     if net_files:
         try:
-            query_net = f"""
-                SELECT 
-                    id, 
-                    misc."class" AS road_class,
-                    misc."names"."primary" AS name,
-                    misc.speed_limits[1].max_speed."value" AS max_speed_limit,
-                    misc.road_surface[1]."value" AS surface
-                FROM read_parquet('{net_files[0].as_posix()}')
-                WHERE misc."class" IS NOT NULL
-                LIMIT 100
-            """
+            sql_template_net = Path("steps/sql/step99_exploration_net.sql").read_text(encoding="utf-8")
+            query_net = sql_template_net.format(net_file_path=net_files[0].as_posix())
+            
             df_net = conn.execute(query_net).df()
             net_html = df_net.to_html(classes="striped", index=False, na_rep="N/A")
         except duckdb.BinderException as e:

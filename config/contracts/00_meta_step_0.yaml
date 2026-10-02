@@ -1,0 +1,36 @@
+# config/contracts/00_meta_step_0.yaml
+# VERSION ID: 01
+document:
+  title: "GeoParquet Data Contracts (Runtime SSOT)"
+  description: "[GLOBAL-ARC-30] Single Source of Truth for physical schemas, validated dynamically at runtime."
+
+contracts:
+  - step: "Step 0: Raw Network Extraction"
+    metadata:
+      target_crs: "OGC:CRS84 (WGS84)"
+      geometry: "Native (Mixed permitted)"
+    columns:
+      - name: "id"
+        type: "VARCHAR"
+        description: "Overture Maps global entity identifier."
+      - name: "geometry"
+        type: "GEOMETRY"
+        description: "Raw geometry coordinates (strictly WGS84)."
+      - name: "theme"
+        type: "VARCHAR"
+        description: "Overture root theme (e.g., base, places)."
+      - name: "type"
+        type: "VARCHAR"
+        description: "Overture sub-type (e.g., land_use, building)."
+      - name: "version"
+        type: "INTEGER"
+        description: "Data increment version."
+      - name: "bbox"
+        type: "STRUCT"
+        description: "Native bounding box for pre-filtering (STRUCT: xmin, ymin, xmax, ymax)."
+      - name: "update_time"
+        type: "VARCHAR"
+        description: "Last entity update timestamp."
+      - name: "misc"
+        type: "STRUCT"
+        description: "Full JSON payload carrying raw semantic data."

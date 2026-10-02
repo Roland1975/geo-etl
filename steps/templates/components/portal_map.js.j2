@@ -1,0 +1,334 @@
+<!-- steps/templates/components/portal_map.js.j2 -->
+<!-- VERSION ID: 01 -->
+<script>
+    document.addEventListener("DOMContentLoaded", () => {
+        const geojsonData = {{ sample_geojson | safe }};
+        const expectedSampleSize = {{ sample_size }};
+        
+        if (geojsonData && geojsonData.features && geojsonData.features.length > 0) {
+            // Group features by (origin_h3 + costing + contour)
+            const originsMap = new Map();
+            const availableModes = new Set();
+
+            geojsonData.features.forEach(f => {
+                const h3 = f.properties.origin_h3;
+                const costing = f.properties.costing;
+                const contour = f.properties.contour;
+                
+                availableModes.add(costing);
+                const key = h3 + '_' + costing + '_' + contour;
+                
+                if (!originsMap.has(key)) {
+                    originsMap.set(key, {
+                        origin_h3: h3,
+                        costing: costing,
+                        contour: contour,
+                        meta: f.properties,
+                        features: []
+                    });
+                }
+                originsMap.get(key).features.push(f);
+            });
+
+            const allRoutingKeys = Array.from(originsMap.keys());
+            let activeRoutingKeys = [...allRoutingKeys];
+            let currentIndex = 0;
+
+            // Build Mode Selector Options
+            const modeOptionsHtml = Array.from(availableModes).sort().map(m => 
+                `<option value="${m}">${m.toUpperCase()}</option>`
+            ).join('');
+
+            // Build Pagination and Filter UI
+            const captionDiv = document.getElementById('map-caption');
+            captionDiv.innerHTML = `
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 0.85em; color: var(--pico-muted-color);">
+                    <div>
+                        Échantillonnage : max <strong>${expectedSampleSize}</strong> origines par profil. Cliquez sur l'enveloppe pour l'audit de surface.
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <label for="mode-filter" style="margin: 0; font-weight: bold; color: var(--pico-color);">Filtrer par Mode :</label>
+                        <select id="mode-filter" style="margin: 0; padding: 2px 8px; font-size: 0.85rem; width: auto;">
+                            <option value="ALL">Tous les modes</option>
+                            ${modeOptionsHtml}
+                        </select>
+                    </div>
+                </div>
+                <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px; background: var(--pico-form-element-disabled-background-color); border-radius: 6px; border: 1px solid var(--pico-muted-border-color);">
+                    <div>
+                        <button id="btn-prev" class="secondary outline" style="padding: 4px 12px; border-radius: 4px; border: 1px solid var(--pico-muted-border-color); font-size: 0.9em;">&laquo; Précédent</button>
+                        <span id="page-indicator" style="margin: 0 15px; font-weight: bold; color: var(--pico-primary);"></span>
+                        <button id="btn-next" class="secondary outline" style="padding: 4px 12px; border-radius: 4px; border: 1px solid var(--pico-muted-border-color); font-size: 0.9em;">Suivant &raquo;</button>
+                    </div>
+                    <div id="origin-info" style="font-family: monospace; font-size: 0.9rem;"></div>
+                </div>
+            `;
+
+            const btnPrev = document.getElementById('btn-prev');
+            const btnNext = document.getElementById('btn-next');
+            const pageIndicator = document.getElementById('page-indicator');
+            const originInfo = document.getElementById('origin-info');
+            const modeFilter = document.getElementById('mode-filter');
+            const iniProfileTag = document.getElementById('ini-profile-tag');
+
+            const map = new maplibregl.Map({
+                container: 'map',
+                style: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
+                center: [4.35, 50.85],
+                zoom: 10
+            });
+
+            const popup = new maplibregl.Popup({
+                closeButton: true,
+                closeOnClick: true
+            });
+
+            map.on('load', () => {
+                map.addSource('isochrones', {
+                    type: 'geojson',
+                    data: geojsonData
+                });
+
+                // 1. H3 Cells Polygon
+                map.addLayer({
+                    id: 'cells-fill',
+                    type: 'fill',
+                    source: 'isochrones',
+                    filter: ['==', 'layer_type', 'cells'],
+                    layout: { 'visibility': 'none' },
+                    paint: { 'fill-color': '#60a5fa', 'fill-opacity': 0.3 }
+                });
+                map.addLayer({
+                    id: 'cells-line',
+                    type: 'line',
+                    source: 'isochrones',
+                    filter: ['==', 'layer_type', 'cells'],
+                    layout: { 'visibility': 'none' },
+                    paint: { 'line-color': '#93c5fd', 'line-width': 1 }
+                });
+
+                // 2. Official INI Hull
+                map.addLayer({
+                    id: 'official_hull-fill',
+                    type: 'fill',
+                    source: 'isochrones',
+                    filter: ['==', 'layer_type', 'official_hull'],
+                    paint: { 'fill-color': '#3b82f6', 'fill-opacity': 0.2 }
+                });
+                map.addLayer({
+                    id: 'official_hull-line',
+                    type: 'line',
+                    source: 'isochrones',
+                    filter: ['==', 'layer_type', 'official_hull'],
+                    paint: { 'line-color': '#3b82f6', 'line-width': 2 }
+                });
+
+                // 3. Concave Hull Balanced (0.15)
+                map.addLayer({
+                    id: 'concave_balanced-fill',
+                    type: 'fill',
+                    source: 'isochrones',
+                    filter: ['==', 'layer_type', 'concave_balanced'],
+                    layout: { 'visibility': 'none' },
+                    paint: { 'fill-color': '#10b981', 'fill-opacity': 0.15 }
+                });
+                map.addLayer({
+                    id: 'concave_balanced-line',
+                    type: 'line',
+                    source: 'isochrones',
+                    filter: ['==', 'layer_type', 'concave_balanced'],
+                    layout: { 'visibility': 'none' },
+                    paint: { 'line-color': '#10b981', 'line-width': 2 }
+                });
+
+                // 4. Concave Hull Tight (0.05)
+                map.addLayer({
+                    id: 'concave_tight-fill',
+                    type: 'fill',
+                    source: 'isochrones',
+                    filter: ['==', 'layer_type', 'concave_tight'],
+                    layout: { 'visibility': 'none' },
+                    paint: { 'fill-color': '#f59e0b', 'fill-opacity': 0.15 }
+                });
+                map.addLayer({
+                    id: 'concave_tight-line',
+                    type: 'line',
+                    source: 'isochrones',
+                    filter: ['==', 'layer_type', 'concave_tight'],
+                    layout: { 'visibility': 'none' },
+                    paint: { 'line-color': '#f59e0b', 'line-width': 2 }
+                });
+
+                // 5. Concave Hull Tight + Smoothed (25m)
+                map.addLayer({
+                    id: 'concave_smooth-fill',
+                    type: 'fill',
+                    source: 'isochrones',
+                    filter: ['==', 'layer_type', 'concave_smooth'],
+                    paint: { 'fill-color': '#c084fc', 'fill-opacity': 0.2 }
+                });
+                map.addLayer({
+                    id: 'concave_smooth-line',
+                    type: 'line',
+                    source: 'isochrones',
+                    filter: ['==', 'layer_type', 'concave_smooth'],
+                    paint: { 'line-color': '#c084fc', 'line-width': 2 }
+                });
+
+                // 6. Valhalla API Trace
+                map.addLayer({
+                    id: 'valhalla-line',
+                    type: 'line',
+                    source: 'isochrones',
+                    filter: ['==', 'layer_type', 'valhalla'],
+                    paint: {
+                        'line-color': '#f87171',
+                        'line-width': 2,
+                        'line-dasharray': [4, 4]
+                    }
+                });
+
+                // Layer Toggles Event Listeners
+                ['valhalla', 'official_hull', 'concave_balanced', 'concave_tight', 'concave_smooth', 'cells'].forEach(layerType => {
+                    document.getElementById('toggle-' + layerType).addEventListener('change', (e) => {
+                        const visibility = e.target.checked ? 'visible' : 'none';
+                        if (layerType === 'valhalla') {
+                            map.setLayoutProperty('valhalla-line', 'visibility', visibility);
+                        } else {
+                            map.setLayoutProperty(layerType + '-fill', 'visibility', visibility);
+                            map.setLayoutProperty(layerType + '-line', 'visibility', visibility);
+                        }
+                    });
+                });
+
+                function updateView() {
+                    if (activeRoutingKeys.length === 0) {
+                        pageIndicator.innerText = `0 / 0`;
+                        originInfo.innerHTML = `<span style="color: #f87171;">Aucun isochrone pour ce mode.</span>`;
+                        btnPrev.disabled = true;
+                        btnNext.disabled = true;
+                        ['cells-fill', 'cells-line', 'official_hull-fill', 'official_hull-line', 'concave_balanced-fill', 'concave_balanced-line', 'concave_tight-fill', 'concave_tight-line', 'concave_smooth-fill', 'concave_smooth-line', 'valhalla-line'].forEach(lyr => {
+                            map.setFilter(lyr, ['==', 'origin_h3', 'none']);
+                        });
+                        popup.remove();
+                        return;
+                    }
+
+                    const currentKey = activeRoutingKeys[currentIndex];
+                    const originData = originsMap.get(currentKey);
+                    const iniDesc = originData.meta.ini_hull_desc;
+                    const matchedVariant = originData.meta.ini_matched_variant;
+
+                    pageIndicator.innerText = `Vue ${currentIndex + 1} / ${activeRoutingKeys.length}`;
+                    originInfo.innerHTML = `
+                        <span style="color: #60a5fa;">Origine:</span> ${originData.origin_h3} &nbsp;|&nbsp; 
+                        <span style="color: #34d399;">Mode:</span> <span style="text-transform: capitalize;">${originData.costing}</span> &nbsp;|&nbsp; 
+                        <span style="color: #facc15;">Contour:</span> ${originData.contour} min &nbsp;|&nbsp;
+                        <span style="color: #93c5fd;">INI:</span> <strong>${iniDesc}</strong>
+                    `;
+
+                    // Mise à jour de l'annotation sous "Enveloppe Retenue"
+                    if (iniProfileTag) {
+                        iniProfileTag.innerHTML = `Profil INI : <strong>${iniDesc}</strong>`;
+                    }
+
+                    // Mise à jour des badges dans la liste des options du widget
+                    ['concave_balanced', 'concave_tight', 'concave_smooth'].forEach(variant => {
+                        const badgeElem = document.getElementById(`badge-${variant}`);
+                        if (badgeElem) {
+                            if (matchedVariant === variant) {
+                                badgeElem.innerHTML = `<span class="badge-ini-default">★ DÉFAUT</span>`;
+                            } else {
+                                badgeElem.innerHTML = `<span class="badge-ini-variant">variante</span>`;
+                            }
+                        }
+                    });
+
+                    btnPrev.disabled = currentIndex === 0;
+                    btnNext.disabled = currentIndex === activeRoutingKeys.length - 1;
+                    btnPrev.style.opacity = btnPrev.disabled ? "0.5" : "1";
+                    btnNext.style.opacity = btnNext.disabled ? "0.5" : "1";
+
+                    const filterCond = ['all', 
+                        ['==', 'origin_h3', originData.origin_h3],
+                        ['==', 'costing', originData.costing],
+                        ['==', 'contour', originData.contour]
+                    ];
+                    
+                    map.setFilter('cells-fill', [...filterCond, ['==', 'layer_type', 'cells']]);
+                    map.setFilter('cells-line', [...filterCond, ['==', 'layer_type', 'cells']]);
+                    map.setFilter('official_hull-fill', [...filterCond, ['==', 'layer_type', 'official_hull']]);
+                    map.setFilter('official_hull-line', [...filterCond, ['==', 'layer_type', 'official_hull']]);
+                    map.setFilter('concave_balanced-fill', [...filterCond, ['==', 'layer_type', 'concave_balanced']]);
+                    map.setFilter('concave_balanced-line', [...filterCond, ['==', 'layer_type', 'concave_balanced']]);
+                    map.setFilter('concave_tight-fill', [...filterCond, ['==', 'layer_type', 'concave_tight']]);
+                    map.setFilter('concave_tight-line', [...filterCond, ['==', 'layer_type', 'concave_tight']]);
+                    map.setFilter('concave_smooth-fill', [...filterCond, ['==', 'layer_type', 'concave_smooth']]);
+                    map.setFilter('concave_smooth-line', [...filterCond, ['==', 'layer_type', 'concave_smooth']]);
+                    map.setFilter('valhalla-line', [...filterCond, ['==', 'layer_type', 'valhalla']]);
+
+                    popup.remove();
+
+                    const currentGeoJSON = { type: 'FeatureCollection', features: originData.features };
+                    const bbox = turf.bbox(currentGeoJSON);
+                    map.fitBounds(bbox, { padding: 50, duration: 600 });
+                }
+
+                // Interactive Comparative Popups with INI specification
+                ['official_hull-fill', 'concave_balanced-fill', 'concave_tight-fill', 'concave_smooth-fill', 'cells-fill'].forEach(layerId => {
+                    map.on('click', layerId, (e) => {
+                        const props = e.features[0].properties;
+                        const html = `
+                            <div style="font-size: 0.95em; line-height: 1.5;">
+                                <strong style="color: var(--pico-primary); font-size: 1.1em;">Surface Benchmarking</strong>
+                                <hr style="margin: 8px 0; border-color: var(--pico-muted-border-color);">
+                                <span style="color: var(--pico-muted-color);">Origine H3:</span> <code style="background: none; padding: 0; color: #c084fc;">${props.origin_h3}</code><br>
+                                <span style="color: var(--pico-muted-color);">Profil:</span> <span style="text-transform: capitalize; color: #34d399;">${props.costing}</span> (${props.contour} min)<br>
+                                <span style="color: var(--pico-muted-color);">Configuration INI:</span> <strong style="color: #60a5fa;">${props.ini_hull_desc}</strong>
+                                <hr style="margin: 8px 0; border-color: var(--pico-muted-border-color);">
+                                <table style="width: 100%; margin: 0; font-size: 0.85em; text-align: left;">
+                                    <tr><td><span style="color:#f87171;">- -</span> Valhalla API</td><td style="text-align: right; font-weight: bold;">${props.area_valhalla} km²</td></tr>
+                                    <tr style="background: rgba(59, 130, 246, 0.1);"><td><span style="color:#3b82f6;">■</span> Enveloppe Retenue (INI)</td><td style="text-align: right; font-weight: bold;">${props.area_official_hull} km²</td></tr>
+                                    <tr><td><span style="color:#10b981;">■</span> Concave Équilibré (0.15)</td><td style="text-align: right; font-weight: bold;">${props.area_concave_balanced} km²</td></tr>
+                                    <tr><td><span style="color:#f59e0b;">■</span> Concave Serré (0.05)</td><td style="text-align: right; font-weight: bold;">${props.area_concave_tight} km²</td></tr>
+                                    <tr><td><span style="color:#c084fc;">■</span> Concave Serré + Lissé</td><td style="text-align: right; font-weight: bold;">${props.area_concave_smooth} km²</td></tr>
+                                </table>
+                            </div>
+                        `;
+                        popup.setLngLat(e.lngLat).setHTML(html).addTo(map);
+                    });
+
+                    map.on('mouseenter', layerId, () => { map.getCanvas().style.cursor = 'pointer'; });
+                    map.on('mouseleave', layerId, () => { map.getCanvas().style.cursor = ''; });
+                });
+
+                // Navigation listeners
+                btnPrev.addEventListener('click', () => {
+                    if (currentIndex > 0) { currentIndex--; updateView(); }
+                });
+
+                btnNext.addEventListener('click', () => {
+                    if (currentIndex < activeRoutingKeys.length - 1) { currentIndex++; updateView(); }
+                });
+
+                // Mode Filtering listener
+                modeFilter.addEventListener('change', (e) => {
+                    const selectedMode = e.target.value;
+                    if (selectedMode === 'ALL') {
+                        activeRoutingKeys = [...allRoutingKeys];
+                    } else {
+                        activeRoutingKeys = allRoutingKeys.filter(k => originsMap.get(k).costing === selectedMode);
+                    }
+                    currentIndex = 0;
+                    updateView();
+                });
+
+                updateView();
+            });
+        } else {
+            document.getElementById('map').style.display = 'none';
+            document.getElementById('map-caption').innerHTML = 
+                `<p style="color: #f87171; font-style: italic; margin-top: 1rem;">Empty State: No Step 4 isochrone data available in this run to generate a spatial preview.</p>`;
+        }
+    });
+</script>

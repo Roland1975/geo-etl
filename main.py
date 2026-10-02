@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: MAN01
+# VERSION ID: MAN03
 
 import os
 import sys
@@ -23,6 +23,7 @@ except ImportError:
 # [GLOBAL-CFG-1] Direct Python import of the configuration (via the INI bridge)
 from config.settings import CONFIG, OVERTURE_SCHEMAS
 from core.engine import clean_temp_spill
+from core.parquet_contracts import ParquetContractValidator
 from steps.step_0 import run_step_0
 from steps.step_1 import run_step_1
 from steps.step_2 import run_step_2
@@ -147,6 +148,7 @@ def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str) ->
     """
     [GLOBAL-ARC-4] Time Capsule: Freezes configuration, unifies fragmented YAMLs, 
     and triggers localized HTML documentation generation based on the dynamically resolved version.
+    Strictly asserts the generation of all 3 target artifacts via Fail-Fast.
     """
     parser = configparser.ConfigParser()
     for flat_key, val in config.items():
@@ -174,23 +176,39 @@ def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str) ->
     yaml_run_dir = run_dir / "yaml"
     yaml_run_dir.mkdir(parents=True, exist_ok=True)
     
+    # Extraction dynamique depuis les fragments
     pipeline_data = build_consolidated_yaml(Path(f"docs/{version}/yaml/pipeline"), "steps")
     specs_data = build_consolidated_yaml(Path(f"docs/{version}/yaml/specs"), "specifications")
+    contracts_data = ParquetContractValidator._load_yaml()
     
-    if pipeline_data["document"] or pipeline_data["steps"]:
+    # [FIX] Écriture systématique des 3 fichiers YAML unifiés UNIQUEMENT si les données ne sont pas vides
+    if pipeline_data:
         with open(yaml_run_dir / "pipeline.yaml", "w", encoding="utf-8") as f:
             yaml.dump(pipeline_data, f, sort_keys=False, allow_unicode=True)
             
-    if specs_data["document"] or specs_data["specifications"]:
+    if specs_data:
         with open(yaml_run_dir / "specs.yaml", "w", encoding="utf-8") as f:
             yaml.dump(specs_data, f, sort_keys=False, allow_unicode=True)
-            
-    contracts_src = Path("config/parquet_contracts.yaml")
-    if contracts_src.exists():
-        shutil.copy(str(contracts_src), str(yaml_run_dir / "parquet_contracts.yaml"))
 
+    if contracts_data:
+        with open(yaml_run_dir / "parquet_contracts.yaml", "w", encoding="utf-8") as f:
+            yaml.dump(contracts_data, f, sort_keys=False, allow_unicode=True)
+
+    # [TOLLGATE] Vérification stricte Anti-Régression
+    expected_yamls = ["pipeline.yaml", "specs.yaml", "parquet_contracts.yaml"]
+    for expected in expected_yamls:
+        if not (yaml_run_dir / expected).exists():
+            raise FileNotFoundError(f"[GLOBAL-ARC-4] Time Capsule Error: Le contrat SSOT obligatoire '{expected}' n'a pas été généré.")
+
+    # Génération HTML
     if _generate_docs is not None:
         _generate_docs(run_dir, version)
+        
+        # [TOLLGATE] Vérification stricte Anti-Régression
+        expected_htmls = ["pipeline.html", "specs.html", "parquet_contracts.html"]
+        for expected in expected_htmls:
+            if not (run_dir / "html" / expected).exists():
+                raise FileNotFoundError(f"[GLOBAL-ARC-4] Time Capsule Error: La documentation HTML obligatoire '{expected}' n'a pas été générée.")
     else:
         main_logger.warning("tools.generate_docs.generate_html_docs utility not found. Skipping HTML Time Capsule generation.")
 

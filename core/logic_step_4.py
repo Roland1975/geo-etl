@@ -1,11 +1,12 @@
 # core/logic_step_4.py
-# VERSION ID: 08
+# VERSION ID: 09
 import json
 import duckdb
 import logging
 import psutil
 import threading
 import h3
+from pathlib import Path
 from typing import List, Dict, Any, Optional
 
 from core.udfs_spatial import (
@@ -247,88 +248,17 @@ class Step4ValhallaProcessor:
 
         # [GLOBAL-ARC-32] & [GLOBAL-ARC-33] Calculation strictly before UNNEST with accurate topological lineage
         if target_res == 9:
-            sql_query = f"""
-            WITH valhalla_api AS (
-                SELECT origin_h3, valhalla_isochrone_geojson_udf(lon, lat, '{costing}', {contour}, '{opts_str}') AS geojson_str
-                FROM tmp_valhalla_inputs_{output_table_name}
-            ),
-            geoms AS (
-                SELECT 
-                    origin_h3, '{costing}' AS costing, {contour} AS contour,
-                    ST_Multi(ST_MakeValid(ST_Transform(ST_GeomFromGeoJSON(geojson_str), 'OGC:CRS84', 'EPSG:3812'))) AS geom_valhalla
-                FROM valhalla_api WHERE geojson_str IS NOT NULL
-            ),
-            cells AS (
-                SELECT 
-                    origin_h3, costing, contour, geom_valhalla,
-                    h3_polyfill_udf(ST_AsWKB(ST_Transform(geom_valhalla, 'EPSG:3812', 'OGC:CRS84')), 9) AS h3_cells_array
-                FROM geoms
-            ),
-            hulls AS (
-                SELECT 
-                    origin_h3, costing, contour, geom_valhalla, h3_cells_array,
-                    ST_Transform(ST_GeomFromWKB(h3_cells_to_multipolygon_wkb_udf(h3_cells_array)), 'OGC:CRS84', 'EPSG:3812') AS geom_cells_3812
-                FROM cells
-            ),
-            final_hulls AS (
-                SELECT 
-                    origin_h3, costing, contour, geom_valhalla, h3_cells_array,
-                    ST_Multi({hull_expr}) AS geom_h3_hull
-                FROM hulls
-            )
-            SELECT 
-                origin_h3, costing, contour,
-                unnest(h3_cells_array) AS h3_cell_res9,
-                geom_valhalla,
-                geom_h3_hull
-            FROM final_hulls;
-            """
+            sql_template = Path("core/sql/step4_macro.sql").read_text(encoding="utf-8")
         else:
-            sql_query = f"""
-            WITH valhalla_api AS (
-                SELECT origin_h3, valhalla_isochrone_geojson_udf(lon, lat, '{costing}', {contour}, '{opts_str}') AS geojson_str
-                FROM tmp_valhalla_inputs_{output_table_name}
-            ),
-            geoms AS (
-                SELECT 
-                    origin_h3, '{costing}' AS costing, {contour} AS contour,
-                    ST_Multi(ST_MakeValid(ST_Transform(ST_GeomFromGeoJSON(geojson_str), 'OGC:CRS84', 'EPSG:3812'))) AS geom_valhalla
-                FROM valhalla_api WHERE geojson_str IS NOT NULL
-            ),
-            cells AS (
-                SELECT 
-                    origin_h3, costing, contour, geom_valhalla,
-                    h3_polyfill_udf(ST_AsWKB(ST_Transform(geom_valhalla, 'EPSG:3812', 'OGC:CRS84')), 10) AS h3_cells_array
-                FROM geoms
-            ),
-            hulls AS (
-                SELECT 
-                    origin_h3, costing, contour, geom_valhalla, h3_cells_array,
-                    ST_Transform(ST_GeomFromWKB(h3_cells_to_multipolygon_wkb_udf(h3_cells_array)), 'OGC:CRS84', 'EPSG:3812') AS geom_cells_3812
-                FROM cells
-            ),
-            final_hulls AS (
-                SELECT 
-                    origin_h3, costing, contour, geom_valhalla, h3_cells_array,
-                    ST_Multi({hull_expr}) AS geom_h3_hull
-                FROM hulls
-            ),
-            unnested AS (
-                SELECT 
-                    origin_h3, costing, contour,
-                    unnest(h3_cells_array) AS h3_cell_res10,
-                    geom_valhalla,
-                    geom_h3_hull
-                FROM final_hulls
-            )
-            SELECT 
-                origin_h3, costing, contour,
-                h3_cell_res10,
-                h3_to_parent_udf(h3_cell_res10, 9) AS parent_h3_res9,
-                geom_valhalla,
-                geom_h3_hull
-            FROM unnested;
-            """
+            sql_template = Path("core/sql/step4_micro.sql").read_text(encoding="utf-8")
+
+        sql_query = sql_template.format(
+            costing=costing,
+            contour=contour,
+            opts_str=opts_str,
+            output_table_name=output_table_name,
+            hull_expr=hull_expr
+        )
         
         self.conn.execute(f"CREATE TABLE {output_table_name} AS {sql_query}")
         self.conn.execute(f"DROP TABLE tmp_valhalla_inputs_{output_table_name}")

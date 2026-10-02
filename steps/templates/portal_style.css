@@ -156,3 +156,20 @@ body {
     width: 1.1em;
     height: 1.1em;
 }
+
+.badge-ini-default {
+    background: rgba(59, 130, 246, 0.2);
+    color: #60a5fa;
+    border: 1px solid #3b82f6;
+    font-size: 0.65rem;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-weight: bold;
+    letter-spacing: 0.5px;
+}
+
+.badge-ini-variant {
+    color: var(--pico-muted-color);
+    font-size: 0.65rem;
+    font-style: italic;
+}

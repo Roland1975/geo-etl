@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 01
+# VERSION ID: 02
 import duckdb
 import logging
 import yaml
@@ -12,6 +12,7 @@ class ParquetContractValidator:
     """
     [REG-H3-SCH-01] Validates GeoParquet schemas against strict architectural contracts.
     Enforces Fail-Fast [GLOBAL-ARC-27] if structural drift is detected.
+    Dynamically loads and consolidates fragmented YAMLs from config/contracts/.
     """
     _yaml_cache: Dict[str, Any] = {}
 
@@ -19,14 +20,30 @@ class ParquetContractValidator:
     def _load_yaml(cls) -> Dict[str, Any]:
         """
         [GLOBAL-ARC-30] SSOT Enforcement.
-        Loads and caches the YAML specifications dynamically.
+        Loads and aggregates all fragmented YAML specifications dynamically from config/contracts/.
         """
         if not cls._yaml_cache:
-            contract_path = Path("config/parquet_contracts.yaml")
-            if not contract_path.exists():
-                raise FileNotFoundError(f"[GLOBAL-ARC-30] SSOT Contract missing: {contract_path}")
-            with open(contract_path, 'r', encoding='utf-8') as f:
-                cls._yaml_cache = yaml.safe_load(f)
+            contracts_dir = Path("config/contracts")
+            if not contracts_dir.exists():
+                raise FileNotFoundError(f"[GLOBAL-ARC-30] SSOT Contracts directory missing: {contracts_dir}")
+                
+            yaml_files = sorted(contracts_dir.glob("*.yaml"))
+            if not yaml_files:
+                raise FileNotFoundError(f"[GLOBAL-ARC-30] No SSOT Contract YAMLs found in: {contracts_dir}")
+                
+            consolidated: Dict[str, Any] = {"contracts": []}
+            
+            for yf in yaml_files:
+                with open(yf, 'r', encoding='utf-8') as f:
+                    data = yaml.safe_load(f)
+                    if not data:
+                        continue
+                    if "document" in data and "document" not in consolidated:
+                        consolidated["document"] = data["document"]
+                    if "contracts" in data and isinstance(data["contracts"], list):
+                        consolidated["contracts"].extend(data["contracts"])
+                        
+            cls._yaml_cache = consolidated
         return cls._yaml_cache
 
     @classmethod

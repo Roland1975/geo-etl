@@ -1,5 +1,5 @@
-# docs/v0.55b/yaml/pipeline/00_pre_flight.yaml
-# VERSION ID: 01
+# docs/v0.56/yaml/pipeline/00_pre_flight.yaml
+# VERSION ID: 02
 document:
   title: "GEO ETL Pipeline - Pre-Flight"
   version: "v0.52"
@@ -29,10 +29,14 @@ steps:
         details:
           - "Deny permissive config.get(\"key\", \"default\") access. Throw Fail-Fast KeyError if values are missing in settings.ini [GLOBAL-ARC-25]."
           - "Evaluate pipeline stages dynamically via strictly enforced step_X.enabled boolean flags [GLOBAL-CFG-2]."
+      - id: "3"
+        name: "Time Capsule Tollgate [GLOBAL-ARC-4]"
+        details:
+          - "Freeze execution parameters and strictly assert the physical generation of 3 YAML SSOT contracts and 3 HTML documentation files."
     business_logic: >
       La phase Pre-Flight garantit l'intégrité absolue de l'environnement avant la moindre allocation de ressources géospatiales. 
       Le moteur de configuration charge les fragments INI et les mappe dans un dictionnaire StrictConfig qui interdit les valeurs par défaut silencieuses, 
       déclenchant un arrêt immédiat (Fail-Fast) en cas de paramètre manquant [GLOBAL-ARC-25]. 
       Le système fige ensuite cet état via une capsule temporelle (Time Capsule) dans le dossier de run, figeant la configuration et les contrats 
-      pour assurer une reproductibilité à 100% de l'exécution [GLOBAL-ARC-4]. Les validations statiques (Mypy) et les tests unitaires 
+      pour assurer une reproductibilité à 100% de l'exécution. Cette étape est un Tollgate strict [GLOBAL-ARC-4] : l'absence d'un seul des 6 artefacts (YAML/HTML) bloque l'exécution. Les validations statiques (Mypy) et les tests unitaires 
       pilotés par le SSOT YAML [GLOBAL-ARC-30] agissent comme une barrière étanche contre la dérive du code ou des schémas de données.

@@ -1,5 +1,5 @@
-# docs/v0.55b/yaml/specs/01_global_arc.yaml
-# VERSION ID: 02
+# docs/v0.56/yaml/specs/01_global_arc.yaml
+# VERSION ID: 03
 document:
   title: "Architectural Constraints (GLOBAL-ARC)"
   description: "Règles fondamentales d'architecture, de gestion mémoire et de résilience du pipeline."
@@ -16,10 +16,10 @@ specifications:
   - id: "GLOBAL-ARC-4"
     perimeters:
       - "GLOBAL"
-    title: "Logging & Traceability"
-    description: "Formatage console couleur personnalisé. Le système fige la configuration au moment de l'exécution via une capsule temporelle (Time Capsule) garantissant une reproductibilité totale."
+    title: "Time Capsule & Traceability Tollgate"
+    description: "Formatage console couleur personnalisé. Le système fige la configuration au moment de l'exécution via une capsule temporelle garantissant une reproductibilité totale. Agit désormais comme un Tollgate strict (Fail-Fast) : la non-génération d'un seul des 3 contrats YAML ou des 3 documentations HTML provoque l'arrêt immédiat du pipeline via une FileNotFoundError."
     implementation: "freeze_run_artifacts()"
-    test_binding: "N/A"
+    test_binding: "test_GLOBAL_ARC_04_time_capsule.py"
 
   - id: "GLOBAL-ARC-10"
     perimeters:
@@ -133,7 +133,7 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Contract-Driven Runtime"
-    description: "Désigne config/parquet_contracts.yaml comme l'Unique Source de Vérité (SSOT) au runtime. Interdit strictement le codage en dur des schémas de base de données dans les classes Python."
+    description: "Désigne config/parquet_contracts.yaml (ou config/contracts/*.yaml) comme l'Unique Source de Vérité (SSOT) au runtime. Interdit strictement le codage en dur des schémas de base de données dans les classes Python."
     implementation: "ParquetContractValidator._load_yaml()"
     test_binding: "test_REG_H3_SCH_01_parquet_contracts.py"
 
