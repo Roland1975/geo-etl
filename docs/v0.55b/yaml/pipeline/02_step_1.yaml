@@ -1,4 +1,4 @@
-# docs/v0.52/yaml/pipeline/02_step_1.yaml
+# docs/v0.55b/yaml/pipeline/02_step_1.yaml
 # VERSION ID: 01
 steps:
   - id: "step_1"

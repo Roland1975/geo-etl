@@ -1,5 +1,5 @@
 # tests/test_REG_VAL_05_parametric.py
-# VERSION ID: 01
+# VERSION ID: 02
 import duckdb
 import pytest
 import h3
@@ -7,7 +7,7 @@ import json
 from unittest.mock import patch, MagicMock
 from core.logic_step_4 import Step4ValhallaProcessor
 from core.parquet_contracts import ParquetContractValidator
-from tests.conftest import ContractMockBuilder
+from tests.conftest import ContractMockBuilder, get_mock_config
 
 @patch('requests.Session.post')
 def test_REG_VAL_05_parametric_exact_centroids_asymmetric(mock_post: MagicMock, memory_db: duckdb.DuckDBPyConnection) -> None:
@@ -41,7 +41,7 @@ def test_REG_VAL_05_parametric_exact_centroids_asymmetric(mock_post: MagicMock, 
     
     ContractMockBuilder.create_table(memory_db, "mock_road", contract, rows)
     
-    processor = Step4ValhallaProcessor(memory_db, api_url="http://mock")
+    processor = Step4ValhallaProcessor(memory_db, api_url="http://mock", config=get_mock_config())
     
     # ==========================================
     # 1. TABULAR MODE TEST (Origin Res = 8)

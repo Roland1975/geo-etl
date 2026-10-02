@@ -1,12 +1,12 @@
 # tests/test_REG_VAL_04_adaptative.py
-# VERSION ID: 02
+# VERSION ID: 03
 import duckdb
 import pytest
 import h3
 from unittest.mock import patch, MagicMock
 from core.logic_step_4 import Step4ValhallaProcessor
 from core.parquet_contracts import ParquetContractValidator
-from tests.conftest import ContractMockBuilder
+from tests.conftest import ContractMockBuilder, get_mock_config
 
 @patch('requests.Session.post')
 def test_REG_VAL_04_macro_micro_schema_and_asymmetric_seeding(mock_post: MagicMock, memory_db: duckdb.DuckDBPyConnection) -> None:
@@ -41,7 +41,7 @@ def test_REG_VAL_04_macro_micro_schema_and_asymmetric_seeding(mock_post: MagicMo
     
     ContractMockBuilder.create_table(memory_db, "mock_road", contract, rows)
     
-    processor = Step4ValhallaProcessor(memory_db, api_url="http://mock")
+    processor = Step4ValhallaProcessor(memory_db, api_url="http://mock", config=get_mock_config())
     
     # 1. Test Micro Phase Output & Geometric Mode (Target Res: 10, Origin Res: 11)
     # h3_res11 does not exist in the mock -> falls back to ST_Segmentize_UDF

@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_11_isolation.py
-# VERSION ID: 01
+# VERSION ID: 02
 import pytest
 import concurrent.futures
 from typing import Any
@@ -70,7 +70,8 @@ def worker_step4(config: Any, task_id: str) -> int:
         }]
         ContractMockBuilder.create_table(conn, table, contract, rows)
         
-        proc = Step4ValhallaProcessor(conn, "http://mock:80", {})
+        # [GLOBAL-ARC-11] Correctly injecting the strictly typed config down to the Processor
+        proc = Step4ValhallaProcessor(conn, "http://mock:80", config=config)
         proc.process_isochrones(table, f"out_4_{task_id}", {"mode": "auto", "contour": 5, "origin_res": 8, "target_res": 9})
         res = conn.execute(f"SELECT COUNT(*) FROM out_4_{task_id}").fetchone()
         return res[0] if res else 0

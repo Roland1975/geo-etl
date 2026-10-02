@@ -1,5 +1,5 @@
 # tests/conftest.py
-# VERSION ID: 01
+# VERSION ID: 02
 import os
 # [OPTIMIZATION] Disable PROJ network requests to prevent 20-second CDN timeouts during ST_Transform
 os.environ["PROJ_NETWORK"] = "OFF"
@@ -45,4 +45,13 @@ def get_mock_config() -> StrictConfig:
     conf["engine.max_memory"] = "4GB"
     conf["global.toi_name"] = "test_toi"
     conf["ui_qgis.sample_size"] = 10  # [v0.47] Injection du paramètre de sampling UX
+    
+    # [v0.55b] Explicitly adding the missing required hull profiles for tests bypassing standard INI loading
+    conf["step_4.isochrone_hull_profiles"] = {
+        "auto": {5: {"method": "convex"}, 10: {"method": "convex"}, 15: {"method": "convex"}},
+        "pedestrian": {5: {"method": "convex"}, 10: {"method": "convex"}, 15: {"method": "convex"}},
+        "bicycle": {5: {"method": "convex"}, 10: {"method": "convex"}, 15: {"method": "convex"}},
+        "transit": {15: {"method": "convex"}, 30: {"method": "convex"}, 45: {"method": "convex"}}
+    }
+    
     return conf

@@ -1,5 +1,5 @@
-# docs/v0.54/yaml/specs/03_reg.yaml
-# VERSION ID: 02
+# docs/v0.55b/yaml/specs/03_reg.yaml
+# VERSION ID: 03
 document:
   title: "Business & Geoprocessing Rules (REG-X)"
   description: "Règles métier, filtrages sémantiques, déduplications topologiques et contrats spatiaux définissant la transformation de la donnée."
@@ -67,16 +67,16 @@ specifications:
     perimeters:
       - "STEP 4"
     title: "GeoParquet Isochrone Flattened Schema (Macro/Micro) & Dual Geometry"
-    description: "Contrat encadrant la génération du schéma Isochrone aplati. Impose désormais l'export de deux colonnes géométriques : geom_valhalla (empreinte API re-projetée) et geom_h3_hull (isochrone 'vernis' mathématique enveloppant les cellules H3)."
+    description: "Contrat encadrant la génération du schéma Isochrone aplati. Impose l'export de deux géométries : geom_valhalla (empreinte API) et geom_h3_hull (enveloppe morphologique encapsulant fidèlement les cellules H3 capturées)."
     implementation: "get_coverage_schema_contract()"
     test_binding: "test_REG_H3_SCH_02_03_contracts.py"
 
   - id: "REG-H3-OVL-01"
     perimeters:
       - "STEP 4"
-    title: "Flattened Macro/Micro Polyfill & Vernis Hull"
-    description: "Remplace l'ancienne architecture de matrices imbriquées par un calcul Polyfill direct. Ajoute la génération d'un isochrone 'vernis' (geom_h3_hull) via la fonction ST_ConvexHull ou équivalent, appliquée sur les géométries exactes des cellules H3."
-    implementation: "h3_polyfill_udf, ST_ConvexHull"
+    title: "Flattened Macro/Micro Polyfill"
+    description: "Remplace l'ancienne architecture de matrices imbriquées par un calcul Polyfill direct. Les cellules H3 intersectant l'isoligne WGS84 Valhalla sont retournées sous forme de vecteur simple (BIGINT[]) pour un aplatissement horizontal natif (UNNEST)."
+    implementation: "h3_polyfill_udf"
     test_binding: "test_REG_H3_OVL_01_overlap.py"
 
   - id: "REG-PLC-QUAL-01"
@@ -155,9 +155,8 @@ specifications:
   - id: "REG-VAL-06"
     perimeters:
       - "STEP 4"
-      - "STEP 99"
-    title: "Parametric Adaptive Isochrone Hull & Strict Zero-Fallback"
-    description: "Sélectionne dynamiquement l'enveloppe morphologique optimale (Convex vs Concave lissé) selon le doublet (mode, contour) explicitement configuré dans l'INI. Interdit formellement toute valeur de repli par défaut (aucun fallback permissif) : tout profil non déclaré lève immédiatement une KeyError [GLOBAL-ARC-25]."
+    title: "Strict Adaptive Isochrone Hull Morphology"
+    description: "Sélectionne dynamiquement l'enveloppe morphologique optimale (Convex vs Concave lissé) selon le doublet (mode, contour) explicitement configuré dans l'INI. Cette enveloppe doit impérativement dériver mathématiquement de l'empreinte topologique des cellules H3 capturées (geom_cells_3812), et non de l'isoligne source Valhalla. Interdit formellement toute valeur de repli (Zero-Silent-Fallback) : tout profil non déclaré lève immédiatement une KeyError."
     implementation: "core.udfs_spatial.parse_hull_profile & steps.step_4.run_step_4"
     test_binding: "tests/test_REG_VAL_06_adaptive_hull.py"
 

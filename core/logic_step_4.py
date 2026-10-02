@@ -1,5 +1,5 @@
 # core/logic_step_4.py
-# VERSION ID: 07
+# VERSION ID: 08
 import json
 import duckdb
 import logging
@@ -12,6 +12,7 @@ from core.udfs_spatial import (
     _segmentize_udf, 
     _dump_points_udf, 
     _h3_latlng_to_cell_udf,
+    _h3_cells_to_multipolygon_wkb_udf,
     adaptive_hull_wkb,
     parse_hull_profile
 )
@@ -78,6 +79,7 @@ class Step4ValhallaProcessor:
         self.conn.create_function("ST_Segmentize_UDF", _segmentize_udf, [bytes, float], bytes, null_handling="special") # type: ignore
         self.conn.create_function("ST_DumpPoints_UDF", _dump_points_udf, [bytes], 'BLOB[]', null_handling="special") # type: ignore
         self.conn.create_function("h3_latlng_to_cell_udf", _h3_latlng_to_cell_udf, [float, float, int], int, null_handling="special") # type: ignore
+        self.conn.create_function("h3_cells_to_multipolygon_wkb_udf", _h3_cells_to_multipolygon_wkb_udf, ['BIGINT[]'], bytes, null_handling="special") # type: ignore
 
         # [REG-VAL-06] UDF Morphologique Adaptative
         self.conn.create_function("adaptive_hull_wkb", adaptive_hull_wkb, [bytes, str, float, float], bytes, null_handling="special") # type: ignore
@@ -137,6 +139,7 @@ class Step4ValhallaProcessor:
         [REG-H3-SCH-03] Generates Network-Centric Isochrones and Flattened Macro/Micro Tables.
         [REG-VAL-04] Implements Asymmetric Seeding to strictly optimize centroid extractions.
         [REG-VAL-06] Applies parametric hull geometry resolution (Convex vs Concave Smoothed).
+        [GLOBAL-ARC-32] Strict Geometric Lineage & [GLOBAL-ARC-33] Anti-Unnest Rule implementation.
         """
         costing = str(profile.get("mode", "auto"))
         contour = int(profile.get("contour", 5))
@@ -239,10 +242,10 @@ class Step4ValhallaProcessor:
         self.total_calls = res_poi[0] if res_poi else 0
         self.processed_calls = 0
 
-        # [REG-VAL-06] Expression SQL dynamique de l'enveloppe
-        hull_expr = get_hull_sql_expression(self.config, costing, contour, geom_cells_col="geom_valhalla")
+        # [REG-VAL-06] Expression SQL dynamique de l'enveloppe calculée sur geom_cells_3812
+        hull_expr = get_hull_sql_expression(self.config, costing, contour, geom_cells_col="geom_cells_3812")
 
-        # [PERF] On factorise ST_Multi({hull_expr}) dans le CTE hulls (1 calcul par origine) AVANT le unnest
+        # [GLOBAL-ARC-32] & [GLOBAL-ARC-33] Calculation strictly before UNNEST with accurate topological lineage
         if target_res == 9:
             sql_query = f"""
             WITH valhalla_api AS (
@@ -255,19 +258,30 @@ class Step4ValhallaProcessor:
                     ST_Multi(ST_MakeValid(ST_Transform(ST_GeomFromGeoJSON(geojson_str), 'OGC:CRS84', 'EPSG:3812'))) AS geom_valhalla
                 FROM valhalla_api WHERE geojson_str IS NOT NULL
             ),
+            cells AS (
+                SELECT 
+                    origin_h3, costing, contour, geom_valhalla,
+                    h3_polyfill_udf(ST_AsWKB(ST_Transform(geom_valhalla, 'EPSG:3812', 'OGC:CRS84')), 9) AS h3_cells_array
+                FROM geoms
+            ),
             hulls AS (
                 SELECT 
-                    origin_h3, costing, contour,
-                    geom_valhalla,
+                    origin_h3, costing, contour, geom_valhalla, h3_cells_array,
+                    ST_Transform(ST_GeomFromWKB(h3_cells_to_multipolygon_wkb_udf(h3_cells_array)), 'OGC:CRS84', 'EPSG:3812') AS geom_cells_3812
+                FROM cells
+            ),
+            final_hulls AS (
+                SELECT 
+                    origin_h3, costing, contour, geom_valhalla, h3_cells_array,
                     ST_Multi({hull_expr}) AS geom_h3_hull
-                FROM geoms
+                FROM hulls
             )
             SELECT 
                 origin_h3, costing, contour,
-                unnest(h3_polyfill_udf(ST_AsWKB(ST_Transform(geom_valhalla, 'EPSG:3812', 'OGC:CRS84')), 9)) AS h3_cell_res9,
+                unnest(h3_cells_array) AS h3_cell_res9,
                 geom_valhalla,
                 geom_h3_hull
-            FROM hulls;
+            FROM final_hulls;
             """
         else:
             sql_query = f"""
@@ -281,20 +295,31 @@ class Step4ValhallaProcessor:
                     ST_Multi(ST_MakeValid(ST_Transform(ST_GeomFromGeoJSON(geojson_str), 'OGC:CRS84', 'EPSG:3812'))) AS geom_valhalla
                 FROM valhalla_api WHERE geojson_str IS NOT NULL
             ),
+            cells AS (
+                SELECT 
+                    origin_h3, costing, contour, geom_valhalla,
+                    h3_polyfill_udf(ST_AsWKB(ST_Transform(geom_valhalla, 'EPSG:3812', 'OGC:CRS84')), 10) AS h3_cells_array
+                FROM geoms
+            ),
             hulls AS (
                 SELECT 
-                    origin_h3, costing, contour,
-                    geom_valhalla,
+                    origin_h3, costing, contour, geom_valhalla, h3_cells_array,
+                    ST_Transform(ST_GeomFromWKB(h3_cells_to_multipolygon_wkb_udf(h3_cells_array)), 'OGC:CRS84', 'EPSG:3812') AS geom_cells_3812
+                FROM cells
+            ),
+            final_hulls AS (
+                SELECT 
+                    origin_h3, costing, contour, geom_valhalla, h3_cells_array,
                     ST_Multi({hull_expr}) AS geom_h3_hull
-                FROM geoms
+                FROM hulls
             ),
             unnested AS (
                 SELECT 
                     origin_h3, costing, contour,
-                    unnest(h3_polyfill_udf(ST_AsWKB(ST_Transform(geom_valhalla, 'EPSG:3812', 'OGC:CRS84')), 10)) AS h3_cell_res10,
+                    unnest(h3_cells_array) AS h3_cell_res10,
                     geom_valhalla,
                     geom_h3_hull
-                FROM hulls
+                FROM final_hulls
             )
             SELECT 
                 origin_h3, costing, contour,
@@ -313,6 +338,7 @@ class Step4ValhallaProcessor:
             enforce_strict_multipart_geometry(self.conn, output_table_name, "geom_valhalla", "MULTIPOLYGON")
             enforce_strict_multipart_geometry(self.conn, output_table_name, "geom_h3_hull", "MULTIPOLYGON")
 
+
 def get_hull_sql_expression(
     config: Dict[str, Any], 
     mode: str, 
@@ -322,13 +348,16 @@ def get_hull_sql_expression(
     """
     [REG-VAL-06] Generates the optimal DuckDB SQL clause for geom_h3_hull based on the INI configuration.
     Uses native C++ ST_ConvexHull when convex is requested, or the Shapely adaptive UDF for concave/smoothed hulls.
+    [GLOBAL-ARC-25] Strictly reads required parameters without permissive defaults.
     """
     profile = parse_hull_profile(config, mode, contour)
-    method = str(profile.get("method", "convex")).lower()
+    method = str(profile["method"]).lower()
     
     if method == "concave":
-        ratio = float(profile.get("ratio", 0.05))
-        tolerance = float(profile.get("tolerance", 25.0))
+        ratio = float(profile["ratio"])
+        tolerance = float(profile["tolerance"])
         return f"ST_GeomFromWKB(adaptive_hull_wkb(ST_AsWKB({geom_cells_col}), 'concave', {ratio}, {tolerance}))"
-    else:
+    elif method == "convex":
         return f"ST_ConvexHull({geom_cells_col})"
+    else:
+        raise ValueError(f"[GLOBAL-ARC-25] Unknown hull method '{method}' defined for {mode}-{contour}m. Must be 'convex' or 'concave'.")

@@ -1,5 +1,5 @@
 # tests/test_UI_QGIS_00_orchestration.py
-# VERSION ID: 01
+# VERSION ID: 02
 import pytest
 import duckdb
 from pathlib import Path
@@ -30,6 +30,7 @@ def _prepare_config(step_prefix: str, tmp_path: Path) -> StrictConfig:
     config["step_4.habitable_roads_classes"] = ["primary", "secondary", "tertiary", "residential"]
     config["step_4.valhalla_timeout_sec"] = 30
     config["step_4.transit_time"] = "2026-09-30T08:00:00"
+    config["step_4.isochrone_hull_profiles"] = {"auto": {5: {"method": "convex"}}}
     
     for schema in OVERTURE_SCHEMAS:
         config[f"{step_prefix}.{schema}"] = False

@@ -1,5 +1,5 @@
 # config/parquet_contracts.yaml
-# VERSION ID: 02
+# VERSION ID: 03
 document:
   title: "GeoParquet Data Contracts (Runtime SSOT)"
   description: "[GLOBAL-ARC-30] Single Source of Truth for physical schemas, validated dynamically at runtime."
@@ -176,7 +176,7 @@ contracts:
         description: "Native Valhalla-generated footprint reprojected to EPSG:3812."
       - name: "geom_h3_hull"
         type: "GEOMETRY"
-        description: "Mathematical hull (e.g., ST_ConvexHull) of the H3 polyfill cells (Isochrone 'Vernis')."
+        description: "Strict adaptive morphological hull derived exclusively from the H3 cells spatial aggregate (geom_cells_3812) to ensure perfect topological parity [GLOBAL-ARC-32]."
 
   - step: "Step 5: Analytical Consolidation & Metrics"
     metadata:

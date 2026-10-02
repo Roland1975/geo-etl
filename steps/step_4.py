@@ -1,5 +1,5 @@
 # steps/step_4.py
-# VERSION ID: 02
+# VERSION ID: 03
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
@@ -39,7 +39,8 @@ def _execute_and_export(
         smoothing_profiles=smoothing_profiles, 
         habitable_roads_classes=habitable_roads,
         segmentize_step_m=segmentize_step_m,
-        valhalla_timeout_sec=valhalla_timeout_sec
+        valhalla_timeout_sec=valhalla_timeout_sec,
+        config=config
     )
     
     try:

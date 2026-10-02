@@ -1,11 +1,11 @@
 # tests/test_REG_VAL_03_smoothing.py
-# VERSION ID: 01
+# VERSION ID: 02
 import duckdb
 import pytest
 from unittest.mock import patch, MagicMock
 from core.logic_step_4 import Step4ValhallaProcessor
 from core.parquet_contracts import ParquetContractValidator
-from tests.conftest import ContractMockBuilder
+from tests.conftest import ContractMockBuilder, get_mock_config
 
 @patch('requests.Session.post')
 def test_REG_VAL_03_smoothing_profiles(mock_post: MagicMock, memory_db: duckdb.DuckDBPyConnection) -> None:
@@ -29,7 +29,7 @@ def test_REG_VAL_03_smoothing_profiles(mock_post: MagicMock, memory_db: duckdb.D
     ContractMockBuilder.create_table(memory_db, "mock_poi", contract, rows)
     
     mock_profiles = {"auto": {15: {"denoise": 0.8, "generalize": 500.0}}}
-    processor = Step4ValhallaProcessor(memory_db, api_url="http://mock", smoothing_profiles=mock_profiles)
+    processor = Step4ValhallaProcessor(memory_db, api_url="http://mock", smoothing_profiles=mock_profiles, config=get_mock_config())
     processor.process_isochrones("mock_poi", "out_smooth", {"mode": "auto", "contour": 15, "origin_res": 8, "target_res": 9})
     
     call_args = mock_post.call_args[1]['json']

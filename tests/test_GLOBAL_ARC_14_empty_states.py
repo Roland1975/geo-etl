@@ -1,11 +1,11 @@
 # tests/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 01
+# VERSION ID: 02
 import duckdb
 import pytest
 from core.logic_step_3 import Step3Processor
 from core.logic_step_4 import Step4ValhallaProcessor
 from core.parquet_contracts import ParquetContractValidator
-from tests.utils_mock import ContractMockBuilder
+from tests.conftest import ContractMockBuilder, get_mock_config
 
 def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnection) -> None:
     """
@@ -24,7 +24,7 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     processor3.process_feature_store(["mock_empty"], "out_empty_3", 8)
     
     # Step 4 Test (Coverage Matrix)
-    processor4 = Step4ValhallaProcessor(memory_db, api_url="http://mock")
+    processor4 = Step4ValhallaProcessor(memory_db, api_url="http://mock", config=get_mock_config())
     processor4.process_isochrones("mock_empty", "out_empty_4", {"mode": "auto", "contour": 5, "origin_res": 8, "target_res": 9})
     
     res3 = memory_db.execute("SELECT COUNT(*) FROM out_empty_3").fetchone()

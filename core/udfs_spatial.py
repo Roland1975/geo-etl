@@ -1,5 +1,5 @@
 # core/udfs_spatial.py
-# VERSION ID: 03
+# VERSION ID: 04
 import ast
 import json
 import logging
@@ -82,6 +82,28 @@ def _h3_polygon_wkb_to_cells_udf(geom_blob: Optional[bytes], res: int) -> List[i
         logger.error(f"[GLOBAL-ARC-27] Error in _h3_polygon_wkb_to_cells_udf: {e}")
         raise e
 
+def _h3_cells_to_multipolygon_wkb_udf(cells: List[int]) -> Optional[bytes]:
+    """
+    [GLOBAL-ARC-32] Reconstitute metric footprint of H3 cells as strict WGS84 MultiPolygon.
+    """
+    if not cells: return None
+    try:
+        polys = []
+        for c in cells:
+            h_str = hex(c)[2:]
+            boundary = h3.cell_to_boundary(h_str) if hasattr(h3, 'cell_to_boundary') else h3.h3_to_geo_boundary(h_str)
+            # Boundary comes as (lat, lng), we must emit (lng, lat) for proper WGS84 construction
+            coords = [(pt[1], pt[0]) for pt in boundary]
+            if coords[0] != coords[-1]: 
+                coords.append(coords[0])
+            polys.append(shapely.geometry.Polygon(coords))
+            
+        if not polys: return None
+        return shapely.wkb.dumps(shapely.geometry.MultiPolygon(polys))
+    except Exception as e:
+        logger.error(f"[GLOBAL-ARC-27] Error in _h3_cells_to_multipolygon_wkb_udf: {e}")
+        raise e
+
 def register_core_spatial_udfs(conn: duckdb.DuckDBPyConnection) -> None:
     """
     [GLOBAL-ARC-31] Code Deduplication & Token Optimization.
@@ -91,16 +113,18 @@ def register_core_spatial_udfs(conn: duckdb.DuckDBPyConnection) -> None:
     conn.create_function("ST_DumpPoints_UDF", _dump_points_udf, [bytes], 'BLOB[]', null_handling="special") # type: ignore
     conn.create_function("h3_latlng_to_cell_udf", _h3_latlng_to_cell_udf, [float, float, int], int, null_handling="special") # type: ignore
     conn.create_function("h3_polygon_wkb_to_cells_udf", _h3_polygon_wkb_to_cells_udf, [bytes, int], 'BIGINT[]', null_handling="special") # type: ignore
+    conn.create_function("h3_cells_to_multipolygon_wkb_udf", _h3_cells_to_multipolygon_wkb_udf, ['BIGINT[]'], bytes, null_handling="special") # type: ignore
 
 def adaptive_hull_wkb(
     geom_wkb: Optional[bytes], 
-    method: str = "convex", 
-    ratio: float = 0.05, 
-    tolerance: float = 25.0
+    method: str, 
+    ratio: float, 
+    tolerance: float
 ) -> Optional[bytes]:
     """
     [REG-VAL-06] Computes the adaptive morphological hull (Convex or Concave + Smoothing)
     in metric Belgian Lambert 2008 (EPSG:3812).
+    [GLOBAL-ARC-25] Zero permissive default values. All parameters must be explicitly provided.
     """
     if geom_wkb is None:
         return None
@@ -140,23 +164,23 @@ def parse_hull_profile(config: Dict[str, Any], mode: str, contour: int) -> Dict[
     elif isinstance(raw, dict):
         profiles = raw
     else:
-        raise ValueError(f"[GLOBAL-ARC-25] 'step_4.isochrone_hull_profiles' must be a dict or valid JSON/dict string, got {type(raw)}.")
+        raise TypeError(f"[GLOBAL-ARC-25] '{key}' must be a dict or valid JSON/dict string, got {type(raw)}.")
 
     if mode not in profiles:
-        raise KeyError(f"[GLOBAL-ARC-25] Missing hull profile definition for mode '{mode}' in INI [step_4.isochrone_hull_profiles].")
+        raise KeyError(f"[GLOBAL-ARC-25] Missing hull profile definition for mode '{mode}' in INI [{key}].")
 
     mode_contours = profiles[mode]
     if not isinstance(mode_contours, dict):
-        raise ValueError(f"[GLOBAL-ARC-25] Hull contours for mode '{mode}' must be a dictionary of contours.")
+        raise TypeError(f"[GLOBAL-ARC-25] Hull contours for mode '{mode}' must be a dictionary of contours.")
 
     if contour in mode_contours:
         profile = mode_contours[contour]
     elif str(contour) in mode_contours:
         profile = mode_contours[str(contour)]
     else:
-        raise KeyError(f"[GLOBAL-ARC-25] Missing hull profile definition for mode '{mode}' and contour {contour}m in INI [step_4.isochrone_hull_profiles].")
+        raise KeyError(f"[GLOBAL-ARC-25] Missing hull profile definition for mode '{mode}' and contour {contour}m in INI [{key}].")
 
     if not isinstance(profile, dict) or "method" not in profile:
-        raise ValueError(f"[GLOBAL-ARC-25] Hull profile for mode '{mode}' and contour {contour}m must explicitly specify a 'method' ('convex' or 'concave').")
+        raise KeyError(f"[GLOBAL-ARC-25] Hull profile for mode '{mode}' and contour {contour}m must explicitly specify a 'method' ('convex' or 'concave').")
 
     return profile

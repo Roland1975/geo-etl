@@ -1,72 +1,37 @@
-# tests/test_GLOBAL_ARC_27_fail_fast.py
-# VERSION ID: 01
+# tests/test_GLOBAL_ARC_14_empty_states.py
+# VERSION ID: 02
 import duckdb
 import pytest
-import requests
-from pathlib import Path
-from unittest.mock import patch, MagicMock
+from core.logic_step_3 import Step3Processor
 from core.logic_step_4 import Step4ValhallaProcessor
-from core.qgis_workspaces import QGISWorkspaceGenerator
 from core.parquet_contracts import ParquetContractValidator
-from tests.conftest import ContractMockBuilder
+from tests.conftest import ContractMockBuilder, get_mock_config
 
-@patch('requests.Session.post')
-def test_GLOBAL_ARC_27_fail_fast_routing(mock_post: MagicMock, memory_db: duckdb.DuckDBPyConnection) -> None:
+def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnection) -> None:
     """
-    [GLOBAL-ARC-27] Strict Exception Bubbling (Fail-Fast).
-    Validates that network interruptions are explicitly bubbled up.
+    [GLOBAL-ARC-14] Empty State Resilience.
+    Ensures gracefully bypassing empty tables while maintaining contract schemas.
+    Strictly enforces [GLOBAL-ARC-28] by generating the empty mock natively via ContractMockBuilder
+    to guarantee absolute physical schema compliance before evaluation.
     """
-    mock_post.side_effect = requests.exceptions.ConnectionError("API Down")
+    contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=False)
     
-    contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=True)
-    rows = [{
-        "id": "'1'",
-        "theme": "'transportation'",
-        "type": "'segment'",
-        "h3_res8": "[613046197090779135]::BIGINT[]",
-        "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(148000 169000, 148050 169050)'))",
-        "misc": "{'class': 'primary'}"
-    }]
-    ContractMockBuilder.create_table(memory_db, "mock_rout", contract, rows)
+    # [GLOBAL-ARC-28] Native Empty State generation without SQL hacks
+    ContractMockBuilder.create_table(memory_db, "mock_empty", contract, rows=[])
     
-    processor = Step4ValhallaProcessor(memory_db, api_url="http://mock")
+    # Step 3 Test (Feature Store)
+    processor3 = Step3Processor(memory_db)
+    processor3.process_feature_store(["mock_empty"], "out_empty_3", 8)
     
-    with pytest.raises(duckdb.InvalidInputException, match=r"API Down"):
-        processor.process_isochrones("mock_rout", "out_fail", {"mode": "auto", "contour": 5, "origin_res": 8, "target_res": 9})
-
-@patch("core.qgis_workspaces.QGISWorkspaceGenerator._generate_h3_grid")
-def test_GLOBAL_ARC_27_fail_fast_qgis_generator(mock_grid: MagicMock, memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
-    """
-    [GLOBAL-ARC-27] Strict Exception Bubbling (Fail-Fast).
-    Validates that schema drifts (BinderException) in QGIS generation bubble up immediately.
-    [GLOBAL-ARC-28] Strictly complies via ContractMockBuilder. We intentionally cross-wire 
-    valid SSOT contracts to the wrong files to cleanly trigger the schema drift exceptions.
-    """
-    generator = QGISWorkspaceGenerator(memory_db, tmp_path, "test", [], [], 8)
+    # Step 4 Test (Coverage Matrix)
+    processor4 = Step4ValhallaProcessor(memory_db, api_url="http://mock", config=get_mock_config())
+    processor4.process_isochrones("mock_empty", "out_empty_4", {"mode": "auto", "contour": 5, "origin_res": 8, "target_res": 9})
     
-    # 1. Audit Generator expects Master Schema (Step 1/2). We feed it Node Schema (Step 3).
-    pq_audit = tmp_path / "bad_schema.parquet"
-    contract_fs = ParquetContractValidator.get_node_schema_contract()
-    ContractMockBuilder.create_table(memory_db, "mock_audit", contract_fs, [{"h3_index": "622053393961615359::BIGINT"}])
-    memory_db.execute(f"COPY mock_audit TO '{pq_audit.as_posix()}' (FORMAT PARQUET)")
+    res3 = memory_db.execute("SELECT COUNT(*) FROM out_empty_3").fetchone()
+    count3 = res3[0] if res3 else 0
     
-    # 2. Feature Store Generator expects Node Schema (Step 3). We feed it Step 0 Schema.
-    pq_fs = tmp_path / "feature_store_res8_bad_schema.parquet"
-    contract_raw = ParquetContractValidator._get_step_contract("Step 0")
-    ContractMockBuilder.create_table(memory_db, "mock_fs", contract_raw, [{"id": "'1'"}])
-    memory_db.execute(f"COPY mock_fs TO '{pq_fs.as_posix()}' (FORMAT PARQUET)")
+    res4 = memory_db.execute("SELECT COUNT(*) FROM out_empty_4").fetchone()
+    count4 = res4[0] if res4 else 0
     
-    # 3. Matrix Generator expects Coverage Schema (Step 4). We feed it Step 0 Schema.
-    pq_mat = tmp_path / "isochrones_bad_schema.parquet"
-    ContractMockBuilder.create_table(memory_db, "mock_mat", contract_raw, [{"id": "'2'"}])
-    memory_db.execute(f"COPY mock_mat TO '{pq_mat.as_posix()}' (FORMAT PARQUET)")
-    
-    # Due to the cross-wired schemas, DuckDB will throw BinderExceptions looking for missing columns
-    with pytest.raises(duckdb.BinderException):
-        generator.generate_audit_workspaces(tmp_path, "step_1")
-        
-    with pytest.raises(duckdb.BinderException):
-        generator.generate_feature_store_workspaces(tmp_path, "step_3")
-        
-    with pytest.raises(duckdb.BinderException):
-        generator.generate_matrix_workspaces(tmp_path)
+    assert count3 == 0, "[GLOBAL-ARC-14] Empty State Violation for Step 3."
+    assert count4 == 0, "[GLOBAL-ARC-14] Empty State Violation for Step 4."

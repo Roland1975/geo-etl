@@ -1,0 +1,95 @@
+================================================================================
+PROMPT INITIO - v0.55b : ARCHITECTURAL HARDENING & HULL MORPHOLOGY REFACTOR
+================================================================================
+
+CONTEXTE ET DIAGNOSTIC :
+L'itération v0.55 a mis en évidence une inversion sémantique critique : l'enveloppe morphologique 
+continue (geom_h3_hull) était calculée directement sur l'isoligne continue Valhalla (geom_valhalla), 
+au lieu de découler de la véritable capture discrète des cellules H3 (polyfill). 
+Par ailleurs, des régressions de performance (calcul post-unnest) et des failles de gouvernance 
+(fallbacks permissifs masqués, masquage d'erreurs en Step 99) ont été identifiées.
+La version v0.55b refonde l'algorithme, réaligne les tests, met à jour les specs SSOT et 
+durcit le méta-prompt.
+
+--------------------------------------------------------------------------------
+SECTION 1 : NOUVEAUX VERROUS DU MÉTA-PROMPT (ARCHITECTURAL HARDENING)
+--------------------------------------------------------------------------------
+Les 5 lois suivantes font désormais partie intégrante des principes non-négociables du projet :
+
+1. [GLOBAL-ARC-32] Lignage Géométrique Strict (Anti-Source Confusion) :
+   Une colonne nommée `geom_<entité>_<forme>` doit impérativement dériver de `<entité>`.
+   `geom_h3_hull` doit découler strictement de l'agrégat spatial des cellules H3 réelles 
+   issues du polyfill. L'isoligne brute `geom_valhalla` ne sert qu'au polyfill et de témoin QA.
+
+2. [GLOBAL-ARC-25] Hard Zero-Silent-Fallback Policy :
+   Interdiction formelle de fournir une valeur de repli par défaut en dur (ex: défaut "convex" 
+   ou usage de .get() permissif sur la configuration). Si un doublet (mode, contour) routé 
+   ne dispose pas de sa définition morphologique explicite dans `isochrone_hull_profiles`, 
+   le système DOIT lever immédiatement une `KeyError` Fail-Fast.
+
+3. [GLOBAL-ARC-27] Répression du Masquage d'Erreurs en QA :
+   Interdiction d'intercepter globalement les exceptions (try...except renvoyant "null") 
+   pour masquer un crash logiciel ou une violation de contrat. Un état vide n'est toléré que 
+   si le répertoire source est réellement vide au démarrage. Toute anomalie d'exécution 
+   doit stopper le pipeline.
+
+4. [GLOBAL-ARC-33] Ordre d'Évaluation SQL & Règle Anti-Unnest :
+   Toute UDF géométrique ou morphologique lourde (Shapely, buffers, simplifications) 
+   doit être exécutée au niveau de l'origine dans un CTE dédié AVANT toute opération 
+   d'éclatement matriciel (`unnest`).
+
+5. [GLOBAL-ARC-34] Parité Stricte Production vs Composants de Contrôle :
+   Le laboratoire d'exploration (Step 99) doit projeter la géométrie physique issue du 
+   Parquet (`geom_h3_hull`) et dériver ses variantes de comparaison à partir de la MÊME 
+   collection de cellules H3, garantissant une superposition vectorielle rigoureuse (pixel-match).
+
+--------------------------------------------------------------------------------
+OBJECTIFS DE L'ITÉRATION v0.55b
+--------------------------------------------------------------------------------
+
+1. Refonte Algorithmique du Lignage Morphologique (core/logic_step_4.py)
+- Revoir la chaîne d'exécution dans `process_isochrones` :
+    a. Valhalla API -> `geom_valhalla` (EPSG:3812).
+    b. Polyfill H3 natif -> Liste de cellules `BIGINT[]` pour la résolution cible.
+    c. Reconstitution métrique de la couverture H3 : conversion des index H3 en polygones WGS84, 
+       reprojection en EPSG:3812, et agglomération par origine via `ST_Collect` (`geom_cells_3812`).
+    d. Calcul morphologique dans un CTE `hulls` : application de `adaptive_hull_wkb` 
+       sur `geom_cells_3812` (1 seul calcul par origine, respect de [GLOBAL-ARC-33]).
+    e. Unnest final pour générer la table aplatie Macro/Micro.
+- Maintenir l'exécution globale sous la barre des 30 secondes.
+
+2. Réalignement & Parité du Laboratoire QA (steps/step_99_portal.py & portal_index.html.j2)
+- Dans `_extract_sample_geojson`, supprimer tout recalcul divergent de l'enveloppe officielle : 
+  projeter fidèlement le champ `geom_h3_hull` issu du Parquet.
+- Calculer les variantes de laboratoire (concave serré, équilibré, lissé) directement sur 
+  l'agrégat des cellules H3 (`geom_cells_3812`) pour garantir que la variante configurée par 
+  défaut dans l'INI se superpose exactement avec l'enveloppe officielle retenue.
+- Appliquer strictement [GLOBAL-ARC-27] en proscrivant les masques d'erreur silencieux.
+
+3. Bétonnage des Tests Unitaires (tests/)
+- Adapter `tests/test_REG_VAL_06_adaptive_hull.py` :
+    * Vérifier que `geom_h3_hull` englobe bien l'empreinte discrète des cellules H3.
+    * Valider l'intégrité croisée 100% stricte de l'INI actif (chaque profil de routage a 
+      son profil de hull explicite).
+    * Valider la levée systématique de `KeyError` dès qu'un profil est absent.
+- Mettre à jour `tests/test_UI_PORTAL_01_geojson.py` pour valider l'alignement vectoriel et 
+  le rattachement strict au SSOT `CONFIG`.
+- S'assurer que les 54 tests unitaires passent au vert sans avertissement.
+
+4. Mise à jour Documentaire et Règles Métiers SSOT (docs/v0.55b/yaml/)
+- Dans docs/v0.55b/yaml/specs/01_global_arc.yaml : formaliser les nouvelles lois [GLOBAL-ARC-32] (Lignage géométrique strict), [GLOBAL-ARC-33] (Anti-Unnest) et [GLOBAL-ARC-34] (Parité Production vs Contrôle).
+- Dans docs/v0.55b/yaml/specs/03_reg.yaml : formaliser REG-VAL-06 en actant que geom_h3_hull dérive obligatoirement de l'empreinte spatiale des cellules H3, avec interdiction absolue de fallback silencieux.
+- Dans docs/v0.55b/yaml/pipeline/05_step_4.yaml : actualiser le descriptif de l'étape 4 et des tâches pour refléter le calcul de l'enveloppe sur geom_cells_3812 avant unnest.
+- Vérifier la conformité de config/parquet_contracts.yaml.
+
+5. Protocole d'Audit Croisé Général de Clôture
+En fin de session, conduire un audit exhaustif :
+- Audit des logs : validation de la progression temporelle nominale (< 30s) et de l'absence d'erreurs.
+- Audit visuel : capture et validation sur le portail QA de la concordance absolue entre 
+  l'enveloppe retenue et la variante sélectionnée.
+- Audit statique : exécution sans avertissement de `mypy` et `pytest`.
+
+GOUVERNANCE ET MÉTHODOLOGIE :
+Soumets-toi strictement aux lois de la SECTION 1 et au micro-versioning systématique (# VERSION ID: XX).
+Ne génère aucun blabla introductif. Réponds simplement "OK" et attends ma commande "SUIVANT" pour générer les premiers fichiers.
+================================================================================

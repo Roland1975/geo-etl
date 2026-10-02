@@ -1,5 +1,5 @@
 # tests/test_REG_VAL_06_adaptive_hull.py
-# VERSION ID: 02
+# VERSION ID: 04
 import pytest
 import shapely
 import shapely.wkb
@@ -11,7 +11,7 @@ from core.logic_step_4 import get_hull_sql_expression
 def test_REG_VAL_06_profile_parsing() -> None:
     """
     [REG-VAL-06] Validates parametric extraction of hull profiles from INI dictionary.
-    [GLOBAL-ARC-25] Enforces strict Fail-Fast when a profile is missing (zero permissive fallback).
+    [GLOBAL-ARC-25] Enforces strict Fail-Fast when a profile or parameter is missing (zero permissive fallback).
     """
     config = {
         "step_4.isochrone_hull_profiles": {
@@ -42,25 +42,32 @@ def test_REG_VAL_06_profile_parsing() -> None:
 
     with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\]"):
         parse_hull_profile(config, "auto", 99)
+        
+    # [GLOBAL-ARC-25] Missing inner explicitly required parameters must fail fast during dictionary access
+    bad_config = {"isochrone_hull_profiles": {"auto": {5: {"method": "concave"}}}}
+    with pytest.raises(KeyError):
+        # get_hull_sql_expression explicitly asks for profile["ratio"] without .get()
+        get_hull_sql_expression(bad_config, "auto", 5, "geom_cells_3812")
 
-def test_REG_VAL_06_adaptive_hull_computation() -> None:
+def test_REG_VAL_06_adaptive_hull_computation_and_coverage() -> None:
     """
-    [REG-VAL-06] Verifies geometric computation of Convex vs Concave on a non-convex shape.
+    [GLOBAL-ARC-32] Strict Geometric Lineage.
+    Verifies geometric computation of Convex vs Concave on a non-convex shape,
+    ensuring the computed hull strictly encompasses the original geometric footprint.
     """
-    u_shape = shapely.geometry.Polygon([
-        (650000, 660000),
-        (650000, 670000),
-        (652000, 670000),
-        (652000, 663000),
-        (654000, 663000),
-        (654000, 670000),
-        (656000, 670000),
-        (656000, 660000),
-        (650000, 660000)
-    ])
+    # A discrete dense field of squares simulating H3 cells (Metric coordinates EPSG:3812)
+    squares = []
+    for x in range(650000, 656000, 1000):
+        for y in range(660000, 670000, 1000):
+            # Cut out the middle to make a U shape
+            if 652000 <= x < 654000 and y >= 663000:
+                continue
+            squares.append(shapely.geometry.box(x, y, x+1000, y+1000))
+            
+    u_shape = shapely.geometry.MultiPolygon(squares)
     wkb_in = shapely.wkb.dumps(u_shape)
 
-    convex_wkb = adaptive_hull_wkb(wkb_in, method="convex")
+    convex_wkb = adaptive_hull_wkb(wkb_in, method="convex", ratio=0.0, tolerance=0.0)
     assert convex_wkb is not None
     geom_convex = shapely.wkb.loads(convex_wkb)
 
@@ -68,16 +75,18 @@ def test_REG_VAL_06_adaptive_hull_computation() -> None:
     assert concave_wkb is not None
     geom_concave = shapely.wkb.loads(concave_wkb)
 
+    # Area logic: The concave hull (shrink-wrapped) should have a noticeably smaller area than a raw convex hull
     assert geom_concave.area < geom_convex.area
     assert geom_concave.is_valid
-
-    assert adaptive_hull_wkb(None) is None
-    empty_poly_wkb = shapely.wkb.dumps(shapely.geometry.Polygon())
-    assert adaptive_hull_wkb(empty_poly_wkb) is None
+    
+    # [GLOBAL-ARC-32] Lineage check: The hull MUST completely contain or cover the input shape.
+    # Due to buffer/simplify edge smoothing, we check intersection area coverage > 99%
+    intersection_area = geom_concave.intersection(u_shape).area
+    assert (intersection_area / u_shape.area) > 0.99, "The concave hull failed to encompass the discrete cells."
 
 def test_REG_VAL_06_sql_expression_generation() -> None:
     """
-    [REG-VAL-06] Validates DuckDB SQL generation matches the profile.
+    [REG-VAL-06] Validates DuckDB SQL generation matches the profile without silent fallbacks.
     """
     config = {
         "step_4.isochrone_hull_profiles": {

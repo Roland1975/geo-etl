@@ -1,8 +1,8 @@
-# docs/v0.54/yaml/pipeline/05_step_4.yaml
-# VERSION ID: 02
+# docs/v0.55b/yaml/pipeline/05_step_4.yaml
+# VERSION ID: 03
 steps:
   - id: "step_4"
-    title: "Step 4: Network-Centric Routing & Dual Geometry Matrix"
+    title: "Step 4: Network-Centric Routing & Strict Dual Geometry Matrix"
     ini_keys:
       - key: "step_4.enabled"
         tag: "[GLOBAL-CFG-2]"
@@ -22,6 +22,9 @@ steps:
       - key: "step_4.isochrone_smoothing_profiles"
         tag: "[REG-VAL-03]"
         description: "Dictionnaire pilotant dynamiquement la généralisation et le lissage géométrique (denoise/generalize) des isochrones Valhalla."
+      - key: "step_4.isochrone_hull_profiles"
+        tag: "[REG-VAL-06]"
+        description: "Dictionnaire dictant formellement l'enveloppe morphologique cible (méthode, ratio, tolérance) pour chaque doublet mode/contour. Zero permissive default toléré."
     data_flow:
       read: "Transportation or transit network GeoParquets (transportation_segment, transit_route) from Step 2."
       write: "isochrones_X_Ym_toi.parquet files containing the Flattened Macro/Micro Schema with Dual Geometries, written in data/runs/ISO_XXXXXX/step_4/."
@@ -35,27 +38,28 @@ steps:
           - "Dynamic Geometric Mode: If resolution is missing, fallback to ST_Segmentize_UDF densification and WGS84 point extraction."
           - "Loop over explicit routing_profiles tuples combining mode, time contour, and target resolution dynamically [REG-VAL-05]."
       - id: "2"
-        name: "Broad & Narrow Phase Overlap & Dual Geometry Hull [REG-H3-OVL-01]"
+        name: "Polyfill & Strict Topological Lineage Execution [GLOBAL-ARC-32]"
         details:
-          - "Execute Flattened Macro/Micro Polyfill directly utilizing native H3 UDFs to emit arrays for immediate UNNEST flattening."
+          - "Execute Flattened Macro/Micro Polyfill directly utilizing native H3 UDFs to emit vectors of discrete cells."
           - "Reproject native Valhalla API footprint to EPSG:3812 as geom_valhalla."
-          - "Generate mathematical isochrone 'Vernis' (geom_h3_hull) via ST_ConvexHull wrapping all active H3 cells."
+          - "Reconstitute a geometric MultiPolygon (geom_cells_3812) accurately representing the physical footprint of the active H3 cells."
       - id: "3"
-        name: "QGIS Coverage Audit Generation [UI-QGIS-11]"
+        name: "Anti-Unnest Hull Generation [GLOBAL-ARC-33]"
         details:
-          - "Enforce deterministic sampling using USING SAMPLE X ROWS (rand_seed:=42) to safely visualize matrix arrays."
-          - "Route both geom_valhalla (dashed reference) and geom_h3_hull (solid envelope) to visual workspaces to track long-tail overlaps."
+          - "Calculate mathematical isochrone 'Vernis' (geom_h3_hull) via UDFs evaluating strictly against geom_cells_3812."
+          - "Compute Heavy UDF morphology strictly once per origin (CTE hulls) before initiating the final matrix UNNEST() operation."
       - id: "4"
         name: "Data Contract (Coverage Schema)"
         details:
-          - "Cardinality: 1-N (One row per dynamic origin_h3)."
+          - "Cardinality: 1-N (One row per dynamic flattened cell)."
           - "GeoParquet Contract [REG-H3-SCH-03]: Strictly validated at runtime against config/parquet_contracts.yaml SSOT [GLOBAL-ARC-30]."
     business_logic: >
-      Cette étape orchestre la modélisation de l'accessibilité multimodale. Elle utilise le "Asymmetric Seeding" [REG-VAL-04] 
-      pour ancrer les origines isochrones exclusivement sur les nœuds du réseau de transport réel. 
-      Les requêtes sont expédiées massivement à l'API Valhalla via des UDF vectorisées PyArrow [GLOBAL-ARC-20]. 
-      À la réception, les polygones WGS84 sont reprojetés en Lambert 2008 sous le nom de "geom_valhalla" [REG-VAL-02], puis aplatis (Flattened) instantanément 
-      via une stratégie de Polyfill native éliminant l'ancienne complexité des matrices imbriquées [REG-H3-OVL-01]. 
-      L'innovation architecturale de la v0.54 introduit "geom_h3_hull" : un isochrone secondaire agissant comme un vernis 
-      généré mathématiquement (ST_ConvexHull) autour des cellules H3 capturées. Cela offre une double géométrie 
-      qui solidifie les calculs de surface (Reach) et expose visuellement les écarts de couverture du Polyfill dans l'UI.
+      Cette étape orchestre la modélisation de l'accessibilité multimodale sous la contrainte absolue d'un lignage géométrique 
+      strict [GLOBAL-ARC-32]. Elle utilise l'approche "Asymmetric Seeding" [REG-VAL-04] pour ancrer les origines 
+      exclusivement sur les nœuds du réseau réel. Les isochrones Valhalla sont expédiés via des UDF vectorisées PyArrow 
+      puis convertis en vecteurs discrets de cellules H3 (Polyfill). Afin de préserver la véritable empreinte mathématique 
+      du modèle discret, le pipeline fusionne ces cellules capturées en un seul bloc `geom_cells_3812` sur lequel est ensuite 
+      calculé l'enveloppe paramétrique (Convex ou Concave) : `geom_h3_hull` [REG-VAL-06]. L'application stricte de 
+      l'ordre d'évaluation [GLOBAL-ARC-33] oblige à exécuter ce calcul morphologique massif avant tout aplatissement (UNNEST), 
+      anéantissant l'explosion temporelle. Le livrable dual offre ainsi l'isoligne source `geom_valhalla` 
+      et le vernis mathématique finalement unnesté `geom_h3_hull`.

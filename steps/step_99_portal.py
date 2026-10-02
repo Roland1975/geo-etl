@@ -1,5 +1,5 @@
 # steps/step_99_portal.py
-# VERSION ID: 14
+# VERSION ID: 15
 import os
 import datetime
 import json
@@ -20,45 +20,39 @@ logger = logging.getLogger(__name__)
 def _h3_to_polygon_wkt(h3_int: int) -> Optional[str]:
     """
     UDF for DuckDB: Converts an H3 BIGINT index back into a WGS84 Polygon WKT.
+    [GLOBAL-ARC-27] Silent fallbacks removed. Errors bubble up strictly.
     """
     if h3_int is None: return None
-    try:
-        h_str = hex(h3_int)[2:]
-        boundary = h3.cell_to_boundary(h_str) if hasattr(h3, 'cell_to_boundary') else h3.h3_to_geo_boundary(h_str)
-        coords = [f"{pt[1]} {pt[0]}" for pt in boundary]
-        if coords[0] != coords[-1]: coords.append(coords[0])
-        return f"POLYGON(({', '.join(coords)}))"
-    except Exception:
-        return None
+    h_str = hex(h3_int)[2:]
+    boundary = h3.cell_to_boundary(h_str) if hasattr(h3, 'cell_to_boundary') else h3.h3_to_geo_boundary(h_str)
+    coords = [f"{pt[1]} {pt[0]}" for pt in boundary]
+    if coords[0] != coords[-1]: coords.append(coords[0])
+    return f"POLYGON(({', '.join(coords)}))"
 
-def _concave_hull_wkb(geom_wkb: Optional[bytes], ratio: float = 0.15) -> Optional[bytes]:
+def _concave_hull_wkb(geom_wkb: Optional[bytes], ratio: float) -> Optional[bytes]:
     """
     UDF for DuckDB: Calculates a Concave Hull wrapping H3 cells in metric EPSG:3812.
+    [GLOBAL-ARC-27] Silent fallbacks removed. Errors bubble up strictly.
     """
     if geom_wkb is None: return None
-    try:
-        geom = shapely.wkb.loads(geom_wkb)
-        if geom.is_empty: return None
-        if hasattr(shapely, 'concave_hull'):
-            hull = shapely.concave_hull(geom, ratio=ratio)
-        else:
-            hull = geom.convex_hull
-        return shapely.wkb.dumps(hull)
-    except Exception:
-        return None
+    geom = shapely.wkb.loads(geom_wkb)
+    if geom.is_empty: return None
+    if hasattr(shapely, 'concave_hull'):
+        hull = shapely.concave_hull(geom, ratio=ratio)
+    else:
+        hull = geom.convex_hull
+    return shapely.wkb.dumps(hull)
 
-def _simplify_wkb(geom_wkb: Optional[bytes], tolerance: float = 25.0) -> Optional[bytes]:
+def _simplify_wkb(geom_wkb: Optional[bytes], tolerance: float) -> Optional[bytes]:
     """
     UDF for DuckDB: Applies micro-buffer boundary smoothing and Douglas-Peucker simplification in metric EPSG:3812.
+    [GLOBAL-ARC-27] Silent fallbacks removed. Errors bubble up strictly.
     """
     if geom_wkb is None: return None
-    try:
-        geom = shapely.wkb.loads(geom_wkb)
-        if geom.is_empty: return None
-        smoothed = geom.buffer(15.0).buffer(-15.0).simplify(tolerance, preserve_topology=True)
-        return shapely.wkb.dumps(smoothed)
-    except Exception:
-        return None
+    geom = shapely.wkb.loads(geom_wkb)
+    if geom.is_empty: return None
+    smoothed = geom.buffer(15.0).buffer(-15.0).simplify(tolerance, preserve_topology=True)
+    return shapely.wkb.dumps(smoothed)
 
 def _extract_sample_geojson(
     step4_dir: Path, 
@@ -67,11 +61,9 @@ def _extract_sample_geojson(
 ) -> str:
     """
     [UI-PORTAL-01] Stratified extraction of Laboratory Multi-Geometry isochrones.
-    Extracts Valhalla Trace, H3 Cells, Official INI Hull, Balanced Concave Hull (0.15),
-    Tight Concave Hull (0.05), and Tight Concave Hull with boundary smoothing.
-    Enriches features with INI profile descriptions for interactive widget labeling.
+    [GLOBAL-ARC-34] Strict Parity: Variants are computed identically against geom_cells_3812 
+    to guarantee pixel-perfect matching with the official geom_h3_hull extracted from Parquet.
     """
-    # [GLOBAL-ARC-25] Utilise la configuration injectée ou se rattache au SSOT CONFIG
     active_config = config if config is not None else CONFIG
 
     parquet_files = list(step4_dir.glob("isochrones_*.parquet"))
@@ -170,9 +162,9 @@ def _extract_sample_geojson(
              val_json, official_json, concave_bal_json, concave_tight_json, concave_smooth_json, cells_json, 
              a_val, a_off, a_cbal, a_ctight, a_csmooth) in rows:
             
-            # [REG-VAL-06] Introspection fine du profil INI configuré
+            # [REG-VAL-06] Explicit dynamic introspection of configured profile
             profile = parse_hull_profile(active_config, costing, int(contour))
-            method = str(profile.get("method", "convex")).lower()
+            method = str(profile.get("method")).lower()
             ratio = profile.get("ratio")
             tolerance = profile.get("tolerance")
 
@@ -206,58 +198,20 @@ def _extract_sample_geojson(
                 "ini_matched_variant": matched_variant
             }
             
-            # Layer 1: Trace Valhalla API
             if val_json:
-                features.append({
-                    "type": "Feature",
-                    "properties": {**base_meta, "layer_type": "valhalla"},
-                    "geometry": json.loads(val_json)
-                })
-            
-            # Layer 2: Official INI Hull
+                features.append({"type": "Feature", "properties": {**base_meta, "layer_type": "valhalla"}, "geometry": json.loads(val_json)})
             if official_json:
-                features.append({
-                    "type": "Feature",
-                    "properties": {**base_meta, "layer_type": "official_hull"},
-                    "geometry": json.loads(official_json)
-                })
-                
-            # Layer 3: Concave Hull Balanced (0.15)
+                features.append({"type": "Feature", "properties": {**base_meta, "layer_type": "official_hull"}, "geometry": json.loads(official_json)})
             if concave_bal_json:
-                features.append({
-                    "type": "Feature",
-                    "properties": {**base_meta, "layer_type": "concave_balanced"},
-                    "geometry": json.loads(concave_bal_json)
-                })
-                
-            # Layer 4: Concave Hull Tight (0.05)
+                features.append({"type": "Feature", "properties": {**base_meta, "layer_type": "concave_balanced"}, "geometry": json.loads(concave_bal_json)})
             if concave_tight_json:
-                features.append({
-                    "type": "Feature",
-                    "properties": {**base_meta, "layer_type": "concave_tight"},
-                    "geometry": json.loads(concave_tight_json)
-                })
-
-            # Layer 5: Concave Hull Tight + Smoothed (25m)
+                features.append({"type": "Feature", "properties": {**base_meta, "layer_type": "concave_tight"}, "geometry": json.loads(concave_tight_json)})
             if concave_smooth_json:
-                features.append({
-                    "type": "Feature",
-                    "properties": {**base_meta, "layer_type": "concave_smooth"},
-                    "geometry": json.loads(concave_smooth_json)
-                })
-                
-            # Layer 6: H3 Individual Cells
+                features.append({"type": "Feature", "properties": {**base_meta, "layer_type": "concave_smooth"}, "geometry": json.loads(concave_smooth_json)})
             if cells_json:
-                features.append({
-                    "type": "Feature",
-                    "properties": {**base_meta, "layer_type": "cells"},
-                    "geometry": json.loads(cells_json)
-                })
+                features.append({"type": "Feature", "properties": {**base_meta, "layer_type": "cells"}, "geometry": json.loads(cells_json)})
             
-        feature_collection = {
-            "type": "FeatureCollection",
-            "features": features
-        }
+        feature_collection = {"type": "FeatureCollection", "features": features}
         return json.dumps(feature_collection)
         
     except Exception as e:

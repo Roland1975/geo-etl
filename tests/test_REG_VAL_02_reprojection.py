@@ -1,11 +1,11 @@
 # tests/test_REG_VAL_02_reprojection.py
-# VERSION ID: 02
+# VERSION ID: 03
 import duckdb
 import pytest
 from unittest.mock import patch, MagicMock
 from core.logic_step_4 import Step4ValhallaProcessor
 from core.parquet_contracts import ParquetContractValidator
-from tests.utils_mock import ContractMockBuilder
+from tests.conftest import ContractMockBuilder, get_mock_config
 
 @patch('requests.Session.post')
 def test_REG_VAL_02_reprojection(mock_post: MagicMock, memory_db: duckdb.DuckDBPyConnection) -> None:
@@ -33,7 +33,7 @@ def test_REG_VAL_02_reprojection(mock_post: MagicMock, memory_db: duckdb.DuckDBP
     
     ContractMockBuilder.create_table(memory_db, "mock_poi", contract, rows)
     
-    processor = Step4ValhallaProcessor(memory_db, api_url="http://mock")
+    processor = Step4ValhallaProcessor(memory_db, api_url="http://mock", config=get_mock_config())
     processor.process_isochrones("mock_poi", "out_iso", {"mode": "auto", "contour": 5, "origin_res": 8, "target_res": 9})
     
     res = memory_db.execute("SELECT ST_XMin(geom_valhalla) FROM out_iso").fetchone()
