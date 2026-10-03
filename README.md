@@ -149,16 +149,44 @@ chmod +x tools/export_codebase.sh
 ./tools/export_codebase.sh v0.32
 ```
 
-### 2. Overture Maps Schema Concatenation
+## Multimodal Valhalla Graph (OSM + GTFS)
+https://data.gtfs.be
 
-**Linux (Bash):**
+## Multimodal Valhalla Graph (OSM + GTFS)
+
+Le moteur de routage Valhalla nécessite une compilation préalable de son graphe directionnel en combinant le réseau routier physique (OSM PBF) et les horaires de transport en commun (GTFS). 
+
+### 1. Séquence de Compilation (Build Process)
+La compilation est entièrement encapsulée et automatisée via le `Makefile`. Exécutez les commandes suivantes dans l'ordre :
 
 ```bash
-find data/in/schema_documentation -type f -name "*.md" -exec sh -c 'for f; do echo -e "\n\n========================================\nFILE : $f\n========================================"; cat "$f"; done' _ {} + > docs_overture.txt
+# 1. Vérifie la présence des fichiers bruts requis (OSM et GTFS)
+make check-valhalla
+
+# 2. Nettoie le cache existant et force l'attribution des droits (UID 59999)
+make clean-valhalla
+
+# 3. Lance la compilation complète (Admin, Tiles, Transit, Tar Extract)
+make build-valhalla
+
+# 4. Démarre le serveur d'API de routage en arrière-plan (Port 8002)
+make start-valhalla
 ```
 
-## GTFS
-https://data.gtfs.be
+### 2. Logique Métier et Sécurisation (Step Init)
+Pour garantir la stabilité du moteur C++ de Valhalla, l'étape d'initialisation (`step_init.py`) applique des altérations structurelles sur les données GTFS avant la compilation :
+
+*   **Pourquoi forcer une seule journée de référence ?** Les tables `stop_times.txt` brutes pèsent très lourd et l'ingestion de plusieurs mois d'horaires sature la RAM lors de la construction du graphe. Le pipeline filtre drastiquement ces horaires pour ne conserver que la date définie par `transit_reference_date` (INI), allégeant la charge mémoire tout en préservant la topologie du réseau de transport pour nos isochrones.
+*   **Pourquoi le "Universal Time Travel Patch" ?** Valhalla est extrêmement sensible aux calendriers atypiques ou inactifs (fréquent avec la SNCB), ce qui provoque un crash fatal en C++ (`std::bad_array_new_length`). Le pipeline réécrit `calendar.txt` pour forcer tous les trajets validés à être actifs 7j/7 sur la période 2025-2030, assurant une ingestion sans faille. L'intégrité référentielle est maintenue en supprimant en cascade tout trajet possédant moins de 2 arrêts valides après filtrage spatial.
+
+### 3. Dépannage Courant (Troubleshooting)
+
+| Symptôme / Erreur | Cause Probable | Solution |
+| :--- | :--- | :--- |
+| `std::bad_array_new_length` lors de l'ingestion Transit | Calendrier GTFS corrompu ou vide. | Assurez-vous que l'étape ETL `step_init` a bien été exécutée pour générer le patch universel `calendar.txt`. |
+| `timezones.sqlite: No such file or directory` | Conflit de droits d'accès Docker OverlayFS ou dossier manquant. | Lancez `make clean-valhalla` pour recréer le sous-dossier `timezone_data` avec le propriétaire Valhalla natif (UID 59999). |
+| Le conteneur est tué (OOM Killed) durant `build-transit` | La RAM allouée est saturée par des horaires `stop_times` trop volumineux. | Vérifiez que le filtrage par `transit_reference_date` est bien actif pour élaguer le GTFS à une seule journée. |
+| Erreur réseau Valhalla lors du Step 4 | Le service HTTP Valhalla n'a pas terminé de charger les tuiles en RAM. | Patientez quelques secondes après `make start-valhalla` avant de lancer la pipeline Python, ou vérifiez les logs via `docker compose logs -f valhalla`. |
 
 ## H3 Viewer
 [https://cellandshape.com/h3-viewer](https://cellandshape.com/h3-viewer#g=1.N4IgbiBcCMA0IGMCmAbFVQGcCemAuSAtlCABYDMI8KSYqU0ADPJqkggQCZQDaAugF94YAJZIA7hkRIAdgQBOvACwA6cgDYArACYNATnLkA7ND0AOE7E2MVZ6NCUm9O9drNKlfeAC8A9r+IYVW0lRiM9Z3VwpXUIgQEgA)

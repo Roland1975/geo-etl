@@ -1,5 +1,5 @@
 # steps/step_4.py
-# VERSION ID: 03
+# VERSION ID: 04
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
@@ -114,10 +114,18 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
         # [REG-VAL-04] Strict Network-Centric Routing
         if costing == "transit":
             input_file = input_dir / f"transit_route_{toi_name}.parquet"
+            
+            # --- NOUVEAU : Application de la date/heure de référence globale SSOT ---
             try:
-                profile["date_time"] = {"type": 1, "value": str(config["step_4.transit_time"])}
+                ref_date = str(config["global.transit_reference_date"])
+                ref_time = str(config["global.transit_reference_time"])
+                profile["date_time"] = {
+                    "type": 1,
+                    "value": f"{ref_date}T{ref_time}"
+                }
             except KeyError:
-                pass
+                logger.warning("Mode transit activé mais aucune date/heure de référence n'a été configurée dans l'INI. (Risque de graphe vide).")
+            # -------------------------------------------------------------------------
         else:
             input_file = input_dir / f"transportation_segment_{toi_name}.parquet"
             

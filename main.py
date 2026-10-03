@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: MAN03
+# VERSION ID: MAN05
 
 import os
 import sys
@@ -24,6 +24,7 @@ except ImportError:
 from config.settings import CONFIG, OVERTURE_SCHEMAS
 from core.engine import clean_temp_spill
 from core.parquet_contracts import ParquetContractValidator
+from steps.step_init import run_step_init
 from steps.step_0 import run_step_0
 from steps.step_1 import run_step_1
 from steps.step_2 import run_step_2
@@ -105,10 +106,6 @@ def setup_run_logger(run_dir: Path) -> None:
     logging.getLogger().addHandler(file_handler)
 
 def get_latest_doc_version(docs_dir: Path = Path("docs")) -> str:
-    """
-    Scans the docs/ directory and dynamically returns the latest semantic version folder (e.g., 'v0.52').
-    Prevents Time Capsule failure by resolving the active documentation branch.
-    """
     if not docs_dir.exists():
         return "v0.00" 
         
@@ -117,7 +114,6 @@ def get_latest_doc_version(docs_dir: Path = Path("docs")) -> str:
     if not versions:
         return "v0.00"
         
-    # Numerical sort to ensure v0.10 correctly supersedes v0.9
     versions.sort(key=lambda v: [int(x) for x in v.lstrip('v').split('.')])
     return versions[-1]
 
@@ -145,11 +141,6 @@ def build_consolidated_yaml(source_dir: Path, array_key: str) -> Dict[str, Any]:
     return consolidated
 
 def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str) -> None:
-    """
-    [GLOBAL-ARC-4] Time Capsule: Freezes configuration, unifies fragmented YAMLs, 
-    and triggers localized HTML documentation generation based on the dynamically resolved version.
-    Strictly asserts the generation of all 3 target artifacts via Fail-Fast.
-    """
     parser = configparser.ConfigParser()
     for flat_key, val in config.items():
         if "." in flat_key:
@@ -176,12 +167,10 @@ def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str) ->
     yaml_run_dir = run_dir / "yaml"
     yaml_run_dir.mkdir(parents=True, exist_ok=True)
     
-    # Extraction dynamique depuis les fragments
     pipeline_data = build_consolidated_yaml(Path(f"docs/{version}/yaml/pipeline"), "steps")
     specs_data = build_consolidated_yaml(Path(f"docs/{version}/yaml/specs"), "specifications")
     contracts_data = ParquetContractValidator._load_yaml()
     
-    # [FIX] Écriture systématique des 3 fichiers YAML unifiés UNIQUEMENT si les données ne sont pas vides
     if pipeline_data:
         with open(yaml_run_dir / "pipeline.yaml", "w", encoding="utf-8") as f:
             yaml.dump(pipeline_data, f, sort_keys=False, allow_unicode=True)
@@ -194,17 +183,14 @@ def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str) ->
         with open(yaml_run_dir / "parquet_contracts.yaml", "w", encoding="utf-8") as f:
             yaml.dump(contracts_data, f, sort_keys=False, allow_unicode=True)
 
-    # [TOLLGATE] Vérification stricte Anti-Régression
     expected_yamls = ["pipeline.yaml", "specs.yaml", "parquet_contracts.yaml"]
     for expected in expected_yamls:
         if not (yaml_run_dir / expected).exists():
             raise FileNotFoundError(f"[GLOBAL-ARC-4] Time Capsule Error: Le contrat SSOT obligatoire '{expected}' n'a pas été généré.")
 
-    # Génération HTML
     if _generate_docs is not None:
         _generate_docs(run_dir, version)
         
-        # [TOLLGATE] Vérification stricte Anti-Régression
         expected_htmls = ["pipeline.html", "specs.html", "parquet_contracts.html"]
         for expected in expected_htmls:
             if not (run_dir / "html" / expected).exists():
@@ -222,9 +208,6 @@ def display_global_execution_plan(run_id: str, run_dir: Path) -> None:
     main_logger.info("==================================================")
 
 def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: Path, reads_from: Optional[str] = None, schema_source_step: Optional[str] = None) -> None:
-    """
-    [GLOBAL-ARC-4] Dynamically formats the Step Context in the console.
-    """
     main_logger.info("")
     main_logger.info(f"{COLOR_BOLD_YELLOW}{title}{COLOR_RESET}")
     
@@ -240,7 +223,6 @@ def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: 
             main_logger.info(f"   🔗 Routing Strategy: {COLOR_YELLOW}FALLBACK DIR{COLOR_RESET} -> {COLOR_CYAN}{fallback}{COLOR_RESET}")
             
     elif step_id == "step_5":
-        # Custom dual routing logging for Step 5
         use_s3 = bool(config["step_5.load_step_3_current_run"])
         p3 = (run_dir / "step_3").as_posix() if use_s3 else str(config["step_5.in_fallback_dir_step_3"])
         c3 = COLOR_GREEN if use_s3 else COLOR_YELLOW
@@ -253,13 +235,18 @@ def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: 
     main_logger.info("   ⚙️ Active Schemas & Parameters:")
     schemas_found = False
     
-    if step_id not in ["step_4", "step_5", "step_99"]:
+    if step_id not in ["step_init", "step_4", "step_5", "step_99"]:
         target_schema_step = schema_source_step if schema_source_step else step_id
         for schema in OVERTURE_SCHEMAS:
-            if bool(config[f"{target_schema_step}.{schema}"]):
+            if f"{target_schema_step}.{schema}" in config and bool(config[f"{target_schema_step}.{schema}"]):
                 main_logger.info(f"       -> {schema.ljust(30)} {COLOR_GREEN}✔ True{COLOR_RESET}")
                 schemas_found = True
-    
+                
+    elif step_id == "step_init":
+        main_logger.info(f"       -> GTFS Base: {COLOR_CYAN}{config['step_init.gtfs_base_dir']}{COLOR_RESET}")
+        main_logger.info(f"       -> Operators: {COLOR_CYAN}{list(config['step_init.gtfs_folders'].keys())}{COLOR_RESET}")
+        schemas_found = True
+        
     if step_id == "step_4" or step_id == "step_5":
         profiles = config["step_4.routing_profiles"]
         main_logger.info(f"       -> Routing Profiles: {COLOR_CYAN}{len(profiles)} active{COLOR_RESET}")
@@ -277,9 +264,6 @@ def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: 
 
 
 def main() -> None:
-    """
-    [GLOBAL-DOC-1] Orchestrates the ETL pipeline across 5 stages + QA Automation.
-    """
     start_time = time.time()
 
     timestamp = datetime.now().strftime("%Y%m%dT%H%M%S")
@@ -296,6 +280,12 @@ def main() -> None:
     display_global_execution_plan(run_id, run_dir)
     
     try:
+        # [GLOBAL-ARC-25] Strict Config Enforcement: Direct access (raises KeyError if missing)
+        # STEP INIT
+        if bool(CONFIG["step_init.enabled"]):
+            log_step_context("step_init", "🚀 --- [ STEP INIT: VALHALLA & GTFS PREPARATION ] --- 🚀", CONFIG, run_dir)
+            run_step_init(CONFIG, run_dir)
+            
         # STEP 0
         if bool(CONFIG["step_0.enabled"]):
             log_step_context("step_0", "⚙    --- [ STEP 0: RAW NETWORK DOWNLOAD (WGS84) ] --- ⚙️", CONFIG, run_dir)
@@ -346,7 +336,6 @@ def main() -> None:
         main_logger.error(f"Reason: {str(e)}")
         # [GLOBAL-ARC-27] Strict Exception Bubbling
         raise e
-
 
 if __name__ == "__main__":
     main()

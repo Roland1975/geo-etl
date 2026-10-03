@@ -1,5 +1,5 @@
 # config/contracts/00_meta_step_0.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
   title: "GeoParquet Data Contracts (Runtime SSOT)"
   description: "[GLOBAL-ARC-30] Single Source of Truth for physical schemas, validated dynamically at runtime."
@@ -12,7 +12,7 @@ contracts:
     columns:
       - name: "id"
         type: "VARCHAR"
-        description: "Overture Maps global entity identifier."
+        description: "Overture Maps global entity identifier, ou identifiant de transit préfixé (<operator>_<original_id>) pour prévenir les collisions inter-réseaux [REG-GTFS-01]."
       - name: "geometry"
         type: "GEOMETRY"
         description: "Raw geometry coordinates (strictly WGS84)."

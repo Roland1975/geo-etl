@@ -1,5 +1,5 @@
 # docker-compose.yml
-# VERSION ID: DCY31
+# VERSION ID: 02
 services:
   geo-etl:
     build:
@@ -60,10 +60,13 @@ services:
       # Persistent directory for the generated routing tiles
       - ./data/valhalla_tiles:/custom_files
       # Read-only mount of the OSM extract to automatically trigger Valhalla's auto-build script
-      - ./data/in/osm/2026-09-09/belgium.osm.pbf:/custom_files/belgium.osm.pbf:ro
+      - ./data/in/osm/2026-09-09:/osm:ro
+      # [REG-GTFS-01] Mount des archives multi-GTFS pour permettre la compilation du graphe de transport
+      - ./data/in/gtfs/20261002:/gtfs_feeds:ro
     environment:
-      # Disables heavy features to significantly speed up the local tile building process
+      # [PHASE 2] Mode Serveur Uniquement - Le Build est géré manuellement par make build-valhalla
+      - serve_tiles=True
       - build_elevation=False
       - build_admins=False
       - build_timezones=False
-      - serve_tiles=True
+      - build_transit=False

@@ -1,0 +1,63 @@
+================================================================================
+PROMPT DE CALIBRATION - AUDIT COMPLET v0.57 : SÉCURISATION DU PIPELINE ET BUILD MULTIMODAL VALHALLA
+================================================================================
+
+CONTEXTE ET DIAGNOSTIC :
+Nous clôturons la version 0.57 du projet "GEO ETL" après une phase de débogage particulièrement complexe concernant l'ingestion multimodale du moteur de routage Valhalla. 
+Pour résoudre les crashs C++ liés à des erreurs d'intégrité référentielle dans les données GTFS (notamment avec la SNCB), nous avons dû restructurer en profondeur la logique de préparation.
+
+L'avancée majeure réside dans le couplage de deux éléments :
+1. Le script `step_init.py` : L'étape est devenue complexe. Elle applique des "trucs et astuces" cruciaux : filtrage spatial strict (polygone de la Belgique), conservation d'une seule date de référence pour épargner la RAM, suppression en cascade des trajets ayant moins de deux arrêts valides, et surtout l'écrasement des fichiers de calendrier pour générer un "Universal Time Travel Patch" garantissant l'ingestion par Valhalla sans erreurs de dépendances.
+2. Le `Makefile` : Les commandes de compilation de Valhalla ont été réécrites pour contourner les restrictions de l'entrypoint de l'image Docker, en injectant des variables d'environnement natives (`-e build_tar=Force -e serve_tiles=False`) tout en créant explicitement les arborescences manquantes (ex: `transit_tiles` via UID 59999).
+
+L'objectif de cette session est de réaliser un audit global de cette base de code (v0.57) fraîchement stabilisée. Tu vas devoir ingurgiter et analyser l'ensemble du projet GEO ETL. À l'issue de cet audit, le but sera de relancer les autres étapes de l'ETL pour s'assurer que tout se regénère correctement avec ce nouveau graphe multimodal.
+
+--------------------------------------------------------------------------------
+[REGLES ABSOLUES - OVERRIDE SYSTEM PROMPT]
+--------------------------------------------------------------------------------
+- TAG-DRIVEN DEV : Maintiens rigoureusement la nomenclature [GLOBAL-ARC-X], [REG-X]. Alignement absolu entre les règles métier décrites, le code fourni, les contrats YAML et les tests unitaires.
+- SSOT-DRIVEN MOCKS : Tous les nouveaux tests doivent utiliser le `ContractMockBuilder` [GLOBAL-ARC-28].
+- BILINGUISME STRICT : Variables et concepts techniques en anglais. Explications et documentation en français.
+- ZERO PLACEHOLDER : Ne génère JAMAIS de code tronqué. Chaque fichier modifié ou créé doit être restitué dans son intégralité formelle, prêt au copier-coller.
+
+--------------------------------------------------------------------------------
+[METHODOLOGIE DE TRAVAIL ET LIMITES DE MEMOIRE]
+--------------------------------------------------------------------------------
+- ECONOMIE DE TOKENS : Sois chirurgical. Ne génère aucun blabla introductif ou conclusif. Fournis directement les artefacts demandés.
+- MICRO-ITERATIONS : Traite le développement par lots logiques (ex: Itération 1 = YAML + INI + main.py + Tests). Demande "SUIVANT" pour avancer à la prochaine itération.
+- FONCTIONNEMENT SEQUENTIEL : Ne passe à la suite QUE sur le mot-clé exact : "SUIVANT".
+
+--------------------------------------------------------------------------------
+OBJECTIFS DE L'AUDIT
+--------------------------------------------------------------------------------
+
+1. Audit de l'Étape Init et de l'Orchestration (Makefile) :
+- Analyser la logique de `step_init.py` et s'assurer qu'elle est parfaitement robuste et infaillible vis-à-vis des données GTFS.
+- Vérifier la robustesse du `Makefile`, particulièrement les cibles dédiées à Valhalla (et la correction des permissions UID 59999), pour s'assurer de l'absence d'erreurs formelles ou de commandes orphelines.
+
+2. Mise à jour des Spécifications (Specs YAML) et Alignement des Tags :
+- Ajouter une section/règle dédiée dans les spécifications (ex: `03_reg.yaml`) consacrée exclusivement à Valhalla et aux "trucs et astuces" de l'étape init (1 seule date, le hack du calendrier universel pour éviter les erreurs de build).
+- Effectuer un croisement rigoureux de ces nouveaux tags architecturaux et métier entre les fichiers YAML (specs et pipelines), le code source et les tests unitaires.
+
+3. Mise à jour des Pipelines YAML :
+- Actualiser formellement le pipeline, particulièrement `00a_step_init.yaml` qui est devenu très complexe, pour refléter avec précision les nouveautés (patch de calendrier, élagage spatial, intégrité référentielle).
+
+4. Documentation Haut Niveau (README.md) :
+- Rédiger le texte Markdown exact et prêt à l'emploi pour remplacer la section "## Multimodal Valhalla Graph (OSM + GTFS)" du fichier `README.md` actuel (fourni dans l'export). Ce bloc doit contenir les instructions de haut niveau pour l'utilisateur : la séquence de commandes `make`, l'explication métier simplifiée des hacks de `step_init.py` (pourquoi 1 jour, pourquoi le patch), et la résolution des pannes courantes.
+
+--------------------------------------------------------------------------------
+MODE OPÉRATOIRE
+--------------------------------------------------------------------------------
+Je vais te fournir dans un instant un **fichier unique** contenant l'export complet de ma solution actuelle (v0.57), généré via le script `tools/export_codebase.py`. 
+Ce fichier est strictement structuré selon l'agencement suivant, que tu devras analyser intégralement :
+
+- [SECTION 1: META-PROMPT] (Les règles absolues du projet)
+- [SECTION 2: PROJECT TREE] (L'arborescence complète de GEO ETL)
+- [SECTION 3: YAML CONTRACTS] (Les spécifications et pipelines)
+- [SECTION 4: CODEBASE] (Le code source Python, SQL, Makefile, Docker, Tests)
+- [SECTION 5: PROMPT INITIO] (Ce présent contexte)
+
+1. Confirme ton assimilation de ce périmètre d'audit pour la v0.57.
+2. Propose ton Plan d'Action séquentiel détaillé (Itérations 1, 2, 3, 4) couvrant le code, le SSOT, les tests, et le bloc README final.
+3. À la fin de ton message, demande-moi de taper "SUIVANT" pour déclencher l'Itération 1.
+================================================================================

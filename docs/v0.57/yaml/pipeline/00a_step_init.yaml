@@ -1,0 +1,49 @@
+# docs/v0.57/yaml/pipeline/00a_step_init.yaml
+# VERSION ID: 03
+steps:
+  - id: "step_init"
+    title: "Step Init: Valhalla & GTFS Preparation"
+    ini_keys:
+      - key: "step_init.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape d'initialisation."
+      - key: "step_init.gtfs_folders"
+        tag: "[GLOBAL-CFG-1]"
+        description: "Dictionnaire dynamique mappant le nom des opérateurs de transport à leurs dossiers locaux."
+      - key: "global.transit_reference_date"
+        tag: "[REG-GEN-DAT-01]"
+        description: "Date unique de référence forçant l'élagage des horaires GTFS pour préserver la RAM et assurer l'intégrité du graphe Valhalla."
+    data_flow:
+      read: "Local decompressed multi-operator GTFS folders (STIB, TEC, De Lijn, SNCB)."
+      write: "Patched calendar files for Valhalla build, and native raw GeoParquets (transit_stop, transit_route) in data/runs/ISO_XXXXXX/step_0/."
+    tasks:
+      - id: "1"
+        name: "Archive Extraction & Permissions"
+        details:
+          - "Unzip GTFS archives dynamically and enforce chmod 755 recursively to allow the Valhalla Docker internal user (UID 59999) to read files."
+      - id: "2"
+        name: "Strict Spatial Filtering & Date Enforcement [REG-GEN-DAT-01]"
+        details:
+          - "Isolate active services mapping strictly to the transit_reference_date."
+          - "Filter stops.txt spatially applying a rigorous WKT bounding polygon of Belgium to drop international stops."
+          - "Execute a cascading inner join to prune stop_times.txt and trips.txt, strictly removing trips that retain less than 2 valid stops to guarantee absolute referential integrity."
+      - id: "3"
+        name: "Universal Time Travel Patch (C++ Anti-Crash) [REG-GEN-DAT-01]"
+        details:
+          - "Extract surviving active service_ids and overwrite calendar.txt, forcing all weekdays to '1' and expanding validity dates to 20250101-20301231."
+          - "Nullify calendar_dates.txt entirely to prevent conflict with the universal calendar."
+          - "This absolutely prevents Valhalla std::bad_array_new_length C++ exceptions caused by empty or complex atypical matrices (e.g., SNCB data)."
+      - id: "4"
+        name: "Data Contract (Extraction Schema) & Anti-Collision"
+        details:
+          - "Extract transit_stop and transit_route directly into the step_0 directory."
+          - "Enforce strict UUID prefixing (operator_id) across all extracted GTFS geometries to prevent multi-network primary key collisions [REG-GTFS-01]."
+    business_logic: >
+      Le Step Init agit comme un sas de décontamination rigoureux pour préparer la compilation du graphe Valhalla. 
+      Face aux crashs C++ fatals (std::bad_array_new_length) provoqués par les structures de calendriers complexes (typiques de la SNCB), 
+      cette étape déploie la règle stricte [REG-GEN-DAT-01] : l'élagage temporel sur une seule date de référence. 
+      Un filtre spatial strict (polygone WKT de la Belgique) est appliqué sur les arrêts. Pour garantir une intégrité référentielle absolue, 
+      le système procède à une suppression en cascade : tout trajet (trip) se retrouvant avec moins de 2 arrêts valides est impitoyablement détruit. 
+      Enfin, le système génère un "Universal Time Travel Patch" qui réécrit le fichier calendar.txt des trajets survivants, forçant 
+      une matrice de jours pleine (lundi-dimanche à 1) et des dates étendues de 2025 à 2030, tout en vidant calendar_dates.txt. 
+      Les géométries extraites sont préfixées [REG-GTFS-01] pour éviter les collisions et envoyées au step_0.

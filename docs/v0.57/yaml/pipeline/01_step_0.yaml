@@ -1,0 +1,43 @@
+# docs/v0.57/yaml/pipeline/01_step_0.yaml
+# VERSION ID: 04
+steps:
+  - id: "step_0"
+    title: "Step 0: Raw Overture Network Extraction"
+    ini_keys:
+      - key: "step_0.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape 0."
+      - key: "step_0.overture_release"
+        tag: "[GLOBAL-CFG-1]"
+        description: "Fixe la version exacte du schéma Overture Maps à interroger (ex: 2026-08-19.0)."
+      - key: "global.toi"
+        tag: "[GLOBAL-DEF-TOI]"
+        description: "Tableau de coordonnées (Bounding Box WGS84) délimitant le territoire d'extraction."
+      - key: "step_0.[schema_name]"
+        tag: "[REG-DL-01]"
+        description: "Bascule granulaire activant ou ignorant le téléchargement d'une thématique spécifique (ex: base_water)."
+    data_flow:
+      read: "Overture Maps Cloud API."
+      write: "Native raw GeoParquets stored in data/runs/ISO_XXXXXX/step_0/ (OGC:CRS84 System)."
+    tasks:
+      - id: "1"
+        name: "Evaluate Activation & Scope"
+        details:
+          - "Verify step_0.enabled boolean flag."
+          - "Extract the global.toi coordinate array [min_lon, min_lat, max_lon, max_lat] acting as the geographical boundary [GLOBAL-DEF-TOI]."
+      - id: "2"
+        name: "Remote Subprocess Execution"
+        details:
+          - "Loop through activated Overture Maps schemas [REG-DL-01] to natively inject bounding boxes into the CLI."
+          - "Apply strict release pinning via overture_release to prevent schema drift."
+      - id: "3"
+        name: "Data Contract (Extraction Schema)"
+        details:
+          - "Input CRS: N/A (Cloud)."
+          - "Output CRS: OGC:CRS84 (Strict WGS84)."
+    business_logic: >
+      Suite au découplage de la v0.57, le Step 0 est désormais strictement dédié à l'acquisition brute des données 
+      Overture Maps selon le périmètre spatial défini par la Bounding Box [GLOBAL-DEF-TOI]. 
+      Le téléchargement est orchestré via un subprocess appelant la CLI officielle. 
+      Les données GTFS, bien qu'elles transitent physiquement par le dossier de sortie de cette étape pour la suite du pipeline, 
+      sont désormais entièrement gérées et générées en amont par le step_init.
