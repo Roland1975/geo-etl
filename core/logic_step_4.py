@@ -1,5 +1,5 @@
 # core/logic_step_4.py
-# VERSION ID: 10
+# VERSION ID: 06
 import json
 import ast
 import duckdb
@@ -11,12 +11,9 @@ from pathlib import Path
 from typing import List, Dict, Any, Optional
 
 from core.udfs_spatial import (
-    _segmentize_udf, 
-    _dump_points_udf, 
-    _h3_latlng_to_cell_udf,
-    _h3_cells_to_multipolygon_wkb_udf,
     adaptive_hull_wkb,
-    parse_hull_profile
+    parse_hull_profile,
+    register_core_spatial_udfs
 )
 from core.udfs_matrix import h3_polyfill_udf, build_valhalla_isochrone_udf
 from core.utils_assertions import enforce_strict_multipart_geometry
@@ -78,22 +75,23 @@ class Step4ValhallaProcessor:
                     logger.info(f"   ⏳ [{costing.upper()} - {contour}m] Routing Progress: {self.processed_calls}/{self.total_calls} ({pct:.0f}%) | RAM: {current_mem:.1f} MB")
 
     def _register_udfs(self) -> None:
-        self.conn.create_function("ST_Segmentize_UDF", _segmentize_udf, [bytes, float], bytes, null_handling="special") # type: ignore
-        self.conn.create_function("ST_DumpPoints_UDF", _dump_points_udf, [bytes], 'BLOB[]', null_handling="special") # type: ignore
-        self.conn.create_function("h3_latlng_to_cell_udf", _h3_latlng_to_cell_udf, [float, float, int], int, null_handling="special") # type: ignore
-        self.conn.create_function("h3_cells_to_multipolygon_wkb_udf", _h3_cells_to_multipolygon_wkb_udf, ['BIGINT[]'], bytes, null_handling="special") # type: ignore
+        """
+        [GLOBAL-ARC-29] UDF Idempotence & Connection Resilience.
+        Delegates core spatial UDFs to the centralized register and safely registers Step 4 specific ones.
+        """
+        register_core_spatial_udfs(self.conn)
+
+        def _safe_create(name: str, func: Any, parameters: list, return_type: Any, **kwargs: Any) -> None:
+            try:
+                self.conn.create_function(name, func, parameters, return_type, **kwargs)
+            except duckdb.NotImplementedException:
+                pass # [GLOBAL-ARC-29] Safe idempotence
 
         # [REG-VAL-06] UDF Morphologique Adaptative
-        self.conn.create_function("adaptive_hull_wkb", adaptive_hull_wkb, [bytes, str, float, float], bytes, null_handling="special") # type: ignore
+        _safe_create("adaptive_hull_wkb", adaptive_hull_wkb, [bytes, str, float, float], bytes, null_handling="special")
 
         # [REG-H3-OVL-01] Flat Native Polyfill Strategy
-        self.conn.create_function(
-            "h3_polyfill_udf", 
-            h3_polyfill_udf, 
-            [bytes, int], 
-            'BIGINT[]', 
-            null_handling="special"
-        ) # type: ignore
+        _safe_create("h3_polyfill_udf", h3_polyfill_udf, [bytes, int], 'BIGINT[]', null_handling="special")
 
         def _h3_to_parent_udf(h3_index: int, parent_res: int) -> int:
             if h3_index is None: return 0
@@ -104,7 +102,7 @@ class Step4ValhallaProcessor:
             except Exception:
                 return 0
                 
-        self.conn.create_function("h3_to_parent_udf", _h3_to_parent_udf, [int, int], int, null_handling="special") # type: ignore
+        _safe_create("h3_to_parent_udf", _h3_to_parent_udf, [int, int], int, null_handling="special")
 
         # [REG-VAL-05] Mathematical Centroid Extraction for Fast Tabular Mode
         def _h3_cell_to_lat_udf(h3_index: int) -> float:
@@ -121,12 +119,12 @@ class Step4ValhallaProcessor:
                 return h3.cell_to_latlng(h_str)[1] if hasattr(h3, 'cell_to_latlng') else h3.h3_to_geo(h_str)[1]
             except Exception: return 0.0
 
-        self.conn.create_function("h3_cell_to_lat_udf", _h3_cell_to_lat_udf, [int], float, null_handling="special") # type: ignore
-        self.conn.create_function("h3_cell_to_lng_udf", _h3_cell_to_lng_udf, [int], float, null_handling="special") # type: ignore
+        _safe_create("h3_cell_to_lat_udf", _h3_cell_to_lat_udf, [int], float, null_handling="special")
+        _safe_create("h3_cell_to_lng_udf", _h3_cell_to_lng_udf, [int], float, null_handling="special")
 
         # Valhalla Vectorized PyArrow UDF [GLOBAL-ARC-20] via Factory
         valhalla_arrow_udf = build_valhalla_isochrone_udf(self.api_url, self.smoothing_profiles, self._update_progress, self.valhalla_timeout_sec)
-        self.conn.create_function(
+        _safe_create(
             "valhalla_isochrone_geojson_udf", 
             valhalla_arrow_udf, 
             [float, float, str, int, str], 
@@ -134,7 +132,7 @@ class Step4ValhallaProcessor:
             type="arrow",
             side_effects=True,
             null_handling="special"
-        ) # type: ignore
+        )
 
     def process_isochrones(self, source_expression: str, output_table_name: str, profile: Dict[str, Any]) -> None:
         """

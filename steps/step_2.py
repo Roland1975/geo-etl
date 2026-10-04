@@ -1,11 +1,12 @@
 # steps/step_2.py
-# VERSION ID: 01
+# VERSION ID: 03
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
 
 from core.logic_step_2 import Step2Processor
 from core.engine import get_duckdb_connection
+from core.parquet_contracts import ParquetContractValidator
 from steps.utils_execution import execute_concurrent_batch, trigger_qgis_generation
 from config.settings import OVERTURE_SCHEMAS
 
@@ -36,6 +37,13 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
         
         logger.info(f"Exporting filtered {theme}_{feature_type} Master Table to Parquet...")
         conn.execute(f"COPY {table_name} TO '{out_parquet.as_posix()}' (FORMAT PARQUET)")
+        
+        # [GLOBAL-ARC-36] Zero Trust Pre-Export Validation (SSOT Shield)
+        h3_resolutions = config["step_1.h3_resolutions"]
+        contract = ParquetContractValidator.get_master_schema_contract(h3_resolutions, include_siblings=True)
+        ParquetContractValidator.validate_file(conn, out_parquet, contract, require_misc=True, rule_tag="[REG-H3-SCH-01]")
+        logger.info(f"   [✔] Data Contract [REG-H3-SCH-01] validated successfully.")
+        
         logger.info(f"Successfully filtered {theme}_{feature_type} -> \033[1;92m{count}\033[0m valid entries kept.")
     except Exception as e:
         logger.error(f"Critical execution error in Step 2 Thread for '{theme}_{feature_type}': {e}")
@@ -50,7 +58,7 @@ def run_step_2(config: Dict[str, Any], run_dir: Path) -> None:
         logger.info("Step 2 (Semantic Filtering) is explicitly disabled. Skipping.")
         return
 
-    logger.info("Starting Step 2: Spatial & Semantic Processing.")
+    logger.info("🧠 Starting Step 2: Spatial & Semantic Processing.")
 
     toi_name = str(config["global.toi_name"])
     input_dir_str = config["step_2.input_dir"]

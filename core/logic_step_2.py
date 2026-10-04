@@ -1,5 +1,5 @@
 # core/logic_step_2.py
-# VERSION ID: 01
+# VERSION ID: 03
 import duckdb
 import logging
 from typing import List, Optional
@@ -50,6 +50,38 @@ class Step2Processor:
         return paths.get(schema_key, ["misc['class']", "misc['subtype']"])
 
     def process_feature(self, source_expression: str, output_table_name: str, theme: str, feature_type: str, categories_filter: Optional[List[str]] = None, confidence_threshold: float = 0.70, building_min_area_m2: float = 20.0, dedup_h3_resolution: int = 15) -> None:
+        
+        # [GLOBAL-ARC-14] Empty State Resilience & Short-Circuit
+        res_empty = self.conn.execute(f"SELECT COUNT(*) FROM {source_expression}").fetchone()
+        if res_empty and res_empty[0] == 0:
+            logger.warning(f"[GLOBAL-ARC-14] Empty state detected for {theme}_{feature_type} in Step 2. Short-circuiting execution.")
+            try:
+                desc = self.conn.execute(f"DESCRIBE SELECT * FROM {source_expression}").fetchall()
+                cols = [r[0] for r in desc]
+            except duckdb.BinderException:
+                cols = []
+                
+            h3_cols = [c for c in cols if c.startswith('h3_res')]
+            h3_selects = [f"{c}::{'VARCHAR' if c.endswith('_str') else 'BIGINT[]'} AS {c}" for c in h3_cols]
+            h3_sql = ", ".join(h3_selects)
+            
+            self.conn.execute(f"""
+                CREATE TABLE {output_table_name} AS 
+                SELECT 
+                    id::VARCHAR AS id,
+                    []::VARCHAR[] AS siblings_ids,
+                    NULL::GEOMETRY AS geometry,
+                    theme::VARCHAR AS theme,
+                    type::VARCHAR AS type,
+                    version::INTEGER AS version,
+                    misc,
+                    NULL::VARCHAR AS qgis_misc_str
+                    {", " + h3_sql if h3_sql else ""}
+                FROM {source_expression}
+                WHERE 1=0
+            """)
+            return
+            
         cat_paths = self._get_category_paths(theme, feature_type)
         where_clauses = []
         has_cat_key = False
@@ -136,18 +168,19 @@ class Step2Processor:
             SELECT 
                 all_ids[1] AS id,
                 COALESCE(all_ids[2:], []::VARCHAR[]) AS siblings_ids,
-                geometry,
+                geometry::GEOMETRY AS geometry, 
                 theme,
                 type,
                 version,
                 misc,
-                qgis_misc_str
+                CAST(qgis_misc_str AS VARCHAR) AS qgis_misc_str 
                 {h3_cols_str}
             FROM grouped
         )
         SELECT * FROM clustered;
         """
         
+        # [GLOBAL-ARC-37] DuckDB Type Preservation (Anti-Type-Erosion)
         self.conn.execute(f"CREATE TABLE {output_table_name} AS {sql_query}")
         
         if has_cat_key and valid_cat_path:

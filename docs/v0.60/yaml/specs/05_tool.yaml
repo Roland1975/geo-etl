@@ -1,8 +1,8 @@
-# docs/v0.56/yaml/specs/05_tool.yaml
-# VERSION ID: 01
+# docs/v0.60/yaml/specs/05_tool.yaml
+# VERSION ID: 02
 document:
   title: "Tooling & Analytics Rules (TOOL-X)"
-  description: "Règles dictant le comportement des outils analytiques de post-traitement et d'audit de la qualité des données."
+  description: "Règles dictant le comportement des outils analytiques de post-traitement, d'audit QA et de la CLI DevEx."
 
 specifications:
   - id: "TOOL-AUDIT-02"
@@ -28,3 +28,19 @@ specifications:
     description: "Interprète SQL interactif à finalité exploratoire générant des annuaires métiers consolidés (noms des lieux, classes routières) encapsulés directement dans le rapport HTML."
     implementation: "step_99_exploration.py + exploration.html.j2"
     test_binding: "N/A"
+
+  - id: "TOOL-DEVEX-01"
+    perimeters:
+      - "DEVEX"
+    title: "Pipeline Orchestrator CLI (Toggle Steps)"
+    description: "Interface en ligne de commande pour l'activation dynamique des étapes de l'ETL dans les fichiers INI. Applique la logique conditionnelle de routage de secours (fallback) et génère un audit visuel de la configuration."
+    implementation: "tools/toggle_steps.py"
+    test_binding: "test_DEVEX_01_cli.py"
+
+  - id: "TOOL-DEVEX-02"
+    perimeters:
+      - "DEVEX"
+    title: "QA Visual Debugger CLI (GeoJSON Viewer)"
+    description: "Outil CLI de débogage visuel permettant de convertir à la volée des index spatiaux H3 ou des chaînes GeoJSON brutes en URL encodée pointant directement vers geojson.io."
+    implementation: "tools/qa_viewer.py"
+    test_binding: "test_DEVEX_01_cli.py"

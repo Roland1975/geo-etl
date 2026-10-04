@@ -1,8 +1,8 @@
-# docs/v0.56/yaml/pipeline/00_pre_flight.yaml
-# VERSION ID: 02
+# docs/v0.60/yaml/pipeline/00_pre_flight.yaml
+# VERSION ID: 03
 document:
   title: "GEO ETL Pipeline - Pre-Flight"
-  version: "v0.52"
+  version: "v0.60"
   description: "Workflow algorithmique, contrats de données et logique de génération UI (SSOT & Data-Driven Documentation)."
 
 steps:
@@ -25,18 +25,20 @@ steps:
           - "Enforce absolute Tollgate barrier via strict Mypy Static Type Verification before runtime memory allocation [GLOBAL-ARC-24]."
           - "Execute Pytest Tag-Driven matrix explicitly mapping tests 1-to-1 with Data Contracts. Test mocks are dynamically hydrated via the YAML SSOT [GLOBAL-ARC-30]."
       - id: "2"
-        name: "Strict Configuration Parsing [GLOBAL-CFG-1]"
+        name: "Strict Configuration Parsing [GLOBAL-CFG-1] & CLI Orchestration"
         details:
           - "Deny permissive config.get(\"key\", \"default\") access. Throw Fail-Fast KeyError if values are missing in settings.ini [GLOBAL-ARC-25]."
           - "Evaluate pipeline stages dynamically via strictly enforced step_X.enabled boolean flags [GLOBAL-CFG-2]."
+          - "Enforce CLI-driven dynamic routing via DevEx CLI. Manual INI editing is strictly prohibited to prevent fallback routing corruption [GLOBAL-ARC-35] [TOOL-DEVEX-01]."
       - id: "3"
         name: "Time Capsule Tollgate [GLOBAL-ARC-4]"
         details:
           - "Freeze execution parameters and strictly assert the physical generation of 3 YAML SSOT contracts and 3 HTML documentation files."
     business_logic: >
       La phase Pre-Flight garantit l'intégrité absolue de l'environnement avant la moindre allocation de ressources géospatiales. 
-      Le moteur de configuration charge les fragments INI et les mappe dans un dictionnaire StrictConfig qui interdit les valeurs par défaut silencieuses, 
+      L'orchestration des étapes est désormais dictée par la DevEx CLI [TOOL-DEVEX-01] qui mute les fragments INI et résout la logique de fallback dynamiquement, interdisant l'édition manuelle pour prévenir les erreurs de routage [GLOBAL-ARC-35].
+      Le moteur de configuration charge ensuite ces fragments et les mappe dans un dictionnaire StrictConfig qui interdit les valeurs par défaut silencieuses, 
       déclenchant un arrêt immédiat (Fail-Fast) en cas de paramètre manquant [GLOBAL-ARC-25]. 
-      Le système fige ensuite cet état via une capsule temporelle (Time Capsule) dans le dossier de run, figeant la configuration et les contrats 
+      Le système fige cet état via une capsule temporelle (Time Capsule) dans le dossier de run, verrouillant la configuration et les contrats 
       pour assurer une reproductibilité à 100% de l'exécution. Cette étape est un Tollgate strict [GLOBAL-ARC-4] : l'absence d'un seul des 6 artefacts (YAML/HTML) bloque l'exécution. Les validations statiques (Mypy) et les tests unitaires 
       pilotés par le SSOT YAML [GLOBAL-ARC-30] agissent comme une barrière étanche contre la dérive du code ou des schémas de données.

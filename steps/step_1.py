@@ -1,11 +1,12 @@
 # steps/step_1.py
-# VERSION ID: 03
+# VERSION ID: 04
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
 
 from core.logic_step_1 import Step1Processor
 from core.engine import get_duckdb_connection
+from core.parquet_contracts import ParquetContractValidator
 from steps.utils_execution import execute_concurrent_batch, trigger_qgis_generation
 from config.settings import OVERTURE_SCHEMAS
 
@@ -27,6 +28,11 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
         
         logger.info(f"Exporting {theme}_{feature_type} Master Table to Parquet...")
         conn.execute(f"COPY {table_name} TO '{out_parquet.as_posix()}' (FORMAT PARQUET)")
+        
+        # [GLOBAL-ARC-36] Zero Trust Pre-Export Validation (SSOT Shield)
+        contract = ParquetContractValidator.get_master_schema_contract(h3_resolutions, include_siblings=False)
+        ParquetContractValidator.validate_file(conn, out_parquet, contract, require_misc=True, rule_tag="[REG-H3-SCH-01]")
+        
         logger.info(f"Successfully processed {theme}_{feature_type} -> \033[1;92m{count}\033[0m entries saved.")
     except Exception as e:
         logger.error(f"Critical execution error in Step 1 Thread for '{theme}_{feature_type}': {e}")

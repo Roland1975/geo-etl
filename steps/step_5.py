@@ -1,5 +1,5 @@
 # steps/step_5.py
-# VERSION ID: 01
+# VERSION ID: 03
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -32,9 +32,10 @@ def _execute_and_export(config: Dict[str, Any], matrix_expr: str, fs_expr: str, 
         if bool(config["global.export_parquet"]):
             conn.execute(f"COPY {table_name} TO '{out_parquet.as_posix()}' (FORMAT PARQUET)")
             
-            # [GLOBAL-ARC-27] Enforce Step 5 Data Contract (including Multimodal integration)
+            # [GLOBAL-ARC-36] Zero Trust Pre-Export Validation (SSOT Shield)
             contract = ParquetContractValidator.get_metrics_schema_contract()
-            ParquetContractValidator.validate_file(conn, out_parquet, contract, require_misc=False)
+            ParquetContractValidator.validate_file(conn, out_parquet, contract, require_misc=False, rule_tag="[REG-METRICS-01]")
+            logger.info(f"   [✔] Data Contract [REG-METRICS-01] validated successfully.")
             
         logger.info(f"Successfully processed metrics for {task_label} -> \033[1;92m{count}\033[0m origins consolidated.")
         return int(count)

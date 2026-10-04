@@ -1,5 +1,5 @@
-# docs/v0.56/yaml/pipeline/07_step_99.yaml
-# VERSION ID: 01
+# docs/v0.60/yaml/pipeline/07_step_99.yaml
+# VERSION ID: 02
 steps:
   - id: "step_99"
     title: "Step 99: Quality Assurance & Portal"
@@ -41,7 +41,7 @@ steps:
       En instanciant une base de données DuckDB en mémoire (:memory:) totalement décorrélée du flux d'écriture transactionnel de la pipeline, 
       elle exécute une batterie d'audits statiques directement sur les Parquets physiques tout juste validés. 
       L'audit sémantique dissèque le contenu des structures imbriquées "misc" (JSON) pour cartographier la prévalence des attributs 
-      et leurs distributions [TOOL-AUDIT-02]. L'audit spatial quantifie l'intégrité topologique, évaluant le taux de fragmentation de 
+      et leurs distributions [TOOL-AUDIT-02], et expose désormais visuellement la réussite de la validation SSOT Zero Trust via un badge dédié. L'audit spatial quantifie l'intégrité topologique, évaluant le taux de fragmentation de 
       l'architecture vectorielle et l'efficacité de couverture du routage Valhalla [TOOL-AUDIT-05]. 
       L'exploration offre un échantillonnage interactif direct [TOOL-AUDIT-06]. Enfin, l'ensemble de ces rapports analytiques, combinés aux Workspaces QGIS 
       créés lors des étapes précédentes, est agrégé dans un Hub HTML piloté par Jinja2 et PicoCSS, fournissant au data engineer un portail 

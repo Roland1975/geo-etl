@@ -1,5 +1,5 @@
 # steps/step_99_exploration.py
-# VERSION ID: 02
+# VERSION ID: 03
 import duckdb
 import pandas as pd
 from pathlib import Path
@@ -24,8 +24,11 @@ def run_exploration_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyCo
     
     # Query 1: POI Business Directory
     poi_html = "<p>No places data found in Step 2.</p>"
+    poi_file_name = "places_place_*.parquet"
     poi_files = list(step2_dir.glob("places_place_*.parquet"))
+    
     if poi_files:
+        poi_file_name = poi_files[0].name
         try:
             sql_template_poi = Path("steps/sql/step99_exploration_poi.sql").read_text(encoding="utf-8")
             query_poi = sql_template_poi.format(poi_file_path=poi_files[0].as_posix())
@@ -43,8 +46,11 @@ def run_exploration_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyCo
 
     # Query 2: Network Capacity
     net_html = "<p>No transportation segment data found in Step 2.</p>"
+    net_file_name = "transportation_segment_*.parquet"
     net_files = list(step2_dir.glob("transportation_segment_*.parquet"))
+    
     if net_files:
+        net_file_name = net_files[0].name
         try:
             sql_template_net = Path("steps/sql/step99_exploration_net.sql").read_text(encoding="utf-8")
             query_net = sql_template_net.format(net_file_path=net_files[0].as_posix())
@@ -67,7 +73,9 @@ def run_exploration_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyCo
         html_content = template.render(
             run_name=run_name,
             poi_html=poi_html,
-            net_html=net_html
+            net_html=net_html,
+            poi_file_name=poi_file_name,
+            net_file_name=net_file_name
         )
         
         with open(out_html_path, "w", encoding="utf-8") as f:

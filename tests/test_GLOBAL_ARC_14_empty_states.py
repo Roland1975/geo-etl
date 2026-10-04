@@ -1,7 +1,9 @@
 # tests/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 02
+# VERSION ID: 03
 import duckdb
 import pytest
+from core.logic_step_1 import Step1Processor
+from core.logic_step_2 import Step2Processor
 from core.logic_step_3 import Step3Processor
 from core.logic_step_4 import Step4ValhallaProcessor
 from core.parquet_contracts import ParquetContractValidator
@@ -9,14 +11,34 @@ from tests.conftest import ContractMockBuilder, get_mock_config
 
 def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnection) -> None:
     """
-    [GLOBAL-ARC-14] Empty State Resilience.
-    Ensures gracefully bypassing empty tables while maintaining contract schemas.
-    Strictly enforces [GLOBAL-ARC-28] by generating the empty mock natively via ContractMockBuilder
-    to guarantee absolute physical schema compliance before evaluation.
+    [GLOBAL-ARC-14] Empty State Resilience & Short-Circuit.
+    [GLOBAL-ARC-37] DuckDB Type Preservation (Anti-Type-Erosion).
+    Ensures gracefully bypassing empty tables while maintaining contract schemas perfectly.
+    Strictly enforces [GLOBAL-ARC-28] by generating the empty mock natively via ContractMockBuilder.
     """
-    contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=False)
+    contract_0 = ParquetContractValidator._get_step_contract("Step 0")
+    ContractMockBuilder.create_table(memory_db, "mock_empty_0", contract_0, rows=[])
     
-    # [GLOBAL-ARC-28] Native Empty State generation without SQL hacks
+    # Step 1 Test (H3 Indexation)
+    processor1 = Step1Processor(memory_db, [4.34, 50.80, 4.37, 50.82], [8])
+    processor1.process_feature("mock_empty_0", "out_empty_1", "places", "place")
+    
+    # Verify Step 1 Output Schema exactly preserved GEOMETRY and H3 Arrays
+    desc_1 = {row[0]: row[1] for row in memory_db.execute("DESCRIBE out_empty_1").fetchall()}
+    assert desc_1["geometry"] == "GEOMETRY", f"[GLOBAL-ARC-37] Step 1 Empty State Erosion: Found {desc_1['geometry']} instead of GEOMETRY."
+    assert desc_1["h3_res8"] == "BIGINT[]", f"[GLOBAL-ARC-37] Step 1 Empty State Erosion: Found {desc_1['h3_res8']} instead of BIGINT[]."
+    
+    # Step 2 Test (Semantic Filtering)
+    processor2 = Step2Processor(memory_db)
+    processor2.process_feature("out_empty_1", "out_empty_2", "places", "place")
+    
+    # Verify Step 2 Output Schema
+    desc_2 = {row[0]: row[1] for row in memory_db.execute("DESCRIBE out_empty_2").fetchall()}
+    assert desc_2["geometry"] == "GEOMETRY", f"[GLOBAL-ARC-37] Step 2 Empty State Erosion: Found {desc_2['geometry']} instead of GEOMETRY."
+    assert desc_2["siblings_ids"] == "VARCHAR[]", f"[GLOBAL-ARC-37] Step 2 Empty State Erosion: Found {desc_2['siblings_ids']} instead of VARCHAR[]."
+    
+    # Create valid mock for downstream
+    contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=False)
     ContractMockBuilder.create_table(memory_db, "mock_empty", contract, rows=[])
     
     # Step 3 Test (Feature Store)
@@ -27,11 +49,16 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     processor4 = Step4ValhallaProcessor(memory_db, api_url="http://mock", config=get_mock_config())
     processor4.process_isochrones("mock_empty", "out_empty_4", {"mode": "auto", "contour": 5, "origin_res": 8, "target_res": 9})
     
+    res1 = memory_db.execute("SELECT COUNT(*) FROM out_empty_1").fetchone()
+    count1 = res1[0] if res1 else 0
+    res2 = memory_db.execute("SELECT COUNT(*) FROM out_empty_2").fetchone()
+    count2 = res2[0] if res2 else 0
     res3 = memory_db.execute("SELECT COUNT(*) FROM out_empty_3").fetchone()
     count3 = res3[0] if res3 else 0
-    
     res4 = memory_db.execute("SELECT COUNT(*) FROM out_empty_4").fetchone()
     count4 = res4[0] if res4 else 0
     
+    assert count1 == 0, "[GLOBAL-ARC-14] Empty State Violation for Step 1."
+    assert count2 == 0, "[GLOBAL-ARC-14] Empty State Violation for Step 2."
     assert count3 == 0, "[GLOBAL-ARC-14] Empty State Violation for Step 3."
     assert count4 == 0, "[GLOBAL-ARC-14] Empty State Violation for Step 4."

@@ -1,5 +1,5 @@
 # Makefile
-# VERSION ID: 12
+# VERSION ID: 13
 
 # Détection de l'environnement (Hôte vs DevContainer)
 DOCKER_ENV := $(wildcard /.dockerenv)
@@ -27,6 +27,36 @@ etl:
 	@echo "🚀 RUNNING GEO ETL PIPELINE..."
 	@echo "=================================================="
 	@$(EXEC_PY) main.py
+
+# ==========================================
+# DEVEX CLI & QA TOOLS
+# ==========================================
+activate:
+	@if [ -z "$(steps)" ]; then echo "❌ Usage : make activate steps=\"0-5\""; exit 1; fi
+	@$(EXEC_SH) "python tools/toggle_steps.py --steps \"$(steps)\""
+
+# ==============================================================================
+# [TOOL] QA Viewer: Instant Visual Debugging (H3 / GeoJSON)
+# ==============================================================================
+# Usage examples:
+#
+# 1. Visualize an H3 cell via its native Hexadecimal ID:
+#    make view h3="88184a56a3fffff"
+#
+# 2. Visualize an H3 cell via its BIGINT integer (DuckDB export):
+#    make view h3="613046197090779135"
+#
+# 3. Visualize a GeoJSON geometry (use external single quotes):
+#    make view geojson='{"type":"Point","coordinates":[4.35, 50.81]}'
+# ==============================================================================
+view:
+	@if [ -n "$(h3)" ]; then \
+		$(EXEC_SH) "python tools/qa_viewer.py --h3 \"$(h3)\""; \
+	elif [ -n "$(geojson)" ]; then \
+		$(EXEC_SH) "python tools/qa_viewer.py --geojson '$(subst ",\",$(geojson))'"; \
+	else \
+		echo "❌ Usage: make view h3=\"XXX\" or make view geojson='{...}'"; exit 1; \
+	fi
 
 # ==========================================
 # TRANSIT BASELINE (Phase 1 - Decoupling)

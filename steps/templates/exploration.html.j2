@@ -1,5 +1,5 @@
-<!-- templates/exploration.html.j2 -->
-<!-- VERSION ID: TPL37 -->
+<!-- steps/templates/exploration.html.j2 -->
+<!-- VERSION ID: TPL38 -->
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
@@ -9,10 +9,11 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
     <style>
         body { padding: 20px; font-size: 0.95rem; }
-        h1, h2 { color: var(--pico-primary); }
+        h1, h2 { color: var(--pico-primary); display: flex; align-items: center; }
         .sql-snippet { background-color: var(--pico-form-element-disabled-background-color); padding: 1rem; border-radius: 8px; font-family: monospace; font-size: 0.85em; white-space: pre-wrap; margin-bottom: 1rem; border: 1px solid var(--pico-muted-border-color);}
         table { font-size: 0.85em; width: 100%; }
         th, td { padding: 8px 12px; }
+        .ssot-badge { background-color: rgba(16, 185, 129, 0.15); color: #34d399; padding: 4px 8px; border-radius: 4px; font-size: 0.75rem; font-family: monospace; border: 1px solid rgba(16, 185, 129, 0.4); margin-left: 12px; vertical-align: middle; font-weight: bold; white-space: nowrap; }
     </style>
 </head>
 <body class="container-fluid">
@@ -22,8 +23,8 @@
     </hgroup>
     
     <section style="margin-bottom: 3rem;">
-        <h2>1. POI Business Directory (places.place)</h2>
-        <p>Extracting core business information focusing strictly on <code>categories.primary</code> (ignoring alternates) and ordering by confidence.</p>
+        <h2>1. POI Business Directory (places.place) <span class="ssot-badge">✅ Contract Validated [GLOBAL-ARC-36]</span></h2>
+        <p>Extracting core business information focusing strictly on <code>categories.primary</code> (ignoring alternates) and ordering by confidence. Source: <code>{{ poi_file_name }}</code></p>
         <div class="sql-snippet">SELECT 
     id, 
     misc.categories."primary" AS primary_category, 
@@ -41,8 +42,8 @@ LIMIT 100;</div>
     </section>
 
     <section style="margin-bottom: 3rem;">
-        <h2>2. Network Capacity (transportation.segment)</h2>
-        <p>Extracting segment topology focusing on <code>class</code>, maximum speed limits, and dominant surface materials.</p>
+        <h2>2. Network Capacity (transportation.segment) <span class="ssot-badge">✅ Contract Validated [GLOBAL-ARC-36]</span></h2>
+        <p>Extracting segment topology focusing on <code>class</code>, maximum speed limits, and dominant surface materials. Source: <code>{{ net_file_name }}</code></p>
         <div class="sql-snippet">SELECT 
     id, 
     misc."class" AS road_class, 

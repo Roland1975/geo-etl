@@ -1,7 +1,8 @@
-# tests/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 02
+# tests/test_GLOBAL_ARC_27_fail_fast.py
+# VERSION ID: 06
 import duckdb
 import pytest
+from pathlib import Path
 from core.logic_step_3 import Step3Processor
 from core.logic_step_4 import Step4ValhallaProcessor
 from core.parquet_contracts import ParquetContractValidator
@@ -35,3 +36,51 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     
     assert count3 == 0, "[GLOBAL-ARC-14] Empty State Violation for Step 3."
     assert count4 == 0, "[GLOBAL-ARC-14] Empty State Violation for Step 4."
+
+def test_GLOBAL_ARC_36_zero_trust_missing_column(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
+    """
+    [GLOBAL-ARC-36] Schema Drift: Missing Column (Triptyque Part 1).
+    Asserts that ParquetContractValidator violates with a ValueError and the precise rule_tag.
+    """
+    contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=True)
+    ContractMockBuilder.create_table(memory_db, "mock_missing", contract, rows=[{}])
+    
+    memory_db.execute("ALTER TABLE mock_missing DROP COLUMN misc")
+    
+    pq_path = tmp_path / "corrupted_missing.parquet"
+    memory_db.execute(f"COPY mock_missing TO '{pq_path.as_posix()}' (FORMAT PARQUET)")
+    
+    with pytest.raises(ValueError, match=r"\[REG-H3-SCH-01\] Contract Violation: Missing mandatory column 'misc'"):
+        ParquetContractValidator.validate_file(memory_db, pq_path, contract, require_misc=True, rule_tag="[REG-H3-SCH-01]")
+
+def test_GLOBAL_ARC_36_zero_trust_wrong_native_type(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
+    """
+    [GLOBAL-ARC-36] Schema Drift: Wrong Native Type (Triptyque Part 2).
+    Asserts that mutating an INTEGER to a VARCHAR triggers a TypeError and the precise rule_tag.
+    """
+    contract = ParquetContractValidator.get_metrics_schema_contract()
+    ContractMockBuilder.create_table(memory_db, "mock_native", contract, rows=[{}])
+    
+    memory_db.execute("ALTER TABLE mock_native ALTER accessible_places_count TYPE VARCHAR")
+    
+    pq_path = tmp_path / "corrupted_native.parquet"
+    memory_db.execute(f"COPY mock_native TO '{pq_path.as_posix()}' (FORMAT PARQUET)")
+    
+    with pytest.raises(TypeError, match=r"\[REG-METRICS-01\] Type mismatch for 'accessible_places_count'. Expected INTEGER, got VARCHAR"):
+        ParquetContractValidator.validate_file(memory_db, pq_path, contract, require_misc=False, rule_tag="[REG-METRICS-01]")
+
+def test_GLOBAL_ARC_36_zero_trust_wrong_complex_type(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
+    """
+    [GLOBAL-ARC-36] Schema Drift: Wrong Complex Type (Triptyque Part 3).
+    Asserts that mutating an Array (e.g. VARCHAR[] to BIGINT[]) triggers a TypeError and the precise rule_tag.
+    """
+    contract = ParquetContractValidator.get_node_schema_contract()
+    ContractMockBuilder.create_table(memory_db, "mock_complex", contract, rows=[{}])
+    
+    memory_db.execute("ALTER TABLE mock_complex ALTER places_ids TYPE BIGINT[]")
+    
+    pq_path = tmp_path / "corrupted_complex.parquet"
+    memory_db.execute(f"COPY mock_complex TO '{pq_path.as_posix()}' (FORMAT PARQUET)")
+    
+    with pytest.raises(TypeError, match=r"\[REG-H3-SCH-02\] Type mismatch for 'places_ids'. Expected array of VARCHAR, got BIGINT\[\]"):
+        ParquetContractValidator.validate_file(memory_db, pq_path, contract, require_misc=False, rule_tag="[REG-H3-SCH-02]")

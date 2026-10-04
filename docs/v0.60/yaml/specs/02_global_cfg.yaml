@@ -1,5 +1,5 @@
-# docs/v0.56/yaml/specs/02_global_cfg.yaml
-# VERSION ID: 01
+# docs/v0.60/yaml/specs/02_global_cfg.yaml
+# VERSION ID: 02
 document:
   title: "Configuration & Orchestration Rules (GLOBAL-CFG / GLOBAL-DEF)"
   description: "Règles régissant l'initialisation, le routage d'exécution et la définition du contexte géographique global."
@@ -20,6 +20,14 @@ specifications:
     description: "Contrôle le déroulement global de l'architecture étape par étape, en lisant des interrupteurs booléens explicites dans la configuration INI."
     implementation: "settings.ini"
     test_binding: "N/A"
+
+  - id: "GLOBAL-CFG-3"
+    perimeters:
+      - "CONFIG"
+    title: "Strict INI Formatting (Anti-Inline Comments)"
+    description: "Afin de prévenir toute ambiguïté de parsing (ex: espace manquant avant un point-virgule transformant un commentaire en valeur de chaîne de caractères corrompue), l'utilisation de commentaires en ligne est formellement interdite. Tout commentaire doit obligatoirement précéder sa clé sur une ligne distincte."
+    implementation: "Meta-Test Regex Scanner"
+    test_binding: "test_GLOBAL_CFG_03_ini_format.py"
 
   - id: "GLOBAL-DEF-TOI"
     perimeters:

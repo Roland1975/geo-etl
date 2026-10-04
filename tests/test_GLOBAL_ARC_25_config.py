@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_25_config.py
-# VERSION ID: 03
+# VERSION ID: 04
 import pytest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
@@ -32,17 +32,18 @@ def test_GLOBAL_ARC_25_fragmented_load(tmp_path: Path) -> None:
 
 def test_GLOBAL_CFG_1_inline_comments_parsing(tmp_path: Path) -> None:
     """
-    [GLOBAL-CFG-1] Dynamic Configuration Mapping.
-    Validates that inline comments (using ';' or '#') are correctly stripped by the configparser,
-    allowing strings like 'False ; comment' to be accurately evaluated as strict boolean False.
+    [GLOBAL-CFG-1] Dynamic Configuration Mapping & Robust Boolean Parsing.
+    Validates that inline comments (using ';' or '#') are correctly handled,
+    even if the user forgets to put a space before the comment delimiter.
     """
     ini_dir = tmp_path / "ini"
     ini_dir.mkdir()
     
-    # Mock INI fragment with heavy inline commenting
+    # Mock INI fragment with heavy inline commenting AND missing spaces
     mock_ini_content = """[step_x]
-active = False ; This is a comment
-mode = True # This is another comment
+active = False ; This is a comment with space
+mode = True#Comment without space
+broken = False;Administrative boundaries (Lines).
 threshold = 15.5 ; Numerical comment
 """
     (ini_dir / "01_test.ini").write_text(mock_ini_content)
@@ -52,9 +53,9 @@ threshold = 15.5 ; Numerical comment
         config = load_config(ini_dir_name="ini")
         
         # Assertions to guarantee the values are strictly typed and free of trailing comments
-        assert config["step_x.active"] is False, "Inline comment prevented False from being parsed as boolean."
-        assert config["step_x.mode"] is True, "Inline comment prevented True from being parsed as boolean."
-        # ast.literal_eval correctly evaluates '15.5' as a float
+        assert config["step_x.active"] is False, "Standard inline comment failed."
+        assert config["step_x.mode"] is True, "Missing space before '#' failed to parse as True."
+        assert config["step_x.broken"] is False, "Missing space before ';' failed to parse as False."
         assert config["step_x.threshold"] == 15.5, "Numerical string parsing failed due to comment."
 
 @patch("steps.step_3.get_duckdb_connection")

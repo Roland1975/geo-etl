@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 02
+# VERSION ID: 04
 import duckdb
 import logging
 import yaml
@@ -118,50 +118,59 @@ class ParquetContractValidator:
         return cls._get_step_contract("Step 5")
 
     @classmethod
-    def validate_file(cls, conn: duckdb.DuckDBPyConnection, file_path: Path, expected_contract: Dict[str, str], require_misc: bool = True) -> bool:
+    def validate_file(cls, conn: duckdb.DuckDBPyConnection, file_path: Path, expected_contract: Dict[str, str], require_misc: bool = True, rule_tag: str = "[GLOBAL-ARC-36]") -> bool:
         """
-        Validates a written Parquet file against a strict provided contract.
-        Raises an explicit exception if the output diverges from the architectural design.
+        [GLOBAL-ARC-36] Validates a written Parquet file against a strict provided contract.
+        Raises an explicit exception if the output diverges from the architectural design, injecting the specific rule_tag.
         """
         try:
+            # [GLOBAL-ARC-38] Determine if the physical file is completely empty to prevent DuckDB GeoParquet false-positives
+            res_count = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{file_path.as_posix()}')").fetchone()
+            is_empty_file = (res_count is not None and res_count[0] == 0)
+
             query = f"DESCRIBE SELECT * FROM read_parquet('{file_path.as_posix()}')"
             actual_columns = {row[0]: row[1] for row in conn.execute(query).fetchall()}
             
             # 1. Structural Existence & Strict Type Compliance
             for col_name, expected_type in expected_contract.items():
                 if col_name not in actual_columns:
-                    msg = f"[REG-H3-SCH-X] Contract Violation: Missing mandatory column '{col_name}' in {file_path.name}"
+                    msg = f"{rule_tag} Contract Violation: Missing mandatory column '{col_name}' in {file_path.name}"
                     logger.error(msg)
                     raise ValueError(msg)
                     
                 actual_type = actual_columns[col_name]
                 
                 # DuckDB array typing, Struct and Geometry CRS representation check
-                if expected_type == 'BIGINT[]' and not actual_type.startswith('BIGINT['):
-                     msg = f"[REG-H3-SCH-X] Type mismatch for '{col_name}'. Expected array of BIGINT, got {actual_type}"
+                if expected_type == 'GEOMETRY':
+                    if not actual_type.startswith('GEOMETRY'):
+                        # [GLOBAL-ARC-38] GeoParquet Empty State Metadata Resilience
+                        if is_empty_file and actual_type == 'BLOB':
+                            logger.info(f"   [GLOBAL-ARC-38] Bypassing GEOMETRY->BLOB type erosion on physically empty Parquet file '{file_path.name}'.")
+                            continue
+                        msg = f"{rule_tag} Type mismatch for '{col_name}'. Expected GEOMETRY, got {actual_type}"
+                        logger.error(msg)
+                        raise TypeError(msg)
+                elif expected_type == 'BIGINT[]' and not actual_type.startswith('BIGINT['):
+                     msg = f"{rule_tag} Type mismatch for '{col_name}'. Expected array of BIGINT, got {actual_type}"
                      logger.error(msg)
                      raise TypeError(msg)
                 elif expected_type == 'VARCHAR[]' and not actual_type.startswith('VARCHAR['):
-                     msg = f"[REG-H3-SCH-X] Type mismatch for '{col_name}'. Expected array of VARCHAR, got {actual_type}"
-                     logger.error(msg)
-                     raise TypeError(msg)
-                elif expected_type == 'GEOMETRY' and not actual_type.startswith('GEOMETRY'):
-                     msg = f"[REG-H3-SCH-X] Type mismatch for '{col_name}'. Expected GEOMETRY, got {actual_type}"
+                     msg = f"{rule_tag} Type mismatch for '{col_name}'. Expected array of VARCHAR, got {actual_type}"
                      logger.error(msg)
                      raise TypeError(msg)
                 elif expected_type == 'STRUCT' and not actual_type.startswith('STRUCT'):
-                     msg = f"[REG-H3-SCH-X] Type mismatch for '{col_name}'. Expected STRUCT, got {actual_type}"
+                     msg = f"{rule_tag} Type mismatch for '{col_name}'. Expected STRUCT, got {actual_type}"
                      logger.error(msg)
                      raise TypeError(msg)
                 elif expected_type not in ['BIGINT[]', 'VARCHAR[]', 'GEOMETRY', 'STRUCT'] and actual_type != expected_type:
-                    msg = f"[REG-H3-SCH-X] Type mismatch for '{col_name}'. Expected {expected_type}, got {actual_type}"
+                    msg = f"{rule_tag} Type mismatch for '{col_name}'. Expected {expected_type}, got {actual_type}"
                     logger.error(msg)
                     raise TypeError(msg)
                     
             # 2. Dynamic Overture Struct validation (Master tables only)
             if require_misc:
                 if 'misc' not in actual_columns or not actual_columns['misc'].startswith('STRUCT'):
-                    msg = f"[REG-H3-SCH-01] Contract Violation: 'misc' column missing or not a STRUCT in {file_path.name}"
+                    msg = f"{rule_tag} Contract Violation: 'misc' column missing or not a STRUCT in {file_path.name}"
                     logger.error(msg)
                     raise TypeError(msg)
                 

@@ -1,5 +1,5 @@
-# docs/v0.56/yaml/pipeline/06_step_5.yaml
-# VERSION ID: 01
+# docs/v0.60/yaml/pipeline/06_step_5.yaml
+# VERSION ID: 02
 steps:
   - id: "step_5"
     title: "Step 5: Analytical Consolidation & Metrics"
@@ -32,7 +32,7 @@ steps:
         name: "Data Contract (Metrics Schema)"
         details:
           - "Cardinality: 1-1 (One row per origin/costing/contour)."
-          - "GeoParquet Contract: Strictly validated at runtime against config/parquet_contracts.yaml SSOT [GLOBAL-ARC-30]."
+          - "GeoParquet Contract [GLOBAL-ARC-36]: Strictly validated at runtime against config/parquet_contracts.yaml SSOT before export."
     business_logic: >
       Le Step 5 opère la consolidation analytique finale en croisant l'empreinte spatiale dynamique des isochrones 
       (Coverage Matrix du Step 4) avec la densité sémantique exhaustive du territoire (Feature Store du Step 3). 
@@ -42,3 +42,4 @@ steps:
       agrège les résultats via l'instruction mathématique native "COUNT(DISTINCT unnest(array))", appliquée de manière isolée 
       pour chaque dimension multimodale (Places, Bâtiments, Arrêts GTFS). Le résultat final exporte un contrat schématique purement 
       tabulaire (1 ligne stricte par origine routée). En cas d'absence de données sources, un contrat "Empty State" résilient avec des colonnes vides typées est généré [GLOBAL-ARC-14].
+      Conformément au paradigme Zero Trust [GLOBAL-ARC-36], l'artefact généré est soumis à une validation intraitable (Fail-Fast) contre le Metrics Schema avant d'être validé.

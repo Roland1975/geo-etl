@@ -1,5 +1,5 @@
-# docs/v0.56/yaml/pipeline/03_step_2.yaml
-# VERSION ID: 01
+# docs/v0.60/yaml/pipeline/03_step_2.yaml
+# VERSION ID: 02
 steps:
   - id: "step_2"
     title: "Step 2: Semantic Pruning & Quality Filtering"
@@ -47,6 +47,7 @@ steps:
         details:
           - "Input/Output CRS: EPSG:3812 (Lambert 2008)."
           - "Cardinality: 1-1 (Volumetry heavily reduced by logical filters and physical point compression)."
+          - "GeoParquet Contract [GLOBAL-ARC-36]: Strictly validated at runtime against config/parquet_contracts.yaml SSOT before export."
     business_logic: >
       Le Step 2 purge le bruit du réseau. Le code SQL emploie une introspection sécurisée [GLOBAL-ARC-15] 
       pour vérifier l'existence des clés complexes au sein du struct "misc" avant d'y appliquer les tableaux de tolérance INI [REG-FLT-SEM-01]. 
@@ -56,3 +57,4 @@ steps:
       (arrêts GTFS multiples sur un même quai, multiples bureaux à une même adresse), le moteur génère une grille microscopique H3 (résolution 15) 
       et fusionne les entités de même nature. L'ID principal survit, tandis que les doublons sont encapsulés dans le vecteur "siblings_ids". 
       Cela prévient une explosion logarithmique des intersections spatiales lors de l'étape 3 tout en conservant scrupuleusement la vérité sémantique.
+      Enfin, dans une logique Zero Trust [GLOBAL-ARC-36], l'export final est strictement validé contre le Master Schema via le ParquetContractValidator (Fail-Fast) pour empêcher toute dérive de schéma.

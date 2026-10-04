@@ -1,5 +1,5 @@
 # steps/step_4.py
-# VERSION ID: 04
+# VERSION ID: 05
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
@@ -55,7 +55,7 @@ def _execute_and_export(
             
             # [GLOBAL-ARC-27] Enforce Data Contract via Fail-Fast natively linked to dynamic resolutions
             contract = ParquetContractValidator.get_coverage_schema_contract(target_res)
-            ParquetContractValidator.validate_file(conn, out_parquet, contract, require_misc=False)
+            ParquetContractValidator.validate_file(conn, out_parquet, contract, require_misc=False, rule_tag="[REG-H3-SCH-03]")
             
         logger.info(f"Successfully processed {costing}-{contour}m isochrones -> \033[1;92m{count}\033[0m features saved. (Peak RAM: {processor.peak_memory_mb:.1f} MB)")
         

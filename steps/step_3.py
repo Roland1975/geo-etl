@@ -1,5 +1,5 @@
 # steps/step_3.py
-# VERSION ID: 01
+# VERSION ID: 02
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -73,7 +73,7 @@ def run_step_3(config: Dict[str, Any], run_dir: Path) -> None:
                 
                 # [GLOBAL-ARC-27] Enforce Data Contract via Fail-Fast
                 contract = ParquetContractValidator.get_node_schema_contract()
-                ParquetContractValidator.validate_file(conn, out_file, contract, require_misc=False)
+                ParquetContractValidator.validate_file(conn, out_file, contract, require_misc=False, rule_tag="[REG-H3-SCH-02]")
                 logger.info("         [✔] Data Contract [REG-H3-SCH-02] validated successfully.")
 
     except Exception as e:

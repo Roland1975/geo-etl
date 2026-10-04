@@ -1,0 +1,65 @@
+================================================================================
+PROMPT DE CALIBRATION - v0.60 : SSOT SHIELD & DEVEX CLI
+================================================================================
+
+FICHIER FOURNI : L'export complet de la codebase généré par `tools/export_codebase.py` (ex: export_full_v0.60.txt).
+
+CONTEXTE ET DIAGNOSTIC :
+La version 0.59 a stabilisé l'algorithme de routage et la détection topologique. La v0.60 se concentre sur deux axes cruciaux de maturité du pipeline : 
+1. L'Expérience Développeur (DevEx) : Activer/désactiver des étapes manuellement via 6 fichiers INI est fastidieux et source d'erreurs (oubli de bascule des répertoires de fallback). La création d'une CLI dédiée s'impose.
+2. Le Zero Trust Data Engineering : Conceptuellement, l'Étape 2 (Filtrage) et l'Étape 5 (Métriques) échappaient jusqu'ici à la validation stricte des contrats Parquet (Fail-Fast). Il est impératif de combler cette faille et de l'exposer visuellement dans les audits QA.
+
+--------------------------------------------------------------------------------
+[REGLES ABSOLUES - OVERRIDE SYSTEM PROMPT v03]
+--------------------------------------------------------------------------------
+- TAG-DRIVEN DEV : Maintiens rigoureusement la nomenclature [GLOBAL-ARC-X], [REG-X]. L'alignement doit être absolu entre les règles métier (YAML specs), le code Python/SQL, les contrats Parquet, et les Tests Unitaires.
+- ZERO PLACEHOLDER : Ne génère JAMAIS de code tronqué. Chaque fichier doit être restitué dans son intégralité formelle.
+- DECOUPLED MICRO VERSIONING : L'en-tête de CHAQUE fichier généré doit contenir son chemin exact et `# VERSION ID: XX` (ex: 01, 02...). Lorsqu'une logique change, incrémente UNIQUEMENT le VERSION ID du sous-composant modifié.
+- SSOT-DRIVEN MOCKS : Tous les nouveaux tests doivent impérativement utiliser le `ContractMockBuilder` [GLOBAL-ARC-28].
+- STRICT BILINGUALISM : Code, HTML, SQL, variables, docstrings 100% en anglais. Chat et documentation YAML en français.
+- HANDS-OFF INI : Interdiction de modifier ou écraser les fichiers `.ini` (sauf via les scripts CLI développés explicitement pour ça).
+- STRICT DELIVERY FORMAT : 1 fichier généré = 1 bloc Markdown exclusif. Pas de bannières décoratives. Si génération d'un `.md` contenant du code, utiliser 4 backticks (````markdown).
+
+--------------------------------------------------------------------------------
+[METHODOLOGIE DE TRAVAIL ET LIMITES DE MEMOIRE]
+--------------------------------------------------------------------------------
+- TOKEN ECONOMY : Sois chirurgical. Aucun blabla introductif/conclusif.
+- CONTROLLED ITERATIONS : Traite le développement par lots logiques. Termine ton message par "SUIVANT" et ne passe à la suite QUE sur le mot-clé exact de l'utilisateur : "SUIVANT".
+- FRACTAL ARCHITECTURE : Fichiers < 200 lignes. Isolation stricte des langages (SQL lourd dans `.sql`, JS lourd dans `.j2`).
+
+--------------------------------------------------------------------------------
+OBJECTIFS ET LIVRABLES ATTENDUS (Itérations 1 à 4)
+--------------------------------------------------------------------------------
+
+L'intervention sera découpée selon les livrables suivants :
+
+1. Outils CLI & DevEx (Python & Makefile) :
+- `tools/toggle_steps.py` : Script gérant l'activation dynamique des étapes dans `config/ini/*.ini`.
+  * Règle d'activation : Paramètre `steps` sous forme de tableau/range (ex: "1", "0-1", "4-5", "0-100").
+  * Règle stricte : `enabled = True` uniquement pour les étapes ciblées. `enabled = False` pour les autres.
+  * Règle de Fallback : La clé `load_step_{Y}_current_run` d'une étape active passe à `True` SI ET SEULEMENT SI l'étape `{Y}` fait également partie de la liste ciblée. Sinon, passe à `False`.
+  * Règle de Vérification (Audit visuel) : En fin d'exécution, le script DOIT recharger les fichiers `.ini` depuis le disque, parser leurs valeurs réelles, et imprimer un log structuré affichant l'état actualisé de `enabled`, `load_step_X` et `in_fallback_dir` pour chaque étape.
+- `tools/qa_viewer.py` : Utilitaire prenant en entrée `--h3` (code entier ou hex) ou `--geojson` (minifié), générant une URL `geojson.io` encodée, et tentant d'ouvrir le navigateur.
+- `Makefile` : Ajouter les commandes `make activate steps="X-Y"` et `make view h3="XXX"`.
+
+2. SSOT Shield & Documentation (YAML Contracts & Specs) :
+- `config/contracts/04_step_5.yaml` : Créer le `metrics_schema` définissant formellement les colonnes de l'étape 5 (origin_h3, costing, contour, total_origins, accessible_places_count...).
+- `docs/v0.60/yaml/specs/02_global_arc.yaml` : Ajouter/mettre à jour les règles documentant le DevEx CLI et l'extension de la validation SSOT aux étapes 2 et 5.
+- `docs/v0.60/yaml/pipeline/` : Adapter les descriptions des étapes 2, 5 et 99.
+
+3. Cœur Algorithmique (Validation Fail-Fast) :
+- `steps/step_2.py` : Invoquer `ParquetContractValidator.validate_contract(..., master_schema)` juste avant l'export (Validation Miroir pour empêcher la mutation des colonnes).
+- `steps/step_5.py` : Invoquer `ParquetContractValidator.validate_contract(..., metrics_schema)` avant l'export.
+- `steps/step_99_exploration.py` & `steps/templates/exploration_dashboard.html.j2` : Ajouter un contrôle visuel. Lors de l'énumération des colonnes GeoParquet, afficher un badge "✅ Contract Validated" prouvant que le fichier a survécu au SSOT.
+
+4. Tests Unitaires (Alignement Tag/Code/Test) :
+- `tests/test_DEVEX_01_cli.py` : Tests stricts vérifiant la logique combinatoire de `toggle_steps.py` (vérification de la bascule des booléens et de l'audit final) et la génération de liens de `qa_viewer.py`.
+- `tests/test_GLOBAL_ARC_27_fail_fast.py` (ou nouveau fichier dédié) : Injecter volontairement un Schema Drift dans un mock de l'Étape 2 et de l'Étape 5 pour affirmer par `pytest.raises` que le pipeline crashe immédiatement.
+
+--------------------------------------------------------------------------------
+MODE OPÉRATOIRE
+--------------------------------------------------------------------------------
+1. Confirme ton assimilation de ce périmètre de refactoring pour la v0.60.
+2. Propose ton Plan d'Action séquentiel détaillé (Itérations 1 à 4).
+3. À la fin de ton message, demande-moi de taper "SUIVANT" pour déclencher l'Itération 1 (Outils CLI & Makefile).
+================================================================================

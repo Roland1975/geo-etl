@@ -1,5 +1,5 @@
 # config/contracts/04_step_5.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 contracts:
   - step: "Step 5: Analytical Consolidation & Metrics"
     metadata:

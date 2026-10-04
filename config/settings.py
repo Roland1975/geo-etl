@@ -1,5 +1,5 @@
 # config/settings.py
-# VERSION ID: 02
+# VERSION ID: 04
 
 import os
 import configparser
@@ -58,11 +58,14 @@ def load_config(ini_dir_name: str = "ini") -> StrictConfig:
         for key, value in parser.items(section):
             flat_key = f"{section}.{key}"
             val_str = value.strip()
+            val_lower = val_str.lower()
             
             parsed_val: Any
-            if val_str.lower() == 'true':
+            
+            # [GLOBAL-ARC-25] Robust Boolean Parsing: handles cases where inline comments lack a preceding space
+            if val_lower.startswith('true') and (len(val_lower) == 4 or val_lower[4] in (';', '#', ' ')):
                 parsed_val = True
-            elif val_str.lower() == 'false':
+            elif val_lower.startswith('false') and (len(val_lower) == 5 or val_lower[5] in (';', '#', ' ')):
                 parsed_val = False
             else:
                 try:

@@ -1,5 +1,5 @@
-# docs/v0.56/yaml/specs/01_global_arc.yaml
-# VERSION ID: 03
+# docs/v0.60/yaml/specs/01_global_arc.yaml
+# VERSION ID: 08
 document:
   title: "Architectural Constraints (GLOBAL-ARC)"
   description: "Règles fondamentales d'architecture, de gestion mémoire et de résilience du pipeline."
@@ -52,12 +52,14 @@ specifications:
 
   - id: "GLOBAL-ARC-14"
     perimeters:
+      - "STEP 1"
+      - "STEP 2"
       - "STEP 3"
       - "STEP 4"
       - "STEP 5"
-    title: "Empty State Resilience"
-    description: "Garantit la continuité de la pipeline face à des couches vides en court-circuitant l'exécution lourde et en générant un GeoParquet de zéro ligne respectant strictement le schéma contractuel."
-    implementation: "CREATE TABLE ... AS"
+    title: "Empty State Resilience & Short-Circuit"
+    description: "Garantit la continuité de la pipeline face à des couches vides (0 entité téléchargée ou survivante). En cas d'absence de données, l'orchestrateur court-circuite l'exécution spatiale lourde et génère instantanément un GeoParquet de zéro ligne en castant formellement chaque colonne (ex: NULL::GEOMETRY, []::VARCHAR[]) pour prévenir toute érosion d'inférence de type par DuckDB."
+    implementation: "if COUNT == 0: CREATE TABLE ... AS SELECT NULL::GEOMETRY WHERE 1=0"
     test_binding: "test_GLOBAL_ARC_14_empty_states.py"
 
   - id: "GLOBAL-ARC-15"
@@ -168,3 +170,40 @@ specifications:
     description: "Le laboratoire QA doit projeter la géométrie physique issue du Parquet (`geom_h3_hull`) et dériver ses variantes de comparaison à partir de la MÊME collection vectorielle (`geom_cells_3812`), garantissant une superposition absolue sans recalcul divergeant."
     implementation: "UI-PORTAL-01 GeoJSON Extractor"
     test_binding: "test_UI_PORTAL_01_geojson.py"
+
+  - id: "GLOBAL-ARC-35"
+    perimeters:
+      - "DEVEX"
+    title: "DevEx CLI & Dynamic Routing"
+    description: "L'activation des étapes et la résolution des chemins de fallback (current_run vs in_fallback_dir) DOIVENT être mutées exclusivement via la CLI (tools/toggle_steps.py). L'édition manuelle des fichiers INI est proscrite pour éviter les incohérences de routage."
+    implementation: "tools/toggle_steps.py"
+    test_binding: "test_DEVEX_01_cli.py"
+
+  - id: "GLOBAL-ARC-36"
+    perimeters:
+      - "STEP 1"
+      - "STEP 2"
+      - "STEP 5"
+    title: "Zero Trust Pre-Export Validation (SSOT Shield)"
+    description: "Toute écriture vers un fichier GeoParquet final doit être précédée ou immédiatement suivie d'une validation Fail-Fast via ParquetContractValidator. Le système obéit à un triptyque strict d'évaluation qui trace l'erreur via l'identifiant natif du contrat (rule_tag) : 1) La colonne manque-t-elle ? (ValueError). 2) Le type natif DuckDB est-il incorrect ? (TypeError). 3) Le type complexe (STRUCT, Arrays) est-il corrompu ? (TypeError)."
+    implementation: "ParquetContractValidator.validate_file(rule_tag)"
+    test_binding: "test_GLOBAL_ARC_27_fail_fast.py"
+
+  - id: "GLOBAL-ARC-37"
+    perimeters:
+      - "STEP 1"
+      - "STEP 2"
+    title: "DuckDB Type Preservation (Anti-Type-Erosion)"
+    description: "Certaines opérations SQL natives (comme `FIRST()` ou `to_json()`) provoquent une érosion des types virtuels de DuckDB (ex: GEOMETRY mute en BLOB, VARCHAR mute en JSON). Le code SQL doit impérativement forcer le cast explicite (ex: `::GEOMETRY`, `CAST(x AS VARCHAR)`) dans les projections finales (CTE) avant tout export Parquet pour respecter strictement les contrats SSOT et éviter les rejets Zero Trust."
+    implementation: "geometry::GEOMETRY AS geometry, CAST(qgis_misc_str AS VARCHAR)"
+    test_binding: "test_GLOBAL_ARC_37_type_erosion.py"
+
+  - id: "GLOBAL-ARC-38"
+    perimeters:
+      - "STEP 1"
+      - "STEP 2"
+      - "STEP 4"
+    title: "GeoParquet Empty State Metadata Resilience"
+    description: "L'exportateur natif DuckDB omet les métadonnées spatiales ('geo' metadata spec) lorsqu'il génère un fichier GeoParquet contenant exactement 0 ligne. À la relecture, la colonne 'GEOMETRY' est rétrogradée en tableau d'octets primitif ('BLOB'). Pour empêcher un faux-positif du bouclier Zero Trust, le ParquetContractValidator doit exceptionnellement tolérer cette rétrogradation (BLOB vs GEOMETRY) SI ET SEULEMENT SI le fichier Parquet est physiquement vide (0 ligne)."
+    implementation: "if is_empty_file and actual_type == 'BLOB': continue"
+    test_binding: "test_GLOBAL_ARC_38_empty_parquet.py"

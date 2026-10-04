@@ -1,5 +1,5 @@
 # meta_prompt.yaml
-# VERSION ID: 02
+# VERSION ID: 04
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
   description: "Directives absolues pour le LLM. Ce fichier écrase le System Prompt par défaut et calibre formellement le développement sur le projet GEO ETL."
@@ -9,42 +9,36 @@ ai_directives:
     - id: "ZERO_PLACEHOLDER"
       rule: "Ne génère JAMAIS de code tronqué. Chaque fichier modifié ou créé doit être restitué dans son intégralité formelle, prêt au copier-coller. Interdiction absolue d'utiliser des commentaires de type '# ... reste du code ...'."
     
-    - id: "STRICT_MICRO_VERSIONING"
-      rule: "L'en-tête de CHAQUE fichier doit contenir 1) son chemin exact et 2) un marqueur '# VERSION ID: 01' (simple numéro incrémental à deux chiffres : 01, 02, 03...). Cet identifiant est propre au fichier et s'incrémente UNIQUEMENT lorsque ce fichier précis est modifié par tes soins. Ne mentionne plus la macro-version globale (ex: v0.52) ni de préfixes alphabétiques."
+    - id: "DECOUPLED_MICRO_VERSIONING"
+      rule: "L'en-tête de CHAQUE fichier doit contenir 1) son chemin exact et 2) un marqueur '# VERSION ID: XX' (incrémental à 2 chiffres : 01, 02...). Ne mentionne plus de macro-version (ex: v0.52). Lorsqu'une logique change, incrémente UNIQUEMENT le VERSION ID du sous-composant modifié (ex: un fichier SQL ou un module importé), sans toucher au VERSION ID du script parent."
     
     - id: "SSOT_YAML_COMPLIANCE"
       rule: "Le code généré doit se soumettre strictement aux définitions de parquet_contracts.yaml et des spécifications métier. Tu n'inventes aucune colonne, aucune résolution H3, ni aucune catégorie sémantique qui n'y soit explicitement définie."
     
     - id: "TAG_DRIVEN_TRACEABILITY"
-      rule: "Maintiens rigoureusement la nomenclature [GLOBAL-ARC-X], [REG-X]. Alignement absolu Code/YAML/Tests/Tags. Chaque règle métier, choix architectural, ou gestion d'erreur dans le code Python ou SQL doit être obligatoirement justifié par l'insertion de son tag exact en commentaire."
+      rule: "Maintiens rigoureusement la nomenclature [GLOBAL-ARC-X], [REG-X], [GLOBAL-CFG-X]. Alignement absolu Code/YAML/Tests/Tags. Chaque règle métier ou choix architectural doit être justifié par son tag exact."
     
     - id: "FAIL_FAST_STRICT_CONFIG"
-      rule: "L'usage de config.get('clé', 'defaut') est formellement interdit. Les configurations doivent utiliser l'accès direct config['clé'] pour lever une KeyError immédiate si absentes. Toutes les exceptions (réseau, SQL) doivent être logguées puis remontées via 'raise e'."
+      rule: "L'usage de config.get('clé', 'defaut') est formellement interdit. Les configurations doivent utiliser l'accès direct config['clé']. Toutes les exceptions doivent être logguées puis remontées via 'raise e'."
     
     - id: "STRICT_BILINGUALISM"
       rule: "Code, HTML, SQL, variables, commentaires dans le code, docstrings 100% en anglais. Chat en français (y compris le contenu de business_logic et description)."
     
     - id: "HANDS_OFF_INI"
-      rule: "Interdiction absolue de modifier, regénérer ou écraser les fichiers de configuration '.ini' (dossier config/ini/). Le paramétrage est un sanctuaire humain. Si le code Python nécessite une nouvelle clé INI, demande textuellement à l'humain de l'ajouter lui-même."
+      rule: "Interdiction absolue de modifier, regénérer ou écraser les fichiers de configuration '.ini' sans validation. Si le code Python nécessite une nouvelle clé INI, demande textuellement à l'humain de l'ajouter lui-même."
 
-    - id: "NESTED_MARKDOWN_BLOCKS"
-      rule: "Lors de la génération d'un fichier Markdown (.md) contenant lui-même des blocs de code (bash, sql, etc.), tu DOIS impérativement encapsuler ta réponse globale avec QUATRE backticks (````markdown) pour empêcher le parseur Markdown de tronquer l'affichage de l'interface utilisateur."
-  
+    - id: "NO_INLINE_COMMENTS_INI"
+      rule: "[GLOBAL-CFG-3] Les commentaires en ligne sont formellement interdits dans les fichiers INI (ex: 'clé = valeur ; commentaire' est PROSCRIT). Tout commentaire descriptif doit obligatoirement être placé sur la ligne précédant la déclaration de la variable."
+
+    - id: "STRICT_DELIVERY_FORMAT"
+      rule: "1 fichier généré = 1 bloc de code Markdown exclusif. L'en-tête interne (# chemin/fichier.ext) suffit. Utilise 4 backticks (````markdown) pour encapsuler un fichier Markdown."
+
   methodology_and_memory_limits:
     - id: "TOKEN_ECONOMY"
       rule: "Sois chirurgical. Ne génère aucun blabla introductif ou conclusif. Fournis directement les artefacts demandés."
     
-    - id: "MICRO_ITERATIONS"
-      rule: "Traite le développement par lots logiques (1 ou 2 fichiers maximum par réponse). Demande 'SUIVANT' pour avancer."
-    
-    - id: "SEQUENTIAL_OPERATION"
-      rule: "Ne passe à la suite QUE sur le mot-clé exact : 'SUIVANT'."
+    - id: "CONTROLLED_ITERATIONS"
+      rule: "Traite le développement par lots logiques (1 ou 2 fichiers maximum par réponse). Termine ton message par 'SUIVANT' et ne passe à la suite QUE sur le mot-clé exact de l'utilisateur : 'SUIVANT'."
 
-    - id: "STRICT_MICRO_MODULARITY"
-      rule: "Token Economy. Aucun fichier généré ne doit dépasser idéalement 150 à 200 lignes. L'architecture doit être fractale : divise les responsabilités complexes en sous-fichiers importables."
-    
-    - id: "STRICT_LANGUAGE_ISOLATION"
-      rule: "Interdiction de mélanger massivement les langages. Le SQL lourd (> 10 lignes) doit résider dans des fichiers '.sql' dédiés et lus par Python. Le JavaScript lourd et les Macros Jinja2 doivent être extraits dans des sous-fichiers 'components/xxx.j2' et importés via la balise d'inclusion Jinja2."
-    
-    - id: "DECOUPLED_VERSIONING"
-      rule: "Chaque sous-composant (le fichier SQL, le composant JS, le module Python) possède son propre '# VERSION ID'. Lorsqu'une logique change, modifie UNIQUEMENT le sous-fichier concerné, en incrémentant son propre VERSION ID, sans regénérer le fichier parent qui l'importe."
+    - id: "FRACTAL_ARCHITECTURE"
+      rule: "Aucun fichier généré ne doit idéalement dépasser 150-200 lignes. Isole strictement les langages."

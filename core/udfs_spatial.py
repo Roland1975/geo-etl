@@ -1,5 +1,5 @@
 # core/udfs_spatial.py
-# VERSION ID: 04
+# VERSION ID: 05
 import ast
 import json
 import logging
@@ -107,13 +107,17 @@ def _h3_cells_to_multipolygon_wkb_udf(cells: List[int]) -> Optional[bytes]:
 def register_core_spatial_udfs(conn: duckdb.DuckDBPyConnection) -> None:
     """
     [GLOBAL-ARC-31] Code Deduplication & Token Optimization.
+    [GLOBAL-ARC-29] UDF Idempotence & Connection Resilience.
     Centralized registration of core spatial UDFs for DuckDB.
     """
-    conn.create_function("ST_Segmentize_UDF", _segmentize_udf, [bytes, float], bytes, null_handling="special") # type: ignore
-    conn.create_function("ST_DumpPoints_UDF", _dump_points_udf, [bytes], 'BLOB[]', null_handling="special") # type: ignore
-    conn.create_function("h3_latlng_to_cell_udf", _h3_latlng_to_cell_udf, [float, float, int], int, null_handling="special") # type: ignore
-    conn.create_function("h3_polygon_wkb_to_cells_udf", _h3_polygon_wkb_to_cells_udf, [bytes, int], 'BIGINT[]', null_handling="special") # type: ignore
-    conn.create_function("h3_cells_to_multipolygon_wkb_udf", _h3_cells_to_multipolygon_wkb_udf, ['BIGINT[]'], bytes, null_handling="special") # type: ignore
+    try:
+        conn.create_function("ST_Segmentize_UDF", _segmentize_udf, [bytes, float], bytes, null_handling="special") # type: ignore
+        conn.create_function("ST_DumpPoints_UDF", _dump_points_udf, [bytes], 'BLOB[]', null_handling="special") # type: ignore
+        conn.create_function("h3_latlng_to_cell_udf", _h3_latlng_to_cell_udf, [float, float, int], int, null_handling="special") # type: ignore
+        conn.create_function("h3_polygon_wkb_to_cells_udf", _h3_polygon_wkb_to_cells_udf, [bytes, int], 'BIGINT[]', null_handling="special") # type: ignore
+        conn.create_function("h3_cells_to_multipolygon_wkb_udf", _h3_cells_to_multipolygon_wkb_udf, ['BIGINT[]'], bytes, null_handling="special") # type: ignore
+    except duckdb.NotImplementedException:
+        pass # [GLOBAL-ARC-29] Safe idempotence if functions are already registered on this connection
 
 def adaptive_hull_wkb(
     geom_wkb: Optional[bytes], 

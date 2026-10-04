@@ -1,5 +1,5 @@
 # core/logic_step_1.py
-# VERSION ID: 01
+# VERSION ID: 03
 import duckdb
 import logging
 import time
@@ -32,8 +32,8 @@ class Step1Processor:
         "places_place": {"geom": "MULTIPOINT", "strategy": "point"},
         "transportation_connector": {"geom": "MULTIPOINT", "strategy": "point"},
         "transportation_segment": {"geom": "MULTILINESTRING", "strategy": "line"},
-        "transit_stop": {"geom": "MULTIPOINT", "strategy": "point"},      # [v0.47] GTFS integration
-        "transit_route": {"geom": "MULTILINESTRING", "strategy": "line"},   # [v0.47] GTFS integration
+        "transit_stop": {"geom": "MULTIPOINT", "strategy": "point"},      
+        "transit_route": {"geom": "MULTILINESTRING", "strategy": "line"},   
     }
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, toi_bbox: List[float], h3_resolutions: List[int], segmentize_step_m: float = 5.0):
@@ -92,9 +92,36 @@ class Step1Processor:
         schema_key = f"{theme}_{feature_type}"
         mapping = self.SCHEMA_MAPPING.get(schema_key, {"geom": "GEOMETRY", "strategy": "mixed"})
         
+        misc_struct_sql = self._build_dynamic_misc_struct(source_expression)
+        
+        # [GLOBAL-ARC-14] Empty State Resilience & Short-Circuit
+        res_empty = self.conn.execute(f"SELECT COUNT(*) FROM {source_expression}").fetchone()
+        if res_empty and res_empty[0] == 0:
+            logger.warning(f"[GLOBAL-ARC-14] Empty state detected for {schema_key} in Step 1. Short-circuiting execution.")
+            h3_cols_empty = []
+            for res_val in self.h3_resolutions:
+                h3_cols_empty.append(f"[]::BIGINT[] AS h3_res{res_val}")
+                h3_cols_empty.append(f"NULL::VARCHAR AS h3_res{res_val}_str")
+            
+            h3_sql = ", ".join(h3_cols_empty)
+            self.conn.execute(f"""
+                CREATE TABLE {output_table_name} AS 
+                SELECT 
+                    id::VARCHAR AS id,
+                    NULL::GEOMETRY AS geometry,
+                    theme::VARCHAR AS theme,
+                    type::VARCHAR AS type,
+                    version::INTEGER AS version,
+                    {misc_struct_sql},
+                    NULL::VARCHAR AS qgis_misc_str,
+                    {h3_sql}
+                FROM {source_expression}
+                WHERE 1=0
+            """)
+            return
+
         min_lon, min_lat, max_lon, max_lat = self.toi_bbox
         bbox_wkt = f"POLYGON(({min_lon} {min_lat}, {min_lon} {max_lat}, {max_lon} {max_lat}, {max_lon} {min_lat}, {min_lon} {min_lat}))"
-        misc_struct_sql = self._build_dynamic_misc_struct(source_expression)
 
         geom_filter = ""
         if "POLYGON" in mapping["geom"]:
@@ -139,9 +166,11 @@ class Step1Processor:
         t0 = log_perf("3. Reprojection & Contract Filter", t0, schema_key)
 
         h3_cols_sql = self._generate_h3_columns(mapping["strategy"])
+        
+        # [GLOBAL-ARC-37] DuckDB Type Preservation (Anti-Type-Erosion) : CAST(to_json) et geometry::GEOMETRY
         self.conn.execute(f"""
             CREATE TABLE {output_table_name} AS 
-            SELECT id, geometry, theme, type, version, misc, to_json(misc) AS qgis_misc_str, {h3_cols_sql}
+            SELECT id, geometry::GEOMETRY AS geometry, theme, type, version, misc, CAST(to_json(misc) AS VARCHAR) AS qgis_misc_str, {h3_cols_sql}
             FROM tmp_reprojected_{schema_key}
         """)
         log_perf("4. H3 Indexing & Final Assembly", t0, schema_key)
@@ -209,9 +238,10 @@ class Step1Processor:
         """)
         t0 = log_perf("6. H3 Matrix Aggregation", t0, schema_key)
 
+        # [GLOBAL-ARC-37] DuckDB Type Preservation (Anti-Type-Erosion)
         self.conn.execute(f"""
             CREATE TABLE {output_table_name} AS 
-            SELECT s.id, s.geometry, s.theme, s.type, s.version, s.misc, to_json(s.misc) AS qgis_misc_str, {", ".join(h3_select_cols)}
+            SELECT s.id, s.geometry::GEOMETRY AS geometry, s.theme, s.type, s.version, s.misc, CAST(to_json(s.misc) AS VARCHAR) AS qgis_misc_str, {", ".join(h3_select_cols)}
             FROM tmp_base_lines_{schema_key} s 
             LEFT JOIN tmp_h3_{schema_key} h ON s.id = h.id
         """)
