@@ -1,5 +1,5 @@
 # steps/step_1.py
-# VERSION ID: 01
+# VERSION ID: 03
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
@@ -59,6 +59,8 @@ def run_step_1(config: Dict[str, Any], run_dir: Path) -> None:
         raise ValueError("[GLOBAL-ARC-25] step_1.input_dir cannot be strictly empty.")
     input_dir = Path(str(input_dir_str))
 
+    transit_baseline_dir = Path(str(config["global.transit_baseline_dir"]))
+
     schemas_to_run = [s for s in OVERTURE_SCHEMAS if bool(config[f"step_1.{s}"])]
     if not schemas_to_run:
         logger.warning("Step 1 is enabled but no schemas are activated in settings.ini.")
@@ -71,9 +73,15 @@ def run_step_1(config: Dict[str, Any], run_dir: Path) -> None:
     tasks = []
     for schema in schemas_to_run:
         theme, feature_type = schema.split('_', 1)
-        local_input_path = input_dir / f"{schema}_{toi_name}.parquet"
+        
+        # Smart Routing: Transit sources point statically to the generic national baseline
+        if schema.startswith("transit_"):
+            local_input_path = transit_baseline_dir / f"{schema}_baseline.parquet"
+        else:
+            local_input_path = input_dir / f"{schema}_{toi_name}.parquet"
         
         if not local_input_path.exists():
+            logger.warning(f"Source file missing for {schema} at {local_input_path.as_posix()}. Skipping.")
             continue
         
         source_expr = f"read_parquet('{local_input_path.as_posix()}')"

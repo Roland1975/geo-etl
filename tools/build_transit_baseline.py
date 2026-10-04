@@ -1,5 +1,5 @@
-# steps/step_init.py
-# VERSION ID: 08
+# tools/build_transit_baseline.py
+# VERSION ID: 02
 import os
 import sys
 import logging
@@ -9,7 +9,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, Any
 
+# Enforce local package resolution for standalone tools execution
+sys.path.append(str(Path(__file__).parent.parent))
+
 from core.engine import get_duckdb_connection
+from config.settings import CONFIG
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +57,7 @@ def _prune_and_patch_gtfs(op_dir: Path, conn: duckdb.DuckDBPyConnection, ref_dat
     gtfs_date = dt.strftime("%Y%m%d")
     weekday = dt.strftime("%A").lower()
 
-    logger.info(f"      [REG-GEN-DAT-01] Pruning {op_dir.name} GTFS to reference date: {ref_date_str} ({weekday}) and applying rigorous spatial clip...")
+    logger.info(f"      [REG-GEN-DAT-01] Pruning {op_dir.name} GTFS to reference date: {ref_date_str} ({weekday}) and applying rigorous national spatial clip...")
 
     cal_exists = (op_dir / "calendar.txt").exists()
     dates_exists = (op_dir / "calendar_dates.txt").exists()
@@ -171,11 +175,11 @@ def _prune_and_patch_gtfs(op_dir: Path, conn: duckdb.DuckDBPyConnection, ref_dat
             ) TO '{op_dir}/calendar_dates.txt' (FORMAT CSV, HEADER TRUE)
         """)
 
-def _extract_gtfs_parquets(config: Dict[str, Any], out_dir: Path, toi_name: str, min_lon: float, min_lat: float, max_lon: float, max_lat: float) -> None:
-    logger.info("Extracting Multi-Operator GTFS Parquets for pipeline ingestion...")
+def _extract_gtfs_parquets(config: Dict[str, Any], baseline_dir: Path) -> None:
+    logger.info(f"Extracting Multi-Operator National GTFS Parquets to {baseline_dir.as_posix()}...")
     
-    base_dir = Path(str(config["step_init.gtfs_base_dir"]))
-    folders = config["step_init.gtfs_folders"]
+    base_dir = Path(str(config["global.gtfs_base_dir"]))
+    folders = config["global.gtfs_folders"]
     
     stops_queries = []
     routes_queries = []
@@ -201,7 +205,8 @@ def _extract_gtfs_parquets(config: Dict[str, Any], out_dir: Path, toi_name: str,
             headers = [r[0] for r in desc]
             stop_code_expr = "stop_code" if "stop_code" in headers else "NULL"
             
-            # [REG-GTFS-01] Data exported to Parquet is prefixed dynamically and remains filtered by the TOI (Uccle)
+            # [REG-GTFS-01] Data exported to Parquet is prefixed dynamically
+            # Removed the TOI filter. We extract the entire valid pruned national set.
             stops_sql = f"""
                 SELECT 
                     '{operator_name}_' || stop_id AS id,
@@ -213,8 +218,6 @@ def _extract_gtfs_parquets(config: Dict[str, Any], out_dir: Path, toi_name: str,
                     current_timestamp::VARCHAR AS update_time,
                     {{'operator': '{operator_name}', 'name': stop_name, 'stop_code': {stop_code_expr}}} AS misc
                 FROM read_csv_auto('{stops_file_path.as_posix()}', header=true, ALL_VARCHAR=TRUE)
-                WHERE CAST(stop_lon AS DOUBLE) BETWEEN {min_lon} AND {max_lon}
-                  AND CAST(stop_lat AS DOUBLE) BETWEEN {min_lat} AND {max_lat}
             """
             stops_queries.append(stops_sql)
             
@@ -244,24 +247,23 @@ def _extract_gtfs_parquets(config: Dict[str, Any], out_dir: Path, toi_name: str,
                 routes_queries.append(routes_sql)
         
         if stops_queries:
-            stops_file = out_dir / f"transit_stop_{toi_name}.parquet"
+            stops_file = baseline_dir / "transit_stop_baseline.parquet"
             unified_stops_sql = " UNION ALL ".join(stops_queries)
             conn.execute(f"COPY (WITH combined_stops AS ({unified_stops_sql}) SELECT * FROM combined_stops) TO '{stops_file.as_posix()}' (FORMAT PARQUET)")
             res_stops = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{stops_file.as_posix()}')").fetchone()
-            logger.info(f"   -> [REG-GTFS-01] Successfully extracted Multi-GTFS Stops -> \033[1;92m{res_stops[0] if res_stops else 0}\033[0m entries.")
+            logger.info(f"   -> [REG-GTFS-01] Successfully extracted National Multi-GTFS Stops -> \033[1;92m{res_stops[0] if res_stops else 0}\033[0m entries.")
             
         if routes_queries:
-            routes_file = out_dir / f"transit_route_{toi_name}.parquet"
+            routes_file = baseline_dir / "transit_route_baseline.parquet"
             unified_routes_sql = " UNION ALL ".join(routes_queries)
             conn.execute(f"""
                 COPY (
                     WITH combined_routes AS ({unified_routes_sql}) 
-                    SELECT * FROM combined_routes 
-                    WHERE bbox.xmax >= {min_lon} AND bbox.xmin <= {max_lon} AND bbox.ymax >= {min_lat} AND bbox.ymin <= {max_lat}
+                    SELECT * FROM combined_routes
                 ) TO '{routes_file.as_posix()}' (FORMAT PARQUET)
             """)
             res_routes = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{routes_file.as_posix()}')").fetchone()
-            logger.info(f"   -> [REG-GTFS-01] Successfully extracted Multi-GTFS Routes -> \033[1;92m{res_routes[0] if res_routes else 0}\033[0m entries.")
+            logger.info(f"   -> [REG-GTFS-01] Successfully extracted National Multi-GTFS Routes -> \033[1;92m{res_routes[0] if res_routes else 0}\033[0m entries.")
 
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] GTFS Parquet Extraction failed: {e}")
@@ -270,19 +272,13 @@ def _extract_gtfs_parquets(config: Dict[str, Any], out_dir: Path, toi_name: str,
         if 'conn' in locals():
             conn.close()
 
-def run_step_init(config: Dict[str, Any], run_dir: Path) -> None:
-    if not bool(config["step_init.enabled"]):
-        logger.info("Step Init (Valhalla Preparation) is explicitly disabled. Skipping.")
-        return
-
-    logger.info("Starting Step Init: Valhalla & GTFS Preparation.")
-
-    toi_name = str(config["global.toi_name"])
-    toi = config["global.toi"]
-    min_lon, min_lat, max_lon, max_lat = toi
+def build_baseline(config: Dict[str, Any]) -> None:
+    logger.info("Starting Transit Baseline Build (Valhalla & GTFS Preparation).")
     
-    base_dir = Path(str(config["step_init.gtfs_base_dir"]))
-    folders = config["step_init.gtfs_folders"]
+    base_dir = Path(str(config["global.gtfs_base_dir"]))
+    folders = config["global.gtfs_folders"]
+    baseline_dir = Path(str(config["global.transit_baseline_dir"]))
+    baseline_dir.mkdir(parents=True, exist_ok=True)
     
     _unzip_and_set_permissions(base_dir, folders)
 
@@ -301,9 +297,9 @@ def run_step_init(config: Dict[str, Any], run_dir: Path) -> None:
         if 'conn' in locals():
             conn.close()
         
-    out_dir = run_dir / "step_0"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    
-    _extract_gtfs_parquets(config, out_dir, toi_name, min_lon, min_lat, max_lon, max_lat)
+    _extract_gtfs_parquets(config, baseline_dir)
+    logger.info("Transit Baseline completed successfully. Parquets generated and Valhalla is ready to build.")
 
-    logger.info("Step Init completed successfully. Valhalla is ready to build.")
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format='\033[96m%(levelname)s:\033[0m %(message)s')
+    build_baseline(CONFIG)

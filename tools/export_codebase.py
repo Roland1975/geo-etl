@@ -1,5 +1,5 @@
 # tools/export_codebase.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import os
 import argparse
@@ -118,7 +118,7 @@ def export_codebase(version: str) -> None:
         out_f.write("[SECTION 4: CODEBASE]\n")
         out_f.write("================================================================================\n")
         
-        include_pattern = re.compile(r'\.(py|ini|sql|html|sh|yaml|j2)$|^Dockerfile$|^Makefile$|^docker-compose\.yml$|^requirements\.txt$')
+        include_pattern = re.compile(r'\.(py|ini|sql|html|sh|yaml|j2)$|^Dockerfile$|^Makefile$|^docker-compose\.yml$|^requirements\.txt$|^README\.md$')
         
         for filepath in all_files:
             if filepath.startswith("reg/"): continue

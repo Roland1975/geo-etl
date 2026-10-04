@@ -1,5 +1,5 @@
 # meta_prompt.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
   description: "Directives absolues pour le LLM. Ce fichier écrase le System Prompt par défaut et calibre formellement le développement sur le projet GEO ETL."
@@ -26,6 +26,9 @@ ai_directives:
     
     - id: "HANDS_OFF_INI"
       rule: "Interdiction absolue de modifier, regénérer ou écraser les fichiers de configuration '.ini' (dossier config/ini/). Le paramétrage est un sanctuaire humain. Si le code Python nécessite une nouvelle clé INI, demande textuellement à l'humain de l'ajouter lui-même."
+
+    - id: "NESTED_MARKDOWN_BLOCKS"
+      rule: "Lors de la génération d'un fichier Markdown (.md) contenant lui-même des blocs de code (bash, sql, etc.), tu DOIS impérativement encapsuler ta réponse globale avec QUATRE backticks (````markdown) pour empêcher le parseur Markdown de tronquer l'affichage de l'interface utilisateur."
   
   methodology_and_memory_limits:
     - id: "TOKEN_ECONOMY"

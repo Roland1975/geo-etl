@@ -1,5 +1,5 @@
 # Dockerfile
-# VERSION ID: DKF31
+# VERSION ID: DKF32
 # Unified Conda environment for Geospatial ETL and QGIS (GeoParquet & H3)
 
 # Why: To provide a lightweight, community-driven base image with Conda pre-installed.
@@ -14,9 +14,9 @@ ENV PYTHONDONTWRITEBYTECODE=1
 # Expected Result: Real-time logging of Python scripts in the Docker/VS Code console.
 ENV PYTHONUNBUFFERED=1
 
-# 1. System dependencies and Graphics Drivers (Mesa/GLX)
-# Why: To install fundamental C/C++ compilers and OpenGL/X11 graphics drivers required for hardware acceleration.
-# Expected Result: QGIS GUI can render properly with hardware acceleration, and standard build tools are available.
+# 1. System dependencies and Graphics Drivers (Mesa/GLX) + Docker CLI (DooD)
+# Why: To install fundamental C/C++ compilers, OpenGL/X11 graphics drivers, and Docker tools for host-control.
+# Expected Result: QGIS GUI can render properly, standard build tools are available, and devcontainer can spawn sibling containers.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     gcc \
@@ -27,6 +27,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libglx-mesa0 \
     libgl1-mesa-dri \
     libx11-xcb1 \
+    docker.io \
+    docker-compose-v2 \
     && rm -rf /var/lib/apt/lists/*
 
 # 2. DuckDB CLI Installation

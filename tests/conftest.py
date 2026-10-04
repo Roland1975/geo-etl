@@ -1,5 +1,5 @@
 # tests/conftest.py
-# VERSION ID: 03
+# VERSION ID: 04
 import os
 # [OPTIMIZATION] Disable PROJ network requests to prevent 20-second CDN timeouts during ST_Transform
 os.environ["PROJ_NETWORK"] = "OFF"
@@ -45,6 +45,7 @@ def get_mock_config() -> StrictConfig:
     conf["engine.max_memory"] = "4GB"
     conf["global.toi_name"] = "test_toi"
     conf["global.filter_script_path"] = "core/filters.py"  # Injection de la clé manquante pour la Time Capsule
+    conf["global.transit_baseline_dir"] = "data/in/transit_baseline" # [v0.58] Ajout de la clé de découplage
     conf["ui_qgis.sample_size"] = 10  
     
     # [v0.55b] Explicitly adding the missing required hull profiles for tests bypassing standard INI loading

@@ -1,3 +1,5 @@
+# README.md
+
 # Geospatial ETL & QGIS Unified Environment
 
 ## Quick Start (Essential Commands)
@@ -150,17 +152,31 @@ chmod +x tools/export_codebase.sh
 ```
 
 ## Multimodal Valhalla Graph (OSM + GTFS)
-https://data.gtfs.be
-
-## Multimodal Valhalla Graph (OSM + GTFS)
+[https://data.gtfs.be](https://data.gtfs.be)
 
 Le moteur de routage Valhalla nécessite une compilation préalable de son graphe directionnel en combinant le réseau routier physique (OSM PBF) et les horaires de transport en commun (GTFS). 
 
-### 1. Séquence de Compilation (Build Process)
-La compilation est entièrement encapsulée et automatisée via le `Makefile`. Exécutez les commandes suivantes dans l'ordre :
+### 1. Découplage Architectural (Transit Baseline)
+Depuis la v0.58, le cycle de vie de l'infrastructure de routage est strictement séparé de l'ETL dynamique. 
+Les données GTFS doivent être décompressées, purgées et corrigées une seule fois pour générer une **Transit Baseline** statique (`data/in/transit_baseline/`). Cette baseline alimentera à la fois la compilation du graphe Valhalla et l'Étape 1 de l'ETL Overture.
+
+**Pourquoi l'élagage (Pruning) et le "Universal Time Travel Patch" ? [REG-GEN-DAT-01]**
+Valhalla (C++) est extrêmement sensible aux calendriers atypiques ou inactifs (fréquent avec la SNCB), provoquant des crashs fatals (`std::bad_array_new_length`). Le script `prep-transit` :
+1. Élague drastiquement les horaires sur une date unique (transit_reference_date) pour limiter l'explosion RAM.
+2. Filtre spatialement les arrêts (BBOX Belgique).
+3. Supprime en cascade les trajets (trips) orphelins.
+4. Écrase `calendar.txt` pour forcer tous les trajets survivants à être actifs 7j/7 sur 2025-2030, garantissant une ingestion stable.
 
 ```bash
-# 1. Vérifie la présence des fichiers bruts requis (OSM et GTFS)
+# Exécuter la génération de la Baseline (À faire à chaque mise à jour des sources GTFS)
+make prep-transit
+```
+
+### 2. Séquence de Compilation Valhalla (Build Process)
+Une fois la Baseline prête, la compilation du graphe C++ est automatisée via le Makefile :
+
+```bash
+# 1. Vérifie dynamiquement la présence des fichiers bruts requis (OSM et GTFS) via le settings.ini
 make check-valhalla
 
 # 2. Nettoie le cache existant et force l'attribution des droits (UID 59999)
@@ -173,19 +189,25 @@ make build-valhalla
 make start-valhalla
 ```
 
-### 2. Logique Métier et Sécurisation (Step Init)
-Pour garantir la stabilité du moteur C++ de Valhalla, l'étape d'initialisation (`step_init.py`) applique des altérations structurelles sur les données GTFS avant la compilation :
+### 3. DevContainer & Permissions Docker (DooD)
+Pour pouvoir exécuter les commandes d'infrastructure (comme `make build-valhalla` ou `make prep-transit`) de manière fluide directement depuis le terminal intégré de VS Code (votre DevContainer), l'environnement utilise la technologie **Docker-outside-of-Docker (DooD)** en montant le socket `/var/run/docker.sock`.
 
-*   **Pourquoi forcer une seule journée de référence ?** Les tables `stop_times.txt` brutes pèsent très lourd et l'ingestion de plusieurs mois d'horaires sature la RAM lors de la construction du graphe. Le pipeline filtre drastiquement ces horaires pour ne conserver que la date définie par `transit_reference_date` (INI), allégeant la charge mémoire tout en préservant la topologie du réseau de transport pour nos isochrones.
-*   **Pourquoi le "Universal Time Travel Patch" ?** Valhalla est extrêmement sensible aux calendriers atypiques ou inactifs (fréquent avec la SNCB), ce qui provoque un crash fatal en C++ (`std::bad_array_new_length`). Le pipeline réécrit `calendar.txt` pour forcer tous les trajets validés à être actifs 7j/7 sur la période 2025-2030, assurant une ingestion sans faille. L'intégrité référentielle est maintenue en supprimant en cascade tout trajet possédant moins de 2 arrêts valides après filtrage spatial.
+Pour éviter les erreurs de type `permission denied`, vous devez autoriser manuellement la communication vers le moteur Docker de votre système :
+1. Ouvrez un terminal standard sur votre **PC hôte** (en dehors de VS Code).
+2. Exécutez la commande suivante :
+   ```bash
+   sudo chmod 666 /var/run/docker.sock
+   ```
+*(Note : Cette permission est réinitialisée par Linux à chaque redémarrage de l'ordinateur. Vous devrez donc retaper cette commande après chaque reboot si vous souhaitez piloter Valhalla depuis le DevContainer).*
 
-### 3. Dépannage Courant (Troubleshooting)
+### 4. Dépannage Courant (Troubleshooting)
 
 | Symptôme / Erreur | Cause Probable | Solution |
 | :--- | :--- | :--- |
-| `std::bad_array_new_length` lors de l'ingestion Transit | Calendrier GTFS corrompu ou vide. | Assurez-vous que l'étape ETL `step_init` a bien été exécutée pour générer le patch universel `calendar.txt`. |
+| `permission denied at unix:///var/run/docker.sock` | L'utilisateur du DevContainer n'a pas les droits pour piloter le Docker de l'hôte (DooD). | Sur le **PC hôte**, exécutez `sudo chmod 666 /var/run/docker.sock`. |
+| `std::bad_array_new_length` lors de l'ingestion Transit | Calendrier GTFS corrompu ou vide. | Assurez-vous d'avoir exécuté `make prep-transit` pour générer le patch universel `calendar.txt` avant la compilation. |
 | `timezones.sqlite: No such file or directory` | Conflit de droits d'accès Docker OverlayFS ou dossier manquant. | Lancez `make clean-valhalla` pour recréer le sous-dossier `timezone_data` avec le propriétaire Valhalla natif (UID 59999). |
-| Le conteneur est tué (OOM Killed) durant `build-transit` | La RAM allouée est saturée par des horaires `stop_times` trop volumineux. | Vérifiez que le filtrage par `transit_reference_date` est bien actif pour élaguer le GTFS à une seule journée. |
+| Le conteneur est tué (OOM Killed) durant `build-transit` | La RAM allouée est saturée par des horaires `stop_times` trop volumineux. | Vérifiez que `transit_reference_date` est bien configurée pour élaguer le GTFS à une seule journée. |
 | Erreur réseau Valhalla lors du Step 4 | Le service HTTP Valhalla n'a pas terminé de charger les tuiles en RAM. | Patientez quelques secondes après `make start-valhalla` avant de lancer la pipeline Python, ou vérifiez les logs via `docker compose logs -f valhalla`. |
 
 ## H3 Viewer

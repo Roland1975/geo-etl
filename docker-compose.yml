@@ -1,5 +1,5 @@
 # docker-compose.yml
-# VERSION ID: 02
+# VERSION ID: 03
 services:
   geo-etl:
     build:
@@ -13,9 +13,13 @@ services:
     volumes:
       - ./:/app
       - ./data:/app/data
+      # [ASTUCE DooD] Permet au conteneur de piloter le moteur Docker de l'hôte
+      - /var/run/docker.sock:/var/run/docker.sock
     environment:
       - PYTHONUNBUFFERED=1
       - PYTHONPATH=/app
+      # [ASTUCE DooD] Transmet le chemin absolu de l'hôte pour la résolution des volumes Valhalla
+      - HOST_PWD=${PWD}
     # Keeps the container alive in the background for interactive execution
     command: tail -f /dev/null
     depends_on:

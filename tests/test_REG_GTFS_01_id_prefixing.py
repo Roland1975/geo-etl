@@ -1,10 +1,10 @@
 # tests/test_REG_GTFS_01_id_prefixing.py
-# VERSION ID: 03
+# VERSION ID: 05
 import duckdb
 import pytest
 import ast
 from pathlib import Path
-from steps.step_init import _extract_gtfs_parquets
+from tools.build_transit_baseline import _extract_gtfs_parquets
 from tests.conftest import get_mock_config
 from config.settings import StrictConfig
 
@@ -45,16 +45,18 @@ def test_REG_GTFS_01_strict_id_prefixing_and_collision_prevention(tmp_path: Path
     # 2. Setup StrictConfig
     config = get_mock_config()
     config["engine.temp_dir"] = (tmp_path / "spill").as_posix()
-    config["step_init.gtfs_base_dir"] = base_dir.as_posix()
-    config["step_init.gtfs_folders"] = {"TEC": "tec", "SNCB": "sncb"}
+    config["global.gtfs_base_dir"] = base_dir.as_posix()
+    config["global.gtfs_folders"] = {"TEC": "tec", "SNCB": "sncb"}
     
     out_dir = tmp_path / "out"
     out_dir.mkdir()
     
-    # 3. Execute Step Init GTFS Extraction
-    _extract_gtfs_parquets(config, out_dir, "test_toi", 0.0, 0.0, 100.0, 100.0)
+    # 3. Execute Step Init GTFS Extraction (now Baseline Extraction)
+    # The signature no longer requires TOI parameters
+    _extract_gtfs_parquets(config, out_dir)
     
-    stops_file = out_dir / "transit_stop_test_toi.parquet"
+    # The output is now generic 'baseline'
+    stops_file = out_dir / "transit_stop_baseline.parquet"
     assert stops_file.exists(), "Transit stops parquet was not generated."
     
     conn = duckdb.connect(':memory:')

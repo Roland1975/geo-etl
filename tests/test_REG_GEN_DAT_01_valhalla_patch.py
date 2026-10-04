@@ -1,11 +1,11 @@
 # tests/test_REG_GEN_DAT_01_valhalla_patch.py
-# VERSION ID: 04
+# VERSION ID: 05
 import duckdb
 import pytest
 from pathlib import Path
 from datetime import datetime
 
-from steps.step_init import _prune_and_patch_gtfs
+from tools.build_transit_baseline import _prune_and_patch_gtfs
 from tests.utils_mock import ContractMockBuilder
 
 def test_REG_GEN_DAT_01_universal_calendar_patch_and_pruning(tmp_path: Path, memory_db: duckdb.DuckDBPyConnection) -> None:

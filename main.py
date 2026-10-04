@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: MAN05
+# VERSION ID: MAN06
 
 import os
 import sys
@@ -24,7 +24,6 @@ except ImportError:
 from config.settings import CONFIG, OVERTURE_SCHEMAS
 from core.engine import clean_temp_spill
 from core.parquet_contracts import ParquetContractValidator
-from steps.step_init import run_step_init
 from steps.step_0 import run_step_0
 from steps.step_1 import run_step_1
 from steps.step_2 import run_step_2
@@ -235,18 +234,13 @@ def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: 
     main_logger.info("   ⚙️ Active Schemas & Parameters:")
     schemas_found = False
     
-    if step_id not in ["step_init", "step_4", "step_5", "step_99"]:
+    if step_id not in ["step_4", "step_5", "step_99"]:
         target_schema_step = schema_source_step if schema_source_step else step_id
         for schema in OVERTURE_SCHEMAS:
             if f"{target_schema_step}.{schema}" in config and bool(config[f"{target_schema_step}.{schema}"]):
                 main_logger.info(f"       -> {schema.ljust(30)} {COLOR_GREEN}✔ True{COLOR_RESET}")
                 schemas_found = True
                 
-    elif step_id == "step_init":
-        main_logger.info(f"       -> GTFS Base: {COLOR_CYAN}{config['step_init.gtfs_base_dir']}{COLOR_RESET}")
-        main_logger.info(f"       -> Operators: {COLOR_CYAN}{list(config['step_init.gtfs_folders'].keys())}{COLOR_RESET}")
-        schemas_found = True
-        
     if step_id == "step_4" or step_id == "step_5":
         profiles = config["step_4.routing_profiles"]
         main_logger.info(f"       -> Routing Profiles: {COLOR_CYAN}{len(profiles)} active{COLOR_RESET}")
@@ -281,11 +275,6 @@ def main() -> None:
     
     try:
         # [GLOBAL-ARC-25] Strict Config Enforcement: Direct access (raises KeyError if missing)
-        # STEP INIT
-        if bool(CONFIG["step_init.enabled"]):
-            log_step_context("step_init", "🚀 --- [ STEP INIT: VALHALLA & GTFS PREPARATION ] --- 🚀", CONFIG, run_dir)
-            run_step_init(CONFIG, run_dir)
-            
         # STEP 0
         if bool(CONFIG["step_0.enabled"]):
             log_step_context("step_0", "⚙    --- [ STEP 0: RAW NETWORK DOWNLOAD (WGS84) ] --- ⚙️", CONFIG, run_dir)

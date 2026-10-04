@@ -1,5 +1,5 @@
-# docs/v0.57/yaml/specs/03_reg.yaml
-# VERSION ID: 07
+# docs/v0.58/yaml/specs/03_reg.yaml
+# VERSION ID: 08
 document:
   title: "Business & Geoprocessing Rules (REG-X)"
   description: "Règles métier, filtrages sémantiques, déduplications topologiques et contrats spatiaux définissant la transformation de la donnée."
@@ -15,27 +15,26 @@ specifications:
 
   - id: "REG-GTFS-01"
     perimeters:
-      - "STEP INIT"
-      - "STEP 0"
+      - "TRANSIT BASELINE"
     title: "Strict Multi-GTFS ID Prefixing (Anti-Collision)"
     description: "Prévient formellement les collisions de clés primaires entre différents opérateurs de transit (ex: un arrêt '123' du TEC écrasant un arrêt '123' de la SNCB). Le système force systématiquement le préfixage de l'identifiant natif par le nom de l'opérateur défini dans la configuration (ex: 'TEC_123')."
-    implementation: "SELECT 'operator_' || stop_id AS id"
+    implementation: "tools/build_transit_baseline.py"
     test_binding: "test_REG_GTFS_01_id_prefixing.py"
 
   - id: "REG-GEN-DAT-01"
     perimeters:
-      - "STEP INIT"
+      - "TRANSIT BASELINE"
       - "STEP 4"
-    title: "Valhalla Anti-Crash: Single Date Enforcement, Spatial Pruning & Universal Time Travel Patch"
-    description: "Règle stricte de préparation GTFS pour prévenir les crashs C++ (std::bad_array_new_length) du moteur Valhalla. 1) Élague drastiquement les données sur une date unique (transit_reference_date) pour économiser la RAM. 2) Applique un filtrage spatial strict via un polygone (BBOX Belgique) pour exclure les arrêts internationaux. 3) Supprime en cascade les trajets (trips) orphelins possédant moins de 2 arrêts valides afin de garantir l'intégrité référentielle absolue. 4) Écrase calendar.txt via un 'Universal Time Travel Patch' forçant une matrice de jours pleine (Lundi-Dimanche à 1) et des dates étendues (2025-2030), tout en vidant calendar_dates.txt, garantissant un build de graphe sans erreurs de dépendances temporelles."
-    implementation: "step_init.py::_prune_and_patch_gtfs()"
+    title: "Valhalla Anti-Crash & Transit Baseline: Single Date Enforcement, Spatial Pruning & Universal Time Travel Patch"
+    description: "Règle stricte de préparation GTFS exécutée via `make prep-transit` pour prévenir les crashs C++ (std::bad_array_new_length) du moteur Valhalla et découpler l'infrastructure du pipeline dynamique. 1) Élague drastiquement les données sur une date unique (transit_reference_date) pour économiser la RAM. 2) Applique un filtrage spatial strict via un polygone (BBOX Belgique) pour exclure les arrêts internationaux. 3) Supprime en cascade les trajets (trips) orphelins possédant moins de 2 arrêts valides. 4) Écrase calendar.txt via un 'Universal Time Travel Patch' forçant une matrice de jours pleine (Lundi-Dimanche à 1) et des dates étendues (2025-2030), tout en vidant calendar_dates.txt, garantissant un build de graphe sans erreurs de dépendances temporelles. Les parquets extraits sont stockés dans le sanctuaire statique transit_baseline."
+    implementation: "tools/build_transit_baseline.py::_prune_and_patch_gtfs()"
     test_binding: "test_REG_GEN_DAT_01_valhalla_patch.py"
 
   - id: "REG-GEN-SRC-01"
     perimeters:
       - "GLOBAL"
     title: "Data Routing Strategy"
-    description: "Alimente l'architecture modulaire en basculant dynamiquement l'origine des données (Parquets issus de l'exécution courante ou dossiers stables de secours)."
+    description: "Alimente l'architecture modulaire en basculant dynamiquement l'origine des données (Parquets issus de l'exécution courante, dossiers stables de secours, ou sanctuaire transit_baseline)."
     implementation: "load_step_X_current_run"
     test_binding: "N/A"
 
@@ -132,7 +131,7 @@ specifications:
 
   - id: "REG-VAL-01"
     perimeters:
-      - "STEP INIT"
+      - "TRANSIT BASELINE"
       - "STEP 4"
       - "MAKEFILE"
     title: "Valhalla Dockerized Graph Build & Decoupling"

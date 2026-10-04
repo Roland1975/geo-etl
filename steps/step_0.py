@@ -1,5 +1,5 @@
 # steps/step_0.py
-# VERSION ID: 05
+# VERSION ID: 06
 import sys
 import subprocess
 import logging
