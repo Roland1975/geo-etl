@@ -1,5 +1,5 @@
 -- core/sql/step4_macro.sql
--- VERSION ID: 01
+-- VERSION ID: 02
 WITH valhalla_api AS (
     SELECT origin_h3, valhalla_isochrone_geojson_udf(lon, lat, '{costing}', {contour}, '{opts_str}') AS geojson_str
     FROM tmp_valhalla_inputs_{output_table_name}
@@ -25,12 +25,14 @@ hulls AS (
 final_hulls AS (
     SELECT 
         origin_h3, costing, contour, geom_valhalla, h3_cells_array,
-        ST_Multi({hull_expr}) AS geom_h3_hull
+        ST_Multi({hull_expr}) AS geom_h3_hull,
+        ((ST_Area(geom_valhalla) / 1000000.0) / contour) < {island_threshold} AS is_island
     FROM hulls
 )
 SELECT 
     origin_h3, costing, contour,
     unnest(h3_cells_array) AS h3_cell_res9,
     geom_valhalla,
-    geom_h3_hull
+    geom_h3_hull,
+    is_island
 FROM final_hulls;

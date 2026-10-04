@@ -1,5 +1,5 @@
 # tests/test_TOOL_AUDIT_05_spatial.py
-# VERSION ID: 02
+# VERSION ID: 03
 import duckdb
 import pytest
 from pathlib import Path
@@ -50,7 +50,8 @@ def test_TOOL_AUDIT_05_and_GLOBAL_ARC_28_spatial_analytics(memory_db: duckdb.Duc
         "contour": "5",
         "h3_cell_res9": "622053393961615359::BIGINT",
         "geom_valhalla": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')",
-        "geom_h3_hull": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')"
+        "geom_h3_hull": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')",
+        "is_island": "FALSE"
     }]
     ContractMockBuilder.create_table(memory_db, "mock_iso", contract_iso, rows_iso)
     memory_db.execute(f"COPY mock_iso TO '{iso_file.as_posix()}' (FORMAT PARQUET)")

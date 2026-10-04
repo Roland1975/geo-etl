@@ -1,5 +1,5 @@
-# docs/v0.56/yaml/pipeline/05_step_4.yaml
-# VERSION ID: 03
+# docs/v0.59/yaml/pipeline/05_step_4.yaml
+# VERSION ID: 04
 steps:
   - id: "step_4"
     title: "Step 4: Network-Centric Routing & Strict Dual Geometry Matrix"
@@ -25,6 +25,9 @@ steps:
       - key: "step_4.isochrone_hull_profiles"
         tag: "[REG-VAL-06]"
         description: "Dictionnaire dictant formellement l'enveloppe morphologique cible (méthode, ratio, tolérance) pour chaque doublet mode/contour. Zero permissive default toléré."
+      - key: "step_4.island_area_ratio_thresholds"
+        tag: "[REG-VAL-07]"
+        description: "Dictionnaire des seuils heuristiques (km² / min) par mode pour flagguer les anomalies de déconnexion topologique du réseau (Islands)."
     data_flow:
       read: "Transportation or transit network GeoParquets (transportation_segment, transit_route) from Step 2."
       write: "isochrones_X_Ym_toi.parquet files containing the Flattened Macro/Micro Schema with Dual Geometries, written in data/runs/ISO_XXXXXX/step_4/."
@@ -44,9 +47,10 @@ steps:
           - "Reproject native Valhalla API footprint to EPSG:3812 as geom_valhalla."
           - "Reconstitute a geometric MultiPolygon (geom_cells_3812) accurately representing the physical footprint of the active H3 cells."
       - id: "3"
-        name: "Anti-Unnest Hull Generation [GLOBAL-ARC-33]"
+        name: "Anti-Unnest Hull Generation & Island Detection [GLOBAL-ARC-33]"
         details:
           - "Calculate mathematical isochrone 'Vernis' (geom_h3_hull) via UDFs evaluating strictly against geom_cells_3812."
+          - "Compute heuristic is_island flag evaluating the area-to-contour ratio strictly against mode-specific thresholds to annotate disconnected topological networks [REG-VAL-07]."
           - "Compute Heavy UDF morphology strictly once per origin (CTE hulls) before initiating the final matrix UNNEST() operation."
       - id: "4"
         name: "Data Contract (Coverage Schema)"
@@ -61,5 +65,6 @@ steps:
       du modèle discret, le pipeline fusionne ces cellules capturées en un seul bloc `geom_cells_3812` sur lequel est ensuite 
       calculé l'enveloppe paramétrique (Convex ou Concave) : `geom_h3_hull` [REG-VAL-06]. L'application stricte de 
       l'ordre d'évaluation [GLOBAL-ARC-33] oblige à exécuter ce calcul morphologique massif avant tout aplatissement (UNNEST), 
-      anéantissant l'explosion temporelle. Le livrable dual offre ainsi l'isoligne source `geom_valhalla` 
-      et le vernis mathématique finalement unnesté `geom_h3_hull`.
+      anéantissant l'explosion temporelle. Une détection heuristique des "Islands" (déconnexions topologiques) est opérée post-routage en comparant 
+      le ratio de surface par minute aux seuils configurés, annotant les anomalies via un flag `is_island` [REG-VAL-07]. 
+      Le livrable dual offre ainsi l'isoligne source `geom_valhalla` et le vernis mathématique finalement unnesté `geom_h3_hull`.

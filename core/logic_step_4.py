@@ -1,6 +1,7 @@
 # core/logic_step_4.py
-# VERSION ID: 09
+# VERSION ID: 10
 import json
+import ast
 import duckdb
 import logging
 import psutil
@@ -165,6 +166,8 @@ class Step4ValhallaProcessor:
                     empty_cols.append(f"[]::{col_type_expected} AS {col_name}")
                 elif col_type_expected == 'INTEGER':
                     empty_cols.append(f"NULL::INTEGER AS {col_name}")
+                elif col_type_expected == 'BOOLEAN':
+                    empty_cols.append(f"NULL::BOOLEAN AS {col_name}")
                 else:
                     empty_cols.append(f"NULL::{col_type_expected} AS {col_name}")
             
@@ -246,6 +249,27 @@ class Step4ValhallaProcessor:
         # [REG-VAL-06] Expression SQL dynamique de l'enveloppe calculée sur geom_cells_3812
         hull_expr = get_hull_sql_expression(self.config, costing, contour, geom_cells_col="geom_cells_3812")
 
+        # [REG-VAL-07] Topological Island Detection Threshold extraction
+        island_key = "step_4.island_area_ratio_thresholds"
+        if island_key not in self.config:
+            raise KeyError(f"[GLOBAL-ARC-25] Missing required configuration key '{island_key}'.")
+            
+        thresholds_raw = self.config[island_key]
+        if isinstance(thresholds_raw, str):
+            try:
+                island_thresholds = json.loads(thresholds_raw)
+            except Exception:
+                island_thresholds = ast.literal_eval(thresholds_raw)
+        elif isinstance(thresholds_raw, dict):
+            island_thresholds = thresholds_raw
+        else:
+            raise TypeError(f"[GLOBAL-ARC-25] '{island_key}' must be a dictionary.")
+            
+        if costing not in island_thresholds:
+            raise KeyError(f"[GLOBAL-ARC-25] Missing island threshold for mode '{costing}' in '{island_key}'.")
+            
+        island_threshold = float(island_thresholds[costing])
+
         # [GLOBAL-ARC-32] & [GLOBAL-ARC-33] Calculation strictly before UNNEST with accurate topological lineage
         if target_res == 9:
             sql_template = Path("core/sql/step4_macro.sql").read_text(encoding="utf-8")
@@ -257,7 +281,8 @@ class Step4ValhallaProcessor:
             contour=contour,
             opts_str=opts_str,
             output_table_name=output_table_name,
-            hull_expr=hull_expr
+            hull_expr=hull_expr,
+            island_threshold=island_threshold
         )
         
         self.conn.execute(f"CREATE TABLE {output_table_name} AS {sql_query}")

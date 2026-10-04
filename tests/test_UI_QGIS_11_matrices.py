@@ -1,5 +1,5 @@
 # tests/test_UI_QGIS_11_matrices.py
-# VERSION ID: 02
+# VERSION ID: 03
 import duckdb
 import pytest
 import xml.etree.ElementTree as ET
@@ -42,7 +42,8 @@ def test_UI_QGIS_10_11_matrices_and_fs_audit(tmp_path: Path) -> None:
             "contour": "5",
             "h3_cell_res9": "622053393961615359::BIGINT",
             "geom_valhalla": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')",
-            "geom_h3_hull": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')"
+            "geom_h3_hull": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')",
+            "is_island": "FALSE"
         }]
         ContractMockBuilder.create_table(conn, "mock_rout", contract_iso, rows_iso)
         conn.execute(f"COPY mock_rout TO '{pq_path_4.as_posix()}' (FORMAT PARQUET)")

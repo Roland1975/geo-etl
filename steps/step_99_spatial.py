@@ -1,5 +1,5 @@
 # steps/step_99_spatial.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import sys
 import logging
@@ -148,6 +148,7 @@ def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
     [TOOL-AUDIT-05] Spatial Analytics execution referencing strictly REG-H3-SCH-03 (Coverage Matrix).
     Restores true Spatial Reach (km²) calculations natively via ST_Area evaluated on geom_h3_hull (Isochrone 'Vernis').
     Aggregates first via a DISTINCT CTE to prevent artificially multiplying metrics by the flattened H3 Macro/Micro cells.
+    Includes [REG-VAL-07] Topological Island Detection tracking.
     """
     results: Dict[str, Any] = {"global_yield": {"baseline_pois": 0, "routed_pois": 0, "success_rate": 0.0}, "matrix": []}
     run_dir = base_dir / "data" / "runs" / run_name
@@ -158,9 +159,14 @@ def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
     for filepath in step4_dir.glob("isochrones_*.parquet"):
         str_path = filepath.as_posix()
         try:
+            # Dynamic introspection to prevent QA crash on legacy Parquet files missing 'is_island'
+            desc_info = conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{str_path}')").fetchall()
+            columns = [str(row[0]) for row in desc_info]
+            is_island_expr = "is_island" if "is_island" in columns else "FALSE AS is_island"
+
             rows = conn.execute(f"""
                 WITH unique_origins AS (
-                    SELECT DISTINCT origin_h3, costing, contour, geom_h3_hull
+                    SELECT DISTINCT origin_h3, costing, contour, geom_h3_hull, {is_island_expr}
                     FROM read_parquet('{str_path}')
                 )
                 SELECT 
@@ -172,7 +178,8 @@ def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
                     AVG(ST_Area(geom_h3_hull))/1000000.0 as avg_reach,
                     APPROX_QUANTILE(ST_Area(geom_h3_hull), 0.5)/1000000.0 as med_reach,
                     STDDEV(ST_Area(geom_h3_hull))/1000000.0 as std_reach,
-                    SUM(CASE WHEN ST_IsValid(geom_h3_hull) = false THEN 1 ELSE 0 END) as invalid_count
+                    SUM(CASE WHEN ST_IsValid(geom_h3_hull) = false THEN 1 ELSE 0 END) as invalid_count,
+                    SUM(CASE WHEN is_island = TRUE THEN 1 ELSE 0 END) as island_count
                 FROM unique_origins
                 GROUP BY costing, contour
                 ORDER BY costing, contour
@@ -182,7 +189,8 @@ def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
                 results["matrix"].append({
                     "costing": str(r[0]), "contour": int(r[1]), "iso_count": int(r[2]), "unique_origins": int(r[3]),
                     "min": float(r[4] or 0), "max": float(r[5] or 0), "avg": float(r[6] or 0), 
-                    "med": float(r[7] or 0.0), "std": float(r[8] or 0.0), "invalid_count": int(r[9] or 0)
+                    "med": float(r[7] or 0.0), "std": float(r[8] or 0.0), "invalid_count": int(r[9] or 0),
+                    "island_count": int(r[10] or 0)
                 })
         except duckdb.Error as e: 
             logger.error(f"Error auditing Step 4 Matrix {filepath.name}: {e}")

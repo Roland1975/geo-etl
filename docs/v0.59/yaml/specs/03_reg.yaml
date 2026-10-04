@@ -1,5 +1,5 @@
-# docs/v0.58/yaml/specs/03_reg.yaml
-# VERSION ID: 08
+# docs/v0.59/yaml/specs/03_reg.yaml
+# VERSION ID: 09
 document:
   title: "Business & Geoprocessing Rules (REG-X)"
   description: "Règles métier, filtrages sémantiques, déduplications topologiques et contrats spatiaux définissant la transformation de la donnée."
@@ -178,6 +178,14 @@ specifications:
     description: "Sélectionne dynamiquement l'enveloppe morphologique optimale (Convex vs Concave lissé) selon le doublet (mode, contour) explicitement configuré dans l'INI. Cette enveloppe doit impérativement dériver mathématiquement de l'empreinte topologique des cellules H3 capturées (geom_cells_3812), et non de l'isoligne source Valhalla. Interdit formellement toute valeur de repli (Zero-Silent-Fallback) : tout profil non déclaré lève immédiatement une KeyError."
     implementation: "core.udfs_spatial.parse_hull_profile & steps.step_4.run_step_4"
     test_binding: "tests/test_REG_VAL_06_adaptive_hull.py"
+
+  - id: "REG-VAL-07"
+    perimeters:
+      - "STEP 4"
+    title: "Topological Island Detection"
+    description: "Détection heuristique post-routage identifiant les anomalies du réseau topologique (Islands). La règle évalue le ratio (Surface générée en km² / Temps du contour en minutes) par rapport à un seuil spécifique au mode de transport. Si le ratio est strictement inférieur au seuil configuré, l'isochrone est flaggué via is_island = TRUE, sans être détruit, pour assurer l'observabilité QA du réseau routier sous-jacent."
+    implementation: "core/sql/step4_macro.sql & step4_micro.sql"
+    test_binding: "test_REG_VAL_07_islands.py"
 
   - id: "REG-METRICS-01"
     perimeters:

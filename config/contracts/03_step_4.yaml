@@ -1,5 +1,5 @@
 # config/contracts/03_step_4.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 contracts:
   - step: "Step 4: Isochrone Flattened Schema (Macro/Micro)"
     metadata:
@@ -30,3 +30,6 @@ contracts:
       - name: "geom_h3_hull"
         type: "GEOMETRY"
         description: "Strict adaptive morphological hull derived exclusively from the H3 cells spatial aggregate (geom_cells_3812) to ensure perfect topological parity [GLOBAL-ARC-32]."
+      - name: "is_island"
+        type: "BOOLEAN"
+        description: "Boolean flag triggered by heuristic ratio (km²/min) detecting disconnected Valhalla topological networks [REG-VAL-07]."

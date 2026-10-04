@@ -1,5 +1,5 @@
 # tests/test_REG_H3_SCH_02_03_contracts.py
-# VERSION ID: 02
+# VERSION ID: 03
 import pytest
 from pathlib import Path
 from core.engine import get_duckdb_connection
@@ -55,7 +55,8 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
             "contour": "15",
             "h3_cell_res9": "622053393961615359::BIGINT",
             "geom_valhalla": "ST_Multi(ST_GeomFromText('POLYGON((4.3 50.8, 4.3 50.81, 4.31 50.81, 4.3 50.8))'))",
-            "geom_h3_hull": "ST_Multi(ST_GeomFromText('POLYGON((4.3 50.8, 4.3 50.81, 4.31 50.81, 4.3 50.8))'))"
+            "geom_h3_hull": "ST_Multi(ST_GeomFromText('POLYGON((4.3 50.8, 4.3 50.81, 4.31 50.81, 4.3 50.8))'))",
+            "is_island": "FALSE"
         }]
         ContractMockBuilder.create_table(conn, "test_step4", contract_4, rows_4)
         conn.execute(f"COPY test_step4 TO '{pq_path_4.as_posix()}' (FORMAT PARQUET)")

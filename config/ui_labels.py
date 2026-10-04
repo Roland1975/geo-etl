@@ -1,5 +1,5 @@
 # config/ui_labels.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from typing import Dict
 
@@ -96,6 +96,7 @@ UI_SPATIAL: Dict[str, str] = {
     "ISO_COUNT": "Isochrones Generated",
     "REACH_STATS": "Spatial Reach Stats (km²)",
     "INVALID_GEOMS": "Invalid Geometries",
+    "ISLAND_COUNT": "Topological Islands",
     "MATRIX_TITLE": "Coverage Matrix & Spatial Reach",
     "DEBRIS_DESC": "< 1m² (Polygons) or < 0.1m (Lines)",
     "FRAG_AVG": "fragments / entity",

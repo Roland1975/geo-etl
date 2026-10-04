@@ -1,5 +1,5 @@
 # tests/test_UI_PORTAL_01_geojson.py
-# VERSION ID: 09
+# VERSION ID: 10
 import duckdb
 import pytest
 import json
@@ -29,7 +29,8 @@ def test_UI_PORTAL_01_geojson_extraction_parity(memory_db: duckdb.DuckDBPyConnec
         "contour": "5",
         "h3_cell_res9": "622053393961615359::BIGINT",
         "geom_valhalla": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')",
-        "geom_h3_hull": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')"
+        "geom_h3_hull": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')",
+        "is_island": "FALSE"
     }]
     
     ContractMockBuilder.create_table(memory_db, "mock_iso", contract, rows)

@@ -1,5 +1,5 @@
-<!-- templates/spatial_dashboard.html.j2 -->
-<!-- VERSION ID: TPL51 -->
+<!-- steps/templates/spatial_dashboard.html.j2 -->
+<!-- VERSION ID: TPL52 -->
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
@@ -157,10 +157,11 @@
                     <thead>
                         <tr>
                             <th style="width: 15%;">{{ UI.COSTING }}</th>
-                            <th style="width: 15%;">{{ UI.CONTOUR }}</th>
-                            <th style="width: 15%;">{{ UI.ISO_COUNT }}</th>
-                            <th style="width: 40%; text-align: left;">{{ UI.REACH_STATS }}</th>
+                            <th style="width: 10%;">{{ UI.CONTOUR }}</th>
+                            <th style="width: 10%;">{{ UI.ISO_COUNT }}</th>
+                            <th style="width: 35%; text-align: left;">{{ UI.REACH_STATS }}</th>
                             <th style="width: 15%;">{{ UI.INVALID_GEOMS }}</th>
+                            <th style="width: 15%;">{{ UI.ISLAND_COUNT }}</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -186,6 +187,13 @@
                                         <span style="color: #34d399;">0</span>
                                     {% else %}
                                         <span style="color: #f87171; font-weight: bold;">{{ "{:,}".format(r.invalid_count) }}</span>
+                                    {% endif %}
+                                </td>
+                                <td style="vertical-align: middle;">
+                                    {% if r.island_count == 0 %}
+                                        <span style="color: #34d399;">0</span>
+                                    {% else %}
+                                        <span style="color: #ef4444; font-weight: bold; background: rgba(239, 68, 68, 0.1); padding: 4px 8px; border-radius: 4px; border: 1px solid rgba(239, 68, 68, 0.3);">{{ "{:,}".format(r.island_count) }}</span>
                                     {% endif %}
                                 </td>
                             </tr>
