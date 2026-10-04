@@ -1,5 +1,5 @@
 # tests/conftest.py
-# VERSION ID: 05
+# VERSION ID: 06
 import os
 # [OPTIMIZATION] Disable PROJ network requests to prevent 20-second CDN timeouts during ST_Transform
 os.environ["PROJ_NETWORK"] = "OFF"
@@ -63,5 +63,14 @@ def get_mock_config() -> StrictConfig:
         "pedestrian": 0.0005, 
         "transit": 0.0005
     }
+    
+    # [v0.61] Explicitly adding QA Orchestration flags
+    conf["step_99.enabled"] = True
+    conf["step_99.run_semantic_matrix"] = True
+    conf["step_99.run_spatial_analytics"] = True
+    conf["step_99.run_exploration_queries"] = True
+    for i in range(6):
+        conf[f"step_99.load_step_{i}_current_run"] = True
+        conf[f"step_99.in_fallback_dir_step_{i}"] = f"data/in/step_{i}_stable"
     
     return conf

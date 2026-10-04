@@ -1,14 +1,15 @@
 # steps/step_99_exploration.py
-# VERSION ID: 03
+# VERSION ID: 04
 import duckdb
 import pandas as pd
 from pathlib import Path
 import logging
 from jinja2 import Environment, FileSystemLoader
+from typing import Dict
 
 logger = logging.getLogger(__name__)
 
-def run_exploration_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> None:
+def run_exploration_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection, step_dirs: Dict[str, Path]) -> None:
     """
     [TOOL-AUDIT-06] Runs targeted data exploration SQL queries dynamically
     based on the filtered Step 2 GeoParquet datasets.
@@ -16,7 +17,7 @@ def run_exploration_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyCo
     logger.info("   🚀 Running Data Exploration (SQL Results) [TOOL-AUDIT-06]...")
     
     run_dir = base_dir / "data" / "runs" / run_name
-    step2_dir = run_dir / "step_2"
+    step2_dir = step_dirs['step_2']
     audit_dir = run_dir / "step_99"
     audit_dir.mkdir(parents=True, exist_ok=True)
     
@@ -25,7 +26,7 @@ def run_exploration_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyCo
     # Query 1: POI Business Directory
     poi_html = "<p>No places data found in Step 2.</p>"
     poi_file_name = "places_place_*.parquet"
-    poi_files = list(step2_dir.glob("places_place_*.parquet"))
+    poi_files = list(step2_dir.glob("places_place_*.parquet")) if step2_dir.exists() else []
     
     if poi_files:
         poi_file_name = poi_files[0].name
@@ -47,7 +48,7 @@ def run_exploration_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyCo
     # Query 2: Network Capacity
     net_html = "<p>No transportation segment data found in Step 2.</p>"
     net_file_name = "transportation_segment_*.parquet"
-    net_files = list(step2_dir.glob("transportation_segment_*.parquet"))
+    net_files = list(step2_dir.glob("transportation_segment_*.parquet")) if step2_dir.exists() else []
     
     if net_files:
         net_file_name = net_files[0].name

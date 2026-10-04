@@ -1,5 +1,5 @@
 # tests/test_TOOL_AUDIT_05_spatial.py
-# VERSION ID: 03
+# VERSION ID: 04
 import duckdb
 import pytest
 from pathlib import Path
@@ -23,6 +23,13 @@ def test_TOOL_AUDIT_05_and_GLOBAL_ARC_28_spatial_analytics(memory_db: duckdb.Duc
     step4_dir = run_dir / "step_4"
     step3_dir.mkdir(parents=True, exist_ok=True)
     step4_dir.mkdir(parents=True, exist_ok=True)
+    
+    # Ensure fallbacks dictionary is wired
+    step_dirs = {
+        "step_3": step3_dir,
+        "step_4": step4_dir,
+        "step_5": step4_dir
+    }
     
     # ---------------------------------------------------------
     # 1. Step 3 - Feature Store Mocking (SSOT-Driven)
@@ -59,8 +66,8 @@ def test_TOOL_AUDIT_05_and_GLOBAL_ARC_28_spatial_analytics(memory_db: duckdb.Duc
     # ---------------------------------------------------------
     # 3. Execution of QA Analytics [TOOL-AUDIT-05]
     # ---------------------------------------------------------
-    res_step3 = audit_step_3(run_name, base_dir, memory_db)
-    res_step4 = audit_step_4(run_name, base_dir, memory_db)
+    res_step3 = audit_step_3(run_name, base_dir, memory_db, step_dirs)
+    res_step4 = audit_step_4(run_name, base_dir, memory_db, step_dirs)
     
     # ---------------------------------------------------------
     # 4. Assertions

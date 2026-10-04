@@ -1,0 +1,35 @@
+<!-- steps/templates/components/macros_qa_hub.j2 -->
+<!-- VERSION ID: 02 -->
+
+{% macro render_metric_badge(title, count, icon, color) %}
+<span style="display: inline-flex; align-items: center; gap: 8px; background-color: var(--pico-form-element-disabled-background-color); border: 1px solid {{ color }}60; padding: 6px 12px; border-radius: 20px; font-size: 0.85em; white-space: nowrap;">
+    <span style="font-size: 1.1em;">{{ icon }}</span>
+    <strong style="color: {{ color }}; font-size: 1.1em;">{{ "{:,}".format(count) }}</strong>
+    <span style="color: var(--pico-muted-color); text-transform: uppercase; letter-spacing: 0.5px; font-size: 0.9em;">{{ title }}</span>
+</span>
+{% endmacro %}
+
+{% macro render_poi_table(pois, table_id="poi-table") %}
+<figure style="margin: 0;">
+    <table id="{{ table_id }}" class="striped">
+        <thead style="background: var(--pico-background-color);">
+            <tr>
+                <th style="width: 25%;">Category</th>
+                <th style="width: 50%;">Name</th>
+                <th style="width: 25%;">UUID</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for poi in pois %}
+            <tr style="cursor: pointer;" onclick="flyToFeature({{ poi.lon }}, {{ poi.lat }}, '{{ poi.id }}', '{{ poi.name|replace("'", "\\'") }}', '{{ poi.category }}')">
+                <td><kbd style="background-color: var(--pico-primary-background); color: var(--pico-primary-inverse);">{{ poi.category }}</kbd></td>
+                <td><strong>{{ poi.name }}</strong></td>
+                <td style="font-family: monospace; font-size: 0.75em; color: var(--pico-muted-color);">{{ poi.id }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" style="text-align: center; color: var(--pico-muted-color);"><i>No accessible entities found within this isochrone.</i></td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</figure>
+{% endmacro %}

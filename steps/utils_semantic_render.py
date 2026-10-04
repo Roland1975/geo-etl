@@ -1,5 +1,5 @@
 # steps/utils_semantic_render.py
-# VERSION ID: 02
+# VERSION ID: 05
 import logging
 import duckdb
 from pathlib import Path
@@ -10,17 +10,17 @@ from config.ui_labels import UI_SEMANTIC as UI
 
 logger = logging.getLogger(__name__)
 
-def generate_txt_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> Path:
+def generate_txt_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Path:
     """
     Generates an ultra-light TXT representation of the Semantic Audit.
+    [REG-GEN-SRC-01] Uses dynamically resolved parquet_files instead of blindly globbing the run dir.
     """
     run_dir = base_dir / "data" / "runs" / run_name
     audit_dir = run_dir / "step_99"
     output_file = audit_dir / f"{run_name}.txt"
 
-    parquet_files = sorted(run_dir.rglob("*.parquet"))
     if not parquet_files:
-        logger.warning(f"No .parquet files found in {run_dir} for TXT audit.")
+        logger.warning("No .parquet files found in targeted directories for TXT audit.")
         return output_file
 
     logger.info(f"📄 Starting Ultra-Light TXT Audit ({len(parquet_files)} files)...")
@@ -29,8 +29,14 @@ def generate_txt_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConne
     with open(output_file, "w", encoding="utf-8") as f:
         f.write(f"=== GEO ETL AUDIT REPORT ===\nRUN: {run_name}\nFILES: {len(parquet_files)}\n\n")
         for filepath in parquet_files:
-            relative_path = filepath.relative_to(base_dir)
-            f.write("=" * 100 + "\n" + f"📁 FILE: {relative_path}\n" + "=" * 100 + "\n\n")
+            try:
+                # [GLOBAL-ARC-24] Mypy strict Path handling.
+                # Explicitly resolve to a POSIX string natively to prevent type assignment errors later.
+                relative_path_str = filepath.relative_to(base_dir).as_posix()
+            except ValueError:
+                relative_path_str = filepath.name
+                
+            f.write("=" * 100 + "\n" + f"📁 FILE: {relative_path_str}\n" + "=" * 100 + "\n\n")
 
             try:
                 f.write("--- 📊 SCHEMA & NULL STATS ---\n")

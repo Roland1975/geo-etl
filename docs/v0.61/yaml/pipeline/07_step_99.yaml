@@ -1,0 +1,58 @@
+# docs/v0.61/yaml/pipeline/07_step_99.yaml
+# VERSION ID: 04
+steps:
+  - id: "step_99"
+    title: "Step 99: Quality Assurance & Portal"
+    ini_keys:
+      - key: "step_99.enabled"
+        tag: "[REG-QA-01]"
+        description: "Bascule globale autorisant la génération post-exécution des audits et du portail QA."
+      - key: "step_99.run_semantic_matrix"
+        tag: "[TOOL-AUDIT-02]"
+        description: "Bascule activant l'analyse sémantique (comptage de nulls, distributions croisées) sur les Parquets des étapes 0, 1 et 2."
+      - key: "step_99.run_spatial_analytics"
+        tag: "[TOOL-AUDIT-05]"
+        description: "Bascule activant le calcul des rendements spatiaux (fragmentation géométrique, taux de succès du routage Valhalla)."
+      - key: "step_99.run_exploration_queries"
+        tag: "[TOOL-AUDIT-06]"
+        description: "Bascule activant l'extraction brute de listes d'annuaires métiers via SQL interactif (POIs, axes routiers)."
+      - key: "step_99.load_step_[0-5]_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Stratégie de routage dynamique. Si activé, l'audit lit les données fraîchement générées. Sinon, il route vers le dossier de secours défini par 'in_fallback_dir_step_[0-5]'."
+    data_flow:
+      read: "GeoParquets from the dynamically resolved target directory (current run or specific stable fallback directory)."
+      write: "A centralized analytical hub (static .txt and .html files including portal index.html and Hub & Spoke views) in data/runs/ISO_XXXXXX/step_99/."
+    tasks:
+      - id: "1"
+        name: "In-Memory Orchestration"
+        details:
+          - "Trigger orchestrator execution reading granular QA toggles natively from the configuration dictionary [REG-QA-01]."
+          - "Spawn a dedicated DuckDB :memory: instance decoupled from the pipeline write streams."
+          - "Dynamically resolve the Data Routing Strategy to read source files either from the active run or stable fallbacks [REG-GEN-SRC-01]."
+          - "Bypass Blind Mocks executing raw SQL against physical temporary files [GLOBAL-ARC-28]."
+      - id: "2"
+        name: "Analytical Executions"
+        details:
+          - "Semantic Matrices: Calculate JSON presence ratios and categorical distributions utilizing externalized config/ui_labels.py dictionaries [TOOL-AUDIT-02]."
+          - "Spatial Audits: Compute Feature Store capacity and Matrix over-coverage utilizing vector arrays natively [TOOL-AUDIT-05]."
+          - "Data Exploration: Execute dynamic SQL targeting places and transportation to extract business directories injected directly into exploration.html.j2 [TOOL-AUDIT-06]."
+      - id: "3"
+        name: "QA Hub & Spoke Generation [UI-PORTAL-02]"
+        details:
+          - "Extract a strict sample of 5 routing origins for the pedestrian 15m multimodal profile."
+          - "Cross-reference geom_h3_hull and geom_valhalla (Step 4), pre-computed accessibility counts (Step 5), and POI semantic identities (Step 2)."
+          - "Transform Lambert 2008 geometries into WGS84 GeoJSON strictly within DuckDB and inject dictionary contexts into component-driven Jinja2 templates."
+      - id: "4"
+        name: "Portal Assembly"
+        details:
+          - "Generate the central index.html PicoCSS dashboard routing links dynamically towards all HTML matrices, SQL snippets, generated Hub & Spoke views, and mapped QGIS Workspaces [UI-PORTAL-01]."
+    business_logic: >
+      Cette ultime étape agit comme un système de surveillance intégré, déclenché automatiquement en fin de cycle ETL [REG-QA-01]. 
+      En instanciant une base de données DuckDB en mémoire (:memory:) totalement décorrélée du flux d'écriture transactionnel de la pipeline, 
+      elle exécute une batterie d'audits statiques. 
+      La version 0.61 a décorrélé formellement la source de ces audits via la règle [REG-GEN-SRC-01] permettant d'analyser un run de test complet ou 
+      de valider des données antérieures. Nouveauté architecturale : le moteur déploie le "QA Hub & Spoke" [UI-PORTAL-02], un extracteur MVC ciblant chirurgicalement 
+      un échantillon d'origines (ex: pedestrian 15m) pour valider visuellement et sémantiquement l'accessibilité réelle. Ce module croise 
+      les identifiants POI agrégés du Feature Store avec les dictionnaires sémantiques "misc" nettoyés de l'Étape 2, convertissant 
+      simultanément les enveloppes isochrones (Étape 4) en GeoJSON natif. Le tout est injecté dans des templates Jinja2 modulaires (MapLibre GL JS).
+      Enfin, l'ensemble de ces rapports analytiques, combinés aux Workspaces QGIS, est agrégé dans un Hub HTML piloté par PicoCSS, fournissant au data engineer un portail unifié.

@@ -1,5 +1,5 @@
 # steps/step_99_portal.py
-# VERSION ID: 16
+# VERSION ID: 17
 import os
 import datetime
 import json
@@ -66,7 +66,7 @@ def _extract_sample_geojson(
     """
     active_config = config if config is not None else CONFIG
 
-    parquet_files = list(step4_dir.glob("isochrones_*.parquet"))
+    parquet_files = list(step4_dir.glob("isochrones_*.parquet")) if step4_dir.exists() else []
     if not parquet_files:
         return "null"
 
@@ -164,14 +164,14 @@ def _extract_sample_geojson(
     finally:
         conn.close()
 
-def generate_qa_portal(config: Dict[str, Any], run_name: str, base_dir: Path) -> None:
+def generate_qa_portal(config: Dict[str, Any], run_name: str, base_dir: Path, step_dirs: Dict[str, Path]) -> None:
     """
     [UI-PORTAL-01] Generates the static Jinja2 portal for the QA step.
     Scans the local step_99 directory of the run to aggregate dashboards.
     """
     run_dir = base_dir / "data" / "runs" / run_name
     step99_dir = run_dir / "step_99"
-    step4_dir = run_dir / "step_4"
+    step4_dir = step_dirs['step_4']
     step4_workspaces_dir = step4_dir / "workspaces"
     
     step99_dir.mkdir(parents=True, exist_ok=True)
@@ -179,6 +179,7 @@ def generate_qa_portal(config: Dict[str, Any], run_name: str, base_dir: Path) ->
     semantic_reports: List[Dict[str, str]] = []
     spatial_reports: List[Dict[str, str]] = []
     system_logs: List[Dict[str, str]] = []
+    hub_spokes: List[Dict[str, str]] = []
     
     for filepath in step99_dir.iterdir():
         if not filepath.is_file():
@@ -188,7 +189,13 @@ def generate_qa_portal(config: Dict[str, Any], run_name: str, base_dir: Path) ->
         rel_path = fname 
         
         if fname.endswith(".html"):
-            if "semantic_audit_" in fname:
+            if "qa_hub_index" in fname:
+                # Bypass putting the hub index in the generic list
+                pass
+            elif "qa_spoke_" in fname:
+                # Bypass putting spokes in the generic list
+                pass
+            elif "semantic_audit_" in fname:
                 title = "Semantic Matrix"
                 if "step_0" in fname: title = "Step 0 (WGS84) Semantic Matrix"
                 elif "step_1" in fname: title = "Step 1 (H3) Semantic Matrix"
@@ -231,7 +238,8 @@ def generate_qa_portal(config: Dict[str, Any], run_name: str, base_dir: Path) ->
         "qgis_workspaces": {"count": qgis_count},
         "system_logs": system_logs,
         "sample_geojson": sample_geojson,
-        "sample_size": sample_size_per_mode
+        "sample_size": sample_size_per_mode,
+        "hub_available": (step99_dir / "qa_hub_index.html").exists()
     }
     
     templates_dir = base_dir / "steps" / "templates"

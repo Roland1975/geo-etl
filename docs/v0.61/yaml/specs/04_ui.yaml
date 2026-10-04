@@ -1,5 +1,5 @@
-# docs/v0.56/yaml/specs/04_ui.yaml
-# VERSION ID: 06
+# docs/v0.61/yaml/specs/04_ui.yaml
+# VERSION ID: 08
 document:
   title: "User Interface & Visualization Rules (UI-X)"
   description: "Règles dictant la génération des Workspaces QGIS, les optimisations de rendu graphique et l'assemblage du portail HTML."
@@ -96,6 +96,14 @@ specifications:
     perimeters:
       - "QA 99"
     title: "QA Hub Portal & Geometry Laboratory"
-    description: "Portail HTML agrégateur (PicoCSS et Jinja2) offrant un point d'accès unifié. Intègre MapLibre GL JS et Turf.js pour le web-mapping interactif (Laboratory Multi-Geometry : Trace Valhalla, Convex Hull, Concave Équilibré 0.15, Concave Serré 0.05, Concave Serré Lissé 25m et cellules H3) échantillonné par mode avec filtrage dynamique et comparateur chiffré de surfaces."
+    description: "Portail HTML agrégateur (PicoCSS et Jinja2) offrant un point d'accès unifié. Intègre MapLibre GL JS et Turf.js pour le web-mapping interactif (Laboratory Multi-Geometry) échantillonné par mode avec filtrage dynamique et comparateur chiffré de surfaces."
     implementation: "Jinja2 + MapLibre GL JS + Shapely Concave/Simplify Synthesis"
     test_binding: "test_UI_PORTAL_01_geojson.py"
+
+  - id: "UI-PORTAL-02"
+    perimeters:
+      - "QA 99"
+    title: "QA Hub & Spoke Accessibility Benchmarking"
+    description: "Interface statique modulaire validant les Use Cases d'accessibilité. Croise les origines H3 de l'Étape 5 (métriques), l'Étape 4 (GeoJSON Dual Geometry) et l'Étape 2 (Noms/Catégories POI). Pour garantir la stabilité MVP, la logique impose de cibler strictement le profil 'pedestrian' 15m avec une limite stricte de 5 origines maximum (Code en dur justifié par ce contrat)."
+    implementation: "QAHubExtractor + Jinja2 (Hub & Spoke Pattern)"
+    test_binding: "test_UI_PORTAL_02_qa_hub.py"

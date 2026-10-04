@@ -1,5 +1,5 @@
 # steps/step_99_semantic.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import re
 import ast
@@ -101,17 +101,17 @@ def get_ini_filters(run_dir: Path) -> Dict[str, List[str]]:
                     pass
     return filters
 
-def audit_parquet_files(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection, toi_h3_totals: Dict[int, int]) -> Dict[str, Any]:
+def audit_parquet_files(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection, toi_h3_totals: Dict[int, int], step_dirs: Dict[str, Path]) -> Dict[str, Any]:
     """
     Core orchestrator method querying every generated GeoParquet to build the QA mapping matrix.
+    Utilizes dynamically resolved fallback directories to support modular execution.
     """
-    run_dir = base_dir / "data" / "runs" / run_name
     results: Dict[str, Any] = {}
     file_pattern = re.compile(r'([a-z]+)_([a-z_]+?)_[a-zA-Z0-9_]+.*')
 
     parquet_files = []
     for step in ['step_0', 'step_1', 'step_2']:
-        step_dir = run_dir / step
+        step_dir = step_dirs[step]
         if step_dir.exists():
             for f in step_dir.iterdir():
                 if f.is_file() and not f.name.startswith('.') and 'isochrones' not in f.name and 'clipped' not in f.name:
@@ -240,7 +240,7 @@ def audit_parquet_files(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConn
         
     return results
 
-def run_semantic_matrix_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> None:
+def run_semantic_matrix_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection, step_dirs: Dict[str, Path]) -> None:
     """
     Primary execution endpoint for the Semantic Audit phase [TOOL-AUDIT-02].
     """
@@ -252,12 +252,17 @@ def run_semantic_matrix_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDB
     toi_h3_totals = get_toi_h3_totals(run_dir)
     ini_filters = get_ini_filters(run_dir)
     
-    # 1. Output purely text-based fast fallback audit
-    txt_path = generate_txt_audit(run_name, base_dir, conn)
+    # 1. Output purely text-based fast fallback audit mapping to dynamically routed directories
+    parquet_files = []
+    for step in ['step_0', 'step_1', 'step_2']:
+        if step_dirs[step].exists():
+            parquet_files.extend(sorted(step_dirs[step].glob("*.parquet")))
+            
+    txt_path = generate_txt_audit(run_name, base_dir, conn, parquet_files)
     logger.info(f"✅ TXT Audit successfully generated at: {txt_path}")
     
     # 2. Extract Data 
-    schemas_data = audit_parquet_files(run_name, base_dir, conn, toi_h3_totals)
+    schemas_data = audit_parquet_files(run_name, base_dir, conn, toi_h3_totals, step_dirs)
     
     if not schemas_data: 
         logger.warning("⚠️ Warning: No valid Step 0/1/2 schemas extracted for the HTML Matrix.")

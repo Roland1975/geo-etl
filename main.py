@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: MAN06
+# VERSION ID: MAN07
 
 import os
 import sys
@@ -230,6 +230,16 @@ def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: 
         c4 = COLOR_GREEN if use_s4 else COLOR_YELLOW
         main_logger.info(f"   🔗 Routing Strategy (Feature Store): {c3}{'CURRENT RUN' if use_s3 else 'FALLBACK DIR'}{COLOR_RESET} -> {COLOR_CYAN}{p3}{COLOR_RESET}")
         main_logger.info(f"   🔗 Routing Strategy (Coverage Matrix): {c4}{'CURRENT RUN' if use_s4 else 'FALLBACK DIR'}{COLOR_RESET} -> {COLOR_CYAN}{p4}{COLOR_RESET}")
+        
+    elif step_id == "step_99":
+        # Log Fallback Directory Mappings natively for Step 99
+        base_dir = run_dir.parents[2]
+        for i in range(6):
+            use_current = bool(config[f"step_99.load_step_{i}_current_run"])
+            p_val = (run_dir / f"step_{i}").as_posix() if use_current else str(config[f"step_99.in_fallback_dir_step_{i}"])
+            c_color = COLOR_GREEN if use_current else COLOR_YELLOW
+            route_str = "CURRENT RUN" if use_current else "FALLBACK DIR"
+            main_logger.info(f"   🔗 Routing Strategy (Step {i}): {c_color}{route_str}{COLOR_RESET} -> {COLOR_CYAN}{p_val}{COLOR_RESET}")
     
     main_logger.info("   ⚙️ Active Schemas & Parameters:")
     schemas_found = False

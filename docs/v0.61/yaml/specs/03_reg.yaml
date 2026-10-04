@@ -1,5 +1,5 @@
-# docs/v0.59/yaml/specs/03_reg.yaml
-# VERSION ID: 09
+# docs/v0.61/yaml/specs/03_reg.yaml
+# VERSION ID: 10
 document:
   title: "Business & Geoprocessing Rules (REG-X)"
   description: "Règles métier, filtrages sémantiques, déduplications topologiques et contrats spatiaux définissant la transformation de la donnée."
@@ -33,8 +33,9 @@ specifications:
   - id: "REG-GEN-SRC-01"
     perimeters:
       - "GLOBAL"
+      - "QA 99"
     title: "Data Routing Strategy"
-    description: "Alimente l'architecture modulaire en basculant dynamiquement l'origine des données (Parquets issus de l'exécution courante, dossiers stables de secours, ou sanctuaire transit_baseline)."
+    description: "Alimente l'architecture modulaire en basculant dynamiquement l'origine des données (Parquets issus de l'exécution courante, dossiers stables de secours, ou sanctuaire transit_baseline). Appliqué au laboratoire QA (Step 99), il permet de déconnecter l'audit du run actif pour valider des données antérieures."
     implementation: "load_step_X_current_run"
     test_binding: "N/A"
 

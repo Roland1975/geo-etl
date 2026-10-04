@@ -1,5 +1,5 @@
 # steps/step_99_spatial.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import sys
 import logging
@@ -15,14 +15,14 @@ logger = logging.getLogger(__name__)
 pd.set_option('display.max_columns', None)
 pd.set_option('display.width', 2000)
 
-def generate_txt_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> Path:
+def generate_txt_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection, step_dirs: Dict[str, Path]) -> Path:
     run_dir = base_dir / "data" / "runs" / run_name
     audit_dir = run_dir / "step_99"
     output_file = audit_dir / f"{run_name}_spatial.txt"
 
-    step3_files = sorted(run_dir.rglob("step_3/feature_store_*.parquet"))
-    step4_files = sorted(run_dir.rglob("step_4/isochrones_*.parquet"))
-    step5_files = sorted(run_dir.rglob("step_5/metrics_*.parquet"))
+    step3_files = sorted(step_dirs["step_3"].glob("feature_store_*.parquet")) if step_dirs["step_3"].exists() else []
+    step4_files = sorted(step_dirs["step_4"].glob("isochrones_*.parquet")) if step_dirs["step_4"].exists() else []
+    step5_files = sorted(step_dirs["step_5"].glob("metrics_*.parquet")) if step_dirs["step_5"].exists() else []
     
     with open(output_file, "w", encoding="utf-8") as f:
         f.write(f"=== GEO ETL SPATIAL ANALYTICS REPORT ===\n")
@@ -42,13 +42,13 @@ def generate_txt_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConne
 
     return output_file
 
-def audit_step_3(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> Dict[str, Any]:
+def audit_step_3(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection, step_dirs: Dict[str, Path]) -> Dict[str, Any]:
     """
     [TOOL-AUDIT-05] Spatial Analytics execution referencing strictly REG-H3-SCH-02 (Node Schema).
     Computes Anti-Explosion deduplication metrics natively on vectorized arrays.
     """
     results: Dict[str, Any] = {}
-    step3_dir = base_dir / "data" / "runs" / run_name / "step_3"
+    step3_dir = step_dirs["step_3"]
     
     if not step3_dir.exists(): return results
 
@@ -143,7 +143,7 @@ def audit_step_3(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
             
     return results
 
-def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> Dict[str, Any]:
+def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection, step_dirs: Dict[str, Path]) -> Dict[str, Any]:
     """
     [TOOL-AUDIT-05] Spatial Analytics execution referencing strictly REG-H3-SCH-03 (Coverage Matrix).
     Restores true Spatial Reach (km²) calculations natively via ST_Area evaluated on geom_h3_hull (Isochrone 'Vernis').
@@ -151,8 +151,7 @@ def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
     Includes [REG-VAL-07] Topological Island Detection tracking.
     """
     results: Dict[str, Any] = {"global_yield": {"baseline_pois": 0, "routed_pois": 0, "success_rate": 0.0}, "matrix": []}
-    run_dir = base_dir / "data" / "runs" / run_name
-    step4_dir = run_dir / "step_4"
+    step4_dir = step_dirs["step_4"]
     
     if not step4_dir.exists(): return results
 
@@ -198,13 +197,13 @@ def audit_step_4(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection)
 
     return results
 
-def audit_step_5(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> Dict[str, Any]:
+def audit_step_5(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection, step_dirs: Dict[str, Path]) -> Dict[str, Any]:
     """
     [TOOL-AUDIT-05] Spatial Analytics for Accessibility Metrics [REG-METRICS-01].
     Evaluates Multimodal routing yields (Places + Transit).
     """
     results: Dict[str, Any] = {"metrics": []}
-    step5_dir = base_dir / "data" / "runs" / run_name / "step_5"
+    step5_dir = step_dirs["step_5"]
     
     if not step5_dir.exists(): return results
 
@@ -260,16 +259,16 @@ def generate_html_dashboard(step3_data: Dict[str, Any], step4_data: Dict[str, An
         logger.error(f"❌ Error writing Spatial HTML output: {e}")
         raise e
 
-def run_spatial_analytics_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection) -> None:
+def run_spatial_analytics_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection, step_dirs: Dict[str, Path]) -> None:
     run_dir = base_dir / "data" / "runs" / run_name
     audit_dir = run_dir / "step_99"
     audit_dir.mkdir(parents=True, exist_ok=True)
     
-    txt_path = generate_txt_audit(run_name, base_dir, conn)
+    txt_path = generate_txt_audit(run_name, base_dir, conn, step_dirs)
     logger.info(f"✅ TXT Spatial Audit successfully generated at: {txt_path}")
     
-    step3_data = audit_step_3(run_name, base_dir, conn)
-    step4_data = audit_step_4(run_name, base_dir, conn)
-    step5_data = audit_step_5(run_name, base_dir, conn)
+    step3_data = audit_step_3(run_name, base_dir, conn, step_dirs)
+    step4_data = audit_step_4(run_name, base_dir, conn, step_dirs)
+    step5_data = audit_step_5(run_name, base_dir, conn, step_dirs)
     
     generate_html_dashboard(step3_data, step4_data, step5_data, str(audit_dir / f"spatial_audit_analytics_{run_name}.html"), run_name, base_dir)

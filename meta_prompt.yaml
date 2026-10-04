@@ -1,5 +1,5 @@
 # meta_prompt.yaml
-# VERSION ID: 04
+# VERSION ID: 05
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
   description: "Directives absolues pour le LLM. Ce fichier écrase le System Prompt par défaut et calibre formellement le développement sur le projet GEO ETL."
@@ -32,6 +32,15 @@ ai_directives:
 
     - id: "STRICT_DELIVERY_FORMAT"
       rule: "1 fichier généré = 1 bloc de code Markdown exclusif. L'en-tête interne (# chemin/fichier.ext) suffit. Utilise 4 backticks (````markdown) pour encapsuler un fichier Markdown."
+
+    - id: "STRICT_MVC_SEPARATION"
+      rule: "Python (DuckDB) fait les mathématiques, les tris et la conversion GeoJSON. Jinja2 fait UNIQUEMENT l'itération d'affichage. Le dictionnaire de contexte injecté dans le template doit être prêt à afficher."
+
+    - id: "PICO_CSS_NATIVE"
+      rule: "Utilisation maximale des grilles et balises sémantiques natives de Pico.css. Le CSS inline (style='...') est strictement limité aux micro-ajustements dynamiques (ex: codes couleurs)."
+
+    - id: "COMPONENT_DRIVEN_TEMPLATES"
+      rule: "Interdiction de générer des fichiers HTML monolithiques (> 150 lignes). Les blocs complexes (comme le script MapLibre ou les widgets analytiques) doivent être isolés via {% include 'components/...' %} ou des {% macro %}."
 
   methodology_and_memory_limits:
     - id: "TOKEN_ECONOMY"
