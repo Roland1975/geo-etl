@@ -1,4 +1,4 @@
-# docs/v0.58/yaml/pipeline/00a_step_init.yaml
+# docs/v0.66/yaml/pipeline/00a_step_init.yaml
 # VERSION ID: 04
 document:
   title: "GEO ETL Pipeline - Transit Baseline Tool"

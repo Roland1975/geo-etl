@@ -168,3 +168,26 @@ clean:
 	rm -rf .mypy_cache .pytest_cache
 	find . -type d -name "__pycache__" -exec rm -rf {} +
 	@echo "✅ Environment cleaned."
+
+# ==========================================
+# MAINTENANCE TARGETS (Path Updates)
+# ==========================================
+update_paths:
+	@if [ -z "$(v)" ]; then \
+		echo "❌ Error: Variable 'v' (version) is required."; \
+		echo "💡 Usage : make update_paths v=v0.56"; \
+		exit 1; \
+	fi
+	@if [ ! -d "docs/$(v)" ]; then \
+		echo "❌ Error: Directory docs/$(v) does not exist."; \
+		exit 1; \
+	fi
+	@echo "=================================================="
+	@echo "🔄 UPDATING PATHS TO docs/$(v)/"
+	@echo "=================================================="
+ifeq ($(DOCKER_ENV),)
+	@docker exec -it geo-etl bash -c "find docs/$(v) -type f \( -name '*.yaml' -o -name '*.txt' \) -exec sed -i -E 's|docs/v[0-9]+\.[0-9]+[a-z]?|docs/$(v)|g' {} +"
+else
+	@find docs/$(v) -type f \( -name '*.yaml' -o -name '*.txt' \) -exec sed -i -E 's|docs/v[0-9]+\.[0-9]+[a-z]?|docs/$(v)|g' {} +
+endif
+	@echo "✅ Files successfully updated in docs/$(v)/"

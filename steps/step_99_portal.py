@@ -1,5 +1,5 @@
 # steps/step_99_portal.py
-# VERSION ID: 19
+# VERSION ID: 20
 import os
 import datetime
 import json
@@ -17,7 +17,7 @@ from core.udfs_spatial import parse_hull_profile
 
 logger = logging.getLogger(__name__)
 
-def _h3_to_polygon_wkt(h3_int: int) -> Optional[str]:
+def _h3_to_polygon_wkt(h3_int: Optional[int]) -> Optional[str]:
     """
     UDF for DuckDB: Converts an H3 BIGINT index back into a WGS84 Polygon WKT.
     [GLOBAL-ARC-27] Silent fallbacks removed. Errors bubble up strictly.
@@ -108,15 +108,21 @@ def _extract_sample_geojson(
             
             # [REG-VAL-06] Explicit dynamic introspection of configured profile
             profile = parse_hull_profile(active_config, costing, int(contour))
-            method = str(profile.get("method")).lower()
+            method = str(profile["method"]).lower()
+            
+            ratio: Optional[float] = None
             try:
-                ratio = profile["ratio"]
+                r_val = profile["ratio"]
+                ratio = float(r_val) if r_val is not None else None
             except KeyError:
-                ratio = None
+                pass
+                
+            tolerance: Optional[float] = None
             try:
-                tolerance = profile["tolerance"]
+                t_val = profile["tolerance"]
+                tolerance = float(t_val) if t_val is not None else None
             except KeyError:
-                tolerance = None
+                pass
 
             if method == "concave":
                 if ratio == 0.15:
@@ -136,7 +142,7 @@ def _extract_sample_geojson(
                 matched_variant = "convex"
 
             # Use origin_h3_hex which comes from printf('%x', origin_h3)
-            base_meta = {
+            base_meta: Dict[str, Any] = {
                 "origin_h3": origin_h3_hex,
                 "costing": costing,
                 "contour": contour,
