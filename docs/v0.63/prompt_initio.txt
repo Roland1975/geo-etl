@@ -1,0 +1,68 @@
+================================================================================
+PROMPT DE CALIBRATION - v0.63 : SEMANTIC MAPPING, CONTINUOUS AUDIT & SSOT OVERHAUL
+================================================================================
+[VERSION COURANTE] : v0.63
+[CIBLE DE LA SESSION] : SSOT ÉTAPE 0 + ÉTAPE 0 (Active Ingestion & Semantic Mapping)
+================================================================================
+
+FICHIER FOURNI : L'export complet de la codebase généré par `tools/export_codebase.py` (incluant le meta prompt, le code, les spécifications YAML, les contrats Parquet et les fichiers de la pipeline). Ce fichier représente l'Unique Source de Vérité (SSOT) de l'état actuel de la v0.62.
+
+CONTEXTE ET DIAGNOSTIC (La Dette Technique v0.62) :
+L'analyse croisée des audits TXT et du code a révélé des anomalies architecturales majeures que nous allons résoudre itérativement :
+1. Violation de Contrat à l'Étape 0 : Le contrat exige un `STRUCT` `misc`, mais Overture livre des colonnes éclatées à la racine. L'Étape 1 réparait cette structure à la volée, ce qui viole le paradigme Zero Trust.
+2. Pollution des Schémas (Loterie QGIS) : Les colonnes `_str` (ex: `qgis_misc_str`, `h3_resX_str`) encombrent les Parquets. Elles ne servaient qu'à contourner les limites de QGIS et n'ont plus aucune légitimité dans un ETL de calcul. 
+3. Opacité du Filtrage Sémantique : Les chemins JSON utilisés pour le filtrage aux Étapes 1 et 2 (FILTER IN) ne sont pas formellement documentés dans les contrats YAML.
+4. Observabilité Tardive : Attendre l'Étape 99 pour générer les audits TXT masque les dérives de schéma intervenant dès l'ingestion (Étape 0).
+
+LA STRATÉGIE DE REFACTORING (v0.63 -> v0.69) :
+Afin de garantir une stabilité absolue, la refonte est découpée par macro-version, correspondant à chaque étape de l'ETL. À chaque itération, l'aval de la pipeline sera consciemment cassé.
+- v0.63 : Étape 0 (Objet de cette session : Ingestion active, Mapping sémantique exhaustif).
+- v0.64 : Étape 1 (Pureté spatiale, éradication `_str`).
+- v0.65 : Étape 2 (Filtrage sémantique natif, éradication `_str`).
+- v0.66 -> v0.69 : Feature Store, Valhalla, Metrics et QA Hub.
+
+PÉRIMÈTRE STRICT DE LA v0.63 :
+RÈGLE D'ISOLATION : Pour cette session, tu dois modifier l'ensemble des couches de l'architecture (`core`, `steps`, `tests`, et les YAMLs), mais **UNIQUEMENT** dans le cadre du périmètre de l'Étape 0. Interdiction formelle d'anticiper les modifications de code Python, de contrats YAML ou de Tests sur les étapes 1 à 99.
+
+Cette session se limite EXCLUSIVEMENT aux actions suivantes :
+1. Mise à jour du Contrat Parquet de l'Étape 0 UNIQUEMENT (`config/contracts/00_meta_step_0.yaml`) :
+   - Éradication de toutes les définitions de colonnes `_str`.
+   - Ajout formel d'un bloc `semantic_mapping` (chemins JSON) et `filter_in` (valeurs autorisées). Le SSOT de l'Étape 0 doit être exhaustif et documenter la provenance exacte des données.
+2. Utilitaire d'Audit Continu (DRY) :
+   - Extraction de la logique de génération TXT (actuellement dans `steps/utils_semantic_render.py` de l'Étape 99) vers un utilitaire partagé existant (ex: `core/utils_execution.py` ou `core/utils_assertions.py`).
+   - Cet outil sera appelé à la fin de l'Étape 0 et sauvegardera le fichier `audit_step_0.txt` directement à la racine du répertoire du run en cours (ex: `data/runs/ISO_XXXXXX/`).
+3. Refonte de l'Étape 0 (`steps/step_0.py` et création de `core/logic_step_0.py`) :
+   - CIBLAGE : Ne générer les Parquets et n'appliquer les traitements QUE pour les thématiques listées comme [ACTIVE THEMES] dans les fichiers INI.
+   - L'Étape 0 devient active. Après le téléchargement brut Overture, DuckDB doit exécuter le *Semantic Mapping* : extraire les clés d'intérêt en colonnes natives de premier niveau (ex: `entity_name`, `category`, `street`, `max_speed`), et encapsuler proprement le reste dans un vrai `STRUCT` `misc`.
+   - EXHAUSTIVITÉ DU MAPPING : Le mapping sémantique doit être total en se basant sur les fichiers d'audit fournis en début de session.
+   - À la fin de l'Étape 0, le Parquet généré DOIT être validé contre le nouveau contrat via `ParquetContractValidator` (Zero Trust) et générer son audit TXT.
+4. Mise à jour des Mocks & Tests :
+   - Adaptation du `ContractMockBuilder` et des `tests/test_...` EXCLUSIVEMENT liés à l'Étape 0 et à la validation des contrats YAML, pour refléter ces nouveaux schémas épurés et exhaustifs.
+
+Validation de la v0.63 : 
+L'exécution de l'ETL se fera avec UNIQUEMENT `step_0.enabled = True`. Les étapes 1 à 99 sont présumées en état d'échec. Une fois l'exécution terminée, je te fournirai le fichier `audit_step_0.txt` pour vérifier l'alignement absolu entre le code généré et le contrat défini.
+
+--------------------------------------------------------------------------------
+[REGLES ABSOLUES - OVERRIDE SYSTEM PROMPT v05]
+--------------------------------------------------------------------------------
+- TAG-DRIVEN DEV : Maintiens rigoureusement la nomenclature [GLOBAL-ARC-X], [REG-X], [UI-X]. L'alignement doit être absolu entre les règles métier (YAML), le code Python et les Tests Unitaires.
+- ZERO PLACEHOLDER : Ne génère JAMAIS de code tronqué. Chaque fichier doit être restitué dans son intégralité formelle, prêt au copier-coller.
+- DECOUPLED MICRO VERSIONING : L'en-tête de CHAQUE fichier généré doit contenir son chemin exact et `# VERSION ID: XX` (ex: 01, 02...). Lorsqu'une logique change, incrémente UNIQUEMENT le VERSION ID du sous-composant modifié.
+- SSOT-DRIVEN MOCKS : Tous les nouveaux tests doivent impérativement utiliser le `ContractMockBuilder` [GLOBAL-ARC-28].
+- STRICT BILINGUALISM : Code, HTML, SQL, variables, docstrings 100% en anglais. Chat et documentation YAML en français.
+- STRICT DELIVERY FORMAT : 1 fichier généré = 1 bloc Markdown exclusif. Pas de bannières décoratives. Utiliser 4 backticks (````markdown) pour encapsuler un fichier Markdown ou YAML.
+
+--------------------------------------------------------------------------------
+[METHODOLOGIE DE TRAVAIL ET LIMITES DE MEMOIRE]
+--------------------------------------------------------------------------------
+- TOKEN ECONOMY : Sois chirurgical. Aucun blabla introductif/conclusif.
+- CONTROLLED ITERATIONS : Traite le développement par lots logiques (1 à 2 fichiers majeurs par réponse). Termine ton message par "SUIVANT" et ne passe à la suite QUE sur le mot-clé exact de l'utilisateur : "SUIVANT".
+
+--------------------------------------------------------------------------------
+MODE OPÉRATOIRE DE LA SESSION
+--------------------------------------------------------------------------------
+1. Confirme ton assimilation du périmètre strict de la v0.63 (SSOT YAML restreint à l'Étape 0, utils_audit intégré au core existant, Étape 0 exhaustive) et de la règle d'isolation.
+2. Formule un plan d'action (YAML -> Python/SQL -> Tests) focalisé UNIQUEMENT sur ce périmètre.
+3. Demande-moi explicitement de te fournir les 2 fichiers TXT d'audit de la v0.62 pour que tu puisses cartographier avec une précision mathématique et EXHAUSTIVE le Semantic Mapping natif à coder dans l'Étape 0.
+4. (Action Post-Code) : Une fois la version codée, rappelle-moi de te fournir le fichier `audit_step_0.txt` généré par mon run local pour valider sa conformité absolue avec le contrat.
+================================================================================

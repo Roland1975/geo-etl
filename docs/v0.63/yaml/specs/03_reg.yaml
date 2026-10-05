@@ -1,5 +1,5 @@
 # docs/v0.61/yaml/specs/03_reg.yaml
-# VERSION ID: 10
+# VERSION ID: 11
 document:
   title: "Business & Geoprocessing Rules (REG-X)"
   description: "Règles métier, filtrages sémantiques, déduplications topologiques et contrats spatiaux définissant la transformation de la donnée."
@@ -8,10 +8,10 @@ specifications:
   - id: "REG-DL-01"
     perimeters:
       - "STEP 0"
-    title: "Thematic Extraction Validation"
-    description: "Garantit que seules les couches sémantiques Overture explicitement passées à True dans la configuration sont commandées et téléchargées par la CLI."
-    implementation: "step_0.theme_type = True"
-    test_binding: "N/A"
+    title: "Data-Driven Semantic Mapping"
+    description: "Le mapping des schémas bruts Overture vers le schéma cible de l'ETL est dicté exclusivement par le bloc `semantic_mapping` du YAML SSOT. Le code DuckDB construit sa requête de projection dynamiquement en lisant le `path` et le `source_type` du contrat, sans logique métier codée en dur dans Python."
+    implementation: "Step0Processor.process_raw_download()"
+    test_binding: "test_REG_DL_01_step_0_mapping.py"
 
   - id: "REG-GTFS-01"
     perimeters:

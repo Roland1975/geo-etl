@@ -1,5 +1,5 @@
 # core/logic_step_4.py
-# VERSION ID: 06
+# VERSION ID: 09
 import json
 import ast
 import duckdb
@@ -26,6 +26,7 @@ class Step4ValhallaProcessor:
     [GLOBAL-ARC-12] Dynamic Feature Processing engine for Network-Centric Isochrones.
     Calculates dynamic origins using Asymmetric Seeding [REG-VAL-04] and outputs a Flattened
     Macro/Micro Table [REG-H3-OVL-01] optimized for Broad/Narrow phase SQL intersections.
+    Strictly forbids loose configuration lookups (.get).
     """
     def __init__(
         self, 
@@ -138,13 +139,16 @@ class Step4ValhallaProcessor:
         """
         [REG-H3-SCH-03] Generates Network-Centric Isochrones and Flattened Macro/Micro Tables.
         [REG-VAL-04] Implements Asymmetric Seeding to strictly optimize centroid extractions.
-        [REG-VAL-06] Applies parametric hull geometry resolution (Convex vs Concave Smoothed).
-        [GLOBAL-ARC-32] Strict Geometric Lineage & [GLOBAL-ARC-33] Anti-Unnest Rule implementation.
+        [GLOBAL-ARC-25] Strictly enforces profile key lookups. No blind `.get()` allowed on core params.
         """
-        costing = str(profile.get("mode", "auto"))
-        contour = int(profile.get("contour", 5))
-        target_res = int(profile.get("target_res", 9))
-        origin_res = int(profile.get("origin_res", 8))
+        try:
+            costing = str(profile["mode"])
+            contour = int(profile["contour"])
+            target_res = int(profile["target_res"])
+            origin_res = int(profile["origin_res"])
+        except KeyError as e:
+            logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in routing profile. Missing key: {e}")
+            raise
         
         opts = {k: v for k, v in profile.items() if k not in ["mode", "contour", "target_res", "origin_res"]}
         opts_str = json.dumps(opts) if opts else ""
@@ -158,7 +162,7 @@ class Step4ValhallaProcessor:
             contract = ParquetContractValidator.get_coverage_schema_contract(target_res)
             empty_cols = []
             for col_name, col_type_expected in contract.items():
-                if col_type_expected == 'GEOMETRY':
+                if col_type_expected == 'GEOMETRY' or col_type_expected == "GEOMETRY('OGC:CRS84')":
                     empty_cols.append(f"NULL::GEOMETRY AS {col_name}")
                 elif col_type_expected.endswith('[]'):
                     empty_cols.append(f"[]::{col_type_expected} AS {col_name}")
@@ -249,10 +253,11 @@ class Step4ValhallaProcessor:
 
         # [REG-VAL-07] Topological Island Detection Threshold extraction
         island_key = "step_4.island_area_ratio_thresholds"
-        if island_key not in self.config:
+        try:
+            thresholds_raw = self.config[island_key]
+        except KeyError:
             raise KeyError(f"[GLOBAL-ARC-25] Missing required configuration key '{island_key}'.")
             
-        thresholds_raw = self.config[island_key]
         if isinstance(thresholds_raw, str):
             try:
                 island_thresholds = json.loads(thresholds_raw)

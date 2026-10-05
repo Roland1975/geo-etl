@@ -1,52 +1,39 @@
 # config/contracts/01_step_1_2.yaml
-# VERSION ID: 02
+# VERSION ID: 08
+document:
+  title: "GeoParquet Data Contracts - Steps 1 & 2"
+  description: "Contrats pour l'indexation H3 et le filtrage spatial."
+
 contracts:
-  - step: "Step 1 & Step 2: H3 Indexation & Semantic Master"
+  - step: "Step 1: H3 Indexation"
+    theme: "ALL_ACTIVE_THEMES"
     metadata:
-      target_crs: "EPSG:3812 (Lambert 2008)"
-      geometry: "MULTI* Enforced [GLOBAL-ARC-10]"
+      target_crs: "EPSG:3812"
+      geometry: "Strict Multipart"
+      note: "Indexation H3 et conversion Lambert 2008."
     columns:
       - name: "id"
         type: "VARCHAR"
-        description: "Overture Maps global entity identifier."
-      - name: "siblings_ids"
-        type: "VARCHAR[]"
-        description: "Array of overlapping UUIDs deduplicated via H3 micro-clustering [REG-FLT-DEDUP-01]."
       - name: "geometry"
         type: "GEOMETRY"
-        description: "Reprojected, BBOX-clipped MULTI* geometry."
       - name: "theme"
         type: "VARCHAR"
-        description: "Overture root theme."
       - name: "type"
         type: "VARCHAR"
-        description: "Overture sub-type."
       - name: "version"
         type: "INTEGER"
-        description: "Data increment version."
       - name: "misc"
         type: "STRUCT"
-        description: "Consolidated semantic structure. CRITICAL: Must be extracted using DuckDB's CAST(to_json(misc) AS VARCHAR) to prevent BinderExceptions on sparse structs during QA reading."
-      - name: "qgis_misc_str"
-        type: "VARCHAR"
-        description: "Stringified extraction of semantic subtypes bypassing GDAL subsetString STRUCT parsing limitations [UI-QGIS-09]."
       - name: "h3_resX"
         type: "BIGINT[]"
-        description: "Array of intersecting H3 spatial indices (Dynamic Resolutions)."
-      - name: "h3_resX_str"
-        type: "VARCHAR"
-        description: "Stringified representation for QGIS LIKE filtering [UI-QGIS-06]."
-    misc_mapping:
-      tag: "[REG-FLT-SEM-01]"
-      title: "settings.ini INI Filter to misc Struct Mapping:"
-      rules:
-        - source: "places_place"
-          target: "misc['categories']['primary']"
-        - source: "buildings_building"
-          target: "misc['class']"
-        - source: "transportation_segment"
-          target: "misc['class']"
-        - source: "base_land_use, base_land, base_water, base_infrastructure"
-          target: "misc['class']"
-        - source: "base_land_cover, divisions_division*"
-          target: "misc['subtype']"
+
+  - step: "Step 2: Semantic & Spatial Filtering"
+    theme: "ALL_ACTIVE_THEMES"
+    inherits_from: "Step 1: H3 Indexation"
+    metadata:
+      target_crs: "EPSG:3812"
+      geometry: "Strict Multipart"
+      note: "Filtrage sémantique, géométrique et déduplication Anti-Stacking."
+    added_columns:
+      - name: "siblings_ids"
+        type: "VARCHAR[]"

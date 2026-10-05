@@ -1,36 +1,20 @@
 # tests/test_REG_GEN_GEO_01_bbox.py
-# VERSION ID: 01
+# VERSION ID: 04
 import duckdb
-import pytest
 from core.logic_step_1 import Step1Processor
 from core.parquet_contracts import ParquetContractValidator
-from tests.utils_mock import ContractMockBuilder
+from tests.conftest import ContractMockBuilder
 
 def test_REG_GEN_GEO_01_bbox_filter(memory_db: duckdb.DuckDBPyConnection) -> None:
     """
     [REG-GEN-GEO-01] Strict BBOX Pre-Filtering.
-    Strictly utilizes SSOT Mocks [GLOBAL-ARC-28] to ensure the Step 0 schema
-    is physically accurate before evaluating the spatial pruning logic.
+    [GLOBAL-ARC-28] Native SQL Mocking strictly adheres to SSOT.
     """
     contract = ParquetContractValidator._get_step_contract("Step 0")
-    
     rows = [
-        {
-            "id": "'in'", 
-            "geometry": "ST_GeomFromText('POINT(4.35 50.81)')", 
-            "bbox": "{'xmin': 4.35, 'ymin': 50.81, 'xmax': 4.35, 'ymax': 50.81}",
-            "theme": "'places'",
-            "type": "'place'"
-        },
-        {
-            "id": "'out'", 
-            "geometry": "ST_GeomFromText('POINT(2.35 48.85)')", 
-            "bbox": "{'xmin': 2.35, 'ymin': 48.85, 'xmax': 2.35, 'ymax': 48.85}",
-            "theme": "'places'",
-            "type": "'place'"
-        }
+        {"id": "'in'", "geometry": "ST_GeomFromText('POINT(4.35 50.81)')", "theme": "'places'", "type": "'place'", "version": "1", "misc": "{'category': 'cafe'}"},
+        {"id": "'out'", "geometry": "ST_GeomFromText('POINT(2.35 48.85)')", "theme": "'places'", "type": "'place'", "version": "1", "misc": "{'category': 'cafe'}"}
     ]
-    
     ContractMockBuilder.create_table(memory_db, "mock_plc", contract, rows)
     
     processor = Step1Processor(memory_db, [4.34, 50.80, 4.37, 50.82], [8])

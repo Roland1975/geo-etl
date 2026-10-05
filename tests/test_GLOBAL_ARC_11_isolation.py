@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_11_isolation.py
-# VERSION ID: 02
+# VERSION ID: 03
 import pytest
 import concurrent.futures
 from typing import Any
@@ -44,8 +44,7 @@ def worker_step2(config: Any, task_id: str) -> int:
             "id": "'id1'", 
             "geometry": "ST_GeomFromText('POLYGON((649000 665000, 649000 665010, 649010 665010, 649010 665000, 649000 665000))')", 
             "theme": "'t'", "type": "'t'", 
-            "misc": "{'class': 'test', 'confidence': 0.9}", 
-            "qgis_misc_str": "'{\"class\": \"test\"}'"
+            "misc": "{'class': 'test', 'confidence': 0.9}"
         }]
         ContractMockBuilder.create_table(conn, table, contract, rows)
         

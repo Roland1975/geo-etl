@@ -1,5 +1,5 @@
 # tests/test_UI_PORTAL_02_qa_hub.py
-# VERSION ID: 07
+# VERSION ID: 08
 import duckdb
 import pytest
 from pathlib import Path

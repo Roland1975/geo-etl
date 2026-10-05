@@ -1,5 +1,5 @@
 -- steps/sql/step99_portal_geojson.sql
--- VERSION ID: 01
+-- VERSION ID: 02
 WITH unique_isochrones AS (
     SELECT DISTINCT origin_h3, costing, contour
     FROM read_parquet([{union_paths}], union_by_name=true)
@@ -45,7 +45,7 @@ morphed AS (
     FROM aggregated
 )
 SELECT 
-    CAST(origin_h3 AS VARCHAR),
+    printf('%x', origin_h3),
     costing,
     contour,
     ST_AsGeoJSON(ST_Transform(geom_valhalla, 'EPSG:3812', 'OGC:CRS84')),

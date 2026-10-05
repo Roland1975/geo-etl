@@ -1,0 +1,312 @@
+# config/contracts/00_step_0_master.yaml
+# VERSION ID: 12
+document:
+  title: "GeoParquet Data Contracts - Step 0 Master (SSOT)"
+  description: "Contrats stricts, exhaustifs et centralisés pour l'ingestion Overture Maps et les Baselines Transit."
+
+contracts:
+  # ---------------------------------------------------------
+  # 1. ADDRESSES
+  # ---------------------------------------------------------
+  - step: "Step 0: Raw Network Extraction"
+    theme: "addresses"
+    type: "address"
+    metadata:
+      target_crs: "OGC:CRS84"
+      geometry: "Native Overture"
+      note: "Raw WGS84 extraction with semantic mapping."
+    columns:
+      - name: "id"
+        type: "VARCHAR"
+      - name: "geometry"
+        type: "GEOMETRY('OGC:CRS84')"
+      - name: "theme"
+        type: "VARCHAR"
+      - name: "type"
+        type: "VARCHAR"
+      - name: "version"
+        type: "INTEGER"
+      - name: "misc"
+        type: "STRUCT(street VARCHAR, number VARCHAR, unit VARCHAR, postcode VARCHAR, address_level VARCHAR, country VARCHAR, confidence DOUBLE)"
+    semantic_mapping:
+      root:
+        id: { path: "id", source_type: "VARCHAR" }
+        geometry: { path: "geometry", source_type: "GEOMETRY('OGC:CRS84')" }
+        theme: { path: "'addresses'", source_type: "CONSTANT" }
+        type: { path: "'address'", source_type: "CONSTANT" }
+        version: { path: "version", source_type: "INTEGER" }
+      misc:
+        street: { path: "street", source_type: "VARCHAR" }
+        number: { path: "number", source_type: "VARCHAR" }
+        unit: { path: "unit", source_type: "VARCHAR" }
+        postcode: { path: "postcode", source_type: "VARCHAR" }
+        address_level: { path: "address_levels[1].value", source_type: "STRUCT(\"value\" VARCHAR)[]" }
+        country: { path: "country", source_type: "VARCHAR" }
+        confidence: { path: "sources[1].confidence", source_type: "STRUCT(..., confidence DOUBLE, ...)[]" }
+    filter_in: ""
+
+  # ---------------------------------------------------------
+  # 2. BASE LAND USE
+  # ---------------------------------------------------------
+  - step: "Step 0: Raw Network Extraction"
+    theme: "base"
+    type: "land_use"
+    metadata:
+      target_crs: "OGC:CRS84"
+      geometry: "Native Overture"
+    columns:
+      - name: "id"
+        type: "VARCHAR"
+      - name: "geometry"
+        type: "GEOMETRY('OGC:CRS84')"
+      - name: "theme"
+        type: "VARCHAR"
+      - name: "type"
+        type: "VARCHAR"
+      - name: "version"
+        type: "INTEGER"
+      - name: "misc"
+        type: "STRUCT(name VARCHAR, subtype VARCHAR, class VARCHAR, confidence DOUBLE)"
+    semantic_mapping:
+      root:
+        id: { path: "id", source_type: "VARCHAR" }
+        geometry: { path: "geometry", source_type: "GEOMETRY('OGC:CRS84')" }
+        theme: { path: "'base'", source_type: "CONSTANT" }
+        type: { path: "'land_use'", source_type: "CONSTANT" }
+        version: { path: "version", source_type: "INTEGER" }
+      misc:
+        name: { path: "names.primary", source_type: "STRUCT(\"primary\" VARCHAR, ...)" }
+        subtype: { path: "subtype", source_type: "VARCHAR" }
+        class: { path: "class", source_type: "VARCHAR" }
+        confidence: { path: "sources[1].confidence", source_type: "STRUCT(..., confidence DOUBLE, ...)[]" }
+    filter_in: "misc.class"
+
+  # ---------------------------------------------------------
+  # 3. BASE WATER
+  # ---------------------------------------------------------
+  - step: "Step 0: Raw Network Extraction"
+    theme: "base"
+    type: "water"
+    metadata:
+      target_crs: "OGC:CRS84"
+      geometry: "Native Overture"
+    columns:
+      - name: "id"
+        type: "VARCHAR"
+      - name: "geometry"
+        type: "GEOMETRY('OGC:CRS84')"
+      - name: "theme"
+        type: "VARCHAR"
+      - name: "type"
+        type: "VARCHAR"
+      - name: "version"
+        type: "INTEGER"
+      - name: "misc"
+        type: "STRUCT(name VARCHAR, class VARCHAR, subtype VARCHAR, is_intermittent BOOLEAN, is_salt BOOLEAN, confidence DOUBLE)"
+    semantic_mapping:
+      root:
+        id: { path: "id", source_type: "VARCHAR" }
+        geometry: { path: "geometry", source_type: "GEOMETRY('OGC:CRS84')" }
+        theme: { path: "'base'", source_type: "CONSTANT" }
+        type: { path: "'water'", source_type: "CONSTANT" }
+        version: { path: "version", source_type: "INTEGER" }
+      misc:
+        name: { path: "names.primary", source_type: "STRUCT(\"primary\" VARCHAR, ...)" }
+        class: { path: "class", source_type: "VARCHAR" }
+        subtype: { path: "subtype", source_type: "VARCHAR" }
+        is_intermittent: { path: "is_intermittent", source_type: "BOOLEAN" }
+        is_salt: { path: "is_salt", source_type: "BOOLEAN" }
+        confidence: { path: "sources[1].confidence", source_type: "STRUCT(..., confidence DOUBLE, ...)[]" }
+    filter_in: "misc.class"
+
+  # ---------------------------------------------------------
+  # 4. PLACES
+  # ---------------------------------------------------------
+  - step: "Step 0: Raw Network Extraction"
+    theme: "places"
+    type: "place"
+    metadata:
+      target_crs: "OGC:CRS84"
+      geometry: "Native Overture"
+    columns:
+      - name: "id"
+        type: "VARCHAR"
+      - name: "geometry"
+        type: "GEOMETRY('OGC:CRS84')"
+      - name: "theme"
+        type: "VARCHAR"
+      - name: "type"
+        type: "VARCHAR"
+      - name: "version"
+        type: "INTEGER"
+      - name: "misc"
+        type: "STRUCT(name VARCHAR, category VARCHAR, basic_category VARCHAR, street VARCHAR, websites VARCHAR[], emails VARCHAR[], socials VARCHAR[], phones VARCHAR[], confidence DOUBLE)"
+    semantic_mapping:
+      root:
+        id: { path: "id", source_type: "VARCHAR" }
+        geometry: { path: "geometry", source_type: "GEOMETRY('OGC:CRS84')" }
+        theme: { path: "'places'", source_type: "CONSTANT" }
+        type: { path: "'place'", source_type: "CONSTANT" }
+        version: { path: "version", source_type: "INTEGER" }
+      misc:
+        name: { path: "names.primary", source_type: "STRUCT(\"primary\" VARCHAR, ...)" }
+        category: { path: "categories.primary", source_type: "STRUCT(\"primary\" VARCHAR, alternate VARCHAR[])" }
+        basic_category: { path: "basic_category", source_type: "VARCHAR" }
+        street: { path: "addresses[1].freeform", source_type: "STRUCT(freeform VARCHAR, ...)[]" }
+        websites: { path: "websites", source_type: "VARCHAR[]" }
+        emails: { path: "emails", source_type: "VARCHAR[]" }
+        socials: { path: "socials", source_type: "VARCHAR[]" }
+        phones: { path: "phones", source_type: "VARCHAR[]" }
+        confidence: { path: "confidence", source_type: "DOUBLE" }
+    filter_in: "misc.category"
+
+  # ---------------------------------------------------------
+  # 5. BUILDINGS
+  # ---------------------------------------------------------
+  - step: "Step 0: Raw Network Extraction"
+    theme: "buildings"
+    type: "building"
+    metadata:
+      target_crs: "OGC:CRS84"
+      geometry: "Native Overture"
+    columns:
+      - name: "id"
+        type: "VARCHAR"
+      - name: "geometry"
+        type: "GEOMETRY('OGC:CRS84')"
+      - name: "theme"
+        type: "VARCHAR"
+      - name: "type"
+        type: "VARCHAR"
+      - name: "version"
+        type: "INTEGER"
+      - name: "misc"
+        type: "STRUCT(name VARCHAR, class VARCHAR, subtype VARCHAR, is_underground BOOLEAN, has_parts BOOLEAN, height DOUBLE, num_floors INTEGER, confidence DOUBLE)"
+    semantic_mapping:
+      root:
+        id: { path: "id", source_type: "VARCHAR" }
+        geometry: { path: "geometry", source_type: "GEOMETRY('OGC:CRS84')" }
+        theme: { path: "'buildings'", source_type: "CONSTANT" }
+        type: { path: "'building'", source_type: "CONSTANT" }
+        version: { path: "version", source_type: "INTEGER" }
+      misc:
+        name: { path: "names.primary", source_type: "STRUCT(\"primary\" VARCHAR, ...)" }
+        class: { path: "class", source_type: "VARCHAR" }
+        subtype: { path: "subtype", source_type: "VARCHAR" }
+        is_underground: { path: "is_underground", source_type: "BOOLEAN" }
+        has_parts: { path: "has_parts", source_type: "BOOLEAN" }
+        height: { path: "height", source_type: "DOUBLE" }
+        num_floors: { path: "num_floors", source_type: "INTEGER" }
+        confidence: { path: "sources[1].confidence", source_type: "STRUCT(..., confidence DOUBLE, ...)[]" }
+    filter_in: "misc.class"
+
+  # ---------------------------------------------------------
+  # 6. TRANSPORTATION SEGMENTS
+  # ---------------------------------------------------------
+  - step: "Step 0: Raw Network Extraction"
+    theme: "transportation"
+    type: "segment"
+    metadata:
+      target_crs: "OGC:CRS84"
+      geometry: "Native Overture"
+    columns:
+      - name: "id"
+        type: "VARCHAR"
+      - name: "geometry"
+        type: "GEOMETRY('OGC:CRS84')"
+      - name: "theme"
+        type: "VARCHAR"
+      - name: "type"
+        type: "VARCHAR"
+      - name: "version"
+        type: "INTEGER"
+      - name: "misc"
+        type: "STRUCT(name VARCHAR, class VARCHAR, subclass VARCHAR, subclass_rules STRUCT(\"value\" VARCHAR, \"between\" DOUBLE[])[], connectors STRUCT(connector_id VARCHAR, \"at\" DOUBLE)[], road_surface STRUCT(\"value\" VARCHAR, \"between\" DOUBLE[])[], access_restrictions STRUCT(access_type VARCHAR, \"when\" STRUCT(during VARCHAR, heading VARCHAR, \"using\" VARCHAR[], recognized VARCHAR[], \"mode\" VARCHAR[], vehicle STRUCT(dimension VARCHAR, comparison VARCHAR, \"value\" DOUBLE, unit VARCHAR)[]), \"between\" DOUBLE[])[], speed_limits STRUCT(min_speed STRUCT(\"value\" INTEGER, unit VARCHAR), max_speed STRUCT(\"value\" INTEGER, unit VARCHAR), is_max_speed_variable BOOLEAN, \"when\" STRUCT(during VARCHAR, heading VARCHAR, \"using\" VARCHAR[], recognized VARCHAR[], \"mode\" VARCHAR[], vehicle STRUCT(dimension VARCHAR, comparison VARCHAR, \"value\" DOUBLE, unit VARCHAR)[]), \"between\" DOUBLE[])[], confidence DOUBLE)"
+    semantic_mapping:
+      root:
+        id: { path: "id", source_type: "VARCHAR" }
+        geometry: { path: "geometry", source_type: "GEOMETRY('OGC:CRS84')" }
+        theme: { path: "'transportation'", source_type: "CONSTANT" }
+        type: { path: "'segment'", source_type: "CONSTANT" }
+        version: { path: "version", source_type: "INTEGER" }
+      misc:
+        name: { path: "names.primary", source_type: "STRUCT(\"primary\" VARCHAR, ...)" }
+        class: { path: "class", source_type: "VARCHAR" }
+        subclass: { path: "subclass", source_type: "VARCHAR" }
+        subclass_rules: { path: "subclass_rules", source_type: "STRUCT(...)[]" }
+        connectors: { path: "connectors", source_type: "STRUCT(...)[]" }
+        road_surface: { path: "road_surface", source_type: "STRUCT(...)[]" }
+        access_restrictions: { path: "access_restrictions", source_type: "STRUCT(...)[]" }
+        speed_limits: { path: "speed_limits", source_type: "STRUCT(...)[]" }
+        confidence: { path: "sources[1].confidence", source_type: "STRUCT(..., confidence DOUBLE, ...)[]" }
+    filter_in: "misc.class"
+
+  # ---------------------------------------------------------
+  # 7. TRANSIT STOPS (BASELINE LOCAL)
+  # ---------------------------------------------------------
+  - step: "Step 0: Raw Network Extraction"
+    theme: "transit"
+    type: "stop"
+    metadata:
+      target_crs: "OGC:CRS84"
+      geometry: "Native GTFS"
+      note: "Ingestion d'une baseline statique via le moteur de mapping."
+    columns:
+      - name: "id"
+        type: "VARCHAR"
+      - name: "geometry"
+        type: "GEOMETRY('OGC:CRS84')"
+      - name: "theme"
+        type: "VARCHAR"
+      - name: "type"
+        type: "VARCHAR"
+      - name: "version"
+        type: "INTEGER"
+      - name: "misc"
+        type: "STRUCT(operator VARCHAR, name VARCHAR)"
+    semantic_mapping:
+      root:
+        id: { path: "id", source_type: "VARCHAR" }
+        geometry: { path: "geometry", source_type: "GEOMETRY('OGC:CRS84')" }
+        theme: { path: "theme", source_type: "VARCHAR" }
+        type: { path: "type", source_type: "VARCHAR" }
+        version: { path: "version", source_type: "INTEGER" }
+      misc:
+        operator: { path: "misc.operator", source_type: "VARCHAR" }
+        name: { path: "misc.name", source_type: "VARCHAR" }
+    filter_in: ""
+
+  # ---------------------------------------------------------
+  # 8. TRANSIT ROUTES (BASELINE LOCAL)
+  # ---------------------------------------------------------
+  - step: "Step 0: Raw Network Extraction"
+    theme: "transit"
+    type: "route"
+    metadata:
+      target_crs: "OGC:CRS84"
+      geometry: "Native GTFS"
+      note: "Ingestion d'une baseline statique via le moteur de mapping."
+    columns:
+      - name: "id"
+        type: "VARCHAR"
+      - name: "geometry"
+        type: "GEOMETRY('OGC:CRS84')"
+      - name: "theme"
+        type: "VARCHAR"
+      - name: "type"
+        type: "VARCHAR"
+      - name: "version"
+        type: "INTEGER"
+      - name: "misc"
+        type: "STRUCT(operator VARCHAR, route_short_name VARCHAR)"
+    semantic_mapping:
+      root:
+        id: { path: "id", source_type: "VARCHAR" }
+        geometry: { path: "geometry", source_type: "GEOMETRY('OGC:CRS84')" }
+        theme: { path: "theme", source_type: "VARCHAR" }
+        type: { path: "type", source_type: "VARCHAR" }
+        version: { path: "version", source_type: "INTEGER" }
+      misc:
+        operator: { path: "misc.operator", source_type: "VARCHAR" }
+        route_short_name: { path: "misc.route_short_name", source_type: "VARCHAR" }
+    filter_in: ""

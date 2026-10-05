@@ -1,5 +1,5 @@
 # steps/step_99_spatial.py
-# VERSION ID: 06
+# VERSION ID: 08
 
 import sys
 import logging
@@ -115,14 +115,14 @@ def audit_step_3(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection,
                 {"label": "Transit Routes", "count": u_tr, "color": "#818cf8"}
             ]
 
-            # Dynamic identification of Hotspots utilizing the strictly defined h3_index_str
+            # Dynamic identification of Hotspots computing directly on native BIGINT formatting to hex string
             hotspots = conn.execute(f"""
-                SELECT h3_index_str, 
+                SELECT printf('%x', h3_index) AS h3_index_hex, 
                        (len(places_ids) + len(buildings_ids) + len(transportation_segment_ids) + 
                         len(transportation_connector_ids) + len(addresses_ids) + len(infrastructure_ids) + len(water_ids) +
                         len(transit_stops_ids) + len(transit_routes_ids)) as cnt 
                 FROM read_parquet('{str_path}')
-                WHERE h3_index_str IS NOT NULL
+                WHERE h3_index IS NOT NULL
                 ORDER BY cnt DESC 
                 LIMIT 5
             """).fetchall()

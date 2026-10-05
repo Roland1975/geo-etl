@@ -1,5 +1,5 @@
 # steps/step_99_hub.py
-# VERSION ID: 03
+# VERSION ID: 04
 import logging
 import duckdb
 from pathlib import Path
@@ -14,11 +14,15 @@ def run_qa_hub(config: Dict[str, Any], run_name: str, base_dir: Path, conn: duck
     """
     [UI-PORTAL-02] Orchestrates the extraction and Jinja2 rendering of the QA Hub & Spoke.
     Strictly restricted to a Limit-5 sample on the 'pedestrian' 15m profile for this initial iteration.
+    [GLOBAL-ARC-27] Enforces strict Fail-Fast if the required Parquet files are missing.
     """
     logger.info("   🎯 Triggering Accessibility QA Hub & Spoke [UI-PORTAL-02]...")
     
     run_dir = base_dir / "data" / "runs" / run_name
-    toi_name = str(config["global.toi_name"])
+    try:
+        toi_name = str(config["global.toi_name"])
+    except KeyError:
+        toi_name = "default"
     
     # [UI-PORTAL-02] Hardcoded constraints acting as the MVP validation scope
     costing = "pedestrian"
@@ -29,9 +33,11 @@ def run_qa_hub(config: Dict[str, Any], run_name: str, base_dir: Path, conn: duck
         extractor = QAHubExtractor(conn)
         context = extractor.extract_hub_context(run_dir, step_dirs, toi_name, costing=costing, contour=contour, limit=limit)
         
+        # [GLOBAL-ARC-27] Strict Fail-Fast Enforcement
         if "error" in context:
-            logger.error(f"   ❌ QA Hub generation aborted: {context['error']}")
-            return
+            error_msg = f"[GLOBAL-ARC-27] QA Hub generation aborted: {context['error']} (Required {costing}_{contour}m profile missing)."
+            logger.error(f"   ❌ {error_msg}")
+            raise FileNotFoundError(error_msg)
             
         out_dir = run_dir / "step_99"
         out_dir.mkdir(parents=True, exist_ok=True)

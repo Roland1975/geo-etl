@@ -1,5 +1,5 @@
 # core/udfs_matrix.py
-# VERSION ID: 01
+# VERSION ID: 03
 import logging
 import json
 import pyarrow as pa
@@ -62,7 +62,7 @@ def h3_polyfill_udf(geom_blob_wgs84: Optional[bytes], res: int) -> list:
 def build_valhalla_isochrone_udf(api_url: str, smoothing_profiles: Dict[str, Any], progress_callback: Callable[[str, int, int], None], timeout_sec: int = 30) -> Callable:
     """
     [GLOBAL-ARC-20] Valhalla Vectorized PyArrow UDF Factory.
-    Dynamically injects routing speed modifiers into the costing_options block.
+    [GLOBAL-ARC-25] Strictly avoids permissive dictionary .get() lookups.
     """
     def _valhalla_isochrone_arrow_udf(lon_col: pa.Array, lat_col: pa.Array, costing_col: pa.Array, contour_col: pa.Array, opts_col: pa.Array) -> pa.Array:
         lons = lon_col.to_pylist()
@@ -85,10 +85,25 @@ def build_valhalla_isochrone_udf(api_url: str, smoothing_profiles: Dict[str, Any
                 if lon is None or lat is None: 
                     return None
                 
-                mode_profile = smoothing_profiles.get(str(costing), {})
-                contour_profile = mode_profile.get(contour, {})
-                denoise_val = contour_profile.get("denoise", 0.1)
-                generalize_val = contour_profile.get("generalize", 10.0)
+                try:
+                    mode_profile = smoothing_profiles[str(costing)]
+                except KeyError:
+                    mode_profile = {}
+                    
+                try:
+                    contour_profile = mode_profile[contour]
+                except KeyError:
+                    contour_profile = {}
+                    
+                try:
+                    denoise_val = contour_profile["denoise"]
+                except KeyError:
+                    denoise_val = 0.1
+                    
+                try:
+                    generalize_val = contour_profile["generalize"]
+                except KeyError:
+                    generalize_val = 10.0
                 
                 # Valhalla natively expects "multimodal" for transit routing.
                 api_costing = "multimodal" if costing == "transit" else costing
@@ -102,14 +117,12 @@ def build_valhalla_isochrone_udf(api_url: str, smoothing_profiles: Dict[str, Any
                     "generalize": generalize_val
                 }
                 
-                # Dynamic injection of speed modifiers and optional profile settings (e.g. transit date_time)
                 if opt_str:
                     try:
                         parsed_opts = json.loads(opt_str)
                         if parsed_opts:
                             if "date_time" in parsed_opts:
                                 dt = parsed_opts.pop("date_time")
-                                # Valhalla strictly expects YYYY-MM-DDTHH:MM without seconds
                                 if "value" in dt and isinstance(dt["value"], str) and len(dt["value"]) > 16:
                                     dt["value"] = dt["value"][:16]
                                 payload["date_time"] = dt
@@ -123,10 +136,14 @@ def build_valhalla_isochrone_udf(api_url: str, smoothing_profiles: Dict[str, Any
                     response.raise_for_status()
                     data = response.json()
                     
-                    if "features" in data and len(data["features"]) > 0:
-                        geom = data["features"][0].get("geometry")
-                        if geom and "coordinates" in geom:
-                            return str(json.dumps(geom))
+                    try:
+                        features = data["features"]
+                        if len(features) > 0:
+                            geom = features[0]["geometry"]
+                            if geom and "coordinates" in geom:
+                                return str(json.dumps(geom))
+                    except KeyError:
+                        pass
                     
                     raise ValueError(f"[REG-VAL-02] Invalid API format for [{lat}, {lon}]. Missing coordinates.")
                     

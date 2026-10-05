@@ -1,5 +1,5 @@
 # tests/test_REG_H3_SCH_02_03_contracts.py
-# VERSION ID: 03
+# VERSION ID: 04
 import pytest
 from pathlib import Path
 from core.engine import get_duckdb_connection
@@ -26,7 +26,6 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
         contract_3 = ParquetContractValidator.get_node_schema_contract()
         rows_3 = [{
             "h3_index": "622053393961615359::BIGINT",
-            "h3_index_str": "'622053393961615359'",
             "places_ids": "['poi_1', 'poi_2']::VARCHAR[]",
             "buildings_ids": "['bld_1']::VARCHAR[]",
             "transportation_segment_ids": "['seg_1', 'seg_2']::VARCHAR[]",

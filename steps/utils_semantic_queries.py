@@ -1,5 +1,5 @@
 # steps/utils_semantic_queries.py
-# VERSION ID: 01
+# VERSION ID: 03
 import re
 import logging
 import duckdb
@@ -74,7 +74,7 @@ def get_field_stats(conn: duckdb.DuckDBPyConnection, file_path: str, field_path:
                 res_match = re.search(r'h3_res(\d+)', field_path)
                 if res_match:
                     res_val = int(res_match.group(1))
-                    total_toi = toi_h3_totals.get(res_val, 1)
+                    total_toi = toi_h3_totals[res_val] if res_val in toi_h3_totals else 1
                     stats['toi_coverage'] = {'cells': stats['unique'], 'total': total_toi, 'pct': min(100.0, (stats['unique'] / total_toi) * 100.0)}
             elif not skip_top10 and not is_array and not is_h3:
                 top10_query = f"""
@@ -168,7 +168,7 @@ def get_spatial_and_h3_stats(conn: duckdb.DuckDBPyConnection, file_path: str, ro
                     res_match = re.search(r'h3_res(\d+)', h3_col)
                     if res_match and toi_h3_totals:
                         res_val = int(res_match.group(1))
-                        total_toi = toi_h3_totals.get(res_val, 1)
+                        total_toi = toi_h3_totals[res_val] if res_val in toi_h3_totals else 1
                         stats["polygons"]["h3"][h3_col] = {"cells": unique_cells, "total": total_toi, "pct": min(100.0, (unique_cells / total_toi) * 100.0)}
                 except duckdb.Error: pass
 
@@ -192,7 +192,7 @@ def get_spatial_and_h3_stats(conn: duckdb.DuckDBPyConnection, file_path: str, ro
                     res_match = re.search(r'h3_res(\d+)', h3_col)
                     if res_match and toi_h3_totals:
                         res_val = int(res_match.group(1))
-                        total_toi = toi_h3_totals.get(res_val, 1)
+                        total_toi = toi_h3_totals[res_val] if res_val in toi_h3_totals else 1
                         stats["lines"]["h3"][h3_col] = {"cells": unique_cells, "total": total_toi, "pct": min(100.0, (unique_cells / total_toi) * 100.0)}
                 except duckdb.Error: pass
 
@@ -207,7 +207,7 @@ def get_spatial_and_h3_stats(conn: duckdb.DuckDBPyConnection, file_path: str, ro
                     res_match = re.search(r'h3_res(\d+)', h3_col)
                     if res_match and toi_h3_totals:
                         res_val = int(res_match.group(1))
-                        total_toi = toi_h3_totals.get(res_val, 1)
+                        total_toi = toi_h3_totals[res_val] if res_val in toi_h3_totals else 1
                         stats["points"]["h3"][h3_col] = {"cells": unique_cells, "total": total_toi, "pct": min(100.0, (unique_cells / total_toi) * 100.0)}
                 except duckdb.Error: pass
 

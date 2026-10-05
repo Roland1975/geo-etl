@@ -1,5 +1,5 @@
 # core/logic_step_3.py
-# VERSION ID: 01
+# VERSION ID: 02
 import duckdb
 import time
 import logging
@@ -13,7 +13,7 @@ class Step3Processor:
     """
     [GLOBAL-ARC-12] Dynamic Feature Processing engine for Spatial Feature Store.
     [REG-H3-SCH-02] Horizontalizes entities into a Node Schema via strict spatial EQUI-JOIN.
-    Replaces legacy 1-N geometric clipping.
+    100% Data-Driven & Zero Trust. Legacy h3_index_str purged.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
@@ -33,7 +33,6 @@ class Step3Processor:
                 CREATE TABLE {output_table_name} AS 
                 SELECT 
                     NULL::BIGINT AS h3_index, 
-                    NULL::VARCHAR AS h3_index_str, 
                     []::VARCHAR[] AS places_ids, 
                     []::VARCHAR[] AS buildings_ids, 
                     []::VARCHAR[] AS buildings_part_ids,
@@ -92,12 +91,10 @@ class Step3Processor:
         t0 = log_perf("1. Array Unnesting, Sibling Extraction & Map Build", t0, context_id)
 
         # 2. Anti-Explosion Deduplication & Horizontalization [REG-H3-SCH-02]
-        # Exhaustive schema extraction ensuring zero data leak
         aggregation_sql = f"""
             CREATE TABLE {output_table_name} AS 
             SELECT 
                 h3_index,
-                CAST(h3_index AS VARCHAR) AS h3_index_str,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'places'), []::VARCHAR[]) AS places_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'buildings' AND type = 'building'), []::VARCHAR[]) AS buildings_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'buildings' AND type = 'building_part'), []::VARCHAR[]) AS buildings_part_ids,

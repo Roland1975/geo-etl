@@ -1,5 +1,6 @@
 # core/logic_step_99_hub.py
-# VERSION ID: 07
+# VERSION ID: 08
+
 import duckdb
 import logging
 import json
@@ -21,7 +22,7 @@ def _h3_to_polygon_wkt(h3_int: Optional[int]) -> Optional[str]:
         if coords[0] != coords[-1]: coords.append(coords[0])
         return f"POLYGON(({', '.join(coords)}))"
     except Exception as e:
-        logger.error(f"UDF Error in H3 QGIS grid generation: {e}")
+        logger.error(f"UDF Error in H3 grid generation: {e}")
         return None
 
 class QAHubExtractor:
@@ -29,7 +30,7 @@ class QAHubExtractor:
     [UI-PORTAL-02] QA Hub & Spoke MVC Extractor.
     Strict separation of concerns: computes math, joins, and GeoJSON structures natively in DuckDB.
     Enforces CAST(to_json(misc) AS VARCHAR) for safe STRUCT parsing.
-    Returns a clean, frontend-ready Python dictionary for Jinja2 rendering.
+    Dynamically converts BIGINT H3 indices to standard hex strings for the frontend UI.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
@@ -54,11 +55,11 @@ class QAHubExtractor:
             logger.warning(f"[UI-PORTAL-02] Missing metrics or isochrones for {costing}_{contour}m. QA Hub bypassed.")
             return {"error": "Missing Parquet files", "origins": []}
 
-        # 1. Extract the top X origins from Step 5 (Metrics)
+        # 1. Extract the top X origins from Step 5 (Metrics), converting BIGINT to hex string natively
         origins_query = f"""
             SELECT
                 origin_h3,
-                CAST(origin_h3 AS VARCHAR) AS origin_h3_str,
+                printf('%x', origin_h3) AS origin_h3_str,
                 accessible_places_count,
                 accessible_transit_stops_count,
                 accessible_buildings_count,
@@ -74,7 +75,6 @@ class QAHubExtractor:
             logger.error(f"[GLOBAL-ARC-27] Failed to query Step 5 metrics for QA Hub: {e}")
             raise e
 
-        # Resolve target resolution from Step 4 file layout (fallback logic)
         try:
             desc = self.conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{step4_file.as_posix()}')").fetchall()
             cols = [r[0] for r in desc]
@@ -122,7 +122,6 @@ class QAHubExtractor:
                 geojson_hull = json.loads(geom_row[1]) if geom_row[1] else None
                 geojson_cells = json.loads(geom_row[2]) if geom_row[2] else None
 
-                # Build valid GeoJSON FeatureCollection
                 if geojson_valhalla:
                     features.append({
                         "type": "Feature",
@@ -214,7 +213,6 @@ class QAHubExtractor:
             elif t_ids and not step2_transit.exists():
                 logger.warning(f"[UI-PORTAL-02] Transit stop file missing at {step2_transit.as_posix()}.")
 
-            # Pack the specific Origin context
             origins_data.append({
                 "origin_h3": origin_h3,
                 "origin_h3_str": origin_h3_str,

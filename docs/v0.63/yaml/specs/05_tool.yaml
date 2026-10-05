@@ -5,6 +5,14 @@ document:
   description: "Règles dictant le comportement des outils analytiques de post-traitement, d'audit QA et de la CLI DevEx."
 
 specifications:
+  - id: "TOOL-AUDIT-00"
+    perimeters:
+      - "STEP 0"
+    title: "Continuous TXT Audit"
+    description: "Générateur d'audit textuel ultra-léger déclenché dynamiquement à la fin d'une étape (ex: Step 0) pour offrir une observabilité immédiate sur les schémas et la nullité des données ingérées, sans attendre l'Étape 99."
+    implementation: "utils_execution.py::generate_txt_audit_step()"
+    test_binding: "N/A"
+    
   - id: "TOOL-AUDIT-02"
     perimeters:
       - "QA 99"

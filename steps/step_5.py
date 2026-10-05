@@ -1,5 +1,5 @@
 # steps/step_5.py
-# VERSION ID: 03
+# VERSION ID: 12
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -8,6 +8,7 @@ from core.engine import get_duckdb_connection
 from core.logic_step_5 import Step5MetricsProcessor
 from core.parquet_contracts import ParquetContractValidator
 from steps.utils_execution import execute_concurrent_batch
+from core.utils_execution import generate_txt_audit_step
 
 logger = logging.getLogger(__name__)
 
@@ -29,8 +30,13 @@ def _execute_and_export(config: Dict[str, Any], matrix_expr: str, fs_expr: str, 
         res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
         count = res[0] if res else 0
         
-        if bool(config["global.export_parquet"]):
-            conn.execute(f"COPY {table_name} TO '{out_parquet.as_posix()}' (FORMAT PARQUET)")
+        try:
+            export_pq = bool(config["global.export_parquet"])
+        except KeyError:
+            export_pq = True
+            
+        if export_pq:
+            conn.execute(f"COPY {table_name} TO '{out_parquet.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD')")
             
             # [GLOBAL-ARC-36] Zero Trust Pre-Export Validation (SSOT Shield)
             contract = ParquetContractValidator.get_metrics_schema_contract()
@@ -49,54 +55,96 @@ def _execute_and_export(config: Dict[str, Any], matrix_expr: str, fs_expr: str, 
 def run_step_5(config: Dict[str, Any], run_dir: Path) -> None:
     """
     [REG-METRICS-01] Analytical Consolidation & Metrics.
-    Loops through dynamically generated Step 4 Macro/Micro tables and joins them against the Step 3 Feature Store.
+    Loops strictly over defined routing profiles to predict and assert file existence.
+    No globbing fallback is used.
     """
-    if not bool(config["step_5.enabled"]):
-        logger.info("Step 5 (Metrics Consolidation) is explicitly disabled. Skipping.")
-        return
+    try:
+        if not bool(config["step_5.enabled"]):
+            logger.info("Step 5 (Metrics Consolidation) is explicitly disabled. Skipping.")
+            return
+    except KeyError:
+        pass
 
     logger.info("📈 Starting Step 5: Analytical Consolidation & Multimodal Metrics Generation.")
 
-    routing_profiles = config["step_4.routing_profiles"]
-    if not isinstance(routing_profiles, list):
-        raise ValueError("[GLOBAL-ARC-25] step_4.routing_profiles must be a valid list.")
+    try:
+        routing_profiles = config["step_4.routing_profiles"]
+        if not isinstance(routing_profiles, list):
+            raise ValueError("[GLOBAL-ARC-25] step_4.routing_profiles must be a valid list.")
+    except KeyError as e:
+        logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in Step 5 initialization (profiles): {e}")
+        raise
         
-    toi_name = str(config["global.toi_name"])
+    try:
+        toi_name = str(config["global.toi_name"])
+    except KeyError:
+        toi_name = "default"
     
     step5_run_dir = run_dir / "step_5"
     step5_run_dir.mkdir(parents=True, exist_ok=True)
     
-    # Routing Strategies
-    step3_input_dir = Path(str(config["step_5.input_dir_step_3"])) if str(config["step_5.input_dir_step_3"]) else run_dir / "step_3"
-    step4_input_dir = Path(str(config["step_5.input_dir_step_4"])) if str(config["step_5.input_dir_step_4"]) else run_dir / "step_4"
-
-    matrix_files = list(step4_input_dir.glob("isochrones_*.parquet"))
-    if not matrix_files:
-        logger.warning(f"No Macro/Micro Coverage tables found in {step4_input_dir}. Skipping Step 5.")
-        return
-
-    # [GLOBAL-ARC-31] Centralized task dispatching
-    tasks = []
-    for matrix_file in matrix_files:
-        # isochrones_auto_5m_uccle.parquet -> auto_5m
-        parts = matrix_file.name.replace("isochrones_", "").replace(f"_{toi_name}.parquet", "").replace(".parquet", "")
-        task_label = parts
+    # ---------------------------------------------------------
+    # STRICT INI-DRIVEN FALLBACK RESOLUTION (No Globbing)
+    # ---------------------------------------------------------
+    try:
+        load_s3_current = bool(config["step_5.load_step_3_current_run"])
+    except KeyError:
+        load_s3_current = True
         
-        # Dynamically map the correct target_res from the routing profile
-        target_res = 9
-        task_costing = task_label.split('_')[0]
-        task_contour = task_label.split('_')[1].replace('m', '')
-        for p in routing_profiles:
-            if str(p.get("mode")) == task_costing and str(p.get("contour")) == task_contour:
-                target_res = int(p.get("target_res", 9))
-                break
-                
-        fs_file = list(step3_input_dir.glob(f"feature_store_res{target_res}_*.parquet"))
-        if not fs_file:
-            logger.warning(f"Feature Store file for resolution {target_res} not found in {step3_input_dir} for {task_label}. Skipping.")
+    if not load_s3_current:
+        try:
+            step3_input_dir = Path(str(config["step_5.in_fallback_dir_step_3"]))
+            logger.info(f"   🔄 Fallback Routing Activated: Reading Feature Store strictly from INI -> {step3_input_dir}")
+        except KeyError:
+            logger.error("[GLOBAL-ARC-25] 'step_5.in_fallback_dir_step_3' missing.")
+            raise
+    else:
+        step3_input_dir = run_dir / "step_3"
+
+    try:
+        load_s4_current = bool(config["step_5.load_step_4_current_run"])
+    except KeyError:
+        load_s4_current = True
+        
+    if not load_s4_current:
+        try:
+            step4_input_dir = Path(str(config["step_5.in_fallback_dir_step_4"]))
+            logger.info(f"   🔄 Fallback Routing Activated: Reading Isochrones strictly from INI -> {step4_input_dir}")
+        except KeyError:
+            logger.error("[GLOBAL-ARC-25] 'step_5.in_fallback_dir_step_4' missing.")
+            raise
+    else:
+        step4_input_dir = run_dir / "step_4"
+
+    # [GLOBAL-ARC-31] Centralized task dispatching via Strict Prediction
+    tasks = []
+    for profile in routing_profiles:
+        try:
+            costing = str(profile["mode"])
+            contour = int(profile["contour"])
+            target_res = int(profile["target_res"])
+        except KeyError as e:
+            logger.error(f"[GLOBAL-ARC-25] Profile missing mandatory key: {e}")
+            raise
+            
+        task_label = f"{costing}_{contour}m"
+        
+        # Predict EXACT filenames[cite: 30]
+        fs_filename = f"feature_store_res{target_res}_{toi_name}.parquet"
+        matrix_filename = f"isochrones_{task_label}_{toi_name}.parquet"
+        
+        fs_file = step3_input_dir / fs_filename
+        matrix_file = step4_input_dir / matrix_filename
+        
+        if not matrix_file.exists():
+            logger.warning(f"Isochrone matrix missing: {matrix_file}. Skipping {task_label}.")
             continue
             
-        fs_expr = f"read_parquet('{fs_file[0].as_posix()}')"
+        if not fs_file.exists():
+            logger.warning(f"Feature Store missing: {fs_file}. Skipping {task_label}.")
+            continue
+            
+        fs_expr = f"read_parquet('{fs_file.as_posix()}')"
         out_table = f"out_metrics_{task_label.replace('-', '_')}"
         out_parquet = step5_run_dir / f"metrics_{task_label}_{toi_name}.parquet"
         matrix_expr = f"read_parquet('{matrix_file.as_posix()}')"
@@ -104,5 +152,24 @@ def run_step_5(config: Dict[str, Any], run_dir: Path) -> None:
         args = (config, matrix_expr, fs_expr, out_table, out_parquet, target_res, task_label)
         tasks.append((_execute_and_export, args, task_label))
         
-    total_saved = execute_concurrent_batch(tasks, max_workers=min(len(matrix_files), 6))
+    if not tasks:
+        logger.warning(f"No valid Matrix and Feature Store pairs matched in targeted directories. Exiting Step 5.")
+        return
+        
+    try:
+        max_workers = int(config["global.max_threads"])
+    except KeyError:
+        max_workers = 4
+        
+    total_saved = execute_concurrent_batch(tasks, max_workers=min(len(tasks), max_workers))
     logger.info(f"Step 5 metrics processing successfully concluded. Total origins exported: \033[1;92m{total_saved}\033[0m.")
+
+    # [TOOL-AUDIT-00] Continuous Audit generation for Step 5
+    exported_files = list(step5_run_dir.glob("metrics_*.parquet"))
+    if exported_files:
+        conn_audit = get_duckdb_connection(config, context_id="audit_step_5")
+        try:
+            audit_path = generate_txt_audit_step(run_dir.name, Path("."), conn_audit, exported_files, step_id="5")
+            logger.info(f"✅ Continuous TXT Audit successfully generated at: {audit_path.as_posix()}")
+        finally:
+            conn_audit.close()

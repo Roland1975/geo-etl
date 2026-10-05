@@ -1,35 +1,34 @@
 # config/contracts/03_step_4.yaml
-# VERSION ID: 02
+# VERSION ID: 03
+document:
+  title: "GeoParquet Data Contracts - Step 4"
+  description: "Contrat des Isochrones et Couvertures Spatiales (Valhalla Engine)."
+
 contracts:
-  - step: "Step 4: Isochrone Flattened Schema (Macro/Micro)"
+  - step: "Step 4: Coverage Matrices"
+    theme: "ALL_ACTIVE_THEMES"
     metadata:
-      target_crs: "EPSG:3812"
-      origin_crs: "Computed dynamically from WGS84 network centroids. [REG-H3-SCH-03]"
+      target_crs: "OGC:CRS84"
+      geometry: "Strict Polygon"
+      note: "Résolution H3 dynamique (origin_res / target_res). Isochrones natifs Valhalla conservés en WGS84."
     columns:
       - name: "origin_h3"
         type: "BIGINT"
-        description: "Network-Centric origin H3 cell (dynamic seed resolution)."
       - name: "costing"
         type: "VARCHAR"
-        description: "Transport model (e.g., auto, bicycle, pedestrian)."
       - name: "contour"
         type: "INTEGER"
-        description: "Time contour limit (in minutes)."
+      # Colonnes dynamiques gérées par le validateur selon le profil de routing
       - name: "h3_cell_res9"
         type: "BIGINT"
-        description: "Flattened H3 cell at resolution 9 (Macro Phase). Present if target_res=9."
       - name: "h3_cell_res10"
         type: "BIGINT"
-        description: "Flattened H3 cell at resolution 10 (Micro Phase). Present if target_res=10."
       - name: "parent_h3_res9"
         type: "BIGINT"
-        description: "Mathematical parent at res 9 for fast broad-phase JOIN. Present if target_res=10."
+      # Géométries WGS84 natives issues du moteur Valhalla
       - name: "geom_valhalla"
-        type: "GEOMETRY"
-        description: "Native Valhalla-generated footprint reprojected to EPSG:3812."
+        type: "GEOMETRY('OGC:CRS84')"
       - name: "geom_h3_hull"
-        type: "GEOMETRY"
-        description: "Strict adaptive morphological hull derived exclusively from the H3 cells spatial aggregate (geom_cells_3812) to ensure perfect topological parity [GLOBAL-ARC-32]."
+        type: "GEOMETRY('OGC:CRS84')"
       - name: "is_island"
         type: "BOOLEAN"
-        description: "Boolean flag triggered by heuristic ratio (km²/min) detecting disconnected Valhalla topological networks [REG-VAL-07]."

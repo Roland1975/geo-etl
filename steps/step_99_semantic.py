@@ -1,5 +1,5 @@
 # steps/step_99_semantic.py
-# VERSION ID: 03
+# VERSION ID: 05
 
 import re
 import ast
@@ -47,6 +47,7 @@ FILTER_MAPPINGS: Dict[str, str] = {
 def get_toi_h3_totals(run_dir: Path) -> Dict[int, int]:
     """
     Computes total H3 cells for the active TOI dynamically based on the Run's frozen settings.
+    [GLOBAL-ARC-25] Strictly avoids permissive fallbacks in config loading.
     """
     totals: Dict[int, int] = {}
     try:
@@ -56,7 +57,12 @@ def get_toi_h3_totals(run_dir: Path) -> Dict[int, int]:
         
         parser = configparser.ConfigParser()
         parser.read(config_path, encoding='utf-8')
-        toi_str = parser.get("global", "toi", fallback="")
+        
+        try:
+            toi_str = parser["global"]["toi"]
+        except KeyError:
+            return totals
+            
         if not toi_str: 
             return totals
             
@@ -248,11 +254,9 @@ def run_semantic_matrix_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDB
     audit_dir = run_dir / "step_99"
     audit_dir.mkdir(parents=True, exist_ok=True)
     
-    # Extract contextual elements from the Run's frozen Time Capsule
     toi_h3_totals = get_toi_h3_totals(run_dir)
     ini_filters = get_ini_filters(run_dir)
     
-    # 1. Output purely text-based fast fallback audit mapping to dynamically routed directories
     parquet_files = []
     for step in ['step_0', 'step_1', 'step_2']:
         if step_dirs[step].exists():
@@ -261,13 +265,11 @@ def run_semantic_matrix_audit(run_name: str, base_dir: Path, conn: duckdb.DuckDB
     txt_path = generate_txt_audit(run_name, base_dir, conn, parquet_files)
     logger.info(f"✅ TXT Audit successfully generated at: {txt_path}")
     
-    # 2. Extract Data 
     schemas_data = audit_parquet_files(run_name, base_dir, conn, toi_h3_totals, step_dirs)
     
     if not schemas_data: 
         logger.warning("⚠️ Warning: No valid Step 0/1/2 schemas extracted for the HTML Matrix.")
     else:
-        # 3. Render HTML Dashboards
         for target_step in ['step_0', 'step_1', 'step_2']:
             generate_step_html(target_step, schemas_data, str(audit_dir / f"semantic_audit_{target_step}_{run_name}.html"), run_name, base_dir, FILTER_MAPPINGS)
             

@@ -1,5 +1,5 @@
 <!-- steps/templates/portal_index.html.j2 -->
-<!-- VERSION ID: 09 -->
+<!-- VERSION ID: 11 -->
 <!-- [UI-PORTAL-01] Jinja2 Master Template for the Run Quality Assurance Portal -->
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
@@ -140,22 +140,9 @@
 
             <!-- System Logs & Exports Module -->
             <article class="report-card">
-                <h3><span class="icon">⚙</span> QGIS & System Artifacts</h3>
+                <h3><span class="icon">⚙</span> System Artifacts</h3>
                 
                 <ul class="report-list">
-                    <!-- QGIS Workspaces -->
-                    {% if qgis_workspaces and qgis_workspaces.count > 0 %}
-                        <li class="logs" style="border-left-color: #10b981;">
-                            <span class="report-title">QGIS Isochrone Workspaces</span>
-                            <span class="report-desc">{{ qgis_workspaces.count }} distributed .qgs files generated in <code>../step_4/workspaces/</code>.</span>
-                        </li>
-                    {% else %}
-                        <li class="logs" style="border-left-color: #475569;">
-                            <span class="report-title">QGIS Workspaces</span>
-                            <span class="report-desc">No workspaces generated for this run.</span>
-                        </li>
-                    {% endif %}
-
                     <!-- TXT Audits & Logs -->
                     {% if system_logs %}
                         {% for log in system_logs %}

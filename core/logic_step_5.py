@@ -1,5 +1,5 @@
 # core/logic_step_5.py
-# VERSION ID: 01
+# VERSION ID: 02
 import duckdb
 import logging
 from typing import Optional
@@ -46,6 +46,7 @@ class Step5MetricsProcessor:
 
         # [REG-METRICS-01] Flattened INNER JOIN with distinct aggregation (Multimodal)
         # Calculates intersections independently to avoid ZIP arrays interference
+        # Fully relies on native BIGINT spatial keys.
         sql_query = f"""
         WITH origins AS (
             -- Preserves all routed origins perfectly even if they intersect 0 physical entities
