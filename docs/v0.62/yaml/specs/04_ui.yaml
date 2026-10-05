@@ -1,5 +1,5 @@
-# docs/v0.61/yaml/specs/04_ui.yaml
-# VERSION ID: 08
+# docs/v0.62/yaml/specs/04_ui.yaml
+# VERSION ID: 09
 document:
   title: "User Interface & Visualization Rules (UI-X)"
   description: "Règles dictant la génération des Workspaces QGIS, les optimisations de rendu graphique et l'assemblage du portail HTML."
@@ -104,6 +104,6 @@ specifications:
     perimeters:
       - "QA 99"
     title: "QA Hub & Spoke Accessibility Benchmarking"
-    description: "Interface statique modulaire validant les Use Cases d'accessibilité. Croise les origines H3 de l'Étape 5 (métriques), l'Étape 4 (GeoJSON Dual Geometry) et l'Étape 2 (Noms/Catégories POI). Pour garantir la stabilité MVP, la logique impose de cibler strictement le profil 'pedestrian' 15m avec une limite stricte de 5 origines maximum (Code en dur justifié par ce contrat)."
-    implementation: "QAHubExtractor + Jinja2 (Hub & Spoke Pattern)"
+    description: "Interface statique modulaire validant les Use Cases d'accessibilité. Extracteur MVC ciblant un échantillon d'origines (ex: pedestrian 15m) pour extraire la Triple Géométrie et les métadonnées sémantiques. Le Spoke implémente une symbiose UX avancée : grille fluide (PicoCSS), onglets Master-Detail séparant POIs et Transit, intégration de Simple-DataTables pour le tri, et pilotage dynamique de la carte via JavaScript (flyTo et popups sur clic dans les tableaux)."
+    implementation: "QAHubExtractor + Jinja2 (Hub & Spoke Pattern) + Simple-DataTables"
     test_binding: "test_UI_PORTAL_02_qa_hub.py"

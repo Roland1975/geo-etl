@@ -1,5 +1,5 @@
 # tests/test_UI_PORTAL_02_qa_hub.py
-# VERSION ID: 06
+# VERSION ID: 07
 import duckdb
 import pytest
 from pathlib import Path
@@ -12,6 +12,7 @@ def test_UI_PORTAL_02_qa_hub_extraction_success(memory_db: duckdb.DuckDBPyConnec
     """
     [UI-PORTAL-02] QA Hub & Spoke MVC Extractor.
     Validates the strict MVC extraction of TRIPLE Geometries and semantic POI/Stops mapping.
+    Ensures robust JSON parsing of STRUCTs and extraction of WGS84 lon/lat for UX Symbiosis (flyTo).
     [GLOBAL-ARC-28] Uses ContractMockBuilder strictly to simulate Step 2, 4, and 5 Parquets.
     """
     run_name = "test_hub_run"
@@ -70,7 +71,7 @@ def test_UI_PORTAL_02_qa_hub_extraction_success(memory_db: duckdb.DuckDBPyConnec
         "theme": "'places'",
         "type": "'place'",
         "geometry": "ST_GeomFromText('POINT(649010 665010)')",
-        # Using Native STRUCT mock instead of JSON string
+        # Using Native STRUCT mock (DuckDB will parse this into JSON via CAST(to_json(misc) AS VARCHAR))
         "misc": "{'categories': {'primary': 'bakery'}, 'names': {'primary': 'Le Pain Quotidien'}}",
     }]
     ContractMockBuilder.create_table(memory_db, "mock_step2_places", contract_2, rows_2)
@@ -84,7 +85,7 @@ def test_UI_PORTAL_02_qa_hub_extraction_success(memory_db: duckdb.DuckDBPyConnec
         "theme": "'transit'",
         "type": "'stop'",
         "geometry": "ST_GeomFromText('POINT(649020 665020)')",
-        # Using Native STRUCT mock instead of JSON string
+        # Using Native STRUCT mock
         "misc": "{'operator': 'STIB', 'name': 'Gare Centrale'}",
     }]
     ContractMockBuilder.create_table(memory_db, "mock_step2_transit", contract_2_transit, rows_2_transit)
@@ -104,14 +105,19 @@ def test_UI_PORTAL_02_qa_hub_extraction_success(memory_db: duckdb.DuckDBPyConnec
     assert origin_data["metrics"]["transit_count"] == 1, "Accessibility Metrics mismatch."
     assert origin_data["metrics"]["buildings_count"] == 5, "Accessibility Metrics mismatch."
     
-    # 2. Semantic POI Extraction Validation (Step 2 JOIN) using NATIVE DuckDB STRUCT translation
+    # 2. Semantic POI Extraction Validation (Step 2 JOIN) using NATIVE DuckDB JSON translation
     assert len(origin_data["pois"]) == 1, "Expected exactly 1 semantically resolved POI."
-    assert origin_data["pois"][0]["name"] == "Le Pain Quotidien", "POI Semantic Name mismatch."
-    assert origin_data["pois"][0]["category"] == "bakery", "POI Semantic Category mismatch."
+    poi = origin_data["pois"][0]
+    assert poi["name"] == "Le Pain Quotidien", "POI Semantic Name mismatch."
+    assert poi["category"] == "bakery", "POI Semantic Category mismatch."
+    assert "lon" in poi and "lat" in poi, "UX Symbiosis Violation: Missing geographic coordinates for MapLibre flyTo."
+    assert poi["lon"] < 180 and poi["lat"] < 90, "UX Symbiosis Violation: Coordinates not properly reprojected to WGS84."
 
     assert len(origin_data["stops"]) == 1, "Expected exactly 1 semantically resolved Transit Stop."
-    assert origin_data["stops"][0]["name"] == "Gare Centrale", "Stop Name mismatch."
-    assert origin_data["stops"][0]["category"] == "STIB", "Stop Operator mismatch."
+    stop = origin_data["stops"][0]
+    assert stop["name"] == "Gare Centrale", "Stop Name mismatch."
+    assert stop["category"] == "STIB", "Stop Operator mismatch."
+    assert "lon" in stop and "lat" in stop, "UX Symbiosis Violation: Missing geographic coordinates for Transit Stops."
     
     # 3. GeoJSON TRIPLE Geometry Validation & WGS84 Reprojection
     features = origin_data["geojson"]["features"]

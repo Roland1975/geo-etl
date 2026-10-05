@@ -1,5 +1,5 @@
 # core/logic_step_99_hub.py
-# VERSION ID: 06
+# VERSION ID: 07
 import duckdb
 import logging
 import json
@@ -24,16 +24,15 @@ def _h3_to_polygon_wkt(h3_int: Optional[int]) -> Optional[str]:
         logger.error(f"UDF Error in H3 QGIS grid generation: {e}")
         return None
 
-
 class QAHubExtractor:
     """
     [UI-PORTAL-02] QA Hub & Spoke MVC Extractor.
     Strict separation of concerns: computes math, joins, and GeoJSON structures natively in DuckDB.
+    Enforces CAST(to_json(misc) AS VARCHAR) for safe STRUCT parsing.
     Returns a clean, frontend-ready Python dictionary for Jinja2 rendering.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
-        # Ensure spatial extension is active for GeoJSON conversions
         self.conn.execute("INSTALL spatial; LOAD spatial;")
         
         try:
@@ -99,7 +98,7 @@ class QAHubExtractor:
                     SELECT 
                         FIRST(geom_valhalla) AS g_val,
                         FIRST(geom_h3_hull) AS g_hull,
-                        list({h3_cell_expr}) AS cells_list
+                        list({h3_cell_expr}) FILTER (WHERE {h3_cell_expr} IS NOT NULL) AS cells_list
                     FROM read_parquet('{step4_file.as_posix()}')
                     WHERE origin_h3 = {origin_h3}
                 )
@@ -148,7 +147,7 @@ class QAHubExtractor:
                 "features": features
             }
 
-            # 3. Native STRUCT Extraction: Semantic details and X,Y coords for accessible POIs from Step 2
+            # 3. Robust JSON Extraction: Semantic details and X,Y coords for accessible POIs from Step 2
             pois = []
             if p_ids and step2_places.exists():
                 ids_str = ", ".join([f"'{uid}'" for uid in p_ids])
@@ -156,7 +155,7 @@ class QAHubExtractor:
                     poi_query = f"""
                         SELECT
                             id,
-                            misc,
+                            CAST(to_json(misc) AS VARCHAR) AS misc_json,
                             ST_X(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))) AS lon,
                             ST_Y(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))) AS lat
                         FROM read_parquet('{step2_places.as_posix()}')
@@ -165,13 +164,11 @@ class QAHubExtractor:
                     try:
                         poi_rows = self.conn.execute(poi_query).fetchall()
                         for pr in poi_rows:
-                            # DuckDB natively maps the STRUCT to a Python dictionary
-                            misc_dict = pr[1] if isinstance(pr[1], dict) else {}
+                            misc_json_str = pr[1]
+                            misc_dict = json.loads(misc_json_str) if misc_json_str else {}
                             
-                            # Safe Introspection using dict.get()
                             categories = misc_dict.get("categories", {})
                             cat = categories.get("primary", "Unknown") if isinstance(categories, dict) else misc_dict.get("primary", "Unknown")
-                            
                             names = misc_dict.get("names", {})
                             name = names.get("primary", "Unnamed") if isinstance(names, dict) else misc_dict.get("name", "Unnamed")
 
@@ -185,7 +182,7 @@ class QAHubExtractor:
                     except duckdb.Error as e:
                         logger.warning(f"[UI-PORTAL-02] Failed to query POIs semantics natively: {e}")
 
-            # 4. Native STRUCT Extraction: Semantic details and X,Y coords for Transit Stops
+            # 4. Robust JSON Extraction: Semantic details and X,Y coords for Transit Stops
             stops = []
             if t_ids and step2_transit.exists():
                 ids_str = ", ".join([f"'{uid}'" for uid in t_ids])
@@ -193,7 +190,7 @@ class QAHubExtractor:
                     stop_query = f"""
                         SELECT
                             id,
-                            misc,
+                            CAST(to_json(misc) AS VARCHAR) AS misc_json,
                             ST_X(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))) AS lon,
                             ST_Y(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))) AS lat
                         FROM read_parquet('{step2_transit.as_posix()}')
@@ -202,8 +199,8 @@ class QAHubExtractor:
                     try:
                         stop_rows = self.conn.execute(stop_query).fetchall()
                         for sr in stop_rows:
-                            # DuckDB natively maps the STRUCT to a Python dictionary
-                            misc_dict = sr[1] if isinstance(sr[1], dict) else {}
+                            misc_json_str = sr[1]
+                            misc_dict = json.loads(misc_json_str) if misc_json_str else {}
                             
                             stops.append({
                                 "id": sr[0],
@@ -227,11 +224,10 @@ class QAHubExtractor:
                     "buildings_count": b_cnt
                 },
                 "geojson": feature_collection,
-                "pois": sorted(pois, key=lambda x: x["category"]),
-                "stops": sorted(stops, key=lambda x: x["category"])
+                "pois": sorted(pois, key=lambda x: str(x.get("category", ""))),
+                "stops": sorted(stops, key=lambda x: str(x.get("category", "")))
             })
 
-        # Final Hub Context Dictionary
         return {
             "run_id": run_dir.name,
             "costing": costing,

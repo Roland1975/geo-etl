@@ -1,5 +1,5 @@
 # config/contracts/01_step_1_2.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 contracts:
   - step: "Step 1 & Step 2: H3 Indexation & Semantic Master"
     metadata:
@@ -26,7 +26,7 @@ contracts:
         description: "Data increment version."
       - name: "misc"
         type: "STRUCT"
-        description: "Consolidated semantic structure (used for filtering)."
+        description: "Consolidated semantic structure. CRITICAL: Must be extracted using DuckDB's CAST(to_json(misc) AS VARCHAR) to prevent BinderExceptions on sparse structs during QA reading."
       - name: "qgis_misc_str"
         type: "VARCHAR"
         description: "Stringified extraction of semantic subtypes bypassing GDAL subsetString STRUCT parsing limitations [UI-QGIS-09]."

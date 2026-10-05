@@ -1,19 +1,26 @@
 <!-- steps/templates/components/spoke_map.js.j2 -->
-<!-- VERSION ID: 02 -->
+<!-- VERSION ID: 03 -->
 <script>
     // Global registry for markers to allow external triggering from tables
     window.mapMarkers = {};
     window.mapInstance = null;
 
-    // Global function triggered by table row onclick
+    // Global function triggered by table row onclick (Symbiosis Table -> Map)
     window.flyToFeature = function(lon, lat, id, name, category) {
         if (!window.mapInstance) return;
         
         window.mapInstance.flyTo({
             center: [lon, lat],
-            zoom: 16,
-            essential: true
+            zoom: 17,
+            essential: true,
+            duration: 1000
         });
+
+        // Close existing open popups
+        const popups = document.getElementsByClassName('maplibregl-popup');
+        if (popups.length) {
+            popups[0].remove();
+        }
 
         const marker = window.mapMarkers[id];
         if (marker) {
@@ -25,21 +32,22 @@
 
     document.addEventListener("DOMContentLoaded", () => {
         // 1. Initialize Simple-DataTables for Sort & Search
-        const dtPois = new simpleDatatables.DataTable("#table-pois", {
+        const dtOptions = {
             searchable: true,
             sortable: true,
-            perPage: 10,
-            labels: { placeholder: "Filter Category or Name...", perPage: "entries per page", noRows: "No accessible entries found", info: "Showing {start} to {end} of {rows} entries" }
-        });
+            perPage: 8,
+            labels: { 
+                placeholder: "Search Name or Category...", 
+                perPage: "entries per page", 
+                noRows: "No accessible entries found", 
+                info: "Showing {start} to {end} of {rows} entries" 
+            }
+        };
+        
+        const dtPois = new simpleDatatables.DataTable("#table-pois", dtOptions);
+        const dtTransit = new simpleDatatables.DataTable("#table-transit", dtOptions);
 
-        const dtTransit = new simpleDatatables.DataTable("#table-transit", {
-            searchable: true,
-            sortable: true,
-            perPage: 10,
-            labels: { placeholder: "Filter Stop Name...", perPage: "entries per page", noRows: "No transit stops accessible", info: "Showing {start} to {end} of {rows} entries" }
-        });
-
-        // 2. Tab Switching Logic
+        // 2. Tab Switching Logic (Master-Detail)
         const btnPois = document.getElementById('btn-tab-pois');
         const btnTransit = document.getElementById('btn-tab-transit');
         const containerPois = document.getElementById('container-pois');
@@ -151,12 +159,13 @@
 
                 const popupContent = `
                     <h3>${item.name}</h3>
-                    <p><strong>Category:</strong> <kbd style="background: #e5e7eb; color: #000; padding: 2px 4px; border-radius: 4px;">${item.category}</kbd></p>
-                    <p style="margin-top: 5px;"><strong>Type:</strong> ${typeLabel}</p>
-                    <p style="font-family: monospace; font-size: 0.8em; color: #6b7280; margin-top: 8px;">ID: ${item.id}</p>
+                    <p><strong>Category:</strong> <kbd style="background: #e5e7eb; color: #000; padding: 2px 6px; border-radius: 4px; font-size: 0.9em;">${item.category}</kbd></p>
+                    <p style="margin-top: 6px;"><strong>Type:</strong> ${typeLabel}</p>
+                    <p style="font-family: monospace; font-size: 0.8em; color: #6b7280; margin-top: 10px;">ID: ${item.id}</p>
                 `;
                 
-                const popup = new maplibregl.Popup({ offset: 25 }).setHTML(popupContent);
+                const popup = new maplibregl.Popup({ offset: 25, closeButton: true, maxWidth: '300px' })
+                    .setHTML(popupContent);
                 
                 const marker = new maplibregl.Marker({ color: colorHex })
                     .setLngLat([item.lon, item.lat])
@@ -172,7 +181,7 @@
             // Auto-fit bounding box to geometries natively using turf.js
             try {
                 const bbox = turf.bbox(geojsonData);
-                map.fitBounds(bbox, { padding: 40, duration: 800 });
+                map.fitBounds(bbox, { padding: 50, duration: 800 });
             } catch (err) {
                 console.warn("Could not compute Turf bbox for fitting.", err);
             }

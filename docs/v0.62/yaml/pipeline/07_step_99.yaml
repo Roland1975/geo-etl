@@ -1,5 +1,5 @@
-# docs/v0.61/yaml/pipeline/07_step_99.yaml
-# VERSION ID: 04
+# docs/v0.62/yaml/pipeline/07_step_99.yaml
+# VERSION ID: 05
 steps:
   - id: "step_99"
     title: "Step 99: Quality Assurance & Portal"
@@ -40,8 +40,9 @@ steps:
         name: "QA Hub & Spoke Generation [UI-PORTAL-02]"
         details:
           - "Extract a strict sample of 5 routing origins for the pedestrian 15m multimodal profile."
-          - "Cross-reference geom_h3_hull and geom_valhalla (Step 4), pre-computed accessibility counts (Step 5), and POI semantic identities (Step 2)."
-          - "Transform Lambert 2008 geometries into WGS84 GeoJSON strictly within DuckDB and inject dictionary contexts into component-driven Jinja2 templates."
+          - "Extract Triple Geometry natively: ST_AsGeoJSON mappings for Valhalla Trace, H3 Mathematical Hull, and Vectorized H3 Cells."
+          - "Enforce robust STRUCT semantic parsing strictly via DuckDB CAST(to_json(misc) AS VARCHAR) to prevent runtime BinderExceptions on sparse schemas."
+          - "Compute X/Y centroids (lon, lat) dynamically via EPSG:3812 to WGS84 reprojection for precise MapLibre marker anchoring."
       - id: "4"
         name: "Portal Assembly"
         details:
@@ -50,9 +51,10 @@ steps:
       Cette ultime étape agit comme un système de surveillance intégré, déclenché automatiquement en fin de cycle ETL [REG-QA-01]. 
       En instanciant une base de données DuckDB en mémoire (:memory:) totalement décorrélée du flux d'écriture transactionnel de la pipeline, 
       elle exécute une batterie d'audits statiques. 
-      La version 0.61 a décorrélé formellement la source de ces audits via la règle [REG-GEN-SRC-01] permettant d'analyser un run de test complet ou 
-      de valider des données antérieures. Nouveauté architecturale : le moteur déploie le "QA Hub & Spoke" [UI-PORTAL-02], un extracteur MVC ciblant chirurgicalement 
-      un échantillon d'origines (ex: pedestrian 15m) pour valider visuellement et sémantiquement l'accessibilité réelle. Ce module croise 
-      les identifiants POI agrégés du Feature Store avec les dictionnaires sémantiques "misc" nettoyés de l'Étape 2, convertissant 
-      simultanément les enveloppes isochrones (Étape 4) en GeoJSON natif. Le tout est injecté dans des templates Jinja2 modulaires (MapLibre GL JS).
-      Enfin, l'ensemble de ces rapports analytiques, combinés aux Workspaces QGIS, est agrégé dans un Hub HTML piloté par PicoCSS, fournissant au data engineer un portail unifié.
+      La stratégie de routage dynamique [REG-GEN-SRC-01] permet d'analyser un run de test complet ou de valider des données antérieures. 
+      Le module "QA Hub & Spoke" [UI-PORTAL-02] est un extracteur MVC ciblant chirurgicalement un échantillon d'origines (pedestrian 15m) pour valider 
+      visuellement l'accessibilité réelle. 
+      L'extraction garantit une stabilité structurelle absolue en convertissant les types complexes STRUCT via la méthode native `CAST(to_json(misc) AS VARCHAR)`. 
+      L'UI projette désormais une Triple Géométrie complète (Trace, Enveloppe Mathématique, Grille de Cellules) via MapLibre GL JS, et extrait mathématiquement 
+      les coordonnées géographiques (X, Y) pour instancier des marqueurs interactifs liés aux données sémantiques.
+      L'ensemble de ces rapports analytiques est agrégé dans un Hub HTML piloté par PicoCSS, fournissant au data engineer un portail unifié et hautement interactif.

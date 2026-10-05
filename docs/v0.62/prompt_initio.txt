@@ -1,0 +1,69 @@
+================================================================================
+PROMPT DE CALIBRATION - v0.62 : QA PORTAL UX, STRUCT STABILITY & REFACTORING
+================================================================================
+
+FICHIER FOURNI : L'export complet de la codebase généré par `tools/export_codebase.py` (incluant le meta prompt, le code, les spécifications YAML, les contrats Parquet et les fichiers de la pipeline). Ce fichier représente l'Unique Source de Vérité (SSOT) de l'état actuel de la v0.61.
+
+CONTEXTE ET DIAGNOSTIC :
+La version 0.61 a accompli avec succès la mise en place du laboratoire d'accessibilité (QA Hub & Spoke) à l'Étape 99, ainsi que l'intégration du routage dynamique des données (Fallback Dir) permettant d'auditer des runs antérieurs. 
+Cependant, des faiblesses ont été identifiées :
+1. Fragilité de lecture des types complexes DuckDB : La lecture des colonnes `STRUCT` (comme `misc`) provoque des BinderExceptions ou des retours vides (ex: 0 Transit Stops affichés malgré leur présence dans les métriques).
+2. UX perfectible : L'interface du Hub manque de fluidité (colonnes écrasées), la carte n'affiche qu'une géométrie duale au lieu de triple (Trace, Hull, Cells), et les listes (POIs, Stops) manquent d'interactivité.
+3. Dette technique de documentation : L'introduction rapide de nouveaux tags et composants lors de la v0.61 a créé une légère dissymétrie entre le code, les YAML, et les tests.
+
+OBJECTIFS DE LA v0.62 :
+1. STRUCT Stability & Contrats Parquet : Résoudre définitivement le problème de lecture de la colonne `misc`. Le `parquet_contracts.yaml` doit dicter des règles strictes respectées tant à la SAUVEGARDE qu'à la LECTURE. Si nécessaire, faire évoluer le contrat YAML pour imposer des règles de casting sécurisées (ex: conversion JSON native garantissant le parsing Python).
+2. Refonte Interactive du Spoke (MVC & UX) : 
+   - Remplacer le layout rigide par une grille CSS fluide (`auto-fit`).
+   - Intégrer la Triple Géométrie (Valhalla, Hull, Cells) sur MapLibre.
+   - Ajouter un système d'onglets (Master-Detail) pour séparer les POIs des Transit Stops.
+   - Intégrer Simple-DataTables pour le tri et le filtrage des tableaux.
+   - Créer une symbiose Carte/Tableau : chaque ligne cliquée déclenche un `flyTo` vers la carte et ouvre un Popup contextuel riche (avec liens d'ancrage vers les données brutes si nécessaire).
+3. Alignement & Refactoring (Tag-Driven) : Aligner formellement les tags, les specs, le code, les tests unitaires et la pipeline YAML. Exploiter l'introduction de ces nouveaux tags comme une opportunité pour refactoriser proprement le code de l'Étape 99.
+
+--------------------------------------------------------------------------------
+[REGLES ABSOLUES - OVERRIDE SYSTEM PROMPT v05]
+--------------------------------------------------------------------------------
+- TAG-DRIVEN DEV : Maintiens rigoureusement la nomenclature [GLOBAL-ARC-X], [REG-X], [UI-X]. L'alignement doit être absolu entre les règles métier (YAML), le code Python et les Tests Unitaires.
+- ZERO PLACEHOLDER : Ne génère JAMAIS de code tronqué. Chaque fichier doit être restitué dans son intégralité formelle, prêt au copier-coller.
+- DECOUPLED MICRO VERSIONING : L'en-tête de CHAQUE fichier généré doit contenir son chemin exact et `# VERSION ID: XX` (ex: 01, 02...). Lorsqu'une logique change, incrémente UNIQUEMENT le VERSION ID du sous-composant modifié.
+- SSOT-DRIVEN MOCKS : Tous les nouveaux tests doivent impérativement utiliser le `ContractMockBuilder` [GLOBAL-ARC-28].
+- STRICT BILINGUALISM : Code, HTML, SQL, variables, docstrings 100% en anglais. Chat et documentation YAML en français.
+- STRICT DELIVERY FORMAT : 1 fichier généré = 1 bloc Markdown exclusif. Pas de bannières décoratives. Utiliser 4 backticks (````markdown) pour encapsuler un fichier Markdown ou YAML.
+- STRICT_MVC_SEPARATION : Python (DuckDB) fait les mathématiques, les tris et la conversion GeoJSON. Jinja2 fait UNIQUEMENT l'itération d'affichage. Le dictionnaire de contexte injecté dans le template doit être "prêt à afficher".
+- PICO_CSS_NATIVE : Utilisation maximale des grilles et balises sémantiques natives de Pico.css.
+- COMPONENT_DRIVEN_TEMPLATES : Interdiction de générer des fichiers HTML monolithiques (> 150 lignes). Les blocs complexes doivent être isolés via `{% include 'components/...' %}` ou des `{% macro %}`.
+
+--------------------------------------------------------------------------------
+[METHODOLOGIE DE TRAVAIL ET LIMITES DE MEMOIRE]
+--------------------------------------------------------------------------------
+- TOKEN ECONOMY : Sois chirurgical. Aucun blabla introductif/conclusif.
+- CONTROLLED ITERATIONS : Traite le développement par lots logiques (1 à 2 fichiers majeurs par réponse). Termine ton message par "SUIVANT" et ne passe à la suite QUE sur le mot-clé exact de l'utilisateur : "SUIVANT".
+- FRACTAL ARCHITECTURE : Isolation stricte des langages (SQL lourd dans `.sql`, HTML/JS lourd dans `.html.j2`).
+
+--------------------------------------------------------------------------------
+LIVRABLES ATTENDUS (Itérations séquentielles)
+--------------------------------------------------------------------------------
+L'intervention sera découpée selon les livrables suivants :
+
+1. Stabilisation des Contrats & Logique d'Extraction :
+- `config/contracts/*.yaml` & `core/parquet_contracts.py` : Mise à jour des règles de lecture/écriture des `STRUCT`.
+- `core/logic_step_99_hub.py` : Refactoring de la requête d'extraction (intégration de la Triple Géométrie, extraction des coordonnées X/Y, et parsing robuste de `misc`).
+
+2. Front-End (Templates & MapLibre) :
+- `steps/templates/qa_hub_index.html.j2` : Layout fluide (`auto-fit`) et badges compacts.
+- `steps/templates/qa_spoke_detail.html.j2` & `components/spoke_map.js.j2` : Intégration des onglets, de Simple-DataTables, des marqueurs, et de la symbiose clic-tableau/popup-carte.
+
+3. Alignement SSOT & Documentation :
+- `docs/v0.62/yaml/specs/*.yaml` & `docs/v0.62/yaml/pipeline/*.yaml` : Réalignement complet des tags et description de l'architecture.
+
+4. Tests Unitaires :
+- `tests/test_UI_PORTAL_02_qa_hub.py` (et autres si refactoring) : Adaptation stricte aux nouveaux contrats `STRUCT` et validation de la présence de la Triple Géométrie et des marqueurs dans le mock.
+
+--------------------------------------------------------------------------------
+MODE OPÉRATOIRE
+--------------------------------------------------------------------------------
+1. Confirme ton assimilation de ce périmètre v0.62 (Priorité à la stabilité STRUCT et à l'UX symbiotique).
+2. Propose ton Plan d'Action séquentiel détaillé.
+3. À la fin de ton message, demande-moi de taper "SUIVANT" pour déclencher l'Itération 1.
+================================================================================
