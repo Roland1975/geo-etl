@@ -1,5 +1,5 @@
-# docs/v0.66/yaml/specs/01_global_arc.yaml
-# VERSION ID: 08
+# docs/v0.67/yaml/specs/01_global_arc.yaml
+# VERSION ID: 09
 document:
   title: "Architectural Constraints (GLOBAL-ARC)"
   description: "Règles fondamentales d'architecture, de gestion mémoire et de résilience du pipeline."
@@ -58,7 +58,7 @@ specifications:
       - "STEP 4"
       - "STEP 5"
     title: "Empty State Resilience & Short-Circuit"
-    description: "Garantit la continuité de la pipeline face à des couches vides (0 entité téléchargée ou survivante). En cas d'absence de données, l'orchestrateur court-circuite l'exécution spatiale lourde et génère instantanément un GeoParquet de zéro ligne en castant formellement chaque colonne (ex: NULL::GEOMETRY, []::VARCHAR[]) pour prévenir toute érosion d'inférence de type par DuckDB."
+    description: "Garantit la continuité de la pipeline face à des couches vides (0 entité téléchargée ou survivante). En cas d'absence de données, l'orchestrateur court-circuite l'exécution spatiale lourde et génère instantanément un GeoParquet de zéro ligne en castant formellement chaque colonne (ex: NULL::GEOMETRY, []::BIGINT[]) pour prévenir toute érosion d'inférence de type par DuckDB."
     implementation: "if COUNT == 0: CREATE TABLE ... AS SELECT NULL::GEOMETRY WHERE 1=0"
     test_binding: "test_GLOBAL_ARC_14_empty_states.py"
 
@@ -144,7 +144,7 @@ specifications:
       - "GLOBAL"
     title: "Code Deduplication & Token Optimization"
     description: "L'orchestration des pools de threads et les assertions géométriques doivent strictement utiliser les utilitaires partagés (utils_execution.py) pour réduire l'empreinte logicielle."
-    implementation: "execute_concurrent_batch(), trigger_qgis_generation()"
+    implementation: "execute_concurrent_batch(), enforce_strict_multipart_geometry()"
     test_binding: "test_GLOBAL_ARC_11_isolation.py"
 
   - id: "GLOBAL-ARC-32"
@@ -193,9 +193,10 @@ specifications:
     perimeters:
       - "STEP 1"
       - "STEP 2"
+      - "QA 99"
     title: "DuckDB Type Preservation (Anti-Type-Erosion)"
-    description: "Certaines opérations SQL natives (comme `FIRST()` ou `to_json()`) provoquent une érosion des types virtuels de DuckDB (ex: GEOMETRY mute en BLOB, VARCHAR mute en JSON). Le code SQL doit impérativement forcer le cast explicite (ex: `::GEOMETRY`, `CAST(x AS VARCHAR)`) dans les projections finales (CTE) avant tout export Parquet pour respecter strictement les contrats SSOT et éviter les rejets Zero Trust."
-    implementation: "geometry::GEOMETRY AS geometry, CAST(qgis_misc_str AS VARCHAR)"
+    description: "Certaines opérations SQL natives provoquent une érosion des types virtuels de DuckDB (ex: GEOMETRY mute en BLOB, STRUCT mute en JSON). Le code SQL doit impérativement forcer le cast explicite (ex: `::GEOMETRY`, `CAST(to_json(misc) AS VARCHAR)`) dans les projections finales avant export ou évaluation pour respecter strictement les contrats SSOT et éviter les rejets Zero Trust."
+    implementation: "geometry::GEOMETRY AS geometry, CAST(to_json(misc) AS VARCHAR)"
     test_binding: "test_GLOBAL_ARC_37_type_erosion.py"
 
   - id: "GLOBAL-ARC-38"

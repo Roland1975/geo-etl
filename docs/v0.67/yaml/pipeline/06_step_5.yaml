@@ -1,5 +1,10 @@
-# docs/v0.66/yaml/pipeline/06_step_5.yaml
-# VERSION ID: 02
+# docs/v0.67/yaml/pipeline/06_step_5.yaml
+# VERSION ID: 03
+document:
+  title: "GEO ETL Pipeline - Step 5"
+  version: "v0.67"
+  description: "Consolidation analytique et calcul des métriques d'accessibilité."
+
 steps:
   - id: "step_5"
     title: "Step 5: Analytical Consolidation & Metrics"
@@ -21,7 +26,7 @@ steps:
         name: "Matrix & Feature Store Extraction"
         details:
           - "Execute UNNEST() on the Step 4 Coverage Matrix arrays."
-          - "Perform strictly typed INNER JOIN against the Step 3 Feature Store using H3 spatial index mapping [REG-METRICS-01]."
+          - "Perform strictly typed INNER JOIN against the Step 3 Feature Store using H3 BIGINT spatial index mapping [REG-METRICS-01]."
       - id: "2"
         name: "Expanded Multimodal Counting & Consolidation"
         details:
@@ -37,9 +42,9 @@ steps:
       Le Step 5 opère la consolidation analytique finale en croisant l'empreinte spatiale dynamique des isochrones 
       (Coverage Matrix du Step 4) avec la densité sémantique exhaustive du territoire (Feature Store du Step 3). 
       La logique de jonction [REG-METRICS-01] est optimisée en procédant par un UNNEST préalable de la matrice suivi 
-      d'un INNER JOIN strict sur l'index spatial H3 de la résolution cible. Pour garantir l'intégrité absolue des décomptes 
+      d'un INNER JOIN strict sur l'index spatial H3 BIGINT de la résolution cible. Pour garantir l'intégrité absolue des décomptes 
       et annihiler le risque de doublons statistiques créé par les chevauchements hexagonaux (Double Counting), le moteur 
       agrège les résultats via l'instruction mathématique native "COUNT(DISTINCT unnest(array))", appliquée de manière isolée 
       pour chaque dimension multimodale (Places, Bâtiments, Arrêts GTFS). Le résultat final exporte un contrat schématique purement 
       tabulaire (1 ligne stricte par origine routée). En cas d'absence de données sources, un contrat "Empty State" résilient avec des colonnes vides typées est généré [GLOBAL-ARC-14].
-      Conformément au paradigme Zero Trust [GLOBAL-ARC-36], l'artefact généré est soumis à une validation intraitable (Fail-Fast) contre le Metrics Schema avant d'être validé.
+      L'artefact généré est soumis à une validation intraitable (Fail-Fast) contre le Metrics Schema [GLOBAL-ARC-36].

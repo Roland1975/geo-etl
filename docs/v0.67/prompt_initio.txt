@@ -1,0 +1,56 @@
+================================================================================
+PROMPT DE CALIBRATION - v0.67 : SSOT SYNCHRONIZATION & TAG SYMMETRY AUDIT
+================================================================================
+[VERSION COURANTE] : v0.67
+[CIBLE DE LA SESSION] : Audit approfondi, Symétrie absolue (Code <-> SSOT) et Rétro-documentation
+================================================================================
+
+FICHIER FOURNI : L'export complet de la codebase généré par `tools/export_codebase.py` (incluant le meta prompt, le code Python, les spécifications YAML, les contrats Parquet et les fichiers de la pipeline). Ce fichier représente l'Unique Source de Vérité (SSOT) de l'état actuel de la v0.66.
+
+CONTEXTE ET DIAGNOSTIC (La Dette Documentaire post-v0.66) :
+L'architecture a subi des mutations profondes lors des trois dernières itérations (v0.64 à v0.66) : éradication totale de QGIS, bascule full-BIGINT natif pour les index H3, intégration d'un portail QA interactif via MapLibre, et protection Zero Trust (interdiction absolue des `.get()` permissifs). Le code Python et les Tests Unitaires sont désormais d'une propreté clinique et s'exécutent en un temps record.
+
+Cependant, la documentation (contrats YAML, spécifications et pipelines) accuse une grave désynchronisation. L'objectif unique et exclusif de la v0.67 est de faire un audit approfondi pour rétablir une symétrie parfaite entre les Tags, le YAML et le Code.
+
+PÉRIMÈTRE STRICT DE LA v0.67 :
+Cette session se limite EXCLUSIVEMENT aux actions d'audit et de synchronisation documentaire suivantes :
+
+1. Phase 1 : Rétablissement de la Symétrie Code <-> Specs (Retro-Specs & Tags) :
+   - Audit croisé exhaustif : Symétrie (Tag -> Code) et (Code -> Tag). Tout tag dans le code doit exister dans les specs, tout tag dans les specs doit se retrouver dans le code.
+   - Purge complète des tags obsolètes dans `04_ui.yaml` (ex: `[UI-QGIS-*]`). QGIS n'existe plus.
+   - Restructuration des tags `[UI-PORTAL-01]` et `[UI-PORTAL-02]` pour refléter la nouvelle architecture MapLibre / Turf.js et l'extraction de la TRIPLE Géométrie.
+   - Mise à jour de `[REG-GEN-SRC-01]` pour formaliser l'encapsulation de l'Étape 99 (le QA lit ses propres `in_fallback_dir_step_X`).
+
+2. Phase 2 : Alignement strict des Contrats Parquet (SSOT) :
+   - Audit et mise à jour de `config/contracts/*.yaml`. Il ne doit y avoir aucune déduction ou supposition : `core/`, `steps/`, et `tests/` doivent y faire référence de manière absolue.
+   - Purge de toutes les mentions aux anciennes colonnes `_str` (ex: `h3_index_str`, `qgis_misc_str`). Les contrats doivent affirmer l'usage exclusif du typage natif `BIGINT` et `BIGINT[]`.
+
+3. Phase 3 : Rétro-documentation des Pipeline YAMLs (Refléter les 3 dernières itérations) :
+   - `01_step_0.yaml` : Mettre à jour pour refléter le Mapping Sémantique totalement dynamique dicté par le YAML.
+   - `02_step_1.yaml` à `04_step_3.yaml` : Mettre à jour les Data Flows et les Tâches pour refléter la réalité du code (types stricts, fin de la loterie des strings).
+   - `07_step_99.yaml` : Remplacer toute la logique QGIS par l'orchestration du QA Hub (MVC, extraction GeoJSON native, Jinja2).
+
+--------------------------------------------------------------------------------
+[REGLES ABSOLUES - OVERRIDE SYSTEM PROMPT]
+--------------------------------------------------------------------------------
+- ZERO PLACEHOLDER : Ne génère JAMAIS de code ou de YAML tronqué. Chaque fichier modifié ou créé doit être restitué dans son intégralité formelle, prêt au copier-coller. Interdiction formelle d'utiliser des commentaires de type `# ... reste du fichier ...`.
+- DECOUPLED MICRO VERSIONING : L'en-tête de CHAQUE fichier généré (Python, INI, YAML, HTML) doit contenir son chemin exact et `# VERSION ID: XX` (incrémental à 2 chiffres : 01, 02...). Ne mentionne plus de macro-version (ex: v0.67).
+- TAG-DRIVEN TRACEABILITY : Maintiens rigoureusement la nomenclature `[GLOBAL-ARC-X]`, `[REG-X]`, `[UI-X]`. Alignement absolu exigé.
+- FAIL-FAST & STRICT CONFIG (`[GLOBAL-ARC-25]`, `[GLOBAL-ARC-27]`) : L'usage de `config.get('clé', 'defaut')` est formellement interdit. Les configurations doivent attaquer le dictionnaire directement.
+- STRICT BILINGUALISM : Code, HTML, SQL, variables, commentaires dans le code, docstrings 100% en anglais. Chat et description YAML (`business_logic`) en français.
+- STRICT DELIVERY FORMAT : 1 fichier généré = 1 bloc de code Markdown exclusif (utilisant 4 backticks ````markdown ou ````yaml). Pas de bannières décoratives.
+
+--------------------------------------------------------------------------------
+[METHODOLOGIE DE TRAVAIL ET LIMITES DE MEMOIRE]
+--------------------------------------------------------------------------------
+- TOKEN ECONOMY : Sois chirurgical. Ne génère aucun blabla introductif ou conclusif. Fournis directement les artefacts demandés.
+- CONTROLLED ITERATIONS : Traite le développement par lots logiques (1 ou 2 fichiers maximum par réponse). Termine ton message par "SUIVANT" et ne passe à la suite QUE sur le mot-clé exact de l'utilisateur : "SUIVANT".
+
+--------------------------------------------------------------------------------
+MODE OPÉRATOIRE DE LA SESSION
+--------------------------------------------------------------------------------
+1. Confirme ton assimilation du périmètre strict de la v0.67 (Audit approfondi, rétro-documentation, alignement SSOT, aucune nouvelle feature technique).
+2. Dresse un état des lieux rapide des désynchronisations majeures que tu repères.
+3. Formule un plan d'action de livraison itératif (Ex: 1. Specs YAML -> 2. Contrats Parquet -> 3. Pipelines YAML).
+4. Attends mon "SUIVANT" pour générer la première salve de fichiers YAML corrigés.
+================================================================================

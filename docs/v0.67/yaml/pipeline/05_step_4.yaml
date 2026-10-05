@@ -1,5 +1,10 @@
-# docs/v0.66/yaml/pipeline/05_step_4.yaml
-# VERSION ID: 04
+# docs/v0.67/yaml/pipeline/05_step_4.yaml
+# VERSION ID: 07
+document:
+  title: "GEO ETL Pipeline - Step 4"
+  version: "v0.67"
+  description: "Routage réseau-centré Valhalla et matrice de couverture aplatie (Dual Geometry)."
+
 steps:
   - id: "step_4"
     title: "Step 4: Network-Centric Routing & Strict Dual Geometry Matrix"
@@ -37,34 +42,31 @@ steps:
         details:
           - "Strictly utilize linear networks (transportation_segment, transit_route) as points of origin for multimodal routing."
           - "Introspect source tables dynamically to determine the existence of the requested origin_res."
-          - "Fast Tabular Mode: If resolution exists, unnest pre-computed H3 arrays and calculate direct mathematical centroids."
-          - "Dynamic Geometric Mode: If resolution is missing, fallback to ST_Segmentize_UDF densification and WGS84 point extraction."
-          - "Loop over explicit routing_profiles tuples combining mode, time contour, and target resolution dynamically [REG-VAL-05]."
+          - "Fast Tabular Mode: When origin_res natively exists in the source, unnest BIGINT arrays to extract exact mathematical H3 centroids for maximum speed."
+          - "Dynamic Geometric Mode: When origin_res is intentionally omitted upstream, activate Asymmetric Seeding: densify the physical network, extract WGS84 nodes, and compute fine H3 origins on-the-fly."
       - id: "2"
         name: "Polyfill & Strict Topological Lineage Execution [GLOBAL-ARC-32]"
         details:
-          - "Execute Flattened Macro/Micro Polyfill directly utilizing native H3 UDFs to emit vectors of discrete cells."
+          - "Execute Flattened Macro/Micro Polyfill directly utilizing native H3 UDFs to emit vectors of discrete BIGINT cells [REG-H3-OVL-01]."
           - "Reproject native Valhalla API footprint to EPSG:3812 as geom_valhalla."
           - "Reconstitute a geometric MultiPolygon (geom_cells_3812) accurately representing the physical footprint of the active H3 cells."
       - id: "3"
         name: "Anti-Unnest Hull Generation & Island Detection [GLOBAL-ARC-33]"
         details:
-          - "Calculate mathematical isochrone 'Vernis' (geom_h3_hull) via UDFs evaluating strictly against geom_cells_3812."
-          - "Compute heuristic is_island flag evaluating the area-to-contour ratio strictly against mode-specific thresholds to annotate disconnected topological networks [REG-VAL-07]."
+          - "Calculate mathematical isochrone Vernis (geom_h3_hull) via UDFs evaluating strictly against geom_cells_3812."
+          - "Compute heuristic is_island flag evaluating the area-to-contour ratio strictly against mode-specific thresholds [REG-VAL-07]."
           - "Compute Heavy UDF morphology strictly once per origin (CTE hulls) before initiating the final matrix UNNEST() operation."
       - id: "4"
-        name: "Data Contract (Coverage Schema)"
+        name: "Data Contract (Coverage Schema) [GLOBAL-ARC-36]"
         details:
           - "Cardinality: 1-N (One row per dynamic flattened cell)."
-          - "GeoParquet Contract [REG-H3-SCH-03]: Strictly validated at runtime against config/parquet_contracts.yaml SSOT [GLOBAL-ARC-30]."
+          - "GeoParquet Contract [REG-H3-SCH-03]: Strictly validated against config/contracts/03_step_4.yaml SSOT before export."
     business_logic: >
       Cette étape orchestre la modélisation de l'accessibilité multimodale sous la contrainte absolue d'un lignage géométrique 
-      strict [GLOBAL-ARC-32]. Elle utilise l'approche "Asymmetric Seeding" [REG-VAL-04] pour ancrer les origines 
-      exclusivement sur les nœuds du réseau réel. Les isochrones Valhalla sont expédiés via des UDF vectorisées PyArrow 
-      puis convertis en vecteurs discrets de cellules H3 (Polyfill). Afin de préserver la véritable empreinte mathématique 
-      du modèle discret, le pipeline fusionne ces cellules capturées en un seul bloc `geom_cells_3812` sur lequel est ensuite 
-      calculé l'enveloppe paramétrique (Convex ou Concave) : `geom_h3_hull` [REG-VAL-06]. L'application stricte de 
-      l'ordre d'évaluation [GLOBAL-ARC-33] oblige à exécuter ce calcul morphologique massif avant tout aplatissement (UNNEST), 
-      anéantissant l'explosion temporelle. Une détection heuristique des "Islands" (déconnexions topologiques) est opérée post-routage en comparant 
-      le ratio de surface par minute aux seuils configurés, annotant les anomalies via un flag `is_island` [REG-VAL-07]. 
-      Le livrable dual offre ainsi l'isoligne source `geom_valhalla` et le vernis mathématique finalement unnesté `geom_h3_hull`.
+      strict [GLOBAL-ARC-32]. Le moteur déploie le "Asymmetric Seeding" [REG-VAL-04] : Fast Tabular Mode (centroïdes BIGINT pré-calculés) 
+      pour la vélocité, ou Dynamic Geometric Mode (densification à la volée) pour une précision chirurgicale sans explosion RAM. 
+      Les isochrones sont expédiés via des UDF vectorisées PyArrow puis convertis en cellules H3 (Polyfill) BIGINT [REG-H3-OVL-01]. 
+      Afin de préserver l'empreinte mathématique native, le pipeline fusionne ces cellules en `geom_cells_3812` sur lequel est calculée 
+      l'enveloppe paramétrique : `geom_h3_hull` [REG-VAL-06]. L'ordre d'évaluation SQL [GLOBAL-ARC-33] garantit que le calcul morphologique 
+      s'exécute AVANT l'aplatissement (UNNEST). Le livrable génère une Dual Geometry tabulaire validée rigoureusement par le 
+      bouclier Zero Trust [GLOBAL-ARC-36].

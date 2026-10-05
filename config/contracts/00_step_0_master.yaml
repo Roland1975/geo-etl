@@ -1,8 +1,8 @@
 # config/contracts/00_step_0_master.yaml
-# VERSION ID: 12
+# VERSION ID: 13
 document:
   title: "GeoParquet Data Contracts - Step 0 Master (SSOT)"
-  description: "Contrats stricts, exhaustifs et centralisés pour l'ingestion Overture Maps et les Baselines Transit."
+  description: "Contrats stricts, exhaustifs et centralisés pour l'ingestion Overture Maps et les Baselines Transit. Définit le schéma d'extraction Data-Driven [REG-DL-01] et le bouclier de validation Zero Trust [GLOBAL-ARC-36]."
 
 contracts:
   # ---------------------------------------------------------

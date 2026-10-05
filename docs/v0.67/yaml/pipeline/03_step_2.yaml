@@ -1,5 +1,10 @@
-# docs/v0.66/yaml/pipeline/03_step_2.yaml
-# VERSION ID: 02
+# docs/v0.67/yaml/pipeline/03_step_2.yaml
+# VERSION ID: 03
+document:
+  title: "GEO ETL Pipeline - Step 2"
+  version: "v0.67"
+  description: "Filtrage sémantique et compression spatiale anti-stacking."
+
 steps:
   - id: "step_2"
     title: "Step 2: Semantic Pruning & Quality Filtering"
@@ -38,11 +43,6 @@ steps:
           - "Execute Semantic GROUP BY clustering combining type, semantic descriptors, and spatial micro-proximity."
           - "Retain FIRST(id) as the master geometry and aggregate remaining identical IDs into the siblings_ids array."
       - id: "3"
-        name: "Parametric QGIS Generation (Filtered)"
-        details:
-          - "Replicate Set Cover routing generation natively matched against the filtered outputs [UI-QGIS-08]."
-          - "Enforce strict UX Anti-Crash state mapping globally across generated groups [UI-QGIS-04]."
-      - id: "4"
         name: "Data Contract (Filtered Schema)"
         details:
           - "Input/Output CRS: EPSG:3812 (Lambert 2008)."

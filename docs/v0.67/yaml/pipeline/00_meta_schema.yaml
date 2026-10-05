@@ -1,4 +1,4 @@
-# docs/v0.66/yaml/pipeline/00_meta_schema.yaml
+# docs/v0.67/yaml/pipeline/00_meta_schema.yaml
 # VERSION ID: 01
 document:
   title: "GEO ETL Meta-Schema"

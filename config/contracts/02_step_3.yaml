@@ -1,8 +1,8 @@
 # config/contracts/02_step_3.yaml
-# VERSION ID: 02
+# VERSION ID: 04
 document:
   title: "GeoParquet Data Contracts - Step 3"
-  description: "Contrat du Feature Store Matriciel H3 (Agrégation spatiale)."
+  description: "Contrat du Feature Store Matriciel H3 (Node Schema) [REG-H3-SCH-02]. La clé primaire 'h3_index' doit être un BIGINT natif. Purge totale et définitive de l'attribut historique 'h3_index_str' pour garantir la validation Zero Trust [GLOBAL-ARC-36]."
 
 contracts:
   - step: "Step 3: Feature Store"
@@ -10,7 +10,7 @@ contracts:
     metadata:
       target_crs: "EPSG:3812"
       geometry: "None (Tabular)"
-      note: "Agrégation tabulaire par index H3. Purge de la colonne redondante h3_index_str."
+      note: "Agrégation tabulaire par index H3. Relation 1-N horizontalisée via vecteurs VARCHAR[]."
     columns:
       - name: "h3_index"
         type: "BIGINT"
