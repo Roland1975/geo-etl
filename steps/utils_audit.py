@@ -1,11 +1,12 @@
 # steps/utils_audit.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import duckdb
 import yaml
 import re
 import ast
 import h3
+import pandas as pd
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
@@ -346,6 +347,60 @@ def generate_spatial_audit_s5(conn: duckdb.DuckDBPyConnection, parquet_files: Li
             
     results["metrics"] = sorted(results["metrics"], key=lambda x: (x["costing"], x["contour"]))
     return results
+
+def generate_txt_audit_step(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection, parquet_files: List[Path], step_id: str) -> Path:
+    """
+    [TOOL-AUDIT-00] Generates an ultra-light TXT representation of the Semantic Audit for a specific step.
+    Dynamically excludes GEOMETRY and BLOB columns to prevent terminal I/O saturation.
+    """
+    run_dir = base_dir / "data" / "runs" / run_name
+    output_file = run_dir / f"audit_step_{step_id}.txt"
+
+    if not parquet_files:
+        logger.warning(f"No .parquet files found for Step {step_id} TXT audit.")
+        return output_file
+
+    logger.info(f"📄 Starting Ultra-Light TXT Audit ({len(parquet_files)} files) for Step {step_id}...")
+    
+    with open(output_file, "w", encoding="utf-8") as f:
+        f.write(f"=== GEO ETL AUDIT REPORT (STEP {step_id}) ===\nRUN: {run_name}\nFILES: {len(parquet_files)}\n\n")
+        for filepath in parquet_files:
+            try:
+                relative_path_str = filepath.relative_to(base_dir).as_posix()
+            except ValueError:
+                relative_path_str = filepath.name
+                
+            f.write("=" * 100 + "\n" + f"📁 FILE: {relative_path_str}\n" + "=" * 100 + "\n\n")
+
+            try:
+                f.write("--- 📊 SCHEMA & NULL STATS ---\n")
+                summary_df = conn.sql(f"SUMMARIZE SELECT * FROM read_parquet('{filepath.as_posix()}');").df()
+                columns_to_keep = ['column_name', 'column_type', 'null_percentage']
+                summary_df = summary_df[[c for c in columns_to_keep if c in summary_df.columns]]
+                f.write(summary_df.to_string(index=False) + "\n\n")
+
+                # [TOOL-AUDIT-00] Dynamic heavy column exclusion
+                desc_df = conn.sql(f"DESCRIBE SELECT * FROM read_parquet('{filepath.as_posix()}');").fetchall()
+                heavy_cols_to_drop = [r[0] for r in desc_df if "GEOMETRY" in str(r[1]).upper() or "BLOB" in str(r[1]).upper()]
+
+                f.write("--- 🎲 DATA PREVIEW (2 Random Rows) ---\n")
+                sample_df = conn.sql(f"SELECT * FROM read_parquet('{filepath.as_posix()}') USING SAMPLE 2 ROWS;").df()
+                
+                drop_targets = [c for c in heavy_cols_to_drop if c in sample_df.columns]
+                if drop_targets: 
+                    sample_df = sample_df.drop(columns=drop_targets)
+                    
+                sample_df = sample_df.dropna(axis=1, how='all')
+                for col in sample_df.columns: 
+                    sample_df[col] = sample_df[col].astype(str).str.slice(0, 40)
+                    
+                f.write(sample_df.to_string(index=False) + "\n\n\n")
+            except Exception as e:
+                # [GLOBAL-ARC-27] Strict error bubbling
+                logger.error(f"[GLOBAL-ARC-27] Error reading file {filepath.name} for TXT Audit: {e}")
+                raise e
+                
+    return output_file
 
 def export_step_audit_yaml(config: Dict[str, Any], run_dir: Path, step_id: str, exported_files: List[Path]) -> Path:
     """

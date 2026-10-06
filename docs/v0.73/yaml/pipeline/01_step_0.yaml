@@ -1,5 +1,5 @@
-# docs/v0.72/yaml/pipeline/01_step_0.yaml
-# VERSION ID: 08
+# docs/v0.73/yaml/pipeline/01_step_0.yaml
+# VERSION ID: 09
 document:
   title: "GEO ETL Pipeline - Step 0"
   version: "v0.67"
@@ -40,11 +40,11 @@ steps:
         name: "Zero Trust & Continuous Audit [TOOL-AUDIT-00]"
         details:
           - "Validate the mapped Parquet physically against the SSOT `columns` block (Fail-Fast) [GLOBAL-ARC-36]."
-          - "Trigger `generate_txt_audit_step` immediately to emit `audit_step_0.txt` in the run directory."
+          - "Trigger `generate_txt_audit_step` from the QA layer (`steps.utils_audit`) to emit `audit_step_0.txt`, applying dynamic DESCRIBE introspection to exclude GEOMETRY/BLOB types from the console preview."
     business_logic: >
       L'Étape 0 consacre l'architecture strictement "Data-Driven" [REG-DL-01]. Après le téléchargement brut depuis Overture, 
       le script Python ne contient plus aucune règle métier en dur. Il lit le contrat SSOT (YAML) de la thématique 
       visée, génère la requête SQL de projection à la volée, isole la géométrie à la racine et encapsule 
       les métadonnées dans un STRUCT "misc" fortement typé. Afin de prévenir la moindre dérive de schéma, le livrable 
-      est immédiatement validé (Zero Trust) via le ParquetContractValidator [GLOBAL-ARC-36] puis audité au format TXT [TOOL-AUDIT-00], 
-      offrant une observabilité parfaite dès l'ingestion.
+      est immédiatement validé (Zero Trust) via le ParquetContractValidator [GLOBAL-ARC-36] puis audité au format TXT [TOOL-AUDIT-00].
+      Cet audit isole formellement la couche applicative (QA) du noyau, et protège l'I/O en excluant dynamiquement les types binaires spatiaux, offrant une observabilité parfaite dès l'ingestion.

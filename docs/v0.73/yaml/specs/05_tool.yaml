@@ -1,5 +1,5 @@
-# docs/v0.72/yaml/specs/05_tool.yaml
-# VERSION ID: 05
+# docs/v0.73/yaml/specs/05_tool.yaml
+# VERSION ID: 06
 document:
   title: "Tooling & Analytics Rules (TOOL-X)"
   description: "Règles dictant le comportement des outils analytiques de post-traitement, d'audit QA et de la CLI DevEx."
@@ -14,9 +14,9 @@ specifications:
       - "STEP 4"
       - "STEP 5"
     title: "Continuous TXT & YAML Audit"
-    description: "Générateur d'audit textuel ultra-léger et de contrats YAML déclenché dynamiquement à la fin de chaque étape via un utilitaire centralisé, garantissant une observabilité immédiate sur les schémas et la volumétrie ingérée sans polluer la logique métier."
-    implementation: "steps.utils_execution.trigger_continuous_audits()"
-    test_binding: "test_GLOBAL_ARC_31_utils.py"
+    description: "Générateur d'audit textuel ultra-léger et de contrats YAML déclenché dynamiquement à la fin de chaque étape via un utilitaire centralisé, garantissant une observabilité immédiate sur les schémas et la volumétrie ingérée sans polluer la logique métier. Le générateur TXT utilise une introspection DuckDB dynamique (DESCRIBE) pour exclure automatiquement les colonnes de type GEOMETRY et BLOB, protégeant ainsi l'I/O du terminal."
+    implementation: "steps.utils_execution.trigger_continuous_audits() & steps.utils_audit.generate_txt_audit_step()"
+    test_binding: "test_GLOBAL_ARC_31_utils.py, test_TOOL_AUDIT_00_continuous.py"
     
   - id: "TOOL-AUDIT-02"
     perimeters:

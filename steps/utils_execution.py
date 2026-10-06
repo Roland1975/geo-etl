@@ -1,5 +1,5 @@
 # steps/utils_execution.py
-# VERSION ID: 03
+# VERSION ID: 04
 import logging
 from typing import Callable, List, Tuple, Dict, Any
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -69,8 +69,7 @@ def trigger_continuous_audits(config: Dict[str, Any], run_dir: Path, step_id: st
         return
         
     from core.engine import get_duckdb_connection
-    from core.utils_execution import generate_txt_audit_step
-    from steps.utils_audit import export_step_audit_yaml
+    from steps.utils_audit import export_step_audit_yaml, generate_txt_audit_step
     
     conn_audit = get_duckdb_connection(config, context_id=f"audit_step_{step_id}")
     try:

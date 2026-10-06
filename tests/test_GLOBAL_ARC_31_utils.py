@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_31_utils.py
-# VERSION ID: 02
+# VERSION ID: 03
 import pytest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
@@ -55,7 +55,7 @@ def test_REG_GEN_SRC_01_resolve_step_input_dir(tmp_path: Path) -> None:
     assert path_custom.as_posix() == "data/custom/fallback", "Failed to resolve custom fallback directory."
 
 @patch("steps.utils_audit.export_step_audit_yaml")
-@patch("core.utils_execution.generate_txt_audit_step")
+@patch("steps.utils_audit.generate_txt_audit_step")
 @patch("core.engine.get_duckdb_connection")
 def test_GLOBAL_ARC_31_trigger_continuous_audits(mock_get_conn: MagicMock, mock_txt_audit: MagicMock, mock_yaml_audit: MagicMock, tmp_path: Path) -> None:
     """
