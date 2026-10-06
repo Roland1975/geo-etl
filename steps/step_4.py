@@ -1,5 +1,5 @@
 # steps/step_4.py
-# VERSION ID: 10
+# VERSION ID: 11
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
@@ -54,10 +54,8 @@ def _execute_and_export(
         res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
         count = res[0] if res else 0
         
-        try:
-            export_pq = bool(config["global.export_parquet"])
-        except KeyError:
-            export_pq = True
+        # [GLOBAL-ARC-25] Strict lookup
+        export_pq = bool(config["global.export_parquet"])
             
         if export_pq:
             logger.info(f"Exporting Flattened Macro/Micro Table ({costing}-{contour}m) to Parquet...")
@@ -81,12 +79,9 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
     """
     [REG-H3-SCH-03] Network-Centric Routing & Adaptative Coverage.
     """
-    try:
-        if not bool(config["step_4.enabled"]):
-            logger.info("Step 4 (Valhalla) is explicitly disabled. Skipping.")
-            return
-    except KeyError:
-        pass
+    # [GLOBAL-ARC-25] Strict Config Enforcement
+    if not bool(config["step_4.enabled"]):
+        return
 
     logger.info("🗺️  Starting Step 4: Network-Centric Valhalla Routing & Macro/Micro Separation.")
     
@@ -95,39 +90,17 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
         if not isinstance(routing_profiles, list):
             raise ValueError("[GLOBAL-ARC-25] step_4.routing_profiles must be a strictly evaluated list of dictionaries.")
             
-        try:
-            api_url = str(config["step_4.valhalla_api_url"])
-        except KeyError:
-            api_url = "http://localhost:8002"
-            
-        try:
-            smoothing_profiles = config["step_4.isochrone_smoothing_profiles"]
-            if not isinstance(smoothing_profiles, dict): smoothing_profiles = {}
-        except KeyError:
-            smoothing_profiles = {}
-            
-        try:
-            habitable_roads = config["step_4.habitable_roads_classes"]
-            if not isinstance(habitable_roads, list): habitable_roads = ["primary", "secondary", "tertiary", "residential"]
-        except KeyError:
-            habitable_roads = ["primary", "secondary", "tertiary", "residential"]
-            
-        try:
-            segmentize_step_m = float(config["step_1.segmentize_step_m"])
-        except KeyError:
-            segmentize_step_m = 5.0
-            
-        try:
-            valhalla_timeout_sec = int(config["step_4.valhalla_timeout_sec"])
-        except KeyError:
-            valhalla_timeout_sec = 30
-            
-        try:
-            toi_name = str(config["global.toi_name"])
-        except KeyError:
-            toi_name = "default"
-    except Exception as e:
-        logger.error(f"[GLOBAL-ARC-25] Initialization failed during Step 4: {e}")
+        api_url = str(config["step_4.valhalla_api_url"])
+        smoothing_profiles = config["step_4.isochrone_smoothing_profiles"]
+        habitable_roads = config["step_4.habitable_roads_classes"]
+        segmentize_step_m = float(config["step_1.segmentize_step_m"])
+        valhalla_timeout_sec = int(config["step_4.valhalla_timeout_sec"])
+        toi_name = str(config["global.toi_name"])
+        
+        # [REG-GEN-SRC-01] Encapsulated Data Routing Strategy
+        load_s2_current = bool(config["step_4.load_step_2_current_run"])
+    except KeyError as e:
+        logger.error(f"[GLOBAL-ARC-25] Initialization failed during Step 4. Missing key: {e}")
         raise
     
     step4_run_dir = run_dir / "step_4"
@@ -136,11 +109,6 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
     # ---------------------------------------------------------
     # STRICT INI-DRIVEN FALLBACK RESOLUTION (No Globbing)
     # ---------------------------------------------------------
-    try:
-        load_s2_current = bool(config["step_4.load_step_2_current_run"])
-    except KeyError:
-        load_s2_current = True
-        
     if not load_s2_current:
         try:
             input_dir = Path(str(config["step_4.in_fallback_dir"]))
@@ -193,7 +161,8 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
     try:
         max_threads = int(config["global.max_threads"])
     except KeyError:
-        max_threads = 4
+        logger.error("[GLOBAL-ARC-25] Missing global.max_threads in config.")
+        raise
         
     total_saved = execute_concurrent_batch(tasks, max_workers=min(len(routing_profiles), max_threads))
     logger.info(f"Step 4 routing processing successfully concluded. Total origins routed: \033[1;92m{total_saved}\033[0m.")

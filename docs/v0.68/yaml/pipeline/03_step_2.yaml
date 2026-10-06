@@ -1,5 +1,5 @@
-# docs/v0.67/yaml/pipeline/03_step_2.yaml
-# VERSION ID: 03
+# docs/v0.68/yaml/pipeline/03_step_2.yaml
+# VERSION ID: 04
 document:
   title: "GEO ETL Pipeline - Step 2"
   version: "v0.67"
@@ -12,6 +12,12 @@ steps:
       - key: "step_2.enabled"
         tag: "[GLOBAL-CFG-2]"
         description: "Bascule globale d'exécution de l'étape 2."
+      - key: "step_2.load_step_1_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Contrôle si le moteur consomme les données extraites lors de cette session ou pioche dans le dossier de secours."
+      - key: "step_2.in_fallback_dir"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Chemin du dossier de secours utilisé dynamiquement si load_step_1_current_run est défini sur False."
       - key: "step_2.[schema]_categories"
         tag: "[REG-FLT-SEM-01]"
         description: "Tableaux dictant les valeurs autorisées pour chaque entité (ex: ['residential', 'commercial'])."
@@ -31,6 +37,7 @@ steps:
       - id: "1"
         name: "Safe Introspection & Filtering"
         details:
+          - "Strictly resolve routing source encapsulated within the step via [REG-GEN-SRC-01] without external orchestration mutation."
           - "Probe strict structural paths wrapping the SQL evaluation in a try...except BinderException to inject WHERE 1=0 bypasses dynamically [GLOBAL-ARC-15]."
           - "Execute INI Dictionary filtering dropping unauthorized entities [REG-FLT-SEM-01]."
           - "Reject entities strictly dropping below the step_2.confidence value [REG-PLC-QUAL-01]."
@@ -49,12 +56,12 @@ steps:
           - "Cardinality: 1-1 (Volumetry heavily reduced by logical filters and physical point compression)."
           - "GeoParquet Contract [GLOBAL-ARC-36]: Strictly validated at runtime against config/parquet_contracts.yaml SSOT before export."
     business_logic: >
-      Le Step 2 purge le bruit du réseau. Le code SQL emploie une introspection sécurisée [GLOBAL-ARC-15] 
-      pour vérifier l'existence des clés complexes au sein du struct "misc" avant d'y appliquer les tableaux de tolérance INI [REG-FLT-SEM-01]. 
+      Le Step 2 purge le bruit du réseau en lisant de manière autonome sa source de données (Run actuel ou Fallback) [REG-GEN-SRC-01]. 
+      Le code SQL emploie une introspection sécurisée [GLOBAL-ARC-15] pour vérifier l'existence des clés complexes au sein 
+      du struct "misc" avant d'y appliquer les tableaux de tolérance INI exigés [REG-FLT-SEM-01]. 
       La qualité intrinsèque est assurée en détruisant les objets sous le seuil de confiance [REG-PLC-QUAL-01] et, dans le cas des bâtiments, 
       les polygones assimilables à des débris topologiques via leur aire [REG-FLT-GEO-01]. 
-      L'évolution architecturale clé réside dans la déduplication anti-stacking [REG-FLT-DEDUP-01]. Pour les géométries ponctuelles 
-      (arrêts GTFS multiples sur un même quai, multiples bureaux à une même adresse), le moteur génère une grille microscopique H3 (résolution 15) 
-      et fusionne les entités de même nature. L'ID principal survit, tandis que les doublons sont encapsulés dans le vecteur "siblings_ids". 
-      Cela prévient une explosion logarithmique des intersections spatiales lors de l'étape 3 tout en conservant scrupuleusement la vérité sémantique.
-      Enfin, dans une logique Zero Trust [GLOBAL-ARC-36], l'export final est strictement validé contre le Master Schema via le ParquetContractValidator (Fail-Fast) pour empêcher toute dérive de schéma.
+      L'évolution architecturale clé réside dans la déduplication anti-stacking [REG-FLT-DEDUP-01]. Pour les géométries ponctuelles, 
+      le moteur génère une grille microscopique H3 (résolution 15) et fusionne les entités de même nature. L'ID principal survit, 
+      tandis que les doublons sont encapsulés dans le vecteur "siblings_ids", prévenant une explosion logarithmique des intersections 
+      spatiales lors de l'étape 3. Le schéma est strictement validé via le ParquetContractValidator (Fail-Fast) [GLOBAL-ARC-36].

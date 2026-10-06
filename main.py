@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: MAN08
+# VERSION ID: 09
 
 import os
 import sys
@@ -213,59 +213,38 @@ def display_global_execution_plan(run_id: str, run_dir: Path) -> None:
     main_logger.info("==================================================")
     main_logger.info(f"Run ID: {COLOR_CYAN}{run_id}{COLOR_RESET}")
     main_logger.info(f"Environment frozen in: {COLOR_CYAN}{run_dir.as_posix()}{COLOR_RESET}")
-    try:
-        engine_mode = str(CONFIG["engine.mode"]).upper()
-    except KeyError:
-        engine_mode = "UNKNOWN"
+    # [GLOBAL-ARC-25] Strict lookup
+    engine_mode = str(CONFIG["engine.mode"]).upper()
     main_logger.info(f"Engine Mode: {COLOR_MAGENTA}{engine_mode}{COLOR_RESET}")
     main_logger.info("==================================================")
 
 def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: Path, reads_from: Optional[str] = None, schema_source_step: Optional[str] = None) -> None:
+    """
+    Logs the execution context strictly without mutating the config dictionary.
+    Ensures absolute compliance with [REG-GEN-SRC-01] Encapsulation.
+    """
     main_logger.info("")
     main_logger.info(f"{COLOR_BOLD_YELLOW}{title}{COLOR_RESET}")
     
     if reads_from:
-        try:
-            use_current = bool(config[f"{step_id}.load_step_{reads_from}_current_run"])
-        except KeyError:
-            use_current = True
+        # [GLOBAL-ARC-25] Strict access, no permissive defaults
+        use_current = bool(config[f"{step_id}.load_step_{reads_from}_current_run"])
             
         if use_current:
             target_path = run_dir / f"step_{reads_from}"
-            config[f"{step_id}.input_dir"] = target_path.as_posix()
             main_logger.info(f"   🔗 Routing Strategy: {COLOR_GREEN}CURRENT RUN{COLOR_RESET} -> {COLOR_CYAN}{target_path.as_posix()}{COLOR_RESET}")
         else:
-            try:
-                fallback = str(config[f"{step_id}.in_fallback_dir"])
-            except KeyError:
-                fallback = "UNKNOWN"
-            config[f"{step_id}.input_dir"] = fallback
+            fallback = str(config[f"{step_id}.in_fallback_dir"])
             main_logger.info(f"   🔗 Routing Strategy: {COLOR_YELLOW}FALLBACK DIR{COLOR_RESET} -> {COLOR_CYAN}{fallback}{COLOR_RESET}")
             
     elif step_id == "step_5":
-        try:
-            use_s3 = bool(config["step_5.load_step_3_current_run"])
-        except KeyError:
-            use_s3 = True
-            
-        try:
-            fb_s3 = str(config["step_5.in_fallback_dir_step_3"])
-        except KeyError:
-            fb_s3 = "UNKNOWN"
-            
+        use_s3 = bool(config["step_5.load_step_3_current_run"])
+        fb_s3 = str(config["step_5.in_fallback_dir_step_3"])
         p3 = (run_dir / "step_3").as_posix() if use_s3 else fb_s3
         c3 = COLOR_GREEN if use_s3 else COLOR_YELLOW
         
-        try:
-            use_s4 = bool(config["step_5.load_step_4_current_run"])
-        except KeyError:
-            use_s4 = True
-            
-        try:
-            fb_s4 = str(config["step_5.in_fallback_dir_step_4"])
-        except KeyError:
-            fb_s4 = "UNKNOWN"
-            
+        use_s4 = bool(config["step_5.load_step_4_current_run"])
+        fb_s4 = str(config["step_5.in_fallback_dir_step_4"])
         p4 = (run_dir / "step_4").as_posix() if use_s4 else fb_s4
         c4 = COLOR_GREEN if use_s4 else COLOR_YELLOW
         
@@ -273,18 +252,10 @@ def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: 
         main_logger.info(f"   🔗 Routing Strategy (Coverage Matrix): {c4}{'CURRENT RUN' if use_s4 else 'FALLBACK DIR'}{COLOR_RESET} -> {COLOR_CYAN}{p4}{COLOR_RESET}")
         
     elif step_id == "step_99":
-        # Log Fallback Directory Mappings natively for Step 99
         base_dir = run_dir.parents[2]
         for i in range(6):
-            try:
-                use_current = bool(config[f"step_99.load_step_{i}_current_run"])
-            except KeyError:
-                use_current = True
-                
-            try:
-                fb_i = str(config[f"step_99.in_fallback_dir_step_{i}"])
-            except KeyError:
-                fb_i = "UNKNOWN"
+            use_current = bool(config[f"step_99.load_step_{i}_current_run"])
+            fb_i = str(config[f"step_99.in_fallback_dir_step_{i}"])
                 
             p_val = (run_dir / f"step_{i}").as_posix() if use_current else fb_i
             c_color = COLOR_GREEN if use_current else COLOR_YELLOW
@@ -297,52 +268,33 @@ def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: 
     if step_id not in ["step_4", "step_5", "step_99"]:
         target_schema_step = schema_source_step if schema_source_step else step_id
         for schema in OVERTURE_SCHEMAS:
-            if f"{target_schema_step}.{schema}" in config and bool(config[f"{target_schema_step}.{schema}"]):
+            schema_key = f"{target_schema_step}.{schema}"
+            # Safe access since OVERTURE_SCHEMAS loops over a static list which might not be declared in all steps
+            if schema_key in config and bool(config[schema_key]):
                 main_logger.info(f"       -> {schema.ljust(30)} {COLOR_GREEN}✔ True{COLOR_RESET}")
                 schemas_found = True
                 
     if step_id == "step_4" or step_id == "step_5":
-        try:
-            profiles = config["step_4.routing_profiles"]
-        except KeyError:
-            profiles = []
-            
+        profiles = config["step_4.routing_profiles"]
         main_logger.info(f"       -> Routing Profiles: {COLOR_CYAN}{len(profiles)} active{COLOR_RESET}")
         if step_id == "step_4":
             for p in profiles:
-                try:
-                    mode = p["mode"]
-                except KeyError:
-                    mode = "unknown"
-                try:
-                    contour = p["contour"]
-                except KeyError:
-                    contour = 0
-                try:
-                    target_res = p["target_res"]
-                except KeyError:
-                    target_res = 0
-                    
+                mode = p["mode"]
+                contour = p["contour"]
+                target_res = p["target_res"]
                 main_logger.info(f"          - Mode: {mode}, Contour: {contour}m, Res: {target_res}")
         schemas_found = True
+        
     elif step_id == "step_99":
-        try:
-            r_sem = config['step_99.run_semantic_matrix']
-        except KeyError:
-            r_sem = False
-        try:
-            r_spa = config['step_99.run_spatial_analytics']
-        except KeyError:
-            r_spa = False
-        try:
-            r_exp = config['step_99.run_exploration_queries']
-        except KeyError:
-            r_exp = False
+        r_sem = config['step_99.run_semantic_matrix']
+        r_spa = config['step_99.run_spatial_analytics']
+        r_exp = config['step_99.run_exploration_queries']
             
         main_logger.info(f"       -> Semantic Matrix:  {COLOR_CYAN}{r_sem}{COLOR_RESET}")
         main_logger.info(f"       -> Spatial Analytics: {COLOR_CYAN}{r_spa}{COLOR_RESET}")
         main_logger.info(f"       -> Exploration Queries: {COLOR_CYAN}{r_exp}{COLOR_RESET}")
         schemas_found = True
+        
     elif not schemas_found:
          main_logger.info(f"       -> {COLOR_RED}No schemas activated{COLOR_RESET}")
 
@@ -352,11 +304,8 @@ def main() -> None:
 
     timestamp = datetime.now().strftime("%Y%m%dT%H%M%S")
     run_id = f"ISO_{timestamp}"
-    try:
-        base_dir = Path(str(CONFIG["global.output_base_dir"]))
-    except KeyError:
-        base_dir = Path("data/runs")
-        
+    
+    base_dir = Path(str(CONFIG["global.output_base_dir"]))
     run_dir = base_dir / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     
@@ -369,60 +318,32 @@ def main() -> None:
     
     try:
         # [GLOBAL-ARC-25] Strict Config Enforcement: Direct access (raises KeyError if missing)
-        try:
-            s0_en = bool(CONFIG["step_0.enabled"])
-        except KeyError:
-            s0_en = False
-        if s0_en:
+        if bool(CONFIG["step_0.enabled"]):
             log_step_context("step_0", "⚙    --- [ STEP 0: RAW NETWORK DOWNLOAD (WGS84) ] --- ⚙️", CONFIG, run_dir)
             run_step_0(CONFIG, run_dir)
         
-        try:
-            s1_en = bool(CONFIG["step_1.enabled"])
-        except KeyError:
-            s1_en = False
-        if s1_en:
+        if bool(CONFIG["step_1.enabled"]):
             log_step_context("step_1", "🧬 --- [ STEP 1: H3 INDEXATION & LAMBERT 2008 CONVERSION ] --- 🧬", CONFIG, run_dir, reads_from="0")
             run_step_1(CONFIG, run_dir)
 
-        try:
-            s2_en = bool(CONFIG["step_2.enabled"])
-        except KeyError:
-            s2_en = False
-        if s2_en:
+        if bool(CONFIG["step_2.enabled"]):
             log_step_context("step_2", "🧠 --- [ STEP 2: SEMANTIC & SPATIAL FILTERING ] --- 🧠", CONFIG, run_dir, reads_from="1")
             run_step_2(CONFIG, run_dir)
 
-        try:
-            s3_en = bool(CONFIG["step_3.enabled"])
-        except KeyError:
-            s3_en = False
-        if s3_en:
+        if bool(CONFIG["step_3.enabled"]):
             log_step_context("step_3", "🧩    --- [ STEP 3: SPATIAL FEATURE STORE (NODE SCHEMA) ] --- 🧩", CONFIG, run_dir, reads_from="2", schema_source_step="step_2")
             run_step_3(CONFIG, run_dir)
 
-        try:
-            s4_en = bool(CONFIG["step_4.enabled"])
-        except KeyError:
-            s4_en = False
-        if s4_en:
+        if bool(CONFIG["step_4.enabled"]):
             log_step_context("step_4", "🌐    --- [ STEP 4: NETWORK-CENTRIC ROUTING & COVERAGE MATRIX ] --- 🌐", CONFIG, run_dir, reads_from="2")
             run_step_4(CONFIG, run_dir)
             
-        try:
-            s5_en = bool(CONFIG["step_5.enabled"])
-        except KeyError:
-            s5_en = False
-        if s5_en:
+        if bool(CONFIG["step_5.enabled"]):
             log_step_context("step_5", "📈    --- [ STEP 5: ANALYTICAL CONSOLIDATION & METRICS ] --- 📈", CONFIG, run_dir)
             from steps.step_5 import run_step_5
             run_step_5(CONFIG, run_dir)
             
-        try:
-            s99_en = bool(CONFIG["step_99.enabled"])
-        except KeyError:
-            s99_en = False
-        if s99_en:
+        if bool(CONFIG["step_99.enabled"]):
             log_step_context("step_99", "🔬    --- [ STEP 99: POST-RUN QUALITY Assurance ] --- 🔬", CONFIG, run_dir)
             run_step_99(CONFIG, run_dir)
             

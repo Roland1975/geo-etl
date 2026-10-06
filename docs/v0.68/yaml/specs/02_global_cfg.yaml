@@ -1,4 +1,4 @@
-# docs/v0.67/yaml/specs/02_global_cfg.yaml
+# docs/v0.68/yaml/specs/02_global_cfg.yaml
 # VERSION ID: 02
 document:
   title: "Configuration & Orchestration Rules (GLOBAL-CFG / GLOBAL-DEF)"

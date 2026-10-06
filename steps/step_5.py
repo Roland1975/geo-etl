@@ -1,5 +1,5 @@
 # steps/step_5.py
-# VERSION ID: 12
+# VERSION ID: 13
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -30,10 +30,8 @@ def _execute_and_export(config: Dict[str, Any], matrix_expr: str, fs_expr: str, 
         res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
         count = res[0] if res else 0
         
-        try:
-            export_pq = bool(config["global.export_parquet"])
-        except KeyError:
-            export_pq = True
+        # [GLOBAL-ARC-25] Strict Config Enforcement
+        export_pq = bool(config["global.export_parquet"])
             
         if export_pq:
             conn.execute(f"COPY {table_name} TO '{out_parquet.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD')")
@@ -58,12 +56,9 @@ def run_step_5(config: Dict[str, Any], run_dir: Path) -> None:
     Loops strictly over defined routing profiles to predict and assert file existence.
     No globbing fallback is used.
     """
-    try:
-        if not bool(config["step_5.enabled"]):
-            logger.info("Step 5 (Metrics Consolidation) is explicitly disabled. Skipping.")
-            return
-    except KeyError:
-        pass
+    # [GLOBAL-ARC-25] Strict lookup
+    if not bool(config["step_5.enabled"]):
+        return
 
     logger.info("📈 Starting Step 5: Analytical Consolidation & Multimodal Metrics Generation.")
 
@@ -71,14 +66,15 @@ def run_step_5(config: Dict[str, Any], run_dir: Path) -> None:
         routing_profiles = config["step_4.routing_profiles"]
         if not isinstance(routing_profiles, list):
             raise ValueError("[GLOBAL-ARC-25] step_4.routing_profiles must be a valid list.")
-    except KeyError as e:
-        logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in Step 5 initialization (profiles): {e}")
-        raise
-        
-    try:
+            
         toi_name = str(config["global.toi_name"])
-    except KeyError:
-        toi_name = "default"
+        
+        # [REG-GEN-SRC-01] Encapsulated Data Routing Strategy
+        load_s3_current = bool(config["step_5.load_step_3_current_run"])
+        load_s4_current = bool(config["step_5.load_step_4_current_run"])
+    except KeyError as e:
+        logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in Step 5 initialization: {e}")
+        raise
     
     step5_run_dir = run_dir / "step_5"
     step5_run_dir.mkdir(parents=True, exist_ok=True)
@@ -86,11 +82,6 @@ def run_step_5(config: Dict[str, Any], run_dir: Path) -> None:
     # ---------------------------------------------------------
     # STRICT INI-DRIVEN FALLBACK RESOLUTION (No Globbing)
     # ---------------------------------------------------------
-    try:
-        load_s3_current = bool(config["step_5.load_step_3_current_run"])
-    except KeyError:
-        load_s3_current = True
-        
     if not load_s3_current:
         try:
             step3_input_dir = Path(str(config["step_5.in_fallback_dir_step_3"]))
@@ -101,11 +92,6 @@ def run_step_5(config: Dict[str, Any], run_dir: Path) -> None:
     else:
         step3_input_dir = run_dir / "step_3"
 
-    try:
-        load_s4_current = bool(config["step_5.load_step_4_current_run"])
-    except KeyError:
-        load_s4_current = True
-        
     if not load_s4_current:
         try:
             step4_input_dir = Path(str(config["step_5.in_fallback_dir_step_4"]))
@@ -129,7 +115,7 @@ def run_step_5(config: Dict[str, Any], run_dir: Path) -> None:
             
         task_label = f"{costing}_{contour}m"
         
-        # Predict EXACT filenames[cite: 30]
+        # Predict EXACT filenames
         fs_filename = f"feature_store_res{target_res}_{toi_name}.parquet"
         matrix_filename = f"isochrones_{task_label}_{toi_name}.parquet"
         
@@ -159,7 +145,8 @@ def run_step_5(config: Dict[str, Any], run_dir: Path) -> None:
     try:
         max_workers = int(config["global.max_threads"])
     except KeyError:
-        max_workers = 4
+        logger.error("[GLOBAL-ARC-25] Missing global.max_threads in config.")
+        raise
         
     total_saved = execute_concurrent_batch(tasks, max_workers=min(len(tasks), max_workers))
     logger.info(f"Step 5 metrics processing successfully concluded. Total origins exported: \033[1;92m{total_saved}\033[0m.")

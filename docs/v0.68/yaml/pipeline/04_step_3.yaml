@@ -1,5 +1,5 @@
-# docs/v0.67/yaml/pipeline/04_step_3.yaml
-# VERSION ID: 03
+# docs/v0.68/yaml/pipeline/04_step_3.yaml
+# VERSION ID: 04
 document:
   title: "GEO ETL Pipeline - Step 3"
   version: "v0.67"
@@ -12,6 +12,12 @@ steps:
       - key: "step_3.enabled"
         tag: "[GLOBAL-CFG-2]"
         description: "Bascule globale d'exécution de l'étape 3."
+      - key: "step_3.load_step_2_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Contrôle si le moteur consomme les données extraites lors de cette session ou pioche dans le dossier de secours."
+      - key: "step_3.in_fallback_dir"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Chemin du dossier de secours utilisé dynamiquement si load_step_2_current_run est défini sur False."
       - key: "step_3.target_resolutions"
         tag: "[REG-H3-SCH-02]"
         description: "Découple la génération du Feature Store en listant explicitement les résolutions H3 de sortie (ex: [9, 10])."
@@ -22,6 +28,7 @@ steps:
       - id: "1"
         name: "Resolution Decoupling & Exhaustive Hydration"
         details:
+          - "Strictly resolve routing source encapsulated within the step via [REG-GEN-SRC-01]."
           - "Read target_resolutions from INI to strictly decouple Feature Store generation from Master Table seeding outputs."
           - "Execute dynamic EQUI-JOIN across ALL activated Step 2 schemas mapping all available geometries to prevent data leaks."
           - "Unnest H3 resolution native BIGINT arrays from Step 2 filtered outputs to horizontalize spatial relationships."
@@ -37,8 +44,8 @@ steps:
           - "GeoParquet Contract [REG-H3-SCH-02]: Strictly validated at runtime against config/contracts/02_step_3.yaml SSOT before export."
     business_logic: >
       Le Step 3 pivote l'architecture en passant d'une vue orientée "entité" vers une vue orientée "cellule spatiale" (Node Schema) [REG-H3-SCH-02]. 
-      Le moteur génère le Feature Store en horizontalisant les relations via des jointures strictes (EQUI-JOIN) exploitant exclusivement 
-      l'index H3 BIGINT natif [GLOBAL-ARC-12]. L'usage de chaînes de caractères (h3_index_str) est formellement banni. Pour prévenir l'explosion statistique 
-      des entités linéaires traversant plusieurs cellules, l'agrégation force un list(DISTINCT id) natif [GLOBAL-ARC-23]. Les entités compressées 
-      lors du Step 2 (stockées dans siblings_ids) sont déballées (unpacking) et réinjectées [REG-FLT-DEDUP-01] pour rétablir une volumétrie parfaite. 
-      L'intégrité de la sortie est impitoyablement vérifiée par le bouclier Zero Trust [GLOBAL-ARC-36] contre le YAML SSOT.
+      Le moteur résout la source des réseaux filtrés (Step 2 vs Fallback) localement [REG-GEN-SRC-01] puis génère le Feature Store 
+      en horizontalisant les relations via des jointures strictes (EQUI-JOIN) exploitant exclusivement l'index H3 BIGINT natif [GLOBAL-ARC-12]. 
+      Pour prévenir l'explosion statistique des entités linéaires traversant plusieurs cellules, l'agrégation force un list(DISTINCT id) natif [GLOBAL-ARC-23]. 
+      Les entités compressées lors du Step 2 (stockées dans siblings_ids) sont déballées (unpacking) et réinjectées [REG-FLT-DEDUP-01] 
+      pour rétablir une volumétrie parfaite. L'intégrité de la sortie est impitoyablement vérifiée par le bouclier Zero Trust [GLOBAL-ARC-36].

@@ -1,5 +1,5 @@
 # steps/step_1.py
-# VERSION ID: 09
+# VERSION ID: 10
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -25,7 +25,8 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
         res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
         count = res[0] if res else 0
         
-        export_pq = bool(config["global.export_parquet"]) if "global.export_parquet" in config else True
+        # [GLOBAL-ARC-25] Strict lookup
+        export_pq = bool(config["global.export_parquet"])
         if export_pq:
             logger.info(f"Exporting {theme}_{feature_type} Master Table to Parquet...")
             conn.execute(f"COPY {table_name} TO '{out_parquet.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD')")
@@ -42,7 +43,8 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
     return int(count)
 
 def run_step_1(config: Dict[str, Any], run_dir: Path) -> None:
-    if "step_1.enabled" in config and not bool(config["step_1.enabled"]):
+    # [GLOBAL-ARC-25] Strict Config Enforcement
+    if not bool(config["step_1.enabled"]):
         return
 
     logger.info("Starting Step 1: Spatial Anchoring, H3 Polyfill & Master Table Generation.")
@@ -52,16 +54,22 @@ def run_step_1(config: Dict[str, Any], run_dir: Path) -> None:
         toi_bbox = config["global.toi"]
         h3_resolutions = config["step_1.h3_resolutions"]
         segmentize_step_m = float(config["step_1.segmentize_step_m"])
+        
+        # [REG-GEN-SRC-01] Encapsulated Data Routing Strategy
+        use_current = bool(config["step_1.load_step_0_current_run"])
     except KeyError as e:
         logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in Step 1 initialization: {e}")
         raise
-    
-    # Restauration du mécanisme de Fallback (Safe Lookup)
-    input_dir_str = config["step_1.input_dir"] if "step_1.input_dir" in config else ""
-    input_dir = Path(input_dir_str) if input_dir_str else (run_dir / "step_0")
 
-    if input_dir_str:
-        logger.info(f"   🔄 Fallback Routing Activated: Reading raw data from {input_dir}")
+    if use_current:
+        input_dir = run_dir / "step_0"
+    else:
+        try:
+            input_dir = Path(str(config["step_1.in_fallback_dir"]))
+            logger.info(f"   🔄 Fallback Routing Activated: Reading raw data from {input_dir}")
+        except KeyError as e:
+            logger.error(f"[GLOBAL-ARC-25] Strict lookup failed: 'step_1.in_fallback_dir' missing for offline routing.")
+            raise
 
     schemas_to_run = [s for s in OVERTURE_SCHEMAS if (f"step_1.{s}" in config and bool(config[f"step_1.{s}"]))]
     
@@ -89,7 +97,11 @@ def run_step_1(config: Dict[str, Any], run_dir: Path) -> None:
         args = (config, source_expr, output_table_name, output_parquet_path, theme, feature_type, toi_bbox, h3_resolutions, segmentize_step_m)
         tasks.append((_execute_and_export, args, schema))
         
-    max_workers = int(config["global.max_threads"]) if "global.max_threads" in config else 12
+    try:
+        max_workers = int(config["global.max_threads"])
+    except KeyError:
+        max_workers = 12
+        
     total_saved = execute_concurrent_batch(tasks, max_workers=min(len(schemas_to_run), max_workers))
     logger.info(f"Step 1 processing successfully concluded. Total geometries processed: \033[1;92m{total_saved}\033[0m.")
 

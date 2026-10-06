@@ -1,5 +1,5 @@
 # steps/step_99.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import logging
 from pathlib import Path
@@ -20,12 +20,9 @@ def run_step_99(config: Dict[str, Any], run_dir: Path) -> None:
     [REG-GEN-SRC-01] Dynamically resolves the source of truth for each step via strict INI definitions (Encapsulation).
     QGIS Workspaces are fully deprecated and purged from the pipeline.
     """
-    try:
-        if not bool(config["step_99.enabled"]):
-            logger.info("Step 99 (Post-Run QA) is explicitly disabled. Skipping.")
-            return
-    except KeyError:
-        pass
+    # [GLOBAL-ARC-25] Strict Config Enforcement
+    if not bool(config["step_99.enabled"]):
+        return
 
     logger.info("Starting Step 99: Automated Post-Run Quality Assurance.")
     
@@ -40,8 +37,9 @@ def run_step_99(config: Dict[str, Any], run_dir: Path) -> None:
             
         try:
             use_current = bool(config[current_key])
-        except KeyError:
-            use_current = True
+        except KeyError as e:
+            logger.error(f"[GLOBAL-ARC-25] Missing routing strategy key: {e}")
+            raise
             
         if use_current:
             step_dirs[f"step_{i}"] = run_dir / f"step_{i}"
@@ -49,8 +47,9 @@ def run_step_99(config: Dict[str, Any], run_dir: Path) -> None:
             try:
                 fallback_path = str(config[fallback_key])
                 step_dirs[f"step_{i}"] = base_dir / fallback_path
-            except KeyError:
-                step_dirs[f"step_{i}"] = run_dir / f"step_{i}"
+            except KeyError as e:
+                logger.error(f"[GLOBAL-ARC-25] Missing fallback routing key: {e}")
+                raise
     
     context_id = "step99_qa"
     conn = get_duckdb_connection(config, context_id=context_id)
@@ -58,26 +57,19 @@ def run_step_99(config: Dict[str, Any], run_dir: Path) -> None:
     try:
         try:
             run_semantic = bool(config["step_99.run_semantic_matrix"])
-        except KeyError:
-            run_semantic = False
+            run_spatial = bool(config["step_99.run_spatial_analytics"])
+            run_exploration = bool(config["step_99.run_exploration_queries"])
+        except KeyError as e:
+            logger.error(f"[GLOBAL-ARC-25] Missing QA module toggle: {e}")
+            raise
             
         if run_semantic:
             logger.info("   🔍 Triggering Semantic Matrix Audit [TOOL-AUDIT-02]...")
             run_semantic_matrix_audit(run_name, base_dir, conn, step_dirs)
             
-        try:
-            run_spatial = bool(config["step_99.run_spatial_analytics"])
-        except KeyError:
-            run_spatial = False
-            
         if run_spatial:
             logger.info("   🗺️  Triggering Spatial Analytics Audit [TOOL-AUDIT-05]...")
             run_spatial_analytics_audit(run_name, base_dir, conn, step_dirs)
-            
-        try:
-            run_exploration = bool(config["step_99.run_exploration_queries"])
-        except KeyError:
-            run_exploration = False
             
         if run_exploration:
             logger.info("   🚀 Triggering Data Exploration Audit [TOOL-AUDIT-06]...")

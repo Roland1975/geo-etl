@@ -1,5 +1,5 @@
-# docs/v0.67/yaml/specs/03_reg.yaml
-# VERSION ID: 14
+# docs/v0.68/yaml/specs/03_reg.yaml
+# VERSION ID: 15
 document:
   title: "Business & Geoprocessing Rules (REG-X)"
   description: >
@@ -53,10 +53,11 @@ specifications:
     title: "Data Routing Strategy & Fallback Encapsulation"
     description: >
       Alimente l'architecture modulaire en basculant dynamiquement l'origine des données (Parquets issus de 
-      l'exécution courante, dossiers stables de secours, ou sanctuaire transit_baseline). Pour le portail QA (Step 99), 
-      le routage est strictement encapsulé via des variables itératives granulaires ('load_step_X_current_run' 
-      et 'in_fallback_dir_step_X'). Cette isolation permet au laboratoire d'auditer n'importe quelle étape 
-      d'un ancien run de manière totalement indépendante et décorrélée du flux d'exécution actif.
+      l'exécution courante, dossiers stables de secours, ou sanctuaire transit_baseline). 
+      L'orchestrateur (main.py) a l'interdiction formelle de muter l'objet de configuration pour y injecter 
+      des variables de chemin (ex: input_dir). Chaque étape est strictement responsable de la résolution de 
+      son propre routage via l'évaluation encapsulée de ses clés 'load_step_X_current_run' et 'in_fallback_dir_step_X'. 
+      Cette isolation totale garantit l'indépendance d'exécution de chaque module et prévient les effets de bord liés à un état partagé.
     implementation: "load_step_X_current_run & in_fallback_dir_step_X"
     test_binding: "N/A"
 

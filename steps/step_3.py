@@ -1,5 +1,5 @@
 # steps/step_3.py
-# VERSION ID: 07
+# VERSION ID: 08
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -17,36 +17,48 @@ def run_step_3(config: Dict[str, Any], run_dir: Path) -> None:
     [REG-H3-SCH-02] Spatial Feature Store Generation (Node Schema).
     Pivots the architecture to a spatial primary key (h3_index) via vector arrays.
     """
-    if "step_3.enabled" in config and not bool(config["step_3.enabled"]):
+    # [GLOBAL-ARC-25] Strict Config Enforcement
+    if not bool(config["step_3.enabled"]):
         logger.info("Step 3 is disabled. Skipping.")
         return
 
     logger.info("🧩 Starting Step 3: Spatial Feature Store (Node Schema)")
     
-    # Restauration du mécanisme de Fallback via Safe Lookup
-    input_dir_str = config["step_3.input_dir"] if "step_3.input_dir" in config else ""
-    input_dir = Path(input_dir_str) if input_dir_str else (run_dir / "step_2")
+    try:
+        toi_name = str(config["global.toi_name"])
+        target_resolutions = config["step_3.target_resolutions"]
+        if not isinstance(target_resolutions, list) or not target_resolutions:
+            raise ValueError("[GLOBAL-ARC-25] step_3.target_resolutions must be a non-empty list.")
+            
+        # [REG-GEN-SRC-01] Encapsulated Data Routing Strategy
+        use_current = bool(config["step_3.load_step_2_current_run"])
+    except KeyError as e:
+        logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in Step 3 initialization: {e}")
+        raise
     
-    if input_dir_str:
-        logger.info(f"   🔄 Fallback Routing Activated: Reading from {input_dir}")
+    if use_current:
+        input_dir = run_dir / "step_2"
+    else:
+        try:
+            input_dir = Path(str(config["step_3.in_fallback_dir"]))
+            logger.info(f"   🔄 Fallback Routing Activated: Reading from {input_dir}")
+        except KeyError as e:
+            logger.error(f"[GLOBAL-ARC-25] Strict lookup failed: 'step_3.in_fallback_dir' missing.")
+            raise
         
     out_dir = run_dir / "step_3"
     out_dir.mkdir(parents=True, exist_ok=True)
-    toi_name = str(config["global.toi_name"]) if "global.toi_name" in config else "default"
     
     context_id = "step3_feature_store"
     conn = get_duckdb_connection(config, context_id=context_id)
     processor = Step3Processor(conn)
 
     try:
-        target_resolutions = config["step_3.target_resolutions"] if "step_3.target_resolutions" in config else []
-        if not isinstance(target_resolutions, list) or not target_resolutions:
-            raise ValueError("[GLOBAL-ARC-25] step_3.target_resolutions must be a non-empty list.")
-        
         # Identify valid parquet files from Step 2
         source_tables = []
         for schema in OVERTURE_SCHEMAS:
-            is_active = bool(config[f"step_3.{schema}"]) if f"step_3.{schema}" in config else False
+            schema_key = f"step_3.{schema}"
+            is_active = bool(config[schema_key]) if schema_key in config else False
                 
             if not is_active:
                 continue
@@ -73,7 +85,8 @@ def run_step_3(config: Dict[str, Any], run_dir: Path) -> None:
                 resolution=int(res)
             )
             
-            export_pq = bool(config["global.export_parquet"]) if "global.export_parquet" in config else True
+            # [GLOBAL-ARC-25] Strict lookup
+            export_pq = bool(config["global.export_parquet"])
             if export_pq:
                 conn.execute(f"COPY {out_table} TO '{out_file.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD')")
                 logger.info(f"         [✔] Exported Spatial Feature Store: {out_file.name}")

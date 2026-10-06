@@ -1,5 +1,5 @@
 # tests/test_DEVEX_01_cli.py
-# VERSION ID: 02
+# VERSION ID: 03
 import pytest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
@@ -22,14 +22,15 @@ def test_DEVEX_01_update_ini_files(mock_path_cls: MagicMock, tmp_path: Path) -> 
     """
     [TOOL-DEVEX-01] Validates regex-based INI toggling and dynamic routing.
     [GLOBAL-ARC-35] Ensures inline comments are preserved while boolean states are strictly mutated.
-    Verifies that the Fallback logic (load_step_X_current_run) resolves correctly.
+    [REG-GEN-SRC-01] Verifies that the Fallback logic (load_step_X_current_run) resolves correctly
+    without touching the isolated in_fallback_dir.
     """
     ini_dir = tmp_path / "ini"
     ini_dir.mkdir()
     mock_path_cls.return_value = ini_dir
     
-    # Mocking step_1.ini with inline comments and fallback variables
-    ini_content = "[step_1]\nenabled = False ; inline comment\nload_step_0_current_run = True\n"
+    # Mocking step_1.ini with inline comments and explicit fallback routing variables
+    ini_content = "[step_1]\nenabled = False ; inline comment\nload_step_0_current_run = True\nin_fallback_dir = data/in/step_0_stable\n"
     ini_file = ini_dir / "02_step_1.ini"
     ini_file.write_text(ini_content)
     
@@ -41,8 +42,11 @@ def test_DEVEX_01_update_ini_files(mock_path_cls: MagicMock, tmp_path: Path) -> 
     # Assertion 1: Step is activated and comments survive
     assert "enabled = True ; inline comment" in updated_content, "The 'enabled' flag was not correctly toggled or the comment was destroyed."
     
-    # Assertion 2: Fallback routing strictly falls back to offline directory because step 0 wasn't triggered
+    # Assertion 2: Fallback routing strictly switches to False since step 0 is inactive [REG-GEN-SRC-01]
     assert "load_step_0_current_run = False" in updated_content, "Fallback routing violated. It should switch to False since step 0 is inactive."
+    
+    # Assertion 3: Fallback directory is strictly encapsulated and untouched
+    assert "in_fallback_dir = data/in/step_0_stable" in updated_content, "Fallback directory was improperly mutated."
 
 def test_DEVEX_02_qa_viewer_geojson() -> None:
     """

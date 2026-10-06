@@ -1,5 +1,5 @@
-# docs/v0.67/yaml/pipeline/02_step_1.yaml
-# VERSION ID: 03
+# docs/v0.68/yaml/pipeline/02_step_1.yaml
+# VERSION ID: 04
 document:
   title: "GEO ETL Pipeline - Step 1"
   version: "v0.67"
@@ -15,6 +15,9 @@ steps:
       - key: "step_1.load_step_0_current_run"
         tag: "[REG-GEN-SRC-01]"
         description: "Contrôle si le moteur consomme les données extraites lors de cette session ou pioche dans le dossier de secours."
+      - key: "step_1.in_fallback_dir"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Chemin du dossier de secours utilisé dynamiquement si load_step_0_current_run est défini sur False."
       - key: "step_1.h3_resolutions"
         tag: "[REG-H3-RES-01]"
         description: "Tableau des résolutions d'indexation spatiale H3 à générer (ex: [8, 9, 10])."
@@ -28,7 +31,7 @@ steps:
       - id: "1"
         name: "Launch Concurrent Architecture & Smart Routing"
         details:
-          - "Resolve routing inputs directing Overture logic either towards Step 0 outputs or fallback offline directories [REG-GEN-SRC-01]."
+          - "Resolve routing inputs strictly encapsulated within the step, directing Overture logic either towards Step 0 outputs or fallback offline directories [REG-GEN-SRC-01]."
           - "Statically route `transit_` schemas towards the `global.transit_baseline_dir` decoupling infrastructure from execution."
           - "Dispatch execution via centralized Thread Pool utility to strictly confine RAM footprints and enforce Exception Bubbling [GLOBAL-ARC-31]."
       - id: "2"
@@ -51,9 +54,10 @@ steps:
           - "Output CRS: EPSG:3812 (Lambert 2008)."
           - "Cardinality: 1-1 (Master data layout strictly validated via SSOT [GLOBAL-ARC-30])."
     business_logic: >
-      Le Step 1 opère comme l'ancre géospatiale du pipeline. Il intègre un aiguillage dynamique (Smart Routing) : 
-      les schémas `transit_` s'alimentent directement depuis le sanctuaire statique `transit_baseline`, 
-      tandis que les couches Overture proviennent du Step 0 dynamique. 
+      Le Step 1 opère comme l'ancre géospatiale du pipeline. Il intègre un aiguillage dynamique (Smart Routing) 
+      strictement encapsulé au sein de l'étape [REG-GEN-SRC-01] : les schémas `transit_` s'alimentent directement depuis 
+      le sanctuaire statique `transit_baseline`, tandis que les couches Overture proviennent du Step 0 dynamique ou du fallback configuré. 
+      L'injection artificielle de clés INI inter-étapes (comme input_dir) est proscrite. 
       Pour protéger le moteur d'une explosion RAM, un pré-filtrage natif sur la "bbox" est effectué [REG-GEN-GEO-01] [GLOBAL-ARC-23]. 
       L'intersection physique (ST_Intersection) est exécutée. Si cette coupe provoque une dégradation topologique, l'artéfact est rejeté [GLOBAL-ARC-22]. 
       Les géométries reprojetées en Lambert 2008 sont densifiées [REG-H3-POLY-02] pour garantir une capture H3 fine. 
