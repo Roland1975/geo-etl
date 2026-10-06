@@ -1,5 +1,5 @@
 # steps/step_99_spatial.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 import logging
 import yaml
@@ -39,15 +39,15 @@ def generate_html_dashboard(step3_data: Dict[str, Any], step4_data: Dict[str, An
                 step4_data=step4_data,
                 step5_data=step5_data
             ))
-        logger.info(f"✅ Generated Spatial & Accessibility Dashboard at: {output_path}")
+        logger.info(f"   ✅ Generated Spatial & Accessibility Dashboard at: {output_path}")
     except IOError as e:
         logger.error(f"❌ Error writing Spatial HTML output: {e}")
         raise e
 
-def run_spatial_analytics_audit(run_name: str, base_dir: Path, conn: Any, step_dirs: Dict[str, Path]) -> None:
+def run_spatial_analytics_audit(run_name: str, base_dir: Path, step_dirs: Dict[str, Path]) -> None:
     """
     Primary execution endpoint for the Spatial Audit HTML generation [TOOL-AUDIT-05].
-    Now fully decoupled from DuckDB (conn parameter ignored), it acts as a pure MVC Controller reading YAMLs.
+    Fully decoupled from DuckDB, acting as a pure MVC Controller reading YAMLs.
     """
     logger.info("   🗺️  Rendering Spatial Analytics Dashboard (Data-Driven)...")
     
@@ -60,7 +60,7 @@ def run_spatial_analytics_audit(run_name: str, base_dir: Path, conn: Any, step_d
     step5_data = load_spatial_audit_yaml(run_dir, "5")
     
     if not step3_data and not step4_data and not step5_data:
-        logger.warning("⚠️ Warning: No valid Step 3/4/5 YAML audits found for the Spatial HTML Dashboard.")
+        logger.warning("⚠ Warning: No valid Step 3/4/5 YAML audits found for the Spatial HTML Dashboard.")
     else:
         out_path = audit_dir / f"spatial_audit_analytics_{run_name}.html"
         generate_html_dashboard(step3_data, step4_data, step5_data, str(out_path), run_name, base_dir)

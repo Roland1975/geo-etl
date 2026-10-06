@@ -1,9 +1,9 @@
 # docs/v0.69/yaml/pipeline/07_step_99.yaml
-# VERSION ID: 09
+# VERSION ID: 11
 document:
   title: "GEO ETL Pipeline - Step 99"
-  version: "v0.67"
-  description: "Portail d'Assurance Qualité (QA Hub), Matrices Sémantiques et Extraction MapLibre."
+  version: "v0.69"
+  description: "Portail d'Assurance Qualité (QA Hub), Matrices Sémantiques (MVC Pur) et Extraction MapLibre."
 
 steps:
   - id: "step_99"
@@ -14,54 +14,51 @@ steps:
         description: "Bascule globale autorisant la génération post-exécution des audits et du portail QA."
       - key: "step_99.run_semantic_matrix"
         tag: "[TOOL-AUDIT-02]"
-        description: "Bascule activant l'analyse sémantique (comptage de nulls, distributions croisées) sur les Parquets des étapes 0, 1 et 2."
+        description: "Bascule activant l'analyse sémantique (Contrôleur MVC pur basé sur les YAML des étapes 0, 1 et 2)."
       - key: "step_99.run_spatial_analytics"
         tag: "[TOOL-AUDIT-05]"
-        description: "Bascule activant le calcul des rendements spatiaux (fragmentation géométrique, taux de succès du routage Valhalla)."
+        description: "Bascule activant le calcul des rendements spatiaux (Contrôleur MVC pur basé sur les YAML des étapes 3, 4 et 5)."
       - key: "step_99.run_exploration_queries"
         tag: "[TOOL-AUDIT-06]"
-        description: "Bascule activant l'extraction brute de listes d'annuaires métiers via SQL interactif (POIs, axes routiers)."
+        description: "Bascule activant l'extraction brute de listes d'annuaires métiers via DuckDB."
       - key: "step_99.load_step_[0-5]_current_run"
         tag: "[REG-GEN-SRC-01]"
-        description: "Stratégie d'encapsulation de l'audit. Détermine si le QA Hub audite l'exécution courante pour une étape donnée."
+        description: "Stratégie d'encapsulation de l'audit."
       - key: "step_99.in_fallback_dir_step_[0-5]"
         tag: "[REG-GEN-SRC-01]"
-        description: "Chemins des dossiers de secours configurés explicitement. Permet d'auditer des runs précédents de manière ciblée."
+        description: "Chemins des dossiers de secours configurés explicitement."
     data_flow:
-      read: "GeoParquets from the dynamically resolved target directory (current run or specific stable fallback directory)."
+      read: "GeoParquets (for dynamic DuckDB modules) and YAML audit artifacts from data/runs/ISO_XXXXXX/audits/ (for pure MVC modules)."
       write: "A centralized analytical hub (static .txt and .html files including portal index.html and Hub & Spoke MapLibre views) in data/runs/ISO_XXXXXX/step_99/."
     tasks:
       - id: "1"
-        name: "In-Memory Orchestration & Fallback Encapsulation"
+        name: "Hybrid Orchestration (MVC & Dynamic)"
         details:
           - "Trigger orchestrator execution reading granular QA toggles natively from the configuration dictionary [GLOBAL-CFG-2]."
-          - "Spawn a dedicated DuckDB :memory: instance decoupled from the pipeline write streams."
-          - "Dynamically resolve the Data Routing Strategy exclusively via INI keys independently for each step (0 to 5), enforcing strict isolation [REG-GEN-SRC-01]."
+          - "Execute Pure MVC modules (Semantic, Spatial) entirely in RAM by parsing pre-computed YAML artifacts, strictly decoupling them from DuckDB to prevent OOM."
+          - "Spawn a strictly scoped DuckDB :memory: instance exclusively for Dynamic modules (Exploration, QA Hub)."
+          - "Dynamically resolve the Data Routing Strategy exclusively via INI keys independently for each step (0 to 5) [REG-GEN-SRC-01]."
       - id: "2"
-        name: "Analytical Executions"
+        name: "Analytical Executions & MVC Pruning"
         details:
-          - "Semantic Matrices: Calculate JSON presence ratios and categorical distributions utilizing externalized config/ui_labels.py dictionaries [TOOL-AUDIT-02]."
-          - "Spatial Audits: Compute Feature Store capacity and Matrix over-coverage utilizing vector arrays natively [TOOL-AUDIT-05]."
+          - "Semantic Matrices: Parse YAMLs and apply strict MVC Pruning utilizing SSOT 'filter_in' definitions to prevent UI cognitive overload without evaluating SQL [TOOL-AUDIT-02]."
+          - "Spatial Audits: Parse YAMLs to render Feature Store capacity and Matrix over-coverage [TOOL-AUDIT-05]."
           - "Data Exploration: Execute dynamic SQL targeting places and transportation to extract business directories injected directly into exploration.html.j2 [TOOL-AUDIT-06]."
       - id: "3"
         name: "QA Hub & Spoke Generation [UI-PORTAL-02]"
         details:
           - "Extract a strict sample of 5 routing origins for the pedestrian 15m multimodal profile."
           - "Extract Triple Geometry natively: ST_AsGeoJSON mappings for Valhalla Trace, H3 Mathematical Hull, and Vectorized H3 Cells."
-          - "Enforce robust STRUCT semantic parsing strictly via DuckDB CAST(to_json(misc) AS VARCHAR) to prevent runtime BinderExceptions on sparse schemas."
-          - "Compute X/Y centroids (lon, lat) dynamically via EPSG:3812 to WGS84 reprojection for precise MapLibre marker anchoring."
+          - "Enforce robust STRUCT semantic parsing strictly via DuckDB CAST(to_json(misc) AS VARCHAR)."
       - id: "4"
         name: "Portal Assembly [UI-PORTAL-01]"
         details:
           - "Generate the central index.html PicoCSS dashboard routing links dynamically towards all HTML matrices, SQL snippets, and generated Hub & Spoke views."
           - "Extract MapLibre sample GeoJSON dataset matching the Triple Geometry UI principles."
-          - "Strictly eradicate legacy QGIS Workspace concepts from the entire pipeline."
     business_logic: >
-      Cette ultime étape agit comme un système de surveillance intégré (QA Hub), déclenché automatiquement en fin de cycle ETL [GLOBAL-CFG-2]. 
-      L'architecture garantit une encapsulation totale du routage [REG-GEN-SRC-01] : l'Étape 99 évalue elle-même ses variables itératives 
-      (`load_step_X_current_run` et `in_fallback_dir_step_X`), ce qui lui permet d'auditer n'importe quelle étape d'un ancien run 
-      sans dépendre d'une injection de contexte de l'orchestrateur. 
-      Le module "QA Hub & Spoke" [UI-PORTAL-02] opère comme un extracteur MVC ciblant chirurgicalement un échantillon d'origines. 
-      L'extraction garantit une stabilité structurelle absolue en convertissant les types complexes (STRUCT) via `CAST(to_json(misc) AS VARCHAR)`. 
-      L'interface web projette une Triple Géométrie complète (Trace, Enveloppe Mathématique, Grille de Cellules) via MapLibre GL JS 
-      et Turf.js [UI-PORTAL-01]. Toutes les dépendances et concepts liés à QGIS sont formellement éradiqués du code et de la documentation.
+      L'Étape 99 a été radicalement refactorisée vers une architecture hybride exploitant la "Piste d'Audit Continue". 
+      Puisque les étapes 0 à 5 génèrent et exportent désormais leurs propres artefacts YAML (incluant un bouclier de sérialisation [GLOBAL-ARC-30]), 
+      les modules d'audit Sémantique [TOOL-AUDIT-02] et Spatial [TOOL-AUDIT-05] agissent comme de purs Contrôleurs MVC : 
+      ils tournent à 100% en RAM classique sans connexion DuckDB, éliminant définitivement les risques d'explosion mémoire (OOM) en fin de pipeline. 
+      La base de données n'est instanciée que pour les modules dynamiques (Exploration et QA Hub). 
+      Les Contrôleurs MVC intègrent également une résilience totale aux Empty States [GLOBAL-ARC-14] : l'absence d'un YAML est gérée gracieusement sans plantage.

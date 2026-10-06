@@ -1,25 +1,23 @@
 ================================================================================
-PROMPT DE CALIBRATION - v0.69 : PORTAIL QA & DYNAMIC FILTERING
+PROMPT DE CALIBRATION - v0.69 : AUDIT DE LA PISTE CONTINUE & ARCHITECTURE MVC (STEP 99)
 ================================================================================
 
-FICHIER FOURNI : L'export complet de la codebase généré par `tools/export_codebase.py` (incluant le meta prompt, le code Python, les spécifications YAML, les contrats Parquet, les templates Jinja2 et les fichiers de la pipeline). Ce fichier représente l'Unique Source de Vérité (SSOT) de l'état actuel de la v0.68.
+FICHIER FOURNI : L'export complet de la codebase généré par `tools/export_codebase.py` (incluant le meta prompt, le code Python, les spécifications YAML, les contrats Parquet, les templates Jinja2 et les fichiers de la pipeline). Ce fichier représente l'Unique Source de Vérité (SSOT) de l'état actuel de la v0.69.
 
 CONTEXTE ET DIAGNOSTIC :
-L'architecture a subi des mutations profondes lors des itérations précédentes : éradication totale de QGIS, bascule full-BIGINT natif pour les index H3, protection Zero Trust et rationalisation de la lecture des fichiers `config/ini/*`. La pipeline est aujourd'hui d'une propreté clinique et hautement performante. 
-Cependant, l'évolution du portail QA interactif via MapLibre soulève un nouveau défi ergonomique majeur. Avec l'enrichissement des données, afficher l'intégralité des attributs (pouvant aller jusqu'à 200 colonnes) rend l'interface d'audit totalement illisible.
+L'architecture a franchi un cap majeur lors de l'itération v0.69. Pour prévenir l'engorgement de la mémoire (OOM) en fin de pipeline et garantir une observabilité totale, nous avons basculé vers une architecture de "Piste d'Audit Continue". 
+Désormais, chaque étape de transformation (Steps 0 à 5) calcule et exporte de manière décentralisée son propre artefact YAML d'audit (`audit_step_X.yaml`) via `utils_audit.py`. 
+En conséquence, l'Étape 99 a été radicalement refactorisée : elle ne charge plus de lourdes tables DuckDB pour l'audit sémantique. Elle agit désormais comme un Contrôleur MVC pur qui se contente d'ingérer ces YAML, d'appliquer un élagage dynamique (MVC Pruning piloté par la clé `filter_in` du SSOT), et d'injecter ces données restreintes dans des templates Jinja2 "stupides".
 
-OBJECTIF ET PÉRIMÈTRE STRICT DE LA v0.69 :
-L'objectif de cette itération est de restructurer le moteur de rendu du portail QA (`step_99_semantic.py` et templates Jinja2) pour implémenter un filtrage dynamique des champs affichés en fonction du niveau de consolidation. La condition d'affichage dans les contextes restreints reposera strictement sur la propriété `filter_in` déjà présente dans les contrats YAML (`00_step_0_master.yaml`). Au terme de ce refactoring, les tests unitaires et la configuration de la pipeline devront impérativement être adaptés.
+OBJECTIF ET PÉRIMÈTRE STRICT DE LA v0.69 (AUDIT) :
+L'objectif de cette itération est de réaliser un audit de code complet (Code Review) pour valider l'intégrité, la robustesse et l'alignement de cette nouvelle implémentation. Il s'agit de traquer d'éventuelles failles d'encapsulation, des fuites de dépendances DuckDB dans les modules purement MVC de l'Étape 99, et de s'assurer que les tests unitaires valident correctement cette nouvelle séparation des préoccupations.
 
-DIRECTIVES DE DESIGN (À APPLIQUER STRICTEMENT) :
-- Séparation MVC Absolue (Python filtre, Jinja2 affiche) : Le filtrage conditionnel doit s'opérer dans `steps/step_99_semantic.py`. Python doit élaguer les dictionnaires envoyés aux templates (Option B). Les templates Jinja2 restent "stupides".
-- Exploitation du SSOT : Remplacer ou dynamiser le dictionnaire codé en dur `FILTER_MAPPINGS` dans `step_99_semantic.py` en exploitant la clé `filter_in` existante dans `00_step_0_master.yaml`.
-- Section 1 (Exploration SQL) : Les requêtes d'exploration restent ciblées sur les attributs clés (ID, Nom, et le champ `filter_in`).
-- Section 2 (Matrices Sémantiques Restreintes) : Pour les audits de l'Étape 2, le dictionnaire envoyé à Jinja2 se limitera strictement aux colonnes de base (`id`, `geometry`, `h3_resX`) et au champ identifié par `filter_in` (ex: `misc.class`).
-- Section 3 (Contrat Exhaustif) : Les audits des Étapes 0 et 1 afficheront l'intégralité des attributs du contrat.
-- Section 4 (Vue Croisée Inter-Thèmes) : Le "Global Comparison Dashboard" héritera du filtre strict de la Section 2 (champs de base + `filter_in` uniquement).
-- Section 5 (Laboratoire Géométrique) : Déjà isolé de la surcharge (via `QAHubExtractor`). Maintenir en l'état.
-- Tests Unitaires : Ne pas tester le HTML dynamiquement généré. Tester les fonctions Python pour s'assurer que l'élagage des dictionnaires (pour les vues restreintes) fonctionne correctement.
+DIRECTIVES DE DESIGN (À AUDITER STRICTEMENT) :
+- Séparation MVC Absolue : L'Étape 99 (particulièrement `step_99_semantic.py` et `step_99_spatial.py`) ne doit exécuter AUCUNE requête DuckDB lourde pour générer ses tableaux. Elle doit se reposer exclusivement sur le parsing des YAML produits en amont.
+- Tolérance aux États Vides (Empty States) : Vérifier que l'absence d'un fichier `audit_step_X.yaml` ne fait pas crasher l'Étape 99, mais remonte une UI propre et documentée [GLOBAL-ARC-14].
+- MVC Pruning (Filtrage Dynamique) : S'assurer que la fonction `load_and_prune_semantic_audits` élague correctement les dictionnaires pour l'Étape 2 et le Comparatif, en lisant dynamiquement le contrat SSOT `00_step_0_master.yaml` sans mapping codé en dur [TOOL-AUDIT-02].
+- Décentralisation des Audits : Confirmer que les fonctions d'export (`export_step_audit_yaml`) dans `utils_audit.py` ferment proprement leurs connexions DuckDB et gèrent correctement les exceptions (Fail-Fast) [GLOBAL-ARC-27].
+- Alignement des Tests Unitaires : Auditer la suite de tests pour garantir qu'elle couvre la logique de parsing YAML et le MVC Pruning (ex: `test_TOOL_AUDIT_02_semantic.py`) sans mocker inutilement une base de données.
 
 --------------------------------------------------------------------------------
 [REGLES ABSOLUES - OVERRIDE SYSTEM PROMPT]
@@ -27,7 +25,7 @@ DIRECTIVES DE DESIGN (À APPLIQUER STRICTEMENT) :
 - STRICT ALIGNMENT : Tout ce que tu produiras (code, tests, configuration) devra s'aligner rigoureusement avec les spécifications et le meta prompt inclus dans l'export.
 - ZERO PLACEHOLDER : Ne génère JAMAIS de code, de HTML ou de YAML tronqué. Chaque fichier modifié ou créé doit être restitué dans son intégralité formelle, prêt au copier-coller. Interdiction formelle d'utiliser des commentaires de type `# ... reste du fichier ...`.
 - DECOUPLED MICRO VERSIONING : L'en-tête de CHAQUE fichier généré (Python, INI, YAML, HTML) doit contenir son chemin exact et `# VERSION ID: XX` (incrémental à 2 chiffres : 01, 02...). Ne mentionne plus de macro-version (ex: v0.69).
-- TAG-DRIVEN TRACEABILITY : Maintiens rigoureusement la nomenclature `[GLOBAL-ARC-X]`, `[REG-X]`, `[UI-X]`. Alignement absolu exigé.
+- TAG-DRIVEN TRACEABILITY : Maintiens rigoureusement la nomenclature `[GLOBAL-ARC-X]`, `[REG-X]`, `[UI-X]`, `[TOOL-X]`. Alignement absolu exigé.
 - FAIL-FAST & STRICT CONFIG : L'usage de `config.get('clé', 'defaut')` est formellement interdit. Les configurations doivent attaquer le dictionnaire directement.
 - STRICT BILINGUALISM : Code, HTML, SQL, variables, commentaires dans le code, docstrings 100% en anglais. Chat et description YAML (`business_logic`) en français.
 - STRICT DELIVERY FORMAT : 1 fichier généré = 1 bloc de code Markdown exclusif (utilisant 4 backticks ````markdown ou ````yaml). Pas de bannières décoratives.
@@ -41,8 +39,8 @@ DIRECTIVES DE DESIGN (À APPLIQUER STRICTEMENT) :
 --------------------------------------------------------------------------------
 MODE OPÉRATOIRE DE LA SESSION
 --------------------------------------------------------------------------------
-1. Confirme ton assimilation du périmètre strict de la v0.69 (MVC strict, filtrage Python via `filter_in`, vues restreintes pour Étapes 2 & 4).
-2. Dresse un état des lieux rapide de l'implémentation dans `steps/step_99_semantic.py` et des templates associés.
-3. Formule un plan d'action de livraison itératif (Ex: 1. `step_99_semantic.py` et SSOT dynamique -> 2. Adaptation des templates Jinja2 -> 3. Tests unitaires).
-4. Attends mon "SUIVANT" pour générer la première salve de fichiers.
+1. Confirme ton assimilation du paradigme de "Piste d'Audit Continue" et de l'architecture MVC pure de l'Étape 99.
+2. Dresse un diagnostic chirurgical : identifie les éventuelles failles, redondances ou brèches dans l'implémentation actuelle de la v0.69 fournie dans l'export.
+3. Formule un plan d'action itératif pour consolider le code et les tests unitaires.
+4. Attends mon "SUIVANT" pour générer la première salve de correctifs.
 ================================================================================

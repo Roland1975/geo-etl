@@ -1,5 +1,5 @@
 # steps/step_99_semantic.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 import yaml
 import logging
@@ -106,10 +106,10 @@ def load_and_prune_semantic_audits(run_dir: Path, filter_mappings: Dict[str, str
             
     return schemas_data
 
-def run_semantic_matrix_audit(run_name: str, base_dir: Path, conn: Any, step_dirs: Dict[str, Path]) -> None:
+def run_semantic_matrix_audit(run_name: str, base_dir: Path, step_dirs: Dict[str, Path]) -> None:
     """
     Primary execution endpoint for the Semantic Audit HTML generation [TOOL-AUDIT-02].
-    Now fully decoupled from DuckDB (conn parameter ignored), it acts as a pure MVC Controller reading YAMLs.
+    Fully decoupled from DuckDB, acting as a pure MVC Controller reading YAMLs.
     """
     logger.info("   🎨 Rendering Semantic Matrix Dashboards (Data-Driven)...")
     
@@ -123,7 +123,7 @@ def run_semantic_matrix_audit(run_name: str, base_dir: Path, conn: Any, step_dir
     schemas_data = load_and_prune_semantic_audits(run_dir, filter_mappings)
     
     if not schemas_data: 
-        logger.warning("⚠️ Warning: No valid Step 0/1/2 YAML audits found for the HTML Matrix.")
+        logger.warning("⚠️️ Warning: No valid Step 0/1/2 YAML audits found for the HTML Matrix.")
     else:
         for target_step in ['step_0', 'step_1', 'step_2']:
             out_path = html_out_dir / f"semantic_audit_{target_step}_{run_name}.html"

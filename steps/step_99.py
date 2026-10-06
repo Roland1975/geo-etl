@@ -1,5 +1,5 @@
 # steps/step_99.py
-# VERSION ID: 09
+# VERSION ID: 11
 
 import logging
 from pathlib import Path
@@ -51,9 +51,6 @@ def run_step_99(config: Dict[str, Any], run_dir: Path) -> None:
                 logger.error(f"[GLOBAL-ARC-25] Missing fallback routing key: {e}")
                 raise
     
-    context_id = "step99_qa"
-    conn = get_duckdb_connection(config, context_id=context_id)
-    
     try:
         try:
             run_semantic = bool(config["step_99.run_semantic_matrix"])
@@ -63,20 +60,27 @@ def run_step_99(config: Dict[str, Any], run_dir: Path) -> None:
             logger.error(f"[GLOBAL-ARC-25] Missing QA module toggle: {e}")
             raise
             
+        # 1. PURE MVC MODULES (Strictly Decoupled from DuckDB)
         if run_semantic:
             logger.info("   🔍 Triggering Semantic Matrix Audit [TOOL-AUDIT-02]...")
-            run_semantic_matrix_audit(run_name, base_dir, conn, step_dirs)
+            run_semantic_matrix_audit(run_name, base_dir, step_dirs)
             
         if run_spatial:
             logger.info("   🗺️  Triggering Spatial Analytics Audit [TOOL-AUDIT-05]...")
-            run_spatial_analytics_audit(run_name, base_dir, conn, step_dirs)
+            run_spatial_analytics_audit(run_name, base_dir, step_dirs)
             
-        if run_exploration:
-            logger.info("   🚀 Triggering Data Exploration Audit [TOOL-AUDIT-06]...")
-            run_exploration_audit(run_name, base_dir, conn, step_dirs)
-            
-        # [UI-PORTAL-02] Execute strictly limited QA Hub & Spoke Generation
-        run_qa_hub(config, run_name, base_dir, conn, step_dirs)
+        # 2. DYNAMIC MODULES (Requiring DuckDB Connection)
+        context_id = "step99_qa_dynamic"
+        conn = get_duckdb_connection(config, context_id=context_id)
+        try:
+            if run_exploration:
+                logger.info("   🚀 Triggering Data Exploration Audit [TOOL-AUDIT-06]...")
+                run_exploration_audit(run_name, base_dir, conn, step_dirs)
+                
+            # [UI-PORTAL-02] Execute strictly limited QA Hub & Spoke Generation
+            run_qa_hub(config, run_name, base_dir, conn, step_dirs)
+        finally:
+            conn.close()
             
         # [UI-PORTAL-01] Execute portal generator last to index all generated files
         logger.info("   🌐 Generating QA Hub Portal [UI-PORTAL-01]...")
@@ -84,8 +88,7 @@ def run_step_99(config: Dict[str, Any], run_dir: Path) -> None:
             
     except Exception as e:
         logger.error(f"Critical failure during Step 99 QA automation: {str(e)}")
+        # [GLOBAL-ARC-27] Strict Exception Bubbling
         raise e
-    finally:
-        conn.close()
     
     logger.info("Step 99 QA Audits & Portal successfully concluded.")
