@@ -1,5 +1,5 @@
-# docs/v0.73/yaml/specs/04_ui.yaml
-# VERSION ID: 11
+# docs/v0.74/yaml/specs/04_ui.yaml
+# VERSION ID: 12
 document:
   title: "User Interface & Visualization Rules (UI-X)"
   description: "Règles dictant l'assemblage du portail HTML interactif (QA Hub) et les optimisations de rendu web-mapping (MapLibre)."
@@ -9,8 +9,8 @@ specifications:
     perimeters:
       - "QA 99"
     title: "QA Hub Portal & Geometry Laboratory"
-    description: "Portail HTML agrégateur (PicoCSS et Jinja2) offrant un point d'accès unifié. Intègre MapLibre GL JS et Turf.js pour le web-mapping interactif (Laboratory Multi-Geometry). L'extraction GeoJSON est opérée nativement via DuckDB, garantissant une projection de la Triple Géométrie (Trace Valhalla, Enveloppe Mathématique, Cellules H3) avec extraction dynamique des variantes morphologiques (Concave, Convexe, Lissé). QGIS est formellement éradiqué."
-    implementation: "Jinja2 + MapLibre GL JS + Turf.js (step_99_portal.py)"
+    description: "Portail HTML agrégateur (PicoCSS et Jinja2) offrant un point d'accès unifié. Intègre MapLibre GL JS et Turf.js pour le web-mapping interactif (Laboratory Multi-Geometry). L'extraction GeoJSON est opérée nativement via DuckDB de manière isolée dans utils_portal_geojson.py, garantissant une projection de la Triple Géométrie (Trace Valhalla, Enveloppe Mathématique, Cellules H3) avec extraction dynamique des variantes morphologiques (Concave, Convexe, Lissé) sans polluer le contrôleur MVC du portail. QGIS est formellement éradiqué."
+    implementation: "step_99_portal.py (Jinja2) + steps.utils_portal_geojson.py (Extractor)"
     test_binding: "test_UI_PORTAL_01_geojson.py"
 
   - id: "UI-PORTAL-02"

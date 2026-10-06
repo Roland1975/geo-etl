@@ -1,10 +1,10 @@
 # tests/test_UI_PORTAL_01_geojson.py
-# VERSION ID: 12
+# VERSION ID: 13
 import duckdb
 import pytest
 import json
 from pathlib import Path
-from steps.step_99_portal import _extract_sample_geojson
+from steps.utils_portal_geojson import _extract_sample_geojson
 from tests.conftest import get_mock_config
 from tests.utils_mock import QAHubMockFactory
 

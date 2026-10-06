@@ -1,5 +1,5 @@
 # steps/utils_audit.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import duckdb
 import yaml
@@ -189,33 +189,17 @@ def generate_semantic_audit_data(conn: duckdb.DuckDBPyConnection, parquet_files:
 def generate_spatial_audit_s3(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
     """Generates the spatial metrics for Step 3 Feature Store."""
     results: Dict[str, Any] = {}
+    metrics_sql_tpl = Path("steps/sql/audit_s3_metrics.sql").read_text(encoding="utf-8")
+    hotspots_sql_tpl = Path("steps/sql/audit_s3_hotspots.sql").read_text(encoding="utf-8")
+    
     for filepath in parquet_files:
         str_path = filepath.as_posix()
         try:
             counts = conn.execute(f"SELECT COUNT(h3_index) FROM read_parquet('{str_path}')").fetchone()
             total_cells = counts[0] if counts else 0
             
-            metrics = conn.execute(f"""
-                SELECT 
-                    (SELECT SUM(len(places_ids)) FROM read_parquet('{str_path}')),
-                    (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(places_ids) AS e FROM read_parquet('{str_path}'))),
-                    (SELECT SUM(len(buildings_ids)) FROM read_parquet('{str_path}')),
-                    (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(buildings_ids) AS e FROM read_parquet('{str_path}'))),
-                    (SELECT SUM(len(transportation_segment_ids)) FROM read_parquet('{str_path}')),
-                    (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(transportation_segment_ids) AS e FROM read_parquet('{str_path}'))),
-                    (SELECT SUM(len(transportation_connector_ids)) FROM read_parquet('{str_path}')),
-                    (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(transportation_connector_ids) AS e FROM read_parquet('{str_path}'))),
-                    (SELECT SUM(len(addresses_ids)) FROM read_parquet('{str_path}')),
-                    (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(addresses_ids) AS e FROM read_parquet('{str_path}'))),
-                    (SELECT SUM(len(infrastructure_ids)) FROM read_parquet('{str_path}')),
-                    (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(infrastructure_ids) AS e FROM read_parquet('{str_path}'))),
-                    (SELECT SUM(len(water_ids)) FROM read_parquet('{str_path}')),
-                    (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(water_ids) AS e FROM read_parquet('{str_path}'))),
-                    (SELECT SUM(len(transit_stops_ids)) FROM read_parquet('{str_path}')),
-                    (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(transit_stops_ids) AS e FROM read_parquet('{str_path}'))),
-                    (SELECT SUM(len(transit_routes_ids)) FROM read_parquet('{str_path}')),
-                    (SELECT COUNT(DISTINCT e) FROM (SELECT unnest(transit_routes_ids) AS e FROM read_parquet('{str_path}')))
-            """).fetchone()
+            metrics_query = metrics_sql_tpl.format(str_path=str_path)
+            metrics = conn.execute(metrics_query).fetchone()
             
             if not metrics: continue
             
@@ -244,16 +228,8 @@ def generate_spatial_audit_s3(conn: duckdb.DuckDBPyConnection, parquet_files: Li
                 {"label": "Transit Routes", "count": u_tr, "color": "#818cf8"}
             ]
 
-            hotspots_raw = conn.execute(f"""
-                SELECT printf('%x', h3_index) AS h3_index_hex, 
-                       (len(places_ids) + len(buildings_ids) + len(transportation_segment_ids) + 
-                        len(transportation_connector_ids) + len(addresses_ids) + len(infrastructure_ids) + len(water_ids) +
-                        len(transit_stops_ids) + len(transit_routes_ids)) as cnt 
-                FROM read_parquet('{str_path}')
-                WHERE h3_index IS NOT NULL
-                ORDER BY cnt DESC 
-                LIMIT 5
-            """).fetchall()
+            hotspots_query = hotspots_sql_tpl.format(str_path=str_path)
+            hotspots_raw = conn.execute(hotspots_query).fetchall()
 
             # Delegated to _sanitize_for_yaml, but list comprehension kept for clean extraction
             hotspots = [[str(r[0]), int(r[1])] for r in hotspots_raw]
@@ -275,6 +251,8 @@ def generate_spatial_audit_s3(conn: duckdb.DuckDBPyConnection, parquet_files: Li
 def generate_spatial_audit_s4(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
     """Generates the spatial metrics for Step 4 Coverage Matrix."""
     results: Dict[str, Any] = {"global_yield": {"baseline_pois": 0, "routed_pois": 0, "success_rate": 0.0}, "matrix": []}
+    matrix_sql_tpl = Path("steps/sql/audit_s4_matrix.sql").read_text(encoding="utf-8")
+    
     for filepath in parquet_files:
         str_path = filepath.as_posix()
         try:
@@ -282,26 +260,8 @@ def generate_spatial_audit_s4(conn: duckdb.DuckDBPyConnection, parquet_files: Li
             columns = [str(row[0]) for row in desc_info]
             is_island_expr = "is_island" if "is_island" in columns else "FALSE AS is_island"
 
-            rows = conn.execute(f"""
-                WITH unique_origins AS (
-                    SELECT DISTINCT origin_h3, costing, contour, geom_h3_hull, {is_island_expr}
-                    FROM read_parquet('{str_path}')
-                )
-                SELECT 
-                    costing, contour,
-                    COUNT(*) as iso_count,
-                    COUNT(DISTINCT origin_h3) as unique_origins,
-                    MIN(ST_Area(geom_h3_hull))/1000000.0 as min_reach,
-                    MAX(ST_Area(geom_h3_hull))/1000000.0 as max_reach,
-                    AVG(ST_Area(geom_h3_hull))/1000000.0 as avg_reach,
-                    APPROX_QUANTILE(ST_Area(geom_h3_hull), 0.5)/1000000.0 as med_reach,
-                    STDDEV(ST_Area(geom_h3_hull))/1000000.0 as std_reach,
-                    SUM(CASE WHEN ST_IsValid(geom_h3_hull) = false THEN 1 ELSE 0 END) as invalid_count,
-                    SUM(CASE WHEN is_island = TRUE THEN 1 ELSE 0 END) as island_count
-                FROM unique_origins
-                GROUP BY costing, contour
-                ORDER BY costing, contour
-            """).fetchall()
+            matrix_query = matrix_sql_tpl.format(str_path=str_path, is_island_expr=is_island_expr)
+            rows = conn.execute(matrix_query).fetchall()
             
             for r in rows:
                 results["matrix"].append({
@@ -317,21 +277,13 @@ def generate_spatial_audit_s4(conn: duckdb.DuckDBPyConnection, parquet_files: Li
 def generate_spatial_audit_s5(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
     """Generates the metrics for Step 5 Accessibility Consolidation."""
     results: Dict[str, Any] = {"metrics": []}
+    metrics_sql_tpl = Path("steps/sql/audit_s5_metrics.sql").read_text(encoding="utf-8")
+    
     for filepath in parquet_files:
         str_path = filepath.as_posix()
         try:
-            rows = conn.execute(f"""
-                SELECT 
-                    costing, contour,
-                    COUNT(origin_h3) as total_origins,
-                    AVG(accessible_places_count) as avg_places,
-                    MAX(accessible_places_count) as max_places,
-                    AVG(accessible_transit_stops_count) as avg_transit,
-                    MAX(accessible_transit_stops_count) as max_transit,
-                    SUM(CASE WHEN accessible_places_count = 0 AND accessible_transit_stops_count = 0 THEN 1 ELSE 0 END) as zero_access
-                FROM read_parquet('{str_path}')
-                GROUP BY costing, contour
-            """).fetchall()
+            metrics_query = metrics_sql_tpl.format(str_path=str_path)
+            rows = conn.execute(metrics_query).fetchall()
             
             for r in rows:
                 results["metrics"].append({

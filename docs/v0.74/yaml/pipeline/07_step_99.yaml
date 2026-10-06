@@ -1,8 +1,8 @@
-# docs/v0.73/yaml/pipeline/07_step_99.yaml
-# VERSION ID: 11
+# docs/v0.74/yaml/pipeline/07_step_99.yaml
+# VERSION ID: 12
 document:
   title: "GEO ETL Pipeline - Step 99"
-  version: "v0.69"
+  version: "v0.74"
   description: "Portail d'Assurance Qualité (QA Hub), Matrices Sémantiques (MVC Pur) et Extraction MapLibre."
 
 steps:
@@ -54,11 +54,12 @@ steps:
         name: "Portal Assembly [UI-PORTAL-01]"
         details:
           - "Generate the central index.html PicoCSS dashboard routing links dynamically towards all HTML matrices, SQL snippets, and generated Hub & Spoke views."
-          - "Extract MapLibre sample GeoJSON dataset matching the Triple Geometry UI principles."
+          - "Extract MapLibre sample GeoJSON dataset matching the Triple Geometry UI principles via the isolated utils_portal_geojson.py extractor."
     business_logic: >
       L'Étape 99 a été radicalement refactorisée vers une architecture hybride exploitant la "Piste d'Audit Continue". 
       Puisque les étapes 0 à 5 génèrent et exportent désormais leurs propres artefacts YAML (incluant un bouclier de sérialisation [GLOBAL-ARC-30]), 
       les modules d'audit Sémantique [TOOL-AUDIT-02] et Spatial [TOOL-AUDIT-05] agissent comme de purs Contrôleurs MVC : 
       ils tournent à 100% en RAM classique sans connexion DuckDB, éliminant définitivement les risques d'explosion mémoire (OOM) en fin de pipeline. 
       La base de données n'est instanciée que pour les modules dynamiques (Exploration et QA Hub). 
+      Afin d'éviter l'asphyxie du contrôleur principal (step_99_portal.py), l'extraction dynamique de la Triple Géométrie (MapLibre) est désormais strictement isolée dans un utilitaire dédié (utils_portal_geojson.py).
       Les Contrôleurs MVC intègrent également une résilience totale aux Empty States [GLOBAL-ARC-14] : l'absence d'un YAML est gérée gracieusement sans plantage.

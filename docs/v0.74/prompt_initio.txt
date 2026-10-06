@@ -14,7 +14,7 @@ Tu agiras en tant qu'Ingénieur Logiciel Expert, Architecte Système et Auditeur
 🎯 OBJECTIF DU MICRO-AUDIT (À METTRE À JOUR)
 ================================================================================
 L'objectif de cette itération est de réaliser un audit de code chirurgical (Code Review) sur le périmètre suivant :
-- Cible : TOOL-AUDIT-00
+- Cible : identifier les fichiers trop longs et comment les scinder afin d'isoler le code qui change souvent et celui qui change peu (et soulager ton contexte de génération) ?
 
 ================================================================================
 🛑 RÈGLES ABSOLUES - OVERRIDE SYSTEM PROMPT
