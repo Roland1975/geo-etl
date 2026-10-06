@@ -1,5 +1,5 @@
-# docs/v0.74/yaml/pipeline/00a_step_init.yaml
-# VERSION ID: 04
+# docs/v0.75/yaml/pipeline/00a_step_init.yaml
+# VERSION ID: 05
 document:
   title: "GEO ETL Pipeline - Transit Baseline Tool"
   version: "v0.58"
@@ -33,13 +33,14 @@ steps:
         name: "Strict Spatial Filtering & Date Enforcement [REG-GEN-DAT-01]"
         details:
           - "Isolate active services mapping strictly to the transit_reference_date."
-          - "Filter stops.txt spatially applying a rigorous WKT bounding polygon of Belgium to drop international stops."
-          - "Execute a cascading inner join to prune stop_times.txt and trips.txt, strictly removing trips that retain less than 2 valid stops."
+          - "Filter stops.txt spatially applying a rigorous WKT bounding polygon of Belgium via TRY_CAST to tolerate and drop corrupted coordinates."
+          - "Execute a cascading inner join via Anti-OOM CTEs to prune stop_times.txt and trips.txt, strictly removing trips that retain less than 2 valid stops without exploding RAM."
       - id: "3"
         name: "Universal Time Travel Patch (C++ Anti-Crash) [REG-GEN-DAT-01]"
         details:
           - "Extract surviving active service_ids and overwrite calendar.txt, forcing all weekdays to '1' and expanding validity dates to 20250101-20301231."
           - "Nullify calendar_dates.txt entirely to prevent conflict with the universal calendar."
+          - "Enforce strict CSV formatting (QUOTE '') on all outputs to prevent Valhalla parser failures."
       - id: "4"
         name: "Data Contract (Extraction Schema) & Anti-Collision"
         details:
@@ -48,9 +49,8 @@ steps:
     business_logic: >
       Cet outil autonome découple l'infrastructure de routage statique de l'ETL dynamique. 
       Déclenché via `make prep-transit`, il agit comme un sas de décontamination rigoureux pour préparer la compilation du graphe Valhalla. 
-      Face aux crashs C++ fatals (std::bad_array_new_length) provoqués par les structures de calendriers complexes (typiques de la SNCB), 
-      l'outil déploie la règle stricte [REG-GEN-DAT-01] : l'élagage temporel sur une seule date de référence. 
-      Un filtre spatial strict (polygone WKT de la Belgique) est appliqué sur les arrêts. Pour garantir une intégrité référentielle absolue, 
-      le système procède à une suppression en cascade : tout trajet (trip) se retrouvant avec moins de 2 arrêts valides est impitoyablement détruit. 
-      Enfin, le système génère un "Universal Time Travel Patch" qui réécrit le fichier calendar.txt des trajets survivants, forçant 
-      une matrice de jours pleine (lundi-dimanche à 1) et des dates étendues de 2025 à 2030. Les géométries extraites sont préfixées [REG-GTFS-01] et exportées en Parquet vers le sanctuaire `transit_baseline`.
+      Face aux crashs C++ fatals (std::bad_array_new_length) provoqués par les structures de calendriers complexes (typiques de la SNCB) ou le quoting CSV inattendu, 
+      l'outil déploie la règle stricte [REG-GEN-DAT-01]. Il effectue un élagage temporel sur une date unique et applique un filtre spatial (WKT Belgique) 
+      tolérant aux erreurs de typage (TRY_CAST) pour ignorer les arrêts corrompus. Pour garantir une intégrité référentielle absolue sans saturer la RAM (Anti-OOM), 
+      le système utilise des CTE (Common Table Expressions) pour supprimer en cascade les trajets (trips) orphelins. 
+      Enfin, il génère un "Universal Time Travel Patch" et exporte tous les CSV sans aucun guillemet (QUOTE ''). Les géométries extraites sont préfixées [REG-GTFS-01] et exportées en Parquet vers le sanctuaire `transit_baseline`.

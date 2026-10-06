@@ -1,5 +1,5 @@
 # tools/build_transit_baseline.py
-# VERSION ID: 02
+# VERSION ID: 03
 import os
 import sys
 import logging
@@ -49,9 +49,9 @@ def _unzip_and_set_permissions(base_dir: Path, folders: Dict[str, str]) -> None:
 def _prune_and_patch_gtfs(op_dir: Path, conn: duckdb.DuckDBPyConnection, ref_date_str: str) -> None:
     """
     [REG-GEN-DAT-01] Single Date Enforcement & Valhalla Anti-Crash Patch.
-    Prunes stop_times.txt and trips.txt to the strict reference date.
-    Applies rigorous spatial polygon filtering to 'stops.txt' to drop international stops,
-    removes trips with < 2 stops, and enforces a universal mock calendar.
+    Prunes stop_times.txt and trips.txt to the strict reference date utilizing CTEs (Anti-OOM).
+    Applies rigorous spatial polygon filtering via TRY_CAST to tolerate corrupted coords,
+    removes trips with < 2 stops, and enforces a universal mock calendar explicitly omitting CSV quotes.
     """
     dt = datetime.strptime(ref_date_str, "%Y-%m-%d")
     gtfs_date = dt.strftime("%Y%m%d")
@@ -102,30 +102,32 @@ def _prune_and_patch_gtfs(op_dir: Path, conn: duckdb.DuckDBPyConnection, ref_dat
     ))"""
 
     if (op_dir / "stops.txt").exists():
+        # [REG-GEN-DAT-01] TRY_CAST prevents the pipeline from violently crashing on malformed coordinates.
         conn.execute(f"""
             CREATE OR REPLACE TEMP TABLE valid_stops AS 
             SELECT * FROM read_csv_auto('{op_dir}/stops.txt', ALL_VARCHAR=TRUE)
             WHERE ST_Within(
-                ST_Point(CAST(stop_lon AS DOUBLE), CAST(stop_lat AS DOUBLE)),
+                ST_Point(TRY_CAST(stop_lon AS DOUBLE), TRY_CAST(stop_lat AS DOUBLE)),
                 ST_GeomFromText('{belgium_wkt}')
             )
         """)
-        conn.execute(f"COPY (SELECT * FROM valid_stops) TO '{op_dir}/stops.txt' (FORMAT CSV, HEADER TRUE)")
+        # [REG-GEN-DAT-01] Forcing QUOTE '' to respect Valhalla's ultra-strict C++ CSV parsing rules
+        conn.execute(f"COPY (SELECT * FROM valid_stops) TO '{op_dir}/stops.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')")
 
-    # 3. Filter stop_times, then trips, ensuring referential integrity
+    # 3. Filter stop_times, then trips, ensuring referential integrity via CTE (Anti-OOM)
     has_valid_trips = False
     if (op_dir / "stop_times.txt").exists() and (op_dir / "trips.txt").exists():
-        conn.execute(f"""
-            CREATE OR REPLACE TEMP TABLE valid_stop_times AS
-            SELECT st.* FROM read_csv_auto('{op_dir}/stop_times.txt', ALL_VARCHAR=TRUE) st
-            JOIN read_csv_auto('{op_dir}/trips.txt', ALL_VARCHAR=TRUE) t ON st.trip_id = t.trip_id
-            JOIN active_services a ON t.service_id = a.service_id
-            JOIN valid_stops s ON st.stop_id = s.stop_id
-        """)
-        
+        # [GLOBAL-ARC-23] Avoids materializing millions of stop_times in memory
         conn.execute(f"""
             CREATE OR REPLACE TEMP TABLE valid_trips AS
-            SELECT trip_id FROM valid_stop_times
+            WITH valid_stop_times_cte AS (
+                SELECT st.trip_id 
+                FROM read_csv_auto('{op_dir}/stop_times.txt', ALL_VARCHAR=TRUE) st
+                JOIN read_csv_auto('{op_dir}/trips.txt', ALL_VARCHAR=TRUE) t ON st.trip_id = t.trip_id
+                JOIN active_services a ON t.service_id = a.service_id
+                JOIN valid_stops s ON st.stop_id = s.stop_id
+            )
+            SELECT trip_id FROM valid_stop_times_cte
             GROUP BY trip_id HAVING COUNT(*) >= 2
         """)
         
@@ -136,16 +138,16 @@ def _prune_and_patch_gtfs(op_dir: Path, conn: duckdb.DuckDBPyConnection, ref_dat
             has_valid_trips = True
             conn.execute(f"""
                 COPY (
-                    SELECT st.* FROM valid_stop_times st
+                    SELECT st.* FROM read_csv_auto('{op_dir}/stop_times.txt', ALL_VARCHAR=TRUE) st
                     JOIN valid_trips vt ON st.trip_id = vt.trip_id
-                ) TO '{op_dir}/stop_times.txt' (FORMAT CSV, HEADER TRUE)
+                ) TO '{op_dir}/stop_times.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')
             """)
 
             conn.execute(f"""
                 COPY (
                     SELECT t.* FROM read_csv_auto('{op_dir}/trips.txt', ALL_VARCHAR=TRUE) t
                     JOIN valid_trips vt ON t.trip_id = vt.trip_id
-                ) TO '{op_dir}/trips.txt' (FORMAT CSV, HEADER TRUE)
+                ) TO '{op_dir}/trips.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')
             """)
         else:
             logger.warning(f"      [REG-GEN-DAT-01] Pruning resulted in 0 valid trips for {op_dir.name}.")
@@ -162,7 +164,7 @@ def _prune_and_patch_gtfs(op_dir: Path, conn: duckdb.DuckDBPyConnection, ref_dat
                        '20250101' AS start_date, 
                        '20301231' AS end_date
                 FROM read_csv_auto('{op_dir}/trips.txt', ALL_VARCHAR=TRUE) t
-            ) TO '{op_dir}/calendar.txt' (FORMAT CSV, HEADER TRUE)
+            ) TO '{op_dir}/calendar.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')
         """)
     else:
         logger.warning(f"      Skipping Calendar Patch for {op_dir.name} due to empty valid trips.")
@@ -172,7 +174,7 @@ def _prune_and_patch_gtfs(op_dir: Path, conn: duckdb.DuckDBPyConnection, ref_dat
         conn.execute(f"""
             COPY (
                 SELECT * FROM read_csv_auto('{op_dir}/calendar_dates.txt', ALL_VARCHAR=TRUE) LIMIT 0
-            ) TO '{op_dir}/calendar_dates.txt' (FORMAT CSV, HEADER TRUE)
+            ) TO '{op_dir}/calendar_dates.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')
         """)
 
 def _extract_gtfs_parquets(config: Dict[str, Any], baseline_dir: Path) -> None:
