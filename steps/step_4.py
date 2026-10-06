@@ -1,5 +1,5 @@
 # steps/step_4.py
-# VERSION ID: 13
+# VERSION ID: 14
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
@@ -7,9 +7,12 @@ from typing import Dict, Any, List
 from core.logic_step_4 import Step4ValhallaProcessor
 from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
-from steps.utils_execution import execute_concurrent_batch
-from core.utils_execution import generate_txt_audit_step
-from steps.utils_audit import export_step_audit_yaml
+from steps.utils_execution import (
+    execute_concurrent_batch,
+    get_max_threads,
+    resolve_step_input_dir,
+    trigger_continuous_audits
+)
 
 logger = logging.getLogger(__name__)
 
@@ -101,27 +104,14 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
         valhalla_timeout_sec = int(config["step_4.valhalla_timeout_sec"])
         toi_name = str(config["global.toi_name"])
         
-        # [REG-GEN-SRC-01] Encapsulated Data Routing Strategy
-        load_s2_current = bool(config["step_4.load_step_2_current_run"])
+        # [REG-GEN-SRC-01] Encapsulated Data Routing Strategy via Centralized Utility
+        input_dir = resolve_step_input_dir(config, run_dir, current_step_id=4, dependency_step_id=2)
     except KeyError as e:
         logger.error(f"[GLOBAL-ARC-25] Initialization failed during Step 4. Missing key: {e}")
         raise
     
     step4_run_dir = run_dir / "step_4"
     step4_run_dir.mkdir(parents=True, exist_ok=True)
-    
-    # ---------------------------------------------------------
-    # STRICT INI-DRIVEN FALLBACK RESOLUTION (No Globbing)
-    # ---------------------------------------------------------
-    if not load_s2_current:
-        try:
-            input_dir = Path(str(config["step_4.in_fallback_dir"]))
-            logger.info(f"   🔄 Fallback Routing Activated: Reading network strictly from INI -> {input_dir}")
-        except KeyError:
-            logger.error("[GLOBAL-ARC-25] 'step_4.in_fallback_dir' missing despite load_step_2_current_run=False.")
-            raise
-    else:
-        input_dir = run_dir / "step_2"
 
     # [GLOBAL-ARC-31] Centralized task dispatching
     tasks = []
@@ -163,9 +153,9 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
         tasks.append((_execute_and_export, args, f"{costing}_{contour}m"))
         
     try:
-        max_threads = int(config["global.max_threads"])
-    except KeyError:
-        logger.error("[GLOBAL-ARC-25] Missing global.max_threads in config.")
+        max_threads = get_max_threads(config)
+    except KeyError as e:
+        logger.error(f"[GLOBAL-ARC-25] Strict Config Enforcement failed: {e}")
         raise
         
     total_saved = execute_concurrent_batch(tasks, max_workers=min(len(routing_profiles), max_threads))
@@ -173,13 +163,4 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
 
     # [TOOL-AUDIT-00] Continuous Audit generation for Step 4
     exported_files = list(step4_run_dir.glob("isochrones_*.parquet"))
-    if exported_files:
-        conn_audit = get_duckdb_connection(config, context_id="audit_step_4")
-        try:
-            audit_path = generate_txt_audit_step(run_dir.name, Path("."), conn_audit, exported_files, step_id="4")
-            logger.info(f"✅ Continuous TXT Audit successfully generated at: {audit_path.as_posix()}")
-        finally:
-            conn_audit.close()
-            
-        yaml_path = export_step_audit_yaml(config, run_dir, "4", exported_files)
-        logger.info(f"✅ Continuous YAML Audit successfully generated at: {yaml_path.as_posix()}")
+    trigger_continuous_audits(config, run_dir, "4", exported_files)

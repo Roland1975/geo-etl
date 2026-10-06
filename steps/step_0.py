@@ -1,5 +1,5 @@
 # steps/step_0.py
-# VERSION ID: 13
+# VERSION ID: 14
 import sys
 import subprocess
 import logging
@@ -12,8 +12,7 @@ from config.settings import OVERTURE_SCHEMAS
 from core.logic_step_0 import Step0Processor
 from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
-from core.utils_execution import generate_txt_audit_step
-from steps.utils_audit import export_step_audit_yaml
+from steps.utils_execution import trigger_continuous_audits
 
 logger = logging.getLogger(__name__)
 
@@ -80,17 +79,11 @@ def _download_overture(config: Dict[str, Any], raw_dir: Path, out_dir: Path, toi
             logger.info(f"      Successfully mapped {schema} -> \033[1;92m{count}\033[0m entries extracted.")
             exported_files.append(out_file)
                 
-        if exported_files:
-            audit_path = generate_txt_audit_step(run_name, Path("."), conn, exported_files, step_id="0")
-            logger.info(f"✅ Continuous TXT Audit successfully generated at: {audit_path.as_posix()}")
-            
     finally:
         conn.close()
         
-    # Exécuté hors de la connexion DuckDB principale de l'étape pour garantir la sécurité
-    if exported_files:
-        yaml_path = export_step_audit_yaml(config, run_dir, "0", exported_files)
-        logger.info(f"✅ Continuous YAML Audit successfully generated at: {yaml_path.as_posix()}")
+    # [TOOL-AUDIT-00] & [TOOL-AUDIT-02] Exécuté hors de la connexion DuckDB principale de l'étape pour garantir la sécurité et l'isolation
+    trigger_continuous_audits(config, run_dir, "0", exported_files)
 
 def run_step_0(config: Dict[str, Any], run_dir: Path) -> None:
     if not bool(config["step_0.enabled"]):

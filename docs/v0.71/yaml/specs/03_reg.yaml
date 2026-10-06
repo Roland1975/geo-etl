@@ -1,5 +1,5 @@
-# docs/v0.70/yaml/specs/03_reg.yaml
-# VERSION ID: 16
+# docs/v0.71/yaml/specs/03_reg.yaml
+# VERSION ID: 17
 document:
   title: "Business & Geoprocessing Rules (REG-X)"
   description: >
@@ -56,10 +56,10 @@ specifications:
       l'exécution courante, dossiers stables de secours, ou sanctuaire transit_baseline). 
       L'orchestrateur (main.py) a l'interdiction formelle de muter l'objet de configuration pour y injecter 
       des variables de chemin (ex: input_dir). Chaque étape est strictement responsable de la résolution de 
-      son propre routage via l'évaluation encapsulée de ses clés 'load_step_X_current_run' et 'in_fallback_dir_step_X'. 
-      Cette isolation totale garantit l'indépendance d'exécution de chaque module et prévient les effets de bord liés à un état partagé.
-    implementation: "load_step_X_current_run & in_fallback_dir_step_X"
-    test_binding: "N/A"
+      son propre routage via l'évaluation encapsulée assurée par le helper resolve_step_input_dir. 
+      Cette isolation totale garantit l'indépendance d'exécution de chaque module.
+    implementation: "steps.utils_execution.resolve_step_input_dir()"
+    test_binding: "test_GLOBAL_ARC_31_utils.py"
 
   - id: "REG-GEN-GEO-01"
     perimeters:

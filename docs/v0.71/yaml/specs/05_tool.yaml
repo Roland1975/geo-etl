@@ -1,5 +1,5 @@
-# docs/v0.70/yaml/specs/05_tool.yaml
-# VERSION ID: 04
+# docs/v0.71/yaml/specs/05_tool.yaml
+# VERSION ID: 05
 document:
   title: "Tooling & Analytics Rules (TOOL-X)"
   description: "Règles dictant le comportement des outils analytiques de post-traitement, d'audit QA et de la CLI DevEx."
@@ -8,10 +8,15 @@ specifications:
   - id: "TOOL-AUDIT-00"
     perimeters:
       - "STEP 0"
-    title: "Continuous TXT Audit"
-    description: "Générateur d'audit textuel ultra-léger déclenché dynamiquement à la fin d'une étape pour offrir une observabilité immédiate sur les schémas et la nullité des données ingérées."
-    implementation: "utils_execution.py::generate_txt_audit_step()"
-    test_binding: "N/A"
+      - "STEP 1"
+      - "STEP 2"
+      - "STEP 3"
+      - "STEP 4"
+      - "STEP 5"
+    title: "Continuous TXT & YAML Audit"
+    description: "Générateur d'audit textuel ultra-léger et de contrats YAML déclenché dynamiquement à la fin de chaque étape via un utilitaire centralisé, garantissant une observabilité immédiate sur les schémas et la volumétrie ingérée sans polluer la logique métier."
+    implementation: "steps.utils_execution.trigger_continuous_audits()"
+    test_binding: "test_GLOBAL_ARC_31_utils.py"
     
   - id: "TOOL-AUDIT-02"
     perimeters:

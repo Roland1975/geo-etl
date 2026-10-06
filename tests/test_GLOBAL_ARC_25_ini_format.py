@@ -1,16 +1,15 @@
-# tests/test_GLOBAL_ARC_25_config.py
-# VERSION ID: 06
+# tests/test_GLOBAL_ARC_25_ini_format.py
+# VERSION ID: 07
 import pytest
 from unittest.mock import patch, MagicMock
 from pathlib import Path
 from config.settings import StrictConfig, OVERTURE_SCHEMAS
 from steps.step_3 import run_step_3
 
-@patch("steps.step_3.export_step_audit_yaml")
-@patch("steps.step_3.get_duckdb_connection")
+@patch("steps.step_3.trigger_continuous_audits")
 @patch("pathlib.Path.glob")
-@patch("steps.step_3.generate_txt_audit_step")
-def test_GLOBAL_ARC_25_strict_config_compliance(mock_txt_audit: MagicMock, mock_glob: MagicMock, mock_conn: MagicMock, mock_yaml_audit: MagicMock, tmp_path: Path) -> None:
+@patch("steps.step_3.get_duckdb_connection")
+def test_GLOBAL_ARC_25_strict_config_compliance(mock_conn: MagicMock, mock_glob: MagicMock, mock_trigger_audits: MagicMock, tmp_path: Path) -> None:
     """
     [GLOBAL-ARC-25] Strict Config Compliance.
     Validates that the execution wrapper complies with StrictConfig and forbids .get().

@@ -1,5 +1,5 @@
 # steps/step_5.py
-# VERSION ID: 15
+# VERSION ID: 16
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -7,9 +7,12 @@ from typing import Dict, Any
 from core.engine import get_duckdb_connection
 from core.logic_step_5 import Step5MetricsProcessor
 from core.parquet_contracts import ParquetContractValidator
-from steps.utils_execution import execute_concurrent_batch
-from core.utils_execution import generate_txt_audit_step
-from steps.utils_audit import export_step_audit_yaml
+from steps.utils_execution import (
+    execute_concurrent_batch,
+    get_max_threads,
+    resolve_step_input_dir,
+    trigger_continuous_audits
+)
 
 logger = logging.getLogger(__name__)
 
@@ -71,38 +74,15 @@ def run_step_5(config: Dict[str, Any], run_dir: Path) -> None:
             
         toi_name = str(config["global.toi_name"])
         
-        # [REG-GEN-SRC-01] Encapsulated Data Routing Strategy
-        load_s3_current = bool(config["step_5.load_step_3_current_run"])
-        load_s4_current = bool(config["step_5.load_step_4_current_run"])
+        # [REG-GEN-SRC-01] Encapsulated Data Routing Strategy via Centralized Utility
+        step3_input_dir = resolve_step_input_dir(config, run_dir, current_step_id=5, dependency_step_id=3, custom_fallback_key="step_5.in_fallback_dir_step_3")
+        step4_input_dir = resolve_step_input_dir(config, run_dir, current_step_id=5, dependency_step_id=4, custom_fallback_key="step_5.in_fallback_dir_step_4")
     except KeyError as e:
         logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in Step 5 initialization: {e}")
         raise
     
     step5_run_dir = run_dir / "step_5"
     step5_run_dir.mkdir(parents=True, exist_ok=True)
-    
-    # ---------------------------------------------------------
-    # STRICT INI-DRIVEN FALLBACK RESOLUTION (No Globbing)
-    # ---------------------------------------------------------
-    if not load_s3_current:
-        try:
-            step3_input_dir = Path(str(config["step_5.in_fallback_dir_step_3"]))
-            logger.info(f"   🔄 Fallback Routing Activated: Reading Feature Store strictly from INI -> {step3_input_dir}")
-        except KeyError:
-            logger.error("[GLOBAL-ARC-25] 'step_5.in_fallback_dir_step_3' missing.")
-            raise
-    else:
-        step3_input_dir = run_dir / "step_3"
-
-    if not load_s4_current:
-        try:
-            step4_input_dir = Path(str(config["step_5.in_fallback_dir_step_4"]))
-            logger.info(f"   🔄 Fallback Routing Activated: Reading Isochrones strictly from INI -> {step4_input_dir}")
-        except KeyError:
-            logger.error("[GLOBAL-ARC-25] 'step_5.in_fallback_dir_step_4' missing.")
-            raise
-    else:
-        step4_input_dir = run_dir / "step_4"
 
     # [GLOBAL-ARC-31] Centralized task dispatching via Strict Prediction
     tasks = []
@@ -145,9 +125,9 @@ def run_step_5(config: Dict[str, Any], run_dir: Path) -> None:
         return
         
     try:
-        max_workers = int(config["global.max_threads"])
-    except KeyError:
-        logger.error("[GLOBAL-ARC-25] Missing global.max_threads in config.")
+        max_workers = get_max_threads(config)
+    except KeyError as e:
+        logger.error(f"[GLOBAL-ARC-25] Strict Config Enforcement failed: {e}")
         raise
         
     total_saved = execute_concurrent_batch(tasks, max_workers=min(len(tasks), max_workers))
@@ -155,13 +135,4 @@ def run_step_5(config: Dict[str, Any], run_dir: Path) -> None:
 
     # [TOOL-AUDIT-00] Continuous Audit generation for Step 5
     exported_files = list(step5_run_dir.glob("metrics_*.parquet"))
-    if exported_files:
-        conn_audit = get_duckdb_connection(config, context_id="audit_step_5")
-        try:
-            audit_path = generate_txt_audit_step(run_dir.name, Path("."), conn_audit, exported_files, step_id="5")
-            logger.info(f"✅ Continuous TXT Audit successfully generated at: {audit_path.as_posix()}")
-        finally:
-            conn_audit.close()
-            
-        yaml_path = export_step_audit_yaml(config, run_dir, "5", exported_files)
-        logger.info(f"✅ Continuous YAML Audit successfully generated at: {yaml_path.as_posix()}")
+    trigger_continuous_audits(config, run_dir, "5", exported_files)

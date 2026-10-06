@@ -1,5 +1,5 @@
 # steps/step_3.py
-# VERSION ID: 09
+# VERSION ID: 10
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -7,8 +7,10 @@ from typing import Dict, Any
 from core.engine import get_duckdb_connection
 from core.logic_step_3 import Step3Processor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils_execution import generate_txt_audit_step
-from steps.utils_audit import export_step_audit_yaml
+from steps.utils_execution import (
+    resolve_step_input_dir,
+    trigger_continuous_audits
+)
 from config.settings import OVERTURE_SCHEMAS
 
 logger = logging.getLogger(__name__)
@@ -31,21 +33,11 @@ def run_step_3(config: Dict[str, Any], run_dir: Path) -> None:
         if not isinstance(target_resolutions, list) or not target_resolutions:
             raise ValueError("[GLOBAL-ARC-25] step_3.target_resolutions must be a non-empty list.")
             
-        # [REG-GEN-SRC-01] Encapsulated Data Routing Strategy
-        use_current = bool(config["step_3.load_step_2_current_run"])
+        # [REG-GEN-SRC-01] Encapsulated Data Routing Strategy via Centralized Utility
+        input_dir = resolve_step_input_dir(config, run_dir, current_step_id=3, dependency_step_id=2)
     except KeyError as e:
         logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in Step 3 initialization: {e}")
         raise
-    
-    if use_current:
-        input_dir = run_dir / "step_2"
-    else:
-        try:
-            input_dir = Path(str(config["step_3.in_fallback_dir"]))
-            logger.info(f"   🔄 Fallback Routing Activated: Reading from {input_dir}")
-        except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Strict lookup failed: 'step_3.in_fallback_dir' missing.")
-            raise
         
     out_dir = run_dir / "step_3"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -99,16 +91,7 @@ def run_step_3(config: Dict[str, Any], run_dir: Path) -> None:
 
         # [TOOL-AUDIT-00] Continuous Audit generation for Step 3
         exported_files = list(out_dir.glob("*.parquet"))
-        if exported_files:
-            conn_audit = get_duckdb_connection(config, context_id="audit_step_3")
-            try:
-                audit_path = generate_txt_audit_step(run_dir.name, Path("."), conn_audit, exported_files, step_id="3")
-                logger.info(f"✅ Continuous TXT Audit successfully generated at: {audit_path.as_posix()}")
-            finally:
-                conn_audit.close()
-                
-            yaml_path = export_step_audit_yaml(config, run_dir, "3", exported_files)
-            logger.info(f"✅ Continuous YAML Audit successfully generated at: {yaml_path.as_posix()}")
+        trigger_continuous_audits(config, run_dir, "3", exported_files)
 
     except Exception as e:
         logger.error(f"Failed during Step 3 execution: {str(e)}")

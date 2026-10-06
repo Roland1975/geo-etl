@@ -1,5 +1,5 @@
 # steps/step_1.py
-# VERSION ID: 12
+# VERSION ID: 13
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -7,9 +7,12 @@ from typing import Dict, Any
 from core.logic_step_1 import Step1Processor
 from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
-from steps.utils_execution import execute_concurrent_batch
-from core.utils_execution import generate_txt_audit_step
-from steps.utils_audit import export_step_audit_yaml
+from steps.utils_execution import (
+    execute_concurrent_batch,
+    get_max_threads,
+    resolve_step_input_dir,
+    trigger_continuous_audits
+)
 from config.settings import OVERTURE_SCHEMAS
 
 logger = logging.getLogger(__name__)
@@ -58,21 +61,11 @@ def run_step_1(config: Dict[str, Any], run_dir: Path) -> None:
         h3_resolutions = config["global.h3_resolutions"]
         segmentize_step_m = float(config["global.segmentize_step_m"])
         
-        # [REG-GEN-SRC-01] Encapsulated Data Routing Strategy
-        use_current = bool(config["step_1.load_step_0_current_run"])
+        # [REG-GEN-SRC-01] Encapsulated Data Routing Strategy via Centralized Utility
+        input_dir = resolve_step_input_dir(config, run_dir, current_step_id=1, dependency_step_id=0)
     except KeyError as e:
         logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in Step 1 initialization: {e}")
         raise
-
-    if use_current:
-        input_dir = run_dir / "step_0"
-    else:
-        try:
-            input_dir = Path(str(config["step_1.in_fallback_dir"]))
-            logger.info(f"   🔄 Fallback Routing Activated: Reading raw data from {input_dir}")
-        except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Strict lookup failed: 'step_1.in_fallback_dir' missing for offline routing.")
-            raise
 
     schemas_to_run = [s for s in OVERTURE_SCHEMAS if (f"step_1.{s}" in config and bool(config[f"step_1.{s}"]))]
     
@@ -100,21 +93,14 @@ def run_step_1(config: Dict[str, Any], run_dir: Path) -> None:
         tasks.append((_execute_and_export, args, schema))
         
     try:
-        max_workers = int(config["global.max_threads"])
-    except KeyError:
-        max_workers = 12
+        max_workers = get_max_threads(config)
+    except KeyError as e:
+        logger.error(f"[GLOBAL-ARC-25] Strict Config Enforcement failed: {e}")
+        raise
         
     total_saved = execute_concurrent_batch(tasks, max_workers=min(len(schemas_to_run), max_workers))
     logger.info(f"Step 1 processing successfully concluded. Total geometries processed: \033[1;92m{total_saved}\033[0m.")
 
+    # [TOOL-AUDIT-00] Continuous Audit generation for Step 1
     exported_files = list(step1_run_dir.glob("*.parquet"))
-    if exported_files:
-        conn_audit = get_duckdb_connection(config, context_id="audit_step_1")
-        try:
-            audit_path = generate_txt_audit_step(run_dir.name, Path("."), conn_audit, exported_files, step_id="1")
-            logger.info(f"✅ Continuous TXT Audit successfully generated at: {audit_path.as_posix()}")
-        finally:
-            conn_audit.close()
-            
-        yaml_path = export_step_audit_yaml(config, run_dir, "1", exported_files)
-        logger.info(f"✅ Continuous YAML Audit successfully generated at: {yaml_path.as_posix()}")
+    trigger_continuous_audits(config, run_dir, "1", exported_files)

@@ -14,7 +14,7 @@ Tu agiras en tant qu'Ingénieur Logiciel Expert, Architecte Système et Auditeur
 🎯 OBJECTIF DU MICRO-AUDIT (À METTRE À JOUR)
 ================================================================================
 L'objectif de cette itération est de réaliser un audit de code chirurgical (Code Review) sur le périmètre suivant :
-- Cible : le code dupliqué dans les uni tests (tests/*)
+- Cible : le code dupliqué dans les steps (steps/*)
 
 ================================================================================
 🛑 RÈGLES ABSOLUES - OVERRIDE SYSTEM PROMPT
@@ -42,7 +42,9 @@ L'audit se déroulera en 5 phases strictes. Ne passe JAMAIS à la phase suivante
 Phase 0 : Angles Morts & Calibrage du Prompt (À EXÉCUTER IMMÉDIATEMENT)
 - Avant toute réponse sur le diagnostic du code, identifie les angles morts du présent prompt par rapport à l'objectif visé (ex: stratégie de résolution des tests, inclusion/exclusion de certains fichiers, gestion des cas limites).
 - Énumère ces angles morts et propose systématiquement des options claires de résolution (ex: Option 1A, Option 1B, Option 2A, etc.) pour que je puisse choisir l'approche.
+- Demande-moi également la vesion de l'itération dans lesquelles les changemetns s'effectueront (ex: v0.70)
 - N'écris AUCUNE nouvelle version de ce prompt. Attends simplement mes choix de validation.
+- 
 - 👉 ARRÊT STRICT. Termine par le mot "SUIVANT" et attends mon accord (ex: "Je valide 1A et 2B").
 
 Phase 1 : Assimilation & Diagnostic Chirurgical

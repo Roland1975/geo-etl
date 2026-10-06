@@ -1,5 +1,5 @@
-# docs/v0.70/yaml/specs/01_global_arc.yaml
-# VERSION ID: 12
+# docs/v0.71/yaml/specs/01_global_arc.yaml
+# VERSION ID: 13
 document:
   title: "Architectural & Configuration Constraints (GLOBAL-ARC / GLOBAL-CFG)"
   description: "Règles fondamentales d'architecture, de configuration centralisée, de gestion mémoire et de résilience du pipeline."
@@ -144,9 +144,9 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Code Deduplication & Token Optimization"
-    description: "L'orchestration des pools de threads et les assertions géométriques doivent strictement utiliser les utilitaires partagés (utils_execution.py) pour réduire l'empreinte logicielle."
-    implementation: "execute_concurrent_batch(), enforce_strict_multipart_geometry()"
-    test_binding: "test_GLOBAL_ARC_11_isolation.py"
+    description: "L'orchestration des pools de threads, la génération de la Piste d'Audit Continue (TXT/YAML), la résolution des chemins de fallback et les assertions géométriques doivent strictement utiliser les utilitaires partagés centralisés (ex: utils_execution.py) pour éradiquer la duplication logicielle (Boilerplate) dans les étapes métier."
+    implementation: "execute_concurrent_batch(), trigger_continuous_audits(), resolve_step_input_dir()"
+    test_binding: "test_GLOBAL_ARC_31_utils.py"
 
   - id: "GLOBAL-ARC-32"
     perimeters:
