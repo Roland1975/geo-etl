@@ -1,5 +1,5 @@
 # steps/utils_semantic_render.py
-# VERSION ID: 05
+# VERSION ID: 06
 import logging
 import duckdb
 from pathlib import Path
@@ -74,7 +74,7 @@ def generate_step_html(target_step: str, schemas_data: Dict[str, Any], output_pa
     if not sorted_schemas: 
         return
 
-    # FIX: Cohésion Spatiale - Pointing strictly to steps/templates
+    # Pointing strictly to steps/templates
     env = Environment(loader=FileSystemLoader(str(base_dir / "steps" / "templates")))
     template = env.get_template("semantic_step_audit.html.j2")
     
@@ -96,6 +96,7 @@ def generate_step_html(target_step: str, schemas_data: Dict[str, Any], output_pa
 def generate_compare_html(schemas_data: Dict[str, Any], output_path: str, run_name: str, ini_filters: Dict[str, List[str]], base_dir: Path, filter_mappings: Dict[str, str]) -> None:
     """
     Renders the global comparison Jinja2 HTML dashboard.
+    [UI-PORTAL-01] MVC Pruning explicitly applies restricted views to cross-comparison rendering.
     """
     compare_matrix: Dict[str, Any] = {}
     for key, data in schemas_data.items():
@@ -140,6 +141,32 @@ def generate_compare_html(schemas_data: Dict[str, Any], output_path: str, run_na
 
         if "categories" in unified_fields and "cat_primary" in unified_fields: 
             unified_fields.discard("categories")
+            
+        # ==============================================================================
+        # [UI-PORTAL-01] MVC Pruning Logic (Restricted View for Cross-Theme Comparison)
+        # Restricts unified fields down to the base identity columns and the specific filter target.
+        # ==============================================================================
+        allowed_base = {"id", "geometry", "theme", "type", "version"}
+        
+        # Dynamically retain any native H3 arrays present in common dictionary
+        for s in [s0, s1, s2]:
+            if s:
+                for k in s.get("common", {}).keys():
+                    if k.startswith("h3_res") and s["common"].get(k, {}).get("pct", 0) > 0:
+                        allowed_base.add(k)
+                        
+        ui_to_internal = {
+            "categories.primary": "cat_primary",
+            "categories.alternate": "cat_alternate",
+            "sources[].confidence": "sources_confidence"
+        }
+        internal_target = ui_to_internal.get(target_filter, target_filter)
+        
+        if internal_target:
+            allowed_base.add(internal_target)
+            allowed_base.add(target_filter)
+            
+        unified_fields = unified_fields.intersection(allowed_base)
         
         def field_sort_weight(f: str) -> tuple:
             core = ["id", "geometry", "theme", "type", "version"]
@@ -183,7 +210,6 @@ def generate_compare_html(schemas_data: Dict[str, Any], output_path: str, run_na
             "max_benchmark": max(row_0, row_1, row_2)
         })
 
-    # FIX: Cohésion Spatiale - Pointing strictly to steps/templates
     env = Environment(loader=FileSystemLoader(str(base_dir / "steps" / "templates")))
     template = env.get_template("semantic_compare.html.j2")
     

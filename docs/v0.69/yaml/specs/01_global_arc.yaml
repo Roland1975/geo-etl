@@ -1,4 +1,4 @@
-# docs/v0.68/yaml/specs/01_global_arc.yaml
+# docs/v0.69/yaml/specs/01_global_arc.yaml
 # VERSION ID: 10
 document:
   title: "Architectural & Configuration Constraints (GLOBAL-ARC / GLOBAL-CFG)"

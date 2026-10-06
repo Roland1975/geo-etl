@@ -1,5 +1,5 @@
 # steps/step_2.py
-# VERSION ID: 08
+# VERSION ID: 09
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -9,6 +9,7 @@ from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
 from steps.utils_execution import execute_concurrent_batch
 from core.utils_execution import generate_txt_audit_step
+from steps.utils_audit import export_step_audit_yaml
 from config.settings import OVERTURE_SCHEMAS
 
 logger = logging.getLogger(__name__)
@@ -120,7 +121,6 @@ def run_step_2(config: Dict[str, Any], run_dir: Path) -> None:
     total_saved = execute_concurrent_batch(tasks, max_workers=min(len(schemas_to_run), max_workers))
     logger.info(f"Step 2 processing successfully concluded. Grand total saved: \033[1;92m{total_saved}\033[0m entries.")
 
-    # [TOOL-AUDIT-00] Continuous Audit generation for Step 2
     exported_files = list(step2_run_dir.glob("*.parquet"))
     if exported_files:
         conn_audit = get_duckdb_connection(config, context_id="audit_step_2")
@@ -129,3 +129,6 @@ def run_step_2(config: Dict[str, Any], run_dir: Path) -> None:
             logger.info(f"✅ Continuous TXT Audit successfully generated at: {audit_path.as_posix()}")
         finally:
             conn_audit.close()
+            
+        yaml_path = export_step_audit_yaml(config, run_dir, "2", exported_files)
+        logger.info(f"✅ Continuous YAML Audit successfully generated at: {yaml_path.as_posix()}")

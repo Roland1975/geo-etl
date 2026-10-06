@@ -1,42 +1,49 @@
-# tests/test_GLOBAL_ARC_25_ini_format.py
-# VERSION ID: 02
+# tests/test_GLOBAL_ARC_25_config.py
+# VERSION ID: 06
 import pytest
+from unittest.mock import patch, MagicMock
 from pathlib import Path
+from config.settings import StrictConfig, OVERTURE_SCHEMAS
+from steps.step_3 import run_step_3
 
-def test_GLOBAL_ARC_25_no_inline_comments() -> None:
+@patch("steps.step_3.export_step_audit_yaml")
+@patch("steps.step_3.get_duckdb_connection")
+@patch("pathlib.Path.glob")
+@patch("steps.step_3.generate_txt_audit_step")
+def test_GLOBAL_ARC_25_strict_config_compliance(mock_txt_audit: MagicMock, mock_glob: MagicMock, mock_conn: MagicMock, mock_yaml_audit: MagicMock, tmp_path: Path) -> None:
     """
-    [GLOBAL-ARC-25] Strict INI Formatting (Anti-Inline Comments).
-    Meta-test checking all physical INI files to ensure no comments are placed
-    on the same line as a configuration variable.
+    [GLOBAL-ARC-25] Strict Config Compliance.
+    Validates that the execution wrapper complies with StrictConfig and forbids .get().
+    Utilizes Pytest tmp_path to prevent artifact pollution in the project root.
+    QGIS dependencies are completely purged.
     """
-    ini_dir = Path("config/ini")
-    if not ini_dir.exists():
-        return
-        
-    violations = []
+    config = StrictConfig()
+    config["engine.mode"] = "memory"
+    config["step_3.enabled"] = True
     
-    for ini_file in ini_dir.glob("*.ini"):
-        lines = ini_file.read_text(encoding="utf-8").splitlines()
-        for i, line in enumerate(lines):
-            # Bypass full-line comments and empty lines
-            if not line.strip() or line.strip().startswith(";") or line.strip().startswith("#"):
-                continue
-                
-            # If the line defines a parameter (contains '=')
-            if "=" in line:
-                key, val = line.split("=", 1)
-                
-                # Check for inline comments in the value part.
-                # Exception: JSON strings containing URL ports (e.g. http://mock:80) or hex codes are safe, 
-                # but standard INI values shouldn't use ; or #
-                if ";" in val or "#" in val:
-                    # Ignore pure JSON dictionaries or lists which might legally contain # (e.g. hex colors)
-                    if not val.strip().startswith("{") and not val.strip().startswith("["):
-                        violations.append(f"{ini_file.name} (Ligne {i+1}): {line.strip()}")
-
-    if violations:
-        violation_str = "\n".join(violations)
-        pytest.fail(f"[GLOBAL-ARC-25] INI Formatting Violation!\n"
-                    f"Inline comments are strictly forbidden to prevent parsing collisions.\n"
-                    f"Move the comments to the line above the parameter.\n"
-                    f"Violations found in:\n{violation_str}")
+    # [REG-GEN-SRC-01] Encapsulated routing simulation (No input_dir mutation)
+    config["step_3.load_step_2_current_run"] = False
+    config["step_3.in_fallback_dir"] = "dummy/input"
+    
+    config["global.toi"] = [4.34, 50.808, 4.375, 50.818]
+    config["global.toi_name"] = "test"
+    config["step_3.prune_debris_area_m2"] = 1.0
+    config["step_3.prune_debris_length_m"] = 0.1
+    config["global.export_parquet"] = False
+    config["ui_portal.sample_size"] = 15
+    config["global.max_threads"] = 4
+    
+    # [GLOBAL-ARC-25] Cross-step configuration variables are mapped natively to global
+    config["global.h3_resolutions"] = [8, 9, 10]
+    config["step_3.target_resolutions"] = [9, 10]
+    
+    for schema in OVERTURE_SCHEMAS:
+        config[f"step_3.{schema}"] = False
+    config["step_3.addresses_address"] = True
+    
+    mock_glob.return_value = [MagicMock(as_posix=lambda: "dummy.parquet", stem="dummy")]
+    
+    # The mock needs at least two elements to satisfy both ST_AsWKB and the DESCRIBE fetchone() hydration logic.
+    mock_conn.return_value.execute.return_value.fetchone.return_value = [b"fake_wkb", "GEOMETRY"]
+    
+    run_step_3(config, tmp_path)

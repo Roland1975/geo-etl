@@ -1,5 +1,5 @@
 # steps/utils_semantic_queries.py
-# VERSION ID: 03
+# VERSION ID: 04
 import re
 import logging
 import duckdb
@@ -88,7 +88,8 @@ def get_field_stats(conn: duckdb.DuckDBPyConnection, file_path: str, field_path:
                     LIMIT 10
                 """
                 top10_res = conn.execute(top10_query).fetchall()
-                stats['top10'] = [(str(r[0]), int(r[1]), float(r[2])) for r in top10_res]
+                # FIX: Lists instead of tuples for YAML safe_load compatibility
+                stats['top10'] = [[str(r[0]), int(r[1]), float(r[2])] for r in top10_res]
                 
     except duckdb.BinderException: 
         # [GLOBAL-ARC-15] Safe Semantic Introspection
@@ -99,16 +100,17 @@ def get_field_stats(conn: duckdb.DuckDBPyConnection, file_path: str, field_path:
         
     return stats
 
-def get_field_distribution(conn: duckdb.DuckDBPyConnection, file_path: str, field_path: str) -> List[tuple]:
+def get_field_distribution(conn: duckdb.DuckDBPyConnection, file_path: str, field_path: str) -> List[list]:
     try:
         query = f"SELECT CAST({field_path} AS VARCHAR) as val, (COUNT(*) * 100.0) / (SELECT COUNT(*) FROM read_parquet('{file_path}')) as pct FROM read_parquet('{file_path}') WHERE {field_path} IS NOT NULL GROUP BY val ORDER BY pct DESC"
         rows = conn.execute(query).fetchall()
-        return [(str(r[0]), float(r[1])) for r in rows]
+        # FIX: Lists instead of tuples for YAML safe_load compatibility
+        return [[str(r[0]), float(r[1])] for r in rows]
     except duckdb.BinderException: 
         # [GLOBAL-ARC-15] Safe Semantic Introspection
         return []
 
-def get_confidence_distribution(conn: duckdb.DuckDBPyConnection, file_path: str, field_path: str) -> List[tuple]:
+def get_confidence_distribution(conn: duckdb.DuckDBPyConnection, file_path: str, field_path: str) -> List[list]:
     try:
         query = f"""
             SELECT 
@@ -127,7 +129,8 @@ def get_confidence_distribution(conn: duckdb.DuckDBPyConnection, file_path: str,
             ORDER BY sort_val DESC
         """
         rows = conn.execute(query).fetchall()
-        return [(str(r[0]), float(r[1])) for r in rows]
+        # FIX: Lists instead of tuples for YAML safe_load compatibility
+        return [[str(r[0]), float(r[1])] for r in rows]
     except duckdb.BinderException: 
         # [GLOBAL-ARC-15] Safe Semantic Introspection
         return []

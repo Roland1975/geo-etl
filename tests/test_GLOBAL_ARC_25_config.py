@@ -1,15 +1,16 @@
 # tests/test_GLOBAL_ARC_25_config.py
-# VERSION ID: 05
+# VERSION ID: 07
 import pytest
 from unittest.mock import patch, MagicMock
 from pathlib import Path
 from config.settings import StrictConfig, OVERTURE_SCHEMAS
 from steps.step_3 import run_step_3
 
-@patch("steps.step_3.get_duckdb_connection")
-@patch("pathlib.Path.glob")
+@patch("steps.step_3.export_step_audit_yaml")
 @patch("steps.step_3.generate_txt_audit_step")
-def test_GLOBAL_ARC_25_strict_config_compliance(mock_audit: MagicMock, mock_glob: MagicMock, mock_conn: MagicMock, tmp_path: Path) -> None:
+@patch("pathlib.Path.glob")
+@patch("steps.step_3.get_duckdb_connection")
+def test_GLOBAL_ARC_25_strict_config_compliance(mock_conn: MagicMock, mock_glob: MagicMock, mock_txt_audit: MagicMock, mock_yaml_audit: MagicMock, tmp_path: Path) -> None:
     """
     [GLOBAL-ARC-25] Strict Config Compliance.
     Validates that the execution wrapper complies with StrictConfig and forbids .get().
@@ -17,6 +18,9 @@ def test_GLOBAL_ARC_25_strict_config_compliance(mock_audit: MagicMock, mock_glob
     QGIS dependencies are completely purged.
     """
     config = StrictConfig()
+    
+    # Injection stricte des clés requises par la nouvelle architecture d'audit
+    config["engine.mode"] = "memory"
     config["step_3.enabled"] = True
     
     # [REG-GEN-SRC-01] Encapsulated routing simulation (No input_dir mutation)

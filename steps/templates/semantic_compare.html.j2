@@ -1,5 +1,5 @@
 <!-- steps/templates/semantic_compare.html.j2 -->
-<!-- VERSION ID: 01 -->
+<!-- VERSION ID: 02 -->
 {% from 'components/macros_semantic.j2' import get_filter_badge, format_compare_cell %}
 
 <!DOCTYPE html>
@@ -20,7 +20,9 @@
 <body class="container-fluid">
     <hgroup style="margin-bottom: 2rem;">
         <h1>{{ UI.DASHBOARD_TITLE }}</h1>
-        <p>{{ UI.RUN }}: <code>{{ run_name }}</code> - {{ UI.DASHBOARD_SUB }}</p>
+        <p>{{ UI.RUN }}: <code>{{ run_name }}</code> - {{ UI.DASHBOARD_SUB }}
+            <span style="background-color: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); padding: 4px 8px; border-radius: 4px; font-weight: bold; margin-left: 10px; font-size: 0.85em;">[ Restricted View : Filtered Attributes Only ]</span>
+        </p>
     </hgroup>
     
     <nav style="margin-bottom: 2rem; background: var(--pico-form-element-disabled-background-color); padding: 1rem; border-radius: var(--pico-border-radius); border: 1px solid var(--pico-muted-border-color);">

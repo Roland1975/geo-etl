@@ -1,5 +1,5 @@
 <!-- steps/templates/semantic_step_audit.html.j2 -->
-<!-- VERSION ID: 02 -->
+<!-- VERSION ID: 04 -->
 {% from 'components/macros_semantic.j2' import get_filter_badge, format_cell, format_dist_cell, format_spatial_block, format_h3_coverage_block %}
 
 <!DOCTYPE html>
@@ -31,7 +31,11 @@
 <body class="container-fluid">
     <hgroup style="margin-bottom: 2rem;">
         <h1>{{ UI.STEP_AUDIT_TITLE }} - {{ target_step|upper }}</h1>
-        <p>{{ UI.RUN }}: <code>{{ run_name }}</code></p>
+        <p>{{ UI.RUN }}: <code>{{ run_name }}</code>
+        {% if target_step == 'step_2' %}
+            <span style="background-color: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); padding: 4px 8px; border-radius: 4px; font-weight: bold; margin-left: 10px; font-size: 0.85em;">[ Restricted View : Filtered Attributes Only ]</span>
+        {% endif %}
+        </p>
     </hgroup>
     
     <section class="step-card" id="semantic-dictionary">
@@ -73,12 +77,12 @@
                                 {% set sem = data.semantic %}
                                 {% set has_sem = false %}
                                 <div class="io-block">
-                                    {% if sem.class.pct > 0 %}{% set has_sem = true %}<span class="badge-tc">class{{ get_filter_badge("class", target_filter, UI)|safe }}</span>{% endif %}
-                                    {% if sem.subclass.pct > 0 %}{% set has_sem = true %}<span class="badge-tc">subclass{{ get_filter_badge("subclass", target_filter, UI)|safe }}</span>{% endif %}
-                                    {% if sem.subtype.pct > 0 %}{% set has_sem = true %}<span class="badge-tc">subtype{{ get_filter_badge("subtype", target_filter, UI)|safe }}</span>{% endif %}
-                                    {% if sem.basic_category.pct > 0 %}{% set has_sem = true %}<span class="badge-tc">basic_category{{ get_filter_badge("basic_category", target_filter, UI)|safe }}</span>{% endif %}
-                                    {% if sem.cat_primary.pct > 0 %}{% set has_sem = true %}<span class="badge-tc">categories.primary{{ get_filter_badge("categories.primary", target_filter, UI)|safe }}</span>{% endif %}
-                                    {% if sem.cat_alternate.pct > 0 %}{% set has_sem = true %}<span class="badge-tc">categories.alternate</span>{% endif %}
+                                    {% if 'class' in sem and sem['class'].pct > 0 %}{% set has_sem = true %}<span class="badge-tc">class{{ get_filter_badge("class", target_filter, UI)|safe }}</span>{% endif %}
+                                    {% if 'subclass' in sem and sem['subclass'].pct > 0 %}{% set has_sem = true %}<span class="badge-tc">subclass{{ get_filter_badge("subclass", target_filter, UI)|safe }}</span>{% endif %}
+                                    {% if 'subtype' in sem and sem['subtype'].pct > 0 %}{% set has_sem = true %}<span class="badge-tc">subtype{{ get_filter_badge("subtype", target_filter, UI)|safe }}</span>{% endif %}
+                                    {% if 'basic_category' in sem and sem['basic_category'].pct > 0 %}{% set has_sem = true %}<span class="badge-tc">basic_category{{ get_filter_badge("basic_category", target_filter, UI)|safe }}</span>{% endif %}
+                                    {% if 'cat_primary' in sem and sem['cat_primary'].pct > 0 %}{% set has_sem = true %}<span class="badge-tc">categories.primary{{ get_filter_badge("categories.primary", target_filter, UI)|safe }}</span>{% endif %}
+                                    {% if 'cat_alternate' in sem and sem['cat_alternate'].pct > 0 %}{% set has_sem = true %}<span class="badge-tc">categories.alternate</span>{% endif %}
                                     {% if not has_sem %}<span class="badge-tc-na">{{ UI.NO_SEM_HIERARCHY }}</span>{% endif %}
                                 </div>
                                 {% if data.contextual %}
@@ -86,11 +90,11 @@
                                 {% endif %}
                             </td>
                             <td style="vertical-align: middle;">
-                                {% if sem.confidence.pct > 0 and sem.sources_confidence.pct > 0 %}
+                                {% if 'confidence' in sem and sem['confidence'].pct > 0 and 'sources_confidence' in sem and sem['sources_confidence'].pct > 0 %}
                                     <code>confidence</code> (Root of <code>misc</code>)<br><code>sources[].confidence</code>
-                                {% elif sem.confidence.pct > 0 %}
+                                {% elif 'confidence' in sem and sem['confidence'].pct > 0 %}
                                     <code>confidence</code> (Root of <code>misc</code>)
-                                {% elif sem.sources_confidence.pct > 0 %}
+                                {% elif 'sources_confidence' in sem and sem['sources_confidence'].pct > 0 %}
                                     <code>sources[].confidence</code>
                                 {% else %}
                                     <span class="badge-tc-na">N/A</span>
@@ -126,24 +130,24 @@
                                 <span class="badge-step" style="background-color: #64748b; font-size: 0.8rem; margin-right: 8px;">{{ data.step|upper }}</span><span class="badge-step badge-step-schema">{{ data.theme }}</span>
                             </td>
                             <td style="text-align: left; vertical-align: middle;"><code>{{ data.type }}</code></td>
-                            <td style="vertical-align: middle;">{{ format_cell(data.common.id, '1-1', UI) }}</td>
-                            <td style="vertical-align: middle;">{{ format_cell(data.common.geometry, '1-1', UI) }}</td>
-                            <td style="vertical-align: middle;">{{ format_cell(data.common.theme, '1-1', UI) }}</td>
-                            <td style="vertical-align: middle;">{{ format_cell(data.common.type, '1-1', UI) }}</td>
-                            <td style="vertical-align: middle;">{{ format_cell(data.common.version, '1-1', UI) }}</td>
+                            <td style="vertical-align: middle;">{{ format_cell(data.common.get('id'), '1-1', UI) }}</td>
+                            <td style="vertical-align: middle;">{{ format_cell(data.common.get('geometry'), '1-1', UI) }}</td>
+                            <td style="vertical-align: middle;">{{ format_cell(data.common.get('theme'), '1-1', UI) }}</td>
+                            <td style="vertical-align: middle;">{{ format_cell(data.common.get('type'), '1-1', UI) }}</td>
+                            <td style="vertical-align: middle;">{{ format_cell(data.common.get('version'), '1-1', UI) }}</td>
                             {% if is_step_0 %}
                                 <td style="vertical-align: middle; border-right: 2px solid var(--pico-muted-border-color);"><span class="badge-tc-na">{{ UI.NA_STEP_0 }}</span></td>
                             {% else %}
                                 <td style="vertical-align: middle; border-right: 2px solid var(--pico-muted-border-color);">{{ format_cell(h3_rep_stat, "0-n", UI) }}</td>
                             {% endif %}
-                            <td style="vertical-align: middle;">{{ format_cell(data.semantic.subtype, '0-1', UI) }}</td>
-                            <td style="vertical-align: middle;">{{ format_cell(data.semantic.class, '0-1', UI) }}</td>
-                            <td style="vertical-align: middle;">{{ format_cell(data.semantic.subclass, '0-1', UI) }}</td>
-                            <td style="vertical-align: middle;">{{ format_cell(data.semantic.basic_category, '0-1', UI) }}</td>
-                            <td style="vertical-align: middle;">{{ format_cell(data.semantic.confidence, '0-1', UI) }}</td>
-                            <td style="vertical-align: middle;">{{ format_cell(data.semantic.sources_confidence, '0-n', UI) }}</td>
-                            <td style="vertical-align: middle;">{{ format_cell(data.semantic.cat_primary, '0-1', UI) }}</td>
-                            <td style="vertical-align: middle;">{{ format_cell(data.semantic.cat_alternate, '0-n', UI) }}</td>
+                            <td style="vertical-align: middle;">{{ format_cell(data.semantic.get('subtype'), '0-1', UI) }}</td>
+                            <td style="vertical-align: middle;">{{ format_cell(data.semantic.get('class'), '0-1', UI) }}</td>
+                            <td style="vertical-align: middle;">{{ format_cell(data.semantic.get('subclass'), '0-1', UI) }}</td>
+                            <td style="vertical-align: middle;">{{ format_cell(data.semantic.get('basic_category'), '0-1', UI) }}</td>
+                            <td style="vertical-align: middle;">{{ format_cell(data.semantic.get('confidence'), '0-1', UI) }}</td>
+                            <td style="vertical-align: middle;">{{ format_cell(data.semantic.get('sources_confidence'), '0-n', UI) }}</td>
+                            <td style="vertical-align: middle;">{{ format_cell(data.semantic.get('cat_primary'), '0-1', UI) }}</td>
+                            <td style="vertical-align: middle;">{{ format_cell(data.semantic.get('cat_alternate'), '0-n', UI) }}</td>
                         </tr>
                     {% endfor %}
                 </tbody>
@@ -211,16 +215,16 @@
                                 <span class="badge-step" style="background-color: #64748b; font-size: 0.8rem; margin-right: 8px;">{{ data.step|upper }}</span><span class="badge-step badge-step-schema">{{ data.theme }}</span>
                             </td>
                             <td style="text-align: left; vertical-align: top;"><code>{{ data.type }}</code></td>
-                            <td style="vertical-align: top;">{{ format_dist_cell(data.distributions.theme, UI) }}</td>
-                            <td style="vertical-align: top;">{{ format_dist_cell(data.distributions.type, UI) }}</td>
-                            <td style="vertical-align: top; border-left: 2px solid var(--pico-muted-border-color);">{{ format_dist_cell(data.distributions.subtype, UI) }}</td>
-                            <td style="vertical-align: top;">{{ format_dist_cell(data.distributions.class, UI) }}</td>
-                            <td style="vertical-align: top;">{{ format_dist_cell(data.distributions.subclass, UI) }}</td>
-                            <td style="vertical-align: top;">{{ format_dist_cell(data.distributions.basic_category, UI) }}</td>
-                            <td style="vertical-align: top;">{{ format_dist_cell(data.distributions.confidence, UI) }}</td>
-                            <td style="vertical-align: top;">{{ format_dist_cell(data.distributions.sources_confidence, UI) }}</td>
-                            <td style="vertical-align: top;">{{ format_dist_cell(data.distributions.cat_primary, UI) }}</td>
-                            <td style="vertical-align: top;">{{ format_dist_cell(data.distributions.cat_alternate, UI) }}</td>
+                            <td style="vertical-align: top;">{{ format_dist_cell(data.distributions.get('theme'), UI) }}</td>
+                            <td style="vertical-align: top;">{{ format_dist_cell(data.distributions.get('type'), UI) }}</td>
+                            <td style="vertical-align: top; border-left: 2px solid var(--pico-muted-border-color);">{{ format_dist_cell(data.distributions.get('subtype'), UI) }}</td>
+                            <td style="vertical-align: top;">{{ format_dist_cell(data.distributions.get('class'), UI) }}</td>
+                            <td style="vertical-align: top;">{{ format_dist_cell(data.distributions.get('subclass'), UI) }}</td>
+                            <td style="vertical-align: top;">{{ format_dist_cell(data.distributions.get('basic_category'), UI) }}</td>
+                            <td style="vertical-align: top;">{{ format_dist_cell(data.distributions.get('confidence'), UI) }}</td>
+                            <td style="vertical-align: top;">{{ format_dist_cell(data.distributions.get('sources_confidence'), UI) }}</td>
+                            <td style="vertical-align: top;">{{ format_dist_cell(data.distributions.get('cat_primary'), UI) }}</td>
+                            <td style="vertical-align: top;">{{ format_dist_cell(data.distributions.get('cat_alternate'), UI) }}</td>
                         </tr>
                     {% endfor %}
                 </tbody>

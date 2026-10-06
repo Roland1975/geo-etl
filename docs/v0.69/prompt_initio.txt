@@ -1,0 +1,48 @@
+================================================================================
+PROMPT DE CALIBRATION - v0.69 : PORTAIL QA & DYNAMIC FILTERING
+================================================================================
+
+FICHIER FOURNI : L'export complet de la codebase généré par `tools/export_codebase.py` (incluant le meta prompt, le code Python, les spécifications YAML, les contrats Parquet, les templates Jinja2 et les fichiers de la pipeline). Ce fichier représente l'Unique Source de Vérité (SSOT) de l'état actuel de la v0.68.
+
+CONTEXTE ET DIAGNOSTIC :
+L'architecture a subi des mutations profondes lors des itérations précédentes : éradication totale de QGIS, bascule full-BIGINT natif pour les index H3, protection Zero Trust et rationalisation de la lecture des fichiers `config/ini/*`. La pipeline est aujourd'hui d'une propreté clinique et hautement performante. 
+Cependant, l'évolution du portail QA interactif via MapLibre soulève un nouveau défi ergonomique majeur. Avec l'enrichissement des données, afficher l'intégralité des attributs (pouvant aller jusqu'à 200 colonnes) rend l'interface d'audit totalement illisible.
+
+OBJECTIF ET PÉRIMÈTRE STRICT DE LA v0.69 :
+L'objectif de cette itération est de restructurer le moteur de rendu du portail QA (`step_99_semantic.py` et templates Jinja2) pour implémenter un filtrage dynamique des champs affichés en fonction du niveau de consolidation. La condition d'affichage dans les contextes restreints reposera strictement sur la propriété `filter_in` déjà présente dans les contrats YAML (`00_step_0_master.yaml`). Au terme de ce refactoring, les tests unitaires et la configuration de la pipeline devront impérativement être adaptés.
+
+DIRECTIVES DE DESIGN (À APPLIQUER STRICTEMENT) :
+- Séparation MVC Absolue (Python filtre, Jinja2 affiche) : Le filtrage conditionnel doit s'opérer dans `steps/step_99_semantic.py`. Python doit élaguer les dictionnaires envoyés aux templates (Option B). Les templates Jinja2 restent "stupides".
+- Exploitation du SSOT : Remplacer ou dynamiser le dictionnaire codé en dur `FILTER_MAPPINGS` dans `step_99_semantic.py` en exploitant la clé `filter_in` existante dans `00_step_0_master.yaml`.
+- Section 1 (Exploration SQL) : Les requêtes d'exploration restent ciblées sur les attributs clés (ID, Nom, et le champ `filter_in`).
+- Section 2 (Matrices Sémantiques Restreintes) : Pour les audits de l'Étape 2, le dictionnaire envoyé à Jinja2 se limitera strictement aux colonnes de base (`id`, `geometry`, `h3_resX`) et au champ identifié par `filter_in` (ex: `misc.class`).
+- Section 3 (Contrat Exhaustif) : Les audits des Étapes 0 et 1 afficheront l'intégralité des attributs du contrat.
+- Section 4 (Vue Croisée Inter-Thèmes) : Le "Global Comparison Dashboard" héritera du filtre strict de la Section 2 (champs de base + `filter_in` uniquement).
+- Section 5 (Laboratoire Géométrique) : Déjà isolé de la surcharge (via `QAHubExtractor`). Maintenir en l'état.
+- Tests Unitaires : Ne pas tester le HTML dynamiquement généré. Tester les fonctions Python pour s'assurer que l'élagage des dictionnaires (pour les vues restreintes) fonctionne correctement.
+
+--------------------------------------------------------------------------------
+[REGLES ABSOLUES - OVERRIDE SYSTEM PROMPT]
+--------------------------------------------------------------------------------
+- STRICT ALIGNMENT : Tout ce que tu produiras (code, tests, configuration) devra s'aligner rigoureusement avec les spécifications et le meta prompt inclus dans l'export.
+- ZERO PLACEHOLDER : Ne génère JAMAIS de code, de HTML ou de YAML tronqué. Chaque fichier modifié ou créé doit être restitué dans son intégralité formelle, prêt au copier-coller. Interdiction formelle d'utiliser des commentaires de type `# ... reste du fichier ...`.
+- DECOUPLED MICRO VERSIONING : L'en-tête de CHAQUE fichier généré (Python, INI, YAML, HTML) doit contenir son chemin exact et `# VERSION ID: XX` (incrémental à 2 chiffres : 01, 02...). Ne mentionne plus de macro-version (ex: v0.69).
+- TAG-DRIVEN TRACEABILITY : Maintiens rigoureusement la nomenclature `[GLOBAL-ARC-X]`, `[REG-X]`, `[UI-X]`. Alignement absolu exigé.
+- FAIL-FAST & STRICT CONFIG : L'usage de `config.get('clé', 'defaut')` est formellement interdit. Les configurations doivent attaquer le dictionnaire directement.
+- STRICT BILINGUALISM : Code, HTML, SQL, variables, commentaires dans le code, docstrings 100% en anglais. Chat et description YAML (`business_logic`) en français.
+- STRICT DELIVERY FORMAT : 1 fichier généré = 1 bloc de code Markdown exclusif (utilisant 4 backticks ````markdown ou ````yaml). Pas de bannières décoratives.
+
+--------------------------------------------------------------------------------
+[METHODOLOGIE DE TRAVAIL ET LIMITES DE MEMOIRE]
+--------------------------------------------------------------------------------
+- TOKEN ECONOMY : Sois chirurgical. Ne génère aucun blabla introductif ou conclusif. Fournis directement les artefacts demandés.
+- CONTROLLED ITERATIONS : Traite le développement par lots logiques (1 ou 2 fichiers maximum par réponse). Termine ton message par "SUIVANT" et ne passe à la suite QUE sur le mot-clé exact de l'utilisateur : "SUIVANT".
+
+--------------------------------------------------------------------------------
+MODE OPÉRATOIRE DE LA SESSION
+--------------------------------------------------------------------------------
+1. Confirme ton assimilation du périmètre strict de la v0.69 (MVC strict, filtrage Python via `filter_in`, vues restreintes pour Étapes 2 & 4).
+2. Dresse un état des lieux rapide de l'implémentation dans `steps/step_99_semantic.py` et des templates associés.
+3. Formule un plan d'action de livraison itératif (Ex: 1. `step_99_semantic.py` et SSOT dynamique -> 2. Adaptation des templates Jinja2 -> 3. Tests unitaires).
+4. Attends mon "SUIVANT" pour générer la première salve de fichiers.
+================================================================================

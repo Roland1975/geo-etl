@@ -1,5 +1,5 @@
 # steps/step_0.py
-# VERSION ID: 12
+# VERSION ID: 13
 import sys
 import subprocess
 import logging
@@ -13,10 +13,11 @@ from core.logic_step_0 import Step0Processor
 from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
 from core.utils_execution import generate_txt_audit_step
+from steps.utils_audit import export_step_audit_yaml
 
 logger = logging.getLogger(__name__)
 
-def _download_overture(config: Dict[str, Any], raw_dir: Path, out_dir: Path, toi_name: str, bbox_str: str, run_name: str) -> None:
+def _download_overture(config: Dict[str, Any], raw_dir: Path, out_dir: Path, toi_name: str, bbox_str: str, run_name: str, run_dir: Path) -> None:
     logger.info("Downloading and Mapping Raw Data (Overture Cloud & Local Baselines)...")
     
     try:
@@ -85,6 +86,11 @@ def _download_overture(config: Dict[str, Any], raw_dir: Path, out_dir: Path, toi
             
     finally:
         conn.close()
+        
+    # Exécuté hors de la connexion DuckDB principale de l'étape pour garantir la sécurité
+    if exported_files:
+        yaml_path = export_step_audit_yaml(config, run_dir, "0", exported_files)
+        logger.info(f"✅ Continuous YAML Audit successfully generated at: {yaml_path.as_posix()}")
 
 def run_step_0(config: Dict[str, Any], run_dir: Path) -> None:
     if not bool(config["step_0.enabled"]):
@@ -111,7 +117,7 @@ def run_step_0(config: Dict[str, Any], run_dir: Path) -> None:
     run_name = run_dir.name
 
     try:
-        _download_overture(config, raw_dir, out_dir, toi_name, bbox_str, run_name)
+        _download_overture(config, raw_dir, out_dir, toi_name, bbox_str, run_name, run_dir)
     finally:
         if raw_dir.exists():
             shutil.rmtree(raw_dir, ignore_errors=True)

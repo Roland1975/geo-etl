@@ -1,9 +1,10 @@
 # tests/test_TOOL_AUDIT_05_spatial.py
-# VERSION ID: 04
+# VERSION ID: 05
+
 import duckdb
 import pytest
 from pathlib import Path
-from steps.step_99_spatial import audit_step_3, audit_step_4
+from steps.utils_audit import generate_spatial_audit_s3, generate_spatial_audit_s4
 from core.parquet_contracts import ParquetContractValidator
 from tests.utils_mock import ContractMockBuilder
 
@@ -13,6 +14,7 @@ def test_TOOL_AUDIT_05_and_GLOBAL_ARC_28_spatial_analytics(memory_db: duckdb.Duc
     [GLOBAL-ARC-28] SSOT-Driven Mocks (Anti-Blind Mocks).
     Validates that the spatial metrics (Explosion Factor, Reach, Routing Yield)
     correctly parse the strictly defined v0.54 schemas (including Dual Geometries) from Parquet files.
+    Now natively points to utils_audit to test the decoupled YAML generation engine.
     """
     run_name = "test_run"
     base_dir = tmp_path
@@ -24,13 +26,6 @@ def test_TOOL_AUDIT_05_and_GLOBAL_ARC_28_spatial_analytics(memory_db: duckdb.Duc
     step3_dir.mkdir(parents=True, exist_ok=True)
     step4_dir.mkdir(parents=True, exist_ok=True)
     
-    # Ensure fallbacks dictionary is wired
-    step_dirs = {
-        "step_3": step3_dir,
-        "step_4": step4_dir,
-        "step_5": step4_dir
-    }
-    
     # ---------------------------------------------------------
     # 1. Step 3 - Feature Store Mocking (SSOT-Driven)
     # ---------------------------------------------------------
@@ -38,7 +33,6 @@ def test_TOOL_AUDIT_05_and_GLOBAL_ARC_28_spatial_analytics(memory_db: duckdb.Duc
     contract_fs = ParquetContractValidator.get_node_schema_contract()
     rows_fs = [{
         "h3_index": "622053393961615359::BIGINT",
-        "h3_index_str": "'622053393961615359'",
         "places_ids": "['poi_1', 'poi_2']::VARCHAR[]",
         "buildings_ids": "['bld_1']::VARCHAR[]",
         "transportation_segment_ids": "['seg_1']::VARCHAR[]"
@@ -66,8 +60,8 @@ def test_TOOL_AUDIT_05_and_GLOBAL_ARC_28_spatial_analytics(memory_db: duckdb.Duc
     # ---------------------------------------------------------
     # 3. Execution of QA Analytics [TOOL-AUDIT-05]
     # ---------------------------------------------------------
-    res_step3 = audit_step_3(run_name, base_dir, memory_db, step_dirs)
-    res_step4 = audit_step_4(run_name, base_dir, memory_db, step_dirs)
+    res_step3 = generate_spatial_audit_s3(memory_db, [fs_file])
+    res_step4 = generate_spatial_audit_s4(memory_db, [iso_file])
     
     # ---------------------------------------------------------
     # 4. Assertions

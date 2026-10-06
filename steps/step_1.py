@@ -1,5 +1,5 @@
 # steps/step_1.py
-# VERSION ID: 11
+# VERSION ID: 12
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -9,6 +9,7 @@ from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
 from steps.utils_execution import execute_concurrent_batch
 from core.utils_execution import generate_txt_audit_step
+from steps.utils_audit import export_step_audit_yaml
 from config.settings import OVERTURE_SCHEMAS
 
 logger = logging.getLogger(__name__)
@@ -114,3 +115,6 @@ def run_step_1(config: Dict[str, Any], run_dir: Path) -> None:
             logger.info(f"✅ Continuous TXT Audit successfully generated at: {audit_path.as_posix()}")
         finally:
             conn_audit.close()
+            
+        yaml_path = export_step_audit_yaml(config, run_dir, "1", exported_files)
+        logger.info(f"✅ Continuous YAML Audit successfully generated at: {yaml_path.as_posix()}")

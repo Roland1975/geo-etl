@@ -1,5 +1,5 @@
 # steps/step_3.py
-# VERSION ID: 08
+# VERSION ID: 09
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -8,6 +8,7 @@ from core.engine import get_duckdb_connection
 from core.logic_step_3 import Step3Processor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils_execution import generate_txt_audit_step
+from steps.utils_audit import export_step_audit_yaml
 from config.settings import OVERTURE_SCHEMAS
 
 logger = logging.getLogger(__name__)
@@ -105,6 +106,9 @@ def run_step_3(config: Dict[str, Any], run_dir: Path) -> None:
                 logger.info(f"✅ Continuous TXT Audit successfully generated at: {audit_path.as_posix()}")
             finally:
                 conn_audit.close()
+                
+            yaml_path = export_step_audit_yaml(config, run_dir, "3", exported_files)
+            logger.info(f"✅ Continuous YAML Audit successfully generated at: {yaml_path.as_posix()}")
 
     except Exception as e:
         logger.error(f"Failed during Step 3 execution: {str(e)}")
