@@ -1,6 +1,7 @@
 # tests/utils_mock.py
-# VERSION ID: 01
+# VERSION ID: 02
 import duckdb
+from pathlib import Path
 from typing import Dict, Any, List, Optional
 
 class ContractMockBuilder:
@@ -76,3 +77,127 @@ class ContractMockBuilder:
             conn.execute(sql)
         except Exception as e:
             raise ValueError(f"[GLOBAL-ARC-17] Test Mock Violation: Mock generation failed to map contract correctly.\nGenerated SQL: {sql}\nUnderlying Error: {e}")
+
+class ValhallaMockFactory:
+    """
+    Centralizes the repetitive setup logic for Valhalla tests (API mocking & Transportation tables).
+    """
+    @staticmethod
+    def setup_mock_valhalla_response(mock_post: Any, coords: Optional[List[List[List[float]]]] = None) -> None:
+        if coords is None:
+            # Valid Brussels WGS84 coordinates 
+            coords = [[[4.34, 50.8], [4.35, 50.8], [4.35, 50.81], [4.34, 50.81], [4.34, 50.8]]]
+        mock_post.return_value.json.return_value = {
+            "features": [{"geometry": {"type": "Polygon", "coordinates": coords}}]
+        }
+        mock_post.return_value.raise_for_status.return_value = None
+
+    @staticmethod
+    def create_mock_transportation_segment(
+        conn: duckdb.DuckDBPyConnection, 
+        table_name: str = "mock_road", 
+        h3_res: int = 8, 
+        h3_index: int = 613046197090779135, 
+        include_siblings: bool = False,
+        geometry: str = "ST_Multi(ST_GeomFromText('LINESTRING(649000 665000, 649050 665050)'))"
+    ) -> str:
+        from core.parquet_contracts import ParquetContractValidator
+        contract = ParquetContractValidator.get_master_schema_contract([h3_res], include_siblings=include_siblings)
+        
+        rows = [{
+            "id": "'road_mock'",
+            "theme": "'transportation'",
+            "type": "'segment'",
+            "geometry": geometry,
+            f"h3_res{h3_res}": f"[{h3_index}]::BIGINT[]",
+            "misc": "{'class': 'primary'}"
+        }]
+        ContractMockBuilder.create_table(conn, table_name, contract, rows)
+        return table_name
+
+class QAHubMockFactory:
+    """
+    Centralizes the heavy scaffolding required to test the UI QA Hub and GeoJSON extractors.
+    """
+    @staticmethod
+    def build_qa_hub_environment(conn: duckdb.DuckDBPyConnection, run_dir: Path, toi_name: str = "uccle") -> Dict[str, Path]:
+        from core.parquet_contracts import ParquetContractValidator
+        
+        step_dirs = {
+            "step_2": run_dir / "step_2",
+            "step_4": run_dir / "step_4",
+            "step_5": run_dir / "step_5"
+        }
+        for d in step_dirs.values():
+            d.mkdir(parents=True, exist_ok=True)
+            
+        # Step 5 - Metrics
+        pq_path_5 = step_dirs["step_5"] / f"metrics_pedestrian_15m_{toi_name}.parquet"
+        contract_5 = ParquetContractValidator.get_metrics_schema_contract()
+        rows_5 = [{
+            "origin_h3": "622053393961615359::BIGINT",
+            "costing": "'pedestrian'",
+            "contour": "15",
+            "accessible_places_count": "1",
+            "accessible_transit_stops_count": "1",
+            "accessible_buildings_count": "5",
+            "accessible_places_ids": "['poi_hub_1']::VARCHAR[]",
+            "accessible_transit_stops_ids": "['stop_hub_1']::VARCHAR[]"
+        }]
+        ContractMockBuilder.create_table(conn, "mock_step5", contract_5, rows_5)
+        conn.execute(f"COPY mock_step5 TO '{pq_path_5.as_posix()}' (FORMAT PARQUET)")
+        
+        # Step 4 - Pedestrian 15m (For Spoke extraction)
+        pq_path_4_ped = step_dirs["step_4"] / f"isochrones_pedestrian_15m_{toi_name}.parquet"
+        contract_4 = ParquetContractValidator.get_coverage_schema_contract(target_res=9)
+        rows_4_ped = [{
+            "origin_h3": "622053393961615359::BIGINT",
+            "costing": "'pedestrian'",
+            "contour": "15",
+            "h3_cell_res9": "622053393961615359::BIGINT",
+            "geom_valhalla": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')",
+            "geom_h3_hull": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')",
+            "is_island": "FALSE"
+        }]
+        ContractMockBuilder.create_table(conn, "mock_step4_ped", contract_4, rows_4_ped)
+        conn.execute(f"COPY mock_step4_ped TO '{pq_path_4_ped.as_posix()}' (FORMAT PARQUET)")
+
+        # Step 4 - Auto 5m (For GeoJSON Portal UI Laboratory tests)
+        pq_path_4_auto = step_dirs["step_4"] / f"isochrones_auto_5m_{toi_name}.parquet"
+        rows_4_auto = [{
+            "origin_h3": "622053393961615359::BIGINT",
+            "costing": "'auto'",
+            "contour": "5",
+            "h3_cell_res9": "622053393961615359::BIGINT",
+            "geom_valhalla": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')",
+            "geom_h3_hull": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')",
+            "is_island": "FALSE"
+        }]
+        ContractMockBuilder.create_table(conn, "mock_step4_auto", contract_4, rows_4_auto)
+        conn.execute(f"COPY mock_step4_auto TO '{pq_path_4_auto.as_posix()}' (FORMAT PARQUET)")
+        
+        # Step 2 - Places
+        pq_path_2 = step_dirs["step_2"] / f"places_place_{toi_name}.parquet"
+        contract_2 = ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=True)
+        rows_2 = [{
+            "id": "'poi_hub_1'",
+            "theme": "'places'", "type": "'place'",
+            "geometry": "ST_GeomFromText('POINT(649010 665010)')",
+            "misc": "{'categories': {'primary': 'bakery'}, 'names': {'primary': 'Le Pain Quotidien'}}",
+        }]
+        ContractMockBuilder.create_table(conn, "mock_step2_places", contract_2, rows_2)
+        conn.execute(f"COPY mock_step2_places TO '{pq_path_2.as_posix()}' (FORMAT PARQUET)")
+
+        # Step 2 - Transit
+        pq_path_2_t = step_dirs["step_2"] / f"transit_stop_{toi_name}.parquet"
+        contract_2_t = ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=True)
+        rows_2_t = [{
+            "id": "'stop_hub_1'",
+            "theme": "'transit'", "type": "'stop'",
+            "geometry": "ST_GeomFromText('POINT(649020 665020)')",
+            "misc": "{'operator': 'STIB', 'name': 'Gare Centrale'}",
+        }]
+        ContractMockBuilder.create_table(conn, "mock_step2_transit", contract_2_t, rows_2_t)
+        conn.execute(f"COPY mock_step2_transit TO '{pq_path_2_t.as_posix()}' (FORMAT PARQUET)")
+        
+        return step_dirs

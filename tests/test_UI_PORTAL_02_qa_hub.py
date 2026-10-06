@@ -1,95 +1,24 @@
 # tests/test_UI_PORTAL_02_qa_hub.py
-# VERSION ID: 08
+# VERSION ID: 09
 import duckdb
 import pytest
 from pathlib import Path
 
 from core.logic_step_99_hub import QAHubExtractor
-from core.parquet_contracts import ParquetContractValidator
-from tests.conftest import ContractMockBuilder
+from tests.utils_mock import QAHubMockFactory
 
 def test_UI_PORTAL_02_qa_hub_extraction_success(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
     """
     [UI-PORTAL-02] QA Hub & Spoke MVC Extractor.
     Validates the strict MVC extraction of TRIPLE Geometries and semantic POI/Stops mapping.
     Ensures robust JSON parsing of STRUCTs and extraction of WGS84 lon/lat for UX Symbiosis (flyTo).
-    [GLOBAL-ARC-28] Uses ContractMockBuilder strictly to simulate Step 2, 4, and 5 Parquets.
+    [GLOBAL-ARC-28] Uses QAHubMockFactory strictly to decouple testing logic from data mock boilerplate.
     """
     run_name = "test_hub_run"
     run_dir = tmp_path / "data" / "runs" / run_name
     toi_name = "uccle"
     
-    step2_dir = run_dir / "step_2"
-    step4_dir = run_dir / "step_4"
-    step5_dir = run_dir / "step_5"
-    step2_dir.mkdir(parents=True)
-    step4_dir.mkdir(parents=True)
-    step5_dir.mkdir(parents=True)
-    
-    step_dirs = {
-        "step_2": step2_dir,
-        "step_4": step4_dir,
-        "step_5": step5_dir
-    }
-    
-    # Mock Step 5: Metrics (Baseline Accessibility)
-    pq_path_5 = step5_dir / f"metrics_pedestrian_15m_{toi_name}.parquet"
-    contract_5 = ParquetContractValidator.get_metrics_schema_contract()
-    rows_5 = [{
-        "origin_h3": "622053393961615359::BIGINT",
-        "costing": "'pedestrian'",
-        "contour": "15",
-        "accessible_places_count": "1",
-        "accessible_transit_stops_count": "1",
-        "accessible_buildings_count": "5",
-        "accessible_places_ids": "['poi_hub_1']::VARCHAR[]",
-        "accessible_transit_stops_ids": "['stop_hub_1']::VARCHAR[]"
-    }]
-    ContractMockBuilder.create_table(memory_db, "mock_step5", contract_5, rows_5)
-    memory_db.execute(f"COPY mock_step5 TO '{pq_path_5.as_posix()}' (FORMAT PARQUET)")
-    
-    # Mock Step 4: Isochrones (Triple Geometry extraction context)
-    pq_path_4 = step4_dir / f"isochrones_pedestrian_15m_{toi_name}.parquet"
-    contract_4 = ParquetContractValidator.get_coverage_schema_contract(target_res=9)
-    rows_4 = [{
-        "origin_h3": "622053393961615359::BIGINT",
-        "costing": "'pedestrian'",
-        "contour": "15",
-        "h3_cell_res9": "622053393961615359::BIGINT",
-        "geom_valhalla": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')",
-        "geom_h3_hull": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')",
-        "is_island": "FALSE"
-    }]
-    ContractMockBuilder.create_table(memory_db, "mock_step4", contract_4, rows_4)
-    memory_db.execute(f"COPY mock_step4 TO '{pq_path_4.as_posix()}' (FORMAT PARQUET)")
-    
-    # Mock Step 2: Places (Semantic Metadata)
-    pq_path_2 = step2_dir / f"places_place_{toi_name}.parquet"
-    contract_2 = ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=True)
-    rows_2 = [{
-        "id": "'poi_hub_1'",
-        "theme": "'places'",
-        "type": "'place'",
-        "geometry": "ST_GeomFromText('POINT(649010 665010)')",
-        # Using Native STRUCT mock (DuckDB will parse this into JSON via CAST(to_json(misc) AS VARCHAR))
-        "misc": "{'categories': {'primary': 'bakery'}, 'names': {'primary': 'Le Pain Quotidien'}}",
-    }]
-    ContractMockBuilder.create_table(memory_db, "mock_step2_places", contract_2, rows_2)
-    memory_db.execute(f"COPY mock_step2_places TO '{pq_path_2.as_posix()}' (FORMAT PARQUET)")
-
-    # Mock Step 2: Transit (Semantic Metadata)
-    pq_path_2_transit = step2_dir / f"transit_stop_{toi_name}.parquet"
-    contract_2_transit = ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=True)
-    rows_2_transit = [{
-        "id": "'stop_hub_1'",
-        "theme": "'transit'",
-        "type": "'stop'",
-        "geometry": "ST_GeomFromText('POINT(649020 665020)')",
-        # Using Native STRUCT mock
-        "misc": "{'operator': 'STIB', 'name': 'Gare Centrale'}",
-    }]
-    ContractMockBuilder.create_table(memory_db, "mock_step2_transit", contract_2_transit, rows_2_transit)
-    memory_db.execute(f"COPY mock_step2_transit TO '{pq_path_2_transit.as_posix()}' (FORMAT PARQUET)")
+    step_dirs = QAHubMockFactory.build_qa_hub_environment(memory_db, run_dir, toi_name)
     
     # Execute Extraction
     extractor = QAHubExtractor(memory_db)

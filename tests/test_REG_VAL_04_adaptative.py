@@ -1,12 +1,13 @@
 # tests/test_REG_VAL_04_adaptative.py
-# VERSION ID: 03
+# VERSION ID: 04
 import duckdb
 import pytest
 import h3
 from unittest.mock import patch, MagicMock
+
 from core.logic_step_4 import Step4ValhallaProcessor
-from core.parquet_contracts import ParquetContractValidator
-from tests.conftest import ContractMockBuilder, get_mock_config
+from tests.conftest import get_mock_config
+from tests.utils_mock import ValhallaMockFactory
 
 @patch('requests.Session.post')
 def test_REG_VAL_04_macro_micro_schema_and_asymmetric_seeding(mock_post: MagicMock, memory_db: duckdb.DuckDBPyConnection) -> None:
@@ -17,36 +18,16 @@ def test_REG_VAL_04_macro_micro_schema_and_asymmetric_seeding(mock_post: MagicMo
     and Micro (Res 10) flattened structures.
     Ensures Dual Geometry attributes are successfully populated.
     """
-    # Mock Valhalla Response
-    mock_post.return_value.json.return_value = {
-        "features": [{"geometry": {"type": "Polygon", "coordinates": [[[4.34, 50.8], [4.35, 50.8], [4.35, 50.81], [4.34, 50.81], [4.34, 50.8]]]}}]
-    }
+    ValhallaMockFactory.setup_mock_valhalla_response(mock_post)
     
-    # Build strict mock using ContractMockBuilder [GLOBAL-ARC-28]
-    contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=True)
-    
-    # Using a known valid cell mapped approximately to Brussels (EPSG:3812)
-    cell_hex = h3.latlng_to_cell(50.8, 4.34, 8) if hasattr(h3, 'latlng_to_cell') else h3.geo_to_h3(50.8, 4.34, 8)
-    cell_int = int(cell_hex, 16)
-    
-    rows = [{
-        "id": "'road_1'",
-        "theme": "'transportation'",
-        "type": "'segment'",
-        "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(649000 665000, 649050 665050)'))",
-        "h3_res8": f"[{cell_int}]::BIGINT[]",
-        "h3_res8_str": f"'[{cell_int}]'",
-        "misc": "{'class': 'primary'}"
-    }]
-    
-    ContractMockBuilder.create_table(memory_db, "mock_road", contract, rows)
+    # 613046197090779135 = approximate Brussels H3 cell at resolution 8
+    table_name = ValhallaMockFactory.create_mock_transportation_segment(memory_db, "mock_road", h3_res=8, h3_index=613046197090779135, include_siblings=True)
     
     processor = Step4ValhallaProcessor(memory_db, api_url="http://mock", config=get_mock_config())
     
     # 1. Test Micro Phase Output & Geometric Mode (Target Res: 10, Origin Res: 11)
-    # h3_res11 does not exist in the mock -> falls back to ST_Segmentize_UDF
     processor.process_isochrones(
-        source_expression="mock_road", 
+        source_expression=table_name, 
         output_table_name="out_iso_micro", 
         profile={"mode": "pedestrian", "contour": 5, "origin_res": 11, "target_res": 10}
     )
@@ -65,9 +46,8 @@ def test_REG_VAL_04_macro_micro_schema_and_asymmetric_seeding(mock_post: MagicMo
     assert actual_seed_res_micro == 11, f"[REG-VAL-04] Seed Resolution Violation: Expected Res 11, got {actual_seed_res_micro}."
     
     # 2. Test Macro Phase Output & Tabular Mode (Target Res: 9, Origin Res: 8)
-    # h3_res8 exists in the mock -> uses Fast Tabular UNNEST
     processor.process_isochrones(
-        source_expression="mock_road", 
+        source_expression=table_name, 
         output_table_name="out_iso_macro", 
         profile={"mode": "auto", "contour": 10, "origin_res": 8, "target_res": 9}
     )

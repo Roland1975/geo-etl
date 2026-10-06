@@ -1,13 +1,14 @@
 # tests/test_REG_VAL_05_parametric.py
-# VERSION ID: 02
+# VERSION ID: 03
 import duckdb
 import pytest
 import h3
 import json
 from unittest.mock import patch, MagicMock
+
 from core.logic_step_4 import Step4ValhallaProcessor
-from core.parquet_contracts import ParquetContractValidator
-from tests.conftest import ContractMockBuilder, get_mock_config
+from tests.conftest import get_mock_config
+from tests.utils_mock import ValhallaMockFactory
 
 @patch('requests.Session.post')
 def test_REG_VAL_05_parametric_exact_centroids_asymmetric(mock_post: MagicMock, memory_db: duckdb.DuckDBPyConnection) -> None:
@@ -17,29 +18,17 @@ def test_REG_VAL_05_parametric_exact_centroids_asymmetric(mock_post: MagicMock, 
     - Fast Tabular Mode: Validates the request is sent with the exact mathematical H3 center.
     - Dynamic Geometric Mode: Validates the request uses the exact network node coordinate, bypassing generic H3 centers.
     Also validates that dynamic routing options (e.g. speed_factor) are correctly injected.
+    [GLOBAL-ARC-28] Utilizes ContractMockBuilder strictly via ValhallaMockFactory.
     """
-    mock_post.return_value.json.return_value = {
-        "features": [{"geometry": {"type": "Polygon", "coordinates": [[[4.34, 50.8], [4.35, 50.8], [4.35, 50.81], [4.34, 50.81], [4.34, 50.8]]]}}]
-    }
-    
-    # Build strict mock using ContractMockBuilder [GLOBAL-ARC-28]
-    contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=True)
+    ValhallaMockFactory.setup_mock_valhalla_response(mock_post)
     
     # Using a known valid cell mapped approximately to Brussels (EPSG:3812)
     cell_hex = h3.latlng_to_cell(50.8, 4.34, 8) if hasattr(h3, 'latlng_to_cell') else h3.geo_to_h3(50.8, 4.34, 8)
     cell_int = int(cell_hex, 16)
     
-    rows = [{
-        "id": "'road_1'",
-        "theme": "'transportation'",
-        "type": "'segment'",
-        "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(649000 665000, 649050 665050)'))",
-        "h3_res8": f"[{cell_int}]::BIGINT[]",
-        "h3_res8_str": f"'[{cell_int}]'",
-        "misc": "{'class': 'primary'}"
-    }]
-    
-    ContractMockBuilder.create_table(memory_db, "mock_road", contract, rows)
+    table_name = ValhallaMockFactory.create_mock_transportation_segment(
+        memory_db, "mock_road", h3_res=8, h3_index=cell_int, include_siblings=True
+    )
     
     processor = Step4ValhallaProcessor(memory_db, api_url="http://mock", config=get_mock_config())
     
@@ -47,7 +36,7 @@ def test_REG_VAL_05_parametric_exact_centroids_asymmetric(mock_post: MagicMock, 
     # 1. TABULAR MODE TEST (Origin Res = 8)
     # ==========================================
     processor.process_isochrones(
-        source_expression="mock_road", 
+        source_expression=table_name, 
         output_table_name="out_iso_tabular", 
         profile={"mode": "auto", "contour": 10, "origin_res": 8, "target_res": 9, "speed_factor": 1.2}
     )
@@ -73,7 +62,7 @@ def test_REG_VAL_05_parametric_exact_centroids_asymmetric(mock_post: MagicMock, 
     # 2. GEOMETRIC MODE TEST (Origin Res = 11)
     # ==========================================
     processor.process_isochrones(
-        source_expression="mock_road", 
+        source_expression=table_name, 
         output_table_name="out_iso_geometric", 
         profile={"mode": "pedestrian", "contour": 5, "origin_res": 11, "target_res": 10}
     )

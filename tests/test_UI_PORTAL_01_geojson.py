@@ -1,12 +1,12 @@
 # tests/test_UI_PORTAL_01_geojson.py
-# VERSION ID: 10
+# VERSION ID: 12
 import duckdb
 import pytest
 import json
 from pathlib import Path
 from steps.step_99_portal import _extract_sample_geojson
-from core.parquet_contracts import ParquetContractValidator
-from tests.conftest import ContractMockBuilder, get_mock_config
+from tests.conftest import get_mock_config
+from tests.utils_mock import QAHubMockFactory
 
 def test_UI_PORTAL_01_geojson_extraction_parity(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
     """
@@ -14,30 +14,17 @@ def test_UI_PORTAL_01_geojson_extraction_parity(memory_db: duckdb.DuckDBPyConnec
     [GLOBAL-ARC-34] Strict Parity: Validates that laboratory variants are computed
     exactly over the same physical H3 cell geometries, and that the UI properties
     strictly reflect the active INI CONFIG without fallback.
-    [GLOBAL-ARC-28] Strictly uses ContractMockBuilder.
+    [GLOBAL-ARC-28] Strictly uses QAHubMockFactory to decouple setup boilerplate.
     """
-    step4_dir = tmp_path / "step_4"
-    step4_dir.mkdir()
-    
-    pq_path = step4_dir / "isochrones_auto_5m_test.parquet"
-    contract = ParquetContractValidator.get_coverage_schema_contract(target_res=9)
-    
-    # Coordinates in Belgian Lambert 2008 (EPSG:3812) -> roughly Brussels
-    rows = [{
-        "origin_h3": "622053393961615359::BIGINT",
-        "costing": "'auto'",
-        "contour": "5",
-        "h3_cell_res9": "622053393961615359::BIGINT",
-        "geom_valhalla": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')",
-        "geom_h3_hull": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')",
-        "is_island": "FALSE"
-    }]
-    
-    ContractMockBuilder.create_table(memory_db, "mock_iso", contract, rows)
-    memory_db.execute(f"COPY mock_iso TO '{pq_path.as_posix()}' (FORMAT PARQUET)")
+    run_dir = tmp_path / "data" / "runs" / "test_run"
+    step_dirs = QAHubMockFactory.build_qa_hub_environment(memory_db, run_dir, toi_name="uccle")
+    step4_dir = step_dirs["step_4"]
     
     mock_config = get_mock_config()
-    mock_config["step_4.isochrone_hull_profiles"] = {"auto": {5: {"method": "concave", "ratio": 0.15, "tolerance": 25.0}}}
+    mock_config["step_4.isochrone_hull_profiles"] = {
+        "auto": {5: {"method": "concave", "ratio": 0.15, "tolerance": 25.0}},
+        "pedestrian": {15: {"method": "convex"}}
+    }
     
     # Execute extraction
     geojson_str = _extract_sample_geojson(step4_dir, sample_size_per_mode=50, config=mock_config)
@@ -47,13 +34,20 @@ def test_UI_PORTAL_01_geojson_extraction_parity(memory_db: duckdb.DuckDBPyConnec
     
     assert data.get("type") == "FeatureCollection", "Missing FeatureCollection root."
     features = data.get("features", [])
-    assert len(features) == 6, f"Expected exactly 6 features in laboratory mode, got {len(features)}."
+    
+    # 6 features for auto_5m (Valhalla, Official, Balanced, Tight, Smooth, Cells) 
+    # + 6 features for pedestrian_15m (The laboratory ALWAYS generates the 3 concave variants for benchmarking, even if official is convex) = 12 total features
+    assert len(features) == 12, f"Expected exactly 12 features in laboratory mode across 2 modes, got {len(features)}."
+    
+    # Isolate auto features to check specific concave injections
+    auto_features = [f for f in features if f["properties"]["costing"] == "auto"]
+    assert len(auto_features) == 6, "Missing dynamic variants for auto profile."
     
     expected_types = {"valhalla", "official_hull", "concave_balanced", "concave_tight", "concave_smooth", "cells"}
-    actual_types = {f["properties"]["layer_type"] for f in features}
+    actual_types = {f["properties"]["layer_type"] for f in auto_features}
     assert actual_types == expected_types, f"Layer types mismatch. Expected {expected_types}, got {actual_types}"
     
-    for f in features:
+    for f in auto_features:
         assert f["geometry"]["type"] in ("Polygon", "MultiPolygon", "GeometryCollection"), "Expected polygonal geometry representation."
         props = f["properties"]
         assert "area_valhalla" in props

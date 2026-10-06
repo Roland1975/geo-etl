@@ -1,5 +1,5 @@
-# docs/v0.69/yaml/specs/01_global_arc.yaml
-# VERSION ID: 11
+# docs/v0.70/yaml/specs/01_global_arc.yaml
+# VERSION ID: 12
 document:
   title: "Architectural & Configuration Constraints (GLOBAL-ARC / GLOBAL-CFG)"
   description: "Règles fondamentales d'architecture, de configuration centralisée, de gestion mémoire et de résilience du pipeline."
@@ -59,7 +59,7 @@ specifications:
       - "STEP 5"
       - "QA 99"
     title: "Empty State Resilience & Short-Circuit"
-    description: "Garantit la continuité de la pipeline face à des couches vides (0 entité téléchargée, ou absence de fallback). En cas d'absence de données, l'orchestrateur génère instantanément un GeoParquet de zéro ligne en castant formellement chaque colonne. Cette résilience s'applique également aux Contrôleurs MVC (Étape 99) qui bypassent élégamment la génération Jinja2 si les YAML d'audit sont manquants."
+    description: "Garantit la continuity de la pipeline face à des couches vides (0 entité téléchargée, ou absence de fallback). En cas d'absence de données, l'orchestrateur génère instantanément un GeoParquet de zéro ligne en castant formellement chaque colonne. Cette résilience s'applique également aux Contrôleurs MVC (Étape 99) qui bypassent élégamment la génération Jinja2 si les YAML d'audit sont manquants."
     implementation: "CREATE TABLE ... AS SELECT NULL::GEOMETRY WHERE 1=0 / MVC Empty Dicts"
     test_binding: "test_GLOBAL_ARC_14_empty_states.py"
 
@@ -127,9 +127,9 @@ specifications:
     perimeters:
       - "TESTS"
       - "QA 99"
-    title: "SSOT-Driven Mocks (Anti-Blind Mocks)"
-    description: "Les tables temporaires des tests unitaires DOIVENT être générées via ContractMockBuilder pour hériter du schéma défini dans le YAML SSOT. Le SQL en dur est formellement interdit."
-    implementation: "ContractMockBuilder.create_table()"
+    title: "SSOT-Driven Mocks & OOP Factories (Anti-Blind Mocks)"
+    description: "Les tables temporaires et les environnements complexes des tests unitaires DOIVENT être générés via ContractMockBuilder ou via des Factories centralisées (ex: ValhallaMockFactory, QAHubMockFactory) pour garantir l'héritage du schéma SSOT et éradiquer la duplication de code de configuration (Boilerplate). Le SQL d'insertion en dur est formellement interdit."
+    implementation: "ContractMockBuilder, ValhallaMockFactory, QAHubMockFactory"
     test_binding: "tests/utils_mock.py"
 
   - id: "GLOBAL-ARC-30"
