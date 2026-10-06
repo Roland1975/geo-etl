@@ -1,5 +1,5 @@
-# docs/v0.71/yaml/specs/01_global_arc.yaml
-# VERSION ID: 13
+# docs/v0.72/yaml/specs/01_global_arc.yaml
+# VERSION ID: 14
 document:
   title: "Architectural & Configuration Constraints (GLOBAL-ARC / GLOBAL-CFG)"
   description: "Règles fondamentales d'architecture, de configuration centralisée, de gestion mémoire et de résilience du pipeline."
@@ -111,9 +111,9 @@ specifications:
     perimeters:
       - "CONFIG"
     title: "Strict Configuration Enforcement"
-    description: "Interdit l'accès permissif aux variables (pas de fallback par défaut dans le code). Lève immédiatement une KeyError (Fail-Fast) si des clés manquent dans le dictionnaire StrictConfig. Absorbe la règle globale interdisant les commentaires en ligne dans les INI."
+    description: "Interdit l'accès permissif aux variables (pas de fallback par défaut dans le code). Lève immédiatement une KeyError (Fail-Fast) si des clés manquent dans le dictionnaire StrictConfig. Le parseur absorbe rigoureusement les commentaires en ligne dans les INI."
     implementation: "StrictConfig"
-    test_binding: "test_GLOBAL_ARC_25_config.py"
+    test_binding: "test_GLOBAL_ARC_25_config.py, test_GLOBAL_ARC_25_ini_format.py"
 
   - id: "GLOBAL-ARC-27"
     perimeters:
@@ -144,7 +144,7 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Code Deduplication & Token Optimization"
-    description: "L'orchestration des pools de threads, la génération de la Piste d'Audit Continue (TXT/YAML), la résolution des chemins de fallback et les assertions géométriques doivent strictement utiliser les utilitaires partagés centralisés (ex: utils_execution.py) pour éradiquer la duplication logicielle (Boilerplate) dans les étapes métier."
+    description: "L'orchestration des pools de threads, la génération de la Piste d'Audit Continue (TXT/YAML), la résolution des chemins de fallback et les assertions géométriques doivent strictement utiliser les utilitaires partagés centralisés (exclusivement dans steps.utils_execution.py et core.utils_assertions.py) pour éradiquer la duplication logicielle (Boilerplate) dans les étapes métier. Le code mort doit être systématiquement purgé."
     implementation: "execute_concurrent_batch(), trigger_continuous_audits(), resolve_step_input_dir()"
     test_binding: "test_GLOBAL_ARC_31_utils.py"
 

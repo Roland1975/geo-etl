@@ -14,7 +14,7 @@ Tu agiras en tant qu'Ingénieur Logiciel Expert, Architecte Système et Auditeur
 🎯 OBJECTIF DU MICRO-AUDIT (À METTRE À JOUR)
 ================================================================================
 L'objectif de cette itération est de réaliser un audit de code chirurgical (Code Review) sur le périmètre suivant :
-- Cible : le code dupliqué dans les steps (steps/*)
+- Cible : identifier le code mort (dead code) et fichiers obsolètes
 
 ================================================================================
 🛑 RÈGLES ABSOLUES - OVERRIDE SYSTEM PROMPT
