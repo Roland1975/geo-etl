@@ -1,5 +1,5 @@
 # steps/step_99.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import logging
 from pathlib import Path
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 def run_step_99(config: Dict[str, Any], run_dir: Path) -> None:
     """
-    [REG-QA-01] Executes automated Post-Run Quality Assurance (QA).
+    [GLOBAL-CFG-2] Executes automated Post-Run Quality Assurance (QA).
     [REG-GEN-SRC-01] Dynamically resolves the source of truth for each step via strict INI definitions (Encapsulation).
     QGIS Workspaces are fully deprecated and purged from the pipeline.
     """

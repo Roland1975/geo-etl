@@ -1,5 +1,5 @@
 # meta_prompt.yaml
-# VERSION ID: 05
+# VERSION ID: 06
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
   description: "Directives absolues pour le LLM. Ce fichier écrase le System Prompt par défaut et calibre formellement le développement sur le projet GEO ETL."
@@ -28,7 +28,7 @@ ai_directives:
       rule: "Interdiction absolue de modifier, regénérer ou écraser les fichiers de configuration '.ini' sans validation. Si le code Python nécessite une nouvelle clé INI, demande textuellement à l'humain de l'ajouter lui-même."
 
     - id: "NO_INLINE_COMMENTS_INI"
-      rule: "[GLOBAL-CFG-3] Les commentaires en ligne sont formellement interdits dans les fichiers INI (ex: 'clé = valeur ; commentaire' est PROSCRIT). Tout commentaire descriptif doit obligatoirement être placé sur la ligne précédant la déclaration de la variable."
+      rule: "[GLOBAL-ARC-25] Les commentaires en ligne sont formellement interdits dans les fichiers INI (ex: 'clé = valeur ; commentaire' est PROSCRIT). Tout commentaire descriptif doit obligatoirement être placé sur la ligne précédant la déclaration de la variable."
 
     - id: "STRICT_DELIVERY_FORMAT"
       rule: "1 fichier généré = 1 bloc de code Markdown exclusif. L'en-tête interne (# chemin/fichier.ext) suffit. Utilise 4 backticks (````markdown) pour encapsuler un fichier Markdown."

@@ -1,5 +1,5 @@
 # docs/v0.68/yaml/specs/03_reg.yaml
-# VERSION ID: 15
+# VERSION ID: 16
 document:
   title: "Business & Geoprocessing Rules (REG-X)"
   description: >
@@ -33,23 +33,23 @@ specifications:
     perimeters:
       - "TRANSIT BASELINE"
       - "STEP 4"
-    title: "Valhalla Anti-Crash & Transit Baseline: Single Date Enforcement, Spatial Pruning & Universal Time Travel Patch"
+      - "MAKEFILE"
+    title: "Decoupled Infrastructure & Graph Build (Transit & Valhalla)"
     description: >
-      Règle stricte de préparation GTFS exécutée via `make prep-transit` pour prévenir les crashs C++ 
-      (std::bad_array_new_length) du moteur Valhalla et découpler l'infrastructure du pipeline dynamique. 
+      Règle stricte de préparation GTFS et de compilation du graphe de routage Docker (Valhalla) pour prévenir les crashs C++ 
+      (std::bad_array_new_length) et découpler l'infrastructure lourde du pipeline dynamique. 
       1) Élague drastiquement les données sur une date unique (transit_reference_date) pour économiser la RAM. 
       2) Applique un filtrage spatial strict via un polygone (BBOX Belgique) pour exclure les arrêts internationaux. 
       3) Supprime en cascade les trajets (trips) orphelins possédant moins de 2 arrêts valides. 
       4) Écrase calendar.txt via un 'Universal Time Travel Patch' forçant une matrice de jours pleine 
       (Lundi-Dimanche à 1) et des dates étendues (2025-2030), tout en vidant calendar_dates.txt. 
-      Les parquets extraits sont stockés dans le sanctuaire statique transit_baseline.
-    implementation: "tools/build_transit_baseline.py::_prune_and_patch_gtfs()"
+      L'orchestration est ensuite gérée via le Makefile garantissant la purge des caches et le respect des permissions de l'UID 59999.
+    implementation: "tools/build_transit_baseline.py::_prune_and_patch_gtfs() & Makefile"
     test_binding: "test_REG_GEN_DAT_01_valhalla_patch.py"
 
   - id: "REG-GEN-SRC-01"
     perimeters:
       - "GLOBAL"
-      - "QA 99"
     title: "Data Routing Strategy & Fallback Encapsulation"
     description: >
       Alimente l'architecture modulaire en basculant dynamiquement l'origine des données (Parquets issus de 
@@ -75,21 +75,24 @@ specifications:
     perimeters:
       - "STEP 1"
       - "STEP 4"
-    title: "Metric Densification"
+    title: "Metric Densification (Global Scope)"
     description: >
-      Les réseaux linéaires sont densifiés en projetant des sommets intermédiaires en EPSG:3812 pour capturer 
-      les cellules H3 sur de longs segments rectilignes sans virage.
+      Défini globalement (`global.segmentize_step_m`). Les réseaux linéaires sont densifiés en projetant 
+      des sommets intermédiaires en EPSG:3812 pour capturer les cellules H3 sur de longs segments 
+      rectilignes sans virage, garantissant une cohérence entre le Step 1 (Overture) et le Step 4 (Asymmetric Seeding).
     implementation: "core/udfs_spatial.py::_segmentize_udf"
     test_binding: "test_GLOBAL_ARC_10_geometry.py"
 
   - id: "REG-H3-RES-01"
     perimeters:
       - "STEP 1"
-    title: "Hierarchical Resolutions"
+      - "STEP 3"
+    title: "Hierarchical Resolutions (Global Scope)"
     description: >
-      Génère nativement des vecteurs de cellules sur plusieurs résolutions H3 simultanées (ex: 8, 9, 10) 
-      pour gérer finement les topologies urbaines.
-    implementation: "h3_resolutions"
+      Défini globalement (`global.h3_resolutions`) pour découpler et garantir la synchronisation stricte 
+      entre l'indexation (Step 1) et le Feature Store (Step 3). Génère nativement des vecteurs de cellules 
+      sur plusieurs résolutions H3 simultanées (ex: 8, 9, 10) pour gérer finement les topologies urbaines.
+    implementation: "global.h3_resolutions"
     test_binding: "N/A"
 
   - id: "REG-H3-SCH-01"
@@ -177,20 +180,6 @@ specifications:
     implementation: "siblings_ids = list(id) FILTER (WHERE id != FIRST(id))"
     test_binding: "test_REG_FLT_DEDUP_01_stacking.py"
 
-  - id: "REG-VAL-01"
-    perimeters:
-      - "TRANSIT BASELINE"
-      - "STEP 4"
-      - "MAKEFILE"
-    title: "Valhalla Dockerized Graph Build & Decoupling"
-    description: >
-      Le moteur de routage Docker (Valhalla) doit être alimenté par un graphe compilé localement. 
-      Le build est orchestré de manière découplée via le Makefile, en s'assurant de la purge préalable 
-      du cache et de la recréation stricte des dossiers (notamment transit_tiles et timezone_data) 
-      avec les permissions accordées à l'utilisateur interne Valhalla (UID 59999).
-    implementation: "Makefile (build-valhalla) & valhalla_config_path"
-    test_binding: "N/A"
-
   - id: "REG-VAL-02"
     perimeters:
       - "STEP 4"
@@ -224,10 +213,12 @@ specifications:
   - id: "REG-VAL-05"
     perimeters:
       - "STEP 4"
-    title: "Parametric Routing Profiles & Centroid Origins"
+      - "STEP 5"
+    title: "Parametric Routing Profiles (Global Scope)"
     description: >
-      Structure le routage via routing_profiles, injectant modificateurs de vitesse (speed_factor) ou 
-      approximations horaires GTFS (date_time) dans Valhalla.
+      Défini globalement (`global.routing_profiles`) pour piloter de manière asynchrone la génération 
+      des isochrones (Step 4) et dicter formellement la séquence de consolidation analytique (Step 5). 
+      Injecte également les modificateurs de vitesse (speed_factor) ou approximations horaires (date_time) dans Valhalla.
     implementation: "origin_centroid & costing_options"
     test_binding: "test_REG_VAL_05_parametric.py"
 
@@ -239,8 +230,7 @@ specifications:
       Sélectionne dynamiquement l'enveloppe morphologique optimale (Convex vs Concave lissé) selon le doublet 
       (mode, contour) explicitement configuré dans l'INI. Cette enveloppe doit impérativement dériver 
       mathématiquement de l'empreinte topologique des cellules H3 capturées (geom_cells_3812), et non de 
-      l'isoligne source Valhalla. Interdit formellement toute valeur de repli (Zero-Silent-Fallback) : 
-      tout profil non déclaré lève immédiatement une KeyError.
+      l'isoligne source Valhalla. Interdit formellement toute valeur de repli (Zero-Silent-Fallback).
     implementation: "core.udfs_spatial.parse_hull_profile & steps.step_4.run_step_4"
     test_binding: "tests/test_REG_VAL_06_adaptive_hull.py"
 
@@ -266,13 +256,3 @@ specifications:
       sur toutes les entités multimodales accessibles.
     implementation: "INNER JOIN ON h3_cell_resX"
     test_binding: "test_REG_METRICS_01_consolidation.py"
-
-  - id: "REG-QA-01"
-    perimeters:
-      - "QA 99"
-    title: "QA Automation"
-    description: >
-      Orchestre le système automatisé d'Assurance Qualité post-exécution, activant les modules d'audits 
-      sémantiques, spatiaux ou exploratoires en un cycle de vie unique.
-    implementation: "run_step_99()"
-    test_binding: "N/A"

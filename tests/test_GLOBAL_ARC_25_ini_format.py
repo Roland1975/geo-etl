@@ -1,11 +1,11 @@
-# tests/test_GLOBAL_CFG_03_ini_format.py
-# VERSION ID: 01
+# tests/test_GLOBAL_ARC_25_ini_format.py
+# VERSION ID: 02
 import pytest
 from pathlib import Path
 
-def test_GLOBAL_CFG_03_no_inline_comments() -> None:
+def test_GLOBAL_ARC_25_no_inline_comments() -> None:
     """
-    [GLOBAL-CFG-3] Strict INI Formatting (Anti-Inline Comments).
+    [GLOBAL-ARC-25] Strict INI Formatting (Anti-Inline Comments).
     Meta-test checking all physical INI files to ensure no comments are placed
     on the same line as a configuration variable.
     """
@@ -36,7 +36,7 @@ def test_GLOBAL_CFG_03_no_inline_comments() -> None:
 
     if violations:
         violation_str = "\n".join(violations)
-        pytest.fail(f"[GLOBAL-CFG-3] INI Formatting Violation!\n"
+        pytest.fail(f"[GLOBAL-ARC-25] INI Formatting Violation!\n"
                     f"Inline comments are strictly forbidden to prevent parsing collisions.\n"
                     f"Move the comments to the line above the parameter.\n"
                     f"Violations found in:\n{violation_str}")

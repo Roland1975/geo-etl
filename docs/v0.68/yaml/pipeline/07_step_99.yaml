@@ -1,5 +1,5 @@
 # docs/v0.68/yaml/pipeline/07_step_99.yaml
-# VERSION ID: 08
+# VERSION ID: 09
 document:
   title: "GEO ETL Pipeline - Step 99"
   version: "v0.67"
@@ -10,7 +10,7 @@ steps:
     title: "Step 99: Quality Assurance & Portal"
     ini_keys:
       - key: "step_99.enabled"
-        tag: "[REG-QA-01]"
+        tag: "[GLOBAL-CFG-2]"
         description: "Bascule globale autorisant la génération post-exécution des audits et du portail QA."
       - key: "step_99.run_semantic_matrix"
         tag: "[TOOL-AUDIT-02]"
@@ -34,7 +34,7 @@ steps:
       - id: "1"
         name: "In-Memory Orchestration & Fallback Encapsulation"
         details:
-          - "Trigger orchestrator execution reading granular QA toggles natively from the configuration dictionary [REG-QA-01]."
+          - "Trigger orchestrator execution reading granular QA toggles natively from the configuration dictionary [GLOBAL-CFG-2]."
           - "Spawn a dedicated DuckDB :memory: instance decoupled from the pipeline write streams."
           - "Dynamically resolve the Data Routing Strategy exclusively via INI keys independently for each step (0 to 5), enforcing strict isolation [REG-GEN-SRC-01]."
       - id: "2"
@@ -57,7 +57,7 @@ steps:
           - "Extract MapLibre sample GeoJSON dataset matching the Triple Geometry UI principles."
           - "Strictly eradicate legacy QGIS Workspace concepts from the entire pipeline."
     business_logic: >
-      Cette ultime étape agit comme un système de surveillance intégré (QA Hub), déclenché automatiquement en fin de cycle ETL [REG-QA-01]. 
+      Cette ultime étape agit comme un système de surveillance intégré (QA Hub), déclenché automatiquement en fin de cycle ETL [GLOBAL-CFG-2]. 
       L'architecture garantit une encapsulation totale du routage [REG-GEN-SRC-01] : l'Étape 99 évalue elle-même ses variables itératives 
       (`load_step_X_current_run` et `in_fallback_dir_step_X`), ce qui lui permet d'auditer n'importe quelle étape d'un ancien run 
       sans dépendre d'une injection de contexte de l'orchestrateur. 

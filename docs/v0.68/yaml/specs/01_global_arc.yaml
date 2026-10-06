@@ -1,8 +1,8 @@
 # docs/v0.68/yaml/specs/01_global_arc.yaml
-# VERSION ID: 09
+# VERSION ID: 10
 document:
-  title: "Architectural Constraints (GLOBAL-ARC)"
-  description: "Règles fondamentales d'architecture, de gestion mémoire et de résilience du pipeline."
+  title: "Architectural & Configuration Constraints (GLOBAL-ARC / GLOBAL-CFG)"
+  description: "Règles fondamentales d'architecture, de configuration centralisée, de gestion mémoire et de résilience du pipeline."
 
 specifications:
   - id: "GLOBAL-ARC-1"
@@ -17,7 +17,7 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Time Capsule & Traceability Tollgate"
-    description: "Formatage console couleur personnalisé. Le système fige la configuration au moment de l'exécution via une capsule temporelle garantissant une reproductibilité totale. Agit désormais comme un Tollgate strict (Fail-Fast) : la non-génération d'un seul des 3 contrats YAML ou des 3 documentations HTML provoque l'arrêt immédiat du pipeline via une FileNotFoundError."
+    description: "Le système fige la configuration au moment de l'exécution via une capsule temporelle garantissant une reproductibilité totale. Agit désormais comme un Tollgate strict (Fail-Fast) : la non-génération d'un seul des 3 contrats YAML ou des 3 documentations HTML provoque l'arrêt immédiat du pipeline via une FileNotFoundError."
     implementation: "freeze_run_artifacts()"
     test_binding: "test_GLOBAL_ARC_04_time_capsule.py"
 
@@ -57,8 +57,9 @@ specifications:
       - "STEP 3"
       - "STEP 4"
       - "STEP 5"
+      - "QA 99"
     title: "Empty State Resilience & Short-Circuit"
-    description: "Garantit la continuité de la pipeline face à des couches vides (0 entité téléchargée ou survivante). En cas d'absence de données, l'orchestrateur court-circuite l'exécution spatiale lourde et génère instantanément un GeoParquet de zéro ligne en castant formellement chaque colonne (ex: NULL::GEOMETRY, []::BIGINT[]) pour prévenir toute érosion d'inférence de type par DuckDB."
+    description: "Garantit la continuité de la pipeline face à des couches vides (0 entité téléchargée, ou absence de fallback). En cas d'absence de données, l'orchestrateur court-circuite l'exécution lourde et génère instantanément un GeoParquet de zéro ligne en castant formellement chaque colonne (ex: NULL::GEOMETRY, []::BIGINT[]) pour prévenir toute érosion d'inférence de type par DuckDB."
     implementation: "if COUNT == 0: CREATE TABLE ... AS SELECT NULL::GEOMETRY WHERE 1=0"
     test_binding: "test_GLOBAL_ARC_14_empty_states.py"
 
@@ -110,7 +111,7 @@ specifications:
     perimeters:
       - "CONFIG"
     title: "Strict Configuration Enforcement"
-    description: "Interdit l'accès permissif aux variables (pas de fallback par défaut dans le code). Lève immédiatement une KeyError (Fail-Fast) si des clés manquent dans le dictionnaire StrictConfig."
+    description: "Interdit l'accès permissif aux variables (pas de fallback par défaut dans le code). Lève immédiatement une KeyError (Fail-Fast) si des clés manquent dans le dictionnaire StrictConfig. Absorbe la règle globale interdisant les commentaires en ligne dans les INI."
     implementation: "StrictConfig"
     test_binding: "test_GLOBAL_ARC_25_config.py"
 
@@ -208,3 +209,27 @@ specifications:
     description: "L'exportateur natif DuckDB omet les métadonnées spatiales ('geo' metadata spec) lorsqu'il génère un fichier GeoParquet contenant exactement 0 ligne. À la relecture, la colonne 'GEOMETRY' est rétrogradée en tableau d'octets primitif ('BLOB'). Pour empêcher un faux-positif du bouclier Zero Trust, le ParquetContractValidator doit exceptionnellement tolérer cette rétrogradation (BLOB vs GEOMETRY) SI ET SEULEMENT SI le fichier Parquet est physiquement vide (0 ligne)."
     implementation: "if is_empty_file and actual_type == 'BLOB': continue"
     test_binding: "test_GLOBAL_ARC_38_empty_parquet.py"
+
+  - id: "GLOBAL-CFG-1"
+    perimeters:
+      - "CONFIG"
+    title: "Dynamic Configuration Mapping"
+    description: "Charge dynamiquement les fragments de fichiers INI et les fusionne dans un dictionnaire Python StrictConfig plat, interrogeable via la notation pointée (ex: `global.h3_resolutions`)."
+    implementation: "load_config()"
+    test_binding: "test_GLOBAL_ARC_25_config.py"
+
+  - id: "GLOBAL-CFG-2"
+    perimeters:
+      - "GLOBAL"
+    title: "Granular Stage Activation"
+    description: "Contrôle le déroulement global de l'architecture étape par étape, en lisant des interrupteurs booléens explicites dans la configuration INI."
+    implementation: "settings.ini"
+    test_binding: "test_DEVEX_01_cli.py"
+
+  - id: "GLOBAL-DEF-TOI"
+    perimeters:
+      - "GLOBAL"
+    title: "Dynamic Bounding Box"
+    description: "Définit l'empreinte géographique globale (en WGS84 EPSG:4326) agissant comme contrainte absolue pour le téléchargement brut et le découpage spatial initial."
+    implementation: "global.toi"
+    test_binding: "N/A"

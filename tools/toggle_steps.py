@@ -1,5 +1,5 @@
 # tools/toggle_steps.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import re
 import argparse
@@ -99,8 +99,16 @@ def print_audit() -> None:
                         
                     # FIX: Explicit bypass of the StrictConfig .get() restriction
                     fallback_dir = config[fallback_key] if fallback_key in config else "UNKNOWN"
+                    
                     if not v:
-                        route += f" ({fallback_dir})"
+                        fallback_path = Path(fallback_dir)
+                        # Physical verification of the fallback directory and its contents
+                        if fallback_path.exists() and fallback_path.is_dir() and any(fallback_path.iterdir()):
+                            dir_status = "\033[1;92m[✅ OK]\033[0m"
+                        else:
+                            dir_status = "\033[1;91m[❌ MISSING/EMPTY]\033[0m"
+                            
+                        route += f" ({fallback_dir}) {dir_status}"
                         
                     print(f"   -> {k.split('.')[1]}: {route}")
                     
