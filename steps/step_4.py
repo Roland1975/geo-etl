@@ -1,5 +1,5 @@
 # steps/step_4.py
-# VERSION ID: 11
+# VERSION ID: 12
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
@@ -86,14 +86,17 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
     logger.info("🗺️  Starting Step 4: Network-Centric Valhalla Routing & Macro/Micro Separation.")
     
     try:
-        routing_profiles = config["step_4.routing_profiles"]
+        # [GLOBAL-ARC-25] Cross-step parameter promoted to global
+        routing_profiles = config["global.routing_profiles"]
         if not isinstance(routing_profiles, list):
-            raise ValueError("[GLOBAL-ARC-25] step_4.routing_profiles must be a strictly evaluated list of dictionaries.")
+            raise ValueError("[GLOBAL-ARC-25] global.routing_profiles must be a strictly evaluated list of dictionaries.")
             
         api_url = str(config["step_4.valhalla_api_url"])
         smoothing_profiles = config["step_4.isochrone_smoothing_profiles"]
         habitable_roads = config["step_4.habitable_roads_classes"]
-        segmentize_step_m = float(config["step_1.segmentize_step_m"])
+        
+        # [GLOBAL-ARC-25] Cross-step parameter promoted to global
+        segmentize_step_m = float(config["global.segmentize_step_m"])
         valhalla_timeout_sec = int(config["step_4.valhalla_timeout_sec"])
         toi_name = str(config["global.toi_name"])
         

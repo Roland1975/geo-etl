@@ -1,5 +1,5 @@
 # tests/test_REG_VAL_06_adaptive_hull.py
-# VERSION ID: 04
+# VERSION ID: 05
 import pytest
 import shapely
 import shapely.wkb
@@ -44,7 +44,7 @@ def test_REG_VAL_06_profile_parsing() -> None:
         parse_hull_profile(config, "auto", 99)
         
     # [GLOBAL-ARC-25] Missing inner explicitly required parameters must fail fast during dictionary access
-    bad_config = {"isochrone_hull_profiles": {"auto": {5: {"method": "concave"}}}}
+    bad_config = {"step_4.isochrone_hull_profiles": {"auto": {5: {"method": "concave"}}}}
     with pytest.raises(KeyError):
         # get_hull_sql_expression explicitly asks for profile["ratio"] without .get()
         get_hull_sql_expression(bad_config, "auto", 5, "geom_cells_3812")
@@ -107,7 +107,8 @@ def test_REG_VAL_06_ini_configuration_integrity() -> None:
     [GLOBAL-ARC-25 / REG-VAL-06] Verifies that 100% of declared routing_profiles in active INI
     have a matching explicit hull definition with no missing tuples.
     """
-    routing_profiles = CONFIG["step_4.routing_profiles"]
+    # [GLOBAL-ARC-25] Cross-step routing_profiles parameter relocated to global
+    routing_profiles = CONFIG["global.routing_profiles"]
     hull_profiles = CONFIG["step_4.isochrone_hull_profiles"]
 
     for profile in routing_profiles:

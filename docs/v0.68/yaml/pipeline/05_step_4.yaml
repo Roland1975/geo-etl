@@ -1,5 +1,5 @@
 # docs/v0.68/yaml/pipeline/05_step_4.yaml
-# VERSION ID: 08
+# VERSION ID: 09
 document:
   title: "GEO ETL Pipeline - Step 4"
   version: "v0.67"
@@ -27,9 +27,12 @@ steps:
       - key: "step_4.habitable_roads_classes"
         tag: "[REG-VAL-04]"
         description: "Liste des classes du réseau routier autorisées comme points de départ pour le Asymmetric Seeding."
-      - key: "step_4.routing_profiles"
+      - key: "global.routing_profiles"
         tag: "[REG-VAL-05]"
-        description: "Matrice de profils définissant le mode de transport, l'isochrone (en minutes), les modificateurs de vitesse et les résolutions d'origine/cible."
+        description: "Matrice de profils définissant le mode de transport, l'isochrone (en minutes), les modificateurs de vitesse et les résolutions d'origine/cible. Déplacé dans le périmètre global."
+      - key: "global.segmentize_step_m"
+        tag: "[REG-H3-POLY-02]"
+        description: "Pas métrique forçant l'ajout de sommets intermédiaires (densification) sur les segments routiers. Invoqué en mode Densification."
       - key: "step_4.isochrone_smoothing_profiles"
         tag: "[REG-VAL-03]"
         description: "Dictionnaire pilotant dynamiquement la généralisation et le lissage géométrique (denoise/generalize) des isochrones Valhalla."

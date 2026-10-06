@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 import os
 import sys
@@ -275,7 +275,8 @@ def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: 
                 schemas_found = True
                 
     if step_id == "step_4" or step_id == "step_5":
-        profiles = config["step_4.routing_profiles"]
+        # MIGRATION: Lecture depuis le namespace global
+        profiles = config["global.routing_profiles"]
         main_logger.info(f"       -> Routing Profiles: {COLOR_CYAN}{len(profiles)} active{COLOR_RESET}")
         if step_id == "step_4":
             for p in profiles:
@@ -335,7 +336,7 @@ def main() -> None:
             run_step_3(CONFIG, run_dir)
 
         if bool(CONFIG["step_4.enabled"]):
-            log_step_context("step_4", "🌐    --- [ STEP 4: NETWORK-CENTRIC ROUTING & COVERAGE MATRIX ] --- 🌐", CONFIG, run_dir, reads_from="2")
+            log_step_context("step_4", "🌐    --- [ NETWORK-CENTRIC ROUTING & COVERAGE MATRIX ] --- 🌐", CONFIG, run_dir, reads_from="2")
             run_step_4(CONFIG, run_dir)
             
         if bool(CONFIG["step_5.enabled"]):

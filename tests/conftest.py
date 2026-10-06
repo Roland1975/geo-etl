@@ -1,5 +1,5 @@
 # tests/conftest.py
-# VERSION ID: 07
+# VERSION ID: 08
 import os
 # [OPTIMIZATION] Disable PROJ network requests to prevent 20-second CDN timeouts during ST_Transform
 os.environ["PROJ_NETWORK"] = "OFF"
@@ -47,6 +47,16 @@ def get_mock_config() -> StrictConfig:
     conf["global.filter_script_path"] = "core/filters.py"  # Injection de la clé manquante pour la Time Capsule
     conf["global.transit_baseline_dir"] = "data/in/transit_baseline" # [v0.58] Ajout de la clé de découplage
     conf["ui_portal.sample_size"] = 15  
+    
+    # [v0.68] Cross-step parameters promoted to global namespace
+    conf["global.h3_resolutions"] = [8, 9, 10]
+    conf["global.segmentize_step_m"] = 5.0
+    conf["global.routing_profiles"] = [
+        {"mode": "auto", "contour": 5, "origin_res": 8, "target_res": 9},
+        {"mode": "pedestrian", "contour": 5, "origin_res": 11, "target_res": 10},
+        {"mode": "bicycle", "contour": 5, "origin_res": 9, "target_res": 9},
+        {"mode": "transit", "contour": 15, "origin_res": 9, "target_res": 9}
+    ]
     
     # [v0.55b] Explicitly adding the missing required hull profiles for tests bypassing standard INI loading
     conf["step_4.isochrone_hull_profiles"] = {

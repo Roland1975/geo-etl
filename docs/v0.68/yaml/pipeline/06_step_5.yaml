@@ -1,5 +1,5 @@
 # docs/v0.68/yaml/pipeline/06_step_5.yaml
-# VERSION ID: 04
+# VERSION ID: 06
 document:
   title: "GEO ETL Pipeline - Step 5"
   version: "v0.67"
@@ -24,6 +24,9 @@ steps:
       - key: "step_5.in_fallback_dir_step_4"
         tag: "[REG-GEN-SRC-01]"
         description: "Chemin du dossier de secours utilisé si les Isochrones de l'exécution courante ne sont pas utilisés."
+      - key: "global.routing_profiles"
+        tag: "[REG-VAL-05]"
+        description: "Matrice de profils définissant le mode de transport, l'isochrone (en minutes), dictant les itérations de croisement analytique. Déplacée dans le périmètre global."
     data_flow:
       read: "feature_store_resX_toi.parquet (Step 3) and isochrones_mode_Xm_toi.parquet (Step 4) files."
       write: "Analytical metrics_mode_Xm_toi.parquet files (1-1 per routed origin), stored in data/runs/ISO_XXXXXX/step_5/."

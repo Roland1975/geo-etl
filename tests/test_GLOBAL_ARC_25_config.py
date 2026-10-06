@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_25_config.py
-# VERSION ID: 04
+# VERSION ID: 05
 import pytest
 from unittest.mock import patch, MagicMock
 from pathlib import Path
@@ -31,8 +31,8 @@ def test_GLOBAL_ARC_25_strict_config_compliance(mock_audit: MagicMock, mock_glob
     config["ui_portal.sample_size"] = 15
     config["global.max_threads"] = 4
     
-    # [GLOBAL-ARC-25] Explicitly providing the dependency to avoid unhandled KeyError
-    config["step_1.h3_resolutions"] = [8, 9, 10]
+    # [GLOBAL-ARC-25] Cross-step configuration variables are mapped natively to global
+    config["global.h3_resolutions"] = [8, 9, 10]
     config["step_3.target_resolutions"] = [9, 10]
     
     for schema in OVERTURE_SCHEMAS:

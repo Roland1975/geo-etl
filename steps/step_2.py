@@ -1,5 +1,5 @@
 # steps/step_2.py
-# VERSION ID: 07
+# VERSION ID: 08
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -41,7 +41,8 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
             logger.info(f"Exporting filtered {theme}_{feature_type} Master Table to Parquet...")
             conn.execute(f"COPY {table_name} TO '{out_parquet.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD')")
             
-            h3_resolutions = config["step_1.h3_resolutions"]
+            # [GLOBAL-ARC-25] Cross-step parameters promoted to global
+            h3_resolutions = config["global.h3_resolutions"]
             contract = ParquetContractValidator.get_master_schema_contract(h3_resolutions, include_siblings=True)
             ParquetContractValidator.validate_file(conn, out_parquet, contract, require_misc=True, rule_tag="[REG-H3-SCH-01]")
         

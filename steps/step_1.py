@@ -1,5 +1,5 @@
 # steps/step_1.py
-# VERSION ID: 10
+# VERSION ID: 11
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -52,8 +52,10 @@ def run_step_1(config: Dict[str, Any], run_dir: Path) -> None:
     try:
         toi_name = str(config["global.toi_name"])
         toi_bbox = config["global.toi"]
-        h3_resolutions = config["step_1.h3_resolutions"]
-        segmentize_step_m = float(config["step_1.segmentize_step_m"])
+        
+        # [GLOBAL-ARC-25] Cross-step parameters promoted to global
+        h3_resolutions = config["global.h3_resolutions"]
+        segmentize_step_m = float(config["global.segmentize_step_m"])
         
         # [REG-GEN-SRC-01] Encapsulated Data Routing Strategy
         use_current = bool(config["step_1.load_step_0_current_run"])
@@ -82,7 +84,6 @@ def run_step_1(config: Dict[str, Any], run_dir: Path) -> None:
         local_input_path = input_dir / f"{schema}_{toi_name}.parquet"
         
         if not local_input_path.exists():
-            # Essai de récupération de l'ancien format de nommage (avant normalisation Overture 2026-08)
             fallback_input_path = input_dir / f"raw_{schema}_{toi_name}.parquet"
             if fallback_input_path.exists():
                 local_input_path = fallback_input_path

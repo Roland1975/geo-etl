@@ -1,5 +1,5 @@
 # steps/step_5.py
-# VERSION ID: 13
+# VERSION ID: 14
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -63,9 +63,10 @@ def run_step_5(config: Dict[str, Any], run_dir: Path) -> None:
     logger.info("📈 Starting Step 5: Analytical Consolidation & Multimodal Metrics Generation.")
 
     try:
-        routing_profiles = config["step_4.routing_profiles"]
+        # [GLOBAL-ARC-25] Cross-step parameter promoted to global
+        routing_profiles = config["global.routing_profiles"]
         if not isinstance(routing_profiles, list):
-            raise ValueError("[GLOBAL-ARC-25] step_4.routing_profiles must be a valid list.")
+            raise ValueError("[GLOBAL-ARC-25] global.routing_profiles must be a valid list.")
             
         toi_name = str(config["global.toi_name"])
         
