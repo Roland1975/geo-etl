@@ -1,5 +1,5 @@
 # steps/step_99_semantic.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 import yaml
 import logging
@@ -56,16 +56,19 @@ def get_ini_filters(run_dir: Path) -> Dict[str, List[str]]:
                     pass
     return filters
 
-def load_and_prune_semantic_audits(run_dir: Path, filter_mappings: Dict[str, str]) -> Dict[str, Any]:
+def load_and_prune_semantic_audits(run_dir: Path, filter_mappings: Dict[str, str], step_dirs: Dict[str, Path]) -> Dict[str, Any]:
     """
-    [UI-PORTAL-01] Loads the pre-computed YAML audits (Steps 0, 1, 2) and applies MVC Pruning.
+    [UI-PORTAL-01] Loads the pre-computed YAML audits from encapsulated step directories and applies MVC Pruning.
     Completely decouples the QA rendering from DuckDB querying to eliminate memory bloat.
     """
-    audit_dir = run_dir / "audits"
     schemas_data: Dict[str, Any] = {}
     
     for step_id in ["0", "1", "2"]:
-        yaml_path = audit_dir / f"audit_step_{step_id}.yaml"
+        step_key = f"step_{step_id}"
+        if step_key not in step_dirs or not step_dirs[step_key].exists():
+            continue
+            
+        yaml_path = step_dirs[step_key] / f"audit_step_{step_id}.yaml"
         if not yaml_path.exists():
             continue
             
@@ -120,10 +123,10 @@ def run_semantic_matrix_audit(run_name: str, base_dir: Path, step_dirs: Dict[str
     ini_filters = get_ini_filters(run_dir)
     filter_mappings = get_dynamic_filter_mappings()
     
-    schemas_data = load_and_prune_semantic_audits(run_dir, filter_mappings)
+    schemas_data = load_and_prune_semantic_audits(run_dir, filter_mappings, step_dirs)
     
     if not schemas_data: 
-        logger.warning("⚠️️ Warning: No valid Step 0/1/2 YAML audits found for the HTML Matrix.")
+        logger.warning("⚠ Warning: No valid Step 0/1/2 YAML audits found for the HTML Matrix.")
     else:
         for target_step in ['step_0', 'step_1', 'step_2']:
             out_path = html_out_dir / f"semantic_audit_{target_step}_{run_name}.html"

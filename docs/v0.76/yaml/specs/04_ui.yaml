@@ -1,5 +1,5 @@
-# docs/v0.75/yaml/specs/04_ui.yaml
-# VERSION ID: 12
+# docs/v0.76/yaml/specs/04_ui.yaml
+# VERSION ID: 14
 document:
   title: "User Interface & Visualization Rules (UI-X)"
   description: "Règles dictant l'assemblage du portail HTML interactif (QA Hub) et les optimisations de rendu web-mapping (MapLibre)."
@@ -17,6 +17,6 @@ specifications:
     perimeters:
       - "QA 99"
     title: "QA Hub & Spoke Accessibility Benchmarking"
-    description: "Extracteur MVC ciblant un échantillon d'origines (ex: pedestrian 15m) pour valider l'accessibilité réelle. L'extraction garantit une stabilité structurelle absolue en convertissant les types complexes (STRUCT) via CAST(to_json(misc) AS VARCHAR). L'interface Spoke implémente une symbiose UX avancée : grille fluide, Master-Detail séparant POIs et Transit, intégration de Simple-DataTables pour le tri, et pilotage dynamique de la carte via JavaScript (flyTo et popups interactifs sur clic)."
-    implementation: "QAHubExtractor + Jinja2 + Simple-DataTables (step_99_hub.py)"
+    description: "Extracteur MVC ciblant un échantillon d'origines (ex: pedestrian 15m) pour valider l'accessibilité réelle. L'extraction garantit une stabilité structurelle absolue en convertissant les types complexes (STRUCT) via CAST(to_json(misc) AS VARCHAR). L'interface Spoke implémente une symbiose UX avancée : grille fluide, Master-Detail séparant POIs, Transit et Topologie des Bâtiments (incluant la projection 1-N Face-à-Face de l'Étape 6 via des badges UX générés dynamiquement depuis le JSON), intégration de Simple-DataTables pour le tri, et pilotage dynamique de la carte via JavaScript. Le survol et l'inspection de la micro-topologie déclenchent un flyTo avec un zoom ultra-précis (19.5) et injectent les détails d'occlusion et les identifiants de segments tronqués directement dans les popups MapLibre."
+    implementation: "QAHubExtractor + Jinja2 + Simple-DataTables (step_99_hub.py & spoke_map.js.j2)"
     test_binding: "test_UI_PORTAL_02_qa_hub.py"

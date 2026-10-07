@@ -80,7 +80,7 @@ def print_audit() -> None:
     
     config = load_config()
     
-    for step_id in [0, 1, 2, 3, 4, 5, 99]:
+    for step_id in [0, 1, 2, 3, 4, 5, 6, 99]:
         prefix = f"step_{step_id}"
         enabled_key = f"{prefix}.enabled"
         

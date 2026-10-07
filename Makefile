@@ -32,7 +32,7 @@ etl:
 # DEVEX CLI & QA TOOLS
 # ==========================================
 activate:
-	@if [ -z "$(steps)" ]; then echo "❌ Usage : make activate steps=\"0-5\""; exit 1; fi
+	@if [ -z "$(steps)" ]; then echo "❌ Usage : make activate steps=\"0-6\""; exit 1; fi
 	@$(EXEC_SH) "python tools/toggle_steps.py --steps \"$(steps)\""
 
 # ==============================================================================

@@ -1,5 +1,5 @@
 # tests/test_TOOL_AUDIT_02_semantic.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import pytest
 import yaml
@@ -55,8 +55,8 @@ def test_TOOL_AUDIT_02_mvc_pruning_step_2(tmp_path: Path) -> None:
     """
     run_name = "test_run"
     run_dir = tmp_path / "data" / "runs" / run_name
-    audits_dir = run_dir / "audits"
-    audits_dir.mkdir(parents=True, exist_ok=True)
+    step2_dir = run_dir / "step_2"
+    step2_dir.mkdir(parents=True, exist_ok=True)
     
     # 1. Build a mock YAML audit file simulating Step 2 output with clean 'theme_type' key
     mock_step2_data = {
@@ -96,15 +96,16 @@ def test_TOOL_AUDIT_02_mvc_pruning_step_2(tmp_path: Path) -> None:
         }
     }
     
-    yaml_path = audits_dir / "audit_step_2.yaml"
+    yaml_path = step2_dir / "audit_step_2.yaml"
     with open(yaml_path, 'w', encoding='utf-8') as f:
         yaml.dump(mock_step2_data, f)
         
     # Targeting specific primary categories
     filter_mappings = {"places_place": "categories.primary"}
+    step_dirs = {"step_2": step2_dir}
     
     # 2. Execute the MVC pruner
-    results = load_and_prune_semantic_audits(run_dir, filter_mappings)
+    results = load_and_prune_semantic_audits(run_dir, filter_mappings, step_dirs)
     
     assert "step_2_places_place" in results, "Aggregated key was not correctly re-injected."
     

@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 import os
 import sys
@@ -29,6 +29,8 @@ from steps.step_1 import run_step_1
 from steps.step_2 import run_step_2
 from steps.step_3 import run_step_3
 from steps.step_4 import run_step_4
+from steps.step_5 import run_step_5
+from steps.step_6 import run_step_6
 from steps.step_99 import run_step_99
 
 # ANSI Color Codes for Console Highlights
@@ -265,7 +267,7 @@ def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: 
     main_logger.info("   ⚙️ Active Schemas & Parameters:")
     schemas_found = False
     
-    if step_id not in ["step_4", "step_5", "step_99"]:
+    if step_id not in ["step_4", "step_5", "step_6", "step_99"]:
         target_schema_step = schema_source_step if schema_source_step else step_id
         for schema in OVERTURE_SCHEMAS:
             schema_key = f"{target_schema_step}.{schema}"
@@ -286,6 +288,25 @@ def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: 
                 main_logger.info(f"          - Mode: {mode}, Contour: {contour}m, Res: {target_res}")
         schemas_found = True
         
+    elif step_id == "step_6":
+        try:
+            raw_params = config["step_6.road_parameters"]
+            if isinstance(raw_params, str):
+                import json, ast
+                try:
+                    road_params = json.loads(raw_params)
+                except Exception:
+                    road_params = ast.literal_eval(raw_params)
+            else:
+                road_params = raw_params
+                
+            main_logger.info(f"       -> Face-to-Face Road Classes: {COLOR_CYAN}{len(road_params)} active{COLOR_RESET}")
+            for r_class, p in road_params.items():
+                main_logger.info(f"          - Class: {r_class}, Pass 1: {p['dist_1']}m, Pass 2: {p['dist_2']}m, Seg: {p['seg']}m")
+            schemas_found = True
+        except KeyError:
+            pass
+            
     elif step_id == "step_99":
         r_sem = config['step_99.run_semantic_matrix']
         r_spa = config['step_99.run_spatial_analytics']
@@ -296,7 +317,7 @@ def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: 
         main_logger.info(f"       -> Exploration Queries: {COLOR_CYAN}{r_exp}{COLOR_RESET}")
         schemas_found = True
         
-    elif not schemas_found:
+    if not schemas_found:
          main_logger.info(f"       -> {COLOR_RED}No schemas activated{COLOR_RESET}")
 
 
@@ -341,8 +362,11 @@ def main() -> None:
             
         if bool(CONFIG["step_5.enabled"]):
             log_step_context("step_5", "📈    --- [ STEP 5: ANALYTICAL CONSOLIDATION & METRICS ] --- 📈", CONFIG, run_dir)
-            from steps.step_5 import run_step_5
             run_step_5(CONFIG, run_dir)
+            
+        if bool(CONFIG["step_6.enabled"]):
+            log_step_context("step_6", "🏘️    --- [ STEP 6: STREET-TO-BUILDING TOPOLOGY ] --- 🏘️", CONFIG, run_dir, reads_from="2")
+            run_step_6(CONFIG, run_dir)
             
         if bool(CONFIG["step_99.enabled"]):
             log_step_context("step_99", "🔬    --- [ STEP 99: POST-RUN QUALITY Assurance ] --- 🔬", CONFIG, run_dir)

@@ -1,5 +1,5 @@
 # steps/utils_audit.py
-# VERSION ID: 06
+# VERSION ID: 09
 
 import duckdb
 import yaml
@@ -9,7 +9,7 @@ import h3
 import pandas as pd
 import logging
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 
 from core.engine import get_duckdb_connection
 from steps.utils_semantic_queries import (
@@ -231,7 +231,6 @@ def generate_spatial_audit_s3(conn: duckdb.DuckDBPyConnection, parquet_files: Li
             hotspots_query = hotspots_sql_tpl.format(str_path=str_path)
             hotspots_raw = conn.execute(hotspots_query).fetchall()
 
-            # Delegated to _sanitize_for_yaml, but list comprehension kept for clean extraction
             hotspots = [[str(r[0]), int(r[1])] for r in hotspots_raw]
 
             results[filepath.name] = {
@@ -245,7 +244,8 @@ def generate_spatial_audit_s3(conn: duckdb.DuckDBPyConnection, parquet_files: Li
                 "hotspots": hotspots
             }
         except duckdb.Error as e:
-            logger.error(f"Error generating YAML audit for Step 3 Feature Store {filepath.name}: {e}")
+            logger.error(f"[GLOBAL-ARC-27] Error generating YAML audit for Step 3 Feature Store {filepath.name}: {e}")
+            raise e
     return results
 
 def generate_spatial_audit_s4(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
@@ -271,7 +271,8 @@ def generate_spatial_audit_s4(conn: duckdb.DuckDBPyConnection, parquet_files: Li
                     "island_count": int(r[10] or 0)
                 })
         except duckdb.Error as e: 
-            logger.error(f"Error generating YAML audit for Step 4 Matrix {filepath.name}: {e}")
+            logger.error(f"[GLOBAL-ARC-27] Error generating YAML audit for Step 4 Matrix {filepath.name}: {e}")
+            raise e
     return results
 
 def generate_spatial_audit_s5(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
@@ -295,18 +296,42 @@ def generate_spatial_audit_s5(conn: duckdb.DuckDBPyConnection, parquet_files: Li
                     "zero_access": int(r[7] or 0)
                 })
         except duckdb.Error as e: 
-            logger.error(f"Error generating YAML audit for Step 5 Metrics {filepath.name}: {e}")
+            logger.error(f"[GLOBAL-ARC-27] Error generating YAML audit for Step 5 Metrics {filepath.name}: {e}")
+            raise e
             
     results["metrics"] = sorted(results["metrics"], key=lambda x: (x["costing"], x["contour"]))
+    return results
+
+def generate_spatial_audit_s6(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
+    """Generates the spatial metrics for Step 6 Face-to-Face Topology."""
+    results: Dict[str, Any] = {"rays_table": {}, "store_table": {}}
+    for filepath in parquet_files:
+        str_path = filepath.as_posix()
+        try:
+            if "rays" in filepath.name:
+                res = conn.execute(f"SELECT COUNT(*), COUNT(DISTINCT segment_id) FROM read_parquet('{str_path}')").fetchone()
+                if res:
+                    results["rays_table"] = {"total_rays_generated": res[0], "unique_road_segments": res[1]}
+            elif "store" in filepath.name:
+                res = conn.execute(f"SELECT COUNT(*), AVG(len(facing_segments)) FROM read_parquet('{str_path}')").fetchone()
+                if res:
+                    results["store_table"] = {"total_buildings_matched": res[0], "avg_segments_per_building": float(res[1] or 0)}
+        except duckdb.Error as e:
+            logger.error(f"[GLOBAL-ARC-27] Error generating YAML audit for Step 6 {filepath.name}: {e}")
+            raise e
     return results
 
 def generate_txt_audit_step(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection, parquet_files: List[Path], step_id: str) -> Path:
     """
     [TOOL-AUDIT-00] Generates an ultra-light TXT representation of the Semantic Audit for a specific step.
     Dynamically excludes GEOMETRY and BLOB columns to prevent terminal I/O saturation.
+    Now strictly writes into the step_{step_id} directory to perfectly align with the Fallback strategy.
     """
     run_dir = base_dir / "data" / "runs" / run_name
-    output_file = run_dir / f"audit_step_{step_id}.txt"
+    step_dir = run_dir / f"step_{step_id}"
+    step_dir.mkdir(parents=True, exist_ok=True)
+    
+    output_file = step_dir / f"audit_step_{step_id}.txt"
 
     if not parquet_files:
         logger.warning(f"No .parquet files found for Step {step_id} TXT audit.")
@@ -348,7 +373,6 @@ def generate_txt_audit_step(run_name: str, base_dir: Path, conn: duckdb.DuckDBPy
                     
                 f.write(sample_df.to_string(index=False) + "\n\n\n")
             except Exception as e:
-                # [GLOBAL-ARC-27] Strict error bubbling
                 logger.error(f"[GLOBAL-ARC-27] Error reading file {filepath.name} for TXT Audit: {e}")
                 raise e
                 
@@ -357,12 +381,11 @@ def generate_txt_audit_step(run_name: str, base_dir: Path, conn: duckdb.DuckDBPy
 def export_step_audit_yaml(config: Dict[str, Any], run_dir: Path, step_id: str, exported_files: List[Path]) -> Path:
     """
     [TOOL-AUDIT-02/05] Exports a full YAML audit natively generated by the step itself.
-    Decouples heavy DuckDB metrics from Step 99. Employs a strict sanitization layer 
-    to prevent serialization vulnerabilities via yaml.dump.
+    Now strictly writes into the step_{step_id} directory to perfectly align with the Fallback strategy.
     """
-    audit_dir = run_dir / "audits"
-    audit_dir.mkdir(parents=True, exist_ok=True)
-    yaml_path = audit_dir / f"audit_step_{step_id}.yaml"
+    step_dir = run_dir / f"step_{step_id}"
+    step_dir.mkdir(parents=True, exist_ok=True)
+    yaml_path = step_dir / f"audit_step_{step_id}.yaml"
     
     conn = get_duckdb_connection(config, context_id=f"yaml_audit_step_{step_id}")
     try:
@@ -375,10 +398,12 @@ def export_step_audit_yaml(config: Dict[str, Any], run_dir: Path, step_id: str, 
             data = generate_spatial_audit_s4(conn, exported_files)
         elif step_id == "5":
             data = generate_spatial_audit_s5(conn, exported_files)
+        elif step_id == "6":
+            data = generate_spatial_audit_s6(conn, exported_files)
         else:
             data = {}
 
-        # [GLOBAL-ARC-30] Rigid sanitization boundary against un-serializable DuckDB native arrays/types
+        # [GLOBAL-ARC-30] Rigid sanitization boundary
         safe_data = _sanitize_for_yaml(data)
 
         with open(yaml_path, 'w', encoding='utf-8') as f:

@@ -1,5 +1,5 @@
 # steps/step_99_portal.py
-# VERSION ID: 21
+# VERSION ID: 22
 
 import datetime
 import logging
@@ -14,12 +14,12 @@ logger = logging.getLogger(__name__)
 def generate_qa_portal(config: Dict[str, Any], run_name: str, base_dir: Path, step_dirs: Dict[str, Path]) -> None:
     """
     [UI-PORTAL-01] Generates the static Jinja2 portal for the QA step.
-    Scans the local step_99 directory of the run to aggregate dashboards.
-    QGIS workspace detection has been completely purged to reflect v0.66 architecture.
+    Scans the local step_99 directory of the run to aggregate dashboards, 
+    and scans the encapsulated step_* directories for the raw TXT audits.
     """
     run_dir = base_dir / "data" / "runs" / run_name
     step99_dir = run_dir / "step_99"
-    step4_dir = step_dirs['step_4']
+    step4_dir = step_dirs.get('step_4', run_dir / "step_4")
     
     step99_dir.mkdir(parents=True, exist_ok=True)
     
@@ -27,6 +27,7 @@ def generate_qa_portal(config: Dict[str, Any], run_name: str, base_dir: Path, st
     spatial_reports: List[Dict[str, str]] = []
     system_logs: List[Dict[str, str]] = []
     
+    # 1. Scanner les Dashboards HTML générés dans l'Étape 99
     for filepath in step99_dir.iterdir():
         if not filepath.is_file():
             continue
@@ -58,18 +59,28 @@ def generate_qa_portal(config: Dict[str, Any], run_name: str, base_dir: Path, st
                     "description": "Fragmentation metrics, Valhalla routing yields, and Step 5 Multimodal Accessibility stats.",
                     "filename": rel_path
                 })
-        elif fname.endswith(".txt"):
+
+    # 2. Scanner les Audits TXT encapsulés dans leurs répertoires step_X respectifs (incluant le Fallback)
+    for step_key, step_dir in step_dirs.items():
+        if not step_dir.exists():
+            continue
+            
+        for filepath in step_dir.glob("audit_step_*.txt"):
+            fname = filepath.name
+            rel_path = f"../{step_dir.name}/{fname}"
             system_logs.append({
                 "title": f"Raw Text Audit: {fname}",
-                "description": "Quick CLI-friendly text summary generated natively via DuckDB.",
+                "description": f"Quick CLI-friendly text summary generated natively via DuckDB ({step_key}).",
                 "filename": rel_path
             })
             
     semantic_reports.sort(key=lambda x: x["title"])
+    # Tri des logs pour que l'audit 0 apparaisse avant le 1, etc.
+    system_logs.sort(key=lambda x: x["title"])
         
     try:
-        sample_size_per_mode = int(config["ui_portal.sample_size"])
-    except KeyError:
+        sample_size_per_mode = int(config.get("ui_portal.sample_size", 15))
+    except Exception:
         sample_size_per_mode = 15
         
     sample_geojson = _extract_sample_geojson(step4_dir, sample_size_per_mode, config=config)

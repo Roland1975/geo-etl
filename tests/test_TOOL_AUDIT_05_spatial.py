@@ -1,5 +1,5 @@
 # tests/test_TOOL_AUDIT_05_spatial.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import duckdb
 import pytest
@@ -79,26 +79,32 @@ def test_TOOL_AUDIT_05_mvc_controller_resilience(tmp_path: Path) -> None:
     run_name = "test_mvc_run"
     base_dir = tmp_path
     run_dir = base_dir / "data" / "runs" / run_name
-    audits_dir = run_dir / "audits"
-    audits_dir.mkdir(parents=True, exist_ok=True)
     step99_dir = run_dir / "step_99"
     step99_dir.mkdir(parents=True, exist_ok=True)
     
+    step_dirs = {
+        "step_3": run_dir / "step_3",
+        "step_4": run_dir / "step_4",
+        "step_5": run_dir / "step_5"
+    }
+    for d in step_dirs.values():
+        d.mkdir(parents=True, exist_ok=True)
+        
     # 1. Test Empty State (No YAMLs present)
-    data_s3 = load_spatial_audit_yaml(run_dir, "3")
+    data_s3 = load_spatial_audit_yaml(step_dirs, "3")
     assert data_s3 == {}, "Empty state violation: Missing YAML should return an empty dictionary."
     
     # Calling the controller on an empty state
-    run_spatial_analytics_audit(run_name, base_dir, {})
+    run_spatial_analytics_audit(run_name, base_dir, step_dirs)
     out_html = step99_dir / f"spatial_audit_analytics_{run_name}.html"
     assert not out_html.exists(), "HTML should not be generated if all YAML audits are missing."
     
     # 2. Test Populated State
     mock_s3_data = {"test_file.parquet": {"total_fragments": 10}}
-    with open(audits_dir / "audit_step_3.yaml", "w", encoding="utf-8") as f:
+    with open(step_dirs["step_3"] / "audit_step_3.yaml", "w", encoding="utf-8") as f:
         yaml.dump(mock_s3_data, f)
         
-    data_s3_loaded = load_spatial_audit_yaml(run_dir, "3")
+    data_s3_loaded = load_spatial_audit_yaml(step_dirs, "3")
     assert "test_file.parquet" in data_s3_loaded, "YAML data not properly loaded."
     
     # Create a mock template directory to bypass Jinja2 FileSystemLoader error
@@ -106,6 +112,6 @@ def test_TOOL_AUDIT_05_mvc_controller_resilience(tmp_path: Path) -> None:
     tpl_dir.mkdir(parents=True, exist_ok=True)
     (tpl_dir / "spatial_dashboard.html.j2").write_text("Mock Dashboard", encoding="utf-8")
     
-    run_spatial_analytics_audit(run_name, base_dir, {})
+    run_spatial_analytics_audit(run_name, base_dir, step_dirs)
     assert out_html.exists(), "HTML dashboard was not generated despite valid YAML data."
     assert out_html.read_text(encoding="utf-8") == "Mock Dashboard", "HTML content mismatch."

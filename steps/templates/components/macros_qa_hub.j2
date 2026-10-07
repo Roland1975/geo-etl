@@ -1,5 +1,5 @@
 <!-- steps/templates/components/macros_qa_hub.j2 -->
-<!-- VERSION ID: 02 -->
+<!-- VERSION ID: 04 -->
 
 {% macro render_metric_badge(title, count, icon, color) %}
 <span style="display: inline-flex; align-items: center; gap: 8px; background-color: var(--pico-form-element-disabled-background-color); border: 1px solid {{ color }}60; padding: 6px 12px; border-radius: 20px; font-size: 0.85em; white-space: nowrap;">
@@ -15,19 +15,60 @@
         <thead style="background: var(--pico-background-color);">
             <tr>
                 <th style="width: 25%;">Category</th>
-                <th style="width: 50%;">Name</th>
+                <th style="width: 50%;">Name / Ref</th>
                 <th style="width: 25%;">UUID</th>
             </tr>
         </thead>
         <tbody>
             {% for poi in pois %}
-            <tr style="cursor: pointer;" onclick="flyToFeature({{ poi.lon }}, {{ poi.lat }}, '{{ poi.id }}', '{{ poi.name|replace("'", "\\'") }}', '{{ poi.category }}')">
-                <td><kbd style="background-color: var(--pico-primary-background); color: var(--pico-primary-inverse);">{{ poi.category }}</kbd></td>
+            <tr style="cursor: pointer;" onclick="flyToFeature({{ poi.lon }}, {{ poi.lat }}, '{{ poi.id }}', '{{ poi.name|replace("'", "\\'") }}', '{{ poi.category | default("Unknown") }}')">
+                <td><kbd style="background-color: var(--pico-primary-background); color: var(--pico-primary-inverse);">{{ poi.category | default("Unknown") }}</kbd></td>
                 <td><strong>{{ poi.name }}</strong></td>
                 <td style="font-family: monospace; font-size: 0.75em; color: var(--pico-muted-color);">{{ poi.id }}</td>
             </tr>
             {% else %}
             <tr><td colspan="3" style="text-align: center; color: var(--pico-muted-color);"><i>No accessible entities found within this isochrone.</i></td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</figure>
+{% endmacro %}
+
+{% macro render_topology_table(buildings, table_id="topology-table") %}
+<figure style="margin: 0;">
+    <table id="{{ table_id }}" class="striped">
+        <thead style="background: var(--pico-background-color);">
+            <tr>
+                <th style="width: 25%;">Building ID</th>
+                <th style="width: 15%;">Found</th>
+                <th style="width: 60%;">Topology Details (Face-to-Face Roads)</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for b in buildings %}
+            <tr style="cursor: pointer;" onclick="flyToFeature({{ b.lon }}, {{ b.lat }}, '{{ b.id }}', '{{ b.name|replace("'", "\\'") }}', '{{ b.category | default("Unknown") }}')">
+                <td style="font-family: monospace; font-size: 0.75em; color: var(--pico-muted-color);">{{ b.id }}</td>
+                <td>
+                    {% if b.found == 1 %}
+                        <span style="color: #10b981; font-weight: bold;">1 (Yes)</span>
+                    {% else %}
+                        <span style="color: #f87171; font-weight: bold;">0 (No)</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if b.facing_segments and b.facing_segments|length > 0 %}
+                        <div style="display: flex; flex-wrap: wrap; gap: 4px;">
+                        {% for seg in b.facing_segments %}
+                            <kbd style="background-color: var(--pico-primary-background); color: var(--pico-primary-inverse); font-size: 0.8em;">{{ seg.class }} (Pass {{ seg.distance_pass }})</kbd>
+                        {% endfor %}
+                        </div>
+                    {% else %}
+                        <span style="color: var(--pico-muted-color); font-style: italic;">Isolé / Aucune route</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" style="text-align: center; color: var(--pico-muted-color);"><i>No accessible buildings found within this isochrone.</i></td></tr>
             {% endfor %}
         </tbody>
     </table>

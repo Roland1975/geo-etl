@@ -1,5 +1,5 @@
 # meta_prompt.yaml
-# VERSION ID: 06
+# VERSION ID: 07
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
   description: "Directives absolues pour le LLM. Ce fichier écrase le System Prompt par défaut et calibre formellement le développement sur le projet GEO ETL."
@@ -51,3 +51,20 @@ ai_directives:
 
     - id: "FRACTAL_ARCHITECTURE"
       rule: "Aucun fichier généré ne doit idéalement dépasser 150-200 lignes. Isole strictement les langages."
+
+  execution_modes:
+    - id: "MODE_PROTOTYPE"
+      trigger: "Le prompt commence par: /PROTO"
+      rules:
+        - "Désactive temporairement les contraintes de mise à jour du SSOT YAML et des contrats Parquet."
+        - "Ignore la rédaction ou la mise à jour des tests unitaires (pytest)."
+        - "Ignore l'obligation de lier le code aux tags de traçabilité [REG-X] ou [GLOBAL-ARC-X]."
+        - "Objectif absolu : Vélocité. Fournis uniquement la logique algorithmique, la requête SQL brute ou le snippet Python pour tester immédiatement l'idée."
+
+    - id: "MODE_CONSOLIDATION"
+      trigger: "Le prompt commence par: /PROD"
+      rules:
+        - "Active le mode industriel strict. Réapplique l'intégralité des `absolute_rules`."
+        - "Prends le code prototypé et 'bureaucratise-le' : applique le typage strict, la gestion Fail-Fast des exceptions et insère les tags architecturaux."
+        - "Génère obligatoirement le test unitaire associé via le ContractMockBuilder."
+        - "Génère les blocs YAML prêts à être copiés/collés pour mettre à jour specs.yaml, pipeline.yaml ou parquet_contracts.yaml."

@@ -1,5 +1,5 @@
 # core/logic_step_99_hub.py
-# VERSION ID: 08
+# VERSION ID: 14
 
 import duckdb
 import logging
@@ -17,7 +17,8 @@ def _h3_to_polygon_wkt(h3_int: Optional[int]) -> Optional[str]:
     if h3_int is None: return None
     try:
         h_str = hex(h3_int)[2:]
-        boundary = h3.cell_to_boundary(h_str) if hasattr(h3, 'cell_to_boundary') else h3.h3_to_geo_boundary(h_str)
+        # Utilisation de getattr() pour cacher la méthode de l'API v3 à Pylance / Mypy
+        boundary = h3.cell_to_boundary(h_str) if hasattr(h3, 'cell_to_boundary') else getattr(h3, 'h3_to_geo_boundary')(h_str)
         coords = [f"{pt[1]} {pt[0]}" for pt in boundary]
         if coords[0] != coords[-1]: coords.append(coords[0])
         return f"POLYGON(({', '.join(coords)}))"
@@ -44,18 +45,20 @@ class QAHubExtractor:
     def extract_hub_context(self, run_dir: Path, step_dirs: Dict[str, Path], toi_name: str, costing: str = 'pedestrian', contour: int = 15, limit: int = 5) -> Dict[str, Any]:
         """
         Extracts a deterministic sample of routing origins and unifies their data 
-        across Step 3 (Feature Store / POIs), Step 4 (Dual Geometry), and Step 5 (Metrics).
+        across Step 3 (Feature Store / POIs), Step 4 (Dual Geometry), Step 5 (Metrics) and Step 6 (Topology).
         """
         step5_file = step_dirs['step_5'] / f"metrics_{costing}_{contour}m_{toi_name}.parquet"
         step4_file = step_dirs['step_4'] / f"isochrones_{costing}_{contour}m_{toi_name}.parquet"
         step2_places = step_dirs['step_2'] / f"places_place_{toi_name}.parquet"
         step2_transit = step_dirs['step_2'] / f"transit_stop_{toi_name}.parquet"
+        step2_buildings = step_dirs['step_2'] / f"buildings_building_{toi_name}.parquet"
 
         if not step5_file.exists() or not step4_file.exists():
             logger.warning(f"[UI-PORTAL-02] Missing metrics or isochrones for {costing}_{contour}m. QA Hub bypassed.")
             return {"error": "Missing Parquet files", "origins": []}
 
         # 1. Extract the top X origins from Step 5 (Metrics), converting BIGINT to hex string natively
+        # MIGRATION: Added accessible_buildings_ids for Step 6 correlation
         origins_query = f"""
             SELECT
                 origin_h3,
@@ -64,7 +67,8 @@ class QAHubExtractor:
                 accessible_transit_stops_count,
                 accessible_buildings_count,
                 accessible_places_ids,
-                accessible_transit_stops_ids
+                accessible_transit_stops_ids,
+                accessible_buildings_ids
             FROM read_parquet('{step5_file.as_posix()}')
             WHERE costing = '{costing}' AND contour = {contour}
             LIMIT {limit}
@@ -91,6 +95,7 @@ class QAHubExtractor:
             b_cnt = row[4]
             p_ids = row[5] or []
             t_ids = row[6] or []
+            b_ids = row[7] or []
 
             # 2. Extract and reproject TRIPLE Geometries from Step 4 (Valhalla, Hull, Cells)
             geom_query = f"""
@@ -166,10 +171,10 @@ class QAHubExtractor:
                             misc_json_str = pr[1]
                             misc_dict = json.loads(misc_json_str) if misc_json_str else {}
                             
-                            categories = misc_dict.get("categories", {})
-                            cat = categories.get("primary", "Unknown") if isinstance(categories, dict) else misc_dict.get("primary", "Unknown")
-                            names = misc_dict.get("names", {})
-                            name = names.get("primary", "Unnamed") if isinstance(names, dict) else misc_dict.get("name", "Unnamed")
+                            categories = misc_dict.get("categories") or {}
+                            cat = categories.get("primary") or "Unknown" if isinstance(categories, dict) else misc_dict.get("primary") or "Unknown"
+                            names = misc_dict.get("names") or {}
+                            name = names.get("primary") or "Unnamed" if isinstance(names, dict) else misc_dict.get("name") or "Unnamed"
 
                             pois.append({
                                 "id": pr[0],
@@ -201,17 +206,65 @@ class QAHubExtractor:
                             misc_json_str = sr[1]
                             misc_dict = json.loads(misc_json_str) if misc_json_str else {}
                             
+                            stop_cat = misc_dict.get("operator") or "Unknown"
+                            stop_name = misc_dict.get("name") or "Unnamed"
+                            
                             stops.append({
                                 "id": sr[0],
-                                "category": misc_dict.get("operator", "Unknown"),
-                                "name": misc_dict.get("name", "Unnamed"),
+                                "category": stop_cat,
+                                "name": stop_name,
                                 "lon": sr[2],
                                 "lat": sr[3]
                             })
                     except duckdb.Error as e:
                         logger.warning(f"[UI-PORTAL-02] Failed to query Transit Stops semantics natively: {e}")
-            elif t_ids and not step2_transit.exists():
-                logger.warning(f"[UI-PORTAL-02] Transit stop file missing at {step2_transit.as_posix()}.")
+
+            # 5. Extraction for Buildings + Step 6 Face-to-Face Topology
+            buildings = []
+            if b_ids and step2_buildings.exists():
+                ids_str = ", ".join([f"'{uid}'" for uid in b_ids])
+                if ids_str:
+                    step6_store = step_dirs.get('step_6', run_dir / "step_6") / f"face_to_face_store_{toi_name}.parquet"
+                    f2f_join = ""
+                    select_f2f = "0 AS found, '[]'::VARCHAR AS facing_segments_json"
+                    
+                    if step6_store.exists():
+                        f2f_join = f"LEFT JOIN read_parquet('{step6_store.as_posix()}') f2f ON b.id = f2f.building_id"
+                        select_f2f = "CASE WHEN len(f2f.facing_segments) > 0 THEN 1 ELSE 0 END AS found, CAST(to_json(f2f.facing_segments) AS VARCHAR) AS facing_segments_json"
+                        
+                    bld_query = f"""
+                        SELECT
+                            b.id,
+                            CAST(to_json(b.misc) AS VARCHAR) AS misc_json,
+                            ST_X(ST_Centroid(ST_Transform(b.geometry, 'EPSG:3812', 'OGC:CRS84'))) AS lon,
+                            ST_Y(ST_Centroid(ST_Transform(b.geometry, 'EPSG:3812', 'OGC:CRS84'))) AS lat,
+                            {select_f2f}
+                        FROM read_parquet('{step2_buildings.as_posix()}') b
+                        {f2f_join}
+                        WHERE b.id IN ({ids_str})
+                    """
+                    try:
+                        bld_rows = self.conn.execute(bld_query).fetchall()
+                        for br in bld_rows:
+                            misc_json_str = br[1]
+                            misc_dict = json.loads(misc_json_str) if misc_json_str else {}
+                            b_class = misc_dict.get("class") or "building"
+                            
+                            found = br[4]
+                            facing_segments_json_str = br[5]
+                            facing_segments = json.loads(facing_segments_json_str) if facing_segments_json_str else []
+                            
+                            buildings.append({
+                                "id": br[0],
+                                "category": b_class,
+                                "name": f"Bâtiment {str(br[0])[:8]}",
+                                "lon": br[2],
+                                "lat": br[3],
+                                "found": found,
+                                "facing_segments": facing_segments
+                            })
+                    except duckdb.Error as e:
+                        logger.warning(f"[UI-PORTAL-02] Failed to query Buildings semantics natively: {e}")
 
             origins_data.append({
                 "origin_h3": origin_h3,
@@ -223,7 +276,8 @@ class QAHubExtractor:
                 },
                 "geojson": feature_collection,
                 "pois": sorted(pois, key=lambda x: str(x.get("category", ""))),
-                "stops": sorted(stops, key=lambda x: str(x.get("category", "")))
+                "stops": sorted(stops, key=lambda x: str(x.get("category", ""))),
+                "buildings": sorted(buildings, key=lambda x: str(x.get("category", "")))
             })
 
         return {

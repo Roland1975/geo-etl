@@ -1,7 +1,8 @@
 # steps/step_99_hub.py
-# VERSION ID: 04
+# VERSION ID: 05
 import logging
 import duckdb
+import json
 from pathlib import Path
 from typing import Dict, Any
 from jinja2 import Environment, FileSystemLoader

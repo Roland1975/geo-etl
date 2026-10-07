@@ -1,5 +1,5 @@
 <!-- steps/templates/components/spoke_map.js.j2 -->
-<!-- VERSION ID: 03 -->
+<!-- VERSION ID: 05 -->
 <script>
     // Global registry for markers to allow external triggering from tables
     window.mapMarkers = {};
@@ -11,7 +11,7 @@
         
         window.mapInstance.flyTo({
             center: [lon, lat],
-            zoom: 17,
+            zoom: 19.5,
             essential: true,
             duration: 1000
         });
@@ -46,31 +46,33 @@
         
         const dtPois = new simpleDatatables.DataTable("#table-pois", dtOptions);
         const dtTransit = new simpleDatatables.DataTable("#table-transit", dtOptions);
+        const dtBuildings = new simpleDatatables.DataTable("#table-buildings", dtOptions);
 
         // 2. Tab Switching Logic (Master-Detail)
         const btnPois = document.getElementById('btn-tab-pois');
         const btnTransit = document.getElementById('btn-tab-transit');
+        const btnBuildings = document.getElementById('btn-tab-buildings');
+        
         const containerPois = document.getElementById('container-pois');
         const containerTransit = document.getElementById('container-transit');
+        const containerBuildings = document.getElementById('container-buildings');
 
-        btnPois.addEventListener('click', () => {
-            btnPois.classList.add('active');
-            btnTransit.classList.remove('active');
-            containerPois.style.display = 'block';
-            containerTransit.style.display = 'none';
-        });
+        function switchTab(activeBtn, activeContainer) {
+            [btnPois, btnTransit, btnBuildings].forEach(btn => btn.classList.remove('active'));
+            [containerPois, containerTransit, containerBuildings].forEach(c => c.style.display = 'none');
+            activeBtn.classList.add('active');
+            activeContainer.style.display = 'block';
+        }
 
-        btnTransit.addEventListener('click', () => {
-            btnTransit.classList.add('active');
-            btnPois.classList.remove('active');
-            containerTransit.style.display = 'block';
-            containerPois.style.display = 'none';
-        });
+        btnPois.addEventListener('click', () => switchTab(btnPois, containerPois));
+        btnTransit.addEventListener('click', () => switchTab(btnTransit, containerTransit));
+        btnBuildings.addEventListener('click', () => switchTab(btnBuildings, containerBuildings));
 
         // 3. MapLibre Initialization
         const geojsonData = {{ origin.geojson | tojson }};
         const poisData = {{ origin.pois | tojson }};
         const stopsData = {{ origin.stops | tojson }};
+        const buildingsData = {{ origin.buildings | tojson }};
         
         const map = new maplibregl.Map({
             container: 'map',
@@ -157,10 +159,29 @@
             function addMarker(item, colorHex, typeLabel) {
                 if (!item.lon || !item.lat) return;
 
+                let topologyHtml = '';
+                // Check if the entity is a building with topological data
+                if (item.facing_segments !== undefined) {
+                    topologyHtml += `<div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #e5e7eb;">
+                        <strong>Topology (Face-to-Face):</strong><br>`;
+                    if (item.found === 1 && item.facing_segments.length > 0) {
+                        topologyHtml += `<div style="display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px;">`;
+                        item.facing_segments.forEach(seg => {
+                            let shortId = seg.segment_id ? seg.segment_id.substring(0, 8) : 'unknown';
+                            topologyHtml += `<kbd style="background-color: var(--pico-primary-background); color: var(--pico-primary-inverse); font-size: 0.85em; padding: 2px 6px; border-radius: 4px;">${seg.class} (Pass ${seg.distance_pass}) - ID: ${shortId}</kbd>`;
+                        });
+                        topologyHtml += `</div>`;
+                    } else {
+                        topologyHtml += `<div style="margin-top: 6px;"><span style="color: #6b7280; font-style: italic; font-size: 0.9em;">Isolé / Aucune route</span></div>`;
+                    }
+                    topologyHtml += `</div>`;
+                }
+
                 const popupContent = `
                     <h3>${item.name}</h3>
                     <p><strong>Category:</strong> <kbd style="background: #e5e7eb; color: #000; padding: 2px 6px; border-radius: 4px; font-size: 0.9em;">${item.category}</kbd></p>
                     <p style="margin-top: 6px;"><strong>Type:</strong> ${typeLabel}</p>
+                    ${topologyHtml}
                     <p style="font-family: monospace; font-size: 0.8em; color: #6b7280; margin-top: 10px;">ID: ${item.id}</p>
                 `;
                 
@@ -177,6 +198,7 @@
 
             poisData.forEach(poi => addMarker(poi, "#3b82f6", "Point of Interest"));
             stopsData.forEach(stop => addMarker(stop, "#10b981", "Transit Stop"));
+            buildingsData.forEach(bld => addMarker(bld, "#8b5cf6", "Building (Step 6)"));
 
             // Auto-fit bounding box to geometries natively using turf.js
             try {

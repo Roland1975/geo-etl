@@ -1,5 +1,5 @@
-# docs/v0.75/yaml/specs/03_reg.yaml
-# VERSION ID: 18
+# docs/v0.76/yaml/specs/03_reg.yaml
+# VERSION ID: 20
 document:
   title: "Business & Geoprocessing Rules (REG-X)"
   description: >
@@ -255,3 +255,17 @@ specifications:
       sur toutes les entités multimodales accessibles.
     implementation: "INNER JOIN ON h3_cell_resX"
     test_binding: "test_REG_METRICS_01_consolidation.py"
+
+  - id: "REG-GEO-02"
+    perimeters:
+      - "STEP 6"
+    title: "Face-to-Face Topology & 1-N Occlusion"
+    description: >
+      Détermine les relations de voisinage entre le réseau routier et les bâtiments 
+      via la génération de points de buffers métriques (Ray-Casting). 
+      L'occlusion (masquage d'un bâtiment par un autre) est résolue par segment routier via 
+      un Early Stopping (MIN(pass_level) OVER(PARTITION BY building_id, segment_id)). 
+      Garantit la détection des bâtiments d'angle (Corner Buildings) faisant face à plusieurs 
+      routes simultanément, en stockant la relation 1-N dans la structure facing_segments.
+    implementation: "Step6TopologyProcessor.process_face_to_face()"
+    test_binding: "test_REG_GEO_02_face_to_face.py"

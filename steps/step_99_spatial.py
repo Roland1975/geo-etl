@@ -1,5 +1,5 @@
 # steps/step_99_spatial.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 import logging
 import yaml
@@ -10,12 +10,16 @@ from config.ui_labels import UI_SPATIAL as UI
 
 logger = logging.getLogger(__name__)
 
-def load_spatial_audit_yaml(run_dir: Path, step_id: str) -> Dict[str, Any]:
+def load_spatial_audit_yaml(step_dirs: Dict[str, Path], step_id: str) -> Dict[str, Any]:
     """
-    [UI-PORTAL-01] Loads the pre-computed YAML audits (Steps 3, 4, 5).
+    [UI-PORTAL-01] Loads the pre-computed YAML audits from encapsulated step directories.
     Completely decouples the QA rendering from DuckDB querying to eliminate memory bloat.
     """
-    yaml_path = run_dir / "audits" / f"audit_step_{step_id}.yaml"
+    step_key = f"step_{step_id}"
+    if step_key not in step_dirs or not step_dirs[step_key].exists():
+        return {}
+        
+    yaml_path = step_dirs[step_key] / f"audit_step_{step_id}.yaml"
     if not yaml_path.exists():
         return {}
         
@@ -55,9 +59,9 @@ def run_spatial_analytics_audit(run_name: str, base_dir: Path, step_dirs: Dict[s
     audit_dir = run_dir / "step_99"
     audit_dir.mkdir(parents=True, exist_ok=True)
     
-    step3_data = load_spatial_audit_yaml(run_dir, "3")
-    step4_data = load_spatial_audit_yaml(run_dir, "4")
-    step5_data = load_spatial_audit_yaml(run_dir, "5")
+    step3_data = load_spatial_audit_yaml(step_dirs, "3")
+    step4_data = load_spatial_audit_yaml(step_dirs, "4")
+    step5_data = load_spatial_audit_yaml(step_dirs, "5")
     
     if not step3_data and not step4_data and not step5_data:
         logger.warning("⚠ Warning: No valid Step 3/4/5 YAML audits found for the Spatial HTML Dashboard.")

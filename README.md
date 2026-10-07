@@ -1,4 +1,5 @@
 # README.md
+# VERSION ID: 01
 
 # Geospatial ETL & QGIS Unified Environment
 
@@ -213,4 +214,24 @@ Pour éviter les erreurs de type `permission denied`, vous devez autoriser manue
 ## H3 Viewer
 [https://cellandshape.com/h3-viewer](https://cellandshape.com/h3-viewer#g=1.N4IgbiBcCMA0IGMCmAbFVQGcCemAuSAtlCABYDMI8KSYqU0ADPJqkggQCZQDaAugF94YAJZIA7hkRIAdgQBOvACwA6cgDYArACYNATnLkA7ND0AOE7E2MVZ6NCUm9O9drNKlfeAC8A9r+IYVW0lRiM9Z3VwpXUIgQEgA)
 
-*(Note: If you experience Docker CLI hints on Windows, you can disable them by running `$env:DOCKER_CLI_HINTS="false"`).*
+---
+
+## AI Collaboration Workflow: /PROTO vs /PROD
+
+To balance rapid prototyping with strict architectural governance, the interaction with the AI assistant is divided into two explicit modes using trigger keywords.
+
+### 1. Prototype Mode (`/PROTO`)
+**Goal:** Pure velocity and algorithmic exploration.
+
+**Behavior:** The AI suspends SSOT YAML constraints, `pytest` generation, and traceability tagging (`[REG-X]`). It returns raw, executable snippets (SQL/Python) for immediate local testing.
+
+*Example Prompt:*
+> "**/PROTO** Écris-moi une requête DuckDB qui utilise `ST_ConcaveHull` sur les cellules H3 du Feature Store, mais en ignorant celles qui touchent l'eau. Garde ça ultra simple."
+
+### 2. Consolidation Mode (`/PROD`)
+**Goal:** Industrialization and strict governance.
+
+**Behavior:** Once the prototype is validated locally, this command orders the AI to formalize the code. It injects `[GLOBAL-ARC-X]` tags, implements Fail-Fast error handling, generates `ContractMockBuilder` unit tests, and updates all relevant SSOT YAML contracts.
+
+*Example Prompt:*
+> "**/PROD** Intègre cette requête dans `logic_step_4.py`, crée le test unitaire associé pour vérifier le rejet de l'eau, et mets à jour les spécifications YAML."
