@@ -1,5 +1,5 @@
 # core/logic_step_6.py
-# VERSION ID: 09
+# VERSION ID: 10
 import duckdb
 import logging
 import time
@@ -116,7 +116,7 @@ class Step6TopologyProcessor:
 
             self.conn.execute(f"CREATE TEMP TABLE tmp_raw_rays AS {union_sql}")
             
-            # Generate Table A with WGS84 native H3 indexing
+            # Generate Table A with WGS84 native H3 indexing and [GLOBAL-ARC-37] Type Preservation
             sql_table_a = f"""
                 CREATE TABLE {out_table_a} AS
                 SELECT 
@@ -124,7 +124,7 @@ class Step6TopologyProcessor:
                     class, 
                     pass_level,
                     h3_latlng_to_cell_udf(ST_Y(ST_Transform(ray_pt_3812, 'EPSG:3812', 'OGC:CRS84')), ST_X(ST_Transform(ray_pt_3812, 'EPSG:3812', 'OGC:CRS84')), 14) AS ray_h3_res14,
-                    ray_pt_3812
+                    ray_pt_3812::GEOMETRY AS ray_pt_3812
                 FROM tmp_raw_rays
                 WHERE ray_pt_3812 IS NOT NULL
             """

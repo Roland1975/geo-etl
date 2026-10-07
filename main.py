@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import os
 import sys
@@ -302,10 +302,18 @@ def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: 
                 
             main_logger.info(f"       -> Face-to-Face Road Classes: {COLOR_CYAN}{len(road_params)} active{COLOR_RESET}")
             for r_class, p in road_params.items():
-                main_logger.info(f"          - Class: {r_class}, Pass 1: {p['dist_1']}m, Pass 2: {p['dist_2']}m, Seg: {p['seg']}m")
+                try:
+                    distances = p['distances']
+                    active_passes = p['active_passes']
+                    seg = p['seg']
+                    main_logger.info(f"          - Class: {r_class}, Distances: {distances}m, Active Passes: {active_passes}, Seg: {seg}m")
+                except KeyError as e:
+                    main_logger.error(f"[GLOBAL-ARC-25] Missing key in road_parameters for class '{r_class}': {e}")
+                    raise e
             schemas_found = True
-        except KeyError:
-            pass
+        except KeyError as e:
+            main_logger.error(f"[GLOBAL-ARC-25] Missing step_6.road_parameters in configuration: {e}")
+            raise e
             
     elif step_id == "step_99":
         r_sem = config['step_99.run_semantic_matrix']

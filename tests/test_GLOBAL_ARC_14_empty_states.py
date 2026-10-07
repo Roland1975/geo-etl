@@ -1,11 +1,12 @@
 # tests/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 03
+# VERSION ID: 04
 import duckdb
 import pytest
 from core.logic_step_1 import Step1Processor
 from core.logic_step_2 import Step2Processor
 from core.logic_step_3 import Step3Processor
 from core.logic_step_4 import Step4ValhallaProcessor
+from core.logic_step_6 import Step6TopologyProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder, get_mock_config
 
@@ -49,6 +50,24 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     processor4 = Step4ValhallaProcessor(memory_db, api_url="http://mock", config=get_mock_config())
     processor4.process_isochrones("mock_empty", "out_empty_4", {"mode": "auto", "contour": 5, "origin_res": 8, "target_res": 9})
     
+    # Step 6 Test (Topology Face-to-Face)
+    contract_6 = ParquetContractValidator.get_master_schema_contract([8], include_siblings=True)
+    ContractMockBuilder.create_table(memory_db, "mock_empty_road", contract_6, rows=[])
+    ContractMockBuilder.create_table(memory_db, "mock_empty_bld", contract_6, rows=[])
+    
+    processor6 = Step6TopologyProcessor(memory_db)
+    processor6.process_face_to_face(
+        road_expr="mock_empty_road",
+        bld_expr="mock_empty_bld",
+        out_table_a="out_empty_6_a",
+        out_table_b="out_empty_6_b",
+        road_params={"residential": {"distances": [3.0], "active_passes": [1], "seg": 5.0}}
+    )
+
+    # Verify Step 6 Output Schema [GLOBAL-ARC-37]
+    desc_6a = {row[0]: row[1] for row in memory_db.execute("DESCRIBE out_empty_6_a").fetchall()}
+    assert desc_6a["ray_pt_3812"] == "GEOMETRY", f"[GLOBAL-ARC-37] Step 6 Empty State Erosion: Found {desc_6a['ray_pt_3812']} instead of GEOMETRY."
+    
     res1 = memory_db.execute("SELECT COUNT(*) FROM out_empty_1").fetchone()
     count1 = res1[0] if res1 else 0
     res2 = memory_db.execute("SELECT COUNT(*) FROM out_empty_2").fetchone()
@@ -57,8 +76,14 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     count3 = res3[0] if res3 else 0
     res4 = memory_db.execute("SELECT COUNT(*) FROM out_empty_4").fetchone()
     count4 = res4[0] if res4 else 0
+    res6a = memory_db.execute("SELECT COUNT(*) FROM out_empty_6_a").fetchone()
+    count6a = res6a[0] if res6a else 0
+    res6b = memory_db.execute("SELECT COUNT(*) FROM out_empty_6_b").fetchone()
+    count6b = res6b[0] if res6b else 0
     
     assert count1 == 0, "[GLOBAL-ARC-14] Empty State Violation for Step 1."
     assert count2 == 0, "[GLOBAL-ARC-14] Empty State Violation for Step 2."
     assert count3 == 0, "[GLOBAL-ARC-14] Empty State Violation for Step 3."
     assert count4 == 0, "[GLOBAL-ARC-14] Empty State Violation for Step 4."
+    assert count6a == 0, "[GLOBAL-ARC-14] Empty State Violation for Step 6 Table A."
+    assert count6b == 0, "[GLOBAL-ARC-14] Empty State Violation for Step 6 Table B."
