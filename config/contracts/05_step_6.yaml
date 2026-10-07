@@ -1,5 +1,5 @@
 # config/contracts/05_step_6.yaml
-# VERSION ID: 02
+# VERSION ID: 03
 document:
   title: "GeoParquet Data Contracts - Step 6"
   description: "Contrats stricts pour la topologie Face-à-Face. Divisé en Table A (Rayons) et Table B (Store final). Intègre la résolution des relations 1-N (Corner Buildings) via le tableau de structures facing_segments."
@@ -11,7 +11,7 @@ contracts:
     metadata:
       target_crs: "EPSG:3812"
       geometry: "Strict Point"
-      note: "Rayons générés depuis les buffers routiers."
+      note: "Rayons générés depuis les buffers routiers. Dette technique résolue : ray_pt_3812."
     columns:
       - name: "segment_id"
         type: "VARCHAR"
@@ -21,7 +21,7 @@ contracts:
         type: "INTEGER"
       - name: "ray_h3_res14"
         type: "BIGINT"
-      - name: "ray_centroid_3812"
+      - name: "ray_pt_3812"
         type: "GEOMETRY"
 
   - step: "Step 6: Face-to-Face Store (Table B)"

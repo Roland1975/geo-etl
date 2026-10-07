@@ -1,5 +1,5 @@
 # core/logic_step_2.py
-# VERSION ID: 09
+# VERSION ID: 12
 import duckdb
 import logging
 from typing import List, Optional
@@ -125,8 +125,18 @@ class Step2Processor:
         try:
             desc = self.conn.execute(f"DESCRIBE SELECT * FROM {source_expression}").fetchall()
             h3_cols = [r[0] for r in desc if r[0].startswith('h3_res')]
-            h3_aggs_str = ", ".join([f"FIRST({c}) AS {c}" for c in h3_cols])
+            
+            # [REG-GEO-04] Intégration chirurgicale de l'extracteur exhaustif H3 (Polyfill + Boundary)
+            h3_aggs_list = []
+            for c in h3_cols:
+                if theme == "buildings" and feature_type == "building" and c == "h3_res9":
+                    h3_aggs_list.append(f"FIRST(h3_polygon_to_cells_udf(ST_AsGeoJSON(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84')), 9)) AS {c}")
+                else:
+                    h3_aggs_list.append(f"FIRST({c}) AS {c}")
+
+            h3_aggs_str = ", ".join(h3_aggs_list)
             if h3_aggs_str: h3_aggs_str = ", " + h3_aggs_str
+            
             h3_cols_str = ", ".join(h3_cols)
             if h3_cols_str: h3_cols_str = ", " + h3_cols_str
         except duckdb.BinderException:

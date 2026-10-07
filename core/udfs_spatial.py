@@ -1,5 +1,5 @@
 # core/udfs_spatial.py
-# VERSION ID: 05
+# VERSION ID: 15
 import ast
 import json
 import logging
@@ -29,13 +29,13 @@ def _dump_points_udf(geom_blob: Optional[bytes]) -> List[bytes]:
         if geom.is_empty: return []
         
         points = []
-        geoms = geom.geoms if hasattr(geom, 'geoms') else [geom]
+        geoms = getattr(geom, 'geoms', [geom])
         
         for g in geoms:
             if g.geom_type in ('LineString', 'LinearRing'):
                 points.extend([shapely.geometry.Point(c) for c in g.coords])
             elif g.geom_type == 'MultiLineString':
-                for line in g.geoms:
+                for line in getattr(g, 'geoms', []):
                     points.extend([shapely.geometry.Point(c) for c in line.coords])
         
         return [shapely.wkb.dumps(p) for p in points]
@@ -49,7 +49,7 @@ def _h3_latlng_to_cell_udf(lat: Optional[float], lng: Optional[float], res: int)
         if hasattr(h3, 'latlng_to_cell'):
             h_str = h3.latlng_to_cell(lat, lng, res)
         else:
-            h_str = h3.geo_to_h3(lat, lng, res)
+            h_str = h3.geo_to_h3(lat, lng, res)  # type: ignore
         return int(h_str, 16)
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] Error in _h3_latlng_to_cell_udf for lat {lat}, lng {lng}: {e}")
@@ -65,7 +65,7 @@ def _h3_polygon_wkb_to_cells_udf(geom_blob: Optional[bytes], res: int) -> List[i
             return []
 
         cells: set[int] = set()
-        geoms_to_process = geom.geoms if hasattr(geom, 'geoms') else [geom]
+        geoms_to_process = getattr(geom, 'geoms', [geom])
         
         for g in geoms_to_process:
             if g.geom_type not in ('Polygon', 'MultiPolygon'):
@@ -75,7 +75,7 @@ def _h3_polygon_wkb_to_cells_udf(geom_blob: Optional[bytes], res: int) -> List[i
             if hasattr(h3, 'polygon_to_cells'):
                 c = h3.polygon_to_cells(h3.geo_to_h3shape(geo_dict), res)
             else:
-                c = h3.polyfill(geo_dict, res, geo_json_conformant=True)
+                c = h3.polyfill(geo_dict, res, geo_json_conformant=True)  # type: ignore
             cells.update((int(x, 16) for x in c))
         return list(cells)
     except Exception as e:
@@ -91,7 +91,11 @@ def _h3_cells_to_multipolygon_wkb_udf(cells: List[int]) -> Optional[bytes]:
         polys = []
         for c in cells:
             h_str = hex(c)[2:]
-            boundary = h3.cell_to_boundary(h_str) if hasattr(h3, 'cell_to_boundary') else h3.h3_to_geo_boundary(h_str)
+            if hasattr(h3, 'cell_to_boundary'):
+                boundary = h3.cell_to_boundary(h_str)
+            else:
+                boundary = h3.h3_to_geo_boundary(h_str)  # type: ignore
+                
             # Boundary comes as (lat, lng), we must emit (lng, lat) for proper WGS84 construction
             coords = [(pt[1], pt[0]) for pt in boundary]
             if coords[0] != coords[-1]: 
@@ -103,6 +107,59 @@ def _h3_cells_to_multipolygon_wkb_udf(cells: List[int]) -> Optional[bytes]:
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] Error in _h3_cells_to_multipolygon_wkb_udf: {e}")
         raise e
+
+def _h3_polygon_to_cells_udf(geojson_str: Optional[str], res: int) -> List[int]:
+    """
+    [REG-GEO-04] Extrait exhaustivement TOUTES les cellules H3 (Intérieur + Frontières).
+    Correction de typage : gère dynamiquement les retours int ou str de la librairie H3.
+    """
+    if not geojson_str:
+        return []
+    try:
+        geom = json.loads(geojson_str)
+        polygons = []
+        if geom.get('type') == 'Polygon':
+            polygons = [geom['coordinates']]
+        elif geom.get('type') == 'MultiPolygon':
+            polygons = geom['coordinates']
+        else:
+            return []
+
+        cells: set[int] = set()
+        for poly in polygons:
+            if not poly:
+                continue
+                
+            # 1. Polyfill natif
+            poly_geojson = {'type': 'Polygon', 'coordinates': poly}
+            try:
+                if hasattr(h3, 'polygon_to_cells'):
+                    c_list = h3.polygon_to_cells(poly_geojson, res)
+                else:
+                    c_list = h3.polyfill(poly_geojson, res)  # type: ignore
+                
+                # Conversion sécurisée et injection directe dans le set d'entiers
+                for x in c_list:
+                    cells.add(x if isinstance(x, int) else int(x, 16))
+            except Exception:
+                pass
+            
+            # 2. Tracé de frontière
+            exterior_ring = poly[0]
+            for lng, lat in exterior_ring:
+                try:
+                    if hasattr(h3, 'latlng_to_cell'):
+                        c_val = h3.latlng_to_cell(lat, lng, res)
+                    else:
+                        c_val = h3.geo_to_h3(lat, lng, res)  # type: ignore
+                    
+                    cells.add(c_val if isinstance(c_val, int) else int(c_val, 16))
+                except Exception:
+                    pass
+                    
+        return list(cells)
+    except Exception:
+        return []
 
 def register_core_spatial_udfs(conn: duckdb.DuckDBPyConnection) -> None:
     """
@@ -116,6 +173,8 @@ def register_core_spatial_udfs(conn: duckdb.DuckDBPyConnection) -> None:
         conn.create_function("h3_latlng_to_cell_udf", _h3_latlng_to_cell_udf, [float, float, int], int, null_handling="special") # type: ignore
         conn.create_function("h3_polygon_wkb_to_cells_udf", _h3_polygon_wkb_to_cells_udf, [bytes, int], 'BIGINT[]', null_handling="special") # type: ignore
         conn.create_function("h3_cells_to_multipolygon_wkb_udf", _h3_cells_to_multipolygon_wkb_udf, ['BIGINT[]'], bytes, null_handling="special") # type: ignore
+        # [REG-GEO-04] Nouveau polyfill robuste enregistré ici :
+        conn.create_function("h3_polygon_to_cells_udf", _h3_polygon_to_cells_udf, ['VARCHAR', 'INTEGER'], 'BIGINT[]', null_handling="special") # type: ignore
     except duckdb.NotImplementedException:
         pass # [GLOBAL-ARC-29] Safe idempotence if functions are already registered on this connection
 

@@ -1,5 +1,5 @@
 # core/logic_step_6.py
-# VERSION ID: 05
+# VERSION ID: 09
 import duckdb
 import logging
 import time
@@ -13,8 +13,9 @@ logger = logging.getLogger(__name__)
 class Step6TopologyProcessor:
     """
     [GLOBAL-ARC-12] Dynamic Feature Processing engine for Street-to-Building Topology.
-    Executes Ray-Casting via metric buffered boundaries and strictly evaluates occlusion 
+    Executes Ray-Casting via metric buffered boundaries (Concentric Waves) and strictly evaluates occlusion 
     using Window Functions for Early Stopping on a 1-N basis (Corner Buildings).
+    Relies on Step 2 SSOT exact H3 definitions for Anti-OOM EQUI-JOIN pre-filtering.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
@@ -55,7 +56,7 @@ class Step6TopologyProcessor:
                 class VARCHAR,
                 pass_level INTEGER,
                 ray_h3_res14 BIGINT,
-                ray_centroid_3812 GEOMETRY
+                ray_pt_3812 GEOMETRY
             )
         """)
         
@@ -68,7 +69,7 @@ class Step6TopologyProcessor:
 
     def process_face_to_face(self, road_expr: str, bld_expr: str, out_table_a: str, out_table_b: str, road_params: Dict[str, Dict[str, Any]]) -> None:
         """
-        Generates Ray-Casting points (Table A) and executes EQUI-JOIN occlusion resolution (Table B).
+        Generates Ray-Casting points (Table A) using Concentric Waves, and executes EQUI-JOIN occlusion resolution (Table B).
         Handles Corner Buildings explicitly via 1-N structural mapping [REG-GEO-02].
         """
         context_id = "step6_topology"
@@ -85,23 +86,27 @@ class Step6TopologyProcessor:
             union_queries = []
             for road_class, params in road_params.items():
                 try:
-                    dist1, dist2, seg = float(params['dist_1']), float(params['dist_2']), float(params['seg'])
+                    distances = params['distances']
+                    active_passes = params['active_passes']
+                    seg = float(params['seg'])
                 except KeyError as e:
                     logger.error(f"[GLOBAL-ARC-25] Missing configuration key in road_parameters for class '{road_class}': {e}")
                     raise e
                 
-                # ST_Boundary gracefully handles both Polygons (from ST_Buffer) and converts them to LineStrings for DumpPoints
-                # We strictly use the custom UDFs (ST_Segmentize_UDF, ST_DumpPoints_UDF) requiring ST_AsWKB to bypass DuckDB native limitations.
-                union_queries.append(f"""
-                    SELECT id AS segment_id, misc['class'] AS class, 1 AS pass_level,
-                    ST_GeomFromWKB(unnest(ST_DumpPoints_UDF(ST_Segmentize_UDF(ST_AsWKB(ST_Boundary(ST_Buffer(geometry, {dist1}))), {seg})))) AS ray_pt_3812
-                    FROM {road_expr} WHERE misc['class'] = '{road_class}'
-                """)
-                union_queries.append(f"""
-                    SELECT id AS segment_id, misc['class'] AS class, 2 AS pass_level,
-                    ST_GeomFromWKB(unnest(ST_DumpPoints_UDF(ST_Segmentize_UDF(ST_AsWKB(ST_Boundary(ST_Buffer(geometry, {dist2}))), {seg})))) AS ray_pt_3812
-                    FROM {road_expr} WHERE misc['class'] = '{road_class}'
-                """)
+                # Itération dynamique sur les vagues configurées
+                for pass_level in active_passes:
+                    try:
+                        dist = float(distances[pass_level - 1])
+                    except IndexError:
+                        error_msg = f"[GLOBAL-ARC-25] active_pass {pass_level} is out of bounds for distances list in class '{road_class}'."
+                        logger.error(error_msg)
+                        raise IndexError(error_msg)
+                        
+                    union_queries.append(f"""
+                        SELECT id AS segment_id, misc['class'] AS class, {pass_level} AS pass_level,
+                        ST_GeomFromWKB(unnest(ST_DumpPoints_UDF(ST_Segmentize_UDF(ST_AsWKB(ST_Boundary(ST_Buffer(geometry, {dist}))), {seg})))) AS ray_pt_3812
+                        FROM {road_expr} WHERE misc['class'] = '{road_class}'
+                    """)
 
             if not union_queries:
                 self._generate_empty_states(out_table_a, out_table_b)
@@ -119,7 +124,7 @@ class Step6TopologyProcessor:
                     class, 
                     pass_level,
                     h3_latlng_to_cell_udf(ST_Y(ST_Transform(ray_pt_3812, 'EPSG:3812', 'OGC:CRS84')), ST_X(ST_Transform(ray_pt_3812, 'EPSG:3812', 'OGC:CRS84')), 14) AS ray_h3_res14,
-                    ray_pt_3812 AS ray_centroid_3812
+                    ray_pt_3812
                 FROM tmp_raw_rays
                 WHERE ray_pt_3812 IS NOT NULL
             """
@@ -127,6 +132,7 @@ class Step6TopologyProcessor:
             t0 = log_perf("1. Ray-Casting Buffer Generation (Table A)", t0, context_id)
 
             # Generate Table B with Anti-OOM EQUI-JOIN pre-filtering and Window Function Early Stopping (1-N mode)
+            # Utilise l'indexation exhaustive générée à l'Étape 2 (sans besoin de K-Ring artificiel)
             sql_table_b = f"""
                 CREATE TABLE {out_table_b} AS
                 WITH bld_macro AS (
@@ -135,7 +141,7 @@ class Step6TopologyProcessor:
                 ),
                 rays_macro AS (
                     SELECT 
-                        segment_id, class, pass_level, ray_h3_res14, ray_centroid_3812,
+                        segment_id, class, pass_level, ray_h3_res14, ray_pt_3812,
                         h3_to_parent_udf(ray_h3_res14, 9) AS macro_h3
                     FROM {out_table_a}
                 ),
@@ -149,7 +155,7 @@ class Step6TopologyProcessor:
                         MIN(r.pass_level) OVER(PARTITION BY b.building_id, r.segment_id) as best_pass
                     FROM bld_macro b
                     JOIN rays_macro r ON b.macro_h3 = r.macro_h3
-                    WHERE ST_Contains(b.bld_geom, r.ray_centroid_3812)
+                    WHERE ST_Contains(b.bld_geom, r.ray_pt_3812)
                 ),
                 filtered_matches AS (
                     SELECT DISTINCT
