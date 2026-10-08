@@ -1,8 +1,8 @@
 # config/contracts/01_step_1_2.yaml
-# VERSION ID: 10
+# VERSION ID: 11
 document:
   title: "GeoParquet Data Contracts - Steps 1 & 2"
-  description: "Contrats stricts pour l'indexation H3 et le filtrage. L'usage des chaînes de caractères historiques (h3_resX_str, qgis_misc_str) est formellement proscrit au profit exclusif du typage natif BIGINT[]. Le code métier (core, steps) et le validateur [GLOBAL-ARC-36] s'y réfèrent de manière absolue pour verrouiller l'architecture Zero Trust."
+  description: "Contrats stricts pour l'indexation H3 et le filtrage. L'usage des chaînes de caractères historiques (h3_resX_str, qgis_misc_str) est formellement proscrit au profit exclusif du typage natif BIGINT[]. Le code métier (core, steps) et le validateur [GLOBAL-ARC-36] s'y réfèrent de manière absolue pour verrouiller l'architecture Zero Trust. Application stricte du CRS [GLOBAL-ARC-37]."
 
 contracts:
   - step: "Step 1: H3 Indexation"
@@ -15,7 +15,7 @@ contracts:
       - name: "id"
         type: "VARCHAR"
       - name: "geometry"
-        type: "GEOMETRY"
+        type: "GEOMETRY('EPSG:3812')"
       - name: "theme"
         type: "VARCHAR"
       - name: "type"

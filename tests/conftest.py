@@ -1,5 +1,5 @@
 # tests/conftest.py
-# VERSION ID: 08
+# VERSION ID: 10
 import os
 # [OPTIMIZATION] Disable PROJ network requests to prevent 20-second CDN timeouts during ST_Transform
 os.environ["PROJ_NETWORK"] = "OFF"
@@ -43,12 +43,19 @@ def get_mock_config() -> StrictConfig:
     conf["engine.mode"] = "memory"
     conf["engine.temp_dir"] = "data/temp_spill"
     conf["engine.max_memory"] = "4GB"
+    
+    # [GLOBAL-DEF-TOI] Mocks for bounding box registry & Base directories
+    conf["global.overture_base_dir"] = "data/in/overture"
+    conf["global.active_toi"] = "test_toi"
+    conf["global.toi_test_toi"] = [4.34, 50.80, 4.37, 50.82]
+    # Injected fields mirroring the dynamic settings.py behavior for test isolation
     conf["global.toi_name"] = "test_toi"
-    conf["global.filter_script_path"] = "core/filters.py"  # Injection de la clé manquante pour la Time Capsule
-    conf["global.transit_baseline_dir"] = "data/in/transit_baseline" # [v0.58] Ajout de la clé de découplage
+    conf["global.toi"] = [4.34, 50.80, 4.37, 50.82]
+    
+    conf["global.filter_script_path"] = "core/filters.py"
+    conf["global.transit_baseline_dir"] = "data/in/transit_baseline"
     conf["ui_portal.sample_size"] = 15  
     
-    # [v0.68] Cross-step parameters promoted to global namespace
     conf["global.h3_resolutions"] = [8, 9, 10]
     conf["global.segmentize_step_m"] = 5.0
     conf["global.routing_profiles"] = [
@@ -58,7 +65,6 @@ def get_mock_config() -> StrictConfig:
         {"mode": "transit", "contour": 15, "origin_res": 9, "target_res": 9}
     ]
     
-    # [v0.55b] Explicitly adding the missing required hull profiles for tests bypassing standard INI loading
     conf["step_4.isochrone_hull_profiles"] = {
         "auto": {5: {"method": "convex"}, 10: {"method": "convex"}, 15: {"method": "convex"}},
         "pedestrian": {5: {"method": "convex"}, 10: {"method": "convex"}, 15: {"method": "convex"}},
@@ -66,7 +72,6 @@ def get_mock_config() -> StrictConfig:
         "transit": {15: {"method": "convex"}, 30: {"method": "convex"}, 45: {"method": "convex"}}
     }
     
-    # [v0.59] Topological Island Detection Thresholds required by StrictConfig
     conf["step_4.island_area_ratio_thresholds"] = {
         "auto": 0.005, 
         "bicycle": 0.002, 
@@ -74,7 +79,6 @@ def get_mock_config() -> StrictConfig:
         "transit": 0.0005
     }
     
-    # [v0.61] Explicitly adding QA Orchestration flags
     conf["step_99.enabled"] = True
     conf["step_99.run_semantic_matrix"] = True
     conf["step_99.run_spatial_analytics"] = True

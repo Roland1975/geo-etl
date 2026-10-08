@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 04
+# VERSION ID: 05
 import duckdb
 import pytest
 from core.logic_step_1 import Step1Processor
@@ -26,7 +26,7 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     
     # Verify Step 1 Output Schema exactly preserved GEOMETRY and H3 Arrays
     desc_1 = {row[0]: row[1] for row in memory_db.execute("DESCRIBE out_empty_1").fetchall()}
-    assert desc_1["geometry"] == "GEOMETRY", f"[GLOBAL-ARC-37] Step 1 Empty State Erosion: Found {desc_1['geometry']} instead of GEOMETRY."
+    assert desc_1["geometry"] == "GEOMETRY('EPSG:3812')", f"[GLOBAL-ARC-37] Step 1 Empty State Erosion: Found {desc_1['geometry']} instead of GEOMETRY('EPSG:3812')."
     assert desc_1["h3_res8"] == "BIGINT[]", f"[GLOBAL-ARC-37] Step 1 Empty State Erosion: Found {desc_1['h3_res8']} instead of BIGINT[]."
     
     # Step 2 Test (Semantic Filtering)
@@ -35,7 +35,7 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     
     # Verify Step 2 Output Schema
     desc_2 = {row[0]: row[1] for row in memory_db.execute("DESCRIBE out_empty_2").fetchall()}
-    assert desc_2["geometry"] == "GEOMETRY", f"[GLOBAL-ARC-37] Step 2 Empty State Erosion: Found {desc_2['geometry']} instead of GEOMETRY."
+    assert desc_2["geometry"] == "GEOMETRY('EPSG:3812')", f"[GLOBAL-ARC-37] Step 2 Empty State Erosion: Found {desc_2['geometry']} instead of GEOMETRY('EPSG:3812')."
     assert desc_2["siblings_ids"] == "VARCHAR[]", f"[GLOBAL-ARC-37] Step 2 Empty State Erosion: Found {desc_2['siblings_ids']} instead of VARCHAR[]."
     
     # Create valid mock for downstream

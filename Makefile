@@ -1,5 +1,5 @@
 # Makefile
-# VERSION ID: 14
+# VERSION ID: 15
 
 # Détection de l'environnement (Hôte vs DevContainer)
 DOCKER_ENV := $(wildcard /.dockerenv)
@@ -38,17 +38,6 @@ activate:
 # ==============================================================================
 # [TOOL] QA Viewer: Instant Visual Debugging (H3 / GeoJSON)
 # ==============================================================================
-# Usage examples:
-#
-# 1. Visualize an H3 cell via its native Hexadecimal ID:
-#    make view h3="88184a56a3fffff"
-#
-# 2. Visualize an H3 cell via its BIGINT integer (DuckDB export):
-#    make view h3="613046197090779135"
-#
-# 3. Visualize a GeoJSON geometry (use external single quotes):
-#    make view geojson='{"type":"Point","coordinates":[4.35, 50.81]}'
-# ==============================================================================
 view:
 	@if [ -n "$(h3)" ]; then \
 		$(EXEC_SH) "python tools/qa_viewer.py --h3 \"$(h3)\""; \
@@ -59,8 +48,19 @@ view:
 	fi
 
 # ==========================================
-# TRANSIT BASELINE (Phase 1 - Decoupling)
+# INFRASTRUCTURE PREPARATION (Decoupling)
 # ==========================================
+fetch-overture:
+	@echo "=================================================="
+	@echo "🌍 FETCHING OVERTURE MAPS DATA..."
+	@echo "=================================================="
+	@if [ -n "$(toi)" ]; then \
+		$(EXEC_SH) "python tools/fetch_overture.py --toi \"$(toi)\""; \
+	else \
+		$(EXEC_SH) "python tools/fetch_overture.py"; \
+	fi
+	@echo "✅ Overture data fetched successfully."
+
 prep-transit:
 	@echo "=================================================="
 	@echo "🚌 BUILDING TRANSIT BASELINE..."

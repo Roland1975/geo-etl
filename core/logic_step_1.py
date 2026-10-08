@@ -1,5 +1,5 @@
 # core/logic_step_1.py
-# VERSION ID: 10
+# VERSION ID: 14
 import duckdb
 import logging
 import time
@@ -67,11 +67,12 @@ class Step1Processor:
             h3_cols_empty = [f"[]::BIGINT[] AS h3_res{res_val}" for res_val in self.h3_resolutions]
             h3_sql = ", ".join(h3_cols_empty)
             
+            # [GLOBAL-ARC-37] Strict CRS preservation for GEOMETRY
             self.conn.execute(f"""
                 CREATE TABLE {output_table_name} AS 
                 SELECT 
                     id::VARCHAR AS id,
-                    NULL::GEOMETRY AS geometry,
+                    NULL::GEOMETRY('EPSG:3812') AS geometry,
                     theme::VARCHAR AS theme,
                     type::VARCHAR AS type,
                     version::INTEGER AS version,
@@ -125,9 +126,10 @@ class Step1Processor:
 
         h3_cols_sql = self._generate_h3_columns(mapping["strategy"])
         
+        # [GLOBAL-ARC-37] Strict CRS preservation for GEOMETRY
         self.conn.execute(f"""
             CREATE TABLE {output_table_name} AS 
-            SELECT id, geometry::GEOMETRY AS geometry, theme, type, version, misc, {h3_cols_sql}
+            SELECT id, geometry::GEOMETRY('EPSG:3812') AS geometry, theme, type, version, misc, {h3_cols_sql}
             FROM tmp_reprojected_{schema_key}
         """)
         log_perf("4. H3 Indexing", t0, schema_key)
@@ -180,9 +182,10 @@ class Step1Processor:
             SELECT id, {", ".join(h3_agg_cols)} FROM tmp_unnested_{schema_key} GROUP BY id
         """)
         
+        # [GLOBAL-ARC-37] Strict CRS preservation for GEOMETRY
         self.conn.execute(f"""
             CREATE TABLE {output_table_name} AS 
-            SELECT s.id, s.geometry::GEOMETRY AS geometry, s.theme, s.type, s.version, s.misc, {", ".join(h3_select_cols)}
+            SELECT s.id, s.geometry::GEOMETRY('EPSG:3812') AS geometry, s.theme, s.type, s.version, s.misc, {", ".join(h3_select_cols)}
             FROM tmp_base_lines_{schema_key} s 
             LEFT JOIN tmp_h3_{schema_key} h ON s.id = h.id
         """)

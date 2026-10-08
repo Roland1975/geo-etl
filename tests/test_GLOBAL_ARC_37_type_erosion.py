@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_37_type_erosion.py
-# VERSION ID: 04
+# VERSION ID: 05
 import duckdb
 from core.logic_step_1 import Step1Processor
 from core.parquet_contracts import ParquetContractValidator
@@ -9,6 +9,7 @@ def test_GLOBAL_ARC_37_anti_type_erosion(memory_db: duckdb.DuckDBPyConnection) -
     """
     [GLOBAL-ARC-37] DuckDB Type Preservation (Anti-Type-Erosion).
     [GLOBAL-ARC-28] Native SQL Mocking strictly adheres to SSOT.
+    Ensures that the output geometry is strictly typed with the EPSG:3812 CRS.
     """
     contract = ParquetContractValidator._get_step_contract("Step 0")
     rows = [{
@@ -22,5 +23,7 @@ def test_GLOBAL_ARC_37_anti_type_erosion(memory_db: duckdb.DuckDBPyConnection) -
     processor_1.process_feature("mock_step0", "out_step1", "places", "place")
     
     schema = {row[0]: row[1] for row in memory_db.execute("DESCRIBE out_step1").fetchall()}
-    assert schema["geometry"].startswith("GEOMETRY"), "[GLOBAL-ARC-37] Type Erosion: GEOMETRY downgraded to BLOB."
+    
+    # Strict CRS enforcement check
+    assert schema["geometry"] == "GEOMETRY('EPSG:3812')", f"[GLOBAL-ARC-37] Type Erosion: Expected GEOMETRY('EPSG:3812'), got {schema['geometry']}."
     assert schema["misc"].startswith("STRUCT"), "[GLOBAL-ARC-37] Type Erosion: STRUCT bypassed."

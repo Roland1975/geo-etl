@@ -1,5 +1,5 @@
 # config/settings.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import os
 import configparser
@@ -75,6 +75,18 @@ def load_config(ini_dir_name: str = "ini") -> StrictConfig:
                     parsed_val = val_str
             
             config_dict[flat_key] = parsed_val
+
+    # [GLOBAL-DEF-TOI] Dynamic Bounding Box Injection
+    # Centralizes backward compatibility with existing steps requiring global.toi_name
+    if "global.active_toi" in config_dict:
+        active_toi = str(config_dict["global.active_toi"])
+        config_dict["global.toi_name"] = active_toi
+        toi_key = f"global.toi_{active_toi}"
+        
+        if toi_key in config_dict:
+            config_dict["global.toi"] = config_dict[toi_key]
+        else:
+            raise KeyError(f"[GLOBAL-ARC-25] Strict Configuration Enforcement: Active TOI '{active_toi}' lacks a defined bounding box key '{toi_key}'.")
 
     return config_dict
 

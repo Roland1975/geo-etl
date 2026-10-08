@@ -1,5 +1,5 @@
 # tests/utils_mock.py
-# VERSION ID: 02
+# VERSION ID: 03
 import duckdb
 from pathlib import Path
 from typing import Dict, Any, List, Optional
@@ -43,6 +43,8 @@ class ContractMockBuilder:
                     default_val = "[]::VARCHAR[]"
                 elif col_type.startswith('TINYINT['):
                     default_val = "[]::TINYINT[]"
+                elif col_type.startswith('GEOMETRY'):
+                    default_val = "ST_Multi(ST_GeomFromText('POINT(0 0)'))"
                 
                 cols.append(f"{default_val} AS {col_name}")
             
@@ -64,6 +66,8 @@ class ContractMockBuilder:
                         default_val = "[]::VARCHAR[]"
                     elif col_type.startswith('TINYINT['):
                         default_val = "[]::TINYINT[]"
+                    elif col_type.startswith('GEOMETRY'):
+                        default_val = "ST_Multi(ST_GeomFromText('POINT(0 0)'))"
 
                     # Apply user override if provided in the test
                     val = row.get(col_name, default_val)

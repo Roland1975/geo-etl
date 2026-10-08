@@ -1,5 +1,5 @@
 # tests/test_REG_H3_SCH_01_parquet_contracts.py
-# VERSION ID: 05
+# VERSION ID: 07
 import duckdb
 from pathlib import Path
 from core.parquet_contracts import ParquetContractValidator
@@ -8,15 +8,16 @@ from tests.conftest import ContractMockBuilder
 def test_REG_H3_SCH_01_master_schema_compliance(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
     """
     [REG-H3-SCH-01] Validates that the GeoParquet output strictly adheres
-    to the SSOT Step 1 contract (confidence encapsulated in misc).
+    to the SSOT Step 1 contract (confidence encapsulated in misc, exact CRS).
     """
     pq_path = tmp_path / "test_master_schema.parquet"
     memory_db.execute("INSTALL spatial; LOAD spatial;")
     
     contract = ParquetContractValidator.get_master_schema_contract([10], include_siblings=False)
+    # [GLOBAL-ARC-37] Injection explicite de la métadonnée spatiale EPSG:3812 pour le mock
     rows = [{
         "id": "'uuid-1234'", 
-        "geometry": "ST_GeomFromText('POINT(4.3 50.8)')", 
+        "geometry": "ST_GeomFromText('POINT(4.3 50.8)')::GEOMETRY('EPSG:3812')", 
         "theme": "'places'", 
         "type": "'place'", 
         "version": "1", 
@@ -31,7 +32,7 @@ def test_REG_H3_SCH_01_master_schema_compliance(memory_db: duckdb.DuckDBPyConnec
     
     expected_core = {
         'id': 'VARCHAR',
-        'geometry': 'GEOMETRY',
+        'geometry': "GEOMETRY('EPSG:3812')",
         'theme': 'VARCHAR',
         'type': 'VARCHAR',
         'version': 'INTEGER',
@@ -41,6 +42,6 @@ def test_REG_H3_SCH_01_master_schema_compliance(memory_db: duckdb.DuckDBPyConnec
     
     for col_name, expected_type in expected_core.items():
         assert col_name in col_dict, f"[REG-H3-SCH-01] Contract violation: Missing mandatory column '{col_name}'."
-        assert col_dict[col_name].startswith(expected_type), f"[REG-H3-SCH-01] Type violation for '{col_name}': Expected {expected_type}."
+        assert col_dict[col_name] == expected_type or col_dict[col_name].startswith(expected_type), f"[REG-H3-SCH-01] Type violation for '{col_name}': Expected {expected_type}, got {col_dict[col_name]}."
         
     assert 'confidence' not in col_dict, "[REG-H3-SCH-01] Violation: 'confidence' should not be at the root."

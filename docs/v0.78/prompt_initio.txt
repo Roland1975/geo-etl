@@ -14,7 +14,42 @@ Tu agiras en tant qu'Ingénieur Logiciel Expert, Architecte Système et Auditeur
 🎯 OBJECTIF DU MICRO-AUDIT (À METTRE À JOUR)
 ================================================================================
 L'objectif de cette itération est de réaliser un audit de code chirurgical (Code Review) sur le périmètre suivant :
-- Cible : l'étape 6 nouvellement implementée et la symétrie avec les specs yaml et pipleine yaml
+Cible : Découplage de l'ingestion Overture Maps et du Mapping Sémantique (Étape 0).
+Actuellement, l'Étape 0 télécharge les données via subprocess puis applique le contrat de mapping. Je souhaite isoler le téléchargement dans un outil autonome. La version cible pour la documentation est la v0.79.
+
+1. Outil d'Ingestion Autonome (tools/fetch_overture.py)
+
+Créer un script lisant les thèmes activés et la version Overture cible (overture_release) dans l'INI.
+
+Sauvegarder les Parquets bruts dans la nouvelle arborescence sécurisée par version : data/in/overture/<overture_release>/<toi_name>/raw_<schema>_<toi_name>.parquet.
+
+Créer une commande make fetch-overture.
+
+Override : Si lancée sans argument, la commande utilise le TOI actif défini dans l'INI. Si lancée avec make fetch-overture toi=colfontaine_commune, cela surcharge dynamiquement la cible.
+
+2. Refactoring de l'Étape 0 (Semantic Mapping Engine)
+
+Retirer toute la logique de téléchargement (CLI subprocess).
+
+L'Étape 0 devient un pur moteur de mapping sémantique lisant ses sources Overture depuis data/in/overture/<overture_release>/<active_toi>/ (et le Transit depuis data/in/transit_baseline/).
+
+Conserver le filtrage géométrique (BBOX) et la validation du contrat Parquet. (Rappel : la reprojection Lambert 2008 reste dans l'Étape 1).
+
+3. Restructuration de la configuration INI
+
+Créer un bloc ou une nomenclature claire pour stocker plusieurs TOI (ex: toi_uccle_churchill = [...], toi_uccle_commune = [...], toi_colfontaine_commune = [...]).
+
+Ajouter une clé globale de pilotage active_toi = "uccle_churchill".
+
+Adapter les chemins d'I/O globaux pour pointer vers le nouveau sanctuaire Overture incluant la overture_release.
+
+4. Mise à jour de l'Architecture
+
+Mettre à jour docs/v0.79/yaml/pipeline/01_step_0.yaml.
+
+Adapter les tests unitaires affectés (mocking de la nouvelle structure de dossiers).
+
+S'assurer que le portail QA (Étape 99) et les audits continus suivent ce nouveau paradigme de nommage.
 
 ================================================================================
 🛑 RÈGLES ABSOLUES - OVERRIDE SYSTEM PROMPT

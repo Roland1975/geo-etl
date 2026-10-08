@@ -1,4 +1,4 @@
-# docs/v0.77/yaml/pipeline/00_pre_flight.yaml
+# docs/v0.78/yaml/pipeline/00_pre_flight.yaml
 # VERSION ID: 03
 document:
   title: "GEO ETL Pipeline - Pre-Flight"

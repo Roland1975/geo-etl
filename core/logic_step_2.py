@@ -1,5 +1,5 @@
 # core/logic_step_2.py
-# VERSION ID: 12
+# VERSION ID: 13
 import duckdb
 import logging
 from typing import List, Optional
@@ -74,12 +74,13 @@ class Step2Processor:
             h3_cols = [c for c in cols if c.startswith('h3_res')]
             h3_sql = ", ".join([f"{c}::BIGINT[] AS {c}" for c in h3_cols])
 
+            # [GLOBAL-ARC-37] Strict CRS preservation for GEOMETRY
             self.conn.execute(f"""
                 CREATE TABLE {output_table_name} AS 
                 SELECT 
                     id::VARCHAR AS id,
                     []::VARCHAR[] AS siblings_ids,
-                    NULL::GEOMETRY AS geometry,
+                    NULL::GEOMETRY('EPSG:3812') AS geometry,
                     theme::VARCHAR AS theme,
                     type::VARCHAR AS type,
                     version::INTEGER AS version,
@@ -151,6 +152,7 @@ class Step2Processor:
         else:
             group_by_clause = "id, theme, type, CAST(to_json(misc) AS VARCHAR)"
 
+        # [GLOBAL-ARC-37] Strict CRS preservation for GEOMETRY
         sql_query = f"""
         WITH pre_filtered AS (
             SELECT * FROM {source_expression} WHERE {full_where}
@@ -171,7 +173,7 @@ class Step2Processor:
             SELECT 
                 all_ids[1] AS id,
                 COALESCE(all_ids[2:], []::VARCHAR[]) AS siblings_ids,
-                geometry::GEOMETRY AS geometry,
+                geometry::GEOMETRY('EPSG:3812') AS geometry,
                 theme,
                 type,
                 version,
