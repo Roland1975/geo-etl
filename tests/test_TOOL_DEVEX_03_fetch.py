@@ -1,5 +1,5 @@
 # tests/test_TOOL_DEVEX_03_fetch.py
-# VERSION ID: 04
+# VERSION ID: 07
 
 import pytest
 from unittest.mock import patch, MagicMock
@@ -19,31 +19,32 @@ def test_TOOL_DEVEX_03_fetch_overture_override(mock_load_config: MagicMock, mock
     config["global.toi_uccle_churchill"] = [4.34, 50.80, 4.37, 50.81]
     config["global.toi_colfontaine_commune"] = [3.81, 50.38, 3.88, 50.42]
     
-    # Bascule sur la nouvelle nomenclature DAG
+    # Bascule sur la nouvelle nomenclature DAG et le dataset source
     config["alias_mapping.overture_release"] = "2026-08-19.0"
     config["alias_mapping.places_place"] = True
+    config["alias_mapping.overture_source_dataset"] = "uccle_churchill"
     
     mock_load_config.return_value = config
     
-    # Test 1: Fetch with default TOI
-    fetch_overture(toi_override=None)
+    # Test 1: Fetch with default dataset (uccle_churchill)
+    fetch_overture(dataset_override=None, fetch_all=False)
     assert mock_subprocess.call_count == 1, "Subprocess was not called with default configuration."
     args1 = mock_subprocess.call_args[0][0]
     assert "4.34,50.8,4.37,50.81" in args1, "Default bounding box coordinates were not injected."
-    assert "uccle_churchill" in args1[9], "Target path lacks default TOI injection."
+    assert "uccle_churchill" in args1[9], "Target path lacks default dataset injection."
     assert "data/in/overture" in args1[9], "Target path lacks base directory injection."
     
     mock_subprocess.reset_mock()
     
-    # Test 2: Fetch with overridden TOI
-    fetch_overture(toi_override="colfontaine_commune")
+    # Test 2: Fetch with overridden dataset (colfontaine_commune)
+    fetch_overture(dataset_override="colfontaine_commune", fetch_all=False)
     assert mock_subprocess.call_count == 1, "Subprocess failed during override execution."
     args2 = mock_subprocess.call_args[0][0]
     assert "3.81,50.38,3.88,50.42" in args2, "Overridden bounding box coordinates were not injected."
-    assert "colfontaine_commune" in args2[9], "Target path lacks overridden TOI injection."
+    assert "colfontaine_commune" in args2[9], "Target path lacks overridden dataset injection."
 
     mock_subprocess.reset_mock()
     
-    # Test 3: Fail-Fast on missing TOI definition [GLOBAL-ARC-25]
+    # Test 3: Fail-Fast on missing BBOX definition [GLOBAL-ARC-25]
     with pytest.raises(SystemExit):
-        fetch_overture(toi_override="unknown_toi")
+        fetch_overture(dataset_override="unknown_toi", fetch_all=False)

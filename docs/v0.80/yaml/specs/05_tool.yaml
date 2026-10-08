@@ -58,3 +58,12 @@ specifications:
     description: "Outil CLI de débogage visuel permettant de convertir à la volée des index spatiaux H3 ou des chaînes GeoJSON brutes en URL encodée pointant directement vers geojson.io."
     implementation: "tools/qa_viewer.py"
     test_binding: "test_DEVEX_01_cli.py"
+    
+- id: "TOOL-DEVEX-03"
+    perimeters:
+      - "DEVEX"
+      - "CONFIG"
+    title: "Overture Maps Data Lake Fetch CLI"
+    description: "Orchestrateur de téléchargement asynchrone (fetch_overture.py). Découple formellement le Data Lake (source définie via --dataset) du Data Mart (zone de traitement active_toi). Supporte un mode 'Lean' restrictif ciblant l'INI par défaut, et un mode 'Data Lake' exhaustif via l'argument --all."
+    implementation: "tools/fetch_overture.py"
+    test_binding: "test_TOOL_DEVEX_03_fetch.py"

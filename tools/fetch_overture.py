@@ -1,5 +1,5 @@
 # tools/fetch_overture.py
-# VERSION ID: 04
+# VERSION ID: 07
 
 import argparse
 import sys
@@ -14,7 +14,7 @@ from config.settings import load_config, OVERTURE_SCHEMAS
 
 logger = logging.getLogger(__name__)
 
-def fetch_overture(toi_override: Optional[str] = None) -> None:
+def fetch_overture(dataset_override: Optional[str] = None, fetch_all: bool = False) -> None:
     """
     [GLOBAL-ARC-12] Autonomously orchestrates the remote ingestion of Overture Maps Data.
     Decoupled from alias_mapping to improve resilience and allow multi-TOI pre-fetching.
@@ -22,16 +22,14 @@ def fetch_overture(toi_override: Optional[str] = None) -> None:
     config = load_config()
     
     try:
-        # 1. Resolve TOI (Apply CLI override if provided)
-        active_toi = toi_override if toi_override else str(config["global.active_toi"])
-        toi_key = f"global.toi_{active_toi}"
+        # Resolve Dataset Name explicitly separating it from the active processing TOI
+        dataset_name = dataset_override if dataset_override else str(config["alias_mapping.overture_source_dataset"])
+        toi_key = f"global.toi_{dataset_name}"
         toi_bbox = config[toi_key]
         
         min_lon, min_lat, max_lon, max_lat = toi_bbox
         bbox_str = f"{min_lon},{min_lat},{max_lon},{max_lat}"
         
-        # 2. Resolve Release Definition & Base Directory [GLOBAL-CFG-1]
-        # Bascule sur l'alias_mapping au lieu de step_0
         release_version = str(config["alias_mapping.overture_release"])
         overture_base_dir = str(config["global.overture_base_dir"])
     except KeyError as e:
@@ -39,29 +37,31 @@ def fetch_overture(toi_override: Optional[str] = None) -> None:
         sys.exit(1)
         
     schemas_to_run = []
-    for s in OVERTURE_SCHEMAS:
-        # Scanne les thématiques actives dans alias_mapping
-        key = f"alias_mapping.{s}"
-        if key in config and bool(config[key]):
-            schemas_to_run.append(s)
+    if fetch_all:
+        logger.info("📦 [DATA LAKE MODE] Forcing download of ALL 17 Overture schemas regardless of INI...")
+        schemas_to_run = OVERTURE_SCHEMAS
+    else:
+        for s in OVERTURE_SCHEMAS:
+            key = f"alias_mapping.{s}"
+            if key in config and bool(config[key]):
+                schemas_to_run.append(s)
             
     if not schemas_to_run:
         logger.warning("No Overture schemas activated in alias_mapping configuration.")
         return
         
-    # 3. Setup Immutable Directories (Enforces Versioning & TOI segregation)
-    out_dir = Path(overture_base_dir) / release_version / active_toi
+    # Setup Immutable Directories (Enforces Versioning & Dataset segregation)
+    out_dir = Path(overture_base_dir) / release_version / dataset_name
     out_dir.mkdir(parents=True, exist_ok=True)
     
-    logger.info(f"🌍 Downloading Overture Maps data (Release: {release_version}) for TOI: {active_toi} ({bbox_str})")
+    logger.info(f"🌍 Downloading Overture Maps data (Release: {release_version}) for Dataset: {dataset_name} ({bbox_str})")
     
-    # 4. Fetch Strategy
     for schema in schemas_to_run:
         if schema.startswith("transit_"):
             continue
             
         theme, feature_type = schema.split('_', 1)
-        raw_file = out_dir / f"raw_{schema}_{active_toi}.parquet"
+        raw_file = out_dir / f"raw_{schema}_{dataset_name}.parquet"
         
         logger.info(f"   -> Fetching '{schema}' into {raw_file}...")
         cmd = [
@@ -84,6 +84,8 @@ def fetch_overture(toi_override: Optional[str] = None) -> None:
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format='\033[96m%(levelname)s:\033[0m %(message)s')
     parser = argparse.ArgumentParser(description="Fetch Overture Maps Data.")
-    parser.add_argument("--toi", type=str, help="Override active TOI name (must be defined in INI).")
+    parser.add_argument("--dataset", type=str, help="Override dataset name (must be defined in INI as global.toi_X).")
+    parser.add_argument("--all", action="store_true", help="Download ALL Overture schemas, ignoring INI configuration.")
     args = parser.parse_args()
-    fetch_overture(args.toi)
+    
+    fetch_overture(args.dataset, args.all)

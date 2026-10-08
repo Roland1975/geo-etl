@@ -48,17 +48,41 @@ view:
 	fi
 
 # ==========================================
-# INFRASTRUCTURE PREPARATION (Decoupling)
+# INFRASTRUCTURE PREPARATION (Data Lake)
 # ==========================================
+# 🌍 COMMAND: make fetch-overture
+#
+# DYNAMIQUE DE TÉLÉCHARGEMENT OVERTURE MAPS
+# ------------------------------------------------------------------------------
+# Le script lit par défaut `overture_source_dataset` défini dans l'INI 
+# et télécharge uniquement les thématiques activées sur `True`.
+#
+# CAS D'USAGE ET EXEMPLES :
+#
+# 1. Mode par défaut (Targeted Data Mart)
+#    make fetch-overture
+#    -> Lit l'INI. Télécharge le dataset par défaut avec les schémas actifs.
+#
+# 2. Surcharge du Dataset (Changer de zone à la volée)
+#    make fetch-overture dataset=hainaut
+#    -> Ignore le dataset de l'INI. Télécharge "hainaut" (schémas actifs INI).
+#
+# 3. Mode Data Lake Exhaustif (Surcharge des schémas)
+#    make fetch-overture all=1
+#    -> Ignore les booléens de l'INI. Télécharge les 17 schémas Overture existants.
+#
+# 4. Mode Combiné (Dataset spécifique + Data Lake)
+#    make fetch-overture dataset=belgium all=1
+#    -> Télécharge l'intégralité des 17 schémas Overture pour toute la Belgique.
+# ------------------------------------------------------------------------------
 fetch-overture:
 	@echo "=================================================="
 	@echo "🌍 FETCHING OVERTURE MAPS DATA..."
 	@echo "=================================================="
-	@if [ -n "$(toi)" ]; then \
-		$(EXEC_SH) "python tools/fetch_overture.py --toi \"$(toi)\""; \
-	else \
-		$(EXEC_SH) "python tools/fetch_overture.py"; \
-	fi
+	@CMD="python tools/fetch_overture.py"; \
+	if [ -n "$(dataset)" ]; then CMD="$$CMD --dataset \"$(dataset)\""; fi; \
+	if [ -n "$(all)" ]; then CMD="$$CMD --all"; fi; \
+	$(EXEC_SH) "$$CMD"
 	@echo "✅ Overture data fetched successfully."
 
 prep-transit:

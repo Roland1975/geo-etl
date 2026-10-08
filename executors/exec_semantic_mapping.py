@@ -1,5 +1,5 @@
 # executors/exec_semantic_mapping.py
-# VERSION ID: 02
+# VERSION ID: 03
 import logging
 import duckdb
 from pathlib import Path
@@ -25,6 +25,7 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
         toi_name = str(config["global.toi_name"])
         release_version = str(config[f"{alias_name}.overture_release"])
         overture_base = str(config["global.overture_base_dir"])
+        source_dataset = str(config[f"{alias_name}.overture_source_dataset"])
     except KeyError as e:
         logger.error(f"[GLOBAL-ARC-25] Missing required key in executor initialization: {e}")
         raise
@@ -32,9 +33,9 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
     out_dir = run_dir / alias_name
     out_dir.mkdir(parents=True, exist_ok=True)
     
-    # Reads from global base, no upstream DAG dependencies required
+    # Reads from global base utilizing the decoupled source dataset name
     base_dir = run_dir.parents[2]
-    overture_in_dir = base_dir / overture_base / release_version / toi_name
+    overture_in_dir = base_dir / overture_base / release_version / source_dataset
     transit_baseline_dir = base_dir / str(config["global.transit_baseline_dir"])
     
     schemas_to_run = []
@@ -60,7 +61,7 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
             theme, feature_type = schema.split('_', 1)
             out_file = out_dir / f"{schema}_{toi_name}.parquet"
             
-            # [DAG-ARCHITECTURE] Agnostic SSOT matching (Step 0 nomenclature purged)
+            # [DAG-ARCHITECTURE] Agnostic SSOT matching
             contract = next((c for c in contracts_list if 
                              c.get("executor", "").startswith("exec_semantic_mapping") 
                              and c.get("theme") == theme and c.get("type") == feature_type), None)
@@ -75,7 +76,7 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
                     continue
                 logger.info(f"   -> Mapping Local Baseline: '{schema}' via SSOT Contract...")
             else:
-                raw_file = overture_in_dir / f"raw_{schema}_{toi_name}.parquet"
+                raw_file = overture_in_dir / f"raw_{schema}_{source_dataset}.parquet"
                 if not raw_file.exists():
                     logger.warning(f"Raw Overture file not found at {raw_file}. Skipping.")
                     continue
