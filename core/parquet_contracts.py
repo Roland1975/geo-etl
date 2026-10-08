@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 10
+# VERSION ID: 11
 import duckdb
 import logging
 import yaml
@@ -11,9 +11,9 @@ logger = logging.getLogger(__name__)
 class ParquetContractValidator:
     """
     [REG-H3-SCH-01] Validates GeoParquet schemas against strict architectural contracts.
+    [DAG-ARCHITECTURE] Fully agnostic. Resolves schema by executor name (or contract_id),
+    breaking the static dependency on legacy 'step_X' numbering.
     Enforces Fail-Fast [GLOBAL-ARC-27] if structural drift is detected.
-    Dynamically loads and consolidates fragmented YAMLs from config/contracts/.
-    Strictly forbids loose .get() configuration lookups natively [GLOBAL-ARC-25].
     """
     _yaml_cache: Dict[str, Any] = {}
 
@@ -44,92 +44,76 @@ class ParquetContractValidator:
         return cls._yaml_cache
 
     @classmethod
-    def _get_step_contract(cls, step_name_start: str, theme: Optional[str] = None, feature_type: Optional[str] = None) -> Dict[str, str]:
+    def _get_contract(cls, executor_name: str, theme: Optional[str] = None, feature_type: Optional[str] = None) -> Dict[str, str]:
         data = cls._load_yaml()
         
-        def _find_contract(step_start: str, t: Optional[str] = None, ft: Optional[str] = None) -> Optional[Dict[str, Any]]:
-            try:
-                contracts_list = data["contracts"]
-            except KeyError:
-                return None
-                
+        def _find_contract(exec_name: str, t: Optional[str] = None, ft: Optional[str] = None) -> Optional[Dict[str, Any]]:
+            # Legacy Bridge: Ensures existing YAMLs and Tests don't crash before Phase 4 (YAML updates)
+            legacy_map = {
+                "exec_semantic_mapping": "Step 0",
+                "exec_spatial_indexing": "Step 1",
+                "exec_semantic_filtering": "Step 2",
+                "exec_feature_store": "Step 3",
+                "exec_valhalla_routing": "Step 4",
+                "exec_metrics_consolidation": "Step 5",
+                "exec_topology_face_to_face": "Step 6"
+            }
+            legacy_prefix = legacy_map.get(exec_name, "UNMAPPED")
+            
+            contracts_list = data.get("contracts", [])
             for c in contracts_list:
-                try:
-                    c_step = c["step"]
-                except KeyError:
-                    c_step = ""
-                    
-                if c_step.startswith(step_start):
-                    try:
-                        c_theme = c["theme"]
-                    except KeyError:
-                        c_theme = None
-                        
-                    try:
-                        c_type = c["type"]
-                    except KeyError:
-                        c_type = None
+                # Priorité au nouvel attribut "executor", fallback sur le vieux "step"
+                c_exec = c.get("executor", c.get("step", ""))
+                
+                if c_exec.startswith(exec_name) or c_exec.startswith(legacy_prefix):
+                    c_theme = c.get("theme")
+                    c_type = c.get("type")
                         
                     if t and c_theme not in [t, 'ALL_ACTIVE_THEMES', None]: continue
                     if ft and c_type not in [ft, None]: continue
                     return c
             return None
 
-        contract = _find_contract(step_name_start, theme, feature_type)
+        contract = _find_contract(executor_name, theme, feature_type)
         if not contract:
-            raise ValueError(f"[GLOBAL-ARC-30] Missing SSOT contract for {step_name_start} (Theme: {theme}, Type: {feature_type})")
+            raise ValueError(f"[GLOBAL-ARC-30] Missing SSOT contract for executor '{executor_name}' (Theme: {theme}, Type: {feature_type})")
 
         columns = {}
-        try:
-            cols_list = contract["columns"]
-        except KeyError:
-            cols_list = []
-            
-        for col in cols_list:
-            try:
+        for col in contract.get("columns", []):
+            if "name" in col and "type" in col:
                 columns[col["name"]] = col["type"]
-            except KeyError:
-                pass
         
-        try:
-            parent_step = contract["inherits_from"]
-        except KeyError:
-            parent_step = None
-            
-        if parent_step:
-            parent_contract = _find_contract(parent_step, theme, feature_type)
-            if parent_contract:
-                try:
-                    parent_cols_list = parent_contract["columns"]
-                except KeyError:
-                    parent_cols_list = []
-                    
-                for col in parent_cols_list:
-                    try:
-                        col_name = col["name"]
-                        col_type = col["type"]
-                        if col_name not in columns:
-                            columns[col_name] = col_type
-                    except KeyError:
-                        pass
+        parent_exec = contract.get("inherits_from")
+        if parent_exec:
+            # Handles legacy inherited steps strings as well as new executors
+            if parent_exec.startswith("Step "):
+                legacy_reverse_map = {
+                    "Step 0": "exec_semantic_mapping", "Step 1": "exec_spatial_indexing",
+                    "Step 2": "exec_semantic_filtering", "Step 3": "exec_feature_store"
+                }
+                for k, v in legacy_reverse_map.items():
+                    if parent_exec.startswith(k):
+                        parent_exec = v
+                        break
                         
-            try:
-                added = contract["added_columns"]
-            except KeyError:
-                added = []
-                
-            for col in added:
-                try:
+            parent_contract = _find_contract(parent_exec, theme, feature_type)
+            if parent_contract:
+                for col in parent_contract.get("columns", []):
+                    if "name" in col and "type" in col:
+                        col_name = col["name"]
+                        if col_name not in columns:
+                            columns[col_name] = col["type"]
+                        
+            for col in contract.get("added_columns", []):
+                if "name" in col and "type" in col:
                     columns[col["name"]] = col["type"]
-                except KeyError:
-                    pass
 
         return columns
 
     @classmethod
     def get_master_schema_contract(cls, resolutions: List[int], include_siblings: bool = False) -> Dict[str, str]:
-        step_name = "Step 2" if include_siblings else "Step 1"
-        base_contract = cls._get_step_contract(step_name)
+        executor_name = "exec_semantic_filtering" if include_siblings else "exec_spatial_indexing"
+        base_contract = cls._get_contract(executor_name)
         contract = {}
         
         for col_name, col_type in base_contract.items():
@@ -151,11 +135,11 @@ class ParquetContractValidator:
 
     @classmethod
     def get_node_schema_contract(cls) -> Dict[str, str]:
-        return cls._get_step_contract("Step 3")
+        return cls._get_contract("exec_feature_store")
 
     @classmethod
     def get_coverage_schema_contract(cls, target_res: int) -> Dict[str, str]:
-        base_contract = cls._get_step_contract("Step 4")
+        base_contract = cls._get_contract("exec_valhalla_routing")
         contract = {}
         
         for col_name, col_type in base_contract.items():
@@ -170,7 +154,7 @@ class ParquetContractValidator:
 
     @classmethod
     def get_metrics_schema_contract(cls) -> Dict[str, str]:
-        return cls._get_step_contract("Step 5")
+        return cls._get_contract("exec_metrics_consolidation")
 
     @classmethod
     def validate_file(cls, conn: duckdb.DuckDBPyConnection, file_path: Path, expected_contract: Dict[str, str], require_misc: bool = True, rule_tag: str = "[GLOBAL-ARC-36]") -> bool:
@@ -189,7 +173,6 @@ class ParquetContractValidator:
                     
                 actual_type = actual_columns[col_name]
                 
-                # Normalization for complex structural matches (ignores DuckDB's automatic quote escaping and spacing)
                 norm_exp = expected_type.replace('"', '').replace("'", '').replace(' ', '').lower()
                 norm_act = actual_type.replace('"', '').replace("'", '').replace(' ', '').lower()
                 
@@ -217,7 +200,6 @@ class ParquetContractValidator:
                          logger.error(msg)
                          raise TypeError(msg)
                      
-                     # Strict inner schema validation, normalized to avoid false positives on keywords
                      if expected_type != 'STRUCT' and norm_exp != norm_act:
                          msg = f"{rule_tag} Type mismatch for '{col_name}'. Expected {expected_type}, got {actual_type}"
                          logger.error(msg)

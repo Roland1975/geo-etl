@@ -1,0 +1,29 @@
+; config/ini/07_step_99.ini
+; VERSION ID: 04
+
+[step_99]
+; --- STEP 99 (Post-Run Quality Assurance) ---
+; [GLOBAL-CFG-2] Automated triggering of the dual-auditing architecture.
+enabled = False
+run_semantic_matrix = True
+run_spatial_analytics = True
+run_exploration_queries = True
+
+; [REG-GEN-SRC-01] Data Routing Strategy for QA Hub & Audits
+load_step_0_current_run = False
+in_fallback_dir_step_0 = data/in/step_0_stable
+
+load_step_1_current_run = False
+in_fallback_dir_step_1 = data/in/step_1_stable
+
+load_step_2_current_run = False
+in_fallback_dir_step_2 = data/in/step_2_stable
+
+load_step_3_current_run = False
+in_fallback_dir_step_3 = data/in/step_3_stable
+
+load_step_4_current_run = False
+in_fallback_dir_step_4 = data/in/step_4_stable
+
+load_step_5_current_run = False
+in_fallback_dir_step_5 = data/in/step_5_stable

@@ -1,0 +1,82 @@
+# docs/v0.79/yaml/pipeline/05_step_4.yaml
+# VERSION ID: 09
+document:
+  title: "GEO ETL Pipeline - Step 4"
+  version: "v0.67"
+  description: "Routage réseau-centré Valhalla et matrice de couverture aplatie (Dual Geometry)."
+
+steps:
+  - id: "step_4"
+    title: "Step 4: Network-Centric Routing & Strict Dual Geometry Matrix"
+    ini_keys:
+      - key: "step_4.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape 4."
+      - key: "step_4.load_step_2_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Contrôle si le moteur consomme les données extraites lors de cette session ou pioche dans le dossier de secours."
+      - key: "step_4.in_fallback_dir"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Chemin du dossier de secours utilisé dynamiquement si load_step_2_current_run est défini sur False."
+      - key: "step_4.valhalla_api_url"
+        tag: "[REG-VAL-02]"
+        description: "Point de terminaison (URI) du moteur de routage Docker Valhalla local."
+      - key: "step_4.valhalla_timeout_sec"
+        tag: "[GLOBAL-ARC-27]"
+        description: "Délai maximum de réponse autorisé par l'API avant de déclencher un Fail-Fast."
+      - key: "step_4.habitable_roads_classes"
+        tag: "[REG-VAL-04]"
+        description: "Liste des classes du réseau routier autorisées comme points de départ pour le Asymmetric Seeding."
+      - key: "global.routing_profiles"
+        tag: "[REG-VAL-05]"
+        description: "Matrice de profils définissant le mode de transport, l'isochrone (en minutes), les modificateurs de vitesse et les résolutions d'origine/cible. Déplacé dans le périmètre global."
+      - key: "global.segmentize_step_m"
+        tag: "[REG-H3-POLY-02]"
+        description: "Pas métrique forçant l'ajout de sommets intermédiaires (densification) sur les segments routiers. Invoqué en mode Densification."
+      - key: "step_4.isochrone_smoothing_profiles"
+        tag: "[REG-VAL-03]"
+        description: "Dictionnaire pilotant dynamiquement la généralisation et le lissage géométrique (denoise/generalize) des isochrones Valhalla."
+      - key: "step_4.isochrone_hull_profiles"
+        tag: "[REG-VAL-06]"
+        description: "Dictionnaire dictant formellement l'enveloppe morphologique cible (méthode, ratio, tolérance) pour chaque doublet mode/contour. Zero permissive default toléré."
+      - key: "step_4.island_area_ratio_thresholds"
+        tag: "[REG-VAL-07]"
+        description: "Dictionnaire des seuils heuristiques (km² / min) par mode pour flagguer les anomalies de déconnexion topologique du réseau (Islands)."
+    data_flow:
+      read: "Transportation or transit network GeoParquets (transportation_segment, transit_route) from Step 2."
+      write: "isochrones_X_Ym_toi.parquet files containing the Flattened Macro/Micro Schema with Dual Geometries, written in data/runs/ISO_XXXXXX/step_4/."
+    tasks:
+      - id: "1"
+        name: "Asymmetric Seeding & Parametric Routing [REG-VAL-04]"
+        details:
+          - "Strictly resolve routing source encapsulated within the step via [REG-GEN-SRC-01]."
+          - "Strictly utilize linear networks (transportation_segment, transit_route) as points of origin for multimodal routing."
+          - "Introspect source tables dynamically to determine the existence of the requested origin_res."
+          - "Fast Tabular Mode: When origin_res natively exists in the source, unnest BIGINT arrays to extract exact mathematical H3 centroids for maximum speed."
+          - "Dynamic Geometric Mode: When origin_res is intentionally omitted upstream, activate Asymmetric Seeding: densify the physical network, extract WGS84 nodes, and compute fine H3 origins on-the-fly."
+      - id: "2"
+        name: "Polyfill & Strict Topological Lineage Execution [GLOBAL-ARC-32]"
+        details:
+          - "Execute Flattened Macro/Micro Polyfill directly utilizing native H3 UDFs to emit vectors of discrete BIGINT cells [REG-H3-OVL-01]."
+          - "Reproject native Valhalla API footprint to EPSG:3812 as geom_valhalla."
+          - "Reconstitute a geometric MultiPolygon (geom_cells_3812) accurately representing the physical footprint of the active H3 cells."
+      - id: "3"
+        name: "Anti-Unnest Hull Generation & Island Detection [GLOBAL-ARC-33]"
+        details:
+          - "Calculate mathematical isochrone Vernis (geom_h3_hull) via UDFs evaluating strictly against geom_cells_3812."
+          - "Compute heuristic is_island flag evaluating the area-to-contour ratio strictly against mode-specific thresholds [REG-VAL-07]."
+          - "Compute Heavy UDF morphology strictly once per origin (CTE hulls) before initiating the final matrix UNNEST() operation."
+      - id: "4"
+        name: "Data Contract (Coverage Schema) [GLOBAL-ARC-36]"
+        details:
+          - "Cardinality: 1-N (One row per dynamic flattened cell)."
+          - "GeoParquet Contract [REG-H3-SCH-03]: Strictly validated against config/contracts/03_step_4.yaml SSOT before export."
+    business_logic: >
+      Cette étape orchestre la modélisation de l'accessibilité multimodale sous la contrainte absolue d'un lignage géométrique 
+      strict [GLOBAL-ARC-32]. Après avoir résolu sa source de réseau via [REG-GEN-SRC-01], le moteur déploie le "Asymmetric Seeding" 
+      [REG-VAL-04] : Fast Tabular Mode (centroïdes BIGINT pré-calculés) pour la vélocité, ou Dynamic Geometric Mode (densification à la volée) 
+      pour une précision chirurgicale sans explosion RAM. 
+      Les isochrones sont expédiés via des UDF vectorisées PyArrow puis convertis en cellules H3 (Polyfill) BIGINT [REG-H3-OVL-01]. 
+      Afin de préserver l'empreinte mathématique native, le pipeline fusionne ces cellules en `geom_cells_3812` sur lequel est calculée 
+      l'enveloppe paramétrique : `geom_h3_hull` [REG-VAL-06]. L'ordre d'évaluation SQL [GLOBAL-ARC-33] garantit que le calcul morphologique 
+      s'exécute AVANT l'aplatissement (UNNEST). Le livrable génère une Dual Geometry tabulaire validée rigoureusement par le bouclier Zero Trust [GLOBAL-ARC-36].

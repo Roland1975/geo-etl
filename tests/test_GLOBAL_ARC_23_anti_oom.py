@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_23_anti_oom.py
-# VERSION ID: 04
+# VERSION ID: 06
 import duckdb
 from core.logic_step_1 import Step1Processor
 from core.parquet_contracts import ParquetContractValidator
@@ -10,7 +10,8 @@ def test_GLOBAL_ARC_23_anti_oom_massive_polygon(memory_db: duckdb.DuckDBPyConnec
     [GLOBAL-ARC-23] Anti-OOM Resource Confinement.
     [GLOBAL-ARC-28] Native SQL Mocking strictly adheres to SSOT.
     """
-    contract = ParquetContractValidator._get_step_contract("Step 0")
+    # [DAG-ARCHITECTURE] Cible le nouvel exécuteur sémantique
+    contract = ParquetContractValidator._get_contract("exec_semantic_mapping")
     rows = [{
         "id": "'1'",
         "geometry": "ST_Multi(ST_GeomFromText('POLYGON((-70 -70, -70 70, 70 70, 70 -70, -70 -70))'))",

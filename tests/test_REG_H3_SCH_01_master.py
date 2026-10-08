@@ -1,5 +1,5 @@
 # tests/test_REG_H3_SCH_01_master.py
-# VERSION ID: 05
+# VERSION ID: 08
 import duckdb
 from pathlib import Path
 from core.logic_step_1 import Step1Processor
@@ -11,7 +11,8 @@ def test_REG_H3_SCH_01_master_schema_conformity(memory_db: duckdb.DuckDBPyConnec
     [REG-H3-SCH-01] Master Schema Enforcement.
     [GLOBAL-ARC-28] Native SQL Mocking strictly adheres to SSOT.
     """
-    contract = ParquetContractValidator._get_step_contract("Step 0")
+    # [DAG-ARCHITECTURE] Cible le nouvel exécuteur sémantique
+    contract = ParquetContractValidator._get_contract("exec_semantic_mapping")
     rows = [{
         "id": "'uuid-1'", 
         "geometry": "ST_GeomFromText('POINT(4.35 50.81)')", 

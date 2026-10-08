@@ -1,11 +1,11 @@
 # config/contracts/03_step_4.yaml
-# VERSION ID: 05
+# VERSION ID: 06
 document:
-  title: "GeoParquet Data Contracts - Step 4"
+  title: "GeoParquet Data Contracts - Coverage Matrix"
   description: "Contrat des Isochrones et Couvertures Spatiales (Valhalla Engine) [REG-H3-SCH-03]. L'aplatissement matriciel (Macro/Micro) exploite les cellules H3 de manière native (BIGINT) pour l'optimisation mathématique des jointures. La Dual Geometry est imposée de manière stricte sous couverture Zero Trust [GLOBAL-ARC-36]. Aucune référence string n'est tolérée."
 
 contracts:
-  - step: "Step 4: Coverage Matrices"
+  - executor: "exec_valhalla_routing"
     theme: "ALL_ACTIVE_THEMES"
     metadata:
       target_crs: "OGC:CRS84"

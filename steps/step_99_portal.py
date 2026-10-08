@@ -1,5 +1,5 @@
 # steps/step_99_portal.py
-# VERSION ID: 22
+# VERSION ID: 23
 
 import datetime
 import logging
@@ -11,24 +11,19 @@ from steps.utils_portal_geojson import _extract_sample_geojson
 
 logger = logging.getLogger(__name__)
 
-def generate_qa_portal(config: Dict[str, Any], run_name: str, base_dir: Path, step_dirs: Dict[str, Path]) -> None:
+def generate_qa_portal(config: Dict[str, Any], run_name: str, base_dir: Path, role_dirs: Dict[str, Path], out_dir: Path) -> None:
     """
     [UI-PORTAL-01] Generates the static Jinja2 portal for the QA step.
-    Scans the local step_99 directory of the run to aggregate dashboards, 
-    and scans the encapsulated step_* directories for the raw TXT audits.
+    Scans the local out_dir for HTML dashboards, and scans the role_dirs deduplicated paths for raw TXT audits.
     """
-    run_dir = base_dir / "data" / "runs" / run_name
-    step99_dir = run_dir / "step_99"
-    step4_dir = step_dirs.get('step_4', run_dir / "step_4")
-    
-    step99_dir.mkdir(parents=True, exist_ok=True)
+    matrix_dir = role_dirs.get('coverage_matrix', out_dir) # fallback for UI geojson extraction
     
     semantic_reports: List[Dict[str, str]] = []
     spatial_reports: List[Dict[str, str]] = []
     system_logs: List[Dict[str, str]] = []
     
-    # 1. Scanner les Dashboards HTML générés dans l'Étape 99
-    for filepath in step99_dir.iterdir():
+    # 1. Scanner les Dashboards HTML générés
+    for filepath in out_dir.iterdir():
         if not filepath.is_file():
             continue
             
@@ -42,9 +37,9 @@ def generate_qa_portal(config: Dict[str, Any], run_name: str, base_dir: Path, st
                 pass
             elif "semantic_audit_" in fname:
                 title = "Semantic Matrix"
-                if "step_0" in fname: title = "Step 0 (WGS84) Semantic Matrix"
-                elif "step_1" in fname: title = "Step 1 (H3) Semantic Matrix"
-                elif "step_2" in fname: title = "Step 2 (Filtered) Semantic Matrix"
+                if "semantic_mapping" in fname: title = "Semantic Mapping (WGS84) Matrix"
+                elif "spatial_indexing" in fname: title = "Spatial Indexing (H3) Matrix"
+                elif "semantic_filtering" in fname: title = "Semantic Filtering Matrix"
                 elif "compare" in fname: title = "Global Comparison Dashboard"
                 elif "exploration" in fname: title = "Data Exploration Results (SQL Snippets)"
                 
@@ -56,26 +51,27 @@ def generate_qa_portal(config: Dict[str, Any], run_name: str, base_dir: Path, st
             elif "spatial_audit_" in fname:
                 spatial_reports.append({
                     "title": "Spatial & Accessibility Dashboard",
-                    "description": "Fragmentation metrics, Valhalla routing yields, and Step 5 Multimodal Accessibility stats.",
+                    "description": "Fragmentation metrics, Valhalla routing yields, and Multimodal Accessibility stats.",
                     "filename": rel_path
                 })
 
-    # 2. Scanner les Audits TXT encapsulés dans leurs répertoires step_X respectifs (incluant le Fallback)
-    for step_key, step_dir in step_dirs.items():
-        if not step_dir.exists():
+    # 2. Scanner les Audits TXT encapsulés dans leurs répertoires d'alias dynamiques
+    seen_dirs = set()
+    for role_key, role_dir in role_dirs.items():
+        if not role_dir.exists() or role_dir in seen_dirs:
             continue
             
-        for filepath in step_dir.glob("audit_step_*.txt"):
+        seen_dirs.add(role_dir)
+        for filepath in role_dir.glob("audit_*.txt"):
             fname = filepath.name
-            rel_path = f"../{step_dir.name}/{fname}"
+            rel_path = f"../{role_dir.name}/{fname}"
             system_logs.append({
                 "title": f"Raw Text Audit: {fname}",
-                "description": f"Quick CLI-friendly text summary generated natively via DuckDB ({step_key}).",
+                "description": f"Quick CLI-friendly text summary generated natively via DuckDB ({role_dir.name}).",
                 "filename": rel_path
             })
             
     semantic_reports.sort(key=lambda x: x["title"])
-    # Tri des logs pour que l'audit 0 apparaisse avant le 1, etc.
     system_logs.sort(key=lambda x: x["title"])
         
     try:
@@ -83,7 +79,7 @@ def generate_qa_portal(config: Dict[str, Any], run_name: str, base_dir: Path, st
     except Exception:
         sample_size_per_mode = 15
         
-    sample_geojson = _extract_sample_geojson(step4_dir, sample_size_per_mode, config=config)
+    sample_geojson = _extract_sample_geojson(matrix_dir, sample_size_per_mode, config=config)
         
     context = {
         "run_id": run_name,
@@ -93,7 +89,7 @@ def generate_qa_portal(config: Dict[str, Any], run_name: str, base_dir: Path, st
         "system_logs": system_logs,
         "sample_geojson": sample_geojson,
         "sample_size": sample_size_per_mode,
-        "hub_available": (step99_dir / "qa_hub_index.html").exists()
+        "hub_available": (out_dir / "qa_hub_index.html").exists()
     }
     
     templates_dir = base_dir / "steps" / "templates"
@@ -102,7 +98,7 @@ def generate_qa_portal(config: Dict[str, Any], run_name: str, base_dir: Path, st
     
     output_html = template.render(context)
     
-    output_path = step99_dir / "index.html"
+    output_path = out_dir / "index.html"
     try:
         with open(output_path, "w", encoding="utf-8") as f:
             f.write(output_html)

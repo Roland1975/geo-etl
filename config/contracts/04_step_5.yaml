@@ -1,16 +1,16 @@
 # config/contracts/04_step_5.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
-  title: "GeoParquet Data Contracts - Step 5"
+  title: "GeoParquet Data Contracts - Analytics Metrics"
   description: "Contrat des Métriques d'Accessibilité (Résultats Analytiques finaux)."
 
 contracts:
-  - step: "Step 5: Accessibility Metrics"
+  - executor: "exec_metrics_consolidation"
     theme: "ALL_ACTIVE_THEMES"
     metadata:
       target_crs: "N/A"
       geometry: "None (Tabular)"
-      note: "Jointure entre les isochrones (Étape 4) et le Feature Store (Étape 3)."
+      note: "Jointure entre les isochrones et le Feature Store via le DAG."
     columns:
       - name: "origin_h3"
         type: "BIGINT"

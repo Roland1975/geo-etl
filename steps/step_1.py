@@ -48,7 +48,7 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
 
 def run_step_1(config: Dict[str, Any], run_dir: Path) -> None:
     # [GLOBAL-ARC-25] Strict Config Enforcement
-    if not bool(config["step_1.enabled"]):
+    if not bool(config["alias_indexing.enabled"]):
         return
 
     logger.info("Starting Step 1: Spatial Anchoring, H3 Polyfill & Master Table Generation.")
@@ -67,7 +67,7 @@ def run_step_1(config: Dict[str, Any], run_dir: Path) -> None:
         logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in Step 1 initialization: {e}")
         raise
 
-    schemas_to_run = [s for s in OVERTURE_SCHEMAS if (f"step_1.{s}" in config and bool(config[f"step_1.{s}"]))]
+    schemas_to_run = [s for s in OVERTURE_SCHEMAS if (f"alias_indexing.{s}" in config and bool(config[f"alias_indexing.{s}"]))]
     
     step1_run_dir = run_dir / "step_1"
     step1_run_dir.mkdir(parents=True, exist_ok=True)

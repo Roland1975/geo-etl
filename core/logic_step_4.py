@@ -252,7 +252,7 @@ class Step4ValhallaProcessor:
         hull_expr = get_hull_sql_expression(self.config, costing, contour, geom_cells_col="geom_cells_3812")
 
         # [REG-VAL-07] Topological Island Detection Threshold extraction
-        island_key = "step_4.island_area_ratio_thresholds"
+        island_key = "alias_routing.island_area_ratio_thresholds"
         try:
             thresholds_raw = self.config[island_key]
         except KeyError:

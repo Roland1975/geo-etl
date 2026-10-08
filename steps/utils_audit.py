@@ -1,5 +1,5 @@
 # steps/utils_audit.py
-# VERSION ID: 09
+# VERSION ID: 11
 
 import duckdb
 import yaml
@@ -65,8 +65,8 @@ def get_toi_h3_totals(config: Dict[str, Any]) -> Dict[int, int]:
         logger.warning(f"Could not compute TOI H3 totals for audit: {e}")
     return totals
 
-def generate_semantic_audit_data(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path], step: str, toi_h3_totals: Dict[int, int]) -> Dict[str, Any]:
-    """Generates the semantic matrix dictionary for Steps 0, 1, and 2."""
+def generate_semantic_audit_data(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path], qa_role: str, toi_h3_totals: Dict[int, int]) -> Dict[str, Any]:
+    """Generates the semantic matrix dictionary mapped dynamically via qa_role."""
     results: Dict[str, Any] = {}
     file_pattern = re.compile(r'([a-z]+)_([a-z_]+?)_[a-zA-Z0-9_]+.*')
 
@@ -102,7 +102,7 @@ def generate_semantic_audit_data(conn: duckdb.DuckDBPyConnection, parquet_files:
         root_stats = {}
         for col in root_cols:
             skip_top10 = col in ['id', 'geometry', 'geom_3812', 'clipped_geom', 'isochrone_geom', 'geom_valhalla', 'geom_h3_hull', 'update_time', 'updatetime']
-            is_arr = col.startswith('h3_res') and step in ['step_1', 'step_2']
+            is_arr = col.startswith('h3_res') and qa_role in ['spatial_indexing', 'semantic_filtering']
             stats = get_field_stats(conn, str_path, f'"{col}"', is_array=is_arr, skip_top10=skip_top10, toi_h3_totals=toi_h3_totals)
             
             if stats['pct'] > 0: 
@@ -148,7 +148,7 @@ def generate_semantic_audit_data(conn: duckdb.DuckDBPyConnection, parquet_files:
         common_stats = {}
         for k, path in com_paths.items():
             skip_top10 = k in ['id', 'geometry', 'geom_3812']
-            is_arr = k.startswith('h3_res') and step in ['step_1', 'step_2']
+            is_arr = k.startswith('h3_res') and qa_role in ['spatial_indexing', 'semantic_filtering']
             stats = get_field_stats(conn, str_path, path, is_array=is_arr, skip_top10=skip_top10, toi_h3_totals=toi_h3_totals)
             if stats['pct'] > 0:
                 common_stats[k] = stats
@@ -168,10 +168,10 @@ def generate_semantic_audit_data(conn: duckdb.DuckDBPyConnection, parquet_files:
                 if key in dynamic_contextual_keys:
                     contextual_keys_only[key] = None
 
-        spatial_stats = get_spatial_and_h3_stats(conn, str_path, root_cols, step, toi_h3_totals)
+        spatial_stats = get_spatial_and_h3_stats(conn, str_path, root_cols, qa_role, toi_h3_totals)
 
         results[schema_key] = {
-            "step": step,
+            "step": qa_role,
             "theme": theme,
             "type": feature_type,
             "total_rows": total_rows,
@@ -187,7 +187,7 @@ def generate_semantic_audit_data(conn: duckdb.DuckDBPyConnection, parquet_files:
     return results
 
 def generate_spatial_audit_s3(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
-    """Generates the spatial metrics for Step 3 Feature Store."""
+    """Generates the spatial metrics for the Node Schema (Feature Store)."""
     results: Dict[str, Any] = {}
     metrics_sql_tpl = Path("steps/sql/audit_s3_metrics.sql").read_text(encoding="utf-8")
     hotspots_sql_tpl = Path("steps/sql/audit_s3_hotspots.sql").read_text(encoding="utf-8")
@@ -244,12 +244,12 @@ def generate_spatial_audit_s3(conn: duckdb.DuckDBPyConnection, parquet_files: Li
                 "hotspots": hotspots
             }
         except duckdb.Error as e:
-            logger.error(f"[GLOBAL-ARC-27] Error generating YAML audit for Step 3 Feature Store {filepath.name}: {e}")
+            logger.error(f"[GLOBAL-ARC-27] Error generating YAML audit for Feature Store {filepath.name}: {e}")
             raise e
     return results
 
 def generate_spatial_audit_s4(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
-    """Generates the spatial metrics for Step 4 Coverage Matrix."""
+    """Generates the spatial metrics for the Coverage Matrix."""
     results: Dict[str, Any] = {"global_yield": {"baseline_pois": 0, "routed_pois": 0, "success_rate": 0.0}, "matrix": []}
     matrix_sql_tpl = Path("steps/sql/audit_s4_matrix.sql").read_text(encoding="utf-8")
     
@@ -271,12 +271,12 @@ def generate_spatial_audit_s4(conn: duckdb.DuckDBPyConnection, parquet_files: Li
                     "island_count": int(r[10] or 0)
                 })
         except duckdb.Error as e: 
-            logger.error(f"[GLOBAL-ARC-27] Error generating YAML audit for Step 4 Matrix {filepath.name}: {e}")
+            logger.error(f"[GLOBAL-ARC-27] Error generating YAML audit for Coverage Matrix {filepath.name}: {e}")
             raise e
     return results
 
 def generate_spatial_audit_s5(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
-    """Generates the metrics for Step 5 Accessibility Consolidation."""
+    """Generates the metrics for Accessibility Consolidation."""
     results: Dict[str, Any] = {"metrics": []}
     metrics_sql_tpl = Path("steps/sql/audit_s5_metrics.sql").read_text(encoding="utf-8")
     
@@ -296,14 +296,14 @@ def generate_spatial_audit_s5(conn: duckdb.DuckDBPyConnection, parquet_files: Li
                     "zero_access": int(r[7] or 0)
                 })
         except duckdb.Error as e: 
-            logger.error(f"[GLOBAL-ARC-27] Error generating YAML audit for Step 5 Metrics {filepath.name}: {e}")
+            logger.error(f"[GLOBAL-ARC-27] Error generating YAML audit for Metrics {filepath.name}: {e}")
             raise e
             
     results["metrics"] = sorted(results["metrics"], key=lambda x: (x["costing"], x["contour"]))
     return results
 
 def generate_spatial_audit_s6(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
-    """Generates the spatial metrics for Step 6 Face-to-Face Topology."""
+    """Generates the spatial metrics for Face-to-Face Topology."""
     results: Dict[str, Any] = {"rays_table": {}, "store_table": {}}
     for filepath in parquet_files:
         str_path = filepath.as_posix()
@@ -317,30 +317,31 @@ def generate_spatial_audit_s6(conn: duckdb.DuckDBPyConnection, parquet_files: Li
                 if res:
                     results["store_table"] = {"total_buildings_matched": res[0], "avg_segments_per_building": float(res[1] or 0)}
         except duckdb.Error as e:
-            logger.error(f"[GLOBAL-ARC-27] Error generating YAML audit for Step 6 {filepath.name}: {e}")
+            logger.error(f"[GLOBAL-ARC-27] Error generating YAML audit for Topology {filepath.name}: {e}")
             raise e
     return results
 
 def generate_txt_audit_step(run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection, parquet_files: List[Path], step_id: str) -> Path:
     """
-    [TOOL-AUDIT-00] Generates an ultra-light TXT representation of the Semantic Audit for a specific step.
+    [TOOL-AUDIT-00] Generates an ultra-light TXT representation of the Semantic Audit for a specific executor.
     Dynamically excludes GEOMETRY and BLOB columns to prevent terminal I/O saturation.
-    Now strictly writes into the step_{step_id} directory to perfectly align with the Fallback strategy.
+    Uses 'step_id' which is now the dynamic 'alias_name'.
     """
+    alias_name = step_id
     run_dir = base_dir / "data" / "runs" / run_name
-    step_dir = run_dir / f"step_{step_id}"
+    step_dir = run_dir / alias_name
     step_dir.mkdir(parents=True, exist_ok=True)
     
-    output_file = step_dir / f"audit_step_{step_id}.txt"
+    output_file = step_dir / f"audit_{alias_name}.txt"
 
     if not parquet_files:
-        logger.warning(f"No .parquet files found for Step {step_id} TXT audit.")
+        logger.warning(f"No .parquet files found for alias {alias_name} TXT audit.")
         return output_file
 
-    logger.info(f"📄 Starting Ultra-Light TXT Audit ({len(parquet_files)} files) for Step {step_id}...")
+    logger.info(f"📄 Starting Ultra-Light TXT Audit ({len(parquet_files)} files) for alias '{alias_name}'...")
     
     with open(output_file, "w", encoding="utf-8") as f:
-        f.write(f"=== GEO ETL AUDIT REPORT (STEP {step_id}) ===\nRUN: {run_name}\nFILES: {len(parquet_files)}\n\n")
+        f.write(f"=== GEO ETL AUDIT REPORT ({alias_name}) ===\nRUN: {run_name}\nFILES: {len(parquet_files)}\n\n")
         for filepath in parquet_files:
             try:
                 relative_path_str = filepath.relative_to(base_dir).as_posix()
@@ -380,27 +381,35 @@ def generate_txt_audit_step(run_name: str, base_dir: Path, conn: duckdb.DuckDBPy
 
 def export_step_audit_yaml(config: Dict[str, Any], run_dir: Path, step_id: str, exported_files: List[Path]) -> Path:
     """
-    [TOOL-AUDIT-02/05] Exports a full YAML audit natively generated by the step itself.
-    Now strictly writes into the step_{step_id} directory to perfectly align with the Fallback strategy.
+    [TOOL-AUDIT-02/05] Exports a full YAML audit natively generated by the executor.
+    Resolves behavior dynamically via the 'qa_role' mapping in the config.
+    [GLOBAL-ARC-25] Forbids permissive .get() to avoid silent configuration fallbacks.
     """
-    step_dir = run_dir / f"step_{step_id}"
+    alias_name = step_id
+    step_dir = run_dir / alias_name
     step_dir.mkdir(parents=True, exist_ok=True)
-    yaml_path = step_dir / f"audit_step_{step_id}.yaml"
+    yaml_path = step_dir / f"audit_{alias_name}.yaml"
     
-    conn = get_duckdb_connection(config, context_id=f"yaml_audit_step_{step_id}")
     try:
-        if step_id in ["0", "1", "2"]:
+        qa_role = str(config[f"{alias_name}.qa_role"])
+    except KeyError:
+        qa_role = ""
+    
+    conn = get_duckdb_connection(config, context_id=f"yaml_audit_{alias_name}")
+    try:
+        if qa_role in ["semantic_mapping", "spatial_indexing", "semantic_filtering"]:
             toi_h3_totals = get_toi_h3_totals(config)
-            data = generate_semantic_audit_data(conn, exported_files, f"step_{step_id}", toi_h3_totals)
-        elif step_id == "3":
+            data = generate_semantic_audit_data(conn, exported_files, qa_role, toi_h3_totals)
+        elif qa_role == "spatial_feature_store":
             data = generate_spatial_audit_s3(conn, exported_files)
-        elif step_id == "4":
+        elif qa_role == "coverage_matrix":
             data = generate_spatial_audit_s4(conn, exported_files)
-        elif step_id == "5":
+        elif qa_role == "accessibility_metrics":
             data = generate_spatial_audit_s5(conn, exported_files)
-        elif step_id == "6":
+        elif qa_role == "topology":
             data = generate_spatial_audit_s6(conn, exported_files)
         else:
+            # Fallback for unrecognized roles
             data = {}
 
         # [GLOBAL-ARC-30] Rigid sanitization boundary

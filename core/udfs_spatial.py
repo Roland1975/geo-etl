@@ -1,5 +1,5 @@
 # core/udfs_spatial.py
-# VERSION ID: 15
+# VERSION ID: 16
 import ast
 import json
 import logging
@@ -173,10 +173,9 @@ def register_core_spatial_udfs(conn: duckdb.DuckDBPyConnection) -> None:
         conn.create_function("h3_latlng_to_cell_udf", _h3_latlng_to_cell_udf, [float, float, int], int, null_handling="special") # type: ignore
         conn.create_function("h3_polygon_wkb_to_cells_udf", _h3_polygon_wkb_to_cells_udf, [bytes, int], 'BIGINT[]', null_handling="special") # type: ignore
         conn.create_function("h3_cells_to_multipolygon_wkb_udf", _h3_cells_to_multipolygon_wkb_udf, ['BIGINT[]'], bytes, null_handling="special") # type: ignore
-        # [REG-GEO-04] Nouveau polyfill robuste enregistré ici :
         conn.create_function("h3_polygon_to_cells_udf", _h3_polygon_to_cells_udf, ['VARCHAR', 'INTEGER'], 'BIGINT[]', null_handling="special") # type: ignore
     except duckdb.NotImplementedException:
-        pass # [GLOBAL-ARC-29] Safe idempotence if functions are already registered on this connection
+        pass
 
 def adaptive_hull_wkb(
     geom_wkb: Optional[bytes], 
@@ -211,14 +210,23 @@ def adaptive_hull_wkb(
 def parse_hull_profile(config: Dict[str, Any], mode: str, contour: int) -> Dict[str, Any]:
     """
     [REG-VAL-06] Extracts the parametric hull configuration for a given transport mode and contour.
-    [GLOBAL-ARC-25] Strict fail-fast evaluation: raises KeyError if the profile is not explicitly defined in the INI.
-    No silent default fallback allowed.
+    [DAG-ARCHITECTURE] Scans the config dictionary globally for any key ending with '.isochrone_hull_profiles'
+    to ensure it resolves properly regardless of the active alias name.
+    [GLOBAL-ARC-25] Strict fail-fast evaluation.
     """
-    key = "step_4.isochrone_hull_profiles" if "step_4.isochrone_hull_profiles" in config else "isochrone_hull_profiles"
-    if key not in config:
-        raise KeyError(f"[GLOBAL-ARC-25] Configuration key '{key}' is missing from INI.")
+    raw = None
+    matched_key = None
+    
+    # DAG Agnostic Resolution
+    for k, v in config.items():
+        if k.endswith(".isochrone_hull_profiles") or k == "isochrone_hull_profiles":
+            raw = v
+            matched_key = k
+            break
+            
+    if raw is None:
+        raise KeyError("[GLOBAL-ARC-25] Configuration key 'isochrone_hull_profiles' is missing from INI across all alias namespaces.")
 
-    raw = config[key]
     if isinstance(raw, str):
         try:
             profiles = json.loads(raw)
@@ -227,10 +235,10 @@ def parse_hull_profile(config: Dict[str, Any], mode: str, contour: int) -> Dict[
     elif isinstance(raw, dict):
         profiles = raw
     else:
-        raise TypeError(f"[GLOBAL-ARC-25] '{key}' must be a dict or valid JSON/dict string, got {type(raw)}.")
+        raise TypeError(f"[GLOBAL-ARC-25] '{matched_key}' must be a dict or valid JSON/dict string, got {type(raw)}.")
 
     if mode not in profiles:
-        raise KeyError(f"[GLOBAL-ARC-25] Missing hull profile definition for mode '{mode}' in INI [{key}].")
+        raise KeyError(f"[GLOBAL-ARC-25] Missing hull profile definition for mode '{mode}' in INI [{matched_key}].")
 
     mode_contours = profiles[mode]
     if not isinstance(mode_contours, dict):
@@ -241,7 +249,7 @@ def parse_hull_profile(config: Dict[str, Any], mode: str, contour: int) -> Dict[
     elif str(contour) in mode_contours:
         profile = mode_contours[str(contour)]
     else:
-        raise KeyError(f"[GLOBAL-ARC-25] Missing hull profile definition for mode '{mode}' and contour {contour}m in INI [{key}].")
+        raise KeyError(f"[GLOBAL-ARC-25] Missing hull profile definition for mode '{mode}' and contour {contour}m in INI [{matched_key}].")
 
     if not isinstance(profile, dict) or "method" not in profile:
         raise KeyError(f"[GLOBAL-ARC-25] Hull profile for mode '{mode}' and contour {contour}m must explicitly specify a 'method' ('convex' or 'concave').")

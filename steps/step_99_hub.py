@@ -1,8 +1,7 @@
 # steps/step_99_hub.py
-# VERSION ID: 05
+# VERSION ID: 06
 import logging
 import duckdb
-import json
 from pathlib import Path
 from typing import Dict, Any
 from jinja2 import Environment, FileSystemLoader
@@ -11,11 +10,10 @@ from core.logic_step_99_hub import QAHubExtractor
 
 logger = logging.getLogger(__name__)
 
-def run_qa_hub(config: Dict[str, Any], run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection, step_dirs: Dict[str, Path]) -> None:
+def run_qa_hub(config: Dict[str, Any], run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection, role_dirs: Dict[str, Path], out_dir: Path) -> None:
     """
     [UI-PORTAL-02] Orchestrates the extraction and Jinja2 rendering of the QA Hub & Spoke.
-    Strictly restricted to a Limit-5 sample on the 'pedestrian' 15m profile for this initial iteration.
-    [GLOBAL-ARC-27] Enforces strict Fail-Fast if the required Parquet files are missing.
+    [DAG-ARCHITECTURE] Integrates cleanly with role_dirs dynamically supplied by the DAG dispatcher.
     """
     logger.info("   🎯 Triggering Accessibility QA Hub & Spoke [UI-PORTAL-02]...")
     
@@ -25,14 +23,13 @@ def run_qa_hub(config: Dict[str, Any], run_name: str, base_dir: Path, conn: duck
     except KeyError:
         toi_name = "default"
     
-    # [UI-PORTAL-02] Hardcoded constraints acting as the MVP validation scope
     costing = "pedestrian"
     contour = 15
     limit = 5
     
     try:
         extractor = QAHubExtractor(conn)
-        context = extractor.extract_hub_context(run_dir, step_dirs, toi_name, costing=costing, contour=contour, limit=limit)
+        context = extractor.extract_hub_context(run_dir, role_dirs, toi_name, costing=costing, contour=contour, limit=limit)
         
         # [GLOBAL-ARC-27] Strict Fail-Fast Enforcement
         if "error" in context:
@@ -40,9 +37,6 @@ def run_qa_hub(config: Dict[str, Any], run_name: str, base_dir: Path, conn: duck
             logger.error(f"   ❌ {error_msg}")
             raise FileNotFoundError(error_msg)
             
-        out_dir = run_dir / "step_99"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        
         env = Environment(loader=FileSystemLoader(str(base_dir / "steps" / "templates")))
         
         # 1. Render Central Hub Dashboard

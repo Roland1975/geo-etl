@@ -84,7 +84,7 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
     [REG-H3-SCH-03] Network-Centric Routing & Adaptative Coverage.
     """
     # [GLOBAL-ARC-25] Strict Config Enforcement
-    if not bool(config["step_4.enabled"]):
+    if not bool(config["alias_routing.enabled"]):
         return
 
     logger.info("🗺️  Starting Step 4: Network-Centric Valhalla Routing & Macro/Micro Separation.")
@@ -95,13 +95,13 @@ def run_step_4(config: Dict[str, Any], run_dir: Path) -> None:
         if not isinstance(routing_profiles, list):
             raise ValueError("[GLOBAL-ARC-25] global.routing_profiles must be a strictly evaluated list of dictionaries.")
             
-        api_url = str(config["step_4.valhalla_api_url"])
-        smoothing_profiles = config["step_4.isochrone_smoothing_profiles"]
-        habitable_roads = config["step_4.habitable_roads_classes"]
+        api_url = str(config["alias_routing.valhalla_api_url"])
+        smoothing_profiles = config["alias_routing.isochrone_smoothing_profiles"]
+        habitable_roads = config["alias_routing.habitable_roads_classes"]
         
         # [GLOBAL-ARC-25] Cross-step parameter promoted to global
         segmentize_step_m = float(config["global.segmentize_step_m"])
-        valhalla_timeout_sec = int(config["step_4.valhalla_timeout_sec"])
+        valhalla_timeout_sec = int(config["alias_routing.valhalla_timeout_sec"])
         toi_name = str(config["global.toi_name"])
         
         # [REG-GEN-SRC-01] Encapsulated Data Routing Strategy via Centralized Utility

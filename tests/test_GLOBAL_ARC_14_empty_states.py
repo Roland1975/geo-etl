@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 05
+# VERSION ID: 07
 import duckdb
 import pytest
 from core.logic_step_1 import Step1Processor
@@ -17,7 +17,8 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     Ensures gracefully bypassing empty tables while maintaining contract schemas perfectly.
     Strictly enforces [GLOBAL-ARC-28] by generating the empty mock natively via ContractMockBuilder.
     """
-    contract_0 = ParquetContractValidator._get_step_contract("Step 0")
+    # [DAG-ARCHITECTURE] Cible le nouvel exécuteur sémantique
+    contract_0 = ParquetContractValidator._get_contract("exec_semantic_mapping")
     ContractMockBuilder.create_table(memory_db, "mock_empty_0", contract_0, rows=[])
     
     # Step 1 Test (H3 Indexation)

@@ -1,5 +1,5 @@
 # tests/conftest.py
-# VERSION ID: 10
+# VERSION ID: 11
 import os
 # [OPTIMIZATION] Disable PROJ network requests to prevent 20-second CDN timeouts during ST_Transform
 os.environ["PROJ_NETWORK"] = "OFF"
@@ -17,7 +17,6 @@ from tests.utils_mock import ContractMockBuilder
 def setup_spatial_extension() -> None:
     """
     Installe l'extension spatiale UNE SEULE FOIS pour toute la session Pytest.
-    Évite les dizaines de requêtes HTTP redondantes vers extensions.duckdb.org.
     """
     conn = duckdb.connect(':memory:')
     conn.execute("INSTALL spatial;")
@@ -27,8 +26,6 @@ def setup_spatial_extension() -> None:
 def memory_db() -> Generator[duckdb.DuckDBPyConnection, None, None]:
     """
     [GLOBAL-ARC-1] Global shared fixture for atomic DuckDB memory catalogs.
-    Fournit une connexion FRAÎCHE ET STRICTEMENT ISOLÉE pour chaque test.
-    Garantit qu'aucune table temporaire ou UDF ne fuit d'un test à l'autre.
     """
     conn = duckdb.connect(':memory:')
     conn.execute("LOAD spatial;")
@@ -38,17 +35,16 @@ def memory_db() -> Generator[duckdb.DuckDBPyConnection, None, None]:
 def get_mock_config() -> StrictConfig:
     """
     [GLOBAL-CFG-1] Provides a strictly compliant configuration dictionary for test isolation.
+    Updated for [DAG-ARCHITECTURE].
     """
     conf = StrictConfig()
     conf["engine.mode"] = "memory"
     conf["engine.temp_dir"] = "data/temp_spill"
     conf["engine.max_memory"] = "4GB"
     
-    # [GLOBAL-DEF-TOI] Mocks for bounding box registry & Base directories
     conf["global.overture_base_dir"] = "data/in/overture"
     conf["global.active_toi"] = "test_toi"
     conf["global.toi_test_toi"] = [4.34, 50.80, 4.37, 50.82]
-    # Injected fields mirroring the dynamic settings.py behavior for test isolation
     conf["global.toi_name"] = "test_toi"
     conf["global.toi"] = [4.34, 50.80, 4.37, 50.82]
     
@@ -65,6 +61,21 @@ def get_mock_config() -> StrictConfig:
         {"mode": "transit", "contour": 15, "origin_res": 9, "target_res": 9}
     ]
     
+    # [DAG-ARCHITECTURE] Mock DAG Configuration
+    conf["dag.execution_order"] = [
+        "alias_mapping", "alias_indexing", "alias_filtering", 
+        "alias_feature_store", "alias_routing", "alias_metrics", 
+        "alias_topology", "alias_qa"
+    ]
+    
+    for alias in conf["dag.execution_order"]:
+        conf[f"{alias}.enabled"] = True
+        
+    conf["alias_qa.run_semantic_matrix"] = True
+    conf["alias_qa.run_spatial_analytics"] = True
+    conf["alias_qa.run_exploration_queries"] = True
+    
+    # Rétrocompatibilité temporaire pour les tests qui utilisent encore step_4 en dur
     conf["step_4.isochrone_hull_profiles"] = {
         "auto": {5: {"method": "convex"}, 10: {"method": "convex"}, 15: {"method": "convex"}},
         "pedestrian": {5: {"method": "convex"}, 10: {"method": "convex"}, 15: {"method": "convex"}},
@@ -73,18 +84,14 @@ def get_mock_config() -> StrictConfig:
     }
     
     conf["step_4.island_area_ratio_thresholds"] = {
-        "auto": 0.005, 
-        "bicycle": 0.002, 
-        "pedestrian": 0.0005, 
-        "transit": 0.0005
+        "auto": 0.005, "bicycle": 0.002, "pedestrian": 0.0005, "transit": 0.0005
     }
     
-    conf["step_99.enabled"] = True
-    conf["step_99.run_semantic_matrix"] = True
-    conf["step_99.run_spatial_analytics"] = True
-    conf["step_99.run_exploration_queries"] = True
-    for i in range(6):
-        conf[f"step_99.load_step_{i}_current_run"] = True
-        conf[f"step_99.in_fallback_dir_step_{i}"] = f"data/in/step_{i}_stable"
+    conf["alias_routing.isochrone_hull_profiles"] = conf["step_4.isochrone_hull_profiles"]
+    conf["alias_routing.island_area_ratio_thresholds"] = conf["step_4.island_area_ratio_thresholds"]
+    conf["alias_routing.valhalla_api_url"] = "http://mock:8002"
+    conf["alias_routing.isochrone_smoothing_profiles"] = {}
+    conf["alias_routing.habitable_roads_classes"] = ["primary", "residential"]
+    conf["alias_routing.valhalla_timeout_sec"] = 30
     
     return conf

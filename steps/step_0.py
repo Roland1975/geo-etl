@@ -18,7 +18,7 @@ def run_step_0(config: Dict[str, Any], run_dir: Path) -> None:
     [GLOBAL-ARC-12] Pure Semantic Mapping Engine for Step 0.
     Subprocess extraction is decoupled. Exclusively reads from securely versioned directories.
     """
-    if not bool(config["step_0.enabled"]):
+    if not bool(config["alias_mapping.enabled"]):
         logger.info("Step 0 (Semantic Mapping) is explicitly disabled. Skipping.")
         return
 
@@ -26,7 +26,7 @@ def run_step_0(config: Dict[str, Any], run_dir: Path) -> None:
     
     try:
         toi_name = str(config["global.toi_name"])
-        release_version = str(config["step_0.overture_release"])
+        release_version = str(config["alias_mapping.overture_release"])
         overture_base = str(config["global.overture_base_dir"])
     except KeyError as e:
         logger.error(f"[GLOBAL-ARC-25] Missing required key in Step 0 initialization: {e}")
@@ -42,7 +42,7 @@ def run_step_0(config: Dict[str, Any], run_dir: Path) -> None:
     
     schemas_to_run = []
     for s in OVERTURE_SCHEMAS:
-        key = f"step_0.{s}"
+        key = f"alias_mapping.{s}"
         if key in config and bool(config[key]):
             schemas_to_run.append(s)
     

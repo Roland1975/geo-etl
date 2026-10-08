@@ -1,14 +1,14 @@
 # config/contracts/00_step_0_master.yaml
-# VERSION ID: 13
+# VERSION ID: 14
 document:
-  title: "GeoParquet Data Contracts - Step 0 Master (SSOT)"
+  title: "GeoParquet Data Contracts - Semantic Mapping Master (SSOT)"
   description: "Contrats stricts, exhaustifs et centralisés pour l'ingestion Overture Maps et les Baselines Transit. Définit le schéma d'extraction Data-Driven [REG-DL-01] et le bouclier de validation Zero Trust [GLOBAL-ARC-36]."
 
 contracts:
   # ---------------------------------------------------------
   # 1. ADDRESSES
   # ---------------------------------------------------------
-  - step: "Step 0: Raw Network Extraction"
+  - executor: "exec_semantic_mapping"
     theme: "addresses"
     type: "address"
     metadata:
@@ -48,7 +48,7 @@ contracts:
   # ---------------------------------------------------------
   # 2. BASE LAND USE
   # ---------------------------------------------------------
-  - step: "Step 0: Raw Network Extraction"
+  - executor: "exec_semantic_mapping"
     theme: "base"
     type: "land_use"
     metadata:
@@ -84,7 +84,7 @@ contracts:
   # ---------------------------------------------------------
   # 3. BASE WATER
   # ---------------------------------------------------------
-  - step: "Step 0: Raw Network Extraction"
+  - executor: "exec_semantic_mapping"
     theme: "base"
     type: "water"
     metadata:
@@ -122,7 +122,7 @@ contracts:
   # ---------------------------------------------------------
   # 4. PLACES
   # ---------------------------------------------------------
-  - step: "Step 0: Raw Network Extraction"
+  - executor: "exec_semantic_mapping"
     theme: "places"
     type: "place"
     metadata:
@@ -163,7 +163,7 @@ contracts:
   # ---------------------------------------------------------
   # 5. BUILDINGS
   # ---------------------------------------------------------
-  - step: "Step 0: Raw Network Extraction"
+  - executor: "exec_semantic_mapping"
     theme: "buildings"
     type: "building"
     metadata:
@@ -203,7 +203,7 @@ contracts:
   # ---------------------------------------------------------
   # 6. TRANSPORTATION SEGMENTS
   # ---------------------------------------------------------
-  - step: "Step 0: Raw Network Extraction"
+  - executor: "exec_semantic_mapping"
     theme: "transportation"
     type: "segment"
     metadata:
@@ -244,7 +244,7 @@ contracts:
   # ---------------------------------------------------------
   # 7. TRANSIT STOPS (BASELINE LOCAL)
   # ---------------------------------------------------------
-  - step: "Step 0: Raw Network Extraction"
+  - executor: "exec_semantic_mapping"
     theme: "transit"
     type: "stop"
     metadata:
@@ -279,7 +279,7 @@ contracts:
   # ---------------------------------------------------------
   # 8. TRANSIT ROUTES (BASELINE LOCAL)
   # ---------------------------------------------------------
-  - step: "Step 0: Raw Network Extraction"
+  - executor: "exec_semantic_mapping"
     theme: "transit"
     type: "route"
     metadata:

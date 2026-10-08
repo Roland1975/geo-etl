@@ -1,52 +1,62 @@
 # tests/test_DEVEX_01_cli.py
-# VERSION ID: 03
+# VERSION ID: 04
 import pytest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 from tools.toggle_steps import parse_steps, update_ini_files
 from tools.qa_viewer import h3_to_geojson
 
-def test_DEVEX_01_parse_steps() -> None:
+def test_DEVEX_01_parse_steps_dag() -> None:
     """
-    [TOOL-DEVEX-01] Validates the combinatory string parsing for step activation.
-    Ensures ranges and discrete integers are correctly merged into a set.
+    [TOOL-DEVEX-01] Validates the combinatory string parsing for DAG alias activation.
+    Ensures indices and ranges correctly map to the logical execution_order array.
     """
-    assert parse_steps("1") == {1}
-    assert parse_steps("0-2") == {0, 1, 2}
-    assert parse_steps("1,4-5") == {1, 4, 5}
-    assert parse_steps("99") == {99}
-    assert parse_steps("1, 3, 5") == {1, 3, 5}
+    execution_order = ["alias_0", "alias_1", "alias_2", "alias_3", "alias_4"]
+    
+    # Validation index direct
+    assert parse_steps("1", execution_order) == {"alias_1"}
+    # Validation range
+    assert parse_steps("0-2", execution_order) == {"alias_0", "alias_1", "alias_2"}
+    # Validation mixte avec noms explicites
+    assert parse_steps("1,alias_4", execution_order) == {"alias_1", "alias_4"}
+    # Résilience hors limites
+    assert parse_steps("99", execution_order) == set()
 
 @patch("tools.toggle_steps.Path")
-def test_DEVEX_01_update_ini_files(mock_path_cls: MagicMock, tmp_path: Path) -> None:
+def test_DEVEX_01_update_ini_files_dag(mock_path_cls: MagicMock, tmp_path: Path) -> None:
     """
-    [TOOL-DEVEX-01] Validates regex-based INI toggling and dynamic routing.
+    [TOOL-DEVEX-01] Validates regex-based INI toggling and dynamic routing pour l'architecture DAG.
     [GLOBAL-ARC-35] Ensures inline comments are preserved while boolean states are strictly mutated.
-    [REG-GEN-SRC-01] Verifies that the Fallback logic (load_step_X_current_run) resolves correctly
-    without touching the isolated in_fallback_dir.
+    [REG-GEN-SRC-01] Verifies that the Fallback logic resolves dependency flags correctly.
     """
     ini_dir = tmp_path / "ini"
     ini_dir.mkdir()
     mock_path_cls.return_value = ini_dir
     
-    # Mocking step_1.ini with inline comments and explicit fallback routing variables
-    ini_content = "[step_1]\nenabled = False ; inline comment\nload_step_0_current_run = True\nin_fallback_dir = data/in/step_0_stable\n"
-    ini_file = ini_dir / "02_step_1.ini"
+    execution_order = ["alias_mapping", "alias_filtering"]
+    
+    # Mocking INI with inline comments and explicit dependency variables
+    ini_content = """[alias_filtering]
+enabled = False ; inline comment
+load_alias_mapping_current_run = True
+fallback_dir = data/in/alias_filtering_stable
+"""
+    ini_file = ini_dir / "02_alias.ini"
     ini_file.write_text(ini_content)
     
-    # Activate step 1 only (Step 0 is explicitly inactive)
-    update_ini_files({1})
+    # Activate alias_filtering only (alias_mapping is explicitly inactive)
+    update_ini_files({"alias_filtering"}, execution_order)
     
     updated_content = ini_file.read_text()
     
-    # Assertion 1: Step is activated and comments survive
+    # Assertion 1: Alias is activated and comments survive
     assert "enabled = True ; inline comment" in updated_content, "The 'enabled' flag was not correctly toggled or the comment was destroyed."
     
-    # Assertion 2: Fallback routing strictly switches to False since step 0 is inactive [REG-GEN-SRC-01]
-    assert "load_step_0_current_run = False" in updated_content, "Fallback routing violated. It should switch to False since step 0 is inactive."
+    # Assertion 2: Fallback routing strictly switches to False since upstream dependency is inactive [REG-GEN-SRC-01]
+    assert "load_alias_mapping_current_run = False" in updated_content, "Fallback routing violated. It should switch to False since dependency is inactive."
     
-    # Assertion 3: Fallback directory is strictly encapsulated and untouched
-    assert "in_fallback_dir = data/in/step_0_stable" in updated_content, "Fallback directory was improperly mutated."
+    # Assertion 3: Native string configuration is untouched
+    assert "fallback_dir = data/in/alias_filtering_stable" in updated_content, "Fallback directory was improperly mutated."
 
 def test_DEVEX_02_qa_viewer_geojson() -> None:
     """

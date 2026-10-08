@@ -60,15 +60,15 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
 
 def run_step_2(config: Dict[str, Any], run_dir: Path) -> None:
     # [GLOBAL-ARC-25] Strict Config Enforcement
-    if not bool(config["step_2.enabled"]):
+    if not bool(config["alias_filtering.enabled"]):
         return
 
     logger.info("🧠 Starting Step 2: Spatial & Semantic Processing.")
 
     try:
         toi_name = str(config["global.toi_name"])
-        bldg_min_area = float(config["step_2.building_min_area_m2"])
-        dedup_res = int(config["step_2.dedup_h3_resolution"])
+        bldg_min_area = float(config["alias_filtering.building_min_area_m2"])
+        dedup_res = int(config["alias_filtering.dedup_h3_resolution"])
         
         # [REG-GEN-SRC-01] Encapsulated Data Routing Strategy via Centralized Utility
         input_dir = resolve_step_input_dir(config, run_dir, current_step_id=2, dependency_step_id=1)
@@ -76,7 +76,7 @@ def run_step_2(config: Dict[str, Any], run_dir: Path) -> None:
         logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in Step 2 initialization: {e}")
         raise
 
-    schemas_to_run = [s for s in OVERTURE_SCHEMAS if (f"step_2.{s}" in config and bool(config[f"step_2.{s}"]))]
+    schemas_to_run = [s for s in OVERTURE_SCHEMAS if (f"alias_filtering.{s}" in config and bool(config[f"alias_filtering.{s}"]))]
 
     step2_run_dir = run_dir / "step_2"
     step2_run_dir.mkdir(parents=True, exist_ok=True)
@@ -91,10 +91,10 @@ def run_step_2(config: Dict[str, Any], run_dir: Path) -> None:
             continue
             
         try:
-            cat_filter = config[f"step_2.{schema}_categories"]
+            cat_filter = config[f"alias_filtering.{schema}_categories"]
             if not isinstance(cat_filter, list):
-                raise TypeError(f"step_2.{schema}_categories must be a list.")
-            confidence = float(config["step_2.confidence"])
+                raise TypeError(f"alias_filtering.{schema}_categories must be a list.")
+            confidence = float(config["alias_filtering.confidence"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing required semantic configuration for active schema {schema}: {e}")
             raise

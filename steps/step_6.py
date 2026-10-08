@@ -1,5 +1,5 @@
 # steps/step_6.py
-# VERSION ID: 01
+# VERSION ID: 02
 import logging
 import ast
 import json
@@ -18,7 +18,7 @@ def run_step_6(config: Dict[str, Any], run_dir: Path) -> None:
     [GLOBAL-ARC-12] Orchestrator for Step 6: Street-to-Building Topology.
     """
     # [GLOBAL-ARC-25] Strict Config Enforcement
-    if not bool(config["step_6.enabled"]):
+    if not bool(config["alias_topology.enabled"]):
         return
 
     logger.info("🏘️ Starting Step 6: Street-to-Building Topology (Face-to-Face)")
@@ -28,7 +28,7 @@ def run_step_6(config: Dict[str, Any], run_dir: Path) -> None:
         # [REG-GEN-SRC-01] Resolve input directory from Step 2
         input_dir = resolve_step_input_dir(config, run_dir, current_step_id=6, dependency_step_id=2)
         
-        raw_params = config["step_6.road_parameters"]
+        raw_params = config["alias_topology.road_parameters"]
         if isinstance(raw_params, str):
             try:
                 road_params = json.loads(raw_params)
@@ -86,11 +86,13 @@ def run_step_6(config: Dict[str, Any], run_dir: Path) -> None:
             conn.execute(f"COPY {out_table_b} TO '{out_parquet_b.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD')")
             
             # [GLOBAL-ARC-36] Zero Trust Pre-Export Validation
-            contract_a = ParquetContractValidator._get_step_contract("Step 6: Face-to-Face Rays")
-            contract_b = ParquetContractValidator._get_step_contract("Step 6: Face-to-Face Store")
+            contract_a = ParquetContractValidator._get_contract("Step 6: Face-to-Face Rays")
+            contract_b = ParquetContractValidator._get_contract("Step 6: Face-to-Face Store")
             
-            ParquetContractValidator.validate_file(conn, out_parquet_a, contract_a, require_misc=False, rule_tag="[GLOBAL-ARC-36]")
-            ParquetContractValidator.validate_file(conn, out_parquet_b, contract_b, require_misc=False, rule_tag="[GLOBAL-ARC-36]")
+            if contract_a:
+                ParquetContractValidator.validate_file(conn, out_parquet_a, contract_a, require_misc=False, rule_tag="[GLOBAL-ARC-36]")
+            if contract_b:
+                ParquetContractValidator.validate_file(conn, out_parquet_b, contract_b, require_misc=False, rule_tag="[GLOBAL-ARC-36]")
 
         logger.info(f"Successfully processed Topology -> Rays (Table A): \033[1;92m{count_a}\033[0m | Store (Table B): \033[1;92m{count_b}\033[0m")
 

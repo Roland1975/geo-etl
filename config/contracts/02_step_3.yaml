@@ -1,11 +1,11 @@
 # config/contracts/02_step_3.yaml
-# VERSION ID: 04
+# VERSION ID: 05
 document:
-  title: "GeoParquet Data Contracts - Step 3"
+  title: "GeoParquet Data Contracts - Feature Store"
   description: "Contrat du Feature Store Matriciel H3 (Node Schema) [REG-H3-SCH-02]. La clé primaire 'h3_index' doit être un BIGINT natif. Purge totale et définitive de l'attribut historique 'h3_index_str' pour garantir la validation Zero Trust [GLOBAL-ARC-36]."
 
 contracts:
-  - step: "Step 3: Feature Store"
+  - executor: "exec_feature_store"
     theme: "ALL_ACTIVE_THEMES"
     metadata:
       target_crs: "EPSG:3812"

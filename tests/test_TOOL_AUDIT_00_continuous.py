@@ -1,5 +1,5 @@
 # tests/test_TOOL_AUDIT_00_continuous.py
-# VERSION ID: 01
+# VERSION ID: 02
 import duckdb
 import pytest
 from pathlib import Path
@@ -41,15 +41,16 @@ def test_TOOL_AUDIT_00_txt_dynamic_geometry_exclusion(memory_db: duckdb.DuckDBPy
     
     memory_db.execute(f"COPY mock_table TO '{pq_path.as_posix()}' (FORMAT PARQUET)")
     
-    # 2. Execute TXT Audit
-    txt_path = generate_txt_audit_step(run_name, tmp_path, memory_db, [pq_path], step_id="1")
+    # 2. Execute TXT Audit (using a DAG alias name)
+    txt_path = generate_txt_audit_step(run_name, tmp_path, memory_db, [pq_path], step_id="alias_indexing")
     
     # 3. Assertions
     assert txt_path.exists(), "[TOOL-AUDIT-00] TXT Audit file was not created."
     
     content = txt_path.read_text(encoding="utf-8")
     
-    assert "=== GEO ETL AUDIT REPORT (STEP 1) ===" in content, "Missing Audit Header."
+    # Expected Header has changed to use the alias name
+    assert "=== GEO ETL AUDIT REPORT (alias_indexing) ===" in content, "Missing Audit Header."
     assert "uuid_val_123" in content, "Standard textual data was not printed in the sample preview."
     
     # Data Preview should NOT contain the geometry or blob representations in the actual row data
@@ -70,8 +71,11 @@ def test_TOOL_AUDIT_00_yaml_generation_resilience(tmp_path: Path) -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
     config = get_mock_config()
     
+    # Inject QA Role config exactly as requested by [GLOBAL-ARC-25] strict lookup
+    config["alias_indexing.qa_role"] = "spatial_indexing"
+    
     # It should create an empty dict YAML and not crash
-    yaml_path = export_step_audit_yaml(config, run_dir, "1", [])
+    yaml_path = export_step_audit_yaml(config, run_dir, "alias_indexing", [])
     
     assert yaml_path.exists(), "[TOOL-AUDIT-00] YAML Audit file was not created."
     content = yaml_path.read_text(encoding="utf-8")

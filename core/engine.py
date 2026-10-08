@@ -1,9 +1,12 @@
 # core/engine.py
-# VERSION ID: 01
+# VERSION ID: 02
 import duckdb
 import shutil
+import logging
 from pathlib import Path
 from typing import Dict, Any
+
+logger = logging.getLogger(__name__)
 
 # Cache global pour éviter les requêtes HTTP répétées vers le repo DuckDB
 _SPATIAL_INSTALLED = False
@@ -16,11 +19,19 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
     global _SPATIAL_INSTALLED
     conn = duckdb.connect(':memory:')
     
-    mode = str(config["engine.mode"]).lower()
-    
+    try:
+        mode = str(config["engine.mode"]).lower()
+    except KeyError as e:
+        logger.error(f"[GLOBAL-ARC-25] Strict Config Enforcement: Missing engine.mode: {e}")
+        raise
+
     if mode == "disk":
-        base_temp_dir = Path(str(config["engine.temp_dir"]))
-        mem_limit = str(config["engine.max_memory"])
+        try:
+            base_temp_dir = Path(str(config["engine.temp_dir"]))
+            mem_limit = str(config["engine.max_memory"])
+        except KeyError as e:
+            logger.error(f"[GLOBAL-ARC-25] Strict Config Enforcement: Missing disk configuration: {e}")
+            raise
         
         # Isolation absolue : Chaque contexte (ou thread) reçoit son propre dossier de Swap
         thread_temp_dir = base_temp_dir / context_id
@@ -45,8 +56,14 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
     return conn
 
 def clean_temp_spill(config: Dict[str, Any]) -> None:
-    """Nettoie les dossiers de swap après une exécution réussie."""
-    if str(config["engine.mode"]).lower() == "disk":
-        base_temp_dir = Path(str(config["engine.temp_dir"]))
-        if base_temp_dir.exists():
-            shutil.rmtree(base_temp_dir, ignore_errors=True)
+    """Nettoie les dossiers de swap après une exécution réussie ou échouée."""
+    try:
+        mode = str(config["engine.mode"]).lower()
+        if mode == "disk":
+            base_temp_dir = Path(str(config["engine.temp_dir"]))
+            if base_temp_dir.exists():
+                shutil.rmtree(base_temp_dir, ignore_errors=True)
+    except KeyError:
+        # [GLOBAL-ARC-27] Résilience du nettoyeur. S'il manque la clé, on ignore le nettoyage 
+        # pour laisser l'erreur originelle remonter (Fail-Fast Bubbling) sans la masquer.
+        pass

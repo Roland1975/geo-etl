@@ -1,5 +1,5 @@
 # steps/step_99_semantic.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import yaml
 import logging
@@ -19,12 +19,12 @@ logger = logging.getLogger(__name__)
 def get_dynamic_filter_mappings() -> Dict[str, str]:
     """
     [REG-DL-01] Dynamically extracts 'filter_in' rules from the SSOT YAML.
-    Replaces hardcoded logic for absolute Data-Driven QA rendering.
     """
     ssot_data = ParquetContractValidator._load_yaml()
     mappings: Dict[str, str] = {}
     for contract in ssot_data.get("contracts", []):
-        if contract.get("step", "").startswith("Step 0"):
+        exec_name = contract.get("executor", contract.get("step", ""))
+        if exec_name.startswith("exec_semantic_mapping") or exec_name.startswith("Step 0"):
             theme = contract.get("theme")
             ctype = contract.get("type")
             filter_in = contract.get("filter_in")
@@ -44,8 +44,10 @@ def get_ini_filters(run_dir: Path) -> Dict[str, List[str]]:
         
     parser = configparser.ConfigParser()
     parser.read(config_path, encoding='utf-8')
-    if parser.has_section('step_2'):
-        for key, value in parser.items('step_2'):
+    
+    # Recherche agnostique de toutes les catégories définies dans l'INI
+    for section in parser.sections():
+        for key, value in parser.items(section):
             if key.endswith('_categories'):
                 schema_key = key.replace('_categories', '')
                 try:
@@ -56,19 +58,21 @@ def get_ini_filters(run_dir: Path) -> Dict[str, List[str]]:
                     pass
     return filters
 
-def load_and_prune_semantic_audits(run_dir: Path, filter_mappings: Dict[str, str], step_dirs: Dict[str, Path]) -> Dict[str, Any]:
+def load_and_prune_semantic_audits(run_dir: Path, filter_mappings: Dict[str, str], role_dirs: Dict[str, Path]) -> Dict[str, Any]:
     """
-    [UI-PORTAL-01] Loads the pre-computed YAML audits from encapsulated step directories and applies MVC Pruning.
-    Completely decouples the QA rendering from DuckDB querying to eliminate memory bloat.
+    [UI-PORTAL-01] Loads the pre-computed YAML audits mapped by 'qa_role' and applies MVC Pruning.
     """
     schemas_data: Dict[str, Any] = {}
+    roles_to_scan = ["semantic_mapping", "spatial_indexing", "semantic_filtering"]
     
-    for step_id in ["0", "1", "2"]:
-        step_key = f"step_{step_id}"
-        if step_key not in step_dirs or not step_dirs[step_key].exists():
+    for role in roles_to_scan:
+        if role not in role_dirs or not role_dirs[role].exists():
             continue
             
-        yaml_path = step_dirs[step_key] / f"audit_step_{step_id}.yaml"
+        role_dir = role_dirs[role]
+        alias_name = role_dir.name
+        yaml_path = role_dir / f"audit_{alias_name}.yaml"
+        
         if not yaml_path.exists():
             continue
             
@@ -79,10 +83,10 @@ def load_and_prune_semantic_audits(run_dir: Path, filter_mappings: Dict[str, str
             continue
             
         for schema_key, data in step_data.items():
-            step = data.get("step")
+            step_role = data.get("step") # C'est le rôle injecté par utils_audit.py
             
-            # [UI-PORTAL-01] MVC Pruning Logic (Restricted View for Step 2)
-            if step == 'step_2':
+            # [UI-PORTAL-01] MVC Pruning Logic (Restricted View for semantic_filtering)
+            if step_role == 'semantic_filtering':
                 target_filter = filter_mappings.get(schema_key, "")
                 
                 ui_to_internal = {
@@ -103,34 +107,30 @@ def load_and_prune_semantic_audits(run_dir: Path, filter_mappings: Dict[str, str
                 if "distributions" in data:
                     data["distributions"] = {k: v for k, v in data["distributions"].items() if k in ["theme", "type", internal_target]}
 
-            # Re-inject the step prefix for the flat aggregated dictionary so schemas don't overwrite each other across steps
-            aggregate_key = f"{step}_{schema_key}"
+            aggregate_key = f"{step_role}_{schema_key}"
             schemas_data[aggregate_key] = data
             
     return schemas_data
 
-def run_semantic_matrix_audit(run_name: str, base_dir: Path, step_dirs: Dict[str, Path]) -> None:
+def run_semantic_matrix_audit(run_name: str, base_dir: Path, role_dirs: Dict[str, Path], out_dir: Path) -> None:
     """
-    Primary execution endpoint for the Semantic Audit HTML generation [TOOL-AUDIT-02].
+    Primary execution endpoint for Semantic Audit HTML generation [TOOL-AUDIT-02].
     Fully decoupled from DuckDB, acting as a pure MVC Controller reading YAMLs.
     """
     logger.info("   🎨 Rendering Semantic Matrix Dashboards (Data-Driven)...")
     
     run_dir = base_dir / "data" / "runs" / run_name
-    html_out_dir = run_dir / "step_99"
-    html_out_dir.mkdir(parents=True, exist_ok=True)
-    
     ini_filters = get_ini_filters(run_dir)
     filter_mappings = get_dynamic_filter_mappings()
     
-    schemas_data = load_and_prune_semantic_audits(run_dir, filter_mappings, step_dirs)
+    schemas_data = load_and_prune_semantic_audits(run_dir, filter_mappings, role_dirs)
     
     if not schemas_data: 
-        logger.warning("⚠ Warning: No valid Step 0/1/2 YAML audits found for the HTML Matrix.")
+        logger.warning("⚠ Warning: No valid Semantic YAML audits found for the HTML Matrix.")
     else:
-        for target_step in ['step_0', 'step_1', 'step_2']:
-            out_path = html_out_dir / f"semantic_audit_{target_step}_{run_name}.html"
-            generate_step_html(target_step, schemas_data, str(out_path), run_name, base_dir, filter_mappings)
+        for target_role in ['semantic_mapping', 'spatial_indexing', 'semantic_filtering']:
+            out_path = out_dir / f"semantic_audit_{target_role}_{run_name}.html"
+            generate_step_html(target_role, schemas_data, str(out_path), run_name, base_dir, filter_mappings)
             
-        comp_path = html_out_dir / f"semantic_audit_compare_{run_name}.html"
+        comp_path = out_dir / f"semantic_audit_compare_{run_name}.html"
         generate_compare_html(schemas_data, str(comp_path), run_name, ini_filters, base_dir, filter_mappings)

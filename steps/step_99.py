@@ -1,5 +1,5 @@
 # steps/step_99.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import logging
 from pathlib import Path
@@ -21,7 +21,7 @@ def run_step_99(config: Dict[str, Any], run_dir: Path) -> None:
     QGIS Workspaces are fully deprecated and purged from the pipeline.
     """
     # [GLOBAL-ARC-25] Strict Config Enforcement
-    if not bool(config["step_99.enabled"]):
+    if not bool(config["alias_qa.enabled"]):
         return
 
     logger.info("Starting Step 99: Automated Post-Run Quality Assurance.")
@@ -29,11 +29,14 @@ def run_step_99(config: Dict[str, Any], run_dir: Path) -> None:
     run_name = run_dir.name
     base_dir = run_dir.parents[2]
     
+    out_dir = run_dir / "step_99"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    
     step_dirs = {}
     for i in range(6):
         # Lecture rigoureuse et encapsulée des variables de l'Étape 99
-        current_key = f"step_99.load_step_{i}_current_run"
-        fallback_key = f"step_99.in_fallback_dir_step_{i}"
+        current_key = f"alias_qa.load_step_{i}_current_run"
+        fallback_key = f"alias_qa.in_fallback_dir_step_{i}"
             
         try:
             use_current = bool(config[current_key])
@@ -53,9 +56,9 @@ def run_step_99(config: Dict[str, Any], run_dir: Path) -> None:
     
     try:
         try:
-            run_semantic = bool(config["step_99.run_semantic_matrix"])
-            run_spatial = bool(config["step_99.run_spatial_analytics"])
-            run_exploration = bool(config["step_99.run_exploration_queries"])
+            run_semantic = bool(config["alias_qa.run_semantic_matrix"])
+            run_spatial = bool(config["alias_qa.run_spatial_analytics"])
+            run_exploration = bool(config["alias_qa.run_exploration_queries"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing QA module toggle: {e}")
             raise
@@ -63,11 +66,11 @@ def run_step_99(config: Dict[str, Any], run_dir: Path) -> None:
         # 1. PURE MVC MODULES (Strictly Decoupled from DuckDB)
         if run_semantic:
             logger.info("   🔍 Triggering Semantic Matrix Audit [TOOL-AUDIT-02]...")
-            run_semantic_matrix_audit(run_name, base_dir, step_dirs)
+            run_semantic_matrix_audit(run_name, base_dir, step_dirs, out_dir)
             
         if run_spatial:
             logger.info("   🗺️  Triggering Spatial Analytics Audit [TOOL-AUDIT-05]...")
-            run_spatial_analytics_audit(run_name, base_dir, step_dirs)
+            run_spatial_analytics_audit(run_name, base_dir, step_dirs, out_dir)
             
         # 2. DYNAMIC MODULES (Requiring DuckDB Connection)
         context_id = "step99_qa_dynamic"
@@ -75,16 +78,16 @@ def run_step_99(config: Dict[str, Any], run_dir: Path) -> None:
         try:
             if run_exploration:
                 logger.info("   🚀 Triggering Data Exploration Audit [TOOL-AUDIT-06]...")
-                run_exploration_audit(run_name, base_dir, conn, step_dirs)
+                run_exploration_audit(run_name, base_dir, conn, step_dirs, out_dir)
                 
             # [UI-PORTAL-02] Execute strictly limited QA Hub & Spoke Generation
-            run_qa_hub(config, run_name, base_dir, conn, step_dirs)
+            run_qa_hub(config, run_name, base_dir, conn, step_dirs, out_dir)
         finally:
             conn.close()
             
         # [UI-PORTAL-01] Execute portal generator last to index all generated files
         logger.info("   🌐 Generating QA Hub Portal [UI-PORTAL-01]...")
-        generate_qa_portal(config, run_name, base_dir, step_dirs)
+        generate_qa_portal(config, run_name, base_dir, step_dirs, out_dir)
             
     except Exception as e:
         logger.error(f"Critical failure during Step 99 QA automation: {str(e)}")

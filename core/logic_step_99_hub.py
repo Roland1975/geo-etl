@@ -1,5 +1,5 @@
 # core/logic_step_99_hub.py
-# VERSION ID: 14
+# VERSION ID: 15
 
 import duckdb
 import logging
@@ -17,7 +17,6 @@ def _h3_to_polygon_wkt(h3_int: Optional[int]) -> Optional[str]:
     if h3_int is None: return None
     try:
         h_str = hex(h3_int)[2:]
-        # Utilisation de getattr() pour cacher la méthode de l'API v3 à Pylance / Mypy
         boundary = h3.cell_to_boundary(h_str) if hasattr(h3, 'cell_to_boundary') else getattr(h3, 'h3_to_geo_boundary')(h_str)
         coords = [f"{pt[1]} {pt[0]}" for pt in boundary]
         if coords[0] != coords[-1]: coords.append(coords[0])
@@ -30,8 +29,7 @@ class QAHubExtractor:
     """
     [UI-PORTAL-02] QA Hub & Spoke MVC Extractor.
     Strict separation of concerns: computes math, joins, and GeoJSON structures natively in DuckDB.
-    Enforces CAST(to_json(misc) AS VARCHAR) for safe STRUCT parsing.
-    Dynamically converts BIGINT H3 indices to standard hex strings for the frontend UI.
+    [DAG-ARCHITECTURE] Fully agnostic. Reads files dynamically using upstream role_dirs mapping.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
@@ -42,23 +40,32 @@ class QAHubExtractor:
         except duckdb.NotImplementedException:
             pass # Idempotence safeguard
 
-    def extract_hub_context(self, run_dir: Path, step_dirs: Dict[str, Path], toi_name: str, costing: str = 'pedestrian', contour: int = 15, limit: int = 5) -> Dict[str, Any]:
+    def extract_hub_context(self, run_dir: Path, role_dirs: Dict[str, Path], toi_name: str, costing: str = 'pedestrian', contour: int = 15, limit: int = 5) -> Dict[str, Any]:
         """
         Extracts a deterministic sample of routing origins and unifies their data 
-        across Step 3 (Feature Store / POIs), Step 4 (Dual Geometry), Step 5 (Metrics) and Step 6 (Topology).
+        across the generated matrices using semantic QA roles.
         """
-        step5_file = step_dirs['step_5'] / f"metrics_{costing}_{contour}m_{toi_name}.parquet"
-        step4_file = step_dirs['step_4'] / f"isochrones_{costing}_{contour}m_{toi_name}.parquet"
-        step2_places = step_dirs['step_2'] / f"places_place_{toi_name}.parquet"
-        step2_transit = step_dirs['step_2'] / f"transit_stop_{toi_name}.parquet"
-        step2_buildings = step_dirs['step_2'] / f"buildings_building_{toi_name}.parquet"
+        metrics_dir = role_dirs.get('accessibility_metrics')
+        matrix_dir = role_dirs.get('coverage_matrix')
+        filtered_dir = role_dirs.get('semantic_filtering')
+        topo_dir = role_dirs.get('topology')
+
+        if not metrics_dir or not matrix_dir:
+            logger.warning(f"[UI-PORTAL-02] Missing metrics or matrix directories in DAG dependency. QA Hub bypassed.")
+            return {"error": "Missing QA role directories", "origins": []}
+
+        step5_file = metrics_dir / f"metrics_{costing}_{contour}m_{toi_name}.parquet"
+        step4_file = matrix_dir / f"isochrones_{costing}_{contour}m_{toi_name}.parquet"
+        
+        step2_places = filtered_dir / f"places_place_{toi_name}.parquet" if filtered_dir else None
+        step2_transit = filtered_dir / f"transit_stop_{toi_name}.parquet" if filtered_dir else None
+        step2_buildings = filtered_dir / f"buildings_building_{toi_name}.parquet" if filtered_dir else None
 
         if not step5_file.exists() or not step4_file.exists():
             logger.warning(f"[UI-PORTAL-02] Missing metrics or isochrones for {costing}_{contour}m. QA Hub bypassed.")
             return {"error": "Missing Parquet files", "origins": []}
 
-        # 1. Extract the top X origins from Step 5 (Metrics), converting BIGINT to hex string natively
-        # MIGRATION: Added accessible_buildings_ids for Step 6 correlation
+        # 1. Extract the top X origins from Metrics, converting BIGINT to hex string natively
         origins_query = f"""
             SELECT
                 origin_h3,
@@ -76,7 +83,7 @@ class QAHubExtractor:
         try:
             origins_rows = self.conn.execute(origins_query).fetchall()
         except duckdb.Error as e:
-            logger.error(f"[GLOBAL-ARC-27] Failed to query Step 5 metrics for QA Hub: {e}")
+            logger.error(f"[GLOBAL-ARC-27] Failed to query metrics for QA Hub: {e}")
             raise e
 
         try:
@@ -97,7 +104,7 @@ class QAHubExtractor:
             t_ids = row[6] or []
             b_ids = row[7] or []
 
-            # 2. Extract and reproject TRIPLE Geometries from Step 4 (Valhalla, Hull, Cells)
+            # 2. Extract and reproject TRIPLE Geometries from Coverage Matrix
             geom_query = f"""
                 WITH origin_data AS (
                     SELECT 
@@ -151,9 +158,9 @@ class QAHubExtractor:
                 "features": features
             }
 
-            # 3. Robust JSON Extraction: Semantic details and X,Y coords for accessible POIs from Step 2
+            # 3. Robust JSON Extraction: Semantic details for POIs
             pois = []
-            if p_ids and step2_places.exists():
+            if p_ids and step2_places and step2_places.exists():
                 ids_str = ", ".join([f"'{uid}'" for uid in p_ids])
                 if ids_str:
                     poi_query = f"""
@@ -186,9 +193,9 @@ class QAHubExtractor:
                     except duckdb.Error as e:
                         logger.warning(f"[UI-PORTAL-02] Failed to query POIs semantics natively: {e}")
 
-            # 4. Robust JSON Extraction: Semantic details and X,Y coords for Transit Stops
+            # 4. Robust JSON Extraction: Semantic details for Transit Stops
             stops = []
-            if t_ids and step2_transit.exists():
+            if t_ids and step2_transit and step2_transit.exists():
                 ids_str = ", ".join([f"'{uid}'" for uid in t_ids])
                 if ids_str:
                     stop_query = f"""
@@ -219,18 +226,19 @@ class QAHubExtractor:
                     except duckdb.Error as e:
                         logger.warning(f"[UI-PORTAL-02] Failed to query Transit Stops semantics natively: {e}")
 
-            # 5. Extraction for Buildings + Step 6 Face-to-Face Topology
+            # 5. Extraction for Buildings + Topology
             buildings = []
-            if b_ids and step2_buildings.exists():
+            if b_ids and step2_buildings and step2_buildings.exists():
                 ids_str = ", ".join([f"'{uid}'" for uid in b_ids])
                 if ids_str:
-                    step6_store = step_dirs.get('step_6', run_dir / "step_6") / f"face_to_face_store_{toi_name}.parquet"
                     f2f_join = ""
                     select_f2f = "0 AS found, '[]'::VARCHAR AS facing_segments_json"
                     
-                    if step6_store.exists():
-                        f2f_join = f"LEFT JOIN read_parquet('{step6_store.as_posix()}') f2f ON b.id = f2f.building_id"
-                        select_f2f = "CASE WHEN len(f2f.facing_segments) > 0 THEN 1 ELSE 0 END AS found, CAST(to_json(f2f.facing_segments) AS VARCHAR) AS facing_segments_json"
+                    if topo_dir:
+                        step6_store = topo_dir / f"face_to_face_store_{toi_name}.parquet"
+                        if step6_store.exists():
+                            f2f_join = f"LEFT JOIN read_parquet('{step6_store.as_posix()}') f2f ON b.id = f2f.building_id"
+                            select_f2f = "CASE WHEN len(f2f.facing_segments) > 0 THEN 1 ELSE 0 END AS found, CAST(to_json(f2f.facing_segments) AS VARCHAR) AS facing_segments_json"
                         
                     bld_query = f"""
                         SELECT

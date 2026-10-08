@@ -61,7 +61,7 @@ def run_step_5(config: Dict[str, Any], run_dir: Path) -> None:
     No globbing fallback is used.
     """
     # [GLOBAL-ARC-25] Strict lookup
-    if not bool(config["step_5.enabled"]):
+    if not bool(config["alias_metrics.enabled"]):
         return
 
     logger.info("📈 Starting Step 5: Analytical Consolidation & Multimodal Metrics Generation.")
@@ -75,8 +75,8 @@ def run_step_5(config: Dict[str, Any], run_dir: Path) -> None:
         toi_name = str(config["global.toi_name"])
         
         # [REG-GEN-SRC-01] Encapsulated Data Routing Strategy via Centralized Utility
-        step3_input_dir = resolve_step_input_dir(config, run_dir, current_step_id=5, dependency_step_id=3, custom_fallback_key="step_5.in_fallback_dir_step_3")
-        step4_input_dir = resolve_step_input_dir(config, run_dir, current_step_id=5, dependency_step_id=4, custom_fallback_key="step_5.in_fallback_dir_step_4")
+        step3_input_dir = resolve_step_input_dir(config, run_dir, current_step_id=5, dependency_step_id=3, custom_fallback_key="alias_metrics.in_fallback_dir_step_3")
+        step4_input_dir = resolve_step_input_dir(config, run_dir, current_step_id=5, dependency_step_id=4, custom_fallback_key="alias_metrics.in_fallback_dir_step_4")
     except KeyError as e:
         logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in Step 5 initialization: {e}")
         raise

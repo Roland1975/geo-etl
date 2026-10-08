@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: 12
+# VERSION ID: 15
 
 import os
 import sys
@@ -9,6 +9,7 @@ import time
 import re
 import configparser
 import yaml
+import importlib
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, Any, Optional, Callable
@@ -21,17 +22,10 @@ except ImportError:
     _generate_docs = None
 
 # [GLOBAL-CFG-1] Direct Python import of the configuration (via the INI bridge)
-from config.settings import CONFIG, OVERTURE_SCHEMAS
+from config.settings import CONFIG
 from core.engine import clean_temp_spill
 from core.parquet_contracts import ParquetContractValidator
-from steps.step_0 import run_step_0
-from steps.step_1 import run_step_1
-from steps.step_2 import run_step_2
-from steps.step_3 import run_step_3
-from steps.step_4 import run_step_4
-from steps.step_5 import run_step_5
-from steps.step_6 import run_step_6
-from steps.step_99 import run_step_99
+from steps.utils_execution import resolve_dependencies
 
 # ANSI Color Codes for Console Highlights
 COLOR_GREEN = "\033[92m"
@@ -209,124 +203,40 @@ def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str) ->
     else:
         main_logger.warning("tools.generate_docs.generate_html_docs utility not found. Skipping HTML Time Capsule generation.")
 
-def display_global_execution_plan(run_id: str, run_dir: Path) -> None:
+def display_global_execution_plan(run_id: str, run_dir: Path, config: Dict[str, Any]) -> None:
     main_logger.info("==================================================")
-    main_logger.info(f"🚀 {COLOR_BOLD_YELLOW}STARTING GEO ETL PIPELINE{COLOR_RESET}")
+    main_logger.info(f"🚀 {COLOR_BOLD_YELLOW}STARTING GEO ETL DAG DISPATCHER{COLOR_RESET}")
     main_logger.info("==================================================")
     main_logger.info(f"Run ID: {COLOR_CYAN}{run_id}{COLOR_RESET}")
     main_logger.info(f"Environment frozen in: {COLOR_CYAN}{run_dir.as_posix()}{COLOR_RESET}")
-    # [GLOBAL-ARC-25] Strict lookup
-    engine_mode = str(CONFIG["engine.mode"]).upper()
+    
+    try:
+        engine_mode = str(config["engine.mode"]).upper()
+    except KeyError:
+        engine_mode = "UNKNOWN"
+        
     main_logger.info(f"Engine Mode: {COLOR_MAGENTA}{engine_mode}{COLOR_RESET}")
     main_logger.info("==================================================")
 
-def log_step_context(step_id: str, title: str, config: Dict[str, Any], run_dir: Path, reads_from: Optional[str] = None, schema_source_step: Optional[str] = None) -> None:
+def log_step_context(alias: str, config: Dict[str, Any], run_dir: Path, inputs_dict: Dict[str, Path]) -> None:
     """
-    Logs the execution context strictly without mutating the config dictionary.
-    Ensures absolute compliance with [REG-GEN-SRC-01] Encapsulation.
+    [REG-GEN-SRC-01] Dynamic Context Logging for DAG execution.
+    Agnostic of legacy step definitions.
     """
+    try:
+        title = str(config[f"{alias}.title"])
+    except KeyError:
+        title = f"Executing Alias: {alias.upper()}"
+    
     main_logger.info("")
     main_logger.info(f"{COLOR_BOLD_YELLOW}{title}{COLOR_RESET}")
     
-    if reads_from:
-        # [GLOBAL-ARC-25] Strict access, no permissive defaults
-        use_current = bool(config[f"{step_id}.load_step_{reads_from}_current_run"])
-            
-        if use_current:
-            target_path = run_dir / f"step_{reads_from}"
-            main_logger.info(f"   🔗 Routing Strategy: {COLOR_GREEN}CURRENT RUN{COLOR_RESET} -> {COLOR_CYAN}{target_path.as_posix()}{COLOR_RESET}")
-        else:
-            fallback = str(config[f"{step_id}.in_fallback_dir"])
-            main_logger.info(f"   🔗 Routing Strategy: {COLOR_YELLOW}FALLBACK DIR{COLOR_RESET} -> {COLOR_CYAN}{fallback}{COLOR_RESET}")
-            
-    elif step_id == "step_5":
-        use_s3 = bool(config["step_5.load_step_3_current_run"])
-        fb_s3 = str(config["step_5.in_fallback_dir_step_3"])
-        p3 = (run_dir / "step_3").as_posix() if use_s3 else fb_s3
-        c3 = COLOR_GREEN if use_s3 else COLOR_YELLOW
+    for dep, path in inputs_dict.items():
+        route_str = "CURRENT RUN" if run_dir in path.parents else "FALLBACK DIR"
+        color = COLOR_GREEN if route_str == "CURRENT RUN" else COLOR_YELLOW
+        main_logger.info(f"   🔗 Routing [{dep}]: {color}{route_str}{COLOR_RESET} -> {COLOR_CYAN}{path.as_posix()}{COLOR_RESET}")
         
-        use_s4 = bool(config["step_5.load_step_4_current_run"])
-        fb_s4 = str(config["step_5.in_fallback_dir_step_4"])
-        p4 = (run_dir / "step_4").as_posix() if use_s4 else fb_s4
-        c4 = COLOR_GREEN if use_s4 else COLOR_YELLOW
-        
-        main_logger.info(f"   🔗 Routing Strategy (Feature Store): {c3}{'CURRENT RUN' if use_s3 else 'FALLBACK DIR'}{COLOR_RESET} -> {COLOR_CYAN}{p3}{COLOR_RESET}")
-        main_logger.info(f"   🔗 Routing Strategy (Coverage Matrix): {c4}{'CURRENT RUN' if use_s4 else 'FALLBACK DIR'}{COLOR_RESET} -> {COLOR_CYAN}{p4}{COLOR_RESET}")
-        
-    elif step_id == "step_99":
-        base_dir = run_dir.parents[2]
-        for i in range(6):
-            use_current = bool(config[f"step_99.load_step_{i}_current_run"])
-            fb_i = str(config[f"step_99.in_fallback_dir_step_{i}"])
-                
-            p_val = (run_dir / f"step_{i}").as_posix() if use_current else fb_i
-            c_color = COLOR_GREEN if use_current else COLOR_YELLOW
-            route_str = "CURRENT RUN" if use_current else "FALLBACK DIR"
-            main_logger.info(f"   🔗 Routing Strategy (Step {i}): {c_color}{route_str}{COLOR_RESET} -> {COLOR_CYAN}{p_val}{COLOR_RESET}")
-    
-    main_logger.info("   ⚙️ Active Schemas & Parameters:")
-    schemas_found = False
-    
-    if step_id not in ["step_4", "step_5", "step_6", "step_99"]:
-        target_schema_step = schema_source_step if schema_source_step else step_id
-        for schema in OVERTURE_SCHEMAS:
-            schema_key = f"{target_schema_step}.{schema}"
-            # Safe access since OVERTURE_SCHEMAS loops over a static list which might not be declared in all steps
-            if schema_key in config and bool(config[schema_key]):
-                main_logger.info(f"       -> {schema.ljust(30)} {COLOR_GREEN}✔ True{COLOR_RESET}")
-                schemas_found = True
-                
-    if step_id == "step_4" or step_id == "step_5":
-        # MIGRATION: Lecture depuis le namespace global
-        profiles = config["global.routing_profiles"]
-        main_logger.info(f"       -> Routing Profiles: {COLOR_CYAN}{len(profiles)} active{COLOR_RESET}")
-        if step_id == "step_4":
-            for p in profiles:
-                mode = p["mode"]
-                contour = p["contour"]
-                target_res = p["target_res"]
-                main_logger.info(f"          - Mode: {mode}, Contour: {contour}m, Res: {target_res}")
-        schemas_found = True
-        
-    elif step_id == "step_6":
-        try:
-            raw_params = config["step_6.road_parameters"]
-            if isinstance(raw_params, str):
-                import json, ast
-                try:
-                    road_params = json.loads(raw_params)
-                except Exception:
-                    road_params = ast.literal_eval(raw_params)
-            else:
-                road_params = raw_params
-                
-            main_logger.info(f"       -> Face-to-Face Road Classes: {COLOR_CYAN}{len(road_params)} active{COLOR_RESET}")
-            for r_class, p in road_params.items():
-                try:
-                    distances = p['distances']
-                    active_passes = p['active_passes']
-                    seg = p['seg']
-                    main_logger.info(f"          - Class: {r_class}, Distances: {distances}m, Active Passes: {active_passes}, Seg: {seg}m")
-                except KeyError as e:
-                    main_logger.error(f"[GLOBAL-ARC-25] Missing key in road_parameters for class '{r_class}': {e}")
-                    raise e
-            schemas_found = True
-        except KeyError as e:
-            main_logger.error(f"[GLOBAL-ARC-25] Missing step_6.road_parameters in configuration: {e}")
-            raise e
-            
-    elif step_id == "step_99":
-        r_sem = config['step_99.run_semantic_matrix']
-        r_spa = config['step_99.run_spatial_analytics']
-        r_exp = config['step_99.run_exploration_queries']
-            
-        main_logger.info(f"       -> Semantic Matrix:  {COLOR_CYAN}{r_sem}{COLOR_RESET}")
-        main_logger.info(f"       -> Spatial Analytics: {COLOR_CYAN}{r_spa}{COLOR_RESET}")
-        main_logger.info(f"       -> Exploration Queries: {COLOR_CYAN}{r_exp}{COLOR_RESET}")
-        schemas_found = True
-        
-    if not schemas_found:
-         main_logger.info(f"       -> {COLOR_RED}No schemas activated{COLOR_RESET}")
+    main_logger.info("   ⚙️ Parameters injected (See YAML Time Capsule for full details).")
 
 
 def main() -> None:
@@ -335,7 +245,11 @@ def main() -> None:
     timestamp = datetime.now().strftime("%Y%m%dT%H%M%S")
     run_id = f"ISO_{timestamp}"
     
-    base_dir = Path(str(CONFIG["global.output_base_dir"]))
+    try:
+        base_dir = Path(str(CONFIG["global.output_base_dir"]))
+    except KeyError:
+        base_dir = Path("data/runs")
+        
     run_dir = base_dir / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     
@@ -344,47 +258,62 @@ def main() -> None:
     latest_version = get_latest_doc_version()
     freeze_run_artifacts(run_dir, CONFIG, version=latest_version)
     
-    display_global_execution_plan(run_id, run_dir)
+    display_global_execution_plan(run_id, run_dir, CONFIG)
     
     try:
-        # [GLOBAL-ARC-25] Strict Config Enforcement: Direct access (raises KeyError if missing)
-        if bool(CONFIG["step_0.enabled"]):
-            log_step_context("step_0", "⚙    --- [ STEP 0: RAW NETWORK DOWNLOAD (WGS84) ] --- ⚙️", CONFIG, run_dir)
-            run_step_0(CONFIG, run_dir)
-        
-        if bool(CONFIG["step_1.enabled"]):
-            log_step_context("step_1", "🧬 --- [ STEP 1: H3 INDEXATION & LAMBERT 2008 CONVERSION ] --- 🧬", CONFIG, run_dir, reads_from="0")
-            run_step_1(CONFIG, run_dir)
+        # [GLOBAL-ARC-25] Strict Config Enforcement for DAG Execution
+        try:
+            # Fallback temporaire sur une liste statique si l'INI n'est pas encore migré
+            if "dag.execution_order" in CONFIG:
+                execution_order = CONFIG["dag.execution_order"]
+            else:
+                execution_order = ["step_0", "step_1", "step_2", "step_3", "step_4", "step_5", "step_6", "step_99"]
+        except KeyError:
+            raise KeyError("[GLOBAL-ARC-25] Missing 'dag.execution_order' in global configuration.")
 
-        if bool(CONFIG["step_2.enabled"]):
-            log_step_context("step_2", "🧠 --- [ STEP 2: SEMANTIC & SPATIAL FILTERING ] --- 🧠", CONFIG, run_dir, reads_from="1")
-            run_step_2(CONFIG, run_dir)
-
-        if bool(CONFIG["step_3.enabled"]):
-            log_step_context("step_3", "🧩    --- [ STEP 3: SPATIAL FEATURE STORE (NODE SCHEMA) ] --- 🧩", CONFIG, run_dir, reads_from="2", schema_source_step="step_2")
-            run_step_3(CONFIG, run_dir)
-
-        if bool(CONFIG["step_4.enabled"]):
-            log_step_context("step_4", "🌐    --- [ NETWORK-CENTRIC ROUTING & COVERAGE MATRIX ] --- 🌐", CONFIG, run_dir, reads_from="2")
-            run_step_4(CONFIG, run_dir)
+        for alias in execution_order:
+            enabled_key = f"{alias}.enabled"
             
-        if bool(CONFIG["step_5.enabled"]):
-            log_step_context("step_5", "📈    --- [ STEP 5: ANALYTICAL CONSOLIDATION & METRICS ] --- 📈", CONFIG, run_dir)
-            run_step_5(CONFIG, run_dir)
-            
-        if bool(CONFIG["step_6.enabled"]):
-            log_step_context("step_6", "🏘️    --- [ STEP 6: STREET-TO-BUILDING TOPOLOGY ] --- 🏘️", CONFIG, run_dir, reads_from="2")
-            run_step_6(CONFIG, run_dir)
-            
-        if bool(CONFIG["step_99.enabled"]):
-            log_step_context("step_99", "🔬    --- [ STEP 99: POST-RUN QUALITY Assurance ] --- 🔬", CONFIG, run_dir)
-            run_step_99(CONFIG, run_dir)
-            
+            if enabled_key in CONFIG and bool(CONFIG[enabled_key]):
+                # Résolution dynamique de l'exécuteur physique [DAG Architecture]
+                try:
+                    if f"{alias}.executor" in CONFIG:
+                        raw_executor = str(CONFIG[f"{alias}.executor"])
+                        # Sécurisation du namespace de module (ex: 'exec_semantic_mapping' -> 'executors.exec_semantic_mapping')
+                        executor_module = raw_executor if "." in raw_executor else f"executors.{raw_executor}"
+                    else:
+                        # Rétrocompatibilité temporaire (ex: 'step_1' -> 'steps.step_1')
+                        executor_module = f"steps.{alias}"
+                except KeyError:
+                    raise KeyError(f"[GLOBAL-ARC-25] Missing executor definition for alias '{alias}'")
+                    
+                # Résolution des dépendances en dictionnaire (Smart Routing 1A)
+                inputs_dict = resolve_dependencies(CONFIG, run_dir, alias)
+                
+                log_step_context(alias, CONFIG, run_dir, inputs_dict)
+                
+                # Import dynamique
+                try:
+                    module = importlib.import_module(executor_module)
+                except ImportError as e:
+                    raise ImportError(f"[GLOBAL-ARC-27] Failed to load dynamically executor module '{executor_module}': {e}")
+                
+                # Exécution Polymorphe
+                if hasattr(module, "run"):
+                    module.run(CONFIG, run_dir, alias, inputs_dict)
+                else:
+                    # Pont de Rétrocompatibilité (Micro-Itération 1 -> 2)
+                    legacy_func = f"run_{alias}"
+                    if hasattr(module, legacy_func):
+                        getattr(module, legacy_func)(CONFIG, run_dir)
+                    else:
+                        raise AttributeError(f"[GLOBAL-ARC-27] Executor {executor_module} lacks standard 'run' or legacy '{legacy_func}' method.")
+                        
         clean_temp_spill(CONFIG)
 
         elapsed_time = time.time() - start_time
         main_logger.info("")
-        main_logger.info(f"🎉 {COLOR_GREEN}ETL PIPELINE FINISHED{COLOR_RESET} (Time: {elapsed_time:.2f}s)")
+        main_logger.info(f"🎉 {COLOR_GREEN}ETL DAG PIPELINE FINISHED{COLOR_RESET} (Time: {elapsed_time:.2f}s)")
         
     except Exception as e:
         elapsed_time = time.time() - start_time

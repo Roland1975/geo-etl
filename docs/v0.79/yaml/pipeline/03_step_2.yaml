@@ -1,0 +1,67 @@
+# docs/v0.79/yaml/pipeline/03_step_2.yaml
+# VERSION ID: 04
+document:
+  title: "GEO ETL Pipeline - Step 2"
+  version: "v0.67"
+  description: "Filtrage sémantique et compression spatiale anti-stacking."
+
+steps:
+  - id: "step_2"
+    title: "Step 2: Semantic Pruning & Quality Filtering"
+    ini_keys:
+      - key: "step_2.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape 2."
+      - key: "step_2.load_step_1_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Contrôle si le moteur consomme les données extraites lors de cette session ou pioche dans le dossier de secours."
+      - key: "step_2.in_fallback_dir"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Chemin du dossier de secours utilisé dynamiquement si load_step_1_current_run est défini sur False."
+      - key: "step_2.[schema]_categories"
+        tag: "[REG-FLT-SEM-01]"
+        description: "Tableaux dictant les valeurs autorisées pour chaque entité (ex: ['residential', 'commercial'])."
+      - key: "step_2.confidence"
+        tag: "[REG-PLC-QUAL-01]"
+        description: "Seuil de survie pour l'indice de qualité de la métadonnée Overture."
+      - key: "step_2.building_min_area_m2"
+        tag: "[REG-FLT-GEO-01]"
+        description: "Seuil géométrique détruisant tout bâtiment inférieur à la surface exprimée en mètres carrés."
+      - key: "step_2.dedup_h3_resolution"
+        tag: "[REG-FLT-DEDUP-01]"
+        description: "Résolution très fine (généralement 15) utilisée comme clé de clustering pour compresser les points empilés."
+    data_flow:
+      read: "Reprojected and indexed GeoParquets (from Step 1 or local fallback)."
+      write: "Filtered and deduplicated GeoParquets, validated against the Master contract, written in data/runs/ISO_XXXXXX/step_2/."
+    tasks:
+      - id: "1"
+        name: "Safe Introspection & Filtering"
+        details:
+          - "Strictly resolve routing source encapsulated within the step via [REG-GEN-SRC-01] without external orchestration mutation."
+          - "Probe strict structural paths wrapping the SQL evaluation in a try...except BinderException to inject WHERE 1=0 bypasses dynamically [GLOBAL-ARC-15]."
+          - "Execute INI Dictionary filtering dropping unauthorized entities [REG-FLT-SEM-01]."
+          - "Reject entities strictly dropping below the step_2.confidence value [REG-PLC-QUAL-01]."
+          - "Append geometric metrics (e.g. Area > 20 m²) exclusively for buildings [REG-FLT-GEO-01]."
+      - id: "2"
+        name: "Hybrid Anti-Stacking Deduplication [REG-FLT-DEDUP-01]"
+        details:
+          - "Target Point geometries strictly (places_place, transit_stop, addresses_address) to bypass line/polygon topological collision."
+          - "Compute H3 micro-cells (Resolution 15) directly on feature centroids."
+          - "Execute Semantic GROUP BY clustering combining type, semantic descriptors, and spatial micro-proximity."
+          - "Retain FIRST(id) as the master geometry and aggregate remaining identical IDs into the siblings_ids array."
+      - id: "3"
+        name: "Data Contract (Filtered Schema)"
+        details:
+          - "Input/Output CRS: EPSG:3812 (Lambert 2008)."
+          - "Cardinality: 1-1 (Volumetry heavily reduced by logical filters and physical point compression)."
+          - "GeoParquet Contract [GLOBAL-ARC-36]: Strictly validated at runtime against config/parquet_contracts.yaml SSOT before export."
+    business_logic: >
+      Le Step 2 purge le bruit du réseau en lisant de manière autonome sa source de données (Run actuel ou Fallback) [REG-GEN-SRC-01]. 
+      Le code SQL emploie une introspection sécurisée [GLOBAL-ARC-15] pour vérifier l'existence des clés complexes au sein 
+      du struct "misc" avant d'y appliquer les tableaux de tolérance INI exigés [REG-FLT-SEM-01]. 
+      La qualité intrinsèque est assurée en détruisant les objets sous le seuil de confiance [REG-PLC-QUAL-01] et, dans le cas des bâtiments, 
+      les polygones assimilables à des débris topologiques via leur aire [REG-FLT-GEO-01]. 
+      L'évolution architecturale clé réside dans la déduplication anti-stacking [REG-FLT-DEDUP-01]. Pour les géométries ponctuelles, 
+      le moteur génère une grille microscopique H3 (résolution 15) et fusionne les entités de même nature. L'ID principal survit, 
+      tandis que les doublons sont encapsulés dans le vecteur "siblings_ids", prévenant une explosion logarithmique des intersections 
+      spatiales lors de l'étape 3. Le schéma est strictement validé via le ParquetContractValidator (Fail-Fast) [GLOBAL-ARC-36].

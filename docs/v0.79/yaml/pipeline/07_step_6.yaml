@@ -1,0 +1,53 @@
+# docs/v0.79/yaml/pipeline/07_step_6.yaml
+# VERSION ID: 03
+document:
+  title: "GEO ETL Pipeline - Step 6"
+  version: "v0.78"
+  description: "Topological Face-to-Face Extraction (Street-to-Building). Gère les relations 1-N pour les bâtiments d'angle (Corner Buildings)."
+
+steps:
+  - id: "step_6"
+    title: "Step 6: Street-to-Building Topology (Face-to-Face)"
+    ini_keys:
+      - key: "step_6.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape 6."
+      - key: "step_6.load_step_2_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Résolution autonome de la source des réseaux et bâtiments filtrés."
+      - key: "step_6.in_fallback_dir"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dossier de secours pour l'ingestion."
+      - key: "step_6.road_parameters"
+        tag: "[GLOBAL-CFG-1]"
+        description: "Dictionnaire des paramètres de vagues concentriques dynamiques par classe routière (ex: {'primary': {'distances': [3.0, 7.0, 11.0, 15.0], 'active_passes': [1, 2], 'seg': 5.0}})."
+    data_flow:
+      read: "transportation_segment and buildings_building GeoParquets from Step 2."
+      write: "face_to_face_rays_toi.parquet (Table A) and face_to_face_store_toi.parquet (Table B) in data/runs/ISO_XXXXXX/step_6/."
+    tasks:
+      - id: "1"
+        name: "Ray-Casting Buffer Generation (Table A)"
+        details:
+          - "Generate flat-endcap buffers from Lambert 2008 geometries iteratively based on dynamic road_parameters (distances and active_passes arrays)."
+          - "Extract ExteriorRing (Boundary), segmentize by step parameter, and dump points using custom UDFs to bypass native DuckDB limits."
+          - "Index dumped points to WGS84 H3 Resolution 14 and strictly enforce GEOMETRY casting [GLOBAL-ARC-37] to prevent BLOB erosion."
+      - id: "2"
+        name: "Building Centric Cross-Join & 1-N Occlusion Resolution (Table B)"
+        details:
+          - "Pre-filter interactions exploiting H3 Resolution 9 natively [GLOBAL-ARC-23]."
+          - "Execute ST_Contains crossing Building Geometries with Ray Point Centroids (EPSG:3812)."
+          - "Apply Window Function MIN(pass_level) OVER(PARTITION BY building_id, segment_id) for Early Stopping and per-segment occlusion rejection [REG-GEO-02]."
+      - id: "3"
+        name: "Data Contract Validation"
+        details:
+          - "Strictly enforce Parquet output against Table A and Table B schemas [GLOBAL-ARC-36]. Enforce the 1-N struct generation for facing_segments."
+    business_logic: >
+      L'Étape 6 pivote l'architecture vers une logique purement topologique visant à associer chaque bâtiment à son segment routier ("en face de").
+      Pour échapper aux cross-joins massifs, l'algorithme utilise un mécanisme de Ray-Casting par vagues concentriques dynamiques [REG-GEO-02].
+      La géométrie routière Lambert (Step 2) est "bufferisée" itérativement selon les tableaux `distances` et `active_passes` configurés dans `road_parameters`, 
+      dont on extrait le contour (Boundary) puis segmenté en points (via ST_DumpPoints_UDF).
+      Ces milliers de "rayons" sont indexés en H3 Résolution 14 avec un typage strictement préservé (`::GEOMETRY`) pour prévenir toute érosion de type (Table A) [GLOBAL-ARC-37]. 
+      Ensuite, l'orchestrateur déduit le parent H3 Macro (Résolution 9) de ces rayons pour réaliser un EQUI-JOIN pré-filtrant Anti-OOM [GLOBAL-ARC-23] contre les bâtiments (Table B).
+      Le masquage (Occlusion) entre bâtiments est résolu élégamment en SQL par une Window Function `MIN(pass_level) OVER(PARTITION BY building_id, segment_id)`. 
+      Cette approche 1-N permet de gérer parfaitement les "bâtiments d'angle" (Corner Buildings) qui font face à de multiples routes simultanément, 
+      en encapsulant les résultats dans le tableau de structures `facing_segments`.

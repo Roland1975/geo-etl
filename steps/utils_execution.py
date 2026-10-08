@@ -1,5 +1,5 @@
 # steps/utils_execution.py
-# VERSION ID: 04
+# VERSION ID: 06
 import logging
 from typing import Callable, List, Tuple, Dict, Any
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -41,15 +41,50 @@ def get_max_threads(config: Dict[str, Any]) -> int:
     """
     return int(config["global.max_threads"])
 
+def resolve_dependencies(config: Dict[str, Any], run_dir: Path, alias_name: str) -> Dict[str, Path]:
+    """
+    [REG-GEN-SRC-01] Data Routing Strategy (DAG 1A).
+    Resolves dependencies dynamically into a dictionary of paths mapped by upstream alias.
+    """
+    inputs_dict: Dict[str, Path] = {}
+    depends_on_key = f"{alias_name}.depends_on"
+    
+    if depends_on_key not in config:
+        return inputs_dict
+        
+    dependencies = config[depends_on_key]
+    if not isinstance(dependencies, list):
+        raise TypeError(f"[GLOBAL-ARC-25] '{depends_on_key}' must be a strictly evaluated list.")
+        
+    for dep in dependencies:
+        routing_key = f"{alias_name}.load_{dep}_current_run"
+        try:
+            use_current = bool(config[routing_key])
+        except KeyError:
+            raise KeyError(f"[GLOBAL-ARC-25] Missing routing strategy key: {routing_key}")
+        
+        if use_current:
+            inputs_dict[dep] = run_dir / dep
+        else:
+            fallback_key = f"{dep}.fallback_dir"
+            try:
+                fallback_dir = Path(str(config[fallback_key]))
+            except KeyError:
+                raise KeyError(f"[GLOBAL-ARC-25] Missing fallback directory key: {fallback_key}")
+            
+            logger.info(f"   🔄 Fallback Routing Activated for {dep}: Reading from {fallback_dir}")
+            inputs_dict[dep] = fallback_dir
+            
+    return inputs_dict
+
 def resolve_step_input_dir(config: Dict[str, Any], run_dir: Path, current_step_id: int, dependency_step_id: int, custom_fallback_key: str = "") -> Path:
     """
-    [REG-GEN-SRC-01] Data Routing Strategy.
-    Dynamically resolves the input directory based on the strict INI fallback definitions.
+    [LEGACY BRIDGE] - Maintient la compatibilité avec les anciens scripts step_X.py 
+    en attendant leur renommage complet lors de la Micro-Itération 2.
     """
     current_run_key = f"step_{current_step_id}.load_step_{dependency_step_id}_current_run"
     fallback_key = custom_fallback_key if custom_fallback_key else f"step_{current_step_id}.in_fallback_dir"
     
-    # [GLOBAL-ARC-25] Strict lookup via Dict access
     use_current = bool(config[current_run_key])
     
     if use_current:

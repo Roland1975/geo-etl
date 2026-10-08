@@ -21,7 +21,7 @@ def run_step_3(config: Dict[str, Any], run_dir: Path) -> None:
     Pivots the architecture to a spatial primary key (h3_index) via vector arrays.
     """
     # [GLOBAL-ARC-25] Strict Config Enforcement
-    if not bool(config["step_3.enabled"]):
+    if not bool(config["alias_feature_store.enabled"]):
         logger.info("Step 3 is disabled. Skipping.")
         return
 
@@ -29,7 +29,7 @@ def run_step_3(config: Dict[str, Any], run_dir: Path) -> None:
     
     try:
         toi_name = str(config["global.toi_name"])
-        target_resolutions = config["step_3.target_resolutions"]
+        target_resolutions = config["alias_feature_store.target_resolutions"]
         if not isinstance(target_resolutions, list) or not target_resolutions:
             raise ValueError("[GLOBAL-ARC-25] step_3.target_resolutions must be a non-empty list.")
             
@@ -50,7 +50,7 @@ def run_step_3(config: Dict[str, Any], run_dir: Path) -> None:
         # Identify valid parquet files from Step 2
         source_tables = []
         for schema in OVERTURE_SCHEMAS:
-            schema_key = f"step_3.{schema}"
+            schema_key = f"alias_feature_store.{schema}"
             is_active = bool(config[schema_key]) if schema_key in config else False
                 
             if not is_active:

@@ -1,5 +1,5 @@
 # tests/test_REG_GEN_GEO_01_bbox.py
-# VERSION ID: 04
+# VERSION ID: 06
 import duckdb
 from core.logic_step_1 import Step1Processor
 from core.parquet_contracts import ParquetContractValidator
@@ -10,7 +10,8 @@ def test_REG_GEN_GEO_01_bbox_filter(memory_db: duckdb.DuckDBPyConnection) -> Non
     [REG-GEN-GEO-01] Strict BBOX Pre-Filtering.
     [GLOBAL-ARC-28] Native SQL Mocking strictly adheres to SSOT.
     """
-    contract = ParquetContractValidator._get_step_contract("Step 0")
+    # [DAG-ARCHITECTURE] Cible le nouvel exécuteur sémantique
+    contract = ParquetContractValidator._get_contract("exec_semantic_mapping")
     rows = [
         {"id": "'in'", "geometry": "ST_GeomFromText('POINT(4.35 50.81)')", "theme": "'places'", "type": "'place'", "version": "1", "misc": "{'category': 'cafe'}"},
         {"id": "'out'", "geometry": "ST_GeomFromText('POINT(2.35 48.85)')", "theme": "'places'", "type": "'place'", "version": "1", "misc": "{'category': 'cafe'}"}

@@ -1,5 +1,5 @@
 # core/logic_step_2.py
-# VERSION ID: 13
+# VERSION ID: 14
 import duckdb
 import logging
 from typing import List, Optional
@@ -31,20 +31,12 @@ class Step2Processor:
                 
             contract = None
             for c in contracts_list:
-                try:
-                    step_val = c["step"]
-                except KeyError:
-                    step_val = ""
-                try:
-                    theme_val = c["theme"]
-                except KeyError:
-                    theme_val = None
-                try:
-                    type_val = c["type"]
-                except KeyError:
-                    type_val = None
+                # [DAG-ARCHITECTURE] Support agnostic executor matching or legacy steps
+                c_exec = c.get("executor", c.get("step", ""))
+                c_theme = c.get("theme")
+                c_type = c.get("type")
                     
-                if step_val.startswith("Step 0") and theme_val == theme and type_val == feature_type:
+                if (c_exec.startswith("exec_semantic_mapping") or c_exec.startswith("Step 0")) and c_theme == theme and c_type == feature_type:
                     contract = c
                     break
                     

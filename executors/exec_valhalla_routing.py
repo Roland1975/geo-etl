@@ -1,0 +1,163 @@
+# executors/exec_valhalla_routing.py
+# VERSION ID: 01
+import logging
+from pathlib import Path
+from typing import Dict, Any, List
+
+from core.logic_step_4 import Step4ValhallaProcessor
+from core.engine import get_duckdb_connection
+from core.parquet_contracts import ParquetContractValidator
+from steps.utils_execution import (
+    execute_concurrent_batch,
+    get_max_threads,
+    trigger_continuous_audits
+)
+
+logger = logging.getLogger(__name__)
+
+def _execute_and_export(
+    config: Dict[str, Any], 
+    source_expr: str, 
+    table_name: str, 
+    out_parquet: Path, 
+    profile: Dict[str, Any], 
+    api_url: str, 
+    smoothing_profiles: Dict[str, Any], 
+    habitable_roads: List[str],
+    segmentize_step_m: float,
+    valhalla_timeout_sec: int
+) -> int:
+    try:
+        costing = str(profile["mode"])
+        contour = int(profile["contour"])
+        target_res = int(profile["target_res"])
+        origin_res = int(profile["origin_res"])
+    except KeyError as e:
+        logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in routing profile inside Thread. Missing key: {e}")
+        raise
+    
+    logger.info(f"Generating '{costing}' ({contour}m) Isochrones via Network-Centric Seed (Origin Res {origin_res} -> Target Res {target_res})...")
+    
+    context_id = f"exec_iso_{costing}_{contour}"
+    conn = get_duckdb_connection(config, context_id=context_id)
+    
+    processor = Step4ValhallaProcessor(
+        conn, 
+        api_url=api_url, 
+        smoothing_profiles=smoothing_profiles, 
+        habitable_roads_classes=habitable_roads,
+        segmentize_step_m=segmentize_step_m,
+        valhalla_timeout_sec=valhalla_timeout_sec,
+        config=config
+    )
+    
+    try:
+        processor.process_isochrones(source_expression=source_expr, output_table_name=table_name, profile=profile)
+        
+        res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
+        count = res[0] if res else 0
+        
+        # [GLOBAL-ARC-25] Strict lookup
+        export_pq = bool(config["global.export_parquet"])
+            
+        if export_pq:
+            logger.info(f"Exporting Flattened Macro/Micro Table ({costing}-{contour}m) to Parquet...")
+            conn.execute(f"COPY {table_name} TO '{out_parquet.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD')")
+            
+            # [GLOBAL-ARC-27] Enforce Data Contract via Fail-Fast natively linked to dynamic resolutions
+            contract = ParquetContractValidator.get_coverage_schema_contract(target_res)
+            ParquetContractValidator.validate_file(conn, out_parquet, contract, require_misc=False, rule_tag="[REG-H3-SCH-03]")
+            
+        logger.info(f"Successfully processed {costing}-{contour}m isochrones -> \033[1;92m{count}\033[0m features saved. (Peak RAM: {processor.peak_memory_mb:.1f} MB)")
+        
+    except Exception as e:
+        logger.error(f"Critical execution error in Valhalla Thread '{costing}-{contour}m': {e}")
+        raise e
+    finally:
+        conn.close()
+        
+    return int(count)
+
+def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dict[str, Path]) -> None:
+    """
+    [DAG-ARCHITECTURE] Network-Centric Valhalla Routing.
+    Agnostic execution: fully driven by its dynamically assigned 'alias_name'.
+    Scans inputs_dict for 'transportation_segment' or 'transit_route'.
+    """
+    logger.info(f"Starting Executor: Network-Centric Valhalla Routing under alias '{alias_name}'.")
+    
+    try:
+        # [GLOBAL-ARC-25] Cross-step parameter promoted to global
+        routing_profiles = config["global.routing_profiles"]
+        if not isinstance(routing_profiles, list):
+            raise ValueError("[GLOBAL-ARC-25] global.routing_profiles must be a strictly evaluated list of dictionaries.")
+            
+        api_url = str(config[f"{alias_name}.valhalla_api_url"])
+        smoothing_profiles = config[f"{alias_name}.isochrone_smoothing_profiles"]
+        habitable_roads = config[f"{alias_name}.habitable_roads_classes"]
+        
+        segmentize_step_m = float(config["global.segmentize_step_m"])
+        valhalla_timeout_sec = int(config[f"{alias_name}.valhalla_timeout_sec"])
+        toi_name = str(config["global.toi_name"])
+        
+    except KeyError as e:
+        logger.error(f"[GLOBAL-ARC-25] Initialization failed during executor. Missing key: {e}")
+        raise
+    
+    out_dir = run_dir / alias_name
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    tasks = []
+    for profile in routing_profiles:
+        try:
+            costing = str(profile["mode"])
+            contour = int(profile["contour"])
+        except KeyError as e:
+            logger.error(f"[GLOBAL-ARC-25] Profile missing mandatory key: {e}")
+            raise
+        
+        # Predict target network pattern based on costing
+        if costing == "transit":
+            target_pattern = f"transit_route_{toi_name}.parquet"
+            try:
+                ref_date = str(config["global.transit_reference_date"])
+                ref_time = str(config["global.transit_reference_time"])
+                profile["date_time"] = {
+                    "type": 1,
+                    "value": f"{ref_date}T{ref_time}"
+                }
+            except KeyError:
+                logger.warning("Mode transit activé mais date/heure de référence absentes. (Risque de graphe vide).")
+        else:
+            target_pattern = f"transportation_segment_{toi_name}.parquet"
+            
+        # Locate network source across all upstream dependencies
+        input_file = None
+        for dep_dir in inputs_dict.values():
+            candidate = dep_dir / target_pattern
+            if candidate.exists():
+                input_file = candidate
+                break
+                
+        if not input_file:
+            logger.warning(f"Source Network file not found for pattern '{target_pattern}'. Skipping Routing for {costing}-{contour}m.")
+            continue
+            
+        out_table = f"out_iso_{costing}_{contour}"
+        out_parquet = out_dir / f"isochrones_{costing}_{contour}m_{toi_name}.parquet"
+        source_expr = f"read_parquet('{input_file.as_posix()}')"
+        
+        args = (config, source_expr, out_table, out_parquet, profile, api_url, smoothing_profiles, habitable_roads, segmentize_step_m, valhalla_timeout_sec)
+        tasks.append((_execute_and_export, args, f"{costing}_{contour}m"))
+        
+    try:
+        max_threads = get_max_threads(config)
+    except KeyError as e:
+        logger.error(f"[GLOBAL-ARC-25] Strict Config Enforcement failed: {e}")
+        raise
+        
+    total_saved = execute_concurrent_batch(tasks, max_workers=min(len(routing_profiles), max_threads) if routing_profiles else 1)
+    logger.info(f"Routing processing successfully concluded. Total origins routed: \033[1;92m{total_saved}\033[0m.")
+
+    exported_files = list(out_dir.glob("isochrones_*.parquet"))
+    trigger_continuous_audits(config, run_dir, alias_name, exported_files)
