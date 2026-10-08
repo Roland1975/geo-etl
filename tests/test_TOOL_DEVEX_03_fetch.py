@@ -1,5 +1,5 @@
 # tests/test_TOOL_DEVEX_03_fetch.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import pytest
 from unittest.mock import patch, MagicMock
@@ -18,8 +18,10 @@ def test_TOOL_DEVEX_03_fetch_overture_override(mock_load_config: MagicMock, mock
     config["global.active_toi"] = "uccle_churchill"
     config["global.toi_uccle_churchill"] = [4.34, 50.80, 4.37, 50.81]
     config["global.toi_colfontaine_commune"] = [3.81, 50.38, 3.88, 50.42]
-    config["step_0.overture_release"] = "2026-08-19.0"
-    config["step_0.places_place"] = True
+    
+    # Bascule sur la nouvelle nomenclature DAG
+    config["alias_mapping.overture_release"] = "2026-08-19.0"
+    config["alias_mapping.places_place"] = True
     
     mock_load_config.return_value = config
     

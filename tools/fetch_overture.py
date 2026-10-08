@@ -1,5 +1,5 @@
 # tools/fetch_overture.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import argparse
 import sys
@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 def fetch_overture(toi_override: Optional[str] = None) -> None:
     """
     [GLOBAL-ARC-12] Autonomously orchestrates the remote ingestion of Overture Maps Data.
-    Decoupled from Step 0 to improve resilience and allow multi-TOI pre-fetching.
+    Decoupled from alias_mapping to improve resilience and allow multi-TOI pre-fetching.
     """
     config = load_config()
     
@@ -31,7 +31,8 @@ def fetch_overture(toi_override: Optional[str] = None) -> None:
         bbox_str = f"{min_lon},{min_lat},{max_lon},{max_lat}"
         
         # 2. Resolve Release Definition & Base Directory [GLOBAL-CFG-1]
-        release_version = str(config["step_0.overture_release"])
+        # Bascule sur l'alias_mapping au lieu de step_0
+        release_version = str(config["alias_mapping.overture_release"])
         overture_base_dir = str(config["global.overture_base_dir"])
     except KeyError as e:
         logger.error(f"[GLOBAL-ARC-25] Missing required configuration key for Overture Fetch: {e}")
@@ -39,12 +40,13 @@ def fetch_overture(toi_override: Optional[str] = None) -> None:
         
     schemas_to_run = []
     for s in OVERTURE_SCHEMAS:
-        key = f"step_0.{s}"
+        # Scanne les thématiques actives dans alias_mapping
+        key = f"alias_mapping.{s}"
         if key in config and bool(config[key]):
             schemas_to_run.append(s)
             
     if not schemas_to_run:
-        logger.warning("No Overture schemas activated in step_0 configuration.")
+        logger.warning("No Overture schemas activated in alias_mapping configuration.")
         return
         
     # 3. Setup Immutable Directories (Enforces Versioning & TOI segregation)
