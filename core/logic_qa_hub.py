@@ -1,5 +1,5 @@
 # core/logic_qa_hub.py
-# VERSION ID: 16
+# VERSION ID: 18
 
 import duckdb
 import logging
@@ -33,7 +33,7 @@ class QAHubExtractor:
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
-        self.conn.execute("INSTALL spatial; LOAD spatial;")
+        self.conn.execute("LOAD spatial;")
         
         try:
             self.conn.create_function("h3_to_polygon_wkt", _h3_to_polygon_wkt, [int], str, null_handling="special") # type: ignore

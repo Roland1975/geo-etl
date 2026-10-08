@@ -1,5 +1,5 @@
 # core/logic_topology.py
-# VERSION ID: 11
+# VERSION ID: 14
 import duckdb
 import logging
 import time
@@ -19,7 +19,7 @@ class TopologyProcessor:
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
-        self.conn.execute("INSTALL spatial; LOAD spatial;")
+        self.conn.execute("LOAD spatial;")
         self._register_udfs()
 
     def _register_udfs(self) -> None:
@@ -34,7 +34,7 @@ class TopologyProcessor:
             try:
                 import h3
                 h_str = hex(h3_index)[2:]
-                p_str = h3.cell_to_parent(h_str, parent_res) if hasattr(h3, 'cell_to_parent') else h3.h3_to_parent(h_str, parent_res)
+                p_str = h3.cell_to_parent(h_str, parent_res) if hasattr(h3, 'cell_to_parent') else h3.h3_to_parent(h_str, parent_res)  # type: ignore
                 return int(p_str, 16)
             except Exception:
                 return 0
@@ -129,7 +129,7 @@ class TopologyProcessor:
                 WHERE ray_pt_3812 IS NOT NULL
             """
             self.conn.execute(sql_table_a)
-            t0 = log_perf("1. Ray-Casting Buffer Generation (Table A)", t0, context_id)
+            t0 = log_perf("1. Ray-Casting Buffer Generation (Table A)", t0, context_id, conn=self.conn)
 
             # Generate Table B with Anti-OOM EQUI-JOIN pre-filtering and Window Function Early Stopping (1-N mode)
             # Utilise l'indexation exhaustive générée à l'Étape 2 (sans besoin de K-Ring artificiel)
@@ -182,7 +182,7 @@ class TopologyProcessor:
                 GROUP BY building_id
             """
             self.conn.execute(sql_table_b)
-            log_perf("2. Building-Centric Cross-Join & 1-N Occlusion (Table B)", t0, context_id)
+            log_perf("2. Building-Centric Cross-Join & 1-N Occlusion (Table B)", t0, context_id, conn=self.conn)
             
             self.conn.execute("DROP TABLE tmp_raw_rays")
             

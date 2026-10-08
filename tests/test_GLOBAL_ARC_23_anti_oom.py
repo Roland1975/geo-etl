@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_23_anti_oom.py
-# VERSION ID: 06
+# VERSION ID: 07
 import duckdb
 from core.logic_indexing import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
@@ -25,3 +25,19 @@ def test_GLOBAL_ARC_23_anti_oom_massive_polygon(memory_db: duckdb.DuckDBPyConnec
     res = memory_db.execute("SELECT COUNT(*) FROM out_ocean").fetchone()
     count = res[0] if res else 0
     assert count == 1, "[GLOBAL-ARC-23] Anti-OOM Violation: Massive polygon was improperly dropped or clipped to 0."
+
+def test_GLOBAL_ARC_23_connection_tracker(memory_db: duckdb.DuckDBPyConnection) -> None:
+    """
+    [GLOBAL-ARC-23] Anti-OOM Resource Confinement.
+    Validates the ConnectionTracker singleton registers and unregisters correctly.
+    """
+    from core.engine import get_duckdb_connection, ConnectionTracker
+    tracker = ConnectionTracker()
+    tracker.active_connections.clear() # Reset for test
+    
+    config = {"engine.mode": "memory", "engine.temp_dir": "data/temp_spill", "engine.max_memory": "4GB"}
+    conn = get_duckdb_connection(config, "test_ctx")
+    
+    assert "test_ctx" in tracker.active_connections, "Connection was not registered."
+    conn.close()
+    assert "test_ctx" not in tracker.active_connections, "Connection was not unregistered on close."

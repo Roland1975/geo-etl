@@ -1,5 +1,5 @@
 # steps/utils_execution.py
-# VERSION ID: 07
+# VERSION ID: 08
 import logging
 from typing import Callable, List, Tuple, Dict, Any
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -11,8 +11,7 @@ def execute_concurrent_batch(tasks: List[Tuple[Callable, Tuple, str]], max_worke
     """
     [GLOBAL-ARC-31] Code Deduplication & Token Optimization.
     Centralizes ThreadPoolExecutor loop logic across all pipeline aliases.
-    Enforces strict exception bubbling [GLOBAL-ARC-27].
-    Returns the total count of successfully processed elements.
+    [GLOBAL-ARC-27] Enforces strict exception bubbling and immediate task cancellation to prevent cascading OOMs.
     """
     total_saved = 0
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
@@ -28,7 +27,16 @@ def execute_concurrent_batch(tasks: List[Tuple[Callable, Tuple, str]], max_worke
                 total_saved += future.result()
             except Exception as e:
                 logger.error(f"Critical failure while processing task '{task_name}': {str(e)}")
-                # [GLOBAL-ARC-27] Strict Exception Bubbling
+                
+                # [GLOBAL-ARC-27] Halt all pending tasks instantly to prevent cascading RAM overflow
+                logger.warning(f"🚨 [GLOBAL-ARC-27] Cancelling all pending threads to prevent cascading Out-Of-Memory...")
+                for f in futures_map.keys():
+                    f.cancel()
+                    
+                # Python 3.9+ shutdown parameter to cancel futures natively
+                executor.shutdown(wait=False, cancel_futures=True)
+                
+                # Bubble up the exception to halt the DAG Orchestrator
                 raise e
                 
     return total_saved

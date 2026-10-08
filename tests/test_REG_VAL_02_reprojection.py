@@ -1,5 +1,5 @@
 # tests/test_REG_VAL_02_reprojection.py
-# VERSION ID: 04
+# VERSION ID: 05
 import duckdb
 import pytest
 from unittest.mock import patch, MagicMock
@@ -21,7 +21,8 @@ def test_REG_VAL_02_reprojection(mock_post: MagicMock, memory_db: duckdb.DuckDBP
     processor = ValhallaRoutingProcessor(memory_db, api_url="http://mock", config=get_mock_config())
     processor.process_isochrones(table_name, "out_iso", {"mode": "auto", "contour": 5, "origin_res": 8, "target_res": 9})
     
-    res = memory_db.execute("SELECT ST_XMin(geom_valhalla) FROM out_iso").fetchone()
+    # Cast explicite ::GEOMETRY pour se prémunir de l'érosion BLOB induite par la Zero-RAM View [GLOBAL-ARC-44]
+    res = memory_db.execute("SELECT ST_XMin(geom_valhalla::GEOMETRY) FROM out_iso").fetchone()
     xmin = float(res[0]) if res and res[0] is not None else 0.0
     
     # Valid X coordinates in Lambert 2008 are around 649000. If reprojection failed, it would remain around 4.34.

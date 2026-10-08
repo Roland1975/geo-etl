@@ -16,32 +16,42 @@ Tu agiras en tant qu'Ingénieur Logiciel Expert, Architecte Système et Auditeur
 L'objectif de cette itération est de réaliser un audit de code chirurgical (Code Review) sur le périmètre suivant :
 
 
-### 🎯 CIBLE DE L'ITÉRATION : Nettoyage Profond, Renommage et Alignement (Architecture DAG)
+### 🎯 CIBLE DU PROMPT : Stabilisation du Refactoring "Anti-OOM" (Routing Valhalla)
 
-La migration de notre pipeline Geo-ETL vers une architecture DAG (Graphe Orienté Acyclique) est désormais fonctionnelle et validée. L'objectif de cette nouvelle micro-itération est d'éradiquer la dette technique résiduelle, de synchroniser l'ensemble de la nomenclature et de sécuriser la perte d'informations.
+**1. Contexte & Audit des accomplissements**
+Nous avons entrepris une refonte majeure du moteur géospatial `geo-etl` pour lui permettre de passer à l'échelle (Scale-Out) sur de larges territoires (ex: Bruxelles) sans crasher la RAM (OOM). 
+Le goulot d'étranglement identifié était la phase de Routing Valhalla : la création monolithique des isochrones via `CREATE TABLE AS SELECT` forçait DuckDB à conserver jusqu'à 1,3 million de polygones GeoJSON en mémoire (via son MVCC) avant l'écriture sur disque.
+Pour résoudre cela, nous avons implémenté une architecture de **Partitionnement Spatial "Accumulate, Flush & Drop"** :
+* Découpage des requêtes Valhalla par macro-cellules H3 (Résolution 9).
+* Écriture intermédiaire sur disque (GeoParquet) tous les N macro-cellules pour purger le Buffer Pool de DuckDB.
+* Assemblage final via une **Vue Virtuelle (Zero-RAM)** au lieu d'une table physique.
+* Résolution du syndrome "N+1 Spatial" lors de la densification géométrique, en extrayant les centroïdes mathématiques stricts (après un `SELECT DISTINCT` des cellules H3) plutôt qu'en conservant des millions de points de segments en mémoire.
+* Immunisation de la fonction `h3_polyfill_udf` contre les géométries dégénérées (`LineString`) renvoyées par Valhalla lorsque des origines piétonnes sont bloquées.
 
-Les objectifs stricts de cette session sont les suivants :
+**2. Règles Architecturales & Tests Unitaires (À respecter strictement)**
+Ce refactoring a introduit et consolidé plusieurs règles de conception vérifiées par PyTest :
+* **[GLOBAL-ARC-25] Strict Config :** Interdiction d'utiliser `.get()` avec des valeurs silencieuses par défaut dans les dictionnaires de configuration. L'absence d'une clé doit déclencher un Fail-Fast.
+* **[GLOBAL-ARC-28] Anti-Blind Mocks :** Interdiction d'utiliser des requêtes brutes `CREATE TABLE` dans les tests. Les schémas doivent hériter du YAML SSOT.
+* **[GLOBAL-ARC-40] Anti-N+1 Spatial :** Interdiction des `gc.collect()` manuels et obligation de réduire la cardinalité spatiale avant l'appel aux UDFs.
+* **[GLOBAL-ARC-41 & 42] MVCC Flush & Drop :** Obligation d'isoler la mémoire de DuckDB par itérations (macro-cellules) et de forcer l'écriture sur disque (Chunking).
+* **[GLOBAL-ARC-44] Zero-RAM Reduce :** L'assemblage final des Parquets doit se faire via `CREATE VIEW ... AS SELECT * FROM read_parquet()`. Attention au cast implicite des `BLOB` en `GEOMETRY` requis par DuckDB.
 
-1. **Nettoyage et Sécurisation de l'Orchestrateur (`main.py`) :**
-   - Supprimer le fallback en dur (liste `["step_0", "step_1", ...]`) présent dans le bloc `try...except KeyError` de `main.py`.
-   - Imposer un Fail-Fast strict (`[GLOBAL-ARC-25]`) si la clé `dag.execution_order` est absente de la configuration.
+**3. Problème Actuel (Le point de blocage)**
+Bien que la logique métier de mise à l'échelle soit saine (l'ETL traite 3 millions d'origines sans saturer la RAM), **les tests unitaires de l'exécuteur Valhalla sont actuellement en échec en cascade**.
+Le refactoring structurel dans `core/logic_routing.py` et `core/udfs_matrix.py` a introduit des effets de bord dans l'environnement de test (Mock) : 
+* Problèmes de typage (`ST_XMin(BLOB)` au lieu de `GEOMETRY` lors de la lecture des vues Parquet).
+* Problèmes d'injection de payload dans les requêtes mockées (ex: `costing_options` absents pour Valhalla).
+* Conflits de noms de tables temporaires lors du chunking dans le SQL (`tmp_valhalla_inputs_...`).
+* Échecs de l'UDF H3 sur l'évaluation de géométries très fines (Overlap/Flattened).
 
-2. **Refactoring et Renommage des Contrats YAML :**
-   - Auditer tous les fichiers YAML (notamment les contrats dans `config/contracts/`).
-   - Renommer les fichiers physiques (ex: `00_step_0_master.yaml`) et purger la terminologie "step" de leurs clés ou attributs internes pour refléter la nouvelle nomenclature `alias_*`.
+**4. Livrables Attendus**
+Je vais te transmettre dans les messages suivants :
+1. L'export complet et à jour de la base de code de `geo-etl`.
+2. Le dernier rapport d'exécution (log) montrant les échecs précis de PyTest.
 
-3. **Alignement Bidirectionnel Code ↔ Tags (Traçabilité) :**
-   - *Code vers SSOT :* S'assurer que chaque tag (`[GLOBAL-ARC-X]`, `[REG-X]`, etc.) utilisé dans le code source est bien documenté dans les spécifications YAML.
-   - *SSOT vers Code :* Vérifier qu'il n'y a pas de tags "fantômes" dans le YAML qui ne seraient plus implémentés dans le code suite au refactoring DAG.
+**Ton objectif immédiat** sera d'analyser ces erreurs et de proposer des correctifs chirurgicaux (sans défaire l'architecture Anti-OOM) pour repasser la suite PyTest à 100% (82/82), tout en garantissant que l'ETL survit au traitement massif des résolutions H3 10 et 11.
 
-4. **Renommage et Nettoyage des Tests Unitaires :**
-   - Aligner la nomenclature des fichiers de tests (ex: `test_REG_DL_01_step_0_mapping.py` devient `test_REG_DL_01_alias_mapping.py`).
-   - Mettre à jour les références internes dans les tests pour correspondre aux nouveaux exécuteurs et retirer toute mention obsolète à l'ancienne architecture linéaire.
 
-5. **Sauvegarde du Patrimoine (Fichiers INI Legacy) :**
-   - Analyser le second export contenant le dossier `.archive_legacy/`.
-   - Extraire les commentaires métier cruciaux, les définitions des thèmes actifs/inactifs et les descriptions des anciens fichiers INI.
-   - Migrer et intégrer ces éléments documentaires soit dans les nouveaux fichiers INI correspondants, soit dans la documentation YAML, afin de garantir une perte zéro d'information historique.
 
 ================================================================================
 🛑 RÈGLES ABSOLUES - OVERRIDE SYSTEM PROMPT

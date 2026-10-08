@@ -1,5 +1,5 @@
 # core/logic_feature_store.py
-# VERSION ID: 03
+# VERSION ID: 04
 import duckdb
 import time
 import logging
@@ -88,7 +88,7 @@ class FeatureStoreProcessor:
             CREATE TEMP TABLE tmp_unified_nodes AS 
             {unified_sql}
         """)
-        t0 = log_perf("1. Array Unnesting, Sibling Extraction & Map Build", t0, context_id)
+        t0 = log_perf("1. Array Unnesting, Sibling Extraction & Map Build", t0, context_id, conn=self.conn)
 
         # 2. Anti-Explosion Deduplication & Horizontalization [REG-H3-SCH-02]
         aggregation_sql = f"""
@@ -117,7 +117,7 @@ class FeatureStoreProcessor:
             ORDER BY h3_index
         """
         self.conn.execute(aggregation_sql)
-        log_perf("2. Spatial EQUI-JOIN Aggregation (Node Schema Built)", t0, context_id)
+        log_perf("2. Spatial EQUI-JOIN Aggregation (Node Schema Built)", t0, context_id, conn=self.conn)
         
         # Clean up temporary footprint
         self.conn.execute("DROP TABLE tmp_unified_nodes")

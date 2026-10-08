@@ -1,5 +1,5 @@
 # core/logic_filtering.py
-# VERSION ID: 15
+# VERSION ID: 16
 import duckdb
 import logging
 from typing import List, Optional
@@ -17,7 +17,7 @@ class SemanticFilteringProcessor:
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
         # Load spatial extension and register custom UDFs (like h3_latlng_to_cell_udf)
-        self.conn.execute("INSTALL spatial; LOAD spatial;")
+        self.conn.execute("LOAD spatial;")
         register_core_spatial_udfs(self.conn)
 
     def _get_category_path(self, theme: str, feature_type: str) -> Optional[str]:

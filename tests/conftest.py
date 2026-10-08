@@ -101,5 +101,9 @@ def get_mock_config() -> StrictConfig:
     conf["alias_routing.isochrone_smoothing_profiles"] = {}
     conf["alias_routing.habitable_roads_classes"] = ["primary", "residential"]
     conf["alias_routing.valhalla_timeout_sec"] = 30
+
+    conf["global.parquet_row_group_size"] = 5000
+    conf["alias_metrics.macro_cell_flush_interval"] = 50
+    conf["alias_routing.macro_cell_flush_interval"] = 50
     
     return conf

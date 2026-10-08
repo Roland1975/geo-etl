@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: 16
+# VERSION ID: 17
 
 import os
 import sys
@@ -23,7 +23,7 @@ except ImportError:
 
 # [GLOBAL-CFG-1] Direct Python import of the configuration (via the INI bridge)
 from config.settings import CONFIG
-from core.engine import clean_temp_spill
+from core.engine import clean_temp_spill, ConnectionTracker
 from core.parquet_contracts import ParquetContractValidator
 from steps.utils_execution import resolve_dependencies
 
@@ -339,6 +339,9 @@ def main() -> None:
         main_logger.error(f"Reason: {str(e)}")
         # [GLOBAL-ARC-27] Strict Exception Bubbling
         raise e
+    finally:
+        # [GLOBAL-ARC-23] Audit Connection Leaks at the very end of the orchestration
+        ConnectionTracker().audit_connections()
 
 if __name__ == "__main__":
     main()

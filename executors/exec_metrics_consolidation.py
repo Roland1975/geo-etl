@@ -1,5 +1,5 @@
 # executors/exec_metrics_consolidation.py
-# VERSION ID: 02
+# VERSION ID: 09
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -20,7 +20,9 @@ def _execute_and_export(config: Dict[str, Any], matrix_expr: str, fs_expr: str, 
     
     context_id = f"exec_metrics_{task_label}"
     conn = get_duckdb_connection(config, context_id=context_id)
-    processor = MetricsConsolidationProcessor(conn)
+    
+    # [GLOBAL-ARC-24] Fix: The configuration dict is passed directly to the processor
+    processor = MetricsConsolidationProcessor(conn, config)
     
     try:
         processor.process_metrics(
@@ -33,13 +35,19 @@ def _execute_and_export(config: Dict[str, Any], matrix_expr: str, fs_expr: str, 
         res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
         count = res[0] if res else 0
         
-        # [GLOBAL-ARC-25] Strict Config Enforcement
         export_pq = bool(config["global.export_parquet"])
             
         if export_pq:
-            conn.execute(f"COPY {table_name} TO '{out_parquet.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD')")
+            try:
+                row_group_size = int(config["global.parquet_row_group_size"])
+            except KeyError:
+                raise KeyError("[GLOBAL-ARC-25] Missing 'global.parquet_row_group_size' in config.")
+                
+            # [GLOBAL-ARC-43] Parquet Row Group sizing (Anti-Spike)
+            logger.info(f"       -> Streaming final GeoParquet from flushed intermediate chunks...")
+            conn.execute(f"COPY (SELECT * FROM {table_name}) TO '{out_parquet.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})")
             
-            # [GLOBAL-ARC-36] Zero Trust Pre-Export Validation (SSOT Shield)
+            # [GLOBAL-ARC-36] Zero Trust Pre-Export Validation
             contract = ParquetContractValidator.get_metrics_schema_contract()
             ParquetContractValidator.validate_file(conn, out_parquet, contract, require_misc=False, rule_tag="[REG-METRICS-01]")
             logger.info(f"   [✔] Data Contract [REG-METRICS-01] validated successfully.")
@@ -51,15 +59,10 @@ def _execute_and_export(config: Dict[str, Any], matrix_expr: str, fs_expr: str, 
         logger.error(f"Critical execution error in Metrics Consolidation Thread '{task_label}': {e}")
         raise e
     finally:
+        processor.cleanup()
         conn.close()
 
 def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dict[str, Path]) -> None:
-    """
-    [DAG-ARCHITECTURE] Analytical Consolidation & Metrics.
-    Agnostic execution: fully driven by its dynamically assigned 'alias_name'.
-    Iterates dynamically over upstream dependencies resolved via inputs_dict 
-    to find both the Feature Store and the Coverage Matrices.
-    """
     logger.info(f"Starting Executor: Analytical Consolidation & Multimodal Metrics under alias '{alias_name}'.")
 
     try:
@@ -89,7 +92,6 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
         fs_filename = f"feature_store_res{target_res}_{toi_name}.parquet"
         matrix_filename = f"isochrones_{task_label}_{toi_name}.parquet"
         
-        # Resolution dynamique des inputs via le DAG
         fs_file = None
         matrix_file = None
         
@@ -123,13 +125,10 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
         logger.warning(f"No valid Matrix and Feature Store pairs matched in upstream dependencies. Exiting.")
         return
         
-    try:
-        max_workers = get_max_threads(config)
-    except KeyError as e:
-        logger.error(f"[GLOBAL-ARC-25] Strict Config Enforcement failed: {e}")
-        raise
-        
-    total_saved = execute_concurrent_batch(tasks, max_workers=min(len(tasks), max_workers))
+    # [GLOBAL-ARC-23] ANTI-OOM PROTECTION
+    safe_max_workers = 1
+    
+    total_saved = execute_concurrent_batch(tasks, max_workers=safe_max_workers)
     logger.info(f"Metrics processing successfully concluded. Total origins exported: \033[1;92m{total_saved}\033[0m.")
 
     exported_files = list(out_dir.glob("metrics_*.parquet"))

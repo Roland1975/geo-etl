@@ -1,5 +1,5 @@
 # docs/v0.80/yaml/specs/01_global_arc.yaml
-# VERSION ID: 16
+# VERSION ID: 18
 document:
   title: "Architectural & Configuration Constraints (GLOBAL-ARC / GLOBAL-CFG)"
   description: "Règles fondamentales d'architecture, de configuration centralisée, de gestion mémoire et de résilience du pipeline."
@@ -92,12 +92,11 @@ specifications:
 
   - id: "GLOBAL-ARC-23"
     perimeters:
-      - "ALIAS_INDEXING"
-      - "ALIAS_FEATURE_STORE"
+      - "GLOBAL"
       - "ALIAS_METRICS"
-    title: "Anti-OOM Resource Confinement"
-    description: "Applique PRAGMA threads=1 au niveau des connexions DuckDB pour interdire l'explosion des threads internes. Le parallélisme est exclusivement régi par Python."
-    implementation: "PRAGMA threads=1"
+    title: "Anti-OOM Resource Confinement & Streaming"
+    description: "Applique PRAGMA threads=1 au niveau des connexions DuckDB. Utilise le Streaming Parquet-Chunks (Map/Reduce) pour l'aplatissement des matrices évitant le stockage des états de transaction en RAM. Déploie un Singleton `ConnectionTracker` pour prévenir et loguer les fuites (Memory Leaks) causées par des connexions zombies."
+    implementation: "PRAGMA threads=1, ConnectionTracker, Parquet-Streaming chunks"
     test_binding: "test_GLOBAL_ARC_23_anti_oom.py"
 
   - id: "GLOBAL-ARC-24"
@@ -120,8 +119,8 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Anti-Swallowed Exceptions (Fail-Fast)"
-    description: "Les blocs try...except doivent journaliser puis lever immédiatement l'exception (raise e) pour déclencher l'arrêt de l'orchestrateur plutôt que de poursuivre sur un état corrompu."
-    implementation: "logger.error(); raise e"
+    description: "Les blocs try...except doivent journaliser, annuler immédiatement les futures (`future.cancel()`) en cas de concurrence, puis lever l'exception (raise e) pour déclencher l'arrêt de l'orchestrateur plutôt que de poursuivre sur un état corrompu ou de créer une cascade de OOM."
+    implementation: "logger.error(); future.cancel(); raise e"
     test_binding: "test_GLOBAL_ARC_27_fail_fast.py"
 
   - id: "GLOBAL-ARC-28"
@@ -132,6 +131,14 @@ specifications:
     description: "Les tables temporaires et les environnements complexes des tests unitaires DOIVENT être générés via ContractMockBuilder ou via des Factories centralisées pour garantir l'héritage du schéma SSOT. Le SQL d'insertion en dur est formellement interdit."
     implementation: "ContractMockBuilder, ValhallaMockFactory, QAHubMockFactory"
     test_binding: "tests/utils_mock.py"
+
+  - id: "GLOBAL-ARC-29"
+    perimeters:
+      - "GLOBAL"
+    title: "UDF Idempotence & Connection Resilience"
+    description: "Encapsule l'enregistrement des UDFs avec `duckdb.NotImplementedException` pour permettre la réutilisation sécurisée des connexions d'audit sans crash."
+    implementation: "try...except duckdb.NotImplementedException"
+    test_binding: "test_GLOBAL_ARC_29_udf_idempotence.py"
 
   - id: "GLOBAL-ARC-30"
     perimeters:
@@ -197,10 +204,11 @@ specifications:
       - "ALIAS_INDEXING"
       - "ALIAS_FILTERING"
       - "ALIAS_QA"
+      - "ALIAS_ROUTING"
     title: "DuckDB Type Preservation (Anti-Type-Erosion)"
-    description: "Les opérations SQL natives provoquant une érosion des types virtuels de DuckDB (ex: GEOMETRY mute en BLOB) doivent impérativement forcer le cast explicite dans les projections finales."
+    description: "Les opérations SQL natives provoquant une érosion des types virtuels de DuckDB (ex: GEOMETRY mute en BLOB à travers les vues virtuelles Zero-RAM) doivent impérativement forcer le cast explicite (::GEOMETRY) dans les projections finales et dans les assertions des tests unitaires."
     implementation: "geometry::GEOMETRY AS geometry, CAST(to_json(misc) AS VARCHAR)"
-    test_binding: "test_GLOBAL_ARC_37_type_erosion.py"
+    test_binding: "test_GLOBAL_ARC_37_type_erosion.py, test_REG_VAL_02_reprojection.py"
 
   - id: "GLOBAL-ARC-38"
     perimeters:
@@ -211,6 +219,56 @@ specifications:
     description: "Le ParquetContractValidator doit exceptionnellement tolérer la rétrogradation (BLOB vs GEOMETRY) SI ET SEULEMENT SI le fichier Parquet est physiquement vide (0 ligne)."
     implementation: "if is_empty_file and actual_type == 'BLOB': continue"
     test_binding: "test_GLOBAL_ARC_38_empty_parquet.py"
+
+  - id: "GLOBAL-ARC-40"
+    perimeters:
+      - "GLOBAL"
+    title: "Lexical Scoping & Native Garbage Collection"
+    description: "L'utilisation de `gc.collect()` est formellement proscrite. La libération de la RAM doit s'appuyer exclusivement sur le cycle de vie natif de CPython en isolant les requêtes lourdes (UDF C++) dans des méthodes ou fonctions privées dédiées, garantissant la destruction automatique des références à la fin du scope lexical."
+    implementation: "Encapsulation via `_densify_partition()` et `_accumulate_macro_cell()`"
+    test_binding: "test_GLOBAL_ARC_scale_up.py"
+
+  - id: "GLOBAL-ARC-41"
+    perimeters:
+      - "ALIAS_ROUTING"
+      - "ALIAS_METRICS"
+    title: "Spatial Partitioning & Work Unit Isolation"
+    description: "Afin de garantir une scalabilité infinie (Agnostic TOI Size), le traitement des données géospatiales massives ne doit jamais s'opérer sur la table entière via `LIMIT/OFFSET`. L'espace doit être découpé en macro-cellules H3 (Res 9) qui agissent comme des îlots de traitement isolés."
+    implementation: "SELECT DISTINCT h3_to_parent_udf(origin_h3, 9) ... WHERE h3_parent = X"
+    test_binding: "test_GLOBAL_ARC_scale_up.py"
+
+  - id: "GLOBAL-ARC-42"
+    perimeters:
+      - "ALIAS_METRICS"
+    title: "Anti-MVCC Accumulate, Flush & Drop"
+    description: "Pour contourner la rétention mémoire du Multi-Version Concurrency Control (MVCC) de DuckDB lors des consolidations géantes, les tables temporaires doivent être vidées sur disque (Flush) périodiquement, puis formellement détruites via `DROP TABLE` pour forcer la restitution de la RAM au Buffer Manager de l'OS."
+    implementation: "COPY tmp_table TO 'flush.parquet' -> DROP TABLE tmp_table -> CREATE TEMP TABLE"
+    test_binding: "test_GLOBAL_ARC_scale_up.py"
+
+  - id: "GLOBAL-ARC-43"
+    perimeters:
+      - "GLOBAL"
+    title: "Parquet Writer Throttling (Anti-Spike)"
+    description: "L'export de colonnes complexes (ex: VARCHAR[]) vers le format Parquet provoque des allocations RAM critiques (512+ MiB) si DuckDB tente de compresser ses Row Groups par défaut (122 880 lignes). Tout export `COPY` massif doit imposer un `ROW_GROUP_SIZE` strict via la configuration."
+    implementation: "COPY ... (FORMAT PARQUET, ROW_GROUP_SIZE X)"
+    test_binding: "test_GLOBAL_ARC_scale_up.py"
+
+  - id: "GLOBAL-ARC-44"
+    perimeters:
+      - "ALIAS_METRICS"
+      - "ALIAS_ROUTING"
+    title: "Zero-RAM Reduce via Virtual VIEW"
+    description: "La reconstruction d'une matrice consolidée à partir de multiples fichiers Parquet déchargés sur le disque ne doit jamais utiliser `CREATE TABLE`. Elle doit instancier une `CREATE VIEW` virtuelle afin que l'export final s'effectue en streaming pur (disque-à-disque), annulant la consommation RAM. Attention à l'érosion des types lors de la lecture (cf. GLOBAL-ARC-37)."
+    implementation: "CREATE VIEW out_table AS SELECT * FROM read_parquet('chunks/*.parquet')"
+    test_binding: "test_GLOBAL_ARC_scale_up.py"
+
+  - id: "GLOBAL-ARC-39"
+    perimeters:
+      - "GLOBAL"
+    title: "Anti-Deadlock UDF Execution"
+    description: "Interdiction absolue d'exécuter une requête SQL (conn.execute) à l'intérieur d'une fonction Python déclarée comme UDF dans DuckDB, ou dans l'un de ses callbacks. DuckDB verrouille la connexion appelante, toute tentative de sous-requête provoque un Deadlock infini (blocage du GIL)."
+    implementation: "Statically enforced via Regex/AST parsing in Meta-Tests."
+    test_binding: "test_GLOBAL_ARC_39_anti_deadlock.py"
 
   - id: "GLOBAL-CFG-1"
     perimeters:

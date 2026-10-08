@@ -1,5 +1,5 @@
 # docs/v0.80/yaml/specs/03_reg.yaml
-# VERSION ID: 22
+# VERSION ID: 23
 document:
   title: "Business & Geoprocessing Rules (REG-X)"
   description: >
@@ -57,7 +57,7 @@ specifications:
       - "ALIAS_FEATURE_STORE"
     title: "Hierarchical Resolutions (Global Scope)"
     description: >
-      Défini globalement (`global.h3_resolutions`) pour découpler et garantir la synchronisation stricte 
+      Défini globalement (`global.h3_resolutions`) pour découpler et garantissant la synchronisation stricte 
       entre l'indexation et le Feature Store. Génère nativement des vecteurs de cellules sur plusieurs résolutions H3.
     implementation: "global.h3_resolutions"
     test_binding: "N/A"
@@ -96,10 +96,12 @@ specifications:
   - id: "REG-H3-OVL-01"
     perimeters:
       - "ALIAS_ROUTING"
-    title: "Flattened Macro/Micro Polyfill"
+    title: "Flattened Macro/Micro Polyfill & Degenerate Tolerance"
     description: >
       Remplace l'ancienne architecture de matrices imbriquées par un calcul Polyfill direct. Les cellules H3 
       intersectant l'isoligne WGS84 Valhalla sont retournées sous forme de vecteur simple (BIGINT[]) pour un UNNEST natif.
+      Intègre une tolérance absolue aux déchets topologiques (ex: isochrones effondrés en GeometryCollection) 
+      en renvoyant un vecteur vide au lieu de faire crasher le moteur.
     implementation: "h3_polyfill_udf"
     test_binding: "test_REG_H3_OVL_01_overlap.py"
 

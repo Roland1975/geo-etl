@@ -1,5 +1,5 @@
 # docs/v0.80/yaml/pipeline/05_alias_routing.yaml
-# VERSION ID: 11
+# VERSION ID: 12
 document:
   title: "GEO ETL Pipeline - Alias Routing"
   version: "v0.80"
@@ -59,6 +59,7 @@ steps:
         name: "Polyfill & Strict Topological Lineage Execution [GLOBAL-ARC-32]"
         details:
           - "Execute Flattened Macro/Micro Polyfill directly utilizing native H3 UDFs [REG-H3-OVL-01]."
+          - "Apply absolute tolerance to degenerate Valhalla geometries returning empty vectors to prevent Fail-Fast OOMs."
           - "Reproject native Valhalla API footprint to EPSG:3812 as geom_valhalla."
           - "Reconstitute a geometric MultiPolygon (geom_cells_3812) strictly from active H3 cells."
       - id: "3"
@@ -74,8 +75,10 @@ steps:
     business_logic: >
       Cet alias orchestre la modélisation de l'accessibilité multimodale sous la contrainte absolue d'un lignage géométrique 
       strict [GLOBAL-ARC-32]. Alimenté par le Dispatcher DAG [REG-GEN-SRC-01], le moteur déploie le "Asymmetric Seeding" [REG-VAL-04] 
-      pour garantir vélocité (Tabular Mode) ou précision (Geometric Mode). 
-      Les isochrones générés via l'API locale sont convertis en cellules H3 BIGINT [REG-H3-OVL-01] qui servent de base topologique
+      pour garantir vélocité (Tabular Mode) ou précision (Geometric Mode). La stringification JSON des paramètres de routage 
+      est blindée contre les corruptions SQL.
+      Les isochrones générés via l'API locale sont convertis en cellules H3 BIGINT [REG-H3-OVL-01] avec une tolérance absolue 
+      aux déchets topologiques (GeometryCollection, LineString) pour empêcher les crashs ETL. Ces cellules servent de base topologique
       pour la génération de l'enveloppe paramétrique `geom_h3_hull` [REG-VAL-06]. L'ordre d'évaluation SQL [GLOBAL-ARC-33] 
       garantit que le calcul morphologique s'exécute AVANT l'aplatissement matriciel (UNNEST) pour éviter l'explosion RAM. 
-      Le livrable tabulaire est validé rigoureusement par le bouclier Zero Trust [GLOBAL-ARC-36].
+      Le livrable tabulaire consolidé via une vue virtuelle Zero-RAM [GLOBAL-ARC-44] est validé rigoureusement par le bouclier Zero Trust [GLOBAL-ARC-36].

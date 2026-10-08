@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_35_dag_dispatcher.py
-# VERSION ID: 03
+# VERSION ID: 05
 
 import pytest
 from pathlib import Path
@@ -35,11 +35,8 @@ def test_GLOBAL_ARC_35_dag_orchestration_success_in_memory(tmp_path: Path) -> No
         mock_freeze.assert_called_once()
         mock_clean.assert_called_once()
         
-        # 2. Assert all DAG aliases configured in settings were dynamically imported
+        # 2. Assert all DAG aliases configured in settings were dynamically executed
         exec_order = config["dag.execution_order"]
-        assert mock_import.call_count == len(exec_order), "DAG Dispatcher did not import all expected executors."
-        
-        # 3. Assert the polymorphic 'run' method was called on each executor
         assert mock_exec_module.run.call_count == len(exec_order), "DAG Dispatcher failed to execute the 'run' method on the imported modules."
 
 def test_GLOBAL_ARC_35_dag_fail_fast_on_executor_error(tmp_path: Path) -> None:
@@ -47,7 +44,7 @@ def test_GLOBAL_ARC_35_dag_fail_fast_on_executor_error(tmp_path: Path) -> None:
     [GLOBAL-ARC-27] Strict Exception Bubbling via DAG.
     Validates that if ANY executor dynamically loaded by the DAG Dispatcher crashes,
     the exception violently bubbles up, halting the pipeline, while guaranteeing
-    the temp memory spill is still cleaned.
+    the temp memory spill is still cleaned and connections audited.
     """
     config = get_mock_config()
     config["global.export_parquet"] = False

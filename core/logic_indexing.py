@@ -1,5 +1,5 @@
 # core/logic_indexing.py
-# VERSION ID: 16
+# VERSION ID: 18
 import duckdb
 import logging
 import time
@@ -35,7 +35,7 @@ class SpatialIndexingProcessor:
         self.h3_resolutions = h3_resolutions
         self.segmentize_step_m = segmentize_step_m
         
-        self.conn.execute("INSTALL spatial; LOAD spatial;")
+        self.conn.execute("LOAD spatial;")
         register_core_spatial_udfs(self.conn)
 
     def _generate_h3_columns(self, strategy: str) -> str:
@@ -103,7 +103,7 @@ class SpatialIndexingProcessor:
             FROM {source_expression}
             WHERE ST_XMax(geometry) >= {min_lon} AND ST_XMin(geometry) <= {max_lon} AND ST_YMax(geometry) >= {min_lat} AND ST_YMin(geometry) <= {max_lat}
         """)
-        t0 = log_perf("1. Spatial Pre-Filtering", t0, schema_key)
+        t0 = log_perf("1. Spatial Pre-Filtering", t0, schema_key, conn=self.conn)
 
         self.conn.execute(f"""
             CREATE TEMP TABLE tmp_intersected_{schema_key} AS 
@@ -112,7 +112,7 @@ class SpatialIndexingProcessor:
                 ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bbox_wkt}')) AS clipped_wgs84
             FROM tmp_filtered_{schema_key}
         """)
-        t0 = log_perf("2. Spatial Intersection", t0, schema_key)
+        t0 = log_perf("2. Spatial Intersection", t0, schema_key, conn=self.conn)
 
         self.conn.execute(f"""
             CREATE TEMP TABLE tmp_reprojected_{schema_key} AS 
@@ -122,7 +122,7 @@ class SpatialIndexingProcessor:
             FROM tmp_intersected_{schema_key}
             WHERE ST_IsEmpty(clipped_wgs84) = FALSE {geom_filter}
         """)
-        t0 = log_perf("3. Reprojection", t0, schema_key)
+        t0 = log_perf("3. Reprojection", t0, schema_key, conn=self.conn)
 
         h3_cols_sql = self._generate_h3_columns(mapping["strategy"])
         
@@ -132,7 +132,7 @@ class SpatialIndexingProcessor:
             SELECT id, geometry::GEOMETRY('EPSG:3812') AS geometry, theme, type, version, misc, {h3_cols_sql}
             FROM tmp_reprojected_{schema_key}
         """)
-        log_perf("4. H3 Indexing", t0, schema_key)
+        log_perf("4. H3 Indexing", t0, schema_key, conn=self.conn)
         
         enforce_strict_multipart_geometry(self.conn, output_table_name, "geometry", mapping["geom"])
 
