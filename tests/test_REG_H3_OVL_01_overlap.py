@@ -5,7 +5,7 @@ import pytest
 import shapely.geometry
 import shapely.wkb
 import h3
-from core.logic_step_4 import Step4ValhallaProcessor
+from core.logic_routing import ValhallaRoutingProcessor
 
 def test_REG_H3_OVL_01_polyfill_flattened(memory_db: duckdb.DuckDBPyConnection) -> None:
     """
@@ -15,7 +15,7 @@ def test_REG_H3_OVL_01_polyfill_flattened(memory_db: duckdb.DuckDBPyConnection) 
     via the native flattened polyfill UDF.
     """
     # 1. Instantiate to register the core UDFs
-    processor = Step4ValhallaProcessor(memory_db, api_url="http://mock")
+    processor = ValhallaRoutingProcessor(memory_db, api_url="http://mock")
     
     # 2. Pick a reference cell at Res 8 (Uccle, Brussels)
     ref_lat, ref_lng = 50.8, 4.3

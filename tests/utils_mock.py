@@ -1,5 +1,5 @@
 # tests/utils_mock.py
-# VERSION ID: 03
+# VERSION ID: 04
 import duckdb
 from pathlib import Path
 from typing import Dict, Any, List, Optional
@@ -122,21 +122,22 @@ class ValhallaMockFactory:
 class QAHubMockFactory:
     """
     Centralizes the heavy scaffolding required to test the UI QA Hub and GeoJSON extractors.
+    [DAG-ARCHITECTURE] Fully aligned with Alias nomenclature.
     """
     @staticmethod
     def build_qa_hub_environment(conn: duckdb.DuckDBPyConnection, run_dir: Path, toi_name: str = "uccle") -> Dict[str, Path]:
         from core.parquet_contracts import ParquetContractValidator
         
         step_dirs = {
-            "step_2": run_dir / "step_2",
-            "step_4": run_dir / "step_4",
-            "step_5": run_dir / "step_5"
+            "alias_filtering": run_dir / "alias_filtering",
+            "alias_routing": run_dir / "alias_routing",
+            "alias_metrics": run_dir / "alias_metrics"
         }
         for d in step_dirs.values():
             d.mkdir(parents=True, exist_ok=True)
             
-        # Step 5 - Metrics
-        pq_path_5 = step_dirs["step_5"] / f"metrics_pedestrian_15m_{toi_name}.parquet"
+        # Metrics
+        pq_path_5 = step_dirs["alias_metrics"] / f"metrics_pedestrian_15m_{toi_name}.parquet"
         contract_5 = ParquetContractValidator.get_metrics_schema_contract()
         rows_5 = [{
             "origin_h3": "622053393961615359::BIGINT",
@@ -148,11 +149,11 @@ class QAHubMockFactory:
             "accessible_places_ids": "['poi_hub_1']::VARCHAR[]",
             "accessible_transit_stops_ids": "['stop_hub_1']::VARCHAR[]"
         }]
-        ContractMockBuilder.create_table(conn, "mock_step5", contract_5, rows_5)
-        conn.execute(f"COPY mock_step5 TO '{pq_path_5.as_posix()}' (FORMAT PARQUET)")
+        ContractMockBuilder.create_table(conn, "mock_alias_metrics", contract_5, rows_5)
+        conn.execute(f"COPY mock_alias_metrics TO '{pq_path_5.as_posix()}' (FORMAT PARQUET)")
         
-        # Step 4 - Pedestrian 15m (For Spoke extraction)
-        pq_path_4_ped = step_dirs["step_4"] / f"isochrones_pedestrian_15m_{toi_name}.parquet"
+        # Routing - Pedestrian 15m (For Spoke extraction)
+        pq_path_4_ped = step_dirs["alias_routing"] / f"isochrones_pedestrian_15m_{toi_name}.parquet"
         contract_4 = ParquetContractValidator.get_coverage_schema_contract(target_res=9)
         rows_4_ped = [{
             "origin_h3": "622053393961615359::BIGINT",
@@ -163,11 +164,11 @@ class QAHubMockFactory:
             "geom_h3_hull": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')",
             "is_island": "FALSE"
         }]
-        ContractMockBuilder.create_table(conn, "mock_step4_ped", contract_4, rows_4_ped)
-        conn.execute(f"COPY mock_step4_ped TO '{pq_path_4_ped.as_posix()}' (FORMAT PARQUET)")
+        ContractMockBuilder.create_table(conn, "mock_alias_routing_ped", contract_4, rows_4_ped)
+        conn.execute(f"COPY mock_alias_routing_ped TO '{pq_path_4_ped.as_posix()}' (FORMAT PARQUET)")
 
-        # Step 4 - Auto 5m (For GeoJSON Portal UI Laboratory tests)
-        pq_path_4_auto = step_dirs["step_4"] / f"isochrones_auto_5m_{toi_name}.parquet"
+        # Routing - Auto 5m (For GeoJSON Portal UI Laboratory tests)
+        pq_path_4_auto = step_dirs["alias_routing"] / f"isochrones_auto_5m_{toi_name}.parquet"
         rows_4_auto = [{
             "origin_h3": "622053393961615359::BIGINT",
             "costing": "'auto'",
@@ -177,11 +178,11 @@ class QAHubMockFactory:
             "geom_h3_hull": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')",
             "is_island": "FALSE"
         }]
-        ContractMockBuilder.create_table(conn, "mock_step4_auto", contract_4, rows_4_auto)
-        conn.execute(f"COPY mock_step4_auto TO '{pq_path_4_auto.as_posix()}' (FORMAT PARQUET)")
+        ContractMockBuilder.create_table(conn, "mock_alias_routing_auto", contract_4, rows_4_auto)
+        conn.execute(f"COPY mock_alias_routing_auto TO '{pq_path_4_auto.as_posix()}' (FORMAT PARQUET)")
         
-        # Step 2 - Places
-        pq_path_2 = step_dirs["step_2"] / f"places_place_{toi_name}.parquet"
+        # Filtering - Places
+        pq_path_2 = step_dirs["alias_filtering"] / f"places_place_{toi_name}.parquet"
         contract_2 = ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=True)
         rows_2 = [{
             "id": "'poi_hub_1'",
@@ -189,11 +190,11 @@ class QAHubMockFactory:
             "geometry": "ST_GeomFromText('POINT(649010 665010)')",
             "misc": "{'categories': {'primary': 'bakery'}, 'names': {'primary': 'Le Pain Quotidien'}}",
         }]
-        ContractMockBuilder.create_table(conn, "mock_step2_places", contract_2, rows_2)
-        conn.execute(f"COPY mock_step2_places TO '{pq_path_2.as_posix()}' (FORMAT PARQUET)")
+        ContractMockBuilder.create_table(conn, "mock_alias_filtering_places", contract_2, rows_2)
+        conn.execute(f"COPY mock_alias_filtering_places TO '{pq_path_2.as_posix()}' (FORMAT PARQUET)")
 
-        # Step 2 - Transit
-        pq_path_2_t = step_dirs["step_2"] / f"transit_stop_{toi_name}.parquet"
+        # Filtering - Transit
+        pq_path_2_t = step_dirs["alias_filtering"] / f"transit_stop_{toi_name}.parquet"
         contract_2_t = ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=True)
         rows_2_t = [{
             "id": "'stop_hub_1'",
@@ -201,7 +202,7 @@ class QAHubMockFactory:
             "geometry": "ST_GeomFromText('POINT(649020 665020)')",
             "misc": "{'operator': 'STIB', 'name': 'Gare Centrale'}",
         }]
-        ContractMockBuilder.create_table(conn, "mock_step2_transit", contract_2_t, rows_2_t)
-        conn.execute(f"COPY mock_step2_transit TO '{pq_path_2_t.as_posix()}' (FORMAT PARQUET)")
+        ContractMockBuilder.create_table(conn, "mock_alias_filtering_transit", contract_2_t, rows_2_t)
+        conn.execute(f"COPY mock_alias_filtering_transit TO '{pq_path_2_t.as_posix()}' (FORMAT PARQUET)")
         
         return step_dirs

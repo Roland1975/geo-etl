@@ -1,7 +1,7 @@
 # tests/test_GLOBAL_ARC_23_anti_oom.py
 # VERSION ID: 06
 import duckdb
-from core.logic_step_1 import Step1Processor
+from core.logic_indexing import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder
 
@@ -19,7 +19,7 @@ def test_GLOBAL_ARC_23_anti_oom_massive_polygon(memory_db: duckdb.DuckDBPyConnec
     }]
     ContractMockBuilder.create_table(memory_db, "mock_ocean", contract, rows)
     
-    processor = Step1Processor(memory_db, [4.34, 50.80, 4.37, 50.81], [8], 5.0)
+    processor = SpatialIndexingProcessor(memory_db, [4.34, 50.80, 4.37, 50.81], [8], 5.0)
     processor.process_feature("mock_ocean", "out_ocean", "buildings", "building")
     
     res = memory_db.execute("SELECT COUNT(*) FROM out_ocean").fetchone()

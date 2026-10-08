@@ -1,10 +1,10 @@
 # executors/exec_semantic_filtering.py
-# VERSION ID: 01
+# VERSION ID: 02
 import logging
 from pathlib import Path
 from typing import Dict, Any
 
-from core.logic_step_2 import Step2Processor
+from core.logic_filtering import SemanticFilteringProcessor
 from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
 from steps.utils_execution import (
@@ -21,7 +21,7 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
     
     context_id = f"exec_flt_{theme}_{feature_type}"
     conn = get_duckdb_connection(config, context_id=context_id)
-    processor = Step2Processor(conn)
+    processor = SemanticFilteringProcessor(conn)
     
     try:
         processor.process_feature(

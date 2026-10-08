@@ -2,11 +2,11 @@
 # VERSION ID: 07
 import duckdb
 import pytest
-from core.logic_step_1 import Step1Processor
-from core.logic_step_2 import Step2Processor
-from core.logic_step_3 import Step3Processor
-from core.logic_step_4 import Step4ValhallaProcessor
-from core.logic_step_6 import Step6TopologyProcessor
+from core.logic_indexing import SpatialIndexingProcessor
+from core.logic_filtering import SemanticFilteringProcessor
+from core.logic_feature_store import FeatureStoreProcessor
+from core.logic_routing import ValhallaRoutingProcessor
+from core.logic_topology import TopologyProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder, get_mock_config
 
@@ -22,7 +22,7 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     ContractMockBuilder.create_table(memory_db, "mock_empty_0", contract_0, rows=[])
     
     # Step 1 Test (H3 Indexation)
-    processor1 = Step1Processor(memory_db, [4.34, 50.80, 4.37, 50.82], [8])
+    processor1 = SpatialIndexingProcessor(memory_db, [4.34, 50.80, 4.37, 50.82], [8])
     processor1.process_feature("mock_empty_0", "out_empty_1", "places", "place")
     
     # Verify Step 1 Output Schema exactly preserved GEOMETRY and H3 Arrays
@@ -31,7 +31,7 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     assert desc_1["h3_res8"] == "BIGINT[]", f"[GLOBAL-ARC-37] Step 1 Empty State Erosion: Found {desc_1['h3_res8']} instead of BIGINT[]."
     
     # Step 2 Test (Semantic Filtering)
-    processor2 = Step2Processor(memory_db)
+    processor2 = SemanticFilteringProcessor(memory_db)
     processor2.process_feature("out_empty_1", "out_empty_2", "places", "place")
     
     # Verify Step 2 Output Schema
@@ -44,11 +44,11 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     ContractMockBuilder.create_table(memory_db, "mock_empty", contract, rows=[])
     
     # Step 3 Test (Feature Store)
-    processor3 = Step3Processor(memory_db)
+    processor3 = FeatureStoreProcessor(memory_db)
     processor3.process_feature_store(["mock_empty"], "out_empty_3", 8)
     
     # Step 4 Test (Coverage Matrix)
-    processor4 = Step4ValhallaProcessor(memory_db, api_url="http://mock", config=get_mock_config())
+    processor4 = ValhallaRoutingProcessor(memory_db, api_url="http://mock", config=get_mock_config())
     processor4.process_isochrones("mock_empty", "out_empty_4", {"mode": "auto", "contour": 5, "origin_res": 8, "target_res": 9})
     
     # Step 6 Test (Topology Face-to-Face)
@@ -56,7 +56,7 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     ContractMockBuilder.create_table(memory_db, "mock_empty_road", contract_6, rows=[])
     ContractMockBuilder.create_table(memory_db, "mock_empty_bld", contract_6, rows=[])
     
-    processor6 = Step6TopologyProcessor(memory_db)
+    processor6 = TopologyProcessor(memory_db)
     processor6.process_face_to_face(
         road_expr="mock_empty_road",
         bld_expr="mock_empty_bld",

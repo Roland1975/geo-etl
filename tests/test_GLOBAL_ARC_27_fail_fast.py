@@ -3,8 +3,8 @@
 import duckdb
 import pytest
 from pathlib import Path
-from core.logic_step_3 import Step3Processor
-from core.logic_step_4 import Step4ValhallaProcessor
+from core.logic_feature_store import FeatureStoreProcessor
+from core.logic_routing import ValhallaRoutingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder, get_mock_config
 
@@ -21,11 +21,11 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     ContractMockBuilder.create_table(memory_db, "mock_empty", contract, rows=[])
     
     # Step 3 Test (Feature Store)
-    processor3 = Step3Processor(memory_db)
+    processor3 = FeatureStoreProcessor(memory_db)
     processor3.process_feature_store(["mock_empty"], "out_empty_3", 8)
     
     # Step 4 Test (Coverage Matrix)
-    processor4 = Step4ValhallaProcessor(memory_db, api_url="http://mock", config=get_mock_config())
+    processor4 = ValhallaRoutingProcessor(memory_db, api_url="http://mock", config=get_mock_config())
     processor4.process_isochrones("mock_empty", "out_empty_4", {"mode": "auto", "contour": 5, "origin_res": 8, "target_res": 9})
     
     res3 = memory_db.execute("SELECT COUNT(*) FROM out_empty_3").fetchone()

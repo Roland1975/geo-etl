@@ -1,7 +1,7 @@
 # tests/test_REG_FLT_SEM_01_semantic.py
 # VERSION ID: 04
 import duckdb
-from core.logic_step_2 import Step2Processor
+from core.logic_filtering import SemanticFilteringProcessor
 from core.utils_assertions import verify_survival, verify_elimination
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder
@@ -17,7 +17,7 @@ def test_REG_FLT_SEM_01_semantic(memory_db: duckdb.DuckDBPyConnection) -> None:
     ]
     ContractMockBuilder.create_table(memory_db, "mock_sem", contract, rows)
     
-    processor = Step2Processor(memory_db)
+    processor = SemanticFilteringProcessor(memory_db)
     processor.process_feature("mock_sem", "out_sem", "places", "place", categories_filter=["restaurant"], confidence_threshold=0.0)
     
     assert verify_survival(memory_db, "out_sem", "valid"), "[REG-FLT-SEM-01] Semantic Filter Violation: Expected entity dropped."
@@ -31,7 +31,7 @@ def test_REG_FLT_GEO_01_building_area(memory_db: duckdb.DuckDBPyConnection) -> N
     ]
     ContractMockBuilder.create_table(memory_db, "mock_bld", contract, rows)
     
-    processor = Step2Processor(memory_db)
+    processor = SemanticFilteringProcessor(memory_db)
     processor.process_feature("mock_bld", "out_bld", "buildings", "building", categories_filter=["residential"], confidence_threshold=0.0, building_min_area_m2=20.0)
     
     assert verify_survival(memory_db, "out_bld", "large_valid"), "[REG-FLT-GEO-01] Geometric Filter Violation."

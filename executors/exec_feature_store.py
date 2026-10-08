@@ -1,11 +1,11 @@
 # executors/exec_feature_store.py
-# VERSION ID: 01
+# VERSION ID: 02
 import logging
 from pathlib import Path
 from typing import Dict, Any
 
 from core.engine import get_duckdb_connection
-from core.logic_step_3 import Step3Processor
+from core.logic_feature_store import FeatureStoreProcessor
 from core.parquet_contracts import ParquetContractValidator
 from steps.utils_execution import trigger_continuous_audits
 from config.settings import OVERTURE_SCHEMAS
@@ -36,7 +36,7 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
     
     context_id = f"exec_fs_{alias_name}"
     conn = get_duckdb_connection(config, context_id=context_id)
-    processor = Step3Processor(conn)
+    processor = FeatureStoreProcessor(conn)
 
     try:
         # Identify valid parquet files from upstream DAG dependencies

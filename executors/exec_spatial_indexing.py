@@ -1,10 +1,10 @@
 # executors/exec_spatial_indexing.py
-# VERSION ID: 01
+# VERSION ID: 03
 import logging
 from pathlib import Path
 from typing import Dict, Any
 
-from core.logic_step_1 import Step1Processor
+from core.logic_indexing import SpatialIndexingProcessor
 from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
 from steps.utils_execution import (
@@ -21,7 +21,7 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
     
     context_id = f"exec_idx_{theme}_{feature_type}"
     conn = get_duckdb_connection(config, context_id=context_id)
-    processor = Step1Processor(conn, toi_bbox, h3_resolutions, segmentize_step_m)
+    processor = SpatialIndexingProcessor(conn, toi_bbox, h3_resolutions, segmentize_step_m)
     
     try:
         processor.process_feature(source_expression=source_expr, output_table_name=table_name, theme=theme, feature_type=feature_type)

@@ -2,7 +2,7 @@
 # VERSION ID: 07
 import duckdb
 import pytest
-from core.logic_step_6 import Step6TopologyProcessor
+from core.logic_topology import TopologyProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder
 
@@ -12,7 +12,7 @@ def test_REG_GEO_02_face_to_face_corner_building(memory_db: duckdb.DuckDBPyConne
     Validates the 1-N Corner Building logic with dynamic concentric waves.
     [GLOBAL-ARC-28] Uses ContractMockBuilder strictly.
     """
-    processor = Step6TopologyProcessor(memory_db)
+    processor = TopologyProcessor(memory_db)
     
     contract_road = ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=True)
     rows_road = [
@@ -80,7 +80,7 @@ def test_REG_GEO_02_face_to_face_occlusion(memory_db: duckdb.DuckDBPyConnection)
     Concentric Waves mechanism and Early Stopping (pass_level).
     [GLOBAL-ARC-28] Uses ContractMockBuilder strictly.
     """
-    processor = Step6TopologyProcessor(memory_db)
+    processor = TopologyProcessor(memory_db)
     
     contract_road = ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=True)
     rows_road = [{

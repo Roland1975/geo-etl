@@ -1,7 +1,7 @@
 # tests/test_REG_GEN_GEO_01_bbox.py
 # VERSION ID: 06
 import duckdb
-from core.logic_step_1 import Step1Processor
+from core.logic_indexing import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder
 
@@ -18,7 +18,7 @@ def test_REG_GEN_GEO_01_bbox_filter(memory_db: duckdb.DuckDBPyConnection) -> Non
     ]
     ContractMockBuilder.create_table(memory_db, "mock_plc", contract, rows)
     
-    processor = Step1Processor(memory_db, [4.34, 50.80, 4.37, 50.82], [8])
+    processor = SpatialIndexingProcessor(memory_db, [4.34, 50.80, 4.37, 50.82], [8])
     processor.process_feature("mock_plc", "out_bbox", "places", "place")
     
     res_in = memory_db.execute("SELECT COUNT(*) FROM out_bbox WHERE id = 'in'").fetchone()

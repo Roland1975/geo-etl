@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: 15
+# VERSION ID: 16
 
 import os
 import sys
@@ -196,7 +196,7 @@ def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str) ->
     if _generate_docs is not None:
         _generate_docs(run_dir, version)
         
-        expected_htmls = ["pipeline.html", "specs.html", "parquet_contracts.html"]
+        expected_htmls = ["pipeline.html", "specs.html", "parquet_contracts.html", "configuration.html"]
         for expected in expected_htmls:
             if not (run_dir / "html" / expected).exists():
                 raise FileNotFoundError(f"[GLOBAL-ARC-4] Time Capsule Error: La documentation HTML obligatoire '{expected}' n'a pas été générée.")
@@ -263,13 +263,9 @@ def main() -> None:
     try:
         # [GLOBAL-ARC-25] Strict Config Enforcement for DAG Execution
         try:
-            # Fallback temporaire sur une liste statique si l'INI n'est pas encore migré
-            if "dag.execution_order" in CONFIG:
-                execution_order = CONFIG["dag.execution_order"]
-            else:
-                execution_order = ["step_0", "step_1", "step_2", "step_3", "step_4", "step_5", "step_6", "step_99"]
-        except KeyError:
-            raise KeyError("[GLOBAL-ARC-25] Missing 'dag.execution_order' in global configuration.")
+            execution_order = CONFIG["dag.execution_order"]
+        except KeyError as e:
+            raise KeyError("[GLOBAL-ARC-25] Strict Config Enforcement: Missing 'dag.execution_order' in global configuration. Execution aborted.") from e
 
         for alias in execution_order:
             enabled_key = f"{alias}.enabled"
@@ -282,10 +278,9 @@ def main() -> None:
                         # Sécurisation du namespace de module (ex: 'exec_semantic_mapping' -> 'executors.exec_semantic_mapping')
                         executor_module = raw_executor if "." in raw_executor else f"executors.{raw_executor}"
                     else:
-                        # Rétrocompatibilité temporaire (ex: 'step_1' -> 'steps.step_1')
-                        executor_module = f"steps.{alias}"
-                except KeyError:
-                    raise KeyError(f"[GLOBAL-ARC-25] Missing executor definition for alias '{alias}'")
+                        raise KeyError(f"[GLOBAL-ARC-25] Missing executor definition for alias '{alias}'.")
+                except KeyError as e:
+                    raise KeyError(f"[GLOBAL-ARC-25] Missing executor definition for alias '{alias}': {e}")
                     
                 # Résolution des dépendances en dictionnaire (Smart Routing 1A)
                 inputs_dict = resolve_dependencies(CONFIG, run_dir, alias)
@@ -302,12 +297,7 @@ def main() -> None:
                 if hasattr(module, "run"):
                     module.run(CONFIG, run_dir, alias, inputs_dict)
                 else:
-                    # Pont de Rétrocompatibilité (Micro-Itération 1 -> 2)
-                    legacy_func = f"run_{alias}"
-                    if hasattr(module, legacy_func):
-                        getattr(module, legacy_func)(CONFIG, run_dir)
-                    else:
-                        raise AttributeError(f"[GLOBAL-ARC-27] Executor {executor_module} lacks standard 'run' or legacy '{legacy_func}' method.")
+                    raise AttributeError(f"[GLOBAL-ARC-27] Executor {executor_module} lacks standard 'run' method.")
                         
         clean_temp_spill(CONFIG)
 

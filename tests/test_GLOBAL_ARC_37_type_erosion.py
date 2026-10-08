@@ -1,7 +1,7 @@
 # tests/test_GLOBAL_ARC_37_type_erosion.py
 # VERSION ID: 07
 import duckdb
-from core.logic_step_1 import Step1Processor
+from core.logic_indexing import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder
 
@@ -20,7 +20,7 @@ def test_GLOBAL_ARC_37_anti_type_erosion(memory_db: duckdb.DuckDBPyConnection) -
     }]
     ContractMockBuilder.create_table(memory_db, "mock_step0", contract, rows)
     
-    processor_1 = Step1Processor(memory_db, [4.34, 50.80, 4.37, 50.83], [8])
+    processor_1 = SpatialIndexingProcessor(memory_db, [4.34, 50.80, 4.37, 50.83], [8])
     processor_1.process_feature("mock_step0", "out_step1", "places", "place")
     
     schema = {row[0]: row[1] for row in memory_db.execute("DESCRIBE out_step1").fetchall()}

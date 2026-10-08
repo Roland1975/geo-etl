@@ -1,7 +1,7 @@
 # tests/test_GLOBAL_ARC_22_degradation.py
 # VERSION ID: 06
 import duckdb
-from core.logic_step_1 import Step1Processor
+from core.logic_indexing import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder
 
@@ -19,7 +19,7 @@ def test_GLOBAL_ARC_22_degradation_rejection(memory_db: duckdb.DuckDBPyConnectio
     }]
     ContractMockBuilder.create_table(memory_db, "mock_edge", contract, rows)
     
-    processor = Step1Processor(memory_db, [4.34, 50.80, 4.37, 50.805], [8])
+    processor = SpatialIndexingProcessor(memory_db, [4.34, 50.80, 4.37, 50.805], [8])
     processor.process_feature("mock_edge", "out_deg", "buildings", "building")
     
     res = memory_db.execute("SELECT COUNT(*) FROM out_deg").fetchone()

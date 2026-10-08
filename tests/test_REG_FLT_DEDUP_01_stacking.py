@@ -2,7 +2,7 @@
 # VERSION ID: 02
 import duckdb
 import pytest
-from core.logic_step_2 import Step2Processor
+from core.logic_filtering import SemanticFilteringProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder
 
@@ -30,7 +30,7 @@ def test_REG_FLT_DEDUP_01_hybrid_anti_stacking_points(memory_db: duckdb.DuckDBPy
     ]
     
     ContractMockBuilder.create_table(memory_db, "mock_stack_pts", contract, rows)
-    processor = Step2Processor(memory_db)
+    processor = SemanticFilteringProcessor(memory_db)
     processor.process_feature("mock_stack_pts", "out_dedup_pts", "places", "place", ["*"], 0.0)
     
     res = memory_db.execute("SELECT COUNT(*) FROM out_dedup_pts").fetchone()
@@ -59,7 +59,7 @@ def test_REG_FLT_DEDUP_01_bypass_polygons(memory_db: duckdb.DuckDBPyConnection) 
     ]
     
     ContractMockBuilder.create_table(memory_db, "mock_stack_poly", contract, rows)
-    processor = Step2Processor(memory_db)
+    processor = SemanticFilteringProcessor(memory_db)
     processor.process_feature("mock_stack_poly", "out_dedup_poly", "buildings", "building", ["*"], 0.0, building_min_area_m2=0.0)
     
     res = memory_db.execute("SELECT COUNT(*) FROM out_dedup_poly").fetchone()

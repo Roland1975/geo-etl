@@ -1,10 +1,10 @@
 # tests/test_UI_PORTAL_02_qa_hub.py
-# VERSION ID: 10
+# VERSION ID: 11
 import duckdb
 import pytest
 from pathlib import Path
 
-from core.logic_step_99_hub import QAHubExtractor
+from core.logic_qa_hub import QAHubExtractor
 from tests.utils_mock import QAHubMockFactory
 
 def test_UI_PORTAL_02_qa_hub_extraction_success(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
@@ -19,11 +19,11 @@ def test_UI_PORTAL_02_qa_hub_extraction_success(memory_db: duckdb.DuckDBPyConnec
     
     raw_step_dirs = QAHubMockFactory.build_qa_hub_environment(memory_db, run_dir, toi_name)
     
-    # [DAG-ARCHITECTURE] Map physical mocked dirs to semantic DAG roles
+    # [DAG-ARCHITECTURE] Map physical mocked dirs to semantic DAG roles using alias names natively
     role_dirs = {
-        "semantic_filtering": raw_step_dirs["step_2"],
-        "coverage_matrix": raw_step_dirs["step_4"],
-        "accessibility_metrics": raw_step_dirs["step_5"]
+        "semantic_filtering": raw_step_dirs["alias_filtering"],
+        "coverage_matrix": raw_step_dirs["alias_routing"],
+        "accessibility_metrics": raw_step_dirs["alias_metrics"]
     }
     
     # Execute Extraction
@@ -54,9 +54,9 @@ def test_UI_PORTAL_02_qa_hub_missing_files(memory_db: duckdb.DuckDBPyConnection,
     run_dir.mkdir(parents=True)
     
     role_dirs = {
-        "semantic_filtering": run_dir / "step_2",
-        "coverage_matrix": run_dir / "step_4",
-        "accessibility_metrics": run_dir / "step_5"
+        "semantic_filtering": run_dir / "alias_filtering",
+        "coverage_matrix": run_dir / "alias_routing",
+        "accessibility_metrics": run_dir / "alias_metrics"
     }
     
     extractor = QAHubExtractor(memory_db)

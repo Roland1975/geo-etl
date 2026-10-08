@@ -189,8 +189,8 @@ def generate_semantic_audit_data(conn: duckdb.DuckDBPyConnection, parquet_files:
 def generate_spatial_audit_s3(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
     """Generates the spatial metrics for the Node Schema (Feature Store)."""
     results: Dict[str, Any] = {}
-    metrics_sql_tpl = Path("steps/sql/audit_s3_metrics.sql").read_text(encoding="utf-8")
-    hotspots_sql_tpl = Path("steps/sql/audit_s3_hotspots.sql").read_text(encoding="utf-8")
+    metrics_sql_tpl = Path("steps/sql/audit_fs_metrics.sql").read_text(encoding="utf-8")
+    hotspots_sql_tpl = Path("steps/sql/audit_fs_hotspots.sql").read_text(encoding="utf-8")
     
     for filepath in parquet_files:
         str_path = filepath.as_posix()
@@ -251,7 +251,7 @@ def generate_spatial_audit_s3(conn: duckdb.DuckDBPyConnection, parquet_files: Li
 def generate_spatial_audit_s4(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
     """Generates the spatial metrics for the Coverage Matrix."""
     results: Dict[str, Any] = {"global_yield": {"baseline_pois": 0, "routed_pois": 0, "success_rate": 0.0}, "matrix": []}
-    matrix_sql_tpl = Path("steps/sql/audit_s4_matrix.sql").read_text(encoding="utf-8")
+    matrix_sql_tpl = Path("steps/sql/audit_iso_matrix.sql").read_text(encoding="utf-8")
     
     for filepath in parquet_files:
         str_path = filepath.as_posix()
@@ -278,7 +278,7 @@ def generate_spatial_audit_s4(conn: duckdb.DuckDBPyConnection, parquet_files: Li
 def generate_spatial_audit_s5(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
     """Generates the metrics for Accessibility Consolidation."""
     results: Dict[str, Any] = {"metrics": []}
-    metrics_sql_tpl = Path("steps/sql/audit_s5_metrics.sql").read_text(encoding="utf-8")
+    metrics_sql_tpl = Path("steps/sql/audit_metrics.sql").read_text(encoding="utf-8")
     
     for filepath in parquet_files:
         str_path = filepath.as_posix()

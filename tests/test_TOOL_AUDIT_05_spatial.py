@@ -6,7 +6,7 @@ import pytest
 import yaml
 from pathlib import Path
 from steps.utils_audit import generate_spatial_audit_s3, generate_spatial_audit_s4
-from steps.step_99_spatial import load_spatial_audit_yaml, run_spatial_analytics_audit
+from steps.qa_spatial import load_spatial_audit_yaml, run_spatial_analytics_audit
 from core.parquet_contracts import ParquetContractValidator
 from tests.utils_mock import ContractMockBuilder
 

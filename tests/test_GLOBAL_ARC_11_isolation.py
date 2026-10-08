@@ -5,9 +5,9 @@ import concurrent.futures
 from typing import Any
 from unittest.mock import patch, MagicMock
 from core.engine import get_duckdb_connection
-from core.logic_step_1 import Step1Processor
-from core.logic_step_2 import Step2Processor
-from core.logic_step_4 import Step4ValhallaProcessor
+from core.logic_indexing import SpatialIndexingProcessor
+from core.logic_filtering import SemanticFilteringProcessor
+from core.logic_routing import ValhallaRoutingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import get_mock_config, ContractMockBuilder
 
@@ -28,7 +28,7 @@ def worker_step1(config: Any, task_id: str) -> int:
         }]
         ContractMockBuilder.create_table(conn, table, contract_0, rows)
         
-        proc = Step1Processor(conn, [4.3, 50.8, 4.31, 50.81], [10], 5.0)
+        proc = SpatialIndexingProcessor(conn, [4.3, 50.8, 4.31, 50.81], [10], 5.0)
         proc.process_feature(table, f"out_1_{task_id}", "t", "t")
         res = conn.execute(f"SELECT COUNT(*) FROM out_1_{task_id}").fetchone()
         return res[0] if res else 0
@@ -48,7 +48,7 @@ def worker_step2(config: Any, task_id: str) -> int:
         }]
         ContractMockBuilder.create_table(conn, table, contract, rows)
         
-        proc = Step2Processor(conn)
+        proc = SemanticFilteringProcessor(conn)
         proc.process_feature(table, f"out_2_{task_id}", "t", "t", ["test"], 0.8)
         res = conn.execute(f"SELECT COUNT(*) FROM out_2_{task_id}").fetchone()
         return res[0] if res else 0
@@ -70,7 +70,7 @@ def worker_step4(config: Any, task_id: str) -> int:
         ContractMockBuilder.create_table(conn, table, contract, rows)
         
         # [GLOBAL-ARC-11] Correctly injecting the strictly typed config down to the Processor
-        proc = Step4ValhallaProcessor(conn, "http://mock:80", config=config)
+        proc = ValhallaRoutingProcessor(conn, "http://mock:80", config=config)
         proc.process_isochrones(table, f"out_4_{task_id}", {"mode": "auto", "contour": 5, "origin_res": 8, "target_res": 9})
         res = conn.execute(f"SELECT COUNT(*) FROM out_4_{task_id}").fetchone()
         return res[0] if res else 0

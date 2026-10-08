@@ -2,7 +2,7 @@
 # VERSION ID: 08
 import duckdb
 from pathlib import Path
-from core.logic_step_1 import Step1Processor
+from core.logic_indexing import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder
 
@@ -23,7 +23,7 @@ def test_REG_H3_SCH_01_master_schema_conformity(memory_db: duckdb.DuckDBPyConnec
     }]
     ContractMockBuilder.create_table(memory_db, "mock_places", contract, rows)
     
-    processor = Step1Processor(memory_db, [4.34, 50.80, 4.37, 50.82], [8, 9])
+    processor = SpatialIndexingProcessor(memory_db, [4.34, 50.80, 4.37, 50.82], [8, 9])
     processor.process_feature("mock_places", "out_master", "places", "place")
     
     out_file = tmp_path / "out_master.parquet"

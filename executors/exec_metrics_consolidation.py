@@ -1,11 +1,11 @@
 # executors/exec_metrics_consolidation.py
-# VERSION ID: 01
+# VERSION ID: 02
 import logging
 from pathlib import Path
 from typing import Dict, Any
 
 from core.engine import get_duckdb_connection
-from core.logic_step_5 import Step5MetricsProcessor
+from core.logic_metrics import MetricsConsolidationProcessor
 from core.parquet_contracts import ParquetContractValidator
 from steps.utils_execution import (
     execute_concurrent_batch,
@@ -20,7 +20,7 @@ def _execute_and_export(config: Dict[str, Any], matrix_expr: str, fs_expr: str, 
     
     context_id = f"exec_metrics_{task_label}"
     conn = get_duckdb_connection(config, context_id=context_id)
-    processor = Step5MetricsProcessor(conn)
+    processor = MetricsConsolidationProcessor(conn)
     
     try:
         processor.process_metrics(

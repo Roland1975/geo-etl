@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 11
+# VERSION ID: 12
 import duckdb
 import logging
 import yaml
@@ -11,8 +11,8 @@ logger = logging.getLogger(__name__)
 class ParquetContractValidator:
     """
     [REG-H3-SCH-01] Validates GeoParquet schemas against strict architectural contracts.
-    [DAG-ARCHITECTURE] Fully agnostic. Resolves schema by executor name (or contract_id),
-    breaking the static dependency on legacy 'step_X' numbering.
+    [DAG-ARCHITECTURE] Fully agnostic. Resolves schema by executor name directly.
+    The legacy 'step_X' bridge is fully eradicated.
     Enforces Fail-Fast [GLOBAL-ARC-27] if structural drift is detected.
     """
     _yaml_cache: Dict[str, Any] = {}
@@ -48,24 +48,11 @@ class ParquetContractValidator:
         data = cls._load_yaml()
         
         def _find_contract(exec_name: str, t: Optional[str] = None, ft: Optional[str] = None) -> Optional[Dict[str, Any]]:
-            # Legacy Bridge: Ensures existing YAMLs and Tests don't crash before Phase 4 (YAML updates)
-            legacy_map = {
-                "exec_semantic_mapping": "Step 0",
-                "exec_spatial_indexing": "Step 1",
-                "exec_semantic_filtering": "Step 2",
-                "exec_feature_store": "Step 3",
-                "exec_valhalla_routing": "Step 4",
-                "exec_metrics_consolidation": "Step 5",
-                "exec_topology_face_to_face": "Step 6"
-            }
-            legacy_prefix = legacy_map.get(exec_name, "UNMAPPED")
-            
             contracts_list = data.get("contracts", [])
             for c in contracts_list:
-                # Priorité au nouvel attribut "executor", fallback sur le vieux "step"
-                c_exec = c.get("executor", c.get("step", ""))
+                c_exec = c.get("executor", "")
                 
-                if c_exec.startswith(exec_name) or c_exec.startswith(legacy_prefix):
+                if c_exec.startswith(exec_name):
                     c_theme = c.get("theme")
                     c_type = c.get("type")
                         
@@ -85,17 +72,6 @@ class ParquetContractValidator:
         
         parent_exec = contract.get("inherits_from")
         if parent_exec:
-            # Handles legacy inherited steps strings as well as new executors
-            if parent_exec.startswith("Step "):
-                legacy_reverse_map = {
-                    "Step 0": "exec_semantic_mapping", "Step 1": "exec_spatial_indexing",
-                    "Step 2": "exec_semantic_filtering", "Step 3": "exec_feature_store"
-                }
-                for k, v in legacy_reverse_map.items():
-                    if parent_exec.startswith(k):
-                        parent_exec = v
-                        break
-                        
             parent_contract = _find_contract(parent_exec, theme, feature_type)
             if parent_contract:
                 for col in parent_contract.get("columns", []):

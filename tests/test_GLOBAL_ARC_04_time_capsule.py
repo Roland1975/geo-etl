@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_04_time_capsule.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import pytest
 import shutil
@@ -11,7 +11,7 @@ from tests.conftest import get_mock_config
 def test_GLOBAL_ARC_04_time_capsule_strict_enforcement(tmp_path: Path) -> None:
     """
     [GLOBAL-ARC-04] Time Capsule Consistency & Tollgate.
-    Validates that exactly 3 YAMLs and 3 HTMLs are forced into the execution run folder.
+    Validates that exactly 3 YAMLs and 4 HTMLs are forced into the execution run folder.
     Ensures that missing data contracts violently crash the pipeline before execution starts.
     """
     run_dir = tmp_path / "runs" / "ISO_TEST"
@@ -28,13 +28,14 @@ def test_GLOBAL_ARC_04_time_capsule_strict_enforcement(tmp_path: Path) -> None:
         with patch("main.ParquetContractValidator._load_yaml", return_value=mock_contracts):
             with patch("main._generate_docs") as mock_generate_docs:
                 
-                # Mock the behavior of _generate_docs to actually physically create the 3 expected HTML files
+                # Mock the behavior of _generate_docs to actually physically create the 4 expected HTML files
                 def fake_generate_docs(r_dir: Path, ver: str) -> None:
                     html_dir = r_dir / "html"
                     html_dir.mkdir(exist_ok=True)
                     (html_dir / "pipeline.html").touch()
                     (html_dir / "specs.html").touch()
                     (html_dir / "parquet_contracts.html").touch()
+                    (html_dir / "configuration.html").touch()
                 
                 mock_generate_docs.side_effect = fake_generate_docs
                 
@@ -52,6 +53,7 @@ def test_GLOBAL_ARC_04_time_capsule_strict_enforcement(tmp_path: Path) -> None:
                 assert (html_dir / "pipeline.html").exists(), "Missing pipeline.html"
                 assert (html_dir / "specs.html").exists(), "Missing specs.html"
                 assert (html_dir / "parquet_contracts.html").exists(), "Missing parquet_contracts.html"
+                assert (html_dir / "configuration.html").exists(), "Missing configuration.html"
 
 def test_GLOBAL_ARC_04_time_capsule_fail_fast(tmp_path: Path) -> None:
     """

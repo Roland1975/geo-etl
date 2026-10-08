@@ -1,12 +1,12 @@
 # tests/test_REG_VAL_06_adaptive_hull.py
-# VERSION ID: 05
+# VERSION ID: 06
 import pytest
 import shapely
 import shapely.wkb
 import shapely.geometry
 from config.settings import CONFIG
 from core.udfs_spatial import adaptive_hull_wkb, parse_hull_profile
-from core.logic_step_4 import get_hull_sql_expression
+from core.logic_routing import get_hull_sql_expression
 
 def test_REG_VAL_06_profile_parsing() -> None:
     """
@@ -14,7 +14,7 @@ def test_REG_VAL_06_profile_parsing() -> None:
     [GLOBAL-ARC-25] Enforces strict Fail-Fast when a profile or parameter is missing (zero permissive fallback).
     """
     config = {
-        "step_4.isochrone_hull_profiles": {
+        "alias_routing.isochrone_hull_profiles": {
             "auto": {
                 5: {"method": "concave", "ratio": 0.15, "tolerance": 25.0},
                 10: {"method": "concave", "ratio": 0.05, "tolerance": 25.0}
@@ -44,7 +44,7 @@ def test_REG_VAL_06_profile_parsing() -> None:
         parse_hull_profile(config, "auto", 99)
         
     # [GLOBAL-ARC-25] Missing inner explicitly required parameters must fail fast during dictionary access
-    bad_config = {"step_4.isochrone_hull_profiles": {"auto": {5: {"method": "concave"}}}}
+    bad_config = {"alias_routing.isochrone_hull_profiles": {"auto": {5: {"method": "concave"}}}}
     with pytest.raises(KeyError):
         # get_hull_sql_expression explicitly asks for profile["ratio"] without .get()
         get_hull_sql_expression(bad_config, "auto", 5, "geom_cells_3812")
@@ -89,7 +89,7 @@ def test_REG_VAL_06_sql_expression_generation() -> None:
     [REG-VAL-06] Validates DuckDB SQL generation matches the profile without silent fallbacks.
     """
     config = {
-        "step_4.isochrone_hull_profiles": {
+        "alias_routing.isochrone_hull_profiles": {
             "auto": {10: {"method": "concave", "ratio": 0.05, "tolerance": 25.0}},
             "transit": {15: {"method": "convex"}}
         }
@@ -109,7 +109,7 @@ def test_REG_VAL_06_ini_configuration_integrity() -> None:
     """
     # [GLOBAL-ARC-25] Cross-step routing_profiles parameter relocated to global
     routing_profiles = CONFIG["global.routing_profiles"]
-    hull_profiles = CONFIG["step_4.isochrone_hull_profiles"]
+    hull_profiles = CONFIG["alias_routing.isochrone_hull_profiles"]
 
     for profile in routing_profiles:
         mode = profile["mode"]

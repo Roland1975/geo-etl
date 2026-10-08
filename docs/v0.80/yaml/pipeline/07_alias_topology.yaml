@@ -1,0 +1,54 @@
+# docs/v0.80/yaml/pipeline/07_alias_topology.yaml
+# VERSION ID: 04
+document:
+  title: "GEO ETL Pipeline - Alias Topology"
+  version: "v0.80"
+  description: "Topological Face-to-Face Extraction (Street-to-Building) sous architecture DAG. Gère les relations 1-N pour les bâtiments d'angle (Corner Buildings)."
+
+steps:
+  - id: "alias_topology"
+    title: "Alias Topology: Street-to-Building Topology (Face-to-Face)"
+    ini_keys:
+      - key: "alias_topology.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'alias."
+      - key: "alias_topology.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Déclaration de la dépendance amont (ex: ['alias_filtering'])."
+      - key: "alias_topology.load_alias_filtering_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Résolution autonome de la source des réseaux et bâtiments filtrés."
+      - key: "alias_topology.fallback_dir"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dossier de secours pour l'ingestion."
+      - key: "alias_topology.road_parameters"
+        tag: "[GLOBAL-CFG-1]"
+        description: "Dictionnaire des paramètres de vagues concentriques dynamiques par classe routière (distances, passes)."
+    data_flow:
+      read: "transportation_segment and buildings_building GeoParquets resolved dynamically via the DAG inputs_dict."
+      write: "face_to_face_rays_toi.parquet (Table A) and face_to_face_store_toi.parquet (Table B) in data/runs/ISO_XXXXXX/alias_topology/."
+    tasks:
+      - id: "1"
+        name: "Ray-Casting Buffer Generation (Table A)"
+        details:
+          - "Generate flat-endcap buffers from Lambert 2008 geometries iteratively based on dynamic road_parameters."
+          - "Extract ExteriorRing, segmentize by step parameter, and dump points using custom UDFs."
+          - "Index dumped points to WGS84 H3 Resolution 14 and strictly enforce GEOMETRY casting [GLOBAL-ARC-37]."
+      - id: "2"
+        name: "Building Centric Cross-Join & 1-N Occlusion Resolution (Table B)"
+        details:
+          - "Pre-filter interactions exploiting H3 Resolution 9 natively [GLOBAL-ARC-23]."
+          - "Execute ST_Contains crossing Building Geometries with Ray Point Centroids (EPSG:3812)."
+          - "Apply Window Function MIN(pass_level) OVER(...) for Early Stopping and per-segment occlusion rejection [REG-GEO-02]."
+      - id: "3"
+        name: "Data Contract Validation"
+        details:
+          - "Strictly enforce Parquet output against Table A and Table B schemas [GLOBAL-ARC-36]."
+          - "Enforce the 1-N struct generation for facing_segments."
+    business_logic: >
+      L'Alias Topology pivote l'architecture vers une logique purement topologique visant à associer chaque bâtiment à son segment routier ("en face de").
+      Alimenté dynamiquement par le DAG [REG-GEN-SRC-01], l'algorithme utilise un mécanisme de Ray-Casting par vagues concentriques [REG-GEO-02].
+      Ces milliers de "rayons" sont indexés en H3 Résolution 14 avec un typage strictement préservé (`::GEOMETRY`) pour prévenir l'érosion (Table A) [GLOBAL-ARC-37]. 
+      L'orchestrateur réalise ensuite un EQUI-JOIN pré-filtrant Anti-OOM [GLOBAL-ARC-23] contre les bâtiments (Table B).
+      Le masquage (Occlusion) entre bâtiments est résolu élégamment en SQL par une Window Function `MIN(pass_level)`. 
+      Cette approche 1-N permet de gérer parfaitement les bâtiments d'angle (Corner Buildings) qui font face à de multiples routes simultanément.

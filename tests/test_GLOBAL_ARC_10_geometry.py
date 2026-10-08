@@ -4,9 +4,9 @@ import pytest
 import duckdb
 from typing import Type, Any, Dict, Generator
 
-from core.logic_step_1 import Step1Processor
-from core.logic_step_2 import Step2Processor
-from core.logic_step_4 import Step4ValhallaProcessor
+from core.logic_indexing import SpatialIndexingProcessor
+from core.logic_filtering import SemanticFilteringProcessor
+from core.logic_routing import ValhallaRoutingProcessor
 from core.utils_assertions import enforce_strict_multipart_geometry
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder, get_mock_config
@@ -36,9 +36,9 @@ def create_mock_mixed_geom_table(conn: duckdb.DuckDBPyConnection, table_name: st
     return table_name
 
 PROCESSOR_MATRIX = [
-    (Step1Processor, {"toi_bbox": [0.0, 0.0, 0.0, 0.0], "h3_resolutions": [8], "segmentize_step_m": 5.0}),
-    (Step2Processor, {}),
-    (Step4ValhallaProcessor, {"api_url": "http://mock-valhalla", "smoothing_profiles": {}, "config": get_mock_config()})
+    (SpatialIndexingProcessor, {"toi_bbox": [0.0, 0.0, 0.0, 0.0], "h3_resolutions": [8], "segmentize_step_m": 5.0}),
+    (SemanticFilteringProcessor, {}),
+    (ValhallaRoutingProcessor, {"api_url": "http://mock-valhalla", "smoothing_profiles": {}, "config": get_mock_config()})
 ]
 
 @pytest.mark.parametrize("processor_class, init_args", PROCESSOR_MATRIX)

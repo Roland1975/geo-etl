@@ -6,7 +6,7 @@ import h3
 import json
 from unittest.mock import patch, MagicMock
 
-from core.logic_step_4 import Step4ValhallaProcessor
+from core.logic_routing import ValhallaRoutingProcessor
 from tests.conftest import get_mock_config
 from tests.utils_mock import ValhallaMockFactory
 
@@ -30,7 +30,7 @@ def test_REG_VAL_05_parametric_exact_centroids_asymmetric(mock_post: MagicMock, 
         memory_db, "mock_road", h3_res=8, h3_index=cell_int, include_siblings=True
     )
     
-    processor = Step4ValhallaProcessor(memory_db, api_url="http://mock", config=get_mock_config())
+    processor = ValhallaRoutingProcessor(memory_db, api_url="http://mock", config=get_mock_config())
     
     # ==========================================
     # 1. TABULAR MODE TEST (Origin Res = 8)

@@ -5,7 +5,7 @@ import pytest
 import h3
 from unittest.mock import patch, MagicMock
 
-from core.logic_step_4 import Step4ValhallaProcessor
+from core.logic_routing import ValhallaRoutingProcessor
 from tests.conftest import get_mock_config
 from tests.utils_mock import ValhallaMockFactory
 
@@ -23,7 +23,7 @@ def test_REG_VAL_04_macro_micro_schema_and_asymmetric_seeding(mock_post: MagicMo
     # 613046197090779135 = approximate Brussels H3 cell at resolution 8
     table_name = ValhallaMockFactory.create_mock_transportation_segment(memory_db, "mock_road", h3_res=8, h3_index=613046197090779135, include_siblings=True)
     
-    processor = Step4ValhallaProcessor(memory_db, api_url="http://mock", config=get_mock_config())
+    processor = ValhallaRoutingProcessor(memory_db, api_url="http://mock", config=get_mock_config())
     
     # 1. Test Micro Phase Output & Geometric Mode (Target Res: 10, Origin Res: 11)
     processor.process_isochrones(

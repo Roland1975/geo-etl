@@ -1,5 +1,5 @@
 # tests/test_UI_PORTAL_01_geojson.py
-# VERSION ID: 13
+# VERSION ID: 14
 import duckdb
 import pytest
 import json
@@ -18,10 +18,11 @@ def test_UI_PORTAL_01_geojson_extraction_parity(memory_db: duckdb.DuckDBPyConnec
     """
     run_dir = tmp_path / "data" / "runs" / "test_run"
     step_dirs = QAHubMockFactory.build_qa_hub_environment(memory_db, run_dir, toi_name="uccle")
-    step4_dir = step_dirs["step_4"]
+    # [DAG-ARCHITECTURE] Reflète la vraie nomenclature des dossiers générés par le mock
+    step4_dir = step_dirs["alias_routing"]
     
     mock_config = get_mock_config()
-    mock_config["step_4.isochrone_hull_profiles"] = {
+    mock_config["alias_routing.isochrone_hull_profiles"] = {
         "auto": {5: {"method": "concave", "ratio": 0.15, "tolerance": 25.0}},
         "pedestrian": {15: {"method": "convex"}}
     }
@@ -85,7 +86,7 @@ def test_UI_PORTAL_01_empty_state_and_errors(tmp_path: Path) -> None:
     (step4_dir_bad / "isochrones_auto_5m_bad.parquet").touch()
     
     bad_config = get_mock_config()
-    # Intentionally omitted step_4.isochrone_hull_profiles to trigger Exception
+    # Intentionally omitted alias_routing.isochrone_hull_profiles to trigger Exception
     
     with pytest.raises(Exception):
         _extract_sample_geojson(step4_dir_bad, 50, config=bad_config)

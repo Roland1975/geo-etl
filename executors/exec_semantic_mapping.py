@@ -1,12 +1,12 @@
 # executors/exec_semantic_mapping.py
-# VERSION ID: 01
+# VERSION ID: 02
 import logging
 import duckdb
 from pathlib import Path
 from typing import Dict, Any
 
 from config.settings import OVERTURE_SCHEMAS
-from core.logic_step_0 import Step0Processor
+from core.logic_mapping import SemanticMappingProcessor
 from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
 from steps.utils_execution import trigger_continuous_audits
@@ -48,7 +48,7 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
         return
 
     conn = get_duckdb_connection(config, context_id=f"exec_mapping_{alias_name}")
-    processor = Step0Processor(conn)
+    processor = SemanticMappingProcessor(conn)
     
     ssot_data = ParquetContractValidator._load_yaml()
     contracts_list = ssot_data.get("contracts", [])
@@ -60,10 +60,9 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
             theme, feature_type = schema.split('_', 1)
             out_file = out_dir / f"{schema}_{toi_name}.parquet"
             
-            # [DAG-ARCHITECTURE] Agnostic SSOT matching
+            # [DAG-ARCHITECTURE] Agnostic SSOT matching (Step 0 nomenclature purged)
             contract = next((c for c in contracts_list if 
-                             (c.get("executor", c.get("step", "")).startswith("exec_semantic_mapping") or 
-                              c.get("executor", c.get("step", "")).startswith("Step 0")) 
+                             c.get("executor", "").startswith("exec_semantic_mapping") 
                              and c.get("theme") == theme and c.get("type") == feature_type), None)
             
             if not contract:
@@ -97,5 +96,4 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
     finally:
         conn.close()
         
-    # L'identifiant de l'alias est utilisé dynamiquement comme step_id pour l'audit continu
     trigger_continuous_audits(config, run_dir, alias_name, exported_files)

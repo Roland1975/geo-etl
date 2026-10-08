@@ -89,7 +89,7 @@ def _extract_sample_geojson(
             
         cell_id_expr = f"COALESCE({', '.join(h3_exprs)})" if h3_exprs else "NULL::BIGINT"
         
-        sql_template = Path("steps/sql/step99_portal_geojson.sql").read_text(encoding="utf-8")
+        sql_template = Path("steps/sql/portal_geojson.sql").read_text(encoding="utf-8")
         query = sql_template.format(
             union_paths=union_paths,
             sample_size_per_mode=sample_size_per_mode,

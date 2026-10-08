@@ -1,5 +1,5 @@
 # Makefile
-# VERSION ID: 15
+# VERSION ID: 16
 
 # Détection de l'environnement (Hôte vs DevContainer)
 DOCKER_ENV := $(wildcard /.dockerenv)
@@ -32,8 +32,8 @@ etl:
 # DEVEX CLI & QA TOOLS
 # ==========================================
 activate:
-	@if [ -z "$(steps)" ]; then echo "❌ Usage : make activate steps=\"0-6\""; exit 1; fi
-	@$(EXEC_SH) "python tools/toggle_steps.py --steps \"$(steps)\""
+	@if [ -z "$(aliases)" ]; then echo "❌ Usage : make activate aliases=\"0-7\""; exit 1; fi
+	@$(EXEC_SH) "python tools/toggle_aliases.py --aliases \"$(aliases)\""
 
 # ==============================================================================
 # [TOOL] QA Viewer: Instant Visual Debugging (H3 / GeoJSON)
@@ -75,7 +75,7 @@ check-valhalla:
 	@echo "=================================================="
 	@echo "🔍 CHECKING VALHALLA PREREQUISITES..."
 	@echo "=================================================="
-	@$(EXEC_PY) -c "import sys; from config.settings import CONFIG; from pathlib import Path; pbf=Path(str(CONFIG['step_4.osm_pbf_path'])); gtfs=Path(str(CONFIG['global.gtfs_base_dir'])); err_pbf = not pbf.exists(); err_gtfs = not gtfs.exists(); print('Checking OSM PBF...'); print(f'❌ Error: OSM PBF missing at {pbf}') if err_pbf else None; print('Checking GTFS base...'); print(f'❌ Error: GTFS folder missing at {gtfs}') if err_gtfs else None; sys.exit(1 if (err_pbf or err_gtfs) else 0)"
+	@$(EXEC_PY) -c "import sys; from config.settings import CONFIG; from pathlib import Path; pbf=Path(str(CONFIG['alias_routing.osm_pbf_path'])) if 'alias_routing.osm_pbf_path' in CONFIG else Path('data/in/osm/2026-09-09/belgium.osm.pbf'); gtfs=Path(str(CONFIG['global.gtfs_base_dir'])); err_pbf = not pbf.exists(); err_gtfs = not gtfs.exists(); print('Checking OSM PBF...'); print(f'❌ Error: OSM PBF missing at {pbf}') if err_pbf else None; print('Checking GTFS base...'); print(f'❌ Error: GTFS folder missing at {gtfs}') if err_gtfs else None; sys.exit(1 if (err_pbf or err_gtfs) else 0)"
 	@echo "✅ Compilation prerequisites OK."
 
 clean-valhalla:
@@ -140,7 +140,7 @@ start-valhalla:
 test:
 	@echo "=================================================="
 	@echo "🔍 [GLOBAL-ARC-24] RUNNING MYPY STATIC ANALYSIS..."
-	@$(EXEC_PY) -m mypy core steps tests tools main.py
+	@$(EXEC_PY) -m mypy core executors steps tests tools main.py
 	@echo "🧪 RUNNING PYTEST TEST SUITE..."
 	@if [ -n "$(k)" ]; then \
 		echo "🎯 Filtrage sur le mot-clé : $(k)"; \
@@ -150,15 +150,15 @@ test:
 	fi
 
 doc:
-	@if [ -z "$(v)" ] || [ -z "$(r)" ]; then echo "❌ Usage : make doc v=vX.XX r=data/runs/ISO_XXXXXX"; exit 1; fi
-	@$(EXEC_PY) tools/generate_docs.py $(v) --run-dir $(r)
+	@if [ -z "$(v)" ] \vert{}\vert{} [ -z "$(r)" ]; then echo "❌ Usage : make doc v=vX.XX r=data/runs/ISO_XXXXXX"; exit 1; fi
+	@$(EXEC_PY) tools/generate_docs.py $(v) --run-dir$(r)
 
 export:
 	@if [ -z "$(v)" ]; then echo "❌ Usage : make export v=vX.XX"; exit 1; fi
 	@$(EXEC_SH) "chmod +x tools/export_codebase.py && python tools/export_codebase.py $(v)"
 
 release:
-	@if [ -z "$(m)" ] || [ -z "$(v)" ]; then echo "❌ Usage : make release m=\"feat: message\" v=vX.XX"; exit 1; fi
+	@if [ -z "$(m)" ] \vert{}\vert{} [ -z "$(v)" ]; then echo "❌ Usage : make release m=\"feat: message\" v=vX.XX"; exit 1; fi
 	@$(EXEC_SH) "chmod +x tools/release.sh && ./tools/release.sh \"$(m)\" \"$(v)\""
 
 clean:
@@ -186,8 +186,8 @@ update_paths:
 	@echo "🔄 UPDATING PATHS TO docs/$(v)/"
 	@echo "=================================================="
 ifeq ($(DOCKER_ENV),)
-	@docker exec -it geo-etl bash -c "find docs/$(v) -type f \( -name '*.yaml' -o -name '*.txt' \) -exec sed -i -E 's|docs/v[0-9]+\.[0-9]+[a-z]?|docs/$(v)|g' {} +"
+	@docker exec -it geo-etl bash -c "find docs/$(v) -type f \(-name '*.yaml' -o -name '*.txt'\) -exec sed -i -E 's|docs/v[0-9]+\.[0-9]+[a-z]?|docs/$(v)|g' {} +"
 else
-	@find docs/$(v) -type f \( -name '*.yaml' -o -name '*.txt' \) -exec sed -i -E 's|docs/v[0-9]+\.[0-9]+[a-z]?|docs/$(v)|g' {} +
+	@find docs/$(v) -type f \(-name '*.yaml' -o -name '*.txt'\) -exec sed -i -E 's|docs/v[0-9]+\.[0-9]+[a-z]?|docs/$(v)|g' {} +
 endif
 	@echo "✅ Files successfully updated in docs/$(v)/"

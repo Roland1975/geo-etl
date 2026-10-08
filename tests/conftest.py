@@ -1,5 +1,5 @@
 # tests/conftest.py
-# VERSION ID: 11
+# VERSION ID: 13
 import os
 # [OPTIMIZATION] Disable PROJ network requests to prevent 20-second CDN timeouts during ST_Transform
 os.environ["PROJ_NETWORK"] = "OFF"
@@ -68,27 +68,35 @@ def get_mock_config() -> StrictConfig:
         "alias_topology", "alias_qa"
     ]
     
+    executor_mapping = {
+        "alias_mapping": "exec_semantic_mapping",
+        "alias_indexing": "exec_spatial_indexing",
+        "alias_filtering": "exec_semantic_filtering",
+        "alias_feature_store": "exec_feature_store",
+        "alias_routing": "exec_valhalla_routing",
+        "alias_metrics": "exec_metrics_consolidation",
+        "alias_topology": "exec_topology_face_to_face",
+        "alias_qa": "exec_qa_portal"
+    }
+    
     for alias in conf["dag.execution_order"]:
         conf[f"{alias}.enabled"] = True
+        conf[f"{alias}.executor"] = executor_mapping.get(alias, "dummy_executor")
         
     conf["alias_qa.run_semantic_matrix"] = True
     conf["alias_qa.run_spatial_analytics"] = True
     conf["alias_qa.run_exploration_queries"] = True
     
-    # Rétrocompatibilité temporaire pour les tests qui utilisent encore step_4 en dur
-    conf["step_4.isochrone_hull_profiles"] = {
+    # Configuration stricte pour l'alias routing (purgee des vieux step_4)
+    conf["alias_routing.isochrone_hull_profiles"] = {
         "auto": {5: {"method": "convex"}, 10: {"method": "convex"}, 15: {"method": "convex"}},
         "pedestrian": {5: {"method": "convex"}, 10: {"method": "convex"}, 15: {"method": "convex"}},
         "bicycle": {5: {"method": "convex"}, 10: {"method": "convex"}, 15: {"method": "convex"}},
         "transit": {15: {"method": "convex"}, 30: {"method": "convex"}, 45: {"method": "convex"}}
     }
-    
-    conf["step_4.island_area_ratio_thresholds"] = {
+    conf["alias_routing.island_area_ratio_thresholds"] = {
         "auto": 0.005, "bicycle": 0.002, "pedestrian": 0.0005, "transit": 0.0005
     }
-    
-    conf["alias_routing.isochrone_hull_profiles"] = conf["step_4.isochrone_hull_profiles"]
-    conf["alias_routing.island_area_ratio_thresholds"] = conf["step_4.island_area_ratio_thresholds"]
     conf["alias_routing.valhalla_api_url"] = "http://mock:8002"
     conf["alias_routing.isochrone_smoothing_profiles"] = {}
     conf["alias_routing.habitable_roads_classes"] = ["primary", "residential"]

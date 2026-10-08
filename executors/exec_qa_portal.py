@@ -1,16 +1,16 @@
 # executors/exec_qa_portal.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
 from typing import Dict, Any
 from core.engine import get_duckdb_connection
 
-from steps.step_99_semantic import run_semantic_matrix_audit
-from steps.step_99_spatial import run_spatial_analytics_audit
-from steps.step_99_exploration import run_exploration_audit
-from steps.step_99_portal import generate_qa_portal
-from steps.step_99_hub import run_qa_hub
+from steps.qa_semantic import run_semantic_matrix_audit
+from steps.qa_spatial import run_spatial_analytics_audit
+from steps.qa_exploration import run_exploration_audit
+from steps.qa_portal import generate_qa_portal
+from steps.qa_hub import run_qa_hub
 
 logger = logging.getLogger(__name__)
 

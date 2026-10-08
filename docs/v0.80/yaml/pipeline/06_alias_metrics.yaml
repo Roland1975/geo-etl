@@ -1,0 +1,57 @@
+# docs/v0.80/yaml/pipeline/06_alias_metrics.yaml
+# VERSION ID: 07
+document:
+  title: "GEO ETL Pipeline - Alias Metrics"
+  version: "v0.80"
+  description: "Consolidation analytique et calcul des métriques d'accessibilité sous architecture DAG."
+
+steps:
+  - id: "alias_metrics"
+    title: "Alias Metrics: Analytical Consolidation"
+    ini_keys:
+      - key: "alias_metrics.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'alias."
+      - key: "alias_metrics.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Liste des dépendances (ex: ['alias_feature_store', 'alias_routing'])."
+      - key: "alias_metrics.load_[dep]_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Stratégie de routage isolée pour chaque dépendance amont."
+      - key: "alias_metrics.fallback_dir"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Chemin du dossier de secours global utilisé si une dépendance est inactive."
+      - key: "global.routing_profiles"
+        tag: "[REG-VAL-05]"
+        description: "Matrice de profils dictant formellement les itérations de croisement analytique."
+    data_flow:
+      read: "feature_store_resX_toi.parquet and isochrones_mode_Xm_toi.parquet resolved dynamically via the DAG inputs_dict."
+      write: "Analytical metrics_mode_Xm_toi.parquet files (1-1 per routed origin), stored in data/runs/ISO_XXXXXX/alias_metrics/."
+    tasks:
+      - id: "1"
+        name: "Matrix & Feature Store Extraction"
+        details:
+          - "Resolve inputs explicitly and strictly via encapsulated DAG routing logic for all dependencies [REG-GEN-SRC-01]."
+          - "Execute UNNEST() on the Coverage Matrix arrays."
+          - "Perform strictly typed INNER JOIN against the Feature Store using H3 BIGINT spatial index mapping [REG-METRICS-01]."
+      - id: "2"
+        name: "Expanded Multimodal Counting & Consolidation"
+        details:
+          - "Consolidate intersections expanding logic to compute metrics for Places, Transit Stops, and Buildings simultaneously."
+          - "Resolve overlapping matrices natively by applying list(DISTINCT unnest(...)) across all selected entity arrays."
+          - "Guarantee perfect uniqueness per routing origin before emitting scalar counts."
+      - id: "3"
+        name: "Data Contract (Metrics Schema)"
+        details:
+          - "Cardinality: 1-1 (One row per origin/costing/contour)."
+          - "GeoParquet Contract [GLOBAL-ARC-36]: Strictly validated at runtime against SSOT before export."
+    business_logic: >
+      L'Alias Metrics opère la consolidation analytique finale en croisant l'empreinte spatiale dynamique des isochrones 
+      (Coverage Matrix) avec la densité sémantique exhaustive du territoire (Feature Store). 
+      Les deux sources de données sont résolues de manière totalement autonome par le Dispatcher DAG [REG-GEN-SRC-01], 
+      permettant de croiser des isochrones récents avec un Feature Store historique (ou inversement). 
+      La logique de jonction [REG-METRICS-01] est optimisée en procédant par un UNNEST préalable de la matrice suivi 
+      d'un INNER JOIN strict sur l'index spatial H3 BIGINT. Pour garantir l'intégrité absolue des décomptes 
+      et annihiler le risque de doublons statistiques créé par les chevauchements, le moteur 
+      agrège les résultats via l'instruction mathématique native `COUNT(DISTINCT unnest(array))`. 
+      Le livrable tabulaire est soumis à une validation Fail-Fast contre le Metrics Schema [GLOBAL-ARC-36].

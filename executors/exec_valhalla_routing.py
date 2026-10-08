@@ -1,10 +1,10 @@
 # executors/exec_valhalla_routing.py
-# VERSION ID: 01
+# VERSION ID: 02
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
 
-from core.logic_step_4 import Step4ValhallaProcessor
+from core.logic_routing import ValhallaRoutingProcessor
 from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
 from steps.utils_execution import (
@@ -41,7 +41,7 @@ def _execute_and_export(
     context_id = f"exec_iso_{costing}_{contour}"
     conn = get_duckdb_connection(config, context_id=context_id)
     
-    processor = Step4ValhallaProcessor(
+    processor = ValhallaRoutingProcessor(
         conn, 
         api_url=api_url, 
         smoothing_profiles=smoothing_profiles, 

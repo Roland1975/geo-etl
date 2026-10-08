@@ -1,5 +1,5 @@
 # steps/utils_execution.py
-# VERSION ID: 06
+# VERSION ID: 07
 import logging
 from typing import Callable, List, Tuple, Dict, Any
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 def execute_concurrent_batch(tasks: List[Tuple[Callable, Tuple, str]], max_workers: int) -> int:
     """
     [GLOBAL-ARC-31] Code Deduplication & Token Optimization.
-    Centralizes ThreadPoolExecutor loop logic across all pipeline steps.
+    Centralizes ThreadPoolExecutor loop logic across all pipeline aliases.
     Enforces strict exception bubbling [GLOBAL-ARC-27].
     Returns the total count of successfully processed elements.
     """
@@ -76,23 +76,6 @@ def resolve_dependencies(config: Dict[str, Any], run_dir: Path, alias_name: str)
             inputs_dict[dep] = fallback_dir
             
     return inputs_dict
-
-def resolve_step_input_dir(config: Dict[str, Any], run_dir: Path, current_step_id: int, dependency_step_id: int, custom_fallback_key: str = "") -> Path:
-    """
-    [LEGACY BRIDGE] - Maintient la compatibilité avec les anciens scripts step_X.py 
-    en attendant leur renommage complet lors de la Micro-Itération 2.
-    """
-    current_run_key = f"step_{current_step_id}.load_step_{dependency_step_id}_current_run"
-    fallback_key = custom_fallback_key if custom_fallback_key else f"step_{current_step_id}.in_fallback_dir"
-    
-    use_current = bool(config[current_run_key])
-    
-    if use_current:
-        return run_dir / f"step_{dependency_step_id}"
-    else:
-        fallback_dir = Path(str(config[fallback_key]))
-        logger.info(f"   🔄 Fallback Routing Activated: Reading from {fallback_dir}")
-        return fallback_dir
 
 def trigger_continuous_audits(config: Dict[str, Any], run_dir: Path, step_id: str, exported_files: List[Path]) -> None:
     """

@@ -6,7 +6,7 @@ import yaml
 from pathlib import Path
 from unittest.mock import patch
 
-from steps.step_99_semantic import get_dynamic_filter_mappings, load_and_prune_semantic_audits
+from steps.qa_semantic import get_dynamic_filter_mappings, load_and_prune_semantic_audits
 from core.parquet_contracts import ParquetContractValidator
 
 def test_TOOL_AUDIT_02_dynamic_filter_extraction() -> None:

@@ -1,5 +1,5 @@
 # tools/generate_docs.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import sys
 import argparse
@@ -40,7 +40,8 @@ def generate_html_docs(run_dir: Path, version: str) -> None:
     targets: List[Tuple[Path, str, str]] = [
         (yaml_dir / "parquet_contracts.yaml", "parquet_contracts.html.j2", "parquet_contracts.html"),
         (yaml_dir / "pipeline.yaml", "pipeline.html.j2", "pipeline.html"),
-        (yaml_dir / "specs.yaml", "specs.html.j2", "specs.html")
+        (yaml_dir / "specs.yaml", "specs.html.j2", "specs.html"),
+        (yaml_dir / "pipeline.yaml", "configuration.html.j2", "configuration.html")
     ]
 
     success_count = 0

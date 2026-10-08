@@ -2,7 +2,7 @@
 # VERSION ID: 01
 import duckdb
 import pytest
-from core.logic_step_5 import Step5MetricsProcessor
+from core.logic_metrics import MetricsConsolidationProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.utils_mock import ContractMockBuilder
 
@@ -40,7 +40,7 @@ def test_REG_METRICS_01_anti_double_counting(memory_db: duckdb.DuckDBPyConnectio
     ]
     ContractMockBuilder.create_table(memory_db, "mock_fs", contract_fs, rows_fs)
     
-    processor = Step5MetricsProcessor(memory_db)
+    processor = MetricsConsolidationProcessor(memory_db)
     
     processor.process_metrics(
         matrix_expr="mock_matrix", 
@@ -84,7 +84,7 @@ def test_REG_METRICS_01_empty_origins_preserved(memory_db: duckdb.DuckDBPyConnec
     contract_fs = ParquetContractValidator.get_node_schema_contract()
     ContractMockBuilder.create_table(memory_db, "mock_fs_empty", contract_fs, rows=[])
     
-    processor = Step5MetricsProcessor(memory_db)
+    processor = MetricsConsolidationProcessor(memory_db)
     processor.process_metrics("mock_matrix_empty", "mock_fs_empty", "out_metrics_empty", 9)
     
     res = memory_db.execute("SELECT origin_h3, accessible_places_count, accessible_places_ids FROM out_metrics_empty").fetchone()

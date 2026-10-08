@@ -1,12 +1,12 @@
 # tests/test_DEVEX_01_cli.py
-# VERSION ID: 04
+# VERSION ID: 05
 import pytest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
-from tools.toggle_steps import parse_steps, update_ini_files
+from tools.toggle_aliases import parse_aliases, update_ini_files
 from tools.qa_viewer import h3_to_geojson
 
-def test_DEVEX_01_parse_steps_dag() -> None:
+def test_DEVEX_01_parse_aliases_dag() -> None:
     """
     [TOOL-DEVEX-01] Validates the combinatory string parsing for DAG alias activation.
     Ensures indices and ranges correctly map to the logical execution_order array.
@@ -14,15 +14,15 @@ def test_DEVEX_01_parse_steps_dag() -> None:
     execution_order = ["alias_0", "alias_1", "alias_2", "alias_3", "alias_4"]
     
     # Validation index direct
-    assert parse_steps("1", execution_order) == {"alias_1"}
+    assert parse_aliases("1", execution_order) == {"alias_1"}
     # Validation range
-    assert parse_steps("0-2", execution_order) == {"alias_0", "alias_1", "alias_2"}
+    assert parse_aliases("0-2", execution_order) == {"alias_0", "alias_1", "alias_2"}
     # Validation mixte avec noms explicites
-    assert parse_steps("1,alias_4", execution_order) == {"alias_1", "alias_4"}
+    assert parse_aliases("1,alias_4", execution_order) == {"alias_1", "alias_4"}
     # Résilience hors limites
-    assert parse_steps("99", execution_order) == set()
+    assert parse_aliases("99", execution_order) == set()
 
-@patch("tools.toggle_steps.Path")
+@patch("tools.toggle_aliases.Path")
 def test_DEVEX_01_update_ini_files_dag(mock_path_cls: MagicMock, tmp_path: Path) -> None:
     """
     [TOOL-DEVEX-01] Validates regex-based INI toggling and dynamic routing pour l'architecture DAG.

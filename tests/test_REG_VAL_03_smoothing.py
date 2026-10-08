@@ -4,7 +4,7 @@ import duckdb
 import pytest
 from unittest.mock import patch, MagicMock
 
-from core.logic_step_4 import Step4ValhallaProcessor
+from core.logic_routing import ValhallaRoutingProcessor
 from tests.conftest import get_mock_config
 from tests.utils_mock import ValhallaMockFactory
 
@@ -19,7 +19,7 @@ def test_REG_VAL_03_smoothing_profiles(mock_post: MagicMock, memory_db: duckdb.D
     table_name = ValhallaMockFactory.create_mock_transportation_segment(memory_db, "mock_poi", include_siblings=True)
     
     mock_profiles = {"auto": {15: {"denoise": 0.8, "generalize": 500.0}}}
-    processor = Step4ValhallaProcessor(memory_db, api_url="http://mock", smoothing_profiles=mock_profiles, config=get_mock_config())
+    processor = ValhallaRoutingProcessor(memory_db, api_url="http://mock", smoothing_profiles=mock_profiles, config=get_mock_config())
     processor.process_isochrones(table_name, "out_smooth", {"mode": "auto", "contour": 15, "origin_res": 8, "target_res": 9})
     
     call_args = mock_post.call_args[1]['json']

@@ -1,5 +1,5 @@
 # executors/exec_topology_face_to_face.py
-# VERSION ID: 02
+# VERSION ID: 03
 import logging
 import ast
 import json
@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Dict, Any
 
 from core.engine import get_duckdb_connection
-from core.logic_step_6 import Step6TopologyProcessor
+from core.logic_topology import TopologyProcessor
 from core.parquet_contracts import ParquetContractValidator
 from steps.utils_execution import trigger_continuous_audits
 
@@ -61,7 +61,7 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
 
     context_id = f"exec_topo_{alias_name}"
     conn = get_duckdb_connection(config, context_id=context_id)
-    processor = Step6TopologyProcessor(conn)
+    processor = TopologyProcessor(conn)
 
     try:
         if not road_file or not bld_file:
@@ -93,7 +93,6 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
             conn.execute(f"COPY {out_table_b} TO '{out_parquet_b.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD')")
             
             # [GLOBAL-ARC-36] Zero Trust Pre-Export Validation
-            # CORRECTION: "feature_type" au lieu de "type" pour respecter la signature
             contract_a = ParquetContractValidator._get_contract("exec_topology_face_to_face", feature_type="rays")
             contract_b = ParquetContractValidator._get_contract("exec_topology_face_to_face", feature_type="store")
             
