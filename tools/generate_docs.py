@@ -1,5 +1,5 @@
 # tools/generate_docs.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import sys
 import argparse
@@ -56,6 +56,12 @@ def generate_html_docs(run_dir: Path, version: str) -> None:
         try:
             with open(yaml_path, 'r', encoding='utf-8') as f:
                 data = yaml.safe_load(f)
+                
+            # --- CORRECTION ANOMALIE 1 : Injection dynamique absolue de la version ---
+            if "document" not in data:
+                data["document"] = {}
+            data["document"]["version"] = version
+            # --------------------------------------------------------------------------
                 
             template = env.get_template(tpl_file)
             html_content = template.render(data)

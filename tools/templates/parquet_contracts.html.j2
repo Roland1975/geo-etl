@@ -1,11 +1,11 @@
 <!-- tools/templates/parquet_contracts.html.j2 -->
-<!-- VERSION ID: TPL01 -->
+<!-- VERSION ID: TPL02 -->
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ document.title }} {{ document.version }}</title>
+    <title>{{ document.title }}</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
     <style>
         body { padding: 20px; font-size: 1.05rem; }
@@ -25,7 +25,7 @@
 
     {% for contract in contracts %}
     <section class="contract-card">
-        <h2>{{ contract.step }}</h2>
+        <h2>{{ contract.executor }} <span style="font-size: 0.7em; color: var(--pico-muted-color);">({{ contract.theme }}.{{ contract.type | default('master') }})</span></h2>
         <p>{% if contract.metadata.target_crs %}Target CRS: <strong>{{ contract.metadata.target_crs }}</strong>{% endif %}{% if contract.metadata.geometry %} | Geometry: {{ contract.metadata.geometry }}{% endif %}{% if contract.metadata.cardinality %} | Cardinality: {{ contract.metadata.cardinality }}{% endif %}{% if contract.metadata.origin_crs %} | Origin CRS: {{ contract.metadata.origin_crs }}{% endif %}</p>
         <table>
             <thead>
@@ -36,11 +36,25 @@
                 </tr>
             </thead>
             <tbody>
+{%- if contract.inherits_from %}
+                <tr style="background-color: rgba(59, 130, 246, 0.1);">
+                    <td colspan="3" style="text-align: center; font-style: italic; color: #93c5fd;">
+                        ↳ Hérite de toutes les colonnes de l'exécuteur <strong>{{ contract.inherits_from }}</strong>
+                    </td>
+                </tr>
+{%- endif %}
 {%- for col in contract.columns %}
                 <tr>
                     <td><code>{{ col.name }}</code></td>
                     <td>{{ col.type }}</td>
-                    <td>{{ col.description }}</td>
+                    <td>{{ col.description | default('-') }}</td>
+                </tr>
+{%- endfor %}
+{%- for col in contract.added_columns %}
+                <tr>
+                    <td><code><span style="color: #34d399; font-weight: bold;">+</span> {{ col.name }}</code></td>
+                    <td>{{ col.type }}</td>
+                    <td>{{ col.description | default('-') }}</td>
                 </tr>
 {%- endfor %}
             </tbody>

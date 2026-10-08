@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 12
+# VERSION ID: 13
 import duckdb
 import logging
 import yaml
@@ -35,8 +35,13 @@ class ParquetContractValidator:
                     data = yaml.safe_load(f)
                     if not data:
                         continue
+                        
+                    # --- CORRECTION : Protection de l'en-tête et forçage du titre global ---
                     if "document" in data and "document" not in consolidated:
-                        consolidated["document"] = data["document"]
+                        consolidated["document"] = data["document"].copy()
+                        consolidated["document"]["title"] = "GeoParquet Data Contracts (SSOT)"
+                    # -------------------------------------------------------------------------
+                        
                     if "contracts" in data and isinstance(data["contracts"], list):
                         consolidated["contracts"].extend(data["contracts"])
                         
