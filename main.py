@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: 15
+# VERSION ID: 16
 
 import os
 import sys
@@ -205,6 +205,7 @@ def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str) ->
     else:
         main_logger.warning("tools.generate_docs.generate_html_docs utility not found. Skipping HTML Time Capsule generation.")
 
+
 def display_global_execution_plan(run_id: str, run_dir: Path, config: Dict[str, Any]) -> None:
     main_logger.info("==================================================")
     main_logger.info(f"🚀 {COLOR_BOLD_YELLOW}STARTING GEO ETL DAG DISPATCHER{COLOR_RESET}")
@@ -217,8 +218,21 @@ def display_global_execution_plan(run_id: str, run_dir: Path, config: Dict[str, 
     except KeyError:
         engine_mode = "UNKNOWN"
         
+    try:
+        active_toi = str(config["global.active_toi"])
+    except KeyError:
+        active_toi = "UNKNOWN_TOI"
+        
+    try:
+        source_dataset = str(config["alias_mapping.overture_source_dataset"])
+    except KeyError:
+        source_dataset = "UNKNOWN_DATASET"
+        
     main_logger.info(f"Engine Mode: {COLOR_MAGENTA}{engine_mode}{COLOR_RESET}")
+    main_logger.info(f"Data Lake (Source Dataset): {COLOR_GREEN}{source_dataset}{COLOR_RESET}")
+    main_logger.info(f"Data Mart (Active TOI): {COLOR_GREEN}{active_toi}{COLOR_RESET}")
     main_logger.info("==================================================")
+
 
 def log_step_context(alias: str, config: Dict[str, Any], run_dir: Path, inputs_dict: Dict[str, Path]) -> None:
     """

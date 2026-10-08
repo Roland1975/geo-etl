@@ -1,5 +1,5 @@
 # docs/v0.80/yaml/specs/05_tool.yaml
-# VERSION ID: 09
+# VERSION ID: 10
 document:
   title: "Tooling & Analytics Rules (TOOL-X)"
   description: "Règles dictant le comportement des outils analytiques de post-traitement, d'audit QA et de la CLI DevEx."
@@ -59,7 +59,7 @@ specifications:
     implementation: "tools/qa_viewer.py"
     test_binding: "test_DEVEX_01_cli.py"
     
-- id: "TOOL-DEVEX-03"
+  - id: "TOOL-DEVEX-03"
     perimeters:
       - "DEVEX"
       - "CONFIG"
