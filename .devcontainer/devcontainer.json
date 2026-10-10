@@ -3,6 +3,7 @@
     "dockerComposeFile": "../docker-compose.yml",
     "service": "geo-etl",
     "workspaceFolder": "/app",
+    "postStartCommand": "eval \"$(ssh-agent -s)\" && ssh-add ~/.ssh/id_ed25519 || true",
     "forwardPorts": [
         3000,
         3001

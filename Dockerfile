@@ -1,5 +1,4 @@
-# Dockerfile
-# VERSION ID: DKF32
+# VERSION ID: DKF33
 # Unified Conda environment for Geospatial ETL and QGIS (GeoParquet & H3)
 
 # Why: To provide a lightweight, community-driven base image with Conda pre-installed.
@@ -14,9 +13,9 @@ ENV PYTHONDONTWRITEBYTECODE=1
 # Expected Result: Real-time logging of Python scripts in the Docker/VS Code console.
 ENV PYTHONUNBUFFERED=1
 
-# 1. System dependencies and Graphics Drivers (Mesa/GLX) + Docker CLI (DooD)
-# Why: To install fundamental C/C++ compilers, OpenGL/X11 graphics drivers, and Docker tools for host-control.
-# Expected Result: QGIS GUI can render properly, standard build tools are available, and devcontainer can spawn sibling containers.
+# 1. System dependencies and Graphics Drivers (Mesa/GLX) + Docker CLI (DooD) + SSH & Cron
+# Why: To install fundamental C/C++ compilers, OpenGL/X11 graphics drivers, Docker tools for host-control, SSH client for Git, and cron.
+# Expected Result: QGIS GUI can render properly, standard build tools are available, devcontainer can spawn sibling containers, Git SSH auth works, and cron is installed.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     gcc \
@@ -29,7 +28,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libx11-xcb1 \
     docker.io \
     docker-compose-v2 \
+    openssh-client \
+    cron \
     && rm -rf /var/lib/apt/lists/*
+
+# Fix cron issue by creating a dummy file
+# Why: To prevent cron from failing to start due to missing configuration files.
+# Expected Result: Cron service can start successfully.
+RUN mkdir -p /etc/cron.d \
+    && touch /etc/cron.d/dummy \
+    && chmod 0644 /etc/cron.d/dummy
 
 # 2. DuckDB CLI Installation
 # Why: To download, extract, and configure the standalone DuckDB command-line interface.

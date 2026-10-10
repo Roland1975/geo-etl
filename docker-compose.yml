@@ -1,5 +1,4 @@
-# docker-compose.yml
-# VERSION ID: 03
+# VERSION ID: 04
 services:
   geo-etl:
     build:
@@ -13,12 +12,14 @@ services:
     volumes:
       - ./:/app
       - ./data:/app/data
-      # [ASTUCE DooD] Permet au conteneur de piloter le moteur Docker de l'hôte
+      # [ASTUCE DooD] Allows the container to control the host's Docker engine
       - /var/run/docker.sock:/var/run/docker.sock
+      # Mounts the host's SSH directory to provide keys for Git auth (read-only)
+      - ~/.ssh:/home/ubuntu/.ssh:ro
     environment:
       - PYTHONUNBUFFERED=1
       - PYTHONPATH=/app
-      # [ASTUCE DooD] Transmet le chemin absolu de l'hôte pour la résolution des volumes Valhalla
+      # [ASTUCE DooD] Transmits the host's absolute path for Valhalla volumes resolution
       - HOST_PWD=${PWD}
     # Keeps the container alive in the background for interactive execution
     command: tail -f /dev/null
@@ -58,15 +59,13 @@ services:
   valhalla:
     image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
     container_name: valhalla
+    ports:
+      - "8002:8002"
     user: "1000:1000"
-    # --- to enable more processes when using ssh remote ---
     ulimits:
       nofile:
         soft: 1048576
         hard: 1048576
-    # -------------------------------
-    ports:
-      - "8002:8002"
     volumes:
       # Persistent directory for the generated routing tiles
       - ./data/valhalla_tiles:/custom_files
@@ -75,7 +74,7 @@ services:
       # [REG-GTFS-01] Mount des archives multi-GTFS pour permettre la compilation du graphe de transport
       - ./data/in/gtfs/20261002:/gtfs_feeds:ro
     environment:
-      # [PHASE 2] Mode Serveur Uniquement - Le Build est géré manuellement par make build-valhalla
+      # [PHASE 2] Server Mode Only - Build is handled manually by make build-valhalla
       - serve_tiles=True
       - build_elevation=False
       - build_admins=False
