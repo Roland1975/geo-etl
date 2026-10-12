@@ -1,5 +1,5 @@
 # tests/utils_mock.py
-# VERSION ID: 08
+# VERSION ID: 10
 import duckdb
 import ast
 from pathlib import Path

@@ -1,5 +1,5 @@
 # steps/utils_audit.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import duckdb
 import yaml
@@ -204,22 +204,24 @@ def generate_spatial_audit_s3(conn: duckdb.DuckDBPyConnection, parquet_files: Li
             if not metrics: continue
             
             vals = [m or 0 for m in metrics]
-            t_p, u_p, t_b, u_b, t_s, u_s, t_c, u_c, t_a, u_a, t_i, u_i, t_w, u_w, t_ts, u_ts, t_tr, u_tr = vals
+            t_p, u_p, t_b, u_b, t_s, u_s, t_c, u_c, t_i, u_i, t_w, u_w, t_ts, u_ts, t_tr, u_tr = vals
             
             factors = [
-                (t_p / u_p) if u_p > 0 else 0.0, (t_b / u_b) if u_b > 0 else 0.0,
-                (t_s / u_s) if u_s > 0 else 0.0, (t_c / u_c) if u_c > 0 else 0.0,
-                (t_a / u_a) if u_a > 0 else 0.0, (t_i / u_i) if u_i > 0 else 0.0,
-                (t_w / u_w) if u_w > 0 else 0.0, (t_ts / u_ts) if u_ts > 0 else 0.0,
+                (t_p / u_p) if u_p > 0 else 0.0,
+                (t_b / u_b) if u_b > 0 else 0.0,
+                (t_s / u_s) if u_s > 0 else 0.0,
+                (t_c / u_c) if u_c > 0 else 0.0,
+                (t_i / u_i) if u_i > 0 else 0.0,
+                (t_w / u_w) if u_w > 0 else 0.0,
+                (t_ts / u_ts) if u_ts > 0 else 0.0,
                 (t_tr / u_tr) if u_tr > 0 else 0.0
             ]
             global_explosion = max(factors) if factors else 0.0
-            total_uniques = sum([u_p, u_b, u_s, u_c, u_a, u_i, u_w, u_ts, u_tr])
+            total_uniques = sum([u_p, u_b, u_s, u_c, u_i, u_w, u_ts, u_tr])
 
             breakdown = [
-                {"label": "Addresses", "count": u_a, "color": "#fbbf24"},
                 {"label": "Places", "count": u_p, "color": "#60a5fa"},
-                {"label": "Buildings", "count": u_b, "color": "#f472b6"},
+                {"label": "Buildings (Parts)", "count": u_b, "color": "#f472b6"},
                 {"label": "Roads", "count": u_s, "color": "#9ca3af"},
                 {"label": "Connectors", "count": u_c, "color": "#34d399"},
                 {"label": "Infra", "count": u_i, "color": "#a855f7"},

@@ -1,0 +1,54 @@
+# docs/v0.85/yaml/pipeline/06_alias_metrics.yaml
+# VERSION ID: 09
+document:
+  title: "GEO ETL Pipeline - Alias Metrics"
+  version: "v0.80"
+  description: "Consolidation analytique et calcul des métriques d'accessibilité sous architecture DAG intégrant un mécanisme Anti-OOM (Parquet-Streaming) et un cache mémoire (Local Temp Table)."
+
+steps:
+  - id: "alias_metrics"
+    title: "Alias Metrics: Analytical Consolidation & Native Partitioning"
+    ini_keys:
+      - key: "alias_metrics.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'alias."
+      - key: "alias_metrics.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Liste des dépendances (ex: ['alias_feature_store', 'alias_isochrones', 'alias_spatial_lookups'])."
+      - key: "alias_metrics.max_threads"
+        tag: "[GLOBAL-ARC-11]"
+        description: "Bridage strict des threads DuckDB locaux pour prévenir la saturation RAM lors des JOINs In-Memory."
+      - key: "global.routing_profiles"
+        tag: "[REG-VAL-05]"
+        description: "Matrice de profils dictant formellement les itérations de croisement analytique."
+    data_flow:
+      read: "Feature Store, Coverage Matrix and Spatial Lookups resolved via the DAG inputs_dict."
+      write: "Analytical metrics_mode_Xm_toi.parquet files (1-1 per routed origin)."
+    tasks:
+      - id: "1"
+        name: "Native Spatial Partitioning [GLOBAL-ARC-41]"
+        details:
+          - "Extract distinct parent_h3_res9 natively from the Coverage Matrix without Python UDFs."
+          - "Dispatch execution via ThreadPoolExecutor strictly limited by max_threads to control RAM."
+      - id: "2"
+        name: "In-Memory Local Caching & EQUI-JOIN [GLOBAL-ARC-23]"
+        details:
+          - "Load spatial lookups into thread-local TEMP TABLEs to prevent I/O Thrashing."
+          - "Execute INNER JOIN strictly within the isolated lexical scope."
+      - id: "3"
+        name: "Expanded Multimodal Counting & Consolidation"
+        details:
+          - "Consolidate intersections expanding logic to compute metrics for Places, Transit Stops, and Buildings simultaneously."
+          - "Guarantee perfect uniqueness per routing origin before emitting scalar counts via list(DISTINCT unnest(...))."
+      - id: "4"
+        name: "Data Contract & Zero-RAM Streaming [GLOBAL-ARC-44]"
+        details:
+          - "Reassemble all generated chunk files natively via CREATE VIEW read_parquet('*.parquet')."
+          - "GeoParquet Contract: Strictly validated at runtime against SSOT before export."
+    business_logic: >
+      L'Alias Metrics opère la consolidation analytique finale.
+      L'algorithme de "Spatial Partitioning" [GLOBAL-ARC-41] repose exclusivement sur la colonne native `parent_h3_res9` générée 
+      lors du calcul isochrone, évitant tout appel UDF C++ <-> Python bloquant. 
+      Afin d'éviter le "I/O Thrashing", chaque worker isolé injecte ses Lookups Verticaux dans une `TEMP TABLE` en RAM locale [GLOBAL-ARC-23] 
+      avant de résoudre les jointures spatiales EQUI-JOIN. Les résultats partiels sont déchargés sur disque puis lus en flux continu
+      (Streaming Zero-RAM) par l'encodeur Parquet [GLOBAL-ARC-44].

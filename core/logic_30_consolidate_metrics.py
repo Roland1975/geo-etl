@@ -1,5 +1,5 @@
 # core/logic_30_consolidate_metrics.py
-# VERSION ID: 28
+# VERSION ID: 29
 import duckdb
 import logging
 import psutil
@@ -30,31 +30,15 @@ class MetricsConsolidationProcessor:
 
     def _register_udfs(self, target_conn: duckdb.DuckDBPyConnection) -> None:
         """
-        Registers necessary spatial and H3 UDFs on a specific DuckDB connection.
-        Crucial for multi-thread isolation where each worker has its own catalog.
+        [GLOBAL-ARC-11] Registers core spatial UDFs.
+        Purged `_h3_to_parent_udf` to embrace pure SQL Native Partitioning (B2).
         """
         register_core_spatial_udfs(target_conn)
-        
-        def _h3_to_parent_udf(h3_index: int, parent_res: int) -> int:
-            if h3_index is None: return 0
-            try:
-                import h3
-                h_str = hex(h3_index)[2:]
-                p_str = h3.cell_to_parent(h_str, parent_res) if hasattr(h3, 'cell_to_parent') else getattr(h3, 'h3_to_parent')(h_str, parent_res)
-                return int(p_str, 16)
-            except Exception:
-                return 0
-                
-        try:
-            target_conn.create_function("h3_to_parent_udf", _h3_to_parent_udf, [int, int], int, null_handling="special") # type: ignore
-        except duckdb.NotImplementedException:
-            pass
 
     def _process_chunk(self, batch_cells: List[int], chunk_id: int, matrix_expr: str, fs_expr: str, lookups: Dict[str, str], temp_dir: Path) -> None:
         """
         [GLOBAL-ARC-40] Lexical Scoping & Native Garbage Collection.
-        [GLOBAL-ARC-11] Multithread Isolation: Each thread instantiates a strictly isolated 
-        connection to execute a pure native I/O stream without polluting the main catalog.
+        [GLOBAL-ARC-11] Multithread Isolation.
         """
         from core.engine import get_duckdb_connection
         
@@ -63,25 +47,30 @@ class MetricsConsolidationProcessor:
         
         try:
             conn_thread.execute("LOAD spatial;")
-            # FIX: Enregistre les UDFs sur la connexion isolée du worker pour éviter le CatalogError
             self._register_udfs(conn_thread)
             
             try:
                 row_group_size = int(self.config["global.parquet_row_group_size"])
-            except KeyError:
-                raise KeyError("[GLOBAL-ARC-25] Missing 'global.parquet_row_group_size' in config.")
+            except KeyError as e:
+                raise KeyError(f"[GLOBAL-ARC-25] Missing 'global.parquet_row_group_size' in config: {e}")
+            
+            # [C1] Anti I/O Thrashing: Load Lookups into Thread-Local In-Memory Cache
+            if "building_to_h3" in lookups:
+                conn_thread.execute(f"CREATE TEMP TABLE tmp_lookup_bld AS SELECT * FROM {lookups['building_to_h3']}")
+                lookup_bld_expr = "tmp_lookup_bld"
+            else:
+                lookup_bld_expr = "(SELECT NULL::VARCHAR AS entity_id, NULL::BIGINT AS h3_res10 WHERE 1=0)"
                 
             cells_str = ", ".join(str(c) for c in batch_cells)
             chunk_path = temp_dir / f"chunk_{chunk_id}.parquet"
-            
-            lookup_bld_expr = lookups['building_to_h3'] if "building_to_h3" in lookups else "(SELECT NULL::VARCHAR AS entity_id, NULL::BIGINT AS h3_res10 WHERE 1=0)"
 
+            # [B2] Exploitation de `parent_h3_res9` natif : Suppression absolue des appels UDF C++/Python
             sql = f"""
             COPY (
                 WITH chunk_origins AS (
                     SELECT origin_h3_res10, FIRST(costing) as costing, FIRST(contour) as contour 
                     FROM {matrix_expr} 
-                    WHERE h3_to_parent_udf(origin_h3_res10, 8) IN ({cells_str})
+                    WHERE parent_h3_res9 IN ({cells_str})
                     GROUP BY origin_h3_res10 
                 ),
                 chunk_places AS (
@@ -141,8 +130,7 @@ class MetricsConsolidationProcessor:
     def process_metrics(self, matrix_expr: str, fs_expr: str, lookups: Dict[str, str], output_table_name: str, target_res: int) -> None:
         """
         [GLOBAL-ARC-23] Anti-OOM Map-Reduce 3.0 (Native DuckDB Partitioning).
-        Orchestrates an isolated ThreadPoolExecutor that executes strictly out-of-core
-        Parquet I/O chunking. No intermediate tables, no DROP TABLE hacks.
+        Orchestrates an isolated ThreadPoolExecutor using rigorous parameter controls via INI [GLOBAL-ARC-25].
         """
         res = self.conn.execute(f"SELECT COUNT(DISTINCT origin_h3_res10) FROM {matrix_expr}").fetchone()
         total_origins = res[0] if res else 0
@@ -162,16 +150,17 @@ class MetricsConsolidationProcessor:
         temp_dir.mkdir(parents=True, exist_ok=True)
         self._temp_dirs.append(temp_dir)
         
-        # Partitionnement spatial dynamique par résolution 8 pour regrouper les travaux
-        macro_cells_query = f"SELECT DISTINCT h3_to_parent_udf(origin_h3_res10, 8) FROM {matrix_expr} WHERE origin_h3_res10 IS NOT NULL"
+        # [B2] Partitionnement spatial direct via la colonne native
+        macro_cells_query = f"SELECT DISTINCT parent_h3_res9 FROM {matrix_expr} WHERE parent_h3_res9 IS NOT NULL"
         macro_cells = [r[0] for r in self.conn.execute(macro_cells_query).fetchall() if r[0] is not None]
         
+        # [GLOBAL-ARC-25] Strict constraint parsing logic 
         try:
-            batch_size = int(self.config.get("alias_30__consolidate_metrics.macro_cell_flush_interval", 50))
-            max_workers = max(1, int(self.config.get("global.max_threads", 4)) - 1)
-        except KeyError:
-            batch_size = 50
-            max_workers = 4
+            batch_size = int(self.config["alias_30__consolidate_metrics.macro_cell_flush_interval"])
+            max_workers = int(self.config["alias_30__consolidate_metrics.max_threads"])
+        except KeyError as e:
+            logger.error(f"[GLOBAL-ARC-25] Missing explicit constraint for execution: {e}")
+            raise e
             
         batches = [macro_cells[i:i + batch_size] for i in range(0, len(macro_cells), batch_size)]
         

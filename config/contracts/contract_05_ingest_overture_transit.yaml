@@ -1,5 +1,5 @@
 # config/contracts/contract_05_ingest_overture_transit.yaml
-# VERSION ID: 15
+# VERSION ID: 16
 document:
   title: "GeoParquet Data Contracts - Semantic Mapping Master (SSOT)"
   description: "Contrats stricts, exhaustifs et centralisés pour l'ingestion Overture Maps et les Baselines Transit. Définit le schéma d'extraction Data-Driven [REG-DL-01] et le bouclier de validation Zero Trust [GLOBAL-ARC-36]."
@@ -263,7 +263,7 @@ contracts:
       - name: "version"
         type: "INTEGER"
       - name: "misc"
-        type: "STRUCT(operator VARCHAR, name VARCHAR)"
+        type: "STRUCT(operator VARCHAR, name VARCHAR, stop_code VARCHAR)"
     semantic_mapping:
       root:
         id: { path: "id", source_type: "VARCHAR" }
@@ -274,6 +274,7 @@ contracts:
       misc:
         operator: { path: "misc.operator", source_type: "VARCHAR" }
         name: { path: "misc.name", source_type: "VARCHAR" }
+        stop_code: { path: "misc.stop_code", source_type: "VARCHAR" }
     filter_in: ""
 
   # ---------------------------------------------------------
@@ -298,7 +299,7 @@ contracts:
       - name: "version"
         type: "INTEGER"
       - name: "misc"
-        type: "STRUCT(operator VARCHAR, route_short_name VARCHAR)"
+        type: "STRUCT(operator VARCHAR, route_short_name VARCHAR, route_long_name VARCHAR, route_type VARCHAR)"
     semantic_mapping:
       root:
         id: { path: "id", source_type: "VARCHAR" }
@@ -309,4 +310,6 @@ contracts:
       misc:
         operator: { path: "misc.operator", source_type: "VARCHAR" }
         route_short_name: { path: "misc.route_short_name", source_type: "VARCHAR" }
+        route_long_name: { path: "misc.route_long_name", source_type: "VARCHAR" }
+        route_type: { path: "misc.route_type", source_type: "VARCHAR" }
     filter_in: ""

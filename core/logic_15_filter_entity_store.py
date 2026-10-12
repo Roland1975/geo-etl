@@ -1,5 +1,5 @@
 # core/logic_15_filter_entity_store.py
-# VERSION ID: 17
+# VERSION ID: 18
 import duckdb
 import logging
 from typing import List, Optional
@@ -16,7 +16,6 @@ class SemanticFilteringProcessor:
     
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
-        # Load spatial extension and register custom UDFs (like h3_latlng_to_cell_udf)
         self.conn.execute("LOAD spatial;")
         register_core_spatial_udfs(self.conn)
 
@@ -31,7 +30,6 @@ class SemanticFilteringProcessor:
                 
             contract = None
             for c in contracts_list:
-                # [DAG-ARCHITECTURE] Support agnostic executor matching or legacy steps
                 c_exec = c.get("executor", c.get("step", ""))
                 c_theme = c.get("theme")
                 c_type = c.get("type")
@@ -53,7 +51,6 @@ class SemanticFilteringProcessor:
 
     def process_feature(self, source_expression: str, output_table_name: str, theme: str, feature_type: str, categories_filter: Optional[List[str]] = None, confidence_threshold: float = 0.70, building_min_area_m2: float = 20.0, dedup_h3_resolution: int = 15) -> None:
         
-        # [GLOBAL-ARC-14] Empty State Resilience
         res_empty = self.conn.execute(f"SELECT COUNT(*) FROM {source_expression}").fetchone()
         if res_empty and res_empty[0] == 0:
             logger.warning(f"[GLOBAL-ARC-14] Empty state detected for {theme}_{feature_type} in Semantic Filtering phase.")
@@ -66,7 +63,6 @@ class SemanticFilteringProcessor:
             h3_cols = [c for c in cols if c.startswith('h3_res')]
             h3_sql = ", ".join([f"{c}::BIGINT[] AS {c}" for c in h3_cols])
 
-            # [GLOBAL-ARC-37] Strict CRS preservation for GEOMETRY
             self.conn.execute(f"""
                 CREATE TABLE {output_table_name} AS 
                 SELECT 
@@ -86,7 +82,6 @@ class SemanticFilteringProcessor:
         where_clauses = []
         valid_cat_path = self._get_category_path(theme, feature_type)
         
-        # 1. Semantic Filter
         if valid_cat_path and categories_filter and "*" not in categories_filter:
             cat_list = ", ".join([f"'{c}'" for c in categories_filter])
             if theme == "buildings":
@@ -98,7 +93,6 @@ class SemanticFilteringProcessor:
         else:
             where_clauses.append("1=1")
 
-        # 2. Dynamic Confidence Filter (Introspect if 'misc.confidence' exists in schema)
         has_confidence = False
         try:
             self.conn.execute(f"SELECT misc.confidence FROM {source_expression} LIMIT 0")
@@ -109,7 +103,6 @@ class SemanticFilteringProcessor:
         if has_confidence:
             where_clauses.append(f"(misc.confidence >= {confidence_threshold} OR misc.confidence IS NULL)")
 
-        # 3. Geometric Filter
         if theme == "buildings" and feature_type == "building":
             where_clauses.append(f"ST_Area(geometry) >= {building_min_area_m2}")
 
@@ -119,11 +112,11 @@ class SemanticFilteringProcessor:
             desc = self.conn.execute(f"DESCRIBE SELECT * FROM {source_expression}").fetchall()
             h3_cols = [r[0] for r in desc if r[0].startswith('h3_res')]
             
-            # [REG-GEO-04] Intégration chirurgicale de l'extracteur exhaustif H3 (Polyfill + Boundary)
+            # [REG-GEO-04] Intégration chirurgicale de l'extracteur exhaustif H3 aligné sur Res 10
             h3_aggs_list = []
             for c in h3_cols:
-                if theme == "buildings" and feature_type == "building" and c == "h3_res9":
-                    h3_aggs_list.append(f"FIRST(h3_polygon_to_cells_udf(ST_AsGeoJSON(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84')), 9)) AS {c}")
+                if theme == "buildings" and feature_type == "building" and c == "h3_res10":
+                    h3_aggs_list.append(f"FIRST(h3_polygon_to_cells_udf(ST_AsGeoJSON(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84')), 10)) AS {c}")
                 else:
                     h3_aggs_list.append(f"FIRST({c}) AS {c}")
 
@@ -135,7 +128,6 @@ class SemanticFilteringProcessor:
         except duckdb.BinderException:
             h3_aggs_str, h3_cols_str = "", ""
 
-        # [REG-FLT-DEDUP-01] Hybrid Anti-Stacking Deduplication
         schema_key = f"{theme}_{feature_type}"
         is_point = schema_key in ["places_place", "transit_stop", "addresses_address"]
         
@@ -144,7 +136,6 @@ class SemanticFilteringProcessor:
         else:
             group_by_clause = "id, theme, type, CAST(to_json(misc) AS VARCHAR)"
 
-        # [GLOBAL-ARC-37] Strict CRS preservation for GEOMETRY
         sql_query = f"""
         WITH pre_filtered AS (
             SELECT * FROM {source_expression} WHERE {full_where}

@@ -1,5 +1,5 @@
 # core/logic_35_topology_face_to_face.py
-# VERSION ID: 15
+# VERSION ID: 16
 import duckdb
 import logging
 import time
@@ -93,7 +93,6 @@ class TopologyProcessor:
                     logger.error(f"[GLOBAL-ARC-25] Missing configuration key in road_parameters for class '{road_class}': {e}")
                     raise e
                 
-                # Itération dynamique sur les vagues configurées
                 for pass_level in active_passes:
                     try:
                         dist = float(distances[pass_level - 1])
@@ -116,7 +115,6 @@ class TopologyProcessor:
 
             self.conn.execute(f"CREATE TEMP TABLE tmp_raw_rays AS {union_sql}")
             
-            # Generate Table A with WGS84 native H3 indexing and [GLOBAL-ARC-37] Type Preservation
             sql_table_a = f"""
                 CREATE TABLE {out_table_a} AS
                 SELECT 
@@ -131,12 +129,11 @@ class TopologyProcessor:
             self.conn.execute(sql_table_a)
             t0 = log_perf("1. Ray-Casting Buffer Generation (Table A)", t0, context_id, conn=self.conn)
 
-            # Generate Table B with Anti-OOM EQUI-JOIN pre-filtering and Window Function Early Stopping (1-N mode)
-            # Utilise l'indexation exhaustive générée à l'Étape 2 (sans besoin de K-Ring artificiel)
+            # [REG-GEO-02] Adaptation pour lire h3_res10 et extraire le parent Res 9 dynamiquement
             sql_table_b = f"""
                 CREATE TABLE {out_table_b} AS
                 WITH bld_macro AS (
-                    SELECT id AS building_id, geometry AS bld_geom, unnest(h3_res9) AS macro_h3
+                    SELECT id AS building_id, geometry AS bld_geom, h3_to_parent_udf(unnest(h3_res10), 9) AS macro_h3
                     FROM {bld_expr}
                 ),
                 rays_macro AS (

@@ -1,5 +1,5 @@
-# docs/v0.84/yaml/specs/01_global_arc.yaml
-# VERSION ID: 18
+# docs/v0.85/yaml/specs/01_global_arc.yaml
+# VERSION ID: 19
 document:
   title: "Architectural & Configuration Constraints (GLOBAL-ARC / GLOBAL-CFG)"
   description: "Règles fondamentales d'architecture, de configuration centralisée, de gestion mémoire et de résilience du pipeline."
@@ -37,6 +37,7 @@ specifications:
       - "ALIAS_INDEXING"
       - "ALIAS_FILTERING"
       - "ALIAS_ROUTING"
+      - "ALIAS_METRICS"
     title: "Multithread Isolation"
     description: "Les threads concurrents doivent instancier des connexions DuckDB strictement isolées via la Factory pour prévenir toute collision de catalogue ou d'entrées/sorties."
     implementation: "get_duckdb_connection(context_id)"
@@ -60,7 +61,7 @@ specifications:
       - "ALIAS_TOPOLOGY"
       - "ALIAS_QA"
     title: "Empty State Resilience & Short-Circuit"
-    description: "Garantit la continuité de la pipeline face à des couches vides (0 entité téléchargée, ou absence de fallback). L'orchestrateur génère instantanément un GeoParquet de zéro ligne en castant formellement chaque colonne. Les Contrôleurs MVC (QA) bypassent élégamment le Jinja2 si les YAML d'audit sont manquants."
+    description: "Garantit la continuity de la pipeline face à des couches vides (0 entité téléchargée, ou absence de fallback). L'orchestrateur génère instantanément un GeoParquet de zéro ligne en castant formellement chaque colonne. Les Contrôleurs MVC (QA) bypassent élégamment le Jinja2 si les YAML d'audit sont manquants."
     implementation: "CREATE TABLE ... AS SELECT NULL::GEOMETRY WHERE 1=0 / MVC Empty Dicts"
     test_binding: "test_GLOBAL_ARC_14_empty_states.py"
 
@@ -95,8 +96,8 @@ specifications:
       - "GLOBAL"
       - "ALIAS_METRICS"
     title: "Anti-OOM Resource Confinement & Streaming"
-    description: "Applique PRAGMA threads=1 au niveau des connexions DuckDB. Utilise le Streaming Parquet-Chunks (Map/Reduce) pour l'aplatissement des matrices évitant le stockage des états de transaction en RAM. Déploie un Singleton `ConnectionTracker` pour prévenir et loguer les fuites (Memory Leaks) causées par des connexions zombies."
-    implementation: "PRAGMA threads=1, ConnectionTracker, Parquet-Streaming chunks"
+    description: "Applique PRAGMA threads=1 au niveau des connexions DuckDB locales. Purge les VARCHAR[] géants du Feature Store. Déploie un Singleton `ConnectionTracker` pour prévenir et loguer les fuites de connexions zombies."
+    implementation: "PRAGMA threads=1, ConnectionTracker, purged addresses_ids/buildings_ids"
     test_binding: "test_GLOBAL_ARC_23_anti_oom.py"
 
   - id: "GLOBAL-ARC-24"
@@ -136,7 +137,7 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "UDF Idempotence & Connection Resilience"
-    description: "Encapsule l'enregistrement des UDFs avec `duckdb.NotImplementedException` pour permettre la réutilisation sécurisée des connexions d'audit sans crash."
+    description: "Encapsule l'enregistrement des UDFs avec `duckdb.NotImplementedException` pour permettre la réutilisation sécurisée des connexions sans crash."
     implementation: "try...except duckdb.NotImplementedException"
     test_binding: "test_GLOBAL_ARC_29_udf_idempotence.py"
 
@@ -144,7 +145,7 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Contract-Driven Runtime & Serialization Vulnerability Shield"
-    description: "Désigne config/parquet_contracts.yaml comme l'Unique Source de Vérité (SSOT). Intègre un bouclier de sérialisation récursif (_sanitize_for_yaml) qui intercepte les types natifs pour prévenir les vulnérabilités yaml.dump."
+    description: "Désigne config/contracts/*.yaml comme l'Unique Source de Vérité (SSOT). Intègre un bouclier de sérialisation récursif (_sanitize_for_yaml) qui intercepte les types natifs pour prévenir les vulnérabilités yaml.dump."
     implementation: "ParquetContractValidator._load_yaml() & _sanitize_for_yaml()"
     test_binding: "test_GLOBAL_ARC_30_ssot_yaml_syntax.py"
 
@@ -220,12 +221,20 @@ specifications:
     implementation: "if is_empty_file and actual_type == 'BLOB': continue"
     test_binding: "test_GLOBAL_ARC_38_empty_parquet.py"
 
+  - id: "GLOBAL-ARC-39"
+    perimeters:
+      - "GLOBAL"
+    title: "Anti-Deadlock UDF Execution"
+    description: "Interdiction d'exécuter du SQL (conn.execute) dans une UDF Python appelée par DuckDB. L'utilisation d'un ThreadPoolExecutor intra-UDF est tolérée EXCLUSIVEMENT pour des I/O réseau (ex: appels HTTP Valhalla) et doit être strictement isolée au cycle de vie du bloc PyArrow pour s'assurer que le pool interne n'entre jamais en collision avec les workers DuckDB."
+    implementation: "requests.adapters.HTTPAdapter(pool_connections=concurrency)"
+    test_binding: "test_GLOBAL_ARC_39_anti_deadlock.py"
+
   - id: "GLOBAL-ARC-40"
     perimeters:
       - "GLOBAL"
     title: "Lexical Scoping & Native Garbage Collection"
     description: "L'utilisation de `gc.collect()` est formellement proscrite. La libération de la RAM doit s'appuyer exclusivement sur le cycle de vie natif de CPython en isolant les requêtes lourdes (UDF C++) dans des méthodes ou fonctions privées dédiées, garantissant la destruction automatique des références à la fin du scope lexical."
-    implementation: "Encapsulation via `_densify_partition()` et `_accumulate_macro_cell()`"
+    implementation: "Encapsulation via `_process_chunk()`"
     test_binding: "test_GLOBAL_ARC_scale_up.py"
 
   - id: "GLOBAL-ARC-41"
@@ -233,13 +242,14 @@ specifications:
       - "ALIAS_ROUTING"
       - "ALIAS_METRICS"
     title: "Spatial Partitioning & Work Unit Isolation"
-    description: "Afin de garantir une scalabilité infinie (Agnostic TOI Size), le traitement des données géospatiales massives ne doit jamais s'opérer sur la table entière via `LIMIT/OFFSET`. L'espace doit être découpé en macro-cellules H3 (Res 9) qui agissent comme des îlots de traitement isolés."
-    implementation: "SELECT DISTINCT h3_to_parent_udf(origin_h3, 9) ... WHERE h3_parent = X"
+    description: "Afin de garantir une scalabilité infinie, l'espace doit être découpé en macro-cellules H3 (Res 9). Ce partitionnement DOIT exploiter la colonne `parent_h3_res9` générée nativement en SQL (Alias 25), évitant formellement tout appel coûteux à l'UDF Python `h3_to_parent_udf` lors de la consolidation."
+    implementation: "WHERE parent_h3_res9 IN (...)"
     test_binding: "test_GLOBAL_ARC_scale_up.py"
 
   - id: "GLOBAL-ARC-42"
     perimeters:
       - "ALIAS_METRICS"
+      - "ALIAS_ROUTING"
     title: "Anti-MVCC Accumulate, Flush & Drop"
     description: "Pour contourner la rétention mémoire du Multi-Version Concurrency Control (MVCC) de DuckDB lors des consolidations géantes, les tables temporaires doivent être vidées sur disque (Flush) périodiquement, puis formellement détruites via `DROP TABLE` pour forcer la restitution de la RAM au Buffer Manager de l'OS."
     implementation: "COPY tmp_table TO 'flush.parquet' -> DROP TABLE tmp_table -> CREATE TEMP TABLE"
@@ -261,14 +271,6 @@ specifications:
     description: "La reconstruction d'une matrice consolidée à partir de multiples fichiers Parquet déchargés sur le disque ne doit jamais utiliser `CREATE TABLE`. Elle doit instancier une `CREATE VIEW` virtuelle afin que l'export final s'effectue en streaming pur (disque-à-disque), annulant la consommation RAM. Attention à l'érosion des types lors de la lecture (cf. GLOBAL-ARC-37)."
     implementation: "CREATE VIEW out_table AS SELECT * FROM read_parquet('chunks/*.parquet')"
     test_binding: "test_GLOBAL_ARC_scale_up.py"
-
-  - id: "GLOBAL-ARC-39"
-    perimeters:
-      - "GLOBAL"
-    title: "Anti-Deadlock UDF Execution"
-    description: "Interdiction absolue d'exécuter une requête SQL (conn.execute) à l'intérieur d'une fonction Python déclarée comme UDF dans DuckDB, ou dans l'un de ses callbacks. DuckDB verrouille la connexion appelante, toute tentative de sous-requête provoque un Deadlock infini (blocage du GIL)."
-    implementation: "Statically enforced via Regex/AST parsing in Meta-Tests."
-    test_binding: "test_GLOBAL_ARC_39_anti_deadlock.py"
 
   - id: "GLOBAL-CFG-1"
     perimeters:

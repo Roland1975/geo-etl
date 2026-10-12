@@ -1,5 +1,5 @@
 # core/logic_25_build_isochrones.py
-# VERSION ID: 30
+# VERSION ID: 31
 import json
 import ast
 import duckdb
@@ -115,7 +115,20 @@ class ValhallaRoutingProcessor:
         _safe_create("h3_cell_to_lat_udf", _h3_cell_to_lat_udf, [int], float, null_handling="special")
         _safe_create("h3_cell_to_lng_udf", _h3_cell_to_lng_udf, [int], float, null_handling="special")
 
-        valhalla_wkb_udf = build_valhalla_isochrone_udf(self.api_url, self.smoothing_profiles, self._update_progress, self.valhalla_timeout_sec)
+        # Extraction stricte de la concurrence I/O depuis l'INI
+        try:
+            valhalla_concurrency = int(self.config["alias_25__build_isochrones.valhalla_concurrency"])
+        except KeyError:
+            valhalla_concurrency = 16
+
+        valhalla_wkb_udf = build_valhalla_isochrone_udf(
+            self.api_url, 
+            self.smoothing_profiles, 
+            self._update_progress, 
+            self.valhalla_timeout_sec,
+            valhalla_concurrency
+        )
+        
         _safe_create(
             "valhalla_isochrone_wkb_udf", 
             valhalla_wkb_udf, 
@@ -147,9 +160,8 @@ class ValhallaRoutingProcessor:
         opts = {k: v for k, v in profile.items() if k not in ["mode", "contour", "target_res", "origin_res"]}
         opts_str = json.dumps(opts, separators=(',', ':')).replace("'", "''") if opts else ""
         
-        # Filtrage basé sur les infra_types issus de l'Alias 22
         if costing == "transit":
-            class_filter = "list_contains(infra_types, 'transit_2') OR list_contains(infra_types, 'transit_3')" # Tram/Bus
+            class_filter = "list_contains(infra_types, 'transit_2') OR list_contains(infra_types, 'transit_3')"
         else:
             class_filter = "list_has_any(infra_types, ['primary', 'secondary', 'tertiary', 'residential'])"
             
@@ -213,7 +225,6 @@ class ValhallaRoutingProcessor:
 
         _recreate_routing_tmp_table()
         
-        # [GLOBAL-ARC-23] Chunking spatial via le parent Résolution 8 (Macro-Partitionnement à la volée)
         macro_cells_query = f"SELECT DISTINCT h3_to_parent_udf(origin_h3_res10, 8) FROM {origins_table}"
         macro_cells = self.conn.execute(macro_cells_query).fetchall()
         total_cells = len(macro_cells)

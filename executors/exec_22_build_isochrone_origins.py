@@ -1,5 +1,5 @@
 # executors/exec_22_build_isochrone_origins.py
-# VERSION ID: 01
+# VERSION ID: 02
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -56,7 +56,7 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
             conn.execute(f"COPY {out_table} TO '{out_file.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD')")
             
             contract = ParquetContractValidator._get_contract("exec_22_build_isochrone_origins")
-            ParquetContractValidator.validate_file(conn, out_file, contract, require_misc=False)
+            ParquetContractValidator.validate_file(conn, out_file, contract, require_misc=False, rule_tag="[GLOBAL-ARC-36]")
 
         exported_files = list(out_dir.glob("*.parquet"))
         trigger_continuous_audits(config, run_dir, alias_name, exported_files)

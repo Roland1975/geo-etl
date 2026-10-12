@@ -1,5 +1,5 @@
-# docs/v0.84/yaml/pipeline/07_alias_topology.yaml
-# VERSION ID: 04
+# docs/v0.85/yaml/pipeline/07_alias_topology.yaml
+# VERSION ID: 05
 document:
   title: "GEO ETL Pipeline - Alias Topology"
   version: "v0.80"
@@ -15,12 +15,6 @@ steps:
       - key: "alias_topology.depends_on"
         tag: "[REG-GEN-SRC-01]"
         description: "Déclaration de la dépendance amont (ex: ['alias_filtering'])."
-      - key: "alias_topology.load_alias_filtering_current_run"
-        tag: "[REG-GEN-SRC-01]"
-        description: "Résolution autonome de la source des réseaux et bâtiments filtrés."
-      - key: "alias_topology.fallback_dir"
-        tag: "[REG-GEN-SRC-01]"
-        description: "Dossier de secours pour l'ingestion."
       - key: "alias_topology.road_parameters"
         tag: "[GLOBAL-CFG-1]"
         description: "Dictionnaire des paramètres de vagues concentriques dynamiques par classe routière (distances, passes)."
@@ -37,8 +31,8 @@ steps:
       - id: "2"
         name: "Building Centric Cross-Join & 1-N Occlusion Resolution (Table B)"
         details:
-          - "Pre-filter interactions exploiting H3 Resolution 9 natively [GLOBAL-ARC-23]."
-          - "Execute ST_Contains crossing Building Geometries with Ray Point Centroids (EPSG:3812)."
+          - "Extract parent_h3_res9 macro-cell natively using h3_to_parent_udf over the base h3_res10 column."
+          - "Execute ST_Contains crossing Building Geometries with Ray Point Centroids."
           - "Apply Window Function MIN(pass_level) OVER(...) for Early Stopping and per-segment occlusion rejection [REG-GEO-02]."
       - id: "3"
         name: "Data Contract Validation"
@@ -47,8 +41,8 @@ steps:
           - "Enforce the 1-N struct generation for facing_segments."
     business_logic: >
       L'Alias Topology pivote l'architecture vers une logique purement topologique visant à associer chaque bâtiment à son segment routier ("en face de").
-      Alimenté dynamiquement par le DAG [REG-GEN-SRC-01], l'algorithme utilise un mécanisme de Ray-Casting par vagues concentriques [REG-GEO-02].
-      Ces milliers de "rayons" sont indexés en H3 Résolution 14 avec un typage strictement préservé (`::GEOMETRY`) pour prévenir l'érosion (Table A) [GLOBAL-ARC-37]. 
-      L'orchestrateur réalise ensuite un EQUI-JOIN pré-filtrant Anti-OOM [GLOBAL-ARC-23] contre les bâtiments (Table B).
-      Le masquage (Occlusion) entre bâtiments est résolu élégamment en SQL par une Window Function `MIN(pass_level)`. 
-      Cette approche 1-N permet de gérer parfaitement les bâtiments d'angle (Corner Buildings) qui font face à de multiples routes simultanément.
+      L'algorithme utilise un mécanisme de Ray-Casting par vagues concentriques [REG-GEO-02]. Ces milliers de "rayons" sont indexés en H3 Résolution 14 
+      avec un typage strictement préservé (`::GEOMETRY`) pour prévenir l'érosion (Table A) [GLOBAL-ARC-37]. 
+      L'orchestrateur réalise ensuite un EQUI-JOIN pré-filtrant Anti-OOM [GLOBAL-ARC-23] contre les bâtiments en extrayant dynamiquement 
+      le parent macro (Res 9) à partir de la colonne `h3_res10`. Le masquage (Occlusion) entre bâtiments est résolu élégamment en SQL par une Window Function `MIN(pass_level)`. 
+      Cette approche 1-N permet de gérer parfaitement les bâtiments d'angle (Corner Buildings).

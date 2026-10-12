@@ -1,5 +1,5 @@
 # core/udfs_matrix.py
-# VERSION ID: 08
+# VERSION ID: 11
 import json
 import logging
 from typing import Callable, Any, Dict, Optional, List
@@ -13,18 +13,12 @@ logger = logging.getLogger(__name__)
 def h3_polyfill_udf(wkb_bytes: bytes, resolution: int) -> List[int]:
     """
     [REG-H3-OVL-01] H3 Polyfill UDF for DuckDB.
-    Takes a WKB geometry, converts it to GeoJSON, and uses h3.polyfill to return an array of BIGINT cell IDs.
-    Gracefully handles degenerate LineStrings from collapsed isochrones by buffering them into thin polygons.
     """
-    if wkb_bytes is None:
-        return []
-        
+    if wkb_bytes is None: return []
     try:
         geom = shapely.wkb.loads(wkb_bytes)
-        
         if geom.geom_type in ["LineString", "MultiLineString"]:
             geom = geom.buffer(0.0001)
-            
         if geom.geom_type not in ["Polygon", "MultiPolygon"]:
             return []
             
@@ -32,9 +26,7 @@ def h3_polyfill_udf(wkb_bytes: bytes, resolution: int) -> List[int]:
         geoms_to_process = getattr(geom, 'geoms', [geom])
 
         for g in geoms_to_process:
-            if g.geom_type not in ('Polygon', 'MultiPolygon'):
-                continue
-                
+            if g.geom_type not in ('Polygon', 'MultiPolygon'): continue
             geo_dict = shapely.geometry.mapping(g)
             
             try:
@@ -44,8 +36,7 @@ def h3_polyfill_udf(wkb_bytes: bytes, resolution: int) -> List[int]:
                 else:
                     c_list = h3.polyfill(geo_dict, resolution, geo_json_conformant=True) # type: ignore
 
-                for x in c_list:
-                    cells.add(x if isinstance(x, int) else int(x, 16))
+                for x in c_list: cells.add(x if isinstance(x, int) else int(x, 16))
             except (Exception, ValueError):
                 pass
                 
@@ -61,7 +52,6 @@ def h3_polyfill_udf(wkb_bytes: bytes, resolution: int) -> List[int]:
                 pass
                 
         return list(cells)
-            
     except Exception:
         return []
 
@@ -69,15 +59,18 @@ def build_valhalla_isochrone_udf(
     api_url: str, 
     smoothing_profiles: Dict[str, Any], 
     progress_callback: Optional[Callable[[str, int, int], None]] = None,
-    timeout_sec: int = 30
+    timeout_sec: int = 30,
+    concurrency: int = 16
 ) -> Callable[[pa.Array, pa.Array, pa.Array, pa.Array, pa.Array], pa.Array]:
     """
     [GLOBAL-ARC-12] Vectorized PyArrow UDF for Valhalla HTTP Calls.
     [GLOBAL-ARC-23] Anti-OOM: Intercepts the GeoJSON from Valhalla and instantly converts it
-    to binary WKB using Shapely. Returns pa.binary() to DuckDB, bypassing memory-heavy SQL JSON parsing.
+    to binary WKB using Shapely. Returns pa.binary() to DuckDB.
+    Re-introduces safe ThreadPoolExecutor scoped exclusively per PyArrow chunk to saturate Network I/O.
     """
     import concurrent.futures
     import requests
+    from requests.adapters import HTTPAdapter
     
     def valhalla_isochrone_wkb_udf(lon_col: pa.Array, lat_col: pa.Array, costing_col: pa.Array, contour_col: pa.Array, opts_col: pa.Array) -> pa.Array:
         lons = lon_col.to_pylist()
@@ -89,6 +82,10 @@ def build_valhalla_isochrone_udf(
         results: List[Optional[bytes]] = [None] * len(lons)
         
         session = requests.Session()
+        # Fix urllib3 connection pool warning by matching maxsize to our concurrency level
+        adapter = HTTPAdapter(pool_connections=concurrency, pool_maxsize=concurrency)
+        session.mount('http://', adapter)
+        session.mount('https://', adapter)
         
         def fetch_isochrone(i: int) -> tuple[int, Optional[bytes]]:
             lon = lons[i]
@@ -134,14 +131,13 @@ def build_valhalla_isochrone_udf(
                 data = response.json()
                 features = data.get("features", [])
                 if features:
-                    # Conversion pure WKB intra-Python pour sauver la RAM DuckDB
                     geom_shape = shapely.geometry.shape(features[0]["geometry"])
                     return i, shapely.wkb.dumps(geom_shape)
                 return i, None
             except Exception:
                 return i, None
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as executor:
             future_to_idx = {executor.submit(fetch_isochrone, i): i for i in range(len(lons))}
             for future in concurrent.futures.as_completed(future_to_idx):
                 i, res = future.result()
@@ -150,6 +146,7 @@ def build_valhalla_isochrone_udf(
         if len(lons) > 0 and progress_callback is not None:
             progress_callback(costings[0] if costings else "unknown", contours[0] if contours else 0, len(lons))
             
+        session.close()
         return pa.array(results, type=pa.binary())
         
     return valhalla_isochrone_wkb_udf
