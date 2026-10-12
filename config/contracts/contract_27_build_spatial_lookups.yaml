@@ -1,0 +1,30 @@
+# config/contracts/contract_27_build_spatial_lookups.yaml
+# VERSION ID: 01
+document:
+  title: "GeoParquet Data Contracts - Spatial Lookups"
+  description: "Contrat des tables verticales ultra-légères pour résoudre les EQUI-JOIN Anti-OOM dans l'Alias 30 sans encombrer le Feature Store."
+
+contracts:
+  - executor: "exec_27_build_spatial_lookups"
+    theme: "lookups"
+    type: "building_to_h3"
+    metadata:
+      target_crs: "None"
+      geometry: "None (Tabular)"
+    columns:
+      - name: "entity_id"
+        type: "VARCHAR"
+      - name: "h3_res10"
+        type: "BIGINT"
+        
+  - executor: "exec_27_build_spatial_lookups"
+    theme: "lookups"
+    type: "address_to_h3"
+    metadata:
+      target_crs: "None"
+      geometry: "None (Tabular)"
+    columns:
+      - name: "entity_id"
+        type: "VARCHAR"
+      - name: "h3_res10"
+        type: "BIGINT"

@@ -16,43 +16,30 @@ Tu agiras en tant qu'Ingénieur Logiciel Expert, Architecte Système et Auditeur
 L'objectif de cette itération est de réaliser un audit de code chirurgical (Code Review) sur le périmètre suivant :
 
 
-**Contexte :**
-Agis en tant qu'Architecte Logiciel Senior et Expert DuckDB/Python. 
-Nous venons de terminer un refactoring massif (surnommé "As-DAG Deep Rename") sur notre pipeline Geo-ETL de traitement de données spatiales (Overture Maps, H3, Valhalla Routing). Le pipeline fonctionne, l'ETL s'exécute avec succès et nos 79 tests Pytest sont au vert.
+### 🎯 CIBLE DU PROMPT : Refactoring Architectural Anti-OOM, Scalabilité et Nouvelle Étape de Préparation au Routage
 
-**Table de Correspondance Absolue (Nomenclature) :**
-L'ancienne nomenclature a été strictement remplacée par une taxonomie as-DAG numérotée. Toute mention des anciens termes à gauche dans la codebase actuelle doit être considérée comme une anomalie critique (import orphelin, vieux commentaire, clé de configuration obsolète).
-- `alias_mapping` --------> `alias_05__ingest_overture_transit`
-- `alias_indexing` -------> `alias_10__build_entity_store`
-- `alias_filtering` ------> `alias_15__filter_entity_store`
-- `alias_feature_store` --> `alias_20__build_feature_store`
-- `alias_routing` --------> `alias_25__build_isochrones`
-- `alias_metrics` --------> `alias_30__consolidate_metrics`
-- `alias_topology` -------> `alias_35__topology_face_to_face`
-- `alias_qa` -------------> `alias_40__qa`
+**1. CONTEXTE ET PROBLÉMATIQUE ACTUELLE**
+Actuellement, pour pallier les problèmes de dépassement de mémoire (OOM), l'ETL utilise un mécanisme de "Map-Reduce" par lots (chunking, flush sur disque, et DROP TABLE) lors de l'aplatissement matriciel et du routage. Bien que fonctionnel sur des territoires limités (ex: Uccle), ce "sparadrap" limite la scalabilité à l'échelle d'un pays. 
+L'analyse des rapports d'exécution démontre que la consommation RAM explose à cause de trois facteurs :
+* L'utilisation de chaînes de caractères géantes (GeoJSON) renvoyées par Valhalla et parsées par DuckDB.
+* L'explosion de la cardinalité lors des `UNNEST` sur des tableaux `VARCHAR[]` contenant des milliers d'IDs (notamment les bâtiments et les lieux) dans le Feature Store.
+* La redondance des calculs spatiaux multi-résolutions (Res 8, 9, 10) et la complexité des bascules entre les modes "Tabulaire" et "Dynamique" pour déterminer les origines de routage.
 
-**Ce qui a été fait durant ce refactoring :**
-1. **Architecture As-DAG & Découplage :** 
-   - Le code a été scindé. La logique métier agnostique réside dans `core/` (`logic_10_build_entity_store.py`, `logic_25_build_isochrones.py`, etc.).
-   - L'orchestration (les contrôleurs liés au DAG) réside dans `executors/` (`exec_10_...`, `exec_25_...`). Les fichiers `.ini` pointent dynamiquement vers ces exécuteurs.
-2. **SSOT (Single Source of Truth) & YAML :** 
-   - Les contrats de données Parquet sont définis dans des fichiers YAML (`config/contracts/`) qui portent désormais strictement le nom des alias du DAG (ex: `contract_05_ingest_overture_transit.yaml`). 
-   - Ces contrats imposent un typage strict pour DuckDB (`GEOMETRY('EPSG:3812')`, `BIGINT[]` pour les index H3, et l'encapsulation stricte des métadonnées dans une colonne `misc` de type `STRUCT`).
-3. **Assurance Qualité (MVC) :** 
-   - Toute la génération de portails HTML et les audits QA ont été isolés dans `steps/` avec le préfixe `qa_40_...` (ex: `qa_40_semantic.py`). Ces modules agissent comme des contrôleurs MVC purs.
-4. **Fondation de Tests & Mocks Natifs :**
-   - Le fichier `conftest.py` utilise désormais un `ContractMockBuilder`. Il génère les tables mockées via du SQL natif DuckDB en lisant directement les contrats YAML SSOT pour éviter toute érosion de type (fini les conversions Pandas implicites).
-   - Les tests vérifient des règles métiers strictes : Anti-OOM (vidage des macro-cellules sur disque), Fail-Fast (Validation Parquet stricte), Typage (GEOMETRY vs BLOB), Anti-Stacking spatial, et Routing Valhalla Asymétrique (Tabulaire vs Géométrique).
+**2. DIRECTIVES DE REFACTORING (RÉSOLUTIONS ET CONSTATS)**
+Pour retrouver une architecture optimale et scalable, les décisions suivantes doivent guider le refactoring :
+* **Indexation Spatiale Unique (Res 10) :** L'ETL ne doit calculer et conserver QUE la résolution H3 10 (`h3_res10`). L'usage des résolutions 8 et 9 est abandonné à ce stade. Toute agrégation macro ultérieure (si nécessaire) se fera via de pures fonctions mathématiques (`h3_to_parent`) sans recalcul spatial. Les paramètres `origin_res` et `target_res` de l'isochronie seront strictement fixés à 10.
+* **Feature Store Allégé (Dénominateur Commun) :** Les tableaux massifs d'identifiants `addresses_ids` et `buildings_ids` sont **supprimés** du Feature Store pour stopper l'explosion mémoire. Le Feature Store conservera le reste (`places_ids`, `transportation_segment_ids`, `transit_stops_ids`, etc.). *Conséquence architecturale : l'Alias Metrics devra désormais calculer l'accessibilité aux POIs et bâtiments en croisant directement les isochrones avec le "Entity Store" (tables issues de l'alias_15__filter_entity_store).*
+* **Payload Valhalla Binaire (WKB) :** Pour soulager la RAM du conteneur ETL et du conteneur Valhalla, la fonction Python d'appel à l'API Valhalla convertira directement la géométrie reçue en binaire (WKB) avant de la passer à DuckDB. DuckDB ingérera ce WKB nativement, supprimant tout parsing JSON en SQL.
+* **Enrichissement des Audits QA :** Les requêtes d'audit textuel et YAML doivent intégrer le calcul de la taille moyenne (`AVG(len)`), maximale (`MAX(len)`), médiane (`MEDIAN(len)`) et de l'écart-type (`STDDEV(len)`) pour toutes les colonnes de type `ARRAY`, afin de rendre la volumétrie des données échangées parfaitement prévisible et mesurable.
 
-**Mission :**
-Je souhaite que tu m'aides à réaliser un **Audit de Code et d'Architecture complet** de ce refactoring pour déceler des anomalies silencieuses.
-Concrètement, nous allons chercher :
-- Des résidus de l'ancienne nomenclature en nous basant sur la Table de Correspondance fournie.
-- Des désalignements potentiels entre la définition YAML SSOT et l'implémentation DuckDB (ex: cast silencieux de STRUCT ou de GEOMETRY).
-- Des failles dans la logique métier (gestion mémoire OOM, fallback Valhalla, règles de déduplication).
-- Des angles morts dans la couverture de test.
+**3. NOUVELLE ÉTAPE INTERMÉDIAIRE : "ROUTING ORIGINS PREPARATOR"**
+La logique d'extraction des points de départ du routage (actuellement intriquée dans l'alias_25__build_isochrones) doit être extraite dans une **nouvelle étape intermédiaire** (une nouvelle table physique). Nom à déterminer et valider.
+* **Objectif :** Figer les origines de routage de manière déterministe pour faciliter le débogage, et permettre une allocation prévisible des appels à Valhalla.
+* **Logique spatiale :** L'étape sélectionne les cellules H3 (Res 10) qui intersectent les réseaux de transport éligibles (ex: routes `primary` à `residential`, lignes de tram/bus). Le point de départ spatial unique pour chaque cellule sera **strictement le centroïde mathématique** de cette cellule H3. Le centroïde doit être sauvegardé dans la table car il sera utilisé comme point de départ explicite pour Valhalla.
+* **Métadonnées de pilotage :** La table devra comporter une colonne de type `ARRAY` (ou structure équivalente) listant les *types d'infrastructures* présentes dans cette cellule (ex: `['residential', 'bus']`). Le centroid sera étgalement sauvé sous forme de h3 res 15.
+* **Exécution Valhalla :** Ainsi, si une cellule Res 10 contient à la fois une route résidentielle et une ligne de bus, l'ETL lira cette ligne, utilisera le centroïde unique comme point de départ, et déclenchera autant d'appels à Valhalla que nécessaire selon les profils (auto, transit, etc.) configurés dans l'INI.
 
-Pour commencer, confirme-moi que tu as bien assimilé cette architecture et la table de correspondance. Ensuite, propose-moi un plan d'attaque étape par étape pour auditer les différentes strates (Contrats, Core, Exécuteurs, Tests). Demande-moi les fichiers ou extraits de code dont tu as besoin pour la première étape.
+
 
 
 ================================================================================

@@ -1,5 +1,5 @@
 # core/logic_20_build_feature_store.py
-# VERSION ID: 05
+# VERSION ID: 06
 import duckdb
 import time
 import logging
@@ -13,17 +13,13 @@ class FeatureStoreProcessor:
     """
     [GLOBAL-ARC-12] Dynamic Feature Processing engine for Spatial Feature Store.
     [REG-H3-SCH-02] Horizontalizes entities into a Node Schema via strict spatial EQUI-JOIN.
-    100% Data-Driven & Zero Trust. Legacy h3_index_str purged.
+    [GLOBAL-ARC-23] Purged massive arrays (buildings_ids, addresses_ids) to prevent OOM.
+    100% Data-Driven & Zero Trust.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
 
     def process_feature_store(self, source_tables: List[str], output_table_name: str, resolution: int) -> None:
-        """
-        Consolidates filtered entities from upstream dependencies into a strictly spatialized Node Schema.
-        Leverages DuckDB EQUI-JOIN and list(DISTINCT id) to prevent statistical explosion [GLOBAL-ARC-23].
-        Unpacks 'siblings_ids' to restore entities compressed during Deduplication [REG-FLT-DEDUP-01].
-        """
         context_id = "feature_store_build"
         t0 = time.time()
 
@@ -34,11 +30,9 @@ class FeatureStoreProcessor:
                 SELECT 
                     NULL::BIGINT AS h3_index, 
                     []::VARCHAR[] AS places_ids, 
-                    []::VARCHAR[] AS buildings_ids, 
                     []::VARCHAR[] AS buildings_part_ids,
                     []::VARCHAR[] AS transportation_segment_ids,
                     []::VARCHAR[] AS transportation_connector_ids,
-                    []::VARCHAR[] AS addresses_ids,
                     []::VARCHAR[] AS infrastructure_ids,
                     []::VARCHAR[] AS water_ids,
                     []::VARCHAR[] AS bathymetry_ids,
@@ -66,13 +60,11 @@ class FeatureStoreProcessor:
             except duckdb.BinderException:
                 has_siblings = False
 
-            # Concatenates the master ID with its deduplicated siblings to fully restore volumetry
             if has_siblings:
                 id_expr = "unnest(list_concat([id], COALESCE(siblings_ids, []::VARCHAR[])))"
             else:
                 id_expr = "id"
 
-            # Safely unnest the target resolution array to create a 1-N flat spatial map per feature
             union_queries.append(f"""
                 SELECT id, theme, type, unnest(h3_array) AS h3_index 
                 FROM (
@@ -91,16 +83,15 @@ class FeatureStoreProcessor:
         t0 = log_perf("1. Array Unnesting, Sibling Extraction & Map Build", t0, context_id, conn=self.conn)
 
         # 2. Anti-Explosion Deduplication & Horizontalization [REG-H3-SCH-02]
+        # buildings_ids and addresses_ids removed for [GLOBAL-ARC-23] Anti-OOM
         aggregation_sql = f"""
             CREATE TABLE {output_table_name} AS 
             SELECT 
                 h3_index,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'places'), []::VARCHAR[]) AS places_ids,
-                COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'buildings' AND type = 'building'), []::VARCHAR[]) AS buildings_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'buildings' AND type = 'building_part'), []::VARCHAR[]) AS buildings_part_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'transportation' AND type = 'segment'), []::VARCHAR[]) AS transportation_segment_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'transportation' AND type = 'connector'), []::VARCHAR[]) AS transportation_connector_ids,
-                COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'addresses'), []::VARCHAR[]) AS addresses_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'base' AND type = 'infrastructure'), []::VARCHAR[]) AS infrastructure_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'base' AND type = 'water'), []::VARCHAR[]) AS water_ids,
                 COALESCE(list(DISTINCT id) FILTER (WHERE theme = 'base' AND type = 'bathymetry'), []::VARCHAR[]) AS bathymetry_ids,
@@ -119,5 +110,4 @@ class FeatureStoreProcessor:
         self.conn.execute(aggregation_sql)
         log_perf("2. Spatial EQUI-JOIN Aggregation (Node Schema Built)", t0, context_id, conn=self.conn)
         
-        # Clean up temporary footprint
         self.conn.execute("DROP TABLE tmp_unified_nodes")

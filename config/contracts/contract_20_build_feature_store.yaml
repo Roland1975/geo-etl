@@ -1,8 +1,8 @@
 # config/contracts/contract_20_build_feature_store.yaml
-# VERSION ID: 06
+# VERSION ID: 07
 document:
   title: "GeoParquet Data Contracts - Feature Store"
-  description: "Contrat du Feature Store Matriciel H3 (Node Schema) [REG-H3-SCH-02]. La clé primaire 'h3_index' doit être un BIGINT natif. Purge totale et définitive de l'attribut historique 'h3_index_str' pour garantir la validation Zero Trust [GLOBAL-ARC-36]."
+  description: "Contrat du Feature Store Matriciel H3 (Node Schema) [REG-H3-SCH-02]. Les tableaux massifs d'identifiants addresses_ids et buildings_ids sont supprimés pour stopper l'explosion mémoire."
 
 contracts:
   - executor: "exec_20_build_feature_store"
@@ -16,15 +16,11 @@ contracts:
         type: "BIGINT"
       - name: "places_ids"
         type: "VARCHAR[]"
-      - name: "buildings_ids"
-        type: "VARCHAR[]"
       - name: "buildings_part_ids"
         type: "VARCHAR[]"
       - name: "transportation_segment_ids"
         type: "VARCHAR[]"
       - name: "transportation_connector_ids"
-        type: "VARCHAR[]"
-      - name: "addresses_ids"
         type: "VARCHAR[]"
       - name: "infrastructure_ids"
         type: "VARCHAR[]"

@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_11_isolation.py
-# VERSION ID: 08
+# VERSION ID: 09
 import pytest
 import concurrent.futures
 import pyarrow as pa
@@ -60,19 +60,17 @@ def worker_step2(config: Any, task_id: str) -> int:
 def worker_step4(config: Any, task_id: str) -> int:
     conn = get_duckdb_connection(config, f"ctx_4_{task_id}")
     try:
-        table = f"mock_places_isolation_{task_id}"
-        contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=True)
+        table = f"mock_origins_isolation_{task_id}"
+        contract = ParquetContractValidator._get_contract("exec_22_build_isochrone_origins")
         rows = [{
-            "id": "'id1'", 
-            "theme": "'transportation'", "type": "'segment'", 
-            "h3_res8": "[613046197090779135]::BIGINT[]", 
-            "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(649000 665000, 649050 665050)'))",
-            "misc": "{'class': 'primary'}"
+            "origin_h3_res10": "613046197090779135::BIGINT", 
+            "centroid_h3_res15": "613046197090779135::BIGINT",
+            "infra_types": "['primary']::VARCHAR[]"
         }]
         ContractMockBuilder.create_table(conn, table, contract, rows)
         
         proc = ValhallaRoutingProcessor(conn, "http://mock:80", config=config)
-        proc.process_isochrones(table, f"out_4_{task_id}", {"mode": "auto", "contour": 5, "origin_res": 8, "target_res": 9})
+        proc.process_isochrones(table, f"out_4_{task_id}", {"mode": "auto", "contour": 5, "origin_res": 10, "target_res": 10})
         res = conn.execute(f"SELECT COUNT(*) FROM out_4_{task_id}").fetchone()
         return res[0] if res else 0
     finally:
@@ -86,14 +84,16 @@ def test_GLOBAL_ARC_11_multithread_isolation(mock_build_udf: Any, worker_func: A
     """
     [GLOBAL-ARC-11] Multithread Isolation.
     Validates that concurrent connections do not leak or overlap.
-    Bypasses PyArrow/DuckDB GIL deadlocks by mocking the UDF compilation directly.
     """
-    def dummy_arrow_udf(lon_col: pa.Array, lat_col: pa.Array, costing_col: pa.Array, contour_col: pa.Array, opts_col: pa.Array) -> pa.Array:
+    def dummy_wkb_udf(lon_col: pa.Array, lat_col: pa.Array, costing_col: pa.Array, contour_col: pa.Array, opts_col: pa.Array) -> pa.Array:
+        import shapely.wkb
+        import shapely.geometry
         lons = lon_col.to_pylist()
-        geojson = '{"type": "Polygon", "coordinates": [[[4.34, 50.8], [4.35, 50.8], [4.35, 50.81], [4.34, 50.81], [4.34, 50.8]]]}'
-        return pa.array([geojson] * len(lons), type=pa.string())
+        poly = shapely.geometry.Polygon([(4.34, 50.8), (4.35, 50.8), (4.35, 50.81), (4.34, 50.81), (4.34, 50.8)])
+        wkb_bytes = shapely.wkb.dumps(poly)
+        return pa.array([wkb_bytes] * len(lons), type=pa.binary())
         
-    mock_build_udf.return_value = dummy_arrow_udf
+    mock_build_udf.return_value = dummy_wkb_udf
     
     config = get_mock_config()
     tasks = ["a", "b", "c"]

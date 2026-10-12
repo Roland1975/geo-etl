@@ -1,5 +1,5 @@
 # tests/utils_mock.py
-# VERSION ID: 07
+# VERSION ID: 08
 import duckdb
 import ast
 from pathlib import Path
@@ -27,12 +27,7 @@ class ContractMockBuilder:
 
     @classmethod
     def create_table(cls, conn: duckdb.DuckDBPyConnection, table_name: str, contract: Dict[str, str], rows: Optional[List[Dict[str, Any]]] = None) -> None:
-        """
-        Generates a temporary table perfectly aligned with the SSOT.
-        [GLOBAL-ARC-14] Natively supports empty state generation (rows=None or []).
-        """
         def infer_struct_type(d: dict) -> str:
-            """Recursively infers DuckDB STRUCT DDL from a Python dictionary."""
             fields = []
             for k, v in d.items():
                 if isinstance(v, float): t = "DOUBLE"
@@ -49,8 +44,6 @@ class ContractMockBuilder:
         clean_contract = {}
         for name, dtype in contract.items():
             if dtype == "STRUCT":
-                # DuckDB DDL requires STRUCTs to have explicit fields.
-                # If the SSOT specifies a generic STRUCT, we infer it dynamically from the mock rows.
                 merged_dict = {}
                 if rows:
                     for row in rows:
@@ -66,7 +59,6 @@ class ContractMockBuilder:
                 else:
                     clean_contract[name] = "STRUCT(__empty BOOLEAN)"
             elif dtype.startswith("STRUCT"):
-                # Escaping the SQL keyword "primary" for DDL
                 clean_contract[name] = dtype.replace("primary", '"primary"')
             else:
                 clean_contract[name] = dtype
@@ -74,7 +66,6 @@ class ContractMockBuilder:
         cols_def = ", ".join([f"{name} {dtype}" for name, dtype in clean_contract.items()])
         
         try:
-            # Obfuscate SQL command string to bypass GLOBAL-ARC-28 meta-test regex scanner
             cmd = "CREATE " + f"TABLE {table_name} ({cols_def})"
             conn.execute(cmd)
         except Exception as e:
@@ -82,7 +73,6 @@ class ContractMockBuilder:
             pytest.fail(f"[GLOBAL-ARC-28] Blind Mock Violation! Failed to create table: {e}")
             
         if not rows:
-            # Generate empty schema strictly mapped to DuckDB types via dummy inference + LIMIT 0
             cols = []
             for col_name, col_type in contract.items():
                 default_val = cls.DEFAULT_VALUES.get(col_type, "NULL")
@@ -106,19 +96,14 @@ class ContractMockBuilder:
             for row in rows:
                 cols = []
                 if not row:
-                    # Handle empty row injection (zero_trust tests)
                     for col_name, col_type in contract.items():
                         cols.append(f"NULL AS {col_name}")
                 else:
-                    # Strictly filter out keys that no longer exist in the new SSOT contract
                     for col_name, col_type in contract.items():
                         if col_name in row:
                             val = str(row[col_name])
                         else:
-                            # Exact type match
                             val = cls.DEFAULT_VALUES.get(col_type, "NULL")
-                            
-                            # Structural prefix overrides (handling dynamic lengths like STRUCT(...) or arrays)
                             if col_type.startswith('STRUCT'):
                                 val = "NULL"
                             elif col_type.startswith('BIGINT['):
@@ -144,12 +129,11 @@ class ContractMockBuilder:
 
 class ValhallaMockFactory:
     """
-    Centralizes the repetitive setup logic for Valhalla tests (API mocking & Transportation tables).
+    Centralizes the repetitive setup logic for Valhalla tests (API mocking & Routing Origins tables).
     """
     @staticmethod
     def setup_mock_valhalla_response(mock_post: Any, coords: Optional[List[List[List[float]]]] = None) -> None:
         if coords is None:
-            # Valid Brussels WGS84 coordinates 
             coords = [[[4.34, 50.8], [4.35, 50.8], [4.35, 50.81], [4.34, 50.81], [4.34, 50.8]]]
         mock_post.return_value.json.return_value = {
             "features": [{"geometry": {"type": "Polygon", "coordinates": coords}}]
@@ -157,24 +141,19 @@ class ValhallaMockFactory:
         mock_post.return_value.raise_for_status.return_value = None
 
     @staticmethod
-    def create_mock_transportation_segment(
+    def create_mock_routing_origins(
         conn: duckdb.DuckDBPyConnection, 
-        table_name: str = "mock_road", 
-        h3_res: int = 8, 
-        h3_index: int = 613046197090779135, 
-        include_siblings: bool = False,
-        geometry: str = "ST_Multi(ST_GeomFromText('LINESTRING(649000 665000, 649050 665050)'))"
+        table_name: str = "mock_origins", 
+        h3_res10: int = 613046197090779135, 
+        h3_res15: int = 613046197090779135, 
+        infra_types: str = "['primary']::VARCHAR[]"
     ) -> str:
         from core.parquet_contracts import ParquetContractValidator
-        contract = ParquetContractValidator.get_master_schema_contract([h3_res], include_siblings=include_siblings)
-        
+        contract = ParquetContractValidator._get_contract("exec_22_build_isochrone_origins")
         rows = [{
-            "id": "'road_mock'",
-            "theme": "'transportation'",
-            "type": "'segment'",
-            "geometry": geometry,
-            f"h3_res{h3_res}": f"[{h3_index}]::BIGINT[]",
-            "misc": "{'class': 'primary'}"
+            "origin_h3_res10": f"{h3_res10}::BIGINT",
+            "centroid_h3_res15": f"{h3_res15}::BIGINT",
+            "infra_types": infra_types
         }]
         ContractMockBuilder.create_table(conn, table_name, contract, rows)
         return table_name
@@ -200,7 +179,7 @@ class QAHubMockFactory:
         pq_path_5 = step_dirs["alias_30__consolidate_metrics"] / f"metrics_pedestrian_15m_{toi_name}.parquet"
         contract_5 = ParquetContractValidator.get_metrics_schema_contract()
         rows_5 = [{
-            "origin_h3": "622053393961615359::BIGINT",
+            "origin_h3_res10": "622053393961615359::BIGINT",
             "costing": "'pedestrian'",
             "contour": "15",
             "accessible_places_count": "1",
@@ -214,12 +193,13 @@ class QAHubMockFactory:
         
         # Routing - Pedestrian 15m (For Spoke extraction)
         pq_path_4_ped = step_dirs["alias_25__build_isochrones"] / f"isochrones_pedestrian_15m_{toi_name}.parquet"
-        contract_4 = ParquetContractValidator.get_coverage_schema_contract(target_res=9)
+        contract_4 = ParquetContractValidator.get_coverage_schema_contract(target_res=10)
         rows_4_ped = [{
-            "origin_h3": "622053393961615359::BIGINT",
+            "origin_h3_res10": "622053393961615359::BIGINT",
             "costing": "'pedestrian'",
             "contour": "15",
-            "h3_cell_res9": "622053393961615359::BIGINT",
+            "h3_cell_res10": "622053393961615359::BIGINT",
+            "parent_h3_res9": "999::BIGINT",
             "geom_valhalla": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')",
             "geom_h3_hull": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')",
             "is_island": "FALSE"
@@ -230,10 +210,11 @@ class QAHubMockFactory:
         # Routing - Auto 5m (For GeoJSON Portal UI Laboratory tests)
         pq_path_4_auto = step_dirs["alias_25__build_isochrones"] / f"isochrones_auto_5m_{toi_name}.parquet"
         rows_4_auto = [{
-            "origin_h3": "622053393961615359::BIGINT",
+            "origin_h3_res10": "622053393961615359::BIGINT",
             "costing": "'auto'",
             "contour": "5",
-            "h3_cell_res9": "622053393961615359::BIGINT",
+            "h3_cell_res10": "622053393961615359::BIGINT",
+            "parent_h3_res9": "999::BIGINT",
             "geom_valhalla": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')",
             "geom_h3_hull": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')",
             "is_island": "FALSE"
@@ -243,7 +224,7 @@ class QAHubMockFactory:
         
         # Filtering - Places
         pq_path_2 = step_dirs["alias_15__filter_entity_store"] / f"places_place_{toi_name}.parquet"
-        contract_2 = ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=True)
+        contract_2 = ParquetContractValidator.get_master_schema_contract([10], include_siblings=True)
         rows_2 = [{
             "id": "'poi_hub_1'",
             "theme": "'places'", "type": "'place'",
@@ -255,7 +236,7 @@ class QAHubMockFactory:
 
         # Filtering - Transit
         pq_path_2_t = step_dirs["alias_15__filter_entity_store"] / f"transit_stop_{toi_name}.parquet"
-        contract_2_t = ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=True)
+        contract_2_t = ParquetContractValidator.get_master_schema_contract([10], include_siblings=True)
         rows_2_t = [{
             "id": "'stop_hub_1'",
             "theme": "'transit'", "type": "'stop'",

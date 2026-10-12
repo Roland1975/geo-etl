@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 14
+# VERSION ID: 15
 import duckdb
 import logging
 import yaml
@@ -12,7 +12,6 @@ class ParquetContractValidator:
     """
     [REG-H3-SCH-01] Validates GeoParquet schemas against strict architectural contracts.
     [DAG-ARCHITECTURE] Fully agnostic. Resolves schema by executor name directly.
-    The legacy 'step_X' bridge is fully eradicated.
     Enforces Fail-Fast [GLOBAL-ARC-27] if structural drift is detected.
     """
     _yaml_cache: Dict[str, Any] = {}
@@ -36,11 +35,9 @@ class ParquetContractValidator:
                     if not data:
                         continue
                         
-                    # --- CORRECTION : Protection de l'en-tête et forçage du titre global ---
                     if "document" in data and "document" not in consolidated:
                         consolidated["document"] = data["document"].copy()
                         consolidated["document"]["title"] = "GeoParquet Data Contracts (SSOT)"
-                    # -------------------------------------------------------------------------
                         
                     if "contracts" in data and isinstance(data["contracts"], list):
                         consolidated["contracts"].extend(data["contracts"])
@@ -104,7 +101,6 @@ class ParquetContractValidator:
             else:
                 contract[col_name] = col_type
                 
-        # [GLOBAL-ARC-36] Bulletproof safeguard against malformed or legacy YAMLs
         if not include_siblings and 'siblings_ids' in contract:
             del contract['siblings_ids']
             
@@ -120,18 +116,8 @@ class ParquetContractValidator:
 
     @classmethod
     def get_coverage_schema_contract(cls, target_res: int) -> Dict[str, str]:
-        base_contract = cls._get_contract("exec_25_build_isochrones")
-        contract = {}
-        
-        for col_name, col_type in base_contract.items():
-            if col_name == 'h3_cell_res9':
-                if target_res == 9: contract[col_name] = col_type
-            elif col_name in ['h3_cell_res10', 'parent_h3_res9']:
-                if target_res == 10: contract[col_name] = col_type
-            else:
-                contract[col_name] = col_type
-                
-        return contract
+        # Architecture 100% Res 10. Pas de manipulation complexe requise.
+        return cls._get_contract("exec_25_build_isochrones")
 
     @classmethod
     def get_metrics_schema_contract(cls) -> Dict[str, str]:

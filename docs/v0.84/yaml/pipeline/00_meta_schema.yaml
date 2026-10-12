@@ -1,13 +1,13 @@
-# docs/v0.83/yaml/pipeline/00_meta_schema.yaml
-# VERSION ID: 03
+# docs/v0.84/yaml/pipeline/00_meta_schema.yaml
+# VERSION ID: 02
 document:
   title: "GEO ETL Meta-Schema (DAG Architecture)"
-  version: "v0.82"
+  version: "v0.79"
   description: "Structure SSOT prescriptive pour la déclaration des pipelines ETL orientés graphe. Ce fichier sert de mémoire et de mode d'emploi perpétuel pour l'IA."
 
 meta_schema:
   alias_definition:
-    id: "Unique alias identifier declared in global INI (e.g., alias_05__ingest_overture_transit)."
+    id: "Unique alias identifier declared in global INI (e.g., alias_mapping)."
     executor: "Target Python physical module loaded dynamically (e.g., exec_semantic_mapping)."
     qa_role: "Semantic tag used by the QA Portal to dynamically target directories (e.g., coverage_matrix)."
     depends_on: "List of upstream aliases acting as data providers."
@@ -15,7 +15,7 @@ meta_schema:
     ini_keys:
       description: "Liste exhaustive des clés de configuration pilotant cet alias."
       structure:
-        - key: "Configuration key name (e.g., alias_05__ingest_overture_transit.enabled)."
+        - key: "Configuration key name (e.g., alias_mapping.enabled)."
           tag: "Associated technical tag (e.g., [GLOBAL-CFG-2])."
           description: "Rôle de cette clé en langage naturel (français)."
     data_flow:

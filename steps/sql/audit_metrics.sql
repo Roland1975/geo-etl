@@ -1,8 +1,8 @@
--- steps/sql/audit_s5_metrics.sql
--- VERSION ID: 01
+-- steps/sql/audit_metrics.sql
+-- VERSION ID: 02
 SELECT 
     costing, contour,
-    COUNT(origin_h3) as total_origins,
+    COUNT(origin_h3_res10) as total_origins,
     AVG(accessible_places_count) as avg_places,
     MAX(accessible_places_count) as max_places,
     AVG(accessible_transit_stops_count) as avg_transit,

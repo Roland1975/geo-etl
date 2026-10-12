@@ -1,5 +1,5 @@
 # tests/test_REG_H3_SCH_02_feature_store.py
-# VERSION ID: 04
+# VERSION ID: 05
 import duckdb
 from pathlib import Path
 from core.logic_20_build_feature_store import FeatureStoreProcessor
@@ -9,7 +9,7 @@ from tests.conftest import ContractMockBuilder
 def test_REG_H3_SCH_02_node_schema_conformity(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
     """
     [REG-H3-SCH-02] Node Schema Enforcement.
-    Vérifie que l'Alias 20 agrège correctement les données et a purgé les strings.
+    Vérifie que l'Alias 20 agrège correctement les données et a purgé les arrays de bâtiments/adresses.
     """
     contract = ParquetContractValidator.get_master_schema_contract([10], include_siblings=True)
     rows = [{
@@ -40,4 +40,5 @@ def test_REG_H3_SCH_02_node_schema_conformity(memory_db: duckdb.DuckDBPyConnecti
     columns = memory_db.execute("DESCRIBE SELECT * FROM out_feature_store").fetchall()
     col_names = [c[0] for c in columns]
     assert 'h3_index' in col_names, "La clé primaire spatiale h3_index est manquante."
-    assert 'h3_index_str' not in col_names, "Fuite de données : h3_index_str devait être purgée."
+    assert 'buildings_ids' not in col_names, "[GLOBAL-ARC-23] Anti-OOM: La colonne buildings_ids n'a pas été purgée."
+    assert 'addresses_ids' not in col_names, "[GLOBAL-ARC-23] Anti-OOM: La colonne addresses_ids n'a pas été purgée."

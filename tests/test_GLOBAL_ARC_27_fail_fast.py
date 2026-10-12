@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_27_fail_fast.py
-# VERSION ID: 10
+# VERSION ID: 11
 import duckdb
 import pytest
 from pathlib import Path
@@ -12,21 +12,18 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     """
     [GLOBAL-ARC-14] Empty State Resilience.
     Ensures gracefully bypassing empty tables while maintaining contract schemas.
-    Strictly enforces [GLOBAL-ARC-28] by generating the empty mock natively via ContractMockBuilder
-    to guarantee absolute physical schema compliance before evaluation.
     """
-    contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=False)
-    
-    # [GLOBAL-ARC-28] Native Empty State generation without SQL hacks
+    contract = ParquetContractValidator.get_master_schema_contract([10], include_siblings=False)
     ContractMockBuilder.create_table(memory_db, "mock_empty", contract, rows=[])
     
-    # Step 3 Test (Feature Store)
     processor3 = FeatureStoreProcessor(memory_db)
-    processor3.process_feature_store(["mock_empty"], "out_empty_3", 8)
+    processor3.process_feature_store(["mock_empty"], "out_empty_3", 10)
     
-    # Step 4 Test (Coverage Matrix)
+    contract_22 = ParquetContractValidator._get_contract("exec_22_build_isochrone_origins")
+    ContractMockBuilder.create_table(memory_db, "mock_empty_origins", contract_22, rows=[])
+    
     processor4 = ValhallaRoutingProcessor(memory_db, api_url="http://mock", config=get_mock_config())
-    processor4.process_isochrones("mock_empty", "out_empty_4", {"mode": "auto", "contour": 5, "origin_res": 8, "target_res": 9})
+    processor4.process_isochrones("mock_empty_origins", "out_empty_4", {"mode": "auto", "contour": 5, "origin_res": 10, "target_res": 10})
     
     res3 = memory_db.execute("SELECT COUNT(*) FROM out_empty_3").fetchone()
     count3 = res3[0] if res3 else 0
@@ -38,13 +35,7 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     assert count4 == 0, "[GLOBAL-ARC-14] Empty State Violation for Step 4."
 
 def test_GLOBAL_ARC_36_zero_trust_missing_column(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
-    """
-    [GLOBAL-ARC-36] Schema Drift: Missing Column (Triptyque Part 1).
-    Asserts that ParquetContractValidator violates with a ValueError and the precise rule_tag.
-    """
-    contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=True)
-    # Fix: Using rows=[] instead of rows=[{}] to trigger the empty file BLOB bypass
-    # preventing GEOMETRY->BLOB TypeError from short-circuiting the missing column validation.
+    contract = ParquetContractValidator.get_master_schema_contract([10], include_siblings=True)
     ContractMockBuilder.create_table(memory_db, "mock_missing", contract, rows=[])
     
     memory_db.execute("ALTER TABLE mock_missing DROP COLUMN misc")
@@ -56,10 +47,6 @@ def test_GLOBAL_ARC_36_zero_trust_missing_column(memory_db: duckdb.DuckDBPyConne
         ParquetContractValidator.validate_file(memory_db, pq_path, contract, require_misc=True, rule_tag="[REG-H3-SCH-01]")
 
 def test_GLOBAL_ARC_36_zero_trust_wrong_native_type(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
-    """
-    [GLOBAL-ARC-36] Schema Drift: Wrong Native Type (Triptyque Part 2).
-    Asserts that mutating an INTEGER to a VARCHAR triggers a TypeError and the precise rule_tag.
-    """
     contract = ParquetContractValidator.get_metrics_schema_contract()
     ContractMockBuilder.create_table(memory_db, "mock_native", contract, rows=[{}])
     
@@ -72,10 +59,6 @@ def test_GLOBAL_ARC_36_zero_trust_wrong_native_type(memory_db: duckdb.DuckDBPyCo
         ParquetContractValidator.validate_file(memory_db, pq_path, contract, require_misc=False, rule_tag="[REG-METRICS-01]")
 
 def test_GLOBAL_ARC_36_zero_trust_wrong_complex_type(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
-    """
-    [GLOBAL-ARC-36] Schema Drift: Wrong Complex Type (Triptyque Part 3).
-    Asserts that mutating an Array (e.g. VARCHAR[] to BIGINT[]) triggers a TypeError and the precise rule_tag.
-    """
     contract = ParquetContractValidator.get_node_schema_contract()
     ContractMockBuilder.create_table(memory_db, "mock_complex", contract, rows=[{}])
     

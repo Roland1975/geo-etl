@@ -1,13 +1,13 @@
--- steps/sql/audit_s4_matrix.sql
--- VERSION ID: 01
+-- steps/sql/audit_iso_matrix.sql
+-- VERSION ID: 02
 WITH unique_origins AS (
-    SELECT DISTINCT origin_h3, costing, contour, geom_h3_hull, {is_island_expr}
+    SELECT DISTINCT origin_h3_res10, costing, contour, geom_h3_hull, {is_island_expr}
     FROM read_parquet('{str_path}')
 )
 SELECT 
     costing, contour,
     COUNT(*) as iso_count,
-    COUNT(DISTINCT origin_h3) as unique_origins,
+    COUNT(DISTINCT origin_h3_res10) as unique_origins,
     MIN(ST_Area(geom_h3_hull))/1000000.0 as min_reach,
     MAX(ST_Area(geom_h3_hull))/1000000.0 as max_reach,
     AVG(ST_Area(geom_h3_hull))/1000000.0 as avg_reach,

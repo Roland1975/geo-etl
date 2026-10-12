@@ -1,5 +1,5 @@
 # executors/exec_20_build_feature_store.py
-# VERSION ID: 03
+# VERSION ID: 04
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -23,9 +23,9 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
     
     try:
         toi_name = str(config["global.toi_name"])
-        target_resolutions = config[f"{alias_name}.target_resolutions"]
+        target_resolutions = config["global.h3_resolutions"]
         if not isinstance(target_resolutions, list) or not target_resolutions:
-            raise ValueError(f"[GLOBAL-ARC-25] {alias_name}.target_resolutions must be a non-empty list.")
+            raise ValueError(f"[GLOBAL-ARC-25] global.h3_resolutions must be a non-empty list.")
             
     except KeyError as e:
         logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
@@ -39,22 +39,14 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
     processor = FeatureStoreProcessor(conn)
 
     try:
-        # Identify valid parquet files from upstream DAG dependencies
         source_tables = []
         for schema in OVERTURE_SCHEMAS:
-            schema_key = f"{alias_name}.{schema}"
-            is_active = bool(config[schema_key]) if schema_key in config else False
-                
-            if not is_active:
-                continue
-            
-            # Scan upstream dependencies for matching schema outputs
             input_files = []
             for dep_dir in inputs_dict.values():
                 candidates = list(dep_dir.glob(f"{schema}_*.parquet"))
                 if candidates:
                     input_files.extend(candidates)
-                    break # Stop at the first upstream dependency that provides this schema
+                    break 
                 
             if not input_files:
                 continue
@@ -77,13 +69,11 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
                 resolution=int(res)
             )
             
-            # [GLOBAL-ARC-25] Strict Config Enforcement
             export_pq = bool(config["global.export_parquet"])
             if export_pq:
                 conn.execute(f"COPY {out_table} TO '{out_file.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD')")
                 logger.info(f"         [✔] Exported Spatial Feature Store: {out_file.name}")
                 
-                # [GLOBAL-ARC-27] Enforce Data Contract via Fail-Fast
                 contract = ParquetContractValidator.get_node_schema_contract()
                 ParquetContractValidator.validate_file(conn, out_file, contract, require_misc=False, rule_tag="[REG-H3-SCH-02]")
                 logger.info("         [✔] Data Contract [REG-H3-SCH-02] validated successfully.")

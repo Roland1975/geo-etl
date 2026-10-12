@@ -1,5 +1,5 @@
 # executors/exec_25_build_isochrones.py
-# VERSION ID: 10
+# VERSION ID: 11
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -16,12 +16,11 @@ from steps.utils_execution import (
 logger = logging.getLogger(__name__)
 
 def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: str, out_parquet: Path, profile: Dict[str, Any], task_label: str) -> int:
-    logger.info(f"Generating '{profile['mode']}' ({profile['contour']}m) Isochrones via Network-Centric Seed (Origin Res {profile['origin_res']} -> Target Res {profile['target_res']})...")
+    logger.info(f"Generating '{profile['mode']}' ({profile['contour']}m) Isochrones via Origin Preparator (Res 10)...")
     
     context_id = f"exec_valhalla_{task_label}"
     conn = get_duckdb_connection(config, context_id=context_id)
     
-    # [GLOBAL-ARC-25] Strict lookup sans aucun fallback permissif
     try:
         api_url = str(config["alias_25__build_isochrones.valhalla_api_url"])
         smoothing_profiles = config["alias_25__build_isochrones.isochrone_smoothing_profiles"]
@@ -50,17 +49,14 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
         
         export_pq = bool(config["global.export_parquet"])
         if export_pq:
-            logger.info(f"Exporting Flattened Macro/Micro Table ({task_label}) to Parquet...")
-            
             try:
                 row_group_size = int(config["global.parquet_row_group_size"])
             except KeyError:
                 raise KeyError("[GLOBAL-ARC-25] Missing 'global.parquet_row_group_size' in config.")
                 
-            # [GLOBAL-ARC-43] Parquet Row Group sizing applied to heavy MultiPolygons to cap RAM
             conn.execute(f"COPY {table_name} TO '{out_parquet.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})")
             
-            contract = ParquetContractValidator.get_coverage_schema_contract(profile['target_res'])
+            contract = ParquetContractValidator.get_coverage_schema_contract(10)
             ParquetContractValidator.validate_file(conn, out_parquet, contract, require_misc=False, rule_tag="[REG-H3-SCH-03]")
             
         peak_ram = processor.peak_memory_mb
@@ -73,12 +69,10 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
         conn.close()
 
 def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dict[str, Path]) -> None:
-    logger.info(f"Starting Executor: Network-Centric Valhalla Routing under alias '{alias_name}'.")
+    logger.info(f"Starting Executor: Valhalla Routing (WKB Binary Stream) under alias '{alias_name}'.")
     
     try:
         routing_profiles = config["global.routing_profiles"]
-        if not isinstance(routing_profiles, list):
-            raise ValueError("[GLOBAL-ARC-25] global.routing_profiles must be a valid list.")
         toi_name = str(config["global.toi_name"])
     except KeyError as e:
         logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
@@ -97,10 +91,7 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
             raise
             
         task_label = f"{mode}-{contour}m"
-        
-        # [GLOBAL-ARC-12] Valhalla needs raw geometric network from the Semantic Filter to densify points.
-        # It MUST NOT use the Feature Store which is already aggregated to Node Schema.
-        src_filename = f"transportation_segment_{toi_name}.parquet"
+        src_filename = f"routing_origins_{toi_name}.parquet"
         
         src_file = None
         for dep_dir in inputs_dict.values():
@@ -110,7 +101,7 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
                 break
                 
         if not src_file:
-            logger.warning(f"Semantic Filter output '{src_filename}' missing in upstream dependencies. Skipping {task_label}.")
+            logger.warning(f"Routing Origins output '{src_filename}' missing in upstream dependencies. Skipping {task_label}.")
             continue
             
         source_expr = f"read_parquet('{src_file.as_posix()}')"
@@ -121,7 +112,7 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
         tasks.append((_execute_and_export, args, task_label))
         
     if not tasks:
-        logger.warning("No valid transportation network matched in upstream dependencies. Exiting.")
+        logger.warning("No valid routing origins matched in upstream dependencies. Exiting.")
         return
         
     try:
@@ -130,7 +121,7 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
         max_workers = get_max_threads(config)
         
     total_saved = execute_concurrent_batch(tasks, max_workers=max_workers)
-    logger.info(f"Routing processing successfully concluded. Total origins routed: \033[1;92m{total_saved}\033[0m.")
+    logger.info(f"Routing processing successfully concluded. Total isochrones computed: \033[1;92m{total_saved}\033[0m.")
     
     exported_files = list(out_dir.glob("isochrones_*.parquet"))
     trigger_continuous_audits(config, run_dir, alias_name, exported_files)

@@ -1,0 +1,21 @@
+# config/contracts/contract_22_build_isochrone_origins.yaml
+# VERSION ID: 01
+document:
+  title: "GeoParquet Data Contracts - Routing Origins"
+  description: "Contrat figeant les origines de routage de manière déterministe."
+
+contracts:
+  - executor: "exec_22_build_isochrone_origins"
+    theme: "routing"
+    type: "origins"
+    metadata:
+      target_crs: "None"
+      geometry: "None (Tabular)"
+      note: "Centroïdes mathématiques H3 Res 15 pour garantir la précision absolue du point de départ Valhalla."
+    columns:
+      - name: "origin_h3_res10"
+        type: "BIGINT"
+      - name: "centroid_h3_res15"
+        type: "BIGINT"
+      - name: "infra_types"
+        type: "VARCHAR[]"

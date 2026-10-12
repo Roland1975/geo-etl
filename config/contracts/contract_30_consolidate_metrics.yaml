@@ -1,18 +1,18 @@
 # config/contracts/contract_30_consolidate_metrics.yaml
-# VERSION ID: 03
+# VERSION ID: 04
 document:
   title: "GeoParquet Data Contracts - Analytics Metrics"
-  description: "Contrat des Métriques d'Accessibilité (Résultats Analytiques finaux)."
+  description: "Contrat des Métriques d'Accessibilité (Résultats Analytiques finaux). Alignement strict sur la géométrie Résolution 10."
 
 contracts:
   - executor: "exec_30_consolidate_metrics"
     theme: "ALL_ACTIVE_THEMES"
     metadata:
-      target_crs: "N/A"
+      target_crs: "None"
       geometry: "None (Tabular)"
-      note: "Jointure entre les isochrones et le Feature Store via le DAG."
+      note: "Jointure stricte entre isochrones, Feature Store (Allégé) et Spatial Lookups via le DAG."
     columns:
-      - name: "origin_h3"
+      - name: "origin_h3_res10"
         type: "BIGINT"
       - name: "costing"
         type: "VARCHAR"

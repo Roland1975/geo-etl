@@ -1,33 +1,33 @@
-# docs/v0.83/yaml/pipeline/alias_25__build_isochrones.yaml
-# VERSION ID: 13
+# docs/v0.84/yaml/pipeline/05_alias_routing.yaml
+# VERSION ID: 12
 document:
-  title: "GEO ETL Pipeline - Alias 25: Build Isochrones"
-  version: "v0.82"
+  title: "GEO ETL Pipeline - Alias Routing"
+  version: "v0.80"
   description: "Routage réseau-centré Valhalla et matrice de couverture aplatie (Dual Geometry) sous architecture DAG."
 
 steps:
-  - id: "alias_25__build_isochrones"
-    title: "Alias 25: Build Isochrones (Network-Centric Routing & Strict Dual Geometry Matrix)"
+  - id: "alias_routing"
+    title: "Alias Routing: Network-Centric Routing & Strict Dual Geometry Matrix"
     ini_keys:
-      - key: "alias_25__build_isochrones.enabled"
+      - key: "alias_routing.enabled"
         tag: "[GLOBAL-CFG-2]"
         description: "Bascule globale d'exécution de l'alias."
-      - key: "alias_25__build_isochrones.depends_on"
+      - key: "alias_routing.depends_on"
         tag: "[REG-GEN-SRC-01]"
-        description: "Déclaration de la dépendance amont (ex: ['alias_15__filter_entity_store'])."
-      - key: "alias_25__build_isochrones.load_alias_15__filter_entity_store_current_run"
+        description: "Déclaration de la dépendance amont (ex: ['alias_filtering'])."
+      - key: "alias_routing.load_alias_filtering_current_run"
         tag: "[REG-GEN-SRC-01]"
         description: "Résolution de la stratégie de lecture (Run courant vs Fallback)."
-      - key: "alias_25__build_isochrones.fallback_dir"
+      - key: "alias_routing.fallback_dir"
         tag: "[REG-GEN-SRC-01]"
         description: "Chemin du dossier de secours utilisé si la dépendance est inactive."
-      - key: "alias_25__build_isochrones.valhalla_api_url"
+      - key: "alias_routing.valhalla_api_url"
         tag: "[REG-VAL-02]"
         description: "Point de terminaison (URI) du moteur de routage Docker Valhalla local."
-      - key: "alias_25__build_isochrones.valhalla_timeout_sec"
+      - key: "alias_routing.valhalla_timeout_sec"
         tag: "[GLOBAL-ARC-27]"
         description: "Délai maximum de réponse autorisé par l'API avant de lever une erreur Fail-Fast."
-      - key: "alias_25__build_isochrones.habitable_roads_classes"
+      - key: "alias_routing.habitable_roads_classes"
         tag: "[REG-VAL-04]"
         description: "Liste des classes du réseau routier autorisées comme origines pour Asymmetric Seeding."
       - key: "global.routing_profiles"
@@ -36,18 +36,18 @@ steps:
       - key: "global.segmentize_step_m"
         tag: "[REG-H3-POLY-02]"
         description: "Pas métrique forçant l'ajout de sommets intermédiaires en mode Densification géométrique."
-      - key: "alias_25__build_isochrones.isochrone_smoothing_profiles"
+      - key: "alias_routing.isochrone_smoothing_profiles"
         tag: "[REG-VAL-03]"
         description: "Profils de lissage dynamique (denoise, generalize) basés sur le Mode de Transport et le Contour temporel, injectés au moteur Valhalla pour prévenir la fragmentation de bordure."
-      - key: "alias_25__build_isochrones.isochrone_hull_profiles"
+      - key: "alias_routing.isochrone_hull_profiles"
         tag: "[REG-VAL-06]"
         description: "Matrice de profils paramétriques d'enveloppe morphologique par mode (Méthode Convex/Concave, Ratio Concave, Tolérance de lissage en mètres)."
-      - key: "alias_25__build_isochrones.island_area_ratio_thresholds"
+      - key: "alias_routing.island_area_ratio_thresholds"
         tag: "[REG-VAL-07]"
         description: "Seuils pour la détection heuristique d'îlots topologiques déconnectés du réseau (Islands), exprimés en km² de couverture par minute. Flaggue l'isochrone sans le détruire."
     data_flow:
       read: "Transportation or transit network GeoParquets resolved via the DAG inputs_dict."
-      write: "isochrones_X_Ym_toi.parquet files containing the Flattened Macro/Micro Schema with Dual Geometries, written in data/runs/ISO_XXXXXX/alias_25__build_isochrones/."
+      write: "isochrones_X_Ym_toi.parquet files containing the Flattened Macro/Micro Schema with Dual Geometries, written in data/runs/ISO_XXXXXX/alias_routing/."
     tasks:
       - id: "1"
         name: "Asymmetric Seeding & Parametric Routing [REG-VAL-04]"
@@ -73,7 +73,7 @@ steps:
         details:
           - "GeoParquet Contract [REG-H3-SCH-03]: Strictly validated against SSOT before export."
     business_logic: >
-      L'Alias 25 orchestre la modélisation de l'accessibilité multimodale sous la contrainte absolue d'un lignage géométrique 
+      Cet alias orchestre la modélisation de l'accessibilité multimodale sous la contrainte absolue d'un lignage géométrique 
       strict [GLOBAL-ARC-32]. Alimenté par le Dispatcher DAG [REG-GEN-SRC-01], le moteur déploie le "Asymmetric Seeding" [REG-VAL-04] 
       pour garantir vélocité (Tabular Mode) ou précision (Geometric Mode). La stringification JSON des paramètres de routage 
       est blindée contre les corruptions SQL.

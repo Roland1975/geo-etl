@@ -1,5 +1,5 @@
 # core/logic_40_qa_hub.py
-# VERSION ID: 19
+# VERSION ID: 20
 
 import duckdb
 import logging
@@ -29,7 +29,6 @@ class QAHubExtractor:
     """
     [UI-PORTAL-02] QA Hub & Spoke MVC Extractor.
     Strict separation of concerns: computes math, joins, and GeoJSON structures natively in DuckDB.
-    [DAG-ARCHITECTURE] Fully agnostic. Reads files dynamically using upstream role_dirs mapping.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
@@ -38,13 +37,9 @@ class QAHubExtractor:
         try:
             self.conn.create_function("h3_to_polygon_wkt", _h3_to_polygon_wkt, [int], str, null_handling="special") # type: ignore
         except duckdb.NotImplementedException:
-            pass # Idempotence safeguard
+            pass
 
     def extract_hub_context(self, run_dir: Path, role_dirs: Dict[str, Path], toi_name: str, costing: str = 'pedestrian', contour: int = 15, limit: int = 5) -> Dict[str, Any]:
-        """
-        Extracts a deterministic sample of routing origins and unifies their data 
-        across the generated matrices using semantic QA roles.
-        """
         metrics_dir = role_dirs.get('accessibility_metrics')
         matrix_dir = role_dirs.get('coverage_matrix')
         filtered_dir = role_dirs.get('semantic_filtering')
@@ -65,11 +60,10 @@ class QAHubExtractor:
             logger.warning(f"[UI-PORTAL-02] Missing metrics or isochrones for {costing}_{contour}m. QA Hub bypassed.")
             return {"error": "Missing Parquet files", "origins": []}
 
-        # 1. Extract the top X origins from Metrics, converting BIGINT to hex string natively
         origins_query = f"""
             SELECT
-                origin_h3,
-                printf('%x', origin_h3) AS origin_h3_str,
+                origin_h3_res10,
+                printf('%x', origin_h3_res10) AS origin_h3_str,
                 accessible_places_count,
                 accessible_transit_stops_count,
                 accessible_buildings_count,
@@ -89,7 +83,7 @@ class QAHubExtractor:
         try:
             desc = self.conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{matrix_file.as_posix()}')").fetchall()
             cols = [r[0] for r in desc]
-            h3_cell_expr = "h3_cell_res9" if "h3_cell_res9" in cols else ("h3_cell_res10" if "h3_cell_res10" in cols else "NULL::BIGINT")
+            h3_cell_expr = "h3_cell_res10" if "h3_cell_res10" in cols else "NULL::BIGINT"
         except duckdb.Error:
             h3_cell_expr = "NULL::BIGINT"
 
@@ -104,7 +98,6 @@ class QAHubExtractor:
             t_ids = row[6] or []
             b_ids = row[7] or []
 
-            # 2. Extract and reproject TRIPLE Geometries from Coverage Matrix
             geom_query = f"""
                 WITH origin_data AS (
                     SELECT 
@@ -112,7 +105,7 @@ class QAHubExtractor:
                         FIRST(geom_h3_hull) AS g_hull,
                         list({h3_cell_expr}) FILTER (WHERE {h3_cell_expr} IS NOT NULL) AS cells_list
                     FROM read_parquet('{matrix_file.as_posix()}')
-                    WHERE origin_h3 = {origin_h3}
+                    WHERE origin_h3_res10 = {origin_h3}
                 )
                 SELECT
                     ST_AsGeoJSON(ST_Transform(g_val, 'EPSG:3812', 'OGC:CRS84')) AS valhalla_json,
@@ -158,7 +151,6 @@ class QAHubExtractor:
                 "features": features
             }
 
-            # 3. Robust JSON Extraction: Semantic details for POIs
             pois = []
             if p_ids and filtered_places and filtered_places.exists():
                 ids_str = ", ".join([f"'{uid}'" for uid in p_ids])
@@ -193,7 +185,6 @@ class QAHubExtractor:
                     except duckdb.Error as e:
                         logger.warning(f"[UI-PORTAL-02] Failed to query POIs semantics natively: {e}")
 
-            # 4. Robust JSON Extraction: Semantic details for Transit Stops
             stops = []
             if t_ids and filtered_transit and filtered_transit.exists():
                 ids_str = ", ".join([f"'{uid}'" for uid in t_ids])
@@ -226,7 +217,6 @@ class QAHubExtractor:
                     except duckdb.Error as e:
                         logger.warning(f"[UI-PORTAL-02] Failed to query Transit Stops semantics natively: {e}")
 
-            # 5. Extraction for Buildings + Topology
             buildings = []
             if b_ids and filtered_buildings and filtered_buildings.exists():
                 ids_str = ", ".join([f"'{uid}'" for uid in b_ids])
