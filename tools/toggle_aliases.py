@@ -1,5 +1,5 @@
 # tools/toggle_aliases.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import re
 import argparse
@@ -101,12 +101,6 @@ def print_audit(execution_order: List[str]) -> None:
                     dep_name = k.replace(f"{alias}.load_", "").replace("_current_run", "")
                     fallback_key = f"{dep_name}.fallback_dir"
                     
-                    if fallback_key not in config:
-                        # Rétrocompatibilité INI
-                        fallback_key = f"{alias}.in_fallback_dir_{dep_name}"
-                        if fallback_key not in config:
-                            fallback_key = f"{alias}.in_fallback_dir"
-                            
                     fallback_dir = config[fallback_key] if fallback_key in config else "UNKNOWN"
                     
                     if not v:

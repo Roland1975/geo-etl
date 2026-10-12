@@ -15,32 +15,44 @@ Tu agiras en tant qu'Ingénieur Logiciel Expert, Architecte Système et Auditeur
 ================================================================================
 L'objectif de cette itération est de réaliser un audit de code chirurgical (Code Review) sur le périmètre suivant :
 
-### 🎯 CIBLE DU PROMPT : Refactoring Architectural - Renommage Global des Alias du DAG
 
-**1. CONTEXTE ET OBJECTIF**
-Dans notre architecture orientée DAG, les noms actuels des étapes (`alias_mapping`, `alias_indexing`, etc.) sont trop génériques. L'objectif de cette itération est d'appliquer un renommage global pour que chaque alias décrive explicitement son **action métier**. Ce refactoring purement sémantique et structurel facilitera la maintenance et le débogage.
+**Contexte :**
+Agis en tant qu'Architecte Logiciel Senior et Expert DuckDB/Python. 
+Nous venons de terminer un refactoring massif (surnommé "As-DAG Deep Rename") sur notre pipeline Geo-ETL de traitement de données spatiales (Overture Maps, H3, Valhalla Routing). Le pipeline fonctionne, l'ETL s'exécute avec succès et nos 79 tests Pytest sont au vert.
 
-**2. MAPPING STRICT DU RENOMMAGE**
-Voici la table de correspondance absolue à appliquer sur l'ensemble de la codebase :
-* `alias_mapping` --------> `alias_05__ingest_overture_transit`
-* `alias_indexing` -------> `alias_10__build_entity_store`
-* `alias_filtering` ------> `alias_15__filter_entity_store`
-* `alias_feature_store` --> `alias_20__build_feature_store`
-* `alias_routing` --------> `alias_25__build_isochrones`
-* `alias_metrics` --------> `alias_30__consolidate_metrics`
-* `alias_topology` -------> `alias_35__topology_face_to_face`
-* `alias_qa` -------------> `alias_40__qa`
+**Table de Correspondance Absolue (Nomenclature) :**
+L'ancienne nomenclature a été strictement remplacée par une taxonomie as-DAG numérotée. Toute mention des anciens termes à gauche dans la codebase actuelle doit être considérée comme une anomalie critique (import orphelin, vieux commentaire, clé de configuration obsolète).
+- `alias_mapping` --------> `alias_05__ingest_overture_transit`
+- `alias_indexing` -------> `alias_10__build_entity_store`
+- `alias_filtering` ------> `alias_15__filter_entity_store`
+- `alias_feature_store` --> `alias_20__build_feature_store`
+- `alias_routing` --------> `alias_25__build_isochrones`
+- `alias_metrics` --------> `alias_30__consolidate_metrics`
+- `alias_topology` -------> `alias_35__topology_face_to_face`
+- `alias_qa` -------------> `alias_40__qa`
 
-**3. DIRECTIVES D'IMPLÉMENTATION ET PÉRIMÈTRE D'IMPACT**
-Ce changement de nom affecte le graphe de dépendances complet. L'audit et les modifications devront couvrir :
-* **Le Registre Principal :** Mise à jour de la liste `execution_order` dans `config/ini/00_global.ini`.
-* **Les Fichiers INI :** 
-  * Renommer les fichiers physiques (ex: `01_alias_mapping.ini` devient `alias_05__ingest_overture_transit.ini`).
-  * Mettre à jour les en-têtes de section à l'intérieur de ces fichiers (ex: `[alias_mapping]`).
-  * Mettre à jour les clés de configuration injectées (ex: `alias_mapping.enabled` devient `alias_05__ingest_overture_transit.enabled`).
-* **Le Graphe de Dépendance (Smart Routing) :** Mise à jour des clés de routage dans tous les fichiers INI (les listes `depends_on`, les booléens `load_[alias]_current_run` et les chemins `fallback_dir`).
-* **Les Contrats SSOT (YAML) :** Mise à jour des `id` et des variables d'environnement dans le dossier `docs/vX.XX/yaml/pipeline/` pour que la documentation Data-Driven reflète les nouveaux noms.
-* **Les Tests Unitaires (`pytest`) :** Mettre à jour les configurations mockées dans `tests/conftest.py` et les différents tests qui feraient appel en dur aux anciens noms d'alias.
+**Ce qui a été fait durant ce refactoring :**
+1. **Architecture As-DAG & Découplage :** 
+   - Le code a été scindé. La logique métier agnostique réside dans `core/` (`logic_10_build_entity_store.py`, `logic_25_build_isochrones.py`, etc.).
+   - L'orchestration (les contrôleurs liés au DAG) réside dans `executors/` (`exec_10_...`, `exec_25_...`). Les fichiers `.ini` pointent dynamiquement vers ces exécuteurs.
+2. **SSOT (Single Source of Truth) & YAML :** 
+   - Les contrats de données Parquet sont définis dans des fichiers YAML (`config/contracts/`) qui portent désormais strictement le nom des alias du DAG (ex: `contract_05_ingest_overture_transit.yaml`). 
+   - Ces contrats imposent un typage strict pour DuckDB (`GEOMETRY('EPSG:3812')`, `BIGINT[]` pour les index H3, et l'encapsulation stricte des métadonnées dans une colonne `misc` de type `STRUCT`).
+3. **Assurance Qualité (MVC) :** 
+   - Toute la génération de portails HTML et les audits QA ont été isolés dans `steps/` avec le préfixe `qa_40_...` (ex: `qa_40_semantic.py`). Ces modules agissent comme des contrôleurs MVC purs.
+4. **Fondation de Tests & Mocks Natifs :**
+   - Le fichier `conftest.py` utilise désormais un `ContractMockBuilder`. Il génère les tables mockées via du SQL natif DuckDB en lisant directement les contrats YAML SSOT pour éviter toute érosion de type (fini les conversions Pandas implicites).
+   - Les tests vérifient des règles métiers strictes : Anti-OOM (vidage des macro-cellules sur disque), Fail-Fast (Validation Parquet stricte), Typage (GEOMETRY vs BLOB), Anti-Stacking spatial, et Routing Valhalla Asymétrique (Tabulaire vs Géométrique).
+
+**Mission :**
+Je souhaite que tu m'aides à réaliser un **Audit de Code et d'Architecture complet** de ce refactoring pour déceler des anomalies silencieuses.
+Concrètement, nous allons chercher :
+- Des résidus de l'ancienne nomenclature en nous basant sur la Table de Correspondance fournie.
+- Des désalignements potentiels entre la définition YAML SSOT et l'implémentation DuckDB (ex: cast silencieux de STRUCT ou de GEOMETRY).
+- Des failles dans la logique métier (gestion mémoire OOM, fallback Valhalla, règles de déduplication).
+- Des angles morts dans la couverture de test.
+
+Pour commencer, confirme-moi que tu as bien assimilé cette architecture et la table de correspondance. Ensuite, propose-moi un plan d'attaque étape par étape pour auditer les différentes strates (Contrats, Core, Exécuteurs, Tests). Demande-moi les fichiers ou extraits de code dont tu as besoin pour la première étape.
 
 
 ================================================================================

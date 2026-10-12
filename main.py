@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: 17
+# VERSION ID: 18
 
 import os
 import sys
@@ -278,14 +278,9 @@ def main() -> None:
     
     try:
         # [GLOBAL-ARC-25] Strict Config Enforcement for DAG Execution
-        try:
-            # Fallback temporaire sur une liste statique si l'INI n'est pas encore migré
-            if "dag.execution_order" in CONFIG:
-                execution_order = CONFIG["dag.execution_order"]
-            else:
-                execution_order = ["step_0", "step_1", "step_2", "step_3", "step_4", "step_5", "step_6", "step_99"]
-        except KeyError:
-            raise KeyError("[GLOBAL-ARC-25] Missing 'dag.execution_order' in global configuration.")
+        if "dag.execution_order" not in CONFIG:
+            raise KeyError("[GLOBAL-ARC-25] Strict Config Enforcement: Missing 'dag.execution_order' in global configuration.")
+        execution_order = CONFIG["dag.execution_order"]
 
         for alias in execution_order:
             enabled_key = f"{alias}.enabled"

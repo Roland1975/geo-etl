@@ -1,5 +1,5 @@
 # tests/test_REG_FLT_DEDUP_01_stacking.py
-# VERSION ID: 03
+# VERSION ID: 04
 import duckdb
 import pytest
 from core.logic_15_filter_entity_store import SemanticFilteringProcessor
@@ -19,13 +19,13 @@ def test_REG_FLT_DEDUP_01_hybrid_anti_stacking_points(memory_db: duckdb.DuckDBPy
             "id": "'uuid-alpha'", 
             "geometry": "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))", 
             "theme": "'places'", "type": "'place'", 
-            "confidence": "0.9", "misc": "{'category': 'cafe'}"
+            "misc": "{'category': 'cafe', 'confidence': 0.9}"
         },
         {
             "id": "'uuid-beta'", 
             "geometry": "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))", 
             "theme": "'places'", "type": "'place'", 
-            "confidence": "0.9", "misc": "{'category': 'cafe'}"
+            "misc": "{'category': 'cafe', 'confidence': 0.9}"
         }
     ]
     
@@ -48,13 +48,13 @@ def test_REG_FLT_DEDUP_01_bypass_polygons(memory_db: duckdb.DuckDBPyConnection) 
             "id": "'bld-alpha'", 
             "geometry": "ST_Multi(ST_GeomFromText('POLYGON((0 0, 0 10, 10 10, 10 0, 0 0))'))", 
             "theme": "'buildings'", "type": "'building'", 
-            "confidence": "0.9", "misc": "{'class': 'residential'}"
+            "misc": "{'class': 'residential', 'confidence': 0.9}"
         },
         {
             "id": "'bld-beta'", 
             "geometry": "ST_Multi(ST_GeomFromText('POLYGON((0 0, 0 10, 10 10, 10 0, 0 0))'))", 
             "theme": "'buildings'", "type": "'building'", 
-            "confidence": "0.9", "misc": "{'class': 'residential'}"
+            "misc": "{'class': 'residential', 'confidence': 0.9}"
         }
     ]
     
