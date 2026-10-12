@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_11_isolation.py
-# VERSION ID: 07
+# VERSION ID: 08
 import pytest
 import concurrent.futures
 import pyarrow as pa
@@ -7,9 +7,9 @@ from typing import Any
 from unittest.mock import patch
 
 from core.engine import get_duckdb_connection
-from core.logic_indexing import SpatialIndexingProcessor
-from core.logic_filtering import SemanticFilteringProcessor
-from core.logic_routing import ValhallaRoutingProcessor
+from core.logic_10_build_entity_store import SpatialIndexingProcessor
+from core.logic_15_filter_entity_store import SemanticFilteringProcessor
+from core.logic_25_build_isochrones import ValhallaRoutingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import get_mock_config, ContractMockBuilder
 
@@ -81,7 +81,7 @@ def worker_step4(config: Any, task_id: str) -> int:
 PROCESSOR_WORKERS = [worker_step1, worker_step2, worker_step4]
 
 @pytest.mark.parametrize("worker_func", PROCESSOR_WORKERS)
-@patch('core.logic_routing.build_valhalla_isochrone_udf')
+@patch('core.logic_25_build_isochrones.build_valhalla_isochrone_udf')
 def test_GLOBAL_ARC_11_multithread_isolation(mock_build_udf: Any, worker_func: Any) -> None:
     """
     [GLOBAL-ARC-11] Multithread Isolation.

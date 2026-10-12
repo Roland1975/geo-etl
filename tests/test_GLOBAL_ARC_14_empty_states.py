@@ -1,12 +1,12 @@
 # tests/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 07
+# VERSION ID: 08
 import duckdb
 import pytest
-from core.logic_indexing import SpatialIndexingProcessor
-from core.logic_filtering import SemanticFilteringProcessor
-from core.logic_feature_store import FeatureStoreProcessor
-from core.logic_routing import ValhallaRoutingProcessor
-from core.logic_topology import TopologyProcessor
+from core.logic_10_build_entity_store import SpatialIndexingProcessor
+from core.logic_15_filter_entity_store import SemanticFilteringProcessor
+from core.logic_20_build_feature_store import FeatureStoreProcessor
+from core.logic_25_build_isochrones import ValhallaRoutingProcessor
+from core.logic_35_topology_face_to_face import TopologyProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder, get_mock_config
 
@@ -18,7 +18,7 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     Strictly enforces [GLOBAL-ARC-28] by generating the empty mock natively via ContractMockBuilder.
     """
     # [DAG-ARCHITECTURE] Cible le nouvel exécuteur sémantique
-    contract_0 = ParquetContractValidator._get_contract("exec_semantic_mapping")
+    contract_0 = ParquetContractValidator._get_contract("exec_05_ingest_overture_transit")
     ContractMockBuilder.create_table(memory_db, "mock_empty_0", contract_0, rows=[])
     
     # Step 1 Test (H3 Indexation)

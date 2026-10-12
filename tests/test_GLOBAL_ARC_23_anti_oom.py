@@ -1,7 +1,7 @@
 # tests/test_GLOBAL_ARC_23_anti_oom.py
-# VERSION ID: 07
+# VERSION ID: 08
 import duckdb
-from core.logic_indexing import SpatialIndexingProcessor
+from core.logic_10_build_entity_store import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder
 
@@ -11,7 +11,7 @@ def test_GLOBAL_ARC_23_anti_oom_massive_polygon(memory_db: duckdb.DuckDBPyConnec
     [GLOBAL-ARC-28] Native SQL Mocking strictly adheres to SSOT.
     """
     # [DAG-ARCHITECTURE] Cible le nouvel exécuteur sémantique
-    contract = ParquetContractValidator._get_contract("exec_semantic_mapping")
+    contract = ParquetContractValidator._get_contract("exec_05_ingest_overture_transit")
     rows = [{
         "id": "'1'",
         "geometry": "ST_Multi(ST_GeomFromText('POLYGON((-70 -70, -70 70, 70 70, 70 -70, -70 -70))'))",

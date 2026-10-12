@@ -1,10 +1,10 @@
 # tests/test_REG_VAL_02_reprojection.py
-# VERSION ID: 05
+# VERSION ID: 06
 import duckdb
 import pytest
 from unittest.mock import patch, MagicMock
 
-from core.logic_routing import ValhallaRoutingProcessor
+from core.logic_25_build_isochrones import ValhallaRoutingProcessor
 from tests.conftest import get_mock_config
 from tests.utils_mock import ValhallaMockFactory
 

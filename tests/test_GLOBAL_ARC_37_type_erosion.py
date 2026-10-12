@@ -1,7 +1,7 @@
 # tests/test_GLOBAL_ARC_37_type_erosion.py
-# VERSION ID: 07
+# VERSION ID: 08
 import duckdb
-from core.logic_indexing import SpatialIndexingProcessor
+from core.logic_10_build_entity_store import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder
 
@@ -12,7 +12,7 @@ def test_GLOBAL_ARC_37_anti_type_erosion(memory_db: duckdb.DuckDBPyConnection) -
     Ensures that the output geometry is strictly typed with the EPSG:3812 CRS.
     """
     # [DAG-ARCHITECTURE] Cible le nouvel exécuteur sémantique
-    contract = ParquetContractValidator._get_contract("exec_semantic_mapping")
+    contract = ParquetContractValidator._get_contract("exec_05_ingest_overture_transit")
     rows = [{
         "id": "'test_erosion'",
         "geometry": "ST_Multi(ST_GeomFromText('POLYGON((4.35 50.81, 4.35 50.82, 4.36 50.82, 4.36 50.81, 4.35 50.81))'))",

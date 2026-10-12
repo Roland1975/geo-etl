@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 13
+# VERSION ID: 14
 import duckdb
 import logging
 import yaml
@@ -93,7 +93,7 @@ class ParquetContractValidator:
 
     @classmethod
     def get_master_schema_contract(cls, resolutions: List[int], include_siblings: bool = False) -> Dict[str, str]:
-        executor_name = "exec_semantic_filtering" if include_siblings else "exec_spatial_indexing"
+        executor_name = "exec_15_filter_entity_store" if include_siblings else "exec_10_build_entity_store"
         base_contract = cls._get_contract(executor_name)
         contract = {}
         
@@ -116,11 +116,11 @@ class ParquetContractValidator:
 
     @classmethod
     def get_node_schema_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_feature_store")
+        return cls._get_contract("exec_20_build_feature_store")
 
     @classmethod
     def get_coverage_schema_contract(cls, target_res: int) -> Dict[str, str]:
-        base_contract = cls._get_contract("exec_valhalla_routing")
+        base_contract = cls._get_contract("exec_25_build_isochrones")
         contract = {}
         
         for col_name, col_type in base_contract.items():
@@ -135,7 +135,7 @@ class ParquetContractValidator:
 
     @classmethod
     def get_metrics_schema_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_metrics_consolidation")
+        return cls._get_contract("exec_30_consolidate_metrics")
 
     @classmethod
     def validate_file(cls, conn: duckdb.DuckDBPyConnection, file_path: Path, expected_contract: Dict[str, str], require_misc: bool = True, rule_tag: str = "[GLOBAL-ARC-36]") -> bool:

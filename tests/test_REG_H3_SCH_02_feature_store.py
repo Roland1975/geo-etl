@@ -1,15 +1,15 @@
-# tests/test_REG_H3_SCH_02_node.py
-# VERSION ID: 03
+# tests/test_REG_H3_SCH_02_feature_store.py
+# VERSION ID: 04
 import duckdb
 from pathlib import Path
-from core.logic_feature_store import FeatureStoreProcessor
+from core.logic_20_build_feature_store import FeatureStoreProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder
 
 def test_REG_H3_SCH_02_node_schema_conformity(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
     """
     [REG-H3-SCH-02] Node Schema Enforcement.
-    Vérifie que l'Étape 3 agrège correctement les données et a purgé les strings.
+    Vérifie que l'Alias 20 agrège correctement les données et a purgé les strings.
     """
     contract = ParquetContractValidator.get_master_schema_contract([10], include_siblings=True)
     rows = [{

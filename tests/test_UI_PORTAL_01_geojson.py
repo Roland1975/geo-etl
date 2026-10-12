@@ -1,5 +1,5 @@
 # tests/test_UI_PORTAL_01_geojson.py
-# VERSION ID: 14
+# VERSION ID: 15
 import duckdb
 import pytest
 import json
@@ -19,10 +19,10 @@ def test_UI_PORTAL_01_geojson_extraction_parity(memory_db: duckdb.DuckDBPyConnec
     run_dir = tmp_path / "data" / "runs" / "test_run"
     step_dirs = QAHubMockFactory.build_qa_hub_environment(memory_db, run_dir, toi_name="uccle")
     # [DAG-ARCHITECTURE] Reflète la vraie nomenclature des dossiers générés par le mock
-    step4_dir = step_dirs["alias_routing"]
+    step4_dir = step_dirs["alias_25__build_isochrones"]
     
     mock_config = get_mock_config()
-    mock_config["alias_routing.isochrone_hull_profiles"] = {
+    mock_config["alias_25__build_isochrones.isochrone_hull_profiles"] = {
         "auto": {5: {"method": "concave", "ratio": 0.15, "tolerance": 25.0}},
         "pedestrian": {15: {"method": "convex"}}
     }

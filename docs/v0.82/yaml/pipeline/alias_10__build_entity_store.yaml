@@ -1,0 +1,60 @@
+# docs/v0.82/yaml/pipeline/alias_10__build_entity_store.yaml
+# VERSION ID: 07
+document:
+  title: "GEO ETL Pipeline - Alias 10: Build Entity Store"
+  version: "v0.82"
+  description: "Ancrage spatial, reprojection Lambert et indexation H3 native sous architecture DAG."
+
+steps:
+  - id: "alias_10__build_entity_store"
+    title: "Alias 10: Build Entity Store (Spatial Anchoring & Master Densification)"
+    ini_keys:
+      - key: "alias_10__build_entity_store.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'alias d'indexation."
+      - key: "alias_10__build_entity_store.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Liste de déclaration des dépendances amont (ex: ['alias_05__ingest_overture_transit'])."
+      - key: "alias_10__build_entity_store.load_alias_05__ingest_overture_transit_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Contrôle si le moteur consomme les données issues du run actif ou pioche dans le fallback."
+      - key: "alias_10__build_entity_store.fallback_dir"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Chemin du dossier de secours utilisé dynamiquement si la dépendance amont est inactive."
+      - key: "global.h3_resolutions"
+        tag: "[REG-H3-RES-01]"
+        description: "Tableau des résolutions d'indexation spatiale H3 à générer."
+      - key: "global.segmentize_step_m"
+        tag: "[REG-H3-POLY-02]"
+        description: "Pas métrique forçant l'ajout de sommets intermédiaires sur les segments routiers."
+    data_flow:
+      read: "WGS84 Parquets résolus dynamiquement via le DAG (depuis alias_05__ingest_overture_transit ou fallback_dir)."
+      write: "Reprojected Parquets (EPSG:3812) containing native H3 indexing, written in data/runs/ISO_XXXXXX/alias_10__build_entity_store/."
+    tasks:
+      - id: "1"
+        name: "Launch Concurrent Architecture & Smart Routing"
+        details:
+          - "Resolve routing inputs strictly encapsulated within the alias via the DAG inputs_dict [REG-GEN-SRC-01]."
+          - "Dispatch execution via centralized Thread Pool utility to strictly confine RAM footprints [GLOBAL-ARC-31]."
+      - id: "2"
+        name: "Execute Geometric Pruning & Reprojection"
+        details:
+          - "Filter out-of-bounds rows comparing root bbox columns directly to the TOI [REG-GEN-GEO-01]."
+          - "Perform physical ST_Intersection strictly BEFORE H3 indexation."
+          - "Purge 1D edge artifacts post-intersection [GLOBAL-ARC-22]."
+          - "Transform vectors natively via ST_Transform to EPSG:3812 safely."
+      - id: "3"
+        name: "H3 Polyfill & Native Types"
+        details:
+          - "Densify linear geometries segmenting nodes every global.segmentize_step_m [REG-H3-POLY-02]."
+          - "Compute h3_resX arrays utilizing mapped hierarchical bounds [REG-H3-RES-01] strictly as BIGINT[]."
+      - id: "4"
+        name: "Data Contract (Master Schema)"
+        details:
+          - "Input CRS: OGC:CRS84 (WGS84) -> Output CRS: EPSG:3812 (Lambert 2008)."
+          - "Master data layout strictly validated via SSOT [GLOBAL-ARC-30] before export [GLOBAL-ARC-36]."
+    business_logic: >
+      L'Alias 10 opère comme l'ancre géospatiale du pipeline DAG. Il intègre un aiguillage dynamique (Smart Routing) 
+      résolu nativement par le Dispatcher DAG [REG-GEN-SRC-01] au lieu d'utiliser des chemins statiques inter-étapes. 
+      Les géométries reprojetées en Lambert 2008 sont densifiées [REG-H3-POLY-02] pour garantir une capture H3 fine. 
+      Les index H3 sont générés dynamiquement sous forme de vecteurs (BIGINT[]). Le livrable passe par le bouclier Fail-Fast [GLOBAL-ARC-36].

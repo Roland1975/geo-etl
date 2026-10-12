@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_31_utils.py
-# VERSION ID: 04
+# VERSION ID: 06
 import pytest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
@@ -12,7 +12,7 @@ def test_GLOBAL_ARC_25_get_max_threads_fail_fast() -> None:
     Ensures get_max_threads raises a KeyError natively when missing.
     """
     config = StrictConfig()
-    with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\]"):
+    with pytest.raises(KeyError, match="GLOBAL-ARC-25"):
         get_max_threads(config)
         
     config["global.max_threads"] = 8
@@ -26,17 +26,17 @@ def test_REG_GEN_SRC_01_resolve_dependencies(tmp_path: Path) -> None:
     config = StrictConfig()
     run_dir = tmp_path / "runs" / "test_run"
     
-    config["alias_b.depends_on"] = ["alias_a", "alias_historic"]
+    config["alias_15__filter_entity_store.depends_on"] = ["alias_10__build_entity_store", "alias_historic"]
     
-    config["alias_b.load_alias_a_current_run"] = True
+    config["alias_15__filter_entity_store.load_alias_10__build_entity_store_current_run"] = True
     
-    config["alias_b.load_alias_historic_current_run"] = False
+    config["alias_15__filter_entity_store.load_alias_historic_current_run"] = False
     config["alias_historic.fallback_dir"] = "data/in/historic"
     
-    inputs_dict = resolve_dependencies(config, run_dir, "alias_b")
+    inputs_dict = resolve_dependencies(config, run_dir, "alias_15__filter_entity_store")
     
-    assert "alias_a" in inputs_dict, "Missing current run dependency resolution."
-    assert inputs_dict["alias_a"] == run_dir / "alias_a"
+    assert "alias_10__build_entity_store" in inputs_dict, "Missing current run dependency resolution."
+    assert inputs_dict["alias_10__build_entity_store"] == run_dir / "alias_10__build_entity_store"
     
     assert "alias_historic" in inputs_dict, "Missing fallback run dependency resolution."
     assert inputs_dict["alias_historic"].as_posix() == "data/in/historic"
@@ -54,9 +54,9 @@ def test_GLOBAL_ARC_31_trigger_continuous_audits(mock_get_conn: MagicMock, mock_
     run_dir = tmp_path / "runs" / "test_run"
     exported_files = [Path("file1.parquet")]
     
-    trigger_continuous_audits(config, run_dir, "alias_test", exported_files)
+    trigger_continuous_audits(config, run_dir, "alias_10__build_entity_store", exported_files)
     
-    mock_get_conn.assert_called_once_with(config, context_id="audit_step_alias_test")
-    mock_txt_audit.assert_called_once_with("test_run", Path("."), mock_conn, exported_files, step_id="alias_test")
-    mock_yaml_audit.assert_called_once_with(config, run_dir, "alias_test", exported_files)
+    mock_get_conn.assert_called_once_with(config, context_id="audit_step_alias_10__build_entity_store")
+    mock_txt_audit.assert_called_once_with("test_run", Path("."), mock_conn, exported_files, step_id="alias_10__build_entity_store")
+    mock_yaml_audit.assert_called_once_with(config, run_dir, "alias_10__build_entity_store", exported_files)
     mock_conn.close.assert_called_once()

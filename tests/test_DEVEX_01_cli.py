@@ -1,5 +1,5 @@
 # tests/test_DEVEX_01_cli.py
-# VERSION ID: 05
+# VERSION ID: 06
 import pytest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
@@ -11,14 +11,20 @@ def test_DEVEX_01_parse_aliases_dag() -> None:
     [TOOL-DEVEX-01] Validates the combinatory string parsing for DAG alias activation.
     Ensures indices and ranges correctly map to the logical execution_order array.
     """
-    execution_order = ["alias_0", "alias_1", "alias_2", "alias_3", "alias_4"]
+    execution_order = [
+        "alias_05__ingest_overture_transit", 
+        "alias_10__build_entity_store", 
+        "alias_15__filter_entity_store", 
+        "alias_20__build_feature_store", 
+        "alias_25__build_isochrones"
+    ]
     
     # Validation index direct
-    assert parse_aliases("1", execution_order) == {"alias_1"}
+    assert parse_aliases("1", execution_order) == {"alias_10__build_entity_store"}
     # Validation range
-    assert parse_aliases("0-2", execution_order) == {"alias_0", "alias_1", "alias_2"}
+    assert parse_aliases("0-2", execution_order) == {"alias_05__ingest_overture_transit", "alias_10__build_entity_store", "alias_15__filter_entity_store"}
     # Validation mixte avec noms explicites
-    assert parse_aliases("1,alias_4", execution_order) == {"alias_1", "alias_4"}
+    assert parse_aliases("1,alias_25__build_isochrones", execution_order) == {"alias_10__build_entity_store", "alias_25__build_isochrones"}
     # Résilience hors limites
     assert parse_aliases("99", execution_order) == set()
 
@@ -33,19 +39,19 @@ def test_DEVEX_01_update_ini_files_dag(mock_path_cls: MagicMock, tmp_path: Path)
     ini_dir.mkdir()
     mock_path_cls.return_value = ini_dir
     
-    execution_order = ["alias_mapping", "alias_filtering"]
+    execution_order = ["alias_05__ingest_overture_transit", "alias_15__filter_entity_store"]
     
     # Mocking INI with inline comments and explicit dependency variables
-    ini_content = """[alias_filtering]
+    ini_content = """[alias_15__filter_entity_store]
 enabled = False ; inline comment
-load_alias_mapping_current_run = True
-fallback_dir = data/in/alias_filtering_stable
+load_alias_05__ingest_overture_transit_current_run = True
+fallback_dir = data/in/alias_15__filter_entity_store_stable
 """
     ini_file = ini_dir / "02_alias.ini"
     ini_file.write_text(ini_content)
     
-    # Activate alias_filtering only (alias_mapping is explicitly inactive)
-    update_ini_files({"alias_filtering"}, execution_order)
+    # Activate alias_15__filter_entity_store only (alias_05__ingest_overture_transit is explicitly inactive)
+    update_ini_files({"alias_15__filter_entity_store"}, execution_order)
     
     updated_content = ini_file.read_text()
     
@@ -53,10 +59,10 @@ fallback_dir = data/in/alias_filtering_stable
     assert "enabled = True ; inline comment" in updated_content, "The 'enabled' flag was not correctly toggled or the comment was destroyed."
     
     # Assertion 2: Fallback routing strictly switches to False since upstream dependency is inactive [REG-GEN-SRC-01]
-    assert "load_alias_mapping_current_run = False" in updated_content, "Fallback routing violated. It should switch to False since dependency is inactive."
+    assert "load_alias_05__ingest_overture_transit_current_run = False" in updated_content, "Fallback routing violated. It should switch to False since dependency is inactive."
     
     # Assertion 3: Native string configuration is untouched
-    assert "fallback_dir = data/in/alias_filtering_stable" in updated_content, "Fallback directory was improperly mutated."
+    assert "fallback_dir = data/in/alias_15__filter_entity_store_stable" in updated_content, "Fallback directory was improperly mutated."
 
 def test_DEVEX_02_qa_viewer_geojson() -> None:
     """

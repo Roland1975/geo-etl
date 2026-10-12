@@ -1,10 +1,10 @@
 # tests/test_REG_DL_01_alias_mapping.py
-# VERSION ID: 08
+# VERSION ID: 09
 import duckdb
 from pathlib import Path
 from typing import Dict, Any
 
-from core.logic_mapping import SemanticMappingProcessor
+from core.logic_05_ingest_overture_transit import SemanticMappingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder
 

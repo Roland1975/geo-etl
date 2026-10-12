@@ -1,8 +1,8 @@
 # tests/test_REG_FLT_DEDUP_01_stacking.py
-# VERSION ID: 02
+# VERSION ID: 03
 import duckdb
 import pytest
-from core.logic_filtering import SemanticFilteringProcessor
+from core.logic_15_filter_entity_store import SemanticFilteringProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder
 

@@ -1,10 +1,10 @@
 # tests/test_REG_VAL_03_smoothing.py
-# VERSION ID: 03
+# VERSION ID: 04
 import duckdb
 import pytest
 from unittest.mock import patch, MagicMock
 
-from core.logic_routing import ValhallaRoutingProcessor
+from core.logic_25_build_isochrones import ValhallaRoutingProcessor
 from tests.conftest import get_mock_config
 from tests.utils_mock import ValhallaMockFactory
 

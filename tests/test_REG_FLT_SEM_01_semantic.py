@@ -1,7 +1,7 @@
 # tests/test_REG_FLT_SEM_01_semantic.py
-# VERSION ID: 04
+# VERSION ID: 05
 import duckdb
-from core.logic_filtering import SemanticFilteringProcessor
+from core.logic_15_filter_entity_store import SemanticFilteringProcessor
 from core.utils_assertions import verify_survival, verify_elimination
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder

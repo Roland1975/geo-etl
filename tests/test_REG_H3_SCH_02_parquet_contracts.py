@@ -1,5 +1,5 @@
 # tests/test_REG_H3_SCH_02_parquet_contracts.py
-# VERSION ID: 03
+# VERSION ID: 04
 import duckdb
 from pathlib import Path
 from core.parquet_contracts import ParquetContractValidator
@@ -8,7 +8,7 @@ from tests.conftest import ContractMockBuilder
 def test_REG_H3_SCH_02_node_schema_compliance(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
     """
     [REG-H3-SCH-02] Valide que le GeoParquet généré respecte strictement
-    le contrat du Feature Store (Étape 3).
+    le contrat du Feature Store (Étape 20).
     """
     pq_path = tmp_path / "test_node_schema.parquet"
     contract = ParquetContractValidator.get_node_schema_contract()

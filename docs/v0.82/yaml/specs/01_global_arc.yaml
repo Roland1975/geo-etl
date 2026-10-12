@@ -1,0 +1,295 @@
+# docs/v0.82/yaml/specs/01_global_arc.yaml
+# VERSION ID: 18
+document:
+  title: "Architectural & Configuration Constraints (GLOBAL-ARC / GLOBAL-CFG)"
+  description: "Règles fondamentales d'architecture, de configuration centralisée, de gestion mémoire et de résilience du pipeline."
+
+specifications:
+  - id: "GLOBAL-ARC-1"
+    perimeters:
+      - "GLOBAL"
+    title: "Dual-Engine Architecture"
+    description: "Bascule dynamique entre le mode d'exécution en mémoire (optimisé pour la vitesse) et le mode disque (spill-to-disk permettant une mise à l'échelle Out-of-Core)."
+    implementation: "get_duckdb_connection()"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-4"
+    perimeters:
+      - "GLOBAL"
+    title: "Time Capsule & Traceability Tollgate"
+    description: "Le système fige la configuration au moment de l'exécution via une capsule temporelle garantissant une reproductibilité totale. Agit comme un Tollgate strict (Fail-Fast) : la non-génération d'un seul des 3 contrats YAML ou des 4 documentations HTML provoque l'arrêt immédiat du pipeline."
+    implementation: "freeze_run_artifacts()"
+    test_binding: "test_GLOBAL_ARC_04_time_capsule.py"
+
+  - id: "GLOBAL-ARC-10"
+    perimeters:
+      - "ALIAS_INDEXING"
+      - "ALIAS_FILTERING"
+      - "ALIAS_FEATURE_STORE"
+      - "ALIAS_ROUTING"
+    title: "Geometric Data Contract"
+    description: "Impose le système de projection Lambert 2008 (EPSG:3812), bannit l'EPSG:4326 au profit de l'OGC:CRS84 et force des types géométriques MULTI* stricts en ignorant les dimensions 3D (Z/M)."
+    implementation: "enforce_strict_multipart_geometry()"
+    test_binding: "test_GLOBAL_ARC_10_geometry.py"
+
+  - id: "GLOBAL-ARC-11"
+    perimeters:
+      - "ALIAS_INDEXING"
+      - "ALIAS_FILTERING"
+      - "ALIAS_ROUTING"
+    title: "Multithread Isolation"
+    description: "Les threads concurrents doivent instancier des connexions DuckDB strictement isolées via la Factory pour prévenir toute collision de catalogue ou d'entrées/sorties."
+    implementation: "get_duckdb_connection(context_id)"
+    test_binding: "test_GLOBAL_ARC_11_isolation.py"
+
+  - id: "GLOBAL-ARC-12"
+    perimeters:
+      - "GLOBAL"
+    title: "Dynamic Feature Processing"
+    description: "Moteur Python piloté par la donnée (Data-Driven). Supprime les méthodes codées en dur par thématique, supportant dynamiquement tous les schémas géospatiaux déclarés."
+    implementation: "process_feature()"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-14"
+    perimeters:
+      - "ALIAS_INDEXING"
+      - "ALIAS_FILTERING"
+      - "ALIAS_FEATURE_STORE"
+      - "ALIAS_ROUTING"
+      - "ALIAS_METRICS"
+      - "ALIAS_TOPOLOGY"
+      - "ALIAS_QA"
+    title: "Empty State Resilience & Short-Circuit"
+    description: "Garantit la continuité de la pipeline face à des couches vides (0 entité téléchargée, ou absence de fallback). L'orchestrateur génère instantanément un GeoParquet de zéro ligne en castant formellement chaque colonne. Les Contrôleurs MVC (QA) bypassent élégamment le Jinja2 si les YAML d'audit sont manquants."
+    implementation: "CREATE TABLE ... AS SELECT NULL::GEOMETRY WHERE 1=0 / MVC Empty Dicts"
+    test_binding: "test_GLOBAL_ARC_14_empty_states.py"
+
+  - id: "GLOBAL-ARC-15"
+    perimeters:
+      - "ALIAS_FILTERING"
+      - "ALIAS_QA"
+    title: "Safe Semantic Introspection"
+    description: "Sonde les clés de la structure dynamique 'misc' via un bloc try...except interceptant les BinderException, injectant un contournement (WHERE 1=0) pour éviter les plantages sur les schémas altérés."
+    implementation: "try...except BinderException"
+    test_binding: "test_REG_FLT_SEM_01_semantic.py"
+
+  - id: "GLOBAL-ARC-20"
+    perimeters:
+      - "ALIAS_ROUTING"
+    title: "Vectorized Data Integration"
+    description: "Les fonctions UDF à forte volumétrie traitent les données par blocs en utilisant des vecteurs natifs PyArrow (type='arrow') afin d'éviter la saturation du Garbage Collector."
+    implementation: "type=\"arrow\""
+    test_binding: "test_REG_VAL_02_reprojection.py"
+
+  - id: "GLOBAL-ARC-22"
+    perimeters:
+      - "ALIAS_INDEXING"
+      - "ALIAS_FEATURE_STORE"
+    title: "Geometric Degradation Resilience"
+    description: "Les intersections géométriques provoquant une dégradation mathématique (ex: un polygone devenant une ligne) sont strictement filtrées pour maintenir la dimension topologique attendue."
+    implementation: "ST_GeometryType() IN (...)"
+    test_binding: "test_GLOBAL_ARC_22_degradation.py"
+
+  - id: "GLOBAL-ARC-23"
+    perimeters:
+      - "GLOBAL"
+      - "ALIAS_METRICS"
+    title: "Anti-OOM Resource Confinement & Streaming"
+    description: "Applique PRAGMA threads=1 au niveau des connexions DuckDB. Utilise le Streaming Parquet-Chunks (Map/Reduce) pour l'aplatissement des matrices évitant le stockage des états de transaction en RAM. Déploie un Singleton `ConnectionTracker` pour prévenir et loguer les fuites (Memory Leaks) causées par des connexions zombies."
+    implementation: "PRAGMA threads=1, ConnectionTracker, Parquet-Streaming chunks"
+    test_binding: "test_GLOBAL_ARC_23_anti_oom.py"
+
+  - id: "GLOBAL-ARC-24"
+    perimeters:
+      - "GLOBAL"
+    title: "Static Type Analysis Tollgate (Mypy)"
+    description: "Impose une vérification statique des types Python via Mypy (Tollgate CI/CD) avant exécution et allocation mémoire."
+    implementation: "make test"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-25"
+    perimeters:
+      - "CONFIG"
+    title: "Strict Configuration Enforcement"
+    description: "Interdit l'accès permissif aux variables (pas de fallback par défaut dans le code). Lève immédiatement une KeyError (Fail-Fast) si des clés manquent dans le dictionnaire StrictConfig. Le parseur absorbe rigoureusement les commentaires en ligne dans les INI."
+    implementation: "StrictConfig"
+    test_binding: "test_GLOBAL_ARC_25_config.py, test_GLOBAL_ARC_25_ini_format.py"
+
+  - id: "GLOBAL-ARC-27"
+    perimeters:
+      - "GLOBAL"
+    title: "Anti-Swallowed Exceptions (Fail-Fast)"
+    description: "Les blocs try...except doivent journaliser, annuler immédiatement les futures (`future.cancel()`) en cas de concurrence, puis lever l'exception (raise e) pour déclencher l'arrêt de l'orchestrateur plutôt que de poursuivre sur un état corrompu ou de créer une cascade de OOM."
+    implementation: "logger.error(); future.cancel(); raise e"
+    test_binding: "test_GLOBAL_ARC_27_fail_fast.py"
+
+  - id: "GLOBAL-ARC-28"
+    perimeters:
+      - "TESTS"
+      - "ALIAS_QA"
+    title: "SSOT-Driven Mocks & OOP Factories (Anti-Blind Mocks)"
+    description: "Les tables temporaires et les environnements complexes des tests unitaires DOIVENT être générés via ContractMockBuilder ou via des Factories centralisées pour garantir l'héritage du schéma SSOT. Le SQL d'insertion en dur est formellement interdit."
+    implementation: "ContractMockBuilder, ValhallaMockFactory, QAHubMockFactory"
+    test_binding: "tests/utils_mock.py"
+
+  - id: "GLOBAL-ARC-29"
+    perimeters:
+      - "GLOBAL"
+    title: "UDF Idempotence & Connection Resilience"
+    description: "Encapsule l'enregistrement des UDFs avec `duckdb.NotImplementedException` pour permettre la réutilisation sécurisée des connexions d'audit sans crash."
+    implementation: "try...except duckdb.NotImplementedException"
+    test_binding: "test_GLOBAL_ARC_29_udf_idempotence.py"
+
+  - id: "GLOBAL-ARC-30"
+    perimeters:
+      - "GLOBAL"
+    title: "Contract-Driven Runtime & Serialization Vulnerability Shield"
+    description: "Désigne config/parquet_contracts.yaml comme l'Unique Source de Vérité (SSOT). Intègre un bouclier de sérialisation récursif (_sanitize_for_yaml) qui intercepte les types natifs pour prévenir les vulnérabilités yaml.dump."
+    implementation: "ParquetContractValidator._load_yaml() & _sanitize_for_yaml()"
+    test_binding: "test_GLOBAL_ARC_30_ssot_yaml_syntax.py"
+
+  - id: "GLOBAL-ARC-31"
+    perimeters:
+      - "GLOBAL"
+    title: "Code Deduplication & Token Optimization"
+    description: "L'orchestration des pools de threads, la génération de la Piste d'Audit, la résolution des chemins et les assertions géométriques doivent strictement utiliser les utilitaires partagés centralisés."
+    implementation: "execute_concurrent_batch(), trigger_continuous_audits(), resolve_dependencies()"
+    test_binding: "test_GLOBAL_ARC_31_utils.py"
+
+  - id: "GLOBAL-ARC-32"
+    perimeters:
+      - "ALIAS_ROUTING"
+    title: "Strict Geometric Lineage (Anti-Source Confusion)"
+    description: "L'enveloppe `geom_h3_hull` doit découler strictement de l'agrégat spatial des cellules H3 issues du polyfill, et non de l'isoligne Valhalla brute."
+    implementation: "ST_Transform(ST_GeomFromWKB(h3_cells_to_multipolygon_wkb_udf(...)))"
+    test_binding: "test_REG_VAL_06_adaptive_hull.py"
+
+  - id: "GLOBAL-ARC-33"
+    perimeters:
+      - "ALIAS_ROUTING"
+    title: "SQL Evaluation Order & Anti-Unnesting"
+    description: "Toute UDF géométrique ou morphologique lourde doit être exécutée au niveau de l'origine dans un CTE dédié AVANT toute opération d'éclatement matriciel (UNNEST) pour éviter l'explosion combinatoire des temps de calcul."
+    implementation: "CTE hulls executed before UNNEST"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-34"
+    perimeters:
+      - "ALIAS_QA"
+    title: "Strict Parity (Production vs UI Control)"
+    description: "Le laboratoire QA doit projeter la géométrie physique issue du Parquet (`geom_h3_hull`) et dériver ses variantes de comparaison à partir de la MÊME collection vectorielle (`geom_cells_3812`), garantissant une superposition absolue."
+    implementation: "UI-PORTAL-01 GeoJSON Extractor"
+    test_binding: "test_UI_PORTAL_01_geojson.py"
+
+  - id: "GLOBAL-ARC-35"
+    perimeters:
+      - "DEVEX"
+    title: "DevEx CLI & Dynamic Routing"
+    description: "L'activation des étapes et la résolution des chemins de fallback DOIVENT être mutées exclusivement via la CLI (tools/toggle_aliases.py). L'édition manuelle des fichiers INI est proscrite pour éviter les incohérences de routage DAG."
+    implementation: "tools/toggle_aliases.py"
+    test_binding: "test_DEVEX_01_cli.py, test_GLOBAL_ARC_35_dag_dispatcher.py"
+
+  - id: "GLOBAL-ARC-36"
+    perimeters:
+      - "ALIAS_MAPPING"
+      - "ALIAS_INDEXING"
+      - "ALIAS_FILTERING"
+      - "ALIAS_METRICS"
+    title: "Zero Trust Pre-Export Validation (SSOT Shield)"
+    description: "Toute écriture vers un fichier GeoParquet final doit être précédée d'une validation Fail-Fast via ParquetContractValidator tracée via le rule_tag."
+    implementation: "ParquetContractValidator.validate_file(rule_tag)"
+    test_binding: "test_GLOBAL_ARC_27_fail_fast.py"
+
+  - id: "GLOBAL-ARC-37"
+    perimeters:
+      - "ALIAS_INDEXING"
+      - "ALIAS_FILTERING"
+      - "ALIAS_QA"
+      - "ALIAS_ROUTING"
+    title: "DuckDB Type Preservation (Anti-Type-Erosion)"
+    description: "Les opérations SQL natives provoquant une érosion des types virtuels de DuckDB (ex: GEOMETRY mute en BLOB à travers les vues virtuelles Zero-RAM) doivent impérativement forcer le cast explicite (::GEOMETRY) dans les projections finales et dans les assertions des tests unitaires."
+    implementation: "geometry::GEOMETRY AS geometry, CAST(to_json(misc) AS VARCHAR)"
+    test_binding: "test_GLOBAL_ARC_37_type_erosion.py, test_REG_VAL_02_reprojection.py"
+
+  - id: "GLOBAL-ARC-38"
+    perimeters:
+      - "ALIAS_INDEXING"
+      - "ALIAS_FILTERING"
+      - "ALIAS_ROUTING"
+    title: "GeoParquet Empty State Metadata Resilience"
+    description: "Le ParquetContractValidator doit exceptionnellement tolérer la rétrogradation (BLOB vs GEOMETRY) SI ET SEULEMENT SI le fichier Parquet est physiquement vide (0 ligne)."
+    implementation: "if is_empty_file and actual_type == 'BLOB': continue"
+    test_binding: "test_GLOBAL_ARC_38_empty_parquet.py"
+
+  - id: "GLOBAL-ARC-40"
+    perimeters:
+      - "GLOBAL"
+    title: "Lexical Scoping & Native Garbage Collection"
+    description: "L'utilisation de `gc.collect()` est formellement proscrite. La libération de la RAM doit s'appuyer exclusivement sur le cycle de vie natif de CPython en isolant les requêtes lourdes (UDF C++) dans des méthodes ou fonctions privées dédiées, garantissant la destruction automatique des références à la fin du scope lexical."
+    implementation: "Encapsulation via `_densify_partition()` et `_accumulate_macro_cell()`"
+    test_binding: "test_GLOBAL_ARC_scale_up.py"
+
+  - id: "GLOBAL-ARC-41"
+    perimeters:
+      - "ALIAS_ROUTING"
+      - "ALIAS_METRICS"
+    title: "Spatial Partitioning & Work Unit Isolation"
+    description: "Afin de garantir une scalabilité infinie (Agnostic TOI Size), le traitement des données géospatiales massives ne doit jamais s'opérer sur la table entière via `LIMIT/OFFSET`. L'espace doit être découpé en macro-cellules H3 (Res 9) qui agissent comme des îlots de traitement isolés."
+    implementation: "SELECT DISTINCT h3_to_parent_udf(origin_h3, 9) ... WHERE h3_parent = X"
+    test_binding: "test_GLOBAL_ARC_scale_up.py"
+
+  - id: "GLOBAL-ARC-42"
+    perimeters:
+      - "ALIAS_METRICS"
+    title: "Anti-MVCC Accumulate, Flush & Drop"
+    description: "Pour contourner la rétention mémoire du Multi-Version Concurrency Control (MVCC) de DuckDB lors des consolidations géantes, les tables temporaires doivent être vidées sur disque (Flush) périodiquement, puis formellement détruites via `DROP TABLE` pour forcer la restitution de la RAM au Buffer Manager de l'OS."
+    implementation: "COPY tmp_table TO 'flush.parquet' -> DROP TABLE tmp_table -> CREATE TEMP TABLE"
+    test_binding: "test_GLOBAL_ARC_scale_up.py"
+
+  - id: "GLOBAL-ARC-43"
+    perimeters:
+      - "GLOBAL"
+    title: "Parquet Writer Throttling (Anti-Spike)"
+    description: "L'export de colonnes complexes (ex: VARCHAR[]) vers le format Parquet provoque des allocations RAM critiques (512+ MiB) si DuckDB tente de compresser ses Row Groups par défaut (122 880 lignes). Tout export `COPY` massif doit imposer un `ROW_GROUP_SIZE` strict via la configuration."
+    implementation: "COPY ... (FORMAT PARQUET, ROW_GROUP_SIZE X)"
+    test_binding: "test_GLOBAL_ARC_scale_up.py"
+
+  - id: "GLOBAL-ARC-44"
+    perimeters:
+      - "ALIAS_METRICS"
+      - "ALIAS_ROUTING"
+    title: "Zero-RAM Reduce via Virtual VIEW"
+    description: "La reconstruction d'une matrice consolidée à partir de multiples fichiers Parquet déchargés sur le disque ne doit jamais utiliser `CREATE TABLE`. Elle doit instancier une `CREATE VIEW` virtuelle afin que l'export final s'effectue en streaming pur (disque-à-disque), annulant la consommation RAM. Attention à l'érosion des types lors de la lecture (cf. GLOBAL-ARC-37)."
+    implementation: "CREATE VIEW out_table AS SELECT * FROM read_parquet('chunks/*.parquet')"
+    test_binding: "test_GLOBAL_ARC_scale_up.py"
+
+  - id: "GLOBAL-ARC-39"
+    perimeters:
+      - "GLOBAL"
+    title: "Anti-Deadlock UDF Execution"
+    description: "Interdiction absolue d'exécuter une requête SQL (conn.execute) à l'intérieur d'une fonction Python déclarée comme UDF dans DuckDB, ou dans l'un de ses callbacks. DuckDB verrouille la connexion appelante, toute tentative de sous-requête provoque un Deadlock infini (blocage du GIL)."
+    implementation: "Statically enforced via Regex/AST parsing in Meta-Tests."
+    test_binding: "test_GLOBAL_ARC_39_anti_deadlock.py"
+
+  - id: "GLOBAL-CFG-1"
+    perimeters:
+      - "CONFIG"
+    title: "Dynamic Configuration Mapping"
+    description: "Charge dynamiquement les fragments de fichiers INI et les fusionne dans un dictionnaire Python StrictConfig plat, interrogeable via la notation pointée."
+    implementation: "load_config()"
+    test_binding: "test_GLOBAL_ARC_25_config.py"
+
+  - id: "GLOBAL-CFG-2"
+    perimeters:
+      - "GLOBAL"
+    title: "Granular Alias Activation"
+    description: "Contrôle le déroulement global de l'architecture DAG alias par alias, en lisant des interrupteurs booléens explicites dans la configuration INI."
+    implementation: "settings.ini"
+    test_binding: "test_DEVEX_01_cli.py"
+
+  - id: "GLOBAL-DEF-TOI"
+    perimeters:
+      - "GLOBAL"
+    title: "Dynamic Bounding Box"
+    description: "Définit l'empreinte géographique globale (en WGS84 EPSG:4326) agissant comme contrainte absolue pour le téléchargement brut et le découpage spatial initial."
+    implementation: "global.toi"
+    test_binding: "N/A"

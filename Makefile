@@ -210,8 +210,8 @@ update_paths:
 	@echo "🔄 UPDATING PATHS TO docs/$(v)/"
 	@echo "=================================================="
 ifeq ($(DOCKER_ENV),)
-	@docker exec -it geo-etl bash -c "find docs/$(v) -type f \(-name '*.yaml' -o -name '*.txt'\) -exec sed -i -E 's|docs/v[0-9]+\.[0-9]+[a-z]?|docs/$(v)|g' {} +"
+	@docker exec -it geo-etl bash -c "find docs/$(v) -type f \( -name '*.yaml' -o -name '*.txt' \) -exec sed -i -E 's|docs/v[0-9]+\.[0-9]+[a-z]?|docs/$(v)|g' {} +"
 else
-	@find docs/$(v) -type f \(-name '*.yaml' -o -name '*.txt'\) -exec sed -i -E 's|docs/v[0-9]+\.[0-9]+[a-z]?|docs/$(v)|g' {} +
+	@find docs/$(v) -type f \( -name '*.yaml' -o -name '*.txt' \) -exec sed -i -E 's|docs/v[0-9]+\.[0-9]+[a-z]?|docs/$(v)|g' {} +
 endif
 	@echo "✅ Files successfully updated in docs/$(v)/"

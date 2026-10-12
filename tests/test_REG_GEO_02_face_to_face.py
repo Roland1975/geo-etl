@@ -1,8 +1,8 @@
 # tests/test_REG_GEO_02_face_to_face.py
-# VERSION ID: 07
+# VERSION ID: 08
 import duckdb
 import pytest
-from core.logic_topology import TopologyProcessor
+from core.logic_35_topology_face_to_face import TopologyProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder
 

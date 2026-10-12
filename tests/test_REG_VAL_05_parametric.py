@@ -6,7 +6,7 @@ import h3
 import json
 from unittest.mock import patch, MagicMock
 
-from core.logic_routing import ValhallaRoutingProcessor
+from core.logic_25_build_isochrones import ValhallaRoutingProcessor
 from tests.conftest import get_mock_config
 from tests.utils_mock import ValhallaMockFactory
 

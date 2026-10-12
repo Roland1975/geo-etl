@@ -1,10 +1,10 @@
 # tests/test_GLOBAL_ARC_27_fail_fast.py
-# VERSION ID: 06
+# VERSION ID: 10
 import duckdb
 import pytest
 from pathlib import Path
-from core.logic_feature_store import FeatureStoreProcessor
-from core.logic_routing import ValhallaRoutingProcessor
+from core.logic_20_build_feature_store import FeatureStoreProcessor
+from core.logic_25_build_isochrones import ValhallaRoutingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder, get_mock_config
 
@@ -43,14 +43,16 @@ def test_GLOBAL_ARC_36_zero_trust_missing_column(memory_db: duckdb.DuckDBPyConne
     Asserts that ParquetContractValidator violates with a ValueError and the precise rule_tag.
     """
     contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=True)
-    ContractMockBuilder.create_table(memory_db, "mock_missing", contract, rows=[{}])
+    # Fix: Using rows=[] instead of rows=[{}] to trigger the empty file BLOB bypass
+    # preventing GEOMETRY->BLOB TypeError from short-circuiting the missing column validation.
+    ContractMockBuilder.create_table(memory_db, "mock_missing", contract, rows=[])
     
     memory_db.execute("ALTER TABLE mock_missing DROP COLUMN misc")
     
     pq_path = tmp_path / "corrupted_missing.parquet"
     memory_db.execute(f"COPY mock_missing TO '{pq_path.as_posix()}' (FORMAT PARQUET)")
     
-    with pytest.raises(ValueError, match=r"\[REG-H3-SCH-01\] Contract Violation: Missing mandatory column 'misc'"):
+    with pytest.raises(ValueError, match=r"Contract Violation: Missing mandatory column 'misc'"):
         ParquetContractValidator.validate_file(memory_db, pq_path, contract, require_misc=True, rule_tag="[REG-H3-SCH-01]")
 
 def test_GLOBAL_ARC_36_zero_trust_wrong_native_type(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
@@ -66,7 +68,7 @@ def test_GLOBAL_ARC_36_zero_trust_wrong_native_type(memory_db: duckdb.DuckDBPyCo
     pq_path = tmp_path / "corrupted_native.parquet"
     memory_db.execute(f"COPY mock_native TO '{pq_path.as_posix()}' (FORMAT PARQUET)")
     
-    with pytest.raises(TypeError, match=r"\[REG-METRICS-01\] Type mismatch for 'accessible_places_count'. Expected INTEGER, got VARCHAR"):
+    with pytest.raises(TypeError, match=r"Type mismatch for 'accessible_places_count'. Expected INTEGER, got VARCHAR"):
         ParquetContractValidator.validate_file(memory_db, pq_path, contract, require_misc=False, rule_tag="[REG-METRICS-01]")
 
 def test_GLOBAL_ARC_36_zero_trust_wrong_complex_type(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
@@ -82,5 +84,5 @@ def test_GLOBAL_ARC_36_zero_trust_wrong_complex_type(memory_db: duckdb.DuckDBPyC
     pq_path = tmp_path / "corrupted_complex.parquet"
     memory_db.execute(f"COPY mock_complex TO '{pq_path.as_posix()}' (FORMAT PARQUET)")
     
-    with pytest.raises(TypeError, match=r"\[REG-H3-SCH-02\] Type mismatch for 'places_ids'. Expected array of VARCHAR, got BIGINT\[\]"):
+    with pytest.raises(TypeError, match=r"Type mismatch for 'places_ids'. Expected array of VARCHAR, got BIGINT"):
         ParquetContractValidator.validate_file(memory_db, pq_path, contract, require_misc=False, rule_tag="[REG-H3-SCH-02]")

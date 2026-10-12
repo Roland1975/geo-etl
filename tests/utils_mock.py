@@ -1,5 +1,5 @@
 # tests/utils_mock.py
-# VERSION ID: 04
+# VERSION ID: 05
 import duckdb
 from pathlib import Path
 from typing import Dict, Any, List, Optional
@@ -129,15 +129,15 @@ class QAHubMockFactory:
         from core.parquet_contracts import ParquetContractValidator
         
         step_dirs = {
-            "alias_filtering": run_dir / "alias_filtering",
-            "alias_routing": run_dir / "alias_routing",
-            "alias_metrics": run_dir / "alias_metrics"
+            "alias_15__filter_entity_store": run_dir / "alias_15__filter_entity_store",
+            "alias_25__build_isochrones": run_dir / "alias_25__build_isochrones",
+            "alias_30__consolidate_metrics": run_dir / "alias_30__consolidate_metrics"
         }
         for d in step_dirs.values():
             d.mkdir(parents=True, exist_ok=True)
             
         # Metrics
-        pq_path_5 = step_dirs["alias_metrics"] / f"metrics_pedestrian_15m_{toi_name}.parquet"
+        pq_path_5 = step_dirs["alias_30__consolidate_metrics"] / f"metrics_pedestrian_15m_{toi_name}.parquet"
         contract_5 = ParquetContractValidator.get_metrics_schema_contract()
         rows_5 = [{
             "origin_h3": "622053393961615359::BIGINT",
@@ -153,7 +153,7 @@ class QAHubMockFactory:
         conn.execute(f"COPY mock_alias_metrics TO '{pq_path_5.as_posix()}' (FORMAT PARQUET)")
         
         # Routing - Pedestrian 15m (For Spoke extraction)
-        pq_path_4_ped = step_dirs["alias_routing"] / f"isochrones_pedestrian_15m_{toi_name}.parquet"
+        pq_path_4_ped = step_dirs["alias_25__build_isochrones"] / f"isochrones_pedestrian_15m_{toi_name}.parquet"
         contract_4 = ParquetContractValidator.get_coverage_schema_contract(target_res=9)
         rows_4_ped = [{
             "origin_h3": "622053393961615359::BIGINT",
@@ -168,7 +168,7 @@ class QAHubMockFactory:
         conn.execute(f"COPY mock_alias_routing_ped TO '{pq_path_4_ped.as_posix()}' (FORMAT PARQUET)")
 
         # Routing - Auto 5m (For GeoJSON Portal UI Laboratory tests)
-        pq_path_4_auto = step_dirs["alias_routing"] / f"isochrones_auto_5m_{toi_name}.parquet"
+        pq_path_4_auto = step_dirs["alias_25__build_isochrones"] / f"isochrones_auto_5m_{toi_name}.parquet"
         rows_4_auto = [{
             "origin_h3": "622053393961615359::BIGINT",
             "costing": "'auto'",
@@ -182,7 +182,7 @@ class QAHubMockFactory:
         conn.execute(f"COPY mock_alias_routing_auto TO '{pq_path_4_auto.as_posix()}' (FORMAT PARQUET)")
         
         # Filtering - Places
-        pq_path_2 = step_dirs["alias_filtering"] / f"places_place_{toi_name}.parquet"
+        pq_path_2 = step_dirs["alias_15__filter_entity_store"] / f"places_place_{toi_name}.parquet"
         contract_2 = ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=True)
         rows_2 = [{
             "id": "'poi_hub_1'",
@@ -194,7 +194,7 @@ class QAHubMockFactory:
         conn.execute(f"COPY mock_alias_filtering_places TO '{pq_path_2.as_posix()}' (FORMAT PARQUET)")
 
         # Filtering - Transit
-        pq_path_2_t = step_dirs["alias_filtering"] / f"transit_stop_{toi_name}.parquet"
+        pq_path_2_t = step_dirs["alias_15__filter_entity_store"] / f"transit_stop_{toi_name}.parquet"
         contract_2_t = ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=True)
         rows_2_t = [{
             "id": "'stop_hub_1'",

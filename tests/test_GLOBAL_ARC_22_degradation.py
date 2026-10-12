@@ -1,7 +1,7 @@
 # tests/test_GLOBAL_ARC_22_degradation.py
-# VERSION ID: 06
+# VERSION ID: 07
 import duckdb
-from core.logic_indexing import SpatialIndexingProcessor
+from core.logic_10_build_entity_store import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder
 
@@ -11,7 +11,7 @@ def test_GLOBAL_ARC_22_degradation_rejection(memory_db: duckdb.DuckDBPyConnectio
     [GLOBAL-ARC-28] Native SQL Mocking strictly adheres to SSOT.
     """
     # [DAG-ARCHITECTURE] Cible le nouvel exécuteur sémantique
-    contract = ParquetContractValidator._get_contract("exec_semantic_mapping")
+    contract = ParquetContractValidator._get_contract("exec_05_ingest_overture_transit")
     rows = [{
         "id": "'1'",
         "geometry": "ST_Multi(ST_GeomFromText('POLYGON((4.34 50.81, 4.37 50.81, 4.37 50.82, 4.34 50.82, 4.34 50.81))'))",

@@ -1,12 +1,12 @@
 # tests/test_GLOBAL_ARC_10_geometry.py
-# VERSION ID: 02
+# VERSION ID: 03
 import pytest
 import duckdb
 from typing import Type, Any, Dict, Generator
 
-from core.logic_indexing import SpatialIndexingProcessor
-from core.logic_filtering import SemanticFilteringProcessor
-from core.logic_routing import ValhallaRoutingProcessor
+from core.logic_10_build_entity_store import SpatialIndexingProcessor
+from core.logic_15_filter_entity_store import SemanticFilteringProcessor
+from core.logic_25_build_isochrones import ValhallaRoutingProcessor
 from core.utils_assertions import enforce_strict_multipart_geometry
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder, get_mock_config

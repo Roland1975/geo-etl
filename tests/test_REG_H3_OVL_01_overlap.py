@@ -1,11 +1,11 @@
 # tests/test_REG_H3_OVL_01_overlap.py
-# VERSION ID: 03
+# VERSION ID: 04
 import pytest
 import duckdb
 import h3
 import shapely.geometry
 import shapely.wkb
-from core.logic_routing import ValhallaRoutingProcessor
+from core.logic_25_build_isochrones import ValhallaRoutingProcessor
 
 def test_REG_H3_OVL_01_polyfill_flattened(memory_db: duckdb.DuckDBPyConnection) -> None:
     """

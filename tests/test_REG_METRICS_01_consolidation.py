@@ -1,8 +1,8 @@
 # tests/test_REG_METRICS_01_consolidation.py
-# VERSION ID: 01
+# VERSION ID: 02
 import duckdb
 import pytest
-from core.logic_metrics import MetricsConsolidationProcessor
+from core.logic_30_consolidate_metrics import MetricsConsolidationProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.utils_mock import ContractMockBuilder
 
@@ -21,7 +21,7 @@ def test_REG_METRICS_01_anti_double_counting(memory_db: duckdb.DuckDBPyConnectio
     and a building (bld_1) sit precisely on the boundary, triggering geometric inclusion in both Feature Store arrays.
     Strictly enforces SSOT Mocks [GLOBAL-ARC-28]. Includes Expanded Multimodal Counting.
     """
-    # 1. Mocking Step 4: Macro Coverage Matrix (1 origin covering 2 H3 cells at Res 9)
+    # 1. Mocking Step 25: Macro Coverage Matrix (1 origin covering 2 H3 cells at Res 9)
     contract_iso = ParquetContractValidator.get_coverage_schema_contract(target_res=9)
     rows_iso = [
         {"origin_h3": "111222333::BIGINT", "costing": "'pedestrian'", "contour": "15", "h3_cell_res9": "888000111::BIGINT"},
@@ -29,7 +29,7 @@ def test_REG_METRICS_01_anti_double_counting(memory_db: duckdb.DuckDBPyConnectio
     ]
     ContractMockBuilder.create_table(memory_db, "mock_matrix", contract_iso, rows_iso)
     
-    # 2. Mocking Step 3: Spatial Feature Store
+    # 2. Mocking Step 20: Spatial Feature Store
     # - Cell 888000111 holds poi_1, poi_2, and bld_1
     # - Cell 888000222 holds poi_2, poi_3, and bld_1
     contract_fs = ParquetContractValidator.get_node_schema_contract()

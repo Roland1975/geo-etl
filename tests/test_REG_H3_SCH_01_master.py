@@ -1,8 +1,8 @@
 # tests/test_REG_H3_SCH_01_master.py
-# VERSION ID: 08
+# VERSION ID: 09
 import duckdb
 from pathlib import Path
-from core.logic_indexing import SpatialIndexingProcessor
+from core.logic_10_build_entity_store import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import ContractMockBuilder
 
@@ -12,7 +12,7 @@ def test_REG_H3_SCH_01_master_schema_conformity(memory_db: duckdb.DuckDBPyConnec
     [GLOBAL-ARC-28] Native SQL Mocking strictly adheres to SSOT.
     """
     # [DAG-ARCHITECTURE] Cible le nouvel exécuteur sémantique
-    contract = ParquetContractValidator._get_contract("exec_semantic_mapping")
+    contract = ParquetContractValidator._get_contract("exec_05_ingest_overture_transit")
     rows = [{
         "id": "'uuid-1'", 
         "geometry": "ST_GeomFromText('POINT(4.35 50.81)')", 
