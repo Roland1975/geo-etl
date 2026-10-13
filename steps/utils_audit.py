@@ -1,5 +1,5 @@
 # steps/utils_audit.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 import duckdb
 import yaml
@@ -187,7 +187,10 @@ def generate_semantic_audit_data(conn: duckdb.DuckDBPyConnection, parquet_files:
     return results
 
 def generate_spatial_audit_s3(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
-    """Generates the spatial metrics for the Node Schema (Feature Store)."""
+    """
+    [GLOBAL-ARC-45] Generates the spatial metrics for the Node Schema (Feature Store).
+    Updated to leverage the new Flat Relational Schema natively.
+    """
     results: Dict[str, Any] = {}
     metrics_sql_tpl = Path("steps/sql/audit_fs_metrics.sql").read_text(encoding="utf-8")
     hotspots_sql_tpl = Path("steps/sql/audit_fs_hotspots.sql").read_text(encoding="utf-8")
@@ -195,8 +198,9 @@ def generate_spatial_audit_s3(conn: duckdb.DuckDBPyConnection, parquet_files: Li
     for filepath in parquet_files:
         str_path = filepath.as_posix()
         try:
-            counts = conn.execute(f"SELECT COUNT(h3_index) FROM read_parquet('{str_path}')").fetchone()
-            total_cells = counts[0] if counts else 0
+            # Under the new flat schema, the total fragments is exactly the row count.
+            counts = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{str_path}')").fetchone()
+            total_fragments = counts[0] if counts else 0
             
             metrics_query = metrics_sql_tpl.format(str_path=str_path)
             metrics = conn.execute(metrics_query).fetchone()
@@ -236,11 +240,11 @@ def generate_spatial_audit_s3(conn: duckdb.DuckDBPyConnection, parquet_files: Li
             hotspots = [[str(r[0]), int(r[1])] for r in hotspots_raw]
 
             results[filepath.name] = {
-                "total_fragments": total_cells, 
+                "total_fragments": total_fragments, 
                 "unique_ids": total_uniques,
                 "breakdown": breakdown,
                 "explosion_factor": global_explosion,
-                "geom_types": ["NODE_SCHEMA_ARRAYS"], 
+                "geom_types": ["NODE_SCHEMA_FLAT"], 
                 "multi_compliant": True, 
                 "debris_count": 0, 
                 "hotspots": hotspots

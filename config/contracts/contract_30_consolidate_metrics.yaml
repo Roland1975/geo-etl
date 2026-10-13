@@ -1,16 +1,16 @@
-# config/contracts/contract_30_consolidate_metrics.yaml
-# VERSION ID: 04
+# config/contracts/contract_30_compute_metrics.yaml
+# VERSION ID: 05
 document:
-  title: "GeoParquet Data Contracts - Analytics Metrics"
-  description: "Contrat des Métriques d'Accessibilité (Résultats Analytiques finaux). Alignement strict sur la géométrie Résolution 10."
+  title: "GeoParquet Data Contracts - Analytics Metrics (Map Phase)"
+  description: "Contrat des Métriques d'Accessibilité partielles (Map-Reduce). En vertu de [GLOBAL-ARC-45], tous les tableaux VARCHAR[] ont été purgés pour garantir un schéma 100% scalaire (Zero Data Skew)."
 
 contracts:
-  - executor: "exec_30_consolidate_metrics"
+  - executor: "exec_30_compute_metrics"
     theme: "ALL_ACTIVE_THEMES"
     metadata:
       target_crs: "None"
       geometry: "None (Tabular)"
-      note: "Jointure stricte entre isochrones, Feature Store (Allégé) et Spatial Lookups via le DAG."
+      note: "Jointure EQUI-JOIN stricte entre la Matrice de Couverture plate et le Feature Store plat."
     columns:
       - name: "origin_h3_res10"
         type: "BIGINT"
@@ -20,13 +20,7 @@ contracts:
         type: "INTEGER"
       - name: "accessible_places_count"
         type: "INTEGER"
-      - name: "accessible_places_ids"
-        type: "VARCHAR[]"
       - name: "accessible_transit_stops_count"
         type: "INTEGER"
-      - name: "accessible_transit_stops_ids"
-        type: "VARCHAR[]"
       - name: "accessible_buildings_count"
         type: "INTEGER"
-      - name: "accessible_buildings_ids"
-        type: "VARCHAR[]"

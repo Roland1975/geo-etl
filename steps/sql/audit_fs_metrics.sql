@@ -1,19 +1,20 @@
 -- steps/sql/audit_fs_metrics.sql
--- VERSION ID: 03
+-- VERSION ID: 04
 SELECT 
-    COALESCE((SELECT SUM(len(places_ids)) FROM read_parquet('{str_path}')), 0) AS t_p,
-    COALESCE((SELECT APPROX_COUNT_DISTINCT(x) FROM (SELECT unnest(places_ids) AS x FROM read_parquet('{str_path}'))), 0) AS u_p,
-    COALESCE((SELECT SUM(len(buildings_part_ids)) FROM read_parquet('{str_path}')), 0) AS t_b,
-    COALESCE((SELECT APPROX_COUNT_DISTINCT(x) FROM (SELECT unnest(buildings_part_ids) AS x FROM read_parquet('{str_path}'))), 0) AS u_b,
-    COALESCE((SELECT SUM(len(transportation_segment_ids)) FROM read_parquet('{str_path}')), 0) AS t_s,
-    COALESCE((SELECT APPROX_COUNT_DISTINCT(x) FROM (SELECT unnest(transportation_segment_ids) AS x FROM read_parquet('{str_path}'))), 0) AS u_s,
-    COALESCE((SELECT SUM(len(transportation_connector_ids)) FROM read_parquet('{str_path}')), 0) AS t_c,
-    COALESCE((SELECT APPROX_COUNT_DISTINCT(x) FROM (SELECT unnest(transportation_connector_ids) AS x FROM read_parquet('{str_path}'))), 0) AS u_c,
-    COALESCE((SELECT SUM(len(infrastructure_ids)) FROM read_parquet('{str_path}')), 0) AS t_i,
-    COALESCE((SELECT APPROX_COUNT_DISTINCT(x) FROM (SELECT unnest(infrastructure_ids) AS x FROM read_parquet('{str_path}'))), 0) AS u_i,
-    COALESCE((SELECT SUM(len(water_ids)) FROM read_parquet('{str_path}')), 0) AS t_w,
-    COALESCE((SELECT APPROX_COUNT_DISTINCT(x) FROM (SELECT unnest(water_ids) AS x FROM read_parquet('{str_path}'))), 0) AS u_w,
-    COALESCE((SELECT SUM(len(transit_stops_ids)) FROM read_parquet('{str_path}')), 0) AS t_ts,
-    COALESCE((SELECT APPROX_COUNT_DISTINCT(x) FROM (SELECT unnest(transit_stops_ids) AS x FROM read_parquet('{str_path}'))), 0) AS u_ts,
-    COALESCE((SELECT SUM(len(transit_routes_ids)) FROM read_parquet('{str_path}')), 0) AS t_tr,
-    COALESCE((SELECT APPROX_COUNT_DISTINCT(x) FROM (SELECT unnest(transit_routes_ids) AS x FROM read_parquet('{str_path}'))), 0) AS u_tr;
+    COUNT(entity_id) FILTER (WHERE theme = 'places') AS t_p,
+    APPROX_COUNT_DISTINCT(entity_id) FILTER (WHERE theme = 'places') AS u_p,
+    COUNT(entity_id) FILTER (WHERE theme = 'buildings' AND type = 'building_part') AS t_b,
+    APPROX_COUNT_DISTINCT(entity_id) FILTER (WHERE theme = 'buildings' AND type = 'building_part') AS u_b,
+    COUNT(entity_id) FILTER (WHERE theme = 'transportation' AND type = 'segment') AS t_s,
+    APPROX_COUNT_DISTINCT(entity_id) FILTER (WHERE theme = 'transportation' AND type = 'segment') AS u_s,
+    COUNT(entity_id) FILTER (WHERE theme = 'transportation' AND type = 'connector') AS t_c,
+    APPROX_COUNT_DISTINCT(entity_id) FILTER (WHERE theme = 'transportation' AND type = 'connector') AS u_c,
+    COUNT(entity_id) FILTER (WHERE theme = 'base' AND type = 'infrastructure') AS t_i,
+    APPROX_COUNT_DISTINCT(entity_id) FILTER (WHERE theme = 'base' AND type = 'infrastructure') AS u_i,
+    COUNT(entity_id) FILTER (WHERE theme = 'base' AND type = 'water') AS t_w,
+    APPROX_COUNT_DISTINCT(entity_id) FILTER (WHERE theme = 'base' AND type = 'water') AS u_w,
+    COUNT(entity_id) FILTER (WHERE theme = 'transit' AND type = 'stop') AS t_ts,
+    APPROX_COUNT_DISTINCT(entity_id) FILTER (WHERE theme = 'transit' AND type = 'stop') AS u_ts,
+    COUNT(entity_id) FILTER (WHERE theme = 'transit' AND type = 'route') AS t_tr,
+    APPROX_COUNT_DISTINCT(entity_id) FILTER (WHERE theme = 'transit' AND type = 'route') AS u_tr
+FROM read_parquet('{str_path}');

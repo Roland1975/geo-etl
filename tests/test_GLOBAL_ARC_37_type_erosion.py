@@ -1,9 +1,9 @@
 # tests/test_GLOBAL_ARC_37_type_erosion.py
-# VERSION ID: 08
+# VERSION ID: 09
 import duckdb
 from core.logic_10_build_entity_store import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
-from tests.conftest import ContractMockBuilder
+from tests.utils_mock import ContractMockBuilder
 
 def test_GLOBAL_ARC_37_anti_type_erosion(memory_db: duckdb.DuckDBPyConnection) -> None:
     """

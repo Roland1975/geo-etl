@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_10_geometry.py
-# VERSION ID: 04
+# VERSION ID: 05
 import pytest
 import duckdb
 from typing import Type, Any, Dict, Generator
@@ -9,7 +9,8 @@ from core.logic_15_filter_entity_store import SemanticFilteringProcessor
 from core.logic_25_build_isochrones import ValhallaRoutingProcessor
 from core.utils_assertions import enforce_strict_multipart_geometry
 from core.parquet_contracts import ParquetContractValidator
-from tests.conftest import ContractMockBuilder, get_mock_config
+from tests.conftest import get_mock_config
+from tests.utils_mock import ContractMockBuilder
 
 @pytest.fixture
 def memory_db() -> Generator[duckdb.DuckDBPyConnection, None, None]:

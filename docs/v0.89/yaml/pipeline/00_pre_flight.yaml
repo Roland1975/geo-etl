@@ -1,9 +1,9 @@
-# docs/v0.88/yaml/pipeline/00_pre_flight.yaml
-# VERSION ID: 08
+# docs/v0.89/yaml/pipeline/00_pre_flight.yaml
+# VERSION ID: 09
 document:
   title: "GEO ETL Pipeline - Pre-Flight"
-  version: "v0.88"
-  description: "Workflow algorithmique, contrats de données et logique de génération UI (SSOT & Data-Driven Documentation)."
+  version: "v0.90"
+  description: "Workflow algorithmique de la pipeline (SSOT). Résout le Vector Capacity Skew via un schéma 100% plat, intègre le Checkpointing Map-Reduce et l'observabilité Cgroups Docker."
 
 steps:
   - id: "pre_flight"
@@ -40,6 +40,5 @@ steps:
       La phase Pre-Flight garantit l'intégrité absolue de l'environnement avant la moindre allocation de ressources géospatiales. 
       L'orchestration des étapes est dictée par la DevEx CLI [TOOL-DEVEX-01] qui mute les fragments INI et résout la logique de fallback dynamiquement.
       Le moteur de configuration charge les fragments dans un dictionnaire StrictConfig (Fail-Fast) [GLOBAL-ARC-25] et injecte les limites 
-      matérielles globales. Les plafonds de RAM élastique (max_memory_per_thread) et les buffers d'écriture (parquet_row_group_size) sont désormais 
-      résolus nativement depuis le profil actif pour prévenir formellement l'I/O Thrashing et les OOM (Out-of-Memory).
+      matérielles globales. L'observabilité Docker Cgroups [GLOBAL-ARC-42] est initialisée silencieusement.
       Le système fige cet état via une capsule temporelle (Time Capsule) pour assurer une reproductibilité à 100% de l'exécution [GLOBAL-ARC-4].

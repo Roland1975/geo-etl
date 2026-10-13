@@ -1,5 +1,5 @@
 # core/logic_25_build_isochrones.py
-# VERSION ID: 33
+# VERSION ID: 39
 import json
 import ast
 import math
@@ -21,6 +21,7 @@ from core.udfs_spatial import (
 )
 from core.udfs_matrix import h3_polyfill_udf, build_valhalla_isochrone_udf
 from core.parquet_contracts import ParquetContractValidator
+from steps.utils_execution import get_docker_stats, get_system_cpu
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +29,6 @@ class ValhallaRoutingProcessor:
     """
     [GLOBAL-ARC-23] Anti-OOM Map-Reduce orchestrator.
     [GLOBAL-ARC-11] Strict Multithread Isolation separating CPU processing from I/O constraints.
-    Consumes precise mathematical origins from Alias 22 and streams WKB geometries from Valhalla.
     """
     def __init__(
         self, 
@@ -38,7 +38,6 @@ class ValhallaRoutingProcessor:
         self.conn = conn
         self.config = config
         
-        # [GLOBAL-ARC-25] Strict Config Enforcement natively inside the class
         try:
             self.api_url = str(self.config["alias_25__build_isochrones.valhalla_api_url"])
             self.smoothing_profiles = self.config["alias_25__build_isochrones.isochrone_smoothing_profiles"]
@@ -67,6 +66,7 @@ class ValhallaRoutingProcessor:
         with self.lock:
             self.processed_calls += batch_size
             current_mem = psutil.Process().memory_info().rss / (1024 * 1024)
+            current_cpu = get_system_cpu()
             
             if current_mem > self.peak_memory_mb:
                 self.peak_memory_mb = current_mem
@@ -75,7 +75,13 @@ class ValhallaRoutingProcessor:
                 interval = max(1, self.total_calls // 10)
                 if self.processed_calls % interval == 0 or self.processed_calls >= self.total_calls:
                     pct = min((self.processed_calls / self.total_calls) * 100, 100)
-                    logger.info(f"   ⏳ [{costing.upper()} - {contour}m] Routing Progress: {self.processed_calls}/{self.total_calls} ({pct:.0f}%) | OS RAM: {current_mem:.1f} MB")
+                    
+                    d_stats = get_docker_stats("valhalla")
+                    val_str = ""
+                    if d_stats["ram_mb"] is not None and d_stats["cpu_percent"] is not None:
+                        val_str = f" | Valhalla: {d_stats['ram_mb']:.1f} MB / {d_stats['cpu_percent']:.1f}% CPU"
+                        
+                    logger.info(f"   ⏳ [{costing.upper()} - {contour}m] Routing Progress: {self.processed_calls}/{self.total_calls} ({pct:.0f}%) | OS: {current_mem:.1f} MB / {current_cpu:.1f}% CPU{val_str}")
 
     def _register_udfs(self, target_conn: duckdb.DuckDBPyConnection) -> None:
         register_core_spatial_udfs(target_conn)
@@ -138,10 +144,6 @@ class ValhallaRoutingProcessor:
         )
 
     def _process_chunk(self, batch_cells: List[int], chunk_id: int, origins_expr: str, temp_dir: Path, costing: str, contour: int, opts_str: str, hull_expr: str, island_threshold: float, sql_template: str) -> None:
-        """
-        [GLOBAL-ARC-40] Lexical Scoping & Native Garbage Collection.
-        [GLOBAL-ARC-11] Multithread Isolation.
-        """
         from core.engine import get_duckdb_connection
         conn_thread = get_duckdb_connection(self.config, context_id=f"valhalla_worker_{chunk_id}")
         
@@ -175,7 +177,14 @@ class ValhallaRoutingProcessor:
             conn_thread.execute(sql)
             
             current_mem = psutil.Process().memory_info().rss / (1024 * 1024)
-            logger.info(f"       -> [Worker {chunk_id}] Flushed {len(batch_cells)} macro-cells to disk... | OS RAM: {current_mem:.1f} MB")
+            current_cpu = get_system_cpu()
+            
+            d_stats = get_docker_stats("valhalla")
+            val_str = ""
+            if d_stats["ram_mb"] is not None and d_stats["cpu_percent"] is not None:
+                val_str = f" | Valhalla: {d_stats['ram_mb']:.1f} MB / {d_stats['cpu_percent']:.1f}% CPU"
+                
+            logger.info(f"       -> [Worker {chunk_id}] Flushed {len(batch_cells)} macro-cells to disk... | OS: {current_mem:.1f} MB / {current_cpu:.1f}% CPU{val_str}")
             
         except Exception as e:
             logger.error(f"[GLOBAL-ARC-27] Critical Error in Valhalla Worker {chunk_id}: {e}")
@@ -230,7 +239,6 @@ class ValhallaRoutingProcessor:
              self.conn.execute(f"CREATE VIEW {output_table_name} AS SELECT {', '.join(empty_cols)} WHERE 1=0")
              return
 
-        # Scaffolding the workspace
         root_temp_dir = Path(tempfile.gettempdir()) / f"valhalla_chunks_{uuid.uuid4().hex[:8]}"
         root_temp_dir.mkdir(parents=True, exist_ok=True)
         self._temp_dirs.append(root_temp_dir)
@@ -242,7 +250,7 @@ class ValhallaRoutingProcessor:
         self.conn.execute(f"COPY (SELECT * FROM {origins_table}) TO '{origins_parquet.as_posix()}' (FORMAT PARQUET)")
         origins_expr = f"read_parquet('{origins_parquet.as_posix()}')"
         
-        hull_expr = get_hull_sql_expression(self.config, costing, contour, geom_cells_col="geom_cells_3812")
+        hull_expr = get_hull_sql_expression(self.config, costing, contour, geom_cells_col="ST_Transform(ST_GeomFromWKB(h3_cells_to_multipolygon_wkb_udf(h3_arr)), 'OGC:CRS84', 'EPSG:3812')")
         
         island_key = "alias_25__build_isochrones.island_area_ratio_thresholds"
         try:
@@ -260,7 +268,6 @@ class ValhallaRoutingProcessor:
         macro_cells_query = f"SELECT DISTINCT h3_to_parent_udf(origin_h3_res10, 8) FROM {origins_table}"
         macro_cells = [r[0] for r in self.conn.execute(macro_cells_query).fetchall() if r[0] is not None]
         
-        # [GLOBAL-ARC-25] Strict constraint parsing logic 
         try:
             max_batch_limit = int(self.config["global.spatial_batch_size_io"])
             max_workers = int(self.config["global.io_max_workers"])
@@ -268,11 +275,19 @@ class ValhallaRoutingProcessor:
             logger.error(f"[GLOBAL-ARC-25] Missing explicit hardware constraint for execution: {e}")
             raise e
             
-        # [GLOBAL-ARC-41] Dynamic Map-Reduce Batch Sizing
         dynamic_batch_size = max(1, min(math.ceil(len(macro_cells) / max_workers), max_batch_limit))
         batches = [macro_cells[i:i + dynamic_batch_size] for i in range(0, len(macro_cells), dynamic_batch_size)]
         
-        logger.info(f"       -> Spatial Partitioning: Splitting routing across {len(macro_cells)} macro-cells into {len(batches)} batches of {dynamic_batch_size} (Max Threads: {max_workers})...")
+        # Injection de la télémétrie avant le découpage
+        current_mem = psutil.Process().memory_info().rss / (1024 * 1024)
+        current_cpu = get_system_cpu()
+        
+        d_stats = get_docker_stats("valhalla")
+        val_str = ""
+        if d_stats.get("ram_mb") is not None and d_stats.get("cpu_percent") is not None:
+            val_str = f" | Valhalla: {d_stats['ram_mb']:.1f} MB / {d_stats['cpu_percent']:.1f}% CPU"
+            
+        logger.info(f"       -> Spatial Partitioning: Splitting routing across {len(macro_cells)} macro-cells into {len(batches)} batches of {dynamic_batch_size} (Max Threads: {max_workers})... | OS: {current_mem:.1f} MB / {current_cpu:.1f}% CPU{val_str}")
         
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
             futures_map = {}
@@ -305,7 +320,7 @@ class ValhallaRoutingProcessor:
             SELECT {', '.join(cast_cols)} FROM read_parquet('{chunks_dir.as_posix()}/chunk_*.parquet')
         """)
         self.conn.execute(f"DROP TABLE IF EXISTS {origins_table}")
-        
+
 def get_hull_sql_expression(
     config: Dict[str, Any], 
     mode: str, 

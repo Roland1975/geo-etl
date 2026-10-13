@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 10
+# VERSION ID: 11
 import duckdb
 import pytest
 from core.logic_10_build_entity_store import SpatialIndexingProcessor
@@ -8,7 +8,8 @@ from core.logic_20_build_feature_store import FeatureStoreProcessor
 from core.logic_25_build_isochrones import ValhallaRoutingProcessor
 from core.logic_35_topology_face_to_face import TopologyProcessor
 from core.parquet_contracts import ParquetContractValidator
-from tests.conftest import ContractMockBuilder, get_mock_config
+from tests.conftest import get_mock_config
+from tests.utils_mock import ContractMockBuilder
 
 def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnection) -> None:
     """

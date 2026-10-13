@@ -1,5 +1,5 @@
-# docs/v0.88/yaml/specs/01_global_arc.yaml
-# VERSION ID: 21
+# docs/v0.89/yaml/specs/01_global_arc.yaml
+# VERSION ID: 22
 document:
   title: "Architectural & Configuration Constraints (GLOBAL-ARC / GLOBAL-CFG)"
   description: "Règles fondamentales d'architecture, de configuration centralisée, de gestion mémoire et de résilience du pipeline."
@@ -271,6 +271,16 @@ specifications:
     description: "L'assemblage final des chunks Map-Reduce ne doit jamais utiliser `CREATE TABLE`. Elle doit instancier une `CREATE VIEW` virtuelle afin que l'export final s'effectue en streaming pur (disque-à-disque)."
     implementation: "CREATE VIEW out_table AS SELECT * FROM read_parquet('chunks/*.parquet')"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
+
+  - id: "GLOBAL-ARC-45"
+    perimeters:
+      - "GLOBAL"
+      - "ALIAS_FEATURE_STORE"
+      - "ALIAS_ROUTING"
+    title: "Strict Flat Relational Schema (Anti-Vector Capacity Skew)"
+    description: "L'usage de tableaux (LIST/ARRAY) est formellement proscrit pour toute relation 1-N à forte cardinalité (ex: H3 vers Entités, ou Isochrone vers Cellules). Ces relations doivent être modélisées via des tables verticales (Flat EAV Schema) pour garantir une taille de ligne scalaire 100% prévisible, prévenant l'explosion des vecteurs (Vector Capacity Skew) qui provoque des OOM et des violations de limites de compression Parquet."
+    implementation: "Feature Store Vertical, UNNEST immédiat"
+    test_binding: "N/A"
 
   - id: "GLOBAL-CFG-1"
     perimeters:

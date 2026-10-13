@@ -1,12 +1,13 @@
 # tests/test_TOOL_AUDIT_00_continuous.py
-# VERSION ID: 03
+# VERSION ID: 04
 import duckdb
 import pytest
 from pathlib import Path
 
 from steps.utils_audit import generate_txt_audit_step, export_step_audit_yaml
 from core.parquet_contracts import ParquetContractValidator
-from tests.conftest import ContractMockBuilder, get_mock_config
+from tests.conftest import get_mock_config
+from tests.utils_mock import ContractMockBuilder
 
 def test_TOOL_AUDIT_00_txt_dynamic_geometry_exclusion(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
     """

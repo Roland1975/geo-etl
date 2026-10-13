@@ -1,0 +1,39 @@
+# docs/v0.89/yaml/pipeline/32_alias_assemble_metrics.yaml
+# VERSION ID: 01
+document:
+  title: "GEO ETL Pipeline - Alias Assemble Metrics"
+  version: "v0.90"
+  description: "Phase REDUCE finale de l'ETL (The Clean Slate) garantissant l'assemblage de la matrice d'accessibilité sans saturation RAM."
+
+steps:
+  - id: "alias_32__assemble_metrics"
+    title: "Alias 32: Analytics Reduce Phase (Assembly)"
+    qa_role: "accessibility_metrics"
+    ini_keys:
+      - key: "alias_32__assemble_metrics.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'alias."
+      - key: "alias_32__assemble_metrics.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendance exclusive envers le Map Phase (Alias 30)."
+    data_flow:
+      read: "Map Phase parquet chunks resolved dynamically via the DAG inputs_dict."
+      write: "Final analytical metrics_mode_Xm_toi.parquet files (1-1 per routed origin) in data/runs/ISO_XXXXXX/alias_32__assemble_metrics/."
+    tasks:
+      - id: "1"
+        name: "Zero-RAM Streaming View Generation [GLOBAL-ARC-44]"
+        details:
+          - "Instantiate a purely virtual CREATE VIEW mapping all written chunks from the Map Phase."
+      - id: "2"
+        name: "Final Scalar Reduction"
+        details:
+          - "Execute the terminal GROUP BY origin_h3_res10 applying SUM() to the partial counts."
+      - id: "3"
+        name: "Data Contract Validation"
+        details:
+          - "Strictly validate the final Metrics Schema [GLOBAL-ARC-36] against the SSOT before export."
+    business_logic: >
+      L'Alias 32 incarne le pattern Reduce ("The Clean Slate"). Il démarre dans un environnement mémoire vierge, 
+      protégé de toute fragmentation engendrée par les jointures précédentes. 
+      Il lit les chunks persistés par l'Alias 30 via une vue virtuelle streaming [GLOBAL-ARC-44] et effectue un 
+      GROUP BY final ultra-léger (SUM) sur les entiers scalaires [GLOBAL-ARC-45]. Le livrable est validé Zero Trust.

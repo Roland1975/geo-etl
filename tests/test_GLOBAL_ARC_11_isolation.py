@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_11_isolation.py
-# VERSION ID: 10
+# VERSION ID: 11
 import pytest
 import concurrent.futures
 import pyarrow as pa
@@ -11,7 +11,8 @@ from core.logic_10_build_entity_store import SpatialIndexingProcessor
 from core.logic_15_filter_entity_store import SemanticFilteringProcessor
 from core.logic_25_build_isochrones import ValhallaRoutingProcessor
 from core.parquet_contracts import ParquetContractValidator
-from tests.conftest import get_mock_config, ContractMockBuilder
+from tests.conftest import get_mock_config
+from tests.utils_mock import ContractMockBuilder
 
 def worker_step1(config: Any, task_id: str) -> int:
     conn = get_duckdb_connection(config, f"ctx_1_{task_id}")

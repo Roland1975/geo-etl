@@ -1,5 +1,5 @@
 # core/logic_40_qa_hub.py
-# VERSION ID: 20
+# VERSION ID: 21
 
 import duckdb
 import logging
@@ -11,9 +11,6 @@ from typing import Dict, Any, Optional
 logger = logging.getLogger(__name__)
 
 def _h3_to_polygon_wkt(h3_int: Optional[int]) -> Optional[str]:
-    """
-    UDF for DuckDB: Converts an H3 BIGINT index back into a WGS84 Polygon WKT.
-    """
     if h3_int is None: return None
     try:
         h_str = hex(h3_int)[2:]
@@ -28,7 +25,9 @@ def _h3_to_polygon_wkt(h3_int: Optional[int]) -> Optional[str]:
 class QAHubExtractor:
     """
     [UI-PORTAL-02] QA Hub & Spoke MVC Extractor.
-    Strict separation of concerns: computes math, joins, and GeoJSON structures natively in DuckDB.
+    [GLOBAL-ARC-45] Strict Flat Relational Schema compliance.
+    Executes dynamic spatial EQUI-JOIN directly at extraction time to hydrate UI popups
+    without relying on massive VARCHAR[] arrays.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
@@ -43,21 +42,23 @@ class QAHubExtractor:
         metrics_dir = role_dirs.get('accessibility_metrics')
         matrix_dir = role_dirs.get('coverage_matrix')
         filtered_dir = role_dirs.get('semantic_filtering')
+        fs_dir = role_dirs.get('spatial_feature_store')
         topo_dir = role_dirs.get('topology')
 
-        if not metrics_dir or not matrix_dir:
-            logger.warning(f"[UI-PORTAL-02] Missing metrics or matrix directories in DAG dependency. QA Hub bypassed.")
+        if not metrics_dir or not matrix_dir or not fs_dir:
+            logger.warning(f"[UI-PORTAL-02] Missing core directories in DAG dependency. QA Hub bypassed.")
             return {"error": "Missing QA role directories", "origins": []}
 
         metrics_file = metrics_dir / f"metrics_{costing}_{contour}m_{toi_name}.parquet"
         matrix_file = matrix_dir / f"isochrones_{costing}_{contour}m_{toi_name}.parquet"
+        fs_file = fs_dir / f"feature_store_res10_{toi_name}.parquet"
         
         filtered_places = filtered_dir / f"places_place_{toi_name}.parquet" if filtered_dir else None
         filtered_transit = filtered_dir / f"transit_stop_{toi_name}.parquet" if filtered_dir else None
         filtered_buildings = filtered_dir / f"buildings_building_{toi_name}.parquet" if filtered_dir else None
 
-        if not metrics_file.exists() or not matrix_file.exists():
-            logger.warning(f"[UI-PORTAL-02] Missing metrics or isochrones for {costing}_{contour}m. QA Hub bypassed.")
+        if not metrics_file.exists() or not matrix_file.exists() or not fs_file.exists():
+            logger.warning(f"[UI-PORTAL-02] Missing metrics, fs or isochrones. QA Hub bypassed.")
             return {"error": "Missing Parquet files", "origins": []}
 
         origins_query = f"""
@@ -66,10 +67,7 @@ class QAHubExtractor:
                 printf('%x', origin_h3_res10) AS origin_h3_str,
                 accessible_places_count,
                 accessible_transit_stops_count,
-                accessible_buildings_count,
-                accessible_places_ids,
-                accessible_transit_stops_ids,
-                accessible_buildings_ids
+                accessible_buildings_count
             FROM read_parquet('{metrics_file.as_posix()}')
             WHERE costing = '{costing}' AND contour = {contour}
             LIMIT {limit}
@@ -80,13 +78,6 @@ class QAHubExtractor:
             logger.error(f"[GLOBAL-ARC-27] Failed to query metrics for QA Hub: {e}")
             raise e
 
-        try:
-            desc = self.conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{matrix_file.as_posix()}')").fetchall()
-            cols = [r[0] for r in desc]
-            h3_cell_expr = "h3_cell_res10" if "h3_cell_res10" in cols else "NULL::BIGINT"
-        except duckdb.Error:
-            h3_cell_expr = "NULL::BIGINT"
-
         origins_data = []
         for row in origins_rows:
             origin_h3 = row[0]
@@ -94,16 +85,13 @@ class QAHubExtractor:
             p_cnt = row[2]
             t_cnt = row[3]
             b_cnt = row[4]
-            p_ids = row[5] or []
-            t_ids = row[6] or []
-            b_ids = row[7] or []
 
             geom_query = f"""
                 WITH origin_data AS (
                     SELECT 
                         FIRST(geom_valhalla) AS g_val,
                         FIRST(geom_h3_hull) AS g_hull,
-                        list({h3_cell_expr}) FILTER (WHERE {h3_cell_expr} IS NOT NULL) AS cells_list
+                        list(h3_cell_res10) FILTER (WHERE h3_cell_res10 IS NOT NULL) AS cells_list
                     FROM read_parquet('{matrix_file.as_posix()}')
                     WHERE origin_h3_res10 = {origin_h3}
                 )
@@ -146,132 +134,101 @@ class QAHubExtractor:
                         "geometry": geojson_cells
                     })
 
-            feature_collection = {
-                "type": "FeatureCollection",
-                "features": features
-            }
+            feature_collection = {"type": "FeatureCollection", "features": features}
+
+            # [GLOBAL-ARC-45] Dynamic UI Extraction Strategy
+            def fetch_entities(target_table_path: Optional[Path], theme: str) -> list:
+                if p_cnt == 0 and theme == "places": return []
+                if t_cnt == 0 and theme == "transit": return []
+                if b_cnt == 0 and theme == "buildings": return []
+                if not target_table_path or not target_table_path.exists(): return []
+                
+                query = f"""
+                    SELECT
+                        id,
+                        CAST(to_json(misc) AS VARCHAR) AS misc_json,
+                        ST_X(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))) AS lon,
+                        ST_Y(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))) AS lat
+                    FROM read_parquet('{target_table_path.as_posix()}')
+                    WHERE id IN (
+                        SELECT DISTINCT fs.entity_id 
+                        FROM read_parquet('{matrix_file.as_posix()}') m
+                        JOIN read_parquet('{fs_file.as_posix()}') fs ON m.h3_cell_res10 = fs.h3_index
+                        WHERE m.origin_h3_res10 = {origin_h3} AND fs.theme = '{theme}'
+                    )
+                """
+                try:
+                    return self.conn.execute(query).fetchall()
+                except duckdb.Error as e:
+                    logger.warning(f"[UI-PORTAL-02] Failed to query semantics natively for {theme}: {e}")
+                    return []
 
             pois = []
-            if p_ids and filtered_places and filtered_places.exists():
-                ids_str = ", ".join([f"'{uid}'" for uid in p_ids])
-                if ids_str:
-                    poi_query = f"""
-                        SELECT
-                            id,
-                            CAST(to_json(misc) AS VARCHAR) AS misc_json,
-                            ST_X(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))) AS lon,
-                            ST_Y(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))) AS lat
-                        FROM read_parquet('{filtered_places.as_posix()}')
-                        WHERE id IN ({ids_str})
-                    """
-                    try:
-                        poi_rows = self.conn.execute(poi_query).fetchall()
-                        for pr in poi_rows:
-                            misc_json_str = pr[1]
-                            misc_dict = json.loads(misc_json_str) if misc_json_str else {}
-                            
-                            categories = misc_dict.get("categories") or {}
-                            cat = categories.get("primary") or "Unknown" if isinstance(categories, dict) else misc_dict.get("primary") or "Unknown"
-                            names = misc_dict.get("names") or {}
-                            name = names.get("primary") or "Unnamed" if isinstance(names, dict) else misc_dict.get("name") or "Unnamed"
-
-                            pois.append({
-                                "id": pr[0],
-                                "category": cat,
-                                "name": name,
-                                "lon": pr[2],
-                                "lat": pr[3]
-                            })
-                    except duckdb.Error as e:
-                        logger.warning(f"[UI-PORTAL-02] Failed to query POIs semantics natively: {e}")
+            poi_rows = fetch_entities(filtered_places, "places")
+            for pr in poi_rows:
+                misc_json_str = pr[1]
+                misc_dict = json.loads(misc_json_str) if misc_json_str else {}
+                categories = misc_dict.get("categories") or {}
+                cat = categories.get("primary") or "Unknown" if isinstance(categories, dict) else misc_dict.get("primary") or "Unknown"
+                names = misc_dict.get("names") or {}
+                name = names.get("primary") or "Unnamed" if isinstance(names, dict) else misc_dict.get("name") or "Unnamed"
+                pois.append({"id": pr[0], "category": cat, "name": name, "lon": pr[2], "lat": pr[3]})
 
             stops = []
-            if t_ids and filtered_transit and filtered_transit.exists():
-                ids_str = ", ".join([f"'{uid}'" for uid in t_ids])
-                if ids_str:
-                    stop_query = f"""
-                        SELECT
-                            id,
-                            CAST(to_json(misc) AS VARCHAR) AS misc_json,
-                            ST_X(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))) AS lon,
-                            ST_Y(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))) AS lat
-                        FROM read_parquet('{filtered_transit.as_posix()}')
-                        WHERE id IN ({ids_str})
-                    """
-                    try:
-                        stop_rows = self.conn.execute(stop_query).fetchall()
-                        for sr in stop_rows:
-                            misc_json_str = sr[1]
-                            misc_dict = json.loads(misc_json_str) if misc_json_str else {}
-                            
-                            stop_cat = misc_dict.get("operator") or "Unknown"
-                            stop_name = misc_dict.get("name") or "Unnamed"
-                            
-                            stops.append({
-                                "id": sr[0],
-                                "category": stop_cat,
-                                "name": stop_name,
-                                "lon": sr[2],
-                                "lat": sr[3]
-                            })
-                    except duckdb.Error as e:
-                        logger.warning(f"[UI-PORTAL-02] Failed to query Transit Stops semantics natively: {e}")
+            stop_rows = fetch_entities(filtered_transit, "transit")
+            for sr in stop_rows:
+                misc_json_str = sr[1]
+                misc_dict = json.loads(misc_json_str) if misc_json_str else {}
+                stop_cat = misc_dict.get("operator") or "Unknown"
+                stop_name = misc_dict.get("name") or "Unnamed"
+                stops.append({"id": sr[0], "category": stop_cat, "name": stop_name, "lon": sr[2], "lat": sr[3]})
 
             buildings = []
-            if b_ids and filtered_buildings and filtered_buildings.exists():
-                ids_str = ", ".join([f"'{uid}'" for uid in b_ids])
-                if ids_str:
-                    f2f_join = ""
-                    select_f2f = "0 AS found, '[]'::VARCHAR AS facing_segments_json"
-                    
-                    if topo_dir:
-                        topo_store = topo_dir / f"face_to_face_store_{toi_name}.parquet"
-                        if topo_store.exists():
-                            f2f_join = f"LEFT JOIN read_parquet('{topo_store.as_posix()}') f2f ON b.id = f2f.building_id"
-                            select_f2f = "CASE WHEN len(f2f.facing_segments) > 0 THEN 1 ELSE 0 END AS found, CAST(to_json(f2f.facing_segments) AS VARCHAR) AS facing_segments_json"
-                        
-                    bld_query = f"""
-                        SELECT
-                            b.id,
-                            CAST(to_json(b.misc) AS VARCHAR) AS misc_json,
-                            ST_X(ST_Centroid(ST_Transform(b.geometry, 'EPSG:3812', 'OGC:CRS84'))) AS lon,
-                            ST_Y(ST_Centroid(ST_Transform(b.geometry, 'EPSG:3812', 'OGC:CRS84'))) AS lat,
-                            {select_f2f}
-                        FROM read_parquet('{filtered_buildings.as_posix()}') b
-                        {f2f_join}
-                        WHERE b.id IN ({ids_str})
-                    """
-                    try:
-                        bld_rows = self.conn.execute(bld_query).fetchall()
-                        for br in bld_rows:
-                            misc_json_str = br[1]
-                            misc_dict = json.loads(misc_json_str) if misc_json_str else {}
-                            b_class = misc_dict.get("class") or "building"
-                            
-                            found = br[4]
-                            facing_segments_json_str = br[5]
-                            facing_segments = json.loads(facing_segments_json_str) if facing_segments_json_str else []
-                            
-                            buildings.append({
-                                "id": br[0],
-                                "category": b_class,
-                                "name": f"Bâtiment {str(br[0])[:8]}",
-                                "lon": br[2],
-                                "lat": br[3],
-                                "found": found,
-                                "facing_segments": facing_segments
-                            })
-                    except duckdb.Error as e:
-                        logger.warning(f"[UI-PORTAL-02] Failed to query Buildings semantics natively: {e}")
+            if b_cnt > 0 and filtered_buildings and filtered_buildings.exists():
+                f2f_join = ""
+                select_f2f = "0 AS found, '[]'::VARCHAR AS facing_segments_json"
+                if topo_dir:
+                    topo_store = topo_dir / f"face_to_face_store_{toi_name}.parquet"
+                    if topo_store.exists():
+                        f2f_join = f"LEFT JOIN read_parquet('{topo_store.as_posix()}') f2f ON b.id = f2f.building_id"
+                        select_f2f = "CASE WHEN len(f2f.facing_segments) > 0 THEN 1 ELSE 0 END AS found, CAST(to_json(f2f.facing_segments) AS VARCHAR) AS facing_segments_json"
+                
+                bld_query = f"""
+                    SELECT
+                        b.id,
+                        CAST(to_json(b.misc) AS VARCHAR) AS misc_json,
+                        ST_X(ST_Centroid(ST_Transform(b.geometry, 'EPSG:3812', 'OGC:CRS84'))) AS lon,
+                        ST_Y(ST_Centroid(ST_Transform(b.geometry, 'EPSG:3812', 'OGC:CRS84'))) AS lat,
+                        {select_f2f}
+                    FROM read_parquet('{filtered_buildings.as_posix()}') b
+                    {f2f_join}
+                    WHERE b.id IN (
+                        SELECT DISTINCT fs.entity_id 
+                        FROM read_parquet('{matrix_file.as_posix()}') m
+                        JOIN read_parquet('{fs_file.as_posix()}') fs ON m.h3_cell_res10 = fs.h3_index
+                        WHERE m.origin_h3_res10 = {origin_h3} AND fs.theme = 'buildings'
+                    )
+                """
+                try:
+                    bld_rows = self.conn.execute(bld_query).fetchall()
+                    for br in bld_rows:
+                        misc_json_str = br[1]
+                        misc_dict = json.loads(misc_json_str) if misc_json_str else {}
+                        b_class = misc_dict.get("class") or "building"
+                        found = br[4]
+                        facing_segments_json_str = br[5]
+                        facing_segments = json.loads(facing_segments_json_str) if facing_segments_json_str else []
+                        buildings.append({
+                            "id": br[0], "category": b_class, "name": f"Bâtiment {str(br[0])[:8]}",
+                            "lon": br[2], "lat": br[3], "found": found, "facing_segments": facing_segments
+                        })
+                except duckdb.Error as e:
+                    logger.warning(f"[UI-PORTAL-02] Failed to query Buildings semantics natively: {e}")
 
             origins_data.append({
                 "origin_h3": origin_h3,
                 "origin_h3_str": origin_h3_str,
-                "metrics": {
-                    "places_count": p_cnt,
-                    "transit_count": t_cnt,
-                    "buildings_count": b_cnt
-                },
+                "metrics": {"places_count": p_cnt, "transit_count": t_cnt, "buildings_count": b_cnt},
                 "geojson": feature_collection,
                 "pois": sorted(pois, key=lambda x: str(x.get("category", ""))),
                 "stops": sorted(stops, key=lambda x: str(x.get("category", ""))),

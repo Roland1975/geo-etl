@@ -1,11 +1,11 @@
 # tests/test_REG_PLC_QUAL_01_confidence.py
-# VERSION ID: 04
+# VERSION ID: 05
 import duckdb
 import pytest
 from core.logic_15_filter_entity_store import SemanticFilteringProcessor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils_assertions import verify_survival, verify_elimination
-from tests.conftest import ContractMockBuilder
+from tests.utils_mock import ContractMockBuilder
 
 def test_REG_PLC_QUAL_01_confidence(memory_db: duckdb.DuckDBPyConnection) -> None:
     """

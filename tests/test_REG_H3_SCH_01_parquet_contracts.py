@@ -1,9 +1,9 @@
 # tests/test_REG_H3_SCH_01_parquet_contracts.py
-# VERSION ID: 07
+# VERSION ID: 08
 import duckdb
 from pathlib import Path
 from core.parquet_contracts import ParquetContractValidator
-from tests.conftest import ContractMockBuilder
+from tests.utils_mock import ContractMockBuilder
 
 def test_REG_H3_SCH_01_master_schema_compliance(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
     """

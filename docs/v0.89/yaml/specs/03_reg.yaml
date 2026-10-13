@@ -1,5 +1,5 @@
-# docs/v0.88/yaml/specs/03_reg.yaml
-# VERSION ID: 23
+# docs/v0.89/yaml/specs/03_reg.yaml
+# VERSION ID: 24
 document:
   title: "Business & Geoprocessing Rules (REG-X)"
   description: >
@@ -76,10 +76,11 @@ specifications:
   - id: "REG-H3-SCH-02"
     perimeters:
       - "ALIAS_FEATURE_STORE"
-    title: "GeoParquet Node Schema (Feature Store)"
+    title: "GeoParquet Node Schema (Feature Store Vertical)"
     description: >
-      Contrat dictant le Feature Store. La clé primaire bascule sur l'index H3 BIGINT natif et les entités 
-      sont horizontalisées dans des vecteurs VARCHAR[]. Les réseaux routiers sont intégrés pour servir de destinations.
+      Contrat dictant le Feature Store. En conformité avec [GLOBAL-ARC-45], l'architecture matricielle 
+      bascule sur un schéma relationnel plat (Vertical Schema). Chaque entité (POI, bâtiment, route) possède 
+      sa propre ligne couplée à sa cellule H3 (`h3_index`, `entity_id`, `theme`, `type`), supprimant les VARCHAR[].
     implementation: "get_node_schema_contract()"
     test_binding: "test_REG_H3_SCH_02_03_contracts.py"
 
@@ -206,13 +207,27 @@ specifications:
     implementation: "core/sql/step4_macro.sql & step4_micro.sql"
     test_binding: "test_REG_VAL_07_islands.py"
 
+  - id: "REG-VAL-08"
+    perimeters:
+      - "ALIAS_ROUTING"
+    title: "Deterministic Multi-Modal Multiplier"
+    description: >
+      La génération des origines (Alias 22) est strictement décorrélée des profils et fige un seul centroïde 
+      mathématique (Res 15) via un SELECT DISTINCT par cellule Res 10 active. La volumétrie de la Matrice 
+      de Couverture (Alias 25) est le produit exact de [Origines Uniques * Profils Actifs], éclatée spatialement 
+      immédiatement via UNNEST. L'explosion combinatoire qui en résulte (Data Skew) interdit formellement 
+      toute jointure de tableaux (ARRAY/LIST) en aval.
+    implementation: "core/logic_22_build_isochrone_origins.py & core/sql/step4_routing.sql"
+    test_binding: "N/A"
+
   - id: "REG-METRICS-01"
     perimeters:
       - "ALIAS_METRICS"
     title: "Accessibility Metrics Engine"
     description: >
-      Exécute un EQUI-JOIN strict entre la matrice de couverture et le Feature Store. Empêche le 
-      double-comptage via l'opération list(DISTINCT unnest(...)) sur toutes les entités multimodales accessibles.
+      Exécute un INNER JOIN strict entre la matrice de couverture et le Feature Store vertical. 
+      Calcule les agrégations finales via COUNT(DISTINCT entity_id) sans nécessiter d'éclatement 
+      supplémentaire, produisant une table de métriques 100% scalaire.
     implementation: "INNER JOIN ON h3_cell_resX"
     test_binding: "test_REG_METRICS_01_consolidation.py"
 

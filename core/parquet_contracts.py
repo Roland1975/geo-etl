@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 15
+# VERSION ID: 16
 import duckdb
 import logging
 import yaml
@@ -116,12 +116,12 @@ class ParquetContractValidator:
 
     @classmethod
     def get_coverage_schema_contract(cls, target_res: int) -> Dict[str, str]:
-        # Architecture 100% Res 10. Pas de manipulation complexe requise.
         return cls._get_contract("exec_25_build_isochrones")
 
     @classmethod
     def get_metrics_schema_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_30_consolidate_metrics")
+        # [DAG-ARCHITECTURE] Mise à jour dynamique vers le nouvel Alias Reduce
+        return cls._get_contract("exec_32_assemble_metrics")
 
     @classmethod
     def validate_file(cls, conn: duckdb.DuckDBPyConnection, file_path: Path, expected_contract: Dict[str, str], require_misc: bool = True, rule_tag: str = "[GLOBAL-ARC-36]") -> bool:

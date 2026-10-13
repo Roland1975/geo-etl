@@ -1,10 +1,10 @@
 # tests/test_GLOBAL_ARC_38_empty_parquet.py
-# VERSION ID: 01
+# VERSION ID: 02
 import duckdb
 import pytest
 from pathlib import Path
 from core.parquet_contracts import ParquetContractValidator
-from tests.conftest import ContractMockBuilder
+from tests.utils_mock import ContractMockBuilder
 
 def test_GLOBAL_ARC_38_empty_parquet_metadata_resilience(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
     """

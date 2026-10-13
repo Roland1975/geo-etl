@@ -1,11 +1,126 @@
 # steps/utils_execution.py
-# VERSION ID: 08
+# VERSION ID: 12
 import logging
-from typing import Callable, List, Tuple, Dict, Any
+import time
+import psutil
+import socket
+import json
+import threading
+from typing import Callable, List, Tuple, Dict, Any, Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+# Initialisation du compteur CPU de psutil pour le baseline
+psutil.cpu_percent(interval=None)
+
+_STATS_LOCK = threading.Lock()
+_DOCKER_CACHE: Dict[str, Tuple[float, Dict[str, Optional[float]]]] = {}
+_OS_CPU_CACHE = {"time": 0.0, "value": 0.0}
+
+def get_system_cpu() -> float:
+    """
+    [GLOBAL-ARC-42] Thread-Safe OS CPU Monitor.
+    Prevents 0.0% anomalies by caching the CPU reading over a 1-second interval
+    to satisfy psutil's delta requirements in hyper-threaded contexts.
+    """
+    global _OS_CPU_CACHE
+    with _STATS_LOCK:
+        now = time.time()
+        if now - _OS_CPU_CACHE["time"] > 1.0:
+            _OS_CPU_CACHE["value"] = psutil.cpu_percent(interval=None)
+            _OS_CPU_CACHE["time"] = now
+        return _OS_CPU_CACHE["value"]
+
+def get_docker_stats(container_name: str = "valhalla") -> Dict[str, Optional[float]]:
+    """
+    [GLOBAL-ARC-42] Cgroups Observability via Docker Socket with Thread-Safe Caching.
+    Prevents socket saturation (DDoS-like connection refusals) when 128 workers 
+    request telemetry simultaneously.
+    """
+    global _DOCKER_CACHE
+    with _STATS_LOCK:
+        now = time.time()
+        if container_name in _DOCKER_CACHE:
+            cached_time, cached_data = _DOCKER_CACHE[container_name]
+            if now - cached_time < 2.0:
+                return cached_data
+        
+        try:
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            sock.settimeout(2.0)
+            sock.connect("/var/run/docker.sock")
+            request = f"GET /containers/{container_name}/stats?stream=false HTTP/1.0\r\n\r\n"
+            sock.sendall(request.encode('utf-8'))
+            
+            response = b""
+            while True:
+                data = sock.recv(4096)
+                if not data:
+                    break
+                response += data
+            sock.close()
+            
+            parts = response.split(b"\r\n\r\n", 1)
+            if len(parts) < 2:
+                raise ValueError("Invalid Docker API response")
+                
+            stats = json.loads(parts[1].decode('utf-8'))
+            
+            usage = stats.get("memory_stats", {}).get("usage", 0)
+            ram_mb = usage / (1024 * 1024)
+            
+            cpu_stats = stats.get("cpu_stats", {})
+            precpu_stats = stats.get("precpu_stats", {})
+            
+            cpu_delta = cpu_stats.get("cpu_usage", {}).get("total_usage", 0) - precpu_stats.get("cpu_usage", {}).get("total_usage", 0)
+            system_delta = cpu_stats.get("system_cpu_usage", 0) - precpu_stats.get("system_cpu_usage", 0)
+            
+            cpu_percent = 0.0
+            if system_delta > 0.0 and cpu_delta > 0.0:
+                online_cpus = cpu_stats.get("online_cpus")
+                if not online_cpus:
+                    percpu = cpu_stats.get("cpu_usage", {}).get("percpu_usage", [])
+                    online_cpus = len(percpu) if percpu else 1
+                cpu_percent = (cpu_delta / system_delta) * online_cpus * 100.0
+                
+            result: Dict[str, Optional[float]] = {"ram_mb": ram_mb, "cpu_percent": cpu_percent}
+            _DOCKER_CACHE[container_name] = (now, result)
+            return result
+        except Exception:
+            # Anti-spam: Keep a None result for 2 seconds to avoid freezing the app on socket failure
+            # Explicit type mapping to satisfy Mypy invariance
+            err_result: Dict[str, Optional[float]] = {"ram_mb": None, "cpu_percent": None}
+            _DOCKER_CACHE[container_name] = (now, err_result)
+            return err_result
+
+def log_perf(stage: str, start_time: float, context_id: str, conn: Optional[Any] = None) -> float:
+    """
+    [GLOBAL-ARC-31] Code Deduplication & Token Optimization.
+    [GLOBAL-ARC-23] Anti-OOM: Mixed monitoring (OS RAM, OS CPU, DuckDB Buffer Manager & Docker Cgroups).
+    """
+    elapsed = time.time() - start_time
+    mem_mb = psutil.Process().memory_info().rss / (1024 * 1024)
+    os_cpu = get_system_cpu()
+    
+    db_mem_str = ""
+    if conn is not None:
+        try:
+            res = conn.execute("SELECT tag, memory_usage_bytes FROM duckdb_memory() ORDER BY memory_usage_bytes DESC LIMIT 2").fetchall()
+            if res:
+                details = [f"{tag}: {m_bytes / (1024*1024):.1f}MB" for tag, m_bytes in res]
+                db_mem_str = f" | DDB: [{', '.join(details)}]"
+        except Exception:
+            pass
+
+    d_stats = get_docker_stats("valhalla")
+    docker_str = ""
+    if d_stats["ram_mb"] is not None and d_stats["cpu_percent"] is not None:
+        docker_str = f" | Valhalla: {d_stats['ram_mb']:.1f} MB / {d_stats['cpu_percent']:.1f}% CPU"
+
+    logger.info(f"   📊 [{context_id}] {stage} completed in {elapsed:.2f}s | OS: {mem_mb:.1f} MB / {os_cpu:.1f}% CPU{db_mem_str}{docker_str}")
+    return time.time()
 
 def execute_concurrent_batch(tasks: List[Tuple[Callable, Tuple, str]], max_workers: int) -> int:
     """
@@ -27,33 +142,18 @@ def execute_concurrent_batch(tasks: List[Tuple[Callable, Tuple, str]], max_worke
                 total_saved += future.result()
             except Exception as e:
                 logger.error(f"Critical failure while processing task '{task_name}': {str(e)}")
-                
-                # [GLOBAL-ARC-27] Halt all pending tasks instantly to prevent cascading RAM overflow
                 logger.warning(f"🚨 [GLOBAL-ARC-27] Cancelling all pending threads to prevent cascading Out-Of-Memory...")
                 for f in futures_map.keys():
                     f.cancel()
-                    
-                # Python 3.9+ shutdown parameter to cancel futures natively
                 executor.shutdown(wait=False, cancel_futures=True)
-                
-                # Bubble up the exception to halt the DAG Orchestrator
                 raise e
                 
     return total_saved
 
 def get_max_threads(config: Dict[str, Any]) -> int:
-    """
-    [GLOBAL-ARC-25] Strict Config Enforcement.
-    Retrieves the global maximum threads without any permissive default fallback.
-    Throws a KeyError immediately if 'global.max_threads' is missing from the INI.
-    """
     return int(config["global.max_threads"])
 
 def resolve_dependencies(config: Dict[str, Any], run_dir: Path, alias_name: str) -> Dict[str, Path]:
-    """
-    [REG-GEN-SRC-01] Data Routing Strategy (DAG 1A).
-    Resolves dependencies dynamically into a dictionary of paths mapped by upstream alias.
-    """
     inputs_dict: Dict[str, Path] = {}
     depends_on_key = f"{alias_name}.depends_on"
     
@@ -86,11 +186,6 @@ def resolve_dependencies(config: Dict[str, Any], run_dir: Path, alias_name: str)
     return inputs_dict
 
 def trigger_continuous_audits(config: Dict[str, Any], run_dir: Path, step_id: str, exported_files: List[Path]) -> None:
-    """
-    [TOOL-AUDIT-00] & [TOOL-AUDIT-02/05] Code Deduplication.
-    Centralizes the generation of TXT and YAML audits for all steps.
-    Instantiates an isolated DuckDB connection explicitly for the auditing phase.
-    """
     if not exported_files:
         return
         

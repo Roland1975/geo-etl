@@ -1,5 +1,5 @@
 # core/logic_22_build_isochrone_origins.py
-# VERSION ID: 02
+# VERSION ID: 03
 import duckdb
 import time
 import logging
@@ -13,8 +13,9 @@ logger = logging.getLogger(__name__)
 class IsochroneOriginsProcessor:
     """
     [GLOBAL-ARC-12] Dynamic Feature Processing engine for Routing Origins.
-    Computes mathematically absolute H3 Res 15 centroids from the aggregated 
-    network schemas to ensure Valhalla snaps accurately to the transport grid.
+    [REG-VAL-08] Deterministic Multi-Modal Multiplier.
+    Computes mathematically absolute H3 Res 15 centroids guaranteeing strictly ONE origin 
+    per H3 Res 10 cell to prevent combinatorial explosion downstream.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
@@ -82,9 +83,14 @@ class IsochroneOriginsProcessor:
         unified_sql = " UNION ALL ".join(union_queries)
         self.conn.execute(f"CREATE TEMP TABLE tmp_unified_infra AS {unified_sql}")
         
+        # [REG-VAL-08] Explicit SELECT DISTINCT enforcement prior to centroid computation
         sql = f"""
         CREATE TABLE {output_table_name} AS 
-        WITH grouped AS (
+        WITH distinct_cells AS (
+            SELECT DISTINCT h3_cell AS origin_h3_res10
+            FROM tmp_unified_infra
+        ),
+        grouped_infra AS (
             SELECT 
                 h3_cell AS origin_h3_res10,
                 list(DISTINCT infra_type) AS infra_types
@@ -92,14 +98,15 @@ class IsochroneOriginsProcessor:
             GROUP BY h3_cell
         )
         SELECT 
-            origin_h3_res10,
+            d.origin_h3_res10,
             h3_latlng_to_cell_udf(
-                ST_Y(ST_Centroid(ST_GeomFromText(h3_to_polygon_wkt(origin_h3_res10)))), 
-                ST_X(ST_Centroid(ST_GeomFromText(h3_to_polygon_wkt(origin_h3_res10)))), 
+                ST_Y(ST_Centroid(ST_GeomFromText(h3_to_polygon_wkt(d.origin_h3_res10)))), 
+                ST_X(ST_Centroid(ST_GeomFromText(h3_to_polygon_wkt(d.origin_h3_res10)))), 
                 15
             ) AS centroid_h3_res15,
-            infra_types
-        FROM grouped
+            g.infra_types
+        FROM distinct_cells d
+        JOIN grouped_infra g ON d.origin_h3_res10 = g.origin_h3_res10
         """
         
         self.conn.execute(sql)

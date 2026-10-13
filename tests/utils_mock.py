@@ -1,5 +1,5 @@
 # tests/utils_mock.py
-# VERSION ID: 10
+# VERSION ID: 11
 import duckdb
 import ast
 from pathlib import Path
@@ -9,9 +9,6 @@ class ContractMockBuilder:
     """
     [GLOBAL-ARC-17] & [GLOBAL-ARC-28] Centralized Dynamic Mock Generator.
     [GLOBAL-ARC-31] Code Deduplication & Token Optimization.
-    Ensures that temporary tables used in unit tests strictly mirror the 
-    data contracts defined in core.parquet_contracts (driven by the YAML SSOT).
-    Auto-hydrates missing columns with legal default dummy values to prevent BinderExceptions.
     """
     
     DEFAULT_VALUES = {
@@ -169,14 +166,15 @@ class QAHubMockFactory:
         
         step_dirs = {
             "alias_15__filter_entity_store": run_dir / "alias_15__filter_entity_store",
+            "alias_20__build_feature_store": run_dir / "alias_20__build_feature_store",
             "alias_25__build_isochrones": run_dir / "alias_25__build_isochrones",
-            "alias_30__consolidate_metrics": run_dir / "alias_30__consolidate_metrics"
+            "alias_32__assemble_metrics": run_dir / "alias_32__assemble_metrics"
         }
         for d in step_dirs.values():
             d.mkdir(parents=True, exist_ok=True)
             
-        # Metrics
-        pq_path_5 = step_dirs["alias_30__consolidate_metrics"] / f"metrics_pedestrian_15m_{toi_name}.parquet"
+        # Metrics (Flat Scalar)
+        pq_path_5 = step_dirs["alias_32__assemble_metrics"] / f"metrics_pedestrian_15m_{toi_name}.parquet"
         contract_5 = ParquetContractValidator.get_metrics_schema_contract()
         rows_5 = [{
             "origin_h3_res10": "622053393961615359::BIGINT",
@@ -184,9 +182,7 @@ class QAHubMockFactory:
             "contour": "15",
             "accessible_places_count": "1",
             "accessible_transit_stops_count": "1",
-            "accessible_buildings_count": "5",
-            "accessible_places_ids": "['poi_hub_1']::VARCHAR[]",
-            "accessible_transit_stops_ids": "['stop_hub_1']::VARCHAR[]"
+            "accessible_buildings_count": "0"
         }]
         ContractMockBuilder.create_table(conn, "mock_alias_metrics", contract_5, rows_5)
         conn.execute(f"COPY mock_alias_metrics TO '{pq_path_5.as_posix()}' (FORMAT PARQUET)")
@@ -222,6 +218,16 @@ class QAHubMockFactory:
         ContractMockBuilder.create_table(conn, "mock_alias_routing_auto", contract_4, rows_4_auto)
         conn.execute(f"COPY mock_alias_routing_auto TO '{pq_path_4_auto.as_posix()}' (FORMAT PARQUET)")
         
+        # Feature Store (Vertical/Flat)
+        pq_path_fs = step_dirs["alias_20__build_feature_store"] / f"feature_store_res10_{toi_name}.parquet"
+        contract_fs = ParquetContractValidator.get_node_schema_contract()
+        rows_fs = [
+            {"h3_index": "622053393961615359::BIGINT", "entity_id": "'poi_hub_1'", "theme": "'places'", "type": "'place'"},
+            {"h3_index": "622053393961615359::BIGINT", "entity_id": "'stop_hub_1'", "theme": "'transit'", "type": "'stop'"}
+        ]
+        ContractMockBuilder.create_table(conn, "mock_alias_fs", contract_fs, rows_fs)
+        conn.execute(f"COPY mock_alias_fs TO '{pq_path_fs.as_posix()}' (FORMAT PARQUET)")
+
         # Filtering - Places
         pq_path_2 = step_dirs["alias_15__filter_entity_store"] / f"places_place_{toi_name}.parquet"
         contract_2 = ParquetContractValidator.get_master_schema_contract([10], include_siblings=True)

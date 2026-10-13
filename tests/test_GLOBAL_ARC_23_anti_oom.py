@@ -1,16 +1,17 @@
 # tests/test_GLOBAL_ARC_23_anti_oom.py
-# VERSION ID: 10
+# VERSION ID: 12
 import duckdb
 from core.logic_10_build_entity_store import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
-from tests.conftest import ContractMockBuilder
+from tests.utils_mock import ContractMockBuilder
 
 def test_GLOBAL_ARC_23_anti_oom_massive_polygon(memory_db: duckdb.DuckDBPyConnection) -> None:
     """
     [GLOBAL-ARC-23] Anti-OOM Resource Confinement.
     [GLOBAL-ARC-28] Native SQL Mocking strictly adheres to SSOT.
     """
-    contract = ParquetContractValidator._get_contract("exec_05_ingest_overture_transit")
+    # Explicitly target the buildings contract to prevent BinderException STRUCT cast errors
+    contract = ParquetContractValidator._get_contract("exec_05_ingest_overture_transit", theme="buildings", feature_type="building")
     rows = [{
         "id": "'1'",
         "geometry": "ST_Multi(ST_GeomFromText('POLYGON((-70 -70, -70 70, 70 70, 70 -70, -70 -70))'))",

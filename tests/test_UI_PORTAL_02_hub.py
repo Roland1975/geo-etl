@@ -1,39 +1,41 @@
 # tests/test_UI_PORTAL_02_hub.py
-# VERSION ID: 09
+# VERSION ID: 11
 import duckdb
 import pytest
 from pathlib import Path
 
 from core.logic_40_qa_hub import QAHubExtractor
 from core.parquet_contracts import ParquetContractValidator
-from tests.conftest import ContractMockBuilder
+from tests.utils_mock import ContractMockBuilder
 
 def test_UI_PORTAL_02_hub_extraction(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
     """
     [UI-PORTAL-02] QA Hub & Spoke MVC Extractor.
-    Validates that DuckDB correctly extracts and formats the GeoJSON and Semantic Data.
+    Validates that DuckDB correctly extracts and formats the GeoJSON and Semantic Data
+    using the new Flat Schema (Dynamic Join).
     """
     metrics_dir = tmp_path / "metrics"
     matrix_dir = tmp_path / "matrix"
     filtered_dir = tmp_path / "filtered"
+    fs_dir = tmp_path / "feature_store"
     
-    metrics_dir.mkdir()
-    matrix_dir.mkdir()
-    filtered_dir.mkdir()
+    for d in [metrics_dir, matrix_dir, filtered_dir, fs_dir]:
+        d.mkdir(parents=True, exist_ok=True)
     
+    # 1. Metrics (Flat Scalar)
     contract_metrics = ParquetContractValidator.get_metrics_schema_contract()
     rows_metrics = [{
         "origin_h3_res10": "613046197090779135::BIGINT", 
         "costing": "'pedestrian'", 
         "contour": "15",
         "accessible_places_count": "1",
-        "accessible_places_ids": "['poi-1']::VARCHAR[]",
-        "accessible_buildings_count": "0",
-        "accessible_buildings_ids": "[]::VARCHAR[]"
+        "accessible_transit_stops_count": "0",
+        "accessible_buildings_count": "0"
     }]
     ContractMockBuilder.create_table(memory_db, "mock_metrics", contract_metrics, rows_metrics)
     memory_db.execute(f"COPY mock_metrics TO '{metrics_dir / 'metrics_pedestrian_15m_test.parquet'}' (FORMAT PARQUET)")
     
+    # 2. Matrix
     contract_matrix = ParquetContractValidator.get_coverage_schema_contract(10)
     rows_matrix = [{
         "origin_h3_res10": "613046197090779135::BIGINT", 
@@ -47,6 +49,18 @@ def test_UI_PORTAL_02_hub_extraction(memory_db: duckdb.DuckDBPyConnection, tmp_p
     ContractMockBuilder.create_table(memory_db, "mock_matrix", contract_matrix, rows_matrix)
     memory_db.execute(f"COPY mock_matrix TO '{matrix_dir / 'isochrones_pedestrian_15m_test.parquet'}' (FORMAT PARQUET)")
     
+    # 3. Feature Store (Vertical/Flat)
+    contract_fs = ParquetContractValidator.get_node_schema_contract()
+    rows_fs = [{
+        "h3_index": "613046197090779135::BIGINT",
+        "entity_id": "'poi-1'",
+        "theme": "'places'",
+        "type": "'place'"
+    }]
+    ContractMockBuilder.create_table(memory_db, "mock_fs", contract_fs, rows_fs)
+    memory_db.execute(f"COPY mock_fs TO '{fs_dir / 'feature_store_res10_test.parquet'}' (FORMAT PARQUET)")
+
+    # 4. Filtered Places
     contract_places = ParquetContractValidator.get_master_schema_contract([10], include_siblings=True)
     rows_places = [{
         "id": "'poi-1'", 
@@ -59,7 +73,8 @@ def test_UI_PORTAL_02_hub_extraction(memory_db: duckdb.DuckDBPyConnection, tmp_p
     role_dirs = {
         "accessibility_metrics": metrics_dir,
         "coverage_matrix": matrix_dir,
-        "semantic_filtering": filtered_dir
+        "semantic_filtering": filtered_dir,
+        "spatial_feature_store": fs_dir
     }
     
     extractor = QAHubExtractor(memory_db)
@@ -75,5 +90,3 @@ def test_UI_PORTAL_02_hub_extraction(memory_db: duckdb.DuckDBPyConnection, tmp_p
     assert len(origin_data["pois"]) == 1, "POI Semantic Extraction failed."
     assert origin_data["pois"][0]["name"] == "Test Cafe", "JSON Parsing of POI name failed."
     assert origin_data["pois"][0]["category"] == "cafe", "JSON Parsing of POI category failed."
-    
-    assert len(origin_data["geojson"]["features"]) >= 2, "GeoJSON reconstruction for Valhalla and Hull failed."

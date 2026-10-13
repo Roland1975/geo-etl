@@ -1,12 +1,12 @@
 # tests/test_REG_DL_01_alias_mapping.py
-# VERSION ID: 09
+# VERSION ID: 10
 import duckdb
 from pathlib import Path
 from typing import Dict, Any
 
 from core.logic_05_ingest_overture_transit import SemanticMappingProcessor
 from core.parquet_contracts import ParquetContractValidator
-from tests.conftest import ContractMockBuilder
+from tests.utils_mock import ContractMockBuilder
 
 def test_REG_DL_01_data_driven_semantic_mapping(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
     raw_file = tmp_path / "raw_test.parquet"

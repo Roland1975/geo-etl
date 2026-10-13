@@ -1,10 +1,10 @@
 # tests/test_REG_FLT_SEM_01_semantic.py
-# VERSION ID: 05
+# VERSION ID: 06
 import duckdb
 from core.logic_15_filter_entity_store import SemanticFilteringProcessor
 from core.utils_assertions import verify_survival, verify_elimination
 from core.parquet_contracts import ParquetContractValidator
-from tests.conftest import ContractMockBuilder
+from tests.utils_mock import ContractMockBuilder
 
 def test_REG_FLT_SEM_01_semantic(memory_db: duckdb.DuckDBPyConnection) -> None:
     """

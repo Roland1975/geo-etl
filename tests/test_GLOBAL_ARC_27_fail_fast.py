@@ -1,12 +1,13 @@
 # tests/test_GLOBAL_ARC_27_fail_fast.py
-# VERSION ID: 12
+# VERSION ID: 13
 import duckdb
 import pytest
 from pathlib import Path
 from core.logic_20_build_feature_store import FeatureStoreProcessor
 from core.logic_25_build_isochrones import ValhallaRoutingProcessor
 from core.parquet_contracts import ParquetContractValidator
-from tests.conftest import ContractMockBuilder, get_mock_config
+from tests.utils_mock import ContractMockBuilder
+from tests.conftest import get_mock_config
 
 def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnection) -> None:
     """
@@ -64,10 +65,10 @@ def test_GLOBAL_ARC_36_zero_trust_wrong_complex_type(memory_db: duckdb.DuckDBPyC
     contract = ParquetContractValidator.get_node_schema_contract()
     ContractMockBuilder.create_table(memory_db, "mock_complex", contract, rows=[{}])
     
-    memory_db.execute("ALTER TABLE mock_complex ALTER places_ids TYPE BIGINT[]")
+    memory_db.execute("ALTER TABLE mock_complex ALTER entity_id TYPE BIGINT")
     
     pq_path = tmp_path / "corrupted_complex.parquet"
     memory_db.execute(f"COPY mock_complex TO '{pq_path.as_posix()}' (FORMAT PARQUET)")
     
-    with pytest.raises(TypeError, match=r"Type mismatch for 'places_ids'. Expected array of VARCHAR, got BIGINT"):
+    with pytest.raises(TypeError, match=r"Type mismatch for 'entity_id'. Expected VARCHAR, got BIGINT"):
         ParquetContractValidator.validate_file(memory_db, pq_path, contract, require_misc=False, rule_tag="[REG-H3-SCH-02]")

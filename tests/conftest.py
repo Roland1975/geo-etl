@@ -1,10 +1,10 @@
 # tests/conftest.py
-# VERSION ID: 30
+# VERSION ID: 31
 
 import pytest
 import duckdb
 from pathlib import Path
-from typing import Dict, Any, List, Generator, Optional
+from typing import Dict, Any, Generator
 
 @pytest.fixture
 def memory_db() -> Generator[duckdb.DuckDBPyConnection, None, None]:
@@ -48,8 +48,8 @@ def get_mock_config() -> Dict[str, Any]:
             "alias_20__build_feature_store",
             "alias_22__build_isochrone_origins",
             "alias_25__build_isochrones",
-            "alias_27__build_spatial_lookups",
-            "alias_30__consolidate_metrics",
+            "alias_30__compute_metrics",
+            "alias_32__assemble_metrics",
             "alias_35__topology_face_to_face",
             "alias_40__qa"
         ],
@@ -85,10 +85,6 @@ def get_mock_config() -> Dict[str, Any]:
         "alias_22__build_isochrone_origins.enabled": True,
         "alias_22__build_isochrone_origins.depends_on": ["alias_15__filter_entity_store"],
         "alias_22__build_isochrone_origins.load_alias_15__filter_entity_store_current_run": True,
-
-        "alias_27__build_spatial_lookups.enabled": True,
-        "alias_27__build_spatial_lookups.depends_on": ["alias_15__filter_entity_store"],
-        "alias_27__build_spatial_lookups.load_alias_15__filter_entity_store_current_run": True,
         
         "alias_25__build_isochrones.enabled": True,
         "alias_25__build_isochrones.depends_on": ["alias_15__filter_entity_store", "alias_22__build_isochrone_origins"],
@@ -108,11 +104,14 @@ def get_mock_config() -> Dict[str, Any]:
         },
         "alias_25__build_isochrones.habitable_roads_classes": ["primary", "secondary", "residential"],
         
-        "alias_30__consolidate_metrics.enabled": True,
-        "alias_30__consolidate_metrics.depends_on": ["alias_20__build_feature_store", "alias_25__build_isochrones", "alias_27__build_spatial_lookups"],
-        "alias_30__consolidate_metrics.load_alias_20__build_feature_store_current_run": True,
-        "alias_30__consolidate_metrics.load_alias_25__build_isochrones_current_run": True,
-        "alias_30__consolidate_metrics.load_alias_27__build_spatial_lookups_current_run": True,
+        "alias_30__compute_metrics.enabled": True,
+        "alias_30__compute_metrics.depends_on": ["alias_20__build_feature_store", "alias_25__build_isochrones"],
+        "alias_30__compute_metrics.load_alias_20__build_feature_store_current_run": True,
+        "alias_30__compute_metrics.load_alias_25__build_isochrones_current_run": True,
+
+        "alias_32__assemble_metrics.enabled": True,
+        "alias_32__assemble_metrics.depends_on": ["alias_30__compute_metrics"],
+        "alias_32__assemble_metrics.load_alias_30__compute_metrics_current_run": True,
         
         "alias_35__topology_face_to_face.enabled": True,
         "alias_35__topology_face_to_face.road_parameters": '{"residential": {"distances": [3.0], "active_passes": [1], "seg": 5.0}}',
@@ -123,179 +122,3 @@ def get_mock_config() -> Dict[str, Any]:
         "alias_40__qa.run_exploration_queries": True,
         "ui_portal.sample_size": 5
     }
-
-class ContractMockBuilder:
-    """
-    [GLOBAL-ARC-28] Native SQL Mocking utility.
-    Forces unit tests to generate DuckDB tables that strictly adhere
-    to the YAML SSOT contracts instead of relying on loose Pandas conversions.
-    """
-    @staticmethod
-    def create_table(conn: duckdb.DuckDBPyConnection, table_name: str, contract: Dict[str, str], rows: List[Dict[str, Any]]) -> None:
-        clean_contract = {}
-        for name, dtype in contract.items():
-            if dtype == "STRUCT" or name == "misc":
-                clean_contract[name] = "STRUCT(category VARCHAR, class VARCHAR, subtype VARCHAR, confidence DOUBLE, name VARCHAR, \"primary\" VARCHAR, alternate VARCHAR[], operator VARCHAR, route_short_name VARCHAR, route_long_name VARCHAR, route_type VARCHAR, stop_code VARCHAR, is_underground BOOLEAN, has_parts BOOLEAN, height DOUBLE, num_floors INTEGER, street VARCHAR, number VARCHAR, names STRUCT(\"primary\" VARCHAR), categories STRUCT(\"primary\" VARCHAR, alternate VARCHAR[]))"
-            elif dtype.startswith("STRUCT"):
-                clean_contract[name] = dtype.replace("primary", '"primary"')
-            else:
-                clean_contract[name] = dtype
-
-        cols_def = ", ".join([f"{name} {dtype}" for name, dtype in clean_contract.items()])
-        
-        try:
-            cmd = "CREATE " + f"TABLE {table_name} ({cols_def})"
-            conn.execute(cmd)
-        except Exception as e:
-            import pytest
-            pytest.fail(f"[GLOBAL-ARC-28] Blind Mock Violation! Failed to create table: {e}")
-        
-        if rows:
-            for row in rows:
-                if not row:
-                    cols = ", ".join(clean_contract.keys())
-                    vals = ", ".join(["NULL"] * len(clean_contract))
-                else:
-                    if "confidence" in row and "misc" in row:
-                        misc_str = str(row["misc"]).strip()
-                        if misc_str.endswith("}"):
-                            row["misc"] = misc_str[:-1] + f", 'confidence': {row['confidence']}}}"
-                    
-                    valid_keys = []
-                    valid_vals = []
-                    for k, v in row.items():
-                        if k in clean_contract:
-                            valid_keys.append(k)
-                            valid_vals.append(str(v))
-                    
-                    if not valid_keys:
-                        continue
-                        
-                    cols = ", ".join(valid_keys)
-                    vals = ", ".join(valid_vals)
-                
-                try:
-                    conn.execute(f"INSERT INTO {table_name} ({cols}) VALUES ({vals})")
-                except Exception as e:
-                    import pytest
-                    pytest.fail(f"[GLOBAL-ARC-28] Blind Mock Violation! Failed to insert data: {e}\nSQL: INSERT INTO {table_name} ({cols}) VALUES ({vals})")
-
-class ValhallaMockFactory:
-    """
-    Centralizes the repetitive setup logic for Valhalla tests (API mocking & Routing Origins tables).
-    """
-    @staticmethod
-    def setup_mock_valhalla_response(mock_post: Any, coords: Optional[List[List[List[float]]]] = None) -> None:
-        if coords is None:
-            coords = [[[4.34, 50.8], [4.35, 50.8], [4.35, 50.81], [4.34, 50.81], [4.34, 50.8]]]
-        mock_post.return_value.json.return_value = {
-            "features": [{"geometry": {"type": "Polygon", "coordinates": coords}}]
-        }
-        mock_post.return_value.raise_for_status.return_value = None
-
-    @staticmethod
-    def create_mock_routing_origins(
-        conn: duckdb.DuckDBPyConnection, 
-        table_name: str = "mock_origins", 
-        h3_res10: int = 613046197090779135, 
-        h3_res15: int = 613046197090779135, 
-        infra_types: str = "['primary']::VARCHAR[]"
-    ) -> str:
-        from core.parquet_contracts import ParquetContractValidator
-        contract = ParquetContractValidator._get_contract("exec_22_build_isochrone_origins")
-        rows = [{
-            "origin_h3_res10": f"{h3_res10}::BIGINT",
-            "centroid_h3_res15": f"{h3_res15}::BIGINT",
-            "infra_types": infra_types
-        }]
-        ContractMockBuilder.create_table(conn, table_name, contract, rows)
-        return table_name
-
-class QAHubMockFactory:
-    """
-    Centralizes the heavy scaffolding required to test the UI QA Hub and GeoJSON extractors.
-    """
-    @staticmethod
-    def build_qa_hub_environment(conn: duckdb.DuckDBPyConnection, run_dir: Path, toi_name: str = "uccle") -> Dict[str, Path]:
-        from core.parquet_contracts import ParquetContractValidator
-        
-        step_dirs = {
-            "alias_15__filter_entity_store": run_dir / "alias_15__filter_entity_store",
-            "alias_25__build_isochrones": run_dir / "alias_25__build_isochrones",
-            "alias_30__consolidate_metrics": run_dir / "alias_30__consolidate_metrics"
-        }
-        for d in step_dirs.values():
-            d.mkdir(parents=True, exist_ok=True)
-            
-        # Metrics
-        pq_path_5 = step_dirs["alias_30__consolidate_metrics"] / f"metrics_pedestrian_15m_{toi_name}.parquet"
-        contract_5 = ParquetContractValidator.get_metrics_schema_contract()
-        rows_5 = [{
-            "origin_h3_res10": "622053393961615359::BIGINT",
-            "costing": "'pedestrian'",
-            "contour": "15",
-            "accessible_places_count": "1",
-            "accessible_transit_stops_count": "1",
-            "accessible_buildings_count": "5",
-            "accessible_places_ids": "['poi_hub_1']::VARCHAR[]",
-            "accessible_transit_stops_ids": "['stop_hub_1']::VARCHAR[]"
-        }]
-        ContractMockBuilder.create_table(conn, "mock_alias_metrics", contract_5, rows_5)
-        conn.execute(f"COPY mock_alias_metrics TO '{pq_path_5.as_posix()}' (FORMAT PARQUET)")
-        
-        # Routing - Pedestrian 15m (For Spoke extraction)
-        pq_path_4_ped = step_dirs["alias_25__build_isochrones"] / f"isochrones_pedestrian_15m_{toi_name}.parquet"
-        contract_4 = ParquetContractValidator.get_coverage_schema_contract(target_res=10)
-        rows_4_ped = [{
-            "origin_h3_res10": "622053393961615359::BIGINT",
-            "costing": "'pedestrian'",
-            "contour": "15",
-            "h3_cell_res10": "622053393961615359::BIGINT",
-            "parent_h3_res9": "999::BIGINT",
-            "geom_valhalla": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')",
-            "geom_h3_hull": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')",
-            "is_island": "FALSE"
-        }]
-        ContractMockBuilder.create_table(conn, "mock_alias_routing_ped", contract_4, rows_4_ped)
-        conn.execute(f"COPY mock_alias_routing_ped TO '{pq_path_4_ped.as_posix()}' (FORMAT PARQUET)")
-
-        # Routing - Auto 5m (For GeoJSON Portal UI Laboratory tests)
-        pq_path_4_auto = step_dirs["alias_25__build_isochrones"] / f"isochrones_auto_5m_{toi_name}.parquet"
-        rows_4_auto = [{
-            "origin_h3_res10": "622053393961615359::BIGINT",
-            "costing": "'auto'",
-            "contour": "5",
-            "h3_cell_res10": "622053393961615359::BIGINT",
-            "parent_h3_res9": "999::BIGINT",
-            "geom_valhalla": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')",
-            "geom_h3_hull": "ST_GeomFromText('POLYGON((649000 665000, 649050 665050, 649050 665000, 649000 665000))')",
-            "is_island": "FALSE"
-        }]
-        ContractMockBuilder.create_table(conn, "mock_alias_routing_auto", contract_4, rows_4_auto)
-        conn.execute(f"COPY mock_alias_routing_auto TO '{pq_path_4_auto.as_posix()}' (FORMAT PARQUET)")
-        
-        # Filtering - Places
-        pq_path_2 = step_dirs["alias_15__filter_entity_store"] / f"places_place_{toi_name}.parquet"
-        contract_2 = ParquetContractValidator.get_master_schema_contract([10], include_siblings=True)
-        rows_2 = [{
-            "id": "'poi_hub_1'",
-            "theme": "'places'", "type": "'place'",
-            "geometry": "ST_GeomFromText('POINT(649010 665010)')",
-            "misc": "{'categories': {'primary': 'bakery'}, 'names': {'primary': 'Le Pain Quotidien'}}",
-        }]
-        ContractMockBuilder.create_table(conn, "mock_alias_filtering_places", contract_2, rows_2)
-        conn.execute(f"COPY mock_alias_filtering_places TO '{pq_path_2.as_posix()}' (FORMAT PARQUET)")
-
-        # Filtering - Transit
-        pq_path_2_t = step_dirs["alias_15__filter_entity_store"] / f"transit_stop_{toi_name}.parquet"
-        contract_2_t = ParquetContractValidator.get_master_schema_contract([10], include_siblings=True)
-        rows_2_t = [{
-            "id": "'stop_hub_1'",
-            "theme": "'transit'", "type": "'stop'",
-            "geometry": "ST_GeomFromText('POINT(649020 665020)')",
-            "misc": "{'operator': 'STIB', 'name': 'Gare Centrale'}",
-        }]
-        ContractMockBuilder.create_table(conn, "mock_alias_filtering_transit", contract_2_t, rows_2_t)
-        conn.execute(f"COPY mock_alias_filtering_transit TO '{pq_path_2_t.as_posix()}' (FORMAT PARQUET)")
-        
-        return step_dirs
