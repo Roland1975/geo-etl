@@ -1,5 +1,5 @@
 # tests/test_REG_VAL_02_reprojection.py
-# VERSION ID: 07
+# VERSION ID: 08
 import duckdb
 import pytest
 from unittest.mock import patch, MagicMock
@@ -17,7 +17,10 @@ def test_REG_VAL_02_reprojection(mock_post: MagicMock, memory_db: duckdb.DuckDBP
     ValhallaMockFactory.setup_mock_valhalla_response(mock_post)
     table_name = ValhallaMockFactory.create_mock_routing_origins(memory_db, "mock_origins")
     
-    processor = ValhallaRoutingProcessor(memory_db, api_url="http://mock", config=get_mock_config())
+    config_mock = get_mock_config()
+    config_mock["alias_25__build_isochrones.valhalla_api_url"] = "http://mock"
+    
+    processor = ValhallaRoutingProcessor(memory_db, config=config_mock)
     processor.process_isochrones(table_name, "out_iso", {"mode": "auto", "contour": 5, "origin_res": 10, "target_res": 10})
     
     res = memory_db.execute("SELECT ST_XMin(geom_valhalla::GEOMETRY) FROM out_iso").fetchone()

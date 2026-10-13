@@ -1,11 +1,12 @@
 # tests/test_REG_H3_OVL_01_overlap.py
-# VERSION ID: 04
+# VERSION ID: 05
 import pytest
 import duckdb
 import h3
 import shapely.geometry
 import shapely.wkb
 from core.logic_25_build_isochrones import ValhallaRoutingProcessor
+from tests.conftest import get_mock_config
 
 def test_REG_H3_OVL_01_polyfill_flattened(memory_db: duckdb.DuckDBPyConnection) -> None:
     """
@@ -14,7 +15,9 @@ def test_REG_H3_OVL_01_polyfill_flattened(memory_db: duckdb.DuckDBPyConnection) 
     without covering its centroid. Validates that the cell is perfectly captured (100% recall)
     via the native flattened polyfill UDF integrating Boundary Tracing.
     """
-    processor = ValhallaRoutingProcessor(memory_db, api_url="http://mock")
+    config_mock = get_mock_config()
+    config_mock["alias_25__build_isochrones.valhalla_api_url"] = "http://mock"
+    processor = ValhallaRoutingProcessor(memory_db, config=config_mock)
     
     ref_lat, ref_lng = 50.8, 4.3
     cell_hex = h3.latlng_to_cell(ref_lat, ref_lng, 8) if hasattr(h3, 'latlng_to_cell') else h3.geo_to_h3(ref_lat, ref_lng, 8)

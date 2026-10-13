@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_11_isolation.py
-# VERSION ID: 09
+# VERSION ID: 10
 import pytest
 import concurrent.futures
 import pyarrow as pa
@@ -69,7 +69,7 @@ def worker_step4(config: Any, task_id: str) -> int:
         }]
         ContractMockBuilder.create_table(conn, table, contract, rows)
         
-        proc = ValhallaRoutingProcessor(conn, "http://mock:80", config=config)
+        proc = ValhallaRoutingProcessor(conn, config=config)
         proc.process_isochrones(table, f"out_4_{task_id}", {"mode": "auto", "contour": 5, "origin_res": 10, "target_res": 10})
         res = conn.execute(f"SELECT COUNT(*) FROM out_4_{task_id}").fetchone()
         return res[0] if res else 0

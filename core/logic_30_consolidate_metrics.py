@@ -1,8 +1,9 @@
 # core/logic_30_consolidate_metrics.py
-# VERSION ID: 30
+# VERSION ID: 31
 import duckdb
 import logging
 import psutil
+import math
 from pathlib import Path
 import tempfile
 import uuid
@@ -156,15 +157,17 @@ class MetricsConsolidationProcessor:
         
         # [GLOBAL-ARC-25] Strict hardware profile parsing logic 
         try:
-            batch_size = int(self.config["global.spatial_batch_size_cpu"])
+            max_batch_limit = int(self.config["global.spatial_batch_size_cpu"])
             max_workers = int(self.config["global.cpu_max_workers"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing explicit hardware profile constraint for execution: {e}")
             raise e
             
-        batches = [macro_cells[i:i + batch_size] for i in range(0, len(macro_cells), batch_size)]
+        # [GLOBAL-ARC-41] Dynamic Map-Reduce Batch Sizing
+        dynamic_batch_size = max(1, min(math.ceil(len(macro_cells) / max_workers), max_batch_limit))
+        batches = [macro_cells[i:i + dynamic_batch_size] for i in range(0, len(macro_cells), dynamic_batch_size)]
         
-        logger.info(f"       -> Spatial Partitioning: Splitting metrics across {len(macro_cells)} macro-cells into {len(batches)} batches (Max Threads: {max_workers})...")
+        logger.info(f"       -> Spatial Partitioning: Splitting metrics across {len(macro_cells)} macro-cells into {len(batches)} batches of {dynamic_batch_size} (Max Threads: {max_workers})...")
         
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
             futures_map = {}

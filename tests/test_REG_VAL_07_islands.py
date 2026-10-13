@@ -1,5 +1,5 @@
 # tests/test_REG_VAL_07_islands.py
-# VERSION ID: 04
+# VERSION ID: 05
 import duckdb
 import pytest
 from unittest.mock import patch, MagicMock
@@ -19,9 +19,10 @@ def test_REG_VAL_07_island_detection_true(mock_post: MagicMock, memory_db: duckd
     table_name = ValhallaMockFactory.create_mock_routing_origins(memory_db, "mock_origins_tiny")
 
     config = get_mock_config()
+    config["alias_25__build_isochrones.valhalla_api_url"] = "http://mock"
     config["alias_25__build_isochrones.island_area_ratio_thresholds"] = {"auto": 0.005}
 
-    processor = ValhallaRoutingProcessor(memory_db, api_url="http://mock", config=config)
+    processor = ValhallaRoutingProcessor(memory_db, config=config)
     processor.process_isochrones(table_name, "out_iso_tiny", {"mode": "auto", "contour": 5, "origin_res": 10, "target_res": 10})
 
     res = memory_db.execute("SELECT is_island FROM out_iso_tiny LIMIT 1").fetchone()
@@ -39,9 +40,10 @@ def test_REG_VAL_07_island_detection_false(mock_post: MagicMock, memory_db: duck
     table_name = ValhallaMockFactory.create_mock_routing_origins(memory_db, "mock_origins_large")
 
     config = get_mock_config()
+    config["alias_25__build_isochrones.valhalla_api_url"] = "http://mock"
     config["alias_25__build_isochrones.island_area_ratio_thresholds"] = {"auto": 0.005}
 
-    processor = ValhallaRoutingProcessor(memory_db, api_url="http://mock", config=config)
+    processor = ValhallaRoutingProcessor(memory_db, config=config)
     processor.process_isochrones(table_name, "out_iso_large", {"mode": "auto", "contour": 5, "origin_res": 10, "target_res": 10})
 
     res = memory_db.execute("SELECT is_island FROM out_iso_large LIMIT 1").fetchone()

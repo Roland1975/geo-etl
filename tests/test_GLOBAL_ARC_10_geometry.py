@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_10_geometry.py
-# VERSION ID: 03
+# VERSION ID: 04
 import pytest
 import duckdb
 from typing import Type, Any, Dict, Generator
@@ -38,7 +38,7 @@ def create_mock_mixed_geom_table(conn: duckdb.DuckDBPyConnection, table_name: st
 PROCESSOR_MATRIX = [
     (SpatialIndexingProcessor, {"toi_bbox": [0.0, 0.0, 0.0, 0.0], "h3_resolutions": [8], "segmentize_step_m": 5.0}),
     (SemanticFilteringProcessor, {}),
-    (ValhallaRoutingProcessor, {"api_url": "http://mock-valhalla", "smoothing_profiles": {}, "config": get_mock_config()})
+    (ValhallaRoutingProcessor, {"config": get_mock_config()})
 ]
 
 @pytest.mark.parametrize("processor_class, init_args", PROCESSOR_MATRIX)

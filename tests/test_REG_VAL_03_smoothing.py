@@ -1,5 +1,5 @@
 # tests/test_REG_VAL_03_smoothing.py
-# VERSION ID: 05
+# VERSION ID: 06
 import duckdb
 import pytest
 from unittest.mock import patch, MagicMock
@@ -18,7 +18,12 @@ def test_REG_VAL_03_smoothing_profiles(mock_post: MagicMock, memory_db: duckdb.D
     table_name = ValhallaMockFactory.create_mock_routing_origins(memory_db, "mock_origins")
     
     mock_profiles = {"auto": {15: {"denoise": 0.8, "generalize": 500.0}}}
-    processor = ValhallaRoutingProcessor(memory_db, api_url="http://mock", smoothing_profiles=mock_profiles, config=get_mock_config())
+    
+    config_mock = get_mock_config()
+    config_mock["alias_25__build_isochrones.valhalla_api_url"] = "http://mock"
+    config_mock["alias_25__build_isochrones.isochrone_smoothing_profiles"] = mock_profiles
+    
+    processor = ValhallaRoutingProcessor(memory_db, config=config_mock)
     processor.process_isochrones(table_name, "out_smooth", {"mode": "auto", "contour": 15, "origin_res": 10, "target_res": 10})
     
     call_args = mock_post.call_args[1]['json']

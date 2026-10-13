@@ -1,4 +1,4 @@
-# docs/v0.87/yaml/pipeline/30_alias_consolidate_metrics.yaml
+# docs/v0.88/yaml/pipeline/30_alias_consolidate_metrics.yaml
 # VERSION ID: 11
 document:
   title: "GEO ETL Pipeline - Alias Consolidate Metrics"

@@ -1,5 +1,5 @@
 # executors/exec_25_build_isochrones.py
-# VERSION ID: 11
+# VERSION ID: 12
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -21,23 +21,8 @@ def _execute_and_export(config: Dict[str, Any], source_expr: str, table_name: st
     context_id = f"exec_valhalla_{task_label}"
     conn = get_duckdb_connection(config, context_id=context_id)
     
-    try:
-        api_url = str(config["alias_25__build_isochrones.valhalla_api_url"])
-        smoothing_profiles = config["alias_25__build_isochrones.isochrone_smoothing_profiles"]
-        habitable_roads_classes = config["alias_25__build_isochrones.habitable_roads_classes"]
-        segmentize_step_m = float(config["global.segmentize_step_m"])
-        valhalla_timeout_sec = int(config["alias_25__build_isochrones.valhalla_timeout_sec"])
-    except KeyError as e:
-        logger.error(f"[GLOBAL-ARC-25] Strict Config Enforcement failed: {e}")
-        raise
-    
     processor = ValhallaRoutingProcessor(
         conn=conn,
-        api_url=api_url,
-        smoothing_profiles=smoothing_profiles,
-        habitable_roads_classes=habitable_roads_classes,
-        segmentize_step_m=segmentize_step_m,
-        valhalla_timeout_sec=valhalla_timeout_sec,
         config=config
     )
     

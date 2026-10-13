@@ -1,5 +1,5 @@
 # tests/test_REG_VAL_04_adaptative.py
-# VERSION ID: 06
+# VERSION ID: 07
 import duckdb
 import pytest
 from unittest.mock import patch, MagicMock
@@ -12,12 +12,15 @@ from tests.utils_mock import ValhallaMockFactory
 def test_REG_VAL_04_strict_res10_schema(mock_post: MagicMock, memory_db: duckdb.DuckDBPyConnection) -> None:
     """
     [REG-VAL-04] Strict Res 10 Schema & Single Geometric Mode.
-    Validates that the new Routing processor outputs strictly the Res 10 flattenned schema.
+    Validates that the Routing processor outputs strictly the Res 10 flattenned schema.
     """
     ValhallaMockFactory.setup_mock_valhalla_response(mock_post)
     table_name = ValhallaMockFactory.create_mock_routing_origins(memory_db, "mock_origins")
     
-    processor = ValhallaRoutingProcessor(memory_db, api_url="http://mock", config=get_mock_config())
+    config_mock = get_mock_config()
+    config_mock["alias_25__build_isochrones.valhalla_api_url"] = "http://mock"
+    
+    processor = ValhallaRoutingProcessor(memory_db, config=config_mock)
     
     processor.process_isochrones(
         source_expression=table_name, 

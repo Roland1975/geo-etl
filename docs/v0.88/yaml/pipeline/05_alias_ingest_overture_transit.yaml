@@ -1,4 +1,4 @@
-# docs/v0.87/yaml/pipeline/05_alias_ingest_overture_transit.yaml
+# docs/v0.88/yaml/pipeline/05_alias_ingest_overture_transit.yaml
 # VERSION ID: 16
 document:
   title: "GEO ETL Pipeline - Alias Ingest Overture Transit"

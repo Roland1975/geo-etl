@@ -1,9 +1,8 @@
 # tests/test_REG_VAL_05_parametric.py
-# VERSION ID: 05
+# VERSION ID: 06
 import duckdb
 import pytest
 import h3
-import json
 from unittest.mock import patch, MagicMock
 
 from core.logic_25_build_isochrones import ValhallaRoutingProcessor
@@ -26,7 +25,10 @@ def test_REG_VAL_05_parametric_exact_centroids(mock_post: MagicMock, memory_db: 
         memory_db, "mock_origins", h3_res15=cell_int
     )
     
-    processor = ValhallaRoutingProcessor(memory_db, api_url="http://mock", config=get_mock_config())
+    config_mock = get_mock_config()
+    config_mock["alias_25__build_isochrones.valhalla_api_url"] = "http://mock"
+    
+    processor = ValhallaRoutingProcessor(memory_db, config=config_mock)
     
     processor.process_isochrones(
         source_expression=table_name, 

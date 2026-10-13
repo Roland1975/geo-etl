@@ -1,5 +1,5 @@
 # config/settings.py
-# VERSION ID: 06
+# VERSION ID: 08
 
 import os
 import configparser
@@ -98,6 +98,8 @@ def load_config(ini_dir_name: str = "ini") -> StrictConfig:
             config_dict["global.io_max_workers"] = profile["io_max_workers"]
             config_dict["global.spatial_batch_size_cpu"] = profile["spatial_batch_size_cpu"]
             config_dict["global.spatial_batch_size_io"] = profile["spatial_batch_size_io"]
+            config_dict["global.parquet_row_group_size"] = profile["parquet_row_group_size"]
+            config_dict["engine.max_memory_per_thread"] = profile["max_memory_per_thread"]
             
             # Alias temporaire pour prévenir les crashs des alias non migrés
             if "global.max_threads" not in config_dict:

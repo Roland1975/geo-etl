@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_27_fail_fast.py
-# VERSION ID: 11
+# VERSION ID: 12
 import duckdb
 import pytest
 from pathlib import Path
@@ -11,7 +11,7 @@ from tests.conftest import ContractMockBuilder, get_mock_config
 def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnection) -> None:
     """
     [GLOBAL-ARC-14] Empty State Resilience.
-    Ensures gracefully bypassing empty tables while maintaining contract schemas.
+    Ensures gracefully bypassing empty tables while maintaining contract schemas perfectly.
     """
     contract = ParquetContractValidator.get_master_schema_contract([10], include_siblings=False)
     ContractMockBuilder.create_table(memory_db, "mock_empty", contract, rows=[])
@@ -22,7 +22,9 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     contract_22 = ParquetContractValidator._get_contract("exec_22_build_isochrone_origins")
     ContractMockBuilder.create_table(memory_db, "mock_empty_origins", contract_22, rows=[])
     
-    processor4 = ValhallaRoutingProcessor(memory_db, api_url="http://mock", config=get_mock_config())
+    config_mock = get_mock_config()
+    config_mock["alias_25__build_isochrones.valhalla_api_url"] = "http://mock"
+    processor4 = ValhallaRoutingProcessor(memory_db, config=config_mock)
     processor4.process_isochrones("mock_empty_origins", "out_empty_4", {"mode": "auto", "contour": 5, "origin_res": 10, "target_res": 10})
     
     res3 = memory_db.execute("SELECT COUNT(*) FROM out_empty_3").fetchone()

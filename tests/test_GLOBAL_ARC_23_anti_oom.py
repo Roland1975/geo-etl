@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_23_anti_oom.py
-# VERSION ID: 08
+# VERSION ID: 09
 import duckdb
 from core.logic_10_build_entity_store import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
@@ -10,7 +10,6 @@ def test_GLOBAL_ARC_23_anti_oom_massive_polygon(memory_db: duckdb.DuckDBPyConnec
     [GLOBAL-ARC-23] Anti-OOM Resource Confinement.
     [GLOBAL-ARC-28] Native SQL Mocking strictly adheres to SSOT.
     """
-    # [DAG-ARCHITECTURE] Cible le nouvel exécuteur sémantique
     contract = ParquetContractValidator._get_contract("exec_05_ingest_overture_transit")
     rows = [{
         "id": "'1'",
@@ -35,7 +34,7 @@ def test_GLOBAL_ARC_23_connection_tracker(memory_db: duckdb.DuckDBPyConnection) 
     tracker = ConnectionTracker()
     tracker.active_connections.clear() # Reset for test
     
-    config = {"engine.mode": "memory", "engine.temp_dir": "data/temp_spill", "engine.max_memory": "4GB"}
+    config = {"engine.mode": "memory", "engine.temp_dir": "data/temp_spill", "engine.max_memory_per_thread": "4GB"}
     conn = get_duckdb_connection(config, "test_ctx")
     
     assert "test_ctx" in tracker.active_connections, "Connection was not registered."

@@ -1,7 +1,8 @@
 # core/logic_25_build_isochrones.py
-# VERSION ID: 32
+# VERSION ID: 33
 import json
 import ast
+import math
 import duckdb
 import logging
 import psutil
@@ -32,18 +33,20 @@ class ValhallaRoutingProcessor:
     def __init__(
         self, 
         conn: duckdb.DuckDBPyConnection, 
-        api_url: str = "http://localhost:8002", 
-        smoothing_profiles: Optional[Dict[str, Any]] = None, 
-        habitable_roads_classes: Optional[List[str]] = None, 
-        segmentize_step_m: float = 5.0, 
-        valhalla_timeout_sec: int = 30,
-        config: Optional[Dict[str, Any]] = None
+        config: Dict[str, Any]
     ):
         self.conn = conn
-        self.api_url = api_url
-        self.smoothing_profiles = smoothing_profiles or {}
-        self.valhalla_timeout_sec = valhalla_timeout_sec
-        self.config = config if config is not None else {}
+        self.config = config
+        
+        # [GLOBAL-ARC-25] Strict Config Enforcement natively inside the class
+        try:
+            self.api_url = str(self.config["alias_25__build_isochrones.valhalla_api_url"])
+            self.smoothing_profiles = self.config["alias_25__build_isochrones.isochrone_smoothing_profiles"]
+            self.valhalla_timeout_sec = int(self.config["alias_25__build_isochrones.valhalla_timeout_sec"])
+            self.habitable_roads_classes = self.config["alias_25__build_isochrones.habitable_roads_classes"]
+        except KeyError as e:
+            logger.error(f"[GLOBAL-ARC-25] Strict Config Enforcement failed during ValhallaRoutingProcessor init: {e}")
+            raise e
         
         self.conn.execute("LOAD spatial;")
         
@@ -194,7 +197,8 @@ class ValhallaRoutingProcessor:
         if costing == "transit":
             class_filter = "list_contains(infra_types, 'transit_2') OR list_contains(infra_types, 'transit_3')"
         else:
-            class_filter = "list_has_any(infra_types, ['primary', 'secondary', 'tertiary', 'residential'])"
+            classes_sql = ", ".join([f"'{c}'" for c in self.habitable_roads_classes])
+            class_filter = f"list_has_any(infra_types, [{classes_sql}])"
             
         origins_table = f"tmp_origins_master_{output_table_name}"
         
@@ -258,15 +262,17 @@ class ValhallaRoutingProcessor:
         
         # [GLOBAL-ARC-25] Strict constraint parsing logic 
         try:
-            batch_size = int(self.config["global.spatial_batch_size_io"])
+            max_batch_limit = int(self.config["global.spatial_batch_size_io"])
             max_workers = int(self.config["global.io_max_workers"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing explicit hardware constraint for execution: {e}")
             raise e
             
-        batches = [macro_cells[i:i + batch_size] for i in range(0, len(macro_cells), batch_size)]
+        # [GLOBAL-ARC-41] Dynamic Map-Reduce Batch Sizing
+        dynamic_batch_size = max(1, min(math.ceil(len(macro_cells) / max_workers), max_batch_limit))
+        batches = [macro_cells[i:i + dynamic_batch_size] for i in range(0, len(macro_cells), dynamic_batch_size)]
         
-        logger.info(f"       -> Spatial Partitioning: Splitting routing across {len(macro_cells)} macro-cells into {len(batches)} batches (Max Threads: {max_workers})...")
+        logger.info(f"       -> Spatial Partitioning: Splitting routing across {len(macro_cells)} macro-cells into {len(batches)} batches of {dynamic_batch_size} (Max Threads: {max_workers})...")
         
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
             futures_map = {}

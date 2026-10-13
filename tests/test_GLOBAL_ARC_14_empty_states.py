@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 09
+# VERSION ID: 10
 import duckdb
 import pytest
 from core.logic_10_build_entity_store import SpatialIndexingProcessor
@@ -41,7 +41,7 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     contract_22 = ParquetContractValidator._get_contract("exec_22_build_isochrone_origins")
     ContractMockBuilder.create_table(memory_db, "mock_empty_origins", contract_22, rows=[])
     
-    processor4 = ValhallaRoutingProcessor(memory_db, api_url="http://mock", config=get_mock_config())
+    processor4 = ValhallaRoutingProcessor(memory_db, config=get_mock_config())
     processor4.process_isochrones("mock_empty_origins", "out_empty_4", {"mode": "auto", "contour": 5, "origin_res": 10, "target_res": 10})
     
     contract_6 = ParquetContractValidator.get_master_schema_contract([10], include_siblings=True)
