@@ -1,16 +1,17 @@
 # config/contracts/contract_25_build_isochrones.yaml
-# VERSION ID: 08
+# VERSION ID: 09
 document:
-  title: "GeoParquet Data Contracts - Coverage Matrix"
-  description: "Contrat des Isochrones et Couvertures Spatiales (Valhalla Engine) [REG-H3-SCH-03]. Alignement strict sur la géométrie Résolution 10."
+  title: "GeoParquet Data Contracts - Valhalla Raw WKB Isochrones"
+  description: "Contrat d'extraction brute I/O Valhalla (valhalla_raw_wkb) [GLOBAL-ARC-47]. Stocke la géométrie brute validée et l'indicateur d'îlot topologique [REG-VAL-07], triés par origin_h3_res10, costing, contour [GLOBAL-ARC-50]."
 
 contracts:
   - executor: "exec_25_build_isochrones"
+    contract_id: "valhalla_raw_wkb"
     theme: "ALL_ACTIVE_THEMES"
     metadata:
-      target_crs: "OGC:CRS84"
-      geometry: "Strict Polygon"
-      note: "Résolution H3 dynamique (origin_res / target_res). Isochrones natifs Valhalla conservés en WGS84. Dual Geometry appliquée rigoureusement."
+      target_crs: "EPSG:3812"
+      geometry: "Strict Polygon (WKB/GEOMETRY)"
+      note: "Extraction pure I/O Valhalla (128 threads) sans calcul H3 ni lissage morphologique. Tri Z-Order strict sur (origin_h3_res10, costing, contour)."
     columns:
       - name: "origin_h3_res10"
         type: "BIGINT"
@@ -18,13 +19,7 @@ contracts:
         type: "VARCHAR"
       - name: "contour"
         type: "INTEGER"
-      - name: "h3_cell_res10"
-        type: "BIGINT"
-      - name: "parent_h3_res9"
-        type: "BIGINT"
       - name: "geom_valhalla"
-        type: "GEOMETRY('OGC:CRS84')"
-      - name: "geom_h3_hull"
         type: "GEOMETRY('OGC:CRS84')"
       - name: "is_island"
         type: "BOOLEAN"

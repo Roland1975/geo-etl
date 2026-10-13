@@ -1,20 +1,28 @@
 -- steps/sql/audit_iso_matrix.sql
--- VERSION ID: 02
+-- VERSION ID: 03
 WITH unique_origins AS (
-    SELECT DISTINCT origin_h3_res10, costing, contour, geom_h3_hull, {is_island_expr}
+    SELECT
+        origin_h3_res10,
+        costing,
+        contour,
+        {area_km2_expr} AS area_km2,
+        {is_valid_expr} AS is_valid_geom,
+        {is_island_expr} AS is_island
     FROM read_parquet('{str_path}')
+    GROUP BY origin_h3_res10, costing, contour
 )
-SELECT 
-    costing, contour,
-    COUNT(*) as iso_count,
-    COUNT(DISTINCT origin_h3_res10) as unique_origins,
-    MIN(ST_Area(geom_h3_hull))/1000000.0 as min_reach,
-    MAX(ST_Area(geom_h3_hull))/1000000.0 as max_reach,
-    AVG(ST_Area(geom_h3_hull))/1000000.0 as avg_reach,
-    APPROX_QUANTILE(ST_Area(geom_h3_hull), 0.5)/1000000.0 as med_reach,
-    STDDEV(ST_Area(geom_h3_hull))/1000000.0 as std_reach,
-    SUM(CASE WHEN ST_IsValid(geom_h3_hull) = false THEN 1 ELSE 0 END) as invalid_count,
-    SUM(CASE WHEN is_island = TRUE THEN 1 ELSE 0 END) as island_count
+SELECT
+    costing,
+    contour,
+    COUNT(*) AS iso_count,
+    COUNT(DISTINCT origin_h3_res10) AS unique_origins,
+    MIN(area_km2) AS min_reach,
+    MAX(area_km2) AS max_reach,
+    AVG(area_km2) AS avg_reach,
+    APPROX_QUANTILE(area_km2, 0.5) AS med_reach,
+    STDDEV(area_km2) AS std_reach,
+    SUM(CASE WHEN is_valid_geom = FALSE THEN 1 ELSE 0 END) AS invalid_count,
+    SUM(CASE WHEN is_island = TRUE THEN 1 ELSE 0 END) AS island_count
 FROM unique_origins
 GROUP BY costing, contour
 ORDER BY costing, contour

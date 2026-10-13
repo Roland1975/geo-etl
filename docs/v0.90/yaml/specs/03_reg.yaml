@@ -1,5 +1,5 @@
-# docs/v0.89/yaml/specs/03_reg.yaml
-# VERSION ID: 24
+# docs/v0.90/yaml/specs/03_reg.yaml
+# VERSION ID: 25
 document:
   title: "Business & Geoprocessing Rules (REG-X)"
   description: >
@@ -15,7 +15,7 @@ specifications:
       Le mapping des schémas bruts Overture vers le schéma cible de l'ETL est dicté exclusivement 
       par le bloc `semantic_mapping` du YAML SSOT. Le code DuckDB construit sa requête de projection 
       dynamiquement en lisant le `path` et le `source_type` du contrat, sans logique métier codée en dur.
-    implementation: "executors.exec_semantic_mapping"
+    implementation: "executors.exec_05_ingest_overture_transit"
     test_binding: "test_REG_DL_01_alias_mapping.py"
 
   - id: "REG-GEN-SRC-01"
@@ -25,7 +25,7 @@ specifications:
     description: >
       Alimente l'architecture modulaire en construisant dynamiquement un graphe orienté. 
       L'orchestrateur a l'interdiction formelle d'injecter des variables de chemin. Chaque exécuteur est responsable de 
-      son propre routage via l'évaluation encapsulée `inputs_dict`. Si inactif, lecture silencieuse du `fallback_dir`.
+      son propre routage via l'évaluation encapsulée `inputs_dict`. Si inactif, lecture silencieuse du `fallback_dir` ou de `fallback_<dep>_dir`.
     implementation: "steps.utils_execution.resolve_dependencies()"
     test_binding: "test_GLOBAL_ARC_31_utils.py"
 
@@ -57,7 +57,7 @@ specifications:
       - "ALIAS_FEATURE_STORE"
     title: "Hierarchical Resolutions (Global Scope)"
     description: >
-      Défini globalement (`global.h3_resolutions`) pour découpler et garantissant la synchronisation stricte 
+      Défini globalement (`global.h3_resolutions`) pour découpler et garantir la synchronisation stricte 
       entre l'indexation et le Feature Store. Génère nativement des vecteurs de cellules sur plusieurs résolutions H3.
     implementation: "global.h3_resolutions"
     test_binding: "N/A"
@@ -87,23 +87,25 @@ specifications:
   - id: "REG-H3-SCH-03"
     perimeters:
       - "ALIAS_ROUTING"
-    title: "GeoParquet Isochrone Flattened Schema (Macro/Micro) & Dual Geometry"
+    title: "Decoupled Isochrone Contracts (Raw WKB, Flat H3 & Smooth Hull)"
     description: >
-      Contrat encadrant la génération du schéma Isochrone aplati. Impose l'export de deux géométries : 
-      geom_valhalla (empreinte API) et geom_h3_hull (enveloppe morphologique encapsulant fidèlement les cellules H3).
-    implementation: "get_coverage_schema_contract()"
+      Suite à la scission [GLOBAL-ARC-47], le contrat isochrone est réparti en trois contrats spécialisés :
+      `valhalla_raw_wkb` (Alias 25 : géométrie brute Valhalla et `is_island`), `valhalla_flat_h3` (Alias 26 : 
+      matrice de couverture 100% plate `isochrone_h3_cell` et `parent_h3_res9` triée par Z-Order sans aucune liste), 
+      et `valhalla_smooth_hull` (Alias 27 : enveloppe morphologique `geom_h3_hull`).
+    implementation: "get_raw_isochrone_schema_contract(), get_flat_h3_schema_contract(), get_smooth_hull_schema_contract()"
     test_binding: "test_REG_H3_SCH_02_03_contracts.py"
 
   - id: "REG-H3-OVL-01"
     perimeters:
       - "ALIAS_ROUTING"
-    title: "Flattened Macro/Micro Polyfill & Degenerate Tolerance"
+    title: "Zero-UNNEST Flat Polyfill & Degenerate Tolerance"
     description: >
-      Remplace l'ancienne architecture de matrices imbriquées par un calcul Polyfill direct. Les cellules H3 
-      intersectant l'isoligne WGS84 Valhalla sont retournées sous forme de vecteur simple (BIGINT[]) pour un UNNEST natif.
-      Intègre une tolérance absolue aux déchets topologiques (ex: isochrones effondrés en GeometryCollection) 
-      en renvoyant un vecteur vide au lieu de faire crasher le moteur.
-    implementation: "h3_polyfill_udf"
+      Exécuté dans l'Alias 26 via `ProcessPoolExecutor` [GLOBAL-ARC-48]. Les cellules H3 intersectant l'isoligne 
+      Valhalla (intérieur + tracé de frontière) sont transformées directement en table PyArrow plate 1D 
+      (`polyfill_wkb_to_flat_arrow_table`) sans jamais instancier de colonne `BIGINT[]` ni d'`UNNEST` dans DuckDB.
+      Intègre une tolérance absolue aux déchets topologiques en les ignorant sans crasher.
+    implementation: "h3_polyfill_udf & polyfill_wkb_to_flat_arrow_table"
     test_binding: "test_REG_H3_OVL_01_overlap.py"
 
   - id: "REG-PLC-QUAL-01"
@@ -152,7 +154,7 @@ specifications:
     title: "Isochrone Reprojection"
     description: >
       Force la reprojection immédiate des isochrones GeoJSON WGS84 renvoyés par l'API Valhalla 
-      vers le standard cartésien EPSG:3812 pour les opérations spatiales ultérieures.
+      vers le standard cartésien EPSG:3812 dès l'extraction dans l'Alias 25.
     implementation: "ST_Transform"
     test_binding: "test_REG_VAL_02_reprojection.py"
 
@@ -171,8 +173,8 @@ specifications:
       - "ALIAS_ROUTING"
     title: "Asymmetric Seeding & Macro/Micro Separation"
     description: >
-      Ancre les origines isochrones sur le réseau routier et transit réel. Utilise un Fast Tabular Mode 
-      basé sur les centroïdes H3 si l'index existe, ou une densification géométrique d'urgence sinon.
+      Ancre les origines isochrones sur le réseau routier et transit réel à partir des centroïdes H3 Res 15 
+      pré-calculés dans l'Alias 22.
     implementation: "target_res & origin_res extraction"
     test_binding: "test_REG_VAL_04_adaptative.py"
 
@@ -182,8 +184,8 @@ specifications:
       - "ALIAS_METRICS"
     title: "Parametric Routing Profiles (Global Scope)"
     description: >
-      Défini globalement pour piloter de manière asynchrone la génération des isochrones et dicter 
-      la séquence de consolidation analytique. Injecte les modificateurs de vitesse dans Valhalla.
+      Défini globalement pour piloter la séquence d'extraction des isochrones (Alias 25), de polyfill (Alias 26), 
+      de lissage (Alias 27) et de consolidation analytique (Alias 30/32). Injecte les modificateurs de vitesse dans Valhalla.
     implementation: "origin_centroid & costing_options"
     test_binding: "test_REG_VAL_05_parametric.py"
 
@@ -192,9 +194,9 @@ specifications:
       - "ALIAS_ROUTING"
     title: "Strict Adaptive Isochrone Hull Morphology"
     description: >
-      Sélectionne dynamiquement l'enveloppe morphologique optimale (Convex vs Concave lissé) selon le doublet 
-      (mode, contour). Cette enveloppe doit impérativement dériver mathématiquement de geom_cells_3812.
-    implementation: "core.udfs_spatial.parse_hull_profile"
+      Exécuté de manière isolée et optionnelle dans l'Alias 27. Sélectionne dynamiquement l'enveloppe morphologique 
+      optimale (Convex vs Concave lissé) selon le doublet (mode, contour) à partir des cellules H3 de l'Alias 26.
+    implementation: "core.logic_27_smooth_isochrones & core.udfs_spatial.parse_hull_profile"
     test_binding: "tests/test_REG_VAL_06_adaptive_hull.py"
 
   - id: "REG-VAL-07"
@@ -202,9 +204,9 @@ specifications:
       - "ALIAS_ROUTING"
     title: "Topological Island Detection"
     description: >
-      Détection heuristique post-routage identifiant les anomalies du réseau topologique (Islands). La règle 
+      Détection heuristique dans l'Alias 25 identifiant les anomalies du réseau topologique (Islands). La règle 
       évalue le ratio (Surface en km² / Temps en minutes) et flaggue via is_island = TRUE si inférieur au seuil.
-    implementation: "core/sql/step4_macro.sql & step4_micro.sql"
+    implementation: "core/sql/step4_routing.sql"
     test_binding: "test_REG_VAL_07_islands.py"
 
   - id: "REG-VAL-08"
@@ -213,11 +215,9 @@ specifications:
     title: "Deterministic Multi-Modal Multiplier"
     description: >
       La génération des origines (Alias 22) est strictement décorrélée des profils et fige un seul centroïde 
-      mathématique (Res 15) via un SELECT DISTINCT par cellule Res 10 active. La volumétrie de la Matrice 
-      de Couverture (Alias 25) est le produit exact de [Origines Uniques * Profils Actifs], éclatée spatialement 
-      immédiatement via UNNEST. L'explosion combinatoire qui en résulte (Data Skew) interdit formellement 
-      toute jointure de tableaux (ARRAY/LIST) en aval.
-    implementation: "core/logic_22_build_isochrone_origins.py & core/sql/step4_routing.sql"
+      mathématique (Res 15) via un SELECT DISTINCT par cellule Res 10 active. La Matrice de Couverture (Alias 26) 
+      est générée directement à plat en PyArrow sans jamais passer par des tableaux (ARRAY/LIST) ni UNNEST SQL.
+    implementation: "core/logic_22_build_isochrone_origins.py & core/logic_26_polyfill_isochrones.py"
     test_binding: "N/A"
 
   - id: "REG-METRICS-01"
@@ -225,10 +225,9 @@ specifications:
       - "ALIAS_METRICS"
     title: "Accessibility Metrics Engine"
     description: >
-      Exécute un INNER JOIN strict entre la matrice de couverture et le Feature Store vertical. 
-      Calcule les agrégations finales via COUNT(DISTINCT entity_id) sans nécessiter d'éclatement 
-      supplémentaire, produisant une table de métriques 100% scalaire.
-    implementation: "INNER JOIN ON h3_cell_resX"
+      Exécute un INNER JOIN strict entre la matrice de couverture plate (`isochrone_h3_cell`) et le Feature Store vertical (`h3_index`). 
+      Calcule les agrégations finales via COUNT(DISTINCT entity_id) produisant une table de métriques 100% scalaire.
+    implementation: "INNER JOIN ON isochrone_h3_cell = h3_index"
     test_binding: "test_REG_METRICS_01_consolidation.py"
 
   - id: "REG-GEO-02"
@@ -238,5 +237,5 @@ specifications:
     description: >
       Détermine les relations de voisinage entre le réseau routier et les bâtiments via Ray-Casting. 
       L'occlusion est résolue par un Early Stopping. Garantit la détection des bâtiments d'angle (Corner Buildings).
-    implementation: "Step6TopologyProcessor.process_face_to_face()"
+    implementation: "TopologyProcessor.process_face_to_face()"
     test_binding: "test_REG_GEO_02_face_to_face.py"

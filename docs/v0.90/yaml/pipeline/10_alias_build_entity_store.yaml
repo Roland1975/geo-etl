@@ -1,4 +1,4 @@
-# docs/v0.89/yaml/pipeline/10_alias_build_entity_store.yaml
+# docs/v0.90/yaml/pipeline/10_alias_build_entity_store.yaml
 # VERSION ID: 07
 document:
   title: "GEO ETL Pipeline - Alias Build Entity Store"
