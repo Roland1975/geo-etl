@@ -1,8 +1,8 @@
 # docs/v0.88/yaml/pipeline/00_pre_flight.yaml
-# VERSION ID: 07
+# VERSION ID: 08
 document:
   title: "GEO ETL Pipeline - Pre-Flight"
-  version: "v0.87"
+  version: "v0.88"
   description: "Workflow algorithmique, contrats de données et logique de génération UI (SSOT & Data-Driven Documentation)."
 
 steps:
@@ -12,7 +12,7 @@ steps:
     ini_keys:
       - key: "engine.active_profile"
         tag: "[GLOBAL-CFG-1]"
-        description: "Injecte dynamiquement un profil matériel (ex: 'fair', 'aggressive') qui découple et plafonne la concurrence CPU (DuckDB) et I/O (Valhalla)."
+        description: "Injecte dynamiquement un profil matériel encapsulant la concurrence CPU/I/O, le plafond de RAM élastique par thread (max_memory_per_thread) et le buffer Parquet (parquet_row_group_size)."
       - key: "engine.mode"
         tag: "[GLOBAL-CFG-1]"
         description: "Contrôle la stratégie d'allocation DuckDB (mode 'memory' pour la vitesse ou 'disk' pour le spill-to-disk)."
@@ -31,7 +31,7 @@ steps:
           - "Deny permissive config.get(\"key\", \"default\") access. Throw Fail-Fast KeyError if values are missing in settings.ini [GLOBAL-ARC-25]."
           - "Evaluate pipeline stages dynamically via strictly enforced alias.enabled boolean flags [GLOBAL-CFG-2]."
           - "Enforce CLI-driven dynamic routing via DevEx CLI. Manual INI editing is strictly prohibited to prevent fallback routing corruption [GLOBAL-ARC-35] [TOOL-DEVEX-01]."
-          - "Inject dynamic hardware limits (cpu_max_workers, io_max_workers, spatial_batch_size_cpu, spatial_batch_size_io) from the active engine profile."
+          - "Inject dynamic hardware limits (cpu_max_workers, io_max_workers, spatial_batch_size_cpu, spatial_batch_size_io, max_memory_per_thread, parquet_row_group_size) from the active engine profile."
       - id: "3"
         name: "Time Capsule Tollgate [GLOBAL-ARC-4]"
         details:
@@ -40,5 +40,6 @@ steps:
       La phase Pre-Flight garantit l'intégrité absolue de l'environnement avant la moindre allocation de ressources géospatiales. 
       L'orchestration des étapes est dictée par la DevEx CLI [TOOL-DEVEX-01] qui mute les fragments INI et résout la logique de fallback dynamiquement.
       Le moteur de configuration charge les fragments dans un dictionnaire StrictConfig (Fail-Fast) [GLOBAL-ARC-25] et injecte les limites 
-      du Profil Matériel Actif (cpu_max_workers, io_max_workers), découplant formellement la charge de calcul de la charge réseau [GLOBAL-ARC-42].
+      matérielles globales. Les plafonds de RAM élastique (max_memory_per_thread) et les buffers d'écriture (parquet_row_group_size) sont désormais 
+      résolus nativement depuis le profil actif pour prévenir formellement l'I/O Thrashing et les OOM (Out-of-Memory).
       Le système fige cet état via une capsule temporelle (Time Capsule) pour assurer une reproductibilité à 100% de l'exécution [GLOBAL-ARC-4].

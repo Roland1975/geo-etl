@@ -1,5 +1,5 @@
 # docs/v0.88/yaml/specs/01_global_arc.yaml
-# VERSION ID: 20
+# VERSION ID: 21
 document:
   title: "Architectural & Configuration Constraints (GLOBAL-ARC / GLOBAL-CFG)"
   description: "Règles fondamentales d'architecture, de configuration centralisée, de gestion mémoire et de résilience du pipeline."
@@ -112,7 +112,7 @@ specifications:
     perimeters:
       - "CONFIG"
     title: "Strict Configuration Enforcement"
-    description: "Interdit l'accès permissif aux variables (pas de fallback par défaut dans le code). Lève immédiatement une KeyError (Fail-Fast) si des clés manquent dans le dictionnaire StrictConfig. Résout dynamiquement les profils matériels."
+    description: "Interdit l'accès permissif aux variables (pas de fallback par défaut dans le code). Lève immédiatement une KeyError (Fail-Fast) si des clés manquent dans le dictionnaire StrictConfig. Résout dynamiquement les profils matériels (CPU, I/O, RAM par thread)."
     implementation: "StrictConfig"
     test_binding: "test_GLOBAL_ARC_25_config.py, test_GLOBAL_ARC_25_ini_format.py"
 
@@ -242,24 +242,24 @@ specifications:
       - "ALIAS_ROUTING"
       - "ALIAS_METRICS"
     title: "Spatial Partitioning & Work Unit Isolation"
-    description: "Afin de garantir une scalabilité infinie, l'espace doit être découpé en macro-cellules. Ce partitionnement DOIT exploiter la colonne `parent_h3_res9` générée nativement en SQL, évitant formellement tout appel UDF."
-    implementation: "WHERE parent_h3_res9 IN (...)"
+    description: "L'espace est découpé dynamiquement en macro-cellules (`parent_h3_res9`) calculées à la volée. La taille du lot est ajustée via `math.ceil(len(macro_cells) / max_workers)` pour garantir l'utilisation de 100% des threads sur petits territoires, tout en étant strictement plafonnée par `spatial_batch_size_*` pour protéger la mémoire."
+    implementation: "batch_size = max(1, min(math.ceil(len(macro_cells) / max_workers), max_batch_limit))"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
 
   - id: "GLOBAL-ARC-42"
     perimeters:
       - "ALIAS_METRICS"
       - "ALIAS_ROUTING"
-    title: "Anti-MVCC Map-Reduce Architecture"
-    description: "L'ancienne approche séquentielle avec Accumulate/Flush/Drop est bannie. Les traitements lourds doivent instancier un `ThreadPoolExecutor` pilotant des connexions DuckDB isolées qui écrivent directement sur le disque en fin de scope, annulant totalement la rétention MVCC."
-    implementation: "ThreadPoolExecutor -> get_duckdb_connection() -> COPY TO 'chunk.parquet' -> conn.close()"
+    title: "Anti-MVCC Map-Reduce & Elastic RAM Architecture"
+    description: "Chaque worker isolé reçoit une limite RAM élastique stricte (`max_memory_per_thread`). Tout dépassement pendant un JOIN lourd déclenche un Spill-to-Disk natif dans un dossier temporaire dédié. Les résultats sont copiés directement sur disque en fin de scope, annulant la rétention MVCC sans crasher l'OS."
+    implementation: "PRAGMA memory_limit='XGB'; ThreadPoolExecutor -> get_duckdb_connection() -> COPY TO 'chunk.parquet'"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
 
   - id: "GLOBAL-ARC-43"
     perimeters:
       - "GLOBAL"
     title: "Parquet Writer Throttling (Anti-Spike)"
-    description: "Tout export `COPY` massif doit imposer un `ROW_GROUP_SIZE` strict via la configuration pour empêcher DuckDB d'allouer des buffers de compression immenses en RAM."
+    description: "Tout export `COPY` massif doit imposer un `ROW_GROUP_SIZE` strict via le profil matériel actif (et non plus globalement) pour empêcher DuckDB d'allouer des buffers de compression immenses en RAM, particulièrement avec des colonnes de vecteurs VARCHAR[]."
     implementation: "COPY ... (FORMAT PARQUET, ROW_GROUP_SIZE X)"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
 
@@ -276,7 +276,7 @@ specifications:
     perimeters:
       - "CONFIG"
     title: "Dynamic Configuration Mapping"
-    description: "Charge dynamiquement les fragments de fichiers INI, évalue les profils matériels (engine.profiles) et les fusionne dans un dictionnaire Python StrictConfig plat."
+    description: "Charge dynamiquement les fragments de fichiers INI, évalue les profils matériels (CPU, I/O, parquet_row_group_size, max_memory_per_thread) et les fusionne dans un dictionnaire Python StrictConfig plat."
     implementation: "load_config()"
     test_binding: "test_GLOBAL_ARC_25_config.py"
 
