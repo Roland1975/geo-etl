@@ -1,5 +1,5 @@
 # tests/conftest.py
-# VERSION ID: 29
+# VERSION ID: 30
 
 import pytest
 import duckdb
@@ -28,6 +28,7 @@ def get_mock_config() -> Dict[str, Any]:
         "global.spatial_batch_size_io": 10,
         "global.parquet_row_group_size": 100000,
         "engine.max_memory_per_thread": "1GB",
+        "engine.max_memory_global": "4GB",
         "global.toi_name": "test_toi",
         "global.toi": [4.34, 50.80, 4.37, 50.82],
         "global.h3_resolutions": [8, 9, 10],

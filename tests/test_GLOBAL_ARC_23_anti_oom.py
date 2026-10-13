@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_23_anti_oom.py
-# VERSION ID: 09
+# VERSION ID: 10
 import duckdb
 from core.logic_10_build_entity_store import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
@@ -34,7 +34,12 @@ def test_GLOBAL_ARC_23_connection_tracker(memory_db: duckdb.DuckDBPyConnection) 
     tracker = ConnectionTracker()
     tracker.active_connections.clear() # Reset for test
     
-    config = {"engine.mode": "memory", "engine.temp_dir": "data/temp_spill", "engine.max_memory_per_thread": "4GB"}
+    config = {
+        "engine.mode": "memory", 
+        "engine.temp_dir": "data/temp_spill", 
+        "engine.max_memory_per_thread": "4GB",
+        "engine.max_memory_global": "4GB"
+    }
     conn = get_duckdb_connection(config, "test_ctx")
     
     assert "test_ctx" in tracker.active_connections, "Connection was not registered."

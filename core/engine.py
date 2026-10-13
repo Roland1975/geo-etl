@@ -1,5 +1,5 @@
 # core/engine.py
-# VERSION ID: 06
+# VERSION ID: 07
 import duckdb
 import shutil
 import logging
@@ -93,8 +93,13 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
     if mode == "disk":
         try:
             base_temp_dir = Path(str(config["engine.temp_dir"]))
-            # [GLOBAL-ARC-23] Injection du plafond mémoire élastique par thread
-            mem_limit = str(config["engine.max_memory_per_thread"])
+            
+            # [GLOBAL-ARC-42] Asymétrie des Plafonds Mémoire
+            if "worker" in context_id.lower():
+                mem_limit = str(config["engine.max_memory_per_thread"])
+            else:
+                mem_limit = str(config["engine.max_memory_global"])
+                
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Strict Config Enforcement: Missing disk configuration: {e}")
             raise

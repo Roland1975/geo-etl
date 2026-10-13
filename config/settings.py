@@ -1,5 +1,5 @@
 # config/settings.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import os
 import configparser
@@ -87,7 +87,7 @@ def load_config(ini_dir_name: str = "ini") -> StrictConfig:
         else:
             raise KeyError(f"[GLOBAL-ARC-25] Strict Configuration Enforcement: Active TOI '{active_toi}' lacks a defined bounding box key '{toi_key}'.")
 
-    # [GLOBAL-ARC-25] Dynamic Hardware Profile Injection & Fallback (Option 2B)
+    # [GLOBAL-ARC-25] Dynamic Hardware Profile Injection & Fallback
     if "engine.active_profile" in config_dict:
         active_profile_name = str(config_dict["engine.active_profile"]).lower()
         profile_key = f"engine.profiles.{active_profile_name}"
@@ -100,6 +100,7 @@ def load_config(ini_dir_name: str = "ini") -> StrictConfig:
             config_dict["global.spatial_batch_size_io"] = profile["spatial_batch_size_io"]
             config_dict["global.parquet_row_group_size"] = profile["parquet_row_group_size"]
             config_dict["engine.max_memory_per_thread"] = profile["max_memory_per_thread"]
+            config_dict["engine.max_memory_global"] = profile["max_memory_global"]
             
             # Alias temporaire pour prévenir les crashs des alias non migrés
             if "global.max_threads" not in config_dict:
