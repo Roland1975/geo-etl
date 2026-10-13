@@ -1,5 +1,5 @@
 # config/settings.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import os
 import configparser
@@ -77,7 +77,6 @@ def load_config(ini_dir_name: str = "ini") -> StrictConfig:
             config_dict[flat_key] = parsed_val
 
     # [GLOBAL-DEF-TOI] Dynamic Bounding Box Injection
-    # Centralizes backward compatibility with existing steps requiring global.toi_name
     if "global.active_toi" in config_dict:
         active_toi = str(config_dict["global.active_toi"])
         config_dict["global.toi_name"] = active_toi
@@ -87,6 +86,24 @@ def load_config(ini_dir_name: str = "ini") -> StrictConfig:
             config_dict["global.toi"] = config_dict[toi_key]
         else:
             raise KeyError(f"[GLOBAL-ARC-25] Strict Configuration Enforcement: Active TOI '{active_toi}' lacks a defined bounding box key '{toi_key}'.")
+
+    # [GLOBAL-ARC-25] Dynamic Hardware Profile Injection & Fallback (Option 2B)
+    if "engine.active_profile" in config_dict:
+        active_profile_name = str(config_dict["engine.active_profile"]).lower()
+        profile_key = f"engine.profiles.{active_profile_name}"
+        
+        if profile_key in config_dict:
+            profile = config_dict[profile_key]
+            config_dict["global.cpu_max_workers"] = profile["cpu_max_workers"]
+            config_dict["global.io_max_workers"] = profile["io_max_workers"]
+            config_dict["global.spatial_batch_size_cpu"] = profile["spatial_batch_size_cpu"]
+            config_dict["global.spatial_batch_size_io"] = profile["spatial_batch_size_io"]
+            
+            # Alias temporaire pour prévenir les crashs des alias non migrés
+            if "global.max_threads" not in config_dict:
+                config_dict["global.max_threads"] = profile["cpu_max_workers"]
+        else:
+            raise KeyError(f"[GLOBAL-ARC-25] Strict Configuration Enforcement: Active profile '{active_profile_name}' lacks a definition in [engine.profiles].")
 
     return config_dict
 

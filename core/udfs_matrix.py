@@ -1,5 +1,5 @@
 # core/udfs_matrix.py
-# VERSION ID: 11
+# VERSION ID: 12
 import json
 import logging
 from typing import Callable, Any, Dict, Optional, List
@@ -59,16 +59,15 @@ def build_valhalla_isochrone_udf(
     api_url: str, 
     smoothing_profiles: Dict[str, Any], 
     progress_callback: Optional[Callable[[str, int, int], None]] = None,
-    timeout_sec: int = 30,
-    concurrency: int = 16
+    timeout_sec: int = 30
 ) -> Callable[[pa.Array, pa.Array, pa.Array, pa.Array, pa.Array], pa.Array]:
     """
     [GLOBAL-ARC-12] Vectorized PyArrow UDF for Valhalla HTTP Calls.
     [GLOBAL-ARC-23] Anti-OOM: Intercepts the GeoJSON from Valhalla and instantly converts it
     to binary WKB using Shapely. Returns pa.binary() to DuckDB.
-    Re-introduces safe ThreadPoolExecutor scoped exclusively per PyArrow chunk to saturate Network I/O.
+    [GLOBAL-ARC-39] Zero-Nested Threading: Concurrency is strictly driven by the external 
+    Map-Reduce Map threads (DuckDB IO workers) to prevent GIL/Socket saturation.
     """
-    import concurrent.futures
     import requests
     from requests.adapters import HTTPAdapter
     
@@ -79,15 +78,15 @@ def build_valhalla_isochrone_udf(
         contours = contour_col.to_pylist()
         opts = opts_col.to_pylist()
         
-        results: List[Optional[bytes]] = [None] * len(lons)
+        results: List[Optional[bytes]] = []
         
+        # Isolation session unitaire (1 session synchrone par worker PyArrow/DuckDB)
         session = requests.Session()
-        # Fix urllib3 connection pool warning by matching maxsize to our concurrency level
-        adapter = HTTPAdapter(pool_connections=concurrency, pool_maxsize=concurrency)
+        adapter = HTTPAdapter(pool_connections=1, pool_maxsize=1)
         session.mount('http://', adapter)
         session.mount('https://', adapter)
         
-        def fetch_isochrone(i: int) -> tuple[int, Optional[bytes]]:
+        for i in range(len(lons)):
             lon = lons[i]
             lat = lats[i]
             costing = costings[i]
@@ -95,7 +94,8 @@ def build_valhalla_isochrone_udf(
             opt_str = opts[i]
             
             if lon is None or lat is None or costing is None or contour is None:
-                return i, None
+                results.append(None)
+                continue
                 
             custom_opts = {}
             if opt_str:
@@ -132,16 +132,11 @@ def build_valhalla_isochrone_udf(
                 features = data.get("features", [])
                 if features:
                     geom_shape = shapely.geometry.shape(features[0]["geometry"])
-                    return i, shapely.wkb.dumps(geom_shape)
-                return i, None
+                    results.append(shapely.wkb.dumps(geom_shape))
+                else:
+                    results.append(None)
             except Exception:
-                return i, None
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as executor:
-            future_to_idx = {executor.submit(fetch_isochrone, i): i for i in range(len(lons))}
-            for future in concurrent.futures.as_completed(future_to_idx):
-                i, res = future.result()
-                results[i] = res
+                results.append(None)
                 
         if len(lons) > 0 and progress_callback is not None:
             progress_callback(costings[0] if costings else "unknown", contours[0] if contours else 0, len(lons))

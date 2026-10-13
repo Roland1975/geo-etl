@@ -1,5 +1,5 @@
 # core/logic_30_consolidate_metrics.py
-# VERSION ID: 29
+# VERSION ID: 30
 import duckdb
 import logging
 import psutil
@@ -129,7 +129,7 @@ class MetricsConsolidationProcessor:
 
     def process_metrics(self, matrix_expr: str, fs_expr: str, lookups: Dict[str, str], output_table_name: str, target_res: int) -> None:
         """
-        [GLOBAL-ARC-23] Anti-OOM Map-Reduce 3.0 (Native DuckDB Partitioning).
+        [GLOBAL-ARC-23] Anti-OOM Map-Reduce Zero-MVCC (Native DuckDB Partitioning).
         Orchestrates an isolated ThreadPoolExecutor using rigorous parameter controls via INI [GLOBAL-ARC-25].
         """
         res = self.conn.execute(f"SELECT COUNT(DISTINCT origin_h3_res10) FROM {matrix_expr}").fetchone()
@@ -154,12 +154,12 @@ class MetricsConsolidationProcessor:
         macro_cells_query = f"SELECT DISTINCT parent_h3_res9 FROM {matrix_expr} WHERE parent_h3_res9 IS NOT NULL"
         macro_cells = [r[0] for r in self.conn.execute(macro_cells_query).fetchall() if r[0] is not None]
         
-        # [GLOBAL-ARC-25] Strict constraint parsing logic 
+        # [GLOBAL-ARC-25] Strict hardware profile parsing logic 
         try:
-            batch_size = int(self.config["alias_30__consolidate_metrics.macro_cell_flush_interval"])
-            max_workers = int(self.config["alias_30__consolidate_metrics.max_threads"])
+            batch_size = int(self.config["global.spatial_batch_size_cpu"])
+            max_workers = int(self.config["global.cpu_max_workers"])
         except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Missing explicit constraint for execution: {e}")
+            logger.error(f"[GLOBAL-ARC-25] Missing explicit hardware profile constraint for execution: {e}")
             raise e
             
         batches = [macro_cells[i:i + batch_size] for i in range(0, len(macro_cells), batch_size)]

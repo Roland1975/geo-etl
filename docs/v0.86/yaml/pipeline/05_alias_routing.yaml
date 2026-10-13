@@ -1,0 +1,70 @@
+# docs/v0.86/yaml/pipeline/05_alias_routing.yaml
+# VERSION ID: 14
+document:
+  title: "GEO ETL Pipeline - Alias Routing"
+  version: "v0.80"
+  description: "Routage réseau-centré Valhalla et matrice de couverture aplatie (Dual Geometry) sous architecture DAG Map-Reduce."
+
+steps:
+  - id: "alias_routing"
+    title: "Alias Routing: Network-Centric Routing & Strict Dual Geometry Matrix"
+    ini_keys:
+      - key: "alias_routing.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'alias."
+      - key: "alias_routing.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Déclaration formelle des dépendances amont (ex: ['alias_filtering', 'alias_build_isochrone_origins'])."
+      - key: "alias_routing.valhalla_api_url"
+        tag: "[REG-VAL-02]"
+        description: "Point de terminaison (URI) du moteur de routage Docker Valhalla local."
+      - key: "global.io_max_workers"
+        tag: "[GLOBAL-ARC-42]"
+        description: "Taille du pool de threads externes (Map-Reduce) dictée par le profil matériel pour maximiser les requêtes I/O réseau vers l'API Valhalla."
+      - key: "global.spatial_batch_size_io"
+        tag: "[GLOBAL-ARC-42]"
+        description: "Nombre de macro-cellules H3 traitées par chaque worker I/O."
+      - key: "global.routing_profiles"
+        tag: "[REG-VAL-05]"
+        description: "Matrice de profils définissant le mode de transport, l'isochrone, modificateurs de vitesse et résolutions."
+      - key: "alias_routing.isochrone_smoothing_profiles"
+        tag: "[REG-VAL-03]"
+        description: "Profils de lissage dynamique (denoise, generalize) injectés au moteur Valhalla pour prévenir la fragmentation."
+      - key: "alias_routing.isochrone_hull_profiles"
+        tag: "[REG-VAL-06]"
+        description: "Matrice de profils paramétriques d'enveloppe morphologique par mode (Méthode Convex/Concave, Ratio Concave, Tolérance de lissage)."
+      - key: "alias_routing.island_area_ratio_thresholds"
+        tag: "[REG-VAL-07]"
+        description: "Seuils pour la détection heuristique d'îlots topologiques déconnectés du réseau (Islands)."
+    data_flow:
+      read: "Routing origins resolved securely via the DAG inputs_dict."
+      write: "isochrones_X_Ym_toi.parquet files containing the Flattened Macro/Micro Schema with Dual Geometries, written in data/runs/ISO_XXXXXX/alias_routing/."
+    tasks:
+      - id: "1"
+        name: "Asymmetric Seeding & Parametric Routing [REG-VAL-04]"
+        details:
+          - "Read absolute mathematical centroids (Res 15) pre-computed in Alias 22."
+          - "Execute routing leveraging Map-Reduce Zero-MVCC architecture driven by `global.io_max_workers` [GLOBAL-ARC-42]."
+      - id: "2"
+        name: "Zero-MVCC Map-Reduce & Strict Topological Lineage [GLOBAL-ARC-32]"
+        details:
+          - "Split origin cells into chunks defined by `spatial_batch_size_io` and process via isolated ThreadPool workers."
+          - "Execute Flattened Macro/Micro Polyfill natively returning BIGINT[] arrays inside the workers."
+          - "Flush chunks directly to isolated parquet files to definitively bypass DuckDB MVCC retention [GLOBAL-ARC-42]."
+      - id: "3"
+        name: "Anti-Unnest Hull Generation & Native Parent Grouping [GLOBAL-ARC-33]"
+        details:
+          - "Calculate mathematical isochrone Vernis (geom_h3_hull) strictly against the valid cells."
+          - "Compute native parent_h3_res9 directly in SQL to permanently bypass the Python UDF overhead downstream."
+      - id: "4"
+        name: "Data Contract (Coverage Schema) [GLOBAL-ARC-44]"
+        details:
+          - "Reassemble chunks using a zero-RAM streaming `CREATE VIEW` before executing the validated final COPY."
+          - "GeoParquet Contract [REG-H3-SCH-03]: Strictly validated against SSOT before export."
+    business_logic: >
+      Cet alias orchestre la modélisation de l'accessibilité multimodale sous la contrainte d'une architecture Map-Reduce Zero-MVCC [GLOBAL-ARC-42].
+      Alimenté par les origines déterministes de l'Alias 22, le moteur déploie une concurrence I/O externe (dictée par le profil matériel actif)
+      pour saturer Valhalla. L'ancienne concurrence interne au sein des UDFs a été éradiquée pour prévenir les deadlocks (GIL).
+      Les géométries générées servent de base topologique pour l'enveloppe paramétrique `geom_h3_hull` [REG-VAL-06].
+      L'ordre d'évaluation SQL [GLOBAL-ARC-33] génère la colonne de partitionnement macro `parent_h3_res9` nativement.
+      L'agrégation finale s'opère via une Vue Virtuelle pour garantir un flux disque-à-disque sans engorgement de la RAM [GLOBAL-ARC-44].

@@ -1,5 +1,5 @@
 # tests/conftest.py
-# VERSION ID: 23
+# VERSION ID: 26
 
 import pytest
 import duckdb
@@ -16,16 +16,20 @@ def memory_db() -> Generator[duckdb.DuckDBPyConnection, None, None]:
 def get_mock_config() -> Dict[str, Any]:
     """
     Provides a globally compliant StrictConfig mock utilizing the new DAG alias naming.
-    Prevents Fail-Fast crashes during test executions.
+    [GLOBAL-ARC-25] Includes the new unified hardware profiles.
     """
     return {
         "engine.mode": "memory",
+        "engine.active_profile": "fair",
+        "global.cpu_max_workers": 2,
+        "global.io_max_workers": 4,
+        "global.spatial_batch_size_cpu": 10,
+        "global.spatial_batch_size_io": 10,
         "global.toi_name": "test_toi",
         "global.toi": [4.34, 50.80, 4.37, 50.82],
         "global.h3_resolutions": [8, 9, 10],
         "global.segmentize_step_m": 5.0,
         "global.export_parquet": False,
-        "global.max_threads": 2,
         "global.parquet_row_group_size": 100000,
         "global.transit_baseline_dir": "data/baselines/transit",
         "global.overture_base_dir": "data/in/overture",
@@ -89,9 +93,6 @@ def get_mock_config() -> Dict[str, Any]:
         "alias_25__build_isochrones.load_alias_22__build_isochrone_origins_current_run": True,
         "alias_25__build_isochrones.valhalla_api_url": "http://localhost:8002",
         "alias_25__build_isochrones.valhalla_timeout_sec": 30,
-        "alias_25__build_isochrones.max_threads": 2,
-        "alias_25__build_isochrones.valhalla_concurrency": 16,
-        "alias_25__build_isochrones.macro_cell_flush_interval": 50,
         "alias_25__build_isochrones.island_area_ratio_thresholds": '{"pedestrian": 0.1, "bicycle": 0.1, "auto": 0.1, "transit": 0.1}',
         "alias_25__build_isochrones.isochrone_smoothing_profiles": {},
         "alias_25__build_isochrones.isochrone_hull_profiles": {
@@ -109,8 +110,6 @@ def get_mock_config() -> Dict[str, Any]:
         "alias_30__consolidate_metrics.load_alias_20__build_feature_store_current_run": True,
         "alias_30__consolidate_metrics.load_alias_25__build_isochrones_current_run": True,
         "alias_30__consolidate_metrics.load_alias_27__build_spatial_lookups_current_run": True,
-        "alias_30__consolidate_metrics.macro_cell_flush_interval": 50,
-        "alias_30__consolidate_metrics.max_threads": 4,
         
         "alias_35__topology_face_to_face.enabled": True,
         "alias_35__topology_face_to_face.road_parameters": '{"residential": {"distances": [3.0], "active_passes": [1], "seg": 5.0}}',

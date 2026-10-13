@@ -1,5 +1,5 @@
 # core/logic_25_build_isochrones.py
-# VERSION ID: 31
+# VERSION ID: 32
 import json
 import ast
 import duckdb
@@ -9,6 +9,7 @@ import threading
 import tempfile
 import uuid
 import shutil
+import concurrent.futures
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 
@@ -25,6 +26,7 @@ logger = logging.getLogger(__name__)
 class ValhallaRoutingProcessor:
     """
     [GLOBAL-ARC-23] Anti-OOM Map-Reduce orchestrator.
+    [GLOBAL-ARC-11] Strict Multithread Isolation separating CPU processing from I/O constraints.
     Consumes precise mathematical origins from Alias 22 and streams WKB geometries from Valhalla.
     """
     def __init__(
@@ -51,7 +53,7 @@ class ValhallaRoutingProcessor:
         self.lock = threading.Lock()
         self._temp_dirs: List[Path] = []
         
-        self._register_udfs()
+        self._register_udfs(self.conn)
 
     def cleanup(self) -> None:
         for d in self._temp_dirs:
@@ -72,12 +74,12 @@ class ValhallaRoutingProcessor:
                     pct = min((self.processed_calls / self.total_calls) * 100, 100)
                     logger.info(f"   ⏳ [{costing.upper()} - {contour}m] Routing Progress: {self.processed_calls}/{self.total_calls} ({pct:.0f}%) | OS RAM: {current_mem:.1f} MB")
 
-    def _register_udfs(self) -> None:
-        register_core_spatial_udfs(self.conn)
+    def _register_udfs(self, target_conn: duckdb.DuckDBPyConnection) -> None:
+        register_core_spatial_udfs(target_conn)
 
         def _safe_create(name: str, func: Any, parameters: list, return_type: Any, **kwargs: Any) -> None:
             try:
-                self.conn.create_function(name, func, parameters, return_type, **kwargs)
+                target_conn.create_function(name, func, parameters, return_type, **kwargs)
             except duckdb.NotImplementedException:
                 pass
 
@@ -115,18 +117,11 @@ class ValhallaRoutingProcessor:
         _safe_create("h3_cell_to_lat_udf", _h3_cell_to_lat_udf, [int], float, null_handling="special")
         _safe_create("h3_cell_to_lng_udf", _h3_cell_to_lng_udf, [int], float, null_handling="special")
 
-        # Extraction stricte de la concurrence I/O depuis l'INI
-        try:
-            valhalla_concurrency = int(self.config["alias_25__build_isochrones.valhalla_concurrency"])
-        except KeyError:
-            valhalla_concurrency = 16
-
         valhalla_wkb_udf = build_valhalla_isochrone_udf(
             self.api_url, 
             self.smoothing_profiles, 
             self._update_progress, 
-            self.valhalla_timeout_sec,
-            valhalla_concurrency
+            self.valhalla_timeout_sec
         )
         
         _safe_create(
@@ -139,15 +134,51 @@ class ValhallaRoutingProcessor:
             null_handling="special"
         )
 
-    def _flush_chunk_to_disk(self, tmp_table: str, chunk_path: Path, idx: int, total_cells: int) -> None:
+    def _process_chunk(self, batch_cells: List[int], chunk_id: int, origins_expr: str, temp_dir: Path, costing: str, contour: int, opts_str: str, hull_expr: str, island_threshold: float, sql_template: str) -> None:
+        """
+        [GLOBAL-ARC-40] Lexical Scoping & Native Garbage Collection.
+        [GLOBAL-ARC-11] Multithread Isolation.
+        """
+        from core.engine import get_duckdb_connection
+        conn_thread = get_duckdb_connection(self.config, context_id=f"valhalla_worker_{chunk_id}")
+        
         try:
-            row_group_size = int(self.config["global.parquet_row_group_size"])
-        except KeyError:
-            raise KeyError("[GLOBAL-ARC-25] Missing 'global.parquet_row_group_size' in config.")
+            conn_thread.execute("LOAD spatial;")
+            self._register_udfs(conn_thread)
             
-        self.conn.execute(f"COPY {tmp_table} TO '{chunk_path.as_posix()}' (FORMAT PARQUET, ROW_GROUP_SIZE {row_group_size})")
-        current_mem = psutil.Process().memory_info().rss / (1024 * 1024)
-        logger.info(f"       -> Flushed {idx+1}/{total_cells} routing macro-cells to disk... | OS RAM: {current_mem:.1f} MB")
+            try:
+                row_group_size = int(self.config["global.parquet_row_group_size"])
+            except KeyError as e:
+                raise KeyError(f"[GLOBAL-ARC-25] Missing 'global.parquet_row_group_size' in config: {e}")
+                
+            cells_str = ", ".join(str(c) for c in batch_cells)
+            chunk_path = temp_dir / f"chunk_{chunk_id}.parquet"
+            
+            conn_thread.execute(f"""
+                CREATE TEMP TABLE tmp_chunk_origins AS 
+                SELECT * FROM {origins_expr} 
+                WHERE h3_to_parent_udf(origin_h3_res10, 8) IN ({cells_str})
+            """)
+            
+            chunk_sql = sql_template.format(
+                costing=costing,
+                contour=contour,
+                opts_str=opts_str,
+                hull_expr=hull_expr,
+                island_threshold=island_threshold
+            )
+            
+            sql = f"COPY ({chunk_sql}) TO '{chunk_path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})"
+            conn_thread.execute(sql)
+            
+            current_mem = psutil.Process().memory_info().rss / (1024 * 1024)
+            logger.info(f"       -> [Worker {chunk_id}] Flushed {len(batch_cells)} macro-cells to disk... | OS RAM: {current_mem:.1f} MB")
+            
+        except Exception as e:
+            logger.error(f"[GLOBAL-ARC-27] Critical Error in Valhalla Worker {chunk_id}: {e}")
+            raise e
+        finally:
+            conn_thread.close()
 
     def process_isochrones(self, source_expression: str, output_table_name: str, profile: Dict[str, Any]) -> None:
         try:
@@ -195,11 +226,18 @@ class ValhallaRoutingProcessor:
              self.conn.execute(f"CREATE VIEW {output_table_name} AS SELECT {', '.join(empty_cols)} WHERE 1=0")
              return
 
-        temp_dir = Path(tempfile.gettempdir()) / f"valhalla_chunks_{uuid.uuid4().hex[:8]}"
-        temp_dir.mkdir(parents=True, exist_ok=True)
-        self._temp_dirs.append(temp_dir)
+        # Scaffolding the workspace
+        root_temp_dir = Path(tempfile.gettempdir()) / f"valhalla_chunks_{uuid.uuid4().hex[:8]}"
+        root_temp_dir.mkdir(parents=True, exist_ok=True)
+        self._temp_dirs.append(root_temp_dir)
         
-        tmp_accum_table = f"tmp_accum_rout_{uuid.uuid4().hex[:8]}"
+        chunks_dir = root_temp_dir / "chunks"
+        chunks_dir.mkdir(exist_ok=True)
+        
+        origins_parquet = root_temp_dir / "filtered_origins.parquet"
+        self.conn.execute(f"COPY (SELECT * FROM {origins_table}) TO '{origins_parquet.as_posix()}' (FORMAT PARQUET)")
+        origins_expr = f"read_parquet('{origins_parquet.as_posix()}')"
+        
         hull_expr = get_hull_sql_expression(self.config, costing, contour, geom_cells_col="geom_cells_3812")
         
         island_key = "alias_25__build_isochrones.island_area_ratio_thresholds"
@@ -212,55 +250,41 @@ class ValhallaRoutingProcessor:
             raise KeyError(f"[GLOBAL-ARC-25] Invalid or missing '{island_key}'.")
 
         sql_template = Path("core/sql/step4_routing.sql").read_text(encoding="utf-8")
-        
-        def _recreate_routing_tmp_table() -> None:
-            self.conn.execute(f"DROP TABLE IF EXISTS {tmp_accum_table}")
-            self.conn.execute(f"DROP TABLE IF EXISTS tmp_chunk_origins")
-            self.conn.execute(f"CREATE TEMP TABLE tmp_chunk_origins AS SELECT * FROM {origins_table} WHERE 1=0")
-            
-            clean_template = sql_template.strip()
-            if clean_template.endswith(";"): clean_template = clean_template[:-1]
-            empty_sql = clean_template.format(costing=costing, contour=contour, opts_str=opts_str, hull_expr=hull_expr, island_threshold=island_threshold)
-            self.conn.execute(f"CREATE TEMP TABLE {tmp_accum_table} AS {empty_sql} WHERE 1=0")
-
-        _recreate_routing_tmp_table()
+        clean_template = sql_template.strip()
+        if clean_template.endswith(";"): clean_template = clean_template[:-1]
         
         macro_cells_query = f"SELECT DISTINCT h3_to_parent_udf(origin_h3_res10, 8) FROM {origins_table}"
-        macro_cells = self.conn.execute(macro_cells_query).fetchall()
-        total_cells = len(macro_cells)
+        macro_cells = [r[0] for r in self.conn.execute(macro_cells_query).fetchall() if r[0] is not None]
         
-        logger.info(f"       -> Routing Partitioning: Splitting UDF calls across {total_cells} macro-cells (res 8)...")
-        
+        # [GLOBAL-ARC-25] Strict constraint parsing logic 
         try:
-            flush_interval = int(self.config["alias_25__build_isochrones.macro_cell_flush_interval"])
-        except KeyError:
-            flush_interval = 50
-
-        for idx, (macro_cell,) in enumerate(macro_cells):
-            if macro_cell is None: continue
-
-            self.conn.execute(f"""
-                CREATE OR REPLACE TEMP TABLE tmp_chunk_origins AS 
-                SELECT * FROM {origins_table} 
-                WHERE h3_to_parent_udf(origin_h3_res10, 8) = {macro_cell}::BIGINT
-            """)
+            batch_size = int(self.config["global.spatial_batch_size_io"])
+            max_workers = int(self.config["global.io_max_workers"])
+        except KeyError as e:
+            logger.error(f"[GLOBAL-ARC-25] Missing explicit hardware constraint for execution: {e}")
+            raise e
             
-            chunk_sql = sql_template.format(
-                costing=costing,
-                contour=contour,
-                opts_str=opts_str,
-                hull_expr=hull_expr,
-                island_threshold=island_threshold
-            )
-            self.conn.execute(f"INSERT INTO {tmp_accum_table} {chunk_sql}")
-            
-            is_last = (idx == total_cells - 1)
-            if (idx > 0 and (idx + 1) % flush_interval == 0) or is_last:
-                chunk_path = temp_dir / f"flush_rout_{idx}.parquet"
-                self._flush_chunk_to_disk(tmp_accum_table, chunk_path, idx, total_cells)
-                if not is_last: _recreate_routing_tmp_table()
+        batches = [macro_cells[i:i + batch_size] for i in range(0, len(macro_cells), batch_size)]
+        
+        logger.info(f"       -> Spatial Partitioning: Splitting routing across {len(macro_cells)} macro-cells into {len(batches)} batches (Max Threads: {max_workers})...")
+        
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures_map = {}
+            for chunk_id, batch in enumerate(batches):
+                future = executor.submit(self._process_chunk, batch, chunk_id, origins_expr, chunks_dir, costing, contour, opts_str, hull_expr, island_threshold, clean_template)
+                futures_map[future] = chunk_id
+                
+            for future in concurrent.futures.as_completed(futures_map):
+                try:
+                    future.result()
+                except Exception as e:
+                    logger.warning(f"🚨 [GLOBAL-ARC-27] Cancelling all pending threads to prevent cascading Out-Of-Memory...")
+                    for f in futures_map.keys():
+                        f.cancel()
+                    executor.shutdown(wait=False, cancel_futures=True)
+                    raise e
 
-        logger.info("       -> Registering flushed routing chunks as a virtual VIEW for zero-RAM output...")
+        logger.info("       -> Registering pure virtual VIEW [GLOBAL-ARC-44] for zero-RAM streaming...")
         
         contract = ParquetContractValidator.get_coverage_schema_contract(10)
         cast_cols = []
@@ -272,7 +296,7 @@ class ValhallaRoutingProcessor:
                 
         self.conn.execute(f"""
             CREATE VIEW {output_table_name} AS 
-            SELECT {', '.join(cast_cols)} FROM read_parquet('{temp_dir.as_posix()}/*.parquet')
+            SELECT {', '.join(cast_cols)} FROM read_parquet('{chunks_dir.as_posix()}/chunk_*.parquet')
         """)
         self.conn.execute(f"DROP TABLE IF EXISTS {origins_table}")
         

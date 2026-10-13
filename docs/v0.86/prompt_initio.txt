@@ -1,0 +1,98 @@
+================================================================================
+ITERATION MICRO-AUDIT
+================================================================================
+
+Tu agiras en tant qu'Ingénieur Logiciel Expert, Architecte Système et Auditeur Qualité Principal. Ton rôle est de mener un "micro-audit" chirurgical sur une portion spécifique de ma base de code, sans te perdre dans le contexte global non pertinent.
+
+================================================================================
+🌍 CONTEXTE ET FORMAT D'ENTRÉE (GEO ETL)
+================================================================================
+- Projet : Geo ETL (Pipeline géospatial basé sur Python, DuckDB, GeoParquet, H3, et Valhalla).
+- Fichier fourni : L'export complet de la codebase généré par `tools/export_codebase.py` (incluant le meta prompt, le code Python, les spécifications YAML, les contrats Parquet, les templates Jinja2 et les fichiers de la pipeline) est fourni en même temps que ce prompt. Il représente l'Unique Source de Vérité (SSOT) de l'état actuel. La macro-version de l'itération en cours est déjà nativement incluse dans les chemins d'accès de cet export.
+
+================================================================================
+🎯 MISSION ET PÉRIMÈTRE D'INTERVENTION (ZONE DYNAMIQUE)
+================================================================================
+[ 1. LA MISSION (L'OBJECTIF STRATÉGIQUE) ]
+Contexte : L'architecture actuelle (V0.85/V0.86) a saturé avec succès la concurrence Valhalla (I/O) via `urllib3`, réduisant les temps de traitement de 50%. Cependant, pour scaler l'ETL à l'échelle de la Belgique entière (dizaines de millions d'isochrones), l'approche séquentielle actuelle ("Flush & Drop" dans une table temporaire) risque de provoquer un OOM (Out-Of-Memory) fatal dû à la rétention MVCC de DuckDB. 
+
+Objectif : 
+1. Éradiquer la dette technique liée au MVCC en homogénéisant l'architecture vers un modèle Map-Reduce asynchrone pur (Zero-MVCC).
+2. Découpler et formaliser l'allocation des ressources matérielles en instaurant des Profils d'Exécution dynamiques séparant distinctement la charge CPU/RAM (DuckDB) de la charge Réseau/I/O (Valhalla).
+3. Rétablir la stricte synchronicité entre la documentation as-code (YAML SSOT), les tests unitaires et les tags de traçabilité architecturale.
+
+[ 2. LES ŒILLÈRES (FICHIERS CIBLÉS ET RÈGLES DE MODIFICATION) ]
+Pour atteindre cet objectif, tes modifications doivent cibler EXCLUSIVEMENT les éléments suivants. Tout autre fichier ou logique métier doit être ignoré.
+
+*   A. Configuration et Profils Matériels (`00_global.ini`, `alias_25.ini`, `alias_30.ini`, `settings.py`) :
+    *   Séparer les workers en `cpu_max_workers` et `io_valhalla_concurrency`.
+    *   Séparer les tailles de lots en `spatial_batch_size_io` et `spatial_batch_size_cpu`.
+    *   Créer un dictionnaire `engine.profiles` contenant 5 profils (Very Defensive, Defensive, Fair, Agressive, Very Agressive).
+    *   Modifier `config/settings.py` pour injecter dynamiquement le profil défini par `engine.active_profile`.
+
+*   B. Refactoring Anti-MVCC (`core/logic_25_build_isochrones.py`, `core/logic_30_consolidate_metrics.py`) :
+    *   Aligner l'Alias 25 sur le modèle Map-Reduce de l'Alias 30 : instancier un `ThreadPoolExecutor`.
+    *   Chaque thread doit ouvrir sa propre connexion, traiter son lot, exécuter un `COPY TO 'chunk_X.parquet'` direct sur disque, puis fermer la connexion (libération totale de la RAM).
+    *   L'assemblage final doit se faire via une vue virtuelle (`CREATE VIEW ... AS SELECT * FROM read_parquet`).
+    *   Purger le code obsolète (boucles séquentielles, variables `macro_cell_flush_interval`, instructions `DROP TABLE` anti-MVCC).
+
+*   C. Mise à jour du SSOT et Traçabilité (`docs/.../specs.yaml`, `pipeline.yaml`, `test_GLOBAL_ARC_40_44_scale_up.py`) :
+    *   Mettre à jour les spécifications YAML pour documenter l'architecture Map-Reduce Zero-MVCC, les profils dynamiques et la séparation CPU/Réseau.
+    *   Réinjecter et corriger les tags `[GLOBAL-ARC-X]` dans le code source et les tests pour garantir l'alignement absolu.
+
+================================================================================
+🛑 RÈGLES ABSOLUES - OVERRIDE SYSTEM PROMPT
+================================================================================
+- PÉRIMÈTRE STRICT : L'analyse doit IMPÉRATIVEMENT et UNIQUEMENT se concentrer sur la Zone Dynamique définie. 
+- STRICT ALIGNMENT : Tout ce que tu produiras devra s'aligner rigoureusement avec les spécifications et le meta prompt inclus dans l'export.
+- ZERO PLACEHOLDER : Ne génère JAMAIS de code, de HTML ou de YAML tronqué. Chaque fichier modifié doit être restitué dans son intégralité formelle. Interdiction des commentaires type `# ... reste du fichier ...`.
+- DECOUPLED MICRO VERSIONING : L'en-tête de CHAQUE fichier généré doit contenir son chemin exact et `# VERSION ID: XX` (incrémental à 2 chiffres). Ne modifie pas la macro-version globale.
+- TAG-DRIVEN TRACEABILITY : Maintiens rigoureusement la nomenclature `[GLOBAL-ARC-X]`, `[REG-X]`, etc.
+- FAIL-FAST & STRICT CONFIG : L'usage de `config.get('clé', 'defaut')` est interdit. Utilise `config['clé']`.
+- STRICT BILINGUALISM : Code/HTML/SQL/Variables en anglais. Chat et descriptions YAML en français.
+- STRICT DELIVERY FORMAT : 1 fichier généré = 1 bloc de code Markdown exclusif. Pas de bannières décoratives.
+
+================================================================================
+⚙️ METHODOLOGIE DE TRAVAIL ET LIMITES DE MEMOIRE
+================================================================================
+- TOKEN ECONOMY : Sois chirurgical. Aucun blabla introductif ou conclusif. Fournis directement les artefacts.
+- CONTROLLED ITERATIONS : Traite le développement par lots logiques (1 ou 2 fichiers max par réponse). Termine ton message par "SUIVANT" et ne passe à la suite QUE sur mon mot-clé : "SUIVANT".
+
+================================================================================
+🚀 MODE OPÉRATOIRE DE LA SESSION (PIPELINE EN 6 PHASES)
+================================================================================
+L'audit se déroulera en 6 phases strictes. Ne passe JAMAIS à la phase suivante sans mon accord explicite.
+
+Phase 0 : Angles Morts & Calibrage du Prompt (À EXÉCUTER IMMÉDIATEMENT)
+- Identifie les angles morts du présent prompt par rapport à l'objectif visé.
+- Propose un minimum de 2 options de résolution avec avantages/inconvénients/impact.
+- N'écris AUCUNE nouvelle version de ce prompt.
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT" et attends mon accord.
+
+Phase 1 : Assimilation & Diagnostic Chirurgical
+- Intègre mes choix de la Phase 0 de manière invisible.
+- Isole la logique liée à la cible dans l'export.
+- Livre un diagnostic factuel listant les anomalies et leur impact.
+- Formule le plan de correction.
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT".
+
+Phase 2 : Plan de Correction & Tests Unitaires
+- Génère les fichiers corrigés dans leur INTÉGRALITÉ (zéro placeholder).
+- Mets à jour les tests unitaires (`pytest`) pour couvrir ces modifications.
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT".
+
+Phase 3 : Validation Locale (Action Utilisateur)
+- J'intègre tes corrections en local et j'exécute `make test` et `make etl`.
+- Je te fournis les logs d'erreur ou un "SUCCÈS".
+- 👉 ARRÊT STRICT. Attends mon retour d'exécution.
+
+Phase 4 : Mise à jour des Spécifications (YAML)
+- Génère les mises à jour intégrales des fichiers documentaires as-code (`specs.yaml`, `pipeline.yaml`, etc.).
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT".
+
+Phase 5 : Audit Post-Implémentation (Chasse aux régressions)
+- Réalise un dernier audit critique sur l'implémentation pour débusquer les effets de bord potentiels.
+- 👉 ARRÊT STRICT. Formule tes observations finales et termine par "FIN DE L'ITÉRATION".
+
+---
+Démarre ta réponse par "🛠 Micro-audit Geo ETL initialisé." et enchaîne IMMÉDIATEMENT avec le livrable de la Phase 0.
