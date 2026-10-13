@@ -1,20 +1,21 @@
-# docs/v0.86/yaml/pipeline/06_alias_metrics.yaml
-# VERSION ID: 10
+# docs/v0.87/yaml/pipeline/30_alias_consolidate_metrics.yaml
+# VERSION ID: 11
 document:
-  title: "GEO ETL Pipeline - Alias Metrics"
-  version: "v0.80"
+  title: "GEO ETL Pipeline - Alias Consolidate Metrics"
+  version: "v0.87"
   description: "Consolidation analytique et calcul des métriques d'accessibilité sous architecture DAG intégrant le Map-Reduce Zero-MVCC (Parquet-Streaming)."
 
 steps:
-  - id: "alias_metrics"
-    title: "Alias Metrics: Analytical Consolidation & Native Partitioning"
+  - id: "alias_30__consolidate_metrics"
+    title: "Alias 30: Analytical Consolidation & Native Partitioning"
+    qa_role: "accessibility_metrics"
     ini_keys:
-      - key: "alias_metrics.enabled"
+      - key: "alias_30__consolidate_metrics.enabled"
         tag: "[GLOBAL-CFG-2]"
         description: "Bascule globale d'exécution de l'alias."
-      - key: "alias_metrics.depends_on"
+      - key: "alias_30__consolidate_metrics.depends_on"
         tag: "[REG-GEN-SRC-01]"
-        description: "Liste des dépendances (ex: ['alias_feature_store', 'alias_isochrones', 'alias_spatial_lookups'])."
+        description: "Liste des dépendances formelles (Feature Store, Isochrones, Spatial Lookups)."
       - key: "global.cpu_max_workers"
         tag: "[GLOBAL-ARC-42]"
         description: "Bridage strict des workers DuckDB via le profil matériel pour exécuter le Map-Reduce CPU."
@@ -25,18 +26,18 @@ steps:
         tag: "[REG-VAL-05]"
         description: "Matrice de profils dictant formellement les itérations de croisement analytique."
     data_flow:
-      read: "Feature Store, Coverage Matrix and Spatial Lookups resolved via the DAG inputs_dict."
+      read: "Feature Store, Coverage Matrix and Spatial Lookups resolved dynamically via the DAG inputs_dict."
       write: "Analytical metrics_mode_Xm_toi.parquet files (1-1 per routed origin)."
     tasks:
       - id: "1"
         name: "Native Spatial Partitioning & Zero-MVCC Dispatch [GLOBAL-ARC-41]"
         details:
           - "Extract distinct parent_h3_res9 natively from the Coverage Matrix without Python UDFs."
-          - "Dispatch execution via ThreadPoolExecutor mapping chunks of size `spatial_batch_size_cpu` to strictly isolated DuckDB instances."
+          - "Dispatch execution via ThreadPoolExecutor mapping chunks of size spatial_batch_size_cpu to strictly isolated DuckDB instances."
       - id: "2"
         name: "In-Memory Local Caching & EQUI-JOIN [GLOBAL-ARC-23]"
         details:
-          - "Load spatial lookups into thread-local TEMP TABLEs to prevent I/O Thrashing."
+          - "Load vertical spatial lookups (Alias 27) into thread-local TEMP TABLEs to prevent I/O Thrashing."
           - "Execute INNER JOIN strictly within the isolated lexical scope of the worker."
       - id: "3"
         name: "Expanded Multimodal Counting & Consolidation"
@@ -48,12 +49,13 @@ steps:
         details:
           - "Workers flush partial aggregations instantly to disk, destroying their DuckDB instance to free RAM."
           - "Reassemble all generated chunk files natively via CREATE VIEW read_parquet('*.parquet')."
-          - "GeoParquet Contract: Strictly validated at runtime against SSOT before export."
+          - "Strictly validate runtime Data Contract against SSOT [REG-METRICS-01] before export."
     business_logic: >
-      L'Alias Metrics opère la consolidation analytique finale via un pattern Map-Reduce Zero-MVCC strict [GLOBAL-ARC-42].
+      L'Alias 30 opère la consolidation analytique finale via un pattern Map-Reduce Zero-MVCC strict [GLOBAL-ARC-42].
       L'algorithme de "Spatial Partitioning" [GLOBAL-ARC-41] repose exclusivement sur la colonne native `parent_h3_res9` générée 
-      lors du calcul isochrone, évitant tout appel UDF.
-      L'orchestrateur externe instancie des workers isolés dictés par le profil CPU (`global.cpu_max_workers`). Afin d'éviter le "I/O Thrashing", 
-      chaque worker injecte ses Lookups Verticaux dans une `TEMP TABLE` en RAM locale avant de résoudre les jointures EQUI-JOIN. 
+      lors du calcul isochrone, évitant formellement tout appel UDF Python pour supprimer les goulots d'étranglement.
+      L'orchestrateur externe instancie des workers isolés dictés par le profil CPU (`global.cpu_max_workers`). 
+      Afin d'éviter le "I/O Thrashing", chaque worker injecte ses Lookups Verticaux (générés par l'Alias 27) dans une 
+      `TEMP TABLE` en RAM locale [GLOBAL-ARC-23] avant de résoudre les jointures EQUI-JOIN. 
       Les résultats partiels sont déchargés sur disque via un COPY instantané et le worker est détruit, tuant la rétention MVCC. 
       L'encodeur final lit ces fragments en flux continu (Streaming Zero-RAM) via une vue virtuelle [GLOBAL-ARC-44].

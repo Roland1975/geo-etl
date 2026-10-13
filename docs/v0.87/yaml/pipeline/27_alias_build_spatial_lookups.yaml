@@ -1,0 +1,42 @@
+# docs/v0.87/yaml/pipeline/27_alias_build_spatial_lookups.yaml
+# VERSION ID: 01
+document:
+  title: "GEO ETL Pipeline - Alias Build Spatial Lookups"
+  version: "v0.87"
+  description: "Génération de tables verticales ultra-légères pour résoudre les EQUI-JOIN Anti-OOM."
+
+steps:
+  - id: "alias_27__build_spatial_lookups"
+    title: "Alias 27: Spatial Lookups Generator"
+    qa_role: "spatial_lookups"
+    ini_keys:
+      - key: "alias_27__build_spatial_lookups.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'alias."
+      - key: "alias_27__build_spatial_lookups.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Déclaration de la dépendance amont (ex: ['alias_15__filter_entity_store'])."
+      - key: "alias_27__build_spatial_lookups.load_[dep]_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Résolution de la stratégie de lecture."
+      - key: "alias_27__build_spatial_lookups.fallback_dir"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Chemin du dossier de secours utilisé si la dépendance est inactive."
+    data_flow:
+      read: "Filtered GeoParquets (buildings and addresses) resolved via DAG inputs_dict."
+      write: "lookups_X_toi.parquet files containing entity_id to h3_res10 mapping."
+    tasks:
+      - id: "1"
+        name: "Vertical Lookup Generation [GLOBAL-ARC-23]"
+        details:
+          - "Dynamically extract entity IDs and unnest H3 arrays into a lightweight vertical format."
+          - "Safely unpack siblings_ids if present to guarantee total coverage [REG-FLT-DEDUP-01]."
+      - id: "2"
+        name: "Data Contract Validation"
+        details:
+          - "Strictly enforce Parquet output against the spatial lookups contract [GLOBAL-ARC-36]."
+    business_logic: >
+      L'Alias 27 agit comme une mesure de protection Anti-OOM [GLOBAL-ARC-23].
+      Il génère des tables verticales ultra-légères (`entity_id` -> `h3_res10`) pour les entités à très forte cardinalité 
+      (bâtiments, adresses) qui ont été purgées du Node Schema (Alias 20). Ces lookups seront chargés en mémoire locale 
+      par l'Alias 30 pour résoudre les jointures spatiales sans saturer la RAM globale.

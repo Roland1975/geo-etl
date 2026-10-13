@@ -1,35 +1,33 @@
-# docs/v0.86/yaml/pipeline/08_alias_qa.yaml
-# VERSION ID: 15
+# docs/v0.87/yaml/pipeline/40_alias_qa.yaml
+# VERSION ID: 16
 document:
   title: "GEO ETL Pipeline - Alias QA"
-  version: "v0.80"
+  version: "v0.87"
   description: "Portail d'Assurance Qualité (QA Hub), Matrices Sémantiques (MVC Pur) et Extraction MapLibre sous architecture DAG."
 
 steps:
-  - id: "alias_qa"
-    title: "Alias QA: Quality Assurance & Portal"
+  - id: "alias_40__qa"
+    title: "Alias 40: Quality Assurance & Portal"
+    qa_role: "qa_portal"
     ini_keys:
-      - key: "alias_qa.enabled"
+      - key: "alias_40__qa.enabled"
         tag: "[GLOBAL-CFG-2]"
         description: "Bascule globale autorisant la génération post-exécution des audits et du portail QA."
-      - key: "alias_qa.depends_on"
+      - key: "alias_40__qa.depends_on"
         tag: "[REG-GEN-SRC-01]"
         description: "Liste exhaustive des alias dont dépend le processus QA."
-      - key: "alias_qa.load_[dep]_current_run"
-        tag: "[REG-GEN-SRC-01]"
-        description: "Stratégies de routage isolées pour chaque alias audité."
-      - key: "alias_qa.run_semantic_matrix"
+      - key: "alias_40__qa.run_semantic_matrix"
         tag: "[TOOL-AUDIT-02]"
         description: "Bascule activant l'analyse sémantique (Contrôleur MVC pur basé sur les YAML des alias amont)."
-      - key: "alias_qa.run_spatial_analytics"
+      - key: "alias_40__qa.run_spatial_analytics"
         tag: "[TOOL-AUDIT-05]"
         description: "Bascule activant le calcul des rendements spatiaux (Contrôleur MVC pur)."
-      - key: "alias_qa.run_exploration_queries"
+      - key: "alias_40__qa.run_exploration_queries"
         tag: "[TOOL-AUDIT-06]"
         description: "Bascule activant l'extraction brute de listes d'annuaires métiers via DuckDB."
     data_flow:
       read: "GeoParquets and YAML audit artifacts resolved exclusively via the DAG inputs_dict and the qa_role mapping."
-      write: "A centralized analytical HTML portal including Matrix views and MapLibre dashboards in data/runs/ISO_XXXXXX/alias_qa/."
+      write: "A centralized analytical HTML portal including Matrix views and MapLibre dashboards in data/runs/ISO_XXXXXX/alias_40__qa/."
     tasks:
       - id: "1"
         name: "Hybrid Orchestration (MVC & Dynamic)"
@@ -48,18 +46,18 @@ steps:
         details:
           - "Extract a strict sample of routing origins for the pedestrian 15m multimodal profile."
           - "Extract Triple Geometry natively: ST_AsGeoJSON mappings for Valhalla Trace, H3 Mathematical Hull, and Vectorized H3 Cells."
-          - "Integrate Step 6 Topology by extracting the 1-N facing_segments array natively as JSON to feed the Spoke UI laboratory."
+          - "Integrate Step 35 Topology by extracting the 1-N facing_segments array natively as JSON to feed the Spoke UI laboratory."
       - id: "4"
         name: "Portal Assembly [UI-PORTAL-01]"
         details:
           - "Generate the central index.html PicoCSS dashboard routing links dynamically towards all HTML matrices."
           - "Extract MapLibre sample GeoJSON dataset matching the Triple Geometry UI principles via the isolated extractor."
     business_logic: >
-      L'Alias QA clôture le DAG via une architecture hybride. 
+      L'Alias 40 clôture le DAG via une architecture hybride. 
       L'injecteur de dépendances du DAG associe les données amont aux contrôleurs QA grâce aux tags sémantiques `qa_role`. 
       Les modules d'audit Sémantique [TOOL-AUDIT-02] et Spatial [TOOL-AUDIT-05] agissent comme de purs Contrôleurs MVC en RAM classique 
       ingérant des YAML, éliminant définitivement les risques d'explosion mémoire (OOM) en fin de pipeline. 
       La base de données n'est instanciée que pour les modules dynamiques (Exploration et QA Hub). 
-      L'interface Spoke intègre un laboratoire topologique dédié aux bâtiments, exploitant la relation 1-N de l'Alias Topology 
+      L'interface Spoke intègre un laboratoire topologique dédié aux bâtiments, exploitant la relation 1-N de l'Alias 35 
       pour projeter les données d'occlusion nativement dans les popups MapLibre.
       Les Contrôleurs MVC intègrent également une résilience totale aux Empty States [GLOBAL-ARC-14].

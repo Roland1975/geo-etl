@@ -1,0 +1,42 @@
+# docs/v0.87/yaml/pipeline/22_alias_build_isochrone_origins.yaml
+# VERSION ID: 01
+document:
+  title: "GEO ETL Pipeline - Alias Build Isochrone Origins"
+  version: "v0.87"
+  description: "Contrat figeant les origines de routage de manière déterministe."
+
+steps:
+  - id: "alias_22__build_isochrone_origins"
+    title: "Alias 22: Routing Origins Preparator"
+    qa_role: "routing_origins"
+    ini_keys:
+      - key: "alias_22__build_isochrone_origins.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'alias."
+      - key: "alias_22__build_isochrone_origins.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Déclaration de la dépendance amont (ex: ['alias_15__filter_entity_store'])."
+      - key: "alias_22__build_isochrone_origins.load_[dep]_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Résolution de la stratégie de lecture."
+      - key: "alias_22__build_isochrone_origins.fallback_dir"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Chemin du dossier de secours utilisé si la dépendance est inactive."
+    data_flow:
+      read: "Filtered GeoParquets (transportation_segment and transit_route) resolved via DAG."
+      write: "routing_origins_toi.parquet containing H3 Res 15 centroids."
+    tasks:
+      - id: "1"
+        name: "Routing Origins Generation [REG-VAL-04]"
+        details:
+          - "Extract mathematically absolute H3 Res 15 centroids from the aggregated network schemas."
+          - "Ensure Valhalla snaps accurately to the transport grid."
+      - id: "2"
+        name: "Data Contract Validation"
+        details:
+          - "Strictly enforce Parquet output against the origins schema [GLOBAL-ARC-36]."
+    business_logic: >
+      L'Alias 22 fige les origines de routage de manière déterministe. 
+      Il génère les centroïdes mathématiques H3 à Résolution 15 pour garantir une précision absolue 
+      du point de départ pour l'API Valhalla en aval, évitant le snapping aléatoire [REG-VAL-04].
+      Il intègre un aiguillage dynamique résolu nativement par le Dispatcher DAG [REG-GEN-SRC-01].

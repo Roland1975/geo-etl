@@ -1,13 +1,14 @@
-# docs/v0.86/yaml/pipeline/00_pre_flight.yaml
-# VERSION ID: 06
+# docs/v0.87/yaml/pipeline/00_pre_flight.yaml
+# VERSION ID: 07
 document:
   title: "GEO ETL Pipeline - Pre-Flight"
-  version: "v0.80"
+  version: "v0.87"
   description: "Workflow algorithmique, contrats de données et logique de génération UI (SSOT & Data-Driven Documentation)."
 
 steps:
   - id: "pre_flight"
     title: "Pre-Flight: Static Auditing & Tollgates"
+    qa_role: "N/A"
     ini_keys:
       - key: "engine.active_profile"
         tag: "[GLOBAL-CFG-1]"
@@ -23,7 +24,7 @@ steps:
         name: "CI/CD Integration & Defense"
         details:
           - "Enforce absolute Tollgate barrier via strict Mypy Static Type Verification before runtime memory allocation [GLOBAL-ARC-24]."
-          - "Execute Pytest Tag-Driven matrix explicitly mapping tests 1-to-1 with Data Contracts. Test mocks are dynamically hydrated via the YAML SSOT [GLOBAL-ARC-30]."
+          - "Execute Pytest Tag-Driven matrix explicitly mapping tests 1-to-1 with Data Contracts. Test mocks are dynamically hydrated via the YAML SSOT [GLOBAL-ARC-30] and anti-blind mocks rule [GLOBAL-ARC-28]."
       - id: "2"
         name: "Strict Configuration Parsing [GLOBAL-CFG-1] & CLI Orchestration"
         details:
@@ -34,10 +35,10 @@ steps:
       - id: "3"
         name: "Time Capsule Tollgate [GLOBAL-ARC-4]"
         details:
-          - "Freeze execution parameters and strictly assert the physical generation of 3 YAML SSOT contracts and 4 HTML documentation files (including the Code-Generated INI registry)."
+          - "Freeze execution parameters and strictly assert the physical generation of 3 YAML SSOT contracts and 4 HTML documentation files."
     business_logic: >
       La phase Pre-Flight garantit l'intégrité absolue de l'environnement avant la moindre allocation de ressources géospatiales. 
       L'orchestration des étapes est dictée par la DevEx CLI [TOOL-DEVEX-01] qui mute les fragments INI et résout la logique de fallback dynamiquement.
       Le moteur de configuration charge les fragments dans un dictionnaire StrictConfig (Fail-Fast) [GLOBAL-ARC-25] et injecte les limites 
-      du Profil Matériel Actif (cpu_max_workers, io_max_workers), découplant formellement la charge de calcul de la charge réseau.
-      Le système fige cet état via une capsule temporelle (Time Capsule) pour assurer une reproductibilité à 100% de l'exécution.
+      du Profil Matériel Actif (cpu_max_workers, io_max_workers), découplant formellement la charge de calcul de la charge réseau [GLOBAL-ARC-42].
+      Le système fige cet état via une capsule temporelle (Time Capsule) pour assurer une reproductibilité à 100% de l'exécution [GLOBAL-ARC-4].

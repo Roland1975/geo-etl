@@ -1,41 +1,42 @@
-# docs/v0.86/yaml/pipeline/03_alias_filtering.yaml
-# VERSION ID: 06
+# docs/v0.87/yaml/pipeline/15_alias_filter_entity_store.yaml
+# VERSION ID: 07
 document:
-  title: "GEO ETL Pipeline - Alias Filtering"
-  version: "v0.80"
+  title: "GEO ETL Pipeline - Alias Filter Entity Store"
+  version: "v0.87"
   description: "Filtrage sémantique et compression spatiale anti-stacking sous architecture DAG."
 
 steps:
-  - id: "alias_filtering"
-    title: "Alias Filtering: Semantic Pruning & Quality Filtering"
+  - id: "alias_15__filter_entity_store"
+    title: "Alias 15: Semantic Pruning & Quality Filtering"
+    qa_role: "semantic_filtering"
     ini_keys:
-      - key: "alias_filtering.enabled"
+      - key: "alias_15__filter_entity_store.enabled"
         tag: "[GLOBAL-CFG-2]"
         description: "Bascule globale d'exécution de l'alias de filtrage."
-      - key: "alias_filtering.depends_on"
+      - key: "alias_15__filter_entity_store.depends_on"
         tag: "[REG-GEN-SRC-01]"
-        description: "Déclaration de la dépendance amont (ex: ['alias_indexing'])."
-      - key: "alias_filtering.load_alias_indexing_current_run"
+        description: "Déclaration de la dépendance amont (ex: ['alias_10__build_entity_store'])."
+      - key: "alias_15__filter_entity_store.load_[dep]_current_run"
         tag: "[REG-GEN-SRC-01]"
         description: "Contrôle si le moteur consomme les données extraites lors de cette session ou pioche dans le fallback."
-      - key: "alias_filtering.fallback_dir"
+      - key: "alias_15__filter_entity_store.fallback_dir"
         tag: "[REG-GEN-SRC-01]"
         description: "Chemin du dossier de secours utilisé dynamiquement si la dépendance amont est inactive."
-      - key: "alias_filtering.[schema]_categories"
+      - key: "alias_15__filter_entity_store.[schema]_categories"
         tag: "[REG-FLT-SEM-01]"
-        description: "Filtrage sémantique strict en mémoire (In-Memory). La liste définit formellement les catégories autorisées pour limiter la volumétrie. Le joker ['*'] désactive le filtre pour un schéma donné."
-      - key: "alias_filtering.confidence"
+        description: "Filtrage sémantique strict en mémoire (In-Memory). La liste définit formellement les catégories autorisées."
+      - key: "alias_15__filter_entity_store.confidence"
         tag: "[REG-PLC-QUAL-01]"
-        description: "Seuil de confiance global (0.0 à 1.0) pour exclure les entités incertaines signalées par la métadonnée Overture."
-      - key: "alias_filtering.building_min_area_m2"
+        description: "Seuil de confiance global (0.0 à 1.0) pour exclure les entités incertaines."
+      - key: "alias_15__filter_entity_store.building_min_area_m2"
         tag: "[REG-FLT-GEO-01]"
-        description: "Surface géométrique minimale (en m²) pour détruire les micro-débris polygonaux et limiter le bruit analytique (spécifique aux bâtiments)."
-      - key: "alias_filtering.dedup_h3_resolution"
+        description: "Surface géométrique minimale (en m²) pour détruire les micro-débris polygonaux."
+      - key: "alias_15__filter_entity_store.dedup_h3_resolution"
         tag: "[REG-FLT-DEDUP-01]"
-        description: "Résolution H3 ultra-fine (ex: 15) pour la compression anti-stacking en mémoire. Résout les doublons topologiques ponctuels avant le Feature Store."
+        description: "Résolution H3 ultra-fine pour la compression anti-stacking en mémoire."
     data_flow:
-      read: "Reprojected and indexed GeoParquets (resolved dynamically from alias_indexing or fallback)."
-      write: "Filtered and deduplicated GeoParquets, validated against the Master contract, written in data/runs/ISO_XXXXXX/alias_filtering/."
+      read: "Reprojected and indexed GeoParquets (resolved dynamically from inputs_dict or fallback)."
+      write: "Filtered and deduplicated GeoParquets, validated against the Master contract, written in data/runs/ISO_XXXXXX/alias_15__filter_entity_store/."
     tasks:
       - id: "1"
         name: "Safe Introspection & Filtering"
@@ -43,24 +44,23 @@ steps:
           - "Strictly resolve routing source encapsulated within the alias via the DAG inputs_dict [REG-GEN-SRC-01]."
           - "Probe strict structural paths wrapping the SQL evaluation in a try...except BinderException to inject WHERE 1=0 bypasses dynamically [GLOBAL-ARC-15]."
           - "Execute INI Dictionary filtering dropping unauthorized entities [REG-FLT-SEM-01]."
-          - "Reject entities strictly dropping below the alias_filtering.confidence value [REG-PLC-QUAL-01]."
+          - "Reject entities strictly dropping below the confidence value [REG-PLC-QUAL-01]."
           - "Append geometric metrics (e.g. Area > 20 m²) exclusively for buildings [REG-FLT-GEO-01]."
       - id: "2"
         name: "Hybrid Anti-Stacking Deduplication [REG-FLT-DEDUP-01]"
         details:
-          - "Target Point geometries strictly (places_place, transit_stop, addresses_address) to bypass topological collision."
-          - "Compute H3 micro-cells (Resolution 15) directly on feature centroids."
+          - "Target Point geometries strictly to bypass topological collision."
+          - "Compute H3 micro-cells directly on feature centroids."
           - "Execute Semantic GROUP BY clustering combining type, semantic descriptors, and spatial micro-proximity."
           - "Retain FIRST(id) as the master geometry and aggregate remaining identical IDs into the siblings_ids array."
       - id: "3"
         name: "Data Contract (Filtered Schema)"
         details:
-          - "Input/Output CRS: EPSG:3812 (Lambert 2008)."
           - "GeoParquet Contract [GLOBAL-ARC-36]: Strictly validated at runtime against SSOT before export."
     business_logic: >
-      L'Alias Filtering purge le bruit du réseau en résolvant sa source via le graphe de dépendance du DAG [REG-GEN-SRC-01]. 
+      L'Alias 15 purge le bruit du réseau en résolvant sa source via le graphe de dépendance du DAG [REG-GEN-SRC-01]. 
       Le code SQL emploie une introspection sécurisée [GLOBAL-ARC-15] pour appliquer les tolérances sémantiques [REG-FLT-SEM-01] 
       et rejeter les entités sous le seuil qualitatif [REG-PLC-QUAL-01]. Les débris polygonaux sont détruits [REG-FLT-GEO-01]. 
       La déduplication anti-stacking [REG-FLT-DEDUP-01] compresse les géométries ponctuelles superposées via une grille microscopique H3, 
       protégeant l'ID parent et encapsulant les doublons dans `siblings_ids` pour prévenir l'explosion des jointures spatiales futures. 
-      Le livrable est validé via le bouclier Fail-Fast [GLOBAL-ARC-36].
+      Le livrable est validé via le bouclier Fail-Fast [GLOBAL-ARC-36] et identifié par le qa_role `semantic_filtering`.
