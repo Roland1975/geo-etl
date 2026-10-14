@@ -1,5 +1,5 @@
 # core/udfs_spatial.py
-# VERSION ID: 19
+# VERSION ID: 20
 import ast
 import json
 import logging
@@ -214,12 +214,29 @@ def _h3_cell_to_res15_centroid_arrow_udf(h3_col: pa.Array) -> pa.Array:
     return pa.array(results, type=pa.int64())
 
 
+def _iter_atomic_geoms(geom: Any) -> List[Any]:
+    """
+    Recursively flattens Multi* and GeometryCollection objects into atomic geometries.
+    """
+    stack = [geom]
+    atomic: List[Any] = []
+    while stack:
+        curr = stack.pop()
+        if curr is None or curr.is_empty:
+            continue
+        if hasattr(curr, "geoms"):
+            stack.extend(curr.geoms)
+        else:
+            atomic.append(curr)
+    return atomic
+
+
 def _h3_polygon_wkb_to_cells_udf(geom_blob: Optional[bytes], res: int) -> List[int]:
     """
     [REG-GEO-04] & [REG-H3-OVL-01] Unified Binary WKB Exhaustive H3 Extractor
-    (Interior Polyfill + Densified Boundary Ring Tracing + Centroid Fallback).
-    Densifies polygon rings in WGS84 (~4m at Res 10) before boundary tracing so long straight walls
-    crossing H3 cells without an endpoint vertex are 100% captured in the Entity Store.
+    (Interior Polyfill + Densified Ring/Line Vertex Tracing + Point Indexing + Centroid Fallback).
+    Handles Polygons, MultiPolygons, LineStrings, MultiLineStrings, Points, MultiPoints,
+    and GeometryCollections (e.g. base_water mixed topologies) directly in the Entity Store.
     """
     if geom_blob is None:
         return []
@@ -230,24 +247,16 @@ def _h3_polygon_wkb_to_cells_udf(geom_blob: Optional[bytes], res: int) -> List[i
 
         step_deg = 0.00005 if res >= 10 else (0.00015 if res == 9 else 0.0005)
         cells: set[int] = set()
-        geoms_to_process = getattr(geom, "geoms", [geom])
+        atomic_geoms = _iter_atomic_geoms(geom)
 
-        for g in geoms_to_process:
-            if g.geom_type == "Polygon":
-                polys = [g]
-            elif g.geom_type == "MultiPolygon":
-                polys = list(getattr(g, "geoms", []))
-            else:
-                polys = []
+        for g in atomic_geoms:
+            g_type = g.geom_type
 
-            for poly in polys:
-                if poly.is_empty:
-                    continue
-
-                # 1. Native Interior Polyfill (tolerates small buildings down to 1e-12 deg^2 ~ 0.008 m^2)
-                if poly.area >= 1e-12:
+            if g_type == "Polygon":
+                # 1. Native Interior Polyfill (tolerates small polygons down to 1e-12 deg^2 ~ 0.008 m^2)
+                if g.area >= 1e-12:
                     try:
-                        geo_dict = shapely.geometry.mapping(poly)
+                        geo_dict = shapely.geometry.mapping(g)
                         if hasattr(h3, "polygon_to_cells"):
                             c_list = h3.polygon_to_cells(h3.geo_to_h3shape(geo_dict), res)
                         else:
@@ -258,19 +267,30 @@ def _h3_polygon_wkb_to_cells_udf(geom_blob: Optional[bytes], res: int) -> List[i
                         pass
 
                 # 2. Densified Exhaustive Boundary Ring Tracing [REG-GEO-04]
-                if hasattr(poly, "exterior") and poly.exterior:
-                    dense_ext = poly.exterior.segmentize(step_deg)
+                if hasattr(g, "exterior") and g.exterior:
+                    dense_ext = g.exterior.segmentize(step_deg)
                     for coord in dense_ext.coords:
                         h_val = _LATLNG_TO_CELL(coord[1], coord[0], res)
                         cells.add(h_val if isinstance(h_val, int) else int(h_val, 16))
 
-                for ring in getattr(poly, "interiors", []):
+                for ring in getattr(g, "interiors", []):
                     dense_ring = ring.segmentize(step_deg)
                     for coord in dense_ring.coords:
                         h_val = _LATLNG_TO_CELL(coord[1], coord[0], res)
                         cells.add(h_val if isinstance(h_val, int) else int(h_val, 16))
 
-        # 3. Centroid Fallback for non-polygons (mixed geometries) or degenerate slivers
+            elif g_type in ("LineString", "LinearRing"):
+                # [REG-GEO-04] Densified Line Tracing for mixed topologies (e.g. base_water canals & rivers)
+                dense_line = g.segmentize(step_deg)
+                for coord in dense_line.coords:
+                    h_val = _LATLNG_TO_CELL(coord[1], coord[0], res)
+                    cells.add(h_val if isinstance(h_val, int) else int(h_val, 16))
+
+            elif g_type == "Point":
+                h_val = _LATLNG_TO_CELL(g.y, g.x, res)
+                cells.add(h_val if isinstance(h_val, int) else int(h_val, 16))
+
+        # 3. Centroid Fallback for degenerate slivers
         if not cells:
             c_pt = geom.centroid
             if not c_pt.is_empty:
@@ -285,7 +305,7 @@ def _h3_polygon_wkb_to_cells_udf(geom_blob: Optional[bytes], res: int) -> List[i
 
 def _h3_polygon_wkb_to_cells_arrow_udf(geom_col: pa.Array, res_col: pa.Array) -> pa.Array:
     """
-    [GLOBAL-ARC-20] & [GLOBAL-ARC-49] Vectorized PyArrow UDF for exhaustive WKB polygon H3 indexing.
+    [GLOBAL-ARC-20] & [GLOBAL-ARC-49] Vectorized PyArrow UDF for exhaustive WKB polygon/mixed H3 indexing.
     """
     wkbs = geom_col.to_pylist()
     ress = res_col.to_pylist()

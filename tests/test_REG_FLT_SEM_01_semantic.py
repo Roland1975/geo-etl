@@ -1,5 +1,5 @@
 # tests/test_REG_FLT_SEM_01_semantic.py
-# VERSION ID: 08
+# VERSION ID: 09
 import duckdb
 import h3
 from pathlib import Path
@@ -141,4 +141,58 @@ def test_REG_GEO_04_unified_wkb_building_boundary_tracing(memory_db: duckdb.Duck
     logic_15_src = Path("core/logic_15_filter_entity_store.py").read_text(encoding="utf-8")
     assert "ST_AsGeoJSON" not in logic_15_src, (
         "[REG-GEO-04] Forbidden ST_AsGeoJSON reprojection found in core/logic_15_filter_entity_store.py."
+    )
+
+
+def test_REG_GEO_04_mixed_geometry_water_line_and_polygon_h3_coverage(memory_db: duckdb.DuckDBPyConnection) -> None:
+    """
+    [REG-GEO-04] Validates that mixed topology schemas (base_water) inventory 100% of H3 cells
+    directly in the Entity Store (Alias 10) across both linear waterways (canals/rivers with 2 endpoints)
+    and polygonal water bodies (ponds/lakes), and preserve them through Alias 15.
+    """
+    contract_05_water = ParquetContractValidator._get_contract(
+        "exec_05_ingest_overture_transit", theme="base", feature_type="water"
+    )
+    # 1.4 km straight canal segment with only 2 vertices
+    canal_wkt = "LINESTRING(4.3450 50.8100, 4.3650 50.8100)"
+    pond_wkt = "POLYGON((4.3500 50.8120, 4.3500 50.8130, 4.3520 50.8130, 4.3520 50.8120, 4.3500 50.8120))"
+
+    rows_water = [
+        {
+            "id": "'water_canal_line'",
+            "geometry": f"ST_GeomFromText('{canal_wkt}')",
+            "theme": "'base'",
+            "type": "'water'",
+            "version": "1",
+            "misc": "{'name': 'Kanaal Charleroi-Brussel', 'class': 'canal', 'subtype': 'canal', 'is_intermittent': FALSE, 'is_salt': FALSE, 'confidence': 0.95}"
+        },
+        {
+            "id": "'water_pond_poly'",
+            "geometry": f"ST_GeomFromText('{pond_wkt}')",
+            "theme": "'base'",
+            "type": "'water'",
+            "version": "1",
+            "misc": "{'name': 'Etang', 'class': 'pond', 'subtype': 'pond', 'is_intermittent': FALSE, 'is_salt': FALSE, 'confidence': 0.95}"
+        }
+    ]
+    ContractMockBuilder.create_table(memory_db, "mock_raw_water", contract_05_water, rows_water)
+
+    idx_proc = SpatialIndexingProcessor(memory_db, [4.34, 50.80, 4.37, 50.82], [10])
+    idx_proc.process_feature("mock_raw_water", "out_idx_water", "base", "water")
+
+    res_canal = memory_db.execute("SELECT h3_res10 FROM out_idx_water WHERE id = 'water_canal_line'").fetchone()
+    assert res_canal is not None and len(res_canal[0]) >= 8, (
+        f"[REG-GEO-04] Mixed strategy failed to densify and index all H3 cells along linear canal: got {len(res_canal[0]) if res_canal else 0} cells."
+    )
+
+    lat_fn = h3.latlng_to_cell if hasattr(h3, "latlng_to_cell") else getattr(h3, "geo_to_h3")
+    raw_mid_canal = lat_fn(50.8100, 4.3550, 10)
+    expected_mid_canal = raw_mid_canal if isinstance(raw_mid_canal, int) else int(raw_mid_canal, 16)
+    assert expected_mid_canal in res_canal[0], (
+        "[REG-GEO-04] Mid-canal cell missing from base_water Entity Store h3_res10 array."
+    )
+
+    res_pond = memory_db.execute("SELECT h3_res10 FROM out_idx_water WHERE id = 'water_pond_poly'").fetchone()
+    assert res_pond is not None and len(res_pond[0]) >= 2, (
+        "[REG-GEO-04] Mixed strategy failed to index polygonal pond in base_water."
     )

@@ -1,5 +1,5 @@
-# docs/v0.92/yaml/specs/01_global_arc.yaml
-# VERSION ID: 25
+# docs/v0.93/yaml/specs/01_global_arc.yaml
+# VERSION ID: 26
 document:
   title: "Architectural & Configuration Constraints (GLOBAL-ARC / GLOBAL-CFG)"
   description: "Règles fondamentales d'architecture, de configuration centralisée, de gestion mémoire et de résilience du pipeline."
@@ -242,10 +242,11 @@ specifications:
 
   - id: "GLOBAL-ARC-41"
     perimeters:
+      - "ALIAS_INDEXING"
       - "ALIAS_ROUTING"
       - "ALIAS_METRICS"
     title: "Disjoint Spatial & Z-Order Range Work Unit Isolation"
-    description: "L'espace est découpé en lots strictement disjoints : par macro-cellules pré-calculées (macro_cell_res8) pour l'extraction WKB (Alias 25) et le Polyfill (Alias 26), et par plages contiguës Z-Order d'origin_h3_res10 (min_orig <= origin_h3_res10 <= max_orig) pour le Lissage (Alias 27) et les Métriques Map (Alias 30), éradiquant toute duplication inter-workers."
+    description: "L'espace est découpé en lots strictement disjoints : par batch_id équilibrés pour l'indexation de l'Entity Store (Alias 10), par macro-cellules pré-calculées (macro_cell_res8) pour l'extraction WKB (Alias 25) et le Polyfill (Alias 26), et par plages contiguës Z-Order d'origin_h3_res10 (min_orig <= origin_h3_res10 <= max_orig) pour le Lissage (Alias 27) et les Métriques Map (Alias 30), éradiquant toute duplication inter-workers."
     implementation: "batch_size = max(1, min(math.ceil(len(items) / max_workers), max_batch_limit))"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
 
@@ -271,10 +272,11 @@ specifications:
 
   - id: "GLOBAL-ARC-44"
     perimeters:
+      - "ALIAS_INDEXING"
       - "ALIAS_METRICS"
       - "ALIAS_ROUTING"
     title: "Zero-RAM Reduce via Virtual VIEW"
-    description: "L'assemblage final des chunks Map-Reduce ne doit jamais utiliser CREATE TABLE. Il doit instancier une CREATE VIEW virtuelle afin que l'export final s'effectue en streaming pur (disque-à-disque)."
+    description: "L'assemblage final des chunks Map-Reduce ne doit jamais matérialiser une table intermédiaire à partir de read_parquet. Il doit instancier une CREATE VIEW virtuelle afin que l'export final s'effectue en streaming pur (disque-à-disque)."
     implementation: "CREATE VIEW out_table AS SELECT * FROM read_parquet('chunks/*.parquet')"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
 
@@ -306,9 +308,10 @@ specifications:
 
   - id: "GLOBAL-ARC-48"
     perimeters:
+      - "ALIAS_INDEXING"
       - "ALIAS_ROUTING"
     title: "GIL Destruction via Spawn Multi-Processing & Anti-Oversubscription"
-    description: "Utilisation de ProcessPoolExecutor avec contexte explicite multiprocessing.get_context('spawn') sur les étapes géométriques CPU (Alias 26 et Alias 27) pour éliminer les deadlocks POSIX fork(). Chaque processus enfant bride PyArrow (pa.set_cpu_count(1), pa.set_io_thread_count(1)) et DuckDB (PRAGMA threads=1) pour interdire la sur-allocation de threads C++."
+    description: "Utilisation de ProcessPoolExecutor avec contexte explicite multiprocessing.get_context('spawn') sur les étapes géométriques et d'indexation H3 CPU-bound (Alias 10, Alias 26 et Alias 27) pour éliminer le GIL Python et les deadlocks POSIX fork(). Chaque processus enfant bride PyArrow (pa.set_cpu_count(1), pa.set_io_thread_count(1)) et DuckDB (PRAGMA threads=1) pour interdire la sur-allocation de threads C++."
     implementation: "multiprocessing.get_context('spawn'), pa.set_cpu_count(1)"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
 

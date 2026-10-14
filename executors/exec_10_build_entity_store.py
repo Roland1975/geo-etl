@@ -1,5 +1,5 @@
 # executors/exec_10_build_entity_store.py
-# VERSION ID: 05
+# VERSION ID: 06
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -32,19 +32,26 @@ def _execute_and_export(
     # [GLOBAL-ARC-42] Master connection (no 'worker' in context_id) unlocks all cpu_max_workers C++ threads
     context_id = f"exec_idx_{theme}_{feature_type}"
     conn = get_duckdb_connection(config, context_id=context_id)
-    processor = SpatialIndexingProcessor(conn, toi_bbox, h3_resolutions, segmentize_step_m)
+    processor = SpatialIndexingProcessor(
+        conn,
+        toi_bbox,
+        h3_resolutions,
+        segmentize_step_m,
+        config=config
+    )
 
     try:
         processor.process_feature(
             source_expression=source_expr,
             output_table_name=table_name,
             theme=theme,
-            feature_type=feature_type
+            feature_type=feature_type,
+            stream_view=True
         )
         res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
         count = res[0] if res else 0
 
-        # [GLOBAL-ARC-25] & [GLOBAL-ARC-43] Strict Config Enforcement & Parquet Writer Throttling
+        # [GLOBAL-ARC-25], [GLOBAL-ARC-43] & [GLOBAL-ARC-44] Zero-RAM VIEW Streaming & Parquet Throttling
         export_pq = bool(config["global.export_parquet"])
         if export_pq:
             row_group_clause = (
@@ -54,7 +61,7 @@ def _execute_and_export(
             )
             logger.info(f"Exporting {theme}_{feature_type} Master Table to Parquet...")
             conn.execute(
-                f"COPY {table_name} TO '{out_parquet.as_posix()}' "
+                f"COPY (SELECT * FROM {table_name}) TO '{out_parquet.as_posix()}' "
                 f"(FORMAT PARQUET, COMPRESSION 'ZSTD'{row_group_clause})"
             )
 
@@ -71,6 +78,7 @@ def _execute_and_export(
         logger.error(f"Critical execution error in Spatial Indexing for '{theme}_{feature_type}': {e}")
         raise e
     finally:
+        processor.cleanup()
         conn.close()
     return int(count)
 
@@ -78,8 +86,8 @@ def _execute_and_export(
 def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dict[str, Path]) -> None:
     """
     [DAG-ARCHITECTURE] Spatial Anchoring, Master Densification & Smart Routing.
-    [GLOBAL-ARC-42] & [GLOBAL-ARC-49] Sequential Master execution per theme: allocates 100% of C++ threads
-    and vectorized PyArrow UDFs to each schema without inter-theme GIL contention or RAM over-subscription.
+    [GLOBAL-ARC-42], [GLOBAL-ARC-48] & [GLOBAL-ARC-49] Combines Master C++ multi-threading
+    for spatial clipping/reprojection with ProcessPoolExecutor ('spawn') workers for H3 indexing.
     """
     logger.info(f"Starting Executor: Spatial Indexing & H3 Polyfill under alias '{alias_name}'.")
 

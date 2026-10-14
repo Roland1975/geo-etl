@@ -1,4 +1,4 @@
-# docs/v0.92/yaml/pipeline/26_alias_polyfill_isochrones.yaml
+# docs/v0.93/yaml/pipeline/26_alias_polyfill_isochrones.yaml
 # VERSION ID: 02
 document:
   title: "GEO ETL Pipeline - Alias Polyfill Isochrones (Flat H3 Engine)"

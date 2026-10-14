@@ -1,5 +1,5 @@
-# docs/v0.92/yaml/specs/03_reg.yaml
-# VERSION ID: 27
+# docs/v0.93/yaml/specs/03_reg.yaml
+# VERSION ID: 28
 document:
   title: "Business & Geoprocessing Rules (REG-X)"
   description: >
@@ -112,12 +112,13 @@ specifications:
     perimeters:
       - "ALIAS_INDEXING"
       - "ALIAS_FILTERING"
-    title: "Unified Binary WKB Exhaustive Polygon H3 Indexing (Densified Rings)"
+    title: "Unified Binary WKB Exhaustive H3 Indexing (Polygons, Lines & Mixed Topologies)"
     description: >
-      Exécuté dès l'Alias 10 en mode vectorisé PyArrow (`type='arrow'`) directement sur le binaire WGS84 `clipped_wgs84`.
-      Combine le polyfill intérieur (abaissé à $10^{-12}\text{ deg}^2 \approx 0.008\text{ m}^2$), la densification des anneaux 
-      extérieurs et intérieurs (`segmentize` à $\sim 4\text{ m}$) avant tracé des sommets pour capturer 100% des cellules traversées 
-      par de longs murs rectilignes, et le fallback centroïde. Éradique toute reprojection inverse et sérialisation `ST_AsGeoJSON` dans l'Alias 15.
+      Exécuté dès l'Alias 10 (Entity Store) en mode vectorisé PyArrow (`type='arrow'`) directement sur le binaire WGS84 `clipped_wkb`.
+      Aplatit récursivement toute collection géométrique et inventorie l'intégralité des cellules H3 quelle que soit la nature de la géométrie :
+      polyfill intérieur (abaissé à $10^{-12}\text{ deg}^2 \approx 0.008\text{ m}^2$) + densification des anneaux extérieurs/intérieurs (`segmentize` à $\sim 4\text{ m}$) pour les `Polygon`/`MultiPolygon`,
+      densification `segmentize` et tracé de tous les sommets pour les `LineString`/`MultiLineString` des schémas mixtes (`base_water` : canaux, rivières, ruisseaux),
+      indexation directe des `Point`/`MultiPoint`, et fallback centroïde. Éradique toute reprojection inverse et sérialisation `ST_AsGeoJSON` dans l'Alias 15.
     implementation: "core/udfs_spatial.py::_h3_polygon_wkb_to_cells_arrow_udf"
     test_binding: "test_REG_FLT_SEM_01_semantic.py"
 

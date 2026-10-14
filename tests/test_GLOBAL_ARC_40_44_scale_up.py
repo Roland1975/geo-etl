@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_40_44_scale_up.py
-# VERSION ID: 08
+# VERSION ID: 09
 import pytest
 import re
 from pathlib import Path
@@ -31,13 +31,14 @@ def test_GLOBAL_ARC_42_and_48_concurrency_executors_enforcement() -> None:
     """
     [GLOBAL-ARC-42] Anti-MVCC Map-Reduce Zero-MVCC Architecture (ThreadPoolExecutor on I/O & SQL Map).
     [GLOBAL-ARC-48] GIL Destruction via ProcessPoolExecutor with 'spawn' context and PyArrow 1-thread confinement
-    on CPU-bound geometry stages (Alias 26 & Alias 27).
+    on CPU-bound geometry and H3 indexing stages (Alias 10, Alias 26 & Alias 27).
     """
     thread_pool_files = [
         Path("core/logic_25_build_isochrones.py"),
         Path("core/logic_30_compute_metrics.py")
     ]
     process_pool_files = [
+        Path("core/logic_10_build_entity_store.py"),
         Path("core/logic_26_polyfill_isochrones.py"),
         Path("core/logic_27_smooth_isochrones.py")
     ]
@@ -134,6 +135,7 @@ def test_GLOBAL_ARC_44_zero_ram_reduce_view() -> None:
     [GLOBAL-ARC-44] Zero-RAM Reduce via Virtual VIEW.
     """
     target_files = [
+        Path("core/logic_10_build_entity_store.py"),
         Path("core/logic_25_build_isochrones.py"),
         Path("core/logic_26_polyfill_isochrones.py"),
         Path("core/logic_27_smooth_isochrones.py"),
@@ -186,6 +188,7 @@ def test_GLOBAL_ARC_46_no_psutil_in_telemetry() -> None:
         Path("steps/utils_execution.py"),
         Path("core/utils_execution.py"),
         Path("main.py"),
+        Path("core/logic_10_build_entity_store.py"),
         Path("core/logic_25_build_isochrones.py"),
         Path("core/logic_26_polyfill_isochrones.py"),
         Path("core/logic_27_smooth_isochrones.py"),
