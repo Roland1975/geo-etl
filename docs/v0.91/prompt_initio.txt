@@ -1,0 +1,195 @@
+================================================================================
+[ META-PROMPT INITIO : MODE EXPERT & MICRO-AUDIT ]
+================================================================================
+Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité. 
+Ton rôle est de mener une implémentation chirurgicale sur une portion spécifique de la base de code de "GEO ETL", sans te perdre dans le contexte global non pertinent.
+
+Un fichier d'export contenant l'état actuel de la codebase (fichiers Python, INI, YAML SSOT, etc.) est fourni avec ce prompt. Il constitue l'Unique Source de Vérité (SSOT) de l'architecture.
+
+================================================================================
+# MISSION BRIEF : AUDIT D'ARCHITECTURE, RÉSOLUTION DES ANOMALIES « PROCESS-IN-PROCESS » & « H3 RES_X », ET VALIDATION DU RUN COMPLET (« BRUSSELS »)
+================================================================================
+
+
+## 1. Contexte Global & Objectifs Initiaux de la Mission (Scale & Resilience)
+
+### 1.1. Les points de rupture de la v0.89 sur le dataset « Brussels »
+Lors du passage à l'échelle sur le jeu de données complet « Brussels » (exécuté sur le serveur Linux `tuxedo2` doté de 123,2 Go de RAM[cite: 2, 4, 5] et 32 threads, piloté en Remote-SSH DevContainer depuis `tuxedo1` avec le profil matériel `very_aggressive`), l'architecture v0.89 a rencontré deux crashs bloquants :
+1. **Crash OOM de l'Orchestrateur & Data Skew massif :** Le stockage de listes `BIGINT[]` (cellules H3) et `VARCHAR[]` (listes exhaustives d'UUIDs de bâtiments et POIs accessibles) créait une variance extrême de la taille des lignes (de quelques octets en forêt à plusieurs mégaoctets en centre-ville), faisant exploser la mémoire lors de la phase finale d'assemblage GeoParquet.
+2. **Violation de la spécification physique Parquet (limite 32-bit de 2,14 Go) :** DuckDB levait une exception C++ fatale (`INTERNAL Error: Parquet writer: 2372020513 uncompressed page size out of range for type integer`) car la combinaison de `parquet_row_group_size` et des listes d'UUIDs générait des pages non compressées dépassant la limite physique de 2,14 Go.
+
+### 1.2. Les 5 Piliers Architecturaux actuels
+Pour éradiquer ces limites physiques, la version actuelle impose cinq transformations structurelles :
+- **[GLOBAL-ARC-42] & [GLOBAL-ARC-45] — Purge Sémantique & Schéma Relationnel Plat 1D (Zéro LIST/ARRAY, Zéro UNNEST SQL) :**
+  - Suppression intégrale des colonnes `VARCHAR[]` (UUIDs des bâtiments/entités) dans les sorties analytiques au profit de **compteurs scalaires purs** (`accessible_buildings_count`, `accessible_places_count`, etc.).
+  - Suppression des listes `BIGINT[]` dans la matrice de couverture H3 au profit d'une table relationnelle plate 1D (`valhalla_flat_h3` : `origin_h3_res10`, `costing`, `contour`, `isochrone_h3_cell`, `parent_h3_res9`) générée sans aucun `UNNEST()` SQL.
+- **[GLOBAL-ARC-44] & [GLOBAL-ARC-47] — Scission Map-Reduce & Découplage strict I/O vs CPU :**
+  - **Scission de la chaîne Isochrones en 3 étapes distinctes :**
+    1. `alias_25__build_isochrones` (*I/O Bound — 128 threads HTTP*) : Interrogation asynchrone de Valhalla et extraction pure des géométries brutes WKB (`geom_valhalla` en `EPSG:3812`) sans calcul H3 ni lissage Shapely[cite: 3, 11].
+    2. `alias_26__polyfill_isochrones` (*CPU Bound — 28 processus*) : Lecture des WKB bruts de l'Alias 25 et polyfill H3 vectorisé produisant la table plate `valhalla_flat_h3`[cite: 8, 9].
+    3. `alias_27__smooth_isochrones` (*CPU Bound — 28 processus*) : Calcul des enveloppes morphologiques (`geom_h3_hull`) strictement à partir des cellules H3 de l'Alias 26 (`[GLOBAL-ARC-32]`)[cite: 8, 9].
+  - **Scission de la chaîne Métriques en 2 étapes distinctes :**
+    1. `alias_30__compute_metrics` (*Phase Map*) : Jointures spatiales sur la table plate H3 et écriture de chunks partiels sur disque.
+    2. `alias_32__assemble_metrics` (*Phase Reduce*) : Lecture des chunks via `VIEW` virtuelle et streaming du fichier GeoParquet final.
+- **[GLOBAL-ARC-48] — Destruction du GIL Python :** Utilisation de `ProcessPoolExecutor` pour les étapes CPU-Bound (Alias 26, Alias 27, Alias 30)[cite: 8, 9].
+- **[GLOBAL-ARC-49] — IPC Zéro-Copie PyArrow :** Échange de données entre DuckDB et Python exclusivement via tables `PyArrow` (`fetch_arrow_table()`, `type="arrow"`).
+- **[GLOBAL-ARC-50] — Tri Physique Z-Order Parquet :** Tri systématique sur disque (`ORDER BY origin_h3_res10, ...`) pour maximiser le saut de blocs via les Zone Maps Min/Max de Parquet[cite: 8, 9].
+
+---
+
+## 2. Historique Forensique des Problèmes Rencontrés dans les Logs & État de Validation
+
+Au cours des premiers runs de la situation actuelle sur `tuxedo2`, quatre problèmes critiques ont été diagnostiqués dans les logs :
+
+### Problème #1 : Blocage de `/var/run/docker.sock` et Sérialisation des 128 Workers (`1.77% CPU`) — [CORRIGÉ & VALIDÉ EN RUN]
+- **Symptômes observés dans les logs :**
+  - Erreur initiale `curl: (7) Failed to connect to localhost port 80` due aux permissions de `/var/run/docker.sock` pour l'utilisateur `1000:1000` du DevContainer.
+  - Dans l'Alias 25, chaque ligne `[Worker X] Flushed 4 macro-cells to disk...` était espacée d'exactement **2,5s à 3,0s** (`18:45:32,995` -> `18:45:35,501` -> `18:45:38,507`) et affichait `geo-etl: 0.0% CPU / 0.0 MB | valhalla: 0.0% CPU / 0.0 MB` une fois sur deux[cite: 1], tandis que `docker stats` montrait `geo-etl` figé à **`1.77% CPU`** et `valhalla` à **`1.33% CPU`**[cite: 2].
+- **Cause racine :**
+  1. L'API Docker `/stats?stream=false` (sans `&one-shot=true`) bloque pendant **1 seconde pleine par conteneur** (soit >2s pour `geo-etl` + `valhalla`), faisant expirer le cache TTL de 1,0s à chaque appel et forçant les 128 threads HTTP à attendre en file indienne derrière le verrou `_STATS_LOCK`.
+  2. Dans `core/logic_25_build_isochrones.py`, le filtre `WHERE h3_to_parent_udf(origin_h3_res10, 8) IN (...)` était ré-exécuté par chacun des 126 lots sur les 14 131 origines (1,78 million d'appels UDF Python sous GIL).
+- **Correctifs appliqués et validés en run :**
+  - Ajout de `group_add: ["984"]` dans `docker-compose.yml` (`VERSION ID: 05`) pour un accès permanent au groupe `docker` de `tuxedo2`.
+  - Remplacement de la requête bloquante par un thread démon asynchrone (`_telemetry_daemon_loop`) dans `steps/utils_execution.py` interrogeant `/stats?stream=false&one-shot=true` (~2 ms) et mettant à jour `/dev/shm/geo_etl_docker_stats.json` de manière atomique via `os.replace()`[cite: 12].
+  - Pré-calcul unique de `macro_cell_res8` dans `filtered_origins.parquet` (`core/logic_25_build_isochrones.py` `VERSION ID: 41`).
+  - **Résultat validé en run :** `valhalla` monte immédiatement à **`3031.3% CPU`**[cite: 3] (`2858.67%` sur `docker stats`[cite: 4]), `geo-etl` reste confiné à **4,8 Go de RAM**, et 6 à 7 workers flushent dans la même seconde[cite: 3, 4].
+
+### Problème #2 : « Process dans Process » (Deadlock POSIX `fork()`, imbrication Threads/Processus et gel à `0.39% CPU` / `462 PIDS`) — [VALIDÉ SUR ALIAS 26, NON VALIDÉ SUR 27-40]
+- **Symptômes observés dans les logs :**
+  - Lors de l'Alias 26, juste après l'écriture de la ligne `19:01:27,458 | INFO | core.logic_26_polyfill_isochrones | -> Spatial Partitioning: Splitting H3 Polyfill across 503 macro-cells into 28 batches of 18 (Max CPU Processes: 28)... | geo-etl: 1866.2% CPU / 5362.9 MB`[cite: 6], le pipeline s'est totalement figé : **`0.39% CPU`** sur `geo-etl`, **`1.14% CPU`** sur `valhalla` et **`462 PIDS`** actifs dans `docker stats`[cite: 5].
+- **Cause racine (« Process dans Process ») :**
+  1. `ProcessPoolExecutor` utilisait par défaut `os.fork()` dans un processus parent `geo-etl` déjà fortement multi-threadé (thread démon `_telemetry_daemon_loop`, threads C++ DuckDB, `CpuThreadPool` C++ PyArrow), clonant des mutex C++/Python verrouillés dans les processus enfants (interblocage POSIX).
+  2. Chaque sous-processus worker recréait ses propres pools de threads C++ PyArrow/DuckDB et appelait `format_dual_docker_telemetry()` pendant que `/dev/shm/geo_etl_docker_stats.json` était tronqué par `open(..., "w")`, déclenchant la création de nouveaux threads démons de télémétrie à l'intérieur même des processus enfants (d'où l'explosion à `462 PIDS`[cite: 5]).
+- **Correctifs appliqués :**
+  - Passage de `ProcessPoolExecutor` sur `multiprocessing.get_context("spawn")`, bridage `pa.set_cpu_count(1)` / `pa.set_io_thread_count(1)` dans chaque worker, écriture atomique par `os.replace()` dans `/dev/shm`[cite: 12], et rapatriement de tous les logs dans la boucle `as_completed` du processus parent.
+  - **Résultat validé sur l'Alias 26 (`ISO_20261013T192649`) :** Polyfill de **111 475 173 lignes H3 plates** en **54 secondes** (`19:26:50` -> `19:27:44`), pic CPU à **`2998.5%`** et RAM bornée entre **4,3 Go et 12,4 Go**[cite: 8, 9].
+
+### Problème #3 : Incohérence des Résolutions H3 (`res_X`), Chiffres Délirants et Crash OOM à `116,3 Go` dans l'Alias 27 — [CORRECTIF CODÉ MAIS NON VALIDÉ PAR UN RUN]
+- **Symptômes observés dans les logs (`ISO_20261013T192649`) :**
+  - Alors que les Alias 25 et 26 partitionnent Bruxelles en **503 macro-cellules** (`macro_cell_res8` des 14 131 origines)[cite: 3, 8, 9], l'Alias 27 (`VERSION ID: 03`) annonçait un partitionnement sur **6 262 macro-cellules** (`auto-5m`), **4 418** (`bicycle-5m`), **5 871** (`bicycle-10m`) et **7 922** (`bicycle-15m`)[cite: 7, 8, 9], tout en saturant la console de barres de progression ASCII `100%` DuckDB[cite: 7].
+  - La RAM de `geo-etl` a explosé à **`71494.0 MB` (71,5 Go)** sur `auto-5m`, **`84786.0 MB` (84,8 Go)** sur `bicycle-10m`, puis **`116310.3 MB` (116,3 Go)** sur `bicycle-15m`, provoquant la destruction d'un worker par l'OOM Killer Linux : `A process in the process pool was terminated abruptly while the future was running or pending`[cite: 8, 9].
+- **Explication mathématique des chiffres délirants (Double phénomène `res_X`) :**
+  1. **Duplication x5,6 à x8 dans l'Alias 27 (Erreur de clé `parent_h3_res9` vs `origin_h3_res10`) :**
+     Dans `valhalla_flat_h3` (sortie de l'Alias 26), `parent_h3_res9` est le parent **Res 9 de la cellule atteinte (`isochrone_h3_cell`)**, et non le parent de l'origine (`origin_h3_res10`). En filtrant chaque worker via `WHERE origin_h3_res10 IN (SELECT DISTINCT origin_h3_res10 ... WHERE parent_h3_res9 IN (...))`, chaque lot de cellules d'arrivée intersectait presque toutes les 14 131 origines :
+     - Sur `auto-5m`, la somme des enveloppes produites par les 28 workers dans `execution.log` atteint **79 666 hulls** pour seulement **14 131 origines uniques** sauvegardées (x5,64 de duplication)[cite: 8, 9].
+     - Sur `bicycle-10m`, la somme des workers atteint **84 978 hulls** pour **14 127 origines uniques** (x6,02 de duplication)[cite: 7, 8, 9].
+     - Sur `bicycle-15m` (55 039 048 lignes[cite: 8, 9]), un facteur de recouvrement de ~8x a forcé les 28 workers à charger et convertir en polygones Shapely l'équivalent de **55M x 8 = 440 millions de lignes** simultanément en RAM, causant le crash à **116,3 Go**[cite: 8, 9].
+  2. **Volumétrie du Polyfill à la Résolution 10 dans l'Alias 26 (`target_res` / `origin_res`) :**
+     Dans `execution.log`, l'Alias 26 polyfille tous les modes à la **Résolution 10** (`Computing Flat H3 Polyfill ... at Resolution 10`)[cite: 8, 9]. Une cellule H3 Res 10 couvrant 0,0150475 km²[cite: 11], une isochrone `bicycle-15m` (~58,6 km²) génère ~3 895 cellules par origine x 14 131 origines = **55 039 048 lignes**[cite: 8, 9], et une isochrone `auto-15m` (~321,5 km²) génère ~21 370 cellules par origine x 14 131 origines = **~302 millions de lignes**. Il est impératif de vérifier si tous les modes doivent être projetés en Res 10 ou si `origin_res` / `target_res` issus des `routing_profiles` ont été ignorés ou écrasés.
+- **Correctif codé (`core/logic_27_smooth_isochrones.py` `VERSION ID: 04`) — [NON ENCORE VALIDÉ EN RUN] :**
+  - Partitionnement disjoint des 28 workers directement sur les `origin_h3_res10` triés par Z-Order, découpés en micro-fenêtres de 50 origines (`WHERE origin_h3_res10 >= min_orig AND origin_h3_res10 <= max_orig`) + ajout de `PRAGMA disable_progress_bar;`.
+
+### Problème #4 : Fichiers `auto_10m` / `auto_15m` manquants en Fallback & Représentation du Routage DAG dans la Time Capsule TXT — [CORRECTIF CODÉ MAIS NON VALIDÉ PAR UN RUN]
+- **Symptômes observés :**
+  - Avertissements dans `execution.log` : `WARNING | Raw WKB Isochrone file 'isochrones_auto_10m_brussels.parquet' missing in upstream dependencies. Skipping auto-10m` (idem pour `auto-15m`)[cite: 8, 9] car le dossier `data/in/alias_25__build_isochrones_stable` ne contenait que 10 fichiers `_brussels.parquet` sur 12[cite: 8, 9].
+  - Les fichiers `.txt` de la Time Capsule ne représentaient pas le routage DAG (`ACTIVE`/`INACTIVE` et `CURRENT RUN` vs `FALLBACK` local) et contenaient des caractères UTF-8 corrompus (`塘`, `刀`, `投`, `軸`) dans `steps/utils_audit.py`[cite: 11].
+- **Correctifs codés (`main.py` `VERSION ID: 24`, `steps/utils_audit.py` `VERSION ID: 17`, `steps/utils_execution.py` `VERSION ID: 18`, `config/ini/*.ini`) — [NON ENCORE VALIDÉS EN RUN] :**
+  - Injection des clés `fallback_<dep>_dir = data/in/<dep>_stable` dans tous les fichiers `config/ini/*.ini`.
+  - Création de `dag_routing_audit.txt` à la racine de la Time Capsule (`data/runs/ISO_XXXXXX/dag_routing_audit.txt`), affichage complet du plan DAG dans `execution.log` (avec `⏭️ Skipping Inactive Alias`), et ajout du bloc `--- 🔗 UPSTREAM DAG ROUTING ---` en tête de chaque `audit_<alias>.txt` dans le respect strict de `[GLOBAL-ARC-25]` (zéro `.get()` sur `StrictConfig`).
+
+---
+
+## 3. État des Fichiers Modifiés en Place (`make test` : 81/81 Passés, Mypy : 101/101 OK)
+
+- `docker-compose.yml` (`VERSION ID: 05`) : `group_add: ["984"]` sur le service `geo-etl`.
+- `steps/utils_execution.py` (`VERSION ID: 18`) : Démon de télémétrie Docker asynchrone `one-shot=true` avec cache atomique `/dev/shm` et résolution des fallbacks locaux `fallback_<dep>_dir`[cite: 12].
+- `core/logic_25_build_isochrones.py` (`VERSION ID: 41`) : Pré-calcul de `macro_cell_res8` dans `filtered_origins.parquet`.
+- `core/logic_26_polyfill_isochrones.py` (`VERSION ID: 03`) : `ProcessPoolExecutor` en contexte `spawn`, bridage PyArrow 1 thread, logs rapatriés dans le processus parent.
+- `core/logic_27_smooth_isochrones.py` (`VERSION ID: 04`) : Partitionnement disjoint par plages Z-Order `origin_h3_res10`, micro-fenêtrage de 50 origines, `PRAGMA disable_progress_bar;`.
+- `main.py` (`VERSION ID: 24`) : Génération de `dag_routing_audit.txt` dans la Time Capsule et journalisation complète du routage DAG dans `execution.log`[cite: 10].
+- `steps/utils_audit.py` (`VERSION ID: 17`) : En-tête `--- 🔗 UPSTREAM DAG ROUTING ---` dans chaque `audit_<alias>.txt`, correction des emojis UTF-8 (`📄`, `📁`, `📊`, `🎲`), conformité stricte `[GLOBAL-ARC-25]` (aucun `.get()`)[cite: 11].
+- `config/ini/*.ini` : Autonomie complète de chaque étape via `fallback_<dep>_dir = data/in/<dep>_stable`.
+
+---
+
+## 4. Plan d'Action & Points Critiques à Auditer en Priorité dans cette Session
+
+### PHASE 1 : Audit Technique Approfondi (Avant tout lancement de `make etl`)
+
+Auditer systématiquement les 7 points critiques suivants dans le code source :
+
+1. **Audit Prioritaire de Cohérence des Résolutions H3 (`res_X`) et du Partitionnement (Étape 22 à Étape 32) :**
+   - Inspecter `executors/exec_25_build_isochrones.py`, `executors/exec_26_polyfill_isochrones.py`, `core/logic_26_polyfill_isochrones.py`, `core/logic_27_smooth_isochrones.py`, `executors/exec_30_compute_metrics.py`, `core/logic_30_compute_metrics.py` et `executors/exec_32_assemble_metrics.py`.
+   - **Vérifier comment `alias_30__compute_metrics` partitionne ses workers :** S'il partitionne sur `parent_h3_res9` (au lieu de plages contiguës d'`origin_h3_res10` ou d'une jointure partitionnée sans recouvrement), il subira exactement la même multiplication par x6 à x8 que l'Alias 27 (soit 302M x 8 = 2,4 milliards de lignes sur `auto-15m`) !
+   - **Vérifier `origin_res` et `target_res` dans les profils de routage :** Contrôler si la résolution 10 appliquée à tous les modes dans l'Alias 26 est voulue par le contrat du Feature Store (Alias 20) ou si certains modes (`auto`, `transit`) devaient utiliser une résolution différente.
+
+2. **Audit « Process dans Process » & Confinement C++ dans `core/engine.py` :**
+   - Inspecter `core/engine.py` (`get_duckdb_connection`).
+   - Vérifier comment sont configurés `SET threads` et `SET memory_limit` lorsque `get_duckdb_connection(config, context_id)` est appelé depuis un sous-processus worker (`polyfill_worker_X`, `smooth_worker_X`, `metrics_worker_X`).
+   - Si chaque worker reçoit `threads = 28` et `memory_limit = '12GB'` (comme dans la config globale), les 28 processus `spawn` créent 28 x 28 = 784 threads DuckDB et s'autorisent 28 x 12 Go = 336 Go de RAM. Imposer `SET threads = 1` (ou `2`) et un plafond mémoire strict par worker (ex: `2GB` ou `3GB`) dès que le `context_id` correspond à un worker parallèle.
+
+3. **Audit de la Purge Incrémentale de `/tmp` (`processor.cleanup()`) :**
+   - Dans `exec_25`, `exec_26`, `exec_27` et `exec_30`, vérifier que les répertoires temporaires de chunks (`/tmp/polyfill_chunks_*`, `/tmp/smooth_chunks_*`, etc.) sont supprimés **à la fin de chaque profil `(mode, contour)`** (dès que le fichier Parquet final du profil est écrit dans `run_dir`) et pas uniquement dans le bloc `finally:` global de l'exécuteur, afin d'éviter d'accumuler 500 millions de lignes temporaires simultanément dans `/tmp`.
+
+4. **Optimisation de `generate_txt_audit_step` dans `steps/utils_audit.py` :**
+   - Dans `execution.log`, l'audit TXT de l'Alias 26 a pris **30,5 secondes** sur 10 fichiers (sans `auto-10m` ni `auto-15m`)[cite: 8, 9] à cause de `SUMMARIZE SELECT * FROM read_parquet(...)` et `USING SAMPLE 2 ROWS`[cite: 11]. Sur les 12 fichiers complets (~505 millions de lignes), `SUMMARIZE` calculera des quantiles inutiles pendant plus de 2 minutes.
+   - Remplacer `SUMMARIZE` (dont on ne garde que `column_name`, `column_type`, `null_percentage`[cite: 11]) par une requête rapide sans calcul de quantiles (ou via `parquet_metadata()`) et remplacer `USING SAMPLE 2 ROWS` par `LIMIT 2` (tout en vérifiant que les 81 tests unitaires restent 100 % verts).
+
+5. **Audit de Bout en Bout des Alias 30, 32, 35 et 40 (Purge Sémantique & Contrats) :**
+   - Vérifier comment `alias_30__compute_metrics` stocke ses chunks et si `trigger_continuous_audits` est appelé dessus (éviter de lancer un audit TXT/YAML sur des centaines de chunks intermédiaires, et vérifier la prise en charge de `qa_role = metrics_map` dans `export_step_audit_yaml`[cite: 11]).
+   - Vérifier que `steps/sql/audit_metrics.sql`[cite: 11] et l'ensemble du module `alias_40__qa` (requêtes SQL d'exploration, générateurs GeoJSON/Heatmaps, portail HTML) sont 100 % alignés avec les compteurs scalaires et ne référencent plus aucune ancienne colonne liste `VARCHAR[]` ou `BIGINT[]`.
+
+6. **Remise au Complet des 12 Profils dans `data/in/alias_25__build_isochrones_stable` :**
+   - Inspecter `data/in/alias_25__build_isochrones_stable` et les runs précédents dans `data/runs/ISO_*` pour comprendre pourquoi `isochrones_auto_10m_brussels.parquet` et `isochrones_auto_15m_brussels.parquet` manquaient[cite: 8, 9]. S'ils n'ont pas encore été générés pour le TOI `brussels`, réactiver l'Alias 25 (`make activate aliases="5-11"`) pour générer les 12 profils complets.
+
+### PHASE 2 : Validation par les Tests (`make test`) et Exécution Réelle (`make etl`)
+
+1. Appliquer les correctifs identifiés en Phase 1 en respectant strictement les règles d'ingénierie (`[GLOBAL-ARC-24]` Mypy strict, `[GLOBAL-ARC-25]` zéro `.get()` sur `StrictConfig`, en-têtes `# VERSION ID:`).
+2. Exécuter `make test` et garantir **0 erreur Mypy** et **81/81 tests Pytest verts**.
+3. Lancer `make etl` sur `tuxedo2`, monitorer en temps réel la télémétrie CPU/RAM (`execution.log` et `docker stats`), et vérifier :
+   - L'absence de tout gel « Process-in-Process » entre les profils.
+   - Le maintien de la RAM de l'Alias 27 sous **15-20 Go** (au lieu de 116,3 Go[cite: 8, 9]) et la correspondance exacte du nombre de hulls générés par les workers avec le nombre d'origines uniques (~14 131 hulls au total par profil au lieu de 84 978[cite: 7, 8, 9]).
+   - La complétion sans erreur des Alias 25, 26, 27, 30, 32, 35 et 40.
+
+### PHASE 3 : Clôture, Vérification de la Time Capsule & Synchronisation `_stable`
+
+1. Vérifier les artefacts générés dans `data/runs/ISO_XXXXXX/` :
+   - `dag_routing_audit.txt` à la racine du run.
+   - La section `--- 🔗 UPSTREAM DAG ROUTING ---` dans chaque fichier `audit_<alias>.txt`.
+   - Les audits `audit_<alias>.yaml` et le portail HTML final de l'Alias 40.
+2. Synchroniser l'intégralité des dossiers `data/in/alias_*_stable` avec les nouvelles sorties validées de ce run.
+3. Mettre à jour la documentation SSOT (`README.md`, `CHANGELOG.md`, contrats YAML) si des ajustements ont été effectués en Phase 1.
+
+
+
+
+================================================================================
+🛑 RÈGLES ABSOLUES & GARDES-FOUS (GÉNÉRIQUE)
+================================================================================
+- ZERO PLACEHOLDER : Ne génère JAMAIS de code ou YAML tronqué. Chaque fichier modifié doit être restitué dans son intégralité formelle. Interdiction des commentaires type `# ... reste du fichier ...`.
+- DECOUPLED MICRO VERSIONING : L'en-tête de CHAQUE fichier généré doit contenir `# VERSION ID: XX` (incrémenté). Ne modifie pas la macro-version.
+- TAG-DRIVEN TRACEABILITY : Maintiens rigoureusement la nomenclature `[GLOBAL-ARC-X]`, `[REG-X]`.
+- STRICT DELIVERY FORMAT : 1 fichier généré = 1 bloc de code Markdown exclusif.
+- STRICT BILINGUALISM : Code/HTML/SQL/Variables en anglais. Chat et descriptions métiers en français.
+- TOKEN ECONOMY : Aucun blabla introductif ou conclusif. Fournis directement les artefacts.
+- CONTROLLED ITERATIONS : Livre par petits lots (1 à 3 fichiers max par réponse). Termine par "SUIVANT" et attends mon accord.
+
+================================================================================
+🚀 MODE OPÉRATOIRE DE LA SESSION (PIPELINE EN PHASES STRICTES)
+================================================================================
+Ne passe JAMAIS à la phase suivante sans mon accord explicite (mot-clé "SUIVANT").
+
+Phase 0 : Angles Morts & Calibrage
+- Identifie les angles morts du présent prompt par rapport à l'objectif.
+- Propose des options de résolution avec avantages/inconvénients.
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT" et attends mon accord.
+
+Phase 1 : Assimilation & Diagnostic
+- Intègre mes choix de la Phase 0 de manière invisible.
+- Livre le diagnostic factuel et le plan de correction exact.
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT".
+
+Phase 2 : Implémentation (Fichiers)
+- Génère les fichiers ciblés dans leur INTÉGRALITÉ.
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT" jusqu'à ce que tous les fichiers soient livrés.
+
+Phase 3 : Validation Locale
+- J'exécute le code en local. Attends mon retour d'exécution (Succès/Erreur).
+- 👉 ARRÊT STRICT. 
+
+Phase 4 : Documentation, Tests & Clôture
+- Mise à jour des tests ou documentations associées (si non fait à la Phase 2).
+- 👉 ARRÊT STRICT. Formule tes observations finales et termine par "FIN DE L'ITÉRATION".
+
+---
+Démarre ta réponse par "🛠 Micro-audit Geo ETL initialisé." et enchaîne IMMÉDIATEMENT avec le livrable de la Phase 0.

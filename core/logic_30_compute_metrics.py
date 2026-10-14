@@ -1,5 +1,5 @@
 # core/logic_30_compute_metrics.py
-# VERSION ID: 36
+# VERSION ID: 37
 import duckdb
 import logging
 import math
@@ -17,6 +17,8 @@ class MetricsComputeProcessor:
     """
     [GLOBAL-ARC-42] & [GLOBAL-ARC-45] Map Phase: Distributed Metrics Computation.
     Strictly exploits the Z-Ordered Flat Relational Schemas (valhalla_flat_h3 & Feature Store).
+    [GLOBAL-ARC-50] Partitions work across contiguous Z-Order ranges of origin_h3_res10
+    to guarantee 100% Parquet Zone Map data skipping and zero cross-worker duplication.
     [GLOBAL-ARC-46] Real-Time Docker Socket Telemetry.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None):
@@ -30,7 +32,7 @@ class MetricsComputeProcessor:
 
     def _process_chunk(
         self,
-        batch_cells: List[int],
+        batch_origins: List[int],
         chunk_id: int,
         matrix_expr: str,
         fs_expr: str,
@@ -43,6 +45,7 @@ class MetricsComputeProcessor:
 
         try:
             conn_thread.execute("LOAD spatial;")
+            conn_thread.execute("PRAGMA disable_progress_bar;")
             self._register_udfs(conn_thread)
 
             try:
@@ -50,24 +53,32 @@ class MetricsComputeProcessor:
             except KeyError as e:
                 raise KeyError(f"[GLOBAL-ARC-25] Missing 'global.parquet_row_group_size' in config: {e}")
 
-            cells_str = ", ".join(str(c) for c in batch_cells)
+            min_orig = int(batch_origins[0])
+            max_orig = int(batch_origins[-1])
             chunk_path = chunks_dir / f"chunk_{chunk_id}.parquet"
 
             sql = f"""
             COPY (
-                WITH chunk_origins AS (
-                    SELECT DISTINCT origin_h3_res10, costing, contour
+                WITH chunk_matrix AS (
+                    SELECT
+                        origin_h3_res10,
+                        costing,
+                        contour,
+                        {cell_col} AS h3_cell
                     FROM {matrix_expr}
-                    WHERE parent_h3_res9 IN ({cells_str})
+                    WHERE origin_h3_res10 >= {min_orig} AND origin_h3_res10 <= {max_orig}
+                ),
+                chunk_origins AS (
+                    SELECT DISTINCT origin_h3_res10, costing, contour
+                    FROM chunk_matrix
                 ),
                 joined_data AS (
                     SELECT
                         m.origin_h3_res10,
                         fs.theme,
                         fs.entity_id
-                    FROM {matrix_expr} m
-                    JOIN {fs_expr} fs ON m.{cell_col} = fs.h3_index
-                    WHERE m.parent_h3_res9 IN ({cells_str})
+                    FROM chunk_matrix m
+                    JOIN {fs_expr} fs ON m.h3_cell = fs.h3_index
                 )
                 SELECT
                     o.origin_h3_res10,
@@ -85,7 +96,9 @@ class MetricsComputeProcessor:
             conn_thread.execute(sql)
 
             telemetry_str = format_dual_docker_telemetry()
-            logger.info(f"       -> [Worker {chunk_id}] Flushed {len(batch_cells)} macro-cells to disk... | {telemetry_str}")
+            logger.info(
+                f"       -> [Worker {chunk_id}] Flushed {len(batch_origins)} Z-Ordered origins to disk... | {telemetry_str}"
+            )
 
         except Exception as e:
             logger.error(f"[GLOBAL-ARC-27] Critical Error in Metrics Worker {chunk_id}: {e}")
@@ -94,10 +107,13 @@ class MetricsComputeProcessor:
             conn_thread.close()
 
     def process_metrics(self, matrix_expr: str, fs_expr: str, chunks_dir: Path) -> None:
-        res = self.conn.execute(f"SELECT COUNT(DISTINCT origin_h3_res10) FROM {matrix_expr}").fetchone()
-        total_origins = res[0] if res else 0
+        origins_query = (
+            f"SELECT DISTINCT origin_h3_res10 FROM {matrix_expr} "
+            f"WHERE origin_h3_res10 IS NOT NULL ORDER BY origin_h3_res10 ASC"
+        )
+        distinct_origins = [r[0] for r in self.conn.execute(origins_query).fetchall() if r[0] is not None]
 
-        if total_origins == 0:
+        if not distinct_origins:
             logger.warning("[GLOBAL-ARC-14] Empty coverage matrix detected. No chunks to generate.")
             return
 
@@ -107,12 +123,6 @@ class MetricsComputeProcessor:
 
         chunks_dir.mkdir(parents=True, exist_ok=True)
 
-        macro_cells_query = (
-            f"SELECT DISTINCT parent_h3_res9 FROM {matrix_expr} "
-            f"WHERE parent_h3_res9 IS NOT NULL ORDER BY parent_h3_res9 ASC"
-        )
-        macro_cells = [r[0] for r in self.conn.execute(macro_cells_query).fetchall() if r[0] is not None]
-
         try:
             max_batch_limit = int(self.config["global.spatial_batch_size_cpu"])
             max_workers = int(self.config["global.cpu_max_workers"])
@@ -120,13 +130,16 @@ class MetricsComputeProcessor:
             logger.error(f"[GLOBAL-ARC-25] Missing explicit hardware profile constraint for execution: {e}")
             raise e
 
-        dynamic_batch_size = max(1, min(math.ceil(len(macro_cells) / max_workers), max_batch_limit))
-        batches = [macro_cells[i:i + dynamic_batch_size] for i in range(0, len(macro_cells), dynamic_batch_size)]
+        dynamic_batch_size = max(1, min(math.ceil(len(distinct_origins) / max_workers), max_batch_limit))
+        batches = [
+            distinct_origins[i:i + dynamic_batch_size]
+            for i in range(0, len(distinct_origins), dynamic_batch_size)
+        ]
 
         telemetry_str = format_dual_docker_telemetry()
         logger.info(
-            f"       -> Spatial Partitioning: Splitting metrics across {len(macro_cells)} macro-cells "
-            f"into {len(batches)} batches of {dynamic_batch_size} (Max Threads: {max_workers})... | {telemetry_str}"
+            f"       -> Spatial Partitioning: Splitting metrics across {len(distinct_origins)} Z-Ordered origins "
+            f"into {len(batches)} contiguous batches of {dynamic_batch_size} (Max Threads: {max_workers})... | {telemetry_str}"
         )
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:

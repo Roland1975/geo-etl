@@ -1,5 +1,5 @@
 # core/logic_26_polyfill_isochrones.py
-# VERSION ID: 03
+# VERSION ID: 04
 import math
 import duckdb
 import logging
@@ -83,6 +83,7 @@ class IsochronePolyfillProcessor:
         conn_thread = get_duckdb_connection(config, context_id=f"polyfill_worker_{chunk_id}")
 
         try:
+            conn_thread.execute("PRAGMA disable_progress_bar;")
             try:
                 row_group_size = int(config["global.parquet_row_group_size"])
             except KeyError as e:
@@ -122,6 +123,7 @@ class IsochronePolyfillProcessor:
                 ) TO '{chunk_path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})
             """
             conn_thread.execute(sql)
+            conn_thread.unregister("arrow_flat_batch_view")
 
             return chunk_id, len(batch_cells), int(arrow_flat_batch.num_rows)
 
@@ -213,6 +215,9 @@ class IsochronePolyfillProcessor:
                         f.cancel()
                     executor.shutdown(wait=False, cancel_futures=True)
                     raise e
+
+        if prepped_parquet.exists():
+            prepped_parquet.unlink(missing_ok=True)
 
         logger.info("       -> Registering pure virtual VIEW [GLOBAL-ARC-44] with Z-Ordering [GLOBAL-ARC-50]...")
         cast_cols = [f"{col}::{dtype} AS {col}" for col, dtype in contract.items()]

@@ -1,5 +1,5 @@
 <!-- steps/templates/semantic_step_audit.html.j2 -->
-<!-- VERSION ID: 04 -->
+<!-- VERSION ID: 05 -->
 {% from 'components/macros_semantic.j2' import get_filter_badge, format_cell, format_dist_cell, format_spatial_block, format_h3_coverage_block %}
 
 <!DOCTYPE html>
@@ -32,7 +32,7 @@
     <hgroup style="margin-bottom: 2rem;">
         <h1>{{ UI.STEP_AUDIT_TITLE }} - {{ target_step|upper }}</h1>
         <p>{{ UI.RUN }}: <code>{{ run_name }}</code>
-        {% if target_step == 'step_2' %}
+        {% if target_step in ('step_2', 'semantic_filtering') %}
             <span style="background-color: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); padding: 4px 8px; border-radius: 4px; font-weight: bold; margin-left: 10px; font-size: 0.85em;">[ Restricted View : Filtered Attributes Only ]</span>
         {% endif %}
         </p>

@@ -1,5 +1,5 @@
 # core/logic_25_build_isochrones.py
-# VERSION ID: 41
+# VERSION ID: 42
 import json
 import ast
 import math
@@ -177,6 +177,7 @@ class ValhallaRoutingProcessor:
 
         try:
             conn_thread.execute("LOAD spatial;")
+            conn_thread.execute("PRAGMA disable_progress_bar;")
             self._register_udfs(conn_thread)
 
             try:
@@ -293,6 +294,7 @@ class ValhallaRoutingProcessor:
 
         macro_cells_query = f"SELECT DISTINCT macro_cell_res8 FROM {origins_table} WHERE macro_cell_res8 IS NOT NULL ORDER BY macro_cell_res8 ASC"
         macro_cells = [r[0] for r in self.conn.execute(macro_cells_query).fetchall() if r[0] is not None]
+        self.conn.execute(f"DROP TABLE IF EXISTS {origins_table}")
 
         try:
             max_batch_limit = int(self.config["global.spatial_batch_size_io"])
@@ -337,6 +339,9 @@ class ValhallaRoutingProcessor:
                     executor.shutdown(wait=False, cancel_futures=True)
                     raise e
 
+        if origins_parquet.exists():
+            origins_parquet.unlink(missing_ok=True)
+
         logger.info("       -> Registering pure virtual VIEW [GLOBAL-ARC-44] with Z-Ordering [GLOBAL-ARC-50]...")
 
         cast_cols = []
@@ -352,7 +357,6 @@ class ValhallaRoutingProcessor:
             FROM read_parquet('{chunks_dir.as_posix()}/chunk_*.parquet')
             ORDER BY origin_h3_res10, costing, contour
         """)
-        self.conn.execute(f"DROP TABLE IF EXISTS {origins_table}")
 
 
 def get_hull_sql_expression(

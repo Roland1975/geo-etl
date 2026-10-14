@@ -1,11 +1,12 @@
 # steps/utils_audit.py
-# VERSION ID: 17
+# VERSION ID: 18
 
 import duckdb
 import yaml
 import re
 import h3
 import logging
+import pandas as pd
 from pathlib import Path
 from typing import Dict, Any, List, Optional
 
@@ -383,6 +384,44 @@ def generate_spatial_audit_s6(conn: duckdb.DuckDBPyConnection, parquet_files: Li
     return results
 
 
+def _build_fast_schema_summary_df(conn: duckdb.DuckDBPyConnection, str_path: str) -> pd.DataFrame:
+    """
+    [TOOL-AUDIT-00] Ultra-fast schema & null percentage extractor.
+    Uses Parquet footer metadata on large files (>250k rows) to bypass full-table quantile scans.
+    """
+    res_cnt = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{str_path}')").fetchone()
+    total_rows = int(res_cnt[0]) if res_cnt and res_cnt[0] is not None else 0
+
+    if total_rows <= 250000:
+        summary_df = conn.sql(f"SUMMARIZE SELECT * FROM read_parquet('{str_path}');").df()
+        columns_to_keep = ['column_name', 'column_type', 'null_percentage']
+        return summary_df[[c for c in columns_to_keep if c in summary_df.columns]]
+
+    desc_rows = conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{str_path}')").fetchall()
+    meta_rows = conn.execute(f"""
+        SELECT
+            split_part(path_in_schema, '.', 1) AS root_col,
+            SUM(COALESCE(stats_null_count, 0)) AS null_cnt,
+            SUM(COALESCE(num_values, 0)) AS val_cnt
+        FROM parquet_metadata('{str_path}')
+        GROUP BY root_col
+    """).fetchall()
+    null_map = {
+        str(r[0]): (round((float(r[1]) * 100.0) / float(r[2]), 2) if r[2] and float(r[2]) > 0 else 0.0)
+        for r in meta_rows
+    }
+
+    records = []
+    for col_name, col_type, *_ in desc_rows:
+        c_str = str(col_name)
+        records.append({
+            "column_name": c_str,
+            "column_type": str(col_type),
+            "null_percentage": null_map.get(c_str, 0.0)
+        })
+    return pd.DataFrame(records)
+
+
 def generate_txt_audit_step(
     run_name: str,
     base_dir: Path,
@@ -452,29 +491,29 @@ def generate_txt_audit_step(
             f.write("=" * 100 + "\n" + f"📁 FILE: {relative_path_str}\n" + "=" * 100 + "\n\n")
 
             try:
+                str_path = filepath.as_posix()
                 f.write("--- 📊 SCHEMA & NULL STATS ---\n")
-                summary_df = conn.sql(f"SUMMARIZE SELECT * FROM read_parquet('{filepath.as_posix()}');").df()
-                columns_to_keep = ['column_name', 'column_type', 'null_percentage']
-                summary_df = summary_df[[c for c in columns_to_keep if c in summary_df.columns]]
+                summary_df = _build_fast_schema_summary_df(conn, str_path)
                 f.write(summary_df.to_string(index=False) + "\n\n")
 
-                desc_df = conn.sql(f"DESCRIBE SELECT * FROM read_parquet('{filepath.as_posix()}');").fetchall()
-                heavy_cols_to_drop = [
-                    r[0] for r in desc_df if "GEOMETRY" in str(r[1]).upper() or "BLOB" in str(r[1]).upper()
+                desc_df = conn.sql(f"DESCRIBE SELECT * FROM read_parquet('{str_path}');").fetchall()
+                safe_cols = [
+                    f'"{r[0]}"'
+                    for r in desc_df
+                    if "GEOMETRY" not in str(r[1]).upper() and "BLOB" not in str(r[1]).upper()
                 ]
 
                 f.write("--- 🎲 DATA PREVIEW (2 Random Rows) ---\n")
-                sample_df = conn.sql(f"SELECT * FROM read_parquet('{filepath.as_posix()}') USING SAMPLE 2 ROWS;").df()
-
-                drop_targets = [c for c in heavy_cols_to_drop if c in sample_df.columns]
-                if drop_targets:
-                    sample_df = sample_df.drop(columns=drop_targets)
-
-                sample_df = sample_df.dropna(axis=1, how='all')
-                for col in sample_df.columns:
-                    sample_df[col] = sample_df[col].astype(str).str.slice(0, 40)
-
-                f.write(sample_df.to_string(index=False) + "\n\n\n")
+                if safe_cols:
+                    sample_df = conn.sql(
+                        f"SELECT {', '.join(safe_cols)} FROM read_parquet('{str_path}') LIMIT 2;"
+                    ).df()
+                    sample_df = sample_df.dropna(axis=1, how='all')
+                    for col in sample_df.columns:
+                        sample_df[col] = sample_df[col].astype(str).str.slice(0, 40)
+                    f.write(sample_df.to_string(index=False) + "\n\n\n")
+                else:
+                    f.write("Empty DataFrame\nColumns: []\nIndex: []\n\n\n")
             except Exception as e:
                 logger.error(f"[GLOBAL-ARC-27] Error reading file {filepath.name} for TXT Audit: {e}")
                 raise e

@@ -1,5 +1,5 @@
-# docs/v0.90/yaml/specs/01_global_arc.yaml
-# VERSION ID: 23
+# docs/v0.91/yaml/specs/01_global_arc.yaml
+# VERSION ID: 24
 document:
   title: "Architectural & Configuration Constraints (GLOBAL-ARC / GLOBAL-CFG)"
   description: "Règles fondamentales d'architecture, de configuration centralisée, de gestion mémoire et de résilience du pipeline."
@@ -17,7 +17,7 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Time Capsule & Traceability Tollgate"
-    description: "Le système fige la configuration au moment de l'exécution via une capsule temporelle garantissant une reproductibilité totale. Agit comme un Tollgate strict (Fail-Fast) : la non-génération d'un seul des 3 contrats YAML ou des 4 documentations HTML provoque l'arrêt immédiat du pipeline."
+    description: "Le système fige la configuration au moment de l'exécution via une capsule temporelle garantissant une reproductibilité totale (incluant dag_routing_audit.txt). Agit comme un Tollgate strict (Fail-Fast) : la non-génération d'un seul des 3 contrats YAML ou des 4 documentations HTML provoque l'arrêt immédiat du pipeline."
     implementation: "freeze_run_artifacts()"
     test_binding: "test_GLOBAL_ARC_04_time_capsule.py"
 
@@ -95,10 +95,10 @@ specifications:
     perimeters:
       - "GLOBAL"
       - "ALIAS_METRICS"
-    title: "Anti-OOM Resource Confinement & Streaming"
-    description: "Applique PRAGMA threads=1 au niveau des connexions DuckDB locales. Purge les VARCHAR[] géants du Feature Store. Déploie un Singleton `ConnectionTracker` pour prévenir et loguer les fuites de connexions zombies."
-    implementation: "PRAGMA threads=1, ConnectionTracker, purged addresses_ids/buildings_ids"
-    test_binding: "test_GLOBAL_ARC_23_anti_oom.py"
+    title: "Anti-OOM Resource Confinement & Spill Cleanup"
+    description: "Purge les VARCHAR[] géants du Feature Store. Déploie un Singleton ConnectionTracker pour traquer les connexions zombies et supprime immédiatement le dossier de swap individuel (thread_temp_dir) ainsi que les Parquets intermédiaires de préparation dès la fermeture du worker."
+    implementation: "ConnectionTracker, TrackedDuckDBConnection.close(), unlink(missing_ok=True)"
+    test_binding: "test_GLOBAL_ARC_23_anti_oom.py, test_GLOBAL_ARC_40_44_scale_up.py"
 
   - id: "GLOBAL-ARC-24"
     perimeters:
@@ -120,7 +120,7 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Anti-Swallowed Exceptions (Fail-Fast)"
-    description: "Les blocs try...except doivent journaliser, annuler immédiatement les futures (`future.cancel()`) en cas de concurrence, puis lever l'exception (raise e) pour déclencher l'arrêt de l'orchestrateur plutôt que de poursuivre sur un état corrompu."
+    description: "Les blocs try...except doivent journaliser, annuler immédiatement les futures (future.cancel()) en cas de concurrence, puis lever l'exception (raise e) pour déclencher l'arrêt de l'orchestrateur plutôt que de poursuivre sur un état corrompu."
     implementation: "logger.error(); future.cancel(); raise e"
     test_binding: "test_GLOBAL_ARC_27_fail_fast.py"
 
@@ -137,8 +137,8 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "UDF Idempotence & Connection Resilience"
-    description: "Encapsule l'enregistrement des UDFs avec `duckdb.NotImplementedException` pour permettre la réutilisation sécurisée des connexions sans crash."
-    implementation: "try...except duckdb.NotImplementedException"
+    description: "Encapsule l'enregistrement des UDFs avec duckdb.NotImplementedException et charge l'extension spatiale de manière optimiste (LOAD spatial avant INSTALL spatial) pour éviter les collisions disque entre sous-processus spawn."
+    implementation: "try...except duckdb.NotImplementedException / LOAD spatial"
     test_binding: "test_GLOBAL_ARC_29_udf_idempotence.py"
 
   - id: "GLOBAL-ARC-30"
@@ -161,7 +161,7 @@ specifications:
     perimeters:
       - "ALIAS_ROUTING"
     title: "Strict Geometric Lineage (Anti-Source Confusion)"
-    description: "L'enveloppe `geom_h3_hull` calculée dans l'Alias 27 doit découler strictement de l'agrégat spatial des cellules H3 issues du polyfill (Alias 26), et non de l'isoligne Valhalla brute (Alias 25)."
+    description: "L'enveloppe geom_h3_hull calculée dans l'Alias 27 doit découler strictement de l'agrégat spatial des cellules H3 issues du polyfill (Alias 26), et non de l'isoligne Valhalla brute (Alias 25)."
     implementation: "_group_flat_cells_to_multipolygon_arrow() -> adaptive_hull_arrow_udf()"
     test_binding: "test_REG_VAL_06_adaptive_hull.py"
 
@@ -169,7 +169,7 @@ specifications:
     perimeters:
       - "ALIAS_ROUTING"
     title: "SQL Evaluation Order & Anti-Unnesting"
-    description: "Éradication de tout `UNNEST()` post-UDF sur les matrices d'isochrones. Les relations 1-N (cellules H3) sont produites nativement à plat via des tables PyArrow 1D."
+    description: "Éradication de tout UNNEST() post-UDF sur les matrices d'isochrones. Les relations 1-N (cellules H3) sont produites nativement à plat via des tables PyArrow 1D."
     implementation: "polyfill_wkb_to_flat_arrow_table()"
     test_binding: "N/A"
 
@@ -177,7 +177,7 @@ specifications:
     perimeters:
       - "ALIAS_QA"
     title: "Strict Parity (Production vs UI Control)"
-    description: "Le laboratoire QA doit projeter la géométrie physique issue du Parquet (`geom_h3_hull`) et dériver ses variantes de comparaison à partir de la MÊME collection vectorielle (`geom_cells_3812`), garantissant une superposition absolue."
+    description: "Le laboratoire QA doit projeter la géométrie physique issue du Parquet (geom_h3_hull) et dériver ses variantes de comparaison à partir de la MÊME collection vectorielle (geom_cells_3812), garantissant une superposition absolue."
     implementation: "UI-PORTAL-01 GeoJSON Extractor"
     test_binding: "test_UI_PORTAL_01_geojson.py"
 
@@ -225,7 +225,7 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Zero-Nested Threading (Anti-Deadlock)"
-    description: "Interdiction d'exécuter du SQL dans une UDF Python appelée par DuckDB. Le `ThreadPoolExecutor` intra-UDF a été éradiqué au profit d'un worker synchrone isolé. La concurrence réseau est désormais exclusivement dictée par le pool externe de workers I/O (Map-Reduce)."
+    description: "Interdiction d'exécuter du SQL dans une UDF Python appelée par DuckDB. Le ThreadPoolExecutor intra-UDF a été éradiqué au profit d'un worker synchrone isolé. La concurrence réseau est désormais exclusivement dictée par le pool externe de workers I/O (Map-Reduce)."
     implementation: "session.mount('http://', HTTPAdapter(pool_connections=1))"
     test_binding: "test_GLOBAL_ARC_39_anti_deadlock.py"
 
@@ -233,33 +233,34 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Lexical Scoping & Native Garbage Collection"
-    description: "L'utilisation de `gc.collect()` est formellement proscrite. La libération de la RAM s'appuie sur le cycle de vie natif de CPython en isolant les requêtes lourdes (UDF C++) dans des méthodes encapsulées (`_process_chunk`)."
-    implementation: "Encapsulation via `_process_chunk()`"
+    description: "L'utilisation de gc.collect() est formellement proscrite. La libération de la RAM s'appuie sur le cycle de vie natif de CPython en isolant les requêtes lourdes (UDF C++) dans des méthodes encapsulées (_process_chunk)."
+    implementation: "Encapsulation via _process_chunk()"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
 
   - id: "GLOBAL-ARC-41"
     perimeters:
       - "ALIAS_ROUTING"
       - "ALIAS_METRICS"
-    title: "Spatial Partitioning & Work Unit Isolation"
-    description: "L'espace est découpé dynamiquement en macro-cellules (`parent_h3_res9` ou Res 8) calculées à la volée. La taille du lot est ajustée via `math.ceil(len(macro_cells) / max_workers)` pour garantir l'utilisation de 100% des workers, tout en étant strictement plafonnée par `spatial_batch_size_*`."
-    implementation: "batch_size = max(1, min(math.ceil(len(macro_cells) / max_workers), max_batch_limit))"
+    title: "Disjoint Spatial & Z-Order Range Work Unit Isolation"
+    description: "L'espace est découpé en lots strictement disjoints : par macro-cellules pré-calculées (macro_cell_res8) pour l'extraction WKB (Alias 25) et le Polyfill (Alias 26), et par plages contiguës Z-Order d'origin_h3_res10 (min_orig <= origin_h3_res10 <= max_orig) pour le Lissage (Alias 27) et les Métriques Map (Alias 30), éradiquant toute duplication inter-workers."
+    implementation: "batch_size = max(1, min(math.ceil(len(items) / max_workers), max_batch_limit))"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
 
   - id: "GLOBAL-ARC-42"
     perimeters:
+      - "GLOBAL"
       - "ALIAS_METRICS"
       - "ALIAS_ROUTING"
-    title: "Anti-MVCC Map-Reduce & Elastic RAM Architecture"
-    description: "Chaque worker isolé reçoit une limite RAM élastique stricte (`max_memory_per_thread`). Tout dépassement pendant un JOIN lourd déclenche un Spill-to-Disk natif dans un dossier temporaire dédié. Les résultats sont copiés directement sur disque en fin de scope, annulant la rétention MVCC."
-    implementation: "PRAGMA memory_limit='XGB'; Executor -> get_duckdb_connection() -> COPY TO 'chunk.parquet'"
+    title: "Anti-MVCC Map-Reduce & Asymmetric RAM/Thread Confinement"
+    description: "Allocation asymétrique dans get_duckdb_connection() : chaque worker isolé ('worker' in context_id) est bridé à PRAGMA threads=1 et reçoit un plafond RAM calculé par min(max_memory_per_thread, floor(max_memory_global / cpu_max_workers)) avec Spill-to-Disk dédié purgé dès close(). Les connexions maîtresses reçoivent max_memory_global et PRAGMA threads=cpu_max_workers pour accélérer les tris Z-Order finaux."
+    implementation: "core.engine.get_duckdb_connection() & TrackedDuckDBConnection.close()"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
 
   - id: "GLOBAL-ARC-43"
     perimeters:
       - "GLOBAL"
     title: "Parquet Writer Throttling (Anti-Spike)"
-    description: "Tout export `COPY` massif doit imposer un `ROW_GROUP_SIZE` strict via le profil matériel actif pour empêcher DuckDB d'allouer des buffers de compression immenses en RAM."
+    description: "Tout export COPY massif doit imposer un ROW_GROUP_SIZE strict via le profil matériel actif pour empêcher DuckDB d'allouer des buffers de compression immenses en RAM."
     implementation: "COPY ... (FORMAT PARQUET, ROW_GROUP_SIZE X)"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
 
@@ -268,7 +269,7 @@ specifications:
       - "ALIAS_METRICS"
       - "ALIAS_ROUTING"
     title: "Zero-RAM Reduce via Virtual VIEW"
-    description: "L'assemblage final des chunks Map-Reduce ne doit jamais utiliser `CREATE TABLE`. Il doit instancier une `CREATE VIEW` virtuelle afin que l'export final s'effectue en streaming pur (disque-à-disque)."
+    description: "L'assemblage final des chunks Map-Reduce ne doit jamais utiliser CREATE TABLE. Il doit instancier une CREATE VIEW virtuelle afin que l'export final s'effectue en streaming pur (disque-à-disque)."
     implementation: "CREATE VIEW out_table AS SELECT * FROM read_parquet('chunks/*.parquet')"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
 
@@ -278,55 +279,56 @@ specifications:
       - "ALIAS_FEATURE_STORE"
       - "ALIAS_ROUTING"
     title: "Strict Flat Relational Schema (Anti-Vector Capacity Skew & Zero UNNEST)"
-    description: "L'usage de tableaux (LIST/ARRAY) et d'`UNNEST` post-UDF est formellement proscrit pour toute relation 1-N à forte cardinalité (Feature Store et Matrice de Couverture H3). Ces relations sont modélisées via des tables verticales 100% scalaires (`valhalla_flat_h3`) générées directement en vecteurs PyArrow 1D."
+    description: "L'usage de tableaux (LIST/ARRAY) et d'UNNEST post-UDF est formellement proscrit pour toute relation 1-N à forte cardinalité (Feature Store et Matrice de Couverture H3). Ces relations sont modélisées via des tables verticales 100% scalaires (valhalla_flat_h3) générées directement en vecteurs PyArrow 1D."
     implementation: "polyfill_wkb_to_flat_arrow_table(), ParquetContractValidator.validate_file()"
     test_binding: "test_REG_H3_SCH_02_03_contracts.py"
 
   - id: "GLOBAL-ARC-46"
     perimeters:
       - "GLOBAL"
-    title: "Real-Time Docker Cgroups Telemetry & Mutex Cache"
-    description: "Abandon complet de `psutil`. La télémétrie CPU et RAM des conteneurs `geo-etl` et `valhalla` est lue directement depuis `/var/run/docker.sock` via un Cache Mutex hybride (`threading.Lock` + `/dev/shm` `fcntl.flock`, TTL = 1s) empêchant tout DDoS du démon Docker sous haute concurrence."
-    implementation: "steps.utils_execution.get_docker_stats() & format_dual_docker_telemetry()"
+    title: "Real-Time Docker Cgroups Telemetry & MainProcess Daemon"
+    description: "Abandon complet de psutil. Un thread démon unique restreint à MainProcess interroge /var/run/docker.sock en mode non-bloquant (stream=false&one-shot=true, ~2ms) et publie atomiquement (os.replace) la télémétrie CPU/RAM de geo-etl et valhalla dans /dev/shm/geo_etl_docker_stats.json."
+    implementation: "steps.utils_execution._ensure_telemetry_daemon() & get_docker_stats()"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
 
   - id: "GLOBAL-ARC-47"
     perimeters:
       - "ALIAS_ROUTING"
     title: "Asymmetric Micro-Batching Scission (I/O vs CPU)"
-    description: "Séparation stricte du routage en 3 alias spécialisés : Alias 25 (Extraction HTTP WKB I/O-bound à 128 threads), Alias 26 (Polyfill H3 CPU-bound en ProcessPoolExecutor), et Alias 27 (Lissage morphologique CPU-bound optionnel piloté par Feature Toggle)."
+    description: "Séparation stricte du routage en 3 alias spécialisés : Alias 25 (Extraction HTTP WKB I/O-bound à 128 threads), Alias 26 (Polyfill H3 CPU-bound en ProcessPoolExecutor spawn), et Alias 27 (Lissage morphologique CPU-bound optionnel piloté par Feature Toggle)."
     implementation: "exec_25_build_isochrones, exec_26_polyfill_isochrones, exec_27_smooth_isochrones"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
 
   - id: "GLOBAL-ARC-48"
     perimeters:
       - "ALIAS_ROUTING"
-    title: "GIL Destruction via Multi-Processing (ProcessPoolExecutor)"
-    description: "Remplacement de `ThreadPoolExecutor` par `ProcessPoolExecutor` pour les étapes intensives en géométrie CPU (Alias 26 Polyfill et Alias 27 Lissage), permettant d'exploiter 100% des cœurs physiques du serveur sans contention du GIL Python."
-    implementation: "concurrent.futures.ProcessPoolExecutor"
+    title: "GIL Destruction via Spawn Multi-Processing & Anti-Oversubscription"
+    description: "Utilisation de ProcessPoolExecutor avec contexte explicite multiprocessing.get_context('spawn') sur les étapes géométriques CPU (Alias 26 et Alias 27) pour éliminer les deadlocks POSIX fork(). Chaque processus enfant bride PyArrow (pa.set_cpu_count(1), pa.set_io_thread_count(1)) et DuckDB (PRAGMA threads=1) pour interdire la sur-allocation de threads C++."
+    implementation: "multiprocessing.get_context('spawn'), pa.set_cpu_count(1)"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
 
   - id: "GLOBAL-ARC-49"
     perimeters:
       - "ALIAS_ROUTING"
     title: "Zero-Copy PyArrow IPC & Vectorized UDFs"
-    description: "Les échanges entre DuckDB et Python dans les workers utilisent exclusivement des tables PyArrow (`fetch_arrow_table()`, `conn.register()`) et des UDFs vectorisées (`type='arrow'`), garantissant un transfert mémoire sans sérialisation ligne-par-ligne."
+    description: "Les échanges entre DuckDB et Python dans les workers utilisent exclusivement des tables PyArrow (fetch_arrow_table(), conn.register()) et des UDFs vectorisées (type='arrow'), garantissant un transfert mémoire sans sérialisation ligne-par-ligne."
     implementation: "polyfill_wkb_to_flat_arrow_table(), build_adaptive_hull_arrow_udf(), build_valhalla_isochrone_udf()"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
 
   - id: "GLOBAL-ARC-50"
     perimeters:
       - "ALIAS_ROUTING"
-    title: "Parquet Spatial Z-Ordering (Data Skipping)"
-    description: "Impose un tri physique strict avant l'écriture Parquet pour maximiser l'efficacité des Zone Maps (Min/Max) lors des jointures : `ORDER BY origin_h3_res10, costing, contour` pour les Alias 25 et 27, et `ORDER BY origin_h3_res10, isochrone_h3_cell` pour la table plate géante de l'Alias 26."
-    implementation: "ORDER BY origin_h3_res10, isochrone_h3_cell"
-    test_binding: "test_REG_H3_SCH_02_03_contracts.py"
+      - "ALIAS_METRICS"
+    title: "Parquet Spatial Z-Ordering & Contiguous Range Skipping"
+    description: "Impose un tri physique strict avant l'écriture Parquet (ORDER BY origin_h3_res10, costing, contour sur Alias 25/27 et ORDER BY origin_h3_res10, isochrone_h3_cell sur Alias 26) et un filtrage aval par plages contiguës (WHERE origin_h3_res10 >= min_orig AND origin_h3_res10 <= max_orig) sur Alias 27 et 30 pour maximiser le saut de blocs via les Zone Maps Parquet."
+    implementation: "ORDER BY origin_h3_res10, isochrone_h3_cell / WHERE origin_h3_res10 >= min_orig"
+    test_binding: "test_REG_H3_SCH_02_03_contracts.py, test_GLOBAL_ARC_40_44_scale_up.py"
 
   - id: "GLOBAL-CFG-1"
     perimeters:
       - "CONFIG"
     title: "Dynamic Configuration Mapping"
-    description: "Charge dynamiquement les fragments de fichiers INI, évalue les profils matériels (CPU, I/O, parquet_row_group_size, max_memory_per_thread) et les fusionne dans un dictionnaire Python StrictConfig plat."
+    description: "Charge dynamiquement les fragments de fichiers INI, évalue les profils matériels (CPU, I/O, parquet_row_group_size, max_memory_per_thread, max_memory_global) et les fusionne dans un dictionnaire Python StrictConfig plat."
     implementation: "load_config()"
     test_binding: "test_GLOBAL_ARC_25_config.py"
 

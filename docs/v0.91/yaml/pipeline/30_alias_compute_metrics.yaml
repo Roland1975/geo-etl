@@ -1,9 +1,9 @@
-# docs/v0.90/yaml/pipeline/30_alias_compute_metrics.yaml
-# VERSION ID: 14
+# docs/v0.91/yaml/pipeline/30_alias_compute_metrics.yaml
+# VERSION ID: 15
 document:
   title: "GEO ETL Pipeline - Alias Compute Metrics"
-  version: "v0.90"
-  description: "Phase MAP de la consolidation analytique sous architecture Zero-MVCC. Exécute la Purge Sémantique via le schéma purement scalaire [GLOBAL-ARC-45] et exploite le Z-Ordering de l'Alias 26 [GLOBAL-ARC-50]."
+  version: "v0.91"
+  description: "Phase MAP de la consolidation analytique sous architecture Zero-MVCC. Exécute la Purge Sémantique via le schéma purement scalaire [GLOBAL-ARC-45] et exploite le partitionnement par plages Z-Order de l'Alias 26 [GLOBAL-ARC-50]."
 
 steps:
   - id: "alias_30__compute_metrics"
@@ -27,7 +27,7 @@ steps:
         description: "Bridage strict des workers DuckDB via le profil matériel pour exécuter le Map-Reduce CPU."
       - key: "global.spatial_batch_size_cpu"
         tag: "[GLOBAL-ARC-41]"
-        description: "Plafond maximum de macro-cellules H3 autorisées par worker CPU pour bloquer les OOM."
+        description: "Plafond maximum d'origines Z-Order autorisées par worker CPU pour bloquer les OOM."
       - key: "global.routing_profiles"
         tag: "[REG-VAL-05]"
         description: "Matrice de profils dictant formellement les itérations de croisement analytique."
@@ -36,22 +36,22 @@ steps:
       write: "Partial analytical chunks per profile in data/runs/ISO_XXXXXX/alias_30__compute_metrics/chunks/."
     tasks:
       - id: "1"
-        name: "Native Spatial Partitioning & Zero-MVCC Dispatch [GLOBAL-ARC-41]"
+        name: "Contiguous Z-Order Origin Partitioning & Zero-MVCC Dispatch [GLOBAL-ARC-41] [GLOBAL-ARC-50]"
         details:
-          - "Extract distinct parent_h3_res9 natively from the Flat H3 Coverage Matrix without Python UDFs."
-          - "Dispatch execution via ThreadPoolExecutor with dynamic spatial batching."
+          - "Extract sorted distinct origin_h3_res10 natively from the Flat H3 Coverage Matrix without Python UDFs."
+          - "Dispatch contiguous range batches (min_orig <= origin_h3_res10 <= max_orig) via ThreadPoolExecutor for 100% Parquet Zone Map data skipping."
       - id: "2"
         name: "Scalar Consolidation via Z-Ordered Flat Relational EQUI-JOIN [GLOBAL-ARC-45] [GLOBAL-ARC-50]"
         details:
           - "Execute INNER JOIN strictly relying on the Z-Ordered flat schemas (isochrone_h3_cell = h3_index) leveraging Parquet Zone Maps."
-          - "Eradicate LIST/ARRAY logic. Guarantee output is 100% scalar counts via COUNT(DISTINCT)."
+          - "Eradicate LIST/ARRAY logic and cross-worker duplication. Guarantee output is 100% exact scalar counts via COUNT(DISTINCT)."
       - id: "3"
         name: "Map Phase Checkpointing & Real-Time Telemetry [GLOBAL-ARC-46]"
         details:
           - "Workers flush partial aggregations instantly to disk as parquet chunks and emit real-time Docker socket metrics."
     business_logic: >
-      L'Alias 30 incarne le pattern Map de l'architecture Zero-MVCC [GLOBAL-ARC-42]. Il s'alimente désormais directement
+      L'Alias 30 incarne le pattern Map de l'architecture Zero-MVCC [GLOBAL-ARC-42]. Il s'alimente directement
       sur le contrat `valhalla_flat_h3` produit par l'Alias 26 [GLOBAL-ARC-47], totalement dépourvu de géométries lourdes et de listes [GLOBAL-ARC-45].
-      Grâce au tri spatial Z-Order (`ORDER BY origin_h3_res10, isochrone_h3_cell`) [GLOBAL-ARC-50], l'EQUI-JOIN entre `isochrone_h3_cell` et `h3_index`
-      exploite les Zone Maps Parquet pour ignorer les blocs hors périmètre. Le résultat est une métrique 100% scalaire (Zero Data Skew)
+      Grâce au partitionnement par plages contiguës sur `origin_h3_res10` aligné sur le tri spatial Z-Order (`ORDER BY origin_h3_res10, isochrone_h3_cell`) [GLOBAL-ARC-50],
+      chaque worker exploite à 100% les Zone Maps Parquet sans aucun recouvrement inter-workers. Le résultat est une métrique 100% scalaire (Zero Data Skew)
       écrite en fragments sur le disque (Checkpointing) sous surveillance télémétrique Docker temps réel [GLOBAL-ARC-46].
