@@ -1,0 +1,56 @@
+# docs/v0.95/yaml/pipeline/30_alias_compute_metrics.yaml
+# VERSION ID: 15
+document:
+  title: "GEO ETL Pipeline - Alias Compute Metrics"
+  description: "Phase MAP de la consolidation analytique sous architecture Zero-MVCC. Exécute la Purge Sémantique via le schéma purement scalaire [GLOBAL-ARC-45] et exploite le partitionnement par plages Z-Order de l'Alias 26 [GLOBAL-ARC-50]."
+
+steps:
+  - id: "alias_30__compute_metrics"
+    title: "Alias 30: Analytics Map Phase (Scalar Metrics)"
+    qa_role: "metrics_map"
+    ini_keys:
+      - key: "alias_30__compute_metrics.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'alias."
+      - key: "alias_30__compute_metrics.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Liste des dépendances formelles (Feature Store Vertical Alias 20, Matrice H3 Plate Alias 26)."
+      - key: "alias_30__compute_metrics.load_alias_20__build_feature_store_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Contrôle la stratégie de lecture du Feature Store (Run courant vs Fallback)."
+      - key: "alias_30__compute_metrics.load_alias_26__polyfill_isochrones_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Contrôle la stratégie de lecture de la matrice H3 plate (Run courant vs Fallback)."
+      - key: "global.cpu_max_workers"
+        tag: "[GLOBAL-ARC-42]"
+        description: "Bridage strict des workers DuckDB via le profil matériel pour exécuter le Map-Reduce CPU."
+      - key: "global.spatial_batch_size_cpu"
+        tag: "[GLOBAL-ARC-41]"
+        description: "Plafond maximum d'origines Z-Order autorisées par worker CPU pour bloquer les OOM."
+      - key: "global.routing_profiles"
+        tag: "[REG-VAL-05]"
+        description: "Matrice de profils dictant formellement les itérations de croisement analytique."
+    data_flow:
+      read: "Vertical Feature Store (Alias 20) et Flat H3 Coverage Matrix (Alias 26 - valhalla_flat_h3) résolus dynamiquement via le DAG inputs_dict."
+      write: "Partial analytical chunks per profile in data/runs/ISO_XXXXXX/alias_30__compute_metrics/chunks/."
+    tasks:
+      - id: "1"
+        name: "Contiguous Z-Order Origin Partitioning & Zero-MVCC Dispatch [GLOBAL-ARC-41] [GLOBAL-ARC-50]"
+        details:
+          - "Extract sorted distinct origin_h3_res10 natively from the Flat H3 Coverage Matrix without Python UDFs."
+          - "Dispatch contiguous range batches (min_orig <= origin_h3_res10 <= max_orig) via ThreadPoolExecutor for 100% Parquet Zone Map data skipping."
+      - id: "2"
+        name: "Scalar Consolidation via Z-Ordered Flat Relational EQUI-JOIN [GLOBAL-ARC-45] [GLOBAL-ARC-50]"
+        details:
+          - "Execute INNER JOIN strictly relying on the Z-Ordered flat schemas (isochrone_h3_cell = h3_index) leveraging Parquet Zone Maps."
+          - "Eradicate LIST/ARRAY logic and cross-worker duplication. Guarantee output is 100% exact scalar counts via COUNT(DISTINCT)."
+      - id: "3"
+        name: "Map Phase Checkpointing & Real-Time Telemetry [GLOBAL-ARC-46]"
+        details:
+          - "Workers flush partial aggregations instantly to disk as parquet chunks and emit real-time Docker socket metrics."
+    business_logic: >
+      L'Alias 30 incarne le pattern Map de l'architecture Zero-MVCC [GLOBAL-ARC-42]. Il s'alimente directement
+      sur le contrat `valhalla_flat_h3` produit par l'Alias 26 [GLOBAL-ARC-47], totalement dépourvu de géométries lourdes et de listes [GLOBAL-ARC-45].
+      Grâce au partitionnement par plages contiguës sur `origin_h3_res10` aligné sur le tri spatial Z-Order (`ORDER BY origin_h3_res10, isochrone_h3_cell`) [GLOBAL-ARC-50],
+      chaque worker exploite à 100% les Zone Maps Parquet sans aucun recouvrement inter-workers. Le résultat est une métrique 100% scalaire (Zero Data Skew)
+      écrite en fragments sur le disque (Checkpointing) sous surveillance télémétrique Docker temps réel [GLOBAL-ARC-46].

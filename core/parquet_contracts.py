@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 17
+# VERSION ID: 18
 import duckdb
 import logging
 import yaml
@@ -13,6 +13,7 @@ class ParquetContractValidator:
     """
     [REG-H3-SCH-01] Validates GeoParquet schemas against strict architectural contracts.
     [DAG-ARCHITECTURE] Fully agnostic. Resolves schema by executor name or contract_id directly.
+    [GLOBAL-ARC-31] Supports fractal contract directories via recursive rglob('*.yaml').
     Enforces Fail-Fast [GLOBAL-ARC-27], Flat Relational Schema [GLOBAL-ARC-45], and Z-Order [GLOBAL-ARC-50].
     """
     _yaml_cache: Dict[str, Any] = {}
@@ -24,7 +25,7 @@ class ParquetContractValidator:
             if not contracts_dir.exists():
                 raise FileNotFoundError(f"[GLOBAL-ARC-30] SSOT Contracts directory missing: {contracts_dir}")
 
-            yaml_files = sorted(contracts_dir.glob("*.yaml"))
+            yaml_files = sorted(contracts_dir.rglob("*.yaml"))
             if not yaml_files:
                 raise FileNotFoundError(f"[GLOBAL-ARC-30] No SSOT Contract YAMLs found in: {contracts_dir}")
 

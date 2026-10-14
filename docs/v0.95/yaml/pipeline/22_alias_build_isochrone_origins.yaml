@@ -1,0 +1,41 @@
+# docs/v0.95/yaml/pipeline/22_alias_build_isochrone_origins.yaml
+# VERSION ID: 02
+document:
+  title: "GEO ETL Pipeline - Alias Build Isochrone Origins"
+  description: "Contrat figeant les origines de routage de manière déterministe via résolution mathématique H3 Res 15 directe vectorisée PyArrow (Zero WKT/GEOS) [REG-VAL-04] [REG-VAL-08] [GLOBAL-ARC-49]."
+
+steps:
+  - id: "alias_22__build_isochrone_origins"
+    title: "Alias 22: Routing Origins Preparator"
+    qa_role: "routing_origins"
+    ini_keys:
+      - key: "alias_22__build_isochrone_origins.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'alias."
+      - key: "alias_22__build_isochrone_origins.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Déclaration de la dépendance amont (ex: ['alias_15__filter_entity_store'])."
+      - key: "alias_22__build_isochrone_origins.load_[dep]_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Résolution de la stratégie de lecture."
+      - key: "alias_22__build_isochrone_origins.fallback_dir"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Chemin du dossier de secours utilisé si la dépendance est inactive."
+    data_flow:
+      read: "Filtered GeoParquets (transportation_segment and transit_route) resolved via DAG."
+      write: "routing_origins_toi.parquet containing H3 Res 15 centroids sorted by origin_h3_res10."
+    tasks:
+      - id: "1"
+        name: "Vectorized H3 Res 15 Centroid Resolution [REG-VAL-04] [REG-VAL-08] [GLOBAL-ARC-49]"
+        details:
+          - "Group active network cells in a single pass (GROUP BY h3_cell) to guarantee strictly one deterministic origin per H3 Res 10 cell [REG-VAL-08]."
+          - "Compute centroid_h3_res15 directly in C/H3 via vectorized PyArrow h3_cell_to_res15_centroid_udf (cell_to_latlng -> latlng_to_cell at Res 15), eliminating WKT polygon generation and GEOS ST_Centroid overhead."
+      - id: "2"
+        name: "Data Contract Validation [GLOBAL-ARC-36]"
+        details:
+          - "Strictly enforce Parquet output against the origins schema [GLOBAL-ARC-36]."
+    business_logic: >
+      L'Alias 22 fige les origines de routage de manière déterministe en 0,04 seconde pour l'ensemble d'une métropole.
+      Au lieu de construire deux fois un polygone WKT par cellule et d'invoquer GEOS (`ST_Centroid(ST_GeomFromText(h3_to_polygon_wkt(...)))`),
+      il résout directement le centre mathématique H3 en mémoire via l'UDF vectorisée PyArrow `h3_cell_to_res15_centroid_udf` (`cell_to_latlng` -> `latlng_to_cell` à Résolution 15) [REG-VAL-04] [REG-VAL-08] [GLOBAL-ARC-49],
+      garantissant une précision absolue du point de départ pour l'API Valhalla en aval.

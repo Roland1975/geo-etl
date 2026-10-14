@@ -1,7 +1,7 @@
 # steps/utils_semantic_render.py
-# VERSION ID: 07
+# VERSION ID: 08
+
 import logging
-import duckdb
 from pathlib import Path
 from typing import Dict, Any, List, Set
 from jinja2 import Environment, FileSystemLoader
@@ -9,66 +9,6 @@ from jinja2 import Environment, FileSystemLoader
 from config.ui_labels import UI_SEMANTIC as UI
 
 logger = logging.getLogger(__name__)
-
-
-def generate_txt_audit(
-    run_name: str,
-    base_dir: Path,
-    conn: duckdb.DuckDBPyConnection,
-    parquet_files: List[Path]
-) -> Path:
-    """
-    Generates an ultra-light TXT representation of the Semantic Audit.
-    [REG-GEN-SRC-01] Uses dynamically resolved parquet_files instead of blindly globbing the run dir.
-    """
-    run_dir = base_dir / "data" / "runs" / run_name
-    audit_dir = run_dir / "step_99"
-    output_file = audit_dir / f"{run_name}.txt"
-
-    if not parquet_files:
-        logger.warning("No .parquet files found in targeted directories for TXT audit.")
-        return output_file
-
-    logger.info(f"📄 Starting Ultra-Light TXT Audit ({len(parquet_files)} files)...")
-    HEAVY_COLS_TO_DROP = [
-        'geometry', 'orig_wgs84', 'geom_3812', 'clipped_geom',
-        'isochrone_geom', 'geom_valhalla', 'geom_h3_hull'
-    ]
-
-    with open(output_file, "w", encoding="utf-8") as f:
-        f.write(f"=== GEO ETL AUDIT REPORT ===\nRUN: {run_name}\nFILES: {len(parquet_files)}\n\n")
-        for filepath in parquet_files:
-            try:
-                relative_path_str = filepath.relative_to(base_dir).as_posix()
-            except ValueError:
-                relative_path_str = filepath.name
-
-            f.write("=" * 100 + "\n" + f"📁 FILE: {relative_path_str}\n" + "=" * 100 + "\n\n")
-
-            try:
-                f.write("--- 📊 SCHEMA & NULL STATS ---\n")
-                summary_df = conn.sql(f"SUMMARIZE SELECT * FROM read_parquet('{filepath.as_posix()}');").df()
-                columns_to_keep = ['column_name', 'column_type', 'null_percentage']
-                summary_df = summary_df[[c for c in columns_to_keep if c in summary_df.columns]]
-                f.write(summary_df.to_string(index=False) + "\n\n")
-
-                f.write("--- 🎲 DATA PREVIEW (2 Random Rows) ---\n")
-                sample_df = conn.sql(f"SELECT * FROM read_parquet('{filepath.as_posix()}') LIMIT 2;").df()
-
-                drop_targets = [c for c in HEAVY_COLS_TO_DROP if c in sample_df.columns]
-                if drop_targets:
-                    sample_df = sample_df.drop(columns=drop_targets)
-
-                sample_df = sample_df.dropna(axis=1, how='all')
-                for col in sample_df.columns:
-                    sample_df[col] = sample_df[col].astype(str).str.slice(0, 40)
-
-                f.write(sample_df.to_string(index=False) + "\n\n\n")
-            except Exception as e:
-                logger.error(f"Error reading file {filepath.name} for TXT Audit: {e}")
-                raise e
-
-    return output_file
 
 
 def generate_step_html(
@@ -92,13 +32,13 @@ def generate_step_html(
     template = env.get_template("semantic_step_audit.html.j2")
 
     try:
-        with open(output_path, 'w', encoding='utf-8') as f:
+        with open(output_path, "w", encoding="utf-8") as f:
             f.write(template.render(
                 UI=UI,
                 run_name=run_name,
                 target_step=target_step,
                 sorted_schemas=sorted_schemas,
-                is_step_0=(target_step in ('step_0', 'semantic_mapping')),
+                is_step_0=(target_step in ("step_0", "semantic_mapping")),
                 FILTER_MAPPINGS=filter_mappings
             ))
         logger.info(f"✅ Generated Step-Specific HTML Audit ({target_step.upper()}) at: {output_path}")
@@ -280,7 +220,7 @@ def generate_compare_html(
     template = env.get_template("semantic_compare.html.j2")
 
     try:
-        with open(output_path, 'w', encoding='utf-8') as f:
+        with open(output_path, "w", encoding="utf-8") as f:
             f.write(template.render(
                 UI=UI,
                 run_name=run_name,

@@ -1,0 +1,27 @@
+# docs/v0.95/yaml/pipeline/00_meta_schema.yaml
+# VERSION ID: 03
+document:
+  title: "GEO ETL Meta-Schema (DAG Architecture)"
+  description: "Structure SSOT prescriptive pour la déclaration des pipelines ETL orientés graphe. Fige les concepts de routage (inputs_dict) et d'audit dynamique (qa_role)."
+
+meta_schema:
+  alias_definition:
+    id: "Unique alias identifier declared in global INI (e.g., alias_05__ingest_overture_transit)."
+    title: "Titre lisible de l'étape pour la Time Capsule HTML."
+    qa_role: "Semantic tag used by the QA Portal to dynamically target directories for MVC audits (e.g., semantic_mapping)."
+    ini_keys:
+      description: "Liste exhaustive des clés de configuration pilotant cet alias."
+      structure:
+        - key: "Configuration key name (e.g., alias_mapping.enabled)."
+          tag: "Associated technical tag (e.g., [GLOBAL-CFG-2])."
+          description: "Rôle de cette clé en langage naturel (français)."
+    data_flow:
+      description: "Contrats d'entrée/sortie logiques basés sur le DAG."
+      structure:
+        read: "Description of sources provided by the inputs_dict."
+        write: "Description of files generated natively into the alias folder."
+    tasks:
+      description: "Tâches granulaires d'exécution."
+    business_logic:
+      description: "Explication algorithmique détaillée en français. Obligation d'y insérer les tags [REG-X] et [GLOBAL-ARC-X]."
+      format: "Multi-line YAML text block (generated with the > operator)."

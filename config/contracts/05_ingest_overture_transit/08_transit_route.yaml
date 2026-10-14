@@ -1,0 +1,36 @@
+# config/contracts/05_ingest_overture_transit/08_transit_route.yaml
+# VERSION ID: 01
+contracts:
+  - executor: "exec_05_ingest_overture_transit"
+    theme: "transit"
+    type: "route"
+    metadata:
+      target_crs: "OGC:CRS84"
+      geometry: "Native GTFS"
+      note: "Ingestion d'une baseline statique via le moteur de mapping."
+    columns:
+      - name: "id"
+        type: "VARCHAR"
+      - name: "geometry"
+        type: "GEOMETRY('OGC:CRS84')"
+      - name: "theme"
+        type: "VARCHAR"
+      - name: "type"
+        type: "VARCHAR"
+      - name: "version"
+        type: "INTEGER"
+      - name: "misc"
+        type: "STRUCT(operator VARCHAR, route_short_name VARCHAR, route_long_name VARCHAR, route_type VARCHAR)"
+    semantic_mapping:
+      root:
+        id: { path: "id", source_type: "VARCHAR" }
+        geometry: { path: "geometry", source_type: "GEOMETRY('OGC:CRS84')" }
+        theme: { path: "theme", source_type: "VARCHAR" }
+        type: { path: "type", source_type: "VARCHAR" }
+        version: { path: "version", source_type: "INTEGER" }
+      misc:
+        operator: { path: "misc.operator", source_type: "VARCHAR" }
+        route_short_name: { path: "misc.route_short_name", source_type: "VARCHAR" }
+        route_long_name: { path: "misc.route_long_name", source_type: "VARCHAR" }
+        route_type: { path: "misc.route_type", source_type: "VARCHAR" }
+    filter_in: ""

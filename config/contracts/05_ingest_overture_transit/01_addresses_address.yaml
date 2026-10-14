@@ -1,0 +1,43 @@
+# config/contracts/05_ingest_overture_transit/01_addresses_address.yaml
+# VERSION ID: 01
+document:
+  title: "GeoParquet Data Contracts - Semantic Mapping Master (SSOT)"
+  description: "Contrats stricts, exhaustifs et centralisés pour l'ingestion Overture Maps et les Baselines Transit. Définit le schéma d'extraction Data-Driven [REG-DL-01], le filtrage sémantique bi-niveau [REG-FLT-SEM-01] et le bouclier de validation Zero Trust [GLOBAL-ARC-36]."
+
+contracts:
+  - executor: "exec_05_ingest_overture_transit"
+    theme: "addresses"
+    type: "address"
+    metadata:
+      target_crs: "OGC:CRS84"
+      geometry: "Native Overture"
+      note: "Raw WGS84 extraction with semantic mapping."
+    columns:
+      - name: "id"
+        type: "VARCHAR"
+      - name: "geometry"
+        type: "GEOMETRY('OGC:CRS84')"
+      - name: "theme"
+        type: "VARCHAR"
+      - name: "type"
+        type: "VARCHAR"
+      - name: "version"
+        type: "INTEGER"
+      - name: "misc"
+        type: "STRUCT(street VARCHAR, number VARCHAR, unit VARCHAR, postcode VARCHAR, address_level VARCHAR, country VARCHAR, confidence DOUBLE)"
+    semantic_mapping:
+      root:
+        id: { path: "id", source_type: "VARCHAR" }
+        geometry: { path: "geometry", source_type: "GEOMETRY('OGC:CRS84')" }
+        theme: { path: "'addresses'", source_type: "CONSTANT" }
+        type: { path: "'address'", source_type: "CONSTANT" }
+        version: { path: "version", source_type: "INTEGER" }
+      misc:
+        street: { path: "street", source_type: "VARCHAR" }
+        number: { path: "number", source_type: "VARCHAR" }
+        unit: { path: "unit", source_type: "VARCHAR" }
+        postcode: { path: "postcode", source_type: "VARCHAR" }
+        address_level: { path: "address_levels[1].value", source_type: "STRUCT(\"value\" VARCHAR)[]" }
+        country: { path: "country", source_type: "VARCHAR" }
+        confidence: { path: "sources[1].confidence", source_type: "STRUCT(..., confidence DOUBLE, ...)[]" }
+    filter_in: ""

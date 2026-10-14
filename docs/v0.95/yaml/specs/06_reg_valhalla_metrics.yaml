@@ -1,0 +1,90 @@
+# docs/v0.95/yaml/specs/06_reg_valhalla_metrics.yaml
+# VERSION ID: 01
+document:
+  title: "Business Rules - Valhalla Isochrones, Morphological Hulls & Metrics (REG-VAL / METRICS)"
+  description: >
+    Règles métier régissant la préparation des origines H3 Res 15, l'extraction d'isochrones Valhalla,
+    le lissage morphologique adaptatif, la détection d'îlots et le calcul des métriques d'accessibilité.
+
+specifications:
+  - id: "REG-VAL-02"
+    perimeters:
+      - "ALIAS_ROUTING"
+    title: "Isochrone Reprojection"
+    description: >
+      Force la reprojection immédiate des isochrones GeoJSON WGS84 renvoyés par l'API Valhalla
+      vers le standard cartésien EPSG:3812 dès l'extraction dans l'Alias 25.
+    implementation: "ST_Transform"
+    test_binding: "test_REG_VAL_02_reprojection.py"
+
+  - id: "REG-VAL-03"
+    perimeters:
+      - "ALIAS_ROUTING"
+    title: "Dynamic Smoothing"
+    description: >
+      Injection de paramètres agressifs de lissage mathématique (denoise, generalize) dans l'API Valhalla,
+      corrélés spécifiquement au mode de transport et à l'isochrone visé.
+    implementation: "smoothing_profiles"
+    test_binding: "test_REG_VAL_03_smoothing.py"
+
+  - id: "REG-VAL-04"
+    perimeters:
+      - "ALIAS_ROUTING"
+    title: "Asymmetric Seeding & Macro/Micro Separation"
+    description: >
+      Ancre les origines isochrones sur le réseau routier et transit réel à partir des centroïdes H3 Res 15
+      pré-calculés dans l'Alias 22 via résolution directe en C/H3 (`h3_cell_to_res15_centroid_udf`).
+    implementation: "core/udfs_h3_indexing.py::_h3_cell_to_res15_centroid_arrow_udf"
+    test_binding: "test_REG_VAL_04_adaptative.py"
+
+  - id: "REG-VAL-05"
+    perimeters:
+      - "ALIAS_ROUTING"
+      - "ALIAS_METRICS"
+    title: "Parametric Routing Profiles (Global Scope)"
+    description: >
+      Défini globalement pour piloter la séquence d'extraction des isochrones (Alias 25), de polyfill (Alias 26),
+      de lissage (Alias 27) et de consolidation analytique (Alias 30/32). Injecte les modificateurs de vitesse dans Valhalla.
+    implementation: "origin_centroid & costing_options"
+    test_binding: "test_REG_VAL_05_parametric.py"
+
+  - id: "REG-VAL-06"
+    perimeters:
+      - "ALIAS_ROUTING"
+    title: "Strict Adaptive Isochrone Hull Morphology"
+    description: >
+      Exécuté de manière isolée et optionnelle dans l'Alias 27. Sélectionne dynamiquement l'enveloppe morphologique
+      optimale (Convex vs Concave lissé) selon le doublet (mode, contour) à partir des cellules H3 de l'Alias 26.
+    implementation: "core.logic_27_smooth_isochrones & core.udfs_morpho_hull.parse_hull_profile"
+    test_binding: "tests/test_REG_VAL_06_adaptive_hull.py"
+
+  - id: "REG-VAL-07"
+    perimeters:
+      - "ALIAS_ROUTING"
+    title: "Topological Island Detection"
+    description: >
+      Détection heuristique dans l'Alias 25 identifiant les anomalies du réseau topologique (Islands). La règle
+      évalue le ratio (Surface en km² / Temps en minutes) et flaggue via is_island = TRUE si inférieur au seuil.
+    implementation: "core/sql/step4_routing.sql"
+    test_binding: "test_REG_VAL_07_islands.py"
+
+  - id: "REG-VAL-08"
+    perimeters:
+      - "ALIAS_ROUTING"
+    title: "Deterministic Multi-Modal Multiplier"
+    description: >
+      La génération des origines (Alias 22) est strictement décorrélée des profils et fige un seul centroïde
+      mathématique (Res 15) via un GROUP BY unique par cellule Res 10 active et résolution directe `h3_cell_to_res15_centroid_udf`
+      sans WKT ni GEOS. La Matrice de Couverture (Alias 26) est générée directement à plat en PyArrow sans jamais passer par des tableaux (ARRAY/LIST) ni UNNEST SQL.
+    implementation: "core/logic_22_build_isochrone_origins.py & core/logic_26_polyfill_isochrones.py"
+    test_binding: "N/A"
+
+  - id: "REG-METRICS-01"
+    perimeters:
+      - "ALIAS_METRICS"
+    title: "Accessibility Metrics Engine"
+    description: >
+      Exécute un INNER JOIN strict entre la matrice de couverture plate (`isochrone_h3_cell`) et le Feature Store vertical (`h3_index`).
+      Calcule les agrégations finales via COUNT(DISTINCT entity_id) produisant une table de métriques 100% scalaire.
+    implementation: "INNER JOIN ON isochrone_h3_cell = h3_index"
+    test_binding: "test_REG_METRICS_01_consolidation.py"

@@ -1,0 +1,111 @@
+# docs/v0.95/yaml/specs/02_global_arc_contracts_qa.yaml
+# VERSION ID: 01
+document:
+  title: "Architectural Constraints - Contracts, Lineage & DevEx (GLOBAL-ARC 28-39)"
+  description: "Règles régissant les mocks pilotés par contrat, l'idempotence des UDFs, la validation Zero Trust, la préservation du CRS et la prévention des deadlocks."
+
+specifications:
+  - id: "GLOBAL-ARC-28"
+    perimeters:
+      - "TESTS"
+      - "ALIAS_QA"
+    title: "SSOT-Driven Mocks & OOP Factories (Anti-Blind Mocks)"
+    description: "Les tables temporaires et les environnements complexes des tests unitaires DOIVENT être générés via ContractMockBuilder ou via des Factories centralisées pour garantir l'héritage du schéma SSOT. Le SQL d'insertion en dur est formellement interdit."
+    implementation: "ContractMockBuilder, ValhallaMockFactory, QAHubMockFactory"
+    test_binding: "tests/utils_mock.py, tests/utils_mock_factories.py"
+
+  - id: "GLOBAL-ARC-29"
+    perimeters:
+      - "GLOBAL"
+    title: "UDF Idempotence & Connection Resilience"
+    description: "Encapsule l'enregistrement des UDFs avec duckdb.NotImplementedException et charge l'extension spatiale de manière optimiste (LOAD spatial avant INSTALL spatial) pour éviter les collisions disque entre sous-processus spawn."
+    implementation: "try...except duckdb.NotImplementedException / LOAD spatial"
+    test_binding: "test_GLOBAL_ARC_29_udf_idempotence.py"
+
+  - id: "GLOBAL-ARC-30"
+    perimeters:
+      - "GLOBAL"
+    title: "Contract-Driven Runtime & Serialization Vulnerability Shield"
+    description: "Désigne config/contracts/*.yaml comme l'Unique Source de Vérité (SSOT). Intègre un bouclier de sérialisation récursif (_sanitize_for_yaml) qui intercepte les types natifs pour prévenir les vulnérabilités yaml.dump."
+    implementation: "ParquetContractValidator._load_yaml() & _sanitize_for_yaml()"
+    test_binding: "test_GLOBAL_ARC_30_ssot_yaml_syntax.py"
+
+  - id: "GLOBAL-ARC-31"
+    perimeters:
+      - "GLOBAL"
+    title: "Code Deduplication & Token Optimization"
+    description: "L'orchestration des pools de threads, la génération de la Piste d'Audit, la résolution des chemins et les assertions géométriques doivent strictement utiliser les utilitaires partagés centralisés et sous-modules fractals."
+    implementation: "execute_concurrent_batch(), trigger_continuous_audits(), resolve_dependencies()"
+    test_binding: "test_GLOBAL_ARC_31_utils.py"
+
+  - id: "GLOBAL-ARC-32"
+    perimeters:
+      - "ALIAS_ROUTING"
+    title: "Strict Geometric Lineage (Anti-Source Confusion)"
+    description: "L'enveloppe geom_h3_hull calculée dans l'Alias 27 doit découler strictement de l'agrégat spatial des cellules H3 issues du polyfill (Alias 26), et non de l'isoligne Valhalla brute (Alias 25)."
+    implementation: "_group_flat_cells_to_multipolygon_arrow() -> adaptive_hull_arrow_udf()"
+    test_binding: "test_REG_VAL_06_adaptive_hull.py"
+
+  - id: "GLOBAL-ARC-33"
+    perimeters:
+      - "ALIAS_ROUTING"
+    title: "SQL Evaluation Order & Anti-Unnesting"
+    description: "Éradication de tout UNNEST() post-UDF sur les matrices d'isochrones. Les relations 1-N (cellules H3) sont produites nativement à plat via des tables PyArrow 1D."
+    implementation: "polyfill_wkb_to_flat_arrow_table()"
+    test_binding: "N/A"
+
+  - id: "GLOBAL-ARC-34"
+    perimeters:
+      - "ALIAS_QA"
+    title: "Strict Parity (Production vs UI Control)"
+    description: "Le laboratoire QA doit projeter la géométrie physique issue du Parquet (geom_h3_hull) et dériver ses variantes de comparaison à partir de la MÊME collection vectorielle (geom_cells_3812), garantissant une superposition absolue."
+    implementation: "UI-PORTAL-01 GeoJSON Extractor"
+    test_binding: "test_UI_PORTAL_01_geojson.py"
+
+  - id: "GLOBAL-ARC-35"
+    perimeters:
+      - "DEVEX"
+    title: "DevEx CLI & Dynamic Routing"
+    description: "L'activation des étapes et la résolution des chemins de fallback DOIVENT être mutées exclusivement via la CLI (tools/toggle_aliases.py). L'édition manuelle des fichiers INI est proscrite pour éviter les incohérences de routage DAG."
+    implementation: "tools/toggle_aliases.py"
+    test_binding: "test_DEVEX_01_cli.py, test_GLOBAL_ARC_35_dag_dispatcher.py"
+
+  - id: "GLOBAL-ARC-36"
+    perimeters:
+      - "ALIAS_MAPPING"
+      - "ALIAS_INDEXING"
+      - "ALIAS_FILTERING"
+      - "ALIAS_METRICS"
+    title: "Zero Trust Pre-Export Validation (SSOT Shield)"
+    description: "Toute écriture vers un fichier GeoParquet final doit être précédée d'une validation Fail-Fast via ParquetContractValidator tracée via le rule_tag."
+    implementation: "ParquetContractValidator.validate_file(rule_tag)"
+    test_binding: "test_GLOBAL_ARC_27_fail_fast.py"
+
+  - id: "GLOBAL-ARC-37"
+    perimeters:
+      - "ALIAS_INDEXING"
+      - "ALIAS_FILTERING"
+      - "ALIAS_QA"
+      - "ALIAS_ROUTING"
+    title: "DuckDB Type Preservation (Anti-Type-Erosion)"
+    description: "Les opérations SQL natives provoquant une érosion des types virtuels de DuckDB doivent impérativement forcer le cast explicite (::GEOMETRY) dans les projections finales."
+    implementation: "geometry::GEOMETRY AS geometry"
+    test_binding: "test_GLOBAL_ARC_37_type_erosion.py"
+
+  - id: "GLOBAL-ARC-38"
+    perimeters:
+      - "ALIAS_INDEXING"
+      - "ALIAS_FILTERING"
+      - "ALIAS_ROUTING"
+    title: "GeoParquet Empty State Metadata Resilience"
+    description: "Le ParquetContractValidator doit exceptionnellement tolérer la rétrogradation (BLOB vs GEOMETRY) SI ET SEULEMENT SI le fichier Parquet est physiquement vide."
+    implementation: "if is_empty_file and actual_type == 'BLOB': continue"
+    test_binding: "test_GLOBAL_ARC_38_empty_parquet.py"
+
+  - id: "GLOBAL-ARC-39"
+    perimeters:
+      - "GLOBAL"
+    title: "Zero-Nested Threading (Anti-Deadlock)"
+    description: "Interdiction d'exécuter du SQL dans une UDF Python appelée par DuckDB. Le ThreadPoolExecutor intra-UDF a été éradiqué au profit d'un worker synchrone isolé. La concurrence réseau est désormais exclusivement dictée par le pool externe de workers I/O (Map-Reduce)."
+    implementation: "session.mount('http://', HTTPAdapter(pool_connections=1))"
+    test_binding: "test_GLOBAL_ARC_39_anti_deadlock.py"

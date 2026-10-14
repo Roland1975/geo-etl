@@ -1,0 +1,63 @@
+# docs/v0.95/yaml/pipeline/25_alias_build_isochrones.yaml
+# VERSION ID: 17
+document:
+  title: "GEO ETL Pipeline - Alias Build Isochrones (Raw WKB Extractor)"
+  description: "Extraction pure I/O des isochrones WKB Valhalla sous architecture Map-Reduce Zero-MVCC [GLOBAL-ARC-47]."
+
+steps:
+  - id: "alias_25__build_isochrones"
+    title: "Alias 25: Valhalla Raw WKB Extractor (I/O Bound)"
+    qa_role: "isochrone_raw"
+    ini_keys:
+      - key: "alias_25__build_isochrones.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'alias d'extraction brute Valhalla."
+      - key: "alias_25__build_isochrones.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Déclaration formelle des dépendances amont (Alias 15 et Alias 22)."
+      - key: "alias_25__build_isochrones.valhalla_api_url"
+        tag: "[REG-VAL-02]"
+        description: "Point de terminaison (URI) du moteur de routage Docker Valhalla."
+      - key: "global.io_max_workers"
+        tag: "[GLOBAL-ARC-42]"
+        description: "Taille du pool de threads I/O externes (128 threads) dictée par le profil matériel."
+      - key: "global.spatial_batch_size_io"
+        tag: "[GLOBAL-ARC-41]"
+        description: "Plafond maximum de macro-cellules H3 autorisées par worker I/O pour bloquer les OOM."
+      - key: "global.routing_profiles"
+        tag: "[REG-VAL-05]"
+        description: "Matrice de profils définissant le mode de transport, l'isochrone et les résolutions."
+      - key: "alias_25__build_isochrones.isochrone_smoothing_profiles"
+        tag: "[REG-VAL-03]"
+        description: "Profils de lissage dynamique Valhalla (denoise, generalize)."
+      - key: "alias_25__build_isochrones.island_area_ratio_thresholds"
+        tag: "[REG-VAL-07]"
+        description: "Seuils pour la détection heuristique d'îlots topologiques."
+    data_flow:
+      read: "Routing origins résolues de manière sécurisée via le DAG inputs_dict."
+      write: "Fichiers isochrones_X_Ym_toi.parquet conformes au contrat valhalla_raw_wkb, triés par (origin_h3_res10, costing, contour)."
+    tasks:
+      - id: "1"
+        name: "Asymmetric Seeding & Sequential I/O Pool [REG-VAL-04]"
+        details:
+          - "Read absolute mathematical centroids (Res 15) pre-computed in Alias 22."
+          - "Iterate sequentially across routing profiles while allocating 100% of global.io_max_workers (128 threads) to the active profile [GLOBAL-ARC-47]."
+      - id: "2"
+        name: "Zero-Copy WKB Extraction & Island Detection [GLOBAL-ARC-49]"
+        details:
+          - "Execute HTTP calls via vectorized PyArrow UDF (type='arrow') returning binary WKB."
+          - "Reproject immediately to EPSG:3812 and compute topological island flag (is_island) [REG-VAL-07]."
+          - "Flush chunks directly to isolated parquet files without any H3 polyfill or morphological hull calculation [GLOBAL-ARC-42]."
+      - id: "3"
+        name: "Parquet Z-Ordering & Zero-RAM Streaming [GLOBAL-ARC-50]"
+        details:
+          - "Reassemble chunks using a zero-RAM streaming CREATE VIEW [GLOBAL-ARC-44]."
+          - "Enforce strict ORDER BY origin_h3_res10, costing, contour during final COPY."
+          - "Validate output against the valhalla_raw_wkb contract [GLOBAL-ARC-36]."
+    business_logic: >
+      L'Alias 25 inaugure la scission asymétrique [GLOBAL-ARC-47] en isolant exclusivement la charge I/O réseau.
+      Pour éradiquer la multiplication sauvage des threads observée précédemment, les profils de routage défilent séquentiellement,
+      chacun disposant de l'intégralité des 128 threads HTTP pour saturer l'API Valhalla sans aucune attente CPU liée à Shapely ou H3.
+      La télémétrie en temps réel [GLOBAL-ARC-46] interroge directement la socket Docker avec un Cache Mutex d'une seconde.
+      Les géométries WKB reprojetées en Lambert 2008 sont triées physiquement sur disque par `(origin_h3_res10, costing, contour)` [GLOBAL-ARC-50]
+      et validées contre le contrat `valhalla_raw_wkb`.
