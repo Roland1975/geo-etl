@@ -1,5 +1,5 @@
 # steps/utils_audit.py
-# VERSION ID: 18
+# VERSION ID: 19
 
 import duckdb
 import yaml
@@ -8,8 +8,9 @@ import h3
 import logging
 import pandas as pd
 from pathlib import Path
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 
+from config.settings import OVERTURE_SCHEMAS
 from core.engine import get_duckdb_connection
 from steps.utils_semantic_queries import (
     get_top_level_struct_keys,
@@ -20,6 +21,37 @@ from steps.utils_semantic_queries import (
 )
 
 logger = logging.getLogger(__name__)
+
+_SORTED_SCHEMAS = sorted(OVERTURE_SCHEMAS, key=len, reverse=True)
+
+
+def _resolve_theme_and_type(conn: duckdb.DuckDBPyConnection, file_path: Path) -> Optional[Tuple[str, str]]:
+    """
+    Deterministically resolves (theme, feature_type) against OVERTURE_SCHEMAS
+    so multi-underscore types (e.g., base_land_use, buildings_building_part) never truncate.
+    """
+    stem = file_path.stem
+    if stem.startswith("raw_"):
+        stem = stem[4:]
+
+    for schema in _SORTED_SCHEMAS:
+        if stem == schema or stem.startswith(f"{schema}_"):
+            theme, ftype = schema.split("_", 1)
+            return theme, ftype
+
+    try:
+        row = conn.execute(f"SELECT theme, type FROM read_parquet('{file_path.as_posix()}') LIMIT 1").fetchone()
+        if row and row[0] and row[1]:
+            return str(row[0]), str(row[1])
+    except Exception:
+        pass
+
+    file_pattern = re.compile(r'^([a-z]+)_([a-z_]+?)_[a-zA-Z0-9_]+$')
+    match = file_pattern.search(stem)
+    if match:
+        return match.group(1), match.group(2)
+
+    return None
 
 
 def _sanitize_for_yaml(obj: Any) -> Any:
@@ -75,21 +107,12 @@ def generate_semantic_audit_data(
 ) -> Dict[str, Any]:
     """Generates the semantic matrix dictionary mapped dynamically via qa_role."""
     results: Dict[str, Any] = {}
-    file_pattern = re.compile(r'([a-z]+)_([a-z_]+?)_[a-zA-Z0-9_]+.*')
 
     for file_path in parquet_files:
-        file_name = file_path.name
-        match = file_pattern.search(file_name)
-        if not match:
-            try:
-                res_theme = conn.execute(f"SELECT theme FROM read_parquet('{file_path.as_posix()}') LIMIT 1").fetchone()
-                theme = str(res_theme[0]) if res_theme else "unknown"
-                res_type = conn.execute(f"SELECT type FROM read_parquet('{file_path.as_posix()}') LIMIT 1").fetchone()
-                feature_type = str(res_type[0]) if res_type else "unknown"
-            except Exception:
-                continue
-        else:
-            theme, feature_type = match.group(1), match.group(2)
+        resolved = _resolve_theme_and_type(conn, file_path)
+        if not resolved:
+            continue
+        theme, feature_type = resolved
 
         schema_key = f"{theme}_{feature_type}"
         str_path = file_path.as_posix()

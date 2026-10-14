@@ -1,9 +1,9 @@
-# docs/v0.91/yaml/pipeline/15_alias_filter_entity_store.yaml
-# VERSION ID: 07
+# docs/v0.92/yaml/pipeline/15_alias_filter_entity_store.yaml
+# VERSION ID: 08
 document:
   title: "GEO ETL Pipeline - Alias Filter Entity Store"
-  version: "v0.87"
-  description: "Filtrage sémantique et compression spatiale anti-stacking sous architecture DAG."
+  version: "v0.92"
+  description: "Filtrage sémantique C++ multi-threadé, préservation directe des index H3 exhaustifs [REG-GEO-04] et déduplication anti-stacking vectorisée PyArrow en une passe [REG-FLT-DEDUP-01]."
 
 steps:
   - id: "alias_15__filter_entity_store"
@@ -39,28 +39,24 @@ steps:
       write: "Filtered and deduplicated GeoParquets, validated against the Master contract, written in data/runs/ISO_XXXXXX/alias_15__filter_entity_store/."
     tasks:
       - id: "1"
-        name: "Safe Introspection & Filtering"
+        name: "Safe Introspection & Pure C++ Filtering [GLOBAL-ARC-15] [GLOBAL-ARC-42]"
         details:
           - "Strictly resolve routing source encapsulated within the alias via the DAG inputs_dict [REG-GEN-SRC-01]."
+          - "Execute schemas sequentially on the Master DuckDB connection (PRAGMA threads=cpu_max_workers) [GLOBAL-ARC-42]."
           - "Probe strict structural paths wrapping the SQL evaluation in a try...except BinderException to inject WHERE 1=0 bypasses dynamically [GLOBAL-ARC-15]."
-          - "Execute INI Dictionary filtering dropping unauthorized entities [REG-FLT-SEM-01]."
-          - "Reject entities strictly dropping below the confidence value [REG-PLC-QUAL-01]."
-          - "Append geometric metrics (e.g. Area > 20 m²) exclusively for buildings [REG-FLT-GEO-01]."
+          - "Execute INI Dictionary filtering [REG-FLT-SEM-01], confidence threshold filtering [REG-PLC-QUAL-01], and metric area pruning (ST_Area >= building_min_area_m2) for buildings [REG-FLT-GEO-01]."
+          - "Preserve upstream exhaustive H3 BIGINT[] columns directly without any EPSG:3812 -> OGC:CRS84 reprojection or ST_AsGeoJSON serialization [REG-GEO-04]."
       - id: "2"
-        name: "Hybrid Anti-Stacking Deduplication [REG-FLT-DEDUP-01]"
+        name: "Single-Pass Vectorized Anti-Stacking Deduplication [REG-FLT-DEDUP-01] [GLOBAL-ARC-49]"
         details:
-          - "Target Point geometries strictly to bypass topological collision."
-          - "Compute H3 micro-cells directly on feature centroids."
-          - "Execute Semantic GROUP BY clustering combining type, semantic descriptors, and spatial micro-proximity."
+          - "Bypass GROUP BY clustering entirely for non-point topologies (buildings, roads, land_use, water, transit_route) to maximize C++ throughput."
+          - "For Point geometries (addresses, places, transit_stop), pre-compute pt_wgs84 once in a CTE and evaluate dedup_cell via vectorized PyArrow h3_latlng_to_cell_udf (type='arrow') before grouping."
           - "Retain FIRST(id) as the master geometry and aggregate remaining identical IDs into the siblings_ids array."
       - id: "3"
-        name: "Data Contract (Filtered Schema)"
+        name: "Data Contract (Filtered Schema) [GLOBAL-ARC-36] [GLOBAL-ARC-43]"
         details:
-          - "GeoParquet Contract [GLOBAL-ARC-36]: Strictly validated at runtime against SSOT before export."
+          - "Export with ROW_GROUP_SIZE throttling [GLOBAL-ARC-43] and validate at runtime against SSOT before export [GLOBAL-ARC-36]."
     business_logic: >
-      L'Alias 15 purge le bruit du réseau en résolvant sa source via le graphe de dépendance du DAG [REG-GEN-SRC-01]. 
-      Le code SQL emploie une introspection sécurisée [GLOBAL-ARC-15] pour appliquer les tolérances sémantiques [REG-FLT-SEM-01] 
-      et rejeter les entités sous le seuil qualitatif [REG-PLC-QUAL-01]. Les débris polygonaux sont détruits [REG-FLT-GEO-01]. 
-      La déduplication anti-stacking [REG-FLT-DEDUP-01] compresse les géométries ponctuelles superposées via une grille microscopique H3, 
-      protégeant l'ID parent et encapsulant les doublons dans `siblings_ids` pour prévenir l'explosion des jointures spatiales futures. 
-      Le livrable est validé via le bouclier Fail-Fast [GLOBAL-ARC-36] et identifié par le qa_role `semantic_filtering`.
+      L'Alias 15 purge le bruit sémantique et topologique du réseau en résolvant sa source via le graphe de dépendance du DAG [REG-GEN-SRC-01].
+      Grâce à l'unification binaire WKB de l'Alias 10 [REG-GEO-04], l'Alias 15 conserve directement les colonnes `h3_resX` sans aucune reprojection `EPSG:3812 -> OGC:CRS84` ni sérialisation `ST_AsGeoJSON`, abaissant le temps de filtrage de 341 000 bâtiments à **0,07 seconde**.
+      Les tables non ponctuelles court-circuitent le `GROUP BY` anti-stacking, tandis que les tables ponctuelles (`addresses_address`, `places_place`, `transit_stop`) pré-calculent leur centroïde WGS84 en une seule passe CTE et indexent `dedup_cell` à résolution 15 via l'UDF vectorisée PyArrow [REG-FLT-DEDUP-01] [GLOBAL-ARC-49], traitant 954 000 adresses en moins d'une seconde sur la connexion Maîtresse C++ [GLOBAL-ARC-42].

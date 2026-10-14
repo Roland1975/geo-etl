@@ -1,5 +1,5 @@
-# docs/v0.91/yaml/specs/03_reg.yaml
-# VERSION ID: 25
+# docs/v0.92/yaml/specs/03_reg.yaml
+# VERSION ID: 27
 document:
   title: "Business & Geoprocessing Rules (REG-X)"
   description: >
@@ -36,19 +36,19 @@ specifications:
     description: >
       Filtre brutalement les entités situées hors de la zone d'intérêt globale (TOI) en se basant 
       sur la Bounding Box native, prévenant les engorgements mémoire.
-    implementation: "WHERE bbox.xmax >= ..."
+    implementation: "WHERE ST_XMax(geometry) >= ..."
     test_binding: "test_REG_GEN_GEO_01_bbox.py"
 
   - id: "REG-H3-POLY-02"
     perimeters:
       - "ALIAS_INDEXING"
       - "ALIAS_ROUTING"
-    title: "Metric Densification (Global Scope)"
+    title: "Metric Densification & Vectorized Vertex Extraction (Global Scope)"
     description: >
       Défini globalement (`global.segmentize_step_m`). Les réseaux linéaires sont densifiés en projetant 
-      des sommets intermédiaires en EPSG:3812 pour capturer les cellules H3 sur de longs segments 
-      rectilignes, garantissant une cohérence entre Indexing et Routing.
-    implementation: "core/udfs_spatial.py::_segmentize_udf"
+      des sommets intermédiaires en EPSG:3812 via les UDFs PyArrow vectorisées (`type='arrow'`) `ST_Segmentize_UDF` 
+      et `ST_DumpPoints_UDF` (pack binaire IEEE-754 WKB) pour capturer les cellules H3 sur de longs segments rectilignes.
+    implementation: "core/udfs_spatial.py::_segmentize_arrow_udf, _dump_points_arrow_udf"
     test_binding: "test_GLOBAL_ARC_10_geometry.py"
 
   - id: "REG-H3-RES-01"
@@ -108,6 +108,19 @@ specifications:
     implementation: "h3_polyfill_udf & polyfill_wkb_to_flat_arrow_table"
     test_binding: "test_REG_H3_OVL_01_overlap.py"
 
+  - id: "REG-GEO-04"
+    perimeters:
+      - "ALIAS_INDEXING"
+      - "ALIAS_FILTERING"
+    title: "Unified Binary WKB Exhaustive Polygon H3 Indexing (Densified Rings)"
+    description: >
+      Exécuté dès l'Alias 10 en mode vectorisé PyArrow (`type='arrow'`) directement sur le binaire WGS84 `clipped_wgs84`.
+      Combine le polyfill intérieur (abaissé à $10^{-12}\text{ deg}^2 \approx 0.008\text{ m}^2$), la densification des anneaux 
+      extérieurs et intérieurs (`segmentize` à $\sim 4\text{ m}$) avant tracé des sommets pour capturer 100% des cellules traversées 
+      par de longs murs rectilignes, et le fallback centroïde. Éradique toute reprojection inverse et sérialisation `ST_AsGeoJSON` dans l'Alias 15.
+    implementation: "core/udfs_spatial.py::_h3_polygon_wkb_to_cells_arrow_udf"
+    test_binding: "test_REG_FLT_SEM_01_semantic.py"
+
   - id: "REG-PLC-QUAL-01"
     perimeters:
       - "ALIAS_FILTERING"
@@ -141,11 +154,12 @@ specifications:
     perimeters:
       - "ALIAS_FILTERING"
       - "ALIAS_FEATURE_STORE"
-    title: "Hybrid Anti-Stacking Deduplication"
+    title: "Single-Pass Vectorized Anti-Stacking Deduplication"
     description: >
-      Résout les empilements de points via clustering H3 à résolution 15. L'ID parent est conservé, les 
-      doublons fusionnent dans siblings_ids. Le Feature Store déballe ces vecteurs pour réintégrer la volumétrie complète.
-    implementation: "siblings_ids = list(id) FILTER (WHERE id != FIRST(id))"
+      Résout les empilements de points (`places_place`, `addresses_address`, `transit_stop`) via pré-calcul unique 
+      du centroïde WGS84 en CTE et indexation H3 Res 15 vectorisée PyArrow (`type='arrow'`). Les topologies non ponctuelles 
+      court-circuitent le GROUP BY. L'ID parent est conservé et les doublons fusionnent dans `siblings_ids`.
+    implementation: "core/logic_15_filter_entity_store.py"
     test_binding: "test_REG_FLT_DEDUP_01_stacking.py"
 
   - id: "REG-VAL-02"
@@ -174,8 +188,8 @@ specifications:
     title: "Asymmetric Seeding & Macro/Micro Separation"
     description: >
       Ancre les origines isochrones sur le réseau routier et transit réel à partir des centroïdes H3 Res 15 
-      pré-calculés dans l'Alias 22.
-    implementation: "target_res & origin_res extraction"
+      pré-calculés dans l'Alias 22 via résolution directe en C/H3 (`h3_cell_to_res15_centroid_udf`).
+    implementation: "core/udfs_spatial.py::_h3_cell_to_res15_centroid_arrow_udf"
     test_binding: "test_REG_VAL_04_adaptative.py"
 
   - id: "REG-VAL-05"
@@ -215,8 +229,8 @@ specifications:
     title: "Deterministic Multi-Modal Multiplier"
     description: >
       La génération des origines (Alias 22) est strictement décorrélée des profils et fige un seul centroïde 
-      mathématique (Res 15) via un SELECT DISTINCT par cellule Res 10 active. La Matrice de Couverture (Alias 26) 
-      est générée directement à plat en PyArrow sans jamais passer par des tableaux (ARRAY/LIST) ni UNNEST SQL.
+      mathématique (Res 15) via un GROUP BY unique par cellule Res 10 active et résolution directe `h3_cell_to_res15_centroid_udf` 
+      sans WKT ni GEOS. La Matrice de Couverture (Alias 26) est générée directement à plat en PyArrow sans jamais passer par des tableaux (ARRAY/LIST) ni UNNEST SQL.
     implementation: "core/logic_22_build_isochrone_origins.py & core/logic_26_polyfill_isochrones.py"
     test_binding: "N/A"
 
@@ -235,7 +249,8 @@ specifications:
       - "ALIAS_TOPOLOGY"
     title: "Face-to-Face Topology & 1-N Occlusion"
     description: >
-      Détermine les relations de voisinage entre le réseau routier et les bâtiments via Ray-Casting. 
-      L'occlusion est résolue par un Early Stopping. Garantit la détection des bâtiments d'angle (Corner Buildings).
+      Détermine les relations de voisinage entre le réseau routier et les bâtiments via Ray-Casting vectorisé PyArrow, 
+      jointure macro-cellule H3 Résolution 9 (`macro_h3`) et pré-filtrage scalaire BBOX cartésien (`xmin/xmax/ymin/ymax`) avant `ST_Contains`.
+      L'occlusion est résolue par un Early Stopping (`MIN(pass_level)`). Garantit la détection des bâtiments d'angle (Corner Buildings).
     implementation: "TopologyProcessor.process_face_to_face()"
     test_binding: "test_REG_GEO_02_face_to_face.py"

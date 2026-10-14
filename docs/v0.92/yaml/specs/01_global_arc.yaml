@@ -1,5 +1,5 @@
-# docs/v0.91/yaml/specs/01_global_arc.yaml
-# VERSION ID: 24
+# docs/v0.92/yaml/specs/01_global_arc.yaml
+# VERSION ID: 25
 document:
   title: "Architectural & Configuration Constraints (GLOBAL-ARC / GLOBAL-CFG)"
   description: "Règles fondamentales d'architecture, de configuration centralisée, de gestion mémoire et de résilience du pipeline."
@@ -72,15 +72,18 @@ specifications:
     title: "Safe Semantic Introspection"
     description: "Sonde les clés de la structure dynamique 'misc' via un bloc try...except interceptant les BinderException, injectant un contournement (WHERE 1=0) pour éviter les plantages sur les schémas altérés."
     implementation: "try...except BinderException"
-    test_binding: "test_REG_FLT_SEM_01_semantic.py"
+    test_binding: "test_REG_FLT_SEM_01_semantic.py, test_TOOL_AUDIT_06_exploration.py"
 
   - id: "GLOBAL-ARC-20"
     perimeters:
+      - "ALIAS_INDEXING"
+      - "ALIAS_FILTERING"
       - "ALIAS_ROUTING"
+      - "ALIAS_TOPOLOGY"
     title: "Vectorized Data Integration"
-    description: "Les fonctions UDF à forte volumétrie traitent les données par blocs en utilisant des vecteurs natifs PyArrow (type='arrow') afin d'éviter la saturation du Garbage Collector."
+    description: "Les fonctions UDF à forte volumétrie traitent les données par blocs en utilisant des vecteurs natifs PyArrow (type='arrow') afin d'éviter la saturation du Garbage Collector et de réduire l'overhead d'appel Python."
     implementation: "type=\"arrow\""
-    test_binding: "test_REG_VAL_02_reprojection.py"
+    test_binding: "test_REG_VAL_02_reprojection.py, test_REG_FLT_SEM_01_semantic.py"
 
   - id: "GLOBAL-ARC-22"
     perimeters:
@@ -249,10 +252,12 @@ specifications:
   - id: "GLOBAL-ARC-42"
     perimeters:
       - "GLOBAL"
+      - "ALIAS_INDEXING"
+      - "ALIAS_FILTERING"
       - "ALIAS_METRICS"
       - "ALIAS_ROUTING"
     title: "Anti-MVCC Map-Reduce & Asymmetric RAM/Thread Confinement"
-    description: "Allocation asymétrique dans get_duckdb_connection() : chaque worker isolé ('worker' in context_id) est bridé à PRAGMA threads=1 et reçoit un plafond RAM calculé par min(max_memory_per_thread, floor(max_memory_global / cpu_max_workers)) avec Spill-to-Disk dédié purgé dès close(). Les connexions maîtresses reçoivent max_memory_global et PRAGMA threads=cpu_max_workers pour accélérer les tris Z-Order finaux."
+    description: "Allocation asymétrique dans get_duckdb_connection() : chaque worker isolé ('worker' in context_id) est bridé à PRAGMA threads=1 et reçoit un plafond RAM calculé par min(max_memory_per_thread, floor(max_memory_global / cpu_max_workers)) avec Spill-to-Disk dédié purgé dès close(). Les connexions maîtresses reçoivent max_memory_global et PRAGMA threads=cpu_max_workers pour accélérer les agrégations amont et les tris Z-Order finaux."
     implementation: "core.engine.get_duckdb_connection() & TrackedDuckDBConnection.close()"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
 
@@ -309,11 +314,14 @@ specifications:
 
   - id: "GLOBAL-ARC-49"
     perimeters:
+      - "ALIAS_INDEXING"
+      - "ALIAS_FILTERING"
       - "ALIAS_ROUTING"
+      - "ALIAS_TOPOLOGY"
     title: "Zero-Copy PyArrow IPC & Vectorized UDFs"
-    description: "Les échanges entre DuckDB et Python dans les workers utilisent exclusivement des tables PyArrow (fetch_arrow_table(), conn.register()) et des UDFs vectorisées (type='arrow'), garantissant un transfert mémoire sans sérialisation ligne-par-ligne."
-    implementation: "polyfill_wkb_to_flat_arrow_table(), build_adaptive_hull_arrow_udf(), build_valhalla_isochrone_udf()"
-    test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
+    description: "Les échanges entre DuckDB et Python utilisent des tables PyArrow (fetch_arrow_table(), conn.register()) et des UDFs vectorisées (type='arrow') tant en amont (Alias 10, 15, 22, 35) qu'en aval (Alias 25, 26, 27), garantissant un transfert mémoire sans sérialisation ligne-par-ligne."
+    implementation: "register_core_spatial_udfs(), polyfill_wkb_to_flat_arrow_table(), build_adaptive_hull_arrow_udf(), build_valhalla_isochrone_udf()"
+    test_binding: "test_GLOBAL_ARC_40_44_scale_up.py, test_REG_FLT_SEM_01_semantic.py"
 
   - id: "GLOBAL-ARC-50"
     perimeters:

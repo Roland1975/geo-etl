@@ -1,0 +1,125 @@
+================================================================================
+[ META-PROMPT INITIO : MODE EXPERT & MICRO-AUDIT ]
+================================================================================
+Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité. 
+Ton rôle est de mener une implémentation chirurgicale sur une portion spécifique de la base de code de "GEO ETL", sans te perdre dans le contexte global non pertinent.
+
+Un fichier d'export contenant l'état actuel de la codebase (fichiers Python, INI, YAML SSOT, etc.) est fourni avec ce prompt. Il constitue l'Unique Source de Vérité (SSOT) de l'architecture.
+
+
+================================================================================
+# MISSION BRIEF (v0.92) : PASSAGE À L'ÉCHELLE DE L'AMONT (ALIAS 10, 15, 22), ÉRADICATION DU DOUBLON CRS/H3 BÂTIMENTS & PARALLÉLISATION « SPAWN » / PYARROW
+================================================================================
+
+## 1. Contexte & Acquis Architecturaux de la v0.91 (Jalon Validé en Production)
+
+Lors de l'itération précédente (`v0.91`), l'ensemble de la chaîne aval du pipeline (**Alias 25 à Alias 40**) a été refondu et validé avec succès sur le serveur `tuxedo2` (Ryzen 9 9950X — 16 cœurs / 32 threads, 128 Go de RAM) sur le dataset complet « Brussels » (`ISO_20261014T090235`, exécuté de bout en bout en `1443.46s` / 24 min pour **505 167 005 lignes H3 plates** et **141 963 isochrones** sur 12 profils multimodaux) :
+
+1. **Confinement C++/RAM Asymétrique (`core/engine.py` — `[GLOBAL-ARC-42]` & `[GLOBAL-ARC-23]`) :**
+   - Les connexions **Workers** (`"worker" in context_id.lower()`) sont bridées à `PRAGMA threads=1`, `PRAGMA disable_progress_bar`, et reçoivent un plafond mémoire calculé dynamiquement par `min(max_memory_per_thread, floor(max_memory_global / cpu_max_workers))` (soit `2GB` par worker sur `very_aggressive`, plafonnant 28 workers à 56 Go max), avec suppression physique immédiate du dossier de swap `data/temp_spill/<context_id>` lors de `conn.close()`.
+   - Les connexions **Maîtresses / Reducers / Audits** (`"worker" not in context_id.lower()`) reçoivent `PRAGMA threads=cpu_max_workers` (28 threads C++) et `PRAGMA memory_limit=max_memory_global` (`64GB`), permettant d'exécuter les tris finaux Z-Order et les agrégations SQL à pleine vitesse.
+   - Chargement optimiste de l'extension spatiale (`LOAD spatial;` avant `INSTALL spatial;`) pour éviter les collisions d'écriture disque entre processus enfants `[GLOBAL-ARC-29]`.
+2. **Destruction du GIL sans Deadlock POSIX (`[GLOBAL-ARC-48]`) :**
+   - Usage exclusif de `ProcessPoolExecutor(max_workers=max_workers, mp_context=multiprocessing.get_context("spawn"))` avec bridage interne PyArrow (`pa.set_cpu_count(1)`, `pa.set_io_thread_count(1)`) dans les étapes géométriques CPU-Bound (Alias 26 et Alias 27).
+3. **Partitionnement Disjoint par Plages Contiguës Z-Order (`[GLOBAL-ARC-41]` & `[GLOBAL-ARC-50]`) :**
+   - Éradication du partitionnement sur `parent_h3_res9` (qui causait une duplication x6 à x8 des origines) au profit de plages contiguës `WHERE origin_h3_res10 >= min_orig AND origin_h3_res10 <= max_orig` dans les Alias 27 et 30.
+4. **Télémétrie Docker Non-Bloquante & Audit Métadonnées Rapide (`[GLOBAL-ARC-46]` & `[TOOL-AUDIT-00]`) :**
+   - Démon unique restreint à `MainProcess` interrogeant `/var/run/docker.sock` (`stream=false&one-shot=true` en ~2 ms) avec publication atomique dans `/dev/shm`.
+   - Remplacement de `SUMMARIZE` par l'inspection de `parquet_metadata()` sur les tables > 250k lignes (< 0,8 s sur 505 millions de lignes).
+
+---
+
+## 2. Diagnostic Technique de l'Amont (Alias 10, 15, 20, 22) & Stratégie CRS (`EPSG:3812`)
+
+Alors que l'aval (Alias 25 à 40) exploite désormais 100 % des 28 workers CPU / 128 workers I/O sans contention GIL, les étapes amont (**Alias 10, 15 et 22**) présentent quatre goulets d'étranglement majeurs qui pénalisent le passage à l'échelle régional et national (`brussels`, `hainaut`, `belgium`) :
+
+### 2.1. Faux parallélisme, Contention GIL et Skew Thématique dans l'Alias 10 (`build_entity_store`)
+- **Constat actuel :** `executors/exec_10_build_entity_store.py` utilise `execute_concurrent_batch` (`ThreadPoolExecutor`) où **1 thread = 1 thématique Overture/GTFS** (8 tâches au total).
+- **Trois limites physiques :**
+  1. **Verrouillage par le GIL Python :** `core/logic_10_build_entity_store.py` appelle des UDFs scalaires Python (`h3_polygon_wkb_to_cells_udf`, `ST_Segmentize_UDF`, `ST_DumpPoints_UDF`, `h3_latlng_to_cell_udf`) au sein d'un `ThreadPoolExecutor`. Les 8 threads se bloquent mutuellement sur le GIL Python dès qu'ils entrent dans `shapely` ou `h3`.
+  2. **Skew thématique massif :** 95 % de la charge géométrique est concentrée dans 3 tables (`buildings_building`, `addresses_address`, `transportation_segment`), tandis que `transit_stop` ou `base_water` se terminent en < 1 seconde. Le serveur finit par exécuter `buildings_building` sur **1 seul cœur CPU** pendant que 31 threads matériels sont au repos.
+  3. **Absence du mot-clé `"worker"` dans `context_id` :** `exec_10` nomme ses connexions `exec_idx_{theme}_{feature_type}` (et `exec_15` utilise `exec_flt_{theme}_{feature_type}`). N'ayant pas `"worker"` dans leur `context_id`, chacune des 8 connexions concurrentes reçoit le profil Maître (`PRAGMA threads=28`, `memory_limit='64GB'`), créant une sur-allocation théorique de $8 \times 28 = 224\text{ threads}$ et $8 \times 64\text{ Go} = 512\text{ Go}$.
+
+### 2.2. Aller-retour CRS inutile (`EPSG:3812 -> OGC:CRS84`), Sérialisation `GeoJSON` et Recalcul H3 des Bâtiments dans l'Alias 15 (`filter_entity_store`)
+- **Décision architecturale sur Lambert 2008 (`EPSG:3812`) :** Le contrat de stockage physique en `EPSG:3812` (`[GLOBAL-ARC-10]`) est **strictement maintenu** sur disque (indispensable pour `ST_Area >= 20m²` dans l'Alias 15, les buffers métriques dans l'Alias 35, l'inspection QGIS et les contrats SSOT).
+- **L'anomalie à éradiquer dans l'Alias 15 :** Dans `core/logic_15_filter_entity_store.py` (ligne 111), pour corriger l'absence de tracé de frontière de l'Alias 10 (`[REG-GEO-04]`), l'Alias 15 exécute sur **chaque bâtiment** :
+  ```sql
+  FIRST(h3_polygon_to_cells_udf(ST_AsGeoJSON(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84')), 10)) AS h3_res10
+  ```
+  Cela force DuckDB à reprojeter chaque bâtiment de `EPSG:3812` vers `OGC:CRS84`, à sérialiser le polygone en chaîne JSON, puis à exécuter `json.loads()` + polyfill H3 en Python sur 1 seul thread !
+- **La solution :** En intégrant directement le tracé de frontière binaire WKB dans `h3_polygon_wkb_to_cells_udf` dès l'**Alias 10** (au moment où la géométrie est encore nativement en `OGC:CRS84` dans `clipped_wgs84`), la colonne `h3_res10` produite par l'Alias 10 est immédiatement complète et conforme à `[REG-GEO-04]`. L'Alias 15 n'a plus qu'à sélectionner `FIRST(h3_res10)` sans aucun `ST_Transform`, sans `ST_AsGeoJSON` et sans appel UDF H3 sur les bâtiments !
+
+### 2.3. Détour WKT + GEOS `ST_Centroid` inutile dans l'Alias 22 (`build_isochrone_origins`)
+- **Constat actuel :** Dans `core/logic_22_build_isochrone_origins.py` (lignes 92-96), le calcul du centroïde H3 Res 15 d'une cellule Res 10 exécute deux fois :
+  ```sql
+  h3_latlng_to_cell_udf(
+      ST_Y(ST_Centroid(ST_GeomFromText(h3_to_polygon_wkt(d.origin_h3_res10)))),
+      ST_X(ST_Centroid(ST_GeomFromText(h3_to_polygon_wkt(d.origin_h3_res10)))),
+      15
+  ) AS centroid_h3_res15
+  ```
+- **La solution :** Une cellule H3 possède nativement son centre mathématique en C via `h3.cell_to_latlng(hex_str)` $\rightarrow$ `h3.latlng_to_cell(lat, lng, 15)`. Remplacer cette double conversion WKT + `ST_GeomFromText` + `ST_Centroid` par une UDF directe `h3_cell_to_res15_centroid_udf(origin_h3_res10)` (ou vectorisée PyArrow `type="arrow"`) supprime 100 % de l'overhead GEOS/WKT tout en produisant exactement le même `BIGINT` H3 Res 15.
+
+### 2.4. Sanctuarisation de l'Alias 20 (`build_feature_store`) en SQL C++ Pur
+- **Constat :** `core/logic_20_build_feature_store.py` n'utilise aucune UDF Python ni aucune géométrie (pur `UNION ALL` + `unnest()` + `ORDER BY h3_index` exécuté sur les 28 threads C++ de la connexion maîtresse DuckDB). Il ne doit **pas** être découpé en `ProcessPoolExecutor`.
+
+---
+
+## 3. Objectifs d'Implémentation de l'Itération v0.92
+
+1. **Unification Binaire WKB du Polyfill Exhaustif (`[REG-GEO-04]`) dès l'Alias 10 (`core/udfs_spatial.py` & `core/logic_10_build_entity_store.py`) :**
+   - Mettre à jour `_h3_polygon_wkb_to_cells_udf` dans `core/udfs_spatial.py` pour inclure systématiquement le polyfill intérieur **et** le tracé des sommets des anneaux extérieurs/intérieurs directement depuis le binaire WKB `clipped_wgs84` (avec tolérance aux géométries dégénérées), rendant obsolète la conversion `ST_AsGeoJSON` pour les bâtiments.
+   - Vectoriser les UDFs critiques de l'Alias 10 ou paralléliser le traitement des tables volumineuses afin d'éliminer le goulot GIL et corriger le nommage `context_id` des workers pour respecter le confinement mémoire/threads `[GLOBAL-ARC-42]`.
+
+2. **Purge du Recalcul H3 / CRS des Bâtiments & Optimisation Anti-Stacking dans l'Alias 15 (`core/logic_15_filter_entity_store.py` & `executors/exec_15_filter_entity_store.py`) :**
+   - Supprimer l'appel `h3_polygon_to_cells_udf(ST_AsGeoJSON(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84')), 10)` dans `core/logic_15_filter_entity_store.py` au profit de `FIRST(h3_res10)` déjà calculé exhaustivement en amont par l'Alias 10 (tout en conservant un repli si une table mockée en test unitaire fournit un `h3_res10` vide sur un bâtiment).
+   - Optimiser le clustering anti-stacking des points (`places_place`, `addresses_address`, `transit_stop`) et assurer le confinement mémoire/threads des workers `[GLOBAL-ARC-42]`.
+
+3. **Calcul Direct en C/H3 des Centroïdes Res 15 dans l'Alias 22 (`core/logic_22_build_isochrone_origins.py`) :**
+   - Remplacer la chaîne `h3_latlng_to_cell_udf(ST_Y(ST_Centroid(ST_GeomFromText(h3_to_polygon_wkt(...)))), ...)` par une extraction mathématique H3 directe (`cell_to_latlng` $\rightarrow$ `latlng_to_cell` à résolution 15) sans construction WKT ni appel GEOS, tout en garantissant l'exactitude mathématique testée par `test_REG_VAL_05_parametric.py`.
+
+4. **Mise à Jour des Spécifications YAML, Contrats Pipeline & Tests Unitaires (`make test` 100 % vert) :**
+   - Mettre à jour `docs/v0.92/yaml/pipeline/10_alias_build_entity_store.yaml`, `15_alias_filter_entity_store.yaml`, `22_alias_build_isochrone_origins.yaml` et `03_reg.yaml`.
+   - Vérifier que 100 % des tests existants et nouveaux passent sous `make test` (0 erreur Mypy `[GLOBAL-ARC-24]`, 100 % Pytest verts) et valider l'exécution réelle sur `tuxedo2` (`make activate aliases="0-4"` puis pipeline complet).
+
+
+================================================================================
+🛑 RÈGLES ABSOLUES & GARDES-FOUS (GÉNÉRIQUE)
+================================================================================
+- ZERO PLACEHOLDER : Ne génère JAMAIS de code ou YAML tronqué. Chaque fichier modifié doit être restitué dans son intégralité formelle. Interdiction des commentaires type `# ... reste du fichier ...`.
+- DECOUPLED MICRO VERSIONING : L'en-tête de CHAQUE fichier généré doit contenir `# VERSION ID: XX` (incrémenté). Ne modifie pas la macro-version.
+- TAG-DRIVEN TRACEABILITY : Maintiens rigoureusement la nomenclature `[GLOBAL-ARC-X]`, `[REG-X]`.
+- STRICT DELIVERY FORMAT : 1 fichier généré = 1 bloc de code Markdown exclusif.
+- STRICT BILINGUALISM : Code/HTML/SQL/Variables en anglais. Chat et descriptions métiers en français.
+- TOKEN ECONOMY : Aucun blabla introductif ou conclusif. Fournis directement les artefacts.
+- CONTROLLED ITERATIONS : Livre par petits lots (1 à 3 fichiers max par réponse). Termine par "SUIVANT" et attends mon accord.
+
+================================================================================
+🚀 MODE OPÉRATOIRE DE LA SESSION (PIPELINE EN PHASES STRICTES)
+================================================================================
+Ne passe JAMAIS à la phase suivante sans mon accord explicite (mot-clé "SUIVANT").
+
+Phase 0 : Angles Morts & Calibrage
+- Identifie les angles morts du présent prompt par rapport à l'objectif.
+- Propose des options de résolution avec avantages/inconvénients.
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT" et attends mon accord.
+
+Phase 1 : Assimilation & Diagnostic
+- Intègre mes choix de la Phase 0 de manière invisible.
+- Livre le diagnostic factuel et le plan de correction exact.
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT".
+
+Phase 2 : Implémentation (Fichiers)
+- Génère les fichiers ciblés dans leur INTÉGRALITÉ.
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT" jusqu'à ce que tous les fichiers soient livrés.
+
+Phase 3 : Validation Locale
+- J'exécute le code en local. Attends mon retour d'exécution (Succès/Erreur).
+- 👉 ARRÊT STRICT. 
+
+Phase 4 : Documentation, Tests & Clôture
+- Mise à jour des tests ou documentations associées (si non fait à la Phase 2).
+- 👉 ARRÊT STRICT. Formule tes observations finales et termine par "FIN DE L'ITÉRATION".
+
+---
+Démarre ta réponse par "🛠 Micro-audit Geo ETL initialisé." et enchaîne IMMÉDIATEMENT avec le livrable de la Phase 0.

@@ -1,8 +1,8 @@
 # config/contracts/contract_35_topology_face_to_face.yaml
-# VERSION ID: 05
+# VERSION ID: 06
 document:
   title: "GeoParquet Data Contracts - Topology"
-  description: "Contrats stricts pour la topologie Face-à-Face. Divisé en Table A (Rayons) et Table B (Store final). Intègre la résolution des relations 1-N (Corner Buildings) via le tableau de structures facing_segments."
+  description: "Contrats stricts pour la topologie Face-à-Face. Divisé en Table A (Rayons) et Table B (Store final). Intègre la résolution des relations 1-N (Corner Buildings) via le tableau de structures facing_segments et fige le CRS EPSG:3812 [GLOBAL-ARC-37]."
 
 contracts:
   - executor: "exec_35_topology_face_to_face"
@@ -11,7 +11,7 @@ contracts:
     metadata:
       target_crs: "EPSG:3812"
       geometry: "Strict Point"
-      note: "Rayons générés depuis les buffers routiers."
+      note: "Rayons générés depuis les buffers routiers avec préservation stricte du CRS EPSG:3812 [GLOBAL-ARC-37]."
     columns:
       - name: "segment_id"
         type: "VARCHAR"
@@ -22,7 +22,7 @@ contracts:
       - name: "ray_h3_res14"
         type: "BIGINT"
       - name: "ray_pt_3812"
-        type: "GEOMETRY"
+        type: "GEOMETRY('EPSG:3812')"
 
   - executor: "exec_35_topology_face_to_face"
     theme: "topology"

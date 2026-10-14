@@ -1,5 +1,5 @@
-# docs/v0.91/yaml/specs/05_tool.yaml
-# VERSION ID: 10
+# docs/v0.92/yaml/specs/05_tool.yaml
+# VERSION ID: 11
 document:
   title: "Tooling & Analytics Rules (TOOL-X)"
   description: "Règles dictant le comportement des outils analytiques de post-traitement, d'audit QA et de la CLI DevEx."
@@ -15,7 +15,7 @@ specifications:
       - "ALIAS_METRICS"
       - "ALIAS_TOPOLOGY"
     title: "Continuous TXT & YAML Audit"
-    description: "Générateur d'audit textuel ultra-léger et de contrats YAML déclenché dynamiquement à la fin de chaque alias. Le générateur TXT utilise une introspection dynamique pour exclure les géométries lourdes et protéger l'I/O du terminal."
+    description: "Générateur d'audit textuel ultra-léger et de contrats YAML déclenché dynamiquement à la fin de chaque alias. Le générateur TXT utilise une introspection dynamique et les métadonnées de pied de page Parquet (parquet_metadata) pour exclure les géométries lourdes et protéger l'I/O du terminal."
     implementation: "steps.utils_execution.trigger_continuous_audits() & steps.utils_audit.py"
     test_binding: "test_GLOBAL_ARC_31_utils.py, test_TOOL_AUDIT_00_continuous.py"
     
@@ -24,7 +24,7 @@ specifications:
       - "ALIAS_QA"
     title: "Semantic Matrices & MVC Pruning"
     description: "Contrôleur MVC d'inspection sémantique dynamique totalement découplé de DuckDB. Il ingère les artefacts YAML. Le système applique un élagage strict (MVC Pruning) piloté par la clé 'filter_in' du SSOT pour prévenir la surcharge cognitive UI."
-    implementation: "step_99_semantic.py (load_and_prune_semantic_audits) + ui_labels.py"
+    implementation: "steps/qa_40_semantic.py (load_and_prune_semantic_audits) + ui_labels.py"
     test_binding: "test_TOOL_AUDIT_02_semantic.py"
 
   - id: "TOOL-AUDIT-05"
@@ -32,16 +32,16 @@ specifications:
       - "ALIAS_QA"
     title: "Spatial Analytics Audit"
     description: "Contrôleur MVC d'analyse spatiale découplé de DuckDB. Évalue l'impact topologique de la pipeline via l'ingestion d'artefacts YAML statiques : fragmentation vectorielle, efficacité Feature Store et performance Valhalla, éliminant les risques de saturation mémoire (OOM)."
-    implementation: "step_99_spatial.py (load_spatial_audit_yaml) + ui_labels.py"
+    implementation: "steps/qa_40_spatial.py (load_spatial_audit_yaml) + ui_labels.py"
     test_binding: "test_TOOL_AUDIT_05_spatial.py"
 
   - id: "TOOL-AUDIT-06"
     perimeters:
       - "ALIAS_QA"
     title: "Data Exploration Audit"
-    description: "Interprète SQL interactif à finalité exploratoire générant des annuaires métiers consolidés (noms des lieux, classes routières) encapsulés directement dans le rapport HTML."
-    implementation: "step_99_exploration.py + exploration.html.j2"
-    test_binding: "N/A"
+    description: "Interprète SQL interactif à finalité exploratoire générant des annuaires métiers consolidés (noms des lieux, classes routières) encapsulés directement dans le rapport HTML avec introspection sémantique tolérante aux schémas partiels [GLOBAL-ARC-15]."
+    implementation: "steps/qa_40_exploration.py + exploration.html.j2"
+    test_binding: "test_TOOL_AUDIT_06_exploration.py"
 
   - id: "TOOL-DEVEX-01"
     perimeters:

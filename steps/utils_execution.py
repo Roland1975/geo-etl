@@ -1,11 +1,12 @@
 # steps/utils_execution.py
-# VERSION ID: 18
+# VERSION ID: 19
 import os
 import logging
 import time
 import socket
 import json
 import threading
+import multiprocessing
 import tempfile
 from typing import Callable, List, Tuple, Dict, Any, Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -129,10 +130,13 @@ def _telemetry_daemon_loop() -> None:
 
 def _ensure_telemetry_daemon() -> None:
     """
-    [GLOBAL-ARC-46] Starts a single background daemon thread in the main process
-    so worker threads never block on Docker socket I/O.
+    [GLOBAL-ARC-46] Starts a single background daemon thread strictly in MainProcess
+    so worker threads and spawned child processes never block on Docker socket I/O.
     """
     global _DAEMON_STARTED, _DAEMON_PID
+    if multiprocessing.current_process().name != "MainProcess":
+        return
+
     current_pid = os.getpid()
     if _DAEMON_STARTED and _DAEMON_PID == current_pid:
         return
