@@ -1,5 +1,5 @@
 # executors/exec_15_filter_entity_store.py
-# VERSION ID: 04
+# VERSION ID: 05
 import logging
 from pathlib import Path
 from typing import Dict, Any
@@ -87,6 +87,7 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
     [DAG-ARCHITECTURE] Semantic Pruning & Quality Filtering.
     [GLOBAL-ARC-42] & [GLOBAL-ARC-49] Sequential Master execution per theme: allocates 100% of C++ threads
     for fast GROUP BY anti-stacking and vectorized H3 indexing without RAM over-subscription.
+    [REG-FLT-SEM-01] Evaluates <schema>_filter_values coupled with the SSOT filter_in definition.
     """
     logger.info(f"Starting Executor: Semantic & Spatial Processing under alias '{alias_name}'.")
 
@@ -123,9 +124,9 @@ def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dic
             continue
 
         try:
-            cat_filter = config[f"{alias_name}.{schema}_categories"]
+            cat_filter = config[f"{alias_name}.{schema}_filter_values"]
             if not isinstance(cat_filter, list):
-                raise TypeError(f"{alias_name}.{schema}_categories must be a list.")
+                raise TypeError(f"{alias_name}.{schema}_filter_values must be a list.")
             confidence = float(config[f"{alias_name}.confidence"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing required semantic configuration for active schema {schema}: {e}")

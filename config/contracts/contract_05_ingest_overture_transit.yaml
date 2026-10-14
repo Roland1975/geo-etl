@@ -1,8 +1,8 @@
 # config/contracts/contract_05_ingest_overture_transit.yaml
-# VERSION ID: 16
+# VERSION ID: 17
 document:
   title: "GeoParquet Data Contracts - Semantic Mapping Master (SSOT)"
-  description: "Contrats stricts, exhaustifs et centralisés pour l'ingestion Overture Maps et les Baselines Transit. Définit le schéma d'extraction Data-Driven [REG-DL-01] et le bouclier de validation Zero Trust [GLOBAL-ARC-36]."
+  description: "Contrats stricts, exhaustifs et centralisés pour l'ingestion Overture Maps et les Baselines Transit. Définit le schéma d'extraction Data-Driven [REG-DL-01], le filtrage sémantique bi-niveau [REG-FLT-SEM-01] et le bouclier de validation Zero Trust [GLOBAL-ARC-36]."
 
 contracts:
   # ---------------------------------------------------------
@@ -79,7 +79,7 @@ contracts:
         subtype: { path: "subtype", source_type: "VARCHAR" }
         class: { path: "class", source_type: "VARCHAR" }
         confidence: { path: "sources[1].confidence", source_type: "STRUCT(..., confidence DOUBLE, ...)[]" }
-    filter_in: "misc.class"
+    filter_in: "misc.subtype"
 
   # ---------------------------------------------------------
   # 3. BASE WATER
@@ -158,7 +158,7 @@ contracts:
         socials: { path: "socials", source_type: "VARCHAR[]" }
         phones: { path: "phones", source_type: "VARCHAR[]" }
         confidence: { path: "confidence", source_type: "DOUBLE" }
-    filter_in: "misc.category"
+    filter_in: "misc.basic_category"
 
   # ---------------------------------------------------------
   # 5. BUILDINGS
@@ -198,7 +198,7 @@ contracts:
         height: { path: "height", source_type: "DOUBLE" }
         num_floors: { path: "num_floors", source_type: "INTEGER" }
         confidence: { path: "sources[1].confidence", source_type: "STRUCT(..., confidence DOUBLE, ...)[]" }
-    filter_in: "misc.class"
+    filter_in: "misc.subtype"
 
   # ---------------------------------------------------------
   # 6. TRANSPORTATION SEGMENTS

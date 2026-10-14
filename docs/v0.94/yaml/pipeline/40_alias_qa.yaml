@@ -1,9 +1,9 @@
-# docs/v0.93/yaml/pipeline/40_alias_qa.yaml
-# VERSION ID: 17
+# docs/v0.94/yaml/pipeline/40_alias_qa.yaml
+# VERSION ID: 18
 document:
   title: "GEO ETL Pipeline - Alias QA"
-  version: "v0.90"
-  description: "Portail d'Assurance Qualité (QA Hub), Matrices Sémantiques (MVC Pur) et Extraction MapLibre résiliente au découplage 25/26/27 sous architecture DAG."
+  version: "v0.94"
+  description: "Portail d'Assurance Qualité (QA Hub), Matrices Sémantiques (MVC Pur), Hydratation SQL Bi-Niveau et Réconciliation siblings_ids résiliente au découplage 25/26/27 sous architecture DAG."
 
 steps:
   - id: "alias_40__qa"
@@ -47,15 +47,16 @@ steps:
       - id: "2"
         name: "Analytical Executions & MVC Pruning"
         details:
-          - "Semantic Matrices: Parse YAMLs and apply strict MVC Pruning utilizing SSOT 'filter_in' definitions [TOOL-AUDIT-02]."
+          - "Semantic Matrices: Parse YAMLs and apply strict MVC Pruning utilizing SSOT 'filter_in' and '<schema>_filter_values' definitions [TOOL-AUDIT-02] [REG-FLT-SEM-01]."
           - "Spatial Audits: Parse YAMLs to render Feature Store capacity and Matrix reach [TOOL-AUDIT-05]."
           - "Data Exploration: Execute dynamic SQL targeting places and transportation to extract business directories [TOOL-AUDIT-06]."
       - id: "3"
-        name: "QA Hub & Spoke Generation (Zero-UNNEST & Toggle Resilient) [UI-PORTAL-02]"
+        name: "QA Hub & Spoke Generation (Bi-Level SQL Hydration & Siblings Reconciliation) [UI-PORTAL-02] [REG-FLT-DEDUP-01]"
         details:
           - "Extract a strict sample of routing origins for the pedestrian 15m multimodal profile."
           - "Reconstruct Triple Geometry natively across Alias 25 (geom_valhalla), Alias 26 (flat isochrone_h3_cell without UNNEST), and Alias 27 (geom_h3_hull, gracefully degraded if disabled [GLOBAL-ARC-14])."
-          - "Integrate Step 35 Topology by extracting the 1-N facing_segments array natively as JSON to feed the Spoke UI laboratory."
+          - "Reconcile anti-stacking siblings_ids via SQL join (t.id = a.entity_id OR list_contains(t.siblings_ids, a.entity_id)) and compute represented_count per master station/POI [REG-FLT-DEDUP-01]."
+          - "Hydrate bi-level semantic hierarchies natively in Spoke tables and MapLibre popups: (basic_category / category) for POIs and (subtype / class) for Buildings alongside Step 35 1-N facing_segments [UI-PORTAL-02]."
       - id: "4"
         name: "Portal Assembly [UI-PORTAL-01]"
         details:
@@ -64,5 +65,5 @@ steps:
     business_logic: >
       L'Alias 40 clôture le DAG via une architecture hybride adaptée à la scission 25/26/27 [GLOBAL-ARC-47].
       Il dispose de ses propres clés `fallback_alias_25/26/27_dir` [REG-GEN-SRC-01] et élimine tout `UNNEST` lors de la lecture
-      des cellules H3 de l'Alias 26 [GLOBAL-ARC-45]. Si l'Alias 27 (Lissage) est désactivé (`enabled = False`) et qu'aucun fallback
-      n'est présent, le QA Hub et le laboratoire MapLibre opèrent en dégradation gracieuse [GLOBAL-ARC-14] sans lever d'erreur.
+      des cellules H3 de l'Alias 26 [GLOBAL-ARC-45]. Dans le Spoke QA [UI-PORTAL-02], l'extracteur SQL réconcilie les entités maîtres et leurs `siblings_ids` (`t.id = a.entity_id OR list_contains(t.siblings_ids, a.entity_id)`) avec calcul de `represented_count` [REG-FLT-DEDUP-01], garantissant la cohérence mathématique entre le compteur global d'arrêts/POIs accessibles et les stations mères affichées sur MapLibre.
+      Il expose nativement la hiérarchie sémantique bi-niveau (`basic_category / category` pour `places_place` et `subtype / class` pour `buildings_building`) [REG-FLT-SEM-01] dans les tableaux DataTables et les popups cartographiques. Si l'Alias 27 (Lissage) est désactivé (`enabled = False`) et qu'aucun fallback n'est présent, le QA Hub et le laboratoire MapLibre opèrent en dégradation gracieuse [GLOBAL-ARC-14] sans lever d'erreur.

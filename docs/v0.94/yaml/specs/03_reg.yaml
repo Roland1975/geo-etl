@@ -1,5 +1,5 @@
-# docs/v0.93/yaml/specs/03_reg.yaml
-# VERSION ID: 28
+# docs/v0.94/yaml/specs/03_reg.yaml
+# VERSION ID: 29
 document:
   title: "Business & Geoprocessing Rules (REG-X)"
   description: >
@@ -135,11 +135,14 @@ specifications:
   - id: "REG-FLT-SEM-01"
     perimeters:
       - "ALIAS_FILTERING"
-    title: "Semantic Targeting"
+      - "ALIAS_QA"
+    title: "Bi-Level Semantic Targeting (Macro-Filter / Micro-Attribute)"
     description: >
-      Élagage sémantique des entités non pertinentes en lisant dynamiquement la liste de catégories INI 
-      appliquée aux structures JSON internes.
-    implementation: "WHERE class IN (...)"
+      Élagage sémantique bi-niveau évaluant dynamiquement la liste `<schema>_filter_values` de l'INI 
+      sur la macro-catégorie déclarée dans `filter_in` du contrat SSOT (`misc.subtype` pour `buildings_building` et `base_land_use`, 
+      `misc.basic_category` pour `places_place`, `misc.class` incluant `unclassified` pour `transportation_segment`), 
+      tout en conservant la spécialisation fine (`misc.class`, `misc.category`) dans `misc` pour l'audit et le portail QA.
+    implementation: "core/logic_15_filter_entity_store.py & executors/exec_15_filter_entity_store.py"
     test_binding: "test_REG_FLT_SEM_01_semantic.py"
 
   - id: "REG-FLT-GEO-01"
@@ -155,13 +158,15 @@ specifications:
     perimeters:
       - "ALIAS_FILTERING"
       - "ALIAS_FEATURE_STORE"
-    title: "Single-Pass Vectorized Anti-Stacking Deduplication"
+      - "ALIAS_QA"
+    title: "Single-Pass Vectorized Anti-Stacking Deduplication & Siblings Reconciliation"
     description: >
       Résout les empilements de points (`places_place`, `addresses_address`, `transit_stop`) via pré-calcul unique 
       du centroïde WGS84 en CTE et indexation H3 Res 15 vectorisée PyArrow (`type='arrow'`). Les topologies non ponctuelles 
-      court-circuitent le GROUP BY. L'ID parent est conservé et les doublons fusionnent dans `siblings_ids`.
-    implementation: "core/logic_15_filter_entity_store.py"
-    test_binding: "test_REG_FLT_DEDUP_01_stacking.py"
+      court-circuitent le GROUP BY. L'ID parent est conservé et les doublons fusionnent dans `siblings_ids`, déballés dans l'Alias 20 
+      et réconciliés dans le Spoke QA (Alias 40) via `represented_count`.
+    implementation: "core/logic_15_filter_entity_store.py & core/logic_40_qa_hub.py"
+    test_binding: "test_REG_FLT_DEDUP_01_stacking.py, test_UI_PORTAL_02_hub.py"
 
   - id: "REG-VAL-02"
     perimeters:

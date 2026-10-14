@@ -1,5 +1,5 @@
 # core/logic_15_filter_entity_store.py
-# VERSION ID: 19
+# VERSION ID: 20
 import time
 import duckdb
 import logging
@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 class SemanticFilteringProcessor:
     """
     [GLOBAL-ARC-12] Dynamic Semantic & Spatial Filtering Engine.
-    Implements Data-Driven category filtering using the SSOT yaml paths.
+    Implements Data-Driven bi-level category filtering using the SSOT yaml paths [REG-FLT-SEM-01].
     [REG-GEO-04] Directly preserves upstream exhaustive H3 arrays without CRS/GeoJSON re-computation.
     [REG-FLT-DEDUP-01] Single-pass vectorized H3 anti-stacking deduplication for Point entities.
     """
@@ -47,11 +47,44 @@ class SemanticFilteringProcessor:
                 try:
                     filter_in = contract["filter_in"]
                     if filter_in:
-                        return filter_in
+                        clean_path = str(filter_in).strip()
+                        if not clean_path.startswith("misc."):
+                            return f"misc.{clean_path}"
+                        return clean_path
                 except KeyError:
                     pass
         except Exception as e:
             logger.warning(f"Failed to dynamically retrieve category path from SSOT for {theme}_{feature_type}: {e}")
+        return None
+
+    def _resolve_active_category_path(
+        self,
+        source_expression: str,
+        theme: str,
+        feature_type: str
+    ) -> Optional[str]:
+        """
+        [GLOBAL-ARC-15] Safe Semantic Introspection.
+        Probes the primary SSOT filter_in path and falls back to the secondary bi-level
+        attribute (class / category) if a synthetic mock table only defines the micro-attribute.
+        """
+        primary_path = self._get_category_path(theme, feature_type)
+        if not primary_path:
+            return None
+
+        candidates = [primary_path]
+        if primary_path == "misc.subtype":
+            candidates.append("misc.class")
+        elif primary_path == "misc.basic_category":
+            candidates.append("misc.category")
+
+        for candidate in candidates:
+            try:
+                self.conn.execute(f"SELECT {candidate} FROM {source_expression} LIMIT 0")
+                return candidate
+            except duckdb.BinderException:
+                continue
+
         return None
 
     def process_feature(
@@ -97,14 +130,19 @@ class SemanticFilteringProcessor:
             return
 
         where_clauses = []
-        valid_cat_path = self._get_category_path(theme, feature_type)
+        ssot_cat_path = self._get_category_path(theme, feature_type)
+        active_cat_path = self._resolve_active_category_path(source_expression, theme, feature_type)
 
-        if valid_cat_path and categories_filter and "*" not in categories_filter:
-            cat_list = ", ".join([f"'{c}'" for c in categories_filter])
-            if theme == "buildings":
-                where_clauses.append(f"({valid_cat_path} IN ({cat_list}) OR {valid_cat_path} IS NULL)")
+        if ssot_cat_path and categories_filter and "*" not in categories_filter:
+            if active_cat_path:
+                cat_list = ", ".join([f"'{c}'" for c in categories_filter])
+                if theme == "buildings":
+                    where_clauses.append(f"({active_cat_path} IN ({cat_list}) OR {active_cat_path} IS NULL)")
+                else:
+                    where_clauses.append(f"{active_cat_path} IN ({cat_list})")
             else:
-                where_clauses.append(f"{valid_cat_path} IN ({cat_list})")
+                # [GLOBAL-ARC-15] Safe Semantic Introspection bypass when target struct key is absent
+                where_clauses.append("1=0")
         elif categories_filter and "*" not in categories_filter:
             where_clauses.append("1=0")
         else:

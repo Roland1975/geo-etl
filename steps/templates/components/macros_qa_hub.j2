@@ -1,5 +1,5 @@
 <!-- steps/templates/components/macros_qa_hub.j2 -->
-<!-- VERSION ID: 04 -->
+<!-- VERSION ID: 05 -->
 
 {% macro render_metric_badge(title, count, icon, color) %}
 <span style="display: inline-flex; align-items: center; gap: 8px; background-color: var(--pico-form-element-disabled-background-color); border: 1px solid {{ color }}60; padding: 6px 12px; border-radius: 20px; font-size: 0.85em; white-space: nowrap;">
@@ -14,16 +14,21 @@
     <table id="{{ table_id }}" class="striped">
         <thead style="background: var(--pico-background-color);">
             <tr>
-                <th style="width: 25%;">Category</th>
-                <th style="width: 50%;">Name / Ref</th>
+                <th style="width: 30%;">Category (Macro / Micro)</th>
+                <th style="width: 45%;">Name / Ref</th>
                 <th style="width: 25%;">UUID</th>
             </tr>
         </thead>
         <tbody>
             {% for poi in pois %}
-            <tr style="cursor: pointer;" onclick="flyToFeature({{ poi.lon }}, {{ poi.lat }}, '{{ poi.id }}', '{{ poi.name|replace("'", "\\'") }}', '{{ poi.category | default("Unknown") }}')">
+            <tr style="cursor: pointer;" onclick="flyToFeature({{ poi.lon }}, {{ poi.lat }}, '{{ poi.id }}', '{{ poi.name|replace("'", "\\'") }}', '{{ poi.category | default("Unknown") | replace("'", "\\'") }}')">
                 <td><kbd style="background-color: var(--pico-primary-background); color: var(--pico-primary-inverse);">{{ poi.category | default("Unknown") }}</kbd></td>
-                <td><strong>{{ poi.name }}</strong></td>
+                <td>
+                    <strong>{{ poi.name }}</strong>
+                    {% if poi.represented_count is defined and poi.represented_count > 1 %}
+                        <span style="background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); padding: 1px 6px; border-radius: 10px; font-size: 0.75em; margin-left: 6px; font-weight: bold;" title="Physical units grouped via anti-stacking siblings_ids">×{{ poi.represented_count }}</span>
+                    {% endif %}
+                </td>
                 <td style="font-family: monospace; font-size: 0.75em; color: var(--pico-muted-color);">{{ poi.id }}</td>
             </tr>
             {% else %}
@@ -39,15 +44,17 @@
     <table id="{{ table_id }}" class="striped">
         <thead style="background: var(--pico-background-color);">
             <tr>
-                <th style="width: 25%;">Building ID</th>
-                <th style="width: 15%;">Found</th>
-                <th style="width: 60%;">Topology Details (Face-to-Face Roads)</th>
+                <th style="width: 22%;">Building ID</th>
+                <th style="width: 23%;">Subtype / Class</th>
+                <th style="width: 12%;">Found</th>
+                <th style="width: 43%;">Topology Details (Face-to-Face Roads)</th>
             </tr>
         </thead>
         <tbody>
             {% for b in buildings %}
-            <tr style="cursor: pointer;" onclick="flyToFeature({{ b.lon }}, {{ b.lat }}, '{{ b.id }}', '{{ b.name|replace("'", "\\'") }}', '{{ b.category | default("Unknown") }}')">
+            <tr style="cursor: pointer;" onclick="flyToFeature({{ b.lon }}, {{ b.lat }}, '{{ b.id }}', '{{ b.name|replace("'", "\\'") }}', '{{ b.category | default("unclassified") | replace("'", "\\'") }}')">
                 <td style="font-family: monospace; font-size: 0.75em; color: var(--pico-muted-color);">{{ b.id }}</td>
+                <td><kbd style="background-color: var(--pico-primary-background); color: var(--pico-primary-inverse); font-size: 0.8em;">{{ b.category | default("unclassified") }}</kbd></td>
                 <td>
                     {% if b.found == 1 %}
                         <span style="color: #10b981; font-weight: bold;">1 (Yes)</span>
@@ -68,7 +75,7 @@
                 </td>
             </tr>
             {% else %}
-            <tr><td colspan="3" style="text-align: center; color: var(--pico-muted-color);"><i>No accessible buildings found within this isochrone.</i></td></tr>
+            <tr><td colspan="4" style="text-align: center; color: var(--pico-muted-color);"><i>No accessible buildings found within this isochrone.</i></td></tr>
             {% endfor %}
         </tbody>
     </table>

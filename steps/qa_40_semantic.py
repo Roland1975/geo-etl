@@ -1,6 +1,7 @@
 # steps/qa_40_semantic.py
-# VERSION ID: 15
+# VERSION ID: 16
 
+import re
 import yaml
 import logging
 import ast
@@ -36,7 +37,7 @@ def _resolve_role_audit_yaml(role_dir: Path) -> Optional[Path]:
 
 def get_dynamic_filter_mappings() -> Dict[str, str]:
     """
-    [REG-DL-01] Dynamically extracts 'filter_in' rules from the SSOT YAML.
+    [REG-DL-01] & [REG-FLT-SEM-01] Dynamically extracts 'filter_in' rules from the SSOT YAML.
     """
     ssot_data = ParquetContractValidator._load_yaml()
     mappings: Dict[str, str] = {}
@@ -54,7 +55,8 @@ def get_dynamic_filter_mappings() -> Dict[str, str]:
 
 def get_ini_filters(run_dir: Path) -> Dict[str, List[str]]:
     """
-    Extracts explicit category filters used during the Run from the frozen settings.
+    [REG-FLT-SEM-01] Extracts explicit filter_values (or legacy _categories) used during the Run
+    from the frozen settings.ini Time Capsule.
     """
     filters: Dict[str, List[str]] = {}
     config_path = run_dir / "settings.ini"
@@ -66,8 +68,8 @@ def get_ini_filters(run_dir: Path) -> Dict[str, List[str]]:
 
     for section in parser.sections():
         for key, value in parser.items(section):
-            if key.endswith('_categories'):
-                schema_key = key.replace('_categories', '')
+            if key.endswith('_filter_values') or key.endswith('_categories'):
+                schema_key = re.sub(r'_(filter_values|categories)$', '', key)
                 try:
                     parsed_list = ast.literal_eval(value)
                     if isinstance(parsed_list, list):
@@ -83,7 +85,7 @@ def load_and_prune_semantic_audits(
     role_dirs: Dict[str, Path]
 ) -> Dict[str, Any]:
     """
-    [UI-PORTAL-01] Loads the pre-computed YAML audits mapped by 'qa_role' and applies MVC Pruning.
+    [UI-PORTAL-01] & [TOOL-AUDIT-02] Loads the pre-computed YAML audits mapped by 'qa_role' and applies MVC Pruning.
     """
     schemas_data: Dict[str, Any] = {}
     roles_to_scan = ["semantic_mapping", "spatial_indexing", "semantic_filtering"]
@@ -111,6 +113,7 @@ def load_and_prune_semantic_audits(
 
                 ui_to_internal = {
                     "categories.primary": "cat_primary",
+                    "category": "cat_primary",
                     "categories.alternate": "cat_alternate",
                     "sources[].confidence": "sources_confidence"
                 }

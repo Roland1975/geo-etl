@@ -1,5 +1,5 @@
 # tests/test_REG_FLT_SEM_01_semantic.py
-# VERSION ID: 09
+# VERSION ID: 10
 import duckdb
 import h3
 from pathlib import Path
@@ -12,7 +12,8 @@ from tests.utils_mock import ContractMockBuilder
 
 def test_REG_FLT_SEM_01_semantic(memory_db: duckdb.DuckDBPyConnection) -> None:
     """
-    [REG-FLT-SEM-01] Semantic Filter natively exploiting the STRUCT.
+    [REG-FLT-SEM-01] Bi-level Semantic Filter on places_place:
+    Filters on macro-category (misc.basic_category) while preserving micro-category (misc.category).
     """
     contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=False)
     rows = [
@@ -22,7 +23,7 @@ def test_REG_FLT_SEM_01_semantic(memory_db: duckdb.DuckDBPyConnection) -> None:
             "theme": "'places'",
             "type": "'place'",
             "version": "1",
-            "misc": "{'category': 'restaurant', 'confidence': 0.9}",
+            "misc": "{'basic_category': 'restaurant', 'category': 'italian_restaurant', 'confidence': 0.9}",
             "h3_res8": "[123]::BIGINT[]"
         },
         {
@@ -31,7 +32,7 @@ def test_REG_FLT_SEM_01_semantic(memory_db: duckdb.DuckDBPyConnection) -> None:
             "theme": "'places'",
             "type": "'place'",
             "version": "1",
-            "misc": "{'category': 'shop', 'confidence': 0.9}",
+            "misc": "{'basic_category': 'automotive_repair', 'category': 'car_repair', 'confidence': 0.9}",
             "h3_res8": "[123]::BIGINT[]"
         }
     ]
@@ -45,8 +46,17 @@ def test_REG_FLT_SEM_01_semantic(memory_db: duckdb.DuckDBPyConnection) -> None:
     assert verify_survival(memory_db, "out_sem", "valid"), "[REG-FLT-SEM-01] Semantic Filter Violation: Expected entity dropped."
     assert verify_elimination(memory_db, "out_sem", "bad"), "[REG-FLT-SEM-01] Semantic Filter Violation: Unauthorized entity survived."
 
+    preserved_micro = memory_db.execute("SELECT misc.category FROM out_sem WHERE id = 'valid'").fetchone()
+    assert preserved_micro is not None and preserved_micro[0] == "italian_restaurant", (
+        "[REG-FLT-SEM-01] Micro-category 'misc.category' was not preserved during macro-category filtering."
+    )
+
 
 def test_REG_FLT_GEO_01_building_area(memory_db: duckdb.DuckDBPyConnection) -> None:
+    """
+    [REG-FLT-GEO-01] & [REG-FLT-SEM-01] Building Area Pruning & Bi-level Subtype/Class Filtering.
+    Filters on misc.subtype ('residential') while preserving misc.class ('house').
+    """
     contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=False)
     rows = [
         {
@@ -55,7 +65,7 @@ def test_REG_FLT_GEO_01_building_area(memory_db: duckdb.DuckDBPyConnection) -> N
             "theme": "'buildings'",
             "type": "'building'",
             "version": "1",
-            "misc": "{'class': 'residential', 'confidence': 0.9}",
+            "misc": "{'subtype': 'residential', 'class': 'house', 'confidence': 0.9}",
             "h3_res8": "[123]::BIGINT[]"
         },
         {
@@ -64,7 +74,7 @@ def test_REG_FLT_GEO_01_building_area(memory_db: duckdb.DuckDBPyConnection) -> N
             "theme": "'buildings'",
             "type": "'building'",
             "version": "1",
-            "misc": "{'class': 'residential', 'confidence': 0.9}",
+            "misc": "{'subtype': 'residential', 'class': 'house', 'confidence': 0.9}",
             "h3_res8": "[123]::BIGINT[]"
         }
     ]
@@ -84,6 +94,56 @@ def test_REG_FLT_GEO_01_building_area(memory_db: duckdb.DuckDBPyConnection) -> N
     assert verify_survival(memory_db, "out_bld", "large_valid"), "[REG-FLT-GEO-01] Geometric Filter Violation."
     assert verify_elimination(memory_db, "out_bld", "small_dropped"), "[REG-FLT-GEO-01] Geometric Filter Violation."
 
+    preserved_class = memory_db.execute("SELECT misc.class FROM out_bld WHERE id = 'large_valid'").fetchone()
+    assert preserved_class is not None and preserved_class[0] == "house", (
+        "[REG-FLT-SEM-01] Micro-attribute 'misc.class' ('house') was not preserved on qualified building."
+    )
+
+
+def test_REG_FLT_SEM_01_land_use_bilevel_subtype_filtering(memory_db: duckdb.DuckDBPyConnection) -> None:
+    """
+    [REG-FLT-SEM-01] Validates that base_land_use filters on macro-category (misc.subtype)
+    and retains micro-specialization (misc.class).
+    """
+    contract = ParquetContractValidator.get_master_schema_contract([10], include_siblings=False)
+    rows = [
+        {
+            "id": "'lu_commercial'",
+            "geometry": "ST_Multi(ST_GeomFromText('POLYGON((0 0, 0 10, 10 10, 10 0, 0 0))'))",
+            "theme": "'base'",
+            "type": "'land_use'",
+            "version": "1",
+            "misc": "{'subtype': 'developed', 'class': 'commercial', 'confidence': 0.95}",
+            "h3_res10": "[123]::BIGINT[]"
+        },
+        {
+            "id": "'lu_agriculture'",
+            "geometry": "ST_Multi(ST_GeomFromText('POLYGON((0 0, 0 10, 10 10, 10 0, 0 0))'))",
+            "theme": "'base'",
+            "type": "'land_use'",
+            "version": "1",
+            "misc": "{'subtype': 'agriculture', 'class': 'farmland', 'confidence': 0.95}",
+            "h3_res10": "[123]::BIGINT[]"
+        }
+    ]
+    ContractMockBuilder.create_table(memory_db, "mock_lu", contract, rows)
+
+    processor = SemanticFilteringProcessor(memory_db)
+    processor.process_feature(
+        "mock_lu",
+        "out_lu",
+        "base",
+        "land_use",
+        categories_filter=["developed", "residential"],
+        confidence_threshold=0.70
+    )
+
+    assert verify_survival(memory_db, "out_lu", "lu_commercial")
+    assert verify_elimination(memory_db, "out_lu", "lu_agriculture")
+
+    lu_row = memory_db.execute("SELECT misc.subtype, misc.class FROM out_lu WHERE id = 'lu_commercial'").fetchone()
+    assert lu_row == ("developed", "commercial")
+
 
 def test_REG_GEO_04_unified_wkb_building_boundary_tracing(memory_db: duckdb.DuckDBPyConnection) -> None:
     """
@@ -94,7 +154,6 @@ def test_REG_GEO_04_unified_wkb_building_boundary_tracing(memory_db: duckdb.Duck
     contract_05 = ParquetContractValidator._get_contract(
         "exec_05_ingest_overture_transit", theme="buildings", feature_type="building"
     )
-    # Long thin building (~350m long, 4 corners only) crossing multiple Res 10 hexes without intermediate vertices
     poly_wkt = "POLYGON((4.3500 50.8100, 4.3500 50.8101, 4.3550 50.8101, 4.3550 50.8100, 4.3500 50.8100))"
     rows_05 = [{
         "id": "'bld_long_wall'",
@@ -102,7 +161,7 @@ def test_REG_GEO_04_unified_wkb_building_boundary_tracing(memory_db: duckdb.Duck
         "theme": "'buildings'",
         "type": "'building'",
         "version": "1",
-        "misc": "{'name': NULL, 'class': 'residential', 'subtype': 'residential', 'is_underground': FALSE, 'has_parts': FALSE, 'height': 10.0, 'num_floors': 2, 'confidence': 0.95}"
+        "misc": "{'name': NULL, 'class': 'apartments', 'subtype': 'residential', 'is_underground': FALSE, 'has_parts': FALSE, 'height': 10.0, 'num_floors': 2, 'confidence': 0.95}"
     }]
     ContractMockBuilder.create_table(memory_db, "mock_raw_bld", contract_05, rows_05)
 
@@ -132,12 +191,12 @@ def test_REG_GEO_04_unified_wkb_building_boundary_tracing(memory_db: duckdb.Duck
         building_min_area_m2=20.0
     )
 
-    res_flt = memory_db.execute("SELECT h3_res10 FROM out_flt_bld WHERE id = 'bld_long_wall'").fetchone()
+    res_flt = memory_db.execute("SELECT h3_res10, misc.class FROM out_flt_bld WHERE id = 'bld_long_wall'").fetchone()
     assert res_flt is not None and set(res_flt[0]) == set(res_idx[0]), (
         "[REG-GEO-04] Alias 15 failed to preserve exact upstream h3_res10 cells."
     )
+    assert res_flt[1] == "apartments", "[REG-FLT-SEM-01] Building micro-class 'apartments' was not preserved."
 
-    # Static check: ensure ST_AsGeoJSON is completely eradicated from logic_15_filter_entity_store.py
     logic_15_src = Path("core/logic_15_filter_entity_store.py").read_text(encoding="utf-8")
     assert "ST_AsGeoJSON" not in logic_15_src, (
         "[REG-GEO-04] Forbidden ST_AsGeoJSON reprojection found in core/logic_15_filter_entity_store.py."
@@ -153,7 +212,6 @@ def test_REG_GEO_04_mixed_geometry_water_line_and_polygon_h3_coverage(memory_db:
     contract_05_water = ParquetContractValidator._get_contract(
         "exec_05_ingest_overture_transit", theme="base", feature_type="water"
     )
-    # 1.4 km straight canal segment with only 2 vertices
     canal_wkt = "LINESTRING(4.3450 50.8100, 4.3650 50.8100)"
     pond_wkt = "POLYGON((4.3500 50.8120, 4.3500 50.8130, 4.3520 50.8130, 4.3520 50.8120, 4.3500 50.8120))"
 

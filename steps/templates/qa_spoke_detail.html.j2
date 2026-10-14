@@ -1,5 +1,5 @@
 <!-- steps/templates/qa_spoke_detail.html.j2 -->
-<!-- VERSION ID: 05 -->
+<!-- VERSION ID: 06 -->
 {% import 'components/macros_qa_hub.j2' as hub_macros %}
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
@@ -8,11 +8,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Origin Detail - {{ origin.origin_h3_str }}</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
-    <!-- MapLibre & Turf -->
     <link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet" />
     <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
     <script src="https://unpkg.com/@turf/turf@6/turf.min.js"></script>
-    <!-- Simple-DataTables -->
     <link href="https://cdn.jsdelivr.net/npm/simple-datatables@latest/dist/style.css" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/simple-datatables@latest"></script>
     
@@ -20,23 +18,17 @@
         body { padding-top: 2rem; padding-bottom: 4rem; }
         #map { height: 650px; border-radius: var(--pico-border-radius); border: 1px solid var(--pico-muted-border-color); position: relative; }
         .directory-container { border: 1px solid var(--pico-muted-border-color); border-radius: var(--pico-border-radius); padding: 1rem; background: var(--pico-form-element-disabled-background-color); }
-        /* Onglets PicoCSS-like */
         .tab-nav { margin-bottom: 1rem; border-bottom: 1px solid var(--pico-muted-border-color); display: flex; gap: 10px; }
         .tab-btn { background: none; border: none; border-bottom: 3px solid transparent; padding: 0.5rem 1rem; color: var(--pico-muted-color); cursor: pointer; font-weight: bold; border-radius: 0; outline: none; }
         .tab-btn:hover { color: var(--pico-color); background: rgba(255, 255, 255, 0.05); }
         .tab-btn.active { color: var(--pico-primary); border-bottom-color: var(--pico-primary); }
-        
-        .maplibregl-popup-content { color: #000; font-size: 0.9em; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.3); padding: 15px; min-width: 200px; }
+        .maplibregl-popup-content { color: #000; font-size: 0.9em; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.3); padding: 15px; min-width: 220px; }
         .maplibregl-popup-content h3 { margin: 0 0 8px 0; font-size: 1.1em; color: #1e40af; border-bottom: 1px solid #e5e7eb; padding-bottom: 5px; }
         .maplibregl-popup-content p { margin: 0; line-height: 1.5; color: #374151; }
-        
         .map-legend { position: absolute; top: 10px; right: 10px; background: rgba(24, 30, 36, 0.95); padding: 12px; border-radius: 8px; border: 1px solid var(--pico-muted-border-color); font-size: 0.85rem; z-index: 10; box-shadow: 0 4px 6px rgba(0,0,0,0.4); }
         .map-legend label { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; cursor: pointer; color: var(--pico-color); font-weight: normal; }
-        
         .raw-data-links { margin-top: 2rem; padding: 1rem; background: rgba(59, 130, 246, 0.05); border-left: 4px solid #3b82f6; border-radius: 4px; font-size: 0.85em; }
         .raw-data-links h4 { font-size: 1.1em; margin-bottom: 0.5rem; color: #60a5fa; text-transform: uppercase; letter-spacing: 1px; }
-        
-        /* Ajustement pour les DataTables en Dark Mode */
         .datatable-wrapper { color: var(--pico-color); }
         .datatable-selector, .datatable-input { background-color: var(--pico-background-color); color: var(--pico-color); border: 1px solid var(--pico-muted-border-color); }
     </style>
@@ -81,14 +73,18 @@
             
             <h3 style="margin-bottom: 1rem;">📍 Entities Directory</h3>
             
-            <!-- Master-Detail Tabs -->
             <div class="tab-nav">
-                <button id="btn-tab-pois" class="tab-btn active">Accessible POIs ({{ origin.pois|length }})</button>
-                <button id="btn-tab-transit" class="tab-btn">Transit Stops ({{ origin.stops|length }})</button>
-                <button id="btn-tab-buildings" class="tab-btn">Buildings Topology ({{ origin.buildings|length }})</button>
+                <button id="btn-tab-pois" class="tab-btn active">
+                    Accessible POIs ({{ origin.pois|length }}{% if origin.metrics.places_count != origin.pois|length %} / {{ origin.metrics.places_count }} units{% endif %})
+                </button>
+                <button id="btn-tab-transit" class="tab-btn">
+                    Transit Stops ({{ origin.stops|length }}{% if origin.metrics.transit_count != origin.stops|length %} / {{ origin.metrics.transit_count }} stops{% endif %})
+                </button>
+                <button id="btn-tab-buildings" class="tab-btn">
+                    Buildings Topology ({{ origin.buildings|length }})
+                </button>
             </div>
 
-            <!-- Tab Content -->
             <div class="directory-container">
                 <div id="container-pois">
                     {{ hub_macros.render_poi_table(origin.pois, "table-pois") }}
@@ -101,14 +97,13 @@
                 </div>
             </div>
 
-            <!-- Raw Data Traceability -->
             <div class="raw-data-links">
                 <h4>Data Lineage (Parquet Sources)</h4>
                 <ul style="margin: 0; padding-left: 1.5rem; color: var(--pico-color);">
                     <li><strong>Alias Topology:</strong> <code>face_to_face_store_*.parquet</code></li>
                     <li><strong>Alias Metrics:</strong> <code>metrics_{{ costing }}_{{ contour }}m_*.parquet</code></li>
                     <li><strong>Alias Routing:</strong> <code>isochrones_{{ costing }}_{{ contour }}m_*.parquet</code></li>
-                    <li><strong>Alias Feature Store:</strong> <code>feature_store_res9_*.parquet</code></li>
+                    <li><strong>Alias Feature Store:</strong> <code>feature_store_res10_*.parquet</code></li>
                 </ul>
                 <p style="margin: 0.5rem 0 0 0;"><em>Query these files via DuckDB CLI to inspect raw arrays and unstructured JSON attributes omitted from this visual dashboard.</em></p>
             </div>

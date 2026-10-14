@@ -1,5 +1,5 @@
 # steps/utils_audit.py
-# VERSION ID: 19
+# VERSION ID: 21
 
 import duckdb
 import yaml
@@ -151,7 +151,7 @@ def generate_semantic_audit_data(
         except duckdb.BinderException:
             all_misc_keys = []
 
-        semantic_reserved = {"class", "subclass", "subtype", "basic_category", "confidence", "sources", "categories"}
+        semantic_reserved = {"class", "subclass", "subtype", "basic_category", "category", "confidence", "sources", "categories"}
         dynamic_contextual_keys = [k for k in all_misc_keys if k not in semantic_reserved]
 
         sem_paths = {
@@ -161,7 +161,7 @@ def generate_semantic_audit_data(
             "basic_category": 'misc."basic_category"',
             "confidence": 'misc."confidence"',
             "sources_confidence": 'misc.sources[1]."confidence"',
-            "cat_primary": 'misc.categories."primary"',
+            "cat_primary": 'misc."category"',
             "cat_alternate": 'misc.categories."alternate"'
         }
 
@@ -170,6 +170,11 @@ def generate_semantic_audit_data(
 
         for k, path in sem_paths.items():
             stats = get_field_stats(conn, str_path, path, toi_h3_totals=toi_h3_totals)
+
+            if k == "cat_primary" and stats['pct'] == 0:
+                stats = get_field_stats(conn, str_path, 'misc.categories."primary"', toi_h3_totals=toi_h3_totals)
+                if stats['pct'] > 0:
+                    path = 'misc.categories."primary"'
 
             if stats['pct'] > 0:
                 semantic_stats[k] = stats
@@ -269,7 +274,7 @@ def generate_spatial_audit_s3(conn: duckdb.DuckDBPyConnection, parquet_files: Li
 
             breakdown = [
                 {"label": "Places", "count": u_p, "color": "#60a5fa"},
-                {"label": "Buildings (Parts)", "count": u_b, "color": "#f472b6"},
+                {"label": "Buildings", "count": u_b, "color": "#f472b6"},
                 {"label": "Roads", "count": u_s, "color": "#9ca3af"},
                 {"label": "Connectors", "count": u_c, "color": "#34d399"},
                 {"label": "Infra", "count": u_i, "color": "#a855f7"},

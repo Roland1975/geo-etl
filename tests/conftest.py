@@ -1,5 +1,5 @@
 # tests/conftest.py
-# VERSION ID: 32
+# VERSION ID: 33
 
 import pytest
 import duckdb
@@ -20,6 +20,7 @@ def get_mock_config() -> Dict[str, Any]:
     Provides a globally compliant StrictConfig mock utilizing the new DAG alias naming.
     [GLOBAL-ARC-25] & [GLOBAL-ARC-47] Includes the unified hardware profiles, routing constraints,
     elastic RAM, and the 3-way split (Alias 25, Alias 26, Alias 27).
+    [REG-FLT-SEM-01] Uses <schema>_filter_values coupled with SSOT filter_in.
     """
     return {
         "engine.mode": "memory",
@@ -74,9 +75,14 @@ def get_mock_config() -> Dict[str, Any]:
         "alias_15__filter_entity_store.places_place": True,
         "alias_15__filter_entity_store.buildings_building": True,
         "alias_15__filter_entity_store.transportation_segment": True,
-        "alias_15__filter_entity_store.places_place_categories": ["cafe"],
-        "alias_15__filter_entity_store.buildings_building_categories": ["*"],
-        "alias_15__filter_entity_store.transportation_segment_categories": ["primary"],
+        "alias_15__filter_entity_store.addresses_address_filter_values": ["*"],
+        "alias_15__filter_entity_store.base_land_use_filter_values": ["residential", "developed", "park"],
+        "alias_15__filter_entity_store.base_water_filter_values": ["river", "canal", "pond"],
+        "alias_15__filter_entity_store.places_place_filter_values": ["cafe", "restaurant"],
+        "alias_15__filter_entity_store.buildings_building_filter_values": ["*"],
+        "alias_15__filter_entity_store.transportation_segment_filter_values": ["primary", "unclassified"],
+        "alias_15__filter_entity_store.transit_stop_filter_values": ["*"],
+        "alias_15__filter_entity_store.transit_route_filter_values": ["*"],
         "alias_15__filter_entity_store.confidence": 0.7,
         "alias_15__filter_entity_store.building_min_area_m2": 20.0,
         "alias_15__filter_entity_store.dedup_h3_resolution": 15,
