@@ -23,7 +23,7 @@ services:
       - PYTHONUNBUFFERED=1
       - PYTHONPATH=/app
       # [ASTUCE DooD] Transmits the host's absolute path for Valhalla volumes resolution
-      - HOST_PWD=${PWD}
+      - HOST_PWD=${HOST_PWD}
     # Keeps the container alive in the background for interactive execution
     command: tail -f /dev/null
     depends_on:

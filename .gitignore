@@ -2,7 +2,7 @@
 # VERSION ID: GIG40
 
 # Environnements virtuels
-.env
+#.env
 .venv/
 env
 venv/

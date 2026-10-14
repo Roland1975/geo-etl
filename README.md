@@ -1,11 +1,109 @@
 # README.md
-# VERSION ID: 01
+# VERSION ID: 04
 
 # Geospatial ETL & QGIS Unified Environment
 
-## Quick Start (Essential Commands)
+## 0. Zero-to-Hero Bare-Metal Setup (`tuxedo1` Client & `tuxedo2` Headless Server)
 
-**1. Build the unified environment** (Required on first launch or after dependency changes):
+Use this checklist to rebuild the entire distributed environment from scratch on fresh TUXEDO OS installations.
+
+### Architecture Overview
+- **`tuxedo1` (Workstation / Thin Client)**: Runs VS Code UI (Remote-SSH) and local QGIS (reading results over CIFS/SMB).
+- **`tuxedo2` (Headless Compute Server - `192.168.129.20`)**: Ryzen 9 9950X / 128 GB RAM. Runs SSH daemon, Docker Engine, `/datadisk` storage, and all containers (`geo-etl`, `valhalla`).
+
+### Step 1: Prepare `tuxedo2` (Headless Server)
+1. **System packages & SSH Server**:
+   ```bash
+   sudo apt update && sudo apt install -y openssh-server git make curl cifs-utils samba
+   sudo systemctl enable --now ssh
+   ```
+2. **Mount High-Capacity Storage (`/datadisk`)**:
+   Ensure the secondary NVMe/SSD is mounted at `/datadisk` in `/etc/fstab` and owned by `roland`:
+   ```bash
+   sudo mkdir -p /datadisk/geo-etl-data
+   sudo chown -R roland:roland /datadisk
+   ```
+3. **Install Docker Engine & Configure Socket Group (DooD)**:
+   Install Docker Engine + Compose plugin, add `roland` to the `docker` group, and retrieve the socket GID:
+   ```bash
+   sudo usermod -aG docker roland
+   stat -c '%g' /var/run/docker.sock
+   # Note this GID (e.g., 984) -> must match 'group_add' in docker-compose.yml
+   ```
+4. **Disable Buildx Bake (Critical for VS Code Dev Containers)**:
+   Prevent `docker buildx bake` from blocking temporary `/tmp` Dockerfiles during VS Code Rebuilds:
+   ```bash
+   echo 'export COMPOSE_BAKE=false' >> ~/.bashrc
+   echo 'export COMPOSE_BAKE=false' >> ~/.profile
+   ```
+5. **Expose `/datadisk` via Samba (for `tuxedo1` QGIS access)**:
+   Add to `/etc/samba/smb.conf` on `tuxedo2`:
+   ```ini
+   [datadisk]
+      path = /datadisk
+      browseable = yes
+      read only = no
+      valid users = roland
+      force user = roland
+      force group = roland
+   ```
+   Set Samba password and restart:
+   ```bash
+   sudo smbpasswd -a roland && sudo systemctl restart smbd
+   ```
+
+### Step 2: Prepare `tuxedo1` (Client Workstation)
+1. **SSH Key-Based Authentication (Passwordless to `tuxedo2` & Git)**:
+   ```bash
+   ssh-keygen -t ed25519
+   ssh-copy-id roland@192.168.129.20
+   ```
+   *Also copy `~/.ssh/id_ed25519` to `tuxedo2:~/.ssh/` so the container on `tuxedo2` can authenticate with Git.*
+   Configure `~/.ssh/config` on `tuxedo1`:
+   ```sshconfig
+   Host tuxedo2
+       HostName 192.168.129.20
+       User roland
+       ForwardAgent yes
+   ```
+2. **Mount `tuxedo2:/datadisk` via CIFS on `tuxedo1`**:
+   Install `cifs-utils`, create `/datadisk` on `tuxedo1`, and add to `/etc/fstab`:
+   ```fstab
+   //192.168.129.20/datadisk /datadisk cifs credentials=/home/roland/.smbcredentials,uid=1000,gid=1000,iocharset=utf8,_netdev,noperm 0 0
+   ```
+   Mount share: `sudo mount -a`.
+3. **VS Code Extensions on `tuxedo1`**:
+   Install **Remote - SSH** (`ms-vscode-remote.remote-ssh`) and **Dev Containers** (`ms-vscode-remote.remote-containers`).
+
+### Step 3: Clone & Initialize Project on `tuxedo2`
+```bash
+ssh tuxedo2
+mkdir -p ~/Projets && cd ~/Projets
+git clone <YOUR_GIT_REPO_URL> geo-etl
+cd geo-etl
+
+# 1. Link /data to /datadisk
+rm -rf data && ln -s /datadisk/geo-etl-data data
+mkdir -p data/in data/out data/runs data/valhalla_tiles
+
+# 2. Create .env file for DooD volume resolution
+echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
+
+# 3. Verify Docker Compose resolution
+docker compose config | grep HOST_PWD
+# Expected: HOST_PWD: /home/roland/Projets/geo-etl
+```
+
+### Step 4: Connect from `tuxedo1`
+1. Open VS Code on `tuxedo1`.
+2. Connect to **Remote-SSH: `tuxedo2`** and open `/home/roland/Projets/geo-etl`.
+3. Run **Dev Containers: Reopen in Container** (or **Rebuild and Reopen in Container**).
+
+---
+
+## Quick Start (Daily Essential Commands)
+
+**1. Build the unified environment** (First launch or after dependency changes):
 ```bash
 docker compose build geo-etl
 ```
@@ -15,201 +113,172 @@ docker compose build geo-etl
 docker compose up -d geo-etl
 ```
 
-**3. Launch QGIS Desktop Interface** (Requires local display access):
-```bash
-xhost +local:docker && docker compose up -d qgis
-```
-*(Note: QGIS settings, plugins, and UI layout are persisted locally in the `./qgis_profile` folder).*
+**3. Launch QGIS Desktop Interface**:
+* **Remote inspection from `tuxedo1` (Recommended - Case B)**: Open GeoParquet outputs and QGIS projects directly on `tuxedo1` via the `/datadisk/geo-etl-data` CIFS mount, or use X11 forwarding (`ssh -X tuxedo2`).
+* **Local display on `tuxedo2` (if monitor attached)**:
+  ```bash
+  xhost +local:docker && docker compose up -d qgis
+  ```
+*(Note: QGIS settings and plugins are persisted in `./qgis_profile`).*
 
 ---
 
 ## Objective
-This project provides a unified Docker environment combining ETL tools (DuckDB, GDAL) and the QGIS desktop interface. It utilizes **Conda-forge** to bypass the limitations of standard Linux APT packages, ensuring a consistent Python/C++ environment where GDAL is correctly linked with Apache Arrow. This allows seamless reading and writing of **GeoParquet** files and natively integrates the **H3** Python library for spatial indexing.
+Unified Docker environment combining ETL tools (DuckDB, GDAL) and QGIS Desktop. Uses **Conda-forge** to link GDAL with Apache Arrow for native **GeoParquet** I/O and integrates **H3** spatial indexing.
 
-## The Dockerfile Architecture
-The unified `Dockerfile` is based on `condaforge/miniforge3:latest`. It installs:
-- System dependencies and modern system graphics libraries (Mesa/GLX) for desktop UI hardware acceleration.
+## Dockerfile Architecture
+Based on `condaforge/miniforge3:latest`:
+- System graphics libraries (Mesa/GLX) for UI hardware acceleration.
 - DuckDB CLI for database operations.
-- QGIS and GDAL (with Parquet/Arrow support) via `conda` to avoid overlayFS extraction bugs in Docker.
-- Python dependencies via `pip`.
+- QGIS and GDAL (Parquet/Arrow enabled) via `conda` to bypass Docker overlayFS bugs.
+- Python dependencies via `pip` (default container user `1000:1000` resolves `$HOME` to `/home/ubuntu`).
 
 ## First Launch: H3 Toolkit Plugin Setup
-Because your QGIS user profile is persisted locally, you only need to perform this setup once:
-1. Open QGIS.
-2. Go to **Plugins** > **Manage and Install Plugins...**
-3. Search for **H3 Toolkit** and install it.
-*(Tip: If the tools do not appear in your Processing Toolbox, ensure the provider is enabled via **Settings > Options > Processing > Providers**).*
+1. Open QGIS > **Plugins** > **Manage and Install Plugins...**
+2. Install **H3 Toolkit**.
+*(Ensure the provider is enabled in **Settings > Options > Processing > Providers**).*
 
 ---
 
-## Storage Architecture & Purpose of `/data/`
+## Storage Architecture & `/datadisk` Prerequisite
 
-* **What**: Root storage for raw input assets, outputs/runs, and compiled Valhalla routing tiles.
-* **Why**: Heavy spatial payloads (`.osm.pbf`, graphs, GeoParquet) exceed OS drive capacity.
-* **Benefit**: Protects root disk space while preserving portable relative paths (`./data/...`) across Git and Docker configurations.
+* **Prerequisite**: A high-capacity storage volume mounted at `/datadisk` is mandatory. Heavy spatial payloads (`.osm.pbf`, routing graphs, GeoParquet runs) exceed standard OS drive capacity.
+* **Symlink Design**: `./data` points to `/datadisk/geo-etl-data`, protecting root disk space while keeping relative paths (`./data/...`) portable across Git and Docker.
+* **Required Structure in `/datadisk/geo-etl-data/`**:
+  - `in/`: Raw inputs (e.g., `osm/2026-09-09/belgium.osm.pbf` and `gtfs/20261002`). *Ensure dates match `config/settings.ini` and `docker-compose.yml`.*
+  - `out/` (or `runs/`): DuckDB outputs, H3 grids, and GeoParquet files.
+  - `valhalla_tiles/`: Mounted to `/custom_files` for compiled routing tiles.
 
-### Console Setup Operations
-```bash
-# 0. Stop the environment if already running
-docker compose down
+---
 
-# 1. Create target location on secondary drive
-mkdir -p /datadisk/geo-etl-data
+## Remote-SSH & Docker-out-of-Docker (DooD) Technical Reference
 
-# 2. Remove local placeholder folder
-rm -rf /home/roland/Projets/geo-etl/data
+Running Dev Containers over SSH (`tuxedo1` $\rightarrow$ `tuxedo2`) with DooD (`/var/run/docker.sock`) triggers two specific behaviors documented below.
 
-# 3. Establish symlink
-ln -s /datadisk/geo-etl-data /home/roland/Projets/geo-etl/data
+### Issue 1: Rebuild Failure (`additional privileges requested` with Buildx Bake)
+* **Symptom**: Container rebuild fails with:
+  `additional privileges requested: pass "--allow=fs.read=/tmp/devcontainercli-roland/.../Dockerfile-with-features"`.
+* **Root Cause**:
+  1. Dev Containers generates a temporary `Dockerfile` in `/tmp` to sync host/container UIDs (`--update-remote-user-uid-default on`).
+  2. Docker Compose v5.6+ delegates builds to `docker buildx bake` (v0.38+), which blocks reading files outside the project build context (`/home/roland/Projets/geo-etl`).
+* **Fix**:
+  1. **On `tuxedo2`**: Export `COMPOSE_BAKE=false` in `~/.bashrc` and `~/.profile`.
+  2. **In `.devcontainer/devcontainer.json`**: Since `user: "1000:1000"` is fixed in `docker-compose.yml`, disable UID rewriting at the root of `devcontainer.json`:
+     ```json
+     "updateRemoteUserUID": false,
+     ```
 
-# 4. Verify link
-ls -l data
-# Output: lrwxrwxrwx ... data -> /datadisk/geo-etl-data
-```
-
-### Required Contents in `/datadisk/geo-etl-data/`
-- `in/`: Must contain raw source assets, specifically `osm/2026-09-09/belgium.osm.pbf` for the Valhalla build step.
-- `out/` (or `runs/`): Writable target folder for DuckDB transformation outputs, H3 index grids, and GeoParquet exports.
-- `valhalla_tiles/`: Target directory mounted to `/custom_files` to persist compiled routing graph tiles.
+### Issue 2: Incorrect `${PWD}` Resolution for DooD Volumes (`HOST_PWD`)
+* **Symptom**: `HOST_PWD=${PWD}` in `docker-compose.yml` resolves to `/home/roland` instead of `/home/roland/Projets/geo-etl`, breaking Valhalla DooD volume mounts.
+* **Root Cause**: VS Code's SSH server runs `docker compose` from `$HOME` (`/home/roland`), and the shell's built-in `${PWD}` overrides `.env` definitions.
+* **Fix**:
+  1. Define `HOST_PWD=/home/roland/Projets/geo-etl` in `.env` (kept in Git via `.gitignore`).
+  2. Reference `HOST_PWD=${HOST_PWD}` in `docker-compose.yml`.
 
 ---
 
 ## Operations & Development Commands
 
-### ETL Execution (Orchestrator)
-To launch the complete pipeline, run the main script. The orchestrator reads configuration from `config/settings.ini` and generates a new isolated, timestamped Run in the `data/runs/` folder.
-
+### ETL Execution
 ```bash
 docker exec -it geo-etl python main.py
 ```
 
 ### Data Analysis (DuckDB CLI)
-You can interact directly with the `.parquet` files generated at each step using the integrated DuckDB CLI client.
 ```bash
 docker exec -it geo-etl duckdb
 ```
-
-*Useful query examples inside the DuckDB prompt*:
-
 ```sql
 SELECT * FROM 'data/in/overture_parquet/places.parquet';
 SUMMARIZE SELECT * FROM 'data/in/overture_parquet/places.parquet';
 ```
 *(Type `.quit` to exit).*
 
-### System Checks & Utilities
+### System Checks & CI/CD Tollgate
 ```bash
-# Enter the container interactively
+# Interactive shell
 docker exec -it geo-etl bash
 
-# Check DuckDB version
-docker exec -it geo-etl duckdb --version
-
-# ---------------------------------------------------------
-# CI/CD Tollgate: Run Static Analysis (Mypy) & Unit Tests
-# ---------------------------------------------------------
-# Recommended: Run both sequentially via Makefile
+# Run Static Analysis (Mypy) & Unit Tests (Pytest)
 make test
 
-# Manual fallback (if 'make' is not available on the host):
-# 1. Static Type Audit
+# Manual fallback:
 docker exec -it geo-etl python -m mypy core steps tests tools main.py
-# 2. Dynamic Tests
 docker exec -it geo-etl python -m pytest -v -W ignore::DeprecationWarning
 ```
 
-### Git Workflow
-The manual Git process has been replaced by the `tools/release.sh` script. You can provide a commit message and a version tag as arguments to automatically stage, commit, tag, and push your changes, or run it interactively.
-
+### Git Release Workflow
 ```bash
-# Option A: Interactive mode
+# Interactive mode
 ./tools/release.sh
 
-# Option B: Direct arguments mode
-./tools/release.sh "Your commit message" v0.32
+# Direct arguments
+./tools/release.sh "Commit message" v0.90
+```
+
+### Code Audit Export
+Merges codebase files into `data/code_a_auditer_<version>.txt` (ignored by Git):
+```bash
+make export v=v0.90
+# Or directly: ./tools/export_codebase.sh v0.90
 ```
 
 ---
-## Code Audit & Concatenation Tools
-
-To transfer the complete codebase or documentation during an audit session, use the following tools. The code extraction now safely outputs to the ignored `data/` directory to avoid polluting the git index.
-
-### 1. Source Code Concatenation (Versioned)
-Parses the directory tree (excluding data folders) and merges all `.py`, `.ini`, `.html`, `.sql`, `Dockerfile`, `docker-compose.yml`, and `requirements.txt` files into a single text file named `code_a_auditer_<version>.txt` located in the `data/` folder.
-
-**Option A: Using Makefile (Recommended)**
-```bash
-# Run the export target and pass the version via the 'v' variable
-make export v=v0.32
-```
-
-**Option B: Using the Bash script directly**
-```bash
-# Ensure the script is executable (only needed once)
-chmod +x tools/export_codebase.sh
-
-# Execute with the version as an argument
-./tools/export_codebase.sh v0.32
-```
 
 ## Multimodal Valhalla Graph (OSM + GTFS)
-[https://data.gtfs.be](https://data.gtfs.be)
+Source: [https://data.gtfs.be](https://data.gtfs.be)
 
-Le moteur de routage Valhalla nécessite une compilation préalable de son graphe directionnel en combinant le réseau routier physique (OSM PBF) et les horaires de transport en commun (GTFS). 
+Valhalla compiles a routable graph combining the OSM road network (`.osm.pbf`) and public transit schedules (GTFS).
 
-### 1. Découplage Architectural (Transit Baseline)
-Depuis la v0.58, le cycle de vie de l'infrastructure de routage est strictement séparé de l'ETL dynamique. 
-Les données GTFS doivent être décompressées, purgées et corrigées une seule fois pour générer une **Transit Baseline** statique (`data/in/transit_baseline/`). Cette baseline alimentera à la fois la compilation du graphe Valhalla et l'Étape 1 de l'ETL Overture.
+### 1. Architectural Decoupling (Transit Baseline)
+Since v0.58, GTFS preparation is decoupled from the dynamic ETL. Raw GTFS feeds are pruned once to generate a static **Transit Baseline** (`data/in/transit_baseline/`), used by both Valhalla and ETL Step 1.
 
-**Pourquoi l'élagage (Pruning) et le "Universal Time Travel Patch" ? [REG-GEN-DAT-01]**
-Valhalla (C++) est extrêmement sensible aux calendriers atypiques ou inactifs (fréquent avec la SNCB), provoquant des crashs fatals (`std::bad_array_new_length`). Le script `prep-transit` :
-1. Élague drastiquement les horaires sur une date unique (transit_reference_date) pour limiter l'explosion RAM.
-2. Filtre spatialement les arrêts (BBOX Belgique).
-3. Supprime en cascade les trajets (trips) orphelins.
-4. Écrase `calendar.txt` pour forcer tous les trajets survivants à être actifs 7j/7 sur 2025-2030, garantissant une ingestion stable.
+**Pruning & "Universal Time Travel Patch" [REG-GEN-DAT-01]**
+To prevent Valhalla C++ crashes (`std::bad_array_new_length`) and OOM errors caused by atypical SNCB calendars, `make prep-transit`:
+1. Prunes schedules to a single date (`transit_reference_date`).
+2. Filters stops spatially (Belgium BBOX).
+3. Cascades deletion of orphan trips.
+4. Overwrites `calendar.txt` so all surviving trips remain active 24/7 from 2025 to 2030.
 
 ```bash
-# Exécuter la génération de la Baseline (À faire à chaque mise à jour des sources GTFS)
 make prep-transit
 ```
 
-### 2. Séquence de Compilation Valhalla (Build Process)
-Une fois la Baseline prête, la compilation du graphe C++ est automatisée via le Makefile :
-
+### 2. Valhalla Build Sequence
 ```bash
-# 1. Vérifie dynamiquement la présence des fichiers bruts requis (OSM et GTFS) via le settings.ini
-make check-valhalla
-
-# 2. Nettoie le cache existant et force l'attribution des droits (UID 59999)
-make clean-valhalla
-
-# 3. Lance la compilation complète (Admin, Tiles, Transit, Tar Extract)
-make build-valhalla
-
-# 4. Démarre le serveur d'API de routage en arrière-plan (Port 8002)
-make start-valhalla
+make check-valhalla   # 1. Verify raw OSM/GTFS inputs via settings.ini
+make clean-valhalla   # 2. Clean cache and fix permissions (UID 59999)
+make build-valhalla   # 3. Compile Admin, Tiles, Transit, and extract tar
+make start-valhalla   # 4. Start routing API server in background (Port 8002)
 ```
 
-### 3. DevContainer & Permissions Docker (DooD)
-Pour pouvoir exécuter les commandes d'infrastructure (comme `make build-valhalla` ou `make prep-transit`) de manière fluide directement depuis le terminal intégré de VS Code (votre DevContainer), l'environnement utilise la technologie **Docker-outside-of-Docker (DooD)** en montant le socket `/var/run/docker.sock`.
+### 3. DevContainer & Docker Socket Permissions (DooD)
+The `geo-etl` container controls the host Docker daemon via `/var/run/docker.sock`.
 
-Pour éviter les erreurs de type `permission denied`, vous devez autoriser manuellement la communication vers le moteur Docker de votre système :
-1. Ouvrez un terminal standard sur votre **PC hôte** (en dehors de VS Code).
-2. Exécutez la commande suivante :
-   ```bash
-   sudo chmod 666 /var/run/docker.sock
-   ```
-*(Note : Cette permission est réinitialisée par Linux à chaque redémarrage de l'ordinateur. Vous devrez donc retaper cette commande après chaque reboot si vous souhaitez piloter Valhalla depuis le DevContainer).*
+* **Method 1: Permanent (`docker-compose.yml`)**
+  Bind the host `docker` group GID (check on `tuxedo2` via `stat -c '%g' /var/run/docker.sock`):
+  ```yaml
+  user: "1000:1000"
+  group_add:
+    - "984"
+  ```
+* **Method 2: Manual Fallback (Host)**
+  If permissions fail after a GID change, run on `tuxedo2` (resets on reboot):
+  ```bash
+  sudo chmod 666 /var/run/docker.sock
+  ```
 
-### 4. Dépannage Courant (Troubleshooting)
+### 4. Troubleshooting
 
-| Symptôme / Erreur | Cause Probable | Solution |
+| Symptom / Error | Probable Cause | Solution |
 | :--- | :--- | :--- |
-| `permission denied at unix:///var/run/docker.sock` | L'utilisateur du DevContainer n'a pas les droits pour piloter le Docker de l'hôte (DooD). | Sur le **PC hôte**, exécutez `sudo chmod 666 /var/run/docker.sock`. |
-| `std::bad_array_new_length` lors de l'ingestion Transit | Calendrier GTFS corrompu ou vide. | Assurez-vous d'avoir exécuté `make prep-transit` pour générer le patch universel `calendar.txt` avant la compilation. |
-| `timezones.sqlite: No such file or directory` | Conflit de droits d'accès Docker OverlayFS ou dossier manquant. | Lancez `make clean-valhalla` pour recréer le sous-dossier `timezone_data` avec le propriétaire Valhalla natif (UID 59999). |
-| Le conteneur est tué (OOM Killed) durant `build-transit` | La RAM allouée est saturée par des horaires `stop_times` trop volumineux. | Vérifiez que `transit_reference_date` est bien configurée pour élaguer le GTFS à une seule journée. |
-| Erreur réseau Valhalla lors du Step 4 | Le service HTTP Valhalla n'a pas terminé de charger les tuiles en RAM. | Patientez quelques secondes après `make start-valhalla` avant de lancer la pipeline Python, ou vérifiez les logs via `docker compose logs -f valhalla`. |
+| `additional privileges requested: pass "--allow=fs.read=/tmp/devcontainercli-..."` | `docker buildx bake` blocks reading the temporary Dockerfile in `/tmp` during Rebuild. | Add `export COMPOSE_BAKE=false` to `~/.bashrc` and `~/.profile` on `tuxedo2`, and set `"updateRemoteUserUID": false` in `devcontainer.json`. |
+| Valhalla volumes missing or mounted from `/home/roland` | `${PWD}` in Remote-SSH resolves to `$HOME` instead of the project folder. | Set `HOST_PWD=/home/roland/Projets/geo-etl` in `.env` and use `HOST_PWD=${HOST_PWD}` in `docker-compose.yml`. |
+| `permission denied at unix:///var/run/docker.sock` | Container lacks permissions on host Docker socket. | Match `group_add` in `docker-compose.yml` with `stat -c '%g' /var/run/docker.sock` on `tuxedo2`, or run `sudo chmod 666 /var/run/docker.sock`. |
+| `std::bad_array_new_length` during Transit build | Corrupted or empty GTFS calendar. | Run `make prep-transit` to apply the universal `calendar.txt` patch before building. |
+| `timezones.sqlite: No such file or directory` | OverlayFS permission conflict or missing folder. | Run `make clean-valhalla` to recreate `timezone_data` with UID 59999. |
+| Container `OOM Killed` during `build-transit` | RAM exhausted by unpruned `stop_times`. | Ensure `transit_reference_date` is set in `settings.ini` to prune GTFS to a single day. |
+| Valhalla network error during Step 4 | Valhalla HTTP server is still loading tiles into RAM. | Wait a few seconds after `make start-valhalla` or check `docker compose logs -f valhalla`. |
 
 ## H3 Viewer
 [https://cellandshape.com/h3-viewer](https://cellandshape.com/h3-viewer#g=1.N4IgbiBcCMA0IGMCmAbFVQGcCemAuSAtlCABYDMI8KSYqU0ADPJqkggQCZQDaAugF94YAJZIA7hkRIAdgQBOvACwA6cgDYArACYNATnLkA7ND0AOE7E2MVZ6NCUm9O9drNKlfeAC8A9r+IYVW0lRiM9Z3VwpXUIgQEgA)
@@ -218,20 +287,14 @@ Pour éviter les erreurs de type `permission denied`, vous devez autoriser manue
 
 ## AI Collaboration Workflow: /PROTO vs /PROD
 
-To balance rapid prototyping with strict architectural governance, the interaction with the AI assistant is divided into two explicit modes using trigger keywords.
-
 ### 1. Prototype Mode (`/PROTO`)
-**Goal:** Pure velocity and algorithmic exploration.
+**Goal:** Rapid prototyping and exploration. Suspends SSOT YAML constraints, `pytest` generation, and `[REG-X]` tags. Returns raw executable SQL/Python snippets.
 
-**Behavior:** The AI suspends SSOT YAML constraints, `pytest` generation, and traceability tagging (`[REG-X]`). It returns raw, executable snippets (SQL/Python) for immediate local testing.
-
-*Example Prompt:*
-> "**/PROTO** Écris-moi une requête DuckDB qui utilise `ST_ConcaveHull` sur les cellules H3 du Feature Store, mais en ignorant celles qui touchent l'eau. Garde ça ultra simple."
+*Example:*
+> "**/PROTO** Write a simple DuckDB query using `ST_ConcaveHull` on Feature Store H3 cells, ignoring water cells."
 
 ### 2. Consolidation Mode (`/PROD`)
-**Goal:** Industrialization and strict governance.
+**Goal:** Industrialization and strict governance. Injects `[GLOBAL-ARC-X]` tags, Fail-Fast error handling, `ContractMockBuilder` unit tests, and updates SSOT YAML contracts.
 
-**Behavior:** Once the prototype is validated locally, this command orders the AI to formalize the code. It injects `[GLOBAL-ARC-X]` tags, implements Fail-Fast error handling, generates `ContractMockBuilder` unit tests, and updates all relevant SSOT YAML contracts.
-
-*Example Prompt:*
-> "**/PROD** Intègre cette requête dans `logic_step_4.py`, crée le test unitaire associé pour vérifier le rejet de l'eau, et mets à jour les spécifications YAML."
+*Example:*
+> "**/PROD** Integrate this query into `logic_step_4.py`, add unit tests for water rejection, and update YAML specs."
