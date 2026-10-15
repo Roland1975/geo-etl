@@ -1,7 +1,7 @@
 # tests/reg/test_REG_H3_SCH_02_parquet_contracts.py
-# VERSION ID: 06
+# VERSION ID: 07
 
-from core.logic_20_build_feature_store import FeatureStoreProcessor
+from core.logic_build_feature_store import FeatureStoreProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest
 
@@ -15,7 +15,7 @@ class TestRegH3Sch02ParquetContracts(BaseGeoETLTest):
     def test_REG_H3_SCH_02_node_schema_compliance(self) -> None:
         """
         [REG-H3-SCH-02] Validates that the generated GeoParquet strictly adheres
-        to the flat Feature Store contract (Alias 20) [GLOBAL-ARC-45].
+        to the flat Feature Store contract (build_feature_store) [GLOBAL-ARC-45].
         """
         contract = ParquetContractValidator.get_node_schema_contract()
         rows = [{
@@ -42,7 +42,7 @@ class TestRegH3Sch02ParquetContracts(BaseGeoETLTest):
 
     def test_REG_H3_SCH_02_node_schema_conformity(self) -> None:
         """
-        [REG-H3-SCH-02] & [GLOBAL-ARC-45] Verifies that Alias 20 aggregates data
+        [REG-H3-SCH-02] & [GLOBAL-ARC-45] Verifies that build_feature_store aggregates data
         into a pure EAV scalar flat table and unpacks siblings_ids accurately [REG-FLT-DEDUP-01].
         """
         rows = [{
@@ -52,11 +52,11 @@ class TestRegH3Sch02ParquetContracts(BaseGeoETLTest):
             "type": "'place'",
             "h3_res10": "[622053393961615359]::BIGINT[]"
         }]
-        self.given_master_table("mock_step_2_places", rows=rows, resolutions=[10], include_siblings=True)
+        self.given_master_table("mock_filtered_places", rows=rows, resolutions=[10], include_siblings=True)
 
         processor = FeatureStoreProcessor(self.db)
         processor.process_feature_store(
-            source_tables=["mock_step_2_places"],
+            source_tables=["mock_filtered_places"],
             output_table_name="out_feature_store",
             resolution=10
         )

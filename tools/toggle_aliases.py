@@ -1,87 +1,110 @@
 # tools/toggle_aliases.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 import re
 import argparse
 import sys
 from pathlib import Path
-from typing import Set, List
+from typing import Set, List, Any, Tuple
 
 # Enforce local package resolution to utilize the existing configuration engine
 sys.path.append(str(Path(__file__).parent.parent))
 from config.settings import load_config
 
 
-def parse_aliases(aliases_str: str, execution_order: List[str]) -> Set[str]:
+def _normalize_execution_order(execution_order: List[Any]) -> List[Tuple[int, str]]:
     """
-    [TOOL-DEVEX-01] Parses a string of aliases into a set of active alias names.
-    Supports index ranges (e.g., '0-2'), specific indices ('1,4'), or direct alias names.
+    [TOOL-DEVEX-01] Extracts (idx, id) pairs from dag.execution_order.
+    Evaluates explicit 'idx' (base 10) and immutable primary key 'id' dictionaries.
     """
-    active: Set[str] = set()
-    for part in aliases_str.split(','):
-        part = part.strip()
-        if '-' in part:
-            start, end = map(int, part.split('-'))
-            for i in range(start, end + 1):
-                if i < len(execution_order):
-                    active.add(execution_order[i])
-        elif part.isdigit():
-            idx = int(part)
-            if idx < len(execution_order):
-                active.add(execution_order[idx])
+    normalized: List[Tuple[int, str]] = []
+    for pos, entry in enumerate(execution_order):
+        if isinstance(entry, dict):
+            normalized.append((int(entry["idx"]), str(entry["id"])))
         else:
-            if part in execution_order:
+            normalized.append((pos, str(entry)))
+    return normalized
+
+
+def parse_aliases(aliases_str: str, execution_order: List[Any]) -> Set[str]:
+    """
+    [TOOL-DEVEX-01] Parses a selector string into a set of active DAG primary key 'id's.
+    Supports 'idx' ranges (e.g., '10-33'), unit 'idx' values ('10,31'), or explicit 'id' names ('build_entity_store,qa').
+    """
+    normalized = _normalize_execution_order(execution_order)
+    idx_to_id = {idx: dag_id for idx, dag_id in normalized}
+    valid_ids = {dag_id for _, dag_id in normalized}
+    active: Set[str] = set()
+
+    for raw_part in aliases_str.split(","):
+        part = raw_part.strip()
+        if not part:
+            continue
+        if "-" in part and all(tok.strip().isdigit() for tok in part.split("-", 1)):
+            start_str, end_str = part.split("-", 1)
+            start, end = int(start_str.strip()), int(end_str.strip())
+            for idx, dag_id in normalized:
+                if start <= idx <= end:
+                    active.add(dag_id)
+        elif part.isdigit():
+            target_idx = int(part)
+            if target_idx in idx_to_id:
+                active.add(idx_to_id[target_idx])
+        else:
+            if part in valid_ids:
                 active.add(part)
             else:
-                print(f"⚠️ Warning: Alias '{part}' not found in DAG execution_order.")
+                print(f"⚠️ Warning: Stage '{part}' not found in DAG execution_order.")
     return active
 
 
-def update_ini_files(active_aliases: Set[str], execution_order: List[str]) -> None:
+def update_ini_files(active_aliases: Set[str], execution_order: List[Any]) -> None:
     """
     [TOOL-DEVEX-01] Safely rewrites boolean flags in INI fragments line-by-line using regex
-    to absolutely preserve inline comments and manual formatting.
+    to preserve comments and manual formatting.
     [GLOBAL-ARC-35] Strictly replaces manual INI editing to prevent routing errors.
     """
-    ini_dir = Path('config/ini')
+    ini_dir = Path("config/ini")
     if not ini_dir.exists():
         print(f"❌ Error: Directory {ini_dir.as_posix()} not found.")
         sys.exit(1)
 
-    for ini_file in sorted(ini_dir.glob('*.ini')):
-        lines = ini_file.read_text(encoding='utf-8').splitlines()
+    valid_ids = {dag_id for _, dag_id in _normalize_execution_order(execution_order)}
+
+    for ini_file in sorted(ini_dir.glob("*.ini")):
+        lines = ini_file.read_text(encoding="utf-8").splitlines()
         new_lines = []
         current_section = None
 
         for line in lines:
-            m_section = re.match(r'^\[([a-zA-Z0-9_]+)\]', line)
+            m_section = re.match(r"^\[([a-zA-Z0-9_]+)\]", line)
             if m_section:
                 current_section = m_section.group(1)
 
-            if current_section in execution_order:
+            if current_section in valid_ids:
                 is_active = current_section in active_aliases
 
                 # 1. Update the main 'enabled' flag
-                if re.match(r'^enabled\s*=', line):
-                    line = re.sub(r'^(enabled\s*=\s*)(True|False)', f'\\g<1>{is_active}', line)
+                if re.match(r"^enabled\s*=", line):
+                    line = re.sub(r"^(enabled\s*=\s*)(True|False)", f"\\g<1>{is_active}", line)
 
                 # 2. Update dynamic routing fallback logic (load_DEP_current_run)
-                m_load = re.match(r'^load_([a-zA-Z0-9_]+)_current_run\s*=', line)
+                m_load = re.match(r"^load_([a-zA-Z0-9_]+)_current_run\s*=", line)
                 if m_load:
-                    dep_alias = m_load.group(1)
-                    dep_active = is_active and (dep_alias in active_aliases)
+                    dep_id = m_load.group(1)
+                    dep_active = is_active and (dep_id in active_aliases)
                     line = re.sub(
-                        r'^(load_[a-zA-Z0-9_]+_current_run\s*=\s*)(True|False)',
-                        f'\\g<1>{dep_active}',
+                        r"^(load_[a-zA-Z0-9_]+_current_run\s*=\s*)(True|False)",
+                        f"\\g<1>{dep_active}",
                         line
                     )
 
             new_lines.append(line)
 
-        ini_file.write_text('\n'.join(new_lines) + '\n', encoding='utf-8')
+        ini_file.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
 
 
-def print_audit(execution_order: List[str]) -> None:
+def print_audit(execution_order: List[Any]) -> None:
     """
     [TOOL-DEVEX-01] Reloads the configuration via the pipeline's native engine to verify
     the physical files and prints a structured Visual Audit based on the DAG.
@@ -91,20 +114,21 @@ def print_audit(execution_order: List[str]) -> None:
     print("==================================================")
 
     config = load_config()
+    normalized = _normalize_execution_order(execution_order)
 
-    for idx, alias in enumerate(execution_order):
-        enabled_key = f"{alias}.enabled"
+    for idx, dag_id in normalized:
+        enabled_key = f"{dag_id}.enabled"
 
         if enabled_key in config:
             status = "\033[1;92mACTIVE\033[0m" if config[enabled_key] else "\033[1;91mINACTIVE\033[0m"
-            print(f"[{idx:02d}] [{alias.upper()}] {status}")
+            print(f"[{idx:02d}] [{dag_id.upper()}] {status}")
 
             for k, v in config.items():
-                if k.startswith(f"{alias}.load_") and "current_run" in k:
+                if k.startswith(f"{dag_id}.load_") and k.endswith("_current_run"):
                     route = "\033[1;92mCURRENT RUN\033[0m" if v else "\033[1;93mFALLBACK\033[0m"
 
-                    dep_name = k.replace(f"{alias}.load_", "").replace("_current_run", "")
-                    local_fallback_key = f"{alias}.fallback_{dep_name}_dir"
+                    dep_name = k.replace(f"{dag_id}.load_", "").replace("_current_run", "")
+                    local_fallback_key = f"{dag_id}.fallback_{dep_name}_dir"
                     upstream_fallback_key = f"{dep_name}.fallback_dir"
 
                     if local_fallback_key in config:
@@ -128,13 +152,13 @@ def print_audit(execution_order: List[str]) -> None:
     print("==================================================\n")
 
 
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description="DevEx CLI: Toggle ETL DAG Aliases Dynamically")
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="DevEx CLI: Toggle ETL DAG Stages Dynamically")
     parser.add_argument(
-        '--aliases',
+        "--aliases",
         type=str,
         required=True,
-        help="Aliases or indices to activate (e.g., '1', '0-2', 'alias_25__build_isochrones')"
+        help="DAG idx values/ranges or primary key ids to activate (e.g., '10', '10-33', 'build_entity_store,qa')"
     )
     args = parser.parse_args()
 
@@ -144,6 +168,6 @@ if __name__ == '__main__':
     except KeyError as e:
         raise KeyError("[GLOBAL-ARC-25] Strict Config Enforcement: Missing 'dag.execution_order' in global configuration.") from e
 
-    active_aliases = parse_aliases(args.aliases, exec_order)
-    update_ini_files(active_aliases, exec_order)
+    active_ids = parse_aliases(args.aliases, exec_order)
+    update_ini_files(active_ids, exec_order)
     print_audit(exec_order)

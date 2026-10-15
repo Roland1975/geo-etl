@@ -1,5 +1,5 @@
 # steps/base_qa_controller.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 import yaml
@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 class BaseQAController:
     """
-    [GLOBAL-ARC-31] & [UI-PORTAL-01] Pure OOP Base Controller for Quality Assurance (Alias 40).
+    [GLOBAL-ARC-31] & [UI-PORTAL-01] Pure OOP Base Controller for Quality Assurance (qa).
     Centralizes Jinja2 template rendering, Fail-Fast I/O handling [GLOBAL-ARC-27],
     and DAG role audit YAML resolution (supporting both current run and '_stable' fallback directories).
     """
@@ -27,21 +27,21 @@ class BaseQAController:
         self.run_name = run_name
         self.base_dir = base_dir
         self.role_dirs: Dict[str, Path] = role_dirs if role_dirs is not None else {}
-        self.out_dir = out_dir if out_dir is not None else (base_dir / "data" / "runs" / run_name / "alias_40__qa")
+        self.out_dir = out_dir if out_dir is not None else (base_dir / "data" / "runs" / run_name / "qa")
         self.templates_dir = self.base_dir / "steps" / "templates"
         self.env = env_cls(loader=FileSystemLoader(str(self.templates_dir)))
 
     @staticmethod
     def resolve_role_audit_yaml(role_dir: Path) -> Optional[Path]:
         """
-        [REG-GEN-SRC-01] Resolves audit_<alias>.yaml in both active run directories (<alias>)
-        and fallback sanctuaries (<alias>_stable).
+        [REG-GEN-SRC-01] Resolves audit_<dag_id>.yaml in both active run directories (<dag_id>)
+        and fallback sanctuaries (<dag_id>_stable).
         """
-        alias_name = role_dir.name
-        candidates = [role_dir / f"audit_{alias_name}.yaml"]
-        if alias_name.endswith("_stable"):
-            base_alias = alias_name[:-7]
-            candidates.append(role_dir / f"audit_{base_alias}.yaml")
+        dag_id = role_dir.name
+        candidates = [role_dir / f"audit_{dag_id}.yaml"]
+        if dag_id.endswith("_stable"):
+            base_id = dag_id[:-7]
+            candidates.append(role_dir / f"audit_{base_id}.yaml")
         for candidate in candidates:
             if candidate.exists():
                 return candidate

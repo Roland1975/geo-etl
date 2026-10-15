@@ -1,12 +1,15 @@
 # tests/global_arc/test_GLOBAL_ARC_35_dag_dispatcher.py
-# VERSION ID: 06
+# VERSION ID: 08
 
+import re
 import pytest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 import main
 from tests.conftest import get_mock_config
+from tests.base_test import read_code_without_comments
+
 
 def test_GLOBAL_ARC_35_dag_orchestration_success_in_memory(tmp_path: Path) -> None:
     """
@@ -18,26 +21,25 @@ def test_GLOBAL_ARC_35_dag_orchestration_success_in_memory(tmp_path: Path) -> No
     config = get_mock_config()
     config["global.export_parquet"] = False
     config["global.output_base_dir"] = tmp_path.as_posix()
-    
-    # We patch the core functions of main.py that interact with the physical disk
-    with patch('main.CONFIG', config), \
-         patch('main.freeze_run_artifacts') as mock_freeze, \
-         patch('main.clean_temp_spill') as mock_clean, \
-         patch('importlib.import_module') as mock_import:
-         
-        # Mock the dynamic executor module
+
+    with patch("main.CONFIG", config), \
+         patch("main.freeze_run_artifacts") as mock_freeze, \
+         patch("main.clean_temp_spill") as mock_clean, \
+         patch("importlib.import_module") as mock_import:
+
         mock_exec_module = MagicMock()
         mock_import.return_value = mock_exec_module
-        
+
         main.main()
-        
-        # 1. Assert Time Capsule and Temp Cleaning Tollgates are respected
+
         mock_freeze.assert_called_once()
         mock_clean.assert_called_once()
-        
-        # 2. Assert all DAG aliases configured in settings were dynamically executed
+
         exec_order = config["dag.execution_order"]
-        assert mock_exec_module.run.call_count == len(exec_order), "DAG Dispatcher failed to execute the 'run' method on the imported modules."
+        assert mock_exec_module.run.call_count == len(exec_order), (
+            "DAG Dispatcher failed to execute the 'run' method on the imported modules."
+        )
+
 
 def test_GLOBAL_ARC_35_dag_fail_fast_on_executor_error(tmp_path: Path) -> None:
     """
@@ -49,20 +51,53 @@ def test_GLOBAL_ARC_35_dag_fail_fast_on_executor_error(tmp_path: Path) -> None:
     config = get_mock_config()
     config["global.export_parquet"] = False
     config["global.output_base_dir"] = tmp_path.as_posix()
-    
-    with patch('main.CONFIG', config), \
-         patch('main.freeze_run_artifacts'), \
-         patch('main.clean_temp_spill') as mock_clean, \
-         patch('importlib.import_module') as mock_import:
-         
+
+    with patch("main.CONFIG", config), \
+         patch("main.freeze_run_artifacts"), \
+         patch("main.clean_temp_spill") as mock_clean, \
+         patch("importlib.import_module") as mock_import:
+
         mock_exec_module = MagicMock()
-        # Simulate a fatal runtime error occurring inside one of the executors
         mock_exec_module.run.side_effect = ValueError("[GLOBAL-ARC-27] Simulated Executor Crash")
         mock_import.return_value = mock_exec_module
-        
-        # The Orchestrator must let the exception bubble up without swallowing it
+
         with pytest.raises(ValueError, match="Simulated Executor Crash"):
             main.main()
-            
-        # [GLOBAL-ARC-23] Assert resilience: Temp files must be cleaned even upon fatal crash
+
         mock_clean.assert_called_once()
+
+
+def test_GLOBAL_ARC_35_no_legacy_alias_identifiers() -> None:
+    """
+    [GLOBAL-ARC-35] & [PRIMARY_KEY_ID_NOMENCLATURE] Meta-Test.
+    Scans core/, executors/, steps/, config/, and docs/v1.00/yaml/ to ensure zero legacy
+    'alias_XX__' identifiers or 'ALIAS_*' perimeters remain in filenames or contents.
+    """
+    legacy_pattern = re.compile(r"(alias_\d+__|ALIAS_[A-Z_]+)")
+    target_dirs = [
+        Path("core"),
+        Path("executors"),
+        Path("steps"),
+        Path("config"),
+        Path("docs/v1.00/yaml")
+    ]
+    violations = []
+
+    for d in target_dirs:
+        if not d.exists():
+            continue
+        for fpath in sorted(d.rglob("*")):
+            if "__pycache__" in fpath.parts or fpath.is_dir():
+                continue
+            if legacy_pattern.search(fpath.name):
+                violations.append(f"Filename violation: {fpath.as_posix()}")
+            if fpath.suffix in {".py", ".sql", ".ini", ".yaml", ".j2"}:
+                content = read_code_without_comments(fpath, strip_sql_comments=(fpath.suffix == ".sql"))
+                if legacy_pattern.search(content):
+                    violations.append(f"Content violation in {fpath.as_posix()}")
+
+    if violations:
+        pytest.fail(
+            "[GLOBAL-ARC-35] Legacy 'alias_XX__' or 'ALIAS_*' identifier detected in active directories:\n"
+            + "\n".join(violations)
+        )

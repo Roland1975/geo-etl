@@ -1,0 +1,40 @@
+# config/contracts/ingest_overture_transit/06_transportation_segment.yaml
+# VERSION ID: 02
+contracts:
+  - executor: "exec_ingest_overture_transit"
+    theme: "transportation"
+    type: "segment"
+    metadata:
+      target_crs: "OGC:CRS84"
+      geometry: "Native Overture"
+    columns:
+      - name: "id"
+        type: "VARCHAR"
+      - name: "geometry"
+        type: "GEOMETRY('OGC:CRS84')"
+      - name: "theme"
+        type: "VARCHAR"
+      - name: "type"
+        type: "VARCHAR"
+      - name: "version"
+        type: "INTEGER"
+      - name: "misc"
+        type: "STRUCT(name VARCHAR, class VARCHAR, subclass VARCHAR, subclass_rules STRUCT(\"value\" VARCHAR, \"between\" DOUBLE[])[], connectors STRUCT(connector_id VARCHAR, \"at\" DOUBLE)[], road_surface STRUCT(\"value\" VARCHAR, \"between\" DOUBLE[])[], access_restrictions STRUCT(access_type VARCHAR, \"when\" STRUCT(during VARCHAR, heading VARCHAR, \"using\" VARCHAR[], recognized VARCHAR[], \"mode\" VARCHAR[], vehicle STRUCT(dimension VARCHAR, comparison VARCHAR, \"value\" DOUBLE, unit VARCHAR)[]), \"between\" DOUBLE[])[], speed_limits STRUCT(min_speed STRUCT(\"value\" INTEGER, unit VARCHAR), max_speed STRUCT(\"value\" INTEGER, unit VARCHAR), is_max_speed_variable BOOLEAN, \"when\" STRUCT(during VARCHAR, heading VARCHAR, \"using\" VARCHAR[], recognized VARCHAR[], \"mode\" VARCHAR[], vehicle STRUCT(dimension VARCHAR, comparison VARCHAR, \"value\" DOUBLE, unit VARCHAR)[]), \"between\" DOUBLE[])[], confidence DOUBLE)"
+    semantic_mapping:
+      root:
+        id: { path: "id", source_type: "VARCHAR" }
+        geometry: { path: "geometry", source_type: "GEOMETRY('OGC:CRS84')" }
+        theme: { path: "'transportation'", source_type: "CONSTANT" }
+        type: { path: "'segment'", source_type: "CONSTANT" }
+        version: { path: "version", source_type: "INTEGER" }
+      misc:
+        name: { path: "names.primary", source_type: "STRUCT(\"primary\" VARCHAR, ...)" }
+        class: { path: "class", source_type: "VARCHAR" }
+        subclass: { path: "subclass", source_type: "VARCHAR" }
+        subclass_rules: { path: "subclass_rules", source_type: "STRUCT(...)[]" }
+        connectors: { path: "connectors", source_type: "STRUCT(...)[]" }
+        road_surface: { path: "road_surface", source_type: "STRUCT(...)[]" }
+        access_restrictions: { path: "access_restrictions", source_type: "STRUCT(...)[]" }
+        speed_limits: { path: "speed_limits", source_type: "STRUCT(...)[]" }
+        confidence: { path: "sources[1].confidence", source_type: "STRUCT(..., confidence DOUBLE, ...)[]" }
+    filter_in: "misc.class"

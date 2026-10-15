@@ -1,9 +1,9 @@
 # tests/reg/test_REG_VAL_03_smoothing.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 from unittest.mock import patch, MagicMock
 
-from core.logic_25_build_isochrones import ValhallaRoutingProcessor
+from core.logic_build_isochrones import ValhallaRoutingProcessor
 from tests.base_test import BaseValhallaTest
 
 
@@ -19,7 +19,7 @@ class TestRegVal03Smoothing(BaseValhallaTest):
         [REG-VAL-03] Ensures costing and contour bounds inject the correct generalization parameters.
         """
         table_name = self.given_origins_and_mock_api(mock_post)
-        self.config["alias_25__build_isochrones.isochrone_smoothing_profiles"] = {
+        self.config["build_isochrones.isochrone_smoothing_profiles"] = {
             "auto": {15: {"denoise": 0.8, "generalize": 500.0}}
         }
 

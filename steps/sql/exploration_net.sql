@@ -1,5 +1,5 @@
--- steps/sql/step99_exploration_net.sql
--- VERSION ID: 02
+-- steps/sql/exploration_net.sql
+-- VERSION ID: 03
 SELECT 
     id, 
     misc."class" AS road_class,

@@ -1,26 +1,26 @@
 # tests/reg/test_REG_GEO_04_wkb_indexing.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import duckdb
 import h3
 from pathlib import Path
-from core.logic_10_build_entity_store import SpatialIndexingProcessor
-from core.logic_15_filter_entity_store import SemanticFilteringProcessor
+from core.logic_build_entity_store import SpatialIndexingProcessor
+from core.logic_filter_entity_store import SemanticFilteringProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.utils_mock import ContractMockBuilder
 
 
 def test_REG_GEO_04_unified_wkb_building_boundary_tracing(memory_db: duckdb.DuckDBPyConnection) -> None:
     """
-    [REG-GEO-04] Validates that Alias 10 captures all boundary H3 cells on both small buildings (< 781 m^2)
+    [REG-GEO-04] Validates that build_entity_store captures all boundary H3 cells on both small buildings (< 781 m^2)
     and long-walled buildings (via ring segmentize densification) directly from WGS84 WKB,
-    and that Alias 15 preserves them without any ST_AsGeoJSON / ST_Transform recalculation.
+    and that filter_entity_store preserves them without any ST_AsGeoJSON / ST_Transform recalculation.
     """
-    contract_05 = ParquetContractValidator._get_contract(
-        "exec_05_ingest_overture_transit", theme="buildings", feature_type="building"
+    contract_ingest = ParquetContractValidator._get_contract(
+        "exec_ingest_overture_transit", theme="buildings", feature_type="building"
     )
     poly_wkt = "POLYGON((4.3500 50.8100, 4.3500 50.8101, 4.3550 50.8101, 4.3550 50.8100, 4.3500 50.8100))"
-    rows_05 = [{
+    rows_ingest = [{
         "id": "'bld_long_wall'",
         "geometry": f"ST_GeomFromText('{poly_wkt}')",
         "theme": "'buildings'",
@@ -28,21 +28,21 @@ def test_REG_GEO_04_unified_wkb_building_boundary_tracing(memory_db: duckdb.Duck
         "version": "1",
         "misc": "{'name': NULL, 'class': 'apartments', 'subtype': 'residential', 'is_underground': FALSE, 'has_parts': FALSE, 'height': 10.0, 'num_floors': 2, 'confidence': 0.95}"
     }]
-    ContractMockBuilder.create_table(memory_db, "mock_raw_bld", contract_05, rows_05)
+    ContractMockBuilder.create_table(memory_db, "mock_raw_bld", contract_ingest, rows_ingest)
 
     idx_proc = SpatialIndexingProcessor(memory_db, [4.34, 50.80, 4.37, 50.82], [10])
     idx_proc.process_feature("mock_raw_bld", "out_idx_bld", "buildings", "building")
 
     res_idx = memory_db.execute("SELECT h3_res10 FROM out_idx_bld WHERE id = 'bld_long_wall'").fetchone()
     assert res_idx is not None and len(res_idx[0]) >= 3, (
-        "[REG-GEO-04] Alias 10 failed to capture intermediate H3 cells along a long straight building wall."
+        "[REG-GEO-04] build_entity_store failed to capture intermediate H3 cells along a long straight building wall."
     )
 
     lat_fn = h3.latlng_to_cell if hasattr(h3, "latlng_to_cell") else getattr(h3, "geo_to_h3")
     raw_mid_cell = lat_fn(50.81005, 4.3525, 10)
     expected_mid_cell = raw_mid_cell if isinstance(raw_mid_cell, int) else int(raw_mid_cell, 16)
     assert expected_mid_cell in res_idx[0], (
-        "[REG-GEO-04] Mid-wall cell (no corner vertex) missing from Alias 10 h3_res10 array."
+        "[REG-GEO-04] Mid-wall cell (no corner vertex) missing from build_entity_store h3_res10 array."
     )
 
     flt_proc = SemanticFilteringProcessor(memory_db)
@@ -58,24 +58,24 @@ def test_REG_GEO_04_unified_wkb_building_boundary_tracing(memory_db: duckdb.Duck
 
     res_flt = memory_db.execute("SELECT h3_res10, misc.class FROM out_flt_bld WHERE id = 'bld_long_wall'").fetchone()
     assert res_flt is not None and set(res_flt[0]) == set(res_idx[0]), (
-        "[REG-GEO-04] Alias 15 failed to preserve exact upstream h3_res10 cells."
+        "[REG-GEO-04] filter_entity_store failed to preserve exact upstream h3_res10 cells."
     )
     assert res_flt[1] == "apartments", "[REG-FLT-SEM-01] Building micro-class 'apartments' was not preserved."
 
-    logic_15_src = Path("core/logic_15_filter_entity_store.py").read_text(encoding="utf-8")
-    assert "ST_AsGeoJSON" not in logic_15_src, (
-        "[REG-GEO-04] Forbidden ST_AsGeoJSON reprojection found in core/logic_15_filter_entity_store.py."
+    logic_flt_src = Path("core/logic_filter_entity_store.py").read_text(encoding="utf-8")
+    assert "ST_AsGeoJSON" not in logic_flt_src, (
+        "[REG-GEO-04] Forbidden ST_AsGeoJSON reprojection found in core/logic_filter_entity_store.py."
     )
 
 
 def test_REG_GEO_04_mixed_geometry_water_line_and_polygon_h3_coverage(memory_db: duckdb.DuckDBPyConnection) -> None:
     """
     [REG-GEO-04] Validates that mixed topology schemas (base_water) inventory 100% of H3 cells
-    directly in the Entity Store (Alias 10) across both linear waterways (canals/rivers with 2 endpoints)
-    and polygonal water bodies (ponds/lakes), and preserve them through Alias 15.
+    directly in the Entity Store (build_entity_store) across both linear waterways (canals/rivers with 2 endpoints)
+    and polygonal water bodies (ponds/lakes), and preserve them through filter_entity_store.
     """
-    contract_05_water = ParquetContractValidator._get_contract(
-        "exec_05_ingest_overture_transit", theme="base", feature_type="water"
+    contract_water = ParquetContractValidator._get_contract(
+        "exec_ingest_overture_transit", theme="base", feature_type="water"
     )
     canal_wkt = "LINESTRING(4.3450 50.8100, 4.3650 50.8100)"
     pond_wkt = "POLYGON((4.3500 50.8120, 4.3500 50.8130, 4.3520 50.8130, 4.3520 50.8120, 4.3500 50.8120))"
@@ -98,7 +98,7 @@ def test_REG_GEO_04_mixed_geometry_water_line_and_polygon_h3_coverage(memory_db:
             "misc": "{'name': 'Etang', 'class': 'pond', 'subtype': 'pond', 'is_intermittent': FALSE, 'is_salt': FALSE, 'confidence': 0.95}"
         }
     ]
-    ContractMockBuilder.create_table(memory_db, "mock_raw_water", contract_05_water, rows_water)
+    ContractMockBuilder.create_table(memory_db, "mock_raw_water", contract_water, rows_water)
 
     idx_proc = SpatialIndexingProcessor(memory_db, [4.34, 50.80, 4.37, 50.82], [10])
     idx_proc.process_feature("mock_raw_water", "out_idx_water", "base", "water")

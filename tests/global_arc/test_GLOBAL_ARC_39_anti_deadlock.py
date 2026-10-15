@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_39_anti_deadlock.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import pytest
 import re
@@ -14,7 +14,7 @@ def test_GLOBAL_ARC_39_no_sql_in_udf_callbacks() -> None:
     Scans routing logic files to ensure no SQL execution is performed inside UDF callbacks
     (e.g., _update_progress) which would cause hard deadlocks on DuckDB.
     """
-    for routing_file in [Path("core/logic_25_build_isochrones.py"), Path("core/logic_routing.py")]:
+    for routing_file in [Path("core/logic_build_isochrones.py")]:
         if not routing_file.exists():
             continue
         content = routing_file.read_text(encoding="utf-8")

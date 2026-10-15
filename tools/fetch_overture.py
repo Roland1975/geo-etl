@@ -1,5 +1,5 @@
 # tools/fetch_overture.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 import argparse
 import sys
@@ -18,21 +18,20 @@ logger = logging.getLogger(__name__)
 def fetch_overture(dataset_override: Optional[str] = None, fetch_all: bool = False) -> None:
     """
     [GLOBAL-ARC-12] Autonomously orchestrates the remote ingestion of Overture Maps Data.
-    Decoupled from alias_05__ingest_overture_transit to improve resilience and allow multi-TOI pre-fetching.
+    Decoupled from ingest_overture_transit to improve resilience and allow multi-TOI pre-fetching.
     """
     config = load_config()
 
-    alias_prefix = (
-        "alias_05__ingest_overture_transit"
-        if "alias_05__ingest_overture_transit.overture_release" in config
-        else "alias_mapping"
-    )
+    if "ingest_overture_transit.overture_release" in config:
+        stage_prefix = "ingest_overture_transit"
+    else:
+        stage_prefix = "alias_mapping"
 
     try:
         dataset_name = (
             dataset_override
             if dataset_override
-            else str(config[f"{alias_prefix}.overture_source_dataset"])
+            else str(config[f"{stage_prefix}.overture_source_dataset"])
         )
         toi_key = f"global.toi_{dataset_name}"
         toi_bbox = config[toi_key]
@@ -40,7 +39,7 @@ def fetch_overture(dataset_override: Optional[str] = None, fetch_all: bool = Fal
         min_lon, min_lat, max_lon, max_lat = toi_bbox
         bbox_str = f"{min_lon},{min_lat},{max_lon},{max_lat}"
 
-        release_version = str(config[f"{alias_prefix}.overture_release"])
+        release_version = str(config[f"{stage_prefix}.overture_release"])
         overture_base_dir = str(config["global.overture_base_dir"])
     except KeyError as e:
         logger.error(f"[GLOBAL-ARC-25] Missing required configuration key for Overture Fetch: {e}")
@@ -52,16 +51,16 @@ def fetch_overture(dataset_override: Optional[str] = None, fetch_all: bool = Fal
         schemas_to_run = OVERTURE_SCHEMAS
     else:
         for s in OVERTURE_SCHEMAS:
-            alias_key = f"{alias_prefix}.{s}"
+            stage_key = f"{stage_prefix}.{s}"
             global_key = f"global.{s}"
-            if alias_key in config:
-                if bool(config[alias_key]):
+            if stage_key in config:
+                if bool(config[stage_key]):
                     schemas_to_run.append(s)
             elif global_key in config and bool(config[global_key]):
                 schemas_to_run.append(s)
 
     if not schemas_to_run:
-        logger.warning(f"No Overture schemas activated in {alias_prefix} or global configuration.")
+        logger.warning(f"No Overture schemas activated in {stage_prefix} or global configuration.")
         return
 
     out_dir = Path(overture_base_dir) / release_version / dataset_name
@@ -96,8 +95,9 @@ def fetch_overture(dataset_override: Optional[str] = None, fetch_all: bool = Fal
 
     logger.info("✅ Overture fetch complete.")
 
+
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format='\033[96m%(levelname)s:\033[0m %(message)s')
+    logging.basicConfig(level=logging.INFO, format="\033[96m%(levelname)s:\033[0m %(message)s")
     parser = argparse.ArgumentParser(description="Fetch Overture Maps Data.")
     parser.add_argument("--dataset", type=str, help="Override dataset name (must be defined in INI as global.toi_X).")
     parser.add_argument("--all", action="store_true", help="Download ALL Overture schemas, ignoring INI configuration.")

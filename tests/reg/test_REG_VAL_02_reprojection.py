@@ -1,9 +1,9 @@
 # tests/reg/test_REG_VAL_02_reprojection.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 from unittest.mock import patch, MagicMock
 
-from core.logic_25_build_isochrones import ValhallaRoutingProcessor
+from core.logic_build_isochrones import ValhallaRoutingProcessor
 from tests.base_test import BaseValhallaTest
 
 

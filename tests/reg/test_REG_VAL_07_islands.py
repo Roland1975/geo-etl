@@ -1,11 +1,11 @@
 # tests/reg/test_REG_VAL_07_islands.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from typing import List
 from unittest.mock import patch
 import pytest
 
-from core.logic_25_build_isochrones import ValhallaRoutingProcessor
+from core.logic_build_isochrones import ValhallaRoutingProcessor
 from tests.base_test import BaseValhallaTest
 
 
@@ -40,7 +40,7 @@ class TestRegVal07Islands(BaseValhallaTest):
         [REG-VAL-07] Validates heuristic topological island detection (is_island flag)
         for both degenerate micro-polygons (True) and normal network polygons (False).
         """
-        self.config["alias_25__build_isochrones.island_area_ratio_thresholds"] = {"auto": 0.005}
+        self.config["build_isochrones.island_area_ratio_thresholds"] = {"auto": 0.005}
 
         with patch("requests.Session.post") as mock_post:
             table_name = self.given_origins_and_mock_api(

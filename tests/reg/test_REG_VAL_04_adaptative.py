@@ -1,17 +1,17 @@
 # tests/reg/test_REG_VAL_04_adaptative.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 from unittest.mock import patch, MagicMock
 import h3
 
-from core.logic_22_build_isochrone_origins import (
+from core.logic_build_isochrone_origins import (
     IsochroneOriginsProcessor,
     resolve_anchor_cell,
     _get_h3_ring
 )
-from core.logic_25_build_isochrones import ValhallaRoutingProcessor
-from core.logic_26_polyfill_isochrones import IsochronePolyfillProcessor
-from core.logic_27_smooth_isochrones import IsochroneSmoothingProcessor
+from core.logic_build_isochrones import ValhallaRoutingProcessor
+from core.logic_polyfill_isochrones import IsochronePolyfillProcessor
+from core.logic_smooth_isochrones import IsochroneSmoothingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseValhallaTest
 
@@ -27,52 +27,49 @@ class TestRegVal04Adaptative(BaseValhallaTest):
     def test_REG_VAL_04_strict_scission_schemas(self, mock_post: MagicMock) -> None:
         """
         [REG-VAL-04] & [GLOBAL-ARC-47] Validates that:
-        - Alias 25 outputs strictly (origin_h3_cell, costing, contour, geom_valhalla, is_island).
-        - Alias 26 outputs strictly (origin_h3_cell, costing, contour, isochrone_h3_cell, parent_h3_cell).
-        - Alias 27 outputs strictly (origin_h3_cell, costing, contour, geom_h3_hull).
+        - build_isochrones outputs strictly (origin_h3_cell, costing, contour, geom_valhalla, is_island).
+        - polyfill_isochrones outputs strictly (origin_h3_cell, costing, contour, isochrone_h3_cell, parent_h3_cell).
+        - smooth_isochrones outputs strictly (origin_h3_cell, costing, contour, geom_h3_hull).
         """
         table_name = self.given_origins_and_mock_api(mock_post)
         profile = {"mode": "pedestrian", "contour": 5, "origin_res": 9, "target_res": 9}
 
-        # 1. Alias 25: Raw WKB Extraction
-        proc_25 = ValhallaRoutingProcessor(self.db, config=self.config)
-        proc_25.process_isochrones(
+        proc_raw = ValhallaRoutingProcessor(self.db, config=self.config)
+        proc_raw.process_isochrones(
             source_expression=table_name,
-            output_table_name="out_iso_25",
+            output_table_name="out_iso_raw",
             profile=profile
         )
-        cols_25 = [r[0] for r in self.db.execute("DESCRIBE out_iso_25").fetchall()]
-        assert cols_25 == ["origin_h3_cell", "costing", "contour", "geom_valhalla", "is_island"]
+        cols_raw = [r[0] for r in self.db.execute("DESCRIBE out_iso_raw").fetchall()]
+        assert cols_raw == ["origin_h3_cell", "costing", "contour", "geom_valhalla", "is_island"]
 
-        raw_pq = self.tmp_path / "raw_25.parquet"
-        self.db.sql("FROM out_iso_25").write_parquet(raw_pq.as_posix())
+        raw_pq = self.tmp_path / "raw_iso.parquet"
+        self.db.sql("FROM out_iso_raw").write_parquet(raw_pq.as_posix())
 
-        # 2. Alias 26: Flat H3 Polyfill
-        proc_26 = IsochronePolyfillProcessor(self.db, config=self.config)
-        proc_26.process_polyfill(
+        proc_polyfill = IsochronePolyfillProcessor(self.db, config=self.config)
+        proc_polyfill.process_polyfill(
             raw_iso_expr=f"read_parquet('{raw_pq.as_posix()}')",
-            output_table_name="out_iso_26",
+            output_table_name="out_iso_polyfill",
             target_res=9
         )
-        cols_26 = [r[0] for r in self.db.execute("DESCRIBE out_iso_26").fetchall()]
-        assert cols_26 == ["origin_h3_cell", "costing", "contour", "isochrone_h3_cell", "parent_h3_cell"]
+        cols_polyfill = [r[0] for r in self.db.execute("DESCRIBE out_iso_polyfill").fetchall()]
+        assert cols_polyfill == ["origin_h3_cell", "costing", "contour", "isochrone_h3_cell", "parent_h3_cell"]
 
-        flat_pq = self.tmp_path / "flat_26.parquet"
-        self.db.sql("FROM out_iso_26").write_parquet(flat_pq.as_posix())
+        flat_pq = self.tmp_path / "flat_iso.parquet"
+        self.db.sql("FROM out_iso_polyfill").write_parquet(flat_pq.as_posix())
 
-        # 3. Alias 27: Adaptive Hull Smoothing
-        proc_27 = IsochroneSmoothingProcessor(self.db, config=self.config)
-        proc_27.process_smoothing(
+        proc_smooth = IsochroneSmoothingProcessor(self.db, config=self.config)
+        proc_smooth.process_smoothing(
             flat_h3_expr=f"read_parquet('{flat_pq.as_posix()}')",
-            output_table_name="out_iso_27",
+            output_table_name="out_iso_smooth",
             profile=profile
         )
-        cols_27 = [r[0] for r in self.db.execute("DESCRIBE out_iso_27").fetchall()]
-        assert cols_27 == ["origin_h3_cell", "costing", "contour", "geom_h3_hull"]
+        cols_smooth = [r[0] for r in self.db.execute("DESCRIBE out_iso_smooth").fetchall()]
+        assert cols_smooth == ["origin_h3_cell", "costing", "contour", "geom_h3_hull"]
 
-        proc_25.cleanup()
-        proc_26.cleanup()
-        proc_27.cleanup()
+        proc_raw.cleanup()
+        proc_polyfill.cleanup()
+        proc_smooth.cleanup()
 
     def test_REG_VAL_04_ring_0_and_ring_k_anchoring(self) -> None:
         """
@@ -93,13 +90,11 @@ class TestRegVal04Adaptative(BaseValhallaTest):
         raw_c12 = lat_fn(c_lat, c_lng, 12)
         center_res12 = raw_c12 if isinstance(raw_c12, int) else int(raw_c12, 16)
 
-        # Case A: Ring 0 hit (center_res12 is in active set)
         anchor_ring0 = resolve_anchor_cell(macro_cell_9, 12, {center_res12})
         assert anchor_ring0 == center_res12, (
             "[REG-VAL-04] Ring 0 Violation: Expected mathematical center Res 12 cell when traversed by network."
         )
 
-        # Case B: Ring +2 hit (center_res12 is off-network, two cells on Ring 2 are active)
         ring2_raw = list(_get_h3_ring(hex(center_res12)[2:], 2))
         ring2_ints = sorted(r if isinstance(r, int) else int(r, 16) for r in ring2_raw)
         active_ring2_set = {ring2_ints[0], ring2_ints[-1]}
@@ -114,7 +109,6 @@ class TestRegVal04Adaptative(BaseValhallaTest):
             "[REG-VAL-08] Determinism Violation: Ring search must return identical anchor across runs."
         )
 
-        # Case C: End-to-End processor test with off-center road segment across resolutions [8, 9, 10]
         ring1_raw = list(_get_h3_ring(hex(center_res12)[2:], 1))
         ring1_target = ring1_raw[0] if isinstance(ring1_raw[0], int) else int(ring1_raw[0], 16)
         r1_lat, r1_lng = center_fn(hex(ring1_target)[2:])
@@ -140,15 +134,15 @@ class TestRegVal04Adaptative(BaseValhallaTest):
             "mock_roads_ring", rows=rows_road, resolutions=[8, 9, 10], include_siblings=True
         )
 
-        proc_22 = IsochroneOriginsProcessor(self.db, config=self.config)
-        active_12 = proc_22.extract_active_anchor_cells({"transportation_segment": "mock_roads_ring"}, anchor_res=12)
+        proc_origins = IsochroneOriginsProcessor(self.db, config=self.config)
+        active_12 = proc_origins.extract_active_anchor_cells({"transportation_segment": "mock_roads_ring"}, anchor_res=12)
         assert ring1_target in active_12
         assert center_res12 not in active_12
 
-        contract_22 = ParquetContractValidator._get_contract("exec_22_build_isochrone_origins")
+        contract_origins = ParquetContractValidator._get_contract("exec_build_isochrone_origins")
         for res in [8, 9, 10]:
             out_tbl = f"out_origins_res{res}"
-            proc_22.process_origins(
+            proc_origins.process_origins(
                 source_tables={"transportation_segment": "mock_roads_ring"},
                 output_table_name=out_tbl,
                 resolution=res,
@@ -156,7 +150,7 @@ class TestRegVal04Adaptative(BaseValhallaTest):
             )
             pq_out = self.tmp_path / f"routing_origins_res{res}_test.parquet"
             self.db.execute(f"COPY {out_tbl} TO '{pq_out.as_posix()}' (FORMAT PARQUET)")
-            assert ParquetContractValidator.validate_file(self.db, pq_out, contract_22, require_misc=False)
+            assert ParquetContractValidator.validate_file(self.db, pq_out, contract_origins, require_misc=False)
 
         row_res9 = self.db.execute(
             "SELECT origin_h3_cell, origin_anchor_h3_cell, infra_types FROM out_origins_res9"

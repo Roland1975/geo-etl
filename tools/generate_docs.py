@@ -1,5 +1,5 @@
 # tools/generate_docs.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import sys
 import argparse
@@ -17,9 +17,10 @@ except ImportError as e:
 
 logger = logging.getLogger(__name__)
 
+
 def generate_html_docs(run_dir: Path, version: str) -> None:
     """
-    [UI-PORTAL-01] Data-Driven Documentation Generator (Time Capsule Mode)
+    [UI-PORTAL-01] Data-Driven Documentation Generator (Time Capsule Mode).
     Fuses the Run's unified YAML data contracts with Jinja2 templates.
     """
     yaml_dir = run_dir / "yaml"
@@ -32,11 +33,10 @@ def generate_html_docs(run_dir: Path, version: str) -> None:
 
     html_dir.mkdir(parents=True, exist_ok=True)
 
-    logger.info(f"🚀 Generating HTML Documentation Time Capsule for Run...")
+    logger.info("🚀 Generating HTML Documentation Time Capsule for Run...")
 
     env = Environment(loader=FileSystemLoader(str(tpl_dir)))
 
-    # Target mappings: (YAML Input Path, Jinja2 Template, HTML Output)
     targets: List[Tuple[Path, str, str]] = [
         (yaml_dir / "parquet_contracts.yaml", "parquet_contracts.html.j2", "parquet_contracts.html"),
         (yaml_dir / "pipeline.yaml", "pipeline.html.j2", "pipeline.html"),
@@ -48,32 +48,30 @@ def generate_html_docs(run_dir: Path, version: str) -> None:
 
     for yaml_path, tpl_file, out_file in targets:
         out_path = html_dir / out_file
-        
-        # [GLOBAL-ARC-4] Strict Fail-Fast instead of a silent warning
+
         if not yaml_path.exists():
-            raise FileNotFoundError(f"[GLOBAL-ARC-4] Time Capsule integrity failed: Missing YAML source {yaml_path.name}.")
-            
+            raise FileNotFoundError(
+                f"[GLOBAL-ARC-4] Time Capsule integrity failed: Missing YAML source {yaml_path.name}."
+            )
+
         try:
-            with open(yaml_path, 'r', encoding='utf-8') as f:
+            with open(yaml_path, "r", encoding="utf-8") as f:
                 data = yaml.safe_load(f)
-                
-            # --- CORRECTION ANOMALIE 1 : Injection dynamique absolue de la version ---
+
             if "document" not in data:
                 data["document"] = {}
             data["document"]["version"] = version
-            # --------------------------------------------------------------------------
-                
+
             template = env.get_template(tpl_file)
             html_content = template.render(data)
-            
-            with open(out_path, 'w', encoding='utf-8') as f:
+
+            with open(out_path, "w", encoding="utf-8") as f:
                 f.write(html_content)
-                
+
             logger.info(f"   ✅ Generated: {out_path.name}")
             success_count += 1
-            
+
         except Exception as e:
-            # [GLOBAL-ARC-27] Strict Exception Bubbling
             logger.error(f"[GLOBAL-ARC-27] Failed to process {yaml_path.name}: {e}")
             raise e
 
@@ -81,13 +79,13 @@ def generate_html_docs(run_dir: Path, version: str) -> None:
 
 
 def main() -> None:
-    """Standalone CLI execution"""
+    """Standalone CLI execution."""
     parser = argparse.ArgumentParser(description="GEO ETL - Docs Generator")
-    parser.add_argument("version", type=str, help="Target macro-version directory (e.g., vX.XX)")
+    parser.add_argument("version", type=str, help="Target macro-version directory (e.g., v1.00)")
     parser.add_argument("--run-dir", type=str, required=True, help="Target Run Directory")
     args = parser.parse_args()
-    
-    logging.basicConfig(level=logging.INFO, format='\033[96m%(levelname)s:\033[0m %(message)s')
+
+    logging.basicConfig(level=logging.INFO, format="\033[96m%(levelname)s:\033[0m %(message)s")
     generate_html_docs(Path(args.run_dir), args.version)
 
 

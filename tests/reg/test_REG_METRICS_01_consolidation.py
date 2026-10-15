@@ -1,8 +1,8 @@
 # tests/reg/test_REG_METRICS_01_consolidation.py
-# VERSION ID: 10
+# VERSION ID: 11
 
-from core.logic_30_compute_metrics import MetricsComputeProcessor
-from core.logic_32_assemble_metrics import MetricsAssembleProcessor
+from core.logic_compute_metrics import MetricsComputeProcessor
+from core.logic_assemble_metrics import MetricsAssembleProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest
 

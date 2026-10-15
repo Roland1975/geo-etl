@@ -50,3 +50,5 @@ docs/*/*
 !docs/*/yaml/
 # 5. On force la conservation du prompt d'initialisation
 !docs/*/prompt_initio.txt
+# 6. On force la conservation des guides techniques fractals
+!docs/guides/*.md

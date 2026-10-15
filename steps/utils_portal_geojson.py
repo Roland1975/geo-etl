@@ -1,5 +1,5 @@
 # steps/utils_portal_geojson.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import json
 import logging
@@ -47,7 +47,7 @@ def _simplify_wkb(geom_wkb: Optional[bytes], tolerance: float) -> Optional[bytes
 
 
 def _extract_sample_geojson(
-    step4_dir: Path,
+    isochrones_dir: Path,
     sample_size_per_mode: int,
     config: Optional[Dict[str, Any]] = None,
     role_dirs: Optional[Dict[str, Path]] = None
@@ -55,16 +55,16 @@ def _extract_sample_geojson(
     """
     [UI-PORTAL-01] Stratified extraction of Laboratory Multi-Geometry isochrones.
     [GLOBAL-ARC-34] Strict Parity: Variants are computed identically against geom_cells_3812.
-    [GLOBAL-ARC-47] Dynamically joins Alias 25 (isochrone_raw), Alias 26 (coverage_matrix),
-    and optional Alias 27 (isochrone_smoothing) if split across DAG directories.
+    [GLOBAL-ARC-47] Dynamically joins build_isochrones (isochrone_raw), polyfill_isochrones (coverage_matrix),
+    and optional smooth_isochrones (isochrone_smoothing) if split across DAG directories.
     """
     active_config = config if config is not None else CONFIG
 
-    parquet_files = sorted(step4_dir.glob("isochrones_*.parquet")) if step4_dir.exists() else []
+    parquet_files = sorted(isochrones_dir.glob("isochrones_*.parquet")) if isochrones_dir.exists() else []
     if not parquet_files:
         return "null"
 
-    conn = duckdb.connect(':memory:')
+    conn = duckdb.connect(":memory:")
     try:
         conn.execute("INSTALL spatial; LOAD spatial;")
         conn.create_function("h3_to_polygon_wkt", _h3_to_polygon_wkt, [int], str, null_handling="special")  # type: ignore
@@ -81,14 +81,13 @@ def _extract_sample_geojson(
 
         optional_joins_list = []
 
-        # Resolve Alias 25 (geom_valhalla)
         if "geom_valhalla" in cols:
             valhalla_geom_expr = "p.geom_valhalla"
         else:
             raw_dir = (
                 role_dirs.get("isochrone_raw")
                 if role_dirs and "isochrone_raw" in role_dirs
-                else (step4_dir.parent / "alias_25__build_isochrones")
+                else (isochrones_dir.parent / "build_isochrones")
             )
             raw_files = sorted(raw_dir.glob("isochrones_*.parquet")) if raw_dir and raw_dir.exists() else []
             if raw_files:
@@ -102,14 +101,13 @@ def _extract_sample_geojson(
             else:
                 valhalla_geom_expr = "NULL::GEOMETRY"
 
-        # Resolve Alias 27 (geom_h3_hull)
         if "geom_h3_hull" in cols:
             hull_geom_expr = "p.geom_h3_hull"
         else:
             smooth_dir = (
                 role_dirs.get("isochrone_smoothing")
                 if role_dirs and "isochrone_smoothing" in role_dirs
-                else (step4_dir.parent / "alias_27__smooth_isochrones")
+                else (isochrones_dir.parent / "smooth_isochrones")
             )
             smooth_files = sorted(smooth_dir.glob("isochrones_*.parquet")) if smooth_dir and smooth_dir.exists() else []
             if smooth_files:

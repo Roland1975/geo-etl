@@ -1,15 +1,15 @@
 # tests/tool/test_TOOL_AUDIT_06_exploration.py
-# VERSION ID: 05
+# VERSION ID: 06
 import duckdb
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
-from steps.qa_40_exploration import run_exploration_audit
+from steps.qa_exploration import run_exploration_audit
 from core.parquet_contracts import ParquetContractValidator
 from tests.utils_mock import ContractMockBuilder
 
 
-@patch("steps.qa_40_exploration.Environment")
+@patch("steps.qa_exploration.Environment")
 def test_TOOL_AUDIT_06_exploration_resilience(
     mock_jinja_env: MagicMock,
     memory_db: duckdb.DuckDBPyConnection,
@@ -28,7 +28,6 @@ def test_TOOL_AUDIT_06_exploration_resilience(
     filtered_dir = tmp_path / "semantic_filtering"
     filtered_dir.mkdir()
 
-    # Generate a valid but sparse POI Parquet to test [GLOBAL-ARC-15]
     contract_places = ParquetContractValidator.get_master_schema_contract([10], include_siblings=True)
     rows_places = [{"id": "'poi-1'", "misc": "{'name': 'sparse_cafe'}"}]
     ContractMockBuilder.create_table(memory_db, "mock_sparse_places", contract_places, rows_places)
@@ -38,7 +37,6 @@ def test_TOOL_AUDIT_06_exploration_resilience(
 
     role_dirs = {"semantic_filtering": filtered_dir}
 
-    # Should not raise any exceptions despite the sparse schema missing expected nested JSON keys
     run_exploration_audit("test_run", tmp_path, memory_db, role_dirs, tmp_path)
 
     assert mock_template.render.call_count == 1

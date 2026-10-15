@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: 25
+# VERSION ID: 26
 
 import sys
 import shutil
@@ -138,17 +138,18 @@ def main() -> None:
         if "dag.execution_order" not in CONFIG:
             raise KeyError("[GLOBAL-ARC-25] Strict Config Enforcement: Missing 'dag.execution_order' in global configuration.")
 
-        for alias in CONFIG["dag.execution_order"]:
-            enabled_key = f"{alias}.enabled"
+        for entry in CONFIG["dag.execution_order"]:
+            dag_id = str(entry["id"]) if isinstance(entry, dict) else str(entry)
+            enabled_key = f"{dag_id}.enabled"
             if enabled_key in CONFIG and bool(CONFIG[enabled_key]):
-                if f"{alias}.executor" in CONFIG:
-                    raw_exec = str(CONFIG[f"{alias}.executor"])
+                if f"{dag_id}.executor" in CONFIG:
+                    raw_exec = str(CONFIG[f"{dag_id}.executor"])
                     executor_module = raw_exec if "." in raw_exec else f"executors.{raw_exec}"
                 else:
-                    executor_module = f"steps.{alias}"
+                    executor_module = f"executors.exec_{dag_id}"
 
-                inputs_dict = resolve_dependencies(CONFIG, run_dir, alias)
-                log_step_context(main_logger, alias, CONFIG, run_dir, inputs_dict)
+                inputs_dict = resolve_dependencies(CONFIG, run_dir, dag_id)
+                log_step_context(main_logger, dag_id, CONFIG, run_dir, inputs_dict)
 
                 try:
                     module = importlib.import_module(executor_module)
@@ -156,17 +157,17 @@ def main() -> None:
                     raise ImportError(f"[GLOBAL-ARC-27] Failed to load dynamically executor module '{executor_module}': {e}")
 
                 if hasattr(module, "run"):
-                    module.run(CONFIG, run_dir, alias, inputs_dict)
-                elif hasattr(module, f"run_{alias}"):
-                    getattr(module, f"run_{alias}")(CONFIG, run_dir)
+                    module.run(CONFIG, run_dir, dag_id, inputs_dict)
+                elif hasattr(module, f"run_{dag_id}"):
+                    getattr(module, f"run_{dag_id}")(CONFIG, run_dir)
                 else:
                     raise AttributeError(
-                        f"[GLOBAL-ARC-27] Executor {executor_module} lacks standard 'run' or legacy 'run_{alias}' method."
+                        f"[GLOBAL-ARC-27] Executor {executor_module} lacks standard 'run' or 'run_{dag_id}' method."
                     )
 
-                main_logger.info(f"   ✅ Alias '{alias}' completed. [\033[96m{format_dual_docker_telemetry()}\033[0m]")
+                main_logger.info(f"   ✅ Stage '{dag_id}' completed. [\033[96m{format_dual_docker_telemetry()}\033[0m]")
             else:
-                main_logger.info(f"⏭️  Skipping Inactive Alias: {alias.upper()}")
+                main_logger.info(f"⏭️  Skipping Inactive Stage: {dag_id.upper()}")
 
         clean_temp_spill(CONFIG)
         main_logger.info("")

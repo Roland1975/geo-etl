@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_40_44_scale_up.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 import pytest
 import re
@@ -32,7 +32,7 @@ def test_GLOBAL_ARC_42_and_48_concurrency_executors_enforcement() -> None:
     """
     [GLOBAL-ARC-31] & [GLOBAL-ARC-42] Anti-MVCC Map-Reduce Zero-MVCC Architecture via BaseMapReduceProcessor.
     [GLOBAL-ARC-48] GIL Destruction via ProcessPoolExecutor with 'spawn' context and PyArrow 1-thread confinement
-    on CPU-bound geometry and H3 indexing stages (Alias 10, Alias 26 & Alias 27).
+    on CPU-bound geometry and H3 indexing stages (build_entity_store, polyfill_isochrones & smooth_isochrones).
     """
     base_proc_file = Path("core/base_processor.py")
     assert base_proc_file.exists(), "Missing core/base_processor.py"
@@ -52,13 +52,13 @@ def test_GLOBAL_ARC_42_and_48_concurrency_executors_enforcement() -> None:
     )
 
     thread_pool_files = [
-        Path("core/logic_25_build_isochrones.py"),
-        Path("core/logic_30_compute_metrics.py")
+        Path("core/logic_build_isochrones.py"),
+        Path("core/logic_compute_metrics.py")
     ]
     process_pool_files = [
-        Path("core/logic_10_build_entity_store.py"),
-        Path("core/logic_26_polyfill_isochrones.py"),
-        Path("core/logic_27_smooth_isochrones.py")
+        Path("core/logic_build_entity_store.py"),
+        Path("core/logic_polyfill_isochrones.py"),
+        Path("core/logic_smooth_isochrones.py")
     ]
 
     for logic_file in thread_pool_files:
@@ -136,11 +136,11 @@ def test_GLOBAL_ARC_44_zero_ram_reduce_view() -> None:
     """
     target_files = [
         Path("core/base_processor.py"),
-        Path("core/logic_10_build_entity_store.py"),
-        Path("core/logic_25_build_isochrones.py"),
-        Path("core/logic_26_polyfill_isochrones.py"),
-        Path("core/logic_27_smooth_isochrones.py"),
-        Path("core/logic_32_assemble_metrics.py")
+        Path("core/logic_build_entity_store.py"),
+        Path("core/logic_build_isochrones.py"),
+        Path("core/logic_polyfill_isochrones.py"),
+        Path("core/logic_smooth_isochrones.py"),
+        Path("core/logic_assemble_metrics.py")
     ]
     forbidden_sql_regex = "CREA" + "TE" + r"\s+" + "TA" + "BLE" + r"\s+\S+\s+AS\s+SELECT\s+\*\s+FROM\s+read_parquet"
     expected_sql_regex = r"CREATE\s+(OR\s+REPLACE\s+TEMP\s+)?VIEW\s+\S+\s+AS\s+SELECT"

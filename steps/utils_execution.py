@@ -1,5 +1,5 @@
 # steps/utils_execution.py
-# VERSION ID: 20
+# VERSION ID: 22
 import logging
 import time
 from typing import Callable, List, Tuple, Dict, Any, Optional
@@ -85,13 +85,13 @@ def get_max_threads(config: Dict[str, Any]) -> int:
     return int(config["global.max_threads"])
 
 
-def resolve_dependencies(config: Dict[str, Any], run_dir: Path, alias_name: str) -> Dict[str, Path]:
+def resolve_dependencies(config: Dict[str, Any], run_dir: Path, dag_id: str) -> Dict[str, Path]:
     """
-    [REG-GEN-SRC-01] Resolves DAG input directories per alias.
-    Supports local fallback overrides (<alias_name>.fallback_<dep>_dir) as well as upstream <dep>.fallback_dir.
+    [REG-GEN-SRC-01] Resolves DAG input directories per primary key 'dag_id'.
+    Supports local fallback overrides (<dag_id>.fallback_<dep>_dir) as well as upstream <dep>.fallback_dir.
     """
     inputs_dict: Dict[str, Path] = {}
-    depends_on_key = f"{alias_name}.depends_on"
+    depends_on_key = f"{dag_id}.depends_on"
 
     if depends_on_key not in config:
         return inputs_dict
@@ -101,7 +101,7 @@ def resolve_dependencies(config: Dict[str, Any], run_dir: Path, alias_name: str)
         raise TypeError(f"[GLOBAL-ARC-25] '{depends_on_key}' must be a strictly evaluated list.")
 
     for dep in dependencies:
-        routing_key = f"{alias_name}.load_{dep}_current_run"
+        routing_key = f"{dag_id}.load_{dep}_current_run"
         try:
             use_current = bool(config[routing_key])
         except KeyError:
@@ -110,7 +110,7 @@ def resolve_dependencies(config: Dict[str, Any], run_dir: Path, alias_name: str)
         if use_current:
             inputs_dict[dep] = run_dir / dep
         else:
-            local_fallback_key = f"{alias_name}.fallback_{dep}_dir"
+            local_fallback_key = f"{dag_id}.fallback_{dep}_dir"
             upstream_fallback_key = f"{dep}.fallback_dir"
             if local_fallback_key in config:
                 fallback_dir = Path(str(config[local_fallback_key]))
@@ -125,19 +125,19 @@ def resolve_dependencies(config: Dict[str, Any], run_dir: Path, alias_name: str)
     return inputs_dict
 
 
-def trigger_continuous_audits(config: Dict[str, Any], run_dir: Path, step_id: str, exported_files: List[Path]) -> None:
+def trigger_continuous_audits(config: Dict[str, Any], run_dir: Path, dag_id: str, exported_files: List[Path]) -> None:
     if not exported_files:
         return
 
     from core.engine import get_duckdb_connection
     from steps.utils_audit import export_step_audit_yaml, generate_txt_audit_step
 
-    conn_audit = get_duckdb_connection(config, context_id=f"audit_step_{step_id}")
+    conn_audit = get_duckdb_connection(config, context_id=f"audit_{dag_id}")
     try:
-        audit_path = generate_txt_audit_step(run_dir.name, Path("."), conn_audit, exported_files, step_id=step_id)
+        audit_path = generate_txt_audit_step(run_dir.name, Path("."), conn_audit, exported_files, dag_id=dag_id)
         logger.info(f"✅ Continuous TXT Audit successfully generated at: {audit_path.as_posix()}")
     finally:
         conn_audit.close()
 
-    yaml_path = export_step_audit_yaml(config, run_dir, step_id, exported_files)
+    yaml_path = export_step_audit_yaml(config, run_dir, dag_id, exported_files)
     logger.info(f"✅ Continuous YAML Audit successfully generated at: {yaml_path.as_posix()}")

@@ -1,0 +1,23 @@
+# config/contracts/contract_smooth_isochrones.yaml
+# VERSION ID: 03
+document:
+  title: "GeoParquet Data Contracts - Adaptive Isochrone Hulls"
+  description: "Contrat des enveloppes morphologiques adaptatives (valhalla_smooth_hull) [GLOBAL-ARC-47] [REG-VAL-06]. Étape CPU optionnelle désactivable via Feature Toggle."
+
+contracts:
+  - executor: "exec_smooth_isochrones"
+    contract_id: "valhalla_smooth_hull"
+    theme: "ALL_ACTIVE_THEMES"
+    metadata:
+      target_crs: "EPSG:3812"
+      geometry: "Strict Polygon"
+      note: "Calcul isolé du vernis mathématique H3 (Convex / Concave lissé) via ProcessPoolExecutor [GLOBAL-ARC-48], trié par (origin_h3_cell, costing, contour) [GLOBAL-ARC-50]."
+    columns:
+      - name: "origin_h3_cell"
+        type: "BIGINT"
+      - name: "costing"
+        type: "VARCHAR"
+      - name: "contour"
+        type: "INTEGER"
+      - name: "geom_h3_hull"
+        type: "GEOMETRY('OGC:CRS84')"

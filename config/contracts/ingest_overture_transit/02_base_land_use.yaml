@@ -1,0 +1,35 @@
+# config/contracts/ingest_overture_transit/02_base_land_use.yaml
+# VERSION ID: 02
+contracts:
+  - executor: "exec_ingest_overture_transit"
+    theme: "base"
+    type: "land_use"
+    metadata:
+      target_crs: "OGC:CRS84"
+      geometry: "Native Overture"
+    columns:
+      - name: "id"
+        type: "VARCHAR"
+      - name: "geometry"
+        type: "GEOMETRY('OGC:CRS84')"
+      - name: "theme"
+        type: "VARCHAR"
+      - name: "type"
+        type: "VARCHAR"
+      - name: "version"
+        type: "INTEGER"
+      - name: "misc"
+        type: "STRUCT(name VARCHAR, subtype VARCHAR, class VARCHAR, confidence DOUBLE)"
+    semantic_mapping:
+      root:
+        id: { path: "id", source_type: "VARCHAR" }
+        geometry: { path: "geometry", source_type: "GEOMETRY('OGC:CRS84')" }
+        theme: { path: "'base'", source_type: "CONSTANT" }
+        type: { path: "'land_use'", source_type: "CONSTANT" }
+        version: { path: "version", source_type: "INTEGER" }
+      misc:
+        name: { path: "names.primary", source_type: "STRUCT(\"primary\" VARCHAR, ...)" }
+        subtype: { path: "subtype", source_type: "VARCHAR" }
+        class: { path: "class", source_type: "VARCHAR" }
+        confidence: { path: "sources[1].confidence", source_type: "STRUCT(..., confidence DOUBLE, ...)[]" }
+    filter_in: "misc.subtype"

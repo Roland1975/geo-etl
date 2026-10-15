@@ -1,5 +1,5 @@
 # tools/export_codebase.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import os
 import argparse
@@ -8,13 +8,12 @@ import fnmatch
 from pathlib import Path
 from typing import List
 
-# Strict static exclusion rules
 EXCLUDED_DIRS = {
-    '.git', '__pycache__', '.pytest_cache', '.mypy_cache', '.vscode', '.idea',
-    'env', 'venv', 'ENV', 'venv-geo-etl', 'data', 'tmp', 'fake_run', 'qgis_profile'
+    ".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".vscode", ".idea",
+    "env", "venv", "ENV", "venv-geo-etl", "data", "tmp", "fake_run", "qgis_profile"
 }
-EXCLUDED_EXTS = {'.pyc', '.pyo', '.parquet', '.log'}
-EXCLUDED_FILES = {'code_a_auditer.txt', 'docs_overture.txt'}
+EXCLUDED_EXTS = {".pyc", ".pyo", ".parquet", ".log"}
+EXCLUDED_FILES = {"code_a_auditer.txt", "docs_overture.txt"}
 
 
 def is_dynamically_excluded(filepath: str, excl_patterns: List[str]) -> bool:
@@ -25,11 +24,11 @@ def is_dynamically_excluded(filepath: str, excl_patterns: List[str]) -> bool:
     if not excl_patterns:
         return False
 
-    norm_path = filepath.replace('\\', '/').lstrip('/')
+    norm_path = filepath.replace("\\", "/").lstrip("/")
     filename = Path(norm_path).name
 
     for raw_pat in excl_patterns:
-        pat = raw_pat.strip().replace('\\', '/').strip('/')
+        pat = raw_pat.strip().replace("\\", "/").strip("/")
         if not pat:
             continue
         if norm_path == pat or filename == pat:
@@ -45,34 +44,35 @@ def is_dynamically_excluded(filepath: str, excl_patterns: List[str]) -> bool:
 def get_physical_files(version: str) -> List[str]:
     """
     Walks the physical directory tree without Git dependency.
-    Explicitly scopes 'docs/{version}/' to the target macro-version.
+    Explicitly scopes 'docs/{version}/' to the target macro-version and includes 'docs/guides/'.
     """
     all_files: List[str] = []
 
-    for root, dirs, files in os.walk('.'):
-        rel_root = os.path.relpath(root, '.')
-        if rel_root == '.':
-            rel_root = ''
+    for root, dirs, files in os.walk("."):
+        rel_root = os.path.relpath(root, ".")
+        if rel_root == ".":
+            rel_root = ""
 
-        # Top-Down pruning of excluded directories
         dirs[:] = [d for d in dirs if d not in EXCLUDED_DIRS]
 
-        # Special rule for 'docs/': only keep the requested macro-version
-        if rel_root.startswith('docs'):
+        if rel_root.startswith("docs"):
             parts = rel_root.split(os.sep)
-            if len(parts) >= 2 and parts[1] != version:
+            if len(parts) >= 2 and parts[1] not in (version, "guides"):
                 continue
-            if len(parts) >= 3 and parts[2] not in ['yaml']:
+            if len(parts) >= 3 and parts[1] == version and parts[2] not in ["yaml"]:
                 continue
 
         for file in files:
             if file in EXCLUDED_FILES or any(file.endswith(ext) for ext in EXCLUDED_EXTS):
                 continue
 
-            rel_path = os.path.join(rel_root, file).replace('\\', '/').lstrip('/')
+            rel_path = os.path.join(rel_root, file).replace("\\", "/").lstrip("/")
 
-            if rel_path.startswith(f'docs/{version}/'):
-                if not (rel_path.endswith('.yaml') or rel_path.endswith('prompt_initio.txt')):
+            if rel_path.startswith(f"docs/{version}/"):
+                if not (rel_path.endswith(".yaml") or rel_path.endswith("prompt_initio.txt")):
+                    continue
+            elif rel_path.startswith("docs/guides/"):
+                if not rel_path.endswith(".md"):
                     continue
 
             all_files.append(rel_path)
@@ -94,9 +94,6 @@ def export_codebase(version: str, excl_str: str = "") -> None:
     skipped_count = 0
 
     with open(final_file, "w", encoding="utf-8") as out_f:
-        # ======================================================================
-        # SECTION 1: META-PROMPT (Fundamental laws - Read first by the LLM)
-        # ======================================================================
         out_f.write("================================================================================\n")
         out_f.write("[SECTION 1: META-PROMPT]\n")
         out_f.write("================================================================================\n")
@@ -111,9 +108,6 @@ def export_codebase(version: str, excl_str: str = "") -> None:
             print(warning_msg.strip())
         out_f.write("\n\n")
 
-        # ======================================================================
-        # SECTION 2: PROJECT TREE
-        # ======================================================================
         out_f.write("================================================================================\n")
         out_f.write("[SECTION 2: PROJECT TREE]\n")
         out_f.write("================================================================================\n")
@@ -121,9 +115,6 @@ def export_codebase(version: str, excl_str: str = "") -> None:
             out_f.write(f"{filepath}\n")
         out_f.write("\n\n")
 
-        # ======================================================================
-        # SECTION 3: YAML CONTRACTS (Business specifications)
-        # ======================================================================
         out_f.write("================================================================================\n")
         out_f.write("[SECTION 3: YAML CONTRACTS]\n")
         out_f.write("================================================================================\n")
@@ -145,15 +136,12 @@ def export_codebase(version: str, excl_str: str = "") -> None:
             print(warning_msg.strip())
         out_f.write("\n\n")
 
-        # ======================================================================
-        # SECTION 4: CODEBASE
-        # ======================================================================
         out_f.write("================================================================================\n")
         out_f.write("[SECTION 4: CODEBASE]\n")
         out_f.write("================================================================================\n")
 
         include_pattern = re.compile(
-            r'\.(py|ini|sql|html|sh|yaml|j2)$|^Dockerfile$|^Makefile$|^docker-compose\.yml$|^requirements\.txt$|^README\.md$'
+            r"\.(py|ini|sql|html|sh|yaml|j2|md)$|^Dockerfile$|^Makefile$|^docker-compose\.yml$|^requirements\.txt$|^README\.md$"
         )
 
         for filepath in all_files:
@@ -175,9 +163,6 @@ def export_codebase(version: str, excl_str: str = "") -> None:
                     out_f.write(src_f.read())
         out_f.write("\n\n")
 
-        # ======================================================================
-        # SECTION 5: PROMPT INITIO (Immediate objective - Read last by the LLM)
-        # ======================================================================
         out_f.write("================================================================================\n")
         out_f.write("[SECTION 5: PROMPT INITIO]\n")
         out_f.write("================================================================================\n")
@@ -197,7 +182,7 @@ def export_codebase(version: str, excl_str: str = "") -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Extract GEO ETL codebase physically to a single file without Git.")
-    parser.add_argument("version", type=str, help="Target version (e.g., v0.52)")
+    parser.add_argument("version", type=str, help="Target version (e.g., v1.00)")
     parser.add_argument(
         "--excl",
         type=str,

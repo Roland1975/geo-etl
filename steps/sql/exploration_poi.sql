@@ -1,5 +1,5 @@
--- steps/sql/step99_exploration_poi.sql
--- VERSION ID: 02
+-- steps/sql/exploration_poi.sql
+-- VERSION ID: 03
 SELECT 
     id, 
     misc.category AS primary_category,

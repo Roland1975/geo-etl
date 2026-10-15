@@ -1,5 +1,5 @@
 # steps/utils_semantic_queries.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import re
 import logging
@@ -151,7 +151,7 @@ def get_spatial_and_h3_stats(
     conn: duckdb.DuckDBPyConnection,
     file_path: str,
     root_cols: List[str],
-    step: str,
+    qa_role: str,
     toi_h3_totals: Dict[int, int]
 ) -> Dict[str, Any]:
     stats: Dict[str, Any] = {
@@ -159,7 +159,7 @@ def get_spatial_and_h3_stats(
         "lines": {"length": None, "h3": {}, "unit": "km"},
         "points": {"h3": {}}
     }
-    is_wgs84 = step in ("step_0", "semantic_mapping")
+    is_wgs84 = qa_role == "semantic_mapping"
     try:
         geom_col = "geom_3812" if "geom_3812" in root_cols else "geometry"
         geom_expr = geom_col

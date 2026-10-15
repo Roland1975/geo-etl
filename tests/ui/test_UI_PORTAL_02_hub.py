@@ -1,7 +1,7 @@
 # tests/ui/test_UI_PORTAL_02_hub.py
-# VERSION ID: 14
+# VERSION ID: 15
 
-from core.logic_40_qa_hub import QAHubExtractor
+from core.logic_qa_hub import QAHubExtractor
 from tests.base_test import BaseGeoETLTest
 from tests.utils_mock import QAHubMockFactory
 
@@ -15,7 +15,7 @@ class TestUiPortal02Hub(BaseGeoETLTest):
     def test_UI_PORTAL_02_hub_extraction_bilevel_and_siblings(self) -> None:
         """
         [UI-PORTAL-02], [GLOBAL-ARC-45] & [GLOBAL-ARC-47] Validates that DuckDB extracts and formats
-        the GeoJSON and Semantic Data using the decoupled 25/26/27 contracts and Flat H3 Schema without UNNEST.
+        the GeoJSON and Semantic Data using the decoupled routing contracts and Flat H3 Schema without UNNEST.
         [REG-FLT-SEM-01] & [REG-FLT-DEDUP-01] Validates bi-level hydration (basic_category / category,
         subtype / class) and siblings_ids reconciliation for transit stops and POIs.
         """
@@ -45,14 +45,12 @@ class TestUiPortal02Hub(BaseGeoETLTest):
             "Triple Geometry (Valhalla, Hull, Cells) should have 3 features."
         )
 
-        # Verify Bi-level POI hydration
         assert len(origin_data["pois"]) == 1, "POI Semantic Extraction failed."
         assert origin_data["pois"][0]["name"] == "Test Trattoria", "Flat misc.name parsing of POI failed."
         assert origin_data["pois"][0]["category"] == "restaurant / italian_restaurant", (
             "Bi-level POI category formatting failed."
         )
 
-        # Verify Transit siblings_ids reconciliation
         assert len(origin_data["stops"]) == 1, "Master transit station extraction failed."
         assert origin_data["stops"][0]["name"] == "Churchill"
         assert origin_data["stops"][0]["category"] == "STIB"
@@ -60,13 +58,11 @@ class TestUiPortal02Hub(BaseGeoETLTest):
             "[REG-FLT-DEDUP-01] Transit station failed to reconcile sibling stop_hub_2 into represented_count == 2."
         )
 
-        # Verify Bi-level Building hydration
         assert len(origin_data["buildings"]) == 1, "Building extraction failed."
         assert origin_data["buildings"][0]["category"] == "residential / house", (
             "Bi-level building subtype / class formatting failed."
         )
 
-        # [GLOBAL-ARC-14] Verify graceful degradation when Alias 27 (isochrone_smoothing) is disabled/absent
         smooth_pq = role_dirs["isochrone_smoothing"] / "isochrones_pedestrian_15m_test.parquet"
         if smooth_pq.exists():
             smooth_pq.unlink()
@@ -82,5 +78,5 @@ class TestUiPortal02Hub(BaseGeoETLTest):
         )
         assert "error" not in context_degraded
         assert len(context_degraded["origins"][0]["geojson"]["features"]) == 2, (
-            "[GLOBAL-ARC-14] When Alias 27 is disabled, QA Hub must gracefully degrade to Dual Geometry (Valhalla + Cells)."
+            "[GLOBAL-ARC-14] When smooth_isochrones is disabled, QA Hub must gracefully degrade to Dual Geometry (Valhalla + Cells)."
         )

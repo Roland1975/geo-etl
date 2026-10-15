@@ -1,5 +1,5 @@
 # executors/base_executor.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from pathlib import Path
@@ -19,17 +19,18 @@ class BaseExecutor:
     Centralizes TOI lookup [GLOBAL-ARC-25], upstream file discovery, throttled Parquet export [GLOBAL-ARC-43],
     Zero-Trust validation [GLOBAL-ARC-36], and continuous audits [TOOL-AUDIT-00].
     """
-    def __init__(self, config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dict[str, Path]) -> None:
+    def __init__(self, config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:
         self.config = config
         self.run_dir = run_dir
-        self.alias_name = alias_name
+        self.dag_id = dag_id
+        self.alias_name = dag_id
         self.inputs_dict = inputs_dict
         try:
             self.toi_name = str(self.config["global.toi_name"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
             raise
-        self.out_dir = self.run_dir / self.alias_name
+        self.out_dir = self.run_dir / self.dag_id
         self.out_dir.mkdir(parents=True, exist_ok=True)
 
     def find_upstream_file(self, filename: str) -> Optional[Path]:
@@ -38,14 +39,14 @@ class BaseExecutor:
             if candidate.exists():
                 return candidate
         return None
-    
+
     def get_active_schemas(self) -> List[str]:
         active: List[str] = []
         for s in OVERTURE_SCHEMAS:
-            alias_key = f"{self.alias_name}.{s}"
+            stage_key = f"{self.dag_id}.{s}"
             global_key = f"global.{s}"
-            if alias_key in self.config:
-                if bool(self.config[alias_key]):
+            if stage_key in self.config:
+                if bool(self.config[stage_key]):
                     active.append(s)
             elif global_key in self.config and bool(self.config[global_key]):
                 active.append(s)

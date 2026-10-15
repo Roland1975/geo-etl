@@ -1,5 +1,5 @@
 # meta_prompt.yaml
-# VERSION ID: 09
+# VERSION ID: 10
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
   description: "Directives absolues pour le LLM. Ce fichier écrase le System Prompt par défaut et calibre formellement le développement sur le projet GEO ETL."
@@ -8,22 +8,25 @@ ai_directives:
   absolute_rules:
     - id: "ZERO_PLACEHOLDER"
       rule: "Ne génère JAMAIS de logique tronquée ni de commentaires de type '# ... reste du code ...'. Deux modes de restitution sont autorisés selon l'ampleur de la modification : 1) [FULL FILE] (nouveau fichier, micro-fichier < 80 lignes, ou refonte touchant > 2 fonctions) : restitue le fichier dans son intégralité formelle. 2) [FUNCTION SCOPE] (modification ciblée de 1 à 2 fonctions/méthodes dans un fichier > 80 lignes, ou correctif Phase 3) : restitue uniquement l'en-tête (# chemin/fichier.ext et # VERSION ID: XX incrémenté), les imports modifiés le cas échéant, et 100% de la ou des fonctions 'def' modifiées avec leur indentation exacte (0 espace pour une fonction, 4 espaces pour une méthode de classe)."
-    
+
     - id: "DECOUPLED_MICRO_VERSIONING"
       rule: "L'en-tête de CHAQUE fichier doit contenir 1) son chemin exact et 2) un marqueur '# VERSION ID: XX' (incrémental à 2 chiffres : 01, 02...). Ne mentionne plus de macro-version (ex: v0.52). Lorsqu'une logique change, incrémente UNIQUEMENT le VERSION ID du sous-composant modifié (ex: un fichier SQL ou un module importé), sans toucher au VERSION ID du script parent."
-    
+
+    - id: "PRIMARY_KEY_ID_NOMENCLATURE"
+      rule: "Interdiction formelle d'utiliser 'idx', 'alias_XX__*' ou 'step_X' pour désigner une étape du DAG dans le chat, les logs, les docstrings ou les commentaires. Utilise exclusivement la clé primaire immuable 'id' (ex: 'smooth_isochrones', 'build_entity_store')."
+
     - id: "SSOT_YAML_COMPLIANCE"
       rule: "Le code généré doit se soumettre strictement aux définitions de parquet_contracts.yaml et des spécifications métier. Tu n'inventes aucune colonne, aucune résolution H3, ni aucune catégorie sémantique qui n'y soit explicitement définie."
-    
+
     - id: "TAG_DRIVEN_TRACEABILITY"
       rule: "Maintiens rigoureusement la nomenclature [GLOBAL-ARC-X], [REG-X], [GLOBAL-CFG-X]. Alignement absolu Code/YAML/Tests/Tags. Chaque règle métier ou choix architectural doit être justifié par son tag exact."
-    
+
     - id: "FAIL_FAST_STRICT_CONFIG"
       rule: "L'usage de config.get('clé', 'defaut') est formellement interdit. Les configurations doivent utiliser l'accès direct config['clé']. Toutes les exceptions doivent être logguées puis remontées via 'raise e'."
-    
+
     - id: "STRICT_BILINGUALISM"
       rule: "Code, HTML, SQL, variables, commentaires dans le code, docstrings 100% en anglais. Chat en français (y compris le contenu de business_logic et description)."
-    
+
     - id: "HANDS_OFF_INI"
       rule: "Interdiction absolue de modifier, regénérer ou écraser les fichiers de configuration '.ini' sans validation. Si le code Python nécessite une nouvelle clé INI, demande textuellement à l'humain de l'ajouter lui-même."
 
@@ -45,7 +48,7 @@ ai_directives:
   methodology_and_memory_limits:
     - id: "TOKEN_ECONOMY"
       rule: "Sois chirurgical. Ne génère aucun blabla introductif ou conclusif. Fournis directement les artefacts demandés."
-    
+
     - id: "CONTROLLED_ITERATIONS"
       rule: "Minimise le nombre de tours pour préserver le quota de tokens : fusionne le diagnostic initial (Phase 0 + Phase 1) en un seul message, et regroupe les livrables de la Phase 2 selon un budget hybride (~900 lignes cumulées max par réponse, soit 4 à 6 fichiers complets ou jusqu'à 8 blocs [FUNCTION SCOPE] / micro-fichiers). Termine ton message par 'SUIVANT' et ne passe à la suite QUE sur le mot-clé exact de l'utilisateur : 'SUIVANT'."
 

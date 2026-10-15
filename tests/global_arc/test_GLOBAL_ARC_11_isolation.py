@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_11_isolation.py
-# VERSION ID: 12
+# VERSION ID: 13
 import pytest
 import concurrent.futures
 import pyarrow as pa
@@ -7,30 +7,31 @@ from typing import Any
 from unittest.mock import patch
 
 from core.engine import get_duckdb_connection
-from core.logic_10_build_entity_store import SpatialIndexingProcessor
-from core.logic_15_filter_entity_store import SemanticFilteringProcessor
-from core.logic_25_build_isochrones import ValhallaRoutingProcessor
+from core.logic_build_entity_store import SpatialIndexingProcessor
+from core.logic_filter_entity_store import SemanticFilteringProcessor
+from core.logic_build_isochrones import ValhallaRoutingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import get_mock_config
 from tests.utils_mock import ContractMockBuilder
 
-def worker_step1(config: Any, task_id: str) -> int:
+
+def worker_entity_store(config: Any, task_id: str) -> int:
     conn = get_duckdb_connection(config, f"ctx_1_{task_id}")
     try:
         table = f"in_1_{task_id}"
-        contract_0 = {
-            'id': 'VARCHAR', 'geometry': 'GEOMETRY', 'theme': 'VARCHAR', 'type': 'VARCHAR',
-            'version': 'INTEGER', 'bbox': 'STRUCT(xmin DOUBLE, ymin DOUBLE, xmax DOUBLE, ymax DOUBLE)',
-            'update_time': 'VARCHAR', 'misc': 'STRUCT'
+        contract_ingest = {
+            "id": "VARCHAR", "geometry": "GEOMETRY", "theme": "VARCHAR", "type": "VARCHAR",
+            "version": "INTEGER", "bbox": "STRUCT(xmin DOUBLE, ymin DOUBLE, xmax DOUBLE, ymax DOUBLE)",
+            "update_time": "VARCHAR", "misc": "STRUCT"
         }
         rows = [{
-            "id": "'id1'", 
-            "geometry": "ST_GeomFromText('POLYGON((4.3 50.8, 4.3 50.801, 4.301 50.801, 4.301 50.8, 4.3 50.8))')", 
-            "theme": "'t'", "type": "'t'", 
+            "id": "'id1'",
+            "geometry": "ST_GeomFromText('POLYGON((4.3 50.8, 4.3 50.801, 4.301 50.801, 4.301 50.8, 4.3 50.8))')",
+            "theme": "'t'", "type": "'t'",
             "bbox": "{'xmin': 4.3, 'ymin': 50.8, 'xmax': 4.31, 'ymax': 50.81}"
         }]
-        ContractMockBuilder.create_table(conn, table, contract_0, rows)
-        
+        ContractMockBuilder.create_table(conn, table, contract_ingest, rows)
+
         proc = SpatialIndexingProcessor(conn, [4.3, 50.8, 4.31, 50.81], [10], 5.0)
         proc.process_feature(table, f"out_1_{task_id}", "t", "t")
         res = conn.execute(f"SELECT COUNT(*) FROM out_1_{task_id}").fetchone()
@@ -38,19 +39,20 @@ def worker_step1(config: Any, task_id: str) -> int:
     finally:
         conn.close()
 
-def worker_step2(config: Any, task_id: str) -> int:
+
+def worker_filter_entity_store(config: Any, task_id: str) -> int:
     conn = get_duckdb_connection(config, f"ctx_2_{task_id}")
     try:
         table = f"in_2_{task_id}"
         contract = ParquetContractValidator.get_master_schema_contract([10], include_siblings=False)
         rows = [{
-            "id": "'id1'", 
-            "geometry": "ST_GeomFromText('POLYGON((649000 665000, 649000 665010, 649010 665010, 649010 665000, 649000 665000))')", 
-            "theme": "'t'", "type": "'t'", 
+            "id": "'id1'",
+            "geometry": "ST_GeomFromText('POLYGON((649000 665000, 649000 665010, 649010 665010, 649010 665000, 649000 665000))')",
+            "theme": "'t'", "type": "'t'",
             "misc": "{'class': 'test', 'confidence': 0.9}"
         }]
         ContractMockBuilder.create_table(conn, table, contract, rows)
-        
+
         proc = SemanticFilteringProcessor(conn)
         proc.process_feature(table, f"out_2_{task_id}", "t", "t", ["test"], 0.8)
         res = conn.execute(f"SELECT COUNT(*) FROM out_2_{task_id}").fetchone()
@@ -58,11 +60,12 @@ def worker_step2(config: Any, task_id: str) -> int:
     finally:
         conn.close()
 
-def worker_step4(config: Any, task_id: str) -> int:
+
+def worker_build_isochrones(config: Any, task_id: str) -> int:
     conn = get_duckdb_connection(config, f"ctx_4_{task_id}")
     try:
         table = f"mock_origins_isolation_{task_id}"
-        contract = ParquetContractValidator._get_contract("exec_22_build_isochrone_origins")
+        contract = ParquetContractValidator._get_contract("exec_build_isochrone_origins")
         rows = [{
             "origin_h3_cell": "613046197090779135::BIGINT",
             "origin_anchor_h3_cell": "613046197090779135::BIGINT",
@@ -77,10 +80,12 @@ def worker_step4(config: Any, task_id: str) -> int:
     finally:
         conn.close()
 
-PROCESSOR_WORKERS = [worker_step1, worker_step2, worker_step4]
+
+PROCESSOR_WORKERS = [worker_entity_store, worker_filter_entity_store, worker_build_isochrones]
+
 
 @pytest.mark.parametrize("worker_func", PROCESSOR_WORKERS)
-@patch('core.logic_25_build_isochrones.build_valhalla_isochrone_udf')
+@patch("core.logic_build_isochrones.build_valhalla_isochrone_udf")
 def test_GLOBAL_ARC_11_multithread_isolation(mock_build_udf: Any, worker_func: Any) -> None:
     """
     [GLOBAL-ARC-11] Multithread Isolation.
@@ -93,12 +98,12 @@ def test_GLOBAL_ARC_11_multithread_isolation(mock_build_udf: Any, worker_func: A
         poly = shapely.geometry.Polygon([(4.34, 50.8), (4.35, 50.8), (4.35, 50.81), (4.34, 50.81), (4.34, 50.8)])
         wkb_bytes = shapely.wkb.dumps(poly)
         return pa.array([wkb_bytes] * len(lons), type=pa.binary())
-        
+
     mock_build_udf.return_value = dummy_wkb_udf
-    
+
     config = get_mock_config()
     tasks = ["a", "b", "c"]
-    
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
         futures = [executor.submit(worker_func, config, t) for t in tasks]
         for future in concurrent.futures.as_completed(futures):

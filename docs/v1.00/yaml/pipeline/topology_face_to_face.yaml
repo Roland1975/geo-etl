@@ -1,0 +1,49 @@
+# docs/v1.00/yaml/pipeline/topology_face_to_face.yaml
+# VERSION ID: 10
+document:
+  title: "GEO ETL Pipeline - Topology Face to Face"
+  description: "Topological Face-to-Face Extraction (Street-to-Building) vectorisée PyArrow exploitant directement h3_res9 (macro_h3) sur les bâtiments et le pré-filtrage BBOX cartésien sous architecture DAG [REG-H3-RES-01] [GLOBAL-ARC-20] [GLOBAL-ARC-37] [GLOBAL-ARC-43] [GLOBAL-ARC-49] [REG-GEO-02] [REG-GEO-04]."
+
+steps:
+  - id: "topology_face_to_face"
+    title: "Topology Face to Face: Street-to-Building Ray-Casting"
+    qa_role: "topology"
+    ini_keys:
+      - key: "topology_face_to_face.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape."
+      - key: "topology_face_to_face.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Déclaration de la dépendance amont (ex: ['filter_entity_store'])."
+      - key: "topology_face_to_face.road_parameters"
+        tag: "[GLOBAL-CFG-1]"
+        description: "Dictionnaire des paramètres de vagues concentriques dynamiques par classe routière."
+    data_flow:
+      read: "transportation_segment and buildings_building GeoParquets resolved dynamically via the DAG inputs_dict."
+      write: "face_to_face_rays_toi.parquet (Table A) and face_to_face_store_toi.parquet (Table B) in data/runs/ISO_XXXXXX/topology_face_to_face/."
+    tasks:
+      - id: "1"
+        name: "Vectorized Ray-Casting Buffer Generation (Table A) [GLOBAL-ARC-20] [GLOBAL-ARC-37] [GLOBAL-ARC-49]"
+        details:
+          - "Materialize eligible road segments once in memory (tmp_roads_base) to avoid repeated Parquet scans across concentric waves."
+          - "Generate flat-endcap buffers from Lambert 2008 geometries iteratively based on dynamic road_parameters."
+          - "Extract boundaries, segmentize by step parameter, and dump vertices using vectorized PyArrow UDFs (ST_Segmentize_UDF, ST_DumpPoints_UDF)."
+          - "Project ray points to OGC:CRS84 in a single CTE pass and index to H3 Resolution 14 via vectorized h3_latlng_to_cell_udf while enforcing explicit GEOMETRY('EPSG:3812') casting [GLOBAL-ARC-37]."
+      - id: "2"
+        name: "Direct H3 Res 9 Macro EQUI-JOIN, Cartesian BBOX Pre-Filter & 1-N Occlusion Resolution (Table B) [REG-H3-RES-01] [REG-GEO-02] [REG-GEO-04]"
+        details:
+          - "Directly unnest pre-computed building h3_res9 (h3_res{active_res}) cells (densified in build_entity_store [REG-GEO-04]) as macro_h3 without invoking h3_to_parent_udf on buildings, and project ray_h3_res14 to parent Resolution 9."
+          - "Filter candidate pairs using fast scalar Cartesian bounding box coordinates (rx BETWEEN xmin AND xmax AND ry BETWEEN ymin AND ymax) before invoking GEOS ST_Contains."
+          - "Apply Window Function MIN(pass_level) OVER(...) for Early Stopping and per-segment occlusion rejection [REG-GEO-02]."
+      - id: "3"
+        name: "Throttled Export & Data Contract Validation [GLOBAL-ARC-36] [GLOBAL-ARC-43]"
+        details:
+          - "Export Table A and Table B with strict ROW_GROUP_SIZE throttling [GLOBAL-ARC-43] and validate against SSOT schemas [GLOBAL-ARC-36]."
+          - "Enforce the 1-N struct generation for facing_segments to guarantee Corner Building support."
+    business_logic: >
+      L'étape `topology_face_to_face` associe chaque bâtiment à ses segments routiers adjacents ("en face de") via un mécanisme de Ray-Casting par vagues concentriques paramétrables [REG-GEO-02].
+      Dans la Table A, les segments routiers sont matérialisés une seule fois en mémoire, densifiés via les UDFs PyArrow vectorisées (`type='arrow'`) [GLOBAL-ARC-20] [GLOBAL-ARC-49],
+      puis reprojetés en une passe unique (`WITH projected_rays`) avant leur indexation en H3 Résolution 14 (`ray_h3_res14`) avec préservation stricte du CRS `::GEOMETRY('EPSG:3812')` [GLOBAL-ARC-37].
+      Dans la Table B, grâce à l'indexation multi-résolutions `[8, 9, 10]` dès `build_entity_store` [REG-H3-RES-01] [REG-GEO-04], les bâtiments exploitent directement `unnest(h3_res9) AS macro_h3` sans aucun recalcul `h3_to_parent_udf`,
+      et sont joints aux rayons projetés en Résolution 9 avec pré-filtrage scalaire sur la boîte englobante cartésienne (`xmin/xmax/ymin/ymax`) avant `ST_Contains` [GLOBAL-ARC-23].
+      Le masquage (Occlusion) entre bâtiments est résolu en SQL par une Window Function `MIN(pass_level)`, supportant nativement les bâtiments d'angle (Corner Buildings) en 1-N.

@@ -1,5 +1,5 @@
 # tests/ui/test_UI_PORTAL_01_geojson.py
-# VERSION ID: 17
+# VERSION ID: 18
 import duckdb
 import pytest
 import json
@@ -13,22 +13,23 @@ def test_UI_PORTAL_01_geojson_extraction_parity(memory_db: duckdb.DuckDBPyConnec
     """
     [UI-PORTAL-01] Dynamic GeoJSON Extraction for Web-Mapping Laboratory.
     [GLOBAL-ARC-34] Strict Parity: Validates that laboratory variants are computed
-    exactly over the same physical H3 cell geometries across the decoupled 25/26/27 aliases.
+    exactly over the same physical H3 cell geometries across build_isochrones,
+    polyfill_isochrones, and smooth_isochrones.
     """
     run_dir = tmp_path / "data" / "runs" / "test_run"
-    step_dirs = QAHubMockFactory.build_qa_hub_environment(memory_db, run_dir, toi_name="uccle")
-    matrix_dir = step_dirs["alias_26__polyfill_isochrones"]
+    stage_dirs = QAHubMockFactory.build_qa_hub_environment(memory_db, run_dir, toi_name="uccle")
+    matrix_dir = stage_dirs["polyfill_isochrones"]
 
     mock_config = get_mock_config()
-    mock_config["alias_27__smooth_isochrones.isochrone_hull_profiles"] = {
+    mock_config["smooth_isochrones.isochrone_hull_profiles"] = {
         "auto": {5: {"method": "concave", "ratio": 0.15, "tolerance": 25.0}},
         "pedestrian": {15: {"method": "convex"}}
     }
 
     role_dirs = {
-        "isochrone_raw": step_dirs["alias_25__build_isochrones"],
-        "coverage_matrix": step_dirs["alias_26__polyfill_isochrones"],
-        "isochrone_smoothing": step_dirs["alias_27__smooth_isochrones"]
+        "isochrone_raw": stage_dirs["build_isochrones"],
+        "coverage_matrix": stage_dirs["polyfill_isochrones"],
+        "isochrone_smoothing": stage_dirs["smooth_isochrones"]
     }
 
     geojson_str = _extract_sample_geojson(
@@ -62,23 +63,24 @@ def test_UI_PORTAL_01_geojson_extraction_parity(memory_db: duckdb.DuckDBPyConnec
         assert props["ini_hull_desc"] == "Concave Équilibré (0.15)"
         assert props["ini_matched_variant"] == "concave_balanced"
 
+
 def test_UI_PORTAL_01_empty_state_and_errors(tmp_path: Path) -> None:
     """
     [GLOBAL-ARC-27] Strict Exception Bubbling.
     Ensures that empty states return 'null' safely, but actual configuration errors bubble up violently.
     """
-    step4_dir = tmp_path / "step_4_empty"
-    step4_dir.mkdir()
+    iso_dir_empty = tmp_path / "isochrones_empty"
+    iso_dir_empty.mkdir()
 
-    geojson_str = _extract_sample_geojson(step4_dir, sample_size_per_mode=50)
+    geojson_str = _extract_sample_geojson(iso_dir_empty, sample_size_per_mode=50)
     assert geojson_str == "null", "[GLOBAL-ARC-14] Empty state should return literal 'null' string for JS evaluation."
 
-    step4_dir_bad = tmp_path / "step_4_bad"
-    step4_dir_bad.mkdir()
+    iso_dir_bad = tmp_path / "isochrones_bad"
+    iso_dir_bad.mkdir()
 
-    (step4_dir_bad / "isochrones_auto_5m_bad.parquet").touch()
+    (iso_dir_bad / "isochrones_auto_5m_bad.parquet").touch()
 
     bad_config = get_mock_config()
 
     with pytest.raises(Exception):
-        _extract_sample_geojson(step4_dir_bad, 50, config=bad_config)
+        _extract_sample_geojson(iso_dir_bad, 50, config=bad_config)

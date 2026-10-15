@@ -1,10 +1,10 @@
 # tests/reg/test_REG_VAL_05_parametric.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 from unittest.mock import patch, MagicMock
 import h3
 
-from core.logic_25_build_isochrones import ValhallaRoutingProcessor
+from core.logic_build_isochrones import ValhallaRoutingProcessor
 from tests.base_test import BaseValhallaTest
 
 

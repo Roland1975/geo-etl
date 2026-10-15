@@ -1,0 +1,152 @@
+# docs/v1.00/yaml/specs/03_global_arc_scale_up.yaml
+# VERSION ID: 05
+document:
+  title: "Architectural Constraints - Scale-Up, Multi-Processing & Config (GLOBAL-ARC 40-50 / CFG)"
+  description: "Règles de montée en charge industrielle : isolation lexicale, Map-Reduce asymétrique, schéma relationnel plat, télémétrie Docker Cgroups, ProcessPoolExecutor spawn et Z-Ordering sur origin_h3_cell."
+
+specifications:
+  - id: "GLOBAL-ARC-40"
+    perimeters:
+      - "GLOBAL"
+    title: "Lexical Scoping & Native Garbage Collection"
+    description: "L'utilisation de gc.collect() est formellement proscrite. La libération de la RAM s'appuie sur le cycle de vie natif de CPython en isolant les requêtes lourdes (UDF C++) dans des méthodes encapsulées (_process_chunk)."
+    implementation: "Encapsulation via _process_chunk()"
+    test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
+
+  - id: "GLOBAL-ARC-41"
+    perimeters:
+      - "build_entity_store"
+      - "build_isochrones"
+      - "polyfill_isochrones"
+      - "smooth_isochrones"
+      - "compute_metrics"
+    title: "Disjoint Spatial & Z-Order Range Work Unit Isolation"
+    description: "L'espace est découpé en lots strictement disjoints via BaseMapReduceProcessor.compute_batches() : par batch_id équilibrés pour l'indexation de l'Entity Store (build_entity_store), par macro-cellules pré-calculées (macro_cell_res8) pour l'extraction WKB (build_isochrones) et le Polyfill (polyfill_isochrones), et par plages contiguës Z-Order d'origin_h3_cell (min_orig <= origin_h3_cell <= max_orig) pour le Lissage (smooth_isochrones) et les Métriques Map (compute_metrics), éradiquant toute duplication inter-workers."
+    implementation: "BaseMapReduceProcessor.compute_batches()"
+    test_binding: "test_GLOBAL_ARC_45_50_flat_telemetry.py"
+
+  - id: "GLOBAL-ARC-42"
+    perimeters:
+      - "GLOBAL"
+      - "build_entity_store"
+      - "filter_entity_store"
+      - "build_feature_store"
+      - "build_isochrone_origins"
+      - "build_isochrones"
+      - "polyfill_isochrones"
+      - "smooth_isochrones"
+      - "compute_metrics"
+      - "assemble_metrics"
+    title: "Anti-MVCC Map-Reduce & Asymmetric RAM/Thread Confinement"
+    description: "Allocation asymétrique dans get_duckdb_connection() et BaseMapReduceProcessor.init_worker_connection() : chaque worker isolé ('worker' in context_id) est bridé à PRAGMA threads=1 et reçoit un plafond RAM calculé par min(max_memory_per_thread, floor(max_memory_global / cpu_max_workers)) avec Spill-to-Disk dédié purgé dès close(). Les connexions maîtresses reçoivent max_memory_global et PRAGMA threads=cpu_max_workers pour accélérer les agrégations amont et les tris Z-Order finaux."
+    implementation: "core.engine.get_duckdb_connection(), BaseMapReduceProcessor.init_worker_connection() & TrackedDuckDBConnection.close()"
+    test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
+
+  - id: "GLOBAL-ARC-43"
+    perimeters:
+      - "GLOBAL"
+    title: "Parquet Writer Throttling (Anti-Spike)"
+    description: "Tout export COPY massif doit imposer un ROW_GROUP_SIZE strict via le profil matériel actif pour empêcher DuckDB d'allouer des buffers de compression immenses en RAM."
+    implementation: "COPY ... (FORMAT PARQUET, ROW_GROUP_SIZE X)"
+    test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
+
+  - id: "GLOBAL-ARC-44"
+    perimeters:
+      - "build_entity_store"
+      - "build_isochrones"
+      - "polyfill_isochrones"
+      - "smooth_isochrones"
+      - "assemble_metrics"
+    title: "Zero-RAM Reduce via Virtual VIEW"
+    description: "L'assemblage final des chunks Map-Reduce ne doit jamais matérialiser une table intermédiaire à partir de read_parquet. Il doit instancier une CREATE VIEW virtuelle via BaseProcessor.create_chunks_view() afin que l'export final s'effectue en streaming pur (disque-à-disque)."
+    implementation: "BaseProcessor.create_chunks_view()"
+    test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
+
+  - id: "GLOBAL-ARC-45"
+    perimeters:
+      - "GLOBAL"
+      - "build_feature_store"
+      - "polyfill_isochrones"
+      - "compute_metrics"
+      - "assemble_metrics"
+    title: "Strict Flat Relational Schema (Anti-Vector Capacity Skew & Zero UNNEST)"
+    description: "L'usage de tableaux (LIST/ARRAY) et d'UNNEST post-UDF est formellement proscrit pour toute relation 1-N à forte cardinalité (Feature Store et Matrice de Couverture H3). Ces relations sont modélisées via des tables verticales 100% scalaires (valhalla_flat_h3) générées directement en vecteurs PyArrow 1D."
+    implementation: "polyfill_wkb_to_flat_arrow_table(), ParquetContractValidator.validate_file()"
+    test_binding: "test_REG_H3_SCH_02_03_contracts.py, test_GLOBAL_ARC_45_50_flat_telemetry.py"
+
+  - id: "GLOBAL-ARC-46"
+    perimeters:
+      - "GLOBAL"
+    title: "Real-Time Docker Cgroups Telemetry & MainProcess Daemon"
+    description: "Abandon complet de psutil. Un thread démon unique restreint à MainProcess interroge /var/run/docker.sock en mode non-bloquant (stream=false&one-shot=true, ~2ms) et publie atomiquement (os.replace) la télémétrie CPU/RAM de geo-etl et valhalla dans /dev/shm/geo_etl_docker_stats.json."
+    implementation: "steps.utils_execution._ensure_telemetry_daemon() & get_docker_stats()"
+    test_binding: "test_GLOBAL_ARC_45_50_flat_telemetry.py"
+
+  - id: "GLOBAL-ARC-47"
+    perimeters:
+      - "build_isochrones"
+      - "polyfill_isochrones"
+      - "smooth_isochrones"
+    title: "Asymmetric Micro-Batching Scission (I/O vs CPU)"
+    description: "Séparation stricte du routage en 3 étapes spécialisées : build_isochrones (Extraction HTTP WKB I/O-bound à 128 threads), polyfill_isochrones (Polyfill H3 CPU-bound en ProcessPoolExecutor spawn), et smooth_isochrones (Lissage morphologique CPU-bound optionnel piloté par Feature Toggle)."
+    implementation: "exec_build_isochrones, exec_polyfill_isochrones, exec_smooth_isochrones"
+    test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
+
+  - id: "GLOBAL-ARC-48"
+    perimeters:
+      - "build_entity_store"
+      - "polyfill_isochrones"
+      - "smooth_isochrones"
+    title: "GIL Destruction via Spawn Multi-Processing & Anti-Oversubscription"
+    description: "Utilisation de ProcessPoolExecutor avec contexte explicite multiprocessing.get_context('spawn') via BaseMapReduceProcessor.run_spawn_process_pool() sur les étapes géométriques et d'indexation H3 CPU-bound (build_entity_store, polyfill_isochrones et smooth_isochrones) pour éliminer le GIL Python et les deadlocks POSIX fork(). Chaque processus enfant bride PyArrow (pa.set_cpu_count(1), pa.set_io_thread_count(1)) et DuckDB (PRAGMA threads=1) via init_worker_connection() pour interdire la sur-allocation de threads C++."
+    implementation: "BaseMapReduceProcessor.run_spawn_process_pool() & init_worker_connection()"
+    test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
+
+  - id: "GLOBAL-ARC-49"
+    perimeters:
+      - "build_entity_store"
+      - "filter_entity_store"
+      - "build_isochrone_origins"
+      - "build_isochrones"
+      - "polyfill_isochrones"
+      - "smooth_isochrones"
+      - "topology_face_to_face"
+    title: "Zero-Copy PyArrow IPC & Vectorized UDFs"
+    description: "Les échanges entre DuckDB et Python utilisent des tables PyArrow (fetch_arrow_table(), conn.register()) et des UDFs vectorisées (type='arrow') tant en amont (build_entity_store, filter_entity_store, build_isochrone_origins, topology_face_to_face) qu'en aval (build_isochrones, polyfill_isochrones, smooth_isochrones), garantissant un transfert mémoire sans sérialisation ligne-par-ligne."
+    implementation: "register_core_spatial_udfs(), polyfill_wkb_to_flat_arrow_table(), build_adaptive_hull_arrow_udf(), build_valhalla_isochrone_udf()"
+    test_binding: "test_GLOBAL_ARC_45_50_flat_telemetry.py, test_REG_FLT_SEM_01_semantic.py"
+
+  - id: "GLOBAL-ARC-50"
+    perimeters:
+      - "build_isochrones"
+      - "polyfill_isochrones"
+      - "smooth_isochrones"
+      - "compute_metrics"
+    title: "Parquet Spatial Z-Ordering & Contiguous Range Skipping"
+    description: "Impose un tri physique strict avant l'écriture Parquet (ORDER BY origin_h3_cell, costing, contour sur build_isochrones et smooth_isochrones, et ORDER BY origin_h3_cell, isochrone_h3_cell sur polyfill_isochrones) et un filtrage aval par plages contiguës (WHERE origin_h3_cell >= min_orig AND origin_h3_cell <= max_orig) sur smooth_isochrones et compute_metrics pour maximiser le saut de blocs via les Zone Maps Parquet."
+    implementation: "ORDER BY origin_h3_cell, isochrone_h3_cell / WHERE origin_h3_cell >= min_orig"
+    test_binding: "test_REG_H3_SCH_02_03_contracts.py, test_GLOBAL_ARC_45_50_flat_telemetry.py"
+
+  - id: "GLOBAL-CFG-1"
+    perimeters:
+      - "CONFIG"
+    title: "Dynamic Configuration Mapping"
+    description: "Charge dynamiquement les fragments de fichiers INI, évalue les profils matériels (CPU, I/O, parquet_row_group_size, max_memory_per_thread, max_memory_global) et les fusionne dans un dictionnaire Python StrictConfig plat."
+    implementation: "load_config()"
+    test_binding: "test_GLOBAL_ARC_25_config.py"
+
+  - id: "GLOBAL-CFG-2"
+    perimeters:
+      - "GLOBAL"
+    title: "Granular Stage Activation"
+    description: "Contrôle le déroulement global de l'architecture DAG étape par étape via la clé primaire id, en lisant des interrupteurs booléens explicites dans la configuration INI."
+    implementation: "settings.ini"
+    test_binding: "test_DEVEX_01_cli.py"
+
+  - id: "GLOBAL-DEF-TOI"
+    perimeters:
+      - "GLOBAL"
+    title: "Dynamic Bounding Box"
+    description: "Définit l'empreinte géographique globale (en WGS84 EPSG:4326) agissant comme contrainte absolue pour le téléchargement brut et le découpage spatial initial."
+    implementation: "global.toi"
+    test_binding: "N/A"

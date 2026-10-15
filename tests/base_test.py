@@ -1,5 +1,5 @@
 # tests/base_test.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Dict, Any, List, Optional
@@ -123,7 +123,7 @@ class BaseValhallaTest(BaseGeoETLTest):
 
     @pytest.fixture(autouse=True)
     def _inject_valhalla_config(self, _inject_base_fixtures: None) -> None:
-        self.config["alias_25__build_isochrones.valhalla_api_url"] = "http://mock"
+        self.config["build_isochrones.valhalla_api_url"] = "http://mock"
 
     def given_origins_and_mock_api(
         self,

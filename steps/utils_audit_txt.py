@@ -1,5 +1,5 @@
 # steps/utils_audit_txt.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import duckdb
 import logging
@@ -53,27 +53,26 @@ def generate_txt_audit_step(
     base_dir: Path,
     conn: duckdb.DuckDBPyConnection,
     parquet_files: List[Path],
-    step_id: str,
+    dag_id: str,
     config: Optional[Dict[str, Any]] = None
 ) -> Path:
     """
-    [TOOL-AUDIT-00] Generates an ultra-light TXT representation of the Semantic Audit for a specific executor.
+    [TOOL-AUDIT-00] Generates an ultra-light TXT representation of the Semantic Audit for a specific DAG stage.
     [REG-GEN-SRC-01] Includes explicit Upstream DAG & Fallback routing representation.
     [GLOBAL-ARC-25] Uses strict dictionary membership checks (Zero permissive .get()).
     Dynamically excludes GEOMETRY and BLOB columns to prevent terminal I/O saturation.
     """
-    alias_name = step_id
     run_dir = base_dir / "data" / "runs" / run_name
-    step_dir = run_dir / alias_name
-    step_dir.mkdir(parents=True, exist_ok=True)
+    stage_dir = run_dir / dag_id
+    stage_dir.mkdir(parents=True, exist_ok=True)
 
-    output_file = step_dir / f"audit_{alias_name}.txt"
+    output_file = stage_dir / f"audit_{dag_id}.txt"
 
     if not parquet_files:
-        logger.warning(f"No .parquet files found for alias {alias_name} TXT audit.")
+        logger.warning(f"No .parquet files found for stage {dag_id} TXT audit.")
         return output_file
 
-    logger.info(f"📄 Starting Ultra-Light TXT Audit ({len(parquet_files)} files) for alias '{alias_name}'...")
+    logger.info(f"📄 Starting Ultra-Light TXT Audit ({len(parquet_files)} files) for stage '{dag_id}'...")
 
     active_cfg = config
     if active_cfg is None:
@@ -84,20 +83,20 @@ def generate_txt_audit_step(
             active_cfg = None
 
     with open(output_file, "w", encoding="utf-8") as f:
-        f.write(f"=== GEO ETL AUDIT REPORT ({alias_name}) ===\nRUN: {run_name}\nFILES: {len(parquet_files)}\n\n")
+        f.write(f"=== GEO ETL AUDIT REPORT ({dag_id}) ===\nRUN: {run_name}\nFILES: {len(parquet_files)}\n\n")
 
         if active_cfg is not None:
-            depends_key = f"{alias_name}.depends_on"
+            depends_key = f"{dag_id}.depends_on"
             depends_on = active_cfg[depends_key] if depends_key in active_cfg else []
             if isinstance(depends_on, list) and depends_on:
                 f.write("--- 🔗 UPSTREAM DAG ROUTING ---\n")
                 for dep in depends_on:
-                    load_key = f"{alias_name}.load_{dep}_current_run"
+                    load_key = f"{dag_id}.load_{dep}_current_run"
                     use_curr = bool(active_cfg[load_key]) if load_key in active_cfg else True
                     if use_curr:
                         f.write(f"   -> {dep}: CURRENT RUN (data/runs/{run_name}/{dep})\n")
                     else:
-                        local_fb_key = f"{alias_name}.fallback_{dep}_dir"
+                        local_fb_key = f"{dag_id}.fallback_{dep}_dir"
                         upstream_fb_key = f"{dep}.fallback_dir"
                         if local_fb_key in active_cfg:
                             fb_dir = str(active_cfg[local_fb_key])

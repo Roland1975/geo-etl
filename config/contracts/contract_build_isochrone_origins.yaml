@@ -1,0 +1,21 @@
+# config/contracts/contract_build_isochrone_origins.yaml
+# VERSION ID: 03
+document:
+  title: "GeoParquet Data Contracts - Routing Origins"
+  description: "Contrat agnostique à la résolution figeant les origines de routage ancrées sur le réseau réel (Ring Search H3 Res 12) [REG-VAL-04] [REG-VAL-08]."
+
+contracts:
+  - executor: "exec_build_isochrone_origins"
+    theme: "routing"
+    type: "origins"
+    metadata:
+      target_crs: "None"
+      geometry: "None (Tabular)"
+      note: "Origines métier H3 multi-résolutions [8, 9, 10] ancrées par recherche en anneaux concentriques sur le réseau éligible à Résolution 12."
+    columns:
+      - name: "origin_h3_cell"
+        type: "BIGINT"
+      - name: "origin_anchor_h3_cell"
+        type: "BIGINT"
+      - name: "infra_types"
+        type: "VARCHAR[]"

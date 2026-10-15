@@ -1,7 +1,7 @@
 # tests/reg/test_REG_H3_SCH_01_parquet_contracts.py
-# VERSION ID: 09
+# VERSION ID: 10
 
-from core.logic_10_build_entity_store import SpatialIndexingProcessor
+from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest
 
@@ -15,7 +15,7 @@ class TestRegH3Sch01ParquetContracts(BaseGeoETLTest):
     def test_REG_H3_SCH_01_master_schema_compliance(self) -> None:
         """
         [REG-H3-SCH-01] Validates that the GeoParquet output strictly adheres
-        to the SSOT Step 10 contract (confidence encapsulated in misc, exact EPSG:3812 CRS).
+        to the SSOT build_entity_store contract (confidence encapsulated in misc, exact EPSG:3812 CRS).
         """
         contract = ParquetContractValidator.get_master_schema_contract([10], include_siblings=False)
         rows = [{
@@ -58,7 +58,7 @@ class TestRegH3Sch01ParquetContracts(BaseGeoETLTest):
         """
         [REG-H3-SCH-01] End-to-end Master Schema Enforcement through SpatialIndexingProcessor.
         """
-        contract_05 = ParquetContractValidator._get_contract("exec_05_ingest_overture_transit")
+        contract_ingest = ParquetContractValidator._get_contract("exec_ingest_overture_transit")
         rows = [{
             "id": "'uuid-1'",
             "geometry": "ST_GeomFromText('POINT(4.35 50.81)')",
@@ -67,7 +67,7 @@ class TestRegH3Sch01ParquetContracts(BaseGeoETLTest):
             "version": "1",
             "misc": "{'category': 'cafe', 'confidence': 0.95}"
         }]
-        self.given_table("mock_places", contract_05, rows)
+        self.given_table("mock_places", contract_ingest, rows)
 
         processor = SpatialIndexingProcessor(self.db, [4.34, 50.80, 4.37, 50.82], [8, 9])
         processor.process_feature("mock_places", "out_master", "places", "place")

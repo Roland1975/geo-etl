@@ -1,5 +1,5 @@
 # steps/utils_audit_spatial.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import duckdb
 import logging
@@ -9,9 +9,9 @@ from typing import Dict, Any, List
 logger = logging.getLogger(__name__)
 
 
-def generate_spatial_audit_s3(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
+def generate_spatial_audit_feature_store(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
     """
-    [TOOL-AUDIT-05] & [GLOBAL-ARC-45] Generates the spatial metrics for the Node Schema (Feature Store).
+    [TOOL-AUDIT-05] & [GLOBAL-ARC-45] Generates the spatial metrics for the Node Schema (build_feature_store).
     """
     results: Dict[str, Any] = {}
     metrics_sql_tpl = Path("steps/sql/audit_fs_metrics.sql").read_text(encoding="utf-8")
@@ -76,10 +76,10 @@ def generate_spatial_audit_s3(conn: duckdb.DuckDBPyConnection, parquet_files: Li
     return results
 
 
-def generate_spatial_audit_s4(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
+def generate_spatial_audit_isochrones(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
     """
-    [TOOL-AUDIT-05] & [GLOBAL-ARC-47] Generates the spatial metrics for Isochrone Raw WKB (Alias 25),
-    Flat H3 Coverage Matrix (Alias 26), or Smooth Hulls (Alias 27).
+    [TOOL-AUDIT-05] & [GLOBAL-ARC-47] Generates the spatial metrics for Isochrone Raw WKB (build_isochrones),
+    Flat H3 Coverage Matrix (polyfill_isochrones), or Smooth Hulls (smooth_isochrones).
     [REG-H3-RES-01] Dynamically resolves the H3 cell area factor from the binary H3 index resolution
     and forces IEEE-754 DOUBLE casting to prevent DECIMAL quantile rounding in DuckDB.
     """
@@ -159,9 +159,9 @@ def generate_spatial_audit_s4(conn: duckdb.DuckDBPyConnection, parquet_files: Li
     return results
 
 
-def generate_spatial_audit_s5(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
+def generate_spatial_audit_metrics(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
     """
-    [TOOL-AUDIT-05] Generates the metrics for Accessibility Consolidation (Stops & Routes separated).
+    [TOOL-AUDIT-05] Generates the metrics for Accessibility Consolidation (assemble_metrics).
     """
     results: Dict[str, Any] = {"metrics": []}
     metrics_sql_tpl = Path("steps/sql/audit_metrics.sql").read_text(encoding="utf-8")
@@ -194,9 +194,9 @@ def generate_spatial_audit_s5(conn: duckdb.DuckDBPyConnection, parquet_files: Li
     return results
 
 
-def generate_spatial_audit_s6(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
+def generate_spatial_audit_topology(conn: duckdb.DuckDBPyConnection, parquet_files: List[Path]) -> Dict[str, Any]:
     """
-    [TOOL-AUDIT-05] Generates the spatial metrics for Face-to-Face Topology.
+    [TOOL-AUDIT-05] Generates the spatial metrics for Face-to-Face Topology (topology_face_to_face).
     """
     results: Dict[str, Any] = {"rays_table": {}, "store_table": {}}
     for filepath in parquet_files:

@@ -1,6 +1,7 @@
 # core/parquet_contracts.py
-# VERSION ID: 20
+# VERSION ID: 21
 
+import re
 import duckdb
 import logging
 import yaml
@@ -22,6 +23,13 @@ class ParquetContractValidator:
     Enforces Fail-Fast [GLOBAL-ARC-27], Flat Relational Schema [GLOBAL-ARC-45], and Z-Order [GLOBAL-ARC-50].
     """
     _yaml_cache: Dict[str, Any] = {}
+
+    @staticmethod
+    def _normalize_executor_id(exec_name: str) -> str:
+        norm = re.sub(r"^exec_\d+_", "exec_", exec_name.strip())
+        if norm == "exec_consolidate_metrics":
+            return "exec_compute_metrics"
+        return norm
 
     @classmethod
     def _load_yaml(cls) -> Dict[str, Any]:
@@ -52,8 +60,10 @@ class ParquetContractValidator:
         data = cls._load_yaml()
 
         def _find(exec_name: str, t: Optional[str] = None, ft: Optional[str] = None) -> Optional[Dict[str, Any]]:
+            target_exec = cls._normalize_executor_id(exec_name)
             for c in data.get("contracts", []):
-                if c.get("executor", "").startswith(exec_name) or c.get("contract_id", "") == exec_name:
+                c_exec = cls._normalize_executor_id(str(c.get("executor", "")))
+                if c_exec.startswith(target_exec) or c.get("contract_id", "") == exec_name:
                     if t and c.get("theme") not in [t, "ALL_ACTIVE_THEMES", None]:
                         continue
                     if ft and c.get("type") not in [ft, None]:
@@ -68,7 +78,7 @@ class ParquetContractValidator:
         columns = {col["name"]: col["type"] for col in contract.get("columns", []) if "name" in col and "type" in col}
         parent_exec = contract.get("inherits_from")
         if parent_exec:
-            parent_contract = _find(parent_exec, theme, feature_type)
+            parent_contract = _find(str(parent_exec), theme, feature_type)
             if parent_contract:
                 for col in parent_contract.get("columns", []):
                     if "name" in col and "type" in col and col["name"] not in columns:
@@ -80,7 +90,7 @@ class ParquetContractValidator:
 
     @classmethod
     def get_master_schema_contract(cls, resolutions: List[int], include_siblings: bool = False) -> Dict[str, str]:
-        base_contract = cls._get_contract("exec_15_filter_entity_store" if include_siblings else "exec_10_build_entity_store")
+        base_contract = cls._get_contract("exec_filter_entity_store" if include_siblings else "exec_build_entity_store")
         contract: Dict[str, str] = {}
         for col_name, col_type in base_contract.items():
             if col_name == "h3_resX":
@@ -94,27 +104,27 @@ class ParquetContractValidator:
 
     @classmethod
     def get_node_schema_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_20_build_feature_store")
+        return cls._get_contract("exec_build_feature_store")
 
     @classmethod
     def get_raw_isochrone_schema_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_25_build_isochrones")
+        return cls._get_contract("exec_build_isochrones")
 
     @classmethod
     def get_flat_h3_schema_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_26_polyfill_isochrones")
+        return cls._get_contract("exec_polyfill_isochrones")
 
     @classmethod
     def get_smooth_hull_schema_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_27_smooth_isochrones")
+        return cls._get_contract("exec_smooth_isochrones")
 
     @classmethod
     def get_coverage_schema_contract(cls, target_res: int = 9) -> Dict[str, str]:
-        return cls._get_contract("exec_26_polyfill_isochrones")
+        return cls._get_contract("exec_polyfill_isochrones")
 
     @classmethod
     def get_metrics_schema_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_32_assemble_metrics")
+        return cls._get_contract("exec_assemble_metrics")
 
     @classmethod
     def validate_file(

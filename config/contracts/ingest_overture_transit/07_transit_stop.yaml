@@ -1,0 +1,35 @@
+# config/contracts/ingest_overture_transit/07_transit_stop.yaml
+# VERSION ID: 02
+contracts:
+  - executor: "exec_ingest_overture_transit"
+    theme: "transit"
+    type: "stop"
+    metadata:
+      target_crs: "OGC:CRS84"
+      geometry: "Native GTFS"
+      note: "Ingestion d'une baseline statique via le moteur de mapping."
+    columns:
+      - name: "id"
+        type: "VARCHAR"
+      - name: "geometry"
+        type: "GEOMETRY('OGC:CRS84')"
+      - name: "theme"
+        type: "VARCHAR"
+      - name: "type"
+        type: "VARCHAR"
+      - name: "version"
+        type: "INTEGER"
+      - name: "misc"
+        type: "STRUCT(operator VARCHAR, name VARCHAR, stop_code VARCHAR)"
+    semantic_mapping:
+      root:
+        id: { path: "id", source_type: "VARCHAR" }
+        geometry: { path: "geometry", source_type: "GEOMETRY('OGC:CRS84')" }
+        theme: { path: "theme", source_type: "VARCHAR" }
+        type: { path: "type", source_type: "VARCHAR" }
+        version: { path: "version", source_type: "INTEGER" }
+      misc:
+        operator: { path: "misc.operator", source_type: "VARCHAR" }
+        name: { path: "misc.name", source_type: "VARCHAR" }
+        stop_code: { path: "misc.stop_code", source_type: "VARCHAR" }
+    filter_in: ""

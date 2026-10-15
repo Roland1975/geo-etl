@@ -1,5 +1,5 @@
 # steps/utils_semantic_render.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 import logging
 from pathlib import Path
@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 def generate_step_html(
-    target_step: str,
+    target_role: str,
     schemas_data: Dict[str, Any],
     output_path: str,
     run_name: str,
@@ -20,9 +20,9 @@ def generate_step_html(
     filter_mappings: Dict[str, str]
 ) -> None:
     """
-    [GLOBAL-ARC-31] & [TOOL-AUDIT-02] Renders the step-specific semantic Jinja2 HTML dashboard via BaseQAController.
+    [GLOBAL-ARC-31] & [TOOL-AUDIT-02] Renders the role-specific semantic Jinja2 HTML dashboard via BaseQAController.
     """
-    filtered_schemas = {k: v for k, v in schemas_data.items() if v["step"] == target_step}
+    filtered_schemas = {k: v for k, v in schemas_data.items() if v["step"] == target_role}
     sorted_schemas = sorted(filtered_schemas.items(), key=lambda item: (item[1]["theme"], item[1]["type"]))
 
     if not sorted_schemas:
@@ -34,12 +34,12 @@ def generate_step_html(
         Path(output_path),
         UI=UI,
         run_name=run_name,
-        target_step=target_step,
+        target_step=target_role,
         sorted_schemas=sorted_schemas,
-        is_step_0=(target_step in ("step_0", "semantic_mapping")),
+        is_step_0=(target_role == "semantic_mapping"),
         FILTER_MAPPINGS=filter_mappings
     )
-    logger.info(f"✅ Generated Step-Specific HTML Audit ({target_step.upper()}) at: {output_path}")
+    logger.info(f"✅ Generated Stage-Specific HTML Audit ({target_role.upper()}) at: {output_path}")
 
 
 def generate_compare_html(
@@ -52,48 +52,38 @@ def generate_compare_html(
 ) -> None:
     """
     [UI-PORTAL-01] & [GLOBAL-ARC-31] Renders the global comparison Jinja2 HTML dashboard via BaseQAController.
-    Maps DAG qa_roles ('semantic_mapping', 'spatial_indexing', 'semantic_filtering')
-    seamlessly onto the comparison slots ('step_0', 'step_1', 'step_2').
+    Maps DAG qa_roles ('semantic_mapping', 'spatial_indexing', 'semantic_filtering') onto comparison slots.
     """
-    role_to_slot = {
-        "step_0": "step_0",
-        "semantic_mapping": "step_0",
-        "step_1": "step_1",
-        "spatial_indexing": "step_1",
-        "step_2": "step_2",
-        "semantic_filtering": "step_2",
-    }
-
     compare_matrix: Dict[str, Any] = {}
-    for key, data in schemas_data.items():
-        theme, feature_type, step = data["theme"], data["type"], data["step"]
+    for _, data in schemas_data.items():
+        theme, feature_type, role_name = data["theme"], data["type"], str(data["step"])
         group_key = f"{theme}_{feature_type}"
         if group_key not in compare_matrix:
             compare_matrix[group_key] = {
                 "theme": theme,
                 "type": feature_type,
-                "step_0": None,
-                "step_1": None,
-                "step_2": None
+                "semantic_mapping": None,
+                "spatial_indexing": None,
+                "semantic_filtering": None
             }
-        slot = role_to_slot.get(str(step), str(step))
-        compare_matrix[group_key][slot] = data
+        if role_name in compare_matrix[group_key]:
+            compare_matrix[group_key][role_name] = data
 
     groups_context = []
 
-    for group_key, multi_step_data in sorted(compare_matrix.items()):
-        theme, ftype = multi_step_data["theme"], multi_step_data["type"]
+    for group_key, multi_stage_data in sorted(compare_matrix.items()):
+        theme, ftype = multi_stage_data["theme"], multi_stage_data["type"]
         schema_key = f"{theme}_{ftype}"
 
         target_filter = filter_mappings.get(schema_key, "")
         allowed_values = ini_filters.get(schema_key, [])
 
-        s0 = multi_step_data.get("step_0")
-        s1 = multi_step_data.get("step_1")
-        s2 = multi_step_data.get("step_2")
-        row_0 = s0["total_rows"] if s0 else 0
-        row_1 = s1["total_rows"] if s1 else 0
-        row_2 = s2["total_rows"] if s2 else 0
+        mapping_data = multi_stage_data.get("semantic_mapping")
+        indexing_data = multi_stage_data.get("spatial_indexing")
+        filtering_data = multi_stage_data.get("semantic_filtering")
+        row_0 = mapping_data["total_rows"] if mapping_data else 0
+        row_1 = indexing_data["total_rows"] if indexing_data else 0
+        row_2 = filtering_data["total_rows"] if filtering_data else 0
         loss_1_pct = f"{-((row_0 - row_1) / row_0 * 100):.1f}%" if row_0 > 0 else "0%"
         loss_2_pct = f"{-((row_1 - row_2) / row_1 * 100):.1f}%" if row_1 > 0 else "0%"
 
@@ -102,7 +92,7 @@ def generate_compare_html(
             "subtype", "class", "subclass", "basic_category",
             "confidence", "sources_confidence", "cat_primary", "cat_alternate"
         ]
-        for s in [s0, s1, s2]:
+        for s in [mapping_data, indexing_data, filtering_data]:
             if not s:
                 continue
             for k in ["id", "geometry", "theme", "type", "version"]:
@@ -125,7 +115,7 @@ def generate_compare_html(
 
         allowed_base = {"id", "geometry", "theme", "type", "version"}
 
-        for s in [s0, s1, s2]:
+        for s in [mapping_data, indexing_data, filtering_data]:
             if s:
                 for k in s.get("common", {}).keys():
                     if k.startswith("h3_res") and s["common"].get(k, {}).get("pct", 0) > 0:
@@ -170,22 +160,22 @@ def generate_compare_html(
             is_root = field in ["id", "geometry", "theme", "type", "version"] or field.startswith("h3_")
 
             stats_0 = (
-                s0.get("semantic", {}).get(field)
-                or s0.get("common", {}).get(field)
-                or s0.get("root_columns", {}).get(field)
-                if s0 else None
+                mapping_data.get("semantic", {}).get(field)
+                or mapping_data.get("common", {}).get(field)
+                or mapping_data.get("root_columns", {}).get(field)
+                if mapping_data else None
             )
             stats_1 = (
-                s1.get("semantic", {}).get(field)
-                or s1.get("common", {}).get(field)
-                or s1.get("misc_all", {}).get(field)
-                if s1 else None
+                indexing_data.get("semantic", {}).get(field)
+                or indexing_data.get("common", {}).get(field)
+                or indexing_data.get("misc_all", {}).get(field)
+                if indexing_data else None
             )
             stats_2 = (
-                s2.get("semantic", {}).get(field)
-                or s2.get("common", {}).get(field)
-                or s2.get("misc_all", {}).get(field)
-                if s2 else None
+                filtering_data.get("semantic", {}).get(field)
+                or filtering_data.get("common", {}).get(field)
+                or filtering_data.get("misc_all", {}).get(field)
+                if filtering_data else None
             )
 
             field_objects.append({
@@ -205,9 +195,9 @@ def generate_compare_html(
             "target_filter": target_filter,
             "allowed_values": allowed_values,
             "fields": field_objects,
-            "s0": {"rows": row_0, "data": s0},
-            "s1": {"rows": row_1, "loss": loss_1_pct, "data": s1},
-            "s2": {"rows": row_2, "loss": loss_2_pct, "data": s2},
+            "s0": {"rows": row_0, "data": mapping_data},
+            "s1": {"rows": row_1, "loss": loss_1_pct, "data": indexing_data},
+            "s2": {"rows": row_2, "loss": loss_2_pct, "data": filtering_data},
             "max_benchmark": max(row_0, row_1, row_2)
         })
 
