@@ -1,9 +1,10 @@
 # core/logic_22_build_isochrone_origins.py
-# VERSION ID: 04
+# VERSION ID: 05
+
 import duckdb
 import time
 import logging
-from typing import Dict, Optional
+from typing import Dict
 
 from core.udfs_spatial import register_core_spatial_udfs
 from core.utils_execution import log_perf
@@ -26,33 +27,10 @@ class IsochroneOriginsProcessor:
 
     def _register_udfs(self) -> None:
         """
-        [GLOBAL-ARC-29] UDF Idempotence & Connection Resilience.
-        Registers core vectorized spatial functions.
+        [GLOBAL-ARC-29] & [GLOBAL-ARC-31] UDF Idempotence & Connection Resilience.
+        Registers core vectorized spatial functions (including h3_to_polygon_wkt).
         """
         register_core_spatial_udfs(self.conn)
-
-        def _h3_to_polygon_wkt(h3_int: Optional[int]) -> Optional[str]:
-            if h3_int is None:
-                return None
-            import h3
-            try:
-                h_str = hex(h3_int)[2:]
-                boundary = (
-                    h3.cell_to_boundary(h_str)
-                    if hasattr(h3, "cell_to_boundary")
-                    else h3.h3_to_geo_boundary(h_str)  # type: ignore
-                )
-                coords = [f"{pt[1]} {pt[0]}" for pt in boundary]
-                if coords[0] != coords[-1]:
-                    coords.append(coords[0])
-                return f"POLYGON(({', '.join(coords)}))"
-            except Exception:
-                return None
-
-        try:
-            self.conn.create_function("h3_to_polygon_wkt", _h3_to_polygon_wkt, [int], str, null_handling="special")  # type: ignore
-        except duckdb.NotImplementedException:
-            pass
 
     def process_origins(self, source_tables: Dict[str, str], output_table_name: str, resolution: int) -> None:
         context_id = f"routing_origins_res{resolution}"

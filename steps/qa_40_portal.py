@@ -1,12 +1,12 @@
 # steps/qa_40_portal.py
-# VERSION ID: 25
+# VERSION ID: 26
 
 import datetime
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
-from jinja2 import Environment, FileSystemLoader
 
+from steps.base_qa_controller import BaseQAController
 from steps.utils_portal_geojson import _extract_sample_geojson
 
 logger = logging.getLogger(__name__)
@@ -20,11 +20,11 @@ def generate_qa_portal(
     out_dir: Path
 ) -> None:
     """
-    [UI-PORTAL-01] Generates the static Jinja2 portal for the QA step.
+    [UI-PORTAL-01] & [GLOBAL-ARC-31] Generates the static Jinja2 portal for the QA step via BaseQAController.
     Scans the local out_dir for HTML dashboards, and scans the role_dirs deduplicated paths for raw TXT audits.
     [GLOBAL-ARC-47] Passes role_dirs to _extract_sample_geojson to resolve decoupled Alias 25/26/27 directories.
     """
-    matrix_dir = role_dirs.get('coverage_matrix', out_dir)
+    matrix_dir = role_dirs.get("coverage_matrix", out_dir)
 
     semantic_reports: List[Dict[str, str]] = []
     spatial_reports: List[Dict[str, str]] = []
@@ -39,9 +39,7 @@ def generate_qa_portal(
         rel_path = fname
 
         if fname.endswith(".html"):
-            if "qa_hub_index" in fname:
-                pass
-            elif "qa_spoke_" in fname:
+            if "qa_hub_index" in fname or "qa_spoke_" in fname:
                 pass
             elif "semantic_audit_" in fname:
                 title = "Semantic Matrix"
@@ -74,7 +72,7 @@ def generate_qa_portal(
 
     # 2. Scan TXT Audits encapsulated in their dynamic alias directories
     seen_dirs = set()
-    for role_key, role_dir in role_dirs.items():
+    for role_dir in role_dirs.values():
         if not role_dir.exists() or role_dir in seen_dirs:
             continue
 
@@ -114,17 +112,12 @@ def generate_qa_portal(
         "hub_available": (out_dir / "qa_hub_index.html").exists()
     }
 
-    templates_dir = base_dir / "steps" / "templates"
-    env = Environment(loader=FileSystemLoader(str(templates_dir)))
-    template = env.get_template("portal_index.html.j2")
-
-    output_html = template.render(context)
-
     output_path = out_dir / "index.html"
-    try:
-        with open(output_path, "w", encoding="utf-8") as f:
-            f.write(output_html)
-        logger.info(f"   🌐 [UI-PORTAL-01] QA Portal generated successfully at: {output_path.as_posix()}")
-    except Exception as e:
-        logger.error(f"Failed to generate QA Portal HTML: {e}")
-        raise e
+    controller = BaseQAController(
+        run_name=run_name,
+        base_dir=base_dir,
+        role_dirs=role_dirs,
+        out_dir=out_dir
+    )
+    controller.render_to_file("portal_index.html.j2", output_path, **context)
+    logger.info(f"   🌐 [UI-PORTAL-01] QA Portal generated successfully at: {output_path.as_posix()}")

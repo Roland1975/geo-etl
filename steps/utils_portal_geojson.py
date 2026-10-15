@@ -1,10 +1,9 @@
 # steps/utils_portal_geojson.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import json
 import logging
 import duckdb
-import h3
 import shapely
 import shapely.wkb
 import shapely.geometry
@@ -12,24 +11,10 @@ from pathlib import Path
 from typing import Dict, Any, Optional
 
 from config.settings import CONFIG
+from core.udfs_h3_indexing import _h3_to_polygon_wkt
 from core.udfs_spatial import parse_hull_profile
 
 logger = logging.getLogger(__name__)
-
-
-def _h3_to_polygon_wkt(h3_int: Optional[int]) -> Optional[str]:
-    """
-    UDF for DuckDB: Converts an H3 BIGINT index back into a WGS84 Polygon WKT.
-    [GLOBAL-ARC-27] Silent fallbacks removed. Errors bubble up strictly.
-    """
-    if h3_int is None:
-        return None
-    h_str = hex(h3_int)[2:]
-    boundary = h3.cell_to_boundary(h_str) if hasattr(h3, 'cell_to_boundary') else h3.h3_to_geo_boundary(h_str)
-    coords = [f"{pt[1]} {pt[0]}" for pt in boundary]
-    if coords[0] != coords[-1]:
-        coords.append(coords[0])
-    return f"POLYGON(({', '.join(coords)}))"
 
 
 def _concave_hull_wkb(geom_wkb: Optional[bytes], ratio: float) -> Optional[bytes]:

@@ -1,4 +1,4 @@
-# docs/v0.96/yaml/pipeline/20_alias_build_feature_store.yaml
+# docs/v0.97/yaml/pipeline/20_alias_build_feature_store.yaml
 # VERSION ID: 06
 document:
   title: "GEO ETL Pipeline - Alias Build Feature Store"

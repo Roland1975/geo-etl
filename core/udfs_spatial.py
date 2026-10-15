@@ -1,5 +1,5 @@
 # core/udfs_spatial.py
-# VERSION ID: 21
+# VERSION ID: 23
 
 import duckdb
 from typing import Any
@@ -15,6 +15,9 @@ from core.udfs_h3_indexing import (
     _LATLNG_TO_CELL,
     _CELL_TO_LATLNG,
     _CELL_TO_PARENT,
+    _h3_to_polygon_wkt,
+    _h3_cell_to_lat_udf,
+    _h3_cell_to_lng_udf,
     _h3_latlng_to_cell_udf,
     _h3_latlng_to_cell_arrow_udf,
     _h3_to_parent_udf,
@@ -38,6 +41,9 @@ __all__ = [
     "_LATLNG_TO_CELL",
     "_CELL_TO_LATLNG",
     "_CELL_TO_PARENT",
+    "_h3_to_polygon_wkt",
+    "_h3_cell_to_lat_udf",
+    "_h3_cell_to_lng_udf",
     "_segmentize_udf",
     "_segmentize_arrow_udf",
     "_dump_points_udf",
@@ -80,3 +86,6 @@ def register_core_spatial_udfs(conn: duckdb.DuckDBPyConnection) -> None:
     _safe_register("h3_polygon_wkb_to_cells_udf", _h3_polygon_wkb_to_cells_arrow_udf, [bytes, int], "BIGINT[]", type="arrow", null_handling="special")
     _safe_register("h3_cells_to_multipolygon_wkb_udf", _h3_cells_to_multipolygon_wkb_udf, ["BIGINT[]"], bytes, null_handling="special")
     _safe_register("h3_polygon_to_cells_udf", _h3_polygon_to_cells_udf, ["VARCHAR", "INTEGER"], "BIGINT[]", null_handling="special")
+    _safe_register("h3_to_polygon_wkt", _h3_to_polygon_wkt, [int], str, null_handling="special")
+    _safe_register("h3_cell_to_lat_udf", _h3_cell_to_lat_udf, [int], float, null_handling="special")
+    _safe_register("h3_cell_to_lng_udf", _h3_cell_to_lng_udf, [int], float, null_handling="special")

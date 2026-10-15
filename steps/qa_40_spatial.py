@@ -1,55 +1,30 @@
 # steps/qa_40_spatial.py
-# VERSION ID: 15
+# VERSION ID: 16
 
 import logging
-import yaml
 from pathlib import Path
-from typing import Dict, Any, Tuple, Optional
+from typing import Dict, Any, Tuple
 
 from config.ui_labels import UI_SPATIAL as UI
+from steps.base_qa_controller import BaseQAController
 
 logger = logging.getLogger(__name__)
 
 
-def _resolve_role_audit_yaml(role_dir: Path) -> Optional[Path]:
-    alias_name = role_dir.name
-    candidates = [role_dir / f"audit_{alias_name}.yaml"]
-    if alias_name.endswith("_stable"):
-        base_alias = alias_name[:-7]
-        candidates.append(role_dir / f"audit_{base_alias}.yaml")
-    for candidate in candidates:
-        if candidate.exists():
-            return candidate
-    yaml_matches = sorted(role_dir.glob("audit_*.yaml"))
-    return yaml_matches[0] if yaml_matches else None
-
-
-def _read_role_yaml(role_dirs: Dict[str, Path], role: str) -> Dict[str, Any]:
-    if role not in role_dirs or not role_dirs[role].exists():
-        return {}
-    role_dir = role_dirs[role]
-    yaml_path = _resolve_role_audit_yaml(role_dir)
-    if yaml_path is None:
-        return {}
-    with open(yaml_path, 'r', encoding='utf-8') as f:
-        data = yaml.safe_load(f)
-    return data if isinstance(data, dict) else {}
-
-
 def load_spatial_audit_yaml(role_dirs: Dict[str, Path], role: str) -> Dict[str, Any]:
     """
-    [UI-PORTAL-01] Loads the pre-computed YAML audits from role-mapped directories.
-    Completely decouples the QA rendering from DuckDB querying to eliminate memory bloat.
+    [UI-PORTAL-01] & [GLOBAL-ARC-31] Loads pre-computed YAML audits from role-mapped directories
+    via BaseQAController. Completely decouples QA rendering from DuckDB querying.
     [GLOBAL-ARC-47] Consolidates decoupled Isochrone metrics (Alias 25 Raw, Alias 26 Flat H3, Alias 27 Smooth Hull)
     when loading the 'coverage_matrix' role.
     """
-    data = _read_role_yaml(role_dirs, role)
+    data = BaseQAController.read_role_yaml_from_dirs(role_dirs, role)
     if not data:
         return {}
 
     if role == "coverage_matrix" and "matrix" in data and isinstance(data["matrix"], list):
-        raw_data = _read_role_yaml(role_dirs, "isochrone_raw")
-        smooth_data = _read_role_yaml(role_dirs, "isochrone_smoothing")
+        raw_data = BaseQAController.read_role_yaml_from_dirs(role_dirs, "isochrone_raw")
+        smooth_data = BaseQAController.read_role_yaml_from_dirs(role_dirs, "isochrone_smoothing")
 
         raw_map: Dict[Tuple[str, int], Dict[str, Any]] = {}
         if "matrix" in raw_data and isinstance(raw_data["matrix"], list):
@@ -101,24 +76,17 @@ def generate_html_dashboard(
     run_name: str,
     base_dir: Path
 ) -> None:
-    from jinja2 import Environment, FileSystemLoader
-
-    env = Environment(loader=FileSystemLoader(str(base_dir / "steps" / "templates")))
-    template = env.get_template("spatial_dashboard.html.j2")
-
-    try:
-        with open(output_path, 'w', encoding='utf-8') as f:
-            f.write(template.render(
-                UI=UI,
-                run_name=run_name,
-                step3_data=step3_data,
-                step4_data=step4_data,
-                step5_data=step5_data
-            ))
-        logger.info(f"   ✅ Generated Spatial & Accessibility Dashboard at: {output_path}")
-    except IOError as e:
-        logger.error(f"❌ Error writing Spatial HTML output: {e}")
-        raise e
+    controller = BaseQAController(run_name=run_name, base_dir=base_dir)
+    controller.render_to_file(
+        "spatial_dashboard.html.j2",
+        Path(output_path),
+        UI=UI,
+        run_name=run_name,
+        step3_data=step3_data,
+        step4_data=step4_data,
+        step5_data=step5_data
+    )
+    logger.info(f"   ✅ Generated Spatial & Accessibility Dashboard at: {output_path}")
 
 
 def run_spatial_analytics_audit(

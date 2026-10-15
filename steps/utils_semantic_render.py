@@ -1,12 +1,12 @@
 # steps/utils_semantic_render.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import logging
 from pathlib import Path
 from typing import Dict, Any, List, Set
-from jinja2 import Environment, FileSystemLoader
 
 from config.ui_labels import UI_SEMANTIC as UI
+from steps.base_qa_controller import BaseQAController
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +20,7 @@ def generate_step_html(
     filter_mappings: Dict[str, str]
 ) -> None:
     """
-    Renders the step-specific semantic Jinja2 HTML dashboard.
+    [GLOBAL-ARC-31] & [TOOL-AUDIT-02] Renders the step-specific semantic Jinja2 HTML dashboard via BaseQAController.
     """
     filtered_schemas = {k: v for k, v in schemas_data.items() if v["step"] == target_step}
     sorted_schemas = sorted(filtered_schemas.items(), key=lambda item: (item[1]["theme"], item[1]["type"]))
@@ -28,23 +28,18 @@ def generate_step_html(
     if not sorted_schemas:
         return
 
-    env = Environment(loader=FileSystemLoader(str(base_dir / "steps" / "templates")))
-    template = env.get_template("semantic_step_audit.html.j2")
-
-    try:
-        with open(output_path, "w", encoding="utf-8") as f:
-            f.write(template.render(
-                UI=UI,
-                run_name=run_name,
-                target_step=target_step,
-                sorted_schemas=sorted_schemas,
-                is_step_0=(target_step in ("step_0", "semantic_mapping")),
-                FILTER_MAPPINGS=filter_mappings
-            ))
-        logger.info(f"✅ Generated Step-Specific HTML Audit ({target_step.upper()}) at: {output_path}")
-    except IOError as e:
-        logger.error(f"❌ Error writing HTML output for {target_step}: {e}")
-        raise e
+    controller = BaseQAController(run_name=run_name, base_dir=base_dir)
+    controller.render_to_file(
+        "semantic_step_audit.html.j2",
+        Path(output_path),
+        UI=UI,
+        run_name=run_name,
+        target_step=target_step,
+        sorted_schemas=sorted_schemas,
+        is_step_0=(target_step in ("step_0", "semantic_mapping")),
+        FILTER_MAPPINGS=filter_mappings
+    )
+    logger.info(f"✅ Generated Step-Specific HTML Audit ({target_step.upper()}) at: {output_path}")
 
 
 def generate_compare_html(
@@ -56,8 +51,8 @@ def generate_compare_html(
     filter_mappings: Dict[str, str]
 ) -> None:
     """
-    Renders the global comparison Jinja2 HTML dashboard.
-    [UI-PORTAL-01] Maps DAG qa_roles ('semantic_mapping', 'spatial_indexing', 'semantic_filtering')
+    [UI-PORTAL-01] & [GLOBAL-ARC-31] Renders the global comparison Jinja2 HTML dashboard via BaseQAController.
+    Maps DAG qa_roles ('semantic_mapping', 'spatial_indexing', 'semantic_filtering')
     seamlessly onto the comparison slots ('step_0', 'step_1', 'step_2').
     """
     role_to_slot = {
@@ -216,17 +211,12 @@ def generate_compare_html(
             "max_benchmark": max(row_0, row_1, row_2)
         })
 
-    env = Environment(loader=FileSystemLoader(str(base_dir / "steps" / "templates")))
-    template = env.get_template("semantic_compare.html.j2")
-
-    try:
-        with open(output_path, "w", encoding="utf-8") as f:
-            f.write(template.render(
-                UI=UI,
-                run_name=run_name,
-                groups=groups_context
-            ))
-        logger.info(f"✅ Generated Comparison Dashboard HTML at: {output_path}")
-    except IOError as e:
-        logger.error(f"❌ Error writing Comparison Dashboard HTML output: {e}")
-        raise e
+    controller = BaseQAController(run_name=run_name, base_dir=base_dir)
+    controller.render_to_file(
+        "semantic_compare.html.j2",
+        Path(output_path),
+        UI=UI,
+        run_name=run_name,
+        groups=groups_context
+    )
+    logger.info(f"✅ Generated Comparison Dashboard HTML at: {output_path}")

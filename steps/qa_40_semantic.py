@@ -1,5 +1,5 @@
 # steps/qa_40_semantic.py
-# VERSION ID: 16
+# VERSION ID: 17
 
 import re
 import yaml
@@ -7,32 +7,16 @@ import logging
 import ast
 import configparser
 from pathlib import Path
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List
 
 from core.parquet_contracts import ParquetContractValidator
+from steps.base_qa_controller import BaseQAController
 from steps.utils_semantic_render import (
     generate_step_html,
     generate_compare_html
 )
 
 logger = logging.getLogger(__name__)
-
-
-def _resolve_role_audit_yaml(role_dir: Path) -> Optional[Path]:
-    """
-    Resolves audit_<alias>.yaml both in current run directories (<alias>)
-    and in fallback directories (<alias>_stable).
-    """
-    alias_name = role_dir.name
-    candidates = [role_dir / f"audit_{alias_name}.yaml"]
-    if alias_name.endswith("_stable"):
-        base_alias = alias_name[:-7]
-        candidates.append(role_dir / f"audit_{base_alias}.yaml")
-    for candidate in candidates:
-        if candidate.exists():
-            return candidate
-    yaml_matches = sorted(role_dir.glob("audit_*.yaml"))
-    return yaml_matches[0] if yaml_matches else None
 
 
 def get_dynamic_filter_mappings() -> Dict[str, str]:
@@ -85,7 +69,8 @@ def load_and_prune_semantic_audits(
     role_dirs: Dict[str, Path]
 ) -> Dict[str, Any]:
     """
-    [UI-PORTAL-01] & [TOOL-AUDIT-02] Loads the pre-computed YAML audits mapped by 'qa_role' and applies MVC Pruning.
+    [UI-PORTAL-01], [TOOL-AUDIT-02] & [GLOBAL-ARC-31] Loads pre-computed YAML audits mapped by 'qa_role'
+    via BaseQAController and applies MVC Pruning.
     """
     schemas_data: Dict[str, Any] = {}
     roles_to_scan = ["semantic_mapping", "spatial_indexing", "semantic_filtering"]
@@ -94,8 +79,7 @@ def load_and_prune_semantic_audits(
         if role not in role_dirs or not role_dirs[role].exists():
             continue
 
-        role_dir = role_dirs[role]
-        yaml_path = _resolve_role_audit_yaml(role_dir)
+        yaml_path = BaseQAController.resolve_role_audit_yaml(role_dirs[role])
         if yaml_path is None:
             continue
 

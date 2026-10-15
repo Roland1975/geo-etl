@@ -9,57 +9,54 @@ Un fichier d'export contenant l'état actuel de la codebase (fichiers Python, IN
 
 
 ================================================================================
-# GEO ETL — Mission Brief v0.96 : Refactoring OOP & Déduplication de la Suite de Tests [GLOBAL-ARC-31] [GLOBAL-ARC-28]
+# GEO ETL — Mission Brief v0.97 (Option 2 - Lot 1/2) : Refactoring OOP & Déduplication des Couches `executors/` et `steps/` [GLOBAL-ARC-31] [REG-GEN-SRC-01] [UI-PORTAL-01]
 ================================================================================
 
-Ce document spécifie le plan d'industrialisation et de déduplication de la suite de tests (`tests/`) afin d'éliminer ~350 lignes de code boilerplate (fixtures redéclarées, séquences répétitives `ContractMockBuilder` + `COPY TO PARQUET`, setups Valhalla dupliqués, tests redondants) tout en préservant 100 % des assertions métier et de la conformité SSOT.
+Ce document spécifie le premier volet du plan d'industrialisation OOP visant à dédupliquer l'orchestration des exécuteurs DAG (`executors/`) et des contrôleurs QA (`steps/`), ainsi que l'unification de l'UDF `_h3_to_polygon_wkt`, afin d'éliminer ~280 lignes de code boilerplate sans impacter les meta-tests de concurrence de la couche `core/`.
 
 ---
 
-## Volet 1 : Création du Socle OOP de Tests (`tests/base_test.py`)
-1. **`BaseGeoETLTest`** :
-   * Classe de base pure (sans héritage `unittest.TestCase` ni préfixe `Test`) injectant automatiquement `self.db` (`memory_db`), `self.tmp_path` (`tmp_path`) et `self.config` (`get_mock_config()`) via une fixture `@pytest.fixture(autouse=True)`.
-   * Helpers SSOT `[GLOBAL-ARC-28]` :
-     * `given_table(table_name, contract, rows=None)` : Crée la table en mémoire via `ContractMockBuilder.create_table`.
-     * `given_master_table(table_name, rows=None, resolutions=[10], include_siblings=False)` : Résout le contrat Master et crée la table.
-     * `given_parquet(table_name, contract, rows=None, filename=None) -> Path` : Crée la table via `ContractMockBuilder` et l'exporte en Parquet dans `self.tmp_path`.
-   * Helpers d'assertions `[GLOBAL-ARC-31]` :
-     * `assert_count(table_name, expected: int)` (encapsulant `verify_row_count`).
-     * `assert_survives(table_name, entity_id: str)` (encapsulant `verify_survival`).
-     * `assert_eliminated(table_name, entity_id: str)` (encapsulant `verify_elimination`).
-2. **`BaseValhallaTest(BaseGeoETLTest)`** :
-   * Configure automatiquement `self.config["alias_25__build_isochrones.valhalla_api_url"] = "http://mock"`.
-   * Expose `given_origins_and_mock_api(mock_post, coords=None, table_name="mock_origins", h3_res10=..., h3_res15=..., infra_types=...) -> str` qui orchestre `ValhallaMockFactory.setup_mock_valhalla_response` et `ValhallaMockFactory.create_mock_routing_origins`.
-3. **Helper d'inspection statique** :
-   * Fonction `read_code_without_comments(file_path: Path, strip_sql_comments: bool = False) -> str` centralisant la suppression des commentaires `#` (et optionnellement `--`) pour les meta-tests d'architecture (`ARC-28`, `ARC-39`, `ARC-40..50`).
+## Volet 1 : Création du Socle OOP d'Orchestration (`executors/base_executor.py`)
+1. **`BaseExecutor`** :
+   * Initialise `self.config`, `self.run_dir`, `self.alias_name`, `self.inputs_dict`, résout `self.toi_name = str(config["global.toi_name"])` en mode Fail-Fast `[GLOBAL-ARC-25]`, et crée automatiquement `self.out_dir = run_dir / alias_name`.
+   * Helpers de routage DAG `[REG-GEN-SRC-01]` :
+     * `find_upstream_file(filename: str) -> Optional[Path]` : Parcourt `self.inputs_dict.values()` et retourne le premier chemin existant.
+     * `get_active_schemas() -> List[str]` : Filtre `OVERTURE_SCHEMAS` selon les drapeaux booléens `<alias_name>.<schema>` `[GLOBAL-CFG-2]`.
+   * Helper d'export et de validation Zero-Trust `[GLOBAL-ARC-36]` `[GLOBAL-ARC-43]` :
+     * `export_and_validate(conn: duckdb.DuckDBPyConnection, table_name: str, out_parquet: Path, contract: Dict[str, str], rule_tag: str = "[GLOBAL-ARC-36]", require_misc: bool = False, order_by: Optional[str] = None) -> int` :
+       1. Calcule et retourne le `SELECT COUNT(*) FROM {table_name}`.
+       2. Si `bool(self.config["global.export_parquet"])` est actif, résout `global.parquet_row_group_size` (avec `ORDER BY` optionnel `[GLOBAL-ARC-50]`), exécute le `COPY ... (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE ...)` `[GLOBAL-ARC-43]` et valide physiquement le fichier via `ParquetContractValidator.validate_file(...)` `[GLOBAL-ARC-36]`.
+   * Helper d'audit continu `[TOOL-AUDIT-00]` :
+     * `finalize_audits(glob_pattern: str = "*.parquet") -> None` : Déclenche `trigger_continuous_audits(self.config, self.run_dir, self.alias_name, sorted(self.out_dir.glob(glob_pattern)))`.
+2. **`BaseRoutingExecutor(BaseExecutor)`** :
+   * Résout et valide `self.routing_profiles = config["global.routing_profiles"]` `[REG-VAL-05]`.
+   * Expose `iter_routing_profiles() -> Iterator[Tuple[Dict[str, Any], str, int, str]]` qui itère sur `self.routing_profiles`, extrait de manière stricte `(profile, mode, contour, task_label)` en mode Fail-Fast `[GLOBAL-ARC-25]` et factorise la boucle commune aux étapes 25, 26, 27, 30 et 32.
 
 ---
 
-## Volet 2 : Factorisation de la Famille Valhalla (`tests/test_REG_VAL_02` à `07`)
-1. Migrer `tests/test_REG_VAL_02_reprojection.py`, `tests/test_REG_VAL_03_smoothing.py`, `tests/test_REG_VAL_04_adaptative.py`, `tests/test_REG_VAL_05_parametric.py` et `tests/test_REG_VAL_07_islands.py` sur `BaseValhallaTest`.
-2. Dans `tests/test_REG_VAL_07_islands.py`, fusionner `test_REG_VAL_07_island_detection_true` et `test_REG_VAL_07_island_detection_false` en un seul test paramétré `@pytest.mark.parametrize("coords, expected_island", [...])`.
+## Volet 2 : Migration des Exécuteurs DAG (`executors/exec_05` à `exec_35`)
+1. Migrer `exec_05_ingest_overture_transit.py`, `exec_10_build_entity_store.py`, `exec_15_filter_entity_store.py`, `exec_20_build_feature_store.py`, `exec_22_build_isochrone_origins.py` et `exec_35_topology_face_to_face.py` sur `BaseExecutor`.
+2. Migrer `exec_25_build_isochrones.py`, `exec_26_polyfill_isochrones.py`, `exec_27_smooth_isochrones.py`, `exec_30_compute_metrics.py` et `exec_32_assemble_metrics.py` sur `BaseRoutingExecutor`.
+3. **Compatibilité ascendante stricte** : Conserver dans chaque fichier `executors/exec_*.py` la signature publique `def run(config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dict[str, Path]) -> None:` déléguant à la classe d'exécuteur afin de garantir zéro régression sur `main.py` et la suite Pytest.
 
 ---
 
-## Volet 3 : Purge des Doublons de Tests & Fixtures Locales Redondantes
-1. **`tests/test_GLOBAL_ARC_27_fail_fast.py`** :
-   * Supprimer la fonction dupliquée `test_GLOBAL_ARC_14_empty_state_resilience` (déjà couverte de manière exhaustive dans `tests/test_GLOBAL_ARC_14_empty_states.py`).
-   * Fusionner `test_GLOBAL_ARC_36_zero_trust_wrong_native_type` et `test_GLOBAL_ARC_36_zero_trust_wrong_complex_type` via `@pytest.mark.parametrize` en s'appuyant sur `BaseGeoETLTest`.
-2. **Consolidation des tests de contrats `REG-H3-SCH-01` & `REG-H3-SCH-02` (-2 fichiers)** :
-   * Fusionner `tests/test_REG_H3_SCH_01_master.py` dans `tests/test_REG_H3_SCH_01_parquet_contracts.py` (via `BaseGeoETLTest`), puis supprimer `tests/test_REG_H3_SCH_01_master.py`.
-   * Fusionner `tests/test_REG_H3_SCH_02_feature_store.py` dans `tests/test_REG_H3_SCH_02_parquet_contracts.py` (via `BaseGeoETLTest`), puis supprimer `tests/test_REG_H3_SCH_02_feature_store.py`.
-   * Mettre à jour `docs/v0.96/yaml/specs/04_reg_ingest_h3.yaml` si nécessaire pour refléter les bindings consolidés.
-3. **Suppression des fixtures `@pytest.fixture def memory_db` locales** :
-   * Purger la redéfinition locale de `memory_db` dans `tests/test_GLOBAL_ARC_10_geometry.py` et `tests/test_REG_METRICS_01_consolidation.py` (qui laissait en outre la connexion ouverte sans `close()`), et migrer `test_REG_METRICS_01_consolidation.py` sur `BaseGeoETLTest`.
+## Volet 3 : Socle OOP QA (`steps/base_qa_controller.py`) & Déduplication de `_h3_to_polygon_wkt`
+1. **Unification de `_h3_to_polygon_wkt` `[GLOBAL-ARC-29]` `[GLOBAL-ARC-31]`** :
+   * Déplacer l'UDF `_h3_to_polygon_wkt(h3_int: Optional[int]) -> Optional[str]` dans `core/udfs_h3_indexing.py` et l'enregistrer de manière idempotente dans `register_core_spatial_udfs()` (`core/udfs_spatial.py`).
+   * Purger les définitions locales redondantes dans `core/logic_22_build_isochrone_origins.py`, `core/utils_qa_hub.py` (en conservant le ré-export si requis) et `steps/utils_portal_geojson.py`.
+2. **Création de `BaseQAController` (`steps/base_qa_controller.py`)** :
+   * Initialise `self.run_name`, `self.base_dir`, `self.role_dirs`, `self.out_dir` et instancie l'environnement Jinja2 (`steps/templates`).
+   * Expose `@staticmethod def resolve_role_audit_yaml(role_dir: Path) -> Optional[Path]` et `read_role_yaml(role: str) -> Dict[str, Any]` (gérant nativement les dossiers de fallback `_stable`).
+   * Expose `render_to_file(template_name: str, output_path: Path, **context: Any) -> Path` centralisant le rendu Jinja2 et le bloc `try...except IOError` Fail-Fast `[GLOBAL-ARC-27]`.
 
 ---
 
-## Volet 4 : Unification de `QAHubMockFactory` & Nettoyage des Meta-Tests Statiques
-1. **`tests/utils_mock_factories.py` & `tests/test_UI_PORTAL_02_hub.py`** :
-   * Enrichir `QAHubMockFactory.build_qa_hub_environment()` dans `tests/utils_mock_factories.py` pour qu'elle génère nativement les données bi-niveau (`basic_category / category` sur `places_place`, `subtype / class` sur `buildings_building`), le `siblings_ids` sur `transit_stop` (`['stop_hub_2']` déballé dans le Feature Store) et les `role_dirs` prêts à l'emploi.
-   * Refactoriser `tests/test_UI_PORTAL_02_hub.py` pour utiliser `QAHubMockFactory.build_qa_hub_environment()` au lieu de reconstruire manuellement les 6 répertoires et 9 fichiers Parquet sur 95 lignes, tout en vérifiant que `tests/test_UI_PORTAL_01_geojson.py` reste 100 % vert.
-2. **Meta-Tests Statiques (`ARC-28`, `ARC-39`, `ARC-40..50`)** :
-   * Utiliser `read_code_without_comments()` dans `tests/test_GLOBAL_ARC_39_anti_deadlock.py` et `tests/test_GLOBAL_ARC_40_44_scale_up.py`.
+## Volet 4 : Migration des Contrôleurs QA (`steps/qa_40_*.py` & `steps/utils_semantic_render.py`)
+1. Supprimer les fonctions dupliquées `_resolve_role_audit_yaml` dans `steps/qa_40_semantic.py` et `steps/qa_40_spatial.py` au profit de `BaseQAController`.
+2. Migrer le rendu Jinja2 de `steps/qa_40_exploration.py`, `steps/qa_40_hub.py`, `steps/qa_40_portal.py`, `steps/qa_40_spatial.py` et `steps/utils_semantic_render.py` sur `BaseQAController`.
+3. Conserver intactes toutes les signatures de fonctions publiques (`run_semantic_matrix_audit`, `run_spatial_analytics_audit`, `run_exploration_audit`, `run_qa_hub`, `generate_qa_portal`, `generate_step_html`, `generate_compare_html`) mockées ou appelées par `exec_40_qa.py` et les tests unitaires `test_TOOL_AUDIT_*`.
+4. Mettre à jour `docs/v0.97/yaml/specs/02_global_arc_contracts_qa.yaml` pour référencer `BaseExecutor`, `BaseRoutingExecutor` et `BaseQAController` sous `[GLOBAL-ARC-31]`.
 
 
 

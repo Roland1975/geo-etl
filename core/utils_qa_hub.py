@@ -1,33 +1,22 @@
 # core/utils_qa_hub.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import json
 import logging
 import duckdb
-import h3
 from pathlib import Path
 from typing import Dict, Any, Optional, List
 
+from core.udfs_h3_indexing import _h3_to_polygon_wkt
+
 logger = logging.getLogger(__name__)
 
-
-def _h3_to_polygon_wkt(h3_int: Optional[int]) -> Optional[str]:
-    if h3_int is None:
-        return None
-    try:
-        h_str = hex(h3_int)[2:]
-        boundary = (
-            h3.cell_to_boundary(h_str)
-            if hasattr(h3, "cell_to_boundary")
-            else getattr(h3, "h3_to_geo_boundary")(h_str)
-        )
-        coords = [f"{pt[1]} {pt[0]}" for pt in boundary]
-        if coords[0] != coords[-1]:
-            coords.append(coords[0])
-        return f"POLYGON(({', '.join(coords)}))"
-    except Exception as e:
-        logger.error(f"UDF Error in H3 grid generation: {e}")
-        return None
+__all__ = [
+    "_h3_to_polygon_wkt",
+    "_extract_poi_semantics",
+    "_extract_building_semantics",
+    "extract_origin_triple_geojson"
+]
 
 
 def _extract_poi_semantics(
