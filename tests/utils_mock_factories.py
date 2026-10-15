@@ -1,5 +1,5 @@
 # tests/utils_mock_factories.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import duckdb
 from pathlib import Path
@@ -31,9 +31,11 @@ class ValhallaMockFactory:
         infra_types: str = "['primary']::VARCHAR[]"
     ) -> str:
         contract = ParquetContractValidator._get_contract("exec_22_build_isochrone_origins")
+        orig_key = "origin_h3_cell" if "origin_h3_cell" in contract else "origin_h3_res10"
+        anchor_key = "origin_anchor_h3_cell" if "origin_anchor_h3_cell" in contract else "centroid_h3_res15"
         rows = [{
-            "origin_h3_res10": f"{h3_res10}::BIGINT",
-            "centroid_h3_res15": f"{h3_res15}::BIGINT",
+            orig_key: f"{h3_res10}::BIGINT",
+            anchor_key: f"{h3_res15}::BIGINT",
             "infra_types": infra_types
         }]
         ContractMockBuilder.create_table(conn, table_name, contract, rows)

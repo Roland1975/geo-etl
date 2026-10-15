@@ -1,5 +1,5 @@
 # core/logic_25_build_isochrones.py
-# VERSION ID: 44
+# VERSION ID: 45
 
 import json
 import ast
@@ -133,19 +133,28 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
         opts_str = json.dumps(opts, separators=(",", ":")).replace("'", "''") if opts else ""
 
         if costing == "transit":
-            class_filter = "list_contains(infra_types, 'transit_2') OR list_contains(infra_types, 'transit_3')"
+            class_filter = (
+                "list_contains(infra_types, 'transit_0') OR list_contains(infra_types, 'transit_2') "
+                "OR list_contains(infra_types, 'transit_3')"
+            )
         else:
             classes_sql = ", ".join([f"'{c}'" for c in self.habitable_roads_classes])
             class_filter = f"list_has_any(infra_types, [{classes_sql}])"
+
+        desc_cols = [
+            str(r[0]) for r in self.conn.execute(f"DESCRIBE SELECT * FROM {source_expression}").fetchall()
+        ]
+        orig_col = "origin_h3_cell" if "origin_h3_cell" in desc_cols else "origin_h3_res10"
+        anchor_col = "origin_anchor_h3_cell" if "origin_anchor_h3_cell" in desc_cols else "centroid_h3_res15"
 
         origins_table = f"tmp_origins_master_{output_table_name}"
         self.conn.execute(f"""
             CREATE TEMP TABLE {origins_table} AS
             SELECT
-                origin_h3_res10,
-                h3_to_parent_udf(origin_h3_res10, 8)::BIGINT AS macro_cell_res8,
-                h3_cell_to_lng_udf(centroid_h3_res15) AS lon,
-                h3_cell_to_lat_udf(centroid_h3_res15) AS lat
+                {orig_col} AS origin_h3_res10,
+                h3_to_parent_udf({orig_col}, 8)::BIGINT AS macro_cell_res8,
+                h3_cell_to_lng_udf({anchor_col}) AS lon,
+                h3_cell_to_lat_udf({anchor_col}) AS lat
             FROM {source_expression}
             WHERE {class_filter}
             ORDER BY origin_h3_res10 ASC

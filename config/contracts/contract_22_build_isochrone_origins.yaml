@@ -1,8 +1,8 @@
 # config/contracts/contract_22_build_isochrone_origins.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
   title: "GeoParquet Data Contracts - Routing Origins"
-  description: "Contrat figeant les origines de routage de manière déterministe."
+  description: "Contrat agnostique à la résolution figeant les origines de routage ancrées sur le réseau réel (Ring Search H3 Res 12) [REG-VAL-04] [REG-VAL-08]."
 
 contracts:
   - executor: "exec_22_build_isochrone_origins"
@@ -11,11 +11,11 @@ contracts:
     metadata:
       target_crs: "None"
       geometry: "None (Tabular)"
-      note: "Centroïdes mathématiques H3 Res 15 pour garantir la précision absolue du point de départ Valhalla."
+      note: "Origines métier H3 multi-résolutions [8, 9, 10] ancrées par recherche en anneaux concentriques sur le réseau éligible à Résolution 12."
     columns:
-      - name: "origin_h3_res10"
+      - name: "origin_h3_cell"
         type: "BIGINT"
-      - name: "centroid_h3_res15"
+      - name: "origin_anchor_h3_cell"
         type: "BIGINT"
       - name: "infra_types"
         type: "VARCHAR[]"

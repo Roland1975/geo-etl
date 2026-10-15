@@ -1,5 +1,5 @@
 # tests/reg/test_REG_H3_SCH_02_03_contracts.py
-# VERSION ID: 09
+# VERSION ID: 10
 import pytest
 from pathlib import Path
 from core.engine import get_duckdb_connection
@@ -13,7 +13,7 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
     [REG-H3-SCH-02], [REG-H3-SCH-03], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Validation of the data contracts.
     Ensures the Spatial Feature Store (Flat Relational Node Schema), Valhalla Raw WKB (Alias 25),
     Flat H3 Coverage Matrix (Alias 26 with anti-ARRAY & Z-Ordering enforcement), Smooth Hulls (Alias 27),
-    and Origins schemas are strictly enforced via Fail-Fast mechanism.
+    and Agnostic Multi-Resolution Origins (Alias 22) schemas are strictly enforced via Fail-Fast mechanism.
     """
     config = get_mock_config()
     conn = get_duckdb_connection(config, context_id="test_schema_02_03_contracts")
@@ -124,14 +124,14 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
         )
 
         # ---------------------------------------------------------
-        # 5. Alias 22 Emulation (Routing Origins)
+        # 5. Alias 22 Emulation (Agnostic Routing Origins) [REG-VAL-04] [REG-VAL-08]
         # ---------------------------------------------------------
         pq_path_22 = tmp_path / "test_routing_origins.parquet"
         contract_22 = ParquetContractValidator._get_contract("exec_22_build_isochrone_origins")
         rows_22 = [{
-            "origin_h3_res10": "622053393961615359::BIGINT",
-            "centroid_h3_res15": "622053393961615359::BIGINT",
-            "infra_types": "['residential', 'bus']::VARCHAR[]"
+            "origin_h3_cell": "622053393961615359::BIGINT",
+            "origin_anchor_h3_cell": "631060593216356351::BIGINT",
+            "infra_types": "['residential', 'transit_3']::VARCHAR[]"
         }]
         ContractMockBuilder.create_table(conn, "test_alias22", contract_22, rows_22)
         conn.execute(f"COPY test_alias22 TO '{pq_path_22.as_posix()}' (FORMAT PARQUET)")
@@ -141,3 +141,4 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
 
     finally:
         conn.close()
+    

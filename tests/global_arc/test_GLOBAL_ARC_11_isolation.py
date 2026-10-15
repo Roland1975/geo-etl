@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_11_isolation.py
-# VERSION ID: 11
+# VERSION ID: 12
 import pytest
 import concurrent.futures
 import pyarrow as pa
@@ -64,12 +64,12 @@ def worker_step4(config: Any, task_id: str) -> int:
         table = f"mock_origins_isolation_{task_id}"
         contract = ParquetContractValidator._get_contract("exec_22_build_isochrone_origins")
         rows = [{
-            "origin_h3_res10": "613046197090779135::BIGINT", 
-            "centroid_h3_res15": "613046197090779135::BIGINT",
+            "origin_h3_cell": "613046197090779135::BIGINT",
+            "origin_anchor_h3_cell": "613046197090779135::BIGINT",
             "infra_types": "['primary']::VARCHAR[]"
         }]
         ContractMockBuilder.create_table(conn, table, contract, rows)
-        
+
         proc = ValhallaRoutingProcessor(conn, config=config)
         proc.process_isochrones(table, f"out_4_{task_id}", {"mode": "auto", "contour": 5, "origin_res": 10, "target_res": 10})
         res = conn.execute(f"SELECT COUNT(*) FROM out_4_{task_id}").fetchone()

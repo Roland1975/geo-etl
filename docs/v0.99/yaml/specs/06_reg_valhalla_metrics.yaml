@@ -1,10 +1,10 @@
 # docs/v0.99/yaml/specs/06_reg_valhalla_metrics.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
   title: "Business Rules - Valhalla Isochrones, Morphological Hulls & Metrics (REG-VAL / METRICS)"
   description: >
-    Règles métier régissant la préparation des origines H3 Res 15, l'extraction d'isochrones Valhalla,
-    le lissage morphologique adaptatif, la détection d'îlots et le calcul des métriques d'accessibilité.
+    Règles métier régissant la préparation multi-résolutions des origines ancrées par Ring H3 Res 12,
+    l'extraction d'isochrones Valhalla, le lissage morphologique adaptatif, la détection d'îlots et le calcul des métriques d'accessibilité.
 
 specifications:
   - id: "REG-VAL-02"
@@ -30,11 +30,13 @@ specifications:
   - id: "REG-VAL-04"
     perimeters:
       - "ALIAS_ROUTING"
-    title: "Asymmetric Seeding & Macro/Micro Separation"
+    title: "Asymmetric Seeding & Concentric H3 Res 12 Network Anchoring"
     description: >
-      Ancre les origines isochrones sur le réseau routier et transit réel à partir des centroïdes H3 Res 15
-      pré-calculés dans l'Alias 22 via résolution directe en C/H3 (`h3_cell_to_res15_centroid_udf`).
-    implementation: "core/udfs_h3_indexing.py::_h3_cell_to_res15_centroid_arrow_udf"
+      Ancre chaque macro-cellule d'origine (Résolutions 8, 9 et 10) sur le réseau routier habitable
+      (`primary`, `secondary`, `tertiary`, `residential`) et de transport de surface (Tram `0`, Bus `3`)
+      à Résolution H3 12 (`origin_anchor_h3_cell`) via un test Ring 0 suivi d'une expansion en anneaux
+      concentriques (`grid_ring`) lorsque le centroïde mathématique tombe hors réseau.
+    implementation: "core/logic_22_build_isochrone_origins.py::resolve_anchor_cell"
     test_binding: "test_REG_VAL_04_adaptative.py"
 
   - id: "REG-VAL-05"
@@ -45,7 +47,7 @@ specifications:
     description: >
       Défini globalement pour piloter la séquence d'extraction des isochrones (Alias 25), de polyfill (Alias 26),
       de lissage (Alias 27) et de consolidation analytique (Alias 30/32). Injecte les modificateurs de vitesse dans Valhalla.
-    implementation: "origin_centroid & costing_options"
+    implementation: "origin_anchor_h3_cell & costing_options"
     test_binding: "test_REG_VAL_05_parametric.py"
 
   - id: "REG-VAL-06"
@@ -71,13 +73,14 @@ specifications:
   - id: "REG-VAL-08"
     perimeters:
       - "ALIAS_ROUTING"
-    title: "Deterministic Multi-Modal Multiplier"
+    title: "Deterministic Multi-Modal Multiplier & Ring Tie-Breaking"
     description: >
-      La génération des origines (Alias 22) est strictement décorrélée des profils et fige un seul centroïde
-      mathématique (Res 15) via un GROUP BY unique par cellule Res 10 active et résolution directe `h3_cell_to_res15_centroid_udf`
-      sans WKT ni GEOS. La Matrice de Couverture (Alias 26) est générée directement à plat en PyArrow sans jamais passer par des tableaux (ARRAY/LIST) ni UNNEST SQL.
+      La génération des origines (Alias 22) est déclinée concurremment sur les résolutions `[8, 9, 10]` et garantit
+      strictement une seule origine par macro-cellule active (`origin_h3_cell`), avec sélection déterministe de
+      `origin_anchor_h3_cell` sur le premier anneau H3 Res 12 actif (tri par distance angulaire au centroïde puis BIGINT croissant).
+      La Matrice de Couverture (Alias 26) est générée directement à plat en PyArrow sans jamais passer par des tableaux (ARRAY/LIST) ni UNNEST SQL.
     implementation: "core/logic_22_build_isochrone_origins.py & core/logic_26_polyfill_isochrones.py"
-    test_binding: "N/A"
+    test_binding: "test_REG_VAL_04_adaptative.py"
 
   - id: "REG-METRICS-01"
     perimeters:

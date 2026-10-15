@@ -10,46 +10,55 @@ Un fichier d'export contenant l'état actuel de la codebase (fichiers Python, IN
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF (SEULE ZONE À MODIFIER PAR ITÉRATION) ]
 ================================================================================
-# GEO ETL — Mission Brief v0.98 (Option 2 - Lot 2/2) : Refactoring OOP de la Couche `core/` (`BaseProcessor` & `BaseMapReduceProcessor`) [GLOBAL-ARC-31] [GLOBAL-ARC-42] [GLOBAL-ARC-48]
 
-Ce document spécifie le second volet du plan d'industrialisation OOP visant à factoriser la mécanique interne des processeurs métier (`core/logic_*.py`) : initialisation spatiale, gestion des répertoires temporaires de chunks, génération des relations vides sous contrat, assemblage par `VIEW` virtuelle et orchestration des pools Map-Reduce (`ThreadPoolExecutor` / `ProcessPoolExecutor` en contexte `spawn`).
 
----
+# GEO ETL — Mission Brief v0.99.2 (Lot 2/3) : Refonte Multi-Concurrente de l'Alias 22 (`build_isochrone_origins`) & Ancrage Métier par Ring H3 Res 12 [REG-VAL-04] [REG-VAL-08] [GLOBAL-ARC-42] [GLOBAL-ARC-48]
 
-## Volet 1 : Création du Socle OOP Métier (`core/base_processor.py`)
-1. **`BaseProcessor`** :
-   * `__init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None, load_spatial: bool = True)` : Initialise `self.conn`, `self.config` (avec résolution optionnelle de `CONFIG` par défaut), `self._temp_dirs: List[Path] = []`. Si `load_spatial` est `True`, exécute `self.conn.execute("LOAD spatial;")` et appelle `register_core_spatial_udfs(self.conn)` `[GLOBAL-ARC-29]`.
-   * Gestion du cycle de vie temporaire :
-     * `create_temp_workspace(prefix: str) -> Tuple[Path, Path]` : Crée et enregistre `root_temp_dir` et `chunks_dir` dans `self._temp_dirs`.
-     * `cleanup() -> None` : Supprime tous les dossiers de `self._temp_dirs` et vide la liste.
-   * Résilience aux états vides `[GLOBAL-ARC-14]` `[GLOBAL-ARC-37]` :
-     * `create_empty_contract_relation(output_name: str, contract: Dict[str, str], is_view: bool = True) -> None` : Génère une `VIEW` ou `TABLE` vide (`WHERE 1=0`) respectant strictement les types du contrat SSOT (avec préservation explicite du CRS sur les colonnes `GEOMETRY`).
-   * Assemblage Zero-RAM `[GLOBAL-ARC-44]` `[GLOBAL-ARC-50]` :
-     * `create_chunks_view(view_name: str, chunks_dir: Path, select_clause: str = "*", order_by: Optional[str] = None, group_by: Optional[str] = None) -> None` : Instancie la `CREATE VIEW` virtuelle sur `read_parquet('<chunks_dir>/chunk_*.parquet')`.
-2. **`BaseMapReduceProcessor(BaseProcessor)`** :
-   * Partitionnement spatial et Z-Order `[GLOBAL-ARC-41]` :
-     * `compute_batches(items: List[Any], is_io_bound: bool = False, use_batch_limit: bool = True) -> Tuple[List[List[Any]], int]` : Calcule `dynamic_batch_size` et découpe `items` selon `global.cpu_max_workers` / `global.io_max_workers` et `global.spatial_batch_size_cpu` / `global.spatial_batch_size_io`.
-   * Exécution concurrente Fail-Fast `[GLOBAL-ARC-27]` `[GLOBAL-ARC-42]` `[GLOBAL-ARC-48]` :
-     * `run_spawn_process_pool(worker_fn: Callable[..., Any], batches: List[List[Any]], *static_args: Any, max_workers: Optional[int] = None, on_chunk_done: Optional[Callable[[Any], None]] = None) -> None` : Exécute un `ProcessPoolExecutor` avec `mp_context=multiprocessing.get_context("spawn")`, annule immédiatement les futures en cas d'exception et propage l'erreur.
-     * `run_thread_pool(worker_fn: Callable[..., Any], batches: List[List[Any]], *static_args: Any, max_workers: Optional[int] = None) -> None` : Exécute un `ThreadPoolExecutor` avec annulation Fail-Fast `[GLOBAL-ARC-27]`.
-   * Confinement des workers (`@staticmethod`) `[GLOBAL-ARC-42]` `[GLOBAL-ARC-48]` :
-     * `@staticmethod def init_worker_connection(config: Dict[str, Any], context_id: str, throttle_pyarrow: bool = True, load_spatial: bool = True, register_udfs: bool = True) -> Tuple[duckdb.DuckDBPyConnection, int]` : Applique `pa.set_cpu_count(1)` / `pa.set_io_thread_count(1)`, ouvre la connexion DuckDB isolée, exécute `PRAGMA disable_progress_bar`, résout `row_group_size` et retourne `(conn_thread, row_group_size)`.
+Ce document spécifie la refonte de l'Alias 22 (`exec_22_build_isochrone_origins` & `core/logic_22_build_isochrone_origins.py`) afin de remplacer le centroïde mathématique aveugle (`centroid_h3_res15`) par une **origine métier ancrée sur le réseau réel à Résolution 12** (`origin_anchor_h3_cell`) via recherche en anneaux concentriques (`grid_ring`), déclinée en parallèle sur les 3 résolutions `global.h3_resolutions = [8, 9, 10]`.
 
 ---
 
-## Volet 2 : Purge des UDFs Locales Redondantes & Migration des Processeurs (`core/logic_10` à `logic_35`)
-1. Supprimer `_register_parent_udf` dans `core/logic_26_polyfill_isochrones.py` (déjà couverte par `register_core_spatial_udfs`).
-2. Migrer `SpatialIndexingProcessor` (`logic_10`), `ValhallaRoutingProcessor` (`logic_25`), `IsochronePolyfillProcessor` (`logic_26`), `IsochroneSmoothingProcessor` (`logic_27`) et `MetricsComputeProcessor` (`logic_30`) sur `BaseMapReduceProcessor`.
-   * **Garde-fou `spawn` / `pickle`** : Les méthodes `_process_chunk` de `logic_10`, `logic_26` et `logic_27` doivent impérativement rester des `@staticmethod` prenant `config: Dict[str, Any]` en paramètre (sans passer `self`) et utiliser `BaseMapReduceProcessor.init_worker_connection(...)`. Conserver `def _update_progress` dans `logic_25` (`[GLOBAL-ARC-39]`).
-3. Migrer `SemanticFilteringProcessor` (`logic_15`), `FeatureStoreProcessor` (`logic_20`, avec `load_spatial=False`), `IsochroneOriginsProcessor` (`logic_22`), `MetricsAssembleProcessor` (`logic_32`, avec `load_spatial=False`) et `TopologyProcessor` (`logic_35`) sur `BaseProcessor`.
+## Volet 1 : Contrat SSOT Agnostique (`config/contracts/contract_22_build_isochrone_origins.yaml`)
+1. Mettre à jour `config/contracts/contract_22_build_isochrone_origins.yaml` pour adopter un nommage agnostique à la résolution :
+   * `origin_h3_cell` (`BIGINT`) : Identifiant de la macro-cellule d'origine (Res 8, 9 ou 10 selon le fichier).
+   * `origin_anchor_h3_cell` (`BIGINT`) : Cellule H3 Résolution 12 (`global.origin_anchor_h3_resolution`) servant d'origine métier ancrée sur le réseau pour Valhalla.
+   * `infra_types` (`VARCHAR[]`) : Liste dédupliquée des types d'infrastructures traversant la macro-cellule.
+2. Maintenir la compatibilité transitoire dans les mocks (`tests/utils_mock_factories.py` et `tests/global_arc/test_GLOBAL_ARC_11_isolation.py`, `tests/reg/test_REG_H3_SCH_02_03_contracts.py`) en attendant la bascule aval du Lot `v0.99.3` (ou supporter dynamiquement `origin_h3_cell` / `origin_h3_res10` dans `logic_25` si requis par les tests existants).
 
 ---
 
-## Volet 3 : Alignement Coordonné des Meta-Tests Statiques (`tests/test_GLOBAL_ARC_40_44_scale_up.py`)
-1. Adapter `test_GLOBAL_ARC_42_and_48_concurrency_executors_enforcement` et `test_GLOBAL_ARC_44_zero_ram_reduce_view` dans `tests/test_GLOBAL_ARC_40_44_scale_up.py` pour qu'ils vérifient :
-   * L'implémentation de `ProcessPoolExecutor` (`spawn`), `pa.set_cpu_count(1)`, `ThreadPoolExecutor` et `CREATE VIEW` au sein de `core/base_processor.py`.
-   * L'héritage `BaseMapReduceProcessor` / `BaseProcessor` et la présence de `_process_chunk` et de l'assemblage par vue virtuelle dans les modules `core/logic_*.py` concernés.
-2. Mettre à jour `docs/v0.99/yaml/specs/02_global_arc_contracts_qa.yaml` et `03_global_arc_scale_up.yaml` pour refléter `BaseProcessor` et `BaseMapReduceProcessor`.
+## Volet 2 : Algorithme d'Ancrage Métier par Ring Concentrique Res 12 (`core/logic_22_build_isochrone_origins.py`)
+1. **Réseaux éligibles pour l'ancrage** :
+   * Routes (`transportation_segment`) : les 4 classes habitables (`primary`, `secondary`, `tertiary`, `residential`, lues depuis `alias_25__build_isochrones.habitable_roads_classes` ou paramètre équivalent).
+   * Transports en commun (`transit_route`) : lignes de **Tram** (`route_type = '0'` -> `'transit_0'`) et de **Bus** (`route_type = '3'` -> `'transit_3'`), ainsi que `'transit_1'` / `'transit_2'` présents dans `transit_route` pour `infra_types`.
+2. **Extraction WGS84 & Indexation Fine Res 12 (Sans polluer l'Entity Store)** :
+   * Hériter de `BaseMapReduceProcessor`.
+   * À partir des géométries des segments routiers éligibles et des lignes de tram/bus, densifier en WGS84 (`OGC:CRS84`) et extraire l'ensemble de référence des cellules H3 Résolution 12 (`anchor_res = int(self.config["global.origin_anchor_h3_resolution"])`, soit `12`) effectivement traversées par au moins une de ces infrastructures.
+3. **Algorithme de Recherche par Anneaux Concentriques (`Ring Search` Res 12) pour chaque résolution $R \in \{8, 9, 10\}$** :
+   * Pour chaque macro-cellule active $C_R$ (issue de `unnest(h3_res{R})`) traversée par au moins une des 4 routes ou lignes de tram/bus :
+     1. Calculer le centroïde mathématique WGS84 de $C_R$ (`cell_to_latlng(C_R)`).
+     2. Convertir ce centroïde en cellule H3 de résolution 12 : $c_{12} = \text{latlng\_to\_cell}(\text{lat}, \text{lng}, 12)$.
+     3. **Test Ring 0** : Si $c_{12}$ appartient au set des cellules Res 12 actives traversées par le réseau, retenir `origin_anchor_h3_cell` $= c_{12}$.
+     4. **Expansion Ring $+1, +2, +3\dots$** : Sinon, itérer sur $k = 1, 2, 3, \dots$ via `h3.grid_ring(c12_hex, k)` (ou `k_ring` / distance H3) jusqu'à trouver au moins une cellule Res 12 active dans l'anneau $k$.
+     5. **Sélection Déterministe `[REG-VAL-08]`** : Parmi les cellules Res 12 actives du premier anneau $k$ positif, trier de manière déterministe (par distance angulaire au centroïde mathématique puis par identifiant `BIGINT` croissant) et sélectionner la première comme `origin_anchor_h3_cell`.
+4. **Architecture Multi-Concurrente** :
+   * Exécuter la résolution des origines et la génération des 3 tables de sortie en parallèle via `BaseMapReduceProcessor` (`run_spawn_process_pool` ou `run_thread_pool`).
+
+---
+
+## Volet 3 : Génération des 3 Fichiers par Résolution (`executors/exec_22_build_isochrone_origins.py`) & Tests
+1. **`exec_22_build_isochrone_origins.py`** :
+   * Lire `global.h3_resolutions` (`[8, 9, 10]`) et `global.active_h3_resolution` (`9`).
+   * Générer et valider sous contrat Zero-Trust `[GLOBAL-ARC-36]` les 3 fichiers :
+     * `routing_origins_res8_<toi>.parquet`
+     * `routing_origins_res9_<toi>.parquet`
+     * `routing_origins_res10_<toi>.parquet`
+2. **Tests Unitaires** :
+   * Créer ou mettre à jour un test unitaire dédié vérifiant :
+     * Qu'une macro-cellule dont le centroïde Res 12 est traversé par une route retient directement ce centroïde (Ring 0).
+     * Qu'une macro-cellule dont le centroïde Res 12 tombe hors réseau (ex. parc/eau) sélectionne de manière déterministe la cellule Res 12 active sur le ring $+1$ ou $+2$.
+
+
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
