@@ -49,7 +49,7 @@ Ce document spécifie le second volet du plan d'industrialisation OOP visant à 
 1. Adapter `test_GLOBAL_ARC_42_and_48_concurrency_executors_enforcement` et `test_GLOBAL_ARC_44_zero_ram_reduce_view` dans `tests/test_GLOBAL_ARC_40_44_scale_up.py` pour qu'ils vérifient :
    * L'implémentation de `ProcessPoolExecutor` (`spawn`), `pa.set_cpu_count(1)`, `ThreadPoolExecutor` et `CREATE VIEW` au sein de `core/base_processor.py`.
    * L'héritage `BaseMapReduceProcessor` / `BaseProcessor` et la présence de `_process_chunk` et de l'assemblage par vue virtuelle dans les modules `core/logic_*.py` concernés.
-2. Mettre à jour `docs/v0.98/yaml/specs/02_global_arc_contracts_qa.yaml` et `03_global_arc_scale_up.yaml` pour refléter `BaseProcessor` et `BaseMapReduceProcessor`.
+2. Mettre à jour `docs/v0.99/yaml/specs/02_global_arc_contracts_qa.yaml` et `03_global_arc_scale_up.yaml` pour refléter `BaseProcessor` et `BaseMapReduceProcessor`.
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================

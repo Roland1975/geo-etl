@@ -1,5 +1,5 @@
 # tests/conftest.py
-# VERSION ID: 33
+# VERSION ID: 34
 
 import pytest
 import duckdb
@@ -19,7 +19,7 @@ def get_mock_config() -> Dict[str, Any]:
     """
     Provides a globally compliant StrictConfig mock utilizing the new DAG alias naming.
     [GLOBAL-ARC-25] & [GLOBAL-ARC-47] Includes the unified hardware profiles, routing constraints,
-    elastic RAM, and the 3-way split (Alias 25, Alias 26, Alias 27).
+    elastic RAM, global thematic flags, multi-resolution [8, 9, 10], and the 3-way split (Alias 25, 26, 27).
     [REG-FLT-SEM-01] Uses <schema>_filter_values coupled with SSOT filter_in.
     """
     return {
@@ -35,10 +35,31 @@ def get_mock_config() -> Dict[str, Any]:
         "global.toi_name": "test_toi",
         "global.toi": [4.34, 50.80, 4.37, 50.82],
         "global.h3_resolutions": [8, 9, 10],
+        "global.active_h3_resolution": 9,
+        "global.origin_anchor_h3_resolution": 12,
         "global.segmentize_step_m": 5.0,
         "global.export_parquet": False,
         "global.transit_baseline_dir": "data/baselines/transit",
         "global.overture_base_dir": "data/in/overture",
+
+        "global.addresses_address": True,
+        "global.buildings_building": True,
+        "global.places_place": True,
+        "global.transportation_segment": True,
+        "global.transit_route": True,
+        "global.transit_stop": True,
+        "global.base_land_use": True,
+        "global.base_water": True,
+        "global.base_bathymetry": False,
+        "global.base_infrastructure": False,
+        "global.base_land": False,
+        "global.base_land_cover": False,
+        "global.buildings_building_part": False,
+        "global.divisions_division": False,
+        "global.divisions_division_area": False,
+        "global.divisions_division_boundary": False,
+        "global.transportation_connector": False,
+
         "global.routing_profiles": [
             {"mode": "pedestrian", "contour": 5, "origin_res": 10, "target_res": 10},
             {"mode": "auto", "contour": 10, "origin_res": 10, "target_res": 10},
@@ -62,19 +83,10 @@ def get_mock_config() -> Dict[str, Any]:
         "alias_05__ingest_overture_transit.enabled": True,
         "alias_05__ingest_overture_transit.overture_release": "2024-04-16",
         "alias_05__ingest_overture_transit.overture_source_dataset": "overture",
-        "alias_05__ingest_overture_transit.places_place": True,
-        "alias_05__ingest_overture_transit.buildings_building": True,
-        "alias_05__ingest_overture_transit.transportation_segment": True,
 
         "alias_10__build_entity_store.enabled": True,
-        "alias_10__build_entity_store.places_place": True,
-        "alias_10__build_entity_store.buildings_building": True,
-        "alias_10__build_entity_store.transportation_segment": True,
 
         "alias_15__filter_entity_store.enabled": True,
-        "alias_15__filter_entity_store.places_place": True,
-        "alias_15__filter_entity_store.buildings_building": True,
-        "alias_15__filter_entity_store.transportation_segment": True,
         "alias_15__filter_entity_store.addresses_address_filter_values": ["*"],
         "alias_15__filter_entity_store.base_land_use_filter_values": ["residential", "developed", "park"],
         "alias_15__filter_entity_store.base_water_filter_values": ["river", "canal", "pond"],
@@ -88,9 +100,6 @@ def get_mock_config() -> Dict[str, Any]:
         "alias_15__filter_entity_store.dedup_h3_resolution": 15,
 
         "alias_20__build_feature_store.enabled": True,
-        "alias_20__build_feature_store.target_resolutions": [9, 10],
-        "alias_20__build_feature_store.places_place": True,
-        "alias_20__build_feature_store.buildings_building": True,
 
         "alias_22__build_isochrone_origins.enabled": True,
         "alias_22__build_isochrone_origins.depends_on": ["alias_15__filter_entity_store"],
@@ -105,17 +114,6 @@ def get_mock_config() -> Dict[str, Any]:
         "alias_25__build_isochrones.valhalla_timeout_sec": 30,
         "alias_25__build_isochrones.island_area_ratio_thresholds": '{"pedestrian": 0.1, "bicycle": 0.1, "auto": 0.1, "transit": 0.1}',
         "alias_25__build_isochrones.isochrone_smoothing_profiles": {},
-        "alias_25__build_isochrones.isochrone_hull_profiles": {
-            "pedestrian": {
-                5: {"method": "concave", "ratio": 0.2, "tolerance": 0.001},
-                15: {"method": "concave", "ratio": 0.15, "tolerance": 15.0}
-            },
-            "auto": {
-                5: {"method": "concave", "ratio": 0.2, "tolerance": 0.001},
-                10: {"method": "concave", "ratio": 0.2, "tolerance": 0.001},
-                15: {"method": "concave", "ratio": 0.2, "tolerance": 0.001}
-            }
-        },
         "alias_25__build_isochrones.habitable_roads_classes": ["primary", "secondary", "residential"],
 
         "alias_26__polyfill_isochrones.enabled": True,

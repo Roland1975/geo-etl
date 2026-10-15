@@ -1,5 +1,5 @@
 # tests/ui/test_UI_PORTAL_01_geojson.py
-# VERSION ID: 16
+# VERSION ID: 17
 import duckdb
 import pytest
 import json
@@ -20,7 +20,7 @@ def test_UI_PORTAL_01_geojson_extraction_parity(memory_db: duckdb.DuckDBPyConnec
     matrix_dir = step_dirs["alias_26__polyfill_isochrones"]
 
     mock_config = get_mock_config()
-    mock_config["alias_25__build_isochrones.isochrone_hull_profiles"] = {
+    mock_config["alias_27__smooth_isochrones.isochrone_hull_profiles"] = {
         "auto": {5: {"method": "concave", "ratio": 0.15, "tolerance": 25.0}},
         "pedestrian": {15: {"method": "convex"}}
     }
@@ -61,7 +61,6 @@ def test_UI_PORTAL_01_geojson_extraction_parity(memory_db: duckdb.DuckDBPyConnec
         assert "area_concave_balanced" in props
         assert props["ini_hull_desc"] == "Concave Équilibré (0.15)"
         assert props["ini_matched_variant"] == "concave_balanced"
-
 
 def test_UI_PORTAL_01_empty_state_and_errors(tmp_path: Path) -> None:
     """

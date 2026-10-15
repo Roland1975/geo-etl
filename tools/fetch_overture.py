@@ -1,5 +1,5 @@
 # tools/fetch_overture.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import argparse
 import sys
@@ -52,12 +52,16 @@ def fetch_overture(dataset_override: Optional[str] = None, fetch_all: bool = Fal
         schemas_to_run = OVERTURE_SCHEMAS
     else:
         for s in OVERTURE_SCHEMAS:
-            key = f"{alias_prefix}.{s}"
-            if key in config and bool(config[key]):
+            alias_key = f"{alias_prefix}.{s}"
+            global_key = f"global.{s}"
+            if alias_key in config:
+                if bool(config[alias_key]):
+                    schemas_to_run.append(s)
+            elif global_key in config and bool(config[global_key]):
                 schemas_to_run.append(s)
 
     if not schemas_to_run:
-        logger.warning(f"No Overture schemas activated in {alias_prefix} configuration.")
+        logger.warning(f"No Overture schemas activated in {alias_prefix} or global configuration.")
         return
 
     out_dir = Path(overture_base_dir) / release_version / dataset_name
@@ -71,7 +75,7 @@ def fetch_overture(dataset_override: Optional[str] = None, fetch_all: bool = Fal
         if schema.startswith("transit_"):
             continue
 
-        theme, feature_type = schema.split('_', 1)
+        theme, feature_type = schema.split("_", 1)
         raw_file = out_dir / f"raw_{schema}_{dataset_name}.parquet"
 
         logger.info(f"   -> Fetching '{schema}' into {raw_file}...")
@@ -91,7 +95,6 @@ def fetch_overture(dataset_override: Optional[str] = None, fetch_all: bool = Fal
             sys.exit(1)
 
     logger.info("✅ Overture fetch complete.")
-
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format='\033[96m%(levelname)s:\033[0m %(message)s')

@@ -1,5 +1,5 @@
 # executors/base_executor.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -38,13 +38,19 @@ class BaseExecutor:
             if candidate.exists():
                 return candidate
         return None
-
+    
     def get_active_schemas(self) -> List[str]:
-        return [
-            s for s in OVERTURE_SCHEMAS
-            if f"{self.alias_name}.{s}" in self.config and bool(self.config[f"{self.alias_name}.{s}"])
-        ]
-
+        active: List[str] = []
+        for s in OVERTURE_SCHEMAS:
+            alias_key = f"{self.alias_name}.{s}"
+            global_key = f"global.{s}"
+            if alias_key in self.config:
+                if bool(self.config[alias_key]):
+                    active.append(s)
+            elif global_key in self.config and bool(self.config[global_key]):
+                active.append(s)
+        return active
+    
     def export_and_validate(
         self,
         conn: duckdb.DuckDBPyConnection,

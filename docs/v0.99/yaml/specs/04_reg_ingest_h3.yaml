@@ -1,4 +1,4 @@
-# docs/v0.98/yaml/specs/04_reg_ingest_h3.yaml
+# docs/v0.99/yaml/specs/04_reg_ingest_h3.yaml
 # VERSION ID: 02
 document:
   title: "Business Rules - Ingestion, DAG Routing & H3 Indexing (REG-DL / GEN / H3 / GEO-04)"

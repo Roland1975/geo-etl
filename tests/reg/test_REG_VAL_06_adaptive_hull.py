@@ -1,5 +1,5 @@
 # tests/reg/test_REG_VAL_06_adaptive_hull.py
-# VERSION ID: 07
+# VERSION ID: 08
 import pytest
 import shapely
 import shapely.wkb
@@ -105,11 +105,10 @@ def test_REG_VAL_06_sql_expression_generation() -> None:
 def test_REG_VAL_06_ini_configuration_integrity() -> None:
     """
     [GLOBAL-ARC-25 / REG-VAL-06] Verifies that 100% of declared routing_profiles in active INI
-    have a matching explicit hull definition with no missing tuples.
+    have a matching explicit hull definition in alias_27__smooth_isochrones with no missing tuples.
     """
-    # [GLOBAL-ARC-25] Cross-step routing_profiles parameter relocated to global
     routing_profiles = CONFIG["global.routing_profiles"]
-    hull_profiles = CONFIG["alias_25__build_isochrones.isochrone_hull_profiles"]
+    hull_profiles = CONFIG["alias_27__smooth_isochrones.isochrone_hull_profiles"]
 
     for profile in routing_profiles:
         mode = profile["mode"]
