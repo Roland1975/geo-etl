@@ -1,4 +1,4 @@
-# docs/v0.95/yaml/pipeline/00_meta_schema.yaml
+# docs/v0.96/yaml/pipeline/00_meta_schema.yaml
 # VERSION ID: 03
 document:
   title: "GEO ETL Meta-Schema (DAG Architecture)"

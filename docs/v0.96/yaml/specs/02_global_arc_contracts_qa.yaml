@@ -1,18 +1,18 @@
-# docs/v0.95/yaml/specs/02_global_arc_contracts_qa.yaml
-# VERSION ID: 01
+# docs/v0.96/yaml/specs/02_global_arc_contracts_qa.yaml
+# VERSION ID: 02
 document:
   title: "Architectural Constraints - Contracts, Lineage & DevEx (GLOBAL-ARC 28-39)"
-  description: "Règles régissant les mocks pilotés par contrat, l'idempotence des UDFs, la validation Zero Trust, la préservation du CRS et la prévention des deadlocks."
+  description: "Règles régissant les mocks pilotés par contrat, le socle OOP de tests, l'idempotence des UDFs, la validation Zero Trust, la préservation du CRS et la prévention des deadlocks."
 
 specifications:
   - id: "GLOBAL-ARC-28"
     perimeters:
       - "TESTS"
       - "ALIAS_QA"
-    title: "SSOT-Driven Mocks & OOP Factories (Anti-Blind Mocks)"
-    description: "Les tables temporaires et les environnements complexes des tests unitaires DOIVENT être générés via ContractMockBuilder ou via des Factories centralisées pour garantir l'héritage du schéma SSOT. Le SQL d'insertion en dur est formellement interdit."
-    implementation: "ContractMockBuilder, ValhallaMockFactory, QAHubMockFactory"
-    test_binding: "tests/utils_mock.py, tests/utils_mock_factories.py"
+    title: "SSOT-Driven Mocks & OOP Test Hierarchy (Anti-Blind Mocks)"
+    description: "Les tables temporaires et les environnements complexes des tests unitaires DOIVENT être générés via ContractMockBuilder, BaseGeoETLTest / BaseValhallaTest ou via des Factories centralisées pour garantir l'héritage du schéma SSOT. Le SQL d'insertion en dur est formellement interdit."
+    implementation: "ContractMockBuilder, BaseGeoETLTest, BaseValhallaTest, ValhallaMockFactory, QAHubMockFactory"
+    test_binding: "tests/base_test.py, tests/utils_mock.py, tests/utils_mock_factories.py, test_GLOBAL_ARC_28_anti_blind_mocks.py"
 
   - id: "GLOBAL-ARC-29"
     perimeters:
@@ -33,10 +33,11 @@ specifications:
   - id: "GLOBAL-ARC-31"
     perimeters:
       - "GLOBAL"
+      - "TESTS"
     title: "Code Deduplication & Token Optimization"
-    description: "L'orchestration des pools de threads, la génération de la Piste d'Audit, la résolution des chemins et les assertions géométriques doivent strictement utiliser les utilitaires partagés centralisés et sous-modules fractals."
-    implementation: "execute_concurrent_batch(), trigger_continuous_audits(), resolve_dependencies()"
-    test_binding: "test_GLOBAL_ARC_31_utils.py"
+    description: "L'orchestration des pools de threads, la génération de la Piste d'Audit, la résolution des chemins, les assertions géométriques et l'inspection statique hors commentaires des meta-tests doivent strictement utiliser les utilitaires partagés centralisés et sous-modules fractals."
+    implementation: "execute_concurrent_batch(), trigger_continuous_audits(), resolve_dependencies(), read_code_without_comments()"
+    test_binding: "test_GLOBAL_ARC_31_utils.py, tests/base_test.py"
 
   - id: "GLOBAL-ARC-32"
     perimeters:

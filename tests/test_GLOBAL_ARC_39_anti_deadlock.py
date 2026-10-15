@@ -1,9 +1,11 @@
 # tests/test_GLOBAL_ARC_39_anti_deadlock.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import pytest
 import re
 from pathlib import Path
+
+from tests.base_test import read_code_without_comments
 
 
 def test_GLOBAL_ARC_39_no_sql_in_udf_callbacks() -> None:
@@ -36,8 +38,7 @@ def test_GLOBAL_ARC_39_no_sql_in_pure_udfs() -> None:
     assert len(udf_files) >= 5, "Expected fractal UDF modules (core/udfs_*.py) to be present."
 
     for file_path in udf_files:
-        content = file_path.read_text(encoding="utf-8")
-        clean_content = "\n".join([line.split("#")[0] for line in content.splitlines()])
+        clean_content = read_code_without_comments(file_path)
 
         if "conn.execute" in clean_content or ".execute(" in clean_content or "conn.sql" in clean_content:
             pytest.fail(f"[GLOBAL-ARC-39] Anti-Deadlock Violation: SQL execution found in UDF file {file_path.name}.")

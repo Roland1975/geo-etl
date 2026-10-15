@@ -1,0 +1,150 @@
+================================================================================
+[ META-PROMPT INITIO : MODE EXPERT & MICRO-AUDIT ]
+================================================================================
+Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité. 
+Ton rôle est de mener une implémentation chirurgicale sur une portion spécifique de la base de code de "GEO ETL", sans te perdre dans le contexte global non pertinent.
+
+Un fichier d'export contenant l'état actuel de la codebase (fichiers Python, INI, YAML SSOT, etc.) est fourni avec ce prompt. Il constitue l'Unique Source de Vérité (SSOT) de l'architecture.
+
+
+
+================================================================================
+# GEO ETL — Mission Brief v0.96 : Refactoring OOP & Déduplication de la Suite de Tests [GLOBAL-ARC-31] [GLOBAL-ARC-28]
+================================================================================
+
+Ce document spécifie le plan d'industrialisation et de déduplication de la suite de tests (`tests/`) afin d'éliminer ~350 lignes de code boilerplate (fixtures redéclarées, séquences répétitives `ContractMockBuilder` + `COPY TO PARQUET`, setups Valhalla dupliqués, tests redondants) tout en préservant 100 % des assertions métier et de la conformité SSOT.
+
+---
+
+## Volet 1 : Création du Socle OOP de Tests (`tests/base_test.py`)
+1. **`BaseGeoETLTest`** :
+   * Classe de base pure (sans héritage `unittest.TestCase` ni préfixe `Test`) injectant automatiquement `self.db` (`memory_db`), `self.tmp_path` (`tmp_path`) et `self.config` (`get_mock_config()`) via une fixture `@pytest.fixture(autouse=True)`.
+   * Helpers SSOT `[GLOBAL-ARC-28]` :
+     * `given_table(table_name, contract, rows=None)` : Crée la table en mémoire via `ContractMockBuilder.create_table`.
+     * `given_master_table(table_name, rows=None, resolutions=[10], include_siblings=False)` : Résout le contrat Master et crée la table.
+     * `given_parquet(table_name, contract, rows=None, filename=None) -> Path` : Crée la table via `ContractMockBuilder` et l'exporte en Parquet dans `self.tmp_path`.
+   * Helpers d'assertions `[GLOBAL-ARC-31]` :
+     * `assert_count(table_name, expected: int)` (encapsulant `verify_row_count`).
+     * `assert_survives(table_name, entity_id: str)` (encapsulant `verify_survival`).
+     * `assert_eliminated(table_name, entity_id: str)` (encapsulant `verify_elimination`).
+2. **`BaseValhallaTest(BaseGeoETLTest)`** :
+   * Configure automatiquement `self.config["alias_25__build_isochrones.valhalla_api_url"] = "http://mock"`.
+   * Expose `given_origins_and_mock_api(mock_post, coords=None, table_name="mock_origins", h3_res10=..., h3_res15=..., infra_types=...) -> str` qui orchestre `ValhallaMockFactory.setup_mock_valhalla_response` et `ValhallaMockFactory.create_mock_routing_origins`.
+3. **Helper d'inspection statique** :
+   * Fonction `read_code_without_comments(file_path: Path, strip_sql_comments: bool = False) -> str` centralisant la suppression des commentaires `#` (et optionnellement `--`) pour les meta-tests d'architecture (`ARC-28`, `ARC-39`, `ARC-40..50`).
+
+---
+
+## Volet 2 : Factorisation de la Famille Valhalla (`tests/test_REG_VAL_02` à `07`)
+1. Migrer `tests/test_REG_VAL_02_reprojection.py`, `tests/test_REG_VAL_03_smoothing.py`, `tests/test_REG_VAL_04_adaptative.py`, `tests/test_REG_VAL_05_parametric.py` et `tests/test_REG_VAL_07_islands.py` sur `BaseValhallaTest`.
+2. Dans `tests/test_REG_VAL_07_islands.py`, fusionner `test_REG_VAL_07_island_detection_true` et `test_REG_VAL_07_island_detection_false` en un seul test paramétré `@pytest.mark.parametrize("coords, expected_island", [...])`.
+
+---
+
+## Volet 3 : Purge des Doublons de Tests & Fixtures Locales Redondantes
+1. **`tests/test_GLOBAL_ARC_27_fail_fast.py`** :
+   * Supprimer la fonction dupliquée `test_GLOBAL_ARC_14_empty_state_resilience` (déjà couverte de manière exhaustive dans `tests/test_GLOBAL_ARC_14_empty_states.py`).
+   * Fusionner `test_GLOBAL_ARC_36_zero_trust_wrong_native_type` et `test_GLOBAL_ARC_36_zero_trust_wrong_complex_type` via `@pytest.mark.parametrize` en s'appuyant sur `BaseGeoETLTest`.
+2. **Consolidation des tests de contrats `REG-H3-SCH-01` & `REG-H3-SCH-02` (-2 fichiers)** :
+   * Fusionner `tests/test_REG_H3_SCH_01_master.py` dans `tests/test_REG_H3_SCH_01_parquet_contracts.py` (via `BaseGeoETLTest`), puis supprimer `tests/test_REG_H3_SCH_01_master.py`.
+   * Fusionner `tests/test_REG_H3_SCH_02_feature_store.py` dans `tests/test_REG_H3_SCH_02_parquet_contracts.py` (via `BaseGeoETLTest`), puis supprimer `tests/test_REG_H3_SCH_02_feature_store.py`.
+   * Mettre à jour `docs/v0.96/yaml/specs/04_reg_ingest_h3.yaml` si nécessaire pour refléter les bindings consolidés.
+3. **Suppression des fixtures `@pytest.fixture def memory_db` locales** :
+   * Purger la redéfinition locale de `memory_db` dans `tests/test_GLOBAL_ARC_10_geometry.py` et `tests/test_REG_METRICS_01_consolidation.py` (qui laissait en outre la connexion ouverte sans `close()`), et migrer `test_REG_METRICS_01_consolidation.py` sur `BaseGeoETLTest`.
+
+---
+
+## Volet 4 : Unification de `QAHubMockFactory` & Nettoyage des Meta-Tests Statiques
+1. **`tests/utils_mock_factories.py` & `tests/test_UI_PORTAL_02_hub.py`** :
+   * Enrichir `QAHubMockFactory.build_qa_hub_environment()` dans `tests/utils_mock_factories.py` pour qu'elle génère nativement les données bi-niveau (`basic_category / category` sur `places_place`, `subtype / class` sur `buildings_building`), le `siblings_ids` sur `transit_stop` (`['stop_hub_2']` déballé dans le Feature Store) et les `role_dirs` prêts à l'emploi.
+   * Refactoriser `tests/test_UI_PORTAL_02_hub.py` pour utiliser `QAHubMockFactory.build_qa_hub_environment()` au lieu de reconstruire manuellement les 6 répertoires et 9 fichiers Parquet sur 95 lignes, tout en vérifiant que `tests/test_UI_PORTAL_01_geojson.py` reste 100 % vert.
+2. **Meta-Tests Statiques (`ARC-28`, `ARC-39`, `ARC-40..50`)** :
+   * Utiliser `read_code_without_comments()` dans `tests/test_GLOBAL_ARC_39_anti_deadlock.py` et `tests/test_GLOBAL_ARC_40_44_scale_up.py`.
+
+
+
+
+================================================================================
+🛑 RÈGLES ABSOLUES & GARDES-FOUS (GÉNÉRIQUE)
+================================================================================
+- ZERO PLACEHOLDER : Ne génère JAMAIS de code ou YAML tronqué. Chaque fichier modifié doit être restitué dans son intégralité formelle. Interdiction des commentaires type `# ... reste du fichier ...`.
+- DECOUPLED MICRO VERSIONING : L'en-tête de CHAQUE fichier généré doit contenir `# VERSION ID: XX` (incrémenté). Ne modifie pas la macro-version.
+- TAG-DRIVEN TRACEABILITY : Maintiens rigoureusement la nomenclature `[GLOBAL-ARC-X]`, `[REG-X]`.
+- STRICT DELIVERY FORMAT : 1 fichier généré = 1 bloc de code Markdown exclusif.
+- STRICT BILINGUALISM : Code/HTML/SQL/Variables en anglais. Chat et descriptions métiers en français.
+- TOKEN ECONOMY : Aucun blabla introductif ou conclusif. Fournis directement les artefacts.
+- CONTROLLED ITERATIONS : Livre par petits lots (1 à 3 fichiers max par réponse). Termine par "SUIVANT" et attends mon accord.
+
+================================================================================
+🚀 MODE OPÉRATOIRE DE LA SESSION (PIPELINE EN PHASES STRICTES)
+================================================================================
+Ne passe JAMAIS à la phase suivante sans mon accord explicite (mot-clé "SUIVANT").
+
+Phase 0 : Angles Morts & Calibrage
+- Identifie les angles morts du présent prompt par rapport à l'objectif.
+- Propose des options de résolution avec avantages/inconvénients.
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT" et attends mon accord.
+
+Phase 1 : Assimilation & Diagnostic
+- Intègre mes choix de la Phase 0 de manière invisible.
+- Livre le diagnostic factuel et le plan de correction exact.
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT".
+
+Phase 2 : Implémentation (Fichiers)
+- Génère les fichiers ciblés dans leur INTÉGRALITÉ.
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT" jusqu'à ce que tous les fichiers soient livrés.
+
+Phase 3 : Validation Locale
+- J'exécute le code en local. Attends mon retour d'exécution (Succès/Erreur).
+- 👉 ARRÊT STRICT. 
+
+Phase 4 : Documentation, Tests & Clôture
+- Mise à jour des tests ou documentations associées (si non fait à la Phase 2).
+- 👉 ARRÊT STRICT. Formule tes observations finales et termine par "FIN DE L'ITÉRATION".
+
+---
+Démarre ta réponse par "🛠 Micro-audit Geo ETL initialisé." et enchaîne IMMÉDIATEMENT avec le livrable de la Phase 0.
+
+
+
+
+================================================================================
+🛑 RÈGLES ABSOLUES & GARDES-FOUS (GÉNÉRIQUE)
+================================================================================
+- ZERO PLACEHOLDER : Ne génère JAMAIS de code ou YAML tronqué. Chaque fichier modifié doit être restitué dans son intégralité formelle. Interdiction des commentaires type `# ... reste du fichier ...`.
+- DECOUPLED MICRO VERSIONING : L'en-tête de CHAQUE fichier généré doit contenir `# VERSION ID: XX` (incrémenté). Ne modifie pas la macro-version.
+- TAG-DRIVEN TRACEABILITY : Maintiens rigoureusement la nomenclature `[GLOBAL-ARC-X]`, `[REG-X]`.
+- STRICT DELIVERY FORMAT : 1 fichier généré = 1 bloc de code Markdown exclusif.
+- STRICT BILINGUALISM : Code/HTML/SQL/Variables en anglais. Chat et descriptions métiers en français.
+- TOKEN ECONOMY : Aucun blabla introductif ou conclusif. Fournis directement les artefacts.
+- CONTROLLED ITERATIONS : Livre par petits lots (1 à 3 fichiers max par réponse). Termine par "SUIVANT" et attends mon accord.
+
+================================================================================
+🚀 MODE OPÉRATOIRE DE LA SESSION (PIPELINE EN PHASES STRICTES)
+================================================================================
+Ne passe JAMAIS à la phase suivante sans mon accord explicite (mot-clé "SUIVANT").
+
+Phase 0 : Angles Morts & Calibrage
+- Identifie les angles morts du présent prompt par rapport à l'objectif.
+- Propose des options de résolution avec avantages/inconvénients.
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT" et attends mon accord.
+
+Phase 1 : Assimilation & Diagnostic
+- Intègre mes choix de la Phase 0 de manière invisible.
+- Livre le diagnostic factuel et le plan de correction exact.
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT".
+
+Phase 2 : Implémentation (Fichiers)
+- Génère les fichiers ciblés dans leur INTÉGRALITÉ.
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT" jusqu'à ce que tous les fichiers soient livrés.
+
+Phase 3 : Validation Locale
+- J'exécute le code en local. Attends mon retour d'exécution (Succès/Erreur).
+- 👉 ARRÊT STRICT. 
+
+Phase 4 : Documentation, Tests & Clôture
+- Mise à jour des tests ou documentations associées (si non fait à la Phase 2).
+- 👉 ARRÊT STRICT. Formule tes observations finales et termine par "FIN DE L'ITÉRATION".
+
+---
+Démarre ta réponse par "🛠 Micro-audit Geo ETL initialisé." et enchaîne IMMÉDIATEMENT avec le livrable de la Phase 0.

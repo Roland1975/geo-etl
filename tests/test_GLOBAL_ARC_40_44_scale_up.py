@@ -1,25 +1,26 @@
 # tests/test_GLOBAL_ARC_40_44_scale_up.py
-# VERSION ID: 09
+# VERSION ID: 10
+
 import pytest
 import re
 from pathlib import Path
 from core.engine import get_duckdb_connection
 from tests.conftest import get_mock_config
+from tests.base_test import read_code_without_comments
 
 
 def test_GLOBAL_ARC_40_no_manual_garbage_collection() -> None:
     """
     [GLOBAL-ARC-40] Lexical Scoping & Native Garbage Collection.
     """
-    forbidden_pattern = re.compile(r'gc\.collect\(\)')
+    forbidden_pattern = re.compile(r"gc\.collect\(\)")
 
     directories = [Path("core"), Path("executors")]
     for directory in directories:
         if not directory.exists():
             continue
         for py_file in directory.rglob("*.py"):
-            content = py_file.read_text(encoding="utf-8")
-            clean_content = "\n".join([line.split('#')[0] for line in content.splitlines()])
+            clean_content = read_code_without_comments(py_file)
             if forbidden_pattern.search(clean_content):
                 pytest.fail(
                     f"[GLOBAL-ARC-40] Architecture Violation: Manual gc.collect() found in {py_file.name}. "
@@ -45,8 +46,7 @@ def test_GLOBAL_ARC_42_and_48_concurrency_executors_enforcement() -> None:
 
     for logic_file in thread_pool_files:
         assert logic_file.exists(), f"Missing {logic_file}"
-        content = logic_file.read_text(encoding="utf-8")
-        clean_content = "\n".join([line.split('#')[0] for line in content.splitlines()])
+        clean_content = read_code_without_comments(logic_file)
         assert "concurrent.futures.ThreadPoolExecutor" in clean_content, (
             f"[GLOBAL-ARC-42] {logic_file.name} must use ThreadPoolExecutor."
         )
@@ -56,8 +56,7 @@ def test_GLOBAL_ARC_42_and_48_concurrency_executors_enforcement() -> None:
 
     for logic_file in process_pool_files:
         assert logic_file.exists(), f"Missing {logic_file}"
-        content = logic_file.read_text(encoding="utf-8")
-        clean_content = "\n".join([line.split('#')[0] for line in content.splitlines()])
+        clean_content = read_code_without_comments(logic_file)
         assert "concurrent.futures.ProcessPoolExecutor" in clean_content, (
             f"[GLOBAL-ARC-48] {logic_file.name} must use ProcessPoolExecutor to bypass the Python GIL."
         )
@@ -120,8 +119,7 @@ def test_GLOBAL_ARC_41_50_contiguous_z_order_range_partitioning() -> None:
     and never partition on parent_h3_res9.
     """
     for fpath in [Path("core/logic_27_smooth_isochrones.py"), Path("core/logic_30_compute_metrics.py")]:
-        content = fpath.read_text(encoding="utf-8")
-        clean_content = "\n".join([line.split('#')[0] for line in content.splitlines()])
+        clean_content = read_code_without_comments(fpath)
         assert "origin_h3_res10 >=" in clean_content and "origin_h3_res10 <=" in clean_content, (
             f"[GLOBAL-ARC-50] {fpath.name} must filter batches using contiguous Z-Order range predicates on origin_h3_res10."
         )
@@ -155,7 +153,7 @@ def test_GLOBAL_ARC_44_zero_ram_reduce_view() -> None:
                 f"You MUST use a virtual view for zero-RAM streaming."
             )
 
-        expected_sql_regex = r'CREATE\s+(OR\s+REPLACE\s+TEMP\s+)?VIEW\s+\S+\s+AS\s+SELECT'
+        expected_sql_regex = r"CREATE\s+(OR\s+REPLACE\s+TEMP\s+)?VIEW\s+\S+\s+AS\s+SELECT"
         assert re.search(expected_sql_regex, content, re.IGNORECASE) is not None, (
             f"[GLOBAL-ARC-44] Architecture Violation: {logic_file.name} processor must implement a virtual VIEW for chunk assembly."
         )
@@ -173,8 +171,7 @@ def test_GLOBAL_ARC_45_no_unnest_in_isochrone_pipeline() -> None:
         Path("core/logic_40_qa_hub.py")
     ]
     for fpath in checked_files:
-        content = fpath.read_text(encoding="utf-8")
-        clean_content = "\n".join([line.split('#')[0].split('--')[0] for line in content.splitlines()])
+        clean_content = read_code_without_comments(fpath, strip_sql_comments=True)
         assert "unnest(" not in clean_content.lower(), (
             f"[GLOBAL-ARC-45] Architectural Violation: Forbidden 'UNNEST' found in {fpath.name}."
         )
@@ -195,8 +192,7 @@ def test_GLOBAL_ARC_46_no_psutil_in_telemetry() -> None:
         Path("core/logic_30_compute_metrics.py")
     ]
     for fpath in checked_files:
-        content = fpath.read_text(encoding="utf-8")
-        clean_content = "\n".join([line.split('#')[0] for line in content.splitlines()])
+        clean_content = read_code_without_comments(fpath)
         assert "import psutil" not in clean_content, (
             f"[GLOBAL-ARC-46] Architectural Violation: 'psutil' import found in {fpath.name}. Use Docker socket telemetry exclusively."
         )

@@ -1,29 +1,37 @@
 # tests/test_REG_VAL_02_reprojection.py
-# VERSION ID: 08
-import duckdb
-import pytest
+# VERSION ID: 09
+
 from unittest.mock import patch, MagicMock
 
 from core.logic_25_build_isochrones import ValhallaRoutingProcessor
-from tests.conftest import get_mock_config
-from tests.utils_mock import ValhallaMockFactory
+from tests.base_test import BaseValhallaTest
 
-@patch('requests.Session.post')
-def test_REG_VAL_02_reprojection(mock_post: MagicMock, memory_db: duckdb.DuckDBPyConnection) -> None:
+
+class TestRegVal02Reprojection(BaseValhallaTest):
     """
     [REG-VAL-02] Isochrone Reprojection.
-    Ensures Valhalla WGS84 outputs are forcibly reprojected to EPSG:3812 on the geom_valhalla field.
+    [GLOBAL-ARC-28] & [GLOBAL-ARC-31] Inherits from BaseValhallaTest.
     """
-    ValhallaMockFactory.setup_mock_valhalla_response(mock_post)
-    table_name = ValhallaMockFactory.create_mock_routing_origins(memory_db, "mock_origins")
-    
-    config_mock = get_mock_config()
-    config_mock["alias_25__build_isochrones.valhalla_api_url"] = "http://mock"
-    
-    processor = ValhallaRoutingProcessor(memory_db, config=config_mock)
-    processor.process_isochrones(table_name, "out_iso", {"mode": "auto", "contour": 5, "origin_res": 10, "target_res": 10})
-    
-    res = memory_db.execute("SELECT ST_XMin(geom_valhalla::GEOMETRY) FROM out_iso").fetchone()
-    xmin = float(res[0]) if res and res[0] is not None else 0.0
-    
-    assert xmin > 600000, "[REG-VAL-02] Reprojection Failure: Valhalla output was not successfully transformed to EPSG:3812."
+
+    @patch("requests.Session.post")
+    def test_REG_VAL_02_reprojection(self, mock_post: MagicMock) -> None:
+        """
+        [REG-VAL-02] Ensures Valhalla WGS84 outputs are forcibly reprojected
+        to EPSG:3812 on the geom_valhalla field.
+        """
+        table_name = self.given_origins_and_mock_api(mock_post)
+
+        processor = ValhallaRoutingProcessor(self.db, config=self.config)
+        processor.process_isochrones(
+            table_name,
+            "out_iso",
+            {"mode": "auto", "contour": 5, "origin_res": 10, "target_res": 10}
+        )
+
+        res = self.db.execute("SELECT ST_XMin(geom_valhalla::GEOMETRY) FROM out_iso").fetchone()
+        xmin = float(res[0]) if res and res[0] is not None else 0.0
+
+        assert xmin > 600000, (
+            "[REG-VAL-02] Reprojection Failure: Valhalla output was not successfully transformed to EPSG:3812."
+        )
+        processor.cleanup()

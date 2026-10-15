@@ -1,5 +1,5 @@
-# docs/v0.95/yaml/specs/04_reg_ingest_h3.yaml
-# VERSION ID: 01
+# docs/v0.96/yaml/specs/04_reg_ingest_h3.yaml
+# VERSION ID: 02
 document:
   title: "Business Rules - Ingestion, DAG Routing & H3 Indexing (REG-DL / GEN / H3 / GEO-04)"
   description: >
@@ -82,7 +82,7 @@ specifications:
       bascule sur un schéma relationnel plat (Vertical Schema). Chaque entité (POI, bâtiment, route) possède
       sa propre ligne couplée à sa cellule H3 (`h3_index`, `entity_id`, `theme`, `type`), supprimant les VARCHAR[].
     implementation: "get_node_schema_contract()"
-    test_binding: "test_REG_H3_SCH_02_03_contracts.py"
+    test_binding: "test_REG_H3_SCH_02_parquet_contracts.py, test_REG_H3_SCH_02_03_contracts.py"
 
   - id: "REG-H3-SCH-03"
     perimeters:

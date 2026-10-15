@@ -1,43 +1,51 @@
 # tests/test_GLOBAL_ARC_28_anti_blind_mocks.py
-# VERSION ID: 01
+# VERSION ID: 02
+
 import pytest
 import re
 from pathlib import Path
 
+from tests.base_test import read_code_without_comments
+
+
 def test_GLOBAL_ARC_28_strict_mock_compliance() -> None:
     """
     [GLOBAL-ARC-28] SSOT-Driven Mocks Enforcement (Meta-Test).
-    Scans all test files dynamically to ensure developers (or AI) do not bypass the 
-    ContractMockBuilder by writing raw SQL table creations or direct COPY SELECTs.
+    Scans all test files dynamically to ensure developers (or AI) do not bypass the
+    ContractMockBuilder / BaseGeoETLTest by writing raw SQL table creations or direct COPY SELECTs.
     """
     tests_dir = Path("tests")
-    
+
     forbidden_patterns = [
         re.compile(r"CREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TABLE\s+", re.IGNORECASE),
         re.compile(r"COPY\s*\(\s*SELECT", re.IGNORECASE)
     ]
-    
-    # utils_mock.py is the Factory. test_GLOBAL_ARC_28_anti_blind_mocks.py is this meta-test.
-    allowed_files = {"utils_mock.py", "test_GLOBAL_ARC_28_anti_blind_mocks.py"}
-    
+
+    allowed_files = {
+        "utils_mock.py",
+        "base_test.py",
+        "test_GLOBAL_ARC_28_anti_blind_mocks.py"
+    }
+
     violations = []
-    
-    for py_file in tests_dir.rglob("*.py"):
+
+    for py_file in sorted(tests_dir.rglob("*.py")):
         if py_file.name in allowed_files:
             continue
-            
-        lines = py_file.read_text(encoding="utf-8").splitlines()
-        for i, line in enumerate(lines):
-            # Ignore comments
-            if line.strip().startswith("#"):
+
+        clean_lines = read_code_without_comments(py_file).splitlines()
+        for i, line in enumerate(clean_lines):
+            if not line.strip():
                 continue
-                
+
             for pattern in forbidden_patterns:
                 if pattern.search(line):
-                    violations.append(f"{py_file.name} (Ligne {i+1}): {line.strip()}")
-                    
+                    violations.append(f"{py_file.name} (Line {i + 1}): {line.strip()}")
+
     if violations:
         violation_str = "\n".join(violations)
-        pytest.fail(f"[GLOBAL-ARC-28] Blind Mock Violation!\n"
-                    f"Raw SQL mock generation detected. You MUST use ContractMockBuilder to inherit the YAML SSOT.\n"
-                    f"Violations found in:\n{violation_str}")
+        pytest.fail(
+            f"[GLOBAL-ARC-28] Blind Mock Violation!\n"
+            f"Raw SQL mock generation detected. You MUST use ContractMockBuilder or BaseGeoETLTest to inherit the YAML SSOT.\n"
+            f"Violations found in:\n{violation_str}"
+        )
