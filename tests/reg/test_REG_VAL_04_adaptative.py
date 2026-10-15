@@ -1,5 +1,5 @@
 # tests/reg/test_REG_VAL_04_adaptative.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 from unittest.mock import patch, MagicMock
 import h3
@@ -24,15 +24,15 @@ class TestRegVal04Adaptative(BaseValhallaTest):
     """
 
     @patch("requests.Session.post")
-    def test_REG_VAL_04_strict_res10_scission_schemas(self, mock_post: MagicMock) -> None:
+    def test_REG_VAL_04_strict_scission_schemas(self, mock_post: MagicMock) -> None:
         """
         [REG-VAL-04] & [GLOBAL-ARC-47] Validates that:
-        - Alias 25 outputs strictly (origin_h3_res10, costing, contour, geom_valhalla, is_island).
-        - Alias 26 outputs strictly (origin_h3_res10, costing, contour, isochrone_h3_cell, parent_h3_res9).
-        - Alias 27 outputs strictly (origin_h3_res10, costing, contour, geom_h3_hull).
+        - Alias 25 outputs strictly (origin_h3_cell, costing, contour, geom_valhalla, is_island).
+        - Alias 26 outputs strictly (origin_h3_cell, costing, contour, isochrone_h3_cell, parent_h3_cell).
+        - Alias 27 outputs strictly (origin_h3_cell, costing, contour, geom_h3_hull).
         """
         table_name = self.given_origins_and_mock_api(mock_post)
-        profile = {"mode": "pedestrian", "contour": 5, "origin_res": 10, "target_res": 10}
+        profile = {"mode": "pedestrian", "contour": 5, "origin_res": 9, "target_res": 9}
 
         # 1. Alias 25: Raw WKB Extraction
         proc_25 = ValhallaRoutingProcessor(self.db, config=self.config)
@@ -42,7 +42,7 @@ class TestRegVal04Adaptative(BaseValhallaTest):
             profile=profile
         )
         cols_25 = [r[0] for r in self.db.execute("DESCRIBE out_iso_25").fetchall()]
-        assert cols_25 == ["origin_h3_res10", "costing", "contour", "geom_valhalla", "is_island"]
+        assert cols_25 == ["origin_h3_cell", "costing", "contour", "geom_valhalla", "is_island"]
 
         raw_pq = self.tmp_path / "raw_25.parquet"
         self.db.sql("FROM out_iso_25").write_parquet(raw_pq.as_posix())
@@ -52,10 +52,10 @@ class TestRegVal04Adaptative(BaseValhallaTest):
         proc_26.process_polyfill(
             raw_iso_expr=f"read_parquet('{raw_pq.as_posix()}')",
             output_table_name="out_iso_26",
-            target_res=10
+            target_res=9
         )
         cols_26 = [r[0] for r in self.db.execute("DESCRIBE out_iso_26").fetchall()]
-        assert cols_26 == ["origin_h3_res10", "costing", "contour", "isochrone_h3_cell", "parent_h3_res9"]
+        assert cols_26 == ["origin_h3_cell", "costing", "contour", "isochrone_h3_cell", "parent_h3_cell"]
 
         flat_pq = self.tmp_path / "flat_26.parquet"
         self.db.sql("FROM out_iso_26").write_parquet(flat_pq.as_posix())
@@ -68,7 +68,7 @@ class TestRegVal04Adaptative(BaseValhallaTest):
             profile=profile
         )
         cols_27 = [r[0] for r in self.db.execute("DESCRIBE out_iso_27").fetchall()]
-        assert cols_27 == ["origin_h3_res10", "costing", "contour", "geom_h3_hull"]
+        assert cols_27 == ["origin_h3_cell", "costing", "contour", "geom_h3_hull"]
 
         proc_25.cleanup()
         proc_26.cleanup()

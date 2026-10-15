@@ -1,5 +1,5 @@
 # core/logic_27_smooth_isochrones.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import duckdb
 import logging
@@ -24,7 +24,7 @@ class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
     [GLOBAL-ARC-32] Computes geom_h3_hull strictly from the H3 cells of Alias 26.
     [GLOBAL-ARC-48] Uses ProcessPoolExecutor (spawn context) to bypass the Python GIL without fork deadlocks.
     [GLOBAL-ARC-49] Uses PyArrow Zero-Copy IPC & type='arrow' UDFs.
-    [GLOBAL-ARC-50] Leverages Z-Ordering on origin_h3_res10 for contiguous range partitioning (Zero Duplication).
+    [GLOBAL-ARC-50] Leverages Z-Ordering on origin_h3_cell for contiguous range partitioning (Zero Duplication).
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Dict[str, Any]) -> None:
         super().__init__(conn, config=config, load_spatial=True)
@@ -59,7 +59,7 @@ class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
             chunk_path = chunks_dir / f"chunk_{chunk_id}.parquet"
             conn_thread.execute("""
                 CREATE TEMP TABLE tmp_worker_hulls (
-                    origin_h3_res10 BIGINT,
+                    origin_h3_cell BIGINT,
                     costing VARCHAR,
                     contour INTEGER,
                     geom_h3_hull GEOMETRY
@@ -73,10 +73,10 @@ class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
                 min_orig, max_orig = sub_origins[0], sub_origins[-1]
 
                 arrow_flat = conn_thread.execute(f"""
-                    SELECT origin_h3_res10, costing, contour, isochrone_h3_cell
+                    SELECT origin_h3_cell, costing, contour, isochrone_h3_cell
                     FROM {flat_h3_expr}
-                    WHERE origin_h3_res10 >= {min_orig} AND origin_h3_res10 <= {max_orig}
-                    ORDER BY origin_h3_res10, isochrone_h3_cell
+                    WHERE origin_h3_cell >= {min_orig} AND origin_h3_cell <= {max_orig}
+                    ORDER BY origin_h3_cell, isochrone_h3_cell
                 """).fetch_arrow_table()
 
                 if arrow_flat.num_rows == 0:
@@ -87,7 +87,7 @@ class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
                 conn_thread.execute("""
                     INSERT INTO tmp_worker_hulls
                     SELECT
-                        origin_h3_res10::BIGINT AS origin_h3_res10,
+                        origin_h3_cell::BIGINT AS origin_h3_cell,
                         costing::VARCHAR AS costing,
                         contour::INTEGER AS contour,
                         ST_Multi(
@@ -105,9 +105,9 @@ class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
 
             conn_thread.execute(f"""
                 COPY (
-                    SELECT origin_h3_res10, costing, contour, geom_h3_hull
+                    SELECT origin_h3_cell, costing, contour, geom_h3_hull
                     FROM tmp_worker_hulls
-                    ORDER BY origin_h3_res10, costing, contour
+                    ORDER BY origin_h3_cell, costing, contour
                 ) TO '{chunk_path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})
             """)
             return chunk_id, len(batch_origins), total_hulls
@@ -138,7 +138,7 @@ class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
 
         distinct_origins = [
             r[0] for r in self.conn.execute(
-                f"SELECT DISTINCT origin_h3_res10 FROM {flat_h3_expr} WHERE origin_h3_res10 IS NOT NULL ORDER BY origin_h3_res10 ASC"
+                f"SELECT DISTINCT origin_h3_cell FROM {flat_h3_expr} WHERE origin_h3_cell IS NOT NULL ORDER BY origin_h3_cell ASC"
             ).fetchall() if r[0] is not None
         ]
 
@@ -169,7 +169,7 @@ class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
 
         logger.info("       -> Registering pure virtual VIEW [GLOBAL-ARC-44] with Deduplication & Z-Ordering [GLOBAL-ARC-50]...")
         select_clause = (
-            "origin_h3_res10::BIGINT AS origin_h3_res10, "
+            "origin_h3_cell::BIGINT AS origin_h3_cell, "
             "FIRST(costing)::VARCHAR AS costing, "
             "FIRST(contour)::INTEGER AS contour, "
             "FIRST(geom_h3_hull)::GEOMETRY AS geom_h3_hull"
@@ -178,6 +178,6 @@ class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
             output_table_name,
             chunks_dir,
             select_clause=select_clause,
-            group_by="origin_h3_res10",
-            order_by="origin_h3_res10, costing, contour"
+            group_by="origin_h3_cell",
+            order_by="origin_h3_cell, costing, contour"
         )

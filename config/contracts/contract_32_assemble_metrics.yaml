@@ -1,5 +1,5 @@
 # config/contracts/contract_32_assemble_metrics.yaml
-# VERSION ID: 01
+# VERSION ID: 03
 document:
   title: "GeoParquet Data Contracts - Analytics Metrics (Reduce Phase)"
   description: "Contrat final des Métriques d'Accessibilité consolidées. Validation stricte du schéma plat [GLOBAL-ARC-45] sans aucune liste résiduelle."
@@ -12,7 +12,7 @@ contracts:
       geometry: "None (Tabular)"
       note: "Agrégation finale (SUM) des chunks partiels du Map-Reduce."
     columns:
-      - name: "origin_h3_res10"
+      - name: "origin_h3_cell"
         type: "BIGINT"
       - name: "costing"
         type: "VARCHAR"
@@ -21,6 +21,8 @@ contracts:
       - name: "accessible_places_count"
         type: "INTEGER"
       - name: "accessible_transit_stops_count"
+        type: "INTEGER"
+      - name: "accessible_transit_routes_count"
         type: "INTEGER"
       - name: "accessible_buildings_count"
         type: "INTEGER"

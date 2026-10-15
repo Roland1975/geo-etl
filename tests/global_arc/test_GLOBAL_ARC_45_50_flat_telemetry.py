@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_45_50_flat_telemetry.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from tests.base_test import read_code_without_comments
@@ -8,16 +8,16 @@ from tests.base_test import read_code_without_comments
 def test_GLOBAL_ARC_41_50_contiguous_z_order_range_partitioning() -> None:
     """
     [GLOBAL-ARC-41] & [GLOBAL-ARC-50] Verifies that Alias 27 (Hull Smoothing) and Alias 30 (Metrics Map)
-    partition work across contiguous Z-Order ranges of origin_h3_res10 (min_orig / max_orig)
-    and never partition on parent_h3_res9.
+    partition work across contiguous Z-Order ranges of origin_h3_cell (min_orig / max_orig)
+    and never partition on parent_h3_cell.
     """
     for fpath in [Path("core/logic_27_smooth_isochrones.py"), Path("core/logic_30_compute_metrics.py")]:
         clean_content = read_code_without_comments(fpath)
-        assert "origin_h3_res10 >=" in clean_content and "origin_h3_res10 <=" in clean_content, (
-            f"[GLOBAL-ARC-50] {fpath.name} must filter batches using contiguous Z-Order range predicates on origin_h3_res10."
+        assert "origin_h3_cell >=" in clean_content and "origin_h3_cell <=" in clean_content, (
+            f"[GLOBAL-ARC-50] {fpath.name} must filter batches using contiguous Z-Order range predicates on origin_h3_cell."
         )
-        assert "parent_h3_res9 IN" not in clean_content, (
-            f"[GLOBAL-ARC-41] {fpath.name} must not partition workers on target cell parent_h3_res9 (causes x6-x8 origin duplication)."
+        assert "parent_h3_cell IN" not in clean_content, (
+            f"[GLOBAL-ARC-41] {fpath.name} must not partition workers on target cell parent_h3_cell (causes x6-x8 origin duplication)."
         )
 
 

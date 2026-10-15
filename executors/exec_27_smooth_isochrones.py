@@ -1,5 +1,5 @@
 # executors/exec_27_smooth_isochrones.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -40,7 +40,7 @@ class SmoothIsochronesExecutor(BaseRoutingExecutor):
                 processor.process_smoothing(f"read_parquet('{flat_file.as_posix()}')", out_table, profile=profile)
                 count = self.export_and_validate(
                     conn, out_table, out_parquet, contract, "[REG-VAL-06]",
-                    order_by="origin_h3_res10, costing, contour", strict_row_group=True
+                    order_by="origin_h3_cell, costing, contour", strict_row_group=True
                 )
                 logger.info(f"Successfully smoothed {task_label} hulls -> \033[1;92m{count}\033[0m features saved.")
                 total_saved += count

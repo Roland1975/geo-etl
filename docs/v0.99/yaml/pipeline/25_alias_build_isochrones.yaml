@@ -1,8 +1,8 @@
 # docs/v0.99/yaml/pipeline/25_alias_build_isochrones.yaml
-# VERSION ID: 17
+# VERSION ID: 18
 document:
   title: "GEO ETL Pipeline - Alias Build Isochrones (Raw WKB Extractor)"
-  description: "Extraction pure I/O des isochrones WKB Valhalla sous architecture Map-Reduce Zero-MVCC [GLOBAL-ARC-47]."
+  description: "Extraction pure I/O des isochrones WKB Valhalla sous architecture Map-Reduce Zero-MVCC [GLOBAL-ARC-47] avec résolution dynamique des origines multi-résolutions [REG-H3-RES-01]."
 
 steps:
   - id: "alias_25__build_isochrones"
@@ -26,7 +26,7 @@ steps:
         description: "Plafond maximum de macro-cellules H3 autorisées par worker I/O pour bloquer les OOM."
       - key: "global.routing_profiles"
         tag: "[REG-VAL-05]"
-        description: "Matrice de profils définissant le mode de transport, l'isochrone et les résolutions."
+        description: "Matrice de profils définissant le mode de transport, l'isochrone et les résolutions (origin_res, target_res)."
       - key: "alias_25__build_isochrones.isochrone_smoothing_profiles"
         tag: "[REG-VAL-03]"
         description: "Profils de lissage dynamique Valhalla (denoise, generalize)."
@@ -34,13 +34,14 @@ steps:
         tag: "[REG-VAL-07]"
         description: "Seuils pour la détection heuristique d'îlots topologiques."
     data_flow:
-      read: "Routing origins résolues de manière sécurisée via le DAG inputs_dict."
-      write: "Fichiers isochrones_X_Ym_toi.parquet conformes au contrat valhalla_raw_wkb, triés par (origin_h3_res10, costing, contour)."
+      read: "Fichiers routing_origins_res{origin_res}_{toi}.parquet résolus dynamiquement par profil via le DAG inputs_dict."
+      write: "Fichiers isochrones_X_Ym_toi.parquet conformes au contrat valhalla_raw_wkb, triés par (origin_h3_cell, costing, contour)."
     tasks:
       - id: "1"
-        name: "Asymmetric Seeding & Sequential I/O Pool [REG-VAL-04]"
+        name: "Dynamic Multi-Resolution Seeding & Sequential I/O Pool [REG-H3-RES-01] [REG-VAL-04]"
         details:
-          - "Read absolute mathematical centroids (Res 15) pre-computed in Alias 22."
+          - "Resolve origin_res dynamically from each routing profile (e.g., Res 8 for auto, Res 9 for bicycle/pedestrian/transit, defaulting to global.active_h3_resolution) and load routing_origins_res{origin_res}_{toi}.parquet."
+          - "Exploit network-anchored H3 Resolution 12 coordinates (origin_anchor_h3_cell) and include tram (transit_0), metro/rail (transit_1, transit_2), and bus (transit_3) for transit profiles."
           - "Iterate sequentially across routing profiles while allocating 100% of global.io_max_workers (128 threads) to the active profile [GLOBAL-ARC-47]."
       - id: "2"
         name: "Zero-Copy WKB Extraction & Island Detection [GLOBAL-ARC-49]"
@@ -52,12 +53,11 @@ steps:
         name: "Parquet Z-Ordering & Zero-RAM Streaming [GLOBAL-ARC-50]"
         details:
           - "Reassemble chunks using a zero-RAM streaming CREATE VIEW [GLOBAL-ARC-44]."
-          - "Enforce strict ORDER BY origin_h3_res10, costing, contour during final COPY."
+          - "Enforce strict ORDER BY origin_h3_cell, costing, contour during final COPY."
           - "Validate output against the valhalla_raw_wkb contract [GLOBAL-ARC-36]."
     business_logic: >
       L'Alias 25 inaugure la scission asymétrique [GLOBAL-ARC-47] en isolant exclusivement la charge I/O réseau.
-      Pour éradiquer la multiplication sauvage des threads observée précédemment, les profils de routage défilent séquentiellement,
-      chacun disposant de l'intégralité des 128 threads HTTP pour saturer l'API Valhalla sans aucune attente CPU liée à Shapely ou H3.
-      La télémétrie en temps réel [GLOBAL-ARC-46] interroge directement la socket Docker avec un Cache Mutex d'une seconde.
-      Les géométries WKB reprojetées en Lambert 2008 sont triées physiquement sur disque par `(origin_h3_res10, costing, contour)` [GLOBAL-ARC-50]
-      et validées contre le contrat `valhalla_raw_wkb`.
+      Pour chaque profil de `global.routing_profiles`, l'exécuteur lit dynamiquement `origin_res` (avec repli sur `global.active_h3_resolution = 9`) et charge la table `routing_origins_res{origin_res}_{toi}.parquet` correspondante [REG-H3-RES-01].
+      Il interroge Valhalla à partir des coordonnées ancrées sur le réseau à Résolution 12 (`origin_anchor_h3_cell`) [REG-VAL-04] en incluant l'ensemble des modes de transport en commun (`transit_0`, `transit_1`, `transit_2`, `transit_3`).
+      Chaque profil dispose séquentiellement de l'intégralité des 128 threads HTTP pour saturer l'API Valhalla sans aucune attente CPU liée à Shapely ou H3.
+      Les géométries WKB reprojetées en Lambert 2008 sont triées physiquement sur disque par `(origin_h3_cell, costing, contour)` [GLOBAL-ARC-50] et validées contre le contrat agnostique `valhalla_raw_wkb`.

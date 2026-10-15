@@ -12,51 +12,45 @@ Un fichier d'export contenant l'état actuel de la codebase (fichiers Python, IN
 ================================================================================
 
 
-# GEO ETL — Mission Brief v0.99.2 (Lot 2/3) : Refonte Multi-Concurrente de l'Alias 22 (`build_isochrone_origins`) & Ancrage Métier par Ring H3 Res 12 [REG-VAL-04] [REG-VAL-08] [GLOBAL-ARC-42] [GLOBAL-ARC-48]
+# GEO ETL — Mission Brief v0.99.3 (Lot 3/3) : Bascule Métier en H3 Résolution 9, Chasse Globale au Hardcoding `res10` & Mise à jour `README.md` / SSOT YAML [REG-H3-RES-01] [GLOBAL-ARC-45] [GLOBAL-ARC-50]
 
-Ce document spécifie la refonte de l'Alias 22 (`exec_22_build_isochrone_origins` & `core/logic_22_build_isochrone_origins.py`) afin de remplacer le centroïde mathématique aveugle (`centroid_h3_res15`) par une **origine métier ancrée sur le réseau réel à Résolution 12** (`origin_anchor_h3_cell`) via recherche en anneaux concentriques (`grid_ring`), déclinée en parallèle sur les 3 résolutions `global.h3_resolutions = [8, 9, 10]`.
-
----
-
-## Volet 1 : Contrat SSOT Agnostique (`config/contracts/contract_22_build_isochrone_origins.yaml`)
-1. Mettre à jour `config/contracts/contract_22_build_isochrone_origins.yaml` pour adopter un nommage agnostique à la résolution :
-   * `origin_h3_cell` (`BIGINT`) : Identifiant de la macro-cellule d'origine (Res 8, 9 ou 10 selon le fichier).
-   * `origin_anchor_h3_cell` (`BIGINT`) : Cellule H3 Résolution 12 (`global.origin_anchor_h3_resolution`) servant d'origine métier ancrée sur le réseau pour Valhalla.
-   * `infra_types` (`VARCHAR[]`) : Liste dédupliquée des types d'infrastructures traversant la macro-cellule.
-2. Maintenir la compatibilité transitoire dans les mocks (`tests/utils_mock_factories.py` et `tests/global_arc/test_GLOBAL_ARC_11_isolation.py`, `tests/reg/test_REG_H3_SCH_02_03_contracts.py`) en attendant la bascule aval du Lot `v0.99.3` (ou supporter dynamiquement `origin_h3_cell` / `origin_h3_res10` dans `logic_25` si requis par les tests existants).
+Ce document spécifie le troisième et dernier volet de la v0.99 : basculer l'ensemble des étapes aval (Aliases 25, 26, 27, 30, 32, 35 et 40) sur `global.active_h3_resolution = 9` et éradiquer toute référence codée en dur à `res10`, `res15` ou `res9` dans les noms de colonnes, le code Python/SQL, les contrats YAML et la documentation.
 
 ---
 
-## Volet 2 : Algorithme d'Ancrage Métier par Ring Concentrique Res 12 (`core/logic_22_build_isochrone_origins.py`)
-1. **Réseaux éligibles pour l'ancrage** :
-   * Routes (`transportation_segment`) : les 4 classes habitables (`primary`, `secondary`, `tertiary`, `residential`, lues depuis `alias_25__build_isochrones.habitable_roads_classes` ou paramètre équivalent).
-   * Transports en commun (`transit_route`) : lignes de **Tram** (`route_type = '0'` -> `'transit_0'`) et de **Bus** (`route_type = '3'` -> `'transit_3'`), ainsi que `'transit_1'` / `'transit_2'` présents dans `transit_route` pour `infra_types`.
-2. **Extraction WGS84 & Indexation Fine Res 12 (Sans polluer l'Entity Store)** :
-   * Hériter de `BaseMapReduceProcessor`.
-   * À partir des géométries des segments routiers éligibles et des lignes de tram/bus, densifier en WGS84 (`OGC:CRS84`) et extraire l'ensemble de référence des cellules H3 Résolution 12 (`anchor_res = int(self.config["global.origin_anchor_h3_resolution"])`, soit `12`) effectivement traversées par au moins une de ces infrastructures.
-3. **Algorithme de Recherche par Anneaux Concentriques (`Ring Search` Res 12) pour chaque résolution $R \in \{8, 9, 10\}$** :
-   * Pour chaque macro-cellule active $C_R$ (issue de `unnest(h3_res{R})`) traversée par au moins une des 4 routes ou lignes de tram/bus :
-     1. Calculer le centroïde mathématique WGS84 de $C_R$ (`cell_to_latlng(C_R)`).
-     2. Convertir ce centroïde en cellule H3 de résolution 12 : $c_{12} = \text{latlng\_to\_cell}(\text{lat}, \text{lng}, 12)$.
-     3. **Test Ring 0** : Si $c_{12}$ appartient au set des cellules Res 12 actives traversées par le réseau, retenir `origin_anchor_h3_cell` $= c_{12}$.
-     4. **Expansion Ring $+1, +2, +3\dots$** : Sinon, itérer sur $k = 1, 2, 3, \dots$ via `h3.grid_ring(c12_hex, k)` (ou `k_ring` / distance H3) jusqu'à trouver au moins une cellule Res 12 active dans l'anneau $k$.
-     5. **Sélection Déterministe `[REG-VAL-08]`** : Parmi les cellules Res 12 actives du premier anneau $k$ positif, trier de manière déterministe (par distance angulaire au centroïde mathématique puis par identifiant `BIGINT` croissant) et sélectionner la première comme `origin_anchor_h3_cell`.
-4. **Architecture Multi-Concurrente** :
-   * Exécuter la résolution des origines et la génération des 3 tables de sortie en parallèle via `BaseMapReduceProcessor` (`run_spawn_process_pool` ou `run_thread_pool`).
+## Volet 1 : Contrats GeoParquet Agnostiques (`config/contracts/` & `core/parquet_contracts.py`)
+1. Renommer les colonnes dans les contrats YAML aval pour éliminer tout numéro de résolution codé en dur :
+   * **`contract_25_build_isochrones.yaml` (`valhalla_raw_wkb`)** : `origin_h3_res10` -> `origin_h3_cell`.
+   * **`contract_26_polyfill_isochrones.yaml` (`valhalla_flat_h3`)** : `origin_h3_res10` -> `origin_h3_cell`, `parent_h3_res9` -> `parent_h3_cell`.
+   * **`contract_27_smooth_isochrones.yaml` (`valhalla_smooth_hull`)** : `origin_h3_res10` -> `origin_h3_cell`.
+   * **`contract_30_consolidate_metrics.yaml` & `contract_32_assemble_metrics.yaml`** : `origin_h3_res10` -> `origin_h3_cell`.
+2. Mettre à jour `core/parquet_contracts.py` (vérification du tri Z-Order `[GLOBAL-ARC-50]` sur `(origin_h3_cell, isochrone_h3_cell)`).
 
 ---
 
-## Volet 3 : Génération des 3 Fichiers par Résolution (`executors/exec_22_build_isochrone_origins.py`) & Tests
-1. **`exec_22_build_isochrone_origins.py`** :
-   * Lire `global.h3_resolutions` (`[8, 9, 10]`) et `global.active_h3_resolution` (`9`).
-   * Générer et valider sous contrat Zero-Trust `[GLOBAL-ARC-36]` les 3 fichiers :
-     * `routing_origins_res8_<toi>.parquet`
-     * `routing_origins_res9_<toi>.parquet`
-     * `routing_origins_res10_<toi>.parquet`
-2. **Tests Unitaires** :
-   * Créer ou mettre à jour un test unitaire dédié vérifiant :
-     * Qu'une macro-cellule dont le centroïde Res 12 est traversé par une route retient directement ce centroïde (Ring 0).
-     * Qu'une macro-cellule dont le centroïde Res 12 tombe hors réseau (ex. parc/eau) sélectionne de manière déterministe la cellule Res 12 active sur le ring $+1$ ou $+2$.
+## Volet 2 : Adaptation Dynamique des Alias 25, 26, 27, 30, 32, 35 & 40 sur `global.active_h3_resolution`
+1. **Alias 25 (`exec_25` / `logic_25` / `core/sql/step4_routing.sql`)** :
+   * Dans la boucle des profils de `exec_25_build_isochrones.py`, lire `origin_res = int(profile["origin_res"])` (ex: `8` pour `auto`, `9` pour `bicycle`/`pedestrian`/`transit`, avec repli sur `global.active_h3_resolution`) et charger dynamiquement `routing_origins_res{origin_res}_{toi}.parquet` (avec fallback sur `routing_origins_{toi}.parquet`).
+   * Exploiter `origin_h3_cell` et `origin_anchor_h3_cell` (centroïde métier Res 12).
+   * Inclure les lignes de tram (`transit_0`) et de bus (`transit_3`) en plus du train/métro (`transit_1`, `transit_2`) pour le mode `transit`.
+2. **Alias 26 (`exec_26` / `logic_26` / `core/udfs_polyfill_flat.py`)** :
+   * Polyfiller à la résolution `active_res` (`9` par défaut, ou `profile.get("target_res", active_res)`), calculer `parent_h3_cell` à `active_res - 1` (soit `8`), et trier par `(origin_h3_cell, isochrone_h3_cell)` `[GLOBAL-ARC-50]`.
+3. **Alias 27 (`exec_27` / `logic_27` / `core/udfs_morpho_hull.py`)** :
+   * Partitionner les plages contiguës Z-Order sur `origin_h3_cell` `[GLOBAL-ARC-50]` et assembler `geom_h3_hull` par `origin_h3_cell`.
+4. **Alias 30 & 32 (`exec_30` / `logic_30` / `exec_32` / `logic_32`)** :
+   * Cibler `feature_store_res{active_res}_{toi}.parquet` (`res9`), partitionner par plages contiguës sur `origin_h3_cell` et agréger le Reduce final par `origin_h3_cell`.
+5. **Alias 35 (`logic_35` / `core/sql/step35_f2f_table_b.sql`)** :
+   * Exploiter directement la colonne `h3_res9` (ou `h3_res{active_res}`) pré-calculée sur `buildings_building` (`unnest(h3_res9) AS macro_h3`) sans recalculer `h3_to_parent_udf` sur les bâtiments.
+6. **Alias 40 (`core/logic_40_qa_hub.py`, `steps/utils_portal_geojson.py`, `steps/utils_audit_spatial.py`, `steps/sql/*.sql`, templates Jinja2)** :
+   * Remplacer `origin_h3_res10` et `feature_store_res10_` par `origin_h3_cell` et `feature_store_res{active_res}_`.
+
+---
+
+## Volet 3 : Synchronisation de `00_global.ini` (`routing_profiles`), Tests, YAML SSOT (`docs/v0.99/`) & `README.md`
+1. Demander ou vérifier le passage de `origin_res` et `target_res` à `9` dans `global.routing_profiles` de `config/ini/00_global.ini`.
+2. Mettre à jour les mocks et tests unitaires (`tests/`) sur le schéma `origin_h3_cell`.
+3. Mettre à jour `docs/v0.99/yaml/pipeline/*.yaml`, `docs/v0.99/yaml/specs/*.yaml` et la matrice de concurrence multi-étapes dans `README.md` (couvrant la concurrence des Alias 10, 20, 22, 25, 26, 27 et 30 ainsi que le passage en Résolution 9).
+
 
 
 ================================================================================

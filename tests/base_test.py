@@ -1,5 +1,5 @@
 # tests/base_test.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Dict, Any, List, Optional
@@ -74,7 +74,7 @@ class BaseGeoETLTest:
         [GLOBAL-ARC-28] & [REG-H3-SCH-01] Resolves the Master Entity/Filtered Store contract
         and creates the corresponding in-memory DuckDB table.
         """
-        active_res = resolutions if resolutions is not None else [10]
+        active_res = resolutions if resolutions is not None else [9]
         contract = ParquetContractValidator.get_master_schema_contract(
             active_res,
             include_siblings=include_siblings
@@ -130,15 +130,15 @@ class BaseValhallaTest(BaseGeoETLTest):
         mock_post: Any,
         coords: Optional[List[List[List[float]]]] = None,
         table_name: str = "mock_origins",
-        h3_res10: int = 613046197090779135,
-        h3_res15: int = 613046197090779135,
+        origin_cell: int = 613046197090779135,
+        anchor_cell: int = 613046197090779135,
         infra_types: str = "['primary']::VARCHAR[]"
     ) -> str:
         ValhallaMockFactory.setup_mock_valhalla_response(mock_post, coords=coords)
         return ValhallaMockFactory.create_mock_routing_origins(
             self.db,
             table_name=table_name,
-            h3_res10=h3_res10,
-            h3_res15=h3_res15,
+            origin_cell=origin_cell,
+            anchor_cell=anchor_cell,
             infra_types=infra_types
         )

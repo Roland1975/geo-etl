@@ -1,5 +1,5 @@
 # core/udfs_polyfill_flat.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from typing import Dict, Optional, List
@@ -78,8 +78,8 @@ def h3_polyfill_udf(wkb_bytes: Optional[bytes], resolution: int) -> List[int]:
 
 def polyfill_wkb_to_flat_arrow_table(
     arrow_batch: pa.Table,
-    target_res: int = 10,
-    parent_res: int = 9
+    target_res: int = 9,
+    parent_res: int = 8
 ) -> pa.Table:
     """
     [GLOBAL-ARC-45] & [GLOBAL-ARC-49] Zero-Copy Flat Relational PyArrow Transformer.
@@ -87,11 +87,11 @@ def polyfill_wkb_to_flat_arrow_table(
     creating any DuckDB LIST/ARRAY column or executing SQL UNNEST.
     """
     out_schema = pa.schema([
-        pa.field("origin_h3_res10", pa.int64()),
+        pa.field("origin_h3_cell", pa.int64()),
         pa.field("costing", pa.string()),
         pa.field("contour", pa.int32()),
         pa.field("isochrone_h3_cell", pa.int64()),
-        pa.field("parent_h3_res9", pa.int64()),
+        pa.field("parent_h3_cell", pa.int64()),
     ])
 
     if arrow_batch.num_rows == 0:
@@ -106,7 +106,8 @@ def polyfill_wkb_to_flat_arrow_table(
             schema=out_schema
         )
 
-    origins = arrow_batch.column("origin_h3_res10").to_pylist()
+    orig_col = "origin_h3_cell" if "origin_h3_cell" in arrow_batch.column_names else "origin_h3_res10"
+    origins = arrow_batch.column(orig_col).to_pylist()
     costings = arrow_batch.column("costing").to_pylist()
     contours = arrow_batch.column("contour").to_pylist()
     wkbs = arrow_batch.column("geom_wkb_wgs84").to_pylist()

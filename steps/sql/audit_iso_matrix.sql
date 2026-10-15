@@ -1,21 +1,21 @@
 -- steps/sql/audit_iso_matrix.sql
--- VERSION ID: 03
+-- VERSION ID: 04
 WITH unique_origins AS (
     SELECT
-        origin_h3_res10,
+        origin_h3_cell,
         costing,
         contour,
         {area_km2_expr} AS area_km2,
         {is_valid_expr} AS is_valid_geom,
         {is_island_expr} AS is_island
     FROM read_parquet('{str_path}')
-    GROUP BY origin_h3_res10, costing, contour
+    GROUP BY origin_h3_cell, costing, contour
 )
 SELECT
     costing,
     contour,
     COUNT(*) AS iso_count,
-    COUNT(DISTINCT origin_h3_res10) AS unique_origins,
+    COUNT(DISTINCT origin_h3_cell) AS unique_origins,
     MIN(area_km2) AS min_reach,
     MAX(area_km2) AS max_reach,
     AVG(area_km2) AS avg_reach,

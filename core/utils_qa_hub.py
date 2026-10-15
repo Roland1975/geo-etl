@@ -1,5 +1,5 @@
 # core/utils_qa_hub.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import json
 import logging
@@ -110,7 +110,7 @@ def extract_origin_triple_geojson(
         cells_row = conn.execute(f"""
             SELECT ST_AsGeoJSON(ST_Collect(list(ST_GeomFromText(h3_to_polygon_wkt({cell_col})))))
             FROM read_parquet('{matrix_file.as_posix()}')
-            WHERE origin_h3_res10 = {origin_h3} AND {cell_col} IS NOT NULL
+            WHERE origin_h3_cell = {origin_h3} AND {cell_col} IS NOT NULL
         """).fetchone()
         if cells_row and cells_row[0]:
             geojson_cells = json.loads(cells_row[0])
@@ -125,7 +125,7 @@ def extract_origin_triple_geojson(
             val_row = conn.execute(f"""
                 SELECT ST_AsGeoJSON(ST_Transform(FIRST(geom_valhalla), 'EPSG:3812', 'OGC:CRS84'))
                 FROM read_parquet('{val_source.as_posix()}')
-                WHERE origin_h3_res10 = {origin_h3}
+                WHERE origin_h3_cell = {origin_h3}
             """).fetchone()
             if val_row and val_row[0]:
                 geojson_valhalla = json.loads(val_row[0])
@@ -140,7 +140,7 @@ def extract_origin_triple_geojson(
             hull_row = conn.execute(f"""
                 SELECT ST_AsGeoJSON(ST_Transform(FIRST(geom_h3_hull), 'EPSG:3812', 'OGC:CRS84'))
                 FROM read_parquet('{hull_source.as_posix()}')
-                WHERE origin_h3_res10 = {origin_h3}
+                WHERE origin_h3_cell = {origin_h3}
             """).fetchone()
             if hull_row and hull_row[0]:
                 geojson_hull = json.loads(hull_row[0])

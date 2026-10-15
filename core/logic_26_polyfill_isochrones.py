@@ -1,5 +1,5 @@
 # core/logic_26_polyfill_isochrones.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import duckdb
 import logging
@@ -20,7 +20,7 @@ class IsochronePolyfillProcessor(BaseMapReduceProcessor):
     [GLOBAL-ARC-45] Strict Flat Relational Schema (Zero LIST/ARRAY, Zero SQL UNNEST).
     [GLOBAL-ARC-48] GIL Destruction via ProcessPoolExecutor (spawn context, deadlock-free).
     [GLOBAL-ARC-49] Zero-Copy IPC via PyArrow Table streaming.
-    [GLOBAL-ARC-50] Parquet Z-Ordering on (origin_h3_res10, isochrone_h3_cell).
+    [GLOBAL-ARC-50] Parquet Z-Ordering on (origin_h3_cell, isochrone_h3_cell).
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Dict[str, Any]) -> None:
         super().__init__(conn, config=config, load_spatial=True)
@@ -44,35 +44,36 @@ class IsochronePolyfillProcessor(BaseMapReduceProcessor):
         try:
             cells_str = ", ".join(str(c) for c in batch_cells)
             chunk_path = chunks_dir / f"chunk_{chunk_id}.parquet"
+            parent_res = max(0, target_res - 1)
 
             arrow_wkb_batch = conn_thread.execute(f"""
                 SELECT
-                    origin_h3_res10,
+                    origin_h3_cell,
                     costing,
                     contour,
                     geom_wkb_wgs84
                 FROM {prepped_iso_expr}
                 WHERE macro_cell_res8 IN ({cells_str})
-                ORDER BY origin_h3_res10 ASC
+                ORDER BY origin_h3_cell ASC
             """).fetch_arrow_table()
 
             arrow_flat_batch = polyfill_wkb_to_flat_arrow_table(
                 arrow_wkb_batch,
                 target_res=target_res,
-                parent_res=9
+                parent_res=parent_res
             )
             conn_thread.register("arrow_flat_batch_view", arrow_flat_batch)
 
             conn_thread.execute(f"""
                 COPY (
                     SELECT
-                        origin_h3_res10::BIGINT AS origin_h3_res10,
+                        origin_h3_cell::BIGINT AS origin_h3_cell,
                         costing::VARCHAR AS costing,
                         contour::INTEGER AS contour,
                         isochrone_h3_cell::BIGINT AS isochrone_h3_cell,
-                        parent_h3_res9::BIGINT AS parent_h3_res9
+                        parent_h3_cell::BIGINT AS parent_h3_cell
                     FROM arrow_flat_batch_view
-                    ORDER BY origin_h3_res10, isochrone_h3_cell
+                    ORDER BY origin_h3_cell, isochrone_h3_cell
                 ) TO '{chunk_path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})
             """)
             conn_thread.unregister("arrow_flat_batch_view")
@@ -81,7 +82,7 @@ class IsochronePolyfillProcessor(BaseMapReduceProcessor):
         finally:
             conn_thread.close()
 
-    def process_polyfill(self, raw_iso_expr: str, output_table_name: str, target_res: int = 10) -> None:
+    def process_polyfill(self, raw_iso_expr: str, output_table_name: str, target_res: int = 9) -> None:
         res_cnt = self.conn.execute(f"SELECT COUNT(*) FROM {raw_iso_expr}").fetchone()
         total_geoms = res_cnt[0] if res_cnt else 0
 
@@ -90,19 +91,22 @@ class IsochronePolyfillProcessor(BaseMapReduceProcessor):
             self.create_empty_contract_relation(output_table_name, contract, is_view=True)
             return
 
+        desc_cols = [str(r[0]) for r in self.conn.execute(f"DESCRIBE SELECT * FROM {raw_iso_expr}").fetchall()]
+        orig_col = "origin_h3_cell" if "origin_h3_cell" in desc_cols else desc_cols[0]
+
         root_temp_dir, chunks_dir = self.create_temp_workspace("polyfill_chunks")
         prepped_parquet = root_temp_dir / "prepped_raw_wgs84.parquet"
         self.conn.execute(f"""
             COPY (
                 SELECT
-                    origin_h3_res10::BIGINT AS origin_h3_res10,
-                    h3_to_parent_udf(origin_h3_res10, 8)::BIGINT AS macro_cell_res8,
+                    {orig_col}::BIGINT AS origin_h3_cell,
+                    h3_to_parent_udf({orig_col}, 8)::BIGINT AS macro_cell_res8,
                     costing::VARCHAR AS costing,
                     contour::INTEGER AS contour,
                     ST_AsWKB(ST_Transform(geom_valhalla, 'EPSG:3812', 'OGC:CRS84')) AS geom_wkb_wgs84
                 FROM {raw_iso_expr}
-                WHERE origin_h3_res10 IS NOT NULL
-                ORDER BY macro_cell_res8, origin_h3_res10
+                WHERE {orig_col} IS NOT NULL
+                ORDER BY macro_cell_res8, origin_h3_cell
             ) TO '{prepped_parquet.as_posix()}' (FORMAT PARQUET)
         """)
         prepped_iso_expr = f"read_parquet('{prepped_parquet.as_posix()}')"
@@ -146,5 +150,5 @@ class IsochronePolyfillProcessor(BaseMapReduceProcessor):
             output_table_name,
             chunks_dir,
             select_clause=", ".join(cast_cols),
-            order_by="origin_h3_res10, isochrone_h3_cell"
+            order_by="origin_h3_cell, isochrone_h3_cell"
         )

@@ -1,5 +1,5 @@
 # core/logic_25_build_isochrones.py
-# VERSION ID: 45
+# VERSION ID: 46
 
 import json
 import ast
@@ -29,7 +29,7 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
     [GLOBAL-ARC-47] & [GLOBAL-ARC-31] Pure I/O Valhalla WKB Extractor inheriting BaseMapReduceProcessor.
     [GLOBAL-ARC-23] Anti-OOM Map-Reduce orchestrator (128 I/O threads).
     [GLOBAL-ARC-46] Non-blocking Real-Time Docker Socket Telemetry.
-    [GLOBAL-ARC-50] Parquet Z-Ordering on (origin_h3_res10, costing, contour).
+    [GLOBAL-ARC-50] Parquet Z-Ordering on (origin_h3_cell, costing, contour).
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Dict[str, Any]) -> None:
         try:
@@ -107,9 +107,9 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
             chunk_path = temp_dir / f"chunk_{chunk_id}.parquet"
             conn_thread.execute(f"""
                 CREATE TEMP TABLE tmp_chunk_origins AS
-                SELECT origin_h3_res10, lon, lat FROM {origins_expr}
+                SELECT origin_h3_cell, lon, lat FROM {origins_expr}
                 WHERE macro_cell_res8 IN ({cells_str})
-                ORDER BY origin_h3_res10 ASC
+                ORDER BY origin_h3_cell ASC
             """)
             chunk_sql = sql_template.format(costing=costing, contour=contour, opts_str=opts_str, island_threshold=island_threshold)
             conn_thread.execute(
@@ -134,8 +134,8 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
 
         if costing == "transit":
             class_filter = (
-                "list_contains(infra_types, 'transit_0') OR list_contains(infra_types, 'transit_2') "
-                "OR list_contains(infra_types, 'transit_3')"
+                "list_contains(infra_types, 'transit_0') OR list_contains(infra_types, 'transit_1') "
+                "OR list_contains(infra_types, 'transit_2') OR list_contains(infra_types, 'transit_3')"
             )
         else:
             classes_sql = ", ".join([f"'{c}'" for c in self.habitable_roads_classes])
@@ -144,20 +144,20 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
         desc_cols = [
             str(r[0]) for r in self.conn.execute(f"DESCRIBE SELECT * FROM {source_expression}").fetchall()
         ]
-        orig_col = "origin_h3_cell" if "origin_h3_cell" in desc_cols else "origin_h3_res10"
-        anchor_col = "origin_anchor_h3_cell" if "origin_anchor_h3_cell" in desc_cols else "centroid_h3_res15"
+        orig_col = "origin_h3_cell" if "origin_h3_cell" in desc_cols else desc_cols[0]
+        anchor_col = "origin_anchor_h3_cell" if "origin_anchor_h3_cell" in desc_cols else desc_cols[1]
 
         origins_table = f"tmp_origins_master_{output_table_name}"
         self.conn.execute(f"""
             CREATE TEMP TABLE {origins_table} AS
             SELECT
-                {orig_col} AS origin_h3_res10,
+                {orig_col}::BIGINT AS origin_h3_cell,
                 h3_to_parent_udf({orig_col}, 8)::BIGINT AS macro_cell_res8,
                 h3_cell_to_lng_udf({anchor_col}) AS lon,
                 h3_cell_to_lat_udf({anchor_col}) AS lat
             FROM {source_expression}
             WHERE {class_filter}
-            ORDER BY origin_h3_res10 ASC
+            ORDER BY origin_h3_cell ASC
         """)
 
         res_poi = self.conn.execute(f"SELECT COUNT(*) FROM {origins_table}").fetchone()
@@ -213,5 +213,5 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
             output_table_name,
             chunks_dir,
             select_clause=", ".join(cast_cols),
-            order_by="origin_h3_res10, costing, contour"
+            order_by="origin_h3_cell, costing, contour"
         )

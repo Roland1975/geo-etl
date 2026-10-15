@@ -1,5 +1,5 @@
 # tests/utils_mock_factories.py
-# VERSION ID: 03
+# VERSION ID: 05
 
 import duckdb
 from pathlib import Path
@@ -26,16 +26,14 @@ class ValhallaMockFactory:
     def create_mock_routing_origins(
         conn: duckdb.DuckDBPyConnection,
         table_name: str = "mock_origins",
-        h3_res10: int = 613046197090779135,
-        h3_res15: int = 613046197090779135,
+        origin_cell: int = 613046197090779135,
+        anchor_cell: int = 613046197090779135,
         infra_types: str = "['primary']::VARCHAR[]"
     ) -> str:
         contract = ParquetContractValidator._get_contract("exec_22_build_isochrone_origins")
-        orig_key = "origin_h3_cell" if "origin_h3_cell" in contract else "origin_h3_res10"
-        anchor_key = "origin_anchor_h3_cell" if "origin_anchor_h3_cell" in contract else "centroid_h3_res15"
         rows = [{
-            orig_key: f"{h3_res10}::BIGINT",
-            anchor_key: f"{h3_res15}::BIGINT",
+            "origin_h3_cell": f"{origin_cell}::BIGINT",
+            "origin_anchor_h3_cell": f"{anchor_cell}::BIGINT",
             "infra_types": infra_types
         }]
         ContractMockBuilder.create_table(conn, table_name, contract, rows)
@@ -66,7 +64,6 @@ class QAHubMockFactory:
         for d in step_dirs.values():
             d.mkdir(parents=True, exist_ok=True)
 
-        # Mirror exec_40_qa.py role_dirs mapping for direct QAHubExtractor consumption
         step_dirs["semantic_filtering"] = step_dirs["alias_15__filter_entity_store"]
         step_dirs["spatial_feature_store"] = step_dirs["alias_20__build_feature_store"]
         step_dirs["isochrone_raw"] = step_dirs["alias_25__build_isochrones"]
@@ -74,15 +71,16 @@ class QAHubMockFactory:
         step_dirs["isochrone_smoothing"] = step_dirs["alias_27__smooth_isochrones"]
         step_dirs["accessibility_metrics"] = step_dirs["alias_32__assemble_metrics"]
 
-        # 1. Alias 32: Consolidated Metrics (1 POI, 2 physical transit stops via siblings, 1 building)
+        # 1. Alias 32: Consolidated Metrics (1 POI, 2 physical transit stops via siblings, 1 route, 1 building)
         pq_path_5 = step_dirs["alias_32__assemble_metrics"] / f"metrics_pedestrian_15m_{toi_name}.parquet"
         contract_5 = ParquetContractValidator.get_metrics_schema_contract()
         rows_5 = [{
-            "origin_h3_res10": "622053393961615359::BIGINT",
+            "origin_h3_cell": "622053393961615359::BIGINT",
             "costing": "'pedestrian'",
             "contour": "15",
             "accessible_places_count": "1",
             "accessible_transit_stops_count": "2",
+            "accessible_transit_routes_count": "1",
             "accessible_buildings_count": "1"
         }]
         ContractMockBuilder.create_table(conn, "mock_alias_metrics", contract_5, rows_5)
@@ -94,7 +92,7 @@ class QAHubMockFactory:
         for mode, contour, tbl_sfx in [("pedestrian", "15", "ped"), ("auto", "5", "auto")]:
             pq_25 = step_dirs["alias_25__build_isochrones"] / f"isochrones_{mode}_{contour}m_{toi_name}.parquet"
             ContractMockBuilder.create_table(conn, f"mock_alias_25_{tbl_sfx}", contract_25, [{
-                "origin_h3_res10": "622053393961615359::BIGINT",
+                "origin_h3_cell": "622053393961615359::BIGINT",
                 "costing": f"'{mode}'",
                 "contour": contour,
                 "geom_valhalla": poly_3812,
@@ -107,11 +105,11 @@ class QAHubMockFactory:
         for mode, contour, tbl_sfx in [("pedestrian", "15", "ped"), ("auto", "5", "auto")]:
             pq_26 = step_dirs["alias_26__polyfill_isochrones"] / f"isochrones_{mode}_{contour}m_{toi_name}.parquet"
             ContractMockBuilder.create_table(conn, f"mock_alias_26_{tbl_sfx}", contract_26, [{
-                "origin_h3_res10": "622053393961615359::BIGINT",
+                "origin_h3_cell": "622053393961615359::BIGINT",
                 "costing": f"'{mode}'",
                 "contour": contour,
                 "isochrone_h3_cell": "622053393961615359::BIGINT",
-                "parent_h3_res9": "999::BIGINT"
+                "parent_h3_cell": "999::BIGINT"
             }])
             conn.execute(f"COPY mock_alias_26_{tbl_sfx} TO '{pq_26.as_posix()}' (FORMAT PARQUET)")
 
@@ -120,27 +118,28 @@ class QAHubMockFactory:
         for mode, contour, tbl_sfx in [("pedestrian", "15", "ped"), ("auto", "5", "auto")]:
             pq_27 = step_dirs["alias_27__smooth_isochrones"] / f"isochrones_{mode}_{contour}m_{toi_name}.parquet"
             ContractMockBuilder.create_table(conn, f"mock_alias_27_{tbl_sfx}", contract_27, [{
-                "origin_h3_res10": "622053393961615359::BIGINT",
+                "origin_h3_cell": "622053393961615359::BIGINT",
                 "costing": f"'{mode}'",
                 "contour": contour,
                 "geom_h3_hull": poly_3812
             }])
             conn.execute(f"COPY mock_alias_27_{tbl_sfx} TO '{pq_27.as_posix()}' (FORMAT PARQUET)")
 
-        # 3. Alias 20: Vertical Feature Store (includes unpacked sibling stop_hub_2 and bld_hub_1)
-        pq_path_fs = step_dirs["alias_20__build_feature_store"] / f"feature_store_res10_{toi_name}.parquet"
+        # 3. Alias 20: Vertical Feature Store at Active Resolution 9
+        pq_path_fs = step_dirs["alias_20__build_feature_store"] / f"feature_store_res9_{toi_name}.parquet"
         contract_fs = ParquetContractValidator.get_node_schema_contract()
         rows_fs = [
             {"h3_index": "622053393961615359::BIGINT", "entity_id": "'poi_hub_1'", "theme": "'places'", "type": "'place'"},
             {"h3_index": "622053393961615359::BIGINT", "entity_id": "'stop_hub_1'", "theme": "'transit'", "type": "'stop'"},
             {"h3_index": "622053393961615359::BIGINT", "entity_id": "'stop_hub_2'", "theme": "'transit'", "type": "'stop'"},
+            {"h3_index": "622053393961615359::BIGINT", "entity_id": "'route_hub_1'", "theme": "'transit'", "type": "'route'"},
             {"h3_index": "622053393961615359::BIGINT", "entity_id": "'bld_hub_1'", "theme": "'buildings'", "type": "'building'"}
         ]
         ContractMockBuilder.create_table(conn, "mock_alias_fs", contract_fs, rows_fs)
         conn.execute(f"COPY mock_alias_fs TO '{pq_path_fs.as_posix()}' (FORMAT PARQUET)")
 
         # 4. Alias 15: Filtered Entities (Places, Transit Stops with siblings_ids, Buildings with subtype/class)
-        contract_2 = ParquetContractValidator.get_master_schema_contract([10], include_siblings=True)
+        contract_2 = ParquetContractValidator.get_master_schema_contract([9], include_siblings=True)
 
         pq_path_2 = step_dirs["alias_15__filter_entity_store"] / f"places_place_{toi_name}.parquet"
         ContractMockBuilder.create_table(conn, "mock_alias_filtering_places", contract_2, [{

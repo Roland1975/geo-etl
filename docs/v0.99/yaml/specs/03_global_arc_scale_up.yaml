@@ -1,8 +1,8 @@
 # docs/v0.99/yaml/specs/03_global_arc_scale_up.yaml
-# VERSION ID: 03
+# VERSION ID: 04
 document:
   title: "Architectural Constraints - Scale-Up, Multi-Processing & Config (GLOBAL-ARC 40-50 / CFG)"
-  description: "Règles de montée en charge industrielle : isolation lexicale, Map-Reduce asymétrique, schéma relationnel plat, télémétrie Docker Cgroups, ProcessPoolExecutor spawn et Z-Ordering."
+  description: "Règles de montée en charge industrielle : isolation lexicale, Map-Reduce asymétrique, schéma relationnel plat, télémétrie Docker Cgroups, ProcessPoolExecutor spawn et Z-Ordering sur origin_h3_cell."
 
 specifications:
   - id: "GLOBAL-ARC-40"
@@ -19,7 +19,7 @@ specifications:
       - "ALIAS_ROUTING"
       - "ALIAS_METRICS"
     title: "Disjoint Spatial & Z-Order Range Work Unit Isolation"
-    description: "L'espace est découpé en lots strictement disjoints via BaseMapReduceProcessor.compute_batches() : par batch_id équilibrés pour l'indexation de l'Entity Store (Alias 10), par macro-cellules pré-calculées (macro_cell_res8) pour l'extraction WKB (Alias 25) et le Polyfill (Alias 26), et par plages contiguës Z-Order d'origin_h3_res10 (min_orig <= origin_h3_res10 <= max_orig) pour le Lissage (Alias 27) et les Métriques Map (Alias 30), éradiquant toute duplication inter-workers."
+    description: "L'espace est découpé en lots strictement disjoints via BaseMapReduceProcessor.compute_batches() : par batch_id équilibrés pour l'indexation de l'Entity Store (Alias 10), par macro-cellules pré-calculées (macro_cell_res8) pour l'extraction WKB (Alias 25) et le Polyfill (Alias 26), et par plages contiguës Z-Order d'origin_h3_cell (min_orig <= origin_h3_cell <= max_orig) pour le Lissage (Alias 27) et les Métriques Map (Alias 30), éradiquant toute duplication inter-workers."
     implementation: "BaseMapReduceProcessor.compute_batches()"
     test_binding: "test_GLOBAL_ARC_45_50_flat_telemetry.py"
 
@@ -28,6 +28,7 @@ specifications:
       - "GLOBAL"
       - "ALIAS_INDEXING"
       - "ALIAS_FILTERING"
+      - "ALIAS_FEATURE_STORE"
       - "ALIAS_METRICS"
       - "ALIAS_ROUTING"
     title: "Anti-MVCC Map-Reduce & Asymmetric RAM/Thread Confinement"
@@ -104,8 +105,8 @@ specifications:
       - "ALIAS_ROUTING"
       - "ALIAS_METRICS"
     title: "Parquet Spatial Z-Ordering & Contiguous Range Skipping"
-    description: "Impose un tri physique strict avant l'écriture Parquet (ORDER BY origin_h3_res10, costing, contour sur Alias 25/27 et ORDER BY origin_h3_res10, isochrone_h3_cell sur Alias 26) et un filtrage aval par plages contiguës (WHERE origin_h3_res10 >= min_orig AND origin_h3_res10 <= max_orig) sur Alias 27 et 30 pour maximiser le saut de blocs via les Zone Maps Parquet."
-    implementation: "ORDER BY origin_h3_res10, isochrone_h3_cell / WHERE origin_h3_res10 >= min_orig"
+    description: "Impose un tri physique strict avant l'écriture Parquet (ORDER BY origin_h3_cell, costing, contour sur Alias 25/27 et ORDER BY origin_h3_cell, isochrone_h3_cell sur Alias 26) et un filtrage aval par plages contiguës (WHERE origin_h3_cell >= min_orig AND origin_h3_cell <= max_orig) sur Alias 27 et 30 pour maximiser le saut de blocs via les Zone Maps Parquet."
+    implementation: "ORDER BY origin_h3_cell, isochrone_h3_cell / WHERE origin_h3_cell >= min_orig"
     test_binding: "test_REG_H3_SCH_02_03_contracts.py, test_GLOBAL_ARC_45_50_flat_telemetry.py"
 
   - id: "GLOBAL-CFG-1"

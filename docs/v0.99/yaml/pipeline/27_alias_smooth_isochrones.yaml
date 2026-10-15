@@ -1,8 +1,8 @@
 # docs/v0.99/yaml/pipeline/27_alias_smooth_isochrones.yaml
-# VERSION ID: 02
+# VERSION ID: 03
 document:
   title: "GEO ETL Pipeline - Alias Smooth Isochrones (Adaptive Hulls)"
-  description: "Génération CPU-Bound isolée et optionnelle (Feature Toggle) des enveloppes morphologiques concaves/convexes adaptatives par plages contiguës Z-Order [GLOBAL-ARC-47] [GLOBAL-ARC-48] [GLOBAL-ARC-50] [REG-VAL-06]."
+  description: "Génération CPU-Bound isolée et optionnelle (Feature Toggle) des enveloppes morphologiques concaves/convexes adaptatives par plages contiguës Z-Order sur origin_h3_cell [GLOBAL-ARC-47] [GLOBAL-ARC-48] [GLOBAL-ARC-50] [REG-VAL-06]."
 
 steps:
   - id: "alias_27__smooth_isochrones"
@@ -34,8 +34,8 @@ steps:
       - id: "1"
         name: "Contiguous Z-Order Range Partitioning & Micro-Window Streaming [GLOBAL-ARC-41] [GLOBAL-ARC-50]"
         details:
-          - "Extract sorted distinct origin_h3_res10 from the Z-Ordered flat H3 table and partition them into contiguous non-overlapping batches across global.cpu_max_workers."
-          - "Stream flat H3 cells inside each worker by micro-windows of 50 contiguous origins (WHERE origin_h3_res10 >= min_orig AND origin_h3_res10 <= max_orig) to exploit Parquet Zone Maps and eliminate cross-worker origin duplication."
+          - "Extract sorted distinct origin_h3_cell from the Z-Ordered flat H3 table and partition them into contiguous non-overlapping batches across global.cpu_max_workers."
+          - "Stream flat H3 cells inside each worker by micro-windows of 50 contiguous origins (WHERE origin_h3_cell >= min_orig AND origin_h3_cell <= max_orig) to exploit Parquet Zone Maps and eliminate cross-worker origin duplication."
       - id: "2"
         name: "Spawn Multi-Process Adaptive Hull Computation [GLOBAL-ARC-32] [GLOBAL-ARC-48] [REG-VAL-06]"
         details:
@@ -44,11 +44,10 @@ steps:
       - id: "3"
         name: "Z-Ordered Export & Validation [GLOBAL-ARC-44] [GLOBAL-ARC-50]"
         details:
-          - "Assemble worker chunks via a zero-RAM virtual VIEW on the multi-threaded master connection and export sorted by ORDER BY origin_h3_res10, costing, contour."
+          - "Assemble worker chunks via a zero-RAM virtual VIEW on the multi-threaded master connection and export sorted by ORDER BY origin_h3_cell, costing, contour."
           - "Validate output against the valhalla_smooth_hull contract [GLOBAL-ARC-36]."
     business_logic: >
       L'Alias 27 isole le calcul géométrique lourd du vernis cartographique (`geom_h3_hull`) dans une étape CPU dédiée et optionnelle [GLOBAL-ARC-47].
-      Pour empêcher la duplication massive des origines entre workers (qui survenait lors d'un filtrage par cellule d'arrivée `parent_h3_res9` et multipliait par x6 à x8 le volume de polygones Shapely en RAM), l'orchestrateur partitionne les origines selon des plages contiguës Z-Order d'`origin_h3_res10` [GLOBAL-ARC-41] [GLOBAL-ARC-50].
-      Il mobilise un `ProcessPoolExecutor` initialisé avec `multiprocessing.get_context("spawn")` [GLOBAL-ARC-48] afin d'éviter tout interblocage POSIX `fork()`.
-      Chaque sous-processus worker est confiné à 1 thread C++ (`pa.set_cpu_count(1)`, `pa.set_io_thread_count(1)`, `PRAGMA threads=1`, `PRAGMA disable_progress_bar`) et soumis au plafond mémoire asymétrique `min(max_memory_per_thread, floor(max_memory_global / cpu_max_workers))` [GLOBAL-ARC-42].
-      À l'intérieur de chaque worker, les origines sont lues par micro-fenêtres glissantes de 50 origines contiguës (`WHERE origin_h3_res10 >= min_orig AND origin_h3_res10 <= max_orig`), garantissant un saut de blocs Parquet optimal, zéro duplication inter-workers, et une empreinte mémoire par worker inférieure à 15 Mo avant l'assemblage final Z-Order sur la connexion maîtresse [GLOBAL-ARC-32] [GLOBAL-ARC-49].
+      Pour empêcher la duplication massive des origines entre workers (qui survenait lors d'un filtrage par cellule d'arrivée `parent_h3_cell`), l'orchestrateur partitionne les origines selon des plages contiguës Z-Order d'`origin_h3_cell` [GLOBAL-ARC-41] [GLOBAL-ARC-50].
+      Il mobilise un `ProcessPoolExecutor` initialisé avec `multiprocessing.get_context("spawn")` [GLOBAL-ARC-48] où chaque sous-processus worker est confiné à 1 thread C++ et soumis au plafond mémoire asymétrique [GLOBAL-ARC-42].
+      À l'intérieur de chaque worker, les origines sont lues par micro-fenêtres glissantes de 50 origines contiguës (`WHERE origin_h3_cell >= min_orig AND origin_h3_cell <= max_orig`), garantissant un saut de blocs Parquet optimal, zéro duplication inter-workers, et une empreinte mémoire minimale avant l'assemblage final Z-Order sur la connexion maîtresse [GLOBAL-ARC-32] [GLOBAL-ARC-49].

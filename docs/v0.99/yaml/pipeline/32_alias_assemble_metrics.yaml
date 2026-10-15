@@ -1,8 +1,8 @@
 # docs/v0.99/yaml/pipeline/32_alias_assemble_metrics.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
   title: "GEO ETL Pipeline - Alias Assemble Metrics"
-  description: "Phase REDUCE finale de l'ETL (The Clean Slate) garantissant l'assemblage de la matrice d'accessibilité sans saturation RAM."
+  description: "Phase REDUCE finale de l'ETL (The Clean Slate) garantissant l'assemblage de la matrice d'accessibilité par origin_h3_cell sans saturation RAM."
 
 steps:
   - id: "alias_32__assemble_metrics"
@@ -17,7 +17,7 @@ steps:
         description: "Dépendance exclusive envers le Map Phase (Alias 30)."
     data_flow:
       read: "Map Phase parquet chunks resolved dynamically via the DAG inputs_dict."
-      write: "Final analytical metrics_mode_Xm_toi.parquet files (1-1 per routed origin) in data/runs/ISO_XXXXXX/alias_32__assemble_metrics/."
+      write: "Final analytical metrics_mode_Xm_toi.parquet files (1-1 per routed origin_h3_cell) in data/runs/ISO_XXXXXX/alias_32__assemble_metrics/."
     tasks:
       - id: "1"
         name: "Zero-RAM Streaming View Generation [GLOBAL-ARC-44]"
@@ -26,7 +26,7 @@ steps:
       - id: "2"
         name: "Final Scalar Reduction"
         details:
-          - "Execute the terminal GROUP BY origin_h3_res10 applying SUM() to the partial counts."
+          - "Execute the terminal GROUP BY origin_h3_cell applying SUM() to the partial counts."
       - id: "3"
         name: "Data Contract Validation"
         details:
@@ -35,4 +35,4 @@ steps:
       L'Alias 32 incarne le pattern Reduce ("The Clean Slate"). Il démarre dans un environnement mémoire vierge, 
       protégé de toute fragmentation engendrée par les jointures précédentes. 
       Il lit les chunks persistés par l'Alias 30 via une vue virtuelle streaming [GLOBAL-ARC-44] et effectue un 
-      GROUP BY final ultra-léger (SUM) sur les entiers scalaires [GLOBAL-ARC-45]. Le livrable est validé Zero Trust.
+      GROUP BY final ultra-léger (`GROUP BY origin_h3_cell`, `SUM`) sur les entiers scalaires [GLOBAL-ARC-45]. Le livrable est validé Zero Trust.

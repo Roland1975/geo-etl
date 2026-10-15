@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 19
+# VERSION ID: 20
 
 import duckdb
 import logging
@@ -109,7 +109,7 @@ class ParquetContractValidator:
         return cls._get_contract("exec_27_smooth_isochrones")
 
     @classmethod
-    def get_coverage_schema_contract(cls, target_res: int = 10) -> Dict[str, str]:
+    def get_coverage_schema_contract(cls, target_res: int = 9) -> Dict[str, str]:
         return cls._get_contract("exec_26_polyfill_isochrones")
 
     @classmethod
@@ -171,15 +171,15 @@ class ParquetContractValidator:
             if is_flat_h3 and not is_empty_file:
                 unsorted = conn.execute(f"""
                     SELECT COUNT(*) FROM (
-                        SELECT origin_h3_res10, isochrone_h3_cell,
-                               LAG(origin_h3_res10) OVER () AS prev_orig,
+                        SELECT origin_h3_cell, isochrone_h3_cell,
+                               LAG(origin_h3_cell) OVER () AS prev_orig,
                                LAG(isochrone_h3_cell) OVER () AS prev_cell
                         FROM read_parquet('{str_path}')
-                    ) WHERE prev_orig > origin_h3_res10 OR (prev_orig = origin_h3_res10 AND prev_cell > isochrone_h3_cell)
+                    ) WHERE prev_orig > origin_h3_cell OR (prev_orig = origin_h3_cell AND prev_cell > isochrone_h3_cell)
                 """).fetchone()
                 if unsorted and unsorted[0] > 0:
                     _raise_contract_error(
-                        f"[GLOBAL-ARC-50] Z-Order Sorting Violation in {file_path.name}: Rows are not strictly ordered by (origin_h3_res10, isochrone_h3_cell).",
+                        f"[GLOBAL-ARC-50] Z-Order Sorting Violation in {file_path.name}: Rows are not strictly ordered by (origin_h3_cell, isochrone_h3_cell).",
                         ValueError
                     )
             return True

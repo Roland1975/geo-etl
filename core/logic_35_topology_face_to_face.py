@@ -1,5 +1,5 @@
 # core/logic_35_topology_face_to_face.py
-# VERSION ID: 20
+# VERSION ID: 22
 
 import duckdb
 import logging
@@ -137,8 +137,26 @@ class TopologyProcessor(BaseProcessor):
             self.conn.execute("DROP TABLE IF EXISTS tmp_raw_rays")
             t0 = log_perf("1. Ray-Casting Buffer Generation (Table A)", t0, context_id, conn=self.conn)
 
+            active_res = int(self.config["global.active_h3_resolution"]) if "global.active_h3_resolution" in self.config else 9
+            bld_desc = self.conn.execute(f"DESCRIBE SELECT * FROM {bld_expr}").fetchall()
+            bld_cols = [str(r[0]) for r in bld_desc]
+            target_h3_col = f"h3_res{active_res}"
+
+            if target_h3_col in bld_cols:
+                bld_h3_col = target_h3_col
+            else:
+                h3_candidates = [c for c in bld_cols if c.startswith("h3_res")]
+                bld_h3_col = h3_candidates[0] if h3_candidates else target_h3_col
+                if bld_h3_col.startswith("h3_res") and bld_h3_col[6:].isdigit():
+                    active_res = int(bld_h3_col[6:])
+
             table_b_tpl = Path("core/sql/step35_f2f_table_b.sql").read_text(encoding="utf-8").strip().rstrip(";")
-            sql_table_b = table_b_tpl.format(bld_expr=bld_expr, out_table_a=out_table_a)
+            sql_table_b = table_b_tpl.format(
+                bld_expr=bld_expr,
+                out_table_a=out_table_a,
+                bld_h3_col=bld_h3_col,
+                active_res=active_res
+            )
             self.conn.execute(f"CREATE TABLE {out_table_b} AS {sql_table_b}")
             log_perf("2. Building-Centric Cross-Join & 1-N Occlusion (Table B)", t0, context_id, conn=self.conn)
 

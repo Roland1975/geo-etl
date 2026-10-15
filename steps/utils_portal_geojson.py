@@ -1,5 +1,5 @@
 # steps/utils_portal_geojson.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import json
 import logging
@@ -77,15 +77,7 @@ def _extract_sample_geojson(
         desc = conn.execute(f"DESCRIBE SELECT * FROM {cells_source}").fetchall()
         cols = [r[0] for r in desc]
 
-        h3_exprs = []
-        if "isochrone_h3_cell" in cols:
-            h3_exprs.append("try_cast(p.isochrone_h3_cell AS BIGINT)")
-        if "h3_cell_res10" in cols:
-            h3_exprs.append("try_cast(p.h3_cell_res10 AS BIGINT)")
-        if "h3_cell_res9" in cols:
-            h3_exprs.append("try_cast(p.h3_cell_res9 AS BIGINT)")
-
-        cell_id_expr = f"COALESCE({', '.join(h3_exprs)})" if h3_exprs else "NULL::BIGINT"
+        cell_id_expr = "try_cast(p.isochrone_h3_cell AS BIGINT)" if "isochrone_h3_cell" in cols else "NULL::BIGINT"
 
         optional_joins_list = []
 
@@ -103,7 +95,7 @@ def _extract_sample_geojson(
                 raw_union = ", ".join([f"'{pq.as_posix()}'" for pq in raw_files])
                 optional_joins_list.append(
                     f"LEFT JOIN read_parquet([{raw_union}], union_by_name=true) raw_iso "
-                    f"ON p.origin_h3_res10 = raw_iso.origin_h3_res10 "
+                    f"ON p.origin_h3_cell = raw_iso.origin_h3_cell "
                     f"AND p.costing = raw_iso.costing AND p.contour = raw_iso.contour"
                 )
                 valhalla_geom_expr = "raw_iso.geom_valhalla"
@@ -124,7 +116,7 @@ def _extract_sample_geojson(
                 smooth_union = ", ".join([f"'{pq.as_posix()}'" for pq in smooth_files])
                 optional_joins_list.append(
                     f"LEFT JOIN read_parquet([{smooth_union}], union_by_name=true) smooth_iso "
-                    f"ON p.origin_h3_res10 = smooth_iso.origin_h3_res10 "
+                    f"ON p.origin_h3_cell = smooth_iso.origin_h3_cell "
                     f"AND p.costing = smooth_iso.costing AND p.contour = smooth_iso.contour"
                 )
                 hull_geom_expr = "smooth_iso.geom_h3_hull"

@@ -1,5 +1,5 @@
 # executors/exec_30_compute_metrics.py
-# VERSION ID: 14
+# VERSION ID: 15
 
 import logging
 from pathlib import Path
@@ -21,6 +21,7 @@ class ComputeMetricsExecutor(BaseRoutingExecutor):
 
         chunks_dir = self.out_dir / "chunks"
         chunks_dir.mkdir(exist_ok=True)
+        default_res = int(self.config["global.active_h3_resolution"]) if "global.active_h3_resolution" in self.config else 9
 
         context_id = f"exec_map_metrics_{self.alias_name}"
         conn = get_duckdb_connection(self.config, context_id=context_id)
@@ -28,11 +29,7 @@ class ComputeMetricsExecutor(BaseRoutingExecutor):
 
         try:
             for profile, costing, contour, task_label in self.iter_routing_profiles(sep="_"):
-                try:
-                    target_res = int(profile["target_res"])
-                except KeyError as e:
-                    logger.error(f"[GLOBAL-ARC-25] Profile missing mandatory key: {e}")
-                    raise
+                target_res = int(profile["target_res"]) if "target_res" in profile else default_res
 
                 fs_filename = f"feature_store_res{target_res}_{self.toi_name}.parquet"
                 matrix_filename = self.iso_filename(costing, contour)

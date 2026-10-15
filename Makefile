@@ -1,5 +1,5 @@
 # Makefile
-# VERSION ID: 18
+# VERSION ID: 19
 
 # Détection de l'environnement (Hôte vs DevContainer)
 DOCKER_ENV := $(wildcard /.dockerenv)
@@ -178,8 +178,10 @@ doc:
 	@$(EXEC_PY) tools/generate_docs.py $(v) --run-dir$(r)
 
 export:
-	@if [ -z "$(v)" ]; then echo "❌ Usage : make export v=vX.XX"; exit 1; fi
-	@$(EXEC_SH) "chmod +x tools/export_codebase.py && python tools/export_codebase.py $(v)"
+	@if [ -z "$(v)" ]; then echo "❌ Usage : make export v=vX.XX [excl=\"file1,dir/*,*.j2\"]"; exit 1; fi
+	@CMD="chmod +x tools/export_codebase.py && python tools/export_codebase.py $(v)"; \
+	if [ -n "$(excl)" ]; then CMD="$$CMD --excl \"$(excl)\""; fi; \
+	$(EXEC_SH) "$$CMD"
 
 release:
 	@if [ -z "$(m)" ] \vert{}\vert{} [ -z "$(v)" ]; then echo "❌ Usage : make release m=\"feat: message\" v=vX.XX"; exit 1; fi

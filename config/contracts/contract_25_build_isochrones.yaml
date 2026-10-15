@@ -1,8 +1,8 @@
 # config/contracts/contract_25_build_isochrones.yaml
-# VERSION ID: 09
+# VERSION ID: 10
 document:
   title: "GeoParquet Data Contracts - Valhalla Raw WKB Isochrones"
-  description: "Contrat d'extraction brute I/O Valhalla (valhalla_raw_wkb) [GLOBAL-ARC-47]. Stocke la géométrie brute validée et l'indicateur d'îlot topologique [REG-VAL-07], triés par origin_h3_res10, costing, contour [GLOBAL-ARC-50]."
+  description: "Contrat d'extraction brute I/O Valhalla (valhalla_raw_wkb) [GLOBAL-ARC-47]. Stocke la géométrie brute validée et l'indicateur d'îlot topologique [REG-VAL-07], triés par origin_h3_cell, costing, contour [GLOBAL-ARC-50]."
 
 contracts:
   - executor: "exec_25_build_isochrones"
@@ -11,9 +11,9 @@ contracts:
     metadata:
       target_crs: "EPSG:3812"
       geometry: "Strict Polygon (WKB/GEOMETRY)"
-      note: "Extraction pure I/O Valhalla (128 threads) sans calcul H3 ni lissage morphologique. Tri Z-Order strict sur (origin_h3_res10, costing, contour)."
+      note: "Extraction pure I/O Valhalla (128 threads) sans calcul H3 ni lissage morphologique. Tri Z-Order strict sur (origin_h3_cell, costing, contour)."
     columns:
-      - name: "origin_h3_res10"
+      - name: "origin_h3_cell"
         type: "BIGINT"
       - name: "costing"
         type: "VARCHAR"

@@ -1,5 +1,5 @@
 # steps/qa_40_hub.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 import logging
 import duckdb
@@ -32,6 +32,7 @@ def run_qa_hub(
     except KeyError:
         toi_name = "default"
 
+    active_res = int(config["global.active_h3_resolution"]) if "global.active_h3_resolution" in config else 9
     costing = "pedestrian"
     contour = 15
     limit = 5
@@ -39,7 +40,13 @@ def run_qa_hub(
     try:
         extractor = QAHubExtractor(conn)
         context = extractor.extract_hub_context(
-            run_dir, role_dirs, toi_name, costing=costing, contour=contour, limit=limit
+            run_dir,
+            role_dirs,
+            toi_name,
+            costing=costing,
+            contour=contour,
+            limit=limit,
+            active_res=active_res
         )
 
         # [GLOBAL-ARC-27] Strict Fail-Fast Enforcement

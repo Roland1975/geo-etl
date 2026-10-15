@@ -1,5 +1,5 @@
 # tests/conftest.py
-# VERSION ID: 34
+# VERSION ID: 35
 
 import pytest
 import duckdb
@@ -61,9 +61,9 @@ def get_mock_config() -> Dict[str, Any]:
         "global.transportation_connector": False,
 
         "global.routing_profiles": [
-            {"mode": "pedestrian", "contour": 5, "origin_res": 10, "target_res": 10},
-            {"mode": "auto", "contour": 10, "origin_res": 10, "target_res": 10},
-            {"mode": "auto", "contour": 15, "origin_res": 10, "target_res": 10}
+            {"mode": "pedestrian", "contour": 5, "origin_res": 9, "target_res": 9},
+            {"mode": "auto", "contour": 10, "origin_res": 8, "target_res": 9},
+            {"mode": "auto", "contour": 15, "origin_res": 8, "target_res": 9}
         ],
         "dag.execution_order": [
             "alias_05__ingest_overture_transit",

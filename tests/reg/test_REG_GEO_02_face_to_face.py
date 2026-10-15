@@ -1,5 +1,6 @@
 # tests/reg/test_REG_GEO_02_face_to_face.py
-# VERSION ID: 11
+# VERSION ID: 12
+
 import duckdb
 from core.logic_35_topology_face_to_face import TopologyProcessor
 from core.parquet_contracts import ParquetContractValidator
@@ -9,12 +10,12 @@ from tests.utils_mock import ContractMockBuilder
 def test_REG_GEO_02_face_to_face_corner_building(memory_db: duckdb.DuckDBPyConnection) -> None:
     """
     [REG-GEO-02] & [REG-GEO-04] Face-to-Face Topology & Occlusion.
-    Validates the 1-N Corner Building logic with dynamic concentric waves and H3 Res 10 EQUI-JOIN.
+    Validates the 1-N Corner Building logic with dynamic concentric waves and H3 Res 9 EQUI-JOIN.
     [GLOBAL-ARC-28] Uses ContractMockBuilder strictly.
     """
     processor = TopologyProcessor(memory_db)
 
-    contract_road = ParquetContractValidator.get_master_schema_contract([10], include_siblings=True)
+    contract_road = ParquetContractValidator.get_master_schema_contract([9], include_siblings=True)
     rows_road = [
         {
             "id": "'road_vertical'",
@@ -30,13 +31,13 @@ def test_REG_GEO_02_face_to_face_corner_building(memory_db: duckdb.DuckDBPyConne
     ContractMockBuilder.create_table(memory_db, "mock_road", contract_road, rows_road)
 
     geom_bld = "ST_GeomFromText('POLYGON((649002 665009, 649002 665021, 649008 665021, 649008 665009, 649002 665009))')"
-    h3_expr = f"h3_polygon_wkb_to_cells_udf(ST_AsWKB(ST_Transform({geom_bld}, 'EPSG:3812', 'OGC:CRS84')), 10)::BIGINT[]"
+    h3_expr = f"h3_polygon_wkb_to_cells_udf(ST_AsWKB(ST_Transform({geom_bld}, 'EPSG:3812', 'OGC:CRS84')), 9)::BIGINT[]"
 
     rows_bld = [
         {
             "id": "'bld_corner'",
             "geometry": geom_bld,
-            "h3_res10": h3_expr
+            "h3_res9": h3_expr
         }
     ]
     ContractMockBuilder.create_table(memory_db, "mock_bld", contract_road, rows_bld)
@@ -79,7 +80,7 @@ def test_REG_GEO_02_face_to_face_occlusion(memory_db: duckdb.DuckDBPyConnection)
     """
     processor = TopologyProcessor(memory_db)
 
-    contract_road = ParquetContractValidator.get_master_schema_contract([10], include_siblings=True)
+    contract_road = ParquetContractValidator.get_master_schema_contract([9], include_siblings=True)
     rows_road = [{
         "id": "'road_1'",
         "geometry": "ST_GeomFromText('LINESTRING(649000 665000, 649000 665050)')",
@@ -88,13 +89,13 @@ def test_REG_GEO_02_face_to_face_occlusion(memory_db: duckdb.DuckDBPyConnection)
     ContractMockBuilder.create_table(memory_db, "mock_road", contract_road, rows_road)
 
     geom_bld = "ST_GeomFromText('POLYGON((649002 665009, 649002 665021, 649005 665021, 649005 665009, 649002 665009))')"
-    h3_expr = f"h3_polygon_wkb_to_cells_udf(ST_AsWKB(ST_Transform({geom_bld}, 'EPSG:3812', 'OGC:CRS84')), 10)::BIGINT[]"
+    h3_expr = f"h3_polygon_wkb_to_cells_udf(ST_AsWKB(ST_Transform({geom_bld}, 'EPSG:3812', 'OGC:CRS84')), 9)::BIGINT[]"
 
     rows_bld = [
         {
             "id": "'bld_a'",
             "geometry": geom_bld,
-            "h3_res10": h3_expr
+            "h3_res9": h3_expr
         }
     ]
     ContractMockBuilder.create_table(memory_db, "mock_bld", contract_road, rows_bld)

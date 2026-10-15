@@ -1,5 +1,5 @@
 # core/logic_40_qa_hub.py
-# VERSION ID: 25
+# VERSION ID: 27
 
 import json
 import logging
@@ -30,6 +30,7 @@ class QAHubExtractor:
     [UI-PORTAL-02] QA Hub & Spoke MVC Extractor.
     [GLOBAL-ARC-45] Strict Flat Relational Schema compliance (Zero LIST/ARRAY, Zero UNNEST).
     [GLOBAL-ARC-47] Supports decoupled Isochrone stages (Alias 25, Alias 26, Alias 27).
+    [REG-H3-RES-01] Agnostic resolution support via origin_h3_cell and active_res.
     [REG-FLT-DEDUP-01] Reconciles master entities and siblings_ids for POIs and Transit Stops.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection):
@@ -86,7 +87,8 @@ class QAHubExtractor:
         toi_name: str,
         costing: str = "pedestrian",
         contour: int = 15,
-        limit: int = 5
+        limit: int = 5,
+        active_res: int = 9
     ) -> Dict[str, Any]:
         metrics_dir = role_dirs.get("accessibility_metrics")
         matrix_dir = role_dirs.get("coverage_matrix")
@@ -103,7 +105,12 @@ class QAHubExtractor:
         iso_filename = f"isochrones_{costing}_{contour}m_{toi_name}.parquet"
         metrics_file = metrics_dir / f"metrics_{costing}_{contour}m_{toi_name}.parquet"
         matrix_file = matrix_dir / iso_filename
-        fs_file = fs_dir / f"feature_store_res10_{toi_name}.parquet"
+        fs_file = fs_dir / f"feature_store_res{active_res}_{toi_name}.parquet"
+        if not fs_file.exists():
+            fs_candidates = sorted(fs_dir.glob(f"feature_store_res*_{toi_name}.parquet"))
+            if fs_candidates:
+                fs_file = fs_candidates[0]
+
         raw_iso_file = (raw_iso_dir / iso_filename) if raw_iso_dir else (run_dir / "alias_25__build_isochrones" / iso_filename)
         smooth_iso_file = (smooth_iso_dir / iso_filename) if smooth_iso_dir else (run_dir / "alias_27__smooth_isochrones" / iso_filename)
 
@@ -117,20 +124,34 @@ class QAHubExtractor:
 
         matrix_desc = self.conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{matrix_file.as_posix()}')").fetchall()
         matrix_cols = [str(r[0]) for r in matrix_desc]
-        cell_col = "isochrone_h3_cell" if "isochrone_h3_cell" in matrix_cols else "h3_cell_res10"
+        cell_col = "isochrone_h3_cell" if "isochrone_h3_cell" in matrix_cols else matrix_cols[3]
+
+        metrics_desc = self.conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{metrics_file.as_posix()}')").fetchall()
+        metrics_cols = [str(r[0]) for r in metrics_desc]
+        routes_col_expr = (
+            "accessible_transit_routes_count"
+            if "accessible_transit_routes_count" in metrics_cols
+            else "0::INTEGER AS accessible_transit_routes_count"
+        )
 
         origins_rows = self.conn.execute(f"""
-            SELECT origin_h3_res10, printf('%x', origin_h3_res10), accessible_places_count, accessible_transit_stops_count, accessible_buildings_count
+            SELECT
+                origin_h3_cell,
+                printf('%x', origin_h3_cell),
+                accessible_places_count,
+                accessible_transit_stops_count,
+                {routes_col_expr},
+                accessible_buildings_count
             FROM read_parquet('{metrics_file.as_posix()}')
             WHERE costing = '{costing}' AND contour = {contour}
-            ORDER BY origin_h3_res10 ASC LIMIT {limit}
+            ORDER BY origin_h3_cell ASC LIMIT {limit}
         """).fetchall()
 
         entities_sql_tpl = Path("steps/sql/qa_hub_entities.sql").read_text(encoding="utf-8")
         buildings_sql_tpl = Path("steps/sql/qa_hub_buildings.sql").read_text(encoding="utf-8")
         origins_data = []
 
-        for origin_h3, origin_h3_str, p_cnt, t_cnt, b_cnt in origins_rows:
+        for origin_h3, origin_h3_str, p_cnt, t_cnt, r_cnt, b_cnt in origins_rows:
             feature_collection = extract_origin_triple_geojson(
                 self.conn, origin_h3, matrix_file, matrix_cols, cell_col, raw_iso_file, smooth_iso_file
             )
@@ -180,8 +201,14 @@ class QAHubExtractor:
                     logger.warning(f"[UI-PORTAL-02] Failed to query Buildings semantics natively: {e}")
 
             origins_data.append({
-                "origin_h3": origin_h3, "origin_h3_str": origin_h3_str,
-                "metrics": {"places_count": p_cnt, "transit_count": t_cnt, "buildings_count": b_cnt},
+                "origin_h3": origin_h3,
+                "origin_h3_str": origin_h3_str,
+                "metrics": {
+                    "places_count": p_cnt,
+                    "transit_count": t_cnt,
+                    "transit_routes_count": r_cnt,
+                    "buildings_count": b_cnt
+                },
                 "geojson": feature_collection,
                 "pois": sorted(pois, key=lambda x: str(x.get("category", ""))),
                 "stops": sorted(stops, key=lambda x: str(x.get("category", ""))),

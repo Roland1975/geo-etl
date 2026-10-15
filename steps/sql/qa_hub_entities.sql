@@ -1,10 +1,10 @@
 -- steps/sql/qa_hub_entities.sql
--- VERSION ID: 01
+-- VERSION ID: 02
 WITH accessible_ids AS (
     SELECT DISTINCT fs.entity_id
     FROM read_parquet('{matrix_file_path}') m
     JOIN read_parquet('{fs_file_path}') fs ON m.{cell_col} = fs.h3_index
-    WHERE m.origin_h3_res10 = {origin_h3} AND fs.theme = '{theme}'
+    WHERE m.origin_h3_cell = {origin_h3} AND fs.theme = '{theme}'
 ),
 grouped_entities AS (
     SELECT

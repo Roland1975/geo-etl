@@ -1,5 +1,5 @@
 -- core/sql/step35_f2f_table_b.sql
--- VERSION ID: 01
+-- VERSION ID: 02
 -- [REG-GEO-02], [REG-GEO-04] & [GLOBAL-ARC-23] H3 Res 9 macro_h3 EQUI-JOIN, Cartesian BBOX pre-filter & 1-N occlusion resolution.
 WITH bld_macro AS (
     SELECT
@@ -9,9 +9,9 @@ WITH bld_macro AS (
         ST_XMax(geometry) AS xmax,
         ST_YMin(geometry) AS ymin,
         ST_YMax(geometry) AS ymax,
-        h3_to_parent_udf(unnest(h3_res10), 9) AS macro_h3
+        unnest({bld_h3_col}) AS macro_h3
     FROM {bld_expr}
-    WHERE geometry IS NOT NULL AND h3_res10 IS NOT NULL
+    WHERE geometry IS NOT NULL AND {bld_h3_col} IS NOT NULL
 ),
 rays_macro AS (
     SELECT
@@ -22,7 +22,7 @@ rays_macro AS (
         ray_pt_3812,
         ST_X(ray_pt_3812) AS rx,
         ST_Y(ray_pt_3812) AS ry,
-        h3_to_parent_udf(ray_h3_res14, 9) AS macro_h3
+        h3_to_parent_udf(ray_h3_res14, {active_res}) AS macro_h3
     FROM {out_table_a}
 ),
 matches AS (

@@ -1,5 +1,6 @@
 # tests/reg/test_REG_H3_SCH_02_03_contracts.py
-# VERSION ID: 10
+# VERSION ID: 11
+
 import pytest
 from pathlib import Path
 from core.engine import get_duckdb_connection
@@ -44,7 +45,7 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
         pq_path_25 = tmp_path / "test_valhalla_raw_wkb.parquet"
         contract_25 = ParquetContractValidator.get_raw_isochrone_schema_contract()
         rows_25 = [{
-            "origin_h3_res10": "622053393961615359::BIGINT",
+            "origin_h3_cell": "622053393961615359::BIGINT",
             "costing": "'auto'",
             "contour": "15",
             "geom_valhalla": "ST_Multi(ST_GeomFromText('POLYGON((4.3 50.8, 4.3 50.81, 4.31 50.81, 4.3 50.8))'))",
@@ -63,18 +64,18 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
         contract_26 = ParquetContractValidator.get_flat_h3_schema_contract()
         rows_26 = [
             {
-                "origin_h3_res10": "100::BIGINT",
+                "origin_h3_cell": "100::BIGINT",
                 "costing": "'auto'",
                 "contour": "15",
                 "isochrone_h3_cell": "200::BIGINT",
-                "parent_h3_res9": "10::BIGINT"
+                "parent_h3_cell": "10::BIGINT"
             },
             {
-                "origin_h3_res10": "100::BIGINT",
+                "origin_h3_cell": "100::BIGINT",
                 "costing": "'auto'",
                 "contour": "15",
                 "isochrone_h3_cell": "205::BIGINT",
-                "parent_h3_res9": "10::BIGINT"
+                "parent_h3_cell": "10::BIGINT"
             }
         ]
         ContractMockBuilder.create_table(conn, "test_alias26", contract_26, rows_26)
@@ -87,18 +88,18 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
         pq_path_26_unsorted = tmp_path / "test_valhalla_flat_h3_unsorted.parquet"
         rows_26_unsorted = [
             {
-                "origin_h3_res10": "100::BIGINT",
+                "origin_h3_cell": "100::BIGINT",
                 "costing": "'auto'",
                 "contour": "15",
                 "isochrone_h3_cell": "999::BIGINT",
-                "parent_h3_res9": "10::BIGINT"
+                "parent_h3_cell": "10::BIGINT"
             },
             {
-                "origin_h3_res10": "100::BIGINT",
+                "origin_h3_cell": "100::BIGINT",
                 "costing": "'auto'",
                 "contour": "15",
                 "isochrone_h3_cell": "200::BIGINT",
-                "parent_h3_res9": "10::BIGINT"
+                "parent_h3_cell": "10::BIGINT"
             }
         ]
         ContractMockBuilder.create_table(conn, "test_alias26_unsorted", contract_26, rows_26_unsorted)
@@ -112,7 +113,7 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
         pq_path_27 = tmp_path / "test_valhalla_smooth_hull.parquet"
         contract_27 = ParquetContractValidator.get_smooth_hull_schema_contract()
         rows_27 = [{
-            "origin_h3_res10": "622053393961615359::BIGINT",
+            "origin_h3_cell": "622053393961615359::BIGINT",
             "costing": "'auto'",
             "contour": "15",
             "geom_h3_hull": "ST_Multi(ST_GeomFromText('POLYGON((4.3 50.8, 4.3 50.81, 4.31 50.81, 4.3 50.8))'))"
@@ -141,4 +142,3 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
 
     finally:
         conn.close()
-    

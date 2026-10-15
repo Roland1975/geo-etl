@@ -1,5 +1,6 @@
 # tests/reg/test_REG_H3_OVL_01_overlap.py
-# VERSION ID: 06
+# VERSION ID: 07
+
 import duckdb
 import pyarrow as pa
 import h3
@@ -17,9 +18,9 @@ def test_REG_H3_OVL_01_polyfill_flattened(memory_db: duckdb.DuckDBPyConnection) 
     """
     ref_lat, ref_lng = 50.8, 4.3
     cell_hex = (
-        h3.latlng_to_cell(ref_lat, ref_lng, 10)
+        h3.latlng_to_cell(ref_lat, ref_lng, 9)
         if hasattr(h3, 'latlng_to_cell')
-        else h3.geo_to_h3(ref_lat, ref_lng, 10)
+        else h3.geo_to_h3(ref_lat, ref_lng, 9)
     )
     cell_int = int(cell_hex, 16)
 
@@ -36,15 +37,15 @@ def test_REG_H3_OVL_01_polyfill_flattened(memory_db: duckdb.DuckDBPyConnection) 
     thin_poly = line.buffer(0.0001)
     thin_wkb = shapely.wkb.dumps(thin_poly)
 
-    cells = h3_polyfill_udf(thin_wkb, 10)
+    cells = h3_polyfill_udf(thin_wkb, 9)
     assert cell_int in cells, "[REG-H3-OVL-01] Polyfill Violation: Thin tail polygon missed its host cell."
 
     arrow_input = pa.Table.from_pydict({
-        "origin_h3_res10": [cell_int],
+        "origin_h3_cell": [cell_int],
         "costing": ["pedestrian"],
         "contour": [5],
         "geom_wkb_wgs84": [thin_wkb]
     })
-    flat_table = polyfill_wkb_to_flat_arrow_table(arrow_input, target_res=10, parent_res=9)
+    flat_table = polyfill_wkb_to_flat_arrow_table(arrow_input, target_res=9, parent_res=8)
     assert flat_table.num_rows > 0
     assert cell_int in flat_table.column("isochrone_h3_cell").to_pylist()

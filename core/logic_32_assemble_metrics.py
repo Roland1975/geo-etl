@@ -1,5 +1,5 @@
 # core/logic_32_assemble_metrics.py
-# VERSION ID: 02
+# VERSION ID: 04
 
 import duckdb
 import time
@@ -44,15 +44,16 @@ class MetricsAssembleProcessor(BaseProcessor):
         sql = f"""
         CREATE TABLE {output_table_name} AS
         SELECT
-            origin_h3_res10,
+            origin_h3_cell,
             FIRST(costing) AS costing,
             FIRST(contour) AS contour,
             SUM(accessible_places_count)::INTEGER AS accessible_places_count,
             SUM(accessible_transit_stops_count)::INTEGER AS accessible_transit_stops_count,
+            SUM(accessible_transit_routes_count)::INTEGER AS accessible_transit_routes_count,
             SUM(accessible_buildings_count)::INTEGER AS accessible_buildings_count
         FROM tmp_chunks_view
-        GROUP BY origin_h3_res10
-        ORDER BY origin_h3_res10
+        GROUP BY origin_h3_cell
+        ORDER BY origin_h3_cell
         """
         self.conn.execute(sql)
         self.conn.execute("DROP VIEW tmp_chunks_view")

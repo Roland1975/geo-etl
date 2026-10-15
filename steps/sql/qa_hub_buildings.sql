@@ -1,5 +1,5 @@
 -- steps/sql/qa_hub_buildings.sql
--- VERSION ID: 01
+-- VERSION ID: 02
 WITH raw_buildings AS (
     SELECT
         b.id,
@@ -13,7 +13,7 @@ WITH raw_buildings AS (
         SELECT DISTINCT fs.entity_id
         FROM read_parquet('{matrix_file_path}') m
         JOIN read_parquet('{fs_file_path}') fs ON m.{cell_col} = fs.h3_index
-        WHERE m.origin_h3_res10 = {origin_h3} AND fs.theme = 'buildings'
+        WHERE m.origin_h3_cell = {origin_h3} AND fs.theme = 'buildings'
     )
 )
 SELECT

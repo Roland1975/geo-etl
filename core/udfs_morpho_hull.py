@@ -1,5 +1,5 @@
 # core/udfs_morpho_hull.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import ast
 import json
@@ -38,7 +38,7 @@ def _group_flat_cells_to_multipolygon_arrow(arrow_flat: pa.Table) -> pa.Table:
     Streams a sorted flat H3 table and constructs a 1:1 PyArrow Table containing the WGS84 MultiPolygon WKB per origin.
     """
     out_schema = pa.schema([
-        pa.field("origin_h3_res10", pa.int64()),
+        pa.field("origin_h3_cell", pa.int64()),
         pa.field("costing", pa.string()),
         pa.field("contour", pa.int32()),
         pa.field("cells_wkb_wgs84", pa.binary()),
@@ -49,7 +49,8 @@ def _group_flat_cells_to_multipolygon_arrow(arrow_flat: pa.Table) -> pa.Table:
             schema=out_schema
         )
 
-    origins = arrow_flat.column("origin_h3_res10").to_pylist()
+    orig_col = "origin_h3_cell" if "origin_h3_cell" in arrow_flat.column_names else "origin_h3_res10"
+    origins = arrow_flat.column(orig_col).to_pylist()
     costings = arrow_flat.column("costing").to_pylist()
     contours = arrow_flat.column("contour").to_pylist()
     cells = arrow_flat.column("isochrone_h3_cell").to_pylist()

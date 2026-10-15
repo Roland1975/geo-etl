@@ -8,15 +8,15 @@ services:
     # Prevents file permission issues on host volumes by running as a standard user
     user: "1000:1000"
     # to get docker stats info upon a run; exec the following in a terminal (container): stat -c '%g' /var/run/docker.sock
-    #group_add:
-    #  - "984"
+    group_add:
+      - "984"
     tty: true
     stdin_open: true
     volumes:
       - ./:/app
       - ./data:/app/data
       # [ASTUCE DooD] Allows the container to control the host's Docker engine
-      #- /var/run/docker.sock:/var/run/docker.sock
+      - /var/run/docker.sock:/var/run/docker.sock
       # Mounts the host's SSH directory to provide keys for Git auth (read-only)
       - ~/.ssh:/home/ubuntu/.ssh:ro
     environment:
