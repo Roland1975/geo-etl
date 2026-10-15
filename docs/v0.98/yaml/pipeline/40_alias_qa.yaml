@@ -1,4 +1,4 @@
-# docs/v0.97/yaml/pipeline/40_alias_qa.yaml
+# docs/v0.98/yaml/pipeline/40_alias_qa.yaml
 # VERSION ID: 18
 document:
   title: "GEO ETL Pipeline - Alias QA"

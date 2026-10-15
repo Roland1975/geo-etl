@@ -1,34 +1,28 @@
 # core/logic_30_compute_metrics.py
-# VERSION ID: 37
+# VERSION ID: 38
+
 import duckdb
 import logging
-import math
 from pathlib import Path
-import concurrent.futures
 from typing import List, Dict, Any, Optional
 
-from core.udfs_spatial import register_core_spatial_udfs
+from core.base_processor import BaseMapReduceProcessor
 from steps.utils_execution import format_dual_docker_telemetry
 
 logger = logging.getLogger(__name__)
 
 
-class MetricsComputeProcessor:
+class MetricsComputeProcessor(BaseMapReduceProcessor):
     """
-    [GLOBAL-ARC-42] & [GLOBAL-ARC-45] Map Phase: Distributed Metrics Computation.
+    [GLOBAL-ARC-42], [GLOBAL-ARC-45] & [GLOBAL-ARC-31] Map Phase: Distributed Metrics Computation
+    inheriting BaseMapReduceProcessor.
     Strictly exploits the Z-Ordered Flat Relational Schemas (valhalla_flat_h3 & Feature Store).
     [GLOBAL-ARC-50] Partitions work across contiguous Z-Order ranges of origin_h3_res10
     to guarantee 100% Parquet Zone Map data skipping and zero cross-worker duplication.
     [GLOBAL-ARC-46] Real-Time Docker Socket Telemetry.
     """
-    def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None):
-        self.conn = conn
-        self.config = config if config is not None else {}
-        self.conn.execute("LOAD spatial;")
-        self._register_udfs(self.conn)
-
-    def _register_udfs(self, target_conn: duckdb.DuckDBPyConnection) -> None:
-        register_core_spatial_udfs(target_conn)
+    def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__(conn, config=config if config is not None else {}, load_spatial=True)
 
     def _process_chunk(
         self,
@@ -39,20 +33,14 @@ class MetricsComputeProcessor:
         chunks_dir: Path,
         cell_col: str
     ) -> None:
-        from core.engine import get_duckdb_connection
-
-        conn_thread = get_duckdb_connection(self.config, context_id=f"metrics_worker_{chunk_id}")
-
+        conn_thread, row_group_size = self.init_worker_connection(
+            self.config,
+            context_id=f"metrics_worker_{chunk_id}",
+            throttle_pyarrow=False,
+            load_spatial=True,
+            register_udfs=True
+        )
         try:
-            conn_thread.execute("LOAD spatial;")
-            conn_thread.execute("PRAGMA disable_progress_bar;")
-            self._register_udfs(conn_thread)
-
-            try:
-                row_group_size = int(self.config["global.parquet_row_group_size"])
-            except KeyError as e:
-                raise KeyError(f"[GLOBAL-ARC-25] Missing 'global.parquet_row_group_size' in config: {e}")
-
             min_orig = int(batch_origins[0])
             max_orig = int(batch_origins[-1])
             chunk_path = chunks_dir / f"chunk_{chunk_id}.parquet"
@@ -95,11 +83,9 @@ class MetricsComputeProcessor:
             """
             conn_thread.execute(sql)
 
-            telemetry_str = format_dual_docker_telemetry()
             logger.info(
-                f"       -> [Worker {chunk_id}] Flushed {len(batch_origins)} Z-Ordered origins to disk... | {telemetry_str}"
+                f"       -> [Worker {chunk_id}] Flushed {len(batch_origins)} Z-Ordered origins to disk... | {format_dual_docker_telemetry()}"
             )
-
         except Exception as e:
             logger.error(f"[GLOBAL-ARC-27] Critical Error in Metrics Worker {chunk_id}: {e}")
             raise e
@@ -123,47 +109,20 @@ class MetricsComputeProcessor:
 
         chunks_dir.mkdir(parents=True, exist_ok=True)
 
-        try:
-            max_batch_limit = int(self.config["global.spatial_batch_size_cpu"])
-            max_workers = int(self.config["global.cpu_max_workers"])
-        except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Missing explicit hardware profile constraint for execution: {e}")
-            raise e
-
-        dynamic_batch_size = max(1, min(math.ceil(len(distinct_origins) / max_workers), max_batch_limit))
-        batches = [
-            distinct_origins[i:i + dynamic_batch_size]
-            for i in range(0, len(distinct_origins), dynamic_batch_size)
-        ]
-
-        telemetry_str = format_dual_docker_telemetry()
+        batches, max_workers = self.compute_batches(distinct_origins, is_io_bound=False, use_batch_limit=True)
         logger.info(
             f"       -> Spatial Partitioning: Splitting metrics across {len(distinct_origins)} Z-Ordered origins "
-            f"into {len(batches)} contiguous batches of {dynamic_batch_size} (Max Threads: {max_workers})... | {telemetry_str}"
+            f"into {len(batches)} contiguous batches (Max Threads: {max_workers})... | {format_dual_docker_telemetry()}"
         )
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures_map = {}
-            for chunk_id, batch in enumerate(batches):
-                future = executor.submit(
-                    self._process_chunk,
-                    batch,
-                    chunk_id,
-                    matrix_expr,
-                    fs_expr,
-                    chunks_dir,
-                    cell_col
-                )
-                futures_map[future] = chunk_id
-
-            for future in concurrent.futures.as_completed(futures_map):
-                try:
-                    future.result()
-                except Exception as e:
-                    logger.warning("🚨 [GLOBAL-ARC-27] Cancelling all pending threads to prevent cascading Out-Of-Memory...")
-                    for f in futures_map.keys():
-                        f.cancel()
-                    executor.shutdown(wait=False, cancel_futures=True)
-                    raise e
+        self.run_thread_pool(
+            self._process_chunk,
+            batches,
+            matrix_expr,
+            fs_expr,
+            chunks_dir,
+            cell_col,
+            max_workers=max_workers
+        )
 
         logger.info(f"       -> Map Phase Checkpoint reached. {len(batches)} chunks safely persisted to disk.")

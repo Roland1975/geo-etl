@@ -1,23 +1,18 @@
 # core/logic_25_build_isochrones.py
-# VERSION ID: 43
+# VERSION ID: 44
 
 import json
 import ast
-import math
 import duckdb
 import logging
 import threading
-import tempfile
-import uuid
-import shutil
-import concurrent.futures
 from pathlib import Path
 from typing import List, Dict, Any
 
+from core.base_processor import BaseMapReduceProcessor
 from core.udfs_spatial import (
     adaptive_hull_wkb,
-    parse_hull_profile,
-    register_core_spatial_udfs
+    parse_hull_profile
 )
 from core.udfs_morpho_hull import get_hull_sql_expression
 from core.udfs_matrix import h3_polyfill_udf, build_valhalla_isochrone_udf
@@ -29,37 +24,28 @@ logger = logging.getLogger(__name__)
 __all__ = ["ValhallaRoutingProcessor", "get_hull_sql_expression", "parse_hull_profile"]
 
 
-class ValhallaRoutingProcessor:
+class ValhallaRoutingProcessor(BaseMapReduceProcessor):
     """
-    [GLOBAL-ARC-47] Pure I/O Valhalla WKB Extractor.
+    [GLOBAL-ARC-47] & [GLOBAL-ARC-31] Pure I/O Valhalla WKB Extractor inheriting BaseMapReduceProcessor.
     [GLOBAL-ARC-23] Anti-OOM Map-Reduce orchestrator (128 I/O threads).
     [GLOBAL-ARC-46] Non-blocking Real-Time Docker Socket Telemetry.
     [GLOBAL-ARC-50] Parquet Z-Ordering on (origin_h3_res10, costing, contour).
     """
-    def __init__(self, conn: duckdb.DuckDBPyConnection, config: Dict[str, Any]):
-        self.conn = conn
-        self.config = config
+    def __init__(self, conn: duckdb.DuckDBPyConnection, config: Dict[str, Any]) -> None:
         try:
-            self.api_url = str(self.config["alias_25__build_isochrones.valhalla_api_url"])
-            self.smoothing_profiles = self.config["alias_25__build_isochrones.isochrone_smoothing_profiles"]
-            self.valhalla_timeout_sec = int(self.config["alias_25__build_isochrones.valhalla_timeout_sec"])
-            self.habitable_roads_classes = self.config["alias_25__build_isochrones.habitable_roads_classes"]
+            self.api_url = str(config["alias_25__build_isochrones.valhalla_api_url"])
+            self.smoothing_profiles = config["alias_25__build_isochrones.isochrone_smoothing_profiles"]
+            self.valhalla_timeout_sec = int(config["alias_25__build_isochrones.valhalla_timeout_sec"])
+            self.habitable_roads_classes = config["alias_25__build_isochrones.habitable_roads_classes"]
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Strict Config Enforcement failed during ValhallaRoutingProcessor init: {e}")
             raise e
 
-        self.conn.execute("LOAD spatial;")
         self.total_calls = 0
         self.processed_calls = 0
         self.peak_memory_mb = 0.0
         self.lock = threading.Lock()
-        self._temp_dirs: List[Path] = []
-        self._register_udfs(self.conn)
-
-    def cleanup(self) -> None:
-        for d in self._temp_dirs:
-            shutil.rmtree(d, ignore_errors=True)
-        self._temp_dirs.clear()
+        super().__init__(conn, config=config, load_spatial=True)
 
     def _update_progress(self, costing: str, contour: int, batch_size: int = 1) -> None:
         with self.lock:
@@ -77,7 +63,7 @@ class ValhallaRoutingProcessor:
                     )
 
     def _register_udfs(self, target_conn: duckdb.DuckDBPyConnection) -> None:
-        register_core_spatial_udfs(target_conn)
+        super()._register_udfs(target_conn)
 
         def _safe_create(name: str, func: Any, parameters: list, return_type: Any, **kwargs: Any) -> None:
             try:
@@ -108,17 +94,15 @@ class ValhallaRoutingProcessor:
         island_threshold: float,
         sql_template: str
     ) -> None:
-        from core.engine import get_duckdb_connection
-        conn_thread = get_duckdb_connection(self.config, context_id=f"valhalla_worker_{chunk_id}")
+        conn_thread, row_group_size = self.init_worker_connection(
+            self.config,
+            context_id=f"valhalla_worker_{chunk_id}",
+            throttle_pyarrow=False,
+            load_spatial=True,
+            register_udfs=False
+        )
         try:
-            conn_thread.execute("LOAD spatial;")
-            conn_thread.execute("PRAGMA disable_progress_bar;")
             self._register_udfs(conn_thread)
-            try:
-                row_group_size = int(self.config["global.parquet_row_group_size"])
-            except KeyError as e:
-                raise KeyError(f"[GLOBAL-ARC-25] Missing 'global.parquet_row_group_size' in config: {e}")
-
             cells_str = ", ".join(str(c) for c in batch_cells)
             chunk_path = temp_dir / f"chunk_{chunk_id}.parquet"
             conn_thread.execute(f"""
@@ -173,20 +157,11 @@ class ValhallaRoutingProcessor:
 
         contract = ParquetContractValidator.get_raw_isochrone_schema_contract()
         if self.total_calls == 0:
-            empty_cols = [
-                f"NULL::GEOMETRY AS {c}" if "GEOMETRY" in t else (f"[]::{t} AS {c}" if t.endswith("[]") else f"NULL::{t} AS {c}")
-                for c, t in contract.items()
-            ]
-            self.conn.execute(f"CREATE VIEW {output_table_name} AS SELECT {', '.join(empty_cols)} WHERE 1=0")
+            self.create_empty_contract_relation(output_table_name, contract, is_view=True)
             self.conn.execute(f"DROP TABLE IF EXISTS {origins_table}")
             return
 
-        root_temp_dir = Path(tempfile.gettempdir()) / f"valhalla_chunks_{uuid.uuid4().hex[:8]}"
-        root_temp_dir.mkdir(parents=True, exist_ok=True)
-        self._temp_dirs.append(root_temp_dir)
-        chunks_dir = root_temp_dir / "chunks"
-        chunks_dir.mkdir(exist_ok=True)
-
+        root_temp_dir, chunks_dir = self.create_temp_workspace("valhalla_chunks")
         origins_parquet = root_temp_dir / "filtered_origins.parquet"
         self.conn.execute(f"COPY (SELECT * FROM {origins_table}) TO '{origins_parquet.as_posix()}' (FORMAT PARQUET)")
         origins_expr = f"read_parquet('{origins_parquet.as_posix()}')"
@@ -209,46 +184,25 @@ class ValhallaRoutingProcessor:
         ]
         self.conn.execute(f"DROP TABLE IF EXISTS {origins_table}")
 
-        try:
-            max_batch_limit = int(self.config["global.spatial_batch_size_io"])
-            max_workers = int(self.config["global.io_max_workers"])
-        except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Missing explicit hardware constraint for execution: {e}")
-            raise e
-
-        dynamic_batch_size = max(1, min(math.ceil(len(macro_cells) / max_workers), max_batch_limit))
-        batches = [macro_cells[i:i + dynamic_batch_size] for i in range(0, len(macro_cells), dynamic_batch_size)]
+        batches, max_workers = self.compute_batches(macro_cells, is_io_bound=True, use_batch_limit=True)
         logger.info(
             f"       -> Spatial Partitioning: Splitting routing across {len(macro_cells)} macro-cells "
-            f"into {len(batches)} batches of {dynamic_batch_size} (Max Threads: {max_workers})... | {format_dual_docker_telemetry()}"
+            f"into {len(batches)} batches (Max Threads: {max_workers})... | {format_dual_docker_telemetry()}"
         )
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures_map = {
-                executor.submit(
-                    self._process_chunk, batch, chunk_id, origins_expr, chunks_dir,
-                    costing, contour, opts_str, island_threshold, clean_template
-                ): chunk_id
-                for chunk_id, batch in enumerate(batches)
-            }
-            for future in concurrent.futures.as_completed(futures_map):
-                try:
-                    future.result()
-                except Exception as e:
-                    logger.warning("🚨 [GLOBAL-ARC-27] Cancelling all pending threads to prevent cascading Out-Of-Memory...")
-                    for f in futures_map.keys():
-                        f.cancel()
-                    executor.shutdown(wait=False, cancel_futures=True)
-                    raise e
+        self.run_thread_pool(
+            self._process_chunk, batches, origins_expr, chunks_dir,
+            costing, contour, opts_str, island_threshold, clean_template, max_workers=max_workers
+        )
 
         if origins_parquet.exists():
             origins_parquet.unlink(missing_ok=True)
 
         logger.info("       -> Registering pure virtual VIEW [GLOBAL-ARC-44] with Z-Ordering [GLOBAL-ARC-50]...")
         cast_cols = [f"{c}::GEOMETRY AS {c}" if "GEOMETRY" in t else c for c, t in contract.items()]
-        self.conn.execute(f"""
-            CREATE VIEW {output_table_name} AS
-            SELECT {', '.join(cast_cols)}
-            FROM read_parquet('{chunks_dir.as_posix()}/chunk_*.parquet')
-            ORDER BY origin_h3_res10, costing, contour
-        """)
+        self.create_chunks_view(
+            output_table_name,
+            chunks_dir,
+            select_clause=", ".join(cast_cols),
+            order_by="origin_h3_res10, costing, contour"
+        )

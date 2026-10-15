@@ -1,47 +1,37 @@
 # core/logic_22_build_isochrone_origins.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import duckdb
 import time
 import logging
-from typing import Dict
+from typing import Dict, Optional, Any
 
-from core.udfs_spatial import register_core_spatial_udfs
+from core.base_processor import BaseProcessor
+from core.parquet_contracts import ParquetContractValidator
 from core.utils_execution import log_perf
 
 logger = logging.getLogger(__name__)
 
 
-class IsochroneOriginsProcessor:
+class IsochroneOriginsProcessor(BaseProcessor):
     """
-    [GLOBAL-ARC-12] Dynamic Feature Processing engine for Routing Origins.
+    [GLOBAL-ARC-12] & [GLOBAL-ARC-31] Dynamic Feature Processing engine for Routing Origins inheriting BaseProcessor.
     [REG-VAL-08] Deterministic Multi-Modal Multiplier.
     [GLOBAL-ARC-20] & [GLOBAL-ARC-49] Uses vectorized PyArrow H3 center resolution without WKT/GEOS overhead.
     Computes mathematically absolute H3 Res 15 centroids guaranteeing strictly ONE origin
     per H3 Res 10 cell to prevent combinatorial explosion downstream.
     """
-    def __init__(self, conn: duckdb.DuckDBPyConnection):
-        self.conn = conn
-        self.conn.execute("LOAD spatial;")
-        self._register_udfs()
-
-    def _register_udfs(self) -> None:
-        """
-        [GLOBAL-ARC-29] & [GLOBAL-ARC-31] UDF Idempotence & Connection Resilience.
-        Registers core vectorized spatial functions (including h3_to_polygon_wkt).
-        """
-        register_core_spatial_udfs(self.conn)
+    def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__(conn, config=config, load_spatial=True)
 
     def process_origins(self, source_tables: Dict[str, str], output_table_name: str, resolution: int) -> None:
         context_id = f"routing_origins_res{resolution}"
         t0 = time.time()
+        contract = ParquetContractValidator._get_contract("exec_22_build_isochrone_origins")
 
         if not source_tables:
             logger.warning("[GLOBAL-ARC-14] Empty state detected. No source tables provided for origins.")
-            self.conn.execute(f"""
-                CREATE TABLE {output_table_name} AS
-                SELECT NULL::BIGINT AS origin_h3_res10, NULL::BIGINT AS centroid_h3_res15, []::VARCHAR[] AS infra_types WHERE 1=0
-            """)
+            self.create_empty_contract_relation(output_table_name, contract, is_view=False)
             return
 
         union_queries = []
@@ -60,10 +50,7 @@ class IsochroneOriginsProcessor:
             """)
 
         if not union_queries:
-            self.conn.execute(f"""
-                CREATE TABLE {output_table_name} AS
-                SELECT NULL::BIGINT AS origin_h3_res10, NULL::BIGINT AS centroid_h3_res15, []::VARCHAR[] AS infra_types WHERE 1=0
-            """)
+            self.create_empty_contract_relation(output_table_name, contract, is_view=False)
             return
 
         unified_sql = " UNION ALL ".join(union_queries)

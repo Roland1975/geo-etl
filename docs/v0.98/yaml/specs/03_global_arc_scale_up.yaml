@@ -1,5 +1,5 @@
-# docs/v0.97/yaml/specs/03_global_arc_scale_up.yaml
-# VERSION ID: 01
+# docs/v0.98/yaml/specs/03_global_arc_scale_up.yaml
+# VERSION ID: 03
 document:
   title: "Architectural Constraints - Scale-Up, Multi-Processing & Config (GLOBAL-ARC 40-50 / CFG)"
   description: "Règles de montée en charge industrielle : isolation lexicale, Map-Reduce asymétrique, schéma relationnel plat, télémétrie Docker Cgroups, ProcessPoolExecutor spawn et Z-Ordering."
@@ -19,9 +19,9 @@ specifications:
       - "ALIAS_ROUTING"
       - "ALIAS_METRICS"
     title: "Disjoint Spatial & Z-Order Range Work Unit Isolation"
-    description: "L'espace est découpé en lots strictement disjoints : par batch_id équilibrés pour l'indexation de l'Entity Store (Alias 10), par macro-cellules pré-calculées (macro_cell_res8) pour l'extraction WKB (Alias 25) et le Polyfill (Alias 26), et par plages contiguës Z-Order d'origin_h3_res10 (min_orig <= origin_h3_res10 <= max_orig) pour le Lissage (Alias 27) et les Métriques Map (Alias 30), éradiquant toute duplication inter-workers."
-    implementation: "batch_size = max(1, min(math.ceil(len(items) / max_workers), max_batch_limit))"
-    test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
+    description: "L'espace est découpé en lots strictement disjoints via BaseMapReduceProcessor.compute_batches() : par batch_id équilibrés pour l'indexation de l'Entity Store (Alias 10), par macro-cellules pré-calculées (macro_cell_res8) pour l'extraction WKB (Alias 25) et le Polyfill (Alias 26), et par plages contiguës Z-Order d'origin_h3_res10 (min_orig <= origin_h3_res10 <= max_orig) pour le Lissage (Alias 27) et les Métriques Map (Alias 30), éradiquant toute duplication inter-workers."
+    implementation: "BaseMapReduceProcessor.compute_batches()"
+    test_binding: "test_GLOBAL_ARC_45_50_flat_telemetry.py"
 
   - id: "GLOBAL-ARC-42"
     perimeters:
@@ -31,8 +31,8 @@ specifications:
       - "ALIAS_METRICS"
       - "ALIAS_ROUTING"
     title: "Anti-MVCC Map-Reduce & Asymmetric RAM/Thread Confinement"
-    description: "Allocation asymétrique dans get_duckdb_connection() : chaque worker isolé ('worker' in context_id) est bridé à PRAGMA threads=1 et reçoit un plafond RAM calculé par min(max_memory_per_thread, floor(max_memory_global / cpu_max_workers)) avec Spill-to-Disk dédié purgé dès close(). Les connexions maîtresses reçoivent max_memory_global et PRAGMA threads=cpu_max_workers pour accélérer les agrégations amont et les tris Z-Order finaux."
-    implementation: "core.engine.get_duckdb_connection() & TrackedDuckDBConnection.close()"
+    description: "Allocation asymétrique dans get_duckdb_connection() et BaseMapReduceProcessor.init_worker_connection() : chaque worker isolé ('worker' in context_id) est bridé à PRAGMA threads=1 et reçoit un plafond RAM calculé par min(max_memory_per_thread, floor(max_memory_global / cpu_max_workers)) avec Spill-to-Disk dédié purgé dès close(). Les connexions maîtresses reçoivent max_memory_global et PRAGMA threads=cpu_max_workers pour accélérer les agrégations amont et les tris Z-Order finaux."
+    implementation: "core.engine.get_duckdb_connection(), BaseMapReduceProcessor.init_worker_connection() & TrackedDuckDBConnection.close()"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
 
   - id: "GLOBAL-ARC-43"
@@ -49,8 +49,8 @@ specifications:
       - "ALIAS_METRICS"
       - "ALIAS_ROUTING"
     title: "Zero-RAM Reduce via Virtual VIEW"
-    description: "L'assemblage final des chunks Map-Reduce ne doit jamais matérialiser une table intermédiaire à partir de read_parquet. Il doit instancier une CREATE VIEW virtuelle afin que l'export final s'effectue en streaming pur (disque-à-disque)."
-    implementation: "CREATE VIEW out_table AS SELECT * FROM read_parquet('chunks/*.parquet')"
+    description: "L'assemblage final des chunks Map-Reduce ne doit jamais matérialiser une table intermédiaire à partir de read_parquet. Il doit instancier une CREATE VIEW virtuelle via BaseProcessor.create_chunks_view() afin que l'export final s'effectue en streaming pur (disque-à-disque)."
+    implementation: "BaseProcessor.create_chunks_view()"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
 
   - id: "GLOBAL-ARC-45"
@@ -61,7 +61,7 @@ specifications:
     title: "Strict Flat Relational Schema (Anti-Vector Capacity Skew & Zero UNNEST)"
     description: "L'usage de tableaux (LIST/ARRAY) et d'UNNEST post-UDF est formellement proscrit pour toute relation 1-N à forte cardinalité (Feature Store et Matrice de Couverture H3). Ces relations sont modélisées via des tables verticales 100% scalaires (valhalla_flat_h3) générées directement en vecteurs PyArrow 1D."
     implementation: "polyfill_wkb_to_flat_arrow_table(), ParquetContractValidator.validate_file()"
-    test_binding: "test_REG_H3_SCH_02_03_contracts.py"
+    test_binding: "test_REG_H3_SCH_02_03_contracts.py, test_GLOBAL_ARC_45_50_flat_telemetry.py"
 
   - id: "GLOBAL-ARC-46"
     perimeters:
@@ -69,7 +69,7 @@ specifications:
     title: "Real-Time Docker Cgroups Telemetry & MainProcess Daemon"
     description: "Abandon complet de psutil. Un thread démon unique restreint à MainProcess interroge /var/run/docker.sock en mode non-bloquant (stream=false&one-shot=true, ~2ms) et publie atomiquement (os.replace) la télémétrie CPU/RAM de geo-etl et valhalla dans /dev/shm/geo_etl_docker_stats.json."
     implementation: "steps.utils_execution._ensure_telemetry_daemon() & get_docker_stats()"
-    test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
+    test_binding: "test_GLOBAL_ARC_45_50_flat_telemetry.py"
 
   - id: "GLOBAL-ARC-47"
     perimeters:
@@ -84,8 +84,8 @@ specifications:
       - "ALIAS_INDEXING"
       - "ALIAS_ROUTING"
     title: "GIL Destruction via Spawn Multi-Processing & Anti-Oversubscription"
-    description: "Utilisation de ProcessPoolExecutor avec contexte explicite multiprocessing.get_context('spawn') sur les étapes géométriques et d'indexation H3 CPU-bound (Alias 10, Alias 26 et Alias 27) pour éliminer le GIL Python et les deadlocks POSIX fork(). Chaque processus enfant bride PyArrow (pa.set_cpu_count(1), pa.set_io_thread_count(1)) et DuckDB (PRAGMA threads=1) pour interdire la sur-allocation de threads C++."
-    implementation: "multiprocessing.get_context('spawn'), pa.set_cpu_count(1)"
+    description: "Utilisation de ProcessPoolExecutor avec contexte explicite multiprocessing.get_context('spawn') via BaseMapReduceProcessor.run_spawn_process_pool() sur les étapes géométriques et d'indexation H3 CPU-bound (Alias 10, Alias 26 et Alias 27) pour éliminer le GIL Python et les deadlocks POSIX fork(). Chaque processus enfant bride PyArrow (pa.set_cpu_count(1), pa.set_io_thread_count(1)) et DuckDB (PRAGMA threads=1) via init_worker_connection() pour interdire la sur-allocation de threads C++."
+    implementation: "BaseMapReduceProcessor.run_spawn_process_pool() & init_worker_connection()"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
 
   - id: "GLOBAL-ARC-49"
@@ -97,7 +97,7 @@ specifications:
     title: "Zero-Copy PyArrow IPC & Vectorized UDFs"
     description: "Les échanges entre DuckDB et Python utilisent des tables PyArrow (fetch_arrow_table(), conn.register()) et des UDFs vectorisées (type='arrow') tant en amont (Alias 10, 15, 22, 35) qu'en aval (Alias 25, 26, 27), garantissant un transfert mémoire sans sérialisation ligne-par-ligne."
     implementation: "register_core_spatial_udfs(), polyfill_wkb_to_flat_arrow_table(), build_adaptive_hull_arrow_udf(), build_valhalla_isochrone_udf()"
-    test_binding: "test_GLOBAL_ARC_40_44_scale_up.py, test_REG_FLT_SEM_01_semantic.py"
+    test_binding: "test_GLOBAL_ARC_45_50_flat_telemetry.py, test_REG_FLT_SEM_01_semantic.py"
 
   - id: "GLOBAL-ARC-50"
     perimeters:
@@ -106,7 +106,7 @@ specifications:
     title: "Parquet Spatial Z-Ordering & Contiguous Range Skipping"
     description: "Impose un tri physique strict avant l'écriture Parquet (ORDER BY origin_h3_res10, costing, contour sur Alias 25/27 et ORDER BY origin_h3_res10, isochrone_h3_cell sur Alias 26) et un filtrage aval par plages contiguës (WHERE origin_h3_res10 >= min_orig AND origin_h3_res10 <= max_orig) sur Alias 27 et 30 pour maximiser le saut de blocs via les Zone Maps Parquet."
     implementation: "ORDER BY origin_h3_res10, isochrone_h3_cell / WHERE origin_h3_res10 >= min_orig"
-    test_binding: "test_REG_H3_SCH_02_03_contracts.py, test_GLOBAL_ARC_40_44_scale_up.py"
+    test_binding: "test_REG_H3_SCH_02_03_contracts.py, test_GLOBAL_ARC_45_50_flat_telemetry.py"
 
   - id: "GLOBAL-CFG-1"
     perimeters:

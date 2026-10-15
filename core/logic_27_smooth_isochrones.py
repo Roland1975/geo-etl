@@ -1,19 +1,13 @@
 # core/logic_27_smooth_isochrones.py
-# VERSION ID: 05
+# VERSION ID: 06
 
-import math
 import duckdb
 import logging
-import tempfile
-import uuid
-import shutil
-import multiprocessing
-import concurrent.futures
 from pathlib import Path
 from typing import List, Dict, Any, Tuple
-import pyarrow as pa
 
-from core.udfs_spatial import parse_hull_profile, register_core_spatial_udfs
+from core.base_processor import BaseMapReduceProcessor
+from core.udfs_spatial import parse_hull_profile
 from core.udfs_morpho_hull import _group_flat_cells_to_multipolygon_arrow
 from core.udfs_matrix import build_adaptive_hull_arrow_udf
 from core.parquet_contracts import ParquetContractValidator
@@ -24,25 +18,16 @@ logger = logging.getLogger(__name__)
 __all__ = ["IsochroneSmoothingProcessor", "_group_flat_cells_to_multipolygon_arrow"]
 
 
-class IsochroneSmoothingProcessor:
+class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
     """
-    [GLOBAL-ARC-47] Alias 27: CPU-Bound Adaptive Morphological Hull Processor.
+    [GLOBAL-ARC-47] & [GLOBAL-ARC-31] Alias 27: CPU-Bound Adaptive Morphological Hull Processor inheriting BaseMapReduceProcessor.
     [GLOBAL-ARC-32] Computes geom_h3_hull strictly from the H3 cells of Alias 26.
     [GLOBAL-ARC-48] Uses ProcessPoolExecutor (spawn context) to bypass the Python GIL without fork deadlocks.
     [GLOBAL-ARC-49] Uses PyArrow Zero-Copy IPC & type='arrow' UDFs.
     [GLOBAL-ARC-50] Leverages Z-Ordering on origin_h3_res10 for contiguous range partitioning (Zero Duplication).
     """
-    def __init__(self, conn: duckdb.DuckDBPyConnection, config: Dict[str, Any]):
-        self.conn = conn
-        self.config = config
-        self.conn.execute("LOAD spatial;")
-        register_core_spatial_udfs(self.conn)
-        self._temp_dirs: List[Path] = []
-
-    def cleanup(self) -> None:
-        for d in self._temp_dirs:
-            shutil.rmtree(d, ignore_errors=True)
-        self._temp_dirs.clear()
+    def __init__(self, conn: duckdb.DuckDBPyConnection, config: Dict[str, Any]) -> None:
+        super().__init__(conn, config=config, load_spatial=True)
 
     @staticmethod
     def _process_chunk(
@@ -55,28 +40,21 @@ class IsochroneSmoothingProcessor:
         ratio: float,
         tolerance: float
     ) -> Tuple[int, int, int]:
+        conn_thread, row_group_size = BaseMapReduceProcessor.init_worker_connection(
+            config,
+            context_id=f"smooth_worker_{chunk_id}",
+            throttle_pyarrow=True,
+            load_spatial=True,
+            register_udfs=False
+        )
         try:
-            pa.set_cpu_count(1)
-            pa.set_io_thread_count(1)
-        except Exception:
-            pass
-
-        from core.engine import get_duckdb_connection
-        conn_thread = get_duckdb_connection(config, context_id=f"smooth_worker_{chunk_id}")
-        try:
-            conn_thread.execute("LOAD spatial;")
-            conn_thread.execute("PRAGMA disable_progress_bar;")
-
             hull_arrow_udf = build_adaptive_hull_arrow_udf(method=method, ratio=ratio, tolerance=tolerance)
             try:
-                conn_thread.create_function("adaptive_hull_arrow_udf", hull_arrow_udf, [bytes], bytes, type="arrow", null_handling="special")  # type: ignore
+                conn_thread.create_function(
+                    "adaptive_hull_arrow_udf", hull_arrow_udf, [bytes], bytes, type="arrow", null_handling="special"
+                )  # type: ignore
             except duckdb.NotImplementedException:
                 pass
-
-            try:
-                row_group_size = int(config["global.parquet_row_group_size"])
-            except KeyError as e:
-                raise KeyError(f"[GLOBAL-ARC-25] Missing 'global.parquet_row_group_size' in config: {e}")
 
             chunk_path = chunks_dir / f"chunk_{chunk_id}.parquet"
             conn_thread.execute("""
@@ -153,15 +131,10 @@ class IsochroneSmoothingProcessor:
 
         contract = ParquetContractValidator.get_smooth_hull_schema_contract()
         if total_rows == 0:
-            empty_cols = [f"NULL::GEOMETRY AS {c}" if "GEOMETRY" in t else f"NULL::{t} AS {c}" for c, t in contract.items()]
-            self.conn.execute(f"CREATE VIEW {output_table_name} AS SELECT {', '.join(empty_cols)} WHERE 1=0")
+            self.create_empty_contract_relation(output_table_name, contract, is_view=True)
             return
 
-        root_temp_dir = Path(tempfile.gettempdir()) / f"smooth_chunks_{uuid.uuid4().hex[:8]}"
-        root_temp_dir.mkdir(parents=True, exist_ok=True)
-        self._temp_dirs.append(root_temp_dir)
-        chunks_dir = root_temp_dir / "chunks"
-        chunks_dir.mkdir(exist_ok=True)
+        _, chunks_dir = self.create_temp_workspace("smooth_chunks")
 
         distinct_origins = [
             r[0] for r in self.conn.execute(
@@ -169,51 +142,42 @@ class IsochroneSmoothingProcessor:
             ).fetchall() if r[0] is not None
         ]
 
-        try:
-            max_workers = int(self.config["global.cpu_max_workers"])
-        except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Missing explicit CPU hardware constraint for execution: {e}")
-            raise e
-
-        dynamic_batch_size = max(1, math.ceil(len(distinct_origins) / max_workers))
-        batches = [distinct_origins[i:i + dynamic_batch_size] for i in range(0, len(distinct_origins), dynamic_batch_size)]
+        batches, max_workers = self.compute_batches(distinct_origins, is_io_bound=False, use_batch_limit=False)
         logger.info(
             f"       -> Spatial Partitioning: Splitting Hull Smoothing across {len(distinct_origins)} Z-Ordered origins "
-            f"into {len(batches)} contiguous batches of {dynamic_batch_size} (Max CPU Processes: {max_workers})... | {format_dual_docker_telemetry()}"
+            f"into {len(batches)} contiguous batches (Max CPU Processes: {max_workers})... | {format_dual_docker_telemetry()}"
         )
 
-        mp_ctx = multiprocessing.get_context("spawn")
-        with concurrent.futures.ProcessPoolExecutor(max_workers=max_workers, mp_context=mp_ctx) as executor:
-            futures_map = {
-                executor.submit(
-                    self._process_chunk, batch, chunk_id, dict(self.config),
-                    flat_h3_expr, chunks_dir, method, ratio, tolerance
-                ): chunk_id
-                for chunk_id, batch in enumerate(batches)
-            }
-            for future in concurrent.futures.as_completed(futures_map):
-                try:
-                    c_id, num_origins, num_rows = future.result()
-                    logger.info(
-                        f"       -> [Worker {c_id}] Flushed {num_origins} origins ({num_rows} hulls) to disk... | {format_dual_docker_telemetry()}"
-                    )
-                except Exception as e:
-                    logger.error(f"[GLOBAL-ARC-27] Critical Error in Smoothing Process Worker: {e}")
-                    logger.warning("🚨 [GLOBAL-ARC-27] Terminating pending smoothing processes to prevent cascading failure...")
-                    for f in futures_map.keys():
-                        f.cancel()
-                    executor.shutdown(wait=False, cancel_futures=True)
-                    raise e
+        def _on_chunk_done(res: Tuple[int, int, int]) -> None:
+            c_id, num_origins, num_rows = res
+            logger.info(
+                f"       -> [Worker {c_id}] Flushed {num_origins} origins ({num_rows} hulls) to disk... | {format_dual_docker_telemetry()}"
+            )
+
+        self.run_spawn_process_pool(
+            self._process_chunk,
+            batches,
+            dict(self.config),
+            flat_h3_expr,
+            chunks_dir,
+            method,
+            ratio,
+            tolerance,
+            max_workers=max_workers,
+            on_chunk_done=_on_chunk_done
+        )
 
         logger.info("       -> Registering pure virtual VIEW [GLOBAL-ARC-44] with Deduplication & Z-Ordering [GLOBAL-ARC-50]...")
-        self.conn.execute(f"""
-            CREATE VIEW {output_table_name} AS
-            SELECT
-                origin_h3_res10::BIGINT AS origin_h3_res10,
-                FIRST(costing)::VARCHAR AS costing,
-                FIRST(contour)::INTEGER AS contour,
-                FIRST(geom_h3_hull)::GEOMETRY AS geom_h3_hull
-            FROM read_parquet('{chunks_dir.as_posix()}/chunk_*.parquet')
-            GROUP BY origin_h3_res10
-            ORDER BY origin_h3_res10, costing, contour
-        """)
+        select_clause = (
+            "origin_h3_res10::BIGINT AS origin_h3_res10, "
+            "FIRST(costing)::VARCHAR AS costing, "
+            "FIRST(contour)::INTEGER AS contour, "
+            "FIRST(geom_h3_hull)::GEOMETRY AS geom_h3_hull"
+        )
+        self.create_chunks_view(
+            output_table_name,
+            chunks_dir,
+            select_clause=select_clause,
+            group_by="origin_h3_res10",
+            order_by="origin_h3_res10, costing, contour"
+        )

@@ -1,4 +1,4 @@
-# docs/v0.97/yaml/pipeline/30_alias_compute_metrics.yaml
+# docs/v0.98/yaml/pipeline/30_alias_compute_metrics.yaml
 # VERSION ID: 15
 document:
   title: "GEO ETL Pipeline - Alias Compute Metrics"

@@ -1,5 +1,5 @@
-# docs/v0.97/yaml/specs/02_global_arc_contracts_qa.yaml
-# VERSION ID: 03
+# docs/v0.98/yaml/specs/02_global_arc_contracts_qa.yaml
+# VERSION ID: 04
 document:
   title: "Architectural Constraints - Contracts, Lineage & DevEx (GLOBAL-ARC 28-39)"
   description: "Règles régissant les mocks pilotés par contrat, le socle OOP de tests, l'idempotence des UDFs, la validation Zero Trust, la préservation du CRS et la prévention des deadlocks."
@@ -36,9 +36,9 @@ specifications:
       - "ALIAS_QA"
       - "TESTS"
     title: "Code Deduplication, OOP Base Orchestration & Token Optimization"
-    description: "L'orchestration des exécuteurs DAG (BaseExecutor, BaseRoutingExecutor), des contrôleurs QA (BaseQAController), des pools de threads, de la Piste d'Audit, de la résolution des chemins, des UDFs spatiales partagées (_h3_to_polygon_wkt) et de l'inspection statique hors commentaires des meta-tests doivent strictement utiliser les socles OOP et utilitaires partagés centralisés."
-    implementation: "BaseExecutor, BaseRoutingExecutor, BaseQAController, register_core_spatial_udfs(), execute_concurrent_batch(), trigger_continuous_audits(), resolve_dependencies(), read_code_without_comments()"
-    test_binding: "executors/base_executor.py, steps/base_qa_controller.py, test_GLOBAL_ARC_31_utils.py, tests/base_test.py"
+    description: "L'orchestration des processeurs métier (BaseProcessor, BaseMapReduceProcessor), des exécuteurs DAG (BaseExecutor, BaseRoutingExecutor), des contrôleurs QA (BaseQAController), des pools de threads/processus, de la Piste d'Audit, de la résolution des chemins, des UDFs spatiales partagées (_h3_to_polygon_wkt) et de l'inspection statique hors commentaires des meta-tests doivent strictement utiliser les socles OOP et utilitaires partagés centralisés."
+    implementation: "BaseProcessor, BaseMapReduceProcessor, BaseExecutor, BaseRoutingExecutor, BaseQAController, register_core_spatial_udfs(), execute_concurrent_batch(), trigger_continuous_audits(), resolve_dependencies(), read_code_without_comments()"
+    test_binding: "core/base_processor.py, executors/base_executor.py, steps/base_qa_controller.py, test_GLOBAL_ARC_31_utils.py, tests/base_test.py"
 
   - id: "GLOBAL-ARC-32"
     perimeters:

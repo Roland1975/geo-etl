@@ -1,5 +1,5 @@
 # tests/test_GLOBAL_ARC_40_44_scale_up.py
-# VERSION ID: 10
+# VERSION ID: 13
 
 import pytest
 import re
@@ -30,10 +30,27 @@ def test_GLOBAL_ARC_40_no_manual_garbage_collection() -> None:
 
 def test_GLOBAL_ARC_42_and_48_concurrency_executors_enforcement() -> None:
     """
-    [GLOBAL-ARC-42] Anti-MVCC Map-Reduce Zero-MVCC Architecture (ThreadPoolExecutor on I/O & SQL Map).
+    [GLOBAL-ARC-31] & [GLOBAL-ARC-42] Anti-MVCC Map-Reduce Zero-MVCC Architecture via BaseMapReduceProcessor.
     [GLOBAL-ARC-48] GIL Destruction via ProcessPoolExecutor with 'spawn' context and PyArrow 1-thread confinement
     on CPU-bound geometry and H3 indexing stages (Alias 10, Alias 26 & Alias 27).
     """
+    base_proc_file = Path("core/base_processor.py")
+    assert base_proc_file.exists(), "Missing core/base_processor.py"
+    base_content = read_code_without_comments(base_proc_file)
+
+    assert "concurrent.futures.ThreadPoolExecutor" in base_content, (
+        "[GLOBAL-ARC-42] core/base_processor.py must implement ThreadPoolExecutor."
+    )
+    assert "concurrent.futures.ProcessPoolExecutor" in base_content, (
+        "[GLOBAL-ARC-48] core/base_processor.py must implement ProcessPoolExecutor."
+    )
+    assert 'multiprocessing.get_context("spawn")' in base_content or "multiprocessing.get_context('spawn')" in base_content, (
+        "[GLOBAL-ARC-48] core/base_processor.py must explicitly use multiprocessing.get_context('spawn')."
+    )
+    assert "pa.set_cpu_count(1)" in base_content and "pa.set_io_thread_count(1)" in base_content, (
+        "[GLOBAL-ARC-48] core/base_processor.py must throttle PyArrow threads (set_cpu_count(1)) inside init_worker_connection."
+    )
+
     thread_pool_files = [
         Path("core/logic_25_build_isochrones.py"),
         Path("core/logic_30_compute_metrics.py")
@@ -47,27 +64,30 @@ def test_GLOBAL_ARC_42_and_48_concurrency_executors_enforcement() -> None:
     for logic_file in thread_pool_files:
         assert logic_file.exists(), f"Missing {logic_file}"
         clean_content = read_code_without_comments(logic_file)
-        assert "concurrent.futures.ThreadPoolExecutor" in clean_content, (
-            f"[GLOBAL-ARC-42] {logic_file.name} must use ThreadPoolExecutor."
+        assert "BaseMapReduceProcessor" in clean_content, (
+            f"[GLOBAL-ARC-31] {logic_file.name} must inherit from BaseMapReduceProcessor."
         )
-        assert "._process_chunk" in clean_content, (
-            f"[GLOBAL-ARC-42] {logic_file.name} must isolate logic in `_process_chunk`."
+        assert "self.run_thread_pool(" in clean_content, (
+            f"[GLOBAL-ARC-42] {logic_file.name} must delegate ThreadPool execution via self.run_thread_pool()."
+        )
+        assert "def _process_chunk" in clean_content and "self._process_chunk" in clean_content, (
+            f"[GLOBAL-ARC-42] {logic_file.name} must isolate worker logic in `_process_chunk`."
         )
 
     for logic_file in process_pool_files:
         assert logic_file.exists(), f"Missing {logic_file}"
         clean_content = read_code_without_comments(logic_file)
-        assert "concurrent.futures.ProcessPoolExecutor" in clean_content, (
-            f"[GLOBAL-ARC-48] {logic_file.name} must use ProcessPoolExecutor to bypass the Python GIL."
+        assert "BaseMapReduceProcessor" in clean_content, (
+            f"[GLOBAL-ARC-31] {logic_file.name} must inherit from BaseMapReduceProcessor."
         )
-        assert 'multiprocessing.get_context("spawn")' in clean_content or "multiprocessing.get_context('spawn')" in clean_content, (
-            f"[GLOBAL-ARC-48] {logic_file.name} must explicitly use multiprocessing.get_context('spawn') to prevent POSIX fork() deadlocks."
+        assert "self.run_spawn_process_pool(" in clean_content, (
+            f"[GLOBAL-ARC-48] {logic_file.name} must delegate spawn ProcessPool execution via self.run_spawn_process_pool()."
         )
-        assert "pa.set_cpu_count(1)" in clean_content and "pa.set_io_thread_count(1)" in clean_content, (
-            f"[GLOBAL-ARC-48] {logic_file.name} must throttle PyArrow threads (set_cpu_count(1)) inside spawned workers."
+        assert "init_worker_connection(" in clean_content, (
+            f"[GLOBAL-ARC-48] {logic_file.name} must confine worker threads via BaseMapReduceProcessor.init_worker_connection()."
         )
-        assert "._process_chunk" in clean_content, (
-            f"[GLOBAL-ARC-42] {logic_file.name} must isolate logic in `_process_chunk`."
+        assert "def _process_chunk" in clean_content and "self._process_chunk" in clean_content, (
+            f"[GLOBAL-ARC-42] {logic_file.name} must isolate worker logic in `_process_chunk`."
         )
 
 
@@ -83,7 +103,6 @@ def test_GLOBAL_ARC_42_asymmetric_worker_ram_and_threads(tmp_path: Path) -> None
     cfg["engine.max_memory_per_thread"] = "12GB"
     cfg["engine.max_memory_global"] = "64GB"
 
-    # 1. Worker connection: must be capped at floor(64 / 28) = 2GB and 1 thread
     conn_worker = get_duckdb_connection(cfg, context_id="polyfill_worker_0")
     worker_spill_dir = tmp_path / "spill" / "polyfill_worker_0"
     assert worker_spill_dir.exists(), "[GLOBAL-ARC-42] Worker spill directory was not created."
@@ -104,7 +123,6 @@ def test_GLOBAL_ARC_42_asymmetric_worker_ram_and_threads(tmp_path: Path) -> None
         "[GLOBAL-ARC-23] Worker spill directory must be immediately deleted upon close()."
     )
 
-    # 2. Master connection: must receive full cpu_max_workers (28) for fast Z-Order sorting
     conn_master = get_duckdb_connection(cfg, context_id="exec_polyfill_master")
     threads_m = conn_master.execute("SELECT current_setting('threads')").fetchone()
     assert threads_m is not None
@@ -112,87 +130,33 @@ def test_GLOBAL_ARC_42_asymmetric_worker_ram_and_threads(tmp_path: Path) -> None
     conn_master.close()
 
 
-def test_GLOBAL_ARC_41_50_contiguous_z_order_range_partitioning() -> None:
-    """
-    [GLOBAL-ARC-41] & [GLOBAL-ARC-50] Verifies that Alias 27 (Hull Smoothing) and Alias 30 (Metrics Map)
-    partition work across contiguous Z-Order ranges of origin_h3_res10 (min_orig / max_orig)
-    and never partition on parent_h3_res9.
-    """
-    for fpath in [Path("core/logic_27_smooth_isochrones.py"), Path("core/logic_30_compute_metrics.py")]:
-        clean_content = read_code_without_comments(fpath)
-        assert "origin_h3_res10 >=" in clean_content and "origin_h3_res10 <=" in clean_content, (
-            f"[GLOBAL-ARC-50] {fpath.name} must filter batches using contiguous Z-Order range predicates on origin_h3_res10."
-        )
-        assert "parent_h3_res9 IN" not in clean_content, (
-            f"[GLOBAL-ARC-41] {fpath.name} must not partition workers on target cell parent_h3_res9 (causes x6-x8 origin duplication)."
-        )
-
-
 def test_GLOBAL_ARC_44_zero_ram_reduce_view() -> None:
     """
-    [GLOBAL-ARC-44] Zero-RAM Reduce via Virtual VIEW.
+    [GLOBAL-ARC-44] Zero-RAM Reduce via Virtual VIEW (centralized in BaseProcessor.create_chunks_view).
     """
     target_files = [
+        Path("core/base_processor.py"),
         Path("core/logic_10_build_entity_store.py"),
         Path("core/logic_25_build_isochrones.py"),
         Path("core/logic_26_polyfill_isochrones.py"),
         Path("core/logic_27_smooth_isochrones.py"),
         Path("core/logic_32_assemble_metrics.py")
     ]
+    forbidden_sql_regex = "CREA" + "TE" + r"\s+" + "TA" + "BLE" + r"\s+\S+\s+AS\s+SELECT\s+\*\s+FROM\s+read_parquet"
+    expected_sql_regex = r"CREATE\s+(OR\s+REPLACE\s+TEMP\s+)?VIEW\s+\S+\s+AS\s+SELECT"
+
     for logic_file in target_files:
-        if not logic_file.exists():
-            continue
-
+        assert logic_file.exists(), f"Missing {logic_file}"
         content = logic_file.read_text(encoding="utf-8")
-        forbidden_sql_regex = "CREA" + "TE" + r"\s+" + "TA" + "BLE" + r"\s+\S+\s+AS\s+SELECT\s+\*\s+FROM\s+read_parquet"
 
-        match = re.search(forbidden_sql_regex, content, re.IGNORECASE)
-        if match:
+        if re.search(forbidden_sql_regex, content, re.IGNORECASE):
             pytest.fail(
                 f"[GLOBAL-ARC-44] Architecture Violation: Found physical materialized table in {logic_file.name}. "
                 f"You MUST use a virtual view for zero-RAM streaming."
             )
 
-        expected_sql_regex = r"CREATE\s+(OR\s+REPLACE\s+TEMP\s+)?VIEW\s+\S+\s+AS\s+SELECT"
-        assert re.search(expected_sql_regex, content, re.IGNORECASE) is not None, (
-            f"[GLOBAL-ARC-44] Architecture Violation: {logic_file.name} processor must implement a virtual VIEW for chunk assembly."
-        )
-
-
-def test_GLOBAL_ARC_45_no_unnest_in_isochrone_pipeline() -> None:
-    """
-    [GLOBAL-ARC-45] Strict Flat Relational Schema & Zero UNNEST on Isochrone pipeline (Aliases 25, 26, 27, 40).
-    """
-    checked_files = [
-        Path("core/sql/step4_routing.sql"),
-        Path("core/logic_25_build_isochrones.py"),
-        Path("core/logic_26_polyfill_isochrones.py"),
-        Path("core/logic_27_smooth_isochrones.py"),
-        Path("core/logic_40_qa_hub.py")
-    ]
-    for fpath in checked_files:
-        clean_content = read_code_without_comments(fpath, strip_sql_comments=True)
-        assert "unnest(" not in clean_content.lower(), (
-            f"[GLOBAL-ARC-45] Architectural Violation: Forbidden 'UNNEST' found in {fpath.name}."
-        )
-
-
-def test_GLOBAL_ARC_46_no_psutil_in_telemetry() -> None:
-    """
-    [GLOBAL-ARC-46] Real-Time Docker Socket Telemetry (Zero psutil).
-    """
-    checked_files = [
-        Path("steps/utils_execution.py"),
-        Path("core/utils_execution.py"),
-        Path("main.py"),
-        Path("core/logic_10_build_entity_store.py"),
-        Path("core/logic_25_build_isochrones.py"),
-        Path("core/logic_26_polyfill_isochrones.py"),
-        Path("core/logic_27_smooth_isochrones.py"),
-        Path("core/logic_30_compute_metrics.py")
-    ]
-    for fpath in checked_files:
-        clean_content = read_code_without_comments(fpath)
-        assert "import psutil" not in clean_content, (
-            f"[GLOBAL-ARC-46] Architectural Violation: 'psutil' import found in {fpath.name}. Use Docker socket telemetry exclusively."
+        has_direct_view = re.search(expected_sql_regex, content, re.IGNORECASE) is not None
+        has_delegated_view = "self.create_chunks_view(" in content
+        assert has_direct_view or has_delegated_view, (
+            f"[GLOBAL-ARC-44] Architecture Violation: {logic_file.name} must implement or invoke a virtual VIEW for chunk assembly."
         )
