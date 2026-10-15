@@ -56,7 +56,7 @@ specifications:
       Exécuté de manière isolée et optionnelle dans l'Alias 27. Sélectionne dynamiquement l'enveloppe morphologique
       optimale (Convex vs Concave lissé) selon le doublet (mode, contour) à partir des cellules H3 de l'Alias 26.
     implementation: "core.logic_27_smooth_isochrones & core.udfs_morpho_hull.parse_hull_profile"
-    test_binding: "tests/test_REG_VAL_06_adaptive_hull.py"
+    test_binding: "test_REG_VAL_06_adaptive_hull.py"
 
   - id: "REG-VAL-07"
     perimeters:
