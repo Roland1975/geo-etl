@@ -54,3 +54,5 @@ docs/*/*
 !docs/*/prompt_initio.txt
 # 6. On force la conservation des guides techniques fractals
 !docs/guides/*.md
+# 7. On force la conservation des guides techniques fractals
+!docs/night_questions.md

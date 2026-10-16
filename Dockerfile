@@ -1,4 +1,5 @@
-# VERSION ID: DKF33
+# Dockerfile
+# VERSION ID: DKF35
 # Unified Conda environment for Geospatial ETL and QGIS (GeoParquet & H3)
 
 # Why: To provide a lightweight, community-driven base image with Conda pre-installed.
@@ -12,6 +13,9 @@ ENV PYTHONDONTWRITEBYTECODE=1
 # Why: To ensure Python output is sent directly to the terminal without being buffered.
 # Expected Result: Real-time logging of Python scripts in the Docker/VS Code console.
 ENV PYTHONUNBUFFERED=1
+
+# Why: Ensure local user binaries (such as Antigravity CLI 'agy') are globally resolvable in headless cron mode.
+ENV PATH="/home/ubuntu/.local/bin:${PATH}"
 
 # 1. System dependencies and Graphics Drivers (Mesa/GLX) + Docker CLI (DooD) + SSH & Cron
 # Why: To install fundamental C/C++ compilers, OpenGL/X11 graphics drivers, Docker tools for host-control, SSH client for Git, and cron.
@@ -35,9 +39,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Fix cron issue by creating a dummy file
 # Why: To prevent cron from failing to start due to missing configuration files.
 # Expected Result: Cron service can start successfully.
+# Fix cron issue and map host Docker socket GID 984 to a named group
 RUN mkdir -p /etc/cron.d \
     && touch /etc/cron.d/dummy \
-    && chmod 0644 /etc/cron.d/dummy
+    && chmod 0644 /etc/cron.d/dummy \
+    && (groupmod -g 984 docker 2>/dev/null || groupadd -g 984 docker_host 2>/dev/null || true)
 
 # 2. DuckDB CLI Installation
 # Why: To download, extract, and configure the standalone DuckDB command-line interface.
@@ -46,6 +52,11 @@ RUN wget https://github.com/duckdb/duckdb/releases/download/v1.0.0/duckdb_cli-li
     && unzip duckdb_cli-linux-amd64.zip -d /usr/local/bin \
     && rm duckdb_cli-linux-amd64.zip \
     && chmod +x /usr/local/bin/duckdb
+
+# 2b. [TOOL-DEVEX-04] Official Google Antigravity CLI (agy) Installation for Headless Nightly Audits
+RUN curl -fsSL https://antigravity.google/cli/install.sh | bash \
+    && cp /root/.local/bin/agy /usr/local/bin/agy \
+    && chmod 0755 /usr/local/bin/agy
 
 # Why: To establish a dedicated default directory for the project source code.
 # Expected Result: All subsequent commands (RUN, COPY) will execute inside the `/app` directory.

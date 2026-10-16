@@ -1,5 +1,5 @@
 # Makefile
-# VERSION ID: 19
+# VERSION ID: 22
 
 # Détection de l'environnement (Hôte vs DevContainer)
 DOCKER_ENV := $(wildcard /.dockerenv)
@@ -7,12 +7,14 @@ DOCKER_ENV := $(wildcard /.dockerenv)
 ifeq ($(DOCKER_ENV),)
 	# --- MODE HÔTE ---
 	EXEC_PY := docker exec -it geo-etl python
+	EXEC_PY_HEADLESS := docker exec -i geo-etl python
 	EXEC_SH := docker exec -it geo-etl bash -c
 	COMPOSE := docker compose
 	ROOT_DIR := $(PWD)
 else
 	# --- MODE DEVCONTAINER (Docker-outside-of-Docker) ---
 	EXEC_PY := python
+	EXEC_PY_HEADLESS := python
 	EXEC_SH := bash -c
 	# Redirection intelligente de Compose vers le chemin de l'hôte pour la résolution des volumes
 	COMPOSE := docker compose --project-directory $(HOST_PWD) -f /app/docker-compose.yml
@@ -36,7 +38,7 @@ activate:
 	@$(EXEC_SH) "python tools/toggle_aliases.py --aliases \"$(aliases)\""
 
 # ==============================================================================
-# [TOOL] QA Viewer: Instant Visual Debugging (H3 / GeoJSON)
+# [TOOL-DEVEX-02] QA Viewer: Instant Visual Debugging (H3 / GeoJSON)
 # ==============================================================================
 view:
 	@if [ -n "$(h3)" ]; then \
@@ -46,6 +48,21 @@ view:
 	else \
 		echo "❌ Usage: make view h3=\"XXX\" or make view geojson='{...}'"; exit 1; \
 	fi
+
+# ==============================================================================
+# [TOOL-DEVEX-04] Automated Nightly Headless Auditor & Night Inbox (cron-safe)
+# Usage (Prod) : make night-audit
+# Usage (Test) : make night-audit missions="mission_1" model="gemini-3.8-flash-low" effort="low"
+# ==============================================================================
+night-audit:
+	@echo "=================================================="
+	@echo "🌙 RUNNING HEADLESS NIGHT AUDITOR (AGY CLI)..."
+	@echo "=================================================="
+	@$(EXEC_PY_HEADLESS) tools/night_auditor.py \
+		$(if $(run),--run-dir "$(run)",) \
+		$(if $(missions),--missions "$(missions)",) \
+		$(if $(model),--model "$(model)",) \
+		$(if $(effort),--effort "$(effort)",)
 
 # ==========================================
 # INFRASTRUCTURE PREPARATION (Data Lake)

@@ -1,5 +1,5 @@
 # meta_prompt.yaml
-# VERSION ID: 10
+# VERSION ID: 11
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
   description: "Directives absolues pour le LLM. Ce fichier écrase le System Prompt par défaut et calibre formellement le développement sur le projet GEO ETL."
@@ -71,3 +71,10 @@ ai_directives:
         - "Prends le code prototypé et 'bureaucratise-le' : applique le typage strict, la gestion Fail-Fast des exceptions et insère les tags architecturaux."
         - "Génère obligatoirement le test unitaire associé via le ContractMockBuilder."
         - "Génère les blocs YAML prêts à être copiés/collés pour mettre à jour specs.yaml, pipeline.yaml ou parquet_contracts.yaml."
+
+    - id: "MODE_NIGHT_AUDIT"
+      trigger: "Le prompt commence par: /NIGHT_AUDIT"
+      rules:
+        - "Suspend `CONTROLLED_ITERATIONS` : interdiction formelle de tronquer la réponse à 20 lignes ou d'écrire 'SUIVANT' en fin de message (mode batch non-interactif)."
+        - "Interdit la génération de fichiers de code complets non sollicités : opère en mode audit/diagnostic pur avec extraits SQL/Python ciblés (< 25 lignes) uniquement si nécessaire."
+        - "Exige un rapport Markdown structuré, exhaustif et rigoureusement lié aux tags [GLOBAL-ARC-X], [REG-X], [TOOL-X] et [UI-X]."

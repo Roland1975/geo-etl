@@ -1,4 +1,4 @@
-# docs/v1.03/yaml/specs/02_global_arc_contracts_qa.yaml
+# docs/v1.04/yaml/specs/02_global_arc_contracts_qa.yaml
 # VERSION ID: 06
 document:
   title: "Architectural Constraints - Contracts, Lineage & DevEx (GLOBAL-ARC 28-39)"

@@ -1,4 +1,4 @@
-# docs/v1.03/yaml/specs/06_reg_valhalla_metrics.yaml
+# docs/v1.04/yaml/specs/06_reg_valhalla_metrics.yaml
 # VERSION ID: 03
 document:
   title: "Business Rules - Valhalla Isochrones, Morphological Hulls & Metrics (REG-VAL / METRICS)"

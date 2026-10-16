@@ -1,5 +1,5 @@
 # docs/guides/01_bare_metal_and_dood.md
-# VERSION ID: 01
+# VERSION ID: 03
 
 # Bare-Metal Setup (`tuxedo1` & `tuxedo2`), Storage & Docker-out-of-Docker Reference
 
@@ -68,7 +68,7 @@ ssh tuxedo2
 mkdir -p ~/Projets && cd ~/Projets
 git clone <YOUR_GIT_REPO_URL> geo-etl && cd geo-etl
 rm -rf data && ln -s /datadisk/geo-etl-data data
-mkdir -p data/in data/out data/runs data/valhalla_tiles
+mkdir -p data/in data/out data/runs data/valhalla_tiles ~/.gemini
 echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
 ```
 
@@ -78,12 +78,41 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
 * **Symlink Design**: `./data` points to `/datadisk/geo-etl-data`, protecting root OS disk space while keeping relative paths (`./data/...`) portable across Git and Docker.
 * **Directory Layout in `/datadisk/geo-etl-data/`**:
   - `in/`: Raw inputs (`osm/2026-09-09/belgium.osm.pbf`, `gtfs/20261002`, `overture/`) and fallback sanctuaries (`<id>_stable/`).
-  - `runs/`: Timestamped execution capsules (`ISO_YYYYMMDDTHHMMSS/<id>/`).
+  - `runs/`: Timestamped execution capsules (`ISO_YYYYMMDDTHHMMSS/<idx>_<id>/`) and nightly LLM reports (`night_audits/`).
   - `valhalla_tiles/`: Mounted to `/custom_files` for compiled Valhalla routing tiles.
 
 ---
 
-## 3. Remote-SSH & Docker-out-of-Docker (DooD) Troubleshooting
+## 3. Nightly Headless Auditor (`[TOOL-DEVEX-04]`) — Antigravity CLI (`agy`) OAuth & Cron Setup
+
+1. **One-Time Interactive OAuth Login (Google AI Ultra via `agy`)**:
+   Ensure `~/.gemini` is a directory on `tuxedo2`, start the container, and complete the interactive `agy` login & color scheme wizard once:
+   ```bash
+   mkdir -p ~/.gemini
+   docker compose up -d --build geo-etl
+   docker exec -it geo-etl agy
+   # 1. Select "1. Google OAuth" and complete browser authentication.
+   # 2. Press Enter on the color scheme onboarding screen until the chat prompt appears, then exit (Ctrl+C).
+   ```
+   The OAuth credentials and `~/.gemini/antigravity-cli` state (`gemini-4-argon-high` with `--effort high`) are persisted on `tuxedo2` in `~/.gemini/`.
+
+2. **Manual Verification & Night Inbox**:
+   - Add optional architectural questions in `docs/night_questions.md`.
+   - Test a single mission or full audit:
+     ```bash
+     make night-audit missions="mission_1,inbox"
+     make night-audit
+     ```
+
+3. **Automated Nightly Cron Job (`crontab -e` on `tuxedo2`)**:
+   Uses `make night-audit` (`docker exec -i` without `-t`) so `cron` executes cleanly without a TTY:
+   ```cron
+   0 2 * * * cd /home/roland/Projets/geo-etl && /usr/bin/make night-audit >> /datadisk/geo-etl-data/night_audit_cron.log 2>&1
+   ```
+
+---
+
+## 4. Remote-SSH & Docker-out-of-Docker (DooD) Troubleshooting
 
 | Symptom / Error | Probable Cause | Solution |
 | :--- | :--- | :--- |
@@ -92,3 +121,4 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
 | `permission denied at unix:///var/run/docker.sock` | Container lacks permissions on host Docker socket. | Match `group_add` in `docker-compose.yml` with `stat -c '%g' /var/run/docker.sock` on `tuxedo2`, or run `sudo chmod 666 /var/run/docker.sock`. |
 | Pipeline freezes at `0.39% CPU` with `450+ PIDs` during `build_entity_store`, `polyfill_isochrones` or `smooth_isochrones` | `ProcessPoolExecutor` using default POSIX `fork()` in a multi-threaded DuckDB/PyArrow parent process. | Always pass `mp_context=multiprocessing.get_context("spawn")` to `ProcessPoolExecutor` and set `pa.set_cpu_count(1)` inside workers (`[GLOBAL-ARC-48]`). |
 | `BrokenProcessPool` (OOM) | Worker duplication on `parent_h3_cell` or unthrottled per-worker `memory_limit`. | Partition `smooth_isochrones` and `compute_metrics` on contiguous `origin_h3_cell` ranges (`[GLOBAL-ARC-50]`) and let `core/engine.py` cap worker RAM (`[GLOBAL-ARC-42]`). |
+| `the input device is not a TTY` during `cron` execution | `docker exec -it` invoked from a non-interactive `cron` daemon. | Use `make night-audit` which routes through `EXEC_PY_HEADLESS` (`docker exec -i`). |

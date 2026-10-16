@@ -1,5 +1,5 @@
-# docs/v1.03/yaml/specs/08_tool.yaml
-# VERSION ID: 14
+# docs/v1.04/yaml/specs/08_tool.yaml
+# VERSION ID: 16
 document:
   title: "Tooling & Analytics Rules (TOOL-X)"
   description: "Règles dictant le comportement des outils analytiques de post-traitement, d'audit QA et de la CLI DevEx."
@@ -70,3 +70,12 @@ specifications:
     description: "Orchestrateur de téléchargement asynchrone (fetch_overture.py). Découple formellement le Data Lake (source définie via --dataset) du Data Mart (zone de traitement active_toi). Supporte un mode 'Lean' restrictif ciblant l'INI par défaut, et un mode 'Data Lake' exhaustif via l'argument --all."
     implementation: "tools/fetch_overture.py"
     test_binding: "test_TOOL_DEVEX_03_fetch.py"
+
+  - id: "TOOL-DEVEX-04"
+    perimeters:
+      - "DEVEX"
+      - "GLOBAL"
+    title: "Automated Nightly Headless Auditor & Night Inbox (Antigravity CLI)"
+    description: "Orchestrateur d'audit nocturne headless (night_auditor.py) interrogeant Google Antigravity CLI (agy) en mode non-interactif (/NIGHT_AUDIT, --disable-slash-commands, --dangerously-skip-permissions, --effort high) avec verrouillage idempotent du modèle gemini-4-argon-high et thinkingLevel HIGH (temperature 0.1) dans ~/.gemini/settings.json. Exécute 4 missions d'audit (santé sémantique/télémétrie, santé spatiale/routage, conformité architecturale GLOBAL-ARC, couverture de tests) ainsi que la Night Inbox (docs/night_questions.md) vers <run_dir>/night_audits/ sans aucune dépendance sur le portail QA."
+    implementation: "tools/night_auditor.py"
+    test_binding: "test_TOOL_DEVEX_04_night_auditor.py"

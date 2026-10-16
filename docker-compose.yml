@@ -1,4 +1,5 @@
-# VERSION ID: 04
+# docker-compose.yml
+# VERSION ID: 05
 services:
   geo-etl:
     build:
@@ -19,9 +20,12 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       # Mounts the host's SSH directory to provide keys for Git auth (read-only)
       - ~/.ssh:/home/ubuntu/.ssh:ro
+      # [TOOL-DEVEX-04] Persists Google AI Ultra OAuth credentials and gemini-cli settings.json
+      - ~/.gemini:/home/ubuntu/.gemini
     environment:
       - PYTHONUNBUFFERED=1
       - PYTHONPATH=/app
+      - HOME=/home/ubuntu
       # [ASTUCE DooD] Transmits the host's absolute path for Valhalla volumes resolution
       - HOST_PWD=${HOST_PWD}
     # Keeps the container alive in the background for interactive execution
