@@ -1,5 +1,5 @@
 # executors/base_executor.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
 from pathlib import Path
@@ -8,7 +8,7 @@ import duckdb
 
 from config.settings import OVERTURE_SCHEMAS
 from core.parquet_contracts import ParquetContractValidator
-from steps.utils_execution import trigger_continuous_audits
+from steps.utils_execution import get_stage_run_dir, trigger_continuous_audits
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +30,7 @@ class BaseExecutor:
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
             raise
-        self.out_dir = self.run_dir / self.dag_id
+        self.out_dir = get_stage_run_dir(self.config, self.run_dir, self.dag_id)
         self.out_dir.mkdir(parents=True, exist_ok=True)
 
     def find_upstream_file(self, filename: str) -> Optional[Path]:

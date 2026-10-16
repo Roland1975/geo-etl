@@ -1,5 +1,5 @@
 # steps/utils_execution.py
-# VERSION ID: 22
+# VERSION ID: 23
 import logging
 import time
 from typing import Callable, List, Tuple, Dict, Any, Optional
@@ -23,10 +23,32 @@ __all__ = [
     "log_perf",
     "execute_concurrent_batch",
     "get_max_threads",
+    "get_stage_dir_name",
+    "get_stage_run_dir",
     "resolve_dependencies",
     "trigger_continuous_audits"
 ]
 
+def get_stage_dir_name(config: Optional[Dict[str, Any]], dag_id: str) -> str:
+    """
+    [REG-GEN-SRC-01] Resolves the run subdirectory name prefixed with its 2-digit DAG display index
+    (e.g., '41_assemble_metrics'), falling back to 'dag_id' if not declared in dag.execution_order.
+    """
+    if config is not None and "dag.execution_order" in config:
+        exec_order = config["dag.execution_order"]
+        if isinstance(exec_order, list):
+            for entry in exec_order:
+                if isinstance(entry, dict) and "id" in entry and "idx" in entry:
+                    if str(entry["id"]) == dag_id:
+                        return f"{int(entry['idx']):02d}_{dag_id}"
+    return dag_id
+
+
+def get_stage_run_dir(config: Optional[Dict[str, Any]], run_dir: Path, dag_id: str) -> Path:
+    """
+    [REG-GEN-SRC-01] Returns the stage directory path inside run_dir (<run_dir>/<idx:02d>_<id>).
+    """
+    return run_dir / get_stage_dir_name(config, dag_id)
 
 def log_perf(stage: str, start_time: float, context_id: str, conn: Optional[Any] = None) -> float:
     """
@@ -88,7 +110,7 @@ def get_max_threads(config: Dict[str, Any]) -> int:
 def resolve_dependencies(config: Dict[str, Any], run_dir: Path, dag_id: str) -> Dict[str, Path]:
     """
     [REG-GEN-SRC-01] Resolves DAG input directories per primary key 'dag_id'.
-    Supports local fallback overrides (<dag_id>.fallback_<dep>_dir) as well as upstream <dep>.fallback_dir.
+    Supports prefixed current-run stage directories (<idx:02d>_<dep>) as well as fallback overrides.
     """
     inputs_dict: Dict[str, Path] = {}
     depends_on_key = f"{dag_id}.depends_on"
@@ -108,7 +130,7 @@ def resolve_dependencies(config: Dict[str, Any], run_dir: Path, dag_id: str) -> 
             raise KeyError(f"[GLOBAL-ARC-25] Missing routing strategy key: {routing_key}")
 
         if use_current:
-            inputs_dict[dep] = run_dir / dep
+            inputs_dict[dep] = get_stage_run_dir(config, run_dir, dep)
         else:
             local_fallback_key = f"{dag_id}.fallback_{dep}_dir"
             upstream_fallback_key = f"{dep}.fallback_dir"
@@ -134,7 +156,9 @@ def trigger_continuous_audits(config: Dict[str, Any], run_dir: Path, dag_id: str
 
     conn_audit = get_duckdb_connection(config, context_id=f"audit_{dag_id}")
     try:
-        audit_path = generate_txt_audit_step(run_dir.name, Path("."), conn_audit, exported_files, dag_id=dag_id)
+        audit_path = generate_txt_audit_step(
+            run_dir.name, Path("."), conn_audit, exported_files, dag_id=dag_id, config=config
+        )
         logger.info(f"✅ Continuous TXT Audit successfully generated at: {audit_path.as_posix()}")
     finally:
         conn_audit.close()

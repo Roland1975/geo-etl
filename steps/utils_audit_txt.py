@@ -1,11 +1,12 @@
 # steps/utils_audit_txt.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import duckdb
 import logging
 import pandas as pd
 from pathlib import Path
 from typing import Dict, Any, List, Optional
+from steps.utils_execution import get_stage_dir_name, get_stage_run_dir
 
 logger = logging.getLogger(__name__)
 
@@ -62,8 +63,16 @@ def generate_txt_audit_step(
     [GLOBAL-ARC-25] Uses strict dictionary membership checks (Zero permissive .get()).
     Dynamically excludes GEOMETRY and BLOB columns to prevent terminal I/O saturation.
     """
+    active_cfg = config
+    if active_cfg is None:
+        try:
+            from config.settings import CONFIG
+            active_cfg = CONFIG
+        except Exception:
+            active_cfg = None
+
     run_dir = base_dir / "data" / "runs" / run_name
-    stage_dir = run_dir / dag_id
+    stage_dir = get_stage_run_dir(active_cfg, run_dir, dag_id)
     stage_dir.mkdir(parents=True, exist_ok=True)
 
     output_file = stage_dir / f"audit_{dag_id}.txt"
@@ -73,14 +82,6 @@ def generate_txt_audit_step(
         return output_file
 
     logger.info(f"📄 Starting Ultra-Light TXT Audit ({len(parquet_files)} files) for stage '{dag_id}'...")
-
-    active_cfg = config
-    if active_cfg is None:
-        try:
-            from config.settings import CONFIG
-            active_cfg = CONFIG
-        except Exception:
-            active_cfg = None
 
     with open(output_file, "w", encoding="utf-8") as f:
         f.write(f"=== GEO ETL AUDIT REPORT ({dag_id}) ===\nRUN: {run_name}\nFILES: {len(parquet_files)}\n\n")
@@ -94,7 +95,8 @@ def generate_txt_audit_step(
                     load_key = f"{dag_id}.load_{dep}_current_run"
                     use_curr = bool(active_cfg[load_key]) if load_key in active_cfg else True
                     if use_curr:
-                        f.write(f"   -> {dep}: CURRENT RUN (data/runs/{run_name}/{dep})\n")
+                        dep_dir_name = get_stage_dir_name(active_cfg, dep)
+                        f.write(f"   -> {dep}: CURRENT RUN (data/runs/{run_name}/{dep_dir_name})\n")
                     else:
                         local_fb_key = f"{dag_id}.fallback_{dep}_dir"
                         upstream_fb_key = f"{dep}.fallback_dir"

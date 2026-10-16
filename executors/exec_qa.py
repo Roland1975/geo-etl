@@ -1,5 +1,5 @@
 # executors/exec_qa.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from pathlib import Path
@@ -11,6 +11,7 @@ from steps.qa_spatial import run_spatial_analytics_audit
 from steps.qa_exploration import run_exploration_audit
 from steps.qa_portal import generate_qa_portal
 from steps.qa_hub import run_qa_hub
+from steps.utils_execution import get_stage_run_dir
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,7 @@ def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[st
         logger.error(f"[GLOBAL-ARC-25] Missing QA module toggle in stage '{dag_id}': {e}")
         raise
 
-    out_dir = run_dir / dag_id
+    out_dir = get_stage_run_dir(config, run_dir, dag_id)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     try:

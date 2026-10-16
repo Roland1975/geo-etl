@@ -1,10 +1,17 @@
 # tests/global_arc/test_GLOBAL_ARC_31_utils.py
-# VERSION ID: 07
+# VERSION ID: 08
+
 import pytest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 from config.settings import StrictConfig
-from steps.utils_execution import get_max_threads, resolve_dependencies, trigger_continuous_audits
+from steps.utils_execution import (
+    get_max_threads,
+    get_stage_dir_name,
+    get_stage_run_dir,
+    resolve_dependencies,
+    trigger_continuous_audits
+)
 
 
 def test_GLOBAL_ARC_25_get_max_threads_fail_fast() -> None:
@@ -23,20 +30,30 @@ def test_GLOBAL_ARC_25_get_max_threads_fail_fast() -> None:
 def test_REG_GEN_SRC_01_resolve_dependencies(tmp_path: Path) -> None:
     """
     [REG-GEN-SRC-01] Data Routing Strategy (DAG).
-    Validates the correct path resolution for both current run and fallback directories using DAG logic.
+    Validates path resolution for both current run (prefixed with <idx:02d>_<id>)
+    and fallback directories using DAG logic.
     """
     config = StrictConfig()
     run_dir = tmp_path / "runs" / "test_run"
 
+    config["dag.execution_order"] = [
+        {"idx": 10, "id": "build_entity_store"},
+        {"idx": 11, "id": "filter_entity_store"},
+        {"idx": 41, "id": "assemble_metrics"}
+    ]
     config["filter_entity_store.depends_on"] = ["build_entity_store", "historic_stage"]
     config["filter_entity_store.load_build_entity_store_current_run"] = True
     config["filter_entity_store.load_historic_stage_current_run"] = False
     config["historic_stage.fallback_dir"] = "data/in/historic"
 
+    assert get_stage_dir_name(config, "assemble_metrics") == "41_assemble_metrics"
+    assert get_stage_run_dir(config, run_dir, "assemble_metrics") == run_dir / "41_assemble_metrics"
+    assert get_stage_dir_name(config, "unlisted_stage") == "unlisted_stage"
+
     inputs_dict = resolve_dependencies(config, run_dir, "filter_entity_store")
 
     assert "build_entity_store" in inputs_dict, "Missing current run dependency resolution."
-    assert inputs_dict["build_entity_store"] == run_dir / "build_entity_store"
+    assert inputs_dict["build_entity_store"] == run_dir / "10_build_entity_store"
 
     assert "historic_stage" in inputs_dict, "Missing fallback run dependency resolution."
     assert inputs_dict["historic_stage"].as_posix() == "data/in/historic"
@@ -64,7 +81,7 @@ def test_GLOBAL_ARC_31_trigger_continuous_audits(
 
     mock_get_conn.assert_called_once_with(config, context_id="audit_build_entity_store")
     mock_txt_audit.assert_called_once_with(
-        "test_run", Path("."), mock_conn, exported_files, dag_id="build_entity_store"
+        "test_run", Path("."), mock_conn, exported_files, dag_id="build_entity_store", config=config
     )
     mock_yaml_audit.assert_called_once_with(config, run_dir, "build_entity_store", exported_files)
     mock_conn.close.assert_called_once()
