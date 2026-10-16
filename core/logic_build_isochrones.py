@@ -1,5 +1,5 @@
 # core/logic_build_isochrones.py
-# VERSION ID: 47
+# VERSION ID: 48
 
 import json
 import ast
@@ -133,10 +133,11 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
         opts_str = json.dumps(opts, separators=(",", ":")).replace("'", "''") if opts else ""
 
         if costing == "transit":
-            class_filter = (
-                "list_contains(infra_types, 'transit_0') OR list_contains(infra_types, 'transit_1') "
-                "OR list_contains(infra_types, 'transit_2') OR list_contains(infra_types, 'transit_3')"
-            )
+            eligible_transit = list(self.habitable_roads_classes) + [
+                "transit_0", "transit_1", "transit_2", "transit_3", "transit_route"
+            ]
+            classes_sql = ", ".join([f"'{c}'" for c in eligible_transit])
+            class_filter = f"list_has_any(infra_types, [{classes_sql}])"
         else:
             classes_sql = ", ".join([f"'{c}'" for c in self.habitable_roads_classes])
             class_filter = f"list_has_any(infra_types, [{classes_sql}])"
@@ -208,7 +209,7 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
             origins_parquet.unlink(missing_ok=True)
 
         logger.info("       -> Registering pure virtual VIEW [GLOBAL-ARC-44] with Z-Ordering [GLOBAL-ARC-50]...")
-        cast_cols = [f"{c}::GEOMETRY AS {c}" if "GEOMETRY" in t else c for c, t in contract.items()]
+        cast_cols = [f"{c}::GEOMETRY('EPSG:3812') AS {c}" if "GEOMETRY" in t else c for c, t in contract.items()]
         self.create_chunks_view(
             output_table_name,
             chunks_dir,

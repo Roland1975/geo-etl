@@ -1,5 +1,5 @@
 # executors/exec_ingest_overture_transit.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import logging
 from pathlib import Path
@@ -28,6 +28,7 @@ class IngestOvertureTransitExecutor(BaseExecutor):
             overture_base = str(self.config["global.overture_base_dir"])
             source_dataset = str(self.config[f"{self.dag_id}.overture_source_dataset"])
             transit_baseline_rel = str(self.config["global.transit_baseline_dir"])
+            _ = int(self.config["global.parquet_row_group_size"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing required key in executor initialization: {e}")
             raise
@@ -42,7 +43,7 @@ class IngestOvertureTransitExecutor(BaseExecutor):
             return
 
         conn = get_duckdb_connection(self.config, context_id=f"exec_mapping_{self.dag_id}")
-        processor = SemanticMappingProcessor(conn)
+        processor = SemanticMappingProcessor(conn, config=self.config)
 
         ssot_data = ParquetContractValidator._load_yaml()
         contracts_list = ssot_data.get("contracts", [])

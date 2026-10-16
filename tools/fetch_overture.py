@@ -1,5 +1,5 @@
 # tools/fetch_overture.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 import argparse
 import sys
@@ -21,11 +21,7 @@ def fetch_overture(dataset_override: Optional[str] = None, fetch_all: bool = Fal
     Decoupled from ingest_overture_transit to improve resilience and allow multi-TOI pre-fetching.
     """
     config = load_config()
-
-    if "ingest_overture_transit.overture_release" in config:
-        stage_prefix = "ingest_overture_transit"
-    else:
-        stage_prefix = "alias_mapping"
+    stage_prefix = "ingest_overture_transit"
 
     try:
         dataset_name = (

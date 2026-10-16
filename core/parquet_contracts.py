@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 21
+# VERSION ID: 22
 
 import re
 import duckdb
@@ -163,6 +163,8 @@ class ParquetContractValidator:
                             logger.info(f"   [GLOBAL-ARC-38] Bypassing GEOMETRY->BLOB type erosion on physically empty Parquet file '{file_path.name}'.")
                             continue
                         _raise_contract_error(f"{rule_tag} Type mismatch for '{col_name}'. Expected GEOMETRY, got {actual_type}")
+                    if expected_type != "GEOMETRY" and norm_exp != norm_act:
+                        _raise_contract_error(f"{rule_tag} CRS/Geometry mismatch for '{col_name}'. Expected {expected_type}, got {actual_type}")
                 elif expected_type.startswith("BIGINT[") and not actual_type.startswith("BIGINT["):
                     _raise_contract_error(f"{rule_tag} Type mismatch for '{col_name}'. Expected array of BIGINT, got {actual_type}")
                 elif expected_type.startswith("VARCHAR[") and not actual_type.startswith("VARCHAR["):

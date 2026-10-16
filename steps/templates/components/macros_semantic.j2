@@ -1,8 +1,8 @@
 <!-- steps/templates/components/macros_semantic.j2 -->
-<!-- VERSION ID: 01 -->
+<!-- VERSION ID: 02 -->
 {% macro get_filter_badge(field_name, target_filter, UI) %}
     {% if field_name == target_filter %}
-        <span title="Targeted by INI step_2 logic" style="background: #f59e0b; color: white; padding: 2px 4px; border-radius: 4px; font-size: 0.8em; margin-left: 4px; white-space: nowrap;">{{ UI.INI_FILTER }}</span>
+        <span title="Targeted by INI filter_entity_store logic" style="background: #f59e0b; color: white; padding: 2px 4px; border-radius: 4px; font-size: 0.8em; margin-left: 4px; white-space: nowrap;">{{ UI.INI_FILTER }}</span>
     {% endif %}
 {% endmacro %}
 

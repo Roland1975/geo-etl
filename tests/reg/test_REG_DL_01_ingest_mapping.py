@@ -1,5 +1,5 @@
-# tests/reg/test_REG_DL_01_alias_mapping.py
-# VERSION ID: 11
+# tests/reg/test_REG_DL_01_ingest_mapping.py
+# VERSION ID: 12
 import duckdb
 from pathlib import Path
 from typing import Dict, Any
@@ -45,7 +45,7 @@ def test_REG_DL_01_data_driven_semantic_mapping(memory_db: duckdb.DuckDBPyConnec
         "semantic_mapping": {
             "root": {
                 "id": {"path": "id", "source_type": "VARCHAR"},
-                "geometry": {"path": "geometry", "source_type": "GEOMETRY"},
+                "geometry": {"path": "geometry", "source_type": "GEOMETRY('OGC:CRS84')"},
                 "theme": {"path": "'places'", "source_type": "CONSTANT"},
                 "type": {"path": "'place'", "source_type": "CONSTANT"},
                 "version": {"path": "version", "source_type": "INTEGER"},

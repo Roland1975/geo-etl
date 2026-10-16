@@ -1,5 +1,5 @@
 # core/utils_logging_cli.py
-# VERSION ID: 03
+# VERSION ID: 05
 
 import logging
 import re
@@ -178,8 +178,6 @@ def display_global_execution_plan(main_logger: logging.Logger, run_id: str, run_
     active_toi = str(config["global.active_toi"]) if "global.active_toi" in config else "UNKNOWN_TOI"
     if "ingest_overture_transit.overture_source_dataset" in config:
         source_dataset = str(config["ingest_overture_transit.overture_source_dataset"])
-    elif "alias_mapping.overture_source_dataset" in config:
-        source_dataset = str(config["alias_mapping.overture_source_dataset"])
     else:
         source_dataset = "UNKNOWN_DATASET"
     main_logger.info(f"Engine Mode: {COLOR_MAGENTA}{engine_mode}{COLOR_RESET}")
@@ -191,7 +189,6 @@ def display_global_execution_plan(main_logger: logging.Logger, run_id: str, run_
         main_logger.info(line)
     main_logger.info("==================================================")
 
-
 def log_step_context(main_logger: logging.Logger, dag_id: str, config: Dict[str, Any], run_dir: Path, inputs_dict: Dict[str, Path]) -> None:
     title = str(config[f"{dag_id}.title"]) if f"{dag_id}.title" in config else f"Executing Stage: {dag_id.upper()}"
     main_logger.info("")
@@ -201,4 +198,5 @@ def log_step_context(main_logger: logging.Logger, dag_id: str, config: Dict[str,
         route_str = "CURRENT RUN" if is_current else "FALLBACK DIR"
         color = COLOR_GREEN if is_current else COLOR_YELLOW
         main_logger.info(f"   🔗 Routing [{dep}]: {color}{route_str}{COLOR_RESET} -> {COLOR_CYAN}{path.as_posix()}{COLOR_RESET}")
-    main_logger.info("   ⚙️ Parameters injected (See YAML Time Capsule for full details).")
+    main_logger.info("   ⚙️ Parameters injected (See YAML Time Capsule for full details).")   
+     

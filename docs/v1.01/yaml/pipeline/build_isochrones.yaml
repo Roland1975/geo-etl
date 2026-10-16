@@ -1,8 +1,8 @@
-# docs/v1.00/yaml/pipeline/build_isochrones.yaml
-# VERSION ID: 19
+# docs/v1.01/yaml/pipeline/build_isochrones.yaml
+# VERSION ID: 20
 document:
   title: "GEO ETL Pipeline - Build Isochrones (Raw WKB Extractor)"
-  description: "Extraction pure I/O des isochrones WKB Valhalla sous architecture Map-Reduce Zero-MVCC [GLOBAL-ARC-47] avec résolution dynamique des origines multi-résolutions [REG-H3-RES-01]."
+  description: "Extraction pure I/O des isochrones WKB Valhalla en EPSG:3812 sous architecture Map-Reduce Zero-MVCC [GLOBAL-ARC-10] [GLOBAL-ARC-37] [GLOBAL-ARC-47] avec résolution dynamique des origines multi-résolutions [REG-H3-RES-01] et éligibilité multimodale complète [REG-VAL-04]."
 
 steps:
   - id: "build_isochrones"
@@ -35,19 +35,19 @@ steps:
         description: "Seuils pour la détection heuristique d'îlots topologiques."
     data_flow:
       read: "Fichiers routing_origins_res{origin_res}_{toi}.parquet résolus dynamiquement par profil via le DAG inputs_dict."
-      write: "Fichiers isochrones_X_Ym_toi.parquet conformes au contrat valhalla_raw_wkb, triés par (origin_h3_cell, costing, contour)."
+      write: "Fichiers isochrones_X_Ym_toi.parquet conformes au contrat valhalla_raw_wkb (GEOMETRY('EPSG:3812')), triés par (origin_h3_cell, costing, contour)."
     tasks:
       - id: "1"
-        name: "Dynamic Multi-Resolution Seeding & Sequential I/O Pool [REG-H3-RES-01] [REG-VAL-04]"
+        name: "Dynamic Multi-Resolution Seeding, Multimodal Eligibility & Sequential I/O Pool [REG-H3-RES-01] [REG-VAL-04]"
         details:
           - "Resolve origin_res dynamically from each routing profile (e.g., Res 8 for auto, Res 9 for bicycle/pedestrian/transit, defaulting to global.active_h3_resolution) and load routing_origins_res{origin_res}_{toi}.parquet."
-          - "Exploit network-anchored H3 Resolution 12 coordinates (origin_anchor_h3_cell) and include tram (transit_0), metro/rail (transit_1, transit_2), and bus (transit_3) for transit profiles."
+          - "Exploit network-anchored H3 Resolution 12 coordinates (origin_anchor_h3_cell) and include both habitable road classes (primary, secondary, tertiary, residential) and transit modes (transit_0, transit_1, transit_2, transit_3, transit_route) for multimodal transit profiles."
           - "Iterate sequentially across routing profiles while allocating 100% of global.io_max_workers (128 threads) to the active profile [GLOBAL-ARC-47]."
       - id: "2"
-        name: "Zero-Copy WKB Extraction & Island Detection [GLOBAL-ARC-49]"
+        name: "Zero-Copy WKB Extraction, EPSG:3812 CRS Preservation & Island Detection [GLOBAL-ARC-10] [GLOBAL-ARC-37] [GLOBAL-ARC-49]"
         details:
           - "Execute HTTP calls via vectorized PyArrow UDF (type='arrow') returning binary WKB."
-          - "Reproject immediately to EPSG:3812 and compute topological island flag (is_island) [REG-VAL-07]."
+          - "Reproject immediately to EPSG:3812 with explicit GEOMETRY('EPSG:3812') casting and compute topological island flag (is_island) [REG-VAL-07]."
           - "Flush chunks directly to isolated parquet files without any H3 polyfill or morphological hull calculation [GLOBAL-ARC-42]."
       - id: "3"
         name: "Parquet Z-Ordering & Zero-RAM Streaming [GLOBAL-ARC-50]"
@@ -58,6 +58,6 @@ steps:
     business_logic: >
       L'étape `build_isochrones` inaugure la scission asymétrique [GLOBAL-ARC-47] en isolant exclusivement la charge I/O réseau.
       Pour chaque profil de `global.routing_profiles`, l'exécuteur lit dynamiquement `origin_res` (avec repli sur `global.active_h3_resolution = 9`) et charge la table `routing_origins_res{origin_res}_{toi}.parquet` correspondante [REG-H3-RES-01].
-      Il interroge Valhalla à partir des coordonnées ancrées sur le réseau à Résolution 12 (`origin_anchor_h3_cell`) [REG-VAL-04] en incluant l'ensemble des modes de transport en commun (`transit_0`, `transit_1`, `transit_2`, `transit_3`).
+      Il interroge Valhalla à partir des coordonnées ancrées sur le réseau à Résolution 12 (`origin_anchor_h3_cell`) [REG-VAL-04] en retenant, pour le profil multimodal `transit`, l'union des classes routières habitables (`habitable_roads_classes`, marche d'approche piétonne) et des lignes de transport en commun (`transit_0`, `transit_1`, `transit_2`, `transit_3`, `transit_route`).
       Chaque profil dispose séquentiellement de l'intégralité des 128 threads HTTP pour saturer l'API Valhalla sans aucune attente CPU liée à Shapely ou H3.
-      Les géométries WKB reprojetées en Lambert 2008 sont triées physiquement sur disque par `(origin_h3_cell, costing, contour)` [GLOBAL-ARC-50] et validées contre le contrat agnostique `valhalla_raw_wkb`.
+      Les géométries WKB reprojetées en Lambert 2008 sont typées explicitement `GEOMETRY('EPSG:3812')` [GLOBAL-ARC-10] [GLOBAL-ARC-37], triées physiquement sur disque par `(origin_h3_cell, costing, contour)` [GLOBAL-ARC-50] et validées contre le contrat agnostique `valhalla_raw_wkb`.

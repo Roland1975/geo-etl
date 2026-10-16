@@ -1,5 +1,5 @@
 <!-- steps/templates/exploration.html.j2 -->
-<!-- VERSION ID: TPL38 -->
+<!-- VERSION ID: TPL39 -->
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
@@ -19,22 +19,22 @@
 <body class="container-fluid">
     <hgroup style="margin-bottom: 2rem;">
         <h1>Data Exploration & SQL Snippets</h1>
-        <p>Run: <code>{{ run_name }}</code> - Real-time querying of Step 2 GeoParquet structures.</p>
+        <p>Run: <code>{{ run_name }}</code> - Real-time querying of <code>filter_entity_store</code> GeoParquet structures.</p>
     </hgroup>
     
     <section style="margin-bottom: 3rem;">
         <h2>1. POI Business Directory (places.place) <span class="ssot-badge">✅ Contract Validated [GLOBAL-ARC-36]</span></h2>
-        <p>Extracting core business information focusing strictly on <code>categories.primary</code> (ignoring alternates) and ordering by confidence. Source: <code>{{ poi_file_name }}</code></p>
+        <p>Extracting core business information focusing strictly on <code>misc.category</code> (ignoring alternates) and ordering by confidence. Source: <code>{{ poi_file_name }}</code></p>
         <div class="sql-snippet">SELECT 
     id, 
-    misc.categories."primary" AS primary_category, 
-    try_cast(misc.confidence AS FLOAT) AS confidence, 
-    misc."names"."primary" AS name, 
-    misc.phones[1] AS phone, 
-    misc.websites[1] AS website 
-FROM read_parquet('step_2/places_place_*.parquet')
-WHERE misc.categories."primary" IS NOT NULL
-ORDER BY confidence DESC 
+    misc.category AS primary_category,
+    try_cast(misc.confidence AS FLOAT) AS confidence,
+    misc.name AS name,
+    misc.phones[1] AS phone,
+    misc.websites[1] AS website
+FROM read_parquet('filter_entity_store/places_place_*.parquet')
+WHERE misc.category IS NOT NULL
+ORDER BY confidence DESC
 LIMIT 100;</div>
         <div class="overflow-auto" style="border: 1px solid var(--pico-muted-border-color); border-radius: 8px;">
             {{ poi_html | safe }}
@@ -46,11 +46,11 @@ LIMIT 100;</div>
         <p>Extracting segment topology focusing on <code>class</code>, maximum speed limits, and dominant surface materials. Source: <code>{{ net_file_name }}</code></p>
         <div class="sql-snippet">SELECT 
     id, 
-    misc."class" AS road_class, 
-    misc."names"."primary" AS name, 
-    misc.speed_limits[1].max_speed."value" AS max_speed_limit, 
-    misc.road_surface[1]."value" AS surface 
-FROM read_parquet('step_2/transportation_segment_*.parquet')
+    misc."class" AS road_class,
+    misc.name AS name,
+    misc.speed_limits[1].max_speed."value" AS max_speed_limit,
+    misc.road_surface[1]."value" AS surface
+FROM read_parquet('filter_entity_store/transportation_segment_*.parquet')
 WHERE misc."class" IS NOT NULL
 LIMIT 100;</div>
         <div class="overflow-auto" style="border: 1px solid var(--pico-muted-border-color); border-radius: 8px;">

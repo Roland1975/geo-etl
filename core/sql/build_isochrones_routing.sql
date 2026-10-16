@@ -1,6 +1,7 @@
 -- core/sql/build_isochrones_routing.sql
--- VERSION ID: 05
+-- VERSION ID: 06
 -- [GLOBAL-ARC-47] Pure I/O Valhalla WKB Extraction & Island Detection.
+-- [GLOBAL-ARC-10] & [GLOBAL-ARC-37] Strict EPSG:3812 CRS type preservation.
 -- [GLOBAL-ARC-45] Zero LIST/ARRAY, Zero UNNEST.
 -- [GLOBAL-ARC-50] Strictly sorted by (origin_h3_cell, costing, contour).
 WITH valhalla_api AS (
@@ -22,7 +23,7 @@ SELECT
     origin_h3_cell,
     costing,
     contour,
-    geom_valhalla::GEOMETRY AS geom_valhalla,
+    geom_valhalla::GEOMETRY('EPSG:3812') AS geom_valhalla,
     ((ST_Area(geom_valhalla) / 1000000.0) / contour) < {island_threshold} AS is_island
 FROM geoms
 WHERE ST_IsEmpty(geom_valhalla) = FALSE

@@ -1,12 +1,11 @@
 <!-- steps/templates/components/portal_map.js.j2 -->
-<!-- VERSION ID: 01 -->
+<!-- VERSION ID: 02 -->
 <script>
     document.addEventListener("DOMContentLoaded", () => {
         const geojsonData = {{ sample_geojson | safe }};
         const expectedSampleSize = {{ sample_size }};
         
         if (geojsonData && geojsonData.features && geojsonData.features.length > 0) {
-            // Group features by (origin_h3 + costing + contour)
             const originsMap = new Map();
             const availableModes = new Set();
 
@@ -34,12 +33,10 @@
             let activeRoutingKeys = [...allRoutingKeys];
             let currentIndex = 0;
 
-            // Build Mode Selector Options
             const modeOptionsHtml = Array.from(availableModes).sort().map(m => 
                 `<option value="${m}">${m.toUpperCase()}</option>`
             ).join('');
 
-            // Build Pagination and Filter UI
             const captionDiv = document.getElementById('map-caption');
             captionDiv.innerHTML = `
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 0.85em; color: var(--pico-muted-color);">
@@ -89,7 +86,6 @@
                     data: geojsonData
                 });
 
-                // 1. H3 Cells Polygon
                 map.addLayer({
                     id: 'cells-fill',
                     type: 'fill',
@@ -107,7 +103,6 @@
                     paint: { 'line-color': '#93c5fd', 'line-width': 1 }
                 });
 
-                // 2. Official INI Hull
                 map.addLayer({
                     id: 'official_hull-fill',
                     type: 'fill',
@@ -123,7 +118,6 @@
                     paint: { 'line-color': '#3b82f6', 'line-width': 2 }
                 });
 
-                // 3. Concave Hull Balanced (0.15)
                 map.addLayer({
                     id: 'concave_balanced-fill',
                     type: 'fill',
@@ -141,7 +135,6 @@
                     paint: { 'line-color': '#10b981', 'line-width': 2 }
                 });
 
-                // 4. Concave Hull Tight (0.05)
                 map.addLayer({
                     id: 'concave_tight-fill',
                     type: 'fill',
@@ -159,7 +152,6 @@
                     paint: { 'line-color': '#f59e0b', 'line-width': 2 }
                 });
 
-                // 5. Concave Hull Tight + Smoothed (25m)
                 map.addLayer({
                     id: 'concave_smooth-fill',
                     type: 'fill',
@@ -175,7 +167,6 @@
                     paint: { 'line-color': '#c084fc', 'line-width': 2 }
                 });
 
-                // 6. Valhalla API Trace
                 map.addLayer({
                     id: 'valhalla-line',
                     type: 'line',
@@ -188,7 +179,6 @@
                     }
                 });
 
-                // Layer Toggles Event Listeners
                 ['valhalla', 'official_hull', 'concave_balanced', 'concave_tight', 'concave_smooth', 'cells'].forEach(layerType => {
                     document.getElementById('toggle-' + layerType).addEventListener('change', (e) => {
                         const visibility = e.target.checked ? 'visible' : 'none';
@@ -227,12 +217,10 @@
                         <span style="color: #93c5fd;">INI:</span> <strong>${iniDesc}</strong>
                     `;
 
-                    // Mise à jour de l'annotation sous "Enveloppe Retenue"
                     if (iniProfileTag) {
                         iniProfileTag.innerHTML = `Profil INI : <strong>${iniDesc}</strong>`;
                     }
 
-                    // Mise à jour des badges dans la liste des options du widget
                     ['concave_balanced', 'concave_tight', 'concave_smooth'].forEach(variant => {
                         const badgeElem = document.getElementById(`badge-${variant}`);
                         if (badgeElem) {
@@ -274,7 +262,6 @@
                     map.fitBounds(bbox, { padding: 50, duration: 600 });
                 }
 
-                // Interactive Comparative Popups with INI specification
                 ['official_hull-fill', 'concave_balanced-fill', 'concave_tight-fill', 'concave_smooth-fill', 'cells-fill'].forEach(layerId => {
                     map.on('click', layerId, (e) => {
                         const props = e.features[0].properties;
@@ -302,7 +289,6 @@
                     map.on('mouseleave', layerId, () => { map.getCanvas().style.cursor = ''; });
                 });
 
-                // Navigation listeners
                 btnPrev.addEventListener('click', () => {
                     if (currentIndex > 0) { currentIndex--; updateView(); }
                 });
@@ -311,7 +297,6 @@
                     if (currentIndex < activeRoutingKeys.length - 1) { currentIndex++; updateView(); }
                 });
 
-                // Mode Filtering listener
                 modeFilter.addEventListener('change', (e) => {
                     const selectedMode = e.target.value;
                     if (selectedMode === 'ALL') {
@@ -328,7 +313,7 @@
         } else {
             document.getElementById('map').style.display = 'none';
             document.getElementById('map-caption').innerHTML = 
-                `<p style="color: #f87171; font-style: italic; margin-top: 1rem;">Empty State: No Step 4 isochrone data available in this run to generate a spatial preview.</p>`;
+                `<p style="color: #f87171; font-style: italic; margin-top: 1rem;">Empty State: No build_isochrones data available in this run to generate a spatial preview.</p>`;
         }
     });
 </script>

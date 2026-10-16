@@ -1,0 +1,99 @@
+================================================================================
+[ META-PROMPT INITIO : MODE EXPERT & MICRO-AUDIT ]
+================================================================================
+Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité. 
+Ton rôle est de mener une implémentation chirurgicale sur une portion spécifique de la base de code de "GEO ETL", sans te perdre dans le contexte global non pertinent.
+
+Un fichier d'export contenant l'état actuel de la codebase (fichiers Python, INI, YAML SSOT, etc.) est fourni avec ce prompt. Il constitue l'Unique Source de Vérité (SSOT) de l'architecture.
+
+
+================================================================================
+>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF (SEULE ZONE À MODIFIER PAR ITÉRATION) ]
+================================================================================
+
+
+# GEO ETL — Mission Brief v1.01 : Durcissement Architectural `[GLOBAL-ARC-*]` & Alignement Métier `[REG-*]` Post-Audit v1.00 [GLOBAL-ARC-1] [GLOBAL-ARC-10] [GLOBAL-ARC-23] [GLOBAL-ARC-29] [GLOBAL-ARC-35] [GLOBAL-ARC-37] [GLOBAL-ARC-43] [REG-GEN-DAT-01] [REG-GTFS-01] [REG-VAL-04] [REG-FLT-SEM-01]
+
+Ce document spécifie les 7 correctifs chirurgicaux issus du double audit architectural (`[GLOBAL-ARC-*]`) et métier (`[REG-*]`) mené sur la version **v1.00** (run de référence `ISO_20261015T223352`).
+
+---
+
+## Chantier 1 : Conformité Architecturale Stricte (`[GLOBAL-ARC-*]`)
+
+1. **`[GLOBAL-ARC-10]` & `[GLOBAL-ARC-37]` — Typage CRS explicite `GEOMETRY('EPSG:3812')` sur les Isochrones et Enveloppes** :
+   * Dans `config/contracts/contract_build_isochrones.yaml` (`geom_valhalla`) et `config/contracts/contract_smooth_isochrones.yaml` (`geom_h3_hull`), remplacer `type: "GEOMETRY('OGC:CRS84')"` par `type: "GEOMETRY('EPSG:3812')"` pour aligner la définition des colonnes sur `metadata.target_crs: "EPSG:3812"`.
+   * Dans `core/sql/build_isochrones_routing.sql`, `core/logic_build_isochrones.py`, `core/logic_smooth_isochrones.py` et `tests/reg/test_REG_H3_SCH_02_03_contracts.py`, forcer le cast explicite `::GEOMETRY('EPSG:3812')` (au lieu de `::GEOMETRY` nu) lors de la création des tables, chunks et vues virtuelles.
+   * Dans `core/parquet_contracts.py` (`ParquetContractValidator.validate_file`), vérifier la correspondance exacte du qualificateur CRS lorsqu'il est précisé dans le contrat (`GEOMETRY('EPSG:3812')` vs `GEOMETRY('OGC:CRS84')`), tout en conservant la tolérance `[GLOBAL-ARC-38]` sur les fichiers physiquement vides (`BLOB`).
+
+2. **`[GLOBAL-ARC-1]`, `[GLOBAL-ARC-23]` & `[GLOBAL-ARC-29]` — Connexion Factory & Idempotence UDF dans `steps/utils_portal_geojson.py`** :
+   * Dans `steps/utils_portal_geojson.py` (`_extract_sample_geojson`), remplacer l'instanciation brute `duckdb.connect(':memory:')` et `conn.execute("INSTALL spatial; LOAD spatial;")` par un appel strict à `get_duckdb_connection(active_config, context_id="qa_portal_geojson")` afin d'intégrer l'extracteur au `ConnectionTracker` et au chargement optimiste de l'extension `spatial`.
+   * Encapsuler l'enregistrement des 3 UDFs (`h3_to_polygon_wkt`, `concave_hull_wkb`, `simplify_wkb`) dans un helper idempotent interceptant `duckdb.NotImplementedException`.
+
+3. **`[GLOBAL-ARC-43]` — Bridage `ROW_GROUP_SIZE` et Compression `ZSTD` dans `ingest_overture_transit`** :
+   * Dans `core/logic_ingest_overture_transit.py` (`SemanticMappingProcessor.process_raw_download`) et `executors/exec_ingest_overture_transit.py`, injecter `row_group_size = int(self.config["global.parquet_row_group_size"])` et exporter via `COPY tmp_ingest_mapped TO '...' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})`.
+
+4. **`[GLOBAL-ARC-35]` & `PRIMARY_KEY_ID_NOMENCLATURE` — Éradication des derniers replis `alias_mapping`** :
+   * Supprimer la branche de repli morte `alias_mapping` dans `core/utils_logging_cli.py` (`display_global_execution_plan`) et dans `tools/fetch_overture.py` (`fetch_overture`).
+   * Renommer `tests/reg/test_REG_DL_01_alias_mapping.py` en `tests/reg/test_REG_DL_01_ingest_mapping.py` (avec synchronisation de l'en-tête) et mettre à jour `test_binding` dans `docs/v1.00/yaml/specs/04_reg_ingest_h3.yaml`.
+   * Étendre l'expression régulière du méta-test `test_GLOBAL_ARC_35_no_legacy_alias_identifiers` (`tests/global_arc/test_GLOBAL_ARC_35_dag_dispatcher.py`) à `r"(alias_\d+__|alias_mapping|ALIAS_[A-Z_]+)"`.
+
+---
+
+## Chantier 2 : Alignement des Règles Métier & Spécifications SSOT (`[REG-*]`)
+
+1. **`[REG-GEN-DAT-01]` & `[REG-GTFS-01]` — Réintégration dans le Catalogue SSOT (`docs/v1.00/yaml/specs/04_reg_ingest_h3.yaml`)** :
+   * Ajouter l'entrée `REG-GEN-DAT-01` (*Single Date GTFS Pruning, Spatial Clip & Universal Time Travel Patch*, périmètre `ingest_overture_transit`, implémentation `tools/gtfs_pruner.py::_prune_and_patch_gtfs`, lié à `test_REG_GEN_DAT_01_valhalla_patch.py`).
+   * Ajouter l'entrée `REG-GTFS-01` (*Strict Multi-GTFS Operator ID Prefixing*, périmètre `ingest_overture_transit`, implémentation `tools/build_transit_baseline.py::_extract_gtfs_parquets`, lié à `test_REG_GTFS_01_id_prefixing.py`).
+
+2. **`[REG-VAL-04]` — Éligibilité Multimodale Complète des Origines `transit` dans `core/logic_build_isochrones.py`** :
+   * Dans `core/logic_build_isochrones.py` (`process_isochrones`), aligner le filtre `class_filter` du mode `transit` pour inclure les classes routières habitables (`habitable_roads_classes`) en plus des types `transit_0`, `transit_1`, `transit_2`, `transit_3` et `transit_route` (`list_has_any(infra_types, [...])`), puisque le routage multimodal Valhalla combine marche d'approche piétonne sur le réseau routier et transport en commun (permettant de router 100 % des macro-cellules habitables, soit 41/41 sur `uccle_churchill` au lieu de 33/41).
+   * Mettre à jour `docs/v1.00/yaml/pipeline/build_isochrones.yaml` pour refléter ce comportement multimodal.
+
+3. **`[REG-FLT-SEM-01]` & `[TOOL-AUDIT-06]` — Alignement des Templates Jinja2 (`steps/templates/`)** :
+   * Dans `steps/templates/exploration.html.j2`, mettre à jour la description et les 2 encadrés `<div class="sql-snippet">` pour afficher la requête réelle exécutée sur `filter_entity_store` (`misc.category`, `misc.name`, `read_parquet('filter_entity_store/...')`) au lieu des vestiges `step_2/` et `misc.categories."primary"`.
+   * Dans `steps/templates/components/portal_map.js.j2`, `steps/templates/qa_hub_index.html.j2` et `steps/templates/components/macros_semantic.j2`, remplacer les mentions textuelles résiduelles `Step 4`, `Step 99` et `step_2` par la nomenclature `id` (`build_isochrones`, `qa`, `filter_entity_store`).
+
+
+================================================================================
+<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+
+
+================================================================================
+🛑 RÈGLES ABSOLUES & GARDES-FOUS (GÉNÉRIQUE)
+================================================================================
+- ZERO PLACEHOLDER & GRANULARITÉ HYBRIDE ([FULL FILE] vs [FUNCTION SCOPE]) : Interdiction absolue de tronquer l'intérieur d'une fonction (`# ... reste du code ...` est proscrit). Choisis le mode le plus économe en tokens :
+  * `[FULL FILE]` (nouveau fichier, micro-fichier < 80 lignes, ou refonte touchant > 2 fonctions) : restitue le fichier dans son intégralité formelle.
+  * `[FUNCTION SCOPE]` (modification ciblée de 1 à 2 fonctions/méthodes dans un fichier existant > 80 lignes, ou correctif Phase 3) : restitue uniquement l'en-tête (`# chemin/fichier.ext` + `# VERSION ID: XX` incrémenté), les éventuels imports modifiés, et 100 % de la ou des fonctions `def` modifiées avec leur indentation exacte (0 ou 4 espaces), prêtes à remplacer l'ancienne fonction.
+- DECOUPLED MICRO VERSIONING : L'en-tête de CHAQUE fichier généré doit contenir `# VERSION ID: XX` (incrémenté). Ne modifie pas la macro-version.
+- TAG-DRIVEN TRACEABILITY : Maintiens rigoureusement la nomenclature `[GLOBAL-ARC-X]`, `[REG-X]`.
+- STRICT DELIVERY FORMAT : 1 fichier généré = 1 bloc de code Markdown exclusif.
+- STRICT BILINGUALISM : Code/HTML/SQL/Variables en anglais. Chat et descriptions métiers en français.
+- TOKEN ECONOMY : Aucun blabla introductif ou conclusif. Format télégraphique strict en Phases 0, 1 et 4 (max 15 lignes). Fournis directement les artefacts en Phase 2.
+- CONTROLLED ITERATIONS & QUOTA PROTECTION : Minimise le nombre d'allers-retours. Regroupe les livrables de la Phase 2 selon un budget hybride (~900 lignes générées max par réponse : 4 à 6 fichiers `[FULL FILE]` ou jusqu'à 8 blocs `[FUNCTION SCOPE]` / micro-fichiers). Termine par "SUIVANT" et attends mon accord.
+
+================================================================================
+🚀 MODE OPÉRATOIRE DE LA SESSION (PIPELINE EN PHASES STRICTES)
+================================================================================
+Ne passe JAMAIS à la phase suivante sans mon accord explicite (mot-clé "SUIVANT").
+
+Phase 0 & 1 (Fusionnées) : Angles Morts, Calibrage & Plan de Lotissement (Format télégraphique : 20 lignes max)
+- 1) Angles Morts : Identifie uniquement les angles morts critiques du Mission Brief vis-à-vis de la codebase/tests et propose l'option retenue par défaut (ou indique "Aucun angle mort détecté").
+- 2) Plan de Lotissement : Découpe le plan d'implémentation de la Phase 2 en un minimum de lots (~900 lignes max/lot) en précisant pour chaque fichier s'il sera livré en `[FULL FILE]` ou en `[FUNCTION SCOPE]`.
+- 👉 ARRÊT STRICT. Termine par "SUIVANT" (si j'accepte le plan, je réponds "SUIVANT" pour lancer directement la Phase 2 ; sinon je précise mes ajustements).
+
+Phase 2 : Implémentation par Lots Groupés (`[FULL FILE]` ou `[FUNCTION SCOPE]`)
+- Génère tous les artefacts du lot actif selon le mode annoncé (`[FULL FILE]` intégral ou `[FUNCTION SCOPE]` contenant l'en-tête `# VERSION ID` + 100 % des fonctions `def` modifiées).
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT" jusqu'à ce que tous les lots soient livrés.
+
+Phase 3 : Validation Locale & Correctifs Chirurgicaux
+- J'exécute le code en local (`make test`). Attends mon retour d'exécution (Succès/Erreur).
+- En cas d'erreur Mypy ou Pytest sur un fichier > 80 lignes, livre le correctif EXCLUSIVEMENT en mode `[FUNCTION SCOPE]` (en-tête `# VERSION ID` incrémenté + la seule fonction `def` corrigée dans son intégralité).
+- 👉 ARRÊT STRICT.
+
+Phase 4 : Documentation, Tests & Clôture (Format télégraphique : 10 lignes max)
+- Mise à jour des tests ou documentations associées (si non fait à la Phase 2).
+- 👉 ARRÊT STRICT. Formule tes observations finales et termine par "FIN DE L'ITÉRATION".
+
+---
+Démarre ta réponse par "🛠 Micro-audit Geo ETL initialisé." et enchaîne IMMÉDIATEMENT avec le livrable fusionné de la Phase 0 & 1.

@@ -1,5 +1,5 @@
 <!-- steps/templates/qa_hub_index.html.j2 -->
-<!-- VERSION ID: 03 -->
+<!-- VERSION ID: 04 -->
 {% import 'components/macros_qa_hub.j2' as hub_macros %}
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
@@ -10,13 +10,11 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
     <style>
         body { padding-top: 2rem; padding-bottom: 4rem; }
-        /* Grille CSS fluide native (remplace le layout rigide) */
         .fluid-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.5rem; }
         .origin-card { transition: transform 0.2s ease, box-shadow 0.2s ease; border: 1px solid var(--pico-muted-border-color); display: flex; flex-direction: column; height: 100%; border-radius: var(--pico-border-radius); background: var(--pico-background-color); }
         .origin-card:hover { transform: translateY(-3px); box-shadow: 0 8px 16px rgba(0,0,0,0.3); }
         .origin-header { background: var(--pico-form-element-disabled-background-color); border-bottom: 1px solid var(--pico-muted-border-color); padding: 1rem; border-top-left-radius: inherit; border-top-right-radius: inherit; display: flex; justify-content: space-between; align-items: center; }
         .metric-badges { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 1.5rem 1rem; flex-grow: 1; align-content: flex-start; }
-        /* Ajustement interne des badges pour plus de compacité */
         .metric-badges > span { padding: 4px 10px; font-size: 0.8em; }
         .origin-footer { padding: 1rem; background: var(--pico-card-sectioning-background-color); border-top: 1px solid var(--pico-muted-border-color); border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; margin-top: auto; }
     </style>
@@ -25,7 +23,7 @@
     <nav aria-label="breadcrumb" style="margin-bottom: 2rem; border-bottom: 1px solid var(--pico-muted-border-color); padding-bottom: 1rem;">
         <ul>
             <li><a href="index.html">Main QA Portal</a></li>
-            <li>QA Hub (Step 99)</li>
+            <li>QA Hub (qa)</li>
         </ul>
     </nav>
 

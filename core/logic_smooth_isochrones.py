@@ -1,5 +1,5 @@
 # core/logic_smooth_isochrones.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import duckdb
 import logging
@@ -62,7 +62,7 @@ class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
                     origin_h3_cell BIGINT,
                     costing VARCHAR,
                     contour INTEGER,
-                    geom_h3_hull GEOMETRY
+                    geom_h3_hull GEOMETRY('EPSG:3812')
                 )
             """)
 
@@ -96,7 +96,7 @@ class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
                                     ST_AsWKB(ST_Transform(ST_GeomFromWKB(cells_wkb_wgs84), 'OGC:CRS84', 'EPSG:3812'))
                                 )
                             )
-                        )::GEOMETRY AS geom_h3_hull
+                        )::GEOMETRY('EPSG:3812') AS geom_h3_hull
                     FROM arrow_grouped_view
                     WHERE cells_wkb_wgs84 IS NOT NULL
                 """)
@@ -105,7 +105,11 @@ class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
 
             conn_thread.execute(f"""
                 COPY (
-                    SELECT origin_h3_cell, costing, contour, geom_h3_hull
+                    SELECT
+                        origin_h3_cell,
+                        costing,
+                        contour,
+                        geom_h3_hull::GEOMETRY('EPSG:3812') AS geom_h3_hull
                     FROM tmp_worker_hulls
                     ORDER BY origin_h3_cell, costing, contour
                 ) TO '{chunk_path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})
@@ -172,7 +176,7 @@ class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
             "origin_h3_cell::BIGINT AS origin_h3_cell, "
             "FIRST(costing)::VARCHAR AS costing, "
             "FIRST(contour)::INTEGER AS contour, "
-            "FIRST(geom_h3_hull)::GEOMETRY AS geom_h3_hull"
+            "FIRST(geom_h3_hull)::GEOMETRY('EPSG:3812') AS geom_h3_hull"
         )
         self.create_chunks_view(
             output_table_name,

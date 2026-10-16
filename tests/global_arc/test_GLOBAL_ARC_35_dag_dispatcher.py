@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_35_dag_dispatcher.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import re
 import pytest
@@ -70,16 +70,18 @@ def test_GLOBAL_ARC_35_dag_fail_fast_on_executor_error(tmp_path: Path) -> None:
 def test_GLOBAL_ARC_35_no_legacy_alias_identifiers() -> None:
     """
     [GLOBAL-ARC-35] & [PRIMARY_KEY_ID_NOMENCLATURE] Meta-Test.
-    Scans core/, executors/, steps/, config/, and docs/v1.00/yaml/ to ensure zero legacy
-    'alias_XX__' identifiers or 'ALIAS_*' perimeters remain in filenames or contents.
+    Scans core/, executors/, steps/, config/, tools/, and active docs/vX.XX/yaml/ to ensure zero legacy
+    'alias_XX__', 'alias_mapping', or 'ALIAS_*' identifiers remain in filenames or contents.
     """
-    legacy_pattern = re.compile(r"(alias_\d+__|ALIAS_[A-Z_]+)")
+    legacy_pattern = re.compile(r"(alias_\d+__|alias_mapping|ALIAS_[A-Z_]+)")
+    latest_ver = main.get_latest_doc_version()
     target_dirs = [
         Path("core"),
         Path("executors"),
         Path("steps"),
         Path("config"),
-        Path("docs/v1.00/yaml")
+        Path("tools"),
+        Path(f"docs/{latest_ver}/yaml")
     ]
     violations = []
 
@@ -96,8 +98,12 @@ def test_GLOBAL_ARC_35_no_legacy_alias_identifiers() -> None:
                 if legacy_pattern.search(content):
                     violations.append(f"Content violation in {fpath.as_posix()}")
 
+    for test_file in sorted(Path("tests").rglob("*.py")):
+        if legacy_pattern.search(test_file.name):
+            violations.append(f"Test filename violation: {test_file.as_posix()}")
+
     if violations:
         pytest.fail(
-            "[GLOBAL-ARC-35] Legacy 'alias_XX__' or 'ALIAS_*' identifier detected in active directories:\n"
+            "[GLOBAL-ARC-35] Legacy 'alias_XX__', 'alias_mapping', or 'ALIAS_*' identifier detected:\n"
             + "\n".join(violations)
         )

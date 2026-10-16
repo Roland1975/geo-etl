@@ -1,10 +1,11 @@
-# docs/v1.00/yaml/specs/04_reg_ingest_h3.yaml
-# VERSION ID: 04
+# docs/v1.01/yaml/specs/04_reg_ingest_h3.yaml
+# VERSION ID: 05
 document:
-  title: "Business Rules - Ingestion, DAG Routing & H3 Indexing (REG-DL / GEN / H3 / GEO-04)"
+  title: "Business Rules - Ingestion, GTFS Baseline, DAG Routing & H3 Indexing (REG-DL / GEN / GTFS / H3 / GEO-04)"
   description: >
-    Règles métier régissant le mapping sémantique Overture/GTFS, la résolution DAG des dépendances,
-    les contrats GeoParquet agnostiques à la résolution et l'indexation spatiale H3 binaire WKB exhaustive.
+    Règles métier régissant le mapping sémantique Overture/GTFS, l'élagage calendaire et le préfixage
+    multi-opérateurs de la Transit Baseline, la résolution DAG des dépendances, les contrats GeoParquet
+    agnostiques à la résolution et l'indexation spatiale H3 binaire WKB exhaustive.
 
 specifications:
   - id: "REG-DL-01"
@@ -16,7 +17,31 @@ specifications:
       par le bloc `semantic_mapping` du YAML SSOT. Le code DuckDB construit sa requête de projection
       dynamiquement en lisant le `path` et le `source_type` du contrat, sans logique métier codée en dur.
     implementation: "executors.exec_ingest_overture_transit"
-    test_binding: "test_REG_DL_01_alias_mapping.py"
+    test_binding: "test_REG_DL_01_ingest_mapping.py"
+
+  - id: "REG-GEN-DAT-01"
+    perimeters:
+      - "ingest_overture_transit"
+    title: "Single Date GTFS Pruning, Spatial Clip & Universal Time Travel Patch"
+    description: >
+      Élagage déterministe des flux GTFS bruts sur une date de référence unique (`global.transit_reference_date`),
+      découpage spatial strict sur le polygone de la Belgique avec résilience `TRY_CAST` sur les coordonnées,
+      suppression en cascade des trajets orphelins (`< 2` arrêts valides) et réécriture universelle de `calendar.txt`
+      (`20250101` à `20301231`, sans guillemets CSV) pour prévenir les crashs C++ et OOM de Valhalla.
+    implementation: "tools/gtfs_pruner.py::_prune_and_patch_gtfs"
+    test_binding: "test_REG_GEN_DAT_01_valhalla_patch.py"
+
+  - id: "REG-GTFS-01"
+    perimeters:
+      - "ingest_overture_transit"
+    title: "Strict Multi-GTFS Operator ID Prefixing"
+    description: >
+      Préfixage obligatoire de tous les identifiants GTFS (`stop_id`, `route_id`, `shape_id`) par le code
+      de l'opérateur (`<operator>_`) lors de la compilation de `transit_stop_baseline.parquet` et
+      `transit_route_baseline.parquet` afin d'éliminer toute collision de clés primaires lors du `UNION ALL`
+      national (STIB, TEC, De Lijn, SNCB).
+    implementation: "tools/build_transit_baseline.py::_extract_gtfs_parquets"
+    test_binding: "test_REG_GTFS_01_id_prefixing.py"
 
   - id: "REG-GEN-SRC-01"
     perimeters:
@@ -101,9 +126,9 @@ specifications:
     title: "Decoupled Resolution-Agnostic Isochrone Contracts (Raw WKB, Flat H3 & Smooth Hull)"
     description: >
       Suite à la scission [GLOBAL-ARC-47] et à l'éradication du hardcoding `res10` [REG-H3-RES-01], le contrat isochrone est réparti en trois contrats agnostiques :
-      `valhalla_raw_wkb` (`build_isochrones` : `origin_h3_cell`, géométrie brute Valhalla et `is_island`), `valhalla_flat_h3` (`polyfill_isochrones` :
+      `valhalla_raw_wkb` (`build_isochrones` : `origin_h3_cell`, géométrie brute Valhalla en `EPSG:3812` et `is_island`), `valhalla_flat_h3` (`polyfill_isochrones` :
       matrice de couverture 100% plate `origin_h3_cell`, `isochrone_h3_cell` et `parent_h3_cell` triée par Z-Order sans aucune liste),
-      et `valhalla_smooth_hull` (`smooth_isochrones` : `origin_h3_cell` et enveloppe morphologique `geom_h3_hull`).
+      et `valhalla_smooth_hull` (`smooth_isochrones` : `origin_h3_cell` et enveloppe morphologique `geom_h3_hull` en `EPSG:3812`).
     implementation: "get_raw_isochrone_schema_contract(), get_flat_h3_schema_contract(), get_smooth_hull_schema_contract()"
     test_binding: "test_REG_H3_SCH_02_03_contracts.py"
 

@@ -1,5 +1,5 @@
 # tests/reg/test_REG_H3_SCH_02_03_contracts.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 import pytest
 from pathlib import Path
@@ -11,10 +11,11 @@ from tests.conftest import get_mock_config
 
 def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
     """
-    [REG-H3-SCH-02], [REG-H3-SCH-03], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Validation of the data contracts.
-    Ensures the Spatial Feature Store (build_feature_store), Valhalla Raw WKB (build_isochrones),
+    [REG-H3-SCH-02], [REG-H3-SCH-03], [GLOBAL-ARC-10], [GLOBAL-ARC-37], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
+    Validation of the data contracts.
+    Ensures the Spatial Feature Store (build_feature_store), Valhalla Raw WKB (build_isochrones in EPSG:3812),
     Flat H3 Coverage Matrix (polyfill_isochrones with anti-ARRAY & Z-Ordering enforcement),
-    Smooth Hulls (smooth_isochrones), and Agnostic Multi-Resolution Origins (build_isochrone_origins)
+    Smooth Hulls (smooth_isochrones in EPSG:3812), and Agnostic Multi-Resolution Origins (build_isochrone_origins)
     schemas are strictly enforced via Fail-Fast mechanism.
     """
     config = get_mock_config()
@@ -43,7 +44,7 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
             "origin_h3_cell": "622053393961615359::BIGINT",
             "costing": "'auto'",
             "contour": "15",
-            "geom_valhalla": "ST_Multi(ST_GeomFromText('POLYGON((4.3 50.8, 4.3 50.81, 4.31 50.81, 4.3 50.8))'))",
+            "geom_valhalla": "ST_Multi(ST_GeomFromText('POLYGON((649000 665000, 649000 665010, 649010 665010, 649000 665000))'))::GEOMETRY('EPSG:3812')",
             "is_island": "FALSE"
         }]
         ContractMockBuilder.create_table(conn, "test_raw_iso", contract_raw, rows_raw)
@@ -51,6 +52,20 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
         assert ParquetContractValidator.validate_file(conn, pq_path_raw, contract_raw, require_misc=False), (
             "[GLOBAL-ARC-47] valhalla_raw_wkb validation failed."
         )
+
+        pq_path_raw_bad_crs = tmp_path / "test_valhalla_raw_wkb_bad_crs.parquet"
+        contract_raw_wgs84 = dict(contract_raw)
+        contract_raw_wgs84["geom_valhalla"] = "GEOMETRY('OGC:CRS84')"
+        ContractMockBuilder.create_table(conn, "test_raw_iso_bad_crs", contract_raw_wgs84, [{
+            "origin_h3_cell": "622053393961615359::BIGINT",
+            "costing": "'auto'",
+            "contour": "15",
+            "geom_valhalla": "ST_Multi(ST_GeomFromText('POLYGON((4.3 50.8, 4.3 50.81, 4.31 50.81, 4.3 50.8))'))::GEOMETRY('OGC:CRS84')",
+            "is_island": "FALSE"
+        }])
+        conn.execute(f"COPY test_raw_iso_bad_crs TO '{pq_path_raw_bad_crs.as_posix()}' (FORMAT PARQUET)")
+        with pytest.raises(TypeError, match=r"CRS/Geometry mismatch for 'geom_valhalla'"):
+            ParquetContractValidator.validate_file(conn, pq_path_raw_bad_crs, contract_raw, require_misc=False)
 
         pq_path_flat = tmp_path / "test_valhalla_flat_h3.parquet"
         contract_flat = ParquetContractValidator.get_flat_h3_schema_contract()
@@ -104,7 +119,7 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
             "origin_h3_cell": "622053393961615359::BIGINT",
             "costing": "'auto'",
             "contour": "15",
-            "geom_h3_hull": "ST_Multi(ST_GeomFromText('POLYGON((4.3 50.8, 4.3 50.81, 4.31 50.81, 4.3 50.8))'))"
+            "geom_h3_hull": "ST_Multi(ST_GeomFromText('POLYGON((649000 665000, 649000 665010, 649010 665010, 649000 665000))'))::GEOMETRY('EPSG:3812')"
         }]
         ContractMockBuilder.create_table(conn, "test_smooth_iso", contract_smooth, rows_smooth)
         conn.execute(f"COPY test_smooth_iso TO '{pq_path_smooth.as_posix()}' (FORMAT PARQUET)")
