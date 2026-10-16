@@ -1,4 +1,4 @@
-# docs/v1.01/yaml/pipeline/filter_entity_store.yaml
+# docs/v1.02/yaml/pipeline/filter_entity_store.yaml
 # VERSION ID: 10
 document:
   title: "GEO ETL Pipeline - Filter Entity Store"

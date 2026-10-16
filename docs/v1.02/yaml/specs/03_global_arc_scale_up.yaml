@@ -1,5 +1,5 @@
-# docs/v1.01/yaml/specs/03_global_arc_scale_up.yaml
-# VERSION ID: 05
+# docs/v1.02/yaml/specs/03_global_arc_scale_up.yaml
+# VERSION ID: 06
 document:
   title: "Architectural Constraints - Scale-Up, Multi-Processing & Config (GLOBAL-ARC 40-50 / CFG)"
   description: "Règles de montée en charge industrielle : isolation lexicale, Map-Reduce asymétrique, schéma relationnel plat, télémétrie Docker Cgroups, ProcessPoolExecutor spawn et Z-Ordering sur origin_h3_cell."
@@ -141,7 +141,7 @@ specifications:
     title: "Granular Stage Activation"
     description: "Contrôle le déroulement global de l'architecture DAG étape par étape via la clé primaire id, en lisant des interrupteurs booléens explicites dans la configuration INI."
     implementation: "settings.ini"
-    test_binding: "test_DEVEX_01_cli.py"
+    test_binding: "test_GLOBAL_ARC_25_config.py, test_GLOBAL_ARC_35_dag_dispatcher.py, test_DEVEX_01_cli.py"
 
   - id: "GLOBAL-DEF-TOI"
     perimeters:
@@ -149,4 +149,4 @@ specifications:
     title: "Dynamic Bounding Box"
     description: "Définit l'empreinte géographique globale (en WGS84 EPSG:4326) agissant comme contrainte absolue pour le téléchargement brut et le découpage spatial initial."
     implementation: "global.toi"
-    test_binding: "N/A"
+    test_binding: "test_GLOBAL_ARC_25_config.py"

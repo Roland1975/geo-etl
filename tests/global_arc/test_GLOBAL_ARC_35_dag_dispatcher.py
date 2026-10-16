@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_35_dag_dispatcher.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 import re
 import pytest
@@ -107,3 +107,33 @@ def test_GLOBAL_ARC_35_no_legacy_alias_identifiers() -> None:
             "[GLOBAL-ARC-35] Legacy 'alias_XX__', 'alias_mapping', or 'ALIAS_*' identifier detected:\n"
             + "\n".join(violations)
         )
+
+def test_GLOBAL_CFG_02_granular_stage_skipping(tmp_path: Path) -> None:
+    """
+    [GLOBAL-CFG-2] Granular Stage Activation in DAG Dispatcher.
+    Validates that when a DAG stage has `<id>.enabled = False`, `main.py` skips its
+    execution and only runs enabled stages.
+    """
+    config = get_mock_config()
+    config["global.export_parquet"] = False
+    config["global.output_base_dir"] = tmp_path.as_posix()
+    config["smooth_isochrones.enabled"] = False
+    config["topology_face_to_face.enabled"] = False
+
+    executed_ids = []
+
+    with patch("main.CONFIG", config), \
+         patch("main.freeze_run_artifacts"), \
+         patch("main.clean_temp_spill"), \
+         patch("importlib.import_module") as mock_import:
+
+        mock_exec_module = MagicMock()
+        mock_exec_module.run.side_effect = lambda cfg, r_dir, dag_id, in_dict: executed_ids.append(dag_id)
+        mock_import.return_value = mock_exec_module
+
+        main.main()
+
+    total_stages = len(config["dag.execution_order"])
+    assert len(executed_ids) == total_stages - 2
+    assert "smooth_isochrones" not in executed_ids
+    assert "topology_face_to_face" not in executed_ids

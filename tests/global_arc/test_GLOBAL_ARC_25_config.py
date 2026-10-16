@@ -1,9 +1,134 @@
 # tests/global_arc/test_GLOBAL_ARC_25_config.py
-# VERSION ID: 11
+# VERSION ID: 12
+
+import re
+import pytest
 from unittest.mock import patch, MagicMock
 from pathlib import Path
-from config.settings import StrictConfig, OVERTURE_SCHEMAS
+
+from config.settings import StrictConfig, load_config, OVERTURE_SCHEMAS
+from executors.base_executor import BaseExecutor
 from executors.exec_build_feature_store import run as run_feature_store
+from tests.base_test import read_code_without_comments
+
+
+def test_GLOBAL_ARC_25_strict_config_fail_fast_and_forbid_get() -> None:
+    """
+    [GLOBAL-ARC-25] Strict Configuration Enforcement.
+    Validates that missing keys raise a Fail-Fast KeyError and permissive .get() raises an AttributeError.
+    """
+    config = StrictConfig({"existing.key": 42})
+    assert config["existing.key"] == 42
+
+    with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*missing\.key"):
+        _ = config["missing.key"]
+
+    with pytest.raises(AttributeError, match=r"\[GLOBAL-ARC-25\].*Permissive \.get\(\) is strictly forbidden"):
+        config.get("existing.key")
+
+
+def test_GLOBAL_CFG_01_and_DEF_TOI_dynamic_loading(tmp_path: Path) -> None:
+    """
+    [GLOBAL-CFG-1] & [GLOBAL-DEF-TOI] Dynamic Configuration Mapping & Bounding Box Injection.
+    Validates multi-fragment INI merging, active hardware profile injection, dynamic TOI resolution,
+    and Fail-Fast KeyErrors on invalid profile or TOI references.
+    """
+    frag_global = tmp_path / "00_global.ini"
+    frag_stage = tmp_path / "10_build_entity_store.ini"
+
+    frag_global.write_text(
+        "[engine]\n"
+        "mode = disk\n"
+        "active_profile = fair\n\n"
+        "[engine.profiles]\n"
+        'fair = {"cpu_max_workers": 8, "io_max_workers": 16, "spatial_batch_size_cpu": 50, '
+        '"spatial_batch_size_io": 40, "parquet_row_group_size": 50000, '
+        '"max_memory_per_thread": "4GB", "max_memory_global": "16GB"}\n\n'
+        "[global]\n"
+        "active_toi = uccle_churchill\n"
+        "toi_uccle_churchill = [4.3400, 50.8080, 4.3750, 50.8180]\n",
+        encoding="utf-8"
+    )
+    frag_stage.write_text(
+        "[build_entity_store]\n"
+        "enabled = True\n",
+        encoding="utf-8"
+    )
+
+    cfg = load_config(ini_dir_name=tmp_path.as_posix())
+
+    assert cfg["build_entity_store.enabled"] is True
+    assert cfg["global.cpu_max_workers"] == 8
+    assert cfg["global.io_max_workers"] == 16
+    assert cfg["global.spatial_batch_size_cpu"] == 50
+    assert cfg["global.spatial_batch_size_io"] == 40
+    assert cfg["global.parquet_row_group_size"] == 50000
+    assert cfg["engine.max_memory_per_thread"] == "4GB"
+    assert cfg["engine.max_memory_global"] == "16GB"
+    assert cfg["global.toi_name"] == "uccle_churchill"
+    assert cfg["global.toi"] == [4.3400, 50.8080, 4.3750, 50.8180]
+
+    frag_global.write_text(
+        "[engine]\n"
+        "active_profile = nonexistent_profile\n",
+        encoding="utf-8"
+    )
+    with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*nonexistent_profile"):
+        load_config(ini_dir_name=tmp_path.as_posix())
+
+    frag_global.write_text(
+        "[global]\n"
+        "active_toi = unknown_zone\n",
+        encoding="utf-8"
+    )
+    with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*global\.toi_unknown_zone"):
+        load_config(ini_dir_name=tmp_path.as_posix())
+
+
+def test_GLOBAL_CFG_02_base_executor_active_schemas_filtering(tmp_path: Path) -> None:
+    """
+    [GLOBAL-CFG-2] Granular Stage & Schema Activation.
+    Validates that BaseExecutor.get_active_schemas() evaluates stage-level overrides
+    and falls back to global.<schema> boolean toggles.
+    """
+    config = StrictConfig({"global.toi_name": "test_toi"})
+    for schema in OVERTURE_SCHEMAS:
+        config[f"global.{schema}"] = False
+
+    config["global.places_place"] = True
+    config["global.buildings_building"] = True
+    config["build_entity_store.buildings_building"] = False
+    config["build_entity_store.addresses_address"] = True
+
+    executor = BaseExecutor(config, tmp_path, "build_entity_store", {})
+    active_schemas = executor.get_active_schemas()
+
+    assert active_schemas == ["addresses_address", "places_place"]
+
+
+def test_GLOBAL_ARC_25_no_permissive_config_get_in_codebase() -> None:
+    """
+    [GLOBAL-ARC-25] Static Meta-Test: Permissive config.get() Prohibition.
+    Scans core/, executors/, steps/, and tools/ to guarantee zero calls to config.get() or self.config.get().
+    """
+    forbidden_re = re.compile(r"\b(?:self\.)?config\.get\s*\(|\bCONFIG\.get\s*\(")
+    target_dirs = [Path("core"), Path("executors"), Path("steps"), Path("tools")]
+    violations = []
+
+    for d in target_dirs:
+        if not d.exists():
+            continue
+        for py_file in sorted(d.rglob("*.py")):
+            clean_code = read_code_without_comments(py_file)
+            for idx, line in enumerate(clean_code.splitlines(), start=1):
+                if forbidden_re.search(line):
+                    violations.append(f"{py_file.as_posix()}:{idx}: {line.strip()}")
+
+    if violations:
+        pytest.fail(
+            "[GLOBAL-ARC-25] Permissive config.get() detected in production modules:\n"
+            + "\n".join(violations)
+        )
 
 
 @patch("executors.exec_build_feature_store.trigger_continuous_audits")
