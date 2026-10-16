@@ -1,5 +1,5 @@
 # core/logic_build_isochrones.py
-# VERSION ID: 49
+# VERSION ID: 50
 
 import json
 import ast
@@ -12,7 +12,8 @@ from typing import List, Dict, Any, Optional
 from core.base_processor import BaseMapReduceProcessor
 from core.udfs_spatial import (
     adaptive_hull_wkb,
-    parse_hull_profile
+    parse_hull_profile,
+    safe_register_udf
 )
 from core.udfs_morpho_hull import get_hull_sql_expression
 from core.udfs_matrix import h3_polyfill_udf, build_valhalla_isochrone_udf
@@ -75,14 +76,12 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
     def _register_udfs(self, target_conn: duckdb.DuckDBPyConnection) -> None:
         super()._register_udfs(target_conn)
 
-        def _safe_create(name: str, func: Any, parameters: list, return_type: Any, **kwargs: Any) -> None:
-            try:
-                target_conn.create_function(name, func, parameters, return_type, **kwargs)
-            except duckdb.NotImplementedException:
-                pass
-
-        _safe_create("adaptive_hull_wkb", adaptive_hull_wkb, [bytes, str, float, float], bytes, null_handling="special")
-        _safe_create("h3_polyfill_udf", h3_polyfill_udf, [bytes, int], "BIGINT[]", null_handling="special")
+        safe_register_udf(
+            target_conn, "adaptive_hull_wkb", adaptive_hull_wkb, [bytes, str, float, float], bytes, null_handling="special"
+        )
+        safe_register_udf(
+            target_conn, "h3_polyfill_udf", h3_polyfill_udf, [bytes, int], "BIGINT[]", null_handling="special"
+        )
 
         valhalla_wkb_udf = build_valhalla_isochrone_udf(
             self.api_url,
@@ -91,8 +90,8 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
             self.valhalla_timeout_sec,
             transit_date_time=self.transit_date_time
         )
-        _safe_create(
-            "valhalla_isochrone_wkb_udf", valhalla_wkb_udf, [float, float, str, int, str],
+        safe_register_udf(
+            target_conn, "valhalla_isochrone_wkb_udf", valhalla_wkb_udf, [float, float, str, int, str],
             bytes, type="arrow", side_effects=True, null_handling="special"
         )
 

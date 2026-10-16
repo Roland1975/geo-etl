@@ -1,10 +1,10 @@
 # core/logic_build_feature_store.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import duckdb
 import time
 import logging
-from typing import List, Optional, Dict, Any, Callable
+from typing import List, Optional, Dict, Any
 
 from core.base_processor import BaseMapReduceProcessor
 from core.parquet_contracts import ParquetContractValidator
@@ -18,7 +18,7 @@ class FeatureStoreProcessor(BaseMapReduceProcessor):
     [GLOBAL-ARC-12] & [GLOBAL-ARC-31] Dynamic Feature Processing engine for Spatial Feature Store
     inheriting BaseMapReduceProcessor.
     [REG-H3-SCH-02] & [GLOBAL-ARC-45] Strict Flat Relational Schema across H3 resolutions [8, 9, 10].
-    [GLOBAL-ARC-42] Supports concurrent multi-resolution generation via ThreadPoolExecutor.
+    [GLOBAL-ARC-42] Supports concurrent multi-resolution generation via BaseMapReduceProcessor.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=False)
@@ -37,8 +37,12 @@ class FeatureStoreProcessor(BaseMapReduceProcessor):
         if not source_tables:
             logger.warning("[GLOBAL-ARC-14] No source tables provided. Triggering empty state logic.")
             contract = ParquetContractValidator.get_node_schema_contract()
-            empty_cols = [f"NULL::{dtype} AS {col}" for col, dtype in contract.items()]
-            active_conn.execute(f"CREATE TABLE {output_table_name} AS SELECT {', '.join(empty_cols)} WHERE 1=0")
+            self.create_empty_contract_relation(
+                output_table_name,
+                contract,
+                is_view=False,
+                target_conn=active_conn
+            )
             return
 
         h3_col = f"h3_res{resolution}"
@@ -83,20 +87,3 @@ class FeatureStoreProcessor(BaseMapReduceProcessor):
         """
         active_conn.execute(aggregation_sql)
         log_perf(f"1. Flat EQUI-JOIN Aggregation (Res {resolution})", t0, context_id, conn=active_conn)
-
-    def process_resolutions_concurrently(
-        self,
-        resolutions: List[int],
-        worker_fn: Callable[[List[int], int], None]
-    ) -> None:
-        """
-        [GLOBAL-ARC-42] Executes multi-resolution Feature Store builds concurrently across isolated DuckDB workers.
-        """
-        if "global.cpu_max_workers" in self.config:
-            cpu_workers = int(self.config["global.cpu_max_workers"])
-        else:
-            cpu_workers = int(self.config["global.max_threads"])
-
-        batches = [[int(r)] for r in resolutions]
-        max_workers = max(1, min(len(batches), cpu_workers))
-        self.run_thread_pool(worker_fn, batches, max_workers=max_workers)

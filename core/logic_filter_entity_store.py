@@ -1,5 +1,5 @@
 # core/logic_filter_entity_store.py
-# VERSION ID: 24
+# VERSION ID: 25
 
 import time
 import duckdb
@@ -27,16 +27,11 @@ class SemanticFilteringProcessor(BaseProcessor):
     def _get_category_path(self, theme: str, feature_type: str) -> Optional[str]:
         try:
             from core.parquet_contracts import ParquetContractValidator
-            ssot_data = ParquetContractValidator._load_yaml()
-            contracts_list = ssot_data["contracts"] if "contracts" in ssot_data else []
-
-            for c in contracts_list:
-                c_exec = ParquetContractValidator._normalize_executor_id(str(c.get("executor", "")))
-                if c_exec.startswith("exec_ingest_overture_transit") and c.get("theme") == theme and c.get("type") == feature_type:
-                    if "filter_in" in c and c["filter_in"]:
-                        clean_path = str(c["filter_in"]).strip()
-                        return clean_path if clean_path.startswith("misc.") else f"misc.{clean_path}"
-                    break
+            mappings = ParquetContractValidator.get_semantic_filter_mappings()
+            schema_key = f"{theme}_{feature_type}"
+            if schema_key in mappings and mappings[schema_key]:
+                clean_path = str(mappings[schema_key]).strip()
+                return clean_path if clean_path.startswith("misc.") else f"misc.{clean_path}"
         except Exception as e:
             logger.warning(f"Failed to dynamically retrieve category path from SSOT for {theme}_{feature_type}: {e}")
         return None

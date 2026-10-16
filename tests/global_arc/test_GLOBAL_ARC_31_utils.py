@@ -1,10 +1,11 @@
 # tests/global_arc/test_GLOBAL_ARC_31_utils.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import pytest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 from config.settings import StrictConfig
+from core.parquet_contracts import ParquetContractValidator
 from steps.utils_execution import (
     get_max_threads,
     get_stage_dir_name,
@@ -12,6 +13,7 @@ from steps.utils_execution import (
     resolve_dependencies,
     trigger_continuous_audits
 )
+from tests.base_test import read_code_without_comments
 
 
 def test_GLOBAL_ARC_25_get_max_threads_fail_fast() -> None:
@@ -85,3 +87,42 @@ def test_GLOBAL_ARC_31_trigger_continuous_audits(
     )
     mock_yaml_audit.assert_called_once_with(config, run_dir, "build_entity_store", exported_files)
     mock_conn.close.assert_called_once()
+
+def test_GLOBAL_ARC_31_code_deduplication_guardrails() -> None:
+    """
+    [GLOBAL-ARC-31] Static Guardrails against Code Duplication:
+    1. Forbids direct .create_function( calls outside core/udfs_spatial.py (must use safe_register_udf).
+    2. Forbids redefining process_resolutions_concurrently or _create_empty_relation_on in core/logic_*.py.
+    3. Forbids manual 'filter_in' YAML parsing in core/logic_filter_entity_store.py and steps/qa_semantic.py.
+    """
+    mappings = ParquetContractValidator.get_semantic_filter_mappings()
+    assert mappings.get("places_place") == "basic_category"
+    assert mappings.get("buildings_building") == "subtype"
+
+    for folder in (Path("core"), Path("steps")):
+        for py_file in sorted(folder.glob("*.py")):
+            if py_file.name == "udfs_spatial.py":
+                continue
+            clean_code = read_code_without_comments(py_file)
+            assert ".create_function(" not in clean_code, (
+                f"[GLOBAL-ARC-31] Direct '.create_function(' call detected in {py_file.as_posix()}. "
+                f"Use safe_register_udf() from core/udfs_spatial.py instead."
+            )
+
+    for logic_file in sorted(Path("core").glob("logic_*.py")):
+        clean_code = read_code_without_comments(logic_file)
+        assert "def process_resolutions_concurrently" not in clean_code, (
+            f"[GLOBAL-ARC-31] Duplicate 'process_resolutions_concurrently' found in {logic_file.as_posix()}. "
+            f"Inherit from BaseMapReduceProcessor instead."
+        )
+        assert "def _create_empty_relation_on" not in clean_code, (
+            f"[GLOBAL-ARC-31] Duplicate '_create_empty_relation_on' found in {logic_file.as_posix()}. "
+            f"Use BaseProcessor.create_empty_contract_relation(target_conn=...) instead."
+        )
+
+    for filter_consumer in (Path("core/logic_filter_entity_store.py"), Path("steps/qa_semantic.py")):
+        clean_code = read_code_without_comments(filter_consumer)
+        assert '"filter_in"' not in clean_code and "'filter_in'" not in clean_code, (
+            f"[GLOBAL-ARC-31] Manual 'filter_in' parsing detected in {filter_consumer.as_posix()}. "
+            f"Delegate to ParquetContractValidator.get_semantic_filter_mappings() instead."
+        )

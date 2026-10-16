@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 22
+# VERSION ID: 23
 
 import re
 import duckdb
@@ -125,6 +125,27 @@ class ParquetContractValidator:
     @classmethod
     def get_metrics_schema_contract(cls) -> Dict[str, str]:
         return cls._get_contract("exec_assemble_metrics")
+
+    @classmethod
+    def get_semantic_filter_mappings(cls) -> Dict[str, str]:
+        """
+        [REG-DL-01], [REG-FLT-SEM-01] & [GLOBAL-ARC-31] Dynamically extracts 'filter_in' rules
+        from the SSOT YAML for all ingest_overture_transit contracts.
+        """
+        ssot_data = cls._load_yaml()
+        mappings: Dict[str, str] = {}
+        for contract in ssot_data.get("contracts", []):
+            exec_name = cls._normalize_executor_id(str(contract.get("executor", "")))
+            if exec_name.startswith("exec_ingest_overture_transit"):
+                theme = contract.get("theme")
+                ctype = contract.get("type")
+                filter_in = contract.get("filter_in")
+                if theme and ctype and filter_in:
+                    clean_attr = str(filter_in).strip()
+                    if clean_attr.startswith("misc."):
+                        clean_attr = clean_attr[5:]
+                    mappings[f"{theme}_{ctype}"] = clean_attr
+        return mappings
 
     @classmethod
     def validate_file(

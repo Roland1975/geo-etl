@@ -1,5 +1,5 @@
 # steps/utils_portal_geojson.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import json
 import logging
@@ -13,7 +13,7 @@ from typing import Dict, Any, Optional
 from config.settings import CONFIG
 from core.engine import get_duckdb_connection
 from core.udfs_h3_indexing import _h3_to_polygon_wkt
-from core.udfs_spatial import parse_hull_profile
+from core.udfs_spatial import parse_hull_profile, safe_register_udf
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +56,7 @@ def _extract_sample_geojson(
     """
     [UI-PORTAL-01] Stratified extraction of Laboratory Multi-Geometry isochrones.
     [GLOBAL-ARC-1], [GLOBAL-ARC-23] & [GLOBAL-ARC-29] Uses get_duckdb_connection Factory
-    and idempotent UDF registration.
+    and idempotent UDF registration via safe_register_udf [GLOBAL-ARC-31].
     [GLOBAL-ARC-34] Strict Parity: Variants are computed identically against geom_cells_3812.
     [GLOBAL-ARC-47] Dynamically joins build_isochrones (isochrone_raw), polyfill_isochrones (coverage_matrix),
     and optional smooth_isochrones (isochrone_smoothing) if split across DAG directories.
@@ -69,15 +69,9 @@ def _extract_sample_geojson(
 
     conn = get_duckdb_connection(active_config, context_id="qa_portal_geojson")
     try:
-        def _safe_register(name: str, func: Any, params: list, ret_type: Any) -> None:
-            try:
-                conn.create_function(name, func, params, ret_type, null_handling="special")  # type: ignore
-            except duckdb.NotImplementedException:
-                pass
-
-        _safe_register("h3_to_polygon_wkt", _h3_to_polygon_wkt, [int], str)
-        _safe_register("concave_hull_wkb", _concave_hull_wkb, [bytes, float], bytes)
-        _safe_register("simplify_wkb", _simplify_wkb, [bytes, float], bytes)
+        safe_register_udf(conn, "h3_to_polygon_wkt", _h3_to_polygon_wkt, [int], str, null_handling="special")
+        safe_register_udf(conn, "concave_hull_wkb", _concave_hull_wkb, [bytes, float], bytes, null_handling="special")
+        safe_register_udf(conn, "simplify_wkb", _simplify_wkb, [bytes, float], bytes, null_handling="special")
 
         union_paths = ", ".join([f"'{pq.as_posix()}'" for pq in parquet_files])
         cells_source = f"read_parquet([{union_paths}], union_by_name=true)"

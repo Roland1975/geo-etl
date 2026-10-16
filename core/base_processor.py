@@ -1,5 +1,5 @@
 # core/base_processor.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import math
 import uuid
@@ -63,11 +63,14 @@ class BaseProcessor:
         self,
         output_name: str,
         contract: Dict[str, str],
-        is_view: bool = True
+        is_view: bool = True,
+        target_conn: Optional[duckdb.DuckDBPyConnection] = None
     ) -> None:
         """
         [GLOBAL-ARC-14] & [GLOBAL-ARC-37] Creates a 0-row VIEW or TABLE strictly typed to the SSOT contract.
+        Supports an optional target_conn for isolated multi-resolution worker threads.
         """
+        active_conn = target_conn if target_conn is not None else self.conn
         empty_cols: List[str] = []
         for col, dtype in contract.items():
             if dtype == "GEOMETRY('EPSG:3812')":
@@ -80,7 +83,7 @@ class BaseProcessor:
                 empty_cols.append(f"NULL::{dtype} AS {col}")
 
         rel_kw = "VIEW" if is_view else "TABLE"
-        self.conn.execute(f"CREATE {rel_kw} {output_name} AS SELECT {', '.join(empty_cols)} WHERE 1=0")
+        active_conn.execute(f"CREATE {rel_kw} {output_name} AS SELECT {', '.join(empty_cols)} WHERE 1=0")
 
     def create_chunks_view(
         self,
@@ -180,6 +183,23 @@ class BaseMapReduceProcessor(BaseProcessor):
                         f.cancel()
                     executor.shutdown(wait=False, cancel_futures=True)
                     raise e
+
+    def process_resolutions_concurrently(
+        self,
+        resolutions: List[int],
+        worker_fn: Callable[[List[int], int], None]
+    ) -> None:
+        """
+        [GLOBAL-ARC-31] & [GLOBAL-ARC-42] Executes multi-resolution builds concurrently across isolated DuckDB workers.
+        """
+        if "global.cpu_max_workers" in self.config:
+            cpu_workers = int(self.config["global.cpu_max_workers"])
+        else:
+            cpu_workers = int(self.config["global.max_threads"])
+
+        batches = [[int(r)] for r in resolutions]
+        max_workers = max(1, min(len(batches), cpu_workers))
+        self.run_thread_pool(worker_fn, batches, max_workers=max_workers)
 
     @staticmethod
     def init_worker_connection(

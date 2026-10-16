@@ -1,5 +1,5 @@
 # core/logic_smooth_isochrones.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 import duckdb
 import logging
@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import List, Dict, Any, Tuple
 
 from core.base_processor import BaseMapReduceProcessor
-from core.udfs_spatial import parse_hull_profile
+from core.udfs_spatial import parse_hull_profile, safe_register_udf
 from core.udfs_morpho_hull import _group_flat_cells_to_multipolygon_arrow
 from core.udfs_matrix import build_adaptive_hull_arrow_udf
 from core.parquet_contracts import ParquetContractValidator
@@ -16,7 +16,6 @@ from steps.utils_execution import format_dual_docker_telemetry
 logger = logging.getLogger(__name__)
 
 __all__ = ["IsochroneSmoothingProcessor", "_group_flat_cells_to_multipolygon_arrow"]
-
 
 class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
     """
@@ -49,12 +48,15 @@ class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
         )
         try:
             hull_arrow_udf = build_adaptive_hull_arrow_udf(method=method, ratio=ratio, tolerance=tolerance)
-            try:
-                conn_thread.create_function(
-                    "adaptive_hull_arrow_udf", hull_arrow_udf, [bytes], bytes, type="arrow", null_handling="special"
-                )  # type: ignore
-            except duckdb.NotImplementedException:
-                pass
+            safe_register_udf(
+                conn_thread,
+                "adaptive_hull_arrow_udf",
+                hull_arrow_udf,
+                [bytes],
+                bytes,
+                type="arrow",
+                null_handling="special"
+            )
 
             chunk_path = chunks_dir / f"chunk_{chunk_id}.parquet"
             conn_thread.execute("""

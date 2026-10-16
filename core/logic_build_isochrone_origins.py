@@ -1,9 +1,9 @@
 # core/logic_build_isochrone_origins.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import time
 import logging
-from typing import Dict, Optional, Any, List, Set, Iterable, Callable, Tuple
+from typing import Dict, Optional, Any, List, Set, Iterable, Tuple
 import duckdb
 import h3
 import pyarrow as pa
@@ -167,7 +167,7 @@ class IsochroneOriginsProcessor(BaseMapReduceProcessor):
 
         if not source_tables:
             logger.warning("[GLOBAL-ARC-14] Empty state detected. No source tables provided for origins.")
-            self._create_empty_relation_on(active_conn, output_table_name, contract)
+            self.create_empty_contract_relation(output_table_name, contract, is_view=False, target_conn=active_conn)
             return
 
         classes_sql = ", ".join([f"'{c}'" for c in self.habitable_roads_classes])
@@ -199,7 +199,7 @@ class IsochroneOriginsProcessor(BaseMapReduceProcessor):
                 """)
 
         if not union_queries:
-            self._create_empty_relation_on(active_conn, output_table_name, contract)
+            self.create_empty_contract_relation(output_table_name, contract, is_view=False, target_conn=active_conn)
             return
 
         if active_res12_cells is None:
@@ -222,7 +222,7 @@ class IsochroneOriginsProcessor(BaseMapReduceProcessor):
         """).fetchall()
 
         if not grouped_rows:
-            self._create_empty_relation_on(active_conn, output_table_name, contract)
+            self.create_empty_contract_relation(output_table_name, contract, is_view=False, target_conn=active_conn)
             return
 
         orig_cells = [int(r[0]) for r in grouped_rows]
@@ -255,21 +255,5 @@ class IsochroneOriginsProcessor(BaseMapReduceProcessor):
         """)
         active_conn.unregister(view_name)
         log_perf(f"1. Deterministic H3 Res {self.anchor_res} Ring-Anchored Origins (Res {resolution})", t0, context_id, conn=active_conn)
+        # Note: _create_empty_relation_on and process_resolutions_concurrently removed (inherited from BaseMapReduceProcessor [GLOBAL-ARC-31]).
         
-    @staticmethod
-    def _create_empty_relation_on(conn: duckdb.DuckDBPyConnection, output_name: str, contract: Dict[str, str]) -> None:
-        empty_cols = [
-            f"[]::{dtype} AS {col}" if dtype.endswith("[]") else f"NULL::{dtype} AS {col}"
-            for col, dtype in contract.items()
-        ]
-        conn.execute(f"CREATE TABLE {output_name} AS SELECT {', '.join(empty_cols)} WHERE 1=0")
-
-    def process_resolutions_concurrently(
-        self,
-        resolutions: List[int],
-        worker_fn: Callable[[List[int], int], None]
-    ) -> None:
-        cpu_workers = int(self.config["global.cpu_max_workers"]) if "global.cpu_max_workers" in self.config else int(self.config["global.max_threads"])
-        batches = [[int(r)] for r in resolutions]
-        max_workers = max(1, min(len(batches), cpu_workers))
-        self.run_thread_pool(worker_fn, batches, max_workers=max_workers)

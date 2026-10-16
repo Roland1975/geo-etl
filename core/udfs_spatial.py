@@ -1,5 +1,5 @@
 # core/udfs_spatial.py
-# VERSION ID: 23
+# VERSION ID: 24
 
 import duckdb
 from typing import Any
@@ -62,8 +62,27 @@ __all__ = [
     "adaptive_hull_wkb",
     "build_adaptive_hull_arrow_udf",
     "parse_hull_profile",
+    "safe_register_udf",
     "register_core_spatial_udfs"
 ]
+
+
+def safe_register_udf(
+    conn: duckdb.DuckDBPyConnection,
+    name: str,
+    func: Any,
+    params: list,
+    ret_type: Any,
+    **kwargs: Any
+) -> None:
+    """
+    [GLOBAL-ARC-29] & [GLOBAL-ARC-31] Unified idempotent DuckDB UDF registrar.
+    """
+    kwargs.setdefault("null_handling", "special")
+    try:
+        conn.create_function(name, func, params, ret_type, **kwargs)
+    except duckdb.NotImplementedException:
+        pass
 
 
 def register_core_spatial_udfs(conn: duckdb.DuckDBPyConnection) -> None:
@@ -72,20 +91,14 @@ def register_core_spatial_udfs(conn: duckdb.DuckDBPyConnection) -> None:
     [GLOBAL-ARC-29] UDF Idempotence & Connection Resilience.
     [GLOBAL-ARC-20] & [GLOBAL-ARC-49] Registers vectorized PyArrow UDFs for high-throughput spatial indexing.
     """
-    def _safe_register(name: str, func: Any, params: list, ret_type: Any, **kwargs: Any) -> None:
-        try:
-            conn.create_function(name, func, params, ret_type, **kwargs)
-        except duckdb.NotImplementedException:
-            pass
-
-    _safe_register("ST_Segmentize_UDF", _segmentize_arrow_udf, [bytes, float], bytes, type="arrow", null_handling="special")
-    _safe_register("ST_DumpPoints_UDF", _dump_points_arrow_udf, [bytes], "BLOB[]", type="arrow", null_handling="special")
-    _safe_register("h3_latlng_to_cell_udf", _h3_latlng_to_cell_arrow_udf, [float, float, int], int, type="arrow", null_handling="special")
-    _safe_register("h3_to_parent_udf", _h3_to_parent_arrow_udf, [int, int], int, type="arrow", null_handling="special")
-    _safe_register("h3_cell_to_res15_centroid_udf", _h3_cell_to_res15_centroid_arrow_udf, [int], int, type="arrow", null_handling="special")
-    _safe_register("h3_polygon_wkb_to_cells_udf", _h3_polygon_wkb_to_cells_arrow_udf, [bytes, int], "BIGINT[]", type="arrow", null_handling="special")
-    _safe_register("h3_cells_to_multipolygon_wkb_udf", _h3_cells_to_multipolygon_wkb_udf, ["BIGINT[]"], bytes, null_handling="special")
-    _safe_register("h3_polygon_to_cells_udf", _h3_polygon_to_cells_udf, ["VARCHAR", "INTEGER"], "BIGINT[]", null_handling="special")
-    _safe_register("h3_to_polygon_wkt", _h3_to_polygon_wkt, [int], str, null_handling="special")
-    _safe_register("h3_cell_to_lat_udf", _h3_cell_to_lat_udf, [int], float, null_handling="special")
-    _safe_register("h3_cell_to_lng_udf", _h3_cell_to_lng_udf, [int], float, null_handling="special")
+    safe_register_udf(conn, "ST_Segmentize_UDF", _segmentize_arrow_udf, [bytes, float], bytes, type="arrow", null_handling="special")
+    safe_register_udf(conn, "ST_DumpPoints_UDF", _dump_points_arrow_udf, [bytes], "BLOB[]", type="arrow", null_handling="special")
+    safe_register_udf(conn, "h3_latlng_to_cell_udf", _h3_latlng_to_cell_arrow_udf, [float, float, int], int, type="arrow", null_handling="special")
+    safe_register_udf(conn, "h3_to_parent_udf", _h3_to_parent_arrow_udf, [int, int], int, type="arrow", null_handling="special")
+    safe_register_udf(conn, "h3_cell_to_res15_centroid_udf", _h3_cell_to_res15_centroid_arrow_udf, [int], int, type="arrow", null_handling="special")
+    safe_register_udf(conn, "h3_polygon_wkb_to_cells_udf", _h3_polygon_wkb_to_cells_arrow_udf, [bytes, int], "BIGINT[]", type="arrow", null_handling="special")
+    safe_register_udf(conn, "h3_cells_to_multipolygon_wkb_udf", _h3_cells_to_multipolygon_wkb_udf, ["BIGINT[]"], bytes, null_handling="special")
+    safe_register_udf(conn, "h3_polygon_to_cells_udf", _h3_polygon_to_cells_udf, ["VARCHAR", "INTEGER"], "BIGINT[]", null_handling="special")
+    safe_register_udf(conn, "h3_to_polygon_wkt", _h3_to_polygon_wkt, [int], str, null_handling="special")
+    safe_register_udf(conn, "h3_cell_to_lat_udf", _h3_cell_to_lat_udf, [int], float, null_handling="special")
+    safe_register_udf(conn, "h3_cell_to_lng_udf", _h3_cell_to_lng_udf, [int], float, null_handling="special")

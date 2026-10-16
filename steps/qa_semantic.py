@@ -1,5 +1,5 @@
 # steps/qa_semantic.py
-# VERSION ID: 19
+# VERSION ID: 20
 
 import re
 import yaml
@@ -21,22 +21,10 @@ logger = logging.getLogger(__name__)
 
 def get_dynamic_filter_mappings() -> Dict[str, str]:
     """
-    [REG-DL-01] & [REG-FLT-SEM-01] Dynamically extracts 'filter_in' rules from the SSOT YAML.
+    [REG-DL-01], [REG-FLT-SEM-01] & [GLOBAL-ARC-31] Delegates dynamic semantic filter
+    mappings extraction to ParquetContractValidator.
     """
-    ssot_data = ParquetContractValidator._load_yaml()
-    mappings: Dict[str, str] = {}
-    for contract in ssot_data.get("contracts", []):
-        exec_name = ParquetContractValidator._normalize_executor_id(
-            str(contract.get("executor", ""))
-        )
-        if exec_name.startswith("exec_ingest_overture_transit"):
-            theme = contract.get("theme")
-            ctype = contract.get("type")
-            filter_in = contract.get("filter_in")
-            if theme and ctype and filter_in:
-                theme_type_key = f"{theme}_{ctype}"
-                mappings[theme_type_key] = filter_in.replace("misc.", "") if filter_in.startswith("misc.") else filter_in
-    return mappings
+    return ParquetContractValidator.get_semantic_filter_mappings()
 
 
 def get_ini_filters(run_dir: Path) -> Dict[str, List[str]]:

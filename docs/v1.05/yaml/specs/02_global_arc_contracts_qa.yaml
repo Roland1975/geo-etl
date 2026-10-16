@@ -1,5 +1,5 @@
-# docs/v1.04/yaml/specs/02_global_arc_contracts_qa.yaml
-# VERSION ID: 06
+# docs/v1.05/yaml/specs/02_global_arc_contracts_qa.yaml
+# VERSION ID: 07
 document:
   title: "Architectural Constraints - Contracts, Lineage & DevEx (GLOBAL-ARC 28-39)"
   description: "Règles régissant les mocks pilotés par contrat, le socle OOP de tests, l'idempotence des UDFs, la validation Zero Trust, la préservation du CRS et la prévention des deadlocks."
@@ -19,7 +19,7 @@ specifications:
       - "GLOBAL"
     title: "UDF Idempotence & Connection Resilience"
     description: "Encapsule l'enregistrement des UDFs avec duckdb.NotImplementedException et charge l'extension spatiale de manière optimiste (LOAD spatial avant INSTALL spatial) pour éviter les collisions disque entre sous-processus spawn."
-    implementation: "try...except duckdb.NotImplementedException / LOAD spatial"
+    implementation: "safe_register_udf() / try...except duckdb.NotImplementedException / LOAD spatial"
     test_binding: "test_GLOBAL_ARC_29_udf_idempotence.py"
 
   - id: "GLOBAL-ARC-30"
@@ -27,7 +27,7 @@ specifications:
       - "GLOBAL"
     title: "Contract-Driven Runtime & Serialization Vulnerability Shield"
     description: "Désigne config/contracts/*.yaml comme l'Unique Source de Vérité (SSOT). Intègre un bouclier de sérialisation récursif (_sanitize_for_yaml) qui intercepte les types natifs pour prévenir les vulnérabilités yaml.dump."
-    implementation: "ParquetContractValidator._load_yaml() & _sanitize_for_yaml()"
+    implementation: "ParquetContractValidator._load_yaml(), get_semantic_filter_mappings() & _sanitize_for_yaml()"
     test_binding: "test_GLOBAL_ARC_30_ssot_yaml_syntax.py"
 
   - id: "GLOBAL-ARC-31"
@@ -36,8 +36,8 @@ specifications:
       - "qa"
       - "TESTS"
     title: "Code Deduplication, OOP Base Orchestration & Token Optimization"
-    description: "L'orchestration des processeurs métier (BaseProcessor, BaseMapReduceProcessor), des exécuteurs DAG (BaseExecutor, BaseRoutingExecutor), des contrôleurs QA (BaseQAController), des pools de threads/processus, de la Piste d'Audit, de la résolution des chemins, des UDFs spatiales partagées (_h3_to_polygon_wkt) et de l'inspection statique hors commentaires des meta-tests doivent strictement utiliser les socles OOP et utilitaires partagés centralisés."
-    implementation: "BaseProcessor, BaseMapReduceProcessor, BaseExecutor, BaseRoutingExecutor, BaseQAController, register_core_spatial_udfs(), execute_concurrent_batch(), trigger_continuous_audits(), resolve_dependencies(), read_code_without_comments()"
+    description: "L'orchestration des processeurs métier (BaseProcessor, BaseMapReduceProcessor), des exécuteurs DAG (BaseExecutor, BaseRoutingExecutor), des contrôleurs QA (BaseQAController), des pools de threads/processus, de la Piste d'Audit, de la résolution des chemins, de l'enregistrement idempotent des UDFs (safe_register_udf), des mappings sémantiques SSOT (get_semantic_filter_mappings) et de l'inspection statique hors commentaires des meta-tests doivent strictement utiliser les socles OOP et utilitaires partagés centralisés."
+    implementation: "BaseProcessor, BaseMapReduceProcessor, BaseExecutor, BaseRoutingExecutor, BaseQAController, safe_register_udf(), register_core_spatial_udfs(), ParquetContractValidator.get_semantic_filter_mappings(), execute_concurrent_batch(), trigger_continuous_audits(), resolve_dependencies(), read_code_without_comments()"
     test_binding: "core/base_processor.py, executors/base_executor.py, steps/base_qa_controller.py, test_GLOBAL_ARC_31_utils.py, tests/base_test.py"
 
   - id: "GLOBAL-ARC-32"

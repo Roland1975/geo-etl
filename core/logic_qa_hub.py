@@ -1,5 +1,5 @@
 # core/logic_qa_hub.py
-# VERSION ID: 28
+# VERSION ID: 29
 
 import json
 import logging
@@ -13,6 +13,7 @@ from core.utils_qa_hub import (
     _extract_building_semantics,
     extract_origin_triple_geojson
 )
+from core.udfs_spatial import safe_register_udf
 
 logger = logging.getLogger(__name__)
 
@@ -36,10 +37,7 @@ class QAHubExtractor:
     def __init__(self, conn: duckdb.DuckDBPyConnection):
         self.conn = conn
         self.conn.execute("LOAD spatial;")
-        try:
-            self.conn.create_function("h3_to_polygon_wkt", _h3_to_polygon_wkt, [int], str, null_handling="special")  # type: ignore
-        except duckdb.NotImplementedException:
-            pass
+        safe_register_udf(self.conn, "h3_to_polygon_wkt", _h3_to_polygon_wkt, [int], str, null_handling="special")
 
     def _fetch_entities(
         self,
