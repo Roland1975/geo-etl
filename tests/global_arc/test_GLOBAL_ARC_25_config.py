@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_25_config.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 import re
 import pytest
@@ -29,21 +29,24 @@ def test_GLOBAL_ARC_25_strict_config_fail_fast_and_forbid_get() -> None:
 
 def test_GLOBAL_CFG_01_and_DEF_TOI_dynamic_loading(tmp_path: Path) -> None:
     """
-    [GLOBAL-CFG-1] & [GLOBAL-DEF-TOI] Dynamic Configuration Mapping & Bounding Box Injection.
+    [GLOBAL-CFG-1], [GLOBAL-DEF-TOI] & [GLOBAL-ARC-35] Dynamic Configuration Mapping,
+    Bounding Box Injection & Non-Destructive Override Resolution (reverse=True).
     Validates multi-fragment INI merging, active hardware profile injection, dynamic TOI resolution,
-    and Fail-Fast KeyErrors on invalid profile or TOI references.
+    descending override/*.ini application, and Fail-Fast KeyErrors on invalid references.
     """
     frag_global = tmp_path / "00_global.ini"
     frag_stage = tmp_path / "10_build_entity_store.ini"
+    override_dir = tmp_path / "override"
+    override_dir.mkdir()
 
     frag_global.write_text(
         "[engine]\n"
         "mode = disk\n"
         "active_profile = fair\n\n"
         "[engine.profiles]\n"
-        'fair = {"cpu_max_workers": 8, "io_max_workers": 16, "spatial_batch_size_cpu": 50, '
-        '"spatial_batch_size_io": 40, "parquet_row_group_size": 50000, '
-        '"max_memory_per_thread": "4GB", "max_memory_global": "16GB"}\n\n'
+        'fair = {"cpu_max_workers": 12, "io_max_workers": 48, "spatial_batch_size_cpu": 2500, '
+        '"spatial_batch_size_io": 200, "parquet_row_group_size": 100000, '
+        '"max_memory_per_thread": "1GB", "max_memory_global": "14GB"}\n\n'
         "[global]\n"
         "active_toi = uccle_churchill\n"
         "toi_uccle_churchill = [4.3400, 50.8080, 4.3750, 50.8180]\n",
@@ -51,22 +54,44 @@ def test_GLOBAL_CFG_01_and_DEF_TOI_dynamic_loading(tmp_path: Path) -> None:
     )
     frag_stage.write_text(
         "[build_entity_store]\n"
-        "enabled = True\n",
+        "enabled = True\n"
+        "load_ingest_overture_transit_current_run = True\n",
         encoding="utf-8"
     )
 
-    cfg = load_config(ini_dir_name=tmp_path.as_posix())
+    cfg = load_config(ini_dir_name=tmp_path.as_posix(), override_dir_name=override_dir.as_posix())
 
     assert cfg["build_entity_store.enabled"] is True
-    assert cfg["global.cpu_max_workers"] == 8
-    assert cfg["global.io_max_workers"] == 16
-    assert cfg["global.spatial_batch_size_cpu"] == 50
-    assert cfg["global.spatial_batch_size_io"] == 40
-    assert cfg["global.parquet_row_group_size"] == 50000
-    assert cfg["engine.max_memory_per_thread"] == "4GB"
-    assert cfg["engine.max_memory_global"] == "16GB"
+    assert cfg["global.cpu_max_workers"] == 12
+    assert cfg["global.io_max_workers"] == 48
+    assert cfg["global.spatial_batch_size_cpu"] == 2500
+    assert cfg["global.spatial_batch_size_io"] == 200
+    assert cfg["global.parquet_row_group_size"] == 100000
+    assert cfg["engine.max_memory_per_thread"] == "1GB"
+    assert cfg["engine.max_memory_global"] == "14GB"
     assert cfg["global.toi_name"] == "uccle_churchill"
     assert cfg["global.toi"] == [4.3400, 50.8080, 4.3750, 50.8180]
+
+    # Verify descending override resolution (latest ISO_*_override.ini wins)
+    older_override = override_dir / "ISO_20261015090000_override.ini"
+    older_override.write_text(
+        "[build_entity_store]\n"
+        "enabled = false\n",
+        encoding="utf-8"
+    )
+    newer_override = override_dir / "ISO_20261015100000_override.ini"
+    newer_override.write_text(
+        "[build_entity_store]\n"
+        "enabled = true\n"
+        "load_ingest_overture_transit_current_run = false\n"
+        "fallback_ingest_overture_transit_run_id = ISO_20261014T080000\n",
+        encoding="utf-8"
+    )
+
+    cfg_overridden = load_config(ini_dir_name=tmp_path.as_posix(), override_dir_name=override_dir.as_posix())
+    assert cfg_overridden["build_entity_store.enabled"] is True
+    assert cfg_overridden["build_entity_store.load_ingest_overture_transit_current_run"] is False
+    assert cfg_overridden["build_entity_store.fallback_ingest_overture_transit_run_id"] == "ISO_20261014T080000"
 
     frag_global.write_text(
         "[engine]\n"
@@ -74,7 +99,7 @@ def test_GLOBAL_CFG_01_and_DEF_TOI_dynamic_loading(tmp_path: Path) -> None:
         encoding="utf-8"
     )
     with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*nonexistent_profile"):
-        load_config(ini_dir_name=tmp_path.as_posix())
+        load_config(ini_dir_name=tmp_path.as_posix(), override_dir_name=override_dir.as_posix())
 
     frag_global.write_text(
         "[global]\n"
@@ -82,7 +107,7 @@ def test_GLOBAL_CFG_01_and_DEF_TOI_dynamic_loading(tmp_path: Path) -> None:
         encoding="utf-8"
     )
     with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*global\.toi_unknown_zone"):
-        load_config(ini_dir_name=tmp_path.as_posix())
+        load_config(ini_dir_name=tmp_path.as_posix(), override_dir_name=override_dir.as_posix())
 
 
 def test_GLOBAL_CFG_02_base_executor_active_schemas_filtering(tmp_path: Path) -> None:

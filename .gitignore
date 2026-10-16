@@ -1,5 +1,5 @@
 # .gitignore
-# VERSION ID: GIG40
+# VERSION ID: 02
 
 # Environnements virtuels
 #.env
@@ -27,6 +27,8 @@ qgis_profile/
 data/
 tmp/
 fake_run/
+override/*.ini
+!override/.gitkeep
 
 # Extensions de fichiers
 *.parquet

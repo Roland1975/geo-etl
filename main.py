@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: 26
+# VERSION ID: 27
 
 import sys
 import shutil
@@ -11,6 +11,7 @@ import importlib
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, Any, Optional, Callable
+from config.settings import CONFIG, get_latest_override_file
 
 try:
     from tools.generate_docs import generate_html_docs  # type: ignore
@@ -61,7 +62,8 @@ main_logger = logging.getLogger("main")
 
 def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str) -> None:
     """
-    [GLOBAL-ARC-4] Freezes configuration, DAG routing audit, SSOT YAMLs, and HTML documentation.
+    [GLOBAL-ARC-4] & [GLOBAL-ARC-35] Freezes merged configuration, active override file,
+    DAG routing audit, SSOT YAMLs, and HTML documentation.
     """
     parser = configparser.ConfigParser()
     for flat_key, val in config.items():
@@ -73,12 +75,20 @@ def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str) ->
     with open(run_dir / "settings.ini", "w", encoding="utf-8") as f:
         parser.write(f)
 
+    latest_override = get_latest_override_file()
+    override_trace = "NONE (Default SSOT config/ini/*.ini)"
+    if latest_override is not None and latest_override.exists():
+        shutil.copy(str(latest_override), str(run_dir / latest_override.name))
+        override_trace = latest_override.name
+
     dag_lines = format_dag_routing_lines(config, colorize=False)
     if dag_lines:
         with open(run_dir / "dag_routing_audit.txt", "w", encoding="utf-8") as f:
             f.write("==================================================\n")
             f.write("🔍 TIME CAPSULE: DAG CONFIGURATION & FALLBACK AUDIT\n")
             f.write("==================================================\n")
+            f.write(f"Active Override: {override_trace}\n")
+            f.write("--------------------------------------------------\n")
             f.write("\n".join(dag_lines) + "\n")
             f.write("==================================================\n")
 
@@ -120,7 +130,6 @@ def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str) ->
                 )
     else:
         main_logger.warning("tools.generate_docs.generate_html_docs utility not found. Skipping HTML Time Capsule generation.")
-
 
 def main() -> None:
     start_time = time.time()

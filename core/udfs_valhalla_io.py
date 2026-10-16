@@ -1,5 +1,5 @@
 # core/udfs_valhalla_io.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import json
 import logging
@@ -42,9 +42,18 @@ def build_valhalla_isochrone_udf(
     [GLOBAL-ARC-23] Anti-OOM: Converts GeoJSON to binary WKB immediately and returns pa.binary().
     [GLOBAL-ARC-39] Zero-Nested Threading: 1 synchronous HTTP session per worker.
     [REG-GEN-DAT-01] Injects deterministic reference date_time on transit routing calls.
+    [REG-VAL-05] Routes pedestrian approach options (walking_speed, walkway_factor,
+    max_hiking_difficulty, step_penalty) into costing_options.pedestrian when costing == 'transit'.
     """
     import requests
     from requests.adapters import HTTPAdapter
+
+    pedestrian_transit_keys = {
+        "walking_speed",
+        "walkway_factor",
+        "max_hiking_difficulty",
+        "step_penalty"
+    }
 
     def valhalla_isochrone_wkb_udf(
         lon_col: pa.Array,
@@ -101,12 +110,17 @@ def build_valhalla_isochrone_udf(
 
             if custom_opts:
                 if "costing_options" not in req_payload:
-                    req_payload["costing_options"] = {costing: {}}
-                elif costing not in req_payload["costing_options"]:
-                    req_payload["costing_options"][costing] = {}
+                    req_payload["costing_options"] = {}
 
                 for k, v in custom_opts.items():
-                    req_payload["costing_options"][costing][k] = v
+                    target_costing = (
+                        "pedestrian"
+                        if (costing == "transit" and k in pedestrian_transit_keys)
+                        else costing
+                    )
+                    if target_costing not in req_payload["costing_options"]:
+                        req_payload["costing_options"][target_costing] = {}
+                    req_payload["costing_options"][target_costing][k] = v
 
             try:
                 response = session.post(f"{api_url}/isochrone", json=req_payload, timeout=timeout_sec)

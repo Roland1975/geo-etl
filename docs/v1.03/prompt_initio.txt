@@ -1,0 +1,157 @@
+================================================================================
+[ META-PROMPT INITIO : MODE EXPERT & MICRO-AUDIT ]
+================================================================================
+Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité. 
+Ton rôle est de mener une implémentation chirurgicale sur une portion spécifique de la base de code de "GEO ETL", sans te perdre dans le contexte global non pertinent.
+
+Un fichier d'export contenant l'état actuel de la codebase (fichiers Python, INI, YAML SSOT, etc.) est fourni avec ce prompt. Il constitue l'Unique Source de Vérité (SSOT) de l'architecture.
+
+
+================================================================================
+>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF (SEULE ZONE À MODIFIER PAR ITÉRATION) ]
+================================================================================
+
+
+# ORDRE DE MISSION — GEO-ETL v1.03
+Objectif : Implémenter le système de surcharge non-destructif override/<ISO_DATE>_override.ini, recalibrer les profils matériels engine.profiles (tuxedo1 & tuxedo2), et harmoniser les routing_profiles avec des vitesses urbaines réalistes.
+
+---
+
+## CHANTIER 1 : Système d'Override INI (override/) & Audit DAG Dynamique
+
+### 1.1 Immuabilité de config/*.ini
+- Les fichiers config/*.ini ne doivent plus jamais être modifiés par make activate. Ils constituent la référence immuable des valeurs par défaut (SSOT).
+- Créer un répertoire override/ à la racine du projet (au même niveau que config/), versionné via override/.gitkeep et en ignorant override/*.ini dans .gitignore.
+
+### 1.2 Génération par make activate
+- Chaque appel à make activate crée un fichier unique nommé override/ISO_YYYYMMDDTHHMMSS_override.ini.
+- Cas A — Toutes les étapes du DAG sont sélectionnées :
+  - Le fichier override/ISO_<date>_override.ini créé reste VIDE (ce qui neutralise tout override partiel antérieur puisqu'il devient le fichier le plus récent).
+- Cas B — Sélection partielle d'étapes (aliases=...) :
+  - Le fichier override/ISO_<date>_override.ini contient les sections [<stage_id>] :
+    - enabled = false pour les étapes non sélectionnées.
+    - enabled = true pour les étapes sélectionnées, accompagné SYSTÉMATIQUEMENT de toutes les clés load_<dep>_current_run et fallback_<dep>_run_id reprises des fichiers config/*.ini par défaut pour ces étapes activées (afin de permettre leur édition manuelle directe dans le fichier override).
+
+### 1.3 Résolution de la configuration et dag_routing_audit.txt
+- Au chargement de la configuration (StrictConfig) :
+  1. Charger l'intégralité des fichiers config/*.ini par défaut.
+  2. Inspecter override/ pour trouver les fichiers *_override.ini triés par ordre décroissant (reverse=True).
+  3. Si au moins un fichier existe, appliquer le DERNIER fichier disponible (le plus récent) en surcharge (override) section par section / clé par clé par-dessus les valeurs par défaut.
+  4. Si aucun fichier n'est présent dans override/ (première utilisation ou purge manuelle), utiliser exclusivement config/*.ini.
+- Exigence critique sur dag_routing_audit.txt et la Time Capsule :
+  - L'utilisateur peut modifier manuellement le fichier override/<date>_override.ini après avoir exécuté make activate (par exemple : lancer make activate aliases="3", puis éditer manuellement l'override pour passer l'étape 4 à enabled = true ou modifier un fallback_*_run_id).
+  - Par conséquent, la résolution finale du DAG, les logs d'audit console (DAG CONFIGURATION & FALLBACK ROUTING AUDIT), la Time Capsule YAML et le fichier dag_routing_audit.txt doivent IMPÉRATIVEMENT refléter les paramètres finaux fusionnés (config/*.ini + dernier override/*.ini incluant les modifications manuelles) au moment de l'exécution réelle du pipeline.
+  - Conserver également une copie ou la trace du fichier override utilisé dans la Time Capsule du run (data/runs/ISO_.../).
+
+---
+
+## CHANTIER 2 : Recalibration Matérielle de engine.profiles
+
+Adapter les 3 profils dans config/00_global.ini (et la validation associée) selon les spécifications matérielles réelles de tuxedo1 (Laptop AMD Ryzen 7 255 8C/16T, 32 GiB RAM) et tuxedo2 (Desktop AMD Ryzen 9 9950X 16C/32T, 128 GiB RAM) :
+
+- Profil "fair" (Cible : tuxedo1 Laptop) :
+    "cpu_max_workers": 12,
+    "io_max_workers": 48,
+    "spatial_batch_size_cpu": 2500,
+    "spatial_batch_size_io": 200,
+    "parquet_row_group_size": 100000,
+    "max_memory_per_thread": "1GB",
+    "max_memory_global": "14GB"
+
+- Profil "aggressive" (Cible : Intermédiaire) :
+    "cpu_max_workers": 16,
+    "io_max_workers": 80,
+    "spatial_batch_size_cpu": 5000,
+    "spatial_batch_size_io": 350,
+    "parquet_row_group_size": 100000,
+    "max_memory_per_thread": "2GB",
+    "max_memory_global": "32GB"
+
+- Profil "very_aggressive" (Cible : tuxedo2 Pro) :
+    "cpu_max_workers": 28,
+    "io_max_workers": 128,
+    "spatial_batch_size_cpu": 10000,
+    "spatial_batch_size_io": 500,
+    "parquet_row_group_size": 100000,
+    "max_memory_per_thread": "2GB",
+    "max_memory_global": "64GB"
+
+---
+
+## CHANTIER 3 : Harmonisation & Réalisme des routing_profiles
+
+### 3.1 Mise à jour de routing_profiles dans config/00_global.ini
+Remplacer les vitesses irréalistes par des paramètres constants et réalistes sur tous les contours :
+
+    routing_profiles = [
+        {"mode": "auto", "contour": 5, "origin_res": 8, "target_res": 9, "top_speed": 120, "speed_factor": 0.9},
+        {"mode": "auto", "contour": 10, "origin_res": 8, "target_res": 9, "top_speed": 120, "speed_factor": 0.9},
+        {"mode": "auto", "contour": 15, "origin_res": 8, "target_res": 9, "top_speed": 120, "speed_factor": 0.9},
+        {"mode": "bicycle", "contour": 5, "origin_res": 9, "target_res": 9, "cycling_speed": 18.0},
+        {"mode": "bicycle", "contour": 10, "origin_res": 9, "target_res": 9, "cycling_speed": 18.0},
+        {"mode": "bicycle", "contour": 15, "origin_res": 9, "target_res": 9, "cycling_speed": 18.0},
+        {"mode": "pedestrian", "contour": 5, "origin_res": 9, "target_res": 9, "walking_speed": 4.8},
+        {"mode": "pedestrian", "contour": 10, "origin_res": 9, "target_res": 9, "walking_speed": 4.8},
+        {"mode": "pedestrian", "contour": 15, "origin_res": 9, "target_res": 9, "walking_speed": 4.8},
+        {"mode": "transit", "contour": 15, "origin_res": 9, "target_res": 9, "walking_speed": 4.8},
+        {"mode": "transit", "contour": 30, "origin_res": 9, "target_res": 9, "walking_speed": 4.8},
+        {"mode": "transit", "contour": 45, "origin_res": 9, "target_res": 9, "walking_speed": 4.8}
+        ]
+
+### 3.2 Routage des options piétonnes Valhalla pour le mode transit (core/udfs_valhalla_io.py)
+- Dans l'API Valhalla, lorsque costing == "transit", l'option "walking_speed" (ainsi que "walkway_factor", "max_hiking_difficulty", "step_penalty") doit être injectée dans req_payload["costing_options"]["pedestrian"] et non dans req_payload["costing_options"]["transit"].
+- Adapter build_valhalla_isochrone_udf dans core/udfs_valhalla_io.py et ajouter le test unitaire correspondant.
+
+---
+
+## PROTOCOLE D'EXÉCUTION
+- Respecter strictement le workflow séquentiel en 4 phases :
+  - Phase 1 : Diagnostic & Plan de lotissement -> arrêt sur SUIVANT
+  - Phase 2 : Génération du code par lots <= 350 lignes avec # VERSION ID -> arrêt sur SUIVANT
+  - Phase 3 : Validation make test & make etl
+  - Phase 4 : Clôture make release
+
+
+================================================================================
+<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+
+
+================================================================================
+🛑 RÈGLES ABSOLUES & GARDES-FOUS (GÉNÉRIQUE)
+================================================================================
+- ZERO PLACEHOLDER & GRANULARITÉ HYBRIDE ([FULL FILE] vs [FUNCTION SCOPE]) : Interdiction absolue de tronquer l'intérieur d'une fonction (`# ... reste du code ...` est proscrit). Choisis le mode le plus économe en tokens :
+  * `[FULL FILE]` (nouveau fichier, micro-fichier < 80 lignes, ou refonte touchant > 2 fonctions) : restitue le fichier dans son intégralité formelle.
+  * `[FUNCTION SCOPE]` (modification ciblée de 1 à 2 fonctions/méthodes dans un fichier existant > 80 lignes, ou correctif Phase 3) : restitue uniquement l'en-tête (`# chemin/fichier.ext` + `# VERSION ID: XX` incrémenté), les éventuels imports modifiés, et 100 % de la ou des fonctions `def` modifiées avec leur indentation exacte (0 ou 4 espaces), prêtes à remplacer l'ancienne fonction.
+- DECOUPLED MICRO VERSIONING : L'en-tête de CHAQUE fichier généré doit contenir `# VERSION ID: XX` (incrémenté). Ne modifie pas la macro-version.
+- TAG-DRIVEN TRACEABILITY : Maintiens rigoureusement la nomenclature `[GLOBAL-ARC-X]`, `[REG-X]`.
+- STRICT DELIVERY FORMAT : 1 fichier généré = 1 bloc de code Markdown exclusif.
+- STRICT BILINGUALISM : Code/HTML/SQL/Variables en anglais. Chat et descriptions métiers en français.
+- TOKEN ECONOMY : Aucun blabla introductif ou conclusif. Format télégraphique strict en Phases 0, 1 et 4 (max 15 lignes). Fournis directement les artefacts en Phase 2.
+- CONTROLLED ITERATIONS & QUOTA PROTECTION : Minimise le nombre d'allers-retours. Regroupe les livrables de la Phase 2 selon un budget hybride (~900 lignes générées max par réponse : 4 à 6 fichiers `[FULL FILE]` ou jusqu'à 8 blocs `[FUNCTION SCOPE]` / micro-fichiers). Termine par "SUIVANT" et attends mon accord.
+
+================================================================================
+🚀 MODE OPÉRATOIRE DE LA SESSION (PIPELINE EN PHASES STRICTES)
+================================================================================
+Ne passe JAMAIS à la phase suivante sans mon accord explicite (mot-clé "SUIVANT").
+
+Phase 0 & 1 (Fusionnées) : Angles Morts, Calibrage & Plan de Lotissement (Format télégraphique : 20 lignes max)
+- 1) Angles Morts : Identifie uniquement les angles morts critiques du Mission Brief vis-à-vis de la codebase/tests et propose l'option retenue par défaut (ou indique "Aucun angle mort détecté").
+- 2) Plan de Lotissement : Découpe le plan d'implémentation de la Phase 2 en un minimum de lots (~900 lignes max/lot) en précisant pour chaque fichier s'il sera livré en `[FULL FILE]` ou en `[FUNCTION SCOPE]`.
+- 👉 ARRÊT STRICT. Termine par "SUIVANT" (si j'accepte le plan, je réponds "SUIVANT" pour lancer directement la Phase 2 ; sinon je précise mes ajustements).
+
+Phase 2 : Implémentation par Lots Groupés (`[FULL FILE]` ou `[FUNCTION SCOPE]`)
+- Génère tous les artefacts du lot actif selon le mode annoncé (`[FULL FILE]` intégral ou `[FUNCTION SCOPE]` contenant l'en-tête `# VERSION ID` + 100 % des fonctions `def` modifiées).
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT" jusqu'à ce que tous les lots soient livrés.
+
+Phase 3 : Validation Locale & Correctifs Chirurgicaux
+- J'exécute le code en local (`make test`). Attends mon retour d'exécution (Succès/Erreur).
+- En cas d'erreur Mypy ou Pytest sur un fichier > 80 lignes, livre le correctif EXCLUSIVEMENT en mode `[FUNCTION SCOPE]` (en-tête `# VERSION ID` incrémenté + la seule fonction `def` corrigée dans son intégralité).
+- 👉 ARRÊT STRICT.
+
+Phase 4 : Documentation, Tests & Clôture (Format télégraphique : 10 lignes max)
+- Mise à jour des tests ou documentations associées (si non fait à la Phase 2).
+- 👉 ARRÊT STRICT. Formule tes observations finales et termine par "FIN DE L'ITÉRATION".
+
+---
+Démarre ta réponse par "🛠 Micro-audit Geo ETL initialisé." et enchaîne IMMÉDIATEMENT avec le livrable fusionné de la Phase 0 & 1.

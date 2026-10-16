@@ -1,5 +1,5 @@
 # core/utils_logging_cli.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
 import re
@@ -153,8 +153,21 @@ def format_dag_routing_lines(config: Dict[str, Any], colorize: bool = False) -> 
                 route = f"{COLOR_GREEN}CURRENT RUN{COLOR_RESET}" if colorize else "CURRENT RUN"
             else:
                 route = f"{COLOR_YELLOW}FALLBACK{COLOR_RESET}" if colorize else "FALLBACK"
-                local_fb, up_fb = f"{dag_id}.fallback_{dep_name}_dir", f"{dep_name}.fallback_dir"
-                fb_dir = str(config[local_fb]) if local_fb in config else (str(config[up_fb]) if up_fb in config else "UNKNOWN")
+                local_run_id = f"{dag_id}.fallback_{dep_name}_run_id"
+                local_fb = f"{dag_id}.fallback_{dep_name}_dir"
+                up_fb = f"{dep_name}.fallback_dir"
+
+                if local_run_id in config and str(config[local_run_id]).strip():
+                    raw_id = str(config[local_run_id]).strip()
+                    base_runs = str(config["global.output_base_dir"]) if "global.output_base_dir" in config else "data/runs"
+                    fb_dir = raw_id if Path(raw_id).exists() else f"{base_runs}/{raw_id}/{dep_name}"
+                elif local_fb in config:
+                    fb_dir = str(config[local_fb])
+                elif up_fb in config:
+                    fb_dir = str(config[up_fb])
+                else:
+                    fb_dir = "UNKNOWN"
+
                 fb_path = Path(fb_dir)
                 is_ok = fb_path.exists() and fb_path.is_dir() and any(fb_path.iterdir())
                 dir_status = (

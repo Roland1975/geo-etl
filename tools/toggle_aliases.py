@@ -1,15 +1,16 @@
 # tools/toggle_aliases.py
-# VERSION ID: 11
+# VERSION ID: 12
 
-import re
 import argparse
 import sys
+from datetime import datetime
 from pathlib import Path
-from typing import Set, List, Any, Tuple
+from typing import Set, List, Any, Tuple, Optional
 
 # Enforce local package resolution to utilize the existing configuration engine
 sys.path.append(str(Path(__file__).parent.parent))
-from config.settings import load_config
+from config.settings import load_config, get_latest_override_file
+from core.utils_logging_cli import format_dag_routing_lines
 
 
 def _normalize_execution_order(execution_order: List[Any]) -> List[Tuple[int, str]]:
@@ -58,102 +59,127 @@ def parse_aliases(aliases_str: str, execution_order: List[Any]) -> Set[str]:
     return active
 
 
-def update_ini_files(active_aliases: Set[str], execution_order: List[Any]) -> None:
+def generate_override_file(
+    active_aliases: Set[str],
+    execution_order: List[Any],
+    ini_dir_name: str = "ini",
+    override_dir: Optional[Path] = None
+) -> Path:
     """
-    [TOOL-DEVEX-01] Safely rewrites boolean flags in INI fragments line-by-line using regex
-    to preserve comments and manual formatting.
-    [GLOBAL-ARC-35] Strictly replaces manual INI editing to prevent routing errors.
+    [TOOL-DEVEX-01] & [GLOBAL-ARC-35] Non-destructive INI Override Generator.
+    Never modifies config/ini/*.ini (immutable SSOT).
+    Writes a timestamped override/ISO_YYYYMMDDTHHMMSS_override.ini file:
+    - Case A (all DAG stages selected): Creates an empty file to neutralize prior overrides.
+    - Case B (partial selection): Emits [stage_id] sections with enabled = true/false,
+      plus load_<dep>_current_run and fallback_<dep>_* keys for active stages.
     """
-    ini_dir = Path("config/ini")
-    if not ini_dir.exists():
-        print(f"❌ Error: Directory {ini_dir.as_posix()} not found.")
-        sys.exit(1)
+    target_override_dir = override_dir if override_dir is not None else Path("override")
+    target_override_dir.mkdir(parents=True, exist_ok=True)
 
-    valid_ids = {dag_id for _, dag_id in _normalize_execution_order(execution_order)}
+    timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
+    override_path = target_override_dir / f"ISO_{timestamp}_override.ini"
 
-    for ini_file in sorted(ini_dir.glob("*.ini")):
-        lines = ini_file.read_text(encoding="utf-8").splitlines()
-        new_lines = []
-        current_section = None
+    normalized = _normalize_execution_order(execution_order)
+    valid_ids = [dag_id for _, dag_id in normalized]
 
-        for line in lines:
-            m_section = re.match(r"^\[([a-zA-Z0-9_]+)\]", line)
-            if m_section:
-                current_section = m_section.group(1)
+    if valid_ids and set(valid_ids).issubset(active_aliases):
+        override_path.write_text("", encoding="utf-8")
+        return override_path
 
-            if current_section in valid_ids:
-                is_active = current_section in active_aliases
+    base_config = load_config(ini_dir_name=ini_dir_name, apply_override=False)
+    sections_blocks: List[str] = []
 
-                # 1. Update the main 'enabled' flag
-                if re.match(r"^enabled\s*=", line):
-                    line = re.sub(r"^(enabled\s*=\s*)(True|False)", f"\\g<1>{is_active}", line)
+    for _, dag_id in normalized:
+        is_active = dag_id in active_aliases
+        block_lines = [f"[{dag_id}]"]
 
-                # 2. Update dynamic routing fallback logic (load_DEP_current_run)
-                m_load = re.match(r"^load_([a-zA-Z0-9_]+)_current_run\s*=", line)
-                if m_load:
-                    dep_id = m_load.group(1)
-                    dep_active = is_active and (dep_id in active_aliases)
-                    line = re.sub(
-                        r"^(load_[a-zA-Z0-9_]+_current_run\s*=\s*)(True|False)",
-                        f"\\g<1>{dep_active}",
-                        line
-                    )
+        if not is_active:
+            block_lines.append("enabled = false")
+        else:
+            block_lines.append("enabled = true")
+            depends_key = f"{dag_id}.depends_on"
+            depends_on = base_config[depends_key] if depends_key in base_config else []
+            deps_to_iter: List[str] = (
+                [str(d) for d in depends_on]
+                if (isinstance(depends_on, list) and depends_on)
+                else [
+                    k.replace(f"{dag_id}.load_", "").replace("_current_run", "")
+                    for k in base_config.keys()
+                    if k.startswith(f"{dag_id}.load_") and k.endswith("_current_run")
+                ]
+            )
 
-            new_lines.append(line)
+            for dep_id in deps_to_iter:
+                dep_active = dep_id in active_aliases
+                block_lines.append(f"load_{dep_id}_current_run = {'true' if dep_active else 'false'}")
 
-        ini_file.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+                for fb_suffix in ("run_id", "dir"):
+                    fb_key = f"{dag_id}.fallback_{dep_id}_{fb_suffix}"
+                    if fb_key in base_config:
+                        block_lines.append(f"fallback_{dep_id}_{fb_suffix} = {base_config[fb_key]}")
+
+            stage_fb_key = f"{dag_id}.fallback_dir"
+            if stage_fb_key in base_config:
+                block_lines.append(f"fallback_dir = {base_config[stage_fb_key]}")
+
+        sections_blocks.append("\n".join(block_lines))
+
+    override_path.write_text("\n\n".join(sections_blocks) + "\n", encoding="utf-8")
+    return override_path
 
 
-def print_audit(execution_order: List[Any]) -> None:
+def update_ini_files(
+    active_aliases: Set[str],
+    execution_order: List[Any],
+    ini_dir_name: str = "ini",
+    override_dir: Optional[Path] = None
+) -> Path:
     """
-    [TOOL-DEVEX-01] Reloads the configuration via the pipeline's native engine to verify
-    the physical files and prints a structured Visual Audit based on the DAG.
+    Backward-compatible alias delegating strictly to generate_override_file.
+    """
+    return generate_override_file(
+        active_aliases=active_aliases,
+        execution_order=execution_order,
+        ini_dir_name=ini_dir_name,
+        override_dir=override_dir
+    )
+
+
+def print_audit(
+    execution_order: List[Any],
+    ini_dir_name: str = "ini",
+    override_dir: Optional[Path] = None
+) -> None:
+    """
+    [TOOL-DEVEX-01] Reloads the merged configuration (config/ini/*.ini + latest override/*_override.ini)
+    and prints a structured Visual Audit based on the DAG.
     """
     print("\n==================================================")
     print("🔍 DEVEX CLI: DAG CONFIGURATION AUDIT")
     print("==================================================")
 
-    config = load_config()
-    normalized = _normalize_execution_order(execution_order)
+    latest_override = get_latest_override_file(override_dir)
+    if latest_override is not None:
+        is_empty = latest_override.stat().st_size == 0
+        mode_label = "EMPTY (Full DAG Default)" if is_empty else "PARTIAL / CUSTOM OVERRIDE"
+        print(f"Active Override: {latest_override.as_posix()} [{mode_label}]")
+    else:
+        print("Active Override: NONE (Default SSOT config/ini/*.ini)")
+    print("--------------------------------------------------")
 
-    for idx, dag_id in normalized:
-        enabled_key = f"{dag_id}.enabled"
+    override_dir_str = override_dir.as_posix() if override_dir is not None else None
+    config = load_config(ini_dir_name=ini_dir_name, override_dir_name=override_dir_str, apply_override=True)
+    if "dag.execution_order" not in config:
+        config["dag.execution_order"] = execution_order
 
-        if enabled_key in config:
-            status = "\033[1;92mACTIVE\033[0m" if config[enabled_key] else "\033[1;91mINACTIVE\033[0m"
-            print(f"[{idx:02d}] [{dag_id.upper()}] {status}")
-
-            for k, v in config.items():
-                if k.startswith(f"{dag_id}.load_") and k.endswith("_current_run"):
-                    route = "\033[1;92mCURRENT RUN\033[0m" if v else "\033[1;93mFALLBACK\033[0m"
-
-                    dep_name = k.replace(f"{dag_id}.load_", "").replace("_current_run", "")
-                    local_fallback_key = f"{dag_id}.fallback_{dep_name}_dir"
-                    upstream_fallback_key = f"{dep_name}.fallback_dir"
-
-                    if local_fallback_key in config:
-                        fallback_dir = config[local_fallback_key]
-                    elif upstream_fallback_key in config:
-                        fallback_dir = config[upstream_fallback_key]
-                    else:
-                        fallback_dir = "UNKNOWN"
-
-                    if not v:
-                        fallback_path = Path(str(fallback_dir))
-                        if fallback_path.exists() and fallback_path.is_dir() and any(fallback_path.iterdir()):
-                            dir_status = "\033[1;92m[✅ OK]\033[0m"
-                        else:
-                            dir_status = "\033[1;91m[❌ MISSING/EMPTY]\033[0m"
-
-                        route += f" ({fallback_dir}) {dir_status}"
-
-                    print(f"   -> {dep_name}: {route}")
+    for line in format_dag_routing_lines(config, colorize=True):
+        print(line)
 
     print("==================================================\n")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="DevEx CLI: Toggle ETL DAG Stages Dynamically")
+    parser = argparse.ArgumentParser(description="DevEx CLI: Toggle ETL DAG Stages via Non-Destructive Overrides")
     parser.add_argument(
         "--aliases",
         type=str,
@@ -162,12 +188,15 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
 
-    config = load_config()
+    base_cfg = load_config(apply_override=False)
     try:
-        exec_order = config["dag.execution_order"]
+        exec_order = base_cfg["dag.execution_order"]
     except KeyError as e:
-        raise KeyError("[GLOBAL-ARC-25] Strict Config Enforcement: Missing 'dag.execution_order' in global configuration.") from e
+        raise KeyError(
+            "[GLOBAL-ARC-25] Strict Config Enforcement: Missing 'dag.execution_order' in global configuration."
+        ) from e
 
     active_ids = parse_aliases(args.aliases, exec_order)
-    update_ini_files(active_ids, exec_order)
+    created_override = generate_override_file(active_ids, exec_order)
+    print(f"✅ Override file generated: {created_override.as_posix()}")
     print_audit(exec_order)

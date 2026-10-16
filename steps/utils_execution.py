@@ -1,5 +1,5 @@
 # steps/utils_execution.py
-# VERSION ID: 23
+# VERSION ID: 24
 import logging
 import time
 from typing import Callable, List, Tuple, Dict, Any, Optional
@@ -110,7 +110,8 @@ def get_max_threads(config: Dict[str, Any]) -> int:
 def resolve_dependencies(config: Dict[str, Any], run_dir: Path, dag_id: str) -> Dict[str, Path]:
     """
     [REG-GEN-SRC-01] Resolves DAG input directories per primary key 'dag_id'.
-    Supports prefixed current-run stage directories (<idx:02d>_<dep>) as well as fallback overrides.
+    Supports prefixed current-run stage directories (<idx:02d>_<dep>) as well as fallback overrides
+    (fallback_<dep>_run_id, fallback_<dep>_dir, or <dep>.fallback_dir).
     """
     inputs_dict: Dict[str, Path] = {}
     depends_on_key = f"{dag_id}.depends_on"
@@ -132,9 +133,24 @@ def resolve_dependencies(config: Dict[str, Any], run_dir: Path, dag_id: str) -> 
         if use_current:
             inputs_dict[dep] = get_stage_run_dir(config, run_dir, dep)
         else:
+            local_run_id_key = f"{dag_id}.fallback_{dep}_run_id"
             local_fallback_key = f"{dag_id}.fallback_{dep}_dir"
             upstream_fallback_key = f"{dep}.fallback_dir"
-            if local_fallback_key in config:
+
+            if local_run_id_key in config and str(config[local_run_id_key]).strip():
+                raw_run_id = str(config[local_run_id_key]).strip()
+                raw_path = Path(raw_run_id)
+                if raw_path.exists():
+                    fallback_dir = raw_path
+                else:
+                    base_runs_dir = (
+                        Path(str(config["global.output_base_dir"]))
+                        if "global.output_base_dir" in config
+                        else run_dir.parent
+                    )
+                    cand_prefixed = get_stage_run_dir(config, base_runs_dir / raw_run_id, dep)
+                    fallback_dir = cand_prefixed if cand_prefixed.exists() else (base_runs_dir / raw_run_id / dep)
+            elif local_fallback_key in config:
                 fallback_dir = Path(str(config[local_fallback_key]))
             elif upstream_fallback_key in config:
                 fallback_dir = Path(str(config[upstream_fallback_key]))
