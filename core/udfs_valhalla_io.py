@@ -1,26 +1,47 @@
 # core/udfs_valhalla_io.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import json
 import logging
 from typing import Callable, Any, Dict, Optional, List
 import pyarrow as pa
+import shapely
 import shapely.geometry
 import shapely.wkb
 
+from core.udfs_h3_indexing import _iter_atomic_geoms
+
 logger = logging.getLogger(__name__)
+
+
+def _sanitize_polygonal_geom(geom_shape: Any) -> Optional[bytes]:
+    """
+    Ensures the Valhalla shape is topologically valid and strictly polygonal
+    before WKB serialization so downstream ST_MakeValid never degrades into a GeometryCollection.
+    """
+    if geom_shape is None or geom_shape.is_empty:
+        return None
+    if not geom_shape.is_valid and hasattr(shapely, "make_valid"):
+        geom_shape = shapely.make_valid(geom_shape)
+    polys = [g for g in _iter_atomic_geoms(geom_shape) if g.geom_type == "Polygon" and not g.is_empty]
+    if not polys:
+        return None
+    clean_geom = polys[0] if len(polys) == 1 else shapely.geometry.MultiPolygon(polys)
+    return shapely.wkb.dumps(clean_geom)
 
 
 def build_valhalla_isochrone_udf(
     api_url: str,
     smoothing_profiles: Dict[str, Any],
     progress_callback: Optional[Callable[[str, int, int], None]] = None,
-    timeout_sec: int = 30
+    timeout_sec: int = 30,
+    transit_date_time: Optional[str] = None
 ) -> Callable[[pa.Array, pa.Array, pa.Array, pa.Array, pa.Array], pa.Array]:
     """
     [GLOBAL-ARC-12] & [GLOBAL-ARC-49] Vectorized PyArrow UDF for Valhalla HTTP Calls.
     [GLOBAL-ARC-23] Anti-OOM: Converts GeoJSON to binary WKB immediately and returns pa.binary().
     [GLOBAL-ARC-39] Zero-Nested Threading: 1 synchronous HTTP session per worker.
+    [REG-GEN-DAT-01] Injects deterministic reference date_time on transit routing calls.
     """
     import requests
     from requests.adapters import HTTPAdapter
@@ -70,6 +91,9 @@ def build_valhalla_isochrone_udf(
                 "polygons": True
             }
 
+            if costing == "transit" and transit_date_time:
+                req_payload["date_time"] = {"type": 1, "value": transit_date_time}
+
             if costing in smoothing_profiles and contour in smoothing_profiles[costing]:
                 profile = smoothing_profiles[costing][contour]
                 req_payload["denoise"] = float(profile.get("denoise", 1.0))
@@ -91,7 +115,7 @@ def build_valhalla_isochrone_udf(
                 features = data.get("features", [])
                 if features:
                     geom_shape = shapely.geometry.shape(features[0]["geometry"])
-                    results.append(shapely.wkb.dumps(geom_shape))
+                    results.append(_sanitize_polygonal_geom(geom_shape))
                 else:
                     results.append(None)
             except Exception:

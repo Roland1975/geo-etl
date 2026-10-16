@@ -1,5 +1,5 @@
 -- core/sql/build_isochrones_routing.sql
--- VERSION ID: 06
+-- VERSION ID: 07
 -- [GLOBAL-ARC-47] Pure I/O Valhalla WKB Extraction & Island Detection.
 -- [GLOBAL-ARC-10] & [GLOBAL-ARC-37] Strict EPSG:3812 CRS type preservation.
 -- [GLOBAL-ARC-45] Zero LIST/ARRAY, Zero UNNEST.

@@ -1,5 +1,5 @@
 # core/logic_build_isochrones.py
-# VERSION ID: 48
+# VERSION ID: 49
 
 import json
 import ast
@@ -7,7 +7,7 @@ import duckdb
 import logging
 import threading
 from pathlib import Path
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 
 from core.base_processor import BaseMapReduceProcessor
 from core.udfs_spatial import (
@@ -41,6 +41,13 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
             logger.error(f"[GLOBAL-ARC-25] Strict Config Enforcement failed during ValhallaRoutingProcessor init: {e}")
             raise e
 
+        if "global.transit_reference_date" in config and "global.transit_reference_time" in config:
+            ref_d = str(config["global.transit_reference_date"]).strip().strip('"').strip("'")
+            ref_t = str(config["global.transit_reference_time"]).strip().strip('"').strip("'")
+            self.transit_date_time: Optional[str] = f"{ref_d}T{ref_t}"
+        else:
+            self.transit_date_time = None
+
         self.total_calls = 0
         self.processed_calls = 0
         self.peak_memory_mb = 0.0
@@ -49,13 +56,16 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
 
     def _update_progress(self, costing: str, contour: int, batch_size: int = 1) -> None:
         with self.lock:
+            prev_calls = self.processed_calls
             self.processed_calls += batch_size
             current_mem = float(get_docker_stats("geo-etl")["ram_mb"])
             if current_mem > self.peak_memory_mb:
                 self.peak_memory_mb = current_mem
             if self.total_calls > 0:
                 interval = max(1, self.total_calls // 10)
-                if self.processed_calls % interval == 0 or self.processed_calls >= self.total_calls:
+                crossed_step = (self.processed_calls // interval) > (prev_calls // interval)
+                reached_end = (self.processed_calls >= self.total_calls and prev_calls < self.total_calls)
+                if crossed_step or reached_end:
                     pct = min((self.processed_calls / self.total_calls) * 100, 100)
                     logger.info(
                         f"   ⏳ [{costing.upper()} - {contour}m] Routing Progress: "
@@ -75,7 +85,11 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
         _safe_create("h3_polyfill_udf", h3_polyfill_udf, [bytes, int], "BIGINT[]", null_handling="special")
 
         valhalla_wkb_udf = build_valhalla_isochrone_udf(
-            self.api_url, self.smoothing_profiles, self._update_progress, self.valhalla_timeout_sec
+            self.api_url,
+            self.smoothing_profiles,
+            self._update_progress,
+            self.valhalla_timeout_sec,
+            transit_date_time=self.transit_date_time
         )
         _safe_create(
             "valhalla_isochrone_wkb_udf", valhalla_wkb_udf, [float, float, str, int, str],
