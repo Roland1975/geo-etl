@@ -1,8 +1,13 @@
 # tests/global_arc/test_GLOBAL_ARC_23_anti_oom.py
-# VERSION ID: 13
+# VERSION ID: 14
+
+from pathlib import Path
 import duckdb
+import pytest
+
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
+from tests.base_test import read_code_without_comments
 from tests.utils_mock import ContractMockBuilder
 
 
@@ -49,3 +54,32 @@ def test_GLOBAL_ARC_23_connection_tracker(memory_db: duckdb.DuckDBPyConnection) 
     assert "test_ctx" in tracker.active_connections, "Connection was not registered."
     conn.close()
     assert "test_ctx" not in tracker.active_connections, "Connection was not unregistered on close."
+
+
+def test_GLOBAL_ARC_23_no_direct_duckdb_connect() -> None:
+    """
+    [GLOBAL-ARC-1] & [GLOBAL-ARC-23] Static Meta-Test: DuckDB Connection Factory Confinement.
+    Scans core/, executors/, steps/, tools/, and main.py (excluding core/engine.py)
+    to forbid direct calls to duckdb.connect(), ensuring 100% of connections pass
+    through get_duckdb_connection() and ConnectionTracker.
+    """
+    target_files = [Path("main.py")]
+    for folder in (Path("core"), Path("executors"), Path("steps"), Path("tools")):
+        if folder.exists():
+            target_files.extend(sorted(folder.rglob("*.py")))
+
+    violations = []
+    for py_file in target_files:
+        if not py_file.exists() or py_file.as_posix() == "core/engine.py":
+            continue
+        clean_code = read_code_without_comments(py_file)
+        for line_no, line in enumerate(clean_code.splitlines(), start=1):
+            if "duckdb.connect(" in line:
+                violations.append(f"{py_file.as_posix()}:{line_no}: {line.strip()}")
+
+    if violations:
+        pytest.fail(
+            "[GLOBAL-ARC-1] & [GLOBAL-ARC-23] Direct 'duckdb.connect(' call detected outside core/engine.py. "
+            "All connections MUST use get_duckdb_connection() to enforce PRAGMAs and ConnectionTracker:\n"
+            + "\n".join(violations)
+        )

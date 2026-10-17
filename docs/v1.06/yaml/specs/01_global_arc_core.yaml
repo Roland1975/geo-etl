@@ -1,5 +1,5 @@
-# docs/v1.05/yaml/specs/01_global_arc_core.yaml
-# VERSION ID: 02
+# docs/v1.06/yaml/specs/01_global_arc_core.yaml
+# VERSION ID: 03
 document:
   title: "Architectural Constraints - Core Engine & Resilience (GLOBAL-ARC 01-27)"
   description: "Règles fondamentales du moteur DuckDB, de la Time Capsule, de la géométrie, du typage statique et de la gestion Fail-Fast."
@@ -11,7 +11,7 @@ specifications:
     title: "Dual-Engine Architecture"
     description: "Bascule dynamique entre le mode d'exécution en mémoire (optimisé pour la vitesse) et le mode disque (spill-to-disk permettant une mise à l'échelle Out-of-Core)."
     implementation: "get_duckdb_connection()"
-    test_binding: "N/A"
+    test_binding: "test_GLOBAL_ARC_23_anti_oom.py"
 
   - id: "GLOBAL-ARC-4"
     perimeters:

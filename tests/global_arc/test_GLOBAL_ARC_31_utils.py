@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_31_utils.py
-# VERSION ID: 09
+# VERSION ID: 11
 
 import pytest
 from pathlib import Path
@@ -126,3 +126,53 @@ def test_GLOBAL_ARC_31_code_deduplication_guardrails() -> None:
             f"[GLOBAL-ARC-31] Manual 'filter_in' parsing detected in {filter_consumer.as_posix()}. "
             f"Delegate to ParquetContractValidator.get_semantic_filter_mappings() instead."
         )
+def test_GLOBAL_ARC_31_base_qa_controller_and_header_guardrails() -> None:
+    """
+    [GLOBAL-ARC-31] & [UI-PORTAL-01] Static Guardrails:
+    1. Enforces BaseQAController monopoly over Jinja2 FileSystemLoader and .get_template() across steps/*.py.
+    2. Enforces 2-line header compliance (# <path> + # VERSION ID: XX) and fractal file length bounds
+       across all production Python modules (config/, core/, executors/, steps/, tools/, main.py).
+    """
+    for step_file in sorted(Path("steps").glob("*.py")):
+        if step_file.name == "base_qa_controller.py":
+            continue
+        clean_code = read_code_without_comments(step_file)
+        assert "FileSystemLoader(" not in clean_code and ".get_template(" not in clean_code, (
+            f"[GLOBAL-ARC-31] Direct Jinja2 instantiation detected in {step_file.as_posix()}. "
+            f"All QA HTML rendering MUST delegate to BaseQAController.render_to_file()."
+        )
+
+    prod_files = [Path("main.py")]
+    for folder in (Path("config"), Path("core"), Path("executors"), Path("steps"), Path("tools")):
+        if folder.exists():
+            prod_files.extend(sorted(folder.glob("*.py")))
+
+    header_violations = []
+    fractal_violations = []
+
+    for py_file in prod_files:
+        if not py_file.exists():
+            continue
+        rel_path = py_file.as_posix()
+        lines = py_file.read_text(encoding="utf-8").splitlines()
+        if len(lines) < 2:
+            header_violations.append(f"{rel_path}: fewer than 2 lines")
+            continue
+
+        expected_line1 = f"# {rel_path}"
+        if lines[0].strip() != expected_line1:
+            header_violations.append(f"{rel_path}: line 1 is '{lines[0].strip()}', expected '{expected_line1}'")
+        if not lines[1].strip().startswith("# VERSION ID:"):
+            header_violations.append(f"{rel_path}: line 2 is '{lines[1].strip()}', expected '# VERSION ID: XX'")
+
+        max_lines = 520 if rel_path.startswith("tools/") else 260
+        if len(lines) > max_lines:
+            fractal_violations.append(f"{rel_path}: {len(lines)} lines (exceeds ceiling of {max_lines})")
+
+    if header_violations or fractal_violations:
+        msgs = []
+        if header_violations:
+            msgs.append("Header violations:\n  - " + "\n  - ".join(header_violations))
+        if fractal_violations:
+            msgs.append("Fractal size violations:\n  - " + "\n  - ".join(fractal_violations))
+        pytest.fail("[GLOBAL-ARC-31] Production codebase hygiene violation:\n" + "\n".join(msgs))
