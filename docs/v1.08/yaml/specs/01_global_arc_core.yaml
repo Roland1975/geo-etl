@@ -1,4 +1,4 @@
-# docs/v1.07/yaml/specs/01_global_arc_core.yaml
+# docs/v1.08/yaml/specs/01_global_arc_core.yaml
 # VERSION ID: 03
 document:
   title: "Architectural Constraints - Core Engine & Resilience (GLOBAL-ARC 01-27)"

@@ -1,4 +1,4 @@
-# docs/v1.07/yaml/pipeline/compute_metrics.yaml
+# docs/v1.08/yaml/pipeline/compute_metrics.yaml
 # VERSION ID: 17
 document:
   title: "GEO ETL Pipeline - Compute Metrics"

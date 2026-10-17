@@ -1,11 +1,12 @@
 # tests/global_arc/test_GLOBAL_ARC_31_utils.py
-# VERSION ID: 11
+# VERSION ID: 13
 
 import pytest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 from config.settings import StrictConfig
 from core.parquet_contracts import ParquetContractValidator
+from core.utils_logging_cli import get_latest_doc_version
 from steps.utils_execution import (
     get_max_threads,
     get_stage_dir_name,
@@ -128,10 +129,12 @@ def test_GLOBAL_ARC_31_code_deduplication_guardrails() -> None:
         )
 def test_GLOBAL_ARC_31_base_qa_controller_and_header_guardrails() -> None:
     """
-    [GLOBAL-ARC-31] & [UI-PORTAL-01] Static Guardrails:
+    [GLOBAL-ARC-31], [DECOUPLED_MICRO_VERSIONING] & [FRACTAL_ARCHITECTURE] Static Guardrails:
     1. Enforces BaseQAController monopoly over Jinja2 FileSystemLoader and .get_template() across steps/*.py.
-    2. Enforces 2-line header compliance (# <path> + # VERSION ID: XX) and fractal file length bounds
-       across all production Python modules (config/, core/, executors/, steps/, tools/, main.py).
+    2. Enforces unified fractal file length bounds (<= 260 lines) across all production Python modules
+       (config/, core/, executors/, steps/, tools/, main.py).
+    3. Enforces 2-line header compliance (<prefix> <path> + <prefix> VERSION ID: XX) across production
+       and test Python modules, YAML contracts/specs, INI fragments, and SQL queries.
     """
     for step_file in sorted(Path("steps").glob("*.py")):
         if step_file.name == "base_qa_controller.py":
@@ -142,32 +145,54 @@ def test_GLOBAL_ARC_31_base_qa_controller_and_header_guardrails() -> None:
             f"All QA HTML rendering MUST delegate to BaseQAController.render_to_file()."
         )
 
-    prod_files = [Path("main.py")]
+    prod_py_files = [Path("main.py")]
     for folder in (Path("config"), Path("core"), Path("executors"), Path("steps"), Path("tools")):
         if folder.exists():
-            prod_files.extend(sorted(folder.glob("*.py")))
+            prod_py_files.extend(sorted(folder.glob("*.py")))
 
-    header_violations = []
     fractal_violations = []
-
-    for py_file in prod_files:
+    for py_file in prod_py_files:
         if not py_file.exists():
             continue
-        rel_path = py_file.as_posix()
         lines = py_file.read_text(encoding="utf-8").splitlines()
+        max_lines = 260
+        if len(lines) > max_lines:
+            fractal_violations.append(f"{py_file.as_posix()}: {len(lines)} lines (exceeds ceiling of {max_lines})")
+
+    latest_ver = get_latest_doc_version()
+    header_targets = list(prod_py_files)
+    header_targets.extend([p for p in sorted(Path("tests").rglob("*.py")) if p.name != "__init__.py"])
+    header_targets.extend(sorted(Path("config").rglob("*.yaml")))
+    header_targets.extend(sorted(Path("config/ini").glob("*.ini")))
+    header_targets.extend(sorted(Path("core/sql").glob("*.sql")))
+    header_targets.extend(sorted(Path("steps/sql").glob("*.sql")))
+    docs_yaml_dir = Path(f"docs/{latest_ver}/yaml")
+    if docs_yaml_dir.exists():
+        header_targets.extend(sorted(docs_yaml_dir.rglob("*.yaml")))
+
+    prefix_map = {".py": "#", ".yaml": "#", ".ini": ";", ".sql": "--"}
+    header_violations = []
+
+    for fpath in header_targets:
+        if not fpath.exists():
+            continue
+        rel_path = fpath.as_posix()
+        prefix = prefix_map.get(fpath.suffix, "#")
+        lines = fpath.read_text(encoding="utf-8").splitlines()
         if len(lines) < 2:
             header_violations.append(f"{rel_path}: fewer than 2 lines")
             continue
 
-        expected_line1 = f"# {rel_path}"
-        if lines[0].strip() != expected_line1:
-            header_violations.append(f"{rel_path}: line 1 is '{lines[0].strip()}', expected '{expected_line1}'")
-        if not lines[1].strip().startswith("# VERSION ID:"):
-            header_violations.append(f"{rel_path}: line 2 is '{lines[1].strip()}', expected '# VERSION ID: XX'")
+        idx = 1 if (lines[0].startswith("#!") and len(lines) > 2) else 0
+        expected_line1 = f"{prefix} {rel_path}"
+        expected_line2_prefix = f"{prefix} VERSION ID:"
 
-        max_lines = 520 if rel_path.startswith("tools/") else 260
-        if len(lines) > max_lines:
-            fractal_violations.append(f"{rel_path}: {len(lines)} lines (exceeds ceiling of {max_lines})")
+        if lines[idx].strip() != expected_line1:
+            header_violations.append(f"{rel_path}: line {idx + 1} is '{lines[idx].strip()}', expected '{expected_line1}'")
+        if not lines[idx + 1].strip().startswith(expected_line2_prefix):
+            header_violations.append(
+                f"{rel_path}: line {idx + 2} is '{lines[idx + 1].strip()}', expected '{expected_line2_prefix} XX'"
+            )
 
     if header_violations or fractal_violations:
         msgs = []
@@ -175,4 +200,49 @@ def test_GLOBAL_ARC_31_base_qa_controller_and_header_guardrails() -> None:
             msgs.append("Header violations:\n  - " + "\n  - ".join(header_violations))
         if fractal_violations:
             msgs.append("Fractal size violations:\n  - " + "\n  - ".join(fractal_violations))
-        pytest.fail("[GLOBAL-ARC-31] Production codebase hygiene violation:\n" + "\n".join(msgs))
+        pytest.fail("[GLOBAL-ARC-31] Codebase header or fractal hygiene violation:\n" + "\n".join(msgs))
+
+def test_GLOBAL_ARC_31_strict_mvc_and_template_guardrails() -> None:
+    """
+    [GLOBAL-ARC-31], [TOOL-AUDIT-02], [TOOL-AUDIT-05] & [UI-PORTAL-01] Static Guardrails:
+    1. Pure MVC QA Controllers (qa_semantic.py, qa_spatial.py, qa_portal.py) must remain 100% decoupled
+       from DuckDB (no get_duckdb_connection, duckdb.connect, or import duckdb).
+    2. Component-Driven Templates: steps/templates/components/ must isolate macros/scripts and every
+       Jinja2 template in steps/templates/**/*.j2 must stay <= 360 lines.
+    """
+    pure_mvc_controllers = [
+        Path("steps/qa_semantic.py"),
+        Path("steps/qa_spatial.py"),
+        Path("steps/qa_portal.py")
+    ]
+    mvc_violations = []
+    for ctrl in pure_mvc_controllers:
+        if not ctrl.exists():
+            continue
+        clean_code = read_code_without_comments(ctrl)
+        for forbidden in ("get_duckdb_connection", "duckdb.connect", "import duckdb"):
+            if forbidden in clean_code:
+                mvc_violations.append(f"{ctrl.as_posix()} contains forbidden '{forbidden}'")
+
+    template_violations = []
+    templates_dir = Path("steps/templates")
+    components_dir = templates_dir / "components"
+    if not components_dir.exists() or len(list(components_dir.glob("*.j2"))) < 4:
+        template_violations.append("steps/templates/components/ must contain isolated component/macro .j2 files")
+
+    max_j2_lines = 360
+    if templates_dir.exists():
+        for j2_file in sorted(templates_dir.rglob("*.j2")):
+            line_count = len(j2_file.read_text(encoding="utf-8").splitlines())
+            if line_count > max_j2_lines:
+                template_violations.append(
+                    f"{j2_file.as_posix()}: {line_count} lines (exceeds ceiling of {max_j2_lines})"
+                )
+
+    if mvc_violations or template_violations:
+        msgs = []
+        if mvc_violations:
+            msgs.append("Pure MVC DuckDB isolation violations:\n  - " + "\n  - ".join(mvc_violations))
+        if template_violations:
+            msgs.append("Component-Driven Template size violations:\n  - " + "\n  - ".join(template_violations))
+        pytest.fail("[GLOBAL-ARC-31] MVC or Template guardrail violation:\n" + "\n".join(msgs))

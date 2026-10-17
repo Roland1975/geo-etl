@@ -1,4 +1,4 @@
-# docs/v1.07/yaml/pipeline/build_feature_store.yaml
+# docs/v1.08/yaml/pipeline/build_feature_store.yaml
 # VERSION ID: 07
 document:
   title: "GEO ETL Pipeline - Build Feature Store"

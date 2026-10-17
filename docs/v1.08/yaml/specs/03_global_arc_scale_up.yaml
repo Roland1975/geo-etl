@@ -1,5 +1,5 @@
-# docs/v1.07/yaml/specs/03_global_arc_scale_up.yaml
-# VERSION ID: 06
+# docs/v1.08/yaml/specs/03_global_arc_scale_up.yaml
+# VERSION ID: 07
 document:
   title: "Architectural Constraints - Scale-Up, Multi-Processing & Config (GLOBAL-ARC 40-50 / CFG)"
   description: "Règles de montée en charge industrielle : isolation lexicale, Map-Reduce asymétrique, schéma relationnel plat, télémétrie Docker Cgroups, ProcessPoolExecutor spawn et Z-Ordering sur origin_h3_cell."
@@ -46,8 +46,8 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Parquet Writer Throttling (Anti-Spike)"
-    description: "Tout export COPY massif doit imposer un ROW_GROUP_SIZE strict via le profil matériel actif pour empêcher DuckDB d'allouer des buffers de compression immenses en RAM."
-    implementation: "COPY ... (FORMAT PARQUET, ROW_GROUP_SIZE X)"
+    description: "Tout export COPY massif (workers Map-Reduce, ingestion et BaseExecutor.export_and_validate) doit imposer un ROW_GROUP_SIZE strict via le profil matériel actif (global.parquet_row_group_size) pour empêcher DuckDB d'allouer des buffers de compression immenses en RAM."
+    implementation: "COPY ... (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE X) & BaseExecutor.export_and_validate(strict_row_group=True)"
     test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"
 
   - id: "GLOBAL-ARC-44"

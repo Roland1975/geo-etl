@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_40_44_scale_up.py
-# VERSION ID: 14
+# VERSION ID: 15
 
 import pytest
 import re
@@ -159,4 +159,41 @@ def test_GLOBAL_ARC_44_zero_ram_reduce_view() -> None:
         has_delegated_view = "self.create_chunks_view(" in content
         assert has_direct_view or has_delegated_view, (
             f"[GLOBAL-ARC-44] Architecture Violation: {logic_file.name} must implement or invoke a virtual VIEW for chunk assembly."
+        )
+
+def test_GLOBAL_ARC_43_parquet_writer_throttling() -> None:
+    """
+    [GLOBAL-ARC-43] Parquet Writer Throttling (Anti-Spike).
+    Verifies that all massive Parquet export modules explicitly enforce ROW_GROUP_SIZE
+    during COPY ... (FORMAT PARQUET) and that AssembleMetricsExecutor enforces strict_row_group=True.
+    """
+    direct_copy_modules = [
+        Path("executors/base_executor.py"),
+        Path("core/logic_ingest_overture_transit.py"),
+        Path("core/logic_build_entity_store.py"),
+        Path("core/logic_build_isochrones.py"),
+        Path("core/logic_polyfill_isochrones.py"),
+        Path("core/logic_smooth_isochrones.py"),
+        Path("core/logic_compute_metrics.py")
+    ]
+    violations = []
+    for mod in direct_copy_modules:
+        if not mod.exists():
+            violations.append(f"Missing module: {mod.as_posix()}")
+            continue
+        clean_code = read_code_without_comments(mod, strip_sql_comments=True)
+        if "ROW_GROUP_SIZE" not in clean_code:
+            violations.append(f"{mod.as_posix()}: missing explicit ROW_GROUP_SIZE in Parquet COPY export")
+
+    assemble_exec = Path("executors/exec_assemble_metrics.py")
+    if not assemble_exec.exists():
+        violations.append(f"Missing module: {assemble_exec.as_posix()}")
+    else:
+        clean_assemble = read_code_without_comments(assemble_exec)
+        if "strict_row_group=True" not in clean_assemble:
+            violations.append(f"{assemble_exec.as_posix()}: missing strict_row_group=True in export_and_validate call")
+
+    if violations:
+        pytest.fail(
+            "[GLOBAL-ARC-43] Parquet Writer Throttling violation:\n  - " + "\n  - ".join(violations)
         )
