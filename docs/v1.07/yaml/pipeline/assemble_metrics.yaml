@@ -1,0 +1,38 @@
+# docs/v1.07/yaml/pipeline/assemble_metrics.yaml
+# VERSION ID: 03
+document:
+  title: "GEO ETL Pipeline - Assemble Metrics"
+  description: "Phase REDUCE finale de l'ETL (The Clean Slate) garantissant l'assemblage de la matrice d'accessibilité par origin_h3_cell sans saturation RAM."
+
+steps:
+  - id: "assemble_metrics"
+    title: "Assemble Metrics: Analytics Reduce Phase (Assembly)"
+    qa_role: "accessibility_metrics"
+    ini_keys:
+      - key: "assemble_metrics.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape."
+      - key: "assemble_metrics.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendance exclusive envers la phase Map (['compute_metrics'])."
+    data_flow:
+      read: "Map Phase parquet chunks resolved dynamically via the DAG inputs_dict."
+      write: "Final analytical metrics_mode_Xm_toi.parquet files (1-1 per routed origin_h3_cell) in data/runs/ISO_XXXXXX/assemble_metrics/."
+    tasks:
+      - id: "1"
+        name: "Zero-RAM Streaming View Generation [GLOBAL-ARC-44]"
+        details:
+          - "Instantiate a purely virtual CREATE VIEW mapping all written chunks from compute_metrics."
+      - id: "2"
+        name: "Final Scalar Reduction"
+        details:
+          - "Execute the terminal GROUP BY origin_h3_cell applying SUM() to the partial counts."
+      - id: "3"
+        name: "Data Contract Validation"
+        details:
+          - "Strictly validate the final Metrics Schema [GLOBAL-ARC-36] against the SSOT before export."
+    business_logic: >
+      L'étape `assemble_metrics` incarne le pattern Reduce ("The Clean Slate"). Elle démarre dans un environnement mémoire vierge,
+      protégé de toute fragmentation engendrée par les jointures précédentes.
+      Elle lit les chunks persistés par `compute_metrics` via une vue virtuelle streaming [GLOBAL-ARC-44] et effectue un
+      `GROUP BY` final ultra-léger (`GROUP BY origin_h3_cell`, `SUM`) sur les entiers scalaires [GLOBAL-ARC-45]. Le livrable est validé Zero Trust.

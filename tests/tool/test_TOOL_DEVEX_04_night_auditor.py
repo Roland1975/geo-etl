@@ -1,5 +1,5 @@
 # tests/tool/test_TOOL_DEVEX_04_night_auditor.py
-# VERSION ID: 04
+# VERSION ID: 07
 
 import json
 import subprocess
@@ -9,12 +9,56 @@ import pytest
 
 from tools.night_auditor import (
     DEFAULT_AGY_MODEL,
+    DEFAULT_MISSIONS_DIR,
     _ensure_high_thinking_settings,
     build_mission_payload,
     extract_active_inbox_questions,
+    load_night_missions_contract,
     resolve_target_run_dir,
     run_night_auditor,
 )
+
+
+def test_TOOL_DEVEX_04_ssot_contract_and_fractal_limits() -> None:
+    """
+    [TOOL-DEVEX-04], [GLOBAL-ARC-12] & [GLOBAL-ARC-31] Validates that config/nights_missions/*.yaml
+    is structured into distinct fractal files, loaded as SSOT with immutable stage primary key 'id's,
+    and enforces fractal line limits (< 180 lines) across tools/night_auditor.py and tools/utils_night_auditor.py.
+    """
+    assert not Path("config/night_missions.yaml").exists(), (
+        "Legacy monolithic config/night_missions.yaml must be removed in favor of config/nights_missions/*.yaml."
+    )
+    assert DEFAULT_MISSIONS_DIR.exists() and DEFAULT_MISSIONS_DIR.is_dir()
+
+    expected_files = {
+        "00_defaults.yaml",
+        "01_mission_1.yaml",
+        "02_mission_2.yaml",
+        "03_mission_3.yaml",
+        "04_mission_4.yaml",
+        "05_inbox.yaml",
+    }
+    actual_files = {p.name for p in DEFAULT_MISSIONS_DIR.glob("*.yaml")}
+    assert expected_files.issubset(actual_files)
+
+    contract = load_night_missions_contract()
+    assert contract["defaults"]["model"] == DEFAULT_AGY_MODEL
+    assert contract["defaults"]["effort"] == "high"
+    assert set(contract["missions"].keys()) == {"mission_1", "mission_2", "mission_3", "mission_4", "inbox"}
+
+    for m_id, m_cfg in contract["missions"].items():
+        assert m_id in contract["_source_files"]
+        for stage_id in m_cfg["stages"]:
+            assert not stage_id[0].isdigit(), (
+                f"[PRIMARY_KEY_ID_NOMENCLATURE] Mission '{m_id}' stage '{stage_id}' must not contain an idx prefix."
+            )
+
+    for mod_path in (Path("tools/night_auditor.py"), Path("tools/utils_night_auditor.py")):
+        assert mod_path.exists(), f"Missing fractal module: {mod_path.as_posix()}"
+        line_count = len(mod_path.read_text(encoding="utf-8").splitlines())
+        assert line_count < 180, (
+            f"[FRACTAL_ARCHITECTURE] {mod_path.as_posix()} has {line_count} lines (ceiling: 180)."
+        )
 
 
 def test_TOOL_DEVEX_04_ensure_high_thinking_settings_idempotent(tmp_path: Path) -> None:
@@ -56,7 +100,7 @@ def test_TOOL_DEVEX_04_ensure_high_thinking_settings_idempotent(tmp_path: Path) 
 def test_TOOL_DEVEX_04_resolve_latest_run_and_payload_assembly(tmp_path: Path) -> None:
     """
     [TOOL-DEVEX-04] Validates automatic detection of the latest ISO_* run directory
-    and context payload assembly across missions 1 to 4.
+    and Data-Driven context payload assembly across missions 1 and 2.
     """
     runs_dir = tmp_path / "data" / "runs"
     old_run = runs_dir / "ISO_20261015T120000"
@@ -96,9 +140,12 @@ def test_TOOL_DEVEX_04_inbox_short_circuit_and_headless_execution(
     tmp_path: Path
 ) -> None:
     """
-    [TOOL-DEVEX-04] & [GLOBAL-ARC-14] Validates that:
-    1. An empty Night Inbox (containing only HTML comments and headings) short-circuits without calling agy.
-    2. An active Night Inbox triggers `agy` with the requested `--model` and `--effort` and writes the Markdown report.
+    [TOOL-DEVEX-04], [GLOBAL-ARC-4] & [GLOBAL-ARC-14] Validates that:
+    1. An empty Night Inbox (containing only HTML comments and headings) short-circuits without calling agy
+       and does not copy 05_inbox.yaml, night_questions.md, or write payload_manifest.log.
+    2. Active missions trigger `agy`, write the Markdown report, freeze their mission YAML orders
+       (00_defaults.yaml, 01_mission_1.yaml, 05_inbox.yaml, night_questions.md), and log every passed file
+       in <run_dir>/night_audits/payload_manifest.log.
     """
     run_dir = tmp_path / "data" / "runs" / "ISO_20261016T230000"
     run_dir.mkdir(parents=True)
@@ -121,6 +168,9 @@ def test_TOOL_DEVEX_04_inbox_short_circuit_and_headless_execution(
     )
     assert reports_empty == []
     assert mock_subproc.call_count == 0
+    assert not (run_dir / "night_audits" / "05_inbox.yaml").exists()
+    assert not (run_dir / "night_audits" / "night_questions.md").exists()
+    assert not (run_dir / "night_audits" / "payload_manifest.log").exists()
 
     inbox_file.write_text(
         "# docs/night_questions.md\n## Active Questions\n- How can we optimize Z-Order range skipping in compute_metrics?\n",
@@ -149,9 +199,23 @@ def test_TOOL_DEVEX_04_inbox_short_circuit_and_headless_execution(
     assert first_cmd[model_idx + 1] == "gemini-3.8-flash-low"
     assert "-p" in first_cmd
     assert first_cmd[-1].startswith("/NIGHT_AUDIT")
-    assert "geo_etl_night_audit_payload.txt" in first_cmd[-1]
+    assert "geo_etl_night_payload_mission_1.txt" in first_cmd[-1]
 
-    inbox_report = run_dir / "night_audits" / "05_night_inbox_answers.md"
+    night_audits_dir = run_dir / "night_audits"
+    assert (night_audits_dir / "00_defaults.yaml").exists()
+    assert (night_audits_dir / "01_mission_1.yaml").exists()
+    assert (night_audits_dir / "05_inbox.yaml").exists()
+    assert (night_audits_dir / "night_questions.md").exists()
+
+    manifest_file = night_audits_dir / "payload_manifest.log"
+    assert manifest_file.exists()
+    manifest_text = manifest_file.read_text(encoding="utf-8")
+    assert "MISSION: mission_1 | MODEL: gemini-3.8-flash-low | EFFORT: low" in manifest_text
+    assert "MISSION: inbox | MODEL: gemini-3.8-flash-low | EFFORT: low" in manifest_text
+    assert "meta_prompt.yaml" in manifest_text
+    assert "NIGHT_INBOX" in manifest_text
+
+    inbox_report = night_audits_dir / "05_night_inbox_answers.md"
     assert inbox_report.exists()
     assert "[GLOBAL-ARC-50]" in inbox_report.read_text(encoding="utf-8")
 

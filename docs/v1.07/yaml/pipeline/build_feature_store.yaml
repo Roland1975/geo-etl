@@ -1,0 +1,53 @@
+# docs/v1.07/yaml/pipeline/build_feature_store.yaml
+# VERSION ID: 07
+document:
+  title: "GEO ETL Pipeline - Build Feature Store"
+  description: "Génération du Feature Store spatialisé (Node Schema) via EQUI-JOIN natif BIGINT sous architecture DAG."
+
+steps:
+  - id: "build_feature_store"
+    title: "Build Feature Store: Spatial Node Schema"
+    qa_role: "spatial_feature_store"
+    ini_keys:
+      - key: "build_feature_store.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape."
+      - key: "build_feature_store.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Déclaration de la dépendance amont (ex: ['filter_entity_store'])."
+      - key: "build_feature_store.load_[dep]_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Résolution de la stratégie de lecture (Run courant vs Fallback)."
+      - key: "build_feature_store.fallback_dir"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Chemin du dossier de secours utilisé si la dépendance est inactive."
+      - key: "global.h3_resolutions"
+        tag: "[REG-H3-SCH-02]"
+        description: "Liste des résolutions H3 générées en parallèle pour le Feature Store (ex: [8, 9, 10])."
+    data_flow:
+      read: "Filtered GeoParquets resolved via the DAG inputs_dict."
+      write: "Vertical feature_store_resX_toi.parquet files, written in data/runs/ISO_XXXXXX/build_feature_store/."
+    tasks:
+      - id: "1"
+        name: "Resolution Decoupling & Exhaustive Hydration"
+        details:
+          - "Strictly resolve routing source encapsulated within the stage [REG-GEN-SRC-01]."
+          - "Read global.h3_resolutions from INI to generate multi-resolution Feature Store tables concurrently."
+          - "Execute dynamic EQUI-JOIN across ALL activated schemas mapping all available geometries to prevent data leaks."
+          - "Unnest H3 native BIGINT arrays to verticalize spatial relationships."
+      - id: "2"
+        name: "Siblings Unpacking & Flat Vertical Output"
+        details:
+          - "Unpack and inject siblings_ids into primary entity streams to restore the volumetry of compressed entities [REG-FLT-DEDUP-01]."
+          - "Emit a strictly flat relational schema (h3_index, entity_id, theme, type) without VARCHAR[] arrays to confine RAM usage [GLOBAL-ARC-23] [GLOBAL-ARC-45]."
+      - id: "3"
+        name: "Data Contract (Node Schema) [GLOBAL-ARC-36]"
+        details:
+          - "Cardinality: 1-N flat relational rows per Spatial Cell."
+          - "GeoParquet Contract [REG-H3-SCH-02]: Strictly validated at runtime against SSOT."
+    business_logic: >
+      L'étape `build_feature_store` pivote l'architecture d'une vue orientée "entité" vers une vue orientée "cellule spatiale" [REG-H3-SCH-02].
+      L'exécuteur résout sa source dynamiquement [REG-GEN-SRC-01] et génère la table verticale en dépliant les relations
+      via l'index H3 BIGINT natif [GLOBAL-ARC-12] [GLOBAL-ARC-45].
+      Les entités compressées (`siblings_ids`) sont déballées (unpacking) et réinjectées [REG-FLT-DEDUP-01], éliminant tout tableau `VARCHAR[]` pour prévenir les pics mémoire [GLOBAL-ARC-23].
+      Le livrable est validé Zero Trust [GLOBAL-ARC-36] et audité sous le `qa_role` `spatial_feature_store`.

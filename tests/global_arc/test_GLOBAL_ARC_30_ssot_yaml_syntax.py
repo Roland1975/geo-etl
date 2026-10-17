@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_30_ssot_yaml_syntax.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 from typing import Set, List
@@ -13,10 +13,10 @@ from steps.utils_audit import _sanitize_for_yaml
 def test_GLOBAL_ARC_30_yaml_syntax_integrity() -> None:
     """
     [GLOBAL-ARC-30] Contract-Driven Runtime (Meta-Test).
-    Verifies that ALL YAML files (SSOT, Specs, Pipelines) in the project
+    Verifies that ALL YAML files (SSOT Contracts, Night Missions, Specs, Pipelines) in the project
     are syntactically valid and can be parsed by yaml.safe_load.
     """
-    yaml_dirs = [Path("config/contracts"), Path("docs")]
+    yaml_dirs = [Path("config"), Path("docs")]
 
     yaml_files = []
     for d in yaml_dirs:

@@ -1,0 +1,55 @@
+# docs/v1.07/yaml/pipeline/build_entity_store.yaml
+# VERSION ID: 10
+document:
+  title: "GEO ETL Pipeline - Build Entity Store"
+  description: "Ancrage spatial C++ multi-threadé, reprojection Lambert 2008, parallélisation H3 multi-processus 'spawn' (Destruction du GIL) et couverture WKB exhaustive des géométries mixtes (base_water) sous architecture DAG [GLOBAL-ARC-20] [GLOBAL-ARC-42] [GLOBAL-ARC-44] [GLOBAL-ARC-48] [GLOBAL-ARC-49] [REG-GEO-04]."
+
+steps:
+  - id: "build_entity_store"
+    title: "Build Entity Store: Spatial Anchoring & Master Densification"
+    qa_role: "spatial_indexing"
+    ini_keys:
+      - key: "build_entity_store.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape d'indexation."
+      - key: "build_entity_store.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Liste de déclaration des dépendances amont (ex: ['ingest_overture_transit'])."
+      - key: "build_entity_store.load_[dep]_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Contrôle si le moteur consomme les données issues du run actif ou pioche dans le fallback."
+      - key: "build_entity_store.fallback_dir"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Chemin du dossier de secours utilisé dynamiquement si la dépendance amont est inactive."
+      - key: "global.h3_resolutions"
+        tag: "[REG-H3-RES-01]"
+        description: "Tableau des résolutions d'indexation spatiale H3 à générer."
+      - key: "global.segmentize_step_m"
+        tag: "[REG-H3-POLY-02]"
+        description: "Pas métrique forçant l'ajout de sommets intermédiaires sur les segments routiers."
+    data_flow:
+      read: "WGS84 Parquets résolus dynamiquement via le DAG (depuis inputs_dict ou fallback_dir)."
+      write: "Reprojected Parquets (EPSG:3812) containing exhaustive native H3 indexing (BIGINT[]), written in data/runs/ISO_XXXXXX/build_entity_store/."
+    tasks:
+      - id: "1"
+        name: "Master C++ Spatial Clipping & Reprojection [GLOBAL-ARC-42] [REG-GEN-GEO-01] [GLOBAL-ARC-37]"
+        details:
+          - "Resolve routing inputs strictly encapsulated within the stage via the DAG inputs_dict [REG-GEN-SRC-01]."
+          - "Execute BBOX pre-filtering [REG-GEN-GEO-01], physical ST_Intersection, 1D/0D degradation pruning [GLOBAL-ARC-22], and ST_Transform to EPSG:3812 on the multi-threaded Master DuckDB connection (PRAGMA threads=cpu_max_workers) [GLOBAL-ARC-42]."
+          - "Partition reprojected features into balanced batch_id chunks and spill to a temporary Parquet file unlinked immediately after worker completion [GLOBAL-ARC-23]."
+      - id: "2"
+        name: "Spawn Multi-Process Vectorized PyArrow H3 Indexing [GLOBAL-ARC-20] [GLOBAL-ARC-48] [GLOBAL-ARC-49] [REG-GEO-04]"
+        details:
+          - "Spawn isolated OS worker processes via ProcessPoolExecutor using multiprocessing.get_context('spawn') to destroy the Python GIL while enforcing pa.set_cpu_count(1), pa.set_io_thread_count(1), PRAGMA threads=1, and asymmetric worker RAM limits [GLOBAL-ARC-42] [GLOBAL-ARC-48]."
+          - "Densify linear networks every global.segmentize_step_m via vectorized PyArrow UDFs (ST_Segmentize_UDF, ST_DumpPoints_UDF with binary IEEE-754 WKB struct packing) [REG-H3-POLY-02]."
+          - "Compute exhaustive h3_resX BIGINT[] arrays directly from WGS84 WKB (clipped_wkb) across all topologies (Polygon interior polyfill + densified rings, densified LineString/MultiLineString segments for mixed schemas like base_water, Point/MultiPoint, and centroid fallback) [REG-GEO-04]."
+      - id: "3"
+        name: "Zero-RAM Virtual VIEW Reduce & Throttled Parquet Export [GLOBAL-ARC-43] [GLOBAL-ARC-44] [REG-H3-SCH-01]"
+        details:
+          - "Assemble worker chunks via a zero-RAM virtual CREATE VIEW enforcing explicit GEOMETRY('EPSG:3812') casting [GLOBAL-ARC-37] [GLOBAL-ARC-44]."
+          - "Stream to Parquet with strict ROW_GROUP_SIZE throttling [GLOBAL-ARC-43], validate against SSOT [GLOBAL-ARC-36], and clean up temporary chunk directories."
+    business_logic: >
+      L'étape `build_entity_store` opère comme l'ancre géospatiale du pipeline DAG en combinant la puissance C++ de DuckDB et le parallélisme multi-processus Python.
+      Les étapes purement C++ (pré-filtrage BBOX [REG-GEN-GEO-01], découpage spatial `ST_Intersection`, purge des dégradations dimensionnelles [GLOBAL-ARC-22] et reprojection Lambert 2008 `EPSG:3812` [GLOBAL-ARC-37]) s'exécutent sur la connexion Maîtresse multi-threadée (`PRAGMA threads=cpu_max_workers`) [GLOBAL-ARC-42].
+      Pour briser le verrou du GIL Python lors de l'appel aux UDFs vectorisées PyArrow (`type='arrow'`) [GLOBAL-ARC-20] [GLOBAL-ARC-49], l'étape d'indexation H3 est distribuée via un `ProcessPoolExecutor` en contexte `spawn` (`_process_chunk`) [GLOBAL-ARC-48] où chaque worker est confiné à 1 thread C++ (`pa.set_cpu_count(1)`, `PRAGMA threads=1`) et un plafond mémoire asymétrique.
+      En conformité avec [REG-GEO-04], l'extracteur binaire WKB `_h3_polygon_wkb_to_cells_udf` inventorie dès `build_entity_store` 100 % des cellules H3 quelle que soit la nature géométrique de l'entité : polyfill intérieur (seuil $10^{-12}\text{ deg}^2$) et anneaux densifiés pour les polygones, densification `segmentize` et tracé intégral des sommets pour les lignes des schémas mixtes (`base_water`), et indexation directe des points, avant assemblage final sans copie mémoire par `CREATE VIEW` [GLOBAL-ARC-44].

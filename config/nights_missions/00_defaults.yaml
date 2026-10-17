@@ -1,0 +1,17 @@
+# config/nights_missions/00_defaults.yaml
+# VERSION ID: 01
+document:
+  title: "GEO ETL - Nightly Headless Auditor Missions Contract (SSOT)"
+  description: "Paramètres globaux par défaut pilotant l'auditeur nocturne headless et la Night Inbox via Google Antigravity CLI (agy) [TOOL-DEVEX-04] [GLOBAL-ARC-12] [GLOBAL-ARC-30]."
+
+defaults:
+  model: "gemini-4-argon-high"
+  effort: "high"
+  temperature: 0.1
+  valid_efforts:
+    - "low"
+    - "medium"
+    - "high"
+    - "xhigh"
+    - "max"
+  telemetry_log_max_lines: 250
