@@ -1,28 +1,26 @@
 # core/logic_ingest_overture_transit.py
-# VERSION ID: 06
+# VERSION ID: 07
+
 import duckdb
 import logging
 from pathlib import Path
 from typing import Dict, Any, Optional
 
+from core.base_processor import BaseProcessor
+
 logger = logging.getLogger(__name__)
 
 
-class SemanticMappingProcessor:
+class SemanticMappingProcessor(BaseProcessor):
     """
-    [REG-DL-01] Overture Semantic Mapping Engine.
+    [REG-DL-01] & [GLOBAL-ARC-31] Overture Semantic Mapping Engine inheriting BaseProcessor.
     Data-driven extraction using YAML SSOT. Extracts specified operational keys
     to native columns and cleanly packs the rest into a strict STRUCT.
     [GLOBAL-ARC-37] Preserves explicit CRS qualifiers on geometry columns.
     [GLOBAL-ARC-43] Enforces strict ROW_GROUP_SIZE and ZSTD compression during Parquet export.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
-        self.conn = conn
-        if config is not None:
-            self.config: Dict[str, Any] = config
-        else:
-            from config.settings import CONFIG
-            self.config = dict(CONFIG)
+        super().__init__(conn, config=config, load_spatial=False)
 
     def process_raw_download(self, raw_parquet_path: Path, out_parquet_path: Path, contract: Dict[str, Any]) -> int:
         try:

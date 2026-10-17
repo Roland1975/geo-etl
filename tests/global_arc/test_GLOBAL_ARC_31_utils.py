@@ -1,7 +1,8 @@
 # tests/global_arc/test_GLOBAL_ARC_31_utils.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 import pytest
+import ast
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 from config.settings import StrictConfig
@@ -91,10 +92,13 @@ def test_GLOBAL_ARC_31_trigger_continuous_audits(
 
 def test_GLOBAL_ARC_31_code_deduplication_guardrails() -> None:
     """
-    [GLOBAL-ARC-31] Static Guardrails against Code Duplication:
+    [GLOBAL-ARC-31], [GLOBAL-ARC-20] & [REG-GEO-04] Static Guardrails against Code Duplication & Dead UDFs:
     1. Forbids direct .create_function( calls outside core/udfs_spatial.py (must use safe_register_udf).
     2. Forbids redefining process_resolutions_concurrently or _create_empty_relation_on in core/logic_*.py.
     3. Forbids manual 'filter_in' YAML parsing in core/logic_filter_entity_store.py and steps/qa_semantic.py.
+    4. AST OOP Inheritance check: 100% of executors/exec_*.py must inherit from BaseExecutor or BaseRoutingExecutor,
+       and 100% of core/logic_*.py must inherit from BaseProcessor or BaseMapReduceProcessor.
+    5. Ensures obsolete scalar UDFs (_h3_polygon_to_cells_udf, _h3_cells_to_multipolygon_wkb_udf) are purged.
     """
     mappings = ParquetContractValidator.get_semantic_filter_mappings()
     assert mappings.get("places_place") == "basic_category"
@@ -102,31 +106,43 @@ def test_GLOBAL_ARC_31_code_deduplication_guardrails() -> None:
 
     for folder in (Path("core"), Path("steps")):
         for py_file in sorted(folder.glob("*.py")):
-            if py_file.name == "udfs_spatial.py":
-                continue
             clean_code = read_code_without_comments(py_file)
-            assert ".create_function(" not in clean_code, (
-                f"[GLOBAL-ARC-31] Direct '.create_function(' call detected in {py_file.as_posix()}. "
-                f"Use safe_register_udf() from core/udfs_spatial.py instead."
-            )
+            if py_file.name != "udfs_spatial.py":
+                assert ".create_function(" not in clean_code, (
+                    f"[GLOBAL-ARC-31] Direct '.create_function(' call detected in {py_file.as_posix()}."
+                )
+            for dead_udf in ("_h3_polygon_to_cells_udf", "_h3_cells_to_multipolygon_wkb_udf"):
+                assert dead_udf not in clean_code, (
+                    f"[GLOBAL-ARC-20] Obsolete scalar UDF '{dead_udf}' found in {py_file.as_posix()}."
+                )
 
     for logic_file in sorted(Path("core").glob("logic_*.py")):
         clean_code = read_code_without_comments(logic_file)
-        assert "def process_resolutions_concurrently" not in clean_code, (
-            f"[GLOBAL-ARC-31] Duplicate 'process_resolutions_concurrently' found in {logic_file.as_posix()}. "
-            f"Inherit from BaseMapReduceProcessor instead."
+        assert "def process_resolutions_concurrently" not in clean_code
+        assert "def _create_empty_relation_on" not in clean_code
+        tree = ast.parse(logic_file.read_text(encoding="utf-8"), filename=logic_file.as_posix())
+        bases = {
+            b.id for n in ast.walk(tree) if isinstance(n, ast.ClassDef)
+            for b in n.bases if isinstance(b, ast.Name)
+        }
+        assert bases & {"BaseProcessor", "BaseMapReduceProcessor"}, (
+            f"[GLOBAL-ARC-31] {logic_file.as_posix()} must define a processor inheriting BaseProcessor or BaseMapReduceProcessor."
         )
-        assert "def _create_empty_relation_on" not in clean_code, (
-            f"[GLOBAL-ARC-31] Duplicate '_create_empty_relation_on' found in {logic_file.as_posix()}. "
-            f"Use BaseProcessor.create_empty_contract_relation(target_conn=...) instead."
+
+    for exec_file in sorted(Path("executors").glob("exec_*.py")):
+        tree = ast.parse(exec_file.read_text(encoding="utf-8"), filename=exec_file.as_posix())
+        bases = {
+            b.id for n in ast.walk(tree) if isinstance(n, ast.ClassDef)
+            for b in n.bases if isinstance(b, ast.Name)
+        }
+        assert bases & {"BaseExecutor", "BaseRoutingExecutor"}, (
+            f"[GLOBAL-ARC-31] {exec_file.as_posix()} must define an executor inheriting BaseExecutor or BaseRoutingExecutor."
         )
 
     for filter_consumer in (Path("core/logic_filter_entity_store.py"), Path("steps/qa_semantic.py")):
         clean_code = read_code_without_comments(filter_consumer)
-        assert '"filter_in"' not in clean_code and "'filter_in'" not in clean_code, (
-            f"[GLOBAL-ARC-31] Manual 'filter_in' parsing detected in {filter_consumer.as_posix()}. "
-            f"Delegate to ParquetContractValidator.get_semantic_filter_mappings() instead."
-        )
+        assert '"filter_in"' not in clean_code and "'filter_in'" not in clean_code
+        
 def test_GLOBAL_ARC_31_base_qa_controller_and_header_guardrails() -> None:
     """
     [GLOBAL-ARC-31], [DECOUPLED_MICRO_VERSIONING] & [FRACTAL_ARCHITECTURE] Static Guardrails:

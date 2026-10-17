@@ -1,5 +1,5 @@
 # core/logic_qa_hub.py
-# VERSION ID: 29
+# VERSION ID: 30
 
 import json
 import logging
@@ -14,6 +14,7 @@ from core.utils_qa_hub import (
     extract_origin_triple_geojson
 )
 from core.udfs_spatial import safe_register_udf
+from core.base_processor import BaseProcessor
 
 logger = logging.getLogger(__name__)
 
@@ -26,19 +27,18 @@ __all__ = [
 ]
 
 
-class QAHubExtractor:
+class QAHubExtractor(BaseProcessor):
     """
-    [UI-PORTAL-02] QA Hub & Spoke MVC Extractor.
+    [UI-PORTAL-02] & [GLOBAL-ARC-31] QA Hub & Spoke MVC Extractor inheriting BaseProcessor.
     [GLOBAL-ARC-45] Strict Flat Relational Schema compliance (Zero LIST/ARRAY, Zero UNNEST).
-    [GLOBAL-ARC-47] Supports decoupled Isochrone stages (Alias 25, Alias 26, Alias 27).
+    [GLOBAL-ARC-47] Supports decoupled Isochrone stages (build_isochrones, polyfill_isochrones, smooth_isochrones).
     [REG-H3-RES-01] Agnostic resolution support via origin_h3_cell and active_res.
     [REG-FLT-DEDUP-01] Reconciles master entities and siblings_ids for POIs and Transit Stops.
     """
-    def __init__(self, conn: duckdb.DuckDBPyConnection):
-        self.conn = conn
-        self.conn.execute("LOAD spatial;")
+    def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__(conn, config=config, load_spatial=True)
         safe_register_udf(self.conn, "h3_to_polygon_wkt", _h3_to_polygon_wkt, [int], str, null_handling="special")
-
+        
     def _fetch_entities(
         self,
         target_table_path: Optional[Path],

@@ -1,4 +1,4 @@
-# docs/v1.08/yaml/pipeline/smooth_isochrones.yaml
+# docs/v1.09/yaml/pipeline/smooth_isochrones.yaml
 # VERSION ID: 04
 document:
   title: "GEO ETL Pipeline - Smooth Isochrones (Adaptive Hulls)"

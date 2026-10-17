@@ -1,5 +1,5 @@
-# docs/v1.08/yaml/specs/02_global_arc_contracts_qa.yaml
-# VERSION ID: 09
+# docs/v1.09/yaml/specs/02_global_arc_contracts_qa.yaml
+# VERSION ID: 10
 document:
   title: "Architectural Constraints - Contracts, Lineage & DevEx (GLOBAL-ARC 28-39)"
   description: "Règles régissant les mocks pilotés par contrat, le socle OOP de tests, l'idempotence des UDFs, la validation Zero Trust, la préservation du CRS et la prévention des deadlocks."
@@ -25,8 +25,8 @@ specifications:
   - id: "GLOBAL-ARC-30"
     perimeters:
       - "GLOBAL"
-    title: "Contract-Driven Runtime & Serialization Vulnerability Shield"
-    description: "Désigne config/contracts/*.yaml comme l'Unique Source de Vérité (SSOT). Intègre un bouclier de sérialisation récursif (_sanitize_for_yaml) qui intercepte les types natifs pour prévenir les vulnérabilités yaml.dump."
+    title: "Contract-Driven Runtime, Pipeline/INI Sync & Serialization Vulnerability Shield"
+    description: "Désigne config/contracts/*.yaml, docs/<ver>/yaml/pipeline/*.yaml et config/ini/*.ini comme l'Unique Source de Vérité (SSOT) synchronisée bidirectionnellement. Intègre un bouclier de sérialisation récursif (_sanitize_for_yaml) qui intercepte les types natifs pour prévenir les vulnérabilités yaml.dump."
     implementation: "ParquetContractValidator._load_yaml(), get_semantic_filter_mappings() & _sanitize_for_yaml()"
     test_binding: "test_GLOBAL_ARC_30_ssot_yaml_syntax.py"
 
@@ -35,8 +35,8 @@ specifications:
       - "GLOBAL"
       - "qa"
       - "TESTS"
-    title: "Code Deduplication, OOP Base Orchestration & Fractal Hygiene"
-    description: "L'orchestration des processeurs métier (BaseProcessor, BaseMapReduceProcessor), des exécuteurs DAG (BaseExecutor, BaseRoutingExecutor), des contrôleurs QA (BaseQAController), des pools de threads/processus, de la Piste d'Audit, de la résolution des chemins, de l'enregistrement idempotent des UDFs (safe_register_udf), des mappings sémantiques SSOT (get_semantic_filter_mappings) et de l'inspection statique hors commentaires des meta-tests doivent strictement utiliser les socles OOP et utilitaires partagés centralisés. Impose également l'isolation MVC pure sans DuckDB sur qa_semantic/qa_spatial/qa_portal, le plafond fractal unifié (<= 260 lignes Python, <= 360 lignes Jinja2 avec composants isolés) et la conformité des en-têtes VERSION ID multi-langages (.py, .yaml, .ini, .sql)."
+    title: "Code Deduplication, 100% OOP Base Orchestration & Fractal Hygiene"
+    description: "100 % des processeurs métier (core/logic_*.py) doivent hériter de BaseProcessor ou BaseMapReduceProcessor, 100 % des exécuteurs DAG (executors/exec_*.py) doivent hériter de BaseExecutor ou BaseRoutingExecutor, et les contrôleurs QA utilisent BaseQAController. Centralise l'enregistrement idempotent des UDFs (safe_register_udf), les mappings sémantiques SSOT (get_semantic_filter_mappings) et l'inspection statique hors commentaires des meta-tests. Impose l'isolation MVC pure sans DuckDB sur qa_semantic/qa_spatial/qa_portal, le plafond fractal unifié (<= 260 lignes Python, <= 360 lignes Jinja2 avec composants isolés) et la conformité des en-têtes VERSION ID multi-langages (.py, .yaml, .ini, .sql)."
     implementation: "BaseProcessor, BaseMapReduceProcessor, BaseExecutor, BaseRoutingExecutor, BaseQAController, safe_register_udf(), register_core_spatial_udfs(), ParquetContractValidator.get_semantic_filter_mappings(), execute_concurrent_batch(), trigger_continuous_audits(), resolve_dependencies(), read_code_without_comments()"
     test_binding: "core/base_processor.py, executors/base_executor.py, steps/base_qa_controller.py, test_GLOBAL_ARC_31_utils.py, tests/base_test.py"
 
@@ -72,7 +72,7 @@ specifications:
     title: "Non-Destructive INI Override System & Dynamic DAG Routing"
     description: "Les fichiers config/ini/*.ini constituent le SSOT immuable par défaut et ne sont jamais modifiés par make activate. Toute activation d'étapes génère un fichier horodaté override/ISO_<date>_override.ini fusionné dynamiquement (reverse=True) au chargement de StrictConfig et figé dans la Time Capsule."
     implementation: "tools/toggle_aliases.py & config/settings.py"
-    test_binding: "test_DEVEX_01_cli.py, test_GLOBAL_ARC_25_config.py, test_GLOBAL_ARC_35_dag_dispatcher.py"
+    test_binding: "test_DEVEX_01_cli.py, test_GLOBAL_ARC_25_config.py, test_GLOBAL_ARC_30_ssot_yaml_syntax.py, test_GLOBAL_ARC_35_dag_dispatcher.py"
 
   - id: "GLOBAL-ARC-36"
     perimeters:

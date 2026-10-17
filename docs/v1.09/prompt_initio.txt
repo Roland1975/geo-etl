@@ -11,46 +11,38 @@ Un fichier d'export contenant l'état actuel de la codebase (fichiers Python, IN
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF (ATELIER D'ARCHITECTURE — ZERO CODE) ]
 ================================================================================
 
-# ORDRE DE MISSION — AUDIT EXHAUSTIF & DURCISSEMENT DE LA SUITE DE META-TESTS (`[GLOBAL-ARC-01..50]`)
+# ORDRE DE MISSION (v1.09) — CONSOLIDATION OOP, SYNCHRONISATION PIPELINE/INI, GARDE-FOU CRS & PURGE DES UDFS SCALAIRES
 
 ## 1. CONTEXTE & OBJECTIF ARCHITECTURAL
-Les **Meta-Tests** (`tests/global_arc/test_GLOBAL_ARC_*.py`) constituent le bouclier statique et AST de **GEO ETL**. Ils inspectent directement le code source, les contrats YAML et les fichiers INI via `read_code_without_comments()` (`[GLOBAL-ARC-31]`) pour bloquer toute dérive architecturale avant même l'exécution du DAG.
-
-Un pré-audit de la version `v1.07` révèle 5 lacunes de couverture entre `meta_prompt.yaml` / `docs/v1.07/yaml/specs/*.yaml` et les assertions physiques de `tests/global_arc/` :
-1. **`[GLOBAL-ARC-43]` (Parquet Writer Throttling)** est déclaré dans `03_global_arc_scale_up.yaml` avec `test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"`, mais aucune fonction de test n'y vérifie la présence de `ROW_GROUP_SIZE` sur les exports Parquet.
-2. **Plafond fractal `tools/` (`[FRACTAL_ARCHITECTURE]` / `[GLOBAL-ARC-31]`)** : `test_GLOBAL_ARC_31_utils.py` tolère encore `520 lignes` pour `tools/*.py` alors que la refonte fractale de `night_auditor.py` a ramené 100 % des modules de `tools/` sous 200 lignes.
-3. **Traçabilité des en-têtes (`[DECOUPLED_MICRO_VERSIONING]`)** : Seuls les fichiers Python de production sont vérifiés dans `test_GLOBAL_ARC_31_utils.py`, laissant `tests/**/*.py`, `config/**/*.yaml`, `config/ini/*.ini`, `docs/v1.07/yaml/**/*.yaml` et `*/*.sql` sans contrôle d'en-tête (`chemin` + `VERSION ID`).
-4. **Séparation MVC Pure (`[STRICT_MVC_SEPARATION]` / `[TOOL-AUDIT-02]` / `[TOOL-AUDIT-05]`)** : Aucun meta-test ne vérifie que les contrôleurs MVC purs (`steps/qa_semantic.py`, `steps/qa_spatial.py`, `steps/qa_portal.py`) n'instancient aucune connexion ni requête `duckdb`.
-5. **Templates HTML/Jinja2 (`[COMPONENT_DRIVEN_TEMPLATES]`)** : Aucun meta-test ne vérifie la limite de taille des templates Jinja2 (`steps/templates/**/*.j2` et `tools/templates/*.j2`).
+Dans la continuité du durcissement des meta-tests (`v1.08`), cette version `v1.09` élimine les 4 dernières dettes techniques et angles morts statiques identifiés entre les spécifications SSOT (`[GLOBAL-ARC-10]`, `[GLOBAL-ARC-20]`, `[GLOBAL-ARC-30]`, `[GLOBAL-ARC-31]`, `[GLOBAL-ARC-35]`, `[REG-GEO-04]`) et l'implémentation physique :
+1. **Absence de vérification croisée `pipeline/*.yaml` $\leftrightarrow$ `config/ini/*.ini`** (`[GLOBAL-ARC-30]` & `[GLOBAL-ARC-35]`).
+2. **Absence de garde-fou statique contre `EPSG:4326`** dans le code Python et les fichiers SQL (`[GLOBAL-ARC-10]`).
+3. **Asymétrie d'héritage OOP** sur `executors/exec_qa.py`, `core/logic_ingest_overture_transit.py` (`SemanticMappingProcessor`) et `core/logic_qa_hub.py` (`QAHubExtractor`) vis-à-vis de `BaseExecutor` et `BaseProcessor` (`[GLOBAL-ARC-31]`).
+4. **Présence de code mort UDF scalaire** (`_h3_polygon_to_cells_udf` et `_h3_cells_to_multipolygon_wkb_udf`) dans `core/udfs_h3_indexing.py`, `core/udfs_morpho_hull.py` et `core/udfs_spatial.py` (`[GLOBAL-ARC-20]`, `[GLOBAL-ARC-49]`, `[REG-GEO-04]`).
 
 ---
 
 ## 2. CAHIER DES CHARGES PAR COMPOSANT
 
-### A. Phase 0 & 1 : Matrice de Couverture & Angles Morts
-- Dresser un diagnostic télégraphique croisant les règles de `meta_prompt.yaml` et `docs/v1.07/yaml/specs/01_*.yaml` à `03_*.yaml` avec les meta-tests existants dans `tests/global_arc/`.
-- Vérifier les longueurs réelles des fichiers `.sql`, `.yaml`, `.ini`, `.j2` et `tests/**/*.py` du dépôt afin de calibrer des plafonds sans faux positifs sur l'existant.
+### A. Synchronisation Bidirectionnelle `pipeline/*.yaml` $\leftrightarrow$ `config/ini/*.ini` (`[GLOBAL-ARC-30]` & `[GLOBAL-ARC-35]`)
+- Dans `tests/global_arc/test_GLOBAL_ARC_30_ssot_yaml_syntax.py`, ajouter un meta-test `test_GLOBAL_ARC_30_pipeline_yaml_and_ini_sync()` vérifiant :
+  1. Que chaque étape déclarée dans `dag.execution_order` (`config/ini/00_global.ini`) possède physiquement son fragment `config/ini/<id>.ini` et son contrat documentaire `docs/<latest_ver>/yaml/pipeline/<id>.yaml`.
+  2. Que chaque clé statique déclarée sous `ini_keys` dans `docs/<latest_ver>/yaml/pipeline/*.yaml` (hors clés dynamiques contenant `[`) existe réellement dans le dictionnaire `CONFIG` (`StrictConfig`) ou correspond à un préfixe de section valide (`engine.mode`, `engine.active_profile`).
 
-### B. Durcissement de `tests/global_arc/test_GLOBAL_ARC_31_utils.py`
-1. **Unification du plafond fractal Python** : Abaisser le plafond de `tools/*.py` de `520` à `260` lignes (aligné sur `config/`, `core/`, `executors/`, `steps/`, `main.py`).
-2. **Extension du contrôle d'en-tête (`[DECOUPLED_MICRO_VERSIONING]`)** : Vérifier que tous les fichiers `tests/**/*.py` (hors `__init__.py`), `config/**/*.yaml`, `config/ini/*.ini`, `core/sql/*.sql`, `steps/sql/*.sql` et `docs/<latest_ver>/yaml/**/*.yaml` possèdent bien leur chemin exact en ligne 1 et `VERSION ID:` en ligne 2 (avec les préfixes `#`, `;` ou `--` appropriés).
-3. **Garde-fou MVC Pur & Templates (`[STRICT_MVC_SEPARATION]` & `[COMPONENT_DRIVEN_TEMPLATES]`)** :
-   - Vérifier que `steps/qa_semantic.py`, `steps/qa_spatial.py` et `steps/qa_portal.py` ne contiennent aucun appel à `get_duckdb_connection` ni `duckdb.connect`.
-   - Vérifier que chaque fichier `.j2` dans `steps/templates/` respecte un plafond fractal strict.
+### B. Bannissement Statique de `EPSG:4326` (`[GLOBAL-ARC-10]`)
+- Dans `tests/global_arc/test_GLOBAL_ARC_10_geometry.py`, ajouter un meta-test `test_GLOBAL_ARC_10_ban_epsg_4326_in_code_and_sql()` scannant `core/**/*.py`, `executors/*.py`, `steps/**/*.py`, `core/sql/*.sql` et `steps/sql/*.sql` via `read_code_without_comments(..., strip_sql_comments=True)` pour interdire toute occurrence de la chaîne `'EPSG:4326'` ou `"EPSG:4326"` (seuls `'OGC:CRS84'` et `'EPSG:3812'` sont autorisés).
 
-### C. Ajout du Meta-Test `[GLOBAL-ARC-43]` dans `tests/global_arc/test_GLOBAL_ARC_40_44_scale_up.py`
-- Implémenter `test_GLOBAL_ARC_43_parquet_writer_throttling()` vérifiant que tous les modules d'export massif (`executors/base_executor.py`, `core/logic_build_entity_store.py`, `core/logic_build_isochrones.py`, `core/logic_polyfill_isochrones.py`, `core/logic_smooth_isochrones.py`, `core/logic_compute_metrics.py`, `core/logic_assemble_metrics.py`) imposent explicitement `ROW_GROUP_SIZE` lors de l'écriture Parquet.
+### C. Alignement OOP Intégral (`BaseExecutor` / `BaseProcessor`) & Contrôle AST (`[GLOBAL-ARC-31]`)
+1. **`executors/exec_qa.py`** : Refactoriser la logique dans une classe `QAExecutor(BaseExecutor)` implémentant `execute(self) -> None`, tout en conservant la fonction d'entrée standard `run(config, run_dir, dag_id, inputs_dict) -> None`.
+2. **`core/logic_ingest_overture_transit.py`** : Faire hériter `SemanticMappingProcessor` de `BaseProcessor` (`super().__init__(conn, config=config, load_spatial=False)`).
+3. **`core/logic_qa_hub.py`** : Faire hériter `QAHubExtractor` de `BaseProcessor` (`super().__init__(conn, config=config, load_spatial=True)`).
+4. **Garde-fou AST dans `tests/global_arc/test_GLOBAL_ARC_31_utils.py`** : Vérifier par inspection AST que 100 % des fichiers `executors/exec_*.py` définissent une classe héritant de `BaseExecutor` ou `BaseRoutingExecutor`, et que 100 % des fichiers `core/logic_*.py` définissent une classe héritant de `BaseProcessor` ou `BaseMapReduceProcessor`.
 
-### D. Synchronisation SSOT (`docs/v1.07/yaml/specs/`)
-- Mettre à jour les descriptions et `test_binding` dans `02_global_arc_contracts_qa.yaml` et `03_global_arc_scale_up.yaml` si nécessaire pour refléter fidèlement les nouveaux garde-fous.
-````<FollowUp>
-
-<ElicitationsGroup>
-<Elicitation>Ajuster les exclusions de la commande make export</Elicitation>
-<Elicitation>Vérifier si tous les fichiers SQL et INI actuels ont bien un VERSION ID avant l'audit</Elicitation>
-<Elicitation>Lancer directement l'audit des meta-tests dans cette session</Elicitation>
-</ElicitationsGroup>
-</FollowUp>
+### D. Purge des UDFs Scalaires Obsolètes (`[GLOBAL-ARC-20]`, `[GLOBAL-ARC-49]` & `[REG-GEO-04]`)
+1. Supprimer `_h3_polygon_to_cells_udf` de `core/udfs_h3_indexing.py` et `_h3_cells_to_multipolygon_wkb_udf` de `core/udfs_morpho_hull.py`.
+2. Retirer leurs imports, exports (`__all__`) et enregistrements (`h3_polygon_to_cells_udf`, `h3_cells_to_multipolygon_wkb_udf`) de `core/udfs_spatial.py`.
+3. Vérifier qu'aucun fichier de `core/`, `steps/` ou `tests/` n'appelle ces deux fonctions (migrer vers `h3_polygon_wkb_to_cells_udf` ou `_group_flat_cells_to_multipolygon_arrow` si nécessaire).
+4. Synchroniser `docs/v1.09/yaml/specs/01_global_arc_core.yaml` et `02_global_arc_contracts_qa.yaml` avec les nouveaux bindings de tests.
 
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]

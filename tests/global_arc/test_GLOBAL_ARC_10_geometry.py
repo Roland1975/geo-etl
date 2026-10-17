@@ -1,15 +1,18 @@
 # tests/global_arc/test_GLOBAL_ARC_10_geometry.py
-# VERSION ID: 07
+# VERSION ID: 08
 
+import re
+from pathlib import Path
+from typing import Type, Any, Dict
 import pytest
 import duckdb
-from typing import Type, Any, Dict
 
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.logic_filter_entity_store import SemanticFilteringProcessor
 from core.logic_build_isochrones import ValhallaRoutingProcessor
 from core.utils_assertions import enforce_strict_multipart_geometry
 from core.parquet_contracts import ParquetContractValidator
+from tests.base_test import read_code_without_comments
 from tests.conftest import get_mock_config
 from tests.utils_mock import ContractMockBuilder
 
@@ -74,4 +77,35 @@ def test_GLOBAL_ARC_10_mixed_geometry_tolerance(
     except ValueError as e:
         pytest.fail(
             f"[GLOBAL-ARC-10] Contract Violation: The 'GEOMETRY' contract improperly rejected mixed geometries. Caught: {e}"
+        )
+
+
+def test_GLOBAL_ARC_10_ban_epsg_4326_in_code_and_sql() -> None:
+    """
+    [GLOBAL-ARC-10] Static Meta-Test: EPSG:4326 Prohibition.
+    Scans core/**/*.py, executors/*.py, steps/**/*.py, core/sql/*.sql, and steps/sql/*.sql
+    to guarantee zero occurrences of 'EPSG:4326' or "EPSG:4326" (only 'OGC:CRS84' and 'EPSG:3812' are allowed).
+    """
+    forbidden_re = re.compile(r"['\"]EPSG:4326['\"]", re.IGNORECASE)
+    target_files = (
+        sorted(Path("core").rglob("*.py"))
+        + sorted(Path("executors").glob("*.py"))
+        + sorted(Path("steps").rglob("*.py"))
+        + sorted(Path("core/sql").glob("*.sql"))
+        + sorted(Path("steps/sql").glob("*.sql"))
+    )
+    violations = []
+
+    for fpath in target_files:
+        if not fpath.exists():
+            continue
+        clean_code = read_code_without_comments(fpath, strip_sql_comments=(fpath.suffix == ".sql"))
+        for line_no, line in enumerate(clean_code.splitlines(), start=1):
+            if forbidden_re.search(line):
+                violations.append(f"{fpath.as_posix()}:{line_no}: {line.strip()}")
+
+    if violations:
+        pytest.fail(
+            "[GLOBAL-ARC-10] Forbidden CRS 'EPSG:4326' detected in code or SQL (use 'OGC:CRS84' or 'EPSG:3812' exclusively):\n"
+            + "\n".join(violations)
         )

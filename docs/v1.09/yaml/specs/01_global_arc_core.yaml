@@ -1,5 +1,5 @@
-# docs/v1.08/yaml/specs/01_global_arc_core.yaml
-# VERSION ID: 03
+# docs/v1.09/yaml/specs/01_global_arc_core.yaml
+# VERSION ID: 04
 document:
   title: "Architectural Constraints - Core Engine & Resilience (GLOBAL-ARC 01-27)"
   description: "Règles fondamentales du moteur DuckDB, de la Time Capsule, de la géométrie, du typage statique et de la gestion Fail-Fast."
@@ -28,8 +28,8 @@ specifications:
       - "build_feature_store"
       - "build_isochrones"
       - "smooth_isochrones"
-    title: "Geometric Data Contract"
-    description: "Impose le système de projection Lambert 2008 (EPSG:3812), bannit l'EPSG:4326 au profit de l'OGC:CRS84 et force des types géométriques MULTI* stricts en ignorant les dimensions 3D (Z/M)."
+    title: "Geometric Data Contract & Static EPSG:4326 Ban"
+    description: "Impose le système de projection Lambert 2008 (EPSG:3812), bannit statiquement toute occurrence d'EPSG:4326 dans le code Python et les fichiers SQL au profit exclusif de l'OGC:CRS84 et d'EPSG:3812, et force des types géométriques MULTI* stricts en ignorant les dimensions 3D (Z/M)."
     implementation: "enforce_strict_multipart_geometry()"
     test_binding: "test_GLOBAL_ARC_10_geometry.py"
 
@@ -90,10 +90,10 @@ specifications:
       - "polyfill_isochrones"
       - "smooth_isochrones"
       - "topology_face_to_face"
-    title: "Vectorized Data Integration"
-    description: "Les fonctions UDF à forte volumétrie traitent les données par blocs en utilisant des vecteurs natifs PyArrow (type='arrow') afin d'éviter la saturation du Garbage Collector et de réduire l'overhead d'appel Python."
+    title: "Vectorized Data Integration & Scalar UDF Purge"
+    description: "Les fonctions UDF à forte volumétrie traitent les données par blocs en utilisant des vecteurs natifs PyArrow (type='arrow') et le binaire WKB afin d'éviter la saturation du Garbage Collector. Les anciennes UDFs scalaires d'indexation GeoJSON ou d'agrégation de cellules (_h3_polygon_to_cells_udf, _h3_cells_to_multipolygon_wkb_udf) sont formellement purgées."
     implementation: "type=\"arrow\""
-    test_binding: "test_REG_VAL_02_reprojection.py, test_REG_FLT_SEM_01_semantic.py"
+    test_binding: "test_REG_VAL_02_reprojection.py, test_REG_FLT_SEM_01_semantic.py, test_GLOBAL_ARC_31_utils.py"
 
   - id: "GLOBAL-ARC-22"
     perimeters:

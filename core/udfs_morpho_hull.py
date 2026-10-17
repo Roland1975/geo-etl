@@ -1,5 +1,5 @@
 # core/udfs_morpho_hull.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import ast
 import json
@@ -12,24 +12,6 @@ import shapely.wkb
 import shapely.geometry
 
 logger = logging.getLogger(__name__)
-
-
-def _h3_cells_to_multipolygon_wkb_udf(cells: List[int]) -> Optional[bytes]:
-    if not cells:
-        return None
-    try:
-        polys = []
-        for c in cells:
-            h_str = hex(c)[2:]
-            boundary = h3.cell_to_boundary(h_str) if hasattr(h3, "cell_to_boundary") else h3.h3_to_geo_boundary(h_str)  # type: ignore
-            coords = [(pt[1], pt[0]) for pt in boundary]
-            if coords[0] != coords[-1]:
-                coords.append(coords[0])
-            polys.append(shapely.geometry.Polygon(coords))
-        return shapely.wkb.dumps(shapely.geometry.MultiPolygon(polys)) if polys else None
-    except Exception as e:
-        logger.error(f"[GLOBAL-ARC-27] Error in _h3_cells_to_multipolygon_wkb_udf: {e}")
-        raise e
 
 
 def _group_flat_cells_to_multipolygon_arrow(arrow_flat: pa.Table) -> pa.Table:

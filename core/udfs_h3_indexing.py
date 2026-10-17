@@ -1,7 +1,6 @@
 # core/udfs_h3_indexing.py
-# VERSION ID: 03
+# VERSION ID: 04
 
-import json
 import logging
 from typing import List, Optional, Dict, Any, Tuple
 import h3
@@ -211,31 +210,3 @@ def _h3_polygon_wkb_to_cells_arrow_udf(geom_col: pa.Array, res_col: pa.Array) ->
         res_val = single_res if single_res is not None else (int(ress[i]) if ress[i] is not None else None)
         results.append([] if (wkb_bytes is None or res_val is None) else _h3_polygon_wkb_to_cells_udf(wkb_bytes, res_val))
     return pa.array(results, type=pa.list_(pa.int64()))
-
-
-def _h3_polygon_to_cells_udf(geojson_str: Optional[str], res: int) -> List[int]:
-    if not geojson_str:
-        return []
-    try:
-        geom = json.loads(geojson_str)
-        polygons = [geom["coordinates"]] if geom.get("type") == "Polygon" else (geom["coordinates"] if geom.get("type") == "MultiPolygon" else [])
-        cells: set[int] = set()
-        for poly in polygons:
-            if not poly:
-                continue
-            try:
-                poly_geojson = {"type": "Polygon", "coordinates": poly}
-                c_list = h3.polygon_to_cells(poly_geojson, res) if hasattr(h3, "polygon_to_cells") else h3.polyfill(poly_geojson, res)  # type: ignore
-                for x in c_list:
-                    cells.add(x if isinstance(x, int) else int(x, 16))
-            except Exception:
-                pass
-            for lng, lat in poly[0]:
-                try:
-                    c_val = _LATLNG_TO_CELL(lat, lng, res)
-                    cells.add(c_val if isinstance(c_val, int) else int(c_val, 16))
-                except Exception:
-                    pass
-        return list(cells)
-    except Exception:
-        return []
