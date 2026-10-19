@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_25_config.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 import re
 import pytest
@@ -72,7 +72,6 @@ def test_GLOBAL_CFG_01_and_DEF_TOI_dynamic_loading(tmp_path: Path) -> None:
     assert cfg["global.toi_name"] == "uccle_churchill"
     assert cfg["global.toi"] == [4.3400, 50.8080, 4.3750, 50.8180]
 
-    # Verify descending override resolution (latest ISO_*_override.ini wins)
     older_override = override_dir / "ISO_20261015090000_override.ini"
     older_override.write_text(
         "[build_entity_store]\n"
@@ -180,6 +179,7 @@ def test_GLOBAL_ARC_25_strict_config_compliance(
     config["global.max_threads"] = 4
 
     config["global.h3_resolutions"] = [8, 9, 10]
+    config["global.active_h3_resolution"] = 9
     config["build_feature_store.target_resolutions"] = [9, 10]
 
     for schema in OVERTURE_SCHEMAS:

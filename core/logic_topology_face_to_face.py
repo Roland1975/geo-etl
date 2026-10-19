@@ -1,5 +1,5 @@
 # core/logic_topology_face_to_face.py
-# VERSION ID: 24
+# VERSION ID: 25
 
 import duckdb
 import logging
@@ -141,7 +141,7 @@ class TopologyProcessor(BaseProcessor):
             self.conn.execute("DROP TABLE IF EXISTS tmp_raw_rays")
             t0 = log_perf("1. Ray-Casting Buffer Generation (Table A)", t0, context_id, conn=self.conn)
 
-            active_res = int(self.config["global.active_h3_resolution"]) if "global.active_h3_resolution" in self.config else 9
+            active_res = int(self.config["global.active_h3_resolution"])
             bld_desc = self.conn.execute(f"DESCRIBE SELECT * FROM {bld_expr}").fetchall()
             bld_cols = [str(r[0]) for r in bld_desc]
             bld_id_expr = "COALESCE(entity_id, id)" if "entity_id" in bld_cols else "id"

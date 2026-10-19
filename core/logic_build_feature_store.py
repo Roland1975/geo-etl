@@ -1,5 +1,5 @@
 # core/logic_build_feature_store.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 import time
 import logging
@@ -129,7 +129,7 @@ class FeatureStoreProcessor(BaseMapReduceProcessor):
             return
 
         h3_col = f"h3_res{resolution}"
-        active_res = int(self.config["global.active_h3_resolution"]) if "global.active_h3_resolution" in self.config else 9
+        active_res = int(self.config["global.active_h3_resolution"])
 
         union_queries = []
         for tbl in source_tables:
@@ -145,7 +145,7 @@ class FeatureStoreProcessor(BaseMapReduceProcessor):
             else:
                 entity_id_expr = base_entity_col
 
-            if "h3_cell" in cols and resolution == active_res and h3_col not in cols:
+            if "h3_cell" in cols and resolution == active_res:
                 h3_array_expr = "[h3_cell]"
                 h3_filter = "h3_cell IS NOT NULL"
             elif h3_col in cols:

@@ -1,5 +1,5 @@
 # core/logic_map_res8_cube.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import time
 import logging
@@ -217,16 +217,17 @@ class Res8CubeMapProcessor(BaseProcessor):
         self,
         run_dir: Path,
         output_table_name: str,
-        resolution: int = 9,
+        resolution: Optional[int] = None,
         inputs_dict: Optional[Dict[str, Path]] = None
     ) -> None:
+        active_res = int(resolution) if resolution is not None else int(self.config["global.active_h3_resolution"])
         t0 = time.time()
         self._init_cube_table()
-        self._map_thematic_and_feature_store(run_dir, resolution, get_theme_dimensions(self.config), inputs_dict)
-        self._map_origins_isochrones_metrics_topology(run_dir, resolution, inputs_dict)
+        self._map_thematic_and_feature_store(run_dir, active_res, get_theme_dimensions(self.config), inputs_dict)
+        self._map_origins_isochrones_metrics_topology(run_dir, active_res, inputs_dict)
         self.conn.execute(f"""
             CREATE TABLE {output_table_name} AS
             SELECT * FROM tmp_res8_cube WHERE n_obs > 0
             ORDER BY macro_cell_res8, report_id, stage_id, section_id, dim_1, dim_2, dim_3, dim_4, dim_5
         """)
-        log_perf(f"1. Map Phase Sparse Multi-Factor Cube (Res {resolution})", t0, f"map_res8_cube_res{resolution}", conn=self.conn)
+        log_perf(f"1. Map Phase Sparse Multi-Factor Cube (Res {active_res})", t0, f"map_res8_cube_res{active_res}", conn=self.conn)

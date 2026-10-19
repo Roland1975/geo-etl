@@ -1,5 +1,5 @@
 # core/logic_build_entity_clipped_store.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 import time
@@ -62,19 +62,29 @@ def _extract_multipart_arrow_udf(wkb_col: pa.Array, strategy_col: pa.Array) -> p
 
 class EntityClippedStoreProcessor(BaseMapReduceProcessor):
     """
-    [GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-31] & [GLOBAL-ARC-37]
+    [GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-25], [GLOBAL-ARC-31] & [GLOBAL-ARC-37]
     Physical H3 Cell Clipping Engine inheriting BaseMapReduceProcessor.
+    Clips geometries at global.active_h3_resolution and recomputes fine child H3 indexes (e.g., h3_res10)
+    per clipped fragment when an entity spans multiple active H3 cells (cell_cnt > 1).
     """
     def __init__(
         self,
         conn: duckdb.DuckDBPyConnection,
-        h3_resolutions: List[int],
-        active_h3_resolution: int = 9,
+        h3_resolutions: Optional[List[int]] = None,
+        active_h3_resolution: Optional[int] = None,
         config: Optional[Dict[str, Any]] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
-        self.h3_resolutions = h3_resolutions
-        self.active_h3_resolution = active_h3_resolution
+        self.h3_resolutions: List[int] = (
+            list(h3_resolutions)
+            if h3_resolutions is not None
+            else [int(r) for r in self.config["global.h3_resolutions"]]
+        )
+        self.active_h3_resolution: int = (
+            int(active_h3_resolution)
+            if active_h3_resolution is not None
+            else int(self.config["global.active_h3_resolution"])
+        )
         safe_register_udf(
             self.conn, "ST_ExtractMultiParts_UDF", _extract_multipart_arrow_udf,
             [bytes, str], "BLOB[]", type="arrow", null_handling="special"
@@ -108,15 +118,15 @@ class EntityClippedStoreProcessor(BaseMapReduceProcessor):
             h3_cands = [c for c in cols if c.startswith("h3_res")]
             target_h3_col = h3_cands[0] if h3_cands else target_h3_col
 
-        h3_cols_proj = ", ".join([
-            f"[h3_cell]::BIGINT[] AS h3_res{r}" if r == self.active_h3_resolution
-            else (f"[h3_to_parent_udf(h3_cell, {r})]::BIGINT[] AS h3_res{r}" if r < self.active_h3_resolution else f"h3_res{r}::BIGINT[] AS h3_res{r}")
-            for r in self.h3_resolutions if f"h3_res{r}" in cols
-        ])
         raw_h3 = ", ".join([f"h3_res{r}" for r in self.h3_resolutions if f"h3_res{r}" in cols])
         u_h3 = ", ".join([f"u.h3_res{r} AS h3_res{r}" for r in self.h3_resolutions if f"h3_res{r}" in cols])
 
         if strategy == "point":
+            pt_h3_proj = ", ".join([
+                f"[h3_cell]::BIGINT[] AS h3_res{r}" if r == self.active_h3_resolution
+                else (f"[h3_to_parent_udf(h3_cell, {r})]::BIGINT[] AS h3_res{r}" if r < self.active_h3_resolution else f"h3_res{r}::BIGINT[] AS h3_res{r}")
+                for r in self.h3_resolutions if f"h3_res{r}" in cols
+            ])
             self.conn.execute(f"""
                 CREATE TABLE {output_table_name} AS
                 WITH unnested_pts AS (
@@ -129,10 +139,22 @@ class EntityClippedStoreProcessor(BaseMapReduceProcessor):
                        entity_id::VARCHAR AS entity_id, h3_cell::BIGINT AS h3_cell,
                        geometry::GEOMETRY('EPSG:3812') AS geometry, theme::VARCHAR AS theme,
                        type::VARCHAR AS type, version::INTEGER AS version, misc
-                       {", " + h3_cols_proj if h3_cols_proj else ""}
+                       {", " + pt_h3_proj if pt_h3_proj else ""}
                 FROM unnested_pts
             """)
         else:
+            clip_h3_proj = ", ".join([
+                f"[h3_cell]::BIGINT[] AS h3_res{r}" if r == self.active_h3_resolution
+                else (
+                    f"[h3_to_parent_udf(h3_cell, {r})]::BIGINT[] AS h3_res{r}"
+                    if r < self.active_h3_resolution
+                    else (
+                        f"CASE WHEN cell_cnt = 1 THEN h3_res{r}::BIGINT[] "
+                        f"ELSE h3_polygon_wkb_to_cells_udf(ST_AsWKB(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84')), {r})::BIGINT[] END AS h3_res{r}"
+                    )
+                )
+                for r in self.h3_resolutions if f"h3_res{r}" in cols
+            ])
             self.conn.execute(f"""
                 CREATE TABLE {output_table_name} AS
                 WITH unnested_entities AS (
@@ -150,7 +172,7 @@ class EntityClippedStoreProcessor(BaseMapReduceProcessor):
                     FROM unnested_entities WHERE cell_cnt > 1
                 ),
                 intersected AS (
-                    SELECT u.entity_id, u.h3_cell,
+                    SELECT u.entity_id, u.cell_cnt, u.h3_cell,
                            CASE WHEN u.cell_cnt = 1 THEN [ST_AsWKB(ST_Multi(u.geometry))]
                                 ELSE ST_ExtractMultiParts_UDF(ST_AsWKB(ST_Intersection(u.geometry, c.cell_geom_3812)), u.eff_strategy)
                            END AS parts_wkb,
@@ -158,12 +180,12 @@ class EntityClippedStoreProcessor(BaseMapReduceProcessor):
                     FROM unnested_entities u LEFT JOIN distinct_cells c ON u.h3_cell = c.h3_cell
                 ),
                 dumped AS (
-                    SELECT entity_id, h3_cell, ST_GeomFromWKB(unnest(parts_wkb)) AS part_geom,
+                    SELECT entity_id, cell_cnt, h3_cell, ST_GeomFromWKB(unnest(parts_wkb)) AS part_geom,
                            theme, type, version, misc {", " + raw_h3 if raw_h3 else ""}
                     FROM intersected WHERE parts_wkb IS NOT NULL AND len(parts_wkb) > 0
                 ),
                 numbered AS (
-                    SELECT entity_id, h3_cell, row_number() OVER (PARTITION BY entity_id, h3_cell) AS part_idx,
+                    SELECT entity_id, cell_cnt, h3_cell, row_number() OVER (PARTITION BY entity_id, h3_cell) AS part_idx,
                            ST_Multi(part_geom)::GEOMETRY('EPSG:3812') AS geometry,
                            theme, type, version, misc {", " + raw_h3 if raw_h3 else ""}
                     FROM dumped WHERE part_geom IS NOT NULL AND ST_IsEmpty(part_geom) = FALSE
@@ -172,7 +194,7 @@ class EntityClippedStoreProcessor(BaseMapReduceProcessor):
                        entity_id::VARCHAR AS entity_id, h3_cell::BIGINT AS h3_cell,
                        geometry::GEOMETRY('EPSG:3812') AS geometry, theme::VARCHAR AS theme,
                        type::VARCHAR AS type, version::INTEGER AS version, misc
-                       {", " + h3_cols_proj if h3_cols_proj else ""}
+                       {", " + clip_h3_proj if clip_h3_proj else ""}
                 FROM numbered
             """)
 

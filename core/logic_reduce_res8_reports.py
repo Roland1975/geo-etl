@@ -1,5 +1,5 @@
 # core/logic_reduce_res8_reports.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import time
 import logging
@@ -140,22 +140,34 @@ class Res8ReportsReduceProcessor(BaseProcessor):
                 (out_dir / f"{schema_name}_{stage}.txt").write_text("\n".join(lines), encoding="utf-8")
 
     def _reduce_analytical_stages(self, out_dir: Path, resolution: int) -> None:
-        s20_rows = hydrate_cartesian_cube_query(self.conn, "stage_20", "20_build_feature_store", num_dims=4, limit=250)
-        if s20_rows:
-            (out_dir / f"stage_20_build_feature_store_res{resolution}.txt").write_text(
-                "\n".join([
-                    "=" * 110,
-                    f"STAGE [20] : build_feature_store (Res {resolution} — 4D Late Cartesian Hydration)",
-                    "=" * 110,
-                    "",
-                    format_ascii_table(
-                        ("Theme", "Type", "Primary Cat", "Secondary Cat", "Fragments", "Unique Entities", "Pct"),
-                        [(str(r[0]), str(r[1]), str(r[2]), str(r[3]), f"{int(r[4]):,}", f"{int(r[5]):,}", f"{float(r[6] or 0.0):.2f}%") for r in s20_rows],
-                    ),
-                    "",
-                ]),
-                encoding="utf-8"
-            )
+        for rpt_id, stg_id, num_d, lim, fname, title, col_headers in [
+            ("stage_20", "20_build_feature_store", 4, 250, f"stage_20_build_feature_store_res{resolution}.txt", f"STAGE [20] : build_feature_store (Res {resolution} — 4D Late Cartesian Hydration)", ("Theme", "Type", "Primary Cat", "Secondary Cat", "Fragments", "Unique Entities", "Pct")),
+            ("stage_30", "30_build_isochrone_origins", 3, None, "stage_30_build_isochrone_origins.txt", "STAGE [30] : build_isochrone_origins (3D Late Cartesian Hydration: Res x Domain x Infra)", ("Resolution", "Domain", "Infra Type", "Hits", "Unique Origins", "Pct")),
+            ("stage_50", "50_topology_face_to_face", 5, 250, "stage_50_topology_face_to_face.txt", "STAGE [50] : topology_face_to_face (5D Late Cartesian Hydration: Subtype x Class x Road x Pass x Corner)", ("Subtype", "Class", "Facing Road", "Best Pass", "Facing Count", "Buildings", "Active", "Pct")),
+        ]:
+            h_rows = hydrate_cartesian_cube_query(self.conn, rpt_id, stg_id, num_dims=num_d, limit=lim)
+            if h_rows:
+                fmt = [tuple([str(r[i]) for i in range(num_d)] + [f"{int(r[num_d]):,}", f"{int(r[num_d + 1]):,}", f"{float(r[num_d + 2] or 0.0):.2f}%"]) for r in h_rows]
+                (out_dir / fname).write_text("\n".join(["=" * 110, title, "=" * 110, "", format_ascii_table(col_headers, fmt), ""]), encoding="utf-8")
+
+        iso_rows = self.conn.execute("""
+            SELECT stage_id, dim_1 AS costing, CAST(dim_2 AS INTEGER) AS contour, dim_3 AS is_island,
+                   SUM(n_obs)::BIGINT AS origs, SUM(n_active)::BIGINT AS act,
+                   COALESCE(list_aggr(flatten(list(val_list)), 'min'), 0)::BIGINT,
+                   ROUND(COALESCE(list_aggr(flatten(list(val_list)), 'avg'), 0.0), 1),
+                   ROUND(COALESCE(list_aggr(flatten(list(val_list)), 'median'), 0.0), 1),
+                   COALESCE(list_aggr(flatten(list(val_list)), 'max'), 0)::BIGINT
+            FROM v_cube WHERE report_id IN ('stage_31', 'stage_32')
+            GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4
+        """).fetchall()
+        if iso_rows:
+            (out_dir / f"stage_31_32_isochrones_res{resolution}.txt").write_text("\n".join([
+                "=" * 115, f"STAGES [31 & 32] : build_isochrones & polyfill_isochrones (Res {resolution})", "=" * 115, "",
+                format_ascii_table(
+                    ("Stage", "Costing", "Contour", "Island", "Origins", "Active/Cells", "Min Cells", "Avg Cells", "Med Cells", "Max Cells"),
+                    [(str(r[0]), str(r[1]), f"{int(r[2])}m", str(r[3]), f"{int(r[4]):,}", f"{int(r[5]):,}", str(r[6]), str(r[7]), str(r[8]), str(r[9])) for r in iso_rows]
+                ), ""
+            ]), encoding="utf-8")
 
         s41_rows = self.conn.execute("""
             WITH dom_profile AS (
@@ -187,28 +199,22 @@ class Res8ReportsReduceProcessor(BaseProcessor):
             ORDER BY g.costing ASC, g.contour ASC, g.metric_domain ASC, g.metric_category ASC
         """).fetchall()
         if s41_rows:
-            (out_dir / "stage_41_assemble_metrics.txt").write_text(
-                "\n".join([
-                    "=" * 115,
-                    "STAGE [41] : assemble_metrics (4D Late Cartesian Hydration: Costing x Contour x Domain x Category)",
-                    "=" * 115,
-                    "",
-                    format_ascii_table(
-                        ("Costing", "Contour", "Domain", "Category", "Origins", "Origins > 0", "Min", "Avg", "Med", "Max"),
-                        [(str(r[0]), f"{int(r[1])}m", str(r[2]), str(r[3]), f"{int(r[4]):,}", f"{int(r[5]):,}", str(r[6]), str(r[7]), str(r[8]), str(r[9])) for r in s41_rows],
-                    ),
-                    "",
-                ]),
-                encoding="utf-8"
-            )
+            (out_dir / "stage_41_assemble_metrics.txt").write_text("\n".join([
+                "=" * 115, "STAGE [41] : assemble_metrics (4D Late Cartesian Hydration: Costing x Contour x Domain x Category)", "=" * 115, "",
+                format_ascii_table(
+                    ("Costing", "Contour", "Domain", "Category", "Origins", "Origins > 0", "Min", "Avg", "Med", "Max"),
+                    [(str(r[0]), f"{int(r[1])}m", str(r[2]), str(r[3]), f"{int(r[4]):,}", f"{int(r[5]):,}", str(r[6]), str(r[7]), str(r[8]), str(r[9])) for r in s41_rows]
+                ), ""
+            ]), encoding="utf-8")
 
     def process_reports(
         self,
         cube_path: Path,
         out_dir: Path,
-        resolution: int = 9,
+        resolution: Optional[int] = None,
         cell_filter: Optional[List[int]] = None
     ) -> int:
+        active_res = int(resolution) if resolution is not None else int(self.config["global.active_h3_resolution"])
         out_dir.mkdir(parents=True, exist_ok=True)
         t0 = time.time()
         where_cell = f"WHERE macro_cell_res8 IN ({', '.join(str(c) for c in cell_filter)})" if cell_filter else ""
@@ -217,8 +223,8 @@ class Res8ReportsReduceProcessor(BaseProcessor):
             SELECT * FROM read_parquet('{cube_path.as_posix()}')
             {where_cell}
         """)
-        self._reduce_cube_overview(out_dir, resolution)
+        self._reduce_cube_overview(out_dir, active_res)
         self._reduce_thematic_reports(out_dir, get_theme_dimensions(self.config))
-        self._reduce_analytical_stages(out_dir, resolution)
-        log_perf(f"1. Reduce Phase Late Cartesian Hydrated Reports (Res {resolution})", t0, f"reduce_res8_reports_res{resolution}", conn=self.conn)
+        self._reduce_analytical_stages(out_dir, active_res)
+        log_perf(f"1. Reduce Phase Late Cartesian Hydrated Reports (Res {active_res})", t0, f"reduce_res8_reports_res{active_res}", conn=self.conn)
         return len(list(out_dir.glob("*.txt")))
