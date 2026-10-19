@@ -1,11 +1,10 @@
 # executors/exec_build_isochrones.py
-# VERSION ID: 17
+# VERSION ID: 18
 
 import logging
 from pathlib import Path
 from typing import Dict, Any
 
-from core.engine import get_duckdb_connection
 from core.logic_build_isochrones import ValhallaRoutingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from executors.base_executor import BaseRoutingExecutor
@@ -39,9 +38,7 @@ class BuildIsochronesExecutor(BaseRoutingExecutor):
             out_parquet = self.out_dir / self.iso_filename(mode, contour)
             logger.info(f"Extracting Raw WKB '{mode}' ({contour}m) Isochrones via Origin Preparator (Res {origin_res})...")
 
-            conn = get_duckdb_connection(self.config, context_id=f"exec_valhalla_{task_label}")
-            processor = ValhallaRoutingProcessor(conn=conn, config=self.config)
-            try:
+            with self.managed_processor(ValhallaRoutingProcessor, context_id=f"exec_valhalla_{task_label}") as (conn, processor):
                 processor.process_isochrones(source_expression=source_expr, output_table_name=out_table, profile=profile)
                 count = self.export_and_validate(
                     conn, out_table, out_parquet, contract, "[GLOBAL-ARC-47]",
@@ -52,12 +49,6 @@ class BuildIsochronesExecutor(BaseRoutingExecutor):
                     f"(Peak RAM: {processor.peak_memory_mb:.1f} MB)"
                 )
                 total_saved += count
-            except Exception as e:
-                logger.error(f"Critical execution error in Valhalla Routing Worker '{task_label}': {e}")
-                raise e
-            finally:
-                processor.cleanup()
-                conn.close()
 
         logger.info(f"Valhalla WKB Extraction concluded. Total raw isochrones saved: \033[1;92m{total_saved}\033[0m.")
         self.finalize_audits(glob_pattern="isochrones_*.parquet", audit_fn=trigger_continuous_audits)

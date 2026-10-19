@@ -1,11 +1,10 @@
 # executors/exec_assemble_metrics.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
 from typing import Dict, Any
 
-from core.engine import get_duckdb_connection
 from core.logic_assemble_metrics import MetricsAssembleProcessor
 from core.parquet_contracts import ParquetContractValidator
 from executors.base_executor import BaseRoutingExecutor
@@ -30,13 +29,11 @@ class AssembleMetricsExecutor(BaseRoutingExecutor):
             logger.error("[GLOBAL-ARC-27] Map phase chunks directory missing from upstream dependency.")
             raise FileNotFoundError("Chunks directory from compute_metrics is missing.")
 
-        context_id = f"exec_reduce_metrics_{self.dag_id}"
-        conn = get_duckdb_connection(self.config, context_id=context_id)
-        processor = MetricsAssembleProcessor(conn)
+        contract = ParquetContractValidator._get_contract("exec_assemble_metrics")
 
-        try:
-            contract = ParquetContractValidator._get_contract("exec_assemble_metrics")
-
+        with self.managed_processor(
+            MetricsAssembleProcessor, context_id=f"exec_reduce_metrics_{self.dag_id}"
+        ) as (conn, processor):
             for _, costing, contour, task_label in self.iter_routing_profiles(sep="_"):
                 chunks_profile_dir = map_stage_dir / "chunks" / task_label
                 logger.info(f"Assembling Accessibility Metrics (Reduce Phase) for {task_label}...")
@@ -59,12 +56,6 @@ class AssembleMetricsExecutor(BaseRoutingExecutor):
                 logger.info(f"Successfully assembled metrics for {task_label} -> \033[1;92m{count}\033[0m origins finalized.")
 
             self.finalize_audits(glob_pattern="metrics_*.parquet", audit_fn=trigger_continuous_audits)
-
-        except Exception as e:
-            logger.error(f"Critical execution error in Metrics Reduce Phase: {e}")
-            raise e
-        finally:
-            conn.close()
 
 
 def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:

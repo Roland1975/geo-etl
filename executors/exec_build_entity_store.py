@@ -1,12 +1,11 @@
 # executors/exec_build_entity_store.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 import logging
 from pathlib import Path
 from typing import Dict, Any
 
 from core.logic_build_entity_store import SpatialIndexingProcessor
-from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
 from executors.base_executor import BaseExecutor
 from steps.utils_execution import trigger_continuous_audits, format_dual_docker_telemetry
@@ -48,27 +47,23 @@ class BuildEntityStoreExecutor(BaseExecutor):
             out_parquet = self.out_dir / f"{schema}_{self.toi_name}.parquet"
             logger.info(f"Executing H3 Indexing & Geometry processing for: {schema}...")
 
-            conn = get_duckdb_connection(self.config, context_id=f"exec_idx_{schema}")
-            processor = SpatialIndexingProcessor(
-                conn,
-                toi_bbox,
-                h3_resolutions,
-                segmentize_step_m,
-                config=self.config,
+            with self.managed_processor(
+                SpatialIndexingProcessor,
+                context_id=f"exec_idx_{schema}",
+                toi_bbox=toi_bbox,
+                h3_resolutions=h3_resolutions,
+                segmentize_step_m=segmentize_step_m,
                 building_min_area_m2=bldg_min_area,
                 simplify_tolerance_m=simplify_tol
-            )
-            try:
-                processor.process_feature(f"read_parquet('{local_in.as_posix()}')", table_name, theme, feature_type, stream_view=True)
-                count = self.export_and_validate(conn, table_name, out_parquet, contract, "[REG-H3-SCH-01]", require_misc=True)
+            ) as (conn, processor):
+                processor.process_feature(
+                    f"read_parquet('{local_in.as_posix()}')", table_name, theme, feature_type, stream_view=True
+                )
+                count = self.export_and_validate(
+                    conn, table_name, out_parquet, contract, "[REG-H3-SCH-01]", require_misc=True, strict_row_group=True
+                )
                 logger.info(f"Successfully processed {schema} -> \033[1;92m{count}\033[0m entries saved. | {format_dual_docker_telemetry()}")
                 total_saved += count
-            except Exception as e:
-                logger.error(f"Critical execution error in Spatial Indexing for '{schema}': {e}")
-                raise e
-            finally:
-                processor.cleanup()
-                conn.close()
 
         logger.info(f"Spatial Indexing processing successfully concluded. Total geometries processed: \033[1;92m{total_saved}\033[0m.")
         self.finalize_audits(audit_fn=trigger_continuous_audits)

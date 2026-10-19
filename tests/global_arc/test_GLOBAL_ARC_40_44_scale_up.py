@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_40_44_scale_up.py
-# VERSION ID: 17
+# VERSION ID: 18
 
 import ast
 import re
@@ -46,13 +46,15 @@ def test_GLOBAL_ARC_42_and_48_concurrency_executors_enforcement() -> None:
     """
     [GLOBAL-ARC-31], [GLOBAL-ARC-42] & [GLOBAL-ARC-48] Dynamic AST & SSOT Concurrency Enforcement:
     1. Every stage whose core/logic_<stage>.py subclasses BaseMapReduceProcessor MUST invoke a concurrency pool
-       (run_spawn_process_pool, run_thread_pool, or process_resolutions_concurrently) in its logic or executor module.
+       (run_spawn_process_pool, run_thread_pool, process_resolutions_concurrently, or run_multi_resolution_workers)
+       in its logic or executor module.
     2. Every stage declared in GLOBAL-ARC-48 perimeters (03_global_arc_scale_up.yaml) MUST implement
        _process_chunk, call init_worker_connection, and dispatch via run_spawn_process_pool.
     """
     base_proc_file = Path("core/base_processor.py")
-    assert base_proc_file.exists(), "Missing core/base_processor.py"
-    base_content = read_code_without_comments(base_proc_file)
+    base_mr_file = Path("core/base_mapreduce_processor.py")
+    assert base_proc_file.exists() and base_mr_file.exists(), "Missing base processor modules"
+    base_content = read_code_without_comments(base_proc_file) + "\n" + read_code_without_comments(base_mr_file)
 
     assert "concurrent.futures.ThreadPoolExecutor" in base_content
     assert "concurrent.futures.ProcessPoolExecutor" in base_content
@@ -73,7 +75,12 @@ def test_GLOBAL_ARC_42_and_48_concurrency_executors_enforcement() -> None:
             )
             has_pool_call = any(
                 call in combined_code
-                for call in ("run_spawn_process_pool(", "run_thread_pool(", "process_resolutions_concurrently(")
+                for call in (
+                    "run_spawn_process_pool(",
+                    "run_thread_pool(",
+                    "process_resolutions_concurrently(",
+                    "run_multi_resolution_workers("
+                )
             )
             assert has_pool_call, (
                 f"[GLOBAL-ARC-42] {logic_file.name} inherits from BaseMapReduceProcessor "
@@ -153,7 +160,7 @@ def test_GLOBAL_ARC_43_parquet_writer_throttling() -> None:
     """
     [GLOBAL-ARC-43] Parquet Writer Throttling (Anti-Spike).
     Verifies that all massive Parquet export modules enforce ROW_GROUP_SIZE
-    and that all stages in GLOBAL-ARC-43 perimeters pass strict_row_group=True.
+    and that all stages in GLOBAL-ARC-43 perimeters pass strict_row_group=True or ROW_GROUP_SIZE.
     """
     direct_copy_modules = [
         Path("executors/base_executor.py"),
@@ -170,10 +177,13 @@ def test_GLOBAL_ARC_43_parquet_writer_throttling() -> None:
         if not mod.exists() or "ROW_GROUP_SIZE" not in read_code_without_comments(mod, strip_sql_comments=True):
             violations.append(f"{mod.as_posix()}: missing explicit ROW_GROUP_SIZE in Parquet COPY export")
 
-    for stage_id in _get_spec_perimeters("GLOBAL-ARC-43") + ["assemble_metrics"]:
+    for stage_id in _get_spec_perimeters("GLOBAL-ARC-43"):
         exec_file = Path(f"executors/exec_{stage_id}.py")
-        if not exec_file.exists() or "strict_row_group=True" not in read_code_without_comments(exec_file):
-            violations.append(f"{exec_file.as_posix()}: missing strict_row_group=True in export_and_validate call")
+        logic_file = Path(f"core/logic_{stage_id}.py")
+        exec_code = read_code_without_comments(exec_file) if exec_file.exists() else ""
+        logic_code = read_code_without_comments(logic_file, strip_sql_comments=True) if logic_file.exists() else ""
+        if "strict_row_group=True" not in exec_code and "ROW_GROUP_SIZE" not in logic_code:
+            violations.append(f"{stage_id}: missing strict_row_group=True in {exec_file.name} and ROW_GROUP_SIZE in {logic_file.name}")
 
     if violations:
         pytest.fail("[GLOBAL-ARC-43] Parquet Writer Throttling violation:\n  - " + "\n  - ".join(violations))

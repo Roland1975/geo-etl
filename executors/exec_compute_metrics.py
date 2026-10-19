@@ -1,11 +1,10 @@
 # executors/exec_compute_metrics.py
-# VERSION ID: 17
+# VERSION ID: 18
 
 import logging
 from pathlib import Path
 from typing import Dict, Any
 
-from core.engine import get_duckdb_connection
 from core.logic_compute_metrics import MetricsComputeProcessor
 from executors.base_executor import BaseRoutingExecutor
 
@@ -31,11 +30,9 @@ class ComputeMetricsExecutor(BaseRoutingExecutor):
         chunks_dir.mkdir(exist_ok=True)
         default_res = int(self.config["global.active_h3_resolution"]) if "global.active_h3_resolution" in self.config else 9
 
-        context_id = f"exec_map_metrics_{self.dag_id}"
-        conn = get_duckdb_connection(self.config, context_id=context_id)
-        processor = MetricsComputeProcessor(conn, self.config)
-
-        try:
+        with self.managed_processor(
+            MetricsComputeProcessor, context_id=f"exec_map_metrics_{self.dag_id}"
+        ) as (_, processor):
             for profile, costing, contour, task_label in self.iter_routing_profiles(sep="_"):
                 target_res = int(profile["target_res"]) if "target_res" in profile else default_res
 
@@ -67,11 +64,6 @@ class ComputeMetricsExecutor(BaseRoutingExecutor):
 
                 logger.info(f"Map Phase for {task_label} successfully snapshotted.")
 
-        except Exception as e:
-            logger.error(f"Critical execution error in Metrics Map Phase: {e}")
-            raise e
-        finally:
-            conn.close()
 
 def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:
     ComputeMetricsExecutor(config, run_dir, dag_id, inputs_dict).execute()

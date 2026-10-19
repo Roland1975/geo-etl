@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_25_config.py
-# VERSION ID: 15
+# VERSION ID: 17
 
 import re
 import pytest
@@ -160,7 +160,7 @@ def test_GLOBAL_ARC_25_no_permissive_config_get_in_codebase() -> None:
 
 @patch("executors.exec_build_feature_store.trigger_continuous_audits")
 @patch("pathlib.Path.glob")
-@patch("executors.exec_build_feature_store.get_duckdb_connection")
+@patch("executors.base_executor.get_duckdb_connection")
 def test_GLOBAL_ARC_25_strict_config_compliance(
     mock_conn: MagicMock,
     mock_glob: MagicMock,

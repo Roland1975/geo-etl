@@ -1,13 +1,28 @@
 # tests/global_arc/test_GLOBAL_ARC_30_ssot_yaml_syntax.py
-# VERSION ID: 06
+# VERSION ID: 09
 
+import re
 from pathlib import Path
-from typing import Set, List
+from typing import Set, List, Dict
 import pytest
 import yaml
 
 from core.utils_logging_cli import get_latest_doc_version
 from config.settings import load_config
+from tests.base_test import read_code_without_comments
+
+
+def _load_all_spec_perimeters(specs_dir: Path) -> Dict[str, Set[str]]:
+    perimeters_map: Dict[str, Set[str]] = {}
+    for yf in sorted(specs_dir.glob("*.yaml")):
+        data = yaml.safe_load(yf.read_text(encoding="utf-8")) or {}
+        for spec in data.get("specifications", []):
+            spec_id = str(spec.get("id", ""))
+            if spec_id:
+                perimeters_map[spec_id] = {
+                    str(p) for p in spec.get("perimeters", []) if str(p) not in ("GLOBAL", "pre_flight")
+                }
+    return perimeters_map
 
 
 def test_GLOBAL_ARC_30_yaml_syntax_integrity() -> None:
@@ -96,10 +111,6 @@ def test_GLOBAL_ARC_30_test_binding_files_exist() -> None:
 def test_GLOBAL_ARC_30_pipeline_yaml_and_ini_sync() -> None:
     """
     [GLOBAL-ARC-30] & [GLOBAL-ARC-35] Bidirectional Pipeline YAML <-> INI Synchronization.
-    1. Verifies that every stage in dag.execution_order (config/ini/00_global.ini) has both
-       a physical config/ini/<id>.ini fragment and a docs/<latest_ver>/yaml/pipeline/<id>.yaml file.
-    2. Verifies that every static key declared under ini_keys in docs/<latest_ver>/yaml/pipeline/*.yaml
-       (excluding dynamic keys containing '[') exists in StrictConfig or matches a valid section prefix.
     """
     cfg = load_config(apply_override=False)
     latest_ver = get_latest_doc_version()
@@ -144,3 +155,80 @@ def test_GLOBAL_ARC_30_pipeline_yaml_and_ini_sync() -> None:
         if missing_ini_keys:
             err_parts.append("Phantom ini_keys not found in config/ini/*.ini:\n  - " + "\n  - ".join(missing_ini_keys))
         pytest.fail("[GLOBAL-ARC-30] & [GLOBAL-ARC-35] Pipeline YAML <-> INI synchronization violation:\n" + "\n".join(err_parts))
+
+
+def test_GLOBAL_ARC_30_bidirectional_perimeters_sync() -> None:
+    """
+    [GLOBAL-ARC-30] Bidirectional Code <-> SSOT YAML `perimeters` Synchronization:
+    Verifies dynamically that code implementations and YAML `perimeters` match for:
+    - GLOBAL-ARC-36 (Zero Trust Pre-Export Validation)
+    - GLOBAL-ARC-43 (Parquet Writer Throttling)
+    - GLOBAL-ARC-44 (Zero-RAM Virtual VIEW over Map-Reduce chunks)
+    - GLOBAL-ARC-48 (Spawn Multi-Processing)
+    - GLOBAL-ARC-49 (Vectorized PyArrow UDFs & Zero-Copy IPC)
+    """
+    cfg = load_config(apply_override=False)
+    dag_ids = [str(e["id"]) if isinstance(e, dict) else str(e) for e in cfg["dag.execution_order"]]
+    latest_ver = get_latest_doc_version()
+    perimeters = _load_all_spec_perimeters(Path(f"docs/{latest_ver}/yaml/specs"))
+
+    code_arc_36: Set[str] = set()
+    code_arc_43: Set[str] = set()
+    code_arc_44: Set[str] = set()
+    code_arc_48: Set[str] = set()
+    code_arc_49: Set[str] = set()
+
+    udf_pattern = re.compile(
+        r"\b(ST_Segmentize_UDF|ST_DumpPoints_UDF|ST_ExtractMultiParts_UDF|h3_latlng_to_cell_udf|"
+        r"h3_to_parent_udf|h3_to_children_udf|h3_cell_to_res15_centroid_udf|h3_polygon_wkb_to_cells_udf|"
+        r"h3_to_polygon_wkt|h3_cell_to_lat_udf|h3_cell_to_lng_udf|valhalla_isochrone_wkb_udf|"
+        r"adaptive_hull_arrow_udf|to_arrow_table|from_arrays)\b"
+    )
+    chunk_view_re = re.compile(
+        r"create_chunks_view\s*\(|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP\s+)?VIEW\s+\S+\s+AS\s+SELECT\s+\*\s+FROM\s+read_parquet\([^;]*\*\.parquet",
+        re.IGNORECASE | re.DOTALL
+    )
+
+    for stage_id in dag_ids:
+        exec_p = Path(f"executors/exec_{stage_id}.py")
+        logic_p = Path(f"core/logic_{stage_id}.py")
+        sql_files = list(Path("core/sql").glob(f"{stage_id}*.sql"))
+
+        exec_code = read_code_without_comments(exec_p) if exec_p.exists() else ""
+        logic_code = read_code_without_comments(logic_p) if logic_p.exists() else ""
+        sql_code = "\n".join(read_code_without_comments(sf, strip_sql_comments=True) for sf in sql_files)
+        combined = f"{exec_code}\n{logic_code}\n{sql_code}"
+
+        if "export_and_validate(" in exec_code or "ParquetContractValidator.validate_file(" in exec_code:
+            code_arc_36.add(stage_id)
+        if "strict_row_group=True" in exec_code or "ROW_GROUP_SIZE" in logic_code:
+            code_arc_43.add(stage_id)
+        if chunk_view_re.search(logic_code):
+            code_arc_44.add(stage_id)
+        if "run_spawn_process_pool(" in logic_code:
+            code_arc_48.add(stage_id)
+        if udf_pattern.search(combined):
+            code_arc_49.add(stage_id)
+
+    expected_vs_actual = [
+        ("GLOBAL-ARC-36", code_arc_36),
+        ("GLOBAL-ARC-43", code_arc_43),
+        ("GLOBAL-ARC-44", code_arc_44),
+        ("GLOBAL-ARC-48", code_arc_48),
+        ("GLOBAL-ARC-49", code_arc_49),
+    ]
+
+    violations: List[str] = []
+    for spec_id, code_stages in expected_vs_actual:
+        yaml_stages = perimeters.get(spec_id, set())
+        if not yaml_stages:
+            continue
+        missing_in_yaml = sorted(code_stages - yaml_stages)
+        extra_in_yaml = sorted(yaml_stages - code_stages)
+        if missing_in_yaml or extra_in_yaml:
+            violations.append(
+                f"{spec_id}: missing_in_yaml={missing_in_yaml}, extra_in_yaml={extra_in_yaml}"
+            )
+
+    if violations:
+        pytest.fail("[GLOBAL-ARC-30] Bidirectional Code <-> YAML perimeters drift detected:\n  - " + "\n  - ".join(violations))

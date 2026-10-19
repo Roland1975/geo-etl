@@ -1,5 +1,5 @@
 # core/logic_topology_face_to_face.py
-# VERSION ID: 25
+# VERSION ID: 26
 
 import duckdb
 import logging
@@ -61,9 +61,8 @@ class TopologyProcessor(BaseProcessor):
                 self._generate_empty_states(out_table_a, out_table_b)
                 return
 
-            road_desc = self.conn.execute(f"DESCRIBE SELECT * FROM {road_expr}").fetchall()
-            road_cols = [str(r[0]) for r in road_desc]
-            road_id_expr = "COALESCE(entity_id, id)" if "entity_id" in road_cols else "id"
+            road_cols = self.get_relation_columns(road_expr)
+            road_id_expr = self.resolve_entity_id_expr(road_expr, cols=road_cols)
 
             union_queries = []
             for road_class, params in road_params.items():
@@ -142,9 +141,8 @@ class TopologyProcessor(BaseProcessor):
             t0 = log_perf("1. Ray-Casting Buffer Generation (Table A)", t0, context_id, conn=self.conn)
 
             active_res = int(self.config["global.active_h3_resolution"])
-            bld_desc = self.conn.execute(f"DESCRIBE SELECT * FROM {bld_expr}").fetchall()
-            bld_cols = [str(r[0]) for r in bld_desc]
-            bld_id_expr = "COALESCE(entity_id, id)" if "entity_id" in bld_cols else "id"
+            bld_cols = self.get_relation_columns(bld_expr)
+            bld_id_expr = self.resolve_entity_id_expr(bld_expr, cols=bld_cols)
             target_h3_col = f"h3_res{active_res}"
 
             if target_h3_col in bld_cols:

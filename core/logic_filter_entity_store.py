@@ -1,5 +1,5 @@
 # core/logic_filter_entity_store.py
-# VERSION ID: 26
+# VERSION ID: 27
 
 import time
 import duckdb
@@ -80,16 +80,11 @@ class SemanticFilteringProcessor(BaseProcessor):
         schema_key = f"{theme}_{feature_type}"
         t0 = time.time()
 
-        try:
-            desc = self.conn.execute(f"DESCRIBE SELECT * FROM {source_expression}").fetchall()
-            cols = [str(r[0]) for r in desc]
-        except duckdb.BinderException:
-            cols = []
-
+        cols = self.get_relation_columns(source_expression)
         has_entity_id = "entity_id" in cols
         has_h3_cell = "h3_cell" in cols
         h3_cols = [c for c in cols if c.startswith("h3_res")]
-        entity_id_expr = "entity_id" if has_entity_id else "id"
+        entity_id_expr = self.resolve_entity_id_expr(source_expression, cols=cols)
         h3_cell_expr = (
             "h3_cell::BIGINT"
             if has_h3_cell

@@ -1,0 +1,55 @@
+# docs/v1.13/yaml/pipeline/ingest_overture_transit.yaml
+# VERSION ID: 17
+document:
+  title: "GEO ETL Pipeline - Ingest Overture Transit"
+  description: "Pur moteur de Mapping Sémantique piloté par les données (Data-Driven) sous architecture DAG."
+
+steps:
+  - id: "ingest_overture_transit"
+    title: "Ingest Overture Transit: Semantic Engine"
+    qa_role: "semantic_mapping"
+    ini_keys:
+      - key: "ingest_overture_transit.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape d'ingestion."
+      - key: "global.overture_base_dir"
+        tag: "[GLOBAL-CFG-1]"
+        description: "Dossier racine pour les téléchargements bruts d'Overture Maps."
+      - key: "ingest_overture_transit.overture_release"
+        tag: "[GLOBAL-CFG-1]"
+        description: "Version exacte du schéma Overture Maps utilisée pour résoudre le chemin de lecture."
+      - key: "global.active_toi"
+        tag: "[GLOBAL-DEF-TOI]"
+        description: "Clé pivot définissant le Territoire d'Intérêt (Data Mart) actif pour le découpage spatial ultérieur."
+      - key: "ingest_overture_transit.overture_source_dataset"
+        tag: "[GLOBAL-CFG-1]"
+        description: "Découple le Data Lake (source brute) du Data Mart (zone traitée). Permet au pipeline de lire un grand dataset pré-téléchargé."
+      - key: "ingest_overture_transit.[schema_name]"
+        tag: "[REG-DL-01]"
+        description: "Bascule granulaire activant ou ignorant la lecture d'une thématique spécifique."
+    data_flow:
+      read: "Parquets bruts locaux depuis <overture_base_dir>/<overture_release>/<overture_source_dataset>/ et <transit_baseline_dir>/."
+      write: "Mapped and Semantically Pruned GeoParquets in data/runs/ISO_XXXXXX/ingest_overture_transit/."
+    tasks:
+      - id: "1"
+        name: "Secure Remote Baseline Resolution [REG-GEN-SRC-01]"
+        details:
+          - "Resolve immutable reading paths dynamically utilizing global keys and ingest_overture_transit.overture_source_dataset."
+          - "Skip extraction natively if the required raw schema is missing from the local Data Lake sanctuary."
+      - id: "2"
+        name: "Data-Driven Semantic Mapping [REG-DL-01]"
+        details:
+          - "Parse the SSOT Contract (config/contracts/ingest_overture_transit/*.yaml) for the specific theme."
+          - "Dynamically generate a DuckDB SQL projection using semantic_mapping.root and semantic_mapping.misc."
+          - "Nest surviving semantic metadata into a typed DuckDB STRUCT."
+      - id: "3"
+        name: "Zero Trust & Continuous Audit [TOOL-AUDIT-00]"
+        details:
+          - "Validate the mapped Parquet physically against the SSOT columns block (Fail-Fast) [GLOBAL-ARC-36]."
+          - "Trigger generate_txt_audit_step to emit audit text and YAML artifacts based on the qa_role."
+    business_logic: >
+      L'étape `ingest_overture_transit` consacre l'architecture strictement "Data-Driven" [REG-DL-01] au sein du DAG.
+      L'orchestrateur lit le contrat SSOT de la thématique visée, génère la requête SQL de projection à la volée,
+      isole la géométrie à la racine et encapsule les métadonnées dans un STRUCT `misc` fortement typé.
+      Il exploite formellement `overture_source_dataset` pour s'alimenter dans un Data Lake potentiellement beaucoup plus vaste que la zone de traitement (`active_toi`), garantissant le découplage des opérations d'I/O et de l'analyse.
+      Le livrable est rigoureusement validé via le ParquetContractValidator [GLOBAL-ARC-36] puis audité continuellement [TOOL-AUDIT-00].

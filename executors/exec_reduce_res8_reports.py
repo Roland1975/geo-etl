@@ -1,11 +1,10 @@
 # executors/exec_reduce_res8_reports.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
 from typing import Any, Dict
 
-from core.engine import get_duckdb_connection
 from core.logic_reduce_res8_reports import Res8ReportsReduceProcessor
 from core.utils_stats import parse_cell_filter_list
 from executors.base_executor import BaseExecutor
@@ -16,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 class ReduceRes8ReportsExecutor(BaseExecutor):
     """
-    [TOOL-STATS-01] & [GLOBAL-ARC-31] DAG Stage 61: Reduce Phase Late Cartesian Hydration & ASCII Reports.
+    [TOOL-STATS-01] & [GLOBAL-ARC-31] DAG Stage 99: Reduce Phase Late Cartesian Hydration & ASCII Reports.
     """
     def execute(self) -> None:
         logger.info(f"Starting Executor: Late Cartesian Hydrated Reports (Reduce Phase) under stage '{self.dag_id}'.")
@@ -37,9 +36,7 @@ class ReduceRes8ReportsExecutor(BaseExecutor):
             return
 
         cell_filter = parse_cell_filter_list(raw_cell_filter)
-        conn = get_duckdb_connection(self.config, context_id=f"exec_{self.dag_id}")
-        processor = Res8ReportsReduceProcessor(conn, config=self.config)
-        try:
+        with self.managed_processor(Res8ReportsReduceProcessor, context_id=f"exec_{self.dag_id}") as (_, processor):
             num_reports = processor.process_reports(
                 cube_path=cube_file,
                 out_dir=self.out_dir,
@@ -50,11 +47,6 @@ class ReduceRes8ReportsExecutor(BaseExecutor):
                 f"Successfully generated \033[1;92m{num_reports}\033[0m Late Cartesian Hydrated ASCII reports "
                 f"in {self.out_dir.as_posix()} | {format_dual_docker_telemetry()}"
             )
-        except Exception as e:
-            logger.error(f"Critical execution error in ReduceRes8ReportsExecutor: {e}")
-            raise e
-        finally:
-            conn.close()
 
 
 def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:

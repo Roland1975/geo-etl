@@ -1,5 +1,5 @@
 # executors/exec_topology_face_to_face.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import logging
 import ast
@@ -7,7 +7,6 @@ import json
 from pathlib import Path
 from typing import Dict, Any
 
-from core.engine import get_duckdb_connection
 from core.logic_topology_face_to_face import TopologyProcessor
 from core.parquet_contracts import ParquetContractValidator
 from executors.base_executor import BaseExecutor
@@ -46,11 +45,7 @@ class TopologyFaceToFaceExecutor(BaseExecutor):
         out_parquet_a = self.out_dir / f"face_to_face_rays_{self.toi_name}.parquet"
         out_parquet_b = self.out_dir / f"face_to_face_store_{self.toi_name}.parquet"
 
-        context_id = f"exec_topo_{self.dag_id}"
-        conn = get_duckdb_connection(self.config, context_id=context_id)
-        processor = TopologyProcessor(conn)
-
-        try:
+        with self.managed_processor(TopologyProcessor, context_id=f"exec_topo_{self.dag_id}") as (conn, processor):
             if not road_file or not bld_file:
                 logger.warning("[GLOBAL-ARC-14] Missing upstream inputs. Generating Empty State contracts for Topology.")
                 road_expr = "SELECT * FROM (VALUES (NULL)) WHERE 1=0"
@@ -79,7 +74,8 @@ class TopologyFaceToFaceExecutor(BaseExecutor):
                 out_parquet=out_parquet_a,
                 contract=contract_a,
                 rule_tag="[GLOBAL-ARC-36]",
-                require_misc=False
+                require_misc=False,
+                strict_row_group=True
             )
             count_b = self.export_and_validate(
                 conn=conn,
@@ -87,19 +83,14 @@ class TopologyFaceToFaceExecutor(BaseExecutor):
                 out_parquet=out_parquet_b,
                 contract=contract_b,
                 rule_tag="[GLOBAL-ARC-36]",
-                require_misc=False
+                require_misc=False,
+                strict_row_group=True
             )
 
             logger.info(
                 f"Successfully processed Topology -> Rays (Table A): \033[1;92m{count_a}\033[0m | "
                 f"Store (Table B): \033[1;92m{count_b}\033[0m"
             )
-
-        except Exception as e:
-            logger.error(f"Critical execution error in Topology Thread: {e}")
-            raise e
-        finally:
-            conn.close()
 
         self.finalize_audits(audit_fn=trigger_continuous_audits)
 

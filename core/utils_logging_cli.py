@@ -1,5 +1,5 @@
 # core/utils_logging_cli.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import logging
 import re
@@ -70,11 +70,7 @@ def build_consolidated_yaml(yaml_dir: Path, array_key: str) -> Dict[str, Any]:
             data = yaml.safe_load(f)
         if not data:
             continue
-        if "document" in data and (
-            yf.name.startswith("00_")
-            or yf.stem in ("pre_flight", "document")
-            or "document" not in consolidated
-        ):
+        if "document" in data and (yf.name.startswith("00_") or yf.stem in ("pre_flight", "document") or "document" not in consolidated):
             doc_meta = data["document"].copy()
             if "title" in doc_meta and " - " in doc_meta["title"]:
                 doc_meta["title"] = doc_meta["title"].split(" - ")[0]
@@ -89,20 +85,12 @@ def build_consolidated_yaml(yaml_dir: Path, array_key: str) -> Dict[str, Any]:
             order_map: Dict[str, int] = {"pre_flight": -1}
             for pos, entry in enumerate(exec_order):
                 dag_id = str(entry["id"]) if isinstance(entry, dict) else str(entry)
-                clean_id = dag_id.split("__", 1)[-1] if "__" in dag_id else dag_id
                 order_map[dag_id] = pos
-                order_map[clean_id] = pos
+                order_map[dag_id.split("__", 1)[-1]] = pos
 
-            def _step_sort_key(step_obj: Dict[str, Any]) -> int:
-                raw_id = str(step_obj.get("id", ""))
-                clean_step_id = raw_id.split("__", 1)[-1] if "__" in raw_id else raw_id
-                if raw_id in order_map:
-                    return order_map[raw_id]
-                if clean_step_id in order_map:
-                    return order_map[clean_step_id]
-                return 999
-
-            consolidated[array_key].sort(key=_step_sort_key)
+            consolidated[array_key].sort(
+                key=lambda s: order_map.get(str(s.get("id", "")), order_map.get(str(s.get("id", "")).split("__", 1)[-1], 999))
+            )
         except Exception:
             pass
 

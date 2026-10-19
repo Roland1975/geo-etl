@@ -1,5 +1,5 @@
 # core/logic_build_isochrone_origins.py
-# VERSION ID: 11
+# VERSION ID: 13
 
 import time
 import logging
@@ -98,10 +98,7 @@ class IsochroneOriginsProcessor(BaseMapReduceProcessor):
         """
 
         for schema, tbl in source_tables.items():
-            try:
-                cols = [str(r[0]) for r in active_conn.execute(f"DESCRIBE SELECT * FROM {tbl}").fetchall()]
-            except duckdb.Error:
-                continue
+            cols = self.get_relation_columns(tbl, target_conn=active_conn)
             if "geometry" not in cols:
                 continue
 
@@ -136,8 +133,7 @@ class IsochroneOriginsProcessor(BaseMapReduceProcessor):
         target_conn: Optional[duckdb.DuckDBPyConnection] = None
     ) -> None:
         active_conn = target_conn if target_conn is not None else self.conn
-        context_id = f"routing_origins_res{resolution}"
-        t0 = time.time()
+        context_id, t0 = f"routing_origins_res{resolution}", time.time()
         contract = ParquetContractValidator._get_contract("exec_build_isochrone_origins")
 
         if not source_tables:
@@ -150,27 +146,20 @@ class IsochroneOriginsProcessor(BaseMapReduceProcessor):
         union_queries: List[str] = []
 
         for schema, tbl in source_tables.items():
-            try:
-                cols = [str(r[0]) for r in active_conn.execute(f"DESCRIBE SELECT * FROM {tbl}").fetchall()]
-            except duckdb.Error:
+            if h3_col not in self.get_relation_columns(tbl, target_conn=active_conn):
                 continue
-            if h3_col not in cols:
-                continue
-
             if schema == "transportation_segment":
-                union_queries.append(f"""
-                    SELECT unnest({h3_col}) AS h3_cell, CAST(misc['class'] AS VARCHAR) AS infra_type
-                    FROM {tbl} WHERE {h3_col} IS NOT NULL AND misc['class'] IN ({classes_sql})
-                """)
+                union_queries.append(
+                    f"SELECT unnest({h3_col}) AS h3_cell, CAST(misc['class'] AS VARCHAR) AS infra_type "
+                    f"FROM {tbl} WHERE {h3_col} IS NOT NULL AND misc['class'] IN ({classes_sql})"
+                )
             else:
-                union_queries.append(f"""
-                    SELECT unnest({h3_col}) AS h3_cell,
-                           CASE WHEN COALESCE(CAST(misc['route_type'] AS VARCHAR), '') LIKE 'route_%'
-                                  OR COALESCE(CAST(misc['route_type'] AS VARCHAR), '') LIKE 'transit_%'
-                                THEN CAST(misc['route_type'] AS VARCHAR)
-                                ELSE 'transit_' || COALESCE(CAST(misc['route_type'] AS VARCHAR), 'route') END AS infra_type
-                    FROM {tbl} WHERE {h3_col} IS NOT NULL
-                """)
+                union_queries.append(
+                    f"SELECT unnest({h3_col}) AS h3_cell, CASE WHEN COALESCE(CAST(misc['route_type'] AS VARCHAR), '') LIKE 'route_%' "
+                    f"OR COALESCE(CAST(misc['route_type'] AS VARCHAR), '') LIKE 'transit_%' THEN CAST(misc['route_type'] AS VARCHAR) "
+                    f"ELSE 'transit_' || COALESCE(CAST(misc['route_type'] AS VARCHAR), 'route') END AS infra_type "
+                    f"FROM {tbl} WHERE {h3_col} IS NOT NULL"
+                )
 
         if not union_queries:
             self.create_empty_contract_relation(output_table_name, contract, is_view=False, target_conn=active_conn)
@@ -180,17 +169,13 @@ class IsochroneOriginsProcessor(BaseMapReduceProcessor):
             active_res12_cells = self.extract_active_anchor_cells(source_tables, anchor_res=self.anchor_res, target_conn=active_conn)
 
         eligible_types = self.habitable_roads_classes + [
-            "route_tram", "route_bus", "route_metro", "route_rail",
-            "transit_0", "transit_3", "transit_2", "transit_1", "transit_route"
+            "route_tram", "route_bus", "route_metro", "route_rail", "transit_0", "transit_3", "transit_2", "transit_1", "transit_route"
         ]
-        eligible_sql = ", ".join([f"'{t}'" for t in eligible_types])
-
-        grouped_rows = active_conn.execute(f"""
-            SELECT h3_cell::BIGINT AS origin_h3_cell, list(DISTINCT infra_type ORDER BY infra_type) AS infra_types
-            FROM ({" UNION ALL ".join(union_queries)}) WHERE h3_cell IS NOT NULL
-            GROUP BY h3_cell HAVING list_has_any(list(DISTINCT infra_type), [{eligible_sql}])
-            ORDER BY origin_h3_cell
-        """).fetchall()
+        grouped_rows = active_conn.execute(
+            f"SELECT h3_cell::BIGINT AS origin_h3_cell, list(DISTINCT infra_type ORDER BY infra_type) AS infra_types "
+            f"FROM ({' UNION ALL '.join(union_queries)}) WHERE h3_cell IS NOT NULL "
+            f"GROUP BY h3_cell HAVING list_has_any(list(DISTINCT infra_type), [{', '.join(repr(t) for t in eligible_types)}]) ORDER BY origin_h3_cell"
+        ).fetchall()
 
         if not grouped_rows:
             self.create_empty_contract_relation(output_table_name, contract, is_view=False, target_conn=active_conn)
@@ -204,14 +189,11 @@ class IsochroneOriginsProcessor(BaseMapReduceProcessor):
             [pa.array(orig_cells, type=pa.int64()), pa.array(anchor_cells, type=pa.int64()), pa.array(infra_lists, type=pa.list_(pa.string()))],
             schema=pa.schema([pa.field("origin_h3_cell", pa.int64()), pa.field("origin_anchor_h3_cell", pa.int64()), pa.field("infra_types", pa.list_(pa.string()))])
         )
-
         view_name = f"tmp_arrow_origins_res{resolution}"
         active_conn.register(view_name, arrow_tbl)
-        active_conn.execute(f"""
-            CREATE TABLE {output_table_name} AS
-            SELECT origin_h3_cell::BIGINT AS origin_h3_cell, origin_anchor_h3_cell::BIGINT AS origin_anchor_h3_cell,
-                   infra_types::VARCHAR[] AS infra_types
-            FROM {view_name} ORDER BY origin_h3_cell
-        """)
+        active_conn.execute(
+            f"CREATE TABLE {output_table_name} AS SELECT origin_h3_cell::BIGINT AS origin_h3_cell, "
+            f"origin_anchor_h3_cell::BIGINT AS origin_anchor_h3_cell, infra_types::VARCHAR[] AS infra_types FROM {view_name} ORDER BY origin_h3_cell"
+        )
         active_conn.unregister(view_name)
         log_perf(f"1. Deterministic H3 Res {self.anchor_res} Ring-Anchored Origins (Res {resolution})", t0, context_id, conn=active_conn)

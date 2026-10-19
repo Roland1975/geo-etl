@@ -1,12 +1,11 @@
 # executors/exec_ingest_overture_transit.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import logging
 from pathlib import Path
 from typing import Dict, Any, List
 
 from core.logic_ingest_overture_transit import SemanticMappingProcessor
-from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
 from executors.base_executor import BaseExecutor
 from steps.utils_execution import trigger_continuous_audits
@@ -42,14 +41,13 @@ class IngestOvertureTransitExecutor(BaseExecutor):
             logger.warning(f"No schemas activated for stage '{self.dag_id}' in configuration.")
             return
 
-        conn = get_duckdb_connection(self.config, context_id=f"exec_mapping_{self.dag_id}")
-        processor = SemanticMappingProcessor(conn, config=self.config)
-
         ssot_data = ParquetContractValidator._load_yaml()
         contracts_list = ssot_data.get("contracts", [])
         exported_files: List[Path] = []
 
-        try:
+        with self.managed_processor(
+            SemanticMappingProcessor, context_id=f"exec_mapping_{self.dag_id}"
+        ) as (conn, processor):
             for schema in schemas_to_run:
                 theme, feature_type = schema.split("_", 1)
                 out_file = self.out_dir / f"{schema}_{self.toi_name}.parquet"
@@ -96,8 +94,6 @@ class IngestOvertureTransitExecutor(BaseExecutor):
 
                 logger.info(f"      Successfully mapped {schema} -> \033[1;92m{count}\033[0m entries extracted.")
                 exported_files.append(out_file)
-        finally:
-            conn.close()
 
         self.finalize_audits(audit_fn=trigger_continuous_audits, files=exported_files)
 

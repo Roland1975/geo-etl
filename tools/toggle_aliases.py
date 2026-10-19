@@ -1,5 +1,5 @@
 # tools/toggle_aliases.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 import argparse
 import sys
@@ -7,7 +7,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Set, List, Any, Tuple, Optional
 
-# Enforce local package resolution to utilize the existing configuration engine
 sys.path.append(str(Path(__file__).parent.parent))
 from config.settings import CONFIG, load_config, get_latest_override_file
 from core.utils_logging_cli import format_dag_routing_lines
@@ -18,13 +17,10 @@ def _normalize_execution_order(execution_order: List[Any]) -> List[Tuple[int, st
     [TOOL-DEVEX-01] Extracts (idx, id) pairs from dag.execution_order.
     Evaluates explicit 'idx' (base 10) and immutable primary key 'id' dictionaries.
     """
-    normalized: List[Tuple[int, str]] = []
-    for pos, entry in enumerate(execution_order):
-        if isinstance(entry, dict):
-            normalized.append((int(entry["idx"]), str(entry["id"])))
-        else:
-            normalized.append((pos, str(entry)))
-    return normalized
+    return [
+        (int(entry["idx"]), str(entry["id"])) if isinstance(entry, dict) else (pos, str(entry))
+        for pos, entry in enumerate(execution_order)
+    ]
 
 
 def parse_aliases(aliases_str: str, execution_order: List[Any]) -> Set[str]:
@@ -44,19 +40,26 @@ def parse_aliases(aliases_str: str, execution_order: List[Any]) -> Set[str]:
         if "-" in part and all(tok.strip().isdigit() for tok in part.split("-", 1)):
             start_str, end_str = part.split("-", 1)
             start, end = int(start_str.strip()), int(end_str.strip())
-            for idx, dag_id in normalized:
-                if start <= idx <= end:
-                    active.add(dag_id)
+            active.update(dag_id for idx, dag_id in normalized if start <= idx <= end)
         elif part.isdigit():
             target_idx = int(part)
             if target_idx in idx_to_id:
                 active.add(idx_to_id[target_idx])
+        elif part in valid_ids:
+            active.add(part)
         else:
-            if part in valid_ids:
-                active.add(part)
-            else:
-                print(f"⚠️ Warning: Stage '{part}' not found in DAG execution_order.")
+            print(f"⚠️ Warning: Stage '{part}' not found in DAG execution_order.")
     return active
+
+
+def _resolve_override_param(override_val: Optional[str], key: str, base_cfg: Any, fallback: str) -> str:
+    if override_val:
+        return override_val
+    if key in base_cfg:
+        return str(base_cfg[key])
+    if key in CONFIG:
+        return str(CONFIG[key])
+    return fallback
 
 
 def generate_override_file(
@@ -75,37 +78,16 @@ def generate_override_file(
     """
     target_override_dir = override_dir if override_dir is not None else Path("override")
     target_override_dir.mkdir(parents=True, exist_ok=True)
-
-    timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-    override_path = target_override_dir / f"ISO_{timestamp}_override.ini"
+    override_path = target_override_dir / f"ISO_{datetime.now().strftime('%Y%m%d%H%M%S')}_override.ini"
 
     base_config = load_config(ini_dir_name=ini_dir_name, apply_override=False)
-    resolved_toi = (
-        toi_override
-        if toi_override
-        else (
-            str(base_config["global.active_toi"])
-            if "global.active_toi" in base_config
-            else (str(CONFIG["global.active_toi"]) if "global.active_toi" in CONFIG else "uccle_churchill")
-        )
-    )
-    resolved_dataset = (
-        dataset_override
-        if dataset_override
-        else (
-            str(base_config["ingest_overture_transit.overture_source_dataset"])
-            if "ingest_overture_transit.overture_source_dataset" in base_config
-            else (
-                str(CONFIG["ingest_overture_transit.overture_source_dataset"])
-                if "ingest_overture_transit.overture_source_dataset" in CONFIG
-                else resolved_toi
-            )
-        )
+    resolved_toi = _resolve_override_param(toi_override, "global.active_toi", base_config, "uccle_churchill")
+    resolved_dataset = _resolve_override_param(
+        dataset_override, "ingest_overture_transit.overture_source_dataset", base_config, resolved_toi
     )
 
     normalized = _normalize_execution_order(execution_order)
     valid_ids = [dag_id for _, dag_id in normalized]
-
     sections_blocks: List[str] = [f"[global]\nactive_toi = {resolved_toi}"]
 
     if valid_ids and set(valid_ids).issubset(active_aliases):
@@ -136,11 +118,8 @@ def generate_override_file(
                     if k.startswith(f"{dag_id}.load_") and k.endswith("_current_run")
                 ]
             )
-
             for dep_id in deps_to_iter:
-                dep_active = dep_id in active_aliases
-                block_lines.append(f"load_{dep_id}_current_run = {'true' if dep_active else 'false'}")
-
+                block_lines.append(f"load_{dep_id}_current_run = {'true' if dep_id in active_aliases else 'false'}")
                 for fb_suffix in ("run_id", "dir"):
                     fb_key = f"{dag_id}.fallback_{dep_id}_{fb_suffix}"
                     if fb_key in base_config:
@@ -185,22 +164,16 @@ def print_audit(
     print("\n==================================================")
     print("🔍 DEVEX CLI: DAG CONFIGURATION AUDIT")
     print("==================================================")
-
     latest_override = get_latest_override_file(override_dir)
-    if latest_override is not None:
-        print(f"Active Override: {latest_override.as_posix()}")
-    else:
-        print("Active Override: NONE (Default SSOT config/ini/*.ini)")
+    print(f"Active Override: {latest_override.as_posix() if latest_override else 'NONE (Default SSOT config/ini/*.ini)'}")
     print("--------------------------------------------------")
 
     override_dir_str = override_dir.as_posix() if override_dir is not None else None
     config = load_config(ini_dir_name=ini_dir_name, override_dir_name=override_dir_str, apply_override=True)
     if "dag.execution_order" not in config:
         config["dag.execution_order"] = execution_order
-
     for line in format_dag_routing_lines(config, colorize=True):
         print(line)
-
     print("==================================================\n")
 
 
@@ -214,11 +187,6 @@ if __name__ == "__main__":
     base_cfg = load_config(apply_override=False)
     exec_order = base_cfg["dag.execution_order"]
     active_ids = parse_aliases(args.aliases, exec_order)
-    created_override = generate_override_file(
-        active_ids,
-        exec_order,
-        toi_override=args.toi,
-        dataset_override=args.dataset
-    )
+    created_override = generate_override_file(active_ids, exec_order, toi_override=args.toi, dataset_override=args.dataset)
     print(f"✅ Override file generated: {created_override.as_posix()}")
     print_audit(exec_order)

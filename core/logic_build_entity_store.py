@@ -1,5 +1,5 @@
 # core/logic_build_entity_store.py
-# VERSION ID: 25
+# VERSION ID: 28
 
 import math
 import multiprocessing
@@ -67,19 +67,11 @@ class SpatialIndexingProcessor(BaseMapReduceProcessor):
 
     @staticmethod
     def _process_chunk(
-        batch_ids: List[int],
-        chunk_id: int,
-        config: Dict[str, Any],
-        prepped_expr: str,
-        chunks_dir: Path,
-        strategy: str,
-        h3_resolutions: List[int],
-        segmentize_step_m: float,
-        schema_key: str
+        batch_ids: List[int], chunk_id: int, config: Dict[str, Any], prepped_expr: str,
+        chunks_dir: Path, strategy: str, h3_resolutions: List[int], segmentize_step_m: float, schema_key: str
     ) -> Tuple[int, int]:
         conn_thread, row_group_size = BaseMapReduceProcessor.init_worker_connection(
-            config, context_id=f"idx_worker_{schema_key}_{chunk_id}",
-            throttle_pyarrow=True, load_spatial=True, register_udfs=True
+            config, context_id=f"idx_worker_{schema_key}_{chunk_id}", throttle_pyarrow=True, load_spatial=True, register_udfs=True
         )
         try:
             batch_ids_str = ", ".join(str(b) for b in batch_ids)
@@ -101,25 +93,18 @@ class SpatialIndexingProcessor(BaseMapReduceProcessor):
                     else f"h3_polygon_wkb_to_cells_udf(clipped_wkb, {r}) AS h3_res{r}"
                     for r in h3_resolutions
                 ])
-                select_sql = f"""
-                    SELECT id, geometry::GEOMETRY('EPSG:3812') AS geometry, theme, type, version, misc, {h3_cols_sql}
-                    FROM {prepped_expr} WHERE batch_id IN ({batch_ids_str})
-                """
+                select_sql = (
+                    f"SELECT id, geometry::GEOMETRY('EPSG:3812') AS geometry, theme, type, version, misc, {h3_cols_sql} "
+                    f"FROM {prepped_expr} WHERE batch_id IN ({batch_ids_str})"
+                )
 
-            conn_thread.execute(
-                f"COPY ({select_sql}) TO '{chunk_path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})"
-            )
+            conn_thread.execute(f"COPY ({select_sql}) TO '{chunk_path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})")
             return chunk_id, num_rows
         finally:
             conn_thread.close()
 
     def process_feature(
-        self,
-        source_expression: str,
-        output_table_name: str,
-        theme: str,
-        feature_type: str,
-        stream_view: bool = False
+        self, source_expression: str, output_table_name: str, theme: str, feature_type: str, stream_view: bool = False
     ) -> None:
         schema_key = f"{theme}_{feature_type}"
         mapping = self.SCHEMA_MAPPING[schema_key] if schema_key in self.SCHEMA_MAPPING else {"geom": "GEOMETRY", "strategy": "mixed"}
@@ -140,49 +125,31 @@ class SpatialIndexingProcessor(BaseMapReduceProcessor):
         )
 
         t0 = time.time()
-        self.conn.execute(f"""
-            CREATE TEMP TABLE tmp_filtered_{schema_key} AS SELECT * FROM {source_expression}
-            WHERE ST_XMax(geometry) >= {min_lon} AND ST_XMin(geometry) <= {max_lon}
-              AND ST_YMax(geometry) >= {min_lat} AND ST_YMin(geometry) <= {max_lat}
-        """)
+        self.conn.execute(
+            f"CREATE TEMP TABLE tmp_filtered_{schema_key} AS SELECT * FROM {source_expression} "
+            f"WHERE ST_XMax(geometry) >= {min_lon} AND ST_XMin(geometry) <= {max_lon} AND ST_YMax(geometry) >= {min_lat} AND ST_YMin(geometry) <= {max_lat}"
+        )
         t0 = log_perf("1. Spatial Pre-Filtering", t0, schema_key, conn=self.conn)
 
-        self.conn.execute(f"""
-            CREATE TEMP TABLE tmp_intersected_{schema_key} AS
-            SELECT id, theme, type, version, misc, ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bbox_wkt}')) AS clipped_wgs84
-            FROM tmp_filtered_{schema_key}
-        """)
+        self.conn.execute(
+            f"CREATE TEMP TABLE tmp_intersected_{schema_key} AS "
+            f"SELECT id, theme, type, version, misc, ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bbox_wkt}')) AS clipped_wgs84 FROM tmp_filtered_{schema_key}"
+        )
         self.conn.execute(f"DROP TABLE IF EXISTS tmp_filtered_{schema_key}")
         t0 = log_perf("2. Spatial Intersection", t0, schema_key, conn=self.conn)
 
         raw_3812 = "ST_Transform(ST_Multi(clipped_wgs84), 'OGC:CRS84', 'EPSG:3812')"
-        if strategy != "point" and self.simplify_tolerance_m > 0.0:
-            geom_3812_expr = (
-                f"CASE WHEN ST_GeometryType({raw_3812}) IN ('POINT', 'MULTIPOINT') "
-                f"THEN ST_Multi({raw_3812})::GEOMETRY('EPSG:3812') "
-                f"ELSE ST_Multi(ST_SimplifyPreserveTopology({raw_3812}, {self.simplify_tolerance_m}))::GEOMETRY('EPSG:3812') END"
-            )
-        else:
-            geom_3812_expr = f"ST_Multi({raw_3812})::GEOMETRY('EPSG:3812')"
-
-        area_filter = (
-            f"AND ST_Area({geom_3812_expr}) >= {self.building_min_area_m2}"
-            if (theme == "buildings" and feature_type == "building" and self.building_min_area_m2 > 0.0)
-            else ""
+        geom_3812_expr = (
+            f"CASE WHEN ST_GeometryType({raw_3812}) IN ('POINT', 'MULTIPOINT') THEN ST_Multi({raw_3812})::GEOMETRY('EPSG:3812') "
+            f"ELSE ST_Multi(ST_SimplifyPreserveTopology({raw_3812}, {self.simplify_tolerance_m}))::GEOMETRY('EPSG:3812') END"
+            if (strategy != "point" and self.simplify_tolerance_m > 0.0) else f"ST_Multi({raw_3812})::GEOMETRY('EPSG:3812')"
         )
-
-        extra_proj = (
-            ", ST_Y(ST_Centroid(clipped_wgs84)) AS pt_lat, ST_X(ST_Centroid(clipped_wgs84)) AS pt_lon" if strategy == "point"
-            else ("" if strategy == "line" else ", ST_AsWKB(clipped_wgs84) AS clipped_wkb")
+        area_filter = f"AND ST_Area({geom_3812_expr}) >= {self.building_min_area_m2}" if (theme == "buildings" and feature_type == "building" and self.building_min_area_m2 > 0.0) else ""
+        extra_proj = ", ST_Y(ST_Centroid(clipped_wgs84)) AS pt_lat, ST_X(ST_Centroid(clipped_wgs84)) AS pt_lon" if strategy == "point" else ("" if strategy == "line" else ", ST_AsWKB(clipped_wgs84) AS clipped_wkb")
+        self.conn.execute(
+            f"CREATE TEMP TABLE tmp_reprojected_{schema_key} AS SELECT id, {geom_3812_expr} AS geometry, theme, type, version, misc {extra_proj} "
+            f"FROM tmp_intersected_{schema_key} WHERE ST_IsEmpty(clipped_wgs84) = FALSE {geom_filter} AND ST_IsEmpty({geom_3812_expr}) = FALSE {area_filter}"
         )
-        self.conn.execute(f"""
-            CREATE TEMP TABLE tmp_reprojected_{schema_key} AS
-            SELECT id, {geom_3812_expr} AS geometry,
-                   theme, type, version, misc {extra_proj}
-            FROM tmp_intersected_{schema_key}
-            WHERE ST_IsEmpty(clipped_wgs84) = FALSE {geom_filter}
-              AND ST_IsEmpty({geom_3812_expr}) = FALSE {area_filter}
-        """)
         self.conn.execute(f"DROP TABLE IF EXISTS tmp_intersected_{schema_key}")
         t0 = log_perf("3. Reprojection & Simplification", t0, schema_key, conn=self.conn)
 
@@ -199,12 +166,7 @@ class SpatialIndexingProcessor(BaseMapReduceProcessor):
 
         root_temp_dir, chunks_dir = self.create_temp_workspace(f"idx_chunks_{schema_key}")
         prepped_parquet = root_temp_dir / f"prepped_{schema_key}.parquet"
-        self.conn.execute(f"""
-            COPY (
-                SELECT CAST((row_number() OVER () - 1) % {num_batches} AS INTEGER) AS batch_id, *
-                FROM tmp_reprojected_{schema_key} ORDER BY batch_id
-            ) TO '{prepped_parquet.as_posix()}' (FORMAT PARQUET)
-        """)
+        self.conn.execute(f"COPY (SELECT CAST((row_number() OVER () - 1) % {num_batches} AS INTEGER) AS batch_id, * FROM tmp_reprojected_{schema_key} ORDER BY batch_id) TO '{prepped_parquet.as_posix()}' (FORMAT PARQUET)")
         self.conn.execute(f"DROP TABLE IF EXISTS tmp_reprojected_{schema_key}")
         prepped_expr = f"read_parquet('{prepped_parquet.as_posix()}')"
         batches = [[b] for b in range(num_batches)]
@@ -212,24 +174,15 @@ class SpatialIndexingProcessor(BaseMapReduceProcessor):
         if num_batches == 1:
             self._process_chunk(batches[0], 0, dict(self.config), prepped_expr, chunks_dir, strategy, self.h3_resolutions, self.segmentize_step_m, schema_key)
         else:
-            logger.info(
-                f"       -> Spatial Partitioning [{schema_key}]: Splitting {total_rows} features "
-                f"across {num_batches} spawn worker processes (Max CPU Workers: {max_workers})... | {format_dual_docker_telemetry()}"
-            )
-            self.run_spawn_process_pool(
-                self._process_chunk, batches, dict(self.config), prepped_expr, chunks_dir,
-                strategy, self.h3_resolutions, self.segmentize_step_m, schema_key, max_workers=num_batches
-            )
+            logger.info(f"       -> Spatial Partitioning [{schema_key}]: Splitting {total_rows} features across {num_batches} spawn worker processes (Max CPU Workers: {max_workers})... | {format_dual_docker_telemetry()}")
+            self.run_spawn_process_pool(self._process_chunk, batches, dict(self.config), prepped_expr, chunks_dir, strategy, self.h3_resolutions, self.segmentize_step_m, schema_key, max_workers=num_batches)
 
         if prepped_parquet.exists():
             prepped_parquet.unlink(missing_ok=True)
 
         h3_select_str = ", ".join([f"h3_res{res}::BIGINT[] AS h3_res{res}" for res in self.h3_resolutions])
         view_name = output_table_name if stream_view else f"tmp_view_{output_table_name}"
-        select_clause = (
-            f"id::VARCHAR AS id, geometry::GEOMETRY('EPSG:3812') AS geometry, "
-            f"theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, misc, {h3_select_str}"
-        )
+        select_clause = f"id::VARCHAR AS id, geometry::GEOMETRY('EPSG:3812') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, misc, {h3_select_str}"
         self.create_chunks_view(view_name, chunks_dir, select_clause=select_clause)
 
         if not stream_view:

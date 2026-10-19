@@ -1,5 +1,5 @@
 # core/logic_polyfill_isochrones.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import duckdb
 import logging
@@ -91,7 +91,7 @@ class IsochronePolyfillProcessor(BaseMapReduceProcessor):
             self.create_empty_contract_relation(output_table_name, contract, is_view=True)
             return
 
-        desc_cols = [str(r[0]) for r in self.conn.execute(f"DESCRIBE SELECT * FROM {raw_iso_expr}").fetchall()]
+        desc_cols = self.get_relation_columns(raw_iso_expr)
         orig_col = "origin_h3_cell" if "origin_h3_cell" in desc_cols else desc_cols[0]
 
         root_temp_dir, chunks_dir = self.create_temp_workspace("polyfill_chunks")

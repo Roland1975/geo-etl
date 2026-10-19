@@ -1,5 +1,5 @@
 # core/logic_compute_metrics.py
-# VERSION ID: 42
+# VERSION ID: 43
 
 import logging
 from pathlib import Path
@@ -146,12 +146,10 @@ class MetricsComputeProcessor(BaseMapReduceProcessor):
             logger.warning("[GLOBAL-ARC-14] Empty coverage matrix detected. No chunks to generate.")
             return
 
-        desc = self.conn.execute(f"DESCRIBE SELECT * FROM {matrix_expr}").fetchall()
-        cols = [str(r[0]) for r in desc]
+        cols = self.get_relation_columns(matrix_expr)
         cell_col = "isochrone_h3_cell" if "isochrone_h3_cell" in cols else cols[3]
 
-        fs_desc = self.conn.execute(f"DESCRIBE SELECT * FROM {fs_expr}").fetchall()
-        fs_cols = [str(r[0]) for r in fs_desc]
+        fs_cols = self.get_relation_columns(fs_expr)
         has_sem_cols = "primary_cat" in fs_cols and "secondary_cat" in fs_cols
         included_filter_sql = self._resolve_included_pairs_sql()
 

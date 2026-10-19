@@ -1,11 +1,10 @@
 # executors/exec_map_res8_cube.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
 from typing import Any, Dict
 
-from core.engine import get_duckdb_connection
 from core.logic_map_res8_cube import Res8CubeMapProcessor
 from core.parquet_contracts import ParquetContractValidator
 from executors.base_executor import BaseExecutor
@@ -16,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 class MapRes8CubeExecutor(BaseExecutor):
     """
-    [TOOL-STATS-01] & [GLOBAL-ARC-31] DAG Stage 60: Map Phase Atomic Sparse Multi-Factor H3 Res 8 Cube.
+    [TOOL-STATS-01] & [GLOBAL-ARC-31] DAG Stage 98: Map Phase Atomic Sparse Multi-Factor H3 Res 8 Cube.
     """
     def execute(self) -> None:
         logger.info(f"Starting Executor: Atomic Sparse H3 Res 8 Cube (Map Phase) under stage '{self.dag_id}'.")
@@ -30,9 +29,7 @@ class MapRes8CubeExecutor(BaseExecutor):
         out_table = f"out_res8_cube_res{active_res}"
         out_parquet = self.out_dir / f"datamart_res8_cube_res{active_res}_{self.toi_name}.parquet"
 
-        conn = get_duckdb_connection(self.config, context_id=f"exec_{self.dag_id}")
-        processor = Res8CubeMapProcessor(conn, config=self.config)
-        try:
+        with self.managed_processor(Res8CubeMapProcessor, context_id=f"exec_{self.dag_id}") as (conn, processor):
             processor.process_cube(
                 run_dir=self.run_dir,
                 output_table_name=out_table,
@@ -53,11 +50,6 @@ class MapRes8CubeExecutor(BaseExecutor):
                 f"({out_parquet.name}). | {format_dual_docker_telemetry()}"
             )
             self.finalize_audits(glob_pattern="datamart_res8_cube_*.parquet", audit_fn=trigger_continuous_audits)
-        except Exception as e:
-            logger.error(f"Critical execution error in MapRes8CubeExecutor: {e}")
-            raise e
-        finally:
-            conn.close()
 
 
 def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:

@@ -1,5 +1,5 @@
 # core/logic_build_feature_store.py
-# VERSION ID: 14
+# VERSION ID: 16
 
 import time
 import logging
@@ -116,99 +116,56 @@ class FeatureStoreProcessor(BaseMapReduceProcessor):
         active_conn = target_conn if target_conn is not None else self.conn
         context_id = f"feature_store_build_res{resolution}"
         t0 = time.time()
+        contract = ParquetContractValidator.get_node_schema_contract()
 
         if not source_tables:
             logger.warning("[GLOBAL-ARC-14] No source tables provided. Triggering empty state logic.")
-            contract = ParquetContractValidator.get_node_schema_contract()
-            self.create_empty_contract_relation(
-                output_table_name,
-                contract,
-                is_view=False,
-                target_conn=active_conn
-            )
+            self.create_empty_contract_relation(output_table_name, contract, is_view=False, target_conn=active_conn)
             return
 
         h3_col = f"h3_res{resolution}"
         active_res = int(self.config["global.active_h3_resolution"])
-
         union_queries = []
+
         for tbl in source_tables:
-            try:
-                desc = active_conn.execute(f"DESCRIBE SELECT * FROM {tbl}").fetchall()
-                cols = [str(r[0]) for r in desc]
-            except duckdb.BinderException:
+            cols = self.get_relation_columns(tbl, target_conn=active_conn)
+            if not cols:
                 continue
 
-            base_entity_col = "entity_id" if "entity_id" in cols else "id"
-            if "siblings_ids" in cols:
-                entity_id_expr = f"unnest(list_concat([{base_entity_col}], COALESCE(siblings_ids, []::VARCHAR[])))"
-            else:
-                entity_id_expr = base_entity_col
-
+            base_entity_col = self.resolve_entity_id_expr(tbl, cols=cols, target_conn=active_conn)
+            entity_id_expr = (
+                f"unnest(list_concat([{base_entity_col}], COALESCE(siblings_ids, []::VARCHAR[])))"
+                if "siblings_ids" in cols else base_entity_col
+            )
             if "h3_cell" in cols and resolution == active_res:
-                h3_array_expr = "[h3_cell]"
-                h3_filter = "h3_cell IS NOT NULL"
+                h3_array_expr, h3_filter = "[h3_cell]", "h3_cell IS NOT NULL"
             elif h3_col in cols:
-                h3_array_expr = h3_col
-                h3_filter = f"{h3_col} IS NOT NULL"
+                h3_array_expr, h3_filter = h3_col, f"{h3_col} IS NOT NULL"
             elif "h3_cell" in cols:
-                h3_array_expr = "[h3_cell]"
-                h3_filter = "h3_cell IS NOT NULL"
+                h3_array_expr, h3_filter = "[h3_cell]", "h3_cell IS NOT NULL"
             else:
                 continue
 
             prim_expr, sec_expr = self._resolve_semantic_expressions(active_conn, tbl, cols)
-
             union_queries.append(f"""
-                SELECT
-                    unnest(h3_array)::BIGINT AS h3_index,
-                    frag_id::VARCHAR AS id,
-                    entity_id::VARCHAR AS entity_id,
-                    theme::VARCHAR AS theme,
-                    type::VARCHAR AS type,
-                    primary_cat::VARCHAR AS primary_cat,
-                    secondary_cat::VARCHAR AS secondary_cat
+                SELECT unnest(h3_array)::BIGINT AS h3_index, frag_id::VARCHAR AS id, entity_id::VARCHAR AS entity_id,
+                       theme::VARCHAR AS theme, type::VARCHAR AS type, primary_cat::VARCHAR AS primary_cat, secondary_cat::VARCHAR AS secondary_cat
                 FROM (
-                    SELECT
-                        id AS frag_id,
-                        {entity_id_expr} AS entity_id,
-                        theme,
-                        type,
-                        {prim_expr} AS primary_cat,
-                        {sec_expr} AS secondary_cat,
-                        {h3_array_expr} AS h3_array
-                    FROM {tbl}
-                    WHERE {h3_filter}
+                    SELECT id AS frag_id, {entity_id_expr} AS entity_id, theme, type,
+                           {prim_expr} AS primary_cat, {sec_expr} AS secondary_cat, {h3_array_expr} AS h3_array
+                    FROM {tbl} WHERE {h3_filter}
                 )
             """)
 
         if not union_queries:
-            contract = ParquetContractValidator.get_node_schema_contract()
-            self.create_empty_contract_relation(
-                output_table_name,
-                contract,
-                is_view=False,
-                target_conn=active_conn
-            )
+            self.create_empty_contract_relation(output_table_name, contract, is_view=False, target_conn=active_conn)
             return
 
-        unified_sql = " UNION ALL ".join(union_queries)
-
-        aggregation_sql = f"""
+        active_conn.execute(f"""
             CREATE TABLE {output_table_name} AS
-            SELECT
-                h3_index::BIGINT AS h3_index,
-                id::VARCHAR AS id,
-                entity_id::VARCHAR AS entity_id,
-                theme::VARCHAR AS theme,
-                type::VARCHAR AS type,
-                primary_cat::VARCHAR AS primary_cat,
-                secondary_cat::VARCHAR AS secondary_cat
-            FROM (
-                {unified_sql}
-            )
-            WHERE h3_index IS NOT NULL
+            SELECT h3_index::BIGINT AS h3_index, id::VARCHAR AS id, entity_id::VARCHAR AS entity_id,
+                   theme::VARCHAR AS theme, type::VARCHAR AS type, primary_cat::VARCHAR AS primary_cat, secondary_cat::VARCHAR AS secondary_cat
+            FROM ({" UNION ALL ".join(union_queries)}) WHERE h3_index IS NOT NULL
             ORDER BY h3_index, theme, type, entity_id
-        """
-        active_conn.execute(aggregation_sql)
+        """)
         log_perf(f"1. Flat EQUI-JOIN Aggregation (Res {resolution})", t0, context_id, conn=active_conn)

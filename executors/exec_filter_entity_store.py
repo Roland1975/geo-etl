@@ -1,12 +1,11 @@
 # executors/exec_filter_entity_store.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 import logging
 from pathlib import Path
 from typing import Dict, Any
 
 from core.logic_filter_entity_store import SemanticFilteringProcessor
-from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
 from executors.base_executor import BaseExecutor
 from steps.utils_execution import trigger_continuous_audits, format_dual_docker_telemetry
@@ -51,9 +50,7 @@ class FilterEntityStoreExecutor(BaseExecutor):
             out_parquet = self.out_dir / f"{schema}_{self.toi_name}.parquet"
             logger.info(f"Applying semantic and quality filters for: {schema}...")
 
-            conn = get_duckdb_connection(self.config, context_id=f"exec_flt_{schema}")
-            processor = SemanticFilteringProcessor(conn, config=self.config)
-            try:
+            with self.managed_processor(SemanticFilteringProcessor, context_id=f"exec_flt_{schema}") as (conn, processor):
                 processor.process_feature(
                     f"read_parquet('{local_in.as_posix()}')",
                     table_name,
@@ -64,14 +61,11 @@ class FilterEntityStoreExecutor(BaseExecutor):
                     0.0,
                     dedup_res
                 )
-                count = self.export_and_validate(conn, table_name, out_parquet, contract, "[REG-H3-SCH-01]", require_misc=True)
+                count = self.export_and_validate(
+                    conn, table_name, out_parquet, contract, "[REG-H3-SCH-01]", require_misc=True, strict_row_group=True
+                )
                 logger.info(f"Successfully filtered {schema} -> \033[1;92m{count}\033[0m valid entries kept. | {format_dual_docker_telemetry()}")
                 total_saved += count
-            except Exception as e:
-                logger.error(f"Critical execution error in Semantic Filtering for '{schema}': {e}")
-                raise e
-            finally:
-                conn.close()
 
         logger.info(f"Semantic Filtering processing successfully concluded. Grand total saved: \033[1;92m{total_saved}\033[0m entries.")
         self.finalize_audits(audit_fn=trigger_continuous_audits)

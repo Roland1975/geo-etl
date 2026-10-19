@@ -1,5 +1,5 @@
 # executors/base_executor.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import logging
 from contextlib import contextmanager
@@ -23,6 +23,7 @@ class BaseExecutor:
     [GLOBAL-ARC-31] & [REG-GEN-SRC-01] Base OOP Orchestrator for DAG Executors.
     Centralizes TOI lookup [GLOBAL-ARC-25], upstream file & schema discovery,
     managed DuckDB processor lifecycle [GLOBAL-ARC-23] [GLOBAL-ARC-27],
+    multi-resolution concurrent worker orchestration [GLOBAL-ARC-42],
     throttled Parquet export [GLOBAL-ARC-43], Zero-Trust validation [GLOBAL-ARC-36],
     and continuous audits [TOOL-AUDIT-00].
     """
@@ -106,6 +107,32 @@ class BaseExecutor:
         finally:
             processor.cleanup()
             conn.close()
+
+    def run_multi_resolution_workers(
+        self,
+        proc_cls: Type[P],
+        resolutions: List[int],
+        worker_body_fn: Callable[[duckdb.DuckDBPyConnection, P, int, int], None],
+        master_proc: Optional[P] = None,
+        context_prefix: Optional[str] = None
+    ) -> None:
+        """
+        [GLOBAL-ARC-31] & [GLOBAL-ARC-42] Executes multi-resolution builds concurrently across isolated
+        DuckDB worker connections managed via self.managed_processor.
+        """
+        pfx = context_prefix if context_prefix is not None else f"exec_worker_{self.dag_id}"
+
+        def _worker(batch_res: List[int], chunk_id: int) -> None:
+            res = int(batch_res[0])
+            with self.managed_processor(proc_cls, context_id=f"{pfx}_res{res}") as (conn_w, proc_w):
+                worker_body_fn(conn_w, proc_w, res, chunk_id)
+
+        int_res = [int(r) for r in resolutions]
+        if master_proc is not None and hasattr(master_proc, "process_resolutions_concurrently"):
+            getattr(master_proc, "process_resolutions_concurrently")(int_res, _worker)
+        else:
+            with self.managed_processor(proc_cls, context_id=f"exec_master_{self.dag_id}") as (_, m_proc):
+                getattr(m_proc, "process_resolutions_concurrently")(int_res, _worker)
 
     def export_and_validate(
         self,

@@ -1,11 +1,11 @@
 # executors/exec_build_isochrone_origins.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Dict, Any
+import duckdb
 
-from core.engine import get_duckdb_connection
 from core.logic_build_isochrone_origins import IsochroneOriginsProcessor
 from core.parquet_contracts import ParquetContractValidator
 from executors.base_executor import BaseExecutor
@@ -49,11 +49,9 @@ class BuildIsochroneOriginsExecutor(BaseExecutor):
             f"(Active Resolution: {active_res})... | {format_dual_docker_telemetry()}"
         )
 
-        context_id = f"exec_origins_master_{self.dag_id}"
-        conn_master = get_duckdb_connection(self.config, context_id=context_id)
-        master_proc = IsochroneOriginsProcessor(conn_master, config=self.config)
-
-        try:
+        with self.managed_processor(
+            IsochroneOriginsProcessor, context_id=f"exec_origins_master_{self.dag_id}"
+        ) as (conn_master, master_proc):
             master_views: Dict[str, str] = {}
             for schema, fpath in discovered_files.items():
                 vname = f"view_master_{schema}"
@@ -68,59 +66,54 @@ class BuildIsochroneOriginsExecutor(BaseExecutor):
                 f"network anchor cells. | {format_dual_docker_telemetry()}"
             )
 
-            def _process_resolution_batch(batch_res: List[int], chunk_id: int) -> None:
-                res = int(batch_res[0])
-                conn_worker = get_duckdb_connection(
-                    self.config, context_id=f"exec_origins_worker_{self.dag_id}_res{res}"
+            def _worker_body(
+                conn_worker: duckdb.DuckDBPyConnection,
+                worker_proc: IsochroneOriginsProcessor,
+                res: int,
+                chunk_id: int
+            ) -> None:
+                worker_views: Dict[str, str] = {}
+                for schema, fpath in discovered_files.items():
+                    vname = f"view_{schema}_res{res}"
+                    conn_worker.execute(
+                        f"CREATE OR REPLACE VIEW {vname} AS SELECT * FROM read_parquet('{fpath}')"
+                    )
+                    worker_views[schema] = vname
+
+                out_table = f"out_routing_origins_res{res}"
+                out_file = self.out_dir / f"routing_origins_res{res}_{self.toi_name}.parquet"
+
+                logger.info(f"      -> [Worker {chunk_id}] Resolving Ring-Anchored Origins for Resolution {res}...")
+                worker_proc.process_origins(
+                    source_tables=worker_views,
+                    output_table_name=out_table,
+                    resolution=res,
+                    active_res12_cells=active_res12_cells,
+                    target_conn=conn_worker
                 )
-                worker_proc = IsochroneOriginsProcessor(conn_worker, config=self.config)
-                try:
-                    worker_views: Dict[str, str] = {}
-                    for schema, fpath in discovered_files.items():
-                        vname = f"view_{schema}_res{res}"
-                        conn_worker.execute(
-                            f"CREATE OR REPLACE VIEW {vname} AS SELECT * FROM read_parquet('{fpath}')"
-                        )
-                        worker_views[schema] = vname
 
-                    out_table = f"out_routing_origins_res{res}"
-                    out_file = self.out_dir / f"routing_origins_res{res}_{self.toi_name}.parquet"
+                count = self.export_and_validate(
+                    conn=conn_worker,
+                    table_name=out_table,
+                    out_parquet=out_file,
+                    contract=contract,
+                    rule_tag="[GLOBAL-ARC-36]",
+                    require_misc=False,
+                    strict_row_group=True
+                )
+                logger.info(
+                    f"         [✔] Exported & Validated Origins (Res {res}): {out_file.name} "
+                    f"(\033[1;92m{count}\033[0m origins) | {format_dual_docker_telemetry()}"
+                )
 
-                    logger.info(f"      -> [Worker {chunk_id}] Resolving Ring-Anchored Origins for Resolution {res}...")
-                    worker_proc.process_origins(
-                        source_tables=worker_views,
-                        output_table_name=out_table,
-                        resolution=res,
-                        active_res12_cells=active_res12_cells,
-                        target_conn=conn_worker
-                    )
-
-                    count = self.export_and_validate(
-                        conn=conn_worker,
-                        table_name=out_table,
-                        out_parquet=out_file,
-                        contract=contract,
-                        rule_tag="[GLOBAL-ARC-36]",
-                        require_misc=False
-                    )
-                    logger.info(
-                        f"         [✔] Exported & Validated Origins (Res {res}): {out_file.name} "
-                        f"(\033[1;92m{count}\033[0m origins) | {format_dual_docker_telemetry()}"
-                    )
-                finally:
-                    conn_worker.close()
-
-            master_proc.process_resolutions_concurrently(
+            self.run_multi_resolution_workers(
+                IsochroneOriginsProcessor,
                 [int(r) for r in resolutions],
-                _process_resolution_batch
+                _worker_body,
+                master_proc=master_proc,
+                context_prefix=f"exec_origins_worker_{self.dag_id}"
             )
             self.finalize_audits(glob_pattern="routing_origins_res*.parquet", audit_fn=trigger_continuous_audits)
-
-        except Exception as e:
-            logger.error(f"Failed during Routing Origins execution: {str(e)}")
-            raise e
-        finally:
-            conn_master.close()
 
         logger.info("Routing Origins generation successfully completed.")
 

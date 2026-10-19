@@ -1,33 +1,23 @@
 # core/parquet_contracts.py
-# VERSION ID: 28
+# VERSION ID: 29
 
 import re
-import duckdb
 import logging
-import yaml
-from typing import List, Dict, Any, Optional, Type
 from pathlib import Path
+from typing import List, Dict, Any, Optional
+import duckdb
+import yaml
+
+from core.utils_contract_validator import _raise_contract_error, validate_parquet_file_contract
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_ACCESSIBILITY_TARGETS: List[str] = [
-    "park",
-    "college_university",
-    "school",
-    "hospital",
-    "pharmacy",
-    "supermarket",
-    "restaurant",
-    "stop_tram",
-    "stop_metro",
-    "stop_rail",
-    "stop_bus"
+    "park", "college_university", "school", "hospital", "pharmacy",
+    "supermarket", "restaurant", "stop_tram", "stop_metro", "stop_rail", "stop_bus"
 ]
 
-
-def _raise_contract_error(msg: str, exc_cls: Type[Exception] = TypeError) -> None:
-    logger.error(msg)
-    raise exc_cls(msg)
+__all__ = ["DEFAULT_ACCESSIBILITY_TARGETS", "ParquetContractValidator", "_raise_contract_error"]
 
 
 class ParquetContractValidator:
@@ -41,9 +31,7 @@ class ParquetContractValidator:
     @staticmethod
     def _normalize_executor_id(exec_name: str) -> str:
         norm = re.sub(r"^exec_\d+_", "exec_", exec_name.strip())
-        if norm == "exec_consolidate_metrics":
-            return "exec_compute_metrics"
-        return norm
+        return "exec_compute_metrics" if norm == "exec_consolidate_metrics" else norm
 
     @classmethod
     def _load_yaml(cls) -> Dict[str, Any]:
@@ -99,8 +87,7 @@ class ParquetContractValidator:
         return columns
 
     @classmethod
-    def get_clipped_schema_contract(cls, resolutions: List[int]) -> Dict[str, str]:
-        base_contract = cls._get_contract("exec_build_entity_clipped_store")
+    def _expand_h3_contract(cls, base_contract: Dict[str, str], resolutions: List[int]) -> Dict[str, str]:
         contract: Dict[str, str] = {}
         for col_name, col_type in base_contract.items():
             if col_name == "h3_resX":
@@ -111,19 +98,16 @@ class ParquetContractValidator:
         return contract
 
     @classmethod
+    def get_clipped_schema_contract(cls, resolutions: List[int]) -> Dict[str, str]:
+        return cls._expand_h3_contract(cls._get_contract("exec_build_entity_clipped_store"), resolutions)
+
+    @classmethod
     def get_master_schema_contract(cls, resolutions: List[int], include_siblings: bool = False) -> Dict[str, str]:
-        base_contract = cls._get_contract("exec_filter_entity_store" if include_siblings else "exec_build_entity_store")
-        contract: Dict[str, str] = {}
-        for col_name, col_type in base_contract.items():
-            if col_name == "h3_resX":
-                for res in resolutions:
-                    contract[f"h3_res{res}"] = col_type
-            elif col_name != "qgis_misc_str" and not col_name.endswith("_str"):
-                contract[col_name] = col_type
+        base = cls._get_contract("exec_filter_entity_store" if include_siblings else "exec_build_entity_store")
+        contract = cls._expand_h3_contract(base, resolutions)
         if not include_siblings:
-            contract.pop("siblings_ids", None)
-            contract.pop("entity_id", None)
-            contract.pop("h3_cell", None)
+            for k in ("siblings_ids", "entity_id", "h3_cell"):
+                contract.pop(k, None)
         return contract
 
     @classmethod
@@ -158,16 +142,12 @@ class ParquetContractValidator:
     def get_accessibility_flag_columns(cls, config: Optional[Dict[str, Any]] = None) -> List[str]:
         from config.settings import CONFIG
         cfg = config if config is not None else CONFIG
-        raw_targets = cfg["build_context_store_res10.accessibility_targets"]
-        raw_profiles = cfg["global.routing_profiles"]
+        raw_targets, raw_profiles = cfg["build_context_store_res10.accessibility_targets"], cfg["global.routing_profiles"]
         if not isinstance(raw_targets, list) or not isinstance(raw_profiles, list):
             raise TypeError("[GLOBAL-ARC-25] 'accessibility_targets' and 'routing_profiles' must be lists.")
-        targets = [str(t) for t in raw_targets]
         cols = [
-            f"is_{t}_{int(p['contour'])}_{str(p['mode'])}"
-            for t in targets
-            for p in raw_profiles
-            if isinstance(p, dict) and "mode" in p and "contour" in p
+            f"is_{str(t)}_{int(p['contour'])}_{str(p['mode'])}"
+            for t in raw_targets for p in raw_profiles if isinstance(p, dict) and "mode" in p and "contour" in p
         ]
         return list(dict.fromkeys(cols))
 
@@ -185,19 +165,11 @@ class ParquetContractValidator:
 
     @classmethod
     def get_semantic_filter_mappings(cls) -> Dict[str, str]:
-        ssot_data = cls._load_yaml()
         mappings: Dict[str, str] = {}
-        for contract in ssot_data.get("contracts", []):
-            exec_name = cls._normalize_executor_id(str(contract.get("executor", "")))
-            if exec_name.startswith("exec_ingest_overture_transit"):
-                theme = contract.get("theme")
-                ctype = contract.get("type")
-                filter_in = contract.get("filter_in")
-                if theme and ctype and filter_in:
-                    clean_attr = str(filter_in).strip()
-                    if clean_attr.startswith("misc."):
-                        clean_attr = clean_attr[5:]
-                    mappings[f"{theme}_{ctype}"] = clean_attr
+        for c in cls._load_yaml().get("contracts", []):
+            if cls._normalize_executor_id(str(c.get("executor", ""))).startswith("exec_ingest_overture_transit"):
+                if c.get("theme") and c.get("type") and c.get("filter_in"):
+                    mappings[f"{c['theme']}_{c['type']}"] = str(c["filter_in"]).strip().removeprefix("misc.")
         return mappings
 
     @classmethod
@@ -209,51 +181,4 @@ class ParquetContractValidator:
         require_misc: bool = True,
         rule_tag: str = "[GLOBAL-ARC-36]"
     ) -> bool:
-        try:
-            str_path = file_path.as_posix()
-            res_count = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{str_path}')").fetchone()
-            is_empty = (res_count is not None and res_count[0] == 0)
-            actual_cols = {r[0]: r[1] for r in conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{str_path}')").fetchall()}
-            is_flat_h3, is_wide_res11 = ("isochrone_h3_cell" in expected_contract), ("h3_res11" in expected_contract)
-            if is_flat_h3 or is_wide_res11:
-                for act_col, act_type in actual_cols.items():
-                    if "[" in act_type or any(t in act_type.upper() for t in ("LIST", "ARRAY", "STRUCT", "MAP")):
-                        _raise_contract_error(f"[GLOBAL-ARC-45] Flat Schema Violation in {file_path.name}: Nested column '{act_col}' ({act_type}) is strictly forbidden.")
-
-            for col_name, exp_type in expected_contract.items():
-                if col_name not in actual_cols:
-                    _raise_contract_error(f"{rule_tag} Contract Violation: Missing mandatory column '{col_name}' in {file_path.name}", ValueError)
-                act_type = actual_cols[col_name]
-                n_exp, n_act = exp_type.replace('"', "").replace("'", "").replace(" ", "").lower(), act_type.replace('"', "").replace("'", "").replace(" ", "").lower()
-                if exp_type.startswith("GEOMETRY"):
-                    if not act_type.startswith("GEOMETRY"):
-                        if is_empty and act_type == "BLOB":
-                            continue
-                        _raise_contract_error(f"{rule_tag} Type mismatch for '{col_name}'. Expected GEOMETRY, got {act_type}")
-                    if exp_type != "GEOMETRY" and n_exp != n_act:
-                        _raise_contract_error(f"{rule_tag} CRS/Geometry mismatch for '{col_name}'. Expected {exp_type}, got {act_type}")
-                elif exp_type.startswith("BIGINT[") and not act_type.startswith("BIGINT["):
-                    _raise_contract_error(f"{rule_tag} Type mismatch for '{col_name}'. Expected array of BIGINT, got {act_type}")
-                elif exp_type.startswith("VARCHAR[") and not act_type.startswith("VARCHAR["):
-                    _raise_contract_error(f"{rule_tag} Type mismatch for '{col_name}'. Expected array of VARCHAR, got {act_type}")
-                elif exp_type.startswith(("MAP", "STRUCT")):
-                    pfx = "MAP" if exp_type.startswith("MAP") else "STRUCT"
-                    if not act_type.startswith(pfx) or (exp_type != pfx and n_exp != n_act):
-                        _raise_contract_error(f"{rule_tag} Type mismatch for '{col_name}'. Expected {exp_type}, got {act_type}")
-                elif n_exp != n_act:
-                    _raise_contract_error(f"{rule_tag} Type mismatch for '{col_name}'. Expected {exp_type}, got {act_type}")
-
-            if require_misc and ("misc" not in actual_cols or not actual_cols["misc"].startswith("STRUCT")):
-                _raise_contract_error(f"{rule_tag} Contract Violation: 'misc' column missing or not a STRUCT in {file_path.name}")
-            if is_flat_h3 and not is_empty:
-                unsorted = conn.execute(f"SELECT COUNT(*) FROM (SELECT origin_h3_cell, isochrone_h3_cell, LAG(origin_h3_cell) OVER () AS po, LAG(isochrone_h3_cell) OVER () AS pc FROM read_parquet('{str_path}')) WHERE po > origin_h3_cell OR (po = origin_h3_cell AND pc > isochrone_h3_cell)").fetchone()
-                if unsorted and unsorted[0] > 0:
-                    _raise_contract_error(f"[GLOBAL-ARC-50] Z-Order Sorting Violation in {file_path.name}: Rows are not strictly ordered by (origin_h3_cell, isochrone_h3_cell).", ValueError)
-            if is_wide_res11 and not is_empty:
-                unsorted_11 = conn.execute(f"SELECT COUNT(*) FROM (SELECT h3_res11, LAG(h3_res11) OVER () AS p11 FROM read_parquet('{str_path}')) WHERE p11 > h3_res11").fetchone()
-                if unsorted_11 and unsorted_11[0] > 0:
-                    _raise_contract_error(f"[GLOBAL-ARC-50] Z-Order Sorting Violation in {file_path.name}: Rows are not strictly ordered by h3_res11.", ValueError)
-            return True
-        except duckdb.Error as e:
-            logger.error(f"[GLOBAL-ARC-27] Failed to introspect parquet file for contract validation: {file_path.name} - {e}")
-            raise e
+        return validate_parquet_file_contract(conn, file_path, expected_contract, require_misc=require_misc, rule_tag=rule_tag)

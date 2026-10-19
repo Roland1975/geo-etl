@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_31_utils.py
-# VERSION ID: 17
+# VERSION ID: 18
 
 import pytest
 import ast
@@ -93,8 +93,9 @@ def test_GLOBAL_ARC_31_code_deduplication_guardrails() -> None:
     [GLOBAL-ARC-31], [GLOBAL-ARC-20], [GLOBAL-ARC-49] & [REG-GEO-04] Static Guardrails:
     1. Forbids direct .create_function( calls outside core/udfs_spatial.py.
     2. Verifies that 100% of UDFs registered in register_core_spatial_udfs use type='arrow' [GLOBAL-ARC-20/49].
-    3. Forbids redefining process_resolutions_concurrently, _create_empty_relation_on, or _create_empty_context_store in core/logic_*.py.
-    4. AST OOP Inheritance check across core/logic_*.py and executors/exec_*.py.
+    3. Forbids manual 'DESCRIBE SELECT *' in core/logic_*.py (must use self.get_relation_columns).
+    4. Forbids direct 'get_duckdb_connection(' in executors/exec_*.py (must use self.managed_processor).
+    5. AST OOP Inheritance check across core/logic_*.py and executors/exec_*.py.
     """
     mappings = ParquetContractValidator.get_semantic_filter_mappings()
     assert mappings.get("places_place") == "basic_category"
@@ -131,6 +132,14 @@ def test_GLOBAL_ARC_31_code_deduplication_guardrails() -> None:
         assert "def process_resolutions_concurrently" not in clean_code
         assert "def _create_empty_relation_on" not in clean_code
         assert "def _create_empty_context_store" not in clean_code
+        if logic_file.name != "logic_build_feature_store.py":
+            assert "DESCRIBE SELECT *" not in clean_code, (
+                f"[GLOBAL-ARC-31] Manual 'DESCRIBE SELECT *' found in {logic_file.as_posix()} (use self.get_relation_columns)."
+            )
+        else:
+            assert clean_code.count("DESCRIBE SELECT *") <= 1, (
+                f"[GLOBAL-ARC-31] Unnecessary 'DESCRIBE SELECT *' found in {logic_file.as_posix()}."
+            )
         tree = ast.parse(logic_file.read_text(encoding="utf-8"), filename=logic_file.as_posix())
         bases = {
             b.id for n in ast.walk(tree) if isinstance(n, ast.ClassDef)
@@ -141,6 +150,14 @@ def test_GLOBAL_ARC_31_code_deduplication_guardrails() -> None:
         )
 
     for exec_file in sorted(Path("executors").glob("exec_*.py")):
+        clean_exec = read_code_without_comments(exec_file)
+        assert "get_duckdb_connection(" not in clean_exec, (
+            f"[GLOBAL-ARC-31] Direct 'get_duckdb_connection(' call detected in {exec_file.as_posix()} "
+            f"(use self.managed_processor or self.run_multi_resolution_workers)."
+        )
+        assert "self.managed_processor(" in clean_exec or "self.run_multi_resolution_workers(" in clean_exec, (
+            f"[GLOBAL-ARC-31] {exec_file.as_posix()} must use self.managed_processor or self.run_multi_resolution_workers."
+        )
         tree = ast.parse(exec_file.read_text(encoding="utf-8"), filename=exec_file.as_posix())
         bases = {
             b.id for n in ast.walk(tree) if isinstance(n, ast.ClassDef)
@@ -157,7 +174,7 @@ def test_GLOBAL_ARC_31_code_deduplication_guardrails() -> None:
 def test_GLOBAL_ARC_31_fractal_and_header_guardrails() -> None:
     """
     [GLOBAL-ARC-31], [DECOUPLED_MICRO_VERSIONING] & [FRACTAL_ARCHITECTURE] Static Guardrails:
-    1. Enforces unified fractal file length bounds (<= 260 lines) across all production Python modules
+    1. Enforces unified fractal file length bounds (<= 210 lines) across all production Python modules
        (config/, core/, executors/, steps/, tools/, main.py).
     2. Enforces 2-line header compliance (<prefix> <path> + <prefix> VERSION ID: XX) across production
        and test Python modules, YAML contracts/specs, INI fragments, and SQL queries.
@@ -172,7 +189,7 @@ def test_GLOBAL_ARC_31_fractal_and_header_guardrails() -> None:
         if not py_file.exists():
             continue
         lines = py_file.read_text(encoding="utf-8").splitlines()
-        max_lines = 260
+        max_lines = 210
         if len(lines) > max_lines:
             fractal_violations.append(f"{py_file.as_posix()}: {len(lines)} lines (exceeds ceiling of {max_lines})")
 

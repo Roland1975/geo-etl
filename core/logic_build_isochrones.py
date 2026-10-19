@@ -1,5 +1,5 @@
 # core/logic_build_isochrones.py
-# VERSION ID: 51
+# VERSION ID: 53
 
 import json
 import ast
@@ -75,20 +75,10 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
 
     def _register_udfs(self, target_conn: duckdb.DuckDBPyConnection) -> None:
         super()._register_udfs(target_conn)
-
-        safe_register_udf(
-            target_conn, "adaptive_hull_wkb", adaptive_hull_wkb, [bytes, str, float, float], bytes, null_handling="special"
-        )
-        safe_register_udf(
-            target_conn, "h3_polyfill_udf", h3_polyfill_udf, [bytes, int], "BIGINT[]", null_handling="special"
-        )
-
+        safe_register_udf(target_conn, "adaptive_hull_wkb", adaptive_hull_wkb, [bytes, str, float, float], bytes, null_handling="special")
+        safe_register_udf(target_conn, "h3_polyfill_udf", h3_polyfill_udf, [bytes, int], "BIGINT[]", null_handling="special")
         valhalla_wkb_udf = build_valhalla_isochrone_udf(
-            self.api_url,
-            self.smoothing_profiles,
-            self._update_progress,
-            self.valhalla_timeout_sec,
-            transit_date_time=self.transit_date_time
+            self.api_url, self.smoothing_profiles, self._update_progress, self.valhalla_timeout_sec, transit_date_time=self.transit_date_time
         )
         safe_register_udf(
             target_conn, "valhalla_isochrone_wkb_udf", valhalla_wkb_udf, [float, float, str, int, str],
@@ -96,34 +86,20 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
         )
 
     def _process_chunk(
-        self,
-        batch_cells: List[int],
-        chunk_id: int,
-        origins_expr: str,
-        temp_dir: Path,
-        costing: str,
-        contour: int,
-        opts_str: str,
-        island_threshold: float,
-        sql_template: str
+        self, batch_cells: List[int], chunk_id: int, origins_expr: str, temp_dir: Path,
+        costing: str, contour: int, opts_str: str, island_threshold: float, sql_template: str
     ) -> None:
         conn_thread, row_group_size = self.init_worker_connection(
-            self.config,
-            context_id=f"valhalla_worker_{chunk_id}",
-            throttle_pyarrow=False,
-            load_spatial=True,
-            register_udfs=False
+            self.config, context_id=f"valhalla_worker_{chunk_id}", throttle_pyarrow=False, load_spatial=True, register_udfs=False
         )
         try:
             self._register_udfs(conn_thread)
             cells_str = ", ".join(str(c) for c in batch_cells)
             chunk_path = temp_dir / f"chunk_{chunk_id}.parquet"
-            conn_thread.execute(f"""
-                CREATE TEMP TABLE tmp_chunk_origins AS
-                SELECT origin_h3_cell, lon, lat FROM {origins_expr}
-                WHERE macro_cell_res8 IN ({cells_str})
-                ORDER BY origin_h3_cell ASC
-            """)
+            conn_thread.execute(
+                f"CREATE TEMP TABLE tmp_chunk_origins AS SELECT origin_h3_cell, lon, lat "
+                f"FROM {origins_expr} WHERE macro_cell_res8 IN ({cells_str}) ORDER BY origin_h3_cell ASC"
+            )
             chunk_sql = sql_template.format(costing=costing, contour=contour, opts_str=opts_str, island_threshold=island_threshold)
             conn_thread.execute(
                 f"COPY ({chunk_sql}) TO '{chunk_path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})"
@@ -145,35 +121,26 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
         opts = {k: v for k, v in profile.items() if k not in ["mode", "contour", "target_res", "origin_res"]}
         opts_str = json.dumps(opts, separators=(",", ":")).replace("'", "''") if opts else ""
 
-        if costing == "transit":
-            eligible_transit = list(self.habitable_roads_classes) + [
+        eligible = (
+            list(self.habitable_roads_classes) + [
                 "route_tram", "route_metro", "route_rail", "route_bus",
                 "stop_tram", "stop_metro", "stop_rail", "stop_bus",
                 "transit_0", "transit_1", "transit_2", "transit_3", "transit_route"
             ]
-            classes_sql = ", ".join([f"'{c}'" for c in eligible_transit])
-            class_filter = f"list_has_any(infra_types, [{classes_sql}])"
-        else:
-            classes_sql = ", ".join([f"'{c}'" for c in self.habitable_roads_classes])
-            class_filter = f"list_has_any(infra_types, [{classes_sql}])"
+            if costing == "transit" else list(self.habitable_roads_classes)
+        )
+        class_filter = f"list_has_any(infra_types, [{', '.join(repr(c) for c in eligible)}])"
 
-        desc_cols = [
-            str(r[0]) for r in self.conn.execute(f"DESCRIBE SELECT * FROM {source_expression}").fetchall()
-        ]
+        desc_cols = self.get_relation_columns(source_expression)
         orig_col = "origin_h3_cell" if "origin_h3_cell" in desc_cols else desc_cols[0]
         anchor_col = "origin_anchor_h3_cell" if "origin_anchor_h3_cell" in desc_cols else desc_cols[1]
 
         origins_table = f"tmp_origins_master_{output_table_name}"
         self.conn.execute(f"""
             CREATE TEMP TABLE {origins_table} AS
-            SELECT
-                {orig_col}::BIGINT AS origin_h3_cell,
-                h3_to_parent_udf({orig_col}, 8)::BIGINT AS macro_cell_res8,
-                h3_cell_to_lng_udf({anchor_col}) AS lon,
-                h3_cell_to_lat_udf({anchor_col}) AS lat
-            FROM {source_expression}
-            WHERE {class_filter}
-            ORDER BY origin_h3_cell ASC
+            SELECT {orig_col}::BIGINT AS origin_h3_cell, h3_to_parent_udf({orig_col}, 8)::BIGINT AS macro_cell_res8,
+                   h3_cell_to_lng_udf({anchor_col}) AS lon, h3_cell_to_lat_udf({anchor_col}) AS lat
+            FROM {source_expression} WHERE {class_filter} ORDER BY origin_h3_cell ASC
         """)
 
         res_poi = self.conn.execute(f"SELECT COUNT(*) FROM {origins_table}").fetchone()
@@ -225,9 +192,4 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
 
         logger.info("       -> Registering pure virtual VIEW [GLOBAL-ARC-44] with Z-Ordering [GLOBAL-ARC-50]...")
         cast_cols = [f"{c}::GEOMETRY('EPSG:3812') AS {c}" if "GEOMETRY" in t else c for c, t in contract.items()]
-        self.create_chunks_view(
-            output_table_name,
-            chunks_dir,
-            select_clause=", ".join(cast_cols),
-            order_by="origin_h3_cell, costing, contour"
-        )
+        self.create_chunks_view(output_table_name, chunks_dir, select_clause=", ".join(cast_cols), order_by="origin_h3_cell, costing, contour")

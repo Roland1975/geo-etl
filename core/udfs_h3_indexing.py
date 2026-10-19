@@ -1,5 +1,5 @@
 # core/udfs_h3_indexing.py
-# VERSION ID: 08
+# VERSION ID: 10
 
 import logging
 from typing import List, Optional, Dict, Tuple
@@ -91,16 +91,10 @@ def _h3_cell_to_lat_arrow_udf(h3_col: pa.Array) -> pa.Array:
     if not cells:
         return pa.array([], type=pa.float64())
     cache: Dict[int, float] = {}
-    results: List[float] = []
-    for c in cells:
-        if c is None:
-            results.append(0.0)
-            continue
-        c_int = int(c)
-        if c_int not in cache:
-            cache[c_int] = _h3_cell_to_lat_udf(c_int)
-        results.append(cache[c_int])
-    return pa.array(results, type=pa.float64())
+    return pa.array(
+        [0.0 if c is None else cache.setdefault(int(c), _h3_cell_to_lat_udf(int(c))) for c in cells],
+        type=pa.float64()
+    )
 
 
 def _h3_cell_to_lng_udf(h3_index: Optional[int]) -> float:
@@ -117,16 +111,10 @@ def _h3_cell_to_lng_arrow_udf(h3_col: pa.Array) -> pa.Array:
     if not cells:
         return pa.array([], type=pa.float64())
     cache: Dict[int, float] = {}
-    results: List[float] = []
-    for c in cells:
-        if c is None:
-            results.append(0.0)
-            continue
-        c_int = int(c)
-        if c_int not in cache:
-            cache[c_int] = _h3_cell_to_lng_udf(c_int)
-        results.append(cache[c_int])
-    return pa.array(results, type=pa.float64())
+    return pa.array(
+        [0.0 if c is None else cache.setdefault(int(c), _h3_cell_to_lng_udf(int(c))) for c in cells],
+        type=pa.float64()
+    )
 
 
 def _h3_latlng_to_cell_udf(lat: Optional[float], lng: Optional[float], res: int) -> Optional[int]:
@@ -142,25 +130,14 @@ def _h3_latlng_to_cell_udf(lat: Optional[float], lng: Optional[float], res: int)
 
 def _h3_latlng_to_cell_arrow_udf(lat_col: pa.Array, lng_col: pa.Array, res_col: pa.Array) -> pa.Array:
     lats, lngs, ress = lat_col.to_pylist(), lng_col.to_pylist(), res_col.to_pylist()
-    n = len(lats)
-    if n == 0:
+    if not lats:
         return pa.array([], type=pa.int64())
-
-    single_res = int(ress[0]) if len(ress) == 1 and ress[0] is not None else None
-    results: List[Optional[int]] = []
-    for i in range(n):
-        lat, lng = lats[i], lngs[i]
-        res_val = single_res if single_res is not None else (int(ress[i]) if ress[i] is not None else None)
-        if lat is None or lng is None or res_val is None:
-            results.append(None)
-            continue
-        try:
-            h_val = _LATLNG_TO_CELL(lat, lng, res_val)
-            results.append(h_val if isinstance(h_val, int) else int(h_val, 16))
-        except Exception as e:
-            logger.error(f"[GLOBAL-ARC-27] Error in _h3_latlng_to_cell_udf for lat {lat}, lng {lng}: {e}")
-            raise e
-    return pa.array(results, type=pa.int64())
+    s_res = int(ress[0]) if len(ress) == 1 and ress[0] is not None else None
+    return pa.array([
+        _h3_latlng_to_cell_udf(lats[i], lngs[i], s_res if s_res is not None else int(ress[i]))
+        if (lats[i] is not None and lngs[i] is not None and (s_res is not None or ress[i] is not None)) else None
+        for i in range(len(lats))
+    ], type=pa.int64())
 
 
 def _h3_to_parent_udf(h3_index: Optional[int], parent_res: int) -> int:
@@ -177,19 +154,13 @@ def _h3_to_parent_arrow_udf(h3_col: pa.Array, res_col: pa.Array) -> pa.Array:
     cells, ress = h3_col.to_pylist(), res_col.to_pylist()
     if not cells:
         return pa.array([], type=pa.int64())
-    single_res = int(ress[0]) if len(ress) == 1 and ress[0] is not None else None
+    s_res = int(ress[0]) if len(ress) == 1 and ress[0] is not None else None
     cache: Dict[Tuple[int, int], int] = {}
-    results: List[int] = []
-    for i, c in enumerate(cells):
-        r = single_res if single_res is not None else (int(ress[i]) if ress[i] is not None else None)
-        if c is None or r is None:
-            results.append(0)
-        else:
-            key = (int(c), r)
-            if key not in cache:
-                cache[key] = _h3_to_parent_udf(key[0], r)
-            results.append(cache[key])
-    return pa.array(results, type=pa.int64())
+    return pa.array([
+        0 if (c is None or (s_res is None and ress[i] is None))
+        else cache.setdefault((int(c), s_res if s_res is not None else int(ress[i])), _h3_to_parent_udf(int(c), s_res if s_res is not None else int(ress[i])))
+        for i, c in enumerate(cells)
+    ], type=pa.int64())
 
 
 def _h3_to_children_udf(h3_index: Optional[int], child_res: int) -> List[int]:
