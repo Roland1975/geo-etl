@@ -1,5 +1,5 @@
 # core/udfs_spatial.py
-# VERSION ID: 25
+# VERSION ID: 26
 
 import duckdb
 from typing import Any
@@ -15,6 +15,7 @@ from core.udfs_h3_indexing import (
     _LATLNG_TO_CELL,
     _CELL_TO_LATLNG,
     _CELL_TO_PARENT,
+    _CELL_TO_CHILDREN,
     _h3_to_polygon_wkt,
     _h3_cell_to_lat_udf,
     _h3_cell_to_lng_udf,
@@ -22,6 +23,8 @@ from core.udfs_h3_indexing import (
     _h3_latlng_to_cell_arrow_udf,
     _h3_to_parent_udf,
     _h3_to_parent_arrow_udf,
+    _h3_to_children_udf,
+    _h3_to_children_arrow_udf,
     _h3_cell_to_res15_centroid_udf,
     _h3_cell_to_res15_centroid_arrow_udf,
     _iter_atomic_geoms,
@@ -91,6 +94,7 @@ def register_core_spatial_udfs(conn: duckdb.DuckDBPyConnection) -> None:
     safe_register_udf(conn, "ST_DumpPoints_UDF", _dump_points_arrow_udf, [bytes], "BLOB[]", type="arrow", null_handling="special")
     safe_register_udf(conn, "h3_latlng_to_cell_udf", _h3_latlng_to_cell_arrow_udf, [float, float, int], int, type="arrow", null_handling="special")
     safe_register_udf(conn, "h3_to_parent_udf", _h3_to_parent_arrow_udf, [int, int], int, type="arrow", null_handling="special")
+    safe_register_udf(conn, "h3_to_children_udf", _h3_to_children_arrow_udf, [int, int], "BIGINT[]", type="arrow", null_handling="special")
     safe_register_udf(conn, "h3_cell_to_res15_centroid_udf", _h3_cell_to_res15_centroid_arrow_udf, [int], int, type="arrow", null_handling="special")
     safe_register_udf(conn, "h3_polygon_wkb_to_cells_udf", _h3_polygon_wkb_to_cells_arrow_udf, [bytes, int], "BIGINT[]", type="arrow", null_handling="special")
     safe_register_udf(conn, "h3_to_polygon_wkt", _h3_to_polygon_wkt, [int], str, null_handling="special")

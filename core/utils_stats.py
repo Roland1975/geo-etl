@@ -1,5 +1,5 @@
 # core/utils_stats.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from typing import Dict, List, Optional, Tuple, Any
 from config.settings import CONFIG
@@ -14,6 +14,14 @@ ENTITY_STAGE_IDS: List[Tuple[str, str]] = [
 ]
 
 ENTITY_STAGES: List[str] = [label for _, label in ENTITY_STAGE_IDS]
+
+DEFAULT_WIDE_CUBE_DIMS: List[str] = [
+    "has_bld_residential",
+    "is_face_to_secondary",
+    "is_facing_road_with_tram",
+    "is_facing_road_with_bus",
+    "is_park_5_pedestrian",
+]
 
 DEFAULT_THEME_DIMENSIONS: Dict[str, List[str]] = {
     "addresses_address": ["misc.postcode", "misc.street"],
@@ -34,6 +42,8 @@ DEFAULT_STAGE_DIMENSIONS: Dict[str, List[str]] = {
     "smooth_isochrones": ["costing", "contour", "is_island"],
     "assemble_metrics": ["costing", "contour", "metric_domain", "metric_category"],
     "topology_face_to_face": ["subtype", "class", "facing_road_class", "best_pass", "corner_cardinality"],
+    "build_context_store_res10": list(DEFAULT_WIDE_CUBE_DIMS),
+    "build_wide_feature_table_res11": list(DEFAULT_WIDE_CUBE_DIMS),
 }
 
 METRIC_COLUMN_DOMAINS: List[Tuple[str, str, str]] = [
@@ -66,6 +76,39 @@ def get_stage_dimensions(config: Optional[Dict[str, Any]] = None) -> Dict[str, L
     if "global.cube_stage_dimensions" in cfg and isinstance(cfg["global.cube_stage_dimensions"], dict):
         return {str(k): [str(x) for x in v] for k, v in cfg["global.cube_stage_dimensions"].items()}
     return dict(DEFAULT_STAGE_DIMENSIONS)
+
+
+def get_stage_cube_dimensions(config: Optional[Dict[str, Any]], stage_id: str) -> List[str]:
+    cfg = config if config is not None else CONFIG
+    stage_key = f"{stage_id}.cube_dimensions"
+    if stage_key in cfg and isinstance(cfg[stage_key], list) and cfg[stage_key]:
+        return [str(x) for x in cfg[stage_key][:5]]
+    stage_dims = get_stage_dimensions(cfg)
+    if stage_id in stage_dims and stage_dims[stage_id]:
+        return [str(x) for x in stage_dims[stage_id][:5]]
+    return list(DEFAULT_STAGE_DIMENSIONS.get(stage_id, DEFAULT_WIDE_CUBE_DIMS))[:5]
+
+
+def resolve_context_res10_dim_sql(dim_name: str) -> str:
+    clean = dim_name.strip()
+    if "." in clean:
+        return f"COALESCE(CAST({clean} AS VARCHAR), 'false')"
+    if clean.startswith("has_bld_"):
+        return f"COALESCE(CAST(building_type.{clean} AS VARCHAR), 'false')"
+    if clean.startswith(("is_face_to_", "is_facing_road_with_", "has_pass_")):
+        return f"COALESCE(CAST(topology_type.{clean} AS VARCHAR), 'false')"
+    if clean.startswith(("has_road_", "has_route_", "has_stop_")):
+        return f"COALESCE(CAST(transportation_type.{clean} AS VARCHAR), 'false')"
+    if clean == "is_eligible_for_res11":
+        return "COALESCE(CAST(is_eligible_for_res11 AS VARCHAR), 'false')"
+    return f"COALESCE(CAST(map_extract(accessibility_flags, '{clean}')[1] AS VARCHAR), 'false')"
+
+
+def resolve_wide_res11_dim_sql(dim_name: str, available_cols: List[str]) -> str:
+    clean = dim_name.strip()
+    if clean in available_cols:
+        return f"COALESCE(CAST({clean} AS VARCHAR), 'false')"
+    return "'false'"
 
 
 def pad_dim_expressions(exprs: List[str], max_dims: int = 5) -> List[str]:

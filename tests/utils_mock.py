@@ -1,5 +1,5 @@
 # tests/utils_mock.py
-# VERSION ID: 15
+# VERSION ID: 16
 
 import duckdb
 import ast
@@ -89,6 +89,8 @@ class ContractMockBuilder:
                 default_val = cls.DEFAULT_VALUES.get(col_type, "NULL")
                 if col_type.startswith("STRUCT"):
                     default_val = "NULL"
+                elif col_type.startswith("MAP"):
+                    default_val = f"MAP([], [])::{col_type}"
                 elif col_type.startswith("BIGINT["):
                     default_val = "[]::BIGINT[]"
                 elif col_type.startswith("VARCHAR["):
@@ -119,6 +121,8 @@ class ContractMockBuilder:
                             val = cls.DEFAULT_VALUES.get(col_type, "NULL")
                             if col_type.startswith("STRUCT"):
                                 val = "NULL"
+                            elif col_type.startswith("MAP"):
+                                val = f"MAP([], [])::{col_type}"
                             elif col_type.startswith("BIGINT["):
                                 val = "[]::BIGINT[]"
                             elif col_type.startswith("VARCHAR["):

@@ -1,0 +1,72 @@
+# docs/v1.11/yaml/specs/08_tool.yaml
+# VERSION ID: 22
+document:
+  title: "Tooling, Continuous TXT Audit, Multi-Factor Res 8 Cube & DevEx CLI Rules (TOOL-X)"
+  description: "Règles dictant le comportement de l'audit continu TXT, des étapes DAG 60/61 du Micro-Cube Atomique Multi-Facteurs H3 Res 8 (dim_1..dim_5) incluant les étapes 51/52, et de la CLI DevEx."
+
+specifications:
+  - id: "TOOL-AUDIT-00"
+    perimeters:
+      - "ingest_overture_transit"
+      - "build_entity_store"
+      - "build_entity_clipped_store"
+      - "filter_entity_store"
+      - "build_feature_store"
+      - "build_isochrone_origins"
+      - "build_isochrones"
+      - "polyfill_isochrones"
+      - "smooth_isochrones"
+      - "assemble_metrics"
+      - "topology_face_to_face"
+      - "build_context_store_res10"
+      - "build_wide_feature_table_res11"
+      - "map_res8_cube"
+    title: "Continuous Ultra-Light TXT Audit"
+    description: "Générateur d'audit textuel ultra-léger déclenché dynamiquement à la fin de chaque étape du DAG. Utilise une introspection dynamique et les métadonnées de pied de page Parquet (parquet_metadata) pour exclure les géométries lourdes et protéger l'I/O du terminal."
+    implementation: "steps.utils_execution.trigger_continuous_audits() & steps.utils_audit_txt.py"
+    test_binding: "test_GLOBAL_ARC_31_utils.py, test_TOOL_AUDIT_00_continuous.py"
+
+  - id: "TOOL-STATS-01"
+    perimeters:
+      - "build_context_store_res10"
+      - "build_wide_feature_table_res11"
+      - "map_res8_cube"
+      - "reduce_res8_reports"
+    title: "Atomic Sparse Multi-Factor H3 Res 8 Cube (dim_1..dim_5) & Late Cartesian Hydration"
+    description: "Étapes terminales du DAG (60_map_res8_cube et 61_reduce_res8_reports) pilotées par l'INI (global.cube_theme_dimensions, global.cube_stage_dimensions et <stage>.cube_dimensions pour build_context_store_res10 / build_wide_feature_table_res11). La phase MAP génère un Micro-Cube Atomique Creux (Sparse, n_obs > 0) en INT64 (BIGINT) par macro_cell_res8 avec 5 colonnes de dimensions (dim_1..dim_5) validé par contrat SSOT, et la phase REDUCE applique la Late Cartesian Hydration (CROSS JOIN sur les domaines actifs)."
+    implementation: "core/utils_stats.py, core/logic_map_res8_cube.py, core/logic_reduce_res8_reports.py, executors/exec_map_res8_cube.py & executors/exec_reduce_res8_reports.py"
+    test_binding: "test_TOOL_AUDIT_00_continuous.py, test_REG_WIDE_01_res10_res11.py"
+
+  - id: "TOOL-DEVEX-01"
+    perimeters:
+      - "DEVEX"
+    title: "Pipeline Orchestrator CLI (Non-Destructive Override Generator with TOI/Dataset Stamp)"
+    description: "Interface en ligne de commande générant un fichier override/ISO_<date>_override.ini sans jamais altérer config/ini/*.ini et inscrivant systématiquement [global] active_toi et [ingest_overture_transit] overture_source_dataset."
+    implementation: "tools/toggle_aliases.py"
+    test_binding: "test_DEVEX_01_cli.py"
+
+  - id: "TOOL-DEVEX-02"
+    perimeters:
+      - "DEVEX"
+    title: "QA Visual Debugger CLI (GeoJSON Viewer)"
+    description: "Outil CLI de débogage visuel permettant de convertir à la volée des index spatiaux H3 ou des chaînes GeoJSON brutes en URL encodée pointant directement vers geojson.io."
+    implementation: "tools/qa_viewer.py"
+    test_binding: "test_DEVEX_01_cli.py"
+
+  - id: "TOOL-DEVEX-03"
+    perimeters:
+      - "DEVEX"
+      - "CONFIG"
+    title: "Overture Maps Data Lake Fetch CLI"
+    description: "Orchestrateur de téléchargement asynchrone (fetch_overture.py). Découple formellement le Data Lake (source définie via --dataset) du Data Mart (zone de traitement active_toi). Supporte un mode 'Lean' restrictif ciblant l'INI par défaut, et un mode 'Data Lake' exhaustif via l'argument --all."
+    implementation: "tools/fetch_overture.py"
+    test_binding: "test_TOOL_DEVEX_03_fetch.py"
+
+  - id: "TOOL-DEVEX-04"
+    perimeters:
+      - "DEVEX"
+      - "GLOBAL"
+    title: "Automated Nightly Headless Auditor & Night Inbox (Antigravity CLI)"
+    description: "Orchestrateur d'audit nocturne headless Data-Driven piloté par les contrats SSOT fractaux config/nights_missions/*.yaml et scindé en deux modules fractaux (tools/night_auditor.py & tools/utils_night_auditor.py)."
+    implementation: "config/nights_missions/*.yaml, tools/night_auditor.py & tools/utils_night_auditor.py"
+    test_binding: "test_TOOL_DEVEX_04_night_auditor.py"

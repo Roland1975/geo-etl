@@ -109,7 +109,7 @@ def export_codebase(
 ) -> None:
     output_dir = Path("data")
     output_dir.mkdir(parents=True, exist_ok=True)
-    final_file = output_dir / f"export_full_{version}.txt"
+    final_file = output_dir / f"export_geo-etl_full_{version}.txt"
 
     excl_patterns = build_active_exclusions(excl_str, include_yaml=include_yaml, include_all=include_all)
     mode_label = (

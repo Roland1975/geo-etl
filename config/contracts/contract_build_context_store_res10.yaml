@@ -1,0 +1,31 @@
+# config/contracts/contract_build_context_store_res10.yaml
+# VERSION ID: 01
+document:
+  title: "GeoParquet Data Contracts - Context Store Res 10 (STRUCT & MAP)"
+  description: "Contrat de l'étape build_context_store_res10 synthétisant par cellule H3 Résolution 10 les profils structurés (building_type, topology_type, transportation_type) et les drapeaux d'accessibilité multimodale (MAP(VARCHAR, BOOLEAN)) [REG-WIDE-01] [GLOBAL-ARC-36]."
+
+contracts:
+  - executor: "exec_build_context_store_res10"
+    contract_id: "context_store_res10"
+    theme: "ALL_ACTIVE_THEMES"
+    metadata:
+      target_crs: "None"
+      geometry: "None (Tabular STRUCT & MAP)"
+      note: "Synthèse multi-thématique par cellule H3 Résolution 10 avec héritage topologique route <-> transit <-> bâtiment."
+    columns:
+      - name: "h3_res10"
+        type: "BIGINT"
+      - name: "h3_res9"
+        type: "BIGINT"
+      - name: "h3_res8"
+        type: "BIGINT"
+      - name: "is_eligible_for_res11"
+        type: "BOOLEAN"
+      - name: "building_type"
+        type: "STRUCT(has_bld_residential BOOLEAN, has_bld_commercial BOOLEAN, has_bld_industrial BOOLEAN, has_bld_education BOOLEAN, has_bld_civic BOOLEAN, has_bld_medical BOOLEAN, has_bld_religious BOOLEAN, has_bld_transportation BOOLEAN, has_bld_entertainment BOOLEAN)"
+      - name: "topology_type"
+        type: "STRUCT(is_face_to_primary BOOLEAN, is_face_to_secondary BOOLEAN, is_face_to_tertiary BOOLEAN, is_face_to_residential BOOLEAN, is_facing_road_with_tram BOOLEAN, is_facing_road_with_bus BOOLEAN, has_pass_1 BOOLEAN, has_pass_2 BOOLEAN, has_pass_3 BOOLEAN, has_pass_4 BOOLEAN)"
+      - name: "transportation_type"
+        type: "STRUCT(has_road_primary BOOLEAN, has_road_secondary BOOLEAN, has_road_tertiary BOOLEAN, has_road_residential BOOLEAN, has_route_tram BOOLEAN, has_route_metro BOOLEAN, has_route_rail BOOLEAN, has_route_bus BOOLEAN, has_stop_tram BOOLEAN, has_stop_metro BOOLEAN, has_stop_rail BOOLEAN, has_stop_bus BOOLEAN)"
+      - name: "accessibility_flags"
+        type: "MAP(VARCHAR, BOOLEAN)"

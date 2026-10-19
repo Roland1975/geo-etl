@@ -1,8 +1,8 @@
 # config/nights_missions/02_mission_2.yaml
-# VERSION ID: 04
+# VERSION ID: 05
 missions:
   mission_2:
-    title: "Spatial, Routing, Topology & Res 8 Cube Run Health Audit"
+    title: "Spatial, Routing, Topology, Wide Tables & Res 8 Cube Run Health Audit"
     output_file: "02_spatial_routing_health.md"
     requires_inbox: false
     include_dag_audit: true
@@ -14,6 +14,8 @@ missions:
       - "smooth_isochrones"
       - "assemble_metrics"
       - "topology_face_to_face"
+      - "build_context_store_res10"
+      - "build_wide_feature_table_res11"
       - "map_res8_cube"
       - "reduce_res8_reports"
     stage_audit_globs:
@@ -21,14 +23,18 @@ missions:
       - "audit_*.txt"
       - "00_datamart_res8_cube_summary_*.txt"
       - "stage_41_assemble_metrics.txt"
+      - "stage_50_topology_face_to_face.txt"
+      - "stage_51_build_context_store_res10.txt"
+      - "stage_52_build_wide_feature_table_res11.txt"
     include_specs_yaml: false
     include_pipeline_yaml: false
     include_all_run_yaml_audits: false
     repo_globs: []
     prompt: >
-      /NIGHT_AUDIT Mission 2 — Spatial, Routing, Topology & Res 8 Cube Run Health Audit.
+      /NIGHT_AUDIT Mission 2 — Spatial, Routing, Topology, Wide Tables & Res 8 Cube Run Health Audit.
       Analyze the attached TXT audits and Late Cartesian Hydrated reports for build_isochrone_origins,
       build_isochrones, polyfill_isochrones, smooth_isochrones, assemble_metrics, topology_face_to_face,
-      map_res8_cube, and reduce_res8_reports. Evaluate H3 Res 12 ring anchoring, topological island rates,
-      Z-Order flat H3 distribution, 14-counter ventilated multimodal accessibility, and 1-N building occlusion.
-      Cite exact [GLOBAL-ARC-X], [REG-X], and [TOOL-X] tags.
+      build_context_store_res10, build_wide_feature_table_res11, map_res8_cube, and reduce_res8_reports.
+      Evaluate H3 Res 12 ring anchoring, topological island rates, Z-Order flat H3 distribution,
+      14-counter ventilated multimodal accessibility, 1-N building occlusion, Res 10 STRUCT/MAP context,
+      and Res 11 Wide Boolean Feature Table coverage. Cite exact [GLOBAL-ARC-X], [REG-X], and [TOOL-X] tags.

@@ -1,5 +1,5 @@
 # core/logic_reduce_res8_reports.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import time
 import logging
@@ -12,6 +12,7 @@ from core.utils_execution import log_perf
 from core.utils_stats import (
     ENTITY_STAGES,
     format_ascii_table,
+    get_stage_cube_dimensions,
     get_theme_dimensions,
 )
 
@@ -82,22 +83,28 @@ class Res8ReportsReduceProcessor(BaseProcessor):
                 SUM(n_obs) FILTER (WHERE stage_id = '10_build_entity_store') AS s10_cnt,
                 SUM(n_obs) FILTER (WHERE stage_id = '11_build_entity_clipped_store') AS s11_cnt,
                 SUM(n_obs) FILTER (WHERE stage_id = '12_filter_entity_store') AS s12_cnt,
-                SUM(n_obs) FILTER (WHERE stage_id = '20_build_feature_store') AS s20_cnt
+                SUM(n_obs) FILTER (WHERE stage_id = '20_build_feature_store') AS s20_cnt,
+                SUM(n_obs) FILTER (WHERE stage_id = '51_build_context_store_res10') AS s51_cnt,
+                SUM(n_obs) FILTER (WHERE stage_id = '52_build_wide_feature_table_res11') AS s52_cnt
             FROM v_cube GROUP BY macro_cell_res8
             ORDER BY CASE WHEN macro_cell_res8 = 0 THEN 1 ELSE 0 END ASC, macro_cell_res8 ASC
         """).fetchall()
 
         lines = [
-            "=" * 110,
+            "=" * 125,
             f"MAP-REDUCE CUBE SUMMARY — ATOMIC DATA MARTS (Res {resolution})",
-            "=" * 110,
+            "=" * 125,
             "",
             format_ascii_table(
-                ("H3 Res 8 Cell", "Reports", "Stage 10 Entities", "Stage 11 Clipped", "Stage 12 Filtered", "Stage 20 Feature Store"),
+                (
+                    "H3 Res 8 Cell", "Reports", "Stage 10 Entities", "Stage 11 Clipped",
+                    "Stage 12 Filtered", "Stage 20 Feature Store", "Stage 51 Res 10", "Stage 52 Res 11"
+                ),
                 [
                     (
                         str(r[0]), str(int(r[1] or 0)), f"{int(r[2] or 0):,}",
-                        f"{int(r[3] or 0):,}", f"{int(r[4] or 0):,}", f"{int(r[5] or 0):,}"
+                        f"{int(r[3] or 0):,}", f"{int(r[4] or 0):,}", f"{int(r[5] or 0):,}",
+                        f"{int(r[6] or 0):,}", f"{int(r[7] or 0):,}"
                     )
                     for r in rows
                 ],
@@ -140,10 +147,19 @@ class Res8ReportsReduceProcessor(BaseProcessor):
                 (out_dir / f"{schema_name}_{stage}.txt").write_text("\n".join(lines), encoding="utf-8")
 
     def _reduce_analytical_stages(self, out_dir: Path, resolution: int) -> None:
+        dims_51 = get_stage_cube_dimensions(self.config, "build_context_store_res10")
+        dims_52 = get_stage_cube_dimensions(self.config, "build_wide_feature_table_res11")
+        n51 = max(1, min(5, len(dims_51)))
+        n52 = max(1, min(5, len(dims_52)))
+        h51 = tuple([f"Dim {i} ({dims_51[i - 1]})" for i in range(1, n51 + 1)] + ["Res 10 Cells", "Eligible Res 11", "Pct"])
+        h52 = tuple([f"Dim {i} ({dims_52[i - 1]})" for i in range(1, n52 + 1)] + ["Res 11 Cells", "Parent Res 10", "Pct"])
+
         for rpt_id, stg_id, num_d, lim, fname, title, col_headers in [
             ("stage_20", "20_build_feature_store", 4, 250, f"stage_20_build_feature_store_res{resolution}.txt", f"STAGE [20] : build_feature_store (Res {resolution} — 4D Late Cartesian Hydration)", ("Theme", "Type", "Primary Cat", "Secondary Cat", "Fragments", "Unique Entities", "Pct")),
             ("stage_30", "30_build_isochrone_origins", 3, None, "stage_30_build_isochrone_origins.txt", "STAGE [30] : build_isochrone_origins (3D Late Cartesian Hydration: Res x Domain x Infra)", ("Resolution", "Domain", "Infra Type", "Hits", "Unique Origins", "Pct")),
             ("stage_50", "50_topology_face_to_face", 5, 250, "stage_50_topology_face_to_face.txt", "STAGE [50] : topology_face_to_face (5D Late Cartesian Hydration: Subtype x Class x Road x Pass x Corner)", ("Subtype", "Class", "Facing Road", "Best Pass", "Facing Count", "Buildings", "Active", "Pct")),
+            ("stage_51", "51_build_context_store_res10", n51, 250, "stage_51_build_context_store_res10.txt", f"STAGE [51] : build_context_store_res10 ({n51}D Late Cartesian Hydration)", h51),
+            ("stage_52", "52_build_wide_feature_table_res11", n52, 250, "stage_52_build_wide_feature_table_res11.txt", f"STAGE [52] : build_wide_feature_table_res11 ({n52}D Late Cartesian Hydration)", h52),
         ]:
             h_rows = hydrate_cartesian_cube_query(self.conn, rpt_id, stg_id, num_dims=num_d, limit=lim)
             if h_rows:

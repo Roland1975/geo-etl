@@ -1,5 +1,5 @@
 # core/logic_smooth_isochrones.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 import duckdb
 import logging
@@ -79,7 +79,7 @@ class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
                     FROM {flat_h3_expr}
                     WHERE origin_h3_cell >= {min_orig} AND origin_h3_cell <= {max_orig}
                     ORDER BY origin_h3_cell, isochrone_h3_cell
-                """).fetch_arrow_table()
+                """).to_arrow_table()
 
                 if arrow_flat.num_rows == 0:
                     continue

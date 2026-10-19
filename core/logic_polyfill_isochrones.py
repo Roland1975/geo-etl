@@ -1,5 +1,5 @@
 # core/logic_polyfill_isochrones.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import duckdb
 import logging
@@ -55,7 +55,7 @@ class IsochronePolyfillProcessor(BaseMapReduceProcessor):
                 FROM {prepped_iso_expr}
                 WHERE macro_cell_res8 IN ({cells_str})
                 ORDER BY origin_h3_cell ASC
-            """).fetch_arrow_table()
+            """).to_arrow_table()
 
             arrow_flat_batch = polyfill_wkb_to_flat_arrow_table(
                 arrow_wkb_batch,

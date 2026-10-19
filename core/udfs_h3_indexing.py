@@ -1,5 +1,5 @@
 # core/udfs_h3_indexing.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from typing import List, Optional, Dict, Any, Tuple
@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 _LATLNG_TO_CELL = h3.latlng_to_cell if hasattr(h3, "latlng_to_cell") else getattr(h3, "geo_to_h3")
 _CELL_TO_LATLNG = h3.cell_to_latlng if hasattr(h3, "cell_to_latlng") else getattr(h3, "h3_to_geo")
 _CELL_TO_PARENT = h3.cell_to_parent if hasattr(h3, "cell_to_parent") else getattr(h3, "h3_to_parent")
+_CELL_TO_CHILDREN = h3.cell_to_children if hasattr(h3, "cell_to_children") else getattr(h3, "h3_to_children")
 _CELL_TO_BOUNDARY = h3.cell_to_boundary if hasattr(h3, "cell_to_boundary") else getattr(h3, "h3_to_geo_boundary")
 
 
@@ -114,6 +115,30 @@ def _h3_to_parent_arrow_udf(h3_col: pa.Array, res_col: pa.Array) -> pa.Array:
             cache[key] = p_int
         results.append(p_int)
     return pa.array(results, type=pa.int64())
+
+
+def _h3_to_children_udf(h3_index: Optional[int], child_res: int) -> List[int]:
+    if h3_index is None or h3_index <= 0:
+        return []
+    try:
+        raw_children = _CELL_TO_CHILDREN(hex(int(h3_index))[2:], int(child_res))
+        return sorted(c if isinstance(c, int) else int(c, 16) for c in raw_children)
+    except Exception:
+        return []
+
+
+def _h3_to_children_arrow_udf(h3_col: pa.Array, res_col: pa.Array) -> pa.Array:
+    cells, ress = h3_col.to_pylist(), res_col.to_pylist()
+    n = len(cells)
+    if n == 0:
+        return pa.array([], type=pa.list_(pa.int64()))
+    single_res = int(ress[0]) if len(ress) == 1 and ress[0] is not None else None
+    results: List[List[int]] = []
+    for i in range(n):
+        c = cells[i]
+        r = single_res if single_res is not None else (int(ress[i]) if ress[i] is not None else None)
+        results.append([] if (c is None or r is None) else _h3_to_children_udf(int(c), r))
+    return pa.array(results, type=pa.list_(pa.int64()))
 
 
 def _h3_cell_to_res15_centroid_udf(h3_index: Optional[int]) -> Optional[int]:
