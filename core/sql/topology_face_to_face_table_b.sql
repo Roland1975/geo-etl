@@ -1,9 +1,9 @@
 -- core/sql/topology_face_to_face_table_b.sql
--- VERSION ID: 03
--- [REG-GEO-02], [REG-GEO-04] & [GLOBAL-ARC-23] H3 Res 9 macro_h3 EQUI-JOIN, Cartesian BBOX pre-filter & 1-N occlusion resolution.
+-- VERSION ID: 04
+-- [REG-GEO-02], [REG-GEO-04] & [GLOBAL-ARC-23] H3 Res 9 macro_h3 EQUI-JOIN, Cartesian BBOX pre-filter & 1-N occlusion resolution on entity_id.
 WITH bld_macro AS (
     SELECT
-        id AS building_id,
+        {bld_id_expr} AS building_id,
         geometry AS bld_geom,
         ST_XMin(geometry) AS xmin,
         ST_XMax(geometry) AS xmax,

@@ -1,5 +1,5 @@
 # tests/utils_mock.py
-# VERSION ID: 13
+# VERSION ID: 15
 
 import duckdb
 import ast
@@ -113,6 +113,8 @@ class ContractMockBuilder:
                     for col_name, col_type in contract.items():
                         if col_name in row:
                             val = str(row[col_name])
+                        elif col_name == "entity_id" and "id" in row:
+                            val = str(row["id"])
                         else:
                             val = cls.DEFAULT_VALUES.get(col_type, "NULL")
                             if col_type.startswith("STRUCT"):
@@ -138,11 +140,9 @@ class ContractMockBuilder:
                 import pytest
                 pytest.fail(f"[GLOBAL-ARC-28] Blind Mock Violation! Failed to insert data: {e}\nSQL: {sql}")
 
-
-from tests.utils_mock_factories import ValhallaMockFactory, QAHubMockFactory  # noqa: E402
+from tests.utils_mock_factories import ValhallaMockFactory  # noqa: E402
 
 __all__ = [
     "ContractMockBuilder",
-    "ValhallaMockFactory",
-    "QAHubMockFactory"
+    "ValhallaMockFactory"
 ]

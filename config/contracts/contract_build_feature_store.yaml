@@ -1,8 +1,8 @@
 # config/contracts/contract_build_feature_store.yaml
-# VERSION ID: 09
+# VERSION ID: 10
 document:
   title: "GeoParquet Data Contracts - Feature Store"
-  description: "Contrat du Feature Store Spatialisé [REG-H3-SCH-02]. Architecture radicalement plate [GLOBAL-ARC-45] : aucune colonne de type tableau (ARRAY/LIST) n'est autorisée. Le modèle relationnel lie de manière unique 1 cellule H3 à 1 identifiant d'entité."
+  description: "Contrat du Feature Store Spatialisé [REG-H3-SCH-02]. Architecture radicalement plate [GLOBAL-ARC-45] enrichie des identifiants fragment/parent (id, entity_id) et de la hiérarchie sémantique bi-niveau (primary_cat, secondary_cat)."
 
 contracts:
   - executor: "exec_build_feature_store"
@@ -10,13 +10,19 @@ contracts:
     metadata:
       target_crs: "None"
       geometry: "None (Tabular)"
-      note: "Agrégation tabulaire par index H3. Schéma plat (Vertical Schema) remplaçant les vecteurs de forte cardinalité pour empêcher l'explosion mémoire (Vector Capacity Skew)."
+      note: "Agrégation tabulaire plate par index H3 avec propagation directe de primary_cat et secondary_cat."
     columns:
       - name: "h3_index"
         type: "BIGINT"
+      - name: "id"
+        type: "VARCHAR"
       - name: "entity_id"
         type: "VARCHAR"
       - name: "theme"
         type: "VARCHAR"
       - name: "type"
+        type: "VARCHAR"
+      - name: "primary_cat"
+        type: "VARCHAR"
+      - name: "secondary_cat"
         type: "VARCHAR"

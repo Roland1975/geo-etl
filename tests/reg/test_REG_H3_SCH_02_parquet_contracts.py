@@ -1,5 +1,5 @@
 # tests/reg/test_REG_H3_SCH_02_parquet_contracts.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 from core.logic_build_feature_store import FeatureStoreProcessor
 from core.parquet_contracts import ParquetContractValidator
@@ -8,21 +8,24 @@ from tests.base_test import BaseGeoETLTest
 
 class TestRegH3Sch02ParquetContracts(BaseGeoETLTest):
     """
-    [REG-H3-SCH-02] & [GLOBAL-ARC-45] GeoParquet Node Schema (Feature Store) Compliance & Conformity.
+    [REG-H3-SCH-02] & [GLOBAL-ARC-45] GeoParquet Node Schema (Feature Store Option B+C) Compliance & Conformity.
     [GLOBAL-ARC-28] & [GLOBAL-ARC-31] Consolidated on BaseGeoETLTest.
     """
 
     def test_REG_H3_SCH_02_node_schema_compliance(self) -> None:
         """
         [REG-H3-SCH-02] Validates that the generated GeoParquet strictly adheres
-        to the flat Feature Store contract (build_feature_store) [GLOBAL-ARC-45].
+        to the enriched flat Feature Store contract (h3_index, id, entity_id, theme, type, primary_cat, secondary_cat).
         """
         contract = ParquetContractValidator.get_node_schema_contract()
         rows = [{
             "h3_index": "622053393961615359::BIGINT",
+            "id": "'place-1_89184a56a3fffff_1'",
             "entity_id": "'place-1'",
             "theme": "'places'",
-            "type": "'place'"
+            "type": "'place'",
+            "primary_cat": "'restaurant'",
+            "secondary_cat": "'italian_restaurant'"
         }]
         pq_path = self.given_parquet("test_schema", contract, rows, filename="test_node_schema.parquet")
 
@@ -37,26 +40,39 @@ class TestRegH3Sch02ParquetContracts(BaseGeoETLTest):
                 f"[REG-H3-SCH-02] Type violation for '{col_name}': Expected {expected_type}."
             )
 
-        assert "h3_index_str" not in contract, "SSOT contract must not require h3_index_str."
-        assert "h3_index_str" not in col_dict, "[REG-H3-SCH-02] Violation: 'h3_index_str' must not be present."
-
-    def test_REG_H3_SCH_02_node_schema_conformity(self) -> None:
+    def test_REG_H3_SCH_02_node_schema_conformity_and_multimodal_unpacking(self) -> None:
         """
-        [REG-H3-SCH-02] & [GLOBAL-ARC-45] Verifies that build_feature_store aggregates data
-        into a pure EAV scalar flat table and unpacks siblings_ids accurately [REG-FLT-DEDUP-01].
+        [REG-H3-SCH-02] & [GLOBAL-ARC-45] Verifies that build_feature_store propagates
+        (id, entity_id, primary_cat, secondary_cat), unpacks siblings_ids [REG-FLT-DEDUP-01],
+        and unpacks multimodal transit stops (['stop_tram', 'stop_bus'] -> 2 rows) (Option B+C).
         """
-        rows = [{
-            "id": "'place-1'",
+        rows_places = [{
+            "id": "'place-1_cell_1'",
+            "entity_id": "'place-1'",
+            "h3_cell": "622053393961615359::BIGINT",
             "siblings_ids": "['place-2']::VARCHAR[]",
             "theme": "'places'",
             "type": "'place'",
+            "misc": "{'basic_category': 'restaurant', 'category': 'bistro'}",
             "h3_res10": "[622053393961615359]::BIGINT[]"
         }]
-        self.given_master_table("mock_filtered_places", rows=rows, resolutions=[10], include_siblings=True)
+        self.given_master_table("mock_filtered_places", rows=rows_places, resolutions=[10], include_siblings=True)
 
-        processor = FeatureStoreProcessor(self.db)
+        rows_stops = [{
+            "id": "'STIB_100_cell_1'",
+            "entity_id": "'STIB_100'",
+            "h3_cell": "622053393961615359::BIGINT",
+            "siblings_ids": "[]::VARCHAR[]",
+            "theme": "'transit'",
+            "type": "'stop'",
+            "misc": "{'operator': 'STIB', 'name': 'Churchill', 'route_type': 'stop_tram', 'route_types': ['stop_tram', 'stop_bus']}",
+            "h3_res10": "[622053393961615359]::BIGINT[]"
+        }]
+        self.given_master_table("mock_filtered_stops", rows=rows_stops, resolutions=[10], include_siblings=True)
+
+        processor = FeatureStoreProcessor(self.db, config=self.config)
         processor.process_feature_store(
-            source_tables=["mock_filtered_places"],
+            source_tables=["mock_filtered_places", "mock_filtered_stops"],
             output_table_name="out_feature_store",
             resolution=10
         )
@@ -73,10 +89,10 @@ class TestRegH3Sch02ParquetContracts(BaseGeoETLTest):
             rule_tag="[REG-H3-SCH-02]"
         ), "Node Schema deviates from SSOT YAML specification."
 
-        columns = self.db.execute("DESCRIBE SELECT * FROM out_feature_store").fetchall()
-        col_names = [c[0] for c in columns]
-        assert "h3_index" in col_names, "Spatial primary key 'h3_index' is missing."
-        assert "entity_id" in col_names, "Scalar column 'entity_id' is missing."
-        assert "places_ids" not in col_names, "[GLOBAL-ARC-45] Anti-OOM: VARCHAR[] arrays must be eradicated."
-
-        self.assert_count("out_feature_store", 2)
+        self.assert_count("out_feature_store", 4)
+        stop_modes = [
+            r[0] for r in self.db.execute(
+                "SELECT secondary_cat FROM out_feature_store WHERE theme = 'transit' ORDER BY secondary_cat"
+            ).fetchall()
+        ]
+        assert stop_modes == ["stop_bus", "stop_tram"]

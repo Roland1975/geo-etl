@@ -1,5 +1,5 @@
 # docs/v1.10/yaml/specs/01_global_arc_core.yaml
-# VERSION ID: 04
+# VERSION ID: 06
 document:
   title: "Architectural Constraints - Core Engine & Resilience (GLOBAL-ARC 01-27)"
   description: "Règles fondamentales du moteur DuckDB, de la Time Capsule, de la géométrie, du typage statique et de la gestion Fail-Fast."
@@ -17,25 +17,28 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Time Capsule & Traceability Tollgate"
-    description: "Le système fige la configuration au moment de l'exécution via une capsule temporelle garantissant une reproductibilité totale (incluant dag_routing_audit.txt). Agit comme un Tollgate strict (Fail-Fast) : la non-génération d'un seul des 3 contrats YAML ou des 4 documentations HTML provoque l'arrêt immédiat du pipeline."
-    implementation: "freeze_run_artifacts()"
+    description: "Le système fige la configuration au moment de l'exécution via une capsule temporelle garantissant une reproductibilité totale (incluant dag_routing_audit.txt et les sources Markdown dans md/). Agit comme un Tollgate strict (Fail-Fast) : la non-génération d'un seul des 3 contrats YAML ou des documentations HTML (les 4 tableaux de bord YAML ainsi que README.html et docs/guides/*.html) provoque l'arrêt immédiat du pipeline."
+    implementation: "freeze_run_artifacts() & generate_html_docs()"
     test_binding: "test_GLOBAL_ARC_04_time_capsule.py"
 
   - id: "GLOBAL-ARC-10"
     perimeters:
+      - "ingest_overture_transit"
       - "build_entity_store"
+      - "build_entity_clipped_store"
       - "filter_entity_store"
       - "build_feature_store"
       - "build_isochrones"
       - "smooth_isochrones"
     title: "Geometric Data Contract & Static EPSG:4326 Ban"
-    description: "Impose le système de projection Lambert 2008 (EPSG:3812), bannit statiquement toute occurrence d'EPSG:4326 dans le code Python et les fichiers SQL au profit exclusif de l'OGC:CRS84 et d'EPSG:3812, et force des types géométriques MULTI* stricts en ignorant les dimensions 3D (Z/M)."
+    description: "Impose ST_Multi dès l'ingestion, le système de projection Lambert 2008 (EPSG:3812), ST_SimplifyPreserveTopology dans build_entity_store, bannit statiquement toute occurrence d'EPSG:4326 dans le code Python et les fichiers SQL au profit exclusif de l'OGC:CRS84 et d'EPSG:3812, et force des types géométriques MULTI* stricts."
     implementation: "enforce_strict_multipart_geometry()"
     test_binding: "test_GLOBAL_ARC_10_geometry.py"
 
   - id: "GLOBAL-ARC-11"
     perimeters:
       - "build_entity_store"
+      - "build_entity_clipped_store"
       - "filter_entity_store"
       - "build_isochrones"
       - "polyfill_isochrones"
@@ -58,6 +61,7 @@ specifications:
   - id: "GLOBAL-ARC-14"
     perimeters:
       - "build_entity_store"
+      - "build_entity_clipped_store"
       - "filter_entity_store"
       - "build_feature_store"
       - "build_isochrone_origins"
@@ -67,41 +71,41 @@ specifications:
       - "compute_metrics"
       - "assemble_metrics"
       - "topology_face_to_face"
-      - "qa"
     title: "Empty State Resilience & Short-Circuit"
-    description: "Garantit la continuité de la pipeline face à des couches vides ou désactivées (ex: smooth_isochrones coupé). L'orchestrateur génère instantanément un GeoParquet de zéro ligne en castant formellement chaque colonne, et qa dégrade gracieusement le rendu cartographique."
-    implementation: "CREATE VIEW ... WHERE 1=0 / MVC Empty Dicts"
+    description: "Garantit la continuité de la pipeline face à des couches vides ou désactivées. L'orchestrateur génère instantanément un GeoParquet de zéro ligne en castant formellement chaque colonne."
+    implementation: "CREATE VIEW ... WHERE 1=0"
     test_binding: "test_GLOBAL_ARC_14_empty_states.py"
 
   - id: "GLOBAL-ARC-15"
     perimeters:
       - "filter_entity_store"
-      - "qa"
     title: "Safe Semantic Introspection"
     description: "Sonde les clés de la structure dynamique 'misc' via un bloc try...except interceptant les BinderException, injectant un contournement (WHERE 1=0) pour éviter les plantages sur les schémas altérés."
     implementation: "try...except BinderException"
-    test_binding: "test_REG_FLT_SEM_01_semantic.py, test_TOOL_AUDIT_06_exploration.py"
+    test_binding: "test_REG_FLT_SEM_01_semantic.py"
 
   - id: "GLOBAL-ARC-20"
     perimeters:
       - "build_entity_store"
+      - "build_entity_clipped_store"
       - "filter_entity_store"
       - "build_isochrones"
       - "polyfill_isochrones"
       - "smooth_isochrones"
       - "topology_face_to_face"
     title: "Vectorized Data Integration & Scalar UDF Purge"
-    description: "Les fonctions UDF à forte volumétrie traitent les données par blocs en utilisant des vecteurs natifs PyArrow (type='arrow') et le binaire WKB afin d'éviter la saturation du Garbage Collector. Les anciennes UDFs scalaires d'indexation GeoJSON ou d'agrégation de cellules (_h3_polygon_to_cells_udf, _h3_cells_to_multipolygon_wkb_udf) sont formellement purgées."
+    description: "Les fonctions UDF à forte volumétrie traitent les données par blocs en utilisant des vecteurs natifs PyArrow (type='arrow') et le binaire WKB afin d'éviter la saturation du Garbage Collector."
     implementation: "type=\"arrow\""
     test_binding: "test_REG_VAL_02_reprojection.py, test_REG_FLT_SEM_01_semantic.py, test_GLOBAL_ARC_31_utils.py"
 
   - id: "GLOBAL-ARC-22"
     perimeters:
       - "build_entity_store"
+      - "build_entity_clipped_store"
       - "build_feature_store"
     title: "Geometric Degradation Resilience"
-    description: "Les intersections géométriques provoquant une dégradation mathématique (ex: un polygone devenant une ligne) sont strictement filtrées pour maintenir la dimension topologique attendue."
-    implementation: "ST_GeometryType() IN (...)"
+    description: "Les intersections géométriques provoquant une dégradation mathématique (ex: un polygone devenant une ligne lors du clipping BBOX ou H3) sont strictement filtrées/extraites pour maintenir la dimension topologique attendue."
+    implementation: "ST_GeometryType() IN (...) & ST_ExtractMultiParts_UDF()"
     test_binding: "test_GLOBAL_ARC_22_degradation.py"
 
   - id: "GLOBAL-ARC-23"

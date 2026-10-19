@@ -1,5 +1,5 @@
 # tests/reg/test_REG_H3_SCH_02_03_contracts.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 import pytest
 from pathlib import Path
@@ -13,7 +13,7 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
     """
     [REG-H3-SCH-02], [REG-H3-SCH-03], [GLOBAL-ARC-10], [GLOBAL-ARC-37], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
     Validation of the data contracts.
-    Ensures the Spatial Feature Store (build_feature_store), Valhalla Raw WKB (build_isochrones in EPSG:3812),
+    Ensures the Spatial Feature Store (build_feature_store Option B+C), Valhalla Raw WKB (build_isochrones in EPSG:3812),
     Flat H3 Coverage Matrix (polyfill_isochrones with anti-ARRAY & Z-Ordering enforcement),
     Smooth Hulls (smooth_isochrones in EPSG:3812), and Agnostic Multi-Resolution Origins (build_isochrone_origins)
     schemas are strictly enforced via Fail-Fast mechanism.
@@ -28,9 +28,12 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
         contract_fs = ParquetContractValidator.get_node_schema_contract()
         rows_fs = [{
             "h3_index": "622053393961615359::BIGINT",
+            "id": "'poi_1_cell_1'",
             "entity_id": "'poi_1'",
             "theme": "'places'",
-            "type": "'place'"
+            "type": "'place'",
+            "primary_cat": "'restaurant'",
+            "secondary_cat": "'cafe'"
         }]
         ContractMockBuilder.create_table(conn, "test_fs", contract_fs, rows_fs)
         conn.execute(f"COPY test_fs TO '{pq_path_fs.as_posix()}' (FORMAT PARQUET)")
@@ -132,7 +135,7 @@ def test_REG_H3_SCH_02_03_contracts_compliance(tmp_path: Path) -> None:
         rows_origins = [{
             "origin_h3_cell": "622053393961615359::BIGINT",
             "origin_anchor_h3_cell": "631060593216356351::BIGINT",
-            "infra_types": "['residential', 'transit_3']::VARCHAR[]"
+            "infra_types": "['residential', 'route_bus']::VARCHAR[]"
         }]
         ContractMockBuilder.create_table(conn, "test_origins", contract_origins, rows_origins)
         conn.execute(f"COPY test_origins TO '{pq_path_origins.as_posix()}' (FORMAT PARQUET)")

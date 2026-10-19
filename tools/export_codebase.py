@@ -1,5 +1,5 @@
 # tools/export_codebase.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import os
 import argparse
@@ -15,10 +15,17 @@ EXCLUDED_DIRS = {
 EXCLUDED_EXTS = {".pyc", ".pyo", ".parquet", ".log"}
 EXCLUDED_FILES = {"code_a_auditer.txt", "docs_overture.txt"}
 
+# Default static exclusions to preserve LLM token quota during standard coding sessions
+DEFAULT_STATIC_EXCLUSIONS: List[str] = [
+    "tools/templates/*",
+    "README.md",
+    "docs/guides/*",
+]
+
 
 def is_dynamically_excluded(filepath: str, excl_patterns: List[str]) -> bool:
     """
-    Checks if a relative file path matches any user-provided exclusion pattern
+    Checks if a relative file path matches any exclusion pattern
     (exact path, filename, directory prefix, or glob pattern).
     """
     if not excl_patterns:
@@ -80,15 +87,39 @@ def get_physical_files(version: str) -> List[str]:
     return sorted(all_files)
 
 
-def export_codebase(version: str, excl_str: str = "") -> None:
+def build_active_exclusions(excl_str: str, include_yaml: bool, include_all: bool) -> List[str]:
+    patterns: List[str] = []
+    if not include_all:
+        patterns.extend(DEFAULT_STATIC_EXCLUSIONS)
+        if not include_yaml:
+            patterns.append("*.yaml")
+
+    for p in excl_str.split(","):
+        clean = p.strip()
+        if clean and clean not in patterns:
+            patterns.append(clean)
+    return patterns
+
+
+def export_codebase(
+    version: str,
+    excl_str: str = "",
+    include_yaml: bool = False,
+    include_all: bool = False
+) -> None:
     output_dir = Path("data")
     output_dir.mkdir(parents=True, exist_ok=True)
     final_file = output_dir / f"export_full_{version}.txt"
 
-    excl_patterns = [p.strip() for p in excl_str.split(",") if p.strip()]
-    print(f"📦 Packaging physical project context for LLM ingestion into {final_file.as_posix()}...")
+    excl_patterns = build_active_exclusions(excl_str, include_yaml=include_yaml, include_all=include_all)
+    mode_label = (
+        "FULL ARCHIVE (all=1)"
+        if include_all
+        else ("CODE + YAML SSOT (yaml=1)" if include_yaml else "LEAN CODEBASE (Default: no YAML, no Docs/Templates)")
+    )
+    print(f"📦 Packaging physical project context [{mode_label}] into {final_file.as_posix()}...")
     if excl_patterns:
-        print(f"🧹 Dynamic exclusions active ({len(excl_patterns)} patterns): {', '.join(excl_patterns)}")
+        print(f"🧹 Active exclusions ({len(excl_patterns)} patterns): {', '.join(excl_patterns)}")
 
     all_files = get_physical_files(version)
     skipped_count = 0
@@ -122,6 +153,7 @@ def export_codebase(version: str, excl_str: str = "") -> None:
         yaml_dir = Path(f"docs/{version}/yaml")
         if yaml_dir.is_dir():
             yaml_files = sorted(yaml_dir.rglob("*.yaml"))
+            exported_yaml_count = 0
             for yf in yaml_files:
                 if yf.is_file():
                     if is_dynamically_excluded(yf.as_posix(), excl_patterns):
@@ -130,6 +162,9 @@ def export_codebase(version: str, excl_str: str = "") -> None:
                     out_f.write(f"\n\n========================================\nFILE : {yf.as_posix()}\n========================================\n")
                     with open(yf, "r", encoding="utf-8") as src_f:
                         out_f.write(src_f.read())
+                    exported_yaml_count += 1
+            if exported_yaml_count == 0:
+                out_f.write("\n# [LEAN EXPORT MODE] YAML Specifications & Pipeline files omitted by default (use 'make export v=... yaml=1' or 'all=1' to include).\n")
         else:
             warning_msg = f"⚠️ WARNING: YAML directory not found at {yaml_dir.as_posix()}.\n"
             out_f.write(warning_msg)
@@ -177,17 +212,14 @@ def export_codebase(version: str, excl_str: str = "") -> None:
             print(warning_msg.strip())
         out_f.write("\n\n")
 
-    print(f"✅ Physical export completed ({skipped_count} files dynamically excluded): {final_file.as_posix()}")
+    print(f"✅ Physical export completed ({skipped_count} files excluded): {final_file.as_posix()}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Extract GEO ETL codebase physically to a single file without Git.")
-    parser.add_argument("version", type=str, help="Target version (e.g., v1.00)")
-    parser.add_argument(
-        "--excl",
-        type=str,
-        default="",
-        help="Comma-separated list of files, directories, or glob patterns to exclude from the dump."
-    )
+    parser.add_argument("version", type=str, help="Target version (e.g., v1.10)")
+    parser.add_argument("--include-yaml", action="store_true", help="Include *.yaml contracts and specifications.")
+    parser.add_argument("--all", action="store_true", help="Include 100% of files (YAML, README.md, docs/guides/*, tools/templates/*).")
+    parser.add_argument("--excl", type=str, default="", help="Additional comma-separated exclusion patterns.")
     args = parser.parse_args()
-    export_codebase(args.version, args.excl)
+    export_codebase(args.version, excl_str=args.excl, include_yaml=args.include_yaml, include_all=args.all)

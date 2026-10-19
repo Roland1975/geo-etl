@@ -1,5 +1,6 @@
 # steps/utils_execution.py
-# VERSION ID: 24
+# VERSION ID: 26
+
 import logging
 import time
 from typing import Callable, List, Tuple, Dict, Any, Optional
@@ -29,6 +30,7 @@ __all__ = [
     "trigger_continuous_audits"
 ]
 
+
 def get_stage_dir_name(config: Optional[Dict[str, Any]], dag_id: str) -> str:
     """
     [REG-GEN-SRC-01] Resolves the run subdirectory name prefixed with its 2-digit DAG display index
@@ -49,6 +51,7 @@ def get_stage_run_dir(config: Optional[Dict[str, Any]], run_dir: Path, dag_id: s
     [REG-GEN-SRC-01] Returns the stage directory path inside run_dir (<run_dir>/<idx:02d>_<id>).
     """
     return run_dir / get_stage_dir_name(config, dag_id)
+
 
 def log_perf(stage: str, start_time: float, context_id: str, conn: Optional[Any] = None) -> float:
     """
@@ -164,20 +167,32 @@ def resolve_dependencies(config: Dict[str, Any], run_dir: Path, dag_id: str) -> 
 
 
 def trigger_continuous_audits(config: Dict[str, Any], run_dir: Path, dag_id: str, exported_files: List[Path]) -> None:
+    """
+    [TOOL-AUDIT-00] Continuous Ultra-Light TXT Audit.
+    YAML and HTML QA artifacts have been decoupled to the standalone geo-etl-qa repository.
+    """
     if not exported_files:
         return
 
     from core.engine import get_duckdb_connection
-    from steps.utils_audit import export_step_audit_yaml, generate_txt_audit_step
+    from steps.utils_audit_txt import generate_txt_audit_step
+
+    base_dir = (
+        run_dir.parents[2]
+        if (
+            run_dir.is_absolute()
+            and len(run_dir.parents) >= 3
+            and run_dir.parent.name == "runs"
+            and run_dir.parent.parent.name == "data"
+        )
+        else Path(".")
+    )
 
     conn_audit = get_duckdb_connection(config, context_id=f"audit_{dag_id}")
     try:
         audit_path = generate_txt_audit_step(
-            run_dir.name, Path("."), conn_audit, exported_files, dag_id=dag_id, config=config
+            run_dir.name, base_dir, conn_audit, exported_files, dag_id=dag_id, config=config
         )
         logger.info(f"✅ Continuous TXT Audit successfully generated at: {audit_path.as_posix()}")
     finally:
         conn_audit.close()
-
-    yaml_path = export_step_audit_yaml(config, run_dir, dag_id, exported_files)
-    logger.info(f"✅ Continuous YAML Audit successfully generated at: {yaml_path.as_posix()}")

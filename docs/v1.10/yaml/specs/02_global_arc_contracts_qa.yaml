@@ -1,5 +1,5 @@
 # docs/v1.10/yaml/specs/02_global_arc_contracts_qa.yaml
-# VERSION ID: 10
+# VERSION ID: 11
 document:
   title: "Architectural Constraints - Contracts, Lineage & DevEx (GLOBAL-ARC 28-39)"
   description: "Règles régissant les mocks pilotés par contrat, le socle OOP de tests, l'idempotence des UDFs, la validation Zero Trust, la préservation du CRS et la prévention des deadlocks."
@@ -8,10 +8,9 @@ specifications:
   - id: "GLOBAL-ARC-28"
     perimeters:
       - "TESTS"
-      - "qa"
     title: "SSOT-Driven Mocks & OOP Test Hierarchy (Anti-Blind Mocks)"
     description: "Les tables temporaires et les environnements complexes des tests unitaires DOIVENT être générés via ContractMockBuilder, BaseGeoETLTest / BaseValhallaTest ou via des Factories centralisées pour garantir l'héritage du schéma SSOT. Le SQL d'insertion en dur est formellement interdit."
-    implementation: "ContractMockBuilder, BaseGeoETLTest, BaseValhallaTest, ValhallaMockFactory, QAHubMockFactory"
+    implementation: "ContractMockBuilder, BaseGeoETLTest, BaseValhallaTest, ValhallaMockFactory"
     test_binding: "tests/base_test.py, tests/utils_mock.py, tests/utils_mock_factories.py, test_GLOBAL_ARC_28_anti_blind_mocks.py"
 
   - id: "GLOBAL-ARC-29"
@@ -25,20 +24,19 @@ specifications:
   - id: "GLOBAL-ARC-30"
     perimeters:
       - "GLOBAL"
-    title: "Contract-Driven Runtime, Pipeline/INI Sync & Serialization Vulnerability Shield"
-    description: "Désigne config/contracts/*.yaml, docs/<ver>/yaml/pipeline/*.yaml et config/ini/*.ini comme l'Unique Source de Vérité (SSOT) synchronisée bidirectionnellement. Intègre un bouclier de sérialisation récursif (_sanitize_for_yaml) qui intercepte les types natifs pour prévenir les vulnérabilités yaml.dump."
-    implementation: "ParquetContractValidator._load_yaml(), get_semantic_filter_mappings() & _sanitize_for_yaml()"
+    title: "Contract-Driven Runtime & Pipeline/INI Sync"
+    description: "Désigne config/contracts/*.yaml, docs/<ver>/yaml/pipeline/*.yaml et config/ini/*.ini comme l'Unique Source de Vérité (SSOT) synchronisée bidirectionnellement."
+    implementation: "ParquetContractValidator._load_yaml() & get_semantic_filter_mappings()"
     test_binding: "test_GLOBAL_ARC_30_ssot_yaml_syntax.py"
 
   - id: "GLOBAL-ARC-31"
     perimeters:
       - "GLOBAL"
-      - "qa"
       - "TESTS"
     title: "Code Deduplication, 100% OOP Base Orchestration & Fractal Hygiene"
-    description: "100 % des processeurs métier (core/logic_*.py) doivent hériter de BaseProcessor ou BaseMapReduceProcessor, 100 % des exécuteurs DAG (executors/exec_*.py) doivent hériter de BaseExecutor ou BaseRoutingExecutor, et les contrôleurs QA utilisent BaseQAController. Centralise l'enregistrement idempotent des UDFs (safe_register_udf), les mappings sémantiques SSOT (get_semantic_filter_mappings) et l'inspection statique hors commentaires des meta-tests. Impose l'isolation MVC pure sans DuckDB sur qa_semantic/qa_spatial/qa_portal, le plafond fractal unifié (<= 260 lignes Python, <= 360 lignes Jinja2 avec composants isolés) et la conformité des en-têtes VERSION ID multi-langages (.py, .yaml, .ini, .sql)."
-    implementation: "BaseProcessor, BaseMapReduceProcessor, BaseExecutor, BaseRoutingExecutor, BaseQAController, safe_register_udf(), register_core_spatial_udfs(), ParquetContractValidator.get_semantic_filter_mappings(), execute_concurrent_batch(), trigger_continuous_audits(), resolve_dependencies(), read_code_without_comments()"
-    test_binding: "core/base_processor.py, executors/base_executor.py, steps/base_qa_controller.py, test_GLOBAL_ARC_31_utils.py, tests/base_test.py"
+    description: "100 % des processeurs métier (core/logic_*.py) doivent hériter de BaseProcessor ou BaseMapReduceProcessor, et 100 % des exécuteurs DAG (executors/exec_*.py) doivent hériter de BaseExecutor ou BaseRoutingExecutor. Centralise l'enregistrement idempotent des UDFs (safe_register_udf), les mappings sémantiques SSOT (get_semantic_filter_mappings) et l'inspection statique hors commentaires des meta-tests. Impose le plafond fractal unifié (<= 260 lignes Python) et la conformité des en-têtes VERSION ID multi-langages (.py, .yaml, .ini, .sql)."
+    implementation: "BaseProcessor, BaseMapReduceProcessor, BaseExecutor, BaseRoutingExecutor, safe_register_udf(), register_core_spatial_udfs(), ParquetContractValidator.get_semantic_filter_mappings(), execute_concurrent_batch(), trigger_continuous_audits(), resolve_dependencies(), read_code_without_comments()"
+    test_binding: "core/base_processor.py, executors/base_executor.py, test_GLOBAL_ARC_31_utils.py, tests/base_test.py"
 
   - id: "GLOBAL-ARC-32"
     perimeters:
@@ -59,18 +57,18 @@ specifications:
 
   - id: "GLOBAL-ARC-34"
     perimeters:
-      - "qa"
-    title: "Strict Parity (Production vs UI Control)"
-    description: "Le laboratoire QA doit projeter la géométrie physique issue du Parquet (geom_h3_hull) et dériver ses variantes de comparaison à partir de la MÊME collection vectorielle (geom_cells_3812), garantissant une superposition absolue."
-    implementation: "UI-PORTAL-01 GeoJSON Extractor"
-    test_binding: "test_UI_PORTAL_01_geojson.py"
+      - "GLOBAL"
+    title: "CQRS Decoupling (ETL Compute vs Standalone QA Repository)"
+    description: "Séparation stricte des responsabilités : geo-etl agit exclusivement comme moteur de calcul géospatial et de pré-agrégation OLAP (Parquet + TXT audit), tandis que la visualisation web-mapping et les portails HTML sont déportés dans geo-etl-qa."
+    implementation: "steps.utils_execution.trigger_continuous_audits()"
+    test_binding: "N/A"
 
   - id: "GLOBAL-ARC-35"
     perimeters:
       - "DEVEX"
       - "CONFIG"
     title: "Non-Destructive INI Override System & Dynamic DAG Routing"
-    description: "Les fichiers config/ini/*.ini constituent le SSOT immuable par défaut et ne sont jamais modifiés par make activate. Toute activation d'étapes génère un fichier horodaté override/ISO_<date>_override.ini fusionné dynamiquement (reverse=True) au chargement de StrictConfig et figé dans la Time Capsule."
+    description: "Les fichiers config/ini/*.ini constituent le SSOT immuable par défaut et ne sont jamais modifiés par make activate. Toute activation d'étapes génère un fichier horodaté override/ISO_<date>_override.ini incluant systématiquement [global] active_toi et [ingest_overture_transit] overture_source_dataset, fusionné dynamiquement (reverse=True) au chargement de StrictConfig et figé dans la Time Capsule."
     implementation: "tools/toggle_aliases.py & config/settings.py"
     test_binding: "test_DEVEX_01_cli.py, test_GLOBAL_ARC_25_config.py, test_GLOBAL_ARC_30_ssot_yaml_syntax.py, test_GLOBAL_ARC_35_dag_dispatcher.py"
 
@@ -78,6 +76,7 @@ specifications:
     perimeters:
       - "ingest_overture_transit"
       - "build_entity_store"
+      - "build_entity_clipped_store"
       - "filter_entity_store"
       - "build_feature_store"
       - "build_isochrone_origins"
@@ -94,19 +93,20 @@ specifications:
   - id: "GLOBAL-ARC-37"
     perimeters:
       - "build_entity_store"
+      - "build_entity_clipped_store"
       - "filter_entity_store"
       - "build_isochrones"
       - "smooth_isochrones"
       - "topology_face_to_face"
-      - "qa"
     title: "DuckDB Type Preservation (Anti-Type-Erosion)"
-    description: "Les opérations SQL natives provoquant une érosion des types virtuels de DuckDB doivent impérativement forcer le cast explicite (::GEOMETRY) dans les projections finales."
-    implementation: "geometry::GEOMETRY AS geometry"
+    description: "Les opérations SQL natives provoquant une érosion des types virtuels de DuckDB doivent impérativement forcer le cast explicite (::GEOMETRY('EPSG:3812')) dans les projections finales."
+    implementation: "geometry::GEOMETRY('EPSG:3812') AS geometry"
     test_binding: "test_GLOBAL_ARC_37_type_erosion.py"
 
   - id: "GLOBAL-ARC-38"
     perimeters:
       - "build_entity_store"
+      - "build_entity_clipped_store"
       - "filter_entity_store"
       - "build_isochrones"
       - "smooth_isochrones"

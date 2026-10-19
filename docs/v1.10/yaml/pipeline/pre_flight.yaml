@@ -1,8 +1,8 @@
 # docs/v1.10/yaml/pipeline/pre_flight.yaml
-# VERSION ID: 11
+# VERSION ID: 12
 document:
   title: "GEO ETL Pipeline - Pre-Flight"
-  description: "Workflow algorithmique de la pipeline (SSOT). Intègre l'allocation asymétrique C++/RAM par rôle de connexion, le démon de télémétrie Docker MainProcess et la piste d'audit DAG de la Time Capsule."
+  description: "Workflow algorithmique de la pipeline (SSOT). Intègre l'allocation asymétrique C++/RAM par rôle de connexion, le démon de télémétrie Docker MainProcess et la piste d'audit DAG + Markdown/HTML de la Time Capsule."
 
 steps:
   - id: "pre_flight"
@@ -16,8 +16,8 @@ steps:
         tag: "[GLOBAL-CFG-1]"
         description: "Contrôle la stratégie d'allocation DuckDB (mode 'memory' pour la vitesse ou 'disk' pour le spill-to-disk isolé par contexte)."
     data_flow:
-      read: "Static codebase and fragmented raw configuration files (config/ini/*.ini)."
-      write: "Secured run directory (data/runs/ISO_XXXXXX/) with consolidated Time Capsule (settings.ini, dag_routing_audit.txt, yaml/, html/)."
+      read: "Static codebase, Markdown documentation (README.md, docs/guides/*.md), and fragmented raw configuration files (config/ini/*.ini)."
+      write: "Secured run directory (data/runs/ISO_XXXXXX/) with consolidated Time Capsule (settings.ini, dag_routing_audit.txt, yaml/, md/, html/)."
     tasks:
       - id: "1"
         name: "CI/CD Integration & Defense"
@@ -29,18 +29,16 @@ steps:
         details:
           - "Deny permissive config.get(\"key\", \"default\") access. Throw Fail-Fast KeyError if values are missing in settings.ini [GLOBAL-ARC-25]."
           - "Evaluate pipeline stages dynamically via strictly enforced <id>.enabled boolean flags [GLOBAL-CFG-2]."
-          - "Enforce CLI-driven dynamic routing via DevEx CLI. Manual INI editing is strictly prohibited to prevent fallback routing corruption [GLOBAL-ARC-35] [TOOL-DEVEX-01]."
-          - "Configure asymmetric DuckDB PRAGMAs in get_duckdb_connection(): isolated workers ('worker' in context_id) receive PRAGMA threads=1 and PRAGMA memory_limit=min(max_memory_per_thread, floor(max_memory_global / cpu_max_workers)) with immediate spill directory cleanup upon close() [GLOBAL-ARC-23], whereas master reducer/audit connections receive PRAGMA threads=cpu_max_workers and PRAGMA memory_limit=max_memory_global [GLOBAL-ARC-42]."
-          - "Load DuckDB spatial extension optimistically (LOAD spatial before INSTALL spatial) to prevent disk write contention across spawned child processes [GLOBAL-ARC-29]."
+          - "Enforce CLI-driven dynamic routing via DevEx CLI [GLOBAL-ARC-35] [TOOL-DEVEX-01]."
+          - "Configure asymmetric DuckDB PRAGMAs in get_duckdb_connection(): isolated workers ('worker' in context_id) receive PRAGMA threads=1 and bounded RAM with immediate spill directory cleanup upon close() [GLOBAL-ARC-23], whereas master reducer/audit connections receive PRAGMA threads=cpu_max_workers and PRAGMA memory_limit=max_memory_global [GLOBAL-ARC-42]."
+          - "Load DuckDB spatial extension optimistically (LOAD spatial before INSTALL spatial) [GLOBAL-ARC-29]."
       - id: "3"
         name: "Time Capsule Tollgate [GLOBAL-ARC-4] & Non-Blocking Telemetry Daemon [GLOBAL-ARC-46]"
         details:
-          - "Freeze execution parameters, generate dag_routing_audit.txt, and strictly assert the physical generation of 3 YAML SSOT contracts and 4 HTML documentation files."
+          - "Freeze execution parameters, generate dag_routing_audit.txt, archive Markdown sources into md/, and strictly assert the physical generation of 3 YAML SSOT contracts and all HTML documentation files (4 YAML dashboards + README.html + docs/guides/*.html)."
           - "Initialize a single background telemetry daemon thread strictly restricted to MainProcess polling /var/run/docker.sock (stream=false&one-shot=true) and writing atomic snapshots to /dev/shm [GLOBAL-ARC-46]."
     business_logic: >
       La phase Pre-Flight garantit l'intégrité absolue de l'environnement avant la moindre allocation de ressources géospatiales.
-      L'orchestration des étapes est dictée par la DevEx CLI [TOOL-DEVEX-01] qui mute les fragments INI par clé primaire `id` (et index d'affichage `idx`) et résout la logique de fallback dynamiquement [REG-GEN-SRC-01].
-      Le moteur de configuration charge les fragments dans un dictionnaire StrictConfig (Fail-Fast) [GLOBAL-ARC-25] et calibre la Factory `get_duckdb_connection()` [GLOBAL-ARC-1] selon une stratégie d'allocation asymétrique [GLOBAL-ARC-42] :
-      toute connexion instanciée par un sous-processus ou thread worker (`"worker" in context_id`) est strictement confinée à 1 seul thread C++ (`PRAGMA threads=1`), barre de progression désactivée (`PRAGMA disable_progress_bar`), et reçoit un plafond mémoire borné mathématiquement par `min(max_memory_per_thread, floor(max_memory_global / cpu_max_workers))` (soit 2 Go par worker pour 28 workers sur une enveloppe de 64 Go), avec suppression immédiate de son dossier de swap (`data/temp_spill/<context_id>`) dès l'appel à `.close()` [GLOBAL-ARC-23].
-      À l'inverse, les connexions maîtresses d'assemblage et d'audit disposent de l'intégralité des cœurs (`PRAGMA threads=cpu_max_workers`) et de `max_memory_global` pour exécuter les tris finaux Z-Order à pleine vitesse.
-      L'observabilité Docker Cgroups [GLOBAL-ARC-46] démarre un démon unique dans `MainProcess` (interrogeant `/var/run/docker.sock` avec `one-shot=true` en ~2 ms et publiant atomiquement via `os.replace` dans `/dev/shm`), tandis que la Time Capsule fige `dag_routing_audit.txt`, les 3 contrats YAML et les 4 documentations HTML [GLOBAL-ARC-4].
+      L'orchestration des étapes est dictée par la DevEx CLI [TOOL-DEVEX-01] qui génère un fichier d'override horodaté non-destructif [GLOBAL-ARC-35] et résout la logique de fallback dynamiquement [REG-GEN-SRC-01].
+      Le moteur de configuration charge les fragments dans un dictionnaire StrictConfig (Fail-Fast) [GLOBAL-ARC-25] et calibre la Factory `get_duckdb_connection()` [GLOBAL-ARC-1] selon une stratégie d'allocation asymétrique [GLOBAL-ARC-42].
+      L'observabilité Docker Cgroups [GLOBAL-ARC-46] démarre un démon unique dans `MainProcess`, tandis que la Time Capsule fige `dag_routing_audit.txt`, les 3 contrats YAML, les sources Markdown (`md/`) et l'intégralité des documentations HTML (`pipeline.html`, `specs.html`, `parquet_contracts.html`, `configuration.html`, `README.html` et `docs/guides/*.html`) [GLOBAL-ARC-4].

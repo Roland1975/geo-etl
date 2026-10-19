@@ -1,5 +1,5 @@
 # tests/conftest.py
-# VERSION ID: 37
+# VERSION ID: 39
 
 import pytest
 import duckdb
@@ -18,10 +18,9 @@ def memory_db() -> Generator[duckdb.DuckDBPyConnection, None, None]:
 def get_mock_config() -> Dict[str, Any]:
     """
     Provides a globally compliant StrictConfig mock utilizing the immutable primary key 'id' nomenclature.
-    [GLOBAL-ARC-25] & [GLOBAL-ARC-47] Includes the unified hardware profiles, routing constraints,
-    elastic RAM, global thematic flags, multi-resolution [8, 9, 10], and the 3-way split
-    (build_isochrones, polyfill_isochrones, smooth_isochrones).
-    [REG-FLT-SEM-01] Uses <schema>_filter_values coupled with SSOT filter_in.
+    [GLOBAL-ARC-25] & [TOOL-STATS-01] Includes the unified hardware profiles, routing constraints,
+    build_entity_clipped_store (idx 11), filter_entity_store (idx 12), transit_route_types,
+    and terminal OLAP stages map_res8_cube (idx 60) and reduce_res8_reports (idx 61).
     """
     return {
         "engine.mode": "memory",
@@ -44,6 +43,34 @@ def get_mock_config() -> Dict[str, Any]:
         "global.transit_reference_time": "08:00",
         "global.transit_baseline_dir": "data/baselines/transit",
         "global.overture_base_dir": "data/in/overture",
+
+        "global.transit_route_types": {
+            "0": {"mode": "tram", "category": "heavy_surface", "stop_label": "stop_tram", "route_label": "route_tram"},
+            "1": {"mode": "metro", "category": "heavy_grade_separated", "stop_label": "stop_metro", "route_label": "route_metro"},
+            "2": {"mode": "rail", "category": "heavy_national_rail", "stop_label": "stop_rail", "route_label": "route_rail"},
+            "3": {"mode": "bus", "category": "surface_bus", "stop_label": "stop_bus", "route_label": "route_bus"}
+        },
+
+        "global.cube_theme_dimensions": {
+            "addresses_address": ["misc.postcode", "misc.street"],
+            "base_land_use": ["misc.subtype", "misc.class"],
+            "base_water": ["misc.class", "misc.subtype"],
+            "buildings_building": ["misc.subtype", "misc.class"],
+            "places_place": ["misc.basic_category", "misc.category"],
+            "transportation_segment": ["misc.class", "misc.subclass"],
+            "transit_stop": ["misc.operator", "misc.route_type"],
+            "transit_route": ["misc.operator", "misc.route_type"]
+        },
+
+        "global.cube_stage_dimensions": {
+            "build_feature_store": ["theme", "type", "primary_cat", "secondary_cat"],
+            "build_isochrone_origins": ["resolution", "domain", "infra_type"],
+            "build_isochrones": ["costing", "contour", "is_island"],
+            "polyfill_isochrones": ["costing", "contour", "is_island"],
+            "smooth_isochrones": ["costing", "contour", "is_island"],
+            "assemble_metrics": ["costing", "contour", "metric_domain", "metric_category"],
+            "topology_face_to_face": ["subtype", "class", "facing_road_class", "best_pass", "corner_cardinality"]
+        },
 
         "global.addresses_address": True,
         "global.buildings_building": True,
@@ -71,7 +98,8 @@ def get_mock_config() -> Dict[str, Any]:
         "dag.execution_order": [
             {"idx": 0, "id": "ingest_overture_transit"},
             {"idx": 10, "id": "build_entity_store"},
-            {"idx": 11, "id": "filter_entity_store"},
+            {"idx": 11, "id": "build_entity_clipped_store"},
+            {"idx": 12, "id": "filter_entity_store"},
             {"idx": 20, "id": "build_feature_store"},
             {"idx": 30, "id": "build_isochrone_origins"},
             {"idx": 31, "id": "build_isochrones"},
@@ -80,7 +108,8 @@ def get_mock_config() -> Dict[str, Any]:
             {"idx": 40, "id": "compute_metrics"},
             {"idx": 41, "id": "assemble_metrics"},
             {"idx": 50, "id": "topology_face_to_face"},
-            {"idx": 60, "id": "qa"}
+            {"idx": 60, "id": "map_res8_cube"},
+            {"idx": 61, "id": "reduce_res8_reports"}
         ],
 
         "ingest_overture_transit.enabled": True,
@@ -88,8 +117,16 @@ def get_mock_config() -> Dict[str, Any]:
         "ingest_overture_transit.overture_source_dataset": "overture",
 
         "build_entity_store.enabled": True,
+        "build_entity_store.building_min_area_m2": 20.0,
+        "build_entity_store.simplify_tolerance_m": 0.25,
+
+        "build_entity_clipped_store.enabled": True,
+        "build_entity_clipped_store.depends_on": ["build_entity_store"],
+        "build_entity_clipped_store.load_build_entity_store_current_run": True,
 
         "filter_entity_store.enabled": True,
+        "filter_entity_store.depends_on": ["build_entity_clipped_store"],
+        "filter_entity_store.load_build_entity_clipped_store_current_run": True,
         "filter_entity_store.addresses_address_filter_values": ["*"],
         "filter_entity_store.base_land_use_filter_values": ["residential", "developed", "park"],
         "filter_entity_store.base_water_filter_values": ["river", "canal", "pond"],
@@ -99,7 +136,6 @@ def get_mock_config() -> Dict[str, Any]:
         "filter_entity_store.transit_stop_filter_values": ["*"],
         "filter_entity_store.transit_route_filter_values": ["*"],
         "filter_entity_store.confidence": 0.7,
-        "filter_entity_store.building_min_area_m2": 20.0,
         "filter_entity_store.dedup_h3_resolution": 15,
 
         "build_feature_store.enabled": True,
@@ -144,6 +180,13 @@ def get_mock_config() -> Dict[str, Any]:
         "compute_metrics.depends_on": ["build_feature_store", "polyfill_isochrones"],
         "compute_metrics.load_build_feature_store_current_run": True,
         "compute_metrics.load_polyfill_isochrones_current_run": True,
+        "compute_metrics.included_schemas": [
+            "places_place",
+            "base_land_use",
+            "transportation_segment",
+            "transit_stop",
+            "transit_route"
+        ],
 
         "assemble_metrics.enabled": True,
         "assemble_metrics.depends_on": ["compute_metrics"],
@@ -152,9 +195,32 @@ def get_mock_config() -> Dict[str, Any]:
         "topology_face_to_face.enabled": True,
         "topology_face_to_face.road_parameters": '{"residential": {"distances": [3.0], "active_passes": [1], "seg": 5.0}}',
 
-        "qa.enabled": True,
-        "qa.run_semantic_matrix": True,
-        "qa.run_spatial_analytics": True,
-        "qa.run_exploration_queries": True,
-        "ui_portal.sample_size": 5
+        "map_res8_cube.enabled": True,
+        "map_res8_cube.depends_on": [
+            "ingest_overture_transit",
+            "build_entity_store",
+            "build_entity_clipped_store",
+            "filter_entity_store",
+            "build_feature_store",
+            "build_isochrone_origins",
+            "build_isochrones",
+            "polyfill_isochrones",
+            "assemble_metrics",
+            "topology_face_to_face"
+        ],
+        "map_res8_cube.load_ingest_overture_transit_current_run": True,
+        "map_res8_cube.load_build_entity_store_current_run": True,
+        "map_res8_cube.load_build_entity_clipped_store_current_run": True,
+        "map_res8_cube.load_filter_entity_store_current_run": True,
+        "map_res8_cube.load_build_feature_store_current_run": True,
+        "map_res8_cube.load_build_isochrone_origins_current_run": True,
+        "map_res8_cube.load_build_isochrones_current_run": True,
+        "map_res8_cube.load_polyfill_isochrones_current_run": True,
+        "map_res8_cube.load_assemble_metrics_current_run": True,
+        "map_res8_cube.load_topology_face_to_face_current_run": True,
+
+        "reduce_res8_reports.enabled": True,
+        "reduce_res8_reports.depends_on": ["map_res8_cube"],
+        "reduce_res8_reports.load_map_res8_cube_current_run": True,
+        "reduce_res8_reports.cell_filter": []
     }

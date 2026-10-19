@@ -1,0 +1,32 @@
+# config/contracts/contract_build_entity_clipped_store.yaml
+# VERSION ID: 01
+document:
+  title: "GeoParquet Data Contracts - Physical H3 Clipped Entity Store"
+  description: "Contrat de découpage physique C++ (ST_Intersection + ST_Dump + ST_Multi) par cellule H3 [GLOBAL-ARC-10] [GLOBAL-ARC-22] [GLOBAL-ARC-37]. Garantit l'invariant topologique 1 id (fragment) -> 1 h3_cell et 1 entity_id -> N fragments."
+
+contracts:
+  - executor: "exec_build_entity_clipped_store"
+    theme: "ALL_ACTIVE_THEMES"
+    metadata:
+      target_crs: "EPSG:3812"
+      geometry: "Strict Multipart"
+      note: "Découpage géométrique C++ exact contre la grille H3 active. Conservation de 100 % des fragments."
+    columns:
+      - name: "id"
+        type: "VARCHAR"
+      - name: "entity_id"
+        type: "VARCHAR"
+      - name: "h3_cell"
+        type: "BIGINT"
+      - name: "geometry"
+        type: "GEOMETRY('EPSG:3812')"
+      - name: "theme"
+        type: "VARCHAR"
+      - name: "type"
+        type: "VARCHAR"
+      - name: "version"
+        type: "INTEGER"
+      - name: "misc"
+        type: "STRUCT"
+      - name: "h3_resX"
+        type: "BIGINT[]"

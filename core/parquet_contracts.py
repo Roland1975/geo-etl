@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 23
+# VERSION ID: 24
 
 import re
 import duckdb
@@ -89,6 +89,18 @@ class ParquetContractValidator:
         return columns
 
     @classmethod
+    def get_clipped_schema_contract(cls, resolutions: List[int]) -> Dict[str, str]:
+        base_contract = cls._get_contract("exec_build_entity_clipped_store")
+        contract: Dict[str, str] = {}
+        for col_name, col_type in base_contract.items():
+            if col_name == "h3_resX":
+                for res in resolutions:
+                    contract[f"h3_res{res}"] = col_type
+            elif col_name != "qgis_misc_str" and not col_name.endswith("_str"):
+                contract[col_name] = col_type
+        return contract
+
+    @classmethod
     def get_master_schema_contract(cls, resolutions: List[int], include_siblings: bool = False) -> Dict[str, str]:
         base_contract = cls._get_contract("exec_filter_entity_store" if include_siblings else "exec_build_entity_store")
         contract: Dict[str, str] = {}
@@ -100,6 +112,8 @@ class ParquetContractValidator:
                 contract[col_name] = col_type
         if not include_siblings:
             contract.pop("siblings_ids", None)
+            contract.pop("entity_id", None)
+            contract.pop("h3_cell", None)
         return contract
 
     @classmethod

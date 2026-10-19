@@ -1,59 +1,55 @@
 # tests/global_arc/test_GLOBAL_ARC_04_time_capsule.py
-# VERSION ID: 02
+# VERSION ID: 04
 
 import pytest
-import shutil
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 from main import freeze_run_artifacts
+from tools.generate_docs import generate_html_docs
 from tests.conftest import get_mock_config
+
 
 def test_GLOBAL_ARC_04_time_capsule_strict_enforcement(tmp_path: Path) -> None:
     """
     [GLOBAL-ARC-04] Time Capsule Consistency & Tollgate.
-    Validates that exactly 3 YAMLs and 4 HTMLs are forced into the execution run folder.
-    Ensures that missing data contracts violently crash the pipeline before execution starts.
+    Validates that 3 YAMLs and all mandatory HTMLs (4 YAML dashboards + README.html + guides/*.html)
+    are forced into the execution run folder.
     """
     run_dir = tmp_path / "runs" / "ISO_TEST"
     run_dir.mkdir(parents=True)
-    
+
     config = get_mock_config()
-    
-    # 1. Simulate the extraction behavior by mocking the payload methods
+
     mock_pipeline = {"document": {"title": "Test Pipeline"}, "steps": []}
     mock_specs = {"document": {"title": "Test Specs"}, "specifications": []}
     mock_contracts = {"document": {"title": "Test Contracts"}, "contracts": []}
-    
+
     with patch("main.build_consolidated_yaml", side_effect=[mock_pipeline, mock_specs]):
         with patch("main.ParquetContractValidator._load_yaml", return_value=mock_contracts):
-            with patch("main._generate_docs") as mock_generate_docs:
-                
-                # Mock the behavior of _generate_docs to actually physically create the 4 expected HTML files
-                def fake_generate_docs(r_dir: Path, ver: str) -> None:
-                    html_dir = r_dir / "html"
-                    html_dir.mkdir(exist_ok=True)
-                    (html_dir / "pipeline.html").touch()
-                    (html_dir / "specs.html").touch()
-                    (html_dir / "parquet_contracts.html").touch()
-                    (html_dir / "configuration.html").touch()
-                
-                mock_generate_docs.side_effect = fake_generate_docs
-                
-                # Execute the Time Capsule creation
-                freeze_run_artifacts(run_dir, config, "v0.56")
-                
-                # Verify YAML generation (Tollgate 1)
-                yaml_dir = run_dir / "yaml"
-                assert (yaml_dir / "pipeline.yaml").exists(), "Missing pipeline.yaml"
-                assert (yaml_dir / "specs.yaml").exists(), "Missing specs.yaml"
-                assert (yaml_dir / "parquet_contracts.yaml").exists(), "Missing parquet_contracts.yaml"
-                
-                # Verify HTML generation (Tollgate 2)
-                html_dir = run_dir / "html"
-                assert (html_dir / "pipeline.html").exists(), "Missing pipeline.html"
-                assert (html_dir / "specs.html").exists(), "Missing specs.html"
-                assert (html_dir / "parquet_contracts.html").exists(), "Missing parquet_contracts.html"
-                assert (html_dir / "configuration.html").exists(), "Missing configuration.html"
+            freeze_run_artifacts(run_dir, config, "v1.10")
+
+            yaml_dir = run_dir / "yaml"
+            assert (yaml_dir / "pipeline.yaml").exists(), "Missing pipeline.yaml"
+            assert (yaml_dir / "specs.yaml").exists(), "Missing specs.yaml"
+            assert (yaml_dir / "parquet_contracts.yaml").exists(), "Missing parquet_contracts.yaml"
+
+            html_dir = run_dir / "html"
+            for expected_html in [
+                "pipeline.html",
+                "specs.html",
+                "parquet_contracts.html",
+                "configuration.html",
+                "README.html",
+                "01_bare_metal_and_dood.html",
+                "02_concurrency_and_scale_up.html",
+                "03_valhalla_and_gtfs_baseline.html",
+            ]:
+                assert (html_dir / expected_html).exists(), f"Missing {expected_html} in Time Capsule html/"
+
+            readme_html = (html_dir / "README.html").read_text(encoding="utf-8")
+            assert "01_bare_metal_and_dood.html" in readme_html, "Relative guide links in README.html must point to .html"
+            assert "<table" in readme_html, "Markdown tables in README.md must render as HTML tables."
+
 
 def test_GLOBAL_ARC_04_time_capsule_fail_fast(tmp_path: Path) -> None:
     """
@@ -64,10 +60,23 @@ def test_GLOBAL_ARC_04_time_capsule_fail_fast(tmp_path: Path) -> None:
     run_dir = tmp_path / "runs" / "ISO_TEST_FAIL"
     run_dir.mkdir(parents=True)
     config = get_mock_config()
-    
-    # Intentionally empty the YAML load to break generation
+
     with patch("main.build_consolidated_yaml", return_value={}):
         with patch("main.ParquetContractValidator._load_yaml", return_value={}):
-            
             with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-4\].*obligatoire"):
-                freeze_run_artifacts(run_dir, config, "v0.56")
+                freeze_run_artifacts(run_dir, config, "v1.10")
+
+
+def test_GLOBAL_ARC_04_generate_html_docs_standalone(tmp_path: Path) -> None:
+    """
+    [GLOBAL-ARC-04] Validates standalone CLI mode (refresh_yaml=True) on a fresh run directory
+    without pre-existing yaml/ files.
+    """
+    run_dir = tmp_path / "run_standalone"
+    generate_html_docs(run_dir, "v1.10", refresh_yaml=True)
+
+    assert (run_dir / "yaml" / "parquet_contracts.yaml").exists()
+    assert (run_dir / "yaml" / "pipeline.yaml").exists()
+    assert (run_dir / "yaml" / "specs.yaml").exists()
+    assert (run_dir / "html" / "README.html").exists()
+    assert (run_dir / "md" / "README.md").exists()

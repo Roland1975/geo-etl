@@ -1,9 +1,13 @@
 # tests/tool/test_TOOL_AUDIT_00_continuous.py
-# VERSION ID: 05
+# VERSION ID: 07
+
 import duckdb
 from pathlib import Path
 
-from steps.utils_audit import generate_txt_audit_step, export_step_audit_yaml
+from steps.utils_audit_txt import generate_txt_audit_step
+from core.logic_reduce_res8_reports import hydrate_cartesian_cube_query
+from executors.exec_map_res8_cube import run as run_map_res8_cube
+from executors.exec_reduce_res8_reports import run as run_reduce_res8_reports
 from core.parquet_contracts import ParquetContractValidator
 from tests.conftest import get_mock_config
 from tests.utils_mock import ContractMockBuilder
@@ -59,21 +63,61 @@ def test_TOOL_AUDIT_00_txt_dynamic_geometry_exclusion(memory_db: duckdb.DuckDBPy
     )
 
 
-def test_TOOL_AUDIT_00_yaml_generation_resilience(tmp_path: Path) -> None:
+def test_TOOL_STATS_01_dag_stages_60_and_61_cube_and_late_cartesian_hydration(
+    memory_db: duckdb.DuckDBPyConnection,
+    tmp_path: Path
+) -> None:
     """
-    [TOOL-AUDIT-00] Continuous YAML Audit.
-    Validates that the export_step_audit_yaml function gracefully handles empty
-    parquet file lists and executes correctly.
+    [TOOL-STATS-01] Validates DAG Stage 60 (map_res8_cube) and Stage 61 (reduce_res8_reports):
+    1. Map Phase exports a contract-validated Sparse Multi-Factor H3 Res 8 Cube (dim_1..dim_5).
+    2. Reduce Phase executes Late Cartesian Hydration (CROSS JOIN on active domains) and writes ASCII reports.
     """
-    run_name = "test_audit_run_2"
-    run_dir = tmp_path / "data" / "runs" / run_name
-    run_dir.mkdir(parents=True, exist_ok=True)
     config = get_mock_config()
+    config["global.export_parquet"] = True
 
-    config["build_entity_store.qa_role"] = "spatial_indexing"
+    run_dir = tmp_path / "data" / "runs" / "ISO_CUBE_TEST"
+    s10_dir = run_dir / "10_build_entity_store"
+    s10_dir.mkdir(parents=True, exist_ok=True)
 
-    yaml_path = export_step_audit_yaml(config, run_dir, "build_entity_store", [])
+    contract = ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=False)
+    rows = [
+        {
+            "id": "'p1'",
+            "theme": "'places'",
+            "type": "'place'",
+            "misc": "{'basic_category': 'restaurant', 'category': 'italian'}",
+            "h3_res8": "[613046197090779135]::BIGINT[]"
+        },
+        {
+            "id": "'p2'",
+            "theme": "'places'",
+            "type": "'place'",
+            "misc": "{'basic_category': 'cafe', 'category': 'coffee_shop'}",
+            "h3_res8": "[613046197090779135]::BIGINT[]"
+        }
+    ]
+    ContractMockBuilder.create_table(memory_db, "mock_places_cube", contract, rows)
+    pq_places = s10_dir / "places_place_test_toi.parquet"
+    memory_db.execute(f"COPY mock_places_cube TO '{pq_places.as_posix()}' (FORMAT PARQUET)")
 
-    assert yaml_path.exists(), "[TOOL-AUDIT-00] YAML Audit file was not created."
-    content = yaml_path.read_text(encoding="utf-8")
-    assert content.strip() == "{}", "Empty file list should result in an empty YAML dictionary '{}'."
+    run_map_res8_cube(config, run_dir, "map_res8_cube", {"build_entity_store": s10_dir})
+
+    s60_dir = run_dir / "60_map_res8_cube"
+    cube_path = s60_dir / "datamart_res8_cube_res9_test_toi.parquet"
+    assert cube_path.exists(), "[TOOL-STATS-01] Stage 60 failed to generate the Res 8 sparse cube Parquet."
+
+    cube_cols = [str(r[0]) for r in memory_db.execute(f"DESCRIBE SELECT * FROM read_parquet('{cube_path.as_posix()}')").fetchall()]
+    for dim_col in ("dim_1", "dim_2", "dim_3", "dim_4", "dim_5"):
+        assert dim_col in cube_cols
+
+    sparse_cnt = memory_db.execute(f"SELECT COUNT(*) FROM read_parquet('{cube_path.as_posix()}')").fetchone()
+    assert sparse_cnt is not None and int(sparse_cnt[0]) == 2, "Map Phase must store only non-zero sparse combinations."
+
+    memory_db.execute(f"CREATE OR REPLACE TEMP VIEW v_cube AS SELECT * FROM read_parquet('{cube_path.as_posix()}')")
+    hydrated = hydrate_cartesian_cube_query(memory_db, "places_place", "10_build_entity_store", num_dims=2)
+    assert len(hydrated) == 4, "Late Cartesian Hydration across 2x2 active domains must yield 4 rows (including 2 zero-padded rows)."
+
+    run_reduce_res8_reports(config, run_dir, "reduce_res8_reports", {"map_res8_cube": s60_dir})
+    s61_dir = run_dir / "61_reduce_res8_reports"
+    assert (s61_dir / "00_datamart_res8_cube_summary_res9.txt").exists()
+    assert (s61_dir / "places_place_10_build_entity_store.txt").exists()

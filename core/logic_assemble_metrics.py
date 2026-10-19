@@ -1,5 +1,5 @@
 # core/logic_assemble_metrics.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import duckdb
 import time
@@ -19,7 +19,7 @@ class MetricsAssembleProcessor(BaseProcessor):
     [GLOBAL-ARC-42], [GLOBAL-ARC-44] & [GLOBAL-ARC-31] Reduce Phase: Final Metrics Assembly
     (The Clean Slate) inheriting BaseProcessor.
     Executes a terminal GROUP BY on the streamed Map chunks to sum the partial intersections
-    across macro-cells. Operates entirely on flat scalar integers [GLOBAL-ARC-45].
+    across macro-cells. Operates entirely on flat scalar integers [GLOBAL-ARC-45] [REG-METRICS-01].
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=False)
@@ -46,9 +46,19 @@ class MetricsAssembleProcessor(BaseProcessor):
             FIRST(costing) AS costing,
             FIRST(contour) AS contour,
             SUM(accessible_places_count)::INTEGER AS accessible_places_count,
-            SUM(accessible_transit_stops_count)::INTEGER AS accessible_transit_stops_count,
-            SUM(accessible_transit_routes_count)::INTEGER AS accessible_transit_routes_count,
-            SUM(accessible_buildings_count)::INTEGER AS accessible_buildings_count
+            SUM(accessible_parks_count)::INTEGER AS accessible_parks_count,
+            SUM(accessible_stops_tram_count)::INTEGER AS accessible_stops_tram_count,
+            SUM(accessible_stops_bus_count)::INTEGER AS accessible_stops_bus_count,
+            SUM(accessible_stops_metro_count)::INTEGER AS accessible_stops_metro_count,
+            SUM(accessible_stops_rail_count)::INTEGER AS accessible_stops_rail_count,
+            SUM(accessible_routes_tram_count)::INTEGER AS accessible_routes_tram_count,
+            SUM(accessible_routes_bus_count)::INTEGER AS accessible_routes_bus_count,
+            SUM(accessible_routes_metro_count)::INTEGER AS accessible_routes_metro_count,
+            SUM(accessible_routes_rail_count)::INTEGER AS accessible_routes_rail_count,
+            SUM(accessible_roads_primary_count)::INTEGER AS accessible_roads_primary_count,
+            SUM(accessible_roads_secondary_count)::INTEGER AS accessible_roads_secondary_count,
+            SUM(accessible_roads_tertiary_count)::INTEGER AS accessible_roads_tertiary_count,
+            SUM(accessible_roads_residential_count)::INTEGER AS accessible_roads_residential_count
         FROM tmp_chunks_view
         GROUP BY origin_h3_cell
         ORDER BY origin_h3_cell

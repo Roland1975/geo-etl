@@ -1,5 +1,5 @@
 # core/logic_ingest_overture_transit.py
-# VERSION ID: 07
+# VERSION ID: 09
 
 import duckdb
 import logging
@@ -16,11 +16,24 @@ class SemanticMappingProcessor(BaseProcessor):
     [REG-DL-01] & [GLOBAL-ARC-31] Overture Semantic Mapping Engine inheriting BaseProcessor.
     Data-driven extraction using YAML SSOT. Extracts specified operational keys
     to native columns and cleanly packs the rest into a strict STRUCT.
-    [GLOBAL-ARC-37] Preserves explicit CRS qualifiers on geometry columns.
+    [GLOBAL-ARC-10] & [GLOBAL-ARC-37] Normalizes geometries to ST_Multi and preserves explicit CRS qualifiers.
+    [GLOBAL-ARC-15] Safe introspection fallback for multimodal transit_stop baseline attributes.
     [GLOBAL-ARC-43] Enforces strict ROW_GROUP_SIZE and ZSTD compression during Parquet export.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
-        super().__init__(conn, config=config, load_spatial=False)
+        super().__init__(conn, config=config, load_spatial=True)
+
+    def _resolve_misc_path(self, raw_parquet_str: str, col_name: str, path: str) -> str:
+        if col_name not in ("route_type", "route_types") or not path.startswith("misc."):
+            return path
+        try:
+            self.conn.execute(f"SELECT {path} FROM read_parquet('{raw_parquet_str}') LIMIT 0")
+            return path
+        except duckdb.BinderException:
+            default_expr = "CASE WHEN UPPER(COALESCE(misc.operator, '')) = 'SNCB' THEN 'stop_rail' ELSE 'stop_bus' END"
+            if col_name == "route_types":
+                return f"[{default_expr}]::VARCHAR[]"
+            return default_expr
 
     def process_raw_download(self, raw_parquet_path: Path, out_parquet_path: Path, contract: Dict[str, Any]) -> int:
         try:
@@ -50,6 +63,7 @@ class SemanticMappingProcessor(BaseProcessor):
                 if isinstance(c, dict) and "name" in c and "type" in c:
                     col_types[str(c["name"])] = str(c["type"])
 
+        raw_str = raw_parquet_path.as_posix()
         root_exprs = []
         for col_name, mapping_info in root_mapping.items():
             try:
@@ -61,7 +75,7 @@ class SemanticMappingProcessor(BaseProcessor):
                 str(mapping_info["source_type"]) if "source_type" in mapping_info else ""
             )
             if target_type.startswith("GEOMETRY("):
-                root_exprs.append(f"({path})::{target_type} AS {col_name}")
+                root_exprs.append(f"ST_Multi({path})::{target_type} AS {col_name}")
             else:
                 root_exprs.append(f"{path} AS {col_name}")
 
@@ -69,10 +83,11 @@ class SemanticMappingProcessor(BaseProcessor):
             misc_pairs = []
             for col_name, mapping_info in misc_mapping.items():
                 try:
-                    path = mapping_info["path"]
+                    raw_path = str(mapping_info["path"])
                 except KeyError:
-                    path = "NULL"
-                misc_pairs.append(f"'{col_name}': {path}")
+                    raw_path = "NULL"
+                resolved_path = self._resolve_misc_path(raw_str, str(col_name), raw_path)
+                misc_pairs.append(f"'{col_name}': {resolved_path}")
             misc_expr = f"{{ {', '.join(misc_pairs)} }} AS misc"
         else:
             misc_expr = "{'__empty': true} AS misc"
@@ -83,7 +98,7 @@ class SemanticMappingProcessor(BaseProcessor):
         CREATE OR REPLACE TEMP TABLE tmp_ingest_mapped AS
         SELECT
             {all_exprs}
-        FROM read_parquet('{raw_parquet_path.as_posix()}')
+        FROM read_parquet('{raw_str}')
         """
 
         try:

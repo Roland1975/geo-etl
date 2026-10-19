@@ -1,5 +1,5 @@
 # config/contracts/ingest_overture_transit/08_transit_route.yaml
-# VERSION ID: 02
+# VERSION ID: 03
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "transit"
@@ -7,7 +7,7 @@ contracts:
     metadata:
       target_crs: "OGC:CRS84"
       geometry: "Native GTFS"
-      note: "Ingestion d'une baseline statique via le moteur de mapping."
+      note: "Ingestion de la baseline GTFS avec nomenclature explicite (route_tram, route_metro, route_rail, route_bus)."
     columns:
       - name: "id"
         type: "VARCHAR"

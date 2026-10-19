@@ -1,5 +1,5 @@
 # config/nights_missions/05_inbox.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 missions:
   inbox:
     title: "Night Inbox Deep Architectural Consultation"
@@ -19,5 +19,5 @@ missions:
     prompt: >
       /NIGHT_AUDIT Mission 5 — Night Inbox Deep Architectural Consultation.
       Answer each question in the 'NIGHT INBOX QUESTIONS' section thoroughly using the attached
-      SSOT specifications, run audit artifacts, and core codebase. Provide concrete, tag-referenced
+      SSOT specifications, run TXT/Cube audit artifacts, and core codebase. Provide concrete, tag-referenced
       architectural guidance and concise (< 25 lines) SQL/Python snippets where relevant.

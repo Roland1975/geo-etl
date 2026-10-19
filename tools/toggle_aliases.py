@@ -1,5 +1,5 @@
 # tools/toggle_aliases.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 import argparse
 import sys
@@ -9,7 +9,7 @@ from typing import Set, List, Any, Tuple, Optional
 
 # Enforce local package resolution to utilize the existing configuration engine
 sys.path.append(str(Path(__file__).parent.parent))
-from config.settings import load_config, get_latest_override_file
+from config.settings import CONFIG, load_config, get_latest_override_file
 from core.utils_logging_cli import format_dag_routing_lines
 
 
@@ -30,7 +30,7 @@ def _normalize_execution_order(execution_order: List[Any]) -> List[Tuple[int, st
 def parse_aliases(aliases_str: str, execution_order: List[Any]) -> Set[str]:
     """
     [TOOL-DEVEX-01] Parses a selector string into a set of active DAG primary key 'id's.
-    Supports 'idx' ranges (e.g., '10-33'), unit 'idx' values ('10,31'), or explicit 'id' names ('build_entity_store,qa').
+    Supports 'idx' ranges (e.g., '10-33'), unit 'idx' values ('10,31'), or explicit 'id' names ('build_entity_store').
     """
     normalized = _normalize_execution_order(execution_order)
     idx_to_id = {idx: dag_id for idx, dag_id in normalized}
@@ -63,15 +63,15 @@ def generate_override_file(
     active_aliases: Set[str],
     execution_order: List[Any],
     ini_dir_name: str = "ini",
-    override_dir: Optional[Path] = None
+    override_dir: Optional[Path] = None,
+    toi_override: Optional[str] = None,
+    dataset_override: Optional[str] = None
 ) -> Path:
     """
     [TOOL-DEVEX-01] & [GLOBAL-ARC-35] Non-destructive INI Override Generator.
     Never modifies config/ini/*.ini (immutable SSOT).
-    Writes a timestamped override/ISO_YYYYMMDDTHHMMSS_override.ini file:
-    - Case A (all DAG stages selected): Creates an empty file to neutralize prior overrides.
-    - Case B (partial selection): Emits [stage_id] sections with enabled = true/false,
-      plus load_<dep>_current_run and fallback_<dep>_* keys for active stages.
+    Systematically stamps [global] active_toi and [ingest_overture_transit] overture_source_dataset
+    into every generated override/ISO_YYYYMMDDTHHMMSS_override.ini file.
     """
     target_override_dir = override_dir if override_dir is not None else Path("override")
     target_override_dir.mkdir(parents=True, exist_ok=True)
@@ -79,19 +79,47 @@ def generate_override_file(
     timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
     override_path = target_override_dir / f"ISO_{timestamp}_override.ini"
 
+    base_config = load_config(ini_dir_name=ini_dir_name, apply_override=False)
+    resolved_toi = (
+        toi_override
+        if toi_override
+        else (
+            str(base_config["global.active_toi"])
+            if "global.active_toi" in base_config
+            else (str(CONFIG["global.active_toi"]) if "global.active_toi" in CONFIG else "uccle_churchill")
+        )
+    )
+    resolved_dataset = (
+        dataset_override
+        if dataset_override
+        else (
+            str(base_config["ingest_overture_transit.overture_source_dataset"])
+            if "ingest_overture_transit.overture_source_dataset" in base_config
+            else (
+                str(CONFIG["ingest_overture_transit.overture_source_dataset"])
+                if "ingest_overture_transit.overture_source_dataset" in CONFIG
+                else resolved_toi
+            )
+        )
+    )
+
     normalized = _normalize_execution_order(execution_order)
     valid_ids = [dag_id for _, dag_id in normalized]
 
+    sections_blocks: List[str] = [f"[global]\nactive_toi = {resolved_toi}"]
+
     if valid_ids and set(valid_ids).issubset(active_aliases):
-        override_path.write_text("", encoding="utf-8")
+        sections_blocks.append(f"[ingest_overture_transit]\noverture_source_dataset = {resolved_dataset}")
+        override_path.write_text("\n\n".join(sections_blocks) + "\n", encoding="utf-8")
         return override_path
 
-    base_config = load_config(ini_dir_name=ini_dir_name, apply_override=False)
-    sections_blocks: List[str] = []
-
+    has_ingest_section = False
     for _, dag_id in normalized:
         is_active = dag_id in active_aliases
         block_lines = [f"[{dag_id}]"]
+        if dag_id == "ingest_overture_transit":
+            has_ingest_section = True
+            block_lines.append(f"overture_source_dataset = {resolved_dataset}")
 
         if not is_active:
             block_lines.append("enabled = false")
@@ -124,6 +152,9 @@ def generate_override_file(
 
         sections_blocks.append("\n".join(block_lines))
 
+    if not has_ingest_section:
+        sections_blocks.insert(1, f"[ingest_overture_transit]\noverture_source_dataset = {resolved_dataset}")
+
     override_path.write_text("\n\n".join(sections_blocks) + "\n", encoding="utf-8")
     return override_path
 
@@ -132,16 +163,17 @@ def update_ini_files(
     active_aliases: Set[str],
     execution_order: List[Any],
     ini_dir_name: str = "ini",
-    override_dir: Optional[Path] = None
+    override_dir: Optional[Path] = None,
+    toi_override: Optional[str] = None,
+    dataset_override: Optional[str] = None
 ) -> Path:
-    """
-    Backward-compatible alias delegating strictly to generate_override_file.
-    """
     return generate_override_file(
         active_aliases=active_aliases,
         execution_order=execution_order,
         ini_dir_name=ini_dir_name,
-        override_dir=override_dir
+        override_dir=override_dir,
+        toi_override=toi_override,
+        dataset_override=dataset_override
     )
 
 
@@ -150,19 +182,13 @@ def print_audit(
     ini_dir_name: str = "ini",
     override_dir: Optional[Path] = None
 ) -> None:
-    """
-    [TOOL-DEVEX-01] Reloads the merged configuration (config/ini/*.ini + latest override/*_override.ini)
-    and prints a structured Visual Audit based on the DAG.
-    """
     print("\n==================================================")
     print("🔍 DEVEX CLI: DAG CONFIGURATION AUDIT")
     print("==================================================")
 
     latest_override = get_latest_override_file(override_dir)
     if latest_override is not None:
-        is_empty = latest_override.stat().st_size == 0
-        mode_label = "EMPTY (Full DAG Default)" if is_empty else "PARTIAL / CUSTOM OVERRIDE"
-        print(f"Active Override: {latest_override.as_posix()} [{mode_label}]")
+        print(f"Active Override: {latest_override.as_posix()}")
     else:
         print("Active Override: NONE (Default SSOT config/ini/*.ini)")
     print("--------------------------------------------------")
@@ -180,23 +206,19 @@ def print_audit(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="DevEx CLI: Toggle ETL DAG Stages via Non-Destructive Overrides")
-    parser.add_argument(
-        "--aliases",
-        type=str,
-        required=True,
-        help="DAG idx values/ranges or primary key ids to activate (e.g., '10', '10-33', 'build_entity_store,qa')"
-    )
+    parser.add_argument("--aliases", type=str, required=True, help="DAG idx values/ranges or primary key ids")
+    parser.add_argument("--toi", type=str, default=None, help="Optional global.active_toi override")
+    parser.add_argument("--dataset", type=str, default=None, help="Optional overture_source_dataset override")
     args = parser.parse_args()
 
     base_cfg = load_config(apply_override=False)
-    try:
-        exec_order = base_cfg["dag.execution_order"]
-    except KeyError as e:
-        raise KeyError(
-            "[GLOBAL-ARC-25] Strict Config Enforcement: Missing 'dag.execution_order' in global configuration."
-        ) from e
-
+    exec_order = base_cfg["dag.execution_order"]
     active_ids = parse_aliases(args.aliases, exec_order)
-    created_override = generate_override_file(active_ids, exec_order)
+    created_override = generate_override_file(
+        active_ids,
+        exec_order,
+        toi_override=args.toi,
+        dataset_override=args.dataset
+    )
     print(f"✅ Override file generated: {created_override.as_posix()}")
     print_audit(exec_order)

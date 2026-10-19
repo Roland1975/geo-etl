@@ -1,5 +1,5 @@
 # executors/exec_compute_metrics.py
-# VERSION ID: 16
+# VERSION ID: 17
 
 import logging
 from pathlib import Path
@@ -18,6 +18,14 @@ class ComputeMetricsExecutor(BaseRoutingExecutor):
     """
     def execute(self) -> None:
         logger.info(f"Starting Executor: Analytics Map Phase (Scalar Metrics) under stage '{self.dag_id}'.")
+
+        try:
+            included_schemas = self.config[f"{self.dag_id}.included_schemas"]
+            if not isinstance(included_schemas, list):
+                raise TypeError(f"[GLOBAL-ARC-25] {self.dag_id}.included_schemas must be a list.")
+        except KeyError as e:
+            logger.error(f"[GLOBAL-ARC-25] Missing required key in {self.dag_id}: {e}")
+            raise
 
         chunks_dir = self.out_dir / "chunks"
         chunks_dir.mkdir(exist_ok=True)
@@ -64,7 +72,6 @@ class ComputeMetricsExecutor(BaseRoutingExecutor):
             raise e
         finally:
             conn.close()
-
 
 def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:
     ComputeMetricsExecutor(config, run_dir, dag_id, inputs_dict).execute()

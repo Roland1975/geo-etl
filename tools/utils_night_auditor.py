@@ -1,5 +1,5 @@
 # tools/utils_night_auditor.py
-# VERSION ID: 03
+# VERSION ID: 05
 
 import json
 import logging
@@ -131,14 +131,15 @@ def build_mission_payload(
         cand = get_stage_run_dir(CONFIG, run_dir, str(stage_id))
         sdir = cand if cand.exists() else (run_dir / str(stage_id))
         if sdir.exists() and sdir.is_dir():
-            for pat in m_cfg["stage_audit_globs"]:
-                chunks.extend([_fmt_block(f"{sdir.name}/{af.name}", af) for af in sorted(sdir.glob(str(pat)))])
+            matched = sorted({af for pat in m_cfg["stage_audit_globs"] for af in sdir.glob(str(pat))})
+            chunks.extend([_fmt_block(f"{sdir.name}/{af.name}", af) for af in matched])
     doc_ver = get_latest_doc_version(root_dir / "docs")
     for flag, sub in (("include_specs_yaml", "specs"), ("include_pipeline_yaml", "pipeline")):
         if bool(m_cfg[flag]) and (root_dir / "docs" / doc_ver / "yaml" / sub).exists():
             chunks.extend([_fmt_block(f"{sub}/{yf.name}", yf) for yf in sorted((root_dir / "docs" / doc_ver / "yaml" / sub).glob("*.yaml"))])
     if bool(m_cfg["include_all_run_yaml_audits"]):
-        chunks.extend([_fmt_block(af.relative_to(run_dir).as_posix(), af) for af in sorted(run_dir.rglob("audit_*.yaml"))])
+        all_audits = sorted(set(run_dir.rglob("audit_*.yaml")) | set(run_dir.rglob("audit_*.txt")) | set(run_dir.glob("61_reduce_res8_reports/*.txt")))
+        chunks.extend([_fmt_block(af.relative_to(run_dir).as_posix(), af) for af in all_audits])
     for pat in m_cfg["repo_globs"]:
         chunks.extend([_fmt_block(rf.relative_to(root_dir).as_posix(), rf) for rf in sorted(root_dir.glob(str(pat))) if rf.is_file()])
     if q_block:

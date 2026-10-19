@@ -1,14 +1,15 @@
 # tests/reg/test_REG_H3_SCH_01_parquet_contracts.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 from core.logic_build_entity_store import SpatialIndexingProcessor
+from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest
 
 
 class TestRegH3Sch01ParquetContracts(BaseGeoETLTest):
     """
-    [REG-H3-SCH-01] GeoParquet Master Schema Compliance & End-to-End Conformity.
+    [REG-H3-SCH-01] GeoParquet Master & Clipped Schema Compliance & End-to-End Conformity.
     [GLOBAL-ARC-28] & [GLOBAL-ARC-31] Consolidated on BaseGeoETLTest.
     """
 
@@ -54,28 +55,29 @@ class TestRegH3Sch01ParquetContracts(BaseGeoETLTest):
             "[REG-H3-SCH-01] Violation: 'confidence' should not be at the root."
         )
 
-    def test_REG_H3_SCH_01_master_schema_conformity(self) -> None:
+    def test_REG_H3_SCH_01_master_and_clipped_schema_conformity(self) -> None:
         """
-        [REG-H3-SCH-01] End-to-end Master Schema Enforcement through SpatialIndexingProcessor.
+        [REG-H3-SCH-01] End-to-end Master & Clipped Schema Enforcement through
+        SpatialIndexingProcessor (10_build_entity_store) and EntityClippedStoreProcessor (11_build_entity_clipped_store).
         """
         contract_ingest = ParquetContractValidator._get_contract("exec_ingest_overture_transit")
         rows = [{
-            "id": "'uuid-1'",
-            "geometry": "ST_GeomFromText('POINT(4.35 50.81)')",
-            "theme": "'places'",
-            "type": "'place'",
+            "id": "'road-1'",
+            "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(4.345 50.810, 4.365 50.810)'))",
+            "theme": "'transportation'",
+            "type": "'segment'",
             "version": "1",
-            "misc": "{'category': 'cafe', 'confidence': 0.95}"
+            "misc": "{'class': 'primary', 'confidence': 0.95}"
         }]
-        self.given_table("mock_places", contract_ingest, rows)
+        self.given_table("mock_roads", contract_ingest, rows)
 
-        processor = SpatialIndexingProcessor(self.db, [4.34, 50.80, 4.37, 50.82], [8, 9])
-        processor.process_feature("mock_places", "out_master", "places", "place")
+        processor = SpatialIndexingProcessor(self.db, [4.34, 50.80, 4.37, 50.82], [8, 9, 10])
+        processor.process_feature("mock_roads", "out_master", "transportation", "segment")
 
         out_file = self.tmp_path / "out_master.parquet"
         self.db.execute(f"COPY out_master TO '{out_file.as_posix()}' (FORMAT PARQUET)")
 
-        expected_contract = ParquetContractValidator.get_master_schema_contract([8, 9], include_siblings=False)
+        expected_contract = ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=False)
         assert ParquetContractValidator.validate_file(
             self.db,
             out_file,
@@ -83,3 +85,22 @@ class TestRegH3Sch01ParquetContracts(BaseGeoETLTest):
             require_misc=True,
             rule_tag="[REG-H3-SCH-01]"
         ), "Master Schema deviates from SSOT YAML specification."
+
+        clip_proc = EntityClippedStoreProcessor(self.db, [8, 9, 10], active_h3_resolution=9, config=self.config)
+        clip_proc.process_feature("out_master", "out_clipped", "transportation", "segment")
+
+        out_clip_file = self.tmp_path / "out_clipped.parquet"
+        self.db.execute(f"COPY out_clipped TO '{out_clip_file.as_posix()}' (FORMAT PARQUET)")
+
+        expected_clipped = ParquetContractValidator.get_clipped_schema_contract([8, 9, 10])
+        assert ParquetContractValidator.validate_file(
+            self.db,
+            out_clip_file,
+            expected_clipped,
+            require_misc=True,
+            rule_tag="[REG-H3-SCH-01]"
+        ), "Clipped Schema deviates from SSOT YAML specification."
+
+        clip_rows = self.db.execute("SELECT id, entity_id, h3_cell FROM out_clipped").fetchall()
+        assert len(clip_rows) >= 2, "Multi-cell road segment must be physically split into >= 2 H3 cell fragments."
+        assert all(r[1] == "road-1" and r[0].startswith("road-1_") and r[2] > 0 for r in clip_rows)

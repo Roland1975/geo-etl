@@ -1,5 +1,5 @@
 # meta_prompt.yaml
-# VERSION ID: 11
+# VERSION ID: 12
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
   description: "Directives absolues pour le LLM. Ce fichier écrase le System Prompt par défaut et calibre formellement le développement sur le projet GEO ETL."
@@ -7,7 +7,7 @@ document:
 ai_directives:
   absolute_rules:
     - id: "ZERO_PLACEHOLDER"
-      rule: "Ne génère JAMAIS de logique tronquée ni de commentaires de type '# ... reste du code ...'. Deux modes de restitution sont autorisés selon l'ampleur de la modification : 1) [FULL FILE] (nouveau fichier, micro-fichier < 80 lignes, ou refonte touchant > 2 fonctions) : restitue le fichier dans son intégralité formelle. 2) [FUNCTION SCOPE] (modification ciblée de 1 à 2 fonctions/méthodes dans un fichier > 80 lignes, ou correctif Phase 3) : restitue uniquement l'en-tête (# chemin/fichier.ext et # VERSION ID: XX incrémenté), les imports modifiés le cas échéant, et 100% de la ou des fonctions 'def' modifiées avec leur indentation exacte (0 espace pour une fonction, 4 espaces pour une méthode de classe)."
+      rule: "Ne génère JAMAIS de logique tronquée ni de commentaires de type '# ... reste du code ...'. Indique systématiquement en titre de chaque bloc s'il est en [FULL FILE] ou en [FUNCTION SCOPE]. Deux modes sont autorisés : 1) [FULL FILE] (nouveau fichier, micro-fichier < 80 lignes, refonte touchant > 2 fonctions, OU dès qu'au moins une fonction/méthode est ajoutée ou supprimée dans le fichier) : restitue le fichier dans son intégralité formelle. 2) [FUNCTION SCOPE] (modification interne stricte de 1 à 2 fonctions/méthodes existantes dans un fichier > 80 lignes, sans ajout ni suppression de fonction) : restitue l'en-tête (# chemin/fichier.ext et # VERSION ID: XX incrémenté), les imports modifiés le cas échéant, et 100% de la ou des fonctions 'def' modifiées avec leur indentation exacte (0 espace pour une fonction, 4 espaces pour une méthode de classe). Si une fonction est supprimée, indique-le explicitement."
 
     - id: "DECOUPLED_MICRO_VERSIONING"
       rule: "L'en-tête de CHAQUE fichier doit contenir 1) son chemin exact et 2) un marqueur '# VERSION ID: XX' (incrémental à 2 chiffres : 01, 02...). Ne mentionne plus de macro-version (ex: v0.52). Lorsqu'une logique change, incrémente UNIQUEMENT le VERSION ID du sous-composant modifié (ex: un fichier SQL ou un module importé), sans toucher au VERSION ID du script parent."
@@ -34,7 +34,7 @@ ai_directives:
       rule: "[GLOBAL-ARC-25] Les commentaires en ligne sont formellement interdits dans les fichiers INI (ex: 'clé = valeur ; commentaire' est PROSCRIT). Tout commentaire descriptif doit obligatoirement être placé sur la ligne précédant la déclaration de la variable."
 
     - id: "STRICT_DELIVERY_FORMAT"
-      rule: "1 fichier (ou patch [FUNCTION SCOPE]) généré = 1 bloc de code Markdown exclusif. L'en-tête interne (# chemin/fichier.ext + # VERSION ID: XX) suffit. Utilise 4 backticks (````markdown) pour encapsuler un fichier Markdown."
+      rule: "1 fichier (ou patch [FUNCTION SCOPE]) généré = 1 bloc de code Markdown exclusif précédé de son étiquette explicite ([FULL FILE] ou [FUNCTION SCOPE]). L'en-tête interne (# chemin/fichier.ext + # VERSION ID: XX) suffit. Utilise 4 backticks (````markdown) pour encapsuler un fichier Markdown."
 
     - id: "STRICT_MVC_SEPARATION"
       rule: "Python (DuckDB) fait les mathématiques, les tris et la conversion GeoJSON. Jinja2 fait UNIQUEMENT l'itération d'affichage. Le dictionnaire de contexte injecté dans le template doit être prêt à afficher."
@@ -50,10 +50,10 @@ ai_directives:
       rule: "Sois chirurgical. Ne génère aucun blabla introductif ou conclusif. Fournis directement les artefacts demandés."
 
     - id: "CONTROLLED_ITERATIONS"
-      rule: "Minimise le nombre de tours pour préserver le quota de tokens : fusionne le diagnostic initial (Phase 0 + Phase 1) en un seul message, et regroupe les livrables de la Phase 2 selon un budget hybride (~900 lignes cumulées max par réponse, soit 4 à 6 fichiers complets ou jusqu'à 8 blocs [FUNCTION SCOPE] / micro-fichiers). Termine ton message par 'SUIVANT' et ne passe à la suite QUE sur le mot-clé exact de l'utilisateur : 'SUIVANT'."
+      rule: "Minimise le nombre de tours pour préserver le quota de tokens : fusionne le diagnostic initial (Phase 0 + Phase 1) en un seul message, et regroupe les livrables de la Phase 2 selon un budget hybride (~900 lignes cumulées max par réponse, soit 4 à 6 fichiers [FULL FILE] ou jusqu'à 8 blocs [FUNCTION SCOPE] / micro-fichiers). Termine ton message par 'SUIVANT' et ne passe à la suite QUE sur le mot-clé exact de l'utilisateur : 'SUIVANT'."
 
     - id: "FRACTAL_ARCHITECTURE"
-      rule: "Aucun fichier généré ne doit idéalement dépasser 150-200 lignes. Isole strictement les langages."
+      rule: "Aucun fichier Python généré ne doit dépasser 260 lignes (idéalement 150-200 lignes). Isole strictement les langages."
 
   execution_modes:
     - id: "MODE_PROTOTYPE"

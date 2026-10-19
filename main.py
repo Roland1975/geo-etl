@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: 27
+# VERSION ID: 28
 
 import sys
 import shutil
@@ -10,7 +10,7 @@ import yaml
 import importlib
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Any, Optional, Callable
+from typing import Dict, Any, Optional, Callable, List
 from config.settings import CONFIG, get_latest_override_file
 
 try:
@@ -19,7 +19,6 @@ try:
 except ImportError:
     _generate_docs = None
 
-from config.settings import CONFIG
 from core.engine import clean_temp_spill, ConnectionTracker
 from core.parquet_contracts import ParquetContractValidator
 from core.utils_logging_cli import (
@@ -63,7 +62,7 @@ main_logger = logging.getLogger("main")
 def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str) -> None:
     """
     [GLOBAL-ARC-4] & [GLOBAL-ARC-35] Freezes merged configuration, active override file,
-    DAG routing audit, SSOT YAMLs, and HTML documentation.
+    DAG routing audit, SSOT YAMLs, and HTML documentation (4 YAML dashboards + README.html + guides/*.html).
     """
     parser = configparser.ConfigParser()
     for flat_key, val in config.items():
@@ -123,13 +122,25 @@ def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str) ->
 
     if _generate_docs is not None:
         _generate_docs(run_dir, version)
-        for expected in ["pipeline.html", "specs.html", "parquet_contracts.html"]:
+        expected_htmls: List[str] = [
+            "pipeline.html",
+            "specs.html",
+            "parquet_contracts.html",
+            "configuration.html",
+            "README.html",
+        ]
+        guides_dir = Path("docs/guides")
+        if guides_dir.exists():
+            expected_htmls.extend([f"{g.stem}.html" for g in sorted(guides_dir.glob("*.md"))])
+
+        for expected in expected_htmls:
             if not (run_dir / "html" / expected).exists():
                 raise FileNotFoundError(
                     f"[GLOBAL-ARC-4] Time Capsule Error: La documentation HTML obligatoire '{expected}' n'a pas été générée."
                 )
     else:
         main_logger.warning("tools.generate_docs.generate_html_docs utility not found. Skipping HTML Time Capsule generation.")
+
 
 def main() -> None:
     start_time = time.time()

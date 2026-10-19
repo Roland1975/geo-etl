@@ -1,10 +1,10 @@
 # docs/v1.10/yaml/specs/06_reg_valhalla_metrics.yaml
-# VERSION ID: 03
+# VERSION ID: 04
 document:
-  title: "Business Rules - Valhalla Isochrones, Morphological Hulls & Metrics (REG-VAL / METRICS)"
+  title: "Business Rules - Valhalla Isochrones, Morphological Hulls & Ventilated Metrics (REG-VAL / METRICS)"
   description: >
     Règles métier régissant la préparation multi-résolutions des origines ancrées par Ring H3 Res 12,
-    l'extraction d'isochrones Valhalla, le lissage morphologique adaptatif, la détection d'îlots et le calcul des métriques d'accessibilité.
+    l'extraction d'isochrones Valhalla, le lissage morphologique adaptatif, la détection d'îlots et la ventilation cartésienne des métriques d'accessibilité.
 
 specifications:
   - id: "REG-VAL-02"
@@ -34,7 +34,7 @@ specifications:
     title: "Asymmetric Seeding & Concentric H3 Res 12 Network Anchoring"
     description: >
       Ancre chaque macro-cellule d'origine (Résolutions 8, 9 et 10) sur le réseau routier habitable
-      (`primary`, `secondary`, `tertiary`, `residential`) et de transport de surface (Tram `0`, Bus `3`)
+      (`primary`, `secondary`, `tertiary`, `residential`) et de transport de surface (`route_tram`, `route_bus`)
       à Résolution H3 12 (`origin_anchor_h3_cell`) via un test Ring 0 suivi d'une expansion en anneaux
       concentriques (`grid_ring`) lorsque le centroïde mathématique tombe hors réseau.
     implementation: "core/logic_build_isochrone_origins.py::resolve_anchor_cell"
@@ -82,8 +82,7 @@ specifications:
     description: >
       La génération des origines (`build_isochrone_origins`) est déclinée concurremment sur les résolutions `[8, 9, 10]` et garantit
       strictement une seule origine par macro-cellule active (`origin_h3_cell`), avec sélection déterministe de
-      `origin_anchor_h3_cell` sur le premier anneau H3 Res 12 actif (tri par distance angulaire au centroïde puis BIGINT croissant).
-      La Matrice de Couverture (`polyfill_isochrones`) est générée directement à plat en PyArrow sans jamais passer par des tableaux (ARRAY/LIST) ni UNNEST SQL.
+      `origin_anchor_h3_cell` sur le premier anneau H3 Res 12 actif.
     implementation: "core/logic_build_isochrone_origins.py & core/logic_polyfill_isochrones.py"
     test_binding: "test_REG_VAL_04_adaptative.py"
 
@@ -91,9 +90,11 @@ specifications:
     perimeters:
       - "compute_metrics"
       - "assemble_metrics"
-    title: "Accessibility Metrics Engine"
+    title: "Ventilated Accessibility Metrics Engine (Option B & C)"
     description: >
-      Exécute un INNER JOIN strict entre la matrice de couverture plate (`isochrone_h3_cell`) et le Feature Store vertical (`h3_index`).
-      Calcule les agrégations finales via COUNT(DISTINCT entity_id) produisant une table de métriques 100% scalaire.
-    implementation: "INNER JOIN ON isochrone_h3_cell = h3_index"
+      Exécute un INNER JOIN strict entre la matrice de couverture plate (`isochrone_h3_cell`) et le Feature Store vertical (`h3_index`)
+      filtré par `compute_metrics.included_schemas`. Calcule via `COUNT(DISTINCT entity_id)` 14 compteurs scalaires ventilés :
+      POIs (`places_place`), Parcs (`base_land_use`), 4 modes d'arrêts (`stop_tram`, `stop_bus`, `stop_metro`, `stop_rail` avec double incrémentation multimodale),
+      4 modes de lignes (`route_tram`, `route_bus`, `route_metro`, `route_rail`) et 4 classes routières habitables (`primary`, `secondary`, `tertiary`, `residential`).
+    implementation: "core/logic_compute_metrics.py & core/logic_assemble_metrics.py"
     test_binding: "test_REG_METRICS_01_consolidation.py"

@@ -1,8 +1,8 @@
 # config/contracts/contract_assemble_metrics.yaml
-# VERSION ID: 04
+# VERSION ID: 05
 document:
   title: "GeoParquet Data Contracts - Analytics Metrics (Reduce Phase)"
-  description: "Contrat final des Métriques d'Accessibilité consolidées. Validation stricte du schéma plat [GLOBAL-ARC-45] sans aucune liste résiduelle."
+  description: "Contrat final des Métriques d'Accessibilité consolidées et ventilées (POIs, Parcs, 4 Modes d'Arrêts, 4 Modes de Lignes, 4 Classes Routières) [GLOBAL-ARC-45] [REG-METRICS-01]."
 
 contracts:
   - executor: "exec_assemble_metrics"
@@ -20,9 +20,29 @@ contracts:
         type: "INTEGER"
       - name: "accessible_places_count"
         type: "INTEGER"
-      - name: "accessible_transit_stops_count"
+      - name: "accessible_parks_count"
         type: "INTEGER"
-      - name: "accessible_transit_routes_count"
+      - name: "accessible_stops_tram_count"
         type: "INTEGER"
-      - name: "accessible_buildings_count"
+      - name: "accessible_stops_bus_count"
+        type: "INTEGER"
+      - name: "accessible_stops_metro_count"
+        type: "INTEGER"
+      - name: "accessible_stops_rail_count"
+        type: "INTEGER"
+      - name: "accessible_routes_tram_count"
+        type: "INTEGER"
+      - name: "accessible_routes_bus_count"
+        type: "INTEGER"
+      - name: "accessible_routes_metro_count"
+        type: "INTEGER"
+      - name: "accessible_routes_rail_count"
+        type: "INTEGER"
+      - name: "accessible_roads_primary_count"
+        type: "INTEGER"
+      - name: "accessible_roads_secondary_count"
+        type: "INTEGER"
+      - name: "accessible_roads_tertiary_count"
+        type: "INTEGER"
+      - name: "accessible_roads_residential_count"
         type: "INTEGER"

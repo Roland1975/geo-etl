@@ -1,5 +1,5 @@
 # core/logic_build_entity_store.py
-# VERSION ID: 24
+# VERSION ID: 25
 
 import math
 import multiprocessing
@@ -44,12 +44,16 @@ class SpatialIndexingProcessor(BaseMapReduceProcessor):
         toi_bbox: List[float],
         h3_resolutions: List[int],
         segmentize_step_m: float = 5.0,
-        config: Optional[Dict[str, Any]] = None
+        config: Optional[Dict[str, Any]] = None,
+        building_min_area_m2: float = 20.0,
+        simplify_tolerance_m: float = 0.25
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
         self.toi_bbox = toi_bbox
         self.h3_resolutions = h3_resolutions
         self.segmentize_step_m = segmentize_step_m
+        self.building_min_area_m2 = building_min_area_m2
+        self.simplify_tolerance_m = simplify_tolerance_m
 
     def _create_empty_output(self, source_expression: str, output_table_name: str, stream_view: bool) -> None:
         h3_sql = ", ".join([f"[]::BIGINT[] AS h3_res{res_val}" for res_val in self.h3_resolutions])
@@ -151,18 +155,36 @@ class SpatialIndexingProcessor(BaseMapReduceProcessor):
         self.conn.execute(f"DROP TABLE IF EXISTS tmp_filtered_{schema_key}")
         t0 = log_perf("2. Spatial Intersection", t0, schema_key, conn=self.conn)
 
+        raw_3812 = "ST_Transform(ST_Multi(clipped_wgs84), 'OGC:CRS84', 'EPSG:3812')"
+        if strategy != "point" and self.simplify_tolerance_m > 0.0:
+            geom_3812_expr = (
+                f"CASE WHEN ST_GeometryType({raw_3812}) IN ('POINT', 'MULTIPOINT') "
+                f"THEN ST_Multi({raw_3812})::GEOMETRY('EPSG:3812') "
+                f"ELSE ST_Multi(ST_SimplifyPreserveTopology({raw_3812}, {self.simplify_tolerance_m}))::GEOMETRY('EPSG:3812') END"
+            )
+        else:
+            geom_3812_expr = f"ST_Multi({raw_3812})::GEOMETRY('EPSG:3812')"
+
+        area_filter = (
+            f"AND ST_Area({geom_3812_expr}) >= {self.building_min_area_m2}"
+            if (theme == "buildings" and feature_type == "building" and self.building_min_area_m2 > 0.0)
+            else ""
+        )
+
         extra_proj = (
             ", ST_Y(ST_Centroid(clipped_wgs84)) AS pt_lat, ST_X(ST_Centroid(clipped_wgs84)) AS pt_lon" if strategy == "point"
             else ("" if strategy == "line" else ", ST_AsWKB(clipped_wgs84) AS clipped_wkb")
         )
         self.conn.execute(f"""
             CREATE TEMP TABLE tmp_reprojected_{schema_key} AS
-            SELECT id, ST_Transform(ST_Multi(clipped_wgs84), 'OGC:CRS84', 'EPSG:3812')::GEOMETRY('EPSG:3812') AS geometry,
+            SELECT id, {geom_3812_expr} AS geometry,
                    theme, type, version, misc {extra_proj}
-            FROM tmp_intersected_{schema_key} WHERE ST_IsEmpty(clipped_wgs84) = FALSE {geom_filter}
+            FROM tmp_intersected_{schema_key}
+            WHERE ST_IsEmpty(clipped_wgs84) = FALSE {geom_filter}
+              AND ST_IsEmpty({geom_3812_expr}) = FALSE {area_filter}
         """)
         self.conn.execute(f"DROP TABLE IF EXISTS tmp_intersected_{schema_key}")
-        t0 = log_perf("3. Reprojection", t0, schema_key, conn=self.conn)
+        t0 = log_perf("3. Reprojection & Simplification", t0, schema_key, conn=self.conn)
 
         res_reproj = self.conn.execute(f"SELECT COUNT(*) FROM tmp_reprojected_{schema_key}").fetchone()
         total_rows = int(res_reproj[0]) if res_reproj else 0

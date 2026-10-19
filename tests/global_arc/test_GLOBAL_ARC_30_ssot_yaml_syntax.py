@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_30_ssot_yaml_syntax.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from pathlib import Path
 from typing import Set, List
@@ -7,7 +7,6 @@ import pytest
 import yaml
 
 from core.utils_logging_cli import get_latest_doc_version
-from steps.utils_audit import _sanitize_for_yaml
 from config.settings import load_config
 
 
@@ -41,40 +40,6 @@ def test_GLOBAL_ARC_30_yaml_syntax_integrity() -> None:
             f"The following files are corrupted and will crash the pipeline:\n"
             f"{violation_str}"
         )
-
-
-def test_GLOBAL_ARC_30_yaml_sanitization_integrity() -> None:
-    """
-    [GLOBAL-ARC-30] Serialization Vulnerability Shield.
-    Tests the recursive sanitizer to ensure DuckDB/NumPy native types
-    are safely cast to standard Python primitives before yaml.dump execution.
-    """
-    class MockDuckDBScalar:
-        def item(self) -> int:
-            return 42
-
-    raw_duckdb_extract = {
-        "tuple_key": (1, 2, 3),
-        "set_key": {"alpha", "beta"},
-        "nested_struct": [
-            {"custom_scalar": MockDuckDBScalar()},
-            (4.5, 6.7)
-        ]
-    }
-
-    sanitized = _sanitize_for_yaml(raw_duckdb_extract)
-
-    assert isinstance(sanitized["tuple_key"], list), "Tuples must be cast to lists."
-    assert isinstance(sanitized["set_key"], list), "Sets must be cast to lists."
-    assert isinstance(sanitized["nested_struct"][0]["custom_scalar"], int), "Scalars must be cast to primitives via .item()."
-    assert sanitized["nested_struct"][0]["custom_scalar"] == 42
-    assert isinstance(sanitized["nested_struct"][1], list), "Nested tuples must be cast to lists."
-
-    try:
-        yaml_str = yaml.dump(sanitized)
-        assert "42" in yaml_str, "YAML dump failed to capture the extracted scalar value."
-    except Exception as e:
-        pytest.fail(f"[GLOBAL-ARC-30] YAML Serialization Vulnerability triggered despite sanitization: {e}")
 
 
 def test_GLOBAL_ARC_30_test_binding_files_exist() -> None:
@@ -126,6 +91,7 @@ def test_GLOBAL_ARC_30_test_binding_files_exist() -> None:
         if orphan_tests:
             err_parts.append("Orphan test_*.py files not bound in specs:\n  - " + "\n  - ".join(orphan_tests))
         pytest.fail("[GLOBAL-ARC-30] SSOT test_binding synchronization violation:\n" + "\n".join(err_parts))
+
 
 def test_GLOBAL_ARC_30_pipeline_yaml_and_ini_sync() -> None:
     """

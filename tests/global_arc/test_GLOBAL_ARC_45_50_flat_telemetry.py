@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_45_50_flat_telemetry.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 from tests.base_test import read_code_without_comments
@@ -24,14 +24,13 @@ def test_GLOBAL_ARC_41_50_contiguous_z_order_range_partitioning() -> None:
 def test_GLOBAL_ARC_45_no_unnest_in_isochrone_pipeline() -> None:
     """
     [GLOBAL-ARC-45] Strict Flat Relational Schema & Zero UNNEST on Isochrone pipeline
-    (build_isochrones, polyfill_isochrones, smooth_isochrones, qa).
+    (build_isochrones, polyfill_isochrones, smooth_isochrones).
     """
     checked_files = [
         Path("core/sql/build_isochrones_routing.sql"),
         Path("core/logic_build_isochrones.py"),
         Path("core/logic_polyfill_isochrones.py"),
-        Path("core/logic_smooth_isochrones.py"),
-        Path("core/logic_qa_hub.py")
+        Path("core/logic_smooth_isochrones.py")
     ]
     for fpath in checked_files:
         clean_content = read_code_without_comments(fpath, strip_sql_comments=True)
@@ -50,6 +49,7 @@ def test_GLOBAL_ARC_46_no_psutil_in_telemetry() -> None:
         Path("main.py"),
         Path("core/base_processor.py"),
         Path("core/logic_build_entity_store.py"),
+        Path("core/logic_build_entity_clipped_store.py"),
         Path("core/logic_build_isochrones.py"),
         Path("core/logic_polyfill_isochrones.py"),
         Path("core/logic_smooth_isochrones.py"),

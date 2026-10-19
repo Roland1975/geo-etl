@@ -1,5 +1,5 @@
 # core/logic_filter_entity_store.py
-# VERSION ID: 25
+# VERSION ID: 26
 
 import time
 import duckdb
@@ -17,7 +17,7 @@ class SemanticFilteringProcessor(BaseProcessor):
     """
     [GLOBAL-ARC-12] & [GLOBAL-ARC-31] Dynamic Semantic & Spatial Filtering Engine inheriting BaseProcessor.
     Implements Data-Driven bi-level category filtering using the SSOT yaml paths [REG-FLT-SEM-01].
-    [REG-GEO-04] Directly preserves upstream exhaustive H3 arrays without CRS or JSON re-computation.
+    [REG-GEO-04] Directly preserves upstream exhaustive H3 arrays and clipped (id, entity_id, h3_cell).
     [REG-FLT-DEDUP-01] Single-pass vectorized H3 anti-stacking deduplication for Point entities.
     """
 
@@ -74,28 +74,39 @@ class SemanticFilteringProcessor(BaseProcessor):
         feature_type: str,
         categories_filter: Optional[List[str]] = None,
         confidence_threshold: float = 0.70,
-        building_min_area_m2: float = 20.0,
+        building_min_area_m2: float = 0.0,
         dedup_h3_resolution: int = 15
     ) -> None:
         schema_key = f"{theme}_{feature_type}"
         t0 = time.time()
 
+        try:
+            desc = self.conn.execute(f"DESCRIBE SELECT * FROM {source_expression}").fetchall()
+            cols = [str(r[0]) for r in desc]
+        except duckdb.BinderException:
+            cols = []
+
+        has_entity_id = "entity_id" in cols
+        has_h3_cell = "h3_cell" in cols
+        h3_cols = [c for c in cols if c.startswith("h3_res")]
+        entity_id_expr = "entity_id" if has_entity_id else "id"
+        h3_cell_expr = (
+            "h3_cell::BIGINT"
+            if has_h3_cell
+            else (f"COALESCE({h3_cols[0]}[1], 0)::BIGINT" if h3_cols else "0::BIGINT")
+        )
+
         res_empty = self.conn.execute(f"SELECT COUNT(*) FROM {source_expression}").fetchone()
         if res_empty and res_empty[0] == 0:
             logger.warning(f"[GLOBAL-ARC-14] Empty state detected for {schema_key} in Semantic Filtering phase.")
-            try:
-                desc = self.conn.execute(f"DESCRIBE SELECT * FROM {source_expression}").fetchall()
-                cols = [r[0] for r in desc]
-            except duckdb.BinderException:
-                cols = []
-
-            h3_cols = [c for c in cols if c.startswith("h3_res")]
             h3_sql = ", ".join([f"{c}::BIGINT[] AS {c}" for c in h3_cols])
 
             self.conn.execute(f"""
                 CREATE TABLE {output_table_name} AS
                 SELECT
                     id::VARCHAR AS id,
+                    {entity_id_expr}::VARCHAR AS entity_id,
+                    {h3_cell_expr} AS h3_cell,
                     []::VARCHAR[] AS siblings_ids,
                     NULL::GEOMETRY('EPSG:3812') AS geometry,
                     theme::VARCHAR AS theme,
@@ -132,19 +143,14 @@ class SemanticFilteringProcessor(BaseProcessor):
         except duckdb.BinderException:
             pass
 
-        if theme == "buildings" and feature_type == "building":
+        if theme == "buildings" and feature_type == "building" and building_min_area_m2 > 0.0 and not has_entity_id:
             where_clauses.append(f"ST_Area(geometry) >= {building_min_area_m2}")
 
         full_where = " AND ".join(where_clauses)
 
-        try:
-            desc = self.conn.execute(f"DESCRIBE SELECT * FROM {source_expression}").fetchall()
-            h3_cols = [r[0] for r in desc if r[0].startswith("h3_res")]
-            h3_aggs_list = [f"FIRST({c}) AS {c}" for c in h3_cols]
-            h3_aggs_str = (", " + ", ".join(h3_aggs_list)) if h3_aggs_list else ""
-            h3_cols_str = (", " + ", ".join(h3_cols)) if h3_cols else ""
-        except duckdb.BinderException:
-            h3_aggs_str, h3_cols_str = "", ""
+        h3_aggs_list = [f"FIRST({c}) AS {c}" for c in h3_cols]
+        h3_aggs_str = (", " + ", ".join(h3_aggs_list)) if h3_aggs_list else ""
+        h3_cols_str = (", " + ", ".join(h3_cols)) if h3_cols else ""
 
         is_point = schema_key in ["places_place", "transit_stop", "addresses_address"]
 
@@ -154,13 +160,17 @@ class SemanticFilteringProcessor(BaseProcessor):
                 source_expression=source_expression,
                 full_where=full_where,
                 dedup_h3_resolution=dedup_h3_resolution,
+                entity_id_expr=entity_id_expr,
+                h3_cell_expr=h3_cell_expr,
                 h3_aggs_str=h3_aggs_str,
                 h3_cols_str=h3_cols_str
             )
         else:
             sql_query = f"""
             SELECT
-                id,
+                id::VARCHAR AS id,
+                {entity_id_expr}::VARCHAR AS entity_id,
+                {h3_cell_expr} AS h3_cell,
                 []::VARCHAR[] AS siblings_ids,
                 geometry::GEOMETRY('EPSG:3812') AS geometry,
                 theme,

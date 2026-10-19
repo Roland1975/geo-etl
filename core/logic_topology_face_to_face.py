@@ -1,5 +1,5 @@
 # core/logic_topology_face_to_face.py
-# VERSION ID: 23
+# VERSION ID: 24
 
 import duckdb
 import logging
@@ -48,7 +48,7 @@ class TopologyProcessor(BaseProcessor):
         """
         Generates Ray-Casting points (Table A) using Concentric Waves, and executes H3 Res 9 macro_h3 EQUI-JOIN
         + Cartesian BBOX pre-filtered occlusion resolution (Table B).
-        Handles Corner Buildings explicitly via 1-N structural mapping [REG-GEO-02].
+        Exploits parent entity_id across clipped road and building fragments [REG-GEO-02].
         """
         context_id = "topology_face_to_face"
         t0 = time.time()
@@ -60,6 +60,10 @@ class TopologyProcessor(BaseProcessor):
             if not res_roads or res_roads[0] == 0 or not res_bld or res_bld[0] == 0:
                 self._generate_empty_states(out_table_a, out_table_b)
                 return
+
+            road_desc = self.conn.execute(f"DESCRIBE SELECT * FROM {road_expr}").fetchall()
+            road_cols = [str(r[0]) for r in road_desc]
+            road_id_expr = "COALESCE(entity_id, id)" if "entity_id" in road_cols else "id"
 
             union_queries = []
             for road_class, params in road_params.items():
@@ -104,7 +108,7 @@ class TopologyProcessor(BaseProcessor):
 
             self.conn.execute(f"""
                 CREATE TEMP TABLE tmp_roads_base AS
-                SELECT id AS segment_id, misc['class'] AS class, geometry
+                SELECT {road_id_expr} AS segment_id, misc['class'] AS class, geometry
                 FROM {road_expr}
                 WHERE geometry IS NOT NULL
             """)
@@ -140,6 +144,7 @@ class TopologyProcessor(BaseProcessor):
             active_res = int(self.config["global.active_h3_resolution"]) if "global.active_h3_resolution" in self.config else 9
             bld_desc = self.conn.execute(f"DESCRIBE SELECT * FROM {bld_expr}").fetchall()
             bld_cols = [str(r[0]) for r in bld_desc]
+            bld_id_expr = "COALESCE(entity_id, id)" if "entity_id" in bld_cols else "id"
             target_h3_col = f"h3_res{active_res}"
 
             if target_h3_col in bld_cols:
@@ -154,6 +159,7 @@ class TopologyProcessor(BaseProcessor):
             sql_table_b = table_b_tpl.format(
                 bld_expr=bld_expr,
                 out_table_a=out_table_a,
+                bld_id_expr=bld_id_expr,
                 bld_h3_col=bld_h3_col,
                 active_res=active_res
             )

@@ -1,0 +1,50 @@
+# docs/v1.10/yaml/pipeline/build_entity_clipped_store.yaml
+# VERSION ID: 01
+document:
+  title: "GEO ETL Pipeline - Build Entity Clipped Store"
+  description: "Découpage géométrique physique C++ (ST_Intersection + ST_ExtractMultiParts_UDF + ST_Multi) par cellule H3 active sur 100 % des thèmes actifs [GLOBAL-ARC-10] [GLOBAL-ARC-22] [GLOBAL-ARC-37] [REG-H3-SCH-01]."
+
+steps:
+  - id: "build_entity_clipped_store"
+    title: "Build Entity Clipped Store: Physical H3 Cell Geometry Clipping"
+    qa_role: "spatial_clipping"
+    ini_keys:
+      - key: "build_entity_clipped_store.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape de découpage physique H3."
+      - key: "build_entity_clipped_store.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Déclaration de la dépendance amont (['build_entity_store'])."
+      - key: "build_entity_clipped_store.load_[dep]_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Contrôle si le moteur consomme les données issues du run actif ou pioche dans le fallback."
+      - key: "build_entity_clipped_store.fallback_dir"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Chemin du dossier de secours utilisé dynamiquement si la dépendance amont est inactive."
+      - key: "global.active_h3_resolution"
+        tag: "[REG-H3-RES-01]"
+        description: "Résolution H3 active (9) servant de grille de découpage géométrique."
+      - key: "global.h3_resolutions"
+        tag: "[REG-H3-RES-01]"
+        description: "Tableau des résolutions H3 [8, 9, 10] propagées sur chaque fragment clippé."
+    data_flow:
+      read: "Indexed EPSG:3812 GeoParquets résolus dynamiquement depuis build_entity_store."
+      write: "Physically Clipped EPSG:3812 GeoParquets (1 id fragment -> 1 h3_cell, 1 entity_id -> N fragments) in data/runs/ISO_XXXXXX/11_build_entity_clipped_store/."
+    tasks:
+      - id: "1"
+        name: "H3 Cell Unnesting & Fast Single-Cell Short-Circuit [REG-H3-RES-01]"
+        details:
+          - "Unnest the active H3 resolution array (h3_res9) for every feature across all active schemas."
+          - "Bypass geometric ST_Intersection when an entity is strictly contained within a single H3 cell (cell_cnt == 1) while enforcing ST_Multi."
+      - id: "2"
+        name: "Physical ST_Intersection, Topological Extraction & Multipart Dump [GLOBAL-ARC-10] [GLOBAL-ARC-22] [GLOBAL-ARC-37]"
+        details:
+          - "Intersect multi-cell geometries against the EPSG:3812 H3 hexagon boundary (ST_Intersection)."
+          - "Extract valid atomic parts matching the schema topological dimension via vectorized PyArrow ST_ExtractMultiParts_UDF, wrap each fragment in ST_Multi, and assign deterministic fragment IDs (entity_id_hexcell_partidx)."
+      - id: "3"
+        name: "Zero Trust Contract Validation [GLOBAL-ARC-36] [REG-H3-SCH-01]"
+        details:
+          - "Validate output against contract_build_entity_clipped_store.yaml (id, entity_id, h3_cell, geometry, theme, type, version, misc, h3_resX)."
+    business_logic: >
+      L'étape `build_entity_clipped_store` découpe physiquement 100 % des thèmes actifs selon la grille H3 active (`global.active_h3_resolution = 9`) en amont du filtrage sémantique.
+      Chaque entité traversant plusieurs cellules H3 est intersectée en C++ (`ST_Intersection`), purgée des dégradations dimensionnelles [GLOBAL-ARC-22], décomposée en fragments atomiques `MULTI*` [GLOBAL-ARC-10] [GLOBAL-ARC-37], et dotée d'un identifiant de fragment unique `id` tout en préservant l'identifiant parent `entity_id` et la cellule propriétaire unique `h3_cell` (invariant : 1 `id` -> 1 `h3_cell`, 1 `entity_id` -> N `id`). Tous les fragments géométriques sont conservés afin de permettre un calcul exact des surfaces et longueurs par cellule H3 dans le Volet 2.

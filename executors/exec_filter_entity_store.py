@@ -1,5 +1,5 @@
 # executors/exec_filter_entity_store.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import logging
 from pathlib import Path
@@ -17,12 +17,11 @@ logger = logging.getLogger(__name__)
 class FilterEntityStoreExecutor(BaseExecutor):
     """
     [DAG-ARCHITECTURE], [GLOBAL-ARC-31], [GLOBAL-ARC-42] & [REG-FLT-SEM-01]
-    Bi-Level Semantic Pruning, Quality Filtering & Vectorized Anti-Stacking Deduplication.
+    Bi-Level Semantic Pruning, Quality Filtering & Vectorized Anti-Stacking Deduplication on Clipped Entities.
     """
     def execute(self) -> None:
         logger.info(f"Starting Executor: Semantic & Spatial Processing under stage '{self.dag_id}'.")
         try:
-            bldg_min_area = float(self.config[f"{self.dag_id}.building_min_area_m2"])
             dedup_res = int(self.config[f"{self.dag_id}.dedup_h3_resolution"])
             h3_resolutions = self.config["global.h3_resolutions"]
         except KeyError as e:
@@ -50,14 +49,20 @@ class FilterEntityStoreExecutor(BaseExecutor):
 
             table_name = f"out_filtered_{schema}"
             out_parquet = self.out_dir / f"{schema}_{self.toi_name}.parquet"
-            logger.info(f"Applying semantic and spatial filters for: {schema}...")
+            logger.info(f"Applying semantic and quality filters for: {schema}...")
 
             conn = get_duckdb_connection(self.config, context_id=f"exec_flt_{schema}")
-            processor = SemanticFilteringProcessor(conn)
+            processor = SemanticFilteringProcessor(conn, config=self.config)
             try:
                 processor.process_feature(
-                    f"read_parquet('{local_in.as_posix()}')", table_name, theme, feature_type,
-                    cat_filter, confidence, bldg_min_area, dedup_res
+                    f"read_parquet('{local_in.as_posix()}')",
+                    table_name,
+                    theme,
+                    feature_type,
+                    cat_filter,
+                    confidence,
+                    0.0,
+                    dedup_res
                 )
                 count = self.export_and_validate(conn, table_name, out_parquet, contract, "[REG-H3-SCH-01]", require_misc=True)
                 logger.info(f"Successfully filtered {schema} -> \033[1;92m{count}\033[0m valid entries kept. | {format_dual_docker_telemetry()}")

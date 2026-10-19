@@ -1,5 +1,5 @@
 # core/logic_build_isochrones.py
-# VERSION ID: 50
+# VERSION ID: 51
 
 import json
 import ast
@@ -147,6 +147,8 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
 
         if costing == "transit":
             eligible_transit = list(self.habitable_roads_classes) + [
+                "route_tram", "route_metro", "route_rail", "route_bus",
+                "stop_tram", "stop_metro", "stop_rail", "stop_bus",
                 "transit_0", "transit_1", "transit_2", "transit_3", "transit_route"
             ]
             classes_sql = ", ".join([f"'{c}'" for c in eligible_transit])

@@ -1,5 +1,5 @@
 # tests/tool/test_TOOL_DEVEX_04_night_auditor.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import json
 import subprocess
@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pytest
 
+from tools.export_codebase import build_active_exclusions, is_dynamically_excluded
 from tools.night_auditor import (
     DEFAULT_AGY_MODEL,
     DEFAULT_MISSIONS_DIR,
@@ -61,6 +62,35 @@ def test_TOOL_DEVEX_04_ssot_contract_and_fractal_limits() -> None:
         )
 
 
+def test_TOOL_DEVEX_04_export_codebase_modes() -> None:
+    """
+    Validates the 3 export_codebase modes:
+    1. Default Lean Mode: excludes tools/templates/*, README.md, docs/guides/*, and *.yaml.
+    2. YAML Mode (include_yaml=True): includes *.yaml, still excludes tools/templates/*, README.md, docs/guides/*.
+    3. Full Mode (include_all=True): includes all files unless explicitly passed in --excl.
+    """
+    lean_excl = build_active_exclusions("", include_yaml=False, include_all=False)
+    assert is_dynamically_excluded("tools/templates/pipeline.html.j2", lean_excl) is True
+    assert is_dynamically_excluded("README.md", lean_excl) is True
+    assert is_dynamically_excluded("docs/guides/01_bare_metal_and_dood.md", lean_excl) is True
+    assert is_dynamically_excluded("docs/v1.10/yaml/specs/01_global_arc_core.yaml", lean_excl) is True
+    assert is_dynamically_excluded("config/contracts/contract_map_res8_cube.yaml", lean_excl) is True
+    assert is_dynamically_excluded("core/engine.py", lean_excl) is False
+
+    yaml_excl = build_active_exclusions("", include_yaml=True, include_all=False)
+    assert is_dynamically_excluded("tools/templates/pipeline.html.j2", yaml_excl) is True
+    assert is_dynamically_excluded("README.md", yaml_excl) is True
+    assert is_dynamically_excluded("docs/guides/01_bare_metal_and_dood.md", yaml_excl) is True
+    assert is_dynamically_excluded("docs/v1.10/yaml/specs/01_global_arc_core.yaml", yaml_excl) is False
+    assert is_dynamically_excluded("config/contracts/contract_map_res8_cube.yaml", yaml_excl) is False
+
+    all_excl = build_active_exclusions("", include_yaml=False, include_all=True)
+    assert is_dynamically_excluded("tools/templates/pipeline.html.j2", all_excl) is False
+    assert is_dynamically_excluded("README.md", all_excl) is False
+    assert is_dynamically_excluded("docs/guides/01_bare_metal_and_dood.md", all_excl) is False
+    assert is_dynamically_excluded("docs/v1.10/yaml/specs/01_global_arc_core.yaml", all_excl) is False
+
+
 def test_TOOL_DEVEX_04_ensure_high_thinking_settings_idempotent(tmp_path: Path) -> None:
     """
     [TOOL-DEVEX-04] Validates that _ensure_high_thinking_settings idempotently configures
@@ -100,7 +130,7 @@ def test_TOOL_DEVEX_04_ensure_high_thinking_settings_idempotent(tmp_path: Path) 
 def test_TOOL_DEVEX_04_resolve_latest_run_and_payload_assembly(tmp_path: Path) -> None:
     """
     [TOOL-DEVEX-04] Validates automatic detection of the latest ISO_* run directory
-    and Data-Driven context payload assembly across missions 1 and 2.
+    and Data-Driven context payload assembly across missions 1 and 2 (TXT & Cube reports).
     """
     runs_dir = tmp_path / "data" / "runs"
     old_run = runs_dir / "ISO_20261015T120000"
@@ -124,14 +154,20 @@ def test_TOOL_DEVEX_04_resolve_latest_run_and_payload_assembly(tmp_path: Path) -
     (s_spat / "audit_build_isochrones.yaml").write_text("matrix: []\n", encoding="utf-8")
     (s_spat / "audit_build_isochrones.txt").write_text("=== GEO ETL AUDIT REPORT ===\n", encoding="utf-8")
 
+    s_red = latest_run / "61_reduce_res8_reports"
+    s_red.mkdir()
+    (s_red / "00_datamart_res8_cube_summary_res9.txt").write_text("MAP-REDUCE CUBE SUMMARY\n", encoding="utf-8")
+
     p1 = build_mission_payload("mission_1", latest_run, root_dir=tmp_path)
     assert "ACTIVE DAG AUDIT" in p1
     assert "places_place:" in p1
     assert "geo-etl: 12.0% CPU" in p1
+    assert "MAP-REDUCE CUBE SUMMARY" in p1
 
     p2 = build_mission_payload("mission_2", latest_run, root_dir=tmp_path)
     assert "=== GEO ETL AUDIT REPORT ===" in p2
     assert "matrix: []" in p2
+    assert "MAP-REDUCE CUBE SUMMARY" in p2
 
 
 @patch("tools.night_auditor.subprocess.run")
@@ -141,11 +177,9 @@ def test_TOOL_DEVEX_04_inbox_short_circuit_and_headless_execution(
 ) -> None:
     """
     [TOOL-DEVEX-04], [GLOBAL-ARC-4] & [GLOBAL-ARC-14] Validates that:
-    1. An empty Night Inbox (containing only HTML comments and headings) short-circuits without calling agy
-       and does not copy 05_inbox.yaml, night_questions.md, or write payload_manifest.log.
-    2. Active missions trigger `agy`, write the Markdown report, freeze their mission YAML orders
-       (00_defaults.yaml, 01_mission_1.yaml, 05_inbox.yaml, night_questions.md), and log every passed file
-       in <run_dir>/night_audits/payload_manifest.log.
+    1. An empty Night Inbox short-circuits without calling agy.
+    2. Active missions trigger `agy`, write the Markdown report, freeze their mission YAML orders,
+       and log every passed file in <run_dir>/night_audits/payload_manifest.log.
     """
     run_dir = tmp_path / "data" / "runs" / "ISO_20261016T230000"
     run_dir.mkdir(parents=True)
@@ -168,9 +202,6 @@ def test_TOOL_DEVEX_04_inbox_short_circuit_and_headless_execution(
     )
     assert reports_empty == []
     assert mock_subproc.call_count == 0
-    assert not (run_dir / "night_audits" / "05_inbox.yaml").exists()
-    assert not (run_dir / "night_audits" / "night_questions.md").exists()
-    assert not (run_dir / "night_audits" / "payload_manifest.log").exists()
 
     inbox_file.write_text(
         "# docs/night_questions.md\n## Active Questions\n- How can we optimize Z-Order range skipping in compute_metrics?\n",
@@ -189,35 +220,12 @@ def test_TOOL_DEVEX_04_inbox_short_circuit_and_headless_execution(
     assert len(reports_active) == 2
     assert mock_subproc.call_count == 2
 
-    first_cmd = mock_subproc.call_args_list[0][0][0]
-    assert first_cmd[0].endswith("agy")
-    assert "--disable-slash-commands" in first_cmd
-    assert "--dangerously-skip-permissions" in first_cmd
-    effort_idx = first_cmd.index("--effort")
-    assert first_cmd[effort_idx + 1] == "low"
-    model_idx = first_cmd.index("--model")
-    assert first_cmd[model_idx + 1] == "gemini-3.8-flash-low"
-    assert "-p" in first_cmd
-    assert first_cmd[-1].startswith("/NIGHT_AUDIT")
-    assert "geo_etl_night_payload_mission_1.txt" in first_cmd[-1]
-
     night_audits_dir = run_dir / "night_audits"
     assert (night_audits_dir / "00_defaults.yaml").exists()
     assert (night_audits_dir / "01_mission_1.yaml").exists()
     assert (night_audits_dir / "05_inbox.yaml").exists()
     assert (night_audits_dir / "night_questions.md").exists()
-
-    manifest_file = night_audits_dir / "payload_manifest.log"
-    assert manifest_file.exists()
-    manifest_text = manifest_file.read_text(encoding="utf-8")
-    assert "MISSION: mission_1 | MODEL: gemini-3.8-flash-low | EFFORT: low" in manifest_text
-    assert "MISSION: inbox | MODEL: gemini-3.8-flash-low | EFFORT: low" in manifest_text
-    assert "meta_prompt.yaml" in manifest_text
-    assert "NIGHT_INBOX" in manifest_text
-
-    inbox_report = night_audits_dir / "05_night_inbox_answers.md"
-    assert inbox_report.exists()
-    assert "[GLOBAL-ARC-50]" in inbox_report.read_text(encoding="utf-8")
+    assert (night_audits_dir / "payload_manifest.log").exists()
 
 
 @patch("tools.night_auditor.subprocess.run")

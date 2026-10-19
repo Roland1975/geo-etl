@@ -1,5 +1,5 @@
 # Makefile
-# VERSION ID: 22
+# VERSION ID: 23
 
 # Détection de l'environnement (Hôte vs DevContainer)
 DOCKER_ENV := $(wildcard /.dockerenv)
@@ -34,8 +34,11 @@ etl:
 # DEVEX CLI & QA TOOLS
 # ==========================================
 activate:
-	@if [ -z "$(aliases)" ]; then echo "❌ Usage : make activate aliases=\"0-7\""; exit 1; fi
-	@$(EXEC_SH) "python tools/toggle_aliases.py --aliases \"$(aliases)\""
+	@if [ -z "$(aliases)" ]; then echo "❌ Usage : make activate aliases=\"0-61\" [toi=...] [dataset=...]"; exit 1; fi
+	@CMD="python tools/toggle_aliases.py --aliases \"$(aliases)\""; \
+	if [ -n "$(toi)" ]; then CMD="$$CMD --toi \"$(toi)\""; fi; \
+	if [ -n "$(dataset)" ]; then CMD="$$CMD --dataset \"$(dataset)\""; fi; \
+	$(EXEC_SH) "$$CMD"
 
 # ==============================================================================
 # [TOOL-DEVEX-02] QA Viewer: Instant Visual Debugging (H3 / GeoJSON)
@@ -71,11 +74,6 @@ night-audit:
 #
 # DYNAMIQUE DE TÉLÉCHARGEMENT OVERTURE MAPS
 # ------------------------------------------------------------------------------
-# Le script lit par défaut `overture_source_dataset` défini dans l'INI 
-# et télécharge uniquement les thématiques activées sur `True`.
-#
-# CAS D'USAGE ET EXEMPLES :
-#
 # 1. Mode par défaut (Targeted Data Mart)
 #    make fetch-overture
 #    -> Lit l'INI. Télécharge le dataset par défaut avec les schémas actifs.
@@ -138,7 +136,7 @@ build-support: build-config
 	@echo "🏗 [1/5] BUILDING ADMINS AND TIMEZONES..."
 	@echo "=================================================="
 	@bash -c "set -o pipefail; $(COMPOSE) run --rm --entrypoint bash valhalla -c 'valhalla_build_admins -c /custom_files/valhalla.json /osm/belgium.osm.pbf && valhalla_build_timezones /custom_files/valhalla.json > /custom_files/timezone_data/timezones.sqlite' 2>&1 | tee data/valhalla_step1_support.log"
-	
+
 build-tiles:
 	@echo "=================================================="
 	@echo "🏗 [2/5] BUILDING ROAD ROUTING TILES..."
@@ -191,17 +189,50 @@ test:
 	fi
 
 doc:
-	@if [ -z "$(v)" ] \vert{}\vert{} [ -z "$(r)" ]; then echo "❌ Usage : make doc v=vX.XX r=data/runs/ISO_XXXXXX"; exit 1; fi
-	@$(EXEC_PY) tools/generate_docs.py $(v) --run-dir$(r)
+	@if [ -z "$(v)" ] || [ -z "$(r)" ]; then echo "❌ Usage : make doc v=vX.XX r=data/runs/ISO_XXXXXX"; exit 1; fi
+	@$(EXEC_PY) tools/generate_docs.py $(v) --run-dir $(r)
 
+# ==============================================================================
+# 📦 COMMAND: make export
+#
+# DYNAMIQUE D'EXPORTATION DU CONTEXTE CODEBASE POUR LLM (TOKEN ECONOMY)
+# ------------------------------------------------------------------------------
+# Par défaut (Mode Lean), l'exportateur optimise le budget de tokens (~35% d'économie)
+# en excluant les fichiers statiques rarement modifiés :
+#   - tools/templates/* (Templates Jinja2 de la Time Capsule HTML)
+#   - README.md et docs/guides/* (Documentation Markdown et guides d'infrastructure)
+#   - Tous les fichiers *.yaml (docs/<v>/yaml/*, config/contracts/*, config/nights_missions/*),
+#     à l'exception de meta_prompt.yaml qui reste TOUJOURS injecté en [SECTION 1].
+# Note : [SECTION 2: PROJECT TREE] liste toujours 100% de l'arborescence physique.
+#
+# CAS D'USAGE ET EXEMPLES :
+#
+# 1. Mode Lean par défaut (Code Python, SQL, INI, Tests — SANS les YAML ni Docs/Templates)
+#    make export v=v1.10
+#    -> Idéal pour 90% des sessions de développement et d'optimisation Python/DuckDB.
+#
+# 2. Mode SSOT YAML inclus (Code + Contrats/Specs/Pipeline YAML — SANS README.md et Guides/Templates)
+#    make export v=v1.10 yaml=1
+#    -> Idéal pour les sessions touchant aux contrats Parquet ou à la synchronisation YAML.
+#
+# 3. Mode Full Archive (100% du dépôt : Code + YAML + README.md + docs/guides/* + tools/templates/*)
+#    make export v=v1.10 all=1
+#    -> Idéal pour une session dédiée à la mise à jour de la documentation ou un audit complet.
+#
+# 4. Exclusions supplémentaires à la volée (cumulable avec le mode par défaut ou yaml=1)
+#    make export v=v1.10 excl="tests/*"
+#    make export v=v1.10 yaml=1 excl="tests/*,core/sql/*"
+# ------------------------------------------------------------------------------
 export:
-	@if [ -z "$(v)" ]; then echo "❌ Usage : make export v=vX.XX [excl=\"file1,dir/*,*.j2\"]"; exit 1; fi
+	@if [ -z "$(v)" ]; then echo "❌ Usage : make export v=vX.XX [yaml=1] [all=1] [excl=\"file1,dir/*\"]"; exit 1; fi
 	@CMD="chmod +x tools/export_codebase.py && python tools/export_codebase.py $(v)"; \
+	if [ -n "$(yaml)" ]; then CMD="$$CMD --include-yaml"; fi; \
+	if [ -n "$(all)" ]; then CMD="$$CMD --all"; fi; \
 	if [ -n "$(excl)" ]; then CMD="$$CMD --excl \"$(excl)\""; fi; \
 	$(EXEC_SH) "$$CMD"
 
 release:
-	@if [ -z "$(m)" ] \vert{}\vert{} [ -z "$(v)" ]; then echo "❌ Usage : make release m=\"feat: message\" v=vX.XX"; exit 1; fi
+	@if [ -z "$(m)" ] || [ -z "$(v)" ]; then echo "❌ Usage : make release m=\"feat: message\" v=vX.XX"; exit 1; fi
 	@$(EXEC_SH) "chmod +x tools/release.sh && ./tools/release.sh \"$(m)\" \"$(v)\""
 
 clean:
@@ -218,7 +249,7 @@ clean:
 update_paths:
 	@if [ -z "$(v)" ]; then \
 		echo "❌ Error: Variable 'v' (version) is required."; \
-		echo "💡 Usage : make update_paths v=v0.56"; \
+		echo "💡 Usage : make update_paths v=v1.10"; \
 		exit 1; \
 	fi
 	@if [ ! -d "docs/$(v)" ]; then \

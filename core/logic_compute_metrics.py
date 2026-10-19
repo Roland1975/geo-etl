@@ -1,10 +1,10 @@
 # core/logic_compute_metrics.py
-# VERSION ID: 41
+# VERSION ID: 42
 
-import duckdb
 import logging
 from pathlib import Path
 from typing import List, Dict, Any, Optional
+import duckdb
 
 from core.base_processor import BaseMapReduceProcessor
 from steps.utils_execution import format_dual_docker_telemetry
@@ -16,13 +16,36 @@ class MetricsComputeProcessor(BaseMapReduceProcessor):
     """
     [GLOBAL-ARC-42], [GLOBAL-ARC-45] & [GLOBAL-ARC-31] Map Phase: Distributed Metrics Computation
     inheriting BaseMapReduceProcessor.
-    Strictly exploits the Z-Ordered Flat Relational Schemas (valhalla_flat_h3 & Feature Store).
-    [GLOBAL-ARC-50] Partitions work across contiguous Z-Order ranges of origin_h3_cell
-    to guarantee 100% Parquet Zone Map data skipping and zero cross-worker duplication.
-    [GLOBAL-ARC-46] Real-Time Docker Socket Telemetry.
+    [REG-METRICS-01] Filters the Feature Store by compute_metrics.included_schemas and computes
+    14 cartesian-ready scalar counts across POIs, Parks, 4 Transit Stop modes, 4 Transit Route modes,
+    and 4 Habitable Road classes.
+    [GLOBAL-ARC-50] Partitions work across contiguous Z-Order ranges of origin_h3_cell.
     """
+
+    DEFAULT_INCLUDED_SCHEMAS: List[str] = [
+        "places_place",
+        "base_land_use",
+        "transportation_segment",
+        "transit_stop",
+        "transit_route"
+    ]
+
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config if config is not None else {}, load_spatial=True)
+
+    def _resolve_included_pairs_sql(self) -> str:
+        raw_schemas = (
+            self.config["compute_metrics.included_schemas"]
+            if "compute_metrics.included_schemas" in self.config
+            else self.DEFAULT_INCLUDED_SCHEMAS
+        )
+        clauses: List[str] = []
+        for s in raw_schemas:
+            clean = str(s).strip()
+            if "_" in clean:
+                theme, ftype = clean.split("_", 1)
+                clauses.append(f"(fs.theme = '{theme}' AND fs.type = '{ftype}')")
+        return " OR ".join(clauses) if clauses else "1=1"
 
     def _process_chunk(
         self,
@@ -31,7 +54,9 @@ class MetricsComputeProcessor(BaseMapReduceProcessor):
         matrix_expr: str,
         fs_expr: str,
         chunks_dir: Path,
-        cell_col: str
+        cell_col: str,
+        has_sem_cols: bool,
+        included_filter_sql: str
     ) -> None:
         conn_thread, row_group_size = self.init_worker_connection(
             self.config,
@@ -44,6 +69,9 @@ class MetricsComputeProcessor(BaseMapReduceProcessor):
             min_orig = int(batch_origins[0])
             max_orig = int(batch_origins[-1])
             chunk_path = chunks_dir / f"chunk_{chunk_id}.parquet"
+
+            prim_sel = "fs.primary_cat" if has_sem_cols else "'<NULL>'::VARCHAR AS primary_cat"
+            sec_sel = "fs.secondary_cat" if has_sem_cols else "'<NULL>'::VARCHAR AS secondary_cat"
 
             sql = f"""
             COPY (
@@ -65,18 +93,31 @@ class MetricsComputeProcessor(BaseMapReduceProcessor):
                         m.origin_h3_cell,
                         fs.theme,
                         fs.type,
-                        fs.entity_id
+                        fs.entity_id,
+                        {prim_sel},
+                        {sec_sel}
                     FROM chunk_matrix m
                     JOIN {fs_expr} fs ON m.h3_cell = fs.h3_index
+                    WHERE ({included_filter_sql})
                 )
                 SELECT
                     o.origin_h3_cell,
                     o.costing,
                     o.contour,
-                    COUNT(DISTINCT CASE WHEN j.theme = 'places' THEN j.entity_id END)::INTEGER AS accessible_places_count,
-                    COUNT(DISTINCT CASE WHEN j.theme = 'transit' AND j.type = 'stop' THEN j.entity_id END)::INTEGER AS accessible_transit_stops_count,
-                    COUNT(DISTINCT CASE WHEN j.theme = 'transit' AND j.type = 'route' THEN j.entity_id END)::INTEGER AS accessible_transit_routes_count,
-                    COUNT(DISTINCT CASE WHEN j.theme = 'buildings' THEN j.entity_id END)::INTEGER AS accessible_buildings_count
+                    COUNT(DISTINCT CASE WHEN j.theme = 'places' AND j.type = 'place' THEN j.entity_id END)::INTEGER AS accessible_places_count,
+                    COUNT(DISTINCT CASE WHEN j.theme = 'base' AND j.type = 'land_use' AND (j.primary_cat IN ('park', 'recreation') OR j.secondary_cat IN ('park', 'recreation', 'garden', 'nature_reserve')) THEN j.entity_id END)::INTEGER AS accessible_parks_count,
+                    COUNT(DISTINCT CASE WHEN j.theme = 'transit' AND j.type = 'stop' AND j.secondary_cat IN ('stop_tram', '0', 'tram') THEN j.entity_id END)::INTEGER AS accessible_stops_tram_count,
+                    COUNT(DISTINCT CASE WHEN j.theme = 'transit' AND j.type = 'stop' AND j.secondary_cat IN ('stop_bus', '3', 'bus', '<NULL>') THEN j.entity_id END)::INTEGER AS accessible_stops_bus_count,
+                    COUNT(DISTINCT CASE WHEN j.theme = 'transit' AND j.type = 'stop' AND j.secondary_cat IN ('stop_metro', '1', 'metro') THEN j.entity_id END)::INTEGER AS accessible_stops_metro_count,
+                    COUNT(DISTINCT CASE WHEN j.theme = 'transit' AND j.type = 'stop' AND j.secondary_cat IN ('stop_rail', '2', 'rail') THEN j.entity_id END)::INTEGER AS accessible_stops_rail_count,
+                    COUNT(DISTINCT CASE WHEN j.theme = 'transit' AND j.type = 'route' AND j.secondary_cat IN ('route_tram', '0', 'tram') THEN j.entity_id END)::INTEGER AS accessible_routes_tram_count,
+                    COUNT(DISTINCT CASE WHEN j.theme = 'transit' AND j.type = 'route' AND j.secondary_cat IN ('route_bus', '3', 'bus', '<NULL>') THEN j.entity_id END)::INTEGER AS accessible_routes_bus_count,
+                    COUNT(DISTINCT CASE WHEN j.theme = 'transit' AND j.type = 'route' AND j.secondary_cat IN ('route_metro', '1', 'metro') THEN j.entity_id END)::INTEGER AS accessible_routes_metro_count,
+                    COUNT(DISTINCT CASE WHEN j.theme = 'transit' AND j.type = 'route' AND j.secondary_cat IN ('route_rail', '2', 'rail') THEN j.entity_id END)::INTEGER AS accessible_routes_rail_count,
+                    COUNT(DISTINCT CASE WHEN j.theme = 'transportation' AND j.type = 'segment' AND j.primary_cat = 'primary' THEN j.entity_id END)::INTEGER AS accessible_roads_primary_count,
+                    COUNT(DISTINCT CASE WHEN j.theme = 'transportation' AND j.type = 'segment' AND j.primary_cat = 'secondary' THEN j.entity_id END)::INTEGER AS accessible_roads_secondary_count,
+                    COUNT(DISTINCT CASE WHEN j.theme = 'transportation' AND j.type = 'segment' AND j.primary_cat = 'tertiary' THEN j.entity_id END)::INTEGER AS accessible_roads_tertiary_count,
+                    COUNT(DISTINCT CASE WHEN j.theme = 'transportation' AND j.type = 'segment' AND j.primary_cat = 'residential' THEN j.entity_id END)::INTEGER AS accessible_roads_residential_count
                 FROM chunk_origins o
                 LEFT JOIN joined_data j ON o.origin_h3_cell = j.origin_h3_cell
                 GROUP BY o.origin_h3_cell, o.costing, o.contour
@@ -109,6 +150,11 @@ class MetricsComputeProcessor(BaseMapReduceProcessor):
         cols = [str(r[0]) for r in desc]
         cell_col = "isochrone_h3_cell" if "isochrone_h3_cell" in cols else cols[3]
 
+        fs_desc = self.conn.execute(f"DESCRIBE SELECT * FROM {fs_expr}").fetchall()
+        fs_cols = [str(r[0]) for r in fs_desc]
+        has_sem_cols = "primary_cat" in fs_cols and "secondary_cat" in fs_cols
+        included_filter_sql = self._resolve_included_pairs_sql()
+
         chunks_dir.mkdir(parents=True, exist_ok=True)
 
         batches, max_workers = self.compute_batches(distinct_origins, is_io_bound=False, use_batch_limit=True)
@@ -124,6 +170,8 @@ class MetricsComputeProcessor(BaseMapReduceProcessor):
             fs_expr,
             chunks_dir,
             cell_col,
+            has_sem_cols,
+            included_filter_sql,
             max_workers=max_workers
         )
 

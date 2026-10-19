@@ -1,8 +1,8 @@
 # config/contracts/contract_compute_metrics.yaml
-# VERSION ID: 08
+# VERSION ID: 09
 document:
   title: "GeoParquet Data Contracts - Analytics Metrics (Map Phase)"
-  description: "Contrat des Métriques d'Accessibilité partielles (Map-Reduce). En vertu de [GLOBAL-ARC-45], tous les tableaux VARCHAR[] ont été purgés pour garantir un schéma 100% scalaire (Zero Data Skew)."
+  description: "Contrat des Métriques d'Accessibilité partielles (Map-Reduce) ventilées par mode de transport et classe routière [GLOBAL-ARC-45] [REG-METRICS-01]."
 
 contracts:
   - executor: "exec_compute_metrics"
@@ -10,7 +10,7 @@ contracts:
     metadata:
       target_crs: "None"
       geometry: "None (Tabular)"
-      note: "Jointure EQUI-JOIN stricte entre la Matrice de Couverture plate et le Feature Store plat."
+      note: "Jointure EQUI-JOIN stricte entre la Matrice de Couverture plate et le Feature Store enrichi (Option B+C)."
     columns:
       - name: "origin_h3_cell"
         type: "BIGINT"
@@ -20,9 +20,29 @@ contracts:
         type: "INTEGER"
       - name: "accessible_places_count"
         type: "INTEGER"
-      - name: "accessible_transit_stops_count"
+      - name: "accessible_parks_count"
         type: "INTEGER"
-      - name: "accessible_transit_routes_count"
+      - name: "accessible_stops_tram_count"
         type: "INTEGER"
-      - name: "accessible_buildings_count"
+      - name: "accessible_stops_bus_count"
+        type: "INTEGER"
+      - name: "accessible_stops_metro_count"
+        type: "INTEGER"
+      - name: "accessible_stops_rail_count"
+        type: "INTEGER"
+      - name: "accessible_routes_tram_count"
+        type: "INTEGER"
+      - name: "accessible_routes_bus_count"
+        type: "INTEGER"
+      - name: "accessible_routes_metro_count"
+        type: "INTEGER"
+      - name: "accessible_routes_rail_count"
+        type: "INTEGER"
+      - name: "accessible_roads_primary_count"
+        type: "INTEGER"
+      - name: "accessible_roads_secondary_count"
+        type: "INTEGER"
+      - name: "accessible_roads_tertiary_count"
+        type: "INTEGER"
+      - name: "accessible_roads_residential_count"
         type: "INTEGER"

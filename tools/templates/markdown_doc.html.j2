@@ -1,0 +1,44 @@
+<!-- tools/templates/markdown_doc.html.j2 -->
+<!-- VERSION ID: TPL01 -->
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ title }} — GEO ETL {{ version }}</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <style>
+        body { padding-top: 1.5rem; padding-bottom: 3rem; font-size: 1.02rem; }
+        .doc-nav { background-color: var(--pico-form-element-disabled-background-color); border: 1px solid var(--pico-muted-border-color); border-radius: 8px; padding: 0.75rem 1.25rem; margin-bottom: 2rem; display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+        .doc-nav a { text-decoration: none; font-size: 0.85rem; padding: 4px 10px; border-radius: 4px; background: var(--pico-background-color); border: 1px solid var(--pico-muted-border-color); color: var(--pico-color); font-family: monospace; }
+        .doc-nav a.active { background: var(--pico-primary-background); color: var(--pico-primary-inverse); border-color: var(--pico-primary-background); font-weight: bold; }
+        .doc-card { background-color: var(--pico-form-element-disabled-background-color); border: 1px solid var(--pico-form-element-border-color); border-radius: 8px; padding: 2rem; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.15); }
+        .doc-card h1 { color: var(--pico-primary); border-bottom: 2px solid var(--pico-primary-background); padding-bottom: 0.5rem; margin-bottom: 1.25rem; font-size: 1.75rem; }
+        .doc-card h2 { color: #60a5fa; border-bottom: 1px solid var(--pico-muted-border-color); padding-bottom: 0.4rem; margin-top: 2rem; margin-bottom: 1rem; font-size: 1.35rem; }
+        .doc-card h3 { color: #34d399; margin-top: 1.5rem; margin-bottom: 0.75rem; font-size: 1.15rem; }
+        .doc-card pre { background-color: #0f172a; border: 1px solid var(--pico-muted-border-color); border-radius: 6px; padding: 1rem; overflow-x: auto; font-size: 0.88rem; }
+        .doc-card code { font-family: monospace; font-size: 0.9em; color: #fbbf24; }
+        .doc-card pre code { color: #e2e8f0; background: transparent; padding: 0; }
+        .doc-card table { width: 100%; font-size: 0.9rem; margin-top: 1rem; margin-bottom: 1.5rem; }
+        .doc-card th, .doc-card td { padding: 0.6rem 0.8rem; border-bottom: 1px solid var(--pico-muted-border-color); vertical-align: top; }
+        .doc-card th { background-color: rgba(59, 130, 246, 0.12); color: var(--pico-primary); font-weight: bold; }
+        .meta-banner { font-family: monospace; font-size: 0.82rem; color: var(--pico-muted-color); margin-bottom: 1rem; display: flex; justify-content: space-between; }
+    </style>
+</head>
+<body class="container">
+    <nav class="doc-nav">
+        <strong style="color: var(--pico-primary); margin-right: 0.4rem; font-size: 0.9rem;">📚 Time Capsule Docs ({{ version }}):</strong>
+        {% for nav in nav_links %}
+        <a href="{{ nav.href }}" class="{% if nav.href == current_file %}active{% endif %}">{{ nav.label }}</a>
+        {% endfor %}
+    </nav>
+
+    <article class="doc-card">
+        <div class="meta-banner">
+            <span>Source: <code>{{ source_path }}</code></span>
+            <span>Version: <strong>{{ version }}</strong></span>
+        </div>
+        {{ content_html | safe }}
+    </article>
+</body>
+</html>

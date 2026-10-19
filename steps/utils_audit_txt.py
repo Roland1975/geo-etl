@@ -1,6 +1,7 @@
 # steps/utils_audit_txt.py
-# VERSION ID: 03
+# VERSION ID: 04
 
+import re
 import duckdb
 import logging
 import pandas as pd
@@ -9,6 +10,33 @@ from typing import Dict, Any, List, Optional
 from steps.utils_execution import get_stage_dir_name, get_stage_run_dir
 
 logger = logging.getLogger(__name__)
+
+
+def get_top_level_struct_keys(struct_str: str) -> List[str]:
+    match = re.match(r"^STRUCT\((.*)\)$", struct_str, flags=re.DOTALL)
+    if not match:
+        return []
+    keys: List[str] = []
+    current_segment: List[str] = []
+    depth = 0
+    for char in match.group(1):
+        if char in ("(", "{", "["):
+            depth += 1
+        elif char in (")", "}", "]"):
+            depth -= 1
+        if char == "," and depth == 0:
+            seg = "".join(current_segment).strip()
+            k_match = re.match(r'^"?([a-zA-Z0-9_]+)"?\s+', seg) if seg else None
+            if k_match:
+                keys.append(k_match.group(1))
+            current_segment = []
+        else:
+            current_segment.append(char)
+    seg = "".join(current_segment).strip()
+    k_match = re.match(r'^"?([a-zA-Z0-9_]+)"?\s+', seg) if seg else None
+    if k_match:
+        keys.append(k_match.group(1))
+    return keys
 
 
 def _build_fast_schema_summary_df(conn: duckdb.DuckDBPyConnection, str_path: str) -> pd.DataFrame:

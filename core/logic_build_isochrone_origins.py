@@ -1,5 +1,5 @@
 # core/logic_build_isochrone_origins.py
-# VERSION ID: 09
+# VERSION ID: 11
 
 import time
 import logging
@@ -34,10 +34,6 @@ def resolve_anchor_cell(
 ) -> int:
     """
     [REG-VAL-04] & [REG-VAL-08] Concentric H3 Ring Search at Resolution 12.
-    1. Computes the mathematical WGS84 centroid of macro_cell and maps it to anchor_res (Res 12).
-    2. Tests Ring 0: returns immediately if the mathematical center cell is traversed by an eligible network.
-    3. Expands concentrically (k = 1, 2, ...) until at least one active Res 12 cell is found.
-    4. Selects deterministically by minimum angular distance to the mathematical centroid, then ascending BIGINT.
     """
     c_lat, c_lng = _CELL_TO_LATLNG(hex(macro_cell)[2:])
     raw_c12 = _LATLNG_TO_CELL(c_lat, c_lng, anchor_res)
@@ -53,17 +49,15 @@ def resolve_anchor_cell(
         except Exception:
             continue
 
-        candidates: List[int] = []
-        for rc in ring_raw:
-            rc_int = rc if isinstance(rc, int) else int(rc, 16)
-            if rc_int in active_res12_cells:
-                candidates.append(rc_int)
-
+        candidates = [
+            (rc if isinstance(rc, int) else int(rc, 16))
+            for rc in ring_raw
+            if (rc if isinstance(rc, int) else int(rc, 16)) in active_res12_cells
+        ]
         if candidates:
             def _deterministic_key(cand: int) -> Tuple[float, int]:
                 lat, lng = _CELL_TO_LATLNG(hex(cand)[2:])
-                dist_sq = round((lat - c_lat) ** 2 + (lng - c_lng) ** 2, 14)
-                return (dist_sq, cand)
+                return (round((lat - c_lat) ** 2 + (lng - c_lng) ** 2, 14), cand)
 
             return min(candidates, key=_deterministic_key)
 
@@ -79,14 +73,9 @@ class IsochroneOriginsProcessor(BaseMapReduceProcessor):
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=True)
-        if "global.origin_anchor_h3_resolution" in self.config:
-            self.anchor_res = int(self.config["global.origin_anchor_h3_resolution"])
-        else:
-            self.anchor_res = 12
-
+        self.anchor_res = int(self.config["global.origin_anchor_h3_resolution"]) if "global.origin_anchor_h3_resolution" in self.config else 12
         if "build_isochrones.habitable_roads_classes" in self.config:
-            raw_classes = self.config["build_isochrones.habitable_roads_classes"]
-            self.habitable_roads_classes = [str(c) for c in raw_classes]
+            self.habitable_roads_classes = [str(c) for c in self.config["build_isochrones.habitable_roads_classes"]]
         else:
             self.habitable_roads_classes = ["primary", "secondary", "tertiary", "residential"]
 
@@ -96,59 +85,45 @@ class IsochroneOriginsProcessor(BaseMapReduceProcessor):
         anchor_res: Optional[int] = None,
         target_conn: Optional[duckdb.DuckDBPyConnection] = None
     ) -> Set[int]:
-        """
-        [REG-VAL-04] Extracts the reference set of H3 Res 12 cells traversed by eligible
-        habitable roads (primary, secondary, tertiary, residential) and surface transit (tram '0', bus '3').
-        """
         active_conn = target_conn if target_conn is not None else self.conn
         res_target = anchor_res if anchor_res is not None else self.anchor_res
         geom_queries: List[str] = []
         classes_sql = ", ".join([f"'{c}'" for c in self.habitable_roads_classes])
 
+        wkb_wgs84_expr = """
+            CASE WHEN ST_XMin(geometry) >= -180.0 AND ST_XMax(geometry) <= 180.0
+                      AND ST_YMin(geometry) >= -90.0 AND ST_YMax(geometry) <= 90.0
+                 THEN ST_AsWKB(geometry)
+                 ELSE ST_AsWKB(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84')) END
+        """
+
         for schema, tbl in source_tables.items():
             try:
-                desc = active_conn.execute(f"DESCRIBE SELECT * FROM {tbl}").fetchall()
-                cols = [str(r[0]) for r in desc]
+                cols = [str(r[0]) for r in active_conn.execute(f"DESCRIBE SELECT * FROM {tbl}").fetchall()]
             except duckdb.Error:
                 continue
-
             if "geometry" not in cols:
                 continue
 
-            wkb_wgs84_expr = """
-                CASE
-                    WHEN ST_XMin(geometry) >= -180.0 AND ST_XMax(geometry) <= 180.0
-                         AND ST_YMin(geometry) >= -90.0 AND ST_YMax(geometry) <= 90.0
-                    THEN ST_AsWKB(geometry)
-                    ELSE ST_AsWKB(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84'))
-                END
-            """
-
             if schema == "transportation_segment":
                 geom_queries.append(f"""
-                    SELECT {wkb_wgs84_expr} AS wkb_wgs84
-                    FROM {tbl}
-                    WHERE geometry IS NOT NULL
-                      AND NOT (ST_XMin(geometry) = 0.0 AND ST_YMin(geometry) = 0.0)
+                    SELECT {wkb_wgs84_expr} AS wkb_wgs84 FROM {tbl}
+                    WHERE geometry IS NOT NULL AND NOT (ST_XMin(geometry) = 0.0 AND ST_YMin(geometry) = 0.0)
                       AND misc['class'] IN ({classes_sql})
                 """)
             elif schema == "transit_route":
                 geom_queries.append(f"""
-                    SELECT {wkb_wgs84_expr} AS wkb_wgs84
-                    FROM {tbl}
-                    WHERE geometry IS NOT NULL
-                      AND NOT (ST_XMin(geometry) = 0.0 AND ST_YMin(geometry) = 0.0)
-                      AND COALESCE(CAST(misc['route_type'] AS VARCHAR), '3') IN ('0', '3')
+                    SELECT {wkb_wgs84_expr} AS wkb_wgs84 FROM {tbl}
+                    WHERE geometry IS NOT NULL AND NOT (ST_XMin(geometry) = 0.0 AND ST_YMin(geometry) = 0.0)
+                      AND COALESCE(CAST(misc['route_type'] AS VARCHAR), 'route_bus') IN ('0', '3', 'route_tram', 'route_bus')
                 """)
 
         if not geom_queries:
             return set()
 
-        unified_geoms = " UNION ALL ".join(geom_queries)
         rows = active_conn.execute(f"""
             SELECT DISTINCT unnest(h3_polygon_wkb_to_cells_udf(wkb_wgs84, {res_target})) AS cell_12
-            FROM ({unified_geoms})
-            WHERE wkb_wgs84 IS NOT NULL
+            FROM ({" UNION ALL ".join(geom_queries)}) WHERE wkb_wgs84 IS NOT NULL
         """).fetchall()
         return {int(r[0]) for r in rows if r[0] is not None}
 
@@ -176,26 +151,25 @@ class IsochroneOriginsProcessor(BaseMapReduceProcessor):
 
         for schema, tbl in source_tables.items():
             try:
-                desc = active_conn.execute(f"DESCRIBE SELECT * FROM {tbl}").fetchall()
-                cols = [str(r[0]) for r in desc]
+                cols = [str(r[0]) for r in active_conn.execute(f"DESCRIBE SELECT * FROM {tbl}").fetchall()]
             except duckdb.Error:
                 continue
-
             if h3_col not in cols:
                 continue
 
             if schema == "transportation_segment":
                 union_queries.append(f"""
                     SELECT unnest({h3_col}) AS h3_cell, CAST(misc['class'] AS VARCHAR) AS infra_type
-                    FROM {tbl}
-                    WHERE {h3_col} IS NOT NULL AND misc['class'] IN ({classes_sql})
+                    FROM {tbl} WHERE {h3_col} IS NOT NULL AND misc['class'] IN ({classes_sql})
                 """)
             else:
                 union_queries.append(f"""
                     SELECT unnest({h3_col}) AS h3_cell,
-                           'transit_' || COALESCE(CAST(misc['route_type'] AS VARCHAR), 'route') AS infra_type
-                    FROM {tbl}
-                    WHERE {h3_col} IS NOT NULL
+                           CASE WHEN COALESCE(CAST(misc['route_type'] AS VARCHAR), '') LIKE 'route_%'
+                                  OR COALESCE(CAST(misc['route_type'] AS VARCHAR), '') LIKE 'transit_%'
+                                THEN CAST(misc['route_type'] AS VARCHAR)
+                                ELSE 'transit_' || COALESCE(CAST(misc['route_type'] AS VARCHAR), 'route') END AS infra_type
+                    FROM {tbl} WHERE {h3_col} IS NOT NULL
                 """)
 
         if not union_queries:
@@ -203,21 +177,18 @@ class IsochroneOriginsProcessor(BaseMapReduceProcessor):
             return
 
         if active_res12_cells is None:
-            active_res12_cells = self.extract_active_anchor_cells(
-                source_tables, anchor_res=self.anchor_res, target_conn=active_conn
-            )
+            active_res12_cells = self.extract_active_anchor_cells(source_tables, anchor_res=self.anchor_res, target_conn=active_conn)
 
-        eligible_types = self.habitable_roads_classes + ["transit_0", "transit_3", "transit_2", "transit_1", "transit_route"]
+        eligible_types = self.habitable_roads_classes + [
+            "route_tram", "route_bus", "route_metro", "route_rail",
+            "transit_0", "transit_3", "transit_2", "transit_1", "transit_route"
+        ]
         eligible_sql = ", ".join([f"'{t}'" for t in eligible_types])
 
         grouped_rows = active_conn.execute(f"""
-            SELECT
-                h3_cell::BIGINT AS origin_h3_cell,
-                list(DISTINCT infra_type ORDER BY infra_type) AS infra_types
-            FROM ({" UNION ALL ".join(union_queries)})
-            WHERE h3_cell IS NOT NULL
-            GROUP BY h3_cell
-            HAVING list_has_any(list(DISTINCT infra_type), [{eligible_sql}])
+            SELECT h3_cell::BIGINT AS origin_h3_cell, list(DISTINCT infra_type ORDER BY infra_type) AS infra_types
+            FROM ({" UNION ALL ".join(union_queries)}) WHERE h3_cell IS NOT NULL
+            GROUP BY h3_cell HAVING list_has_any(list(DISTINCT infra_type), [{eligible_sql}])
             ORDER BY origin_h3_cell
         """).fetchall()
 
@@ -230,30 +201,17 @@ class IsochroneOriginsProcessor(BaseMapReduceProcessor):
         infra_lists = [list(r[1]) if r[1] is not None else [] for r in grouped_rows]
 
         arrow_tbl = pa.Table.from_arrays(
-            [
-                pa.array(orig_cells, type=pa.int64()),
-                pa.array(anchor_cells, type=pa.int64()),
-                pa.array(infra_lists, type=pa.list_(pa.string()))
-            ],
-            schema=pa.schema([
-                pa.field("origin_h3_cell", pa.int64()),
-                pa.field("origin_anchor_h3_cell", pa.int64()),
-                pa.field("infra_types", pa.list_(pa.string()))
-            ])
+            [pa.array(orig_cells, type=pa.int64()), pa.array(anchor_cells, type=pa.int64()), pa.array(infra_lists, type=pa.list_(pa.string()))],
+            schema=pa.schema([pa.field("origin_h3_cell", pa.int64()), pa.field("origin_anchor_h3_cell", pa.int64()), pa.field("infra_types", pa.list_(pa.string()))])
         )
 
         view_name = f"tmp_arrow_origins_res{resolution}"
         active_conn.register(view_name, arrow_tbl)
         active_conn.execute(f"""
             CREATE TABLE {output_table_name} AS
-            SELECT
-                origin_h3_cell::BIGINT AS origin_h3_cell,
-                origin_anchor_h3_cell::BIGINT AS origin_anchor_h3_cell,
-                infra_types::VARCHAR[] AS infra_types
-            FROM {view_name}
-            ORDER BY origin_h3_cell
+            SELECT origin_h3_cell::BIGINT AS origin_h3_cell, origin_anchor_h3_cell::BIGINT AS origin_anchor_h3_cell,
+                   infra_types::VARCHAR[] AS infra_types
+            FROM {view_name} ORDER BY origin_h3_cell
         """)
         active_conn.unregister(view_name)
         log_perf(f"1. Deterministic H3 Res {self.anchor_res} Ring-Anchored Origins (Res {resolution})", t0, context_id, conn=active_conn)
-        # Note: _create_empty_relation_on and process_resolutions_concurrently removed (inherited from BaseMapReduceProcessor [GLOBAL-ARC-31]).
-        

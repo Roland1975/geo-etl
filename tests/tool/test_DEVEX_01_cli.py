@@ -1,5 +1,5 @@
 # tests/tool/test_DEVEX_01_cli.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import time
 from pathlib import Path
@@ -16,15 +16,17 @@ def test_DEVEX_01_parse_aliases_dag() -> None:
     execution_order = [
         {"idx": 0, "id": "ingest_overture_transit"},
         {"idx": 10, "id": "build_entity_store"},
-        {"idx": 11, "id": "filter_entity_store"},
+        {"idx": 11, "id": "build_entity_clipped_store"},
+        {"idx": 12, "id": "filter_entity_store"},
         {"idx": 20, "id": "build_feature_store"},
         {"idx": 31, "id": "build_isochrones"}
     ]
 
     assert parse_aliases("10", execution_order) == {"build_entity_store"}
-    assert parse_aliases("0-11", execution_order) == {
+    assert parse_aliases("0-12", execution_order) == {
         "ingest_overture_transit",
         "build_entity_store",
+        "build_entity_clipped_store",
         "filter_entity_store"
     }
     assert parse_aliases("10,build_isochrones", execution_order) == {
@@ -38,10 +40,9 @@ def test_DEVEX_01_non_destructive_override_generation_and_resolution(tmp_path: P
     """
     [TOOL-DEVEX-01] & [GLOBAL-ARC-35] Validates non-destructive override generation:
     1. Base config/ini/*.ini files remain 100% untouched.
-    2. Case B (Partial selection): Generates override/ISO_<date>_override.ini with enabled=false
-       for inactive stages and enabled=true + load_<dep>_current_run + fallback_* for active stages.
-    3. Case A (All stages selected): Generates an empty override/ISO_<date>_override.ini file
-       that neutralizes any previous partial override.
+    2. Every generated override/ISO_<date>_override.ini systematically stamps [global] active_toi
+       and [ingest_overture_transit] overture_source_dataset.
+    3. Case B (Partial selection) & Case A (Full DAG selection) resolve accurately via load_config.
     """
     ini_dir = tmp_path / "ini"
     ini_dir.mkdir()
@@ -50,14 +51,23 @@ def test_DEVEX_01_non_destructive_override_generation_and_resolution(tmp_path: P
 
     execution_order = [
         {"idx": 0, "id": "ingest_overture_transit"},
-        {"idx": 11, "id": "filter_entity_store"}
+        {"idx": 12, "id": "filter_entity_store"}
     ]
+
+    global_ini = ini_dir / "00_global.ini"
+    global_ini.write_text(
+        "[global]\n"
+        "active_toi = uccle_commune\n"
+        "toi_uccle_commune = [4.3100, 50.7600, 4.4000, 50.8300]\n",
+        encoding="utf-8"
+    )
 
     ingest_ini = ini_dir / "ingest_overture_transit.ini"
     ingest_raw = (
         "[ingest_overture_transit]\n"
         "enabled = True\n"
         "depends_on = []\n"
+        "overture_source_dataset = uccle_commune\n"
     )
     ingest_ini.write_text(ingest_raw, encoding="utf-8")
 
@@ -73,7 +83,6 @@ def test_DEVEX_01_non_destructive_override_generation_and_resolution(tmp_path: P
     )
     filter_ini.write_text(filter_raw, encoding="utf-8")
 
-    # Case B: Partial activation (only filter_entity_store)
     override_b = update_ini_files(
         {"filter_entity_store"},
         execution_order,
@@ -86,12 +95,11 @@ def test_DEVEX_01_non_destructive_override_generation_and_resolution(tmp_path: P
     assert override_b.exists()
 
     override_b_content = override_b.read_text(encoding="utf-8")
-    assert "[ingest_overture_transit]\nenabled = false" in override_b_content
+    assert "[global]\nactive_toi = uccle_commune" in override_b_content
+    assert "overture_source_dataset = uccle_commune" in override_b_content
+    assert "[ingest_overture_transit]\noverture_source_dataset = uccle_commune\nenabled = false" in override_b_content
     assert "[filter_entity_store]\nenabled = true" in override_b_content
     assert "load_ingest_overture_transit_current_run = false" in override_b_content
-    assert "fallback_ingest_overture_transit_dir = data/in/ingest_overture_transit_stable" in override_b_content
-    assert "fallback_ingest_overture_transit_run_id = ISO_20261001T120000" in override_b_content
-    assert "fallback_dir = data/in/filter_entity_store_stable" in override_b_content
 
     merged_b = load_config(
         ini_dir_name=ini_dir.as_posix(),
@@ -102,7 +110,6 @@ def test_DEVEX_01_non_destructive_override_generation_and_resolution(tmp_path: P
     assert merged_b["filter_entity_store.enabled"] is True
     assert merged_b["filter_entity_store.load_ingest_overture_transit_current_run"] is False
 
-    # Case A: Full DAG selection -> empty override file neutralizes previous partial override
     time.sleep(1.1)
     override_a = generate_override_file(
         {"ingest_overture_transit", "filter_entity_store"},
@@ -111,7 +118,9 @@ def test_DEVEX_01_non_destructive_override_generation_and_resolution(tmp_path: P
         override_dir=override_dir
     )
     assert override_a.exists()
-    assert override_a.read_text(encoding="utf-8") == ""
+    override_a_content = override_a.read_text(encoding="utf-8")
+    assert "[global]\nactive_toi = uccle_commune" in override_a_content
+    assert "[ingest_overture_transit]\noverture_source_dataset = uccle_commune" in override_a_content
 
     merged_a = load_config(
         ini_dir_name=ini_dir.as_posix(),

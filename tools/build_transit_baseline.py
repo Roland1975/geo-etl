@@ -1,5 +1,5 @@
 # tools/build_transit_baseline.py
-# VERSION ID: 04
+# VERSION ID: 06
 
 import sys
 import logging
@@ -28,6 +28,21 @@ def _extract_gtfs_parquets(config: Dict[str, Any], baseline_dir: Path) -> None:
 
     base_dir = Path(str(config["global.gtfs_base_dir"]))
     folders = config["global.gtfs_folders"]
+    rt_map = config["global.transit_route_types"] if "global.transit_route_types" in config else {
+        "0": {"stop_label": "stop_tram", "route_label": "route_tram"},
+        "1": {"stop_label": "stop_metro", "route_label": "route_metro"},
+        "2": {"stop_label": "stop_rail", "route_label": "route_rail"},
+        "3": {"stop_label": "stop_bus", "route_label": "route_bus"}
+    }
+
+    stop_case_clauses = " ".join([
+        f"WHEN CAST(r.route_type AS VARCHAR) = '{k}' THEN '{v['stop_label']}'"
+        for k, v in rt_map.items()
+    ])
+    route_case_clauses = " ".join([
+        f"WHEN CAST(r.route_type AS VARCHAR) = '{k}' THEN '{v['route_label']}'"
+        for k, v in rt_map.items()
+    ])
 
     stops_queries = []
     routes_queries = []
@@ -53,34 +68,81 @@ def _extract_gtfs_parquets(config: Dict[str, Any], baseline_dir: Path) -> None:
                 f"DESCRIBE SELECT * FROM read_csv_auto('{stops_file_path.as_posix()}', header=true, ALL_VARCHAR=TRUE)"
             ).fetchall()
             headers = [r[0] for r in desc]
-            stop_code_expr = "stop_code" if "stop_code" in headers else "NULL"
+            stop_code_expr = "s.stop_code" if "stop_code" in headers else "NULL"
+            default_stop_label = "stop_rail" if operator_name.upper() == "SNCB" else "stop_bus"
 
-            # [REG-GTFS-01] Strict Multi-GTFS ID Prefixing
-            stops_sql = f"""
-                SELECT
-                    '{operator_name}_' || stop_id AS id,
-                    ST_GeomFromText('POINT(' || stop_lon || ' ' || stop_lat || ')') AS geometry,
-                    'transit' AS theme,
-                    'stop' AS type,
-                    1 AS version,
-                    {{'xmin': CAST(stop_lon AS DOUBLE), 'ymin': CAST(stop_lat AS DOUBLE), 'xmax': CAST(stop_lon AS DOUBLE), 'ymax': CAST(stop_lat AS DOUBLE)}} AS bbox,
-                    current_timestamp::VARCHAR AS update_time,
-                    {{'operator': '{operator_name}', 'name': stop_name, 'stop_code': {stop_code_expr}}} AS misc
-                FROM read_csv_auto('{stops_file_path.as_posix()}', header=true, ALL_VARCHAR=TRUE)
-            """
+            has_schedule_join = (
+                (op_dir / "stop_times.txt").exists()
+                and (op_dir / "trips.txt").exists()
+                and (op_dir / "routes.txt").exists()
+            )
+
+            if has_schedule_join:
+                stops_sql = f"""
+                    SELECT
+                        '{operator_name}_' || s.stop_id AS id,
+                        ST_Multi(ST_GeomFromText('POINT(' || s.stop_lon || ' ' || s.stop_lat || ')')) AS geometry,
+                        'transit' AS theme,
+                        'stop' AS type,
+                        1 AS version,
+                        {{'xmin': CAST(s.stop_lon AS DOUBLE), 'ymin': CAST(s.stop_lat AS DOUBLE), 'xmax': CAST(s.stop_lon AS DOUBLE), 'ymax': CAST(s.stop_lat AS DOUBLE)}} AS bbox,
+                        current_timestamp::VARCHAR AS update_time,
+                        {{
+                            'operator': '{operator_name}',
+                            'name': s.stop_name,
+                            'stop_code': {stop_code_expr},
+                            'route_type': COALESCE(m.route_types[1], '{default_stop_label}'),
+                            'route_types': COALESCE(m.route_types, ['{default_stop_label}']::VARCHAR[])
+                        }} AS misc
+                    FROM read_csv_auto('{stops_file_path.as_posix()}', header=true, ALL_VARCHAR=TRUE) s
+                    LEFT JOIN (
+                        SELECT
+                            st.stop_id,
+                            list_sort(list(DISTINCT CASE {stop_case_clauses} ELSE '{default_stop_label}' END)) AS route_types
+                        FROM read_csv_auto('{op_dir.as_posix()}/stop_times.txt', header=true, ALL_VARCHAR=TRUE) st
+                        JOIN read_csv_auto('{op_dir.as_posix()}/trips.txt', header=true, ALL_VARCHAR=TRUE) t ON st.trip_id = t.trip_id
+                        JOIN read_csv_auto('{op_dir.as_posix()}/routes.txt', header=true, ALL_VARCHAR=TRUE) r ON t.route_id = r.route_id
+                        GROUP BY st.stop_id
+                    ) m ON s.stop_id = m.stop_id
+                """
+            else:
+                stops_sql = f"""
+                    SELECT
+                        '{operator_name}_' || s.stop_id AS id,
+                        ST_Multi(ST_GeomFromText('POINT(' || s.stop_lon || ' ' || s.stop_lat || ')')) AS geometry,
+                        'transit' AS theme,
+                        'stop' AS type,
+                        1 AS version,
+                        {{'xmin': CAST(s.stop_lon AS DOUBLE), 'ymin': CAST(s.stop_lat AS DOUBLE), 'xmax': CAST(s.stop_lon AS DOUBLE), 'ymax': CAST(s.stop_lat AS DOUBLE)}} AS bbox,
+                        current_timestamp::VARCHAR AS update_time,
+                        {{
+                            'operator': '{operator_name}',
+                            'name': s.stop_name,
+                            'stop_code': {stop_code_expr},
+                            'route_type': '{default_stop_label}',
+                            'route_types': ['{default_stop_label}']::VARCHAR[]
+                        }} AS misc
+                    FROM read_csv_auto('{stops_file_path.as_posix()}', header=true, ALL_VARCHAR=TRUE) s
+                """
             stops_queries.append(stops_sql)
 
             if (op_dir / "shapes.txt").exists() and (op_dir / "trips.txt").exists() and (op_dir / "routes.txt").exists():
+                default_route_label = "route_rail" if operator_name.upper() == "SNCB" else "route_bus"
                 routes_sql = f"""
                     SELECT
                         '{operator_name}_' || r.route_id || '_' || s.shape_id AS id,
-                        s.geometry,
+                        ST_Multi(s.geometry) AS geometry,
                         'transit' AS theme,
                         'route' AS type,
                         1 AS version,
                         {{'xmin': ST_XMin(s.geometry), 'ymin': ST_YMin(s.geometry), 'xmax': ST_XMax(s.geometry), 'ymax': ST_YMax(s.geometry)}} AS bbox,
                         current_timestamp::VARCHAR AS update_time,
-                        {{'operator': '{operator_name}', 'route_short_name': r.route_short_name, 'route_long_name': r.route_long_name, 'route_type': CAST(r.route_type AS VARCHAR)}} AS misc
+                        {{
+                            'operator': '{operator_name}',
+                            'route_short_name': r.route_short_name,
+                            'route_long_name': r.route_long_name,
+                            'route_type': CASE {route_case_clauses} ELSE '{default_route_label}' END
+                        }} AS misc
                     FROM (
                         SELECT shape_id,
                                ST_MakeLine(list(ST_Point(TRY_CAST(shape_pt_lon AS DOUBLE), TRY_CAST(shape_pt_lat AS DOUBLE)) ORDER BY TRY_CAST(shape_pt_sequence AS INTEGER))) AS geometry
