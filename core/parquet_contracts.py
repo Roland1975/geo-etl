@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 26
+# VERSION ID: 28
 
 import re
 import duckdb
@@ -77,26 +77,22 @@ class ParquetContractValidator:
             target_exec = cls._normalize_executor_id(exec_name)
             for c in data.get("contracts", []):
                 c_exec = cls._normalize_executor_id(str(c.get("executor", "")))
-                if c_exec.startswith(target_exec) or c.get("contract_id", "") == exec_name:
-                    if t and c.get("theme") not in [t, "ALL_ACTIVE_THEMES", None]:
-                        continue
-                    if ft and c.get("type") not in [ft, None]:
-                        continue
+                if (c_exec.startswith(target_exec) or c.get("contract_id", "") == exec_name) and (
+                    not t or c.get("theme") in [t, "ALL_ACTIVE_THEMES", None]
+                ) and (not ft or c.get("type") in [ft, None]):
                     return c
             return None
 
         contract = _find(executor_name, theme, feature_type)
         if not contract:
             raise ValueError(f"[GLOBAL-ARC-30] Missing SSOT contract for executor '{executor_name}' (Theme: {theme}, Type: {feature_type})")
-
         columns = {col["name"]: col["type"] for col in contract.get("columns", []) if "name" in col and "type" in col}
         parent_exec = contract.get("inherits_from")
         if parent_exec:
             parent_contract = _find(str(parent_exec), theme, feature_type)
-            if parent_contract:
-                for col in parent_contract.get("columns", []):
-                    if "name" in col and "type" in col and col["name"] not in columns:
-                        columns[col["name"]] = col["type"]
+            for col in (parent_contract.get("columns", []) if parent_contract else []):
+                if "name" in col and "type" in col and col["name"] not in columns:
+                    columns[col["name"]] = col["type"]
             for col in contract.get("added_columns", []):
                 if "name" in col and "type" in col:
                     columns[col["name"]] = col["type"]
@@ -162,13 +158,17 @@ class ParquetContractValidator:
     def get_accessibility_flag_columns(cls, config: Optional[Dict[str, Any]] = None) -> List[str]:
         from config.settings import CONFIG
         cfg = config if config is not None else CONFIG
-        targets = (
-            [str(t) for t in cfg["build_context_store_res10.accessibility_targets"]]
-            if "build_context_store_res10.accessibility_targets" in cfg
-            else list(DEFAULT_ACCESSIBILITY_TARGETS)
-        )
-        profiles = cfg["global.routing_profiles"] if "global.routing_profiles" in cfg else []
-        cols = [f"is_{t}_{int(p['contour'])}_{str(p['mode'])}" for t in targets for p in profiles if isinstance(p, dict) and "mode" in p and "contour" in p]
+        raw_targets = cfg["build_context_store_res10.accessibility_targets"]
+        raw_profiles = cfg["global.routing_profiles"]
+        if not isinstance(raw_targets, list) or not isinstance(raw_profiles, list):
+            raise TypeError("[GLOBAL-ARC-25] 'accessibility_targets' and 'routing_profiles' must be lists.")
+        targets = [str(t) for t in raw_targets]
+        cols = [
+            f"is_{t}_{int(p['contour'])}_{str(p['mode'])}"
+            for t in targets
+            for p in raw_profiles
+            if isinstance(p, dict) and "mode" in p and "contour" in p
+        ]
         return list(dict.fromkeys(cols))
 
     @classmethod
@@ -212,45 +212,47 @@ class ParquetContractValidator:
         try:
             str_path = file_path.as_posix()
             res_count = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{str_path}')").fetchone()
-            is_empty_file = (res_count is not None and res_count[0] == 0)
-            actual_columns = {row[0]: row[1] for row in conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{str_path}')").fetchall()}
-            is_flat_h3 = ("isochrone_h3_cell" in expected_contract)
-            if is_flat_h3:
-                for act_col, act_type in actual_columns.items():
-                    if "[" in act_type or "LIST" in act_type.upper() or "ARRAY" in act_type.upper():
-                        _raise_contract_error(f"[GLOBAL-ARC-45] Flat Schema Violation in {file_path.name}: Nested ARRAY/LIST column '{act_col}' ({act_type}) is strictly forbidden.")
+            is_empty = (res_count is not None and res_count[0] == 0)
+            actual_cols = {r[0]: r[1] for r in conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{str_path}')").fetchall()}
+            is_flat_h3, is_wide_res11 = ("isochrone_h3_cell" in expected_contract), ("h3_res11" in expected_contract)
+            if is_flat_h3 or is_wide_res11:
+                for act_col, act_type in actual_cols.items():
+                    if "[" in act_type or any(t in act_type.upper() for t in ("LIST", "ARRAY", "STRUCT", "MAP")):
+                        _raise_contract_error(f"[GLOBAL-ARC-45] Flat Schema Violation in {file_path.name}: Nested column '{act_col}' ({act_type}) is strictly forbidden.")
 
-            for col_name, expected_type in expected_contract.items():
-                if col_name not in actual_columns:
+            for col_name, exp_type in expected_contract.items():
+                if col_name not in actual_cols:
                     _raise_contract_error(f"{rule_tag} Contract Violation: Missing mandatory column '{col_name}' in {file_path.name}", ValueError)
-                actual_type = actual_columns[col_name]
-                norm_exp = expected_type.replace('"', "").replace("'", "").replace(" ", "").lower()
-                norm_act = actual_type.replace('"', "").replace("'", "").replace(" ", "").lower()
-                if expected_type.startswith("GEOMETRY"):
-                    if not actual_type.startswith("GEOMETRY"):
-                        if is_empty_file and actual_type == "BLOB":
-                            logger.info(f"   [GLOBAL-ARC-38] Bypassing GEOMETRY->BLOB type erosion on physically empty Parquet file '{file_path.name}'.")
+                act_type = actual_cols[col_name]
+                n_exp, n_act = exp_type.replace('"', "").replace("'", "").replace(" ", "").lower(), act_type.replace('"', "").replace("'", "").replace(" ", "").lower()
+                if exp_type.startswith("GEOMETRY"):
+                    if not act_type.startswith("GEOMETRY"):
+                        if is_empty and act_type == "BLOB":
                             continue
-                        _raise_contract_error(f"{rule_tag} Type mismatch for '{col_name}'. Expected GEOMETRY, got {actual_type}")
-                    if expected_type != "GEOMETRY" and norm_exp != norm_act:
-                        _raise_contract_error(f"{rule_tag} CRS/Geometry mismatch for '{col_name}'. Expected {expected_type}, got {actual_type}")
-                elif expected_type.startswith("BIGINT[") and not actual_type.startswith("BIGINT["):
-                    _raise_contract_error(f"{rule_tag} Type mismatch for '{col_name}'. Expected array of BIGINT, got {actual_type}")
-                elif expected_type.startswith("VARCHAR[") and not actual_type.startswith("VARCHAR["):
-                    _raise_contract_error(f"{rule_tag} Type mismatch for '{col_name}'. Expected array of VARCHAR, got {actual_type}")
-                elif expected_type.startswith(("MAP", "STRUCT")):
-                    prefix = "MAP" if expected_type.startswith("MAP") else "STRUCT"
-                    if not actual_type.startswith(prefix) or (expected_type != prefix and norm_exp != norm_act):
-                        _raise_contract_error(f"{rule_tag} Type mismatch for '{col_name}'. Expected {expected_type}, got {actual_type}")
-                elif norm_exp != norm_act:
-                    _raise_contract_error(f"{rule_tag} Type mismatch for '{col_name}'. Expected {expected_type}, got {actual_type}")
+                        _raise_contract_error(f"{rule_tag} Type mismatch for '{col_name}'. Expected GEOMETRY, got {act_type}")
+                    if exp_type != "GEOMETRY" and n_exp != n_act:
+                        _raise_contract_error(f"{rule_tag} CRS/Geometry mismatch for '{col_name}'. Expected {exp_type}, got {act_type}")
+                elif exp_type.startswith("BIGINT[") and not act_type.startswith("BIGINT["):
+                    _raise_contract_error(f"{rule_tag} Type mismatch for '{col_name}'. Expected array of BIGINT, got {act_type}")
+                elif exp_type.startswith("VARCHAR[") and not act_type.startswith("VARCHAR["):
+                    _raise_contract_error(f"{rule_tag} Type mismatch for '{col_name}'. Expected array of VARCHAR, got {act_type}")
+                elif exp_type.startswith(("MAP", "STRUCT")):
+                    pfx = "MAP" if exp_type.startswith("MAP") else "STRUCT"
+                    if not act_type.startswith(pfx) or (exp_type != pfx and n_exp != n_act):
+                        _raise_contract_error(f"{rule_tag} Type mismatch for '{col_name}'. Expected {exp_type}, got {act_type}")
+                elif n_exp != n_act:
+                    _raise_contract_error(f"{rule_tag} Type mismatch for '{col_name}'. Expected {exp_type}, got {act_type}")
 
-            if require_misc and ("misc" not in actual_columns or not actual_columns["misc"].startswith("STRUCT")):
+            if require_misc and ("misc" not in actual_cols or not actual_cols["misc"].startswith("STRUCT")):
                 _raise_contract_error(f"{rule_tag} Contract Violation: 'misc' column missing or not a STRUCT in {file_path.name}")
-            if is_flat_h3 and not is_empty_file:
-                unsorted = conn.execute(f"SELECT COUNT(*) FROM (SELECT origin_h3_cell, isochrone_h3_cell, LAG(origin_h3_cell) OVER () AS prev_orig, LAG(isochrone_h3_cell) OVER () AS prev_cell FROM read_parquet('{str_path}')) WHERE prev_orig > origin_h3_cell OR (prev_orig = origin_h3_cell AND prev_cell > isochrone_h3_cell)").fetchone()
+            if is_flat_h3 and not is_empty:
+                unsorted = conn.execute(f"SELECT COUNT(*) FROM (SELECT origin_h3_cell, isochrone_h3_cell, LAG(origin_h3_cell) OVER () AS po, LAG(isochrone_h3_cell) OVER () AS pc FROM read_parquet('{str_path}')) WHERE po > origin_h3_cell OR (po = origin_h3_cell AND pc > isochrone_h3_cell)").fetchone()
                 if unsorted and unsorted[0] > 0:
                     _raise_contract_error(f"[GLOBAL-ARC-50] Z-Order Sorting Violation in {file_path.name}: Rows are not strictly ordered by (origin_h3_cell, isochrone_h3_cell).", ValueError)
+            if is_wide_res11 and not is_empty:
+                unsorted_11 = conn.execute(f"SELECT COUNT(*) FROM (SELECT h3_res11, LAG(h3_res11) OVER () AS p11 FROM read_parquet('{str_path}')) WHERE p11 > h3_res11").fetchone()
+                if unsorted_11 and unsorted_11[0] > 0:
+                    _raise_contract_error(f"[GLOBAL-ARC-50] Z-Order Sorting Violation in {file_path.name}: Rows are not strictly ordered by h3_res11.", ValueError)
             return True
         except duckdb.Error as e:
             logger.error(f"[GLOBAL-ARC-27] Failed to introspect parquet file for contract validation: {file_path.name} - {e}")

@@ -1,5 +1,5 @@
 # core/udfs_valhalla_io.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import json
 import logging
@@ -40,6 +40,7 @@ def build_valhalla_isochrone_udf(
     """
     [GLOBAL-ARC-12] & [GLOBAL-ARC-49] Vectorized PyArrow UDF for Valhalla HTTP Calls.
     [GLOBAL-ARC-23] Anti-OOM: Converts GeoJSON to binary WKB immediately and returns pa.binary().
+    [GLOBAL-ARC-25] Strict profile key access (Zero permissive .get()).
     [GLOBAL-ARC-39] Zero-Nested Threading: 1 synchronous HTTP session per worker.
     [REG-GEN-DAT-01] Injects deterministic reference date_time on transit routing calls.
     [REG-VAL-05] Routes pedestrian approach options (walking_speed, walkway_factor,
@@ -105,8 +106,8 @@ def build_valhalla_isochrone_udf(
 
             if costing in smoothing_profiles and contour in smoothing_profiles[costing]:
                 profile = smoothing_profiles[costing][contour]
-                req_payload["denoise"] = float(profile.get("denoise", 1.0))
-                req_payload["generalize"] = float(profile.get("generalize", 0.0))
+                req_payload["denoise"] = float(profile["denoise"])
+                req_payload["generalize"] = float(profile["generalize"])
 
             if custom_opts:
                 if "costing_options" not in req_payload:
@@ -126,7 +127,7 @@ def build_valhalla_isochrone_udf(
                 response = session.post(f"{api_url}/isochrone", json=req_payload, timeout=timeout_sec)
                 response.raise_for_status()
                 data = response.json()
-                features = data.get("features", [])
+                features = data["features"] if "features" in data else []
                 if features:
                     geom_shape = shapely.geometry.shape(features[0]["geometry"])
                     results.append(_sanitize_polygonal_geom(geom_shape))

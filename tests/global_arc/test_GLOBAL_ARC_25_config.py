@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_25_config.py
-# VERSION ID: 14
+# VERSION ID: 15
 
 import re
 import pytest
@@ -132,10 +132,13 @@ def test_GLOBAL_CFG_02_base_executor_active_schemas_filtering(tmp_path: Path) ->
 
 def test_GLOBAL_ARC_25_no_permissive_config_get_in_codebase() -> None:
     """
-    [GLOBAL-ARC-25] Static Meta-Test: Permissive config.get() Prohibition.
-    Scans core/, executors/, steps/, and tools/ to guarantee zero calls to config.get() or self.config.get().
+    [GLOBAL-ARC-25] Static Meta-Test: Permissive config.get() and inputs_dict.get() Prohibition.
+    Scans core/, executors/, steps/, and tools/ to guarantee zero calls to config.get(), self.config.get(),
+    or self.inputs_dict.get().
     """
-    forbidden_re = re.compile(r"\b(?:self\.)?config\.get\s*\(|\bCONFIG\.get\s*\(")
+    forbidden_re = re.compile(
+        r"\b(?:self\.)?config\.get\s*\(|\bCONFIG\.get\s*\(|\b(?:self\.)?inputs_dict\.get\s*\("
+    )
     target_dirs = [Path("core"), Path("executors"), Path("steps"), Path("tools")]
     violations = []
 
@@ -150,7 +153,7 @@ def test_GLOBAL_ARC_25_no_permissive_config_get_in_codebase() -> None:
 
     if violations:
         pytest.fail(
-            "[GLOBAL-ARC-25] Permissive config.get() detected in production modules:\n"
+            "[GLOBAL-ARC-25] Permissive .get() detected in production modules:\n"
             + "\n".join(violations)
         )
 

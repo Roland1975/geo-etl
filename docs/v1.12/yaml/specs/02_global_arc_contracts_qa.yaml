@@ -1,5 +1,5 @@
-# docs/v1.11/yaml/specs/02_global_arc_contracts_qa.yaml
-# VERSION ID: 11
+# docs/v1.12/yaml/specs/02_global_arc_contracts_qa.yaml
+# VERSION ID: 12
 document:
   title: "Architectural Constraints - Contracts, Lineage & DevEx (GLOBAL-ARC 28-39)"
   description: "Règles régissant les mocks pilotés par contrat, le socle OOP de tests, l'idempotence des UDFs, la validation Zero Trust, la préservation du CRS et la prévention des deadlocks."
@@ -33,9 +33,11 @@ specifications:
     perimeters:
       - "GLOBAL"
       - "TESTS"
+      - "build_context_store_res10"
+      - "build_wide_feature_table_res11"
     title: "Code Deduplication, 100% OOP Base Orchestration & Fractal Hygiene"
-    description: "100 % des processeurs métier (core/logic_*.py) doivent hériter de BaseProcessor ou BaseMapReduceProcessor, et 100 % des exécuteurs DAG (executors/exec_*.py) doivent hériter de BaseExecutor ou BaseRoutingExecutor. Centralise l'enregistrement idempotent des UDFs (safe_register_udf), les mappings sémantiques SSOT (get_semantic_filter_mappings) et l'inspection statique hors commentaires des meta-tests. Impose le plafond fractal unifié (<= 260 lignes Python) et la conformité des en-têtes VERSION ID multi-langages (.py, .yaml, .ini, .sql)."
-    implementation: "BaseProcessor, BaseMapReduceProcessor, BaseExecutor, BaseRoutingExecutor, safe_register_udf(), register_core_spatial_udfs(), ParquetContractValidator.get_semantic_filter_mappings(), execute_concurrent_batch(), trigger_continuous_audits(), resolve_dependencies(), read_code_without_comments()"
+    description: "100 % des processeurs métier (core/logic_*.py) doivent hériter de BaseProcessor, BaseMapReduceProcessor ou BaseWideContextProcessor, et 100 % des exécuteurs DAG (executors/exec_*.py) doivent hériter de BaseExecutor ou BaseRoutingExecutor. Centralise l'introspection SQL (get_relation_columns, resolve_entity_id_expr), le cycle de vie des processeurs (managed_processor), l'enregistrement idempotent des UDFs (safe_register_udf), les mappings sémantiques SSOT (get_semantic_filter_mappings) et l'inspection statique hors commentaires des meta-tests. Impose le plafond fractal unifié (<= 260 lignes Python) et la conformité des en-têtes VERSION ID multi-langages (.py, .yaml, .ini, .sql)."
+    implementation: "BaseProcessor, BaseMapReduceProcessor, BaseWideContextProcessor, BaseExecutor, BaseRoutingExecutor, safe_register_udf(), register_core_spatial_udfs(), ParquetContractValidator.get_semantic_filter_mappings(), execute_concurrent_batch(), trigger_continuous_audits(), resolve_dependencies(), read_code_without_comments()"
     test_binding: "core/base_processor.py, executors/base_executor.py, test_GLOBAL_ARC_31_utils.py, tests/base_test.py"
 
   - id: "GLOBAL-ARC-32"
@@ -85,6 +87,9 @@ specifications:
       - "smooth_isochrones"
       - "assemble_metrics"
       - "topology_face_to_face"
+      - "build_context_store_res10"
+      - "build_wide_feature_table_res11"
+      - "map_res8_cube"
     title: "Zero Trust Pre-Export Validation (SSOT Shield)"
     description: "Toute écriture vers un fichier GeoParquet final doit être précédée d'une validation Fail-Fast via ParquetContractValidator tracée via le rule_tag."
     implementation: "ParquetContractValidator.validate_file(rule_tag)"

@@ -1,10 +1,10 @@
 # core/utils_stats.py
-# VERSION ID: 02
+# VERSION ID: 04
 
 from typing import Dict, List, Optional, Tuple, Any
 from config.settings import CONFIG
 
-DEFAULT_RESOLUTION = 9
+DEFAULT_RESOLUTION: int = int(CONFIG["global.active_h3_resolution"])
 
 ENTITY_STAGE_IDS: List[Tuple[str, str]] = [
     ("ingest_overture_transit", "00_ingest_overture_transit"),
@@ -14,37 +14,6 @@ ENTITY_STAGE_IDS: List[Tuple[str, str]] = [
 ]
 
 ENTITY_STAGES: List[str] = [label for _, label in ENTITY_STAGE_IDS]
-
-DEFAULT_WIDE_CUBE_DIMS: List[str] = [
-    "has_bld_residential",
-    "is_face_to_secondary",
-    "is_facing_road_with_tram",
-    "is_facing_road_with_bus",
-    "is_park_5_pedestrian",
-]
-
-DEFAULT_THEME_DIMENSIONS: Dict[str, List[str]] = {
-    "addresses_address": ["misc.postcode", "misc.street"],
-    "base_land_use": ["misc.subtype", "misc.class"],
-    "base_water": ["misc.class", "misc.subtype"],
-    "buildings_building": ["misc.subtype", "misc.class"],
-    "places_place": ["misc.basic_category", "misc.category"],
-    "transportation_segment": ["misc.class", "misc.subclass"],
-    "transit_stop": ["misc.operator", "misc.route_type"],
-    "transit_route": ["misc.operator", "misc.route_type"],
-}
-
-DEFAULT_STAGE_DIMENSIONS: Dict[str, List[str]] = {
-    "build_feature_store": ["theme", "type", "primary_cat", "secondary_cat"],
-    "build_isochrone_origins": ["resolution", "domain", "infra_type"],
-    "build_isochrones": ["costing", "contour", "is_island"],
-    "polyfill_isochrones": ["costing", "contour", "is_island"],
-    "smooth_isochrones": ["costing", "contour", "is_island"],
-    "assemble_metrics": ["costing", "contour", "metric_domain", "metric_category"],
-    "topology_face_to_face": ["subtype", "class", "facing_road_class", "best_pass", "corner_cardinality"],
-    "build_context_store_res10": list(DEFAULT_WIDE_CUBE_DIMS),
-    "build_wide_feature_table_res11": list(DEFAULT_WIDE_CUBE_DIMS),
-}
 
 METRIC_COLUMN_DOMAINS: List[Tuple[str, str, str]] = [
     ("accessible_places_count", "places", "places_all"),
@@ -65,28 +34,42 @@ METRIC_COLUMN_DOMAINS: List[Tuple[str, str, str]] = [
 
 
 def get_theme_dimensions(config: Optional[Dict[str, Any]] = None) -> Dict[str, List[str]]:
+    """
+    [GLOBAL-ARC-25] & [TOOL-STATS-01] Strict lookup of thematic cube dimensions without silent fallback.
+    """
     cfg = config if config is not None else CONFIG
-    if "global.cube_theme_dimensions" in cfg and isinstance(cfg["global.cube_theme_dimensions"], dict):
-        return {str(k): [str(x) for x in v] for k, v in cfg["global.cube_theme_dimensions"].items()}
-    return dict(DEFAULT_THEME_DIMENSIONS)
+    raw = cfg["global.cube_theme_dimensions"]
+    if not isinstance(raw, dict):
+        raise TypeError("[GLOBAL-ARC-25] 'global.cube_theme_dimensions' must be a dict.")
+    return {str(k): [str(x) for x in v] for k, v in raw.items()}
 
 
 def get_stage_dimensions(config: Optional[Dict[str, Any]] = None) -> Dict[str, List[str]]:
+    """
+    [GLOBAL-ARC-25] & [TOOL-STATS-01] Strict lookup of analytical stage cube dimensions without silent fallback.
+    """
     cfg = config if config is not None else CONFIG
-    if "global.cube_stage_dimensions" in cfg and isinstance(cfg["global.cube_stage_dimensions"], dict):
-        return {str(k): [str(x) for x in v] for k, v in cfg["global.cube_stage_dimensions"].items()}
-    return dict(DEFAULT_STAGE_DIMENSIONS)
+    raw = cfg["global.cube_stage_dimensions"]
+    if not isinstance(raw, dict):
+        raise TypeError("[GLOBAL-ARC-25] 'global.cube_stage_dimensions' must be a dict.")
+    return {str(k): [str(x) for x in v] for k, v in raw.items()}
 
 
 def get_stage_cube_dimensions(config: Optional[Dict[str, Any]], stage_id: str) -> List[str]:
+    """
+    [GLOBAL-ARC-25] & [TOOL-STATS-01] Resolves up to 5 cube dimensions for a given stage strictly from INI.
+    """
     cfg = config if config is not None else CONFIG
     stage_key = f"{stage_id}.cube_dimensions"
-    if stage_key in cfg and isinstance(cfg[stage_key], list) and cfg[stage_key]:
-        return [str(x) for x in cfg[stage_key][:5]]
+    if stage_key in cfg:
+        raw_stage = cfg[stage_key]
+        if not isinstance(raw_stage, list) or not raw_stage:
+            raise ValueError(f"[GLOBAL-ARC-25] '{stage_key}' must be a non-empty list.")
+        return [str(x) for x in raw_stage[:5]]
     stage_dims = get_stage_dimensions(cfg)
-    if stage_id in stage_dims and stage_dims[stage_id]:
-        return [str(x) for x in stage_dims[stage_id][:5]]
-    return list(DEFAULT_STAGE_DIMENSIONS.get(stage_id, DEFAULT_WIDE_CUBE_DIMS))[:5]
+    if stage_id not in stage_dims or not stage_dims[stage_id]:
+        raise KeyError(f"[GLOBAL-ARC-25] Missing cube dimensions for stage '{stage_id}'.")
+    return [str(x) for x in stage_dims[stage_id][:5]]
 
 
 def resolve_context_res10_dim_sql(dim_name: str) -> str:

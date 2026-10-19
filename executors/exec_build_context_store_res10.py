@@ -1,11 +1,10 @@
 # executors/exec_build_context_store_res10.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from core.engine import get_duckdb_connection
 from core.logic_build_context_store_res10 import ContextStoreRes10Processor
 from core.parquet_contracts import ParquetContractValidator
 from executors.base_executor import BaseRoutingExecutor
@@ -19,13 +18,7 @@ class BuildContextStoreRes10Executor(BaseRoutingExecutor):
     [REG-WIDE-01] & [GLOBAL-ARC-31] DAG Stage 51: Structured Context Store Res 10 (STRUCT & MAP).
     """
     def _discover_inputs(self) -> Tuple[Dict[str, str], Optional[str], Optional[str], Dict[Tuple[str, int], str]]:
-        flt_tables: Dict[str, str] = {}
-        flt_dir = self.inputs_dict.get("filter_entity_store") if "filter_entity_store" in self.inputs_dict else None
-        for schema in self.get_active_schemas():
-            fname = f"{schema}_{self.toi_name}.parquet"
-            cand = (flt_dir / fname) if (flt_dir and (flt_dir / fname).exists()) else self.find_upstream_file(fname)
-            if cand is not None and cand.exists():
-                flt_tables[schema] = f"read_parquet('{cand.as_posix()}')"
+        flt_tables = self.discover_upstream_schema_exprs(dep_id="filter_entity_store")
 
         topo_file = self.find_upstream_file(f"face_to_face_store_{self.toi_name}.parquet")
         topo_expr = f"read_parquet('{topo_file.as_posix()}')" if topo_file else None
@@ -35,10 +28,14 @@ class BuildContextStoreRes10Executor(BaseRoutingExecutor):
         fs_expr = f"read_parquet('{fs_file.as_posix()}')" if fs_file else None
 
         polyfill_exprs: Dict[Tuple[str, int], str] = {}
-        poly_dir = self.inputs_dict.get("polyfill_isochrones") if "polyfill_isochrones" in self.inputs_dict else None
+        poly_dir = self.inputs_dict["polyfill_isochrones"] if "polyfill_isochrones" in self.inputs_dict else None
         for _, mode, contour, _ in self.iter_routing_profiles(sep="_"):
             iso_name = self.iso_filename(mode, contour)
-            p_cand = (poly_dir / iso_name) if (poly_dir and (poly_dir / iso_name).exists()) else self.find_upstream_file(iso_name)
+            p_cand = (
+                (poly_dir / iso_name)
+                if (poly_dir is not None and (poly_dir / iso_name).exists())
+                else self.find_upstream_file(iso_name)
+            )
             if p_cand is not None and p_cand.exists():
                 polyfill_exprs[(mode, contour)] = f"read_parquet('{p_cand.as_posix()}')"
 
@@ -58,9 +55,7 @@ class BuildContextStoreRes10Executor(BaseRoutingExecutor):
         out_table = "out_context_store_res10"
         out_parquet = self.out_dir / f"context_store_res10_{self.toi_name}.parquet"
 
-        conn = get_duckdb_connection(self.config, context_id=f"exec_{self.dag_id}")
-        processor = ContextStoreRes10Processor(conn, config=self.config)
-        try:
+        with self.managed_processor(ContextStoreRes10Processor, context_id=f"exec_{self.dag_id}") as (conn, processor):
             processor.process_context_store(
                 flt_tables=flt_tables,
                 topo_store_expr=topo_expr,
@@ -83,11 +78,6 @@ class BuildContextStoreRes10Executor(BaseRoutingExecutor):
                 f"({out_parquet.name}). | {format_dual_docker_telemetry()}"
             )
             self.finalize_audits(glob_pattern="context_store_res10_*.parquet", audit_fn=trigger_continuous_audits)
-        except Exception as e:
-            logger.error(f"Critical execution error in BuildContextStoreRes10Executor: {e}")
-            raise e
-        finally:
-            conn.close()
 
 
 def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:

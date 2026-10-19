@@ -1,23 +1,30 @@
 # executors/base_executor.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import logging
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Dict, Any, List, Optional, Iterator, Tuple, Callable
+from typing import Dict, Any, List, Optional, Iterator, Tuple, Callable, Type, TypeVar
 import duckdb
 
 from config.settings import OVERTURE_SCHEMAS
+from core.base_processor import BaseProcessor
+from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
 from steps.utils_execution import get_stage_run_dir, trigger_continuous_audits
 
 logger = logging.getLogger(__name__)
 
+P = TypeVar("P", bound=BaseProcessor)
+
 
 class BaseExecutor:
     """
     [GLOBAL-ARC-31] & [REG-GEN-SRC-01] Base OOP Orchestrator for DAG Executors.
-    Centralizes TOI lookup [GLOBAL-ARC-25], upstream file discovery, throttled Parquet export [GLOBAL-ARC-43],
-    Zero-Trust validation [GLOBAL-ARC-36], and continuous audits [TOOL-AUDIT-00].
+    Centralizes TOI lookup [GLOBAL-ARC-25], upstream file & schema discovery,
+    managed DuckDB processor lifecycle [GLOBAL-ARC-23] [GLOBAL-ARC-27],
+    throttled Parquet export [GLOBAL-ARC-43], Zero-Trust validation [GLOBAL-ARC-36],
+    and continuous audits [TOOL-AUDIT-00].
     """
     def __init__(self, config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:
         self.config = config
@@ -51,7 +58,55 @@ class BaseExecutor:
             elif global_key in self.config and bool(self.config[global_key]):
                 active.append(s)
         return active
-    
+
+    def discover_upstream_schema_exprs(
+        self,
+        schemas: Optional[List[str]] = None,
+        dep_id: str = "filter_entity_store"
+    ) -> Dict[str, str]:
+        """
+        [GLOBAL-ARC-25] & [GLOBAL-ARC-31] Discovers upstream Parquet tables across active or specified schemas
+        without any permissive .get() access.
+        """
+        target_schemas = schemas if schemas is not None else self.get_active_schemas()
+        dep_dir = self.inputs_dict[dep_id] if dep_id in self.inputs_dict else None
+        exprs: Dict[str, str] = {}
+        for schema in target_schemas:
+            fname = f"{schema}_{self.toi_name}.parquet"
+            cand = (
+                (dep_dir / fname)
+                if (dep_dir is not None and (dep_dir / fname).exists())
+                else self.find_upstream_file(fname)
+            )
+            if cand is not None and cand.exists():
+                exprs[schema] = f"read_parquet('{cand.as_posix()}')"
+        return exprs
+
+    @contextmanager
+    def managed_processor(
+        self,
+        proc_cls: Type[P],
+        context_id: str,
+        **proc_kwargs: Any
+    ) -> Iterator[Tuple[duckdb.DuckDBPyConnection, P]]:
+        """
+        [GLOBAL-ARC-23], [GLOBAL-ARC-27] & [GLOBAL-ARC-31] Context manager instantiating an isolated
+        DuckDB connection and processor, logging and propagating exceptions (Fail-Fast),
+        and guaranteeing processor.cleanup() and conn.close() on exit.
+        """
+        conn = get_duckdb_connection(self.config, context_id=context_id)
+        if "config" not in proc_kwargs:
+            proc_kwargs["config"] = self.config
+        processor: P = proc_cls(conn, **proc_kwargs)
+        try:
+            yield conn, processor
+        except Exception as e:
+            logger.error(f"[GLOBAL-ARC-27] Critical execution error in '{context_id}': {e}")
+            raise e
+        finally:
+            processor.cleanup()
+            conn.close()
+
     def export_and_validate(
         self,
         conn: duckdb.DuckDBPyConnection,
@@ -99,7 +154,7 @@ class BaseExecutor:
 
 class BaseRoutingExecutor(BaseExecutor):
     """
-    [GLOBAL-ARC-31] & [REG-VAL-05] Specialized Base Class for Routing & Metrics Executors (Aliases 25-32).
+    [GLOBAL-ARC-31] & [REG-VAL-05] Specialized Base Class for Routing & Metrics Executors.
     """
     def __init__(self, config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dict[str, Path]) -> None:
         super().__init__(config, run_dir, alias_name, inputs_dict)

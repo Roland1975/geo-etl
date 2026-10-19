@@ -1,5 +1,5 @@
 # tests/reg/test_REG_H3_SCH_01_parquet_contracts.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
@@ -57,9 +57,9 @@ class TestRegH3Sch01ParquetContracts(BaseGeoETLTest):
 
     def test_REG_H3_SCH_01_master_and_clipped_schema_conformity(self) -> None:
         """
-        [REG-H3-SCH-01] End-to-end Master & Clipped Schema Enforcement through
-        SpatialIndexingProcessor (10_build_entity_store) and EntityClippedStoreProcessor (11_build_entity_clipped_store).
-        Verifies that multi-cell geometries recompute fragment-specific h3_res10 arrays rather than duplicating the parent array.
+        [REG-H3-SCH-01], [GLOBAL-ARC-44] & [GLOBAL-ARC-48] End-to-end Master & Clipped Schema Enforcement
+        through SpatialIndexingProcessor (10_build_entity_store) and EntityClippedStoreProcessor
+        (11_build_entity_clipped_store with stream_view=True and Map-Reduce _process_chunk).
         """
         contract_ingest = ParquetContractValidator._get_contract("exec_ingest_overture_transit")
         rows = [{
@@ -72,7 +72,7 @@ class TestRegH3Sch01ParquetContracts(BaseGeoETLTest):
         }]
         self.given_table("mock_roads", contract_ingest, rows)
 
-        processor = SpatialIndexingProcessor(self.db, [4.34, 50.80, 4.37, 50.82], [8, 9, 10])
+        processor = SpatialIndexingProcessor(self.db, [4.34, 50.80, 4.37, 50.82], [8, 9, 10], config=self.config)
         processor.process_feature("mock_roads", "out_master", "transportation", "segment")
 
         out_file = self.tmp_path / "out_master.parquet"
@@ -90,23 +90,26 @@ class TestRegH3Sch01ParquetContracts(BaseGeoETLTest):
         parent_res10 = self.db.execute("SELECT h3_res10 FROM out_master WHERE id = 'road-1'").fetchone()[0]  # type: ignore
 
         clip_proc = EntityClippedStoreProcessor(self.db, config=self.config)
-        clip_proc.process_feature("out_master", "out_clipped", "transportation", "segment")
+        try:
+            clip_proc.process_feature("out_master", "out_clipped", "transportation", "segment", stream_view=True)
 
-        out_clip_file = self.tmp_path / "out_clipped.parquet"
-        self.db.execute(f"COPY out_clipped TO '{out_clip_file.as_posix()}' (FORMAT PARQUET)")
+            out_clip_file = self.tmp_path / "out_clipped.parquet"
+            self.db.sql("FROM out_clipped").write_parquet(out_clip_file.as_posix())
 
-        expected_clipped = ParquetContractValidator.get_clipped_schema_contract([8, 9, 10])
-        assert ParquetContractValidator.validate_file(
-            self.db,
-            out_clip_file,
-            expected_clipped,
-            require_misc=True,
-            rule_tag="[REG-H3-SCH-01]"
-        ), "Clipped Schema deviates from SSOT YAML specification."
+            expected_clipped = ParquetContractValidator.get_clipped_schema_contract([8, 9, 10])
+            assert ParquetContractValidator.validate_file(
+                self.db,
+                out_clip_file,
+                expected_clipped,
+                require_misc=True,
+                rule_tag="[REG-H3-SCH-01]"
+            ), "Clipped Schema deviates from SSOT YAML specification."
 
-        clip_rows = self.db.execute("SELECT id, entity_id, h3_cell, h3_res10 FROM out_clipped").fetchall()
-        assert len(clip_rows) >= 2, "Multi-cell road segment must be physically split into >= 2 H3 cell fragments."
-        assert all(r[1] == "road-1" and r[0].startswith("road-1_") and r[2] > 0 for r in clip_rows)
-        assert all(0 < len(r[3]) < len(parent_res10) for r in clip_rows), (
-            "Each clipped Res 9 fragment must only carry its own local h3_res10 cells, not the full parent h3_res10 array."
-        )
+            clip_rows = self.db.execute("SELECT id, entity_id, h3_cell, h3_res10 FROM out_clipped").fetchall()
+            assert len(clip_rows) >= 2, "Multi-cell road segment must be physically split into >= 2 H3 cell fragments."
+            assert all(r[1] == "road-1" and r[0].startswith("road-1_") and r[2] > 0 for r in clip_rows)
+            assert all(0 < len(r[3]) < len(parent_res10) for r in clip_rows), (
+                "Each clipped Res 9 fragment must only carry its own local h3_res10 cells, not the full parent h3_res10 array."
+            )
+        finally:
+            clip_proc.cleanup()

@@ -1,5 +1,5 @@
 # tools/utils_night_auditor.py
-# VERSION ID: 05
+# VERSION ID: 07
 
 import json
 import logging
@@ -122,14 +122,17 @@ def build_mission_payload(
         chunks.append(q_block)
     if bool(m_cfg["include_dag_audit"]):
         chunks.append(_fmt_block("dag_routing_audit.txt", run_dir / "dag_routing_audit.txt"))
-    if bool(m_cfg["include_telemetry_log"]) and (run_dir / "execution.log").exists():
-        kw = ("📊", "⏳", "✅", "❌", "WARNING", "ERROR", "geo-etl:", "valhalla:", "Routing", "Partitioning")
-        raw_ln = (run_dir / "execution.log").read_text(encoding="utf-8", errors="ignore").splitlines()
-        excerpt = "\n".join([ln for ln in raw_ln if any(k in ln for k in kw)][-int(defaults["telemetry_log_max_lines"]):])
-        chunks.append(f"\n========================================\nFILE : execution.log (Telemetry & Performance Excerpt)\n========================================\n{excerpt}\n")
+    if bool(m_cfg["include_telemetry_log"]):
+        dyn_log = run_dir / f"execution_{run_dir.name}.log"
+        log_path = dyn_log if dyn_log.exists() else (run_dir / "execution.log")
+        if log_path.exists():
+            kw = ("📊", "⏳", "✅", "❌", "WARNING", "ERROR", "geo-etl:", "valhalla:", "Routing", "Partitioning")
+            raw_ln = log_path.read_text(encoding="utf-8", errors="ignore").splitlines()
+            excerpt = "\n".join([ln for ln in raw_ln if any(k in ln for k in kw)][-int(defaults["telemetry_log_max_lines"]):])
+            chunks.append(f"\n========================================\nFILE : {log_path.name} (Telemetry & Performance Excerpt)\n========================================\n{excerpt}\n")
     for stage_id in m_cfg["stages"]:
         cand = get_stage_run_dir(CONFIG, run_dir, str(stage_id))
-        sdir = cand if cand.exists() else (run_dir / str(stage_id))
+        sdir = cand if cand.exists() else next(run_dir.glob(f"*_{stage_id}"), run_dir / str(stage_id))
         if sdir.exists() and sdir.is_dir():
             matched = sorted({af for pat in m_cfg["stage_audit_globs"] for af in sdir.glob(str(pat))})
             chunks.extend([_fmt_block(f"{sdir.name}/{af.name}", af) for af in matched])
@@ -138,7 +141,7 @@ def build_mission_payload(
         if bool(m_cfg[flag]) and (root_dir / "docs" / doc_ver / "yaml" / sub).exists():
             chunks.extend([_fmt_block(f"{sub}/{yf.name}", yf) for yf in sorted((root_dir / "docs" / doc_ver / "yaml" / sub).glob("*.yaml"))])
     if bool(m_cfg["include_all_run_yaml_audits"]):
-        all_audits = sorted(set(run_dir.rglob("audit_*.yaml")) | set(run_dir.rglob("audit_*.txt")) | set(run_dir.glob("61_reduce_res8_reports/*.txt")))
+        all_audits = sorted(set(run_dir.rglob("audit_*.yaml")) | set(run_dir.rglob("audit_*.txt")) | set(run_dir.glob("*_reduce_res8_reports/*.txt")))
         chunks.extend([_fmt_block(af.relative_to(run_dir).as_posix(), af) for af in all_audits])
     for pat in m_cfg["repo_globs"]:
         chunks.extend([_fmt_block(rf.relative_to(root_dir).as_posix(), rf) for rf in sorted(root_dir.glob(str(pat))) if rf.is_file()])

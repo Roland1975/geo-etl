@@ -1,5 +1,5 @@
 # core/utils_logging_cli.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import logging
 import re
@@ -45,7 +45,8 @@ class StripANSIFormatter(logging.Formatter):
 
 
 def setup_run_logger(run_dir: Path) -> None:
-    file_handler = logging.FileHandler(str(run_dir / "execution.log"), mode="w", encoding="utf-8")
+    log_filename = f"execution_{run_dir.name}.log"
+    file_handler = logging.FileHandler(str(run_dir / log_filename), mode="w", encoding="utf-8")
     file_handler.setFormatter(StripANSIFormatter())
     logging.getLogger().addHandler(file_handler)
 

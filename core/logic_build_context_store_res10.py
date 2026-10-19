@@ -1,5 +1,5 @@
 # core/logic_build_context_store_res10.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import time
 import logging
@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 
 from core.base_processor import BaseProcessor
-from core.parquet_contracts import DEFAULT_ACCESSIBILITY_TARGETS, ParquetContractValidator
+from core.parquet_contracts import ParquetContractValidator
 from core.utils_execution import log_perf
 
 logger = logging.getLogger(__name__)
@@ -21,10 +21,7 @@ TRANSIT_MODES: Tuple[str, ...] = ("tram", "metro", "rail", "bus")
 
 
 def get_target_match_sql(target: str, alias: str = "fs") -> str:
-    p = f"{alias}.primary_cat"
-    s = f"{alias}.secondary_cat"
-    th = f"{alias}.theme"
-    ty = f"{alias}.type"
+    p, s, th, ty = f"{alias}.primary_cat", f"{alias}.secondary_cat", f"{alias}.theme", f"{alias}.type"
     mapping = {
         "park": f"({th} = 'base' AND {ty} = 'land_use' AND ({p} IN ('park', 'recreation') OR {s} IN ('park', 'recreation', 'garden', 'nature_reserve')))",
         "college_university": f"({th} = 'places' AND {ty} = 'place' AND ({p} = 'college_university' OR {s} = 'college_university'))",
@@ -38,75 +35,89 @@ def get_target_match_sql(target: str, alias: str = "fs") -> str:
         "stop_rail": f"({th} = 'transit' AND {ty} = 'stop' AND {s} IN ('stop_rail', '2', 'rail'))",
         "stop_bus": f"({th} = 'transit' AND {ty} = 'stop' AND {s} IN ('stop_bus', '3', 'bus'))",
     }
-    return mapping.get(target, f"({p} = '{target}' OR {s} = '{target}')")
+    return mapping[target] if target in mapping else f"({p} = '{target}' OR {s} = '{target}')"
 
 
-def build_building_topology_lookup(
-    conn: duckdb.DuckDBPyConnection,
-    flt_tables: Dict[str, str],
-    topo_store_expr: Optional[str],
-    out_temp_table: str = "tmp_bld_topo_lookup"
-) -> None:
+class BaseWideContextProcessor(BaseProcessor):
     """
-    [REG-GEO-02] & [REG-WIDE-01] Resolves Road <-> Transit <-> Building topological inheritance on parent entity_id.
+    [REG-WIDE-01] & [GLOBAL-ARC-31] Shared OOP Base Processor for Stages 51 (Res 10) and 52 (Res 11).
+    Centralizes Road <-> Transit <-> Building topological inheritance and SQL aggregation expressions.
     """
-    conn.execute(f"""
-        CREATE OR REPLACE TEMP TABLE {out_temp_table} (
-            building_id VARCHAR, is_face_to_primary BOOLEAN, is_face_to_secondary BOOLEAN,
-            is_face_to_tertiary BOOLEAN, is_face_to_residential BOOLEAN, is_facing_road_with_tram BOOLEAN,
-            is_facing_road_with_bus BOOLEAN, has_pass_1 BOOLEAN, has_pass_2 BOOLEAN, has_pass_3 BOOLEAN, has_pass_4 BOOLEAN
+    BUILDING_SUBTYPES = BUILDING_SUBTYPES
+    ROAD_CLASSES = ROAD_CLASSES
+    TRANSIT_MODES = TRANSIT_MODES
+
+    @staticmethod
+    def bld_agg_sql(alias: str = "b") -> str:
+        return ", ".join([f"COALESCE(BOOL_OR({alias}.subtype = '{s}'), FALSE) AS has_bld_{s}" for s in BUILDING_SUBTYPES])
+
+    @staticmethod
+    def topo_agg_sql(alias: str = "t") -> str:
+        cols = [f"is_face_to_{rc}" for rc in ROAD_CLASSES] + ["is_facing_road_with_tram", "is_facing_road_with_bus"] + [f"has_pass_{i}" for i in range(1, 5)]
+        return ", ".join([f"COALESCE(BOOL_OR({alias}.{c}), FALSE) AS {c}" for c in cols])
+
+    @staticmethod
+    def trans_agg_sql() -> str:
+        return ", ".join(
+            [f"COALESCE(BOOL_OR(tok = 'road_{rc}'), FALSE) AS has_road_{rc}" for rc in ROAD_CLASSES]
+            + [f"COALESCE(BOOL_OR(tok IN ('route_{m}', '{i}')), FALSE) AS has_route_{m}" for i, m in enumerate(TRANSIT_MODES)]
+            + [f"COALESCE(BOOL_OR(tok IN ('stop_{m}', '{i}')), FALSE) AS has_stop_{m}" for i, m in enumerate(TRANSIT_MODES)]
         )
-    """)
-    if not topo_store_expr or "transportation_segment" not in flt_tables:
-        return
-    road_tbl = flt_tables["transportation_segment"]
-    road_cols = [str(r[0]) for r in conn.execute(f"DESCRIBE SELECT * FROM {road_tbl}").fetchall()]
-    if "h3_res10" not in road_cols:
-        return
-    road_id_col = "COALESCE(entity_id, id)" if "entity_id" in road_cols else "id"
-    transit_unions: List[str] = []
-    for key, tram_vals, bus_vals in (("transit_route", "('0', 'route_tram', 'tram')", "('3', 'route_bus', 'bus')"), ("transit_stop", "('0', 'stop_tram', 'tram')", "('3', 'stop_bus', 'bus')")):
-        if key in flt_tables:
-            t_tbl = flt_tables[key]
-            t_cols = [str(r[0]) for r in conn.execute(f"DESCRIBE SELECT * FROM {t_tbl}").fetchall()]
-            if "h3_res10" in t_cols:
-                transit_unions.append(f"SELECT unnest(h3_res10)::BIGINT AS h3_res10, CASE WHEN COALESCE(CAST(misc.route_type AS VARCHAR), '') IN {tram_vals} THEN 'tram' WHEN COALESCE(CAST(misc.route_type AS VARCHAR), '') IN {bus_vals} THEN 'bus' ELSE 'other' END AS t_mode FROM {t_tbl} WHERE h3_res10 IS NOT NULL")
-    transit_cte = " UNION ALL ".join(transit_unions) if transit_unions else "SELECT 0::BIGINT AS h3_res10, ''::VARCHAR AS t_mode WHERE 1=0"
-    conn.execute(f"""
-        INSERT INTO {out_temp_table}
-        WITH road_cells AS (SELECT {road_id_col}::VARCHAR AS segment_id, unnest(h3_res10)::BIGINT AS h3_res10 FROM {road_tbl} WHERE h3_res10 IS NOT NULL),
-        qualified_segments AS (
-            SELECT r.segment_id, COALESCE(BOOL_OR(t.t_mode = 'tram'), FALSE) AS seg_has_tram, COALESCE(BOOL_OR(t.t_mode = 'bus'), FALSE) AS seg_has_bus
-            FROM road_cells r LEFT JOIN ({transit_cte}) t ON r.h3_res10 = t.h3_res10 GROUP BY r.segment_id
-        ),
-        unnested_topo AS (SELECT building_id::VARCHAR AS building_id, unnest(facing_segments) AS seg FROM {topo_store_expr} WHERE facing_segments IS NOT NULL AND len(facing_segments) > 0)
-        SELECT u.building_id,
-               COALESCE(BOOL_OR(u.seg.class = 'primary'), FALSE), COALESCE(BOOL_OR(u.seg.class = 'secondary'), FALSE),
-               COALESCE(BOOL_OR(u.seg.class = 'tertiary'), FALSE), COALESCE(BOOL_OR(u.seg.class = 'residential'), FALSE),
-               COALESCE(BOOL_OR(COALESCE(q.seg_has_tram, FALSE)), FALSE), COALESCE(BOOL_OR(COALESCE(q.seg_has_bus, FALSE)), FALSE),
-               COALESCE(BOOL_OR(u.seg.distance_pass = 1), FALSE), COALESCE(BOOL_OR(u.seg.distance_pass = 2), FALSE),
-               COALESCE(BOOL_OR(u.seg.distance_pass = 3), FALSE), COALESCE(BOOL_OR(u.seg.distance_pass = 4), FALSE)
-        FROM unnested_topo u LEFT JOIN qualified_segments q ON u.seg.segment_id = q.segment_id GROUP BY u.building_id
-    """)
+
+    def build_transport_token_unions(self, flt_tables: Dict[str, str], include_geom: bool = False) -> List[str]:
+        geom_col = ", geometry" if include_geom else ""
+        geom_flt = "geometry IS NOT NULL AND " if include_geom else ""
+        parts: List[str] = []
+        if "transportation_segment" in flt_tables and "h3_res10" in self.get_relation_columns(flt_tables["transportation_segment"]):
+            parts.append(f"SELECT unnest(h3_res10)::BIGINT AS h3_res10{geom_col}, 'road_' || COALESCE(CAST(misc.class AS VARCHAR), '') AS tok FROM {flt_tables['transportation_segment']} WHERE {geom_flt}h3_res10 IS NOT NULL")
+        if "transit_route" in flt_tables and "h3_res10" in self.get_relation_columns(flt_tables["transit_route"]):
+            parts.append(f"SELECT unnest(h3_res10)::BIGINT AS h3_res10{geom_col}, CASE COALESCE(CAST(misc.route_type AS VARCHAR), '') WHEN '0' THEN 'route_tram' WHEN '1' THEN 'route_metro' WHEN '2' THEN 'route_rail' WHEN '3' THEN 'route_bus' ELSE COALESCE(CAST(misc.route_type AS VARCHAR), 'route_bus') END AS tok FROM {flt_tables['transit_route']} WHERE {geom_flt}h3_res10 IS NOT NULL")
+        if "transit_stop" in flt_tables and "h3_res10" in self.get_relation_columns(flt_tables["transit_stop"]):
+            parts.append(f"SELECT unnest(h3_res10)::BIGINT AS h3_res10{geom_col}, unnest(CASE WHEN misc.route_types IS NOT NULL AND len(misc.route_types) > 0 THEN misc.route_types ELSE [COALESCE(CAST(misc.route_type AS VARCHAR), 'stop_bus')]::VARCHAR[] END) AS tok FROM {flt_tables['transit_stop']} WHERE {geom_flt}h3_res10 IS NOT NULL")
+        return parts
+
+    def build_building_topology_lookup(self, flt_tables: Dict[str, str], topo_store_expr: Optional[str], out_temp_table: str = "tmp_bld_topo_lookup") -> None:
+        self.conn.execute(f"""
+            CREATE OR REPLACE TEMP TABLE {out_temp_table} (
+                building_id VARCHAR, is_face_to_primary BOOLEAN, is_face_to_secondary BOOLEAN,
+                is_face_to_tertiary BOOLEAN, is_face_to_residential BOOLEAN, is_facing_road_with_tram BOOLEAN,
+                is_facing_road_with_bus BOOLEAN, has_pass_1 BOOLEAN, has_pass_2 BOOLEAN, has_pass_3 BOOLEAN, has_pass_4 BOOLEAN
+            )
+        """)
+        if not topo_store_expr or "transportation_segment" not in flt_tables:
+            return
+        road_tbl = flt_tables["transportation_segment"]
+        road_cols = self.get_relation_columns(road_tbl)
+        if "h3_res10" not in road_cols:
+            return
+        road_id_col = self.resolve_entity_id_expr(road_tbl, road_cols)
+        t_unions: List[str] = []
+        for key, tram_v, bus_v in (("transit_route", "('0', 'route_tram', 'tram')", "('3', 'route_bus', 'bus')"), ("transit_stop", "('0', 'stop_tram', 'tram')", "('3', 'stop_bus', 'bus')")):
+            if key in flt_tables and "h3_res10" in self.get_relation_columns(flt_tables[key]):
+                t_unions.append(f"SELECT unnest(h3_res10)::BIGINT AS h3_res10, CASE WHEN COALESCE(CAST(misc.route_type AS VARCHAR), '') IN {tram_v} THEN 'tram' WHEN COALESCE(CAST(misc.route_type AS VARCHAR), '') IN {bus_v} THEN 'bus' ELSE 'other' END AS t_mode FROM {flt_tables[key]} WHERE h3_res10 IS NOT NULL")
+        t_cte = " UNION ALL ".join(t_unions) if t_unions else "SELECT 0::BIGINT AS h3_res10, ''::VARCHAR AS t_mode WHERE 1=0"
+        self.conn.execute(f"""
+            INSERT INTO {out_temp_table}
+            WITH road_cells AS (SELECT {road_id_col}::VARCHAR AS segment_id, unnest(h3_res10)::BIGINT AS h3_res10 FROM {road_tbl} WHERE h3_res10 IS NOT NULL),
+            qualified_segments AS (
+                SELECT r.segment_id, COALESCE(BOOL_OR(t.t_mode = 'tram'), FALSE) AS seg_has_tram, COALESCE(BOOL_OR(t.t_mode = 'bus'), FALSE) AS seg_has_bus
+                FROM road_cells r LEFT JOIN ({t_cte}) t ON r.h3_res10 = t.h3_res10 GROUP BY r.segment_id
+            ),
+            unnested_topo AS (SELECT building_id::VARCHAR AS building_id, unnest(facing_segments) AS seg FROM {topo_store_expr} WHERE facing_segments IS NOT NULL AND len(facing_segments) > 0)
+            SELECT u.building_id,
+                   COALESCE(BOOL_OR(u.seg.class = 'primary'), FALSE), COALESCE(BOOL_OR(u.seg.class = 'secondary'), FALSE),
+                   COALESCE(BOOL_OR(u.seg.class = 'tertiary'), FALSE), COALESCE(BOOL_OR(u.seg.class = 'residential'), FALSE),
+                   COALESCE(BOOL_OR(COALESCE(q.seg_has_tram, FALSE)), FALSE), COALESCE(BOOL_OR(COALESCE(q.seg_has_bus, FALSE)), FALSE),
+                   COALESCE(BOOL_OR(u.seg.distance_pass = 1), FALSE), COALESCE(BOOL_OR(u.seg.distance_pass = 2), FALSE),
+                   COALESCE(BOOL_OR(u.seg.distance_pass = 3), FALSE), COALESCE(BOOL_OR(u.seg.distance_pass = 4), FALSE)
+            FROM unnested_topo u LEFT JOIN qualified_segments q ON u.seg.segment_id = q.segment_id GROUP BY u.building_id
+        """)
 
 
-class ContextStoreRes10Processor(BaseProcessor):
+class ContextStoreRes10Processor(BaseWideContextProcessor):
     """
-    [REG-WIDE-01] & [GLOBAL-ARC-31] Stage 51: Structured Context Store Processor at H3 Resolution 10
-    inheriting BaseProcessor.
+    [REG-WIDE-01] & [GLOBAL-ARC-31] Stage 51: Structured Context Store Processor at H3 Resolution 10.
     """
-    def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
-        super().__init__(conn, config=config, load_spatial=True)
-
-    def _create_empty_context_store(self, output_table_name: str) -> None:
-        contract = ParquetContractValidator.get_context_store_res10_contract()
-        cols = [
-            f"MAP([]::VARCHAR[], []::BOOLEAN[])::MAP(VARCHAR, BOOLEAN) AS {c}" if d.startswith("MAP")
-            else f"NULL::{d} AS {c}"
-            for c, d in contract.items()
-        ]
-        self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT {', '.join(cols)} WHERE 1=0")
-
     def process_context_store(
         self,
         flt_tables: Dict[str, str],
@@ -116,14 +127,18 @@ class ContextStoreRes10Processor(BaseProcessor):
         output_table_name: str
     ) -> None:
         t0 = time.time()
+        targets = [str(t) for t in self.config["build_context_store_res10.accessibility_targets"]]
+        profiles = self.config["global.routing_profiles"]
+        active_res = int(self.config["global.active_h3_resolution"])
+        contract = ParquetContractValidator.get_context_store_res10_contract()
+
         cell_unions = [
             f"SELECT unnest(h3_res10)::BIGINT AS h3_res10 FROM {tbl} WHERE h3_res10 IS NOT NULL"
-            for tbl in flt_tables.values()
-            if "h3_res10" in [str(r[0]) for r in self.conn.execute(f"DESCRIBE SELECT * FROM {tbl}").fetchall()]
+            for tbl in flt_tables.values() if "h3_res10" in self.get_relation_columns(tbl)
         ]
         if not cell_unions:
             logger.warning("[GLOBAL-ARC-14] Empty state detected for build_context_store_res10.")
-            self._create_empty_context_store(output_table_name)
+            self.create_empty_contract_relation(output_table_name, contract, is_view=False)
             return
 
         self.conn.execute(f"""
@@ -133,43 +148,27 @@ class ContextStoreRes10Processor(BaseProcessor):
         """)
         cnt_row = self.conn.execute("SELECT COUNT(*) FROM tmp_active_res10").fetchone()
         if not cnt_row or int(cnt_row[0]) == 0:
-            self._create_empty_context_store(output_table_name)
+            self.create_empty_contract_relation(output_table_name, contract, is_view=False)
             return
 
-        build_building_topology_lookup(self.conn, flt_tables, topo_store_expr, "tmp_bld_topo_lookup")
+        self.build_building_topology_lookup(flt_tables, topo_store_expr, "tmp_bld_topo_lookup")
         if "buildings_building" in flt_tables:
             b_tbl = flt_tables["buildings_building"]
-            b_cols = [str(r[0]) for r in self.conn.execute(f"DESCRIBE SELECT * FROM {b_tbl}").fetchall()]
-            b_id = "COALESCE(entity_id, id)" if "entity_id" in b_cols else "id"
-            bld_aggs = ", ".join([f"COALESCE(BOOL_OR(b.subtype = '{s}'), FALSE) AS has_bld_{s}" for s in BUILDING_SUBTYPES])
+            b_id = self.resolve_entity_id_expr(b_tbl)
             self.conn.execute(f"""
                 CREATE OR REPLACE TEMP TABLE tmp_res10_bld_topo AS
                 WITH bld_unnested AS (SELECT unnest(h3_res10)::BIGINT AS h3_res10, {b_id}::VARCHAR AS building_id, COALESCE(CAST(misc.subtype AS VARCHAR), '') AS subtype FROM {b_tbl} WHERE h3_res10 IS NOT NULL)
-                SELECT b.h3_res10, TRUE AS any_bld, {bld_aggs},
-                       COALESCE(BOOL_OR(t.is_face_to_primary), FALSE) AS is_face_to_primary, COALESCE(BOOL_OR(t.is_face_to_secondary), FALSE) AS is_face_to_secondary,
-                       COALESCE(BOOL_OR(t.is_face_to_tertiary), FALSE) AS is_face_to_tertiary, COALESCE(BOOL_OR(t.is_face_to_residential), FALSE) AS is_face_to_residential,
-                       COALESCE(BOOL_OR(t.is_facing_road_with_tram), FALSE) AS is_facing_road_with_tram, COALESCE(BOOL_OR(t.is_facing_road_with_bus), FALSE) AS is_facing_road_with_bus,
-                       COALESCE(BOOL_OR(t.has_pass_1), FALSE) AS has_pass_1, COALESCE(BOOL_OR(t.has_pass_2), FALSE) AS has_pass_2,
-                       COALESCE(BOOL_OR(t.has_pass_3), FALSE) AS has_pass_3, COALESCE(BOOL_OR(t.has_pass_4), FALSE) AS has_pass_4
+                SELECT b.h3_res10, TRUE AS any_bld, {self.bld_agg_sql('b')}, {self.topo_agg_sql('t')}
                 FROM bld_unnested b LEFT JOIN tmp_bld_topo_lookup t ON b.building_id = t.building_id GROUP BY b.h3_res10
             """)
         else:
             empty_bld = ", ".join([f"FALSE AS has_bld_{s}" for s in BUILDING_SUBTYPES])
             self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_res10_bld_topo AS SELECT 0::BIGINT AS h3_res10, FALSE AS any_bld, {empty_bld}, FALSE AS is_face_to_primary, FALSE AS is_face_to_secondary, FALSE AS is_face_to_tertiary, FALSE AS is_face_to_residential, FALSE AS is_facing_road_with_tram, FALSE AS is_facing_road_with_bus, FALSE AS has_pass_1, FALSE AS has_pass_2, FALSE AS has_pass_3, FALSE AS has_pass_4 WHERE 1=0")
 
-        tr_parts: List[str] = []
-        if "transportation_segment" in flt_tables:
-            tr_parts.append(f"SELECT unnest(h3_res10)::BIGINT AS h3_res10, 'road_' || COALESCE(CAST(misc.class AS VARCHAR), '') AS tok FROM {flt_tables['transportation_segment']} WHERE h3_res10 IS NOT NULL")
-        if "transit_route" in flt_tables:
-            tr_parts.append(f"SELECT unnest(h3_res10)::BIGINT AS h3_res10, CASE COALESCE(CAST(misc.route_type AS VARCHAR), '') WHEN '0' THEN 'route_tram' WHEN '1' THEN 'route_metro' WHEN '2' THEN 'route_rail' WHEN '3' THEN 'route_bus' ELSE COALESCE(CAST(misc.route_type AS VARCHAR), 'route_bus') END AS tok FROM {flt_tables['transit_route']} WHERE h3_res10 IS NOT NULL")
-        if "transit_stop" in flt_tables:
-            tr_parts.append(f"SELECT unnest(h3_res10)::BIGINT AS h3_res10, unnest(CASE WHEN misc.route_types IS NOT NULL AND len(misc.route_types) > 0 THEN misc.route_types ELSE [COALESCE(CAST(misc.route_type AS VARCHAR), 'stop_bus')]::VARCHAR[] END) AS tok FROM {flt_tables['transit_stop']} WHERE h3_res10 IS NOT NULL")
+        tr_parts = self.build_transport_token_unions(flt_tables, include_geom=False)
         tr_union = " UNION ALL ".join(tr_parts) if tr_parts else "SELECT 0::BIGINT AS h3_res10, ''::VARCHAR AS tok WHERE 1=0"
-        tr_aggs = ", ".join([f"COALESCE(BOOL_OR(tok = 'road_{rc}'), FALSE) AS has_road_{rc}" for rc in ROAD_CLASSES] + [f"COALESCE(BOOL_OR(tok IN ('route_{m}', '{i}')), FALSE) AS has_route_{m}" for i, m in enumerate(TRANSIT_MODES)] + [f"COALESCE(BOOL_OR(tok IN ('stop_{m}', '{i}')), FALSE) AS has_stop_{m}" for i, m in enumerate(TRANSIT_MODES)])
-        self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_res10_trans AS SELECT h3_res10, TRUE AS any_trans, {tr_aggs} FROM ({tr_union}) GROUP BY h3_res10")
+        self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_res10_trans AS SELECT h3_res10, TRUE AS any_trans, {self.trans_agg_sql()} FROM ({tr_union}) GROUP BY h3_res10")
 
-        targets = [str(t) for t in self.config["build_context_store_res10.accessibility_targets"]] if "build_context_store_res10.accessibility_targets" in self.config else list(DEFAULT_ACCESSIBILITY_TARGETS)
-        profiles = self.config["global.routing_profiles"] if "global.routing_profiles" in self.config else []
         acc_cols, acc_joins, map_keys, map_vals = [], [], [], []
         if fs_res9_expr:
             target_cases = ", ".join([f"BOOL_OR({get_target_match_sql(t, 'fs')}) AS tgt_{t}" for t in targets])
@@ -177,12 +176,14 @@ class ContextStoreRes10Processor(BaseProcessor):
 
         for idx, p in enumerate(profiles):
             mode, contour = str(p["mode"]), int(p["contour"])
+            orig_res = int(p["origin_res"]) if "origin_res" in p else active_res
+            orig_res = orig_res if orig_res in (8, 9, 10) else 9
             tbl_alias = f"acc_{idx}"
             has_poly = bool(fs_res9_expr and (mode, contour) in polyfill_exprs)
             if has_poly:
                 t_aggs = ", ".join([f"COALESCE(BOOL_OR(ft.tgt_{t}), FALSE) AS is_{t}_{contour}_{mode}" for t in targets])
                 self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_prof_{idx} AS SELECT p.origin_h3_cell, {t_aggs} FROM {polyfill_exprs[(mode, contour)]} p JOIN tmp_fs_targets ft ON p.isochrone_h3_cell = ft.h3_index GROUP BY p.origin_h3_cell")
-                acc_joins.append(f"LEFT JOIN tmp_prof_{idx} {tbl_alias} ON ({tbl_alias}.origin_h3_cell = c.h3_res9 OR {tbl_alias}.origin_h3_cell = c.h3_res8 OR {tbl_alias}.origin_h3_cell = c.h3_res10)")
+                acc_joins.append(f"LEFT JOIN tmp_prof_{idx} {tbl_alias} ON {tbl_alias}.origin_h3_cell = c.h3_res{orig_res}")
             for t in targets:
                 col = f"is_{t}_{contour}_{mode}"
                 if col not in acc_cols:
@@ -191,7 +192,7 @@ class ContextStoreRes10Processor(BaseProcessor):
                     map_vals.append(f"COALESCE({tbl_alias}.{col}, FALSE)" if has_poly else "FALSE")
 
         bld_struct = ", ".join([f"'has_bld_{s}': COALESCE(bt.has_bld_{s}, FALSE)" for s in BUILDING_SUBTYPES])
-        topo_struct = "'is_face_to_primary': COALESCE(bt.is_face_to_primary, FALSE), 'is_face_to_secondary': COALESCE(bt.is_face_to_secondary, FALSE), 'is_face_to_tertiary': COALESCE(bt.is_face_to_tertiary, FALSE), 'is_face_to_residential': COALESCE(bt.is_face_to_residential, FALSE), 'is_facing_road_with_tram': COALESCE(bt.is_facing_road_with_tram, FALSE), 'is_facing_road_with_bus': COALESCE(bt.is_facing_road_with_bus, FALSE), 'has_pass_1': COALESCE(bt.has_pass_1, FALSE), 'has_pass_2': COALESCE(bt.has_pass_2, FALSE), 'has_pass_3': COALESCE(bt.has_pass_3, FALSE), 'has_pass_4': COALESCE(bt.has_pass_4, FALSE)"
+        topo_struct = ", ".join([f"'{c}': COALESCE(bt.{c}, FALSE)" for c in ([f"is_face_to_{rc}" for rc in ROAD_CLASSES] + ["is_facing_road_with_tram", "is_facing_road_with_bus"] + [f"has_pass_{i}" for i in range(1, 5)])])
         trans_struct = ", ".join([f"'has_road_{rc}': COALESCE(tr.has_road_{rc}, FALSE)" for rc in ROAD_CLASSES] + [f"'has_route_{m}': COALESCE(tr.has_route_{m}, FALSE)" for m in TRANSIT_MODES] + [f"'has_stop_{m}': COALESCE(tr.has_stop_{m}, FALSE)" for m in TRANSIT_MODES])
         map_expr = f"MAP([{', '.join(map_keys)}]::VARCHAR[], [{', '.join(map_vals)}]::BOOLEAN[])::MAP(VARCHAR, BOOLEAN)" if map_keys else "MAP([]::VARCHAR[], []::BOOLEAN[])::MAP(VARCHAR, BOOLEAN)"
         self.conn.execute(f"""

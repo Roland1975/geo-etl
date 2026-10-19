@@ -1,4 +1,4 @@
-# docs/v1.11/yaml/pipeline/assemble_metrics.yaml
+# docs/v1.12/yaml/pipeline/assemble_metrics.yaml
 # VERSION ID: 04
 document:
   title: "GEO ETL Pipeline - Assemble Metrics"

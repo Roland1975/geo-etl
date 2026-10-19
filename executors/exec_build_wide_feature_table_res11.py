@@ -1,11 +1,10 @@
 # executors/exec_build_wide_feature_table_res11.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from core.engine import get_duckdb_connection
 from core.logic_build_wide_feature_table_res11 import WideFeatureTableRes11Processor
 from core.parquet_contracts import ParquetContractValidator
 from executors.base_executor import BaseExecutor
@@ -23,13 +22,10 @@ class BuildWideFeatureTableRes11Executor(BaseExecutor):
         ctx_file = self.find_upstream_file(f"context_store_res10_{self.toi_name}.parquet")
         ctx_expr = f"read_parquet('{ctx_file.as_posix()}')" if ctx_file else None
 
-        flt_tables: Dict[str, str] = {}
-        flt_dir = self.inputs_dict.get("filter_entity_store") if "filter_entity_store" in self.inputs_dict else None
-        for schema in ("buildings_building", "transportation_segment", "transit_route", "transit_stop"):
-            fname = f"{schema}_{self.toi_name}.parquet"
-            cand = (flt_dir / fname) if (flt_dir and (flt_dir / fname).exists()) else self.find_upstream_file(fname)
-            if cand is not None and cand.exists():
-                flt_tables[schema] = f"read_parquet('{cand.as_posix()}')"
+        flt_tables = self.discover_upstream_schema_exprs(
+            schemas=["buildings_building", "transportation_segment", "transit_route", "transit_stop"],
+            dep_id="filter_entity_store"
+        )
 
         topo_file = self.find_upstream_file(f"face_to_face_store_{self.toi_name}.parquet")
         topo_expr = f"read_parquet('{topo_file.as_posix()}')" if topo_file else None
@@ -49,9 +45,7 @@ class BuildWideFeatureTableRes11Executor(BaseExecutor):
         out_table = "out_wide_feature_table_res11"
         out_parquet = self.out_dir / f"wide_feature_table_res11_{self.toi_name}.parquet"
 
-        conn = get_duckdb_connection(self.config, context_id=f"exec_{self.dag_id}")
-        processor = WideFeatureTableRes11Processor(conn, config=self.config)
-        try:
+        with self.managed_processor(WideFeatureTableRes11Processor, context_id=f"exec_{self.dag_id}") as (conn, processor):
             processor.process_wide_table(
                 context_res10_expr=ctx_expr,
                 flt_tables=flt_tables,
@@ -74,11 +68,6 @@ class BuildWideFeatureTableRes11Executor(BaseExecutor):
                 f"({out_parquet.name}). | {format_dual_docker_telemetry()}"
             )
             self.finalize_audits(glob_pattern="wide_feature_table_res11_*.parquet", audit_fn=trigger_continuous_audits)
-        except Exception as e:
-            logger.error(f"Critical execution error in BuildWideFeatureTableRes11Executor: {e}")
-            raise e
-        finally:
-            conn.close()
 
 
 def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:

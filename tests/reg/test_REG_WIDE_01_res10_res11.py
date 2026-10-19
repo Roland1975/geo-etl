@@ -1,12 +1,15 @@
 # tests/reg/test_REG_WIDE_01_res10_res11.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import h3
+import pytest
 
+from config.settings import StrictConfig
 from core.logic_build_context_store_res10 import ContextStoreRes10Processor
 from core.logic_build_wide_feature_table_res11 import WideFeatureTableRes11Processor
 from core.logic_wide_query import WideTableQueryEngine
 from core.parquet_contracts import ParquetContractValidator
+from core.utils_stats import get_theme_dimensions
 from executors.exec_map_res8_cube import run as run_map_res8_cube
 from executors.exec_reduce_res8_reports import run as run_reduce_res8_reports
 from tests.base_test import BaseGeoETLTest
@@ -14,10 +17,11 @@ from tests.base_test import BaseGeoETLTest
 
 class TestRegWide01Res10Res11(BaseGeoETLTest):
     """
-    [REG-WIDE-01], [GLOBAL-ARC-45], [GLOBAL-ARC-50] & [TOOL-STATS-01]
+    [REG-WIDE-01], [GLOBAL-ARC-25], [GLOBAL-ARC-45], [GLOBAL-ARC-50] & [TOOL-STATS-01]
     End-to-End Validation of Stage 51 (Context Store Res 10 STRUCT & MAP),
     Stage 52 (Targeted Res 11 C++ Spatial Clipping & Wide Boolean Feature Table),
-    WideTableQueryEngine (Isochrone & Polygon modes), and Stage 60/61 Multi-Factor Res 8 Cube integration.
+    WideTableQueryEngine (Isochrone, BBOX, WKT & SQL injection protection),
+    Fail-Fast StrictConfig checks, and Stage 60/61 Multi-Factor Res 8 Cube integration.
     """
 
     def test_REG_WIDE_01_end_to_end_context_res10_wide_res11_query_and_cube(self) -> None:
@@ -219,12 +223,33 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
         )
         assert iso_hits.num_rows == 7
 
-        poly_hits = query_engine.query_by_polygon(
+        bbox_hits = query_engine.query_by_polygon(
             wide_table_expr="out_wide_res11",
             polygon_wkt_or_bbox=[4.350, 50.810, 4.360, 50.815],
             boolean_filters=["has_bld_residential", "is_facing_road_with_bus"]
         )
-        assert poly_hits.num_rows == 7
+        assert bbox_hits.num_rows == 7
+
+        wkt_hits = query_engine.query_by_polygon(
+            wide_table_expr="out_wide_res11",
+            polygon_wkt_or_bbox=poly_wkt_wgs84,
+            boolean_filters={"has_bld_residential": True}
+        )
+        assert wkt_hits.num_rows == 7
+
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-27\] Unsafe column identifier"):
+            query_engine.query_by_polygon(
+                wide_table_expr="out_wide_res11",
+                polygon_wkt_or_bbox=poly_wkt_wgs84,
+                boolean_filters={"has_bld_residential; DROP TABLE out_wide_res11": True}
+            )
+
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-27\] Unsafe column identifier"):
+            query_engine.query_by_polygon(
+                wide_table_expr="out_wide_res11",
+                polygon_wkt_or_bbox=poly_wkt_wgs84,
+                boolean_filters=["1=1 OR has_bld_residential"]
+            )
 
         self.config["global.export_parquet"] = True
         run_map_res8_cube(
@@ -238,3 +263,18 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
         s61_dir = run_dir / "61_reduce_res8_reports"
         assert (s61_dir / "stage_51_build_context_store_res10.txt").exists()
         assert (s61_dir / "stage_52_build_wide_feature_table_res11.txt").exists()
+
+    def test_REG_WIDE_01_fail_fast_missing_config_keys(self) -> None:
+        """
+        [GLOBAL-ARC-25] Validates that missing mandatory keys in StrictConfig raise a Fail-Fast KeyError
+        without falling back to hardcoded defaults.
+        """
+        incomplete_cfg = StrictConfig(self.config)
+        del incomplete_cfg["build_context_store_res10.accessibility_targets"]
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*accessibility_targets"):
+            ParquetContractValidator.get_accessibility_flag_columns(incomplete_cfg)
+
+        incomplete_stats_cfg = StrictConfig(self.config)
+        del incomplete_stats_cfg["global.cube_theme_dimensions"]
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*cube_theme_dimensions"):
+            get_theme_dimensions(incomplete_stats_cfg)

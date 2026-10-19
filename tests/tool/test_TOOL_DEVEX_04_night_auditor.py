@@ -1,5 +1,5 @@
 # tests/tool/test_TOOL_DEVEX_04_night_auditor.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import json
 import subprocess
@@ -130,7 +130,7 @@ def test_TOOL_DEVEX_04_ensure_high_thinking_settings_idempotent(tmp_path: Path) 
 def test_TOOL_DEVEX_04_resolve_latest_run_and_payload_assembly(tmp_path: Path) -> None:
     """
     [TOOL-DEVEX-04] Validates automatic detection of the latest ISO_* run directory
-    and Data-Driven context payload assembly across missions 1 and 2 (TXT & Cube reports).
+    and Data-Driven context payload assembly across missions 1 and 2 (execution_<run_id>.log, TXT & Cube reports).
     """
     runs_dir = tmp_path / "data" / "runs"
     old_run = runs_dir / "ISO_20261015T120000"
@@ -143,7 +143,9 @@ def test_TOOL_DEVEX_04_resolve_latest_run_and_payload_assembly(tmp_path: Path) -
 
     (tmp_path / "meta_prompt.yaml").write_text("# meta_prompt\n", encoding="utf-8")
     (latest_run / "dag_routing_audit.txt").write_text("ACTIVE DAG AUDIT\n", encoding="utf-8")
-    (latest_run / "execution.log").write_text("INFO | 📊 [ctx] stage completed | geo-etl: 12.0% CPU\n", encoding="utf-8")
+    (latest_run / f"execution_{latest_run.name}.log").write_text(
+        "INFO | 📊 [ctx] stage completed | geo-etl: 12.0% CPU\n", encoding="utf-8"
+    )
 
     s_sem = latest_run / "00_ingest_overture_transit"
     s_sem.mkdir()
@@ -161,6 +163,7 @@ def test_TOOL_DEVEX_04_resolve_latest_run_and_payload_assembly(tmp_path: Path) -
     p1 = build_mission_payload("mission_1", latest_run, root_dir=tmp_path)
     assert "ACTIVE DAG AUDIT" in p1
     assert "places_place:" in p1
+    assert f"FILE : execution_{latest_run.name}.log" in p1
     assert "geo-etl: 12.0% CPU" in p1
     assert "MAP-REDUCE CUBE SUMMARY" in p1
 

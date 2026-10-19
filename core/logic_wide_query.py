@@ -1,5 +1,5 @@
 # core/logic_wide_query.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import re
 import logging
@@ -18,8 +18,9 @@ _SAFE_COL_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
 
 class WideTableQueryEngine(BaseProcessor):
     """
-    [REG-WIDE-01] & [GLOBAL-ARC-31] Analytical Query Engine over Wide Boolean Feature Table (Res 11)
+    [REG-WIDE-01], [GLOBAL-ARC-31] & [GLOBAL-ARC-50] Analytical Query Engine over Wide Boolean Feature Table (Res 11)
     and Context Store (Res 10), inheriting BaseProcessor.
+    Uses pure equality Hash Joins on w.h3_res{target_res} for Parquet Zone Map pushdown.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=True)
@@ -48,7 +49,9 @@ class WideTableQueryEngine(BaseProcessor):
             for expr in boolean_filters:
                 clean = expr.strip()
                 if clean:
-                    clauses.append(f"{table_alias}.{clean} = TRUE" if _SAFE_COL_RE.match(clean) else clean)
+                    if not _SAFE_COL_RE.match(clean):
+                        raise ValueError(f"[GLOBAL-ARC-27] Unsafe column identifier in boolean filter: '{clean}'")
+                    clauses.append(f"{table_alias}.{clean} = TRUE")
         return " AND ".join(clauses) if clauses else "1=1"
 
     def query_by_isochrone(
@@ -62,7 +65,9 @@ class WideTableQueryEngine(BaseProcessor):
     ) -> pa.Table:
         orig_int = self._parse_h3_int(origin_h3_cell)
         where_bool = self._compile_boolean_where(boolean_filters, table_alias="w")
-        cols = [str(r[0]) for r in self.conn.execute(f"DESCRIBE SELECT * FROM {wide_table_expr}").fetchall()]
+        cols = self.get_relation_columns(wide_table_expr)
+        target_res = int(self.config["global.active_h3_resolution"])
+        join_col = f"h3_res{target_res}" if f"h3_res{target_res}" in cols else ("h3_res9" if "h3_res9" in cols else "h3_res10")
         order_col = "w.h3_res11" if "h3_res11" in cols else "w.h3_res10"
         sql = f"""
             WITH iso_cells AS (
@@ -70,7 +75,7 @@ class WideTableQueryEngine(BaseProcessor):
                 WHERE origin_h3_cell = {orig_int} AND costing = '{costing}' AND contour = {int(contour)}
             )
             SELECT w.* FROM {wide_table_expr} w
-            JOIN iso_cells i ON (w.h3_res9 = i.isochrone_h3_cell OR w.h3_res10 = i.isochrone_h3_cell)
+            JOIN iso_cells i ON w.{join_col} = i.isochrone_h3_cell
             WHERE {where_bool} ORDER BY {order_col} ASC
         """
         return self.conn.execute(sql).to_arrow_table()
@@ -82,7 +87,7 @@ class WideTableQueryEngine(BaseProcessor):
         boolean_filters: Optional[Union[Dict[str, bool], Sequence[str]]] = None,
         target_res: Optional[int] = None
     ) -> pa.Table:
-        cols = [str(r[0]) for r in self.conn.execute(f"DESCRIBE SELECT * FROM {wide_table_expr}").fetchall()]
+        cols = self.get_relation_columns(wide_table_expr)
         res = int(target_res) if target_res is not None else (11 if "h3_res11" in cols else 10)
         join_col = f"h3_res{res}" if f"h3_res{res}" in cols else ("h3_res11" if "h3_res11" in cols else "h3_res10")
         if isinstance(polygon_wkt_or_bbox, str):

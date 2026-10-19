@@ -1,5 +1,5 @@
-# docs/v1.11/yaml/specs/01_global_arc_core.yaml
-# VERSION ID: 06
+# docs/v1.12/yaml/specs/01_global_arc_core.yaml
+# VERSION ID: 07
 document:
   title: "Architectural Constraints - Core Engine & Resilience (GLOBAL-ARC 01-27)"
   description: "Règles fondamentales du moteur DuckDB, de la Time Capsule, de la géométrie, du typage statique et de la gestion Fail-Fast."
@@ -30,6 +30,7 @@ specifications:
       - "build_feature_store"
       - "build_isochrones"
       - "smooth_isochrones"
+      - "build_wide_feature_table_res11"
     title: "Geometric Data Contract & Static EPSG:4326 Ban"
     description: "Impose ST_Multi dès l'ingestion, le système de projection Lambert 2008 (EPSG:3812), ST_SimplifyPreserveTopology dans build_entity_store, bannit statiquement toute occurrence d'EPSG:4326 dans le code Python et les fichiers SQL au profit exclusif de l'OGC:CRS84 et d'EPSG:3812, et force des types géométriques MULTI* stricts."
     implementation: "enforce_strict_multipart_geometry()"
@@ -45,6 +46,8 @@ specifications:
       - "smooth_isochrones"
       - "compute_metrics"
       - "assemble_metrics"
+      - "build_context_store_res10"
+      - "build_wide_feature_table_res11"
     title: "Multithread Isolation"
     description: "Les threads et processus concurrents doivent instancier des connexions DuckDB strictement isolées via la Factory pour prévenir toute collision de catalogue ou d'entrées/sorties."
     implementation: "get_duckdb_connection(context_id)"
@@ -71,6 +74,8 @@ specifications:
       - "compute_metrics"
       - "assemble_metrics"
       - "topology_face_to_face"
+      - "build_context_store_res10"
+      - "build_wide_feature_table_res11"
     title: "Empty State Resilience & Short-Circuit"
     description: "Garantit la continuité de la pipeline face à des couches vides ou désactivées. L'orchestrateur génère instantanément un GeoParquet de zéro ligne en castant formellement chaque colonne."
     implementation: "CREATE VIEW ... WHERE 1=0"
@@ -93,6 +98,8 @@ specifications:
       - "polyfill_isochrones"
       - "smooth_isochrones"
       - "topology_face_to_face"
+      - "build_context_store_res10"
+      - "build_wide_feature_table_res11"
     title: "Vectorized Data Integration & Scalar UDF Purge"
     description: "Les fonctions UDF à forte volumétrie traitent les données par blocs en utilisant des vecteurs natifs PyArrow (type='arrow') et le binaire WKB afin d'éviter la saturation du Garbage Collector."
     implementation: "type=\"arrow\""
@@ -103,6 +110,7 @@ specifications:
       - "build_entity_store"
       - "build_entity_clipped_store"
       - "build_feature_store"
+      - "build_wide_feature_table_res11"
     title: "Geometric Degradation Resilience"
     description: "Les intersections géométriques provoquant une dégradation mathématique (ex: un polygone devenant une ligne lors du clipping BBOX ou H3) sont strictement filtrées/extraites pour maintenir la dimension topologique attendue."
     implementation: "ST_GeometryType() IN (...) & ST_ExtractMultiParts_UDF()"

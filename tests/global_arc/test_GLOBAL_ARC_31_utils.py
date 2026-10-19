@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_31_utils.py
-# VERSION ID: 15
+# VERSION ID: 17
 
 import pytest
 import ast
@@ -90,17 +90,29 @@ def test_GLOBAL_ARC_31_trigger_continuous_audits(
 
 def test_GLOBAL_ARC_31_code_deduplication_guardrails() -> None:
     """
-    [GLOBAL-ARC-31], [GLOBAL-ARC-20] & [REG-GEO-04] Static Guardrails against Code Duplication & Dead UDFs:
+    [GLOBAL-ARC-31], [GLOBAL-ARC-20], [GLOBAL-ARC-49] & [REG-GEO-04] Static Guardrails:
     1. Forbids direct .create_function( calls outside core/udfs_spatial.py.
-    2. Forbids redefining process_resolutions_concurrently or _create_empty_relation_on in core/logic_*.py.
-    3. Forbids manual 'filter_in' YAML parsing in core/logic_filter_entity_store.py.
-    4. AST OOP Inheritance check: 100% of executors/exec_*.py must inherit from BaseExecutor or BaseRoutingExecutor,
-       and 100% of core/logic_*.py must inherit from BaseProcessor or BaseMapReduceProcessor.
-    5. Ensures obsolete scalar UDFs (_h3_polygon_to_cells_udf, _h3_cells_to_multipolygon_wkb_udf) are purged.
+    2. Verifies that 100% of UDFs registered in register_core_spatial_udfs use type='arrow' [GLOBAL-ARC-20/49].
+    3. Forbids redefining process_resolutions_concurrently, _create_empty_relation_on, or _create_empty_context_store in core/logic_*.py.
+    4. AST OOP Inheritance check across core/logic_*.py and executors/exec_*.py.
     """
     mappings = ParquetContractValidator.get_semantic_filter_mappings()
     assert mappings.get("places_place") == "basic_category"
     assert mappings.get("buildings_building") == "subtype"
+
+    udfs_tree = ast.parse(Path("core/udfs_spatial.py").read_text(encoding="utf-8"))
+    for node in ast.walk(udfs_tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "register_core_spatial_udfs":
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name) and sub.func.id == "safe_register_udf":
+                    has_arrow_kw = any(
+                        kw.arg == "type" and isinstance(kw.value, ast.Constant) and kw.value.value == "arrow"
+                        for kw in sub.keywords
+                    )
+                    assert has_arrow_kw, (
+                        f"[GLOBAL-ARC-20] & [GLOBAL-ARC-49] Scalar UDF registration detected at line {sub.lineno} "
+                        f"in core/udfs_spatial.py (all core spatial UDFs must use type='arrow')."
+                    )
 
     for folder in (Path("core"), Path("steps")):
         for py_file in sorted(folder.glob("*.py")):
@@ -118,13 +130,14 @@ def test_GLOBAL_ARC_31_code_deduplication_guardrails() -> None:
         clean_code = read_code_without_comments(logic_file)
         assert "def process_resolutions_concurrently" not in clean_code
         assert "def _create_empty_relation_on" not in clean_code
+        assert "def _create_empty_context_store" not in clean_code
         tree = ast.parse(logic_file.read_text(encoding="utf-8"), filename=logic_file.as_posix())
         bases = {
             b.id for n in ast.walk(tree) if isinstance(n, ast.ClassDef)
             for b in n.bases if isinstance(b, ast.Name)
         }
-        assert bases & {"BaseProcessor", "BaseMapReduceProcessor"}, (
-            f"[GLOBAL-ARC-31] {logic_file.as_posix()} must define a processor inheriting BaseProcessor or BaseMapReduceProcessor."
+        assert bases & {"BaseProcessor", "BaseMapReduceProcessor", "BaseWideContextProcessor"}, (
+            f"[GLOBAL-ARC-31] {logic_file.as_posix()} must define a processor inheriting BaseProcessor, BaseMapReduceProcessor, or BaseWideContextProcessor."
         )
 
     for exec_file in sorted(Path("executors").glob("exec_*.py")):

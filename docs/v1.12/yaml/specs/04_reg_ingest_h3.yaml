@@ -1,5 +1,5 @@
-# docs/v1.11/yaml/specs/04_reg_ingest_h3.yaml
-# VERSION ID: 05
+# docs/v1.12/yaml/specs/04_reg_ingest_h3.yaml
+# VERSION ID: 06
 document:
   title: "Business Rules - Ingestion, GTFS Baseline, DAG Routing & H3 Indexing (REG-DL / GEN / GTFS / H3 / GEO-04)"
   description: >
@@ -79,6 +79,7 @@ specifications:
   - id: "REG-H3-RES-01"
     perimeters:
       - "build_entity_store"
+      - "build_entity_clipped_store"
       - "build_feature_store"
       - "build_isochrone_origins"
       - "build_isochrones"
@@ -91,7 +92,7 @@ specifications:
     title: "Hierarchical Multi-Resolutions & Active Resolution Decoupling (Global Scope)"
     description: >
       Défini globalement via `global.h3_resolutions = [8, 9, 10]`, `global.active_h3_resolution = 9` et `global.origin_anchor_h3_resolution = 12`.
-      L'Entity Store (`build_entity_store`), le Feature Store (`build_feature_store`) et le Préparateur d'Origines (`build_isochrone_origins`) génèrent nativement les 3 résolutions `[8, 9, 10]`,
+      L'Entity Store (`build_entity_store`), le Clipped Store (`build_entity_clipped_store`), le Feature Store (`build_feature_store`) et le Préparateur d'Origines (`build_isochrone_origins`) génèrent nativement les 3 résolutions `[8, 9, 10]`,
       tandis que les étapes aval (`build_isochrones`, `polyfill_isochrones`, `smooth_isochrones`, `compute_metrics`, `assemble_metrics`, `topology_face_to_face`, `qa`) opèrent de manière agnostique via `origin_h3_cell` et `parent_h3_cell` en ciblant `global.active_h3_resolution`.
     implementation: "global.h3_resolutions & global.active_h3_resolution"
     test_binding: "test_REG_VAL_04_adaptative.py, test_REG_H3_SCH_02_03_contracts.py"
@@ -99,11 +100,12 @@ specifications:
   - id: "REG-H3-SCH-01"
     perimeters:
       - "build_entity_store"
+      - "build_entity_clipped_store"
       - "filter_entity_store"
-    title: "GeoParquet Master Schema"
+    title: "GeoParquet Master & Clipped Schema"
     description: >
       Contrat de données validant dynamiquement la structure standardisée de toutes les thématiques
-      géospatiales via lecture du SSOT YAML à l'exécution.
+      géospatiales (Master Schema et Clipped Schema) via lecture du SSOT YAML à l'exécution.
     implementation: "ParquetContractValidator"
     test_binding: "test_REG_H3_SCH_01_parquet_contracts.py"
 
@@ -147,13 +149,14 @@ specifications:
   - id: "REG-GEO-04"
     perimeters:
       - "build_entity_store"
+      - "build_entity_clipped_store"
       - "filter_entity_store"
     title: "Unified Binary WKB Exhaustive H3 Indexing (Polygons, Lines & Mixed Topologies)"
     description: >
-      Exécuté dès `build_entity_store` en mode vectorisé PyArrow (`type='arrow'`) directement sur le binaire WGS84 `clipped_wkb`.
+      Exécuté dès `build_entity_store` et par fragment multi-cellules dans `build_entity_clipped_store` en mode vectorisé PyArrow (`type='arrow'`) directement sur le binaire WGS84 WKB.
       Aplatit récursivement toute collection géométrique et inventorie l'intégralité des cellules H3 quelle que soit la nature de la géométrie :
       polyfill intérieur (abaissé à $10^{-12}\text{ deg}^2 \approx 0.008\text{ m}^2$) + densification des anneaux extérieurs/intérieurs (`segmentize` à $\sim 4\text{ m}$) pour les `Polygon`/`MultiPolygon`,
       densification `segmentize` et tracé de tous les sommets pour les `LineString`/`MultiLineString` des schémas mixtes (`base_water` : canaux, rivières, ruisseaux),
       indexation directe des `Point`/`MultiPoint`, et fallback centroïde. Éradique toute reprojection inverse et sérialisation `ST_AsGeoJSON` dans `filter_entity_store`.
-    implementation: "core/udfs_h3_indexing.py::_h3_polygon_wkb_to_cells_arrow_udf"
+    implementation: "core/udfs_geom_wkb.py::_h3_polygon_wkb_to_cells_arrow_udf"
     test_binding: "test_REG_GEO_04_wkb_indexing.py"

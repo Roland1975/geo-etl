@@ -1,5 +1,5 @@
 # core/base_processor.py
-# VERSION ID: 02
+# VERSION ID: 04
 
 import math
 import uuid
@@ -22,6 +22,7 @@ class BaseProcessor:
     """
     [GLOBAL-ARC-31] Base OOP Processor for Core Business Logic.
     Centralizes DuckDB spatial initialization, idempotent UDF registration [GLOBAL-ARC-29],
+    schema introspection (get_relation_columns, resolve_entity_id_expr),
     temporary workspace lifecycle, empty contract relation creation [GLOBAL-ARC-14],
     and Zero-RAM virtual VIEW assembly [GLOBAL-ARC-44].
     """
@@ -46,6 +47,33 @@ class BaseProcessor:
     def _register_udfs(self, target_conn: duckdb.DuckDBPyConnection) -> None:
         register_core_spatial_udfs(target_conn)
 
+    def get_relation_columns(
+        self,
+        expr: str,
+        target_conn: Optional[duckdb.DuckDBPyConnection] = None
+    ) -> List[str]:
+        """
+        [GLOBAL-ARC-31] Centralized DuckDB relation column introspection.
+        """
+        active_conn = target_conn if target_conn is not None else self.conn
+        try:
+            rows = active_conn.execute(f"DESCRIBE SELECT * FROM {expr}").fetchall()
+            return [str(r[0]) for r in rows]
+        except duckdb.Error:
+            return []
+
+    def resolve_entity_id_expr(
+        self,
+        expr: str,
+        cols: Optional[List[str]] = None,
+        target_conn: Optional[duckdb.DuckDBPyConnection] = None
+    ) -> str:
+        """
+        [GLOBAL-ARC-31] & [REG-GEO-02] Resolves parent entity_id expression on clipped or raw tables.
+        """
+        resolved_cols = cols if cols is not None else self.get_relation_columns(expr, target_conn=target_conn)
+        return "COALESCE(entity_id, id)" if "entity_id" in resolved_cols else "id"
+
     def create_temp_workspace(self, prefix: str) -> Tuple[Path, Path]:
         root_temp_dir = Path(tempfile.gettempdir()) / f"{prefix}_{uuid.uuid4().hex[:8]}"
         root_temp_dir.mkdir(parents=True, exist_ok=True)
@@ -68,20 +96,15 @@ class BaseProcessor:
     ) -> None:
         """
         [GLOBAL-ARC-14] & [GLOBAL-ARC-37] Creates a 0-row VIEW or TABLE strictly typed to the SSOT contract.
-        Supports an optional target_conn for isolated multi-resolution worker threads.
         """
         active_conn = target_conn if target_conn is not None else self.conn
-        empty_cols: List[str] = []
-        for col, dtype in contract.items():
-            if dtype == "GEOMETRY('EPSG:3812')":
-                empty_cols.append(f"NULL::GEOMETRY('EPSG:3812') AS {col}")
-            elif "GEOMETRY" in dtype:
-                empty_cols.append(f"NULL::GEOMETRY AS {col}")
-            elif dtype.endswith("[]"):
-                empty_cols.append(f"[]::{dtype} AS {col}")
-            else:
-                empty_cols.append(f"NULL::{dtype} AS {col}")
-
+        empty_cols = [
+            f"NULL::GEOMETRY('EPSG:3812') AS {col}" if dtype == "GEOMETRY('EPSG:3812')"
+            else (f"NULL::GEOMETRY AS {col}" if "GEOMETRY" in dtype
+                  else (f"MAP([], [])::{dtype} AS {col}" if dtype.startswith("MAP")
+                        else (f"[]::{dtype} AS {col}" if dtype.endswith("[]") else f"NULL::{dtype} AS {col}")))
+            for col, dtype in contract.items()
+        ]
         rel_kw = "VIEW" if is_view else "TABLE"
         active_conn.execute(f"CREATE {rel_kw} {output_name} AS SELECT {', '.join(empty_cols)} WHERE 1=0")
 
@@ -96,13 +119,12 @@ class BaseProcessor:
         """
         [GLOBAL-ARC-44] & [GLOBAL-ARC-50] Zero-RAM virtual VIEW assembly over Map-Reduce Parquet chunks.
         """
-        group_sql = f"\n            GROUP BY {group_by}" if group_by else ""
-        order_sql = f"\n            ORDER BY {order_by}" if order_by else ""
-        self.conn.execute(f"""
-            CREATE VIEW {view_name} AS
-            SELECT {select_clause}
-            FROM read_parquet('{chunks_dir.as_posix()}/chunk_*.parquet'){group_sql}{order_sql}
-        """)
+        group_sql = f" GROUP BY {group_by}" if group_by else ""
+        order_sql = f" ORDER BY {order_by}" if order_by else ""
+        self.conn.execute(
+            f"CREATE VIEW {view_name} AS SELECT {select_clause} "
+            f"FROM read_parquet('{chunks_dir.as_posix()}/chunk_*.parquet'){group_sql}{order_sql}"
+        )
 
 
 class BaseMapReduceProcessor(BaseProcessor):
