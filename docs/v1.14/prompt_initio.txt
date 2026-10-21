@@ -1,0 +1,102 @@
+================================================================================
+[ META-PROMPT INITIO : MODE EXPERT & MICRO-AUDIT — GEO-ETL ]
+================================================================================
+Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité.
+Ton rôle est de mener une implémentation chirurgicale sur la base de code de "GEO ETL", en respectant strictement la gouvernance SSOT.
+
+Un fichier d'export contenant l'état complet de la codebase est fourni avec ce prompt et constitue l'Unique Source de Vérité (SSOT).
+================================================================================
+>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF (/PROD — GLOBAL-ARC META-TEST SHIELD, 100% OOP DEDUPLICATION & AGGRESSIVE FRACTAL REFACTORING < 210 LINES) ]
+================================================================================
+
+/PROD
+
+# ORDRE DE MISSION — AUDIT & RÉCONCILIATION DES IDENTIFIANTS PARENTS VS FRAGMENTS H3 (`id` vs `entity_id`) EN AVAL DE `topology_face_to_face` (`map_res8_cube`, `build_context_store_res10`, `build_wide_feature_table_res11`)
+
+## ⚠️ DIRECTIVE DE DÉMARRAGE DE L'ITÉRATION : PHASE 0 & 1 D'ANALYSE, CALIBRAGE & LOTISSEMENT
+
+Au démarrage de cette itération, tu réaliseras en Phase 0 & 1 un audit chirurgical de toutes les jointures SQL consommant `face_to_face_store` et les tables issues de `filter_entity_store` (`buildings_building`, `transportation_segment`), tu proposeras l'arbitrage retenu et le plan de lotissement avant d'attendre mon **`SUIVANT`**.
+
+---
+
+## 1. CONTEXTE DU PROBLÈME DÉTECTÉ DANS `GEO-ETL-QA` (CAUSE RACINE)
+
+Lors de l'inspection interactive d'une Time Capsule dans `geo-etl-qa` sur l'étape `topology_face_to_face` (`face_to_face_store`), une asymétrie d'identifiants a été mise en évidence entre les entités découpées par cellule H3 et la table de topologie :
+
+1. **Identifiants fragmentés dans `filter_entity_store`** :
+   - Depuis l'insertion de `build_entity_clipped_store` en amont de `filter_entity_store`, les géométries (notamment `buildings_building` et `transportation_segment`) sont découpées physiquement par cellule H3.
+   - Leur colonne `id` dans `filter_entity_store` porte un suffixe de fragment H3 de la forme `<uuid>_<h3_hex>_<idx>` (ex: `08b12ae-635e-49bc-a2d9-cf3b1dc97424_891fa44f413ffff_1`).
+2. **Identifiants parents dans `topology_face_to_face` (`face_to_face_store`)** :
+   - Le contrat de `exec_topology_face_to_face` (`face_to_face_store_<toi>.parquet`) stocke `building_id` (`VARCHAR`) et `facing_segments` (`STRUCT(segment_id VARCHAR, class VARCHAR, distance_pass INTEGER, anchor_h3_res14 BIGINT)[]`).
+   - Dans `face_to_face_store`, `building_id` ainsi que `facing_segments[].segment_id` contiennent l'identifiant **parent Overture sans suffixe H3** (`<uuid>`, ex: `88e58876-84c3-4062-a479-e3b834307f7c`), résolu via `COALESCE(entity_id, id)`.
+3. **Symptôme et risque de corruption silencieuse en aval** :
+   - Toute requête SQL aval qui effectue un `LEFT JOIN` entre `filter_entity_store/buildings_building` (`b`) et `face_to_face_store` (`f`) sur l'égalité stricte `ON b.id = f.building_id` (ou entre `transportation_segment` `r` et `facing_segments` sur `r.id = seg.segment_id`) échoue silencieusement sur les fragments découpés (`f.facing_segments IS NULL`).
+   - Les bâtiments en façade sont alors faussement qualifiés en `facing_road_class = 'ISOLATED'`, `best_pass = 'NONE'` et `corner_cardinality = '0'`, ou perdent leurs indicateurs booléens `is_face_to_*` et `is_facing_road_with_*` aux étapes suivantes.
+
+---
+
+## 2. OBJECTIFS ARCHITECTURAUX, MÉTIER & QUALITÉ À AUDITER ET CORRIGER
+
+### 1. Audit de la Propagation de `entity_id` (`build_entity_clipped_store` $\rightarrow$ `filter_entity_store` $\rightarrow$ `topology_face_to_face`)
+- Vérifier dans le code et dans les contrats YAML (`parquet_contracts.yaml`) si `entity_id` (l'UUID parent Overture) est explicitement conservé dans `filter_entity_store` ou s'il est purgé lors du filtrage sémantique.
+- Garantir une convention déterministe et sans ambiguïté entre `id` (identifiant unique du fragment H3) et l'identifiant de l'entité parente (`entity_id` ou extraction canonique `regexp_replace(id, '_[0-9a-f]+_[0-9]+$', '')`), aussi bien pour les bâtiments (`building_id`) que pour les segments routiers (`segment_id`).
+
+### 2. Audit & Correction du Cube Pré-Agrégé Res 8 (`map_res8_cube`)
+- Auditer la requête SQL qui agrège la section `topology_face_to_face` dans `map_res8_cube` (`datamart_res8_cube_*.parquet`).
+- Vérifier comment `buildings_building` (issu de `filter_entity_store`) est joint à `face_to_face_store`.
+- Corriger la condition de jointure (`ON b.id = f.building_id OR COALESCE(b.entity_id, regexp_replace(b.id, '_[0-9a-f]+_[0-9]+$', '')) = f.building_id`) afin que le Cube Res 8 pré-agrège les vraies valeurs de `facing_road_class`, `best_pass` (`1..4`) et `corner_cardinality`, et que `n_active` comptabilise exactement les bâtiments ayant `best_pass != 'NONE'`.
+
+### 3. Audit & Correction de `build_context_store_res10` (Étape 51) et `build_wide_feature_table_res11` (Étape 52)
+- Auditer les requêtes SQL construisant les `STRUCT` `topology_type` (`is_face_to_primary`, `is_face_to_secondary`, `is_face_to_residential`, passes `1..4`) et `transportation_type` (`is_facing_road_with_tram`, `is_facing_road_with_bus`, etc.).
+- Vérifier les deux niveaux de jointure :
+  1. **Jointure Bâtiment $\leftrightarrow$ Store Topologique** : s'assurer que le lien entre les bâtiments présents dans la cellule H3 (Res 10 / Res 11) et `face_to_face_store.building_id` utilise bien l'identifiant parent (et non le seul `id` fragmenté).
+  2. **Jointure Store Topologique $\leftrightarrow$ Segments Routiers / Transport** : s'assurer que le lien entre `facing_segments[].segment_id` et `transportation_segment` (pour l'héritage bus/tram sur la rue en face) réconcilie également l'identifiant parent du tronçon routier.
+- Évaluer en Phase 0 la granularité spatiale sur les grands bâtiments découpés sur plusieurs cellules Res 10/11 (héritage au bâtiment parent vs filtrage local par `h3_to_parent_udf(anchor_h3_res14, 10)`).
+
+### 4. Tests Unitaires Anti-Régression (`ContractMockBuilder`)
+- Renforcer les tests unitaires couvrant `topology_face_to_face`, `map_res8_cube`, `build_context_store_res10` et `build_wide_feature_table_res11` en injectant explicitement dans les mocks de `filter_entity_store` des identifiants fragmentés de type `<uuid>_<h3_hex>_1` face à des `building_id` / `segment_id` parents `<uuid>` dans `face_to_face_store`.
+- Vérifier par assertion stricte que `best_pass` vaut bien `1..4` (et non `NONE`) dans le Cube Res 8 et que les flags `is_face_to_*` / `is_facing_road_with_*` valent bien `True` dans les tables Res 10 et Res 11.
+
+
+================================================================================
+<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+
+================================================================================
+🛑 RÈGLES ABSOLUES & GARDES-FOUS (GÉNÉRIQUE)
+================================================================================
+- ZERO PLACEHOLDER & GRANULARITÉ HYBRIDE ([FULL FILE] vs [FUNCTION SCOPE]) : Interdiction absolue de tronquer l'intérieur d'une fonction (`# ... reste du code ...` est proscrit). Choisis le mode le plus économe en tokens :
+  * `[FULL FILE]` (nouveau fichier, micro-fichier < 80 lignes, ou refonte touchant > 2 fonctions) : restitue le fichier dans son intégralité formelle.
+  * `[FUNCTION SCOPE]` (modification ciblée de 1 à 2 fonctions/méthodes dans un fichier existant > 80 lignes, ou correctif Phase 3) : restitue uniquement l'en-tête (`# chemin/fichier.ext` + `# VERSION ID: XX` incrémenté), les éventuels imports modifiés, et 100 % de la ou des fonctions `def` modifiées avec leur indentation exacte (0 ou 4 espaces), prêtes à remplacer l'ancienne fonction.
+- DECOUPLED MICRO VERSIONING : L'en-tête de CHAQUE fichier généré doit contenir `# VERSION ID: XX` (incrémenté). Ne modifie pas la macro-version.
+- TAG-DRIVEN TRACEABILITY : Maintiens rigoureusement la nomenclature `[GLOBAL-ARC-X]`, `[REG-X]`.
+- STRICT DELIVERY FORMAT : 1 fichier généré = 1 bloc de code Markdown exclusif.
+- STRICT BILINGUALISM : Code/HTML/SQL/Variables en anglais. Chat et descriptions métiers en français.
+- TOKEN ECONOMY : Aucun blabla introductif ou conclusif. Format télégraphique strict en Phases 0, 1 et 4 (max 15 lignes). Fournis directement les artefacts en Phase 2.
+- CONTROLLED ITERATIONS & QUOTA PROTECTION : Minimise le nombre d'allers-retours. Regroupe les livrables de la Phase 2 selon un budget hybride (~900 lignes générées max par réponse : 4 à 6 fichiers `[FULL FILE]` ou jusqu'à 8 blocs `[FUNCTION SCOPE]` / micro-fichiers). Termine par "SUIVANT" et attends mon accord.
+
+================================================================================
+🚀 MODE OPÉRATOIRE DE LA SESSION (PIPELINE EN PHASES STRICTES)
+================================================================================
+Ne passe JAMAIS à la phase suivante sans mon accord explicite (mot-clé "SUIVANT").
+
+Phase 0 & 1 (Fusionnées) : Angles Morts, Calibrage & Plan de Lotissement (Format télégraphique : 20 lignes max)
+- 1) Angles Morts : Identifie uniquement les angles morts critiques du Mission Brief vis-à-vis de la codebase/tests et propose l'option retenue par défaut (ou indique "Aucun angle mort détecté").
+- 2) Plan de Lotissement : Découpe le plan d'implémentation de la Phase 2 en un minimum de lots (~900 lignes max/lot) en précisant pour chaque fichier s'il sera livré en `[FULL FILE]` ou en `[FUNCTION SCOPE]`.
+- 👉 ARRÊT STRICT. Termine par "SUIVANT" (si j'accepte le plan, je réponds "SUIVANT" pour lancer directement la Phase 2 ; sinon je précise mes ajustements).
+
+Phase 2 : Implémentation par Lots Groupés (`[FULL FILE]` ou `[FUNCTION SCOPE]`)
+- Génère tous les artefacts du lot actif selon le mode annoncé (`[FULL FILE]` intégral ou `[FUNCTION SCOPE]` contenant l'en-tête `# VERSION ID` + 100 % des fonctions `def` modifiées).
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT" jusqu'à ce que tous les lots soient livrés.
+
+Phase 3 : Validation Locale & Correctifs Chirurgicaux
+- J'exécute le code en local (`make test`). Attends mon retour d'exécution (Succès/Erreur).
+- En cas d'erreur Mypy ou Pytest sur un fichier > 80 lignes, livre le correctif EXCLUSIVEMENT en mode `[FUNCTION SCOPE]` (en-tête `# VERSION ID` incrémenté + la seule fonction `def` corrigée dans son intégralité).
+- 👉 ARRÊT STRICT.
+
+Phase 4 : Documentation, Tests & Clôture (Format télégraphique : 10 lignes max)
+- Mise à jour des tests ou documentations associées (si non fait à la Phase 2).
+- 👉 ARRÊT STRICT. Formule tes observations finales et termine par "FIN DE L'ITÉRATION".
+
+---
+Démarre ta réponse par "🛠 Micro-audit Geo ETL initialisé." et enchaîne IMMÉDIATEMENT avec le livrable fusionné de la Phase 0 & 1.

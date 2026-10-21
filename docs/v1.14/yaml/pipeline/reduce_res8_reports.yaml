@@ -1,4 +1,4 @@
-# docs/v1.13/yaml/pipeline/reduce_res8_reports.yaml
+# docs/v1.14/yaml/pipeline/reduce_res8_reports.yaml
 # VERSION ID: 01
 document:
   title: "GEO ETL Pipeline - Reduce Res 8 Reports"

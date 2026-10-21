@@ -1,5 +1,5 @@
 # core/base_processor.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import uuid
 import shutil
@@ -65,10 +65,12 @@ class BaseProcessor:
         target_conn: Optional[duckdb.DuckDBPyConnection] = None
     ) -> str:
         """
-        [GLOBAL-ARC-31] & [REG-GEO-02] Resolves parent entity_id expression on clipped or raw tables.
+        [GLOBAL-ARC-31] & [REG-GEO-02] Resolves canonical parent entity_id expression on clipped or raw tables,
+        stripping any physical H3 fragment suffix (<uuid>_<h3_hex>_<idx>).
         """
         resolved_cols = cols if cols is not None else self.get_relation_columns(expr, target_conn=target_conn)
-        return "COALESCE(entity_id, id)" if "entity_id" in resolved_cols else "id"
+        base_expr = "COALESCE(NULLIF(entity_id, id), id)" if "entity_id" in resolved_cols else "id"
+        return f"regexp_replace({base_expr}::VARCHAR, '_[0-9a-f]+_[0-9]+$', '')"
 
     def create_temp_workspace(self, prefix: str) -> Tuple[Path, Path]:
         root_temp_dir = Path(tempfile.gettempdir()) / f"{prefix}_{uuid.uuid4().hex[:8]}"

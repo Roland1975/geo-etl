@@ -1,5 +1,5 @@
 # core/logic_build_context_store_res10.py
-# VERSION ID: 03
+# VERSION ID: 05
 
 import time
 import logging
@@ -77,41 +77,31 @@ class BaseWideContextProcessor(BaseProcessor):
         return parts
 
     def build_building_topology_lookup(self, flt_tables: Dict[str, str], topo_store_expr: Optional[str], out_temp_table: str = "tmp_bld_topo_lookup") -> None:
-        self.conn.execute(f"""
-            CREATE OR REPLACE TEMP TABLE {out_temp_table} (
-                building_id VARCHAR, is_face_to_primary BOOLEAN, is_face_to_secondary BOOLEAN,
-                is_face_to_tertiary BOOLEAN, is_face_to_residential BOOLEAN, is_facing_road_with_tram BOOLEAN,
-                is_facing_road_with_bus BOOLEAN, has_pass_1 BOOLEAN, has_pass_2 BOOLEAN, has_pass_3 BOOLEAN, has_pass_4 BOOLEAN
-            )
-        """)
-        if not topo_store_expr or "transportation_segment" not in flt_tables:
+        self.conn.execute(
+            f"CREATE OR REPLACE TEMP TABLE {out_temp_table} (building_id VARCHAR, is_face_to_primary BOOLEAN, is_face_to_secondary BOOLEAN, "
+            f"is_face_to_tertiary BOOLEAN, is_face_to_residential BOOLEAN, is_facing_road_with_tram BOOLEAN, is_facing_road_with_bus BOOLEAN, "
+            f"has_pass_1 BOOLEAN, has_pass_2 BOOLEAN, has_pass_3 BOOLEAN, has_pass_4 BOOLEAN)"
+        )
+        if not topo_store_expr:
             return
-        road_tbl = flt_tables["transportation_segment"]
-        road_cols = self.get_relation_columns(road_tbl)
-        if "h3_res10" not in road_cols:
-            return
-        road_id_col = self.resolve_entity_id_expr(road_tbl, road_cols)
-        t_unions: List[str] = []
-        for key, tram_v, bus_v in (("transit_route", "('0', 'route_tram', 'tram')", "('3', 'route_bus', 'bus')"), ("transit_stop", "('0', 'stop_tram', 'tram')", "('3', 'stop_bus', 'bus')")):
-            if key in flt_tables and "h3_res10" in self.get_relation_columns(flt_tables[key]):
-                t_unions.append(f"SELECT unnest(h3_res10)::BIGINT AS h3_res10, CASE WHEN COALESCE(CAST(misc.route_type AS VARCHAR), '') IN {tram_v} THEN 'tram' WHEN COALESCE(CAST(misc.route_type AS VARCHAR), '') IN {bus_v} THEN 'bus' ELSE 'other' END AS t_mode FROM {flt_tables[key]} WHERE h3_res10 IS NOT NULL")
+        road_cte = "SELECT ''::VARCHAR AS segment_id, 0::BIGINT AS h3_res10 WHERE 1=0"
+        if "transportation_segment" in flt_tables and "h3_res10" in self.get_relation_columns(flt_tables["transportation_segment"]):
+            r_tbl = flt_tables["transportation_segment"]
+            road_cte = f"SELECT {self.resolve_entity_id_expr(r_tbl)}::VARCHAR AS segment_id, unnest(h3_res10)::BIGINT AS h3_res10 FROM {r_tbl} WHERE h3_res10 IS NOT NULL"
+        t_unions = [
+            f"SELECT unnest(h3_res10)::BIGINT AS h3_res10, CASE WHEN COALESCE(CAST(misc.route_type AS VARCHAR), '') IN {tv} THEN 'tram' WHEN COALESCE(CAST(misc.route_type AS VARCHAR), '') IN {bv} THEN 'bus' ELSE 'other' END AS t_mode FROM {flt_tables[k]} WHERE h3_res10 IS NOT NULL"
+            for k, tv, bv in (("transit_route", "('0', 'route_tram', 'tram')", "('3', 'route_bus', 'bus')"), ("transit_stop", "('0', 'stop_tram', 'tram')", "('3', 'stop_bus', 'bus')"))
+            if k in flt_tables and "h3_res10" in self.get_relation_columns(flt_tables[k])
+        ]
         t_cte = " UNION ALL ".join(t_unions) if t_unions else "SELECT 0::BIGINT AS h3_res10, ''::VARCHAR AS t_mode WHERE 1=0"
-        self.conn.execute(f"""
-            INSERT INTO {out_temp_table}
-            WITH road_cells AS (SELECT {road_id_col}::VARCHAR AS segment_id, unnest(h3_res10)::BIGINT AS h3_res10 FROM {road_tbl} WHERE h3_res10 IS NOT NULL),
-            qualified_segments AS (
-                SELECT r.segment_id, COALESCE(BOOL_OR(t.t_mode = 'tram'), FALSE) AS seg_has_tram, COALESCE(BOOL_OR(t.t_mode = 'bus'), FALSE) AS seg_has_bus
-                FROM road_cells r LEFT JOIN ({t_cte}) t ON r.h3_res10 = t.h3_res10 GROUP BY r.segment_id
-            ),
-            unnested_topo AS (SELECT building_id::VARCHAR AS building_id, unnest(facing_segments) AS seg FROM {topo_store_expr} WHERE facing_segments IS NOT NULL AND len(facing_segments) > 0)
-            SELECT u.building_id,
-                   COALESCE(BOOL_OR(u.seg.class = 'primary'), FALSE), COALESCE(BOOL_OR(u.seg.class = 'secondary'), FALSE),
-                   COALESCE(BOOL_OR(u.seg.class = 'tertiary'), FALSE), COALESCE(BOOL_OR(u.seg.class = 'residential'), FALSE),
-                   COALESCE(BOOL_OR(COALESCE(q.seg_has_tram, FALSE)), FALSE), COALESCE(BOOL_OR(COALESCE(q.seg_has_bus, FALSE)), FALSE),
-                   COALESCE(BOOL_OR(u.seg.distance_pass = 1), FALSE), COALESCE(BOOL_OR(u.seg.distance_pass = 2), FALSE),
-                   COALESCE(BOOL_OR(u.seg.distance_pass = 3), FALSE), COALESCE(BOOL_OR(u.seg.distance_pass = 4), FALSE)
-            FROM unnested_topo u LEFT JOIN qualified_segments q ON u.seg.segment_id = q.segment_id GROUP BY u.building_id
-        """)
+        self.conn.execute(
+            f"INSERT INTO {out_temp_table} WITH road_cells AS ({road_cte}), "
+            f"qualified_segments AS (SELECT r.segment_id, COALESCE(BOOL_OR(t.t_mode = 'tram'), FALSE) AS seg_has_tram, COALESCE(BOOL_OR(t.t_mode = 'bus'), FALSE) AS seg_has_bus FROM road_cells r LEFT JOIN ({t_cte}) t ON r.h3_res10 = t.h3_res10 GROUP BY r.segment_id), "
+            f"unnested_topo AS (SELECT regexp_replace(building_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') AS building_id, unnest(facing_segments) AS seg FROM {topo_store_expr} WHERE facing_segments IS NOT NULL AND len(facing_segments) > 0) "
+            f"SELECT u.building_id, COALESCE(BOOL_OR(u.seg.class = 'primary'), FALSE), COALESCE(BOOL_OR(u.seg.class = 'secondary'), FALSE), COALESCE(BOOL_OR(u.seg.class = 'tertiary'), FALSE), COALESCE(BOOL_OR(u.seg.class = 'residential'), FALSE), "
+            f"COALESCE(BOOL_OR(COALESCE(q.seg_has_tram, FALSE)), FALSE), COALESCE(BOOL_OR(COALESCE(q.seg_has_bus, FALSE)), FALSE), COALESCE(BOOL_OR(u.seg.distance_pass = 1), FALSE), COALESCE(BOOL_OR(u.seg.distance_pass = 2), FALSE), COALESCE(BOOL_OR(u.seg.distance_pass = 3), FALSE), COALESCE(BOOL_OR(u.seg.distance_pass = 4), FALSE) "
+            f"FROM unnested_topo u LEFT JOIN qualified_segments q ON regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') = q.segment_id GROUP BY u.building_id"
+        )
 
 
 class ContextStoreRes10Processor(BaseWideContextProcessor):

@@ -1,10 +1,10 @@
-# docs/v1.13/yaml/specs/05_reg_filtering_topology.yaml
-# VERSION ID: 03
+# docs/v1.14/yaml/specs/05_reg_filtering_topology.yaml
+# VERSION ID: 04
 document:
   title: "Business Rules - Semantic Filtering, Anti-Stacking & Topology (REG-PLC / FLT / GEO-02)"
   description: >
     Règles de filtrage sémantique bi-niveau, d'élagage surfacique dans build_entity_store,
-    de déduplication anti-stacking et de topologie Face-à-Face (Ray-Casting sur entity_id).
+    de déduplication anti-stacking et de topologie Face-à-Face (Ray-Casting et réconciliation parente sur entity_id).
 
 specifications:
   - id: "REG-PLC-QUAL-01"
@@ -55,11 +55,14 @@ specifications:
   - id: "REG-GEO-02"
     perimeters:
       - "topology_face_to_face"
-    title: "Face-to-Face Topology & 1-N Occlusion on Parent entity_id"
+      - "build_context_store_res10"
+      - "build_wide_feature_table_res11"
+      - "map_res8_cube"
+    title: "Face-to-Face Topology, 1-N Occlusion & Canonical Parent entity_id Reconciliation"
     description: >
-      Détermine les relations de voisinage entre le réseau routier (`COALESCE(entity_id, id) AS segment_id`)
-      et les bâtiments (`COALESCE(entity_id, id) AS building_id`) via Ray-Casting vectorisé PyArrow,
-      jointure macro-cellule H3 Résolution 9 (`macro_h3`) et pré-filtrage scalaire BBOX cartésien avant `ST_Contains`.
-      L'occlusion est résolue par un Early Stopping (`MIN(pass_level)`). Garantit la détection des bâtiments d'angle (Corner Buildings).
-    implementation: "TopologyProcessor.process_face_to_face()"
-    test_binding: "test_REG_GEO_02_face_to_face.py"
+      Détermine les relations de voisinage entre le réseau routier (`segment_id`) et les bâtiments (`building_id`)
+      en extrayant canoniquement l'UUID parent Overture sans suffixe de fragment H3 (`regexp_replace(COALESCE(NULLIF(entity_id, id), id), '_[0-9a-f]+_[0-9]+$', '')`)
+      via `BaseProcessor.resolve_entity_id_expr()`. Réconcilie les identifiants parents dans `build_context_store_res10`,
+      `build_wide_feature_table_res11` et `map_res8_cube` (`ISOLATED` / `NONE` / `n_active` strict).
+    implementation: "BaseProcessor.resolve_entity_id_expr(), TopologyProcessor.process_face_to_face(), BaseWideContextProcessor.build_building_topology_lookup() & Res8CubeMapProcessor"
+    test_binding: "test_REG_GEO_02_face_to_face.py, test_REG_WIDE_01_res10_res11.py"

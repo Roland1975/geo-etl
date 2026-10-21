@@ -1,5 +1,5 @@
 # core/logic_map_res8_cube.py
-# VERSION ID: 06
+# VERSION ID: 08
 
 import time
 import logging
@@ -159,10 +159,13 @@ class Res8CubeMapProcessor(BaseProcessor):
             store_pq, bld_expr = store_files[0].as_posix(), f"read_parquet('{bld_files[0].as_posix()}')"
             b_id_col = self.resolve_entity_id_expr(bld_expr)
             self.conn.execute(
-                f"WITH bld_entities AS (SELECT {b_id_col} AS building_id, COALESCE(FIRST(h3_res8[1]), 0)::BIGINT AS c8, COALESCE(CAST(FIRST(misc.subtype) AS VARCHAR), '<NULL>') AS subtype, COALESCE(CAST(FIRST(misc.class) AS VARCHAR), '<NULL>') AS bld_class FROM {bld_expr} GROUP BY 1) "
-                f"INSERT INTO tmp_res8_cube SELECT b.c8, 'stage_50', '50_topology_face_to_face', 'multi_dim', b.subtype, b.bld_class, COALESCE(s.facing_segments[1].class, 'UNMATCHED'), "
-                f"CAST(COALESCE((SELECT MIN(seg.distance_pass) FROM unnest(s.facing_segments) AS t(seg)), 0) AS VARCHAR), CAST(COALESCE(len(s.facing_segments), 0) AS VARCHAR), "
-                f"COUNT(*)::BIGINT, COUNT(*)::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, []::BIGINT[] FROM bld_entities b LEFT JOIN read_parquet('{store_pq}') s ON b.building_id = s.building_id GROUP BY 1, 5, 6, 7, 8, 9"
+                f"WITH bld_entities AS (SELECT {b_id_col} AS building_id, COALESCE(FIRST(h3_res8[1]), 0)::BIGINT AS c8, COALESCE(CAST(FIRST(misc.subtype) AS VARCHAR), '<NULL>') AS subtype, COALESCE(CAST(FIRST(misc.class) AS VARCHAR), '<NULL>') AS bld_class FROM {bld_expr} GROUP BY 1), "
+                f"topo_norm AS (SELECT regexp_replace(building_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') AS building_id, facing_segments FROM read_parquet('{store_pq}') WHERE facing_segments IS NOT NULL AND len(facing_segments) > 0) "
+                f"INSERT INTO tmp_res8_cube SELECT b.c8, 'stage_50', '50_topology_face_to_face', 'multi_dim', b.subtype, b.bld_class, "
+                f"COALESCE((SELECT seg.class FROM unnest(s.facing_segments) AS t(seg) ORDER BY seg.distance_pass ASC, seg.class ASC LIMIT 1), 'ISOLATED'), "
+                f"COALESCE(CAST((SELECT MIN(seg.distance_pass) FROM unnest(s.facing_segments) AS t(seg)) AS VARCHAR), 'NONE'), CAST(COALESCE(len(s.facing_segments), 0) AS VARCHAR), "
+                f"COUNT(*)::BIGINT, SUM(CASE WHEN s.facing_segments IS NOT NULL AND len(s.facing_segments) > 0 THEN 1 ELSE 0 END)::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, []::BIGINT[] "
+                f"FROM bld_entities b LEFT JOIN topo_norm s ON b.building_id = s.building_id GROUP BY 1, 5, 6, 7, 8, 9"
             )
 
     def _map_wide_context_stages(self, run_dir: Path, inputs_dict: Optional[Dict[str, Path]]) -> None:

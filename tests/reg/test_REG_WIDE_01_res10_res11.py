@@ -34,24 +34,43 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
         c9_int = raw_c9 if isinstance(raw_c9, int) else int(raw_c9, 16)
         raw_c8 = parent_fn(hex(c10_int)[2:], 8)
         c8_int = raw_c8 if isinstance(raw_c8, int) else int(raw_c8, 16)
+        c9_hex = hex(c9_int)[2:]
+
+        bld_parent_id = "88e58876-84c3-4062-a479-e3b834307f7c"
+        bld_isolated_id = "99f69987-84c3-4062-a479-e3b834307f7c"
+        road_parent_id = "08b12ae0-635e-49bc-a2d9-cf3b1dc97424"
 
         poly_wkt_wgs84 = "POLYGON((4.353 50.811, 4.353 50.813, 4.357 50.813, 4.357 50.811, 4.353 50.811))"
         geom_3812_expr = f"ST_Multi(ST_Transform(ST_GeomFromText('{poly_wkt_wgs84}'), 'OGC:CRS84', 'EPSG:3812'))::GEOMETRY('EPSG:3812')"
 
         self.given_master_table(
             "mock_flt_bld",
-            rows=[{
-                "id": "'bld_1_frag_1'",
-                "entity_id": "'bld_1'",
-                "h3_cell": f"{c9_int}::BIGINT",
-                "geometry": geom_3812_expr,
-                "theme": "'buildings'",
-                "type": "'building'",
-                "misc": "{'subtype': 'residential', 'class': 'house'}",
-                "h3_res8": f"[{c8_int}]::BIGINT[]",
-                "h3_res9": f"[{c9_int}]::BIGINT[]",
-                "h3_res10": f"[{c10_int}]::BIGINT[]"
-            }],
+            rows=[
+                {
+                    "id": f"'{bld_parent_id}_{c9_hex}_1'",
+                    "entity_id": f"'{bld_parent_id}_{c9_hex}_1'",
+                    "h3_cell": f"{c9_int}::BIGINT",
+                    "geometry": geom_3812_expr,
+                    "theme": "'buildings'",
+                    "type": "'building'",
+                    "misc": "{'subtype': 'residential', 'class': 'house'}",
+                    "h3_res8": f"[{c8_int}]::BIGINT[]",
+                    "h3_res9": f"[{c9_int}]::BIGINT[]",
+                    "h3_res10": f"[{c10_int}]::BIGINT[]"
+                },
+                {
+                    "id": f"'{bld_isolated_id}_{c9_hex}_1'",
+                    "entity_id": f"'{bld_isolated_id}_{c9_hex}_1'",
+                    "h3_cell": f"{c9_int}::BIGINT",
+                    "geometry": geom_3812_expr,
+                    "theme": "'buildings'",
+                    "type": "'building'",
+                    "misc": "{'subtype': 'commercial', 'class': 'retail'}",
+                    "h3_res8": f"[{c8_int}]::BIGINT[]",
+                    "h3_res9": f"[{c9_int}]::BIGINT[]",
+                    "h3_res10": f"[{c10_int}]::BIGINT[]"
+                }
+            ],
             resolutions=[8, 9, 10],
             include_siblings=True
         )
@@ -59,8 +78,8 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
         self.given_master_table(
             "mock_flt_road",
             rows=[{
-                "id": "'road_1_frag_1'",
-                "entity_id": "'road_1'",
+                "id": f"'{road_parent_id}_{c9_hex}_1'",
+                "entity_id": f"'{road_parent_id}_{c9_hex}_1'",
                 "h3_cell": f"{c9_int}::BIGINT",
                 "geometry": geom_3812_expr,
                 "theme": "'transportation'",
@@ -77,7 +96,7 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
         self.given_master_table(
             "mock_flt_route",
             rows=[{
-                "id": "'route_1_frag_1'",
+                "id": f"'route_1_{c9_hex}_1'",
                 "entity_id": "'route_1'",
                 "h3_cell": f"{c9_int}::BIGINT",
                 "geometry": geom_3812_expr,
@@ -95,7 +114,7 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
         self.given_master_table(
             "mock_flt_stop",
             rows=[{
-                "id": "'stop_1_frag_1'",
+                "id": f"'stop_1_{c9_hex}_1'",
                 "entity_id": "'stop_1'",
                 "h3_cell": f"{c9_int}::BIGINT",
                 "geometry": geom_3812_expr,
@@ -115,8 +134,8 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
             "mock_topo_store",
             contract_topo,
             rows=[{
-                "building_id": "'bld_1'",
-                "facing_segments": "[{'segment_id': 'road_1', 'class': 'secondary', 'distance_pass': 1, 'anchor_h3_res14': 123::BIGINT}]"
+                "building_id": f"'{bld_parent_id}'",
+                "facing_segments": f"[{{'segment_id': '{road_parent_id}', 'class': 'secondary', 'distance_pass': 2, 'anchor_h3_res14': 123::BIGINT}}]"
             }]
         )
 
@@ -165,8 +184,16 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
         )
 
         run_dir = self.tmp_path / "data" / "runs" / "ISO_WIDE_TEST"
+        s12_dir = run_dir / "12_filter_entity_store"
+        s50_dir = run_dir / "50_topology_face_to_face"
         s51_dir = run_dir / "51_build_context_store_res10"
+        s12_dir.mkdir(parents=True, exist_ok=True)
+        s50_dir.mkdir(parents=True, exist_ok=True)
         s51_dir.mkdir(parents=True, exist_ok=True)
+
+        self.db.execute(f"COPY mock_flt_bld TO '{(s12_dir / 'buildings_building_test_toi.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY mock_topo_store TO '{(s50_dir / 'face_to_face_store_test_toi.parquet').as_posix()}' (FORMAT PARQUET)")
+
         pq_ctx = s51_dir / "context_store_res10_test_toi.parquet"
         self.db.execute(f"COPY out_ctx_res10 TO '{pq_ctx.as_posix()}' (FORMAT PARQUET)")
 
@@ -180,7 +207,7 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
                 topology_type.is_face_to_secondary,
                 topology_type.is_facing_road_with_tram,
                 topology_type.is_facing_road_with_bus,
-                topology_type.has_pass_1,
+                topology_type.has_pass_2,
                 transportation_type.has_road_secondary,
                 transportation_type.has_route_tram,
                 transportation_type.has_stop_bus,
@@ -218,6 +245,7 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
                 "has_bld_residential": True,
                 "is_face_to_secondary": True,
                 "is_facing_road_with_tram": True,
+                "has_pass_2": True,
                 "is_park_5_pedestrian": True
             }
         )
@@ -256,11 +284,29 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
             self.config,
             run_dir,
             "map_res8_cube",
-            {"build_context_store_res10": s51_dir, "build_wide_feature_table_res11": s52_dir}
+            {
+                "filter_entity_store": s12_dir,
+                "topology_face_to_face": s50_dir,
+                "build_context_store_res10": s51_dir,
+                "build_wide_feature_table_res11": s52_dir
+            }
         )
         s60_dir = run_dir / "60_map_res8_cube"
+        cube_pq = s60_dir / "datamart_res8_cube_res9_test_toi.parquet"
+        s50_cube_rows = self.db.execute(f"""
+            SELECT dim_1, dim_3, dim_4, dim_5, n_obs, n_active
+            FROM read_parquet('{cube_pq.as_posix()}')
+            WHERE report_id = 'stage_50' AND stage_id = '50_topology_face_to_face'
+            ORDER BY dim_1 ASC
+        """).fetchall()
+        assert s50_cube_rows == [
+            ("commercial", "ISOLATED", "NONE", "0", 1, 0),
+            ("residential", "secondary", "2", "1", 1, 1)
+        ]
+
         run_reduce_res8_reports(self.config, run_dir, "reduce_res8_reports", {"map_res8_cube": s60_dir})
         s61_dir = run_dir / "61_reduce_res8_reports"
+        assert (s61_dir / "stage_50_topology_face_to_face.txt").exists()
         assert (s61_dir / "stage_51_build_context_store_res10.txt").exists()
         assert (s61_dir / "stage_52_build_wide_feature_table_res11.txt").exists()
 

@@ -1,5 +1,5 @@
 # tests/reg/test_REG_GEO_02_face_to_face.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 import duckdb
 from core.logic_topology_face_to_face import TopologyProcessor
@@ -9,8 +9,9 @@ from tests.utils_mock import ContractMockBuilder
 
 def test_REG_GEO_02_face_to_face_corner_building(memory_db: duckdb.DuckDBPyConnection) -> None:
     """
-    [REG-GEO-02] & [REG-GEO-04] Face-to-Face Topology & Occlusion.
-    Validates the 1-N Corner Building logic with dynamic concentric waves and H3 Res 9 EQUI-JOIN.
+    [REG-GEO-02] & [REG-GEO-04] Face-to-Face Topology & Occlusion on Clipped H3 Fragments.
+    Validates the 1-N Corner Building logic with dynamic concentric waves, H3 Res 9 EQUI-JOIN,
+    and canonical parent UUID extraction from fragmented H3 IDs (<uuid>_<h3_hex>_<idx>).
     [GLOBAL-ARC-28] Uses ContractMockBuilder strictly.
     """
     processor = TopologyProcessor(memory_db)
@@ -18,12 +19,12 @@ def test_REG_GEO_02_face_to_face_corner_building(memory_db: duckdb.DuckDBPyConne
     contract_road = ParquetContractValidator.get_master_schema_contract([9], include_siblings=True)
     rows_road = [
         {
-            "id": "'road_vertical'",
+            "id": "'08b12ae0-635e-49bc-a2d9-cf3b1dc97424_891fa44f413ffff_1'",
             "geometry": "ST_GeomFromText('LINESTRING(649000 665000, 649000 665050)')",
             "misc": "{'class': 'residential'}"
         },
         {
-            "id": "'road_horizontal'",
+            "id": "'19c23bf1-746f-49bc-a2d9-cf3b1dc97425_891fa44f413ffff_1'",
             "geometry": "ST_GeomFromText('LINESTRING(648950 665025, 649050 665025)')",
             "misc": "{'class': 'primary'}"
         }
@@ -35,7 +36,8 @@ def test_REG_GEO_02_face_to_face_corner_building(memory_db: duckdb.DuckDBPyConne
 
     rows_bld = [
         {
-            "id": "'bld_corner'",
+            "id": "'88e58876-84c3-4062-a479-e3b834307f7c_891fa44f413ffff_1'",
+            "entity_id": "'88e58876-84c3-4062-a479-e3b834307f7c_891fa44f413ffff_1'",
             "geometry": geom_bld,
             "h3_res9": h3_expr
         }
@@ -56,19 +58,18 @@ def test_REG_GEO_02_face_to_face_corner_building(memory_db: duckdb.DuckDBPyConne
     )
 
     res = memory_db.execute("SELECT building_id, facing_segments FROM out_b").fetchall()
-
     assert len(res) == 1, "Face-to-Face topology failed to capture corner building."
 
     building_id, facing_segments = res[0]
-    assert building_id == "bld_corner"
+    assert building_id == "88e58876-84c3-4062-a479-e3b834307f7c"
     assert len(facing_segments) == 2, f"Corner building should face exactly 2 roads independently, got {len(facing_segments)}."
 
     seg_dict = {s["segment_id"]: s for s in facing_segments}
-    assert "road_vertical" in seg_dict, "Building missed the vertical residential road."
-    assert "road_horizontal" in seg_dict, "Building missed the horizontal primary road."
+    assert "08b12ae0-635e-49bc-a2d9-cf3b1dc97424" in seg_dict, "Building missed the vertical residential road parent ID."
+    assert "19c23bf1-746f-49bc-a2d9-cf3b1dc97425" in seg_dict, "Building missed the horizontal primary road parent ID."
 
-    assert seg_dict["road_vertical"]["distance_pass"] == 1, "Road vertical (2m) should trigger Pass 1."
-    assert seg_dict["road_horizontal"]["distance_pass"] == 2, "Road horizontal (4m) should bypass Pass 1 and trigger Pass 2."
+    assert seg_dict["08b12ae0-635e-49bc-a2d9-cf3b1dc97424"]["distance_pass"] == 1
+    assert seg_dict["19c23bf1-746f-49bc-a2d9-cf3b1dc97425"]["distance_pass"] == 2
 
 
 def test_REG_GEO_02_face_to_face_occlusion(memory_db: duckdb.DuckDBPyConnection) -> None:
