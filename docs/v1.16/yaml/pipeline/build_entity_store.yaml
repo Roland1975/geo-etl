@@ -1,4 +1,4 @@
-# docs/v1.15/yaml/pipeline/build_entity_store.yaml
+# docs/v1.16/yaml/pipeline/build_entity_store.yaml
 # VERSION ID: 11
 document:
   title: "GEO ETL Pipeline - Build Entity Store"

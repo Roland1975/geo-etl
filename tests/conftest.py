@@ -1,5 +1,5 @@
 # tests/conftest.py
-# VERSION ID: 40
+# VERSION ID: 41
 
 import pytest
 import duckdb
@@ -46,6 +46,7 @@ def get_mock_config() -> Dict[str, Any]:
         "global.origin_anchor_h3_resolution": 12,
         "global.segmentize_step_m": 5.0,
         "global.export_parquet": False,
+        "global.audit_samples_limit": 2,
         "global.transit_reference_date": "2026-10-13",
         "global.transit_reference_time": "08:00",
         "global.transit_baseline_dir": "data/baselines/transit",

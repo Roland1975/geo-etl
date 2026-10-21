@@ -1,5 +1,5 @@
 # tests/tool/test_TOOL_AUDIT_00_continuous.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import duckdb
 from pathlib import Path
@@ -16,10 +16,10 @@ from tests.utils_mock import ContractMockBuilder
 
 def test_TOOL_AUDIT_00_dual_file_vertical_ascii_audit(memory_db: duckdb.DuckDBPyConnection, tmp_path: Path) -> None:
     """
-    [TOOL-AUDIT-00] Continuous Dual-File Pure-ASCII Vertical TXT Audit.
+    [TOOL-AUDIT-00] & [GLOBAL-ARC-25] Continuous Dual-File Pure-ASCII Vertical TXT Audit.
     Validates that generate_txt_audit_step creates both audit_schema_<dag_id>.txt and
-    audit_samples_<dag_id>.txt with framed ASCII tables (+---+), recursive vertical flattening
-    of STRUCT/ARRAY columns, and '<geom>' projection for GEOMETRY/BLOB columns.
+    audit_samples_<dag_id>.txt driven by global.audit_samples_limit, with framed ASCII tables (+---+),
+    recursive vertical flattening of STRUCT/ARRAY columns, and '<geom>' projection for GEOMETRY/BLOB columns.
     [GLOBAL-ARC-28] Uses ContractMockBuilder strictly.
     """
     run_name = "test_audit_run"
@@ -31,13 +31,31 @@ def test_TOOL_AUDIT_00_dual_file_vertical_ascii_audit(memory_db: duckdb.DuckDBPy
     contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=False)
     rows = [
         {
-            "id": "'uuid_val_123'",
+            "id": "'uuid_1'",
             "geometry": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')",
             "theme": "'places'",
             "type": "'place'",
             "version": "1",
-            "h3_res8": "[123456789, 987654321, 111222333, 444555666]::BIGINT[]",
-            "misc": "{'category': 'test_cat', 'confidence': 0.95}"
+            "h3_res8": "[123, 456, 789, 101]::BIGINT[]",
+            "misc": "{'cat': 'c1', 'conf': 0.95}"
+        },
+        {
+            "id": "'uuid_2'",
+            "geometry": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')",
+            "theme": "'places'",
+            "type": "'place'",
+            "version": "1",
+            "h3_res8": "[223]::BIGINT[]",
+            "misc": "{'cat': 'c2', 'conf': 0.85}"
+        },
+        {
+            "id": "'uuid_3'",
+            "geometry": "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')",
+            "theme": "'places'",
+            "type": "'place'",
+            "version": "1",
+            "h3_res8": "[323]::BIGINT[]",
+            "misc": "{'cat': 'c3', 'conf': 0.75}"
         }
     ]
 
@@ -46,7 +64,12 @@ def test_TOOL_AUDIT_00_dual_file_vertical_ascii_audit(memory_db: duckdb.DuckDBPy
     memory_db.execute("UPDATE mock_table SET blob_col = '\\xAA\\xBB\\xCC'::BLOB")
     memory_db.execute(f"COPY mock_table TO '{pq_path.as_posix()}' (FORMAT PARQUET)")
 
-    schema_path = generate_txt_audit_step(run_name, tmp_path, memory_db, [pq_path], dag_id="build_entity_store")
+    cfg = get_mock_config()
+    cfg["global.audit_samples_limit"] = 3
+
+    schema_path = generate_txt_audit_step(
+        run_name, tmp_path, memory_db, [pq_path], dag_id="build_entity_store", config=cfg
+    )
     samples_path = schema_path.parent / "audit_samples_build_entity_store.txt"
 
     assert schema_path.exists() and schema_path.name == "audit_schema_build_entity_store.txt"
@@ -54,14 +77,19 @@ def test_TOOL_AUDIT_00_dual_file_vertical_ascii_audit(memory_db: duckdb.DuckDBPy
 
     schema_content = schema_path.read_text(encoding="utf-8")
     assert "=== GEO ETL AUDIT REPORT (build_entity_store) ===" in schema_content
-    assert "TOTAL ROWS: 1" in schema_content
+    assert "TOTAL ROWS: 3" in schema_content
     assert "+-" in schema_content and "| Column Name" in schema_content
 
     samples_content = samples_path.read_text(encoding="utf-8")
     assert "=== GEO ETL SAMPLES REPORT (build_entity_store) ===" in samples_content
-    assert "+-" in samples_content and "| Field Path" in samples_content
-    assert "uuid_val_123" in samples_content
-    assert "misc.category" in samples_content and "test_cat" in samples_content
+    assert "Up to 3 Records" in samples_content
+    normalized_samples = "\n".join(
+        "| " + " | ".join(c.strip() for c in ln.strip().strip("|").split("|")) + " |"
+        for ln in samples_content.splitlines() if ln.strip().startswith("|")
+    )
+    assert "| Field Path | Record #1 | Record #2 | Record #3 |" in normalized_samples
+    assert "uuid_1" in samples_content and "uuid_2" in samples_content and "uuid_3" in samples_content
+    assert "misc.cat" in samples_content and "c3" in samples_content
     assert "(4 items)" in samples_content
     assert "<geom>" in samples_content
     assert "POLYGON" not in samples_content and "\\xAA" not in samples_content

@@ -1,5 +1,5 @@
 # steps/utils_audit_txt.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import re
 import logging
@@ -95,32 +95,41 @@ def _flatten_value(prefix: str, val: Any, col_type: str = "") -> Dict[str, str]:
         head = ", ".join(str(x) for x in val[:3])
         return {prefix: f"[{head}]" if len(val) <= 3 else f"[{head}, ...] ({len(val)} items)"}
     return {prefix: str(val)}
-
-def _build_vertical_samples_table(conn: duckdb.DuckDBPyConnection, str_path: str) -> str:
+def _build_vertical_samples_table(
+    conn: duckdb.DuckDBPyConnection,
+    str_path: str,
+    samples_limit: int = 2
+) -> str:
     desc_rows = conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{str_path}')").fetchall()
     if not desc_rows:
-        return format_ascii_table(("Field Path", "Record #1", "Record #2"), [])
+        return format_ascii_table(("Field Path", "Record #1"), [])
 
     proj_exprs = [
         f"'<geom>' AS \"{r[0]}\"" if ("GEOMETRY" in str(r[1]).upper() or "BLOB" in str(r[1]).upper()) else f'"{r[0]}"'
         for r in desc_rows
     ]
-    sample_records = conn.execute(f"SELECT {', '.join(proj_exprs)} FROM read_parquet('{str_path}') LIMIT 2").fetchall()
+    sample_records = conn.execute(
+        f"SELECT {', '.join(proj_exprs)} FROM read_parquet('{str_path}') LIMIT {int(samples_limit)}"
+    ).fetchall()
     if not sample_records:
-        return format_ascii_table(("Field Path", "Record #1", "Record #2"), [("<EMPTY_TABLE>", "-", "-")])
+        return format_ascii_table(("Field Path", "Record #1"), [("<EMPTY_TABLE>", "-")])
 
+    num_cols = max(1, len(sample_records))
+    headers = ("Field Path", *[f"Record #{i}" for i in range(1, num_cols + 1)])
     rows_out: List[Tuple[str, ...]] = []
+
     for col_idx, (col_name, col_type, *_) in enumerate(desc_rows):
         c_name, c_type = str(col_name), str(col_type)
-        flat_1 = _flatten_value(c_name, sample_records[0][col_idx], c_type)
-        flat_2 = _flatten_value(c_name, sample_records[1][col_idx], c_type) if len(sample_records) > 1 else {}
-        ordered_keys = list(flat_1.keys()) + [k for k in flat_2.keys() if k not in flat_1]
+        flat_records = [_flatten_value(c_name, rec[col_idx], c_type) for rec in sample_records]
+        ordered_keys: List[str] = []
+        for flat_i in flat_records:
+            for k in flat_i.keys():
+                if k not in ordered_keys:
+                    ordered_keys.append(k)
         for k in ordered_keys:
-            v1 = flat_1.get(k, "-")
-            v2 = flat_2.get(k, "-") if len(sample_records) > 1 else "-"
-            rows_out.append((k, v1, v2))
+            rows_out.append((k, *[flat_i.get(k, "-") for flat_i in flat_records]))
 
-    return format_ascii_table(("Field Path", "Record #1", "Record #2"), rows_out)
+    return format_ascii_table(headers, rows_out)
 
 
 def _format_routing_block(active_cfg: Optional[Dict[str, Any]], run_name: str, dag_id: str) -> str:
@@ -156,6 +165,7 @@ def generate_txt_audit_step(
     if active_cfg is None:
         from config.settings import CONFIG
         active_cfg = CONFIG
+    samples_limit = max(1, int(active_cfg["global.audit_samples_limit"]))
     stage_dir = get_stage_run_dir(active_cfg, base_dir / "data" / "runs" / run_name, dag_id)
     stage_dir.mkdir(parents=True, exist_ok=True)
     schema_file, samples_file = stage_dir / f"audit_schema_{dag_id}.txt", stage_dir / f"audit_samples_{dag_id}.txt"
@@ -176,8 +186,8 @@ def generate_txt_audit_step(
             total_rows, schema_rows = _build_fast_schema_rows(conn, str_path)
             schema_table = format_ascii_table(("Column Name", "Column Type", "Null %"), schema_rows)
             schema_lines.append(f"\n{banner}\nTOTAL ROWS: {total_rows:,}\n\n--- SCHEMA & NULL STATS ---\n{schema_table}\n")
-            samples_table = _build_vertical_samples_table(conn, str_path)
-            samples_lines.append(f"\n{banner}\n\n--- VERTICAL DATA PREVIEW (Up to 2 Records) ---\n{samples_table}\n")
+            samples_table = _build_vertical_samples_table(conn, str_path, samples_limit=samples_limit)
+            samples_lines.append(f"\n{banner}\n\n--- VERTICAL DATA PREVIEW (Up to {samples_limit} Records) ---\n{samples_table}\n")
         except Exception as e:
             logger.error(f"[GLOBAL-ARC-27] Error reading file {filepath.name} for TXT Audit: {e}")
             raise e

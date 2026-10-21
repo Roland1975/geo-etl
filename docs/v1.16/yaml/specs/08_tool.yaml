@@ -1,5 +1,5 @@
-# docs/v1.15/yaml/specs/08_tool.yaml
-# VERSION ID: 23
+# docs/v1.16/yaml/specs/08_tool.yaml
+# VERSION ID: 24
 document:
   title: "Tooling, Continuous Vertical TXT Audit, Multi-Factor Res 8 Cube & DevEx CLI Rules (TOOL-X)"
   description: "Règles dictant le comportement de l'audit continu TXT scindé en 2 fichiers ASCII (audit_schema_<id>.txt et audit_samples_<id>.txt), des étapes terminales du Micro-Cube Atomique Multi-Facteurs H3 Res 8 (map_res8_cube et reduce_res8_reports) et de la CLI DevEx."
@@ -22,7 +22,7 @@ specifications:
       - "build_wide_feature_table_res11"
       - "map_res8_cube"
     title: "Continuous Dual-File Pure-ASCII Vertical TXT Audit"
-    description: "Générateur d'audit textuel pur ASCII (zéro Pandas, zéro emoji) déclenché dynamiquement à la fin de chaque étape du DAG. Produit deux fichiers encadrés (+---+) par étape : audit_schema_<id>.txt (routage DAG amont, TOTAL ROWS et statistiques de schéma/NULL via parquet_metadata) et audit_samples_<id>.txt (jusqu'à 2 enregistrements aplatis verticalement et récursivement ligne par ligne pour les STRUCT, STRUCT[], MAP et listes scalaires, avec projection constante '<geom>' sur les géométries)."
+    description: "Générateur d'audit textuel pur ASCII (zéro Pandas, zéro emoji) déclenché dynamiquement à la fin de chaque étape du DAG. Produit deux fichiers encadrés (+---+) par étape : audit_schema_<id>.txt (routage DAG amont, TOTAL ROWS et statistiques de schéma/NULL via parquet_metadata) et audit_samples_<id>.txt (jusqu'à global.audit_samples_limit enregistrements aplatis verticalement et récursivement ligne par ligne pour les STRUCT, STRUCT[], MAP et listes scalaires, avec projection constante '<geom>' sur les géométries)."
     implementation: "steps.utils_execution.trigger_continuous_audits() & steps.utils_audit_txt.py"
     test_binding: "test_GLOBAL_ARC_31_utils.py, test_TOOL_AUDIT_00_continuous.py"
 
