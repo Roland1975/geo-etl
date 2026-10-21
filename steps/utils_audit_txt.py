@@ -1,5 +1,5 @@
 # steps/utils_audit_txt.py
-# VERSION ID: 08
+# VERSION ID: 10
 
 import re
 import logging
@@ -109,7 +109,8 @@ def _build_vertical_samples_table(
         for r in desc_rows
     ]
     sample_records = conn.execute(
-        f"SELECT {', '.join(proj_exprs)} FROM read_parquet('{str_path}') LIMIT {int(samples_limit)}"
+        f"SELECT {', '.join(proj_exprs)} FROM read_parquet('{str_path}') "
+        f"USING SAMPLE reservoir({int(samples_limit)} ROWS) REPEATABLE (42)"
     ).fetchall()
     if not sample_records:
         return format_ascii_table(("Field Path", "Record #1"), [("<EMPTY_TABLE>", "-")])

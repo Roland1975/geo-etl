@@ -1,5 +1,5 @@
 # Makefile
-# VERSION ID: 23
+# VERSION ID: 24
 
 # Détection de l'environnement (Hôte vs DevContainer)
 DOCKER_ENV := $(wildcard /.dockerenv)
@@ -99,6 +99,22 @@ fetch-overture:
 	if [ -n "$(all)" ]; then CMD="$$CMD --all"; fi; \
 	$(EXEC_SH) "$$CMD"
 	@echo "✅ Overture data fetched successfully."
+
+# ==============================================================================
+# [TOOL-DEVEX-03] & [TOOL-AUDIT-00] Raw Overture Data Lake Schema & Samples Auditor
+# Usage (All datasets in active INI release) : make audit-overture
+# Usage (Targeted release / dataset / limit) : make audit-overture release=2026-10-15.0 dataset=uccle_churchill samples=3
+# ==============================================================================
+audit-overture:
+	@echo "=================================================="
+	@echo "🔍 AUDITING RAW OVERTURE DATA LAKE PARQUETS..."
+	@echo "=================================================="
+	@CMD="python tools/audit_overture.py"; \
+	if [ -n "$(release)" ]; then CMD="$$CMD --release \"$(release)\""; fi; \
+	if [ -n "$(dataset)" ]; then CMD="$$CMD --dataset \"$(dataset)\""; fi; \
+	if [ -n "$(samples)" ]; then CMD="$$CMD --samples \"$(samples)\""; fi; \
+	$(EXEC_SH) "$$CMD"
+	@echo "✅ Overture Data Lake audit complete."
 
 prep-transit:
 	@echo "=================================================="

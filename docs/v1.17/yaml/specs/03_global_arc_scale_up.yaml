@@ -1,4 +1,4 @@
-# docs/v1.16/yaml/specs/03_global_arc_scale_up.yaml
+# docs/v1.17/yaml/specs/03_global_arc_scale_up.yaml
 # VERSION ID: 09
 document:
   title: "Architectural Constraints - Scale-Up, Multi-Processing & Config (GLOBAL-ARC 40-50 / CFG)"

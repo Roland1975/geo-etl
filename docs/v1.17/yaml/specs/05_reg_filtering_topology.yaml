@@ -1,4 +1,4 @@
-# docs/v1.16/yaml/specs/05_reg_filtering_topology.yaml
+# docs/v1.17/yaml/specs/05_reg_filtering_topology.yaml
 # VERSION ID: 04
 document:
   title: "Business Rules - Semantic Filtering, Anti-Stacking & Topology (REG-PLC / FLT / GEO-02)"

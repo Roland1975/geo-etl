@@ -1,5 +1,5 @@
-# docs/v1.16/yaml/specs/08_tool.yaml
-# VERSION ID: 24
+# docs/v1.17/yaml/specs/08_tool.yaml
+# VERSION ID: 25
 document:
   title: "Tooling, Continuous Vertical TXT Audit, Multi-Factor Res 8 Cube & DevEx CLI Rules (TOOL-X)"
   description: "Règles dictant le comportement de l'audit continu TXT scindé en 2 fichiers ASCII (audit_schema_<id>.txt et audit_samples_<id>.txt), des étapes terminales du Micro-Cube Atomique Multi-Facteurs H3 Res 8 (map_res8_cube et reduce_res8_reports) et de la CLI DevEx."
@@ -57,9 +57,9 @@ specifications:
     perimeters:
       - "DEVEX"
       - "CONFIG"
-    title: "Overture Maps Data Lake Fetch CLI"
-    description: "Orchestrateur de téléchargement asynchrone (fetch_overture.py). Découple formellement le Data Lake (source définie via --dataset) du Data Mart (zone de traitement active_toi). Supporte un mode 'Lean' restrictif ciblant l'INI par défaut, et un mode 'Data Lake' exhaustif via l'argument --all."
-    implementation: "tools/fetch_overture.py"
+    title: "Overture Maps Data Lake Fetch & Raw Schema Audit CLI"
+    description: "Orchestrateur de téléchargement asynchrone (fetch_overture.py) et auditeur autonome de schémas/samples sur le Data Lake brut (audit_overture.py via make audit-overture). Découple formellement le Data Lake (source définie via --dataset et --release) du Data Mart (zone de traitement active_toi). Supporte un mode 'Lean' restrictif ciblant l'INI par défaut, un mode 'Data Lake' exhaustif via l'argument --all, et l'inspection verticale pure ASCII (audit_schema_overture_<dataset>.txt et audit_samples_overture_<dataset>.txt) avant migration de release."
+    implementation: "tools/fetch_overture.py & tools/audit_overture.py"
     test_binding: "test_TOOL_DEVEX_03_fetch.py"
 
   - id: "TOOL-DEVEX-04"

@@ -11,33 +11,42 @@ Un fichier d'export contenant l'état complet de la codebase est fourni avec ce 
 
 /PROD
 
-# ORDRE DE MISSION v1.16 — PARAMÉTRISATION DYNAMIQUE DU NOMBRE D'ENREGISTREMENTS D'APERÇU VERTICAL (`global.audit_samples_limit` `[TOOL-AUDIT-00]` `[GLOBAL-ARC-25]`)
+# ORDRE DE MISSION v1.17 — AUDITEUR AUTONOME DE SCHÉMA & SAMPLES SUR LE DATA LAKE OVERTURE BRUT (`tools/audit_overture.py` & `make audit-overture` `[TOOL-DEVEX-03]` `[TOOL-AUDIT-00]`)
 
 ## ⚠️ DIRECTIVE DE DÉMARRAGE DE L'ITÉRATION : PHASE 0 & 1 D'ANALYSE, CALIBRAGE & LOTISSEMENT
 
-Au démarrage de cette itération, tu réaliseras en Phase 0 & 1 un audit chirurgical des modules impactés (`steps/utils_audit_txt.py`, `tests/conftest.py`, `tests/tool/test_TOOL_AUDIT_00_continuous.py`, `docs/v1.16/yaml/specs/08_tool.yaml`), tu proposeras l'arbitrage retenu et le plan de lotissement en un lot unique avant d'attendre mon **`SUIVANT`**.
+Au démarrage de cette itération, tu réaliseras en Phase 0 & 1 un audit chirurgical des modules impactés (`tools/audit_overture.py`, `Makefile`, `docs/v1.17/yaml/specs/08_tool.yaml`, `tests/tool/test_TOOL_DEVEX_03_fetch.py`), tu proposeras l'arbitrage retenu et le plan de lotissement en un lot unique avant d'attendre mon **`SUIVANT`**.
 
 ---
 
-## 1. OBJECTIF UNIQUE — PILOTAGE PAR L'INI DU NOMBRE DE RECORDS DANS `audit_samples_<id>.txt` (`[TOOL-AUDIT-00]` & `[GLOBAL-ARC-25]`)
+## 1. CONTEXTE & OBJECTIF — INSPECTION DU DATA LAKE BRUT OVERTURE MAPS AVANT MIGRATION DE RELEASE (`[TOOL-DEVEX-03]` & `[TOOL-AUDIT-00]`)
 
-Actuellement, `steps/utils_audit_txt.py` (`_build_vertical_samples_table` et `generate_txt_audit_step`) fige en dur à `2` le nombre d'enregistrements extraits (`LIMIT 2`) et les colonnes du tableau ASCII (`("Field Path", "Record #1", "Record #2")`).
+Overture Maps ayant purgé les données de la release d'août (`2026-08-19.0`), nous devons inspecter la structure exacte (colonnes racines, types complexes, dictionnaires imbriqués et taux de `NULL`) des fichiers GeoParquet bruts téléchargés dans `data/in/overture/<release>/*` afin de préparer en toute sécurité la migration des contrats `config/contracts/ingest_overture_transit/*.yaml`.
+
+**Contrainte absolue** : Ne modifie **PAS** `tools/fetch_overture.py` ni la cible `fetch-overture` du `Makefile`. Ajoute un outil dédié dans `tools/` et une cible dédiée dans le `Makefile`.
 
 ### Spécifications à implémenter :
-1. **Lecture stricte Fail-Fast de `global.audit_samples_limit` (`[GLOBAL-ARC-25]`)** :
-   - La clé `audit_samples_limit` est déclarée dans `config/ini/00_global.ini` sous `[global]` (`global.audit_samples_limit`).
-   - Dans `steps/utils_audit_txt.py` (`generate_txt_audit_step`), résoudre `samples_limit = max(1, int(active_cfg["global.audit_samples_limit"]))` par accès direct au dictionnaire (zéro `.get()`).
-2. **Génération dynamique à $N$ colonnes dans `_build_vertical_samples_table(conn, str_path, samples_limit)` (`[TOOL-AUDIT-00]`)** :
-   - Exécuter `SELECT ... FROM read_parquet('{str_path}') LIMIT {samples_limit}`.
-   - Construire dynamiquement les en-têtes du tableau ASCII `headers = ("Field Path", *[f"Record #{i}" for i in range(1, num_cols + 1)])` (où `num_cols = max(1, len(sample_records))` si la table contient au moins 1 ligne, ou `("Field Path", "Record #1")` sur une table vide).
-   - Fusionner dans l'ordre d'apparition l'ensemble des clés aplaties (`_flatten_value`) à travers les $N$ enregistrements extraits et projeter chaque ligne `(k, *[flat_i.get(k, "-") for flat_i in flat_records])`.
-   - Mettre à jour le sous-titre de section dans `generate_txt_audit_step` : `--- VERTICAL DATA PREVIEW (Up to {samples_limit} Records) ---`.
-   - Maintenir `steps/utils_audit_txt.py` strictement sous le plafond fractal de **210 lignes** (`[GLOBAL-ARC-31]`).
-3. **Synchronisation SSOT & Tests Unitaires (`[GLOBAL-ARC-30]`)** :
-   - Ajouter `"global.audit_samples_limit": 2` dans `get_mock_config()` (`tests/conftest.py`).
-   - Mettre à jour `docs/v1.16/yaml/specs/08_tool.yaml` (`TOOL-AUDIT-00`) pour mentionner `global.audit_samples_limit`.
-   - Dans `tests/tool/test_TOOL_AUDIT_00_continuous.py`, tester explicitement la génération dynamique avec `global.audit_samples_limit = 3` sur une table de 3 lignes et vérifier la présence de `| Field Path | Record #1 | Record #2 | Record #3 |` et `Up to 3 Records`.
-
+1. **Nouvel outil CLI dédié `tools/audit_overture.py` (`[TOOL-DEVEX-03]`, `[TOOL-AUDIT-00]`, `[GLOBAL-ARC-25]`, `[GLOBAL-ARC-31]`)** :
+   - Créer `tools/audit_overture.py` (strictement `< 210` lignes, en-tête `# tools/audit_overture.py` + `# VERSION ID: 01`).
+   - Lire de manière Fail-Fast (`load_config()`) :
+     * `global.overture_base_dir` (ex: `data/in/overture`)
+     * `ingest_overture_transit.overture_release` (surchargeable en CLI via `--release`)
+     * `global.audit_samples_limit` (surchargeable en CLI via `--samples`)
+   - Supporter l'argument optionnel `--dataset` :
+     * Si `--dataset <nom>` est fourni, cibler uniquement `<overture_base_dir>/<release>/<dataset>/`.
+     * Si `--dataset` est omis, parcourir dynamiquement tous les sous-répertoires `<overture_base_dir>/<release>/*/` contenant des fichiers `*.parquet`.
+   - Instancier une connexion DuckDB isolée via `get_duckdb_connection(config, context_id="audit_overture")` (`[GLOBAL-ARC-1]` / `[GLOBAL-ARC-23]`) et réutiliser directement les primitives `_build_fast_schema_rows`, `_build_vertical_samples_table` et `format_ascii_table` de `steps/utils_audit_txt.py` (`[GLOBAL-ARC-31]`).
+   - Générer directement dans chaque dossier `<overture_base_dir>/<release>/<dataset>/` deux fichiers d'audit couvrant l'ensemble des `raw_*.parquet` (ou `*.parquet`) présents :
+     * `audit_schema_overture_<dataset>.txt`
+     * `audit_samples_overture_<dataset>.txt`
+2. **Nouvelle cible `make audit-overture` dans `Makefile` (`[TOOL-DEVEX-03]`)** :
+   - Sans toucher à `fetch-overture`, ajouter la cible `audit-overture` supportant les arguments optionnels `release=...`, `dataset=...` et `samples=...` :
+     * `make audit-overture` -> audite tous les datasets de la release active INI dans `data/in/overture/<release>/*`.
+     * `make audit-overture release=2026-10-15.0 dataset=uccle_churchill` -> audite un couple `(release, dataset)` spécifique.
+3. **Synchronisation SSOT & Tests Unitaires (`[GLOBAL-ARC-30]` & `[GLOBAL-ARC-28]`)** :
+   - Mettre à jour `docs/v1.17/yaml/specs/08_tool.yaml` (`TOOL-DEVEX-03`) pour documenter `tools/audit_overture.py` et `make audit-overture`.
+   - Étendre `tests/tool/test_TOOL_DEVEX_03_fetch.py` pour tester `audit_overture` sur une arborescence temporaire `data/in/overture/<release>/<dataset>/raw_places_place_<dataset>.parquet` (créée via `ContractMockBuilder`) et vérifier la génération physique de `audit_schema_overture_<dataset>.txt` et `audit_samples_overture_<dataset>.txt` avec `global.audit_samples_limit`.
+   
   
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
