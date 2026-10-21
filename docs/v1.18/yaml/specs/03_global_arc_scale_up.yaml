@@ -1,5 +1,5 @@
-# docs/v1.17/yaml/specs/03_global_arc_scale_up.yaml
-# VERSION ID: 09
+# docs/v1.18/yaml/specs/03_global_arc_scale_up.yaml
+# VERSION ID: 10
 document:
   title: "Architectural Constraints - Scale-Up, Multi-Processing & Config (GLOBAL-ARC 40-50 / CFG)"
   description: "Règles de montée en charge industrielle : isolation lexicale, Map-Reduce asymétrique, schéma relationnel plat, télémétrie Docker Cgroups, ProcessPoolExecutor spawn et Z-Ordering sur origin_h3_cell et h3_res10/h3_res11."
@@ -62,6 +62,7 @@ specifications:
       - "build_context_store_res10"
       - "build_wide_feature_table_res11"
       - "map_res8_cube"
+      - "reduce_res8_reports"
     title: "Parquet Writer Throttling (Anti-Spike)"
     description: "Tout export COPY massif (workers Map-Reduce, ingestion et BaseExecutor.export_and_validate) doit imposer un ROW_GROUP_SIZE strict via le profil matériel actif (global.parquet_row_group_size) pour empêcher DuckDB d'allouer des buffers de compression immenses en RAM."
     implementation: "COPY ... (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE X) & BaseExecutor.export_and_validate(strict_row_group=True)"
@@ -151,8 +152,9 @@ specifications:
       - "build_context_store_res10"
       - "build_wide_feature_table_res11"
       - "map_res8_cube"
+      - "reduce_res8_reports"
     title: "Parquet Spatial Z-Ordering, Hash Joins & Contiguous Range Skipping"
-    description: "Impose un tri physique strict avant l'écriture Parquet (ORDER BY origin_h3_cell, costing, contour sur build_isochrones et smooth_isochrones, ORDER BY origin_h3_cell, isochrone_h3_cell sur polyfill_isochrones, ORDER BY h3_res10, h3_res9, h3_res8 sur build_context_store_res10, et ORDER BY h3_res11, h3_res10, h3_res9, h3_res8 sur build_wide_feature_table_res11), des jointures d'égalité pure (Hash Join sans OR) et un filtrage aval par plages contiguës (WHERE origin_h3_cell >= min_orig AND origin_h3_cell <= max_orig) pour maximiser le saut de blocs via les Zone Maps Parquet."
+    description: "Impose un tri physique strict avant l'écriture Parquet (ORDER BY origin_h3_cell, costing, contour sur build_isochrones et smooth_isochrones, ORDER BY origin_h3_cell, isochrone_h3_cell sur polyfill_isochrones, ORDER BY h3_res10, h3_res9, h3_res8 sur build_context_store_res10, ORDER BY h3_res11, h3_res10, h3_res9, h3_res8 sur build_wide_feature_table_res11, et ORDER BY macro_cell_res8, h3_res, h3_cell sur map_res8_cube), des jointures d'égalité pure (Hash Join sans OR) et un filtrage aval par plages contiguës (WHERE origin_h3_cell >= min_orig AND origin_h3_cell <= max_orig) pour maximiser le saut de blocs via les Zone Maps Parquet."
     implementation: "ORDER BY origin_h3_cell, isochrone_h3_cell / ORDER BY h3_res11, h3_res10, h3_res9, h3_res8"
     test_binding: "test_REG_H3_SCH_02_03_contracts.py, test_GLOBAL_ARC_45_50_flat_telemetry.py, test_REG_WIDE_01_res10_res11.py"
 

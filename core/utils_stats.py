@@ -1,5 +1,5 @@
 # core/utils_stats.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from typing import Dict, List, Optional, Tuple, Any
 from config.settings import CONFIG
@@ -32,11 +32,84 @@ METRIC_COLUMN_DOMAINS: List[Tuple[str, str, str]] = [
     ("accessible_roads_residential_count", "roads", "residential"),
 ]
 
+REDUCED_DATAMART_SQL = """
+WITH cell_grouped AS (
+    SELECT
+        report_id, stage_id, h3_res::INTEGER AS h3_res,
+        dim_1, dim_2, dim_3, dim_4, dim_5,
+        h3_cell::BIGINT AS h3_cell,
+        SUM(n_obs)::BIGINT AS cell_obs,
+        SUM(n_active)::BIGINT AS cell_active
+    FROM v_cube
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9
+),
+sparse_stats AS (
+    SELECT
+        report_id, stage_id, h3_res,
+        dim_1, dim_2, dim_3, dim_4, dim_5,
+        SUM(cell_obs)::BIGINT AS n_obs,
+        SUM(cell_active)::BIGINT AS n_active,
+        COUNT(DISTINCT h3_cell) FILTER (WHERE h3_cell > 0)::BIGINT AS n_cells,
+        COALESCE(MIN(cell_obs), 0)::BIGINT AS min_val,
+        COALESCE(MAX(cell_obs), 0)::BIGINT AS max_val,
+        ROUND(COALESCE(AVG(cell_obs), 0.0), 2)::DOUBLE AS avg_val,
+        ROUND(COALESCE(STDDEV_POP(cell_obs), 0.0), 2)::DOUBLE AS std_val,
+        ROUND(COALESCE(MEDIAN(cell_obs), 0.0), 2)::DOUBLE AS med_val,
+        COALESCE(
+            (list({'h3_cell': h3_cell, 'cell_cnt': cell_obs} ORDER BY cell_obs DESC, h3_cell ASC) FILTER (WHERE h3_cell > 0))[1:200],
+            []::STRUCT(h3_cell BIGINT, cell_cnt BIGINT)[]
+        ) AS h3_cells
+    FROM cell_grouped
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
+),
+dom_1 AS (SELECT DISTINCT report_id, stage_id, h3_res, dim_1 FROM sparse_stats),
+dom_2 AS (SELECT DISTINCT report_id, stage_id, h3_res, dim_2 FROM sparse_stats),
+dom_3 AS (SELECT DISTINCT report_id, stage_id, h3_res, dim_3 FROM sparse_stats),
+dom_4 AS (SELECT DISTINCT report_id, stage_id, h3_res, dim_4 FROM sparse_stats),
+dom_5 AS (SELECT DISTINCT report_id, stage_id, h3_res, dim_5 FROM sparse_stats),
+cartesian_grid AS (
+    SELECT d1.report_id, d1.stage_id, d1.h3_res, d1.dim_1, d2.dim_2, d3.dim_3, d4.dim_4, d5.dim_5
+    FROM dom_1 d1
+    JOIN dom_2 d2 USING (report_id, stage_id, h3_res)
+    JOIN dom_3 d3 USING (report_id, stage_id, h3_res)
+    JOIN dom_4 d4 USING (report_id, stage_id, h3_res)
+    JOIN dom_5 d5 USING (report_id, stage_id, h3_res)
+    WHERE d1.report_id != 'topology_face_to_face'
+       OR (d3.dim_3 = 'ISOLATED' AND d4.dim_4 = 'NONE' AND d5.dim_5 = '0')
+       OR (d3.dim_3 != 'ISOLATED' AND d4.dim_4 != 'NONE' AND d5.dim_5 != '0')
+)
+SELECT
+    g.report_id::VARCHAR AS report_id,
+    g.stage_id::VARCHAR AS stage_id,
+    g.h3_res::INTEGER AS h3_res,
+    (s.n_obs IS NULL OR s.n_obs = 0)::BOOLEAN AS is_cartesian_zero,
+    g.dim_1::VARCHAR AS dim_1,
+    g.dim_2::VARCHAR AS dim_2,
+    g.dim_3::VARCHAR AS dim_3,
+    g.dim_4::VARCHAR AS dim_4,
+    g.dim_5::VARCHAR AS dim_5,
+    COALESCE(s.n_obs, 0)::BIGINT AS n_obs,
+    COALESCE(s.n_active, 0)::BIGINT AS n_active,
+    COALESCE(s.n_cells, 0)::BIGINT AS n_cells,
+    COALESCE(
+        ROUND(COALESCE(s.n_obs, 0) * 100.0 / NULLIF(SUM(COALESCE(s.n_obs, 0)) OVER (PARTITION BY g.report_id, g.stage_id, g.h3_res), 0), 2),
+        0.0
+    )::DOUBLE AS pct,
+    COALESCE(s.min_val, 0)::BIGINT AS min_val,
+    COALESCE(s.max_val, 0)::BIGINT AS max_val,
+    COALESCE(s.avg_val, 0.0)::DOUBLE AS avg_val,
+    COALESCE(s.std_val, 0.0)::DOUBLE AS std_val,
+    COALESCE(s.med_val, 0.0)::DOUBLE AS med_val,
+    COALESCE(s.h3_cells, []::STRUCT(h3_cell BIGINT, cell_cnt BIGINT)[]) AS h3_cells
+FROM cartesian_grid g
+LEFT JOIN sparse_stats s
+  ON g.report_id = s.report_id AND g.stage_id = s.stage_id AND g.h3_res = s.h3_res
+ AND g.dim_1 = s.dim_1 AND g.dim_2 = s.dim_2 AND g.dim_3 = s.dim_3 AND g.dim_4 = s.dim_4 AND g.dim_5 = s.dim_5
+ORDER BY g.report_id ASC, g.stage_id ASC, g.h3_res ASC, n_obs DESC, g.dim_1 ASC, g.dim_2 ASC, g.dim_3 ASC, g.dim_4 ASC, g.dim_5 ASC
+"""
+
 
 def get_theme_dimensions(config: Optional[Dict[str, Any]] = None) -> Dict[str, List[str]]:
-    """
-    [GLOBAL-ARC-25] & [TOOL-STATS-01] Strict lookup of thematic cube dimensions without silent fallback.
-    """
     cfg = config if config is not None else CONFIG
     raw = cfg["global.cube_theme_dimensions"]
     if not isinstance(raw, dict):
@@ -45,9 +118,6 @@ def get_theme_dimensions(config: Optional[Dict[str, Any]] = None) -> Dict[str, L
 
 
 def get_stage_dimensions(config: Optional[Dict[str, Any]] = None) -> Dict[str, List[str]]:
-    """
-    [GLOBAL-ARC-25] & [TOOL-STATS-01] Strict lookup of analytical stage cube dimensions without silent fallback.
-    """
     cfg = config if config is not None else CONFIG
     raw = cfg["global.cube_stage_dimensions"]
     if not isinstance(raw, dict):
@@ -56,9 +126,6 @@ def get_stage_dimensions(config: Optional[Dict[str, Any]] = None) -> Dict[str, L
 
 
 def get_stage_cube_dimensions(config: Optional[Dict[str, Any]], stage_id: str) -> List[str]:
-    """
-    [GLOBAL-ARC-25] & [TOOL-STATS-01] Resolves up to 5 cube dimensions for a given stage strictly from INI.
-    """
     cfg = config if config is not None else CONFIG
     stage_key = f"{stage_id}.cube_dimensions"
     if stage_key in cfg:
@@ -89,9 +156,7 @@ def resolve_context_res10_dim_sql(dim_name: str) -> str:
 
 def resolve_wide_res11_dim_sql(dim_name: str, available_cols: List[str]) -> str:
     clean = dim_name.strip()
-    if clean in available_cols:
-        return f"COALESCE(CAST({clean} AS VARCHAR), 'false')"
-    return "'false'"
+    return f"COALESCE(CAST({clean} AS VARCHAR), 'false')" if clean in available_cols else "'false'"
 
 
 def pad_dim_expressions(exprs: List[str], max_dims: int = 5) -> List[str]:
@@ -105,22 +170,14 @@ def parse_cell_filter_list(raw_cells: Any) -> Optional[List[int]]:
     if not raw_cells:
         return None
     items = raw_cells if isinstance(raw_cells, list) else str(raw_cells).split(",")
-    parsed: List[int] = []
-    for tok in items:
-        clean = str(tok).strip()
-        if clean:
-            parsed.append(int(clean) if clean.isdigit() else int(clean, 16))
+    parsed = [int(str(t).strip()) if str(t).strip().isdigit() else int(str(t).strip(), 16) for t in items if str(t).strip()]
     return parsed if parsed else None
 
 
 def format_ascii_table(headers: Tuple[str, ...], rows: List[Tuple[str, ...]]) -> str:
-    widths = [len(h) for h in headers]
-    for row in rows:
-        for idx, val in enumerate(row):
-            widths[idx] = max(widths[idx], len(val))
+    widths = [max([len(h)] + [len(r[i]) for r in rows]) for i, h in enumerate(headers)]
     sep = "+-" + "-+-".join("-" * w for w in widths) + "-+"
-    header_line = "| " + " | ".join(headers[i].ljust(widths[i]) for i in range(len(headers))) + " |"
-    lines = [sep, header_line, sep]
+    lines = [sep, "| " + " | ".join(headers[i].ljust(widths[i]) for i in range(len(headers))) + " |", sep]
     for row in rows:
         lines.append("| " + " | ".join(row[i].ljust(widths[i]) for i in range(len(headers))) + " |")
     lines.append(sep)

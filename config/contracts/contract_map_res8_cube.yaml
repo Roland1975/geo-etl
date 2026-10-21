@@ -1,8 +1,8 @@
 # config/contracts/contract_map_res8_cube.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
-  title: "GeoParquet Data Contracts - H3 Res 8 Multi-Factor Sparse Cube (Map Phase)"
-  description: "Contrat du Micro-Cube Atomique Creux (Sparse) en INT64 (BIGINT) par macro_cell_res8 avec 5 dimensions scalaires (dim_1..dim_5) [TOOL-STATS-01] [GLOBAL-ARC-36]."
+  title: "GeoParquet Data Contracts - Multi-Resolution H3 Sparse Cube (Map Phase)"
+  description: "Contrat du Micro-Cube Atomique Creux (Sparse) multi-résolutions (h3_res 8, 9, 10, 11) en INT64 (BIGINT) par (macro_cell_res8, h3_res, h3_cell) avec 5 dimensions scalaires (dim_1..dim_5) [TOOL-STATS-01] [GLOBAL-ARC-36]."
 
 contracts:
   - executor: "exec_map_res8_cube"
@@ -11,9 +11,13 @@ contracts:
     metadata:
       target_crs: "None"
       geometry: "None (Tabular OLAP Cube)"
-      note: "Pré-agrégation creuse (n_obs > 0) par cellule H3 Résolution 8 triée par Z-Order."
+      note: "Pré-agrégation creuse (n_obs > 0) multi-résolutions H3 (8, 9, 10, 11) triée par Z-Order."
     columns:
       - name: "macro_cell_res8"
+        type: "BIGINT"
+      - name: "h3_res"
+        type: "INTEGER"
+      - name: "h3_cell"
         type: "BIGINT"
       - name: "report_id"
         type: "VARCHAR"

@@ -1,4 +1,4 @@
-# docs/v1.17/yaml/pipeline/topology_face_to_face.yaml
+# docs/v1.18/yaml/pipeline/topology_face_to_face.yaml
 # VERSION ID: 11
 document:
   title: "GEO ETL Pipeline - Topology Face to Face"

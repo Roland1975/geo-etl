@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 29
+# VERSION ID: 30
 
 import re
 import logging
@@ -137,6 +137,14 @@ class ParquetContractValidator:
     @classmethod
     def get_context_store_res10_contract(cls) -> Dict[str, str]:
         return cls._get_contract("exec_build_context_store_res10")
+
+    @classmethod
+    def get_res8_cube_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("exec_map_res8_cube")
+
+    @classmethod
+    def get_reduced_reports_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("exec_reduce_res8_reports")
 
     @classmethod
     def get_accessibility_flag_columns(cls, config: Optional[Dict[str, Any]] = None) -> List[str]:

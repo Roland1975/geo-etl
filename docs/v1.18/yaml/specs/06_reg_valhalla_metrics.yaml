@@ -1,4 +1,4 @@
-# docs/v1.17/yaml/specs/06_reg_valhalla_metrics.yaml
+# docs/v1.18/yaml/specs/06_reg_valhalla_metrics.yaml
 # VERSION ID: 05
 document:
   title: "Business Rules - Valhalla Isochrones, Morphological Hulls, Ventilated Metrics & Wide Analytical Matrix (REG-VAL / METRICS / WIDE)"

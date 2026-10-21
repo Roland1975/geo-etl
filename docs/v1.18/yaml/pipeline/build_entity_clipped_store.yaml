@@ -1,4 +1,4 @@
-# docs/v1.17/yaml/pipeline/build_entity_clipped_store.yaml
+# docs/v1.18/yaml/pipeline/build_entity_clipped_store.yaml
 # VERSION ID: 02
 document:
   title: "GEO ETL Pipeline - Build Entity Clipped Store"

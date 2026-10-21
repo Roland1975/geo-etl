@@ -1,6 +1,7 @@
 # core/logic_map_res8_cube.py
-# VERSION ID: 09
+# VERSION ID: 11
 
+import re
 import time
 import logging
 from pathlib import Path
@@ -27,19 +28,14 @@ H3_AREA_KM2 = {8: 0.7373276, 9: 0.1053325, 10: 0.0150475}
 
 class Res8CubeMapProcessor(BaseProcessor):
     """
-    [TOOL-STATS-01] & [GLOBAL-ARC-31] Map Phase: Sparse Multi-Factor INT64 H3 Res 8 Cube Processor
+    [TOOL-STATS-01] & [GLOBAL-ARC-31] Map Phase: Sparse Multi-Resolution (H3 Res 8, 9, 10, 11) INT64 Cube Processor
     inheriting BaseProcessor.
-    Aggregates non-zero combinations (dim_1..dim_5) per macro_cell_res8 across all active DAG stages.
+    Aggregates non-zero combinations (dim_1..dim_5) per (macro_cell_res8, h3_res, h3_cell) across all active DAG stages.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=True)
 
-    def _resolve_stage_dir(
-        self,
-        run_dir: Path,
-        dag_id: str,
-        inputs_dict: Optional[Dict[str, Path]] = None
-    ) -> Path:
+    def _resolve_stage_dir(self, run_dir: Path, dag_id: str, inputs_dict: Optional[Dict[str, Path]] = None) -> Path:
         if inputs_dict and dag_id in inputs_dict and inputs_dict[dag_id].exists():
             return inputs_dict[dag_id]
         cand_stage = get_stage_run_dir(self.config, run_dir, dag_id)
@@ -52,26 +48,27 @@ class Res8CubeMapProcessor(BaseProcessor):
                      ELSE ((h & (-67553994410557441::BIGINT)) | 36028797018963968::BIGINT | 2097151::BIGINT) END
             );
             CREATE OR REPLACE TEMP TABLE tmp_res8_cube (
-                macro_cell_res8 BIGINT, report_id VARCHAR, stage_id VARCHAR, section_id VARCHAR,
+                macro_cell_res8 BIGINT, h3_res INTEGER, h3_cell BIGINT,
+                report_id VARCHAR, stage_id VARCHAR, section_id VARCHAR,
                 dim_1 VARCHAR, dim_2 VARCHAR, dim_3 VARCHAR, dim_4 VARCHAR, dim_5 VARCHAR,
                 n_obs BIGINT, n_active BIGINT, sum_val BIGINT, sum_sq_val BIGINT,
                 min_val BIGINT, max_val BIGINT, val_list BIGINT[]
             );
         """)
 
+    # core/logic_map_res8_cube.py
+# VERSION ID: 11
+
     def _map_thematic_and_feature_store(
-        self,
-        run_dir: Path,
-        resolution: int,
-        theme_dims: Dict[str, List[str]],
-        inputs_dict: Optional[Dict[str, Path]]
+        self, run_dir: Path, resolution: int, theme_dims: Dict[str, List[str]], inputs_dict: Optional[Dict[str, Path]]
     ) -> None:
+        h3_resolutions = [int(r) for r in self.config["global.h3_resolutions"]]
         ent_dir = self._resolve_stage_dir(run_dir, "build_entity_store", inputs_dict)
         for schema_name, dims in theme_dims.items():
             ent_matches = sorted(ent_dir.glob(f"{schema_name}_*.parquet")) if ent_dir.exists() else []
             ent_pq = ent_matches[0].as_posix() if ent_matches else None
-            dim_sqls = pad_dim_expressions([f"COALESCE(CAST({d} AS VARCHAR), '<NULL>')" for d in dims], 5)
-
+            ent_cols = self.get_relation_columns(f"read_parquet('{ent_pq}')") if ent_pq else []
+            d_sql = ", ".join(pad_dim_expressions([f"COALESCE(CAST({d} AS VARCHAR), '<NULL>')" for d in dims], 5))
             for dag_id in ENTITY_STAGE_IDS:
                 s_dir = self._resolve_stage_dir(run_dir, dag_id, inputs_dict)
                 matches = sorted(s_dir.glob(f"{schema_name}_*.parquet")) if s_dir.exists() else []
@@ -80,65 +77,45 @@ class Res8CubeMapProcessor(BaseProcessor):
                 pq_expr = f"read_parquet('{matches[0].as_posix()}')"
                 cols = self.get_relation_columns(pq_expr)
                 u_expr = "1 + len(COALESCE(siblings_ids, []::VARCHAR[]))" if "siblings_ids" in cols else "1"
-                if "h3_cell" in cols:
-                    src_sql = f"(SELECT id, h3_parent_res8(h3_cell) AS cell8, misc, {u_expr} AS u_cnt FROM {pq_expr})"
-                elif "h3_res8" in cols:
-                    src_sql = f"(SELECT id, COALESCE(h3_res8[1], 0)::BIGINT AS cell8, misc, {u_expr} AS u_cnt FROM {pq_expr})"
-                elif ent_pq:
-                    src_sql = f"(SELECT s.id, COALESCE(e.h3_res8[1], 0)::BIGINT AS cell8, s.misc, 1 AS u_cnt FROM {pq_expr} s LEFT JOIN (SELECT id, h3_res8 FROM read_parquet('{ent_pq}')) e ON s.id = e.id)"
-                else:
-                    src_sql = f"(SELECT id, 0::BIGINT AS cell8, misc, 1 AS u_cnt FROM {pq_expr})"
-                self.conn.execute(
-                    f"INSERT INTO tmp_res8_cube SELECT cell8, '{schema_name}', '{dag_id}', 'multi_dim', "
-                    f"{dim_sqls[0]}, {dim_sqls[1]}, {dim_sqls[2]}, {dim_sqls[3]}, {dim_sqls[4]}, "
-                    f"COUNT(*)::BIGINT, SUM(u_cnt)::BIGINT, COUNT(*)::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, []::BIGINT[] "
-                    f"FROM {src_sql} GROUP BY 1, 5, 6, 7, 8, 9"
-                )
-
+                for r in h3_resolutions:
+                    r_col = f"h3_res{r}"
+                    if r_col in cols:
+                        c_expr = f"COALESCE(NULLIF(h3_cell, 0), {r_col}[1], 0)::BIGINT" if (r == resolution and "h3_cell" in cols) else f"COALESCE({r_col}[1], 0)::BIGINT"
+                        src_sql = f"(SELECT id, {c_expr} AS cell_r, misc, {u_expr} AS u_cnt FROM {pq_expr})"
+                    elif "h3_cell" in cols and r in (8, resolution):
+                        src_sql = f"(SELECT id, {'h3_cell::BIGINT' if r == resolution else 'h3_parent_res8(h3_cell)'} AS cell_r, misc, {u_expr} AS u_cnt FROM {pq_expr})"
+                    elif ent_pq and r_col in ent_cols:
+                        src_sql = f"(SELECT s.id, COALESCE(e.{r_col}[1], 0)::BIGINT AS cell_r, s.misc, 1 AS u_cnt FROM {pq_expr} s LEFT JOIN (SELECT id, {r_col} FROM read_parquet('{ent_pq}')) e ON s.id = e.id)"
+                    elif r == 8:
+                        src_sql = f"(SELECT id, 0::BIGINT AS cell_r, misc, {u_expr} AS u_cnt FROM {pq_expr})"
+                    else:
+                        continue
+                    self.conn.execute(f"INSERT INTO tmp_res8_cube SELECT {'cell_r' if r == 8 else 'h3_parent_res8(cell_r)'}, {r}::INTEGER, cell_r, '{schema_name}', '{dag_id}', 'multi_dim', {d_sql}, COUNT(*)::BIGINT, SUM(u_cnt)::BIGINT, COUNT(*)::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, []::BIGINT[] FROM {src_sql} GROUP BY 1, 2, 3, 7, 8, 9, 10, 11")
         fs_dir = self._resolve_stage_dir(run_dir, "build_feature_store", inputs_dict)
-        fs_files = sorted(fs_dir.glob(f"feature_store_res{resolution}_*.parquet")) if fs_dir.exists() else []
-        if fs_files:
-            fs_expr = f"read_parquet('{fs_files[0].as_posix()}')"
+        for fs_pq in (sorted(fs_dir.glob("feature_store_res*.parquet")) if fs_dir.exists() else []):
+            m_res = re.search(r"res(\d+)", fs_pq.stem)
+            r_fs, fs_expr = (int(m_res.group(1)) if m_res else resolution), f"read_parquet('{fs_pq.as_posix()}')"
             fs_cols = self.get_relation_columns(fs_expr)
-            p_expr = "COALESCE(primary_cat, '<NULL>')" if "primary_cat" in fs_cols else "'<NULL>'"
-            s_expr = "COALESCE(secondary_cat, '<NULL>')" if "secondary_cat" in fs_cols else "'<NULL>'"
-            self.conn.execute(
-                f"INSERT INTO tmp_res8_cube SELECT h3_parent_res8(h3_index), 'build_feature_store', 'build_feature_store', 'multi_dim', "
-                f"theme, type, {p_expr}, {s_expr}, '{resolution}', COUNT(*)::BIGINT, COUNT(DISTINCT entity_id)::BIGINT, "
-                f"COUNT(DISTINCT h3_index)::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, []::BIGINT[] FROM {fs_expr} GROUP BY 1, 5, 6, 7, 8, 9"
-            )
+            p_e, s_e = ("COALESCE(primary_cat, '<NULL>')" if "primary_cat" in fs_cols else "'<NULL>'"), ("COALESCE(secondary_cat, '<NULL>')" if "secondary_cat" in fs_cols else "'<NULL>'")
+            self.conn.execute(f"INSERT INTO tmp_res8_cube SELECT h3_parent_res8(h3_index), {r_fs}::INTEGER, h3_index::BIGINT, 'build_feature_store', 'build_feature_store', 'multi_dim', theme, type, {p_e}, {s_e}, '{r_fs}', COUNT(*)::BIGINT, COUNT(DISTINCT entity_id)::BIGINT, COUNT(DISTINCT h3_index)::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, []::BIGINT[] FROM {fs_expr} GROUP BY 1, 2, 3, 7, 8, 9, 10, 11")
 
     def _map_origins_isochrones_metrics_topology(self, run_dir: Path, resolution: int, inputs_dict: Optional[Dict[str, Path]]) -> None:
         orig_dir = self._resolve_stage_dir(run_dir, "build_isochrone_origins", inputs_dict)
         for orig_pq in (sorted(orig_dir.glob("routing_origins_res*.parquet")) if orig_dir.exists() else []):
-            res_tag = orig_pq.stem.split("_")[2] if "res" in orig_pq.stem else f"res{resolution}"
-            self.conn.execute(
-                f"INSERT INTO tmp_res8_cube SELECT h3_parent_res8(origin_h3_cell), 'build_isochrone_origins', 'build_isochrone_origins', 'multi_dim', "
-                f"'{res_tag}', CASE WHEN infra LIKE 'route_%' OR infra LIKE 'transit_%' THEN 'transit' ELSE 'road' END, infra, '', '', "
-                f"COUNT(*)::BIGINT, COUNT(DISTINCT origin_h3_cell)::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, []::BIGINT[] "
-                f"FROM (SELECT origin_h3_cell, unnest(infra_types) AS infra FROM read_parquet('{orig_pq.as_posix()}')) GROUP BY 1, 5, 6, 7"
-            )
-
+            m_res = re.search(r"res(\d+)", orig_pq.stem)
+            r_orig = int(m_res.group(1)) if m_res else resolution
+            self.conn.execute(f"INSERT INTO tmp_res8_cube SELECT h3_parent_res8(origin_h3_cell), {r_orig}::INTEGER, origin_h3_cell::BIGINT, 'build_isochrone_origins', 'build_isochrone_origins', 'multi_dim', 'res{r_orig}', CASE WHEN infra LIKE 'route_%' OR infra LIKE 'transit_%' THEN 'transit' ELSE 'road' END, infra, '', '', COUNT(*)::BIGINT, COUNT(DISTINCT origin_h3_cell)::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, []::BIGINT[] FROM (SELECT origin_h3_cell, unnest(infra_types) AS infra FROM read_parquet('{orig_pq.as_posix()}')) GROUP BY 1, 2, 3, 7, 8, 9")
+        res_pairs = f"[STRUCT_PACK(r := {resolution}, c := origin_h3_cell::BIGINT), STRUCT_PACK(r := 8, c := h3_parent_res8(origin_h3_cell))]" if resolution != 8 else "[STRUCT_PACK(r := 8, c := origin_h3_cell::BIGINT)]"
         poly_dir = self._resolve_stage_dir(run_dir, "polyfill_isochrones", inputs_dict)
         poly_files = sorted(poly_dir.glob("isochrones_*.parquet")) if poly_dir.exists() else []
         if poly_files:
             u_poly = ", ".join(f"'{p.as_posix()}'" for p in poly_files)
-            self.conn.execute(
-                f"WITH poly_orig AS (SELECT h3_parent_res8(origin_h3_cell) AS c8, origin_h3_cell, costing, contour, COUNT(*)::BIGINT AS cnt FROM read_parquet([{u_poly}]) GROUP BY 1, 2, 3, 4) "
-                f"INSERT INTO tmp_res8_cube SELECT c8, 'polyfill_isochrones', 'polyfill_isochrones', 'multi_dim', costing, CAST(contour AS VARCHAR), 'false', '', '', "
-                f"COUNT(*)::BIGINT, SUM(cnt)::BIGINT, SUM(cnt)::BIGINT, SUM(cnt * cnt)::BIGINT, MIN(cnt)::BIGINT, MAX(cnt)::BIGINT, list(cnt) FROM poly_orig GROUP BY 1, 5, 6"
-            )
-
+            self.conn.execute(f"WITH poly_orig AS (SELECT h3_parent_res8(origin_h3_cell) AS c8, unnest({res_pairs}) AS rc, costing, contour, COUNT(*)::BIGINT AS cnt FROM read_parquet([{u_poly}]) GROUP BY origin_h3_cell, costing, contour) INSERT INTO tmp_res8_cube SELECT c8, rc.r::INTEGER, rc.c::BIGINT, 'polyfill_isochrones', 'polyfill_isochrones', 'multi_dim', costing, CAST(contour AS VARCHAR), 'false', '', '', COUNT(*)::BIGINT, SUM(cnt)::BIGINT, SUM(cnt)::BIGINT, SUM(cnt * cnt)::BIGINT, MIN(cnt)::BIGINT, MAX(cnt)::BIGINT, list(cnt) FROM poly_orig GROUP BY 1, 2, 3, 7, 8")
         raw_dir = self._resolve_stage_dir(run_dir, "build_isochrones", inputs_dict)
         raw_files = sorted(raw_dir.glob("isochrones_*.parquet")) if raw_dir.exists() else []
         if raw_files:
             u_raw, cell_area = ", ".join(f"'{p.as_posix()}'" for p in raw_files), H3_AREA_KM2[resolution] if resolution in H3_AREA_KM2 else 0.1053325
-            self.conn.execute(
-                f"WITH raw_orig AS (SELECT h3_parent_res8(origin_h3_cell) AS c8, costing, contour, CAST(is_island AS VARCHAR) AS isl, CAST(ROUND((ST_Area(geom_valhalla) / 1e6) / {cell_area}) AS BIGINT) AS cnt FROM read_parquet([{u_raw}])) "
-                f"INSERT INTO tmp_res8_cube SELECT c8, 'build_isochrones', 'build_isochrones', 'multi_dim', costing, CAST(contour AS VARCHAR), isl, '', '', "
-                f"COUNT(*)::BIGINT, SUM(CASE WHEN isl = 'true' THEN 1 ELSE 0 END)::BIGINT, SUM(cnt)::BIGINT, SUM(cnt * cnt)::BIGINT, MIN(cnt)::BIGINT, MAX(cnt)::BIGINT, list(cnt) FROM raw_orig GROUP BY 1, 5, 6, 7"
-            )
-
+            self.conn.execute(f"WITH raw_orig AS (SELECT h3_parent_res8(origin_h3_cell) AS c8, unnest({res_pairs}) AS rc, costing, contour, CAST(is_island AS VARCHAR) AS isl, CAST(ROUND((ST_Area(geom_valhalla) / 1e6) / {cell_area}) AS BIGINT) AS cnt FROM read_parquet([{u_raw}])) INSERT INTO tmp_res8_cube SELECT c8, rc.r::INTEGER, rc.c::BIGINT, 'build_isochrones', 'build_isochrones', 'multi_dim', costing, CAST(contour AS VARCHAR), isl, '', '', COUNT(*)::BIGINT, SUM(CASE WHEN isl = 'true' THEN 1 ELSE 0 END)::BIGINT, SUM(cnt)::BIGINT, SUM(cnt * cnt)::BIGINT, MIN(cnt)::BIGINT, MAX(cnt)::BIGINT, list(cnt) FROM raw_orig GROUP BY 1, 2, 3, 7, 8, 9")
         asm_dir = self._resolve_stage_dir(run_dir, "assemble_metrics", inputs_dict)
         asm_files = sorted(asm_dir.glob("metrics_*.parquet")) if asm_dir.exists() else []
         if asm_files:
@@ -146,37 +123,29 @@ class Res8CubeMapProcessor(BaseProcessor):
             asm_cols = set(self.get_relation_columns(u_asm))
             for col_name, domain, cat_label in METRIC_COLUMN_DOMAINS:
                 if col_name in asm_cols:
-                    self.conn.execute(
-                        f"INSERT INTO tmp_res8_cube SELECT h3_parent_res8(origin_h3_cell), 'assemble_metrics', 'assemble_metrics', 'multi_dim', costing, CAST(contour AS VARCHAR), '{domain}', '{cat_label}', '', "
-                        f"COUNT(*)::BIGINT, SUM(CASE WHEN {col_name} > 0 THEN 1 ELSE 0 END)::BIGINT, SUM({col_name}::BIGINT), SUM(({col_name}::BIGINT) * ({col_name}::BIGINT)), MIN({col_name}::BIGINT), MAX({col_name}::BIGINT), list({col_name}::BIGINT) FROM {u_asm} GROUP BY 1, 5, 6"
-                    )
-
-        topo_dir = self._resolve_stage_dir(run_dir, "topology_face_to_face", inputs_dict)
-        flt_dir = self._resolve_stage_dir(run_dir, "filter_entity_store", inputs_dict)
+                    self.conn.execute(f"WITH m_un AS (SELECT h3_parent_res8(origin_h3_cell) AS c8, unnest({res_pairs}) AS rc, costing, contour, {col_name}::BIGINT AS val FROM {u_asm}) INSERT INTO tmp_res8_cube SELECT c8, rc.r::INTEGER, rc.c::BIGINT, 'assemble_metrics', 'assemble_metrics', 'multi_dim', costing, CAST(contour AS VARCHAR), '{domain}', '{cat_label}', '', COUNT(*)::BIGINT, SUM(CASE WHEN val > 0 THEN 1 ELSE 0 END)::BIGINT, SUM(val), SUM(val * val), MIN(val), MAX(val), list(val) FROM m_un GROUP BY 1, 2, 3, 7, 8")
+        topo_dir, flt_dir = self._resolve_stage_dir(run_dir, "topology_face_to_face", inputs_dict), self._resolve_stage_dir(run_dir, "filter_entity_store", inputs_dict)
         store_files = sorted(topo_dir.glob("face_to_face_store_*.parquet")) if topo_dir.exists() else []
         bld_files = sorted(flt_dir.glob("buildings_building_*.parquet")) if flt_dir.exists() else []
         if store_files and bld_files:
             store_pq, bld_expr = store_files[0].as_posix(), f"read_parquet('{bld_files[0].as_posix()}')"
-            b_id_col = self.resolve_entity_id_expr(bld_expr)
-            self.conn.execute(
-                f"WITH bld_entities AS (SELECT {b_id_col} AS building_id, COALESCE(FIRST(h3_res8[1]), 0)::BIGINT AS c8, COALESCE(CAST(FIRST(misc.subtype) AS VARCHAR), '<NULL>') AS subtype, COALESCE(CAST(FIRST(misc.class) AS VARCHAR), '<NULL>') AS bld_class FROM {bld_expr} GROUP BY 1), "
-                f"topo_norm AS (SELECT regexp_replace(building_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') AS building_id, facing_segments FROM read_parquet('{store_pq}') WHERE facing_segments IS NOT NULL AND len(facing_segments) > 0) "
-                f"INSERT INTO tmp_res8_cube SELECT b.c8, 'topology_face_to_face', 'topology_face_to_face', 'multi_dim', b.subtype, b.bld_class, "
-                f"COALESCE((SELECT seg.class FROM unnest(s.facing_segments) AS t(seg) ORDER BY seg.distance_pass ASC, seg.class ASC LIMIT 1), 'ISOLATED'), "
-                f"COALESCE(CAST((SELECT MIN(seg.distance_pass) FROM unnest(s.facing_segments) AS t(seg)) AS VARCHAR), 'NONE'), CAST(COALESCE(len(s.facing_segments), 0) AS VARCHAR), "
-                f"COUNT(*)::BIGINT, SUM(CASE WHEN s.facing_segments IS NOT NULL AND len(s.facing_segments) > 0 THEN 1 ELSE 0 END)::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, []::BIGINT[] "
-                f"FROM bld_entities b LEFT JOIN topo_norm s ON b.building_id = s.building_id GROUP BY 1, 5, 6, 7, 8, 9"
-            )
+            b_cols = self.get_relation_columns(bld_expr)
+            b_id_col = self.resolve_entity_id_expr(bld_expr, cols=b_cols)
+            c9_expr = "COALESCE(FIRST(NULLIF(h3_cell, 0)), FIRST(h3_res9[1]), 0)::BIGINT" if ("h3_cell" in b_cols and "h3_res9" in b_cols) else ("COALESCE(FIRST(h3_res9[1]), 0)::BIGINT" if "h3_res9" in b_cols else "COALESCE(FIRST(h3_res8[1]), 0)::BIGINT")
+            b_pairs = f"[STRUCT_PACK(r := {resolution}, c := c9), STRUCT_PACK(r := 8, c := c8)]" if resolution != 8 else "[STRUCT_PACK(r := 8, c := c8)]"
+            self.conn.execute(f"WITH bld_entities AS (SELECT {b_id_col} AS building_id, COALESCE(FIRST(h3_res8[1]), 0)::BIGINT AS c8, {c9_expr} AS c9, COALESCE(CAST(FIRST(misc.subtype) AS VARCHAR), '<NULL>') AS subtype, COALESCE(CAST(FIRST(misc.class) AS VARCHAR), '<NULL>') AS bld_class FROM {bld_expr} GROUP BY 1), topo_norm AS (SELECT regexp_replace(building_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') AS building_id, facing_segments FROM read_parquet('{store_pq}') WHERE facing_segments IS NOT NULL AND len(facing_segments) > 0), joined_topo AS (SELECT b.c8, unnest({b_pairs}) AS rc, b.subtype, b.bld_class, s.facing_segments FROM bld_entities b LEFT JOIN topo_norm s ON b.building_id = s.building_id) INSERT INTO tmp_res8_cube SELECT c8, rc.r::INTEGER, rc.c::BIGINT, 'topology_face_to_face', 'topology_face_to_face', 'multi_dim', subtype, bld_class, COALESCE((SELECT seg.class FROM unnest(facing_segments) AS t(seg) ORDER BY seg.distance_pass ASC, seg.class ASC LIMIT 1), 'ISOLATED'), COALESCE(CAST((SELECT MIN(seg.distance_pass) FROM unnest(facing_segments) AS t(seg)) AS VARCHAR), 'NONE'), CAST(COALESCE(len(facing_segments), 0) AS VARCHAR), COUNT(*)::BIGINT, SUM(CASE WHEN facing_segments IS NOT NULL AND len(facing_segments) > 0 THEN 1 ELSE 0 END)::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, []::BIGINT[] FROM joined_topo GROUP BY 1, 2, 3, 7, 8, 9, 10, 11")
 
     def _map_wide_context_stages(self, run_dir: Path, inputs_dict: Optional[Dict[str, Path]]) -> None:
         s51_dir = self._resolve_stage_dir(run_dir, "build_context_store_res10", inputs_dict)
         s51_files = sorted(s51_dir.glob("context_store_res10_*.parquet")) if s51_dir.exists() else []
         if s51_files:
             e51 = pad_dim_expressions([resolve_context_res10_dim_sql(d) for d in get_stage_cube_dimensions(self.config, "build_context_store_res10")], 5)
+            p51 = "[STRUCT_PACK(r := 10, c := h3_res10), STRUCT_PACK(r := 9, c := h3_res9), STRUCT_PACK(r := 8, c := h3_res8)]"
             self.conn.execute(
-                f"INSERT INTO tmp_res8_cube SELECT COALESCE(h3_res8, h3_parent_res8(h3_res10))::BIGINT, 'build_context_store_res10', 'build_context_store_res10', 'multi_dim', "
-                f"{e51[0]}, {e51[1]}, {e51[2]}, {e51[3]}, {e51[4]}, COUNT(*)::BIGINT, SUM(CASE WHEN is_eligible_for_res11 THEN 1 ELSE 0 END)::BIGINT, COUNT(*)::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, []::BIGINT[] "
-                f"FROM read_parquet('{s51_files[0].as_posix()}') GROUP BY 1, 5, 6, 7, 8, 9"
+                f"WITH c10_un AS (SELECT COALESCE(h3_res8, h3_parent_res8(h3_res10))::BIGINT AS c8, unnest({p51}) AS rc, is_eligible_for_res11, {e51[0]} AS d1, {e51[1]} AS d2, {e51[2]} AS d3, {e51[3]} AS d4, {e51[4]} AS d5 FROM read_parquet('{s51_files[0].as_posix()}')) "
+                f"INSERT INTO tmp_res8_cube SELECT c8, rc.r::INTEGER, COALESCE(rc.c, 0)::BIGINT, 'build_context_store_res10', 'build_context_store_res10', 'multi_dim', "
+                f"d1, d2, d3, d4, d5, COUNT(*)::BIGINT, SUM(CASE WHEN is_eligible_for_res11 THEN 1 ELSE 0 END)::BIGINT, COUNT(*)::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, []::BIGINT[] "
+                f"FROM c10_un GROUP BY 1, 2, 3, 7, 8, 9, 10, 11"
             )
         s52_dir = self._resolve_stage_dir(run_dir, "build_wide_feature_table_res11", inputs_dict)
         s52_files = sorted(s52_dir.glob("wide_feature_table_res11_*.parquet")) if s52_dir.exists() else []
@@ -184,18 +153,16 @@ class Res8CubeMapProcessor(BaseProcessor):
             s52_expr = f"read_parquet('{s52_files[0].as_posix()}')"
             c52 = self.get_relation_columns(s52_expr)
             e52 = pad_dim_expressions([resolve_wide_res11_dim_sql(d, c52) for d in get_stage_cube_dimensions(self.config, "build_wide_feature_table_res11")], 5)
+            p52 = "[STRUCT_PACK(r := 11, c := h3_res11), STRUCT_PACK(r := 10, c := h3_res10), STRUCT_PACK(r := 9, c := h3_res9), STRUCT_PACK(r := 8, c := h3_res8)]"
             self.conn.execute(
-                f"INSERT INTO tmp_res8_cube SELECT COALESCE(h3_res8, h3_parent_res8(h3_res10))::BIGINT, 'build_wide_feature_table_res11', 'build_wide_feature_table_res11', 'multi_dim', "
-                f"{e52[0]}, {e52[1]}, {e52[2]}, {e52[3]}, {e52[4]}, COUNT(*)::BIGINT, COUNT(DISTINCT h3_res10)::BIGINT, COUNT(*)::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, []::BIGINT[] "
-                f"FROM {s52_expr} GROUP BY 1, 5, 6, 7, 8, 9"
+                f"WITH c11_un AS (SELECT COALESCE(h3_res8, h3_parent_res8(h3_res10))::BIGINT AS c8, unnest({p52}) AS rc, h3_res10, {e52[0]} AS d1, {e52[1]} AS d2, {e52[2]} AS d3, {e52[3]} AS d4, {e52[4]} AS d5 FROM {s52_expr}) "
+                f"INSERT INTO tmp_res8_cube SELECT c8, rc.r::INTEGER, COALESCE(rc.c, 0)::BIGINT, 'build_wide_feature_table_res11', 'build_wide_feature_table_res11', 'multi_dim', "
+                f"d1, d2, d3, d4, d5, COUNT(*)::BIGINT, COUNT(DISTINCT h3_res10)::BIGINT, COUNT(*)::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, []::BIGINT[] "
+                f"FROM c11_un GROUP BY 1, 2, 3, 7, 8, 9, 10, 11"
             )
 
     def process_cube(
-        self,
-        run_dir: Path,
-        output_table_name: str,
-        resolution: Optional[int] = None,
-        inputs_dict: Optional[Dict[str, Path]] = None
+        self, run_dir: Path, output_table_name: str, resolution: Optional[int] = None, inputs_dict: Optional[Dict[str, Path]] = None
     ) -> None:
         active_res = int(resolution) if resolution is not None else int(self.config["global.active_h3_resolution"])
         t0 = time.time()
@@ -205,6 +172,6 @@ class Res8CubeMapProcessor(BaseProcessor):
         self._map_wide_context_stages(run_dir, inputs_dict)
         self.conn.execute(
             f"CREATE TABLE {output_table_name} AS SELECT * FROM tmp_res8_cube WHERE n_obs > 0 "
-            f"ORDER BY macro_cell_res8, report_id, stage_id, section_id, dim_1, dim_2, dim_3, dim_4, dim_5"
+            f"ORDER BY macro_cell_res8, h3_res, h3_cell, report_id, stage_id, section_id, dim_1, dim_2, dim_3, dim_4, dim_5"
         )
-        log_perf(f"1. Map Phase Sparse Multi-Factor Cube (Res {active_res})", t0, f"map_res8_cube_res{active_res}", conn=self.conn)
+        log_perf(f"1. Map Phase Multi-Resolution Sparse Cube (Res {active_res})", t0, f"map_res8_cube_res{active_res}", conn=self.conn)

@@ -1,5 +1,5 @@
-# docs/v1.17/yaml/specs/02_global_arc_contracts_qa.yaml
-# VERSION ID: 12
+# docs/v1.18/yaml/specs/02_global_arc_contracts_qa.yaml
+# VERSION ID: 13
 document:
   title: "Architectural Constraints - Contracts, Lineage & DevEx (GLOBAL-ARC 28-39)"
   description: "Règles régissant les mocks pilotés par contrat, le socle OOP de tests, l'idempotence des UDFs, la validation Zero Trust, la préservation du CRS et la prévention des deadlocks."
@@ -93,8 +93,9 @@ specifications:
       - "build_context_store_res10"
       - "build_wide_feature_table_res11"
       - "map_res8_cube"
+      - "reduce_res8_reports"
     title: "Zero Trust Pre-Export Validation (SSOT Shield)"
-    description: "Toute écriture vers un fichier GeoParquet final doit être précédée d'une validation Fail-Fast via ParquetContractValidator tracée via le rule_tag."
+    description: "Toute écriture vers un fichier GeoParquet ou Data Mart Parquet final doit être précédée d'une validation Fail-Fast via ParquetContractValidator tracée via le rule_tag."
     implementation: "ParquetContractValidator.validate_file(rule_tag)"
     test_binding: "test_GLOBAL_ARC_27_fail_fast.py"
 

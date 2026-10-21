@@ -1,5 +1,5 @@
 # tests/reg/test_REG_WIDE_01_res10_res11.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import h3
 import pytest
@@ -313,7 +313,7 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
         topo_cube_rows = self.db.execute(f"""
             SELECT dim_1, dim_3, dim_4, dim_5, n_obs, n_active
             FROM read_parquet('{cube_pq.as_posix()}')
-            WHERE report_id = 'topology_face_to_face' AND stage_id = 'topology_face_to_face'
+            WHERE report_id = 'topology_face_to_face' AND stage_id = 'topology_face_to_face' AND h3_res = 9
             ORDER BY dim_1 ASC
         """).fetchall()
         assert topo_cube_rows == [
@@ -321,6 +321,14 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
             ("commercial", "ISOLATED", "NONE", "0", 1, 0),
             ("residential", "secondary", "2", "1", 1, 1)
         ]
+
+        wide_res_levels = [
+            r[0] for r in self.db.execute(
+                f"SELECT DISTINCT h3_res FROM read_parquet('{cube_pq.as_posix()}') "
+                f"WHERE report_id = 'build_wide_feature_table_res11' ORDER BY h3_res"
+            ).fetchall()
+        ]
+        assert wide_res_levels == [8, 9, 10, 11]
 
         self.db.execute(f"CREATE OR REPLACE TEMP VIEW v_cube AS SELECT * FROM read_parquet('{cube_pq.as_posix()}')")
         hydrated_topo = hydrate_cartesian_cube_query(self.db, "topology_face_to_face", "topology_face_to_face", num_dims=5)
@@ -332,6 +340,15 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
 
         run_reduce_res8_reports(self.config, run_dir, "reduce_res8_reports", {"map_res8_cube": cube_dir})
         reports_dir = get_stage_run_dir(self.config, run_dir, "reduce_res8_reports")
+        reduced_pq = reports_dir / "datamart_reduced_reports_res9_test_toi.parquet"
+        assert reduced_pq.exists()
+        wide11_reduced = self.db.execute(f"""
+            SELECT n_obs, n_active, n_cells, min_val, max_val, avg_val, std_val, med_val, len(h3_cells)
+            FROM read_parquet('{reduced_pq.as_posix()}')
+            WHERE report_id = 'build_wide_feature_table_res11' AND h3_res = 11
+        """).fetchone()
+        assert wide11_reduced == (7, 7, 7, 1, 1, 1.0, 0.0, 1.0, 7)
+
         assert (reports_dir / "report_topology_face_to_face.txt").exists()
         assert (reports_dir / "report_build_context_store_res10.txt").exists()
         assert (reports_dir / "report_build_wide_feature_table_res11.txt").exists()

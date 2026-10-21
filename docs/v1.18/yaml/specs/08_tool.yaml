@@ -1,8 +1,8 @@
-# docs/v1.17/yaml/specs/08_tool.yaml
-# VERSION ID: 25
+# docs/v1.18/yaml/specs/08_tool.yaml
+# VERSION ID: 26
 document:
-  title: "Tooling, Continuous Vertical TXT Audit, Multi-Factor Res 8 Cube & DevEx CLI Rules (TOOL-X)"
-  description: "Règles dictant le comportement de l'audit continu TXT scindé en 2 fichiers ASCII (audit_schema_<id>.txt et audit_samples_<id>.txt), des étapes terminales du Micro-Cube Atomique Multi-Facteurs H3 Res 8 (map_res8_cube et reduce_res8_reports) et de la CLI DevEx."
+  title: "Tooling, Continuous Vertical TXT Audit, Multi-Resolution OLAP Cube & DevEx CLI Rules (TOOL-X)"
+  description: "Règles dictant le comportement de l'audit continu TXT scindé en 2 fichiers ASCII (audit_schema_<id>.txt et audit_samples_<id>.txt), des étapes terminales du Micro-Cube Atomique Multi-Résolutions H3 (map_res8_cube et reduce_res8_reports) et de la CLI DevEx."
 
 specifications:
   - id: "TOOL-AUDIT-00"
@@ -21,6 +21,7 @@ specifications:
       - "build_context_store_res10"
       - "build_wide_feature_table_res11"
       - "map_res8_cube"
+      - "reduce_res8_reports"
     title: "Continuous Dual-File Pure-ASCII Vertical TXT Audit"
     description: "Générateur d'audit textuel pur ASCII (zéro Pandas, zéro emoji) déclenché dynamiquement à la fin de chaque étape du DAG. Produit deux fichiers encadrés (+---+) par étape : audit_schema_<id>.txt (routage DAG amont, TOTAL ROWS et statistiques de schéma/NULL via parquet_metadata) et audit_samples_<id>.txt (jusqu'à global.audit_samples_limit enregistrements aplatis verticalement et récursivement ligne par ligne pour les STRUCT, STRUCT[], MAP et listes scalaires, avec projection constante '<geom>' sur les géométries)."
     implementation: "steps.utils_execution.trigger_continuous_audits() & steps.utils_audit_txt.py"
@@ -32,8 +33,8 @@ specifications:
       - "build_wide_feature_table_res11"
       - "map_res8_cube"
       - "reduce_res8_reports"
-    title: "Atomic Sparse Multi-Factor H3 Res 8 Cube (dim_1..dim_5) & Late Cartesian Hydration"
-    description: "Étapes terminales du DAG (map_res8_cube et reduce_res8_reports) pilotées par l'INI (global.cube_theme_dimensions, global.cube_stage_dimensions et <stage>.cube_dimensions pour build_context_store_res10 / build_wide_feature_table_res11) et identifiées exclusivement par leur clé primaire id immuable. La phase MAP génère un Micro-Cube Atomique Creux (Sparse, n_obs > 0) en INT64 (BIGINT) par macro_cell_res8 avec 5 colonnes de dimensions (dim_1..dim_5) validé par contrat SSOT, et la phase REDUCE applique la Late Cartesian Hydration (CROSS JOIN sur les domaines actifs avec élagage des combinaisons topologiquement impossibles sur topology_face_to_face)."
+    title: "Multi-Resolution Sparse H3 Cube (Res 8..11, dim_1..dim_5), Pre-Aggregated OLAP Parquet Data Mart & Late Cartesian Hydration"
+    description: "Étapes terminales du DAG (map_res8_cube et reduce_res8_reports) pilotées par l'INI (global.cube_theme_dimensions, global.cube_stage_dimensions et <stage>.cube_dimensions pour build_context_store_res10 / build_wide_feature_table_res11) et identifiées exclusivement par leur clé primaire id immuable. La phase MAP génère un Micro-Cube Atomique Creux (Sparse, n_obs > 0) en INT64 (BIGINT) par (macro_cell_res8, h3_res, h3_cell) sur les résolutions H3 8, 9, 10 et 11 avec 5 colonnes de dimensions (dim_1..dim_5) validé par contrat SSOT. La phase REDUCE applique la Late Cartesian Hydration (CROSS JOIN sur les domaines actifs avec élagage des combinaisons topologiquement impossibles sur topology_face_to_face), calcule la distribution cellulaire (n_cells, min_val, max_val, avg_val, std_val, med_val) ainsi que le top 200 des cellules H3 (h3_cells), exporte le Data Mart Parquet datamart_reduced_reports_resX_toi.parquet validé Zero Trust pour geo-etl-qa et génère les rapports ASCII (.txt)."
     implementation: "core/utils_stats.py, core/logic_map_res8_cube.py, core/logic_reduce_res8_reports.py, executors/exec_map_res8_cube.py & executors/exec_reduce_res8_reports.py"
     test_binding: "test_TOOL_AUDIT_00_continuous.py, test_REG_WIDE_01_res10_res11.py"
 
