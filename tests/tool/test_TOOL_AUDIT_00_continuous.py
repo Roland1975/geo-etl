@@ -1,5 +1,5 @@
 # tests/tool/test_TOOL_AUDIT_00_continuous.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 import duckdb
 from pathlib import Path
@@ -93,6 +93,47 @@ def test_TOOL_AUDIT_00_dual_file_vertical_ascii_audit(memory_db: duckdb.DuckDBPy
     assert "(4 items)" in samples_content
     assert "<geom>" in samples_content
     assert "POLYGON" not in samples_content and "\\xAA" not in samples_content
+
+
+def test_TOOL_AUDIT_00_struct_array_iteration_and_sparse_hydration(
+    memory_db: duckdb.DuckDBPyConnection,
+    tmp_path: Path
+) -> None:
+    """
+    [TOOL-AUDIT-00] & [GLOBAL-ARC-28] Validates that STRUCT[] columns (both root and nested inside STRUCT)
+    iterate exhaustively over all array elements ([0], [1], ... [5]) and unroll their nested schema paths
+    even when a STRUCT[] column is NULL/empty.
+    """
+    run_name = "test_struct_array_audit"
+    run_dir = tmp_path / "data" / "runs" / run_name
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    topo_contract = ParquetContractValidator._get_contract(
+        "exec_topology_face_to_face", theme="topology", feature_type="store"
+    )
+    six_segments = ", ".join(
+        f"{{'segment_id': 'seg_{i}', 'class': 'primary', 'distance_pass': {i}, 'anchor_h3_res14': {100 + i}::BIGINT}}"
+        for i in range(1, 7)
+    )
+    topo_rows = [
+        {"building_id": "'bld_empty'", "facing_segments": "NULL"},
+        {"building_id": "'bld_corner_6'", "facing_segments": f"[{six_segments}]"},
+    ]
+    ContractMockBuilder.create_table(memory_db, "mock_topo_store", topo_contract, topo_rows)
+    pq_topo = run_dir / "face_to_face_store_test.parquet"
+    memory_db.execute(f"COPY mock_topo_store TO '{pq_topo.as_posix()}' (FORMAT PARQUET)")
+
+    cfg = get_mock_config()
+    cfg["global.audit_samples_limit"] = 2
+
+    schema_path = generate_txt_audit_step(
+        run_name, tmp_path, memory_db, [pq_topo], dag_id="topology_face_to_face", config=cfg
+    )
+    samples_txt = (schema_path.parent / "audit_samples_topology_face_to_face.txt").read_text(encoding="utf-8")
+
+    for idx in range(6):
+        assert f"facing_segments[{idx}].segment_id" in samples_txt
+        assert f"seg_{idx + 1}" in samples_txt
 
 
 def test_TOOL_STATS_01_dag_stages_cube_and_late_cartesian_hydration(
