@@ -1,8 +1,8 @@
-# docs/v1.14/yaml/pipeline/build_wide_feature_table_res11.yaml
-# VERSION ID: 01
+# docs/v1.15/yaml/pipeline/build_wide_feature_table_res11.yaml
+# VERSION ID: 02
 document:
   title: "GEO ETL Pipeline - Build Wide Feature Table Res 11"
-  description: "Subdivision ciblée H3 Res 10 -> Res 11, clipping géométrique C++ à la volée des fragments pré-clippés et aplatissement intégral en colonnes BOOLEAN atomiques [REG-WIDE-01] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
+  description: "Subdivision ciblée H3 Res 10 -> Res 11, clipping géométrique C++ à la volée des fragments pré-clippés et aplatissement intégral en colonnes BOOLEAN atomiques incluant has_bld_unclassified [REG-WIDE-01] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
 
 steps:
   - id: "build_wide_feature_table_res11"
@@ -31,15 +31,15 @@ steps:
           - "Expand eligible H3 Resolution 10 cells into their 7 H3 Resolution 11 children via vectorized PyArrow h3_to_children_udf."
           - "Intersect pre-clipped EPSG:3812 building, road, and transit fragments from filter_entity_store against H3 Resolution 11 cell polygons."
       - id: "2"
-        name: "100% Flat Atomic BOOLEAN Unpacking [GLOBAL-ARC-45] [REG-WIDE-01]"
+        name: "100% Flat Atomic BOOLEAN Unpacking (including has_bld_unclassified) [GLOBAL-ARC-45] [REG-WIDE-01]"
         details:
-          - "Evaluate exact Res 11 presence for building subtypes (has_bld_*), inherited building-to-road topology (is_face_to_*, is_facing_road_with_*, has_pass_*), and transport infrastructure (has_road_*, has_route_*, has_stop_*)."
+          - "Evaluate exact Res 11 presence for building subtypes (has_bld_*, including has_bld_unclassified), inherited building-to-road topology (is_face_to_*, is_facing_road_with_*, has_pass_*), and transport infrastructure (has_road_*, has_route_*, has_stop_*)."
           - "Unpack all accessibility_flags keys into explicit scalar BOOLEAN columns (is_<target>_<contour>_<mode>)."
       - id: "3"
         name: "Z-Order Export & Zero Trust Validation [GLOBAL-ARC-36] [GLOBAL-ARC-50]"
         details:
           - "Export sorted by (h3_res11, h3_res10, h3_res9, h3_res8) with ROW_GROUP_SIZE throttling and validate against contract_build_wide_feature_table_res11.yaml."
     business_logic: >
-      L'étape `build_wide_feature_table_res11` produit la table analytique finale à très haute résolution (`h3_res11`, $\sim 9\text{ m}$ d'arête) [REG-WIDE-01].
-      Au lieu de découper aveuglément tout le territoire en Résolution 11 dès l'amont, elle cible uniquement les cellules `Res 10` éligibles issues de `build_context_store_res10`, génère leurs 7 enfants `Res 11` et clippe en C++ à la volée les fragments déjà pré-découpés en `Res 9` par `filter_entity_store`.
-      Toutes les structures et cartes d'accessibilité sont aplaties en colonnes `BOOLEAN` atomiques (`has_bld_*`, `is_face_to_*`, `is_facing_road_with_*`, `has_pass_*`, `has_road_*`, `has_route_*`, `has_stop_*`, `is_<target>_<contour>_<mode>`) [GLOBAL-ARC-45], permettant un requêtage booléen instantané via `WideTableQueryEngine`.
+      L'étape `build_wide_feature_table_res11` produit la table analytique finale à très haute résolution (`h3_res11`, $\sim 9\text{ m}$ d'arête) [REG-WIDE-01][cite: 1].
+      Au lieu de découper aveuglément tout le territoire en Résolution 11 dès l'amont, elle cible uniquement les cellules `Res 10` éligibles issues de `build_context_store_res10`, génère leurs 7 enfants `Res 11` et clippe en C++ à la volée les fragments déjà pré-découpés en `Res 9` par `filter_entity_store`[cite: 1].
+      Toutes les structures et cartes d'accessibilité sont aplaties en colonnes `BOOLEAN` atomiques (`has_bld_*` incluant `has_bld_unclassified`, `is_face_to_*`, `is_facing_road_with_*`, `has_pass_*`, `has_road_*`, `has_route_*`, `has_stop_*`, `is_<target>_<contour>_<mode>`) [GLOBAL-ARC-45], permettant un requêtage booléen instantané via `WideTableQueryEngine`[cite: 1].

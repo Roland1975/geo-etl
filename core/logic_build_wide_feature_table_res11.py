@@ -1,5 +1,5 @@
 # core/logic_build_wide_feature_table_res11.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import time
 import logging
@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 class WideFeatureTableRes11Processor(BaseWideContextProcessor):
     """
     [REG-WIDE-01], [GLOBAL-ARC-31], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
-    Stage 52: Targeted H3 Res 10 -> Res 11 C++ Spatial Clipping & Wide Boolean Feature Table Processor
+    Targeted H3 Res 10 -> Res 11 C++ Spatial Clipping & Wide Boolean Feature Table Processor
     inheriting BaseWideContextProcessor.
     Subdivides eligible Res 10 cells into their 7 Res 11 children, clips pre-clipped fragments
     from filter_entity_store in C++ (EPSG:3812), and flattens all STRUCT and MAP attributes into atomic BOOLEAN columns.
@@ -94,7 +94,7 @@ class WideFeatureTableRes11Processor(BaseWideContextProcessor):
                 GROUP BY b.h3_res11
             """)
         else:
-            empty_bld = ", ".join([f"FALSE AS has_bld_{s}" for s in BUILDING_SUBTYPES])
+            empty_bld = ", ".join([f"FALSE AS has_bld_{s}" for s in (*BUILDING_SUBTYPES, "unclassified")])
             self.conn.execute(f"""
                 CREATE OR REPLACE TEMP TABLE tmp_res11_bld_topo AS
                 SELECT 0::BIGINT AS h3_res11, {empty_bld},
@@ -128,7 +128,7 @@ class WideFeatureTableRes11Processor(BaseWideContextProcessor):
             )
             self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_res11_trans AS SELECT 0::BIGINT AS h3_res11, {empty_tr} WHERE 1=0")
 
-        bld_select = ", ".join([f"COALESCE(bt.has_bld_{s}, FALSE)::BOOLEAN AS has_bld_{s}" for s in BUILDING_SUBTYPES])
+        bld_select = ", ".join([f"COALESCE(bt.has_bld_{s}, FALSE)::BOOLEAN AS has_bld_{s}" for s in (*BUILDING_SUBTYPES, "unclassified")])
         topo_cols = [f"is_face_to_{rc}" for rc in ROAD_CLASSES] + ["is_facing_road_with_tram", "is_facing_road_with_bus"] + [f"has_pass_{i}" for i in range(1, 5)]
         topo_select = ", ".join([f"COALESCE(bt.{c}, FALSE)::BOOLEAN AS {c}" for c in topo_cols])
         tr_select = ", ".join(

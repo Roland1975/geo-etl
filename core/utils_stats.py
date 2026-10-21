@@ -1,19 +1,19 @@
 # core/utils_stats.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from typing import Dict, List, Optional, Tuple, Any
 from config.settings import CONFIG
 
 DEFAULT_RESOLUTION: int = int(CONFIG["global.active_h3_resolution"])
 
-ENTITY_STAGE_IDS: List[Tuple[str, str]] = [
-    ("ingest_overture_transit", "00_ingest_overture_transit"),
-    ("build_entity_store", "10_build_entity_store"),
-    ("build_entity_clipped_store", "11_build_entity_clipped_store"),
-    ("filter_entity_store", "12_filter_entity_store"),
+ENTITY_STAGE_IDS: List[str] = [
+    "ingest_overture_transit",
+    "build_entity_store",
+    "build_entity_clipped_store",
+    "filter_entity_store",
 ]
 
-ENTITY_STAGES: List[str] = [label for _, label in ENTITY_STAGE_IDS]
+ENTITY_STAGES: List[str] = list(ENTITY_STAGE_IDS)
 
 METRIC_COLUMN_DOMAINS: List[Tuple[str, str, str]] = [
     ("accessible_places_count", "places", "places_all"),

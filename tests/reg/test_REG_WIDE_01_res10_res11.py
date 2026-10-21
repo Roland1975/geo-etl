@@ -1,5 +1,5 @@
 # tests/reg/test_REG_WIDE_01_res10_res11.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import h3
 import pytest
@@ -7,11 +7,13 @@ import pytest
 from config.settings import StrictConfig
 from core.logic_build_context_store_res10 import ContextStoreRes10Processor
 from core.logic_build_wide_feature_table_res11 import WideFeatureTableRes11Processor
+from core.logic_reduce_res8_reports import hydrate_cartesian_cube_query
 from core.logic_wide_query import WideTableQueryEngine
 from core.parquet_contracts import ParquetContractValidator
 from core.utils_stats import get_theme_dimensions
 from executors.exec_map_res8_cube import run as run_map_res8_cube
 from executors.exec_reduce_res8_reports import run as run_reduce_res8_reports
+from steps.utils_execution import get_stage_run_dir
 from tests.base_test import BaseGeoETLTest
 
 
@@ -38,6 +40,7 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
 
         bld_parent_id = "88e58876-84c3-4062-a479-e3b834307f7c"
         bld_isolated_id = "99f69987-84c3-4062-a479-e3b834307f7c"
+        bld_unclassified_id = "77d47765-84c3-4062-a479-e3b834307f7c"
         road_parent_id = "08b12ae0-635e-49bc-a2d9-cf3b1dc97424"
 
         poly_wkt_wgs84 = "POLYGON((4.353 50.811, 4.353 50.813, 4.357 50.813, 4.357 50.811, 4.353 50.811))"
@@ -66,6 +69,18 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
                     "theme": "'buildings'",
                     "type": "'building'",
                     "misc": "{'subtype': 'commercial', 'class': 'retail'}",
+                    "h3_res8": f"[{c8_int}]::BIGINT[]",
+                    "h3_res9": f"[{c9_int}]::BIGINT[]",
+                    "h3_res10": f"[{c10_int}]::BIGINT[]"
+                },
+                {
+                    "id": f"'{bld_unclassified_id}_{c9_hex}_1'",
+                    "entity_id": f"'{bld_unclassified_id}_{c9_hex}_1'",
+                    "h3_cell": f"{c9_int}::BIGINT",
+                    "geometry": geom_3812_expr,
+                    "theme": "'buildings'",
+                    "type": "'building'",
+                    "misc": "{'subtype': NULL, 'class': NULL}",
                     "h3_res8": f"[{c8_int}]::BIGINT[]",
                     "h3_res9": f"[{c9_int}]::BIGINT[]",
                     "h3_res10": f"[{c10_int}]::BIGINT[]"
@@ -184,17 +199,17 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
         )
 
         run_dir = self.tmp_path / "data" / "runs" / "ISO_WIDE_TEST"
-        s12_dir = run_dir / "12_filter_entity_store"
-        s50_dir = run_dir / "50_topology_face_to_face"
-        s51_dir = run_dir / "51_build_context_store_res10"
-        s12_dir.mkdir(parents=True, exist_ok=True)
-        s50_dir.mkdir(parents=True, exist_ok=True)
-        s51_dir.mkdir(parents=True, exist_ok=True)
+        flt_dir = get_stage_run_dir(self.config, run_dir, "filter_entity_store")
+        topo_dir = get_stage_run_dir(self.config, run_dir, "topology_face_to_face")
+        ctx10_dir = get_stage_run_dir(self.config, run_dir, "build_context_store_res10")
+        flt_dir.mkdir(parents=True, exist_ok=True)
+        topo_dir.mkdir(parents=True, exist_ok=True)
+        ctx10_dir.mkdir(parents=True, exist_ok=True)
 
-        self.db.execute(f"COPY mock_flt_bld TO '{(s12_dir / 'buildings_building_test_toi.parquet').as_posix()}' (FORMAT PARQUET)")
-        self.db.execute(f"COPY mock_topo_store TO '{(s50_dir / 'face_to_face_store_test_toi.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY mock_flt_bld TO '{(flt_dir / 'buildings_building_test_toi.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY mock_topo_store TO '{(topo_dir / 'face_to_face_store_test_toi.parquet').as_posix()}' (FORMAT PARQUET)")
 
-        pq_ctx = s51_dir / "context_store_res10_test_toi.parquet"
+        pq_ctx = ctx10_dir / "context_store_res10_test_toi.parquet"
         self.db.execute(f"COPY out_ctx_res10 TO '{pq_ctx.as_posix()}' (FORMAT PARQUET)")
 
         contract_51 = ParquetContractValidator.get_context_store_res10_contract()
@@ -204,6 +219,7 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
             SELECT
                 is_eligible_for_res11,
                 building_type.has_bld_residential,
+                building_type.has_bld_unclassified,
                 topology_type.is_face_to_secondary,
                 topology_type.is_facing_road_with_tram,
                 topology_type.is_facing_road_with_bus,
@@ -214,7 +230,7 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
                 map_extract(accessibility_flags, 'is_park_5_pedestrian')[1]
             FROM out_ctx_res10
         """).fetchone()
-        assert row_51 == (True, True, True, True, True, True, True, True, True, True)
+        assert row_51 == (True, True, True, True, True, True, True, True, True, True, True)
 
         proc_52 = WideFeatureTableRes11Processor(self.db, config=self.config)
         proc_52.process_wide_table(
@@ -225,9 +241,9 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
             only_eligible_res10_cells=True
         )
 
-        s52_dir = run_dir / "52_build_wide_feature_table_res11"
-        s52_dir.mkdir(parents=True, exist_ok=True)
-        pq_wide = s52_dir / "wide_feature_table_res11_test_toi.parquet"
+        wide11_dir = get_stage_run_dir(self.config, run_dir, "build_wide_feature_table_res11")
+        wide11_dir.mkdir(parents=True, exist_ok=True)
+        pq_wide = wide11_dir / "wide_feature_table_res11_test_toi.parquet"
         self.db.execute(f"COPY out_wide_res11 TO '{pq_wide.as_posix()}' (FORMAT PARQUET)")
 
         contract_52 = ParquetContractValidator.get_wide_feature_table_res11_contract(self.config)
@@ -243,6 +259,7 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
             contour=5,
             boolean_filters={
                 "has_bld_residential": True,
+                "has_bld_unclassified": True,
                 "is_face_to_secondary": True,
                 "is_facing_road_with_tram": True,
                 "has_pass_2": True,
@@ -254,7 +271,7 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
         bbox_hits = query_engine.query_by_polygon(
             wide_table_expr="out_wide_res11",
             polygon_wkt_or_bbox=[4.350, 50.810, 4.360, 50.815],
-            boolean_filters=["has_bld_residential", "is_facing_road_with_bus"]
+            boolean_filters=["has_bld_residential", "has_bld_unclassified", "is_facing_road_with_bus"]
         )
         assert bbox_hits.num_rows == 7
 
@@ -285,30 +302,39 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
             run_dir,
             "map_res8_cube",
             {
-                "filter_entity_store": s12_dir,
-                "topology_face_to_face": s50_dir,
-                "build_context_store_res10": s51_dir,
-                "build_wide_feature_table_res11": s52_dir
+                "filter_entity_store": flt_dir,
+                "topology_face_to_face": topo_dir,
+                "build_context_store_res10": ctx10_dir,
+                "build_wide_feature_table_res11": wide11_dir
             }
         )
-        s60_dir = run_dir / "60_map_res8_cube"
-        cube_pq = s60_dir / "datamart_res8_cube_res9_test_toi.parquet"
-        s50_cube_rows = self.db.execute(f"""
+        cube_dir = get_stage_run_dir(self.config, run_dir, "map_res8_cube")
+        cube_pq = cube_dir / "datamart_res8_cube_res9_test_toi.parquet"
+        topo_cube_rows = self.db.execute(f"""
             SELECT dim_1, dim_3, dim_4, dim_5, n_obs, n_active
             FROM read_parquet('{cube_pq.as_posix()}')
-            WHERE report_id = 'stage_50' AND stage_id = '50_topology_face_to_face'
+            WHERE report_id = 'topology_face_to_face' AND stage_id = 'topology_face_to_face'
             ORDER BY dim_1 ASC
         """).fetchall()
-        assert s50_cube_rows == [
+        assert topo_cube_rows == [
+            ("<NULL>", "ISOLATED", "NONE", "0", 1, 0),
             ("commercial", "ISOLATED", "NONE", "0", 1, 0),
             ("residential", "secondary", "2", "1", 1, 1)
         ]
 
-        run_reduce_res8_reports(self.config, run_dir, "reduce_res8_reports", {"map_res8_cube": s60_dir})
-        s61_dir = run_dir / "61_reduce_res8_reports"
-        assert (s61_dir / "stage_50_topology_face_to_face.txt").exists()
-        assert (s61_dir / "stage_51_build_context_store_res10.txt").exists()
-        assert (s61_dir / "stage_52_build_wide_feature_table_res11.txt").exists()
+        self.db.execute(f"CREATE OR REPLACE TEMP VIEW v_cube AS SELECT * FROM read_parquet('{cube_pq.as_posix()}')")
+        hydrated_topo = hydrate_cartesian_cube_query(self.db, "topology_face_to_face", "topology_face_to_face", num_dims=5)
+        for r in hydrated_topo:
+            if r[2] == "ISOLATED":
+                assert r[3] == "NONE" and r[4] == "0", f"Impossible ISOLATED Cartesian tuple survived: {r}"
+            else:
+                assert r[3] != "NONE" and r[4] != "0", f"Impossible non-ISOLATED Cartesian tuple survived: {r}"
+
+        run_reduce_res8_reports(self.config, run_dir, "reduce_res8_reports", {"map_res8_cube": cube_dir})
+        reports_dir = get_stage_run_dir(self.config, run_dir, "reduce_res8_reports")
+        assert (reports_dir / "report_topology_face_to_face.txt").exists()
+        assert (reports_dir / "report_build_context_store_res10.txt").exists()
+        assert (reports_dir / "report_build_wide_feature_table_res11.txt").exists()
 
     def test_REG_WIDE_01_fail_fast_missing_config_keys(self) -> None:
         """

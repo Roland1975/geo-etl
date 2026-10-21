@@ -1,8 +1,8 @@
-# docs/v1.14/yaml/pipeline/build_context_store_res10.yaml
-# VERSION ID: 01
+# docs/v1.15/yaml/pipeline/build_context_store_res10.yaml
+# VERSION ID: 02
 document:
   title: "GEO ETL Pipeline - Build Context Store Res 10"
-  description: "Synthèse analytique structurée (STRUCT & MAP) par cellule H3 Résolution 10 intégrant l'héritage topologique route <-> transit <-> bâtiment et les indicateurs d'accessibilité multimodale [REG-WIDE-01] [GLOBAL-ARC-36]."
+  description: "Synthèse analytique structurée (STRUCT & MAP) par cellule H3 Résolution 10 intégrant l'héritage topologique route <-> transit <-> bâtiment, la qualification du bâti sans sous-type (has_bld_unclassified) et les indicateurs d'accessibilité multimodale [REG-WIDE-01] [GLOBAL-ARC-36]."
 
 steps:
   - id: "build_context_store_res10"
@@ -34,15 +34,15 @@ steps:
           - "Qualify each parent road segment (entity_id) with co-present surface transit modes (tram, bus) across H3 Resolution 10 cells."
           - "Propagate road classes, distance passes (1..4), and transit-served road flags (is_facing_road_with_tram, is_facing_road_with_bus) onto parent buildings via facing_segments."
       - id: "2"
-        name: "H3 Res 10 STRUCT & MAP Consolidation [REG-WIDE-01]"
+        name: "H3 Res 10 STRUCT & MAP Consolidation (including has_bld_unclassified) [REG-WIDE-01]"
         details:
-          - "Aggregate building_type, topology_type, and transportation_type into strongly typed DuckDB STRUCT columns per active H3 Resolution 10 cell."
+          - "Aggregate building_type (9 explicit subtypes + has_bld_unclassified for generic buildings with NULL/empty subtype), topology_type, and transportation_type into strongly typed DuckDB STRUCT columns per active H3 Resolution 10 cell."
           - "Join Res 9 accessibility reachability from polyfill_isochrones and build_feature_store into a typed MAP(VARCHAR, BOOLEAN) column (accessibility_flags) and compute is_eligible_for_res11."
       - id: "3"
         name: "Z-Order Export & Zero Trust Contract Validation [GLOBAL-ARC-36] [GLOBAL-ARC-50]"
         details:
           - "Export sorted by (h3_res10, h3_res9, h3_res8) with strict ROW_GROUP_SIZE throttling and validate against contract_build_context_store_res10.yaml."
     business_logic: >
-      L'étape `build_context_store_res10` consolide à l'échelle des cellules H3 Résolution 10 l'ensemble du contexte urbain en structures typées (`building_type`, `topology_type`, `transportation_type`) et en dictionnaire `MAP(VARCHAR, BOOLEAN)` (`accessibility_flags`) [REG-WIDE-01].
-      Elle résout l'héritage topologique complet : un bâtiment faisant face (via `topology_face_to_face` [REG-GEO-02]) à un segment routier emprunté par un tramway ou un bus hérite automatiquement des attributs `is_facing_road_with_tram` et `is_facing_road_with_bus`.
-      Enfin, le booléen `is_eligible_for_res11` identifie les cellules `Res 10` urbanisées devant faire l'objet du découpage fin en `Res 11` à l'étape suivante.
+      L'étape `build_context_store_res10` consolide à l'échelle des cellules H3 Résolution 10 l'ensemble du contexte urbain en structures typées (`building_type` incluant `has_bld_unclassified`, `topology_type`, `transportation_type`) et en dictionnaire `MAP(VARCHAR, BOOLEAN)` (`accessibility_flags`) [REG-WIDE-01][cite: 1].
+      Elle résout l'héritage topologique complet : un bâtiment faisant face (via `topology_face_to_face` [REG-GEO-02]) à un segment routier emprunté par un tramway ou un bus hérite automatiquement des attributs `is_facing_road_with_tram` et `is_facing_road_with_bus`[cite: 1].
+      Enfin, le booléen `is_eligible_for_res11` identifie les cellules `Res 10` urbanisées devant faire l'objet du découpage fin en `Res 11` à l'étape suivante[cite: 1].

@@ -1,5 +1,5 @@
-# docs/v1.14/yaml/pipeline/map_res8_cube.yaml
-# VERSION ID: 01
+# docs/v1.15/yaml/pipeline/map_res8_cube.yaml
+# VERSION ID: 02
 document:
   title: "GEO ETL Pipeline - Map Res 8 Cube"
   description: "Phase MAP terminale d'agrégation OLAP creuse (Sparse) en INT64 (BIGINT) par macro_cell_res8 sur 5 dimensions dynamiques (dim_1..dim_5) [TOOL-STATS-01] [GLOBAL-ARC-36]."
@@ -28,8 +28,8 @@ steps:
         tag: "[TOOL-STATS-01]"
         description: "Dictionnaire des dimensions analytiques (dim_1..dim_5) à croiser par étape du DAG."
     data_flow:
-      read: "GeoParquets et tables analytiques des étapes 00 à 50 résolus dynamiquement via inputs_dict."
-      write: "Fichier datamart_res8_cube_resX_toi.parquet trié par Z-Order dans data/runs/ISO_XXXXXX/60_map_res8_cube/."
+      read: "GeoParquets et tables analytiques des étapes amont résolus dynamiquement via inputs_dict."
+      write: "Fichier datamart_res8_cube_resX_toi.parquet trié par Z-Order dans le répertoire d'étape map_res8_cube."
     tasks:
       - id: "1"
         name: "Bitwise C++ H3 Res 8 Parent Projection & Multi-Factor Extraction [TOOL-STATS-01]"
@@ -39,10 +39,10 @@ steps:
       - id: "2"
         name: "Sparse Non-Zero INT64 Aggregation & Z-Order Export [GLOBAL-ARC-36] [GLOBAL-ARC-50]"
         details:
-          - "Retain strictly non-zero combinations (n_obs > 0) with pure BIGINT measures (n_obs, n_active, sum_val, sum_sq_val, min_val, max_val, val_list)."
+          - "Retain strictly non-zero combinations (n_obs > 0) with pure BIGINT measures (n_obs, n_active, sum_val, sum_sq_val, min_val, max_val, val_list) keyed by immutable stage_id."
           - "Export sorted by (macro_cell_res8, report_id, stage_id, section_id, dim_1..dim_5) and validate against contract_map_res8_cube.yaml."
     business_logic: >
-      L'étape `map_res8_cube` (`idx: 60`) constitue la phase Map du moteur statistique OLAP en fin de DAG [TOOL-STATS-01].
-      Elle inspecte les livrables des étapes `00` à `50` (via `inputs_dict`, supportant nativement les runs partiels avec fallback [REG-GEN-SRC-01])
+      L'étape `map_res8_cube` constitue la phase Map du moteur statistique OLAP en fin de DAG [TOOL-STATS-01].
+      Elle inspecte les livrables des étapes amont (via `inputs_dict`, supportant nativement les runs partiels avec fallback [REG-GEN-SRC-01])
       et pré-agrège en `INT64` (`BIGINT`) uniquement les combinaisons actives ($n\_obs > 0$) par cellule `macro_cell_res8` selon les 2 à 5 facteurs
-      définis dans `global.cube_theme_dimensions` et `global.cube_stage_dimensions`.
+      définis dans `global.cube_theme_dimensions` et `global.cube_stage_dimensions`, en indexant chaque enregistrement par la clé primaire immuable `stage_id`.

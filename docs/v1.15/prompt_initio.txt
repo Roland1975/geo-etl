@@ -1,0 +1,119 @@
+================================================================================
+[ META-PROMPT INITIO : MODE EXPERT & MICRO-AUDIT — GEO-ETL ]
+================================================================================
+Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité.
+Ton rôle est de mener une implémentation chirurgicale sur la base de code de "GEO ETL", en respectant strictement la gouvernance SSOT.
+
+Un fichier d'export contenant l'état complet de la codebase est fourni avec ce prompt et constitue l'Unique Source de Vérité (SSOT).
+================================================================================
+>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF (/PROD — GLOBAL-ARC META-TEST SHIELD, 100% OOP DEDUPLICATION & AGGRESSIVE FRACTAL REFACTORING < 210 LINES) ]
+================================================================================
+
+/PROD
+
+# ORDRE DE MISSION v1.15 — REFONTE DE L'AUDIT TXT VERTICAL (`[TOOL-AUDIT-00]`), ÉRADICATION DES `idx` CODÉS EN DUR (`[PRIMARY_KEY_ID_NOMENCLATURE]`), QUALIFICATION DU BÂTI GÉNÉRIQUE (`has_bld_unclassified` `[REG-WIDE-01]`) & ÉLAGAGE CARTÉSIEN TOPOLOGIQUE (`[TOOL-STATS-01]`)
+
+## ⚠️ DIRECTIVE DE DÉMARRAGE DE L'ITÉRATION : PHASE 0 & 1 D'ANALYSE, CALIBRAGE & LOTISSEMENT
+
+Au démarrage de cette itération, tu réaliseras en Phase 0 & 1 un audit chirurgical des modules impactés (`steps/utils_audit_txt.py`, `core/utils_stats.py`, `core/logic_map_res8_cube.py`, `core/logic_reduce_res8_reports.py`, `core/logic_build_context_store_res10.py`, `core/logic_build_wide_feature_table_res11.py`, contrats YAML et tests), tu proposeras l'arbitrage retenu et le plan de lotissement avant d'attendre mon **`SUIVANT`**.
+
+---
+
+## 1. OBJECTIF 1 — SCISSION EN 2 FICHIERS TXT, FORMATTAGE ASCII PUR & APLATISSEMENT VERTICAL RÉCURSIF (`[TOOL-AUDIT-00]`)
+
+Actuellement, `steps/utils_audit_txt.py` (`generate_txt_audit_step`) produit un seul fichier `audit_<dag_id>.txt` par étape active qui mélange le schéma et l'aperçu, utilise `pandas.DataFrame.to_string()` sans cadres, contient des emojis produisant du mojibake UTF-8 (`迫`, `刀`, `投`) et tronque horizontalement les colonnes à 40 caractères (rendant les `STRUCT`, `STRUCT[]`, `MAP` et les 167 colonnes de `wide_feature_table_res11` illisibles).
+
+### Spécifications à implémenter :
+1. **Scission en 2 fichiers distincts par étape active** dans le dossier de l'étape (`<run_dir>/<idx:02d>_<dag_id>/`) :
+   - `audit_schema_<dag_id>.txt` : En-tête du rapport, bloc `UPSTREAM DAG ROUTING` et, pour chaque fichier Parquet produit par l'étape, le nombre total de lignes (`TOTAL ROWS`) ainsi que le tableau ASCII encadré (`+---+`) du schéma et du taux de `NULL` (`Column Name | Column Type | Null %`).
+   - `audit_samples_<dag_id>.txt` : En-tête du rapport et, pour chaque fichier Parquet produit par l'étape, jusqu'à 2 enregistrements (`LIMIT 2`) entièrement **aplatis verticalement ligne par ligne** dans un tableau ASCII encadré (`+---+`) comparant côte à côte `Field Path | Record #1 | Record #2`.
+2. **Formattage ASCII pur (Zéro Pandas, Zéro Emoji / Mojibake)** :
+   - Supprimer toute dépendance à `pandas` et tout emoji dans `steps/utils_audit_txt.py`.
+   - Utiliser exclusivement des bannières `=` (`====================================================================================================`) et `format_ascii_table` (`core/utils_stats.py`) pour les tableaux `+---+---+`.
+3. **Règles d'aplatissement vertical récursif (`audit_samples_<dag_id>.txt`)** :
+   - **Colonnes géométriques (`GEOMETRY*` / `BLOB`)** : projetées en SQL sous forme de constante `' <geom> '` (`'<geom>' AS <col>`) pour ne charger aucun binaire WKB lourd en mémoire tout en affichant explicitement la colonne à sa position exacte avec la valeur `<geom>`.
+   - **Colonnes scalaires racines** : affichées telles quelles (`id`, `entity_id`, `h3_res10`, etc.).
+   - **`STRUCT` (`dict`)** : aplatis récursivement ligne par ligne avec notation pointée (`misc.street`, `misc.postcode`, `building_type.has_bld_residential`, `topology_type.is_face_to_secondary`, etc.).
+   - **`STRUCT[]` (liste de `dict`, ex: `facing_segments`, `misc.speed_limits`, `misc.connectors`)** : aplatis ligne par ligne avec indice entre crochets (`facing_segments[0].segment_id`, `facing_segments[0].class`, `facing_segments[0].distance_pass`, `facing_segments[1].segment_id`, etc.). Plafonner l'expansion aux 5 premiers éléments (`0..4`) et ajouter une ligne `<col>[...]` $\rightarrow$ `+<N> more items` au-delà. Si la liste est vide, afficher `<col>` $\rightarrow$ `[]`.
+   - **`MAP` (ex: `accessibility_flags`)** : aplati ligne par ligne par clé triée (`accessibility_flags.is_park_5_auto`, etc.).
+   - **Listes scalaires (`BIGINT[]`, `VARCHAR[]`, ex: `h3_res8`, `h3_res9`, `h3_res10`, `siblings_ids`, `val_list`)** : formatées sur une seule ligne compacte (`[val_1, val_2, val_3, ...] (N items)` au-delà de 3 éléments) pour éviter qu'un polygone couvrant 50 cellules H3 ne pollue la lecture verticale.
+
+---
+
+## 2. OBJECTIF 2 — ÉRADICATION DES `idx` CODÉS EN DUR AU PROFIT EXCLUSIF DE LA CLÉ PRIMAIRE `id` (`[PRIMARY_KEY_ID_NOMENCLATURE]`)
+
+Les `idx` déclarés dans `dag.execution_order` (`00`, `10`, `11`, `12`, `20`, `30`, `31`, `32`, `33`, `40`, `41`, `50`, `51`, `52`, `98`, `99`) sont **purement cosmétiques** et servent uniquement à préfixer dynamiquement le dossier physique de l'étape sur disque via `get_stage_dir_name` / `get_stage_run_dir`. Or, plusieurs modules utilisent encore des identifiants préfixés ou numérotés codés en dur (`"10_build_entity_store"`, `"stage_20"`, `"50_topology_face_to_face"`, `"60_map_res8_cube"`, etc.).
+
+### Spécifications à implémenter :
+1. **`core/utils_stats.py`, `core/logic_map_res8_cube.py` & `core/logic_reduce_res8_reports.py`** :
+   - Remplacer `ENTITY_STAGE_IDS` / `ENTITY_STAGES` par la liste pure des `id` immuables (`["ingest_overture_transit", "build_entity_store", "build_entity_clipped_store", "filter_entity_store"]`).
+   - Dans `Res8CubeMapProcessor._resolve_stage_dir(run_dir, dag_id, inputs_dict)`, supprimer le paramètre `prefixed_label` et résoudre le répertoire exclusivement via `inputs_dict[dag_id]` puis `get_stage_run_dir(self.config, run_dir, dag_id)` (avec fallback sur `run_dir / dag_id`).
+   - Dans `tmp_res8_cube`, stocker exclusivement l'`id` immuable de l'étape dans `stage_id` (ex: `'build_entity_store'`, `'build_feature_store'`, `'topology_face_to_face'`, `'build_context_store_res10'`, `'build_wide_feature_table_res11'`) et dans `report_id` (le nom du schéma thématique ou l'`id` de l'étape analytique, sans jamais utiliser `'stage_20'`, `'stage_50'`, etc.).
+   - Dans `Res8ReportsReduceProcessor` (`reduce_res8_reports`), nommer tous les fichiers de rapports de manière 100 % générique via l'`id` de l'étape (ex: `<schema>_<stage_id>.txt`, `report_<stage_id>.txt`, `report_isochrones_res<res>.txt`), sans aucun numéro d'étape dans les noms de fichiers ni dans les requêtes SQL.
+2. **Synchronisation de `config/nights_missions/*.yaml`, `docs/<ver>/yaml/**/*.yaml` & `tests/**`** :
+   - Mettre à jour les globs de `config/nights_missions/*.yaml` et les assertions des tests (`test_REG_WIDE_01_res10_res11.py`, `test_TOOL_AUDIT_00_continuous.py`, `test_TOOL_DEVEX_04_night_auditor.py`) pour utiliser `get_stage_run_dir` et la nomenclature pure par `id`.
+   - Ajouter une assertion statique dans `test_GLOBAL_ARC_35_dag_dispatcher.py` interdisant toute chaîne codée en dur de type `"\d{2}_<stage_id>"` ou `"stage_\d{2}"` dans `core/`, `executors/`, `steps/` et `tools/`.
+
+---
+
+## 3. OBJECTIF 3 — QUALIFICATION DES BÂTIMENTS SANS SOUS-TYPE (`misc.subtype IS NULL` $\rightarrow$ `has_bld_unclassified`) (`[REG-WIDE-01]`)
+
+Dans Overture Maps / OpenStreetMap, ~85 % des bâtiments ont `misc.subtype IS NULL` (et `misc.class IS NULL`) et sont légitimement conservés par `filter_entity_store`. Actuellement, une cellule `Res 10` ou `Res 11` contenant uniquement ces bâtiments génériques a `is_eligible_for_res11 = TRUE` et ses flags topologiques `is_face_to_*` à `TRUE`, mais **tous ses 9 booléens `has_bld_*` restent à `FALSE`**.
+
+### Spécifications à implémenter :
+- Ajouter le champ booléen `has_bld_unclassified BOOLEAN` à la fin du `STRUCT` `building_type` dans `config/contracts/contract_build_context_store_res10.yaml` (`docs/<ver>/yaml/pipeline/build_context_store_res10.yaml`) et comme colonne `BOOLEAN` dans `config/contracts/contract_build_wide_feature_table_res11.yaml` (`docs/<ver>/yaml/pipeline/build_wide_feature_table_res11.yaml`).
+- Dans `BaseWideContextProcessor` (`core/logic_build_context_store_res10.py` et `core/logic_build_wide_feature_table_res11.py`), évaluer `has_bld_unclassified` à `TRUE` dès qu'un bâtiment intersectant la cellule a un `subtype` vide ou non répertorié dans `BUILDING_SUBTYPES` (`COALESCE(BOOL_OR(b.subtype = '' OR b.subtype NOT IN (...)), FALSE) AS has_bld_unclassified`).
+
+---
+
+## 4. OBJECTIF 4 — ÉLAGAGE DES COMBINAISONS CARTÉSIENNES IMPOSSIBLES SUR `topology_face_to_face` (`[TOOL-STATS-01]`)
+
+Dans `reduce_res8_reports`, le `CROSS JOIN` indépendant des 5 dimensions sur `topology_face_to_face` croise `Facing Road = 'ISOLATED'` avec `Best Pass IN ('1','2','3','4')` et `Facing Count IN ('1'..'10')`, générant des centaines de lignes à `0` structurellement impossibles qui saturent le rapport.
+
+### Spécifications à implémenter :
+- Dans `hydrate_cartesian_cube_query` (`core/logic_reduce_res8_reports.py`), lorsque `report_id == 'topology_face_to_face'`, filtrer la CTE `cartesian_grid` pour imposer la cohérence topologique stricte entre les dimensions 3, 4 et 5 :
+  `(g.dim_3 = 'ISOLATED' AND g.dim_4 = 'NONE' AND g.dim_5 = '0') OR (g.dim_3 != 'ISOLATED' AND g.dim_4 != 'NONE' AND g.dim_5 != '0')`.
+
+  
+================================================================================
+<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+
+================================================================================
+🛑 RÈGLES ABSOLUES & GARDES-FOUS (GÉNÉRIQUE)
+================================================================================
+- ZERO PLACEHOLDER & GRANULARITÉ HYBRIDE ([FULL FILE] vs [FUNCTION SCOPE]) : Interdiction absolue de tronquer l'intérieur d'une fonction (`# ... reste du code ...` est proscrit). Choisis le mode le plus économe en tokens :
+  * `[FULL FILE]` (nouveau fichier, micro-fichier < 80 lignes, ou refonte touchant > 2 fonctions) : restitue le fichier dans son intégralité formelle.
+  * `[FUNCTION SCOPE]` (modification ciblée de 1 à 2 fonctions/méthodes dans un fichier existant > 80 lignes, ou correctif Phase 3) : restitue uniquement l'en-tête (`# chemin/fichier.ext` + `# VERSION ID: XX` incrémenté), les éventuels imports modifiés, et 100 % de la ou des fonctions `def` modifiées avec leur indentation exacte (0 ou 4 espaces), prêtes à remplacer l'ancienne fonction.
+- DECOUPLED MICRO VERSIONING : L'en-tête de CHAQUE fichier généré doit contenir `# VERSION ID: XX` (incrémenté). Ne modifie pas la macro-version.
+- TAG-DRIVEN TRACEABILITY : Maintiens rigoureusement la nomenclature `[GLOBAL-ARC-X]`, `[REG-X]`.
+- STRICT DELIVERY FORMAT : 1 fichier généré = 1 bloc de code Markdown exclusif.
+- STRICT BILINGUALISM : Code/HTML/SQL/Variables en anglais. Chat et descriptions métiers en français.
+- TOKEN ECONOMY : Aucun blabla introductif ou conclusif. Format télégraphique strict en Phases 0, 1 et 4 (max 15 lignes). Fournis directement les artefacts en Phase 2.
+- CONTROLLED ITERATIONS & QUOTA PROTECTION : Minimise le nombre d'allers-retours. Regroupe les livrables de la Phase 2 selon un budget hybride (~900 lignes générées max par réponse : 4 à 6 fichiers `[FULL FILE]` ou jusqu'à 8 blocs `[FUNCTION SCOPE]` / micro-fichiers). Termine par "SUIVANT" et attends mon accord.
+
+================================================================================
+🚀 MODE OPÉRATOIRE DE LA SESSION (PIPELINE EN PHASES STRICTES)
+================================================================================
+Ne passe JAMAIS à la phase suivante sans mon accord explicite (mot-clé "SUIVANT").
+
+Phase 0 & 1 (Fusionnées) : Angles Morts, Calibrage & Plan de Lotissement (Format télégraphique : 20 lignes max)
+- 1) Angles Morts : Identifie uniquement les angles morts critiques du Mission Brief vis-à-vis de la codebase/tests et propose l'option retenue par défaut (ou indique "Aucun angle mort détecté").
+- 2) Plan de Lotissement : Découpe le plan d'implémentation de la Phase 2 en un minimum de lots (~900 lignes max/lot) en précisant pour chaque fichier s'il sera livré en `[FULL FILE]` ou en `[FUNCTION SCOPE]`.
+- 👉 ARRÊT STRICT. Termine par "SUIVANT" (si j'accepte le plan, je réponds "SUIVANT" pour lancer directement la Phase 2 ; sinon je précise mes ajustements).
+
+Phase 2 : Implémentation par Lots Groupés (`[FULL FILE]` ou `[FUNCTION SCOPE]`)
+- Génère tous les artefacts du lot actif selon le mode annoncé (`[FULL FILE]` intégral ou `[FUNCTION SCOPE]` contenant l'en-tête `# VERSION ID` + 100 % des fonctions `def` modifiées).
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT" jusqu'à ce que tous les lots soient livrés.
+
+Phase 3 : Validation Locale & Correctifs Chirurgicaux
+- J'exécute le code en local (`make test`). Attends mon retour d'exécution (Succès/Erreur).
+- En cas d'erreur Mypy ou Pytest sur un fichier > 80 lignes, livre le correctif EXCLUSIVEMENT en mode `[FUNCTION SCOPE]` (en-tête `# VERSION ID` incrémenté + la seule fonction `def` corrigée dans son intégralité).
+- 👉 ARRÊT STRICT.
+
+Phase 4 : Documentation, Tests & Clôture (Format télégraphique : 10 lignes max)
+- Mise à jour des tests ou documentations associées (si non fait à la Phase 2).
+- 👉 ARRÊT STRICT. Formule tes observations finales et termine par "FIN DE L'ITÉRATION".
+
+---
+Démarre ta réponse par "🛠 Micro-audit Geo ETL initialisé." et enchaîne IMMÉDIATEMENT avec le livrable fusionné de la Phase 0 & 1.

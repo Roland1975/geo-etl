@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_35_dag_dispatcher.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 import re
 import pytest
@@ -70,10 +70,20 @@ def test_GLOBAL_ARC_35_dag_fail_fast_on_executor_error(tmp_path: Path) -> None:
 def test_GLOBAL_ARC_35_no_legacy_alias_identifiers() -> None:
     """
     [GLOBAL-ARC-35] & [PRIMARY_KEY_ID_NOMENCLATURE] Meta-Test.
-    Scans core/, executors/, steps/, config/, tools/, and active docs/vX.XX/yaml/ to ensure zero legacy
-    'alias_XX__', 'alias_mapping', or 'ALIAS_*' identifiers remain in filenames or contents.
+    1. Scans core/, executors/, steps/, config/, tools/, and active docs/vX.XX/yaml/ to ensure zero legacy
+       'alias_XX__', 'alias_mapping', or 'ALIAS_*' identifiers remain in filenames or contents.
+    2. Scans core/, executors/, steps/, and tools/ to forbid hardcoded prefixed stage strings
+       ("<idx:02d>_<stage_id>" or "stage_<idx:02d>").
     """
     legacy_pattern = re.compile(r"(alias_\d+__|alias_mapping|ALIAS_[A-Z_]+)")
+    stage_ids = [
+        str(entry["id"]) for entry in get_mock_config()["dag.execution_order"] if isinstance(entry, dict)
+    ]
+    hardcoded_idx_pattern = re.compile(
+        rf"['\"](?:\d{{2}}_(?:{'|'.join(stage_ids)})|stage_\d{{2}})['\"]"
+    )
+    docstring_re = re.compile(r'(""".*?"""|\'\'\'.*?\'\'\')', flags=re.DOTALL)
+
     latest_ver = main.get_latest_doc_version()
     target_dirs = [
         Path("core"),
@@ -83,6 +93,7 @@ def test_GLOBAL_ARC_35_no_legacy_alias_identifiers() -> None:
         Path("tools"),
         Path(f"docs/{latest_ver}/yaml")
     ]
+    code_dirs = {Path("core"), Path("executors"), Path("steps"), Path("tools")}
     violations = []
 
     for d in target_dirs:
@@ -97,6 +108,13 @@ def test_GLOBAL_ARC_35_no_legacy_alias_identifiers() -> None:
                 content = read_code_without_comments(fpath, strip_sql_comments=(fpath.suffix == ".sql"))
                 if legacy_pattern.search(content):
                     violations.append(f"Content violation in {fpath.as_posix()}")
+                if d in code_dirs and fpath.suffix in {".py", ".sql"}:
+                    no_doc_content = docstring_re.sub("", content)
+                    match = hardcoded_idx_pattern.search(no_doc_content)
+                    if match:
+                        violations.append(
+                            f"Hardcoded idx/stage identifier {match.group(0)} in {fpath.as_posix()}"
+                        )
 
     for test_file in sorted(Path("tests").rglob("*.py")):
         if legacy_pattern.search(test_file.name):
@@ -104,7 +122,7 @@ def test_GLOBAL_ARC_35_no_legacy_alias_identifiers() -> None:
 
     if violations:
         pytest.fail(
-            "[GLOBAL-ARC-35] Legacy 'alias_XX__', 'alias_mapping', or 'ALIAS_*' identifier detected:\n"
+            "[GLOBAL-ARC-35] & [PRIMARY_KEY_ID_NOMENCLATURE] Identifier violation detected:\n"
             + "\n".join(violations)
         )
 

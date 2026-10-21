@@ -1,8 +1,8 @@
 # config/contracts/contract_build_context_store_res10.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
   title: "GeoParquet Data Contracts - Context Store Res 10 (STRUCT & MAP)"
-  description: "Contrat de l'étape build_context_store_res10 synthétisant par cellule H3 Résolution 10 les profils structurés (building_type, topology_type, transportation_type) et les drapeaux d'accessibilité multimodale (MAP(VARCHAR, BOOLEAN)) [REG-WIDE-01] [GLOBAL-ARC-36]."
+  description: "Contrat de l'étape build_context_store_res10 synthétisant par cellule H3 Résolution 10 les profils structurés (building_type incluant has_bld_unclassified, topology_type, transportation_type) et les drapeaux d'accessibilité multimodale (MAP(VARCHAR, BOOLEAN)) [REG-WIDE-01] [GLOBAL-ARC-36]."
 
 contracts:
   - executor: "exec_build_context_store_res10"
@@ -11,7 +11,7 @@ contracts:
     metadata:
       target_crs: "None"
       geometry: "None (Tabular STRUCT & MAP)"
-      note: "Synthèse multi-thématique par cellule H3 Résolution 10 avec héritage topologique route <-> transit <-> bâtiment."
+      note: "Synthèse multi-thématique par cellule H3 Résolution 10 avec héritage topologique route <-> transit <-> bâtiment et qualification du bâti sans sous-type."
     columns:
       - name: "h3_res10"
         type: "BIGINT"
@@ -22,7 +22,7 @@ contracts:
       - name: "is_eligible_for_res11"
         type: "BOOLEAN"
       - name: "building_type"
-        type: "STRUCT(has_bld_residential BOOLEAN, has_bld_commercial BOOLEAN, has_bld_industrial BOOLEAN, has_bld_education BOOLEAN, has_bld_civic BOOLEAN, has_bld_medical BOOLEAN, has_bld_religious BOOLEAN, has_bld_transportation BOOLEAN, has_bld_entertainment BOOLEAN)"
+        type: "STRUCT(has_bld_residential BOOLEAN, has_bld_commercial BOOLEAN, has_bld_industrial BOOLEAN, has_bld_education BOOLEAN, has_bld_civic BOOLEAN, has_bld_medical BOOLEAN, has_bld_religious BOOLEAN, has_bld_transportation BOOLEAN, has_bld_entertainment BOOLEAN, has_bld_unclassified BOOLEAN)"
       - name: "topology_type"
         type: "STRUCT(is_face_to_primary BOOLEAN, is_face_to_secondary BOOLEAN, is_face_to_tertiary BOOLEAN, is_face_to_residential BOOLEAN, is_facing_road_with_tram BOOLEAN, is_facing_road_with_bus BOOLEAN, has_pass_1 BOOLEAN, has_pass_2 BOOLEAN, has_pass_3 BOOLEAN, has_pass_4 BOOLEAN)"
       - name: "transportation_type"

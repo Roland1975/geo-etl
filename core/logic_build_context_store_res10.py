@@ -1,5 +1,5 @@
 # core/logic_build_context_store_res10.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import time
 import logging
@@ -40,7 +40,7 @@ def get_target_match_sql(target: str, alias: str = "fs") -> str:
 
 class BaseWideContextProcessor(BaseProcessor):
     """
-    [REG-WIDE-01] & [GLOBAL-ARC-31] Shared OOP Base Processor for Stages 51 (Res 10) and 52 (Res 11).
+    [REG-WIDE-01] & [GLOBAL-ARC-31] Shared OOP Base Processor for build_context_store_res10 and build_wide_feature_table_res11.
     Centralizes Road <-> Transit <-> Building topological inheritance and SQL aggregation expressions.
     """
     BUILDING_SUBTYPES = BUILDING_SUBTYPES
@@ -49,7 +49,12 @@ class BaseWideContextProcessor(BaseProcessor):
 
     @staticmethod
     def bld_agg_sql(alias: str = "b") -> str:
-        return ", ".join([f"COALESCE(BOOL_OR({alias}.subtype = '{s}'), FALSE) AS has_bld_{s}" for s in BUILDING_SUBTYPES])
+        known_in = ", ".join(f"'{s}'" for s in BUILDING_SUBTYPES)
+        sub_cols = [f"COALESCE(BOOL_OR({alias}.subtype = '{s}'), FALSE) AS has_bld_{s}" for s in BUILDING_SUBTYPES]
+        sub_cols.append(
+            f"COALESCE(BOOL_OR({alias}.subtype = '' OR {alias}.subtype NOT IN ({known_in})), FALSE) AS has_bld_unclassified"
+        )
+        return ", ".join(sub_cols)
 
     @staticmethod
     def topo_agg_sql(alias: str = "t") -> str:
@@ -106,7 +111,7 @@ class BaseWideContextProcessor(BaseProcessor):
 
 class ContextStoreRes10Processor(BaseWideContextProcessor):
     """
-    [REG-WIDE-01] & [GLOBAL-ARC-31] Stage 51: Structured Context Store Processor at H3 Resolution 10.
+    [REG-WIDE-01] & [GLOBAL-ARC-31] Structured Context Store Processor at H3 Resolution 10.
     """
     def process_context_store(
         self,
@@ -152,7 +157,7 @@ class ContextStoreRes10Processor(BaseWideContextProcessor):
                 FROM bld_unnested b LEFT JOIN tmp_bld_topo_lookup t ON b.building_id = t.building_id GROUP BY b.h3_res10
             """)
         else:
-            empty_bld = ", ".join([f"FALSE AS has_bld_{s}" for s in BUILDING_SUBTYPES])
+            empty_bld = ", ".join([f"FALSE AS has_bld_{s}" for s in (*BUILDING_SUBTYPES, "unclassified")])
             self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_res10_bld_topo AS SELECT 0::BIGINT AS h3_res10, FALSE AS any_bld, {empty_bld}, FALSE AS is_face_to_primary, FALSE AS is_face_to_secondary, FALSE AS is_face_to_tertiary, FALSE AS is_face_to_residential, FALSE AS is_facing_road_with_tram, FALSE AS is_facing_road_with_bus, FALSE AS has_pass_1, FALSE AS has_pass_2, FALSE AS has_pass_3, FALSE AS has_pass_4 WHERE 1=0")
 
         tr_parts = self.build_transport_token_unions(flt_tables, include_geom=False)
@@ -181,7 +186,7 @@ class ContextStoreRes10Processor(BaseWideContextProcessor):
                     map_keys.append(f"'{col}'")
                     map_vals.append(f"COALESCE({tbl_alias}.{col}, FALSE)" if has_poly else "FALSE")
 
-        bld_struct = ", ".join([f"'has_bld_{s}': COALESCE(bt.has_bld_{s}, FALSE)" for s in BUILDING_SUBTYPES])
+        bld_struct = ", ".join([f"'has_bld_{s}': COALESCE(bt.has_bld_{s}, FALSE)" for s in (*BUILDING_SUBTYPES, "unclassified")])
         topo_struct = ", ".join([f"'{c}': COALESCE(bt.{c}, FALSE)" for c in ([f"is_face_to_{rc}" for rc in ROAD_CLASSES] + ["is_facing_road_with_tram", "is_facing_road_with_bus"] + [f"has_pass_{i}" for i in range(1, 5)])])
         trans_struct = ", ".join([f"'has_road_{rc}': COALESCE(tr.has_road_{rc}, FALSE)" for rc in ROAD_CLASSES] + [f"'has_route_{m}': COALESCE(tr.has_route_{m}, FALSE)" for m in TRANSIT_MODES] + [f"'has_stop_{m}': COALESCE(tr.has_stop_{m}, FALSE)" for m in TRANSIT_MODES])
         map_expr = f"MAP([{', '.join(map_keys)}]::VARCHAR[], [{', '.join(map_vals)}]::BOOLEAN[])::MAP(VARCHAR, BOOLEAN)" if map_keys else "MAP([]::VARCHAR[], []::BOOLEAN[])::MAP(VARCHAR, BOOLEAN)"

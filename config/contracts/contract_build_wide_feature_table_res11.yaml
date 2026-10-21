@@ -1,8 +1,8 @@
 # config/contracts/contract_build_wide_feature_table_res11.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
   title: "GeoParquet Data Contracts - Wide Boolean Feature Table Res 11"
-  description: "Contrat de la Wide Boolean Feature Table en H3 Résolution 11 issue du clipping géométrique C++ ciblé (Res 10 -> Res 11) et de l'aplatissement intégral en colonnes BOOLEAN atomiques [REG-WIDE-01] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
+  description: "Contrat de la Wide Boolean Feature Table en H3 Résolution 11 issue du clipping géométrique C++ ciblé (Res 10 -> Res 11) et de l'aplatissement intégral en colonnes BOOLEAN atomiques incluant has_bld_unclassified [REG-WIDE-01] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
 
 contracts:
   - executor: "exec_build_wide_feature_table_res11"
@@ -38,6 +38,8 @@ contracts:
       - name: "has_bld_transportation"
         type: "BOOLEAN"
       - name: "has_bld_entertainment"
+        type: "BOOLEAN"
+      - name: "has_bld_unclassified"
         type: "BOOLEAN"
       - name: "is_face_to_primary"
         type: "BOOLEAN"

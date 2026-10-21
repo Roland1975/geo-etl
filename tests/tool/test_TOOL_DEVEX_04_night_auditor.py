@@ -1,11 +1,13 @@
 # tests/tool/test_TOOL_DEVEX_04_night_auditor.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 import json
 import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pytest
+from config.settings import CONFIG
+from steps.utils_execution import get_stage_run_dir
 
 from tools.export_codebase import build_active_exclusions, is_dynamically_excluded
 from tools.night_auditor import (
@@ -147,18 +149,20 @@ def test_TOOL_DEVEX_04_resolve_latest_run_and_payload_assembly(tmp_path: Path) -
         "INFO | 📊 [ctx] stage completed | geo-etl: 12.0% CPU\n", encoding="utf-8"
     )
 
-    s_sem = latest_run / "00_ingest_overture_transit"
-    s_sem.mkdir()
+    s_sem = get_stage_run_dir(CONFIG, latest_run, "ingest_overture_transit")
+    s_sem.mkdir(parents=True, exist_ok=True)
     (s_sem / "audit_ingest_overture_transit.yaml").write_text("places_place:\n  total_rows: 42\n", encoding="utf-8")
 
-    s_spat = latest_run / "31_build_isochrones"
-    s_spat.mkdir()
+    s_spat = get_stage_run_dir(CONFIG, latest_run, "build_isochrones")
+    s_spat.mkdir(parents=True, exist_ok=True)
     (s_spat / "audit_build_isochrones.yaml").write_text("matrix: []\n", encoding="utf-8")
-    (s_spat / "audit_build_isochrones.txt").write_text("=== GEO ETL AUDIT REPORT ===\n", encoding="utf-8")
+    (s_spat / "audit_schema_build_isochrones.txt").write_text("=== GEO ETL AUDIT REPORT ===\n", encoding="utf-8")
+    (s_spat / "audit_samples_build_isochrones.txt").write_text("=== GEO ETL SAMPLES REPORT ===\n", encoding="utf-8")
 
-    s_red = latest_run / "61_reduce_res8_reports"
-    s_red.mkdir()
+    s_red = get_stage_run_dir(CONFIG, latest_run, "reduce_res8_reports")
+    s_red.mkdir(parents=True, exist_ok=True)
     (s_red / "00_datamart_res8_cube_summary_res9.txt").write_text("MAP-REDUCE CUBE SUMMARY\n", encoding="utf-8")
+    (s_red / "report_topology_face_to_face.txt").write_text("STAGE : topology_face_to_face\n", encoding="utf-8")
 
     p1 = build_mission_payload("mission_1", latest_run, root_dir=tmp_path)
     assert "ACTIVE DAG AUDIT" in p1
@@ -169,8 +173,10 @@ def test_TOOL_DEVEX_04_resolve_latest_run_and_payload_assembly(tmp_path: Path) -
 
     p2 = build_mission_payload("mission_2", latest_run, root_dir=tmp_path)
     assert "=== GEO ETL AUDIT REPORT ===" in p2
+    assert "=== GEO ETL SAMPLES REPORT ===" in p2
     assert "matrix: []" in p2
     assert "MAP-REDUCE CUBE SUMMARY" in p2
+    assert "STAGE : topology_face_to_face" in p2
 
 
 @patch("tools.night_auditor.subprocess.run")
