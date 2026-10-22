@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 17
+# VERSION ID: 18
 
 from pathlib import Path
 from typing import List
@@ -28,13 +28,14 @@ from tests.utils_mock import ContractMockBuilder
 
 def _get_arc_14_perimeters() -> List[str]:
     latest_ver = get_latest_doc_version()
-    spec_path = Path(f"docs/{latest_ver}/yaml/specs/01_global_arc_core.yaml")
-    if not spec_path.exists():
+    specs_dir = Path(f"docs/{latest_ver}/yaml/specs")
+    if not specs_dir.exists():
         return []
-    data = yaml.safe_load(spec_path.read_text(encoding="utf-8")) or {}
-    for spec in data.get("specifications", []):
-        if spec.get("id") == "GLOBAL-ARC-14":
-            return [str(p) for p in spec.get("perimeters", []) if str(p) != "GLOBAL"]
+    for yf in sorted(specs_dir.rglob("*.yaml")):
+        data = yaml.safe_load(yf.read_text(encoding="utf-8")) or {}
+        for spec in data.get("specifications", []):
+            if spec.get("id") == "GLOBAL-ARC-14":
+                return [str(p) for p in spec.get("perimeters", []) if str(p) != "GLOBAL"]
     return []
 
 

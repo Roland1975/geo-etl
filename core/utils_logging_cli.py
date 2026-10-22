@@ -1,5 +1,5 @@
 # core/utils_logging_cli.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import logging
 import re
@@ -65,7 +65,7 @@ def build_consolidated_yaml(yaml_dir: Path, array_key: str) -> Dict[str, Any]:
     consolidated: Dict[str, Any] = {array_key: []}
     if not yaml_dir.exists():
         return consolidated
-    for yf in sorted(yaml_dir.glob("*.yaml")):
+    for yf in sorted(yaml_dir.rglob("*.yaml")):
         with open(yf, "r", encoding="utf-8") as f:
             data = yaml.safe_load(f)
         if not data:

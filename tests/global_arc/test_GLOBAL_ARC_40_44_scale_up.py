@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_40_44_scale_up.py
-# VERSION ID: 18
+# VERSION ID: 19
 
 import ast
 import re
@@ -16,11 +16,12 @@ from tests.conftest import get_mock_config
 
 def _get_spec_perimeters(spec_id: str) -> List[str]:
     latest_ver = get_latest_doc_version()
-    spec_path = Path(f"docs/{latest_ver}/yaml/specs/03_global_arc_scale_up.yaml")
-    data = yaml.safe_load(spec_path.read_text(encoding="utf-8")) or {}
-    for spec in data.get("specifications", []):
-        if spec.get("id") == spec_id:
-            return [str(p) for p in spec.get("perimeters", []) if str(p) != "GLOBAL"]
+    specs_dir = Path(f"docs/{latest_ver}/yaml/specs")
+    for yf in sorted(specs_dir.rglob("*.yaml")):
+        data = yaml.safe_load(yf.read_text(encoding="utf-8")) or {}
+        for spec in data.get("specifications", []):
+            if spec.get("id") == spec_id:
+                return [str(p) for p in spec.get("perimeters", []) if str(p) != "GLOBAL"]
     return []
 
 

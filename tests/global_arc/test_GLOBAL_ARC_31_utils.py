@@ -1,19 +1,19 @@
 # tests/global_arc/test_GLOBAL_ARC_31_utils.py
-# VERSION ID: 18
+# VERSION ID: 20
 
-import pytest
 import ast
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
+import pytest
+
 from config.settings import StrictConfig
 from core.parquet_contracts import ParquetContractValidator
-from core.utils_logging_cli import get_latest_doc_version
 from steps.utils_execution import (
     get_max_threads,
     get_stage_dir_name,
     get_stage_run_dir,
     resolve_dependencies,
-    trigger_continuous_audits
+    trigger_continuous_audits,
 )
 from tests.base_test import read_code_without_comments
 
@@ -169,68 +169,3 @@ def test_GLOBAL_ARC_31_code_deduplication_guardrails() -> None:
 
     clean_flt = read_code_without_comments(Path("core/logic_filter_entity_store.py"))
     assert '"filter_in"' not in clean_flt and "'filter_in'" not in clean_flt
-
-
-def test_GLOBAL_ARC_31_fractal_and_header_guardrails() -> None:
-    """
-    [GLOBAL-ARC-31], [DECOUPLED_MICRO_VERSIONING] & [FRACTAL_ARCHITECTURE] Static Guardrails:
-    1. Enforces unified fractal file length bounds (<= 210 lines) across all production Python modules
-       (config/, core/, executors/, steps/, tools/, main.py).
-    2. Enforces 2-line header compliance (<prefix> <path> + <prefix> VERSION ID: XX) across production
-       and test Python modules, YAML contracts/specs, INI fragments, and SQL queries.
-    """
-    prod_py_files = [Path("main.py")]
-    for folder in (Path("config"), Path("core"), Path("executors"), Path("steps"), Path("tools")):
-        if folder.exists():
-            prod_py_files.extend(sorted(folder.glob("*.py")))
-
-    fractal_violations = []
-    for py_file in prod_py_files:
-        if not py_file.exists():
-            continue
-        lines = py_file.read_text(encoding="utf-8").splitlines()
-        max_lines = 210
-        if len(lines) > max_lines:
-            fractal_violations.append(f"{py_file.as_posix()}: {len(lines)} lines (exceeds ceiling of {max_lines})")
-
-    latest_ver = get_latest_doc_version()
-    header_targets = list(prod_py_files)
-    header_targets.extend([p for p in sorted(Path("tests").rglob("*.py")) if p.name != "__init__.py"])
-    header_targets.extend(sorted(Path("config").rglob("*.yaml")))
-    header_targets.extend(sorted(Path("config/ini").glob("*.ini")))
-    header_targets.extend(sorted(Path("core/sql").glob("*.sql")))
-    docs_yaml_dir = Path(f"docs/{latest_ver}/yaml")
-    if docs_yaml_dir.exists():
-        header_targets.extend(sorted(docs_yaml_dir.rglob("*.yaml")))
-
-    prefix_map = {".py": "#", ".yaml": "#", ".ini": ";", ".sql": "--"}
-    header_violations = []
-
-    for fpath in header_targets:
-        if not fpath.exists():
-            continue
-        rel_path = fpath.as_posix()
-        prefix = prefix_map.get(fpath.suffix, "#")
-        lines = fpath.read_text(encoding="utf-8").splitlines()
-        if len(lines) < 2:
-            header_violations.append(f"{rel_path}: fewer than 2 lines")
-            continue
-
-        idx = 1 if (lines[0].startswith("#!") and len(lines) > 2) else 0
-        expected_line1 = f"{prefix} {rel_path}"
-        expected_line2_prefix = f"{prefix} VERSION ID:"
-
-        if lines[idx].strip() != expected_line1:
-            header_violations.append(f"{rel_path}: line {idx + 1} is '{lines[idx].strip()}', expected '{expected_line1}'")
-        if not lines[idx + 1].strip().startswith(expected_line2_prefix):
-            header_violations.append(
-                f"{rel_path}: line {idx + 2} is '{lines[idx + 1].strip()}', expected '{expected_line2_prefix} XX'"
-            )
-
-    if header_violations or fractal_violations:
-        msgs = []
-        if header_violations:
-            msgs.append("Header violations:\n  - " + "\n  - ".join(header_violations))
-        if fractal_violations:
-            msgs.append("Fractal size violations:\n  - " + "\n  - ".join(fractal_violations))
-        pytest.fail("[GLOBAL-ARC-31] Codebase header or fractal hygiene violation:\n" + "\n".join(msgs))

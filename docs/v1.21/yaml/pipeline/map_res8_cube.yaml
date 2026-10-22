@@ -1,0 +1,51 @@
+# docs/v1.21/yaml/pipeline/map_res8_cube.yaml
+# VERSION ID: 04
+document:
+  title: "GEO ETL Pipeline - Map Res 8 Cube"
+  description: "Phase MAP terminale d'agrégation OLAP creuse (Sparse) multi-résolutions H3 (8, 9, 10, 11) en INT64 (BIGINT) par (macro_cell_res8, h3_res, h3_cell) sur 5 dimensions dynamiques (dim_1..dim_5) incluant build_division_store [TOOL-STATS-01] [GLOBAL-ARC-36]."
+
+steps:
+  - id: "map_res8_cube"
+    title: "Map Res 8 Cube: Multi-Resolution Atomic Sparse Multi-Factor OLAP Cube (Map Phase)"
+    qa_role: "stats_cube_map"
+    ini_keys:
+      - key: "map_res8_cube.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de la phase Map du Micro-Cube H3 multi-résolutions."
+      - key: "map_res8_cube.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Liste des étapes amont du DAG consolidées dans le Micro-Cube."
+      - key: "map_res8_cube.fallback_dir"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Chemin du dossier de secours utilisé si l'étape est inactive."
+      - key: "global.active_h3_resolution"
+        tag: "[REG-H3-RES-01]"
+        description: "Résolution H3 active (9) ciblée par défaut pour les étapes de routage, de divisions et de topologie."
+      - key: "global.h3_resolutions"
+        tag: "[REG-H3-RES-01]"
+        description: "Liste des résolutions H3 [8, 9, 10] projetées pour les tables thématiques, le Feature Store et les Origines."
+      - key: "global.cube_theme_dimensions"
+        tag: "[TOOL-STATS-01]"
+        description: "Dictionnaire des dimensions métiers (dim_1..dim_5) à croiser par schéma thématique."
+      - key: "global.cube_stage_dimensions"
+        tag: "[TOOL-STATS-01]"
+        description: "Dictionnaire des dimensions analytiques (dim_1..dim_5) à croiser par étape du DAG."
+    data_flow:
+      read: "GeoParquets et tables analytiques des étapes amont résolus dynamiquement via inputs_dict."
+      write: "Fichier datamart_res8_cube_resX_toi.parquet multi-résolutions (h3_res 8..11) trié par Z-Order dans le répertoire d'étape map_res8_cube."
+    tasks:
+      - id: "1"
+        name: "Multi-Resolution H3 Projection (Res 8, 9, 10, 11) & Multi-Factor Extraction [TOOL-STATS-01]"
+        details:
+          - "Project thematic entities, Feature Store, and Routing Origins across H3 resolutions [8, 9, 10], Division Bridge, routing, and topology stages across (active_h3_resolution, 8), Context Store across [10, 9, 8], and Wide Feature Table across [11, 10, 9, 8] while preserving macro_cell_res8 via bitwise C++ macro h3_parent_res8(h)."
+          - "Evaluate up to 5 dynamic dimensions (dim_1..dim_5) configured in global.cube_theme_dimensions and global.cube_stage_dimensions."
+      - id: "2"
+        name: "Sparse Non-Zero INT64 Aggregation & Z-Order Export [GLOBAL-ARC-36] [GLOBAL-ARC-50]"
+        details:
+          - "Retain strictly non-zero combinations (n_obs > 0) with pure BIGINT measures (n_obs, n_active, sum_val, sum_sq_val, min_val, max_val, val_list) keyed by (macro_cell_res8, h3_res, h3_cell) and immutable stage_id."
+          - "Export sorted by (macro_cell_res8, h3_res, h3_cell, report_id, stage_id, section_id, dim_1..dim_5) and validate against contract_map_res8_cube.yaml."
+    business_logic: >
+      L'étape `map_res8_cube` constitue la phase Map du moteur statistique OLAP en fin de DAG [TOOL-STATS-01][cite: 1].
+      Elle inspecte les livrables des étapes amont (incluant `build_division_store` via `inputs_dict`, supportant nativement les runs partiels avec fallback [REG-GEN-SRC-01])
+      et pré-agrège en `INT64` (`BIGINT`) uniquement les combinaisons actives ($n\_obs > 0$) à travers toutes les résolutions H3 disponibles ($R \in \{8, 9, 10, 11\}$ via `h3_res` et `h3_cell`, tout en maintenant `macro_cell_res8` pour le filtrage spatial Res 8) selon les 2 à 5 facteurs
+      définis dans `global.cube_theme_dimensions` et `global.cube_stage_dimensions`[cite: 1].

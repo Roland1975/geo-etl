@@ -1,5 +1,5 @@
 # Makefile
-# VERSION ID: 25
+# VERSION ID: 26
 
 # Détection de l'environnement (Hôte vs DevContainer)
 DOCKER_ENV := $(wildcard /.dockerenv)
@@ -70,22 +70,6 @@ night-audit:
 # ==========================================
 # INFRASTRUCTURE PREPARATION (Data Lake)
 # ==========================================
-# 🌍 COMMAND: make fetch-overture
-#
-# DYNAMIQUE DE TÉLÉCHARGEMENT OVERTURE MAPS
-# ------------------------------------------------------------------------------
-# 1. Mode par défaut (Data Lake Exhaustif — 17 schémas)
-#    make fetch-overture
-#    -> Télécharge l'intégralité des 17 schémas Overture pour le dataset de l'INI.
-#
-# 2. Surcharge du Dataset (Data Lake Exhaustif sur une autre zone)
-#    make fetch-overture dataset=uccle_commune
-#    -> Télécharge l'intégralité des 17 schémas Overture pour "uccle_commune".
-#
-# 3. Mode Lean (Restreint aux seuls schémas actifs de l'INI)
-#    make fetch-overture lean=1
-#    -> Télécharge uniquement les schémas activés dans l'INI.
-# ------------------------------------------------------------------------------
 fetch-overture:
 	@echo "=================================================="
 	@echo "🌍 FETCHING OVERTURE MAPS DATA..."
@@ -97,11 +81,6 @@ fetch-overture:
 	$(EXEC_SH) "$$CMD"
 	@echo "✅ Overture data fetched successfully."
 
-# ==============================================================================
-# [TOOL-DEVEX-03] & [TOOL-AUDIT-00] Raw Overture Data Lake Schema & Samples Auditor
-# Usage (All datasets in active INI release) : make audit-overture
-# Usage (Targeted release / dataset / limit) : make audit-overture release=2026-10-21.0 dataset=uccle_commune samples=3
-# ==============================================================================
 audit-overture:
 	@echo "=================================================="
 	@echo "🔍 AUDITING RAW OVERTURE DATA LAKE PARQUETS..."
@@ -206,10 +185,11 @@ doc:
 	@$(EXEC_PY) tools/generate_docs.py $(v) --run-dir $(r)
 
 export:
-	@if [ -z "$(v)" ]; then echo "❌ Usage : make export v=vX.XX [yaml=1] [all=1] [excl=\"file1,dir/*\"]"; exit 1; fi
+	@if [ -z "$(v)" ]; then echo "❌ Usage : make export v=vX.XX [yaml=1] [all=1] [inc=\"file1,dir/*\"] [excl=\"file1,dir/*\"]"; exit 1; fi
 	@CMD="chmod +x tools/export_codebase.py && python tools/export_codebase.py $(v)"; \
 	if [ -n "$(yaml)" ]; then CMD="$$CMD --include-yaml"; fi; \
 	if [ -n "$(all)" ]; then CMD="$$CMD --all"; fi; \
+	if [ -n "$(inc)" ]; then CMD="$$CMD --inc \"$(inc)\""; fi; \
 	if [ -n "$(excl)" ]; then CMD="$$CMD --excl \"$(excl)\""; fi; \
 	$(EXEC_SH) "$$CMD"
 

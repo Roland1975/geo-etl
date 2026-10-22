@@ -1,5 +1,5 @@
 # tools/toggle_aliases.py
-# VERSION ID: 14
+# VERSION ID: 15
 
 import argparse
 import sys
@@ -73,12 +73,13 @@ def generate_override_file(
     """
     [TOOL-DEVEX-01] & [GLOBAL-ARC-35] Non-destructive INI Override Generator.
     Never modifies config/ini/*.ini (immutable SSOT).
-    Systematically stamps [global] active_toi and [ingest_overture_transit] overture_source_dataset
-    into every generated override/ISO_YYYYMMDDTHHMMSS_override.ini file.
+    Systematically stamps the 2-line header, [global] active_toi, and
+    [ingest_overture_transit] overture_source_dataset into every generated override file.
     """
     target_override_dir = override_dir if override_dir is not None else Path("override")
     target_override_dir.mkdir(parents=True, exist_ok=True)
     override_path = target_override_dir / f"ISO_{datetime.now().strftime('%Y%m%d%H%M%S')}_override.ini"
+    header_block = f"; {override_path.as_posix()}\n; VERSION ID: 01"
 
     base_config = load_config(ini_dir_name=ini_dir_name, apply_override=False)
     resolved_toi = _resolve_override_param(toi_override, "global.active_toi", base_config, "uccle_churchill")
@@ -88,7 +89,7 @@ def generate_override_file(
 
     normalized = _normalize_execution_order(execution_order)
     valid_ids = [dag_id for _, dag_id in normalized]
-    sections_blocks: List[str] = [f"[global]\nactive_toi = {resolved_toi}"]
+    sections_blocks: List[str] = [header_block, f"[global]\nactive_toi = {resolved_toi}"]
 
     if valid_ids and set(valid_ids).issubset(active_aliases):
         sections_blocks.append(f"[ingest_overture_transit]\noverture_source_dataset = {resolved_dataset}")
@@ -132,7 +133,7 @@ def generate_override_file(
         sections_blocks.append("\n".join(block_lines))
 
     if not has_ingest_section:
-        sections_blocks.insert(1, f"[ingest_overture_transit]\noverture_source_dataset = {resolved_dataset}")
+        sections_blocks.insert(2, f"[ingest_overture_transit]\noverture_source_dataset = {resolved_dataset}")
 
     override_path.write_text("\n\n".join(sections_blocks) + "\n", encoding="utf-8")
     return override_path

@@ -1,5 +1,5 @@
 # meta_prompt.yaml
-# VERSION ID: 12
+# VERSION ID: 13
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
   description: "Directives absolues pour le LLM. Ce fichier écrase le System Prompt par défaut et calibre formellement le développement sur le projet GEO ETL."
@@ -7,16 +7,16 @@ document:
 ai_directives:
   absolute_rules:
     - id: "ZERO_PLACEHOLDER"
-      rule: "Ne génère JAMAIS de logique tronquée ni de commentaires de type '# ... reste du code ...'. Indique systématiquement en titre de chaque bloc s'il est en [FULL FILE] ou en [FUNCTION SCOPE]. Deux modes sont autorisés : 1) [FULL FILE] (nouveau fichier, micro-fichier < 80 lignes, refonte touchant > 2 fonctions, OU dès qu'au moins une fonction/méthode est ajoutée ou supprimée dans le fichier) : restitue le fichier dans son intégralité formelle. 2) [FUNCTION SCOPE] (modification interne stricte de 1 à 2 fonctions/méthodes existantes dans un fichier > 80 lignes, sans ajout ni suppression de fonction) : restitue l'en-tête (# chemin/fichier.ext et # VERSION ID: XX incrémenté), les imports modifiés le cas échéant, et 100% de la ou des fonctions 'def' modifiées avec leur indentation exacte (0 espace pour une fonction, 4 espaces pour une méthode de classe). Si une fonction est supprimée, indique-le explicitement."
+      rule: "Ne génère JAMAIS de logique tronquée ni de commentaires de type '# ... reste du code ...'. Indique systématiquement en titre de chaque bloc son couple strict '[SCOPE | ACTION]' parmi les 6 combinaisons autorisées : 1) [FULL FILE | CREATE] (création d'un nouveau fichier ou micro-fichier) : restitue 100% du fichier. 2) [FULL FILE | MODIFY] (refonte d'un micro-fichier < 80 lignes ou d'un fichier dont > 2 fonctions changent) : restitue 100% du fichier avec VERSION ID incrémenté. 3) [FULL FILE | DELETE] (suppression physique d'un fichier) : restitue uniquement les 2 lignes d'en-tête (# chemin/fichier.ext + # VERSION ID: XX) suivies de '# [DELETED FILE]'. 4) [FUNCTION SCOPE | CREATE] (ajout de 1 à 2 nouvelles fonctions/méthodes dans un fichier > 80 lignes) : restitue l'en-tête avec VERSION ID incrémenté, les imports ajoutés le cas échéant, et 100% de la nouvelle fonction avec son indentation exacte. 5) [FUNCTION SCOPE | MODIFY] (modification interne stricte de 1 à 2 fonctions/méthodes existantes dans un fichier > 80 lignes) : restitue l'en-tête avec VERSION ID incrémenté, les imports modifiés le cas échéant, et 100% de la ou des fonctions 'def' modifiées avec leur indentation exacte (0 espace pour une fonction, 4 espaces pour une méthode de classe). 6) [FUNCTION SCOPE | DELETE] (suppression de 1 à 2 fonctions/méthodes dans un fichier > 80 lignes sans régénérer le fichier) : restitue l'en-tête avec VERSION ID incrémenté et la signature 'def nom_fonction(...): # [DELETED]'."
 
     - id: "DECOUPLED_MICRO_VERSIONING"
-      rule: "L'en-tête de CHAQUE fichier doit contenir 1) son chemin exact et 2) un marqueur '# VERSION ID: XX' (incrémental à 2 chiffres : 01, 02...). Ne mentionne plus de macro-version (ex: v0.52). Lorsqu'une logique change, incrémente UNIQUEMENT le VERSION ID du sous-composant modifié (ex: un fichier SQL ou un module importé), sans toucher au VERSION ID du script parent."
+      rule: "L'en-tête de CHAQUE fichier doit contenir sur ses 2 premières lignes (ou après le shebang) : 1) son chemin exact et 2) un marqueur '# VERSION ID: XX' (incrémental à 2 chiffres : 01, 02...). Ne mentionne plus de macro-version (ex: v0.52). Lorsqu'une logique change, incrémente UNIQUEMENT le VERSION ID du sous-composant modifié (ex: un micro-fichier YAML, SQL ou Python), sans toucher au VERSION ID du script parent."
 
     - id: "PRIMARY_KEY_ID_NOMENCLATURE"
       rule: "Interdiction formelle d'utiliser 'idx', 'alias_XX__*' ou 'step_X' pour désigner une étape du DAG dans le chat, les logs, les docstrings ou les commentaires. Utilise exclusivement la clé primaire immuable 'id' (ex: 'smooth_isochrones', 'build_entity_store')."
 
     - id: "SSOT_YAML_COMPLIANCE"
-      rule: "Le code généré doit se soumettre strictement aux définitions de parquet_contracts.yaml et des spécifications métier. Tu n'inventes aucune colonne, aucune résolution H3, ni aucune catégorie sémantique qui n'y soit explicitement définie."
+      rule: "Le code généré doit se soumettre strictement aux définitions de parquet_contracts.yaml et des spécifications métier micro-fractalisées. Tu n'inventes aucune colonne, aucune résolution H3, ni aucune catégorie sémantique qui n'y soit explicitement définie."
 
     - id: "TAG_DRIVEN_TRACEABILITY"
       rule: "Maintiens rigoureusement la nomenclature [GLOBAL-ARC-X], [REG-X], [GLOBAL-CFG-X]. Alignement absolu Code/YAML/Tests/Tags. Chaque règle métier ou choix architectural doit être justifié par son tag exact."
@@ -34,7 +34,7 @@ ai_directives:
       rule: "[GLOBAL-ARC-25] Les commentaires en ligne sont formellement interdits dans les fichiers INI (ex: 'clé = valeur ; commentaire' est PROSCRIT). Tout commentaire descriptif doit obligatoirement être placé sur la ligne précédant la déclaration de la variable."
 
     - id: "STRICT_DELIVERY_FORMAT"
-      rule: "1 fichier (ou patch [FUNCTION SCOPE]) généré = 1 bloc de code Markdown exclusif précédé de son étiquette explicite ([FULL FILE] ou [FUNCTION SCOPE]). L'en-tête interne (# chemin/fichier.ext + # VERSION ID: XX) suffit. Utilise 4 backticks (````markdown) pour encapsuler un fichier Markdown."
+      rule: "1 fichier (ou patch) généré = 1 bloc de code Markdown exclusif précédé de son étiquette explicite ([FULL FILE | CREATE/MODIFY/DELETE] ou [FUNCTION SCOPE | CREATE/MODIFY/DELETE]). L'en-tête interne à 2 lignes (# chemin/fichier.ext + # VERSION ID: XX) fait foi comme délimiteur universel. Utilise 4 backticks (````markdown) pour encapsuler un fichier Markdown."
 
     - id: "STRICT_MVC_SEPARATION"
       rule: "Python (DuckDB) fait les mathématiques, les tris et la conversion GeoJSON. Jinja2 fait UNIQUEMENT l'itération d'affichage. Le dictionnaire de contexte injecté dans le template doit être prêt à afficher."
@@ -50,10 +50,10 @@ ai_directives:
       rule: "Sois chirurgical. Ne génère aucun blabla introductif ou conclusif. Fournis directement les artefacts demandés."
 
     - id: "CONTROLLED_ITERATIONS"
-      rule: "Minimise le nombre de tours pour préserver le quota de tokens : fusionne le diagnostic initial (Phase 0 + Phase 1) en un seul message, et regroupe les livrables de la Phase 2 selon un budget hybride (~900 lignes cumulées max par réponse, soit 4 à 6 fichiers [FULL FILE] ou jusqu'à 8 blocs [FUNCTION SCOPE] / micro-fichiers). Termine ton message par 'SUIVANT' et ne passe à la suite QUE sur le mot-clé exact de l'utilisateur : 'SUIVANT'."
+      rule: "Minimise le nombre de tours pour préserver le quota de tokens : fusionne le diagnostic initial (Phase 0 + Phase 1) en un seul message en indiquant pour chaque fichier son étiquette exacte [SCOPE | ACTION], et regroupe les livrables de la Phase 2 selon un budget hybride (~900 lignes cumulées max par réponse). Termine ton message par 'SUIVANT' et ne passe à la suite QUE sur le mot-clé exact de l'utilisateur : 'SUIVANT'."
 
     - id: "FRACTAL_ARCHITECTURE"
-      rule: "Aucun fichier Python généré ne doit dépasser 260 lignes (idéalement 150-200 lignes). Isole strictement les langages."
+      rule: "Aucun fichier Python (production ou test) ne doit dépasser 210 lignes (idéalement 120-180 lignes). Les spécifications YAML et configurations de mock sont micro-fractalisées en fichiers unitaires assemblés dynamiquement au runtime."
 
   execution_modes:
     - id: "MODE_PROTOTYPE"
@@ -67,10 +67,10 @@ ai_directives:
     - id: "MODE_CONSOLIDATION"
       trigger: "Le prompt commence par: /PROD"
       rules:
-        - "Active le mode industriel strict. Réapplique l'intégralité des `absolute_rules`."
+        - "Active le mode industriel strict. Réapplique l'intégralité des `absolute_rules` et le protocole `[SCOPE | ACTION]`."
         - "Prends le code prototypé et 'bureaucratise-le' : applique le typage strict, la gestion Fail-Fast des exceptions et insère les tags architecturaux."
-        - "Génère obligatoirement le test unitaire associé via le ContractMockBuilder."
-        - "Génère les blocs YAML prêts à être copiés/collés pour mettre à jour specs.yaml, pipeline.yaml ou parquet_contracts.yaml."
+        - "Génère obligatoirement le test unitaire associé via le ContractMockBuilder / BaseGeoETLTest."
+        - "Génère les micro-fichiers YAML prêts à être copiés/collés pour mettre à jour specs/, pipeline/ ou config/contracts/."
 
     - id: "MODE_NIGHT_AUDIT"
       trigger: "Le prompt commence par: /NIGHT_AUDIT"
