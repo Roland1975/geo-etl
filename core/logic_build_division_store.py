@@ -1,5 +1,5 @@
 # core/logic_build_division_store.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import time
 import logging
@@ -25,8 +25,8 @@ DIVISION_LEVELS: List[Tuple[int, str, Tuple[str, ...]]] = [
 
 class DivisionStoreProcessor(BaseProcessor):
     """
-    [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-31], [GLOBAL-ARC-33], [GLOBAL-ARC-37],
-    [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
+    [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-33],
+    [GLOBAL-ARC-37], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
     Administrative Division Store Processor (5 Hierarchical Contour Tables L1..L5 in EPSG:3812
     + 1 Flat H3 Res 9 Spatial Bridge Table without SQL UNNEST).
     """
@@ -35,6 +35,7 @@ class DivisionStoreProcessor(BaseProcessor):
         conn: duckdb.DuckDBPyConnection,
         toi_bbox: Optional[List[float]] = None,
         active_h3_resolution: Optional[int] = None,
+        point_fallback_buffer_m: Optional[float] = None,
         config: Optional[Dict[str, Any]] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
@@ -45,6 +46,11 @@ class DivisionStoreProcessor(BaseProcessor):
             int(active_h3_resolution)
             if active_h3_resolution is not None
             else int(self.config["global.active_h3_resolution"])
+        )
+        self.point_fallback_buffer_m: float = (
+            float(point_fallback_buffer_m)
+            if point_fallback_buffer_m is not None
+            else float(self.config["build_division_store.point_fallback_buffer_m"])
         )
 
     def _create_all_empty(self, level_tables: Dict[int, str], bridge_table_name: str) -> None:
@@ -122,6 +128,7 @@ class DivisionStoreProcessor(BaseProcessor):
                        COALESCE(NULLIF(a.name_fr, ''), n.name_fr, NULLIF(a.name, ''), n.name) AS name_fr,
                        COALESCE(NULLIF(a.name_nl, ''), n.name_nl, NULLIF(a.name, ''), n.name) AS name_nl,
                        a.area_geom_wgs84, n.node_geom_wgs84,
+                       COALESCE(a.area_geom_wgs84, n.node_geom_wgs84) AS eff_geom_wgs84,
                        CASE WHEN COALESCE(NULLIF(a.subtype, ''), n.subtype) IN ('country', 'dependency') THEN 1
                             WHEN COALESCE(NULLIF(a.subtype, ''), n.subtype) IN ('region', 'macroregion') THEN 2
                             WHEN COALESCE(NULLIF(a.subtype, ''), n.subtype) IN ('county', 'localadmin', 'macrocounty') THEN 3
@@ -133,10 +140,23 @@ class DivisionStoreProcessor(BaseProcessor):
                 LEFT JOIN tmp_hierarchy_links hl ON COALESCE(a.division_id, n.division_id) = hl.child_id
             ),
             filtered AS (
-                SELECT * FROM merged WHERE hierarchy_level BETWEEN 1 AND 5 AND (area_geom_wgs84 IS NOT NULL OR node_geom_wgs84 IS NOT NULL)
+                SELECT * FROM merged WHERE hierarchy_level BETWEEN 1 AND 5 AND eff_geom_wgs84 IS NOT NULL
             )
             SELECT f.division_id::VARCHAR AS division_id,
-                   COALESCE(f.parent_division_id, (SELECT FIRST(p.division_id ORDER BY p.division_id) FROM filtered p WHERE p.hierarchy_level = f.hierarchy_level - 1))::VARCHAR AS parent_division_id,
+                   COALESCE(
+                       f.parent_division_id,
+                       (
+                           SELECT p.division_id FROM filtered p
+                           WHERE p.hierarchy_level < f.hierarchy_level
+                             AND ST_Intersects(p.eff_geom_wgs84, f.eff_geom_wgs84)
+                           ORDER BY p.hierarchy_level DESC, ST_Area(p.eff_geom_wgs84) ASC, p.division_id ASC
+                           LIMIT 1
+                       ),
+                       (
+                           SELECT FIRST(p.division_id ORDER BY p.division_id)
+                           FROM filtered p WHERE p.hierarchy_level = f.hierarchy_level - 1
+                       )
+                   )::VARCHAR AS parent_division_id,
                    f.hierarchy_level::INTEGER AS hierarchy_level, f.subtype::VARCHAR AS subtype, f.admin_level::INTEGER AS admin_level,
                    f.country::VARCHAR AS country, f.region::VARCHAR AS region, f.name::VARCHAR AS name,
                    f.name_fr::VARCHAR AS name_fr, f.name_nl::VARCHAR AS name_nl,
@@ -144,7 +164,7 @@ class DivisionStoreProcessor(BaseProcessor):
                         THEN ST_Multi(ST_Transform(f.area_geom_wgs84, 'OGC:CRS84', 'EPSG:3812'))::GEOMETRY('EPSG:3812')
                         WHEN f.node_geom_wgs84 IS NOT NULL AND ST_GeometryType(f.node_geom_wgs84) IN ('POLYGON', 'MULTIPOLYGON')
                         THEN ST_Multi(ST_Transform(f.node_geom_wgs84, 'OGC:CRS84', 'EPSG:3812'))::GEOMETRY('EPSG:3812')
-                        ELSE ST_Multi(ST_Buffer(ST_Transform(f.node_geom_wgs84, 'OGC:CRS84', 'EPSG:3812'), 25.0))::GEOMETRY('EPSG:3812') END AS geometry,
+                        ELSE ST_Multi(ST_Buffer(ST_Transform(f.node_geom_wgs84, 'OGC:CRS84', 'EPSG:3812'), {self.point_fallback_buffer_m}))::GEOMETRY('EPSG:3812') END AS geometry,
                    CASE WHEN f.area_geom_wgs84 IS NOT NULL AND ST_IsEmpty(f.area_geom_wgs84) = FALSE
                         THEN ST_AsWKB(ST_Intersection(f.area_geom_wgs84, ST_GeomFromText('{bbox_wkt}')))
                         ELSE ST_AsWKB(f.node_geom_wgs84) END AS geom_wkb_wgs84

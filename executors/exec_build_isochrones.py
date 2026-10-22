@@ -1,5 +1,5 @@
 # executors/exec_build_isochrones.py
-# VERSION ID: 18
+# VERSION ID: 19
 
 import logging
 from pathlib import Path
@@ -15,13 +15,18 @@ logger = logging.getLogger(__name__)
 
 class BuildIsochronesExecutor(BaseRoutingExecutor):
     """
-    [GLOBAL-ARC-47] & [GLOBAL-ARC-31] build_isochrones: Pure I/O Valhalla WKB Extractor (128 HTTP Threads).
+    [GLOBAL-ARC-25], [GLOBAL-ARC-47] & [GLOBAL-ARC-31] build_isochrones: Pure I/O Valhalla WKB Extractor (128 HTTP Threads).
     [REG-H3-RES-01] & [REG-VAL-05] Dynamically resolves multi-resolution routing origins per profile.
     """
     def execute(self) -> None:
         logger.info(f"Starting Executor: Valhalla Raw WKB Extraction (I/O Bound) under stage '{self.dag_id}'.")
 
-        default_res = int(self.config["global.active_h3_resolution"]) if "global.active_h3_resolution" in self.config else 9
+        try:
+            default_res = int(self.config["global.active_h3_resolution"])
+        except KeyError as e:
+            logger.error(f"[GLOBAL-ARC-25] Missing 'global.active_h3_resolution' in config: {e}")
+            raise
+
         contract = ParquetContractValidator.get_raw_isochrone_schema_contract()
         total_saved = 0
 

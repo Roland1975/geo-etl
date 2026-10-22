@@ -1,5 +1,5 @@
 # core/logic_build_isochrone_origins.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 import time
 import logging
@@ -30,11 +30,17 @@ def resolve_anchor_cell(
     macro_cell: int,
     anchor_res: int,
     active_res12_cells: Set[int],
-    max_ring: int = 35
+    max_ring: Optional[int] = None
 ) -> int:
     """
-    [REG-VAL-04] & [REG-VAL-08] Concentric H3 Ring Search at Resolution 12.
+    [REG-VAL-04], [REG-VAL-08] & [GLOBAL-ARC-25] Concentric H3 Ring Search at Resolution 12.
     """
+    if max_ring is None:
+        from config.settings import CONFIG
+        resolved_max_ring = int(CONFIG["build_isochrone_origins.max_anchor_ring"])
+    else:
+        resolved_max_ring = int(max_ring)
+
     c_lat, c_lng = _CELL_TO_LATLNG(hex(macro_cell)[2:])
     raw_c12 = _LATLNG_TO_CELL(c_lat, c_lng, anchor_res)
     c12_int = raw_c12 if isinstance(raw_c12, int) else int(raw_c12, 16)
@@ -43,7 +49,7 @@ def resolve_anchor_cell(
         return c12_int
 
     c12_hex = hex(c12_int)[2:]
-    for k in range(1, max_ring + 1):
+    for k in range(1, resolved_max_ring + 1):
         try:
             ring_raw = _get_h3_ring(c12_hex, k)
         except Exception:
@@ -73,11 +79,9 @@ class IsochroneOriginsProcessor(BaseMapReduceProcessor):
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=True)
-        self.anchor_res = int(self.config["global.origin_anchor_h3_resolution"]) if "global.origin_anchor_h3_resolution" in self.config else 12
-        if "build_isochrones.habitable_roads_classes" in self.config:
-            self.habitable_roads_classes = [str(c) for c in self.config["build_isochrones.habitable_roads_classes"]]
-        else:
-            self.habitable_roads_classes = ["primary", "secondary", "tertiary", "residential"]
+        self.anchor_res = int(self.config["global.origin_anchor_h3_resolution"])
+        self.max_anchor_ring = int(self.config["build_isochrone_origins.max_anchor_ring"])
+        self.habitable_roads_classes = [str(c) for c in self.config["build_isochrones.habitable_roads_classes"]]
 
     def extract_active_anchor_cells(
         self,

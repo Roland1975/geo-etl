@@ -1,5 +1,5 @@
 # core/logic_smooth_isochrones.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import duckdb
 import logging
@@ -68,7 +68,7 @@ class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
                 )
             """)
 
-            window_size = 50
+            window_size = max(1, int(config["smooth_isochrones.origin_window_size"]))
             total_hulls = 0
             for i in range(0, len(batch_origins), window_size):
                 sub_origins = batch_origins[i:i + window_size]

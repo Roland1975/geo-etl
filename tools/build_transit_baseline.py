@@ -1,5 +1,5 @@
 # tools/build_transit_baseline.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import sys
 import logging
@@ -27,12 +27,7 @@ def _extract_gtfs_parquets(config: Dict[str, Any], baseline_dir: Path) -> None:
 
     base_dir = Path(str(config["global.gtfs_base_dir"]))
     folders = config["global.gtfs_folders"]
-    rt_map = config["global.transit_route_types"] if "global.transit_route_types" in config else {
-        "0": {"stop_label": "stop_tram", "route_label": "route_tram"},
-        "1": {"stop_label": "stop_metro", "route_label": "route_metro"},
-        "2": {"stop_label": "stop_rail", "route_label": "route_rail"},
-        "3": {"stop_label": "stop_bus", "route_label": "route_bus"}
-    }
+    rt_map = config["global.transit_route_types"]
 
     stop_case_clauses = " ".join([f"WHEN CAST(r.route_type AS VARCHAR) = '{k}' THEN '{v['stop_label']}'" for k, v in rt_map.items()])
     route_case_clauses = " ".join([f"WHEN CAST(r.route_type AS VARCHAR) = '{k}' THEN '{v['route_label']}'" for k, v in rt_map.items()])

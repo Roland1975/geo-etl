@@ -1,5 +1,5 @@
 # tests/reg/test_REG_DL_01_ingest_mapping.py
-# VERSION ID: 14
+# VERSION ID: 15
 
 from pathlib import Path
 from typing import Dict, Any
@@ -83,8 +83,9 @@ def test_REG_DL_01_bilingual_divisions_and_build_division_store(
     tmp_path: Path
 ) -> None:
     """
-    [REG-DL-01], [GLOBAL-ARC-10], [GLOBAL-ARC-33], [GLOBAL-ARC-45], [GLOBAL-ARC-50] & [TOOL-STATS-01]
+    [REG-DL-01], [GLOBAL-ARC-10], [GLOBAL-ARC-25], [GLOBAL-ARC-33], [GLOBAL-ARC-45], [GLOBAL-ARC-50] & [TOOL-STATS-01]
     End-to-end validation of `build_division_store` (5 hierarchical contour tables L1..L5 in EPSG:3812
+    with spatial ST_Intersects parent-child fallback when multiple upper-level divisions coexist,
     + 1 flat H3 Res 9 bridge table without SQL UNNEST) and OLAP cube integration.
     """
     cfg = get_mock_config()
@@ -100,7 +101,10 @@ def test_REG_DL_01_bilingual_divisions_and_build_division_store(
         "exec_ingest_overture_transit", theme="divisions", feature_type="division_area"
     )
 
-    poly_wkt = "POLYGON((4.345 50.809, 4.345 50.815, 4.360 50.815, 4.360 50.809, 4.345 50.809))"
+    poly_be = "POLYGON((4.340 50.805, 4.340 50.820, 4.370 50.820, 4.370 50.805, 4.340 50.805))"
+    poly_ixelles = "POLYGON((4.362 50.816, 4.362 50.819, 4.368 50.819, 4.368 50.816, 4.362 50.816))"
+    poly_uccle = "POLYGON((4.345 50.809, 4.345 50.815, 4.360 50.815, 4.360 50.809, 4.345 50.809))"
+
     div_rows = [
         {
             "id": "'div_be'",
@@ -109,6 +113,14 @@ def test_REG_DL_01_bilingual_divisions_and_build_division_store(
             "type": "'division'",
             "version": "1",
             "misc": "{'name': 'België / Belgique', 'name_fr': 'Belgique', 'name_nl': 'België', 'subtype': 'country', 'admin_level': 1, 'class': NULL, 'country': 'BE', 'region': NULL, 'parent_division_id': NULL, 'hierarchy': [{'division_id': 'div_be', 'subtype': 'country', 'name': 'Belgique'}]}"
+        },
+        {
+            "id": "'div_ixelles'",
+            "geometry": "ST_Multi(ST_GeomFromText('POINT(4.365 50.817)'))::GEOMETRY('OGC:CRS84')",
+            "theme": "'divisions'",
+            "type": "'division'",
+            "version": "1",
+            "misc": "{'name': 'Ixelles - Elsene', 'name_fr': 'Ixelles', 'name_nl': 'Elsene', 'subtype': 'localadmin', 'admin_level': 4, 'class': NULL, 'country': 'BE', 'region': 'BE-BRU', 'parent_division_id': 'div_be', 'hierarchy': [{'division_id': 'div_be', 'subtype': 'country', 'name': 'Belgique'}, {'division_id': 'div_ixelles', 'subtype': 'localadmin', 'name': 'Ixelles'}]}"
         },
         {
             "id": "'div_uccle'",
@@ -124,21 +136,29 @@ def test_REG_DL_01_bilingual_divisions_and_build_division_store(
             "theme": "'divisions'",
             "type": "'division'",
             "version": "1",
-            "misc": "{'name': 'Churchill', 'name_fr': 'Quartier Churchill', 'name_nl': 'Churchillwijk', 'subtype': 'neighborhood', 'admin_level': 10, 'class': NULL, 'country': 'BE', 'region': 'BE-BRU', 'parent_division_id': 'div_uccle', 'hierarchy': [{'division_id': 'div_uccle', 'subtype': 'localadmin', 'name': 'Uccle'}, {'division_id': 'div_churchill', 'subtype': 'neighborhood', 'name': 'Churchill'}]}"
+            "misc": "{'name': 'Churchill', 'name_fr': 'Quartier Churchill', 'name_nl': 'Churchillwijk', 'subtype': 'neighborhood', 'admin_level': 10, 'class': NULL, 'country': 'BE', 'region': 'BE-BRU', 'parent_division_id': NULL, 'hierarchy': NULL}"
         }
     ]
     area_rows = [
         {
             "id": "'area_be'",
-            "geometry": f"ST_Multi(ST_GeomFromText('{poly_wkt}'))::GEOMETRY('OGC:CRS84')",
+            "geometry": f"ST_Multi(ST_GeomFromText('{poly_be}'))::GEOMETRY('OGC:CRS84')",
             "theme": "'divisions'",
             "type": "'division_area'",
             "version": "1",
             "misc": "{'division_id': 'div_be', 'name': 'België / Belgique', 'name_fr': 'Belgique', 'name_nl': 'België', 'subtype': 'country', 'admin_level': 1, 'class': 'land', 'country': 'BE', 'region': NULL, 'is_land': TRUE, 'is_territorial': TRUE}"
         },
         {
+            "id": "'area_ixelles'",
+            "geometry": f"ST_Multi(ST_GeomFromText('{poly_ixelles}'))::GEOMETRY('OGC:CRS84')",
+            "theme": "'divisions'",
+            "type": "'division_area'",
+            "version": "1",
+            "misc": "{'division_id': 'div_ixelles', 'name': 'Ixelles - Elsene', 'name_fr': 'Ixelles', 'name_nl': 'Elsene', 'subtype': 'localadmin', 'admin_level': 4, 'class': 'land', 'country': 'BE', 'region': 'BE-BRU', 'is_land': TRUE, 'is_territorial': TRUE}"
+        },
+        {
             "id": "'area_uccle'",
-            "geometry": f"ST_Multi(ST_GeomFromText('{poly_wkt}'))::GEOMETRY('OGC:CRS84')",
+            "geometry": f"ST_Multi(ST_GeomFromText('{poly_uccle}'))::GEOMETRY('OGC:CRS84')",
             "theme": "'divisions'",
             "type": "'division_area'",
             "version": "1",
@@ -162,9 +182,17 @@ def test_REG_DL_01_bilingual_divisions_and_build_division_store(
     assert l1_pq.exists() and l3_pq.exists() and l5_pq.exists() and bridge_pq.exists()
 
     l3_row = memory_db.execute(
-        f"SELECT division_id, parent_division_id, name_fr, name_nl FROM read_parquet('{l3_pq.as_posix()}')"
+        f"SELECT division_id, parent_division_id, name_fr, name_nl "
+        f"FROM read_parquet('{l3_pq.as_posix()}') WHERE division_id = 'div_uccle'"
     ).fetchone()
     assert l3_row == ("div_uccle", "div_be", "Uccle", "Ukkel")
+
+    l5_row = memory_db.execute(
+        f"SELECT division_id, parent_division_id FROM read_parquet('{l5_pq.as_posix()}') WHERE division_id = 'div_churchill'"
+    ).fetchone()
+    assert l5_row == ("div_churchill", "div_uccle"), (
+        "Spatial ST_Intersects parent fallback must attach div_churchill to div_uccle (not alphabetically to div_ixelles)."
+    )
 
     bridge_levels = [
         r[0] for r in memory_db.execute(
@@ -178,3 +206,5 @@ def test_REG_DL_01_bilingual_divisions_and_build_division_store(
     run_reduce_res8_reports(cfg, run_dir, "reduce_res8_reports", {"map_res8_cube": cube_dir})
     reports_dir = get_stage_run_dir(cfg, run_dir, "reduce_res8_reports")
     assert (reports_dir / "report_build_division_store.txt").exists()
+    summary_txt = (reports_dir / "00_datamart_res8_cube_summary_res9.txt").read_text(encoding="utf-8")
+    assert "Division Store" in summary_txt

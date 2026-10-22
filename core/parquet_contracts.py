@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 31
+# VERSION ID: 32
 
 import re
 import logging
@@ -12,12 +12,7 @@ from core.utils_contract_validator import _raise_contract_error, validate_parque
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_ACCESSIBILITY_TARGETS: List[str] = [
-    "park", "college_university", "school", "hospital", "pharmacy",
-    "supermarket", "restaurant", "stop_tram", "stop_metro", "stop_rail", "stop_bus"
-]
-
-__all__ = ["DEFAULT_ACCESSIBILITY_TARGETS", "ParquetContractValidator", "_raise_contract_error"]
+__all__ = ["ParquetContractValidator", "_raise_contract_error"]
 
 
 class ParquetContractValidator:

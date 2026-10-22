@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_25_config.py
-# VERSION ID: 17
+# VERSION ID: 18
 
 import re
 import pytest
@@ -132,12 +132,21 @@ def test_GLOBAL_CFG_02_base_executor_active_schemas_filtering(tmp_path: Path) ->
 
 def test_GLOBAL_ARC_25_no_permissive_config_get_in_codebase() -> None:
     """
-    [GLOBAL-ARC-25] Static Meta-Test: Permissive config.get() and inputs_dict.get() Prohibition.
-    Scans core/, executors/, steps/, and tools/ to guarantee zero calls to config.get(), self.config.get(),
-    or self.inputs_dict.get().
+    [GLOBAL-ARC-25] Static Meta-Test: Permissive config.get(), inputs_dict.get(),
+    and Silent Conditional Fallbacks Prohibition.
+    Scans core/, executors/, steps/, and tools/ to guarantee zero calls to config.get(),
+    self.config.get(), self.inputs_dict.get(), or silent conditional fallbacks on mandatory INI keys.
     """
     forbidden_re = re.compile(
-        r"\b(?:self\.)?config\.get\s*\(|\bCONFIG\.get\s*\(|\b(?:self\.)?inputs_dict\.get\s*\("
+        r"\b(?:self\.)?config\.get\s*\("
+        r"|\bCONFIG\.get\s*\("
+        r"|\b(?:self\.)?inputs_dict\.get\s*\("
+        r"|\bDEFAULT_INCLUDED_SCHEMAS\b"
+        r"|\bDEFAULT_THEME_DIMS\b"
+        r"|\bDEFAULT_ACCESSIBILITY_TARGETS\b"
+        r"|if\s+['\"](?:global\.active_h3_resolution|global\.origin_anchor_h3_resolution|"
+        r"build_isochrones\.habitable_roads_classes|compute_metrics\.included_schemas|"
+        r"global\.cube_theme_dimensions|global\.transit_route_types)['\"]\s+in\s+(?:self\.)?config"
     )
     target_dirs = [Path("core"), Path("executors"), Path("steps"), Path("tools")]
     violations = []
@@ -153,7 +162,7 @@ def test_GLOBAL_ARC_25_no_permissive_config_get_in_codebase() -> None:
 
     if violations:
         pytest.fail(
-            "[GLOBAL-ARC-25] Permissive .get() detected in production modules:\n"
+            "[GLOBAL-ARC-25] Permissive .get() or silent fallback detected in production modules:\n"
             + "\n".join(violations)
         )
 
@@ -183,6 +192,9 @@ def test_GLOBAL_ARC_25_strict_config_compliance(
 
     config["global.h3_resolutions"] = [8, 9, 10]
     config["global.active_h3_resolution"] = 9
+    config["global.cube_theme_dimensions"] = {
+        "addresses_address": ["misc.postcode", "misc.street"]
+    }
     config["build_feature_store.target_resolutions"] = [9, 10]
 
     for schema in OVERTURE_SCHEMAS:

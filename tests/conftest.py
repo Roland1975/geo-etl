@@ -1,5 +1,5 @@
 # tests/conftest.py
-# VERSION ID: 42
+# VERSION ID: 43
 
 import pytest
 import duckdb
@@ -158,12 +158,14 @@ def get_mock_config() -> Dict[str, Any]:
         "build_division_store.enabled": True,
         "build_division_store.depends_on": ["ingest_overture_transit"],
         "build_division_store.load_ingest_overture_transit_current_run": True,
+        "build_division_store.point_fallback_buffer_m": 25.0,
 
         "build_feature_store.enabled": True,
 
         "build_isochrone_origins.enabled": True,
         "build_isochrone_origins.depends_on": ["filter_entity_store"],
         "build_isochrone_origins.load_filter_entity_store_current_run": True,
+        "build_isochrone_origins.max_anchor_ring": 35,
 
         "build_isochrones.enabled": True,
         "build_isochrones.qa_role": "isochrone_raw",
@@ -185,6 +187,7 @@ def get_mock_config() -> Dict[str, Any]:
         "smooth_isochrones.qa_role": "isochrone_smoothing",
         "smooth_isochrones.depends_on": ["polyfill_isochrones"],
         "smooth_isochrones.load_polyfill_isochrones_current_run": True,
+        "smooth_isochrones.origin_window_size": 50,
         "smooth_isochrones.isochrone_hull_profiles": {
             "pedestrian": {
                 5: {"method": "concave", "ratio": 0.2, "tolerance": 0.001},
@@ -265,6 +268,7 @@ def get_mock_config() -> Dict[str, Any]:
             "build_isochrone_origins",
             "build_isochrones",
             "polyfill_isochrones",
+            "smooth_isochrones",
             "assemble_metrics",
             "topology_face_to_face",
             "build_context_store_res10",
@@ -279,6 +283,7 @@ def get_mock_config() -> Dict[str, Any]:
         "map_res8_cube.load_build_isochrone_origins_current_run": True,
         "map_res8_cube.load_build_isochrones_current_run": True,
         "map_res8_cube.load_polyfill_isochrones_current_run": True,
+        "map_res8_cube.load_smooth_isochrones_current_run": True,
         "map_res8_cube.load_assemble_metrics_current_run": True,
         "map_res8_cube.load_topology_face_to_face_current_run": True,
         "map_res8_cube.load_build_context_store_res10_current_run": True,

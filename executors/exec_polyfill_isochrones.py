@@ -1,5 +1,5 @@
 # executors/exec_polyfill_isochrones.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import logging
 from pathlib import Path
@@ -15,11 +15,16 @@ logger = logging.getLogger(__name__)
 
 class PolyfillIsochronesExecutor(BaseRoutingExecutor):
     """
-    [GLOBAL-ARC-47], [GLOBAL-ARC-48] & [GLOBAL-ARC-31] polyfill_isochrones: CPU-Bound Flat H3 Polyfill Engine.
+    [GLOBAL-ARC-25], [GLOBAL-ARC-47], [GLOBAL-ARC-48] & [GLOBAL-ARC-31] polyfill_isochrones: CPU-Bound Flat H3 Polyfill Engine.
     """
     def execute(self) -> None:
         logger.info(f"Starting Executor: H3 Polyfill Engine (CPU Bound / ProcessPool) under stage '{self.dag_id}'.")
-        default_res = int(self.config["global.active_h3_resolution"]) if "global.active_h3_resolution" in self.config else 9
+        try:
+            default_res = int(self.config["global.active_h3_resolution"])
+        except KeyError as e:
+            logger.error(f"[GLOBAL-ARC-25] Missing 'global.active_h3_resolution' in config: {e}")
+            raise
+
         contract = ParquetContractValidator.get_flat_h3_schema_contract()
         total_cells_saved = 0
 

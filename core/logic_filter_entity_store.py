@@ -1,5 +1,5 @@
 # core/logic_filter_entity_store.py
-# VERSION ID: 27
+# VERSION ID: 28
 
 import time
 import duckdb
@@ -73,12 +73,34 @@ class SemanticFilteringProcessor(BaseProcessor):
         theme: str,
         feature_type: str,
         categories_filter: Optional[List[str]] = None,
-        confidence_threshold: float = 0.70,
-        building_min_area_m2: float = 0.0,
-        dedup_h3_resolution: int = 15
+        confidence_threshold: Optional[float] = None,
+        building_min_area_m2: Optional[float] = None,
+        dedup_h3_resolution: Optional[int] = None
     ) -> None:
         schema_key = f"{theme}_{feature_type}"
         t0 = time.time()
+
+        resolved_conf = (
+            float(confidence_threshold)
+            if confidence_threshold is not None
+            else float(self.config["filter_entity_store.confidence"])
+        )
+        resolved_dedup_res = (
+            int(dedup_h3_resolution)
+            if dedup_h3_resolution is not None
+            else int(self.config["filter_entity_store.dedup_h3_resolution"])
+        )
+        resolved_min_area = (
+            float(building_min_area_m2)
+            if building_min_area_m2 is not None
+            else float(self.config["build_entity_store.building_min_area_m2"])
+        )
+        filter_key = f"filter_entity_store.{schema_key}_filter_values"
+        resolved_cats = (
+            categories_filter
+            if categories_filter is not None
+            else ([str(c) for c in self.config[filter_key]] if filter_key in self.config else None)
+        )
 
         cols = self.get_relation_columns(source_expression)
         has_entity_id = "entity_id" in cols
@@ -118,28 +140,28 @@ class SemanticFilteringProcessor(BaseProcessor):
         ssot_cat_path = self._get_category_path(theme, feature_type)
         active_cat_path = self._resolve_active_category_path(source_expression, theme, feature_type)
 
-        if ssot_cat_path and categories_filter and "*" not in categories_filter:
+        if ssot_cat_path and resolved_cats and "*" not in resolved_cats:
             if active_cat_path:
-                cat_list = ", ".join([f"'{c}'" for c in categories_filter])
+                cat_list = ", ".join([f"'{c}'" for c in resolved_cats])
                 if theme == "buildings":
                     where_clauses.append(f"({active_cat_path} IN ({cat_list}) OR {active_cat_path} IS NULL)")
                 else:
                     where_clauses.append(f"{active_cat_path} IN ({cat_list})")
             else:
                 where_clauses.append("1=0")
-        elif categories_filter and "*" not in categories_filter:
+        elif resolved_cats and "*" not in resolved_cats:
             where_clauses.append("1=0")
         else:
             where_clauses.append("1=1")
 
         try:
             self.conn.execute(f"SELECT misc.confidence FROM {source_expression} LIMIT 0")
-            where_clauses.append(f"(misc.confidence >= {confidence_threshold} OR misc.confidence IS NULL)")
+            where_clauses.append(f"(misc.confidence >= {resolved_conf} OR misc.confidence IS NULL)")
         except duckdb.BinderException:
             pass
 
-        if theme == "buildings" and feature_type == "building" and building_min_area_m2 > 0.0 and not has_entity_id:
-            where_clauses.append(f"ST_Area(geometry) >= {building_min_area_m2}")
+        if theme == "buildings" and feature_type == "building" and resolved_min_area > 0.0 and not has_entity_id:
+            where_clauses.append(f"ST_Area(geometry) >= {resolved_min_area}")
 
         full_where = " AND ".join(where_clauses)
 
@@ -154,7 +176,7 @@ class SemanticFilteringProcessor(BaseProcessor):
             sql_query = dedup_tpl.format(
                 source_expression=source_expression,
                 full_where=full_where,
-                dedup_h3_resolution=dedup_h3_resolution,
+                dedup_h3_resolution=resolved_dedup_res,
                 entity_id_expr=entity_id_expr,
                 h3_cell_expr=h3_cell_expr,
                 h3_aggs_str=h3_aggs_str,

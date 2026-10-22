@@ -1,5 +1,5 @@
 # core/logic_reduce_res8_reports.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 import time
 import logging
@@ -95,6 +95,7 @@ class Res8ReportsReduceProcessor(BaseProcessor):
                 SUM(n_obs) FILTER (WHERE stage_id = 'build_entity_store' AND h3_res = 8) AS ent_cnt,
                 SUM(n_obs) FILTER (WHERE stage_id = 'build_entity_clipped_store' AND h3_res = {resolution}) AS clip_cnt,
                 SUM(n_obs) FILTER (WHERE stage_id = 'filter_entity_store' AND h3_res = {resolution}) AS flt_cnt,
+                SUM(n_obs) FILTER (WHERE stage_id = 'build_division_store' AND h3_res = {resolution}) AS div_cnt,
                 SUM(n_obs) FILTER (WHERE stage_id = 'build_feature_store' AND h3_res = {resolution}) AS fs_cnt,
                 SUM(n_obs) FILTER (WHERE stage_id = 'build_context_store_res10' AND h3_res = 10) AS ctx10_cnt,
                 SUM(n_obs) FILTER (WHERE stage_id = 'build_wide_feature_table_res11' AND h3_res = 11) AS wide11_cnt
@@ -104,15 +105,15 @@ class Res8ReportsReduceProcessor(BaseProcessor):
 
         headers = (
             "H3 Res 8 Cell", "Reports", "Entity Store", "Clipped Store",
-            "Filtered Store", "Feature Store", "Context Res 10", "Wide Res 11"
+            "Filtered Store", "Division Store", "Feature Store", "Context Res 10", "Wide Res 11"
         )
-        fmt_rows = [(str(r[0]), str(int(r[1] or 0)), *[f"{int(r[i] or 0):,}" for i in range(2, 8)]) for r in rows]
+        fmt_rows = [(str(r[0]), str(int(r[1] or 0)), *[f"{int(r[i] or 0):,}" for i in range(2, 9)]) for r in rows]
         lines = [
-            "=" * 125, f"MAP-REDUCE CUBE SUMMARY — ATOMIC DATA MARTS (Res {resolution})", "=" * 125,
+            "=" * 135, f"MAP-REDUCE CUBE SUMMARY — ATOMIC DATA MARTS (Res {resolution})", "=" * 135,
             "", format_ascii_table(headers, fmt_rows), ""
         ]
         (out_dir / f"00_datamart_res8_cube_summary_res{resolution}.txt").write_text("\n".join(lines), encoding="utf-8")
-
+        
     def _reduce_thematic_reports(self, out_dir: Path, theme_dims: Dict[str, List[str]]) -> None:
         for schema_name, dims in theme_dims.items():
             num_dims, row_limit = max(1, min(5, len(dims))), (100 if schema_name == "addresses_address" else None)
@@ -146,10 +147,10 @@ class Res8ReportsReduceProcessor(BaseProcessor):
                 fmt: List[Tuple[str, ...]] = [tuple([str(r[i]) for i in range(num_d)] + [f"{int(r[num_d]):,}", f"{int(r[num_d + 1]):,}", f"{float(r[num_d + 2] or 0.0):.2f}%"]) for r in h_rows]
                 (out_dir / f"report_{stg_id}.txt").write_text("\n".join(["=" * 110, title, "=" * 110, "", format_ascii_table(col_headers, fmt), ""]), encoding="utf-8")
 
-        iso_rows = self.conn.execute(f"SELECT stage_id, dim_1 AS costing, CAST(dim_2 AS INTEGER) AS contour, dim_3 AS is_island, SUM(n_obs)::BIGINT AS origs, SUM(n_active)::BIGINT AS act, COALESCE(list_aggr(flatten(list(val_list)), 'min'), 0)::BIGINT, ROUND(COALESCE(list_aggr(flatten(list(val_list)), 'avg'), 0.0), 1), ROUND(COALESCE(list_aggr(flatten(list(val_list)), 'median'), 0.0), 1), COALESCE(list_aggr(flatten(list(val_list)), 'max'), 0)::BIGINT FROM v_cube WHERE report_id IN ('build_isochrones', 'polyfill_isochrones') AND h3_res = {resolution} GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4").fetchall()
+        iso_rows = self.conn.execute(f"SELECT stage_id, dim_1 AS costing, CAST(dim_2 AS INTEGER) AS contour, dim_3 AS is_island, SUM(n_obs)::BIGINT AS origs, SUM(n_active)::BIGINT AS act, COALESCE(list_aggr(flatten(list(val_list)), 'min'), 0)::BIGINT, ROUND(COALESCE(list_aggr(flatten(list(val_list)), 'avg'), 0.0), 1), ROUND(COALESCE(list_aggr(flatten(list(val_list)), 'median'), 0.0), 1), COALESCE(list_aggr(flatten(list(val_list)), 'max'), 0)::BIGINT FROM v_cube WHERE report_id IN ('build_isochrones', 'polyfill_isochrones', 'smooth_isochrones') AND h3_res = {resolution} GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4").fetchall()
         if iso_rows:
             fmt_iso: List[Tuple[str, ...]] = [(str(r[0]), str(r[1]), f"{int(r[2])}m", str(r[3]), f"{int(r[4]):,}", f"{int(r[5]):,}", str(r[6]), str(r[7]), str(r[8]), str(r[9])) for r in iso_rows]
-            (out_dir / f"report_isochrones_res{resolution}.txt").write_text("\n".join(["=" * 115, f"STAGES : build_isochrones & polyfill_isochrones (Res {resolution})", "=" * 115, "", format_ascii_table(("Stage", "Costing", "Contour", "Island", "Origins", "Active/Cells", "Min Cells", "Avg Cells", "Med Cells", "Max Cells"), fmt_iso), ""]), encoding="utf-8")
+            (out_dir / f"report_isochrones_res{resolution}.txt").write_text("\n".join(["=" * 115, f"STAGES : build_isochrones, polyfill_isochrones & smooth_isochrones (Res {resolution})", "=" * 115, "", format_ascii_table(("Stage", "Costing", "Contour", "Island", "Origins", "Active/Cells", "Min Cells", "Avg Cells", "Med Cells", "Max Cells"), fmt_iso), ""]), encoding="utf-8")
 
         metrics_rows = self.conn.execute(f"WITH dom_profile AS (SELECT DISTINCT dim_1 AS costing, CAST(dim_2 AS INTEGER) AS contour FROM v_cube WHERE report_id = 'assemble_metrics' AND stage_id = 'assemble_metrics' AND h3_res = {resolution}), dom_metric AS (SELECT DISTINCT dim_3 AS metric_domain, dim_4 AS metric_category FROM v_cube WHERE report_id = 'assemble_metrics' AND stage_id = 'assemble_metrics' AND h3_res = {resolution}), grid AS (SELECT p.costing, p.contour, m.metric_domain, m.metric_category FROM dom_profile p CROSS JOIN dom_metric m), agg AS (SELECT dim_1 AS costing, CAST(dim_2 AS INTEGER) AS contour, dim_3 AS metric_domain, dim_4 AS metric_category, SUM(n_obs)::BIGINT AS total_origins, SUM(n_active)::BIGINT AS active_origins, flatten(list(val_list)) AS vals FROM v_cube WHERE report_id = 'assemble_metrics' AND stage_id = 'assemble_metrics' AND h3_res = {resolution} GROUP BY 1, 2, 3, 4) SELECT g.costing, g.contour, g.metric_domain, g.metric_category, COALESCE(a.total_origins, 0::BIGINT), COALESCE(a.active_origins, 0::BIGINT), COALESCE(list_aggr(a.vals, 'min'), 0)::BIGINT, ROUND(COALESCE(list_aggr(a.vals, 'avg'), 0.0), 1), ROUND(COALESCE(list_aggr(a.vals, 'median'), 0.0), 1), COALESCE(list_aggr(a.vals, 'max'), 0)::BIGINT FROM grid g LEFT JOIN agg a ON g.costing = a.costing AND g.contour = a.contour AND g.metric_domain = a.metric_domain AND g.metric_category = a.metric_category ORDER BY g.costing ASC, g.contour ASC, g.metric_domain ASC, g.metric_category ASC").fetchall()
         if metrics_rows:

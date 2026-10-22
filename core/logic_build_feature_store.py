@@ -1,5 +1,5 @@
 # core/logic_build_feature_store.py
-# VERSION ID: 16
+# VERSION ID: 17
 
 import time
 import logging
@@ -16,23 +16,12 @@ logger = logging.getLogger(__name__)
 
 class FeatureStoreProcessor(BaseMapReduceProcessor):
     """
-    [GLOBAL-ARC-12] & [GLOBAL-ARC-31] Dynamic Feature Processing engine for Spatial Feature Store
+    [GLOBAL-ARC-12], [GLOBAL-ARC-25] & [GLOBAL-ARC-31] Dynamic Feature Processing engine for Spatial Feature Store
     inheriting BaseMapReduceProcessor.
     [REG-H3-SCH-02] & [GLOBAL-ARC-45] Strict Flat Relational Schema across H3 resolutions [8, 9, 10]
     propagating (h3_index, id, entity_id, theme, type, primary_cat, secondary_cat) and unpacking
     multimodal transit stops (Option B + Option C).
     """
-
-    DEFAULT_THEME_DIMS: Dict[str, Tuple[str, str]] = {
-        "addresses_address": ("postcode", "street"),
-        "base_land_use": ("subtype", "class"),
-        "base_water": ("class", "subtype"),
-        "buildings_building": ("subtype", "class"),
-        "places_place": ("basic_category", "category"),
-        "transportation_segment": ("class", "subclass"),
-        "transit_stop": ("operator", "route_type"),
-        "transit_route": ("operator", "route_type")
-    }
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=False)
@@ -62,12 +51,17 @@ class FeatureStoreProcessor(BaseMapReduceProcessor):
         except duckdb.Error:
             schema_key = ""
 
-        prim_key, sec_key = self.DEFAULT_THEME_DIMS.get(schema_key, ("subtype", "class"))
-        if "global.cube_theme_dimensions" in self.config:
-            cfg_dims = self.config["global.cube_theme_dimensions"]
-            if isinstance(cfg_dims, dict) and schema_key in cfg_dims and len(cfg_dims[schema_key]) >= 2:
-                prim_key = str(cfg_dims[schema_key][0]).replace("misc.", "")
-                sec_key = str(cfg_dims[schema_key][1]).replace("misc.", "")
+        if not schema_key:
+            return "'<NULL>'", "'<NULL>'"
+
+        cfg_dims = self.config["global.cube_theme_dimensions"]
+        if not isinstance(cfg_dims, dict) or schema_key not in cfg_dims or len(cfg_dims[schema_key]) < 2:
+            raise KeyError(
+                f"[GLOBAL-ARC-25] Missing or invalid dimension pair for '{schema_key}' in 'global.cube_theme_dimensions'."
+            )
+
+        prim_key = str(cfg_dims[schema_key][0]).replace("misc.", "")
+        sec_key = str(cfg_dims[schema_key][1]).replace("misc.", "")
 
         prim_expr = (
             f"COALESCE(CAST(misc.\"{prim_key}\" AS VARCHAR), '<NULL>')"

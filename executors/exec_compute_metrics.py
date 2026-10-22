@@ -1,5 +1,5 @@
 # executors/exec_compute_metrics.py
-# VERSION ID: 18
+# VERSION ID: 19
 
 import logging
 from pathlib import Path
@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 class ComputeMetricsExecutor(BaseRoutingExecutor):
     """
-    [GLOBAL-ARC-42], [GLOBAL-ARC-45] & [GLOBAL-ARC-31] Map Phase: Distributed Scalar Metrics Computation.
+    [GLOBAL-ARC-25], [GLOBAL-ARC-42], [GLOBAL-ARC-45] & [GLOBAL-ARC-31] Map Phase: Distributed Scalar Metrics Computation.
     """
     def execute(self) -> None:
         logger.info(f"Starting Executor: Analytics Map Phase (Scalar Metrics) under stage '{self.dag_id}'.")
@@ -22,13 +22,13 @@ class ComputeMetricsExecutor(BaseRoutingExecutor):
             included_schemas = self.config[f"{self.dag_id}.included_schemas"]
             if not isinstance(included_schemas, list):
                 raise TypeError(f"[GLOBAL-ARC-25] {self.dag_id}.included_schemas must be a list.")
+            default_res = int(self.config["global.active_h3_resolution"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing required key in {self.dag_id}: {e}")
             raise
 
         chunks_dir = self.out_dir / "chunks"
         chunks_dir.mkdir(exist_ok=True)
-        default_res = int(self.config["global.active_h3_resolution"]) if "global.active_h3_resolution" in self.config else 9
 
         with self.managed_processor(
             MetricsComputeProcessor, context_id=f"exec_map_metrics_{self.dag_id}"

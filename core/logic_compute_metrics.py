@@ -1,5 +1,5 @@
 # core/logic_compute_metrics.py
-# VERSION ID: 43
+# VERSION ID: 44
 
 import logging
 from pathlib import Path
@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 class MetricsComputeProcessor(BaseMapReduceProcessor):
     """
-    [GLOBAL-ARC-42], [GLOBAL-ARC-45] & [GLOBAL-ARC-31] Map Phase: Distributed Metrics Computation
+    [GLOBAL-ARC-25], [GLOBAL-ARC-42], [GLOBAL-ARC-45] & [GLOBAL-ARC-31] Map Phase: Distributed Metrics Computation
     inheriting BaseMapReduceProcessor.
     [REG-METRICS-01] Filters the Feature Store by compute_metrics.included_schemas and computes
     14 cartesian-ready scalar counts across POIs, Parks, 4 Transit Stop modes, 4 Transit Route modes,
@@ -22,23 +22,13 @@ class MetricsComputeProcessor(BaseMapReduceProcessor):
     [GLOBAL-ARC-50] Partitions work across contiguous Z-Order ranges of origin_h3_cell.
     """
 
-    DEFAULT_INCLUDED_SCHEMAS: List[str] = [
-        "places_place",
-        "base_land_use",
-        "transportation_segment",
-        "transit_stop",
-        "transit_route"
-    ]
-
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
-        super().__init__(conn, config=config if config is not None else {}, load_spatial=True)
+        super().__init__(conn, config=config, load_spatial=True)
 
     def _resolve_included_pairs_sql(self) -> str:
-        raw_schemas = (
-            self.config["compute_metrics.included_schemas"]
-            if "compute_metrics.included_schemas" in self.config
-            else self.DEFAULT_INCLUDED_SCHEMAS
-        )
+        raw_schemas = self.config["compute_metrics.included_schemas"]
+        if not isinstance(raw_schemas, list) or not raw_schemas:
+            raise ValueError("[GLOBAL-ARC-25] 'compute_metrics.included_schemas' must be a non-empty list.")
         clauses: List[str] = []
         for s in raw_schemas:
             clean = str(s).strip()

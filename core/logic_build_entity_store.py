@@ -1,5 +1,5 @@
 # core/logic_build_entity_store.py
-# VERSION ID: 28
+# VERSION ID: 30
 
 import math
 import multiprocessing
@@ -41,19 +41,19 @@ class SpatialIndexingProcessor(BaseMapReduceProcessor):
     def __init__(
         self,
         conn: duckdb.DuckDBPyConnection,
-        toi_bbox: List[float],
-        h3_resolutions: List[int],
-        segmentize_step_m: float = 5.0,
+        toi_bbox: Optional[List[float]] = None,
+        h3_resolutions: Optional[List[int]] = None,
+        segmentize_step_m: Optional[float] = None,
         config: Optional[Dict[str, Any]] = None,
-        building_min_area_m2: float = 20.0,
-        simplify_tolerance_m: float = 0.25
+        building_min_area_m2: Optional[float] = None,
+        simplify_tolerance_m: Optional[float] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
-        self.toi_bbox = toi_bbox
-        self.h3_resolutions = h3_resolutions
-        self.segmentize_step_m = segmentize_step_m
-        self.building_min_area_m2 = building_min_area_m2
-        self.simplify_tolerance_m = simplify_tolerance_m
+        self.toi_bbox = list(toi_bbox) if toi_bbox is not None else [float(x) for x in self.config["global.toi"]]
+        self.h3_resolutions = list(h3_resolutions) if h3_resolutions is not None else [int(r) for r in self.config["global.h3_resolutions"]]
+        self.segmentize_step_m = float(segmentize_step_m if segmentize_step_m is not None else self.config["global.segmentize_step_m"])
+        self.building_min_area_m2 = float(building_min_area_m2 if building_min_area_m2 is not None else self.config["build_entity_store.building_min_area_m2"])
+        self.simplify_tolerance_m = float(simplify_tolerance_m if simplify_tolerance_m is not None else self.config["build_entity_store.simplify_tolerance_m"])
 
     def _create_empty_output(self, source_expression: str, output_table_name: str, stream_view: bool) -> None:
         h3_sql = ", ".join([f"[]::BIGINT[] AS h3_res{res_val}" for res_val in self.h3_resolutions])
