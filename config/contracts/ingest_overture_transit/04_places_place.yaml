@@ -1,5 +1,5 @@
 # config/contracts/ingest_overture_transit/04_places_place.yaml
-# VERSION ID: 02
+# VERSION ID: 03
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "places"
@@ -7,6 +7,7 @@ contracts:
     metadata:
       target_crs: "OGC:CRS84"
       geometry: "Native Overture"
+      note: "Overture 2026-10-21.0 taxonomy.primary, operating_status, and structured address fields."
     columns:
       - name: "id"
         type: "VARCHAR"
@@ -19,7 +20,7 @@ contracts:
       - name: "version"
         type: "INTEGER"
       - name: "misc"
-        type: "STRUCT(name VARCHAR, category VARCHAR, basic_category VARCHAR, street VARCHAR, websites VARCHAR[], emails VARCHAR[], socials VARCHAR[], phones VARCHAR[], confidence DOUBLE)"
+        type: "STRUCT(name VARCHAR, category VARCHAR, basic_category VARCHAR, operating_status VARCHAR, street VARCHAR, locality VARCHAR, postcode VARCHAR, region VARCHAR, websites VARCHAR[], emails VARCHAR[], socials VARCHAR[], phones VARCHAR[], confidence DOUBLE)"
     semantic_mapping:
       root:
         id: { path: "id", source_type: "VARCHAR" }
@@ -29,9 +30,13 @@ contracts:
         version: { path: "version", source_type: "INTEGER" }
       misc:
         name: { path: "names.primary", source_type: "STRUCT(\"primary\" VARCHAR, ...)" }
-        category: { path: "categories.primary", source_type: "STRUCT(\"primary\" VARCHAR, alternate VARCHAR[])" }
+        category: { path: "taxonomy.primary", source_type: "STRUCT(\"primary\" VARCHAR, hierarchy VARCHAR[], alternates VARCHAR[])" }
         basic_category: { path: "basic_category", source_type: "VARCHAR" }
+        operating_status: { path: "operating_status", source_type: "VARCHAR" }
         street: { path: "addresses[1].freeform", source_type: "STRUCT(freeform VARCHAR, ...)[]" }
+        locality: { path: "addresses[1].locality", source_type: "STRUCT(..., locality VARCHAR, ...)[]" }
+        postcode: { path: "addresses[1].postcode", source_type: "STRUCT(..., postcode VARCHAR, ...)[]" }
+        region: { path: "addresses[1].region", source_type: "STRUCT(..., region VARCHAR, ...)[]" }
         websites: { path: "websites", source_type: "VARCHAR[]" }
         emails: { path: "emails", source_type: "VARCHAR[]" }
         socials: { path: "socials", source_type: "VARCHAR[]" }

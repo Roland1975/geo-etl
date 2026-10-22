@@ -1,12 +1,12 @@
 # tests/tool/test_TOOL_DEVEX_03_fetch.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 import duckdb
 import pytest
 
-from config.settings import StrictConfig
+from config.settings import StrictConfig, OVERTURE_SCHEMAS
 from core.parquet_contracts import ParquetContractValidator
 from tests.utils_mock import ContractMockBuilder
 from tools.audit_overture import audit_overture
@@ -17,8 +17,9 @@ from tools.fetch_overture import fetch_overture
 @patch("tools.fetch_overture.load_config")
 def test_TOOL_DEVEX_03_fetch_overture_override(mock_load_config: MagicMock, mock_subprocess: MagicMock) -> None:
     """
-    [TOOL-DEVEX-03] Validates the Overture fetch script correctly reads the TOI registry
-    and processes overrides dynamically without failing.
+    [TOOL-DEVEX-03] Validates that fetch_overture defaults to Data Lake mode (fetch_all=True,
+    downloading all 15 non-transit Overture schemas), supports Lean mode (fetch_all=False),
+    and processes dataset overrides dynamically.
     """
     config = StrictConfig()
     config["global.overture_base_dir"] = "data/in/overture"
@@ -26,14 +27,21 @@ def test_TOOL_DEVEX_03_fetch_overture_override(mock_load_config: MagicMock, mock
     config["global.toi_uccle_churchill"] = [4.34, 50.80, 4.37, 50.81]
     config["global.toi_colfontaine_commune"] = [3.81, 50.38, 3.88, 50.42]
 
-    config["ingest_overture_transit.overture_release"] = "2026-08-19.0"
+    config["ingest_overture_transit.overture_release"] = "2026-10-21.0"
     config["ingest_overture_transit.places_place"] = True
     config["ingest_overture_transit.overture_source_dataset"] = "uccle_churchill"
 
     mock_load_config.return_value = config
 
+    expected_all_count = len([s for s in OVERTURE_SCHEMAS if not s.startswith("transit_")])
+    fetch_overture(dataset_override=None)
+    assert mock_subprocess.call_count == expected_all_count, (
+        "Default fetch_overture() must download all non-transit Overture schemas (fetch_all=True)."
+    )
+    mock_subprocess.reset_mock()
+
     fetch_overture(dataset_override=None, fetch_all=False)
-    assert mock_subprocess.call_count == 1, "Subprocess was not called with default configuration."
+    assert mock_subprocess.call_count == 1, "Lean mode (fetch_all=False) should only call active INI schemas."
     args1 = mock_subprocess.call_args[0][0]
     assert "4.34,50.8,4.37,50.81" in args1, "Default bounding box coordinates were not injected."
     assert "uccle_churchill" in args1[9], "Target path lacks default dataset injection."
@@ -60,11 +68,11 @@ def test_TOOL_DEVEX_03_audit_overture_raw_datalake(
     """
     [TOOL-DEVEX-03], [TOOL-AUDIT-00] & [GLOBAL-ARC-28] Validates that audit_overture
     inspects raw Overture Parquet files in <overture_base_dir>/<release>/<dataset>/
-    and physically generates audit_schema_overture_<dataset>.txt and
+    and physically streams audit_schema_overture_<dataset>.txt and
     audit_samples_overture_<dataset>.txt honoring global.audit_samples_limit.
     """
     overture_base = tmp_path / "data" / "in" / "overture"
-    release_ver = "2026-10-15.0"
+    release_ver = "2026-10-21.0"
     dataset_name = "uccle_churchill"
     ds_dir = overture_base / release_ver / dataset_name
     ds_dir.mkdir(parents=True, exist_ok=True)
@@ -81,7 +89,9 @@ def test_TOOL_DEVEX_03_audit_overture_raw_datalake(
             "version": "1",
             "misc": (
                 "{'name': 'Cafe Churchill', 'category': 'cafe', 'basic_category': 'cafe', "
-                "'street': 'Avenue Winston Churchill', 'websites': ['https://example.be']::VARCHAR[], "
+                "'operating_status': 'open', 'street': 'Avenue Winston Churchill', "
+                "'locality': 'Uccle', 'postcode': '1180', 'region': 'BRU', "
+                "'websites': ['https://example.be']::VARCHAR[], "
                 "'emails': []::VARCHAR[], 'socials': []::VARCHAR[], 'phones': ['+3220000000']::VARCHAR[], "
                 "'confidence': 0.95}"
             )
@@ -94,7 +104,9 @@ def test_TOOL_DEVEX_03_audit_overture_raw_datalake(
             "version": "2",
             "misc": (
                 "{'name': 'Bistro Uccle', 'category': 'restaurant', 'basic_category': 'restaurant', "
-                "'street': 'Rue Vanderkindere', 'websites': []::VARCHAR[], "
+                "'operating_status': 'open', 'street': 'Rue Vanderkindere', "
+                "'locality': 'Uccle', 'postcode': '1180', 'region': 'BRU', "
+                "'websites': []::VARCHAR[], "
                 "'emails': []::VARCHAR[], 'socials': []::VARCHAR[], 'phones': []::VARCHAR[], "
                 "'confidence': 0.88}"
             )

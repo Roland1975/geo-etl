@@ -1,5 +1,5 @@
 # steps/utils_audit_txt.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 import re
 import logging
@@ -163,7 +163,7 @@ def generate_txt_audit_step(
     run_name: str, base_dir: Path, conn: duckdb.DuckDBPyConnection,
     parquet_files: List[Path], dag_id: str, config: Optional[Dict[str, Any]] = None
 ) -> Path:
-    """[TOOL-AUDIT-00] Generates audit_schema_<dag_id>.txt and audit_samples_<dag_id>.txt."""
+    """[TOOL-AUDIT-00] Streams audit_schema_<dag_id>.txt and audit_samples_<dag_id>.txt directly to disk."""
     from config.settings import CONFIG
     active_cfg = config if config is not None else CONFIG
     samples_limit = max(1, int(active_cfg["global.audit_samples_limit"]))
@@ -173,19 +173,37 @@ def generate_txt_audit_step(
     if not parquet_files:
         return schema_file
     routing_block = _format_routing_block(active_cfg, run_name, dag_id)
-    schema_lines = [f"=== GEO ETL AUDIT REPORT ({dag_id}) ===\nRUN: {run_name}\nFILES: {len(parquet_files)}\n\n{routing_block}".rstrip() + "\n"]
-    samples_lines = [f"=== GEO ETL SAMPLES REPORT ({dag_id}) ===\nRUN: {run_name}\nFILES: {len(parquet_files)}\n"]
-    for filepath in parquet_files:
-        rel_str = filepath.relative_to(base_dir).as_posix() if filepath.is_relative_to(base_dir) else filepath.name
-        banner = "=" * 100 + f"\nFILE: {rel_str}\n" + "=" * 100
-        try:
-            str_path = filepath.as_posix()
-            total_rows, schema_rows = _build_fast_schema_rows(conn, str_path)
-            schema_lines.append(f"\n{banner}\nTOTAL ROWS: {total_rows:,}\n\n--- SCHEMA & NULL STATS ---\n{format_ascii_table(('Column Name', 'Column Type', 'Null %'), schema_rows)}\n")
-            samples_lines.append(f"\n{banner}\n\n--- VERTICAL DATA PREVIEW (Up to {samples_limit} Records) ---\n{_build_vertical_samples_table(conn, str_path, samples_limit=samples_limit)}\n")
-        except Exception as e:
-            logger.error(f"[GLOBAL-ARC-27] Error reading file {filepath.name} for TXT Audit: {e}")
-            raise e
-    schema_file.write_text("\n".join(schema_lines), encoding="utf-8")
-    samples_file.write_text("\n".join(samples_lines), encoding="utf-8")
+    schema_header = (
+        f"=== GEO ETL AUDIT REPORT ({dag_id}) ===\nRUN: {run_name}\nFILES: {len(parquet_files)}\n\n{routing_block}".rstrip()
+        + "\n\n"
+    )
+    samples_header = f"=== GEO ETL SAMPLES REPORT ({dag_id}) ===\nRUN: {run_name}\nFILES: {len(parquet_files)}\n\n"
+
+    with open(schema_file, "w", encoding="utf-8") as schema_f, open(samples_file, "w", encoding="utf-8") as samples_f:
+        schema_f.write(schema_header)
+        samples_f.write(samples_header)
+        schema_f.flush()
+        samples_f.flush()
+
+        for filepath in parquet_files:
+            rel_str = filepath.relative_to(base_dir).as_posix() if filepath.is_relative_to(base_dir) else filepath.name
+            banner = "=" * 100 + f"\nFILE: {rel_str}\n" + "=" * 100
+            try:
+                str_path = filepath.as_posix()
+                total_rows, schema_rows = _build_fast_schema_rows(conn, str_path)
+                schema_f.write(
+                    f"\n{banner}\nTOTAL ROWS: {total_rows:,}\n\n--- SCHEMA & NULL STATS ---\n"
+                    f"{format_ascii_table(('Column Name', 'Column Type', 'Null %'), schema_rows)}\n\n"
+                )
+                schema_f.flush()
+
+                samples_f.write(
+                    f"\n{banner}\n\n--- VERTICAL DATA PREVIEW (Up to {samples_limit} Records) ---\n"
+                    f"{_build_vertical_samples_table(conn, str_path, samples_limit=samples_limit)}\n\n"
+                )
+                samples_f.flush()
+            except Exception as e:
+                logger.error(f"[GLOBAL-ARC-27] Error reading file {filepath.name} for TXT Audit: {e}")
+                raise e
+
     return schema_file

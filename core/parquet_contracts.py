@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 30
+# VERSION ID: 31
 
 import re
 import logging
@@ -109,6 +109,14 @@ class ParquetContractValidator:
             for k in ("siblings_ids", "entity_id", "h3_cell"):
                 contract.pop(k, None)
         return contract
+
+    @classmethod
+    def get_division_contour_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("exec_build_division_store", feature_type="contour")
+
+    @classmethod
+    def get_division_bridge_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("exec_build_division_store", feature_type="bridge")
 
     @classmethod
     def get_node_schema_contract(cls) -> Dict[str, str]:

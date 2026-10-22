@@ -1,5 +1,5 @@
 # tools/fetch_overture.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import argparse
 import sys
@@ -15,10 +15,10 @@ from config.settings import load_config, OVERTURE_SCHEMAS
 logger = logging.getLogger(__name__)
 
 
-def fetch_overture(dataset_override: Optional[str] = None, fetch_all: bool = False) -> None:
+def fetch_overture(dataset_override: Optional[str] = None, fetch_all: bool = True) -> None:
     """
-    [GLOBAL-ARC-12] Autonomously orchestrates the remote ingestion of Overture Maps Data.
-    Decoupled from ingest_overture_transit to improve resilience and allow multi-TOI pre-fetching.
+    [GLOBAL-ARC-12] & [TOOL-DEVEX-03] Autonomously orchestrates the remote ingestion of Overture Maps Data.
+    Defaults to Data Lake mode (fetch_all=True, downloading all 17 Overture schemas).
     """
     config = load_config()
     stage_prefix = "ingest_overture_transit"
@@ -43,8 +43,8 @@ def fetch_overture(dataset_override: Optional[str] = None, fetch_all: bool = Fal
 
     schemas_to_run = []
     if fetch_all:
-        logger.info("📦 [DATA LAKE MODE] Forcing download of ALL 17 Overture schemas regardless of INI...")
-        schemas_to_run = OVERTURE_SCHEMAS
+        logger.info("📦 [DATA LAKE MODE] Downloading ALL Overture schemas regardless of INI...")
+        schemas_to_run = list(OVERTURE_SCHEMAS)
     else:
         for s in OVERTURE_SCHEMAS:
             stage_key = f"{stage_prefix}.{s}"
@@ -94,9 +94,10 @@ def fetch_overture(dataset_override: Optional[str] = None, fetch_all: bool = Fal
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="\033[96m%(levelname)s:\033[0m %(message)s")
-    parser = argparse.ArgumentParser(description="Fetch Overture Maps Data.")
+    parser = argparse.ArgumentParser(description="Fetch Overture Maps Data (Defaults to all 17 schemas).")
     parser.add_argument("--dataset", type=str, help="Override dataset name (must be defined in INI as global.toi_X).")
-    parser.add_argument("--all", action="store_true", help="Download ALL Overture schemas, ignoring INI configuration.")
+    parser.add_argument("--all", action="store_true", default=True, help="Download ALL Overture schemas (default).")
+    parser.add_argument("--lean", action="store_true", help="Restrict download to active schemas in INI.")
     args = parser.parse_args()
 
-    fetch_overture(args.dataset, args.all)
+    fetch_overture(args.dataset, fetch_all=(not bool(args.lean)))

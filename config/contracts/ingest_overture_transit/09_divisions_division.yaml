@@ -1,0 +1,42 @@
+# config/contracts/ingest_overture_transit/09_divisions_division.yaml
+# VERSION ID: 01
+contracts:
+  - executor: "exec_ingest_overture_transit"
+    theme: "divisions"
+    type: "division"
+    metadata:
+      target_crs: "OGC:CRS84"
+      geometry: "Native Overture"
+      note: "Administrative division nodes with bilingual FR/NL labels and flattened primary hierarchy."
+    columns:
+      - name: "id"
+        type: "VARCHAR"
+      - name: "geometry"
+        type: "GEOMETRY('OGC:CRS84')"
+      - name: "theme"
+        type: "VARCHAR"
+      - name: "type"
+        type: "VARCHAR"
+      - name: "version"
+        type: "INTEGER"
+      - name: "misc"
+        type: "STRUCT(name VARCHAR, name_fr VARCHAR, name_nl VARCHAR, subtype VARCHAR, admin_level INTEGER, class VARCHAR, country VARCHAR, region VARCHAR, parent_division_id VARCHAR, hierarchy STRUCT(division_id VARCHAR, subtype VARCHAR, \"name\" VARCHAR)[])"
+    semantic_mapping:
+      root:
+        id: { path: "id", source_type: "VARCHAR" }
+        geometry: { path: "geometry", source_type: "GEOMETRY('OGC:CRS84')" }
+        theme: { path: "'divisions'", source_type: "CONSTANT" }
+        type: { path: "'division'", source_type: "CONSTANT" }
+        version: { path: "version", source_type: "INTEGER" }
+      misc:
+        name: { path: "names.primary", source_type: "STRUCT(\"primary\" VARCHAR, ...)" }
+        name_fr: { path: "element_at(names.common, 'fr')[1]", source_type: "MAP(VARCHAR, VARCHAR)" }
+        name_nl: { path: "element_at(names.common, 'nl')[1]", source_type: "MAP(VARCHAR, VARCHAR)" }
+        subtype: { path: "subtype", source_type: "VARCHAR" }
+        admin_level: { path: "admin_level", source_type: "INTEGER" }
+        class: { path: "class", source_type: "VARCHAR" }
+        country: { path: "country", source_type: "VARCHAR" }
+        region: { path: "region", source_type: "VARCHAR" }
+        parent_division_id: { path: "parent_division_id", source_type: "VARCHAR" }
+        hierarchy: { path: "hierarchies[1]", source_type: "STRUCT(division_id VARCHAR, subtype VARCHAR, \"name\" VARCHAR)[][]" }
+    filter_in: ""

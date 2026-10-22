@@ -1,5 +1,5 @@
 # core/utils_stats.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from typing import Dict, List, Optional, Tuple, Any
 from config.settings import CONFIG
@@ -105,6 +105,7 @@ FROM cartesian_grid g
 LEFT JOIN sparse_stats s
   ON g.report_id = s.report_id AND g.stage_id = s.stage_id AND g.h3_res = s.h3_res
  AND g.dim_1 = s.dim_1 AND g.dim_2 = s.dim_2 AND g.dim_3 = s.dim_3 AND g.dim_4 = s.dim_4 AND g.dim_5 = s.dim_5
+WHERE g.report_id != 'build_division_store' OR COALESCE(s.n_obs, 0) > 0
 ORDER BY g.report_id ASC, g.stage_id ASC, g.h3_res ASC, n_obs DESC, g.dim_1 ASC, g.dim_2 ASC, g.dim_3 ASC, g.dim_4 ASC, g.dim_5 ASC
 """
 

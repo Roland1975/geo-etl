@@ -1,5 +1,5 @@
 # tools/audit_overture.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import argparse
 import logging
@@ -61,9 +61,9 @@ def audit_dataset_dir(
     samples_limit: int
 ) -> Tuple[Path, Path]:
     """
-    [TOOL-AUDIT-00] & [TOOL-DEVEX-03] Generates dual-file pure-ASCII vertical schema and samples
+    [TOOL-AUDIT-00] & [TOOL-DEVEX-03] Streams dual-file pure-ASCII vertical schema and samples
     audit reports (audit_schema_overture_<dataset>.txt & audit_samples_overture_<dataset>.txt)
-    for all raw Overture Parquet files in a dataset directory.
+    directly to disk for all raw Overture Parquet files in a dataset directory.
     """
     dataset_name = dataset_dir.name
     parquet_files = sorted(dataset_dir.glob("*.parquet"))
@@ -80,38 +80,45 @@ def audit_dataset_dir(
         f"(Release: {release_version} | Files: {len(parquet_files)} | Samples: {samples_limit})..."
     )
 
-    schema_lines: List[str] = [
+    schema_header = (
         f"=== GEO ETL OVERTURE DATA LAKE SCHEMA AUDIT ({dataset_name}) ===\n"
         f"RELEASE: {release_version}\n"
         f"DATASET: {dataset_name}\n"
-        f"FILES: {len(parquet_files)}\n"
-    ]
-    samples_lines: List[str] = [
+        f"FILES: {len(parquet_files)}\n\n"
+    )
+    samples_header = (
         f"=== GEO ETL OVERTURE DATA LAKE SAMPLES REPORT ({dataset_name}) ===\n"
         f"RELEASE: {release_version}\n"
         f"DATASET: {dataset_name}\n"
-        f"FILES: {len(parquet_files)}\n"
-    ]
+        f"FILES: {len(parquet_files)}\n\n"
+    )
 
-    for filepath in parquet_files:
-        banner = "=" * 100 + f"\nFILE: {filepath.as_posix()}\n" + "=" * 100
-        try:
-            str_path = filepath.as_posix()
-            total_rows, schema_rows = _build_fast_schema_rows(conn, str_path)
-            schema_table = format_ascii_table(("Column Name", "Column Type", "Null %"), schema_rows)
-            schema_lines.append(
-                f"\n{banner}\nTOTAL ROWS: {total_rows:,}\n\n--- SCHEMA & NULL STATS ---\n{schema_table}\n"
-            )
-            samples_table = _build_vertical_samples_table(conn, str_path, samples_limit=samples_limit)
-            samples_lines.append(
-                f"\n{banner}\n\n--- VERTICAL DATA PREVIEW (Up to {samples_limit} Records) ---\n{samples_table}\n"
-            )
-        except Exception as e:
-            logger.error(f"[GLOBAL-ARC-27] Error auditing Overture file {filepath.name}: {e}")
-            raise e
+    with open(schema_file, "w", encoding="utf-8") as schema_f, open(samples_file, "w", encoding="utf-8") as samples_f:
+        schema_f.write(schema_header)
+        samples_f.write(samples_header)
+        schema_f.flush()
+        samples_f.flush()
 
-    schema_file.write_text("\n".join(schema_lines), encoding="utf-8")
-    samples_file.write_text("\n".join(samples_lines), encoding="utf-8")
+        for filepath in parquet_files:
+            banner = "=" * 100 + f"\nFILE: {filepath.as_posix()}\n" + "=" * 100
+            try:
+                str_path = filepath.as_posix()
+                total_rows, schema_rows = _build_fast_schema_rows(conn, str_path)
+                schema_table = format_ascii_table(("Column Name", "Column Type", "Null %"), schema_rows)
+                schema_f.write(
+                    f"\n{banner}\nTOTAL ROWS: {total_rows:,}\n\n--- SCHEMA & NULL STATS ---\n{schema_table}\n\n"
+                )
+                schema_f.flush()
+
+                samples_table = _build_vertical_samples_table(conn, str_path, samples_limit=samples_limit)
+                samples_f.write(
+                    f"\n{banner}\n\n--- VERTICAL DATA PREVIEW (Up to {samples_limit} Records) ---\n{samples_table}\n\n"
+                )
+                samples_f.flush()
+            except Exception as e:
+                logger.error(f"[GLOBAL-ARC-27] Error auditing Overture file {filepath.name}: {e}")
+                raise e
+
     logger.info(f"   ✅ Generated: {schema_file.as_posix()} & {samples_file.as_posix()}")
     return schema_file, samples_file
 

@@ -1,5 +1,5 @@
 # Makefile
-# VERSION ID: 24
+# VERSION ID: 25
 
 # Détection de l'environnement (Hôte vs DevContainer)
 DOCKER_ENV := $(wildcard /.dockerenv)
@@ -74,21 +74,17 @@ night-audit:
 #
 # DYNAMIQUE DE TÉLÉCHARGEMENT OVERTURE MAPS
 # ------------------------------------------------------------------------------
-# 1. Mode par défaut (Targeted Data Mart)
+# 1. Mode par défaut (Data Lake Exhaustif — 17 schémas)
 #    make fetch-overture
-#    -> Lit l'INI. Télécharge le dataset par défaut avec les schémas actifs.
+#    -> Télécharge l'intégralité des 17 schémas Overture pour le dataset de l'INI.
 #
-# 2. Surcharge du Dataset (Changer de zone à la volée)
-#    make fetch-overture dataset=hainaut
-#    -> Ignore le dataset de l'INI. Télécharge "hainaut" (schémas actifs INI).
+# 2. Surcharge du Dataset (Data Lake Exhaustif sur une autre zone)
+#    make fetch-overture dataset=uccle_commune
+#    -> Télécharge l'intégralité des 17 schémas Overture pour "uccle_commune".
 #
-# 3. Mode Data Lake Exhaustif (Surcharge des schémas)
-#    make fetch-overture all=1
-#    -> Ignore les booléens de l'INI. Télécharge les 17 schémas Overture existants.
-#
-# 4. Mode Combiné (Dataset spécifique + Data Lake)
-#    make fetch-overture dataset=belgium all=1
-#    -> Télécharge l'intégralité des 17 schémas Overture pour toute la Belgique.
+# 3. Mode Lean (Restreint aux seuls schémas actifs de l'INI)
+#    make fetch-overture lean=1
+#    -> Télécharge uniquement les schémas activés dans l'INI.
 # ------------------------------------------------------------------------------
 fetch-overture:
 	@echo "=================================================="
@@ -96,6 +92,7 @@ fetch-overture:
 	@echo "=================================================="
 	@CMD="python tools/fetch_overture.py"; \
 	if [ -n "$(dataset)" ]; then CMD="$$CMD --dataset \"$(dataset)\""; fi; \
+	if [ -n "$(lean)" ]; then CMD="$$CMD --lean"; fi; \
 	if [ -n "$(all)" ]; then CMD="$$CMD --all"; fi; \
 	$(EXEC_SH) "$$CMD"
 	@echo "✅ Overture data fetched successfully."
@@ -103,7 +100,7 @@ fetch-overture:
 # ==============================================================================
 # [TOOL-DEVEX-03] & [TOOL-AUDIT-00] Raw Overture Data Lake Schema & Samples Auditor
 # Usage (All datasets in active INI release) : make audit-overture
-# Usage (Targeted release / dataset / limit) : make audit-overture release=2026-10-15.0 dataset=uccle_churchill samples=3
+# Usage (Targeted release / dataset / limit) : make audit-overture release=2026-10-21.0 dataset=uccle_commune samples=3
 # ==============================================================================
 audit-overture:
 	@echo "=================================================="
@@ -208,37 +205,6 @@ doc:
 	@if [ -z "$(v)" ] || [ -z "$(r)" ]; then echo "❌ Usage : make doc v=vX.XX r=data/runs/ISO_XXXXXX"; exit 1; fi
 	@$(EXEC_PY) tools/generate_docs.py $(v) --run-dir $(r)
 
-# ==============================================================================
-# 📦 COMMAND: make export
-#
-# DYNAMIQUE D'EXPORTATION DU CONTEXTE CODEBASE POUR LLM (TOKEN ECONOMY)
-# ------------------------------------------------------------------------------
-# Par défaut (Mode Lean), l'exportateur optimise le budget de tokens (~35% d'économie)
-# en excluant les fichiers statiques rarement modifiés :
-#   - tools/templates/* (Templates Jinja2 de la Time Capsule HTML)
-#   - README.md et docs/guides/* (Documentation Markdown et guides d'infrastructure)
-#   - Tous les fichiers *.yaml (docs/<v>/yaml/*, config/contracts/*, config/nights_missions/*),
-#     à l'exception de meta_prompt.yaml qui reste TOUJOURS injecté en [SECTION 1].
-# Note : [SECTION 2: PROJECT TREE] liste toujours 100% de l'arborescence physique.
-#
-# CAS D'USAGE ET EXEMPLES :
-#
-# 1. Mode Lean par défaut (Code Python, SQL, INI, Tests — SANS les YAML ni Docs/Templates)
-#    make export v=v1.10
-#    -> Idéal pour 90% des sessions de développement et d'optimisation Python/DuckDB.
-#
-# 2. Mode SSOT YAML inclus (Code + Contrats/Specs/Pipeline YAML — SANS README.md et Guides/Templates)
-#    make export v=v1.10 yaml=1
-#    -> Idéal pour les sessions touchant aux contrats Parquet ou à la synchronisation YAML.
-#
-# 3. Mode Full Archive (100% du dépôt : Code + YAML + README.md + docs/guides/* + tools/templates/*)
-#    make export v=v1.10 all=1
-#    -> Idéal pour une session dédiée à la mise à jour de la documentation ou un audit complet.
-#
-# 4. Exclusions supplémentaires à la volée (cumulable avec le mode par défaut ou yaml=1)
-#    make export v=v1.10 excl="tests/*"
-#    make export v=v1.10 yaml=1 excl="tests/*,core/sql/*"
-# ------------------------------------------------------------------------------
 export:
 	@if [ -z "$(v)" ]; then echo "❌ Usage : make export v=vX.XX [yaml=1] [all=1] [excl=\"file1,dir/*\"]"; exit 1; fi
 	@CMD="chmod +x tools/export_codebase.py && python tools/export_codebase.py $(v)"; \
@@ -259,9 +225,6 @@ clean:
 	find . -type d -name "__pycache__" -exec rm -rf {} +
 	@echo "✅ Environment cleaned."
 
-# ==========================================
-# MAINTENANCE TARGETS (Path Updates)
-# ==========================================
 update_paths:
 	@if [ -z "$(v)" ]; then \
 		echo "❌ Error: Variable 'v' (version) is required."; \

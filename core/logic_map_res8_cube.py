@@ -1,5 +1,5 @@
 # core/logic_map_res8_cube.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import re
 import time
@@ -136,6 +136,19 @@ class Res8CubeMapProcessor(BaseProcessor):
             self.conn.execute(f"WITH bld_entities AS (SELECT {b_id_col} AS building_id, COALESCE(FIRST(h3_res8[1]), 0)::BIGINT AS c8, {c9_expr} AS c9, COALESCE(CAST(FIRST(misc.subtype) AS VARCHAR), '<NULL>') AS subtype, COALESCE(CAST(FIRST(misc.class) AS VARCHAR), '<NULL>') AS bld_class FROM {bld_expr} GROUP BY 1), topo_norm AS (SELECT regexp_replace(building_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') AS building_id, facing_segments FROM read_parquet('{store_pq}') WHERE facing_segments IS NOT NULL AND len(facing_segments) > 0), joined_topo AS (SELECT b.c8, unnest({b_pairs}) AS rc, b.subtype, b.bld_class, s.facing_segments FROM bld_entities b LEFT JOIN topo_norm s ON b.building_id = s.building_id) INSERT INTO tmp_res8_cube SELECT c8, rc.r::INTEGER, rc.c::BIGINT, 'topology_face_to_face', 'topology_face_to_face', 'multi_dim', subtype, bld_class, COALESCE((SELECT seg.class FROM unnest(facing_segments) AS t(seg) ORDER BY seg.distance_pass ASC, seg.class ASC LIMIT 1), 'ISOLATED'), COALESCE(CAST((SELECT MIN(seg.distance_pass) FROM unnest(facing_segments) AS t(seg)) AS VARCHAR), 'NONE'), CAST(COALESCE(len(facing_segments), 0) AS VARCHAR), COUNT(*)::BIGINT, SUM(CASE WHEN facing_segments IS NOT NULL AND len(facing_segments) > 0 THEN 1 ELSE 0 END)::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, []::BIGINT[] FROM joined_topo GROUP BY 1, 2, 3, 7, 8, 9, 10, 11")
 
     def _map_wide_context_stages(self, run_dir: Path, inputs_dict: Optional[Dict[str, Path]]) -> None:
+        div_dir = self._resolve_stage_dir(run_dir, "build_division_store", inputs_dict)
+        div_files = sorted(div_dir.glob("division_h3_res9_bridge_*.parquet")) if div_dir.exists() else []
+        if div_files:
+            div_pq = div_files[0].as_posix()
+            p_div = "[STRUCT_PACK(r := 9, c := h3_cell), STRUCT_PACK(r := 8, c := parent_h3_cell)]"
+            self.conn.execute(
+                f"WITH div_un AS (SELECT COALESCE(parent_h3_cell, h3_parent_res8(h3_cell))::BIGINT AS c8, unnest({p_div}) AS rc, "
+                f"division_id, CAST(hierarchy_level AS VARCHAR) AS d1, COALESCE(subtype, '<NULL>') AS d2, "
+                f"COALESCE(NULLIF(name_fr, ''), NULLIF(name_nl, ''), NULLIF(name, ''), '<NULL>') AS d3 FROM read_parquet('{div_pq}')) "
+                f"INSERT INTO tmp_res8_cube SELECT c8, rc.r::INTEGER, COALESCE(rc.c, 0)::BIGINT, 'build_division_store', 'build_division_store', 'multi_dim', "
+                f"d1, d2, d3, '', '', COUNT(*)::BIGINT, COUNT(DISTINCT division_id)::BIGINT, COUNT(*)::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, []::BIGINT[] "
+                f"FROM div_un GROUP BY 1, 2, 3, 7, 8, 9"
+            )
         s51_dir = self._resolve_stage_dir(run_dir, "build_context_store_res10", inputs_dict)
         s51_files = sorted(s51_dir.glob("context_store_res10_*.parquet")) if s51_dir.exists() else []
         if s51_files:

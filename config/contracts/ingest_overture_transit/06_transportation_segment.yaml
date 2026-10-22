@@ -1,5 +1,5 @@
 # config/contracts/ingest_overture_transit/06_transportation_segment.yaml
-# VERSION ID: 02
+# VERSION ID: 03
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "transportation"
@@ -7,6 +7,7 @@ contracts:
     metadata:
       target_crs: "OGC:CRS84"
       geometry: "Native Overture"
+      note: "Includes bilingual FR/NL street names extracted from names.common."
     columns:
       - name: "id"
         type: "VARCHAR"
@@ -19,7 +20,7 @@ contracts:
       - name: "version"
         type: "INTEGER"
       - name: "misc"
-        type: "STRUCT(name VARCHAR, class VARCHAR, subclass VARCHAR, subclass_rules STRUCT(\"value\" VARCHAR, \"between\" DOUBLE[])[], connectors STRUCT(connector_id VARCHAR, \"at\" DOUBLE)[], road_surface STRUCT(\"value\" VARCHAR, \"between\" DOUBLE[])[], access_restrictions STRUCT(access_type VARCHAR, \"when\" STRUCT(during VARCHAR, heading VARCHAR, \"using\" VARCHAR[], recognized VARCHAR[], \"mode\" VARCHAR[], vehicle STRUCT(dimension VARCHAR, comparison VARCHAR, \"value\" DOUBLE, unit VARCHAR)[]), \"between\" DOUBLE[])[], speed_limits STRUCT(min_speed STRUCT(\"value\" INTEGER, unit VARCHAR), max_speed STRUCT(\"value\" INTEGER, unit VARCHAR), is_max_speed_variable BOOLEAN, \"when\" STRUCT(during VARCHAR, heading VARCHAR, \"using\" VARCHAR[], recognized VARCHAR[], \"mode\" VARCHAR[], vehicle STRUCT(dimension VARCHAR, comparison VARCHAR, \"value\" DOUBLE, unit VARCHAR)[]), \"between\" DOUBLE[])[], confidence DOUBLE)"
+        type: "STRUCT(name VARCHAR, name_fr VARCHAR, name_nl VARCHAR, class VARCHAR, subclass VARCHAR, subclass_rules STRUCT(\"value\" VARCHAR, \"between\" DOUBLE[])[], connectors STRUCT(connector_id VARCHAR, \"at\" DOUBLE)[], road_surface STRUCT(\"value\" VARCHAR, \"between\" DOUBLE[])[], access_restrictions STRUCT(access_type VARCHAR, \"when\" STRUCT(during VARCHAR, heading VARCHAR, \"using\" VARCHAR[], recognized VARCHAR[], \"mode\" VARCHAR[], vehicle STRUCT(dimension VARCHAR, comparison VARCHAR, \"value\" DOUBLE, unit VARCHAR)[]), \"between\" DOUBLE[])[], speed_limits STRUCT(min_speed STRUCT(\"value\" INTEGER, unit VARCHAR), max_speed STRUCT(\"value\" INTEGER, unit VARCHAR), is_max_speed_variable BOOLEAN, \"when\" STRUCT(during VARCHAR, heading VARCHAR, \"using\" VARCHAR[], recognized VARCHAR[], \"mode\" VARCHAR[], vehicle STRUCT(dimension VARCHAR, comparison VARCHAR, \"value\" DOUBLE, unit VARCHAR)[]), \"between\" DOUBLE[])[], confidence DOUBLE)"
     semantic_mapping:
       root:
         id: { path: "id", source_type: "VARCHAR" }
@@ -29,6 +30,8 @@ contracts:
         version: { path: "version", source_type: "INTEGER" }
       misc:
         name: { path: "names.primary", source_type: "STRUCT(\"primary\" VARCHAR, ...)" }
+        name_fr: { path: "element_at(names.common, 'fr')[1]", source_type: "MAP(VARCHAR, VARCHAR)" }
+        name_nl: { path: "element_at(names.common, 'nl')[1]", source_type: "MAP(VARCHAR, VARCHAR)" }
         class: { path: "class", source_type: "VARCHAR" }
         subclass: { path: "subclass", source_type: "VARCHAR" }
         subclass_rules: { path: "subclass_rules", source_type: "STRUCT(...)[]" }

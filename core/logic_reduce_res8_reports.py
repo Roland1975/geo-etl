@@ -1,5 +1,5 @@
 # core/logic_reduce_res8_reports.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import time
 import logging
@@ -45,17 +45,22 @@ def hydrate_cartesian_cube_query(
     limit: Optional[int] = None,
     h3_res: Optional[int] = None
 ) -> List[Tuple[Any, ...]]:
-    """[TOOL-STATS-01] Late Cartesian Hydration (CROSS JOIN on active domains) with topological pruning."""
+    """[TOOL-STATS-01] Late Cartesian Hydration (CROSS JOIN on active domains) with topological & hierarchical pruning."""
     rng = range(1, max(1, min(5, num_dims)) + 1)
     res_flt = _resolve_target_res_filter(conn, report_id, stage_id, h3_res)
     ctes = ", ".join(
         f"dom_{i} AS (SELECT DISTINCT dim_{i} FROM v_cube WHERE report_id = '{report_id}' AND stage_id = '{stage_id}'{res_flt})"
         for i in rng
     )
-    topo_where = (
-        "WHERE (g.dim_3 = 'ISOLATED' AND g.dim_4 = 'NONE' AND g.dim_5 = '0') "
-        "OR (g.dim_3 != 'ISOLATED' AND g.dim_4 != 'NONE' AND g.dim_5 != '0')"
-    ) if (report_id == "topology_face_to_face" and num_dims >= 5) else ""
+    if report_id == "topology_face_to_face" and num_dims >= 5:
+        topo_where = (
+            "WHERE (g.dim_3 = 'ISOLATED' AND g.dim_4 = 'NONE' AND g.dim_5 = '0') "
+            "OR (g.dim_3 != 'ISOLATED' AND g.dim_4 != 'NONE' AND g.dim_5 != '0')"
+        )
+    elif report_id == "build_division_store":
+        topo_where = "WHERE COALESCE(a.cnt, 0) > 0"
+    else:
+        topo_where = ""
     return conn.execute(f"""
         WITH {ctes},
         cartesian_grid AS (SELECT {", ".join(f"dom_{i}.dim_{i}" for i in rng)} FROM {" CROSS JOIN ".join(f"dom_{i}" for i in rng)}),
@@ -129,6 +134,7 @@ class Res8ReportsReduceProcessor(BaseProcessor):
         h51 = tuple([f"Dim {i} ({dims_51[i - 1]})" for i in range(1, n51 + 1)] + ["Res 10 Cells", "Eligible Res 11", "Pct"])
         h52 = tuple([f"Dim {i} ({dims_52[i - 1]})" for i in range(1, n52 + 1)] + ["Res 11 Cells", "Parent Res 10", "Pct"])
         for stg_id, num_d, lim, r_filter, title, col_headers in [
+            ("build_division_store", 3, 250, resolution, f"STAGE : build_division_store (Res {resolution} — 3D Late Cartesian Hydration: Level x Subtype x Name)", ("Hierarchy Level", "Subtype", "Division Name (FR/NL)", "H3 Cells", "Unique Divisions", "Pct")),
             ("build_feature_store", 4, 250, resolution, f"STAGE : build_feature_store (Res {resolution} — 4D Late Cartesian Hydration)", ("Theme", "Type", "Primary Cat", "Secondary Cat", "Fragments", "Unique Entities", "Pct")),
             ("build_isochrone_origins", 3, None, None, "STAGE : build_isochrone_origins (3D Late Cartesian Hydration: Res x Domain x Infra)", ("Resolution", "Domain", "Infra Type", "Hits", "Unique Origins", "Pct")),
             ("topology_face_to_face", 5, 250, resolution, "STAGE : topology_face_to_face (5D Late Cartesian Hydration: Subtype x Class x Road x Pass x Corner)", ("Subtype", "Class", "Facing Road", "Best Pass", "Facing Count", "Buildings", "Active", "Pct")),
@@ -149,7 +155,7 @@ class Res8ReportsReduceProcessor(BaseProcessor):
         if metrics_rows:
             fmt_m: List[Tuple[str, ...]] = [(str(r[0]), f"{int(r[1])}m", str(r[2]), str(r[3]), f"{int(r[4]):,}", f"{int(r[5]):,}", str(r[6]), str(r[7]), str(r[8]), str(r[9])) for r in metrics_rows]
             (out_dir / "report_assemble_metrics.txt").write_text("\n".join(["=" * 115, "STAGE : assemble_metrics (4D Late Cartesian Hydration: Costing x Contour x Domain x Category)", "=" * 115, "", format_ascii_table(("Costing", "Contour", "Domain", "Category", "Origins", "Origins > 0", "Min", "Avg", "Med", "Max"), fmt_m), ""]), encoding="utf-8")
-
+            
     def process_reports(
         self,
         cube_path: Path,

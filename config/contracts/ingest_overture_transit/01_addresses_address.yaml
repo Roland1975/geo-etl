@@ -1,5 +1,5 @@
 # config/contracts/ingest_overture_transit/01_addresses_address.yaml
-# VERSION ID: 02
+# VERSION ID: 03
 document:
   title: "GeoParquet Data Contracts - Semantic Mapping Master (SSOT)"
   description: "Contrats stricts, exhaustifs et centralisés pour l'ingestion Overture Maps et les Baselines Transit. Définit le schéma d'extraction Data-Driven [REG-DL-01], le filtrage sémantique bi-niveau [REG-FLT-SEM-01] et le bouclier de validation Zero Trust [GLOBAL-ARC-36]."
@@ -11,7 +11,7 @@ contracts:
     metadata:
       target_crs: "OGC:CRS84"
       geometry: "Native Overture"
-      note: "Raw WGS84 extraction with semantic mapping."
+      note: "Raw WGS84 extraction with BOSA/OpenAddresses region and municipality hierarchy."
     columns:
       - name: "id"
         type: "VARCHAR"
@@ -24,7 +24,7 @@ contracts:
       - name: "version"
         type: "INTEGER"
       - name: "misc"
-        type: "STRUCT(street VARCHAR, number VARCHAR, unit VARCHAR, postcode VARCHAR, address_level VARCHAR, country VARCHAR, confidence DOUBLE)"
+        type: "STRUCT(street VARCHAR, number VARCHAR, unit VARCHAR, postcode VARCHAR, region VARCHAR, address_level VARCHAR, country VARCHAR, source_dataset VARCHAR, confidence DOUBLE)"
     semantic_mapping:
       root:
         id: { path: "id", source_type: "VARCHAR" }
@@ -37,7 +37,9 @@ contracts:
         number: { path: "number", source_type: "VARCHAR" }
         unit: { path: "unit", source_type: "VARCHAR" }
         postcode: { path: "postcode", source_type: "VARCHAR" }
-        address_level: { path: "address_levels[1].value", source_type: "STRUCT(\"value\" VARCHAR)[]" }
+        region: { path: "address_levels[1].value", source_type: "STRUCT(\"value\" VARCHAR)[]" }
+        address_level: { path: "COALESCE(address_levels[2].value, address_levels[1].value)", source_type: "STRUCT(\"value\" VARCHAR)[]" }
         country: { path: "country", source_type: "VARCHAR" }
+        source_dataset: { path: "sources[1].dataset", source_type: "STRUCT(..., dataset VARCHAR, ...)[]" }
         confidence: { path: "sources[1].confidence", source_type: "STRUCT(..., confidence DOUBLE, ...)[]" }
     filter_in: ""

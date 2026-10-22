@@ -1,5 +1,5 @@
 # core/utils_contract_validator.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
@@ -34,7 +34,8 @@ def validate_parquet_file_contract(
         }
         is_flat_h3 = "isochrone_h3_cell" in expected_contract
         is_wide_res11 = "h3_res11" in expected_contract
-        if is_flat_h3 or is_wide_res11:
+        is_div_bridge = "h3_cell" in expected_contract and "hierarchy_level" in expected_contract
+        if is_flat_h3 or is_wide_res11 or is_div_bridge:
             for act_col, act_type in actual_cols.items():
                 if "[" in act_type or any(t in act_type.upper() for t in ("LIST", "ARRAY", "STRUCT", "MAP")):
                     _raise_contract_error(
@@ -109,6 +110,21 @@ def validate_parquet_file_contract(
                 _raise_contract_error(
                     f"[GLOBAL-ARC-50] Z-Order Sorting Violation in {file_path.name}: "
                     f"Rows are not strictly ordered by h3_res11.",
+                    ValueError
+                )
+        if is_div_bridge and not is_empty:
+            unsorted_div = conn.execute(
+                f"SELECT COUNT(*) FROM ("
+                f"SELECT h3_cell, hierarchy_level, division_id, "
+                f"LAG(h3_cell) OVER () AS ph, LAG(hierarchy_level) OVER () AS pl, LAG(division_id) OVER () AS pd "
+                f"FROM read_parquet('{str_path}')"
+                f") WHERE ph > h3_cell OR (ph = h3_cell AND pl > hierarchy_level) "
+                f"OR (ph = h3_cell AND pl = hierarchy_level AND pd > division_id)"
+            ).fetchone()
+            if unsorted_div and unsorted_div[0] > 0:
+                _raise_contract_error(
+                    f"[GLOBAL-ARC-50] Z-Order Sorting Violation in {file_path.name}: "
+                    f"Rows are not strictly ordered by (h3_cell, hierarchy_level, division_id).",
                     ValueError
                 )
         return True

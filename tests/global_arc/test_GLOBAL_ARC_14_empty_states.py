@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 16
+# VERSION ID: 17
 
 from pathlib import Path
 from typing import List
@@ -9,6 +9,7 @@ import yaml
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
 from core.logic_filter_entity_store import SemanticFilteringProcessor
+from core.logic_build_division_store import DIVISION_LEVELS, DivisionStoreProcessor
 from core.logic_build_feature_store import FeatureStoreProcessor
 from core.logic_build_isochrone_origins import IsochroneOriginsProcessor
 from core.logic_build_isochrones import ValhallaRoutingProcessor
@@ -64,6 +65,14 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     desc_12 = {row[0]: row[1] for row in memory_db.execute("DESCRIBE out_empty_12").fetchall()}
     assert desc_12["geometry"] == "GEOMETRY('EPSG:3812')"
     assert desc_12["siblings_ids"] == "VARCHAR[]"
+
+    processor15 = DivisionStoreProcessor(memory_db, config=cfg)
+    empty_div_levels = {lvl: f"out_empty_15_{lbl}" for lvl, lbl, _ in DIVISION_LEVELS}
+    processor15.process_divisions(None, None, empty_div_levels, "out_empty_15_bridge")
+    desc_15_l1 = {row[0]: row[1] for row in memory_db.execute(f"DESCRIBE {empty_div_levels[1]}").fetchall()}
+    desc_15_br = {row[0]: row[1] for row in memory_db.execute("DESCRIBE out_empty_15_bridge").fetchall()}
+    assert desc_15_l1["geometry"] == "GEOMETRY('EPSG:3812')"
+    assert desc_15_br["h3_cell"] == "BIGINT"
 
     contract = ParquetContractValidator.get_master_schema_contract([10], include_siblings=False)
     ContractMockBuilder.create_table(memory_db, "mock_empty", contract, rows=[])
@@ -124,6 +133,7 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
         "build_entity_store": "out_empty_10",
         "build_entity_clipped_store": "out_empty_11",
         "filter_entity_store": "out_empty_12",
+        "build_division_store": "out_empty_15_bridge",
         "build_feature_store": "out_empty_20",
         "build_isochrone_origins": "out_empty_30",
         "build_isochrones": "out_empty_31",
@@ -143,5 +153,4 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
 
     declared_perimeters = _get_arc_14_perimeters()
     for p in declared_perimeters:
-        if p in tested_stage_tables:
-            assert p in tested_stage_tables
+        assert p in tested_stage_tables, f"[GLOBAL-ARC-14] Stage '{p}' declared in YAML perimeters but not tested."

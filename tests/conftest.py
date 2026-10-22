@@ -1,5 +1,5 @@
 # tests/conftest.py
-# VERSION ID: 41
+# VERSION ID: 42
 
 import pytest
 import duckdb
@@ -19,8 +19,9 @@ def get_mock_config() -> Dict[str, Any]:
     """
     Provides a globally compliant StrictConfig mock utilizing the immutable primary key 'id' nomenclature.
     [GLOBAL-ARC-25], [REG-WIDE-01] & [TOOL-STATS-01] Includes the unified hardware profiles, routing constraints,
-    build_entity_clipped_store (idx 11), filter_entity_store (idx 12), build_context_store_res10 (idx 51),
-    build_wide_feature_table_res11 (idx 52), and terminal OLAP stages map_res8_cube (idx 60) / reduce_res8_reports (idx 61).
+    build_entity_clipped_store (idx 11), filter_entity_store (idx 12), build_division_store (idx 15),
+    build_context_store_res10 (idx 51), build_wide_feature_table_res11 (idx 52),
+    and terminal OLAP stages map_res8_cube (idx 98) / reduce_res8_reports (idx 99).
     """
     wide_cube_dims = [
         "has_bld_residential",
@@ -71,6 +72,7 @@ def get_mock_config() -> Dict[str, Any]:
         },
 
         "global.cube_stage_dimensions": {
+            "build_division_store": ["hierarchy_level", "subtype", "name"],
             "build_feature_store": ["theme", "type", "primary_cat", "secondary_cat"],
             "build_isochrone_origins": ["resolution", "domain", "infra_type"],
             "build_isochrones": ["costing", "contour", "is_island"],
@@ -110,6 +112,7 @@ def get_mock_config() -> Dict[str, Any]:
             {"idx": 10, "id": "build_entity_store"},
             {"idx": 11, "id": "build_entity_clipped_store"},
             {"idx": 12, "id": "filter_entity_store"},
+            {"idx": 15, "id": "build_division_store"},
             {"idx": 20, "id": "build_feature_store"},
             {"idx": 30, "id": "build_isochrone_origins"},
             {"idx": 31, "id": "build_isochrones"},
@@ -120,13 +123,15 @@ def get_mock_config() -> Dict[str, Any]:
             {"idx": 50, "id": "topology_face_to_face"},
             {"idx": 51, "id": "build_context_store_res10"},
             {"idx": 52, "id": "build_wide_feature_table_res11"},
-            {"idx": 60, "id": "map_res8_cube"},
-            {"idx": 61, "id": "reduce_res8_reports"}
+            {"idx": 98, "id": "map_res8_cube"},
+            {"idx": 99, "id": "reduce_res8_reports"}
         ],
 
         "ingest_overture_transit.enabled": True,
-        "ingest_overture_transit.overture_release": "2024-04-16",
+        "ingest_overture_transit.overture_release": "2026-10-21.0",
         "ingest_overture_transit.overture_source_dataset": "overture",
+        "ingest_overture_transit.divisions_division": True,
+        "ingest_overture_transit.divisions_division_area": True,
 
         "build_entity_store.enabled": True,
         "build_entity_store.building_min_area_m2": 20.0,
@@ -149,6 +154,10 @@ def get_mock_config() -> Dict[str, Any]:
         "filter_entity_store.transit_route_filter_values": ["*"],
         "filter_entity_store.confidence": 0.7,
         "filter_entity_store.dedup_h3_resolution": 15,
+
+        "build_division_store.enabled": True,
+        "build_division_store.depends_on": ["ingest_overture_transit"],
+        "build_division_store.load_ingest_overture_transit_current_run": True,
 
         "build_feature_store.enabled": True,
 
@@ -251,6 +260,7 @@ def get_mock_config() -> Dict[str, Any]:
             "build_entity_store",
             "build_entity_clipped_store",
             "filter_entity_store",
+            "build_division_store",
             "build_feature_store",
             "build_isochrone_origins",
             "build_isochrones",
@@ -264,6 +274,7 @@ def get_mock_config() -> Dict[str, Any]:
         "map_res8_cube.load_build_entity_store_current_run": True,
         "map_res8_cube.load_build_entity_clipped_store_current_run": True,
         "map_res8_cube.load_filter_entity_store_current_run": True,
+        "map_res8_cube.load_build_division_store_current_run": True,
         "map_res8_cube.load_build_feature_store_current_run": True,
         "map_res8_cube.load_build_isochrone_origins_current_run": True,
         "map_res8_cube.load_build_isochrones_current_run": True,

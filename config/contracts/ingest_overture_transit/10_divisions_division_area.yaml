@@ -1,0 +1,43 @@
+# config/contracts/ingest_overture_transit/10_divisions_division_area.yaml
+# VERSION ID: 01
+contracts:
+  - executor: "exec_ingest_overture_transit"
+    theme: "divisions"
+    type: "division_area"
+    metadata:
+      target_crs: "OGC:CRS84"
+      geometry: "Native Overture"
+      note: "Administrative division polygon boundaries with bilingual FR/NL labels."
+    columns:
+      - name: "id"
+        type: "VARCHAR"
+      - name: "geometry"
+        type: "GEOMETRY('OGC:CRS84')"
+      - name: "theme"
+        type: "VARCHAR"
+      - name: "type"
+        type: "VARCHAR"
+      - name: "version"
+        type: "INTEGER"
+      - name: "misc"
+        type: "STRUCT(division_id VARCHAR, name VARCHAR, name_fr VARCHAR, name_nl VARCHAR, subtype VARCHAR, admin_level INTEGER, class VARCHAR, country VARCHAR, region VARCHAR, is_land BOOLEAN, is_territorial BOOLEAN)"
+    semantic_mapping:
+      root:
+        id: { path: "id", source_type: "VARCHAR" }
+        geometry: { path: "geometry", source_type: "GEOMETRY('OGC:CRS84')" }
+        theme: { path: "'divisions'", source_type: "CONSTANT" }
+        type: { path: "'division_area'", source_type: "CONSTANT" }
+        version: { path: "version", source_type: "INTEGER" }
+      misc:
+        division_id: { path: "division_id", source_type: "VARCHAR" }
+        name: { path: "names.primary", source_type: "STRUCT(\"primary\" VARCHAR, ...)" }
+        name_fr: { path: "element_at(names.common, 'fr')[1]", source_type: "MAP(VARCHAR, VARCHAR)" }
+        name_nl: { path: "element_at(names.common, 'nl')[1]", source_type: "MAP(VARCHAR, VARCHAR)" }
+        subtype: { path: "subtype", source_type: "VARCHAR" }
+        admin_level: { path: "admin_level", source_type: "INTEGER" }
+        class: { path: "class", source_type: "VARCHAR" }
+        country: { path: "country", source_type: "VARCHAR" }
+        region: { path: "region", source_type: "VARCHAR" }
+        is_land: { path: "is_land", source_type: "BOOLEAN" }
+        is_territorial: { path: "is_territorial", source_type: "BOOLEAN" }
+    filter_in: ""
