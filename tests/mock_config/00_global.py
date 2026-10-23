@@ -1,5 +1,5 @@
 # tests/mock_config/00_global.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from typing import Any, Dict
 
@@ -21,7 +21,9 @@ MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
     "global.parquet_row_group_size": 100000,
     "engine.max_memory_per_thread": "1GB",
     "engine.max_memory_global": "4GB",
+    "global.active_toi": "test_toi",
     "global.toi_name": "test_toi",
+    "global.toi_test_toi": [4.34, 50.80, 4.37, 50.82],
     "global.toi": [4.34, 50.80, 4.37, 50.82],
     "global.h3_resolutions": [8, 9, 10],
     "global.active_h3_resolution": 9,

@@ -1,0 +1,15 @@
+# docs/v1.22/yaml/specs/global_arc/GLOBAL_ARC_41.yaml
+# VERSION ID: 01
+specifications:
+  - id: "GLOBAL-ARC-41"
+    perimeters:
+      - "build_entity_store"
+      - "build_entity_clipped_store"
+      - "build_isochrones"
+      - "polyfill_isochrones"
+      - "smooth_isochrones"
+      - "compute_metrics"
+    title: "Disjoint Spatial & Z-Order Range Work Unit Isolation"
+    description: "L'espace est découpé en lots strictement disjoints via BaseMapReduceProcessor.compute_batches() : par batch_id équilibrés pour l'indexation (build_entity_store) et le découpage physique H3 (build_entity_clipped_store), par macro-cellules pré-calculées (macro_cell_res8) pour l'extraction WKB (build_isochrones) et le Polyfill (polyfill_isochrones), et par plages contiguës Z-Order d'origin_h3_cell (min_orig <= origin_h3_cell <= max_orig) pour le Lissage (smooth_isochrones) et les Métriques Map (compute_metrics), éradiquant toute duplication inter-workers."
+    implementation: "BaseMapReduceProcessor.compute_batches()"
+    test_binding: "test_GLOBAL_ARC_45_50_flat_telemetry.py"

@@ -1,5 +1,5 @@
 # Makefile
-# VERSION ID: 26
+# VERSION ID: 27
 
 # Détection de l'environnement (Hôte vs DevContainer)
 DOCKER_ENV := $(wildcard /.dockerenv)
@@ -34,8 +34,9 @@ etl:
 # DEVEX CLI & QA TOOLS
 # ==========================================
 activate:
-	@if [ -z "$(aliases)" ]; then echo "❌ Usage : make activate aliases=\"0-61\" [toi=...] [dataset=...]"; exit 1; fi
+	@if [ -z "$(aliases)" ]; then echo "❌ Usage : make activate aliases=\"0-99\" [release=...] [dataset=...] [toi=...]"; exit 1; fi
 	@CMD="python tools/toggle_aliases.py --aliases \"$(aliases)\""; \
+	if [ -n "$(release)" ]; then CMD="$$CMD --release \"$(release)\""; fi; \
 	if [ -n "$(toi)" ]; then CMD="$$CMD --toi \"$(toi)\""; fi; \
 	if [ -n "$(dataset)" ]; then CMD="$$CMD --dataset \"$(dataset)\""; fi; \
 	$(EXEC_SH) "$$CMD"

@@ -1,5 +1,5 @@
 # core/utils_logging_cli.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 import logging
 import re
@@ -101,6 +101,7 @@ def format_dag_routing_lines(config: Dict[str, Any], colorize: bool = False) -> 
     """
     [REG-GEN-SRC-01] & [GLOBAL-ARC-25] Builds the DAG & Fallback routing audit representation
     evaluating explicit (idx, id) pairs from dag.execution_order.
+    Only displays dependency routing lines for ACTIVE stages.
     """
     lines: List[str] = []
     execution_order = config["dag.execution_order"] if "dag.execution_order" in config else []
@@ -126,6 +127,8 @@ def format_dag_routing_lines(config: Dict[str, Any], colorize: bool = False) -> 
             else ("ACTIVE" if is_active else "INACTIVE")
         )
         lines.append(f"[{idx:02d}] [{dag_id.upper()}] {status}")
+        if not is_active:
+            continue
 
         depends_key = f"{dag_id}.depends_on"
         depends_on = config[depends_key] if depends_key in config else []

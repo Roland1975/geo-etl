@@ -1,0 +1,10 @@
+# docs/v1.22/yaml/specs/global_arc/GLOBAL_ARC_25.yaml
+# VERSION ID: 01
+specifications:
+  - id: "GLOBAL-ARC-25"
+    perimeters:
+      - "CONFIG"
+    title: "Strict Configuration Enforcement"
+    description: "Interdit l'accès permissif aux variables (pas de fallback par défaut dans le code). Lève immédiatement une KeyError (Fail-Fast) si des clés manquent dans le dictionnaire StrictConfig. Résout dynamiquement les profils matériels (CPU, I/O, RAM par thread)."
+    implementation: "StrictConfig"
+    test_binding: "test_GLOBAL_ARC_25_config.py, test_GLOBAL_ARC_25_ini_format.py"

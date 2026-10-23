@@ -1,0 +1,10 @@
+# docs/v1.22/yaml/specs/reg/REG_VAL_06.yaml
+# VERSION ID: 01
+specifications:
+  - id: "REG-VAL-06"
+    perimeters:
+      - "smooth_isochrones"
+    title: "Strict Adaptive Isochrone Hull Morphology"
+    description: "Exécuté de manière isolée et optionnelle dans smooth_isochrones. Sélectionne dynamiquement l'enveloppe morphologique optimale (Convex vs Concave lissé) selon le doublet (mode, contour) à partir des cellules H3 de polyfill_isochrones."
+    implementation: "core.logic_smooth_isochrones & core.udfs_morpho_hull.parse_hull_profile"
+    test_binding: "test_REG_VAL_06_adaptive_hull.py"

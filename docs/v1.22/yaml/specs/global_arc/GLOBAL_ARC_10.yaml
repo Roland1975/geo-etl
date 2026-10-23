@@ -1,0 +1,18 @@
+# docs/v1.22/yaml/specs/global_arc/GLOBAL_ARC_10.yaml
+# VERSION ID: 01
+specifications:
+  - id: "GLOBAL-ARC-10"
+    perimeters:
+      - "ingest_overture_transit"
+      - "build_entity_store"
+      - "build_entity_clipped_store"
+      - "filter_entity_store"
+      - "build_division_store"
+      - "build_feature_store"
+      - "build_isochrones"
+      - "smooth_isochrones"
+      - "build_wide_feature_table_res11"
+    title: "Geometric Data Contract & Static EPSG:4326 Ban"
+    description: "Impose ST_Multi dès l'ingestion, le système de projection Lambert 2008 (EPSG:3812), ST_SimplifyPreserveTopology dans build_entity_store, bannit statiquement toute occurrence d'EPSG:4326 dans le code Python et les fichiers SQL au profit exclusif de l'OGC:CRS84 et d'EPSG:3812, et force des types géométriques MULTI* stricts."
+    implementation: "enforce_strict_multipart_geometry()"
+    test_binding: "test_GLOBAL_ARC_10_geometry.py"

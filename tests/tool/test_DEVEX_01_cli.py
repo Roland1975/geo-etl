@@ -1,5 +1,5 @@
 # tests/tool/test_DEVEX_01_cli.py
-# VERSION ID: 09
+# VERSION ID: 12
 
 import time
 from pathlib import Path
@@ -41,13 +41,17 @@ def test_DEVEX_01_non_destructive_override_generation_and_resolution(tmp_path: P
     [TOOL-DEVEX-01] & [GLOBAL-ARC-35] Validates non-destructive override generation:
     1. Base config/ini/*.ini files remain 100% untouched.
     2. Every generated override/ISO_<date>_override.ini systematically stamps [global] active_toi
-       and [ingest_overture_transit] overture_source_dataset.
+       and [ingest_overture_transit] overture_release + overture_source_dataset without legacy fallback_dir noise.
     3. Case B (Partial selection) & Case A (Full DAG selection) resolve accurately via load_config.
     """
     ini_dir = tmp_path / "ini"
     ini_dir.mkdir()
     override_dir = tmp_path / "override"
     override_dir.mkdir()
+    runs_dir = tmp_path / "runs"
+    compat_stage = runs_dir / "ISO_20261020T100000_2026-10-21.0_uccle_commune_uccle_commune" / "00_ingest_overture_transit"
+    compat_stage.mkdir(parents=True)
+    (compat_stage / "places_place.parquet").write_bytes(b"PAR1")
 
     execution_order = [
         {"idx": 0, "id": "ingest_overture_transit"},
@@ -67,6 +71,7 @@ def test_DEVEX_01_non_destructive_override_generation_and_resolution(tmp_path: P
         "[ingest_overture_transit]\n"
         "enabled = True\n"
         "depends_on = []\n"
+        "overture_release = 2026-10-21.0\n"
         "overture_source_dataset = uccle_commune\n"
     )
     ingest_ini.write_text(ingest_raw, encoding="utf-8")
@@ -78,7 +83,6 @@ def test_DEVEX_01_non_destructive_override_generation_and_resolution(tmp_path: P
         'depends_on = ["ingest_overture_transit"]\n'
         "load_ingest_overture_transit_current_run = True\n"
         "fallback_ingest_overture_transit_dir = data/in/ingest_overture_transit_stable\n"
-        "fallback_ingest_overture_transit_run_id = ISO_20261001T120000\n"
         "fallback_dir = data/in/filter_entity_store_stable\n"
     )
     filter_ini.write_text(filter_raw, encoding="utf-8")
@@ -87,7 +91,8 @@ def test_DEVEX_01_non_destructive_override_generation_and_resolution(tmp_path: P
         {"filter_entity_store"},
         execution_order,
         ini_dir_name=ini_dir.as_posix(),
-        override_dir=override_dir
+        override_dir=override_dir,
+        runs_base_dir=runs_dir
     )
 
     assert ingest_ini.read_text(encoding="utf-8") == ingest_raw, "Immutable SSOT INI was modified!"
@@ -96,10 +101,16 @@ def test_DEVEX_01_non_destructive_override_generation_and_resolution(tmp_path: P
 
     override_b_content = override_b.read_text(encoding="utf-8")
     assert "[global]\nactive_toi = uccle_commune" in override_b_content
-    assert "overture_source_dataset = uccle_commune" in override_b_content
-    assert "[ingest_overture_transit]\noverture_source_dataset = uccle_commune\nenabled = false" in override_b_content
+    assert (
+        "[ingest_overture_transit]\n"
+        "overture_release = 2026-10-21.0\n"
+        "overture_source_dataset = uccle_commune\n"
+        "enabled = false"
+    ) in override_b_content
     assert "[filter_entity_store]\nenabled = true" in override_b_content
     assert "load_ingest_overture_transit_current_run = false" in override_b_content
+    assert f"fallback_ingest_overture_transit_dir = {compat_stage.as_posix()}" in override_b_content
+    assert "\nfallback_dir =" not in override_b_content
 
     merged_b = load_config(
         ini_dir_name=ini_dir.as_posix(),
@@ -120,7 +131,11 @@ def test_DEVEX_01_non_destructive_override_generation_and_resolution(tmp_path: P
     assert override_a.exists()
     override_a_content = override_a.read_text(encoding="utf-8")
     assert "[global]\nactive_toi = uccle_commune" in override_a_content
-    assert "[ingest_overture_transit]\noverture_source_dataset = uccle_commune" in override_a_content
+    assert (
+        "[ingest_overture_transit]\n"
+        "overture_release = 2026-10-21.0\n"
+        "overture_source_dataset = uccle_commune"
+    ) in override_a_content
 
     merged_a = load_config(
         ini_dir_name=ini_dir.as_posix(),

@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_35_dag_dispatcher.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import re
 import pytest
@@ -15,6 +15,7 @@ def test_GLOBAL_ARC_35_dag_orchestration_success_in_memory(tmp_path: Path) -> No
     """
     [GLOBAL-ARC-35] DAG Dispatcher Orchestration.
     Validates that `main.py` correctly iterates through `dag.execution_order`,
+    stamps the full run identity `ISO_<datetime>_<release>_<dataset>_<toi>`,
     resolves dynamic module imports, and executes them successfully.
     Runs 100% In-Memory by mocking the file system and module execution.
     """
@@ -33,6 +34,10 @@ def test_GLOBAL_ARC_35_dag_orchestration_success_in_memory(tmp_path: Path) -> No
         main.main()
 
         mock_freeze.assert_called_once()
+        frozen_run_dir = mock_freeze.call_args[0][0]
+        assert re.match(r"^ISO_\d{8}T\d{6}_2026-10-21\.0_overture_test_toi$", frozen_run_dir.name), (
+            f"Run directory name '{frozen_run_dir.name}' does not match expected ISO_<datetime>_<release>_<dataset>_<toi> pattern."
+        )
         mock_clean.assert_called_once()
 
         exec_order = config["dag.execution_order"]

@@ -10,7 +10,6 @@ MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
     "build_isochrone_origins.max_anchor_ring": 35,
 
     "build_isochrones.enabled": True,
-    "build_isochrones.qa_role": "isochrone_raw",
     "build_isochrones.depends_on": ["filter_entity_store", "build_isochrone_origins"],
     "build_isochrones.load_filter_entity_store_current_run": True,
     "build_isochrones.load_build_isochrone_origins_current_run": True,
@@ -21,12 +20,10 @@ MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
     "build_isochrones.habitable_roads_classes": ["primary", "secondary", "residential"],
 
     "polyfill_isochrones.enabled": True,
-    "polyfill_isochrones.qa_role": "coverage_matrix",
     "polyfill_isochrones.depends_on": ["build_isochrones"],
     "polyfill_isochrones.load_build_isochrones_current_run": True,
 
     "smooth_isochrones.enabled": True,
-    "smooth_isochrones.qa_role": "isochrone_smoothing",
     "smooth_isochrones.depends_on": ["polyfill_isochrones"],
     "smooth_isochrones.load_polyfill_isochrones_current_run": True,
     "smooth_isochrones.origin_window_size": 50,

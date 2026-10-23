@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: 29
+# VERSION ID: 31
 
 import sys
 import logging
@@ -54,7 +54,10 @@ main_logger = logging.getLogger("main")
 
 def main() -> None:
     start_time = time.time()
-    run_id = f"ISO_{datetime.now().strftime('%Y%m%dT%H%M%S')}"
+    release = str(CONFIG["ingest_overture_transit.overture_release"])
+    dataset = str(CONFIG["ingest_overture_transit.overture_source_dataset"])
+    toi = str(CONFIG["global.active_toi"]) if "global.active_toi" in CONFIG else str(CONFIG["global.toi_name"])
+    run_id = f"ISO_{datetime.now().strftime('%Y%m%dT%H%M%S')}_{release}_{dataset}_{toi}"
     base_dir = Path(str(CONFIG["global.output_base_dir"])) if "global.output_base_dir" in CONFIG else Path("data/runs")
     run_dir = base_dir / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
