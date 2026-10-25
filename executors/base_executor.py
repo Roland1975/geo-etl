@@ -1,5 +1,5 @@
 # executors/base_executor.py
-# VERSION ID: 08
+# VERSION ID: 10
 
 import logging
 from contextlib import contextmanager
@@ -46,13 +46,16 @@ class BaseExecutor:
             candidate = dep_dir / filename
             if candidate.exists():
                 return candidate
+            if filename.endswith(".parquet") and not filename.endswith(f"_{self.toi_name}.parquet"):
+                legacy = dep_dir / f"{filename[:-8]}_{self.toi_name}.parquet"
+                if legacy.exists():
+                    return legacy
         return None
 
     def get_active_schemas(self) -> List[str]:
         active: List[str] = []
         for s in OVERTURE_SCHEMAS:
-            stage_key = f"{self.dag_id}.{s}"
-            global_key = f"global.{s}"
+            stage_key, global_key = f"{self.dag_id}.{s}", f"global.{s}"
             if stage_key in self.config:
                 if bool(self.config[stage_key]):
                     active.append(s)
@@ -61,40 +64,29 @@ class BaseExecutor:
         return active
 
     def discover_upstream_schema_exprs(
-        self,
-        schemas: Optional[List[str]] = None,
-        dep_id: str = "filter_entity_store"
+        self, schemas: Optional[List[str]] = None, dep_id: str = "filter_entity_store"
     ) -> Dict[str, str]:
-        """
-        [GLOBAL-ARC-25] & [GLOBAL-ARC-31] Discovers upstream Parquet tables across active or specified schemas
-        without any permissive .get() access.
-        """
+        """[GLOBAL-ARC-25] & [GLOBAL-ARC-31] Discovers upstream Parquet tables across active or specified schemas."""
         target_schemas = schemas if schemas is not None else self.get_active_schemas()
         dep_dir = self.inputs_dict[dep_id] if dep_id in self.inputs_dict else None
         exprs: Dict[str, str] = {}
         for schema in target_schemas:
-            fname = f"{schema}_{self.toi_name}.parquet"
-            cand = (
-                (dep_dir / fname)
-                if (dep_dir is not None and (dep_dir / fname).exists())
-                else self.find_upstream_file(fname)
-            )
+            fname, legacy_fname = f"{schema}.parquet", f"{schema}_{self.toi_name}.parquet"
+            if dep_dir is not None and (dep_dir / fname).exists():
+                cand: Optional[Path] = dep_dir / fname
+            elif dep_dir is not None and (dep_dir / legacy_fname).exists():
+                cand = dep_dir / legacy_fname
+            else:
+                cand = self.find_upstream_file(fname)
             if cand is not None and cand.exists():
                 exprs[schema] = f"read_parquet('{cand.as_posix()}')"
         return exprs
 
     @contextmanager
     def managed_processor(
-        self,
-        proc_cls: Type[P],
-        context_id: str,
-        **proc_kwargs: Any
+        self, proc_cls: Type[P], context_id: str, **proc_kwargs: Any
     ) -> Iterator[Tuple[duckdb.DuckDBPyConnection, P]]:
-        """
-        [GLOBAL-ARC-23], [GLOBAL-ARC-27] & [GLOBAL-ARC-31] Context manager instantiating an isolated
-        DuckDB connection and processor, logging and propagating exceptions (Fail-Fast),
-        and guaranteeing processor.cleanup() and conn.close() on exit.
-        """
+        """[GLOBAL-ARC-23], [GLOBAL-ARC-27] & [GLOBAL-ARC-31] Context manager for isolated DuckDB processor lifecycle."""
         conn = get_duckdb_connection(self.config, context_id=context_id)
         if "config" not in proc_kwargs:
             proc_kwargs["config"] = self.config
@@ -116,10 +108,7 @@ class BaseExecutor:
         master_proc: Optional[P] = None,
         context_prefix: Optional[str] = None
     ) -> None:
-        """
-        [GLOBAL-ARC-31] & [GLOBAL-ARC-42] Executes multi-resolution builds concurrently across isolated
-        DuckDB worker connections managed via self.managed_processor.
-        """
+        """[GLOBAL-ARC-31] & [GLOBAL-ARC-42] Executes multi-resolution builds concurrently across worker connections."""
         pfx = context_prefix if context_prefix is not None else f"exec_worker_{self.dag_id}"
 
         def _worker(batch_res: List[int], chunk_id: int) -> None:
@@ -148,7 +137,6 @@ class BaseExecutor:
         res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
         raw_cnt = res[0] if res else 0
         count = int(raw_cnt) if isinstance(raw_cnt, (int, float)) else 0
-
         if bool(self.config["global.export_parquet"]):
             if strict_row_group or "global.parquet_row_group_size" in self.config:
                 try:
@@ -158,14 +146,12 @@ class BaseExecutor:
                 rg_clause = f", ROW_GROUP_SIZE {rg_size}"
             else:
                 rg_clause = ""
-
             order_clause = f" ORDER BY {order_by}" if order_by else ""
             conn.execute(
                 f"COPY (SELECT * FROM {table_name}{order_clause}) "
                 f"TO '{out_parquet.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD'{rg_clause})"
             )
             ParquetContractValidator.validate_file(conn, out_parquet, contract, require_misc=require_misc, rule_tag=rule_tag)
-
         return count
 
     def finalize_audits(
@@ -180,9 +166,7 @@ class BaseExecutor:
 
 
 class BaseRoutingExecutor(BaseExecutor):
-    """
-    [GLOBAL-ARC-31] & [REG-VAL-05] Specialized Base Class for Routing & Metrics Executors.
-    """
+    """[GLOBAL-ARC-31] & [REG-VAL-05] Specialized Base Class for Routing & Metrics Executors."""
     def __init__(self, config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dict[str, Path]) -> None:
         super().__init__(config, run_dir, alias_name, inputs_dict)
         try:
@@ -203,7 +187,7 @@ class BaseRoutingExecutor(BaseExecutor):
             yield profile, mode, contour, f"{mode}{sep}{contour}m"
 
     def iso_filename(self, mode: str, contour: int) -> str:
-        return f"isochrones_{mode}_{contour}m_{self.toi_name}.parquet"
+        return f"isochrones_{mode}_{contour}m.parquet"
 
     def metrics_filename(self, mode: str, contour: int) -> str:
-        return f"metrics_{mode}_{contour}m_{self.toi_name}.parquet"
+        return f"metrics_{mode}_{contour}m.parquet"

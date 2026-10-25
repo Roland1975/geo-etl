@@ -1,0 +1,16 @@
+# docs/v1.23/yaml/specs/reg/REG_VAL_05.yaml
+# VERSION ID: 01
+specifications:
+  - id: "REG-VAL-05"
+    perimeters:
+      - "build_isochrones"
+      - "polyfill_isochrones"
+      - "smooth_isochrones"
+      - "compute_metrics"
+      - "assemble_metrics"
+      - "build_context_store_res10"
+      - "build_wide_feature_table_res11"
+    title: "Parametric Routing Profiles (Global Scope)"
+    description: "Défini globalement pour piloter la séquence d'extraction des isochrones (build_isochrones), de polyfill (polyfill_isochrones), de lissage (smooth_isochrones), de consolidation analytique (compute_metrics / assemble_metrics) et des drapeaux booléens d'accessibilité (build_context_store_res10 / build_wide_feature_table_res11). Injecte les modificateurs de vitesse dans Valhalla."
+    implementation: "origin_anchor_h3_cell & costing_options"
+    test_binding: "test_REG_VAL_05_parametric.py"

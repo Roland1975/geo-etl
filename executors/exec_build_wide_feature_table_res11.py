@@ -1,5 +1,5 @@
 # executors/exec_build_wide_feature_table_res11.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -19,7 +19,7 @@ class BuildWideFeatureTableRes11Executor(BaseExecutor):
     DAG Stage 52: Targeted Res 10 -> Res 11 C++ Spatial Clipping & Wide Boolean Feature Table Executor.
     """
     def _discover_inputs(self) -> Tuple[Optional[str], Dict[str, str], Optional[str]]:
-        ctx_file = self.find_upstream_file(f"context_store_res10_{self.toi_name}.parquet")
+        ctx_file = self.find_upstream_file("context_store_res10.parquet")
         ctx_expr = f"read_parquet('{ctx_file.as_posix()}')" if ctx_file else None
 
         flt_tables = self.discover_upstream_schema_exprs(
@@ -27,7 +27,7 @@ class BuildWideFeatureTableRes11Executor(BaseExecutor):
             dep_id="filter_entity_store"
         )
 
-        topo_file = self.find_upstream_file(f"face_to_face_store_{self.toi_name}.parquet")
+        topo_file = self.find_upstream_file("face_to_face_store.parquet")
         topo_expr = f"read_parquet('{topo_file.as_posix()}')" if topo_file else None
         return ctx_expr, flt_tables, topo_expr
 
@@ -43,7 +43,7 @@ class BuildWideFeatureTableRes11Executor(BaseExecutor):
         ctx_expr, flt_tables, topo_expr = self._discover_inputs()
         contract = ParquetContractValidator.get_wide_feature_table_res11_contract(self.config)
         out_table = "out_wide_feature_table_res11"
-        out_parquet = self.out_dir / f"wide_feature_table_res11_{self.toi_name}.parquet"
+        out_parquet = self.out_dir / "wide_feature_table_res11.parquet"
 
         with self.managed_processor(WideFeatureTableRes11Processor, context_id=f"exec_{self.dag_id}") as (conn, processor):
             processor.process_wide_table(
@@ -67,7 +67,7 @@ class BuildWideFeatureTableRes11Executor(BaseExecutor):
                 f"Successfully built Wide Feature Table Res 11 -> \033[1;92m{count}\033[0m cells saved "
                 f"({out_parquet.name}). | {format_dual_docker_telemetry()}"
             )
-            self.finalize_audits(glob_pattern="wide_feature_table_res11_*.parquet", audit_fn=trigger_continuous_audits)
+            self.finalize_audits(glob_pattern="wide_feature_table_res11*.parquet", audit_fn=trigger_continuous_audits)
 
 
 def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:

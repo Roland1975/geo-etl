@@ -1,0 +1,20 @@
+# docs/v1.23/yaml/specs/global_arc/GLOBAL_ARC_42.yaml
+# VERSION ID: 01
+specifications:
+  - id: "GLOBAL-ARC-42"
+    perimeters:
+      - "GLOBAL"
+      - "build_entity_store"
+      - "build_entity_clipped_store"
+      - "filter_entity_store"
+      - "build_feature_store"
+      - "build_isochrone_origins"
+      - "build_isochrones"
+      - "polyfill_isochrones"
+      - "smooth_isochrones"
+      - "compute_metrics"
+      - "assemble_metrics"
+    title: "Anti-MVCC Map-Reduce & Asymmetric RAM/Thread Confinement"
+    description: "Allocation asymétrique dans get_duckdb_connection() et BaseMapReduceProcessor.init_worker_connection() : chaque worker isolé ('worker' in context_id) est bridé à PRAGMA threads=1 et reçoit un plafond RAM calculé par min(max_memory_per_thread, floor(max_memory_global / cpu_max_workers)) avec Spill-to-Disk dédié purgé dès close(). Les connexions maîtresses reçoivent max_memory_global et PRAGMA threads=cpu_max_workers pour accélérer les agrégations amont et les tris Z-Order finaux."
+    implementation: "core.engine.get_duckdb_connection(), BaseMapReduceProcessor.init_worker_connection() & TrackedDuckDBConnection.close()"
+    test_binding: "test_GLOBAL_ARC_40_44_scale_up.py"

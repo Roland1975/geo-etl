@@ -1,5 +1,5 @@
 # executors/exec_build_entity_clipped_store.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -34,13 +34,13 @@ class BuildEntityClippedStoreExecutor(BaseExecutor):
 
         for schema in self.get_active_schemas():
             theme, feature_type = schema.split("_", 1)
-            local_in = self.find_upstream_file(f"{schema}_{self.toi_name}.parquet")
+            local_in = self.find_upstream_file(f"{schema}.parquet")
             if not local_in:
                 logger.warning(f"Source file for {schema} not found in upstream dependency. Skipping.")
                 continue
 
             table_name = f"out_clipped_{schema}"
-            out_parquet = self.out_dir / f"{schema}_{self.toi_name}.parquet"
+            out_parquet = self.out_dir / f"{schema}.parquet"
             logger.info(f"Executing Physical H3 Clipping (Res {active_res}) for: {schema}...")
 
             with self.managed_processor(

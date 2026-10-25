@@ -1,5 +1,5 @@
 # executors/exec_build_division_store.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
@@ -22,11 +22,13 @@ class BuildDivisionStoreExecutor(BaseExecutor):
     """
     def _discover_inputs(self) -> Tuple[Optional[str], Optional[str]]:
         div_file = (
-            self.find_upstream_file(f"divisions_division_{self.toi_name}.parquet")
+            self.find_upstream_file("divisions_division.parquet")
+            or self.find_upstream_file("raw_divisions_division.parquet")
             or self.find_upstream_file(f"raw_divisions_division_{self.toi_name}.parquet")
         )
         area_file = (
-            self.find_upstream_file(f"divisions_division_area_{self.toi_name}.parquet")
+            self.find_upstream_file("divisions_division_area.parquet")
+            or self.find_upstream_file("raw_divisions_division_area.parquet")
             or self.find_upstream_file(f"raw_divisions_division_area_{self.toi_name}.parquet")
         )
         div_expr = f"read_parquet('{div_file.as_posix()}')" if div_file else None
@@ -64,7 +66,7 @@ class BuildDivisionStoreExecutor(BaseExecutor):
 
             total_contours = 0
             for lvl, label, _ in DIVISION_LEVELS:
-                out_pq = self.out_dir / f"division_{label}_{self.toi_name}.parquet"
+                out_pq = self.out_dir / f"division_{label}.parquet"
                 cnt = self.export_and_validate(
                     conn=conn,
                     table_name=level_tables[lvl],
@@ -80,7 +82,7 @@ class BuildDivisionStoreExecutor(BaseExecutor):
                     f"   -> Exported Division Contour [{label}] -> \033[1;92m{cnt}\033[0m features ({out_pq.name})."
                 )
 
-            bridge_pq = self.out_dir / f"division_h3_res9_bridge_{self.toi_name}.parquet"
+            bridge_pq = self.out_dir / "division_h3_res9_bridge.parquet"
             bridge_cnt = self.export_and_validate(
                 conn=conn,
                 table_name=bridge_table,

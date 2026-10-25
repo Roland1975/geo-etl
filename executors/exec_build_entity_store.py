@@ -1,5 +1,5 @@
 # executors/exec_build_entity_store.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import logging
 from pathlib import Path
@@ -36,7 +36,8 @@ class BuildEntityStoreExecutor(BaseExecutor):
         for schema in self.get_active_schemas():
             theme, feature_type = schema.split("_", 1)
             local_in = (
-                self.find_upstream_file(f"{schema}_{self.toi_name}.parquet")
+                self.find_upstream_file(f"{schema}.parquet")
+                or self.find_upstream_file(f"raw_{schema}.parquet")
                 or self.find_upstream_file(f"raw_{schema}_{self.toi_name}.parquet")
             )
             if not local_in:
@@ -44,7 +45,7 @@ class BuildEntityStoreExecutor(BaseExecutor):
                 continue
 
             table_name = f"out_master_{schema}"
-            out_parquet = self.out_dir / f"{schema}_{self.toi_name}.parquet"
+            out_parquet = self.out_dir / f"{schema}.parquet"
             logger.info(f"Executing H3 Indexing & Geometry processing for: {schema}...")
 
             with self.managed_processor(

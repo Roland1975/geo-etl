@@ -1,5 +1,5 @@
 # executors/exec_filter_entity_store.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 import logging
 from pathlib import Path
@@ -32,7 +32,7 @@ class FilterEntityStoreExecutor(BaseExecutor):
 
         for schema in self.get_active_schemas():
             theme, feature_type = schema.split("_", 1)
-            local_in = self.find_upstream_file(f"{schema}_{self.toi_name}.parquet")
+            local_in = self.find_upstream_file(f"{schema}.parquet")
             if not local_in:
                 logger.warning(f"Source file for {schema} not found in any upstream dependency. Skipping.")
                 continue
@@ -47,7 +47,7 @@ class FilterEntityStoreExecutor(BaseExecutor):
                 raise
 
             table_name = f"out_filtered_{schema}"
-            out_parquet = self.out_dir / f"{schema}_{self.toi_name}.parquet"
+            out_parquet = self.out_dir / f"{schema}.parquet"
             logger.info(f"Applying semantic and quality filters for: {schema}...")
 
             with self.managed_processor(SemanticFilteringProcessor, context_id=f"exec_flt_{schema}") as (conn, processor):

@@ -1,5 +1,5 @@
 # tests/reg/test_REG_WIDE_01_res10_res11.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from pathlib import Path
 from typing import Dict, Tuple
@@ -117,10 +117,10 @@ def build_wide_res10_res11_fixture(
         s_dir.mkdir(parents=True, exist_ok=True)
         stage_dirs[stg] = s_dir
 
-    test_obj.db.execute(f"COPY mock_flt_bld TO '{(stage_dirs['filter_entity_store'] / 'buildings_building_test_toi.parquet').as_posix()}' (FORMAT PARQUET)")
-    test_obj.db.execute(f"COPY mock_topo_store TO '{(stage_dirs['topology_face_to_face'] / 'face_to_face_store_test_toi.parquet').as_posix()}' (FORMAT PARQUET)")
-    test_obj.db.execute(f"COPY out_ctx_res10 TO '{(stage_dirs['build_context_store_res10'] / 'context_store_res10_test_toi.parquet').as_posix()}' (FORMAT PARQUET)")
-    test_obj.db.execute(f"COPY out_wide_res11 TO '{(stage_dirs['build_wide_feature_table_res11'] / 'wide_feature_table_res11_test_toi.parquet').as_posix()}' (FORMAT PARQUET)")
+    test_obj.db.execute(f"COPY mock_flt_bld TO '{(stage_dirs['filter_entity_store'] / 'buildings_building.parquet').as_posix()}' (FORMAT PARQUET)")
+    test_obj.db.execute(f"COPY mock_topo_store TO '{(stage_dirs['topology_face_to_face'] / 'face_to_face_store.parquet').as_posix()}' (FORMAT PARQUET)")
+    test_obj.db.execute(f"COPY out_ctx_res10 TO '{(stage_dirs['build_context_store_res10'] / 'context_store_res10.parquet').as_posix()}' (FORMAT PARQUET)")
+    test_obj.db.execute(f"COPY out_wide_res11 TO '{(stage_dirs['build_wide_feature_table_res11'] / 'wide_feature_table_res11.parquet').as_posix()}' (FORMAT PARQUET)")
 
     return c8_int, c9_int, c10_int, run_dir, stage_dirs
 
@@ -135,7 +135,7 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
     def test_REG_WIDE_01_context_store_res10_and_wide_table_res11_contracts(self) -> None:
         _, _, _, _, stage_dirs = build_wide_res10_res11_fixture(self)
 
-        pq_ctx = stage_dirs["build_context_store_res10"] / "context_store_res10_test_toi.parquet"
+        pq_ctx = stage_dirs["build_context_store_res10"] / "context_store_res10.parquet"
         contract_51 = ParquetContractValidator.get_context_store_res10_contract()
         assert ParquetContractValidator.validate_file(self.db, pq_ctx, contract_51, require_misc=False, rule_tag="[REG-WIDE-01]")
 
@@ -156,7 +156,7 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
         """).fetchone()
         assert row_51 == (True, True, True, True, True, True, True, True, True, True, True)
 
-        pq_wide = stage_dirs["build_wide_feature_table_res11"] / "wide_feature_table_res11_test_toi.parquet"
+        pq_wide = stage_dirs["build_wide_feature_table_res11"] / "wide_feature_table_res11.parquet"
         contract_52 = ParquetContractValidator.get_wide_feature_table_res11_contract(self.config)
         assert ParquetContractValidator.validate_file(self.db, pq_wide, contract_52, require_misc=False, rule_tag="[REG-WIDE-01]")
         self.assert_count("out_wide_res11", 7)

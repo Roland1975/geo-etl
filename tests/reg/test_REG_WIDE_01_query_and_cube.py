@@ -1,5 +1,5 @@
 # tests/reg/test_REG_WIDE_01_query_and_cube.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import pytest
 
@@ -72,7 +72,7 @@ class TestRegWide01QueryAndCube(BaseGeoETLTest):
         self.config["global.export_parquet"] = True
         run_map_res8_cube(self.config, run_dir, "map_res8_cube", stage_dirs)
         cube_dir = get_stage_run_dir(self.config, run_dir, "map_res8_cube")
-        cube_pq = cube_dir / "datamart_res8_cube_res9_test_toi.parquet"
+        cube_pq = cube_dir / "datamart_res8_cube_res9.parquet"
 
         topo_cube_rows = self.db.execute(f"""
             SELECT dim_1, dim_3, dim_4, dim_5, n_obs, n_active
@@ -104,7 +104,7 @@ class TestRegWide01QueryAndCube(BaseGeoETLTest):
 
         run_reduce_res8_reports(self.config, run_dir, "reduce_res8_reports", {"map_res8_cube": cube_dir})
         reports_dir = get_stage_run_dir(self.config, run_dir, "reduce_res8_reports")
-        reduced_pq = reports_dir / "datamart_reduced_reports_res9_test_toi.parquet"
+        reduced_pq = reports_dir / "datamart_reduced_reports_res9.parquet"
         assert reduced_pq.exists()
 
         wide11_reduced = self.db.execute(f"""

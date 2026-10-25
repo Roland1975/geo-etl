@@ -1,0 +1,11 @@
+# docs/v1.23/yaml/specs/global_arc/GLOBAL_ARC_35.yaml
+# VERSION ID: 03
+specifications:
+  - id: "GLOBAL-ARC-35"
+    perimeters:
+      - "DEVEX"
+      - "CONFIG"
+    title: "Non-Destructive INI Override System & Dynamic DAG Routing"
+    description: "Les fichiers config/ini/*.ini constituent le SSOT immuable par défaut et ne sont jamais modifiés par make activate. Toute activation d'étapes génère un fichier horodaté override/ISO_<date>_override.ini incluant systématiquement l'en-tête à 2 lignes, [global] active_toi et [ingest_overture_transit] overture_release + overture_source_dataset, résout dynamiquement les fallback_<dep>_dir depuis les runs compatibles data/runs/ISO_*_<release>_<dataset>_<toi>, et fusionne l'état (reverse=True) au chargement de StrictConfig."
+    implementation: "tools/toggle_aliases.py, tools/utils_toggle_aliases.py & config/settings.py"
+    test_binding: "test_DEVEX_01_cli.py, test_DEVEX_01_fallback.py, test_GLOBAL_ARC_25_config.py, test_GLOBAL_ARC_30_ssot_yaml_syntax.py, test_GLOBAL_ARC_35_dag_dispatcher.py"

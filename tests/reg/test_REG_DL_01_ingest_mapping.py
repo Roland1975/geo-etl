@@ -1,5 +1,5 @@
 # tests/reg/test_REG_DL_01_ingest_mapping.py
-# VERSION ID: 15
+# VERSION ID: 16
 
 from pathlib import Path
 from typing import Dict, Any
@@ -168,16 +168,16 @@ def test_REG_DL_01_bilingual_divisions_and_build_division_store(
 
     ContractMockBuilder.create_table(memory_db, "mock_divs", div_contract, div_rows)
     ContractMockBuilder.create_table(memory_db, "mock_areas", area_contract, area_rows)
-    memory_db.execute(f"COPY mock_divs TO '{(ingest_dir / 'divisions_division_test_toi.parquet').as_posix()}' (FORMAT PARQUET)")
-    memory_db.execute(f"COPY mock_areas TO '{(ingest_dir / 'divisions_division_area_test_toi.parquet').as_posix()}' (FORMAT PARQUET)")
+    memory_db.execute(f"COPY mock_divs TO '{(ingest_dir / 'divisions_division.parquet').as_posix()}' (FORMAT PARQUET)")
+    memory_db.execute(f"COPY mock_areas TO '{(ingest_dir / 'divisions_division_area.parquet').as_posix()}' (FORMAT PARQUET)")
 
     run_build_division_store(cfg, run_dir, "build_division_store", {"ingest_overture_transit": ingest_dir})
 
     div_out_dir = get_stage_run_dir(cfg, run_dir, "build_division_store")
-    l1_pq = div_out_dir / "division_L1_country_test_toi.parquet"
-    l3_pq = div_out_dir / "division_L3_admin_test_toi.parquet"
-    l5_pq = div_out_dir / "division_L5_neighborhood_test_toi.parquet"
-    bridge_pq = div_out_dir / "division_h3_res9_bridge_test_toi.parquet"
+    l1_pq = div_out_dir / "division_L1_country.parquet"
+    l3_pq = div_out_dir / "division_L3_admin.parquet"
+    l5_pq = div_out_dir / "division_L5_neighborhood.parquet"
+    bridge_pq = div_out_dir / "division_h3_res9_bridge.parquet"
 
     assert l1_pq.exists() and l3_pq.exists() and l5_pq.exists() and bridge_pq.exists()
 

@@ -1,5 +1,5 @@
 # executors/exec_map_res8_cube.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -27,7 +27,7 @@ class MapRes8CubeExecutor(BaseExecutor):
 
         contract = ParquetContractValidator._get_contract("exec_map_res8_cube")
         out_table = f"out_res8_cube_res{active_res}"
-        out_parquet = self.out_dir / f"datamart_res8_cube_res{active_res}_{self.toi_name}.parquet"
+        out_parquet = self.out_dir / f"datamart_res8_cube_res{active_res}.parquet"
 
         with self.managed_processor(Res8CubeMapProcessor, context_id=f"exec_{self.dag_id}") as (conn, processor):
             processor.process_cube(

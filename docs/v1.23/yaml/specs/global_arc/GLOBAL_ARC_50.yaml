@@ -1,0 +1,18 @@
+# docs/v1.23/yaml/specs/global_arc/GLOBAL_ARC_50.yaml
+# VERSION ID: 01
+specifications:
+  - id: "GLOBAL-ARC-50"
+    perimeters:
+      - "build_division_store"
+      - "build_isochrones"
+      - "polyfill_isochrones"
+      - "smooth_isochrones"
+      - "compute_metrics"
+      - "build_context_store_res10"
+      - "build_wide_feature_table_res11"
+      - "map_res8_cube"
+      - "reduce_res8_reports"
+    title: "Parquet Spatial Z-Ordering, Hash Joins & Contiguous Range Skipping"
+    description: "Impose un tri physique strict avant l'écriture Parquet (ORDER BY h3_cell, hierarchy_level, division_id sur build_division_store, ORDER BY origin_h3_cell, costing, contour sur build_isochrones et smooth_isochrones, ORDER BY origin_h3_cell, isochrone_h3_cell sur polyfill_isochrones, ORDER BY h3_res10, h3_res9, h3_res8 sur build_context_store_res10, ORDER BY h3_res11, h3_res10, h3_res9, h3_res8 sur build_wide_feature_table_res11, et ORDER BY macro_cell_res8, h3_res, h3_cell sur map_res8_cube), des jointures d'égalité pure (Hash Join sans OR) et un filtrage aval par plages contiguës (WHERE origin_h3_cell >= min_orig AND origin_h3_cell <= max_orig) pour maximiser le saut de blocs via les Zone Maps Parquet."
+    implementation: "ORDER BY h3_cell, hierarchy_level, division_id / ORDER BY origin_h3_cell, isochrone_h3_cell / ORDER BY h3_res11, h3_res10, h3_res9, h3_res8"
+    test_binding: "test_REG_H3_SCH_02_03_contracts.py, test_GLOBAL_ARC_45_50_flat_telemetry.py, test_REG_WIDE_01_res10_res11.py, test_REG_WIDE_01_query_and_cube.py"

@@ -1,5 +1,5 @@
 # executors/exec_build_feature_store.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 import logging
 from pathlib import Path
@@ -30,10 +30,14 @@ class BuildFeatureStoreExecutor(BaseExecutor):
                 continue
 
             other_longer_schemas = [s for s in OVERTURE_SCHEMAS if s != schema and s.startswith(f"{schema}_")]
-            input_files = []
+            input_files: List[Path] = []
             for dep_dir in self.inputs_dict.values():
+                exact_cand = dep_dir / f"{schema}.parquet"
+                if exact_cand.exists():
+                    input_files.append(exact_cand)
+                    break
                 candidates = [
-                    c for c in dep_dir.glob(f"{schema}_*.parquet")
+                    c for c in sorted(dep_dir.glob(f"{schema}_*.parquet"))
                     if not any(c.stem.startswith(f"{longer}_") for longer in other_longer_schemas)
                 ]
                 if candidates:
@@ -77,7 +81,7 @@ class BuildFeatureStoreExecutor(BaseExecutor):
                 source_tables.append(view_name)
 
             out_table = f"out_feature_store_res{res}"
-            out_file = self.out_dir / f"feature_store_res{res}_{self.toi_name}.parquet"
+            out_file = self.out_dir / f"feature_store_res{res}.parquet"
 
             logger.info(f"      -> [Worker {chunk_id}] Building Node Schema for Resolution {res}...")
             worker_proc.process_feature_store(

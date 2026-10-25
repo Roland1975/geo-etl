@@ -1,0 +1,10 @@
+# docs/v1.23/yaml/specs/global_arc/GLOBAL_ARC_32.yaml
+# VERSION ID: 01
+specifications:
+  - id: "GLOBAL-ARC-32"
+    perimeters:
+      - "smooth_isochrones"
+    title: "Strict Geometric Lineage (Anti-Source Confusion)"
+    description: "L'enveloppe geom_h3_hull calculée dans smooth_isochrones doit découler strictement de l'agrégat spatial des cellules H3 issues du polyfill (polyfill_isochrones), et non de l'isoligne Valhalla brute (build_isochrones)."
+    implementation: "_group_flat_cells_to_multipolygon_arrow() -> adaptive_hull_arrow_udf()"
+    test_binding: "test_REG_VAL_06_adaptive_hull.py"

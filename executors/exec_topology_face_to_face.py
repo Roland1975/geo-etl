@@ -1,5 +1,5 @@
 # executors/exec_topology_face_to_face.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import logging
 import ast
@@ -37,13 +37,13 @@ class TopologyFaceToFaceExecutor(BaseExecutor):
             logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
             raise e
 
-        road_file = self.find_upstream_file(f"transportation_segment_{self.toi_name}.parquet")
-        bld_file = self.find_upstream_file(f"buildings_building_{self.toi_name}.parquet")
+        road_file = self.find_upstream_file("transportation_segment.parquet")
+        bld_file = self.find_upstream_file("buildings_building.parquet")
 
         out_table_a = "out_table_a_rays"
         out_table_b = "out_table_b_store"
-        out_parquet_a = self.out_dir / f"face_to_face_rays_{self.toi_name}.parquet"
-        out_parquet_b = self.out_dir / f"face_to_face_store_{self.toi_name}.parquet"
+        out_parquet_a = self.out_dir / "face_to_face_rays.parquet"
+        out_parquet_b = self.out_dir / "face_to_face_store.parquet"
 
         with self.managed_processor(TopologyProcessor, context_id=f"exec_topo_{self.dag_id}") as (conn, processor):
             if not road_file or not bld_file:

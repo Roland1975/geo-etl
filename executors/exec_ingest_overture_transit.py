@@ -1,5 +1,5 @@
 # executors/exec_ingest_overture_transit.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 import logging
 from pathlib import Path
@@ -50,7 +50,7 @@ class IngestOvertureTransitExecutor(BaseExecutor):
         ) as (conn, processor):
             for schema in schemas_to_run:
                 theme, feature_type = schema.split("_", 1)
-                out_file = self.out_dir / f"{schema}_{self.toi_name}.parquet"
+                out_file = self.out_dir / f"{schema}.parquet"
 
                 contract = next(
                     (

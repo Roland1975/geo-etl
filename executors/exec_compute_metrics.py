@@ -1,5 +1,5 @@
 # executors/exec_compute_metrics.py
-# VERSION ID: 19
+# VERSION ID: 20
 
 import logging
 from pathlib import Path
@@ -36,7 +36,7 @@ class ComputeMetricsExecutor(BaseRoutingExecutor):
             for profile, costing, contour, task_label in self.iter_routing_profiles(sep="_"):
                 target_res = int(profile["target_res"]) if "target_res" in profile else default_res
 
-                fs_filename = f"feature_store_res{target_res}_{self.toi_name}.parquet"
+                fs_filename = f"feature_store_res{target_res}.parquet"
                 matrix_filename = self.iso_filename(costing, contour)
 
                 fs_file = self.find_upstream_file(fs_filename)

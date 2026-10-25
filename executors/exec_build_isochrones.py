@@ -1,5 +1,5 @@
 # executors/exec_build_isochrones.py
-# VERSION ID: 19
+# VERSION ID: 20
 
 import logging
 from pathlib import Path
@@ -32,8 +32,8 @@ class BuildIsochronesExecutor(BaseRoutingExecutor):
 
         for profile, mode, contour, task_label in self.iter_routing_profiles(sep="-"):
             origin_res = int(profile["origin_res"]) if "origin_res" in profile else default_res
-            src_filename = f"routing_origins_res{origin_res}_{self.toi_name}.parquet"
-            src_file = self.find_upstream_file(src_filename) or self.find_upstream_file(f"routing_origins_{self.toi_name}.parquet")
+            src_filename = f"routing_origins_res{origin_res}.parquet"
+            src_file = self.find_upstream_file(src_filename) or self.find_upstream_file("routing_origins.parquet")
             if not src_file:
                 logger.warning(f"Routing Origins output '{src_filename}' missing in upstream dependencies. Skipping {task_label}.")
                 continue

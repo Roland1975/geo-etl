@@ -1,8 +1,10 @@
 # tests/tool/test_TOOL_STATS_01_cube_reports.py
-# VERSION ID: 01
+# VERSION ID: 02
 
+import logging
 from pathlib import Path
 import duckdb
+import pytest
 
 from core.logic_reduce_res8_reports import hydrate_cartesian_cube_query
 from core.parquet_contracts import ParquetContractValidator
@@ -15,7 +17,8 @@ from tests.utils_mock import ContractMockBuilder
 
 def test_TOOL_STATS_01_dag_stages_cube_and_late_cartesian_hydration(
     memory_db: duckdb.DuckDBPyConnection,
-    tmp_path: Path
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture
 ) -> None:
     """
     [TOOL-STATS-01], [GLOBAL-ARC-36] & [PRIMARY_KEY_ID_NOMENCLATURE] Validates map_res8_cube and reduce_res8_reports:
@@ -23,7 +26,7 @@ def test_TOOL_STATS_01_dag_stages_cube_and_late_cartesian_hydration(
        keyed strictly by immutable stage_id ('build_entity_store') across resolutions [8, 9, 10].
     2. Reduce Phase exports a contract-validated Reduced OLAP Data Mart Parquet (datamart_reduced_reports_*.parquet)
        with cellular distribution stats (n_cells, min_val, max_val, avg_val, std_val, med_val), top 200 h3_cells,
-       Late Cartesian Hydration (is_cartesian_zero), and ASCII reports (.txt).
+       Late Cartesian Hydration (is_cartesian_zero), and real-time logged ASCII reports (.txt).
     """
     config = get_mock_config()
     config["global.export_parquet"] = True
@@ -43,13 +46,13 @@ def test_TOOL_STATS_01_dag_stages_cube_and_late_cartesian_hydration(
         {"id": "'p2'", "theme": "'places'", "type": "'place'", "misc": "{'basic_category': 'cafe', 'category': 'coffee_shop'}", **h3_cols},
     ]
     ContractMockBuilder.create_table(memory_db, "mock_places_cube", contract, rows)
-    pq_places = ent_dir / "places_place_test_toi.parquet"
+    pq_places = ent_dir / "places_place.parquet"
     memory_db.execute(f"COPY mock_places_cube TO '{pq_places.as_posix()}' (FORMAT PARQUET)")
 
     run_map_res8_cube(config, run_dir, "map_res8_cube", {"build_entity_store": ent_dir})
 
     cube_dir = get_stage_run_dir(config, run_dir, "map_res8_cube")
-    cube_path = cube_dir / "datamart_res8_cube_res9_test_toi.parquet"
+    cube_path = cube_dir / "datamart_res8_cube_res9.parquet"
     assert cube_path.exists(), "[TOOL-STATS-01] map_res8_cube failed to generate the multi-resolution sparse cube Parquet."
 
     cube_cols = [str(r[0]) for r in memory_db.execute(f"DESCRIBE SELECT * FROM read_parquet('{cube_path.as_posix()}')").fetchall()]
@@ -63,9 +66,14 @@ def test_TOOL_STATS_01_dag_stages_cube_and_late_cartesian_hydration(
     hydrated = hydrate_cartesian_cube_query(memory_db, "places_place", "build_entity_store", num_dims=2, h3_res=9)
     assert len(hydrated) == 4, "Late Cartesian Hydration across 2x2 active domains at Res 9 must yield 4 rows."
 
-    run_reduce_res8_reports(config, run_dir, "reduce_res8_reports", {"map_res8_cube": cube_dir})
+    with caplog.at_level(logging.INFO):
+        run_reduce_res8_reports(config, run_dir, "reduce_res8_reports", {"map_res8_cube": cube_dir})
+
+    assert "Generated ASCII Report:" in caplog.text
+    assert "places_place_build_entity_store.txt" in caplog.text
+
     reports_dir = get_stage_run_dir(config, run_dir, "reduce_res8_reports")
-    reduced_pq = reports_dir / "datamart_reduced_reports_res9_test_toi.parquet"
+    reduced_pq = reports_dir / "datamart_reduced_reports_res9.parquet"
     assert reduced_pq.exists(), "[TOOL-STATS-01] reduce_res8_reports failed to export datamart_reduced_reports Parquet."
 
     reduced_contract = ParquetContractValidator.get_reduced_reports_contract()

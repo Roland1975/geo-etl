@@ -1,0 +1,10 @@
+# docs/v1.23/yaml/specs/global_arc/GLOBAL_CFG_02.yaml
+# VERSION ID: 01
+specifications:
+  - id: "GLOBAL-CFG-2"
+    perimeters:
+      - "GLOBAL"
+    title: "Granular Stage Activation"
+    description: "Contrôle le déroulement global de l'architecture DAG étape par étape via la clé primaire id, en lisant des interrupteurs booléens explicites dans la configuration INI."
+    implementation: "settings.ini"
+    test_binding: "test_GLOBAL_ARC_25_config.py, test_GLOBAL_ARC_35_dag_dispatcher.py, test_DEVEX_01_cli.py"

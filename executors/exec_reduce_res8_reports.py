@@ -1,5 +1,5 @@
 # executors/exec_reduce_res8_reports.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -31,18 +31,15 @@ class ReduceRes8ReportsExecutor(BaseExecutor):
         export_ascii_key = f"{self.dag_id}.export_ascii_txt"
         export_ascii = bool(self.config[export_ascii_key]) if export_ascii_key in self.config else True
 
-        cube_filename = f"datamart_res8_cube_res{active_res}_{self.toi_name}.parquet"
-        cube_file = (
-            self.find_upstream_file(cube_filename)
-            or self.find_upstream_file(f"datamart_res8_cube_res{active_res}.parquet")
-        )
+        cube_filename = f"datamart_res8_cube_res{active_res}.parquet"
+        cube_file = self.find_upstream_file(cube_filename)
         if not cube_file:
             logger.warning(f"[GLOBAL-ARC-14] Upstream cube '{cube_filename}' not found. Skipping Reduce reports.")
             return
 
         contract = ParquetContractValidator.get_reduced_reports_contract()
         out_table = f"out_reduced_reports_res{active_res}"
-        out_parquet = self.out_dir / f"datamart_reduced_reports_res{active_res}_{self.toi_name}.parquet"
+        out_parquet = self.out_dir / f"datamart_reduced_reports_res{active_res}.parquet"
         cell_filter = parse_cell_filter_list(raw_cell_filter)
 
         with self.managed_processor(Res8ReportsReduceProcessor, context_id=f"exec_{self.dag_id}") as (conn, processor):

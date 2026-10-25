@@ -1,5 +1,5 @@
 # executors/exec_build_isochrone_origins.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import logging
 from pathlib import Path
@@ -23,7 +23,7 @@ class BuildIsochroneOriginsExecutor(BaseExecutor):
     def _discover_network_files(self) -> Dict[str, str]:
         discovered: Dict[str, str] = {}
         for schema in ["transportation_segment", "transit_route"]:
-            candidate = self.find_upstream_file(f"{schema}_{self.toi_name}.parquet")
+            candidate = self.find_upstream_file(f"{schema}.parquet")
             if candidate is not None:
                 discovered[schema] = candidate.as_posix()
         return discovered
@@ -81,7 +81,7 @@ class BuildIsochroneOriginsExecutor(BaseExecutor):
                     worker_views[schema] = vname
 
                 out_table = f"out_routing_origins_res{res}"
-                out_file = self.out_dir / f"routing_origins_res{res}_{self.toi_name}.parquet"
+                out_file = self.out_dir / f"routing_origins_res{res}.parquet"
 
                 logger.info(f"      -> [Worker {chunk_id}] Resolving Ring-Anchored Origins for Resolution {res}...")
                 worker_proc.process_origins(

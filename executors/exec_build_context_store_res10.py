@@ -1,5 +1,5 @@
 # executors/exec_build_context_store_res10.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -20,22 +20,24 @@ class BuildContextStoreRes10Executor(BaseRoutingExecutor):
     def _discover_inputs(self) -> Tuple[Dict[str, str], Optional[str], Optional[str], Dict[Tuple[str, int], str]]:
         flt_tables = self.discover_upstream_schema_exprs(dep_id="filter_entity_store")
 
-        topo_file = self.find_upstream_file(f"face_to_face_store_{self.toi_name}.parquet")
+        topo_file = self.find_upstream_file("face_to_face_store.parquet")
         topo_expr = f"read_parquet('{topo_file.as_posix()}')" if topo_file else None
 
         active_res = int(self.config["global.active_h3_resolution"])
-        fs_file = self.find_upstream_file(f"feature_store_res{active_res}_{self.toi_name}.parquet")
+        fs_file = self.find_upstream_file(f"feature_store_res{active_res}.parquet")
         fs_expr = f"read_parquet('{fs_file.as_posix()}')" if fs_file else None
 
         polyfill_exprs: Dict[Tuple[str, int], str] = {}
         poly_dir = self.inputs_dict["polyfill_isochrones"] if "polyfill_isochrones" in self.inputs_dict else None
         for _, mode, contour, _ in self.iter_routing_profiles(sep="_"):
             iso_name = self.iso_filename(mode, contour)
-            p_cand = (
-                (poly_dir / iso_name)
-                if (poly_dir is not None and (poly_dir / iso_name).exists())
-                else self.find_upstream_file(iso_name)
-            )
+            legacy_iso_name = f"isochrones_{mode}_{contour}m_{self.toi_name}.parquet"
+            if poly_dir is not None and (poly_dir / iso_name).exists():
+                p_cand: Optional[Path] = poly_dir / iso_name
+            elif poly_dir is not None and (poly_dir / legacy_iso_name).exists():
+                p_cand = poly_dir / legacy_iso_name
+            else:
+                p_cand = self.find_upstream_file(iso_name)
             if p_cand is not None and p_cand.exists():
                 polyfill_exprs[(mode, contour)] = f"read_parquet('{p_cand.as_posix()}')"
 
@@ -53,7 +55,7 @@ class BuildContextStoreRes10Executor(BaseRoutingExecutor):
         flt_tables, topo_expr, fs_expr, polyfill_exprs = self._discover_inputs()
         contract = ParquetContractValidator.get_context_store_res10_contract()
         out_table = "out_context_store_res10"
-        out_parquet = self.out_dir / f"context_store_res10_{self.toi_name}.parquet"
+        out_parquet = self.out_dir / "context_store_res10.parquet"
 
         with self.managed_processor(ContextStoreRes10Processor, context_id=f"exec_{self.dag_id}") as (conn, processor):
             processor.process_context_store(
@@ -77,7 +79,7 @@ class BuildContextStoreRes10Executor(BaseRoutingExecutor):
                 f"Successfully built Context Store Res 10 -> \033[1;92m{count}\033[0m cells saved "
                 f"({out_parquet.name}). | {format_dual_docker_telemetry()}"
             )
-            self.finalize_audits(glob_pattern="context_store_res10_*.parquet", audit_fn=trigger_continuous_audits)
+            self.finalize_audits(glob_pattern="context_store_res10*.parquet", audit_fn=trigger_continuous_audits)
 
 
 def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:
