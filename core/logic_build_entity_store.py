@@ -1,5 +1,5 @@
 # core/logic_build_entity_store.py
-# VERSION ID: 30
+# VERSION ID: 31
 
 import math
 import multiprocessing
@@ -138,7 +138,7 @@ class SpatialIndexingProcessor(BaseMapReduceProcessor):
         self.conn.execute(f"DROP TABLE IF EXISTS tmp_filtered_{schema_key}")
         t0 = log_perf("2. Spatial Intersection", t0, schema_key, conn=self.conn)
 
-        raw_3812 = "ST_Transform(ST_Multi(clipped_wgs84), 'OGC:CRS84', 'EPSG:3812')"
+        raw_3812 = "ST_Transform(ST_Multi(clipped_wgs84), 'OGC:CRS84', 'EPSG:3812', true)"
         geom_3812_expr = (
             f"CASE WHEN ST_GeometryType({raw_3812}) IN ('POINT', 'MULTIPOINT') THEN ST_Multi({raw_3812})::GEOMETRY('EPSG:3812') "
             f"ELSE ST_Multi(ST_SimplifyPreserveTopology({raw_3812}, {self.simplify_tolerance_m}))::GEOMETRY('EPSG:3812') END"

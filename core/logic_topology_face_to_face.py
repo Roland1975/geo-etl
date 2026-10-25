@@ -1,5 +1,5 @@
 # core/logic_topology_face_to_face.py
-# VERSION ID: 26
+# VERSION ID: 27
 
 import duckdb
 import logging
@@ -124,7 +124,7 @@ class TopologyProcessor(BaseProcessor):
                         class,
                         pass_level,
                         ray_pt_3812,
-                        ST_Transform(ray_pt_3812, 'EPSG:3812', 'OGC:CRS84') AS ray_pt_wgs84
+                        ST_Transform(ray_pt_3812, 'EPSG:3812', 'OGC:CRS84', true) AS ray_pt_wgs84
                     FROM tmp_raw_rays
                     WHERE ray_pt_3812 IS NOT NULL
                 )

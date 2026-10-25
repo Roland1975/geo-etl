@@ -1,6 +1,6 @@
 -- core/sql/build_entity_store_line_h3.sql
--- VERSION ID: 02
--- [REG-H3-POLY-02], [GLOBAL-ARC-20] & [GLOBAL-ARC-37] Vectorized metric line densification and H3 vertex indexing.
+-- VERSION ID: 03
+-- [REG-H3-POLY-02], [GLOBAL-ARC-10], [GLOBAL-ARC-20] & [GLOBAL-ARC-37] Vectorized metric line densification and H3 vertex indexing.
 WITH chunk_lines AS MATERIALIZED (
     SELECT id, geometry, theme, type, version, misc
     FROM {prepped_expr}
@@ -18,7 +18,8 @@ chunk_unnested AS (
         ST_Transform(
             ST_GeomFromWKB(unnest(ST_DumpPoints_UDF(ST_AsWKB(geom_densified)))),
             'EPSG:3812',
-            'OGC:CRS84'
+            'OGC:CRS84',
+            true
         ) AS pt_wgs84
     FROM chunk_densified
 ),

@@ -1,5 +1,5 @@
 # tests/reg/test_REG_VAL_04_adaptative.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 from unittest.mock import patch, MagicMock
 import h3
@@ -121,7 +121,7 @@ class TestRegVal04Adaptative(BaseValhallaTest):
         road_wkt = f"MULTILINESTRING(({r1_lng - 0.0001} {r1_lat - 0.0001}, {r1_lng + 0.0001} {r1_lat + 0.0001}))"
         rows_road = [{
             "id": "'road_ring1'",
-            "geometry": f"ST_Transform(ST_GeomFromText('{road_wkt}'), 'OGC:CRS84', 'EPSG:3812')",
+            "geometry": f"ST_Transform(ST_GeomFromText('{road_wkt}'), 'OGC:CRS84', 'EPSG:3812', true)",
             "theme": "'transportation'",
             "type": "'segment'",
             "version": "1",

@@ -1,5 +1,5 @@
 # core/udfs_spatial.py
-# VERSION ID: 28
+# VERSION ID: 30
 
 import duckdb
 from typing import Any

@@ -1,5 +1,5 @@
 # core/logic_build_wide_feature_table_res11.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import time
 import logging
@@ -59,7 +59,7 @@ class WideFeatureTableRes11Processor(BaseWideContextProcessor):
             ),
             projected_cells AS (
                 SELECT h3_res11, h3_res10, h3_res9, h3_res8, accessibility_flags,
-                       ST_Transform(ST_GeomFromText(h3_to_polygon_wkt(h3_res11)), 'OGC:CRS84', 'EPSG:3812') AS cell11_geom
+                       ST_Transform(ST_GeomFromText(h3_to_polygon_wkt(h3_res11)), 'OGC:CRS84', 'EPSG:3812', true) AS cell11_geom
                 FROM unnested_children WHERE h3_res11 IS NOT NULL AND h3_res11 > 0
             )
             SELECT h3_res11, h3_res10, h3_res9, h3_res8, accessibility_flags, cell11_geom,

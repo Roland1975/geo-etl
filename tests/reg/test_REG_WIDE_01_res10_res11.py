@@ -1,5 +1,5 @@
 # tests/reg/test_REG_WIDE_01_res10_res11.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from pathlib import Path
 from typing import Dict, Tuple
@@ -39,7 +39,7 @@ def build_wide_res10_res11_fixture(
     road_parent_id = "08b12ae0-635e-49bc-a2d9-cf3b1dc97424"
 
     poly_wkt_wgs84 = "POLYGON((4.353 50.811, 4.353 50.813, 4.357 50.813, 4.357 50.811, 4.353 50.811))"
-    geom_3812_expr = f"ST_Multi(ST_Transform(ST_GeomFromText('{poly_wkt_wgs84}'), 'OGC:CRS84', 'EPSG:3812'))::GEOMETRY('EPSG:3812')"
+    geom_3812_expr = f"ST_Multi(ST_Transform(ST_GeomFromText('{poly_wkt_wgs84}'), 'OGC:CRS84', 'EPSG:3812', true))::GEOMETRY('EPSG:3812')"
     h3_cols = {"h3_res8": f"[{c8_int}]::BIGINT[]", "h3_res9": f"[{c9_int}]::BIGINT[]", "h3_res10": f"[{c10_int}]::BIGINT[]"}
 
     test_obj.given_master_table(

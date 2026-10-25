@@ -1,5 +1,5 @@
 # tests/reg/test_REG_GEO_02_face_to_face.py
-# VERSION ID: 14
+# VERSION ID: 15
 
 import duckdb
 from core.logic_topology_face_to_face import TopologyProcessor
@@ -32,7 +32,7 @@ def test_REG_GEO_02_face_to_face_corner_building(memory_db: duckdb.DuckDBPyConne
     ContractMockBuilder.create_table(memory_db, "mock_road", contract_road, rows_road)
 
     geom_bld = "ST_GeomFromText('POLYGON((649002 665009, 649002 665021, 649008 665021, 649008 665009, 649002 665009))')"
-    h3_expr = f"h3_polygon_wkb_to_cells_udf(ST_AsWKB(ST_Transform({geom_bld}, 'EPSG:3812', 'OGC:CRS84')), 9)::BIGINT[]"
+    h3_expr = f"h3_polygon_wkb_to_cells_udf(ST_AsWKB(ST_Transform({geom_bld}, 'EPSG:3812', 'OGC:CRS84', true)), 9)::BIGINT[]"
 
     rows_bld = [
         {
@@ -90,7 +90,7 @@ def test_REG_GEO_02_face_to_face_occlusion(memory_db: duckdb.DuckDBPyConnection)
     ContractMockBuilder.create_table(memory_db, "mock_road", contract_road, rows_road)
 
     geom_bld = "ST_GeomFromText('POLYGON((649002 665009, 649002 665021, 649005 665021, 649005 665009, 649002 665009))')"
-    h3_expr = f"h3_polygon_wkb_to_cells_udf(ST_AsWKB(ST_Transform({geom_bld}, 'EPSG:3812', 'OGC:CRS84')), 9)::BIGINT[]"
+    h3_expr = f"h3_polygon_wkb_to_cells_udf(ST_AsWKB(ST_Transform({geom_bld}, 'EPSG:3812', 'OGC:CRS84', true)), 9)::BIGINT[]"
 
     rows_bld = [
         {

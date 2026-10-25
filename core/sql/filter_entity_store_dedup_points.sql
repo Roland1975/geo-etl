@@ -1,12 +1,12 @@
 -- core/sql/filter_entity_store_dedup_points.sql
--- VERSION ID: 03
--- [REG-FLT-DEDUP-01] & [GLOBAL-ARC-37] Single-pass centroid transformation and vectorized H3 anti-stacking deduplication.
+-- VERSION ID: 04
+-- [REG-FLT-DEDUP-01], [GLOBAL-ARC-10] & [GLOBAL-ARC-37] Single-pass centroid transformation and vectorized H3 anti-stacking deduplication.
 WITH pre_filtered AS (
     SELECT
         *,
         {entity_id_expr}::VARCHAR AS _resolved_entity_id,
         {h3_cell_expr} AS _resolved_h3_cell,
-        ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84')) AS pt_wgs84
+        ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84', true)) AS pt_wgs84
     FROM {source_expression}
     WHERE {full_where}
 ),

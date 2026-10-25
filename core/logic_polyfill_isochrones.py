@@ -1,5 +1,5 @@
 # core/logic_polyfill_isochrones.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 import duckdb
 import logging
@@ -103,7 +103,7 @@ class IsochronePolyfillProcessor(BaseMapReduceProcessor):
                     h3_to_parent_udf({orig_col}, 8)::BIGINT AS macro_cell_res8,
                     costing::VARCHAR AS costing,
                     contour::INTEGER AS contour,
-                    ST_AsWKB(ST_Transform(geom_valhalla, 'EPSG:3812', 'OGC:CRS84')) AS geom_wkb_wgs84
+                    ST_AsWKB(ST_Transform(geom_valhalla, 'EPSG:3812', 'OGC:CRS84', true)) AS geom_wkb_wgs84
                 FROM {raw_iso_expr}
                 WHERE {orig_col} IS NOT NULL
                 ORDER BY macro_cell_res8, origin_h3_cell

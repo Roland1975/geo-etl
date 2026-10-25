@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_10_geometry.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import re
 from pathlib import Path
@@ -82,19 +82,28 @@ def test_GLOBAL_ARC_10_mixed_geometry_tolerance(
 
 def test_GLOBAL_ARC_10_ban_epsg_4326_in_code_and_sql() -> None:
     """
-    [GLOBAL-ARC-10] Static Meta-Test: EPSG:4326 Prohibition.
-    Scans core/**/*.py, executors/*.py, steps/**/*.py, core/sql/*.sql, and steps/sql/*.sql
-    to guarantee zero occurrences of 'EPSG:4326' or "EPSG:4326" (only 'OGC:CRS84' and 'EPSG:3812' are allowed).
+    [GLOBAL-ARC-10] Static Meta-Test: EPSG:4326 Prohibition, always_xy=true Enforcement,
+    Deprecated DuckDB Lambda Syntax Ban & Pinned Requirements.
+    1. Scans core/**/*.py, executors/*.py, steps/**/*.py, core/sql/*.sql, steps/sql/*.sql,
+       and tests/reg/*.py to guarantee zero occurrences of 'EPSG:4326' or deprecated arrow lambdas (x -> ...).
+    2. Enforces 'SET geometry_always_xy = true' in core/engine.py and 4th arg ', true)' on every ST_Transform call.
+    3. Forbids unpinned floating version operators (>=, ~=, <=) in requirements.txt.
     """
     forbidden_re = re.compile(r"['\"]EPSG:4326['\"]", re.IGNORECASE)
+    deprecated_lambda_re = re.compile(r"\b(?:list_transform|list_filter)\s*\([^;)]*->", re.IGNORECASE | re.DOTALL)
     target_files = (
         sorted(Path("core").rglob("*.py"))
         + sorted(Path("executors").glob("*.py"))
         + sorted(Path("steps").rglob("*.py"))
         + sorted(Path("core/sql").glob("*.sql"))
         + sorted(Path("steps/sql").glob("*.sql"))
+        + sorted(Path("tests/reg").glob("*.py"))
     )
     violations = []
+
+    engine_code = read_code_without_comments(Path("core/engine.py"))
+    if "SET geometry_always_xy = true" not in engine_code:
+        violations.append("core/engine.py: Missing 'SET geometry_always_xy = true'")
 
     for fpath in target_files:
         if not fpath.exists():
@@ -104,8 +113,33 @@ def test_GLOBAL_ARC_10_ban_epsg_4326_in_code_and_sql() -> None:
             if forbidden_re.search(line):
                 violations.append(f"{fpath.as_posix()}:{line_no}: {line.strip()}")
 
+        for lam_match in deprecated_lambda_re.finditer(clean_code):
+            line_num = clean_code[:lam_match.start()].count("\n") + 1
+            violations.append(
+                f"{fpath.as_posix()}:{line_num}: Deprecated DuckDB arrow lambda syntax '->' -> {lam_match.group(0).strip()}"
+            )
+
+        for match in re.finditer(r"ST_Transform\s*\(", clean_code):
+            idx = match.end()
+            depth = 1
+            while idx < len(clean_code) and depth > 0:
+                if clean_code[idx] == "(":
+                    depth += 1
+                elif clean_code[idx] == ")":
+                    depth -= 1
+                idx += 1
+            call_expr = clean_code[match.start():idx]
+            if not re.search(r",\s*true\s*\)$", call_expr, flags=re.IGNORECASE | re.DOTALL):
+                line_num = clean_code[:match.start()].count("\n") + 1
+                violations.append(f"{fpath.as_posix()}:{line_num}: ST_Transform without always_xy=true -> {call_expr.strip()}")
+
+    for line_no, raw_req in enumerate(Path("requirements.txt").read_text(encoding="utf-8").splitlines(), start=1):
+        clean_req = raw_req.split("#")[0].strip()
+        if clean_req and ("==" not in clean_req or any(op in clean_req for op in (">=", "~=", "<="))):
+            violations.append(f"requirements.txt:{line_no}: Unpinned dependency '{clean_req}' (must use exact '==')")
+
     if violations:
         pytest.fail(
-            "[GLOBAL-ARC-10] Forbidden CRS 'EPSG:4326' detected in code or SQL (use 'OGC:CRS84' or 'EPSG:3812' exclusively):\n"
+            "[GLOBAL-ARC-10] CRS, ST_Transform(always_xy=true), DuckDB lambda syntax or requirements pinning violation:\n"
             + "\n".join(violations)
         )

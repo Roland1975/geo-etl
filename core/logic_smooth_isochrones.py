@@ -1,5 +1,5 @@
 # core/logic_smooth_isochrones.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 import duckdb
 import logging
@@ -95,7 +95,7 @@ class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
                         ST_Multi(
                             ST_GeomFromWKB(
                                 adaptive_hull_arrow_udf(
-                                    ST_AsWKB(ST_Transform(ST_GeomFromWKB(cells_wkb_wgs84), 'OGC:CRS84', 'EPSG:3812'))
+                                    ST_AsWKB(ST_Transform(ST_GeomFromWKB(cells_wkb_wgs84), 'OGC:CRS84', 'EPSG:3812', true))
                                 )
                             )
                         )::GEOMETRY('EPSG:3812') AS geom_h3_hull

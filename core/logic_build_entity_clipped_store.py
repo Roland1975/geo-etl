@@ -1,5 +1,5 @@
 # core/logic_build_entity_clipped_store.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import logging
 import math
@@ -95,7 +95,7 @@ class EntityClippedStoreProcessor(BaseMapReduceProcessor):
                     f"[h3_cell]::BIGINT[] AS h3_res{r}" if r == active_h3_resolution
                     else (
                         f"[h3_to_parent_udf(h3_cell, {r})]::BIGINT[] AS h3_res{r}" if r < active_h3_resolution
-                        else f"CASE WHEN cell_cnt = 1 THEN h3_res{r}::BIGINT[] ELSE h3_polygon_wkb_to_cells_udf(ST_AsWKB(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84')), {r})::BIGINT[] END AS h3_res{r}"
+                        else f"CASE WHEN cell_cnt = 1 THEN h3_res{r}::BIGINT[] ELSE h3_polygon_wkb_to_cells_udf(ST_AsWKB(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84', true)), {r})::BIGINT[] END AS h3_res{r}"
                     )
                     for r in h3_resolutions if f"h3_res{r}" in cols
                 ])
@@ -109,7 +109,7 @@ class EntityClippedStoreProcessor(BaseMapReduceProcessor):
                         FROM {prepped_expr} WHERE batch_id IN ({batch_ids_str})
                     ),
                     distinct_cells AS (
-                        SELECT DISTINCT h3_cell, ST_Transform(ST_GeomFromText(h3_to_polygon_wkt(h3_cell)), 'OGC:CRS84', 'EPSG:3812') AS cell_geom_3812
+                        SELECT DISTINCT h3_cell, ST_Transform(ST_GeomFromText(h3_to_polygon_wkt(h3_cell)), 'OGC:CRS84', 'EPSG:3812', true) AS cell_geom_3812
                         FROM unnested_entities WHERE cell_cnt > 1
                     ),
                     intersected AS (

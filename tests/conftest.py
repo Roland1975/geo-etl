@@ -1,5 +1,5 @@
 # tests/conftest.py
-# VERSION ID: 44
+# VERSION ID: 45
 
 import copy
 import importlib.util
@@ -10,11 +10,16 @@ import pytest
 
 _MOCK_FRAGMENTS_CACHE: List[Dict[str, Any]] = []
 
+
 @pytest.fixture
 def memory_db() -> Generator[duckdb.DuckDBPyConnection, None, None]:
     """Provides a fresh isolated in-memory catalog with spatial extension."""
     conn = duckdb.connect(":memory:")
     conn.execute("INSTALL spatial; LOAD spatial;")
+    try:
+        conn.execute("SET geometry_always_xy = true;")
+    except duckdb.Error:
+        pass
     yield conn
     conn.close()
 

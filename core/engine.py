@@ -1,5 +1,5 @@
 # core/engine.py
-# VERSION ID: 08
+# VERSION ID: 09
 import re
 import duckdb
 import shutil
@@ -102,9 +102,9 @@ class TrackedDuckDBConnection:
 
 def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> duckdb.DuckDBPyConnection:
     """
-    [GLOBAL-ARC-1] Engine Factory: Provides a DuckDB connection configured via settings.ini.
+    [GLOBAL-ARC-1] & [GLOBAL-ARC-10] Engine Factory: Provides a DuckDB connection configured via settings.ini.
     [GLOBAL-ARC-23] & [GLOBAL-ARC-42] Enforces strict thread/memory confinement for isolated workers
-    while allowing multi-threaded Z-Order sorting on master connections.
+    while allowing multi-threaded Z-Order sorting on master connections and explicit [X, Y] CRS axis order.
     """
     global _SPATIAL_INSTALLED
     conn = duckdb.connect(":memory:")
@@ -158,6 +158,11 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
                 conn.execute("INSTALL spatial;")
                 _SPATIAL_INSTALLED = True
             conn.execute("LOAD spatial;")
+
+    try:
+        conn.execute("SET geometry_always_xy = true;")
+    except duckdb.Error:
+        pass
 
     return TrackedDuckDBConnection(conn, context_id, thread_temp_dir)  # type: ignore
 

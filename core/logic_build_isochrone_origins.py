@@ -1,5 +1,5 @@
 # core/logic_build_isochrone_origins.py
-# VERSION ID: 14
+# VERSION ID: 15
 
 import time
 import logging
@@ -98,7 +98,7 @@ class IsochroneOriginsProcessor(BaseMapReduceProcessor):
             CASE WHEN ST_XMin(geometry) >= -180.0 AND ST_XMax(geometry) <= 180.0
                       AND ST_YMin(geometry) >= -90.0 AND ST_YMax(geometry) <= 90.0
                  THEN ST_AsWKB(geometry)
-                 ELSE ST_AsWKB(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84')) END
+                 ELSE ST_AsWKB(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84', true)) END
         """
 
         for schema, tbl in source_tables.items():

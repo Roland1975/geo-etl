@@ -1,5 +1,5 @@
 # core/logic_build_division_store.py
-# VERSION ID: 04
+# VERSION ID: 06
 
 import time
 import logging
@@ -161,10 +161,10 @@ class DivisionStoreProcessor(BaseProcessor):
                    f.country::VARCHAR AS country, f.region::VARCHAR AS region, f.name::VARCHAR AS name,
                    f.name_fr::VARCHAR AS name_fr, f.name_nl::VARCHAR AS name_nl,
                    CASE WHEN f.area_geom_wgs84 IS NOT NULL AND ST_IsEmpty(f.area_geom_wgs84) = FALSE
-                        THEN ST_Multi(ST_Transform(f.area_geom_wgs84, 'OGC:CRS84', 'EPSG:3812'))::GEOMETRY('EPSG:3812')
+                        THEN ST_Multi(ST_Transform(f.area_geom_wgs84, 'OGC:CRS84', 'EPSG:3812', true))::GEOMETRY('EPSG:3812')
                         WHEN f.node_geom_wgs84 IS NOT NULL AND ST_GeometryType(f.node_geom_wgs84) IN ('POLYGON', 'MULTIPOLYGON')
-                        THEN ST_Multi(ST_Transform(f.node_geom_wgs84, 'OGC:CRS84', 'EPSG:3812'))::GEOMETRY('EPSG:3812')
-                        ELSE ST_Multi(ST_Buffer(ST_Transform(f.node_geom_wgs84, 'OGC:CRS84', 'EPSG:3812'), {self.point_fallback_buffer_m}))::GEOMETRY('EPSG:3812') END AS geometry,
+                        THEN ST_Multi(ST_Transform(f.node_geom_wgs84, 'OGC:CRS84', 'EPSG:3812', true))::GEOMETRY('EPSG:3812')
+                        ELSE ST_Multi(ST_Buffer(ST_Transform(f.node_geom_wgs84, 'OGC:CRS84', 'EPSG:3812', true), {self.point_fallback_buffer_m}))::GEOMETRY('EPSG:3812') END AS geometry,
                    CASE WHEN f.area_geom_wgs84 IS NOT NULL AND ST_IsEmpty(f.area_geom_wgs84) = FALSE
                         THEN ST_AsWKB(ST_Intersection(f.area_geom_wgs84, ST_GeomFromText('{bbox_wkt}')))
                         ELSE ST_AsWKB(f.node_geom_wgs84) END AS geom_wkb_wgs84

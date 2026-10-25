@@ -1,5 +1,5 @@
 # docs/v1.22/prompt_initio.txt
-# VERSION ID: 02
+# VERSION ID: 03
 ================================================================================
 [ META-PROMPT INITIO : MODE EXPERT & MICRO-AUDIT — GEO-ETL ]
 ================================================================================
@@ -13,88 +13,50 @@ Un fichier d'export contenant l'état ciblé de la codebase est fourni avec ce p
 
 /PROD
 
-# ORDRE DE MISSION — IDENTITÉ DE RUN (RELEASE / DATASET / TOI) & RÉSOLUTION DES FALLBACKS (v1.22)
+[CONTEXTE D'ALIGNEMENT INTER-DÉPÔTS : GEO-ETL (v1.22) <-> GEO-ETL-QA (v1.14)]
+Pour préserver le quota de tokens, seul l'export `data/export_geo-etl_full_v1.22.txt` est joint à cette session.
+Aucune incrémentation de macro-version n'est effectuée : nous consolidons et validons la version `v1.22` avant push.
 
-## 1. CONTEXTE & OBJECTIFS ARCHITECTURAUX
-Actuellement, les répertoires d'exécution dans `data/runs/` sont nommés uniquement par horodatage (`ISO_<YYYYMMDDTHHMMSS>`), masquant les trois paramètres structurants qui déterminent la validité et la compatibilité des données d'un bout à l'autre du DAG : `overture_release`, `overture_source_dataset` et `active_toi`. De plus, lors d'une exécution partielle, les clés `fallback_<dep>_dir` dans `config/ini/*.ini` pointent vers des dossiers statiques `data/in/*_stable` au lieu de cibler dynamiquement un run existant compatible dans `data/runs/`.
-
-L'objectif de ce chantier (périmètre `v1.22`) est double :
-1. **Signature explicite du répertoire de Run** : Nommer chaque dossier d'exécution selon le format `ISO_<YYYYMMDDTHHMMSS>_<release>_<dataset>_<toi>`.
-2. **Résolution assistée des `fallback_<dep>_dir` via `make activate` (Option B)** : Enrichir `make activate` (`Makefile` & `tools/toggle_aliases.py`) avec les arguments `release`, `dataset` et `toi`, et résoudre par étape chaque dépendance en fallback en vérifiant dans `data/runs/` la présence d'un run `ISO_*_<release>_<dataset>_<toi>` possédant physiquement le sous-dossier `<idx:02d>_<dep>` requis non vide (sélection automatique si 1 seul run candidat, prompt interactif numéroté si >= 2 runs candidats coexistent).
-
----
-
-## 2. SPÉCIFICATIONS TECHNIQUES DÉTAILLÉES PAR FICHIER
-
-### 1) `main.py` & `tests/mock_config/00_global.py` — Nommage du répertoire de Run
-- Dans `tests/mock_config/00_global.py` :
-  - Ajouter `"global.active_toi": "test_toi",` et `"global.toi_test_toi": [4.34, 50.80, 4.37, 50.82],` à côté de `"global.toi_name": "test_toi"` pour garantir la cohérence du mock global avec `00_global.ini`.
-- Dans `main.py::main()` :
-  - Extraire de `CONFIG` :
-    - `release = str(CONFIG["ingest_overture_transit.overture_release"])`
-    - `dataset = str(CONFIG["ingest_overture_transit.overture_source_dataset"])`
-    - `toi = str(CONFIG["global.active_toi"]) if "global.active_toi" in CONFIG else str(CONFIG["global.toi_name"])`
-  - Construire `run_id` selon le format strict :
-    `run_id = f"ISO_{datetime.now().strftime('%Y%m%dT%H%M%S')}_{release}_{dataset}_{toi}"`
-  - Conserver `setup_run_logger(run_dir)` tel quel (`execution_<run_dir.name>.log`).
-
-### 2) `Makefile` — Extension de la cible `activate`
-- Mettre à jour la cible `activate` pour accepter l'argument optionnel `release` en plus de `aliases`, `toi` et `dataset` :
-  - Message d'usage : `@if [ -z "$(aliases)" ]; then echo "❌ Usage : make activate aliases=\"0-99\" [release=...] [dataset=...] [toi=...]"; exit 1; fi`
-  - Si `$(release)` est non vide (`if [ -n "$(release)" ]; then CMD="$$CMD --release \"$(release)\""; fi;`), transmettre `--release "$(release)"` à `python tools/toggle_aliases.py`.
-
-### 3) `tools/toggle_aliases.py` — Triplet `(release, dataset, toi)` & Résolution Option B des Fallbacks
-- **Respect strict de `[GLOBAL-ARC-31]`** : Le fichier `tools/toggle_aliases.py` NE DOIT PAS dépasser **210 lignes** (plafond vérifié par `test_GLOBAL_ARC_31_fractal_and_header_guardrails`).
-- **Signatures de `generate_override_file()` et `update_ini_files()`** :
-  - Ajouter les paramètres optionnels (rétrocompatibles avec tous les appels existants) :
-    `release_override: Optional[str] = None`, `runs_base_dir: Optional[Path] = None`, `input_fn: Optional[Callable[[str], str]] = None`.
-  - Ajouter l'argument CLI `--release` dans le bloc `if __name__ == "__main__":` et le passer à `generate_override_file()`.
-- **Résolution & Validation du Triplet** :
-  - Résoudre :
-    - `resolved_toi = _resolve_override_param(toi_override, "global.active_toi", base_config, "uccle_churchill")`
-    - `resolved_dataset = _resolve_override_param(dataset_override, "ingest_overture_transit.overture_source_dataset", base_config, resolved_toi)`
-    - `resolved_release = _resolve_override_param(release_override, "ingest_overture_transit.overture_release", base_config, "2026-10-21.0")`
-  - Si `toi_override` est explicitement fourni et que `f"global.toi_{resolved_toi}"` est absent de `base_config` et de `CONFIG`, lever une `KeyError(f"[GLOBAL-ARC-25] Missing bounding box key 'global.toi_{resolved_toi}'.")`.
-  - Inscrire systématiquement dans chaque fichier `override/ISO_<YYYYMMDDHHMMSS>_override.ini` :
-    - Section `[global]` : `active_toi = <resolved_toi>`
-    - Section `[ingest_overture_transit]` :
-      ```ini
-      [ingest_overture_transit]
-      overture_release = <resolved_release>
-      overture_source_dataset = <resolved_dataset>
+1. RUNBOOK EXÉCUTÉ HORS VS CODE (SUR L'HÔTE LINUX AVANT CETTE SESSION) :
+   a) Fermeture de VS Code (DevContainer détaché) et reconstruction sans cache du conteneur `geo-etl` (sans interrompre `valhalla`) :
+      ```bash
+      cd /chemin/vers/geo-etl
+      docker compose stop geo-etl && docker compose rm -f geo-etl
+      docker compose build --no-cache geo-etl
+      docker compose up -d geo-etl
       ```
-      (suivi de `enabled = true` ou `enabled = false` en cas de sélection partielle).
-- **Résolution des Fallbacks par Étape (Option B — `[REG-GEN-SRC-01]`)** :
-  - Déterminer le dossier racine des runs :
-    `target_runs_dir = runs_base_dir if runs_base_dir is not None else (Path(str(base_config["global.output_base_dir"])) if "global.output_base_dir" in base_config else Path("data/runs"))`
-  - Lorsqu'une étape active `dag_id` dépend d'une étape amont `dep_id` inactive (`load_<dep_id>_current_run = false`) :
-    1. Calculer le nom du sous-dossier d'étape requis `<idx:02d>_<dep_id>` via `get_stage_dir_name(base_config, dep_id)` (importé depuis `steps.utils_execution`).
-    2. Chercher dans `target_runs_dir` (s'il existe) tous les répertoires correspondant au glob `f"ISO_*_{resolved_release}_{resolved_dataset}_{resolved_toi}"`, triés par nom décroissant (`reverse=True`, du plus récent au plus ancien), dont le sous-dossier `<run_dir>/<stage_dir_name>` existe, est un dossier et contient au moins une entrée (`any(stage_dir.iterdir())`).
-    3. **Sélection du candidat** :
-       - **Cas 1 (`len(candidates) == 1`)** : Retenir automatiquement `candidates[0] / stage_dir_name` et écrire `fallback_<dep_id>_dir = <chemin.as_posix()>` dans la section `[<dag_id>]` (sans écrire `fallback_<dep_id>_run_id` pour que `resolve_dependencies` lise directement `fallback_<dep_id>_dir`).
-       - **Cas 2 (`len(candidates) > 1`)** :
-         - Maintenir un cache mémoire `chosen_cache: Dict[Tuple[str, ...], Path] = {}` indexé par `tuple(c.name for c in candidates)` pour ne pas reposer la question si deux dépendances partagent exactement les mêmes runs candidats.
-         - Si non présent dans `chosen_cache` :
-           - Si `input_fn is not None` ou `sys.stdin.isatty()` : afficher la liste numérotée `[1..N]` des runs candidats pour `stage_dir_name` et lire le choix via `prompt_fn = input_fn if input_fn is not None else input` (un retour vide `""` ou invalide sélectionne `candidates[0]`, sinon l'indice `1 <= idx <= len(candidates)` sélectionne `candidates[idx - 1]`).
-           - Sinon (mode non-TTY sans `input_fn`), sélectionner `candidates[0]` (le plus récent).
-         - Écrire `fallback_<dep_id>_dir = <(chosen_run / stage_dir_name).as_posix()>`.
-       - **Cas 3 (`len(candidates) == 0`)** :
-         - Afficher un avertissement explicite : `print(f"⚠️ Warning: No compatible run ISO_*_{resolved_release}_{resolved_dataset}_{resolved_toi} with stage '{stage_dir_name}' found in {target_runs_dir.as_posix()}.")`
-         - Replier sur les clés `fallback_<dep_id>_run_id` / `fallback_<dep_id>_dir` de `base_config` comme auparavant.
+   b) Vérification des versions strictement figées (`==`) dans l'image reconstruite :
+      ```bash
+      docker exec geo-etl python -c "import importlib.metadata as m; print('\n'.join(f'{p}=={m.version(p)}' for p in ['duckdb','pyarrow','h3','shapely','pydantic','xxhash','psutil','pandas','geopandas','overturemaps','visidata','Jinja2','PyYAML','pytest','pytest-sugar','mypy']))"
+      ```
+   c) Exécution des Tollgates et génération de l'archive `v1.22` :
+      ```bash
+      make clean && make test
+      make export v=v1.22 all=1
+      ```
 
-### 4) Mise à jour des Contrats YAML SSOT (`docs/v1.22/yaml/`)
-- `docs/v1.22/yaml/pipeline/pre_flight.yaml` : Mentionner le format `data/runs/ISO_<datetime>_<release>_<dataset>_<toi>/` dans `data_flow.write`.
-- `docs/v1.22/yaml/specs/global_arc/GLOBAL_ARC_35.yaml` : Mentionner l'inscription systématique de `[global] active_toi`, `[ingest_overture_transit] overture_release` et `overture_source_dataset` ainsi que la résolution des `fallback_<dep>_dir` depuis `data/runs/ISO_*_<release>_<dataset>_<toi>`.
-- `docs/v1.22/yaml/specs/tool/TOOL_DEVEX_01.yaml` : Mettre à jour la description avec le support de `--release`, `--dataset`, `--toi` et la résolution interactive/automatique des stages de fallback dans `data/runs/`.
+2. ÉTAT DU VERROUILLAGE DES DÉPENDANCES (1:1 AVEC GEO-ETL-QA) :
+   - Socle commun figé dans `requirements.txt` (vREQ33) et `Dockerfile` (vDKF36) :
+     * `duckdb==1.5.6`, `pyarrow==26.0.0`, `h3==4.5.0` (`h3-py=4.5.0` via Conda), `shapely==2.2.0`, `PyYAML==6.0.3`, `Jinja2==3.1.6`, `pydantic==2.14.1`, `pytest==9.1.1`, `pytest-sugar==1.1.1`, `mypy==2.4.0`.
+   - Dépendances spécifiques `geo-etl` figées dans `requirements.txt` :
+     * `xxhash==4.0.1`, `psutil==7.2.2`, `pandas==2.2.2`, `geopandas==1.2.0`, `overturemaps==1.0.2`, `visidata==3.4`.
 
-### 5) Mise à jour & Enrichissement des Tests Unitaires (`tests/`)
-- `tests/global_arc/test_GLOBAL_ARC_35_dag_dispatcher.py` :
-  - Vérifier dans `test_GLOBAL_ARC_35_dag_orchestration_success_in_memory` que le `run_id` transmis à `freeze_run_artifacts` respecte le motif `^ISO_\d{8}T\d{6}_2026-10-21\.0_overture_test_toi$`.
-- `tests/tool/test_DEVEX_01_cli.py` :
-  - Mettre à jour `test_DEVEX_01_non_destructive_override_generation_and_resolution` pour vérifier la présence de `overture_release` dans `[ingest_overture_transit]`.
-  - Ajouter un test `test_DEVEX_01_fallback_run_resolution_auto_and_interactive(tmp_path: Path)` validant :
-    1. La sélection automatique lorsqu'un seul run `ISO_20261020T100000_2026-10-21.0_uccle_commune_uccle_commune/00_ingest_overture_transit` (contenant un fichier `.parquet` factice) existe dans `runs_base_dir`.
-    2. La sélection interactive via `input_fn=lambda _: "2"` lorsqu'un second run `ISO_20261021T120000_2026-10-21.0_uccle_commune_uccle_commune/00_ingest_overture_transit` coexiste, vérifiant que `fallback_ingest_overture_transit_dir` pointe bien vers le choix `#2` (`ISO_20261020T100000_...`) et que `load_config()` résout cette valeur.
+3. ÉTAT DES CORRECTIFS ARCHITECTURAUX APPLIQUÉS EN v1.22 ([GLOBAL-ARC-10], [GLOBAL-ARC-31] & [GLOBAL-ARC-39]) :
+   - Bi-compatibilité DuckDB `1.5.6` / `2.0+` :
+     * Injection de `SET geometry_always_xy = true;` encapsulée dans `try...except duckdb.Error:` au sein de `core/engine.py::get_duckdb_connection` (v09) et `tests/conftest.py::memory_db` (v45).
+     * Respect strict de `[GLOBAL-ARC-39]` (Zero-SQL in pure UDF files) : `core/udfs_spatial.py` (v30) n'exécute aucun `conn.execute(...)`.
+     * Passage explicite du 4e argument `, true` (`always_xy`) sur 100 % des appels `ST_Transform` dans :
+       - 8 modules Python : `core/logic_build_entity_store.py` (v31), `core/logic_build_entity_clipped_store.py` (v08), `core/logic_build_division_store.py` (v06), `core/logic_build_isochrone_origins.py` (v15), `core/logic_build_wide_feature_table_res11.py` (v04), `core/logic_polyfill_isochrones.py` (v10), `core/logic_smooth_isochrones.py` (v13), `core/logic_topology_face_to_face.py` (v27).
+       - 3 scripts SQL : `core/sql/build_entity_store_line_h3.sql` (v03), `core/sql/build_isochrones_routing.sql` (v08), `core/sql/filter_entity_store_dedup_points.sql` (v04).
+   - Garde-fous statiques dans `tests/global_arc/test_GLOBAL_ARC_10_geometry.py` (v09) et spec `docs/v1.22/yaml/specs/global_arc/GLOBAL_ARC_10.yaml` (v02) :
+     * Vérification de `SET geometry_always_xy = true` dans `core/engine.py`.
+     * Analyse par compteur de parenthèses garantissant que 100 % des `ST_Transform(...)` Python et SQL se terminent par `, true)`.
+     * Interdiction de tout opérateur de version flottant (`>=`, `~=`, `<=`) dans `requirements.txt`.
+
+4. OBJECTIFS DE LA SESSION :
+   - Auditer l'export `export_geo-etl_full_v1.22.txt` issu de la nouvelle image Docker reconstruite.
+   - Vérifier s'il subsiste dans `core/` ou `core/sql/` la moindre syntaxe lambda DuckDB dépréciée à simple flèche (`x -> ...` dans `list_transform` ou `list_filter`) et, le cas échéant, la migrer vers `lambda x: ...` avec verrouillage dans `test_GLOBAL_ARC_10_geometry.py`.
+   - Confirmer l'alignement intégral SSOT (`GLOBAL-ARC-30`, `GLOBAL-ARC-31`, plafonds fractals <= 210 lignes, en-têtes à 2 lignes) pour donner le feu vert final sur `v1.22`.
 
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
