@@ -1,0 +1,10 @@
+# docs/v1.24/yaml/specs/reg/REG_PLC_QUAL_01.yaml
+# VERSION ID: 01
+specifications:
+  - id: "REG-PLC-QUAL-01"
+    perimeters:
+      - "filter_entity_store"
+    title: "Places Quality Filtering"
+    description: "Filtre qualitatif natif supprimant les points d'intérêt dont le score de fiabilité Overture tombe strictement en dessous du seuil configuré."
+    implementation: "WHERE confidence >= X"
+    test_binding: "test_REG_PLC_QUAL_01_confidence.py"

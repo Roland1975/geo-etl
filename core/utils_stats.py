@@ -1,7 +1,7 @@
 # core/utils_stats.py
-# VERSION ID: 07
+# VERSION ID: 09
 
-from typing import Dict, List, Optional, Tuple, Any
+from typing import Any, Collection, Dict, List, Optional, Tuple
 from config.settings import CONFIG
 
 DEFAULT_RESOLUTION: int = int(CONFIG["global.active_h3_resolution"])
@@ -64,17 +64,33 @@ sparse_stats AS (
 ),
 dom_1 AS (SELECT DISTINCT report_id, stage_id, h3_res, dim_1 FROM sparse_stats),
 dom_2 AS (SELECT DISTINCT report_id, stage_id, h3_res, dim_2 FROM sparse_stats),
+dom_1_2 AS (
+    SELECT DISTINCT report_id, stage_id, h3_res, dim_1, dim_2
+    FROM sparse_stats
+    WHERE stage_id IN ('ingest_overture_transit', 'build_entity_store', 'build_entity_clipped_store', 'filter_entity_store')
+      AND dim_3 != ''
+    UNION ALL
+    SELECT d1.report_id, d1.stage_id, d1.h3_res, d1.dim_1, d2.dim_2
+    FROM dom_1 d1
+    JOIN dom_2 d2 USING (report_id, stage_id, h3_res)
+    WHERE NOT (
+        d1.stage_id IN ('ingest_overture_transit', 'build_entity_store', 'build_entity_clipped_store', 'filter_entity_store')
+        AND EXISTS (
+            SELECT 1 FROM sparse_stats sx
+            WHERE sx.report_id = d1.report_id AND sx.stage_id = d1.stage_id AND sx.h3_res = d1.h3_res AND sx.dim_3 != ''
+        )
+    )
+),
 dom_3 AS (SELECT DISTINCT report_id, stage_id, h3_res, dim_3 FROM sparse_stats),
 dom_4 AS (SELECT DISTINCT report_id, stage_id, h3_res, dim_4 FROM sparse_stats),
 dom_5 AS (SELECT DISTINCT report_id, stage_id, h3_res, dim_5 FROM sparse_stats),
 cartesian_grid AS (
-    SELECT d1.report_id, d1.stage_id, d1.h3_res, d1.dim_1, d2.dim_2, d3.dim_3, d4.dim_4, d5.dim_5
-    FROM dom_1 d1
-    JOIN dom_2 d2 USING (report_id, stage_id, h3_res)
+    SELECT d12.report_id, d12.stage_id, d12.h3_res, d12.dim_1, d12.dim_2, d3.dim_3, d4.dim_4, d5.dim_5
+    FROM dom_1_2 d12
     JOIN dom_3 d3 USING (report_id, stage_id, h3_res)
     JOIN dom_4 d4 USING (report_id, stage_id, h3_res)
     JOIN dom_5 d5 USING (report_id, stage_id, h3_res)
-    WHERE d1.report_id != 'topology_face_to_face'
+    WHERE d12.report_id != 'topology_face_to_face'
        OR (d3.dim_3 = 'ISOLATED' AND d4.dim_4 = 'NONE' AND d5.dim_5 = '0')
        OR (d3.dim_3 != 'ISOLATED' AND d4.dim_4 != 'NONE' AND d5.dim_5 != '0')
 )
@@ -140,19 +156,24 @@ def get_stage_cube_dimensions(config: Optional[Dict[str, Any]], stage_id: str) -
     return [str(x) for x in stage_dims[stage_id][:5]]
 
 
+def resolve_theme_dim_sql(dim_name: str, struct_keys: Collection[str], div_alias: str = "div") -> str:
+    """[TOOL-STATS-01] & [GLOBAL-ARC-15] Resolves thematic dimension SQL expression without BinderException."""
+    c = dim_name.strip()
+    if c == "has_name":
+        cols = [f"NULLIF(TRIM(CAST(misc.\"{k}\" AS VARCHAR)), '')" for k in ("name", "name_fr", "name_nl") if k in struct_keys]
+        return f"CASE WHEN COALESCE({', '.join(cols)}) IS NOT NULL THEN 'true' ELSE 'false' END" if "name" in struct_keys else "'false'"
+    if c == "division":
+        return f"COALESCE({div_alias}.division, '<NULL>')"
+    f = c.split(".", 1)[1].strip('"') if c.startswith("misc.") else ""
+    return ("'<NULL>'" if (struct_keys and f not in struct_keys) else f"COALESCE(CAST(misc.\"{f}\" AS VARCHAR), '<NULL>')") if f else f"COALESCE(CAST({c} AS VARCHAR), '<NULL>')"
+
+
 def resolve_context_res10_dim_sql(dim_name: str) -> str:
-    clean = dim_name.strip()
-    if "." in clean:
-        return f"COALESCE(CAST({clean} AS VARCHAR), 'false')"
-    if clean.startswith("has_bld_"):
-        return f"COALESCE(CAST(building_type.{clean} AS VARCHAR), 'false')"
-    if clean.startswith(("is_face_to_", "is_facing_road_with_", "has_pass_")):
-        return f"COALESCE(CAST(topology_type.{clean} AS VARCHAR), 'false')"
-    if clean.startswith(("has_road_", "has_route_", "has_stop_")):
-        return f"COALESCE(CAST(transportation_type.{clean} AS VARCHAR), 'false')"
-    if clean == "is_eligible_for_res11":
-        return "COALESCE(CAST(is_eligible_for_res11 AS VARCHAR), 'false')"
-    return f"COALESCE(CAST(map_extract(accessibility_flags, '{clean}')[1] AS VARCHAR), 'false')"
+    c = dim_name.strip()
+    st = "building_type." if c.startswith("has_bld_") else ("topology_type." if c.startswith(("is_face_to_", "is_facing_road_with_", "has_pass_")) else ("transportation_type." if c.startswith(("has_road_", "has_route_", "has_stop_")) else ""))
+    if "." in c or c == "is_eligible_for_res11" or st:
+        return f"COALESCE(CAST({st}{c} AS VARCHAR), 'false')"
+    return f"COALESCE(CAST(map_extract(accessibility_flags, '{c}')[1] AS VARCHAR), 'false')"
 
 
 def resolve_wide_res11_dim_sql(dim_name: str, available_cols: List[str]) -> str:

@@ -1,0 +1,22 @@
+# docs/v1.24/yaml/specs/reg/REG_H3_RES_01.yaml
+# VERSION ID: 01
+specifications:
+  - id: "REG-H3-RES-01"
+    perimeters:
+      - "build_entity_store"
+      - "build_entity_clipped_store"
+      - "filter_entity_store"
+      - "build_division_store"
+      - "build_feature_store"
+      - "build_isochrone_origins"
+      - "build_isochrones"
+      - "polyfill_isochrones"
+      - "smooth_isochrones"
+      - "compute_metrics"
+      - "assemble_metrics"
+      - "topology_face_to_face"
+      - "qa"
+    title: "Hierarchical Multi-Resolutions & Active Resolution Decoupling (Global Scope)"
+    description: "Défini globalement via global.h3_resolutions = [8, 9, 10], global.active_h3_resolution = 9 et global.origin_anchor_h3_resolution = 12. L'Entity Store (build_entity_store), le Clipped Store (build_entity_clipped_store), le Feature Store (build_feature_store) et le Préparateur d'Origines (build_isochrone_origins) génèrent nativement les 3 résolutions [8, 9, 10], tandis que le pont des divisions (build_division_store) et les étapes aval opèrent de manière agnostique en ciblant global.active_h3_resolution."
+    implementation: "global.h3_resolutions & global.active_h3_resolution"
+    test_binding: "test_REG_VAL_04_adaptative.py, test_REG_H3_SCH_02_03_contracts.py"

@@ -1,0 +1,10 @@
+# docs/v1.24/yaml/specs/global_arc/GLOBAL_ARC_28.yaml
+# VERSION ID: 01
+specifications:
+  - id: "GLOBAL-ARC-28"
+    perimeters:
+      - "TESTS"
+    title: "SSOT-Driven Mocks & OOP Test Hierarchy (Anti-Blind Mocks)"
+    description: "Les tables temporaires et les environnements complexes des tests unitaires DOIVENT être générés via ContractMockBuilder, BaseGeoETLTest / BaseValhallaTest ou via des Factories centralisées pour garantir l'héritage du schéma SSOT. Le SQL d'insertion en dur est formellement interdit."
+    implementation: "ContractMockBuilder, BaseGeoETLTest, BaseValhallaTest, ValhallaMockFactory"
+    test_binding: "tests/base_test.py, tests/utils_mock.py, tests/utils_mock_factories.py, test_GLOBAL_ARC_28_anti_blind_mocks.py"

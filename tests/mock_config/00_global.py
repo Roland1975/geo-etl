@@ -1,5 +1,5 @@
 # tests/mock_config/00_global.py
-# VERSION ID: 02
+# VERSION ID: 04
 
 from typing import Any, Dict
 
@@ -43,15 +43,17 @@ MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
         "3": {"mode": "bus", "category": "surface_bus", "stop_label": "stop_bus", "route_label": "route_bus"}
     },
 
+    "global.cube_division_level": 4,
+
     "global.cube_theme_dimensions": {
-        "addresses_address": ["misc.postcode", "misc.street"],
-        "base_land_use": ["misc.subtype", "misc.class"],
-        "base_water": ["misc.class", "misc.subtype"],
-        "buildings_building": ["misc.subtype", "misc.class"],
-        "places_place": ["misc.basic_category", "misc.category"],
-        "transportation_segment": ["misc.class", "misc.subclass"],
-        "transit_stop": ["misc.operator", "misc.route_type"],
-        "transit_route": ["misc.operator", "misc.route_type"]
+        "addresses_address": ["misc.postcode", "misc.street", "has_name", "division"],
+        "base_land_use": ["misc.subtype", "misc.class", "has_name", "division"],
+        "base_water": ["misc.class", "misc.subtype", "has_name", "division"],
+        "buildings_building": ["misc.subtype", "misc.class", "has_name", "division"],
+        "places_place": ["misc.basic_category", "misc.category", "has_name", "division"],
+        "transportation_segment": ["misc.class", "misc.subclass", "has_name", "division"],
+        "transit_stop": ["misc.operator", "misc.route_type", "has_name", "division"],
+        "transit_route": ["misc.operator", "misc.route_type", "has_name", "division"]
     },
 
     "global.cube_stage_dimensions": {

@@ -1,5 +1,5 @@
 # core/logic_reduce_res8_reports.py
-# VERSION ID: 14
+# VERSION ID: 15
 
 import time
 import logging
@@ -10,6 +10,7 @@ import duckdb
 from core.base_processor import BaseProcessor
 from core.utils_execution import log_perf
 from core.utils_stats import (
+    ENTITY_STAGE_IDS,
     ENTITY_STAGES,
     REDUCED_DATAMART_SQL,
     format_ascii_table,
@@ -45,14 +46,24 @@ def hydrate_cartesian_cube_query(
     limit: Optional[int] = None,
     h3_res: Optional[int] = None
 ) -> List[Tuple[Any, ...]]:
-    """[TOOL-STATS-01] Late Cartesian Hydration (CROSS JOIN on active domains) with topological & hierarchical pruning."""
-    rng = range(1, max(1, min(5, num_dims)) + 1)
+    """[TOOL-STATS-01] Late Cartesian Hydration (CROSS JOIN on active domains) with (dim_1, dim_2) thematic locking."""
+    nd = max(1, min(5, num_dims))
+    rng = range(1, nd + 1)
     res_flt = _resolve_target_res_filter(conn, report_id, stage_id, h3_res)
-    ctes = ", ".join(
-        f"dom_{i} AS (SELECT DISTINCT dim_{i} FROM v_cube WHERE report_id = '{report_id}' AND stage_id = '{stage_id}'{res_flt})"
-        for i in rng
-    )
-    if report_id == "topology_face_to_face" and num_dims >= 5:
+    base_where = f"WHERE report_id = '{report_id}' AND stage_id = '{stage_id}'{res_flt}"
+    if stage_id in ENTITY_STAGE_IDS and nd >= 3:
+        ctes = ", ".join(
+            [f"dom_1_2 AS (SELECT DISTINCT dim_1, dim_2 FROM v_cube {base_where})"]
+            + [f"dom_{i} AS (SELECT DISTINCT dim_{i} FROM v_cube {base_where})" for i in range(3, nd + 1)]
+        )
+        grid_sel = "dom_1_2.dim_1, dom_1_2.dim_2, " + ", ".join(f"dom_{i}.dim_{i}" for i in range(3, nd + 1))
+        grid_from = " CROSS JOIN ".join(["dom_1_2"] + [f"dom_{i}" for i in range(3, nd + 1)])
+    else:
+        ctes = ", ".join(f"dom_{i} AS (SELECT DISTINCT dim_{i} FROM v_cube {base_where})" for i in rng)
+        grid_sel = ", ".join(f"dom_{i}.dim_{i}" for i in rng)
+        grid_from = " CROSS JOIN ".join(f"dom_{i}" for i in rng)
+
+    if report_id == "topology_face_to_face" and nd >= 5:
         topo_where = (
             "WHERE (g.dim_3 = 'ISOLATED' AND g.dim_4 = 'NONE' AND g.dim_5 = '0') "
             "OR (g.dim_3 != 'ISOLATED' AND g.dim_4 != 'NONE' AND g.dim_5 != '0')"
@@ -63,10 +74,10 @@ def hydrate_cartesian_cube_query(
         topo_where = ""
     return conn.execute(f"""
         WITH {ctes},
-        cartesian_grid AS (SELECT {", ".join(f"dom_{i}.dim_{i}" for i in rng)} FROM {" CROSS JOIN ".join(f"dom_{i}" for i in rng)}),
+        cartesian_grid AS (SELECT {grid_sel} FROM {grid_from}),
         sparse_agg AS (
             SELECT {", ".join(f"dim_{i}" for i in rng)}, SUM(n_obs)::BIGINT AS cnt, SUM(n_active)::BIGINT AS act
-            FROM v_cube WHERE report_id = '{report_id}' AND stage_id = '{stage_id}'{res_flt} GROUP BY {", ".join(str(i) for i in rng)}
+            FROM v_cube {base_where} GROUP BY {", ".join(str(i) for i in rng)}
         )
         SELECT {", ".join(f"g.dim_{i}" for i in rng)}, COALESCE(a.cnt, 0::BIGINT) AS cnt, COALESCE(a.act, 0::BIGINT) AS act,
                ROUND(COALESCE(a.cnt, 0) * 100.0 / NULLIF(SUM(COALESCE(a.cnt, 0)) OVER (), 0), 2) AS pct
@@ -78,17 +89,19 @@ def hydrate_cartesian_cube_query(
 class Res8ReportsReduceProcessor(BaseProcessor):
     """
     [TOOL-STATS-01] & [GLOBAL-ARC-31] Reduce Phase: Late Cartesian Hydration, Pre-Aggregated OLAP Parquet Data Mart
-    & ASCII Reports Processor inheriting BaseProcessor.
+    & Multi-Level Progressive ASCII Reports Processor inheriting BaseProcessor.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=False)
 
     @staticmethod
-    def _write_report_txt(out_path: Path, lines: List[str], row_count: int) -> None:
+    def _write_report_txt(out_path: Path, lines: List[str], row_count: int, base_dir: Optional[Path] = None) -> None:
         """[TOOL-STATS-01] Writes an ASCII report (.txt) and logs its generation in real time."""
+        out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text("\n".join(lines), encoding="utf-8")
+        rel_label = out_path.relative_to(base_dir).as_posix() if (base_dir and out_path.is_relative_to(base_dir)) else out_path.name
         logger.info(
-            f"   -> Generated ASCII Report: \033[1;96m{out_path.name}\033[0m "
+            f"   -> Generated ASCII Report: \033[1;96m{rel_label}\033[0m "
             f"(\033[1;92m{row_count}\033[0m table rows / {len(lines)} lines)."
         )
 
@@ -121,22 +134,25 @@ class Res8ReportsReduceProcessor(BaseProcessor):
             "=" * 135, f"MAP-REDUCE CUBE SUMMARY — ATOMIC DATA MARTS (Res {resolution})", "=" * 135,
             "", format_ascii_table(headers, fmt_rows), ""
         ]
-        self._write_report_txt(out_dir / f"00_datamart_res8_cube_summary_res{resolution}.txt", lines, len(fmt_rows))
+        self._write_report_txt(out_dir / f"00_datamart_res8_cube_summary_res{resolution}.txt", lines, len(fmt_rows), out_dir)
 
     def _reduce_thematic_reports(self, out_dir: Path, theme_dims: Dict[str, List[str]]) -> None:
         for schema_name, dims in theme_dims.items():
-            num_dims, row_limit = max(1, min(5, len(dims))), (100 if schema_name == "addresses_address" else None)
+            max_dims = max(1, min(5, len(dims)))
+            levels = list(range(2, max_dims + 1)) if max_dims >= 2 else [1]
+            row_limit = 100 if schema_name == "addresses_address" else None
             for stage in ENTITY_STAGES:
                 res_flt = _resolve_target_res_filter(self.conn, schema_name, stage)
                 tot_row = self.conn.execute(f"SELECT COALESCE(SUM(n_obs), 0)::BIGINT, COALESCE(SUM(n_active), 0)::BIGINT FROM v_cube WHERE report_id = '{schema_name}' AND stage_id = '{stage}'{res_flt}").fetchone()
                 tot_cnt, act_cnt = (int(tot_row[0]), int(tot_row[1])) if tot_row else (0, 0)
                 if tot_cnt == 0:
                     continue
-                hydrated_rows = hydrate_cartesian_cube_query(self.conn, schema_name, stage, num_dims=num_dims, limit=row_limit)
-                headers = tuple([f"Dim {i} ({dims[i - 1]})" for i in range(1, num_dims + 1)] + ["Count", "Active/Unpacked", "Pct"])
-                fmt_rows = [tuple([str(r[i]) for i in range(num_dims)] + [f"{int(r[num_dims]):,}", f"{int(r[num_dims + 1]):,}", f"{float(r[num_dims + 2] or 0.0):.2f}%"]) for r in hydrated_rows]
-                lines = ["=" * 105, f"THEME : {schema_name} | STAGE : {stage} (Late Cartesian Hydration across {num_dims} INI Dimensions)", f"TOTAL : {tot_cnt:,} rows (Unpacked / Active: {act_cnt:,})", "=" * 105, "", format_ascii_table(headers, fmt_rows), ""]
-                self._write_report_txt(out_dir / f"{schema_name}_{stage}.txt", lines, len(fmt_rows))
+                for k in levels:
+                    hydrated_rows = hydrate_cartesian_cube_query(self.conn, schema_name, stage, num_dims=k, limit=row_limit)
+                    headers = tuple([f"Dim {i} ({dims[i - 1]})" for i in range(1, k + 1)] + ["Count", "Active/Unpacked", "Pct"])
+                    fmt_rows = [tuple([str(r[i]) for i in range(k)] + [f"{int(r[k]):,}", f"{int(r[k + 1]):,}", f"{float(r[k + 2] or 0.0):.2f}%"]) for r in hydrated_rows]
+                    lines = ["=" * 105, f"THEME : {schema_name} | STAGE : {stage} ({k}D Late Cartesian Hydration)", f"TOTAL : {tot_cnt:,} rows (Unpacked / Active: {act_cnt:,})", "=" * 105, "", format_ascii_table(headers, fmt_rows), ""]
+                    self._write_report_txt(out_dir / f"{k}d" / f"{schema_name}_{stage}.txt", lines, len(fmt_rows), out_dir)
 
     def _reduce_analytical_stages(self, out_dir: Path, resolution: int) -> None:
         dims_51, dims_52 = get_stage_cube_dimensions(self.config, "build_context_store_res10"), get_stage_cube_dimensions(self.config, "build_wide_feature_table_res11")
@@ -154,17 +170,17 @@ class Res8ReportsReduceProcessor(BaseProcessor):
             h_rows = hydrate_cartesian_cube_query(self.conn, stg_id, stg_id, num_dims=num_d, limit=lim, h3_res=r_filter)
             if h_rows:
                 fmt: List[Tuple[str, ...]] = [tuple([str(r[i]) for i in range(num_d)] + [f"{int(r[num_d]):,}", f"{int(r[num_d + 1]):,}", f"{float(r[num_d + 2] or 0.0):.2f}%"]) for r in h_rows]
-                self._write_report_txt(out_dir / f"report_{stg_id}.txt", ["=" * 110, title, "=" * 110, "", format_ascii_table(col_headers, fmt), ""], len(fmt))
+                self._write_report_txt(out_dir / f"report_{stg_id}.txt", ["=" * 110, title, "=" * 110, "", format_ascii_table(col_headers, fmt), ""], len(fmt), out_dir)
 
         iso_rows = self.conn.execute(f"SELECT stage_id, dim_1 AS costing, CAST(dim_2 AS INTEGER) AS contour, dim_3 AS is_island, SUM(n_obs)::BIGINT AS origs, SUM(n_active)::BIGINT AS act, COALESCE(list_aggr(flatten(list(val_list)), 'min'), 0)::BIGINT, ROUND(COALESCE(list_aggr(flatten(list(val_list)), 'avg'), 0.0), 1), ROUND(COALESCE(list_aggr(flatten(list(val_list)), 'median'), 0.0), 1), COALESCE(list_aggr(flatten(list(val_list)), 'max'), 0)::BIGINT FROM v_cube WHERE report_id IN ('build_isochrones', 'polyfill_isochrones', 'smooth_isochrones') AND h3_res = {resolution} GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4").fetchall()
         if iso_rows:
             fmt_iso: List[Tuple[str, ...]] = [(str(r[0]), str(r[1]), f"{int(r[2])}m", str(r[3]), f"{int(r[4]):,}", f"{int(r[5]):,}", str(r[6]), str(r[7]), str(r[8]), str(r[9])) for r in iso_rows]
-            self._write_report_txt(out_dir / f"report_isochrones_res{resolution}.txt", ["=" * 115, f"STAGES : build_isochrones, polyfill_isochrones & smooth_isochrones (Res {resolution})", "=" * 115, "", format_ascii_table(("Stage", "Costing", "Contour", "Island", "Origins", "Active/Cells", "Min Cells", "Avg Cells", "Med Cells", "Max Cells"), fmt_iso), ""], len(fmt_iso))
+            self._write_report_txt(out_dir / f"report_isochrones_res{resolution}.txt", ["=" * 115, f"STAGES : build_isochrones, polyfill_isochrones & smooth_isochrones (Res {resolution})", "=" * 115, "", format_ascii_table(("Stage", "Costing", "Contour", "Island", "Origins", "Active/Cells", "Min Cells", "Avg Cells", "Med Cells", "Max Cells"), fmt_iso), ""], len(fmt_iso), out_dir)
 
         metrics_rows = self.conn.execute(f"WITH dom_profile AS (SELECT DISTINCT dim_1 AS costing, CAST(dim_2 AS INTEGER) AS contour FROM v_cube WHERE report_id = 'assemble_metrics' AND stage_id = 'assemble_metrics' AND h3_res = {resolution}), dom_metric AS (SELECT DISTINCT dim_3 AS metric_domain, dim_4 AS metric_category FROM v_cube WHERE report_id = 'assemble_metrics' AND stage_id = 'assemble_metrics' AND h3_res = {resolution}), grid AS (SELECT p.costing, p.contour, m.metric_domain, m.metric_category FROM dom_profile p CROSS JOIN dom_metric m), agg AS (SELECT dim_1 AS costing, CAST(dim_2 AS INTEGER) AS contour, dim_3 AS metric_domain, dim_4 AS metric_category, SUM(n_obs)::BIGINT AS total_origins, SUM(n_active)::BIGINT AS active_origins, flatten(list(val_list)) AS vals FROM v_cube WHERE report_id = 'assemble_metrics' AND stage_id = 'assemble_metrics' AND h3_res = {resolution} GROUP BY 1, 2, 3, 4) SELECT g.costing, g.contour, g.metric_domain, g.metric_category, COALESCE(a.total_origins, 0::BIGINT), COALESCE(a.active_origins, 0::BIGINT), COALESCE(list_aggr(a.vals, 'min'), 0)::BIGINT, ROUND(COALESCE(list_aggr(a.vals, 'avg'), 0.0), 1), ROUND(COALESCE(list_aggr(a.vals, 'median'), 0.0), 1), COALESCE(list_aggr(a.vals, 'max'), 0)::BIGINT FROM grid g LEFT JOIN agg a ON g.costing = a.costing AND g.contour = a.contour AND g.metric_domain = a.metric_domain AND g.metric_category = a.metric_category ORDER BY g.costing ASC, g.contour ASC, g.metric_domain ASC, g.metric_category ASC").fetchall()
         if metrics_rows:
             fmt_m: List[Tuple[str, ...]] = [(str(r[0]), f"{int(r[1])}m", str(r[2]), str(r[3]), f"{int(r[4]):,}", f"{int(r[5]):,}", str(r[6]), str(r[7]), str(r[8]), str(r[9])) for r in metrics_rows]
-            self._write_report_txt(out_dir / "report_assemble_metrics.txt", ["=" * 115, "STAGE : assemble_metrics (4D Late Cartesian Hydration: Costing x Contour x Domain x Category)", "=" * 115, "", format_ascii_table(("Costing", "Contour", "Domain", "Category", "Origins", "Origins > 0", "Min", "Avg", "Med", "Max"), fmt_m), ""], len(fmt_m))
+            self._write_report_txt(out_dir / "report_assemble_metrics.txt", ["=" * 115, "STAGE : assemble_metrics (4D Late Cartesian Hydration: Costing x Contour x Domain x Category)", "=" * 115, "", format_ascii_table(("Costing", "Contour", "Domain", "Category", "Origins", "Origins > 0", "Min", "Avg", "Med", "Max"), fmt_m), ""], len(fmt_m), out_dir)
 
     def process_reports(
         self,
@@ -189,4 +205,4 @@ class Res8ReportsReduceProcessor(BaseProcessor):
             self._reduce_thematic_reports(out_dir, get_theme_dimensions(self.config))
             self._reduce_analytical_stages(out_dir, active_res)
         log_perf(f"1. Reduce Phase Late Cartesian Hydrated Reports (Res {active_res})", t0, f"reduce_res8_reports_res{active_res}", conn=self.conn)
-        return len(list(out_dir.glob("*.txt")))
+        return len(list(out_dir.rglob("*.txt")))

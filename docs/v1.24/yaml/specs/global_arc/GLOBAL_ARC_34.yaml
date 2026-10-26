@@ -1,0 +1,10 @@
+# docs/v1.24/yaml/specs/global_arc/GLOBAL_ARC_34.yaml
+# VERSION ID: 01
+specifications:
+  - id: "GLOBAL-ARC-34"
+    perimeters:
+      - "GLOBAL"
+    title: "CQRS Decoupling (ETL Compute vs Standalone QA Repository)"
+    description: "Séparation stricte des responsabilités : geo-etl agit exclusivement comme moteur de calcul géospatial et de pré-agrégation OLAP (Parquet + TXT audit), tandis que la visualisation web-mapping et les portails HTML sont déportés dans geo-etl-qa."
+    implementation: "steps.utils_execution.trigger_continuous_audits()"
+    test_binding: "N/A"
