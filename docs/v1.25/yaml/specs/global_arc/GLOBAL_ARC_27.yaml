@@ -1,0 +1,10 @@
+# docs/v1.25/yaml/specs/global_arc/GLOBAL_ARC_27.yaml
+# VERSION ID: 01
+specifications:
+  - id: "GLOBAL-ARC-27"
+    perimeters:
+      - "GLOBAL"
+    title: "Anti-Swallowed Exceptions (Fail-Fast)"
+    description: "Les blocs try...except doivent journaliser, annuler immédiatement les futures (future.cancel()) en cas de concurrence, puis lever l'exception (raise e) pour déclencher l'arrêt de l'orchestrateur plutôt que de poursuivre sur un état corrompu."
+    implementation: "logger.error(); future.cancel(); raise e"
+    test_binding: "test_GLOBAL_ARC_27_fail_fast.py"

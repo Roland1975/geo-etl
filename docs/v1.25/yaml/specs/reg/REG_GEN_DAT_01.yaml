@@ -1,0 +1,10 @@
+# docs/v1.25/yaml/specs/reg/REG_GEN_DAT_01.yaml
+# VERSION ID: 01
+specifications:
+  - id: "REG-GEN-DAT-01"
+    perimeters:
+      - "ingest_overture_transit"
+    title: "Single Date GTFS Pruning, Spatial Clip & Universal Time Travel Patch"
+    description: "Élagage déterministe des flux GTFS bruts sur une date de référence unique (global.transit_reference_date), découpage spatial strict sur le polygone de la Belgique avec résilience TRY_CAST sur les coordonnées, suppression en cascade des trajets orphelins (< 2 arrêts valides) et réécriture universelle de calendar.txt (20250101 à 20301231, sans guillemets CSV) pour prévenir les crashs C++ et OOM de Valhalla."
+    implementation: "tools/gtfs_pruner.py::_prune_and_patch_gtfs"
+    test_binding: "test_REG_GEN_DAT_01_valhalla_patch.py"
