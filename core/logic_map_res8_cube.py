@@ -1,5 +1,5 @@
 # core/logic_map_res8_cube.py
-# VERSION ID: 27
+# VERSION ID: 28
 
 import re
 import time
@@ -123,8 +123,8 @@ class Res8CubeMapProcessor(BaseProcessor):
             r_fs, fs_expr = (int(m_res.group(1)) if m_res else resolution), f"read_parquet('{fs_pq.as_posix()}')"
             fs_cols = self.get_relation_columns(fs_expr)
             p_e, s_e = ("COALESCE(primary_cat, '<NULL>')" if "primary_cat" in fs_cols else "'<NULL>'"), ("COALESCE(secondary_cat, '<NULL>')" if "secondary_cat" in fs_cols else "'<NULL>'")
-            self.conn.execute(f"INSERT INTO tmp_res8_cube SELECT h3_parent_res8(h3_index), {r_fs}::INTEGER, h3_index::BIGINT, 'build_feature_store', 'build_feature_store', 'multi_dim', theme, type, {p_e}, {s_e}, '{r_fs}', COUNT(*)::BIGINT, COUNT(DISTINCT entity_id)::BIGINT, COUNT(DISTINCT h3_index)::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, []::BIGINT[] FROM {fs_expr} GROUP BY 1, 2, 3, 7, 8, 9, 10, 11")
-
+            self.conn.execute(f"WITH fs_dedup AS (SELECT h3_index, theme, type, {p_e} AS p_cat, {s_e} AS s_cat, CASE WHEN row_number() OVER (PARTITION BY theme, type, {p_e}, {s_e}, entity_id ORDER BY h3_index) = 1 THEN 1 ELSE 0 END AS is_new_ent FROM {fs_expr}) INSERT INTO tmp_res8_cube SELECT h3_parent_res8(h3_index), {r_fs}::INTEGER, h3_index::BIGINT, 'build_feature_store', 'build_feature_store', 'multi_dim', theme, type, p_cat, s_cat, '{r_fs}', COUNT(*)::BIGINT, SUM(is_new_ent)::BIGINT, COUNT(DISTINCT h3_index)::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, []::BIGINT[] FROM fs_dedup GROUP BY 1, 2, 3, 7, 8, 9, 10, 11")
+            
     def _map_origins_isochrones_metrics_topology(self, run_dir: Path, resolution: int, inputs_dict: Optional[Dict[str, Path]]) -> None:
         orig_dir = self._resolve_stage_dir(run_dir, "build_isochrone_origins", inputs_dict)
         for orig_pq in (sorted(orig_dir.glob("routing_origins_res*.parquet")) if orig_dir.exists() else []):

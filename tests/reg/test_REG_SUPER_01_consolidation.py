@@ -1,5 +1,5 @@
 # tests/reg/test_REG_SUPER_01_consolidation.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from pathlib import Path
 from typing import Dict
@@ -133,7 +133,7 @@ class TestRegSuper01Consolidation(BaseGeoETLTest):
         )
         self.given_master_table(
             "flt_route",
-            rows=[{"id": "'route_tram_4_1'", "entity_id": "'route_tram_4'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(649030 665000, 649030 665030)'))::GEOMETRY('EPSG:3812')", "theme": "'transit'", "type": "'route'", "misc": "{'operator': 'STIB', 'route_type': '0'}", **h3_base}],
+            rows=[{"id": "'route_tram_4_1'", "entity_id": "'route_tram_4'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(649030 665000, 649030 665030)'))::GEOMETRY('EPSG:3812')", "theme": "'transit'", "type": "'route'", "misc": "{'operator': 'STIB', 'route_type': '0'}", **h3_multi}],
             resolutions=[8, 9, 10], include_siblings=True
         )
 
@@ -193,10 +193,11 @@ class TestRegSuper01Consolidation(BaseGeoETLTest):
         run_build_feature_store(self.config, run_dir, "build_feature_store", {"build_super_entity_store": super_dir, "filter_entity_store": stage_dirs["filter_entity_store"]})
         fs_dir = get_stage_run_dir(self.config, run_dir, "build_feature_store")
         stage_dirs["build_feature_store"] = fs_dir
-        absorbed_in_fs = self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{(fs_dir / 'feature_store_res10.parquet').as_posix()}') WHERE entity_id = 'lu_park'").fetchone()
+        fs_res10_pq = (fs_dir / "feature_store_res10.parquet").as_posix()
+        absorbed_in_fs = self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{fs_res10_pq}') WHERE entity_id = 'lu_park'").fetchone()
         assert absorbed_in_fs is not None and int(absorbed_in_fs[0]) == 0
-        road_in_fs = self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{(fs_dir / 'feature_store_res10.parquet').as_posix()}') WHERE entity_id = 'seg_stalle'").fetchone()
-        assert road_in_fs is not None and int(road_in_fs[0]) == 1
+        null_sec_in_fs = self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{fs_res10_pq}') WHERE secondary_cat IS NULL OR (entity_id = 'route_tram_4' AND secondary_cat != 'route_tram')").fetchone()
+        assert null_sec_in_fs is not None and int(null_sec_in_fs[0]) == 0
 
         run_map_res8_cube(self.config, run_dir, "map_res8_cube", stage_dirs)
         cube_dir = get_stage_run_dir(self.config, run_dir, "map_res8_cube")

@@ -1,5 +1,5 @@
 # core/logic_build_feature_store.py
-# VERSION ID: 18
+# VERSION ID: 19
 
 import time
 import logging
@@ -131,9 +131,9 @@ class FeatureStoreProcessor(BaseMapReduceProcessor):
             if "entity_role" in cols and "primary_cat" in cols and "secondary_cat" in cols:
                 if h3_col not in cols:
                     continue
-                sec_super_expr = (
-                    "unnest(CASE WHEN theme = 'transit' AND type = 'stop' AND strpos(COALESCE(secondary_cat, ''), ',') > 0 "
-                    "THEN str_split(secondary_cat, ',') ELSE [COALESCE(secondary_cat, '<NULL>')]::VARCHAR[] END)"
+                sec_arr_expr = (
+                    "CASE WHEN theme = 'transit' AND type = 'stop' AND strpos(COALESCE(secondary_cat, ''), ',') > 0 "
+                    "THEN str_split(secondary_cat, ',') ELSE [COALESCE(secondary_cat, '<NULL>')]::VARCHAR[] END"
                 )
                 union_queries.append(f"""
                     SELECT
@@ -144,7 +144,7 @@ class FeatureStoreProcessor(BaseMapReduceProcessor):
                         type::VARCHAR AS type,
                         has_name::BOOLEAN AS has_name,
                         primary_cat::VARCHAR AS primary_cat,
-                        sec_cat::VARCHAR AS secondary_cat
+                        unnest(sec_cats)::VARCHAR AS secondary_cat
                     FROM (
                         SELECT
                             unnest({h3_col})::BIGINT AS h_cell,
@@ -153,7 +153,7 @@ class FeatureStoreProcessor(BaseMapReduceProcessor):
                             type,
                             {has_name_expr} AS has_name,
                             COALESCE(primary_cat, '<NULL>') AS primary_cat,
-                            {sec_super_expr} AS sec_cat
+                            {sec_arr_expr} AS sec_cats
                         FROM {tbl}
                         WHERE {h3_col} IS NOT NULL AND len({h3_col}) > 0
                           AND entity_role != 'LAND_USE_ABSORBED'
