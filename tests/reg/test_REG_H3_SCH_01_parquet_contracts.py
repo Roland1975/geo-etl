@@ -1,5 +1,5 @@
 # tests/reg/test_REG_H3_SCH_01_parquet_contracts.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
@@ -16,7 +16,7 @@ class TestRegH3Sch01ParquetContracts(BaseGeoETLTest):
     def test_REG_H3_SCH_01_master_schema_compliance(self) -> None:
         """
         [REG-H3-SCH-01] Validates that the GeoParquet output strictly adheres
-        to the SSOT build_entity_store contract (confidence encapsulated in misc, exact EPSG:3812 CRS).
+        to the SSOT build_entity_store contract (has_name at root, confidence in misc, exact EPSG:3812 CRS).
         """
         contract = ParquetContractValidator.get_master_schema_contract([10], include_siblings=False)
         rows = [{
@@ -25,6 +25,7 @@ class TestRegH3Sch01ParquetContracts(BaseGeoETLTest):
             "theme": "'places'",
             "type": "'place'",
             "version": "1",
+            "has_name": "TRUE",
             "misc": "{'category': 'restaurant', 'confidence': 0.95}",
             "h3_res10": "[622053393961615359]::BIGINT[]"
         }]
@@ -39,6 +40,7 @@ class TestRegH3Sch01ParquetContracts(BaseGeoETLTest):
             "theme": "VARCHAR",
             "type": "VARCHAR",
             "version": "INTEGER",
+            "has_name": "BOOLEAN",
             "h3_res10": "BIGINT[]",
             "misc": "STRUCT"
         }

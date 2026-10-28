@@ -1,5 +1,5 @@
 # docs/v1.25/yaml/specs/tool/TOOL_AUDIT_00.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 specifications:
   - id: "TOOL-AUDIT-00"
     perimeters:
@@ -8,6 +8,7 @@ specifications:
       - "build_entity_clipped_store"
       - "filter_entity_store"
       - "build_division_store"
+      - "build_super_entity_store"
       - "build_feature_store"
       - "build_isochrone_origins"
       - "build_isochrones"

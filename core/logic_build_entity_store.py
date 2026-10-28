@@ -1,5 +1,5 @@
 # core/logic_build_entity_store.py
-# VERSION ID: 31
+# VERSION ID: 32
 
 import math
 import multiprocessing
@@ -61,7 +61,8 @@ class SpatialIndexingProcessor(BaseMapReduceProcessor):
         self.conn.execute(f"""
             CREATE {entity_kw} {output_table_name} AS
             SELECT id::VARCHAR AS id, NULL::GEOMETRY('EPSG:3812') AS geometry,
-                   theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, misc, {h3_sql}
+                   theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version,
+                   FALSE::BOOLEAN AS has_name, misc, {h3_sql}
             FROM {source_expression} WHERE 1=0
         """)
 
@@ -94,7 +95,8 @@ class SpatialIndexingProcessor(BaseMapReduceProcessor):
                     for r in h3_resolutions
                 ])
                 select_sql = (
-                    f"SELECT id, geometry::GEOMETRY('EPSG:3812') AS geometry, theme, type, version, misc, {h3_cols_sql} "
+                    f"SELECT id, geometry::GEOMETRY('EPSG:3812') AS geometry, theme, type, version, "
+                    f"has_name::BOOLEAN AS has_name, misc, {h3_cols_sql} "
                     f"FROM {prepped_expr} WHERE batch_id IN ({batch_ids_str})"
                 )
 
@@ -116,6 +118,9 @@ class SpatialIndexingProcessor(BaseMapReduceProcessor):
             self._create_empty_output(source_expression, output_table_name, stream_view)
             return
 
+        src_cols = self.get_relation_columns(source_expression)
+        has_name_expr = "COALESCE(has_name, FALSE)::BOOLEAN" if "has_name" in src_cols else "FALSE::BOOLEAN"
+
         min_lon, min_lat, max_lon, max_lat = self.toi_bbox
         bbox_wkt = f"POLYGON(({min_lon} {min_lat}, {min_lon} {max_lat}, {max_lon} {max_lat}, {max_lon} {min_lat}, {min_lon} {min_lat}))"
         geom_filter = (
@@ -133,7 +138,8 @@ class SpatialIndexingProcessor(BaseMapReduceProcessor):
 
         self.conn.execute(
             f"CREATE TEMP TABLE tmp_intersected_{schema_key} AS "
-            f"SELECT id, theme, type, version, misc, ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bbox_wkt}')) AS clipped_wgs84 FROM tmp_filtered_{schema_key}"
+            f"SELECT id, theme, type, version, {has_name_expr} AS has_name, misc, "
+            f"ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bbox_wkt}')) AS clipped_wgs84 FROM tmp_filtered_{schema_key}"
         )
         self.conn.execute(f"DROP TABLE IF EXISTS tmp_filtered_{schema_key}")
         t0 = log_perf("2. Spatial Intersection", t0, schema_key, conn=self.conn)
@@ -147,7 +153,7 @@ class SpatialIndexingProcessor(BaseMapReduceProcessor):
         area_filter = f"AND ST_Area({geom_3812_expr}) >= {self.building_min_area_m2}" if (theme == "buildings" and feature_type == "building" and self.building_min_area_m2 > 0.0) else ""
         extra_proj = ", ST_Y(ST_Centroid(clipped_wgs84)) AS pt_lat, ST_X(ST_Centroid(clipped_wgs84)) AS pt_lon" if strategy == "point" else ("" if strategy == "line" else ", ST_AsWKB(clipped_wgs84) AS clipped_wkb")
         self.conn.execute(
-            f"CREATE TEMP TABLE tmp_reprojected_{schema_key} AS SELECT id, {geom_3812_expr} AS geometry, theme, type, version, misc {extra_proj} "
+            f"CREATE TEMP TABLE tmp_reprojected_{schema_key} AS SELECT id, {geom_3812_expr} AS geometry, theme, type, version, has_name, misc {extra_proj} "
             f"FROM tmp_intersected_{schema_key} WHERE ST_IsEmpty(clipped_wgs84) = FALSE {geom_filter} AND ST_IsEmpty({geom_3812_expr}) = FALSE {area_filter}"
         )
         self.conn.execute(f"DROP TABLE IF EXISTS tmp_intersected_{schema_key}")
@@ -182,7 +188,10 @@ class SpatialIndexingProcessor(BaseMapReduceProcessor):
 
         h3_select_str = ", ".join([f"h3_res{res}::BIGINT[] AS h3_res{res}" for res in self.h3_resolutions])
         view_name = output_table_name if stream_view else f"tmp_view_{output_table_name}"
-        select_clause = f"id::VARCHAR AS id, geometry::GEOMETRY('EPSG:3812') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, misc, {h3_select_str}"
+        select_clause = (
+            f"id::VARCHAR AS id, geometry::GEOMETRY('EPSG:3812') AS geometry, theme::VARCHAR AS theme, "
+            f"type::VARCHAR AS type, version::INTEGER AS version, has_name::BOOLEAN AS has_name, misc, {h3_select_str}"
+        )
         self.create_chunks_view(view_name, chunks_dir, select_clause=select_clause)
 
         if not stream_view:

@@ -1,10 +1,10 @@
 #!/bin/bash
 # tools/release.sh
-# VERSION ID: 01
+# VERSION ID: 02
 #
 # ==============================================================================
 # SCRIPT DE PUBLICATION (GIT RELEASE)
-# Automatise le flux de travail Git (checkout, add, commit, tag, push).
+# Automatise le flux de travail Git (add, commit, tag, push) sur la branche active.
 #
 # Rendre exécutable (une seule fois) :
 #   chmod +x tools/release.sh
@@ -16,11 +16,9 @@
 #   ./tools/release.sh "Mon message de commit" vX.XX
 # ==============================================================================
 
-# Récupération des arguments s'ils sont fournis en ligne de commande
 commitMsg=$1
 tagName=$2
 
-# Demande des saisies utilisateur si les arguments sont vides
 if [ -z "$commitMsg" ]; then
     read -p "Entrez le message de commit : " commitMsg
 fi
@@ -29,23 +27,27 @@ if [ -z "$tagName" ]; then
     read -p "Entrez le nom du tag (ex: vX.XX) : " tagName
 fi
 
-# Vérification stricte (Fail-Fast) : les chaînes ne doivent pas être vides
 if [ -z "$commitMsg" ] || [ -z "$tagName" ]; then
     echo -e "\e[33mLe message et le tag sont obligatoires. Annulation.\e[0m"
     exit 1
 fi
 
-echo -e "\e[36mBasculement sur main...\e[0m"
-git checkout main
+currentBranch=$(git rev-parse --abbrev-ref HEAD)
+if [ -z "$currentBranch" ]; then
+    echo -e "\e[31mImpossible de déterminer la branche Git active. Annulation.\e[0m"
+    exit 1
+fi
+
+echo -e "\e[36mBranche active détectée : ${currentBranch}\e[0m"
 
 echo -e "\e[36mAjout et Commit...\e[0m"
 git add .
 git commit -m "$commitMsg"
 
-echo -e "\e[36mCréation du tag...\e[0m"
+echo -e "\e[36mCréation du tag ${tagName}...\e[0m"
 git tag "$tagName"
 
-echo -e "\e[36mPush de main et du tag vers origin...\e[0m"
-git push origin main "$tagName"
+echo -e "\e[36mPush de ${currentBranch} et du tag ${tagName} vers origin...\e[0m"
+git push origin "$currentBranch" "$tagName"
 
-echo -e "\e[32mTerminé avec succès !\e[0m"
+echo -e "\e[32mTerminé avec succès sur ${currentBranch} !\e[0m"

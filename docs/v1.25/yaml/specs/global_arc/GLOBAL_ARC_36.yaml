@@ -1,5 +1,5 @@
 # docs/v1.25/yaml/specs/global_arc/GLOBAL_ARC_36.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 specifications:
   - id: "GLOBAL-ARC-36"
     perimeters:
@@ -9,6 +9,7 @@ specifications:
       - "build_entity_clipped_store"
       - "filter_entity_store"
       - "build_division_store"
+      - "build_super_entity_store"
       - "build_feature_store"
       - "build_isochrone_origins"
       - "build_isochrones"

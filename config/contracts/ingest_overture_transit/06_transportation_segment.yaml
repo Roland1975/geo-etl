@@ -1,5 +1,5 @@
 # config/contracts/ingest_overture_transit/06_transportation_segment.yaml
-# VERSION ID: 03
+# VERSION ID: 04
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "transportation"
@@ -7,7 +7,7 @@ contracts:
     metadata:
       target_crs: "OGC:CRS84"
       geometry: "Native Overture"
-      note: "Includes bilingual FR/NL street names extracted from names.common."
+      note: "Includes root has_name and bilingual FR/NL street names extracted from names.common or ' - ' split."
     columns:
       - name: "id"
         type: "VARCHAR"
@@ -19,6 +19,8 @@ contracts:
         type: "VARCHAR"
       - name: "version"
         type: "INTEGER"
+      - name: "has_name"
+        type: "BOOLEAN"
       - name: "misc"
         type: "STRUCT(name VARCHAR, name_fr VARCHAR, name_nl VARCHAR, class VARCHAR, subclass VARCHAR, subclass_rules STRUCT(\"value\" VARCHAR, \"between\" DOUBLE[])[], connectors STRUCT(connector_id VARCHAR, \"at\" DOUBLE)[], road_surface STRUCT(\"value\" VARCHAR, \"between\" DOUBLE[])[], access_restrictions STRUCT(access_type VARCHAR, \"when\" STRUCT(during VARCHAR, heading VARCHAR, \"using\" VARCHAR[], recognized VARCHAR[], \"mode\" VARCHAR[], vehicle STRUCT(dimension VARCHAR, comparison VARCHAR, \"value\" DOUBLE, unit VARCHAR)[]), \"between\" DOUBLE[])[], speed_limits STRUCT(min_speed STRUCT(\"value\" INTEGER, unit VARCHAR), max_speed STRUCT(\"value\" INTEGER, unit VARCHAR), is_max_speed_variable BOOLEAN, \"when\" STRUCT(during VARCHAR, heading VARCHAR, \"using\" VARCHAR[], recognized VARCHAR[], \"mode\" VARCHAR[], vehicle STRUCT(dimension VARCHAR, comparison VARCHAR, \"value\" DOUBLE, unit VARCHAR)[]), \"between\" DOUBLE[])[], confidence DOUBLE)"
     semantic_mapping:
@@ -28,10 +30,11 @@ contracts:
         theme: { path: "'transportation'", source_type: "CONSTANT" }
         type: { path: "'segment'", source_type: "CONSTANT" }
         version: { path: "version", source_type: "INTEGER" }
+        has_name: { path: "(COALESCE(NULLIF(TRIM(names.primary), ''), NULLIF(TRIM(element_at(names.common, 'fr')[1]), ''), NULLIF(TRIM(element_at(names.common, 'nl')[1]), '')) IS NOT NULL)", source_type: "BOOLEAN" }
       misc:
         name: { path: "names.primary", source_type: "STRUCT(\"primary\" VARCHAR, ...)" }
-        name_fr: { path: "element_at(names.common, 'fr')[1]", source_type: "MAP(VARCHAR, VARCHAR)" }
-        name_nl: { path: "element_at(names.common, 'nl')[1]", source_type: "MAP(VARCHAR, VARCHAR)" }
+        name_fr: { path: "COALESCE(NULLIF(TRIM(element_at(names.common, 'fr')[1]), ''), CASE WHEN strpos(COALESCE(names.primary, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(names.primary, ' - ', 1)), '') ELSE NULLIF(TRIM(names.primary), '') END)", source_type: "MAP(VARCHAR, VARCHAR)" }
+        name_nl: { path: "COALESCE(NULLIF(TRIM(element_at(names.common, 'nl')[1]), ''), CASE WHEN strpos(COALESCE(names.primary, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(names.primary, ' - ', 2)), '') ELSE NULLIF(TRIM(names.primary), '') END)", source_type: "MAP(VARCHAR, VARCHAR)" }
         class: { path: "class", source_type: "VARCHAR" }
         subclass: { path: "subclass", source_type: "VARCHAR" }
         subclass_rules: { path: "subclass_rules", source_type: "STRUCT(...)[]" }

@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 32
+# VERSION ID: 33
 
 import re
 import logging
@@ -193,3 +193,11 @@ class ParquetContractValidator:
         rule_tag: str = "[GLOBAL-ARC-36]"
     ) -> bool:
         return validate_parquet_file_contract(conn, file_path, expected_contract, require_misc=require_misc, rule_tag=rule_tag)
+
+    @classmethod
+    def get_super_entities_atomic_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("exec_build_super_entity_store", feature_type="atomic")
+
+    @classmethod
+    def get_super_sites_consolidated_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("exec_build_super_entity_store", feature_type="sites")

@@ -1,5 +1,5 @@
 # core/logic_filter_entity_store.py
-# VERSION ID: 28
+# VERSION ID: 29
 
 import time
 import duckdb
@@ -16,8 +16,8 @@ logger = logging.getLogger(__name__)
 class SemanticFilteringProcessor(BaseProcessor):
     """
     [GLOBAL-ARC-12] & [GLOBAL-ARC-31] Dynamic Semantic & Spatial Filtering Engine inheriting BaseProcessor.
-    Implements Data-Driven bi-level category filtering using the SSOT yaml paths [REG-FLT-SEM-01].
-    [REG-GEO-04] Directly preserves upstream exhaustive H3 arrays and clipped (id, entity_id, h3_cell).
+    Implements Data-Driven bi-level category filtering (OR across macro/micro attributes) using the SSOT yaml paths [REG-FLT-SEM-01].
+    [REG-GEO-04] Directly preserves upstream exhaustive H3 arrays, has_name BOOLEAN, and clipped (id, entity_id, h3_cell).
     [REG-FLT-DEDUP-01] Single-pass vectorized H3 anti-stacking deduplication for Point entities.
     """
 
@@ -36,20 +36,20 @@ class SemanticFilteringProcessor(BaseProcessor):
             logger.warning(f"Failed to dynamically retrieve category path from SSOT for {theme}_{feature_type}: {e}")
         return None
 
-    def _resolve_active_category_path(
+    def _resolve_active_category_paths(
         self,
         source_expression: str,
         theme: str,
         feature_type: str
-    ) -> Optional[str]:
+    ) -> List[str]:
         """
-        [GLOBAL-ARC-15] Safe Semantic Introspection.
-        Probes the primary SSOT filter_in path and falls back to the secondary bi-level
-        attribute (class / category) if a synthetic mock table only defines the micro-attribute.
+        [GLOBAL-ARC-15] & [REG-FLT-SEM-01] Safe Bi-Level Semantic Introspection.
+        Probes both the primary SSOT macro-attribute (misc.basic_category / misc.subtype)
+        and the secondary micro-attribute (misc.category / misc.class) so both levels can be evaluated with OR.
         """
         primary_path = self._get_category_path(theme, feature_type)
         if not primary_path:
-            return None
+            return []
 
         candidates = [primary_path]
         if primary_path == "misc.subtype":
@@ -57,14 +57,15 @@ class SemanticFilteringProcessor(BaseProcessor):
         elif primary_path == "misc.basic_category":
             candidates.append("misc.category")
 
+        active_paths: List[str] = []
         for candidate in candidates:
             try:
                 self.conn.execute(f"SELECT {candidate} FROM {source_expression} LIMIT 0")
-                return candidate
+                active_paths.append(candidate)
             except duckdb.BinderException:
                 continue
 
-        return None
+        return active_paths
 
     def process_feature(
         self,
@@ -105,6 +106,7 @@ class SemanticFilteringProcessor(BaseProcessor):
         cols = self.get_relation_columns(source_expression)
         has_entity_id = "entity_id" in cols
         has_h3_cell = "h3_cell" in cols
+        has_name_expr = "COALESCE(has_name, FALSE)::BOOLEAN" if "has_name" in cols else "FALSE::BOOLEAN"
         h3_cols = [c for c in cols if c.startswith("h3_res")]
         entity_id_expr = self.resolve_entity_id_expr(source_expression, cols=cols)
         h3_cell_expr = (
@@ -129,6 +131,7 @@ class SemanticFilteringProcessor(BaseProcessor):
                     theme::VARCHAR AS theme,
                     type::VARCHAR AS type,
                     version::INTEGER AS version,
+                    FALSE::BOOLEAN AS has_name,
                     misc
                     {", " + h3_sql if h3_sql else ""}
                 FROM {source_expression}
@@ -138,15 +141,15 @@ class SemanticFilteringProcessor(BaseProcessor):
 
         where_clauses = []
         ssot_cat_path = self._get_category_path(theme, feature_type)
-        active_cat_path = self._resolve_active_category_path(source_expression, theme, feature_type)
+        active_cat_paths = self._resolve_active_category_paths(source_expression, theme, feature_type)
 
         if ssot_cat_path and resolved_cats and "*" not in resolved_cats:
-            if active_cat_path:
+            if active_cat_paths:
                 cat_list = ", ".join([f"'{c}'" for c in resolved_cats])
+                or_clauses = [f"{p} IN ({cat_list})" for p in active_cat_paths]
                 if theme == "buildings":
-                    where_clauses.append(f"({active_cat_path} IN ({cat_list}) OR {active_cat_path} IS NULL)")
-                else:
-                    where_clauses.append(f"{active_cat_path} IN ({cat_list})")
+                    or_clauses.append(f"{active_cat_paths[0]} IS NULL")
+                where_clauses.append(f"({' OR '.join(or_clauses)})")
             else:
                 where_clauses.append("1=0")
         elif resolved_cats and "*" not in resolved_cats:
@@ -179,6 +182,7 @@ class SemanticFilteringProcessor(BaseProcessor):
                 dedup_h3_resolution=resolved_dedup_res,
                 entity_id_expr=entity_id_expr,
                 h3_cell_expr=h3_cell_expr,
+                has_name_expr=has_name_expr,
                 h3_aggs_str=h3_aggs_str,
                 h3_cols_str=h3_cols_str
             )
@@ -193,6 +197,7 @@ class SemanticFilteringProcessor(BaseProcessor):
                 theme,
                 type,
                 version,
+                {has_name_expr} AS has_name,
                 misc
                 {h3_cols_str}
             FROM {source_expression}

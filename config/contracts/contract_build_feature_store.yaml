@@ -1,8 +1,8 @@
 # config/contracts/contract_build_feature_store.yaml
-# VERSION ID: 10
+# VERSION ID: 11
 document:
   title: "GeoParquet Data Contracts - Feature Store"
-  description: "Contrat du Feature Store Spatialisé [REG-H3-SCH-02]. Architecture radicalement plate [GLOBAL-ARC-45] enrichie des identifiants fragment/parent (id, entity_id) et de la hiérarchie sémantique bi-niveau (primary_cat, secondary_cat)."
+  description: "Contrat du Feature Store Spatialisé [REG-H3-SCH-02]. Architecture radicalement plate [GLOBAL-ARC-45] enrichie de has_name BOOLEAN, des identifiants fragment/parent (id, entity_id) et de la hiérarchie sémantique bi-niveau (primary_cat, secondary_cat)."
 
 contracts:
   - executor: "exec_build_feature_store"
@@ -10,7 +10,7 @@ contracts:
     metadata:
       target_crs: "None"
       geometry: "None (Tabular)"
-      note: "Agrégation tabulaire plate par index H3 avec propagation directe de primary_cat et secondary_cat."
+      note: "Agrégation tabulaire plate par index H3 avec propagation directe de has_name, primary_cat et secondary_cat."
     columns:
       - name: "h3_index"
         type: "BIGINT"
@@ -22,6 +22,8 @@ contracts:
         type: "VARCHAR"
       - name: "type"
         type: "VARCHAR"
+      - name: "has_name"
+        type: "BOOLEAN"
       - name: "primary_cat"
         type: "VARCHAR"
       - name: "secondary_cat"

@@ -1,5 +1,5 @@
 # config/contracts/ingest_overture_transit/04_places_place.yaml
-# VERSION ID: 03
+# VERSION ID: 04
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "places"
@@ -7,7 +7,7 @@ contracts:
     metadata:
       target_crs: "OGC:CRS84"
       geometry: "Native Overture"
-      note: "Overture 2026-10-21.0 taxonomy.primary, operating_status, and structured address fields."
+      note: "Overture 2026-10-21.0 taxonomy.primary, operating_status, root has_name, bilingual FR/NL names & street."
     columns:
       - name: "id"
         type: "VARCHAR"
@@ -19,8 +19,10 @@ contracts:
         type: "VARCHAR"
       - name: "version"
         type: "INTEGER"
+      - name: "has_name"
+        type: "BOOLEAN"
       - name: "misc"
-        type: "STRUCT(name VARCHAR, category VARCHAR, basic_category VARCHAR, operating_status VARCHAR, street VARCHAR, locality VARCHAR, postcode VARCHAR, region VARCHAR, websites VARCHAR[], emails VARCHAR[], socials VARCHAR[], phones VARCHAR[], confidence DOUBLE)"
+        type: "STRUCT(name VARCHAR, name_fr VARCHAR, name_nl VARCHAR, category VARCHAR, basic_category VARCHAR, operating_status VARCHAR, street VARCHAR, street_fr VARCHAR, street_nl VARCHAR, locality VARCHAR, postcode VARCHAR, region VARCHAR, websites VARCHAR[], emails VARCHAR[], socials VARCHAR[], phones VARCHAR[], confidence DOUBLE)"
     semantic_mapping:
       root:
         id: { path: "id", source_type: "VARCHAR" }
@@ -28,12 +30,17 @@ contracts:
         theme: { path: "'places'", source_type: "CONSTANT" }
         type: { path: "'place'", source_type: "CONSTANT" }
         version: { path: "version", source_type: "INTEGER" }
+        has_name: { path: "(COALESCE(NULLIF(TRIM(names.primary), ''), NULLIF(TRIM(element_at(names.common, 'fr')[1]), ''), NULLIF(TRIM(element_at(names.common, 'nl')[1]), '')) IS NOT NULL)", source_type: "BOOLEAN" }
       misc:
         name: { path: "names.primary", source_type: "STRUCT(\"primary\" VARCHAR, ...)" }
+        name_fr: { path: "COALESCE(NULLIF(TRIM(element_at(names.common, 'fr')[1]), ''), CASE WHEN strpos(COALESCE(names.primary, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(names.primary, ' - ', 1)), '') ELSE NULLIF(TRIM(names.primary), '') END)", source_type: "MAP(VARCHAR, VARCHAR)" }
+        name_nl: { path: "COALESCE(NULLIF(TRIM(element_at(names.common, 'nl')[1]), ''), CASE WHEN strpos(COALESCE(names.primary, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(names.primary, ' - ', 2)), '') ELSE NULLIF(TRIM(names.primary), '') END)", source_type: "MAP(VARCHAR, VARCHAR)" }
         category: { path: "taxonomy.primary", source_type: "STRUCT(\"primary\" VARCHAR, hierarchy VARCHAR[], alternates VARCHAR[])" }
         basic_category: { path: "basic_category", source_type: "VARCHAR" }
         operating_status: { path: "operating_status", source_type: "VARCHAR" }
         street: { path: "addresses[1].freeform", source_type: "STRUCT(freeform VARCHAR, ...)[]" }
+        street_fr: { path: "CASE WHEN strpos(COALESCE(addresses[1].freeform, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(addresses[1].freeform, ' - ', 1)), '') ELSE NULLIF(TRIM(addresses[1].freeform), '') END", source_type: "VARCHAR" }
+        street_nl: { path: "CASE WHEN strpos(COALESCE(addresses[1].freeform, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(addresses[1].freeform, ' - ', 2)), '') ELSE NULLIF(TRIM(addresses[1].freeform), '') END", source_type: "VARCHAR" }
         locality: { path: "addresses[1].locality", source_type: "STRUCT(..., locality VARCHAR, ...)[]" }
         postcode: { path: "addresses[1].postcode", source_type: "STRUCT(..., postcode VARCHAR, ...)[]" }
         region: { path: "addresses[1].region", source_type: "STRUCT(..., region VARCHAR, ...)[]" }

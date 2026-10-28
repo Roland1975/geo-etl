@@ -1,5 +1,5 @@
 # tests/mock_config/00_global.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from typing import Any, Dict
 
@@ -58,6 +58,7 @@ MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
 
     "global.cube_stage_dimensions": {
         "build_division_store": ["hierarchy_level", "subtype", "name"],
+        "build_super_entity_store": ["entity_role", "primary_cat", "host_target_type", "match_pass", "division"],
         "build_feature_store": ["theme", "type", "primary_cat", "secondary_cat"],
         "build_isochrone_origins": ["resolution", "domain", "infra_type"],
         "build_isochrones": ["costing", "contour", "is_island"],
@@ -98,6 +99,8 @@ MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
         {"idx": 11, "id": "build_entity_clipped_store"},
         {"idx": 12, "id": "filter_entity_store"},
         {"idx": 15, "id": "build_division_store"},
+        {"idx": 16, "id": "topology_face_to_face"},
+        {"idx": 18, "id": "build_super_entity_store"},
         {"idx": 20, "id": "build_feature_store"},
         {"idx": 30, "id": "build_isochrone_origins"},
         {"idx": 31, "id": "build_isochrones"},
@@ -105,7 +108,6 @@ MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
         {"idx": 33, "id": "smooth_isochrones"},
         {"idx": 40, "id": "compute_metrics"},
         {"idx": 41, "id": "assemble_metrics"},
-        {"idx": 50, "id": "topology_face_to_face"},
         {"idx": 51, "id": "build_context_store_res10"},
         {"idx": 52, "id": "build_wide_feature_table_res11"},
         {"idx": 98, "id": "map_res8_cube"},
