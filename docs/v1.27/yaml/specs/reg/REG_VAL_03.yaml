@@ -1,0 +1,10 @@
+# docs/v1.27/yaml/specs/reg/REG_VAL_03.yaml
+# VERSION ID: 01
+specifications:
+  - id: "REG-VAL-03"
+    perimeters:
+      - "build_isochrones"
+    title: "Dynamic Smoothing"
+    description: "Injection de paramètres agressifs de lissage mathématique (denoise, generalize) dans l'API Valhalla, corrélés spécifiquement au mode de transport et à l'isochrone visé."
+    implementation: "smoothing_profiles"
+    test_binding: "test_REG_VAL_03_smoothing.py"

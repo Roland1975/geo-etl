@@ -1,5 +1,5 @@
 # tests/mock_config/50_topology_wide_and_cube.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from typing import Any, Dict
 
@@ -76,7 +76,7 @@ MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
         "build_isochrones",
         "polyfill_isochrones",
         "smooth_isochrones",
-        "assemble_metrics",
+        "compute_metrics",
         "build_context_store_res10",
         "build_wide_feature_table_res11"
     ],
@@ -92,7 +92,7 @@ MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
     "map_res8_cube.load_build_isochrones_current_run": True,
     "map_res8_cube.load_polyfill_isochrones_current_run": True,
     "map_res8_cube.load_smooth_isochrones_current_run": True,
-    "map_res8_cube.load_assemble_metrics_current_run": True,
+    "map_res8_cube.load_compute_metrics_current_run": True,
     "map_res8_cube.load_build_context_store_res10_current_run": True,
     "map_res8_cube.load_build_wide_feature_table_res11_current_run": True,
 

@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_31_utils.py
-# VERSION ID: 20
+# VERSION ID: 21
 
 import ast
 from pathlib import Path
@@ -44,15 +44,15 @@ def test_REG_GEN_SRC_01_resolve_dependencies(tmp_path: Path) -> None:
         {"idx": 10, "id": "build_entity_store"},
         {"idx": 11, "id": "build_entity_clipped_store"},
         {"idx": 12, "id": "filter_entity_store"},
-        {"idx": 41, "id": "assemble_metrics"}
+        {"idx": 40, "id": "compute_metrics"}
     ]
     config["filter_entity_store.depends_on"] = ["build_entity_clipped_store", "historic_stage"]
     config["filter_entity_store.load_build_entity_clipped_store_current_run"] = True
     config["filter_entity_store.load_historic_stage_current_run"] = False
     config["historic_stage.fallback_dir"] = "data/in/historic"
 
-    assert get_stage_dir_name(config, "assemble_metrics") == "41_assemble_metrics"
-    assert get_stage_run_dir(config, run_dir, "assemble_metrics") == run_dir / "41_assemble_metrics"
+    assert get_stage_dir_name(config, "compute_metrics") == "40_compute_metrics"
+    assert get_stage_run_dir(config, run_dir, "compute_metrics") == run_dir / "40_compute_metrics"
     assert get_stage_dir_name(config, "unlisted_stage") == "unlisted_stage"
 
     inputs_dict = resolve_dependencies(config, run_dir, "filter_entity_store")
@@ -122,9 +122,14 @@ def test_GLOBAL_ARC_31_code_deduplication_guardrails() -> None:
                 assert ".create_function(" not in clean_code, (
                     f"[GLOBAL-ARC-31] Direct '.create_function(' call detected in {py_file.as_posix()}."
                 )
-            for dead_udf in ("_h3_polygon_to_cells_udf", "_h3_cells_to_multipolygon_wkb_udf"):
+            for dead_udf in (
+                "_h3_polygon_to_cells_udf",
+                "_h3_cells_to_multipolygon_wkb_udf",
+                "_h3_cell_to_res15_centroid_udf",
+                "_h3_cell_to_res15_centroid_arrow_udf",
+            ):
                 assert dead_udf not in clean_code, (
-                    f"[GLOBAL-ARC-20] Obsolete scalar UDF '{dead_udf}' found in {py_file.as_posix()}."
+                    f"[GLOBAL-ARC-20] Obsolete UDF '{dead_udf}' found in {py_file.as_posix()}."
                 )
 
     for logic_file in sorted(Path("core").glob("logic_*.py")):

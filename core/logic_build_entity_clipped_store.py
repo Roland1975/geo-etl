@@ -1,5 +1,5 @@
 # core/logic_build_entity_clipped_store.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 import logging
 import math
@@ -72,7 +72,7 @@ class EntityClippedStoreProcessor(BaseMapReduceProcessor):
             if strategy == "point":
                 pt_h3_proj = ", ".join([
                     f"[h3_cell]::BIGINT[] AS h3_res{r}" if r == active_h3_resolution
-                    else (f"[h3_to_parent_udf(h3_cell, {r})]::BIGINT[] AS h3_res{r}" if r < active_h3_resolution else f"h3_res{r}::BIGINT[] AS h3_res{r}")
+                    else (f"[h3_to_parent_macro(h3_cell, {r})]::BIGINT[] AS h3_res{r}" if r < active_h3_resolution else f"h3_res{r}::BIGINT[] AS h3_res{r}")
                     for r in h3_resolutions if f"h3_res{r}" in cols
                 ])
                 select_sql = f"""
@@ -90,7 +90,7 @@ class EntityClippedStoreProcessor(BaseMapReduceProcessor):
                 clip_h3_proj = ", ".join([
                     f"[h3_cell]::BIGINT[] AS h3_res{r}" if r == active_h3_resolution
                     else (
-                        f"[h3_to_parent_udf(h3_cell, {r})]::BIGINT[] AS h3_res{r}" if r < active_h3_resolution
+                        f"[h3_to_parent_macro(h3_cell, {r})]::BIGINT[] AS h3_res{r}" if r < active_h3_resolution
                         else f"CASE WHEN cell_cnt = 1 THEN h3_res{r}::BIGINT[] ELSE h3_polygon_wkb_to_cells_udf(ST_AsWKB(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84', true)), {r})::BIGINT[] END AS h3_res{r}"
                     )
                     for r in h3_resolutions if f"h3_res{r}" in cols

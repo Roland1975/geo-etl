@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 19
+# VERSION ID: 20
 
 from pathlib import Path
 from typing import List
@@ -17,7 +17,6 @@ from core.logic_build_isochrones import ValhallaRoutingProcessor
 from core.logic_polyfill_isochrones import IsochronePolyfillProcessor
 from core.logic_smooth_isochrones import IsochroneSmoothingProcessor
 from core.logic_compute_metrics import MetricsComputeProcessor
-from core.logic_assemble_metrics import MetricsAssembleProcessor
 from core.logic_topology_face_to_face import TopologyProcessor
 from core.logic_build_context_store_res10 import ContextStoreRes10Processor
 from core.logic_build_wide_feature_table_res11 import WideFeatureTableRes11Processor
@@ -84,6 +83,7 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     desc_18a = {row[0]: row[1] for row in memory_db.execute("DESCRIBE out_empty_18_atomic").fetchall()}
     desc_18s = {row[0]: row[1] for row in memory_db.execute("DESCRIBE out_empty_18_sites").fetchall()}
     assert desc_18a["has_name"] == "BOOLEAN"
+    assert desc_18a["topo_flags"].startswith("STRUCT(")
     assert desc_18s["addresses"].endswith("[]")
 
     contract = ParquetContractValidator.get_master_schema_contract([10], include_siblings=False)
@@ -109,12 +109,8 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
     processor33 = IsochroneSmoothingProcessor(memory_db, config=cfg)
     processor33.process_smoothing("out_empty_32", "out_empty_33", {"mode": "auto", "contour": 5})
 
-    empty_chunks_dir = tmp_path / "empty_metrics_chunks"
     processor40 = MetricsComputeProcessor(memory_db, config=cfg)
-    processor40.process_metrics("out_empty_32", "out_empty_20", empty_chunks_dir)
-
-    processor41 = MetricsAssembleProcessor(memory_db, config=cfg)
-    processor41.process_reduce(empty_chunks_dir, "out_empty_41")
+    processor40.process_metrics("out_empty_32", "out_empty_20", "out_empty_40")
 
     contract_topo = ParquetContractValidator.get_master_schema_contract([10], include_siblings=True)
     ContractMockBuilder.create_table(memory_db, "mock_empty_road", contract_topo, rows=[])
@@ -152,8 +148,7 @@ def test_GLOBAL_ARC_14_empty_state_resilience(memory_db: duckdb.DuckDBPyConnecti
         "build_isochrones": "out_empty_31",
         "polyfill_isochrones": "out_empty_32",
         "smooth_isochrones": "out_empty_33",
-        "compute_metrics": "out_empty_41",
-        "assemble_metrics": "out_empty_41",
+        "compute_metrics": "out_empty_40",
         "topology_face_to_face": "out_empty_50_a",
         "build_context_store_res10": "out_empty_51",
         "build_wide_feature_table_res11": "out_empty_52",

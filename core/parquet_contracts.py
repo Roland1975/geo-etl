@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 33
+# VERSION ID: 34
 
 import re
 import logging
@@ -26,7 +26,7 @@ class ParquetContractValidator:
     @staticmethod
     def _normalize_executor_id(exec_name: str) -> str:
         norm = re.sub(r"^exec_\d+_", "exec_", exec_name.strip())
-        return "exec_compute_metrics" if norm == "exec_consolidate_metrics" else norm
+        return "exec_compute_metrics" if norm in ("exec_consolidate_metrics", "exec_assemble_metrics") else norm
 
     @classmethod
     def _load_yaml(cls) -> Dict[str, Any]:
@@ -135,7 +135,7 @@ class ParquetContractValidator:
 
     @classmethod
     def get_metrics_schema_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_assemble_metrics")
+        return cls._get_contract("exec_compute_metrics")
 
     @classmethod
     def get_context_store_res10_contract(cls) -> Dict[str, str]:

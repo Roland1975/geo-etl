@@ -1,5 +1,5 @@
 # core/base_wide_context_processor.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from typing import Dict, List, Optional, Tuple
 from core.base_processor import BaseProcessor
@@ -36,8 +36,8 @@ def get_target_match_sql(target: str, alias: str = "fs") -> str:
 class BaseWideContextProcessor(BaseProcessor):
     """
     [REG-WIDE-01], [REG-SUPER-01] & [GLOBAL-ARC-31] Shared OOP Base Processor for Stage 51 & Stage 52.
-    Centralizes upstream Res 9 Road <-> Transit <-> Building topological inheritance, SuperEntity
-    building category imputation, and SQL aggregation expressions.
+    Consumes pre-computed `topo_flags` and imputed building categories from Stage 18 (`super_entities_atomic`)
+    with automatic fallback to raw topological calculation when Stage 18 is absent.
     """
     BUILDING_SUBTYPES = BUILDING_SUBTYPES
     ROAD_CLASSES = ROAD_CLASSES
@@ -73,7 +73,7 @@ class BaseWideContextProcessor(BaseProcessor):
         if "h3_cell" in cols:
             return "h3_cell::BIGINT", "h3_cell IS NOT NULL AND h3_cell > 0"
         if "h3_res10" in cols:
-            return "h3_to_parent_udf(unnest(h3_res10), 9)::BIGINT", "h3_res10 IS NOT NULL"
+            return "h3_to_parent_macro(unnest(h3_res10), 9)::BIGINT", "h3_res10 IS NOT NULL"
         return None
 
     def build_transport_token_unions(self, flt_tables: Dict[str, str], include_geom: bool = False) -> List[str]:
@@ -97,12 +97,37 @@ class BaseWideContextProcessor(BaseProcessor):
             f"FROM {super_atomic_expr} WHERE entity_role = 'BUILDING'"
         )
 
-    def build_building_topology_lookup(self, flt_tables: Dict[str, str], topo_store_expr: Optional[str], out_temp_table: str = "tmp_bld_topo_lookup") -> None:
+    def build_building_topology_lookup(
+        self,
+        flt_tables: Dict[str, str],
+        topo_store_expr: Optional[str],
+        out_temp_table: str = "tmp_bld_topo_lookup",
+        super_atomic_expr: Optional[str] = None
+    ) -> None:
         self.conn.execute(
             f"CREATE OR REPLACE TEMP TABLE {out_temp_table} (building_id VARCHAR, is_face_to_primary BOOLEAN, is_face_to_secondary BOOLEAN, "
             f"is_face_to_tertiary BOOLEAN, is_face_to_residential BOOLEAN, is_facing_road_with_tram BOOLEAN, is_facing_road_with_bus BOOLEAN, "
             f"has_pass_1 BOOLEAN, has_pass_2 BOOLEAN, has_pass_3 BOOLEAN, has_pass_4 BOOLEAN)"
         )
+        if super_atomic_expr and "topo_flags" in self.get_relation_columns(super_atomic_expr):
+            cnt_row = self.conn.execute(
+                f"SELECT COUNT(*) FROM {super_atomic_expr} WHERE entity_role = 'BUILDING' AND topo_flags IS NOT NULL"
+            ).fetchone()
+            if cnt_row and int(cnt_row[0]) > 0:
+                self.conn.execute(
+                    f"INSERT INTO {out_temp_table} "
+                    f"SELECT entity_id::VARCHAR, "
+                    f"COALESCE(topo_flags.is_face_to_primary, FALSE), COALESCE(topo_flags.is_face_to_secondary, FALSE), "
+                    f"COALESCE(topo_flags.is_face_to_tertiary, FALSE), COALESCE(topo_flags.is_face_to_residential, FALSE), "
+                    f"COALESCE(topo_flags.is_facing_road_with_tram, FALSE), COALESCE(topo_flags.is_facing_road_with_bus, FALSE), "
+                    f"COALESCE(topo_flags.has_pass_1, FALSE), COALESCE(topo_flags.has_pass_2, FALSE), "
+                    f"COALESCE(topo_flags.has_pass_3, FALSE), COALESCE(topo_flags.has_pass_4, FALSE) "
+                    f"FROM {super_atomic_expr} "
+                    f"WHERE entity_role = 'BUILDING' AND topo_flags IS NOT NULL AND ("
+                    f"best_pass IS NOT NULL OR COALESCE(topo_flags.has_pass_1, FALSE) OR COALESCE(topo_flags.has_pass_2, FALSE) "
+                    f"OR COALESCE(topo_flags.has_pass_3, FALSE) OR COALESCE(topo_flags.has_pass_4, FALSE))"
+                )
+                return
         if not topo_store_expr:
             return
         road_cte = "SELECT ''::VARCHAR AS segment_id, 0::BIGINT AS h3_co WHERE 1=0"

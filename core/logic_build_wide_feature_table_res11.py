@@ -1,5 +1,5 @@
 # core/logic_build_wide_feature_table_res11.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import time
 import logging
@@ -105,7 +105,7 @@ class WideFeatureTableRes11Processor(BaseWideContextProcessor):
                    ST_XMin(cell11_geom) AS xmin, ST_XMax(cell11_geom) AS xmax, ST_YMin(cell11_geom) AS ymin, ST_YMax(cell11_geom) AS ymax
             FROM projected_cells
         """)
-        self.build_building_topology_lookup(flt_tables, topo_store_expr, "tmp_bld_topo_lookup_11")
+        self.build_building_topology_lookup(flt_tables, topo_store_expr, "tmp_bld_topo_lookup_11", super_atomic_expr=super_atomic_expr)
         self.build_super_building_lookup(super_atomic_expr, "tmp_super_bld_cat_11")
         self._build_res11_orphan_diag_table(flt_tables, super_atomic_expr)
 

@@ -1,5 +1,5 @@
 # core/logic_reduce_res8_reports.py
-# VERSION ID: 23
+# VERSION ID: 24
 
 import time
 import logging
@@ -141,8 +141,8 @@ class Res8ReportsReduceProcessor(BaseProcessor):
         metrics_rows = self.conn.execute(metrics_sql).fetchall()
         if metrics_rows:
             fmt_m: List[Tuple[str, ...]] = [(str(r[0]), f"{int(r[1])}m", str(r[2]), str(r[3]), f"{int(r[4]):,}", f"{int(r[5]):,}", str(r[6]), str(r[7]), str(r[8]), str(r[9])) for r in metrics_rows]
-            write_report_txt(out_dir / "report_assemble_metrics.txt", ["=" * 115, "STAGE : assemble_metrics (4D Late Cartesian Hydration: Costing x Contour x Domain x Category)", "=" * 115, "", format_ascii_table(("Costing", "Contour", "Domain", "Category", "Origins", "Origins > 0", "Min", "Avg", "Med", "Max"), fmt_m), ""], len(fmt_m), out_dir)
-
+            write_report_txt(out_dir / "report_compute_metrics.txt", ["=" * 115, "STAGE : compute_metrics (4D Late Cartesian Hydration: Costing x Contour x Domain x Category)", "=" * 115, "", format_ascii_table(("Costing", "Contour", "Domain", "Category", "Origins", "Origins > 0", "Min", "Avg", "Med", "Max"), fmt_m), ""], len(fmt_m), out_dir)
+            
     def process_reports(
         self, cube_path: Path, out_dir: Path, resolution: Optional[int] = None,
         cell_filter: Optional[List[int]] = None, output_table_name: Optional[str] = None, export_ascii: bool = True

@@ -1,6 +1,6 @@
 -- core/sql/topology_face_to_face_table_b.sql
--- VERSION ID: 04
--- [REG-GEO-02], [REG-GEO-04] & [GLOBAL-ARC-23] H3 Res 9 macro_h3 EQUI-JOIN, Cartesian BBOX pre-filter & 1-N occlusion resolution on entity_id.
+-- VERSION ID: 05
+-- [REG-GEO-02], [REG-GEO-04] & [GLOBAL-ARC-23] H3 Res 9 macro_h3 EQUI-JOIN via C++ Bitwise Macro, Cartesian BBOX pre-filter & 1-N occlusion resolution on entity_id.
 WITH bld_macro AS (
     SELECT
         {bld_id_expr} AS building_id,
@@ -22,7 +22,7 @@ rays_macro AS (
         ray_pt_3812,
         ST_X(ray_pt_3812) AS rx,
         ST_Y(ray_pt_3812) AS ry,
-        h3_to_parent_udf(ray_h3_res14, {active_res}) AS macro_h3
+        h3_to_parent_macro(ray_h3_res14, {active_res}) AS macro_h3
     FROM {out_table_a}
 ),
 matches AS (

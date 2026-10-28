@@ -1,5 +1,5 @@
 # executors/exec_build_feature_store.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import logging
 from pathlib import Path
@@ -33,6 +33,8 @@ class BuildFeatureStoreExecutor(BaseExecutor):
             "base_water",
             "places_place",
             "transit_stop",
+            "transportation_segment",
+            "transit_route",
         }
         if super_atomic_file is not None and super_atomic_file.exists():
             discovered.append(("super_entities_atomic", super_atomic_file.as_posix()))

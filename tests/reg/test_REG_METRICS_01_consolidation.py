@@ -1,22 +1,21 @@
 # tests/reg/test_REG_METRICS_01_consolidation.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 from core.logic_compute_metrics import MetricsComputeProcessor
-from core.logic_assemble_metrics import MetricsAssembleProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest
 
 
 class TestRegMetrics01Consolidation(BaseGeoETLTest):
     """
-    [REG-METRICS-01] & [GLOBAL-ARC-45] Map-Reduce Ventilated Accessibility Metrics Engine (Option B & C).
+    [REG-METRICS-01], [GLOBAL-ARC-44] & [GLOBAL-ARC-45] Unified Map-Reduce Ventilated Accessibility Metrics Engine.
     [GLOBAL-ARC-28] & [GLOBAL-ARC-31] Inherits from BaseGeoETLTest.
     """
 
     def test_REG_METRICS_01_flat_relational_schema_and_multimodal_ventilation(self) -> None:
         """
         [REG-METRICS-01] & [GLOBAL-ARC-45] Validates the EQUI-JOIN on Z-Ordered
-        flat relational schemas (valhalla_flat_h3 & Feature Store Option B+C) without double counting,
+        flat relational schemas (valhalla_flat_h3 & Feature Store) without double counting,
         verifying multimodal stop dual-incrementation (stop_tram + stop_bus), park counting (base_land_use),
         4-mode route ventilation, 4-class road ventilation, and building exclusion.
         """
@@ -55,33 +54,31 @@ class TestRegMetrics01Consolidation(BaseGeoETLTest):
         ]
         fs_path = self.given_parquet("mock_fs", contract_fs, rows_fs)
 
-        chunks_dir = self.tmp_path / "chunks"
+        processor = MetricsComputeProcessor(self.db, config=self.config)
+        try:
+            processor.process_metrics(
+                matrix_expr=f"read_parquet('{matrix_path.as_posix()}')",
+                fs_expr=f"read_parquet('{fs_path.as_posix()}')",
+                output_table_name="out_metrics"
+            )
 
-        processor_map = MetricsComputeProcessor(self.db, config=self.config)
-        processor_map.process_metrics(
-            matrix_expr=f"read_parquet('{matrix_path.as_posix()}')",
-            fs_expr=f"read_parquet('{fs_path.as_posix()}')",
-            chunks_dir=chunks_dir
-        )
+            res = self.db.execute("""
+                SELECT
+                    accessible_places_count,
+                    accessible_parks_count,
+                    accessible_stops_tram_count,
+                    accessible_stops_bus_count,
+                    accessible_routes_tram_count,
+                    accessible_routes_bus_count,
+                    accessible_roads_primary_count,
+                    accessible_roads_residential_count
+                FROM out_metrics
+            """).fetchone()
 
-        processor_reduce = MetricsAssembleProcessor(self.db)
-        processor_reduce.process_reduce(chunks_dir=chunks_dir, output_table_name="out_metrics")
-
-        res = self.db.execute("""
-            SELECT
-                accessible_places_count,
-                accessible_parks_count,
-                accessible_stops_tram_count,
-                accessible_stops_bus_count,
-                accessible_routes_tram_count,
-                accessible_routes_bus_count,
-                accessible_roads_primary_count,
-                accessible_roads_residential_count
-            FROM out_metrics
-        """).fetchone()
-
-        assert res is not None, "Consolidation Violation: Output table is empty."
-        assert res == (3, 1, 1, 1, 1, 1, 1, 1), f"Unexpected ventilated metrics tuple: {res}"
+            assert res is not None, "Consolidation Violation: Output table is empty."
+            assert res == (3, 1, 1, 1, 1, 1, 1, 1), f"Unexpected ventilated metrics tuple: {res}"
+        finally:
+            processor.cleanup()
 
     def test_REG_METRICS_01_empty_origins_preserved(self) -> None:
         """
@@ -101,22 +98,20 @@ class TestRegMetrics01Consolidation(BaseGeoETLTest):
         contract_fs = ParquetContractValidator.get_node_schema_contract()
         fs_path = self.given_parquet("mock_fs_empty", contract_fs, rows=[])
 
-        chunks_dir = self.tmp_path / "chunks_empty"
+        processor = MetricsComputeProcessor(self.db, config=self.config)
+        try:
+            processor.process_metrics(
+                matrix_expr=f"read_parquet('{matrix_path.as_posix()}')",
+                fs_expr=f"read_parquet('{fs_path.as_posix()}')",
+                output_table_name="out_metrics_empty"
+            )
 
-        processor_map = MetricsComputeProcessor(self.db, config=self.config)
-        processor_map.process_metrics(
-            matrix_expr=f"read_parquet('{matrix_path.as_posix()}')",
-            fs_expr=f"read_parquet('{fs_path.as_posix()}')",
-            chunks_dir=chunks_dir
-        )
+            res = self.db.execute(
+                "SELECT origin_h3_cell, accessible_places_count, accessible_parks_count, "
+                "accessible_stops_tram_count, accessible_roads_primary_count FROM out_metrics_empty"
+            ).fetchone()
 
-        processor_reduce = MetricsAssembleProcessor(self.db)
-        processor_reduce.process_reduce(chunks_dir=chunks_dir, output_table_name="out_metrics_empty")
-
-        res = self.db.execute(
-            "SELECT origin_h3_cell, accessible_places_count, accessible_parks_count, "
-            "accessible_stops_tram_count, accessible_roads_primary_count FROM out_metrics_empty"
-        ).fetchone()
-
-        assert res is not None, "Origin Drop Violation: Origin intersecting 0 POIs was erased."
-        assert res[1:] == (0, 0, 0, 0), f"Empty State Violation: Expected counts 0, got {res[1:]}."
+            assert res is not None, "Origin Drop Violation: Origin intersecting 0 POIs was erased."
+            assert res[1:] == (0, 0, 0, 0), f"Empty State Violation: Expected counts 0, got {res[1:]}."
+        finally:
+            processor.cleanup()

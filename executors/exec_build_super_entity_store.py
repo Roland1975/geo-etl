@@ -1,5 +1,5 @@
 # executors/exec_build_super_entity_store.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -29,6 +29,7 @@ class BuildSuperEntityStoreExecutor(BaseExecutor):
                 "transit_stop",
                 "base_water",
                 "transportation_segment",
+                "transit_route",
             ],
             dep_id="filter_entity_store"
         )

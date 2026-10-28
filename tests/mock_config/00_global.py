@@ -1,5 +1,5 @@
 # tests/mock_config/00_global.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from typing import Any, Dict
 
@@ -64,7 +64,7 @@ MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
         "build_isochrones": ["costing", "contour", "is_island"],
         "polyfill_isochrones": ["costing", "contour", "is_island"],
         "smooth_isochrones": ["costing", "contour", "is_island"],
-        "assemble_metrics": ["costing", "contour", "metric_domain", "metric_category"],
+        "compute_metrics": ["costing", "contour", "metric_domain", "metric_category"],
         "topology_face_to_face": ["subtype", "class", "facing_road_class", "best_pass", "corner_cardinality"],
         "build_context_store_res10": list(WIDE_CUBE_DIMS),
         "build_wide_feature_table_res11": list(WIDE_CUBE_DIMS)
@@ -107,7 +107,6 @@ MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
         {"idx": 32, "id": "polyfill_isochrones"},
         {"idx": 33, "id": "smooth_isochrones"},
         {"idx": 40, "id": "compute_metrics"},
-        {"idx": 41, "id": "assemble_metrics"},
         {"idx": 51, "id": "build_context_store_res10"},
         {"idx": 52, "id": "build_wide_feature_table_res11"},
         {"idx": 98, "id": "map_res8_cube"},

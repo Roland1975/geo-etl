@@ -1,15 +1,15 @@
 -- core/sql/reduce_res8_stage_metrics.sql
--- VERSION ID: 01
--- [TOOL-STATS-01] Late Cartesian Hydration SQL for assemble_metrics in reduce_res8_reports.
+-- VERSION ID: 02
+-- [TOOL-STATS-01] Late Cartesian Hydration SQL for compute_metrics in reduce_res8_reports.
 WITH dom_profile AS (
     SELECT DISTINCT dim_1 AS costing, CAST(dim_2 AS INTEGER) AS contour
     FROM v_cube
-    WHERE report_id = 'assemble_metrics' AND stage_id = 'assemble_metrics' AND h3_res = {resolution}
+    WHERE report_id = 'compute_metrics' AND stage_id = 'compute_metrics' AND h3_res = {resolution}
 ),
 dom_metric AS (
     SELECT DISTINCT dim_3 AS metric_domain, dim_4 AS metric_category
     FROM v_cube
-    WHERE report_id = 'assemble_metrics' AND stage_id = 'assemble_metrics' AND h3_res = {resolution}
+    WHERE report_id = 'compute_metrics' AND stage_id = 'compute_metrics' AND h3_res = {resolution}
 ),
 grid AS (
     SELECT p.costing, p.contour, m.metric_domain, m.metric_category
@@ -26,7 +26,7 @@ agg AS (
         SUM(n_active)::BIGINT AS active_origins,
         flatten(list(val_list)) AS vals
     FROM v_cube
-    WHERE report_id = 'assemble_metrics' AND stage_id = 'assemble_metrics' AND h3_res = {resolution}
+    WHERE report_id = 'compute_metrics' AND stage_id = 'compute_metrics' AND h3_res = {resolution}
     GROUP BY 1, 2, 3, 4
 )
 SELECT

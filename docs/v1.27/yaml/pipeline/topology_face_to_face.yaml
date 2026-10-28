@@ -1,0 +1,43 @@
+# docs/v1.27/yaml/pipeline/topology_face_to_face.yaml
+# VERSION ID: 13
+document:
+  title: "GEO ETL Pipeline - Topology Face to Face"
+  description: "Reconstitution des segments routiers parents, Ray-Casting latéral à bouts plats (ST_LateralOffsetPoints_UDF) distribué en multi-processing spawn et résolution d'occlusion 1-N via Macro C++ Bitwise H3 [REG-H3-RES-01] [GLOBAL-ARC-20] [GLOBAL-ARC-37] [GLOBAL-ARC-43] [GLOBAL-ARC-44] [GLOBAL-ARC-48] [GLOBAL-ARC-49] [REG-GEO-02] [REG-GEO-04]."
+
+steps:
+  - id: "topology_face_to_face"
+    title: "Topology Face to Face: Lateral Flat-Cap Street-to-Building Ray-Casting"
+    qa_role: "topology"
+    ini_keys:
+      - key: "topology_face_to_face.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape."
+      - key: "topology_face_to_face.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Déclaration de la dépendance amont (ex: ['filter_entity_store'])."
+      - key: "topology_face_to_face.road_parameters"
+        tag: "[GLOBAL-CFG-1]"
+        description: "Dictionnaire des paramètres de vagues concentriques dynamiques par classe routière."
+    data_flow:
+      read: "Clipped and filtered transportation_segment.parquet and buildings_building.parquet GeoParquets resolved dynamically via the DAG inputs_dict."
+      write: "face_to_face_rays.parquet (Table A) and face_to_face_store.parquet (Table B, keyed by parent entity_id) in data/runs/ISO_XXXXXX/16_topology_face_to_face/."
+    tasks:
+      - id: "1"
+        name: "Parent Road Reconstitution & Spawn Multi-Process Lateral Offset Ray-Casting (Table A) [GLOBAL-ARC-20] [GLOBAL-ARC-37] [GLOBAL-ARC-44] [GLOBAL-ARC-48] [GLOBAL-ARC-49]"
+        details:
+          - "Reconstitute continuous parent road geometries in tmp_roads_base via ST_Multi(ST_LineMerge(ST_Union_Agg(geometry))) grouped by canonical segment_id."
+          - "Distribute lateral parallel offset curve generation (+dist / -dist without longitudinal endcap overshoot) across spawn worker processes via ST_LateralOffsetPoints_UDF."
+          - "Project ray points to OGC:CRS84 and index to H3 Resolution 14 via vectorized h3_latlng_to_cell_udf while assembling Table A via a Zero-RAM virtual VIEW [GLOBAL-ARC-44]."
+      - id: "2"
+        name: "Direct C++ Bitwise H3 Res 9 Macro EQUI-JOIN, Cartesian BBOX Pre-Filter & 1-N Occlusion Resolution (Table B) [REG-H3-RES-01] [REG-GEO-02] [REG-GEO-04]"
+        details:
+          - "Compute parent macro_h3 on Table A rays using the C++ Bitwise Macro h3_to_parent_macro(ray_h3_res14, active_res) and join against unnested building h3_res9 cells."
+          - "Filter candidate pairs using fast scalar Cartesian bounding box coordinates (rx BETWEEN xmin AND xmax AND ry BETWEEN ymin AND ymax) before invoking GEOS ST_Contains."
+          - "Apply Window Function MIN(pass_level) OVER(PARTITION BY building_id, segment_id) for Early Stopping and per-segment occlusion rejection [REG-GEO-02]."
+      - id: "3"
+        name: "Throttled Export & Data Contract Validation [GLOBAL-ARC-36] [GLOBAL-ARC-43]"
+        details:
+          - "Export Table A and Table B with strict ROW_GROUP_SIZE throttling [GLOBAL-ARC-43] and validate against SSOT schemas [GLOBAL-ARC-36]."
+    business_logic: >
+      L'étape `topology_face_to_face` reconstitue chaque segment routier parent (`ST_LineMerge(ST_Union_Agg(geometry))`) pour éliminer les coupures H3 internes, puis génère en multi-processing `spawn` [GLOBAL-ARC-48] uniquement des rayons latéraux à bouts plats (`ST_LateralOffsetPoints_UDF`) sans débordement longitudinal aux carrefours [REG-GEO-02].
+      Le masquage (Occlusion) entre bâtiments est résolu en SQL par une jointure `h3_to_parent_macro` et une Window Function `MIN(pass_level)`, supportant nativement les bâtiments d'angle (Corner Buildings) en 1-N.

@@ -1,0 +1,12 @@
+# docs/v1.27/yaml/specs/reg/REG_H3_SCH_01.yaml
+# VERSION ID: 01
+specifications:
+  - id: "REG-H3-SCH-01"
+    perimeters:
+      - "build_entity_store"
+      - "build_entity_clipped_store"
+      - "filter_entity_store"
+    title: "GeoParquet Master & Clipped Schema"
+    description: "Contrat de données validant dynamiquement la structure standardisée de toutes les thématiques géospatiales (Master Schema et Clipped Schema) via lecture du SSOT YAML à l'exécution."
+    implementation: "ParquetContractValidator"
+    test_binding: "test_REG_H3_SCH_01_parquet_contracts.py"

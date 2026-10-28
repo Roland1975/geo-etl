@@ -1,18 +1,18 @@
 # config/contracts/contract_build_super_entity_store.yaml
-# VERSION ID: 01
+# VERSION ID: 03
 document:
-  title: "GeoParquet Data Contracts - SuperEntity & SuperPOI Store (Dual-Table C3)"
-  description: "Contrats stricts de l'étape build_super_entity_store : Table 1 atomique orientée entités/SuperPOI (super_entities_atomic) et Table 2 orientée conteneurs physiques (super_sites_consolidated) [REG-SUPER-01] [GLOBAL-ARC-36]."
+  title: "GeoParquet Data Contracts - SuperEntity & SuperPOI Store (Stage 18)"
+  description: "Contrats SSOT Dual-Table (super_entities_atomic & super_sites_consolidated) avec pré-calcul de topo_flags [REG-SUPER-01]."
 
 contracts:
-  - executor: "exec_build_super_entity_store"
-    contract_id: "super_entities_atomic"
-    theme: "super_entities"
+  - contract_id: "super_entities_atomic"
+    executor: "exec_build_super_entity_store"
+    theme: "super_entity"
     type: "atomic"
     metadata:
-      target_crs: "None"
-      geometry: "None (Tabular H3 Indexed)"
-      note: "1 ligne par entity_id maître consolidé (SuperPOI) avec clés étrangères vers les conteneurs hôtes, topologie, divisions bilingues L1..L5, score sémantique et index H3 fusionnés."
+      target_crs: "None (H3 Indexed)"
+      geometry: "None (H3 Arrays)"
+      cardinality: "1:1 per canonical entity_id across 8 active themes"
     columns:
       - name: "entity_id"
         type: "VARCHAR"
@@ -64,6 +64,8 @@ contracts:
         type: "VARCHAR"
       - name: "facing_segment_ids"
         type: "VARCHAR[]"
+      - name: "topo_flags"
+        type: "STRUCT(is_face_to_primary BOOLEAN, is_face_to_secondary BOOLEAN, is_face_to_tertiary BOOLEAN, is_face_to_residential BOOLEAN, is_facing_road_with_tram BOOLEAN, is_facing_road_with_bus BOOLEAN, has_pass_1 BOOLEAN, has_pass_2 BOOLEAN, has_pass_3 BOOLEAN, has_pass_4 BOOLEAN)"
       - name: "divisions"
         type: "STRUCT(country VARCHAR, region_fr VARCHAR, region_nl VARCHAR, admin_fr VARCHAR, admin_nl VARCHAR, locality_fr VARCHAR, locality_nl VARCHAR, neighborhood_fr VARCHAR, neighborhood_nl VARCHAR)"
       - name: "h3_cell"
@@ -75,14 +77,14 @@ contracts:
       - name: "h3_res10"
         type: "BIGINT[]"
 
-  - executor: "exec_build_super_entity_store"
-    contract_id: "super_sites_consolidated"
-    theme: "super_entities"
+  - contract_id: "super_sites_consolidated"
+    executor: "exec_build_super_entity_store"
+    theme: "super_entity"
     type: "sites"
     metadata:
-      target_crs: "None"
-      geometry: "None (Tabular Site Container)"
-      note: "1 ligne par conteneur physique / site (building, land_use ou entité autonome) agrégeant ses adresses FR/NL, ses POIs FR/NL, sa catégorie imputée et sa topologie."
+      target_crs: "None (H3 Indexed)"
+      geometry: "None (H3 Arrays)"
+      cardinality: "1:1 per consolidated host site (BUILDING or LAND_USE)"
     columns:
       - name: "site_id"
         type: "VARCHAR"
@@ -106,6 +108,8 @@ contracts:
         type: "VARCHAR"
       - name: "facing_segment_ids"
         type: "VARCHAR[]"
+      - name: "topo_flags"
+        type: "STRUCT(is_face_to_primary BOOLEAN, is_face_to_secondary BOOLEAN, is_face_to_tertiary BOOLEAN, is_face_to_residential BOOLEAN, is_facing_road_with_tram BOOLEAN, is_facing_road_with_bus BOOLEAN, has_pass_1 BOOLEAN, has_pass_2 BOOLEAN, has_pass_3 BOOLEAN, has_pass_4 BOOLEAN)"
       - name: "divisions"
         type: "STRUCT(country VARCHAR, region_fr VARCHAR, region_nl VARCHAR, admin_fr VARCHAR, admin_nl VARCHAR, locality_fr VARCHAR, locality_nl VARCHAR, neighborhood_fr VARCHAR, neighborhood_nl VARCHAR)"
       - name: "addresses"

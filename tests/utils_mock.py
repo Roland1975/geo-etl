@@ -1,6 +1,7 @@
 # tests/utils_mock.py
-# VERSION ID: 17
+# VERSION ID: 18
 
+import re
 import duckdb
 import ast
 from typing import Dict, Any, List, Optional
@@ -70,7 +71,7 @@ class ContractMockBuilder:
                 else:
                     clean_contract[name] = "STRUCT(__empty BOOLEAN)"
             elif dtype.startswith("STRUCT"):
-                clean_contract[name] = dtype.replace("primary", '"primary"')
+                clean_contract[name] = re.sub(r'\bprimary\b', '"primary"', dtype)
             else:
                 clean_contract[name] = dtype
 
@@ -143,6 +144,7 @@ class ContractMockBuilder:
             except Exception as e:
                 import pytest
                 pytest.fail(f"[GLOBAL-ARC-28] Blind Mock Violation! Failed to insert data: {e}\nSQL: {sql}")
+                
 from tests.utils_mock_factories import ValhallaMockFactory  # noqa: E402
 
 __all__ = [

@@ -1,5 +1,5 @@
 # tests/reg/test_REG_WIDE_01_query_and_cube.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import pytest
 
@@ -123,7 +123,7 @@ class TestRegWide01QueryAndCube(BaseGeoETLTest):
             FROM read_parquet('{reduced_pq.as_posix()}')
             WHERE report_id = 'build_wide_feature_table_res11' AND h3_res = 11
         """).fetchone()
-        assert wide11_reduced == (7, 7, 7, 1, 1, 1.0, 0.0, 1.0, 7)
+        assert wide11_reduced == (7, 1, 7, 1, 1, 1.0, 0.0, 1.0, 7)
 
         assert (reports_dir / "report_topology_face_to_face.txt").exists()
         assert (reports_dir / "report_build_context_store_res10.txt").exists()

@@ -1,9 +1,17 @@
 -- core/sql/build_super_entity_store_sites.sql
--- VERSION ID: 02
--- [REG-SUPER-01] & [GLOBAL-ARC-36] Materializes Table 2 (super_sites_consolidated).
+-- VERSION ID: 03
+-- [REG-SUPER-01] & [GLOBAL-ARC-36] Materializes Table 2 (super_sites_consolidated) with pre-computed topo_flags.
 
 CREATE TABLE {out_sites_table} AS
-WITH raw_sites AS (
+WITH default_flags AS (
+    SELECT STRUCT_PACK(
+        is_face_to_primary := FALSE, is_face_to_secondary := FALSE,
+        is_face_to_tertiary := FALSE, is_face_to_residential := FALSE,
+        is_facing_road_with_tram := FALSE, is_facing_road_with_bus := FALSE,
+        has_pass_1 := FALSE, has_pass_2 := FALSE, has_pass_3 := FALSE, has_pass_4 := FALSE
+    ) AS empty_topo
+),
+raw_sites AS (
     SELECT
         b.entity_id AS site_id,
         'BUILDING'::VARCHAR AS site_type,
@@ -16,6 +24,7 @@ WITH raw_sites AS (
         b.best_pass,
         b.best_segment_id,
         b.facing_segment_ids,
+        b.topo_flags,
         b.addresses,
         b.pois,
         b.h3_cell,
@@ -38,6 +47,7 @@ WITH raw_sites AS (
         NULL::INTEGER AS best_pass,
         NULL::VARCHAR AS best_segment_id,
         []::VARCHAR[] AS facing_segment_ids,
+        (SELECT empty_topo FROM default_flags) AS topo_flags,
         []::STRUCT(address_id VARCHAR, number VARCHAR, unit VARCHAR, street_fr VARCHAR, street_nl VARCHAR, postcode VARCHAR, match_pass VARCHAR, match_score DOUBLE, match_distance_m DOUBLE)[] AS addresses,
         COALESCE(
             lpa.pois,
@@ -62,6 +72,7 @@ SELECT
     s.best_pass::INTEGER AS best_pass,
     s.best_segment_id::VARCHAR AS best_segment_id,
     s.facing_segment_ids::VARCHAR[] AS facing_segment_ids,
+    s.topo_flags,
     COALESCE(
         d.divisions,
         STRUCT_PACK(country := NULL, region_fr := NULL, region_nl := NULL, admin_fr := NULL, admin_nl := NULL, locality_fr := NULL, locality_nl := NULL, neighborhood_fr := NULL, neighborhood_nl := NULL)::STRUCT(country VARCHAR, region_fr VARCHAR, region_nl VARCHAR, admin_fr VARCHAR, admin_nl VARCHAR, locality_fr VARCHAR, locality_nl VARCHAR, neighborhood_fr VARCHAR, neighborhood_nl VARCHAR)

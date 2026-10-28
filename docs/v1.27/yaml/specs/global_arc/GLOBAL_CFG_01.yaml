@@ -1,0 +1,10 @@
+# docs/v1.27/yaml/specs/global_arc/GLOBAL_CFG_01.yaml
+# VERSION ID: 01
+specifications:
+  - id: "GLOBAL-CFG-1"
+    perimeters:
+      - "CONFIG"
+    title: "Dynamic Configuration Mapping"
+    description: "Charge dynamiquement les fragments de fichiers INI, évalue les profils matériels (CPU, I/O, parquet_row_group_size, max_memory_per_thread, max_memory_global) et les fusionne dans un dictionnaire Python StrictConfig plat."
+    implementation: "load_config()"
+    test_binding: "test_GLOBAL_ARC_25_config.py"

@@ -1,5 +1,5 @@
 # tests/reg/test_REG_SUPER_01_consolidation.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 from typing import Dict
@@ -20,8 +20,8 @@ class TestRegSuper01Consolidation(BaseGeoETLTest):
     """
     [REG-SUPER-01], [REG-FLT-SEM-01], [GLOBAL-ARC-36] & [TOOL-STATS-01]
     End-to-end validation of root has_name, bilingual FR/NL extraction, bi-level semantic filtering,
-    Dual-Table SuperEntity/SuperPOI consolidation (Stage 18), Feature Store consumption (Stage 20),
-    and 3-Table Anti-Empty-Shell ASCII health report (Stages 98 & 99).
+    Unified 8-Theme Dual-Table SuperEntity/SuperPOI consolidation + pre-computed topo_flags (Stage 18),
+    Feature Store consumption (Stage 20), and 3-Table Anti-Empty-Shell ASCII health report (Stages 98 & 99).
     """
 
     def test_REG_SUPER_01_bilingual_ingest_and_bilevel_filter(self) -> None:
@@ -131,8 +131,13 @@ class TestRegSuper01Consolidation(BaseGeoETLTest):
             rows=[{"id": "'seg_stalle_1'", "entity_id": "'seg_stalle'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(649030 665000, 649030 665030)'))::GEOMETRY('EPSG:3812')", "theme": "'transportation'", "type": "'segment'", "misc": "{'name': 'Rue de Stalle - Stallestraat', 'name_fr': 'Rue de Stalle', 'name_nl': 'Stallestraat', 'class': 'secondary', 'subclass': 'street'}", **h3_base}],
             resolutions=[8, 9, 10], include_siblings=True
         )
+        self.given_master_table(
+            "flt_route",
+            rows=[{"id": "'route_tram_4_1'", "entity_id": "'route_tram_4'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(649030 665000, 649030 665030)'))::GEOMETRY('EPSG:3812')", "theme": "'transit'", "type": "'route'", "misc": "{'operator': 'STIB', 'route_type': '0'}", **h3_base}],
+            resolutions=[8, 9, 10], include_siblings=True
+        )
 
-        for tbl, fname in (("flt_bld", "buildings_building.parquet"), ("flt_lu", "base_land_use.parquet"), ("flt_addr", "addresses_address.parquet"), ("flt_poi", "places_place.parquet"), ("flt_road", "transportation_segment.parquet")):
+        for tbl, fname in (("flt_bld", "buildings_building.parquet"), ("flt_lu", "base_land_use.parquet"), ("flt_addr", "addresses_address.parquet"), ("flt_poi", "places_place.parquet"), ("flt_road", "transportation_segment.parquet"), ("flt_route", "transit_route.parquet")):
             self.db.execute(f"COPY {tbl} TO '{(stage_dirs['filter_entity_store'] / fname).as_posix()}' (FORMAT PARQUET)")
 
         self.given_table(
@@ -157,8 +162,21 @@ class TestRegSuper01Consolidation(BaseGeoETLTest):
         sites_pq = super_dir / "super_sites_consolidated.parquet"
         assert atomic_pq.exists() and sites_pq.exists()
 
-        bld_comm_cats = self.db.execute(f"SELECT primary_cat, secondary_cat FROM read_parquet('{atomic_pq.as_posix()}') WHERE entity_id = 'bld_comm'").fetchone()
-        assert bld_comm_cats == ("commercial", "commercial")
+        bld_comm_row = self.db.execute(
+            f"SELECT primary_cat, secondary_cat, topo_flags.is_face_to_secondary, topo_flags.is_facing_road_with_tram, topo_flags.has_pass_1 "
+            f"FROM read_parquet('{atomic_pq.as_posix()}') WHERE entity_id = 'bld_comm'"
+        ).fetchone()
+        assert bld_comm_row == ("commercial", "commercial", True, True, True)
+
+        road_row = self.db.execute(
+            f"SELECT entity_role, host_target_type, match_pass FROM read_parquet('{atomic_pq.as_posix()}') WHERE entity_id = 'seg_stalle'"
+        ).fetchone()
+        assert road_row == ("ROAD_SEGMENT", "HAS_BUILDINGS", "SELF")
+
+        route_row = self.db.execute(
+            f"SELECT entity_role, primary_cat, secondary_cat FROM read_parquet('{atomic_pq.as_posix()}') WHERE entity_id = 'route_tram_4'"
+        ).fetchone()
+        assert route_row == ("TRANSIT_ROUTE", "STIB", "route_tram")
 
         pharma_row = self.db.execute(f"SELECT host_building_id, match_pass, house_number, postcode, is_h3_fused, len(h3_res10), divisions.locality_fr FROM read_parquet('{atomic_pq.as_posix()}') WHERE entity_id = 'poi_pharma'").fetchone()
         assert pharma_row == ("bld_comm", "PASS_2_META_10M", "40", "1180", False, 1, "Uccle")
@@ -169,14 +187,16 @@ class TestRegSuper01Consolidation(BaseGeoETLTest):
         lu_role = self.db.execute(f"SELECT entity_role, is_h3_fused FROM read_parquet('{atomic_pq.as_posix()}') WHERE entity_id = 'lu_park'").fetchone()
         assert lu_role == ("LAND_USE_ABSORBED", True)
 
-        comm_site = self.db.execute(f"SELECT imputed_cat, len(addresses), len(pois) FROM read_parquet('{sites_pq.as_posix()}') WHERE site_id = 'bld_comm'").fetchone()
-        assert comm_site == ("commercial", 1, 1)
+        comm_site = self.db.execute(f"SELECT imputed_cat, len(addresses), len(pois), topo_flags.is_facing_road_with_tram FROM read_parquet('{sites_pq.as_posix()}') WHERE site_id = 'bld_comm'").fetchone()
+        assert comm_site == ("commercial", 1, 1, True)
 
         run_build_feature_store(self.config, run_dir, "build_feature_store", {"build_super_entity_store": super_dir, "filter_entity_store": stage_dirs["filter_entity_store"]})
         fs_dir = get_stage_run_dir(self.config, run_dir, "build_feature_store")
         stage_dirs["build_feature_store"] = fs_dir
         absorbed_in_fs = self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{(fs_dir / 'feature_store_res10.parquet').as_posix()}') WHERE entity_id = 'lu_park'").fetchone()
         assert absorbed_in_fs is not None and int(absorbed_in_fs[0]) == 0
+        road_in_fs = self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{(fs_dir / 'feature_store_res10.parquet').as_posix()}') WHERE entity_id = 'seg_stalle'").fetchone()
+        assert road_in_fs is not None and int(road_in_fs[0]) == 1
 
         run_map_res8_cube(self.config, run_dir, "map_res8_cube", stage_dirs)
         cube_dir = get_stage_run_dir(self.config, run_dir, "map_res8_cube")

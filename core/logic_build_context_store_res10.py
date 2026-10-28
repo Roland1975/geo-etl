@@ -1,5 +1,5 @@
 # core/logic_build_context_store_res10.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import time
 import logging
@@ -92,7 +92,7 @@ class ContextStoreRes10Processor(BaseWideContextProcessor):
 
         self.conn.execute(f"""
             CREATE OR REPLACE TEMP TABLE tmp_active_res10 AS
-            SELECT DISTINCT h3_res10, h3_to_parent_udf(h3_res10, 9)::BIGINT AS h3_res9, h3_to_parent_udf(h3_res10, 8)::BIGINT AS h3_res8
+            SELECT DISTINCT h3_res10, h3_to_parent_macro(h3_res10, 9)::BIGINT AS h3_res9, h3_to_parent_macro(h3_res10, 8)::BIGINT AS h3_res8
             FROM ({" UNION ALL ".join(cell_unions)}) WHERE h3_res10 IS NOT NULL AND h3_res10 > 0
         """)
         cnt_row = self.conn.execute("SELECT COUNT(*) FROM tmp_active_res10").fetchone()
@@ -100,7 +100,7 @@ class ContextStoreRes10Processor(BaseWideContextProcessor):
             self.create_empty_contract_relation(output_table_name, contract, is_view=False)
             return
 
-        self.build_building_topology_lookup(flt_tables, topo_store_expr, "tmp_bld_topo_lookup")
+        self.build_building_topology_lookup(flt_tables, topo_store_expr, "tmp_bld_topo_lookup", super_atomic_expr=super_atomic_expr)
         self.build_super_building_lookup(super_atomic_expr, "tmp_super_bld_cat")
         self._build_res10_super_diag_table(super_atomic_expr)
 
