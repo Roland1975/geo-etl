@@ -1,5 +1,5 @@
 # tests/reg/test_REG_WIDE_01_query_and_cube.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import pytest
 
@@ -36,6 +36,10 @@ class TestRegWide01QueryAndCube(BaseGeoETLTest):
                 "is_face_to_secondary": True,
                 "is_facing_road_with_tram": True,
                 "has_pass_2": True,
+                "has_orphan_address": True,
+                "has_orphan_poi": True,
+                "is_isolated_habited_bld": True,
+                "has_fused_superpoi": True,
                 "is_park_5_pedestrian": True
             }
         )
@@ -44,14 +48,14 @@ class TestRegWide01QueryAndCube(BaseGeoETLTest):
         bbox_hits = query_engine.query_by_polygon(
             wide_table_expr="out_wide_res11",
             polygon_wkt_or_bbox=[4.350, 50.810, 4.360, 50.815],
-            boolean_filters=["has_bld_residential", "has_bld_unclassified", "is_facing_road_with_bus"]
+            boolean_filters=["has_bld_residential", "has_bld_unclassified", "is_facing_road_with_bus", "has_orphan_address"]
         )
         assert bbox_hits.num_rows == 7
 
         wkt_hits = query_engine.query_by_polygon(
             wide_table_expr="out_wide_res11",
             polygon_wkt_or_bbox=poly_wkt_wgs84,
-            boolean_filters={"has_bld_residential": True}
+            boolean_filters={"has_bld_residential": True, "has_orphan_poi": True}
         )
         assert wkt_hits.num_rows == 7
 
@@ -85,6 +89,13 @@ class TestRegWide01QueryAndCube(BaseGeoETLTest):
             ("commercial", "ISOLATED", "NONE", "0", 1, 0),
             ("residential", "secondary", "2", "1", 1, 1)
         ]
+
+        ctx10_dims = self.db.execute(f"""
+            SELECT dim_1, dim_2, dim_3, dim_4, dim_5
+            FROM read_parquet('{cube_pq.as_posix()}')
+            WHERE report_id = 'build_context_store_res10' AND h3_res = 10
+        """).fetchone()
+        assert ctx10_dims == ("true", "true", "true", "true", "true")
 
         wide_res_levels = [
             r[0] for r in self.db.execute(

@@ -1,6 +1,6 @@
 -- core/sql/build_super_entity_store_matching.sql
--- VERSION ID: 03
--- [REG-SUPER-01] & [GLOBAL-ARC-10] Multi-pass spatial (BBOX + ST_DWithin) and bilingual lexical/semantic matching in C++ DuckDB.
+-- VERSION ID: 04
+-- [REG-SUPER-01], [GLOBAL-ARC-10] & [GLOBAL-ARC-25] Parametric multi-pass spatial (BBOX + ST_DWithin) and bilingual lexical/semantic matching in C++ DuckDB.
 
 CREATE OR REPLACE TEMP TABLE tmp_buildings AS
 SELECT
@@ -37,12 +37,12 @@ scored AS (
     SELECT
         address_id, building_id, dist_m,
         CASE
-            WHEN dist_m <= 0.05 THEN 'PASS_1_CONTAINS'
+            WHEN dist_m <= {pass1_tol_m} THEN 'PASS_1_CONTAINS'
             WHEN dist_m <= {pass2_bld_m} AND (road_sim >= {lex_threshold} OR (no_road_name AND dist_m <= {pass3_prox_m})) THEN 'PASS_2_META_10M'
             WHEN dist_m <= {pass3_prox_m} THEN 'PASS_3_PROX_3M'
             ELSE NULL
         END AS match_pass,
-        ROUND(CASE WHEN dist_m <= 0.05 THEN GREATEST(road_sim, 0.95) WHEN road_sim > 0.0 THEN road_sim WHEN dist_m <= {pass3_prox_m} THEN 0.85 ELSE 0.0 END, 4) AS match_score
+        ROUND(CASE WHEN dist_m <= {pass1_tol_m} THEN GREATEST(road_sim, {pass1_min_score}) WHEN road_sim > 0.0 THEN road_sim WHEN dist_m <= {pass3_prox_m} THEN {hosting_compat_score} ELSE 0.0 END, 4) AS match_score
     FROM raw_pairs
 )
 SELECT address_id, building_id, dist_m, match_pass, match_score
@@ -94,14 +94,14 @@ WITH raw_pairs AS (
             COALESCE(list_aggr(list_transform(b.all_norms_fr, lambda x: jaro_winkler_similarity(p.street_norm_nl, x)), 'max'), 0.0),
             COALESCE(list_aggr(list_transform(b.all_norms_nl, lambda x: jaro_winkler_similarity(p.street_norm_fr, x)), 'max'), 0.0)
         ) AS street_sim,
-        CASE WHEN p.house_number IS NOT NULL AND list_contains(b.addr_numbers, p.house_number) THEN 0.10 ELSE 0.0 END AS num_bonus,
+        CASE WHEN p.house_number IS NOT NULL AND list_contains(b.addr_numbers, p.house_number) THEN {house_number_bonus} ELSE 0.0 END AS num_bonus,
         GREATEST(
             CASE WHEN p.name_norm_fr != '' AND b.name_norm_fr != '' THEN jaro_winkler_similarity(p.name_norm_fr, b.name_norm_fr) ELSE 0.0 END,
             CASE WHEN p.name_norm_nl != '' AND b.name_norm_nl != '' THEN jaro_winkler_similarity(p.name_norm_nl, b.name_norm_nl) ELSE 0.0 END
         ) AS name_sim,
         CASE
-            WHEN p.semantic_domain != 'GENERAL' AND p.semantic_domain = b.semantic_domain THEN 0.92
-            WHEN (p.primary_cat IN ({hosting_cats_sql}) OR p.secondary_cat IN ({hosting_cats_sql})) AND b.primary_cat IN ('commercial', 'residential', 'civic', 'industrial', 'transportation', '<NULL>') THEN 0.85
+            WHEN p.semantic_domain != 'GENERAL' AND p.semantic_domain = b.semantic_domain THEN {domain_match_score}
+            WHEN (p.primary_cat IN ({hosting_cats_sql}) OR p.secondary_cat IN ({hosting_cats_sql})) AND b.primary_cat IN ('commercial', 'residential', 'civic', 'industrial', 'transportation', '<NULL>') THEN {hosting_compat_score}
             ELSE 0.0
         END AS dom_score
     FROM tmp_master_entities p
@@ -116,7 +116,7 @@ scored AS (
         (poi_domain != 'GENERAL' AND (poi_domain = bld_domain OR name_sim >= {lex_threshold})) AS fuse_bld_h3,
         LEAST(1.0, ROUND(GREATEST(street_sim + num_bonus, name_sim, dom_score), 4)) AS comp_score,
         CASE
-            WHEN dist_m <= 0.05 THEN 'PASS_1_CONTAINS'
+            WHEN dist_m <= {pass1_tol_m} THEN 'PASS_1_CONTAINS'
             WHEN dist_m <= {pass2_bld_m} AND GREATEST(street_sim + num_bonus, name_sim, dom_score) >= {lex_threshold} THEN 'PASS_2_META_10M'
             WHEN dist_m <= {pass3_prox_m} THEN 'PASS_3_PROX_3M'
             ELSE NULL
@@ -125,7 +125,7 @@ scored AS (
 )
 SELECT
     poi_id, building_id, bld_res8, bld_res9, bld_res10, dist_m, fuse_bld_h3, match_pass,
-    CASE WHEN match_pass = 'PASS_1_CONTAINS' THEN GREATEST(comp_score, 0.95) WHEN match_pass = 'PASS_3_PROX_3M' THEN GREATEST(comp_score, 0.78) ELSE comp_score END AS match_score
+    CASE WHEN match_pass = 'PASS_1_CONTAINS' THEN GREATEST(comp_score, {pass1_min_score}) WHEN match_pass = 'PASS_3_PROX_3M' THEN GREATEST(comp_score, {pass3_min_score}) ELSE comp_score END AS match_score
 FROM scored WHERE match_pass IS NOT NULL
 QUALIFY row_number() OVER (
     PARTITION BY poi_id
@@ -139,7 +139,7 @@ WITH raw_pairs AS (
         lu.h3_res8 AS lu_res8, lu.h3_res9 AS lu_res9, lu.h3_res10 AS lu_res10,
         ROUND(ST_Distance(p.geometry, lu.geometry), 2) AS dist_m,
         GREATEST(
-            CASE WHEN p.semantic_domain != 'GENERAL' AND p.semantic_domain = lu.semantic_domain THEN 0.92 ELSE 0.0 END,
+            CASE WHEN p.semantic_domain != 'GENERAL' AND p.semantic_domain = lu.semantic_domain THEN {domain_match_score} ELSE 0.0 END,
             CASE WHEN p.name_norm_fr != '' AND lu.name_norm_fr != '' THEN jaro_winkler_similarity(p.name_norm_fr, lu.name_norm_fr) ELSE 0.0 END,
             CASE WHEN p.name_norm_nl != '' AND lu.name_norm_nl != '' THEN jaro_winkler_similarity(p.name_norm_nl, lu.name_norm_nl) ELSE 0.0 END
         ) AS lu_score
@@ -151,7 +151,7 @@ WITH raw_pairs AS (
 )
 SELECT
     poi_id, land_use_id, lu_res8, lu_res9, lu_res10, dist_m, TRUE AS fuse_lu_h3,
-    CASE WHEN dist_m <= 0.05 THEN 'PASS_1_CONTAINS' WHEN dist_m <= {pass3_prox_m} THEN 'PASS_3_PROX_3M' ELSE 'PASS_2_META_10M' END AS match_pass,
-    ROUND(CASE WHEN dist_m <= 0.05 THEN GREATEST(lu_score, 0.95) ELSE lu_score END, 4) AS match_score
+    CASE WHEN dist_m <= {pass1_tol_m} THEN 'PASS_1_CONTAINS' WHEN dist_m <= {pass3_prox_m} THEN 'PASS_3_PROX_3M' ELSE 'PASS_2_META_10M' END AS match_pass,
+    ROUND(CASE WHEN dist_m <= {pass1_tol_m} THEN GREATEST(lu_score, {pass1_min_score}) ELSE lu_score END, 4) AS match_score
 FROM raw_pairs WHERE lu_score >= {lex_threshold}
 QUALIFY row_number() OVER (PARTITION BY poi_id ORDER BY dist_m ASC, lu_score DESC, land_use_id ASC) = 1;

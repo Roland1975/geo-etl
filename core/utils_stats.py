@@ -1,5 +1,5 @@
 # core/utils_stats.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 from pathlib import Path
 from typing import Any, Collection, Dict, List, Optional, Tuple
@@ -95,11 +95,26 @@ def resolve_theme_dim_sql(
 
 def resolve_context_res10_dim_sql(dim_name: str) -> str:
     c = dim_name.strip()
-    st = "building_type." if c.startswith("has_bld_") else ("topology_type." if c.startswith(("is_face_to_", "is_facing_road_with_", "has_pass_")) else ("transportation_type." if c.startswith(("has_road_", "has_route_", "has_stop_")) else ""))
+    topo_prefixes = (
+        "is_face_to_",
+        "is_facing_road_with_",
+        "has_pass_",
+        "has_orphan_",
+        "is_isolated_",
+        "has_fused_",
+    )
+    st = (
+        "building_type."
+        if c.startswith("has_bld_")
+        else (
+            "topology_type."
+            if c.startswith(topo_prefixes)
+            else ("transportation_type." if c.startswith(("has_road_", "has_route_", "has_stop_")) else "")
+        )
+    )
     if "." in c or c == "is_eligible_for_res11" or st:
         return f"COALESCE(CAST({st}{c} AS VARCHAR), 'false')"
     return f"COALESCE(CAST(map_extract(accessibility_flags, '{c}')[1] AS VARCHAR), 'false')"
-
 
 def resolve_wide_res11_dim_sql(dim_name: str, available_cols: List[str]) -> str:
     clean = dim_name.strip()

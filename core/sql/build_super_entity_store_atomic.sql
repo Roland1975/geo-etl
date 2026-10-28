@@ -1,6 +1,6 @@
 -- core/sql/build_super_entity_store_atomic.sql
--- VERSION ID: 02
--- [REG-SUPER-01] & [GLOBAL-ARC-36] Materializes Table 1 (super_entities_atomic) and intermediate site aggregations.
+-- VERSION ID: 03
+-- [REG-SUPER-01] & [GLOBAL-ARC-36] Materializes Table 1 (super_entities_atomic) with imputed_cat promoted as primary_cat on BUILDING.
 
 CREATE OR REPLACE TEMP TABLE tmp_absorbed_lu_ids AS
 SELECT DISTINCT land_use_id FROM tmp_poi_lu_matches WHERE fuse_lu_h3 = TRUE;
@@ -61,8 +61,9 @@ LEFT JOIN tmp_bld_poi_imputation bpi ON b.entity_id = bpi.building_id;
 CREATE TABLE {out_atomic_table} AS
 WITH unified_atomic AS (
     SELECT
-        b.entity_id, 'BUILDING'::VARCHAR AS entity_role, b.theme, b.type, b.has_name, b.primary_cat,
-        CASE WHEN b.primary_cat IN ('<NULL>', 'unclassified', '') THEN b.imputed_cat ELSE b.secondary_cat END AS secondary_cat,
+        b.entity_id, 'BUILDING'::VARCHAR AS entity_role, b.theme, b.type, b.has_name,
+        b.imputed_cat AS primary_cat,
+        CASE WHEN b.secondary_cat NOT IN ('<NULL>', '') THEN b.secondary_cat ELSE b.imputed_cat END AS secondary_cat,
         b.semantic_domain, b.name, b.name_fr, b.name_nl,
         COALESCE(b.addresses[1].street_fr, b.street_fr) AS street_fr,
         COALESCE(b.addresses[1].street_nl, b.street_nl) AS street_nl,

@@ -1,5 +1,5 @@
 # tests/reg/test_REG_SUPER_01_consolidation.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Dict
@@ -111,7 +111,10 @@ class TestRegSuper01Consolidation(BaseGeoETLTest):
         )
         self.given_master_table(
             "flt_addr",
-            rows=[{"id": "'addr_1'", "entity_id": "'addr_1'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649024 665010)'))::GEOMETRY('EPSG:3812')", "theme": "'addresses'", "type": "'address'", "misc": "{'street': 'Rue de Stalle - Stallestraat', 'number': '40', 'unit': '', 'postcode': '1180'}", **h3_base}],
+            rows=[
+                {"id": "'addr_1'", "entity_id": "'addr_1'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649024 665010)'))::GEOMETRY('EPSG:3812')", "theme": "'addresses'", "type": "'address'", "misc": "{'street': 'Rue de Stalle - Stallestraat', 'number': '40', 'unit': '', 'postcode': '1180'}", **h3_base},
+                {"id": "'addr_orphan'", "entity_id": "'addr_orphan'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649900 665900)'))::GEOMETRY('EPSG:3812')", "theme": "'addresses'", "type": "'address'", "misc": "{'street': 'Rue Lointaine', 'number': '99', 'unit': '', 'postcode': '1180'}", **h3_base}
+            ],
             resolutions=[8, 9, 10], include_siblings=True
         )
         self.given_master_table(
@@ -154,6 +157,9 @@ class TestRegSuper01Consolidation(BaseGeoETLTest):
         sites_pq = super_dir / "super_sites_consolidated.parquet"
         assert atomic_pq.exists() and sites_pq.exists()
 
+        bld_comm_cats = self.db.execute(f"SELECT primary_cat, secondary_cat FROM read_parquet('{atomic_pq.as_posix()}') WHERE entity_id = 'bld_comm'").fetchone()
+        assert bld_comm_cats == ("commercial", "commercial")
+
         pharma_row = self.db.execute(f"SELECT host_building_id, match_pass, house_number, postcode, is_h3_fused, len(h3_res10), divisions.locality_fr FROM read_parquet('{atomic_pq.as_posix()}') WHERE entity_id = 'poi_pharma'").fetchone()
         assert pharma_row == ("bld_comm", "PASS_2_META_10M", "40", "1180", False, 1, "Uccle")
 
@@ -178,4 +184,5 @@ class TestRegSuper01Consolidation(BaseGeoETLTest):
         rep_txt = (get_stage_run_dir(self.config, run_dir, "reduce_res8_reports") / "report_build_super_entity_store.txt").read_text(encoding="utf-8")
         assert "TABLE 1: 5D MATCHING & ORPHAN MATRIX" in rep_txt
         assert "TABLE 2: SEMANTIC SCORE & SPATIAL DISTANCE DISTRIBUTION" in rep_txt
+        assert "PASS_4_ORPHAN" in rep_txt and "| -           | -           | -           | -           |" in rep_txt
         assert "TABLE 3: ANTI-EMPTY-SHELL HEALTH CHECK" in rep_txt

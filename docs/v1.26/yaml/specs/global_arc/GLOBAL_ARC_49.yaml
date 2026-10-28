@@ -1,0 +1,21 @@
+# docs/v1.26/yaml/specs/global_arc/GLOBAL_ARC_49.yaml
+# VERSION ID: 01
+specifications:
+  - id: "GLOBAL-ARC-49"
+    perimeters:
+      - "GLOBAL"
+      - "build_entity_store"
+      - "build_entity_clipped_store"
+      - "filter_entity_store"
+      - "build_division_store"
+      - "build_isochrone_origins"
+      - "build_isochrones"
+      - "polyfill_isochrones"
+      - "smooth_isochrones"
+      - "topology_face_to_face"
+      - "build_context_store_res10"
+      - "build_wide_feature_table_res11"
+    title: "Zero-Copy PyArrow IPC & Vectorized UDFs"
+    description: "Les échanges entre DuckDB et Python utilisent des tables PyArrow (fetch_arrow_table(), to_arrow_table(), conn.register()) et 100 % d'UDFs vectorisées (type='arrow') tant en amont (build_entity_store, build_entity_clipped_store, filter_entity_store, build_division_store, build_isochrone_origins, topology_face_to_face) qu'en aval (build_isochrones, polyfill_isochrones, smooth_isochrones, build_context_store_res10, build_wide_feature_table_res11), garantissant un transfert mémoire sans sérialisation ligne-par-ligne."
+    implementation: "register_core_spatial_udfs(), polyfill_divisions_to_flat_arrow_table(), polyfill_wkb_to_flat_arrow_table(), build_adaptive_hull_arrow_udf(), build_valhalla_isochrone_udf()"
+    test_binding: "test_GLOBAL_ARC_45_50_flat_telemetry.py, test_REG_FLT_SEM_01_semantic.py"

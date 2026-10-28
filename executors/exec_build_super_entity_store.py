@@ -1,5 +1,5 @@
 # executors/exec_build_super_entity_store.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 class BuildSuperEntityStoreExecutor(BaseExecutor):
     """
-    [REG-SUPER-01], [GLOBAL-ARC-31], [GLOBAL-ARC-36] & [GLOBAL-ARC-43]
+    [REG-SUPER-01], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-36] & [GLOBAL-ARC-43]
     DAG Stage 18: SuperEntity & SuperPOI Consolidation Executor (Dual-Table C3).
     Generates super_entities_atomic.parquet and super_sites_consolidated.parquet.
     """
@@ -43,6 +43,7 @@ class BuildSuperEntityStoreExecutor(BaseExecutor):
         logger.info(f"Starting Executor: SuperEntity & SuperPOI Store (Dual-Table) under stage '{self.dag_id}'.")
         try:
             _ = self.config[f"{self.dag_id}.matching_radii_m"]
+            _ = self.config[f"{self.dag_id}.scoring_weights"]
             _ = self.config[f"{self.dag_id}.lexical_similarity_threshold"]
             _ = self.config[f"{self.dag_id}.street_prefixes_fr_nl"]
             _ = self.config[f"{self.dag_id}.street_suffixes_nl"]

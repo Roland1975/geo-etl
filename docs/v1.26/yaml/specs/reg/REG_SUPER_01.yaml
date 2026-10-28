@@ -1,0 +1,19 @@
+# docs/v1.26/yaml/specs/reg/REG_SUPER_01.yaml
+# VERSION ID: 02
+specifications:
+  - id: "REG-SUPER-01"
+    perimeters:
+      - "ingest_overture_transit"
+      - "build_entity_store"
+      - "build_entity_clipped_store"
+      - "filter_entity_store"
+      - "build_super_entity_store"
+      - "build_feature_store"
+      - "build_context_store_res10"
+      - "build_wide_feature_table_res11"
+      - "map_res8_cube"
+      - "reduce_res8_reports"
+    title: "Dual-Table SuperEntity & SuperPOI Consolidation, Root has_name, Parametric Scoring & Upstream Relational Inheritance"
+    description: "Promeut has_name BOOLEAN à la racine dès l'ingestion, extrait les libellés bilingues FR/NL, et réconcilie dans build_super_entity_store (Stage 18) les adresses, bâtiments, POIs, arrêts, parcs et divisions via un appariement C++ DuckDB multi-passes paramétré par scoring_weights produisant super_entities_atomic.parquet (avec imputed_cat promu en primary_cat sur BUILDING) et super_sites_consolidated.parquet. Les étapes 51 et 52 héritent de l'imputation du bâti et des 4 drapeaux d'orphelins/diagnostic (has_orphan_address, has_orphan_poi, is_isolated_habited_bld, has_fused_superpoi)."
+    implementation: "core/logic_build_super_entity_store.py, core/base_wide_context_processor.py & executors/exec_build_super_entity_store.py"
+    test_binding: "test_REG_SUPER_01_consolidation.py, test_REG_WIDE_01_res10_res11.py"

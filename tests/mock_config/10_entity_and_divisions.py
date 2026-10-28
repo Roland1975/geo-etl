@@ -1,5 +1,5 @@
 # tests/mock_config/10_entity_and_divisions.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from typing import Any, Dict
 
@@ -57,6 +57,15 @@ MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
         "pass2_meta_building_m": 10.0,
         "pass2_meta_land_use_m": 15.0,
         "pass3_strict_proximity_m": 3.0
+    },
+    "build_super_entity_store.scoring_weights": {
+        "pass1_containment_tol_m": 0.05,
+        "pass1_min_score": 0.95,
+        "pass3_min_score": 0.78,
+        "domain_match_score": 0.92,
+        "hosting_compat_score": 0.85,
+        "house_number_bonus": 0.10,
+        "anomaly_low_score_threshold": 0.75
     },
     "build_super_entity_store.lexical_similarity_threshold": 0.82,
     "build_super_entity_store.street_prefixes_fr_nl": [

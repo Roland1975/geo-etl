@@ -1,5 +1,5 @@
 # tests/mock_config/00_global.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from typing import Any, Dict
 
@@ -7,8 +7,8 @@ WIDE_CUBE_DIMS = [
     "has_bld_residential",
     "is_face_to_secondary",
     "is_facing_road_with_tram",
-    "is_facing_road_with_bus",
-    "is_park_5_pedestrian"
+    "has_orphan_address",
+    "has_orphan_poi",
 ]
 
 MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {

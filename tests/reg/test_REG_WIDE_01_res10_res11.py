@@ -1,5 +1,5 @@
 # tests/reg/test_REG_WIDE_01_res10_res11.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 from pathlib import Path
 from typing import Dict, Tuple
@@ -19,7 +19,8 @@ def build_wide_res10_res11_fixture(
     test_obj: BaseGeoETLTest
 ) -> Tuple[int, int, int, Path, Dict[str, Path]]:
     """
-    [REG-WIDE-01] Shared helper populating mocked filtered tables, topology store,
+    [REG-WIDE-01] & [REG-SUPER-01] Shared helper populating mocked filtered tables, topology store,
+    super_entities_atomic (with orphan address, orphan POI, isolated habited building & fused SuperPOI),
     feature store Res 9, polyfill matrix, Context Store Res 10, and Wide Feature Table Res 11.
     """
     lat_fn = h3.latlng_to_cell if hasattr(h3, "latlng_to_cell") else getattr(h3, "geo_to_h3")
@@ -71,6 +72,16 @@ def build_wide_res10_res11_fixture(
         include_siblings=True
     )
 
+    contract_super = ParquetContractValidator.get_super_entities_atomic_contract()
+    test_obj.given_table(
+        "mock_super_atomic", contract_super,
+        rows=[
+            {"entity_id": "'addr_orphan_1'", "entity_role": "'ADDRESS'", "theme": "'addresses'", "type": "'address'", "primary_cat": "'1180'", "secondary_cat": "'Rue Test'", "host_target_type": "'NONE'", "match_pass": "'PASS_4_ORPHAN'", "is_h3_fused": "FALSE", "h3_cell": f"{c9_int}::BIGINT", **h3_cols},
+            {"entity_id": "'poi_orphan_1'", "entity_role": "'POI'", "theme": "'places'", "type": "'place'", "primary_cat": "'cafe'", "secondary_cat": "'cafe'", "host_target_type": "'NONE'", "match_pass": "'PASS_4_ORPHAN'", "is_h3_fused": "FALSE", "h3_cell": f"{c9_int}::BIGINT", **h3_cols},
+            {"entity_id": "'poi_fused_1'", "entity_role": "'POI'", "theme": "'places'", "type": "'place'", "primary_cat": "'school'", "secondary_cat": "'high_school'", "host_target_type": "'BUILDING'", "match_pass": "'PASS_1_CONTAINS'", "is_h3_fused": "TRUE", "h3_cell": f"{c9_int}::BIGINT", **h3_cols},
+        ]
+    )
+
     contract_topo = ParquetContractValidator._get_contract("exec_topology_face_to_face", feature_type="store")
     test_obj.given_table(
         "mock_topo_store", contract_topo,
@@ -100,34 +111,36 @@ def build_wide_res10_res11_fixture(
     proc_51.process_context_store(
         flt_tables=flt_tables, topo_store_expr="mock_topo_store",
         fs_res9_expr="mock_fs_res9", polyfill_exprs={("pedestrian", 5): "mock_poly_ped_5"},
-        output_table_name="out_ctx_res10"
+        output_table_name="out_ctx_res10", super_atomic_expr="mock_super_atomic"
     )
 
     proc_52 = WideFeatureTableRes11Processor(test_obj.db, config=test_obj.config)
     proc_52.process_wide_table(
         context_res10_expr="out_ctx_res10", flt_tables=flt_tables,
         topo_store_expr="mock_topo_store", output_table_name="out_wide_res11",
-        only_eligible_res10_cells=True
+        only_eligible_res10_cells=True, super_atomic_expr="mock_super_atomic"
     )
 
     run_dir = test_obj.tmp_path / "data" / "runs" / "ISO_WIDE_TEST"
     stage_dirs: Dict[str, Path] = {}
-    for stg in ("filter_entity_store", "topology_face_to_face", "build_context_store_res10", "build_wide_feature_table_res11"):
+    for stg in ("filter_entity_store", "topology_face_to_face", "build_super_entity_store", "build_context_store_res10", "build_wide_feature_table_res11"):
         s_dir = get_stage_run_dir(test_obj.config, run_dir, stg)
         s_dir.mkdir(parents=True, exist_ok=True)
         stage_dirs[stg] = s_dir
 
     test_obj.db.execute(f"COPY mock_flt_bld TO '{(stage_dirs['filter_entity_store'] / 'buildings_building.parquet').as_posix()}' (FORMAT PARQUET)")
     test_obj.db.execute(f"COPY mock_topo_store TO '{(stage_dirs['topology_face_to_face'] / 'face_to_face_store.parquet').as_posix()}' (FORMAT PARQUET)")
+    test_obj.db.execute(f"COPY mock_super_atomic TO '{(stage_dirs['build_super_entity_store'] / 'super_entities_atomic.parquet').as_posix()}' (FORMAT PARQUET)")
     test_obj.db.execute(f"COPY out_ctx_res10 TO '{(stage_dirs['build_context_store_res10'] / 'context_store_res10.parquet').as_posix()}' (FORMAT PARQUET)")
     test_obj.db.execute(f"COPY out_wide_res11 TO '{(stage_dirs['build_wide_feature_table_res11'] / 'wide_feature_table_res11.parquet').as_posix()}' (FORMAT PARQUET)")
 
     return c8_int, c9_int, c10_int, run_dir, stage_dirs
 
+
 class TestRegWide01Res10Res11(BaseGeoETLTest):
     """
-    [REG-WIDE-01], [GLOBAL-ARC-25], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
-    Validation of Stage 51 (Context Store Res 10 STRUCT & MAP),
+    [REG-WIDE-01], [REG-SUPER-01], [GLOBAL-ARC-25], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
+    Validation of Stage 51 (Context Store Res 10 STRUCT & MAP + 4 orphan/diagnostic flags),
     Stage 52 (Targeted Res 11 C++ Spatial Clipping & Wide Boolean Feature Table),
     and Fail-Fast StrictConfig checks.
     """
@@ -148,18 +161,27 @@ class TestRegWide01Res10Res11(BaseGeoETLTest):
                 topology_type.is_facing_road_with_tram,
                 topology_type.is_facing_road_with_bus,
                 topology_type.has_pass_2,
+                topology_type.has_orphan_address,
+                topology_type.has_orphan_poi,
+                topology_type.is_isolated_habited_bld,
+                topology_type.has_fused_superpoi,
                 transportation_type.has_road_secondary,
                 transportation_type.has_route_tram,
                 transportation_type.has_stop_bus,
                 map_extract(accessibility_flags, 'is_park_5_pedestrian')[1]
             FROM out_ctx_res10
         """).fetchone()
-        assert row_51 == (True, True, True, True, True, True, True, True, True, True, True)
+        assert row_51 == (True, True, True, True, True, True, True, True, True, True, True, True, True, True, True)
 
         pq_wide = stage_dirs["build_wide_feature_table_res11"] / "wide_feature_table_res11.parquet"
         contract_52 = ParquetContractValidator.get_wide_feature_table_res11_contract(self.config)
         assert ParquetContractValidator.validate_file(self.db, pq_wide, contract_52, require_misc=False, rule_tag="[REG-WIDE-01]")
         self.assert_count("out_wide_res11", 7)
+
+        row_52 = self.db.execute(
+            "SELECT has_orphan_address, has_orphan_poi, is_isolated_habited_bld, has_fused_superpoi FROM out_wide_res11 LIMIT 1"
+        ).fetchone()
+        assert row_52 == (True, True, True, True)
 
     def test_REG_WIDE_01_fail_fast_missing_config_keys(self) -> None:
         incomplete_cfg = StrictConfig(self.config)

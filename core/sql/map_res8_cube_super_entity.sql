@@ -1,6 +1,6 @@
 -- core/sql/map_res8_cube_super_entity.sql
--- VERSION ID: 01
--- [TOOL-STATS-01] & [REG-SUPER-01] Maps build_super_entity_store (multi_dim, match_distance_stats, empty_shell_anomalies) into tmp_res8_cube.
+-- VERSION ID: 02
+-- [TOOL-STATS-01], [REG-SUPER-01] & [GLOBAL-ARC-25] Maps build_super_entity_store (multi_dim, match_distance_stats, empty_shell_anomalies) into tmp_res8_cube.
 
 WITH s18_un AS (
     SELECT
@@ -55,9 +55,9 @@ WITH s18_anom AS (
         unnest([
             CASE WHEN h3_res9 IS NULL OR len(h3_res9) = 0 OR h3_cell IS NULL OR h3_cell <= 0 THEN 'EMPTY_H3_ARRAY' END,
             CASE WHEN entity_role = 'ADDRESS' AND (NULLIF(TRIM(COALESCE(street_fr, street_nl, '')), '') IS NULL OR NULLIF(TRIM(COALESCE(house_number, '')), '') IS NULL) THEN 'ADDRESS_MISSING_STREET_OR_NUMBER' END,
-            CASE WHEN entity_role = 'BUILDING' AND secondary_cat IN ('residential', 'commercial', 'education', 'medical', 'civic') AND best_pass IS NULL THEN 'HABITED_BUILDING_ISOLATED_ROAD' END,
+            CASE WHEN entity_role = 'BUILDING' AND primary_cat IN ('residential', 'commercial', 'education', 'medical', 'civic') AND best_pass IS NULL THEN 'HABITED_BUILDING_ISOLATED_ROAD' END,
             CASE WHEN NULLIF(TRIM(COALESCE(divisions.locality_fr, divisions.locality_nl, '')), '') IS NULL THEN 'MISSING_DIVISION_LOCALITY' END,
-            CASE WHEN match_pass IN ('PASS_2_META_10M', 'PASS_3_PROX_3M') AND match_score < 0.75 THEN 'LOW_LEXICAL_SCORE_MATCH' END
+            CASE WHEN match_pass IN ('PASS_2_META_10M', 'PASS_3_PROX_3M') AND match_score < {anomaly_low_score_threshold} THEN 'LOW_LEXICAL_SCORE_MATCH' END
         ]) AS anom
     FROM read_parquet('{s18_pq}')
 )

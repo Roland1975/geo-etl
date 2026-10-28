@@ -1,8 +1,8 @@
 # config/contracts/contract_build_wide_feature_table_res11.yaml
-# VERSION ID: 02
+# VERSION ID: 03
 document:
   title: "GeoParquet Data Contracts - Wide Boolean Feature Table Res 11"
-  description: "Contrat de la Wide Boolean Feature Table en H3 Résolution 11 issue du clipping géométrique C++ ciblé (Res 10 -> Res 11) et de l'aplatissement intégral en colonnes BOOLEAN atomiques incluant has_bld_unclassified [REG-WIDE-01] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
+  description: "Contrat de la Wide Boolean Feature Table en H3 Résolution 11 issue du clipping géométrique C++ ciblé (Res 10 -> Res 11), de l'héritage relationnel amont (Res 9 / entity_id -> Res 11) et de l'aplatissement intégral en colonnes BOOLEAN atomiques incluant has_bld_unclassified et les 4 drapeaux d'orphelins/diagnostic [REG-WIDE-01] [REG-SUPER-01] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
 
 contracts:
   - executor: "exec_build_wide_feature_table_res11"
@@ -11,7 +11,7 @@ contracts:
     metadata:
       target_crs: "None"
       geometry: "None (Tabular Wide Boolean)"
-      note: "Subdivision ciblée en 7 enfants H3 Res 11, clipping C++ à la volée et aplatissement 100% BOOLEAN trié par Z-Order."
+      note: "Subdivision ciblée en 7 enfants H3 Res 11, clipping C++ à la volée, héritage relationnel amont et aplatissement 100% BOOLEAN trié par Z-Order."
     columns:
       - name: "h3_res11"
         type: "BIGINT"
@@ -60,6 +60,14 @@ contracts:
       - name: "has_pass_3"
         type: "BOOLEAN"
       - name: "has_pass_4"
+        type: "BOOLEAN"
+      - name: "has_orphan_address"
+        type: "BOOLEAN"
+      - name: "has_orphan_poi"
+        type: "BOOLEAN"
+      - name: "is_isolated_habited_bld"
+        type: "BOOLEAN"
+      - name: "has_fused_superpoi"
         type: "BOOLEAN"
       - name: "has_road_primary"
         type: "BOOLEAN"

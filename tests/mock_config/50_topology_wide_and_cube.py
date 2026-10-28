@@ -1,5 +1,5 @@
 # tests/mock_config/50_topology_wide_and_cube.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from typing import Any, Dict
 
@@ -7,8 +7,8 @@ WIDE_CUBE_DIMS = [
     "has_bld_residential",
     "is_face_to_secondary",
     "is_facing_road_with_tram",
-    "is_facing_road_with_bus",
-    "is_park_5_pedestrian"
+    "has_orphan_address",
+    "has_orphan_poi",
 ]
 
 MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
@@ -23,11 +23,13 @@ MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
     "build_context_store_res10.enabled": True,
     "build_context_store_res10.depends_on": [
         "filter_entity_store",
+        "build_super_entity_store",
         "build_feature_store",
         "polyfill_isochrones",
         "topology_face_to_face"
     ],
     "build_context_store_res10.load_filter_entity_store_current_run": True,
+    "build_context_store_res10.load_build_super_entity_store_current_run": True,
     "build_context_store_res10.load_build_feature_store_current_run": True,
     "build_context_store_res10.load_polyfill_isochrones_current_run": True,
     "build_context_store_res10.load_topology_face_to_face_current_run": True,
@@ -49,10 +51,12 @@ MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
     "build_wide_feature_table_res11.enabled": True,
     "build_wide_feature_table_res11.depends_on": [
         "filter_entity_store",
+        "build_super_entity_store",
         "topology_face_to_face",
         "build_context_store_res10"
     ],
     "build_wide_feature_table_res11.load_filter_entity_store_current_run": True,
+    "build_wide_feature_table_res11.load_build_super_entity_store_current_run": True,
     "build_wide_feature_table_res11.load_topology_face_to_face_current_run": True,
     "build_wide_feature_table_res11.load_build_context_store_res10_current_run": True,
     "build_wide_feature_table_res11.only_eligible_res10_cells": True,

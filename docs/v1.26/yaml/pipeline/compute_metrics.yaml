@@ -1,0 +1,59 @@
+# docs/v1.26/yaml/pipeline/compute_metrics.yaml
+# VERSION ID: 19
+document:
+  title: "GEO ETL Pipeline - Compute Metrics"
+  description: "Phase MAP de la consolidation analytique en Résolution 9 sous architecture Zero-MVCC. Filtre les schémas selon compute_metrics.included_schemas et ventile les compteurs par mode de transport et classe routière [GLOBAL-ARC-45] [GLOBAL-ARC-50] [REG-METRICS-01]."
+
+steps:
+  - id: "compute_metrics"
+    title: "Compute Metrics: Analytics Map Phase (Cartesian Scalar Metrics)"
+    qa_role: "metrics_map"
+    ini_keys:
+      - key: "compute_metrics.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape."
+      - key: "compute_metrics.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Liste des dépendances formelles (build_feature_store et polyfill_isochrones)."
+      - key: "compute_metrics.load_build_feature_store_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Contrôle la stratégie de lecture du Feature Store (Run courant vs Fallback)."
+      - key: "compute_metrics.load_polyfill_isochrones_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Contrôle la stratégie de lecture de la matrice H3 plate (Run courant vs Fallback)."
+      - key: "compute_metrics.included_schemas"
+        tag: "[REG-METRICS-01]"
+        description: "Liste des schémas inclus dans le croisement d'accessibilité isochrone (places_place, base_land_use, transportation_segment, transit_stop, transit_route)."
+      - key: "global.active_h3_resolution"
+        tag: "[REG-H3-RES-01]"
+        description: "Résolution H3 active (9) utilisée par défaut pour cibler feature_store_res{target_res}.parquet."
+      - key: "global.cpu_max_workers"
+        tag: "[GLOBAL-ARC-42]"
+        description: "Bridage strict des workers DuckDB via le profil matériel pour exécuter le Map-Reduce CPU."
+      - key: "global.spatial_batch_size_cpu"
+        tag: "[GLOBAL-ARC-41]"
+        description: "Plafond maximum d'origines Z-Order autorisées par worker CPU pour bloquer les OOM."
+      - key: "global.routing_profiles"
+        tag: "[REG-VAL-05]"
+        description: "Matrice de profils dictant formellement les itérations de croisement analytique."
+    data_flow:
+      read: "Enriched Vertical Feature Store (feature_store_res9.parquet) et Flat H3 Coverage Matrix (polyfill_isochrones) résolus via inputs_dict."
+      write: "Partial analytical chunks (14 ventilated scalar counters) per profile in data/runs/ISO_XXXXXX/40_compute_metrics/chunks/."
+    tasks:
+      - id: "1"
+        name: "Contiguous Z-Order Origin Partitioning & Zero-MVCC Dispatch [GLOBAL-ARC-41] [GLOBAL-ARC-50]"
+        details:
+          - "Extract sorted distinct origin_h3_cell natively from the Flat H3 Coverage Matrix."
+          - "Dispatch contiguous range batches (min_orig <= origin_h3_cell <= max_orig) via ThreadPoolExecutor for 100% Parquet Zone Map data skipping."
+      - id: "2"
+        name: "Filtered & Ventilated Scalar Consolidation [REG-METRICS-01] [GLOBAL-ARC-45]"
+        details:
+          - "Filter Feature Store rows strictly by compute_metrics.included_schemas (excluding buildings_building, addresses_address, base_water)."
+          - "Compute COUNT(DISTINCT entity_id) across 14 ventilated scalar metrics: POIs, Parks (base_land_use), 4 Transit Stop modes (tram, bus, metro, rail), 4 Transit Route modes, and 4 Habitable Road classes."
+      - id: "3"
+        name: "Map Phase Checkpointing & Real-Time Telemetry [GLOBAL-ARC-46]"
+        details:
+          - "Workers flush partial aggregations instantly to disk as parquet chunks and emit real-time Docker socket metrics."
+    business_logic: >
+      L'étape `compute_metrics` exécute la phase Map de l'accessibilité en s'appuyant sur les colonnes `primary_cat` et `secondary_cat` du Feature Store enrichi [REG-H3-SCH-02].
+      Pilotée par `compute_metrics.included_schemas`, elle exclut les thèmes non pertinents pour le routage d'isochrones (`buildings_building`, `addresses_address`, `base_water`), conserve `base_land_use` pour mesurer l'accès aux parcs/espaces verts (`accessible_parks_count`), et ventile nativement les arrêts (`stop_tram`, `stop_bus`, `stop_metro`, `stop_rail`), les lignes (`route_tram`, `route_bus`, `route_metro`, `route_rail`) et les 4 classes routières habitables (`primary`, `secondary`, `tertiary`, `residential`) [REG-METRICS-01].

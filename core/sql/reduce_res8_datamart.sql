@@ -1,6 +1,6 @@
 -- core/sql/reduce_res8_datamart.sql
--- VERSION ID: 01
--- [TOOL-STATS-01] & [GLOBAL-ARC-36] Multi-resolution Late Cartesian Hydration & cellular distribution SQL for datamart_reduced_reports_resX.parquet.
+-- VERSION ID: 02
+-- [TOOL-STATS-01], [GLOBAL-ARC-36] & [GLOBAL-ARC-44] Hierarchical Cartesian Locking & cellular distribution SQL for datamart_reduced_reports_resX.parquet.
 WITH cell_grouped AS (
     SELECT
         report_id, stage_id, h3_res::INTEGER AS h3_res,
@@ -9,7 +9,7 @@ WITH cell_grouped AS (
         SUM(n_obs)::BIGINT AS cell_obs,
         SUM(n_active)::BIGINT AS cell_active
     FROM v_cube
-    WHERE COALESCE(section_id, 'multi_dim') = 'multi_dim'
+    WHERE COALESCE(section_id, 'multi_dim') = 'multi_dim' {report_filter}
     GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9
 ),
 sparse_stats AS (
@@ -33,35 +33,58 @@ sparse_stats AS (
 ),
 dom_1 AS (SELECT DISTINCT report_id, stage_id, h3_res, dim_1 FROM sparse_stats),
 dom_2 AS (SELECT DISTINCT report_id, stage_id, h3_res, dim_2 FROM sparse_stats),
-dom_1_2 AS (
-    SELECT DISTINCT report_id, stage_id, h3_res, dim_1, dim_2
-    FROM sparse_stats
-    WHERE stage_id IN ('ingest_overture_transit', 'build_entity_store', 'build_entity_clipped_store', 'filter_entity_store', 'build_super_entity_store')
-      AND dim_3 != ''
-    UNION ALL
-    SELECT d1.report_id, d1.stage_id, d1.h3_res, d1.dim_1, d2.dim_2
-    FROM dom_1 d1
-    JOIN dom_2 d2 USING (report_id, stage_id, h3_res)
-    WHERE NOT (
-        d1.stage_id IN ('ingest_overture_transit', 'build_entity_store', 'build_entity_clipped_store', 'filter_entity_store', 'build_super_entity_store')
-        AND EXISTS (
-            SELECT 1 FROM sparse_stats sx
-            WHERE sx.report_id = d1.report_id AND sx.stage_id = d1.stage_id AND sx.h3_res = d1.h3_res AND sx.dim_3 != ''
-        )
-    )
-),
 dom_3 AS (SELECT DISTINCT report_id, stage_id, h3_res, dim_3 FROM sparse_stats),
 dom_4 AS (SELECT DISTINCT report_id, stage_id, h3_res, dim_4 FROM sparse_stats),
 dom_5 AS (SELECT DISTINCT report_id, stage_id, h3_res, dim_5 FROM sparse_stats),
+dom_thematic_1_2 AS (
+    SELECT DISTINCT report_id, stage_id, h3_res, dim_1, dim_2
+    FROM sparse_stats
+    WHERE stage_id IN ('ingest_overture_transit', 'build_entity_store', 'build_entity_clipped_store', 'filter_entity_store')
+),
+dom_fs_1_4 AS (
+    SELECT DISTINCT report_id, stage_id, h3_res, dim_1, dim_2, dim_3, dim_4
+    FROM sparse_stats
+    WHERE report_id = 'build_feature_store'
+),
+dom_super_1_3 AS (
+    SELECT DISTINCT report_id, stage_id, h3_res, dim_1, dim_2, dim_3
+    FROM sparse_stats
+    WHERE report_id = 'build_super_entity_store'
+),
+dom_super_role_pass AS (
+    SELECT DISTINCT report_id, stage_id, h3_res, dim_1, dim_4
+    FROM sparse_stats
+    WHERE report_id = 'build_super_entity_store'
+),
 cartesian_grid AS (
-    SELECT d12.report_id, d12.stage_id, d12.h3_res, d12.dim_1, d12.dim_2, d3.dim_3, d4.dim_4, d5.dim_5
-    FROM dom_1_2 d12
+    SELECT t12.report_id, t12.stage_id, t12.h3_res, t12.dim_1, t12.dim_2, d3.dim_3, d4.dim_4, d5.dim_5
+    FROM dom_thematic_1_2 t12
     JOIN dom_3 d3 USING (report_id, stage_id, h3_res)
     JOIN dom_4 d4 USING (report_id, stage_id, h3_res)
     JOIN dom_5 d5 USING (report_id, stage_id, h3_res)
-    WHERE d12.report_id != 'topology_face_to_face'
-       OR (d3.dim_3 = 'ISOLATED' AND d4.dim_4 = 'NONE' AND d5.dim_5 = '0')
-       OR (d3.dim_3 != 'ISOLATED' AND d4.dim_4 != 'NONE' AND d5.dim_5 != '0')
+    UNION ALL
+    SELECT fs.report_id, fs.stage_id, fs.h3_res, fs.dim_1, fs.dim_2, fs.dim_3, fs.dim_4, d5.dim_5
+    FROM dom_fs_1_4 fs
+    JOIN dom_5 d5 USING (report_id, stage_id, h3_res)
+    UNION ALL
+    SELECT s13.report_id, s13.stage_id, s13.h3_res, s13.dim_1, s13.dim_2, s13.dim_3, srp.dim_4, d5.dim_5
+    FROM dom_super_1_3 s13
+    JOIN dom_super_role_pass srp USING (report_id, stage_id, h3_res, dim_1)
+    JOIN dom_5 d5 USING (report_id, stage_id, h3_res)
+    UNION ALL
+    SELECT d1.report_id, d1.stage_id, d1.h3_res, d1.dim_1, d2.dim_2, d3.dim_3, d4.dim_4, d5.dim_5
+    FROM dom_1 d1
+    JOIN dom_2 d2 USING (report_id, stage_id, h3_res)
+    JOIN dom_3 d3 USING (report_id, stage_id, h3_res)
+    JOIN dom_4 d4 USING (report_id, stage_id, h3_res)
+    JOIN dom_5 d5 USING (report_id, stage_id, h3_res)
+    WHERE d1.stage_id NOT IN ('ingest_overture_transit', 'build_entity_store', 'build_entity_clipped_store', 'filter_entity_store')
+      AND d1.report_id NOT IN ('build_feature_store', 'build_super_entity_store')
+      AND (
+          d1.report_id != 'topology_face_to_face'
+          OR (d3.dim_3 = 'ISOLATED' AND d4.dim_4 = 'NONE' AND d5.dim_5 = '0')
+          OR (d3.dim_3 != 'ISOLATED' AND d4.dim_4 != 'NONE' AND d5.dim_5 != '0')
+      )
 )
 SELECT
     g.report_id::VARCHAR AS report_id,

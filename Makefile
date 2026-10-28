@@ -1,5 +1,5 @@
 # Makefile
-# VERSION ID: 27
+# VERSION ID: 28
 
 # Détection de l'environnement (Hôte vs DevContainer)
 DOCKER_ENV := $(wildcard /.dockerenv)
@@ -195,7 +195,7 @@ export:
 	$(EXEC_SH) "$$CMD"
 
 release:
-	@if [ -z "$(m)" ] || [ -z "$(v)" ]; then echo "❌ Usage : make release m=\"feat: message\" v=vX.XX"; exit 1; fi
+	@if [ -z "$(m)" ]; then echo "❌ Usage : make release m=\"feat: message\" [v=vX.XX]"; exit 1; fi
 	@$(EXEC_SH) "chmod +x tools/release.sh && ./tools/release.sh \"$(m)\" \"$(v)\""
 
 clean:
