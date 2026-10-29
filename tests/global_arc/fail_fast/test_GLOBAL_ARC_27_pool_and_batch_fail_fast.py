@@ -1,12 +1,12 @@
 # tests/global_arc/fail_fast/test_GLOBAL_ARC_27_pool_and_batch_fail_fast.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import time
 from typing import Any, Callable, List, Tuple
 import pytest
 
 from core.base_processor import BaseMapReduceProcessor
-from steps.utils_execution import execute_concurrent_batch
+from core.utils.utils_execution import execute_concurrent_batch
 from tests.base_test import BaseGeoETLTest
 
 

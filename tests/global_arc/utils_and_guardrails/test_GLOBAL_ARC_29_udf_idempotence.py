@@ -1,8 +1,9 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_29_udf_idempotence.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import pytest
-from core.udfs_spatial import register_core_spatial_udfs
+
+from core.udfs.udfs_spatial import register_core_spatial_udfs
 from tests.base_test import BaseGeoETLTest
 
 

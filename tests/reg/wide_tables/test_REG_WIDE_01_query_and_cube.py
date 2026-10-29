@@ -1,19 +1,19 @@
 # tests/reg/wide_tables/test_REG_WIDE_01_query_and_cube.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import pytest
 
 from core.logic_reduce_res8_reports import hydrate_cartesian_cube_query
 from core.logic_wide_query import WideTableQueryEngine
+from core.utils.utils_execution import get_stage_run_dir
 from executors.exec_map_res8_cube import run as run_map_res8_cube
 from executors.exec_reduce_res8_reports import run as run_reduce_res8_reports
-from steps.utils_execution import get_stage_run_dir
 from tests.base_test import BaseGeoETLTest
 from tests.reg.wide_tables.mixin_wide_tables import WideTablesSuiteMixin
 
 
 class TestRegWide01QueryAndCube(WideTablesSuiteMixin, BaseGeoETLTest):
-    """[REG-WIDE-01], [GLOBAL-ARC-50] & [TOOL-STATS-01] WideTableQueryEngine and Stage 98/99 Cube integration[cite: 1]."""
+    """[REG-WIDE-01], [GLOBAL-ARC-50] & [TOOL-STATS-01] WideTableQueryEngine and Stage 98/99 Cube integration."""
 
     def test_REG_WIDE_01_wide_query_engine_and_res8_cube_integration(self) -> None:
         _, c9_int, _, run_dir, stage_dirs = self.build_wide_res10_res11_fixture()

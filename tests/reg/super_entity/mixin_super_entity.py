@@ -1,17 +1,17 @@
 # tests/reg/super_entity/mixin_super_entity.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Dict, Tuple
 import h3
 
 from core.parquet_contracts import ParquetContractValidator
-from steps.utils_execution import get_stage_run_dir
+from core.utils.utils_execution import get_stage_run_dir
 from tests.base_test import BaseGeoETLTest
 
 
 class SuperEntitySuiteMixin(BaseGeoETLTest):
-    """[REG-SUPER-01] & [GLOBAL-ARC-28] Shared fixtures for SuperEntity & SuperPOI consolidation tests[cite: 1]."""
+    """[REG-SUPER-01] & [GLOBAL-ARC-28] Shared fixtures for SuperEntity & SuperPOI consolidation tests."""
 
     def setup_super_entity_run_inputs(self) -> Tuple[Path, Dict[str, Path]]:
         self.config["global.export_parquet"] = True

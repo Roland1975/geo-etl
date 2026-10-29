@@ -1,10 +1,10 @@
 # tests/reg/ingest_and_divisions/test_REG_DL_01_division_store_and_cube.py
-# VERSION ID: 01
+# VERSION ID: 02
 
+from core.utils.utils_execution import get_stage_run_dir
 from executors.exec_build_division_store import run as run_build_division_store
 from executors.exec_map_res8_cube import run as run_map_res8_cube
 from executors.exec_reduce_res8_reports import run as run_reduce_res8_reports
-from steps.utils_execution import get_stage_run_dir
 from tests.base_test import BaseGeoETLTest
 from tests.reg.ingest_and_divisions.mixin_divisions import DivisionStoreSuiteMixin
 

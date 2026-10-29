@@ -1,18 +1,18 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_continuous_audits_trigger.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from config.settings import StrictConfig
-from steps.utils_execution import trigger_continuous_audits
+from core.utils.utils_execution import trigger_continuous_audits
 from tests.base_test import BaseGeoETLTest
 
 
 class TestGlobalArc31ContinuousAuditsTrigger(BaseGeoETLTest):
     """[GLOBAL-ARC-31] & [TOOL-AUDIT-00] Validates continuous TXT audit connection lifecycle and invocation."""
 
-    @patch("steps.utils_audit_txt.generate_txt_audit_step")
+    @patch("core.audit.utils_audit_txt.generate_txt_audit_step")
     @patch("core.engine.get_duckdb_connection")
     def test_GLOBAL_ARC_31_trigger_continuous_audits(
         self,

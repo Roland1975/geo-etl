@@ -1,11 +1,11 @@
 # tests/global_arc/ssot_sync/mixin_ssot_sync.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Dict, Set
 import yaml
 
-from core.utils_logging_cli import get_latest_doc_version
+from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 
 

@@ -1,17 +1,17 @@
 # tests/reg/super_entity/test_REG_SUPER_01_consolidation.py
-# VERSION ID: 07
+# VERSION ID: 08
 
+from core.utils.utils_execution import get_stage_run_dir
 from executors.exec_build_feature_store import run as run_build_feature_store
 from executors.exec_build_super_entity_store import run as run_build_super_entity_store
 from executors.exec_map_res8_cube import run as run_map_res8_cube
 from executors.exec_reduce_res8_reports import run as run_reduce_res8_reports
-from steps.utils_execution import get_stage_run_dir
 from tests.base_test import BaseGeoETLTest
 from tests.reg.super_entity.mixin_super_entity import SuperEntitySuiteMixin
 
 
 class TestRegSuper01Consolidation(SuperEntitySuiteMixin, BaseGeoETLTest):
-    """[REG-SUPER-01] & [TOOL-STATS-01] End-to-end validation of Stage 18, Stage 20, and Stage 99 3-Table report[cite: 1]."""
+    """[REG-SUPER-01] & [TOOL-STATS-01] End-to-end validation of Stage 18, Stage 20, and Stage 99 3-Table report."""
 
     def test_REG_SUPER_01_dual_table_superpoi_and_anti_empty_shell_reports(self) -> None:
         run_dir, stage_dirs = self.setup_super_entity_run_inputs()

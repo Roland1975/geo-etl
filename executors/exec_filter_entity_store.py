@@ -1,14 +1,14 @@
 # executors/exec_filter_entity_store.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import logging
 from pathlib import Path
-from typing import Dict, Any
+from typing import Any, Dict
 
 from core.logic_filter_entity_store import SemanticFilteringProcessor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
 from executors.base_executor import BaseExecutor
-from steps.utils_execution import trigger_continuous_audits, format_dual_docker_telemetry
 
 logger = logging.getLogger(__name__)
 
@@ -52,14 +52,8 @@ class FilterEntityStoreExecutor(BaseExecutor):
 
             with self.managed_processor(SemanticFilteringProcessor, context_id=f"exec_flt_{schema}") as (conn, processor):
                 processor.process_feature(
-                    f"read_parquet('{local_in.as_posix()}')",
-                    table_name,
-                    theme,
-                    feature_type,
-                    cat_filter,
-                    confidence,
-                    0.0,
-                    dedup_res
+                    f"read_parquet('{local_in.as_posix()}')", table_name, theme, feature_type,
+                    cat_filter, confidence, 0.0, dedup_res
                 )
                 count = self.export_and_validate(
                     conn, table_name, out_parquet, contract, "[REG-H3-SCH-01]", require_misc=True, strict_row_group=True

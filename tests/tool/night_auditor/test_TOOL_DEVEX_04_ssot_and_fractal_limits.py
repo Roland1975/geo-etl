@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 
@@ -13,7 +13,7 @@ from tools.night_auditor import (
 
 
 class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest):
-    """[TOOL-DEVEX-04], [GLOBAL-ARC-12] & [GLOBAL-ARC-31] Validates fractal night mission YAMLs and module sizes."""
+    """[TOOL-DEVEX-04], [GLOBAL-ARC-12] & [GLOBAL-ARC-31] Validates fractal night mission YAMLs and micro-modules."""
 
     def test_TOOL_DEVEX_04_ssot_contract_and_fractal_limits(self) -> None:
         assert not Path("config/night_missions.yaml").exists()
@@ -34,7 +34,13 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
             for stage_id in m_cfg["stages"]:
                 assert not stage_id[0].isdigit()
 
-        for mod_path in (Path("tools/night_auditor.py"), Path("tools/utils_night_auditor.py")):
+        night_modules = [
+            Path("tools/night_auditor.py"),
+            Path("tools/utils_night_auditor.py"),
+            *sorted(Path("tools/mixins").glob("night_*.py")),
+        ]
+        assert len(night_modules) >= 6
+        for mod_path in night_modules:
             assert mod_path.exists()
             line_count = len(mod_path.read_text(encoding="utf-8").splitlines())
-            assert line_count < 180
+            assert line_count <= 145

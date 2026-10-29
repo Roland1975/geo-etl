@@ -1,18 +1,18 @@
 # tools/generate_docs.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import argparse
 import logging
+from pathlib import Path
 import shutil
 import sys
-from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 sys.path.append(str(Path(__file__).parent.parent))
 
 try:
-    import yaml
     from jinja2 import Environment, FileSystemLoader
+    import yaml
 except ImportError as e:
     print(f"❌ Python Import Error: {e}")
     sys.exit(1)
@@ -26,7 +26,7 @@ __all__ = ["_format_inline_md", "render_markdown_to_html", "generate_html_docs",
 
 def _populate_yaml_capsule(run_dir: Path, version: str, root_dir: Path) -> None:
     from core.parquet_contracts import ParquetContractValidator
-    from core.utils_logging_cli import build_consolidated_yaml
+    from core.utils.utils_logging_cli import build_consolidated_yaml
 
     yaml_dir = run_dir / "yaml"
     yaml_dir.mkdir(parents=True, exist_ok=True)
@@ -50,9 +50,7 @@ def generate_html_docs(
     """
     [GLOBAL-ARC-4] Data-Driven & Markdown Documentation Generator (Time Capsule Mode).
     """
-    yaml_dir = run_dir / "yaml"
-    html_dir = run_dir / "html"
-    md_out_dir = run_dir / "md"
+    yaml_dir, html_dir, md_out_dir = run_dir / "yaml", run_dir / "html", run_dir / "md"
     tpl_dir = (root_dir / "tools" / "templates") if (root_dir / "tools" / "templates").exists() else (Path("tools") / "templates")
     if not tpl_dir.exists():
         logger.error(f"[GLOBAL-ARC-27] Required directory {tpl_dir.as_posix()} does not exist.")
@@ -112,8 +110,8 @@ def generate_html_docs(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="GEO ETL - Docs Generator")
-    parser.add_argument("version", type=str, help="Target macro-version directory (e.g., v1.10)")
-    parser.add_argument("--run-dir", type=str, required=True, help="Target Run Directory")
+    parser.add_argument("version", type=str)
+    parser.add_argument("--run-dir", type=str, required=True)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="\033[96m%(levelname)s:\033[0m %(message)s")
     generate_html_docs(Path(args.run_dir), args.version, refresh_yaml=True)

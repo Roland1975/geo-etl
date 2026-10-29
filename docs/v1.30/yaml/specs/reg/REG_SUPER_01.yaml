@@ -1,0 +1,13 @@
+# docs/v1.30/yaml/specs/reg/REG_SUPER_01.yaml
+# VERSION ID: 05
+specifications:
+  - id: "REG-SUPER-01"
+    perimeters:
+      - "build_super_entity_store"
+      - "build_feature_store"
+      - "build_context_store_res10"
+      - "build_wide_feature_table_res11"
+    title: "Unified 8-Theme SuperEntity Consolidation & Pre-Computed Topo Flags"
+    description: "Unifie les 8 thèmes actifs (incluant ROAD_SEGMENT et TRANSIT_ROUTE) dans super_entities_atomic.parquet, pré-calcule une seule fois dès l'étape 18 le STRUCT topo_flags (co-présence Route <-> Tram/Bus en H3 Res 9) consommé directement par les étapes 51 et 52, promeut imputed_cat en primary_cat sur les bâtiments et alimente directement le Feature Store (étape 20)."
+    implementation: "core/logic_build_super_entity_store.py, core/utils/utils_super_entity.py, core/logic_build_feature_store.py & core/base_wide_context_processor.py"
+    test_binding: "test_REG_SUPER_01_bilingual_ingest.py, test_REG_SUPER_01_consolidation.py"

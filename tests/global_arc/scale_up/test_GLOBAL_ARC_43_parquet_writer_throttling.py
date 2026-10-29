@@ -1,5 +1,5 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_43_parquet_writer_throttling.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 import pytest
@@ -13,7 +13,7 @@ class TestGlobalArc43ParquetWriterThrottling(ScaleUpSuiteMixin, BaseGeoETLTest):
 
     def test_GLOBAL_ARC_43_parquet_writer_throttling(self) -> None:
         direct_copy_modules = [
-            Path("executors/base_executor.py"),
+            Path("executors/mixins/mixin_export_audit.py"),
             Path("core/logic_ingest_overture_transit.py"),
             Path("core/logic_build_entity_store.py"),
             Path("core/logic_build_entity_clipped_store.py"),

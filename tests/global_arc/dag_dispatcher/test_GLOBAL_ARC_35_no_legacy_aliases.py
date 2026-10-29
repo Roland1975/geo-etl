@@ -1,8 +1,8 @@
 # tests/global_arc/dag_dispatcher/test_GLOBAL_ARC_35_no_legacy_aliases.py
-# VERSION ID: 01
+# VERSION ID: 02
 
-import re
 from pathlib import Path
+import re
 import pytest
 
 import main
@@ -11,20 +11,21 @@ from tests.global_arc.dag_dispatcher.mixin_dag_dispatcher import DagDispatcherSu
 
 
 class TestGlobalArc35NoLegacyAliases(DagDispatcherSuiteMixin, BaseGeoETLTest):
-    """[GLOBAL-ARC-35] & [PRIMARY_KEY_ID_NOMENCLATURE] Forbids legacy alias_XX__ and hardcoded idx identifiers."""
+    """[GLOBAL-ARC-35] & [PRIMARY_KEY_ID_NOMENCLATURE] Forbids legacy alias_XX__, steps/* and hardcoded idx identifiers."""
 
     def test_GLOBAL_ARC_35_no_legacy_alias_identifiers(self) -> None:
-        legacy_pattern = re.compile(r"(alias_\d+__|alias_mapping|ALIAS_[A-Z_]+|assemble_metrics)")
+        assert not Path("steps").exists(), "[GLOBAL-ARC-35] Legacy directory 'steps/' must be physically deleted."
+        legacy_pattern = re.compile(r"(alias_\d+__|alias_mapping|ALIAS_[A-Z_]+|assemble_metrics|\bsteps[./])")
         stage_ids = [str(e["id"]) for e in self.config["dag.execution_order"] if isinstance(e, dict)]
         hardcoded_idx_pattern = re.compile(rf"['\"](?:\d{{2}}_(?:{'|'.join(stage_ids)})|stage_\d{{2}})['\"]")
         docstring_re = re.compile(r'(""".*?"""|\'\'\'.*?\'\'\')', flags=re.DOTALL)
 
         latest_ver = main.get_latest_doc_version()
         target_dirs = [
-            Path("core"), Path("executors"), Path("steps"), Path("config"),
+            Path("core"), Path("executors"), Path("config"),
             Path("tools"), Path("docs/guides"), Path(f"docs/{latest_ver}/yaml"),
         ]
-        code_dirs = {Path("core"), Path("executors"), Path("steps"), Path("tools")}
+        code_dirs = {Path("core"), Path("executors"), Path("tools")}
         violations = []
 
         if Path("README.md").exists() and legacy_pattern.search(Path("README.md").read_text(encoding="utf-8")):

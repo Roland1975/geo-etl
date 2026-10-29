@@ -1,17 +1,17 @@
 # tests/reg/h3_contracts/test_REG_H3_OVL_01_geometry_collection_resilience.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import h3
 import shapely.geometry
 import shapely.wkb
 
-from core.udfs_matrix import h3_polyfill_udf
+from core.udfs.udfs_matrix import h3_polyfill_udf
 from tests.base_test import BaseGeoETLTest
 from tests.reg.h3_contracts.mixin_h3_contracts import H3ContractsSuiteMixin
 
 
 class TestRegH3Ovl01GeometryCollectionResilience(H3ContractsSuiteMixin, BaseGeoETLTest):
-    """[REG-H3-OVL-01] Validates that GeometryCollections are unpacked without dropping origins[cite: 1]."""
+    """[REG-H3-OVL-01] Validates that GeometryCollections are unpacked without dropping origins."""
 
     def test_REG_H3_OVL_01_geometry_collection_resilience(self) -> None:
         ref_lat, ref_lng = 50.81, 4.35

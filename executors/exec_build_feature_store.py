@@ -1,16 +1,16 @@
 # executors/exec_build_feature_store.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 import logging
 from pathlib import Path
-from typing import Dict, Any, List, Tuple
+from typing import Any, Dict, List, Tuple
 import duckdb
 
+from config.settings import OVERTURE_SCHEMAS
 from core.logic_build_feature_store import FeatureStoreProcessor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
 from executors.base_executor import BaseExecutor
-from steps.utils_execution import trigger_continuous_audits, format_dual_docker_telemetry
-from config.settings import OVERTURE_SCHEMAS
 
 logger = logging.getLogger(__name__)
 
@@ -18,8 +18,6 @@ logger = logging.getLogger(__name__)
 class BuildFeatureStoreExecutor(BaseExecutor):
     """
     [DAG-ARCHITECTURE], [GLOBAL-ARC-31], [GLOBAL-ARC-42] & [REG-SUPER-01] Spatial Feature Store Generation (Node Schema).
-    Builds multi-resolution Feature Stores ([8, 9, 10]) concurrently across isolated DuckDB connections.
-    Reads consolidated entities from super_entities_atomic.parquet when available alongside linear networks from filter_entity_store.
     """
     def _discover_source_files(self) -> List[Tuple[str, str]]:
         active_schemas = set(self.get_active_schemas())
@@ -27,14 +25,8 @@ class BuildFeatureStoreExecutor(BaseExecutor):
 
         super_atomic_file = self.find_upstream_file("super_entities_atomic.parquet")
         super_covered_schemas = {
-            "addresses_address",
-            "buildings_building",
-            "base_land_use",
-            "base_water",
-            "places_place",
-            "transit_stop",
-            "transportation_segment",
-            "transit_route",
+            "addresses_address", "buildings_building", "base_land_use", "base_water",
+            "places_place", "transit_stop", "transportation_segment", "transit_route",
         }
         if super_atomic_file is not None and super_atomic_file.exists():
             discovered.append(("super_entities_atomic", super_atomic_file.as_posix()))
@@ -67,7 +59,6 @@ class BuildFeatureStoreExecutor(BaseExecutor):
 
     def execute(self) -> None:
         logger.info(f"Starting Executor: Spatial Feature Store (Node Schema) under stage '{self.dag_id}'.")
-
         try:
             target_resolutions = self.config["global.h3_resolutions"]
             if not isinstance(target_resolutions, list) or not target_resolutions:
@@ -78,7 +69,6 @@ class BuildFeatureStoreExecutor(BaseExecutor):
 
         discovered_sources = self._discover_source_files()
         contract = ParquetContractValidator.get_node_schema_contract()
-
         logger.info(
             f"   -> Processing {len(discovered_sources)} upstream sources into Unified Spatial Node Schema "
             f"across {len(target_resolutions)} resolutions {target_resolutions} concurrently... | {format_dual_docker_telemetry()}"
@@ -98,33 +88,19 @@ class BuildFeatureStoreExecutor(BaseExecutor):
 
             out_table = f"out_feature_store_res{res}"
             out_file = self.out_dir / f"feature_store_res{res}.parquet"
-
             logger.info(f"      -> [Worker {chunk_id}] Building Node Schema for Resolution {res}...")
             worker_proc.process_feature_store(
-                source_tables=source_tables,
-                output_table_name=out_table,
-                resolution=res,
-                target_conn=conn_worker
+                source_tables=source_tables, output_table_name=out_table, resolution=res, target_conn=conn_worker
             )
-
             self.export_and_validate(
-                conn=conn_worker,
-                table_name=out_table,
-                out_parquet=out_file,
-                contract=contract,
-                rule_tag="[REG-H3-SCH-02]",
-                require_misc=False,
-                strict_row_group=True
+                conn=conn_worker, table_name=out_table, out_parquet=out_file, contract=contract,
+                rule_tag="[REG-H3-SCH-02]", require_misc=False, strict_row_group=True
             )
             if bool(self.config["global.export_parquet"]):
-                logger.info(
-                    f"         [✔] Exported & Validated Spatial Feature Store: {out_file.name} | {format_dual_docker_telemetry()}"
-                )
+                logger.info(f"         [✔] Exported & Validated Spatial Feature Store: {out_file.name} | {format_dual_docker_telemetry()}")
 
         self.run_multi_resolution_workers(
-            FeatureStoreProcessor,
-            [int(r) for r in target_resolutions],
-            _worker_body,
+            FeatureStoreProcessor, [int(r) for r in target_resolutions], _worker_body,
             context_prefix=f"exec_fs_worker_{self.dag_id}"
         )
         self.finalize_audits(audit_fn=trigger_continuous_audits)

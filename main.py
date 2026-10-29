@@ -1,31 +1,31 @@
 # main.py
-# VERSION ID: 31
+# VERSION ID: 32
 
-import sys
-import logging
-import time
-import importlib
 from datetime import datetime
+import importlib
+import logging
 from pathlib import Path
-from config.settings import CONFIG
+import sys
+import time
 
-from core.engine import clean_temp_spill, ConnectionTracker
+from config.settings import CONFIG
+from core.engine import ConnectionTracker, clean_temp_spill
 from core.parquet_contracts import ParquetContractValidator
-from core.utils_time_capsule import freeze_run_artifacts, _generate_docs
-from core.utils_logging_cli import (
+from core.utils.utils_execution import format_dual_docker_telemetry, resolve_dependencies
+from core.utils.utils_logging_cli import (
     COLOR_GREEN,
     COLOR_RED,
     COLOR_RESET,
     ColorConsoleFormatter,
     StripANSIFormatter,
-    setup_run_logger,
-    get_latest_doc_version,
     build_consolidated_yaml,
-    format_dag_routing_lines,
     display_global_execution_plan,
-    log_step_context
+    format_dag_routing_lines,
+    get_latest_doc_version,
+    log_step_context,
+    setup_run_logger,
 )
-from steps.utils_execution import resolve_dependencies, format_dual_docker_telemetry
+from core.utils.utils_time_capsule import _generate_docs, freeze_run_artifacts
 
 __all__ = [
     "ColorConsoleFormatter",
@@ -37,7 +37,7 @@ __all__ = [
     "ParquetContractValidator",
     "_generate_docs",
     "freeze_run_artifacts",
-    "main"
+    "main",
 ]
 
 logger = logging.getLogger()

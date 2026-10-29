@@ -1,11 +1,11 @@
 # tests/tool/night_auditor/mixin_night_auditor.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Tuple
 
 from config.settings import CONFIG
-from steps.utils_execution import get_stage_run_dir
+from core.utils.utils_execution import get_stage_run_dir
 from tests.base_test import BaseGeoETLTest
 
 

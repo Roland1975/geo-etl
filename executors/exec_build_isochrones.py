@@ -1,26 +1,24 @@
 # executors/exec_build_isochrones.py
-# VERSION ID: 20
+# VERSION ID: 21
 
 import logging
 from pathlib import Path
-from typing import Dict, Any
+from typing import Any, Dict
 
 from core.logic_build_isochrones import ValhallaRoutingProcessor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_execution import trigger_continuous_audits
 from executors.base_executor import BaseRoutingExecutor
-from steps.utils_execution import trigger_continuous_audits
 
 logger = logging.getLogger(__name__)
 
 
 class BuildIsochronesExecutor(BaseRoutingExecutor):
     """
-    [GLOBAL-ARC-25], [GLOBAL-ARC-47] & [GLOBAL-ARC-31] build_isochrones: Pure I/O Valhalla WKB Extractor (128 HTTP Threads).
-    [REG-H3-RES-01] & [REG-VAL-05] Dynamically resolves multi-resolution routing origins per profile.
+    [GLOBAL-ARC-25], [GLOBAL-ARC-31] & [GLOBAL-ARC-47] build_isochrones: Pure I/O Valhalla WKB Extractor (128 HTTP Threads).
     """
     def execute(self) -> None:
         logger.info(f"Starting Executor: Valhalla Raw WKB Extraction (I/O Bound) under stage '{self.dag_id}'.")
-
         try:
             default_res = int(self.config["global.active_h3_resolution"])
         except KeyError as e:

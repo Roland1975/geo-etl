@@ -1,5 +1,5 @@
 # executors/exec_build_wide_feature_table_res11.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from pathlib import Path
@@ -7,8 +7,8 @@ from typing import Any, Dict, Optional, Tuple
 
 from core.logic_build_wide_feature_table_res11 import WideFeatureTableRes11Processor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
 from executors.base_executor import BaseExecutor
-from steps.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
 
 logger = logging.getLogger(__name__)
 
@@ -24,12 +24,8 @@ class BuildWideFeatureTableRes11Executor(BaseExecutor):
 
         flt_tables = self.discover_upstream_schema_exprs(
             schemas=[
-                "buildings_building",
-                "addresses_address",
-                "places_place",
-                "transportation_segment",
-                "transit_route",
-                "transit_stop",
+                "buildings_building", "addresses_address", "places_place",
+                "transportation_segment", "transit_route", "transit_stop",
             ],
             dep_id="filter_entity_store"
         )
@@ -57,22 +53,12 @@ class BuildWideFeatureTableRes11Executor(BaseExecutor):
 
         with self.managed_processor(WideFeatureTableRes11Processor, context_id=f"exec_{self.dag_id}") as (conn, processor):
             processor.process_wide_table(
-                context_res10_expr=ctx_expr,
-                flt_tables=flt_tables,
-                topo_store_expr=topo_expr,
-                output_table_name=out_table,
-                only_eligible_res10_cells=only_eligible,
-                super_atomic_expr=super_expr
+                context_res10_expr=ctx_expr, flt_tables=flt_tables, topo_store_expr=topo_expr,
+                output_table_name=out_table, only_eligible_res10_cells=only_eligible, super_atomic_expr=super_expr
             )
             count = self.export_and_validate(
-                conn=conn,
-                table_name=out_table,
-                out_parquet=out_parquet,
-                contract=contract,
-                rule_tag="[REG-WIDE-01]",
-                require_misc=False,
-                order_by="h3_res11, h3_res10, h3_res9, h3_res8",
-                strict_row_group=True
+                conn=conn, table_name=out_table, out_parquet=out_parquet, contract=contract,
+                rule_tag="[REG-WIDE-01]", require_misc=False, order_by="h3_res11, h3_res10, h3_res9, h3_res8", strict_row_group=True
             )
             logger.info(
                 f"Successfully built Wide Feature Table Res 11 -> \033[1;92m{count}\033[0m cells saved "

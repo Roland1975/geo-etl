@@ -1,8 +1,8 @@
 # tests/global_arc/utils_and_guardrails/test_REG_GEN_SRC_01_resolve_dependencies.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from config.settings import StrictConfig
-from steps.utils_execution import (
+from core.utils.utils_execution import (
     get_stage_dir_name,
     get_stage_run_dir,
     resolve_dependencies,

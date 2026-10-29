@@ -1,15 +1,15 @@
 # tests/reg/valhalla/test_REG_VAL_06_hull_computation.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import shapely.wkb
 
-from core.udfs_spatial import adaptive_hull_wkb
+from core.udfs.udfs_spatial import adaptive_hull_wkb
 from tests.base_test import BaseValhallaTest
 from tests.reg.valhalla.mixin_valhalla import ValhallaSuiteMixin
 
 
 class TestRegVal06HullComputation(ValhallaSuiteMixin, BaseValhallaTest):
-    """[GLOBAL-ARC-32] & [REG-VAL-06] Verifies Convex vs Concave hull computation and cell coverage on U-shapes[cite: 1]."""
+    """[GLOBAL-ARC-32] & [REG-VAL-06] Verifies Convex vs Concave hull computation and cell coverage on U-shapes."""
 
     def test_REG_VAL_06_adaptive_hull_computation_and_coverage(self) -> None:
         u_shape, wkb_in = self.build_u_shape_multipolygon()

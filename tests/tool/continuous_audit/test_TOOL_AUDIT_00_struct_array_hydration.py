@@ -1,8 +1,8 @@
 # tests/tool/continuous_audit/test_TOOL_AUDIT_00_struct_array_hydration.py
-# VERSION ID: 01
+# VERSION ID: 02
 
+from core.audit.utils_audit_txt import generate_txt_audit_step
 from core.parquet_contracts import ParquetContractValidator
-from steps.utils_audit_txt import generate_txt_audit_step
 from tests.base_test import BaseGeoETLTest
 
 

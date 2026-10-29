@@ -1,0 +1,10 @@
+# docs/v1.30/yaml/specs/reg/REG_METRICS_01.yaml
+# VERSION ID: 04
+specifications:
+  - id: "REG-METRICS-01"
+    perimeters:
+      - "compute_metrics"
+    title: "Unified Map-Reduce Ventilated Accessibility Metrics"
+    description: "Calcule en parallèle par plages Z-Order contiguës et assemble via une VIEW virtuelle Zero-RAM en une seule étape (compute_metrics) les 14 compteurs scalaires d'accessibilité multimodale (places, parcs, 4 modes d'arrêts, 4 modes de lignes, 4 classes de voiries) par origine H3 sans double comptage."
+    implementation: "core/logic_compute_metrics.py & executors/exec_compute_metrics.py"
+    test_binding: "test_REG_METRICS_01_multimodal_ventilation.py, test_REG_METRICS_01_empty_origins_preserved.py"

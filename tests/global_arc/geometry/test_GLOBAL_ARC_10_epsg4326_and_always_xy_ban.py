@@ -1,8 +1,8 @@
 # tests/global_arc/geometry/test_GLOBAL_ARC_10_epsg4326_and_always_xy_ban.py
-# VERSION ID: 01
+# VERSION ID: 02
 
-import re
 from pathlib import Path
+import re
 import pytest
 
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
@@ -16,8 +16,7 @@ class TestGlobalArc10Epsg4326AndAlwaysXyBan(BaseGeoETLTest):
         deprecated_lambda_re = re.compile(r"\b(?:list_transform|list_filter)\s*\([^;)]*->", re.IGNORECASE | re.DOTALL)
         target_files = (
             sorted(Path("core").rglob("*.py"))
-            + sorted(Path("executors").glob("*.py"))
-            + sorted(Path("steps").rglob("*.py"))
+            + sorted(Path("executors").rglob("*.py"))
             + sorted(Path("core/sql").glob("*.sql"))
             + sorted(Path("tests/reg").rglob("*.py"))
         )

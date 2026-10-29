@@ -1,5 +1,5 @@
 # tests/reg/wide_tables/mixin_wide_tables.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Dict, Tuple
@@ -8,12 +8,12 @@ import h3
 from core.logic_build_context_store_res10 import ContextStoreRes10Processor
 from core.logic_build_wide_feature_table_res11 import WideFeatureTableRes11Processor
 from core.parquet_contracts import ParquetContractValidator
-from steps.utils_execution import get_stage_run_dir
+from core.utils.utils_execution import get_stage_run_dir
 from tests.base_test import BaseGeoETLTest
 
 
 class WideTablesSuiteMixin(BaseGeoETLTest):
-    """[REG-WIDE-01], [REG-SUPER-01] & [GLOBAL-ARC-28] Shared SSOT mock fixture for Stage 51, 52, 98 & 99 tests[cite: 1]."""
+    """[REG-WIDE-01], [REG-SUPER-01] & [GLOBAL-ARC-28] Shared SSOT mock fixture for Stage 51, 52, 98 & 99 tests."""
 
     def build_wide_res10_res11_fixture(self) -> Tuple[int, int, int, Path, Dict[str, Path]]:
         lat_fn = h3.latlng_to_cell if hasattr(h3, "latlng_to_cell") else getattr(h3, "geo_to_h3")

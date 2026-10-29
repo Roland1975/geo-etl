@@ -1,5 +1,5 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_code_deduplication.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import ast
 from pathlib import Path
@@ -9,14 +9,17 @@ from tests.base_test import BaseGeoETLTest, read_code_without_comments
 
 
 class TestGlobalArc31CodeDeduplication(BaseGeoETLTest):
-    """[GLOBAL-ARC-31], [GLOBAL-ARC-20] & [GLOBAL-ARC-49] Static Guardrails for UDFs, OOP bases, and deduplication."""
+    """[GLOBAL-ARC-31], [GLOBAL-ARC-20] & [GLOBAL-ARC-49] Static Guardrails for UDFs, OOP bases, and subpackages."""
 
     def test_GLOBAL_ARC_31_code_deduplication_guardrails(self) -> None:
+        assert not list(Path("core").glob("udfs_*.py")), "Root core/udfs_*.py must be moved into core/udfs/."
+        assert not list(Path("core").glob("utils_*.py")), "Root core/utils_*.py must be moved into core/audit/ or core/utils/."
+
         mappings = ParquetContractValidator.get_semantic_filter_mappings()
         assert mappings.get("places_place") == "basic_category"
         assert mappings.get("buildings_building") == "subtype"
 
-        udfs_tree = ast.parse(Path("core/udfs_spatial.py").read_text(encoding="utf-8"))
+        udfs_tree = ast.parse(Path("core/udfs/udfs_spatial.py").read_text(encoding="utf-8"))
         for node in ast.walk(udfs_tree):
             if isinstance(node, ast.FunctionDef) and node.name == "register_core_spatial_udfs":
                 for sub in ast.walk(node):
@@ -25,10 +28,10 @@ class TestGlobalArc31CodeDeduplication(BaseGeoETLTest):
                             kw.arg == "type" and isinstance(kw.value, ast.Constant) and kw.value.value == "arrow"
                             for kw in sub.keywords
                         )
-                        assert has_arrow, f"[GLOBAL-ARC-20] Non-arrow UDF at line {sub.lineno} in core/udfs_spatial.py"
+                        assert has_arrow, f"[GLOBAL-ARC-20] Non-arrow UDF at line {sub.lineno} in core/udfs/udfs_spatial.py"
 
-        for folder in (Path("core"), Path("steps")):
-            for py_file in sorted(folder.glob("*.py")):
+        for folder in (Path("core"), Path("executors"), Path("tools")):
+            for py_file in sorted(folder.rglob("*.py")):
                 clean_code = read_code_without_comments(py_file)
                 if py_file.name != "udfs_spatial.py":
                     assert ".create_function(" not in clean_code
@@ -44,10 +47,7 @@ class TestGlobalArc31CodeDeduplication(BaseGeoETLTest):
             clean_code = read_code_without_comments(logic_file)
             assert "def process_resolutions_concurrently" not in clean_code
             assert "def _create_empty_relation_on" not in clean_code
-            if logic_file.name != "logic_build_feature_store.py":
-                assert "DESCRIBE SELECT *" not in clean_code
-            else:
-                assert clean_code.count("DESCRIBE SELECT *") <= 1
+            assert "DESCRIBE SELECT *" not in clean_code
             tree = ast.parse(logic_file.read_text(encoding="utf-8"), filename=logic_file.as_posix())
             bases = {b.id for n in ast.walk(tree) if isinstance(n, ast.ClassDef) for b in n.bases if isinstance(b, ast.Name)}
             assert bases & {"BaseProcessor", "BaseMapReduceProcessor", "BaseWideContextProcessor"}

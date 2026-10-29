@@ -1,12 +1,12 @@
 # tests/global_arc/geometry/test_GLOBAL_ARC_10_multipart_rejection.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from typing import Any, Dict, Type
 import pytest
 
-from core.utils_assertions import enforce_strict_multipart_geometry
+from core.audit.utils_assertions import enforce_strict_multipart_geometry
 from tests.base_test import BaseGeoETLTest
-from tests.global_arc.geometry.mixin_geometry import GeometrySuiteMixin, PROCESSOR_MATRIX
+from tests.global_arc.geometry.mixin_geometry import PROCESSOR_MATRIX, GeometrySuiteMixin
 
 
 class TestGlobalArc10MultipartRejection(GeometrySuiteMixin, BaseGeoETLTest):

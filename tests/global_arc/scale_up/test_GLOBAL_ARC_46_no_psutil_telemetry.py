@@ -1,5 +1,5 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_46_no_psutil_telemetry.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 
@@ -12,8 +12,8 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
 
     def test_GLOBAL_ARC_46_no_psutil_in_telemetry(self) -> None:
         checked_files = [
-            Path("steps/utils_execution.py"),
-            Path("core/utils_execution.py"),
+            Path("core/utils/utils_execution.py"),
+            Path("core/utils/utils_dag_routing.py"),
             Path("main.py"),
             Path("core/base_processor.py"),
             Path("core/logic_build_entity_store.py"),

@@ -1,5 +1,5 @@
 # executors/exec_build_entity_clipped_store.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -7,8 +7,8 @@ from typing import Any, Dict
 
 from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
 from executors.base_executor import BaseExecutor
-from steps.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
 
 logger = logging.getLogger(__name__)
 
@@ -50,20 +50,10 @@ class BuildEntityClippedStoreExecutor(BaseExecutor):
                 active_h3_resolution=active_res
             ) as (conn, processor):
                 processor.process_feature(
-                    f"read_parquet('{local_in.as_posix()}')",
-                    table_name,
-                    theme,
-                    feature_type,
-                    stream_view=True
+                    f"read_parquet('{local_in.as_posix()}')", table_name, theme, feature_type, stream_view=True
                 )
                 count = self.export_and_validate(
-                    conn,
-                    table_name,
-                    out_parquet,
-                    contract,
-                    "[REG-H3-SCH-01]",
-                    require_misc=True,
-                    strict_row_group=True
+                    conn, table_name, out_parquet, contract, "[REG-H3-SCH-01]", require_misc=True, strict_row_group=True
                 )
                 logger.info(
                     f"Successfully clipped {schema} -> \033[1;92m{count}\033[0m fragments saved. "
@@ -71,9 +61,7 @@ class BuildEntityClippedStoreExecutor(BaseExecutor):
                 )
                 total_saved += count
 
-        logger.info(
-            f"Physical H3 Clipping concluded. Total fragments saved: \033[1;92m{total_saved}\033[0m."
-        )
+        logger.info(f"Physical H3 Clipping concluded. Total fragments saved: \033[1;92m{total_saved}\033[0m.")
         self.finalize_audits(audit_fn=trigger_continuous_audits)
 
 

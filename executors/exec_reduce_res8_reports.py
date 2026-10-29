@@ -1,5 +1,5 @@
 # executors/exec_reduce_res8_reports.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from pathlib import Path
@@ -7,9 +7,9 @@ from typing import Any, Dict
 
 from core.logic_reduce_res8_reports import Res8ReportsReduceProcessor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils_stats import parse_cell_filter_list
+from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
+from core.utils.utils_stats import parse_cell_filter_list
 from executors.base_executor import BaseExecutor
-from steps.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
 
 logger = logging.getLogger(__name__)
 
@@ -44,21 +44,12 @@ class ReduceRes8ReportsExecutor(BaseExecutor):
 
         with self.managed_processor(Res8ReportsReduceProcessor, context_id=f"exec_{self.dag_id}") as (conn, processor):
             num_reports = processor.process_reports(
-                cube_path=cube_file,
-                out_dir=self.out_dir,
-                resolution=active_res,
-                cell_filter=cell_filter,
-                output_table_name=out_table,
-                export_ascii=export_ascii
+                cube_path=cube_file, out_dir=self.out_dir, resolution=active_res,
+                cell_filter=cell_filter, output_table_name=out_table, export_ascii=export_ascii
             )
             count = self.export_and_validate(
-                conn=conn,
-                table_name=out_table,
-                out_parquet=out_parquet,
-                contract=contract,
-                rule_tag="[TOOL-STATS-01]",
-                require_misc=False,
-                strict_row_group=True
+                conn=conn, table_name=out_table, out_parquet=out_parquet, contract=contract,
+                rule_tag="[TOOL-STATS-01]", require_misc=False, strict_row_group=True
             )
             logger.info(
                 f"Successfully exported Reduced OLAP Data Mart -> \033[1;92m{count}\033[0m rows saved "

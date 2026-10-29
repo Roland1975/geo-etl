@@ -1,14 +1,14 @@
 # executors/exec_build_entity_store.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 import logging
 from pathlib import Path
-from typing import Dict, Any
+from typing import Any, Dict
 
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
 from executors.base_executor import BaseExecutor
-from steps.utils_execution import trigger_continuous_audits, format_dual_docker_telemetry
 
 logger = logging.getLogger(__name__)
 

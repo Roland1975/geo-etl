@@ -1,15 +1,15 @@
 # tests/reg/h3_contracts/test_REG_H3_OVL_01_polyfill_flattened.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import pyarrow as pa
 
-from core.udfs_matrix import h3_polyfill_udf, polyfill_wkb_to_flat_arrow_table
+from core.udfs.udfs_matrix import h3_polyfill_udf, polyfill_wkb_to_flat_arrow_table
 from tests.base_test import BaseGeoETLTest
 from tests.reg.h3_contracts.mixin_h3_contracts import H3ContractsSuiteMixin
 
 
 class TestRegH3Ovl01PolyfillFlattened(H3ContractsSuiteMixin, BaseGeoETLTest):
-    """[REG-H3-OVL-01] & [GLOBAL-ARC-49] Zero-UNNEST Flat PyArrow Polyfill Strategy on thin boundary polygons[cite: 1]."""
+    """[REG-H3-OVL-01] & [GLOBAL-ARC-49] Zero-UNNEST Flat PyArrow Polyfill Strategy on thin boundary polygons."""
 
     def test_REG_H3_OVL_01_polyfill_flattened(self) -> None:
         cell_int, thin_wkb = self.make_thin_border_polygon_wkb()

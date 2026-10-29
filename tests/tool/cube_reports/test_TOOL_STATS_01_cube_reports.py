@@ -1,14 +1,14 @@
 # tests/tool/cube_reports/test_TOOL_STATS_01_cube_reports.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import logging
 import pytest
 
 from core.logic_reduce_res8_reports import hydrate_cartesian_cube_query
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_execution import get_stage_run_dir
 from executors.exec_map_res8_cube import run as run_map_res8_cube
 from executors.exec_reduce_res8_reports import run as run_reduce_res8_reports
-from steps.utils_execution import get_stage_run_dir
 from tests.base_test import BaseGeoETLTest
 
 

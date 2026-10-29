@@ -1,24 +1,23 @@
 # executors/exec_build_isochrone_origins.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import logging
 from pathlib import Path
-from typing import Dict, Any
+from typing import Any, Dict
 import duckdb
 
 from core.logic_build_isochrone_origins import IsochroneOriginsProcessor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
 from executors.base_executor import BaseExecutor
-from steps.utils_execution import trigger_continuous_audits, format_dual_docker_telemetry
 
 logger = logging.getLogger(__name__)
 
 
 class BuildIsochroneOriginsExecutor(BaseExecutor):
     """
-    [DAG-ARCHITECTURE], [GLOBAL-ARC-31] & [GLOBAL-ARC-42] Multi-Resolution Routing Origins Preparator.
-    [REG-VAL-04] & [REG-VAL-08] Anchors macro-cells across H3 resolutions [8, 9, 10] onto real
-    network cells at H3 Resolution 12 via concentric ring search.
+    [DAG-ARCHITECTURE], [GLOBAL-ARC-31], [GLOBAL-ARC-42], [REG-VAL-04] & [REG-VAL-08]
+    Multi-Resolution Routing Origins Preparator.
     """
     def _discover_network_files(self) -> Dict[str, str]:
         discovered: Dict[str, str] = {}
@@ -30,7 +29,6 @@ class BuildIsochroneOriginsExecutor(BaseExecutor):
 
     def execute(self) -> None:
         logger.info(f"Starting Executor: Routing Origins Preparator under stage '{self.dag_id}'.")
-
         try:
             resolutions = self.config["global.h3_resolutions"]
             if not isinstance(resolutions, list) or not resolutions:
@@ -43,7 +41,6 @@ class BuildIsochroneOriginsExecutor(BaseExecutor):
 
         discovered_files = self._discover_network_files()
         contract = ParquetContractValidator._get_contract("exec_build_isochrone_origins")
-
         logger.info(
             f"   -> Computing H3 Res {anchor_res} Network-Anchored Origins across resolutions {resolutions} "
             f"(Active Resolution: {active_res})... | {format_dual_docker_telemetry()}"
@@ -75,31 +72,19 @@ class BuildIsochroneOriginsExecutor(BaseExecutor):
                 worker_views: Dict[str, str] = {}
                 for schema, fpath in discovered_files.items():
                     vname = f"view_{schema}_res{res}"
-                    conn_worker.execute(
-                        f"CREATE OR REPLACE VIEW {vname} AS SELECT * FROM read_parquet('{fpath}')"
-                    )
+                    conn_worker.execute(f"CREATE OR REPLACE VIEW {vname} AS SELECT * FROM read_parquet('{fpath}')")
                     worker_views[schema] = vname
 
                 out_table = f"out_routing_origins_res{res}"
                 out_file = self.out_dir / f"routing_origins_res{res}.parquet"
-
                 logger.info(f"      -> [Worker {chunk_id}] Resolving Ring-Anchored Origins for Resolution {res}...")
                 worker_proc.process_origins(
-                    source_tables=worker_views,
-                    output_table_name=out_table,
-                    resolution=res,
-                    active_res12_cells=active_res12_cells,
-                    target_conn=conn_worker
+                    source_tables=worker_views, output_table_name=out_table, resolution=res,
+                    active_res12_cells=active_res12_cells, target_conn=conn_worker
                 )
-
                 count = self.export_and_validate(
-                    conn=conn_worker,
-                    table_name=out_table,
-                    out_parquet=out_file,
-                    contract=contract,
-                    rule_tag="[GLOBAL-ARC-36]",
-                    require_misc=False,
-                    strict_row_group=True
+                    conn=conn_worker, table_name=out_table, out_parquet=out_file, contract=contract,
+                    rule_tag="[GLOBAL-ARC-36]", require_misc=False, strict_row_group=True
                 )
                 logger.info(
                     f"         [✔] Exported & Validated Origins (Res {res}): {out_file.name} "
@@ -107,11 +92,8 @@ class BuildIsochroneOriginsExecutor(BaseExecutor):
                 )
 
             self.run_multi_resolution_workers(
-                IsochroneOriginsProcessor,
-                [int(r) for r in resolutions],
-                _worker_body,
-                master_proc=master_proc,
-                context_prefix=f"exec_origins_worker_{self.dag_id}"
+                IsochroneOriginsProcessor, [int(r) for r in resolutions], _worker_body,
+                master_proc=master_proc, context_prefix=f"exec_origins_worker_{self.dag_id}"
             )
             self.finalize_audits(glob_pattern="routing_origins_res*.parquet", audit_fn=trigger_continuous_audits)
 

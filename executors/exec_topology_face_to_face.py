@@ -1,29 +1,26 @@
 # executors/exec_topology_face_to_face.py
-# VERSION ID: 09
+# VERSION ID: 10
 
-import logging
 import ast
 import json
+import logging
 from pathlib import Path
-from typing import Dict, Any
+from typing import Any, Dict
 
 from core.logic_topology_face_to_face import TopologyProcessor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_execution import trigger_continuous_audits
 from executors.base_executor import BaseExecutor
-from steps.utils_execution import trigger_continuous_audits
 
 logger = logging.getLogger(__name__)
 
 
 class TopologyFaceToFaceExecutor(BaseExecutor):
     """
-    [DAG-ARCHITECTURE] & [GLOBAL-ARC-31] Street-to-Building Topology.
-    Agnostic execution driven by BaseExecutor.
-    Scans inputs_dict for 'transportation_segment' and 'buildings_building' schemas [REG-GEO-02].
+    [DAG-ARCHITECTURE], [GLOBAL-ARC-31] & [REG-GEO-02] Street-to-Building Topology driven by BaseExecutor.
     """
     def execute(self) -> None:
         logger.info(f"Starting Executor: Street-to-Building Topology (Face-to-Face) under stage '{self.dag_id}'")
-
         try:
             raw_params = self.config[f"{self.dag_id}.road_parameters"]
             if isinstance(raw_params, str):
@@ -55,11 +52,8 @@ class TopologyFaceToFaceExecutor(BaseExecutor):
                 bld_expr = f"read_parquet('{bld_file.as_posix()}')"
 
             processor.process_face_to_face(
-                road_expr=road_expr,
-                bld_expr=bld_expr,
-                out_table_a=out_table_a,
-                out_table_b=out_table_b,
-                road_params=road_params
+                road_expr=road_expr, bld_expr=bld_expr, out_table_a=out_table_a,
+                out_table_b=out_table_b, road_params=road_params
             )
 
             if bool(self.config["global.export_parquet"]):
@@ -69,24 +63,13 @@ class TopologyFaceToFaceExecutor(BaseExecutor):
             contract_b = ParquetContractValidator._get_contract("exec_topology_face_to_face", feature_type="store")
 
             count_a = self.export_and_validate(
-                conn=conn,
-                table_name=out_table_a,
-                out_parquet=out_parquet_a,
-                contract=contract_a,
-                rule_tag="[GLOBAL-ARC-36]",
-                require_misc=False,
-                strict_row_group=True
+                conn=conn, table_name=out_table_a, out_parquet=out_parquet_a, contract=contract_a,
+                rule_tag="[GLOBAL-ARC-36]", require_misc=False, strict_row_group=True
             )
             count_b = self.export_and_validate(
-                conn=conn,
-                table_name=out_table_b,
-                out_parquet=out_parquet_b,
-                contract=contract_b,
-                rule_tag="[GLOBAL-ARC-36]",
-                require_misc=False,
-                strict_row_group=True
+                conn=conn, table_name=out_table_b, out_parquet=out_parquet_b, contract=contract_b,
+                rule_tag="[GLOBAL-ARC-36]", require_misc=False, strict_row_group=True
             )
-
             logger.info(
                 f"Successfully processed Topology -> Rays (Table A): \033[1;92m{count_a}\033[0m | "
                 f"Store (Table B): \033[1;92m{count_b}\033[0m"

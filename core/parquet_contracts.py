@@ -1,12 +1,12 @@
 # core/parquet_contracts.py
-# VERSION ID: 36
+# VERSION ID: 37
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 import duckdb
 
-from core.utils_contract_validator import _raise_contract_error, validate_parquet_file_contract
-from core.utils_parquet_contracts import (
+from core.audit.utils_contract_validator import _raise_contract_error, validate_parquet_file_contract
+from core.audit.utils_parquet_contracts import (
     expand_h3_contract_columns,
     load_ssot_contracts_yaml,
     normalize_executor_id,

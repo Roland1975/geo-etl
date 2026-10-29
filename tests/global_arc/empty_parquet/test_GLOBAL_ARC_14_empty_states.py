@@ -1,5 +1,5 @@
 # tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 22
+# VERSION ID: 23
 
 from pathlib import Path
 from typing import List
@@ -20,7 +20,7 @@ from core.logic_polyfill_isochrones import IsochronePolyfillProcessor
 from core.logic_smooth_isochrones import IsochroneSmoothingProcessor
 from core.logic_topology_face_to_face import TopologyProcessor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils_logging_cli import get_latest_doc_version
+from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 
 

@@ -1,26 +1,23 @@
 # core/logic_polyfill_isochrones.py
-# VERSION ID: 11
+# VERSION ID: 12
 
-import duckdb
 import logging
 from pathlib import Path
-from typing import List, Dict, Any, Tuple
+from typing import Any, Dict, List, Tuple
+import duckdb
 
 from core.base_processor import BaseMapReduceProcessor
-from core.udfs_matrix import polyfill_wkb_to_flat_arrow_table
 from core.parquet_contracts import ParquetContractValidator
-from steps.utils_execution import format_dual_docker_telemetry
+from core.udfs.udfs_matrix import polyfill_wkb_to_flat_arrow_table
+from core.utils.utils_execution import format_dual_docker_telemetry
 
 logger = logging.getLogger(__name__)
 
 
 class IsochronePolyfillProcessor(BaseMapReduceProcessor):
     """
-    [GLOBAL-ARC-47] & [GLOBAL-ARC-31] Alias 26: CPU-Bound H3 Polyfill Engine inheriting BaseMapReduceProcessor.
-    [GLOBAL-ARC-45] Strict Flat Relational Schema (Zero LIST/ARRAY, Zero SQL UNNEST).
-    [GLOBAL-ARC-48] GIL Destruction via ProcessPoolExecutor (spawn context, deadlock-free).
-    [GLOBAL-ARC-49] Zero-Copy IPC via PyArrow Table streaming.
-    [GLOBAL-ARC-50] Parquet Z-Ordering on (origin_h3_cell, isochrone_h3_cell).
+    [GLOBAL-ARC-31], [GLOBAL-ARC-45], [GLOBAL-ARC-47], [GLOBAL-ARC-48], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
+    CPU-Bound H3 Polyfill Engine inheriting BaseMapReduceProcessor.
     """
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Dict[str, Any]) -> None:
         super().__init__(conn, config=config, load_spatial=True)
@@ -47,20 +44,14 @@ class IsochronePolyfillProcessor(BaseMapReduceProcessor):
             parent_res = max(0, target_res - 1)
 
             arrow_wkb_batch = conn_thread.execute(f"""
-                SELECT
-                    origin_h3_cell,
-                    costing,
-                    contour,
-                    geom_wkb_wgs84
+                SELECT origin_h3_cell, costing, contour, geom_wkb_wgs84
                 FROM {prepped_iso_expr}
                 WHERE macro_cell_res8 IN ({cells_str})
                 ORDER BY origin_h3_cell ASC
             """).to_arrow_table()
 
             arrow_flat_batch = polyfill_wkb_to_flat_arrow_table(
-                arrow_wkb_batch,
-                target_res=target_res,
-                parent_res=parent_res
+                arrow_wkb_batch, target_res=target_res, parent_res=parent_res
             )
             conn_thread.register("arrow_flat_batch_view", arrow_flat_batch)
 
@@ -77,7 +68,6 @@ class IsochronePolyfillProcessor(BaseMapReduceProcessor):
                 ) TO '{chunk_path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})
             """)
             conn_thread.unregister("arrow_flat_batch_view")
-
             return chunk_id, len(batch_cells), int(arrow_flat_batch.num_rows)
         finally:
             conn_thread.close()
@@ -131,24 +121,14 @@ class IsochronePolyfillProcessor(BaseMapReduceProcessor):
             )
 
         self.run_spawn_process_pool(
-            self._process_chunk,
-            batches,
-            dict(self.config),
-            prepped_iso_expr,
-            chunks_dir,
-            target_res,
-            max_workers=max_workers,
-            on_chunk_done=_on_chunk_done
+            self._process_chunk, batches, dict(self.config), prepped_iso_expr,
+            chunks_dir, target_res, max_workers=max_workers, on_chunk_done=_on_chunk_done
         )
 
         if prepped_parquet.exists():
             prepped_parquet.unlink(missing_ok=True)
 
-        logger.info("       -> Registering pure virtual VIEW [GLOBAL-ARC-44] with Z-Ordering [GLOBAL-ARC-50]...")
         cast_cols = [f"{col}::{dtype} AS {col}" for col, dtype in contract.items()]
         self.create_chunks_view(
-            output_table_name,
-            chunks_dir,
-            select_clause=", ".join(cast_cols),
-            order_by="origin_h3_cell, isochrone_h3_cell"
+            output_table_name, chunks_dir, select_clause=", ".join(cast_cols), order_by="origin_h3_cell, isochrone_h3_cell"
         )

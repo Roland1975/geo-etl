@@ -1,36 +1,29 @@
 # core/logic_build_isochrones.py
-# VERSION ID: 54
+# VERSION ID: 56
 
-import json
 import ast
-import duckdb
+import json
 import logging
-import threading
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+import threading
+from typing import Any, Dict, List, Optional
+import duckdb
 
 from core.base_processor import BaseMapReduceProcessor
-from core.udfs_spatial import (
-    parse_hull_profile,
-    safe_register_udf
-)
-from core.udfs_morpho_hull import get_hull_sql_expression
-from core.udfs_matrix import build_valhalla_isochrone_udf
 from core.parquet_contracts import ParquetContractValidator
-from steps.utils_execution import get_docker_stats, format_dual_docker_telemetry
+from core.udfs.udfs_matrix import build_valhalla_isochrone_udf
+from core.udfs.udfs_morpho_hull import get_hull_sql_expression
+from core.udfs.udfs_spatial import parse_hull_profile, safe_register_udf
+from core.utils.utils_execution import format_dual_docker_telemetry, get_docker_stats
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["ValhallaRoutingProcessor", "get_hull_sql_expression", "parse_hull_profile"]
+__all__ = ["ValhallaRoutingProcessor", "get_hull_sql_expression", "parse_hull_profile", "build_valhalla_isochrone_udf"]
 
 
 class ValhallaRoutingProcessor(BaseMapReduceProcessor):
-    """
-    [GLOBAL-ARC-47] & [GLOBAL-ARC-31] Pure I/O Valhalla WKB Extractor inheriting BaseMapReduceProcessor.
-    [GLOBAL-ARC-23] Anti-OOM Map-Reduce orchestrator (128 I/O threads).
-    [GLOBAL-ARC-46] Non-blocking Real-Time Docker Socket Telemetry.
-    [GLOBAL-ARC-50] Parquet Z-Ordering on (origin_h3_cell, costing, contour).
-    """
+    """[GLOBAL-ARC-23], [GLOBAL-ARC-31], [GLOBAL-ARC-46], [GLOBAL-ARC-47] & [GLOBAL-ARC-50] Pure I/O Valhalla WKB Extractor."""
+
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Dict[str, Any]) -> None:
         try:
             self.api_url = str(config["build_isochrones.valhalla_api_url"])
@@ -48,9 +41,7 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
         else:
             self.transit_date_time = None
 
-        self.total_calls = 0
-        self.processed_calls = 0
-        self.peak_memory_mb = 0.0
+        self.total_calls, self.processed_calls, self.peak_memory_mb = 0, 0, 0.0
         self.lock = threading.Lock()
         super().__init__(conn, config=config, load_spatial=True)
 
@@ -63,24 +54,16 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
                 self.peak_memory_mb = current_mem
             if self.total_calls > 0:
                 interval = max(1, self.total_calls // 10)
-                crossed_step = (self.processed_calls // interval) > (prev_calls // interval)
-                reached_end = (self.processed_calls >= self.total_calls and prev_calls < self.total_calls)
-                if crossed_step or reached_end:
+                if (self.processed_calls // interval) > (prev_calls // interval) or (self.processed_calls >= self.total_calls and prev_calls < self.total_calls):
                     pct = min((self.processed_calls / self.total_calls) * 100, 100)
-                    logger.info(
-                        f"   ⏳ [{costing.upper()} - {contour}m] Routing Progress: "
-                        f"{self.processed_calls}/{self.total_calls} ({pct:.0f}%) | {format_dual_docker_telemetry()}"
-                    )
+                    logger.info(f"   ⏳ [{costing.upper()} - {contour}m] Routing: {self.processed_calls}/{self.total_calls} ({pct:.0f}%) | {format_dual_docker_telemetry()}")
 
     def _register_udfs(self, target_conn: duckdb.DuckDBPyConnection) -> None:
         super()._register_udfs(target_conn)
         valhalla_wkb_udf = build_valhalla_isochrone_udf(
             self.api_url, self.smoothing_profiles, self._update_progress, self.valhalla_timeout_sec, transit_date_time=self.transit_date_time
         )
-        safe_register_udf(
-            target_conn, "valhalla_isochrone_wkb_udf", valhalla_wkb_udf, [float, float, str, int, str],
-            bytes, type="arrow", side_effects=True, null_handling="special"
-        )
+        safe_register_udf(target_conn, "valhalla_isochrone_wkb_udf", valhalla_wkb_udf, [float, float, str, int, str], bytes, type="arrow", side_effects=True, null_handling="special")
 
     def _process_chunk(
         self, batch_cells: List[int], chunk_id: int, origins_expr: str, temp_dir: Path,
@@ -93,15 +76,10 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
             self._register_udfs(conn_thread)
             cells_str = ", ".join(str(c) for c in batch_cells)
             chunk_path = temp_dir / f"chunk_{chunk_id}.parquet"
-            conn_thread.execute(
-                f"CREATE TEMP TABLE tmp_chunk_origins AS SELECT origin_h3_cell, lon, lat "
-                f"FROM {origins_expr} WHERE macro_cell_res8 IN ({cells_str}) ORDER BY origin_h3_cell ASC"
-            )
+            conn_thread.execute(f"CREATE TEMP TABLE tmp_chunk_origins AS SELECT origin_h3_cell, lon, lat FROM {origins_expr} WHERE macro_cell_res8 IN ({cells_str}) ORDER BY origin_h3_cell ASC")
             chunk_sql = sql_template.format(costing=costing, contour=contour, opts_str=opts_str, island_threshold=island_threshold)
-            conn_thread.execute(
-                f"COPY ({chunk_sql}) TO '{chunk_path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})"
-            )
-            logger.info(f"       -> [Worker {chunk_id}] Flushed {len(batch_cells)} macro-cells to disk... | {format_dual_docker_telemetry()}")
+            conn_thread.execute(f"COPY ({chunk_sql}) TO '{chunk_path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})")
+            logger.info(f"       -> [Worker {chunk_id}] Flushed {len(batch_cells)} macro-cells... | {format_dual_docker_telemetry()}")
         except Exception as e:
             logger.error(f"[GLOBAL-ARC-27] Critical Error in Valhalla Worker {chunk_id}: {e}")
             raise e
@@ -117,32 +95,19 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
 
         opts = {k: v for k, v in profile.items() if k not in ["mode", "contour", "target_res", "origin_res"]}
         opts_str = json.dumps(opts, separators=(",", ":")).replace("'", "''") if opts else ""
-
         eligible = (
-            list(self.habitable_roads_classes) + [
-                "route_tram", "route_metro", "route_rail", "route_bus",
-                "stop_tram", "stop_metro", "stop_rail", "stop_bus",
-                "transit_0", "transit_1", "transit_2", "transit_3", "transit_route"
-            ]
+            list(self.habitable_roads_classes) + ["route_tram", "route_metro", "route_rail", "route_bus", "stop_tram", "stop_metro", "stop_rail", "stop_bus", "transit_0", "transit_1", "transit_2", "transit_3", "transit_route"]
             if costing == "transit" else list(self.habitable_roads_classes)
         )
         class_filter = f"list_has_any(infra_types, [{', '.join(repr(c) for c in eligible)}])"
-
         desc_cols = self.get_relation_columns(source_expression)
         orig_col = "origin_h3_cell" if "origin_h3_cell" in desc_cols else desc_cols[0]
         anchor_col = "origin_anchor_h3_cell" if "origin_anchor_h3_cell" in desc_cols else desc_cols[1]
 
         origins_table = f"tmp_origins_master_{output_table_name}"
-        self.conn.execute(f"""
-            CREATE TEMP TABLE {origins_table} AS
-            SELECT {orig_col}::BIGINT AS origin_h3_cell, h3_to_parent_macro({orig_col}, 8)::BIGINT AS macro_cell_res8,
-                   h3_cell_to_lng_udf({anchor_col}) AS lon, h3_cell_to_lat_udf({anchor_col}) AS lat
-            FROM {source_expression} WHERE {class_filter} ORDER BY origin_h3_cell ASC
-        """)
-
+        self.conn.execute(f"CREATE TEMP TABLE {origins_table} AS SELECT {orig_col}::BIGINT AS origin_h3_cell, h3_to_parent_macro({orig_col}, 8)::BIGINT AS macro_cell_res8, h3_cell_to_lng_udf({anchor_col}) AS lon, h3_cell_to_lat_udf({anchor_col}) AS lat FROM {source_expression} WHERE {class_filter} ORDER BY origin_h3_cell ASC")
         res_poi = self.conn.execute(f"SELECT COUNT(*) FROM {origins_table}").fetchone()
-        self.total_calls = res_poi[0] if res_poi else 0
-        self.processed_calls = 0
+        self.total_calls, self.processed_calls = (res_poi[0] if res_poi else 0), 0
 
         contract = ParquetContractValidator.get_raw_isochrone_schema_contract()
         if self.total_calls == 0:
@@ -158,35 +123,19 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
         island_key = "build_isochrones.island_area_ratio_thresholds"
         try:
             raw_th = self.config[island_key]
-            th_dict = json.loads(raw_th) if isinstance(raw_th, str) else raw_th
-            if not isinstance(th_dict, dict):
-                th_dict = ast.literal_eval(raw_th)
+            th_dict = (json.loads(raw_th) if raw_th.strip().startswith("{") else ast.literal_eval(raw_th)) if isinstance(raw_th, str) else raw_th
             island_threshold = float(th_dict[costing])
         except Exception:
             raise KeyError(f"[GLOBAL-ARC-25] Invalid or missing '{island_key}'.")
 
         clean_template = Path("core/sql/build_isochrones_routing.sql").read_text(encoding="utf-8").strip().rstrip(";")
-        macro_cells = [
-            r[0] for r in self.conn.execute(
-                f"SELECT DISTINCT macro_cell_res8 FROM {origins_table} WHERE macro_cell_res8 IS NOT NULL ORDER BY macro_cell_res8 ASC"
-            ).fetchall() if r[0] is not None
-        ]
+        macro_cells = [r[0] for r in self.conn.execute(f"SELECT DISTINCT macro_cell_res8 FROM {origins_table} WHERE macro_cell_res8 IS NOT NULL ORDER BY macro_cell_res8 ASC").fetchall() if r[0] is not None]
         self.conn.execute(f"DROP TABLE IF EXISTS {origins_table}")
 
         batches, max_workers = self.compute_batches(macro_cells, is_io_bound=True, use_batch_limit=True)
-        logger.info(
-            f"       -> Spatial Partitioning: Splitting routing across {len(macro_cells)} macro-cells "
-            f"into {len(batches)} batches (Max Threads: {max_workers})... | {format_dual_docker_telemetry()}"
-        )
-
-        self.run_thread_pool(
-            self._process_chunk, batches, origins_expr, chunks_dir,
-            costing, contour, opts_str, island_threshold, clean_template, max_workers=max_workers
-        )
-
+        self.run_thread_pool(self._process_chunk, batches, origins_expr, chunks_dir, costing, contour, opts_str, island_threshold, clean_template, max_workers=max_workers)
         if origins_parquet.exists():
             origins_parquet.unlink(missing_ok=True)
 
-        logger.info("       -> Registering pure virtual VIEW [GLOBAL-ARC-44] with Z-Ordering [GLOBAL-ARC-50]...")
         cast_cols = [f"{c}::GEOMETRY('EPSG:3812') AS {c}" if "GEOMETRY" in t else c for c, t in contract.items()]
         self.create_chunks_view(output_table_name, chunks_dir, select_clause=", ".join(cast_cols), order_by="origin_h3_cell, costing, contour")

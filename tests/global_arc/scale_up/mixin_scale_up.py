@@ -1,11 +1,11 @@
 # tests/global_arc/scale_up/mixin_scale_up.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import List
 import yaml
 
-from core.utils_logging_cli import get_latest_doc_version
+from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 
 

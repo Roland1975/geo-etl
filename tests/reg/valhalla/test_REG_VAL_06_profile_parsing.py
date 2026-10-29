@@ -1,16 +1,16 @@
 # tests/reg/valhalla/test_REG_VAL_06_profile_parsing.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import pytest
 
 from core.logic_build_isochrones import get_hull_sql_expression
-from core.udfs_spatial import parse_hull_profile
+from core.udfs.udfs_spatial import parse_hull_profile
 from tests.base_test import BaseValhallaTest
 from tests.reg.valhalla.mixin_valhalla import ValhallaSuiteMixin
 
 
 class TestRegVal06ProfileParsing(ValhallaSuiteMixin, BaseValhallaTest):
-    """[REG-VAL-06] & [GLOBAL-ARC-25] Validates parametric hull profile parsing and Fail-Fast on missing keys[cite: 1]."""
+    """[REG-VAL-06] & [GLOBAL-ARC-25] Validates parametric hull profile parsing and Fail-Fast on missing keys."""
 
     def test_REG_VAL_06_profile_parsing(self) -> None:
         config = self.sample_hull_profiles_config()

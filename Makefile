@@ -1,5 +1,5 @@
 # Makefile
-# VERSION ID: 29
+# VERSION ID: 30
 
 # Détection de l'environnement (Hôte vs DevContainer)
 DOCKER_ENV := $(wildcard /.dockerenv)
@@ -172,7 +172,7 @@ start-valhalla:
 test:
 	@echo "=================================================="
 	@echo "🔍 [GLOBAL-ARC-24] RUNNING MYPY STATIC ANALYSIS..."
-	@$(EXEC_PY) -m mypy core executors steps tests tools main.py
+	@$(EXEC_PY) -m mypy config core executors tests tools main.py
 	@echo "🧪 RUNNING PYTEST TEST SUITE..."
 	@if [ -n "$(k)" ]; then \
 		echo "🎯 Filtrage sur le mot-clé : $(k)"; \
@@ -182,8 +182,8 @@ test:
 	fi
 
 doc:
-	@if [ -z "$(v)" ] \vert{}\vert{} [ -z "$(r)" ]; then echo "❌ Usage : make doc v=vX.XX r=data/runs/ISO_XXXXXX"; exit 1; fi
-	@$(EXEC_PY) tools/generate_docs.py $(v) --run-dir$(r)
+	@if [ -z "$(v)" ] || [ -z "$(r)" ]; then echo "❌ Usage : make doc v=vX.XX r=data/runs/ISO_XXXXXX"; exit 1; fi
+	@$(EXEC_PY) tools/generate_docs.py $(v) --run-dir $(r)
 
 export:
 	@if [ -z "$(v)" ]; then echo "❌ Usage : make export v=vX.XX [yaml=1] [all=1] [inc=\"file1,dir/*\"] [excl=\"file1,dir/*\"]"; exit 1; fi

@@ -1,0 +1,15 @@
+# docs/v1.30/yaml/specs/tool/TOOL_STATS_01.yaml
+# VERSION ID: 07
+specifications:
+  - id: "TOOL-STATS-01"
+    perimeters:
+      - "build_division_store"
+      - "build_super_entity_store"
+      - "build_context_store_res10"
+      - "build_wide_feature_table_res11"
+      - "map_res8_cube"
+      - "reduce_res8_reports"
+    title: "Multi-Resolution Sparse H3 Cube (Res 8..11, dim_1..dim_5), 4D Thematic Enrichment (has_name, division), Pre-Aggregated OLAP Parquet Data Mart & Multi-Level Late Cartesian Hydration"
+    description: "Étapes terminales du DAG (map_res8_cube et reduce_res8_reports) pilotées dynamiquement par l'INI (global.cube_theme_dimensions supportant 2 à 5 dimensions à la volée incluant has_name à la racine et division de niveau global.cube_division_level = 4 par défaut via division_h3_res9_bridge.parquet, global.cube_stage_dimensions, reduce_res8_reports.addresses_report_limit et <stage>.cube_dimensions) et identifiées exclusivement par leur clé primaire id immuable. La phase MAP génère un Micro-Cube Atomique Creux (Sparse, n_obs > 0) en INT64 (BIGINT) par (macro_cell_res8, h3_res, h3_cell) sur les résolutions H3 8, 9, 10 et 11 avec 5 colonnes de dimensions (dim_1..dim_5) validé par contrat SSOT. La phase REDUCE applique la Late Cartesian Hydration, génère le rapport 3-tables de build_super_entity_store (matrice 5D, scores/distances, bilan Anti-Coquilles Vides), exporte datamart_reduced_reports_resX.parquet validé Zero Trust et génère les rapports ASCII (.txt) ventilés en sous-répertoires dédiés (2d/, 3d/, 4d/)."
+    implementation: "core/utils/utils_stats.py, core/logic_map_res8_cube.py, core/logic_reduce_res8_reports.py, executors/exec_map_res8_cube.py & executors/exec_reduce_res8_reports.py"
+    test_binding: "test_TOOL_STATS_01_cube_reports.py, test_REG_WIDE_01_res10_res11_contracts.py, test_REG_WIDE_01_query_and_cube.py, test_REG_SUPER_01_consolidation.py"

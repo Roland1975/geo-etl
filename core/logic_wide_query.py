@@ -1,8 +1,8 @@
 # core/logic_wide_query.py
-# VERSION ID: 04
+# VERSION ID: 05
 
-import re
 import logging
+import re
 from typing import Any, Dict, List, Optional, Sequence, Union
 import duckdb
 import pyarrow as pa
@@ -10,7 +10,7 @@ import shapely.geometry
 import shapely.wkb
 
 from core.base_processor import BaseProcessor
-from core.udfs_h3_indexing import _h3_polygon_wkb_to_cells_udf
+from core.udfs.udfs_h3_indexing import _h3_polygon_wkb_to_cells_udf
 
 logger = logging.getLogger(__name__)
 _SAFE_COL_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")

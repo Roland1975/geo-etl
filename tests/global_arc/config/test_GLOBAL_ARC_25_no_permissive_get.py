@@ -1,8 +1,8 @@
 # tests/global_arc/config/test_GLOBAL_ARC_25_no_permissive_get.py
-# VERSION ID: 01
+# VERSION ID: 02
 
-import re
 from pathlib import Path
+import re
 import pytest
 
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
@@ -25,7 +25,7 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
             r"global\.cube_theme_dimensions|global\.transit_route_types)['\"]\s+in\s+(?:self\.)?config"
         )
         violations = []
-        for d in (Path("core"), Path("executors"), Path("steps"), Path("tools")):
+        for d in (Path("core"), Path("executors"), Path("tools")):
             if not d.exists():
                 continue
             for py_file in sorted(d.rglob("*.py")):

@@ -1,0 +1,115 @@
+# docs/v1.30/prompt_initio.txt
+# VERSION ID: 01
+================================================================================
+[ META-PROMPT INITIO : MODE EXPERT & ARCHITECTURE MIXIN MICRO-FRACTALE — GEO-ETL v1.30 ]
+================================================================================
+Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité.
+Ton rôle est d'exécuter :
+1) L'éradication définitive du répertoire historique `steps/*` (vestige pré-DAG).
+2) La réorganisation modulaire de `core/` en sous-packages dédiés (`core/audit/`, `core/udfs/`, `core/utils/`, `core/mixins/`) et `executors/mixins/`.
+3) L'extension du pattern **Mixins OOP + Micro-Fichiers ($\le 145$ lignes)** à l'ensemble de `core/`, `executors/`, `tools/` et aux utilitaires racines de `tests/` de "GEO-ETL" v1.30, sans altérer les contrats GeoParquet ni la sémantique métier du DAG.
+
+Un fichier d'export complet de `geo-etl` est fourni avec ce prompt et constitue l'Unique Source de Vérité (SSOT).
+================================================================================
+>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+
+/PROD
+
+### OBJECTIF : Éradication de `steps/*`, Structuration de `core/` en Sous-Packages (`audit/`, `udfs/`, `utils/`, `mixins/`), Mixins OOP & Abaissement du Plafond Fractal Global à <= 145 Lignes (`geo-etl` v1.30)
+
+1. **Volet 1 — Éradication du Vestige `steps/*` & Création des Sous-Packages `core/audit/` et `core/utils/` (`[GLOBAL-ARC-31]`, `[GLOBAL-ARC-35]`, `[REG-GEN-SRC-01]`, `[TOOL-AUDIT-00]`)** :
+   - Supprimer physiquement (`[FULL FILE | DELETE]`) l'intégralité du répertoire `steps/` (`steps/__init__.py`, `steps/utils_execution.py`, `steps/utils_audit_txt.py`, `steps/utils_audit_formatting.py`).
+   - Créer le sous-package `core/audit/` (avec `core/audit/__init__.py` doté de son en-tête à 2 lignes) regroupant la validation de contrats et l'audit continu :
+     * `core/audit/utils_audit_txt.py` (ex-`steps/utils_audit_txt.py`).
+     * `core/audit/utils_audit_formatting.py` (ex-`steps/utils_audit_formatting.py`).
+     * `core/audit/utils_contract_validator.py` (ex-`core/utils_contract_validator.py`).
+     * `core/audit/utils_parquet_contracts.py` (ex-`core/utils_parquet_contracts.py`).
+     * `core/audit/utils_assertions.py` (ex-`core/utils_assertions.py`).
+   - Créer le sous-package `core/utils/` (avec `core/utils/__init__.py` doté de son en-tête à 2 lignes) regroupant l'orchestration DAG, la télémétrie, la Time Capsule et les helpers statistiques :
+     * `core/utils/utils_execution.py` : implémentation directe de `log_perf`, `execute_concurrent_batch`, `get_max_threads` et ré-exports de `core.telemetry_docker`.
+     * `core/utils/utils_dag_routing.py` : extraction de `get_stage_dir_name`, `get_stage_run_dir`, `resolve_dependencies` et `trigger_continuous_audits` (ré-exportés par `core/utils/utils_execution.py`).
+     * `core/utils/utils_logging_cli.py`, `core/utils/utils_time_capsule.py`, `core/utils/utils_stats.py`, `core/utils/utils_reduce_reports.py` et `core/utils/utils_super_entity.py` (déplacés depuis la racine `core/` et supprimés de `core/utils_*.py`).
+   - Mettre à jour tous les imports à travers `core/`, `executors/`, `tools/`, `tests/` et `main.py`, retirer `steps` de la cible Mypy dans `Makefile`, retirer `- "steps/*.py"` de `config/nights_missions/05_inbox.yaml`, et interdire statiquement toute occurrence de `steps/` dans `test_GLOBAL_ARC_35_no_legacy_aliases.py`.
+
+2. **Volet 2 — Création du Sous-Package `core/udfs/` & Micro-Fractalisation des UDFs Vectorisées PyArrow (`[GLOBAL-ARC-20]`, `[GLOBAL-ARC-39]`, `[GLOBAL-ARC-49]`)** :
+   - Créer le sous-package `core/udfs/` (avec `core/udfs/__init__.py` doté de son en-tête à 2 lignes) et y déplacer/scinder les 7 modules UDF de `core/` (en supprimant les anciens `core/udfs_*.py` à la racine de `core/`) pour qu'aucun fichier ne dépasse **145 lignes** :
+     * `core/udfs/udfs_spatial.py` : registre idempotent `safe_register_udf`, `register_core_spatial_udfs` et macro Bitwise `h3_to_parent_macro`.
+     * `core/udfs/udfs_geom_wkb.py` & `core/udfs/udfs_polygon_h3.py` : scission de l'ancien `core/udfs_geom_wkb.py` (186L) en deux micro-modules ($\le 120$ lignes) séparant les opérations géométriques WKB (`_extract_multipart_*`, `_segmentize_*`, `_dump_points_*`, `_lateral_offset_points_*`) de l'indexation polygonale H3 (`_h3_polygon_wkb_to_cells_*`).
+     * `core/udfs/udfs_h3_indexing.py` (abaissé sous 145 lignes).
+     * `core/udfs/udfs_morpho_hull.py` (abaissé sous 145 lignes).
+     * `core/udfs/udfs_polyfill_flat.py` (abaissé sous 145 lignes).
+     * `core/udfs/udfs_valhalla_io.py` (abaissé sous 145 lignes).
+     * `core/udfs/udfs_matrix.py` (façade d'export des UDFs matricielles).
+   - Mettre à jour les chemins inspectés dans `test_GLOBAL_ARC_31_code_deduplication.py` (`Path("core/udfs/udfs_spatial.py")`) et `test_GLOBAL_ARC_39_no_sql_in_pure_udfs.py` (`Path("core/udfs").glob("udfs_*.py")`).
+
+3. **Volet 3 — Sous-Packages `core/mixins/` & `executors/mixins/` (`[GLOBAL-ARC-31]`, `[REG-GEN-SRC-01]`)** :
+   - Créer `core/mixins/` (`core/mixins/__init__.py`) et extraire les Mixins OOP des processeurs afin que `core/base_*.py` et 100 % des `core/logic_*.py` (maintenus à la racine de `core/` pour l'alignement 1:1 avec les étapes du DAG) passent sous **145 lignes** :
+     * `core/mixins/mixin_introspection.py` (`SchemaIntrospectionMixin` hérité par `BaseProcessor`).
+     * `core/mixins/mixin_concurrency.py` (`ConcurrencyPoolMixin` hérité par `BaseMapReduceProcessor`).
+     * `core/mixins/mixin_wide_lookups.py` (`WideTopologyLookupMixin` hérité par `BaseWideContextProcessor`).
+     * `core/mixins/mixin_semantic_filter.py` (`SemanticFilterIntrospectionMixin` hérité par `SemanticFilteringProcessor` et `FeatureStoreProcessor`).
+     * `core/mixins/mixin_cube_mappers.py` (`CubeStageMapperMixin` hérité par `Res8CubeMapProcessor`).
+     * `core/mixins/mixin_reduce_renderers.py` (`ReduceReportRendererMixin` hérité par `Res8ReportsReduceProcessor`).
+   - Créer `executors/mixins/` (`executors/mixins/__init__.py`) pour abaisser `executors/base_executor.py` sous **110 lignes** :
+     * `executors/mixins/mixin_discovery.py` (`UpstreamDiscoveryMixin` : `find_upstream_file`, `get_active_schemas`, `discover_upstream_schema_exprs`).
+     * `executors/mixins/mixin_export_audit.py` (`ExportAndAuditMixin` : `export_and_validate`, `finalize_audits`).
+
+4. **Volet 4 — Micro-Fractalisation de `tools/`, `tests/` & Abaissement du Garde-Fou Fractal Global à <= 145 Lignes (`[GLOBAL-ARC-31]`, `[TOOL-DEVEX-04]`)** :
+   - **Télémétrie, `tools/` & Utilitaires racines de `tests/`** :
+     * Compacter `core/telemetry_docker.py`, `tools/build_transit_baseline.py`, `tools/gtfs_pruner.py`, `tools/audit_overture.py`, `tools/toggle_aliases.py` et `tools/utils_night_auditor.py` sous **145 lignes**.
+     * Extraire `tests/mixin_test_assertions.py` (`GeoETLAssertionsMixin`) hérité par `BaseGeoETLTest` dans `tests/base_test.py`, et déplacer l'inférence de type `STRUCT` de `ContractMockBuilder` vers `tests/utils_mock_factories.py` afin que `tests/base_test.py` et `tests/utils_mock.py` passent sous **120 lignes**.
+   - **Verrouillage AST & Garde-Fous (`test_GLOBAL_ARC_31_guardrails.py` & `test_GLOBAL_ARC_31_code_deduplication.py`)** :
+     * Inspecter récursivement (`rglob("*.py")`) tous les fichiers et sous-packages de `config/`, `core/`, `executors/`, `tools/` et `tests/`.
+     * Abaisser le plafond fractal des fichiers Python/SQL de production et utilitaires de tests de **210 lignes à 145 lignes** (et maintenir le plafond strict de **115 lignes** sur `tests/**/test_*.py`).
+     * Vérifier que chaque sous-répertoire de `core/`, `executors/`, `tools/` et `tests/` possède un `__init__.py` doté de son en-tête strict à 2 lignes, et qu'aucun fichier `udfs_*.py` ou `utils_*.py` ne subsiste directement à la racine de `core/`.
+     * Mettre à jour `config/nights_missions/03_mission_3.yaml`, `config/nights_missions/05_inbox.yaml` et `docs/v1.30/yaml/specs/**/*.yaml` (`core/**/*.py`, `executors/**/*.py`, plafond $\le 145$ lignes).
+
+================================================================================
+<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+
+================================================================================
+🛑 RÈGLES ABSOLUES & GARDES-FOUS (GÉNÉRIQUE)
+================================================================================
+- ZERO PLACEHOLDER & PROTOCOLE CRUD : Ne génère JAMAIS de logique tronquée (`# ... reste du code ...` est proscrit). Indique systématiquement en titre de chaque bloc son étiquette `[SCOPE | ACTION]` parmi les 6 couples autorisés :
+  1) `[FULL FILE | CREATE]`
+  2) `[FULL FILE | MODIFY]`
+  3) `[FULL FILE | DELETE]`
+  4) `[FUNCTION SCOPE | CREATE]`
+  5) `[FUNCTION SCOPE | MODIFY]`
+  6) `[FUNCTION SCOPE | DELETE]`
+- DECOUPLED MICRO VERSIONING : L'en-tête de CHAQUE fichier généré doit contenir `# VERSION ID: XX` (incrémenté). Ne modifie pas la macro-version.
+- PRIMARY KEY ID NOMENCLATURE : Utilise exclusivement la clé primaire immuable `id` pour désigner une étape du DAG dans le code, les docstrings et les spécifications.
+- STRICT DELIVERY FORMAT : 1 fichier généré = 1 bloc de code Markdown exclusif.
+- TAG-DRIVEN TRACEABILITY : Maintiens rigoureusement la nomenclature `[GLOBAL-ARC-X]`, `[REG-X]`.
+- STRICT BILINGUALISM : Code/HTML/SQL/Variables en anglais. Chat et descriptions métiers en français.
+- TOKEN ECONOMY : Aucun blabla introductif ou conclusif. Format télégraphique strict en Phases 0, 1 et 4 (max 15 lignes). Fournis directement les artefacts en Phase 2.
+- CONTROLLED ITERATIONS & QUOTA PROTECTION : Minimise le nombre d'allers-retours. Regroupe les livrables de la Phase 2 selon un budget hybride (~900 lignes générées max par réponse : 4 à 6 fichiers `[FULL FILE]` ou jusqu'à 8 blocs `[FUNCTION SCOPE]` / micro-fichiers). Termine par "SUIVANT" et attends mon accord.
+
+================================================================================
+🚀 MODE OPÉRATOIRE DE LA SESSION (PIPELINE EN PHASES STRICTES)
+================================================================================
+Ne passe JAMAIS à la phase suivante sans mon accord explicite (mot-clé "SUIVANT").
+
+Phase 0 & 1 (Fusionnées) : Angles Morts, Calibrage & Plan de Lotissement (Format télégraphique : 20 lignes max)
+- 1) Angles Morts : Identifie uniquement les angles morts critiques du Mission Brief vis-à-vis de la codebase/tests et propose l'option retenue par défaut (ou indique "Aucun angle mort détecté").
+- 2) Plan de Lotissement : Découpe le plan d'implémentation de la Phase 2 en un minimum de lots (~900 lignes max/lot) en précisant pour chaque fichier s'il sera livré en `[FULL FILE]` ou en `[FUNCTION SCOPE]`.
+- 👉 ARRÊT STRICT. Termine par "SUIVANT" (si j'accepte le plan, je réponds "SUIVANT" pour lancer directement la Phase 2 ; sinon je précise mes ajustements).
+
+Phase 2 : Implémentation par Lots Groupés (`[FULL FILE]` ou `[FUNCTION SCOPE]`)
+- Génère tous les artefacts du lot actif selon le mode annoncé (`[FULL FILE]` intégral ou `[FUNCTION SCOPE]` contenant l'en-tête `# VERSION ID` + 100 % des fonctions `def` modifiées).
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT" jusqu'à ce que tous les lots soient livrés.
+
+Phase 3 : Validation Locale & Correctifs Chirurgicaux
+- J'exécute le code en local (`make test`). Attends mon retour d'exécution (Succès/Erreur).
+- En cas d'erreur Mypy ou Pytest sur un fichier > 80 lignes, livre le correctif EXCLUSIVEMENT en mode `[FUNCTION SCOPE]` (en-tête `# VERSION ID` incrémenté + la seule fonction `def` corrigée dans son intégralité).
+- 👉 ARRÊT STRICT.
+
+Phase 4 : Documentation, Tests, Pont CQRS `geo-etl-qa` & Clôture (Format télégraphique : 15 lignes max)
+- 1) Mise à jour des tests ou documentations associées (si non fait à la Phase 2).
+- 2) Pont CQRS [GLOBAL-ARC-34] : Dresse systématiquement le "Delta Contrat CQRS -> geo-etl-qa" (étapes DAG, fichiers Parquet et colonnes ajoutés/modifiés/supprimés durant l'itération, sans jamais transférer de code geo-etl vers geo-etl-qa) et invite l'humain à transmettre l'export de `geo-etl-qa` pour rédiger l'Ordre de Mission chirurgical dédié à `geo-etl-qa`.
+- 👉 ARRÊT STRICT. Formule tes observations finales et termine par "FIN DE L'ITÉRATION".
+
+---
+Démarre ta réponse par "🛠 Micro-audit Geo ETL initialisé." et enchaîne IMMÉDIATEMENT avec le livrable fusionné de la Phase 0 & 1.

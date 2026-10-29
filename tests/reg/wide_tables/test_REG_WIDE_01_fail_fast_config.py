@@ -1,17 +1,17 @@
 # tests/reg/wide_tables/test_REG_WIDE_01_fail_fast_config.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import pytest
 
 from config.settings import StrictConfig
 from core.parquet_contracts import ParquetContractValidator
-from core.utils_stats import get_theme_dimensions
+from core.utils.utils_stats import get_theme_dimensions
 from tests.base_test import BaseGeoETLTest
 from tests.reg.wide_tables.mixin_wide_tables import WideTablesSuiteMixin
 
 
 class TestRegWide01FailFastConfig(WideTablesSuiteMixin, BaseGeoETLTest):
-    """[REG-WIDE-01] & [GLOBAL-ARC-25] Validates Fail-Fast StrictConfig checks on missing accessibility_targets[cite: 1]."""
+    """[REG-WIDE-01] & [GLOBAL-ARC-25] Validates Fail-Fast StrictConfig checks on missing accessibility_targets."""
 
     def test_REG_WIDE_01_fail_fast_missing_config_keys(self) -> None:
         incomplete_cfg = StrictConfig(self.config)

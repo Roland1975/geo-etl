@@ -1,5 +1,5 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_48_spawn_pools_enforcement.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import ast
 from pathlib import Path
@@ -12,10 +12,13 @@ class TestGlobalArc48SpawnPoolsEnforcement(ScaleUpSuiteMixin, BaseGeoETLTest):
     """[GLOBAL-ARC-42] & [GLOBAL-ARC-48] Dynamic AST & SSOT Concurrency Pool Enforcement."""
 
     def test_GLOBAL_ARC_42_and_48_concurrency_executors_enforcement(self) -> None:
-        base_content = (
-            read_code_without_comments(Path("core/base_processor.py"))
-            + "\n"
-            + read_code_without_comments(Path("core/base_mapreduce_processor.py"))
+        base_content = "\n".join(
+            read_code_without_comments(Path(p))
+            for p in (
+                "core/base_processor.py",
+                "core/base_mapreduce_processor.py",
+                "core/mixins/mixin_concurrency.py",
+            )
         )
         assert "concurrent.futures.ThreadPoolExecutor" in base_content
         assert "concurrent.futures.ProcessPoolExecutor" in base_content

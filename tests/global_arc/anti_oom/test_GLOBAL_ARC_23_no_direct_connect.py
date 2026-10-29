@@ -1,5 +1,5 @@
 # tests/global_arc/anti_oom/test_GLOBAL_ARC_23_no_direct_connect.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 import pytest
@@ -12,7 +12,7 @@ class TestGlobalArc23NoDirectConnect(BaseGeoETLTest):
 
     def test_GLOBAL_ARC_23_no_direct_duckdb_connect(self) -> None:
         target_files = [Path("main.py")]
-        for folder in (Path("core"), Path("executors"), Path("steps"), Path("tools")):
+        for folder in (Path("config"), Path("core"), Path("executors"), Path("tools")):
             if folder.exists():
                 target_files.extend(sorted(folder.rglob("*.py")))
 

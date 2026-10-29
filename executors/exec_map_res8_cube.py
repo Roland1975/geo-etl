@@ -1,5 +1,5 @@
 # executors/exec_map_res8_cube.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -7,8 +7,8 @@ from typing import Any, Dict
 
 from core.logic_map_res8_cube import Res8CubeMapProcessor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
 from executors.base_executor import BaseExecutor
-from steps.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
 
 logger = logging.getLogger(__name__)
 
@@ -31,19 +31,11 @@ class MapRes8CubeExecutor(BaseExecutor):
 
         with self.managed_processor(Res8CubeMapProcessor, context_id=f"exec_{self.dag_id}") as (conn, processor):
             processor.process_cube(
-                run_dir=self.run_dir,
-                output_table_name=out_table,
-                resolution=active_res,
-                inputs_dict=self.inputs_dict
+                run_dir=self.run_dir, output_table_name=out_table, resolution=active_res, inputs_dict=self.inputs_dict
             )
             count = self.export_and_validate(
-                conn=conn,
-                table_name=out_table,
-                out_parquet=out_parquet,
-                contract=contract,
-                rule_tag="[TOOL-STATS-01]",
-                require_misc=False,
-                strict_row_group=True
+                conn=conn, table_name=out_table, out_parquet=out_parquet, contract=contract,
+                rule_tag="[TOOL-STATS-01]", require_misc=False, strict_row_group=True
             )
             logger.info(
                 f"Successfully exported H3 Res 8 Sparse Cube -> \033[1;92m{count}\033[0m records saved "

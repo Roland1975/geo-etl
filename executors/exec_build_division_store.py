@@ -1,5 +1,5 @@
 # executors/exec_build_division_store.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -7,8 +7,8 @@ from typing import Any, Dict, Optional, Tuple
 
 from core.logic_build_division_store import DIVISION_LEVELS, DivisionStoreProcessor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
 from executors.base_executor import BaseExecutor
-from steps.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +18,6 @@ class BuildDivisionStoreExecutor(BaseExecutor):
     [DAG-ARCHITECTURE], [GLOBAL-ARC-10], [GLOBAL-ARC-31], [GLOBAL-ARC-33],
     [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
     DAG Stage 15: Administrative Division Store Executor.
-    Generates 5 hierarchical contour tables (L1..L5 in EPSG:3812) and 1 flat H3 Res 9 bridge table.
     """
     def _discover_inputs(self) -> Tuple[Optional[str], Optional[str]]:
         div_file = (
@@ -78,9 +77,7 @@ class BuildDivisionStoreExecutor(BaseExecutor):
                     strict_row_group=True
                 )
                 total_contours += cnt
-                logger.info(
-                    f"   -> Exported Division Contour [{label}] -> \033[1;92m{cnt}\033[0m features ({out_pq.name})."
-                )
+                logger.info(f"   -> Exported Division Contour [{label}] -> \033[1;92m{cnt}\033[0m features ({out_pq.name}).")
 
             bridge_pq = self.out_dir / "division_h3_res9_bridge.parquet"
             bridge_cnt = self.export_and_validate(

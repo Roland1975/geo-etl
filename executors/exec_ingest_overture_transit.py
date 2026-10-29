@@ -1,27 +1,24 @@
 # executors/exec_ingest_overture_transit.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 import logging
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Any, Dict, List
 
 from core.logic_ingest_overture_transit import SemanticMappingProcessor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_execution import trigger_continuous_audits
 from executors.base_executor import BaseExecutor
-from steps.utils_execution import trigger_continuous_audits
 
 logger = logging.getLogger(__name__)
 
 
 class IngestOvertureTransitExecutor(BaseExecutor):
     """
-    [GLOBAL-ARC-12] & [GLOBAL-ARC-31] Pure Semantic Mapping Engine.
-    [DAG-ARCHITECTURE] Agnostic execution driven by BaseExecutor.
-    Extracts specified operational keys to native columns and packs the rest into a strict STRUCT [REG-DL-01].
+    [GLOBAL-ARC-12], [GLOBAL-ARC-31] & [REG-DL-01] Pure Semantic Mapping Engine driven by BaseExecutor.
     """
     def execute(self) -> None:
         logger.info(f"Starting Executor: Semantic Mapping (Data-Driven) under stage '{self.dag_id}'.")
-
         try:
             release_version = str(self.config[f"{self.dag_id}.overture_release"])
             overture_base = str(self.config["global.overture_base_dir"])
@@ -45,9 +42,7 @@ class IngestOvertureTransitExecutor(BaseExecutor):
         contracts_list = ssot_data.get("contracts", [])
         exported_files: List[Path] = []
 
-        with self.managed_processor(
-            SemanticMappingProcessor, context_id=f"exec_mapping_{self.dag_id}"
-        ) as (conn, processor):
+        with self.managed_processor(SemanticMappingProcessor, context_id=f"exec_mapping_{self.dag_id}") as (conn, processor):
             for schema in schemas_to_run:
                 theme, feature_type = schema.split("_", 1)
                 out_file = self.out_dir / f"{schema}.parquet"
@@ -82,7 +77,6 @@ class IngestOvertureTransitExecutor(BaseExecutor):
                     logger.info(f"   -> Mapping Overture Raw Data: '{schema}' via SSOT Contract...")
 
                 count = processor.process_raw_download(raw_file, out_file, contract)
-
                 expected_schema = {
                     col["name"]: col["type"]
                     for col in contract.get("columns", [])
@@ -91,7 +85,6 @@ class IngestOvertureTransitExecutor(BaseExecutor):
                 ParquetContractValidator.validate_file(
                     conn, out_file, expected_schema, require_misc=True, rule_tag="[GLOBAL-ARC-36]"
                 )
-
                 logger.info(f"      Successfully mapped {schema} -> \033[1;92m{count}\033[0m entries extracted.")
                 exported_files.append(out_file)
 

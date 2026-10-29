@@ -1,11 +1,11 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import ast
 from pathlib import Path
 import pytest
 
-from core.utils_logging_cli import get_latest_doc_version
+from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 from tools.sync_headers import validate_file_header
 
@@ -13,30 +13,38 @@ from tools.sync_headers import validate_file_header
 class TestGlobalArc31Guardrails(BaseGeoETLTest):
     """
     [GLOBAL-ARC-31], [GLOBAL-ARC-28] & [DECOUPLED_MICRO_VERSIONING] Static Guardrails:
-    1. Production Python & SQL files <= 210 lines; Test micro-files (test_*.py) <= 115 lines.
+    1. Production Python & SQL files and test helpers <= 145 lines; Test micro-files (test_*.py) <= 115 lines.
     2. Zero test_*.py files directly at the roots of tests/, tests/global_arc/, tests/reg/, or tests/tool/.
     3. AST check: every test_*.py has strictly 1 'def test_*' inside a 'Test*' class inheriting BaseGeoETLTest/BaseValhallaTest.
     4. AST check: zero 'def test_*' inside any mixin_*.py module.
-    5. 2-line header compliance across all exportable files.
+    5. Every Python package subdirectory in core/, executors/, tools/, tests/ has an __init__.py with 2-line header.
     """
 
     def test_GLOBAL_ARC_31_fractal_and_header_guardrails(self) -> None:
         prod_py = [Path("main.py")] + [
-            p for d in ("config", "core", "executors", "steps", "tools") if Path(d).exists() for p in sorted(Path(d).glob("*.py"))
+            p for d in ("config", "core", "executors", "tools") if Path(d).exists() for p in sorted(Path(d).rglob("*.py"))
         ]
         sql_files = sorted(Path("core/sql").glob("*.sql"))
         all_test_py = sorted(Path("tests").rglob("*.py"))
         test_files = sorted(Path("tests").rglob("test_*.py"))
-        mixin_files = sorted(Path("tests").rglob("mixin_*.py"))
+        mixin_files = sorted(Path("tests").rglob("mixin_*.py")) + sorted(Path("core/mixins").glob("*.py")) + sorted(Path("executors/mixins").glob("*.py"))
 
         violations = []
         for root_dir in (Path("tests"), Path("tests/global_arc"), Path("tests/reg"), Path("tests/tool")):
             for stray in sorted(root_dir.glob("test_*.py")):
                 violations.append(f"{stray.as_posix()}: test_*.py must reside inside a suite subdirectory")
 
+        for pkg_root in (Path("core"), Path("executors"), Path("tools"), Path("tests")):
+            for sub in [pkg_root] + [d for d in sorted(pkg_root.rglob("*")) if d.is_dir() and "__pycache__" not in d.parts and d.name not in ("sql", "templates")]:
+                init_f = sub / "__init__.py"
+                if not init_f.exists():
+                    violations.append(f"{sub.as_posix()}: missing __init__.py")
+
         for fpath in prod_py + sql_files + all_test_py:
-            if fpath.exists() and len(fpath.read_text(encoding="utf-8").splitlines()) > 210:
-                violations.append(f"{fpath.as_posix()}: exceeds 210 lines")
+            if fpath.exists():
+                cnt = len(fpath.read_text(encoding="utf-8").splitlines())
+                if cnt > 145:
+                    violations.append(f"{fpath.as_posix()}: {cnt} lines (exceeds global fractal ceiling of 145)")
 
         for tf in test_files:
             src = tf.read_text(encoding="utf-8")

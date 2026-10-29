@@ -1,10 +1,10 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_export_codebase_modes.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 import pytest
 
-from core.utils_logging_cli import get_latest_doc_version
+from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 from tests.tool.night_auditor.mixin_night_auditor import NightAuditorSuiteMixin
 from tools.export_codebase import (

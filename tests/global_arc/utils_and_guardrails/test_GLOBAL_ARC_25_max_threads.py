@@ -1,10 +1,10 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_25_max_threads.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import pytest
 
 from config.settings import StrictConfig
-from steps.utils_execution import get_max_threads
+from core.utils.utils_execution import get_max_threads
 from tests.base_test import BaseGeoETLTest
 
 

@@ -1,5 +1,5 @@
 # executors/exec_build_super_entity_store.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -7,8 +7,8 @@ from typing import Any, Dict, Optional, Tuple
 
 from core.logic_build_super_entity_store import SuperEntityStoreProcessor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
 from executors.base_executor import BaseExecutor
-from steps.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
 
 logger = logging.getLogger(__name__)
 
@@ -17,19 +17,12 @@ class BuildSuperEntityStoreExecutor(BaseExecutor):
     """
     [REG-SUPER-01], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-36] & [GLOBAL-ARC-43]
     DAG Stage 18: SuperEntity & SuperPOI Consolidation Executor (Dual-Table C3).
-    Generates super_entities_atomic.parquet and super_sites_consolidated.parquet.
     """
     def _discover_inputs(self) -> Tuple[Dict[str, str], Optional[str], Optional[str]]:
         flt_tables = self.discover_upstream_schema_exprs(
             schemas=[
-                "buildings_building",
-                "base_land_use",
-                "addresses_address",
-                "places_place",
-                "transit_stop",
-                "base_water",
-                "transportation_segment",
-                "transit_route",
+                "buildings_building", "base_land_use", "addresses_address", "places_place",
+                "transit_stop", "base_water", "transportation_segment", "transit_route",
             ],
             dep_id="filter_entity_store"
         )
@@ -73,24 +66,12 @@ class BuildSuperEntityStoreExecutor(BaseExecutor):
             )
 
             cnt_atomic = self.export_and_validate(
-                conn=conn,
-                table_name=out_atomic_table,
-                out_parquet=out_atomic_pq,
-                contract=contract_atomic,
-                rule_tag="[REG-SUPER-01]",
-                require_misc=False,
-                order_by="h3_cell, entity_role, entity_id",
-                strict_row_group=True
+                conn=conn, table_name=out_atomic_table, out_parquet=out_atomic_pq, contract=contract_atomic,
+                rule_tag="[REG-SUPER-01]", require_misc=False, order_by="h3_cell, entity_role, entity_id", strict_row_group=True
             )
             cnt_sites = self.export_and_validate(
-                conn=conn,
-                table_name=out_sites_table,
-                out_parquet=out_sites_pq,
-                contract=contract_sites,
-                rule_tag="[REG-SUPER-01]",
-                require_misc=False,
-                order_by="h3_cell, site_type, site_id",
-                strict_row_group=True
+                conn=conn, table_name=out_sites_table, out_parquet=out_sites_pq, contract=contract_sites,
+                rule_tag="[REG-SUPER-01]", require_misc=False, order_by="h3_cell, site_type, site_id", strict_row_group=True
             )
             logger.info(
                 f"Successfully built SuperEntity Store -> \033[1;92m{cnt_atomic}\033[0m atomic entities & "
