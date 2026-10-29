@@ -1,0 +1,91 @@
+# tests/reg/ingest_and_divisions/test_REG_GEN_DAT_01_valhalla_patch.py
+# VERSION ID: 08
+
+from tests.base_test import BaseGeoETLTest
+from tools.build_transit_baseline import _prune_and_patch_gtfs
+
+
+class TestRegGenDat01ValhallaPatch(BaseGeoETLTest):
+    """
+    [REG-GEN-DAT-01] Single Date Enforcement, Spatial Pruning & Valhalla Anti-Crash.
+    [GLOBAL-ARC-28] Strictly implemented using BaseGeoETLTest / ContractMockBuilder.
+    """
+
+    def test_REG_GEN_DAT_01_universal_calendar_patch_and_pruning(self) -> None:
+        op_dir = self.tmp_path / "mock_operator"
+        op_dir.mkdir()
+
+        stop_contract = {"stop_id": "VARCHAR", "stop_name": "VARCHAR", "stop_lat": "VARCHAR", "stop_lon": "VARCHAR"}
+        cal_contract = {
+            "service_id": "VARCHAR", "monday": "VARCHAR", "tuesday": "VARCHAR", "wednesday": "VARCHAR",
+            "thursday": "VARCHAR", "friday": "VARCHAR", "saturday": "VARCHAR", "sunday": "VARCHAR",
+            "start_date": "VARCHAR", "end_date": "VARCHAR",
+        }
+        trip_contract = {"route_id": "VARCHAR", "service_id": "VARCHAR", "trip_id": "VARCHAR"}
+        st_contract = {"trip_id": "VARCHAR", "stop_id": "VARCHAR", "stop_sequence": "INTEGER"}
+
+        self.given_table(
+            "mock_stops",
+            stop_contract,
+            [
+                {"stop_id": "'stop_in'", "stop_name": "'Brussels Central'", "stop_lat": "'50.84'", "stop_lon": "'4.35'"},
+                {"stop_id": "'stop_out'", "stop_name": "'Paris Nord'", "stop_lat": "'48.88'", "stop_lon": "'2.35'"},
+                {"stop_id": "'stop_corrupt'", "stop_name": "'Unknown'", "stop_lat": "''", "stop_lon": "'invalid'"},
+            ],
+        )
+        self.db.execute(f"COPY mock_stops TO '{op_dir}/stops.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')")
+
+        self.given_table(
+            "mock_cal",
+            cal_contract,
+            [
+                {
+                    "service_id": "'svc_1'", "monday": "'1'", "tuesday": "'1'", "wednesday": "'1'",
+                    "thursday": "'1'", "friday": "'1'", "saturday": "'1'", "sunday": "'1'",
+                    "start_date": "'20200101'", "end_date": "'20300101'",
+                },
+                {
+                    "service_id": "'svc_2'", "monday": "'1'", "tuesday": "'1'", "wednesday": "'1'",
+                    "thursday": "'1'", "friday": "'1'", "saturday": "'1'", "sunday": "'1'",
+                    "start_date": "'20200101'", "end_date": "'20300101'",
+                },
+            ],
+        )
+        self.db.execute(f"COPY mock_cal TO '{op_dir}/calendar.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')")
+
+        self.given_table(
+            "mock_trips",
+            trip_contract,
+            [
+                {"route_id": "'r1'", "service_id": "'svc_1'", "trip_id": "'trip_good'"},
+                {"route_id": "'r2'", "service_id": "'svc_2'", "trip_id": "'trip_bad'"},
+            ],
+        )
+        self.db.execute(f"COPY mock_trips TO '{op_dir}/trips.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')")
+
+        self.given_table(
+            "mock_st",
+            st_contract,
+            [
+                {"trip_id": "'trip_good'", "stop_id": "'stop_in'", "stop_sequence": "1"},
+                {"trip_id": "'trip_good'", "stop_id": "'stop_in'", "stop_sequence": "2"},
+                {"trip_id": "'trip_bad'", "stop_id": "'stop_in'", "stop_sequence": "1"},
+                {"trip_id": "'trip_bad'", "stop_id": "'stop_out'", "stop_sequence": "2"},
+            ],
+        )
+        self.db.execute(f"COPY mock_st TO '{op_dir}/stop_times.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')")
+
+        _prune_and_patch_gtfs(op_dir, self.db, "2026-10-14")
+
+        res_cal = self.db.execute(f"SELECT * FROM read_csv_auto('{op_dir}/calendar.txt', ALL_VARCHAR=TRUE)").fetchall()
+        assert len(res_cal) == 1
+        svc, mon, tue, wed, thu, fri, sat, sun, start_d, end_d = res_cal[0]
+        assert svc == "svc_1" and (mon, tue, wed, thu, fri, sat, sun) == ("1", "1", "1", "1", "1", "1", "1")
+        assert start_d == "20250101" and end_d == "20301231"
+
+        res_trips = self.db.execute(f"SELECT trip_id FROM read_csv_auto('{op_dir}/trips.txt', ALL_VARCHAR=TRUE)").fetchall()
+        assert res_trips == [("trip_good",)]
+
+        res_stops = self.db.execute(f"SELECT stop_id FROM read_csv_auto('{op_dir}/stops.txt', ALL_VARCHAR=TRUE)").fetchall()
+        assert res_stops == [("stop_in",)]
+        assert '"' not in (op_dir / "calendar.txt").read_text(encoding="utf-8")

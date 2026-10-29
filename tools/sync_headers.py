@@ -1,5 +1,5 @@
 # tools/sync_headers.py
-# VERSION ID: 04
+# VERSION ID: 06
 
 import os
 import re
@@ -86,8 +86,8 @@ def _sync_line(line: str, expected_path: str) -> Tuple[str, Optional[str]]:
 
 def sync_all_headers(root_dir: Path = Path("."), target_version: Optional[str] = None) -> int:
     """
-    Synchronizes 2-line headers across all exportable files and updates
-    versioned docs/vX.XX references inside docs/<target_version>/ when target_version is provided.
+    Synchronizes 2-line headers across all exportable files, auto-hydrates empty __init__.py files,
+    and updates versioned docs/vX.XX references inside docs/<target_version>/ when target_version is provided.
     """
     updated_count = 0
 
@@ -107,18 +107,23 @@ def sync_all_headers(root_dir: Path = Path("."), target_version: Optional[str] =
             except Exception:
                 continue
 
-            text_to_Check = raw_text
-            if target_version and rel_path.startswith(f"docs/{target_version}/"):
-                text_to_Check = DOC_VER_RE.sub(f"docs/{target_version}", raw_text)
+            if file == "__init__.py" and not raw_text.strip():
+                fpath.write_text(f"# {rel_path}\n# VERSION ID: 01\n", encoding="utf-8")
+                updated_count += 1
+                continue
 
-            lines: List[str] = text_to_Check.splitlines()
+            text_to_check = raw_text
+            if target_version and rel_path.startswith(f"docs/{target_version}/"):
+                text_to_check = DOC_VER_RE.sub(f"docs/{target_version}", raw_text)
+
+            lines: List[str] = text_to_check.splitlines()
             if not lines:
                 continue
 
             target_idx = 1 if (lines[0].startswith("#!") and len(lines) > 1) else 0
             new_line, old_path = _sync_line(lines[target_idx], rel_path)
 
-            if old_path is not None or text_to_Check != raw_text:
+            if old_path is not None or text_to_check != raw_text:
                 lines[target_idx] = new_line
                 trailing_nl = "\n" if raw_text.endswith("\n") else ""
                 fpath.write_text("\n".join(lines) + trailing_nl, encoding="utf-8")

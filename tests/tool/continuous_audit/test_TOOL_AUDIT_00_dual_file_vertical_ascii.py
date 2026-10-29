@@ -1,0 +1,52 @@
+# tests/tool/continuous_audit/test_TOOL_AUDIT_00_dual_file_vertical_ascii.py
+# VERSION ID: 01
+
+from core.parquet_contracts import ParquetContractValidator
+from steps.utils_audit_txt import generate_txt_audit_step
+from tests.base_test import BaseGeoETLTest
+
+
+class TestToolAudit00DualFileVerticalAscii(BaseGeoETLTest):
+    """[TOOL-AUDIT-00] & [GLOBAL-ARC-25] Continuous Dual-File Pure-ASCII Vertical TXT Audit."""
+
+    def test_TOOL_AUDIT_00_dual_file_vertical_ascii_audit(self) -> None:
+        run_name = "test_audit_run"
+        run_dir = self.tmp_path / "data" / "runs" / run_name
+        run_dir.mkdir(parents=True, exist_ok=True)
+        pq_path = run_dir / "entity_store_mock_data.parquet"
+
+        contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=False)
+        poly_expr = "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')"
+        rows = [
+            {"id": "'uuid_1'", "geometry": poly_expr, "theme": "'places'", "type": "'place'", "version": "1", "h3_res8": "[123, 456, 789, 101]::BIGINT[]", "misc": "{'cat': 'c1', 'conf': 0.95}"},
+            {"id": "'uuid_2'", "geometry": poly_expr, "theme": "'places'", "type": "'place'", "version": "1", "h3_res8": "[223]::BIGINT[]", "misc": "{'cat': 'c2', 'conf': 0.85}"},
+            {"id": "'uuid_3'", "geometry": poly_expr, "theme": "'places'", "type": "'place'", "version": "1", "h3_res8": "[323]::BIGINT[]", "misc": "{'cat': 'c3', 'conf': 0.75}"},
+        ]
+
+        self.given_table("mock_table", contract, rows)
+        self.db.execute("ALTER TABLE mock_table ADD COLUMN blob_col BLOB")
+        self.db.execute("UPDATE mock_table SET blob_col = '\\xAA\\xBB\\xCC'::BLOB")
+        self.db.execute(f"COPY mock_table TO '{pq_path.as_posix()}' (FORMAT PARQUET)")
+
+        self.config["global.audit_samples_limit"] = 3
+
+        schema_path = generate_txt_audit_step(
+            run_name, self.tmp_path, self.db, [pq_path], dag_id="build_entity_store", config=self.config
+        )
+        samples_path = schema_path.parent / "audit_samples_build_entity_store.txt"
+
+        assert schema_path.exists() and schema_path.name == "audit_schema_build_entity_store.txt"
+        assert samples_path.exists() and samples_path.name == "audit_samples_build_entity_store.txt"
+
+        schema_content = schema_path.read_text(encoding="utf-8")
+        assert "=== GEO ETL AUDIT REPORT (build_entity_store) ===" in schema_content
+        assert "TOTAL ROWS: 3" in schema_content
+        assert "+-" in schema_content and "| Column Name" in schema_content
+
+        samples_content = samples_path.read_text(encoding="utf-8")
+        assert "=== GEO ETL SAMPLES REPORT (build_entity_store) ===" in samples_content
+        assert "Up to 3 Records" in samples_content
+        assert "uuid_1" in samples_content and "uuid_2" in samples_content and "uuid_3" in samples_content
+        assert "misc.cat" in samples_content and "c3" in samples_content
+        assert "(4 items)" in samples_content and "<geom>" in samples_content
+        assert "POLYGON" not in samples_content and "\\xAA" not in samples_content

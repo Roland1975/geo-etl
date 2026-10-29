@@ -1,0 +1,29 @@
+# tests/global_arc/geometry/test_GLOBAL_ARC_22_degradation.py
+# VERSION ID: 12
+
+from core.logic_build_entity_store import SpatialIndexingProcessor
+from core.parquet_contracts import ParquetContractValidator
+from tests.base_test import BaseGeoETLTest
+from tests.global_arc.geometry.mixin_geometry import GeometrySuiteMixin
+
+
+class TestGlobalArc22Degradation(GeometrySuiteMixin, BaseGeoETLTest):
+    """
+    [GLOBAL-ARC-22] Geometric Degradation Resilience.
+    [GLOBAL-ARC-28] Native SQL Mocking strictly adheres to SSOT.
+    """
+
+    def test_GLOBAL_ARC_22_degradation_rejection(self) -> None:
+        contract = ParquetContractValidator._get_contract(
+            "exec_ingest_overture_transit", theme="buildings", feature_type="building"
+        )
+        rows = [{
+            "id": "'1'",
+            "geometry": "ST_Multi(ST_GeomFromText('POLYGON((4.34 50.81, 4.37 50.81, 4.37 50.82, 4.34 50.82, 4.34 50.81))'))",
+            "theme": "'buildings'", "type": "'building'", "version": "1", "misc": "{'class': 'residential'}"
+        }]
+        self.given_table("mock_edge", contract, rows)
+
+        processor = SpatialIndexingProcessor(self.db, [4.34, 50.80, 4.37, 50.805], [8])
+        processor.process_feature("mock_edge", "out_deg", "buildings", "building")
+        self.assert_count("out_deg", 0)

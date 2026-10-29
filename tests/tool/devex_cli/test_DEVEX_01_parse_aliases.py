@@ -1,0 +1,33 @@
+# tests/tool/devex_cli/test_DEVEX_01_parse_aliases.py
+# VERSION ID: 01
+
+from tests.base_test import BaseGeoETLTest
+from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
+from tools.toggle_aliases import parse_aliases
+
+
+class TestDevex01ParseAliases(DevexCliSuiteMixin, BaseGeoETLTest):
+    """[TOOL-DEVEX-01] Validates combinatory string parsing for DAG stage activation."""
+
+    def test_DEVEX_01_parse_aliases_dag(self) -> None:
+        execution_order = [
+            {"idx": 0, "id": "ingest_overture_transit"},
+            {"idx": 10, "id": "build_entity_store"},
+            {"idx": 11, "id": "build_entity_clipped_store"},
+            {"idx": 12, "id": "filter_entity_store"},
+            {"idx": 20, "id": "build_feature_store"},
+            {"idx": 31, "id": "build_isochrones"},
+        ]
+
+        assert parse_aliases("10", execution_order) == {"build_entity_store"}
+        assert parse_aliases("0-12", execution_order) == {
+            "ingest_overture_transit",
+            "build_entity_store",
+            "build_entity_clipped_store",
+            "filter_entity_store",
+        }
+        assert parse_aliases("10,build_isochrones", execution_order) == {
+            "build_entity_store",
+            "build_isochrones",
+        }
+        assert parse_aliases("99", execution_order) == set()

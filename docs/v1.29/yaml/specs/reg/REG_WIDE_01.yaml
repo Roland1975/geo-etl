@@ -1,0 +1,11 @@
+# docs/v1.29/yaml/specs/reg/REG_WIDE_01.yaml
+# VERSION ID: 03
+specifications:
+  - id: "REG-WIDE-01"
+    perimeters:
+      - "build_context_store_res10"
+      - "build_wide_feature_table_res11"
+    title: "Bi-Staged Analytical Matrix with Upstream Relational Inheritance & Orphan Diagnostics (Res 9 -> Res 10 -> Res 11)"
+    description: "Architecture analytique bi-étagée à héritage relationnel amont (BaseWideContextProcessor) : build_context_store_res10 agrège le contexte par cellule H3 Résolution 10 en colonnes STRUCT (building_type avec héritage d'imputed_cat, topology_type avec co-présence Route <-> Tram/Bus en Res 9 et 4 drapeaux d'orphelins/diagnostic : has_orphan_address, has_orphan_poi, is_isolated_habited_bld, has_fused_superpoi, transportation_type) et MAP(VARCHAR, BOOLEAN) (accessibility_flags). build_wide_feature_table_res11 subdivise les cellules Res 10 éligibles en leurs 7 enfants H3 Résolution 11, clippe les géométries en C++ à la volée, fait hériter chaque bâtiment clippé de ses qualifications amont même si sa route est dans une cellule Res 11 voisine, et aplatit tous les attributs en colonnes BOOLEAN atomiques."
+    implementation: "core/base_wide_context_processor.py, core/logic_build_context_store_res10.py, core/logic_build_wide_feature_table_res11.py & core/logic_wide_query.py"
+    test_binding: "test_REG_WIDE_01_res10_res11_contracts.py, test_REG_WIDE_01_fail_fast_config.py, test_REG_WIDE_01_query_and_cube.py"
