@@ -1,5 +1,5 @@
 # steps/utils_execution.py
-# VERSION ID: 26
+# VERSION ID: 27
 
 import logging
 import time
@@ -34,7 +34,7 @@ __all__ = [
 def get_stage_dir_name(config: Optional[Dict[str, Any]], dag_id: str) -> str:
     """
     [REG-GEN-SRC-01] Resolves the run subdirectory name prefixed with its 2-digit DAG display index
-    (e.g., '41_assemble_metrics'), falling back to 'dag_id' if not declared in dag.execution_order.
+    (e.g., '40_compute_metrics'), falling back to 'dag_id' if not declared in dag.execution_order.
     """
     if config is not None and "dag.execution_order" in config:
         exec_order = config["dag.execution_order"]

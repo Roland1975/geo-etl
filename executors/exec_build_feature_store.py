@@ -1,5 +1,5 @@
 # executors/exec_build_feature_store.py
-# VERSION ID: 10
+# VERSION ID: 12
 
 import logging
 from pathlib import Path
@@ -17,16 +17,32 @@ logger = logging.getLogger(__name__)
 
 class BuildFeatureStoreExecutor(BaseExecutor):
     """
-    [DAG-ARCHITECTURE], [GLOBAL-ARC-31] & [GLOBAL-ARC-42] Spatial Feature Store Generation (Node Schema).
+    [DAG-ARCHITECTURE], [GLOBAL-ARC-31], [GLOBAL-ARC-42] & [REG-SUPER-01] Spatial Feature Store Generation (Node Schema).
     Builds multi-resolution Feature Stores ([8, 9, 10]) concurrently across isolated DuckDB connections.
-    Pivots the architecture to a spatial primary key (h3_index) via flat vertical relations [GLOBAL-ARC-45].
+    Reads consolidated entities from super_entities_atomic.parquet when available alongside linear networks from filter_entity_store.
     """
     def _discover_source_files(self) -> List[Tuple[str, str]]:
         active_schemas = set(self.get_active_schemas())
         discovered: List[Tuple[str, str]] = []
 
+        super_atomic_file = self.find_upstream_file("super_entities_atomic.parquet")
+        super_covered_schemas = {
+            "addresses_address",
+            "buildings_building",
+            "base_land_use",
+            "base_water",
+            "places_place",
+            "transit_stop",
+            "transportation_segment",
+            "transit_route",
+        }
+        if super_atomic_file is not None and super_atomic_file.exists():
+            discovered.append(("super_entities_atomic", super_atomic_file.as_posix()))
+
         for schema in OVERTURE_SCHEMAS:
             if active_schemas and schema not in active_schemas:
+                continue
+            if super_atomic_file is not None and super_atomic_file.exists() and schema in super_covered_schemas:
                 continue
 
             other_longer_schemas = [s for s in OVERTURE_SCHEMAS if s != schema and s.startswith(f"{schema}_")]
@@ -64,7 +80,7 @@ class BuildFeatureStoreExecutor(BaseExecutor):
         contract = ParquetContractValidator.get_node_schema_contract()
 
         logger.info(
-            f"   -> Processing {len(discovered_sources)} active schemas into Unified Spatial Node Schema "
+            f"   -> Processing {len(discovered_sources)} upstream sources into Unified Spatial Node Schema "
             f"across {len(target_resolutions)} resolutions {target_resolutions} concurrently... | {format_dual_docker_telemetry()}"
         )
 

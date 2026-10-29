@@ -1,5 +1,5 @@
 # core/udfs_h3_indexing.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 import logging
 from typing import List, Optional, Dict, Tuple
@@ -38,8 +38,6 @@ __all__ = [
     "_h3_to_parent_arrow_udf",
     "_h3_to_children_udf",
     "_h3_to_children_arrow_udf",
-    "_h3_cell_to_res15_centroid_udf",
-    "_h3_cell_to_res15_centroid_arrow_udf",
     "_iter_atomic_geoms",
     "_h3_polygon_wkb_to_cells_udf",
     "_h3_polygon_wkb_to_cells_arrow_udf",
@@ -185,22 +183,3 @@ def _h3_to_children_arrow_udf(h3_col: pa.Array, res_col: pa.Array) -> pa.Array:
         r = single_res if single_res is not None else (int(ress[i]) if ress[i] is not None else None)
         results.append([] if (c is None or r is None) else _h3_to_children_udf(int(c), r))
     return pa.array(results, type=pa.list_(pa.int64()))
-
-
-def _h3_cell_to_res15_centroid_udf(h3_index: Optional[int]) -> Optional[int]:
-    if h3_index is None:
-        return None
-    try:
-        lat, lng = _CELL_TO_LATLNG(hex(h3_index)[2:])
-        c15 = _LATLNG_TO_CELL(lat, lng, 15)
-        return c15 if isinstance(c15, int) else int(c15, 16)
-    except Exception:
-        logger.error(f"[GLOBAL-ARC-27] Error in _h3_cell_to_res15_centroid_udf for {h3_index}")
-        raise
-
-
-def _h3_cell_to_res15_centroid_arrow_udf(h3_col: pa.Array) -> pa.Array:
-    cells = h3_col.to_pylist()
-    if not cells:
-        return pa.array([], type=pa.int64())
-    return pa.array([_h3_cell_to_res15_centroid_udf(c) for c in cells], type=pa.int64())

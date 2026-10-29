@@ -1,5 +1,5 @@
 # meta_prompt.yaml
-# VERSION ID: 13
+# VERSION ID: 14
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
   description: "Directives absolues pour le LLM. Ce fichier écrase le System Prompt par défaut et calibre formellement le développement sur le projet GEO ETL."
@@ -53,7 +53,10 @@ ai_directives:
       rule: "Minimise le nombre de tours pour préserver le quota de tokens : fusionne le diagnostic initial (Phase 0 + Phase 1) en un seul message en indiquant pour chaque fichier son étiquette exacte [SCOPE | ACTION], et regroupe les livrables de la Phase 2 selon un budget hybride (~900 lignes cumulées max par réponse). Termine ton message par 'SUIVANT' et ne passe à la suite QUE sur le mot-clé exact de l'utilisateur : 'SUIVANT'."
 
     - id: "FRACTAL_ARCHITECTURE"
-      rule: "Aucun fichier Python (production ou test) ne doit dépasser 210 lignes (idéalement 120-180 lignes). Les spécifications YAML et configurations de mock sont micro-fractalisées en fichiers unitaires assemblés dynamiquement au runtime."
+      rule: "Aucun fichier Python ou SQL (production ou test) ne doit dépasser 210 lignes (idéalement 120-180 lignes). Les spécifications YAML et configurations de mock sont micro-fractalisées en fichiers unitaires assemblés dynamiquement au runtime."
+
+    - id: "CQRS_QA_HANDOFF"
+      rule: "[GLOBAL-ARC-34] À la Phase 4 (Clôture) de chaque itération modifiant des étapes du DAG, des contrats GeoParquet ou des schémas OLAP, synthétise systématiquement le 'Delta Contrat CQRS -> geo-etl-qa' (sans jamais transférer de code geo-etl vers geo-etl-qa) et invite l'utilisateur à fournir l'export de geo-etl-qa pour générer l'Ordre de Mission chirurgical dédié à geo-etl-qa."
 
   execution_modes:
     - id: "MODE_PROTOTYPE"
@@ -69,7 +72,7 @@ ai_directives:
       rules:
         - "Active le mode industriel strict. Réapplique l'intégralité des `absolute_rules` et le protocole `[SCOPE | ACTION]`."
         - "Prends le code prototypé et 'bureaucratise-le' : applique le typage strict, la gestion Fail-Fast des exceptions et insère les tags architecturaux."
-        - "Génère obligatoirement le test unitaire associé via le ContractMockBuilder / BaseGeoETLTest."
+        - "Génère obligirement le test unitaire associé via le ContractMockBuilder / BaseGeoETLTest."
         - "Génère les micro-fichiers YAML prêts à être copiés/collés pour mettre à jour specs/, pipeline/ ou config/contracts/."
 
     - id: "MODE_NIGHT_AUDIT"

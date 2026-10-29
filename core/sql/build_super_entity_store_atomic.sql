@@ -1,0 +1,184 @@
+-- core/sql/build_super_entity_store_atomic.sql
+-- VERSION ID: 04
+-- [REG-SUPER-01] & [GLOBAL-ARC-36] Materializes Table 1 (super_entities_atomic) across all 8 active themes with imputed_cat and pre-computed topo_flags.
+
+CREATE OR REPLACE TEMP TABLE tmp_absorbed_lu_ids AS
+SELECT DISTINCT land_use_id FROM tmp_poi_lu_matches WHERE fuse_lu_h3 = TRUE;
+
+CREATE OR REPLACE TEMP TABLE tmp_bld_poi_imputation AS
+SELECT
+    bm.building_id,
+    FIRST(p.primary_cat ORDER BY bm.match_score DESC, bm.dist_m ASC, p.entity_id ASC) AS top_poi_cat,
+    FIRST(p.semantic_domain ORDER BY bm.match_score DESC, bm.dist_m ASC, p.entity_id ASC) AS top_poi_domain,
+    list(
+        STRUCT_PACK(
+            poi_id := p.entity_id, name_fr := p.name_fr, name_nl := p.name_nl,
+            basic_category := p.primary_cat, category := p.secondary_cat,
+            match_pass := bm.match_pass, match_score := bm.match_score,
+            match_distance_m := bm.dist_m, is_h3_fused := bm.fuse_bld_h3
+        )
+        ORDER BY bm.match_score DESC, p.entity_id ASC
+    ) AS pois
+FROM tmp_poi_bld_matches bm
+JOIN tmp_master_entities p ON bm.poi_id = p.entity_id
+GROUP BY bm.building_id;
+
+CREATE OR REPLACE TEMP TABLE tmp_lu_poi_agg AS
+SELECT
+    lm.land_use_id,
+    list(
+        STRUCT_PACK(
+            poi_id := p.entity_id, name_fr := p.name_fr, name_nl := p.name_nl,
+            basic_category := p.primary_cat, category := p.secondary_cat,
+            match_pass := lm.match_pass, match_score := lm.match_score,
+            match_distance_m := lm.dist_m, is_h3_fused := lm.fuse_lu_h3
+        )
+        ORDER BY lm.match_score DESC, p.entity_id ASC
+    ) AS pois
+FROM tmp_poi_lu_matches lm
+JOIN tmp_master_entities p ON lm.poi_id = p.entity_id
+GROUP BY lm.land_use_id;
+
+CREATE OR REPLACE TEMP TABLE tmp_buildings_final AS
+SELECT
+    b.*,
+    CASE
+        WHEN b.primary_cat NOT IN ('<NULL>', 'unclassified', '') THEN b.primary_cat
+        WHEN bpi.top_poi_domain = 'EDUCATION' THEN 'education'
+        WHEN bpi.top_poi_domain = 'MEDICAL' THEN 'medical'
+        WHEN bpi.top_poi_domain = 'RELIGIOUS' THEN 'religious'
+        WHEN bpi.top_poi_domain = 'CIVIC_CULTURE' THEN 'civic'
+        WHEN bpi.top_poi_domain = 'SPORT_RECREATION' THEN 'entertainment'
+        WHEN bpi.top_poi_domain = 'TRANSPORT_HUB' THEN 'transportation'
+        WHEN bpi.top_poi_cat IS NOT NULL THEN 'commercial'
+        WHEN len(b.addresses) > 0 THEN 'residential'
+        ELSE 'unclassified'
+    END AS imputed_cat,
+    COALESCE(bpi.pois, []::STRUCT(poi_id VARCHAR, name_fr VARCHAR, name_nl VARCHAR, basic_category VARCHAR, category VARCHAR, match_pass VARCHAR, match_score DOUBLE, match_distance_m DOUBLE, is_h3_fused BOOLEAN)[]) AS pois
+FROM tmp_buildings_enriched b
+LEFT JOIN tmp_bld_poi_imputation bpi ON b.entity_id = bpi.building_id;
+
+CREATE TABLE {out_atomic_table} AS
+WITH default_flags AS (
+    SELECT STRUCT_PACK(
+        is_face_to_primary := FALSE, is_face_to_secondary := FALSE,
+        is_face_to_tertiary := FALSE, is_face_to_residential := FALSE,
+        is_facing_road_with_tram := FALSE, is_facing_road_with_bus := FALSE,
+        has_pass_1 := FALSE, has_pass_2 := FALSE, has_pass_3 := FALSE, has_pass_4 := FALSE
+    ) AS empty_topo
+),
+unified_atomic AS (
+    SELECT
+        b.entity_id, 'BUILDING'::VARCHAR AS entity_role, b.theme, b.type, b.has_name,
+        b.imputed_cat AS primary_cat,
+        CASE WHEN b.secondary_cat NOT IN ('<NULL>', '') THEN b.secondary_cat ELSE b.imputed_cat END AS secondary_cat,
+        b.semantic_domain, b.name, b.name_fr, b.name_nl,
+        COALESCE(b.addresses[1].street_fr, b.street_fr) AS street_fr,
+        COALESCE(b.addresses[1].street_nl, b.street_nl) AS street_nl,
+        COALESCE(b.addresses[1].number, b.house_number) AS house_number,
+        COALESCE(b.addresses[1].postcode, b.postcode) AS postcode,
+        b.entity_id AS host_building_id, NULL::VARCHAR AS host_land_use_id,
+        'SELF'::VARCHAR AS host_target_type, 'SELF'::VARCHAR AS match_pass,
+        1.0::DOUBLE AS match_score, 0.0::DOUBLE AS match_distance_m, FALSE::BOOLEAN AS is_h3_fused,
+        b.best_pass, b.best_segment_id, b.facing_segment_ids, b.topo_flags,
+        b.h3_cell, b.h3_res8, b.h3_res9, b.h3_res10
+    FROM tmp_buildings_final b
+    UNION ALL
+    SELECT
+        lu.entity_id, CASE WHEN ab.land_use_id IS NOT NULL THEN 'LAND_USE_ABSORBED' ELSE 'LAND_USE' END AS entity_role,
+        lu.theme, lu.type, lu.has_name, lu.primary_cat, lu.secondary_cat, lu.semantic_domain,
+        lu.name, lu.name_fr, lu.name_nl, lu.street_fr, lu.street_nl, lu.house_number, lu.postcode,
+        NULL::VARCHAR AS host_building_id, lu.entity_id AS host_land_use_id,
+        'SELF'::VARCHAR AS host_target_type, 'SELF'::VARCHAR AS match_pass,
+        1.0::DOUBLE AS match_score, 0.0::DOUBLE AS match_distance_m, (ab.land_use_id IS NOT NULL)::BOOLEAN AS is_h3_fused,
+        NULL::INTEGER AS best_pass, NULL::VARCHAR AS best_segment_id, []::VARCHAR[] AS facing_segment_ids,
+        (SELECT empty_topo FROM default_flags) AS topo_flags,
+        lu.h3_cell, lu.h3_res8, lu.h3_res9, lu.h3_res10
+    FROM tmp_land_use lu
+    LEFT JOIN tmp_absorbed_lu_ids ab ON lu.entity_id = ab.land_use_id
+    UNION ALL
+    SELECT
+        a.entity_id, 'ADDRESS'::VARCHAR AS entity_role, a.theme, a.type, a.has_name, a.primary_cat, a.secondary_cat,
+        a.semantic_domain, a.name, a.name_fr, a.name_nl, a.street_fr, a.street_nl, a.house_number, a.postcode,
+        am.building_id AS host_building_id, NULL::VARCHAR AS host_land_use_id,
+        CASE WHEN am.building_id IS NOT NULL THEN 'BUILDING' ELSE 'NONE' END AS host_target_type,
+        COALESCE(am.match_pass, 'PASS_4_ORPHAN') AS match_pass,
+        COALESCE(am.match_score, 0.0)::DOUBLE AS match_score, COALESCE(am.dist_m, -1.0)::DOUBLE AS match_distance_m,
+        FALSE::BOOLEAN AS is_h3_fused, hb.best_pass, hb.best_segment_id, COALESCE(hb.facing_segment_ids, []::VARCHAR[]) AS facing_segment_ids,
+        COALESCE(hb.topo_flags, (SELECT empty_topo FROM default_flags)) AS topo_flags,
+        a.h3_cell, a.h3_res8, a.h3_res9, a.h3_res10
+    FROM tmp_master_entities a
+    LEFT JOIN tmp_addr_candidates am ON a.entity_id = am.address_id
+    LEFT JOIN tmp_buildings_final hb ON am.building_id = hb.entity_id
+    WHERE a.entity_role = 'ADDRESS'
+    UNION ALL
+    SELECT
+        p.entity_id, p.entity_role, p.theme, p.type, p.has_name, p.primary_cat, p.secondary_cat, p.semantic_domain,
+        p.name, p.name_fr, p.name_nl,
+        COALESCE(p.street_fr, hb.addresses[1].street_fr) AS street_fr,
+        COALESCE(p.street_nl, hb.addresses[1].street_nl) AS street_nl,
+        COALESCE(p.house_number, hb.addresses[1].number) AS house_number,
+        COALESCE(p.postcode, hb.addresses[1].postcode) AS postcode,
+        bm.building_id AS host_building_id, lm.land_use_id AS host_land_use_id,
+        CASE WHEN bm.building_id IS NOT NULL AND lm.land_use_id IS NOT NULL THEN 'BOTH' WHEN bm.building_id IS NOT NULL THEN 'BUILDING' WHEN lm.land_use_id IS NOT NULL THEN 'LAND_USE' ELSE 'NONE' END AS host_target_type,
+        COALESCE(bm.match_pass, lm.match_pass, 'PASS_4_ORPHAN') AS match_pass,
+        GREATEST(COALESCE(bm.match_score, 0.0), COALESCE(lm.match_score, 0.0))::DOUBLE AS match_score,
+        CASE WHEN bm.dist_m IS NOT NULL AND lm.dist_m IS NOT NULL THEN LEAST(bm.dist_m, lm.dist_m) ELSE COALESCE(bm.dist_m, lm.dist_m, -1.0) END::DOUBLE AS match_distance_m,
+        (COALESCE(bm.fuse_bld_h3, FALSE) OR COALESCE(lm.fuse_lu_h3, FALSE))::BOOLEAN AS is_h3_fused,
+        hb.best_pass, hb.best_segment_id, COALESCE(hb.facing_segment_ids, []::VARCHAR[]) AS facing_segment_ids,
+        COALESCE(hb.topo_flags, (SELECT empty_topo FROM default_flags)) AS topo_flags,
+        p.h3_cell,
+        list_sort(list_distinct(list_concat(list_concat(p.h3_res8, CASE WHEN COALESCE(bm.fuse_bld_h3, FALSE) THEN COALESCE(bm.bld_res8, []::BIGINT[]) ELSE []::BIGINT[] END), CASE WHEN COALESCE(lm.fuse_lu_h3, FALSE) THEN COALESCE(lm.lu_res8, []::BIGINT[]) ELSE []::BIGINT[] END)))::BIGINT[] AS h3_res8,
+        list_sort(list_distinct(list_concat(list_concat(p.h3_res9, CASE WHEN COALESCE(bm.fuse_bld_h3, FALSE) THEN COALESCE(bm.bld_res9, []::BIGINT[]) ELSE []::BIGINT[] END), CASE WHEN COALESCE(lm.fuse_lu_h3, FALSE) THEN COALESCE(lm.lu_res9, []::BIGINT[]) ELSE []::BIGINT[] END)))::BIGINT[] AS h3_res9,
+        list_sort(list_distinct(list_concat(list_concat(p.h3_res10, CASE WHEN COALESCE(bm.fuse_bld_h3, FALSE) THEN COALESCE(bm.bld_res10, []::BIGINT[]) ELSE []::BIGINT[] END), CASE WHEN COALESCE(lm.fuse_lu_h3, FALSE) THEN COALESCE(lm.lu_res10, []::BIGINT[]) ELSE []::BIGINT[] END)))::BIGINT[] AS h3_res10
+    FROM tmp_master_entities p
+    LEFT JOIN tmp_poi_bld_matches bm ON p.entity_id = bm.poi_id
+    LEFT JOIN tmp_poi_lu_matches lm ON p.entity_id = lm.poi_id
+    LEFT JOIN tmp_buildings_final hb ON bm.building_id = hb.entity_id
+    WHERE p.entity_role IN ('POI', 'TRANSIT_STOP')
+    UNION ALL
+    SELECT
+        r.entity_id, 'ROAD_SEGMENT'::VARCHAR AS entity_role, r.theme, r.type, r.has_name, r.primary_cat, r.secondary_cat,
+        r.semantic_domain, r.name, r.name_fr, r.name_nl, r.street_fr, r.street_nl, r.house_number, r.postcode,
+        NULL::VARCHAR AS host_building_id, NULL::VARCHAR AS host_land_use_id,
+        CASE WHEN rb.segment_id IS NOT NULL THEN 'HAS_BUILDINGS' ELSE 'NO_BUILDING' END AS host_target_type,
+        CASE WHEN rb.segment_id IS NOT NULL THEN 'SELF'
+             WHEN r.primary_cat IN ('primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'pedestrian') THEN 'PASS_4_ORPHAN'
+             ELSE 'SELF' END AS match_pass,
+        CASE WHEN rb.segment_id IS NOT NULL OR r.primary_cat NOT IN ('primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'pedestrian') THEN 1.0 ELSE 0.0 END::DOUBLE AS match_score,
+        CASE WHEN rb.segment_id IS NOT NULL OR r.primary_cat NOT IN ('primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'pedestrian') THEN 0.0 ELSE -1.0 END::DOUBLE AS match_distance_m,
+        FALSE::BOOLEAN AS is_h3_fused, NULL::INTEGER AS best_pass, NULL::VARCHAR AS best_segment_id, []::VARCHAR[] AS facing_segment_ids,
+        (SELECT empty_topo FROM default_flags) AS topo_flags,
+        r.h3_cell, r.h3_res8, r.h3_res9, r.h3_res10
+    FROM tmp_master_entities r
+    LEFT JOIN tmp_road_has_bld rb ON r.entity_id = rb.segment_id
+    WHERE r.entity_role = 'ROAD_SEGMENT'
+    UNION ALL
+    SELECT
+        w.entity_id, w.entity_role, w.theme, w.type, w.has_name, w.primary_cat, w.secondary_cat, w.semantic_domain,
+        w.name, w.name_fr, w.name_nl, w.street_fr, w.street_nl, w.house_number, w.postcode,
+        NULL::VARCHAR AS host_building_id, NULL::VARCHAR AS host_land_use_id,
+        'SELF'::VARCHAR AS host_target_type, 'SELF'::VARCHAR AS match_pass,
+        1.0::DOUBLE AS match_score, 0.0::DOUBLE AS match_distance_m, FALSE::BOOLEAN AS is_h3_fused,
+        NULL::INTEGER AS best_pass, NULL::VARCHAR AS best_segment_id, []::VARCHAR[] AS facing_segment_ids,
+        (SELECT empty_topo FROM default_flags) AS topo_flags,
+        w.h3_cell, w.h3_res8, w.h3_res9, w.h3_res10
+    FROM tmp_master_entities w WHERE w.entity_role IN ('WATER', 'TRANSIT_ROUTE')
+)
+SELECT
+    u.entity_id::VARCHAR AS entity_id, u.entity_role::VARCHAR AS entity_role, u.theme::VARCHAR AS theme, u.type::VARCHAR AS type,
+    COALESCE(u.has_name, FALSE)::BOOLEAN AS has_name, u.primary_cat::VARCHAR AS primary_cat, u.secondary_cat::VARCHAR AS secondary_cat,
+    u.semantic_domain::VARCHAR AS semantic_domain, u.name::VARCHAR AS name, u.name_fr::VARCHAR AS name_fr, u.name_nl::VARCHAR AS name_nl,
+    u.street_fr::VARCHAR AS street_fr, u.street_nl::VARCHAR AS street_nl, u.house_number::VARCHAR AS house_number, u.postcode::VARCHAR AS postcode,
+    u.host_building_id::VARCHAR AS host_building_id, u.host_land_use_id::VARCHAR AS host_land_use_id, u.host_target_type::VARCHAR AS host_target_type,
+    u.match_pass::VARCHAR AS match_pass, u.match_score::DOUBLE AS match_score, u.match_distance_m::DOUBLE AS match_distance_m,
+    u.is_h3_fused::BOOLEAN AS is_h3_fused, u.best_pass::INTEGER AS best_pass, u.best_segment_id::VARCHAR AS best_segment_id, u.facing_segment_ids::VARCHAR[] AS facing_segment_ids,
+    u.topo_flags,
+    COALESCE(
+        d.divisions,
+        STRUCT_PACK(country := NULL, region_fr := NULL, region_nl := NULL, admin_fr := NULL, admin_nl := NULL, locality_fr := NULL, locality_nl := NULL, neighborhood_fr := NULL, neighborhood_nl := NULL)::STRUCT(country VARCHAR, region_fr VARCHAR, region_nl VARCHAR, admin_fr VARCHAR, admin_nl VARCHAR, locality_fr VARCHAR, locality_nl VARCHAR, neighborhood_fr VARCHAR, neighborhood_nl VARCHAR)
+    ) AS divisions,
+    u.h3_cell::BIGINT AS h3_cell, u.h3_res8::BIGINT[] AS h3_res8, u.h3_res9::BIGINT[] AS h3_res9, u.h3_res10::BIGINT[] AS h3_res10
+FROM unified_atomic u
+LEFT JOIN tmp_div_lookup d ON u.h3_cell = d.h3_cell
+ORDER BY u.h3_cell ASC, u.entity_role ASC, u.entity_id ASC;

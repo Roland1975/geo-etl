@@ -1,5 +1,5 @@
 # config/contracts/ingest_overture_transit/10_divisions_division_area.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "divisions"
@@ -7,7 +7,7 @@ contracts:
     metadata:
       target_crs: "OGC:CRS84"
       geometry: "Native Overture"
-      note: "Administrative division polygon boundaries with bilingual FR/NL labels."
+      note: "Administrative division polygon boundaries with root has_name and bilingual FR/NL labels."
     columns:
       - name: "id"
         type: "VARCHAR"
@@ -19,6 +19,8 @@ contracts:
         type: "VARCHAR"
       - name: "version"
         type: "INTEGER"
+      - name: "has_name"
+        type: "BOOLEAN"
       - name: "misc"
         type: "STRUCT(division_id VARCHAR, name VARCHAR, name_fr VARCHAR, name_nl VARCHAR, subtype VARCHAR, admin_level INTEGER, class VARCHAR, country VARCHAR, region VARCHAR, is_land BOOLEAN, is_territorial BOOLEAN)"
     semantic_mapping:
@@ -28,11 +30,12 @@ contracts:
         theme: { path: "'divisions'", source_type: "CONSTANT" }
         type: { path: "'division_area'", source_type: "CONSTANT" }
         version: { path: "version", source_type: "INTEGER" }
+        has_name: { path: "(COALESCE(NULLIF(TRIM(names.primary), ''), NULLIF(TRIM(element_at(names.common, 'fr')[1]), ''), NULLIF(TRIM(element_at(names.common, 'nl')[1]), '')) IS NOT NULL)", source_type: "BOOLEAN" }
       misc:
         division_id: { path: "division_id", source_type: "VARCHAR" }
         name: { path: "names.primary", source_type: "STRUCT(\"primary\" VARCHAR, ...)" }
-        name_fr: { path: "element_at(names.common, 'fr')[1]", source_type: "MAP(VARCHAR, VARCHAR)" }
-        name_nl: { path: "element_at(names.common, 'nl')[1]", source_type: "MAP(VARCHAR, VARCHAR)" }
+        name_fr: { path: "COALESCE(NULLIF(TRIM(element_at(names.common, 'fr')[1]), ''), CASE WHEN strpos(COALESCE(names.primary, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(names.primary, ' - ', 1)), '') ELSE NULLIF(TRIM(names.primary), '') END)", source_type: "MAP(VARCHAR, VARCHAR)" }
+        name_nl: { path: "COALESCE(NULLIF(TRIM(element_at(names.common, 'nl')[1]), ''), CASE WHEN strpos(COALESCE(names.primary, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(names.primary, ' - ', 2)), '') ELSE NULLIF(TRIM(names.primary), '') END)", source_type: "MAP(VARCHAR, VARCHAR)" }
         subtype: { path: "subtype", source_type: "VARCHAR" }
         admin_level: { path: "admin_level", source_type: "INTEGER" }
         class: { path: "class", source_type: "VARCHAR" }

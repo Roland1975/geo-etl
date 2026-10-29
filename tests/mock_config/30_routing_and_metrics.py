@@ -1,5 +1,5 @@
 # tests/mock_config/30_routing_and_metrics.py
-# VERSION ID: 01
+# VERSION ID: 03
 
 from typing import Any, Dict
 
@@ -17,7 +17,9 @@ MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
     "build_isochrones.valhalla_timeout_sec": 30,
     "build_isochrones.island_area_ratio_thresholds": '{"pedestrian": 0.1, "bicycle": 0.1, "auto": 0.1, "transit": 0.1}',
     "build_isochrones.isochrone_smoothing_profiles": {},
-    "build_isochrones.habitable_roads_classes": ["primary", "secondary", "residential"],
+    "build_isochrones.habitable_roads_classes": [
+        "primary", "secondary", "tertiary", "residential", "unclassified", "living_street", "pedestrian"
+    ],
 
     "polyfill_isochrones.enabled": True,
     "polyfill_isochrones.depends_on": ["build_isochrones"],
@@ -49,9 +51,5 @@ MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
         "transportation_segment",
         "transit_stop",
         "transit_route"
-    ],
-
-    "assemble_metrics.enabled": True,
-    "assemble_metrics.depends_on": ["compute_metrics"],
-    "assemble_metrics.load_compute_metrics_current_run": True
+    ]
 }

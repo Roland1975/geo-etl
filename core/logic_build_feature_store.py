@@ -1,5 +1,5 @@
 # core/logic_build_feature_store.py
-# VERSION ID: 17
+# VERSION ID: 19
 
 import time
 import logging
@@ -18,9 +18,9 @@ class FeatureStoreProcessor(BaseMapReduceProcessor):
     """
     [GLOBAL-ARC-12], [GLOBAL-ARC-25] & [GLOBAL-ARC-31] Dynamic Feature Processing engine for Spatial Feature Store
     inheriting BaseMapReduceProcessor.
-    [REG-H3-SCH-02] & [GLOBAL-ARC-45] Strict Flat Relational Schema across H3 resolutions [8, 9, 10]
-    propagating (h3_index, id, entity_id, theme, type, primary_cat, secondary_cat) and unpacking
-    multimodal transit stops (Option B + Option C).
+    [REG-H3-SCH-02], [REG-SUPER-01] & [GLOBAL-ARC-45] Strict Flat Relational Schema across H3 resolutions [8, 9, 10]
+    propagating (h3_index, id, entity_id, theme, type, has_name, primary_cat, secondary_cat),
+    reading consolidated non-absorbed entities from super_entities_atomic (when present) and unpacking multimodal stops.
     """
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
@@ -126,6 +126,41 @@ class FeatureStoreProcessor(BaseMapReduceProcessor):
             if not cols:
                 continue
 
+            has_name_expr = "COALESCE(has_name, FALSE)::BOOLEAN" if "has_name" in cols else "FALSE::BOOLEAN"
+
+            if "entity_role" in cols and "primary_cat" in cols and "secondary_cat" in cols:
+                if h3_col not in cols:
+                    continue
+                sec_arr_expr = (
+                    "CASE WHEN theme = 'transit' AND type = 'stop' AND strpos(COALESCE(secondary_cat, ''), ',') > 0 "
+                    "THEN str_split(secondary_cat, ',') ELSE [COALESCE(secondary_cat, '<NULL>')]::VARCHAR[] END"
+                )
+                union_queries.append(f"""
+                    SELECT
+                        h_cell::BIGINT AS h3_index,
+                        (entity_id || '_' || printf('%x', h_cell) || '_1')::VARCHAR AS id,
+                        entity_id::VARCHAR AS entity_id,
+                        theme::VARCHAR AS theme,
+                        type::VARCHAR AS type,
+                        has_name::BOOLEAN AS has_name,
+                        primary_cat::VARCHAR AS primary_cat,
+                        unnest(sec_cats)::VARCHAR AS secondary_cat
+                    FROM (
+                        SELECT
+                            unnest({h3_col})::BIGINT AS h_cell,
+                            entity_id,
+                            theme,
+                            type,
+                            {has_name_expr} AS has_name,
+                            COALESCE(primary_cat, '<NULL>') AS primary_cat,
+                            {sec_arr_expr} AS sec_cats
+                        FROM {tbl}
+                        WHERE {h3_col} IS NOT NULL AND len({h3_col}) > 0
+                          AND entity_role != 'LAND_USE_ABSORBED'
+                    )
+                """)
+                continue
+
             base_entity_col = self.resolve_entity_id_expr(tbl, cols=cols, target_conn=active_conn)
             entity_id_expr = (
                 f"unnest(list_concat([{base_entity_col}], COALESCE(siblings_ids, []::VARCHAR[])))"
@@ -143,9 +178,10 @@ class FeatureStoreProcessor(BaseMapReduceProcessor):
             prim_expr, sec_expr = self._resolve_semantic_expressions(active_conn, tbl, cols)
             union_queries.append(f"""
                 SELECT unnest(h3_array)::BIGINT AS h3_index, frag_id::VARCHAR AS id, entity_id::VARCHAR AS entity_id,
-                       theme::VARCHAR AS theme, type::VARCHAR AS type, primary_cat::VARCHAR AS primary_cat, secondary_cat::VARCHAR AS secondary_cat
+                       theme::VARCHAR AS theme, type::VARCHAR AS type, has_name::BOOLEAN AS has_name,
+                       primary_cat::VARCHAR AS primary_cat, secondary_cat::VARCHAR AS secondary_cat
                 FROM (
-                    SELECT id AS frag_id, {entity_id_expr} AS entity_id, theme, type,
+                    SELECT id AS frag_id, {entity_id_expr} AS entity_id, theme, type, {has_name_expr} AS has_name,
                            {prim_expr} AS primary_cat, {sec_expr} AS secondary_cat, {h3_array_expr} AS h3_array
                     FROM {tbl} WHERE {h3_filter}
                 )
@@ -158,7 +194,8 @@ class FeatureStoreProcessor(BaseMapReduceProcessor):
         active_conn.execute(f"""
             CREATE TABLE {output_table_name} AS
             SELECT h3_index::BIGINT AS h3_index, id::VARCHAR AS id, entity_id::VARCHAR AS entity_id,
-                   theme::VARCHAR AS theme, type::VARCHAR AS type, primary_cat::VARCHAR AS primary_cat, secondary_cat::VARCHAR AS secondary_cat
+                   theme::VARCHAR AS theme, type::VARCHAR AS type, has_name::BOOLEAN AS has_name,
+                   primary_cat::VARCHAR AS primary_cat, secondary_cat::VARCHAR AS secondary_cat
             FROM ({" UNION ALL ".join(union_queries)}) WHERE h3_index IS NOT NULL
             ORDER BY h3_index, theme, type, entity_id
         """)

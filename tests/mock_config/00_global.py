@@ -1,5 +1,5 @@
 # tests/mock_config/00_global.py
-# VERSION ID: 04
+# VERSION ID: 07
 
 from typing import Any, Dict
 
@@ -7,8 +7,8 @@ WIDE_CUBE_DIMS = [
     "has_bld_residential",
     "is_face_to_secondary",
     "is_facing_road_with_tram",
-    "is_facing_road_with_bus",
-    "is_park_5_pedestrian"
+    "has_orphan_address",
+    "has_orphan_poi",
 ]
 
 MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
@@ -58,12 +58,13 @@ MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
 
     "global.cube_stage_dimensions": {
         "build_division_store": ["hierarchy_level", "subtype", "name"],
+        "build_super_entity_store": ["entity_role", "primary_cat", "host_target_type", "match_pass", "division"],
         "build_feature_store": ["theme", "type", "primary_cat", "secondary_cat"],
         "build_isochrone_origins": ["resolution", "domain", "infra_type"],
         "build_isochrones": ["costing", "contour", "is_island"],
         "polyfill_isochrones": ["costing", "contour", "is_island"],
         "smooth_isochrones": ["costing", "contour", "is_island"],
-        "assemble_metrics": ["costing", "contour", "metric_domain", "metric_category"],
+        "compute_metrics": ["costing", "contour", "metric_domain", "metric_category"],
         "topology_face_to_face": ["subtype", "class", "facing_road_class", "best_pass", "corner_cardinality"],
         "build_context_store_res10": list(WIDE_CUBE_DIMS),
         "build_wide_feature_table_res11": list(WIDE_CUBE_DIMS)
@@ -98,14 +99,14 @@ MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
         {"idx": 11, "id": "build_entity_clipped_store"},
         {"idx": 12, "id": "filter_entity_store"},
         {"idx": 15, "id": "build_division_store"},
+        {"idx": 16, "id": "topology_face_to_face"},
+        {"idx": 18, "id": "build_super_entity_store"},
         {"idx": 20, "id": "build_feature_store"},
         {"idx": 30, "id": "build_isochrone_origins"},
         {"idx": 31, "id": "build_isochrones"},
         {"idx": 32, "id": "polyfill_isochrones"},
         {"idx": 33, "id": "smooth_isochrones"},
         {"idx": 40, "id": "compute_metrics"},
-        {"idx": 41, "id": "assemble_metrics"},
-        {"idx": 50, "id": "topology_face_to_face"},
         {"idx": 51, "id": "build_context_store_res10"},
         {"idx": 52, "id": "build_wide_feature_table_res11"},
         {"idx": 98, "id": "map_res8_cube"},

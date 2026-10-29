@@ -1,16 +1,18 @@
 # config/contracts/contract_compute_metrics.yaml
-# VERSION ID: 09
+# VERSION ID: 03
 document:
-  title: "GeoParquet Data Contracts - Analytics Metrics (Map Phase)"
-  description: "Contrat des Métriques d'Accessibilité partielles (Map-Reduce) ventilées par mode de transport et classe routière [GLOBAL-ARC-45] [REG-METRICS-01]."
+  title: "GeoParquet Data Contract - Accessibility Metrics (Stage 40)"
+  description: "Contrat SSOT des 14 compteurs scalaires d'accessibilité multimodale par origine H3 [REG-METRICS-01]."
 
 contracts:
-  - executor: "exec_compute_metrics"
-    theme: "ALL_ACTIVE_THEMES"
+  - contract_id: "accessibility_metrics"
+    executor: "exec_compute_metrics"
+    theme: "metrics"
+    type: "accessibility"
     metadata:
-      target_crs: "None"
-      geometry: "None (Tabular)"
-      note: "Jointure EQUI-JOIN stricte entre la Matrice de Couverture plate et le Feature Store enrichi (Option B+C)."
+      target_crs: "None (H3 Indexed)"
+      geometry: "None (Scalar Metrics)"
+      cardinality: "1:1 per (origin_h3_cell, costing, contour)"
     columns:
       - name: "origin_h3_cell"
         type: "BIGINT"

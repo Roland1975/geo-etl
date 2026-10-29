@@ -1,0 +1,11 @@
+# docs/v1.28/yaml/specs/global_arc/GLOBAL_ARC_23.yaml
+# VERSION ID: 02
+specifications:
+  - id: "GLOBAL-ARC-23"
+    perimeters:
+      - "GLOBAL"
+      - "compute_metrics"
+    title: "Anti-OOM Resource Confinement & Spill Cleanup"
+    description: "Purge les VARCHAR[] géants du Feature Store. Déploie un Singleton ConnectionTracker pour traquer les connexions zombies et supprime immédiatement le dossier de swap individuel (thread_temp_dir) ainsi que les Parquets intermédiaires de préparation dès la fermeture du worker."
+    implementation: "ConnectionTracker, TrackedDuckDBConnection.close(), unlink(missing_ok=True)"
+    test_binding: "test_GLOBAL_ARC_23_anti_oom.py, test_GLOBAL_ARC_40_44_scale_up.py"

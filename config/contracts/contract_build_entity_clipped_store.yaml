@@ -1,8 +1,8 @@
 # config/contracts/contract_build_entity_clipped_store.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
   title: "GeoParquet Data Contracts - Physical H3 Clipped Entity Store"
-  description: "Contrat de découpage physique C++ (ST_Intersection + ST_Dump + ST_Multi) par cellule H3 [GLOBAL-ARC-10] [GLOBAL-ARC-22] [GLOBAL-ARC-37]. Garantit l'invariant topologique 1 id (fragment) -> 1 h3_cell et 1 entity_id -> N fragments."
+  description: "Contrat de découpage physique C++ (ST_Intersection + ST_Dump + ST_Multi) par cellule H3 [GLOBAL-ARC-10] [GLOBAL-ARC-22] [GLOBAL-ARC-37] incluant has_name BOOLEAN."
 
 contracts:
   - executor: "exec_build_entity_clipped_store"
@@ -26,6 +26,8 @@ contracts:
         type: "VARCHAR"
       - name: "version"
         type: "INTEGER"
+      - name: "has_name"
+        type: "BOOLEAN"
       - name: "misc"
         type: "STRUCT"
       - name: "h3_resX"

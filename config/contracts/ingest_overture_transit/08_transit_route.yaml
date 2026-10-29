@@ -1,5 +1,5 @@
 # config/contracts/ingest_overture_transit/08_transit_route.yaml
-# VERSION ID: 03
+# VERSION ID: 04
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "transit"
@@ -7,7 +7,7 @@ contracts:
     metadata:
       target_crs: "OGC:CRS84"
       geometry: "Native GTFS"
-      note: "Ingestion de la baseline GTFS avec nomenclature explicite (route_tram, route_metro, route_rail, route_bus)."
+      note: "Ingestion de la baseline GTFS avec has_name et nomenclature explicite (route_tram, route_metro, route_rail, route_bus)."
     columns:
       - name: "id"
         type: "VARCHAR"
@@ -19,6 +19,8 @@ contracts:
         type: "VARCHAR"
       - name: "version"
         type: "INTEGER"
+      - name: "has_name"
+        type: "BOOLEAN"
       - name: "misc"
         type: "STRUCT(operator VARCHAR, route_short_name VARCHAR, route_long_name VARCHAR, route_type VARCHAR)"
     semantic_mapping:
@@ -28,6 +30,7 @@ contracts:
         theme: { path: "theme", source_type: "VARCHAR" }
         type: { path: "type", source_type: "VARCHAR" }
         version: { path: "version", source_type: "INTEGER" }
+        has_name: { path: "(COALESCE(NULLIF(TRIM(misc.route_short_name), ''), NULLIF(TRIM(misc.route_long_name), '')) IS NOT NULL)", source_type: "BOOLEAN" }
       misc:
         operator: { path: "misc.operator", source_type: "VARCHAR" }
         route_short_name: { path: "misc.route_short_name", source_type: "VARCHAR" }

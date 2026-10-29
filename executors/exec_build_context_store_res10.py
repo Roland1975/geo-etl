@@ -1,5 +1,5 @@
 # executors/exec_build_context_store_res10.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -15,13 +15,18 @@ logger = logging.getLogger(__name__)
 
 class BuildContextStoreRes10Executor(BaseRoutingExecutor):
     """
-    [REG-WIDE-01] & [GLOBAL-ARC-31] DAG Stage 51: Structured Context Store Res 10 (STRUCT & MAP).
+    [REG-WIDE-01], [REG-SUPER-01] & [GLOBAL-ARC-31] DAG Stage 51: Structured Context Store Res 10 (STRUCT & MAP).
     """
-    def _discover_inputs(self) -> Tuple[Dict[str, str], Optional[str], Optional[str], Dict[Tuple[str, int], str]]:
+    def _discover_inputs(
+        self
+    ) -> Tuple[Dict[str, str], Optional[str], Optional[str], Dict[Tuple[str, int], str], Optional[str]]:
         flt_tables = self.discover_upstream_schema_exprs(dep_id="filter_entity_store")
 
         topo_file = self.find_upstream_file("face_to_face_store.parquet")
         topo_expr = f"read_parquet('{topo_file.as_posix()}')" if topo_file else None
+
+        super_file = self.find_upstream_file("super_entities_atomic.parquet")
+        super_expr = f"read_parquet('{super_file.as_posix()}')" if super_file else None
 
         active_res = int(self.config["global.active_h3_resolution"])
         fs_file = self.find_upstream_file(f"feature_store_res{active_res}.parquet")
@@ -41,7 +46,7 @@ class BuildContextStoreRes10Executor(BaseRoutingExecutor):
             if p_cand is not None and p_cand.exists():
                 polyfill_exprs[(mode, contour)] = f"read_parquet('{p_cand.as_posix()}')"
 
-        return flt_tables, topo_expr, fs_expr, polyfill_exprs
+        return flt_tables, topo_expr, fs_expr, polyfill_exprs, super_expr
 
     def execute(self) -> None:
         logger.info(f"Starting Executor: Context Store Res 10 (STRUCT & MAP) under stage '{self.dag_id}'.")
@@ -52,7 +57,7 @@ class BuildContextStoreRes10Executor(BaseRoutingExecutor):
             logger.error(f"[GLOBAL-ARC-25] Missing required key in {self.dag_id}: {e}")
             raise
 
-        flt_tables, topo_expr, fs_expr, polyfill_exprs = self._discover_inputs()
+        flt_tables, topo_expr, fs_expr, polyfill_exprs, super_expr = self._discover_inputs()
         contract = ParquetContractValidator.get_context_store_res10_contract()
         out_table = "out_context_store_res10"
         out_parquet = self.out_dir / "context_store_res10.parquet"
@@ -63,7 +68,8 @@ class BuildContextStoreRes10Executor(BaseRoutingExecutor):
                 topo_store_expr=topo_expr,
                 fs_res9_expr=fs_expr,
                 polyfill_exprs=polyfill_exprs,
-                output_table_name=out_table
+                output_table_name=out_table,
+                super_atomic_expr=super_expr
             )
             count = self.export_and_validate(
                 conn=conn,

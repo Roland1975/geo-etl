@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_31_guardrails.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 import pytest
@@ -12,34 +12,35 @@ def test_GLOBAL_ARC_31_fractal_and_header_guardrails() -> None:
     """
     [GLOBAL-ARC-31], [DECOUPLED_MICRO_VERSIONING] & [FRACTAL_ARCHITECTURE] Static Guardrails:
     1. Enforces unified fractal file length bounds (<= 210 lines) across 100% of production Python modules
-       (config/, core/, executors/, steps/, tools/, main.py) AND 100% of test Python modules (tests/**/*.py).
+       (config/, core/, executors/, steps/, tools/, main.py), 100% of SQL files (core/sql/*.sql),
+       AND 100% of test Python modules (tests/**/*.py).
     2. Enforces 2-line header compliance (<prefix> <path> + <prefix> VERSION ID: XX) and forbids duplicate
-       in-body VERSION ID markers across all exportable files (Python, YAML, INI, overrides, SQL, Markdown,
-       Jinja2 templates, shell scripts, and root files).
+       in-body VERSION ID markers across all exportable files.
     """
     prod_py_files = [Path("main.py")]
     for folder in (Path("config"), Path("core"), Path("executors"), Path("steps"), Path("tools")):
         if folder.exists():
             prod_py_files.extend(sorted(folder.glob("*.py")))
 
+    sql_files = sorted(Path("core/sql").glob("*.sql"))
     test_py_files = sorted(Path("tests").rglob("*.py"))
-    all_py_files = prod_py_files + test_py_files
+    all_fractal_files = prod_py_files + sql_files + test_py_files
 
     fractal_violations = []
     max_lines = 210
-    for py_file in all_py_files:
-        if not py_file.exists():
+    for fpath in all_fractal_files:
+        if not fpath.exists():
             continue
-        lines = py_file.read_text(encoding="utf-8").splitlines()
+        lines = fpath.read_text(encoding="utf-8").splitlines()
         if len(lines) > max_lines:
-            fractal_violations.append(f"{py_file.as_posix()}: {len(lines)} lines (exceeds ceiling of {max_lines})")
+            fractal_violations.append(f"{fpath.as_posix()}: {len(lines)} lines (exceeds ceiling of {max_lines})")
 
     latest_ver = get_latest_doc_version()
-    header_targets = list(all_py_files)
+    header_targets = list(prod_py_files + test_py_files)
     header_targets.extend(sorted(Path("config").rglob("*.yaml")))
     header_targets.extend(sorted(Path("config/ini").glob("*.ini")))
     header_targets.extend(sorted(Path("override").glob("*.ini")))
-    header_targets.extend(sorted(Path("core/sql").glob("*.sql")))
+    header_targets.extend(sql_files)
     header_targets.extend(sorted(Path("tools/templates").glob("*.j2")))
     header_targets.extend(sorted(Path("tools").glob("*.sh")))
     header_targets.extend(sorted(Path("docs/guides").glob("*.md")))

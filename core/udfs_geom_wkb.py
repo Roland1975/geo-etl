@@ -1,5 +1,5 @@
 # core/udfs_geom_wkb.py
-# VERSION ID: 03
+# VERSION ID: 05
 
 import logging
 import struct
@@ -30,10 +30,6 @@ def _iter_atomic_geoms(geom: Any) -> List[Any]:
 
 
 def _extract_multipart_wkb_list(wkb_bytes: Optional[bytes], target_strategy: str) -> List[bytes]:
-    """
-    [GLOBAL-ARC-10] & [GLOBAL-ARC-22] Unpacks a WKB geometry (from ST_Intersection)
-    into a list of strictly typed atomic Multi* WKB geometries matching the target topological dimension.
-    """
     if wkb_bytes is None:
         return []
     try:
@@ -44,19 +40,17 @@ def _extract_multipart_wkb_list(wkb_bytes: Optional[bytes], target_strategy: str
         for g in _iter_atomic_geoms(geom):
             if g.is_empty:
                 continue
-            g_type = g.geom_type
-            if target_strategy in ("polygon", "mixed") and g_type == "Polygon":
+            gt = g.geom_type
+            if target_strategy in ("polygon", "mixed") and gt == "Polygon":
                 parts.append(shapely.wkb.dumps(shapely.geometry.MultiPolygon([g])))
-            elif target_strategy in ("line", "mixed") and g_type in ("LineString", "LinearRing") and g.length > 0.0:
-                line = shapely.geometry.LineString(g.coords) if g_type == "LinearRing" else g
-                parts.append(shapely.wkb.dumps(shapely.geometry.MultiLineString([line])))
-            elif target_strategy in ("point", "mixed") and g_type == "Point":
+            elif target_strategy in ("line", "mixed") and gt in ("LineString", "LinearRing") and g.length > 0.0:
+                parts.append(shapely.wkb.dumps(shapely.geometry.MultiLineString([shapely.geometry.LineString(g.coords) if gt == "LinearRing" else g])))
+            elif target_strategy in ("point", "mixed") and gt == "Point":
                 parts.append(shapely.wkb.dumps(shapely.geometry.MultiPoint([g])))
         return parts
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] Error in _extract_multipart_wkb_list: {e}")
         raise e
-
 
 def _extract_multipart_arrow_udf(wkb_col: pa.Array, strategy_col: pa.Array) -> pa.Array:
     wkbs, strategies = wkb_col.to_pylist(), strategy_col.to_pylist()
@@ -125,10 +119,43 @@ def _dump_points_arrow_udf(geom_col: pa.Array) -> pa.Array:
     return pa.array([_dump_points_udf(w) for w in wkbs], type=pa.list_(pa.binary()))
 
 
+def _lateral_offset_points_udf(geom_blob: Optional[bytes], dist: float, step: float) -> List[bytes]:
+    if geom_blob is None or dist <= 0.0:
+        return []
+    try:
+        geom = shapely.wkb.loads(geom_blob)
+        if geom is None or geom.is_empty:
+            return []
+        pts: List[bytes] = []
+        for g in _iter_atomic_geoms(geom):
+            if g.geom_type in ("LineString", "LinearRing") and g.length > 0.0:
+                for sd in (dist, -dist):
+                    curve = g.offset_curve(sd)
+                    if curve is not None and not curve.is_empty:
+                        dens = curve.segmentize(step) if step > 0.0 else curve
+                        for p in _iter_atomic_geoms(dens):
+                            if hasattr(p, "coords"):
+                                pts.extend(_PACK_WKB_POINT(1, 1, float(c[0]), float(c[1])) for c in p.coords)
+        return pts
+    except Exception as e:
+        logger.error(f"[GLOBAL-ARC-27] Error in _lateral_offset_points_udf: {e}")
+        raise e
+
+
+def _lateral_offset_points_arrow_udf(geom_col: pa.Array, dist_col: pa.Array, step_col: pa.Array) -> pa.Array:
+    wkbs, dists, steps = geom_col.to_pylist(), dist_col.to_pylist(), step_col.to_pylist()
+    if not wkbs:
+        return pa.array([], type=pa.list_(pa.binary()))
+    sd = float(dists[0]) if len(dists) == 1 and dists[0] is not None else None
+    ss = float(steps[0]) if len(steps) == 1 and steps[0] is not None else None
+    return pa.array([
+        [] if (w is None or (sd is None and dists[i] is None) or (ss is None and steps[i] is None))
+        else _lateral_offset_points_udf(w, sd if sd is not None else float(dists[i]), ss if ss is not None else float(steps[i]))
+        for i, w in enumerate(wkbs)
+    ], type=pa.list_(pa.binary()))
+
+
 def _h3_polygon_wkb_to_cells_udf(geom_blob: Optional[bytes], res: int) -> List[int]:
-    """
-    [REG-GEO-04] Exhaustive binary WKB H3 indexer (Polygons, Lines, Points & Mixed Topologies).
-    """
     if geom_blob is None:
         return []
     try:
@@ -138,36 +165,31 @@ def _h3_polygon_wkb_to_cells_udf(geom_blob: Optional[bytes], res: int) -> List[i
         step_deg = 0.00005 if res >= 10 else (0.00015 if res == 9 else 0.0005)
         cells: set[int] = set()
 
-        def _add_coords(coords: Any) -> None:
+        def _add(coords: Any) -> None:
             for c in coords:
-                h_val = _LATLNG_TO_CELL(c[1], c[0], res)
-                cells.add(h_val if isinstance(h_val, int) else int(h_val, 16))
+                hv = _LATLNG_TO_CELL(c[1], c[0], res)
+                cells.add(hv if isinstance(hv, int) else int(hv, 16))
 
         for g in _iter_atomic_geoms(geom):
-            g_type = g.geom_type
-            if g_type == "Polygon":
+            gt = g.geom_type
+            if gt == "Polygon":
                 if g.area >= 1e-12:
                     try:
-                        geo_dict = shapely.geometry.mapping(g)
-                        c_list = (
-                            h3.polygon_to_cells(h3.geo_to_h3shape(geo_dict), res)
-                            if hasattr(h3, "polygon_to_cells")
-                            else h3.polyfill(geo_dict, res, geo_json_conformant=True)  # type: ignore
-                        )
-                        cells.update(x if isinstance(x, int) else int(x, 16) for x in c_list)
+                        gd = shapely.geometry.mapping(g)
+                        cl = h3.polygon_to_cells(h3.geo_to_h3shape(gd), res) if hasattr(h3, "polygon_to_cells") else h3.polyfill(gd, res, geo_json_conformant=True)  # type: ignore
+                        cells.update(x if isinstance(x, int) else int(x, 16) for x in cl)
                     except Exception:
                         pass
                 if getattr(g, "exterior", None):
-                    _add_coords(g.exterior.segmentize(step_deg).coords)
+                    _add(g.exterior.segmentize(step_deg).coords)
                 for ring in getattr(g, "interiors", []):
-                    _add_coords(ring.segmentize(step_deg).coords)
-            elif g_type in ("LineString", "LinearRing"):
-                _add_coords(g.segmentize(step_deg).coords)
-            elif g_type == "Point":
-                _add_coords([(g.x, g.y)])
-
+                    _add(ring.segmentize(step_deg).coords)
+            elif gt in ("LineString", "LinearRing"):
+                _add(g.segmentize(step_deg).coords)
+            elif gt == "Point":
+                _add([(g.x, g.y)])
         if not cells and not geom.centroid.is_empty:
-            _add_coords([(geom.centroid.x, geom.centroid.y)])
+            _add([(geom.centroid.x, geom.centroid.y)])
         return list(cells)
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] Error in _h3_polygon_wkb_to_cells_udf: {e}")

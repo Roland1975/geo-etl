@@ -1,5 +1,5 @@
 # config/contracts/ingest_overture_transit/02_base_land_use.yaml
-# VERSION ID: 02
+# VERSION ID: 03
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "base"
@@ -18,8 +18,10 @@ contracts:
         type: "VARCHAR"
       - name: "version"
         type: "INTEGER"
+      - name: "has_name"
+        type: "BOOLEAN"
       - name: "misc"
-        type: "STRUCT(name VARCHAR, subtype VARCHAR, class VARCHAR, confidence DOUBLE)"
+        type: "STRUCT(name VARCHAR, name_fr VARCHAR, name_nl VARCHAR, subtype VARCHAR, class VARCHAR, confidence DOUBLE)"
     semantic_mapping:
       root:
         id: { path: "id", source_type: "VARCHAR" }
@@ -27,8 +29,11 @@ contracts:
         theme: { path: "'base'", source_type: "CONSTANT" }
         type: { path: "'land_use'", source_type: "CONSTANT" }
         version: { path: "version", source_type: "INTEGER" }
+        has_name: { path: "(COALESCE(NULLIF(TRIM(names.primary), ''), NULLIF(TRIM(element_at(names.common, 'fr')[1]), ''), NULLIF(TRIM(element_at(names.common, 'nl')[1]), '')) IS NOT NULL)", source_type: "BOOLEAN" }
       misc:
         name: { path: "names.primary", source_type: "STRUCT(\"primary\" VARCHAR, ...)" }
+        name_fr: { path: "COALESCE(NULLIF(TRIM(element_at(names.common, 'fr')[1]), ''), CASE WHEN strpos(COALESCE(names.primary, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(names.primary, ' - ', 1)), '') ELSE NULLIF(TRIM(names.primary), '') END)", source_type: "MAP(VARCHAR, VARCHAR)" }
+        name_nl: { path: "COALESCE(NULLIF(TRIM(element_at(names.common, 'nl')[1]), ''), CASE WHEN strpos(COALESCE(names.primary, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(names.primary, ' - ', 2)), '') ELSE NULLIF(TRIM(names.primary), '') END)", source_type: "MAP(VARCHAR, VARCHAR)" }
         subtype: { path: "subtype", source_type: "VARCHAR" }
         class: { path: "class", source_type: "VARCHAR" }
         confidence: { path: "sources[1].confidence", source_type: "STRUCT(..., confidence DOUBLE, ...)[]" }

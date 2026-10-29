@@ -1,8 +1,8 @@
 # config/contracts/contract_build_entity_store.yaml
-# VERSION ID: 15
+# VERSION ID: 16
 document:
   title: "GeoParquet Data Contracts - Indexing & Filtering"
-  description: "Contrats stricts pour l'indexation H3 et le filtrage post-clipping. L'usage des chaînes de caractères historiques (h3_resX_str) est formellement proscrit au profit exclusif du typage natif BIGINT[]. Application stricte du CRS [GLOBAL-ARC-37]."
+  description: "Contrats stricts pour l'indexation H3 et le filtrage post-clipping incluant has_name BOOLEAN à la racine. Application stricte du CRS [GLOBAL-ARC-37]."
 
 contracts:
   - executor: "exec_build_entity_store"
@@ -10,7 +10,7 @@ contracts:
     metadata:
       target_crs: "EPSG:3812"
       geometry: "Strict Multipart"
-      note: "Indexation H3 native sous forme vectorielle (BIGINT[]), simplification topologique et conversion Lambert 2008."
+      note: "Indexation H3 native sous forme vectorielle (BIGINT[]), propagation de has_name, simplification topologique et conversion Lambert 2008."
     columns:
       - name: "id"
         type: "VARCHAR"
@@ -22,6 +22,8 @@ contracts:
         type: "VARCHAR"
       - name: "version"
         type: "INTEGER"
+      - name: "has_name"
+        type: "BOOLEAN"
       - name: "misc"
         type: "STRUCT"
       - name: "h3_resX"

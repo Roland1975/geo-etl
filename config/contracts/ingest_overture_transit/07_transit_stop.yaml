@@ -1,5 +1,5 @@
 # config/contracts/ingest_overture_transit/07_transit_stop.yaml
-# VERSION ID: 03
+# VERSION ID: 04
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "transit"
@@ -7,7 +7,7 @@ contracts:
     metadata:
       target_crs: "OGC:CRS84"
       geometry: "Native GTFS"
-      note: "Ingestion de la baseline GTFS enrichie des modes multimodaux (stop_tram, stop_bus, stop_metro, stop_rail)."
+      note: "Ingestion de la baseline GTFS enrichie de has_name et des modes multimodaux (stop_tram, stop_bus, stop_metro, stop_rail)."
     columns:
       - name: "id"
         type: "VARCHAR"
@@ -19,6 +19,8 @@ contracts:
         type: "VARCHAR"
       - name: "version"
         type: "INTEGER"
+      - name: "has_name"
+        type: "BOOLEAN"
       - name: "misc"
         type: "STRUCT(operator VARCHAR, name VARCHAR, stop_code VARCHAR, route_type VARCHAR, route_types VARCHAR[])"
     semantic_mapping:
@@ -28,6 +30,7 @@ contracts:
         theme: { path: "theme", source_type: "VARCHAR" }
         type: { path: "type", source_type: "VARCHAR" }
         version: { path: "version", source_type: "INTEGER" }
+        has_name: { path: "(NULLIF(TRIM(misc.name), '') IS NOT NULL)", source_type: "BOOLEAN" }
       misc:
         operator: { path: "misc.operator", source_type: "VARCHAR" }
         name: { path: "misc.name", source_type: "VARCHAR" }

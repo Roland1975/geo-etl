@@ -1,5 +1,5 @@
 # core/logic_build_isochrones.py
-# VERSION ID: 53
+# VERSION ID: 54
 
 import json
 import ast
@@ -11,12 +11,11 @@ from typing import List, Dict, Any, Optional
 
 from core.base_processor import BaseMapReduceProcessor
 from core.udfs_spatial import (
-    adaptive_hull_wkb,
     parse_hull_profile,
     safe_register_udf
 )
 from core.udfs_morpho_hull import get_hull_sql_expression
-from core.udfs_matrix import h3_polyfill_udf, build_valhalla_isochrone_udf
+from core.udfs_matrix import build_valhalla_isochrone_udf
 from core.parquet_contracts import ParquetContractValidator
 from steps.utils_execution import get_docker_stats, format_dual_docker_telemetry
 
@@ -75,8 +74,6 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
 
     def _register_udfs(self, target_conn: duckdb.DuckDBPyConnection) -> None:
         super()._register_udfs(target_conn)
-        safe_register_udf(target_conn, "adaptive_hull_wkb", adaptive_hull_wkb, [bytes, str, float, float], bytes, null_handling="special")
-        safe_register_udf(target_conn, "h3_polyfill_udf", h3_polyfill_udf, [bytes, int], "BIGINT[]", null_handling="special")
         valhalla_wkb_udf = build_valhalla_isochrone_udf(
             self.api_url, self.smoothing_profiles, self._update_progress, self.valhalla_timeout_sec, transit_date_time=self.transit_date_time
         )
@@ -138,7 +135,7 @@ class ValhallaRoutingProcessor(BaseMapReduceProcessor):
         origins_table = f"tmp_origins_master_{output_table_name}"
         self.conn.execute(f"""
             CREATE TEMP TABLE {origins_table} AS
-            SELECT {orig_col}::BIGINT AS origin_h3_cell, h3_to_parent_udf({orig_col}, 8)::BIGINT AS macro_cell_res8,
+            SELECT {orig_col}::BIGINT AS origin_h3_cell, h3_to_parent_macro({orig_col}, 8)::BIGINT AS macro_cell_res8,
                    h3_cell_to_lng_udf({anchor_col}) AS lon, h3_cell_to_lat_udf({anchor_col}) AS lat
             FROM {source_expression} WHERE {class_filter} ORDER BY origin_h3_cell ASC
         """)
