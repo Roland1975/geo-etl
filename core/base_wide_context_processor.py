@@ -1,8 +1,9 @@
 # core/base_wide_context_processor.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from typing import Dict, List, Optional, Tuple
 from core.base_processor import BaseProcessor
+from core.utils_super_entity import build_road_transit_co_presence_sql
 
 BUILDING_SUBTYPES: Tuple[str, ...] = (
     "residential", "commercial", "industrial", "education", "civic",
@@ -37,7 +38,7 @@ class BaseWideContextProcessor(BaseProcessor):
     """
     [REG-WIDE-01], [REG-SUPER-01] & [GLOBAL-ARC-31] Shared OOP Base Processor for Stage 51 & Stage 52.
     Consumes pre-computed `topo_flags` and imputed building categories from Stage 18 (`super_entities_atomic`)
-    with automatic fallback to raw topological calculation when Stage 18 is absent.
+    with automatic fallback to `build_road_transit_co_presence_sql` when Stage 18 is absent.
     """
     BUILDING_SUBTYPES = BUILDING_SUBTYPES
     ROAD_CLASSES = ROAD_CLASSES
@@ -65,16 +66,6 @@ class BaseWideContextProcessor(BaseProcessor):
             + [f"COALESCE(BOOL_OR(tok IN ('route_{m}', '{i}')), FALSE) AS has_route_{m}" for i, m in enumerate(TRANSIT_MODES)]
             + [f"COALESCE(BOOL_OR(tok IN ('stop_{m}', '{i}')), FALSE) AS has_stop_{m}" for i, m in enumerate(TRANSIT_MODES)]
         )
-
-    def _resolve_co_presence_cell_expr(self, tbl: str) -> Optional[Tuple[str, str]]:
-        cols = self.get_relation_columns(tbl)
-        if "h3_res9" in cols:
-            return "unnest(h3_res9)::BIGINT", "h3_res9 IS NOT NULL"
-        if "h3_cell" in cols:
-            return "h3_cell::BIGINT", "h3_cell IS NOT NULL AND h3_cell > 0"
-        if "h3_res10" in cols:
-            return "h3_to_parent_macro(unnest(h3_res10), 9)::BIGINT", "h3_res10 IS NOT NULL"
-        return None
 
     def build_transport_token_unions(self, flt_tables: Dict[str, str], include_geom: bool = False) -> List[str]:
         geom_col = ", geometry" if include_geom else ""
@@ -130,19 +121,7 @@ class BaseWideContextProcessor(BaseProcessor):
                 return
         if not topo_store_expr:
             return
-        road_cte = "SELECT ''::VARCHAR AS segment_id, 0::BIGINT AS h3_co WHERE 1=0"
-        if "transportation_segment" in flt_tables:
-            r_tbl = flt_tables["transportation_segment"]
-            r_co = self._resolve_co_presence_cell_expr(r_tbl)
-            if r_co:
-                road_cte = f"SELECT {self.resolve_entity_id_expr(r_tbl)}::VARCHAR AS segment_id, {r_co[0]} AS h3_co FROM {r_tbl} WHERE {r_co[1]}"
-        t_unions: List[str] = []
-        for k, tv, bv in (("transit_route", "('0', 'route_tram', 'tram')", "('3', 'route_bus', 'bus')"), ("transit_stop", "('0', 'stop_tram', 'tram')", "('3', 'stop_bus', 'bus')")):
-            if k in flt_tables:
-                t_co = self._resolve_co_presence_cell_expr(flt_tables[k])
-                if t_co:
-                    t_unions.append(f"SELECT {t_co[0]} AS h3_co, CASE WHEN COALESCE(CAST(misc.route_type AS VARCHAR), '') IN {tv} THEN 'tram' WHEN COALESCE(CAST(misc.route_type AS VARCHAR), '') IN {bv} THEN 'bus' ELSE 'other' END AS t_mode FROM {flt_tables[k]} WHERE {t_co[1]}")
-        t_cte = " UNION ALL ".join(t_unions) if t_unions else "SELECT 0::BIGINT AS h3_co, ''::VARCHAR AS t_mode WHERE 1=0"
+        road_cte, t_cte = build_road_transit_co_presence_sql(self, flt_tables)
         self.conn.execute(
             f"INSERT INTO {out_temp_table} WITH road_cells AS ({road_cte}), "
             f"qualified_segments AS (SELECT r.segment_id, COALESCE(BOOL_OR(t.t_mode = 'tram'), FALSE) AS seg_has_tram, COALESCE(BOOL_OR(t.t_mode = 'bus'), FALSE) AS seg_has_bus FROM road_cells r LEFT JOIN ({t_cte}) t ON r.h3_co = t.h3_co GROUP BY r.segment_id), "

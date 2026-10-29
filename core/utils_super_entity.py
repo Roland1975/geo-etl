@@ -1,5 +1,5 @@
 # core/utils_super_entity.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -45,7 +45,10 @@ def register_lexical_macros(conn: duckdb.DuckDBPyConnection, config: Dict[str, A
     return f"CASE {' '.join(cases)} ELSE 'GENERAL' END" if cases else "'GENERAL'"
 
 
-def _resolve_co_presence_cell_expr(proc: BaseProcessor, tbl: str) -> Optional[Tuple[str, str]]:
+def resolve_co_presence_cell_expr(proc: BaseProcessor, tbl: str) -> Optional[Tuple[str, str]]:
+    """
+    [REG-SUPER-01] & [REG-WIDE-01] Resolves the H3 Resolution 9 co-presence cell expression and filter.
+    """
     cols = proc.get_relation_columns(tbl)
     if "h3_res9" in cols:
         return "unnest(h3_res9)::BIGINT", "h3_res9 IS NOT NULL"
@@ -54,6 +57,39 @@ def _resolve_co_presence_cell_expr(proc: BaseProcessor, tbl: str) -> Optional[Tu
     if "h3_res10" in cols:
         return "h3_to_parent_macro(unnest(h3_res10), 9)::BIGINT", "h3_res10 IS NOT NULL"
     return None
+
+
+def build_road_transit_co_presence_sql(
+    proc: BaseProcessor,
+    flt_tables: Dict[str, str]
+) -> Tuple[str, str]:
+    """
+    [REG-GEO-02], [REG-SUPER-01] & [GLOBAL-ARC-31] Shared SQL CTE generator for H3 Res 9
+    Road Segment <-> Surface Transit (Tram/Bus) co-presence qualification.
+    """
+    road_cell_cte = "SELECT ''::VARCHAR AS segment_id, 0::BIGINT AS h3_co WHERE 1=0"
+    if "transportation_segment" in flt_tables:
+        r_tbl = flt_tables["transportation_segment"]
+        r_co = resolve_co_presence_cell_expr(proc, r_tbl)
+        if r_co:
+            r_id = proc.resolve_entity_id_expr(r_tbl)
+            road_cell_cte = f"SELECT {r_id}::VARCHAR AS segment_id, {r_co[0]} AS h3_co FROM {r_tbl} WHERE {r_co[1]}"
+
+    t_unions: List[str] = []
+    for k, tv, bv in (
+        ("transit_route", "('0', 'route_tram', 'tram')", "('3', 'route_bus', 'bus')"),
+        ("transit_stop", "('0', 'stop_tram', 'tram')", "('3', 'stop_bus', 'bus')")
+    ):
+        if k in flt_tables:
+            t_co = resolve_co_presence_cell_expr(proc, flt_tables[k])
+            if t_co:
+                t_unions.append(
+                    f"SELECT {t_co[0]} AS h3_co, CASE WHEN COALESCE(CAST(misc.route_type AS VARCHAR), '') IN {tv} "
+                    f"THEN 'tram' WHEN COALESCE(CAST(misc.route_type AS VARCHAR), '') IN {bv} THEN 'bus' ELSE 'other' END AS t_mode "
+                    f"FROM {flt_tables[k]} WHERE {t_co[1]}"
+                )
+    t_cte = " UNION ALL ".join(t_unions) if t_unions else "SELECT 0::BIGINT AS h3_co, ''::VARCHAR AS t_mode WHERE 1=0"
+    return road_cell_cte, t_cte
 
 
 def build_div_and_topo_lookups(
@@ -88,7 +124,6 @@ def build_div_and_topo_lookups(
 
     road_expr = flt_tables["transportation_segment"] if "transportation_segment" in flt_tables else None
     road_name_cte = "SELECT ''::VARCHAR AS segment_id, ''::VARCHAR AS r_fr, ''::VARCHAR AS r_nl WHERE 1=0"
-    road_cell_cte = "SELECT ''::VARCHAR AS segment_id, 0::BIGINT AS h3_co WHERE 1=0"
     if road_expr and proc.get_relation_columns(road_expr):
         r_id = proc.resolve_entity_id_expr(road_expr)
         r_res = conn.execute(f"DESCRIBE SELECT misc FROM {road_expr}").fetchone()
@@ -96,17 +131,8 @@ def build_div_and_topo_lookups(
         n_fr = "COALESCE(misc.name_fr, misc.name)" if "name_fr" in r_keys else ("misc.name" if "name" in r_keys else "NULL")
         n_nl = "COALESCE(misc.name_nl, misc.name)" if "name_nl" in r_keys else ("misc.name" if "name" in r_keys else "NULL")
         road_name_cte = f"SELECT {r_id}::VARCHAR AS segment_id, FIRST(norm_lex({n_fr})) AS r_fr, FIRST(norm_lex({n_nl})) AS r_nl FROM {road_expr} GROUP BY 1"
-        r_co = _resolve_co_presence_cell_expr(proc, road_expr)
-        if r_co:
-            road_cell_cte = f"SELECT {r_id}::VARCHAR AS segment_id, {r_co[0]} AS h3_co FROM {road_expr} WHERE {r_co[1]}"
 
-    t_unions: List[str] = []
-    for k, tv, bv in (("transit_route", "('0', 'route_tram', 'tram')", "('3', 'route_bus', 'bus')"), ("transit_stop", "('0', 'stop_tram', 'tram')", "('3', 'stop_bus', 'bus')")):
-        if k in flt_tables:
-            t_co = _resolve_co_presence_cell_expr(proc, flt_tables[k])
-            if t_co:
-                t_unions.append(f"SELECT {t_co[0]} AS h3_co, CASE WHEN COALESCE(CAST(misc.route_type AS VARCHAR), '') IN {tv} THEN 'tram' WHEN COALESCE(CAST(misc.route_type AS VARCHAR), '') IN {bv} THEN 'bus' ELSE 'other' END AS t_mode FROM {flt_tables[k]} WHERE {t_co[1]}")
-    t_cte = " UNION ALL ".join(t_unions) if t_unions else "SELECT 0::BIGINT AS h3_co, ''::VARCHAR AS t_mode WHERE 1=0"
+    road_cell_cte, t_cte = build_road_transit_co_presence_sql(proc, flt_tables)
 
     conn.execute(f"""
         INSERT INTO tmp_topo_lookup

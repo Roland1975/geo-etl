@@ -1,5 +1,5 @@
 # Makefile
-# VERSION ID: 28
+# VERSION ID: 29
 
 # Détection de l'environnement (Hôte vs DevContainer)
 DOCKER_ENV := $(wildcard /.dockerenv)
@@ -182,8 +182,8 @@ test:
 	fi
 
 doc:
-	@if [ -z "$(v)" ] || [ -z "$(r)" ]; then echo "❌ Usage : make doc v=vX.XX r=data/runs/ISO_XXXXXX"; exit 1; fi
-	@$(EXEC_PY) tools/generate_docs.py $(v) --run-dir $(r)
+	@if [ -z "$(v)" ] \vert{}\vert{} [ -z "$(r)" ]; then echo "❌ Usage : make doc v=vX.XX r=data/runs/ISO_XXXXXX"; exit 1; fi
+	@$(EXEC_PY) tools/generate_docs.py $(v) --run-dir$(r)
 
 export:
 	@if [ -z "$(v)" ]; then echo "❌ Usage : make export v=vX.XX [yaml=1] [all=1] [inc=\"file1,dir/*\"] [excl=\"file1,dir/*\"]"; exit 1; fi
@@ -192,6 +192,15 @@ export:
 	if [ -n "$(all)" ]; then CMD="$$CMD --all"; fi; \
 	if [ -n "$(inc)" ]; then CMD="$$CMD --inc \"$(inc)\""; fi; \
 	if [ -n "$(excl)" ]; then CMD="$$CMD --excl \"$(excl)\""; fi; \
+	$(EXEC_SH) "$$CMD"
+
+export_validate:
+	@echo "=================================================="
+	@echo "📋 EXPORTING RUN VALIDATION BUNDLE..."
+	@echo "=================================================="
+	@CMD="python tools/export_validate.py"; \
+	if [ -n "$(run)" ]; then CMD="$$CMD --run \"$(run)\""; fi; \
+	if [ -n "$(incl)" ]; then CMD="$$CMD --incl \"$(incl)\""; fi; \
 	$(EXEC_SH) "$$CMD"
 
 release:

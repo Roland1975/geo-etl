@@ -1,5 +1,5 @@
 # tests/global_arc/test_GLOBAL_ARC_35_dag_dispatcher.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 import re
 import pytest
@@ -75,12 +75,12 @@ def test_GLOBAL_ARC_35_dag_fail_fast_on_executor_error(tmp_path: Path) -> None:
 def test_GLOBAL_ARC_35_no_legacy_alias_identifiers() -> None:
     """
     [GLOBAL-ARC-35] & [PRIMARY_KEY_ID_NOMENCLATURE] Meta-Test.
-    1. Scans core/, executors/, steps/, config/, tools/, and active docs/vX.XX/yaml/ to ensure zero legacy
-       'alias_XX__', 'alias_mapping', or 'ALIAS_*' identifiers remain in filenames or contents.
+    1. Scans core/, executors/, steps/, config/, tools/, docs/guides/, README.md, and active docs/vX.XX/yaml/
+       to ensure zero legacy 'alias_XX__', 'alias_mapping', 'ALIAS_*', or 'assemble_metrics' identifiers remain.
     2. Scans core/, executors/, steps/, and tools/ to forbid hardcoded prefixed stage strings
        ("<idx:02d>_<stage_id>" or "stage_<idx:02d>").
     """
-    legacy_pattern = re.compile(r"(alias_\d+__|alias_mapping|ALIAS_[A-Z_]+)")
+    legacy_pattern = re.compile(r"(alias_\d+__|alias_mapping|ALIAS_[A-Z_]+|assemble_metrics)")
     stage_ids = [
         str(entry["id"]) for entry in get_mock_config()["dag.execution_order"] if isinstance(entry, dict)
     ]
@@ -96,10 +96,15 @@ def test_GLOBAL_ARC_35_no_legacy_alias_identifiers() -> None:
         Path("steps"),
         Path("config"),
         Path("tools"),
+        Path("docs/guides"),
         Path(f"docs/{latest_ver}/yaml")
     ]
     code_dirs = {Path("core"), Path("executors"), Path("steps"), Path("tools")}
     violations = []
+
+    readme_path = Path("README.md")
+    if readme_path.exists() and legacy_pattern.search(readme_path.read_text(encoding="utf-8")):
+        violations.append("Content violation in README.md")
 
     for d in target_dirs:
         if not d.exists():
@@ -109,7 +114,7 @@ def test_GLOBAL_ARC_35_no_legacy_alias_identifiers() -> None:
                 continue
             if legacy_pattern.search(fpath.name):
                 violations.append(f"Filename violation: {fpath.as_posix()}")
-            if fpath.suffix in {".py", ".sql", ".ini", ".yaml", ".j2"}:
+            if fpath.suffix in {".py", ".sql", ".ini", ".yaml", ".j2", ".md"}:
                 content = read_code_without_comments(fpath, strip_sql_comments=(fpath.suffix == ".sql"))
                 if legacy_pattern.search(content):
                     violations.append(f"Content violation in {fpath.as_posix()}")
@@ -124,6 +129,9 @@ def test_GLOBAL_ARC_35_no_legacy_alias_identifiers() -> None:
     for test_file in sorted(Path("tests").rglob("*.py")):
         if legacy_pattern.search(test_file.name):
             violations.append(f"Test filename violation: {test_file.as_posix()}")
+        if test_file.name != "test_GLOBAL_ARC_35_dag_dispatcher.py":
+            if legacy_pattern.search(read_code_without_comments(test_file)):
+                violations.append(f"Test content violation in {test_file.as_posix()}")
 
     if violations:
         pytest.fail(
