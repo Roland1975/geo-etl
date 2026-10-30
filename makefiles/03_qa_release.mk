@@ -1,5 +1,5 @@
 # makefiles/03_qa_release.mk
-# VERSION ID: 01
+# VERSION ID: 02
 
 test:
 	@echo "=================================================="
@@ -26,7 +26,7 @@ export:
 	if [ -n "$(excl)" ]; then CMD="$$CMD --excl \"$(excl)\""; fi; \
 	$(EXEC_SH) "$$CMD"
 
-export_validate:
+export_validate export_validation:
 	@echo "=================================================="
 	@echo "📋 EXPORTING RUN VALIDATION BUNDLE..."
 	@echo "=================================================="

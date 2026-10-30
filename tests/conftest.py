@@ -1,14 +1,17 @@
 # tests/conftest.py
-# VERSION ID: 45
+# VERSION ID: 46
 
 import copy
-import importlib.util
 from pathlib import Path
-from typing import Any, Dict, Generator, List
+from typing import Any, Dict, Generator, Optional
 import duckdb
 import pytest
 
-_MOCK_FRAGMENTS_CACHE: List[Dict[str, Any]] = []
+from config.settings import load_config
+from tests.mock_config import build_test_override_ini, format_test_override_delta
+
+_CACHED_TEST_CONFIG: Optional[Dict[str, Any]] = None
+_DELTA_PRINTED: bool = False
 
 
 @pytest.fixture
@@ -24,26 +27,27 @@ def memory_db() -> Generator[duckdb.DuckDBPyConnection, None, None]:
     conn.close()
 
 
-def get_mock_config() -> Dict[str, Any]:
+def get_mock_config(override_dir: Optional[Path] = None) -> Dict[str, Any]:
     """
-    [GLOBAL-ARC-25] & [GLOBAL-ARC-31] Dynamically loads and merges all modular
-    MOCK_CONFIG_FRAGMENT dictionaries from tests/mock_config/*.py in alphabetical order.
+    [GLOBAL-ARC-25] & [GLOBAL-ARC-28] Loads production SSOT config/ini/*.ini, applies the
+    dynamically generated tmp/test_override.ini, and prints the override delta once per session.
     """
-    global _MOCK_FRAGMENTS_CACHE
-    if not _MOCK_FRAGMENTS_CACHE:
-        frag_dir = Path(__file__).parent / "mock_config"
-        for py_file in sorted(frag_dir.glob("*.py")):
-            if py_file.name == "__init__.py":
-                continue
-            spec = importlib.util.spec_from_file_location(f"tests.mock_config.{py_file.stem}", py_file)
-            if spec and spec.loader:
-                mod = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(mod)
-                frag = getattr(mod, "MOCK_CONFIG_FRAGMENT", None)
-                if isinstance(frag, dict):
-                    _MOCK_FRAGMENTS_CACHE.append(frag)
+    global _CACHED_TEST_CONFIG, _DELTA_PRINTED
+    if override_dir is not None or _CACHED_TEST_CONFIG is None:
+        target_dir = override_dir if override_dir is not None else Path("tmp/test_override")
+        override_file = build_test_override_ini(target_dir / "test_override.ini")
+        prod_cfg = load_config(ini_dir_name="ini", apply_override=False)
+        merged_cfg = load_config(
+            ini_dir_name="ini",
+            override_dir_name=target_dir.as_posix(),
+            apply_override=True,
+        )
+        if not _DELTA_PRINTED or override_dir is not None:
+            print("\n" + format_test_override_delta(prod_cfg, merged_cfg, override_file))
+            if override_dir is None:
+                _DELTA_PRINTED = True
+        if override_dir is not None:
+            return dict(merged_cfg)
+        _CACHED_TEST_CONFIG = dict(merged_cfg)
 
-    merged: Dict[str, Any] = {}
-    for frag in _MOCK_FRAGMENTS_CACHE:
-        merged.update(copy.deepcopy(frag))
-    return merged
+    return copy.deepcopy(_CACHED_TEST_CONFIG)

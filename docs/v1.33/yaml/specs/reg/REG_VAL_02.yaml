@@ -1,0 +1,10 @@
+# docs/v1.33/yaml/specs/reg/REG_VAL_02.yaml
+# VERSION ID: 01
+specifications:
+  - id: "REG-VAL-02"
+    perimeters:
+      - "build_isochrones"
+    title: "Isochrone Reprojection"
+    description: "Force la reprojection immédiate des isochrones GeoJSON WGS84 renvoyés par l'API Valhalla vers le standard cartésien EPSG:3812 dès l'extraction dans build_isochrones."
+    implementation: "ST_Transform"
+    test_binding: "test_REG_VAL_02_reprojection.py"
