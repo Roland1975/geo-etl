@@ -1,5 +1,5 @@
 # executors/exec_reduce_res8_reports.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
 from pathlib import Path
@@ -26,7 +26,7 @@ class ReduceRes8ReportsExecutor(BaseExecutor):
             raw_cell_filter = self.config[f"{self.dag_id}.cell_filter"]
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing required key in {self.dag_id}: {e}")
-            raise
+            raise KeyError(f"[GLOBAL-ARC-25] Missing required key in {self.dag_id}: {e}") from e
 
         export_ascii_key = f"{self.dag_id}.export_ascii_txt"
         export_ascii = bool(self.config[export_ascii_key]) if export_ascii_key in self.config else True

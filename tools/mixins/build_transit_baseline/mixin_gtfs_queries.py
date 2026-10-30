@@ -1,5 +1,5 @@
 # tools/mixins/build_transit_baseline/mixin_gtfs_queries.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Optional
@@ -67,27 +67,51 @@ class GtfsQueriesMixin:
     def build_operator_route_query(
         operator_name: str, op_dir: Path, route_cases: str
     ) -> Optional[str]:
-        if not all((op_dir / f).exists() for f in ("shapes.txt", "trips.txt", "routes.txt")):
-            return None
         def_route = "route_rail" if operator_name.upper() == "SNCB" else "route_bus"
-        return f"""
-            SELECT '{operator_name}_' || r.route_id || '_' || s.shape_id AS id,
-                   ST_Multi(s.geometry) AS geometry, 'transit' AS theme, 'route' AS type, 1 AS version,
-                   {{'xmin': ST_XMin(s.geometry), 'ymin': ST_YMin(s.geometry),
-                     'xmax': ST_XMax(s.geometry), 'ymax': ST_YMax(s.geometry)}} AS bbox,
-                   current_timestamp::VARCHAR AS update_time,
-                   {{'operator': '{operator_name}', 'route_short_name': r.route_short_name,
-                     'route_long_name': r.route_long_name,
-                     'route_type': CASE {route_cases} ELSE '{def_route}' END}} AS misc
-            FROM (
-                SELECT shape_id,
-                       ST_MakeLine(list(ST_Point(TRY_CAST(shape_pt_lon AS DOUBLE), TRY_CAST(shape_pt_lat AS DOUBLE))
-                       ORDER BY TRY_CAST(shape_pt_sequence AS INTEGER))) AS geometry
-                FROM read_csv_auto('{op_dir.as_posix()}/shapes.txt', header=true, ALL_VARCHAR=TRUE) GROUP BY shape_id
-            ) s
-            JOIN (
-                SELECT DISTINCT t.shape_id, r.route_id, r.route_short_name, r.route_long_name, r.route_type
-                FROM read_csv_auto('{op_dir.as_posix()}/trips.txt', header=true, ALL_VARCHAR=TRUE) t
-                JOIN read_csv_auto('{op_dir.as_posix()}/routes.txt', header=true, ALL_VARCHAR=TRUE) r ON t.route_id = r.route_id
-            ) r ON s.shape_id = r.shape_id
-        """
+        if all((op_dir / f).exists() for f in ("shapes.txt", "trips.txt", "routes.txt")):
+            return f"""
+                SELECT '{operator_name}_' || r.route_id || '_' || s.shape_id AS id,
+                       ST_Multi(s.geometry) AS geometry, 'transit' AS theme, 'route' AS type, 1 AS version,
+                       {{'xmin': ST_XMin(s.geometry), 'ymin': ST_YMin(s.geometry),
+                         'xmax': ST_XMax(s.geometry), 'ymax': ST_YMax(s.geometry)}} AS bbox,
+                       current_timestamp::VARCHAR AS update_time,
+                       {{'operator': '{operator_name}', 'route_short_name': r.route_short_name,
+                         'route_long_name': r.route_long_name,
+                         'route_type': CASE {route_cases} ELSE '{def_route}' END}} AS misc
+                FROM (
+                    SELECT shape_id,
+                           ST_MakeLine(list(ST_Point(TRY_CAST(shape_pt_lon AS DOUBLE), TRY_CAST(shape_pt_lat AS DOUBLE))
+                           ORDER BY TRY_CAST(shape_pt_sequence AS INTEGER))) AS geometry
+                    FROM read_csv_auto('{op_dir.as_posix()}/shapes.txt', header=true, ALL_VARCHAR=TRUE) GROUP BY shape_id
+                ) s
+                JOIN (
+                    SELECT DISTINCT t.shape_id, r.route_id, r.route_short_name, r.route_long_name, r.route_type
+                    FROM read_csv_auto('{op_dir.as_posix()}/trips.txt', header=true, ALL_VARCHAR=TRUE) t
+                    JOIN read_csv_auto('{op_dir.as_posix()}/routes.txt', header=true, ALL_VARCHAR=TRUE) r ON t.route_id = r.route_id
+                ) r ON s.shape_id = r.shape_id
+            """
+        if all((op_dir / f).exists() for f in ("stop_times.txt", "stops.txt", "trips.txt", "routes.txt")):
+            return f"""
+                SELECT '{operator_name}_' || r.route_id AS id,
+                       ST_Multi(s.geometry) AS geometry, 'transit' AS theme, 'route' AS type, 1 AS version,
+                       {{'xmin': ST_XMin(s.geometry), 'ymin': ST_YMin(s.geometry),
+                         'xmax': ST_XMax(s.geometry), 'ymax': ST_YMax(s.geometry)}} AS bbox,
+                       current_timestamp::VARCHAR AS update_time,
+                       {{'operator': '{operator_name}', 'route_short_name': r.route_short_name,
+                         'route_long_name': r.route_long_name,
+                         'route_type': CASE {route_cases} ELSE '{def_route}' END}} AS misc
+                FROM (
+                    SELECT FIRST(t.route_id) AS route_id,
+                           ST_MakeLine(list(ST_Point(TRY_CAST(st_s.stop_lon AS DOUBLE), TRY_CAST(st_s.stop_lat AS DOUBLE))
+                           ORDER BY TRY_CAST(st.stop_sequence AS INTEGER))) AS geometry
+                    FROM read_csv_auto('{op_dir.as_posix()}/stop_times.txt', header=true, ALL_VARCHAR=TRUE) st
+                    JOIN read_csv_auto('{op_dir.as_posix()}/stops.txt', header=true, ALL_VARCHAR=TRUE) st_s ON st.stop_id = st_s.stop_id
+                    JOIN (
+                        SELECT route_id, FIRST(trip_id) AS rep_trip_id
+                        FROM read_csv_auto('{op_dir.as_posix()}/trips.txt', header=true, ALL_VARCHAR=TRUE) GROUP BY route_id
+                    ) t ON st.trip_id = t.rep_trip_id
+                    GROUP BY st.trip_id HAVING COUNT(*) >= 2
+                ) s
+                JOIN read_csv_auto('{op_dir.as_posix()}/routes.txt', header=true, ALL_VARCHAR=TRUE) r ON s.route_id = r.route_id
+            """
+        return None

@@ -1,5 +1,5 @@
 # core/udfs/udfs_h3_indexing.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
 from typing import Dict, List, Optional, Tuple
@@ -41,7 +41,7 @@ def _h3_to_polygon_wkt(h3_int: Optional[int]) -> Optional[str]:
         return f"POLYGON(({', '.join(coords)}))"
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] Failed H3 polygon WKT for {h3_int}: {e}")
-        raise e
+        raise RuntimeError(f"[GLOBAL-ARC-27] Failed H3 polygon WKT for {h3_int}: {e}") from e
 
 
 def _h3_to_polygon_wkt_arrow_udf(h3_col: pa.Array) -> pa.Array:
@@ -56,7 +56,7 @@ def _h3_cell_to_lat_udf(h3_index: Optional[int]) -> float:
         return float(_CELL_TO_LATLNG(hex(h3_index)[2:])[0])
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] Failed H3 lat for {h3_index}: {e}")
-        raise e
+        raise RuntimeError(f"[GLOBAL-ARC-27] Failed H3 lat for {h3_index}: {e}") from e
 
 
 def _h3_cell_to_lat_arrow_udf(h3_col: pa.Array) -> pa.Array:
@@ -71,7 +71,7 @@ def _h3_cell_to_lng_udf(h3_index: Optional[int]) -> float:
         return float(_CELL_TO_LATLNG(hex(h3_index)[2:])[1])
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] Failed H3 lng for {h3_index}: {e}")
-        raise e
+        raise RuntimeError(f"[GLOBAL-ARC-27] Failed H3 lng for {h3_index}: {e}") from e
 
 
 def _h3_cell_to_lng_arrow_udf(h3_col: pa.Array) -> pa.Array:
@@ -104,7 +104,7 @@ def _h3_to_parent_udf(h3_index: Optional[int], parent_res: int) -> int:
         return p_str if isinstance(p_str, int) else int(p_str, 16)
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] Failed H3 parent for {h3_index}: {e}")
-        raise e
+        raise RuntimeError(f"[GLOBAL-ARC-27] Failed H3 parent for {h3_index}: {e}") from e
 
 
 def _h3_to_parent_arrow_udf(h3_col: pa.Array, res_col: pa.Array) -> pa.Array:
@@ -125,7 +125,7 @@ def _h3_to_children_udf(h3_index: Optional[int], child_res: int) -> List[int]:
         return sorted(c if isinstance(c, int) else int(c, 16) for c in _CELL_TO_CHILDREN(hex(int(h3_index))[2:], int(child_res)))
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] Failed H3 children for {h3_index}: {e}")
-        raise e
+        raise RuntimeError(f"[GLOBAL-ARC-27] Failed H3 children for {h3_index}: {e}") from e
 
 
 def _h3_to_children_arrow_udf(h3_col: pa.Array, res_col: pa.Array) -> pa.Array:

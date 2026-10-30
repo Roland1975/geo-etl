@@ -1,5 +1,5 @@
 # executors/exec_map_res8_cube.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from pathlib import Path
@@ -23,7 +23,7 @@ class MapRes8CubeExecutor(BaseExecutor):
             active_res = int(self.config["global.active_h3_resolution"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing 'global.active_h3_resolution' in config: {e}")
-            raise
+            raise KeyError(f"[GLOBAL-ARC-25] Missing 'global.active_h3_resolution' in config: {e}") from e
 
         contract = ParquetContractValidator._get_contract("exec_map_res8_cube")
         out_table = f"out_res8_cube_res{active_res}"

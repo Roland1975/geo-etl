@@ -1,0 +1,49 @@
+# docs/v1.38/yaml/pipeline/build_division_store.yaml
+# VERSION ID: 03
+document:
+  title: "GEO ETL Pipeline - Build Division Store"
+  description: "Construction des 5 tables hiérarchiques de contours administratifs (L1 Country à L5 Neighborhood en EPSG:3812) avec réconciliation spatiale parent-enfant (ST_Intersects) et de la table de pont spatiale 100% plate en H3 Résolution 9 sans UNNEST SQL [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-33] [GLOBAL-ARC-36] [GLOBAL-ARC-37] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
+
+steps:
+  - id: "build_division_store"
+    title: "Build Division Store: 5-Level Administrative Contours & Flat H3 Res 9 Bridge"
+    qa_role: "division_store"
+    ini_keys:
+      - key: "build_division_store.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape des divisions administratives."
+      - key: "build_division_store.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Déclaration de la dépendance amont (['ingest_overture_transit'])."
+      - key: "build_division_store.load_[dep]_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Contrôle si le moteur consomme les données issues du run actif ou pioche dans le fallback."
+      - key: "build_division_store.point_fallback_buffer_m"
+        tag: "[GLOBAL-ARC-25]"
+        description: "Rayon métrique (25.0 m) appliqué aux nœuds division ponctuels dépourvus de polygone division_area."
+      - key: "global.toi"
+        tag: "[GLOBAL-DEF-TOI]"
+        description: "Emprise BBOX WGS84 du territoire d'intérêt filtrant les divisions actives."
+      - key: "global.active_h3_resolution"
+        tag: "[REG-H3-RES-01]"
+        description: "Résolution H3 active (9) utilisée pour construire la table de pont relationnelle plate."
+    data_flow:
+      read: "GeoParquets divisions_division.parquet et divisions_division_area.parquet résolus dynamiquement depuis ingest_overture_transit."
+      write: "5 fichiers de contours (division_L1_country.parquet à division_L5_neighborhood.parquet en EPSG:3812) et 1 fichier de pont plat (division_h3_res9_bridge.parquet) dans data/runs/ISO_XXXXXX/15_build_division_store/."
+    tasks:
+      - id: "1"
+        name: "Bilingual FR/NL Administrative Reconciliation, Spatial Parent Fallback & 5-Level Contour Export [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-37]"
+        details:
+          - "Reconcile Overture division_area polygons and division nodes intersecting global.toi with bilingual FR/NL labels (name, name_fr, name_nl) and parent_division_id lineage."
+          - "Resolve missing parent_division_id links via spatial ST_Intersects against higher-level divisions (ordered by hierarchy_level DESC, ST_Area ASC) before deterministic fallback."
+          - "Reproject global administrative boundaries to EPSG:3812 (ST_Multi, applying build_division_store.point_fallback_buffer_m on point-only divisions) and partition into 5 hierarchical contour tables (L1_country, L2_region, L3_admin, L4_locality, L5_neighborhood)."
+      - id: "2"
+        name: "Zero-UNNEST PyArrow Flat H3 Res 9 Spatial Bridge [GLOBAL-ARC-33] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]"
+        details:
+          - "Fetch TOI-clipped WGS84 WKB division geometries into Arrow memory buffers via to_arrow_table()."
+          - "Polyfill H3 cells at global.active_h3_resolution (9) and parent_res (8) directly into a 1D scalar PyArrow table (polyfill_divisions_to_flat_arrow_table) without any SQL UNNEST or BIGINT[] column."
+          - "Export sorted by (h3_cell, hierarchy_level, division_id) with ROW_GROUP_SIZE throttling [GLOBAL-ARC-43] and validate against contract_build_division_store.yaml [GLOBAL-ARC-36]."
+    business_logic: >
+      L'étape `build_division_store` isole la hiérarchie administrative Overture Maps en 5 tables de contours géométriques globaux (`L1_country` à `L5_neighborhood` en `EPSG:3812`) [GLOBAL-ARC-10] [GLOBAL-ARC-37] et 1 table de pont spatiale plate (`division_h3_res9_bridge.parquet`) [GLOBAL-ARC-45] sans jamais alourdir les autres tables du pipeline.
+      Lorsqu'une division enfant $L_k$ ne possède pas de `parent_division_id` explicite dans `misc.hierarchy`, le moteur résout son parent par intersection géométrique `ST_Intersects` avec les contours de niveau supérieur avant tout repli déterministe, et applique le rayon paramétrique `build_division_store.point_fallback_buffer_m` [GLOBAL-ARC-25] aux nœuds ponctuels sans polygone.
+      Le polyfill H3 Résolution 9 est exécuté en mémoire PyArrow (`polyfill_divisions_to_flat_arrow_table`) sans aucun `UNNEST` SQL [GLOBAL-ARC-33] [GLOBAL-ARC-49], puis trié physiquement par `(h3_cell, hierarchy_level, division_id)` [GLOBAL-ARC-50].

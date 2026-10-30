@@ -1,5 +1,5 @@
 # executors/exec_build_isochrones.py
-# VERSION ID: 21
+# VERSION ID: 22
 
 import logging
 from pathlib import Path
@@ -23,7 +23,7 @@ class BuildIsochronesExecutor(BaseRoutingExecutor):
             default_res = int(self.config["global.active_h3_resolution"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing 'global.active_h3_resolution' in config: {e}")
-            raise
+            raise KeyError(f"[GLOBAL-ARC-25] Missing 'global.active_h3_resolution' in config: {e}") from e
 
         contract = ParquetContractValidator.get_raw_isochrone_schema_contract()
         total_saved = 0

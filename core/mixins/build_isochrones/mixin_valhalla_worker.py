@@ -1,5 +1,5 @@
 # core/mixins/build_isochrones/mixin_valhalla_worker.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 
 class ValhallaWorkerMixin:
-    """[GLOBAL-ARC-31] & [GLOBAL-ARC-47] Telemetry progress & I/O chunk worker mixin for Stage 31[cite: 1]."""
+    """[GLOBAL-ARC-31] & [GLOBAL-ARC-47] Telemetry progress & I/O chunk worker mixin for Stage 31."""
     config: Dict[str, Any]
     total_calls: int
     processed_calls: int
@@ -81,6 +81,8 @@ class ValhallaWorkerMixin:
             )
         except Exception as e:
             logger.error(f"[GLOBAL-ARC-27] Critical Error in Valhalla Worker {chunk_id}: {e}")
-            raise e
+            raise RuntimeError(
+                f"[GLOBAL-ARC-27] Critical Error in Valhalla Worker {chunk_id}: {e}"
+            ) from e
         finally:
             conn_thread.close()

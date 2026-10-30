@@ -1,5 +1,5 @@
 # tests/reg/ingest_and_divisions/test_REG_DL_01_semantic_mapping.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from typing import Any, Dict
 
@@ -9,7 +9,7 @@ from tests.base_test import BaseGeoETLTest
 
 
 class TestRegDl01SemanticMapping(BaseGeoETLTest):
-    """[REG-DL-01] Validates Overture 2026-10-21.0 taxonomy.primary, ST_Intersects division_area filtering & off-BBOX division node survival."""
+    """[REG-DL-01] Validates Overture 2026-10-21.0 taxonomy.primary, ST_Intersects division_area, and SNCB route_rail fallback."""
 
     def test_REG_DL_01_data_driven_semantic_mapping(self) -> None:
         out_file = self.tmp_path / "mapped_test.parquet"
@@ -47,55 +47,42 @@ class TestRegDl01SemanticMapping(BaseGeoETLTest):
         ).fetchone()
         assert res == ("places", "place", "Test Cafe", "cafe", "cafe", "open", "Uccle", "1180", "BRU")
 
-        div_area_raw_contract = {
-            "id": "VARCHAR", "division_id": "VARCHAR", "geometry": "GEOMETRY", "version": "INTEGER",
-            "names": "STRUCT(primary VARCHAR)", "subtype": "VARCHAR", "admin_level": "INTEGER",
-            "class": "VARCHAR", "country": "VARCHAR", "region": "VARCHAR",
-            "is_land": "BOOLEAN", "is_territorial": "BOOLEAN",
-        }
-        div_area_rows = [
-            {
-                "id": "'area_be_land'", "division_id": "'div_be'",
-                "geometry": "ST_GeomFromText('POLYGON((4.34 50.80, 4.34 50.82, 4.37 50.82, 4.37 50.80, 4.34 50.80))')",
-                "version": "1", "names": "{'primary': 'Belgique'}", "subtype": "'country'", "admin_level": "1",
-                "class": "'land'", "country": "'BE'", "region": "NULL", "is_land": "TRUE", "is_territorial": "TRUE",
-            },
-            {
-                "id": "'area_be_maritime'", "division_id": "'div_be_sea'",
-                "geometry": "ST_GeomFromText('POLYGON((4.34 50.80, 4.34 50.82, 4.37 50.82, 4.37 50.80, 4.34 50.80))')",
-                "version": "1", "names": "{'primary': 'Mer du Nord'}", "subtype": "'country'", "admin_level": "1",
-                "class": "'maritime'", "country": "'BE'", "region": "NULL", "is_land": "FALSE", "is_territorial": "FALSE",
-            },
-            {
-                "id": "'area_fr_out'", "division_id": "'div_fr'",
-                "geometry": "ST_GeomFromText('POLYGON((2.0 48.0, 2.0 49.0, 3.0 49.0, 3.0 48.0, 2.0 48.0))')",
-                "version": "1", "names": "{'primary': 'France'}", "subtype": "'country'", "admin_level": "1",
-                "class": "'land'", "country": "'FR'", "region": "NULL", "is_land": "TRUE", "is_territorial": "TRUE",
-            },
-        ]
-        raw_div_file = self.given_parquet("mock_raw_div", div_area_raw_contract, div_area_rows, filename="raw_div_area.parquet")
-        out_div_file = self.tmp_path / "mapped_div_area.parquet"
-        div_area_contract: Dict[str, Any] = next(
-            c for c in ssot["contracts"] if c.get("theme") == "divisions" and c.get("type") == "division_area"
-        )
-        cnt_div = proc.process_raw_download(raw_div_file, out_div_file, div_area_contract)
-        assert cnt_div == 1
+        ov_dir = self.tmp_path / "data/in/overture/2026-10-21.0/test_toi"
+        ov_dir.mkdir(parents=True, exist_ok=True)
+        self.config["global.overture_base_dir"] = (self.tmp_path / "data/in/overture").as_posix()
+        self.config["ingest_overture_transit.overture_release"] = "2026-10-21.0"
+        self.config["ingest_overture_transit.overture_source_dataset"] = "test_toi"
 
-        div_node_raw_contract = {
+        seg_raw_contract = {
             "id": "VARCHAR", "geometry": "GEOMETRY", "version": "INTEGER",
-            "names": "STRUCT(primary VARCHAR)", "subtype": "VARCHAR", "admin_level": "INTEGER",
-            "class": "VARCHAR", "country": "VARCHAR", "region": "VARCHAR",
-            "parent_division_id": "VARCHAR", "hierarchies": "STRUCT(division_id VARCHAR, subtype VARCHAR, \"name\" VARCHAR)[][]",
+            "names": "STRUCT(primary VARCHAR)", "subtype": "VARCHAR", "class": "VARCHAR",
         }
-        div_node_rows = [{
-            "id": "'div_be'", "geometry": "ST_GeomFromText('POINT(4.66 50.64)')", "version": "1",
-            "names": "{'primary': 'Belgique'}", "subtype": "'country'", "admin_level": "1",
-            "class": "NULL", "country": "'BE'", "region": "NULL", "parent_division_id": "NULL",
-            "hierarchies": "[[{'division_id': 'div_be', 'subtype': 'country', 'name': 'Belgique'}]]",
-        }]
-        raw_node_file = self.given_parquet("mock_raw_div_node", div_node_raw_contract, div_node_rows, filename="raw_div_node.parquet")
-        out_node_file = self.tmp_path / "mapped_div_node.parquet"
-        div_node_contract: Dict[str, Any] = next(
-            c for c in ssot["contracts"] if c.get("theme") == "divisions" and c.get("type") == "division"
+        seg_pq = ov_dir / "raw_transportation_segment_test_toi.parquet"
+        self.given_table(
+            "mock_raw_seg_rail", seg_raw_contract,
+            [{
+                "id": "'rail_line_26'", "geometry": "ST_GeomFromText('LINESTRING(4.35 50.80, 4.36 50.81)')",
+                "version": "1", "names": "{'primary': 'Ligne 26 SNCB'}", "subtype": "'rail'", "class": "'standard_gauge'",
+            }],
         )
-        assert proc.process_raw_download(raw_node_file, out_node_file, div_node_contract) == 1
+        self.db.execute(f"COPY mock_raw_seg_rail TO '{seg_pq.as_posix()}' (FORMAT PARQUET)")
+
+        tr_base_dir = self.tmp_path / "data/baselines/transit"
+        tr_base_dir.mkdir(parents=True, exist_ok=True)
+        tr_raw_pq = tr_base_dir / "transit_route_baseline.parquet"
+        tr_contract: Dict[str, Any] = next(
+            c for c in ssot["contracts"] if c.get("theme") == "transit" and c.get("type") == "route"
+        )
+        self.given_table(
+            "mock_tr_base",
+            {"id": "VARCHAR", "geometry": "GEOMETRY", "theme": "VARCHAR", "type": "VARCHAR", "version": "INTEGER", "misc": "STRUCT(operator VARCHAR, route_short_name VARCHAR, route_long_name VARCHAR, route_type VARCHAR)"},
+            [{"id": "'STIB_51'", "geometry": "ST_GeomFromText('LINESTRING(4.34 50.81, 4.35 50.81)')", "theme": "'transit'", "type": "'route'", "version": "1", "misc": "{'operator': 'STIB', 'route_short_name': '51', 'route_long_name': 'Stade - Van Haelen', 'route_type': '0'}"}],
+        )
+        self.db.execute(f"COPY mock_tr_base TO '{tr_raw_pq.as_posix()}' (FORMAT PARQUET)")
+
+        out_tr_file = self.tmp_path / "mapped_transit_route.parquet"
+        assert proc.process_raw_download(tr_raw_pq, out_tr_file, tr_contract) == 2
+        rail_rows = self.db.execute(
+            f"SELECT id, misc.operator, misc.route_type FROM read_parquet('{out_tr_file.as_posix()}') WHERE misc.route_type = 'route_rail'"
+        ).fetchall()
+        assert rail_rows == [("SNCB_rail_line_26", "SNCB", "route_rail")]

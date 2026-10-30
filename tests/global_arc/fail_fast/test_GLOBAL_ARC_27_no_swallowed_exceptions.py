@@ -1,15 +1,16 @@
 # tests/global_arc/fail_fast/test_GLOBAL_ARC_27_no_swallowed_exceptions.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import ast
 from pathlib import Path
 import pytest
 
 from tests.base_test import BaseGeoETLTest
+from tools.audit_workspace import AuditWorkspaceTool
 
 
 class TestGlobalArc27NoSwallowedExceptions(BaseGeoETLTest):
-    """[GLOBAL-ARC-27] AST Meta-Test forbidding silent 'except Exception: pass' across 100% of production code."""
+    """[GLOBAL-ARC-27] AST Meta-Test forbidding silent catches, bare 'raise e', and untagged exceptions."""
 
     def test_GLOBAL_ARC_27_no_swallowed_exceptions_in_executors_and_processors(self) -> None:
         target_files = [Path("main.py")]
@@ -33,8 +34,26 @@ class TestGlobalArc27NoSwallowedExceptions(BaseGeoETLTest):
                     if is_broad and any(isinstance(stmt, (ast.Pass, ast.Continue)) for stmt in node.body):
                         violations.append(f"{py_file.as_posix()}:{node.lineno}")
 
+        raise_err, sig_err = AuditWorkspaceTool.collect_untagged_raises_and_defaults(Path("."), target_files)
+        violations.extend(raise_err)
+        violations.extend(sig_err)
+
+        bad_py = self.tmp_path / "bad_raise.py"
+        bad_py.write_text(
+            "def f():\n"
+            "    try:\n"
+            "        pass\n"
+            "    except Exception as e:\n"
+            "        raise e\n"
+            "def g():\n"
+            "    raise ValueError('untagged error')\n",
+            encoding="utf-8",
+        )
+        neg_raise, _ = AuditWorkspaceTool.collect_untagged_raises_and_defaults(self.tmp_path, [bad_py])
+        assert len(neg_raise) == 2
+
         if violations:
             pytest.fail(
-                "[GLOBAL-ARC-27] Silent 'except Exception: pass/continue' detected in production code:\n"
+                "[GLOBAL-ARC-27] Exception or signature guardrail violation in production code:\n"
                 + "\n".join(violations)
             )

@@ -1,6 +1,10 @@
 # tools/mixins/audit_workspace/__init__.py
-# VERSION ID: 01
+# VERSION ID: 02
 
+from tools.mixins.audit_workspace.mixin_exception_sig_auditor import (
+    FORBIDDEN_DEFAULT_SIGNATURES,
+    ExceptionAndSignatureAuditorMixin,
+)
 from tools.mixins.audit_workspace.mixin_line_header_auditor import (
     LineHeaderAuditorMixin,
 )
@@ -14,7 +18,9 @@ from tools.mixins.audit_workspace.mixin_stray_scanner import (
 __all__ = [
     "LEGACY_FILES_TO_ELIMINATE",
     "EXPECTED_MIXIN_SUBDIRS",
+    "FORBIDDEN_DEFAULT_SIGNATURES",
     "StrayScannerMixin",
     "StemAstAuditorMixin",
     "LineHeaderAuditorMixin",
+    "ExceptionAndSignatureAuditorMixin",
 ]

@@ -1,5 +1,5 @@
 # executors/exec_build_super_entity_store.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from pathlib import Path
@@ -45,7 +45,9 @@ class BuildSuperEntityStoreExecutor(BaseExecutor):
             _ = self.config[f"{self.dag_id}.semantic_hosting_categories"]
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}")
-            raise
+            raise KeyError(
+                f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}"
+            ) from e
 
         flt_tables, div_expr, topo_expr = self._discover_inputs()
         contract_atomic = ParquetContractValidator.get_super_entities_atomic_contract()

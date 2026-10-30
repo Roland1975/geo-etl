@@ -1,5 +1,5 @@
 # core/mixins/base_mapreduce/mixin_batch_concurrency.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import concurrent.futures
 import logging
@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 class BatchConcurrencyMixin:
     """
     [GLOBAL-ARC-27], [GLOBAL-ARC-31], [GLOBAL-ARC-41] & [GLOBAL-ARC-48]
-    Disjoint batching and Spawn ProcessPoolExecutor orchestration mixin[cite: 1].
+    Disjoint batching and Spawn ProcessPoolExecutor orchestration mixin.
     """
     config: Dict[str, Any]
 
@@ -41,7 +41,7 @@ class BatchConcurrencyMixin:
                 dynamic_batch_size = max(1, math.ceil(len(items) / max_workers))
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing explicit hardware constraint: {e}")
-            raise e
+            raise KeyError(f"[GLOBAL-ARC-25] Missing explicit hardware constraint: {e}") from e
 
         batches = [
             items[i : i + dynamic_batch_size]
@@ -85,4 +85,6 @@ class BatchConcurrencyMixin:
                     for f in futures_map.keys():
                         f.cancel()
                     executor.shutdown(wait=False, cancel_futures=True)
-                    raise e
+                    raise RuntimeError(
+                        f"[GLOBAL-ARC-27] Critical Error in Spawn Process Worker: {e}"
+                    ) from e

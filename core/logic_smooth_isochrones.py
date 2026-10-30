@@ -1,5 +1,5 @@
 # core/logic_smooth_isochrones.py
-# VERSION ID: 17
+# VERSION ID: 18
 
 import logging
 from pathlib import Path
@@ -75,7 +75,7 @@ class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
             costing, contour = str(profile["mode"]), int(profile["contour"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing mode or contour in profile: {e}")
-            raise e
+            raise KeyError(f"[GLOBAL-ARC-25] Missing mode or contour in profile: {e}") from e
 
         hull_cfg = parse_hull_profile(self.config, costing, contour)
         method = str(hull_cfg["method"]).lower()

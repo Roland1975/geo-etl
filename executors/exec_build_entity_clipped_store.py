@@ -1,5 +1,5 @@
 # executors/exec_build_entity_clipped_store.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from pathlib import Path
@@ -27,7 +27,9 @@ class BuildEntityClippedStoreExecutor(BaseExecutor):
             active_res = int(self.config["global.active_h3_resolution"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
-            raise
+            raise KeyError(
+                f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}"
+            ) from e
 
         contract = ParquetContractValidator.get_clipped_schema_contract(h3_resolutions)
         total_saved = 0

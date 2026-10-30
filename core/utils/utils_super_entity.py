@@ -1,5 +1,5 @@
 # core/utils/utils_super_entity.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -87,8 +87,18 @@ def build_div_and_topo_lookups(
                 'region_nl': FIRST(COALESCE(name_nl, name) ORDER BY division_id) FILTER (WHERE hierarchy_level = 2),
                 'admin_fr': FIRST(COALESCE(name_fr, name) ORDER BY division_id) FILTER (WHERE hierarchy_level = 3),
                 'admin_nl': FIRST(COALESCE(name_nl, name) ORDER BY division_id) FILTER (WHERE hierarchy_level = 3),
-                'locality_fr': FIRST(COALESCE(name_fr, name) ORDER BY division_id) FILTER (WHERE hierarchy_level = 4),
-                'locality_nl': FIRST(COALESCE(name_nl, name) ORDER BY division_id) FILTER (WHERE hierarchy_level = 4),
+                'locality_fr': COALESCE(
+                    FIRST(COALESCE(name_fr, name) ORDER BY division_id) FILTER (WHERE hierarchy_level = 4),
+                    FIRST(COALESCE(name_fr, name) ORDER BY division_id) FILTER (WHERE hierarchy_level = 3),
+                    FIRST(COALESCE(name_fr, name) ORDER BY division_id) FILTER (WHERE hierarchy_level = 2),
+                    FIRST(COALESCE(name_fr, name) ORDER BY division_id) FILTER (WHERE hierarchy_level = 1)
+                ),
+                'locality_nl': COALESCE(
+                    FIRST(COALESCE(name_nl, name) ORDER BY division_id) FILTER (WHERE hierarchy_level = 4),
+                    FIRST(COALESCE(name_nl, name) ORDER BY division_id) FILTER (WHERE hierarchy_level = 3),
+                    FIRST(COALESCE(name_nl, name) ORDER BY division_id) FILTER (WHERE hierarchy_level = 2),
+                    FIRST(COALESCE(name_nl, name) ORDER BY division_id) FILTER (WHERE hierarchy_level = 1)
+                ),
                 'neighborhood_fr': FIRST(COALESCE(name_fr, name) ORDER BY division_id) FILTER (WHERE hierarchy_level = 5),
                 'neighborhood_nl': FIRST(COALESCE(name_nl, name) ORDER BY division_id) FILTER (WHERE hierarchy_level = 5)
             }} FROM {div_bridge_expr} WHERE h3_cell IS NOT NULL GROUP BY h3_cell

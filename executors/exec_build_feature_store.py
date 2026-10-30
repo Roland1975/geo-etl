@@ -1,5 +1,5 @@
 # executors/exec_build_feature_store.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 import logging
 from pathlib import Path
@@ -65,7 +65,9 @@ class BuildFeatureStoreExecutor(BaseExecutor):
                 raise ValueError("[GLOBAL-ARC-25] global.h3_resolutions must be a non-empty list.")
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
-            raise
+            raise KeyError(
+                f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}"
+            ) from e
 
         discovered_sources = self._discover_source_files()
         contract = ParquetContractValidator.get_node_schema_contract()

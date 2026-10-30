@@ -1,5 +1,5 @@
 # core/audit/utils_audit_txt.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -116,6 +116,7 @@ def generate_txt_audit_step(
                 samples_f.flush()
             except Exception as e:
                 logger.error(f"[GLOBAL-ARC-27] Error reading {filepath.name} for TXT Audit: {e}")
-                raise e
-
+                raise RuntimeError(
+                    f"[GLOBAL-ARC-27] Error reading {filepath.name} for TXT Audit: {e}"
+                ) from e
     return schema_file

@@ -1,5 +1,5 @@
 # core/logic_compute_metrics.py
-# VERSION ID: 50
+# VERSION ID: 51
 
 import logging
 from pathlib import Path
@@ -55,7 +55,7 @@ class MetricsComputeProcessor(BaseMapReduceProcessor):
             logger.info(f"       -> [Worker {chunk_id}] Flushed {len(batch_origins)} origins... | {format_dual_docker_telemetry()}")
         except Exception as e:
             logger.error(f"[GLOBAL-ARC-27] Critical Error in Metrics Worker {chunk_id}: {e}")
-            raise e
+            raise RuntimeError(f"[GLOBAL-ARC-27] Critical Error in Metrics Worker {chunk_id}: {e}") from e
         finally:
             conn_thread.close()
 

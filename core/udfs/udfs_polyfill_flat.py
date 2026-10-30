@@ -1,5 +1,5 @@
 # core/udfs/udfs_polyfill_flat.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from typing import Any, Dict, List, Optional
@@ -23,7 +23,7 @@ def _h3_int_to_parent(h3_index: int, parent_res: int) -> int:
         return p_str if isinstance(p_str, int) else int(p_str, 16)
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] Failed H3 parent lookup for {h3_index}: {e}")
-        raise e
+        raise RuntimeError(f"[GLOBAL-ARC-27] Failed H3 parent lookup for {h3_index}: {e}") from e
 
 
 def h3_polyfill_udf(wkb_bytes: Optional[bytes], resolution: int) -> List[int]:
@@ -63,10 +63,10 @@ def h3_polyfill_udf(wkb_bytes: Optional[bytes], resolution: int) -> List[int]:
         return sorted(cells)
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] Error in h3_polyfill_udf: {e}")
-        raise e
+        raise RuntimeError(f"[GLOBAL-ARC-27] Error in h3_polyfill_udf: {e}") from e
 
 
-def polyfill_wkb_to_flat_arrow_table(arrow_batch: pa.Table, target_res: int = 9, parent_res: int = 8) -> pa.Table:
+def polyfill_wkb_to_flat_arrow_table(arrow_batch: pa.Table, target_res: int, parent_res: int) -> pa.Table:
     """[GLOBAL-ARC-45] & [GLOBAL-ARC-49] Zero-Copy Flat Relational PyArrow Transformer for Isochrones."""
     out_schema = pa.schema([
         pa.field("origin_h3_cell", pa.int64()), pa.field("costing", pa.string()), pa.field("contour", pa.int32()),
@@ -98,7 +98,7 @@ def polyfill_wkb_to_flat_arrow_table(arrow_batch: pa.Table, target_res: int = 9,
     )
 
 
-def polyfill_divisions_to_flat_arrow_table(arrow_batch: pa.Table, target_res: int = 9, parent_res: int = 8) -> pa.Table:
+def polyfill_divisions_to_flat_arrow_table(arrow_batch: pa.Table, target_res: int, parent_res: int) -> pa.Table:
     """[GLOBAL-ARC-33], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] Flat H3 Bridge Transformer for Divisions."""
     out_schema = pa.schema([
         pa.field("h3_cell", pa.int64()), pa.field("parent_h3_cell", pa.int64()), pa.field("hierarchy_level", pa.int32()),

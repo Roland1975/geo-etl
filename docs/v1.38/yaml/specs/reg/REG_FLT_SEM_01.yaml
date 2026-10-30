@@ -1,0 +1,10 @@
+# docs/v1.38/yaml/specs/reg/REG_FLT_SEM_01.yaml
+# VERSION ID: 02
+specifications:
+  - id: "REG-FLT-SEM-01"
+    perimeters:
+      - "filter_entity_store"
+    title: "Bi-Level Semantic Targeting (Macro-Filter / Micro-Attribute)"
+    description: "Élagage sémantique bi-niveau évaluant dynamiquement la liste <schema>_filter_values de l'INI sur la macro-catégorie déclarée dans filter_in du contrat SSOT (misc.subtype pour buildings_building et base_land_use, misc.basic_category pour places_place, misc.class pour transportation_segment), tout en conservant la spécialisation fine (misc.class, misc.category) dans misc et dans le Feature Store."
+    implementation: "core/logic_filter_entity_store.py & executors/exec_filter_entity_store.py"
+    test_binding: "test_REG_FLT_SEM_01_places_bilevel.py, test_REG_FLT_SEM_01_land_use_bilevel.py"

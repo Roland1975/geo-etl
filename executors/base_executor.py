@@ -1,5 +1,5 @@
 # executors/base_executor.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 from contextlib import contextmanager
 import logging
@@ -32,7 +32,9 @@ class BaseExecutor(UpstreamDiscoveryMixin, ExportAndAuditMixin):
             self.toi_name = str(self.config["global.toi_name"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
-            raise
+            raise KeyError(
+                f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}"
+            ) from e
         self.out_dir = get_stage_run_dir(self.config, self.run_dir, self.dag_id)
         self.out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -47,9 +49,6 @@ class BaseExecutor(UpstreamDiscoveryMixin, ExportAndAuditMixin):
         processor: P = proc_cls(conn, **proc_kwargs)
         try:
             yield conn, processor
-        except Exception as e:
-            logger.error(f"[GLOBAL-ARC-27] Critical execution error in '{context_id}': {e}")
-            raise e
         finally:
             processor.cleanup()
             conn.close()
@@ -88,7 +87,9 @@ class BaseRoutingExecutor(BaseExecutor):
                 raise ValueError("[GLOBAL-ARC-25] global.routing_profiles must be a valid list.")
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in routing executor initialization: {e}")
-            raise
+            raise KeyError(
+                f"[GLOBAL-ARC-25] Strict lookup failed in routing executor initialization: {e}"
+            ) from e
 
     def iter_routing_profiles(self, sep: str = "_") -> Iterator[Tuple[Dict[str, Any], str, int, str]]:
         for profile in self.routing_profiles:
@@ -96,7 +97,7 @@ class BaseRoutingExecutor(BaseExecutor):
                 mode, contour = str(profile["mode"]), int(profile["contour"])
             except KeyError as e:
                 logger.error(f"[GLOBAL-ARC-25] Profile missing mandatory key: {e}")
-                raise
+                raise KeyError(f"[GLOBAL-ARC-25] Profile missing mandatory key: {e}") from e
             yield profile, mode, contour, f"{mode}{sep}{contour}m"
 
     def iso_filename(self, mode: str, contour: int) -> str:

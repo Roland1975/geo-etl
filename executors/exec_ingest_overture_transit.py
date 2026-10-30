@@ -1,5 +1,5 @@
 # executors/exec_ingest_overture_transit.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import logging
 from pathlib import Path
@@ -27,7 +27,9 @@ class IngestOvertureTransitExecutor(BaseExecutor):
             _ = int(self.config["global.parquet_row_group_size"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing required key in executor initialization: {e}")
-            raise
+            raise KeyError(
+                f"[GLOBAL-ARC-25] Missing required key in executor initialization: {e}"
+            ) from e
 
         base_dir = self.run_dir.parents[2]
         overture_in_dir = base_dir / overture_base / release_version / source_dataset

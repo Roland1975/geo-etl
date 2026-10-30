@@ -1,5 +1,5 @@
 # tools/mixins/build_transit_baseline/mixin_gtfs_pruner.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from datetime import datetime
 import logging
@@ -26,9 +26,10 @@ class GtfsPrunerMixin:
                 with zipfile.ZipFile(zip_path, "r") as zip_ref:
                     zip_ref.extractall(extract_dir)
             elif not extract_dir.exists():
-                msg = f"[GLOBAL-ARC-27] Missing GTFS source for '{operator_name}' in {base_dir}."
-                logger.error(msg)
-                raise FileNotFoundError(msg)
+                logger.error(f"[GLOBAL-ARC-27] Missing GTFS source for '{operator_name}' in {base_dir}.")
+                raise FileNotFoundError(
+                    f"[GLOBAL-ARC-27] Missing GTFS source for '{operator_name}' in {base_dir}."
+                )
 
         for root, dirs, files in os.walk(base_dir):
             for d in dirs:

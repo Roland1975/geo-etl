@@ -1,0 +1,44 @@
+# docs/v1.38/yaml/pipeline/compute_metrics.yaml
+# VERSION ID: 04
+document:
+  title: "GEO ETL Pipeline - Compute Metrics (Unified Map-Reduce)"
+  description: "Calcul distribué Map par plages Z-Order contiguës et assemblage Reduce Zero-RAM via VIEW virtuelle des 14 compteurs scalaires d'accessibilité multimodale par origine H3 [REG-METRICS-01] [GLOBAL-ARC-36] [GLOBAL-ARC-42] [GLOBAL-ARC-43] [GLOBAL-ARC-44] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
+
+steps:
+  - id: "compute_metrics"
+    title: "Compute Metrics: Unified Map-Reduce Scalar Accessibility Engine"
+    qa_role: "accessibility_metrics"
+    ini_keys:
+      - key: "compute_metrics.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution du calcul et de l'assemblage des métriques d'accessibilité."
+      - key: "compute_metrics.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendances amont (build_feature_store, polyfill_isochrones)."
+      - key: "compute_metrics.load_build_feature_store_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Charge le Feature Store depuis le run courant."
+      - key: "compute_metrics.load_polyfill_isochrones_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Charge la matrice H3 d'isochrones depuis le run courant."
+      - key: "compute_metrics.included_schemas"
+        tag: "[REG-METRICS-01]"
+        description: "Liste des schémas thématiques inclus dans le calcul des métriques d'accessibilité."
+    data_flow:
+      read: "Matrice H3 d'isochrones (polyfill_isochrones) et Feature Store vertical (build_feature_store) résolus via inputs_dict."
+      write: "Fichiers finaux metrics_<mode>_<contour>m.parquet dans data/runs/ISO_XXXXXX/40_compute_metrics/."
+    tasks:
+      - id: "1"
+        name: "Disjoint Z-Order Range Partitioning & Parallel Map Chunks [GLOBAL-ARC-41] [GLOBAL-ARC-42] [GLOBAL-ARC-50]"
+        details:
+          - "Partition distinct origin_h3_cell values into contiguous Z-Order ranges (min_orig <= origin_h3_cell <= max_orig)."
+          - "Execute EQUI-JOIN between polyfill_isochrones and build_feature_store filtered on compute_metrics.included_schemas across isolated worker connections."
+          - "Flush partial per-origin scalar chunks to temporary Parquet files with strict ROW_GROUP_SIZE throttling [GLOBAL-ARC-43]."
+      - id: "2"
+        name: "Zero-RAM Virtual VIEW Reduce Assembly & Zero Trust Export [GLOBAL-ARC-36] [GLOBAL-ARC-44] [GLOBAL-ARC-45]"
+        details:
+          - "Assemble Map chunks via BaseProcessor.create_chunks_view() grouping by origin_h3_cell without intermediate RAM materialization."
+          - "Export final metrics_<mode>_<contour>m.parquet files ordered by origin_h3_cell and validate against contract_compute_metrics.yaml [GLOBAL-ARC-36]."
+    business_logic: >
+      L'étape unifiée `compute_metrics` exécute le calcul Map et l'assemblage Reduce des 14 compteurs scalaires d'accessibilité multimodale (POIs, parcs, 4 modes d'arrêts, 4 modes de lignes, 4 classes de voiries habitables) en une seule étape du DAG [REG-METRICS-01].
+      Le partitionnement par plages Z-Order contiguës d'`origin_h3_cell` élimine toute duplication inter-workers [GLOBAL-ARC-50] et la consolidation finale s'effectue via une `VIEW` virtuelle Zero-RAM [GLOBAL-ARC-44].

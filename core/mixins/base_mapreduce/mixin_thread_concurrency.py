@@ -1,5 +1,5 @@
 # core/mixins/base_mapreduce/mixin_thread_concurrency.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import concurrent.futures
 import logging
@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 class ThreadPoolConcurrencyMixin:
     """
     [GLOBAL-ARC-27], [GLOBAL-ARC-31] & [GLOBAL-ARC-42]
-    Fail-Fast ThreadPoolExecutor and multi-resolution concurrency mixin[cite: 1].
+    Fail-Fast ThreadPoolExecutor and multi-resolution concurrency mixin.
     """
     config: Dict[str, Any]
 
@@ -42,7 +42,9 @@ class ThreadPoolConcurrencyMixin:
                     for f in futures_map.keys():
                         f.cancel()
                     executor.shutdown(wait=False, cancel_futures=True)
-                    raise e
+                    raise RuntimeError(
+                        f"[GLOBAL-ARC-27] Critical Error in Thread Worker: {e}"
+                    ) from e
 
     def process_resolutions_concurrently(
         self,

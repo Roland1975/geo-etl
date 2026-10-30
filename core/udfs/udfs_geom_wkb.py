@@ -1,5 +1,5 @@
 # core/udfs/udfs_geom_wkb.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 import struct
@@ -47,7 +47,7 @@ def _extract_multipart_wkb_list(wkb_bytes: Optional[bytes], target_strategy: str
         return parts
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] Error in _extract_multipart_wkb_list: {e}")
-        raise e
+        raise RuntimeError(f"[GLOBAL-ARC-27] Error in _extract_multipart_wkb_list: {e}") from e
 
 
 def _extract_multipart_arrow_udf(wkb_col: pa.Array, strategy_col: pa.Array) -> pa.Array:
@@ -70,7 +70,7 @@ def _segmentize_udf(geom_blob: Optional[bytes], step: float) -> Optional[bytes]:
         return None if geom.is_empty else shapely.wkb.dumps(geom.segmentize(step))
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] Error in _segmentize_udf: {e}")
-        raise e
+        raise RuntimeError(f"[GLOBAL-ARC-27] Error in _segmentize_udf: {e}") from e
 
 
 def _segmentize_arrow_udf(geom_col: pa.Array, step_col: pa.Array) -> pa.Array:
@@ -96,7 +96,7 @@ def _dump_points_udf(geom_blob: Optional[bytes]) -> List[bytes]:
         ]
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] Error in _dump_points_udf: {e}")
-        raise e
+        raise RuntimeError(f"[GLOBAL-ARC-27] Error in _dump_points_udf: {e}") from e
 
 
 def _dump_points_arrow_udf(geom_col: pa.Array) -> pa.Array:
@@ -123,7 +123,7 @@ def _lateral_offset_points_udf(geom_blob: Optional[bytes], dist: float, step: fl
         return pts
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] Error in _lateral_offset_points_udf: {e}")
-        raise e
+        raise RuntimeError(f"[GLOBAL-ARC-27] Error in _lateral_offset_points_udf: {e}") from e
 
 
 def _lateral_offset_points_arrow_udf(geom_col: pa.Array, dist_col: pa.Array, step_col: pa.Array) -> pa.Array:

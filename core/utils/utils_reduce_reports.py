@@ -1,11 +1,12 @@
 # core/utils/utils_reduce_reports.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from pathlib import Path
 from typing import Any, List, Optional, Tuple
 import duckdb
 
+from config.settings import CONFIG
 from core.utils.utils_stats import (
     ENTITY_STAGE_IDS,
     SUPER_ENTITY_ANOMALY_TYPES,
@@ -38,11 +39,11 @@ def hydrate_cartesian_cube_query(
     conn: duckdb.DuckDBPyConnection,
     report_id: str,
     stage_id: str,
-    num_dims: int = 2,
+    num_dims: int,
     limit: Optional[int] = None,
     h3_res: Optional[int] = None
 ) -> List[Tuple[Any, ...]]:
-    """[TOOL-STATS-01] Late Cartesian Hydration (CROSS JOIN on active domains) with hierarchical locking[cite: 1]."""
+    """[TOOL-STATS-01] & [GLOBAL-ARC-25] Late Cartesian Hydration with hierarchical locking."""
     nd = max(1, min(5, num_dims))
     rng = range(1, nd + 1)
     res_flt = resolve_target_res_filter(conn, report_id, stage_id, h3_res)
@@ -100,8 +101,21 @@ def write_report_txt(out_path: Path, lines: List[str], row_count: int, base_dir:
     logger.info(f"   -> Generated ASCII Report: \033[1;96m{rel_label}\033[0m (\033[1;92m{row_count}\033[0m rows).")
 
 
-def render_super_entity_report(conn: duckdb.DuckDBPyConnection, out_dir: Path, resolution: int) -> None:
-    h_rows = hydrate_cartesian_cube_query(conn, "build_super_entity_store", "build_super_entity_store", num_dims=5, limit=250, h3_res=resolution)
+def render_super_entity_report(
+    conn: duckdb.DuckDBPyConnection,
+    out_dir: Path,
+    resolution: int,
+    report_limit: Optional[int] = None,
+) -> None:
+    stage_limit = (
+        int(report_limit)
+        if report_limit is not None
+        else int(CONFIG["reduce_res8_reports.default_stage_report_limit"])
+    )
+    h_rows = hydrate_cartesian_cube_query(
+        conn, "build_super_entity_store", "build_super_entity_store",
+        num_dims=5, limit=stage_limit, h3_res=resolution,
+    )
     if not h_rows:
         return
     t1_fmt: List[Tuple[str, ...]] = [(str(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4]), f"{int(r[5]):,}", f"{int(r[6]):,}", f"{float(r[7] or 0.0):.2f}%") for r in h_rows]

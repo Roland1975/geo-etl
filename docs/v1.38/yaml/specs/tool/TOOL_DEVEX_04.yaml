@@ -1,0 +1,11 @@
+# docs/v1.38/yaml/specs/tool/TOOL_DEVEX_04.yaml
+# VERSION ID: 06
+specifications:
+  - id: "TOOL-DEVEX-04"
+    perimeters:
+      - "DEVEX"
+      - "GLOBAL"
+    title: "Automated Nightly Headless Auditor & Night Inbox (Antigravity CLI)"
+    description: "Orchestrateur d'audit nocturne headless Data-Driven piloté par les contrats SSOT fractaux config/nights_missions/*.yaml et structuré en Mixins OOP orthogonaux dans tools/night_auditor.py et tools/mixins/night_auditor/mixin_night_*.py."
+    implementation: "config/nights_missions/*.yaml, tools/night_auditor.py & tools/mixins/night_auditor/mixin_night_*.py"
+    test_binding: "test_TOOL_DEVEX_04_ssot_and_fractal_limits.py, test_TOOL_DEVEX_04_export_codebase_modes.py, test_TOOL_DEVEX_04_high_thinking_settings.py, test_TOOL_DEVEX_04_payload_assembly.py, test_TOOL_DEVEX_04_inbox_and_headless_exec.py, test_TOOL_DEVEX_04_fail_fast_cli_error.py"

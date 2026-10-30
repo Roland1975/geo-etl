@@ -1,5 +1,5 @@
 # executors/exec_build_division_store.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -41,7 +41,9 @@ class BuildDivisionStoreExecutor(BaseExecutor):
             active_res = int(self.config["global.active_h3_resolution"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
-            raise
+            raise KeyError(
+                f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}"
+            ) from e
 
         div_expr, area_expr = self._discover_inputs()
         contour_contract = ParquetContractValidator.get_division_contour_contract()
@@ -95,7 +97,6 @@ class BuildDivisionStoreExecutor(BaseExecutor):
                 f"\033[1;92m{bridge_cnt}\033[0m flat H3 bridge rows ({bridge_pq.name}). | {format_dual_docker_telemetry()}"
             )
             self.finalize_audits(glob_pattern="division_*.parquet", audit_fn=trigger_continuous_audits)
-
 
 def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:
     BuildDivisionStoreExecutor(config, run_dir, dag_id, inputs_dict).execute()

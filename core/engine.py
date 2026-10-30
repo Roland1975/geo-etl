@@ -1,5 +1,5 @@
 # core/engine.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 import logging
 from pathlib import Path
@@ -108,7 +108,7 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
             conn.execute("PRAGMA disable_progress_bar")
     except KeyError as e:
         logger.error(f"[GLOBAL-ARC-25] Missing engine configuration: {e}")
-        raise
+        raise KeyError(f"[GLOBAL-ARC-25] Missing engine configuration: {e}") from e
 
     with _EXTENSION_LOCK:
         try:

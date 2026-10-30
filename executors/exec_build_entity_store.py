@@ -1,5 +1,5 @@
 # executors/exec_build_entity_store.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 import logging
 from pathlib import Path
@@ -28,7 +28,9 @@ class BuildEntityStoreExecutor(BaseExecutor):
             simplify_tol = float(self.config[f"{self.dag_id}.simplify_tolerance_m"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
-            raise
+            raise KeyError(
+                f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}"
+            ) from e
 
         contract = ParquetContractValidator.get_master_schema_contract(h3_resolutions, include_siblings=False)
         total_saved = 0

@@ -1,5 +1,5 @@
 # tools/mixins/audit_overture/mixin_overture_reporter.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -27,9 +27,10 @@ class OvertureReporterMixin:
         dataset_name = dataset_dir.name
         parquet_files = sorted(dataset_dir.glob("*.parquet"))
         if not parquet_files:
-            msg = f"[GLOBAL-ARC-27] No Parquet files to audit in {dataset_dir.as_posix()}"
-            logger.error(msg)
-            raise FileNotFoundError(msg)
+            logger.error(f"[GLOBAL-ARC-27] No Parquet files to audit in {dataset_dir.as_posix()}")
+            raise FileNotFoundError(
+                f"[GLOBAL-ARC-27] No Parquet files to audit in {dataset_dir.as_posix()}"
+            )
 
         schema_file = dataset_dir / f"audit_schema_overture_{dataset_name}.txt"
         samples_file = dataset_dir / f"audit_samples_overture_{dataset_name}.txt"
@@ -58,7 +59,9 @@ class OvertureReporterMixin:
                     samples_f.flush()
                 except Exception as e:
                     logger.error(f"[GLOBAL-ARC-27] Error auditing Overture file {filepath.name}: {e}")
-                    raise e
+                    raise RuntimeError(
+                        f"[GLOBAL-ARC-27] Error auditing Overture file {filepath.name}: {e}"
+                    ) from e
 
         logger.info(f"   ✅ Generated: {schema_file.as_posix()} & {samples_file.as_posix()}")
         return schema_file, samples_file
@@ -81,7 +84,9 @@ class OvertureReporterMixin:
             samples_limit = max(1, int(samples_override)) if samples_override is not None else max(1, int(config["global.audit_samples_limit"]))
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing required configuration key for Overture Audit: {e}")
-            raise e
+            raise KeyError(
+                f"[GLOBAL-ARC-25] Missing required configuration key for Overture Audit: {e}"
+            ) from e
 
         target_datasets = cls._resolve_target_datasets(overture_base_dir / release_version, dataset_override)
         conn = get_duckdb_connection(config, context_id="audit_overture")

@@ -1,5 +1,5 @@
 # tools/mixins/toggle_aliases/mixin_stage_resolver.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 import sys
@@ -34,14 +34,25 @@ class StageFallbackResolverMixin:
         input_fn: Optional[Callable[[str], str]] = None,
     ) -> Path:
         stage_dir_name = get_stage_dir_name(base_config, dep_id)
+        compat_runs: List[Path] = []
         candidates: List[Path] = []
         if target_runs_dir.exists() and target_runs_dir.is_dir():
             for run_dir in sorted(target_runs_dir.glob(triplet_glob), reverse=True):
+                if not run_dir.is_dir():
+                    continue
+                if any(run_dir.rglob("*.parquet")):
+                    compat_runs.append(run_dir)
                 stage_dir = run_dir / stage_dir_name
-                if stage_dir.exists() and stage_dir.is_dir() and any(stage_dir.iterdir()):
+                if stage_dir.exists() and stage_dir.is_dir() and any(stage_dir.glob("*.parquet")):
                     candidates.append(run_dir)
 
         if not candidates:
+            if compat_runs:
+                print(
+                    f"⚠️ Warning: Stage '{stage_dir_name}' has no Parquet files in compatible runs "
+                    f"'{triplet_glob}'. Binding fallback to '{compat_runs[0].name}/{stage_dir_name}'."
+                )
+                return compat_runs[0] / stage_dir_name
             raise FileNotFoundError(
                 f"[GLOBAL-ARC-27] Fail-Fast: No compatible run '{triplet_glob}' with non-empty stage "
                 f"'{stage_dir_name}' found in '{target_runs_dir.as_posix()}'."

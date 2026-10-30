@@ -1,5 +1,5 @@
 # core/utils/utils_execution.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
@@ -81,7 +81,11 @@ def execute_concurrent_batch(
                 for f in futures_map.keys():
                     f.cancel()
                 executor.shutdown(wait=False, cancel_futures=True)
-                raise e
+                if isinstance(e, ValueError):
+                    raise ValueError(f"[GLOBAL-ARC-27] {e}") from e
+                raise RuntimeError(
+                    f"[GLOBAL-ARC-27] Critical failure while processing task '{task_name}': {e}"
+                ) from e
     return total_saved
 
 

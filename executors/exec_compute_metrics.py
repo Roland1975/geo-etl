@@ -1,5 +1,5 @@
 # executors/exec_compute_metrics.py
-# VERSION ID: 22
+# VERSION ID: 23
 
 import logging
 from pathlib import Path
@@ -27,7 +27,7 @@ class ComputeMetricsExecutor(BaseRoutingExecutor):
             default_res = int(self.config["global.active_h3_resolution"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing required key in {self.dag_id}: {e}")
-            raise
+            raise KeyError(f"[GLOBAL-ARC-25] Missing required key in {self.dag_id}: {e}") from e
 
         contract = ParquetContractValidator.get_metrics_schema_contract()
 

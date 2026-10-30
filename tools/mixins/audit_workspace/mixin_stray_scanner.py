@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_stray_scanner.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import List, Tuple
@@ -46,6 +46,7 @@ LEGACY_FILES_TO_ELIMINATE: Tuple[str, ...] = (
 EXPECTED_MIXIN_SUBDIRS: Tuple[str, ...] = (
     "core/mixins/base_processor",
     "core/mixins/base_mapreduce",
+    "core/mixins/ingest_overture_transit",
     "core/mixins/build_entity_clipped_store",
     "core/mixins/build_feature_store",
     "core/mixins/build_isochrones",
@@ -69,7 +70,7 @@ EXPECTED_MIXIN_SUBDIRS: Tuple[str, ...] = (
 
 
 class StrayScannerMixin:
-    """[GLOBAL-ARC-31] Detects and optionally purges legacy or root-level flat mixin files."""
+    """[GLOBAL-ARC-31] Detects and optionally purges legacy or root-level flat mixin files[cite: 1]."""
 
     @staticmethod
     def collect_stray_files(

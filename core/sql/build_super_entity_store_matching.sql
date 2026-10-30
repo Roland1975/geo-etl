@@ -1,5 +1,5 @@
 -- core/sql/build_super_entity_store_matching.sql
--- VERSION ID: 09
+-- VERSION ID: 10
 -- [REG-SUPER-01], [GLOBAL-ARC-10], [GLOBAL-ARC-25] & [GLOBAL-ARC-50] H3 Res 9 Ring 1 Hash-Joined multi-pass spatial and bilingual lexical matching.
 
 CREATE OR REPLACE TEMP TABLE tmp_buildings AS
@@ -54,10 +54,14 @@ raw_pairs AS (
 scored AS (
     SELECT address_id, building_id, dist_m,
         CASE WHEN dist_m <= {pass1_tol_m} THEN 'PASS_1_CONTAINS' WHEN dist_m <= {pass2_bld_m} AND (road_sim >= {lex_threshold} OR (no_road_name AND dist_m <= {pass3_prox_m})) THEN 'PASS_2_META_10M' WHEN dist_m <= {pass3_prox_m} THEN 'PASS_3_PROX_3M' ELSE NULL END AS match_pass,
-        ROUND(CASE WHEN dist_m <= {pass1_tol_m} THEN GREATEST(road_sim, {pass1_min_score}) WHEN road_sim > 0.0 THEN road_sim WHEN dist_m <= {pass3_prox_m} THEN {hosting_compat_score} ELSE 0.0 END, 4) AS match_score
+        ROUND(CASE WHEN dist_m <= {pass1_tol_m} THEN GREATEST(road_sim, {pass1_min_score}) WHEN road_sim > 0.0 THEN road_sim WHEN dist_m <= {pass3_prox_m} THEN {hosting_compat_score} ELSE 0.0 END, 4) AS comp_score
     FROM raw_pairs
 )
-SELECT address_id, building_id, dist_m, match_pass, match_score FROM scored WHERE match_pass IS NOT NULL
+SELECT address_id, building_id, dist_m, match_pass,
+       CASE WHEN match_pass = 'PASS_1_CONTAINS' THEN GREATEST(comp_score, {pass1_min_score})
+            WHEN match_pass = 'PASS_3_PROX_3M' THEN GREATEST(comp_score, {pass3_min_score})
+            ELSE comp_score END AS match_score
+FROM scored WHERE match_pass IS NOT NULL
 QUALIFY row_number() OVER (PARTITION BY address_id ORDER BY CASE match_pass WHEN 'PASS_1_CONTAINS' THEN 1 WHEN 'PASS_2_META_10M' THEN 2 ELSE 3 END ASC, match_score DESC, dist_m ASC, building_id ASC) = 1;
 
 CREATE OR REPLACE TEMP TABLE tmp_bld_addr_agg AS

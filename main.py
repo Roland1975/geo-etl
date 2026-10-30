@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: 33
+# VERSION ID: 34
 
 from datetime import datetime
 import logging
@@ -96,7 +96,9 @@ def main() -> None:
             f"(Time: {elapsed:.2f}s) [\033[96m{telemetry}\033[0m]"
         )
         main_logger.error(f"Reason: {str(e)}")
-        raise e
+        if isinstance(e, ValueError):
+            raise ValueError(f"[GLOBAL-ARC-27] {e}") from e
+        raise RuntimeError(f"[GLOBAL-ARC-27] ETL pipeline aborted critically: {e}") from e
     finally:
         ConnectionTracker().audit_connections()
 

@@ -1,5 +1,5 @@
 # core/audit/utils_contract_validator.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -10,8 +10,9 @@ logger = logging.getLogger(__name__)
 
 
 def _raise_contract_error(msg: str, exc_cls: Type[Exception] = TypeError) -> None:
-    logger.error(msg)
-    raise exc_cls(msg)
+    tagged_msg = msg if "[" in msg else f"[GLOBAL-ARC-36] {msg}"
+    logger.error(tagged_msg)
+    raise exc_cls(tagged_msg)
 
 
 def _verify_z_order_sorting(
@@ -129,4 +130,4 @@ def validate_parquet_file_contract(
         return True
     except duckdb.Error as e:
         logger.error(f"[GLOBAL-ARC-27] Failed to introspect {file_path.name}: {e}")
-        raise e
+        raise duckdb.Error(f"[GLOBAL-ARC-27] Failed to introspect {file_path.name}: {e}") from e

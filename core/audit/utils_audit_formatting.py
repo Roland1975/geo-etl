@@ -1,10 +1,11 @@
 # core/audit/utils_audit_formatting.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 
+from config.settings import CONFIG
 from core.utils.utils_stats import format_ascii_table
 
 
@@ -38,13 +39,14 @@ def get_top_level_struct_keys(struct_str: str) -> List[str]:
 
 
 def _build_fast_schema_rows(conn: duckdb.DuckDBPyConnection, str_path: str) -> Tuple[int, List[Tuple[str, ...]]]:
-    """[TOOL-AUDIT-00] Zero-Pandas schema & null percentage extractor."""
+    """[TOOL-AUDIT-00] & [GLOBAL-ARC-25] Zero-Pandas schema & null percentage extractor."""
+    max_summarize_rows = int(CONFIG["global.audit_fast_summarize_max_rows"])
     res_cnt = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{str_path}')").fetchone()
     total_rows = int(res_cnt[0]) if res_cnt and res_cnt[0] is not None else 0
     desc_rows = conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{str_path}')").fetchall()
     if total_rows == 0:
         return 0, [(str(r[0]), str(r[1]), "0.00%") for r in desc_rows]
-    if total_rows <= 250000:
+    if total_rows <= max_summarize_rows:
         sum_rows = conn.execute(
             f"SELECT column_name, column_type, null_percentage FROM (SUMMARIZE SELECT * FROM read_parquet('{str_path}'))"
         ).fetchall()
@@ -60,17 +62,18 @@ def _build_fast_schema_rows(conn: duckdb.DuckDBPyConnection, str_path: str) -> T
 
 
 def _flatten_value(prefix: str, val: Any, col_type: str = "") -> Dict[str, str]:
-    """[TOOL-AUDIT-00] Recursively flattens STRUCT, STRUCT[] (capped at 5 items), MAP, and scalar arrays[cite: 1]."""
+    """[TOOL-AUDIT-00] & [GLOBAL-ARC-25] Recursively flattens STRUCT, STRUCT[], MAP, and scalar arrays."""
+    max_struct_items = int(CONFIG["global.audit_struct_array_max_items"])
     c_type, u_type = col_type.strip(), col_type.strip().upper()
     if u_type.startswith("STRUCT(") and c_type.endswith("[]"):
         el_type = c_type[:-2].strip()
         if isinstance(val, (list, tuple)) and len(val) > 0:
             out = {
                 k: v
-                for idx, item in enumerate(val[:5])
+                for idx, item in enumerate(val[:max_struct_items])
                 for k, v in _flatten_value(f"{prefix}[{idx}]", item, el_type).items()
             }
-            if len(val) > 5:
+            if len(val) > max_struct_items:
                 out[f"{prefix}[...]"] = f"... ({len(val)} items total)"
             return out
         return _flatten_value(f"{prefix}[0]", None, el_type)
@@ -97,8 +100,12 @@ def _flatten_value(prefix: str, val: Any, col_type: str = "") -> Dict[str, str]:
         if not val:
             return {prefix: "[]"}
         if any(isinstance(it, dict) for it in val if it is not None):
-            out = {k: v for idx, it in enumerate(val[:5]) for k, v in _flatten_value(f"{prefix}[{idx}]", it).items()}
-            if len(val) > 5:
+            out = {
+                k: v
+                for idx, it in enumerate(val[:max_struct_items])
+                for k, v in _flatten_value(f"{prefix}[{idx}]", it).items()
+            }
+            if len(val) > max_struct_items:
                 out[f"{prefix}[...]"] = f"... ({len(val)} items total)"
             return out
         head = ", ".join(str(x) for x in val[:3])
@@ -130,18 +137,23 @@ def _hydrate_sparse_struct_arrays(
                     records_matrix[0] = list(rich[0])
 
 
-def _build_vertical_samples_table(conn: duckdb.DuckDBPyConnection, str_path: str, samples_limit: int = 2) -> str:
+def _build_vertical_samples_table(
+    conn: duckdb.DuckDBPyConnection, str_path: str, samples_limit: Optional[int] = None
+) -> str:
+    resolved_limit = (
+        int(samples_limit) if samples_limit is not None else int(CONFIG["global.audit_samples_limit"])
+    )
     desc_rows = conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{str_path}')").fetchall()
     if not desc_rows:
         return format_ascii_table(("Field Path", "Record #1"), [])
     proj = [f"'<geom>' AS \"{r[0]}\"" if ("GEOMETRY" in str(r[1]).upper() or "BLOB" in str(r[1]).upper()) else f'"{r[0]}"' for r in desc_rows]
     sample_records = conn.execute(
-        f"SELECT {', '.join(proj)} FROM read_parquet('{str_path}') USING SAMPLE reservoir({int(samples_limit)} ROWS) REPEATABLE (42)"
+        f"SELECT {', '.join(proj)} FROM read_parquet('{str_path}') USING SAMPLE reservoir({resolved_limit} ROWS) REPEATABLE (42)"
     ).fetchall()
     if not sample_records:
         return format_ascii_table(("Field Path", "Record #1"), [("<EMPTY_TABLE>", "-")])
     matrix = [list(rec) for rec in sample_records]
-    _hydrate_sparse_struct_arrays(conn, str_path, desc_rows, matrix, samples_limit)
+    _hydrate_sparse_struct_arrays(conn, str_path, desc_rows, matrix, resolved_limit)
     headers = ("Field Path", *[f"Record #{i}" for i in range(1, len(matrix) + 1)])
     rows_out: List[Tuple[str, ...]] = []
     for col_idx, (col_name, col_type, *_) in enumerate(desc_rows):

@@ -1,5 +1,5 @@
 # executors/exec_polyfill_isochrones.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import logging
 from pathlib import Path
@@ -23,7 +23,7 @@ class PolyfillIsochronesExecutor(BaseRoutingExecutor):
             default_res = int(self.config["global.active_h3_resolution"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing 'global.active_h3_resolution' in config: {e}")
-            raise
+            raise KeyError(f"[GLOBAL-ARC-25] Missing 'global.active_h3_resolution' in config: {e}") from e
 
         contract = ParquetContractValidator.get_flat_h3_schema_contract()
         total_cells_saved = 0

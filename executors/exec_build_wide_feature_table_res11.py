@@ -1,5 +1,5 @@
 # executors/exec_build_wide_feature_table_res11.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
 from pathlib import Path
@@ -44,7 +44,7 @@ class BuildWideFeatureTableRes11Executor(BaseExecutor):
             _ = self.config[f"{self.dag_id}.cube_dimensions"]
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing required key in {self.dag_id}: {e}")
-            raise
+            raise KeyError(f"[GLOBAL-ARC-25] Missing required key in {self.dag_id}: {e}") from e
 
         ctx_expr, flt_tables, topo_expr, super_expr = self._discover_inputs()
         contract = ParquetContractValidator.get_wide_feature_table_res11_contract(self.config)

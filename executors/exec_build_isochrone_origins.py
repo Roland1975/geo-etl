@@ -1,5 +1,5 @@
 # executors/exec_build_isochrone_origins.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import logging
 from pathlib import Path
@@ -37,7 +37,9 @@ class BuildIsochroneOriginsExecutor(BaseExecutor):
             anchor_res = int(self.config["global.origin_anchor_h3_resolution"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
-            raise
+            raise KeyError(
+                f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}"
+            ) from e
 
         discovered_files = self._discover_network_files()
         contract = ParquetContractValidator._get_contract("exec_build_isochrone_origins")

@@ -1,5 +1,5 @@
 # core/logic_build_isochrones.py
-# VERSION ID: 61
+# VERSION ID: 62
 
 import ast
 import json
@@ -33,7 +33,9 @@ class ValhallaRoutingProcessor(ValhallaWorkerMixin, BaseMapReduceProcessor):
             self.habitable_roads_classes = config["build_isochrones.habitable_roads_classes"]
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Strict Config Enforcement failed during ValhallaRoutingProcessor init: {e}")
-            raise e
+            raise KeyError(
+                f"[GLOBAL-ARC-25] Strict Config Enforcement failed during ValhallaRoutingProcessor init: {e}"
+            ) from e
 
         if "global.transit_reference_date" in config and "global.transit_reference_time" in config:
             ref_d = str(config["global.transit_reference_date"]).strip().strip('"').strip("'")
@@ -59,7 +61,9 @@ class ValhallaRoutingProcessor(ValhallaWorkerMixin, BaseMapReduceProcessor):
             row_group_size = int(self.config["global.parquet_row_group_size"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in routing profile. Missing key: {e}")
-            raise
+            raise KeyError(
+                f"[GLOBAL-ARC-25] Strict lookup failed in routing profile. Missing key: {e}"
+            ) from e
 
         opts = {k: v for k, v in profile.items() if k not in ["mode", "contour", "target_res", "origin_res"]}
         opts_str = json.dumps(opts, separators=(",", ":")).replace("'", "''") if opts else ""
@@ -97,7 +101,7 @@ class ValhallaRoutingProcessor(ValhallaWorkerMixin, BaseMapReduceProcessor):
             th_dict = (json.loads(raw_th) if raw_th.strip().startswith("{") else ast.literal_eval(raw_th)) if isinstance(raw_th, str) else raw_th
             island_threshold = float(th_dict[costing])
         except Exception as e:
-            raise KeyError(f"[GLOBAL-ARC-25] Invalid or missing '{island_key}': {e}")
+            raise KeyError(f"[GLOBAL-ARC-25] Invalid or missing '{island_key}': {e}") from e
 
         clean_template = _ROUTING_SQL.read_text(encoding="utf-8").strip().rstrip(";")
         macro_cells = [r[0] for r in self.conn.execute(f"SELECT DISTINCT macro_cell_res8 FROM {origins_table} WHERE macro_cell_res8 IS NOT NULL ORDER BY macro_cell_res8 ASC").fetchall() if r[0] is not None]

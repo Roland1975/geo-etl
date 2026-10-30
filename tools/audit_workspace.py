@@ -1,5 +1,5 @@
 # tools/audit_workspace.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import argparse
 from pathlib import Path
@@ -12,6 +12,7 @@ from tools.base_tool import BaseCLITool
 from tools.mixins.audit_workspace import (
     EXPECTED_MIXIN_SUBDIRS,
     LEGACY_FILES_TO_ELIMINATE,
+    ExceptionAndSignatureAuditorMixin,
     LineHeaderAuditorMixin,
     StemAstAuditorMixin,
     StrayScannerMixin,
@@ -19,9 +20,13 @@ from tools.mixins.audit_workspace import (
 
 
 class AuditWorkspaceTool(
-    LineHeaderAuditorMixin, StemAstAuditorMixin, StrayScannerMixin, BaseCLITool
+    ExceptionAndSignatureAuditorMixin,
+    LineHeaderAuditorMixin,
+    StemAstAuditorMixin,
+    StrayScannerMixin,
+    BaseCLITool,
 ):
-    """[GLOBAL-ARC-31] & [TOOL-DEVEX-01] OOP Workspace & Orthogonal Mixin AST Integrity Auditor."""
+    """[GLOBAL-ARC-25], [GLOBAL-ARC-27], [GLOBAL-ARC-31] & [TOOL-DEVEX-01] OOP Workspace Integrity Auditor."""
 
     def execute(self, clean_stray: bool = False) -> int:
         max_prod = int(self.config["global.fractal_max_lines_prod"])
@@ -29,7 +34,11 @@ class AuditWorkspaceTool(
         max_test = int(self.config["global.fractal_max_lines_test"])
         max_tools = (
             int(self.config["global.fractal_max_lines_tools"])
-            if "global.fractal_max_lines_tools" in self.config else 100
+            if "global.fractal_max_lines_tools" in self.config else 150
+        )
+        max_ini = (
+            int(self.config["global.fractal_max_lines_ini"])
+            if "global.fractal_max_lines_ini" in self.config else 150
         )
         stray_f, cleaned_f = self.collect_stray_files(self.root_dir, clean_stray=clean_stray)
         prod_py: List[Path] = (
@@ -46,14 +55,17 @@ class AuditWorkspaceTool(
         line_err, hdr_targets, hdr_err = self.collect_line_and_header_issues(
             self.root_dir, prod_py, max_prod, max_sql, max_test, max_tools=max_tools
         )
+        ini_err = self.collect_ini_hygiene_issues(self.root_dir, max_ini_lines=max_ini)
+        raise_err, sig_err = self.collect_untagged_raises_and_defaults(self.root_dir, prod_py)
         tot_leg, tot_sub = len(LEGACY_FILES_TO_ELIMINATE), len(EXPECTED_MIXIN_SUBDIRS)
         rows: List[Tuple[str, ...]] = [
             ("1. Legacy / Flat Mixins Eliminated", f"{tot_leg - len(stray_f)}/{tot_leg} purged", "OK" if not stray_f else f"FAIL ({len(stray_f)})"),
             ("2. Duplicate Module Stems", f"{len(stem_map)} unique stems", "OK" if not dup_stems else f"FAIL ({len(dup_stems)})"),
             ("3. Target Mixin Subpackages & __init__", f"{tot_sub - len(miss_sub)}/{tot_sub} subdirs", "OK" if not miss_sub else f"FAIL ({len(miss_sub)})"),
             ("4. Orthogonal Mixin AST (0 Sibling, 1..2 def)", f"{len(mixin_f)} micro-mixin files", "OK" if not ast_err else f"FAIL ({len(ast_err)})"),
-            ("5. Fractal Line-Count Ceilings", f"Prod<={max_prod}, Tools<={max_tools}, SQL<={max_sql}, Test<={max_test}", "OK" if not line_err else f"FAIL ({len(line_err)})"),
+            ("5. Fractal Line-Count & INI Hygiene", f"Prod<={max_prod}, Tools<={max_tools}, INI<={max_ini}", "OK" if not (line_err or ini_err) else f"FAIL ({len(line_err) + len(ini_err)})"),
             ("6. 2-Line Headers & Path Alignment", f"{len(hdr_targets)} files verified", "OK" if not hdr_err else f"FAIL ({len(hdr_err)})"),
+            ("7. Tagged Exceptions & Strict Signatures", f"{len(prod_py)} prod files audited", "OK" if not (raise_err or sig_err) else f"FAIL ({len(raise_err) + len(sig_err)})"),
         ]
         print("=" * 95 + f"\n🔍 GEO-ETL WORKSPACE & REFACTORING AUDIT REPORT (Version: {self.get_latest_version()})\n" + "=" * 95)
         if cleaned_f:
@@ -63,7 +75,9 @@ class AuditWorkspaceTool(
             [f"[STRAY FILE] {p.relative_to(self.root_dir).as_posix()}" for p in stray_f]
             + [f"[DUPLICATE STEM] {k}: {v}" for k, v in dup_stems.items()]
             + [f"[MISSING SUBDIR] {d}" for d in miss_sub] + [f"[MIXIN AST] {e}" for e in ast_err]
-            + [f"[LINE CEILING] {e}" for e in line_err] + [f"[HEADER] {e}" for e in hdr_err]
+            + [f"[LINE CEILING] {e}" for e in line_err] + [f"[INI HYGIENE] {e}" for e in ini_err]
+            + [f"[HEADER] {e}" for e in hdr_err] + [f"[UNTAGGED RAISE] {e}" for e in raise_err]
+            + [f"[SIGNATURE DEFAULT] {e}" for e in sig_err]
         )
         if issues:
             print("\n❌ DETAILED ANOMALIES:\n" + "\n".join(f"  - {i}" for i in issues))

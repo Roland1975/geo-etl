@@ -1,5 +1,5 @@
 # config/contracts/ingest_overture_transit/08_transit_route.yaml
-# VERSION ID: 04
+# VERSION ID: 05
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "transit"
@@ -7,7 +7,7 @@ contracts:
     metadata:
       target_crs: "OGC:CRS84"
       geometry: "Native GTFS"
-      note: "Ingestion de la baseline GTFS avec has_name et nomenclature explicite (route_tram, route_metro, route_rail, route_bus)."
+      note: "Ingestion de la baseline GTFS et du réseau ferré SNCB avec has_name et nomenclature explicite (route_tram, route_metro, route_rail, route_bus)."
     columns:
       - name: "id"
         type: "VARCHAR"
@@ -35,5 +35,5 @@ contracts:
         operator: { path: "misc.operator", source_type: "VARCHAR" }
         route_short_name: { path: "misc.route_short_name", source_type: "VARCHAR" }
         route_long_name: { path: "misc.route_long_name", source_type: "VARCHAR" }
-        route_type: { path: "misc.route_type", source_type: "VARCHAR" }
+        route_type: { path: "CASE WHEN LOWER(TRIM(COALESCE(CAST(misc.route_type AS VARCHAR), ''))) IN ('0', 'tram', 'route_tram') THEN 'route_tram' WHEN LOWER(TRIM(COALESCE(CAST(misc.route_type AS VARCHAR), ''))) IN ('1', 'metro', 'route_metro') THEN 'route_metro' WHEN LOWER(TRIM(COALESCE(CAST(misc.route_type AS VARCHAR), ''))) IN ('2', 'rail', 'route_rail', '100', '101', '102', '103', '105', '106', '107', '109') OR UPPER(COALESCE(misc.operator, '')) = 'SNCB' THEN 'route_rail' WHEN LOWER(TRIM(COALESCE(CAST(misc.route_type AS VARCHAR), ''))) IN ('3', 'bus', 'route_bus') THEN 'route_bus' ELSE COALESCE(NULLIF(TRIM(CAST(misc.route_type AS VARCHAR)), ''), 'route_bus') END", source_type: "VARCHAR" }
     filter_in: ""

@@ -1,5 +1,5 @@
 # core/telemetry_docker.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import json
 import logging
@@ -47,7 +47,7 @@ def _fetch_raw_container_stats(target_id: str) -> Dict[str, Any]:
         sock.close()
     parts = b"".join(chunks).split(b"\r\n\r\n", 1)
     if len(parts) < 2 or "200 OK" not in parts[0].decode("utf-8", errors="ignore"):
-        raise ValueError(f"Docker API non-200 status for {target_id}")
+        raise ValueError(f"[GLOBAL-ARC-46] Docker API non-200 status for {target_id}")
     return json.loads(parts[1].decode("utf-8", errors="ignore").strip())
 
 

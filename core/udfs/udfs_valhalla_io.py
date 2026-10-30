@@ -1,5 +1,5 @@
 # core/udfs/udfs_valhalla_io.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import json
 import logging
@@ -9,6 +9,7 @@ import shapely
 import shapely.geometry
 import shapely.wkb
 
+from config.settings import CONFIG
 from core.udfs.udfs_h3_indexing import _iter_atomic_geoms
 
 logger = logging.getLogger(__name__)
@@ -31,13 +32,18 @@ def build_valhalla_isochrone_udf(
     api_url: str,
     smoothing_profiles: Dict[str, Any],
     progress_callback: Optional[Callable[[str, int, int], None]] = None,
-    timeout_sec: int = 30,
+    timeout_sec: Optional[int] = None,
     transit_date_time: Optional[str] = None
 ) -> Callable[[pa.Array, pa.Array, pa.Array, pa.Array, pa.Array], pa.Array]:
     """[GLOBAL-ARC-12], [GLOBAL-ARC-23], [GLOBAL-ARC-25], [GLOBAL-ARC-39] & [GLOBAL-ARC-49] Valhalla HTTP UDF."""
     import requests
     from requests.adapters import HTTPAdapter
 
+    resolved_timeout = (
+        int(timeout_sec)
+        if timeout_sec is not None
+        else int(CONFIG["build_isochrones.valhalla_timeout_sec"])
+    )
     ped_keys = {"walking_speed", "walkway_factor", "max_hiking_difficulty", "step_penalty"}
 
     def valhalla_isochrone_wkb_udf(
@@ -80,7 +86,7 @@ def build_valhalla_isochrone_udf(
                         req_payload["costing_options"].setdefault(t_cost, {})[k] = v
 
                 try:
-                    resp = session.post(f"{api_url}/isochrone", json=req_payload, timeout=timeout_sec)
+                    resp = session.post(f"{api_url}/isochrone", json=req_payload, timeout=resolved_timeout)
                     resp.raise_for_status()
                 except requests.RequestException as req_err:
                     logger.debug(f"Valhalla HTTP unreachable/off-network at ({lat}, {lon}): {req_err}")
@@ -96,7 +102,9 @@ def build_valhalla_isochrone_udf(
                     )
                 except Exception as e:
                     logger.error(f"[GLOBAL-ARC-27] Corrupted Valhalla JSON/Geometry payload: {e}")
-                    raise e
+                    raise RuntimeError(
+                        f"[GLOBAL-ARC-27] Corrupted Valhalla JSON/Geometry payload: {e}"
+                    ) from e
 
             if len(lons) > 0 and progress_callback is not None:
                 progress_callback(costings[0] if costings else "unknown", contours[0] if contours else 0, len(lons))
@@ -104,5 +112,5 @@ def build_valhalla_isochrone_udf(
             session.close()
 
         return pa.array(results, type=pa.binary())
-
+    
     return valhalla_isochrone_wkb_udf

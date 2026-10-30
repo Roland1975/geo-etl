@@ -1,9 +1,9 @@
 # core/logic_polyfill_isochrones.py
-# VERSION ID: 15
+# VERSION ID: 16
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 
 from core.base_processor import BaseMapReduceProcessor
@@ -59,7 +59,14 @@ class IsochronePolyfillProcessor(BaseMapReduceProcessor):
         finally:
             conn_thread.close()
 
-    def process_polyfill(self, raw_iso_expr: str, output_table_name: str, target_res: int = 9) -> None:
+    def process_polyfill(
+        self, raw_iso_expr: str, output_table_name: str, target_res: Optional[int] = None
+    ) -> None:
+        resolved_res = (
+            int(target_res)
+            if target_res is not None
+            else int(self.config["global.active_h3_resolution"])
+        )
         res_cnt = self.conn.execute(f"SELECT COUNT(*) FROM {raw_iso_expr}").fetchone()
         contract = ParquetContractValidator.get_flat_h3_schema_contract()
         if not res_cnt or res_cnt[0] == 0:
@@ -102,7 +109,7 @@ class IsochronePolyfillProcessor(BaseMapReduceProcessor):
 
         self.run_spawn_process_pool(
             self._process_chunk, batches, dict(self.config), prepped_iso_expr,
-            chunks_dir, target_res, max_workers=max_workers, on_chunk_done=_on_chunk_done,
+            chunks_dir, resolved_res, max_workers=max_workers, on_chunk_done=_on_chunk_done,
         )
         prepped_parquet.unlink(missing_ok=True)
 

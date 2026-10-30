@@ -1,5 +1,5 @@
 # executors/exec_topology_face_to_face.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 import ast
 import json
@@ -32,7 +32,9 @@ class TopologyFaceToFaceExecutor(BaseExecutor):
                 road_params = raw_params
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
-            raise e
+            raise KeyError(
+                f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}"
+            ) from e
 
         road_file = self.find_upstream_file("transportation_segment.parquet")
         bld_file = self.find_upstream_file("buildings_building.parquet")

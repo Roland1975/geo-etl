@@ -1,5 +1,5 @@
 # core/udfs/udfs_morpho_hull.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import ast
 import json
@@ -43,7 +43,7 @@ def _group_flat_cells_to_multipolygon_arrow(arrow_flat: pa.Table) -> pa.Table:
             return poly_cache[c_int]
         except Exception as e:
             logger.error(f"[GLOBAL-ARC-27] Invalid H3 cell {c_int} in hull boundary: {e}")
-            raise e
+            raise RuntimeError(f"[GLOBAL-ARC-27] Invalid H3 cell {c_int} in hull boundary: {e}") from e
 
     cur_orig: Optional[int] = None
     cur_cost, cur_cont = "", 0
@@ -76,7 +76,6 @@ def _group_flat_cells_to_multipolygon_arrow(arrow_flat: pa.Table) -> pa.Table:
         schema=out_schema,
     )
 
-
 def adaptive_hull_wkb(geom_wkb: Optional[bytes], method: str, ratio: float, tolerance: float) -> Optional[bytes]:
     if geom_wkb is None:
         return None
@@ -93,8 +92,7 @@ def adaptive_hull_wkb(geom_wkb: Optional[bytes], method: str, ratio: float, tole
         return shapely.wkb.dumps(hull)
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] Failed to compute adaptive hull ({method}): {e}")
-        raise e
-
+        raise RuntimeError(f"[GLOBAL-ARC-27] Failed to compute adaptive hull ({method}): {e}") from e
 
 def build_adaptive_hull_arrow_udf(method: str, ratio: float, tolerance: float) -> Callable[[pa.Array], pa.Array]:
     clean_method = method.lower()
@@ -112,7 +110,6 @@ def build_adaptive_hull_arrow_udf(method: str, ratio: float, tolerance: float) -
 
     return adaptive_hull_arrow_udf
 
-
 def parse_hull_profile(config: Dict[str, Any], mode: str, contour: int) -> Dict[str, Any]:
     raw, matched_key = next(((v, k) for k, v in config.items() if k.endswith(".isochrone_hull_profiles") or k == "isochrone_hull_profiles"), (None, None))
     if raw is None:
@@ -124,7 +121,6 @@ def parse_hull_profile(config: Dict[str, Any], mode: str, contour: int) -> Dict[
     if not isinstance(profile, dict) or "method" not in profile:
         raise KeyError(f"[GLOBAL-ARC-25] Missing hull profile for mode '{mode}', contour {contour}m.")
     return profile
-
 
 def get_hull_sql_expression(config: Dict[str, Any], mode: str, contour: int, geom_cells_col: str = "geom_cells_3812") -> str:
     profile = parse_hull_profile(config, mode, contour)

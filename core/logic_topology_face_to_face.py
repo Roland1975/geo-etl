@@ -1,5 +1,5 @@
 # core/logic_topology_face_to_face.py
-# VERSION ID: 35
+# VERSION ID: 36
 
 import logging
 from pathlib import Path
@@ -143,4 +143,6 @@ class TopologyProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor):
             log_perf("2. Building-Centric Cross-Join & 1-N Occlusion (Table B)", t0, context_id, conn=self.conn)
         except Exception as e:
             logger.error(f"[GLOBAL-ARC-27] Critical failure during Topology Face-to-Face extraction: {e}")
-            raise e
+            raise RuntimeError(
+                f"[GLOBAL-ARC-27] Critical failure during Topology Face-to-Face extraction: {e}"
+            ) from e

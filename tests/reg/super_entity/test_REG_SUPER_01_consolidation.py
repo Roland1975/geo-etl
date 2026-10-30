@@ -1,5 +1,5 @@
 # tests/reg/super_entity/test_REG_SUPER_01_consolidation.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 from core.utils.utils_execution import get_stage_run_dir
 from executors.exec_build_feature_store import run as run_build_feature_store
@@ -11,7 +11,7 @@ from tests.reg.super_entity.mixin_super_entity import SuperEntitySuiteMixin
 
 
 class TestRegSuper01Consolidation(SuperEntitySuiteMixin, BaseGeoETLTest):
-    """[REG-SUPER-01] & [TOOL-STATS-01] End-to-end validation of Stage 18, Stage 20, and Stage 99 4-Table report."""
+    """[REG-SUPER-01] & [TOOL-STATS-01] End-to-end validation of Stage 18, Stage 20, and Stage 99 Zero-WARN report."""
 
     def test_REG_SUPER_01_dual_table_superpoi_and_anti_empty_shell_reports(self) -> None:
         run_dir, stage_dirs = self.setup_super_entity_run_inputs()
@@ -29,6 +29,12 @@ class TestRegSuper01Consolidation(SuperEntitySuiteMixin, BaseGeoETLTest):
             f"FROM read_parquet('{atomic_pq.as_posix()}') WHERE entity_id = 'bld_comm'"
         ).fetchone()
         assert bld_comm_row == ("commercial", "commercial", "ADEQUATE_DIRECT", True, True, True)
+
+        addr_prox3_row = self.db.execute(
+            f"SELECT host_building_id, match_pass, match_score, divisions.locality_fr "
+            f"FROM read_parquet('{atomic_pq.as_posix()}') WHERE entity_id = 'addr_prox3'"
+        ).fetchone()
+        assert addr_prox3_row == ("bld_edu", "PASS_3_PROX_3M", 0.78, "Uccle")
 
         road_row = self.db.execute(
             f"SELECT entity_role, host_target_type, match_pass, topo_match_status "
@@ -86,4 +92,5 @@ class TestRegSuper01Consolidation(SuperEntitySuiteMixin, BaseGeoETLTest):
         assert "TABLE 2: SEMANTIC SCORE & SPATIAL DISTANCE DISTRIBUTION" in rep_txt
         assert "PASS_4_ORPHAN" in rep_txt and "| -           | -           | -           | -           |" in rep_txt
         assert "TABLE 3: ANTI-EMPTY-SHELL HEALTH CHECK" in rep_txt
+        assert "WARN" not in rep_txt
         assert "TABLE 4: BUILDING TOPOLOGY & ADDRESS RECONCILIATION" in rep_txt and "ADEQUATE_DIRECT" in rep_txt

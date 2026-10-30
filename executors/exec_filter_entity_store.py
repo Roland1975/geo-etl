@@ -1,5 +1,5 @@
 # executors/exec_filter_entity_store.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 import logging
 from pathlib import Path
@@ -25,7 +25,9 @@ class FilterEntityStoreExecutor(BaseExecutor):
             h3_resolutions = self.config["global.h3_resolutions"]
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
-            raise
+            raise KeyError(
+                f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}"
+            ) from e
 
         contract = ParquetContractValidator.get_master_schema_contract(h3_resolutions, include_siblings=True)
         total_saved = 0
@@ -40,11 +42,13 @@ class FilterEntityStoreExecutor(BaseExecutor):
             try:
                 cat_filter = self.config[f"{self.dag_id}.{schema}_filter_values"]
                 if not isinstance(cat_filter, list):
-                    raise TypeError(f"{self.dag_id}.{schema}_filter_values must be a list.")
+                    raise TypeError(f"[GLOBAL-ARC-25] {self.dag_id}.{schema}_filter_values must be a list.")
                 confidence = float(self.config[f"{self.dag_id}.confidence"])
             except KeyError as e:
                 logger.error(f"[GLOBAL-ARC-25] Missing required semantic configuration for active schema {schema}: {e}")
-                raise
+                raise KeyError(
+                    f"[GLOBAL-ARC-25] Missing required semantic configuration for active schema {schema}: {e}"
+                ) from e
 
             table_name = f"out_filtered_{schema}"
             out_parquet = self.out_dir / f"{schema}.parquet"

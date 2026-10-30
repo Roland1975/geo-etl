@@ -1,5 +1,5 @@
 # core/udfs/udfs_polygon_h3.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from typing import Any, List, Optional
@@ -18,7 +18,6 @@ _LATLNG_TO_CELL = h3.latlng_to_cell if hasattr(h3, "latlng_to_cell") else getatt
 def _polyfill_valid_polygon(g: shapely.geometry.Polygon, res: int) -> List[int]:
     """
     [REG-H3-OVL-01] & [GLOBAL-ARC-27] Resilient H3 interior polyfill on valid polygons.
-    Sliver polygons that trigger C-level H3 ValueError/RuntimeError fall back cleanly to boundary tracing.
     """
     if not g.is_valid or g.area < 1e-12 or len(g.exterior.coords) < 4:
         return []
@@ -69,7 +68,7 @@ def _h3_polygon_wkb_to_cells_udf(geom_blob: Optional[bytes], res: int) -> List[i
         return list(cells)
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] Error in _h3_polygon_wkb_to_cells_udf: {e}")
-        raise e
+        raise RuntimeError(f"[GLOBAL-ARC-27] Error in _h3_polygon_wkb_to_cells_udf: {e}") from e
 
 
 def _h3_polygon_wkb_to_cells_arrow_udf(geom_col: pa.Array, res_col: pa.Array) -> pa.Array:

@@ -1,5 +1,5 @@
 # tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -57,7 +57,7 @@ class GtfsExporterMixin:
                     )
         except Exception as e:
             logger.error(f"[GLOBAL-ARC-27] GTFS Parquet Extraction failed: {e}")
-            raise e
+            raise RuntimeError(f"[GLOBAL-ARC-27] GTFS Parquet Extraction failed: {e}") from e
         finally:
             conn.close()
 
@@ -78,7 +78,9 @@ class GtfsExporterMixin:
                     cls._prune_and_patch_gtfs(op_dir, conn, ref_date)
         except Exception as e:
             logger.error(f"[GLOBAL-ARC-27] Critical failure during GTFS calendar patching: {e}")
-            raise e
+            raise RuntimeError(
+                f"[GLOBAL-ARC-27] Critical failure during GTFS calendar patching: {e}"
+            ) from e
         finally:
             conn.close()
         cls._extract_gtfs_parquets(config, baseline_dir)

@@ -1,5 +1,5 @@
 # tools/mixins/night_auditor/mixin_night_cli_runner.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from datetime import datetime
 import logging
@@ -58,9 +58,16 @@ class NightCliRunnerMixin:
             return subprocess.run(
                 cmd, input=payload, text=True, capture_output=True, check=True
             ).stdout.strip()
+        except subprocess.CalledProcessError as e:
+            logger.error(f"[GLOBAL-ARC-27] Headless agy invocation failed for model '{model}': {e}")
+            raise subprocess.CalledProcessError(
+                e.returncode, e.cmd, output=e.output, stderr=f"[GLOBAL-ARC-27] {e.stderr or e}"
+            ) from e
         except Exception as e:
             logger.error(f"[GLOBAL-ARC-27] Headless agy invocation failed for model '{model}': {e}")
-            raise e
+            raise RuntimeError(
+                f"[GLOBAL-ARC-27] Headless agy invocation failed for model '{model}': {e}"
+            ) from e
         finally:
             tmp_p.unlink(missing_ok=True)
 

@@ -1,5 +1,5 @@
 # tests/reg/super_entity/mixin_super_entity.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 from typing import Dict, Tuple
@@ -52,6 +52,7 @@ class SuperEntitySuiteMixin(BaseGeoETLTest):
             "flt_addr",
             rows=[
                 {"id": "'addr_1'", "entity_id": "'addr_1'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649024 665010)'))::GEOMETRY('EPSG:3812')", "theme": "'addresses'", "type": "'address'", "misc": "{'street': 'Rue de Stalle - Stallestraat', 'number': '40', 'unit': '', 'postcode': '1180'}", **h3_base},
+                {"id": "'addr_prox3'", "entity_id": "'addr_prox3'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649132 665115)'))::GEOMETRY('EPSG:3812')", "theme": "'addresses'", "type": "'address'", "misc": "{'street': 'Avenue Albert', 'number': '12', 'unit': '', 'postcode': '1180'}", **h3_base},
                 {"id": "'addr_orphan'", "entity_id": "'addr_orphan'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649900 665900)'))::GEOMETRY('EPSG:3812')", "theme": "'addresses'", "type": "'address'", "misc": "{'street': 'Rue Lointaine', 'number': '99', 'unit': '', 'postcode': '1180'}", **h3_base},
             ],
             resolutions=[8, 9, 10], include_siblings=True,
@@ -85,7 +86,7 @@ class SuperEntitySuiteMixin(BaseGeoETLTest):
 
         self.given_table(
             "div_bridge", ParquetContractValidator.get_division_bridge_contract(),
-            rows=[{"h3_cell": f"{c9}::BIGINT", "parent_h3_cell": f"{c8}::BIGINT", "hierarchy_level": "4", "division_id": "'div_uccle'", "parent_division_id": "'div_bru'", "subtype": "'locality'", "name": "'Uccle'", "name_fr": "'Uccle'", "name_nl": "'Ukkel'"}],
+            rows=[{"h3_cell": f"{c9}::BIGINT", "parent_h3_cell": f"{c8}::BIGINT", "hierarchy_level": "3", "division_id": "'div_uccle_l3'", "parent_division_id": "'div_bru'", "subtype": "'localadmin'", "name": "'Uccle'", "name_fr": "'Uccle'", "name_nl": "'Ukkel'"}],
         )
         self.db.execute(f"COPY div_bridge TO '{(stage_dirs['build_division_store'] / 'division_h3_res9_bridge.parquet').as_posix()}' (FORMAT PARQUET)")
 
