@@ -1,0 +1,16 @@
+# docs/v1.36/yaml/specs/global_arc/GLOBAL_ARC_31.yaml
+# VERSION ID: 12
+specifications:
+  - id: "GLOBAL-ARC-31"
+    category: "Code Quality & Token Economy"
+    title: "Code Deduplication, Orthogonal <dag_id>/base_* Mixin Subpackages & INI-Driven Fractal Ceilings"
+    perimeters:
+      - "GLOBAL"
+    business_logic: >
+      Structure core/, executors/ et tools/ en sous-packages et sous-répertoires fractals de vrais Mixins OOP
+      (core/mixins/<dag_id|base_*>/mixin_*.py, executors/mixins/<dag_id|base_*>/mixin_*.py et tools/mixins/<cible>/mixin_*.py)
+      sans aucun fichier mixin plat à la racine de */mixins/ ni import croisé entre deux <dag_id> (assert_mixins_dag_id_alignment).
+      Impose que 100 % des micro-fichiers mixin_*.py définissent 1 classe class *Mixin (0 fonction libre, 1 à 2 def max)
+      et soient strictement orthogonaux entre frères. Plafonne dynamiquement les lignes via config/ini/00_global.ini
+      ([fractal_limits] max_lines_python, max_lines_yaml_spec, max_lines_conftest et [global] fractal_max_lines_*).
+    test_binding: "test_GLOBAL_ARC_31_continuous_audits_trigger.py, test_GLOBAL_ARC_31_code_deduplication.py, test_GLOBAL_ARC_31_guardrails.py, test_GLOBAL_ARC_31_sync_headers_relocation.py, test_GLOBAL_ARC_31_mixin_mro_integrity.py, test_GLOBAL_ARC_31_workspace_integrity.py, test_GLOBAL_ARC_31_audit_workspace_cli.py"

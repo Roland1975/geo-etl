@@ -1,0 +1,11 @@
+# docs/v1.36/yaml/specs/reg/REG_VAL_08.yaml
+# VERSION ID: 02
+specifications:
+  - id: "REG-VAL-08"
+    perimeters:
+      - "build_isochrone_origins"
+      - "polyfill_isochrones"
+    title: "Deterministic Multi-Modal Multiplier & Ring Tie-Breaking"
+    description: "La génération des origines (build_isochrone_origins) est déclinée concurremment sur les résolutions [8, 9, 10] et garantit strictement une seule origine par macro-cellule active (origin_h3_cell), avec sélection déterministe de origin_anchor_h3_cell sur le premier anneau H3 Res 12 actif."
+    implementation: "core/logic_build_isochrone_origins.py & core/logic_polyfill_isochrones.py"
+    test_binding: "test_REG_VAL_04_ring_anchoring.py"

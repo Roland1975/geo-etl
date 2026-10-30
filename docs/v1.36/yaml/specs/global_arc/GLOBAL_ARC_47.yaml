@@ -1,0 +1,12 @@
+# docs/v1.36/yaml/specs/global_arc/GLOBAL_ARC_47.yaml
+# VERSION ID: 02
+specifications:
+  - id: "GLOBAL-ARC-47"
+    perimeters:
+      - "build_isochrones"
+      - "polyfill_isochrones"
+      - "smooth_isochrones"
+    title: "Asymmetric Micro-Batching Scission (I/O vs CPU)"
+    description: "Séparation stricte du routage en 3 étapes spécialisées : build_isochrones (Extraction HTTP WKB I/O-bound à 128 threads), polyfill_isochrones (Polyfill H3 CPU-bound en ProcessPoolExecutor spawn), et smooth_isochrones (Lissage morphologique CPU-bound optionnel piloté par Feature Toggle)."
+    implementation: "exec_build_isochrones, exec_polyfill_isochrones, exec_smooth_isochrones"
+    test_binding: "test_REG_VAL_04_scission_schemas.py"

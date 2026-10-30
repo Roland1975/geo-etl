@@ -1,6 +1,6 @@
 -- core/sql/map_res8_cube_super_entity.sql
--- VERSION ID: 02
--- [TOOL-STATS-01], [REG-SUPER-01] & [GLOBAL-ARC-25] Maps build_super_entity_store (multi_dim, match_distance_stats, empty_shell_anomalies) into tmp_res8_cube.
+-- VERSION ID: 03
+-- [TOOL-STATS-01], [REG-SUPER-01] & [GLOBAL-ARC-25] Maps build_super_entity_store (multi_dim, match_distance_stats, topo_reconciliation, empty_shell_anomalies) into tmp_res8_cube.
 
 WITH s18_un AS (
     SELECT
@@ -47,6 +47,30 @@ SELECT
 FROM s18_dist
 GROUP BY 1, 2, 3, 7, 8, 9;
 
+WITH s18_topo AS (
+    SELECT
+        h3_parent_res8(h3_cell) AS c8,
+        {resolution}::INTEGER AS r,
+        COALESCE(h3_cell, 0)::BIGINT AS c,
+        COALESCE(primary_cat, 'unclassified') AS d1,
+        COALESCE(topo_match_status, 'ISOLATED_UNMATCHED') AS d2,
+        CASE WHEN best_pass IS NOT NULL THEN 'PASS_' || CAST(best_pass AS VARCHAR)
+             WHEN best_segment_id IS NOT NULL THEN 'ADDR_FALLBACK'
+             ELSE 'NONE' END AS d3
+    FROM read_parquet('{s18_pq}')
+    WHERE entity_role = 'BUILDING'
+)
+INSERT INTO tmp_res8_cube
+SELECT
+    c8, r, c,
+    'build_super_entity_store', 'build_super_entity_store', 'topo_reconciliation',
+    d1, d2, d3, '', '',
+    COUNT(*)::BIGINT,
+    SUM(CASE WHEN d2 != 'ISOLATED_UNMATCHED' THEN 1 ELSE 0 END)::BIGINT,
+    COUNT(*)::BIGINT, 0::BIGINT, 0::BIGINT, 0::BIGINT, []::BIGINT[]
+FROM s18_topo
+GROUP BY 1, 2, 3, 7, 8, 9;
+
 WITH s18_anom AS (
     SELECT
         h3_parent_res8(h3_cell) AS c8,
@@ -55,7 +79,7 @@ WITH s18_anom AS (
         unnest([
             CASE WHEN h3_res9 IS NULL OR len(h3_res9) = 0 OR h3_cell IS NULL OR h3_cell <= 0 THEN 'EMPTY_H3_ARRAY' END,
             CASE WHEN entity_role = 'ADDRESS' AND (NULLIF(TRIM(COALESCE(street_fr, street_nl, '')), '') IS NULL OR NULLIF(TRIM(COALESCE(house_number, '')), '') IS NULL) THEN 'ADDRESS_MISSING_STREET_OR_NUMBER' END,
-            CASE WHEN entity_role = 'BUILDING' AND primary_cat IN ('residential', 'commercial', 'education', 'medical', 'civic') AND best_pass IS NULL THEN 'HABITED_BUILDING_ISOLATED_ROAD' END,
+            CASE WHEN entity_role = 'BUILDING' AND primary_cat IN ('residential', 'commercial', 'education', 'medical', 'civic') AND COALESCE(topo_match_status, 'ISOLATED_UNMATCHED') = 'ISOLATED_UNMATCHED' THEN 'HABITED_BUILDING_ISOLATED_ROAD' END,
             CASE WHEN NULLIF(TRIM(COALESCE(divisions.locality_fr, divisions.locality_nl, '')), '') IS NULL THEN 'MISSING_DIVISION_LOCALITY' END,
             CASE WHEN match_pass IN ('PASS_2_META_10M', 'PASS_3_PROX_3M') AND match_score < {anomaly_low_score_threshold} THEN 'LOW_LEXICAL_SCORE_MATCH' END
         ]) AS anom

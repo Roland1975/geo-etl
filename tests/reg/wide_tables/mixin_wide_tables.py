@@ -1,5 +1,5 @@
 # tests/reg/wide_tables/mixin_wide_tables.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Dict, Tuple
@@ -71,7 +71,7 @@ class WideTablesSuiteMixin(BaseGeoETLTest):
         )
         self.given_table(
             "mock_topo_store", ParquetContractValidator._get_contract("exec_topology_face_to_face", feature_type="store"),
-            rows=[{"building_id": f"'{bld_parent_id}'", "facing_segments": f"[{{'segment_id': '{road_parent_id}', 'class': 'secondary', 'distance_pass': 2, 'anchor_h3_res14': 123::BIGINT}}]"}],
+            rows=[{"building_id": f"'{bld_parent_id}'", "facing_segments": f"[{{'segment_id': '{road_parent_id}', 'class': 'secondary', 'street_fr': 'Rue Test', 'street_nl': 'Teststraat', 'distance_pass': 2, 'distance_m': 11.0, 'anchor_h3_res14': 123::BIGINT}}]"}],
         )
         self.given_table(
             "mock_fs_res9", ParquetContractValidator.get_node_schema_contract(),

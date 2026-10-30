@@ -1,12 +1,88 @@
 # tests/global_arc/ssot_sync/mixin_ssot_sync.py
-# VERSION ID: 02
+# VERSION ID: 03
 
+import ast
 from pathlib import Path
-from typing import Dict, Set
+from typing import Any, Dict, List, Set
+import pytest
 import yaml
 
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
+
+ALLOWED_BASE_MIXIN_DIRS: Set[str] = {
+    "base_processor",
+    "base_mapreduce",
+    "base_wide_context",
+    "base_executor",
+}
+
+
+def assert_mixins_dag_id_alignment(config: Dict[str, Any]) -> None:
+    """
+    [GLOBAL-ARC-30] & [GLOBAL-ARC-31] Enforces strict <dag_id> | base_* alignment
+    and cross-stage import isolation across core/mixins/ and executors/mixins/.
+    """
+    valid_dag_ids = {
+        str(e["id"]) if isinstance(e, dict) else str(e)
+        for e in config["dag.execution_order"]
+    }
+    allowed_dirs = valid_dag_ids | ALLOWED_BASE_MIXIN_DIRS
+    violations: List[str] = []
+
+    for m_root in (Path("core/mixins"), Path("executors/mixins")):
+        if not m_root.exists():
+            continue
+        for flat_py in sorted(m_root.glob("*.py")):
+            if flat_py.name != "__init__.py":
+                violations.append(f"{flat_py.as_posix()}: flat mixin at root is forbidden")
+        for sub in sorted(m_root.iterdir()):
+            if sub.is_dir() and sub.name != "__pycache__" and sub.name not in allowed_dirs:
+                violations.append(
+                    f"{sub.as_posix()}: mixin directory '{sub.name}' not in dag.execution_order or base_*"
+                )
+
+    stage_files = (
+        sorted(Path("core").glob("logic_*.py"))
+        + sorted(Path("executors").glob("exec_*.py"))
+        + [
+            p
+            for r in (Path("core/mixins"), Path("executors/mixins"))
+            if r.exists()
+            for p in sorted(r.rglob("*.py"))
+        ]
+    )
+    for py_file in stage_files:
+        if py_file.name.startswith("logic_"):
+            owner_id = py_file.stem.removeprefix("logic_")
+        elif py_file.name.startswith("exec_"):
+            owner_id = py_file.stem.removeprefix("exec_")
+        elif len(py_file.parts) >= 3 and py_file.parts[1] == "mixins":
+            owner_id = py_file.parts[2]
+        else:
+            continue
+
+        if owner_id not in valid_dag_ids:
+            continue
+
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=py_file.as_posix())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module:
+                if node.module.startswith(("core.mixins.", "executors.mixins.")):
+                    parts = node.module.split(".")
+                    if len(parts) >= 3:
+                        target_pkg = parts[2]
+                        if target_pkg not in ({owner_id} | ALLOWED_BASE_MIXIN_DIRS):
+                            violations.append(
+                                f"{py_file.as_posix()}:{node.lineno}: cross-stage mixin import "
+                                f"'{node.module}' from stage '{owner_id}'"
+                            )
+
+    if violations:
+        pytest.fail(
+            "[GLOBAL-ARC-30] & [GLOBAL-ARC-31] Mixin <dag_id> alignment violation:\n  - "
+            + "\n  - ".join(violations)
+        )
 
 
 class SsotSyncSuiteMixin(BaseGeoETLTest):

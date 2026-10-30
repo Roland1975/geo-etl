@@ -1,0 +1,50 @@
+# docs/v1.36/yaml/pipeline/smooth_isochrones.yaml
+# VERSION ID: 06
+document:
+  title: "GEO ETL Pipeline - Smooth Isochrones (Adaptive Hulls)"
+  description: "Génération CPU-Bound isolée et optionnelle (Feature Toggle) des enveloppes morphologiques concaves/convexes adaptatives par plages contiguës Z-Order sur origin_h3_cell [GLOBAL-ARC-25] [GLOBAL-ARC-47] [GLOBAL-ARC-48] [GLOBAL-ARC-50] [REG-VAL-06]."
+
+steps:
+  - id: "smooth_isochrones"
+    title: "Smooth Isochrones: Adaptive Morphological Hull Smoothing (CPU Bound)"
+    qa_role: "isochrone_smoothing"
+    ini_keys:
+      - key: "smooth_isochrones.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Feature Toggle permettant d'activer ou de désactiver le calcul des enveloppes cartographiques sans impacter le calcul des métriques."
+      - key: "smooth_isochrones.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendance stricte envers la matrice H3 plate (['polyfill_isochrones'])."
+      - key: "smooth_isochrones.load_polyfill_isochrones_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Contrôle la stratégie de lecture (Run courant vs Fallback)."
+      - key: "smooth_isochrones.origin_window_size"
+        tag: "[GLOBAL-ARC-25]"
+        description: "Taille de la micro-fenêtre glissante d'origines Z-Order contiguës (50) lues par itération worker."
+      - key: "smooth_isochrones.isochrone_hull_profiles"
+        tag: "[REG-VAL-06]"
+        description: "Matrice de profils paramétriques d'enveloppe morphologique (convex vs concave, ratio, tolerance) par mode et contour."
+    data_flow:
+      read: "Flat H3 Coverage Parquets (valhalla_flat_h3) résolus via le DAG inputs_dict depuis polyfill_isochrones."
+      write: "Fichiers isochrones_X_Ym.parquet conformes au contrat valhalla_smooth_hull dans data/runs/ISO_XXXXXX/smooth_isochrones/."
+    tasks:
+      - id: "1"
+        name: "Contiguous Z-Order Range Partitioning & Micro-Window Streaming [GLOBAL-ARC-25] [GLOBAL-ARC-41] [GLOBAL-ARC-50]"
+        details:
+          - "Extract sorted distinct origin_h3_cell from the Z-Ordered flat H3 table and partition them into contiguous non-overlapping batches across global.cpu_max_workers."
+          - "Stream flat H3 cells inside each worker by micro-windows of smooth_isochrones.origin_window_size contiguous origins (WHERE origin_h3_cell >= min_orig AND origin_h3_cell <= max_orig) to exploit Parquet Zone Maps and eliminate cross-worker origin duplication."
+      - id: "2"
+        name: "Spawn Multi-Process Adaptive Hull Computation [GLOBAL-ARC-32] [GLOBAL-ARC-48] [REG-VAL-06]"
+        details:
+          - "Spawn isolated OS processes via ProcessPoolExecutor (mp_context=multiprocessing.get_context('spawn')) with pa.set_cpu_count(1), pa.set_io_thread_count(1), PRAGMA threads=1, and asymmetric worker RAM cap [GLOBAL-ARC-42]."
+          - "Reconstruct 1:1 MultiPolygon WKB footprints directly from flat H3 cells via PyArrow [GLOBAL-ARC-32] and execute concave/convex morphological wrapping via type='arrow' UDFs [GLOBAL-ARC-49]."
+      - id: "3"
+        name: "Z-Ordered Export & Validation [GLOBAL-ARC-44] [GLOBAL-ARC-50]"
+        details:
+          - "Assemble worker chunks via a zero-RAM virtual VIEW on the multi-threaded master connection and export sorted by ORDER BY origin_h3_cell, costing, contour."
+          - "Validate output against the valhalla_smooth_hull contract [GLOBAL-ARC-36]."
+    business_logic: >
+      L'étape `smooth_isochrones` isole le calcul géométrique lourd du vernis cartographique (`geom_h3_hull`) dans une étape CPU dédiée et optionnelle [GLOBAL-ARC-47].
+      Pour empêcher la duplication massive des origines entre workers (qui survenait lors d'un filtrage par cellule d'arrivée `parent_h3_cell`), l'orchestrateur partitionne les origines selon des plages contiguës Z-Order d'`origin_h3_cell` [GLOBAL-ARC-41] [GLOBAL-ARC-50].
+      Il mobilise un `ProcessPoolExecutor` initialisé avec `multiprocessing.get_context("spawn")` [GLOBAL-ARC-48] où chaque sous-processus worker est confiné à 1 thread C++ et soumis au plafond mémoire asymétrique [GLOBAL-ARC-42].
+      À l'intérieur de chaque worker, les origines sont lues par micro-fenêtres glissantes pilotées par `smooth_isochrones.origin_window_size` [GLOBAL-ARC-25] (`WHERE origin_h3_cell >= min_orig AND origin_h3_cell <= max_orig`), garantissant un saut de blocs Parquet optimal, zéro duplication inter-workers, et une empreinte mémoire minimale avant l'assemblage final Z-Order sur la connexion maîtresse [GLOBAL-ARC-32] [GLOBAL-ARC-49].

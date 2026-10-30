@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_stray_scanner.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import List, Tuple
@@ -20,6 +20,8 @@ LEGACY_FILES_TO_ELIMINATE: Tuple[str, ...] = (
     "core/mixins/mixin_valhalla_worker.py",
     "core/mixins/mixin_wide_lookups.py",
     "core/mixins/mixin_wide_res11.py",
+    "core/mixins/build_feature_store/mixin_category_paths.py",
+    "core/mixins/build_feature_store/mixin_semantic_expressions.py",
     "executors/mixins/mixin_discovery.py",
     "executors/mixins/mixin_export_audit.py",
     "tools/gtfs_pruner.py",

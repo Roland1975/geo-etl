@@ -1,6 +1,6 @@
 -- core/sql/build_super_entity_store_lookups.sql
--- VERSION ID: 02
--- [REG-SUPER-01] Builds administrative division (L1..L5), topological road-facing + transit co-presence flags, and active road-building lookup tables.
+-- VERSION ID: 03
+-- [REG-SUPER-01] Builds administrative division (L1..L5), topological road-facing legs + transit co-presence flags, and active road-building lookup tables.
 
 CREATE OR REPLACE TEMP TABLE tmp_div_lookup (
     h3_cell BIGINT,
@@ -16,6 +16,9 @@ CREATE OR REPLACE TEMP TABLE tmp_topo_lookup (
     best_pass INTEGER,
     best_segment_id VARCHAR,
     facing_segment_ids VARCHAR[],
+    facing_legs STRUCT(
+        segment_id VARCHAR, class VARCHAR, distance_pass INTEGER, r_fr VARCHAR, r_nl VARCHAR
+    )[],
     road_norms_fr VARCHAR[],
     road_norms_nl VARCHAR[],
     topo_flags STRUCT(

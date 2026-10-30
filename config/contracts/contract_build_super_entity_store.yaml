@@ -1,8 +1,8 @@
 # config/contracts/contract_build_super_entity_store.yaml
-# VERSION ID: 03
+# VERSION ID: 04
 document:
   title: "GeoParquet Data Contracts - SuperEntity & SuperPOI Store (Stage 18)"
-  description: "Contrats SSOT Dual-Table (super_entities_atomic & super_sites_consolidated) avec pré-calcul de topo_flags [REG-SUPER-01]."
+  description: "Contrats SSOT Dual-Table (super_entities_atomic & super_sites_consolidated) avec pré-calcul de topo_flags, normalisation primary_cat ('unclassified') et qualification topo_match_status [REG-SUPER-01]."
 
 contracts:
   - contract_id: "super_entities_atomic"
@@ -64,6 +64,8 @@ contracts:
         type: "VARCHAR"
       - name: "facing_segment_ids"
         type: "VARCHAR[]"
+      - name: "topo_match_status"
+        type: "VARCHAR"
       - name: "topo_flags"
         type: "STRUCT(is_face_to_primary BOOLEAN, is_face_to_secondary BOOLEAN, is_face_to_tertiary BOOLEAN, is_face_to_residential BOOLEAN, is_facing_road_with_tram BOOLEAN, is_facing_road_with_bus BOOLEAN, has_pass_1 BOOLEAN, has_pass_2 BOOLEAN, has_pass_3 BOOLEAN, has_pass_4 BOOLEAN)"
       - name: "divisions"
@@ -108,6 +110,8 @@ contracts:
         type: "VARCHAR"
       - name: "facing_segment_ids"
         type: "VARCHAR[]"
+      - name: "topo_match_status"
+        type: "VARCHAR"
       - name: "topo_flags"
         type: "STRUCT(is_face_to_primary BOOLEAN, is_face_to_secondary BOOLEAN, is_face_to_tertiary BOOLEAN, is_face_to_residential BOOLEAN, is_facing_road_with_tram BOOLEAN, is_facing_road_with_bus BOOLEAN, has_pass_1 BOOLEAN, has_pass_2 BOOLEAN, has_pass_3 BOOLEAN, has_pass_4 BOOLEAN)"
       - name: "divisions"

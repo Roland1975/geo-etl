@@ -1,5 +1,5 @@
 # tests/reg/super_entity/mixin_super_entity.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Dict, Tuple
@@ -92,8 +92,8 @@ class SuperEntitySuiteMixin(BaseGeoETLTest):
         self.given_table(
             "topo_store", ParquetContractValidator._get_contract("exec_topology_face_to_face", feature_type="store"),
             rows=[
-                {"building_id": "'bld_comm'", "facing_segments": "[{'segment_id': 'seg_stalle', 'class': 'secondary', 'distance_pass': 1, 'anchor_h3_res14': 123::BIGINT}]"},
-                {"building_id": "'bld_edu'", "facing_segments": "[{'segment_id': 'seg_stalle', 'class': 'secondary', 'distance_pass': 2, 'anchor_h3_res14': 123::BIGINT}]"},
+                {"building_id": "'bld_comm'", "facing_segments": "[{'segment_id': 'seg_stalle', 'class': 'secondary', 'street_fr': 'Rue de Stalle', 'street_nl': 'Stallestraat', 'distance_pass': 1, 'distance_m': 10.0, 'anchor_h3_res14': 123::BIGINT}]"},
+                {"building_id": "'bld_edu'", "facing_segments": "[{'segment_id': 'seg_stalle', 'class': 'secondary', 'street_fr': 'Rue de Stalle', 'street_nl': 'Stallestraat', 'distance_pass': 2, 'distance_m': 14.5, 'anchor_h3_res14': 123::BIGINT}]"},
             ],
         )
         self.db.execute(f"COPY topo_store TO '{(stage_dirs['topology_face_to_face'] / 'face_to_face_store.parquet').as_posix()}' (FORMAT PARQUET)")

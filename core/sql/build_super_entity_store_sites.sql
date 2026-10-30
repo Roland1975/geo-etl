@@ -1,6 +1,6 @@
 -- core/sql/build_super_entity_store_sites.sql
--- VERSION ID: 03
--- [REG-SUPER-01] & [GLOBAL-ARC-36] Materializes Table 2 (super_sites_consolidated) with pre-computed topo_flags.
+-- VERSION ID: 04
+-- [REG-SUPER-01] & [GLOBAL-ARC-36] Materializes Table 2 (super_sites_consolidated) with normalized primary_cat and topo_match_status.
 
 CREATE TABLE {out_sites_table} AS
 WITH default_flags AS (
@@ -18,12 +18,17 @@ raw_sites AS (
         b.has_name,
         b.name_fr,
         b.name_nl,
-        b.primary_cat,
-        b.imputed_cat,
+        CASE
+            WHEN b.primary_cat IN ('<NULL>', '') OR b.primary_cat IS NULL
+                THEN COALESCE(NULLIF(b.imputed_cat, '<NULL>'), 'unclassified')
+            ELSE b.primary_cat
+        END AS primary_cat,
+        COALESCE(NULLIF(b.imputed_cat, '<NULL>'), 'unclassified') AS imputed_cat,
         b.semantic_domain,
         b.best_pass,
         b.best_segment_id,
         b.facing_segment_ids,
+        b.topo_match_status,
         b.topo_flags,
         b.addresses,
         b.pois,
@@ -41,12 +46,19 @@ raw_sites AS (
         lu.has_name,
         lu.name_fr,
         lu.name_nl,
-        lu.primary_cat,
-        lu.primary_cat AS imputed_cat,
+        CASE
+            WHEN lu.primary_cat IN ('<NULL>', '') OR lu.primary_cat IS NULL THEN 'unclassified'
+            ELSE lu.primary_cat
+        END AS primary_cat,
+        CASE
+            WHEN lu.primary_cat IN ('<NULL>', '') OR lu.primary_cat IS NULL THEN 'unclassified'
+            ELSE lu.primary_cat
+        END AS imputed_cat,
         lu.semantic_domain,
         NULL::INTEGER AS best_pass,
         NULL::VARCHAR AS best_segment_id,
         []::VARCHAR[] AS facing_segment_ids,
+        'SELF'::VARCHAR AS topo_match_status,
         (SELECT empty_topo FROM default_flags) AS topo_flags,
         []::STRUCT(address_id VARCHAR, number VARCHAR, unit VARCHAR, street_fr VARCHAR, street_nl VARCHAR, postcode VARCHAR, match_pass VARCHAR, match_score DOUBLE, match_distance_m DOUBLE)[] AS addresses,
         COALESCE(
@@ -72,6 +84,7 @@ SELECT
     s.best_pass::INTEGER AS best_pass,
     s.best_segment_id::VARCHAR AS best_segment_id,
     s.facing_segment_ids::VARCHAR[] AS facing_segment_ids,
+    s.topo_match_status::VARCHAR AS topo_match_status,
     s.topo_flags,
     COALESCE(
         d.divisions,

@@ -1,5 +1,5 @@
 # tests/tool/continuous_audit/test_TOOL_AUDIT_00_struct_array_hydration.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from core.audit.utils_audit_txt import generate_txt_audit_step
 from core.parquet_contracts import ParquetContractValidator
@@ -7,7 +7,7 @@ from tests.base_test import BaseGeoETLTest
 
 
 class TestToolAudit00StructArrayHydration(BaseGeoETLTest):
-    """[TOOL-AUDIT-00] & [GLOBAL-ARC-28] Validates STRUCT[] 5-item cap with summary line and sparse hydration[cite: 1]."""
+    """[TOOL-AUDIT-00] & [GLOBAL-ARC-28] Validates STRUCT[] 5-item cap with summary line and sparse hydration."""
 
     def test_TOOL_AUDIT_00_struct_array_iteration_and_sparse_hydration(self) -> None:
         run_name = "test_struct_array_audit"
@@ -18,7 +18,9 @@ class TestToolAudit00StructArrayHydration(BaseGeoETLTest):
             "exec_topology_face_to_face", theme="topology", feature_type="store"
         )
         six_segments = ", ".join(
-            f"{{'segment_id': 'seg_{i}', 'class': 'primary', 'distance_pass': {i}, 'anchor_h3_res14': {100 + i}::BIGINT}}"
+            f"{{'segment_id': 'seg_{i}', 'class': 'primary', 'street_fr': 'Rue {i}', "
+            f"'street_nl': 'Straat {i}', 'distance_pass': {i}, 'distance_m': {float(i * 3)}, "
+            f"'anchor_h3_res14': {100 + i}::BIGINT}}"
             for i in range(1, 7)
         )
         topo_rows = [

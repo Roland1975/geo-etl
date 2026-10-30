@@ -1,5 +1,5 @@
 # core/utils/utils_reduce_reports.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -112,10 +112,26 @@ def render_super_entity_report(conn: duckdb.DuckDBPyConnection, out_dir: Path, r
     ]
     anom_map = {str(r[0]): int(r[1]) for r in conn.execute(f"SELECT dim_1, SUM(n_obs)::BIGINT FROM v_cube WHERE report_id = 'build_super_entity_store' AND section_id = 'empty_shell_anomalies' AND h3_res = {resolution} GROUP BY 1").fetchall()}
     t3_fmt: List[Tuple[str, ...]] = [(a, f"{anom_map.get(a, 0):,}", "OK" if anom_map.get(a, 0) == 0 else "WARN") for a in SUPER_ENTITY_ANOMALY_TYPES]
+    topo_rows = conn.execute(
+        f"SELECT dim_1, dim_2, dim_3, SUM(n_obs)::BIGINT AS cnt, "
+        f"ROUND(SUM(n_obs) * 100.0 / NULLIF(SUM(SUM(n_obs)) OVER (), 0), 2) AS pct "
+        f"FROM v_cube WHERE report_id = 'build_super_entity_store' AND section_id = 'topo_reconciliation' "
+        f"AND h3_res = {resolution} GROUP BY 1, 2, 3 ORDER BY cnt DESC, 1 ASC, 2 ASC"
+    ).fetchall()
+    t4_fmt: List[Tuple[str, ...]] = [
+        (str(r[0]), str(r[1]), str(r[2]), f"{int(r[3]):,}", f"{float(r[4] or 0.0):.2f}%")
+        for r in topo_rows
+    ]
     lines = [
         "=" * 115, f"STAGE : build_super_entity_store (Res {resolution} — 5D SuperPOI Matching, Score/Distance Stats & Empty-Shell Audit)", "=" * 115, "",
         "--- TABLE 1: 5D MATCHING & ORPHAN MATRIX ---", format_ascii_table(("Entity Role", "Primary Cat", "Host Target", "Match Pass", "Division", "Entities", "Matched", "Pct"), t1_fmt), "",
         "--- TABLE 2: SEMANTIC SCORE & SPATIAL DISTANCE DISTRIBUTION ---", format_ascii_table(("Entity Role", "Match Pass", "Count", "Score Min", "Score Avg", "Score Std", "Score Med", "Score Max", "Dist Min(m)", "Dist Avg(m)", "Dist Med(m)", "Dist Max(m)"), t2_fmt), "",
         "--- TABLE 3: ANTI-EMPTY-SHELL HEALTH CHECK ---", format_ascii_table(("Anomaly Type", "Affected Entities", "Status"), t3_fmt), "",
     ]
-    write_report_txt(out_dir / "report_build_super_entity_store.txt", lines, len(t1_fmt) + len(t2_fmt) + len(t3_fmt), out_dir)
+    if t4_fmt:
+        lines.extend([
+            "--- TABLE 4: BUILDING TOPOLOGY & ADDRESS RECONCILIATION ---",
+            format_ascii_table(("Building Cat", "Topo Match Status", "Resolution Mode", "Buildings", "Pct"), t4_fmt),
+            "",
+        ])
+    write_report_txt(out_dir / "report_build_super_entity_store.txt", lines, len(t1_fmt) + len(t2_fmt) + len(t3_fmt) + len(t4_fmt), out_dir)

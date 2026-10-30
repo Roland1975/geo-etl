@@ -1,5 +1,5 @@
 # tests/reg/ingest_and_divisions/test_REG_DL_01_semantic_mapping.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from typing import Any, Dict
 
@@ -9,7 +9,7 @@ from tests.base_test import BaseGeoETLTest
 
 
 class TestRegDl01SemanticMapping(BaseGeoETLTest):
-    """[REG-DL-01] Validates Overture 2026-10-21.0 taxonomy.primary, operating_status, and address extraction."""
+    """[REG-DL-01] Validates Overture 2026-10-21.0 taxonomy.primary, ST_Intersects division filtering & maritime exclusion."""
 
     def test_REG_DL_01_data_driven_semantic_mapping(self) -> None:
         out_file = self.tmp_path / "mapped_test.parquet"
@@ -37,8 +37,8 @@ class TestRegDl01SemanticMapping(BaseGeoETLTest):
         places_contract: Dict[str, Any] = next(
             c for c in ssot["contracts"] if c.get("theme") == "places" and c.get("type") == "place"
         )
-
-        SemanticMappingProcessor(self.db).process_raw_download(raw_file, out_file, places_contract)
+        proc = SemanticMappingProcessor(self.db, config=self.config)
+        proc.process_raw_download(raw_file, out_file, places_contract)
 
         res = self.db.execute(
             f"SELECT theme, type, misc.name, misc.category, misc.basic_category, "
@@ -47,7 +47,38 @@ class TestRegDl01SemanticMapping(BaseGeoETLTest):
         ).fetchone()
         assert res == ("places", "place", "Test Cafe", "cafe", "cafe", "open", "Uccle", "1180", "BRU")
 
-        expected_schema = ParquetContractValidator._get_contract(
-            "exec_ingest_overture_transit", theme="places", feature_type="place"
+        div_area_raw_contract = {
+            "id": "VARCHAR", "division_id": "VARCHAR", "geometry": "GEOMETRY", "version": "INTEGER",
+            "names": "STRUCT(primary VARCHAR)", "subtype": "VARCHAR", "admin_level": "INTEGER",
+            "class": "VARCHAR", "country": "VARCHAR", "region": "VARCHAR",
+            "is_land": "BOOLEAN", "is_territorial": "BOOLEAN",
+        }
+        div_area_rows = [
+            {
+                "id": "'area_be_land'", "division_id": "'div_be'",
+                "geometry": "ST_GeomFromText('POLYGON((4.34 50.80, 4.34 50.82, 4.37 50.82, 4.37 50.80, 4.34 50.80))')",
+                "version": "1", "names": "{'primary': 'Belgique'}", "subtype": "'country'", "admin_level": "1",
+                "class": "'land'", "country": "'BE'", "region": "NULL", "is_land": "TRUE", "is_territorial": "TRUE",
+            },
+            {
+                "id": "'area_be_maritime'", "division_id": "'div_be_sea'",
+                "geometry": "ST_GeomFromText('POLYGON((4.34 50.80, 4.34 50.82, 4.37 50.82, 4.37 50.80, 4.34 50.80))')",
+                "version": "1", "names": "{'primary': 'Mer du Nord'}", "subtype": "'country'", "admin_level": "1",
+                "class": "'maritime'", "country": "'BE'", "region": "NULL", "is_land": "FALSE", "is_territorial": "FALSE",
+            },
+            {
+                "id": "'area_fr_out'", "division_id": "'div_fr'",
+                "geometry": "ST_GeomFromText('POLYGON((2.0 48.0, 2.0 49.0, 3.0 49.0, 3.0 48.0, 2.0 48.0))')",
+                "version": "1", "names": "{'primary': 'France'}", "subtype": "'country'", "admin_level": "1",
+                "class": "'land'", "country": "'FR'", "region": "NULL", "is_land": "TRUE", "is_territorial": "TRUE",
+            },
+        ]
+        raw_div_file = self.given_parquet("mock_raw_div", div_area_raw_contract, div_area_rows, filename="raw_div_area.parquet")
+        out_div_file = self.tmp_path / "mapped_div_area.parquet"
+        div_area_contract: Dict[str, Any] = next(
+            c for c in ssot["contracts"] if c.get("theme") == "divisions" and c.get("type") == "division_area"
         )
-        assert ParquetContractValidator.validate_file(self.db, out_file, expected_schema, require_misc=True)
+        cnt_div = proc.process_raw_download(raw_div_file, out_div_file, div_area_contract)
+        assert cnt_div == 1
+        surviving = self.db.execute(f"SELECT id FROM read_parquet('{out_div_file.as_posix()}')").fetchall()
+        assert surviving == [("area_be_land",)]

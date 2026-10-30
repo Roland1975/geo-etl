@@ -1,5 +1,5 @@
 # tests/mock_config/__init__.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict
@@ -19,6 +19,11 @@ TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
             "max_memory_per_thread": "1GB",
             "max_memory_global": "4GB",
         }
+    },
+    "fractal_limits": {
+        "max_lines_python": 260,
+        "max_lines_yaml_spec": 32,
+        "max_lines_conftest": 60,
     },
     "global": {
         "export_parquet": False,
@@ -46,7 +51,8 @@ TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
         ],
         "buildings_building_filter_values": ["*"],
         "transportation_segment_filter_values": [
-            "primary", "secondary", "tertiary", "residential", "unclassified", "living_street", "pedestrian"
+            "primary", "secondary", "tertiary", "residential", "living_street",
+            "unclassified", "pedestrian", "trunk", "service", "footway"
         ],
     },
     "build_isochrones": {

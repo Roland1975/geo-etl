@@ -1,10 +1,11 @@
 -- core/sql/build_super_entity_store_matching.sql
--- VERSION ID: 07
+-- VERSION ID: 08
 -- [REG-SUPER-01], [GLOBAL-ARC-10] & [GLOBAL-ARC-25] Parametric multi-pass spatial and bilingual lexical matching.
 
 CREATE OR REPLACE TEMP TABLE tmp_buildings AS
 SELECT e.*, t.best_pass, t.best_segment_id,
     COALESCE(t.facing_segment_ids, []::VARCHAR[]) AS facing_segment_ids,
+    COALESCE(t.facing_legs, []::STRUCT(segment_id VARCHAR, class VARCHAR, distance_pass INTEGER, r_fr VARCHAR, r_nl VARCHAR)[]) AS facing_legs,
     COALESCE(t.road_norms_fr, []::VARCHAR[]) AS road_norms_fr,
     COALESCE(t.road_norms_nl, []::VARCHAR[]) AS road_norms_nl,
     COALESCE(t.topo_flags, STRUCT_PACK(is_face_to_primary := FALSE, is_face_to_secondary := FALSE, is_face_to_tertiary := FALSE, is_face_to_residential := FALSE, is_facing_road_with_tram := FALSE, is_facing_road_with_bus := FALSE, has_pass_1 := FALSE, has_pass_2 := FALSE, has_pass_3 := FALSE, has_pass_4 := FALSE)) AS topo_flags

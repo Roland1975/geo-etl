@@ -1,5 +1,5 @@
 # tests/reg/topology_and_wkb/test_REG_GEO_02_corner_building.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from core.logic_topology_face_to_face import TopologyProcessor
 from tests.base_test import BaseGeoETLTest
@@ -7,7 +7,7 @@ from tests.reg.topology_and_wkb.mixin_topology import TopologySuiteMixin
 
 
 class TestRegGeo02CornerBuilding(TopologySuiteMixin, BaseGeoETLTest):
-    """[REG-GEO-02] & [REG-GEO-04] Validates 1-N Corner Building logic and canonical UUID extraction."""
+    """[REG-GEO-02] & [REG-GEO-04] Validates 1-N Corner Building logic, street_fr/nl & distance_m enrichment."""
 
     def test_REG_GEO_02_face_to_face_corner_building(self) -> None:
         processor = TopologyProcessor(self.db)
@@ -15,12 +15,12 @@ class TestRegGeo02CornerBuilding(TopologySuiteMixin, BaseGeoETLTest):
             {
                 "id": "'08b12ae0-635e-49bc-a2d9-cf3b1dc97424_891fa44f413ffff_1'",
                 "geometry": "ST_GeomFromText('LINESTRING(649000 665000, 649000 665050)')",
-                "misc": "{'class': 'residential'}",
+                "misc": "{'class': 'residential', 'name': 'Rue A', 'name_fr': 'Rue A', 'name_nl': 'Straat A'}",
             },
             {
                 "id": "'19c23bf1-746f-49bc-a2d9-cf3b1dc97425_891fa44f413ffff_1'",
                 "geometry": "ST_GeomFromText('LINESTRING(648950 665025, 649050 665025)')",
-                "misc": "{'class': 'primary'}",
+                "misc": "{'class': 'primary', 'name': 'Avenue B', 'name_fr': 'Avenue B', 'name_nl': 'Laan B'}",
             },
         ]
         geom_bld = "ST_GeomFromText('POLYGON((649002 665009, 649002 665021, 649008 665021, 649008 665009, 649002 665009))')"
@@ -47,7 +47,9 @@ class TestRegGeo02CornerBuilding(TopologySuiteMixin, BaseGeoETLTest):
             assert len(facing_segments) == 2
 
             seg_dict = {s["segment_id"]: s for s in facing_segments}
-            assert seg_dict["08b12ae0-635e-49bc-a2d9-cf3b1dc97424"]["distance_pass"] == 1
-            assert seg_dict["19c23bf1-746f-49bc-a2d9-cf3b1dc97425"]["distance_pass"] == 2
+            s1 = seg_dict["08b12ae0-635e-49bc-a2d9-cf3b1dc97424"]
+            s2 = seg_dict["19c23bf1-746f-49bc-a2d9-cf3b1dc97425"]
+            assert s1["distance_pass"] == 1 and s1["street_fr"] == "Rue A" and s1["distance_m"] == 2.0
+            assert s2["distance_pass"] == 2 and s2["street_fr"] == "Avenue B" and s2["distance_m"] == 4.0
         finally:
             processor.cleanup()

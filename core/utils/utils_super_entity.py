@@ -1,5 +1,5 @@
 # core/utils/utils_super_entity.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -114,6 +114,7 @@ def build_div_and_topo_lookups(
         SELECT u.building_id, MIN(u.seg.distance_pass)::INTEGER,
                FIRST(regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') ORDER BY u.seg.distance_pass ASC, u.seg.segment_id ASC),
                list_distinct(list(regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') ORDER BY u.seg.distance_pass ASC, u.seg.segment_id ASC)),
+               list(STRUCT_PACK(segment_id := regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', ''), class := COALESCE(u.seg.class, ''), distance_pass := u.seg.distance_pass::INTEGER, r_fr := COALESCE(r.r_fr, ''), r_nl := COALESCE(r.r_nl, '')) ORDER BY u.seg.distance_pass ASC, u.seg.segment_id ASC),
                list_distinct(list_filter(list(r.r_fr), lambda x: x IS NOT NULL AND x != '')),
                list_distinct(list_filter(list(r.r_nl), lambda x: x IS NOT NULL AND x != '')),
                STRUCT_PACK(is_face_to_primary := COALESCE(BOOL_OR(u.seg.class = 'primary'), FALSE), is_face_to_secondary := COALESCE(BOOL_OR(u.seg.class = 'secondary'), FALSE), is_face_to_tertiary := COALESCE(BOOL_OR(u.seg.class = 'tertiary'), FALSE), is_face_to_residential := COALESCE(BOOL_OR(u.seg.class = 'residential'), FALSE), is_facing_road_with_tram := COALESCE(BOOL_OR(COALESCE(q.seg_has_tram, FALSE)), FALSE), is_facing_road_with_bus := COALESCE(BOOL_OR(COALESCE(q.seg_has_bus, FALSE)), FALSE), has_pass_1 := COALESCE(BOOL_OR(u.seg.distance_pass = 1), FALSE), has_pass_2 := COALESCE(BOOL_OR(u.seg.distance_pass = 2), FALSE), has_pass_3 := COALESCE(BOOL_OR(u.seg.distance_pass = 3), FALSE), has_pass_4 := COALESCE(BOOL_OR(u.seg.distance_pass = 4), FALSE))

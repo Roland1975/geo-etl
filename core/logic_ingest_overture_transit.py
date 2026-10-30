@@ -1,5 +1,5 @@
 # core/logic_ingest_overture_transit.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 import logging
 from pathlib import Path
@@ -96,9 +96,29 @@ class SemanticMappingProcessor(BaseProcessor):
         else:
             misc_expr = "{'__empty': true} AS misc"
 
+        where_sql = ""
+        if str(contract.get("theme", "")) == "divisions" and "global.toi" in self.config:
+            min_lon, min_lat, max_lon, max_lat = [float(x) for x in self.config["global.toi"]]
+            land_clause = (
+                " AND COALESCE(misc.is_land, TRUE) = TRUE"
+                if "is_land" in misc_mapping
+                else ""
+            )
+            class_clause = (
+                " AND COALESCE(LOWER(CAST(misc.\"class\" AS VARCHAR)), '') != 'maritime'"
+                if "class" in misc_mapping
+                else ""
+            )
+            where_sql = (
+                f" WHERE geometry IS NOT NULL "
+                f"AND ST_Intersects(geometry, ST_MakeEnvelope({min_lon}, {min_lat}, {max_lon}, {max_lat}))"
+                f"{land_clause}{class_clause}"
+            )
+
         sql = (
             f"CREATE OR REPLACE TEMP TABLE tmp_ingest_mapped AS "
-            f"SELECT {', '.join(root_exprs + [misc_expr])} FROM read_parquet('{raw_str}')"
+            f"SELECT * FROM (SELECT {', '.join(root_exprs + [misc_expr])} FROM read_parquet('{raw_str}'))"
+            f"{where_sql}"
         )
         try:
             self.conn.execute(sql)
