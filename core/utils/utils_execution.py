@@ -1,10 +1,11 @@
 # core/utils/utils_execution.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
+import duckdb
 
 from core.telemetry_docker import (
     _ensure_telemetry_daemon,
@@ -36,35 +37,47 @@ __all__ = [
 ]
 
 
-def log_perf(stage: str, start_time: float, context_id: str, conn: Optional[Any] = None) -> float:
+def log_perf(
+    stage: str, start_time: float, context_id: str, conn: Optional[Any] = None
+) -> float:
     elapsed = time.time() - start_time
     telemetry_str = format_dual_docker_telemetry()
     db_mem_str = ""
-    if conn is not None:
+    if conn is not None and callable(getattr(conn, "execute", None)):
         try:
-            res = conn.execute(
-                "SELECT tag, memory_usage_bytes FROM duckdb_memory() ORDER BY memory_usage_bytes DESC LIMIT 2"
-            ).fetchall()
-            if res:
+            mem_sql = (
+                "SELECT tag, memory_usage_bytes FROM duckdb_memory() "
+                "ORDER BY memory_usage_bytes DESC LIMIT 2"
+            )
+            res = conn.execute(mem_sql).fetchall()
+            if isinstance(res, list) and res:
                 details = [f"{tag}: {m_bytes / (1024 * 1024):.1f}MB" for tag, m_bytes in res]
                 db_mem_str = f" | DDB: [{', '.join(details)}]"
-        except Exception:
-            pass
-    logger.info(f"   📊 [{context_id}] {stage} completed in {elapsed:.2f}s | {telemetry_str}{db_mem_str}")
+        except (duckdb.Error, TypeError, ValueError) as e:
+            logger.debug(f"DuckDB memory probe skipped for {context_id}: {e}")
+    logger.info(
+        f"   📊 [{context_id}] {stage} completed in {elapsed:.2f}s | {telemetry_str}{db_mem_str}"
+    )
     return time.time()
 
 
-def execute_concurrent_batch(tasks: List[Tuple[Callable, Tuple, str]], max_workers: int) -> int:
+def execute_concurrent_batch(
+    tasks: List[Tuple[Callable, Tuple, str]], max_workers: int
+) -> int:
     total_saved = 0
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        futures_map = {executor.submit(func, *args): task_name for func, args, task_name in tasks}
+        futures_map = {
+            executor.submit(func, *args): task_name for func, args, task_name in tasks
+        }
         for future in as_completed(futures_map):
             task_name = futures_map[future]
             try:
                 total_saved += future.result()
             except Exception as e:
                 logger.error(f"Critical failure while processing task '{task_name}': {str(e)}")
-                logger.warning("🚨 [GLOBAL-ARC-27] Cancelling all pending threads to prevent cascading Out-Of-Memory...")
+                logger.warning(
+                    "🚨 [GLOBAL-ARC-27] Cancelling pending threads to prevent cascading OOM..."
+                )
                 for f in futures_map.keys():
                     f.cancel()
                 executor.shutdown(wait=False, cancel_futures=True)

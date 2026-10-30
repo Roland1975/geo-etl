@@ -1,8 +1,9 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 
+from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
 from tests.tool.night_auditor.mixin_night_auditor import NightAuditorSuiteMixin
 from tools.night_auditor import (
@@ -16,6 +17,7 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
     """[TOOL-DEVEX-04], [GLOBAL-ARC-12] & [GLOBAL-ARC-31] Validates fractal night mission YAMLs and micro-modules."""
 
     def test_TOOL_DEVEX_04_ssot_contract_and_fractal_limits(self) -> None:
+        max_prod_lines = int(CONFIG["global.fractal_max_lines_prod"])
         assert not Path("config/night_missions.yaml").exists()
         assert DEFAULT_MISSIONS_DIR.exists() and DEFAULT_MISSIONS_DIR.is_dir()
 
@@ -43,4 +45,4 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
         for mod_path in night_modules:
             assert mod_path.exists()
             line_count = len(mod_path.read_text(encoding="utf-8").splitlines())
-            assert line_count <= 145
+            assert line_count <= max_prod_lines

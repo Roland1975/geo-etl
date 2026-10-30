@@ -1,6 +1,7 @@
 # core/udfs/udfs_polyfill_flat.py
-# VERSION ID: 02
+# VERSION ID: 04
 
+import logging
 from typing import Any, Dict, List, Optional
 import h3
 import pyarrow as pa
@@ -8,15 +9,21 @@ import shapely.geometry
 import shapely.wkb
 
 from core.udfs.udfs_h3_indexing import _LATLNG_TO_CELL, _iter_atomic_geoms
+from core.udfs.udfs_polygon_h3 import _polyfill_valid_polygon
+
+logger = logging.getLogger(__name__)
+_PARENT_FN = h3.cell_to_parent if hasattr(h3, "cell_to_parent") else getattr(h3, "h3_to_parent")
 
 
 def _h3_int_to_parent(h3_index: int, parent_res: int) -> int:
-    try:
-        h_str = hex(h3_index)[2:]
-        p_str = h3.cell_to_parent(h_str, parent_res) if hasattr(h3, "cell_to_parent") else getattr(h3, "h3_to_parent")(h_str, parent_res)
-        return int(p_str, 16)
-    except Exception:
+    if h3_index <= 0:
         return 0
+    try:
+        p_str = _PARENT_FN(hex(h3_index)[2:], parent_res)
+        return p_str if isinstance(p_str, int) else int(p_str, 16)
+    except Exception as e:
+        logger.error(f"[GLOBAL-ARC-27] Failed H3 parent lookup for {h3_index}: {e}")
+        raise e
 
 
 def h3_polyfill_udf(wkb_bytes: Optional[bytes], resolution: int) -> List[int]:
@@ -41,16 +48,7 @@ def h3_polyfill_udf(wkb_bytes: Optional[bytes], resolution: int) -> List[int]:
         for g in _iter_atomic_geoms(geom):
             gt = g.geom_type
             if gt == "Polygon":
-                gd = shapely.geometry.mapping(g)
-                try:
-                    c_list = (
-                        h3.polygon_to_cells(h3.geo_to_h3shape(gd), resolution)
-                        if (hasattr(h3, "geo_to_h3shape") and hasattr(h3, "polygon_to_cells"))
-                        else (h3.polyfill(h3.geo_to_h3shape(gd), resolution) if hasattr(h3, "geo_to_h3shape") else h3.polyfill(gd, resolution, geo_json_conformant=True))  # type: ignore
-                    )
-                    cells.update(x if isinstance(x, int) else int(x, 16) for x in c_list)
-                except Exception:
-                    pass
+                cells.update(_polyfill_valid_polygon(g, resolution))
                 if getattr(g, "exterior", None):
                     _add_coords(g.exterior.segmentize(step_deg).coords)
                 for ring in getattr(g, "interiors", []):
@@ -63,8 +61,9 @@ def h3_polyfill_udf(wkb_bytes: Optional[bytes], resolution: int) -> List[int]:
         if not cells and not geom.centroid.is_empty:
             _add_coords([(geom.centroid.x, geom.centroid.y)])
         return sorted(cells)
-    except Exception:
-        return []
+    except Exception as e:
+        logger.error(f"[GLOBAL-ARC-27] Error in h3_polyfill_udf: {e}")
+        raise e
 
 
 def polyfill_wkb_to_flat_arrow_table(arrow_batch: pa.Table, target_res: int = 9, parent_res: int = 8) -> pa.Table:
@@ -100,7 +99,7 @@ def polyfill_wkb_to_flat_arrow_table(arrow_batch: pa.Table, target_res: int = 9,
 
 
 def polyfill_divisions_to_flat_arrow_table(arrow_batch: pa.Table, target_res: int = 9, parent_res: int = 8) -> pa.Table:
-    """[GLOBAL-ARC-33], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] Zero-UNNEST Flat H3 Bridge Transformer for Divisions."""
+    """[GLOBAL-ARC-33], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] Flat H3 Bridge Transformer for Divisions."""
     out_schema = pa.schema([
         pa.field("h3_cell", pa.int64()), pa.field("parent_h3_cell", pa.int64()), pa.field("hierarchy_level", pa.int32()),
         pa.field("division_id", pa.string()), pa.field("parent_division_id", pa.string()), pa.field("subtype", pa.string()),

@@ -1,5 +1,5 @@
 # core/base_mapreduce_processor.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from typing import Any, Dict, Tuple
@@ -30,8 +30,9 @@ class BaseMapReduceProcessor(ConcurrencyPoolMixin, BaseProcessor):
             try:
                 pa.set_cpu_count(1)
                 pa.set_io_thread_count(1)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.error(f"[GLOBAL-ARC-42] Failed to throttle PyArrow worker threads: {e}")
+                raise e
 
         from core.engine import get_duckdb_connection
         conn_thread = get_duckdb_connection(config, context_id=context_id)
@@ -44,7 +45,9 @@ class BaseMapReduceProcessor(ConcurrencyPoolMixin, BaseProcessor):
             try:
                 row_group_size = int(config["global.parquet_row_group_size"])
             except KeyError as e:
-                raise KeyError(f"[GLOBAL-ARC-25] Missing 'global.parquet_row_group_size' in config: {e}")
+                raise KeyError(
+                    f"[GLOBAL-ARC-25] Missing 'global.parquet_row_group_size' in config: {e}"
+                )
             return conn_thread, row_group_size
         except Exception:
             conn_thread.close()

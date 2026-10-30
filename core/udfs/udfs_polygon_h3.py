@@ -1,5 +1,5 @@
 # core/udfs/udfs_polygon_h3.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from typing import Any, List, Optional
@@ -15,9 +15,20 @@ logger = logging.getLogger(__name__)
 _LATLNG_TO_CELL = h3.latlng_to_cell if hasattr(h3, "latlng_to_cell") else getattr(h3, "geo_to_h3")
 
 
+def _polyfill_valid_polygon(g: shapely.geometry.Polygon, res: int) -> List[int]:
+    if not g.is_valid or g.area < 1e-12 or len(g.exterior.coords) < 4:
+        return []
+    gd = shapely.geometry.mapping(g)
+    if hasattr(h3, "polygon_to_cells"):
+        cl = h3.polygon_to_cells(h3.geo_to_h3shape(gd), res)
+    else:
+        cl = h3.polyfill(gd, res, geo_json_conformant=True)  # type: ignore
+    return [x if isinstance(x, int) else int(x, 16) for x in cl]
+
+
 def _h3_polygon_wkb_to_cells_udf(geom_blob: Optional[bytes], res: int) -> List[int]:
     """
-    [REG-GEO-04] & [GLOBAL-ARC-20] Exhaustive H3 polyfill + boundary/line vertex tracing directly on binary WKB.
+    [REG-GEO-04] & [GLOBAL-ARC-20] Exhaustive H3 polyfill + boundary/line vertex tracing on WKB.
     """
     if geom_blob is None:
         return []
@@ -36,17 +47,7 @@ def _h3_polygon_wkb_to_cells_udf(geom_blob: Optional[bytes], res: int) -> List[i
         for g in _iter_atomic_geoms(geom):
             gt = g.geom_type
             if gt == "Polygon":
-                if g.area >= 1e-12:
-                    try:
-                        gd = shapely.geometry.mapping(g)
-                        cl = (
-                            h3.polygon_to_cells(h3.geo_to_h3shape(gd), res)
-                            if hasattr(h3, "polygon_to_cells")
-                            else h3.polyfill(gd, res, geo_json_conformant=True)  # type: ignore
-                        )
-                        cells.update(x if isinstance(x, int) else int(x, 16) for x in cl)
-                    except Exception:
-                        pass
+                cells.update(_polyfill_valid_polygon(g, res))
                 if getattr(g, "exterior", None):
                     _add(g.exterior.segmentize(step_deg).coords)
                 for ring in getattr(g, "interiors", []):
@@ -70,6 +71,11 @@ def _h3_polygon_wkb_to_cells_arrow_udf(geom_col: pa.Array, res_col: pa.Array) ->
     single_res = int(ress[0]) if len(ress) == 1 and ress[0] is not None else None
     results: List[List[int]] = []
     for i, wkb_bytes in enumerate(wkbs):
-        res_val = single_res if single_res is not None else (int(ress[i]) if ress[i] is not None else None)
-        results.append([] if (wkb_bytes is None or res_val is None) else _h3_polygon_wkb_to_cells_udf(wkb_bytes, res_val))
+        res_val = single_res if single_res is not None else (
+            int(ress[i]) if ress[i] is not None else None
+        )
+        if wkb_bytes is None or res_val is None:
+            results.append([])
+        else:
+            results.append(_h3_polygon_wkb_to_cells_udf(wkb_bytes, res_val))
     return pa.array(results, type=pa.list_(pa.int64()))

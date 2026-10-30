@@ -1,5 +1,5 @@
 # core/logic_build_feature_store.py
-# VERSION ID: 20
+# VERSION ID: 22
 
 import logging
 import time
@@ -15,11 +15,8 @@ logger = logging.getLogger(__name__)
 
 
 class FeatureStoreProcessor(SemanticFilterIntrospectionMixin, BaseMapReduceProcessor):
-    """
-    [GLOBAL-ARC-12], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-45], [REG-H3-SCH-02] & [REG-SUPER-01]
-    Dynamic Feature Processing engine for Spatial Feature Store inheriting
-    SemanticFilterIntrospectionMixin and BaseMapReduceProcessor.
-    """
+    """[GLOBAL-ARC-12], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-45], [REG-H3-SCH-02] & [REG-SUPER-01] Feature Store."""
+
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=False)
 
@@ -28,11 +25,10 @@ class FeatureStoreProcessor(SemanticFilterIntrospectionMixin, BaseMapReduceProce
         source_tables: List[str],
         output_table_name: str,
         resolution: int,
-        target_conn: Optional[duckdb.DuckDBPyConnection] = None
+        target_conn: Optional[duckdb.DuckDBPyConnection] = None,
     ) -> None:
         active_conn = target_conn if target_conn is not None else self.conn
-        context_id = f"feature_store_build_res{resolution}"
-        t0 = time.time()
+        context_id, t0 = f"feature_store_build_res{resolution}", time.time()
         contract = ParquetContractValidator.get_node_schema_contract()
 
         if not source_tables:

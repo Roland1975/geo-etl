@@ -1,9 +1,9 @@
 # tools/utils_markdown.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import html
-import re
 from pathlib import Path
+import re
 from typing import List
 
 __all__ = ["_format_inline_md", "render_markdown_to_html"]
@@ -36,10 +36,7 @@ def _format_inline_md(text: str) -> str:
 
 
 def render_markdown_to_html(md_text: str) -> str:
-    """
-    [GLOBAL-ARC-4] Lightweight zero-dependency GitHub-Flavored Markdown (GFM) to HTML converter.
-    """
-    lines = md_text.splitlines()
+    """[GLOBAL-ARC-4] Lightweight zero-dependency GitHub-Flavored Markdown to HTML converter."""
     out: List[str] = []
     in_code, in_ul, in_ol = False, False, False
     code_buf: List[str] = []
@@ -72,12 +69,9 @@ def render_markdown_to_html(md_text: str) -> str:
             out.append("</tbody>")
         out.append("</table></div>")
 
-    for idx, raw_line in enumerate(lines):
+    for idx, raw_line in enumerate(md_text.splitlines()):
         stripped = raw_line.strip()
-        if idx < 2 and (
-            (stripped.startswith("# ") and ("README.md" in stripped or "docs/guides/" in stripped))
-            or stripped.startswith("# VERSION ID:")
-        ):
+        if idx < 2 and ((stripped.startswith("# ") and ("README.md" in stripped or "docs/guides/" in stripped)) or stripped.startswith("# VERSION ID:")):
             continue
         if stripped.startswith("```"):
             _close_lists()
@@ -106,8 +100,7 @@ def render_markdown_to_html(md_text: str) -> str:
         h_match = re.match(r"^(#{1,4})\s+(.*)$", stripped)
         if h_match:
             _close_lists()
-            lvl = len(h_match.group(1))
-            out.append(f"<h{lvl}>{_format_inline_md(h_match.group(2))}</h{lvl}>")
+            out.append(f"<h{len(h_match.group(1))}>{_format_inline_md(h_match.group(2))}</h{len(h_match.group(1))}>")
             continue
         ul_match = re.match(r"^[-*]\s+(.*)$", stripped)
         if ul_match:

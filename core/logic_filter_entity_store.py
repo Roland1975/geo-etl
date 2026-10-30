@@ -1,5 +1,5 @@
 # core/logic_filter_entity_store.py
-# VERSION ID: 30
+# VERSION ID: 32
 
 import logging
 from pathlib import Path
@@ -12,13 +12,12 @@ from core.mixins.mixin_semantic_filter import SemanticFilterIntrospectionMixin
 from core.utils.utils_execution import log_perf
 
 logger = logging.getLogger(__name__)
+_DEDUP_SQL = Path("core/sql/filter_entity_store_dedup_points.sql")
 
 
 class SemanticFilteringProcessor(SemanticFilterIntrospectionMixin, BaseProcessor):
-    """
-    [GLOBAL-ARC-12], [GLOBAL-ARC-31], [REG-FLT-SEM-01], [REG-GEO-04] & [REG-FLT-DEDUP-01]
-    Dynamic Semantic & Spatial Filtering Engine inheriting SemanticFilterIntrospectionMixin and BaseProcessor.
-    """
+    """[GLOBAL-ARC-12], [GLOBAL-ARC-31], [REG-FLT-SEM-01], [REG-GEO-04] & [REG-FLT-DEDUP-01] Semantic Filtering Engine."""
+
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=True)
 
@@ -31,11 +30,9 @@ class SemanticFilteringProcessor(SemanticFilterIntrospectionMixin, BaseProcessor
         categories_filter: Optional[List[str]] = None,
         confidence_threshold: Optional[float] = None,
         building_min_area_m2: Optional[float] = None,
-        dedup_h3_resolution: Optional[int] = None
+        dedup_h3_resolution: Optional[int] = None,
     ) -> None:
-        schema_key = f"{theme}_{feature_type}"
-        t0 = time.time()
-
+        schema_key, t0 = f"{theme}_{feature_type}", time.time()
         resolved_conf = float(confidence_threshold) if confidence_threshold is not None else float(self.config["filter_entity_store.confidence"])
         resolved_dedup_res = int(dedup_h3_resolution) if dedup_h3_resolution is not None else int(self.config["filter_entity_store.dedup_h3_resolution"])
         resolved_min_area = float(building_min_area_m2) if building_min_area_m2 is not None else float(self.config["build_entity_store.building_min_area_m2"])
@@ -96,11 +93,11 @@ class SemanticFilteringProcessor(SemanticFilterIntrospectionMixin, BaseProcessor
         h3_cols_str = (", " + ", ".join(h3_cols)) if h3_cols else ""
 
         if schema_key in ("places_place", "transit_stop", "addresses_address"):
-            dedup_tpl = Path("core/sql/filter_entity_store_dedup_points.sql").read_text(encoding="utf-8").strip().rstrip(";")
+            dedup_tpl = _DEDUP_SQL.read_text(encoding="utf-8").strip().rstrip(";")
             sql_query = dedup_tpl.format(
                 source_expression=source_expression, full_where=full_where, dedup_h3_resolution=resolved_dedup_res,
                 entity_id_expr=entity_id_expr, h3_cell_expr=h3_cell_expr, has_name_expr=has_name_expr,
-                h3_aggs_str=h3_aggs_str, h3_cols_str=h3_cols_str
+                h3_aggs_str=h3_aggs_str, h3_cols_str=h3_cols_str,
             )
         else:
             sql_query = (

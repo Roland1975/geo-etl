@@ -1,5 +1,5 @@
 # core/udfs/udfs_morpho_hull.py
-# VERSION ID: 02
+# VERSION ID: 04
 
 import ast
 import json
@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 
 def _group_flat_cells_to_multipolygon_arrow(arrow_flat: pa.Table) -> pa.Table:
-    """[GLOBAL-ARC-32], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] Streams sorted flat H3 cells to 1:1 MultiPolygon WKB."""
+    """[GLOBAL-ARC-32], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] Streams flat H3 cells to 1:1 MultiPolygon."""
     out_schema = pa.schema([
         pa.field("origin_h3_cell", pa.int64()), pa.field("costing", pa.string()),
         pa.field("contour", pa.int32()), pa.field("cells_wkb_wgs84", pa.binary()),
@@ -28,20 +28,22 @@ def _group_flat_cells_to_multipolygon_arrow(arrow_flat: pa.Table) -> pa.Table:
     contours, cells = arrow_flat.column("contour").to_pylist(), arrow_flat.column("isochrone_h3_cell").to_pylist()
     out_origins, out_costings, out_contours, out_wkbs = [], [], [], []
     poly_cache: Dict[int, shapely.geometry.Polygon] = {}
+    b_fn = h3.cell_to_boundary if hasattr(h3, "cell_to_boundary") else getattr(h3, "h3_to_geo_boundary")
 
     def _cell_to_poly(c_int: int) -> Optional[shapely.geometry.Polygon]:
+        if c_int <= 0:
+            return None
         if c_int in poly_cache:
             return poly_cache[c_int]
         try:
-            h_str = hex(c_int)[2:]
-            b = h3.cell_to_boundary(h_str) if hasattr(h3, "cell_to_boundary") else getattr(h3, "h3_to_geo_boundary")(h_str)
-            coords = [(pt[1], pt[0]) for pt in b]
+            coords = [(pt[1], pt[0]) for pt in b_fn(hex(c_int)[2:])]
             if coords[0] != coords[-1]:
                 coords.append(coords[0])
             poly_cache[c_int] = shapely.geometry.Polygon(coords)
             return poly_cache[c_int]
-        except Exception:
-            return None
+        except Exception as e:
+            logger.error(f"[GLOBAL-ARC-27] Invalid H3 cell {c_int} in hull boundary: {e}")
+            raise e
 
     cur_orig: Optional[int] = None
     cur_cost, cur_cont = "", 0
@@ -69,7 +71,8 @@ def _group_flat_cells_to_multipolygon_arrow(arrow_flat: pa.Table) -> pa.Table:
 
     poly_cache.clear()
     return pa.Table.from_arrays(
-        [pa.array(out_origins, type=pa.int64()), pa.array(out_costings, type=pa.string()), pa.array(out_contours, type=pa.int32()), pa.array(out_wkbs, type=pa.binary())],
+        [pa.array(out_origins, type=pa.int64()), pa.array(out_costings, type=pa.string()),
+         pa.array(out_contours, type=pa.int32()), pa.array(out_wkbs, type=pa.binary())],
         schema=out_schema,
     )
 
@@ -88,8 +91,9 @@ def adaptive_hull_wkb(geom_wkb: Optional[bytes], method: str, ratio: float, tole
         else:
             hull = geom.convex_hull
         return shapely.wkb.dumps(hull)
-    except Exception:
-        return None
+    except Exception as e:
+        logger.error(f"[GLOBAL-ARC-27] Failed to compute adaptive hull ({method}): {e}")
+        raise e
 
 
 def build_adaptive_hull_arrow_udf(method: str, ratio: float, tolerance: float) -> Callable[[pa.Array], pa.Array]:
@@ -115,10 +119,10 @@ def parse_hull_profile(config: Dict[str, Any], mode: str, contour: int) -> Dict[
         raise KeyError("[GLOBAL-ARC-25] Configuration key 'isochrone_hull_profiles' is missing.")
     profiles = (json.loads(raw) if raw.strip().startswith("{") else ast.literal_eval(raw)) if isinstance(raw, str) else raw
     if not isinstance(profiles, dict) or mode not in profiles or not isinstance(profiles[mode], dict):
-        raise KeyError(f"[GLOBAL-ARC-25] Missing hull profile definition for mode '{mode}' in INI [{matched_key}].")
+        raise KeyError(f"[GLOBAL-ARC-25] Missing hull profile for mode '{mode}' in [{matched_key}].")
     profile = profiles[mode].get(contour, profiles[mode].get(str(contour)))
     if not isinstance(profile, dict) or "method" not in profile:
-        raise KeyError(f"[GLOBAL-ARC-25] Missing hull profile or 'method' for mode '{mode}' and contour {contour}m.")
+        raise KeyError(f"[GLOBAL-ARC-25] Missing hull profile for mode '{mode}', contour {contour}m.")
     return profile
 
 

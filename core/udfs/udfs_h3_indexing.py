@@ -1,5 +1,5 @@
 # core/udfs/udfs_h3_indexing.py
-# VERSION ID: 02
+# VERSION ID: 04
 
 import logging
 from typing import Dict, List, Optional, Tuple
@@ -30,48 +30,51 @@ __all__ = [
 
 
 def _h3_to_polygon_wkt(h3_int: Optional[int]) -> Optional[str]:
-    if h3_int is None:
+    if h3_int is None or h3_int <= 0:
         return None
     try:
-        boundary = _CELL_TO_BOUNDARY(hex(h3_int)[2:])
-        coords = [f"{pt[1]} {pt[0]}" for pt in boundary]
+        coords = [f"{pt[1]} {pt[0]}" for pt in _CELL_TO_BOUNDARY(hex(h3_int)[2:])]
         if coords[0] != coords[-1]:
             coords.append(coords[0])
         return f"POLYGON(({', '.join(coords)}))"
-    except Exception:
-        return None
+    except Exception as e:
+        logger.error(f"[GLOBAL-ARC-27] Failed H3 polygon WKT for {h3_int}: {e}")
+        raise e
 
 
 def _h3_to_polygon_wkt_arrow_udf(h3_col: pa.Array) -> pa.Array:
-    cells = h3_col.to_pylist()
     cache: Dict[int, Optional[str]] = {}
-    return pa.array([None if c is None else cache.setdefault(int(c), _h3_to_polygon_wkt(int(c))) for c in cells], type=pa.string())
+    return pa.array([None if c is None else cache.setdefault(int(c), _h3_to_polygon_wkt(int(c))) for c in h3_col.to_pylist()], type=pa.string())
 
 
 def _h3_cell_to_lat_udf(h3_index: Optional[int]) -> float:
-    try:
-        return 0.0 if h3_index is None else float(_CELL_TO_LATLNG(hex(h3_index)[2:])[0])
-    except Exception:
+    if h3_index is None or h3_index <= 0:
         return 0.0
+    try:
+        return float(_CELL_TO_LATLNG(hex(h3_index)[2:])[0])
+    except Exception as e:
+        logger.error(f"[GLOBAL-ARC-27] Failed H3 lat for {h3_index}: {e}")
+        raise e
 
 
 def _h3_cell_to_lat_arrow_udf(h3_col: pa.Array) -> pa.Array:
-    cells = h3_col.to_pylist()
     cache: Dict[int, float] = {}
-    return pa.array([0.0 if c is None else cache.setdefault(int(c), _h3_cell_to_lat_udf(int(c))) for c in cells], type=pa.float64())
+    return pa.array([0.0 if c is None else cache.setdefault(int(c), _h3_cell_to_lat_udf(int(c))) for c in h3_col.to_pylist()], type=pa.float64())
 
 
 def _h3_cell_to_lng_udf(h3_index: Optional[int]) -> float:
-    try:
-        return 0.0 if h3_index is None else float(_CELL_TO_LATLNG(hex(h3_index)[2:])[1])
-    except Exception:
+    if h3_index is None or h3_index <= 0:
         return 0.0
+    try:
+        return float(_CELL_TO_LATLNG(hex(h3_index)[2:])[1])
+    except Exception as e:
+        logger.error(f"[GLOBAL-ARC-27] Failed H3 lng for {h3_index}: {e}")
+        raise e
 
 
 def _h3_cell_to_lng_arrow_udf(h3_col: pa.Array) -> pa.Array:
-    cells = h3_col.to_pylist()
     cache: Dict[int, float] = {}
-    return pa.array([0.0 if c is None else cache.setdefault(int(c), _h3_cell_to_lng_udf(int(c))) for c in cells], type=pa.float64())
+    return pa.array([0.0 if c is None else cache.setdefault(int(c), _h3_cell_to_lng_udf(int(c))) for c in h3_col.to_pylist()], type=pa.float64())
 
 
 def _h3_latlng_to_cell_udf(lat: Optional[float], lng: Optional[float], res: int) -> Optional[int]:
@@ -92,13 +95,14 @@ def _h3_latlng_to_cell_arrow_udf(lat_col: pa.Array, lng_col: pa.Array, res_col: 
 
 
 def _h3_to_parent_udf(h3_index: Optional[int], parent_res: int) -> int:
+    if h3_index is None or h3_index <= 0:
+        return 0
     try:
-        if h3_index is None:
-            return 0
         p_str = _CELL_TO_PARENT(hex(h3_index)[2:], parent_res)
         return p_str if isinstance(p_str, int) else int(p_str, 16)
-    except Exception:
-        return 0
+    except Exception as e:
+        logger.error(f"[GLOBAL-ARC-27] Failed H3 parent for {h3_index}: {e}")
+        raise e
 
 
 def _h3_to_parent_arrow_udf(h3_col: pa.Array, res_col: pa.Array) -> pa.Array:
@@ -113,12 +117,13 @@ def _h3_to_parent_arrow_udf(h3_col: pa.Array, res_col: pa.Array) -> pa.Array:
 
 
 def _h3_to_children_udf(h3_index: Optional[int], child_res: int) -> List[int]:
-    try:
-        if h3_index is None or h3_index <= 0:
-            return []
-        return sorted(c if isinstance(c, int) else int(c, 16) for c in _CELL_TO_CHILDREN(hex(int(h3_index))[2:], int(child_res)))
-    except Exception:
+    if h3_index is None or h3_index <= 0:
         return []
+    try:
+        return sorted(c if isinstance(c, int) else int(c, 16) for c in _CELL_TO_CHILDREN(hex(int(h3_index))[2:], int(child_res)))
+    except Exception as e:
+        logger.error(f"[GLOBAL-ARC-27] Failed H3 children for {h3_index}: {e}")
+        raise e
 
 
 def _h3_to_children_arrow_udf(h3_col: pa.Array, res_col: pa.Array) -> pa.Array:

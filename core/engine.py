@@ -1,5 +1,5 @@
 # core/engine.py
-# VERSION ID: 11
+# VERSION ID: 13
 
 import logging
 from pathlib import Path
@@ -51,11 +51,11 @@ class ConnectionTracker:
             if self.active_connections:
                 logger.error(f"[GLOBAL-ARC-23] 🚨 ZOMBIE CONNECTIONS: {list(self.active_connections.keys())}")
             else:
-                logger.info("[GLOBAL-ARC-23] Connection Tracker: All DuckDB connections safely closed.")
+                logger.info("[GLOBAL-ARC-23] Connection Tracker: All DuckDB connections closed.")
 
 
 class TrackedDuckDBConnection:
-    """[GLOBAL-ARC-23] Wrapper guaranteeing connection tracking and immediate spill cleanup on close()."""
+    """[GLOBAL-ARC-23] Wrapper guaranteeing tracking and spill cleanup on close()."""
     def __init__(self, conn: duckdb.DuckDBPyConnection, context_id: str, temp_dir: Optional[Path] = None) -> None:
         self._conn, self._context_id, self._temp_dir = conn, context_id, temp_dir
         ConnectionTracker().register(self._context_id)
@@ -79,13 +79,12 @@ class TrackedDuckDBConnection:
 
 
 def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> duckdb.DuckDBPyConnection:
-    """[GLOBAL-ARC-1], [GLOBAL-ARC-10], [GLOBAL-ARC-23] & [GLOBAL-ARC-42] Asymmetric DuckDB connection factory."""
+    """[GLOBAL-ARC-1], [GLOBAL-ARC-10], [GLOBAL-ARC-23] & [GLOBAL-ARC-42] Connection factory."""
     global _SPATIAL_INSTALLED
     conn = duckdb.connect(":memory:")
     thread_temp_dir: Optional[Path] = None
     try:
-        mode = str(config["engine.mode"]).lower()
-        if mode == "disk":
+        if str(config["engine.mode"]).lower() == "disk":
             base_temp_dir = Path(str(config["engine.temp_dir"]))
             if "worker" in context_id.lower():
                 raw_pt = str(config["engine.max_memory_per_thread"])
@@ -108,7 +107,7 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
             conn.execute(f"PRAGMA threads={threads_limit}")
             conn.execute("PRAGMA disable_progress_bar")
     except KeyError as e:
-        logger.error(f"[GLOBAL-ARC-25] Strict Config Enforcement: Missing engine configuration: {e}")
+        logger.error(f"[GLOBAL-ARC-25] Missing engine configuration: {e}")
         raise
 
     with _EXTENSION_LOCK:
@@ -120,16 +119,11 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
                 conn.execute("INSTALL spatial;")
                 _SPATIAL_INSTALLED = True
             conn.execute("LOAD spatial;")
-    try:
-        conn.execute("SET geometry_always_xy = true;")
-    except duckdb.Error:
-        pass
+
+    conn.execute("SET geometry_always_xy = true;")
     return TrackedDuckDBConnection(conn, context_id, thread_temp_dir)  # type: ignore
 
 
 def clean_temp_spill(config: Dict[str, Any]) -> None:
-    try:
-        if str(config["engine.mode"]).lower() == "disk":
-            shutil.rmtree(Path(str(config["engine.temp_dir"])), ignore_errors=True)
-    except KeyError:
-        pass
+    if str(config["engine.mode"]).lower() == "disk":
+        shutil.rmtree(Path(str(config["engine.temp_dir"])), ignore_errors=True)

@@ -1,5 +1,5 @@
 # core/udfs/udfs_valhalla_io.py
-# VERSION ID: 01
+# VERSION ID: 03
 
 import json
 import logging
@@ -15,10 +15,7 @@ logger = logging.getLogger(__name__)
 
 
 def _sanitize_polygonal_geom(geom_shape: Any) -> Optional[bytes]:
-    """
-    Ensures the Valhalla shape is topologically valid and strictly polygonal
-    before WKB serialization so downstream ST_MakeValid never degrades into a GeometryCollection.
-    """
+    """Ensures the Valhalla shape is topologically valid and strictly polygonal before WKB serialization."""
     if geom_shape is None or geom_shape.is_empty:
         return None
     if not geom_shape.is_valid and hasattr(shapely, "make_valid"):
@@ -37,14 +34,11 @@ def build_valhalla_isochrone_udf(
     timeout_sec: int = 30,
     transit_date_time: Optional[str] = None
 ) -> Callable[[pa.Array, pa.Array, pa.Array, pa.Array, pa.Array], pa.Array]:
-    """
-    [GLOBAL-ARC-12], [GLOBAL-ARC-23], [GLOBAL-ARC-25], [GLOBAL-ARC-39] & [GLOBAL-ARC-49]
-    Vectorized PyArrow UDF for Valhalla HTTP Calls returning binary WKB.
-    """
+    """[GLOBAL-ARC-12], [GLOBAL-ARC-23], [GLOBAL-ARC-25], [GLOBAL-ARC-39] & [GLOBAL-ARC-49] Valhalla HTTP UDF."""
     import requests
     from requests.adapters import HTTPAdapter
 
-    pedestrian_transit_keys = {"walking_speed", "walkway_factor", "max_hiking_difficulty", "step_penalty"}
+    ped_keys = {"walking_speed", "walkway_factor", "max_hiking_difficulty", "step_penalty"}
 
     def valhalla_isochrone_wkb_udf(
         lon_col: pa.Array, lat_col: pa.Array, costing_col: pa.Array, contour_col: pa.Array, opts_col: pa.Array
@@ -58,51 +52,57 @@ def build_valhalla_isochrone_udf(
         session.mount("http://", adapter)
         session.mount("https://", adapter)
 
-        for i in range(len(lons)):
-            lon, lat, costing, contour, opt_str = lons[i], lats[i], costings[i], contours[i], opts[i]
-            if lon is None or lat is None or costing is None or contour is None:
-                results.append(None)
-                continue
+        try:
+            for i in range(len(lons)):
+                lon, lat, costing, contour, opt_str = lons[i], lats[i], costings[i], contours[i], opts[i]
+                if lon is None or lat is None or costing is None or contour is None:
+                    results.append(None)
+                    continue
 
-            custom_opts = {}
-            if opt_str:
+                custom_opts = json.loads(opt_str) if opt_str else {}
+                req_payload: Dict[str, Any] = {
+                    "locations": [{"lat": lat, "lon": lon}],
+                    "costing": costing,
+                    "contours": [{"time": contour}],
+                    "polygons": True,
+                }
+                if costing == "transit" and transit_date_time:
+                    req_payload["date_time"] = {"type": 1, "value": transit_date_time}
+                if costing in smoothing_profiles and contour in smoothing_profiles[costing]:
+                    prof = smoothing_profiles[costing][contour]
+                    req_payload["denoise"] = float(prof["denoise"])
+                    req_payload["generalize"] = float(prof["generalize"])
+
+                if custom_opts:
+                    req_payload.setdefault("costing_options", {})
+                    for k, v in custom_opts.items():
+                        t_cost = "pedestrian" if (costing == "transit" and k in ped_keys) else costing
+                        req_payload["costing_options"].setdefault(t_cost, {})[k] = v
+
                 try:
-                    custom_opts = json.loads(opt_str)
-                except Exception:
-                    pass
+                    resp = session.post(f"{api_url}/isochrone", json=req_payload, timeout=timeout_sec)
+                    resp.raise_for_status()
+                except requests.RequestException as req_err:
+                    logger.debug(f"Valhalla HTTP unreachable/off-network at ({lat}, {lon}): {req_err}")
+                    results.append(None)
+                    continue
 
-            req_payload: Dict[str, Any] = {
-                "locations": [{"lat": lat, "lon": lon}],
-                "costing": costing,
-                "contours": [{"time": contour}],
-                "polygons": True,
-            }
-            if costing == "transit" and transit_date_time:
-                req_payload["date_time"] = {"type": 1, "value": transit_date_time}
-            if costing in smoothing_profiles and contour in smoothing_profiles[costing]:
-                profile = smoothing_profiles[costing][contour]
-                req_payload["denoise"] = float(profile["denoise"])
-                req_payload["generalize"] = float(profile["generalize"])
+                try:
+                    data = resp.json()
+                    features = data["features"] if "features" in data else []
+                    results.append(
+                        _sanitize_polygonal_geom(shapely.geometry.shape(features[0]["geometry"]))
+                        if features else None
+                    )
+                except Exception as e:
+                    logger.error(f"[GLOBAL-ARC-27] Corrupted Valhalla JSON/Geometry payload: {e}")
+                    raise e
 
-            if custom_opts:
-                req_payload.setdefault("costing_options", {})
-                for k, v in custom_opts.items():
-                    target_costing = "pedestrian" if (costing == "transit" and k in pedestrian_transit_keys) else costing
-                    req_payload["costing_options"].setdefault(target_costing, {})[k] = v
+            if len(lons) > 0 and progress_callback is not None:
+                progress_callback(costings[0] if costings else "unknown", contours[0] if contours else 0, len(lons))
+        finally:
+            session.close()
 
-            try:
-                response = session.post(f"{api_url}/isochrone", json=req_payload, timeout=timeout_sec)
-                response.raise_for_status()
-                data = response.json()
-                features = data["features"] if "features" in data else []
-                results.append(_sanitize_polygonal_geom(shapely.geometry.shape(features[0]["geometry"])) if features else None)
-            except Exception:
-                results.append(None)
-
-        if len(lons) > 0 and progress_callback is not None:
-            progress_callback(costings[0] if costings else "unknown", contours[0] if contours else 0, len(lons))
-
-        session.close()
         return pa.array(results, type=pa.binary())
 
     return valhalla_isochrone_wkb_udf

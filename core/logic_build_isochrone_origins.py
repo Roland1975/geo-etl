@@ -1,5 +1,5 @@
 # core/logic_build_isochrone_origins.py
-# VERSION ID: 17
+# VERSION ID: 19
 
 import logging
 import time
@@ -44,10 +44,7 @@ def resolve_anchor_cell(
 
     c12_hex = hex(c12_int)[2:]
     for k in range(1, resolved_max_ring + 1):
-        try:
-            ring_raw = _get_h3_ring(c12_hex, k)
-        except Exception:
-            continue
+        ring_raw = _get_h3_ring(c12_hex, k)
         candidates = [(rc if isinstance(rc, int) else int(rc, 16)) for rc in ring_raw if (rc if isinstance(rc, int) else int(rc, 16)) in active_res12_cells]
         if candidates:
             def _det_key(cand: int) -> Tuple[float, int]:

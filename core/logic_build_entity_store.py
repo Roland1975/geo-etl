@@ -1,9 +1,7 @@
 # core/logic_build_entity_store.py
-# VERSION ID: 37
+# VERSION ID: 39
 
 import logging
-import math
-import multiprocessing
 from pathlib import Path
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -11,12 +9,14 @@ import duckdb
 
 from core.audit.utils_assertions import enforce_strict_multipart_geometry
 from core.base_processor import BaseMapReduceProcessor
+from core.mixins.mixin_batch_spill import BatchSpillMapReduceMixin
 from core.utils.utils_execution import format_dual_docker_telemetry, log_perf
 
 logger = logging.getLogger(__name__)
+_LINE_H3_SQL = Path("core/sql/build_entity_store_line_h3.sql")
 
 
-class SpatialIndexingProcessor(BaseMapReduceProcessor):
+class SpatialIndexingProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor):
     """[GLOBAL-ARC-12], [GLOBAL-ARC-20], [GLOBAL-ARC-31] & [REG-GEO-04] Spatial Indexing."""
 
     SCHEMA_MAPPING: Dict[str, Dict[str, str]] = {
@@ -31,10 +31,14 @@ class SpatialIndexingProcessor(BaseMapReduceProcessor):
     }
 
     def __init__(
-        self, conn: duckdb.DuckDBPyConnection, toi_bbox: Optional[List[float]] = None,
-        h3_resolutions: Optional[List[int]] = None, segmentize_step_m: Optional[float] = None,
-        config: Optional[Dict[str, Any]] = None, building_min_area_m2: Optional[float] = None,
-        simplify_tolerance_m: Optional[float] = None
+        self,
+        conn: duckdb.DuckDBPyConnection,
+        toi_bbox: Optional[List[float]] = None,
+        h3_resolutions: Optional[List[int]] = None,
+        segmentize_step_m: Optional[float] = None,
+        config: Optional[Dict[str, Any]] = None,
+        building_min_area_m2: Optional[float] = None,
+        simplify_tolerance_m: Optional[float] = None,
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
         c = self.config
@@ -59,7 +63,7 @@ class SpatialIndexingProcessor(BaseMapReduceProcessor):
             b_str, c_path = ", ".join(str(b) for b in batch_ids), chunks_dir / f"chunk_{chunk_id}.parquet"
             res_c = conn_w.execute(f"SELECT COUNT(*) FROM {prepped_expr} WHERE batch_id IN ({b_str})").fetchone()
             if strategy == "line":
-                tpl = Path("core/sql/build_entity_store_line_h3.sql").read_text(encoding="utf-8").strip().rstrip(";")
+                tpl = _LINE_H3_SQL.read_text(encoding="utf-8").strip().rstrip(";")
                 h3_a = ", ".join([f"list(DISTINCT h3_latlng_to_cell_udf(ST_Y(pt_wgs84), ST_X(pt_wgs84), {r})) AS h3_res{r}" for r in h3_resolutions])
                 sel = tpl.format(prepped_expr=prepped_expr, batch_ids_str=b_str, segmentize_step_m=step_m, h3_agg_cols=h3_a, h3_select_cols=", ".join([f"h.h3_res{r}" for r in h3_resolutions]))
             else:
@@ -78,25 +82,19 @@ class SpatialIndexingProcessor(BaseMapReduceProcessor):
         x0, y0, x1, y1 = self.toi_bbox
         bwkt = f"POLYGON(({x0} {y0}, {x0} {y1}, {x1} {y1}, {x1} {y0}, {x0} {y0}))"
         g_map = {"MULTIPOLYGON": "AND ST_GeometryType(clipped_wgs84) IN ('POLYGON', 'MULTIPOLYGON')", "MULTILINESTRING": "AND ST_GeometryType(clipped_wgs84) IN ('LINESTRING', 'MULTILINESTRING')", "MULTIPOINT": "AND ST_GeometryType(clipped_wgs84) IN ('POINT', 'MULTIPOINT')"}
-        g_flt = g_map.get(mp["geom"], "")
         r3812 = "ST_Transform(ST_Multi(clipped_wgs84), 'OGC:CRS84', 'EPSG:3812', true)"
         g3812 = f"CASE WHEN ST_GeometryType({r3812}) IN ('POINT', 'MULTIPOINT') THEN ST_Multi({r3812})::GEOMETRY('EPSG:3812') ELSE ST_Multi(ST_SimplifyPreserveTopology({r3812}, {self.simplify_tolerance_m}))::GEOMETRY('EPSG:3812') END" if (strat != "point" and self.simplify_tolerance_m > 0.0) else f"ST_Multi({r3812})::GEOMETRY('EPSG:3812')"
         a_flt = f"AND ST_Area({g3812}) >= {self.building_min_area_m2}" if (sk == "buildings_building" and self.building_min_area_m2 > 0) else ""
         ext_p = ", ST_Y(ST_Centroid(clipped_wgs84)) AS pt_lat, ST_X(ST_Centroid(clipped_wgs84)) AS pt_lon" if strat == "point" else ("" if strat == "line" else ", ST_AsWKB(clipped_wgs84) AS clipped_wkb")
-        self.conn.execute(f"CREATE TEMP TABLE tmp_rep_{sk} AS WITH int_g AS (SELECT id, theme, type, version, {hn_e} AS has_name, misc, ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}')) AS clipped_wgs84 FROM {src} WHERE ST_XMax(geometry)>={x0} AND ST_XMin(geometry)<={x1} AND ST_YMax(geometry)>={y0} AND ST_YMin(geometry)<={y1}) SELECT id, {g3812} AS geometry, theme, type, version, has_name, misc {ext_p} FROM int_g WHERE ST_IsEmpty(clipped_wgs84)=FALSE {g_flt} AND ST_IsEmpty({g3812})=FALSE {a_flt}")
+        self.conn.execute(f"CREATE TEMP TABLE tmp_rep_{sk} AS WITH int_g AS (SELECT id, theme, type, version, {hn_e} AS has_name, misc, ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}')) AS clipped_wgs84 FROM {src} WHERE ST_XMax(geometry)>={x0} AND ST_XMin(geometry)<={x1} AND ST_YMax(geometry)>={y0} AND ST_YMin(geometry)<={y1}) SELECT id, {g3812} AS geometry, theme, type, version, has_name, misc {ext_p} FROM int_g WHERE ST_IsEmpty(clipped_wgs84)=FALSE {g_map.get(mp['geom'], '')} AND ST_IsEmpty({g3812})=FALSE {a_flt}")
         res_r = self.conn.execute(f"SELECT COUNT(*) FROM tmp_rep_{sk}").fetchone()
         tot = int(res_r[0]) if res_r else 0
         if tot == 0:
             self.conn.execute(f"DROP TABLE IF EXISTS tmp_rep_{sk}")
             self._create_empty_output(src, out_tbl, stream_view)
             return
-        max_w = int(self.config["global.cpu_max_workers"])
-        nb = 1 if (multiprocessing.current_process().name != "MainProcess" or tot < 200 or max_w <= 1) else max(1, min(max_w, math.ceil(tot / 200)))
-        root_tmp, chunks_dir = self.create_temp_workspace(f"idx_chunks_{sk}")
-        prep_pq = root_tmp / f"prepped_{sk}.parquet"
-        self.conn.execute(f"COPY (SELECT CAST((row_number() OVER () - 1) % {nb} AS INTEGER) AS batch_id, * FROM tmp_rep_{sk} ORDER BY batch_id) TO '{prep_pq.as_posix()}' (FORMAT PARQUET)")
+        prep_pq, chunks_dir, prep_expr, batches, nb = self.prepare_batch_spill_parquet(f"tmp_rep_{sk}", f"idx_chunks_{sk}", f"prepped_{sk}.parquet", tot)
         self.conn.execute(f"DROP TABLE IF EXISTS tmp_rep_{sk}")
-        prep_expr, batches = f"read_parquet('{prep_pq.as_posix()}')", [[b] for b in range(nb)]
         if nb == 1:
             self._process_chunk(batches[0], 0, dict(self.config), prep_expr, chunks_dir, strat, self.h3_resolutions, self.segmentize_step_m, sk)
         else:

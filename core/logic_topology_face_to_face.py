@@ -1,22 +1,22 @@
 # core/logic_topology_face_to_face.py
-# VERSION ID: 31
+# VERSION ID: 33
 
 import logging
-import math
-import multiprocessing
 from pathlib import Path
 import time
 from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 
 from core.base_processor import BaseMapReduceProcessor
+from core.mixins.mixin_batch_spill import BatchSpillMapReduceMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import format_dual_docker_telemetry, log_perf
 
 logger = logging.getLogger(__name__)
+_TABLE_B_SQL = Path("core/sql/topology_face_to_face_table_b.sql")
 
 
-class TopologyProcessor(BaseMapReduceProcessor):
+class TopologyProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor):
     """[GLOBAL-ARC-12], [GLOBAL-ARC-31], [GLOBAL-ARC-42], [GLOBAL-ARC-44], [GLOBAL-ARC-48], [REG-GEO-02] & [REG-GEO-04] Topology Engine."""
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
@@ -80,23 +80,17 @@ class TopologyProcessor(BaseMapReduceProcessor):
                 self._generate_empty_states(out_table_a, out_table_b)
                 return
 
-            max_workers, row_group_size = int(self.config["global.cpu_max_workers"]), int(self.config["global.parquet_row_group_size"])
-            is_main = multiprocessing.current_process().name == "MainProcess"
-            num_batches = 1 if (not is_main or total_roads < 200 or max_workers <= 1) else max(1, min(max_workers, math.ceil(total_roads / 200)))
-
-            root_temp_dir, chunks_dir = self.create_temp_workspace("topo_rays_chunks")
-            prepped_parquet = root_temp_dir / "prepped_roads.parquet"
-            self.conn.execute(f"COPY (SELECT CAST((row_number() OVER () - 1) % {num_batches} AS INTEGER) AS batch_id, segment_id, class, geometry FROM tmp_roads_base ORDER BY batch_id) TO '{prepped_parquet.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})")
+            prepped_pq, chunks_dir, prepped_expr, batches, num_batches = self.prepare_batch_spill_parquet(
+                "tmp_roads_base", "topo_rays_chunks", "prepped_roads.parquet", total_roads, select_cols="segment_id, class, geometry"
+            )
             self.conn.execute("DROP TABLE IF EXISTS tmp_roads_base")
-            prepped_expr, batches = f"read_parquet('{prepped_parquet.as_posix()}')", [[b] for b in range(num_batches)]
 
             if num_batches == 1:
                 self._process_chunk(batches[0], 0, dict(self.config), prepped_expr, chunks_dir, union_queries)
             else:
                 logger.info(f"       -> Spatial Partitioning [topology_face_to_face]: {total_roads} roads across {num_batches} workers... | {format_dual_docker_telemetry()}")
                 self.run_spawn_process_pool(self._process_chunk, batches, dict(self.config), prepped_expr, chunks_dir, union_queries, max_workers=num_batches)
-            if prepped_parquet.exists():
-                prepped_parquet.unlink(missing_ok=True)
+            prepped_pq.unlink(missing_ok=True)
 
             self.create_chunks_view(out_table_a, chunks_dir, select_clause="segment_id::VARCHAR AS segment_id, class::VARCHAR AS class, pass_level::INTEGER AS pass_level, ray_h3_res14::BIGINT AS ray_h3_res14, ray_pt_3812::GEOMETRY('EPSG:3812') AS ray_pt_3812")
             t0 = log_perf("1. Lateral Offset Ray-Casting Generation (Table A)", t0, context_id, conn=self.conn)
@@ -108,7 +102,7 @@ class TopologyProcessor(BaseMapReduceProcessor):
             if bld_h3_col.startswith("h3_res") and bld_h3_col[6:].isdigit():
                 active_res = int(bld_h3_col[6:])
 
-            table_b_tpl = Path("core/sql/topology_face_to_face_table_b.sql").read_text(encoding="utf-8").strip().rstrip(";")
+            table_b_tpl = _TABLE_B_SQL.read_text(encoding="utf-8").strip().rstrip(";")
             self.conn.execute(f"CREATE TABLE {out_table_b} AS {table_b_tpl.format(bld_expr=bld_expr, out_table_a=out_table_a, bld_id_expr=bld_id_expr, bld_h3_col=bld_h3_col, active_res=active_res)}")
             log_perf("2. Building-Centric Cross-Join & 1-N Occlusion (Table B)", t0, context_id, conn=self.conn)
         except Exception as e:

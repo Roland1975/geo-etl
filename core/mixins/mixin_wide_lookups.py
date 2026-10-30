@@ -1,5 +1,5 @@
 # core/mixins/mixin_wide_lookups.py
-# VERSION ID: 02
+# VERSION ID: 04
 
 from typing import Dict, List, Optional
 
@@ -8,9 +8,7 @@ from core.utils.utils_super_entity import build_road_transit_co_presence_sql
 
 
 class WideTopologyLookupMixin(SchemaIntrospectionMixin):
-    """
-    [REG-WIDE-01], [REG-SUPER-01] & [GLOBAL-ARC-31] Shared lookup builder mixin for Stage 51 & Stage 52.
-    """
+    """[REG-WIDE-01], [REG-SUPER-01] & [GLOBAL-ARC-31] Shared lookup builder mixin for Stage 51 & Stage 52."""
 
     def build_transport_token_unions(self, flt_tables: Dict[str, str], include_geom: bool = False) -> List[str]:
         geom_col = ", geometry" if include_geom else ""
@@ -18,8 +16,7 @@ class WideTopologyLookupMixin(SchemaIntrospectionMixin):
         parts: List[str] = []
         if "transportation_segment" in flt_tables and "h3_res10" in self.get_relation_columns(flt_tables["transportation_segment"]):
             parts.append(
-                f"SELECT unnest(h3_res10)::BIGINT AS h3_res10{geom_col}, "
-                f"'road_' || COALESCE(CAST(misc.class AS VARCHAR), '') AS tok "
+                f"SELECT unnest(h3_res10)::BIGINT AS h3_res10{geom_col}, 'road_' || COALESCE(CAST(misc.class AS VARCHAR), '') AS tok "
                 f"FROM {flt_tables['transportation_segment']} WHERE {geom_flt}h3_res10 IS NOT NULL"
             )
         if "transit_route" in flt_tables and "h3_res10" in self.get_relation_columns(flt_tables["transit_route"]):
@@ -48,11 +45,8 @@ class WideTopologyLookupMixin(SchemaIntrospectionMixin):
         )
 
     def build_building_topology_lookup(
-        self,
-        flt_tables: Dict[str, str],
-        topo_store_expr: Optional[str],
-        out_temp_table: str = "tmp_bld_topo_lookup",
-        super_atomic_expr: Optional[str] = None
+        self, flt_tables: Dict[str, str], topo_store_expr: Optional[str],
+        out_temp_table: str = "tmp_bld_topo_lookup", super_atomic_expr: Optional[str] = None
     ) -> None:
         self.conn.execute(
             f"CREATE OR REPLACE TEMP TABLE {out_temp_table} (building_id VARCHAR, is_face_to_primary BOOLEAN, is_face_to_secondary BOOLEAN, "
@@ -60,17 +54,14 @@ class WideTopologyLookupMixin(SchemaIntrospectionMixin):
             f"has_pass_1 BOOLEAN, has_pass_2 BOOLEAN, has_pass_3 BOOLEAN, has_pass_4 BOOLEAN)"
         )
         if super_atomic_expr and "topo_flags" in self.get_relation_columns(super_atomic_expr):
-            cnt_row = self.conn.execute(
-                f"SELECT COUNT(*) FROM {super_atomic_expr} WHERE entity_role = 'BUILDING' AND topo_flags IS NOT NULL"
-            ).fetchone()
+            cnt_row = self.conn.execute(f"SELECT COUNT(*) FROM {super_atomic_expr} WHERE entity_role = 'BUILDING' AND topo_flags IS NOT NULL").fetchone()
             if cnt_row and int(cnt_row[0]) > 0:
                 self.conn.execute(
-                    f"INSERT INTO {out_temp_table} SELECT entity_id::VARCHAR, "
-                    f"COALESCE(topo_flags.is_face_to_primary, FALSE), COALESCE(topo_flags.is_face_to_secondary, FALSE), "
-                    f"COALESCE(topo_flags.is_face_to_tertiary, FALSE), COALESCE(topo_flags.is_face_to_residential, FALSE), "
-                    f"COALESCE(topo_flags.is_facing_road_with_tram, FALSE), COALESCE(topo_flags.is_facing_road_with_bus, FALSE), "
-                    f"COALESCE(topo_flags.has_pass_1, FALSE), COALESCE(topo_flags.has_pass_2, FALSE), "
-                    f"COALESCE(topo_flags.has_pass_3, FALSE), COALESCE(topo_flags.has_pass_4, FALSE) "
+                    f"INSERT INTO {out_temp_table} SELECT entity_id::VARCHAR, COALESCE(topo_flags.is_face_to_primary, FALSE), "
+                    f"COALESCE(topo_flags.is_face_to_secondary, FALSE), COALESCE(topo_flags.is_face_to_tertiary, FALSE), "
+                    f"COALESCE(topo_flags.is_face_to_residential, FALSE), COALESCE(topo_flags.is_facing_road_with_tram, FALSE), "
+                    f"COALESCE(topo_flags.is_facing_road_with_bus, FALSE), COALESCE(topo_flags.has_pass_1, FALSE), "
+                    f"COALESCE(topo_flags.has_pass_2, FALSE), COALESCE(topo_flags.has_pass_3, FALSE), COALESCE(topo_flags.has_pass_4, FALSE) "
                     f"FROM {super_atomic_expr} WHERE entity_role = 'BUILDING' AND topo_flags IS NOT NULL AND ("
                     f"best_pass IS NOT NULL OR COALESCE(topo_flags.has_pass_1, FALSE) OR COALESCE(topo_flags.has_pass_2, FALSE) "
                     f"OR COALESCE(topo_flags.has_pass_3, FALSE) OR COALESCE(topo_flags.has_pass_4, FALSE))"

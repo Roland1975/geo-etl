@@ -1,5 +1,5 @@
 # core/udfs/udfs_geom_wkb.py
-# VERSION ID: 01
+# VERSION ID: 03
 
 import logging
 import struct
@@ -9,8 +9,6 @@ import shapely.geometry
 import shapely.wkb
 
 logger = logging.getLogger(__name__)
-
-# Fast binary IEEE-754 little-endian WKB 2D Point packer (byteOrder=1, wkbType=1, x, y)
 _PACK_WKB_POINT = struct.Struct("<BIdd").pack
 
 
@@ -42,7 +40,8 @@ def _extract_multipart_wkb_list(wkb_bytes: Optional[bytes], target_strategy: str
             if target_strategy in ("polygon", "mixed") and gt == "Polygon":
                 parts.append(shapely.wkb.dumps(shapely.geometry.MultiPolygon([g])))
             elif target_strategy in ("line", "mixed") and gt in ("LineString", "LinearRing") and g.length > 0.0:
-                parts.append(shapely.wkb.dumps(shapely.geometry.MultiLineString([shapely.geometry.LineString(g.coords) if gt == "LinearRing" else g])))
+                line = shapely.geometry.LineString(g.coords) if gt == "LinearRing" else g
+                parts.append(shapely.wkb.dumps(shapely.geometry.MultiLineString([line])))
             elif target_strategy in ("point", "mixed") and gt == "Point":
                 parts.append(shapely.wkb.dumps(shapely.geometry.MultiPoint([g])))
         return parts
@@ -55,9 +54,9 @@ def _extract_multipart_arrow_udf(wkb_col: pa.Array, strategy_col: pa.Array) -> p
     wkbs, strategies = wkb_col.to_pylist(), strategy_col.to_pylist()
     if not wkbs:
         return pa.array([], type=pa.list_(pa.binary()))
-    single_strat = str(strategies[0]) if len(strategies) == 1 and strategies[0] is not None else None
+    s_strat = str(strategies[0]) if len(strategies) == 1 and strategies[0] is not None else None
     results = [
-        _extract_multipart_wkb_list(wkbs[i], single_strat if single_strat is not None else str(strategies[i] or "mixed"))
+        _extract_multipart_wkb_list(wkbs[i], s_strat if s_strat is not None else str(strategies[i] or "mixed"))
         for i in range(len(wkbs))
     ]
     return pa.array(results, type=pa.list_(pa.binary()))
@@ -78,10 +77,10 @@ def _segmentize_arrow_udf(geom_col: pa.Array, step_col: pa.Array) -> pa.Array:
     wkbs, steps = geom_col.to_pylist(), step_col.to_pylist()
     if not wkbs:
         return pa.array([], type=pa.binary())
-    single_step = float(steps[0]) if len(steps) == 1 and steps[0] is not None else None
+    s_step = float(steps[0]) if len(steps) == 1 and steps[0] is not None else None
     return pa.array([
-        None if (w is None or (single_step is None and steps[i] is None))
-        else _segmentize_udf(w, single_step if single_step is not None else float(steps[i]))
+        None if (w is None or (s_step is None and steps[i] is None))
+        else _segmentize_udf(w, s_step if s_step is not None else float(steps[i]))
         for i, w in enumerate(wkbs)
     ], type=pa.binary())
 
@@ -91,21 +90,17 @@ def _dump_points_udf(geom_blob: Optional[bytes]) -> List[bytes]:
         return []
     try:
         geom = shapely.wkb.loads(geom_blob)
-        if geom.is_empty:
-            return []
-        points_wkb: List[bytes] = []
-        for g in _iter_atomic_geoms(geom):
-            if g.geom_type in ("LineString", "LinearRing"):
-                points_wkb.extend(_PACK_WKB_POINT(1, 1, float(c[0]), float(c[1])) for c in g.coords)
-        return points_wkb
+        return [] if geom.is_empty else [
+            _PACK_WKB_POINT(1, 1, float(c[0]), float(c[1]))
+            for g in _iter_atomic_geoms(geom) if g.geom_type in ("LineString", "LinearRing") for c in g.coords
+        ]
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] Error in _dump_points_udf: {e}")
         raise e
 
 
 def _dump_points_arrow_udf(geom_col: pa.Array) -> pa.Array:
-    wkbs = geom_col.to_pylist()
-    return pa.array([_dump_points_udf(w) for w in wkbs], type=pa.list_(pa.binary())) if wkbs else pa.array([], type=pa.list_(pa.binary()))
+    return pa.array([_dump_points_udf(w) for w in geom_col.to_pylist()], type=pa.list_(pa.binary()))
 
 
 def _lateral_offset_points_udf(geom_blob: Optional[bytes], dist: float, step: float) -> List[bytes]:

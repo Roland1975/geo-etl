@@ -1,10 +1,10 @@
 # tools/export_codebase.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 import argparse
+from pathlib import Path
 import re
 import sys
-from pathlib import Path
 
 sys.path.append(str(Path(__file__).parent.parent))
 from tools.sync_headers import sync_all_headers, validate_file_header
@@ -43,7 +43,7 @@ def export_codebase(
     excl_str: str = "",
     include_yaml: bool = False,
     include_all: bool = False,
-    inc_str: str = ""
+    inc_str: str = "",
 ) -> None:
     sync_all_headers(target_version=version)
     output_dir = Path("data")
@@ -52,17 +52,23 @@ def export_codebase(
 
     inc_pats = [p.strip() for p in inc_str.split(",") if p.strip()]
     explicit_excl = [p.strip() for p in excl_str.split(",") if p.strip()]
-    excl_pats = build_active_exclusions(excl_str, include_yaml=include_yaml, include_all=include_all)
+    excl_pats = build_active_exclusions(
+        excl_str, include_yaml=include_yaml, include_all=include_all
+    )
     mode_label = (
         "FULL ARCHIVE (all=1)" if include_all
-        else ("CODE + YAML SSOT (yaml=1)" if include_yaml else "LEAN CODEBASE (Default: no YAML, no Docs/Templates)")
+        else (
+            "CODE + YAML SSOT (yaml=1)" if include_yaml
+            else "LEAN CODEBASE (Default: no YAML, no Docs/Templates)"
+        )
     )
-    print(f"📦 Packaging physical project context [{mode_label}] into {final_file.as_posix()}...")
+    print(f"📦 Packaging project context [{mode_label}] into {final_file.as_posix()}...")
 
     all_files = get_physical_files(version)
     skipped_count = 0
     include_re = re.compile(
-        r"\.(py|ini|sql|html|sh|yaml|j2|md)$|^Dockerfile$|^Makefile$|^docker-compose\.yml$|^requirements\.txt$|^README\.md$"
+        r"\.(py|ini|sql|html|sh|yaml|j2|md|mk)$"
+        r"|^Dockerfile$|^Makefile$|^docker-compose\.yml$|^requirements\.txt$|^README\.md$"
     )
 
     with open(final_file, "w", encoding="utf-8") as out_f:
@@ -92,7 +98,7 @@ def export_codebase(
                     out_f.write(f"\n\n{yf_txt}\n")
                     yaml_cnt += 1
             if yaml_cnt == 0:
-                out_f.write("\n# [LEAN EXPORT MODE] YAML Specifications & Pipeline files omitted by default.\n")
+                out_f.write("\n# [LEAN EXPORT MODE] YAML Specifications omitted by default.\n")
         out_f.write("\n\n")
 
         _write_section_header(out_f, "SECTION 4: CODEBASE")
@@ -120,21 +126,21 @@ def export_codebase(
             out_f.write(p_txt)
         out_f.write("\n\n")
 
-    print(f"✅ Physical export completed ({skipped_count} files excluded): {final_file.as_posix()}")
+    print(f"✅ Physical export completed ({skipped_count} excluded): {final_file.as_posix()}")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Extract GEO ETL codebase physically to a single file without Git.")
-    parser.add_argument("version", type=str, help="Target version (e.g., v1.21)")
-    parser.add_argument("--include-yaml", action="store_true", help="Include *.yaml contracts and specifications.")
-    parser.add_argument("--all", action="store_true", help="Include 100% of files.")
-    parser.add_argument("--inc", type=str, default="", help="Comma-separated inclusion patterns.")
-    parser.add_argument("--excl", type=str, default="", help="Comma-separated exclusion patterns.")
+    parser = argparse.ArgumentParser(description="Extract GEO ETL codebase to a single file.")
+    parser.add_argument("version", type=str, help="Target version (e.g., v1.31)")
+    parser.add_argument("--include-yaml", action="store_true")
+    parser.add_argument("--all", action="store_true")
+    parser.add_argument("--inc", type=str, default="")
+    parser.add_argument("--excl", type=str, default="")
     args = parser.parse_args()
     export_codebase(
         args.version,
         excl_str=args.excl,
         include_yaml=args.include_yaml,
         include_all=args.all,
-        inc_str=args.inc
+        inc_str=args.inc,
     )

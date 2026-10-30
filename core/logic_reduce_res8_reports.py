@@ -1,5 +1,5 @@
 # core/logic_reduce_res8_reports.py
-# VERSION ID: 25
+# VERSION ID: 26
 
 import logging
 from pathlib import Path
@@ -21,22 +21,25 @@ __all__ = ["hydrate_cartesian_cube_query", "Res8ReportsReduceProcessor"]
 
 class Res8ReportsReduceProcessor(ReduceReportRendererMixin, BaseProcessor):
     """
-    [TOOL-STATS-01], [GLOBAL-ARC-31] & [GLOBAL-ARC-44] Reduce Phase: Partitioned Late Cartesian Hydration,
-    Zero-RAM Virtual VIEW OLAP Parquet Data Mart & Multi-Level Progressive ASCII Reports Processor
-    inheriting ReduceReportRendererMixin and BaseProcessor.
+    [TOOL-STATS-01], [GLOBAL-ARC-31] & [GLOBAL-ARC-44] Reduce Phase: Partitioned Late Cartesian
+    Hydration, Zero-RAM Virtual VIEW OLAP Parquet Data Mart & Multi-Level ASCII Reports Processor.
     """
-    def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
+    def __init__(
+        self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
+    ) -> None:
         super().__init__(conn, config=config, load_spatial=False)
 
     def build_reduced_datamart_table(self, output_table_name: str) -> None:
-        report_ids = [
-            str(r[0]) for r in self.conn.execute(
-                "SELECT DISTINCT report_id FROM v_cube WHERE COALESCE(section_id, 'multi_dim') = 'multi_dim' ORDER BY report_id ASC"
-            ).fetchall() if r[0] is not None
-        ]
+        rep_rows = self.conn.execute(
+            "SELECT DISTINCT report_id FROM v_cube "
+            "WHERE COALESCE(section_id, 'multi_dim') = 'multi_dim' ORDER BY report_id ASC"
+        ).fetchall()
+        report_ids = [str(r[0]) for r in rep_rows if r[0] is not None]
         if not report_ids:
             self.create_empty_contract_relation(
-                output_table_name, ParquetContractValidator.get_reduced_reports_contract(), is_view=True
+                output_table_name,
+                ParquetContractValidator.get_reduced_reports_contract(),
+                is_view=True,
             )
             return
 
@@ -60,25 +63,52 @@ class Res8ReportsReduceProcessor(ReduceReportRendererMixin, BaseProcessor):
         self.create_chunks_view(
             output_table_name,
             chunks_dir,
-            order_by="report_id ASC, stage_id ASC, h3_res ASC, n_obs DESC, dim_1 ASC, dim_2 ASC, dim_3 ASC, dim_4 ASC, dim_5 ASC"
+            order_by=(
+                "report_id ASC, stage_id ASC, h3_res ASC, n_obs DESC, "
+                "dim_1 ASC, dim_2 ASC, dim_3 ASC, dim_4 ASC, dim_5 ASC"
+            ),
         )
 
     def process_reports(
-        self, cube_path: Path, out_dir: Path, resolution: Optional[int] = None,
-        cell_filter: Optional[List[int]] = None, output_table_name: Optional[str] = None, export_ascii: bool = True
+        self,
+        cube_path: Path,
+        out_dir: Path,
+        resolution: Optional[int] = None,
+        cell_filter: Optional[List[int]] = None,
+        output_table_name: Optional[str] = None,
+        export_ascii: bool = True,
     ) -> int:
-        active_res = int(resolution) if resolution is not None else int(self.config["global.active_h3_resolution"])
+        active_res = (
+            int(resolution)
+            if resolution is not None
+            else int(self.config["global.active_h3_resolution"])
+        )
         out_dir.mkdir(parents=True, exist_ok=True)
         t0 = time.time()
-        where_cell = f"WHERE macro_cell_res8 IN ({', '.join(str(c) for c in cell_filter)})" if cell_filter else ""
+        where_cell = (
+            f"WHERE macro_cell_res8 IN ({', '.join(str(c) for c in cell_filter)})"
+            if cell_filter else ""
+        )
         cube_cols = self.get_relation_columns(f"read_parquet('{cube_path.as_posix()}')")
-        proj_sql = "*" if "h3_res" in cube_cols else f"*, {active_res}::INTEGER AS h3_res, macro_cell_res8::BIGINT AS h3_cell"
-        self.conn.execute(f"CREATE OR REPLACE TEMP VIEW v_cube AS SELECT {proj_sql} FROM read_parquet('{cube_path.as_posix()}') {where_cell}")
+        proj_sql = (
+            "*"
+            if "h3_res" in cube_cols
+            else f"*, {active_res}::INTEGER AS h3_res, macro_cell_res8::BIGINT AS h3_cell"
+        )
+        self.conn.execute(
+            f"CREATE OR REPLACE TEMP VIEW v_cube AS "
+            f"SELECT {proj_sql} FROM read_parquet('{cube_path.as_posix()}') {where_cell}"
+        )
         if output_table_name:
             self.build_reduced_datamart_table(output_table_name)
         if export_ascii:
             self._reduce_cube_overview(out_dir, active_res)
             self._reduce_thematic_reports(out_dir, get_theme_dimensions(self.config))
             self._reduce_analytical_stages(out_dir, active_res)
-        log_perf(f"1. Reduce Phase Late Cartesian Hydrated Reports (Res {active_res})", t0, f"reduce_res8_reports_res{active_res}", conn=self.conn)
+        log_perf(
+            f"1. Reduce Phase Late Cartesian Hydrated Reports (Res {active_res})",
+            t0,
+            f"reduce_res8_reports_res{active_res}",
+            conn=self.conn,
+        )
         return len(list(out_dir.rglob("*.txt")))

@@ -1,5 +1,5 @@
 # core/logic_compute_metrics.py
-# VERSION ID: 48
+# VERSION ID: 50
 
 import logging
 from pathlib import Path
@@ -12,14 +12,12 @@ from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import format_dual_docker_telemetry, log_perf
 
 logger = logging.getLogger(__name__)
+_CHUNK_SQL = Path("core/sql/compute_metrics_chunk.sql")
 
 
 class MetricsComputeProcessor(BaseMapReduceProcessor):
-    """
-    [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-42], [GLOBAL-ARC-44], [GLOBAL-ARC-45],
-    [GLOBAL-ARC-50] & [REG-METRICS-01]
-    Unified Map-Reduce Distributed Scalar Metrics Engine inheriting BaseMapReduceProcessor.
-    """
+    """[GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-42..45], [GLOBAL-ARC-50] & [REG-METRICS-01] Metrics Engine."""
+
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=True)
 
@@ -34,15 +32,8 @@ class MetricsComputeProcessor(BaseMapReduceProcessor):
         return " OR ".join(clauses) if clauses else "1=1"
 
     def _process_chunk(
-        self,
-        batch_origins: List[int],
-        chunk_id: int,
-        matrix_expr: str,
-        fs_expr: str,
-        chunks_dir: Path,
-        cell_col: str,
-        has_sem_cols: bool,
-        included_filter_sql: str
+        self, batch_origins: List[int], chunk_id: int, matrix_expr: str, fs_expr: str,
+        chunks_dir: Path, cell_col: str, has_sem_cols: bool, included_filter_sql: str, chunk_sql_tpl: str
     ) -> None:
         conn_thread, row_group_size = self.init_worker_connection(
             self.config, context_id=f"metrics_worker_{chunk_id}", throttle_pyarrow=False, load_spatial=True, register_udfs=True
@@ -52,35 +43,15 @@ class MetricsComputeProcessor(BaseMapReduceProcessor):
             chunk_path = chunks_dir / f"chunk_{chunk_id}.parquet"
             prim_sel = "fs.primary_cat" if has_sem_cols else "'<NULL>'::VARCHAR AS primary_cat"
             sec_sel = "fs.secondary_cat" if has_sem_cols else "'<NULL>'::VARCHAR AS secondary_cat"
-            park_c = "j.primary_cat IN ('park', 'recreation') OR j.secondary_cat IN ('park', 'recreation', 'garden', 'nature_reserve')"
-            cnt_sql = ", ".join([
-                "COUNT(DISTINCT CASE WHEN j.theme = 'places' AND j.type = 'place' THEN j.entity_id END)::INTEGER AS accessible_places_count",
-                f"COUNT(DISTINCT CASE WHEN j.theme = 'base' AND j.type = 'land_use' AND ({park_c}) THEN j.entity_id END)::INTEGER AS accessible_parks_count",
-                "COUNT(DISTINCT CASE WHEN j.theme = 'transit' AND j.type = 'stop' AND j.secondary_cat IN ('stop_tram', '0', 'tram') THEN j.entity_id END)::INTEGER AS accessible_stops_tram_count",
-                "COUNT(DISTINCT CASE WHEN j.theme = 'transit' AND j.type = 'stop' AND j.secondary_cat IN ('stop_bus', '3', 'bus', '<NULL>') THEN j.entity_id END)::INTEGER AS accessible_stops_bus_count",
-                "COUNT(DISTINCT CASE WHEN j.theme = 'transit' AND j.type = 'stop' AND j.secondary_cat IN ('stop_metro', '1', 'metro') THEN j.entity_id END)::INTEGER AS accessible_stops_metro_count",
-                "COUNT(DISTINCT CASE WHEN j.theme = 'transit' AND j.type = 'stop' AND j.secondary_cat IN ('stop_rail', '2', 'rail') THEN j.entity_id END)::INTEGER AS accessible_stops_rail_count",
-                "COUNT(DISTINCT CASE WHEN j.theme = 'transit' AND j.type = 'route' AND j.secondary_cat IN ('route_tram', '0', 'tram') THEN j.entity_id END)::INTEGER AS accessible_routes_tram_count",
-                "COUNT(DISTINCT CASE WHEN j.theme = 'transit' AND j.type = 'route' AND j.secondary_cat IN ('route_bus', '3', 'bus', '<NULL>') THEN j.entity_id END)::INTEGER AS accessible_routes_bus_count",
-                "COUNT(DISTINCT CASE WHEN j.theme = 'transit' AND j.type = 'route' AND j.secondary_cat IN ('route_metro', '1', 'metro') THEN j.entity_id END)::INTEGER AS accessible_routes_metro_count",
-                "COUNT(DISTINCT CASE WHEN j.theme = 'transit' AND j.type = 'route' AND j.secondary_cat IN ('route_rail', '2', 'rail') THEN j.entity_id END)::INTEGER AS accessible_routes_rail_count",
-                "COUNT(DISTINCT CASE WHEN j.theme = 'transportation' AND j.type = 'segment' AND j.primary_cat = 'primary' THEN j.entity_id END)::INTEGER AS accessible_roads_primary_count",
-                "COUNT(DISTINCT CASE WHEN j.theme = 'transportation' AND j.type = 'segment' AND j.primary_cat = 'secondary' THEN j.entity_id END)::INTEGER AS accessible_roads_secondary_count",
-                "COUNT(DISTINCT CASE WHEN j.theme = 'transportation' AND j.type = 'segment' AND j.primary_cat = 'tertiary' THEN j.entity_id END)::INTEGER AS accessible_roads_tertiary_count",
-                "COUNT(DISTINCT CASE WHEN j.theme = 'transportation' AND j.type = 'segment' AND j.primary_cat = 'residential' THEN j.entity_id END)::INTEGER AS accessible_roads_residential_count",
-            ])
-            sql = (
-                f"COPY (WITH chunk_matrix AS (SELECT origin_h3_cell, costing, contour, {cell_col} AS h3_cell FROM {matrix_expr} "
-                f"WHERE origin_h3_cell >= {min_orig} AND origin_h3_cell <= {max_orig}), "
-                f"chunk_origins AS (SELECT DISTINCT origin_h3_cell, costing, contour FROM chunk_matrix), "
-                f"joined_data AS (SELECT m.origin_h3_cell, fs.theme, fs.type, fs.entity_id, {prim_sel}, {sec_sel} "
-                f"FROM chunk_matrix m JOIN {fs_expr} fs ON m.h3_cell = fs.h3_index WHERE ({included_filter_sql})) "
-                f"SELECT o.origin_h3_cell, o.costing, o.contour, {cnt_sql} "
-                f"FROM chunk_origins o LEFT JOIN joined_data j ON o.origin_h3_cell = j.origin_h3_cell "
-                f"GROUP BY o.origin_h3_cell, o.costing, o.contour ORDER BY o.origin_h3_cell) "
-                f"TO '{chunk_path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})"
+            select_sql = chunk_sql_tpl.format(
+                cell_col=cell_col, matrix_expr=matrix_expr,
+                range_where=f"origin_h3_cell >= {min_orig} AND origin_h3_cell <= {max_orig}",
+                prim_sel=prim_sel, sec_sel=sec_sel, fs_expr=fs_expr, included_filter_sql=included_filter_sql,
             )
-            conn_thread.execute(sql)
+            conn_thread.execute(
+                f"COPY ({select_sql}) TO '{chunk_path.as_posix()}' "
+                f"(FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})"
+            )
             logger.info(f"       -> [Worker {chunk_id}] Flushed {len(batch_origins)} origins... | {format_dual_docker_telemetry()}")
         except Exception as e:
             logger.error(f"[GLOBAL-ARC-27] Critical Error in Metrics Worker {chunk_id}: {e}")
@@ -105,12 +76,13 @@ class MetricsComputeProcessor(BaseMapReduceProcessor):
         fs_cols = self.get_relation_columns(fs_expr)
         has_sem_cols = "primary_cat" in fs_cols and "secondary_cat" in fs_cols
         included_filter_sql = self._resolve_included_pairs_sql()
+        chunk_sql_tpl = _CHUNK_SQL.read_text(encoding="utf-8").strip().rstrip(";")
 
         _, chunks_dir = self.create_temp_workspace("metrics_chunks")
         batches, max_workers = self.compute_batches(distinct_origins, is_io_bound=False, use_batch_limit=True)
         self.run_thread_pool(
             self._process_chunk, batches, matrix_expr, fs_expr, chunks_dir,
-            cell_col, has_sem_cols, included_filter_sql, max_workers=max_workers
+            cell_col, has_sem_cols, included_filter_sql, chunk_sql_tpl, max_workers=max_workers,
         )
         sum_cols = ", ".join(f"SUM({c})::INTEGER AS {c}" for c in contract.keys() if c not in ("origin_h3_cell", "costing", "contour"))
         select_clause = f"origin_h3_cell::BIGINT AS origin_h3_cell, FIRST(costing)::VARCHAR AS costing, FIRST(contour)::INTEGER AS contour, {sum_cols}"

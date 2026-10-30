@@ -1,5 +1,5 @@
 # tools/gtfs_pruner.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from datetime import datetime
 import logging
@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 def _unzip_and_set_permissions(base_dir: Path, folders: Dict[str, str]) -> None:
     """
-    [GLOBAL-ARC-27] Unzips GTFS archives and sets 755 permissions. Fail-Fast if archive and folder are both missing.
+    [GLOBAL-ARC-27] Unzips GTFS archives and sets 755 permissions.
     """
     logger.info("   -> Extracting GTFS archives and applying 755 permissions...")
     for operator_name, folder_name in folders.items():
@@ -41,14 +41,18 @@ def _unzip_and_set_permissions(base_dir: Path, folders: Dict[str, str]) -> None:
             os.chmod(os.path.join(root, f), 0o755)
 
 
-def _prune_and_patch_gtfs(op_dir: Path, conn: duckdb.DuckDBPyConnection, ref_date_str: str) -> None:
+def _prune_and_patch_gtfs(
+    op_dir: Path, conn: duckdb.DuckDBPyConnection, ref_date_str: str
+) -> None:
     """
     [REG-GEN-DAT-01] Single Date Enforcement & Valhalla Anti-Crash Patch.
     """
     dt = datetime.strptime(ref_date_str, "%Y-%m-%d")
     gtfs_date = dt.strftime("%Y%m%d")
     weekday = dt.strftime("%A").lower()
-    logger.info(f"      [REG-GEN-DAT-01] Pruning {op_dir.name} GTFS to reference date: {ref_date_str} ({weekday})...")
+    logger.info(
+        f"      [REG-GEN-DAT-01] Pruning {op_dir.name} GTFS to date: {ref_date_str} ({weekday})..."
+    )
 
     cal_exists = (op_dir / "calendar.txt").exists()
     dates_exists = (op_dir / "calendar_dates.txt").exists()
@@ -71,7 +75,8 @@ def _prune_and_patch_gtfs(op_dir: Path, conn: duckdb.DuckDBPyConnection, ref_dat
     union_query = " UNION ".join(active_services_query)
     if dates_exists:
         union_query = (
-            f"({union_query}) EXCEPT SELECT service_id FROM read_csv_auto('{op_dir}/calendar_dates.txt', ALL_VARCHAR=TRUE) "
+            f"({union_query}) EXCEPT SELECT service_id "
+            f"FROM read_csv_auto('{op_dir}/calendar_dates.txt', ALL_VARCHAR=TRUE) "
             f"WHERE date = '{gtfs_date}' AND exception_type = '2'"
         )
     conn.execute(f"CREATE OR REPLACE TEMP TABLE active_services AS {union_query}")
@@ -83,18 +88,25 @@ def _prune_and_patch_gtfs(op_dir: Path, conn: duckdb.DuckDBPyConnection, ref_dat
     )
     if (op_dir / "stops.txt").exists():
         conn.execute(
-            f"CREATE OR REPLACE TEMP TABLE valid_stops AS SELECT * FROM read_csv_auto('{op_dir}/stops.txt', ALL_VARCHAR=TRUE) "
-            f"WHERE ST_Within(ST_Point(TRY_CAST(stop_lon AS DOUBLE), TRY_CAST(stop_lat AS DOUBLE)), ST_GeomFromText('{belgium_wkt}'))"
+            f"CREATE OR REPLACE TEMP TABLE valid_stops AS "
+            f"SELECT * FROM read_csv_auto('{op_dir}/stops.txt', ALL_VARCHAR=TRUE) "
+            f"WHERE ST_Within(ST_Point(TRY_CAST(stop_lon AS DOUBLE), TRY_CAST(stop_lat AS DOUBLE)), "
+            f"ST_GeomFromText('{belgium_wkt}'))"
         )
-        conn.execute(f"COPY (SELECT * FROM valid_stops) TO '{op_dir}/stops.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')")
+        conn.execute(
+            f"COPY (SELECT * FROM valid_stops) "
+            f"TO '{op_dir}/stops.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')"
+        )
 
     has_valid_trips = False
     if (op_dir / "stop_times.txt").exists() and (op_dir / "trips.txt").exists():
         conn.execute(f"""
             CREATE OR REPLACE TEMP TABLE valid_trips AS
             WITH valid_stop_times_cte AS (
-                SELECT st.trip_id FROM read_csv_auto('{op_dir}/stop_times.txt', ALL_VARCHAR=TRUE) st
-                JOIN read_csv_auto('{op_dir}/trips.txt', ALL_VARCHAR=TRUE) t ON st.trip_id = t.trip_id
+                SELECT st.trip_id
+                FROM read_csv_auto('{op_dir}/stop_times.txt', ALL_VARCHAR=TRUE) st
+                JOIN read_csv_auto('{op_dir}/trips.txt', ALL_VARCHAR=TRUE) t
+                  ON st.trip_id = t.trip_id
                 JOIN active_services a ON t.service_id = a.service_id
                 JOIN valid_stops s ON st.stop_id = s.stop_id
             )
@@ -105,18 +117,25 @@ def _prune_and_patch_gtfs(op_dir: Path, conn: duckdb.DuckDBPyConnection, ref_dat
             has_valid_trips = True
             conn.execute(
                 f"COPY (SELECT st.* FROM read_csv_auto('{op_dir}/stop_times.txt', ALL_VARCHAR=TRUE) st "
-                f"JOIN valid_trips vt ON st.trip_id = vt.trip_id) TO '{op_dir}/stop_times.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')"
+                f"JOIN valid_trips vt ON st.trip_id = vt.trip_id) "
+                f"TO '{op_dir}/stop_times.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')"
             )
             conn.execute(
                 f"COPY (SELECT t.* FROM read_csv_auto('{op_dir}/trips.txt', ALL_VARCHAR=TRUE) t "
-                f"JOIN valid_trips vt ON t.trip_id = vt.trip_id) TO '{op_dir}/trips.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')"
+                f"JOIN valid_trips vt ON t.trip_id = vt.trip_id) "
+                f"TO '{op_dir}/trips.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')"
             )
 
     if has_valid_trips:
         conn.execute(
-            f"COPY (SELECT DISTINCT t.service_id, '1' AS monday, '1' AS tuesday, '1' AS wednesday, "
-            f"'1' AS thursday, '1' AS friday, '1' AS saturday, '1' AS sunday, '20250101' AS start_date, '20301231' AS end_date "
-            f"FROM read_csv_auto('{op_dir}/trips.txt', ALL_VARCHAR=TRUE) t) TO '{op_dir}/calendar.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')"
+            f"COPY (SELECT DISTINCT t.service_id, '1' AS monday, '1' AS tuesday, "
+            f"'1' AS wednesday, '1' AS thursday, '1' AS friday, '1' AS saturday, '1' AS sunday, "
+            f"'20250101' AS start_date, '20301231' AS end_date "
+            f"FROM read_csv_auto('{op_dir}/trips.txt', ALL_VARCHAR=TRUE) t) "
+            f"TO '{op_dir}/calendar.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')"
         )
     if dates_exists:
-        conn.execute(f"COPY (SELECT * FROM read_csv_auto('{op_dir}/calendar_dates.txt', ALL_VARCHAR=TRUE) LIMIT 0) TO '{op_dir}/calendar_dates.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')")
+        conn.execute(
+            f"COPY (SELECT * FROM read_csv_auto('{op_dir}/calendar_dates.txt', ALL_VARCHAR=TRUE) LIMIT 0) "
+            f"TO '{op_dir}/calendar_dates.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')"
+        )

@@ -1,5 +1,5 @@
 # core/mixins/mixin_concurrency.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import concurrent.futures
 import logging
@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 class ConcurrencyPoolMixin:
     """
     [GLOBAL-ARC-27], [GLOBAL-ARC-31], [GLOBAL-ARC-41], [GLOBAL-ARC-42] & [GLOBAL-ARC-48]
-    Disjoint spatial/Z-Order batching and Fail-Fast Spawn ProcessPool / ThreadPool orchestration mixin.
+    Disjoint spatial/Z-Order batching and Fail-Fast Spawn ProcessPool / ThreadPool mixin.
     """
     config: Dict[str, Any]
 
@@ -27,16 +27,23 @@ class ConcurrencyPoolMixin:
             workers_key = "global.io_max_workers" if is_io_bound else "global.cpu_max_workers"
             max_workers = int(self.config[workers_key])
             if use_batch_limit:
-                limit_key = "global.spatial_batch_size_io" if is_io_bound else "global.spatial_batch_size_cpu"
+                limit_key = (
+                    "global.spatial_batch_size_io"
+                    if is_io_bound else "global.spatial_batch_size_cpu"
+                )
                 max_batch_limit = int(self.config[limit_key])
-                dynamic_batch_size = max(1, min(math.ceil(len(items) / max_workers), max_batch_limit))
+                per_worker = math.ceil(len(items) / max_workers)
+                dynamic_batch_size = max(1, min(per_worker, max_batch_limit))
             else:
                 dynamic_batch_size = max(1, math.ceil(len(items) / max_workers))
         except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Missing explicit hardware constraint for execution: {e}")
+            logger.error(f"[GLOBAL-ARC-25] Missing explicit hardware constraint: {e}")
             raise e
 
-        batches = [items[i:i + dynamic_batch_size] for i in range(0, len(items), dynamic_batch_size)]
+        batches = [
+            items[i:i + dynamic_batch_size]
+            for i in range(0, len(items), dynamic_batch_size)
+        ]
         return batches, max_workers
 
     def run_spawn_process_pool(
@@ -47,9 +54,14 @@ class ConcurrencyPoolMixin:
         max_workers: Optional[int] = None,
         on_chunk_done: Optional[Callable[[Any], None]] = None
     ) -> None:
-        workers = max_workers if max_workers is not None else int(self.config["global.cpu_max_workers"])
+        workers = (
+            max_workers
+            if max_workers is not None else int(self.config["global.cpu_max_workers"])
+        )
         mp_ctx = multiprocessing.get_context("spawn")
-        with concurrent.futures.ProcessPoolExecutor(max_workers=workers, mp_context=mp_ctx) as executor:
+        with concurrent.futures.ProcessPoolExecutor(
+            max_workers=workers, mp_context=mp_ctx
+        ) as executor:
             futures_map = {
                 executor.submit(worker_fn, batch, chunk_id, *static_args): chunk_id
                 for chunk_id, batch in enumerate(batches)
@@ -61,7 +73,9 @@ class ConcurrencyPoolMixin:
                         on_chunk_done(res)
                 except Exception as e:
                     logger.error(f"[GLOBAL-ARC-27] Critical Error in Spawn Process Worker: {e}")
-                    logger.warning("🚨 [GLOBAL-ARC-27] Terminating pending processes to prevent cascading failure...")
+                    logger.warning(
+                        "🚨 [GLOBAL-ARC-27] Terminating pending processes to prevent cascade..."
+                    )
                     for f in futures_map.keys():
                         f.cancel()
                     executor.shutdown(wait=False, cancel_futures=True)
@@ -74,7 +88,10 @@ class ConcurrencyPoolMixin:
         *static_args: Any,
         max_workers: Optional[int] = None
     ) -> None:
-        workers = max_workers if max_workers is not None else int(self.config["global.io_max_workers"])
+        workers = (
+            max_workers
+            if max_workers is not None else int(self.config["global.io_max_workers"])
+        )
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as executor:
             futures_map = {
                 executor.submit(worker_fn, batch, chunk_id, *static_args): chunk_id
@@ -84,7 +101,9 @@ class ConcurrencyPoolMixin:
                 try:
                     future.result()
                 except Exception as e:
-                    logger.warning("🚨 [GLOBAL-ARC-27] Cancelling all pending threads to prevent cascading Out-Of-Memory...")
+                    logger.warning(
+                        "🚨 [GLOBAL-ARC-27] Cancelling pending threads to prevent cascading OOM..."
+                    )
                     for f in futures_map.keys():
                         f.cancel()
                     executor.shutdown(wait=False, cancel_futures=True)
@@ -101,4 +120,6 @@ class ConcurrencyPoolMixin:
             else int(self.config["global.max_threads"])
         )
         batches = [[int(r)] for r in resolutions]
-        self.run_thread_pool(worker_fn, batches, max_workers=max(1, min(len(batches), cpu_workers)))
+        self.run_thread_pool(
+            worker_fn, batches, max_workers=max(1, min(len(batches), cpu_workers))
+        )

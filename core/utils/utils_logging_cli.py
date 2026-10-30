@@ -1,5 +1,5 @@
 # core/utils/utils_logging_cli.py
-# VERSION ID: 02
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -19,10 +19,8 @@ COLOR_RESET = "\033[0m"
 class ColorConsoleFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         t_str = f"\033[90m{self.formatTime(record, self.datefmt)}\033[0m"
-        lvl = (
-            f"\033[1;91m{record.levelname:<8}\033[0m" if record.levelno >= logging.ERROR
-            else (f"\033[1;93m{record.levelname:<8}\033[0m" if record.levelno >= logging.WARNING else f"\033[1;96m{record.levelname:<8}\033[0m")
-        )
+        c_code = "91" if record.levelno >= logging.ERROR else ("93" if record.levelno >= logging.WARNING else "96")
+        lvl = f"\033[1;{c_code}m{record.levelname:<8}\033[0m"
         out = f"{t_str} | {lvl} | \033[35m{record.name:<15}\033[0m | {record.getMessage()}"
         if record.exc_info:
             out += f"\n\033[91m{record.exc_text or self.formatException(record.exc_info)}\033[0m"
@@ -46,7 +44,10 @@ def setup_run_logger(run_dir: Path) -> None:
 def get_latest_doc_version(docs_dir: Path = Path("docs")) -> str:
     if not docs_dir.exists():
         return "v0.00"
-    versions = sorted([d.name for d in docs_dir.iterdir() if d.is_dir() and re.match(r"^v\d+\.\d+$", d.name)], key=lambda v: [int(x) for x in v.lstrip("v").split(".")])
+    versions = sorted(
+        [d.name for d in docs_dir.iterdir() if d.is_dir() and re.match(r"^v\d+\.\d+$", d.name)],
+        key=lambda v: [int(x) for x in v.lstrip("v").split(".")],
+    )
     return versions[-1] if versions else "v0.00"
 
 
@@ -65,19 +66,17 @@ def build_consolidated_yaml(yaml_dir: Path, array_key: str) -> Dict[str, Any]:
             consolidated["document"] = doc_meta
         if array_key in data and isinstance(data[array_key], list):
             consolidated[array_key].extend(data[array_key])
-
     if array_key == "steps" and consolidated[array_key]:
-        try:
-            from config.settings import CONFIG
-            exec_order = CONFIG["dag.execution_order"] if "dag.execution_order" in CONFIG else []
-            order_map: Dict[str, int] = {"pre_flight": -1}
-            for pos, entry in enumerate(exec_order):
-                dag_id = str(entry["id"]) if isinstance(entry, dict) else str(entry)
-                order_map[dag_id] = pos
-                order_map[dag_id.split("__", 1)[-1]] = pos
-            consolidated[array_key].sort(key=lambda s: order_map.get(str(s.get("id", "")), order_map.get(str(s.get("id", "")).split("__", 1)[-1], 999)))
-        except Exception:
-            pass
+        from config.settings import CONFIG
+        exec_order = CONFIG["dag.execution_order"] if "dag.execution_order" in CONFIG else []
+        order_map: Dict[str, int] = {"pre_flight": -1}
+        for pos, entry in enumerate(exec_order):
+            dag_id = str(entry["id"]) if isinstance(entry, dict) else str(entry)
+            order_map[dag_id] = pos
+            order_map[dag_id.split("__", 1)[-1]] = pos
+        consolidated[array_key].sort(
+            key=lambda s: order_map.get(str(s.get("id", "")), order_map.get(str(s.get("id", "")).split("__", 1)[-1], 999))
+        )
     return consolidated
 
 
@@ -96,7 +95,10 @@ def format_dag_routing_lines(config: Dict[str, Any], colorize: bool = False) -> 
         if not act:
             continue
         deps_cfg = config[f"{dag_id}.depends_on"] if f"{dag_id}.depends_on" in config else []
-        deps = deps_cfg if (isinstance(deps_cfg, list) and deps_cfg) else [k.replace(f"{dag_id}.load_", "").replace("_current_run", "") for k in config.keys() if k.startswith(f"{dag_id}.load_") and k.endswith("_current_run")]
+        deps = deps_cfg if (isinstance(deps_cfg, list) and deps_cfg) else [
+            k.replace(f"{dag_id}.load_", "").replace("_current_run", "")
+            for k in config.keys() if k.startswith(f"{dag_id}.load_") and k.endswith("_current_run")
+        ]
         for dep in deps:
             if f"{dag_id}.load_{dep}_current_run" not in config:
                 continue

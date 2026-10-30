@@ -1,5 +1,5 @@
 # core/logic_ingest_overture_transit.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import logging
 from pathlib import Path
@@ -18,12 +18,16 @@ class SemanticMappingProcessor(BaseProcessor):
     """
     [REG-DL-01] & [GLOBAL-ARC-31] Overture Semantic Mapping Engine inheriting BaseProcessor.
     Data-driven extraction using YAML SSOT. Extracts specified operational keys
-    (including root has_name BOOLEAN and bilingual FR/NL labels) and packs metadata into a strict STRUCT.
+    (including root has_name BOOLEAN and bilingual FR/NL labels) and packs metadata into a STRUCT.
     """
-    def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
+    def __init__(
+        self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
+    ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
 
-    def _resolve_safe_path(self, raw_parquet_str: str, col_name: str, path: str, is_root: bool = False) -> str:
+    def _resolve_safe_path(
+        self, raw_parquet_str: str, col_name: str, path: str, is_root: bool = False
+    ) -> str:
         try:
             self.conn.execute(f"SELECT {path} FROM read_parquet('{raw_parquet_str}') LIMIT 0")
             return path
@@ -31,20 +35,29 @@ class SemanticMappingProcessor(BaseProcessor):
             if _NAMES_COMMON_RE.search(path):
                 fallback_no_common = _NAMES_COMMON_RE.sub("NULL::VARCHAR", path)
                 try:
-                    self.conn.execute(f"SELECT {fallback_no_common} FROM read_parquet('{raw_parquet_str}') LIMIT 0")
+                    self.conn.execute(
+                        f"SELECT {fallback_no_common} FROM read_parquet('{raw_parquet_str}') LIMIT 0"
+                    )
                     return fallback_no_common
                 except duckdb.BinderException:
                     pass
             if not is_root and col_name in ("route_type", "route_types") and path.startswith("misc."):
-                default_expr = "CASE WHEN UPPER(COALESCE(misc.operator, '')) = 'SNCB' THEN 'stop_rail' ELSE 'stop_bus' END"
+                default_expr = (
+                    "CASE WHEN UPPER(COALESCE(misc.operator, '')) = 'SNCB' "
+                    "THEN 'stop_rail' ELSE 'stop_bus' END"
+                )
                 return f"[{default_expr}]::VARCHAR[]" if col_name == "route_types" else default_expr
             return "FALSE" if (is_root and col_name == "has_name") else "NULL"
 
-    def process_raw_download(self, raw_parquet_path: Path, out_parquet_path: Path, contract: Dict[str, Any]) -> int:
+    def process_raw_download(
+        self, raw_parquet_path: Path, out_parquet_path: Path, contract: Dict[str, Any]
+    ) -> int:
         try:
             semantic_mapping = contract["semantic_mapping"]
         except KeyError:
-            raise ValueError(f"[GLOBAL-ARC-30] Missing 'semantic_mapping' in contract for {raw_parquet_path.name}")
+            raise ValueError(
+                f"[GLOBAL-ARC-30] Missing 'semantic_mapping' in contract for {raw_parquet_path.name}"
+            )
 
         try:
             row_group_size = int(self.config["global.parquet_row_group_size"])
@@ -54,9 +67,10 @@ class SemanticMappingProcessor(BaseProcessor):
 
         root_mapping = semantic_mapping["root"] if "root" in semantic_mapping else {}
         misc_mapping = semantic_mapping["misc"] if "misc" in semantic_mapping else {}
+        raw_cols = contract.get("columns", [])
         col_types = {
             str(c["name"]): str(c["type"])
-            for c in (contract.get("columns", []) if isinstance(contract.get("columns"), list) else [])
+            for c in (raw_cols if isinstance(raw_cols, list) else [])
             if isinstance(c, dict) and "name" in c and "type" in c
         }
 
@@ -82,7 +96,10 @@ class SemanticMappingProcessor(BaseProcessor):
         else:
             misc_expr = "{'__empty': true} AS misc"
 
-        sql = f"CREATE OR REPLACE TEMP TABLE tmp_ingest_mapped AS SELECT {', '.join(root_exprs + [misc_expr])} FROM read_parquet('{raw_str}')"
+        sql = (
+            f"CREATE OR REPLACE TEMP TABLE tmp_ingest_mapped AS "
+            f"SELECT {', '.join(root_exprs + [misc_expr])} FROM read_parquet('{raw_str}')"
+        )
         try:
             self.conn.execute(sql)
             res = self.conn.execute("SELECT COUNT(*) FROM tmp_ingest_mapped").fetchone()
@@ -94,5 +111,8 @@ class SemanticMappingProcessor(BaseProcessor):
             self.conn.execute("DROP TABLE tmp_ingest_mapped")
             return count
         except duckdb.Error as e:
-            logger.error(f"[GLOBAL-ARC-27] Data-Driven Mapping Failed for {raw_parquet_path.name}.\nSQL:\n{sql}\nError: {e}")
+            logger.error(
+                f"[GLOBAL-ARC-27] Data-Driven Mapping Failed for {raw_parquet_path.name}.\n"
+                f"SQL:\n{sql}\nError: {e}"
+            )
             raise e

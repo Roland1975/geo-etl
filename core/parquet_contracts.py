@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 37
+# VERSION ID: 39
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -18,10 +18,7 @@ __all__ = ["ParquetContractValidator", "_raise_contract_error"]
 
 
 class ParquetContractValidator:
-    """
-    [REG-H3-SCH-01] & [GLOBAL-ARC-31] Validates GeoParquet schemas against strict SSOT contracts.
-    Enforces Fail-Fast [GLOBAL-ARC-27], Flat Relational Schema [GLOBAL-ARC-45], and Z-Order [GLOBAL-ARC-50].
-    """
+    """[REG-H3-SCH-01] & [GLOBAL-ARC-31] Validates GeoParquet schemas against strict SSOT contracts."""
     _yaml_cache: Dict[str, Any] = {}
 
     @staticmethod
@@ -103,24 +100,24 @@ class ParquetContractValidator:
 
     @classmethod
     def get_wide_feature_table_res11_contract(cls, config: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
-        base_contract = cls._get_contract("exec_build_wide_feature_table_res11")
-        contract: Dict[str, str] = {}
-        for col_name, col_type in base_contract.items():
+        base = cls._get_contract("exec_build_wide_feature_table_res11")
+        out: Dict[str, str] = {}
+        for col_name, col_type in base.items():
             if col_name == "is_target_contour_mode":
                 for flag_col in cls.get_accessibility_flag_columns(config):
-                    contract[flag_col] = col_type
+                    out[flag_col] = col_type
             else:
-                contract[col_name] = col_type
-        return contract
+                out[col_name] = col_type
+        return out
 
     @classmethod
     def get_semantic_filter_mappings(cls) -> Dict[str, str]:
-        mappings: Dict[str, str] = {}
-        for c in cls._load_yaml().get("contracts", []):
-            if cls._normalize_executor_id(str(c.get("executor", ""))).startswith("exec_ingest_overture_transit"):
-                if c.get("theme") and c.get("type") and c.get("filter_in"):
-                    mappings[f"{c['theme']}_{c['type']}"] = str(c["filter_in"]).strip().removeprefix("misc.")
-        return mappings
+        return {
+            f"{c['theme']}_{c['type']}": str(c["filter_in"]).strip().removeprefix("misc.")
+            for c in cls._load_yaml().get("contracts", [])
+            if cls._normalize_executor_id(str(c.get("executor", ""))).startswith("exec_ingest_overture_transit")
+            and c.get("theme") and c.get("type") and c.get("filter_in")
+        }
 
     @classmethod
     def validate_file(

@@ -1,9 +1,7 @@
 # core/logic_build_entity_clipped_store.py
-# VERSION ID: 13
+# VERSION ID: 16
 
 import logging
-import math
-import multiprocessing
 from pathlib import Path
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -12,6 +10,8 @@ import duckdb
 from core.audit.utils_assertions import enforce_strict_multipart_geometry
 from core.base_processor import BaseMapReduceProcessor
 from core.logic_build_entity_store import SpatialIndexingProcessor
+from core.mixins.mixin_batch_spill import BatchSpillMapReduceMixin
+from core.mixins.mixin_clip_worker import build_clip_chunk_sql
 from core.udfs.udfs_geom_wkb import _extract_multipart_arrow_udf, _extract_multipart_wkb_list
 from core.utils.utils_execution import format_dual_docker_telemetry, log_perf
 
@@ -20,8 +20,8 @@ logger = logging.getLogger(__name__)
 __all__ = ["EntityClippedStoreProcessor", "_extract_multipart_wkb_list", "_extract_multipart_arrow_udf"]
 
 
-class EntityClippedStoreProcessor(BaseMapReduceProcessor):
-    """[GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-31], [GLOBAL-ARC-37], [GLOBAL-ARC-42], [GLOBAL-ARC-43], [GLOBAL-ARC-44] & [GLOBAL-ARC-48] Physical H3 Cell Clipping Engine."""
+class EntityClippedStoreProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor):
+    """[GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-31], [GLOBAL-ARC-37], [GLOBAL-ARC-42..44] & [GLOBAL-ARC-48] Physical H3 Clipping."""
 
     def __init__(
         self, conn: duckdb.DuckDBPyConnection, h3_resolutions: Optional[List[int]] = None,
@@ -45,43 +45,10 @@ class EntityClippedStoreProcessor(BaseMapReduceProcessor):
             config, context_id=f"clip_worker_{schema_key}_{chunk_id}", throttle_pyarrow=True, load_spatial=True, register_udfs=True
         )
         try:
-            batch_ids_str = ", ".join(str(b) for b in batch_ids)
             chunk_path = chunks_dir / f"chunk_{chunk_id}.parquet"
-            raw_h3 = ", ".join([f"h3_res{r}" for r in h3_resolutions if f"h3_res{r}" in cols])
-            u_h3 = ", ".join([f"u.h3_res{r} AS h3_res{r}" for r in h3_resolutions if f"h3_res{r}" in cols])
-            has_name_in = "COALESCE(has_name, FALSE)::BOOLEAN AS has_name" if "has_name" in cols else "FALSE::BOOLEAN AS has_name"
-
-            if strategy == "point":
-                pt_h3_proj = ", ".join([
-                    f"[h3_cell]::BIGINT[] AS h3_res{r}" if r == active_h3_resolution
-                    else (f"[h3_to_parent_macro(h3_cell, {r})]::BIGINT[] AS h3_res{r}" if r < active_h3_resolution else f"h3_res{r}::BIGINT[] AS h3_res{r}")
-                    for r in h3_resolutions if f"h3_res{r}" in cols
-                ])
-                select_sql = f"WITH unnested_pts AS (SELECT id AS entity_id, unnest({target_h3_col})::BIGINT AS h3_cell, ST_Multi(geometry)::GEOMETRY('EPSG:3812') AS geometry, theme, type, version, {has_name_in}, misc {', ' + raw_h3 if raw_h3 else ''} FROM {prepped_expr} WHERE batch_id IN ({batch_ids_str})) SELECT (entity_id || '_' || printf('%x', h3_cell) || '_1')::VARCHAR AS id, entity_id::VARCHAR AS entity_id, h3_cell::BIGINT AS h3_cell, geometry::GEOMETRY('EPSG:3812') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, has_name::BOOLEAN AS has_name, misc {', ' + pt_h3_proj if pt_h3_proj else ''} FROM unnested_pts"
-            else:
-                clip_h3_proj = ", ".join([
-                    f"[h3_cell]::BIGINT[] AS h3_res{r}" if r == active_h3_resolution
-                    else (f"[h3_to_parent_macro(h3_cell, {r})]::BIGINT[] AS h3_res{r}" if r < active_h3_resolution else f"CASE WHEN cell_cnt = 1 THEN h3_res{r}::BIGINT[] ELSE h3_polygon_wkb_to_cells_udf(ST_AsWKB(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84', true)), {r})::BIGINT[] END AS h3_res{r}")
-                    for r in h3_resolutions if f"h3_res{r}" in cols
-                ])
-                select_sql = f"""
-                    WITH unnested_entities AS (
-                        SELECT id AS entity_id, len({target_h3_col}) AS cell_cnt, unnest({target_h3_col})::BIGINT AS h3_cell, geometry,
-                               CASE WHEN '{strategy}' != 'mixed' THEN '{strategy}' WHEN ST_GeometryType(geometry) IN ('POLYGON', 'MULTIPOLYGON') THEN 'polygon' WHEN ST_GeometryType(geometry) IN ('LINESTRING', 'MULTILINESTRING') THEN 'line' ELSE 'point' END AS eff_strategy,
-                               theme, type, version, {has_name_in}, misc {", " + raw_h3 if raw_h3 else ""}
-                        FROM {prepped_expr} WHERE batch_id IN ({batch_ids_str})
-                    ),
-                    distinct_cells AS (SELECT DISTINCT h3_cell, ST_Transform(ST_GeomFromText(h3_to_polygon_wkt(h3_cell)), 'OGC:CRS84', 'EPSG:3812', true) AS cell_geom_3812 FROM unnested_entities WHERE cell_cnt > 1),
-                    intersected AS (
-                        SELECT u.entity_id, u.cell_cnt, u.h3_cell, CASE WHEN u.cell_cnt = 1 THEN [ST_AsWKB(ST_Multi(u.geometry))] ELSE ST_ExtractMultiParts_UDF(ST_AsWKB(ST_Intersection(u.geometry, c.cell_geom_3812)), u.eff_strategy) END AS parts_wkb,
-                               u.theme, u.type, u.version, u.has_name, u.misc {", " + u_h3 if u_h3 else ""}
-                        FROM unnested_entities u LEFT JOIN distinct_cells c ON u.h3_cell = c.h3_cell
-                    ),
-                    dumped AS (SELECT entity_id, cell_cnt, h3_cell, ST_GeomFromWKB(unnest(parts_wkb)) AS part_geom, theme, type, version, has_name, misc {", " + raw_h3 if raw_h3 else ""} FROM intersected WHERE parts_wkb IS NOT NULL AND len(parts_wkb) > 0),
-                    numbered AS (SELECT entity_id, cell_cnt, h3_cell, row_number() OVER (PARTITION BY entity_id, h3_cell) AS part_idx, ST_Multi(part_geom)::GEOMETRY('EPSG:3812') AS geometry, theme, type, version, has_name, misc {", " + raw_h3 if raw_h3 else ""} FROM dumped WHERE part_geom IS NOT NULL AND ST_IsEmpty(part_geom) = FALSE)
-                    SELECT (entity_id || '_' || printf('%x', h3_cell) || '_' || CAST(part_idx AS VARCHAR))::VARCHAR AS id, entity_id::VARCHAR AS entity_id, h3_cell::BIGINT AS h3_cell, geometry::GEOMETRY('EPSG:3812') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, has_name::BOOLEAN AS has_name, misc {", " + clip_h3_proj if clip_h3_proj else ""} FROM numbered
-                """
-
+            select_sql = build_clip_chunk_sql(
+                batch_ids, prepped_expr, strategy, h3_resolutions, active_h3_resolution, target_h3_col, cols
+            )
             conn_thread.execute(f"COPY ({select_sql}) TO '{chunk_path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})")
             res_cnt = conn_thread.execute(f"SELECT COUNT(*) FROM read_parquet('{chunk_path.as_posix()}')").fetchone()
             return chunk_id, (int(res_cnt[0]) if res_cnt else 0)
@@ -95,31 +62,28 @@ class EntityClippedStoreProcessor(BaseMapReduceProcessor):
         mapping = SpatialIndexingProcessor.SCHEMA_MAPPING.get(schema_key, {"geom": "GEOMETRY", "strategy": "mixed"})
         strategy, t0 = mapping["strategy"], time.time()
         cols = self.get_relation_columns(source_expression)
-        target_h3_col = f"h3_res{self.active_h3_resolution}" if f"h3_res{self.active_h3_resolution}" in cols else next((c for c in cols if c.startswith("h3_res")), f"h3_res{self.active_h3_resolution}")
+        act_col = f"h3_res{self.active_h3_resolution}"
+        target_h3_col = act_col if act_col in cols else next((c for c in cols if c.startswith("h3_res")), act_col)
         if target_h3_col not in cols:
             self._create_empty_output(source_expression, output_table_name, stream_view)
             return
 
-        res_valid = self.conn.execute(f"SELECT COUNT(*) FROM {source_expression} WHERE {target_h3_col} IS NOT NULL AND len({target_h3_col}) > 0").fetchone()
+        where_valid = f"{target_h3_col} IS NOT NULL AND len({target_h3_col}) > 0"
+        res_valid = self.conn.execute(f"SELECT COUNT(*) FROM {source_expression} WHERE {where_valid}").fetchone()
         total_rows = int(res_valid[0]) if res_valid else 0
         if total_rows == 0:
             self._create_empty_output(source_expression, output_table_name, stream_view)
             return
 
-        max_workers, row_group_size = int(self.config["global.cpu_max_workers"]), int(self.config["global.parquet_row_group_size"])
-        is_main = multiprocessing.current_process().name == "MainProcess"
-        num_batches = 1 if (not is_main or total_rows < 200 or max_workers <= 1) else max(1, min(max_workers, math.ceil(total_rows / 200)))
-        root_temp_dir, chunks_dir = self.create_temp_workspace(f"clip_chunks_{schema_key}")
-        prepped_parquet = root_temp_dir / f"prepped_clip_{schema_key}.parquet"
-        self.conn.execute(f"COPY (SELECT CAST((row_number() OVER () - 1) % {num_batches} AS INTEGER) AS batch_id, * FROM {source_expression} WHERE {target_h3_col} IS NOT NULL AND len({target_h3_col}) > 0 ORDER BY batch_id) TO '{prepped_parquet.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})")
-        prepped_expr, batches = f"read_parquet('{prepped_parquet.as_posix()}')", [[b] for b in range(num_batches)]
+        prepped_pq, chunks_dir, prepped_expr, batches, num_batches = self.prepare_batch_spill_parquet(
+            source_expression, f"clip_chunks_{schema_key}", f"prepped_clip_{schema_key}.parquet", total_rows, where_clause=where_valid
+        )
         if num_batches == 1:
             self._process_chunk(batches[0], 0, dict(self.config), prepped_expr, chunks_dir, strategy, self.h3_resolutions, self.active_h3_resolution, target_h3_col, cols, schema_key)
         else:
             logger.info(f"       -> Spatial Partitioning [{schema_key}]: {total_rows} features across {num_batches} workers... | {format_dual_docker_telemetry()}")
             self.run_spawn_process_pool(self._process_chunk, batches, dict(self.config), prepped_expr, chunks_dir, strategy, self.h3_resolutions, self.active_h3_resolution, target_h3_col, cols, schema_key, max_workers=num_batches)
-        if prepped_parquet.exists():
-            prepped_parquet.unlink(missing_ok=True)
+        prepped_pq.unlink(missing_ok=True)
 
         h3_select_str = ", ".join([f"h3_res{res}::BIGINT[] AS h3_res{res}" for res in self.h3_resolutions if f"h3_res{res}" in cols])
         view_name = output_table_name if stream_view else f"tmp_view_{output_table_name}"

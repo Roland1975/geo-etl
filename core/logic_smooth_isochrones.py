@@ -1,5 +1,5 @@
 # core/logic_smooth_isochrones.py
-# VERSION ID: 15
+# VERSION ID: 17
 
 import logging
 from pathlib import Path
@@ -19,7 +19,7 @@ __all__ = ["IsochroneSmoothingProcessor", "_group_flat_cells_to_multipolygon_arr
 
 
 class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
-    """[GLOBAL-ARC-31], [GLOBAL-ARC-32], [GLOBAL-ARC-47], [GLOBAL-ARC-48], [GLOBAL-ARC-49] & [GLOBAL-ARC-50] Adaptive Hull Processor."""
+    """[GLOBAL-ARC-31], [GLOBAL-ARC-32], [GLOBAL-ARC-47..50] Adaptive Hull Processor."""
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Dict[str, Any]) -> None:
         super().__init__(conn, config=config, load_spatial=True)
@@ -98,7 +98,7 @@ class IsochroneSmoothingProcessor(BaseMapReduceProcessor):
 
         self.run_spawn_process_pool(
             self._process_chunk, batches, dict(self.config), flat_h3_expr, chunks_dir,
-            method, ratio, tolerance, max_workers=max_workers, on_chunk_done=_on_chunk_done
+            method, ratio, tolerance, max_workers=max_workers, on_chunk_done=_on_chunk_done,
         )
         select_clause = "origin_h3_cell::BIGINT AS origin_h3_cell, FIRST(costing)::VARCHAR AS costing, FIRST(contour)::INTEGER AS contour, FIRST(geom_h3_hull)::GEOMETRY('EPSG:3812') AS geom_h3_hull"
         self.create_chunks_view(output_table_name, chunks_dir, select_clause=select_clause, group_by="origin_h3_cell", order_by="origin_h3_cell, costing, contour")

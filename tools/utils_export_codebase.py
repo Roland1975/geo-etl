@@ -1,14 +1,14 @@
 # tools/utils_export_codebase.py
-# VERSION ID: 01
+# VERSION ID: 02
 
-import os
 import fnmatch
+import os
 from pathlib import Path
 from typing import List
 
 EXCLUDED_DIRS = {
     ".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".vscode", ".idea",
-    "env", "venv", "ENV", "venv-geo-etl", "data", "tmp", "fake_run", "qgis_profile"
+    "env", "venv", "ENV", "venv-geo-etl", "data", "tmp", "fake_run", "qgis_profile",
 }
 EXCLUDED_EXTS = {".pyc", ".pyo", ".parquet", ".log"}
 EXCLUDED_FILES = {"code_a_auditer.txt", "docs_overture.txt"}
@@ -45,8 +45,8 @@ def is_dynamically_included(filepath: str, inc_patterns: List[str]) -> bool:
 
 def get_physical_files(version: str) -> List[str]:
     """
-    Walks the physical directory tree without Git dependency.
-    Explicitly scopes 'docs/{version}/' to the target macro-version and includes 'docs/guides/'.
+    Walks the physical directory tree without Git dependency[cite: 1].
+    Explicitly scopes 'docs/{version}/' to the target macro-version and includes 'docs/guides/'[cite: 1].
     """
     all_files: List[str] = []
     for root, dirs, files in os.walk("."):
@@ -62,7 +62,9 @@ def get_physical_files(version: str) -> List[str]:
             if file in EXCLUDED_FILES or any(file.endswith(ext) for ext in EXCLUDED_EXTS):
                 continue
             rel_path = os.path.join(rel_root, file).replace("\\", "/").lstrip("/")
-            if rel_path.startswith(f"docs/{version}/") and not (rel_path.endswith(".yaml") or rel_path.endswith("prompt_initio.txt")):
+            if rel_path.startswith(f"docs/{version}/") and not (
+                rel_path.endswith(".yaml") or rel_path.endswith("prompt_initio.txt")
+            ):
                 continue
             if rel_path.startswith("docs/guides/") and not rel_path.endswith(".md"):
                 continue
@@ -70,7 +72,9 @@ def get_physical_files(version: str) -> List[str]:
     return sorted(all_files)
 
 
-def build_active_exclusions(excl_str: str, include_yaml: bool, include_all: bool) -> List[str]:
+def build_active_exclusions(
+    excl_str: str, include_yaml: bool, include_all: bool
+) -> List[str]:
     patterns: List[str] = []
     if not include_all:
         patterns.extend(DEFAULT_STATIC_EXCLUSIONS)
@@ -87,7 +91,7 @@ def should_skip_export_file(
     rel_path: str,
     inc_pats: List[str],
     excl_pats: List[str],
-    explicit_excl: List[str]
+    explicit_excl: List[str],
 ) -> bool:
     if not is_dynamically_included(rel_path, inc_pats):
         return True

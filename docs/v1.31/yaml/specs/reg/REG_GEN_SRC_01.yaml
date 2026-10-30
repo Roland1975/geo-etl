@@ -1,0 +1,10 @@
+# docs/v1.31/yaml/specs/reg/REG_GEN_SRC_01.yaml
+# VERSION ID: 03
+specifications:
+  - id: "REG-GEN-SRC-01"
+    perimeters:
+      - "GLOBAL"
+    title: "Data Routing Strategy & Fallback Encapsulation (DAG Architecture)"
+    description: "Alimente l'architecture modulaire en construisant dynamiquement un graphe orienté par clé primaire id. L'orchestrateur a l'interdiction formelle d'injecter des variables de chemin. Chaque exécuteur est responsable de son propre routage via l'évaluation encapsulée inputs_dict. Si inactif, lecture silencieuse du fallback_dir ou de fallback_<dep>_dir."
+    implementation: "core.utils.utils_execution.resolve_dependencies()"
+    test_binding: "test_REG_GEN_SRC_01_resolve_dependencies.py"

@@ -1,5 +1,5 @@
 # core/audit/utils_audit_formatting.py
-# VERSION ID: 01
+# VERSION ID: 03
 
 import re
 from typing import Any, Dict, List, Tuple
@@ -61,8 +61,7 @@ def _build_fast_schema_rows(conn: duckdb.DuckDBPyConnection, str_path: str) -> T
 
 def _flatten_value(prefix: str, val: Any, col_type: str = "") -> Dict[str, str]:
     """[TOOL-AUDIT-00] Recursively flattens STRUCT, STRUCT[], MAP, and scalar arrays into vertical rows."""
-    c_type = col_type.strip()
-    u_type = c_type.upper()
+    c_type, u_type = col_type.strip(), col_type.strip().upper()
     if u_type.startswith("STRUCT(") and c_type.endswith("[]"):
         el_type = c_type[:-2].strip()
         if isinstance(val, (list, tuple)) and len(val) > 0:

@@ -1,5 +1,5 @@
 # core/utils/utils_stats.py
-# VERSION ID: 01
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Collection, Dict, List, Optional, Tuple
@@ -37,20 +37,20 @@ METRIC_COLUMN_DOMAINS: List[Tuple[str, str, str]] = [
 REDUCED_DATAMART_SQL: str = Path("core/sql/reduce_res8_datamart.sql").read_text(encoding="utf-8")
 
 
-def get_theme_dimensions(config: Optional[Dict[str, Any]] = None) -> Dict[str, List[str]]:
+def _extract_dict_dims(config: Optional[Dict[str, Any]], key: str) -> Dict[str, List[str]]:
     cfg = config if config is not None else CONFIG
-    raw = cfg["global.cube_theme_dimensions"]
+    raw = cfg[key]
     if not isinstance(raw, dict):
-        raise TypeError("[GLOBAL-ARC-25] 'global.cube_theme_dimensions' must be a dict.")
+        raise TypeError(f"[GLOBAL-ARC-25] '{key}' must be a dict.")
     return {str(k): [str(x) for x in v] for k, v in raw.items()}
+
+
+def get_theme_dimensions(config: Optional[Dict[str, Any]] = None) -> Dict[str, List[str]]:
+    return _extract_dict_dims(config, "global.cube_theme_dimensions")
 
 
 def get_stage_dimensions(config: Optional[Dict[str, Any]] = None) -> Dict[str, List[str]]:
-    cfg = config if config is not None else CONFIG
-    raw = cfg["global.cube_stage_dimensions"]
-    if not isinstance(raw, dict):
-        raise TypeError("[GLOBAL-ARC-25] 'global.cube_stage_dimensions' must be a dict.")
-    return {str(k): [str(x) for x in v] for k, v in raw.items()}
+    return _extract_dict_dims(config, "global.cube_stage_dimensions")
 
 
 def get_stage_cube_dimensions(config: Optional[Dict[str, Any]], stage_id: str) -> List[str]:
@@ -70,7 +70,7 @@ def get_stage_cube_dimensions(config: Optional[Dict[str, Any]], stage_id: str) -
 def resolve_theme_dim_sql(
     dim_name: str, struct_keys: Collection[str], div_alias: str = "div", root_cols: Optional[Collection[str]] = None
 ) -> str:
-    """[TOOL-STATS-01] & [GLOBAL-ARC-15] Resolves thematic dimension SQL expression using root has_name and misc.name."""
+    """[TOOL-STATS-01] & [GLOBAL-ARC-15] Resolves thematic dimension SQL expression."""
     c = dim_name.strip()
     if c == "has_name":
         name_cols = [f"NULLIF(TRIM(CAST(misc.\"{k}\" AS VARCHAR)), '')" for k in ("name", "name_fr", "name_nl") if k in struct_keys]
