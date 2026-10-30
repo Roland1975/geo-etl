@@ -1,5 +1,5 @@
 # core/utils/utils_super_entity.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -106,15 +106,23 @@ def build_div_and_topo_lookups(
         road_name_cte = f"SELECT {proc.resolve_entity_id_expr(road_expr)}::VARCHAR AS segment_id, FIRST(norm_lex({n_fr})) AS r_fr, FIRST(norm_lex({n_nl})) AS r_nl FROM {road_expr} GROUP BY 1"
 
     road_cell_cte, t_cte = build_road_transit_co_presence_sql(proc, flt_tables)
+    seg_order = (
+        "CASE WHEN u.seg.class IN ('service', 'footway') THEN 1 ELSE 0 END ASC, "
+        "u.seg.distance_pass ASC, "
+        "CASE u.seg.class WHEN 'primary' THEN 1 WHEN 'trunk' THEN 2 WHEN 'secondary' THEN 3 "
+        "WHEN 'tertiary' THEN 4 WHEN 'residential' THEN 5 WHEN 'living_street' THEN 6 "
+        "WHEN 'pedestrian' THEN 7 WHEN 'unclassified' THEN 8 WHEN 'service' THEN 9 ELSE 10 END ASC, "
+        "u.seg.segment_id ASC"
+    )
     conn.execute(f"""
         INSERT INTO tmp_topo_lookup
         WITH road_names AS ({road_name_cte}), road_cells AS ({road_cell_cte}),
         qualified_segments AS (SELECT rc.segment_id, COALESCE(BOOL_OR(t.t_mode = 'tram'), FALSE) AS seg_has_tram, COALESCE(BOOL_OR(t.t_mode = 'bus'), FALSE) AS seg_has_bus FROM road_cells rc LEFT JOIN ({t_cte}) t ON rc.h3_co = t.h3_co GROUP BY rc.segment_id),
         un_topo AS (SELECT regexp_replace(building_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') AS building_id, unnest(facing_segments) AS seg FROM {topo_store_expr} WHERE facing_segments IS NOT NULL AND len(facing_segments) > 0)
-        SELECT u.building_id, MIN(u.seg.distance_pass)::INTEGER,
-               FIRST(regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') ORDER BY u.seg.distance_pass ASC, u.seg.segment_id ASC),
-               list_distinct(list(regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') ORDER BY u.seg.distance_pass ASC, u.seg.segment_id ASC)),
-               list(STRUCT_PACK(segment_id := regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', ''), class := COALESCE(u.seg.class, ''), distance_pass := u.seg.distance_pass::INTEGER, r_fr := COALESCE(r.r_fr, ''), r_nl := COALESCE(r.r_nl, '')) ORDER BY u.seg.distance_pass ASC, u.seg.segment_id ASC),
+        SELECT u.building_id, FIRST(u.seg.distance_pass ORDER BY {seg_order})::INTEGER,
+               FIRST(regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') ORDER BY {seg_order}),
+               list_distinct(list(regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') ORDER BY {seg_order})),
+               list(STRUCT_PACK(segment_id := regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', ''), class := COALESCE(u.seg.class, ''), distance_pass := u.seg.distance_pass::INTEGER, r_fr := COALESCE(r.r_fr, ''), r_nl := COALESCE(r.r_nl, '')) ORDER BY {seg_order}),
                list_distinct(list_filter(list(r.r_fr), lambda x: x IS NOT NULL AND x != '')),
                list_distinct(list_filter(list(r.r_nl), lambda x: x IS NOT NULL AND x != '')),
                STRUCT_PACK(is_face_to_primary := COALESCE(BOOL_OR(u.seg.class = 'primary'), FALSE), is_face_to_secondary := COALESCE(BOOL_OR(u.seg.class = 'secondary'), FALSE), is_face_to_tertiary := COALESCE(BOOL_OR(u.seg.class = 'tertiary'), FALSE), is_face_to_residential := COALESCE(BOOL_OR(u.seg.class = 'residential'), FALSE), is_facing_road_with_tram := COALESCE(BOOL_OR(COALESCE(q.seg_has_tram, FALSE)), FALSE), is_facing_road_with_bus := COALESCE(BOOL_OR(COALESCE(q.seg_has_bus, FALSE)), FALSE), has_pass_1 := COALESCE(BOOL_OR(u.seg.distance_pass = 1), FALSE), has_pass_2 := COALESCE(BOOL_OR(u.seg.distance_pass = 2), FALSE), has_pass_3 := COALESCE(BOOL_OR(u.seg.distance_pass = 3), FALSE), has_pass_4 := COALESCE(BOOL_OR(u.seg.distance_pass = 4), FALSE))

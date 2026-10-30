@@ -1,5 +1,5 @@
 # core/udfs/udfs_h3_indexing.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from typing import Dict, List, Optional, Tuple
@@ -19,12 +19,14 @@ _CELL_TO_LATLNG = h3.cell_to_latlng if hasattr(h3, "cell_to_latlng") else getatt
 _CELL_TO_PARENT = h3.cell_to_parent if hasattr(h3, "cell_to_parent") else getattr(h3, "h3_to_parent")
 _CELL_TO_CHILDREN = h3.cell_to_children if hasattr(h3, "cell_to_children") else getattr(h3, "h3_to_children")
 _CELL_TO_BOUNDARY = h3.cell_to_boundary if hasattr(h3, "cell_to_boundary") else getattr(h3, "h3_to_geo_boundary")
+_GRID_DISK = h3.grid_disk if hasattr(h3, "grid_disk") else getattr(h3, "k_ring")
 
 __all__ = [
     "_LATLNG_TO_CELL", "_CELL_TO_LATLNG", "_CELL_TO_PARENT", "_CELL_TO_CHILDREN", "_CELL_TO_BOUNDARY",
     "_h3_to_polygon_wkt", "_h3_to_polygon_wkt_arrow_udf", "_h3_cell_to_lat_udf", "_h3_cell_to_lat_arrow_udf",
     "_h3_cell_to_lng_udf", "_h3_cell_to_lng_arrow_udf", "_h3_latlng_to_cell_udf", "_h3_latlng_to_cell_arrow_udf",
     "_h3_to_parent_udf", "_h3_to_parent_arrow_udf", "_h3_to_children_udf", "_h3_to_children_arrow_udf",
+    "_h3_grid_disk_udf", "_h3_grid_disk_arrow_udf",
     "_iter_atomic_geoms", "_h3_polygon_wkb_to_cells_udf", "_h3_polygon_wkb_to_cells_arrow_udf",
 ]
 
@@ -132,5 +134,25 @@ def _h3_to_children_arrow_udf(h3_col: pa.Array, res_col: pa.Array) -> pa.Array:
     return pa.array([
         [] if (c is None or (s_res is None and ress[i] is None))
         else _h3_to_children_udf(int(c), s_res if s_res is not None else int(ress[i]))
+        for i, c in enumerate(cells)
+    ], type=pa.list_(pa.int64()))
+
+
+def _h3_grid_disk_udf(h3_index: Optional[int], k: int) -> List[int]:
+    if h3_index is None or h3_index <= 0:
+        return []
+    try:
+        return sorted(c if isinstance(c, int) else int(c, 16) for c in _GRID_DISK(hex(int(h3_index))[2:], int(k)))
+    except Exception:
+        return [int(h3_index)]
+
+
+def _h3_grid_disk_arrow_udf(h3_col: pa.Array, k_col: pa.Array) -> pa.Array:
+    cells, ks = h3_col.to_pylist(), k_col.to_pylist()
+    s_k = int(ks[0]) if len(ks) == 1 and ks[0] is not None else None
+    cache: Dict[Tuple[int, int], List[int]] = {}
+    return pa.array([
+        [] if (c is None or (s_k is None and ks[i] is None))
+        else cache.setdefault((int(c), s_k if s_k is not None else int(ks[i])), _h3_grid_disk_udf(int(c), s_k if s_k is not None else int(ks[i])))
         for i, c in enumerate(cells)
     ], type=pa.list_(pa.int64()))

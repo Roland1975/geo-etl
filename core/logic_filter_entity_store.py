@@ -1,5 +1,5 @@
 # core/logic_filter_entity_store.py
-# VERSION ID: 34
+# VERSION ID: 35
 
 import logging
 from pathlib import Path
@@ -78,6 +78,13 @@ class SemanticFilteringProcessor(SemanticFilterIntrospectionMixin, BaseProcessor
             where_clauses.append("1=0")
         else:
             where_clauses.append("1=1")
+
+        if schema_key == "transportation_segment":
+            try:
+                self.conn.execute(f"SELECT misc.subclass FROM {source_expression} LIMIT 0")
+                where_clauses.append("(misc.subclass IS NULL OR misc.subclass NOT IN ('sidewalk', 'crosswalk'))")
+            except duckdb.BinderException:
+                pass
 
         try:
             self.conn.execute(f"SELECT misc.confidence FROM {source_expression} LIMIT 0")

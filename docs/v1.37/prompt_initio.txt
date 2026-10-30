@@ -1,0 +1,121 @@
+# docs/v1.37/prompt_initio.txt
+# VERSION ID: 01
+================================================================================
+[ META-PROMPT INITIO : MODE EXPERT, AUDIT CHIRURGICAL POST-v1.36, CORRECTION DES BIAIS FOOTWAY/DIVISIONS/RES10 & SCALE-UP BRUXELLES — GEO-ETL v1.37 ]
+================================================================================
+Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité.
+Ton rôle consiste à mener un audit contradictoire approfondi de l'implémentation v1.36 (exécutée en mode quota réduit), à traquer et corriger les bugs insidieux et incohérences inter-étapes identifiés dans les artefacts de validation du run `ISO_20261030T140157_2026-10-21.0_uccle_churchill_uccle_churchill`, puis à piloter la validation multi-échelle sur :
+1) `uccle_churchill` (vérification de non-régression locale),
+2) `brussels` (étude d'impact, de performance et de cohérence topologique/administrative à l'échelle régionale).
+
+Deux fichiers te sont fournis en entrée et constituent l'Unique Source de Vérité (SSOT) :
+1. L'export complet du code source `export_geo-etl_full_v1.37.txt`.
+2. Le bundle chirurgical de validation du dernier run `validation_ISO_20261030T140157_2026-10-21.0_uccle_churchill_uccle_churchill.txt`.
+================================================================================
+>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+
+/PROD
+
+### OBJECTIF : Audit Post-v1.36, Éradication des Bugs Insidieux (Divisions, Biais Trottoirs `footway`, Alignement `topo_match_status` Étapes 16-18-51-52-98) & Benchmark Scale-Up (`uccle_churchill` -> `brussels`) — v1.37
+
+---
+
+#### 1. CONTEXTE & LISTE DES ANOMALIES DÉTECTÉES SUR LE RUN v1.36 (`ISO_20261030T140157`)
+
+L'inspection croisée du code livré en `v1.36` et du fichier `validation_ISO_20261030T140157_2026-10-21.0_uccle_churchill_uccle_churchill.txt` met en évidence **5 bugs insidieux et incohérences** à auditer et corriger :
+
+##### Anomalie 1 — Perte des nœuds `divisions_division` des entités englobantes dès l'Étape 00 (`[REG-DL-01]`)
+- **Constat dans le bundle de validation** : `00_ingest_overture_transit/divisions_division_area.parquet` contient **11 polygones** légitimes (Belgique, Région de Bruxelles-Capitale, Arrondissement, Uccle, Forest, Ixelles, Bruxelles et quartiers), mais `divisions_division.parquet` a été réduit à **8 lignes** seulement.
+- **Cause** : Dans `core/logic_ingest_overture_transit.py`, le filtre `ST_Intersects(geometry, ST_MakeEnvelope(...))` a été appliqué indistinctement à `type == 'division_area'` (polygones) ET à `type == 'division'` (points centroïdes). Or, le point centroïde de la Belgique (`country`), de la Région de Bruxelles-Capitale (`region`) ou de Forest (`locality`) se trouve en dehors du rectangle `uccle_churchill` ! Leur nœud `divisions_division` est donc détruit à l'étape 00 avant que `15_build_division_store` ne puisse faire la jointure `WHERE id IN (SELECT division_id FROM tmp_div_areas)` pour récupérer `parent_division_id` et `misc.hierarchy`.
+- **Correctif attendu** :
+  * Sur `divisions_division_area` (polygones) : conserver le filtre géométrique strict `ST_Intersects(geometry, ST_MakeEnvelope(...))` et l'exclusion maritime (`COALESCE(misc.is_land, TRUE) = TRUE AND COALESCE(LOWER(CAST(misc."class" AS VARCHAR)), '') != 'maritime'`).
+  * Sur `divisions_division` (nœuds ponctuels) : ne PAS filtrer par BBOX du TOI à l'étape 00 (ou conserver tous les nœuds terrestres `country = 'BE'` / référencés par `division_area`) afin que `15_build_division_store` dispose de 100 % des métadonnées hiérarchiques `misc.hierarchy` des polygones qui intersectent le TOI.
+
+##### Anomalie 2 — Pollution topologique par les trottoirs (`footway` : `sidewalk` / `crosswalk`) dans les Étapes 12, 16, 18 et 98 (`[REG-FLT-SEM-01]`, `[REG-GEO-02]`)
+- **Constat dans le bundle de validation** :
+  * Dans `2d/transportation_segment_filter_entity_store.txt`, l'ajout de `footway` a fait entrer **695 fragments** de `footway` (sur 1 327 segments totaux !), dont **221 `subclass = 'sidewalk'` (trottoirs)**, **65 `subclass = 'crosswalk'` (passages piétons)** et **409 `footway` sans nom**.
+  * Dans `99_reduce_res8_reports/report_topology_face_to_face.txt`, les trottoirs étant géométriquement entre la chaussée et la façade, ils captent la Passe 1 devant la rue principale. De plus, dans `core/sql/map_res8_cube_topology.sql`, la sélection de la route principale fait `ORDER BY seg.distance_pass ASC, seg.class ASC LIMIT 1` : par ordre alphabétique, `'footway'` passe devant `'primary'`, `'residential'`, `'secondary'` et `'tertiary'` ! Résultat : plus de 1 300 bâtiments ont `Facing Road = footway` dans le cube de l'étape 16.
+- **Correctif attendu** :
+  1. **Filtrage des sous-classes parasites (`sidewalk`, `crosswalk`)** ou priorisation hiérarchique : Évaluer dans l'audit s'il faut exclure `misc.subclass IN ('sidewalk', 'crosswalk')` lors du filtrage des `footway` (pour ne garder que les vrais chemins/squares piétons et venelles), OU prioriser systématiquement les voiries nommées / carrossables (`primary`, `secondary`, `tertiary`, `trunk`, `residential`, `living_street`, `unclassified`, `pedestrian`, `service`, puis `footway`) dans l'ordonnancement de `facing_segments` (étape 16), de `tmp_topo_lookup` (étape 18) et de `map_res8_cube_topology.sql` (étape 98).
+  2. **Calcul de `topo_flags` (`is_face_to_*`)** : Vérifier que la présence d'un trottoir (`footway`) ou d'une allée (`service`) en Passe 1 n'écrase jamais la qualification de la rue principale et que `DIVERGENT_SERVICE_ACCESS` ne soit déclenché que lorsque le bâtiment ne fait face à **aucune** voirie principale nommée (mais uniquement à une voie d'accès `service`/`footway`/`pedestrian`).
+
+##### Anomalie 3 — Désalignement de `is_isolated_habited_bld` entre l'Étape 18 et les Étapes 51 & 52 (`[REG-SUPER-01]`, `[REG-WIDE-01]`)
+- **Constat dans le bundle de validation** :
+  * À l'étape 18 (`report_build_super_entity_store.txt`), l'anomalie `HABITED_BUILDING_ISOLATED_ROAD` est tombée à **18 bâtiments** grâce au statut `topo_match_status` (les 119 bâtiments en second rideau ayant été réconciliés sous `SECOND_CURTAIN_ADDR_ONLY` avec `best_segment_id = addr_segment_id`).
+  * Pourtant, dans `51_build_context_store_res10` (`core/sql/build_context_store_res10_bld_diag.sql` et `core/mixins/build_context_store_res10/mixin_res10_diag_bld.py`) et `52_build_wide_feature_table_res11` (`core/mixins/build_wide_feature_table_res11/mixin_wide_res11.py` et `WideBuildingTopologyMixin`), la règle d'isolement teste encore `best_pass IS NULL` (ou `t.building_id IS NULL`), ce qui continue à flagguer à tort les bâtiments `SECOND_CURTAIN_ADDR_ONLY` comme `is_isolated_habited_bld = TRUE` !
+- **Correctif attendu** :
+  * Aligner 100 % de la chaîne (`Stage 18` -> `Stage 51` -> `Stage 52`) sur `topo_match_status = 'ISOLATED_UNMATCHED'` (ou `best_segment_id IS NULL`) pour déterminer `is_isolated_habited_bld`.
+
+##### Anomalie 4 — Asymétrie de `match_pass` sur `ROAD_SEGMENT` dans `build_super_entity_store_atomic.sql` (`[REG-SUPER-01]`)
+- **Constat dans le bundle de validation** : Dans `core/sql/build_super_entity_store_atomic.sql`, la clause `WHEN r.primary_cat IN (...) THEN 'PASS_4_ORPHAN'` ne liste que 7 classes de routes au lieu des 10 classes actives (oubli de `trunk`, `service`, `footway`).
+- **Correctif attendu** : Aligner la qualification des `ROAD_SEGMENT` sans bâtiment (`NO_BUILDING`) et vérifier que toute autre liste de classes routières en dur dans `core/` est cohérente avec les 10 classes.
+
+##### Anomalie 5 — Audit global du code v1.36 (Recherche d'autres bugs silencieux)
+- Passer en revue l'ensemble des fichiers modifiés en `v1.36` (`core/logic_ingest_overture_transit.py`, `core/logic_topology_face_to_face.py`, `core/sql/topology_face_to_face_table_b.sql`, `core/utils/utils_super_entity.py`, `core/sql/build_super_entity_store_*.sql`, `core/sql/map_res8_cube_*.sql`, `core/utils/utils_reduce_reports.py`) pour détecter tout autre bug potentiel (jointures, gestion des NULL, performance mémoire lors du passage à l'échelle de Bruxelles, tests unitaires).
+
+---
+
+#### 2. PROTOCOLE DE VALIDATION MULTI-ÉCHELLE EN PHASE 3 (UCCLE-CHURCHILL PUIS BRUXELLES)
+
+Au terme de l'implémentation de la `v1.37` et du succès de `make test` :
+1. **Run 1 — Validation locale `uccle_churchill`** :
+   - Exécuter `make activate aliases="0-99" dataset="uccle_churchill" toi="uccle_churchill"` puis `make etl`.
+   - Exporter le bundle chirurgical via `make export_validate incl="0,12,15,16,18,51,52,00_datamart_res8_cube_summary*,2d/transportation_segment_*"` et vérifier l'éradication des 5 anomalies.
+2. **Run 2 — Validation Scale-Up `brussels` (Région de Bruxelles-Capitale)** :
+   - Exécuter `make activate aliases="0-99" dataset="brussels" toi="brussels"` puis `make etl`.
+   - Exporter le bundle chirurgical et analyser l'impact d'une zone géographique large (volumétrie, temps d'exécution par étape, pic RAM Docker, taux d'appariement SuperPOI, distribution `topo_match_status` et effets de bord BBOX).
+
+---
+
+#### 3. INSTRUCTION D'ENTRÉE POUR L'OUVERTURE DE LA SESSION v1.37
+
+Dès la Phase 0 & 1, appuie-toi directement sur les deux fichiers attachés (`export_geo-etl_full_v1.37.txt` et `validation_ISO_20261030T140157_2026-10-21.0_uccle_churchill_uccle_churchill.txt`). Si le fichier `validation_ISO_20261030T140157_2026-10-21.0_uccle_churchill_uccle_churchill.txt` n'est pas joint au premier message, réclame-le immédiatement avant de générer le Lot 1 afin d'alimenter ton diagnostic avec les métriques exactes du run v1.36.
+
+================================================================================
+<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+================================================================================
+🛑 RÈGLES ABSOLUES & GARDES-FOUS (GÉNÉRIQUE)
+================================================================================
+- ZERO PLACEHOLDER & PROTOCOLE CRUD : Ne génère JAMAIS de logique tronquée (`# ... reste du code ...` est proscrit). Indique systématiquement en titre de chaque bloc son étiquette `[SCOPE | ACTION]` parmi les 6 couples autorisés :
+  1) `[FULL FILE | CREATE]`
+  2) `[FULL FILE | MODIFY]`
+  3) `[FULL FILE | DELETE]`
+  4) `[FUNCTION SCOPE | CREATE]`
+  5) `[FUNCTION SCOPE | MODIFY]`
+  6) `[FUNCTION SCOPE | DELETE]`
+- DECOUPLED MICRO VERSIONING : L'en-tête de CHAQUE fichier généré doit contenir `# VERSION ID: XX` (incrémenté). Ne modifie pas la macro-version.
+- PRIMARY KEY ID NOMENCLATURE : Utilise exclusivement la clé primaire immuable `id` pour désigner une étape du DAG dans le code, les docstrings et les spécifications.
+- STRICT DELIVERY FORMAT : 1 fichier généré = 1 bloc de code Markdown exclusif.
+- TAG-DRIVEN TRACEABILITY : Maintiens rigoureusement la nomenclature `[GLOBAL-ARC-X]`, `[REG-X]`.
+- STRICT BILINGUALISM : Code/HTML/SQL/Variables en anglais. Chat et descriptions métiers en français.
+- TOKEN ECONOMY : Aucun blabla introductif ou conclusif. Format télégraphique strict en Phases 0, 1 et 4 (max 15 lignes). Fournis directement les artefacts en Phase 2.
+- CONTROLLED ITERATIONS & QUOTA PROTECTION : Minimise le nombre d'allers-retours. Regroupe les livrables de la Phase 2 selon un budget hybride (~900 lignes générées max par réponse : 4 à 6 fichiers `[FULL FILE]` ou jusqu'à 8 blocs `[FUNCTION SCOPE]` / micro-fichiers). Termine par "SUIVANT" et attends mon accord.
+
+================================================================================
+🚀 MODE OPÉRATOIRE DE LA SESSION (PIPELINE EN PHASES STRICTES)
+================================================================================
+Ne passe JAMAIS à la phase suivante sans mon accord explicite (mot-clé "SUIVANT").
+
+Phase 0 & 1 (Fusionnées) : Angles Morts, Calibrage & Plan de Lotissement (Format télégraphique : 20 lignes max)
+- 1) Angles Morts : Identifie uniquement les angles morts critiques du Mission Brief vis-à-vis de la codebase/tests et propose l'option retenue par défaut (ou indique "Aucun angle mort détecté").
+- 2) Plan de Lotissement : Découpe le plan d'implémentation de la Phase 2 en un minimum de lots (~900 lignes max/lot) en précisant pour chaque fichier s'il sera livré en `[FULL FILE]` ou en `[FUNCTION SCOPE]`.
+- 👉 ARRÊT STRICT. Termine par "SUIVANT" (si j'accepte le plan, je réponds "SUIVANT" pour lancer directement la Phase 2 ; sinon je précise mes ajustements).
+
+Phase 2 : Implémentation par Lots Groupés (`[FULL FILE]` ou `[FUNCTION SCOPE]`)
+- Génère tous les artefacts du lot actif selon le mode annoncé (`[FULL FILE]` intégral ou `[FUNCTION SCOPE]` contenant l'en-tête `# VERSION ID` + 100 % des fonctions `def` modifiées).
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT" jusqu'à ce que tous les lots soient livrés.
+
+Phase 3 : Validation Locale & Correctifs Chirurgicaux
+- J'exécute le code en local (`make test`). Attends mon retour d'exécution (Succès/Erreur).
+- En cas d'erreur Mypy ou Pytest sur un fichier > 80 lignes, livre le correctif EXCLUSIVEMENT en mode `[FUNCTION SCOPE]` (en-tête `# VERSION ID` incrémenté + la seule fonction `def` corrigée dans son intégralité).
+- 👉 ARRÊT STRICT.
+
+Phase 4 : Documentation, Tests, Pont CQRS `geo-etl-qa` & Clôture (Format télégraphique : 15 lignes max)
+- 1) Mise à jour des tests ou documentations associées (si non fait à la Phase 2).
+- 2) Pont CQRS [GLOBAL-ARC-34] : Dresse systématiquement le "Delta Contrat CQRS -> geo-etl-qa" (étapes DAG, fichiers Parquet et colonnes ajoutés/modifiés/supprimés durant l'itération, sans jamais transférer de code geo-etl vers geo-etl-qa) et invite l'humain à transmettre l'export de `geo-etl-qa` pour rédiger l'Ordre de Mission chirurgical dédié à `geo-etl-qa`.
+- 👉 ARRÊT STRICT. Formule tes observations finales et termine par "FIN DE L'ITÉRATION".
+
+---
+Démarre ta réponse par "🛠 Micro-audit Geo ETL initialisé." et enchaîne IMMÉDIATEMENT avec le livrable fusionné de la Phase 0 & 1.

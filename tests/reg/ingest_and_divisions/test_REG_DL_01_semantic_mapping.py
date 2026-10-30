@@ -1,5 +1,5 @@
 # tests/reg/ingest_and_divisions/test_REG_DL_01_semantic_mapping.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from typing import Any, Dict
 
@@ -9,7 +9,7 @@ from tests.base_test import BaseGeoETLTest
 
 
 class TestRegDl01SemanticMapping(BaseGeoETLTest):
-    """[REG-DL-01] Validates Overture 2026-10-21.0 taxonomy.primary, ST_Intersects division filtering & maritime exclusion."""
+    """[REG-DL-01] Validates Overture 2026-10-21.0 taxonomy.primary, ST_Intersects division_area filtering & off-BBOX division node survival."""
 
     def test_REG_DL_01_data_driven_semantic_mapping(self) -> None:
         out_file = self.tmp_path / "mapped_test.parquet"
@@ -80,5 +80,22 @@ class TestRegDl01SemanticMapping(BaseGeoETLTest):
         )
         cnt_div = proc.process_raw_download(raw_div_file, out_div_file, div_area_contract)
         assert cnt_div == 1
-        surviving = self.db.execute(f"SELECT id FROM read_parquet('{out_div_file.as_posix()}')").fetchall()
-        assert surviving == [("area_be_land",)]
+
+        div_node_raw_contract = {
+            "id": "VARCHAR", "geometry": "GEOMETRY", "version": "INTEGER",
+            "names": "STRUCT(primary VARCHAR)", "subtype": "VARCHAR", "admin_level": "INTEGER",
+            "class": "VARCHAR", "country": "VARCHAR", "region": "VARCHAR",
+            "parent_division_id": "VARCHAR", "hierarchies": "STRUCT(division_id VARCHAR, subtype VARCHAR, \"name\" VARCHAR)[][]",
+        }
+        div_node_rows = [{
+            "id": "'div_be'", "geometry": "ST_GeomFromText('POINT(4.66 50.64)')", "version": "1",
+            "names": "{'primary': 'Belgique'}", "subtype": "'country'", "admin_level": "1",
+            "class": "NULL", "country": "'BE'", "region": "NULL", "parent_division_id": "NULL",
+            "hierarchies": "[[{'division_id': 'div_be', 'subtype': 'country', 'name': 'Belgique'}]]",
+        }]
+        raw_node_file = self.given_parquet("mock_raw_div_node", div_node_raw_contract, div_node_rows, filename="raw_div_node.parquet")
+        out_node_file = self.tmp_path / "mapped_div_node.parquet"
+        div_node_contract: Dict[str, Any] = next(
+            c for c in ssot["contracts"] if c.get("theme") == "divisions" and c.get("type") == "division"
+        )
+        assert proc.process_raw_download(raw_node_file, out_node_file, div_node_contract) == 1

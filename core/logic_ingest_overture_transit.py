@@ -1,5 +1,5 @@
 # core/logic_ingest_overture_transit.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 import logging
 from pathlib import Path
@@ -97,8 +97,7 @@ class SemanticMappingProcessor(BaseProcessor):
             misc_expr = "{'__empty': true} AS misc"
 
         where_sql = ""
-        if str(contract.get("theme", "")) == "divisions" and "global.toi" in self.config:
-            min_lon, min_lat, max_lon, max_lat = [float(x) for x in self.config["global.toi"]]
+        if str(contract.get("theme", "")) == "divisions":
             land_clause = (
                 " AND COALESCE(misc.is_land, TRUE) = TRUE"
                 if "is_land" in misc_mapping
@@ -109,11 +108,15 @@ class SemanticMappingProcessor(BaseProcessor):
                 if "class" in misc_mapping
                 else ""
             )
-            where_sql = (
-                f" WHERE geometry IS NOT NULL "
-                f"AND ST_Intersects(geometry, ST_MakeEnvelope({min_lon}, {min_lat}, {max_lon}, {max_lat}))"
-                f"{land_clause}{class_clause}"
-            )
+            if str(contract.get("type", "")) == "division_area" and "global.toi" in self.config:
+                min_lon, min_lat, max_lon, max_lat = [float(x) for x in self.config["global.toi"]]
+                where_sql = (
+                    f" WHERE geometry IS NOT NULL "
+                    f"AND ST_Intersects(geometry, ST_MakeEnvelope({min_lon}, {min_lat}, {max_lon}, {max_lat}))"
+                    f"{land_clause}{class_clause}"
+                )
+            else:
+                where_sql = f" WHERE geometry IS NOT NULL{land_clause}{class_clause}"
 
         sql = (
             f"CREATE OR REPLACE TEMP TABLE tmp_ingest_mapped AS "

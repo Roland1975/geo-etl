@@ -1,5 +1,5 @@
 # core/udfs/udfs_spatial.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from typing import Any, List, Tuple
@@ -25,6 +25,8 @@ from core.udfs.udfs_h3_indexing import (
     _h3_cell_to_lat_udf,
     _h3_cell_to_lng_arrow_udf,
     _h3_cell_to_lng_udf,
+    _h3_grid_disk_arrow_udf,
+    _h3_grid_disk_udf,
     _h3_latlng_to_cell_arrow_udf,
     _h3_latlng_to_cell_udf,
     _h3_polygon_wkb_to_cells_arrow_udf,
@@ -71,6 +73,8 @@ __all__ = [
     "_h3_to_parent_arrow_udf",
     "_h3_to_children_udf",
     "_h3_to_children_arrow_udf",
+    "_h3_grid_disk_udf",
+    "_h3_grid_disk_arrow_udf",
     "_iter_atomic_geoms",
     "_h3_polygon_wkb_to_cells_udf",
     "_h3_polygon_wkb_to_cells_arrow_udf",
@@ -107,7 +111,7 @@ def safe_register_udf(
 def register_core_spatial_udfs(conn: duckdb.DuckDBPyConnection) -> None:
     """
     [GLOBAL-ARC-20], [GLOBAL-ARC-29], [GLOBAL-ARC-31] & [GLOBAL-ARC-49]
-    Registers 100% vectorized PyArrow UDFs and C++ Bitwise H3 Macro[cite: 1].
+    Registers 100% vectorized PyArrow UDFs and C++ Bitwise H3 Macro.
     """
     exec_fn = getattr(conn, "execute", None)
     if callable(exec_fn):
@@ -121,6 +125,7 @@ def register_core_spatial_udfs(conn: duckdb.DuckDBPyConnection) -> None:
         ("h3_latlng_to_cell_udf", _h3_latlng_to_cell_arrow_udf, [float, float, int], int),
         ("h3_to_parent_udf", _h3_to_parent_arrow_udf, [int, int], int),
         ("h3_to_children_udf", _h3_to_children_arrow_udf, [int, int], "BIGINT[]"),
+        ("h3_grid_disk_udf", _h3_grid_disk_arrow_udf, [int, int], "BIGINT[]"),
         ("h3_polygon_wkb_to_cells_udf", _h3_polygon_wkb_to_cells_arrow_udf, [bytes, int], "BIGINT[]"),
         ("h3_to_polygon_wkt", _h3_to_polygon_wkt_arrow_udf, [int], str),
         ("h3_cell_to_lat_udf", _h3_cell_to_lat_arrow_udf, [int], float),

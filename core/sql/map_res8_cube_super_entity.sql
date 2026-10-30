@@ -1,5 +1,5 @@
 -- core/sql/map_res8_cube_super_entity.sql
--- VERSION ID: 03
+-- VERSION ID: 04
 -- [TOOL-STATS-01], [REG-SUPER-01] & [GLOBAL-ARC-25] Maps build_super_entity_store (multi_dim, match_distance_stats, topo_reconciliation, empty_shell_anomalies) into tmp_res8_cube.
 
 WITH s18_un AS (
@@ -20,7 +20,7 @@ SELECT
     'build_super_entity_store', 'build_super_entity_store', 'multi_dim',
     d1, d2, d3, d4, d5,
     COUNT(*)::BIGINT,
-    SUM(CASE WHEN d3 != 'NONE' THEN 1 ELSE 0 END)::BIGINT,
+    SUM(CASE WHEN d3 NOT IN ('NONE', 'NO_BUILDING') THEN 1 ELSE 0 END)::BIGINT,
     SUM(sc), SUM(sc * sc), MIN(sc), MAX(sc), list(sc)
 FROM s18_un
 GROUP BY 1, 2, 3, 7, 8, 9, 10, 11;

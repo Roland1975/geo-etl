@@ -1,6 +1,6 @@
 -- core/sql/topology_face_to_face_table_b.sql
--- VERSION ID: 06
--- [REG-GEO-02], [REG-GEO-04] & [GLOBAL-ARC-23] H3 Res 9 macro_h3 EQUI-JOIN, 1st-curtain blind-spot fallback (<=15m), street_fr/street_nl & distance_m enrichment.
+-- VERSION ID: 07
+-- [REG-GEO-02], [REG-GEO-04] & [GLOBAL-ARC-23] H3 Res 9 macro_h3 EQUI-JOIN, 1st-curtain blind-spot fallback (<=15m), street_fr/street_nl & hierarchical road-class ordering.
 WITH bld_macro AS (
     SELECT
         {bld_id_expr} AS building_id,
@@ -98,7 +98,17 @@ SELECT
             'distance_m': COALESCE(distance_m, 0.0)::DOUBLE,
             'anchor_h3_res14': anchor_h3_res14
         }}
-        ORDER BY distance_pass ASC, distance_m ASC, segment_id ASC
+        ORDER BY
+            CASE WHEN class IN ('service', 'footway') THEN 1 ELSE 0 END ASC,
+            distance_pass ASC,
+            CASE class
+                WHEN 'primary' THEN 1 WHEN 'trunk' THEN 2 WHEN 'secondary' THEN 3
+                WHEN 'tertiary' THEN 4 WHEN 'residential' THEN 5 WHEN 'living_street' THEN 6
+                WHEN 'pedestrian' THEN 7 WHEN 'unclassified' THEN 8 WHEN 'service' THEN 9
+                ELSE 10
+            END ASC,
+            distance_m ASC,
+            segment_id ASC
     ) AS facing_segments
 FROM filtered_matches
 GROUP BY building_id;

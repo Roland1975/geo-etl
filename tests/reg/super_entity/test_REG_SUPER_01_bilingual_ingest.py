@@ -1,5 +1,5 @@
 # tests/reg/super_entity/test_REG_SUPER_01_bilingual_ingest.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from core.logic_filter_entity_store import SemanticFilteringProcessor
 from core.logic_ingest_overture_transit import SemanticMappingProcessor
@@ -9,7 +9,7 @@ from tests.reg.super_entity.mixin_super_entity import SuperEntitySuiteMixin
 
 
 class TestRegSuper01BilingualIngest(SuperEntitySuiteMixin, BaseGeoETLTest):
-    """[REG-SUPER-01] & [REG-FLT-SEM-01] Validation of root has_name and bilingual FR/NL extraction[cite: 1]."""
+    """[REG-SUPER-01] & [REG-FLT-SEM-01] Validation of root has_name, bilingual FR/NL & sidewalk/crosswalk pruning."""
 
     def test_REG_SUPER_01_bilingual_ingest_and_bilevel_filter(self) -> None:
         raw_pq = self.given_parquet(
@@ -56,8 +56,27 @@ class TestRegSuper01BilingualIngest(SuperEntitySuiteMixin, BaseGeoETLTest):
             resolutions=[9],
             include_siblings=False,
         )
-        SemanticFilteringProcessor(self.db, config=self.config).process_feature(
+        flt_proc = SemanticFilteringProcessor(self.db, config=self.config)
+        flt_proc.process_feature(
             "mock_clipped_places", "out_flt_places", "places", "place",
             categories_filter=["pharmacy_and_drug_store"], confidence_threshold=0.70,
         )
         self.assert_survives("out_flt_places", "poi_pharma_1")
+
+        self.given_master_table(
+            "mock_clipped_roads",
+            rows=[
+                {"id": "'fw_path'", "theme": "'transportation'", "type": "'segment'", "misc": "{'class': 'footway', 'subclass': NULL, 'confidence': 0.95}"},
+                {"id": "'fw_sidewalk'", "theme": "'transportation'", "type": "'segment'", "misc": "{'class': 'footway', 'subclass': 'sidewalk', 'confidence': 0.95}"},
+                {"id": "'fw_crosswalk'", "theme": "'transportation'", "type": "'segment'", "misc": "{'class': 'footway', 'subclass': 'crosswalk', 'confidence': 0.95}"},
+            ],
+            resolutions=[9],
+            include_siblings=False,
+        )
+        flt_proc.process_feature(
+            "mock_clipped_roads", "out_flt_roads", "transportation", "segment",
+            categories_filter=["footway", "residential"], confidence_threshold=0.70,
+        )
+        self.assert_survives("out_flt_roads", "fw_path")
+        self.assert_eliminated("out_flt_roads", "fw_sidewalk")
+        self.assert_eliminated("out_flt_roads", "fw_crosswalk")

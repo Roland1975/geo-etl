@@ -1,5 +1,5 @@
 # core/mixins/build_wide_feature_table_res11/mixin_wide_res11.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -7,7 +7,7 @@ from core.mixins.base_wide_context import WideTopologyLookupMixin
 
 
 class WideFeatureTableRes11Mixin(WideTopologyLookupMixin):
-    """[REG-WIDE-01], [REG-SUPER-01] & [GLOBAL-ARC-31] Helper mixin for Stage 52[cite: 1]."""
+    """[REG-WIDE-01], [REG-SUPER-01] & [GLOBAL-ARC-31] Helper mixin for Stage 52."""
     BUILDING_SUBTYPES: Tuple[str, ...]
     ROAD_CLASSES: Tuple[str, ...]
     TRANSIT_MODES: Tuple[str, ...]
@@ -74,14 +74,19 @@ class WideFeatureTableRes11Mixin(WideTopologyLookupMixin):
                     FROM {b_tbl} WHERE geometry IS NOT NULL AND h3_res10 IS NOT NULL
                 ),
                 clipped_bld_res11 AS (
-                    SELECT c.h3_res11, b.building_id, COALESCE(b.raw_sub, NULLIF(NULLIF(sb.imputed_cat, '<NULL>'), 'unclassified'), '') AS subtype
+                    SELECT c.h3_res11, b.building_id,
+                           COALESCE(b.raw_sub, NULLIF(NULLIF(sb.imputed_cat, '<NULL>'), 'unclassified'), '') AS subtype,
+                           sb.topo_match_status
                     FROM bld_res10 b LEFT JOIN tmp_super_bld_cat_11 sb ON b.building_id = sb.building_id
                     JOIN tmp_target_res11 c ON b.h3_res10 = c.h3_res10
                     WHERE b.b_xmax >= c.xmin AND b.b_xmin <= c.xmax AND b.b_ymax >= c.ymin AND b.b_ymin <= c.ymax
                       AND ST_IsEmpty(ST_Intersection(b.geometry, c.cell11_geom)) = FALSE
                 )
                 SELECT b.h3_res11, {self.bld_agg_sql('b')}, {self.topo_agg_sql('t')},
-                       COALESCE(BOOL_OR(b.subtype IN ({known_in}) AND t.building_id IS NULL), FALSE) AS is_isolated_habited_bld
+                       COALESCE(
+                           BOOL_OR(b.subtype IN ({known_in}) AND COALESCE(b.topo_match_status = 'ISOLATED_UNMATCHED', t.building_id IS NULL)),
+                           FALSE
+                       ) AS is_isolated_habited_bld
                 FROM clipped_bld_res11 b LEFT JOIN tmp_bld_topo_lookup_11 t ON b.building_id = t.building_id GROUP BY b.h3_res11
             """)
         else:

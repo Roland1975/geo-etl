@@ -1,6 +1,6 @@
 -- core/sql/build_super_entity_store_atomic.sql
--- VERSION ID: 08
--- [REG-SUPER-01] & [GLOBAL-ARC-36] Reconciles Face-to-Face vs Address street (topo_match_status) and materializes Table 1 (super_entities_atomic).
+-- VERSION ID: 09
+-- [REG-SUPER-01], [GLOBAL-ARC-36] & [GLOBAL-ARC-50] Reconciles Face-to-Face vs Address street via H3 Res 9 Ring 1 EQUI-JOIN (topo_match_status) and materializes Table 1 (super_entities_atomic).
 
 CREATE OR REPLACE TEMP TABLE tmp_absorbed_lu_ids AS SELECT DISTINCT land_use_id FROM tmp_poi_lu_matches WHERE fuse_lu_h3 = TRUE;
 
@@ -16,13 +16,26 @@ FROM tmp_poi_lu_matches lm JOIN tmp_master_entities p ON lm.poi_id = p.entity_id
 
 CREATE OR REPLACE TEMP TABLE tmp_bld_addr_road AS
 WITH bld_st AS (
-    SELECT entity_id AS building_id, geometry, COALESCE(NULLIF(norm_lex(addresses[1].street_fr), ''), street_norm_fr, '') AS eff_fr, COALESCE(NULLIF(norm_lex(addresses[1].street_nl), ''), street_norm_nl, '') AS eff_nl FROM tmp_buildings_enriched
+    SELECT entity_id AS building_id, geometry,
+           unnest(CASE WHEN h3_cell > 0 THEN h3_grid_disk_udf(h3_cell, 1) ELSE [0::BIGINT] END) AS h3_ring9,
+           COALESCE(NULLIF(norm_lex(addresses[1].street_fr), ''), street_norm_fr, '') AS eff_fr,
+           COALESCE(NULLIF(norm_lex(addresses[1].street_nl), ''), street_norm_nl, '') AS eff_nl
+    FROM tmp_buildings_enriched
+    WHERE len(facing_legs) = 0
+      AND (COALESCE(NULLIF(norm_lex(addresses[1].street_fr), ''), street_norm_fr, '') != '' OR COALESCE(NULLIF(norm_lex(addresses[1].street_nl), ''), street_norm_nl, '') != '')
 ),
 road_segs AS (
-    SELECT entity_id AS road_id, geometry, COALESCE(name_norm_fr, '') AS r_fr, COALESCE(name_norm_nl, '') AS r_nl FROM tmp_master_entities WHERE entity_role = 'ROAD_SEGMENT' AND (COALESCE(name_norm_fr, '') != '' OR COALESCE(name_norm_nl, '') != '')
+    SELECT entity_id AS road_id, geometry,
+           unnest(CASE WHEN len(h3_res9) > 0 THEN h3_res9 WHEN h3_cell > 0 THEN [h3_cell] ELSE [0::BIGINT] END) AS h3_r9,
+           COALESCE(name_norm_fr, '') AS r_fr, COALESCE(name_norm_nl, '') AS r_nl
+    FROM tmp_master_entities
+    WHERE entity_role = 'ROAD_SEGMENT' AND (COALESCE(name_norm_fr, '') != '' OR COALESCE(name_norm_nl, '') != '')
 )
 SELECT b.building_id, r.road_id AS addr_segment_id, ROUND(ST_Distance(b.geometry, r.geometry), 1)::DOUBLE AS addr_street_dist_m
-FROM bld_st b JOIN road_segs r ON (b.eff_fr != '' AND (b.eff_fr = r.r_fr OR b.eff_fr = r.r_nl)) OR (b.eff_nl != '' AND (b.eff_nl = r.r_nl OR b.eff_nl = r.r_fr))
+FROM bld_st b
+JOIN road_segs r
+  ON b.h3_ring9 = r.h3_r9
+ AND ((b.eff_fr != '' AND (b.eff_fr = r.r_fr OR b.eff_fr = r.r_nl)) OR (b.eff_nl != '' AND (b.eff_nl = r.r_nl OR b.eff_nl = r.r_fr)))
 QUALIFY row_number() OVER (PARTITION BY b.building_id ORDER BY ST_Distance(b.geometry, r.geometry) ASC, r.road_id ASC) = 1;
 
 INSERT INTO tmp_road_has_bld SELECT DISTINCT addr_segment_id FROM tmp_bld_addr_road WHERE addr_segment_id IS NOT NULL;
@@ -82,7 +95,7 @@ unified_atomic AS (
     FROM tmp_master_entities p LEFT JOIN tmp_poi_bld_matches bm ON p.entity_id = bm.poi_id LEFT JOIN tmp_poi_lu_matches lm ON p.entity_id = lm.poi_id LEFT JOIN tmp_buildings_final hb ON bm.building_id = hb.entity_id WHERE p.entity_role IN ('POI', 'TRANSIT_STOP')
     UNION ALL
     SELECT r.entity_id, 'ROAD_SEGMENT'::VARCHAR AS entity_role, r.theme, r.type, r.has_name, r.primary_cat, r.secondary_cat, r.semantic_domain, r.name, r.name_fr, r.name_nl, r.street_fr, r.street_nl, r.house_number, r.postcode,
-        NULL::VARCHAR AS host_building_id, NULL::VARCHAR AS host_land_use_id, CASE WHEN rb.segment_id IS NOT NULL THEN 'HAS_BUILDINGS' ELSE 'NO_BUILDING' END AS host_target_type, CASE WHEN rb.segment_id IS NOT NULL THEN 'SELF' WHEN r.primary_cat IN ('primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'pedestrian') THEN 'PASS_4_ORPHAN' ELSE 'SELF' END AS match_pass, CASE WHEN rb.segment_id IS NOT NULL OR r.primary_cat NOT IN ('primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'pedestrian') THEN 1.0 ELSE 0.0 END::DOUBLE AS match_score, CASE WHEN rb.segment_id IS NOT NULL OR r.primary_cat NOT IN ('primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'pedestrian') THEN 0.0 ELSE -1.0 END::DOUBLE AS match_distance_m,
+        NULL::VARCHAR AS host_building_id, NULL::VARCHAR AS host_land_use_id, CASE WHEN rb.segment_id IS NOT NULL THEN 'HAS_BUILDINGS' ELSE 'NO_BUILDING' END AS host_target_type, CASE WHEN rb.segment_id IS NOT NULL THEN 'SELF' ELSE 'PASS_4_ORPHAN' END AS match_pass, CASE WHEN rb.segment_id IS NOT NULL THEN 1.0 ELSE 0.0 END::DOUBLE AS match_score, CASE WHEN rb.segment_id IS NOT NULL THEN 0.0 ELSE -1.0 END::DOUBLE AS match_distance_m,
         FALSE::BOOLEAN AS is_h3_fused, NULL::INTEGER AS best_pass, NULL::VARCHAR AS best_segment_id, []::VARCHAR[] AS facing_segment_ids, CASE WHEN rb.segment_id IS NOT NULL THEN 'ADEQUATE_DIRECT' ELSE 'ISOLATED_UNMATCHED' END AS topo_match_status, (SELECT empty_topo FROM default_flags) AS topo_flags, r.h3_cell, r.h3_res8, r.h3_res9, r.h3_res10
     FROM tmp_master_entities r LEFT JOIN tmp_road_has_bld rb ON r.entity_id = rb.segment_id WHERE r.entity_role = 'ROAD_SEGMENT'
     UNION ALL

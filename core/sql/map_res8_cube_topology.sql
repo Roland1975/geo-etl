@@ -1,6 +1,6 @@
 -- core/sql/map_res8_cube_topology.sql
--- VERSION ID: 02
--- [TOOL-STATS-01], [REG-GEO-02] & [REG-SUPER-01] Maps 5D topology_face_to_face with imputed SuperEntity subtype inheritance.
+-- VERSION ID: 03
+-- [TOOL-STATS-01], [REG-GEO-02] & [REG-SUPER-01] Maps 5D topology_face_to_face with imputed SuperEntity subtype inheritance and hierarchical road priority.
 
 WITH super_bld AS (
     {super_bld_cte}
@@ -44,11 +44,33 @@ SELECT
     subtype,
     bld_class,
     COALESCE(
-        (SELECT seg.class FROM unnest(facing_segments) AS t(seg) ORDER BY seg.distance_pass ASC, seg.class ASC LIMIT 1),
+        (
+            SELECT seg.class
+            FROM unnest(facing_segments) AS t(seg)
+            ORDER BY
+                CASE WHEN seg.class IN ('service', 'footway') THEN 1 ELSE 0 END ASC,
+                seg.distance_pass ASC,
+                CASE seg.class
+                    WHEN 'primary' THEN 1 WHEN 'trunk' THEN 2 WHEN 'secondary' THEN 3
+                    WHEN 'tertiary' THEN 4 WHEN 'residential' THEN 5 WHEN 'living_street' THEN 6
+                    WHEN 'pedestrian' THEN 7 WHEN 'unclassified' THEN 8 WHEN 'service' THEN 9
+                    ELSE 10
+                END ASC
+            LIMIT 1
+        ),
         'ISOLATED'
     ),
     COALESCE(
-        CAST((SELECT MIN(seg.distance_pass) FROM unnest(facing_segments) AS t(seg)) AS VARCHAR),
+        CAST(
+            (
+                SELECT seg.distance_pass
+                FROM unnest(facing_segments) AS t(seg)
+                ORDER BY
+                    CASE WHEN seg.class IN ('service', 'footway') THEN 1 ELSE 0 END ASC,
+                    seg.distance_pass ASC
+                LIMIT 1
+            ) AS VARCHAR
+        ),
         'NONE'
     ),
     CAST(COALESCE(len(facing_segments), 0) AS VARCHAR),

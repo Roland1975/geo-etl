@@ -1,6 +1,6 @@
 -- core/sql/build_context_store_res10_bld_diag.sql
--- VERSION ID: 01
--- [REG-WIDE-01] & [REG-SUPER-01] Aggregates H3 Res 10 orphan/diagnostic flags from super_entities_atomic.
+-- VERSION ID: 02
+-- [REG-WIDE-01] & [REG-SUPER-01] Aggregates H3 Res 10 orphan/diagnostic flags from super_entities_atomic aligned on topo_match_status.
 
 INSERT INTO tmp_res10_super_diag
 WITH unnested_super AS (
@@ -9,7 +9,10 @@ WITH unnested_super AS (
         entity_role,
         COALESCE(primary_cat, '') AS primary_cat,
         COALESCE(match_pass, '') AS match_pass,
-        best_pass,
+        COALESCE(
+            NULLIF(TRIM(topo_match_status), ''),
+            CASE WHEN best_pass IS NULL AND best_segment_id IS NULL THEN 'ISOLATED_UNMATCHED' ELSE 'ADEQUATE_DIRECT' END
+        ) AS eff_topo_status,
         COALESCE(is_h3_fused, FALSE) AS is_h3_fused
     FROM {super_atomic_expr}
     WHERE h3_res10 IS NOT NULL
@@ -23,7 +26,7 @@ SELECT
             BOOL_OR(
                 entity_role = 'BUILDING'
                 AND primary_cat NOT IN ('<NULL>', 'unclassified', '')
-                AND best_pass IS NULL
+                AND eff_topo_status = 'ISOLATED_UNMATCHED'
             ),
             FALSE
         )
@@ -35,7 +38,7 @@ SELECT
         BOOL_OR(
             entity_role = 'BUILDING'
             AND primary_cat NOT IN ('<NULL>', 'unclassified', '')
-            AND best_pass IS NULL
+            AND eff_topo_status = 'ISOLATED_UNMATCHED'
         ),
         FALSE
     ) AS is_isolated_habited_bld,
