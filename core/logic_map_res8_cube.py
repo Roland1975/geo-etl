@@ -1,5 +1,5 @@
 # core/logic_map_res8_cube.py
-# VERSION ID: 32
+# VERSION ID: 33
 
 import logging
 from pathlib import Path
@@ -8,8 +8,11 @@ from typing import Any, Dict, Optional
 import duckdb
 
 from core.base_processor import BaseProcessor
-from core.mixins.mixin_cube_mappers import H3_AREA_KM2, CubeStageMapperMixin
-from core.mixins.mixin_cube_thematic import CubeThematicMapperMixin
+from core.mixins.map_res8_cube import (
+    H3_AREA_KM2,
+    CubeStageMapperMixin,
+    CubeThematicMapperMixin,
+)
 from core.utils.utils_execution import log_perf
 from core.utils.utils_stats import get_theme_dimensions
 
@@ -21,7 +24,7 @@ __all__ = ["H3_AREA_KM2", "Res8CubeMapProcessor"]
 class Res8CubeMapProcessor(CubeThematicMapperMixin, CubeStageMapperMixin, BaseProcessor):
     """
     [TOOL-STATS-01] & [GLOBAL-ARC-31] Map Phase: Sparse Multi-Resolution (H3 Res 8, 9, 10, 11)
-    INT64 Cube Processor inheriting CubeThematicMapperMixin and CubeStageMapperMixin.
+    INT64 Cube Processor inheriting CubeThematicMapperMixin and CubeStageMapperMixin[cite: 1].
     """
     def __init__(
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None

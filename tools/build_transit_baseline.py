@@ -1,5 +1,5 @@
 # tools/build_transit_baseline.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 import logging
 from pathlib import Path
@@ -11,7 +11,7 @@ sys.path.append(str(Path(__file__).parent.parent))
 from config.settings import CONFIG
 from core.engine import get_duckdb_connection
 from tools.gtfs_pruner import _prune_and_patch_gtfs, _unzip_and_set_permissions
-from tools.mixins.gtfs_extract_queries import (
+from tools.mixins.build_transit_baseline import (
     build_operator_route_query,
     build_operator_stop_query,
 )

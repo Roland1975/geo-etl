@@ -1,5 +1,5 @@
 # core/logic_build_entity_clipped_store.py
-# VERSION ID: 16
+# VERSION ID: 17
 
 import logging
 from pathlib import Path
@@ -10,8 +10,8 @@ import duckdb
 from core.audit.utils_assertions import enforce_strict_multipart_geometry
 from core.base_processor import BaseMapReduceProcessor
 from core.logic_build_entity_store import SpatialIndexingProcessor
-from core.mixins.mixin_batch_spill import BatchSpillMapReduceMixin
-from core.mixins.mixin_clip_worker import build_clip_chunk_sql
+from core.mixins.base_mapreduce import BatchSpillMapReduceMixin
+from core.mixins.build_entity_clipped_store import build_clip_chunk_sql
 from core.udfs.udfs_geom_wkb import _extract_multipart_arrow_udf, _extract_multipart_wkb_list
 from core.utils.utils_execution import format_dual_docker_telemetry, log_perf
 
@@ -21,7 +21,7 @@ __all__ = ["EntityClippedStoreProcessor", "_extract_multipart_wkb_list", "_extra
 
 
 class EntityClippedStoreProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor):
-    """[GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-31], [GLOBAL-ARC-37], [GLOBAL-ARC-42..44] & [GLOBAL-ARC-48] Physical H3 Clipping."""
+    """[GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-31], [GLOBAL-ARC-37], [GLOBAL-ARC-42..44] & [GLOBAL-ARC-48] Physical H3 Clipping[cite: 1]."""
 
     def __init__(
         self, conn: duckdb.DuckDBPyConnection, h3_resolutions: Optional[List[int]] = None,

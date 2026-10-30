@@ -1,5 +1,5 @@
 # core/logic_build_entity_store.py
-# VERSION ID: 39
+# VERSION ID: 40
 
 import logging
 from pathlib import Path
@@ -9,7 +9,7 @@ import duckdb
 
 from core.audit.utils_assertions import enforce_strict_multipart_geometry
 from core.base_processor import BaseMapReduceProcessor
-from core.mixins.mixin_batch_spill import BatchSpillMapReduceMixin
+from core.mixins.base_mapreduce import BatchSpillMapReduceMixin
 from core.utils.utils_execution import format_dual_docker_telemetry, log_perf
 
 logger = logging.getLogger(__name__)
@@ -17,7 +17,7 @@ _LINE_H3_SQL = Path("core/sql/build_entity_store_line_h3.sql")
 
 
 class SpatialIndexingProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor):
-    """[GLOBAL-ARC-12], [GLOBAL-ARC-20], [GLOBAL-ARC-31] & [REG-GEO-04] Spatial Indexing."""
+    """[GLOBAL-ARC-12], [GLOBAL-ARC-20], [GLOBAL-ARC-31] & [REG-GEO-04] Spatial Indexing[cite: 1]."""
 
     SCHEMA_MAPPING: Dict[str, Dict[str, str]] = {
         "addresses_address": {"geom": "MULTIPOINT", "strategy": "point"},

@@ -1,5 +1,5 @@
 # core/logic_filter_entity_store.py
-# VERSION ID: 32
+# VERSION ID: 33
 
 import logging
 from pathlib import Path
@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 import duckdb
 
 from core.base_processor import BaseProcessor
-from core.mixins.mixin_semantic_filter import SemanticFilterIntrospectionMixin
+from core.mixins.build_feature_store import SemanticFilterIntrospectionMixin
 from core.utils.utils_execution import log_perf
 
 logger = logging.getLogger(__name__)
@@ -16,7 +16,7 @@ _DEDUP_SQL = Path("core/sql/filter_entity_store_dedup_points.sql")
 
 
 class SemanticFilteringProcessor(SemanticFilterIntrospectionMixin, BaseProcessor):
-    """[GLOBAL-ARC-12], [GLOBAL-ARC-31], [REG-FLT-SEM-01], [REG-GEO-04] & [REG-FLT-DEDUP-01] Semantic Filtering Engine."""
+    """[GLOBAL-ARC-12], [GLOBAL-ARC-31], [REG-FLT-SEM-01], [REG-GEO-04] & [REG-FLT-DEDUP-01] Semantic Filtering Engine[cite: 1]."""
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=True)

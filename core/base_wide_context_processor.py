@@ -1,10 +1,10 @@
 # core/base_wide_context_processor.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from typing import Tuple
 
 from core.base_processor import BaseProcessor
-from core.mixins.mixin_wide_lookups import WideTopologyLookupMixin
+from core.mixins.base_wide_context import WideTopologyLookupMixin
 
 BUILDING_SUBTYPES: Tuple[str, ...] = (
     "residential", "commercial", "industrial", "education", "civic",
@@ -38,7 +38,7 @@ def get_target_match_sql(target: str, alias: str = "fs") -> str:
 class BaseWideContextProcessor(WideTopologyLookupMixin, BaseProcessor):
     """
     [REG-WIDE-01], [REG-SUPER-01] & [GLOBAL-ARC-31] Shared OOP Base Processor for Stage 51 & Stage 52
-    inheriting WideTopologyLookupMixin and BaseProcessor.
+    inheriting WideTopologyLookupMixin and BaseProcessor[cite: 1].
     """
     BUILDING_SUBTYPES = BUILDING_SUBTYPES
     ROAD_CLASSES = ROAD_CLASSES

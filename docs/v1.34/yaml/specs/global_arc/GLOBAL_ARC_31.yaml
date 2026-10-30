@@ -1,0 +1,17 @@
+# docs/v1.34/yaml/specs/global_arc/GLOBAL_ARC_31.yaml
+# VERSION ID: 09
+specifications:
+  - id: "GLOBAL-ARC-31"
+    category: "Code Quality & Token Economy"
+    title: "Code Deduplication, Fractal OOP Mixin Subpackages (1-2 defs/file), Modular Makefiles & INI-Driven Fractal Architecture"
+    perimeters:
+      - "GLOBAL"
+    business_logic: >
+      Structure core/, executors/ et tools/ en sous-packages et sous-répertoires fractals de Mixins OOP
+      (core/audit/, core/udfs/, core/utils/, core/mixins/<cible>/, executors/mixins/<cible>/,
+      tools/mixins/<cible>/) ainsi que makefiles/*.mk et l'auditeur permanent tools/audit_workspace.py.
+      Interdit tout fichier mixin plat à la racine de */mixins/, impose 1 à 2 fonctions/méthodes (def)
+      maximum par micro-fichier mixin, extrait les requêtes SQL multi-lignes dans core/sql/*.sql, interdit
+      tout stub NotImplementedError masquant la MRO des Mixins, et pilote dynamiquement les plafonds
+      fractaux via config/ini/00_global.ini.
+    test_binding: "test_GLOBAL_ARC_31_continuous_audits_trigger.py, test_GLOBAL_ARC_31_code_deduplication.py, test_GLOBAL_ARC_31_guardrails.py, test_GLOBAL_ARC_31_sync_headers_relocation.py, test_GLOBAL_ARC_31_mixin_mro_integrity.py, test_GLOBAL_ARC_31_workspace_integrity.py, test_GLOBAL_ARC_31_audit_workspace_cli.py"

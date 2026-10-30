@@ -1,5 +1,5 @@
 # core/logic_build_feature_store.py
-# VERSION ID: 22
+# VERSION ID: 23
 
 import logging
 import time
@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional
 import duckdb
 
 from core.base_processor import BaseMapReduceProcessor
-from core.mixins.mixin_semantic_filter import SemanticFilterIntrospectionMixin
+from core.mixins.build_feature_store import SemanticFilterIntrospectionMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import log_perf
 
@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 
 class FeatureStoreProcessor(SemanticFilterIntrospectionMixin, BaseMapReduceProcessor):
-    """[GLOBAL-ARC-12], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-45], [REG-H3-SCH-02] & [REG-SUPER-01] Feature Store."""
+    """[GLOBAL-ARC-12], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-45], [REG-H3-SCH-02] & [REG-SUPER-01] Feature Store[cite: 1]."""
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=False)

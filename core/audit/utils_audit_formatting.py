@@ -1,5 +1,5 @@
 # core/audit/utils_audit_formatting.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import re
 from typing import Any, Dict, List, Tuple
@@ -60,12 +60,19 @@ def _build_fast_schema_rows(conn: duckdb.DuckDBPyConnection, str_path: str) -> T
 
 
 def _flatten_value(prefix: str, val: Any, col_type: str = "") -> Dict[str, str]:
-    """[TOOL-AUDIT-00] Recursively flattens STRUCT, STRUCT[], MAP, and scalar arrays into vertical rows."""
+    """[TOOL-AUDIT-00] Recursively flattens STRUCT, STRUCT[] (capped at 5 items), MAP, and scalar arrays[cite: 1]."""
     c_type, u_type = col_type.strip(), col_type.strip().upper()
     if u_type.startswith("STRUCT(") and c_type.endswith("[]"):
         el_type = c_type[:-2].strip()
         if isinstance(val, (list, tuple)) and len(val) > 0:
-            return {k: v for idx, item in enumerate(val) for k, v in _flatten_value(f"{prefix}[{idx}]", item, el_type).items()}
+            out = {
+                k: v
+                for idx, item in enumerate(val[:5])
+                for k, v in _flatten_value(f"{prefix}[{idx}]", item, el_type).items()
+            }
+            if len(val) > 5:
+                out[f"{prefix}[...]"] = f"... ({len(val)} items total)"
+            return out
         return _flatten_value(f"{prefix}[0]", None, el_type)
     if u_type.startswith("STRUCT("):
         sub_f = dict(_parse_struct_fields(c_type))
@@ -90,7 +97,10 @@ def _flatten_value(prefix: str, val: Any, col_type: str = "") -> Dict[str, str]:
         if not val:
             return {prefix: "[]"}
         if any(isinstance(it, dict) for it in val if it is not None):
-            return {k: v for idx, it in enumerate(val) for k, v in _flatten_value(f"{prefix}[{idx}]", it).items()}
+            out = {k: v for idx, it in enumerate(val[:5]) for k, v in _flatten_value(f"{prefix}[{idx}]", it).items()}
+            if len(val) > 5:
+                out[f"{prefix}[...]"] = f"... ({len(val)} items total)"
+            return out
         head = ", ".join(str(x) for x in val[:3])
         return {prefix: f"[{head}]" if len(val) <= 3 else f"[{head}, ...] ({len(val)} items)"}
     return {prefix: str(val)}

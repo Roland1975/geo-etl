@@ -1,0 +1,10 @@
+# docs/v1.34/yaml/specs/global_arc/GLOBAL_ARC_15.yaml
+# VERSION ID: 02
+specifications:
+  - id: "GLOBAL-ARC-15"
+    perimeters:
+      - "filter_entity_store"
+    title: "Safe Semantic Introspection"
+    description: "Sonde les clés de la structure dynamique 'misc' via un bloc try...except interceptant les BinderException, injectant un contournement (WHERE 1=0) pour éviter les plantages sur les schémas altérés."
+    implementation: "try...except BinderException"
+    test_binding: "test_REG_FLT_SEM_01_places_bilevel.py"

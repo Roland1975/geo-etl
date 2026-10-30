@@ -1,8 +1,16 @@
 # makefiles/03_qa_release.mk
-# VERSION ID: 02
+# VERSION ID: 03
+
+audit-workspace:
+	@echo "=================================================="
+	@echo "🔍 [GLOBAL-ARC-31] AUDITING WORKSPACE INTEGRITY..."
+	@echo "=================================================="
+	@$(EXEC_PY) tools/audit_workspace.py $(if $(clean),--clean,)
 
 test:
 	@echo "=================================================="
+	@echo "🔍 [GLOBAL-ARC-31] AUDITING WORKSPACE INTEGRITY..."
+	@$(EXEC_PY) tools/audit_workspace.py
 	@echo "🔍 [GLOBAL-ARC-24] RUNNING MYPY STATIC ANALYSIS..."
 	@$(EXEC_PY) -m mypy config core executors tests tools main.py
 	@echo "🧪 RUNNING PYTEST TEST SUITE..."

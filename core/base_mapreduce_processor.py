@@ -1,5 +1,5 @@
 # core/base_mapreduce_processor.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from typing import Any, Dict, Tuple
@@ -7,7 +7,7 @@ import duckdb
 import pyarrow as pa
 
 from core.base_processor import BaseProcessor
-from core.mixins.mixin_concurrency import ConcurrencyPoolMixin
+from core.mixins.base_mapreduce import ConcurrencyPoolMixin
 from core.udfs.udfs_spatial import register_core_spatial_udfs
 
 logger = logging.getLogger(__name__)
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 class BaseMapReduceProcessor(ConcurrencyPoolMixin, BaseProcessor):
     """
     [GLOBAL-ARC-41], [GLOBAL-ARC-42] & [GLOBAL-ARC-48] Base OOP Map-Reduce Processor
-    inheriting ConcurrencyPoolMixin and BaseProcessor.
+    inheriting ConcurrencyPoolMixin and BaseProcessor[cite: 1].
     """
     @staticmethod
     def init_worker_connection(

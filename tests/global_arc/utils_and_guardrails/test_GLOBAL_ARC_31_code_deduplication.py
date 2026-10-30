@@ -1,5 +1,5 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_code_deduplication.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import ast
 from pathlib import Path
@@ -9,7 +9,7 @@ from tests.base_test import BaseGeoETLTest, read_code_without_comments
 
 
 class TestGlobalArc31CodeDeduplication(BaseGeoETLTest):
-    """[GLOBAL-ARC-31], [GLOBAL-ARC-20] & [GLOBAL-ARC-49] Static Guardrails for UDFs, OOP bases, and subpackages."""
+    """[GLOBAL-ARC-31], [GLOBAL-ARC-20] & [GLOBAL-ARC-49] Static Guardrails for UDFs, OOP bases, and subpackages[cite: 1]."""
 
     def test_GLOBAL_ARC_31_code_deduplication_guardrails(self) -> None:
         assert not list(Path("core").glob("udfs_*.py")), "Root core/udfs_*.py must be moved into core/udfs/."
@@ -52,8 +52,8 @@ class TestGlobalArc31CodeDeduplication(BaseGeoETLTest):
             bases = {b.id for n in ast.walk(tree) if isinstance(n, ast.ClassDef) for b in n.bases if isinstance(b, ast.Name)}
             assert bases & {"BaseProcessor", "BaseMapReduceProcessor", "BaseWideContextProcessor"}
 
-        for mixin_file in sorted(Path("core/mixins").glob("mixin_*.py")):
-            if mixin_file.name != "mixin_introspection.py":
+        for mixin_file in sorted(Path("core/mixins").rglob("*.py")):
+            if mixin_file.name not in ("__init__.py", "mixin_relation_introspection.py"):
                 assert "DESCRIBE SELECT *" not in read_code_without_comments(mixin_file)
 
         for exec_file in sorted(Path("executors").glob("exec_*.py")):

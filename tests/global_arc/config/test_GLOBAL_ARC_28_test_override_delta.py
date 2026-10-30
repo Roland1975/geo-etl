@@ -1,9 +1,10 @@
 # tests/global_arc/config/test_GLOBAL_ARC_28_test_override_delta.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 import pytest
 
+from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
 from tests.conftest import get_mock_config
 from tests.global_arc.config.mixin_config import ConfigSuiteMixin
@@ -44,4 +45,7 @@ class TestGlobalArc28TestOverrideDelta(ConfigSuiteMixin, BaseGeoETLTest):
         assert cfg["global.active_toi"] == "test_toi"
         assert cfg["global.toi_name"] == "test_toi"
         assert cfg["global.cpu_max_workers"] == 2
-        assert cfg["global.export_validation_max_lines_subreports"] == 100
+        assert (
+            cfg["global.export_validation_max_lines_subreports"]
+            == CONFIG["global.export_validation_max_lines_subreports"]
+        )

@@ -1,5 +1,5 @@
 # tools/sync_headers.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import logging
 import os
@@ -8,7 +8,7 @@ import sys
 from typing import List, Optional
 
 sys.path.append(str(Path(__file__).parent.parent))
-from tools.mixins.header_validator import (
+from tools.mixins.sync_headers import (
     DOC_VER_RE,
     HTML_COMMENT_RE,
     LINE_COMMENT_RE,

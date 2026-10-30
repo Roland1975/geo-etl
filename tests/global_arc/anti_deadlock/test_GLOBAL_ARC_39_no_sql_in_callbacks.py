@@ -1,5 +1,5 @@
 # tests/global_arc/anti_deadlock/test_GLOBAL_ARC_39_no_sql_in_callbacks.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 import re
@@ -9,10 +9,10 @@ from tests.base_test import BaseGeoETLTest
 
 
 class TestGlobalArc39NoSqlInCallbacks(BaseGeoETLTest):
-    """[GLOBAL-ARC-39] Ensures no SQL execution is performed inside UDF progress callbacks."""
+    """[GLOBAL-ARC-39] Ensures no SQL execution is performed inside UDF progress callbacks[cite: 1]."""
 
     def test_GLOBAL_ARC_39_no_sql_in_udf_callbacks(self) -> None:
-        target_file = Path("core/mixins/mixin_valhalla_worker.py")
+        target_file = Path("core/mixins/build_isochrones/mixin_valhalla_worker.py")
         assert target_file.exists(), f"Missing {target_file.as_posix()}"
 
         content = target_file.read_text(encoding="utf-8")

@@ -1,5 +1,5 @@
 # executors/base_executor.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 from contextlib import contextmanager
 import logging
@@ -10,8 +10,7 @@ import duckdb
 from core.base_processor import BaseProcessor
 from core.engine import get_duckdb_connection
 from core.utils.utils_execution import get_stage_run_dir
-from executors.mixins.mixin_discovery import UpstreamDiscoveryMixin
-from executors.mixins.mixin_export_audit import ExportAndAuditMixin
+from executors.mixins.base_executor import ExportAndAuditMixin, UpstreamDiscoveryMixin
 
 logger = logging.getLogger(__name__)
 

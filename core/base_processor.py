@@ -1,5 +1,5 @@
 # core/base_processor.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import logging
 from pathlib import Path
@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import uuid
 import duckdb
 
-from core.mixins.mixin_introspection import SchemaIntrospectionMixin
+from core.mixins.base_processor import SchemaIntrospectionMixin
 from core.udfs.udfs_spatial import register_core_spatial_udfs
 
 logger = logging.getLogger(__name__)
@@ -17,9 +17,9 @@ logger = logging.getLogger(__name__)
 
 class BaseProcessor(SchemaIntrospectionMixin):
     """
-    [GLOBAL-ARC-31] Base OOP Processor for Core Business Logic inheriting SchemaIntrospectionMixin.
+    [GLOBAL-ARC-31] Base OOP Processor for Core Business Logic inheriting SchemaIntrospectionMixin[cite: 1].
     Centralizes DuckDB spatial initialization, idempotent UDF registration [GLOBAL-ARC-29],
-    temporary workspace lifecycle, and Zero-RAM virtual VIEW assembly [GLOBAL-ARC-44].
+    temporary workspace lifecycle, and Zero-RAM virtual VIEW assembly [GLOBAL-ARC-44][cite: 1].
     """
     def __init__(
         self,
@@ -64,7 +64,7 @@ class BaseProcessor(SchemaIntrospectionMixin):
         group_by: Optional[str] = None
     ) -> None:
         """
-        [GLOBAL-ARC-44] & [GLOBAL-ARC-50] Zero-RAM virtual VIEW assembly over Map-Reduce Parquet chunks.
+        [GLOBAL-ARC-44] & [GLOBAL-ARC-50] Zero-RAM virtual VIEW assembly over Map-Reduce Parquet chunks[cite: 1].
         """
         group_sql = f" GROUP BY {group_by}" if group_by else ""
         order_sql = f" ORDER BY {order_by}" if order_by else ""

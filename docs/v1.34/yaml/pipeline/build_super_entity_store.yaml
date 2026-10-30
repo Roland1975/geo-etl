@@ -1,0 +1,60 @@
+# docs/v1.34/yaml/pipeline/build_super_entity_store.yaml
+# VERSION ID: 03
+document:
+  title: "GEO ETL Pipeline - Build SuperEntity & SuperPOI Store"
+  description: "Consolidation relationnelle, topologique et sémantique multi-passes C++ DuckDB sur les 8 thèmes actifs (Architecture Dual-Table C3 : super_entities_atomic & super_sites_consolidated) avec pré-calcul de topo_flags (Route <-> Transit <-> Bâtiment), promotion d'imputed_cat en primary_cat sur BUILDING, pondérations paramétriques scoring_weights, normalisation lexicale bilingue FR/NL et fusion H3 sélective [REG-SUPER-01] [GLOBAL-ARC-25] [GLOBAL-ARC-36]."
+
+steps:
+  - id: "build_super_entity_store"
+    title: "Build SuperEntity Store: Unified 8-Theme SuperPOI & Site Consolidation"
+    qa_role: "super_entity_store"
+    ini_keys:
+      - key: "build_super_entity_store.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de la consolidation SuperEntity / SuperPOI."
+      - key: "build_super_entity_store.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendances amont (filter_entity_store, build_division_store, topology_face_to_face)."
+      - key: "build_super_entity_store.matching_radii_m"
+        tag: "[REG-SUPER-01]"
+        description: "Rayons métriques des passes d'appariement spatial (pass2_meta_building_m, pass2_meta_land_use_m, pass3_strict_proximity_m)."
+      - key: "build_super_entity_store.scoring_weights"
+        tag: "[GLOBAL-ARC-25]"
+        description: "Pondérations et seuils paramétriques de scoring (pass1_containment_tol_m, pass1_min_score, pass3_min_score, domain_match_score, hosting_compat_score, house_number_bonus, anomaly_low_score_threshold)."
+      - key: "build_super_entity_store.lexical_similarity_threshold"
+        tag: "[REG-SUPER-01]"
+        description: "Seuil de similarité Jaro-Winkler FR/NL (0.82) pour la validation odonymique et nominative en Passe 2."
+      - key: "build_super_entity_store.street_prefixes_fr_nl"
+        tag: "[REG-SUPER-01]"
+        description: "Liste des préfixes de voiries FR/NL purgés avant calcul de similarité."
+      - key: "build_super_entity_store.street_suffixes_nl"
+        tag: "[REG-SUPER-01]"
+        description: "Liste des suffixes agglutinés néerlandais purgés en fin d'odonyme."
+      - key: "build_super_entity_store.semantic_fusion_domains"
+        tag: "[REG-SUPER-01]"
+        description: "Dictionnaire des 7 macro-domaines déclenchant la fusion géométrique des cellules H3 du conteneur hôte."
+      - key: "build_super_entity_store.semantic_hosting_categories"
+        tag: "[REG-SUPER-01]"
+        description: "Catégories de POIs hébergeables dans un bâtiment sans diluer leur couverture H3 ponctuelle."
+    data_flow:
+      read: "GeoParquets filtrés des 8 thèmes actifs (filter_entity_store), Pont de divisions (build_division_store) et Topologie Face-to-Face (topology_face_to_face) via inputs_dict."
+      write: "Fichiers super_entities_atomic.parquet et super_sites_consolidated.parquet dans data/runs/ISO_XXXXXX/18_build_super_entity_store/."
+    tasks:
+      - id: "1"
+        name: "8-Theme Master Entity Reconstitution, Pre-Computed Topo Flags & Bilingual Lexical Normalization [REG-SUPER-01]"
+        details:
+          - "Reconstitute master entities across all 8 active themes (including ROAD_SEGMENT and TRANSIT_ROUTE) by canonical entity_id (ST_Union_Agg in EPSG:3812 and deduplicated union of h3_res8/9/10)."
+          - "Pre-compute the 10-field topo_flags STRUCT (Road <-> Transit co-presence at H3 Res 9) once per building in tmp_topo_lookup."
+          - "Extract prefix/suffix house numbers from places_place.misc.street and normalize postcodes and FR/NL street/POI labels."
+      - id: "2"
+        name: "Parametric Multi-Pass Spatial & Semantic Matching and Building Category Imputation [REG-SUPER-01] [GLOBAL-ARC-25]"
+        details:
+          - "Execute Pass 1 (ST_Contains / <= pass1_containment_tol_m), Pass 2 (<= 10m/15m + composite Jaro-Winkler / semantic domain score >= threshold), Pass 3 (<= 3m proximity), and Pass 4 (Orphan) driven by scoring_weights."
+          - "Promote imputed_cat as primary_cat on BUILDING entities in super_entities_atomic, qualify ROAD_SEGMENT (HAS_BUILDINGS / NO_BUILDING) and TRANSIT_ROUTE, and fuse host H3 cells onto the POI (is_h3_fused = TRUE) only on functional domain equivalence or matching name."
+      - id: "3"
+        name: "Dual-Table Export & Zero Trust Validation [GLOBAL-ARC-36] [GLOBAL-ARC-43]"
+        details:
+          - "Export super_entities_atomic.parquet and super_sites_consolidated.parquet with strict ROW_GROUP_SIZE throttling and validate against contract_build_super_entity_store.yaml."
+    business_logic: >
+      L'étape `build_super_entity_store` unifie en C++ DuckDB les 8 thèmes actifs de `filter_entity_store` (`BUILDING`, `LAND_USE`, `ADDRESS`, `POI`, `TRANSIT_STOP`, `WATER`, `ROAD_SEGMENT`, `TRANSIT_ROUTE`), les divisions administratives bilingues de `build_division_store` et les relations `facing_segments` de `topology_face_to_face` [REG-SUPER-01] en pré-calculant `topo_flags` et en appliquant `scoring_weights` [GLOBAL-ARC-25].
+      Elle promeut la catégorie imputée (`imputed_cat`) en `primary_cat` sur les bâtiments dans `super_entities_atomic.parquet` et produit `super_sites_consolidated.parquet` agrégeant `topo_flags`, `addresses[]` et `pois[]` [GLOBAL-ARC-36].

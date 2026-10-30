@@ -1,5 +1,5 @@
 # core/logic_topology_face_to_face.py
-# VERSION ID: 33
+# VERSION ID: 34
 
 import logging
 from pathlib import Path
@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 
 from core.base_processor import BaseMapReduceProcessor
-from core.mixins.mixin_batch_spill import BatchSpillMapReduceMixin
+from core.mixins.base_mapreduce import BatchSpillMapReduceMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import format_dual_docker_telemetry, log_perf
 
@@ -17,7 +17,7 @@ _TABLE_B_SQL = Path("core/sql/topology_face_to_face_table_b.sql")
 
 
 class TopologyProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor):
-    """[GLOBAL-ARC-12], [GLOBAL-ARC-31], [GLOBAL-ARC-42], [GLOBAL-ARC-44], [GLOBAL-ARC-48], [REG-GEO-02] & [REG-GEO-04] Topology Engine."""
+    """[GLOBAL-ARC-12], [GLOBAL-ARC-31], [GLOBAL-ARC-42], [GLOBAL-ARC-44], [GLOBAL-ARC-48], [REG-GEO-02] & [REG-GEO-04] Topology Engine[cite: 1]."""
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=True)

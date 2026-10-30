@@ -1,5 +1,5 @@
 # tools/toggle_aliases.py
-# VERSION ID: 22
+# VERSION ID: 23
 
 import argparse
 from datetime import datetime
@@ -10,7 +10,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 sys.path.append(str(Path(__file__).parent.parent))
 from config.settings import CONFIG, get_latest_override_file, load_config
 from core.utils.utils_logging_cli import format_dag_routing_lines
-from tools.mixins.toggle_override_builder import build_override_sections
+from tools.mixins.toggle_aliases import build_override_sections
 from tools.utils_toggle_aliases import (
     _normalize_execution_order,
     _resolve_override_param,

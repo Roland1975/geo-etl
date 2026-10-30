@@ -1,5 +1,5 @@
 # core/logic_build_context_store_res10.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import logging
 import time
@@ -13,7 +13,7 @@ from core.base_wide_context_processor import (
     BaseWideContextProcessor,
     get_target_match_sql,
 )
-from core.mixins.mixin_context_res10 import ContextStoreRes10Mixin
+from core.mixins.build_context_store_res10 import ContextStoreRes10Mixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import log_perf
 
@@ -33,7 +33,7 @@ __all__ = [
 class ContextStoreRes10Processor(ContextStoreRes10Mixin, BaseWideContextProcessor):
     """
     [REG-WIDE-01], [REG-SUPER-01] & [GLOBAL-ARC-31] Structured Context Store Processor
-    at H3 Resolution 10 inheriting ContextStoreRes10Mixin and BaseWideContextProcessor.
+    at H3 Resolution 10 inheriting ContextStoreRes10Mixin and BaseWideContextProcessor[cite: 1].
     """
 
     def process_context_store(

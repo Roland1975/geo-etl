@@ -1,13 +1,16 @@
 -- core/sql/map_res8_cube_topology.sql
--- VERSION ID: 01
--- [TOOL-STATS-01] & [REG-GEO-02] Maps 5D topology_face_to_face (subtype, class, facing_road_class, best_pass, corner_cardinality) into tmp_res8_cube.
+-- VERSION ID: 02
+-- [TOOL-STATS-01], [REG-GEO-02] & [REG-SUPER-01] Maps 5D topology_face_to_face with imputed SuperEntity subtype inheritance.
 
-WITH bld_entities AS (
+WITH super_bld AS (
+    {super_bld_cte}
+),
+bld_entities AS (
     SELECT
         {b_id_col} AS building_id,
         COALESCE(FIRST(h3_res8[1]), 0)::BIGINT AS c8,
         {c9_expr} AS c9,
-        COALESCE(CAST(FIRST(misc.subtype) AS VARCHAR), '<NULL>') AS subtype,
+        NULLIF(TRIM(CAST(FIRST(misc.subtype) AS VARCHAR)), '') AS raw_subtype,
         COALESCE(CAST(FIRST(misc.class) AS VARCHAR), '<NULL>') AS bld_class
     FROM {bld_expr}
     GROUP BY 1
@@ -23,10 +26,11 @@ joined_topo AS (
     SELECT
         b.c8,
         unnest({b_pairs}) AS rc,
-        b.subtype,
+        COALESCE(b.raw_subtype, sb.imputed_cat, '<NULL>') AS subtype,
         b.bld_class,
         s.facing_segments
     FROM bld_entities b
+    LEFT JOIN super_bld sb ON b.building_id = sb.building_id
     LEFT JOIN topo_norm s ON b.building_id = s.building_id
 )
 INSERT INTO tmp_res8_cube

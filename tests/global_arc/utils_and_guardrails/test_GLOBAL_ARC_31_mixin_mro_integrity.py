@@ -1,5 +1,5 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import ast
 from pathlib import Path
@@ -14,18 +14,18 @@ from core.logic_build_wide_feature_table_res11 import WideFeatureTableRes11Proce
 from core.logic_map_res8_cube import Res8CubeMapProcessor
 from core.logic_reduce_res8_reports import Res8ReportsReduceProcessor
 from core.logic_topology_face_to_face import TopologyProcessor
-from core.mixins.mixin_introspection import SchemaIntrospectionMixin
+from core.mixins.base_processor import SchemaIntrospectionMixin
 from tests.base_test import BaseGeoETLTest
 
 
 class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
-    """[GLOBAL-ARC-31] Verifies that mixins never shadow SchemaIntrospectionMixin or BaseProcessor via NotImplementedError stubs."""
+    """[GLOBAL-ARC-31] Verifies that mixins never shadow SchemaIntrospectionMixin or BaseProcessor via NotImplementedError stubs[cite: 1]."""
 
     def test_GLOBAL_ARC_31_no_mro_stub_shadowing_in_mixins(self) -> None:
         mixin_files = (
-            sorted(Path("core/mixins").glob("*.py"))
-            + sorted(Path("executors/mixins").glob("*.py"))
-            + sorted(Path("tools/mixins").glob("*.py"))
+            sorted(Path("core/mixins").rglob("*.py"))
+            + sorted(Path("executors/mixins").rglob("*.py"))
+            + sorted(Path("tools/mixins").rglob("*.py"))
         )
         violations = []
         for mf in mixin_files:

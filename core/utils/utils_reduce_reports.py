@@ -1,5 +1,5 @@
 # core/utils/utils_reduce_reports.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -42,7 +42,7 @@ def hydrate_cartesian_cube_query(
     limit: Optional[int] = None,
     h3_res: Optional[int] = None
 ) -> List[Tuple[Any, ...]]:
-    """[TOOL-STATS-01] Late Cartesian Hydration (CROSS JOIN on active domains) with hierarchical locking."""
+    """[TOOL-STATS-01] Late Cartesian Hydration (CROSS JOIN on active domains) with hierarchical locking[cite: 1]."""
     nd = max(1, min(5, num_dims))
     rng = range(1, nd + 1)
     res_flt = resolve_target_res_filter(conn, report_id, stage_id, h3_res)
@@ -54,6 +54,17 @@ def hydrate_cartesian_cube_query(
         )
         grid_sel = "dom_1_2.dim_1, dom_1_2.dim_2, " + ", ".join(f"dom_{i}.dim_{i}" for i in range(3, nd + 1))
         grid_from = " CROSS JOIN ".join(["dom_1_2"] + [f"dom_{i}" for i in range(3, nd + 1)])
+    elif report_id == "build_isochrone_origins" and nd >= 3:
+        ctes = ", ".join(
+            [
+                f"dom_1 AS (SELECT DISTINCT dim_1 FROM v_cube {base_where})",
+                f"dom_2_3 AS (SELECT DISTINCT dim_2, dim_3 FROM v_cube {base_where})",
+            ]
+            + [f"dom_{i} AS (SELECT DISTINCT dim_{i} FROM v_cube {base_where})" for i in range(4, nd + 1)]
+        )
+        tail_sel = (", " + ", ".join(f"dom_{i}.dim_{i}" for i in range(4, nd + 1))) if nd >= 4 else ""
+        grid_sel = f"dom_1.dim_1, dom_2_3.dim_2, dom_2_3.dim_3{tail_sel}"
+        grid_from = " CROSS JOIN ".join(["dom_1", "dom_2_3"] + [f"dom_{i}" for i in range(4, nd + 1)])
     else:
         ctes = ", ".join(f"dom_{i} AS (SELECT DISTINCT dim_{i} FROM v_cube {base_where})" for i in rng)
         grid_sel = ", ".join(f"dom_{i}.dim_{i}" for i in rng)

@@ -1,5 +1,5 @@
 # core/logic_build_wide_feature_table_res11.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 import logging
 from pathlib import Path
@@ -12,7 +12,7 @@ from core.base_wide_context_processor import (
     TRANSIT_MODES,
     BaseWideContextProcessor,
 )
-from core.mixins.mixin_wide_res11 import WideFeatureTableRes11Mixin
+from core.mixins.build_wide_feature_table_res11 import WideFeatureTableRes11Mixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import log_perf
 

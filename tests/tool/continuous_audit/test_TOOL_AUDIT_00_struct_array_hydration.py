@@ -1,5 +1,5 @@
 # tests/tool/continuous_audit/test_TOOL_AUDIT_00_struct_array_hydration.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from core.audit.utils_audit_txt import generate_txt_audit_step
 from core.parquet_contracts import ParquetContractValidator
@@ -7,7 +7,7 @@ from tests.base_test import BaseGeoETLTest
 
 
 class TestToolAudit00StructArrayHydration(BaseGeoETLTest):
-    """[TOOL-AUDIT-00] & [GLOBAL-ARC-28] Validates exhaustive STRUCT[] iteration and sparse sample hydration."""
+    """[TOOL-AUDIT-00] & [GLOBAL-ARC-28] Validates STRUCT[] 5-item cap with summary line and sparse hydration[cite: 1]."""
 
     def test_TOOL_AUDIT_00_struct_array_iteration_and_sparse_hydration(self) -> None:
         run_name = "test_struct_array_audit"
@@ -36,6 +36,8 @@ class TestToolAudit00StructArrayHydration(BaseGeoETLTest):
         )
         samples_txt = (schema_path.parent / "audit_samples_topology_face_to_face.txt").read_text(encoding="utf-8")
 
-        for idx in range(6):
+        for idx in range(5):
             assert f"facing_segments[{idx}].segment_id" in samples_txt
             assert f"seg_{idx + 1}" in samples_txt
+        assert "facing_segments[5].segment_id" not in samples_txt
+        assert "facing_segments[...]" in samples_txt and "... (6 items total)" in samples_txt

@@ -1,5 +1,5 @@
 # core/logic_build_isochrones.py
-# VERSION ID: 60
+# VERSION ID: 61
 
 import ast
 import json
@@ -10,7 +10,7 @@ from typing import Any, Dict, Optional
 import duckdb
 
 from core.base_processor import BaseMapReduceProcessor
-from core.mixins.mixin_valhalla_worker import ValhallaWorkerMixin
+from core.mixins.build_isochrones import ValhallaWorkerMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_matrix import build_valhalla_isochrone_udf
 from core.udfs.udfs_morpho_hull import get_hull_sql_expression
@@ -23,7 +23,7 @@ __all__ = ["ValhallaRoutingProcessor", "get_hull_sql_expression", "parse_hull_pr
 
 
 class ValhallaRoutingProcessor(ValhallaWorkerMixin, BaseMapReduceProcessor):
-    """[GLOBAL-ARC-23], [GLOBAL-ARC-31], [GLOBAL-ARC-46], [GLOBAL-ARC-47] & [GLOBAL-ARC-50] Pure I/O Valhalla WKB Extractor."""
+    """[GLOBAL-ARC-23], [GLOBAL-ARC-31], [GLOBAL-ARC-46], [GLOBAL-ARC-47] & [GLOBAL-ARC-50] Pure I/O Valhalla WKB Extractor[cite: 1]."""
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Dict[str, Any]) -> None:
         try:
