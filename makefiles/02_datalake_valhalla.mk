@@ -1,5 +1,5 @@
 # makefiles/02_datalake_valhalla.mk
-# VERSION ID: 01
+# VERSION ID: 02
 
 fetch-overture:
 	@echo "=================================================="
@@ -34,7 +34,7 @@ check-valhalla:
 	@echo "=================================================="
 	@echo "🔍 CHECKING VALHALLA PREREQUISITES..."
 	@echo "=================================================="
-	@$(EXEC_PY) -c "import sys; from config.settings import CONFIG; from pathlib import Path; pbf=Path(str(CONFIG['alias_routing.osm_pbf_path'])) if 'alias_routing.osm_pbf_path' in CONFIG else Path('data/in/osm/2026-09-09/belgium.osm.pbf'); gtfs=Path(str(CONFIG['global.gtfs_base_dir'])); err_pbf = not pbf.exists(); err_gtfs = not gtfs.exists(); print('Checking OSM PBF...'); print(f'❌ Error: OSM PBF missing at {pbf}') if err_pbf else None; print('Checking GTFS base...'); print(f'❌ Error: GTFS folder missing at {gtfs}') if err_gtfs else None; sys.exit(1 if (err_pbf or err_gtfs) else 0)"
+	@$(EXEC_PY) -c "import sys; from config.settings import CONFIG; from pathlib import Path; pbf=Path('data/in/osm/2026-09-09/belgium.osm.pbf'); gtfs=Path(str(CONFIG['global.gtfs_base_dir'])); err_pbf = not pbf.exists(); err_gtfs = not gtfs.exists(); print('Checking OSM PBF...'); print(f'❌ Error: OSM PBF missing at {pbf}') if err_pbf else None; print('Checking GTFS base...'); print(f'❌ Error: GTFS folder missing at {gtfs}') if err_gtfs else None; sys.exit(1 if (err_pbf or err_gtfs) else 0)"
 	@echo "✅ Compilation prerequisites OK."
 
 clean-valhalla:

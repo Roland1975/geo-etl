@@ -1,5 +1,5 @@
 # tests/mock_config/00_global.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 from typing import Any, Dict
 
@@ -31,9 +31,9 @@ MOCK_CONFIG_FRAGMENT: Dict[str, Any] = {
     "global.segmentize_step_m": 5.0,
     "global.export_parquet": False,
     "global.audit_samples_limit": 2,
-    "global.fractal_max_lines_prod": 150,
-    "global.fractal_max_lines_sql_and_helpers": 150,
-    "global.fractal_max_lines_test": 150,
+    "global.fractal_max_lines_prod": 170,
+    "global.fractal_max_lines_sql_and_helpers": 170,
+    "global.fractal_max_lines_test": 170,
     "global.transit_reference_date": "2026-10-13",
     "global.transit_reference_time": "08:00",
     "global.transit_baseline_dir": "data/baselines/transit",

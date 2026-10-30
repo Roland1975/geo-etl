@@ -1,5 +1,5 @@
 # core/logic_polyfill_isochrones.py
-# VERSION ID: 14
+# VERSION ID: 15
 
 import logging
 from pathlib import Path
@@ -66,6 +66,7 @@ class IsochronePolyfillProcessor(BaseMapReduceProcessor):
             self.create_empty_contract_relation(output_table_name, contract, is_view=True)
             return
 
+        row_group_size = int(self.config["global.parquet_row_group_size"])
         desc_cols = self.get_relation_columns(raw_iso_expr)
         orig_col = "origin_h3_cell" if "origin_h3_cell" in desc_cols else desc_cols[0]
 
@@ -77,7 +78,8 @@ class IsochronePolyfillProcessor(BaseMapReduceProcessor):
             f"costing::VARCHAR AS costing, contour::INTEGER AS contour, "
             f"ST_AsWKB(ST_Transform(geom_valhalla, 'EPSG:3812', 'OGC:CRS84', true)) AS geom_wkb_wgs84 "
             f"FROM {raw_iso_expr} WHERE {orig_col} IS NOT NULL ORDER BY macro_cell_res8, origin_h3_cell) "
-            f"TO '{prepped_parquet.as_posix()}' (FORMAT PARQUET)"
+            f"TO '{prepped_parquet.as_posix()}' "
+            f"(FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})"
         )
         prepped_iso_expr = f"read_parquet('{prepped_parquet.as_posix()}')"
 

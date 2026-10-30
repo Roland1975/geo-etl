@@ -1,7 +1,8 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_43_parquet_writer_throttling.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
+import re
 import pytest
 
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
@@ -9,23 +10,26 @@ from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin
 
 
 class TestGlobalArc43ParquetWriterThrottling(ScaleUpSuiteMixin, BaseGeoETLTest):
-    """[GLOBAL-ARC-43] Verifies that all Parquet export modules enforce ROW_GROUP_SIZE throttling."""
+    """[GLOBAL-ARC-43] Verifies that 100% of Parquet COPY exports enforce ROW_GROUP_SIZE throttling."""
 
     def test_GLOBAL_ARC_43_parquet_writer_throttling(self) -> None:
-        direct_copy_modules = [
-            Path("executors/mixins/mixin_export_audit.py"),
-            Path("core/logic_ingest_overture_transit.py"),
-            Path("core/logic_build_entity_store.py"),
-            Path("core/logic_build_entity_clipped_store.py"),
-            Path("core/logic_build_isochrones.py"),
-            Path("core/logic_polyfill_isochrones.py"),
-            Path("core/logic_smooth_isochrones.py"),
-            Path("core/logic_compute_metrics.py"),
-        ]
+        copy_format_re = re.compile(r"\(\s*FORMAT\s+PARQUET([^)]*)\)", re.IGNORECASE | re.DOTALL)
+        prod_files = sorted(Path("core").rglob("*.py")) + sorted(Path("executors").rglob("*.py"))
         violations = []
-        for mod in direct_copy_modules:
-            if not mod.exists() or "ROW_GROUP_SIZE" not in read_code_without_comments(mod, strip_sql_comments=True):
-                violations.append(f"{mod.as_posix()}: missing explicit ROW_GROUP_SIZE in Parquet COPY export")
+
+        matched_copies = 0
+        for py_file in prod_files:
+            clean_code = read_code_without_comments(py_file, strip_sql_comments=True)
+            for match in copy_format_re.finditer(clean_code):
+                matched_copies += 1
+                opts = match.group(1)
+                if "ROW_GROUP_SIZE" not in opts.upper() and "{rg_clause}" not in opts:
+                    line_no = clean_code[:match.start()].count("\n") + 1
+                    violations.append(
+                        f"{py_file.as_posix()}:{line_no}: Parquet COPY missing ROW_GROUP_SIZE -> ({match.group(0)})"
+                    )
+
+        assert matched_copies >= 10, "Expected at least 10 Parquet COPY blocks across core/ and executors/."
 
         for stage_id in self.get_spec_perimeters("GLOBAL-ARC-43"):
             exec_file, logic_file = Path(f"executors/exec_{stage_id}.py"), Path(f"core/logic_{stage_id}.py")

@@ -1,0 +1,43 @@
+# docs/v1.32/yaml/pipeline/build_feature_store.yaml
+# VERSION ID: 10
+document:
+  title: "GEO ETL Pipeline - Build Feature Store"
+  description: "Génération du Feature Store spatialisé (Node Schema) enrichi de (id, entity_id, has_name, primary_cat, secondary_cat), alimenté par build_super_entity_store et filter_entity_store sous architecture DAG [REG-H3-SCH-02] [REG-SUPER-01]."
+
+steps:
+  - id: "build_feature_store"
+    title: "Build Feature Store: Semantic & Multimodal Spatial Node Schema"
+    qa_role: "spatial_feature_store"
+    ini_keys:
+      - key: "build_feature_store.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape."
+      - key: "build_feature_store.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Déclaration des dépendances amont (['build_super_entity_store', 'filter_entity_store'])."
+      - key: "build_feature_store.load_[dep]_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Résolution de la stratégie de lecture (Run courant vs Fallback)."
+      - key: "global.h3_resolutions"
+        tag: "[REG-H3-SCH-02]"
+        description: "Liste des résolutions H3 générées en parallèle pour le Feature Store (ex: [8, 9, 10])."
+    data_flow:
+      read: "super_entities_atomic.parquet (build_super_entity_store) et réseaux linéaires filtrés (filter_entity_store) via inputs_dict."
+      write: "Vertical feature_store_resX.parquet files (h3_index, id, entity_id, theme, type, has_name, primary_cat, secondary_cat) in data/runs/ISO_XXXXXX/20_build_feature_store/."
+    tasks:
+      - id: "1"
+        name: "SuperEntity Consumption, Semantic Hydration & Multimodal Unpacking [REG-SUPER-01]"
+        details:
+          - "Consume non-absorbed consolidated entities from super_entities_atomic.parquet alongside transportation_segment and transit_route from filter_entity_store."
+          - "Propagate has_name BOOLEAN, primary_cat, and secondary_cat across H3 resolutions [8, 9, 10]."
+      - id: "2"
+        name: "Siblings Unpacking & Flat Vertical Output [GLOBAL-ARC-45]"
+        details:
+          - "Emit a strictly flat relational schema (h3_index, id, entity_id, theme, type, has_name, primary_cat, secondary_cat) without VARCHAR[] arrays."
+      - id: "3"
+        name: "Data Contract (Node Schema) [GLOBAL-ARC-36]"
+        details:
+          - "Strictly validate at runtime against contract_build_feature_store.yaml."
+    business_logic: >
+      L'étape `build_feature_store` pivote l'architecture vers une vue orientée cellule spatiale [REG-H3-SCH-02] enrichie de `has_name`, de la hiérarchie sémantique (`primary_cat`, `secondary_cat`) et du couple (`id` fragment, `entity_id` parent).
+      Lorsqu'elle est précédée de `build_super_entity_store` [REG-SUPER-01], elle consomme directement les SuperPOIs consolidés (excluant les polygones `LAND_USE_ABSORBED` déjà fusionnés dans leur POI maître) tout en conservant un repli transparent sur `filter_entity_store` [GLOBAL-ARC-45].

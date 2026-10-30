@@ -1,5 +1,5 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 import ast
 from pathlib import Path
@@ -37,6 +37,7 @@ class TestGlobalArc31Guardrails(BaseGeoETLTest):
             sorted(Path("tests").rglob("mixin_*.py"))
             + sorted(Path("core/mixins").glob("*.py"))
             + sorted(Path("executors/mixins").glob("*.py"))
+            + sorted(Path("tools/mixins").glob("*.py"))
         )
 
         violations = []
