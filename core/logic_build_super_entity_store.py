@@ -1,5 +1,5 @@
 # core/logic_build_super_entity_store.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 import logging
 from pathlib import Path
@@ -8,7 +8,10 @@ from typing import Any, Dict, Optional
 import duckdb
 
 from core.base_processor import BaseProcessor
-from core.mixins.build_super_entity_store import SuperEntityMasterMixin
+from core.mixins.build_super_entity_store import (
+    SuperEntityMasterMixin,
+    SuperEntitySqlHelpersMixin,
+)
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import log_perf
 from core.utils.utils_super_entity import (
@@ -25,11 +28,12 @@ _SITES_SQL = Path("core/sql/build_super_entity_store_sites.sql")
 __all__ = ["ROLE_MAP", "SuperEntityStoreProcessor"]
 
 
-class SuperEntityStoreProcessor(SuperEntityMasterMixin, BaseProcessor):
+class SuperEntityStoreProcessor(
+    SuperEntityMasterMixin, SuperEntitySqlHelpersMixin, BaseProcessor
+):
     """
     [REG-SUPER-01], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31] & [GLOBAL-ARC-36]
-    Dual-Table C++ DuckDB SuperEntity & SuperPOI Consolidation Engine across all 8 active themes[cite: 1].
-    Pre-computes Res 9 Road <-> Transit <-> Building topological flags (`topo_flags`)[cite: 1].
+    Dual-Table C++ DuckDB SuperEntity & SuperPOI Consolidation Engine across all 8 active themes.
     """
     def __init__(
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None

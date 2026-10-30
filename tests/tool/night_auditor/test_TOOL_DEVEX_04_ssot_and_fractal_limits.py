@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py
-# VERSION ID: 04
+# VERSION ID: 06
 
 from pathlib import Path
 
@@ -14,11 +14,15 @@ from tools.night_auditor import (
 
 
 class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest):
-    """[TOOL-DEVEX-04], [GLOBAL-ARC-12] & [GLOBAL-ARC-31] Validates fractal night mission YAMLs and micro-modules[cite: 1]."""
+    """[TOOL-DEVEX-04], [GLOBAL-ARC-12] & [GLOBAL-ARC-31] Validates fractal night mission YAMLs and OOP mixin micro-modules."""
 
     def test_TOOL_DEVEX_04_ssot_contract_and_fractal_limits(self) -> None:
-        max_prod_lines = int(CONFIG["global.fractal_max_lines_prod"])
+        max_tools_lines = (
+            int(CONFIG["global.fractal_max_lines_tools"])
+            if "global.fractal_max_lines_tools" in CONFIG else 125
+        )
         assert not Path("config/night_missions.yaml").exists()
+        assert not Path("tools/utils_night_auditor.py").exists()
         assert DEFAULT_MISSIONS_DIR.exists() and DEFAULT_MISSIONS_DIR.is_dir()
 
         expected_files = {
@@ -38,11 +42,10 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
 
         night_modules = [
             Path("tools/night_auditor.py"),
-            Path("tools/utils_night_auditor.py"),
-            *sorted(Path("tools/mixins/night_auditor").glob("night_*.py")),
+            *sorted(Path("tools/mixins/night_auditor").glob("mixin_night_*.py")),
         ]
         assert len(night_modules) >= 7
         for mod_path in night_modules:
             assert mod_path.exists()
             line_count = len(mod_path.read_text(encoding="utf-8").splitlines())
-            assert line_count <= max_prod_lines
+            assert line_count <= max_tools_lines

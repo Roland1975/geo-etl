@@ -1,0 +1,10 @@
+# docs/v1.35/yaml/specs/global_arc/GLOBAL_ARC_28.yaml
+# VERSION ID: 02
+specifications:
+  - id: "GLOBAL-ARC-28"
+    perimeters:
+      - "TESTS"
+    title: "SSOT-Driven Mocks, Dynamic Test Override INI & OOP Test Hierarchy (Anti-Blind Mocks)"
+    description: "Les tables temporaires des tests unitaires DOIVENT être générées via ContractMockBuilder, BaseGeoETLTest / BaseValhallaTest ou via des Factories centralisées pour garantir l'héritage du schéma SSOT. La configuration de test interdit toute duplication statique de config/ini/*.ini dans tests/mock_config/ : elle charge le SSOT config/ini/*.ini de production, applique à la volée un mini-fichier tmp/test_override.ini généré dynamiquement et affiche le tableau du delta de surcharge dans la console."
+    implementation: "ContractMockBuilder, BaseGeoETLTest, BaseValhallaTest, ValhallaMockFactory & build_test_override_ini()"
+    test_binding: "tests/base_test.py, tests/utils_mock.py, tests/utils_mock_factories.py, test_GLOBAL_ARC_28_anti_blind_mocks.py, test_GLOBAL_ARC_28_test_override_delta.py"

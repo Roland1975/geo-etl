@@ -1,0 +1,34 @@
+# tools/mixins/audit_overture/mixin_overture_inspector.py
+# VERSION ID: 01
+
+import logging
+from pathlib import Path
+from typing import List, Optional
+
+logger = logging.getLogger(__name__)
+
+
+class OvertureInspectorMixin:
+    """[TOOL-DEVEX-03] & [GLOBAL-ARC-27] Resolves target Overture Data Lake dataset directories."""
+
+    @staticmethod
+    def _resolve_target_datasets(release_dir: Path, dataset_override: Optional[str]) -> List[Path]:
+        if not release_dir.exists() or not release_dir.is_dir():
+            msg = f"[GLOBAL-ARC-27] Overture release directory does not exist: {release_dir.as_posix()}"
+            logger.error(msg)
+            raise FileNotFoundError(msg)
+
+        if dataset_override:
+            ds_dir = release_dir / dataset_override
+            if not ds_dir.exists() or not ds_dir.is_dir() or not list(ds_dir.glob("*.parquet")):
+                msg = f"[GLOBAL-ARC-27] Target dataset directory missing or has no Parquet files: {ds_dir.as_posix()}"
+                logger.error(msg)
+                raise FileNotFoundError(msg)
+            return [ds_dir]
+
+        dataset_dirs = [d for d in sorted(release_dir.iterdir()) if d.is_dir() and list(d.glob("*.parquet"))]
+        if not dataset_dirs:
+            msg = f"[GLOBAL-ARC-27] No dataset subdirectories with *.parquet files found in: {release_dir.as_posix()}"
+            logger.error(msg)
+            raise FileNotFoundError(msg)
+        return dataset_dirs

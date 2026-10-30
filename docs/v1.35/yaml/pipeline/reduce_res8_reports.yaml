@@ -1,0 +1,46 @@
+# docs/v1.35/yaml/pipeline/reduce_res8_reports.yaml
+# VERSION ID: 10
+document:
+  title: "GEO ETL Pipeline - Reduce Res 8 Reports"
+  description: "Phase REDUCE finale du DAG appliquant la Late Cartesian Hydration à verrouillage hiérarchique par report_id (incluant le verrouillage domain x infra_type sur build_isochrone_origins), le rapport de santé Anti-Coquilles Vides (report_build_super_entity_store.txt), l'export du Data Mart Parquet multi-résolutions (datamart_reduced_reports_resX.parquet) validé Zero Trust et la génération multi-paliers (2d/, 3d/, 4d/) des rapports ASCII (.txt) [TOOL-STATS-01] [REG-SUPER-01] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-44]."
+
+steps:
+  - id: "reduce_res8_reports"
+    title: "Reduce Res 8 Reports: Pre-Aggregated OLAP Parquet Data Mart & Multi-Level Late Cartesian Hydrated Reports (Reduce Phase)"
+    qa_role: "stats_cube_reduce"
+    ini_keys:
+      - key: "reduce_res8_reports.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de la génération du Data Mart réduit et des rapports statistiques."
+      - key: "reduce_res8_reports.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendance exclusive envers la phase Map (['map_res8_cube'])."
+      - key: "reduce_res8_reports.load_map_res8_cube_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Contrôle la lecture du cube depuis le run courant ou le dossier de fallback."
+      - key: "reduce_res8_reports.cell_filter"
+        tag: "[TOOL-STATS-01]"
+        description: "Liste optionnelle de cellules H3 Résolution 8 (int ou hex) pour filtrer le périmètre géographique des rapports."
+      - key: "reduce_res8_reports.addresses_report_limit"
+        tag: "[TOOL-STATS-01]"
+        description: "Plafond paramétrique de lignes (500 par défaut) pour les rapports thématiques addresses_address."
+      - key: "global.export_validation_max_lines_subreports"
+        tag: "[TOOL-DEVEX-01]"
+        description: "Nombre maximal de lignes (30 par défaut, 0 = illimité) extraites en streaming O(1) par sous-rapport 2d/, 3d/ et 4d/ lors de l'export du bundle de validation."
+    data_flow:
+      read: "Fichier datamart_res8_cube_resX.parquet résolu dynamiquement depuis map_res8_cube."
+      write: "Fichier Parquet datamart_reduced_reports_resX.parquet validé par contrat et rapports statistiques ASCII (.txt) à la racine et dans les sous-dossiers 2d/, 3d/, 4d/ de 99_reduce_res8_reports/."
+    tasks:
+      - id: "1"
+        name: "Optional H3 Res 8 Spatial Filtering, Per-Report Chunking & Virtual View Assembly [TOOL-STATS-01] [GLOBAL-ARC-44]"
+        details:
+          - "Mount the upstream Z-Ordered multi-resolution sparse cube as a virtual view (v_cube), optionally filtered on reduce_res8_reports.cell_filter."
+          - "Hydrate and stream each report_id into an isolated Parquet chunk with real-time Docker telemetry logs and assemble via a zero-RAM virtual VIEW."
+      - id: "2"
+        name: "Hierarchical Taxonomic Locking, SuperEntity 3-Table Health Report & Multi-Level ASCII Export [TOOL-STATS-01] [REG-SUPER-01] [GLOBAL-ARC-36]"
+        details:
+          - "Lock observed taxonomic hierarchies across thematic tables (dim_1, dim_2), build_feature_store (dim_1..dim_4), build_super_entity_store (dim_1..dim_3), and build_isochrone_origins (dim_2, dim_3) before Cartesian hydration."
+          - "Emit report_build_super_entity_store.txt (displaying '-' on PASS_4_ORPHAN distances), export datamart_reduced_reports_resX.parquet with ROW_GROUP_SIZE throttling, and emit progressive thematic ASCII reports."
+    business_logic: >
+      L'étape `reduce_res8_reports` clôture l'exécution du DAG en produisant le Data Mart Parquet pré-agrégé `datamart_reduced_reports_res{active_res}.parquet` et les tableaux ASCII d'audit statistique [TOOL-STATS-01] [GLOBAL-ARC-36].
+      Pour prévenir toute explosion cartésienne inter-thèmes en RAM et éliminer les combinaisons impossibles (comme `road x route_bus` sur `build_isochrone_origins`), l'hydratation verrouille les hiérarchies taxonomiques observées et streame chaque `report_id` dans un chunk Parquet sur disque assemblé via une `VIEW` virtuelle Zero-RAM [GLOBAL-ARC-44].

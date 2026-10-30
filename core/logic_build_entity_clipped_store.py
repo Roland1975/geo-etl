@@ -1,5 +1,5 @@
 # core/logic_build_entity_clipped_store.py
-# VERSION ID: 17
+# VERSION ID: 18
 
 import logging
 from pathlib import Path
@@ -11,7 +11,7 @@ from core.audit.utils_assertions import enforce_strict_multipart_geometry
 from core.base_processor import BaseMapReduceProcessor
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.mixins.base_mapreduce import BatchSpillMapReduceMixin
-from core.mixins.build_entity_clipped_store import build_clip_chunk_sql
+from core.mixins.build_entity_clipped_store import ClipWorkerMixin
 from core.udfs.udfs_geom_wkb import _extract_multipart_arrow_udf, _extract_multipart_wkb_list
 from core.utils.utils_execution import format_dual_docker_telemetry, log_perf
 
@@ -20,8 +20,8 @@ logger = logging.getLogger(__name__)
 __all__ = ["EntityClippedStoreProcessor", "_extract_multipart_wkb_list", "_extract_multipart_arrow_udf"]
 
 
-class EntityClippedStoreProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor):
-    """[GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-31], [GLOBAL-ARC-37], [GLOBAL-ARC-42..44] & [GLOBAL-ARC-48] Physical H3 Clipping[cite: 1]."""
+class EntityClippedStoreProcessor(ClipWorkerMixin, BatchSpillMapReduceMixin, BaseMapReduceProcessor):
+    """[GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-31], [GLOBAL-ARC-37], [GLOBAL-ARC-42..44] & [GLOBAL-ARC-48] Physical H3 Clipping."""
 
     def __init__(
         self, conn: duckdb.DuckDBPyConnection, h3_resolutions: Optional[List[int]] = None,
@@ -46,7 +46,7 @@ class EntityClippedStoreProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcess
         )
         try:
             chunk_path = chunks_dir / f"chunk_{chunk_id}.parquet"
-            select_sql = build_clip_chunk_sql(
+            select_sql = ClipWorkerMixin.build_clip_chunk_sql(
                 batch_ids, prepped_expr, strategy, h3_resolutions, active_h3_resolution, target_h3_col, cols
             )
             conn_thread.execute(f"COPY ({select_sql}) TO '{chunk_path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})")

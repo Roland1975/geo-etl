@@ -1,0 +1,20 @@
+# docs/v1.35/yaml/specs/global_arc/GLOBAL_ARC_31.yaml
+# VERSION ID: 11
+specifications:
+  - id: "GLOBAL-ARC-31"
+    category: "Code Quality & Token Economy"
+    title: "Code Deduplication, Orthogonal OOP Mixin Subpackages (BaseCLITool & class *Mixin, Zero Sibling Inheritance, 1-2 defs/file), Tools <= 125 Lines & INI-Driven Fractal Architecture"
+    perimeters:
+      - "GLOBAL"
+    business_logic: >
+      Structure core/, executors/ et tools/ en sous-packages et sous-répertoires fractals de vrais Mixins OOP
+      (core/audit/, core/udfs/, core/utils/, core/mixins/<cible>/mixin_*.py, executors/mixins/<cible>/mixin_*.py,
+      tools/base_tool.py et tools/mixins/<cible>/mixin_*.py) ainsi que makefiles/*.mk et l'auditeur permanent
+      tools/audit_workspace.py. Interdit tout fichier mixin plat à la racine de */mixins/ et tout module
+      procédural tools/utils_*.py. Impose que 100 % des micro-fichiers mixin_*.py définissent exactement 1 classe
+      class *Mixin (zéro fonction libre au top-level) contenant 1 à 2 méthodes (def) maximum, soient strictement
+      orthogonaux entre frères d'un même sous-package (zéro héritage inter-mixins frères dans mixin_*.py pour
+      prévenir tout conflit C3 de MRO) et n'utilisent aucun attribut de classe ': Callable' dans tools/mixins/
+      masquant les signatures de méthodes dans Mypy. Plafonne dynamiquement les lignes via config/ini/00_global.ini
+      (fractal_max_lines_prod, fractal_max_lines_tools, fractal_max_lines_sql_and_helpers, fractal_max_lines_test).
+    test_binding: "test_GLOBAL_ARC_31_continuous_audits_trigger.py, test_GLOBAL_ARC_31_code_deduplication.py, test_GLOBAL_ARC_31_guardrails.py, test_GLOBAL_ARC_31_sync_headers_relocation.py, test_GLOBAL_ARC_31_mixin_mro_integrity.py, test_GLOBAL_ARC_31_workspace_integrity.py, test_GLOBAL_ARC_31_audit_workspace_cli.py"

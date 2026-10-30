@@ -1,8 +1,9 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py
-# VERSION ID: 02
+# VERSION ID: 04
 
 import ast
 from pathlib import Path
+from typing import Dict, Set
 import pytest
 
 from core.logic_build_context_store_res10 import ContextStoreRes10Processor
@@ -16,43 +17,85 @@ from core.logic_reduce_res8_reports import Res8ReportsReduceProcessor
 from core.logic_topology_face_to_face import TopologyProcessor
 from core.mixins.base_processor import SchemaIntrospectionMixin
 from tests.base_test import BaseGeoETLTest
+from tools.audit_overture import AuditOvertureTool
+from tools.audit_workspace import AuditWorkspaceTool
+from tools.base_tool import BaseCLITool
+from tools.build_transit_baseline import TransitBaselineTool
+from tools.export_codebase import ExportCodebaseTool
+from tools.export_validate import ExportValidateTool
+from tools.generate_docs import GenerateDocsTool
+from tools.night_auditor import NightAuditorTool
+from tools.sync_headers import SyncHeadersTool
+from tools.toggle_aliases import ToggleAliasesTool
 
 
 class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
-    """[GLOBAL-ARC-31] Verifies that mixins never shadow SchemaIntrospectionMixin or BaseProcessor via NotImplementedError stubs[cite: 1]."""
+    """
+    [GLOBAL-ARC-31] & [GLOBAL-ARC-24] Verifies:
+    1. Zero NotImplementedError stubs in mixins,
+    2. Orthogonal micro-mixins (zero sibling inheritance inside mixin_*.py to prevent C3 MRO conflicts),
+    3. Zero ': Callable' attribute shadowing in tools/mixins/,
+    4. Active rejection of non-orthogonal mixins by AuditWorkspaceTool._audit_single_mixin_ast,
+    5. Valid C3 MRO linearization on all Core Processors and CLI Tools.
+    """
 
-    def test_GLOBAL_ARC_31_no_mro_stub_shadowing_in_mixins(self) -> None:
-        mixin_files = (
-            sorted(Path("core/mixins").rglob("*.py"))
-            + sorted(Path("executors/mixins").rglob("*.py"))
-            + sorted(Path("tools/mixins").rglob("*.py"))
-        )
+    def test_GLOBAL_ARC_31_no_mro_stub_shadowing_and_orthogonal_mixins(self) -> None:
+        mixin_files = [
+            p for r in (Path("core/mixins"), Path("executors/mixins"), Path("tools/mixins"))
+            for p in sorted(r.rglob("*.py")) if p.name != "__init__.py"
+        ]
+        pkg_classes: Dict[Path, Set[str]] = {}
+        for mf in mixin_files:
+            t = ast.parse(mf.read_text(encoding="utf-8"))
+            pkg_classes.setdefault(mf.parent, set()).update(
+                n.name for n in t.body if isinstance(n, ast.ClassDef)
+            )
+
         violations = []
         for mf in mixin_files:
-            tree = ast.parse(mf.read_text(encoding="utf-8"), filename=mf.as_posix())
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Raise) and node.exc is not None:
+            rel = mf.as_posix()
+            siblings = pkg_classes.get(mf.parent, set())
+            violations.extend(AuditWorkspaceTool._audit_single_mixin_ast(mf, rel, siblings))
+            tree = ast.parse(mf.read_text(encoding="utf-8"), filename=rel)
+            for walk_node in ast.walk(tree):
+                if isinstance(walk_node, ast.Raise) and walk_node.exc is not None:
                     exc_name = (
-                        node.exc.id if isinstance(node.exc, ast.Name)
-                        else (node.exc.func.id if isinstance(node.exc, ast.Call) and isinstance(node.exc.func, ast.Name) else "")
+                        walk_node.exc.id if isinstance(walk_node.exc, ast.Name)
+                        else (walk_node.exc.func.id if isinstance(walk_node.exc, ast.Call) and isinstance(walk_node.exc.func, ast.Name) else "")
                     )
                     if exc_name == "NotImplementedError":
-                        violations.append(f"{mf.as_posix()}:{node.lineno}: forbidden NotImplementedError stub")
+                        violations.append(f"{rel}:{walk_node.lineno}: forbidden NotImplementedError stub")
+
+        bad_mixin = self.tmp_path / "mixin_bad.py"
+        bad_mixin.write_text(
+            "from typing import Callable\n"
+            "class BadMixin(SiblingMixin):\n"
+            "    helper: Callable[..., int]\n"
+            "    def run(self) -> int:\n"
+            "        return 1\n",
+            encoding="utf-8",
+        )
+        neg_errs = AuditWorkspaceTool._audit_single_mixin_ast(
+            bad_mixin, "tools/mixins/dummy/mixin_bad.py", {"BadMixin", "SiblingMixin"}
+        )
+        assert any("forbidden sibling mixin inheritance" in e for e in neg_errs)
+        assert any("tools micro-mixin must have 0 base classes" in e for e in neg_errs)
+        assert any("forbidden ': Callable' attribute" in e for e in neg_errs)
 
         for proc_cls in (
-            SpatialIndexingProcessor,
-            EntityClippedStoreProcessor,
-            TopologyProcessor,
-            SuperEntityStoreProcessor,
-            FeatureStoreProcessor,
-            ContextStoreRes10Processor,
-            WideFeatureTableRes11Processor,
-            Res8CubeMapProcessor,
-            Res8ReportsReduceProcessor,
+            SpatialIndexingProcessor, EntityClippedStoreProcessor, TopologyProcessor,
+            SuperEntityStoreProcessor, FeatureStoreProcessor, ContextStoreRes10Processor,
+            WideFeatureTableRes11Processor, Res8CubeMapProcessor, Res8ReportsReduceProcessor,
         ):
             assert proc_cls.get_relation_columns is SchemaIntrospectionMixin.get_relation_columns
             assert proc_cls.resolve_entity_id_expr is SchemaIntrospectionMixin.resolve_entity_id_expr
             assert proc_cls.create_empty_contract_relation is SchemaIntrospectionMixin.create_empty_contract_relation
 
+        for tool_cls in (
+            AuditOvertureTool, AuditWorkspaceTool, TransitBaselineTool, ExportCodebaseTool,
+            ExportValidateTool, GenerateDocsTool, NightAuditorTool, SyncHeadersTool, ToggleAliasesTool,
+        ):
+            assert issubclass(tool_cls, BaseCLITool) and len(tool_cls.__mro__) >= 3
+
         if violations:
-            pytest.fail("[GLOBAL-ARC-31] Mixin MRO shadowing violation:\n" + "\n".join(violations))
+            pytest.fail("[GLOBAL-ARC-31] Mixin MRO or orthogonality violation:\n" + "\n".join(violations))

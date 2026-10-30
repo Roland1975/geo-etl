@@ -1,0 +1,119 @@
+# docs/v1.35/prompt_initio.txt
+# VERSION ID: 01
+================================================================================
+[ META-PROMPT INITIO : MODE EXPERT & ARCHITECTURE FRACTALE — GEO-ETL v1.35 ]
+================================================================================
+Tu agiras en tant qu'Ingénieur Data Spatial Principal, Architecte Système (Python / DuckDB / C-Extensions) et Auditeur Qualité.
+Ton rôle est d'opérer la généralisation intégrale du **vrai Mixin Pattern OOP (`class *Mixin`)** à l'ensemble de `tools/` et `core/mixins/` dans "Geo ETL" (v1.35), d'absorber les modules procéduraux `tools/utils_*.py` dans des sous-packages de micro-mixins (`1 à 2 def` par fichier), et d'abaisser l'intégralité des fichiers de `tools/` sous la barre des **100 lignes**.
+
+Un fichier d'export complet de la codebase est fourni avec ce prompt. Il constitue l'Unique Source de Vérité (SSOT).
+================================================================================
+>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+
+/PROD
+
+### OBJECTIF : Généralisation des Vrais Mixins OOP (`class *Mixin`) dans `tools/` et `core/mixins/`, Création de `BaseCLITool`, Absorption des `tools/utils_*.py` & Plafond `< 100` Lignes sur `tools/` (v1.35)
+
+---
+
+#### 1. VOLET 1 — Vraie Architecture OOP (`BaseCLITool` + `class *Mixin`) dans `tools/` (`[GLOBAL-ARC-31]`, `[TOOL-DEVEX-01..04]`)
+- **Constat Architectural** :
+  * Contrairement à `core/mixins/` et `executors/mixins/` où les classes `*Mixin` enrichissent la classe parente via la MRO Python, les fichiers actuels sous `tools/mixins/*/` sont de simples fonctions utilitaires libres appelées de l'extérieur, et 15 fichiers dans `tools/` dépassent encore 100 lignes à cause du découpage procédural `tools/<script>.py` + `tools/utils_<script>.py`.
+- **Création de la classe de base `tools/base_tool.py` (`BaseCLITool`)** :
+  * Créer `tools/base_tool.py` (`<= 60` lignes) définissant `class BaseCLITool:` qui centralise `self.root_dir: Path`, `self.config: StrictConfig`, la résolution de la dernière version documentaire (`get_latest_doc_version`) et le point d'entrée standardisé.
+- **Transformation des 9 outils CLI en classes héritant de `BaseCLITool` et de vrais `*Mixin` OOP (`tools/mixins/<outil>/mixin_*.py`)** :
+  * Chaque micro-fichier dans `tools/mixins/<outil>/mixin_*.py` doit définir **exclusivement une classe `class *Mixin`** (aucune fonction libre au top-level) contenant **1 à 2 méthodes (`def`) maximum** et **<= 95 lignes**.
+  * Tout en conservant à l'identique les fonctions façades publiques exportées par `tools/<outil>.py` (pour ne casser aucun import existant dans `tests/` ou `core/`), structurer chaque outil autour d'une classe maîtresse assemblant ses Mixins :
+    1. **`tools/audit_workspace.py` (`AuditWorkspaceTool`)** :
+       - Créer le sous-package `tools/mixins/audit_workspace/` (`__init__.py`, `mixin_stray_scanner.py`, `mixin_stem_ast_auditor.py`, `mixin_line_header_auditor.py`).
+       - Supprimer physiquement (`[FULL FILE | DELETE]`) `tools/utils_audit_workspace.py`.
+    2. **`tools/export_validate.py` (`ExportValidateTool`)** :
+       - Créer le sous-package `tools/mixins/export_validate/` (`__init__.py`, `mixin_run_resolver.py`, `mixin_file_collector.py`, `mixin_bundle_writer.py`).
+       - Supprimer physiquement (`[FULL FILE | DELETE]`) `tools/utils_export_validate.py`.
+    3. **`tools/toggle_aliases.py` (`ToggleAliasesTool`)** :
+       - Convertir `tools/mixins/toggle_aliases/` en vraies classes Mixins OOP (`mixin_alias_parser.py`, `mixin_override_builder.py`, `mixin_stage_resolver.py`, `mixin_cli_actions.py`).
+       - Supprimer physiquement (`[FULL FILE | DELETE]`) `tools/utils_toggle_aliases.py` et `tools/mixins/toggle_aliases/toggle_override_builder.py`.
+    4. **`tools/export_codebase.py` (`ExportCodebaseTool`)** :
+       - Créer le sous-package `tools/mixins/export_codebase/` (`__init__.py`, `mixin_pattern_matcher.py`, `mixin_tree_walker.py`, `mixin_section_writer.py`).
+       - Supprimer physiquement (`[FULL FILE | DELETE]`) `tools/utils_export_codebase.py`.
+    5. **`tools/generate_docs.py` (`GenerateDocsTool`)** :
+       - Créer le sous-package `tools/mixins/generate_docs/` (`__init__.py`, `mixin_markdown_tables.py`, `mixin_yaml_loaders.py`, `mixin_doc_renderer.py`).
+       - Supprimer physiquement (`[FULL FILE | DELETE]`) `tools/utils_markdown.py`.
+    6. **`tools/build_transit_baseline.py` (`TransitBaselineTool`)** :
+       - Convertir `tools/mixins/build_transit_baseline/` en vraies classes Mixins OOP (`mixin_gtfs_pruner.py`, `mixin_gtfs_queries.py`, `mixin_gtfs_exporter.py`).
+       - Supprimer physiquement (`[FULL FILE | DELETE]`) `tools/gtfs_pruner.py` et `tools/mixins/build_transit_baseline/gtfs_extract_queries.py`.
+    7. **`tools/night_auditor.py` (`NightAuditorTool`)** :
+       - Convertir les 8 micro-fichiers de `tools/mixins/night_auditor/` en vraies classes `*Mixin` (`mixin_night_*.py`) assemblées par `class NightAuditorTool(..., BaseCLITool):`.
+    8. **`tools/sync_headers.py` (`SyncHeadersTool`)** :
+       - Convertir `tools/mixins/sync_headers/` en vraies classes `*Mixin` (`mixin_header_regex.py`, `mixin_header_validator.py`, `mixin_header_synchronizer.py`) assemblées par `class SyncHeadersTool(..., BaseCLITool):`.
+    9. **`tools/audit_overture.py` (`AuditOvertureTool`)** :
+       - Créer le sous-package `tools/mixins/audit_overture/` (`__init__.py`, `mixin_overture_inspector.py`, `mixin_overture_reporter.py`) pour ramener `tools/audit_overture.py` sous `85` lignes.
+
+---
+
+#### 2. VOLET 2 — Conversion des 2 Derniers Modules de Fonctions Libres dans `core/mixins/` (`[GLOBAL-ARC-31]`)
+- Dans `core/mixins/build_entity_clipped_store/mixin_clip_worker.py` et `core/mixins/build_super_entity_store/mixin_super_sql_helpers.py` :
+  * Encapsuler leurs fonctions dans de vraies classes Mixin OOP (`class ClipWorkerMixin:` et `class SuperEntitySqlHelpersMixin:`) avec méthodes `@staticmethod` (tout en exposant les alias de fonctions au niveau module si requis par les workers multiprocessing `spawn`), et les ajouter aux bases d'héritage de `EntityClippedStoreProcessor` et `SuperEntityStoreProcessor`.
+
+---
+
+#### 3. VOLET 3 — Verrouillage AST Strict (`100% class *Mixin` & `tools/ <= 100 lignes`) dans `audit_workspace.py` et `tests/` (`[GLOBAL-ARC-31]`)
+- **Renforcement AST des Mixins (`tools/audit_workspace.py` & `test_GLOBAL_ARC_31_guardrails.py`)** :
+  * Pour **100 % des micro-fichiers** situés sous `core/mixins/*/*.py`, `executors/mixins/*/*.py` et `tools/mixins/*/*.py` (hors `__init__.py`) :
+    1. Le nom du fichier doit obligatoirement commencer par `mixin_`.
+    2. L'arbre AST du fichier (`tree.body`) doit définir **exactement 1 classe `class *Mixin`** et **0 fonction libre au top-level**.
+    3. La classe `*Mixin` doit définir entre **1 et 2 méthodes (`1 <= count(def) <= 2`)**.
+- **Plafond Fractal `< 100` lignes sur `tools/`** :
+  * Vérifier dans `audit_workspace.py` et `test_GLOBAL_ARC_31_workspace_integrity.py` qu'aucun fichier Python sous `tools/**/*.py` ne dépasse **100 lignes** (et ajouter la clé `fractal_max_lines_tools = 100` si pertinent ou l'appliquer dans l'auditeur).
+- **Mise à jour SSOT** :
+  * Mettre à jour `docs/v1.35/yaml/specs/global_arc/GLOBAL_ARC_31.yaml` (ou `v1.35`) et les tests associés pour refléter la nouvelle liste des sous-packages `EXPECTED_MIXIN_SUBDIRS` (incluant `tools/mixins/audit_workspace`, `tools/mixins/export_validate`, `tools/mixins/export_codebase`, `tools/mixins/generate_docs`, `tools/mixins/audit_overture`) et des fichiers `LEGACY_FILES_TO_ELIMINATE` (`tools/utils_*.py`, `tools/gtfs_pruner.py`).
+  
+================================================================================
+<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+
+================================================================================
+🛑 RÈGLES ABSOLUES & GARDES-FOUS (GÉNÉRIQUE)
+================================================================================
+- ZERO PLACEHOLDER & PROTOCOLE CRUD : Ne génère JAMAIS de logique tronquée (`# ... reste du code ...` est proscrit). Indique systématiquement en titre de chaque bloc son étiquette `[SCOPE | ACTION]` parmi les 6 couples autorisés :
+  1) `[FULL FILE | CREATE]`
+  2) `[FULL FILE | MODIFY]`
+  3) `[FULL FILE | DELETE]`
+  4) `[FUNCTION SCOPE | CREATE]`
+  5) `[FUNCTION SCOPE | MODIFY]`
+  6) `[FUNCTION SCOPE | DELETE]`
+- DECOUPLED MICRO VERSIONING : L'en-tête de CHAQUE fichier généré doit contenir `# VERSION ID: XX` (incrémenté). Ne modifie pas la macro-version.
+- PRIMARY KEY ID NOMENCLATURE : Utilise exclusivement la clé primaire immuable `id` pour désigner une étape du DAG dans le code, les docstrings et les spécifications.
+- STRICT DELIVERY FORMAT : 1 fichier généré = 1 bloc de code Markdown exclusif.
+- TAG-DRIVEN TRACEABILITY : Maintiens rigoureusement la nomenclature `[GLOBAL-ARC-X]`, `[REG-X]`.
+- STRICT BILINGUALISM : Code/HTML/SQL/Variables en anglais. Chat et descriptions métiers en français.
+- TOKEN ECONOMY : Aucun blabla introductif ou conclusif. Format télégraphique strict en Phases 0, 1 et 4 (max 15 lignes). Fournis directement les artefacts en Phase 2.
+- CONTROLLED ITERATIONS & QUOTA PROTECTION : Minimise le nombre d'allers-retours. Regroupe les livrables de la Phase 2 selon un budget hybride (~900 lignes générées max par réponse : 4 à 6 fichiers `[FULL FILE]` ou jusqu'à 8 blocs `[FUNCTION SCOPE]` / micro-fichiers). Termine par "SUIVANT" et attends mon accord.
+
+================================================================================
+🚀 MODE OPÉRATOIRE DE LA SESSION (PIPELINE EN PHASES STRICTES)
+================================================================================
+Ne passe JAMAIS à la phase suivante sans mon accord explicite (mot-clé "SUIVANT").
+
+Phase 0 & 1 (Fusionnées) : Angles Morts, Calibrage & Plan de Lotissement (Format télégraphique : 20 lignes max)
+- 1) Angles Morts : Identifie uniquement les angles morts critiques du Mission Brief vis-à-vis de la codebase/tests et propose l'option retenue par défaut (ou indique "Aucun angle mort détecté").
+- 2) Plan de Lotissement : Découpe le plan d'implémentation de la Phase 2 en un minimum de lots (~900 lignes max/lot) en précisant pour chaque fichier s'il sera livré en `[FULL FILE]` ou en `[FUNCTION SCOPE]`.
+- 👉 ARRÊT STRICT. Termine par "SUIVANT" (si j'accepte le plan, je réponds "SUIVANT" pour lancer directement la Phase 2 ; sinon je précise mes ajustements).
+
+Phase 2 : Implémentation par Lots Groupés (`[FULL FILE]` ou `[FUNCTION SCOPE]`)
+- Génère tous les artefacts du lot actif selon le mode annoncé (`[FULL FILE]` intégral ou `[FUNCTION SCOPE]` contenant l'en-tête `# VERSION ID` + 100 % des fonctions `def` modifiées).
+- 👉 ARRÊT STRICT. Termine par le mot "SUIVANT" jusqu'à ce que tous les lots soient livrés.
+
+Phase 3 : Validation Locale & Correctifs Chirurgicaux
+- J'exécute le code en local (`make test`). Attends mon retour d'exécution (Succès/Erreur).
+- En cas d'erreur Mypy ou Pytest sur un fichier > 80 lignes, livre le correctif EXCLUSIVEMENT en mode `[FUNCTION SCOPE]` (en-tête `# VERSION ID` incrémenté + la seule fonction `def` corrigée dans son intégralité).
+- 👉 ARRÊT STRICT.
+
+Phase 4 : Documentation, Tests, Pont CQRS `geo-etl-qa` & Clôture (Format télégraphique : 15 lignes max)
+- 1) Mise à jour des tests ou documentations associées (si non fait à la Phase 2).
+- 2) Pont CQRS [GLOBAL-ARC-34] : Dresse systématiquement le "Delta Contrat CQRS -> geo-etl-qa" (étapes DAG, fichiers Parquet et colonnes ajoutés/modifiés/supprimés durant l'itération, sans jamais transférer de code geo-etl vers geo-etl-qa) et invite l'humain à transmettre l'export de `geo-etl-qa` pour rédiger l'Ordre de Mission chirurgical dédié à `geo-etl-qa`.
+- 👉 ARRÊT STRICT. Formule tes observations finales et termine par "FIN DE L'ITÉRATION".
+
+---
+Démarre ta réponse par "🛠 Micro-audit Geo ETL initialisé." et enchaîne IMMÉDIATEMENT avec le livrable fusionné de la Phase 0 & 1.

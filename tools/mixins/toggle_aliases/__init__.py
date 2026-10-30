@@ -1,6 +1,27 @@
 # tools/mixins/toggle_aliases/__init__.py
-# VERSION ID: 01
+# VERSION ID: 02
 
-from tools.mixins.toggle_aliases.toggle_override_builder import build_override_sections
+from tools.mixins.toggle_aliases.mixin_alias_parser import AliasParserMixin
+from tools.mixins.toggle_aliases.mixin_cli_actions import ToggleCliActionsMixin
+from tools.mixins.toggle_aliases.mixin_override_builder import OverrideBuilderMixin
+from tools.mixins.toggle_aliases.mixin_stage_resolver import (
+    StageFallbackResolverMixin,
+)
 
-__all__ = ["build_override_sections"]
+_normalize_execution_order = AliasParserMixin._normalize_execution_order
+parse_aliases = AliasParserMixin.parse_aliases
+_resolve_override_param = StageFallbackResolverMixin._resolve_override_param
+_resolve_stage_fallback = StageFallbackResolverMixin._resolve_stage_fallback
+build_override_sections = OverrideBuilderMixin.build_override_sections
+
+__all__ = [
+    "AliasParserMixin",
+    "StageFallbackResolverMixin",
+    "OverrideBuilderMixin",
+    "ToggleCliActionsMixin",
+    "_normalize_execution_order",
+    "parse_aliases",
+    "_resolve_override_param",
+    "_resolve_stage_fallback",
+    "build_override_sections",
+]

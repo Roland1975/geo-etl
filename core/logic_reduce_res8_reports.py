@@ -1,5 +1,5 @@
 # core/logic_reduce_res8_reports.py
-# VERSION ID: 27
+# VERSION ID: 28
 
 import logging
 from pathlib import Path
@@ -8,7 +8,10 @@ from typing import Any, Dict, List, Optional
 import duckdb
 
 from core.base_processor import BaseProcessor
-from core.mixins.reduce_res8_reports import ReduceReportRendererMixin
+from core.mixins.reduce_res8_reports import (
+    ReduceAnalyticalRendererMixin,
+    ReduceReportRendererMixin,
+)
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import format_dual_docker_telemetry, log_perf
 from core.utils.utils_reduce_reports import hydrate_cartesian_cube_query
@@ -19,10 +22,12 @@ logger = logging.getLogger(__name__)
 __all__ = ["hydrate_cartesian_cube_query", "Res8ReportsReduceProcessor"]
 
 
-class Res8ReportsReduceProcessor(ReduceReportRendererMixin, BaseProcessor):
+class Res8ReportsReduceProcessor(
+    ReduceReportRendererMixin, ReduceAnalyticalRendererMixin, BaseProcessor
+):
     """
     [TOOL-STATS-01], [GLOBAL-ARC-31] & [GLOBAL-ARC-44] Reduce Phase: Partitioned Late Cartesian
-    Hydration, Zero-RAM Virtual VIEW OLAP Parquet Data Mart & Multi-Level ASCII Reports Processor[cite: 1].
+    Hydration, Zero-RAM Virtual VIEW OLAP Parquet Data Mart & Multi-Level ASCII Reports Processor.
     """
     def __init__(
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None

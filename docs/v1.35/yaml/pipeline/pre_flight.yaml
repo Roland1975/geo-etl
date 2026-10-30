@@ -1,0 +1,56 @@
+# docs/v1.35/yaml/pipeline/pre_flight.yaml
+# VERSION ID: 15
+document:
+  title: "GEO ETL Pipeline - Pre-Flight"
+  description: "Workflow algorithmique de la pipeline (SSOT). Intègre l'allocation asymétrique C++/RAM par rôle de connexion, les plafonds fractaux paramétriques INI, le démon de télémétrie Docker MainProcess et la piste d'audit DAG + Markdown/HTML de la Time Capsule."
+
+steps:
+  - id: "pre_flight"
+    title: "Pre-Flight: Static Auditing & Tollgates"
+    qa_role: "N/A"
+    ini_keys:
+      - key: "engine.active_profile"
+        tag: "[GLOBAL-CFG-1]"
+        description: "Injecte dynamiquement un profil matériel encapsulant la concurrence CPU/I/O, le plafond de RAM global (max_memory_global), la limite par thread (max_memory_per_thread) et le buffer Parquet (parquet_row_group_size)."
+      - key: "engine.mode"
+        tag: "[GLOBAL-CFG-1]"
+        description: "Contrôle la stratégie d'allocation DuckDB (mode 'memory' pour la vitesse ou 'disk' pour le spill-to-disk isolé par contexte)."
+      - key: "global.fractal_max_lines_prod"
+        tag: "[GLOBAL-ARC-31]"
+        description: "Plafond paramétrique de lignes (170) pour les fichiers Python de production."
+      - key: "global.fractal_max_lines_tools"
+        tag: "[GLOBAL-ARC-31]"
+        description: "Plafond paramétrique de lignes (125) pour les outils CLI et micro-mixins sous tools/."
+      - key: "global.fractal_max_lines_sql_and_helpers"
+        tag: "[GLOBAL-ARC-31]"
+        description: "Plafond paramétrique de lignes (125) pour les fichiers SQL et utilitaires de test."
+      - key: "global.fractal_max_lines_test"
+        tag: "[GLOBAL-ARC-31]"
+        description: "Plafond paramétrique de lignes (125) pour chaque micro-fichier de test unitaire (test_*.py)."
+    data_flow:
+      read: "Static codebase, Markdown documentation (README.md, docs/guides/*.md), and fragmented raw configuration files (config/ini/*.ini)."
+      write: "Secured run directory (data/runs/ISO_<datetime>_<release>_<dataset>_<toi>/) with consolidated Time Capsule (settings.ini, dag_routing_audit.txt, yaml/, md/, html/)."
+    tasks:
+      - id: "1"
+        name: "CI/CD Integration & Defense"
+        details:
+          - "Enforce absolute Tollgate barrier via strict Mypy Static Type Verification before runtime memory allocation [GLOBAL-ARC-24]."
+          - "Execute Pytest Tag-Driven matrix explicitly mapping tests 1-to-1 with Data Contracts. Test mocks are dynamically hydrated via the YAML SSOT [GLOBAL-ARC-30] and anti-blind mocks rule [GLOBAL-ARC-28]."
+      - id: "2"
+        name: "Strict Configuration Parsing [GLOBAL-CFG-1] & Asymmetric Engine Factory [GLOBAL-ARC-42]"
+        details:
+          - "Deny permissive config.get(\"key\", \"default\") access. Throw Fail-Fast KeyError if values are missing in settings.ini [GLOBAL-ARC-25]."
+          - "Evaluate pipeline stages dynamically via strictly enforced <id>.enabled boolean flags [GLOBAL-CFG-2]."
+          - "Enforce CLI-driven dynamic routing via DevEx CLI [GLOBAL-ARC-35] [TOOL-DEVEX-01]."
+          - "Configure asymmetric DuckDB PRAGMAs in get_duckdb_connection(): isolated workers ('worker' in context_id) receive PRAGMA threads=1 and bounded RAM with immediate spill directory cleanup upon close() [GLOBAL-ARC-23], whereas master reducer/audit connections receive PRAGMA threads=cpu_max_workers and PRAGMA memory_limit=max_memory_global [GLOBAL-ARC-42]."
+          - "Load DuckDB spatial extension optimistically (LOAD spatial before INSTALL spatial) [GLOBAL-ARC-29]."
+      - id: "3"
+        name: "Time Capsule Tollgate [GLOBAL-ARC-4] & Non-Blocking Telemetry Daemon [GLOBAL-ARC-46]"
+        details:
+          - "Freeze execution parameters, generate dag_routing_audit.txt, archive Markdown sources into md/, and strictly assert the physical generation of 3 YAML SSOT contracts and all HTML documentation files (4 YAML dashboards + README.html + docs/guides/*.html)."
+          - "Initialize a single background telemetry daemon thread strictly restricted to MainProcess polling /var/run/docker.sock (stream=false&one-shot=true) and writing atomic snapshots to /dev/shm [GLOBAL-ARC-46]."
+    business_logic: >
+      La phase Pre-Flight garantit l'intégrité absolue de l'environnement avant la moindre allocation de ressources géospatiales.
+      L'orchestration des étapes est dictée par la DevEx CLI [TOOL-DEVEX-01] qui génère un fichier d'override horodaté non-destructif [GLOBAL-ARC-35] et résout la logique de fallback dynamiquement [REG-GEN-SRC-01].
+      Le moteur de configuration charge les fragments dans un dictionnaire StrictConfig (Fail-Fast) [GLOBAL-ARC-25], applique les plafonds fractaux paramétriques [GLOBAL-ARC-31] et calibre la Factory `get_duckdb_connection()` [GLOBAL-ARC-1] selon une stratégie d'allocation asymétrique [GLOBAL-ARC-42].
+      L'observabilité Docker Cgroups [GLOBAL-ARC-46] démarre un démon unique dans `MainProcess`, tandis que la Time Capsule fige `dag_routing_audit.txt`, les 3 contrats YAML, les sources Markdown (`md/`) et l'intégralité des documentations HTML (`pipeline.html`, `specs.html`, `parquet_contracts.html`, `configuration.html`, `README.html` et `docs/guides/*.html`) [GLOBAL-ARC-4].

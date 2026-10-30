@@ -1,5 +1,5 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 
@@ -24,8 +24,9 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
         valid_mixin.write_text(
             "# core/mixins/base_processor/mixin_sample.py\n"
             "# VERSION ID: 01\n\n"
-            "def sample_helper() -> int:\n"
-            "    return 1\n",
+            "class SampleMixin:\n"
+            "    def sample_helper(self) -> int:\n"
+            "        return 1\n",
             encoding="utf-8",
         )
 

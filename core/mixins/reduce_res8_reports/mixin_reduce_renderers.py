@@ -1,13 +1,10 @@
 # core/mixins/reduce_res8_reports/mixin_reduce_renderers.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List
 import duckdb
 
-from core.mixins.reduce_res8_reports.mixin_reduce_analytical import (
-    ReduceAnalyticalRendererMixin,
-)
 from core.utils.utils_reduce_reports import (
     hydrate_cartesian_cube_query,
     resolve_target_res_filter,
@@ -16,8 +13,8 @@ from core.utils.utils_reduce_reports import (
 from core.utils.utils_stats import ENTITY_STAGES, format_ascii_table
 
 
-class ReduceReportRendererMixin(ReduceAnalyticalRendererMixin):
-    """[TOOL-STATS-01] & [GLOBAL-ARC-31] ASCII report rendering mixin for Res8ReportsReduceProcessor[cite: 1]."""
+class ReduceReportRendererMixin:
+    """[TOOL-STATS-01] & [GLOBAL-ARC-31] Orthogonal ASCII report rendering mixin for Res8ReportsReduceProcessor."""
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
 
