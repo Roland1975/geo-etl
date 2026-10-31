@@ -1,5 +1,5 @@
 # core/logic_ingest_overture_transit.py
-# VERSION ID: 16
+# VERSION ID: 17
 
 import logging
 from pathlib import Path
@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 class SemanticMappingProcessor(IngestOvertureTransitMixin, BaseProcessor):
     """
     [REG-DL-01] & [GLOBAL-ARC-31] Overture Semantic Mapping Engine inheriting
-    IngestOvertureTransitMixin and BaseProcessor[cite: 1].
+    IngestOvertureTransitMixin and BaseProcessor.
     """
     def __init__(
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
@@ -58,6 +58,8 @@ class SemanticMappingProcessor(IngestOvertureTransitMixin, BaseProcessor):
                 root_exprs.append(f"ST_Multi({path})::{target_type} AS {col_name}")
             elif target_type == "BOOLEAN":
                 root_exprs.append(f"COALESCE(CAST({path} AS BOOLEAN), FALSE) AS {col_name}")
+            elif target_type == "BIGINT":
+                root_exprs.append(f"COALESCE(CAST({path} AS BIGINT), 0)::BIGINT AS {col_name}")
             else:
                 root_exprs.append(f"{path} AS {col_name}")
 

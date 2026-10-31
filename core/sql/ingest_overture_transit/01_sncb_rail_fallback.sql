@@ -1,10 +1,18 @@
 -- core/sql/ingest_overture_transit/01_sncb_rail_fallback.sql
--- VERSION ID: 02
--- [REG-DL-01] Injects Overture standard_gauge rail segments as SNCB route_rail when missing in GTFS baseline.
+-- VERSION ID: 04
+-- [REG-DL-01] Replaces coarse GTFS rail chords with physical Overture standard_gauge rail segments (including h3_cell Res 9).
+
+DELETE FROM tmp_ingest_mapped
+WHERE misc.route_type = 'route_rail'
+   OR UPPER(COALESCE(misc.operator, '')) = 'SNCB';
 
 INSERT INTO tmp_ingest_mapped
 SELECT
     ('SNCB_' || id)::VARCHAR AS id,
+    COALESCE(
+        h3_latlng_to_cell_udf(ST_Y(ST_Centroid(geometry)), ST_X(ST_Centroid(geometry)), 9),
+        0
+    )::BIGINT AS h3_cell,
     ST_Multi(geometry)::GEOMETRY('OGC:CRS84') AS geometry,
     'transit'::VARCHAR AS theme,
     'route'::VARCHAR AS type,
@@ -18,7 +26,6 @@ SELECT
     }} AS misc
 FROM read_parquet('{seg_str}')
 WHERE geometry IS NOT NULL
-  AND (
-      LOWER(COALESCE(CAST(subtype AS VARCHAR), '')) = 'rail'
-      OR LOWER(COALESCE(CAST("class" AS VARCHAR), '')) IN ('standard_gauge', 'rail', 'narrow_gauge')
-  );
+  AND LOWER(COALESCE(CAST(subtype AS VARCHAR), '')) = 'rail'
+  AND LOWER(COALESCE(CAST("class" AS VARCHAR), '')) = 'standard_gauge'
+  {extra_rail_filters};

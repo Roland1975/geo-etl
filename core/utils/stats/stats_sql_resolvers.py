@@ -1,5 +1,5 @@
 # core/utils/stats/stats_sql_resolvers.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from typing import Collection, Optional
 
@@ -10,22 +10,16 @@ def resolve_theme_dim_sql(
     div_alias: str = "div",
     root_cols: Optional[Collection[str]] = None,
 ) -> str:
-    """[TOOL-STATS-01] & [GLOBAL-ARC-15] Resolves thematic dimension SQL expression[cite: 1]."""
+    """[TOOL-STATS-01] & [GLOBAL-ARC-15] Resolves thematic dimension SQL expression."""
     c = dim_name.strip()
     if c == "has_name":
+        if root_cols and "has_name" in root_cols:
+            return "CASE WHEN COALESCE(src.has_name, FALSE) THEN 'true' ELSE 'false' END"
         name_cols = [
             f'NULLIF(TRIM(CAST(misc."{k}" AS VARCHAR)), \'\')'
             for k in ("name", "name_fr", "name_nl")
             if k in struct_keys
         ]
-        has_root = bool(root_cols and "has_name" in root_cols)
-        if has_root and name_cols:
-            return (
-                f"CASE WHEN COALESCE(src.has_name, FALSE) OR COALESCE({', '.join(name_cols)}) IS NOT NULL "
-                f"THEN 'true' ELSE 'false' END"
-            )
-        if has_root:
-            return "CASE WHEN COALESCE(src.has_name, FALSE) THEN 'true' ELSE 'false' END"
         return (
             f"CASE WHEN COALESCE({', '.join(name_cols)}) IS NOT NULL THEN 'true' ELSE 'false' END"
             if name_cols

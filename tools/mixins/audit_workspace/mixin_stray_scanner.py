@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_stray_scanner.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from pathlib import Path
 import shutil
@@ -61,6 +61,7 @@ EXPECTED_MIXIN_SUBDIRS: Tuple[str, ...] = (
     "executors/mixins/base_executor",
     "tools/mixins/audit_fractal",
     "tools/mixins/audit_overture",
+    "tools/mixins/audit_tripartite",
     "tools/mixins/audit_workspace",
     "tools/mixins/build_transit_baseline",
     "tools/mixins/export_codebase",
@@ -73,7 +74,7 @@ EXPECTED_MIXIN_SUBDIRS: Tuple[str, ...] = (
 
 
 class StrayScannerMixin:
-    """[GLOBAL-ARC-31] Detects and optionally purges legacy or root-level flat mixin files[cite: 1]."""
+    """[GLOBAL-ARC-31] Detects and optionally purges legacy or root-level flat mixin files."""
 
     @staticmethod
     def collect_stray_files(

@@ -1,5 +1,5 @@
 # config/contracts/ingest_overture_transit/06_transportation_segment.yaml
-# VERSION ID: 04
+# VERSION ID: 05
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "transportation"
@@ -7,10 +7,12 @@ contracts:
     metadata:
       target_crs: "OGC:CRS84"
       geometry: "Native Overture"
-      note: "Includes root has_name and bilingual FR/NL street names extracted from names.common or ' - ' split."
+      note: "Includes root h3_cell (Res 9), has_name, and bilingual FR/NL street names extracted from names.common or ' - ' split."
     columns:
       - name: "id"
         type: "VARCHAR"
+      - name: "h3_cell"
+        type: "BIGINT"
       - name: "geometry"
         type: "GEOMETRY('OGC:CRS84')"
       - name: "theme"
@@ -26,6 +28,7 @@ contracts:
     semantic_mapping:
       root:
         id: { path: "id", source_type: "VARCHAR" }
+        h3_cell: { path: "COALESCE(h3_latlng_to_cell_udf(ST_Y(ST_Centroid(geometry)), ST_X(ST_Centroid(geometry)), 9), 0)::BIGINT", source_type: "BIGINT" }
         geometry: { path: "geometry", source_type: "GEOMETRY('OGC:CRS84')" }
         theme: { path: "'transportation'", source_type: "CONSTANT" }
         type: { path: "'segment'", source_type: "CONSTANT" }

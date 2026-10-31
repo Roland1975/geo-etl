@@ -1,0 +1,47 @@
+# docs/v1.40/yaml/pipeline/build_context_store_res10.yaml
+# VERSION ID: 04
+document:
+  title: "GEO ETL Pipeline - Build Context Store Res 10"
+  description: "Synthèse analytique structurée (STRUCT & MAP) par cellule H3 Résolution 10 intégrant l'héritage relationnel amont (Res 9 / entity_id -> Res 10), l'imputation SuperEntity du bâti, les 4 drapeaux d'orphelins/diagnostic et les indicateurs d'accessibilité multimodale [REG-WIDE-01] [REG-SUPER-01] [GLOBAL-ARC-36]."
+
+steps:
+  - id: "build_context_store_res10"
+    title: "Build Context Store Res 10: Structured Multi-Thematic Context & Upstream Relational Inheritance"
+    qa_role: "context_store_res10"
+    ini_keys:
+      - key: "build_context_store_res10.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de la synthèse Context Store Res 10."
+      - key: "build_context_store_res10.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Liste des dépendances amont (filter_entity_store, build_super_entity_store, build_feature_store, polyfill_isochrones, topology_face_to_face)."
+      - key: "build_context_store_res10.accessibility_targets"
+        tag: "[REG-WIDE-01]"
+        description: "Liste des cibles d'intérêt évaluées par couple (contour, mode) dans accessibility_flags."
+      - key: "build_context_store_res10.cube_dimensions"
+        tag: "[TOOL-STATS-01]"
+        description: "Liste des 5 facteurs booléens par défaut projetés dans le Micro-Cube H3 Res 8 (incluant has_orphan_address et has_orphan_poi)."
+      - key: "global.routing_profiles"
+        tag: "[REG-VAL-05]"
+        description: "Profils de routage définissant les couples (mode, contour) des indicateurs d'accessibilité."
+    data_flow:
+      read: "GeoParquets filtrés (filter_entity_store), SuperEntities atomiques (build_super_entity_store), Feature Store (build_feature_store), Matrice H3 plate (polyfill_isochrones) et Topologie Face-to-Face (topology_face_to_face) via inputs_dict."
+      write: "Fichier context_store_res10.parquet trié par (h3_res10, h3_res9, h3_res8) dans data/runs/ISO_XXXXXX/51_build_context_store_res10/."
+    tasks:
+      - id: "1"
+        name: "Res 9 Road-Transit Co-Presence & SuperEntity Building/Diagnostic Inheritance [REG-GEO-02] [REG-SUPER-01] [REG-WIDE-01]"
+        details:
+          - "Qualify each parent road segment (entity_id) with co-present surface transit modes (tram, bus) at business H3 Resolution 9 and propagate onto parent buildings via facing_segments."
+          - "Inherit imputed building subtypes and the 4 diagnostic flags (has_orphan_address, has_orphan_poi, is_isolated_habited_bld, has_fused_superpoi) from super_entities_atomic."
+      - id: "2"
+        name: "H3 Res 10 STRUCT & MAP Consolidation [REG-WIDE-01]"
+        details:
+          - "Aggregate building_type (9 explicit subtypes + has_bld_unclassified), topology_type (14 boolean attributes including the 4 orphan/diagnostic flags), and transportation_type into strongly typed DuckDB STRUCT columns per active H3 Resolution 10 cell."
+          - "Join Res 9 accessibility reachability into a typed MAP(VARCHAR, BOOLEAN) column (accessibility_flags) and compute is_eligible_for_res11."
+      - id: "3"
+        name: "Z-Order Export & Zero Trust Contract Validation [GLOBAL-ARC-36] [GLOBAL-ARC-50]"
+        details:
+          - "Export sorted by (h3_res10, h3_res9, h3_res8) with strict ROW_GROUP_SIZE throttling and validate against contract_build_context_store_res10.yaml."
+    business_logic: >
+      L'étape `build_context_store_res10` consolide à l'échelle des cellules H3 Résolution 10 l'ensemble du contexte urbain en structures typées (`building_type`, `topology_type`, `transportation_type`) et en dictionnaire `MAP(VARCHAR, BOOLEAN)` (`accessibility_flags`) [REG-WIDE-01].
+      Elle applique le principe d'Héritage Relationnel Amont (`Res 9` / `entity_id` -> `Res 10`) : la co-présence Route <-> Tram/Bus évaluée en `Res 9`, l'imputation sémantique `imputed_cat` des bâtiments et les 4 drapeaux de diagnostic (`has_orphan_address`, `has_orphan_poi`, `is_isolated_habited_bld`, `has_fused_superpoi`) calculés dans `build_super_entity_store` [REG-SUPER-01] sont projetés par héritage sur chaque cellule `Res 10`.

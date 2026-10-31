@@ -1,5 +1,5 @@
 # core/mixins/base_processor/mixin_relation_introspection.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from typing import List, Optional
 import duckdb
@@ -7,7 +7,7 @@ import duckdb
 
 class RelationIntrospectionMixin:
     """
-    [GLOBAL-ARC-31] & [REG-GEO-02] DuckDB relation column introspection and canonical entity_id resolution[cite: 1].
+    [GLOBAL-ARC-31] & [REG-GEO-02] DuckDB relation column introspection and canonical entity_id resolution.
     """
     conn: duckdb.DuckDBPyConnection
 
@@ -31,7 +31,7 @@ class RelationIntrospectionMixin:
     ) -> str:
         """
         [REG-GEO-02] Resolves canonical parent entity_id expression on clipped or raw tables,
-        stripping any physical H3 fragment suffix (<uuid>_<h3_hex>_<idx>)[cite: 1].
+        stripping any physical 15-hex-char H3 fragment suffix (<uuid>_<h3_hex15>_<idx>).
         """
         resolved_cols = (
             cols
@@ -43,4 +43,4 @@ class RelationIntrospectionMixin:
             if "entity_id" in resolved_cols
             else "id"
         )
-        return f"regexp_replace({base_expr}::VARCHAR, '_[0-9a-f]+_[0-9]+$', '')"
+        return f"regexp_replace({base_expr}::VARCHAR, '_[0-9a-f]{{15}}_[0-9]+$', '')"

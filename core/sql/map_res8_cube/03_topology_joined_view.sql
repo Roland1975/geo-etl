@@ -1,5 +1,5 @@
 -- core/sql/map_res8_cube/03_topology_joined_view.sql
--- VERSION ID: 01
+-- VERSION ID: 02
 -- [TOOL-STATS-01] & [REG-GEO-02] Creates v_cube_joined_topo view enriching buildings with imputed SuperEntity subtype.
 
 CREATE OR REPLACE TEMP VIEW v_cube_joined_topo AS
@@ -18,7 +18,7 @@ bld_entities AS (
 ),
 topo_norm AS (
     SELECT
-        regexp_replace(building_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') AS building_id,
+        regexp_replace(building_id::VARCHAR, '_[0-9a-f]{{15}}_[0-9]+$', '') AS building_id,
         facing_segments
     FROM read_parquet('{store_pq}')
     WHERE facing_segments IS NOT NULL AND len(facing_segments) > 0

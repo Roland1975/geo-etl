@@ -1,5 +1,5 @@
 # core/logic_build_entity_store.py
-# VERSION ID: 40
+# VERSION ID: 41
 
 import logging
 from pathlib import Path
@@ -17,7 +17,7 @@ _LINE_H3_SQL = Path("core/sql/build_entity_store_line_h3.sql")
 
 
 class SpatialIndexingProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor):
-    """[GLOBAL-ARC-12], [GLOBAL-ARC-20], [GLOBAL-ARC-31] & [REG-GEO-04] Spatial Indexing[cite: 1]."""
+    """[GLOBAL-ARC-12], [GLOBAL-ARC-20], [GLOBAL-ARC-31] & [REG-GEO-04] Spatial Indexing."""
 
     SCHEMA_MAPPING: Dict[str, Dict[str, str]] = {
         "addresses_address": {"geom": "MULTIPOINT", "strategy": "point"},
@@ -51,7 +51,7 @@ class SpatialIndexingProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor)
     def _create_empty_output(self, src: str, out_tbl: str, stream_view: bool) -> None:
         h3_s = ", ".join([f"[]::BIGINT[] AS h3_res{r}" for r in self.h3_resolutions])
         kw = "VIEW" if stream_view else "TABLE"
-        self.conn.execute(f"CREATE {kw} {out_tbl} AS SELECT id::VARCHAR AS id, NULL::GEOMETRY('EPSG:3812') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, FALSE::BOOLEAN AS has_name, misc, {h3_s} FROM {src} WHERE 1=0")
+        self.conn.execute(f"CREATE {kw} {out_tbl} AS SELECT id::VARCHAR AS id, 0::BIGINT AS h3_cell, NULL::GEOMETRY('EPSG:3812') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, FALSE::BOOLEAN AS has_name, misc, {h3_s} FROM {src} WHERE 1=0")
 
     @staticmethod
     def _process_chunk(
@@ -101,9 +101,11 @@ class SpatialIndexingProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor)
             logger.info(f"       -> Partitioning [{sk}]: {tot} rows | {format_dual_docker_telemetry()}")
             self.run_spawn_process_pool(self._process_chunk, batches, dict(self.config), prep_expr, chunks_dir, strat, self.h3_resolutions, self.segmentize_step_m, sk, max_workers=nb)
         prep_pq.unlink(missing_ok=True)
+        act_res = int(self.config["global.active_h3_resolution"])
+        t_res = act_res if act_res in self.h3_resolutions else self.h3_resolutions[0]
         h3_sel = ", ".join([f"h3_res{r}::BIGINT[] AS h3_res{r}" for r in self.h3_resolutions])
         vname = out_tbl if stream_view else f"tmp_view_{out_tbl}"
-        self.create_chunks_view(vname, chunks_dir, select_clause=f"id::VARCHAR AS id, geometry::GEOMETRY('EPSG:3812') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, has_name::BOOLEAN AS has_name, misc, {h3_sel}")
+        self.create_chunks_view(vname, chunks_dir, select_clause=f"id::VARCHAR AS id, COALESCE(h3_res{t_res}[1], 0)::BIGINT AS h3_cell, geometry::GEOMETRY('EPSG:3812') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, has_name::BOOLEAN AS has_name, misc, {h3_sel}")
         if not stream_view:
             self.conn.execute(f"CREATE TABLE {out_tbl} AS SELECT * FROM {vname}")
             self.conn.execute(f"DROP VIEW IF EXISTS {vname}")

@@ -1,5 +1,5 @@
 # tests/reg/h3_contracts/test_REG_H3_SCH_01_master_schema_compliance.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest
@@ -7,12 +7,13 @@ from tests.reg.h3_contracts.mixin_h3_contracts import H3ContractsSuiteMixin
 
 
 class TestRegH3Sch01MasterSchemaCompliance(H3ContractsSuiteMixin, BaseGeoETLTest):
-    """[REG-H3-SCH-01] Validates that GeoParquet output adheres to the SSOT build_entity_store contract[cite: 1]."""
+    """[REG-H3-SCH-01] Validates that GeoParquet output adheres to the SSOT build_entity_store contract."""
 
     def test_REG_H3_SCH_01_master_schema_compliance(self) -> None:
         contract = ParquetContractValidator.get_master_schema_contract([10], include_siblings=False)
         rows = [{
             "id": "'uuid-1234'",
+            "h3_cell": "617549796718149631::BIGINT",
             "geometry": "ST_GeomFromText('POINT(4.3 50.8)')::GEOMETRY('EPSG:3812')",
             "theme": "'places'",
             "type": "'place'",
@@ -29,6 +30,7 @@ class TestRegH3Sch01MasterSchemaCompliance(H3ContractsSuiteMixin, BaseGeoETLTest
         }
         expected_core = {
             "id": "VARCHAR",
+            "h3_cell": "BIGINT",
             "geometry": "GEOMETRY('EPSG:3812')",
             "theme": "VARCHAR",
             "type": "VARCHAR",

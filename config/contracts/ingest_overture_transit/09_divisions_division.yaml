@@ -1,5 +1,5 @@
 # config/contracts/ingest_overture_transit/09_divisions_division.yaml
-# VERSION ID: 02
+# VERSION ID: 03
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "divisions"
@@ -7,10 +7,12 @@ contracts:
     metadata:
       target_crs: "OGC:CRS84"
       geometry: "Native Overture"
-      note: "Administrative division nodes with root has_name, bilingual FR/NL labels, and flattened primary hierarchy."
+      note: "Administrative division nodes with root h3_cell (Res 9), has_name, bilingual FR/NL labels, and flattened primary hierarchy."
     columns:
       - name: "id"
         type: "VARCHAR"
+      - name: "h3_cell"
+        type: "BIGINT"
       - name: "geometry"
         type: "GEOMETRY('OGC:CRS84')"
       - name: "theme"
@@ -26,6 +28,7 @@ contracts:
     semantic_mapping:
       root:
         id: { path: "id", source_type: "VARCHAR" }
+        h3_cell: { path: "COALESCE(h3_latlng_to_cell_udf(ST_Y(ST_Centroid(geometry)), ST_X(ST_Centroid(geometry)), 9), 0)::BIGINT", source_type: "BIGINT" }
         geometry: { path: "geometry", source_type: "GEOMETRY('OGC:CRS84')" }
         theme: { path: "'divisions'", source_type: "CONSTANT" }
         type: { path: "'division'", source_type: "CONSTANT" }

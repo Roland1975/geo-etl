@@ -1,5 +1,5 @@
 -- core/sql/super_entity/03_topo_lookup_insert.sql
--- VERSION ID: 01
+-- VERSION ID: 02
 -- [REG-SUPER-01] & [REG-GEO-02] Populates tmp_topo_lookup and tmp_road_has_bld with transit co-presence.
 
 INSERT INTO tmp_topo_lookup
@@ -10,15 +10,15 @@ qualified_segments AS (
     FROM road_cells rc LEFT JOIN ({t_cte}) t ON rc.h3_co = t.h3_co GROUP BY rc.segment_id
 ),
 un_topo AS (
-    SELECT regexp_replace(building_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') AS building_id, unnest(facing_segments) AS seg
+    SELECT regexp_replace(building_id::VARCHAR, '_[0-9a-f]{{15}}_[0-9]+$', '') AS building_id, unnest(facing_segments) AS seg
     FROM {topo_store_expr} WHERE facing_segments IS NOT NULL AND len(facing_segments) > 0
 )
 SELECT
     u.building_id,
     FIRST(u.seg.distance_pass ORDER BY {seg_order})::INTEGER,
-    FIRST(regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') ORDER BY {seg_order}),
-    list_distinct(list(regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') ORDER BY {seg_order})),
-    list(STRUCT_PACK(segment_id := regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', ''), class := COALESCE(u.seg.class, ''), distance_pass := u.seg.distance_pass::INTEGER, r_fr := COALESCE(r.r_fr, ''), r_nl := COALESCE(r.r_nl, '')) ORDER BY {seg_order}),
+    FIRST(regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]{{15}}_[0-9]+$', '') ORDER BY {seg_order}),
+    list_distinct(list(regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]{{15}}_[0-9]+$', '') ORDER BY {seg_order})),
+    list(STRUCT_PACK(segment_id := regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]{{15}}_[0-9]+$', ''), class := COALESCE(u.seg.class, ''), distance_pass := u.seg.distance_pass::INTEGER, r_fr := COALESCE(r.r_fr, ''), r_nl := COALESCE(r.r_nl, '')) ORDER BY {seg_order}),
     list_distinct(list_filter(list(r.r_fr), lambda x: x IS NOT NULL AND x != '')),
     list_distinct(list_filter(list(r.r_nl), lambda x: x IS NOT NULL AND x != '')),
     STRUCT_PACK(
@@ -34,8 +34,8 @@ SELECT
         has_pass_4 := COALESCE(BOOL_OR(u.seg.distance_pass = 4), FALSE)
     )
 FROM un_topo u
-LEFT JOIN road_names r ON regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') = r.segment_id
-LEFT JOIN qualified_segments q ON regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') = q.segment_id
+LEFT JOIN road_names r ON regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]{{15}}_[0-9]+$', '') = r.segment_id
+LEFT JOIN qualified_segments q ON regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]{{15}}_[0-9]+$', '') = q.segment_id
 GROUP BY u.building_id;
 
 INSERT INTO tmp_road_has_bld

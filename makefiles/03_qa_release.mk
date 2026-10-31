@@ -1,5 +1,5 @@
 # makefiles/03_qa_release.mk
-# VERSION ID: 04
+# VERSION ID: 05
 
 audit-workspace:
 	@echo "=================================================="
@@ -18,6 +18,14 @@ audit-fractal audit_fractal:
 		$(if $(test),--test "$(test)",) \
 		$(if $(ini),--ini "$(ini)",) \
 		$(if $(all),--all,)
+
+audit-tripartite audit_tripartite:
+	@echo "=================================================="
+	@echo "⚖️ [TOOL-STATS-01] AUDITING TRIPARTITE & RAIL ALIGNMENT..."
+	@echo "=================================================="
+	@$(EXEC_PY) tools/audit_tripartite.py \
+		$(if $(run),--run "$(run)",) \
+		$(if $(res),--res "$(res)",)
 
 test:
 	@echo "=================================================="

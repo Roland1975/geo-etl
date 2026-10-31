@@ -1,5 +1,5 @@
 -- core/sql/wide_context/02_building_topo_from_raw.sql
--- VERSION ID: 01
+-- VERSION ID: 02
 -- [REG-WIDE-01] & [REG-GEO-02] Fallback building topology lookup from raw face_to_face_store and transit co-presence.
 
 INSERT INTO {out_temp_table}
@@ -15,7 +15,7 @@ qualified_segments AS (
 ),
 unnested_topo AS (
     SELECT
-        regexp_replace(building_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') AS building_id,
+        regexp_replace(building_id::VARCHAR, '_[0-9a-f]{{15}}_[0-9]+$', '') AS building_id,
         unnest(facing_segments) AS seg
     FROM {topo_store_expr}
     WHERE facing_segments IS NOT NULL AND len(facing_segments) > 0
@@ -34,5 +34,5 @@ SELECT
     COALESCE(BOOL_OR(u.seg.distance_pass = 4), FALSE)
 FROM unnested_topo u
 LEFT JOIN qualified_segments q
-  ON regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') = q.segment_id
+  ON regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]{{15}}_[0-9]+$', '') = q.segment_id
 GROUP BY u.building_id;

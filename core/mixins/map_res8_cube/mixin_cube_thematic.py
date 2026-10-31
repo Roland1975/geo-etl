@@ -1,5 +1,5 @@
 # core/mixins/map_res8_cube/mixin_cube_thematic.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 import re
@@ -15,7 +15,7 @@ from core.utils.utils_stats import (
 
 
 class CubeThematicMapperMixin:
-    """[TOOL-STATS-01] & [GLOBAL-ARC-31] Maps 4D thematic schemas & Feature Store into tmp_res8_cube[cite: 1]."""
+    """[TOOL-STATS-01] & [GLOBAL-ARC-31] Maps 4D thematic schemas & Feature Store into tmp_res8_cube."""
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
     get_relation_columns: Callable[..., List[str]]
@@ -31,11 +31,7 @@ class CubeThematicMapperMixin:
     ) -> None:
         h3_resolutions = [int(r) for r in self.config["global.h3_resolutions"]]
         all_schemas = list(theme_dims.keys())
-        ent_dir = self._resolve_stage_dir(run_dir, "build_entity_store", inputs_dict)
         for schema_name, dims in theme_dims.items():
-            ent_match = self._find_parquet(ent_dir, schema_name, all_schemas)
-            ent_pq = ent_match.as_posix() if ent_match else None
-            ent_cols = self.get_relation_columns(f"read_parquet('{ent_pq}')") if ent_pq else []
             for dag_id in ENTITY_STAGE_IDS:
                 s_dir = self._resolve_stage_dir(run_dir, dag_id, inputs_dict)
                 match_pq = self._find_parquet(s_dir, schema_name, all_schemas)
@@ -71,15 +67,6 @@ class CubeThematicMapperMixin:
                     elif "h3_cell" in cols and r in (8, resolution):
                         c_r = "h3_cell::BIGINT" if r == resolution else "h3_parent_res8(h3_cell)"
                         src_sql = f"(SELECT id, {c_r} AS cell_r, {r9_own} AS cell_r9, {hn_col}, misc, {u_expr} AS u_cnt FROM {pq_expr})"
-                    elif ent_pq and r_col in ent_cols:
-                        e_r9_sel = ", h3_res9" if ("h3_res9" in ent_cols and r_col != "h3_res9") else ""
-                        e_r9_val = "COALESCE(e.h3_res9[1], 0)::BIGINT" if "h3_res9" in ent_cols else "0::BIGINT"
-                        s_hn = "COALESCE(s.has_name, FALSE) AS has_name" if "has_name" in cols else "FALSE AS has_name"
-                        src_sql = (
-                            f"(SELECT s.id, COALESCE(e.{r_col}[1], 0)::BIGINT AS cell_r, {e_r9_val} AS cell_r9, "
-                            f"{s_hn}, s.misc, 1 AS u_cnt FROM {pq_expr} s "
-                            f"LEFT JOIN (SELECT id, {r_col}{e_r9_sel} FROM read_parquet('{ent_pq}')) e ON s.id = e.id)"
-                        )
                     elif r == 8:
                         src_sql = f"(SELECT id, 0::BIGINT AS cell_r, {r9_own} AS cell_r9, {hn_col}, misc, {u_expr} AS u_cnt FROM {pq_expr})"
                     else:

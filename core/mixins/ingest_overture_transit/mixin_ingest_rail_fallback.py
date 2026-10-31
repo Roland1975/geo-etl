@@ -1,9 +1,9 @@
 # core/mixins/ingest_overture_transit/mixin_ingest_rail_fallback.py
-# VERSION ID: 02
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List
 import duckdb
 
 logger = logging.getLogger(__name__)
@@ -11,16 +11,11 @@ _RAIL_FALLBACK_SQL = Path("core/sql/ingest_overture_transit/01_sncb_rail_fallbac
 
 
 class IngestRailFallbackMixin:
-    """[REG-DL-01] & [GLOBAL-ARC-31] Orthogonal Overture standard_gauge rail fallback mixin for SNCB routes."""
+    """[REG-DL-01] & [GLOBAL-ARC-31] Orthogonal Overture standard_gauge rail replacement mixin for SNCB routes."""
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
 
-    def _inject_overture_rail_fallback_if_missing(self, raw_parquet_path: Path) -> None:
-        rail_cnt_row = self.conn.execute(
-            "SELECT COUNT(*) FROM tmp_ingest_mapped WHERE misc.route_type = 'route_rail'"
-        ).fetchone()
-        if rail_cnt_row and int(rail_cnt_row[0]) > 0:
-            return
+    def _inject_overture_rail_fallback_if_missing(self: Any, raw_parquet_path: Path) -> None:
         try:
             base_dir = raw_parquet_path.parents[2]
             overture_base = str(self.config["global.overture_base_dir"])
@@ -39,9 +34,21 @@ class IngestRailFallbackMixin:
             return
         if not seg_file.exists():
             return
+
         seg_str = seg_file.as_posix()
         try:
+            seg_cols = set(self.get_relation_columns(f"read_parquet('{seg_str}')"))
+            extra_clauses: List[str] = []
+            if "subclass" in seg_cols:
+                extra_clauses.append(
+                    "AND LOWER(COALESCE(CAST(subclass AS VARCHAR), '')) "
+                    "NOT IN ('tram', 'light_rail', 'subway', 'monorail', 'funicular', 'siding', 'spur', 'yard', 'crossover')"
+                )
+            if "service" in seg_cols:
+                extra_clauses.append("AND service IS NULL")
             sql_tpl = _RAIL_FALLBACK_SQL.read_text(encoding="utf-8")
-            self.conn.execute(sql_tpl.format(seg_str=seg_str))
+            self.conn.execute(
+                sql_tpl.format(seg_str=seg_str, extra_rail_filters=" ".join(extra_clauses))
+            )
         except duckdb.Error as e:
-            logger.debug(f"[REG-DL-01] Overture rail segment fallback skipped: {e}")
+            logger.debug(f"[REG-DL-01] Overture rail segment replacement skipped: {e}")

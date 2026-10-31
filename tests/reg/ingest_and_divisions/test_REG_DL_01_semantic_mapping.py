@@ -1,5 +1,5 @@
 # tests/reg/ingest_and_divisions/test_REG_DL_01_semantic_mapping.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from typing import Any, Dict
 
@@ -9,7 +9,7 @@ from tests.base_test import BaseGeoETLTest
 
 
 class TestRegDl01SemanticMapping(BaseGeoETLTest):
-    """[REG-DL-01] Validates Overture 2026-10-21.0 taxonomy.primary, ST_Intersects division_area, and SNCB route_rail fallback."""
+    """[REG-DL-01] Validates Overture 2026-10-21.0 taxonomy.primary, ST_Intersects division_area, and SNCB standard_gauge rail replacement."""
 
     def test_REG_DL_01_data_driven_semantic_mapping(self) -> None:
         out_file = self.tmp_path / "mapped_test.parquet"
@@ -55,15 +55,16 @@ class TestRegDl01SemanticMapping(BaseGeoETLTest):
 
         seg_raw_contract = {
             "id": "VARCHAR", "geometry": "GEOMETRY", "version": "INTEGER",
-            "names": "STRUCT(primary VARCHAR)", "subtype": "VARCHAR", "class": "VARCHAR",
+            "names": "STRUCT(primary VARCHAR)", "subtype": "VARCHAR", "class": "VARCHAR", "service": "VARCHAR",
         }
         seg_pq = ov_dir / "raw_transportation_segment_test_toi.parquet"
         self.given_table(
             "mock_raw_seg_rail", seg_raw_contract,
-            [{
-                "id": "'rail_line_26'", "geometry": "ST_GeomFromText('LINESTRING(4.35 50.80, 4.36 50.81)')",
-                "version": "1", "names": "{'primary': 'Ligne 26 SNCB'}", "subtype": "'rail'", "class": "'standard_gauge'",
-            }],
+            [
+                {"id": "'rail_line_26'", "geometry": "ST_GeomFromText('LINESTRING(4.35 50.80, 4.36 50.81)')", "version": "1", "names": "{'primary': 'Ligne 26 SNCB'}", "subtype": "'rail'", "class": "'standard_gauge'", "service": "NULL"},
+                {"id": "'tram_track_51'", "geometry": "ST_GeomFromText('LINESTRING(4.34 50.81, 4.35 50.81)')", "version": "1", "names": "{'primary': 'Voie Tram'}", "subtype": "'rail'", "class": "'tram'", "service": "NULL"},
+                {"id": "'rail_yard_1'", "geometry": "ST_GeomFromText('LINESTRING(4.35 50.80, 4.355 50.805)')", "version": "1", "names": "{'primary': 'Voie de garage'}", "subtype": "'rail'", "class": "'standard_gauge'", "service": "'yard'"},
+            ],
         )
         self.db.execute(f"COPY mock_raw_seg_rail TO '{seg_pq.as_posix()}' (FORMAT PARQUET)")
 
@@ -76,7 +77,10 @@ class TestRegDl01SemanticMapping(BaseGeoETLTest):
         self.given_table(
             "mock_tr_base",
             {"id": "VARCHAR", "geometry": "GEOMETRY", "theme": "VARCHAR", "type": "VARCHAR", "version": "INTEGER", "misc": "STRUCT(operator VARCHAR, route_short_name VARCHAR, route_long_name VARCHAR, route_type VARCHAR)"},
-            [{"id": "'STIB_51'", "geometry": "ST_GeomFromText('LINESTRING(4.34 50.81, 4.35 50.81)')", "theme": "'transit'", "type": "'route'", "version": "1", "misc": "{'operator': 'STIB', 'route_short_name': '51', 'route_long_name': 'Stade - Van Haelen', 'route_type': '0'}"}],
+            [
+                {"id": "'STIB_51'", "geometry": "ST_GeomFromText('LINESTRING(4.34 50.81, 4.35 50.81)')", "theme": "'transit'", "type": "'route'", "version": "1", "misc": "{'operator': 'STIB', 'route_short_name': '51', 'route_long_name': 'Stade - Van Haelen', 'route_type': '0'}"},
+                {"id": "'SNCB_chord_1'", "geometry": "ST_GeomFromText('LINESTRING(4.30 50.75, 4.40 50.85)')", "theme": "'transit'", "type": "'route'", "version": "1", "misc": "{'operator': 'SNCB', 'route_short_name': 'IC', 'route_long_name': 'Chord Line', 'route_type': '2'}"},
+            ],
         )
         self.db.execute(f"COPY mock_tr_base TO '{tr_raw_pq.as_posix()}' (FORMAT PARQUET)")
 

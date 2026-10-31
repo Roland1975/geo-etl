@@ -1,5 +1,5 @@
 # executors/exec_reduce_res8_reports.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import logging
 from pathlib import Path
@@ -10,6 +10,7 @@ from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
 from core.utils.utils_stats import parse_cell_filter_list
 from executors.base_executor import BaseExecutor
+from tools.audit_tripartite import audit_tripartite
 
 logger = logging.getLogger(__name__)
 
@@ -17,7 +18,8 @@ logger = logging.getLogger(__name__)
 class ReduceRes8ReportsExecutor(BaseExecutor):
     """
     [TOOL-STATS-01], [GLOBAL-ARC-31], [GLOBAL-ARC-36] & [GLOBAL-ARC-43]
-    DAG Stage 99: Reduce Phase Late Cartesian Hydration, Pre-Aggregated OLAP Parquet Data Mart & ASCII Reports.
+    DAG Stage 99: Reduce Phase Late Cartesian Hydration, Pre-Aggregated OLAP Parquet Data Mart,
+    ASCII Reports & End-of-Run Tripartite Reconciliation Tollgate.
     """
     def execute(self) -> None:
         logger.info(f"Starting Executor: Late Cartesian Hydrated Reports (Reduce Phase) under stage '{self.dag_id}'.")
@@ -57,6 +59,15 @@ class ReduceRes8ReportsExecutor(BaseExecutor):
                 f"in {self.out_dir.as_posix()} | {format_dual_docker_telemetry()}"
             )
             self.finalize_audits(glob_pattern="datamart_reduced_reports_*.parquet", audit_fn=trigger_continuous_audits)
+
+        if bool(self.config["global.export_parquet"]) and out_parquet.exists() and not cell_filter:
+            audit_tripartite(
+                run_override=self.run_dir.as_posix(),
+                res_override=active_res,
+                runs_base_dir=self.run_dir.parent,
+                config=self.config,
+                enforce_ok=True,
+            )
 
 
 def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:

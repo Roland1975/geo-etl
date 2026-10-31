@@ -1,5 +1,5 @@
 # config/contracts/ingest_overture_transit/05_buildings_building.yaml
-# VERSION ID: 03
+# VERSION ID: 04
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "buildings"
@@ -10,6 +10,8 @@ contracts:
     columns:
       - name: "id"
         type: "VARCHAR"
+      - name: "h3_cell"
+        type: "BIGINT"
       - name: "geometry"
         type: "GEOMETRY('OGC:CRS84')"
       - name: "theme"
@@ -25,6 +27,7 @@ contracts:
     semantic_mapping:
       root:
         id: { path: "id", source_type: "VARCHAR" }
+        h3_cell: { path: "COALESCE(h3_latlng_to_cell_udf(ST_Y(ST_Centroid(geometry)), ST_X(ST_Centroid(geometry)), 9), 0)::BIGINT", source_type: "BIGINT" }
         geometry: { path: "geometry", source_type: "GEOMETRY('OGC:CRS84')" }
         theme: { path: "'buildings'", source_type: "CONSTANT" }
         type: { path: "'building'", source_type: "CONSTANT" }

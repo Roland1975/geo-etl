@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 39
+# VERSION ID: 40
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -50,7 +50,7 @@ class ParquetContractValidator:
         base = cls._get_contract("exec_filter_entity_store" if include_siblings else "exec_build_entity_store")
         contract = cls._expand_h3_contract(base, resolutions)
         if not include_siblings:
-            for k in ("siblings_ids", "entity_id", "h3_cell"):
+            for k in ("siblings_ids", "entity_id"):
                 contract.pop(k, None)
         return contract
 

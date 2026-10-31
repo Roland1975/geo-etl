@@ -1,5 +1,5 @@
 # tests/utils_mock.py
-# VERSION ID: 19
+# VERSION ID: 21
 
 from typing import Any, Dict, List, Optional
 import duckdb
@@ -70,7 +70,9 @@ class ContractMockBuilder:
                     if col_name in row:
                         val = str(row[col_name])
                     elif col_name == "entity_id" and "id" in row:
-                        val = f"regexp_replace({row['id']}, '_[0-9a-f]+_[0-9]+$', '')"
+                        val = f"regexp_replace({row['id']}, '_[0-9a-f]{{15}}_[0-9]+$', '')"
+                    elif col_name == "h3_cell" and "h3_res9" in row:
+                        val = f"COALESCE(({row['h3_res9']})[1], 0)::BIGINT"
                     else:
                         val = cls._resolve_default_expr(col_type)
                     cols.append(f"{val} AS {col_name}")
