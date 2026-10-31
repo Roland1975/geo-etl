@@ -1,8 +1,8 @@
 # config/contracts/contract_build_division_store.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
   title: "GeoParquet Data Contracts - Administrative Division Store (5 Hierarchical Levels + Flat H3 Res 9 Bridge)"
-  description: "Contrats stricts de l'étape build_division_store : 5 tables de contours globaux en EPSG:3812 (L1..L5) et 1 table de pont relationnelle plate en H3 Résolution 9 sans UNNEST [GLOBAL-ARC-10] [GLOBAL-ARC-33] [GLOBAL-ARC-37] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
+  description: "Contrats stricts de l'étape build_division_store : 5 tables de contours globaux en EPSG:3812 (L1..L5) et 1 table de pont relationnelle plate en H3 Résolution 9 sans UNNEST avec olap_contract [GLOBAL-ARC-10] [GLOBAL-ARC-33] [GLOBAL-ARC-37] [GLOBAL-ARC-45] [GLOBAL-ARC-50] [TOOL-STATS-01]."
 
 contracts:
   - executor: "exec_build_division_store"
@@ -41,6 +41,20 @@ contracts:
     contract_id: "division_h3_res9_bridge"
     theme: "divisions"
     type: "bridge"
+    file_pattern: "15_build_division_store/division_h3_res9_bridge.parquet"
+    olap_contract:
+      enabled: true
+      stage_id: "build_division_store"
+      grain_mode: "spatial_cell_fanout"
+      h3_scalar_col: "h3_cell"
+      h3_native_res: 9
+      division_join_col: "h3_cell"
+      toi_bounded: true
+      allow_array_unnest: false
+      dimensions:
+        - report_id: "build_division_store"
+          dimension_cols: ["hierarchy_level", "subtype", "name"]
+          measure_expr: "COUNT(*)"
     metadata:
       target_crs: "None"
       geometry: "None (Tabular Flat Bridge)"

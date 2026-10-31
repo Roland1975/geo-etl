@@ -1,14 +1,28 @@
 # config/contracts/contract_build_super_entity_store.yaml
-# VERSION ID: 04
+# VERSION ID: 05
 document:
   title: "GeoParquet Data Contracts - SuperEntity & SuperPOI Store (Stage 18)"
-  description: "Contrats SSOT Dual-Table (super_entities_atomic & super_sites_consolidated) avec pré-calcul de topo_flags, normalisation primary_cat ('unclassified') et qualification topo_match_status [REG-SUPER-01]."
+  description: "Contrats SSOT Dual-Table (super_entities_atomic & super_sites_consolidated) avec pré-calcul de topo_flags, normalisation primary_cat ('unclassified'), qualification topo_match_status et olap_contract [REG-SUPER-01] [TOOL-STATS-01]."
 
 contracts:
   - contract_id: "super_entities_atomic"
     executor: "exec_build_super_entity_store"
     theme: "super_entity"
     type: "atomic"
+    file_pattern: "18_build_super_entity_store/super_entities_atomic.parquet"
+    olap_contract:
+      enabled: true
+      stage_id: "build_super_entity_store"
+      grain_mode: "atomic_entity_1_to_1"
+      h3_scalar_col: "h3_cell"
+      h3_native_res: 9
+      division_join_col: "h3_cell"
+      toi_bounded: true
+      allow_array_unnest: false
+      dimensions:
+        - report_id: "build_super_entity_store"
+          dimension_cols: ["entity_role", "primary_cat", "host_target_type", "match_pass", "division"]
+          measure_expr: "COUNT(*)"
     metadata:
       target_crs: "None (H3 Indexed)"
       geometry: "None (H3 Arrays)"

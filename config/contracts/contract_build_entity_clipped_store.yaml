@@ -1,12 +1,26 @@
 # config/contracts/contract_build_entity_clipped_store.yaml
-# VERSION ID: 02
+# VERSION ID: 03
 document:
   title: "GeoParquet Data Contracts - Physical H3 Clipped Entity Store"
-  description: "Contrat de découpage physique C++ (ST_Intersection + ST_Dump + ST_Multi) par cellule H3 [GLOBAL-ARC-10] [GLOBAL-ARC-22] [GLOBAL-ARC-37] incluant has_name BOOLEAN."
+  description: "Contrat de découpage physique C++ (ST_Intersection + ST_Dump + ST_Multi) par cellule H3 [GLOBAL-ARC-10] [GLOBAL-ARC-22] [GLOBAL-ARC-37] incluant h3_cell scalaire, has_name BOOLEAN et olap_contract [TOOL-STATS-01]."
 
 contracts:
   - executor: "exec_build_entity_clipped_store"
     theme: "ALL_ACTIVE_THEMES"
+    file_pattern: "11_build_entity_clipped_store/*.parquet"
+    olap_contract:
+      enabled: true
+      stage_id: "build_entity_clipped_store"
+      grain_mode: "spatial_cell_fanout"
+      h3_scalar_col: "h3_cell"
+      h3_native_res: 9
+      division_join_col: "h3_cell"
+      toi_bounded: true
+      allow_array_unnest: false
+      dimensions:
+        - report_id: "clipped_entity_overview"
+          dimension_cols: ["dim_1", "dim_2", "has_name", "division"]
+          measure_expr: "COUNT(*)"
     metadata:
       target_crs: "EPSG:3812"
       geometry: "Strict Multipart"

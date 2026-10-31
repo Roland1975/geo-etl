@@ -1,8 +1,8 @@
 # config/contracts/contract_topology_face_to_face.yaml
-# VERSION ID: 08
+# VERSION ID: 09
 document:
   title: "GeoParquet Data Contracts - Topology"
-  description: "Contrats stricts pour la topologie Face-à-Face (10 classes de voirie). Divisé en Table A (Rayons) et Table B (Store final enrichi de street_fr, street_nl et distance_m). fige le CRS EPSG:3812 [GLOBAL-ARC-37] [REG-GEO-02]."
+  description: "Contrats stricts pour la topologie Face-à-Face (10 classes de voirie) avec olap_contract [TOOL-STATS-01]. Divisé en Table A (Rayons) et Table B (Store final enrichi de street_fr, street_nl et distance_m). Fige le CRS EPSG:3812 [GLOBAL-ARC-37] [REG-GEO-02]."
 
 contracts:
   - executor: "exec_topology_face_to_face"
@@ -27,6 +27,20 @@ contracts:
   - executor: "exec_topology_face_to_face"
     theme: "topology"
     type: "store"
+    file_pattern: "16_topology_face_to_face/face_to_face_store.parquet"
+    olap_contract:
+      enabled: true
+      stage_id: "topology_face_to_face"
+      grain_mode: "atomic_entity_1_to_1"
+      h3_scalar_col: "h3_cell"
+      h3_native_res: 9
+      division_join_col: "h3_cell"
+      toi_bounded: true
+      allow_array_unnest: false
+      dimensions:
+        - report_id: "topology_face_to_face"
+          dimension_cols: ["subtype", "class", "facing_road_class", "best_pass", "corner_cardinality"]
+          measure_expr: "COUNT(*)"
     metadata:
       target_crs: "N/A"
       geometry: "None (Tabular)"

@@ -1,5 +1,5 @@
 # core/logic_map_res8_cube.py
-# VERSION ID: 33
+# VERSION ID: 34
 
 import logging
 from pathlib import Path
@@ -20,11 +20,17 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["H3_AREA_KM2", "Res8CubeMapProcessor"]
 
+_TOI_ANCHOR_STAGES = (
+    "'build_entity_store', 'build_entity_clipped_store', 'filter_entity_store', "
+    "'build_division_store', 'build_super_entity_store', 'build_feature_store', "
+    "'build_context_store_res10', 'build_wide_feature_table_res11'"
+)
+
 
 class Res8CubeMapProcessor(CubeThematicMapperMixin, CubeStageMapperMixin, BaseProcessor):
     """
-    [TOOL-STATS-01] & [GLOBAL-ARC-31] Map Phase: Sparse Multi-Resolution (H3 Res 8, 9, 10, 11)
-    INT64 Cube Processor inheriting CubeThematicMapperMixin and CubeStageMapperMixin[cite: 1].
+    [TOOL-STATS-01], [GLOBAL-DEF-TOI] & [GLOBAL-ARC-31] Map Phase: Sparse Multi-Resolution
+    (H3 Res 8, 9, 10, 11) INT64 Cube Processor with TOI macro_cell_res8 locking.
     """
     def __init__(
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
@@ -50,6 +56,13 @@ class Res8CubeMapProcessor(CubeThematicMapperMixin, CubeStageMapperMixin, BasePr
         )
         self._map_origins_isochrones_metrics_topology(run_dir, active_res, inputs_dict)
         self._map_super_and_wide_context_stages(run_dir, active_res, inputs_dict)
+        self.conn.execute(
+            f"DELETE FROM tmp_res8_cube WHERE stage_id IN ('build_isochrone_origins', "
+            f"'build_isochrones', 'polyfill_isochrones', 'smooth_isochrones', 'compute_metrics') "
+            f"AND EXISTS (SELECT 1 FROM tmp_res8_cube WHERE stage_id IN ({_TOI_ANCHOR_STAGES}) AND macro_cell_res8 > 0) "
+            f"AND macro_cell_res8 NOT IN (SELECT DISTINCT macro_cell_res8 FROM tmp_res8_cube "
+            f"WHERE stage_id IN ({_TOI_ANCHOR_STAGES}) AND macro_cell_res8 > 0)"
+        )
         self.conn.execute(
             f"CREATE TABLE {output_table_name} AS SELECT * FROM tmp_res8_cube WHERE n_obs > 0 "
             f"ORDER BY macro_cell_res8, h3_res, h3_cell, report_id, stage_id, section_id, "

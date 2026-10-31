@@ -1,13 +1,27 @@
 # config/contracts/contract_build_wide_feature_table_res11.yaml
-# VERSION ID: 03
+# VERSION ID: 04
 document:
   title: "GeoParquet Data Contracts - Wide Boolean Feature Table Res 11"
-  description: "Contrat de la Wide Boolean Feature Table en H3 Résolution 11 issue du clipping géométrique C++ ciblé (Res 10 -> Res 11), de l'héritage relationnel amont (Res 9 / entity_id -> Res 11) et de l'aplatissement intégral en colonnes BOOLEAN atomiques incluant has_bld_unclassified et les 4 drapeaux d'orphelins/diagnostic [REG-WIDE-01] [REG-SUPER-01] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
+  description: "Contrat de la Wide Boolean Feature Table en H3 Résolution 11 issue du clipping géométrique C++ ciblé (Res 10 -> Res 11), de l'héritage relationnel amont, de l'aplatissement intégral en colonnes BOOLEAN atomiques et de olap_contract [REG-WIDE-01] [REG-SUPER-01] [GLOBAL-ARC-45] [GLOBAL-ARC-50] [TOOL-STATS-01]."
 
 contracts:
   - executor: "exec_build_wide_feature_table_res11"
     contract_id: "wide_feature_table_res11"
     theme: "ALL_ACTIVE_THEMES"
+    file_pattern: "52_build_wide_feature_table_res11/wide_feature_table_res11.parquet"
+    olap_contract:
+      enabled: true
+      stage_id: "build_wide_feature_table_res11"
+      grain_mode: "spatial_cell_fanout"
+      h3_scalar_col: "h3_res11"
+      h3_native_res: 11
+      division_join_col: "h3_res9"
+      toi_bounded: true
+      allow_array_unnest: false
+      dimensions:
+        - report_id: "build_wide_feature_table_res11"
+          dimension_cols: ["has_bld_residential", "is_face_to_secondary", "is_facing_road_with_tram", "has_orphan_address", "has_orphan_poi"]
+          measure_expr: "COUNT(*)"
     metadata:
       target_crs: "None"
       geometry: "None (Tabular Wide Boolean)"

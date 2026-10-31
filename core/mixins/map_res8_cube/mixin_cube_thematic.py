@@ -1,5 +1,5 @@
 # core/mixins/map_res8_cube/mixin_cube_thematic.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 import re
@@ -15,7 +15,7 @@ from core.utils.utils_stats import (
 
 
 class CubeThematicMapperMixin:
-    """[TOOL-STATS-01] & [GLOBAL-ARC-31] Maps 4D thematic schemas & Feature Store into tmp_res8_cube."""
+    """[TOOL-STATS-01] & [GLOBAL-ARC-31] Maps 4D thematic schemas & Feature Store into tmp_res8_cube using scalar h3_cell."""
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
     get_relation_columns: Callable[..., List[str]]
@@ -58,19 +58,20 @@ class CubeThematicMapperMixin:
                 )
                 for r in h3_resolutions:
                     r_col = f"h3_res{r}"
-                    if r_col in cols:
+                    if r == resolution and ("h3_cell" in cols or r_col in cols):
+                        c_expr = r9_own
+                    elif r == 8 and ("h3_cell" in cols or r_col in cols):
                         c_expr = (
-                            f"COALESCE(NULLIF(h3_cell, 0), {r_col}[1], 0)::BIGINT"
-                            if (r == resolution and "h3_cell" in cols) else f"COALESCE({r_col}[1], 0)::BIGINT"
+                            f"COALESCE(NULLIF(h3_parent_res8({r9_own}), 0), {r_col}[1], 0)::BIGINT"
+                            if r_col in cols else f"h3_parent_res8({r9_own})"
                         )
-                        src_sql = f"(SELECT id, {c_expr} AS cell_r, {r9_own} AS cell_r9, {hn_col}, misc, {u_expr} AS u_cnt FROM {pq_expr})"
-                    elif "h3_cell" in cols and r in (8, resolution):
-                        c_r = "h3_cell::BIGINT" if r == resolution else "h3_parent_res8(h3_cell)"
-                        src_sql = f"(SELECT id, {c_r} AS cell_r, {r9_own} AS cell_r9, {hn_col}, misc, {u_expr} AS u_cnt FROM {pq_expr})"
+                    elif r_col in cols:
+                        c_expr = f"COALESCE({r_col}[1], 0)::BIGINT"
                     elif r == 8:
-                        src_sql = f"(SELECT id, 0::BIGINT AS cell_r, {r9_own} AS cell_r9, {hn_col}, misc, {u_expr} AS u_cnt FROM {pq_expr})"
+                        c_expr = "0::BIGINT"
                     else:
                         continue
+                    src_sql = f"(SELECT id, {c_expr} AS cell_r, {r9_own} AS cell_r9, {hn_col}, misc, {u_expr} AS u_cnt FROM {pq_expr})"
                     self.conn.execute(
                         f"INSERT INTO tmp_res8_cube SELECT {'src.cell_r' if r == 8 else 'h3_parent_res8(src.cell_r)'}, "
                         f"{r}::INTEGER, src.cell_r, '{schema_name}', '{dag_id}', 'multi_dim', {d_sql}, "

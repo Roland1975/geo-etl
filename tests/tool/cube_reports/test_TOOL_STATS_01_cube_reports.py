@@ -1,5 +1,5 @@
 # tests/tool/cube_reports/test_TOOL_STATS_01_cube_reports.py
-# VERSION ID: 12
+# VERSION ID: 14
 
 import logging
 import pytest
@@ -15,8 +15,8 @@ from tools.audit_tripartite import audit_tripartite
 
 class TestToolStats01CubeReports(BaseGeoETLTest):
     """
-    [TOOL-STATS-01], [GLOBAL-ARC-15], [GLOBAL-ARC-25] & [GLOBAL-ARC-36]
-    Validates 4D thematic enrichment, 1:1 border commune deduplication, origins locking, and tripartite tollgate.
+    [TOOL-STATS-01], [GLOBAL-DEF-TOI], [GLOBAL-ARC-15], [GLOBAL-ARC-25] & [GLOBAL-ARC-36]
+    Validates 4D thematic enrichment, TOI macro_cell_res8 locking, olap_contract SSOT, and tripartite tollgate.
     """
 
     def test_TOOL_STATS_01_dag_stages_cube_and_4d_late_cartesian_hydration(
@@ -24,6 +24,11 @@ class TestToolStats01CubeReports(BaseGeoETLTest):
     ) -> None:
         self.config["global.export_parquet"] = True
         assert self.config["global.cube_division_level"] == 4
+        olap_contracts = ParquetContractValidator._load_yaml().get("olap_contracts", {})
+        assert len(olap_contracts) == 15
+        assert olap_contracts["build_entity_store"]["olap_contract"]["h3_scalar_col"] == "h3_cell"
+        assert olap_contracts["build_entity_store"]["olap_contract"]["toi_bounded"] is True
+        assert olap_contracts["build_entity_store"]["olap_contract"]["allow_array_unnest"] is False
 
         run_dir = self.tmp_path / "data" / "runs" / "ISO_CUBE_TEST"
         ent_dir = get_stage_run_dir(self.config, run_dir, "build_entity_store")
@@ -34,6 +39,7 @@ class TestToolStats01CubeReports(BaseGeoETLTest):
 
         c8_a, c9_uccle, c10_a = 613046197090779135, 617549796718149631, 622053393961615359
         c8_b, c9_ixelles, c10_b = 613046197090779135, 617549796718411775, 622053393961877503
+        c9_out_of_toi = 617549800000000001
 
         bridge_contract = ParquetContractValidator.get_division_bridge_contract()
         bridge_rows = [
@@ -56,7 +62,13 @@ class TestToolStats01CubeReports(BaseGeoETLTest):
         self.db.execute(f"COPY mock_addr_cube TO '{(ent_dir / 'addresses_address.parquet').as_posix()}' (FORMAT PARQUET)")
 
         orig_contract = ParquetContractValidator._get_contract("exec_build_isochrone_origins")
-        self.given_table("mock_orig_r9", orig_contract, [{"origin_h3_cell": f"{c9_uccle}::BIGINT", "origin_anchor_h3_cell": f"{c9_uccle}::BIGINT", "infra_types": "['residential', 'route_bus']::VARCHAR[]"}])
+        self.given_table(
+            "mock_orig_r9", orig_contract,
+            [
+                {"origin_h3_cell": f"{c9_uccle}::BIGINT", "origin_anchor_h3_cell": f"{c9_uccle}::BIGINT", "infra_types": "['residential', 'route_bus']::VARCHAR[]"},
+                {"origin_h3_cell": f"{c9_out_of_toi}::BIGINT", "origin_anchor_h3_cell": f"{c9_out_of_toi}::BIGINT", "infra_types": "['residential']::VARCHAR[]"},
+            ],
+        )
         self.db.execute(f"COPY mock_orig_r9 TO '{(orig_dir / 'routing_origins_res9.parquet').as_posix()}' (FORMAT PARQUET)")
 
         run_map_res8_cube(self.config, run_dir, "map_res8_cube", {"build_entity_store": ent_dir, "build_division_store": div_dir, "build_isochrone_origins": orig_dir})
@@ -65,6 +77,8 @@ class TestToolStats01CubeReports(BaseGeoETLTest):
         assert cube_path.exists()
 
         self.db.execute(f"CREATE OR REPLACE TEMP VIEW v_cube AS SELECT * FROM read_parquet('{cube_path.as_posix()}')")
+        orig_cells = [int(r[0]) for r in self.db.execute("SELECT DISTINCT h3_cell FROM v_cube WHERE report_id = 'build_isochrone_origins'").fetchall()]
+        assert orig_cells == [c9_uccle]
         addr_cube_row = self.db.execute("SELECT dim_1, dim_2, dim_3, dim_4, SUM(n_obs) FROM v_cube WHERE report_id = 'addresses_address' AND h3_res = 10 GROUP BY 1, 2, 3, 4").fetchone()
         assert addr_cube_row == ("1180", "Avenue Winston Churchill", "false", "Uccle", 1)
 

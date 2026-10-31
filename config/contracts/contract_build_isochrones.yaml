@@ -1,13 +1,27 @@
 # config/contracts/contract_build_isochrones.yaml
-# VERSION ID: 12
+# VERSION ID: 13
 document:
   title: "GeoParquet Data Contracts - Valhalla Raw WKB Isochrones"
-  description: "Contrat d'extraction brute I/O Valhalla (valhalla_raw_wkb) [GLOBAL-ARC-47]. Stocke la géométrie brute validée en EPSG:3812 [GLOBAL-ARC-10] [GLOBAL-ARC-37] et l'indicateur d'îlot topologique [REG-VAL-07], triés par origin_h3_cell, costing, contour [GLOBAL-ARC-50]."
+  description: "Contrat d'extraction brute I/O Valhalla (valhalla_raw_wkb) [GLOBAL-ARC-47] avec olap_contract [TOOL-STATS-01]. Stocke la géométrie brute validée en EPSG:3812 [GLOBAL-ARC-10] [GLOBAL-ARC-37] et l'indicateur d'îlot topologique [REG-VAL-07], triés par origin_h3_cell, costing, contour [GLOBAL-ARC-50]."
 
 contracts:
   - executor: "exec_build_isochrones"
     contract_id: "valhalla_raw_wkb"
     theme: "ALL_ACTIVE_THEMES"
+    file_pattern: "31_build_isochrones/isochrones_*.parquet"
+    olap_contract:
+      enabled: true
+      stage_id: "build_isochrones"
+      grain_mode: "isochrone_origin"
+      h3_scalar_col: "origin_h3_cell"
+      h3_native_res: [8, 9]
+      division_join_col: "origin_h3_cell"
+      toi_bounded: true
+      allow_array_unnest: false
+      dimensions:
+        - report_id: "build_isochrones"
+          dimension_cols: ["costing", "contour", "is_island"]
+          measure_expr: "COUNT(*)"
     metadata:
       target_crs: "EPSG:3812"
       geometry: "Strict Polygon (WKB/GEOMETRY)"

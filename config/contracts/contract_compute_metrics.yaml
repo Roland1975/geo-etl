@@ -1,14 +1,28 @@
 # config/contracts/contract_compute_metrics.yaml
-# VERSION ID: 03
+# VERSION ID: 04
 document:
   title: "GeoParquet Data Contract - Accessibility Metrics (Stage 40)"
-  description: "Contrat SSOT des 14 compteurs scalaires d'accessibilité multimodale par origine H3 [REG-METRICS-01]."
+  description: "Contrat SSOT des 14 compteurs scalaires d'accessibilité multimodale par origine H3 avec olap_contract [REG-METRICS-01] [TOOL-STATS-01]."
 
 contracts:
   - contract_id: "accessibility_metrics"
     executor: "exec_compute_metrics"
     theme: "metrics"
     type: "accessibility"
+    file_pattern: "40_compute_metrics/metrics_*.parquet"
+    olap_contract:
+      enabled: true
+      stage_id: "compute_metrics"
+      grain_mode: "isochrone_origin"
+      h3_scalar_col: "origin_h3_cell"
+      h3_native_res: [8, 9]
+      division_join_col: "origin_h3_cell"
+      toi_bounded: true
+      allow_array_unnest: false
+      dimensions:
+        - report_id: "compute_metrics"
+          dimension_cols: ["costing", "contour", "metric_domain", "metric_category"]
+          measure_expr: "COUNT(*)"
     metadata:
       target_crs: "None (H3 Indexed)"
       geometry: "None (Scalar Metrics)"

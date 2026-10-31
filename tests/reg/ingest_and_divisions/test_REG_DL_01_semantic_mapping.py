@@ -1,5 +1,5 @@
 # tests/reg/ingest_and_divisions/test_REG_DL_01_semantic_mapping.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from typing import Any, Dict
 
@@ -9,7 +9,7 @@ from tests.base_test import BaseGeoETLTest
 
 
 class TestRegDl01SemanticMapping(BaseGeoETLTest):
-    """[REG-DL-01] Validates Overture 2026-10-21.0 taxonomy.primary, ST_Intersects division_area, and SNCB standard_gauge rail replacement."""
+    """[REG-DL-01] & [GLOBAL-DEF-TOI] Validates Overture 2026-10-21.0 taxonomy.primary, TOI spatial filtering, and SNCB rail replacement."""
 
     def test_REG_DL_01_data_driven_semantic_mapping(self) -> None:
         out_file = self.tmp_path / "mapped_test.parquet"
@@ -62,6 +62,7 @@ class TestRegDl01SemanticMapping(BaseGeoETLTest):
             "mock_raw_seg_rail", seg_raw_contract,
             [
                 {"id": "'rail_line_26'", "geometry": "ST_GeomFromText('LINESTRING(4.35 50.80, 4.36 50.81)')", "version": "1", "names": "{'primary': 'Ligne 26 SNCB'}", "subtype": "'rail'", "class": "'standard_gauge'", "service": "NULL"},
+                {"id": "'rail_out_toi'", "geometry": "ST_GeomFromText('LINESTRING(3.80 50.40, 3.85 50.41)')", "version": "1", "names": "{'primary': 'Hors TOI'}", "subtype": "'rail'", "class": "'standard_gauge'", "service": "NULL"},
                 {"id": "'tram_track_51'", "geometry": "ST_GeomFromText('LINESTRING(4.34 50.81, 4.35 50.81)')", "version": "1", "names": "{'primary': 'Voie Tram'}", "subtype": "'rail'", "class": "'tram'", "service": "NULL"},
                 {"id": "'rail_yard_1'", "geometry": "ST_GeomFromText('LINESTRING(4.35 50.80, 4.355 50.805)')", "version": "1", "names": "{'primary': 'Voie de garage'}", "subtype": "'rail'", "class": "'standard_gauge'", "service": "'yard'"},
             ],
@@ -79,6 +80,7 @@ class TestRegDl01SemanticMapping(BaseGeoETLTest):
             {"id": "VARCHAR", "geometry": "GEOMETRY", "theme": "VARCHAR", "type": "VARCHAR", "version": "INTEGER", "misc": "STRUCT(operator VARCHAR, route_short_name VARCHAR, route_long_name VARCHAR, route_type VARCHAR)"},
             [
                 {"id": "'STIB_51'", "geometry": "ST_GeomFromText('LINESTRING(4.34 50.81, 4.35 50.81)')", "theme": "'transit'", "type": "'route'", "version": "1", "misc": "{'operator': 'STIB', 'route_short_name': '51', 'route_long_name': 'Stade - Van Haelen', 'route_type': '0'}"},
+                {"id": "'TEC_OUT_TOI'", "geometry": "ST_GeomFromText('LINESTRING(3.80 50.40, 3.85 50.41)')", "theme": "'transit'", "type": "'route'", "version": "1", "misc": "{'operator': 'TEC', 'route_short_name': '1', 'route_long_name': 'Mons', 'route_type': '3'}"},
                 {"id": "'SNCB_chord_1'", "geometry": "ST_GeomFromText('LINESTRING(4.30 50.75, 4.40 50.85)')", "theme": "'transit'", "type": "'route'", "version": "1", "misc": "{'operator': 'SNCB', 'route_short_name': 'IC', 'route_long_name': 'Chord Line', 'route_type': '2'}"},
             ],
         )
@@ -87,6 +89,6 @@ class TestRegDl01SemanticMapping(BaseGeoETLTest):
         out_tr_file = self.tmp_path / "mapped_transit_route.parquet"
         assert proc.process_raw_download(tr_raw_pq, out_tr_file, tr_contract) == 2
         rail_rows = self.db.execute(
-            f"SELECT id, misc.operator, misc.route_type FROM read_parquet('{out_tr_file.as_posix()}') WHERE misc.route_type = 'route_rail'"
+            f"SELECT id, h3_cell > 0, has_name, misc.operator, misc.route_type FROM read_parquet('{out_tr_file.as_posix()}') WHERE misc.route_type = 'route_rail'"
         ).fetchall()
-        assert rail_rows == [("SNCB_rail_line_26", "SNCB", "route_rail")]
+        assert rail_rows == [("SNCB_rail_line_26", True, True, "SNCB", "route_rail")]

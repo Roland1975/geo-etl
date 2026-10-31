@@ -1,5 +1,5 @@
 # core/audit/utils_parquet_contracts.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import re
 from pathlib import Path
@@ -13,7 +13,8 @@ def normalize_executor_id(exec_name: str) -> str:
 
 def load_ssot_contracts_yaml(contracts_dir: Path = Path("config/contracts")) -> Dict[str, Any]:
     """
-    [GLOBAL-ARC-30] & [GLOBAL-ARC-31] Loads and consolidates all fractal YAML contract definitions.
+    [GLOBAL-ARC-30], [GLOBAL-ARC-31] & [TOOL-STATS-01] Loads and consolidates all fractal YAML
+    contract definitions and indexes declarative olap_contract blocks by stage_id.
     """
     if not contracts_dir.exists():
         raise FileNotFoundError(f"[GLOBAL-ARC-30] SSOT Contracts directory missing: {contracts_dir}")
@@ -21,7 +22,7 @@ def load_ssot_contracts_yaml(contracts_dir: Path = Path("config/contracts")) -> 
     if not yaml_files:
         raise FileNotFoundError(f"[GLOBAL-ARC-30] No SSOT Contract YAMLs found in: {contracts_dir}")
 
-    consolidated: Dict[str, Any] = {"contracts": []}
+    consolidated: Dict[str, Any] = {"contracts": [], "olap_contracts": {}}
     for yf in yaml_files:
         with open(yf, "r", encoding="utf-8") as f:
             data = yaml.safe_load(f)
@@ -32,8 +33,16 @@ def load_ssot_contracts_yaml(contracts_dir: Path = Path("config/contracts")) -> 
             consolidated["document"]["title"] = "GeoParquet Data Contracts (SSOT)"
         if "contracts" in data and isinstance(data["contracts"], list):
             consolidated["contracts"].extend(data["contracts"])
+            for c in data["contracts"]:
+                if isinstance(c, dict) and isinstance(c.get("olap_contract"), dict):
+                    oc = c["olap_contract"]
+                    stg_id = str(oc.get("stage_id", "")).strip()
+                    if stg_id and stg_id not in consolidated["olap_contracts"]:
+                        consolidated["olap_contracts"][stg_id] = {
+                            "file_pattern": c.get("file_pattern", f"*{stg_id}/*.parquet"),
+                            "olap_contract": oc,
+                        }
     return consolidated
-
 
 def resolve_contract_columns(
     data: Dict[str, Any],

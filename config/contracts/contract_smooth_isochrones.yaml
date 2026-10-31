@@ -1,13 +1,27 @@
 # config/contracts/contract_smooth_isochrones.yaml
-# VERSION ID: 04
+# VERSION ID: 05
 document:
   title: "GeoParquet Data Contracts - Adaptive Isochrone Hulls"
-  description: "Contrat des enveloppes morphologiques adaptatives en EPSG:3812 (valhalla_smooth_hull) [GLOBAL-ARC-10] [GLOBAL-ARC-37] [GLOBAL-ARC-47] [REG-VAL-06]. Étape CPU optionnelle désactivable via Feature Toggle."
+  description: "Contrat des enveloppes morphologiques adaptatives en EPSG:3812 (valhalla_smooth_hull) avec olap_contract [GLOBAL-ARC-10] [GLOBAL-ARC-37] [GLOBAL-ARC-47] [REG-VAL-06] [TOOL-STATS-01]. Étape CPU optionnelle désactivable via Feature Toggle."
 
 contracts:
   - executor: "exec_smooth_isochrones"
     contract_id: "valhalla_smooth_hull"
     theme: "ALL_ACTIVE_THEMES"
+    file_pattern: "33_smooth_isochrones/isochrones_*.parquet"
+    olap_contract:
+      enabled: true
+      stage_id: "smooth_isochrones"
+      grain_mode: "isochrone_origin"
+      h3_scalar_col: "origin_h3_cell"
+      h3_native_res: [8, 9]
+      division_join_col: "origin_h3_cell"
+      toi_bounded: true
+      allow_array_unnest: false
+      dimensions:
+        - report_id: "smooth_isochrones"
+          dimension_cols: ["costing", "contour", "is_island"]
+          measure_expr: "COUNT(*)"
     metadata:
       target_crs: "EPSG:3812"
       geometry: "Strict Polygon"

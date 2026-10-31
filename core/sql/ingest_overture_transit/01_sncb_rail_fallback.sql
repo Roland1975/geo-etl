@@ -1,6 +1,6 @@
 -- core/sql/ingest_overture_transit/01_sncb_rail_fallback.sql
--- VERSION ID: 04
--- [REG-DL-01] Replaces coarse GTFS rail chords with physical Overture standard_gauge rail segments (including h3_cell Res 9).
+-- VERSION ID: 05
+-- [REG-DL-01] & [GLOBAL-DEF-TOI] Replaces coarse GTFS rail chords with TOI-bounded physical Overture standard_gauge rail segments.
 
 DELETE FROM tmp_ingest_mapped
 WHERE misc.route_type = 'route_rail'
@@ -10,7 +10,7 @@ INSERT INTO tmp_ingest_mapped
 SELECT
     ('SNCB_' || id)::VARCHAR AS id,
     COALESCE(
-        h3_latlng_to_cell_udf(ST_Y(ST_Centroid(geometry)), ST_X(ST_Centroid(geometry)), 9),
+        h3_latlng_to_cell_udf(ST_Y(ST_Centroid({centroid_geom})), ST_X(ST_Centroid({centroid_geom})), 9),
         0
     )::BIGINT AS h3_cell,
     ST_Multi(geometry)::GEOMETRY('OGC:CRS84') AS geometry,

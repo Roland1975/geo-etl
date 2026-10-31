@@ -1,13 +1,27 @@
 # config/contracts/contract_build_context_store_res10.yaml
-# VERSION ID: 03
+# VERSION ID: 04
 document:
   title: "GeoParquet Data Contracts - Context Store Res 10 (STRUCT & MAP)"
-  description: "Contrat de l'étape build_context_store_res10 synthétisant par cellule H3 Résolution 10 les profils structurés (building_type incluant has_bld_unclassified et l'imputation SuperEntity, topology_type incluant les 4 drapeaux d'orphelins/diagnostic, transportation_type) et les drapeaux d'accessibilité multimodale (MAP(VARCHAR, BOOLEAN)) [REG-WIDE-01] [REG-SUPER-01] [GLOBAL-ARC-36]."
+  description: "Contrat de l'étape build_context_store_res10 synthétisant par cellule H3 Résolution 10 les profils structurés, les drapeaux d'accessibilité multimodale (MAP(VARCHAR, BOOLEAN)) et olap_contract [REG-WIDE-01] [REG-SUPER-01] [GLOBAL-ARC-36] [TOOL-STATS-01]."
 
 contracts:
   - executor: "exec_build_context_store_res10"
     contract_id: "context_store_res10"
     theme: "ALL_ACTIVE_THEMES"
+    file_pattern: "51_build_context_store_res10/context_store_res10.parquet"
+    olap_contract:
+      enabled: true
+      stage_id: "build_context_store_res10"
+      grain_mode: "spatial_cell_fanout"
+      h3_scalar_col: "h3_res10"
+      h3_native_res: 10
+      division_join_col: "h3_res9"
+      toi_bounded: true
+      allow_array_unnest: false
+      dimensions:
+        - report_id: "build_context_store_res10"
+          dimension_cols: ["has_bld_residential", "is_face_to_secondary", "is_facing_road_with_tram", "has_orphan_address", "has_orphan_poi"]
+          measure_expr: "COUNT(*)"
     metadata:
       target_crs: "None"
       geometry: "None (Tabular STRUCT & MAP)"

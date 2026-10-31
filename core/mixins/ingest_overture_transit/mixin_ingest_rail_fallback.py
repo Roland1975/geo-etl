@@ -1,5 +1,5 @@
 # core/mixins/ingest_overture_transit/mixin_ingest_rail_fallback.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from pathlib import Path
@@ -11,7 +11,7 @@ _RAIL_FALLBACK_SQL = Path("core/sql/ingest_overture_transit/01_sncb_rail_fallbac
 
 
 class IngestRailFallbackMixin:
-    """[REG-DL-01] & [GLOBAL-ARC-31] Orthogonal Overture standard_gauge rail replacement mixin for SNCB routes."""
+    """[REG-DL-01], [GLOBAL-DEF-TOI] & [GLOBAL-ARC-31] Overture standard_gauge rail replacement mixin for SNCB routes."""
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
 
@@ -39,6 +39,16 @@ class IngestRailFallbackMixin:
         try:
             seg_cols = set(self.get_relation_columns(f"read_parquet('{seg_str}')"))
             extra_clauses: List[str] = []
+            centroid_geom = "geometry"
+            if "global.toi" in self.config:
+                min_lon, min_lat, max_lon, max_lat = [float(x) for x in self.config["global.toi"]]
+                toi_env = f"ST_MakeEnvelope({min_lon}, {min_lat}, {max_lon}, {max_lat})"
+                extra_clauses.append(
+                    f"AND ST_XMax(geometry) >= {min_lon} AND ST_XMin(geometry) <= {max_lon} "
+                    f"AND ST_YMax(geometry) >= {min_lat} AND ST_YMin(geometry) <= {max_lat} "
+                    f"AND ST_Intersects(geometry, {toi_env})"
+                )
+                centroid_geom = f"ST_Intersection(geometry, {toi_env})"
             if "subclass" in seg_cols:
                 extra_clauses.append(
                     "AND LOWER(COALESCE(CAST(subclass AS VARCHAR), '')) "
@@ -48,7 +58,11 @@ class IngestRailFallbackMixin:
                 extra_clauses.append("AND service IS NULL")
             sql_tpl = _RAIL_FALLBACK_SQL.read_text(encoding="utf-8")
             self.conn.execute(
-                sql_tpl.format(seg_str=seg_str, extra_rail_filters=" ".join(extra_clauses))
+                sql_tpl.format(
+                    seg_str=seg_str,
+                    centroid_geom=centroid_geom,
+                    extra_rail_filters=" ".join(extra_clauses),
+                )
             )
         except duckdb.Error as e:
             logger.debug(f"[REG-DL-01] Overture rail segment replacement skipped: {e}")
