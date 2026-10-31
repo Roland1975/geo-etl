@@ -1,5 +1,5 @@
 # core/logic_build_super_entity_store.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import logging
 from pathlib import Path
@@ -21,9 +21,7 @@ from core.utils.utils_super_entity import (
 )
 
 logger = logging.getLogger(__name__)
-_MATCHING_SQL = Path("core/sql/build_super_entity_store_matching.sql")
-_ATOMIC_SQL = Path("core/sql/build_super_entity_store_atomic.sql")
-_SITES_SQL = Path("core/sql/build_super_entity_store_sites.sql")
+_SUPER_SQL_DIR = Path("core/sql/super_entity")
 
 __all__ = ["ROLE_MAP", "SuperEntityStoreProcessor"]
 
@@ -77,26 +75,31 @@ class SuperEntityStoreProcessor(
             return
 
         hosting_sql = ", ".join(f"'{c}'" for c in hosting_cats) if hosting_cats else "''"
-        matching_sql = _MATCHING_SQL.read_text(encoding="utf-8").format(
-            pass2_bld_m=float(radii["pass2_meta_building_m"]),
-            pass2_lu_m=float(radii["pass2_meta_land_use_m"]),
-            pass3_prox_m=float(radii["pass3_strict_proximity_m"]),
-            pass1_tol_m=float(weights["pass1_containment_tol_m"]),
-            pass1_min_score=float(weights["pass1_min_score"]),
-            pass3_min_score=float(weights["pass3_min_score"]),
-            domain_match_score=float(weights["domain_match_score"]),
-            hosting_compat_score=float(weights["hosting_compat_score"]),
-            house_number_bonus=float(weights["house_number_bonus"]),
-            lex_threshold=lex_threshold,
-            hosting_cats_sql=hosting_sql,
-        )
-        self.conn.execute(matching_sql)
-        self.conn.execute(
-            _ATOMIC_SQL.read_text(encoding="utf-8").format(out_atomic_table=out_atomic_table)
-        )
-        self.conn.execute(
-            _SITES_SQL.read_text(encoding="utf-8").format(out_sites_table=out_sites_table)
-        )
+        fmt_params = {
+            "pass2_bld_m": float(radii["pass2_meta_building_m"]),
+            "pass2_lu_m": float(radii["pass2_meta_land_use_m"]),
+            "pass3_prox_m": float(radii["pass3_strict_proximity_m"]),
+            "pass1_tol_m": float(weights["pass1_containment_tol_m"]),
+            "pass1_min_score": float(weights["pass1_min_score"]),
+            "pass3_min_score": float(weights["pass3_min_score"]),
+            "domain_match_score": float(weights["domain_match_score"]),
+            "hosting_compat_score": float(weights["hosting_compat_score"]),
+            "house_number_bonus": float(weights["house_number_bonus"]),
+            "lex_threshold": lex_threshold,
+            "hosting_cats_sql": hosting_sql,
+            "out_atomic_table": out_atomic_table,
+            "out_sites_table": out_sites_table,
+        }
+        for sql_fname in (
+            "05_matching_addresses.sql",
+            "06_matching_pois.sql",
+            "07_reconcile_buildings.sql",
+            "08_atomic_views.sql",
+            "09_atomic_table.sql",
+            "10_sites_table.sql",
+        ):
+            self.conn.execute((_SUPER_SQL_DIR / sql_fname).read_text(encoding="utf-8").format(**fmt_params))
+
         log_perf(
             "1. Dual-Table SuperEntity & SuperPOI Consolidation",
             t0,

@@ -1,5 +1,5 @@
 # core/logic_topology_face_to_face.py
-# VERSION ID: 36
+# VERSION ID: 38
 
 import logging
 from pathlib import Path
@@ -14,7 +14,7 @@ from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import format_dual_docker_telemetry, log_perf
 
 logger = logging.getLogger(__name__)
-_TABLE_B_SQL = Path("core/sql/topology_face_to_face_table_b.sql")
+_TOPO_SQL_DIR = Path("core/sql/topology_face_to_face")
 
 
 class TopologyProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor):
@@ -77,20 +77,10 @@ class TopologyProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor):
             road_id_expr = self.resolve_entity_id_expr(road_expr, cols=road_cols)
             res_m = self.conn.execute(f"DESCRIBE SELECT misc FROM {road_expr}").fetchone() if "misc" in road_cols else None
             m_keys = set(get_top_level_struct_keys(str(res_m[1]))) if res_m else set()
-            st_fr_expr = (
-                "FIRST(COALESCE(NULLIF(TRIM(CAST(misc.name_fr AS VARCHAR)), ''), NULLIF(TRIM(CAST(misc.name AS VARCHAR)), '')))"
-                if "name_fr" in m_keys
-                else ("FIRST(NULLIF(TRIM(CAST(misc.name AS VARCHAR)), ''))" if "name" in m_keys else "NULL::VARCHAR")
-            )
-            st_nl_expr = (
-                "FIRST(COALESCE(NULLIF(TRIM(CAST(misc.name_nl AS VARCHAR)), ''), NULLIF(TRIM(CAST(misc.name AS VARCHAR)), '')))"
-                if "name_nl" in m_keys
-                else ("FIRST(NULLIF(TRIM(CAST(misc.name AS VARCHAR)), ''))" if "name" in m_keys else "NULL::VARCHAR")
-            )
+            st_fr_expr = "FIRST(COALESCE(NULLIF(TRIM(CAST(misc.name_fr AS VARCHAR)), ''), NULLIF(TRIM(CAST(misc.name AS VARCHAR)), '')))" if "name_fr" in m_keys else ("FIRST(NULLIF(TRIM(CAST(misc.name AS VARCHAR)), ''))" if "name" in m_keys else "NULL::VARCHAR")
+            st_nl_expr = "FIRST(COALESCE(NULLIF(TRIM(CAST(misc.name_nl AS VARCHAR)), ''), NULLIF(TRIM(CAST(misc.name AS VARCHAR)), '')))" if "name_nl" in m_keys else ("FIRST(NULLIF(TRIM(CAST(misc.name AS VARCHAR)), ''))" if "name" in m_keys else "NULL::VARCHAR")
             union_queries = [
-                f"SELECT segment_id, class, {p_lvl} AS pass_level, "
-                f"ST_GeomFromWKB(unnest(ST_LateralOffsetPoints_UDF(ST_AsWKB(geometry), {float(params['distances'][p_lvl - 1])}, {float(params['seg'])}))) AS ray_pt_3812 "
-                f"FROM tmp_worker_roads WHERE class = '{r_cls}'"
+                f"SELECT segment_id, class, {p_lvl} AS pass_level, ST_GeomFromWKB(unnest(ST_LateralOffsetPoints_UDF(ST_AsWKB(geometry), {float(params['distances'][p_lvl - 1])}, {float(params['seg'])}))) AS ray_pt_3812 FROM tmp_worker_roads WHERE class = '{r_cls}'"
                 for r_cls, params in road_params.items() for p_lvl in params["active_passes"]
             ]
             if not union_queries:
@@ -98,11 +88,8 @@ class TopologyProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor):
                 return
 
             self.conn.execute(
-                f"CREATE OR REPLACE TEMP TABLE tmp_roads_base AS "
-                f"SELECT {road_id_expr}::VARCHAR AS segment_id, FIRST(misc['class'])::VARCHAR AS class, "
-                f"{st_fr_expr}::VARCHAR AS street_fr, {st_nl_expr}::VARCHAR AS street_nl, "
-                f"ST_Multi(ST_LineMerge(ST_Union_Agg(geometry)))::GEOMETRY('EPSG:3812') AS geometry "
-                f"FROM {road_expr} WHERE geometry IS NOT NULL GROUP BY 1"
+                f"CREATE OR REPLACE TEMP TABLE tmp_roads_base AS SELECT {road_id_expr}::VARCHAR AS segment_id, FIRST(misc['class'])::VARCHAR AS class, "
+                f"{st_fr_expr}::VARCHAR AS street_fr, {st_nl_expr}::VARCHAR AS street_nl, ST_Multi(ST_LineMerge(ST_Union_Agg(geometry)))::GEOMETRY('EPSG:3812') AS geometry FROM {road_expr} WHERE geometry IS NOT NULL GROUP BY 1"
             )
             res_merged = self.conn.execute("SELECT COUNT(*) FROM tmp_roads_base").fetchone()
             total_roads = int(res_merged[0]) if res_merged else 0
@@ -134,15 +121,12 @@ class TopologyProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor):
             if bld_h3_col.startswith("h3_res") and bld_h3_col[6:].isdigit():
                 active_res = int(bld_h3_col[6:])
 
-            table_b_tpl = _TABLE_B_SQL.read_text(encoding="utf-8").strip().rstrip(";")
-            self.conn.execute(
-                f"CREATE TABLE {out_table_b} AS "
-                f"{table_b_tpl.format(bld_expr=bld_expr, out_table_a=out_table_a, bld_id_expr=bld_id_expr, bld_h3_col=bld_h3_col, active_res=active_res)}"
-            )
-            self.conn.execute("DROP TABLE IF EXISTS tmp_roads_base")
+            s1_sql = (_TOPO_SQL_DIR / "01_direct_and_fallback_matches.sql").read_text(encoding="utf-8")
+            s2_sql = (_TOPO_SQL_DIR / "02_occlusion_and_facing_store.sql").read_text(encoding="utf-8")
+            self.conn.execute(s1_sql.format(bld_expr=bld_expr, out_table_a=out_table_a, bld_id_expr=bld_id_expr, bld_h3_col=bld_h3_col, active_res=active_res))
+            self.conn.execute(s2_sql.format(out_table_b=out_table_b))
+            self.conn.execute("DROP VIEW IF EXISTS v_topo_raw_matches; DROP TABLE IF EXISTS tmp_roads_base")
             log_perf("2. Building-Centric Cross-Join & 1-N Occlusion (Table B)", t0, context_id, conn=self.conn)
         except Exception as e:
             logger.error(f"[GLOBAL-ARC-27] Critical failure during Topology Face-to-Face extraction: {e}")
-            raise RuntimeError(
-                f"[GLOBAL-ARC-27] Critical failure during Topology Face-to-Face extraction: {e}"
-            ) from e
+            raise RuntimeError(f"[GLOBAL-ARC-27] Critical failure during Topology Face-to-Face extraction: {e}") from e

@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_stem_ast_auditor.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import ast
 from pathlib import Path
@@ -11,8 +11,7 @@ from tools.mixins.audit_workspace.mixin_stray_scanner import EXPECTED_MIXIN_SUBD
 class StemAstAuditorMixin:
     """
     [GLOBAL-ARC-31] Audits unique module stems, target mixin subpackages,
-    orthogonal micro-mixin inheritance (zero sibling inheritance in mixin_*.py),
-    zero Callable signature shadowing in tools/mixins/, and 1..2 def AST bounds.
+    orthogonal micro-mixin AST bounds, and 1..2 def functional micro-modules in core/utils/[cite: 1].
     """
 
     @staticmethod
@@ -24,12 +23,10 @@ class StemAstAuditorMixin:
             errs.append(f"{rel_m}: filename must start with 'mixin_'")
         tree = ast.parse(mf.read_text(encoding="utf-8"), filename=rel_m)
         cls_nodes = [
-            n for n in tree.body
-            if isinstance(n, ast.ClassDef) and n.name.endswith("Mixin")
+            n for n in tree.body if isinstance(n, ast.ClassDef) and n.name.endswith("Mixin")
         ]
         top_funcs = [
-            n.name for n in tree.body
-            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+            n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
         ]
         if len(cls_nodes) != 1 or top_funcs:
             errs.append(
@@ -48,9 +45,7 @@ class StemAstAuditorMixin:
                     f"(causes C3 MRO conflicts; assemble siblings in __init__.py or host class)"
                 )
             if rel_m.startswith("tools/mixins/") and base_names:
-                errs.append(
-                    f"{rel_m}: tools micro-mixin must have 0 base classes (found {base_names})"
-                )
+                errs.append(f"{rel_m}: tools micro-mixin must have 0 base classes (found {base_names})")
             if rel_m.startswith("tools/mixins/"):
                 for stmt in c_node.body:
                     if isinstance(stmt, ast.AnnAssign) and "Callable" in ast.unparse(stmt.annotation):
@@ -59,8 +54,7 @@ class StemAstAuditorMixin:
                             f"(shadows method signatures in MRO; use cls: Any)"
                         )
         defs = [
-            n.name for n in ast.walk(tree)
-            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+            n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
         ]
         if not (1 <= len(defs) <= 2):
             errs.append(f"{rel_m}: expected 1 <= count(def) <= 2, found {len(defs)} ({defs})")
@@ -96,4 +90,18 @@ class StemAstAuditorMixin:
         for mf in mixin_micro_files:
             rel_m = mf.relative_to(root_dir).as_posix()
             ast_errors.extend(cls._audit_single_mixin_ast(mf, rel_m, pkg_classes.get(mf.parent, set())))
+
+        utils_root = root_dir / "core/utils"
+        if utils_root.exists():
+            for uf in sorted(utils_root.rglob("*.py")):
+                if uf.name == "__init__.py":
+                    continue
+                rel_u = uf.relative_to(root_dir).as_posix()
+                u_tree = ast.parse(uf.read_text(encoding="utf-8"), filename=rel_u)
+                u_defs = [n.name for n in ast.walk(u_tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+                if uf.parent == utils_root:
+                    if u_defs:
+                        ast_errors.append(f"{rel_u}: facade must have 0 def, found {u_defs}")
+                elif not (1 <= len(u_defs) <= 2):
+                    ast_errors.append(f"{rel_u}: core/utils micro-module must have 1..2 def, found {len(u_defs)}")
         return stem_map, dup_stems, missing_subdirs, mixin_micro_files, ast_errors

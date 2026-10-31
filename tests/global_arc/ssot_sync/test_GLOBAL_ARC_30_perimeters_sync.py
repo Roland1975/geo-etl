@@ -1,5 +1,5 @@
 # tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import re
 from pathlib import Path
@@ -12,7 +12,7 @@ from tests.global_arc.ssot_sync.mixin_ssot_sync import SsotSyncSuiteMixin
 
 
 class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
-    """[GLOBAL-ARC-30] Bidirectional Code <-> SSOT YAML perimeters synchronization for ARC-36/43/44/48/49."""
+    """[GLOBAL-ARC-30] Bidirectional Code <-> SSOT YAML perimeters synchronization for ARC-36/43/44/48/49[cite: 1]."""
 
     def test_GLOBAL_ARC_30_bidirectional_perimeters_sync(self) -> None:
         cfg = load_config(apply_override=False)
@@ -40,9 +40,14 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
             exec_p, logic_p = Path(f"executors/exec_{stage_id}.py"), Path(f"core/logic_{stage_id}.py")
             exec_c = read_code_without_comments(exec_p) if exec_p.exists() else ""
             logic_c = read_code_without_comments(logic_p) if logic_p.exists() else ""
+            mixin_dir = Path(f"core/mixins/{stage_id}")
+            mixin_c = "\n".join(
+                read_code_without_comments(mf) for mf in sorted(mixin_dir.glob("*.py"))
+            ) if mixin_dir.exists() else ""
             sql_c = "\n".join(
                 read_code_without_comments(sf, strip_sql_comments=True)
-                for sf in Path("core/sql").glob(f"{stage_id}*.sql")
+                for sf in sorted(Path("core/sql").rglob("*.sql"))
+                if stage_id in sf.as_posix()
             )
             if "export_and_validate(" in exec_c or "ParquetContractValidator.validate_file(" in exec_c:
                 code_36.add(stage_id)
@@ -52,7 +57,7 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 code_44.add(stage_id)
             if "run_spawn_process_pool(" in logic_c:
                 code_48.add(stage_id)
-            if udf_re.search(f"{exec_c}\n{logic_c}\n{sql_c}"):
+            if udf_re.search(f"{exec_c}\n{logic_c}\n{mixin_c}\n{sql_c}"):
                 code_49.add(stage_id)
 
         violations: List[str] = []

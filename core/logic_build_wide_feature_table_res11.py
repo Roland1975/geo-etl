@@ -1,5 +1,5 @@
 # core/logic_build_wide_feature_table_res11.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 import logging
 from pathlib import Path
@@ -89,29 +89,16 @@ class WideFeatureTableRes11Processor(WideFeatureTableRes11Mixin, BaseWideContext
             + [f"COALESCE(tr.has_stop_{m}, FALSE)::BOOLEAN AS has_stop_{m}" for m in TRANSIT_MODES]
         )
         flag_cols = ParquetContractValidator.get_accessibility_flag_columns(self.config)
-        if flag_cols:
-            flag_proj = ", ".join([
-                f"COALESCE(map_extract(c.accessibility_flags, {repr(fc)})[1], FALSE)::BOOLEAN AS {fc}"
-                for fc in flag_cols
-            ])
-            extra_flags = f", {flag_proj}"
-        else:
-            extra_flags = ""
+        flag_proj = ", ".join([
+            f"COALESCE(map_extract(c.accessibility_flags, {repr(fc)})[1], FALSE)::BOOLEAN AS {fc}"
+            for fc in flag_cols
+        ])
+        extra_flags = f", {flag_proj}" if flag_cols else ""
 
         self.conn.execute(
-            f"CREATE TABLE {output_table_name} AS "
-            f"SELECT c.h3_res11::BIGINT AS h3_res11, c.h3_res10::BIGINT AS h3_res10, "
-            f"c.h3_res9::BIGINT AS h3_res9, c.h3_res8::BIGINT AS h3_res8, "
-            f"{bld_select}, {topo_select}, {tr_select}{extra_flags} "
-            f"FROM tmp_target_res11 c "
-            f"LEFT JOIN tmp_res11_bld_topo bt ON c.h3_res11 = bt.h3_res11 "
-            f"LEFT JOIN tmp_res11_trans tr ON c.h3_res11 = tr.h3_res11 "
-            f"LEFT JOIN tmp_res11_orphan_diag od ON c.h3_res11 = od.h3_res11 "
-            f"ORDER BY c.h3_res11, c.h3_res10, c.h3_res9, c.h3_res8"
+            f"CREATE TABLE {output_table_name} AS SELECT c.h3_res11::BIGINT AS h3_res11, c.h3_res10::BIGINT AS h3_res10, "
+            f"c.h3_res9::BIGINT AS h3_res9, c.h3_res8::BIGINT AS h3_res8, {bld_select}, {topo_select}, {tr_select}{extra_flags} "
+            f"FROM tmp_target_res11 c LEFT JOIN tmp_res11_bld_topo bt ON c.h3_res11 = bt.h3_res11 LEFT JOIN tmp_res11_trans tr ON c.h3_res11 = tr.h3_res11 "
+            f"LEFT JOIN tmp_res11_orphan_diag od ON c.h3_res11 = od.h3_res11 ORDER BY c.h3_res11, c.h3_res10, c.h3_res9, c.h3_res8"
         )
-        log_perf(
-            "1. Targeted Res 11 C++ Clipping & Flat Boolean Unpacking",
-            t0,
-            "build_wide_feature_table_res11",
-            conn=self.conn,
-        )
+        log_perf("1. Targeted Res 11 C++ Clipping & Flat Boolean Unpacking", t0, "build_wide_feature_table_res11", conn=self.conn)

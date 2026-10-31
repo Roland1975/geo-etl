@@ -1,5 +1,5 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import ast
 from pathlib import Path
@@ -17,6 +17,7 @@ from core.logic_reduce_res8_reports import Res8ReportsReduceProcessor
 from core.logic_topology_face_to_face import TopologyProcessor
 from core.mixins.base_processor import SchemaIntrospectionMixin
 from tests.base_test import BaseGeoETLTest
+from tools.audit_fractal import AuditFractalTool
 from tools.audit_overture import AuditOvertureTool
 from tools.audit_workspace import AuditWorkspaceTool
 from tools.base_tool import BaseCLITool
@@ -36,7 +37,7 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
     2. Orthogonal micro-mixins (zero sibling inheritance inside mixin_*.py to prevent C3 MRO conflicts),
     3. Zero ': Callable' attribute shadowing in tools/mixins/,
     4. Active rejection of non-orthogonal mixins by AuditWorkspaceTool._audit_single_mixin_ast,
-    5. Valid C3 MRO linearization on all Core Processors and CLI Tools.
+    5. Valid C3 MRO linearization on all Core Processors and CLI Tools[cite: 1].
     """
 
     def test_GLOBAL_ARC_31_no_mro_stub_shadowing_and_orthogonal_mixins(self) -> None:
@@ -92,8 +93,9 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
             assert proc_cls.create_empty_contract_relation is SchemaIntrospectionMixin.create_empty_contract_relation
 
         for tool_cls in (
-            AuditOvertureTool, AuditWorkspaceTool, TransitBaselineTool, ExportCodebaseTool,
-            ExportValidateTool, GenerateDocsTool, NightAuditorTool, SyncHeadersTool, ToggleAliasesTool,
+            AuditFractalTool, AuditOvertureTool, AuditWorkspaceTool, TransitBaselineTool,
+            ExportCodebaseTool, ExportValidateTool, GenerateDocsTool, NightAuditorTool,
+            SyncHeadersTool, ToggleAliasesTool,
         ):
             assert issubclass(tool_cls, BaseCLITool) and len(tool_cls.__mro__) >= 3
 

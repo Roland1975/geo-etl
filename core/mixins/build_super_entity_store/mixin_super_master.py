@@ -1,11 +1,14 @@
 # core/mixins/build_super_entity_store/mixin_super_master.py
-# VERSION ID: 04
+# VERSION ID: 05
 
+from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 from core.audit.utils_audit_txt import get_top_level_struct_keys
 from core.mixins.base_processor import SchemaIntrospectionMixin
 from core.utils.utils_super_entity import ROLE_MAP
+
+_MASTER_INSERT_SQL = Path("core/sql/super_entity/04_master_entities_insert.sql")
 
 
 class SuperEntityMasterMixin(SchemaIntrospectionMixin):
@@ -37,18 +40,8 @@ class SuperEntityMasterMixin(SchemaIntrospectionMixin):
         return c9_e, r8_e, r9_e, r10_e
 
     def _populate_master_entities(self: Any, flt_tables: Dict[str, str], dom_case_sql: str) -> int:
-        self.conn.execute("""
-            CREATE OR REPLACE TEMP TABLE tmp_master_entities (
-                entity_id VARCHAR, entity_role VARCHAR, theme VARCHAR, type VARCHAR, has_name BOOLEAN,
-                primary_cat VARCHAR, secondary_cat VARCHAR, semantic_domain VARCHAR,
-                name VARCHAR, name_fr VARCHAR, name_nl VARCHAR, street_fr VARCHAR, street_nl VARCHAR,
-                street_norm_fr VARCHAR, street_norm_nl VARCHAR, name_norm_fr VARCHAR, name_norm_nl VARCHAR,
-                house_number VARCHAR, unit VARCHAR, postcode VARCHAR, geometry GEOMETRY('EPSG:3812'),
-                xmin DOUBLE, xmax DOUBLE, ymin DOUBLE, ymax DOUBLE,
-                h3_cell BIGINT, h3_res8 BIGINT[], h3_res9 BIGINT[], h3_res10 BIGINT[]
-            )
-        """)
         theme_dims = self.config["global.cube_theme_dimensions"]
+        insert_tpl = _MASTER_INSERT_SQL.read_text(encoding="utf-8")
         for schema_key, role in ROLE_MAP.items():
             if schema_key not in flt_tables:
                 continue
@@ -92,20 +85,13 @@ class SuperEntityMasterMixin(SchemaIntrospectionMixin):
                 else "NULL::VARCHAR"
             )
             c9_e, r8_e, r9_e, r10_e = self._build_h3_agg_exprs(cols)
-            self.conn.execute(f"""
-                INSERT INTO tmp_master_entities
-                WITH agg AS (
-                    SELECT {eid_expr}::VARCHAR AS entity_id, '{role}' AS entity_role, FIRST(theme) AS theme, FIRST(type) AS type,
-                           {hn_expr} AS has_name, {p_expr} AS p_cat, {s_expr} AS s_cat, {nm} AS name, {nm_fr} AS name_fr, {nm_nl} AS name_nl,
-                           {st_fr} AS street_fr, {st_nl} AS street_nl, {num_expr} AS house_number, {unit_expr} AS unit, {pc_expr} AS postcode,
-                           ST_Multi(ST_Union_Agg(geometry))::GEOMETRY('EPSG:3812') AS geometry, {c9_e} AS h3_cell, {r8_e} AS h3_res8, {r9_e} AS h3_res9, {r10_e} AS h3_res10
-                    FROM {tbl} WHERE geometry IS NOT NULL GROUP BY 1
+            self.conn.execute(
+                insert_tpl.format(
+                    eid_expr=eid_expr, role=role, hn_expr=hn_expr, p_expr=p_expr, s_expr=s_expr,
+                    nm=nm, nm_fr=nm_fr, nm_nl=nm_nl, st_fr=st_fr, st_nl=st_nl,
+                    num_expr=num_expr, unit_expr=unit_expr, pc_expr=pc_expr,
+                    c9_e=c9_e, r8_e=r8_e, r9_e=r9_e, r10_e=r10_e, tbl=tbl, dom_case_sql=dom_case_sql,
                 )
-                SELECT entity_id, entity_role, theme, type, has_name, p_cat, s_cat, {dom_case_sql},
-                       name, name_fr, name_nl, street_fr, street_nl, norm_lex(street_fr), norm_lex(street_nl), norm_lex(name_fr), norm_lex(name_nl),
-                       house_number, unit, postcode, geometry, ST_XMin(geometry), ST_XMax(geometry), ST_YMin(geometry), ST_YMax(geometry),
-                       h3_cell, h3_res8, h3_res9, h3_res10
-                FROM agg
-            """)
+            )
         cnt = self.conn.execute("SELECT COUNT(*) FROM tmp_master_entities").fetchone()
         return int(cnt[0]) if cnt else 0

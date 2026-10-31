@@ -1,5 +1,5 @@
 # core/telemetry_docker.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import json
 import logging
@@ -65,10 +65,9 @@ def _sample_single_container(container_name: str) -> Optional[Dict[str, float]]:
             return None
 
     mem_stats = stats.get("memory_stats", {})
-    usage = float(mem_stats.get("usage", 0.0))
     mem_in = mem_stats.get("stats", {})
     cache = float(mem_in.get("inactive_file", mem_in.get("cache", 0.0)))
-    ram_mb = max(0.0, usage - cache) / (1024.0 * 1024.0)
+    ram_mb = max(0.0, float(mem_stats.get("usage", 0.0)) - cache) / (1024.0 * 1024.0)
 
     cpu_stats = stats.get("cpu_stats", {})
     cpu_u = cpu_stats.get("cpu_usage", {})
@@ -76,12 +75,8 @@ def _sample_single_container(container_name: str) -> Optional[Dict[str, float]]:
     online_cpus = cpu_stats.get("online_cpus") or len(cpu_u.get("percpu_usage", [])) or 1
     prev_cpu, prev_sys = _PREV_TICKS.get(container_name, (0.0, 0.0))
     _PREV_TICKS[container_name] = (cpu_total, sys_total)
-    cpu_pct = (
-        ((cpu_total - prev_cpu) / (sys_total - prev_sys)) * float(online_cpus) * 100.0
-        if (prev_sys > 0.0 and sys_total > prev_sys and cpu_total >= prev_cpu) else 0.0
-    )
+    cpu_pct = (((cpu_total - prev_cpu) / (sys_total - prev_sys)) * float(online_cpus) * 100.0) if (prev_sys > 0.0 and sys_total > prev_sys and cpu_total >= prev_cpu) else 0.0
     return {"ram_mb": round(ram_mb, 1), "cpu_percent": round(cpu_pct, 1)}
-
 
 def _refresh_all_containers_once() -> None:
     updated: Dict[str, Any] = {"timestamp": time.time()}
@@ -128,15 +123,13 @@ def get_docker_stats(container_name: str = "valhalla") -> Dict[str, float]:
     if _SHM_CACHE_PATH.is_file():
         try:
             raw = _SHM_CACHE_PATH.read_text(encoding="utf-8").strip()
-            if raw:
-                data = json.loads(raw)
-                if time.time() - float(data.get("timestamp", 0.0)) < 5.0 and isinstance(data.get(container_name), dict):
-                    return {"ram_mb": float(data[container_name].get("ram_mb", 0.0)), "cpu_percent": float(data[container_name].get("cpu_percent", 0.0))}
+            data = json.loads(raw) if raw else {}
+            if time.time() - float(data.get("timestamp", 0.0)) < 5.0 and isinstance(data.get(container_name), dict):
+                return {"ram_mb": float(data[container_name].get("ram_mb", 0.0)), "cpu_percent": float(data[container_name].get("cpu_percent", 0.0))}
         except (OSError, ValueError) as e:
             logger.debug(f"Telemetry shm read skipped: {e}")
     _ensure_telemetry_daemon()
     return _MEM_SNAPSHOT.get(container_name, {"ram_mb": 0.0, "cpu_percent": 0.0})
-
 
 def get_system_cpu() -> float:
     return float(get_docker_stats("geo-etl").get("cpu_percent", 0.0))

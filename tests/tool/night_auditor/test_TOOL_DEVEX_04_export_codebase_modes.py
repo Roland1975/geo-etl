@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_export_codebase_modes.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 import pytest
@@ -17,7 +17,7 @@ from tools.sync_headers import validate_file_header
 
 
 class TestToolDevex04ExportCodebaseModes(NightAuditorSuiteMixin, BaseGeoETLTest):
-    """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Validates Lean, YAML, Full, and --inc / --excl modes of export_codebase.py."""
+    """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Validates Lean, YAML, Full, and --inc / --excl modes of export_codebase.py[cite: 1]."""
 
     def test_TOOL_DEVEX_04_export_codebase_modes_and_header_validation(self) -> None:
         lean_excl = build_active_exclusions("", include_yaml=False, include_all=False)
@@ -49,6 +49,6 @@ class TestToolDevex04ExportCodebaseModes(NightAuditorSuiteMixin, BaseGeoETLTest)
 
         ver = get_latest_doc_version()
         export_codebase(ver, inc_str="core/engine.py")
-        export_txt = Path(f"data/export_geo-etl_full_{ver}.txt").read_text(encoding="utf-8")
+        export_txt = Path(f"tmp/export_geo-etl_full_{ver}.txt").read_text(encoding="utf-8")
         assert f"{'=' * 40}\nFILE :" not in export_txt
         assert "# core/engine.py\n# VERSION ID:" in export_txt

@@ -1,5 +1,5 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py
-# VERSION ID: 14
+# VERSION ID: 15
 
 import ast
 from pathlib import Path
@@ -10,6 +10,7 @@ from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.ssot_sync.mixin_ssot_sync import assert_mixins_dag_id_alignment
 from tools.sync_headers import validate_file_header
+
 
 class TestGlobalArc31Guardrails(BaseGeoETLTest):
     """
@@ -25,7 +26,7 @@ class TestGlobalArc31Guardrails(BaseGeoETLTest):
         max_yaml_spec = int(CONFIG["fractal_limits.max_lines_yaml_spec"])
         max_conftest = int(CONFIG["fractal_limits.max_lines_conftest"])
         max_prod = min(max_py, int(CONFIG["global.fractal_max_lines_prod"]))
-        max_sql_helper = min(max_py, int(CONFIG["global.fractal_max_lines_sql_and_helpers"]))
+        max_sql = min(max_py, int(CONFIG["global.fractal_max_lines_sql_and_helpers"]))
         max_test = min(max_py, int(CONFIG["global.fractal_max_lines_test"]))
         max_tools = min(max_py, int(CONFIG["global.fractal_max_lines_tools"]))
 
@@ -34,7 +35,7 @@ class TestGlobalArc31Guardrails(BaseGeoETLTest):
         prod_py = [Path("main.py")] + [
             p for d in ("config", "core", "executors", "tools") if Path(d).exists() for p in sorted(Path(d).rglob("*.py"))
         ]
-        sql_files = sorted(Path("core/sql").glob("*.sql"))
+        sql_files = sorted(Path("core/sql").rglob("*.sql"))
         all_test_py = sorted(Path("tests").rglob("*.py"))
         test_files = sorted(Path("tests").rglob("test_*.py"))
         mixin_roots = (Path("core/mixins"), Path("executors/mixins"), Path("tools/mixins"))
@@ -51,7 +52,7 @@ class TestGlobalArc31Guardrails(BaseGeoETLTest):
             violations.extend(f"{s.as_posix()}: stray test_*.py" for s in sorted(root_dir.glob("test_*.py")))
 
         for pkg_root in (Path("core"), Path("executors"), Path("tools"), Path("tests")):
-            for sub in [pkg_root] + [d for d in sorted(pkg_root.rglob("*")) if d.is_dir() and "__pycache__" not in d.parts and d.name not in ("sql", "templates")]:
+            for sub in [pkg_root] + [d for d in sorted(pkg_root.rglob("*")) if d.is_dir() and not {"__pycache__", "sql", "templates"}.intersection(d.parts)]:
                 if not (sub / "__init__.py").exists():
                     violations.append(f"{sub.as_posix()}: missing __init__.py")
 
@@ -60,14 +61,16 @@ class TestGlobalArc31Guardrails(BaseGeoETLTest):
             if fpath.exists() and len(fpath.read_text(encoding="utf-8").splitlines()) > lim:
                 violations.append(f"{fpath.as_posix()}: exceeds line limit {lim}")
 
-        for fpath in sql_files + [p for p in all_test_py if not p.name.startswith("test_")]:
-            if fpath.exists() and len(fpath.read_text(encoding="utf-8").splitlines()) > max_sql_helper:
-                violations.append(f"{fpath.as_posix()}: exceeds {max_sql_helper}")
+        for fpath in sql_files:
+            if fpath.exists() and len(fpath.read_text(encoding="utf-8").splitlines()) > max_sql:
+                violations.append(f"{fpath.as_posix()}: exceeds {max_sql}")
+
+        for fpath in all_test_py:
+            if fpath.exists() and len(fpath.read_text(encoding="utf-8").splitlines()) > max_test:
+                violations.append(f"{fpath.as_posix()}: exceeds {max_test}")
 
         for tf in test_files:
             src = tf.read_text(encoding="utf-8")
-            if len(src.splitlines()) > max_test:
-                violations.append(f"{tf.as_posix()}: exceeds {max_test}")
             tree = ast.parse(src, filename=tf.as_posix())
             t_defs = [n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("test_")]
             if len(t_defs) != 1:

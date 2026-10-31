@@ -1,5 +1,5 @@
 # core/logic_reduce_res8_reports.py
-# VERSION ID: 28
+# VERSION ID: 29
 
 import logging
 from pathlib import Path
@@ -15,9 +15,10 @@ from core.mixins.reduce_res8_reports import (
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import format_dual_docker_telemetry, log_perf
 from core.utils.utils_reduce_reports import hydrate_cartesian_cube_query
-from core.utils.utils_stats import REDUCED_DATAMART_SQL, get_theme_dimensions
+from core.utils.utils_stats import get_theme_dimensions
 
 logger = logging.getLogger(__name__)
+_REDUCE_SQL_DIR = Path("core/sql/reduce_res8")
 
 __all__ = ["hydrate_cartesian_cube_query", "Res8ReportsReduceProcessor"]
 
@@ -51,7 +52,8 @@ class Res8ReportsReduceProcessor(
         _, chunks_dir = self.create_temp_workspace("reduce_datamart_chunks")
         row_group_size = int(self.config["global.parquet_row_group_size"])
         total = len(report_ids)
-        sql_tpl = REDUCED_DATAMART_SQL.strip().rstrip(";")
+        views_tpl = (_REDUCE_SQL_DIR / "01_datamart_sparse_views.sql").read_text(encoding="utf-8")
+        select_sql = (_REDUCE_SQL_DIR / "02_datamart_cartesian_select.sql").read_text(encoding="utf-8").strip().rstrip(";")
 
         for idx, rep_id in enumerate(report_ids, start=1):
             logger.info(
@@ -59,9 +61,9 @@ class Res8ReportsReduceProcessor(
                 f"| {format_dual_docker_telemetry()}"
             )
             chunk_path = chunks_dir / f"chunk_{idx:03d}_{rep_id}.parquet"
-            rep_sql = sql_tpl.replace("{report_filter}", f"AND report_id = '{rep_id}'")
+            self.conn.execute(views_tpl.replace("{report_filter}", f"AND report_id = '{rep_id}'"))
             self.conn.execute(
-                f"COPY ({rep_sql}) TO '{chunk_path.as_posix()}' "
+                f"COPY ({select_sql}) TO '{chunk_path.as_posix()}' "
                 f"(FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})"
             )
 

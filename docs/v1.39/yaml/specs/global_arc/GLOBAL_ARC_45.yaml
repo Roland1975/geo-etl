@@ -1,0 +1,15 @@
+# docs/v1.39/yaml/specs/global_arc/GLOBAL_ARC_45.yaml
+# VERSION ID: 03
+specifications:
+  - id: "GLOBAL-ARC-45"
+    perimeters:
+      - "GLOBAL"
+      - "build_division_store"
+      - "build_feature_store"
+      - "polyfill_isochrones"
+      - "compute_metrics"
+      - "build_wide_feature_table_res11"
+    title: "Strict Flat Relational Schema (Anti-Vector Capacity Skew & Zero UNNEST)"
+    description: "L'usage de tableaux/structures imbriqués (LIST/ARRAY/STRUCT/MAP) et d'UNNEST post-UDF est formellement proscrit pour toute relation 1-N à forte cardinalité (Division Bridge, Feature Store, Matrice de Couverture H3 et Wide Boolean Feature Table Res 11). Ces relations sont modélisées via des tables 100% scalaires (division_h3_res9_bridge, valhalla_flat_h3, wide_feature_table_res11) validées par ParquetContractValidator."
+    implementation: "polyfill_divisions_to_flat_arrow_table(), polyfill_wkb_to_flat_arrow_table(), WideFeatureTableRes11Processor, ParquetContractValidator.validate_file()"
+    test_binding: "test_REG_H3_SCH_02_03_contracts_compliance.py, test_GLOBAL_ARC_45_no_unnest_isochrones.py, test_REG_WIDE_01_res10_res11_contracts.py"

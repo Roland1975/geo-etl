@@ -1,5 +1,5 @@
 # core/mixins/ingest_overture_transit/mixin_ingest_rail_fallback.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
@@ -7,10 +7,11 @@ from typing import Any, Dict
 import duckdb
 
 logger = logging.getLogger(__name__)
+_RAIL_FALLBACK_SQL = Path("core/sql/ingest_overture_transit/01_sncb_rail_fallback.sql")
 
 
 class IngestRailFallbackMixin:
-    """[REG-DL-01] & [GLOBAL-ARC-31] Orthogonal Overture standard_gauge rail fallback mixin for SNCB routes[cite: 1]."""
+    """[REG-DL-01] & [GLOBAL-ARC-31] Orthogonal Overture standard_gauge rail fallback mixin for SNCB routes."""
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
 
@@ -40,27 +41,7 @@ class IngestRailFallbackMixin:
             return
         seg_str = seg_file.as_posix()
         try:
-            self.conn.execute(f"""
-                INSERT INTO tmp_ingest_mapped
-                SELECT
-                    ('SNCB_' || id)::VARCHAR AS id,
-                    ST_Multi(geometry)::GEOMETRY('OGC:CRS84') AS geometry,
-                    'transit'::VARCHAR AS theme,
-                    'route'::VARCHAR AS type,
-                    COALESCE(version, 1)::INTEGER AS version,
-                    TRUE::BOOLEAN AS has_name,
-                    {{
-                        'operator': 'SNCB',
-                        'route_short_name': 'SNCB',
-                        'route_long_name': COALESCE(NULLIF(TRIM(names.primary), ''), 'SNCB Rail Line'),
-                        'route_type': 'route_rail'
-                    }} AS misc
-                FROM read_parquet('{seg_str}')
-                WHERE geometry IS NOT NULL
-                  AND (
-                      LOWER(COALESCE(CAST(subtype AS VARCHAR), '')) = 'rail'
-                      OR LOWER(COALESCE(CAST("class" AS VARCHAR), '')) IN ('standard_gauge', 'rail', 'narrow_gauge')
-                  )
-            """)
+            sql_tpl = _RAIL_FALLBACK_SQL.read_text(encoding="utf-8")
+            self.conn.execute(sql_tpl.format(seg_str=seg_str))
         except duckdb.Error as e:
             logger.debug(f"[REG-DL-01] Overture rail segment fallback skipped: {e}")

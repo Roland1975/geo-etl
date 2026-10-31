@@ -1,14 +1,14 @@
 # core/mixins/build_entity_clipped_store/mixin_clip_worker.py
-# VERSION ID: 02
+# VERSION ID: 04
 
 from pathlib import Path
 from typing import List
 
-_CLIP_CHUNK_SQL = Path("core/sql/build_entity_clipped_store_chunk.sql")
+_CLIP_SQL_DIR = Path("core/sql/entity_clipped_store")
 
 
 class ClipWorkerMixin:
-    """[GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-31] & [REG-GEO-04] Physical H3 clip chunk SQL builder mixin."""
+    """[GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-31] & [REG-GEO-04] Physical H3 clip chunk SQL builder mixin[cite: 1]."""
 
     @staticmethod
     def build_clip_chunk_sql(
@@ -42,16 +42,11 @@ class ClipWorkerMixin:
                 if f"h3_res{r}" in cols
             ])
             return (
-                f"WITH unnested_pts AS (SELECT id AS entity_id, unnest({target_h3_col})::BIGINT AS h3_cell, "
-                f"ST_Multi(geometry)::GEOMETRY('EPSG:3812') AS geometry, theme, type, version, "
-                f"{has_name_in}, misc {', ' + raw_h3 if raw_h3 else ''} "
-                f"FROM {prepped_expr} WHERE batch_id IN ({batch_ids_str})) "
-                f"SELECT (entity_id || '_' || printf('%x', h3_cell) || '_1')::VARCHAR AS id, "
-                f"entity_id::VARCHAR AS entity_id, h3_cell::BIGINT AS h3_cell, "
-                f"geometry::GEOMETRY('EPSG:3812') AS geometry, theme::VARCHAR AS theme, "
-                f"type::VARCHAR AS type, version::INTEGER AS version, "
-                f"has_name::BOOLEAN AS has_name, misc {', ' + pt_h3_proj if pt_h3_proj else ''} "
-                f"FROM unnested_pts"
+                f"WITH unnested_pts AS (SELECT id AS entity_id, unnest({target_h3_col})::BIGINT AS h3_cell, ST_Multi(geometry)::GEOMETRY('EPSG:3812') AS geometry, "
+                f"theme, type, version, {has_name_in}, misc {', ' + raw_h3 if raw_h3 else ''} FROM {prepped_expr} WHERE batch_id IN ({batch_ids_str})) "
+                f"SELECT (entity_id || '_' || printf('%x', h3_cell) || '_1')::VARCHAR AS id, entity_id::VARCHAR AS entity_id, h3_cell::BIGINT AS h3_cell, "
+                f"geometry::GEOMETRY('EPSG:3812') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, "
+                f"has_name::BOOLEAN AS has_name, misc {', ' + pt_h3_proj if pt_h3_proj else ''} FROM unnested_pts"
             )
 
         clip_h3_proj = ", ".join([
@@ -69,8 +64,21 @@ class ClipWorkerMixin:
             for r in h3_resolutions
             if f"h3_res{r}" in cols
         ])
-        tpl = _CLIP_CHUNK_SQL.read_text(encoding="utf-8").strip().rstrip(";")
-        return tpl.format(
+        s1 = (_CLIP_SQL_DIR / "01_intersect_view.sql").read_text(encoding="utf-8")
+        s1_cte = (
+            s1.replace("CREATE OR REPLACE TEMP VIEW v_clip_intersected AS", "WITH v_clip_intersected AS (", 1)
+            .rstrip()
+            .rstrip(";")
+            + "),"
+        )
+        s2 = (
+            (_CLIP_SQL_DIR / "02_dump_and_number.sql")
+            .read_text(encoding="utf-8")
+            .replace("WITH dumped AS (", "dumped AS (", 1)
+            .strip()
+            .rstrip(";")
+        )
+        return f"{s1_cte}\n{s2}".format(
             target_h3_col=target_h3_col,
             strategy=strategy,
             has_name_in=has_name_in,

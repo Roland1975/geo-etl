@@ -1,0 +1,41 @@
+-- core/sql/super_entity/08_atomic_views.sql
+-- VERSION ID: 01
+-- [REG-SUPER-01] Creates virtual views unifying all 8 active themes for super_entities_atomic.
+
+CREATE OR REPLACE TEMP VIEW v_super_default_flags AS
+SELECT STRUCT_PACK(is_face_to_primary := FALSE, is_face_to_secondary := FALSE, is_face_to_tertiary := FALSE, is_face_to_residential := FALSE, is_facing_road_with_tram := FALSE, is_facing_road_with_bus := FALSE, has_pass_1 := FALSE, has_pass_2 := FALSE, has_pass_3 := FALSE, has_pass_4 := FALSE) AS empty_topo;
+
+CREATE OR REPLACE TEMP VIEW v_super_unified_atomic AS
+SELECT b.entity_id, 'BUILDING'::VARCHAR AS entity_role, b.theme, b.type, b.has_name, b.imputed_cat AS primary_cat, CASE WHEN b.secondary_cat NOT IN ('<NULL>', '') THEN b.secondary_cat ELSE b.imputed_cat END AS secondary_cat,
+    b.semantic_domain, b.name, b.name_fr, b.name_nl, COALESCE(b.addresses[1].street_fr, b.street_fr) AS street_fr, COALESCE(b.addresses[1].street_nl, b.street_nl) AS street_nl, COALESCE(b.addresses[1].number, b.house_number) AS house_number, COALESCE(b.addresses[1].postcode, b.postcode) AS postcode,
+    b.entity_id AS host_building_id, NULL::VARCHAR AS host_land_use_id, 'SELF'::VARCHAR AS host_target_type, 'SELF'::VARCHAR AS match_pass, 1.0::DOUBLE AS match_score, 0.0::DOUBLE AS match_distance_m, FALSE::BOOLEAN AS is_h3_fused,
+    b.best_pass, b.best_segment_id, b.facing_segment_ids, b.topo_match_status, b.topo_flags, b.h3_cell, b.h3_res8, b.h3_res9, b.h3_res10
+FROM tmp_buildings_final b
+UNION ALL
+SELECT lu.entity_id, CASE WHEN ab.land_use_id IS NOT NULL THEN 'LAND_USE_ABSORBED' ELSE 'LAND_USE' END AS entity_role, lu.theme, lu.type, lu.has_name, lu.primary_cat, lu.secondary_cat, lu.semantic_domain, lu.name, lu.name_fr, lu.name_nl, lu.street_fr, lu.street_nl, lu.house_number, lu.postcode,
+    NULL::VARCHAR AS host_building_id, lu.entity_id AS host_land_use_id, 'SELF'::VARCHAR AS host_target_type, 'SELF'::VARCHAR AS match_pass, 1.0::DOUBLE AS match_score, 0.0::DOUBLE AS match_distance_m, (ab.land_use_id IS NOT NULL)::BOOLEAN AS is_h3_fused,
+    NULL::INTEGER AS best_pass, NULL::VARCHAR AS best_segment_id, []::VARCHAR[] AS facing_segment_ids, 'SELF'::VARCHAR AS topo_match_status, (SELECT empty_topo FROM v_super_default_flags) AS topo_flags, lu.h3_cell, lu.h3_res8, lu.h3_res9, lu.h3_res10
+FROM tmp_land_use lu LEFT JOIN tmp_absorbed_lu_ids ab ON lu.entity_id = ab.land_use_id
+UNION ALL
+SELECT a.entity_id, 'ADDRESS'::VARCHAR AS entity_role, a.theme, a.type, a.has_name, a.primary_cat, a.secondary_cat, a.semantic_domain, a.name, a.name_fr, a.name_nl, a.street_fr, a.street_nl, a.house_number, a.postcode,
+    am.building_id AS host_building_id, NULL::VARCHAR AS host_land_use_id, CASE WHEN am.building_id IS NOT NULL THEN 'BUILDING' ELSE 'NONE' END AS host_target_type, COALESCE(am.match_pass, 'PASS_4_ORPHAN') AS match_pass, COALESCE(am.match_score, 0.0)::DOUBLE AS match_score, COALESCE(am.dist_m, -1.0)::DOUBLE AS match_distance_m,
+    FALSE::BOOLEAN AS is_h3_fused, hb.best_pass, hb.best_segment_id, COALESCE(hb.facing_segment_ids, []::VARCHAR[]) AS facing_segment_ids, COALESCE(hb.topo_match_status, 'ISOLATED_UNMATCHED') AS topo_match_status, COALESCE(hb.topo_flags, (SELECT empty_topo FROM v_super_default_flags)) AS topo_flags, a.h3_cell, a.h3_res8, a.h3_res9, a.h3_res10
+FROM tmp_master_entities a LEFT JOIN tmp_addr_candidates am ON a.entity_id = am.address_id LEFT JOIN tmp_buildings_final hb ON am.building_id = hb.entity_id WHERE a.entity_role = 'ADDRESS'
+UNION ALL
+SELECT p.entity_id, p.entity_role, p.theme, p.type, p.has_name, p.primary_cat, p.secondary_cat, p.semantic_domain, p.name, p.name_fr, p.name_nl, COALESCE(p.street_fr, hb.addresses[1].street_fr) AS street_fr, COALESCE(p.street_nl, hb.addresses[1].street_nl) AS street_nl, COALESCE(p.house_number, hb.addresses[1].number) AS house_number, COALESCE(p.postcode, hb.addresses[1].postcode) AS postcode,
+    bm.building_id AS host_building_id, lm.land_use_id AS host_land_use_id, CASE WHEN bm.building_id IS NOT NULL AND lm.land_use_id IS NOT NULL THEN 'BOTH' WHEN bm.building_id IS NOT NULL THEN 'BUILDING' WHEN lm.land_use_id IS NOT NULL THEN 'LAND_USE' ELSE 'NONE' END AS host_target_type, COALESCE(bm.match_pass, lm.match_pass, 'PASS_4_ORPHAN') AS match_pass, GREATEST(COALESCE(bm.match_score, 0.0), COALESCE(lm.match_score, 0.0))::DOUBLE AS match_score, CASE WHEN bm.dist_m IS NOT NULL AND lm.dist_m IS NOT NULL THEN LEAST(bm.dist_m, lm.dist_m) ELSE COALESCE(bm.dist_m, lm.dist_m, -1.0) END::DOUBLE AS match_distance_m,
+    (COALESCE(bm.fuse_bld_h3, FALSE) OR COALESCE(lm.fuse_lu_h3, FALSE))::BOOLEAN AS is_h3_fused, hb.best_pass, hb.best_segment_id, COALESCE(hb.facing_segment_ids, []::VARCHAR[]) AS facing_segment_ids, COALESCE(hb.topo_match_status, CASE WHEN lm.land_use_id IS NOT NULL THEN 'SELF' ELSE 'ISOLATED_UNMATCHED' END) AS topo_match_status, COALESCE(hb.topo_flags, (SELECT empty_topo FROM v_super_default_flags)) AS topo_flags, p.h3_cell,
+    list_sort(list_distinct(list_concat(list_concat(p.h3_res8, CASE WHEN COALESCE(bm.fuse_bld_h3, FALSE) THEN COALESCE(bm.bld_res8, []::BIGINT[]) ELSE []::BIGINT[] END), CASE WHEN COALESCE(lm.fuse_lu_h3, FALSE) THEN COALESCE(lm.lu_res8, []::BIGINT[]) ELSE []::BIGINT[] END)))::BIGINT[] AS h3_res8,
+    list_sort(list_distinct(list_concat(list_concat(p.h3_res9, CASE WHEN COALESCE(bm.fuse_bld_h3, FALSE) THEN COALESCE(bm.bld_res9, []::BIGINT[]) ELSE []::BIGINT[] END), CASE WHEN COALESCE(lm.fuse_lu_h3, FALSE) THEN COALESCE(lm.lu_res9, []::BIGINT[]) ELSE []::BIGINT[] END)))::BIGINT[] AS h3_res9,
+    list_sort(list_distinct(list_concat(list_concat(p.h3_res10, CASE WHEN COALESCE(bm.fuse_bld_h3, FALSE) THEN COALESCE(bm.bld_res10, []::BIGINT[]) ELSE []::BIGINT[] END), CASE WHEN COALESCE(lm.fuse_lu_h3, FALSE) THEN COALESCE(lm.lu_res10, []::BIGINT[]) ELSE []::BIGINT[] END)))::BIGINT[] AS h3_res10
+FROM tmp_master_entities p LEFT JOIN tmp_poi_bld_matches bm ON p.entity_id = bm.poi_id LEFT JOIN tmp_poi_lu_matches lm ON p.entity_id = lm.poi_id LEFT JOIN tmp_buildings_final hb ON bm.building_id = hb.entity_id WHERE p.entity_role IN ('POI', 'TRANSIT_STOP')
+UNION ALL
+SELECT r.entity_id, 'ROAD_SEGMENT'::VARCHAR AS entity_role, r.theme, r.type, r.has_name, r.primary_cat, r.secondary_cat, r.semantic_domain, r.name, r.name_fr, r.name_nl, r.street_fr, r.street_nl, r.house_number, r.postcode,
+    NULL::VARCHAR AS host_building_id, NULL::VARCHAR AS host_land_use_id, CASE WHEN rb.segment_id IS NOT NULL THEN 'HAS_BUILDINGS' ELSE 'NO_BUILDING' END AS host_target_type, CASE WHEN rb.segment_id IS NOT NULL THEN 'SELF' ELSE 'PASS_4_ORPHAN' END AS match_pass, CASE WHEN rb.segment_id IS NOT NULL THEN 1.0 ELSE 0.0 END::DOUBLE AS match_score, CASE WHEN rb.segment_id IS NOT NULL THEN 0.0 ELSE -1.0 END::DOUBLE AS match_distance_m,
+    FALSE::BOOLEAN AS is_h3_fused, NULL::INTEGER AS best_pass, NULL::VARCHAR AS best_segment_id, []::VARCHAR[] AS facing_segment_ids, CASE WHEN rb.segment_id IS NOT NULL THEN 'ADEQUATE_DIRECT' ELSE 'ISOLATED_UNMATCHED' END AS topo_match_status, (SELECT empty_topo FROM v_super_default_flags) AS topo_flags, r.h3_cell, r.h3_res8, r.h3_res9, r.h3_res10
+FROM tmp_master_entities r LEFT JOIN tmp_road_has_bld rb ON r.entity_id = rb.segment_id WHERE r.entity_role = 'ROAD_SEGMENT'
+UNION ALL
+SELECT w.entity_id, w.entity_role, w.theme, w.type, w.has_name, w.primary_cat, w.secondary_cat, w.semantic_domain, w.name, w.name_fr, w.name_nl, w.street_fr, w.street_nl, w.house_number, w.postcode,
+    NULL::VARCHAR AS host_building_id, NULL::VARCHAR AS host_land_use_id, 'SELF'::VARCHAR AS host_target_type, 'SELF'::VARCHAR AS match_pass, 1.0::DOUBLE AS match_score, 0.0::DOUBLE AS match_distance_m, FALSE::BOOLEAN AS is_h3_fused,
+    NULL::INTEGER AS best_pass, NULL::VARCHAR AS best_segment_id, []::VARCHAR[] AS facing_segment_ids, 'SELF'::VARCHAR AS topo_match_status, (SELECT empty_topo FROM v_super_default_flags) AS topo_flags, w.h3_cell, w.h3_res8, w.h3_res9, w.h3_res10
+FROM tmp_master_entities w WHERE w.entity_role IN ('WATER', 'TRANSIT_ROUTE');

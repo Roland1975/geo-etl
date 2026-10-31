@@ -1,5 +1,5 @@
 # tests/mock_config/__init__.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 from typing import Any, Dict
@@ -90,35 +90,20 @@ def _short_val(val: Any, width: int = 24) -> str:
 def build_test_override_ini(override_path: Path = Path("tmp/test_override.ini")) -> Path:
     """[GLOBAL-ARC-28] Generates the dynamic mini override INI file in tmp/ for test suites."""
     override_path.parent.mkdir(parents=True, exist_ok=True)
-    blocks = [f"; {override_path.as_posix()}\n; VERSION ID: 01"]
-    for section, kv in TEST_CONFIG_OVERRIDES.items():
-        lines = [f"[{section}]"]
-        for key, val in kv.items():
-            lines.append(f"{key} = {val if isinstance(val, str) else repr(val)}")
-        blocks.append("\n".join(lines))
+    blocks = [f"; {override_path.as_posix()}\n; VERSION ID: 01"] + [
+        "\n".join([f"[{sec}]", *(f"{k} = {v if isinstance(v, str) else repr(v)}" for k, v in kv.items())])
+        for sec, kv in TEST_CONFIG_OVERRIDES.items()
+    ]
     override_path.write_text("\n\n".join(blocks) + "\n", encoding="utf-8")
     return override_path
 
-
 def format_test_override_delta(
-    prod_cfg: Dict[str, Any],
-    test_cfg: Dict[str, Any],
-    override_path: Path = Path("tmp/test_override.ini"),
+    prod_cfg: Dict[str, Any], test_cfg: Dict[str, Any], override_path: Path = Path("tmp/test_override.ini")
 ) -> str:
     """[GLOBAL-ARC-28] Formats a side-by-side console delta table comparing prod SSOT vs test override."""
     sep = "=" * 78
-    lines = [
-        sep,
-        f"🧪 TEST CONFIG OVERRIDE DELTA ({override_path.as_posix()} vs config/ini/ SSOT)",
-        sep,
-        f"{'[section] key':<36} | {'PROD VALUE':<24} -> TEST OVERRIDE",
-        "-" * 78,
+    rows = [
+        f"{f'[{sec}] {k}':<36} | {(_short_val(prod_cfg[f'{sec}.{k}']) if f'{sec}.{k}' in prod_cfg else '<UNSET>'):<24} -> {(_short_val(test_cfg[f'{sec}.{k}']) if f'{sec}.{k}' in test_cfg else '<UNSET>')}"
+        for sec, kv in TEST_CONFIG_OVERRIDES.items() for k in kv.keys()
     ]
-    for section, kv in TEST_CONFIG_OVERRIDES.items():
-        for key in kv.keys():
-            flat_key = f"{section}.{key}"
-            p_val = _short_val(prod_cfg[flat_key]) if flat_key in prod_cfg else "<UNSET>"
-            t_val = _short_val(test_cfg[flat_key]) if flat_key in test_cfg else "<UNSET>"
-            lines.append(f"{f'[{section}] {key}':<36} | {p_val:<24} -> {t_val}")
-    lines.append(sep)
-    return "\n".join(lines)
+    return "\n".join([sep, f"🧪 TEST CONFIG OVERRIDE DELTA ({override_path.as_posix()} vs config/ini/ SSOT)", sep, f"{'[section] key':<36} | {'PROD VALUE':<24} -> TEST OVERRIDE", "-" * 78, *rows, sep])

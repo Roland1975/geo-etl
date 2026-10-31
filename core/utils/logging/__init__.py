@@ -1,0 +1,44 @@
+# core/utils/logging/__init__.py
+# VERSION ID: 01
+
+from core.utils.logging.cli_dag_audit_lines import (
+    format_dag_routing_lines,
+    setup_run_logger,
+)
+from core.utils.logging.cli_doc_consolidator import (
+    build_consolidated_yaml,
+    get_latest_doc_version,
+)
+from core.utils.logging.cli_log_formatters import (
+    COLOR_BOLD_YELLOW,
+    COLOR_CYAN,
+    COLOR_GREEN,
+    COLOR_MAGENTA,
+    COLOR_RED,
+    COLOR_RESET,
+    COLOR_YELLOW,
+    ColorConsoleFormatter,
+    StripANSIFormatter,
+)
+from core.utils.logging.cli_step_banners import (
+    display_global_execution_plan,
+    log_step_context,
+)
+
+__all__ = [
+    "COLOR_GREEN",
+    "COLOR_RED",
+    "COLOR_CYAN",
+    "COLOR_YELLOW",
+    "COLOR_MAGENTA",
+    "COLOR_BOLD_YELLOW",
+    "COLOR_RESET",
+    "ColorConsoleFormatter",
+    "StripANSIFormatter",
+    "setup_run_logger",
+    "get_latest_doc_version",
+    "build_consolidated_yaml",
+    "format_dag_routing_lines",
+    "display_global_execution_plan",
+    "log_step_context",
+]

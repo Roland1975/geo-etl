@@ -1,5 +1,5 @@
 # core/udfs/udfs_h3_indexing.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import logging
 from typing import Dict, List, Optional, Tuple
@@ -89,11 +89,7 @@ def _h3_latlng_to_cell_udf(lat: Optional[float], lng: Optional[float], res: int)
 def _h3_latlng_to_cell_arrow_udf(lat_col: pa.Array, lng_col: pa.Array, res_col: pa.Array) -> pa.Array:
     lats, lngs, ress = lat_col.to_pylist(), lng_col.to_pylist(), res_col.to_pylist()
     s_res = int(ress[0]) if len(ress) == 1 and ress[0] is not None else None
-    return pa.array([
-        _h3_latlng_to_cell_udf(lats[i], lngs[i], s_res if s_res is not None else int(ress[i]))
-        if (lats[i] is not None and lngs[i] is not None and (s_res is not None or ress[i] is not None)) else None
-        for i in range(len(lats))
-    ], type=pa.int64())
+    return pa.array([_h3_latlng_to_cell_udf(lats[i], lngs[i], s_res if s_res is not None else int(ress[i])) if (lats[i] is not None and lngs[i] is not None and (s_res is not None or ress[i] is not None)) else None for i in range(len(lats))], type=pa.int64())
 
 
 def _h3_to_parent_udf(h3_index: Optional[int], parent_res: int) -> int:
@@ -111,11 +107,7 @@ def _h3_to_parent_arrow_udf(h3_col: pa.Array, res_col: pa.Array) -> pa.Array:
     cells, ress = h3_col.to_pylist(), res_col.to_pylist()
     s_res = int(ress[0]) if len(ress) == 1 and ress[0] is not None else None
     cache: Dict[Tuple[int, int], int] = {}
-    return pa.array([
-        0 if (c is None or (s_res is None and ress[i] is None))
-        else cache.setdefault((int(c), s_res if s_res is not None else int(ress[i])), _h3_to_parent_udf(int(c), s_res if s_res is not None else int(ress[i])))
-        for i, c in enumerate(cells)
-    ], type=pa.int64())
+    return pa.array([0 if (c is None or (s_res is None and ress[i] is None)) else cache.setdefault((int(c), s_res if s_res is not None else int(ress[i])), _h3_to_parent_udf(int(c), s_res if s_res is not None else int(ress[i]))) for i, c in enumerate(cells)], type=pa.int64())
 
 
 def _h3_to_children_udf(h3_index: Optional[int], child_res: int) -> List[int]:
@@ -131,11 +123,7 @@ def _h3_to_children_udf(h3_index: Optional[int], child_res: int) -> List[int]:
 def _h3_to_children_arrow_udf(h3_col: pa.Array, res_col: pa.Array) -> pa.Array:
     cells, ress = h3_col.to_pylist(), res_col.to_pylist()
     s_res = int(ress[0]) if len(ress) == 1 and ress[0] is not None else None
-    return pa.array([
-        [] if (c is None or (s_res is None and ress[i] is None))
-        else _h3_to_children_udf(int(c), s_res if s_res is not None else int(ress[i]))
-        for i, c in enumerate(cells)
-    ], type=pa.list_(pa.int64()))
+    return pa.array([[] if (c is None or (s_res is None and ress[i] is None)) else _h3_to_children_udf(int(c), s_res if s_res is not None else int(ress[i])) for i, c in enumerate(cells)], type=pa.list_(pa.int64()))
 
 
 def _h3_grid_disk_udf(h3_index: Optional[int], k: int) -> List[int]:
@@ -151,8 +139,4 @@ def _h3_grid_disk_arrow_udf(h3_col: pa.Array, k_col: pa.Array) -> pa.Array:
     cells, ks = h3_col.to_pylist(), k_col.to_pylist()
     s_k = int(ks[0]) if len(ks) == 1 and ks[0] is not None else None
     cache: Dict[Tuple[int, int], List[int]] = {}
-    return pa.array([
-        [] if (c is None or (s_k is None and ks[i] is None))
-        else cache.setdefault((int(c), s_k if s_k is not None else int(ks[i])), _h3_grid_disk_udf(int(c), s_k if s_k is not None else int(ks[i])))
-        for i, c in enumerate(cells)
-    ], type=pa.list_(pa.int64()))
+    return pa.array([[] if (c is None or (s_k is None and ks[i] is None)) else cache.setdefault((int(c), s_k if s_k is not None else int(ks[i])), _h3_grid_disk_udf(int(c), s_k if s_k is not None else int(ks[i]))) for i, c in enumerate(cells)], type=pa.list_(pa.int64()))

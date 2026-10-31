@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_line_header_auditor.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import List, Tuple
@@ -9,7 +9,7 @@ from tools.sync_headers import validate_file_header
 
 
 class LineHeaderAuditorMixin:
-    """[GLOBAL-ARC-31] Verifies fractal line-count ceilings (including tools/ <= 100) and 2-line VERSION ID headers."""
+    """[GLOBAL-ARC-31] Verifies fractal line-count ceilings (including recursive core/sql/**/*.sql) and 2-line headers[cite: 1]."""
 
     @staticmethod
     def collect_line_and_header_issues(
@@ -18,17 +18,16 @@ class LineHeaderAuditorMixin:
         max_prod: int,
         max_sql_helper: int,
         max_test: int,
-        max_tools: int = 100,
+        max_tools: int = 110,
     ) -> Tuple[List[str], List[Path], List[str]]:
         sql_files = (
-            sorted((root_dir / "core/sql").glob("*.sql"))
+            sorted((root_dir / "core/sql").rglob("*.sql"))
             if (root_dir / "core/sql").exists() else []
         )
         all_test_py = (
             sorted((root_dir / "tests").rglob("*.py"))
             if (root_dir / "tests").exists() else []
         )
-        test_files = [p for p in all_test_py if p.name.startswith("test_")]
         tools_root = (root_dir / "tools").resolve()
 
         line_violations: List[str] = []
@@ -37,11 +36,8 @@ class LineHeaderAuditorMixin:
                 (p, max_tools if p.resolve().is_relative_to(tools_root) else max_prod)
                 for p in prod_py
             ],
-            *[
-                (p, max_sql_helper)
-                for p in sql_files + [t for t in all_test_py if not t.name.startswith("test_")]
-            ],
-            *[(p, max_test) for p in test_files],
+            *[(p, max_sql_helper) for p in sql_files],
+            *[(p, max_test) for p in all_test_py],
         ):
             if fpath.exists():
                 cnt = len(fpath.read_text(encoding="utf-8").splitlines())

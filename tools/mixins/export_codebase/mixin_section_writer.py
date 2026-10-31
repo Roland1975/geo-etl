@@ -26,7 +26,7 @@ class ExportSectionWriterMixin:
         inc_str: str = "",
     ) -> None:
         sync_all_headers(target_version=version)
-        output_dir = Path("data")
+        output_dir = Path("tmp")
         output_dir.mkdir(parents=True, exist_ok=True)
         final_file = output_dir / f"export_geo-etl_full_{version}.txt"
 

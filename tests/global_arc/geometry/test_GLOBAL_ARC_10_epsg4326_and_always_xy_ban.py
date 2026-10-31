@@ -1,5 +1,5 @@
 # tests/global_arc/geometry/test_GLOBAL_ARC_10_epsg4326_and_always_xy_ban.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 import re
@@ -9,7 +9,7 @@ from tests.base_test import BaseGeoETLTest, read_code_without_comments
 
 
 class TestGlobalArc10Epsg4326AndAlwaysXyBan(BaseGeoETLTest):
-    """[GLOBAL-ARC-10] Static Meta-Test: EPSG:4326 Ban, always_xy=true, Lambda Syntax & Pinned Requirements."""
+    """[GLOBAL-ARC-10] Static Meta-Test: EPSG:4326 Ban, always_xy=true, Lambda Syntax & Pinned Requirements[cite: 1]."""
 
     def test_GLOBAL_ARC_10_ban_epsg_4326_in_code_and_sql(self) -> None:
         forbidden_re = re.compile(r"['\"]EPSG:4326['\"]", re.IGNORECASE)
@@ -17,7 +17,7 @@ class TestGlobalArc10Epsg4326AndAlwaysXyBan(BaseGeoETLTest):
         target_files = (
             sorted(Path("core").rglob("*.py"))
             + sorted(Path("executors").rglob("*.py"))
-            + sorted(Path("core/sql").glob("*.sql"))
+            + sorted(Path("core/sql").rglob("*.sql"))
             + sorted(Path("tests/reg").rglob("*.py"))
         )
         violations = []

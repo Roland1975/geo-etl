@@ -1,5 +1,5 @@
 # core/mixins/build_context_store_res10/mixin_res10_diag_bld.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Callable, Dict, Optional, Tuple
@@ -7,6 +7,7 @@ from typing import Callable, Dict, Optional, Tuple
 from core.mixins.base_wide_context import WideTopologyLookupMixin
 
 _DIAG_SQL_PATH = Path("core/sql/build_context_store_res10_bld_diag.sql")
+_BLD_TOPO_SQL_PATH = Path("core/sql/context_store_res10/01_bld_topo.sql")
 
 
 class Res10DiagBldMixin(WideTopologyLookupMixin):
@@ -35,27 +36,14 @@ class Res10DiagBldMixin(WideTopologyLookupMixin):
             b_tbl = flt_tables["buildings_building"]
             b_id = self.resolve_entity_id_expr(b_tbl)
             known_in = ", ".join(f"'{s}'" for s in self.BUILDING_SUBTYPES)
-            self.conn.execute(f"""
-                CREATE OR REPLACE TEMP TABLE tmp_res10_bld_topo AS
-                WITH bld_raw AS (
-                    SELECT unnest(h3_res10)::BIGINT AS h3_res10, {b_id}::VARCHAR AS building_id,
-                           NULLIF(TRIM(CAST(misc.subtype AS VARCHAR)), '') AS raw_sub
-                    FROM {b_tbl} WHERE h3_res10 IS NOT NULL
-                ),
-                bld_unnested AS (
-                    SELECT r.h3_res10, r.building_id,
-                           COALESCE(r.raw_sub, NULLIF(NULLIF(sb.imputed_cat, '<NULL>'), 'unclassified'), '') AS subtype,
-                           sb.topo_match_status
-                    FROM bld_raw r LEFT JOIN tmp_super_bld_cat sb ON r.building_id = sb.building_id
-                )
-                SELECT b.h3_res10, TRUE AS any_bld, {self.bld_agg_sql('b')}, {self.topo_agg_sql('t')},
-                       COALESCE(
-                           BOOL_OR(b.subtype IN ({known_in}) AND COALESCE(b.topo_match_status = 'ISOLATED_UNMATCHED', t.building_id IS NULL)),
-                           FALSE
-                       ) AS is_isolated_habited_bld
-                FROM bld_unnested b LEFT JOIN tmp_bld_topo_lookup t ON b.building_id = t.building_id
-                GROUP BY b.h3_res10
-            """)
+            sql_bld = _BLD_TOPO_SQL_PATH.read_text(encoding="utf-8").format(
+                b_id=b_id,
+                b_tbl=b_tbl,
+                bld_agg_sql=self.bld_agg_sql("b"),
+                topo_agg_sql=self.topo_agg_sql("t"),
+                known_in=known_in,
+            )
+            self.conn.execute(sql_bld)
         else:
             empty_bld = ", ".join(
                 f"FALSE AS has_bld_{s}" for s in (*self.BUILDING_SUBTYPES, "unclassified")

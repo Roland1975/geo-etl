@@ -62,29 +62,20 @@ def _build_fast_schema_rows(conn: duckdb.DuckDBPyConnection, str_path: str) -> T
 
 
 def _flatten_value(prefix: str, val: Any, col_type: str = "") -> Dict[str, str]:
-    """[TOOL-AUDIT-00] & [GLOBAL-ARC-25] Recursively flattens STRUCT, STRUCT[], MAP, and scalar arrays."""
-    max_struct_items = int(CONFIG["global.audit_struct_array_max_items"])
+    max_items = int(CONFIG["global.audit_struct_array_max_items"])
     c_type, u_type = col_type.strip(), col_type.strip().upper()
     if u_type.startswith("STRUCT(") and c_type.endswith("[]"):
-        el_type = c_type[:-2].strip()
-        if isinstance(val, (list, tuple)) and len(val) > 0:
-            out = {
-                k: v
-                for idx, item in enumerate(val[:max_struct_items])
-                for k, v in _flatten_value(f"{prefix}[{idx}]", item, el_type).items()
-            }
-            if len(val) > max_struct_items:
-                out[f"{prefix}[...]"] = f"... ({len(val)} items total)"
-            return out
-        return _flatten_value(f"{prefix}[0]", None, el_type)
+        el_t = c_type[:-2].strip()
+        if isinstance(val, (list, tuple)) and val:
+            out = {k: v for i, it in enumerate(val[:max_items]) for k, v in _flatten_value(f"{prefix}[{i}]", it, el_t).items()}
+            return {**out, f"{prefix}[...]": f"... ({len(val)} items total)"} if len(val) > max_items else out
+        return _flatten_value(f"{prefix}[0]", None, el_t)
     if u_type.startswith("STRUCT("):
         sub_f = dict(_parse_struct_fields(c_type))
         if val is None or (isinstance(val, dict) and not val):
-            if sub_f:
-                return {k: v for sk, st in sub_f.items() for k, v in _flatten_value(f"{prefix}.{sk}", None, st).items()}
-            return {prefix: "<NULL>" if val is None else "{}"}
+            return {k: v for sk, st in sub_f.items() for k, v in _flatten_value(f"{prefix}.{sk}", None, st).items()} if sub_f else {prefix: "<NULL>" if val is None else "{}"}
         if isinstance(val, dict):
-            keys = list(dict.fromkeys(list(sub_f.keys()) + [str(k) for k in val.keys()]))
+            keys = list(dict.fromkeys([*sub_f.keys(), *(str(k) for k in val.keys())]))
             return {k: v for sk in keys for k, v in _flatten_value(f"{prefix}.{sk}", val.get(sk), sub_f.get(sk, "")).items()}
     if val is None:
         return {prefix: "<NULL>"}
@@ -92,51 +83,32 @@ def _flatten_value(prefix: str, val: Any, col_type: str = "") -> Dict[str, str]:
         is_map = u_type.startswith("MAP")
         if is_map and set(val.keys()) == {"key", "value"} and isinstance(val.get("key"), list):
             val = dict(zip(val["key"], val["value"]))
-        if not val:
-            return {prefix: "{}"}
         keys = sorted(val.keys(), key=str) if is_map else list(val.keys())
-        return {k: v for sk in keys for k, v in _flatten_value(f"{prefix}.{sk}", val[sk]).items()}
+        return {k: v for sk in keys for k, v in _flatten_value(f"{prefix}.{sk}", val[sk]).items()} if val else {prefix: "{}"}
     if isinstance(val, (list, tuple)):
         if not val:
             return {prefix: "[]"}
         if any(isinstance(it, dict) for it in val if it is not None):
-            out = {
-                k: v
-                for idx, it in enumerate(val[:max_struct_items])
-                for k, v in _flatten_value(f"{prefix}[{idx}]", it).items()
-            }
-            if len(val) > max_struct_items:
-                out[f"{prefix}[...]"] = f"... ({len(val)} items total)"
-            return out
+            out = {k: v for i, it in enumerate(val[:max_items]) for k, v in _flatten_value(f"{prefix}[{i}]", it).items()}
+            return {**out, f"{prefix}[...]": f"... ({len(val)} items total)"} if len(val) > max_items else out
         head = ", ".join(str(x) for x in val[:3])
         return {prefix: f"[{head}]" if len(val) <= 3 else f"[{head}, ...] ({len(val)} items)"}
     return {prefix: str(val)}
 
-
-def _hydrate_sparse_struct_arrays(
-    conn: duckdb.DuckDBPyConnection, str_path: str, desc_rows: List[Tuple[Any, ...]],
-    records_matrix: List[List[Any]], samples_limit: int
-) -> None:
-    proj = ", ".join(
-        f"'<geom>' AS \"{r[0]}\"" if ("GEOMETRY" in str(r[1]).upper() or "BLOB" in str(r[1]).upper()) else f'"{r[0]}"'
-        for r in desc_rows
-    )
+def _hydrate_sparse_struct_arrays(conn: duckdb.DuckDBPyConnection, str_path: str, desc_rows: List[Tuple[Any, ...]], records_matrix: List[List[Any]], samples_limit: int) -> None:
+    proj = ", ".join(f"'<geom>' AS \"{r[0]}\"" if ("GEOMETRY" in str(r[1]).upper() or "BLOB" in str(r[1]).upper()) else f'"{r[0]}"' for r in desc_rows)
     for col_idx, (col_name, col_type, *_) in enumerate(desc_rows):
         c_name, c_type = str(col_name), str(col_type).strip()
         if c_type.upper().startswith("STRUCT(") and c_type.endswith("[]"):
             cur = [r[col_idx] for r in records_matrix]
             if any(not v for v in cur) or max((len(v) for v in cur if v), default=0) <= 1:
-                rich = conn.execute(
-                    f'SELECT {proj} FROM read_parquet(\'{str_path}\') WHERE "{c_name}" IS NOT NULL '
-                    f'AND len("{c_name}") > 0 ORDER BY len("{c_name}") DESC LIMIT {int(samples_limit)}'
-                ).fetchall()
+                rich = conn.execute(f'SELECT {proj} FROM read_parquet(\'{str_path}\') WHERE "{c_name}" IS NOT NULL AND len("{c_name}") > 0 ORDER BY len("{c_name}") DESC LIMIT {int(samples_limit)}').fetchall()
                 for i, r_vals in enumerate(records_matrix):
                     if rich and not r_vals[col_idx] and i < len(rich):
                         records_matrix[i] = list(rich[i])
                 if rich and len(rich[0][col_idx]) > max((len(v) for v in cur if v), default=0):
                     records_matrix[0] = list(rich[0])
-
-
+                    
 def _build_vertical_samples_table(
     conn: duckdb.DuckDBPyConnection, str_path: str, samples_limit: Optional[int] = None
 ) -> str:

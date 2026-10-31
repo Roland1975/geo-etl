@@ -1,5 +1,5 @@
 # tools/audit_workspace.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import argparse
 from pathlib import Path
@@ -26,7 +26,7 @@ class AuditWorkspaceTool(
     StrayScannerMixin,
     BaseCLITool,
 ):
-    """[GLOBAL-ARC-25], [GLOBAL-ARC-27], [GLOBAL-ARC-31] & [TOOL-DEVEX-01] OOP Workspace Integrity Auditor."""
+    """[GLOBAL-ARC-25], [GLOBAL-ARC-27], [GLOBAL-ARC-31] & [TOOL-DEVEX-01] OOP Workspace Integrity Auditor[cite: 1]."""
 
     def execute(self, clean_stray: bool = False) -> int:
         max_prod = int(self.config["global.fractal_max_lines_prod"])
@@ -34,11 +34,11 @@ class AuditWorkspaceTool(
         max_test = int(self.config["global.fractal_max_lines_test"])
         max_tools = (
             int(self.config["global.fractal_max_lines_tools"])
-            if "global.fractal_max_lines_tools" in self.config else 150
+            if "global.fractal_max_lines_tools" in self.config else 110
         )
         max_ini = (
             int(self.config["global.fractal_max_lines_ini"])
-            if "global.fractal_max_lines_ini" in self.config else 150
+            if "global.fractal_max_lines_ini" in self.config else 105
         )
         stray_f, cleaned_f = self.collect_stray_files(self.root_dir, clean_stray=clean_stray)
         prod_py: List[Path] = (
@@ -62,10 +62,10 @@ class AuditWorkspaceTool(
             ("1. Legacy / Flat Mixins Eliminated", f"{tot_leg - len(stray_f)}/{tot_leg} purged", "OK" if not stray_f else f"FAIL ({len(stray_f)})"),
             ("2. Duplicate Module Stems", f"{len(stem_map)} unique stems", "OK" if not dup_stems else f"FAIL ({len(dup_stems)})"),
             ("3. Target Mixin Subpackages & __init__", f"{tot_sub - len(miss_sub)}/{tot_sub} subdirs", "OK" if not miss_sub else f"FAIL ({len(miss_sub)})"),
-            ("4. Orthogonal Mixin AST (0 Sibling, 1..2 def)", f"{len(mixin_f)} micro-mixin files", "OK" if not ast_err else f"FAIL ({len(ast_err)})"),
-            ("5. Fractal Line-Count & INI Hygiene", f"Prod<={max_prod}, Tools<={max_tools}, INI<={max_ini}", "OK" if not (line_err or ini_err) else f"FAIL ({len(line_err) + len(ini_err)})"),
+            ("4. Orthogonal Mixin & core/utils AST", f"{len(mixin_f)} micro-mixins audited", "OK" if not ast_err else f"FAIL ({len(ast_err)})"),
+            ("5. Fractal Line-Count & INI Hygiene", f"Prod<={max_prod}, SQL<={max_sql}, Tools<={max_tools}", "OK" if not (line_err or ini_err) else f"FAIL ({len(line_err) + len(ini_err)})"),
             ("6. 2-Line Headers & Path Alignment", f"{len(hdr_targets)} files verified", "OK" if not hdr_err else f"FAIL ({len(hdr_err)})"),
-            ("7. Tagged Exceptions & Strict Signatures", f"{len(prod_py)} prod files audited", "OK" if not (raise_err or sig_err) else f"FAIL ({len(raise_err) + len(sig_err)})"),
+            ("7. Tagged Raises, Signatures & Inline SQL", f"{len(prod_py)} prod files audited", "OK" if not (raise_err or sig_err) else f"FAIL ({len(raise_err) + len(sig_err)})"),
         ]
         print("=" * 95 + f"\n🔍 GEO-ETL WORKSPACE & REFACTORING AUDIT REPORT (Version: {self.get_latest_version()})\n" + "=" * 95)
         if cleaned_f:
@@ -77,7 +77,7 @@ class AuditWorkspaceTool(
             + [f"[MISSING SUBDIR] {d}" for d in miss_sub] + [f"[MIXIN AST] {e}" for e in ast_err]
             + [f"[LINE CEILING] {e}" for e in line_err] + [f"[INI HYGIENE] {e}" for e in ini_err]
             + [f"[HEADER] {e}" for e in hdr_err] + [f"[UNTAGGED RAISE] {e}" for e in raise_err]
-            + [f"[SIGNATURE DEFAULT] {e}" for e in sig_err]
+            + [f"[SIGNATURE / SQL] {e}" for e in sig_err]
         )
         if issues:
             print("\n❌ DETAILED ANOMALIES:\n" + "\n".join(f"  - {i}" for i in issues))

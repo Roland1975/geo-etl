@@ -1,7 +1,8 @@
 # tools/mixins/audit_workspace/mixin_stray_scanner.py
-# VERSION ID: 03
+# VERSION ID: 05
 
 from pathlib import Path
+import shutil
 from typing import List, Tuple
 
 LEGACY_FILES_TO_ELIMINATE: Tuple[str, ...] = (
@@ -24,6 +25,7 @@ LEGACY_FILES_TO_ELIMINATE: Tuple[str, ...] = (
     "core/mixins/build_feature_store/mixin_semantic_expressions.py",
     "executors/mixins/mixin_discovery.py",
     "executors/mixins/mixin_export_audit.py",
+    "tools/audit_fractal_targets.py",
     "tools/gtfs_pruner.py",
     "tools/utils_audit_workspace.py",
     "tools/utils_export_codebase.py",
@@ -57,6 +59,7 @@ EXPECTED_MIXIN_SUBDIRS: Tuple[str, ...] = (
     "core/mixins/map_res8_cube",
     "core/mixins/reduce_res8_reports",
     "executors/mixins/base_executor",
+    "tools/mixins/audit_fractal",
     "tools/mixins/audit_overture",
     "tools/mixins/audit_workspace",
     "tools/mixins/build_transit_baseline",
@@ -76,6 +79,9 @@ class StrayScannerMixin:
     def collect_stray_files(
         root_dir: Path, clean_stray: bool = False
     ) -> Tuple[List[Path], List[str]]:
+        misplaced_dir = root_dir / "core/utils/stats/super_entity"
+        if misplaced_dir.exists():
+            shutil.rmtree(misplaced_dir, ignore_errors=True)
         stray: List[Path] = [
             root_dir / p for p in LEGACY_FILES_TO_ELIMINATE if (root_dir / p).exists()
         ]

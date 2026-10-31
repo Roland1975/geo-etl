@@ -1,17 +1,24 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 
 from tests.base_test import BaseGeoETLTest
-from tools.audit_workspace import EXPECTED_MIXIN_SUBDIRS, run_workspace_audit
+from tools.audit_fractal import run_fractal_audit
+from tools.audit_workspace import AuditWorkspaceTool, EXPECTED_MIXIN_SUBDIRS, run_workspace_audit
 
 
 class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
-    """[GLOBAL-ARC-31] Validates tools/audit_workspace.py on live repository and synthetic stray cleanup."""
+    """[GLOBAL-ARC-31] Validates tools/audit_workspace.py, tools/audit_fractal.py, and inline SQL / core/utils guardrails[cite: 1]."""
 
     def test_GLOBAL_ARC_31_audit_workspace_cli_and_stray_cleanup(self) -> None:
         assert run_workspace_audit(root_dir=Path("."), clean_stray=False) == 0
+
+        over_rows = run_fractal_audit(root_dir=Path("."), include_all=False)
+        assert over_rows == []
+
+        sim_rows = run_fractal_audit(root_dir=Path("."), prod_sim=80, sql_sim=30, include_all=False)
+        assert len(sim_rows) > 0 and all(r[6] == "OVER" for r in sim_rows)
 
         for sub in EXPECTED_MIXIN_SUBDIRS:
             sub_dir = self.tmp_path / sub
@@ -44,3 +51,12 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
 
         assert run_workspace_audit(root_dir=self.tmp_path, clean_stray=True) == 0
         assert not stray_flat.exists()
+
+        bad_sql_py = self.tmp_path / "core/bad_inline_sql.py"
+        bad_sql_py.write_text(
+            "# core/bad_inline_sql.py\n# VERSION ID: 01\n"
+            "SQL = '''\nSELECT\n  a,\n  b,\n  c,\n  d,\n  e,\n  f,\n  g,\n  h\nFROM tbl\n'''\n",
+            encoding="utf-8",
+        )
+        _, sig_errs = AuditWorkspaceTool.collect_untagged_raises_and_defaults(self.tmp_path, [bad_sql_py])
+        assert any("[INLINE SQL >= 10L]" in e for e in sig_errs)

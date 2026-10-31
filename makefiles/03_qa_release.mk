@@ -1,11 +1,23 @@
 # makefiles/03_qa_release.mk
-# VERSION ID: 03
+# VERSION ID: 04
 
 audit-workspace:
 	@echo "=================================================="
 	@echo "🔍 [GLOBAL-ARC-31] AUDITING WORKSPACE INTEGRITY..."
 	@echo "=================================================="
 	@$(EXEC_PY) tools/audit_workspace.py $(if $(clean),--clean,)
+
+audit-fractal audit_fractal:
+	@echo "=================================================="
+	@echo "📐 [GLOBAL-ARC-31] AUDITING FRACTAL LINE CEILINGS..."
+	@echo "=================================================="
+	@$(EXEC_PY) tools/audit_fractal.py \
+		$(if $(prod),--prod "$(prod)",) \
+		$(if $(sql),--sql "$(sql)",) \
+		$(if $(tool),--tool "$(tool)",) \
+		$(if $(test),--test "$(test)",) \
+		$(if $(ini),--ini "$(ini)",) \
+		$(if $(all),--all,)
 
 test:
 	@echo "=================================================="

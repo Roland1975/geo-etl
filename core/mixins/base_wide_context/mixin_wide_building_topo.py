@@ -1,14 +1,17 @@
 # core/mixins/base_wide_context/mixin_wide_building_topo.py
-# VERSION ID: 01
+# VERSION ID: 02
 
+from pathlib import Path
 from typing import Dict, Optional
 
 from core.mixins.base_processor import SchemaIntrospectionMixin
 from core.utils.utils_super_entity import build_road_transit_co_presence_sql
 
+_WIDE_SQL_DIR = Path("core/sql/wide_context")
+
 
 class WideBuildingTopologyMixin(SchemaIntrospectionMixin):
-    """[REG-WIDE-01], [REG-SUPER-01] & [GLOBAL-ARC-31] Building-to-road/transit topological lookup builder[cite: 1]."""
+    """[REG-WIDE-01], [REG-SUPER-01] & [GLOBAL-ARC-31] Building-to-road/transit topological lookup builder."""
 
     def build_building_topology_lookup(
         self,
@@ -30,40 +33,20 @@ class WideBuildingTopologyMixin(SchemaIntrospectionMixin):
                 f"WHERE entity_role = 'BUILDING' AND topo_flags IS NOT NULL"
             ).fetchone()
             if cnt_row and int(cnt_row[0]) > 0:
+                sql_super = (_WIDE_SQL_DIR / "01_building_topo_from_super.sql").read_text(encoding="utf-8")
                 self.conn.execute(
-                    f"INSERT INTO {out_temp_table} SELECT entity_id::VARCHAR, "
-                    f"COALESCE(topo_flags.is_face_to_primary, FALSE), "
-                    f"COALESCE(topo_flags.is_face_to_secondary, FALSE), "
-                    f"COALESCE(topo_flags.is_face_to_tertiary, FALSE), "
-                    f"COALESCE(topo_flags.is_face_to_residential, FALSE), "
-                    f"COALESCE(topo_flags.is_facing_road_with_tram, FALSE), "
-                    f"COALESCE(topo_flags.is_facing_road_with_bus, FALSE), "
-                    f"COALESCE(topo_flags.has_pass_1, FALSE), COALESCE(topo_flags.has_pass_2, FALSE), "
-                    f"COALESCE(topo_flags.has_pass_3, FALSE), COALESCE(topo_flags.has_pass_4, FALSE) "
-                    f"FROM {super_atomic_expr} WHERE entity_role = 'BUILDING' AND topo_flags IS NOT NULL AND ("
-                    f"best_pass IS NOT NULL OR COALESCE(topo_flags.has_pass_1, FALSE) "
-                    f"OR COALESCE(topo_flags.has_pass_2, FALSE) OR COALESCE(topo_flags.has_pass_3, FALSE) "
-                    f"OR COALESCE(topo_flags.has_pass_4, FALSE))"
+                    sql_super.format(out_temp_table=out_temp_table, super_atomic_expr=super_atomic_expr)
                 )
                 return
         if not topo_store_expr:
             return
         road_cte, t_cte = build_road_transit_co_presence_sql(self, flt_tables)  # type: ignore[arg-type]
+        sql_raw = (_WIDE_SQL_DIR / "02_building_topo_from_raw.sql").read_text(encoding="utf-8")
         self.conn.execute(
-            f"INSERT INTO {out_temp_table} WITH road_cells AS ({road_cte}), "
-            f"qualified_segments AS (SELECT r.segment_id, COALESCE(BOOL_OR(t.t_mode = 'tram'), FALSE) AS seg_has_tram, "
-            f"COALESCE(BOOL_OR(t.t_mode = 'bus'), FALSE) AS seg_has_bus FROM road_cells r "
-            f"LEFT JOIN ({t_cte}) t ON r.h3_co = t.h3_co GROUP BY r.segment_id), "
-            f"unnested_topo AS (SELECT regexp_replace(building_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') AS building_id, "
-            f"unnest(facing_segments) AS seg FROM {topo_store_expr} "
-            f"WHERE facing_segments IS NOT NULL AND len(facing_segments) > 0) "
-            f"SELECT u.building_id, COALESCE(BOOL_OR(u.seg.class = 'primary'), FALSE), "
-            f"COALESCE(BOOL_OR(u.seg.class = 'secondary'), FALSE), COALESCE(BOOL_OR(u.seg.class = 'tertiary'), FALSE), "
-            f"COALESCE(BOOL_OR(u.seg.class = 'residential'), FALSE), "
-            f"COALESCE(BOOL_OR(COALESCE(q.seg_has_tram, FALSE)), FALSE), "
-            f"COALESCE(BOOL_OR(COALESCE(q.seg_has_bus, FALSE)), FALSE), "
-            f"COALESCE(BOOL_OR(u.seg.distance_pass = 1), FALSE), COALESCE(BOOL_OR(u.seg.distance_pass = 2), FALSE), "
-            f"COALESCE(BOOL_OR(u.seg.distance_pass = 3), FALSE), COALESCE(BOOL_OR(u.seg.distance_pass = 4), FALSE) "
-            f"FROM unnested_topo u LEFT JOIN qualified_segments q "
-            f"ON regexp_replace(u.seg.segment_id::VARCHAR, '_[0-9a-f]+_[0-9]+$', '') = q.segment_id GROUP BY u.building_id"
+            sql_raw.format(
+                out_temp_table=out_temp_table,
+                road_cte=road_cte,
+                t_cte=t_cte,
+                topo_store_expr=topo_store_expr,
+            )
         )

@@ -1,5 +1,5 @@
 # core/udfs/udfs_spatial.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from typing import Any, List, Tuple
@@ -85,16 +85,12 @@ __all__ = [
     "register_core_spatial_udfs",
 ]
 
-_H3_PARENT_MACRO_SQL = """
-CREATE OR REPLACE MACRO h3_to_parent_macro(h, r) AS (
-    CASE WHEN h IS NULL OR h <= 0 THEN 0::BIGINT
-         ELSE (
-             (h & (-67553994410557441::BIGINT))
-             | (CAST(r AS BIGINT) << 52)
-             | ((1::BIGINT << (3 * (15 - r))) - 1)
-         ) END
-);
-"""
+_H3_PARENT_MACRO_SQL = (
+    "CREATE OR REPLACE MACRO h3_to_parent_macro(h, r) AS ("
+    "CASE WHEN h IS NULL OR h <= 0 THEN 0::BIGINT ELSE ("
+    "(h & (-67553994410557441::BIGINT)) | (CAST(r AS BIGINT) << 52) "
+    "| ((1::BIGINT << (3 * (15 - r))) - 1)) END);"
+)
 
 
 def safe_register_udf(

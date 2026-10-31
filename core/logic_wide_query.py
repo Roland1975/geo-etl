@@ -1,5 +1,5 @@
 # core/logic_wide_query.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import logging
 import re
@@ -77,17 +77,12 @@ class WideTableQueryEngine(BaseProcessor):
             res_col if res_col in cols else ("h3_res9" if "h3_res9" in cols else "h3_res10")
         )
         order_col = "w.h3_res11" if "h3_res11" in cols else "w.h3_res10"
-        sql = f"""
-            WITH iso_cells AS (
-                SELECT DISTINCT isochrone_h3_cell FROM {polyfill_expr}
-                WHERE origin_h3_cell = {orig_int}
-                  AND costing = '{costing}'
-                  AND contour = {int(contour)}
-            )
-            SELECT w.* FROM {wide_table_expr} w
-            JOIN iso_cells i ON w.{join_col} = i.isochrone_h3_cell
-            WHERE {where_bool} ORDER BY {order_col} ASC
-        """
+        sql = (
+            f"WITH iso_cells AS (SELECT DISTINCT isochrone_h3_cell FROM {polyfill_expr} "
+            f"WHERE origin_h3_cell = {orig_int} AND costing = '{costing}' AND contour = {int(contour)}) "
+            f"SELECT w.* FROM {wide_table_expr} w JOIN iso_cells i ON w.{join_col} = i.isochrone_h3_cell "
+            f"WHERE {where_bool} ORDER BY {order_col} ASC"
+        )
         return self.conn.execute(sql).to_arrow_table()
 
     def query_by_polygon(

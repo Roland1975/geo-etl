@@ -1,5 +1,5 @@
 # core/logic_build_feature_store.py
-# VERSION ID: 24
+# VERSION ID: 25
 
 import logging
 import time
@@ -53,16 +53,14 @@ class FeatureStoreProcessor(SemanticFilterIntrospectionMixin, BaseMapReduceProce
                     "CASE WHEN theme = 'transit' AND type = 'stop' AND strpos(COALESCE(secondary_cat, ''), ',') > 0 "
                     "THEN str_split(secondary_cat, ',') ELSE [COALESCE(secondary_cat, '<NULL>')]::VARCHAR[] END"
                 )
-                union_queries.append(f"""
-                    SELECT h_cell::BIGINT AS h3_index, (entity_id || '_' || printf('%x', h_cell) || '_1')::VARCHAR AS id,
-                           entity_id::VARCHAR AS entity_id, theme::VARCHAR AS theme, type::VARCHAR AS type,
-                           has_name::BOOLEAN AS has_name, primary_cat::VARCHAR AS primary_cat, unnest(sec_cats)::VARCHAR AS secondary_cat
-                    FROM (
-                        SELECT unnest({h3_col})::BIGINT AS h_cell, entity_id, theme, type, {has_name_expr} AS has_name,
-                               COALESCE(primary_cat, '<NULL>') AS primary_cat, {sec_arr_expr} AS sec_cats
-                        FROM {tbl} WHERE {h3_col} IS NOT NULL AND len({h3_col}) > 0 AND entity_role != 'LAND_USE_ABSORBED'
-                    )
-                """)
+                union_queries.append(
+                    f"SELECT h_cell::BIGINT AS h3_index, (entity_id || '_' || printf('%x', h_cell) || '_1')::VARCHAR AS id, "
+                    f"entity_id::VARCHAR AS entity_id, theme::VARCHAR AS theme, type::VARCHAR AS type, "
+                    f"has_name::BOOLEAN AS has_name, primary_cat::VARCHAR AS primary_cat, unnest(sec_cats)::VARCHAR AS secondary_cat "
+                    f"FROM (SELECT unnest({h3_col})::BIGINT AS h_cell, entity_id, theme, type, {has_name_expr} AS has_name, "
+                    f"COALESCE(primary_cat, '<NULL>') AS primary_cat, {sec_arr_expr} AS sec_cats "
+                    f"FROM {tbl} WHERE {h3_col} IS NOT NULL AND len({h3_col}) > 0 AND entity_role != 'LAND_USE_ABSORBED')"
+                )
                 continue
 
             base_entity_col = self.resolve_entity_id_expr(tbl, cols=cols, target_conn=active_conn)
@@ -80,27 +78,23 @@ class FeatureStoreProcessor(SemanticFilterIntrospectionMixin, BaseMapReduceProce
                 continue
 
             prim_expr, sec_expr = self._resolve_semantic_expressions(active_conn, tbl, cols)
-            union_queries.append(f"""
-                SELECT unnest(h3_array)::BIGINT AS h3_index, frag_id::VARCHAR AS id, entity_id::VARCHAR AS entity_id,
-                       theme::VARCHAR AS theme, type::VARCHAR AS type, has_name::BOOLEAN AS has_name,
-                       primary_cat::VARCHAR AS primary_cat, secondary_cat::VARCHAR AS secondary_cat
-                FROM (
-                    SELECT id AS frag_id, {entity_id_expr} AS entity_id, theme, type, {has_name_expr} AS has_name,
-                           {prim_expr} AS primary_cat, {sec_expr} AS secondary_cat, {h3_array_expr} AS h3_array
-                    FROM {tbl} WHERE {h3_filter}
-                )
-            """)
+            union_queries.append(
+                f"SELECT unnest(h3_array)::BIGINT AS h3_index, frag_id::VARCHAR AS id, entity_id::VARCHAR AS entity_id, "
+                f"theme::VARCHAR AS theme, type::VARCHAR AS type, has_name::BOOLEAN AS has_name, "
+                f"primary_cat::VARCHAR AS primary_cat, secondary_cat::VARCHAR AS secondary_cat "
+                f"FROM (SELECT id AS frag_id, {entity_id_expr} AS entity_id, theme, type, {has_name_expr} AS has_name, "
+                f"{prim_expr} AS primary_cat, {sec_expr} AS secondary_cat, {h3_array_expr} AS h3_array "
+                f"FROM {tbl} WHERE {h3_filter})"
+            )
 
         if not union_queries:
             self.create_empty_contract_relation(output_table_name, contract, is_view=False, target_conn=active_conn)
             return
 
-        active_conn.execute(f"""
-            CREATE TABLE {output_table_name} AS
-            SELECT h3_index::BIGINT AS h3_index, id::VARCHAR AS id, entity_id::VARCHAR AS entity_id,
-                   theme::VARCHAR AS theme, type::VARCHAR AS type, has_name::BOOLEAN AS has_name,
-                   primary_cat::VARCHAR AS primary_cat, secondary_cat::VARCHAR AS secondary_cat
-            FROM ({" UNION ALL ".join(union_queries)}) WHERE h3_index IS NOT NULL
-            ORDER BY h3_index, theme, type, entity_id
-        """)
+        active_conn.execute(
+            f"CREATE TABLE {output_table_name} AS SELECT h3_index::BIGINT AS h3_index, id::VARCHAR AS id, "
+            f"entity_id::VARCHAR AS entity_id, theme::VARCHAR AS theme, type::VARCHAR AS type, "
+            f"has_name::BOOLEAN AS has_name, primary_cat::VARCHAR AS primary_cat, secondary_cat::VARCHAR AS secondary_cat "
+            f"FROM ({' UNION ALL '.join(union_queries)}) WHERE h3_index IS NOT NULL ORDER BY h3_index, theme, type, entity_id"
+        )
         log_perf(f"1. Flat EQUI-JOIN Aggregation (Res {resolution})", t0, context_id, conn=active_conn)

@@ -1,5 +1,5 @@
 # core/mixins/reduce_res8_reports/mixin_reduce_renderers.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, List
@@ -12,6 +12,8 @@ from core.utils.utils_reduce_reports import (
 )
 from core.utils.utils_stats import ENTITY_STAGES, format_ascii_table
 
+_OVERVIEW_SQL = Path("core/sql/reduce_res8/03_cube_overview.sql")
+
 
 class ReduceReportRendererMixin:
     """[TOOL-STATS-01] & [GLOBAL-ARC-31] Orthogonal ASCII report rendering mixin for Res8ReportsReduceProcessor."""
@@ -19,18 +21,8 @@ class ReduceReportRendererMixin:
     config: Dict[str, Any]
 
     def _reduce_cube_overview(self, out_dir: Path, resolution: int) -> None:
-        rows = self.conn.execute(f"""
-            SELECT CASE WHEN macro_cell_res8 = 0 THEN '0 (Out-of-TOI)' ELSE printf('%x', macro_cell_res8) END,
-                   COUNT(DISTINCT report_id), SUM(n_obs) FILTER (WHERE stage_id = 'build_entity_store' AND h3_res = 8),
-                   SUM(n_obs) FILTER (WHERE stage_id = 'build_entity_clipped_store' AND h3_res = {resolution}),
-                   SUM(n_obs) FILTER (WHERE stage_id = 'filter_entity_store' AND h3_res = {resolution}),
-                   SUM(n_obs) FILTER (WHERE stage_id = 'build_division_store' AND h3_res = {resolution}),
-                   SUM(n_obs) FILTER (WHERE stage_id = 'build_super_entity_store' AND COALESCE(section_id, 'multi_dim') = 'multi_dim' AND h3_res = {resolution}),
-                   SUM(n_obs) FILTER (WHERE stage_id = 'build_feature_store' AND h3_res = {resolution}),
-                   SUM(n_obs) FILTER (WHERE stage_id = 'build_context_store_res10' AND h3_res = 10),
-                   SUM(n_obs) FILTER (WHERE stage_id = 'build_wide_feature_table_res11' AND h3_res = 11)
-            FROM v_cube GROUP BY macro_cell_res8 ORDER BY CASE WHEN macro_cell_res8 = 0 THEN 1 ELSE 0 END ASC, macro_cell_res8 ASC
-        """).fetchall()
+        overview_sql = _OVERVIEW_SQL.read_text(encoding="utf-8").format(resolution=resolution)
+        rows = self.conn.execute(overview_sql).fetchall()
         headers = (
             "H3 Res 8 Cell", "Reports", "Entity Store", "Clipped Store", "Filtered Store",
             "Division Store", "SuperEntity", "Feature Store", "Context Res 10", "Wide Res 11",

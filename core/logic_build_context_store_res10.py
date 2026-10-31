@@ -1,5 +1,5 @@
 # core/logic_build_context_store_res10.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 import logging
 import time
@@ -69,8 +69,7 @@ class ContextStoreRes10Processor(ContextStoreRes10Mixin, BaseWideContextProcesso
             f"CREATE OR REPLACE TEMP TABLE tmp_active_res10 AS "
             f"SELECT DISTINCT h3_res10, h3_to_parent_macro(h3_res10, 9)::BIGINT AS h3_res9, "
             f"h3_to_parent_macro(h3_res10, 8)::BIGINT AS h3_res8 "
-            f"FROM ({' UNION ALL '.join(cell_unions)}) "
-            f"WHERE h3_res10 IS NOT NULL AND h3_res10 > 0"
+            f"FROM ({' UNION ALL '.join(cell_unions)}) WHERE h3_res10 IS NOT NULL AND h3_res10 > 0"
         )
         cnt_row = self.conn.execute("SELECT COUNT(*) FROM tmp_active_res10").fetchone()
         if not cnt_row or int(cnt_row[0]) == 0:
@@ -101,8 +100,7 @@ class ContextStoreRes10Processor(ContextStoreRes10Mixin, BaseWideContextProcesso
             + [
                 "'has_orphan_address': COALESCE(sd.has_orphan_address, FALSE)",
                 "'has_orphan_poi': COALESCE(sd.has_orphan_poi, FALSE)",
-                "'is_isolated_habited_bld': (COALESCE(bt.is_isolated_habited_bld, FALSE) "
-                "OR COALESCE(sd.is_isolated_habited_bld, FALSE))",
+                "'is_isolated_habited_bld': (COALESCE(bt.is_isolated_habited_bld, FALSE) OR COALESCE(sd.is_isolated_habited_bld, FALSE))",
                 "'has_fused_superpoi': COALESCE(sd.has_fused_superpoi, FALSE)",
             ]
         )
@@ -112,22 +110,10 @@ class ContextStoreRes10Processor(ContextStoreRes10Mixin, BaseWideContextProcesso
             + [f"'has_stop_{m}': COALESCE(tr.has_stop_{m}, FALSE)" for m in TRANSIT_MODES]
         )
         self.conn.execute(
-            f"CREATE TABLE {output_table_name} AS "
-            f"SELECT c.h3_res10::BIGINT AS h3_res10, c.h3_res9::BIGINT AS h3_res9, "
-            f"c.h3_res8::BIGINT AS h3_res8, "
-            f"(COALESCE(bt.any_bld, FALSE) OR COALESCE(tr.any_trans, FALSE) "
-            f"OR COALESCE(sd.any_diag, FALSE))::BOOLEAN AS is_eligible_for_res11, "
-            f"{{{bld_struct}}} AS building_type, {{{topo_struct}}} AS topology_type, "
-            f"{{{trans_struct}}} AS transportation_type, {map_expr} AS accessibility_flags "
-            f"FROM tmp_active_res10 c "
-            f"LEFT JOIN tmp_res10_bld_topo bt ON c.h3_res10 = bt.h3_res10 "
-            f"LEFT JOIN tmp_res10_trans tr ON c.h3_res10 = tr.h3_res10 "
-            f"LEFT JOIN tmp_res10_super_diag sd ON c.h3_res10 = sd.h3_res10 "
-            f"{' '.join(acc_joins)} ORDER BY c.h3_res10, c.h3_res9, c.h3_res8"
+            f"CREATE TABLE {output_table_name} AS SELECT c.h3_res10::BIGINT AS h3_res10, c.h3_res9::BIGINT AS h3_res9, c.h3_res8::BIGINT AS h3_res8, "
+            f"(COALESCE(bt.any_bld, FALSE) OR COALESCE(tr.any_trans, FALSE) OR COALESCE(sd.any_diag, FALSE))::BOOLEAN AS is_eligible_for_res11, "
+            f"{{{bld_struct}}} AS building_type, {{{topo_struct}}} AS topology_type, {{{trans_struct}}} AS transportation_type, {map_expr} AS accessibility_flags "
+            f"FROM tmp_active_res10 c LEFT JOIN tmp_res10_bld_topo bt ON c.h3_res10 = bt.h3_res10 LEFT JOIN tmp_res10_trans tr ON c.h3_res10 = tr.h3_res10 "
+            f"LEFT JOIN tmp_res10_super_diag sd ON c.h3_res10 = sd.h3_res10 {' '.join(acc_joins)} ORDER BY c.h3_res10, c.h3_res9, c.h3_res8"
         )
-        log_perf(
-            "1. Context Store Res 10 STRUCT & MAP Consolidation",
-            t0,
-            "build_context_store_res10",
-            conn=self.conn,
-        )
+        log_perf("1. Context Store Res 10 STRUCT & MAP Consolidation", t0, "build_context_store_res10", conn=self.conn)

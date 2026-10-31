@@ -1,5 +1,5 @@
 # core/mixins/map_res8_cube/mixin_cube_routing_topo.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 import re
@@ -9,10 +9,11 @@ import duckdb
 from core.utils.utils_stats import METRIC_COLUMN_DOMAINS
 
 H3_AREA_KM2 = {8: 0.7373276, 9: 0.1053325, 10: 0.0150475}
+_CUBE_SQL_DIR = Path("core/sql/map_res8_cube")
 
 
 class CubeRoutingTopoMixin:
-    """[TOOL-STATS-01] & [GLOBAL-ARC-31] Maps Origins, Isochrones, Metrics & Topology into tmp_res8_cube[cite: 1]."""
+    """[TOOL-STATS-01] & [GLOBAL-ARC-31] Maps Origins, Isochrones, Metrics & Topology into tmp_res8_cube."""
     conn: duckdb.DuckDBPyConnection
     get_relation_columns: Callable[..., List[str]]
     resolve_entity_id_expr: Callable[..., str]
@@ -84,12 +85,7 @@ class CubeRoutingTopoMixin:
                 if s18_f
                 else "SELECT ''::VARCHAR AS building_id, NULL::VARCHAR AS imputed_cat WHERE 1=0"
             )
-            topo_sql = Path("core/sql/map_res8_cube_topology.sql").read_text(encoding="utf-8").format(
-                b_id_col=self.resolve_entity_id_expr(bld_expr, cols=b_cols),
-                c9_expr=c9_e,
-                bld_expr=bld_expr,
-                store_pq=store_f.as_posix(),
-                b_pairs=b_pairs,
-                super_bld_cte=super_bld_cte,
-            )
-            self.conn.execute(topo_sql)
+            s3 = (_CUBE_SQL_DIR / "03_topology_joined_view.sql").read_text(encoding="utf-8")
+            s4 = (_CUBE_SQL_DIR / "04_topology_cube_insert.sql").read_text(encoding="utf-8")
+            self.conn.execute(s3.format(b_id_col=self.resolve_entity_id_expr(bld_expr, cols=b_cols), c9_expr=c9_e, bld_expr=bld_expr, store_pq=store_f.as_posix(), b_pairs=b_pairs, super_bld_cte=super_bld_cte))
+            self.conn.execute(s4)

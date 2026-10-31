@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_exception_sig_auditor.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import ast
 from pathlib import Path
@@ -7,9 +7,13 @@ import re
 from typing import Dict, List, Tuple
 
 _INI_TAG_COMMENT_RE = re.compile(r"^\s*[;#]\s*\[(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]")
+_INLINE_SQL_RE = re.compile(
+    r"\b(?:SELECT|WITH|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP\s+)?(?:TABLE|VIEW|MACRO)|INSERT\s+INTO)\b",
+    re.IGNORECASE,
+)
 
 FORBIDDEN_DEFAULT_SIGNATURES: Dict[Tuple[str, str], Tuple[str, ...]] = {
-    ("core/utils/utils_reduce_reports.py", "hydrate_cartesian_cube_query"): ("num_dims",),
+    ("core/utils/reduce_reports/reduce_cartesian_hydrator.py", "hydrate_cartesian_cube_query"): ("num_dims",),
     ("core/udfs/udfs_polyfill_flat.py", "polyfill_wkb_to_flat_arrow_table"): (
         "target_res",
         "parent_res",
@@ -24,7 +28,8 @@ FORBIDDEN_DEFAULT_SIGNATURES: Dict[Tuple[str, str], Tuple[str, ...]] = {
 class ExceptionAndSignatureAuditorMixin:
     """
     [GLOBAL-ARC-25], [GLOBAL-ARC-27] & [GLOBAL-ARC-31] Audits INI modularity/tags,
-    forbids bare 'raise' or untagged exceptions, and forbids hardcoded signature defaults.
+    forbids bare 'raise' or untagged exceptions, forbids hardcoded signature defaults,
+    and forbids inline SQL strings >= 10 lines in production Python files[cite: 1].
     """
 
     @staticmethod
@@ -68,13 +73,31 @@ class ExceptionAndSignatureAuditorMixin:
                 elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     key = (rel, node.name)
                     if key in FORBIDDEN_DEFAULT_SIGNATURES:
-                        forbidden_Args = set(FORBIDDEN_DEFAULT_SIGNATURES[key])
+                        forbidden_args = set(FORBIDDEN_DEFAULT_SIGNATURES[key])
                         arg_names = [a.arg for a in node.args.args]
                         num_defs = len(node.args.defaults)
                         defaulted = set(arg_names[-num_defs:]) if num_defs > 0 else set()
-                        bad = sorted(forbidden_Args & defaulted)
+                        bad = sorted(forbidden_args & defaulted)
                         if bad:
                             sig_issues.append(
                                 f"{rel}:{node.lineno}: forbidden hardcoded default on {node.name}({', '.join(bad)})"
+                            )
+                elif isinstance(node, (ast.Constant, ast.JoinedStr)):
+                    span = (getattr(node, "end_lineno", node.lineno) or node.lineno) - node.lineno + 1
+                    if span >= 10:
+                        raw_txt = (
+                            node.value
+                            if isinstance(node, ast.Constant) and isinstance(node.value, str)
+                            else (
+                                "".join(
+                                    v.value for v in node.values if isinstance(v, ast.Constant) and isinstance(v.value, str)
+                                )
+                                if isinstance(node, ast.JoinedStr)
+                                else ""
+                            )
+                        )
+                        if raw_txt and _INLINE_SQL_RE.search(raw_txt):
+                            sig_issues.append(
+                                f"[INLINE SQL >= 10L] {rel}:{node.lineno}: inline SQL string spans {span} lines (>= 10L)"
                             )
         return raise_issues, sig_issues

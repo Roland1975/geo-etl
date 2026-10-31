@@ -1,5 +1,5 @@
 # core/mixins/reduce_res8_reports/mixin_reduce_analytical.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -17,7 +17,7 @@ from core.utils.utils_stats import (
 
 
 class ReduceAnalyticalRendererMixin:
-    """[TOOL-STATS-01], [GLOBAL-ARC-25] & [GLOBAL-ARC-31] Renders analytical stage ASCII reports for Stage 99."""
+    """[TOOL-STATS-01], [GLOBAL-ARC-25] & [GLOBAL-ARC-31] Renders analytical stage ASCII reports for Stage 99[cite: 1]."""
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
 
@@ -43,13 +43,10 @@ class ReduceAnalyticalRendererMixin:
                 write_report_txt(out_dir / f"report_{stg_id}.txt", ["=" * 110, title, "=" * 110, "", format_ascii_table(col_headers, fmt), ""], len(fmt), out_dir)
 
         iso_rows = self.conn.execute(
-            f"SELECT stage_id, dim_1 AS costing, CAST(dim_2 AS INTEGER) AS contour, dim_3 AS is_island, "
-            f"SUM(n_obs)::BIGINT, SUM(n_active)::BIGINT, COALESCE(list_aggr(flatten(list(val_list)), 'min'), 0)::BIGINT, "
-            f"ROUND(COALESCE(list_aggr(flatten(list(val_list)), 'avg'), 0.0), 1), "
-            f"ROUND(COALESCE(list_aggr(flatten(list(val_list)), 'median'), 0.0), 1), "
-            f"COALESCE(list_aggr(flatten(list(val_list)), 'max'), 0)::BIGINT "
-            f"FROM v_cube WHERE report_id IN ('build_isochrones', 'polyfill_isochrones', 'smooth_isochrones') "
-            f"AND h3_res = {resolution} GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4"
+            f"SELECT stage_id, dim_1 AS costing, CAST(dim_2 AS INTEGER) AS contour, dim_3 AS is_island, SUM(n_obs)::BIGINT, SUM(n_active)::BIGINT, "
+            f"COALESCE(list_aggr(flatten(list(val_list)), 'min'), 0)::BIGINT, ROUND(COALESCE(list_aggr(flatten(list(val_list)), 'avg'), 0.0), 1), "
+            f"ROUND(COALESCE(list_aggr(flatten(list(val_list)), 'median'), 0.0), 1), COALESCE(list_aggr(flatten(list(val_list)), 'max'), 0)::BIGINT "
+            f"FROM v_cube WHERE report_id IN ('build_isochrones', 'polyfill_isochrones', 'smooth_isochrones') AND h3_res = {resolution} GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4"
         ).fetchall()
         if iso_rows:
             fmt_iso: List[Tuple[str, ...]] = [(str(r[0]), str(r[1]), f"{int(r[2])}m", str(r[3]), f"{int(r[4]):,}", f"{int(r[5]):,}", str(r[6]), str(r[7]), str(r[8]), str(r[9])) for r in iso_rows]
