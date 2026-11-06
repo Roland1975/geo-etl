@@ -1,5 +1,5 @@
 # executors/exec_build_wide_feature_table_res12.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
@@ -19,21 +19,15 @@ class BuildWideFeatureTableRes12Executor(BaseRoutingExecutor):
     DAG Stage 52: Dual Wide Boolean & Count Feature Tables at H3 Resolution 12 Executor.
     """
 
-    def _discover_wide12_inputs(self) -> Tuple[Optional[str], Optional[str], Dict[Tuple[str, int], str]]:
-        """1. Discovers super_magnet_index, super_magnet_features, and polyfill_isochrones Parquets."""
+    def _discover_wide12_inputs(self) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+        """1. Discovers super_magnet_index, super_magnet_features, and res12_tt_edges Parquets."""
         idx_file = self.find_upstream_file("super_magnet_index.parquet")
         feat_file = self.find_upstream_file("super_magnet_features.parquet")
+        edges_file = self.find_upstream_file("res12_tt_edges.parquet")
         idx_expr = f"read_parquet('{idx_file.as_posix()}')" if idx_file else None
         feat_expr = f"read_parquet('{feat_file.as_posix()}')" if feat_file else None
-
-        polyfill_exprs: Dict[Tuple[str, int], str] = {}
-        poly_dir = self.inputs_dict["polyfill_isochrones"] if "polyfill_isochrones" in self.inputs_dict else None
-        for _, mode, contour, _ in self.iter_routing_profiles(sep="_"):
-            iso_name = self.iso_filename(mode, contour)
-            cand = (poly_dir / iso_name) if (poly_dir and (poly_dir / iso_name).exists()) else self.find_upstream_file(iso_name)
-            if cand is not None and cand.exists():
-                polyfill_exprs[(mode, contour)] = f"read_parquet('{cand.as_posix()}')"
-        return idx_expr, feat_expr, polyfill_exprs
+        edges_expr = f"read_parquet('{edges_file.as_posix()}')" if edges_file else None
+        return idx_expr, feat_expr, edges_expr
 
     def execute(self) -> None:
         """1. Executes WideFeatureTableRes12Processor and exports/validates both Wide Res 12 Parquets."""
@@ -44,7 +38,7 @@ class BuildWideFeatureTableRes12Executor(BaseRoutingExecutor):
             logger.error(f"[GLOBAL-ARC-25] Missing required key in {self.dag_id}: {e}")
             raise KeyError(f"[GLOBAL-ARC-25] Missing required key in {self.dag_id}: {e}") from e
 
-        idx_expr, feat_expr, polyfill_exprs = self._discover_wide12_inputs()
+        idx_expr, feat_expr, edges_expr = self._discover_wide12_inputs()
         c_bool = ParquetContractValidator.get_wide_feature_bool_res12_contract()
         c_cnt = ParquetContractValidator.get_wide_feature_count_res12_contract()
         t_bool, t_cnt = "out_wide_feature_bool_res12", "out_wide_feature_count_res12"
@@ -53,7 +47,7 @@ class BuildWideFeatureTableRes12Executor(BaseRoutingExecutor):
 
         with self.managed_processor(WideFeatureTableRes12Processor, context_id=f"exec_{self.dag_id}") as (conn, proc):
             n_tuples = proc.process_wide_tables_res12(
-                idx_expr, feat_expr, polyfill_exprs, t_bool, t_cnt
+                idx_expr, feat_expr, edges_expr, t_bool, t_cnt
             )
             cnt_b = self.export_and_validate(
                 conn, t_bool, pq_bool, c_bool, rule_tag="[REG-WIDE-01]",

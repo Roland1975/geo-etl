@@ -1,5 +1,5 @@
 # core/udfs/udfs_spatial.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import logging
 from typing import Any, List, Tuple
@@ -39,11 +39,6 @@ from core.udfs.udfs_h3_indexing import (
     _h3_to_polygon_wkt_arrow_udf,
     _iter_atomic_geoms,
 )
-from core.udfs.udfs_morpho_hull import (
-    adaptive_hull_wkb,
-    build_adaptive_hull_arrow_udf,
-    parse_hull_profile,
-)
 from core.udfs.udfs_polygon_h3 import _xxh64_int64_arrow_udf, _xxh64_int64_udf
 
 logger = logging.getLogger(__name__)
@@ -81,9 +76,6 @@ __all__ = [
     "_iter_atomic_geoms",
     "_h3_polygon_wkb_to_cells_udf",
     "_h3_polygon_wkb_to_cells_arrow_udf",
-    "adaptive_hull_wkb",
-    "build_adaptive_hull_arrow_udf",
-    "parse_hull_profile",
     "safe_register_udf",
     "register_core_spatial_udfs",
 ]

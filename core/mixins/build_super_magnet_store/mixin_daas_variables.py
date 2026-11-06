@@ -1,113 +1,97 @@
 # core/mixins/build_super_magnet_store/mixin_daas_variables.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 import duckdb
 
 from core.audit.utils_audit_txt import get_top_level_struct_keys
 from core.mixins.base_processor import SchemaIntrospectionMixin
 
-_MAG_SQL_DIR = Path("core/sql/super_magnet")
+_MAG_SQL_DIR = Path("core/sql/build_super_magnet_store")
 
 
 class MagnetDaasVariablesMixin(SchemaIntrospectionMixin):
     """
-    [REG-SUPER-01] & [GLOBAL-ARC-25] Computes the 24 DaaS urban/socio-economic variables
-    and 4 confidence scores across H3 Res 9 and H3 Res 12 road magnets.
+    [REG-SUPER-01] & [GLOBAL-ARC-25] Computes the 24 DaaS urban/socio-economic variables,
+    4 confidence scores, division_lookup, super_magnet_index, and super_magnet_features.
     """
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
 
     def _build_daas_morpho_and_road_canopy(
-        self, flt_tables: Dict[str, str], road_src_expr: str
+        self: Any, road_src_expr: str, out_div_lookup_table: str
     ) -> None:
         """
-        1. Executes the 4-tier 3D height/floor cascade and aggregates H3 Res 9 urban morphology.
-        2. Computes calm_street_ratio, traffic_stress_index, dead_end_node_ratio, cobblestone_ratio & true_canopy_ratio.
+        1. Executes the BOSA 3D floor cascade and aggregates H3 Res 9 urban morphology.
+        2. Computes length-weighted road stress, dead-end ratio, canopy, and division_lookup.
         """
         r9_area = float(self.config["build_super_magnet_store.h3_res9_avg_area_m2"])
         fl_h = float(self.config["build_super_magnet_store.default_floor_height_m"])
         u_area = float(self.config["build_super_magnet_store.gross_area_per_unit_m2"])
-
-        s10 = (_MAG_SQL_DIR / "10_daas_morpho_3d.sql").read_text(encoding="utf-8")
-        self.conn.execute(
-            s10.format(
-                default_floor_height_m=fl_h,
-                gross_area_per_unit_m2=u_area,
-                h3_res9_avg_area_m2=r9_area,
-            )
-        )
+        speeds = self.config["build_super_magnet_store.legal_speed_defaults_kmh"]
+        default_speed_sql = "CASE " + " ".join(f"WHEN road_class = '{k}' THEN {int(v)}" for k, v in speeds.items()) + " ELSE 30 END"
 
         r_cols = self.get_relation_columns(road_src_expr)
         res_m = self.conn.execute(f"DESCRIBE SELECT misc FROM {road_src_expr}").fetchone() if "misc" in r_cols else None
         m_keys = set(get_top_level_struct_keys(str(res_m[1]))) if res_m else set()
+        speed_e = 'TRY_CAST(misc.speed_limits[1].max_speed."value" AS INTEGER)' if "speed_limits" in m_keys else "NULL::INTEGER"
+        cobble_e = 'COALESCE(LOWER(CAST(misc.road_surface[1]."value" AS VARCHAR)) IN (\'cobblestone\', \'sett\', \'unhewn_cobblestone\', \'paving_stones\'), FALSE)' if "road_surface" in m_keys else "FALSE"
+        has_surf_e = "(misc.road_surface IS NOT NULL AND len(misc.road_surface) > 0)" if "road_surface" in m_keys else "FALSE"
+        has_spd_e = "(misc.speed_limits IS NOT NULL AND len(misc.speed_limits) > 0)" if "speed_limits" in m_keys else "FALSE"
+
         if "connectors" in m_keys:
             dead_cte = (
                 f"SELECT h3_cell AS h3_res9, ROUND(COALESCE(COUNT(*) FILTER (WHERE deg = 1)::DOUBLE / NULLIF(COUNT(*), 0), 0.0), 4) AS dead_end_node_ratio "
                 f"FROM (SELECT FIRST(h3_cell) AS h3_cell, c.connector_id, COUNT(DISTINCT id) AS deg "
                 f"FROM (SELECT id, h3_cell, unnest(misc.connectors) AS c FROM {road_src_expr} WHERE misc.connectors IS NOT NULL) "
-                f'WHERE c."at" IN (0.0, 1.0) GROUP BY c.connector_id) GROUP BY h3_cell'
+                f'WHERE c."at" <= 0.001 OR c."at" >= 0.999 GROUP BY c.connector_id) GROUP BY h3_cell'
             )
         else:
             dead_cte = "SELECT 0::BIGINT AS h3_res9, 0.0::DOUBLE AS dead_end_node_ratio WHERE 1=0"
 
-        empty_poly = "(SELECT 0::BIGINT AS h3_cell, NULL::GEOMETRY('EPSG:3812') AS geometry, {'subtype': NULL, 'class': NULL} AS misc WHERE 1=0)"
-        lu_expr = flt_tables["base_land_use"] if "base_land_use" in flt_tables else empty_poly
-        wt_expr = flt_tables["base_water"] if "base_water" in flt_tables else empty_poly
-
-        s11 = (_MAG_SQL_DIR / "11_daas_road_canopy.sql").read_text(encoding="utf-8")
+        s5 = (_MAG_SQL_DIR / "05_daas_morpho_road_nuisance.sql").read_text(encoding="utf-8")
         self.conn.execute(
-            s11.format(
-                dead_end_cte_sql=dead_cte,
-                flt_lu_expr=lu_expr,
-                flt_water_expr=wt_expr,
+            self.render_sql(
+                s5,
+                default_floor_height_m=fl_h,
+                gross_area_per_unit_m2=u_area,
                 h3_res9_avg_area_m2=r9_area,
+                speed_expr=speed_e,
+                default_speed_case_sql=default_speed_sql,
+                cobble_expr=cobble_e,
+                has_surf_expr=has_surf_e,
+                has_spd_expr=has_spd_e,
+                road_src_expr=road_src_expr,
+                dead_end_cte_sql=dead_cte,
+                out_div_lookup_table=out_div_lookup_table,
             )
         )
 
-    def _build_daas_nuisance_and_socio_poi(
-        self,
-        flt_tables: Dict[str, str],
-        clip_road_expr: Optional[str],
-        out_highway_targets_table: str,
-    ) -> float:
+    def _build_daas_socio_and_final_tables(
+        self: Any, out_magnet_index_table: str, out_magnet_features_table: str
+    ) -> None:
         """
-        1. Materializes highway_access_targets and computes the 5 Euclidean nuisance distances.
-        2. Computes POI Shannon entropy, independent ratio, brand affluence score, and Ring-3 gradient.
+        1. Computes Ring-1 smoothed POI Shannon entropy, brand affluence score, and Ring-3 gradient.
+        2. Materializes super_magnet_index and super_magnet_features.
         """
-        empty_road = "(SELECT ''::VARCHAR AS id, ''::VARCHAR AS entity_id, NULL::GEOMETRY('EPSG:3812') AS geometry, {'class': NULL, 'route_type': NULL} AS misc WHERE 1=0)"
-        hw_expr = clip_road_expr if (clip_road_expr and self.get_relation_columns(clip_road_expr)) else (flt_tables["transportation_segment"] if "transportation_segment" in flt_tables else empty_road)
-        hw_id = self.resolve_entity_id_expr(hw_expr) if self.get_relation_columns(hw_expr) else "id"
-        rt_expr = flt_tables["transit_route"] if "transit_route" in flt_tables else empty_road
-        fb = self.config["build_super_magnet_store.default_nuisance_fallbacks_m"]
-
-        s12 = (_MAG_SQL_DIR / "12_daas_nuisance_targets.sql").read_text(encoding="utf-8")
-        self.conn.execute(
-            s12.format(
-                out_highway_targets_table=out_highway_targets_table,
-                hw_id_expr=hw_id, hw_road_expr=hw_expr, flt_route_expr=rt_expr,
-                fb_mw=float(fb["motorway"]), fb_pr=float(fb["primary"]),
-                fb_rl=float(fb["rail"]), fb_in=float(fb["industrial"]), fb_nl=float(fb["nightlife"]),
-            )
-        )
-
         prem_list = [str(x).lower().replace("'", "''") for x in self.config["build_super_magnet_store.premium_chains"]]
         disc_list = [str(x).lower().replace("'", "''") for x in self.config["build_super_magnet_store.discount_chains"]]
         prem_cond = " OR ".join(f"strpos(c.clean_label, '{w}') > 0" for w in prem_list) if prem_list else "FALSE"
         disc_cond = " OR ".join(f"strpos(c.clean_label, '{w}') > 0" for w in disc_list) if disc_list else "FALSE"
         scores = self.config["build_super_magnet_store.affluence_scores"]
-        sc_neutral = float(scores["neutral"])
 
-        s13 = (_MAG_SQL_DIR / "13_daas_socio_poi.sql").read_text(encoding="utf-8")
+        s6 = (_MAG_SQL_DIR / "06_socio_and_final_tables.sql").read_text(encoding="utf-8")
         self.conn.execute(
-            s13.format(
+            self.render_sql(
+                s6,
                 min_chain_occurrences=int(self.config["build_super_magnet_store.min_chain_occurrences"]),
                 premium_cond_sql=f"({prem_cond})",
                 discount_cond_sql=f"({disc_cond})",
                 score_premium=float(scores["premium"]),
                 score_discount=float(scores["discount"]),
-                score_neutral=sc_neutral,
+                score_neutral=float(scores["neutral"]),
+                out_magnet_index_table=out_magnet_index_table,
+                out_magnet_features_table=out_magnet_features_table,
             )
         )
-        return sc_neutral

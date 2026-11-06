@@ -1,5 +1,5 @@
 # tests/global_arc/ssot_sync/mixin_ssot_sync.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import ast
 from pathlib import Path
@@ -40,6 +40,14 @@ def assert_mixins_dag_id_alignment(config: Dict[str, Any]) -> None:
                 violations.append(
                     f"{sub.as_posix()}: mixin directory '{sub.name}' not in dag.execution_order or base_*"
                 )
+
+    sql_root = Path("core/sql")
+    if sql_root.exists():
+        for flat_sql in sorted(sql_root.glob("*.sql")):
+            violations.append(f"{flat_sql.as_posix()}: flat SQL file at root is forbidden")
+        for sub_sql in sorted(sql_root.iterdir()):
+            if sub_sql.is_dir() and sub_sql.name not in valid_dag_ids:
+                violations.append(f"{sub_sql.as_posix()}: SQL directory '{sub_sql.name}' not in dag.execution_order")
 
     stage_files = (
         sorted(Path("core").glob("logic_*.py"))

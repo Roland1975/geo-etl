@@ -1,5 +1,5 @@
 # docs/v1.41/yaml/pipeline/build_super_magnet_store.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
   title: "GEO ETL Pipeline - Build Super Magnet Store (H3 Res 12 & DaaS)"
   description: "Bijection 1:1 d'aimants routiers H3 Résolution 12 (~13m), Point-in-Polygon 0D administratif haché en xxh64 (division_lookup), rattachement de façade 1-M sur ST_Boundary (super_magnet_features), 24 variables DaaS + 4 scores de confiance (super_magnet_index), cibles d'accès autoroutier (highway_access_targets) et 4 rapports ASCII directs [REG-SUPER-01] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
@@ -14,7 +14,10 @@ steps:
         description: "Bascule globale d'exécution de la construction du Super Magnet Store H3 Res 12."
       - key: "build_super_magnet_store.depends_on"
         tag: "[REG-GEN-SRC-01]"
-        description: "Dépendances amont (build_entity_store, build_entity_clipped_store, filter_entity_store, build_division_store, build_isochrone_origins)."
+        description: "Dépendances amont (build_entity_store, build_entity_clipped_store, filter_entity_store, build_division_store)."
+      - key: "build_super_magnet_store.habitable_roads_classes"
+        tag: "[REG-SUPER-01]"
+        description: "Classes routières habitables éligibles aux aimants H3 Res 12 et aux ancres Res 11/9."
       - key: "build_super_magnet_store.export_ascii_reports"
         tag: "[REG-SUPER-01]"
         description: "Active la génération automatique des 4 rapports ASCII directs dans 18_build_super_magnet_store/reports/."

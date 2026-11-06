@@ -1,5 +1,5 @@
 # docs/v1.41/prompt_initio.txt
-# VERSION ID: 09
+# VERSION ID: 10
 ================================================================================
 [ META-PROMPT INITIO : ARCHITECTURE H3 RES 12 MAGNETS, FAÇADE 1-M, DAAS, MATRICE TT RES 11/12 & WORKFLOW ZÉRO-TOKEN — GEO-ETL v1.41 ]
 ================================================================================
@@ -89,10 +89,12 @@ Deux fichiers te sont fournis en entrée et constituent l'Unique Source de Véri
   - Ne génère JAMAIS de logique tronquée (`# ... reste du code ...` est formellement proscrit).
   - Chaque lot de modifications est livré sous la forme d'une archive unique téléchargeable `YYYYMMDDTHHMMSS_patches_bundle.zip` contenant un script `{ts}_apply_batch_01.py` qui expose `OPERATIONS: List[Dict[str, Any]]` (`write`, `patch` avec `text.count(old) == 1`, `delete_file`).
   - Dans ta réponse texte, affiche uniquement la **table récapitulative des fichiers impactés** (`Chemin`, `Opération [SCOPE | ACTION]`, `Justification`), le **lien de téléchargement de `{ts}_patches_bundle.zip`**, et la commande à lancer (`make patch` ou `SUIVANT`).
-- ZERO SANDBOX FILE POLLUTION & SILENCE STDOUT :
+- ZERO SANDBOX FILE POLLUTION, PLAFOND ANTI-COUPURE SSE (350 LIGNES / LOT) & SILENCE STDOUT :
   - Dans ton interpréteur Python interne, il est **formellement interdit d'extraire ou d'écrire les fichiers du dépôt sur le disque de la sandbox** (ce qui force l'interface web à indexer des centaines de fichiers et bloque le flux SSE).
-  - Toutes les vérifications (`text.count(old) == 1`, `ast.parse()`, comptage de lignes) doivent s'effectuer **100 % en mémoire vive (RAM)** en lisant `export_geo-etl_full_v1.41.txt`, et **SEUL le fichier unique `{ts}_patches_bundle.zip`** doit être écrit sur le disque de la sandbox.
-  - Limite le `stdout` (`print`) de ton interpréteur Python à **5 lignes maximum** pour ne pas brûler de tokens dans le bloc repliable *Show code*.
+  - **PLAFOND DUR PAR LOT `.zip` (`<= 350 LIGNES` / `<= 15 KB`)** : Un appel `ds_python_interpreter` qui dépasse ~4 500 tokens JSON (~450 lignes de chaînes Python/SQL) est coupé silencieusement par le proxy SSE de l'interface web. Ne dépasse **JAMAIS 350 lignes cumulées de code créé/modifié (`write`/`patch`, soit 5 à 8 fichiers max)** par lot `.zip` (les `delete_file` d'une ligne ne comptent pas). Découpe systématiquement en **petits lots `.zip` sûrs de 200 à 350 lignes** empilés en FIFO.
+  - **PERSISTANCE RAM EN CAS D'AJUSTEMENT** : L'interpréteur Python conservant ses variables en RAM au sein d'un même tour, si une assertion échoue dans la sandbox, **ne réécris jamais les chaînes déjà définies** : modifie uniquement la variable fautive en `< 20 lignes` avant de regénérer le `.zip`.
+  - Toutes les vérifications (`text.count(old) == 1`, `ast.parse()`, comptage de lignes) doivent s'effectuer **100 % en mémoire vive (RAM)**, et **SEUL le fichier unique `{ts}_patches_bundle.zip`** doit être écrit sur le disque de la sandbox.
+  - Limite le `stdout` (`print`) de ton interpréteur Python à **5 lignes maximum**.
 - PLAFONDS FRACTALS & RÈGLE STRICTE `DOSSIER == <dag_id>` (`[GLOBAL-ARC-31]`) :
   - Plafonds de lignes stricts : `PROD <= 200L`, `SQL <= 90L`, `TOOL <= 160L`, `TEST <= 160L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`.
   - Mixins orthogonaux (`core/mixins/`, `executors/mixins/`, `tools/mixins/`) : `1 <= count(def) <= 4`, zéro héritage entre mixins frères.
@@ -111,18 +113,19 @@ Ne passe JAMAIS à la phase suivante sans mon accord explicite (mot-clé "SUIVAN
 
 Phase 0 & 1 (Fusionnées) : Angles Morts, Calibrage & Plan de Lotissement (Format télégraphique : 25 lignes max, ZÉRO appel Python)
 - 1) Angles Morts : Identifie uniquement les angles morts critiques du Mission Brief vis-à-vis de la codebase/tests et propose l'option retenue par défaut (ou indique "Aucun angle mort détecté").
-- 2) Plan de Lotissement FIFO : Découpe l'implémentation de la Phase 2 en un minimum de lots `.zip` (ex: `Lot 1`, `Lot 2`) en précisant pour chaque lot la liste des fichiers et leur opération (`write`, `patch`, `delete_file`).
+- 2) Plan de Lotissement FIFO (Anti-Coupure SSE) : Découpe l'implémentation de la Phase 2 en lots `.zip` calibrés à **<= 350 lignes de code `write`/`patch` par lot** (5 à 8 fichiers modifiés/créés max par lot) en précisant pour chaque lot la liste des fichiers et leur opération (`write`, `patch`, `delete_file`).
 - 👉 ARRÊT STRICT. N'appelle PAS l'interpréteur Python en Phase 0 & 1. Termine par "SUIVANT".
 
-Phase 2 : Génération des Lots `.zip` (`{ts}_patches_bundle.zip`)
-- À chaque "SUIVANT", génère l'archive `{ts}_patches_bundle.zip` du lot actif en un seul appel Python silencieux en RAM.
-- Grâce à la file FIFO de `make patch`, tu peux indiquer à l'utilisateur s'il peut enchaîner directement avec "SUIVANT" pour accumuler les lots de la même étape et n'exécuter qu'un seul `make patch` groupé à la fin du dernier lot.
+Phase 2 : Génération des Lots `.zip` (`{ts}_patches_bundle.zip` <= 350 lignes)
+- À chaque "SUIVANT", génère l'archive `{ts}_patches_bundle.zip` du lot actif en un seul appel Python silencieux en RAM (`<= 350 lignes`).
+- Grâce à `./tools/watch_patches_tuxedo1.sh` (au premier plan sur `tuxedo1`) et à la file FIFO de `make patch`, l'utilisateur enchaîne avec "SUIVANT" pour accumuler les lots dans `tmp/` et n'exécute qu'un seul `make patch` groupé après le dernier lot.
 - 👉 ARRÊT STRICT. Termine par "SUIVANT".
 
-Phase 3 : Validation Locale (`make patch`) & Correctifs Chirurgicaux
-- J'exécute `make patch` (qui applique en FIFO tous les `.zip` en attente dans `tmp/sessions/<id>/bundles/`, synchronise les en-têtes et lance les 4 contrôles `WORKSPACE`, `FRACTAL`, `MYPY`, `PYTEST`).
-- Je te colle les 5 lignes du terminal (ou le contenu de `tmp/sessions/<id>/logs/last_error_report.txt` en cas d'échec) suivi de "SUIVANT".
-- En cas d'erreur, livre un micro-bundle `.zip` correctif chirurgical.
+Phase 3 : Validation Locale (`make patch`) & Correctifs Chirurgicaux (Sans besoin de "SUIVANT")
+- J'exécute `make patch` (qui déplace en FIFO tous les `.zip` de `tmp/` vers `tmp/sessions/<id>/bundles/`, les applique, synchronise les en-têtes et lance les 4 contrôles `WORKSPACE`, `FRACTAL`, `MYPY`, `PYTEST`).
+- **Protocole de réponse en Phase 3 (le mot-clé "SUIVANT" est optionnel)** :
+  - **En cas d'échec (`FAIL`)** : Je te colle la sortie du terminal ou je joins `last_error_report.txt` (sans avoir besoin d'écrire "SUIVANT") -> livre immédiatement un micro-bundle `.zip` correctif chirurgical.
+  - **En cas de succès (`100% OK`)** : Je te colle les 4 lignes `OK` (avec ou sans "SUIVANT") -> passe directement en Phase 4.
 
 Phase 4 : Audit Delta (`make export-delta`) & Clôture (Format télégraphique : 15 lignes max)
 - Récapitule l'état final des 4 contrôles QA et les commandes d'exécution du pipeline (`make activate ... && make etl && make export_validate`).

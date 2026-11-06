@@ -1,5 +1,5 @@
 # core/mixins/build_super_magnet_store/mixin_magnet_grid.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -8,13 +8,13 @@ import duckdb
 from core.audit.utils_audit_txt import get_top_level_struct_keys
 from core.mixins.base_processor import SchemaIntrospectionMixin
 
-_MAG_SQL_DIR = Path("core/sql/super_magnet")
+_MAG_SQL_DIR = Path("core/sql/build_super_magnet_store")
 
 
 class MagnetGridMixin(SchemaIntrospectionMixin):
     """
     [REG-SUPER-01], [GLOBAL-ARC-10] & [GLOBAL-ARC-49] Builds 1:1 H3 Res 12 road magnets
-    and 0D Point-in-Polygon xxh64 administrative division lookups.
+    (with ST_ClosestPoint and Res 11/9 anchors) and 0D Point-in-Polygon xxh64 division lookups.
     """
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
@@ -49,15 +49,13 @@ class MagnetGridMixin(SchemaIntrospectionMixin):
         return f"CASE {cases} ELSE 30 END"
 
     def _build_magnets_and_divisions(
-        self,
+        self: Any,
         road_src_expr: str,
         div_bridge_expr: Optional[str],
         div_contour_exprs: Dict[int, str],
-        orig_res9_expr: Optional[str],
-        orig_res8_expr: Optional[str],
     ) -> int:
         """
-        1. Merges habitable road segments and densifies vertices into 1:1 H3 Res 12 road magnets.
+        1. Merges habitable road segments and projects 1:1 H3 Res 12 road magnets via ST_ClosestPoint.
         2. Resolves 0D administrative divisions via Point-in-Polygon and xxh64_int64_udf.
         """
         default_speed_sql = self._register_magnet_lexical_macro()
@@ -71,25 +69,7 @@ class MagnetGridMixin(SchemaIntrospectionMixin):
         st_fr = "NULLIF(TRIM(COALESCE(CAST(misc.name_fr AS VARCHAR), CAST(misc.name AS VARCHAR))), '')" if "name_fr" in m_keys else ("NULLIF(TRIM(CAST(misc.name AS VARCHAR)), '')" if "name" in m_keys else "NULL::VARCHAR")
         st_nl = "NULLIF(TRIM(COALESCE(CAST(misc.name_nl AS VARCHAR), CAST(misc.name AS VARCHAR))), '')" if "name_nl" in m_keys else ("NULLIF(TRIM(CAST(misc.name AS VARCHAR)), '')" if "name" in m_keys else "NULL::VARCHAR")
         speed_e = 'TRY_CAST(misc.speed_limits[1].max_speed."value" AS SMALLINT)' if "speed_limits" in m_keys else "NULL::SMALLINT"
-        cobble_e = 'COALESCE(LOWER(CAST(misc.road_surface[1]."value" AS VARCHAR)) IN (\'cobblestone\', \'sett\', \'paving_stones\'), FALSE)' if "road_surface" in m_keys else "FALSE"
-
-        s1 = (_MAG_SQL_DIR / "01_merged_roads.sql").read_text(encoding="utf-8")
-        self.conn.execute(
-            s1.format(
-                road_id_expr=road_id_expr, st_fr_expr=st_fr, st_nl_expr=st_nl,
-                speed_expr=speed_e, cobble_expr=cobble_e, road_src_expr=road_src_expr,
-                default_speed_case_sql=default_speed_sql,
-            )
-        )
-        cnt_r = self.conn.execute("SELECT COUNT(*) FROM tmp_merged_roads").fetchone()
-        if not cnt_r or int(cnt_r[0]) == 0:
-            return 0
-
-        o9 = orig_res9_expr if (orig_res9_expr and self.get_relation_columns(orig_res9_expr)) else "(SELECT 0::BIGINT AS origin_h3_cell WHERE 1=0)"
-        o8 = orig_res8_expr if (orig_res8_expr and self.get_relation_columns(orig_res8_expr)) else "(SELECT 0::BIGINT AS origin_h3_cell WHERE 1=0)"
-        step_m = float(self.config["build_super_magnet_store.road_densify_step_m"])
-        s2 = (_MAG_SQL_DIR / "02_road_magnets.sql").read_text(encoding="utf-8")
-        self.conn.execute(s2.format(road_densify_step_m=step_m, orig_res9_expr=o9, orig_res8_expr=o8))
+        cobble_e = 'COALESCE(LOWER(CAST(misc.road_surface[1]."value" AS VARCHAR)) IN (\'cobblestone\', \'sett\', \'unhewn_cobblestone\', \'paving_stones\'), FALSE)' if "road_surface" in m_keys else "FALSE"
 
         c_unions = [
             f"SELECT {lvl}::INTEGER AS hierarchy_level, division_id, name, name_fr, name_nl, geometry FROM {c_expr}"
@@ -98,8 +78,21 @@ class MagnetGridMixin(SchemaIntrospectionMixin):
         c_sql = " UNION ALL ".join(c_unions) if c_unions else "SELECT 0::INTEGER AS hierarchy_level, ''::VARCHAR AS division_id, ''::VARCHAR AS name, ''::VARCHAR AS name_fr, ''::VARCHAR AS name_nl, NULL::GEOMETRY('EPSG:3812') AS geometry WHERE 1=0"
         self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_div_contours_all AS {c_sql}")
         br_expr = div_bridge_expr if (div_bridge_expr and self.get_relation_columns(div_bridge_expr)) else "(SELECT 0::BIGINT AS h3_cell, 0::INTEGER AS hierarchy_level, ''::VARCHAR AS division_id, ''::VARCHAR AS name, ''::VARCHAR AS name_fr, ''::VARCHAR AS name_nl WHERE 1=0)"
-        s3 = (_MAG_SQL_DIR / "03_divisions_pip.sql").read_text(encoding="utf-8")
-        self.conn.execute(s3.format(div_bridge_expr=br_expr))
 
+        s1 = (_MAG_SQL_DIR / "01_magnets_and_divisions.sql").read_text(encoding="utf-8")
+        self.conn.execute(
+            self.render_sql(
+                s1,
+                road_id_expr=road_id_expr,
+                st_fr_expr=st_fr,
+                st_nl_expr=st_nl,
+                speed_expr=speed_e,
+                cobble_expr=cobble_e,
+                road_src_expr=road_src_expr,
+                default_speed_case_sql=default_speed_sql,
+                road_densify_step_m=float(self.config["build_super_magnet_store.road_densify_step_m"]),
+                div_bridge_expr=br_expr,
+            )
+        )
         res_mags = self.conn.execute("SELECT COUNT(*) FROM tmp_road_magnets").fetchone()
         return int(res_mags[0]) if res_mags else 0

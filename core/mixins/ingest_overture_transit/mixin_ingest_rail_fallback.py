@@ -1,5 +1,5 @@
 # core/mixins/ingest_overture_transit/mixin_ingest_rail_fallback.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
 from pathlib import Path
@@ -58,7 +58,8 @@ class IngestRailFallbackMixin:
                 extra_clauses.append("AND service IS NULL")
             sql_tpl = _RAIL_FALLBACK_SQL.read_text(encoding="utf-8")
             self.conn.execute(
-                sql_tpl.format(
+                self.render_sql(
+                    sql_tpl,
                     seg_str=seg_str,
                     centroid_geom=centroid_geom,
                     extra_rail_filters=" ".join(extra_clauses),

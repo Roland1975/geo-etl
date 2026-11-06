@@ -1,5 +1,5 @@
 # docs/v1.41/yaml/specs/global_arc/GLOBAL_ARC_37.yaml
-# VERSION ID: 02
+# VERSION ID: 03
 specifications:
   - id: "GLOBAL-ARC-37"
     perimeters:
@@ -8,8 +8,6 @@ specifications:
       - "filter_entity_store"
       - "build_division_store"
       - "build_super_magnet_store"
-      - "build_isochrones"
-      - "smooth_isochrones"
     title: "DuckDB Type Preservation (Anti-Type-Erosion)"
     description: "Les opérations SQL natives provoquant une érosion des types virtuels de DuckDB doivent impérativement forcer le cast explicite (::GEOMETRY('EPSG:3812')) dans les projections finales."
     implementation: "geometry::GEOMETRY('EPSG:3812') AS geometry"

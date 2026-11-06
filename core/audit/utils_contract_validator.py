@@ -1,5 +1,5 @@
 # core/audit/utils_contract_validator.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
 from pathlib import Path
@@ -42,7 +42,8 @@ def _verify_z_order_sorting(
                 f"Rows are not strictly ordered by (origin_h3_cell, isochrone_h3_cell).",
                 ValueError,
             )
-    for z_col, active in (("h3_res11", is_wide_res11), ("h3_res12", is_res12)):
+    is_tt_edges = "origin_res12" in str_path or "tt_edges" in fname
+    for z_col, active in (("h3_res11", is_wide_res11), ("h3_res12", is_res12), ("origin_res12", is_tt_edges)):
         if active:
             uz = conn.execute(
                 f"SELECT COUNT(*) FROM (SELECT {z_col}, LAG({z_col}) OVER () AS pz "
@@ -83,7 +84,7 @@ def validate_parquet_file_contract(
         is_empty = res_count is not None and res_count[0] == 0
         desc_rows = conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{str_path}')").fetchall()
         actual_cols = {r[0]: r[1] for r in desc_rows}
-        is_flat_h3 = "isochrone_h3_cell" in expected_contract
+        is_flat_h3 = "isochrone_h3_cell" in expected_contract or "origin_res12" in expected_contract
         is_wide_res12 = bool(DYNAMIC_TUPLE_PLACEHOLDERS.intersection(expected_contract))
         is_wide_res11 = "h3_res11" in expected_contract and "h3_res12" not in expected_contract
         is_res12 = "h3_res12" in expected_contract and "entity_role" not in expected_contract
@@ -127,7 +128,7 @@ def validate_parquet_file_contract(
         if require_misc and ("misc" not in actual_cols or not actual_cols["misc"].startswith("STRUCT")):
             _raise_contract_error(f"{rule_tag} Contract Violation: 'misc' missing in {fname}")
         if not is_empty:
-            _verify_z_order_sorting(conn, str_path, fname, is_flat_h3, is_wide_res11, is_div_bridge, is_res12)
+            _verify_z_order_sorting(conn, str_path, fname, "isochrone_h3_cell" in expected_contract, is_wide_res11, is_div_bridge, is_res12)
         return True
     except duckdb.Error as e:
         logger.error(f"[GLOBAL-ARC-27] Failed to introspect {file_path.name}: {e}")

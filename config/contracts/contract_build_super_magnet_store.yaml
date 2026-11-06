@@ -1,5 +1,5 @@
 # config/contracts/contract_build_super_magnet_store.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
   title: "GeoParquet Data Contracts - Super Magnet Store H3 Res 12 & DaaS Variables (Stage 18)"
   description: "Contrats SSOT 4-Tables de l'étape build_super_magnet_store : division_lookup (xxh64 0D), super_magnet_index (bijection 1:1 H3 Res 12 + 24 variables DaaS + 4 scores de confiance), super_magnet_features (rattachement façade 1-M) et highway_access_targets [REG-SUPER-01] [GLOBAL-ARC-36] [GLOBAL-ARC-50]."
@@ -72,9 +72,9 @@ contracts:
         type: "BIGINT"
       - name: "h3_res8"
         type: "BIGINT"
-      - name: "iso_origin_res9"
+      - name: "anchor_res11_h3_res12"
         type: "BIGINT"
-      - name: "iso_origin_res8"
+      - name: "anchor_res9_h3_res12"
         type: "BIGINT"
       - name: "div_hash_id"
         type: "BIGINT"

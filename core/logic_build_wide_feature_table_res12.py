@@ -1,9 +1,9 @@
 # core/logic_build_wide_feature_table_res12.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional
 import duckdb
 
 from core.base_processor import BaseProcessor
@@ -49,13 +49,13 @@ class WideFeatureTableRes12Processor(
         self,
         magnet_index_expr: Optional[str],
         magnet_features_expr: Optional[str],
-        polyfill_exprs: Dict[Tuple[str, int], str],
+        tt_edges_expr: Optional[str],
         out_bool_table: str,
         out_count_table: str,
     ) -> int:
         """
         1. Filters (subtype+class) tuples >= min_footprint_pct and builds the H3 Res 12 spine.
-        2. Assembles wide_feature_bool_res12 and wide_feature_count_res12 in PyArrow and materializes them.
+        2. Assembles wide_feature_bool_res12 and wide_feature_count_res12 from res12_tt_edges.
         """
         t0 = time.time()
         if not magnet_index_expr or not magnet_features_expr:
@@ -74,7 +74,7 @@ class WideFeatureTableRes12Processor(
             magnet_index_expr, magnet_features_expr, spine_arrow.num_rows, len(slug_list)
         )
         bool_tbl, cnt_tbl = self._assemble_wide_res12_arrow_tables(
-            spine_arrow, slug_list, local_mat, polyfill_exprs
+            spine_arrow, slug_list, local_mat, tt_edges_expr
         )
         self.conn.register("v_wide12_bool_arrow", bool_tbl)
         self.conn.register("v_wide12_cnt_arrow", cnt_tbl)

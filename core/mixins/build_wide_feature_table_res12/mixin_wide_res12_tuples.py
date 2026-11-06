@@ -1,5 +1,5 @@
 # core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -7,7 +7,7 @@ import duckdb
 import numpy as np
 import pyarrow as pa
 
-_WIDE12_SQL_DIR = Path("core/sql/wide_feature_table_res12")
+_WIDE12_SQL_DIR = Path("core/sql/build_wide_feature_table_res12")
 
 
 class WideRes12TuplesMixin:
@@ -19,11 +19,11 @@ class WideRes12TuplesMixin:
     config: Dict[str, Any]
 
     def _prepare_tuples_and_spine(
-        self, magnet_index_expr: str, magnet_features_expr: str
+        self: Any, magnet_index_expr: str, magnet_features_expr: str
     ) -> Tuple[List[str], pa.Table]:
         """
         1. Evaluates Res 9 footprint % across all (subtype+class) tuples and filters >= min_footprint_pct.
-        2. Builds the Z-Ordered H3 Res 12 spine Arrow table and pre-computes Res 9 entity spans.
+        2. Builds the Z-Ordered H3 Res 12 spine Arrow table and pre-computes Res 12 entity targets.
         """
         tot_r9_row = self.conn.execute(
             f"SELECT COUNT(DISTINCT h3_res9) FROM {magnet_index_expr} WHERE h3_res9 > 0"
@@ -33,16 +33,21 @@ class WideRes12TuplesMixin:
 
         s1 = (_WIDE12_SQL_DIR / "01_selected_tuples_and_spine.sql").read_text(encoding="utf-8")
         self.conn.execute(
-            s1.format(
+            self.render_sql(
+                s1,
                 tot_res9=max(1, tot_res9),
                 magnet_features_expr=magnet_features_expr,
                 magnet_index_expr=magnet_index_expr,
                 min_footprint_pct=min_pct,
             )
         )
-        s2 = (_WIDE12_SQL_DIR / "02_local_and_res9_entity_spans.sql").read_text(encoding="utf-8")
+        s2 = (_WIDE12_SQL_DIR / "02_reachable_counts.sql").read_text(encoding="utf-8")
         self.conn.execute(
-            s2.format(magnet_features_expr=magnet_features_expr, magnet_index_expr=magnet_index_expr)
+            self.render_sql(
+                s2,
+                magnet_features_expr=magnet_features_expr,
+                magnet_index_expr=magnet_index_expr,
+            )
         )
         slug_list = [
             str(r[0])
@@ -68,9 +73,10 @@ class WideRes12TuplesMixin:
         if num_r12 == 0 or num_slugs == 0:
             return local_mat
         q_local = (
-            f"WITH events AS (SELECT unnest(f.magnet_ids) AS magnet_id, st.slug_idx, f.entity_id FROM {magnet_features_expr} f JOIN tmp_wide12_selected_tuples st ON f.tuple_slug = st.tuple_slug WHERE f.magnet_ids IS NOT NULL AND len(f.magnet_ids) > 0 "
-            f"UNION ALL SELECT m.magnet_id, st.slug_idx, m.segment_id AS entity_id FROM {magnet_index_expr} m JOIN tmp_wide12_selected_tuples st ON LOWER(REGEXP_REPLACE('road_' || m.road_class || '__' || m.road_subclass, '[^a-zA-Z0-9_]+', '_', 'g')) = st.tuple_slug) "
-            f"SELECT s.r12_idx::INTEGER AS r12_idx, e.slug_idx::INTEGER AS slug_idx, COUNT(DISTINCT e.entity_id)::INTEGER AS cnt FROM events e JOIN {magnet_index_expr} m ON e.magnet_id = m.magnet_id JOIN tmp_wide12_spine s ON m.h3_res12 = s.h3_res12 GROUP BY 1, 2"
+            "SELECT s.r12_idx::INTEGER AS r12_idx, t.slug_idx::INTEGER AS slug_idx, "
+            "COUNT(DISTINCT t.entity_id)::INTEGER AS cnt "
+            "FROM tmp_wide12_entity_res12_targets t "
+            "JOIN tmp_wide12_spine s ON t.target_res12 = s.h3_res12 GROUP BY 1, 2"
         )
         local_pairs = self.conn.execute(q_local).fetchnumpy()
         if len(local_pairs["r12_idx"]) > 0:

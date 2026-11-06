@@ -1,5 +1,5 @@
 # meta_prompt.yaml
-# VERSION ID: 15
+# VERSION ID: 16
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
   description: "Directives absolues pour le LLM. Ce fichier écrase le System Prompt par défaut et calibre formellement le développement sur le projet GEO ETL."
@@ -52,8 +52,11 @@ ai_directives:
     - id: "ZERO_SANDBOX_FILE_POLLUTION"
       rule: "Dans ton interpréteur Python interne, il est formellement interdit d'extraire ou d'écrire les fichiers du dépôt sur le disque de la sandbox (ce qui force l'interface web à indexer des centaines de fichiers et bloque le flux SSE). Toutes les vérifications de patchs doivent s'effectuer 100% en mémoire vive, et SEUL le fichier unique '{ts}_patches_bundle.zip' doit être écrit sur le disque de la sandbox."
 
+    - id: "SSE_SAFE_BATCH_CEILING"
+      rule: "Plafond anti-coupure SSE en Phase 2 : chaque lot '.zip' généré dans un tour ne doit JAMAIS dépasser 350 lignes cumulées de code créé/modifié (ou 15 KB de script Python dans l'appel ds_python_interpreter, soit 5 à 8 fichiers write/patch max par lot ; les delete_file d'une ligne ne comptent pas). Privilégie toujours 3 à 4 petits lots '.zip' sûrs (empilés en FIFO avant un unique 'make patch') plutôt qu'un gros lot qui sature le flux JSON SSE. En cas d'erreur d'assertion dans l'interpréteur Python, modifie uniquement la variable fautive en mémoire vive (< 20 lignes) sans jamais réémettre les chaînes déjà définies dans le même tour."
+
     - id: "CONTROLLED_ITERATIONS"
-      rule: "Minimise le nombre de tours pour préserver le quota de tokens : fusionne le diagnostic initial (Phase 0 + Phase 1) en un seul message en indiquant pour chaque fichier son étiquette exacte [SCOPE | ACTION], et regroupe les livrables de la Phase 2 selon un budget hybride (~900 lignes cumulées max par réponse). Termine ton message par 'SUIVANT' et ne passe à la suite QUE sur le mot-clé exact de l'utilisateur : 'SUIVANT'."
+      rule: "Fusionne le diagnostic initial (Phase 0 + Phase 1) en un seul message télégraphique (ZÉRO appel Python en Phase 0 & 1). En Phase 2, livre un lot '.zip' (<= 350 lignes) par tour et termine par 'SUIVANT'. Le mot-clé 'SUIVANT' de l'utilisateur déclenche le lot suivant ; en Phase 3, le collage d'un log d'erreur ('FAIL' ou last_error_report.txt, avec ou sans 'SUIVANT') déclenche directement un micro-bundle '.zip' correctif, et le collage des 4 contrôles 'OK' déclenche directement la Phase 4 (Clôture)."
 
     - id: "FRACTAL_ARCHITECTURE"
       rule: "Aucun fichier Python ou SQL (production ou test) ne doit dépasser 210 lignes (idéalement 120-180 lignes). Les spécifications YAML et configurations de mock sont micro-fractalisées en fichiers unitaires assemblés dynamiquement au runtime."

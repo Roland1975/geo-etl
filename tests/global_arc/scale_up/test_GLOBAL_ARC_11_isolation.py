@@ -1,15 +1,13 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_11_isolation.py
-# VERSION ID: 15
+# VERSION ID: 16
 
 import concurrent.futures
 from typing import Any
-from unittest.mock import patch
-import pyarrow as pa
 import pytest
 
 from core.engine import get_duckdb_connection
 from core.logic_build_entity_store import SpatialIndexingProcessor
-from core.logic_build_isochrones import ValhallaRoutingProcessor
+from core.logic_build_super_magnet_store import SuperMagnetStoreProcessor
 from core.logic_filter_entity_store import SemanticFilteringProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest
@@ -61,20 +59,15 @@ def _worker_filter_entity_store(config: Any, task_id: str) -> int:
         conn.close()
 
 
-def _worker_build_isochrones(config: Any, task_id: str) -> int:
-    conn = get_duckdb_connection(config, f"ctx_4_{task_id}")
+def _worker_super_magnet_store(config: Any, task_id: str) -> int:
+    conn = get_duckdb_connection(config, f"ctx_3_{task_id}")
     try:
-        table = f"mock_origins_isolation_{task_id}"
-        contract = ParquetContractValidator._get_contract("exec_build_isochrone_origins")
-        rows = [{
-            "origin_h3_cell": "613046197090779135::BIGINT",
-            "origin_anchor_h3_cell": "613046197090779135::BIGINT",
-            "infra_types": "['primary']::VARCHAR[]"
-        }]
-        ContractMockBuilder.create_table(conn, table, contract, rows)
-        proc = ValhallaRoutingProcessor(conn, config=config)
-        proc.process_isochrones(table, f"out_4_{task_id}", {"mode": "auto", "contour": 5, "origin_res": 10, "target_res": 10})
-        res = conn.execute(f"SELECT COUNT(*) FROM out_4_{task_id}").fetchone()
+        proc = SuperMagnetStoreProcessor(conn, config=config)
+        proc.process_super_magnets(
+            {}, None, None, None, {},
+            f"out_div_{task_id}", f"out_idx_{task_id}", f"out_feat_{task_id}", f"out_hw_{task_id}",
+        )
+        res = conn.execute(f"SELECT COUNT(*) FROM out_idx_{task_id}").fetchone()
         return res[0] if res else 0
     finally:
         conn.close()
@@ -83,16 +76,8 @@ def _worker_build_isochrones(config: Any, task_id: str) -> int:
 class TestGlobalArc11Isolation(ScaleUpSuiteMixin, BaseGeoETLTest):
     """[GLOBAL-ARC-11] Validates that concurrent connections do not leak or overlap."""
 
-    @pytest.mark.parametrize("worker_func", [_worker_entity_store, _worker_filter_entity_store, _worker_build_isochrones])
-    @patch("core.logic_build_isochrones.build_valhalla_isochrone_udf")
-    def test_GLOBAL_ARC_11_multithread_isolation(self, mock_build_udf: Any, worker_func: Any) -> None:
-        def dummy_wkb_udf(lon_col: pa.Array, lat_col: pa.Array, costing_col: pa.Array, contour_col: pa.Array, opts_col: pa.Array) -> pa.Array:
-            import shapely.geometry
-            import shapely.wkb
-            poly = shapely.geometry.Polygon([(4.34, 50.8), (4.35, 50.8), (4.35, 50.81), (4.34, 50.81), (4.34, 50.8)])
-            return pa.array([shapely.wkb.dumps(poly)] * len(lon_col.to_pylist()), type=pa.binary())
-
-        mock_build_udf.return_value = dummy_wkb_udf
+    @pytest.mark.parametrize("worker_func", [_worker_entity_store, _worker_filter_entity_store, _worker_super_magnet_store])
+    def test_GLOBAL_ARC_11_multithread_isolation(self, worker_func: Any) -> None:
         with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
             futures = [executor.submit(worker_func, self.config, t) for t in ("a", "b", "c")]
             for future in concurrent.futures.as_completed(futures):

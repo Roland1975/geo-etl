@@ -1,5 +1,5 @@
 # docs/v1.41/yaml/specs/global_arc/GLOBAL_ARC_14.yaml
-# VERSION ID: 05
+# VERSION ID: 06
 specifications:
   - id: "GLOBAL-ARC-14"
     perimeters:
@@ -7,11 +7,7 @@ specifications:
       - "build_entity_clipped_store"
       - "filter_entity_store"
       - "build_division_store"
-      - "build_isochrone_origins"
       - "build_super_magnet_store"
-      - "build_isochrones"
-      - "polyfill_isochrones"
-      - "smooth_isochrones"
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"
     title: "Empty State Resilience & Short-Circuit"

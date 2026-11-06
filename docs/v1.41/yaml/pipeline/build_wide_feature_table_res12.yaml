@@ -1,5 +1,5 @@
 # docs/v1.41/yaml/pipeline/build_wide_feature_table_res12.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
   title: "GEO ETL Pipeline - Build Dual Wide Feature Tables H3 Res 12 (Boolean & Count)"
   description: "Assemblage vectoriel NumPy/PyArrow Zero-Copy des deux tables larges H3 Résolution 12 (wide_feature_bool_res12 & wide_feature_count_res12) sur 100 % des tuples (subtype+class) franchissant min_footprint_pct >= 2.0 % avec anti-double-comptage isochrone [REG-WIDE-01] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
@@ -14,7 +14,7 @@ steps:
         description: "Bascule globale d'exécution des tables larges Booléenne et de Comptage H3 Res 12."
       - key: "build_wide_feature_table_res12.depends_on"
         tag: "[REG-GEN-SRC-01]"
-        description: "Dépendances amont (build_super_magnet_store, polyfill_isochrones)."
+        description: "Dépendances amont (build_super_magnet_store, compute_tt_matrix_res12)."
       - key: "build_wide_feature_table_res12.min_footprint_pct"
         tag: "[REG-WIDE-01]"
         description: "Seuil minimal d'empreinte cellulaire H3 Res 9 (2.0 %) pour retenir un tuple (subtype+class) en colonne dynamique."

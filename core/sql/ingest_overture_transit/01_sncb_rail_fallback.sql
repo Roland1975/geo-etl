@@ -1,5 +1,5 @@
 -- core/sql/ingest_overture_transit/01_sncb_rail_fallback.sql
--- VERSION ID: 05
+-- VERSION ID: 06
 -- [REG-DL-01] & [GLOBAL-DEF-TOI] Replaces coarse GTFS rail chords with TOI-bounded physical Overture standard_gauge rail segments.
 
 DELETE FROM tmp_ingest_mapped
@@ -18,12 +18,12 @@ SELECT
     'route'::VARCHAR AS type,
     COALESCE(version, 1)::INTEGER AS version,
     TRUE::BOOLEAN AS has_name,
-    {{
+    {
         'operator': 'SNCB',
         'route_short_name': 'SNCB',
         'route_long_name': COALESCE(NULLIF(TRIM(names.primary), ''), 'SNCB Rail Line'),
         'route_type': 'route_rail'
-    }} AS misc
+    } AS misc
 FROM read_parquet('{seg_str}')
 WHERE geometry IS NOT NULL
   AND LOWER(COALESCE(CAST(subtype AS VARCHAR), '')) = 'rail'

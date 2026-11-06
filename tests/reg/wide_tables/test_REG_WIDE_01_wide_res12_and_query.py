@@ -1,5 +1,5 @@
 # tests/reg/wide_tables/test_REG_WIDE_01_wide_res12_and_query.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import h3
 
@@ -16,7 +16,7 @@ from tests.reg.wide_tables.mixin_wide_tables import WideTablesSuiteMixin
 class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
     """
     [REG-WIDE-01], [GLOBAL-ARC-36], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Validates Stage 52
-    (build_wide_feature_table_res12: dual bool & count tables) and WideTableQueryEngine on Res 12.
+    (build_wide_feature_table_res12 from res12_tt_edges) and WideTableQueryEngine on Res 12.
     """
 
     def test_REG_WIDE_01_dual_wide_res12_tables_and_query_engine(self) -> None:
@@ -36,17 +36,19 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
 
         run_dir = self.tmp_path / "data" / "runs" / "ISO_WIDE_RES12_TEST"
         mag_dir = get_stage_run_dir(self.config, run_dir, "build_super_magnet_store")
-        poly_dir = get_stage_run_dir(self.config, run_dir, "polyfill_isochrones")
+        tt_dir = get_stage_run_dir(self.config, run_dir, "compute_tt_matrix_res12")
         mag_dir.mkdir(parents=True, exist_ok=True)
-        poly_dir.mkdir(parents=True, exist_ok=True)
+        tt_dir.mkdir(parents=True, exist_ok=True)
 
         self.given_table(
             "mock_w12_idx",
             ParquetContractValidator.get_super_magnet_index_contract(),
             [{
                 "magnet_id": f"'{mag_hex}'", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT",
-                "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "div_hash_id": "42::BIGINT",
-                "segment_id": "'seg_1'", "road_class": "'secondary'", "road_subclass": "'street'",
+                "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT",
+                "anchor_res11_h3_res12": f"{c12}::BIGINT", "anchor_res9_h3_res12": f"{c12}::BIGINT",
+                "div_hash_id": "42::BIGINT", "segment_id": "'seg_1'",
+                "road_class": "'secondary'", "road_subclass": "'street'",
                 "has_tram": "TRUE", "has_bus": "TRUE", "n_buildings": "2::SMALLINT",
                 "n_house_numbers": "4::SMALLINT", "n_bosa_units": "8::SMALLINT",
                 "n_addresses": "10::SMALLINT", "n_pois": "1::SMALLINT",
@@ -66,15 +68,15 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
         self.db.execute(f"COPY mock_w12_feat TO '{(mag_dir / 'super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
 
         self.given_table(
-            "mock_w12_iso",
-            ParquetContractValidator.get_flat_h3_schema_contract(),
-            [{"origin_h3_cell": f"{c9}::BIGINT", "costing": "'pedestrian'", "contour": "5", "isochrone_h3_cell": f"{c9}::BIGINT", "parent_h3_cell": f"{c8}::BIGINT"}],
+            "mock_w12_edges",
+            ParquetContractValidator.get_tt_edges_res12_contract(),
+            [{"origin_res12": f"{c12}::BIGINT", "target_res12": f"{c12}::BIGINT", "mode": "'pedestrian'", "travel_time_sec": "120::SMALLINT", "network_dist_m": "150"}],
         )
-        self.db.execute(f"COPY mock_w12_iso TO '{(poly_dir / 'isochrones_pedestrian_5m.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY mock_w12_edges TO '{(tt_dir / 'res12_tt_edges.parquet').as_posix()}' (FORMAT PARQUET)")
 
         run_build_wide_feature_table_res12(
             self.config, run_dir, "build_wide_feature_table_res12",
-            {"build_super_magnet_store": mag_dir, "polyfill_isochrones": poly_dir},
+            {"build_super_magnet_store": mag_dir, "compute_tt_matrix_res12": tt_dir},
         )
         w12_dir = get_stage_run_dir(self.config, run_dir, "build_wide_feature_table_res12")
         pq_bool = w12_dir / "wide_feature_bool_res12.parquet"
@@ -83,8 +85,8 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
 
         qe = WideTableQueryEngine(self.db, config=self.config)
         iso_res = qe.query_by_isochrone(
-            f"read_parquet('{pq_bool.as_posix()}')", f"read_parquet('{poly_dir.as_posix()}/isochrones_pedestrian_5m.parquet')",
-            c9, "pedestrian", 5, {"has_bld_residential__house": True, "is_poi_pharmacy__pharmacy_and_drug_store_5m_pedestrian": True},
+            f"read_parquet('{pq_bool.as_posix()}')", f"read_parquet('{(tt_dir / 'res12_tt_edges.parquet').as_posix()}')",
+            c12, "pedestrian", 5, {"has_bld_residential__house": True, "is_poi_pharmacy__pharmacy_and_drug_store_5m_pedestrian": True},
         )
         assert iso_res.num_rows == 1
         poly_res = qe.query_by_polygon(

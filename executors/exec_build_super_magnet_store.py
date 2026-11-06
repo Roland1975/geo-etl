@@ -1,5 +1,5 @@
 # executors/exec_build_super_magnet_store.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
@@ -22,8 +22,8 @@ class BuildSuperMagnetStoreExecutor(BaseExecutor):
 
     def _discover_magnet_inputs(
         self,
-    ) -> Tuple[Dict[str, str], Optional[str], Optional[str], Optional[str], Dict[int, str], Optional[str], Optional[str]]:
-        """1. Discovers filtered, unclipped building, clipped road, division, and origin Parquet inputs."""
+    ) -> Tuple[Dict[str, str], Optional[str], Optional[str], Optional[str], Dict[int, str]]:
+        """1. Discovers filtered, unclipped building, clipped road, and division Parquet inputs."""
         flt_tables = self.discover_upstream_schema_exprs(
             schemas=[
                 "buildings_building", "base_land_use", "addresses_address", "places_place",
@@ -47,11 +47,7 @@ class BuildSuperMagnetStoreExecutor(BaseExecutor):
             if c_pq:
                 div_contours[lvl] = f"read_parquet('{c_pq.as_posix()}')"
 
-        o9_pq = self.find_upstream_file("routing_origins_res9.parquet")
-        o8_pq = self.find_upstream_file("routing_origins_res8.parquet")
-        o9_expr = f"read_parquet('{o9_pq.as_posix()}')" if o9_pq else None
-        o8_expr = f"read_parquet('{o8_pq.as_posix()}')" if o8_pq else None
-        return flt_tables, ent_bld_expr, clip_road_expr, div_bridge_expr, div_contours, o9_expr, o8_expr
+        return flt_tables, ent_bld_expr, clip_road_expr, div_bridge_expr, div_contours
 
     def execute(self) -> None:
         """1. Runs SuperMagnetStoreProcessor and exports/validates the 4 GeoParquet tables."""
@@ -66,7 +62,7 @@ class BuildSuperMagnetStoreExecutor(BaseExecutor):
                 f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}"
             ) from e
 
-        flt_tables, ent_bld, clip_road, div_br, div_cts, o9, o8 = self._discover_magnet_inputs()
+        flt_tables, ent_bld, clip_road, div_br, div_cts = self._discover_magnet_inputs()
         t_div, t_idx, t_feat, t_hw = "out_div_lookup", "out_super_magnet_index", "out_super_magnet_features", "out_hw_targets"
         pq_div = self.out_dir / "division_lookup.parquet"
         pq_idx = self.out_dir / "super_magnet_index.parquet"
@@ -75,7 +71,7 @@ class BuildSuperMagnetStoreExecutor(BaseExecutor):
 
         with self.managed_processor(SuperMagnetStoreProcessor, context_id=f"exec_{self.dag_id}") as (conn, proc):
             reports = proc.process_super_magnets(
-                flt_tables, ent_bld, clip_road, div_br, div_cts, o9, o8,
+                flt_tables, ent_bld, clip_road, div_br, div_cts,
                 t_div, t_idx, t_feat, t_hw, reports_out_dir=self.out_dir,
             )
             c_div = self.export_and_validate(
@@ -95,9 +91,9 @@ class BuildSuperMagnetStoreExecutor(BaseExecutor):
                 rule_tag="[REG-SUPER-01]", require_misc=False, order_by="target_slug, target_res12", strict_row_group=True,
             )
             logger.info(
-                f"Successfully built Super Magnet Store -> [1;92m{c_idx}[0m magnets, "
-                f"[1;92m{c_feat}[0m features, [1;92m{c_div}[0m div hashes, "
-                f"[1;92m{c_hw}[0m hw targets & [1;92m{len(reports)}[0m ASCII reports. | {format_dual_docker_telemetry()}"
+                f"Successfully built Super Magnet Store -> \033[1;92m{c_idx}\033[0m magnets, "
+                f"\033[1;92m{c_feat}\033[0m features, \033[1;92m{c_div}\033[0m div hashes, "
+                f"\033[1;92m{c_hw}\033[0m hw targets & \033[1;92m{len(reports)}\033[0m ASCII reports. | {format_dual_docker_telemetry()}"
             )
             self.finalize_audits(glob_pattern="*.parquet", audit_fn=trigger_continuous_audits)
 

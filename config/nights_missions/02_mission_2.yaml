@@ -1,17 +1,13 @@
 # config/nights_missions/02_mission_2.yaml
-# VERSION ID: 08
+# VERSION ID: 09
 missions:
   mission_2:
-    title: "Spatial Routing, Isochrones, TT Matrix Res 12 & Wide Tables Res 12 Run Health Audit"
+    title: "Spatial Routing, TT Matrix Res 12 & Wide Tables Res 12 Run Health Audit"
     output_file: "02_spatial_routing_health.md"
     requires_inbox: false
     include_dag_audit: true
     include_telemetry_log: false
     stages:
-      - "build_isochrone_origins"
-      - "build_isochrones"
-      - "polyfill_isochrones"
-      - "smooth_isochrones"
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"
     stage_audit_globs:

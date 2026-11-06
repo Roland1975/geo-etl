@@ -1,5 +1,5 @@
 # core/logic_compute_tt_matrix_res12.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
@@ -18,7 +18,7 @@ from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import log_perf
 
 logger = logging.getLogger(__name__)
-_TT_SQL_DIR = Path("core/sql/tt_matrix_res12")
+_TT_SQL_DIR = Path("core/sql/compute_tt_matrix_res12")
 
 __all__ = ["ComputeTtMatrixRes12Processor"]
 
@@ -29,8 +29,8 @@ class ComputeTtMatrixRes12Processor(
     BaseProcessor,
 ):
     """
-    [REG-VAL-05], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31] & [GLOBAL-ARC-50]
-    Hierarchical H3 Resolution 12 Valhalla Travel-Time Matrix Processor.
+    [REG-VAL-05], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
+    Hierarchical H3 Resolution 11/12 Valhalla Travel-Time Matrix & Flat Edges Processor.
     """
 
     def __init__(
@@ -44,7 +44,7 @@ class ComputeTtMatrixRes12Processor(
         macro_edges: List[Tuple[int, int, str, int, int]],
         tc_routes: List[Tuple[int, int, int, float]],
     ) -> None:
-        """1. Registers PyArrow zero-copy views for local edges, macro edges, and transit/auto hub ratios."""
+        """1. Registers PyArrow zero-copy views for local Res 11 anchor edges, macro Res 9 edges, and transit/auto hub ratios."""
         self.conn.register(
             "v_tt_local_graph",
             pa.Table.from_pydict({
@@ -75,32 +75,39 @@ class ComputeTtMatrixRes12Processor(
             }),
         )
 
+    def _create_empty_outputs(self, output_table_name: str, output_edges_table_name: str) -> None:
+        self.create_empty_contract_relation(
+            output_table_name, ParquetContractValidator.get_tt_matrix_res12_contract(), is_view=False
+        )
+        self.create_empty_contract_relation(
+            output_edges_table_name, ParquetContractValidator.get_tt_edges_res12_contract(), is_view=False
+        )
+
     def process_tt_matrix(
         self,
         magnet_index_expr: Optional[str],
         magnet_features_expr: Optional[str],
         hw_targets_expr: Optional[str],
-        orig_res9_expr: Optional[str],
         output_table_name: str,
+        output_edges_table_name: str = "out_res12_tt_edges",
     ) -> None:
         """
-        1. Prepares H3 Res 12 sources, local Ring-4 targets, and macro Res 9 targets.
-        2. Queries Valhalla HTTP /sources_to_targets in parallel and consolidates res12_tt_matrix.
+        1. Prepares unique anchor_res11_h3_res12 sources, local Ring-4 targets, and macro Res 9 targets.
+        2. Queries Valhalla /sources_to_targets and materializes res12_tt_edges & res12_tt_matrix.
         """
         t0 = time.time()
-        contract = ParquetContractValidator.get_tt_matrix_res12_contract()
         if not magnet_index_expr or not magnet_features_expr:
-            self.create_empty_contract_relation(output_table_name, contract, is_view=False)
+            self._create_empty_outputs(output_table_name, output_edges_table_name)
             return
         if not self.get_relation_columns(magnet_index_expr) or not self.get_relation_columns(magnet_features_expr):
-            self.create_empty_contract_relation(output_table_name, contract, is_view=False)
+            self._create_empty_outputs(output_table_name, output_edges_table_name)
             return
 
         local_batches, macro_srcs, macro_tgts = self._prepare_local_and_macro_batches(
-            magnet_index_expr, magnet_features_expr, hw_targets_expr, orig_res9_expr
+            magnet_index_expr, magnet_features_expr, hw_targets_expr
         )
         if not local_batches:
-            self.create_empty_contract_relation(output_table_name, contract, is_view=False)
+            self._create_empty_outputs(output_table_name, output_edges_table_name)
             return
 
         api_url = str(self.config["compute_tt_matrix_res12.valhalla_api_url"])
@@ -125,13 +132,18 @@ class ComputeTtMatrixRes12Processor(
                 macro_edges.extend(f.result())
 
         if not local_edges:
-            self.create_empty_contract_relation(output_table_name, contract, is_view=False)
+            self._create_empty_outputs(output_table_name, output_edges_table_name)
             return
 
         tc_routes = self._probe_valhalla_transit_vs_auto_routes(api_url, f"{ref_d}T{ref_t}", macro_srcs, hub_lat, hub_lon, timeout_s)
         self._register_graph_arrow_views(local_edges, macro_edges, tc_routes)
-        s3 = (_TT_SQL_DIR / "03_local_tt_gravity_circuity.sql").read_text(encoding="utf-8")
-        self.conn.execute(s3.format(hansen_beta=beta))
-        s4 = (_TT_SQL_DIR / "04_res12_tt_matrix_final.sql").read_text(encoding="utf-8")
-        self.conn.execute(s4.format(output_table_name=output_table_name))
-        log_perf("1. Hierarchical H3 Res 12 Valhalla Travel-Time Matrix", t0, "compute_tt_matrix_res12", conn=self.conn)
+        s2 = (_TT_SQL_DIR / "02_tt_matrix_and_edges.sql").read_text(encoding="utf-8")
+        self.conn.execute(
+            self.render_sql(
+                s2,
+                output_edges_table_name=output_edges_table_name,
+                output_table_name=output_table_name,
+                hansen_beta=beta,
+            )
+        )
+        log_perf("1. Hierarchical H3 Res 11/12 Valhalla Travel-Time Matrix & Edges", t0, "compute_tt_matrix_res12", conn=self.conn)

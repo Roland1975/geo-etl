@@ -1,33 +1,30 @@
 # core/mixins/build_wide_feature_table_res12/mixin_wide_res12_matrix.py
-# VERSION ID: 01
+# VERSION ID: 02
 
-from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 import numpy as np
 import pyarrow as pa
-
-_WIDE12_SQL_DIR = Path("core/sql/wide_feature_table_res12")
 
 
 class WideRes12MatrixMixin:
     """
     [REG-WIDE-01], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] Assembles vectorized PyArrow boolean
-    and integer count columns across all routing profiles and registers DuckDB output tables.
+    and integer count columns across all routing profiles directly from res12_tt_edges.parquet.
     """
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
 
     def _assemble_wide_res12_arrow_tables(
-        self,
+        self: Any,
         spine_arrow: pa.Table,
         slug_list: List[str],
         local_mat: np.ndarray,
-        polyfill_exprs: Dict[Tuple[str, int], str],
+        tt_edges_expr: Optional[str],
     ) -> Tuple[pa.Table, pa.Table]:
         """
         1. Appends local has_<slug> and <slug>_local_count columns from local_mat.
-        2. Evaluates anti-double-counted isochrone reachability per profile via NumPy fancy indexing.
+        2. Evaluates deduplicated H3 Res 12 reachability per (mode, contour) via res12_tt_edges.
         """
         bool_arrays: List[pa.Array] = [
             spine_arrow.column("h3_res12"), spine_arrow.column("h3_res11"),
@@ -48,6 +45,7 @@ class WideRes12MatrixMixin:
             "total_local_buildings_count", "total_local_house_numbers_count",
             "total_local_bosa_units_count", "total_local_addresses_count", "total_local_pois_count",
         ]
+        num_r12 = spine_arrow.num_rows
         num_slugs = len(slug_list)
         for j, slug in enumerate(slug_list):
             col_vec = local_mat[:, j]
@@ -56,35 +54,29 @@ class WideRes12MatrixMixin:
             cnt_arrays.append(pa.array(col_vec, type=pa.int32()))
             cnt_names.append(f"{slug}_local_count")
 
-        if num_slugs > 0 and polyfill_exprs:
-            r9_np = spine_arrow.column("h3_res9").to_numpy()
-            r8_np = spine_arrow.column("h3_res8").to_numpy()
-            uniq_r9, inv_r9 = np.unique(r9_np, return_inverse=True)
-            uniq_r8, inv_r8 = np.unique(r8_np, return_inverse=True)
-            self.conn.register("v_wide12_uniq_r9", pa.Table.from_pydict({"origin_h3_cell": uniq_r9, "o_idx": np.arange(len(uniq_r9), dtype=np.int32)}))
-            self.conn.register("v_wide12_uniq_r8", pa.Table.from_pydict({"origin_h3_cell": uniq_r8, "o_idx": np.arange(len(uniq_r8), dtype=np.int32)}))
-            s3_tpl = (_WIDE12_SQL_DIR / "03_profile_iso_counts.sql").read_text(encoding="utf-8")
-
+        has_edges = bool(tt_edges_expr and self.get_relation_columns(tt_edges_expr))
+        if num_slugs > 0 and has_edges:
             for p in self.config["global.routing_profiles"]:
                 mode, contour = str(p["mode"]), int(p["contour"])
-                if (mode, contour) not in polyfill_exprs:
-                    continue
-                orig_res = int(p["origin_res"]) if "origin_res" in p else 9
-                orig_view = "v_wide12_uniq_r8" if orig_res == 8 else "v_wide12_uniq_r9"
-                num_orig = len(uniq_r8) if orig_res == 8 else len(uniq_r9)
-                inv_map = inv_r8 if orig_res == 8 else inv_r9
-                iso_pairs = self.conn.execute(s3_tpl.format(iso_expr=polyfill_exprs[(mode, contour)], orig_view=orig_view)).fetchnumpy()
-                prof_mat = np.zeros((num_orig, num_slugs), dtype=np.int32)
-                if len(iso_pairs["o_idx"]) > 0:
-                    prof_mat[iso_pairs["o_idx"], iso_pairs["slug_idx"]] = iso_pairs["cnt"]
+                max_sec = contour * 60
+                q_reach = (
+                    f"SELECT s.r12_idx::INTEGER AS r12_idx, t.slug_idx::INTEGER AS slug_idx, "
+                    f"COUNT(DISTINCT t.entity_id)::INTEGER AS cnt "
+                    f"FROM {tt_edges_expr} e "
+                    f"JOIN tmp_wide12_spine s ON e.origin_res12 = s.h3_res12 "
+                    f"JOIN tmp_wide12_entity_res12_targets t ON e.target_res12 = t.target_res12 "
+                    f"WHERE e.mode = '{mode}' AND e.travel_time_sec <= {max_sec} "
+                    f"GROUP BY 1, 2"
+                )
+                reach_pairs = self.conn.execute(q_reach).fetchnumpy()
+                prof_mat = np.zeros((num_r12, num_slugs), dtype=np.int32)
+                if len(reach_pairs["r12_idx"]) > 0:
+                    prof_mat[reach_pairs["r12_idx"], reach_pairs["slug_idx"]] = reach_pairs["cnt"]
                 for j, slug in enumerate(slug_list):
-                    r12_vec = prof_mat[inv_map, j]
+                    r12_vec = prof_mat[:, j]
                     bool_arrays.append(pa.array(r12_vec > 0, type=pa.bool_()))
                     bool_names.append(f"is_{slug}_{contour}m_{mode}")
                     cnt_arrays.append(pa.array(r12_vec, type=pa.int32()))
                     cnt_names.append(f"{slug}_{contour}m_{mode}_count")
-
-            self.conn.unregister("v_wide12_uniq_r9")
-            self.conn.unregister("v_wide12_uniq_r8")
 
         return pa.Table.from_arrays(bool_arrays, names=bool_names), pa.Table.from_arrays(cnt_arrays, names=cnt_names)

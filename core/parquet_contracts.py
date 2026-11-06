@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 42
+# VERSION ID: 43
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -82,24 +82,16 @@ class ParquetContractValidator:
         return cls._get_contract("res12_tt_matrix")
 
     @classmethod
+    def get_tt_edges_res12_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("res12_tt_edges")
+
+    @classmethod
     def get_wide_feature_bool_res12_contract(cls) -> Dict[str, str]:
         return cls._get_contract("wide_feature_bool_res12")
 
     @classmethod
     def get_wide_feature_count_res12_contract(cls) -> Dict[str, str]:
         return cls._get_contract("wide_feature_count_res12")
-
-    @classmethod
-    def get_raw_isochrone_schema_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_build_isochrones")
-
-    @classmethod
-    def get_flat_h3_schema_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_polyfill_isochrones")
-
-    @classmethod
-    def get_smooth_hull_schema_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_smooth_isochrones")
 
     @classmethod
     def get_semantic_filter_mappings(cls) -> Dict[str, str]:

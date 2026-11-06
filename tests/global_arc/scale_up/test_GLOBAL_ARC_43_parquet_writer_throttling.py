@@ -1,5 +1,5 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_43_parquet_writer_throttling.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 import re
@@ -29,7 +29,7 @@ class TestGlobalArc43ParquetWriterThrottling(ScaleUpSuiteMixin, BaseGeoETLTest):
                         f"{py_file.as_posix()}:{line_no}: Parquet COPY missing ROW_GROUP_SIZE -> ({match.group(0)})"
                     )
 
-        assert matched_copies >= 10, "Expected at least 10 Parquet COPY blocks across core/ and executors/."
+        assert matched_copies >= 5, "Expected at least 5 Parquet COPY blocks across core/ and executors/."
 
         for stage_id in self.get_spec_perimeters("GLOBAL-ARC-43"):
             exec_file, logic_file = Path(f"executors/exec_{stage_id}.py"), Path(f"core/logic_{stage_id}.py")

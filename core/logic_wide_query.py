@@ -1,5 +1,5 @@
 # core/logic_wide_query.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import logging
 import re
@@ -19,7 +19,7 @@ _SAFE_COL_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
 class WideTableQueryEngine(BaseProcessor):
     """
     [REG-WIDE-01], [GLOBAL-ARC-31] & [GLOBAL-ARC-50] Analytical Query Engine over
-    Wide Boolean Feature Table (Res 11) and Context Store (Res 10), inheriting BaseProcessor.
+    Wide Boolean & Count Feature Tables at H3 Resolution 12 and res12_tt_edges.parquet.
     """
     def __init__(
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
@@ -62,7 +62,7 @@ class WideTableQueryEngine(BaseProcessor):
     def query_by_isochrone(
         self,
         wide_table_expr: str,
-        polyfill_expr: str,
+        tt_edges_expr: str,
         origin_h3_cell: Union[int, str],
         costing: str,
         contour: int,
@@ -70,18 +70,12 @@ class WideTableQueryEngine(BaseProcessor):
     ) -> pa.Table:
         orig_int = self._parse_h3_int(origin_h3_cell)
         where_bool = self._compile_boolean_where(boolean_filters, table_alias="w")
-        cols = self.get_relation_columns(wide_table_expr)
-        target_res = int(self.config["global.active_h3_resolution"])
-        res_col = f"h3_res{target_res}"
-        join_col = (
-            res_col if res_col in cols else ("h3_res9" if "h3_res9" in cols else "h3_res10")
-        )
-        order_col = "w.h3_res12" if "h3_res12" in cols else ("w.h3_res11" if "h3_res11" in cols else "w.h3_res10")
+        max_sec = int(contour) * 60
         sql = (
-            f"WITH iso_cells AS (SELECT DISTINCT isochrone_h3_cell FROM {polyfill_expr} "
-            f"WHERE origin_h3_cell = {orig_int} AND costing = '{costing}' AND contour = {int(contour)}) "
-            f"SELECT w.* FROM {wide_table_expr} w JOIN iso_cells i ON w.{join_col} = i.isochrone_h3_cell "
-            f"WHERE {where_bool} ORDER BY {order_col} ASC"
+            f"WITH reachable AS (SELECT DISTINCT target_res12 FROM {tt_edges_expr} "
+            f"WHERE origin_res12 = {orig_int} AND mode = '{costing}' AND travel_time_sec <= {max_sec}) "
+            f"SELECT w.* FROM {wide_table_expr} w JOIN reachable r ON w.h3_res12 = r.target_res12 "
+            f"WHERE {where_bool} ORDER BY w.h3_res12 ASC"
         )
         return self.conn.execute(sql).to_arrow_table()
 
@@ -93,11 +87,9 @@ class WideTableQueryEngine(BaseProcessor):
         target_res: Optional[int] = None,
     ) -> pa.Table:
         cols = self.get_relation_columns(wide_table_expr)
-        res = int(target_res) if target_res is not None else (12 if "h3_res12" in cols else (11 if "h3_res11" in cols else 10))
+        res = int(target_res) if target_res is not None else (12 if "h3_res12" in cols else 9)
         res_col = f"h3_res{res}"
-        join_col = (
-            res_col if res_col in cols else ("h3_res12" if "h3_res12" in cols else ("h3_res11" if "h3_res11" in cols else "h3_res10"))
-        )
+        join_col = res_col if res_col in cols else ("h3_res12" if "h3_res12" in cols else "h3_res9")
         if isinstance(polygon_wkt_or_bbox, str):
             wkt = polygon_wkt_or_bbox.strip()
             geom_row = self.conn.execute(f"SELECT ST_AsWKB(ST_GeomFromText('{wkt}'))").fetchone()
@@ -112,5 +104,5 @@ class WideTableQueryEngine(BaseProcessor):
         cells_sql = ", ".join(str(c) for c in target_cells)
         return self.conn.execute(
             f"SELECT w.* FROM {wide_table_expr} w "
-            f"WHERE w.{join_col} IN ({cells_sql}) AND ({where_bool}) ORDER BY w.{join_col} ASC"
+            f"WHERE w.{join_col} IN ({cells_sql}) AND ({where_bool}) ORDER BY w.h3_res12 ASC"
         ).to_arrow_table()

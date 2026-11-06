@@ -1,5 +1,5 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_48_spawn_pools_enforcement.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import ast
 from pathlib import Path
@@ -50,7 +50,7 @@ class TestGlobalArc48SpawnPoolsEnforcement(ScaleUpSuiteMixin, BaseGeoETLTest):
                 )
 
         arc_48_stages = self.get_spec_perimeters("GLOBAL-ARC-48")
-        assert len(arc_48_stages) >= 4
+        assert len(arc_48_stages) >= 2
         for stage_id in arc_48_stages:
             clean_content = read_code_without_comments(Path(f"core/logic_{stage_id}.py"))
             assert "BaseMapReduceProcessor" in clean_content

@@ -1,5 +1,5 @@
 # core/logic_build_division_store.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import logging
 from pathlib import Path
@@ -14,7 +14,7 @@ from core.udfs.udfs_polyfill_flat import polyfill_divisions_to_flat_arrow_table
 from core.utils.utils_execution import log_perf
 
 logger = logging.getLogger(__name__)
-_DIV_SQL_DIR = Path("core/sql/division_store")
+_DIV_SQL_DIR = Path("core/sql/build_division_store")
 
 DIVISION_LEVELS: List[Tuple[int, str, Tuple[str, ...]]] = [
     (1, "L1_country", ("country", "dependency")),
@@ -63,12 +63,12 @@ class DivisionStoreProcessor(BaseProcessor):
 
         if div_expr and self.get_relation_columns(div_expr):
             nodes_sql = (_DIV_SQL_DIR / "01_nodes_and_links.sql").read_text(encoding="utf-8")
-            self.conn.execute(nodes_sql.format(div_expr=div_expr, bbox_cond=bbox_cond))
+            self.conn.execute(self.render_sql(nodes_sql, div_expr=div_expr, bbox_cond=bbox_cond))
         else:
             self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_div_nodes AS SELECT ''::VARCHAR AS division_id, NULL::VARCHAR AS parent_division_id, ''::VARCHAR AS subtype, 0::INTEGER AS admin_level, ''::VARCHAR AS country, ''::VARCHAR AS region, ''::VARCHAR AS name, ''::VARCHAR AS name_fr, ''::VARCHAR AS name_nl, NULL::GEOMETRY AS node_geom_wgs84 WHERE 1=0; CREATE OR REPLACE TEMP TABLE tmp_hierarchy_links AS SELECT ''::VARCHAR AS child_id, ''::VARCHAR AS parent_id WHERE 1=0")
 
         self.conn.execute((_DIV_SQL_DIR / "02_merged_filtered_view.sql").read_text(encoding="utf-8"))
-        self.conn.execute((_DIV_SQL_DIR / "03_reconcile_contours.sql").read_text(encoding="utf-8").format(point_fallback_buffer_m=self.point_fallback_buffer_m, bbox_wkt=bbox_wkt))
+        self.conn.execute(self.render_sql((_DIV_SQL_DIR / "03_reconcile_contours.sql").read_text(encoding="utf-8"), point_fallback_buffer_m=self.point_fallback_buffer_m, bbox_wkt=bbox_wkt))
 
         for lvl, _, _ in DIVISION_LEVELS:
             tbl_name = level_tables[lvl]

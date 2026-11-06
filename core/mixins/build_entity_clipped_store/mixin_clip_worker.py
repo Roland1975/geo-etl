@@ -1,10 +1,12 @@
 # core/mixins/build_entity_clipped_store/mixin_clip_worker.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from pathlib import Path
 from typing import List
 
-_CLIP_SQL_DIR = Path("core/sql/entity_clipped_store")
+from core.base_processor import BaseProcessor
+
+_CLIP_SQL_FILE = Path("core/sql/build_entity_clipped_store/01_clip_and_dump.sql")
 
 
 class ClipWorkerMixin:
@@ -64,21 +66,9 @@ class ClipWorkerMixin:
             for r in h3_resolutions
             if f"h3_res{r}" in cols
         ])
-        s1 = (_CLIP_SQL_DIR / "01_intersect_view.sql").read_text(encoding="utf-8")
-        s1_cte = (
-            s1.replace("CREATE OR REPLACE TEMP VIEW v_clip_intersected AS", "WITH v_clip_intersected AS (", 1)
-            .rstrip()
-            .rstrip(";")
-            + "),"
-        )
-        s2 = (
-            (_CLIP_SQL_DIR / "02_dump_and_number.sql")
-            .read_text(encoding="utf-8")
-            .replace("WITH dumped AS (", "dumped AS (", 1)
-            .strip()
-            .rstrip(";")
-        )
-        return f"{s1_cte}\n{s2}".format(
+        tpl = _CLIP_SQL_FILE.read_text(encoding="utf-8").strip().rstrip(";")
+        return BaseProcessor.render_sql(
+            tpl,
             target_h3_col=target_h3_col,
             strategy=strategy,
             has_name_in=has_name_in,

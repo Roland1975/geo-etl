@@ -1,16 +1,16 @@
 #!/bin/bash
 # tools/watch_patches_tuxedo1.sh
-# VERSION ID: 02
+# VERSION ID: 03
 #
 # ==============================================================================
 # [TOOL-DEVEX-01] PONT AUTOMATIQUE TUXEDO1 (Vivaldi) -> TUXEDO2 (192.168.129.20)
 # Surveille ~/Downloads sur tuxedo1 pour tout fichier YYYYMMDDTHHMMSS_patches_bundle.zip
 # et le transfère immédiatement via clé SSH vers roland@192.168.129.20:/home/roland/Projets/geo-etl/tmp/
 #
-# Lancement en tâche de fond sur tuxedo1 :
+# Lancement recommandé au premier plan (visibilité complète en direct) sur tuxedo1 :
+#   ./tools/watch_patches_tuxedo1.sh
+# Alternative en tâche de fond :
 #   nohup ./tools/watch_patches_tuxedo1.sh >/dev/null 2>&1 &
-# Usage cron (toutes les minutes) :
-#   * * * * * /home/roland/Projets/geo-etl/tools/watch_patches_tuxedo1.sh --once
 # ==============================================================================
 
 WATCH_DIR="${WATCH_DIR:-$HOME/Downloads}"

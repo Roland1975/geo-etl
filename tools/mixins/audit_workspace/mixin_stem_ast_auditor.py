@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_stem_ast_auditor.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import ast
 from pathlib import Path
@@ -104,4 +104,13 @@ class StemAstAuditorMixin:
                         ast_errors.append(f"{rel_u}: facade must have 0 def, found {u_defs}")
                 elif not (1 <= len(u_defs) <= 4):
                     ast_errors.append(f"{rel_u}: core/utils micro-module must have 1..4 def, found {len(u_defs)}")
+        sql_root = root_dir / "core/sql"
+        if sql_root.exists():
+            from config.settings import CONFIG
+            valid_dag_ids = {str(e["id"]) if isinstance(e, dict) else str(e) for e in CONFIG["dag.execution_order"]}
+            for flat_sql in sorted(sql_root.glob("*.sql")):
+                ast_errors.append(f"{flat_sql.relative_to(root_dir).as_posix()}: flat SQL in core/sql/ forbidden")
+            for sub_sql in sorted(sql_root.iterdir()):
+                if sub_sql.is_dir() and sub_sql.name not in valid_dag_ids:
+                    ast_errors.append(f"{sub_sql.relative_to(root_dir).as_posix()}: SQL dir not in dag.execution_order")
         return stem_map, dup_stems, missing_subdirs, mixin_micro_files, ast_errors

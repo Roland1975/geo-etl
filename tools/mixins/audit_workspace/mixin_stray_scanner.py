@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_stray_scanner.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 from pathlib import Path
 import shutil
@@ -49,7 +49,6 @@ EXPECTED_MIXIN_SUBDIRS: Tuple[str, ...] = (
     "core/mixins/ingest_overture_transit",
     "core/mixins/build_entity_clipped_store",
     "core/mixins/build_super_magnet_store",
-    "core/mixins/build_isochrones",
     "core/mixins/compute_tt_matrix_res12",
     "core/mixins/build_wide_feature_table_res12",
     "executors/mixins/base_executor",

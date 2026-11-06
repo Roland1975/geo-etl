@@ -1,5 +1,5 @@
 # core/logic_filter_entity_store.py
-# VERSION ID: 35
+# VERSION ID: 36
 
 import logging
 from pathlib import Path
@@ -12,7 +12,7 @@ from core.mixins.base_processor import SemanticFilterIntrospectionMixin
 from core.utils.utils_execution import log_perf
 
 logger = logging.getLogger(__name__)
-_DEDUP_SQL = Path("core/sql/filter_entity_store_dedup_points.sql")
+_DEDUP_SQL = Path("core/sql/filter_entity_store/01_dedup_points.sql")
 
 
 class SemanticFilteringProcessor(SemanticFilterIntrospectionMixin, BaseProcessor):
@@ -101,7 +101,8 @@ class SemanticFilteringProcessor(SemanticFilterIntrospectionMixin, BaseProcessor
 
         if schema_key in ("places_place", "transit_stop", "addresses_address"):
             dedup_tpl = _DEDUP_SQL.read_text(encoding="utf-8").strip().rstrip(";")
-            sql_query = dedup_tpl.format(
+            sql_query = self.render_sql(
+                dedup_tpl,
                 source_expression=source_expression, full_where=full_where, dedup_h3_resolution=resolved_dedup_res,
                 entity_id_expr=entity_id_expr, h3_cell_expr=h3_cell_expr, has_name_expr=has_name_expr,
                 h3_aggs_str=h3_aggs_str, h3_cols_str=h3_cols_str,

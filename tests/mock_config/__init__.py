@@ -1,5 +1,5 @@
 # tests/mock_config/__init__.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 from pathlib import Path
 from typing import Any, Dict
@@ -55,23 +55,8 @@ TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
             "living_street", "unclassified", "pedestrian", "service", "footway"
         ],
     },
-    "build_isochrones": {
+    "compute_tt_matrix_res12": {
         "valhalla_api_url": "http://localhost:8002",
-        "island_area_ratio_thresholds": '{"pedestrian": 0.1, "bicycle": 0.1, "auto": 0.1, "transit": 0.1}',
-        "isochrone_smoothing_profiles": {},
-    },
-    "smooth_isochrones": {
-        "isochrone_hull_profiles": {
-            "pedestrian": {
-                5: {"method": "concave", "ratio": 0.2, "tolerance": 0.001},
-                15: {"method": "concave", "ratio": 0.15, "tolerance": 15.0},
-            },
-            "auto": {
-                5: {"method": "concave", "ratio": 0.2, "tolerance": 0.001},
-                10: {"method": "concave", "ratio": 0.2, "tolerance": 0.001},
-                15: {"method": "concave", "ratio": 0.2, "tolerance": 0.001},
-            },
-        }
     },
 }
 

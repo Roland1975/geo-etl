@@ -1,5 +1,5 @@
 # core/logic_build_entity_store.py
-# VERSION ID: 42
+# VERSION ID: 43
 
 import logging
 from pathlib import Path
@@ -13,7 +13,7 @@ from core.mixins.base_mapreduce import BatchSpillMapReduceMixin
 from core.utils.utils_execution import format_dual_docker_telemetry, log_perf
 
 logger = logging.getLogger(__name__)
-_LINE_H3_SQL = Path("core/sql/build_entity_store_line_h3.sql")
+_LINE_H3_SQL = Path("core/sql/build_entity_store/01_line_h3.sql")
 
 
 class SpatialIndexingProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor):
@@ -65,7 +65,7 @@ class SpatialIndexingProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor)
             if strategy == "line":
                 tpl = _LINE_H3_SQL.read_text(encoding="utf-8").strip().rstrip(";")
                 h3_a = ", ".join([f"list(DISTINCT h3_latlng_to_cell_udf(ST_Y(pt_wgs84), ST_X(pt_wgs84), {r})) AS h3_res{r}" for r in h3_resolutions])
-                sel = tpl.format(prepped_expr=prepped_expr, batch_ids_str=b_str, segmentize_step_m=step_m, h3_agg_cols=h3_a, h3_select_cols=", ".join([f"h.h3_res{r}" for r in h3_resolutions]))
+                sel = BaseMapReduceProcessor.render_sql(tpl, prepped_expr=prepped_expr, batch_ids_str=b_str, segmentize_step_m=step_m, h3_agg_cols=h3_a, h3_select_cols=", ".join([f"h.h3_res{r}" for r in h3_resolutions]))
             else:
                 h3_c = ", ".join([f"[h3_latlng_to_cell_udf(pt_lat, pt_lon, {r})] AS h3_res{r}" if strategy == "point" else f"h3_polygon_wkb_to_cells_udf(clipped_wkb, {r}) AS h3_res{r}" for r in h3_resolutions])
                 sel = f"SELECT id, h3_cell::BIGINT AS h3_cell, geometry::GEOMETRY('EPSG:3812') AS geometry, theme, type, version, has_name::BOOLEAN AS has_name, misc, {h3_c} FROM {prepped_expr} WHERE batch_id IN ({b_str})"

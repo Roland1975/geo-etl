@@ -1,5 +1,5 @@
 # tests/tool/devex_cli/test_DEVEX_01_parse_aliases.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
@@ -16,7 +16,7 @@ class TestDevex01ParseAliases(DevexCliSuiteMixin, BaseGeoETLTest):
             {"idx": 11, "id": "build_entity_clipped_store"},
             {"idx": 12, "id": "filter_entity_store"},
             {"idx": 18, "id": "build_super_magnet_store"},
-            {"idx": 31, "id": "build_isochrones"},
+            {"idx": 35, "id": "compute_tt_matrix_res12"},
         ]
 
         assert parse_aliases("10", execution_order) == {"build_entity_store"}
@@ -26,8 +26,8 @@ class TestDevex01ParseAliases(DevexCliSuiteMixin, BaseGeoETLTest):
             "build_entity_clipped_store",
             "filter_entity_store",
         }
-        assert parse_aliases("10,build_isochrones", execution_order) == {
+        assert parse_aliases("10,compute_tt_matrix_res12", execution_order) == {
             "build_entity_store",
-            "build_isochrones",
+            "compute_tt_matrix_res12",
         }
         assert parse_aliases("99", execution_order) == set()

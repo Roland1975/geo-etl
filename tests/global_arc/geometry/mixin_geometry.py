@@ -1,8 +1,8 @@
 # tests/global_arc/geometry/mixin_geometry.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from core.logic_build_entity_store import SpatialIndexingProcessor
-from core.logic_build_isochrones import ValhallaRoutingProcessor
+from core.logic_build_super_magnet_store import SuperMagnetStoreProcessor
 from core.logic_filter_entity_store import SemanticFilteringProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest
@@ -11,7 +11,7 @@ from tests.conftest import get_mock_config
 PROCESSOR_MATRIX = [
     (SpatialIndexingProcessor, {"toi_bbox": [0.0, 0.0, 0.0, 0.0], "h3_resolutions": [8], "segmentize_step_m": 5.0}),
     (SemanticFilteringProcessor, {}),
-    (ValhallaRoutingProcessor, {"config": get_mock_config()}),
+    (SuperMagnetStoreProcessor, {"config": get_mock_config()}),
 ]
 
 

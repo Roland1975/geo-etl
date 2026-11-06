@@ -1,5 +1,5 @@
 # tests/reg/super_entity/test_REG_SUPER_01_magnet_store_res12.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import get_stage_run_dir
@@ -22,8 +22,7 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
         run_dir, stage_dirs = self.setup_super_entity_run_inputs()
         ent_dir = get_stage_run_dir(self.config, run_dir, "build_entity_store")
         clip_dir = get_stage_run_dir(self.config, run_dir, "build_entity_clipped_store")
-        orig_dir = get_stage_run_dir(self.config, run_dir, "build_isochrone_origins")
-        for d in (ent_dir, clip_dir, orig_dir):
+        for d in (ent_dir, clip_dir):
             d.mkdir(parents=True, exist_ok=True)
 
         true_c9_row = self.db.execute(
@@ -56,7 +55,6 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
         )
         stage_dirs["build_entity_store"] = ent_dir
         stage_dirs["build_entity_clipped_store"] = clip_dir
-        stage_dirs["build_isochrone_origins"] = orig_dir
 
         run_build_super_magnet_store(self.config, run_dir, "build_super_magnet_store", stage_dirs)
         mag_dir = get_stage_run_dir(self.config, run_dir, "build_super_magnet_store")

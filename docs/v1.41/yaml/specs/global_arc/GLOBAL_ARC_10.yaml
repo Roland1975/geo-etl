@@ -1,5 +1,5 @@
 # docs/v1.41/yaml/specs/global_arc/GLOBAL_ARC_10.yaml
-# VERSION ID: 05
+# VERSION ID: 06
 specifications:
   - id: "GLOBAL-ARC-10"
     perimeters:
@@ -9,8 +9,6 @@ specifications:
       - "filter_entity_store"
       - "build_division_store"
       - "build_super_magnet_store"
-      - "build_isochrones"
-      - "smooth_isochrones"
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"
     title: "Geometric Data Contract, always_xy Enforcement, Lambda Syntax & Static EPSG:4326 Ban"

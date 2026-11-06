@@ -1,5 +1,5 @@
 # docs/v1.41/yaml/pipeline/compute_tt_matrix_res12.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
   title: "GEO ETL Pipeline - Compute Hierarchical H3 Res 12 Valhalla Travel-Time Matrix"
   description: "Calcul hiérarchique des temps de parcours Valhalla (/sources_to_targets et /route) à l'échelle locale (Res 12 -> Res 12 sur Ring 4 : tt1..tt3, delta_tt3_tt1, Gravité de Hansen, Circuité piétonne) et macro (Parent Res 9 + Offset Res 12 : SNCB, maisons communales, hôpitaux, bretelles d'autoroute et ratios Calme/Accès) [REG-VAL-05] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-39] [GLOBAL-ARC-50]."
@@ -14,7 +14,7 @@ steps:
         description: "Feature Toggle activant ou désactivant le calcul de la matrice des temps de parcours H3 Res 12."
       - key: "compute_tt_matrix_res12.depends_on"
         tag: "[REG-GEN-SRC-01]"
-        description: "Dépendances amont (build_super_magnet_store, build_isochrone_origins)."
+        description: "Dépendances amont (build_super_magnet_store)."
       - key: "compute_tt_matrix_res12.valhalla_api_url"
         tag: "[REG-VAL-05]"
         description: "URL de l'API HTTP Valhalla pour /sources_to_targets et /route."

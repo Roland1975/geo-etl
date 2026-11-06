@@ -1,5 +1,5 @@
 # tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import re
 from pathlib import Path
@@ -44,12 +44,11 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
             mixin_c = "\n".join(
                 read_code_without_comments(mf) for mf in sorted(mixin_dir.glob("*.py"))
             ) if mixin_dir.exists() else ""
-            sql_stem = stage_id.removeprefix("build_").removeprefix("compute_").removesuffix("_store")
+            sql_dir = Path(f"core/sql/{stage_id}")
             sql_c = "\n".join(
                 read_code_without_comments(sf, strip_sql_comments=True)
-                for sf in sorted(Path("core/sql").rglob("*.sql"))
-                if stage_id in sf.as_posix() or sql_stem in sf.as_posix()
-            )
+                for sf in sorted(sql_dir.glob("*.sql"))
+            ) if sql_dir.exists() else "" 
             if "export_and_validate(" in exec_c or "ParquetContractValidator.validate_file(" in exec_c:
                 code_36.add(stage_id)
             if "strict_row_group=True" in exec_c or "ROW_GROUP_SIZE" in logic_c:
