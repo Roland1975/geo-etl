@@ -1,0 +1,14 @@
+# docs/v1.44/yaml/specs/global_arc/GLOBAL_ARC_38.yaml
+# VERSION ID: 03
+specifications:
+  - id: "GLOBAL-ARC-38"
+    perimeters:
+      - "build_entity_store"
+      - "build_entity_clipped_store"
+      - "filter_entity_store"
+      - "build_division_store"
+      - "build_super_magnet_store"
+    title: "GeoParquet Empty State Metadata Resilience"
+    description: "Le ParquetContractValidator doit exceptionnellement tolérer la rétrogradation (BLOB vs GEOMETRY) SI ET SEULEMENT SI le fichier Parquet est physiquement vide."
+    implementation: "if is_empty_file and actual_type == 'BLOB': continue"
+    test_binding: "test_GLOBAL_ARC_38_empty_parquet_resilience.py, test_GLOBAL_ARC_38_reject_blob_populated.py"

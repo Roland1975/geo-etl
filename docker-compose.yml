@@ -1,5 +1,5 @@
 # docker-compose.yml
-# VERSION ID: 05
+# VERSION ID: 06
 services:
   geo-etl:
     build:
@@ -87,3 +87,5 @@ services:
       - build_admins=False
       - build_timezones=False
       - build_transit=False
+      - MALLOC_ARENA_MAX=2
+      - GLIBC_TUNABLES=glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=131072

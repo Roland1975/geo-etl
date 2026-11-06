@@ -1,8 +1,8 @@
 # core/mixins/build_super_magnet_store/mixin_magnet_grid.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 import duckdb
 
 from core.audit.utils_audit_txt import get_top_level_struct_keys
@@ -106,3 +106,23 @@ class MagnetGridMixin(SchemaIntrospectionMixin):
         )
         res_mags = self.conn.execute("SELECT COUNT(*) FROM tmp_road_magnets").fetchone()
         return int(res_mags[0]) if res_mags else 0
+
+    def _get_lpt_sorted_r8_cells(self, flt_tables: Dict[str, str]) -> List[int]:
+        """1. Orders active h3_res8 blocks by descending geometric cost (BUILDING + LAND_USE + POI) [GLOBAL-ARC-48]."""
+        cost_Selects = [
+            f"SELECT h3_to_parent_macro(h3_cell, 8)::BIGINT AS r8, COUNT(*) * {w} AS cost FROM {flt_tables[k]} WHERE h3_cell > 0 GROUP BY 1"
+            for k, w in (("base_land_use", 5), ("buildings_building", 2), ("places_place", 1))
+            if k in flt_tables and self.get_relation_columns(flt_tables[k])
+        ]
+        cost_union = (
+            " UNION ALL ".join(cost_Selects)
+            if cost_Selects
+            else "SELECT 0::BIGINT AS r8, 0::BIGINT AS cost WHERE 1=0"
+        )
+        q_lpt = (
+            f"WITH m_r8 AS (SELECT h3_res8, COUNT(*) AS n_mag FROM tmp_road_magnets WHERE h3_res8 > 0 GROUP BY 1), "
+            f"c_r8 AS (SELECT r8, SUM(cost) AS geom_cost FROM ({cost_union}) GROUP BY 1) "
+            f"SELECT m.h3_res8 FROM m_r8 m LEFT JOIN c_r8 c ON m.h3_res8 = c.r8 "
+            f"ORDER BY COALESCE(c.geom_cost, 0) DESC, m.n_mag DESC, m.h3_res8 ASC"
+        )
+        return [int(r[0]) for r in self.conn.execute(q_lpt).fetchall()]

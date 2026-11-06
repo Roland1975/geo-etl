@@ -1,5 +1,5 @@
 -- core/sql/build_super_magnet_store/03_buildings_addresses_pois_links.sql
--- VERSION ID: 02
+-- VERSION ID: 03
 -- [REG-SUPER-01] Worker-scoped master buildings & BOSA short-circuit (via_facade -> direct_pt on orphans only).
 
 CREATE OR REPLACE TEMP TABLE tmp_master_buildings AS
@@ -9,7 +9,9 @@ SELECT {ent_bld_id_expr}::VARCHAR AS entity_id, COALESCE(b.has_name, FALSE)::BOO
     COALESCE(NULLIF(TRIM(CAST(b.misc.class AS VARCHAR)), ''), 'unclassified') AS raw_class,
     {bld_name_fr_expr} AS name_fr, {bld_name_nl_expr} AS name_nl, {bld_height_expr} AS raw_height_m, {bld_floors_expr} AS raw_floors,
     b.h3_cell::BIGINT AS h3_r9, ({bld_owner_r8_filter})::BOOLEAN AS is_owner_r8, b.geometry::GEOMETRY('EPSG:3812') AS geometry,
-    ST_Boundary(b.geometry) AS boundary_geom, ST_Centroid(b.geometry) AS centroid_3812, ST_Area(b.geometry)::DOUBLE AS area_2d_m2,
+    ST_Boundary(ST_SimplifyPreserveTopology(b.geometry, 0.5)) AS boundary_geom,
+    ST_Centroid(b.geometry) AS centroid_3812, ST_X(ST_Centroid(b.geometry)) AS cx, ST_Y(ST_Centroid(b.geometry)) AS cy,
+    ST_Area(b.geometry)::DOUBLE AS area_2d_m2,
     ST_XMin(b.geometry) AS xmin, ST_XMax(b.geometry) AS xmax, ST_YMin(b.geometry) AS ymin, ST_YMax(b.geometry) AS ymax
 FROM {ent_bld_expr} b JOIN active_ids a ON {ent_bld_id_expr}::VARCHAR = a.active_entity_id
 WHERE b.geometry IS NOT NULL AND ST_IsEmpty(b.geometry) = FALSE AND {bld_halo_r8_filter}
@@ -19,10 +21,11 @@ CREATE OR REPLACE TEMP TABLE tmp_bld_magnet_dists AS
 SELECT b.entity_id, m.magnet_id, m.segment_id, m.h3_res12, m.h3_res11, m.h3_res9,
     m.street_fr, m.street_nl, m.street_norm_fr, m.street_norm_nl, m.all_norms_fr, m.all_norms_nl,
     ST_ClosestPoint(b.boundary_geom, m.pt_0d_3812) AS facade_pt_3812,
-    ROUND(ST_Distance(b.centroid_3812, m.pt_0d_3812), 2)::DOUBLE AS dist_centroid_m,
+    ROUND(SQRT((b.cx - m.x_3812)*(b.cx - m.x_3812) + (b.cy - m.y_3812)*(b.cy - m.y_3812)), 2)::DOUBLE AS dist_centroid_m,
     ROUND(ST_Distance(b.boundary_geom, m.pt_0d_3812), 2)::DOUBLE AS dist_facade_m
 FROM tmp_master_buildings b JOIN tmp_mag_ring9 m ON b.h3_r9 = m.ring_r9
-WHERE m.x_3812 >= b.xmin - {bld_ring_bbox_pad_m} AND m.x_3812 <= b.xmax + {bld_ring_bbox_pad_m}
+WHERE b.is_owner_r8
+  AND m.x_3812 >= b.xmin - {bld_ring_bbox_pad_m} AND m.x_3812 <= b.xmax + {bld_ring_bbox_pad_m}
   AND m.y_3812 >= b.ymin - {bld_ring_bbox_pad_m} AND m.y_3812 <= b.ymax + {bld_ring_bbox_pad_m}
   AND ST_DWithin(b.boundary_geom, m.pt_0d_3812, {bld_ring_bbox_pad_m});
 

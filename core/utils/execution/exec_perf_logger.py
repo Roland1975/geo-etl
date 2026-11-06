@@ -1,5 +1,5 @@
 # core/utils/execution/exec_perf_logger.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from contextlib import contextmanager
 import logging
@@ -9,6 +9,7 @@ from typing import Any, Dict, Iterator, Optional
 import duckdb
 
 from core.telemetry_docker import format_dual_docker_telemetry, reset_docker_peaks
+from core.utils.execution.exec_progress_tracker import ProgressTracker
 
 logger = logging.getLogger(__name__)
 
@@ -40,9 +41,12 @@ def log_perf(
 
 @contextmanager
 def heartbeat_monitor(
-    stage: str, context_id: str, interval_sec: float = 15.0
+    stage: str,
+    context_id: str,
+    interval_sec: float = 5.0,
+    tracker: Optional[ProgressTracker] = None,
 ) -> Iterator[None]:
-    """[GLOBAL-ARC-46] Periodic 15s heartbeat logger for long-running stages."""
+    """[GLOBAL-ARC-46] Periodic 5s heartbeat logger with real-time ProgressTracker & ETA."""
     reset_docker_peaks()
     stop_evt = threading.Event()
     t0 = time.time()
@@ -50,8 +54,9 @@ def heartbeat_monitor(
     def _beat() -> None:
         while not stop_evt.wait(interval_sec):
             elapsed = time.time() - t0
+            prog_str = f" | {tracker.format_progress()}" if tracker is not None else ""
             logger.info(
-                f"   ⏳ [HEARTBEAT {elapsed:.0f}s] [{context_id}] {stage} | {format_dual_docker_telemetry()}"
+                f"   ⏳ [HEARTBEAT {elapsed:.0f}s] [{context_id}] {stage}{prog_str} | {format_dual_docker_telemetry()}"
             )
 
     hb_thread = threading.Thread(target=_beat, name=f"hb_{context_id}", daemon=True)

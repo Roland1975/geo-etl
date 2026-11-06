@@ -1,5 +1,5 @@
 # core/utils/execution/__init__.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from core.utils.execution.exec_batch_runner import execute_concurrent_batch
 from core.utils.execution.exec_perf_logger import (
@@ -7,8 +7,10 @@ from core.utils.execution.exec_perf_logger import (
     heartbeat_monitor,
     log_perf,
 )
+from core.utils.execution.exec_progress_tracker import ProgressTracker
 
 __all__ = [
+    "ProgressTracker",
     "log_perf",
     "heartbeat_monitor",
     "get_max_threads",

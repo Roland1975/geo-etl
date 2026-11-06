@@ -1,5 +1,5 @@
 # core/utils/utils_execution.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from core.telemetry_docker import (
     _ensure_telemetry_daemon,
@@ -19,6 +19,7 @@ from core.utils.execution.exec_perf_logger import (
     heartbeat_monitor,
     log_perf,
 )
+from core.utils.execution.exec_progress_tracker import ProgressTracker
 
 __all__ = [
     "_ensure_telemetry_daemon",
@@ -26,6 +27,7 @@ __all__ = [
     "get_system_cpu",
     "reset_docker_peaks",
     "format_dual_docker_telemetry",
+    "ProgressTracker",
     "log_perf",
     "heartbeat_monitor",
     "execute_concurrent_batch",

@@ -1,18 +1,12 @@
 -- core/sql/compute_tt_matrix_res12/02_tt_matrix_and_edges.sql
--- VERSION ID: 02
+-- VERSION ID: 03
 -- [REG-VAL-05] & [GLOBAL-ARC-50] Builds res12_tt_edges, multi-segment local transit times, and ranked tt1/tt2/delta_tt3_tt1.
 
 CREATE OR REPLACE TABLE {output_edges_table_name} AS
-WITH anchor11_coords AS (SELECT h3_res12 AS anchor_res11, x_3812 AS a11_x, y_3812 AS a11_y FROM tmp_tt_road_magnets),
-mag_a11_offsets AS (
-    SELECT m.h3_res12, m.anchor_res11_h3_res12,
-        SQRT((m.x_3812 - COALESCE(a.a11_x, m.x_3812))*(m.x_3812 - COALESCE(a.a11_x, m.x_3812)) + (m.y_3812 - COALESCE(a.a11_y, m.y_3812))*(m.y_3812 - COALESCE(a.a11_y, m.y_3812))) AS d11_m
-    FROM tmp_tt_road_magnets m LEFT JOIN anchor11_coords a ON m.anchor_res11_h3_res12 = a.anchor_res11
-)
-SELECT mo.h3_res12::BIGINT AS origin_res12, g.target_res12::BIGINT AS target_res12, g.mode::VARCHAR AS mode,
-    GREATEST(0, g.travel_time_sec + CAST(ROUND(mo.d11_m / CASE g.mode WHEN 'pedestrian' THEN 1.33 WHEN 'bicycle' THEN 4.50 ELSE 9.70 END) AS SMALLINT))::SMALLINT AS travel_time_sec,
-    GREATEST(0, g.network_dist_m + CAST(ROUND(mo.d11_m) AS INTEGER))::INTEGER AS network_dist_m
-FROM mag_a11_offsets mo JOIN v_tt_local_graph g ON mo.anchor_res11_h3_res12 = g.origin_res12
+SELECT rm.h3_res12::BIGINT AS origin_res12, g.target_res12::BIGINT AS target_res12, g.mode::VARCHAR AS mode,
+    GREATEST(0, g.travel_time_sec + CAST(ROUND(rm.d_rep_m / CASE g.mode WHEN 'pedestrian' THEN 1.33 WHEN 'bicycle' THEN 4.50 ELSE 9.70 END) AS SMALLINT))::SMALLINT AS travel_time_sec,
+    GREATEST(0, g.network_dist_m + CAST(ROUND(rm.d_rep_m) AS INTEGER))::INTEGER AS network_dist_m
+FROM tmp_tt_rep_mapping rm JOIN v_tt_local_graph g ON rm.rep_res12 = g.origin_res12
 ORDER BY origin_res12 ASC, target_res12 ASC, mode ASC;
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_local_ranked AS

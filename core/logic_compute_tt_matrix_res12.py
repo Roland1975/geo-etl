@@ -1,5 +1,5 @@
 # core/logic_compute_tt_matrix_res12.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
@@ -16,7 +16,7 @@ from core.mixins.compute_tt_matrix_res12 import (
     TtMatrixValhallaClientMixin,
 )
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import heartbeat_monitor, log_perf
+from core.utils.utils_execution import ProgressTracker, heartbeat_monitor, log_perf
 
 logger = logging.getLogger(__name__)
 _TT_SQL_DIR = Path("core/sql/compute_tt_matrix_res12")
@@ -90,6 +90,7 @@ class ComputeTtMatrixRes12Processor(
             local_batches, macro_batches, parent_origins = self._prepare_local_and_macro_batches(
                 magnet_index_expr, magnet_features_expr, hw_targets_expr
             )
+        t0 = log_perf("35.1 Vectorized h3_res8 Targets Prep", t0, "compute_tt_matrix_res12", conn=self.conn)
         if not local_batches:
             self._create_empty_outputs(output_table_name, output_edges_table_name)
             return
@@ -115,21 +116,30 @@ class ComputeTtMatrixRes12Processor(
         mac_dir.mkdir(parents=True, exist_ok=True)
         self._write_edge_chunk_parquet(mac_dir / "chunk_0.parquet", "parent_res9", [], rg_size)
 
+        total_reqs = len(local_batches) * 3 + len(macro_batches) * 3
+        tracker = ProgressTracker(total=max(1, total_reqs), in_flight=min(io_workers, max(1, total_reqs)), unit="req")
         loc_total, loc_idx, mac_idx = 0, 0, 1
-        with heartbeat_monitor("35.2 Parallel h3_res8 Valhalla Matrix & Streaming Spill", "compute_tt_matrix_res12"):
+        with heartbeat_monitor("35.2 Parallel h3_res8 Valhalla Matrix & Streaming Spill", "compute_tt_matrix_res12", tracker=tracker):
             with ThreadPoolExecutor(max_workers=io_workers) as pool:
-                f_loc = [pool.submit(self._call_valhalla_matrix_batch, api_url, m, s, t, timeout_s, src_step, tgt_step) for _, s, t in local_batches for m in ("pedestrian", "bicycle", "auto")]
-                f_mac = [pool.submit(self._call_valhalla_matrix_batch, api_url, m, ms, mt, timeout_s, src_step, tgt_step) for _, ms, mt in macro_batches for m in ("auto", "bicycle", "pedestrian")]
-                for f in as_completed(f_loc):
+                fut_map = {
+                    pool.submit(self._call_valhalla_matrix_batch, api_url, m, s, t, timeout_s, src_step, tgt_step): "loc"
+                    for _, s, t in local_batches for m in ("pedestrian", "bicycle", "auto")
+                }
+                for _, ms, mt in macro_batches:
+                    for m in ("auto", "bicycle", "pedestrian"):
+                        fut_map[pool.submit(self._call_valhalla_matrix_batch, api_url, m, ms, mt, timeout_s, src_step, tgt_step)] = "mac"
+                for f in as_completed(fut_map):
+                    kind = fut_map[f]
                     rows = f.result()
+                    tracker.step(1)
                     if rows:
-                        loc_total += self._write_edge_chunk_parquet(loc_dir / f"chunk_{loc_idx}.parquet", "origin_res12", rows, rg_size)
-                        loc_idx += 1
-                for f in as_completed(f_mac):
-                    m_rows = f.result()
-                    if m_rows:
-                        self._write_edge_chunk_parquet(mac_dir / f"chunk_{mac_idx}.parquet", "parent_res9", m_rows, rg_size)
-                        mac_idx += 1
+                        if kind == "loc":
+                            loc_total += self._write_edge_chunk_parquet(loc_dir / f"chunk_{loc_idx}.parquet", "origin_res12", rows, rg_size)
+                            loc_idx += 1
+                        else:
+                            self._write_edge_chunk_parquet(mac_dir / f"chunk_{mac_idx}.parquet", "parent_res9", rows, rg_size)
+                            mac_idx += 1
+        t0 = log_perf("35.2 Parallel h3_res8 Valhalla Matrix & Streaming Spill", t0, "compute_tt_matrix_res12", conn=self.conn)
 
         if loc_total == 0:
             self._create_empty_outputs(output_table_name, output_edges_table_name)
@@ -163,4 +173,4 @@ class ComputeTtMatrixRes12Processor(
                         transit_bus_speed_mps=bus_spd_mps,
                     )
                 )
-        log_perf("1. Hierarchical H3 Res 11/12 Valhalla Travel-Time Matrix & Edges", t0, "compute_tt_matrix_res12", conn=self.conn)
+        log_perf("35.3 Parallel Multimodal Hub Probing & SQL Pivot", t0, "compute_tt_matrix_res12", conn=self.conn)

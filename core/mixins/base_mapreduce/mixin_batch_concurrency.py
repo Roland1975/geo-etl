@@ -1,5 +1,5 @@
 # core/mixins/base_mapreduce/mixin_batch_concurrency.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import concurrent.futures
 import logging
@@ -22,13 +22,17 @@ class BatchConcurrencyMixin:
         items: List[Any],
         is_io_bound: bool = False,
         use_batch_limit: bool = True,
+        micro_batch_size: Optional[int] = None,
     ) -> Tuple[List[List[Any]], int]:
         try:
             workers_key = (
                 "global.io_max_workers" if is_io_bound else "global.cpu_max_workers"
             )
             max_workers = int(self.config[workers_key])
-            if use_batch_limit:
+            if micro_batch_size is not None and micro_batch_size > 0:
+                waves_per_worker = max(1, math.ceil(len(items) / (max_workers * 4)))
+                dynamic_batch_size = max(1, min(int(micro_batch_size), waves_per_worker))
+            elif use_batch_limit:
                 limit_key = (
                     "global.spatial_batch_size_io"
                     if is_io_bound

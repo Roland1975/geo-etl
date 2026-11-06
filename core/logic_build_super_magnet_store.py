@@ -1,5 +1,5 @@
 # core/logic_build_super_magnet_store.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
 import multiprocessing
@@ -17,6 +17,7 @@ from core.mixins.build_super_magnet_store import (
 )
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import (
+    ProgressTracker,
     format_dual_docker_telemetry,
     heartbeat_monitor,
     log_perf,
@@ -49,7 +50,7 @@ class SuperMagnetStoreProcessor(
     """
     [REG-SUPER-01], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31],
     [GLOBAL-ARC-44], [GLOBAL-ARC-48] & [GLOBAL-ARC-50]
-    3-Brick H3 Res 12 Road Magnet, Spawn h3_res8 1-M Facade Linker & 24-Variable DaaS Engine.
+    3-Brick H3 Res 12 Road Magnet, LPT Spawn h3_res8 1-M Facade Linker & 24-Variable DaaS Engine.
     """
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
@@ -69,7 +70,7 @@ class SuperMagnetStoreProcessor(
         batch_r8: List[int], chunk_id: int, config: Dict[str, Any], flt_tables: Dict[str, str],
         ent_bld_expr: Optional[str], magnets_expr: str, chunks_dir: Path,
     ) -> int:
-        """1. Executes 1-M facade snapping on an isolated h3_res8 spawn worker and spills compact Parquets."""
+        """1. Executes 1-M facade snapping on an isolated h3_res8 micro-batch and returns block count."""
         conn_w, rg = BaseMapReduceProcessor.init_worker_connection(
             config, context_id=f"mag_worker_{chunk_id}", throttle_pyarrow=True, load_spatial=True, register_udfs=True
         )
@@ -86,7 +87,7 @@ class SuperMagnetStoreProcessor(
                     f"COPY (SELECT {sel_from_clause}) TO '{out_pq.as_posix()}' "
                     f"(FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg})"
                 )
-            return chunk_id
+            return len(batch_r8)
         finally:
             conn_w.close()
 
@@ -119,7 +120,7 @@ class SuperMagnetStoreProcessor(
         out_magnet_index_table: str, out_magnet_features_table: str, out_highway_targets_table: str,
         reports_out_dir: Optional[Path] = None,
     ) -> List[Path]:
-        """1. Executes 3-Brick H3 Res 12 magnet grid, spawn h3_res8 1-M facade snapping, and 24 DaaS assembly."""
+        """1. Executes 3-Brick H3 Res 12 magnet grid, LPT spawn h3_res8 1-M facade snapping, and 24 DaaS assembly."""
         t0 = time.time()
         road_src = (
             clip_road_expr if (clip_road_expr and self.get_relation_columns(clip_road_expr))
@@ -136,27 +137,33 @@ class SuperMagnetStoreProcessor(
                 return []
         t0 = log_perf("18.1 H3 Res 12 Magnets, 0D Divisions & Highway Targets", t0, "build_super_magnet_store", conn=self.conn)
 
-        r8_cells = [int(r[0]) for r in self.conn.execute("SELECT DISTINCT h3_res8 FROM tmp_road_magnets WHERE h3_res8 > 0 ORDER BY h3_res8").fetchall()]
+        r8_cells = self._get_lpt_sorted_r8_cells(flt_tables)
         is_main = multiprocessing.current_process().name == "MainProcess"
         all_pq = all("read_parquet" in str(v) for v in flt_tables.values()) and (not ent_bld_expr or "read_parquet" in ent_bld_expr)
-        with heartbeat_monitor("18.2 Spawn h3_res8 1-M Facade Snapping", "build_super_magnet_store"):
-            if is_main and all_pq and len(r8_cells) >= 4 and int(self.config["global.cpu_max_workers"]) > 1:
+        batches, max_w = self.compute_batches(r8_cells, is_io_bound=False, use_batch_limit=False, micro_batch_size=6)
+        pool_workers = min(len(batches), max_w)
+        tracker = ProgressTracker(total=max(1, len(r8_cells)), in_flight=pool_workers, unit="blk")
+        with heartbeat_monitor("18.2 Spawn h3_res8 1-M Facade Snapping", "build_super_magnet_store", tracker=tracker):
+            if is_main and all_pq and len(r8_cells) >= 4 and max_w > 1:
                 root_tmp, chunks_dir = self.create_temp_workspace("mag_r8_chunks")
                 mag_pq = root_tmp / "prepped_road_magnets.parquet"
                 rg = int(self.config["global.parquet_row_group_size"])
                 self.conn.execute(f"COPY tmp_road_magnets TO '{mag_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg})")
-                batches, _ = self.compute_batches(r8_cells, is_io_bound=False, use_batch_limit=False)
-                logger.info(f"       -> Partitioning [super_magnet_store]: {len(r8_cells)} h3_res8 blocks across {len(batches)} spawn workers | {format_dual_docker_telemetry()}")
+                logger.info(
+                    f"       -> LPT Work-Stealing [super_magnet_store]: {len(r8_cells)} h3_res8 blocks in {len(batches)} micro-batches across {pool_workers} workers | {format_dual_docker_telemetry()}"
+                )
                 self.run_spawn_process_pool(
                     self._process_chunk, batches, dict(self.config), flt_tables,
-                    ent_bld_expr, f"read_parquet('{mag_pq.as_posix()}')", chunks_dir, max_workers=len(batches),
+                    ent_bld_expr, f"read_parquet('{mag_pq.as_posix()}')", chunks_dir,
+                    max_workers=pool_workers, on_chunk_done=lambda n_done: tracker.step(int(n_done)),
                 )
                 mag_pq.unlink(missing_ok=True)
                 self._assemble_spawn_chunks_views(chunks_dir)
             else:
                 self._build_transit_and_land_use_links(flt_tables)
                 self._build_buildings_addresses_and_pois_links(flt_tables, ent_bld_expr)
-        t0 = log_perf("18.2 1-M Facade Snapping (BOSA Short-Circuit & h3_res8 Blocks)", t0, "build_super_magnet_store", conn=self.conn)
+                tracker.step(len(r8_cells), in_flight=0)
+        t0 = log_perf("18.2 1-M Facade Snapping (LPT Micro-Batches & BOSA Short-Circuit)", t0, "build_super_magnet_store", conn=self.conn)
 
         with heartbeat_monitor("18.3 h3_res8 Nuisance Distances & 24 DaaS Variables", "build_super_magnet_store"):
             self._build_daas_morpho_and_road_canopy(road_src, out_div_lookup_table, flt_tables=flt_tables)

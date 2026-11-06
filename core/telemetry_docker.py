@@ -1,5 +1,5 @@
 # core/telemetry_docker.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import json
 import logging
@@ -21,7 +21,8 @@ _MEM_SNAPSHOT: Dict[str, Dict[str, float]] = {
     "geo-etl": {"ram_mb": 0.0, "cpu_percent": 0.0, "peak_ram_mb": 0.0, "peak_cpu_percent": 0.0},
     "valhalla": {"ram_mb": 0.0, "cpu_percent": 0.0, "peak_ram_mb": 0.0, "peak_cpu_percent": 0.0},
 }
-_PREV_TICKS: Dict[str, Tuple[float, float]] = {}
+_TICK_HISTORY: Dict[str, List[Tuple[float, float, float]]] = {}
+_SLIDING_WINDOW_SEC = 5.0
 _SHM_CACHE_PATH = (
     Path("/dev/shm/geo_etl_docker_stats.json")
     if Path("/dev/shm").exists()
@@ -67,8 +68,12 @@ def _sample_single_container(container_name: str) -> Optional[Dict[str, float]]:
     cpu_u = cpu_stats.get("cpu_usage", {})
     cpu_total, sys_total = float(cpu_u.get("total_usage", 0.0)), float(cpu_stats.get("system_cpu_usage", 0.0))
     online_cpus = cpu_stats.get("online_cpus") or len(cpu_u.get("percpu_usage", [])) or 1
-    prev_cpu, prev_sys = _PREV_TICKS.get(container_name, (0.0, 0.0))
-    _PREV_TICKS[container_name] = (cpu_total, sys_total)
+    now_ts = time.time()
+    hist = _TICK_HISTORY.setdefault(container_name, [])
+    hist.append((now_ts, cpu_total, sys_total))
+    while len(hist) > 2 and (now_ts - hist[0][0]) > _SLIDING_WINDOW_SEC:
+        hist.pop(0)
+    _, prev_cpu, prev_sys = hist[0] if len(hist) > 1 else (now_ts, 0.0, 0.0)
     cpu_pct = (((cpu_total - prev_cpu) / (sys_total - prev_sys)) * float(online_cpus) * 100.0) if (prev_sys > 0.0 and sys_total > prev_sys and cpu_total >= prev_cpu) else 0.0
     return {"ram_mb": round(ram_mb, 1), "cpu_percent": round(cpu_pct, 1)}
 def _refresh_all_containers_once() -> None:
@@ -144,13 +149,13 @@ def get_system_cpu() -> float:
     return float(get_docker_stats("geo-etl").get("cpu_percent", 0.0))
 def format_dual_docker_telemetry() -> str:
     geo, val = get_docker_stats("geo-etl"), get_docker_stats("valhalla")
-    g_pk_cpu = geo.get("peak_cpu_percent", geo["cpu_percent"])
+    g_cpu, g_pk_cpu = geo["cpu_percent"], geo.get("peak_cpu_percent", geo["cpu_percent"])
     g_pk_ram = geo.get("peak_ram_mb", geo["ram_mb"])
-    v_pk_cpu = val.get("peak_cpu_percent", val["cpu_percent"])
+    v_cpu, v_pk_cpu = val["cpu_percent"], val.get("peak_cpu_percent", val["cpu_percent"])
     v_pk_ram = val.get("peak_ram_mb", val["ram_mb"])
     return (
-        f"geo-etl: {geo['cpu_percent']:.1f}% (peak: {g_pk_cpu:.1f}%) CPU / "
+        f"geo-etl: {g_cpu:.1f}% ({g_cpu / 100.0:.1f}c, peak: {g_pk_cpu:.1f}% / {g_pk_cpu / 100.0:.1f}c) CPU / "
         f"{geo['ram_mb']:.1f} MB (peak: {g_pk_ram:.1f} MB) | "
-        f"valhalla: {val['cpu_percent']:.1f}% (peak: {v_pk_cpu:.1f}%) CPU / "
+        f"valhalla: {v_cpu:.1f}% ({v_cpu / 100.0:.1f}c, peak: {v_pk_cpu:.1f}% / {v_pk_cpu / 100.0:.1f}c) CPU / "
         f"{val['ram_mb']:.1f} MB (peak: {v_pk_ram:.1f} MB)"
     )

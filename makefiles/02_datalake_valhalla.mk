@@ -1,5 +1,5 @@
 # makefiles/02_datalake_valhalla.mk
-# VERSION ID: 02
+# VERSION ID: 03
 
 fetch-overture:
 	@echo "=================================================="
@@ -47,7 +47,7 @@ clean-valhalla:
 
 build-config: check-valhalla prep-transit clean-valhalla
 	@echo "⚙️ [0/5] GENERATING VALHALLA CONFIGURATION..."
-	@bash -c "set -o pipefail; $(COMPOSE) run --rm --entrypoint bash valhalla -c 'valhalla_build_config --mjolnir-tile-dir /custom_files/valhalla_tiles --mjolnir-tile-extract /custom_files/valhalla_tiles.tar --mjolnir-timezone /custom_files/timezone_data/timezones.sqlite --mjolnir-admin /custom_files/admin_data/admins.sqlite --mjolnir-transit-dir /custom_files/transit_tiles --mjolnir-transit-feeds-dir /gtfs_feeds > /custom_files/valhalla.json' 2>&1 | tee data/valhalla_step0_config.log"
+	@bash -c "set -o pipefail; $(COMPOSE) run --rm --entrypoint bash valhalla -c 'valhalla_build_config --mjolnir-max-cache-size 536870912 --mjolnir-tile-dir /custom_files/valhalla_tiles --mjolnir-tile-extract /custom_files/valhalla_tiles.tar --mjolnir-timezone /custom_files/timezone_data/timezones.sqlite --mjolnir-admin /custom_files/admin_data/admins.sqlite --mjolnir-transit-dir /custom_files/transit_tiles --mjolnir-transit-feeds-dir /gtfs_feeds > /custom_files/valhalla.json' 2>&1 | tee data/valhalla_step0_config.log"
 
 build-support: build-config
 	@echo "🏗 [1/5] BUILDING ADMINS AND TIMEZONES..."
