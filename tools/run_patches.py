@@ -1,5 +1,5 @@
 # tools/run_patches.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import argparse
 from pathlib import Path
@@ -63,6 +63,7 @@ class RunPatchesTool(
         rollback: bool = False,
         session_override: Optional[str] = None,
         set_session: Optional[str] = None,
+        status_only: bool = False,
         export_delta: bool = False,
         run_checks: bool = True,
         check_branch: bool = False,
@@ -71,11 +72,18 @@ class RunPatchesTool(
         1. Resolves active Gemini session directory under tmp/sessions/<id>/.
         2. Applies pending FIFO bundles (or rolls back / exports delta) and runs sync_headers + check-q.
         """
-        if set_session:
-            sess_id, b_dir, a_dir, bk_dir, _ = self.resolve_session_dirs(set_session, persist_active=True)
+        if set_session or status_only:
+            sess_id, b_dir, a_dir, bk_dir, _ = self.resolve_session_dirs(
+                set_session if set_session else session_override,
+                persist_active=bool(set_session),
+            )
+            pend = [p.name for p in sorted(b_dir.glob("*.zip"))]
+            appl = [p.name for p in sorted(a_dir.glob("*.zip"))]
+            pend_str = ", ".join(pend) if pend else "none"
+            last_app = appl[-1] if appl else "none"
             print(
                 f"🗂️ [SESSION ACTIVE] ID: {sess_id} | Dir: tmp/sessions/{sess_id}/ "
-                f"(Pending: {len(list(b_dir.glob('*.zip')))} | Applied: {len(list(a_dir.glob('*.zip')))} | Backups: {len(list(bk_dir.glob('*.zip')))})"
+                f"(Pending: {len(pend)} [{pend_str}] | Applied: {len(appl)} [last: {last_app}] | Backups: {len(list(bk_dir.glob('*.zip')))})"
             )
             return b_dir
 
@@ -126,6 +134,7 @@ def main() -> None:
     parser.add_argument("--bundle", type=str, default=None, help="Optional path to zip bundle.")
     parser.add_argument("--session", type=str, default=None, help="Target Gemini session ID.")
     parser.add_argument("--set-session", type=str, default=None, help="Set active Gemini session ID.")
+    parser.add_argument("--status", action="store_true", help="Display active session queue status.")
     parser.add_argument("--rollback", action="store_true", help="Rollback latest applied patch bundle.")
     parser.add_argument("--check-q", action="store_true", help="Run compact 4-line QA tollgate.")
     parser.add_argument("--export-delta", action="store_true", help="Export post-implementation Git delta.")
@@ -139,6 +148,7 @@ def main() -> None:
         rollback=bool(args.rollback),
         session_override=args.session,
         set_session=args.set_session,
+        status_only=bool(args.status),
         export_delta=bool(args.export_delta),
         run_checks=not bool(args.no_check),
     )

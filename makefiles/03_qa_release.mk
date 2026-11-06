@@ -1,9 +1,8 @@
 # makefiles/03_qa_release.mk
-# VERSION ID: 11
+# VERSION ID: 12
 
 session:
-	@if [ -z "$(id)" ]; then echo "❌ Usage : make session id=7cf02118314001d7"; exit 1; fi
-	@$(EXEC_PY) tools/run_patches.py --set-session "$(id)"
+	@$(EXEC_PY) tools/run_patches.py $(if $(id),--set-session "$(id)",--status)
 
 patch:
 	@$(EXEC_PY) tools/run_patches.py $(if $(bundle),--bundle "$(bundle)",) $(if $(s),--session "$(s)",)
