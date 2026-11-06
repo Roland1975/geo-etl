@@ -1,5 +1,5 @@
 # core/mixins/compute_tt_matrix_res12/mixin_tt_targets_prep.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -12,11 +12,30 @@ _TT_SQL_DIR = Path("core/sql/compute_tt_matrix_res12")
 
 class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
     """
-    [REG-VAL-05], [GLOBAL-ARC-31] & [GLOBAL-ARC-49] 100% vectorized preparation of H3 Res 8 routing blocks,
-    unique H3 Res 11 anchor sources, Ring-K local targets, and K=8 closest macro targets per category.
+    [REG-VAL-05], [GLOBAL-ARC-31], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 100% 1NF scalar preparation
+    of H3 Res 8 routing blocks, H3 Res 11 anchor sources, 3-band (0-9km) local targets, and macro targets.
     """
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
+
+    @staticmethod
+    def _assemble_flat_block_batches(
+        conn: duckdb.DuckDBPyConnection, src_table: str, tgt_table: str
+    ) -> List[Tuple[int, List[Tuple[int, float, float]], List[Tuple[int, float, float]]]]:
+        """1. Groups flat 1NF (block_res8, id, lon, lat) rows into LPT-sorted Valhalla batch tuples."""
+        srcs_by_blk: Dict[int, List[Tuple[int, float, float]]] = {}
+        for r in conn.execute(f"SELECT block_res8, src_id, lon, lat FROM {src_table} ORDER BY block_res8, src_id").fetchall():
+            srcs_by_blk.setdefault(int(r[0]), []).append((int(r[1]), float(r[2]), float(r[3])))
+        tgts_by_blk: Dict[int, List[Tuple[int, float, float]]] = {}
+        for r in conn.execute(f"SELECT block_res8, tgt_id, lon, lat FROM {tgt_table} ORDER BY block_res8, tgt_id").fetchall():
+            tgts_by_blk.setdefault(int(r[0]), []).append((int(r[1]), float(r[2]), float(r[3])))
+        batches = [
+            (blk, s_list, tgts_by_blk[blk])
+            for blk, s_list in srcs_by_blk.items()
+            if s_list and tgts_by_blk.get(blk)
+        ]
+        batches.sort(key=lambda item: (-len(item[1]) * len(item[2]), item[0]))
+        return batches
 
     def _prepare_local_and_macro_batches(
         self: Any,
@@ -29,8 +48,8 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
         List[Tuple[int, float, float]],
     ]:
         """
-        1. Executes 01_targets_and_parents.sql to build road magnets and local/macro targets.
-        2. Executes 04_block_batches.sql to vectorize local Ring-K and K=8 macro target selection per h3_res8 block.
+        1. Executes 01_targets_and_parents.sql to build 1NF road magnets and local/macro targets.
+        2. Executes 04_block_batches.sql to select 3-band (0-9km) local and K=6 macro targets per h3_res8 block.
         """
         hw_e = (
             hw_targets_expr
@@ -69,24 +88,12 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
         if not res_p or int(res_p[0]) == 0:
             return [], [], []
 
-        local_batches = [
-            (
-                int(r[0]),
-                [(int(s["id"]), float(s["lon"]), float(s["lat"])) for s in r[1]],
-                [(int(t["id"]), float(t["lon"]), float(t["lat"])) for t in r[2]],
-            )
-            for r in self.conn.execute("SELECT block_res8, srcs, tgts FROM tmp_tt_local_batches").fetchall()
-            if r[1] and r[2]
-        ]
-        macro_batches = [
-            (
-                int(r[0]),
-                [(int(s["id"]), float(s["lon"]), float(s["lat"])) for s in r[1]],
-                [(int(t["id"]), float(t["lon"]), float(t["lat"])) for t in r[2]],
-            )
-            for r in self.conn.execute("SELECT block_res8, m_srcs, m_tgts FROM tmp_tt_macro_batches").fetchall()
-            if r[1] and r[2]
-        ]
+        local_batches = self._assemble_flat_block_batches(
+            self.conn, "tmp_tt_local_srcs_flat", "tmp_tt_local_tgts_flat"
+        )
+        macro_batches = self._assemble_flat_block_batches(
+            self.conn, "tmp_tt_macro_srcs_flat", "tmp_tt_macro_tgts_flat"
+        )
         parent_origins = [
             (int(r[0]), float(r[1]), float(r[2]))
             for r in self.conn.execute("SELECT parent_res9, lon, lat FROM tmp_tt_sampled_parents ORDER BY parent_res9").fetchall()

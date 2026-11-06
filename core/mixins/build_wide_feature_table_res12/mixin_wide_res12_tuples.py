@@ -1,5 +1,5 @@
 # core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -12,8 +12,8 @@ _WIDE12_SQL_DIR = Path("core/sql/build_wide_feature_table_res12")
 
 class WideRes12TuplesMixin:
     """
-    [REG-WIDE-01] & [GLOBAL-ARC-31] Selects qualifying (subtype+class) tuples >= min_footprint_pct
-    and computes local H3 Res 12 entity count matrices in NumPy/PyArrow.
+    [REG-WIDE-01], [GLOBAL-ARC-31] & [GLOBAL-ARC-45] Selects qualifying (subtype+class) tuples >= min_footprint_pct
+    and computes 1NF local H3 Res 12 entity count matrices in NumPy/PyArrow.
     """
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
@@ -23,7 +23,7 @@ class WideRes12TuplesMixin:
     ) -> Tuple[List[str], pa.Table]:
         """
         1. Evaluates Res 9 footprint % across all (subtype+class) tuples and filters >= min_footprint_pct.
-        2. Builds the Z-Ordered H3 Res 12 spine Arrow table and pre-computes Res 12 entity targets.
+        2. Builds the Z-Ordered H3 Res 12 spine Arrow table and pre-computes 1NF Res 12 entity_idx targets.
         """
         tot_r9_row = self.conn.execute(
             f"SELECT COUNT(DISTINCT h3_res9) FROM {magnet_index_expr} WHERE h3_res9 > 0"
@@ -66,7 +66,7 @@ class WideRes12TuplesMixin:
         num_slugs: int,
     ) -> np.ndarray:
         """
-        1. Aggregates distinct entities per (r12_idx, slug_idx) across features and road segments.
+        1. Aggregates distinct 1NF entity_idx per (r12_idx, slug_idx) across features and road segments.
         2. Populates and returns a 2D int32 NumPy matrix (num_r12 x num_slugs).
         """
         local_mat = np.zeros((num_r12, num_slugs), dtype=np.int32)
@@ -74,7 +74,7 @@ class WideRes12TuplesMixin:
             return local_mat
         q_local = (
             "SELECT s.r12_idx::INTEGER AS r12_idx, t.slug_idx::INTEGER AS slug_idx, "
-            "COUNT(DISTINCT t.entity_id)::INTEGER AS cnt "
+            "COUNT(DISTINCT t.entity_idx)::INTEGER AS cnt "
             "FROM tmp_wide12_entity_res12_targets t "
             "JOIN tmp_wide12_spine s ON t.target_res12 = s.h3_res12 GROUP BY 1, 2"
         )

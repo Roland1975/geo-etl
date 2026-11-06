@@ -1,6 +1,6 @@
 -- core/sql/compute_tt_matrix_res12/04_block_batches.sql
--- VERSION ID: 02
--- [REG-VAL-05] & [GLOBAL-ARC-49] Vectorized h3_res8 segment-mutualized local Ring-K and K=8 macro target batching.
+-- VERSION ID: 04
+-- [REG-VAL-05], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF scalar h3_res8 local (3-band 0-9km) and macro target tables.
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_sampled_parents AS
 WITH top_r9 AS (
@@ -27,46 +27,54 @@ SELECT s.h3_res12, s.h3_res9, s.rep_res12,
     SQRT((s.x_3812 - COALESCE(r.x_3812, s.x_3812))*(s.x_3812 - COALESCE(r.x_3812, s.x_3812)) + (s.y_3812 - COALESCE(r.y_3812, s.y_3812))*(s.y_3812 - COALESCE(r.y_3812, s.y_3812)))::DOUBLE AS d_rep_m
 FROM seg_reps s LEFT JOIN tmp_tt_road_magnets r ON s.rep_res12 = r.h3_res12;
 
-CREATE OR REPLACE TEMP TABLE tmp_tt_local_batches AS
+CREATE OR REPLACE TEMP TABLE tmp_tt_local_srcs_flat AS
 WITH r9_srcs AS (
     SELECT p.block_res8, m.h3_res12, FIRST(m.lon) AS lon, FIRST(m.lat) AS lat,
         row_number() OVER (PARTITION BY p.parent_res9 ORDER BY m.h3_res12 ASC) AS r9_rk
     FROM tmp_tt_sampled_parents p JOIN tmp_tt_road_magnets m ON p.parent_res9 = m.h3_res9
     WHERE m.h3_res12 IN (SELECT DISTINCT rep_res12 FROM tmp_tt_rep_mapping)
     GROUP BY 1, 2, p.parent_res9 QUALIFY r9_rk <= {max_src}
-),
-blk_srcs AS (
-    SELECT block_res8, list(struct_pack(id := h3_res12, lon := lon, lat := lat) ORDER BY h3_res12) AS srcs FROM r9_srcs GROUP BY 1
-),
-blk_rings AS (
-    SELECT DISTINCT p.block_res8, AVG(p.ax_3812) OVER (PARTITION BY p.block_res8) AS bx,
-        AVG(p.ay_3812) OVER (PARTITION BY p.block_res8) AS by,
-        unnest(h3_grid_disk_udf(p.parent_res9, {ring_k}))::BIGINT AS r9_ring
-    FROM tmp_tt_sampled_parents p
+)
+SELECT block_res8::BIGINT AS block_res8, h3_res12::BIGINT AS src_id, lon::DOUBLE AS lon, lat::DOUBLE AS lat FROM r9_srcs;
+
+CREATE OR REPLACE TEMP TABLE tmp_tt_local_tgts_flat AS
+WITH blk_centers AS (
+    SELECT block_res8, AVG(ax_3812) AS bx, AVG(ay_3812) AS by FROM tmp_tt_sampled_parents GROUP BY 1
 ),
 cand_tgts AS (
-    SELECT br.block_res8, t.target_res12, t.lon, t.lat, t.is_priority_slug,
-        (t.x_3812 - br.bx)*(t.x_3812 - br.bx) + (t.y_3812 - br.by)*(t.y_3812 - br.by) AS d2,
-        row_number() OVER (PARTITION BY br.block_res8, t.primary_slug ORDER BY (t.x_3812 - br.bx)*(t.x_3812 - br.bx) + (t.y_3812 - br.by)*(t.y_3812 - br.by) ASC) AS slug_rk
-    FROM blk_rings br JOIN tmp_tt_unique_local_targets t ON br.r9_ring = t.target_res9
-    WHERE (t.x_3812 - br.bx)*(t.x_3812 - br.bx) + (t.y_3812 - br.by)*(t.y_3812 - br.by) <= ({ring_k} * 650.0) * ({ring_k} * 650.0)
-    QUALIFY slug_rk <= 12
+    SELECT bc.block_res8, t.target_res12, t.lon, t.lat, t.is_priority_slug, t.primary_slug,
+        (t.x_3812 - bc.bx)*(t.x_3812 - bc.bx) + (t.y_3812 - bc.by)*(t.y_3812 - bc.by) AS d2,
+        CASE WHEN (t.x_3812 - bc.bx)*(t.x_3812 - bc.bx) + (t.y_3812 - bc.by)*(t.y_3812 - bc.by) <= ({ring_k} * 375.0) * ({ring_k} * 375.0) THEN 1
+             WHEN (t.x_3812 - bc.bx)*(t.x_3812 - bc.bx) + (t.y_3812 - bc.by)*(t.y_3812 - bc.by) <= 4200.0 * 4200.0 THEN 2 ELSE 3 END AS band_id
+    FROM blk_centers bc JOIN tmp_tt_unique_local_targets t
+      ON t.x_3812 BETWEEN bc.bx - 9000.0 AND bc.bx + 9000.0 AND t.y_3812 BETWEEN bc.by - 9000.0 AND bc.by + 9000.0
+    WHERE (t.x_3812 - bc.bx)*(t.x_3812 - bc.bx) + (t.y_3812 - bc.by)*(t.y_3812 - bc.by) <= 9000.0 * 9000.0
 ),
-ranked_tgts AS (
-    SELECT * FROM cand_tgts QUALIFY row_number() OVER (
-        PARTITION BY block_res8 ORDER BY CASE WHEN is_priority_slug AND slug_rk <= 8 THEN 0 ELSE 1 END ASC, d2 ASC, target_res12 ASC
+slug_quota AS (
+    SELECT *, row_number() OVER (PARTITION BY block_res8, band_id, primary_slug ORDER BY d2 ASC, target_res12 ASC) AS slug_rk
+    FROM cand_tgts QUALIFY (band_id = 1 AND slug_rk <= 8) OR (band_id = 2 AND slug_rk <= 3) OR (band_id = 3 AND slug_rk <= 2)
+),
+band_ranked AS (
+    SELECT *, row_number() OVER (
+        PARTITION BY block_res8, band_id ORDER BY slug_rk ASC, CASE WHEN is_priority_slug THEN 0 ELSE 1 END ASC, d2 ASC, target_res12 ASC
+    ) AS band_rk FROM slug_quota
+),
+capped_loc AS (
+    SELECT * FROM band_ranked QUALIFY row_number() OVER (
+        PARTITION BY block_res8 ORDER BY CASE
+            WHEN (band_id = 1 AND band_rk <= CAST({max_loc_tgt} * 0.60 AS INTEGER)) OR (band_id = 2 AND band_rk <= CAST({max_loc_tgt} * 0.25 AS INTEGER)) OR (band_id = 3 AND band_rk <= GREATEST(1, CAST({max_loc_tgt} * 0.15 AS INTEGER)))
+            THEN 0 ELSE 1 END ASC, slug_rk ASC, d2 ASC, target_res12 ASC
     ) <= {max_loc_tgt}
-),
-blk_tgts AS (
-    SELECT block_res8, list(struct_pack(id := target_res12, lon := lon, lat := lat) ORDER BY target_res12) AS tgts FROM ranked_tgts GROUP BY 1
 )
-SELECT s.block_res8, s.srcs, t.tgts FROM blk_srcs s JOIN blk_tgts t ON s.block_res8 = t.block_res8 ORDER BY len(s.srcs) * len(t.tgts) DESC, s.block_res8 ASC;
+SELECT block_res8::BIGINT AS block_res8, target_res12::BIGINT AS tgt_id, lon::DOUBLE AS lon, lat::DOUBLE AS lat FROM capped_loc;
 
-CREATE OR REPLACE TEMP TABLE tmp_tt_macro_batches AS
+CREATE OR REPLACE TEMP TABLE tmp_tt_macro_srcs_flat AS
+SELECT block_res8::BIGINT AS block_res8, parent_res9::BIGINT AS src_id, lon::DOUBLE AS lon, lat::DOUBLE AS lat
+FROM tmp_tt_sampled_parents;
+
+CREATE OR REPLACE TEMP TABLE tmp_tt_macro_tgts_flat AS
 WITH blk_p AS (
-    SELECT block_res8, AVG(ax_3812) AS bx, AVG(ay_3812) AS by,
-        list(struct_pack(id := parent_res9, lon := lon, lat := lat) ORDER BY parent_res9) AS m_srcs
-    FROM tmp_tt_sampled_parents GROUP BY 1
+    SELECT block_res8, AVG(ax_3812) AS bx, AVG(ay_3812) AS by FROM tmp_tt_sampled_parents GROUP BY 1
 ),
 k_mac AS (
     SELECT b.block_res8, t.target_res12, t.lon, t.lat,
@@ -76,8 +84,5 @@ k_mac AS (
 ),
 capped_mac AS (
     SELECT * FROM k_mac QUALIFY row_number() OVER (PARTITION BY block_res8 ORDER BY d2 ASC, target_res12 ASC) <= {max_mac_tgt}
-),
-blk_mt AS (
-    SELECT block_res8, list(struct_pack(id := target_res12, lon := lon, lat := lat) ORDER BY target_res12) AS m_tgts FROM capped_mac GROUP BY 1
 )
-SELECT p.block_res8, p.m_srcs, mt.m_tgts FROM blk_p p JOIN blk_mt mt ON p.block_res8 = mt.block_res8 ORDER BY len(p.m_srcs) * len(mt.m_tgts) DESC, p.block_res8 ASC;
+SELECT block_res8::BIGINT AS block_res8, target_res12::BIGINT AS tgt_id, lon::DOUBLE AS lon, lat::DOUBLE AS lat FROM capped_mac;

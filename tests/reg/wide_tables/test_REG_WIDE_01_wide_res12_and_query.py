@@ -1,5 +1,5 @@
 # tests/reg/wide_tables/test_REG_WIDE_01_wide_res12_and_query.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import h3
 
@@ -70,7 +70,10 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
         self.given_table(
             "mock_w12_edges",
             ParquetContractValidator.get_tt_edges_res12_contract(),
-            [{"origin_res12": f"{c12}::BIGINT", "target_res12": f"{c12}::BIGINT", "mode": "'pedestrian'", "travel_time_sec": "120::SMALLINT", "network_dist_m": "150"}],
+            [
+                {"origin_res12": f"{c12}::BIGINT", "target_res12": f"{c12}::BIGINT", "mode": "'pedestrian'", "travel_time_sec": "120::SMALLINT", "network_dist_m": "150"},
+                {"origin_res12": f"{c12}::BIGINT", "target_res12": f"{c12}::BIGINT", "mode": "'auto'", "travel_time_sec": "720::SMALLINT", "network_dist_m": "5500"},
+            ],
         )
         self.db.execute(f"COPY mock_w12_edges TO '{(tt_dir / 'res12_tt_edges.parquet').as_posix()}' (FORMAT PARQUET)")
 
@@ -93,3 +96,8 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
             f"read_parquet('{pq_bool.as_posix()}')", [4.350, 50.810, 4.360, 50.815], ["has_route_tram", "has_bld_residential__house"]
         )
         assert poly_res.num_rows == 1
+        cnt_10_15 = self.db.execute(
+            f"SELECT poi_pharmacy__pharmacy_and_drug_store_10m_auto_count, "
+            f"poi_pharmacy__pharmacy_and_drug_store_15m_auto_count FROM read_parquet('{pq_cnt.as_posix()}')"
+        ).fetchone()
+        assert cnt_10_15 == (0, 1)

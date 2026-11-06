@@ -1,0 +1,56 @@
+# docs/v1.45/yaml/pipeline/compute_tt_matrix_res12.yaml
+# VERSION ID: 05
+document:
+  title: "GEO ETL Pipeline - Compute Hierarchical H3 Res 12 Valhalla Travel-Time Matrix"
+  description: "Calcul hiérarchique des temps de parcours Valhalla (/sources_to_targets et /route parallèle) par blocs h3_res8 vectorisés (proximité locale et K=8 cibles macro les plus proches par catégorie) avec écriture Parquet en streaming et assemblage via VIEW virtuelle [REG-VAL-05] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-39] [GLOBAL-ARC-43] [GLOBAL-ARC-44] [GLOBAL-ARC-50]."
+
+steps:
+  - id: "compute_tt_matrix_res12"
+    title: "Compute TT Matrix Res 12: Vectorized h3_res8 Valhalla Travel-Time & Streamed Graph Engine"
+    qa_role: "tt_matrix_res12"
+    ini_keys:
+      - key: "compute_tt_matrix_res12.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Feature Toggle activant ou désactivant le calcul de la matrice des temps de parcours H3 Res 12."
+      - key: "compute_tt_matrix_res12.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendances amont (build_super_magnet_store)."
+      - key: "compute_tt_matrix_res12.valhalla_api_url"
+        tag: "[REG-VAL-05]"
+        description: "URL de l'API HTTP Valhalla pour /sources_to_targets et /route."
+      - key: "compute_tt_matrix_res12.max_res9_tiles"
+        tag: "[GLOBAL-ARC-25]"
+        description: "Nombre maximal de tuiles H3 Res 9 évaluées (0 = 100 % des tuiles actives du TOI)."
+      - key: "compute_tt_matrix_res12.local_ring_k"
+        tag: "[GLOBAL-ARC-25]"
+        description: "Rayon d'anneau H3 Res 9 (4) pour la sélection stratifiée des cibles locales Res 12."
+      - key: "compute_tt_matrix_res12.hansen_gravity_beta"
+        tag: "[GLOBAL-ARC-25]"
+        description: "Coefficient de décroissance exponentielle beta (0.0025) de la gravité alimentaire piétonne de Hansen."
+      - key: "compute_tt_matrix_res12.transit_wait_penalty_sec"
+        tag: "[REG-VAL-05]"
+        description: "Pénalité d'attente moyenne en secondes (180 s) pour un embarquement transport en commun."
+      - key: "compute_tt_matrix_res12.transit_tram_rail_speed_mps"
+        tag: "[REG-VAL-05]"
+        description: "Vitesse commerciale moyenne (6.5 m/s) pour le segment TC inter-arrêts en Tram/Train."
+      - key: "compute_tt_matrix_res12.transit_bus_speed_mps"
+        tag: "[REG-VAL-05]"
+        description: "Vitesse commerciale moyenne (4.8 m/s) pour le segment TC inter-arrêts en Bus."
+    data_flow:
+      read: "super_magnet_index.parquet, super_magnet_features.parquet et highway_access_targets.parquet (build_super_magnet_store)."
+      write: "res12_tt_matrix.parquet et res12_tt_edges.parquet triés par Z-Order dans data/runs/ISO_XXXXXX/35_compute_tt_matrix_res12/."
+    tasks:
+      - id: "1"
+        name: "Vectorized h3_res8 Segment-Mutualized Sources, Euclidean Local Ring & K=6 Macro Targets [REG-VAL-05]"
+        details:
+          - "Mutualize h3_res12 road magnets by (h3_res9, segment_id) into representative routing origins (tmp_tt_rep_mapping) and select Euclidean-bounded local targets + K=6 closest macro targets per category per h3_res8 block."
+      - id: "2"
+        name: "Parallel Valhalla /sources_to_targets with Real-Time ProgressTracker & Streaming Parquet Spill [GLOBAL-ARC-39] [GLOBAL-ARC-43] [GLOBAL-ARC-44] [GLOBAL-ARC-46]"
+        details:
+          - "Execute LPT-ordered HTTP matrix queries with 5s ProgressTracker (Done/ETA) and parallel multimodal /route probes across io_max_workers threads, streaming edge batches directly to Parquet chunks assembled via create_chunks_view()."
+      - id: "3"
+        name: "tt1..tt3 Redundancy, Hansen Gravity, Walk Circuity & Quiet Access Ratios [GLOBAL-ARC-36] [GLOBAL-ARC-50]"
+        details:
+          - "Compute tt1, delta_tt3_tt1, Hansen food gravity, walk circuity, parent Res 9 + local Res 12 offset travel times, and quiet access ratios."
+    business_logic: >
+      L'étape `compute_tt_matrix_res12` prépare en une passe SQL 100 % vectorisée par bloc `h3_res8` les cibles locales et les $K=8$ cibles macro les plus proches par catégorie, parallélise la sonde `/route` et écrit les arcs en streaming Parquet assemblés via `create_chunks_view()` [REG-VAL-05] [GLOBAL-ARC-43] [GLOBAL-ARC-44] [GLOBAL-ARC-50].

@@ -1,0 +1,27 @@
+# docs/v1.45/yaml/pipeline/meta_schema.yaml
+# VERSION ID: 04
+document:
+  title: "GEO ETL Meta-Schema (DAG Architecture)"
+  description: "Structure SSOT prescriptive pour la déclaration des pipelines ETL orientés graphe. Fige les concepts de clé primaire immuable (id), d'index d'affichage (idx), de routage (inputs_dict) et d'audit dynamique (qa_role)."
+
+meta_schema:
+  stage_definition:
+    id: "Immutable primary key declared in global INI (e.g., ingest_overture_transit)."
+    title: "Titre lisible de l'étape pour la Time Capsule HTML."
+    qa_role: "Semantic tag used by the QA Portal to dynamically target directories for MVC audits (e.g., semantic_mapping)."
+    ini_keys:
+      description: "Liste exhaustive des clés de configuration pilotant cette étape."
+      structure:
+        - key: "Configuration key name (e.g., ingest_overture_transit.enabled)."
+          tag: "Associated technical tag (e.g., [GLOBAL-CFG-2])."
+          description: "Rôle de cette clé en langage naturel (français)."
+    data_flow:
+      description: "Contrats d'entrée/sortie logiques basés sur le DAG."
+      structure:
+        read: "Description of sources provided by the inputs_dict."
+        write: "Description of files generated natively into the stage folder."
+    tasks:
+      description: "Tâches granulaires d'exécution."
+    business_logic:
+      description: "Explication algorithmique détaillée en français. Obligation d'y insérer les tags [REG-X] et [GLOBAL-ARC-X]."
+      format: "Multi-line YAML text block (generated with the > operator)."

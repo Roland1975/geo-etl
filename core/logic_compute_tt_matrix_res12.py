@@ -1,5 +1,5 @@
 # core/logic_compute_tt_matrix_res12.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
@@ -160,6 +160,7 @@ class ComputeTtMatrixRes12Processor(
                     "tc_vs_car_ratio": pa.array([r[3] for r in tc_routes], type=pa.float64()),
                 }),
             )
+            max_edge_sec = max((int(p["contour"]) * 60 for p in self.config["global.routing_profiles"]), default=900)
             for sql_fname in ("02_tt_matrix_and_edges.sql", "03_tt_matrix_pivot.sql"):
                 sql_tpl = (_TT_SQL_DIR / sql_fname).read_text(encoding="utf-8")
                 self.conn.execute(
@@ -171,6 +172,7 @@ class ComputeTtMatrixRes12Processor(
                         transit_wait_penalty_sec=wait_pen_s,
                         transit_tram_rail_speed_mps=tram_spd_mps,
                         transit_bus_speed_mps=bus_spd_mps,
+                        max_edge_tt_sec=max_edge_sec,
                     )
                 )
         log_perf("35.3 Parallel Multimodal Hub Probing & SQL Pivot", t0, "compute_tt_matrix_res12", conn=self.conn)

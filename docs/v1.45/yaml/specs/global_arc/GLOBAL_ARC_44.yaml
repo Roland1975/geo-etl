@@ -1,0 +1,13 @@
+# docs/v1.45/yaml/specs/global_arc/GLOBAL_ARC_44.yaml
+# VERSION ID: 08
+specifications:
+  - id: "GLOBAL-ARC-44"
+    perimeters:
+      - "build_entity_store"
+      - "build_entity_clipped_store"
+      - "build_super_magnet_store"
+      - "compute_tt_matrix_res12"
+    title: "Zero-RAM Reduce via Virtual VIEW"
+    description: "Les étapes Map-Reduce et distribuées par blocs h3_res8 (build_entity_store, build_entity_clipped_store, build_super_magnet_store et compute_tt_matrix_res12) assemblent leurs fragments Parquet via une VIEW DuckDB virtuelle (BaseProcessor.create_chunks_view()) sans jamais matérialiser de table intermédiaire monolithique en RAM."
+    implementation: "BaseProcessor.create_chunks_view()"
+    test_binding: "test_GLOBAL_ARC_44_zero_ram_virtual_view.py, test_GLOBAL_ARC_30_perimeters_sync.py"
