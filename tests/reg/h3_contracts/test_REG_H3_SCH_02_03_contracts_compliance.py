@@ -1,5 +1,5 @@
 # tests/reg/h3_contracts/test_REG_H3_SCH_02_03_contracts_compliance.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import pytest
 
@@ -9,16 +9,9 @@ from tests.reg.h3_contracts.mixin_h3_contracts import H3ContractsSuiteMixin
 
 
 class TestRegH3Sch02And03ContractsCompliance(H3ContractsSuiteMixin, BaseGeoETLTest):
-    """[REG-H3-SCH-02], [REG-H3-SCH-03], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Isochrone & Origins contract tests[cite: 1]."""
+    """[REG-H3-SCH-03], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Isochrone & Origins contract tests."""
 
     def test_REG_H3_SCH_02_03_contracts_compliance(self) -> None:
-        contract_fs = ParquetContractValidator.get_node_schema_contract()
-        pq_fs = self.given_parquet(
-            "test_fs", contract_fs,
-            [{"h3_index": "622053393961615359::BIGINT", "id": "'p1_c1'", "entity_id": "'p1'", "theme": "'places'", "type": "'place'", "primary_cat": "'restaurant'", "secondary_cat": "'cafe'"}],
-        )
-        assert ParquetContractValidator.validate_file(self.db, pq_fs, contract_fs, require_misc=False)
-
         contract_raw = ParquetContractValidator.get_raw_isochrone_schema_contract()
         geom_3812 = "ST_Multi(ST_GeomFromText('POLYGON((649000 665000, 649000 665010, 649010 665010, 649000 665000))'))::GEOMETRY('EPSG:3812')"
         pq_raw = self.given_parquet(

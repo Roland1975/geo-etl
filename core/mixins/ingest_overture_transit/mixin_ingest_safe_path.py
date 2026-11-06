@@ -1,5 +1,5 @@
 # core/mixins/ingest_overture_transit/mixin_ingest_safe_path.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import re
 import duckdb
@@ -39,4 +39,6 @@ class IngestSafePathMixin:
                     f"THEN '{lbl_prefix}_rail' ELSE '{lbl_prefix}_bus' END"
                 )
                 return f"[{default_expr}]::VARCHAR[]" if col_name == "route_types" else default_expr
+            if not is_root and col_name == "brand":
+                return "NULL::VARCHAR"
             return "FALSE" if (is_root and col_name == "has_name") else "NULL"

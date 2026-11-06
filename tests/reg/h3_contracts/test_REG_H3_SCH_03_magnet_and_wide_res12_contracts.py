@@ -1,0 +1,85 @@
+# tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py
+# VERSION ID: 01
+
+import pytest
+
+from core.parquet_contracts import ParquetContractValidator
+from core.udfs.udfs_spatial import _xxh64_int64_udf
+from tests.base_test import BaseGeoETLTest
+from tests.reg.h3_contracts.mixin_h3_contracts import H3ContractsSuiteMixin
+
+
+class TestRegH3Sch03MagnetAndWideRes12Contracts(H3ContractsSuiteMixin, BaseGeoETLTest):
+    """
+    [REG-H3-SCH-03], [REG-WIDE-01], [GLOBAL-ARC-36], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
+    Validates Stage 18/35/52 H3 Res 12 SSOT contracts, xxh64_int64_udf, and dynamic tuple_slug validation.
+    """
+
+    def test_REG_H3_SCH_03_magnet_tt_and_dynamic_wide_res12_validation(self) -> None:
+        from core.udfs.udfs_spatial import register_core_spatial_udfs
+        register_core_spatial_udfs(self.db)
+        h_val = self.db.execute("SELECT xxh64_int64_udf('BE|BRU|BXL|Uccle|Churchill')").fetchone()
+        assert h_val is not None and isinstance(h_val[0], int) and h_val[0] == _xxh64_int64_udf("BE|BRU|BXL|Uccle|Churchill")
+
+        c_div = ParquetContractValidator.get_division_lookup_contract()
+        pq_div = self.given_parquet("mock_div_lu", c_div, [{"div_hash_id": f"{h_val[0]}::BIGINT"}])
+        assert ParquetContractValidator.validate_file(self.db, pq_div, c_div, require_misc=False)
+
+        c_idx = ParquetContractValidator.get_super_magnet_index_contract()
+        pt_3812 = "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))::GEOMETRY('EPSG:3812')"
+        pq_idx = self.given_parquet(
+            "mock_mag_idx", c_idx,
+            [
+                {"magnet_id": "'8c1fa44f41301ff'", "h3_res12": "100::BIGINT", "geometry": pt_3812},
+                {"magnet_id": "'8c1fa44f41303ff'", "h3_res12": "200::BIGINT", "geometry": pt_3812},
+            ],
+        )
+        assert ParquetContractValidator.validate_file(self.db, pq_idx, c_idx, require_misc=False)
+
+        pq_idx_unsorted = self.given_parquet(
+            "mock_mag_unsorted", c_idx,
+            [
+                {"magnet_id": "'8c1fa44f41303ff'", "h3_res12": "300::BIGINT", "geometry": pt_3812},
+                {"magnet_id": "'8c1fa44f41301ff'", "h3_res12": "100::BIGINT", "geometry": pt_3812},
+            ],
+        )
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-50\] Z-Order Sorting Violation"):
+            ParquetContractValidator.validate_file(self.db, pq_idx_unsorted, c_idx, require_misc=False)
+
+        c_feat = ParquetContractValidator.get_super_magnet_features_contract()
+        pq_feat = self.given_parquet("mock_mag_feat", c_feat, [{"entity_id": "'bld_1'", "h3_res12": "100::BIGINT"}])
+        assert ParquetContractValidator.validate_file(self.db, pq_feat, c_feat, require_misc=False)
+
+        c_hw = ParquetContractValidator.get_highway_access_targets_contract()
+        pq_hw = self.given_parquet("mock_hw_tgt", c_hw, [{"target_res12": "100::BIGINT", "target_slug": "'road_motorway'"}])
+        assert ParquetContractValidator.validate_file(self.db, pq_hw, c_hw, require_misc=False)
+
+        c_tt = ParquetContractValidator.get_tt_matrix_res12_contract()
+        pq_tt = self.given_parquet("mock_tt_r12", c_tt, [{"h3_res12": "100::BIGINT", "h3_res9": "10::BIGINT"}])
+        assert ParquetContractValidator.validate_file(self.db, pq_tt, c_tt, require_misc=False)
+
+        c_bool = ParquetContractValidator.get_wide_feature_bool_res12_contract()
+        dyn_bool_schema = {
+            "h3_res12": "BIGINT", "h3_res11": "BIGINT", "h3_res9": "BIGINT", "h3_res8": "BIGINT",
+            "div_hash_id": "BIGINT", "has_route_tram": "BOOLEAN", "has_route_bus": "BOOLEAN",
+            "has_bld_residential__house": "BOOLEAN", "is_poi_pharmacy__pharmacy_5m_pedestrian": "BOOLEAN",
+        }
+        pq_bool = self.given_parquet("mock_wide_bool", dyn_bool_schema, [{"h3_res12": "100::BIGINT"}])
+        assert ParquetContractValidator.validate_file(self.db, pq_bool, c_bool, require_misc=False)
+
+        c_cnt = ParquetContractValidator.get_wide_feature_count_res12_contract()
+        dyn_cnt_schema = {
+            "h3_res12": "BIGINT", "h3_res11": "BIGINT", "h3_res9": "BIGINT", "h3_res8": "BIGINT",
+            "div_hash_id": "BIGINT", "total_local_buildings_count": "INTEGER",
+            "total_local_house_numbers_count": "INTEGER", "total_local_bosa_units_count": "INTEGER",
+            "total_local_addresses_count": "INTEGER", "total_local_pois_count": "INTEGER",
+            "bld_residential__house_local_count": "INTEGER",
+            "poi_pharmacy__pharmacy_5m_pedestrian_count": "INTEGER",
+        }
+        pq_cnt = self.given_parquet("mock_wide_cnt", dyn_cnt_schema, [{"h3_res12": "100::BIGINT"}])
+        assert ParquetContractValidator.validate_file(self.db, pq_cnt, c_cnt, require_misc=False)
+
+        bad_dyn_schema = dict(dyn_bool_schema, invalid_col_name="BOOLEAN")
+        pq_bad = self.given_parquet("mock_wide_bad", bad_dyn_schema, [{"h3_res12": "100::BIGINT"}])
+        with pytest.raises(ValueError, match="Invalid dynamic column name 'invalid_col_name'"):
+            ParquetContractValidator.validate_file(self.db, pq_bad, c_bool, require_misc=False)

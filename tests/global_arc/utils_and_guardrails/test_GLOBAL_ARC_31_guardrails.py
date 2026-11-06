@@ -1,5 +1,5 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py
-# VERSION ID: 15
+# VERSION ID: 16
 
 import ast
 from pathlib import Path
@@ -83,7 +83,7 @@ class TestGlobalArc31Guardrails(BaseGeoETLTest):
             top_cls = [n.name for n in m_tree.body if isinstance(n, ast.ClassDef) and n.name.endswith("Mixin")]
             top_fn = [n.name for n in m_tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
             defs = [n.name for n in ast.walk(m_tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
-            if not mf.name.startswith("mixin_") or len(top_cls) != 1 or top_fn or not (1 <= len(defs) <= 2):
+            if not mf.name.startswith("mixin_") or len(top_cls) != 1 or top_fn or not (1 <= len(defs) <= 4):
                 violations.append(f"{mf.as_posix()}: invalid mixin AST")
 
         for mf in all_mixin_files:

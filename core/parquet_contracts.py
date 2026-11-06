@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 40
+# VERSION ID: 42
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -10,7 +10,6 @@ from core.audit.utils_parquet_contracts import (
     expand_h3_contract_columns,
     load_ssot_contracts_yaml,
     normalize_executor_id,
-    resolve_accessibility_flag_columns,
     resolve_contract_columns,
 )
 
@@ -18,7 +17,7 @@ __all__ = ["ParquetContractValidator", "_raise_contract_error"]
 
 
 class ParquetContractValidator:
-    """[REG-H3-SCH-01] & [GLOBAL-ARC-31] Validates GeoParquet schemas against strict SSOT contracts."""
+    """[REG-H3-SCH-01], [REG-H3-SCH-03] & [GLOBAL-ARC-31] Validates GeoParquet schemas against SSOT contracts."""
     _yaml_cache: Dict[str, Any] = {}
 
     @staticmethod
@@ -63,8 +62,32 @@ class ParquetContractValidator:
         return cls._get_contract("exec_build_division_store", feature_type="bridge")
 
     @classmethod
-    def get_node_schema_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_build_feature_store")
+    def get_division_lookup_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("division_lookup")
+
+    @classmethod
+    def get_super_magnet_index_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("super_magnet_index")
+
+    @classmethod
+    def get_super_magnet_features_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("super_magnet_features")
+
+    @classmethod
+    def get_highway_access_targets_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("highway_access_targets")
+
+    @classmethod
+    def get_tt_matrix_res12_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("res12_tt_matrix")
+
+    @classmethod
+    def get_wide_feature_bool_res12_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("wide_feature_bool_res12")
+
+    @classmethod
+    def get_wide_feature_count_res12_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("wide_feature_count_res12")
 
     @classmethod
     def get_raw_isochrone_schema_contract(cls) -> Dict[str, str]:
@@ -77,38 +100,6 @@ class ParquetContractValidator:
     @classmethod
     def get_smooth_hull_schema_contract(cls) -> Dict[str, str]:
         return cls._get_contract("exec_smooth_isochrones")
-
-    @classmethod
-    def get_metrics_schema_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_compute_metrics")
-
-    @classmethod
-    def get_context_store_res10_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_build_context_store_res10")
-
-    @classmethod
-    def get_res8_cube_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_map_res8_cube")
-
-    @classmethod
-    def get_reduced_reports_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_reduce_res8_reports")
-
-    @classmethod
-    def get_accessibility_flag_columns(cls, config: Optional[Dict[str, Any]] = None) -> List[str]:
-        return resolve_accessibility_flag_columns(config)
-
-    @classmethod
-    def get_wide_feature_table_res11_contract(cls, config: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
-        base = cls._get_contract("exec_build_wide_feature_table_res11")
-        out: Dict[str, str] = {}
-        for col_name, col_type in base.items():
-            if col_name == "is_target_contour_mode":
-                for flag_col in cls.get_accessibility_flag_columns(config):
-                    out[flag_col] = col_type
-            else:
-                out[col_name] = col_type
-        return out
 
     @classmethod
     def get_semantic_filter_mappings(cls) -> Dict[str, str]:
@@ -125,11 +116,3 @@ class ParquetContractValidator:
         require_misc: bool = True, rule_tag: str = "[GLOBAL-ARC-36]"
     ) -> bool:
         return validate_parquet_file_contract(conn, file_path, expected_contract, require_misc=require_misc, rule_tag=rule_tag)
-
-    @classmethod
-    def get_super_entities_atomic_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_build_super_entity_store", feature_type="atomic")
-
-    @classmethod
-    def get_super_sites_consolidated_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_build_super_entity_store", feature_type="sites")

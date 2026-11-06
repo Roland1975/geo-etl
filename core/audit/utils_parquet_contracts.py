@@ -1,10 +1,19 @@
 # core/audit/utils_parquet_contracts.py
-# VERSION ID: 02
+# VERSION ID: 04
 
-import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+import re
+from typing import Any, Callable, Dict, List, Optional, Set
 import yaml
+
+DYNAMIC_TUPLE_PLACEHOLDERS: Set[str] = {
+    "has_tuple_slug",
+    "is_tuple_slug_contour_mode",
+    "tuple_slug_local_count",
+    "tuple_slug_contour_mode_count",
+}
+_DYN_BOOL_RE = re.compile(r"^(?:has_[a-z0-9_]+|is_[a-z0-9_]+_[0-9]+m_[a-z]+)$")
+_DYN_COUNT_RE = re.compile(r"^[a-z0-9_]+(?:_local_count|_[0-9]+m_[a-z]+_count)$")
 
 
 def normalize_executor_id(exec_name: str) -> str:
@@ -12,17 +21,14 @@ def normalize_executor_id(exec_name: str) -> str:
 
 
 def load_ssot_contracts_yaml(contracts_dir: Path = Path("config/contracts")) -> Dict[str, Any]:
-    """
-    [GLOBAL-ARC-30], [GLOBAL-ARC-31] & [TOOL-STATS-01] Loads and consolidates all fractal YAML
-    contract definitions and indexes declarative olap_contract blocks by stage_id.
-    """
+    """[GLOBAL-ARC-30] & [GLOBAL-ARC-31] Loads and consolidates all fractal YAML contract definitions."""
     if not contracts_dir.exists():
         raise FileNotFoundError(f"[GLOBAL-ARC-30] SSOT Contracts directory missing: {contracts_dir}")
     yaml_files = sorted(contracts_dir.rglob("*.yaml"))
     if not yaml_files:
         raise FileNotFoundError(f"[GLOBAL-ARC-30] No SSOT Contract YAMLs found in: {contracts_dir}")
 
-    consolidated: Dict[str, Any] = {"contracts": [], "olap_contracts": {}}
+    consolidated: Dict[str, Any] = {"contracts": []}
     for yf in yaml_files:
         with open(yf, "r", encoding="utf-8") as f:
             data = yaml.safe_load(f)
@@ -33,22 +39,14 @@ def load_ssot_contracts_yaml(contracts_dir: Path = Path("config/contracts")) -> 
             consolidated["document"]["title"] = "GeoParquet Data Contracts (SSOT)"
         if "contracts" in data and isinstance(data["contracts"], list):
             consolidated["contracts"].extend(data["contracts"])
-            for c in data["contracts"]:
-                if isinstance(c, dict) and isinstance(c.get("olap_contract"), dict):
-                    oc = c["olap_contract"]
-                    stg_id = str(oc.get("stage_id", "")).strip()
-                    if stg_id and stg_id not in consolidated["olap_contracts"]:
-                        consolidated["olap_contracts"][stg_id] = {
-                            "file_pattern": c.get("file_pattern", f"*{stg_id}/*.parquet"),
-                            "olap_contract": oc,
-                        }
     return consolidated
+
 
 def resolve_contract_columns(
     data: Dict[str, Any],
     executor_name: str,
     theme: Optional[str] = None,
-    feature_type: Optional[str] = None
+    feature_type: Optional[str] = None,
 ) -> Dict[str, str]:
     def _find(exec_name: str, t: Optional[str] = None, ft: Optional[str] = None) -> Optional[Dict[str, Any]]:
         target_exec = normalize_executor_id(exec_name)
@@ -89,15 +87,27 @@ def expand_h3_contract_columns(base_contract: Dict[str, str], resolutions: List[
     return contract
 
 
-def resolve_accessibility_flag_columns(config: Optional[Dict[str, Any]] = None) -> List[str]:
-    from config.settings import CONFIG
-    cfg = config if config is not None else CONFIG
-    raw_targets = cfg["build_context_store_res10.accessibility_targets"]
-    raw_profiles = cfg["global.routing_profiles"]
-    if not isinstance(raw_targets, list) or not isinstance(raw_profiles, list):
-        raise TypeError("[GLOBAL-ARC-25] 'accessibility_targets' and 'routing_profiles' must be lists.")
-    cols = [
-        f"is_{str(t)}_{int(p['contour'])}_{str(p['mode'])}"
-        for t in raw_targets for p in raw_profiles if isinstance(p, dict) and "mode" in p and "contour" in p
-    ]
-    return list(dict.fromkeys(cols))
+def validate_dynamic_wide_res12_columns(
+    actual_cols: Dict[str, str],
+    expected_contract: Dict[str, str],
+    fname: str,
+    rule_tag: str,
+    raise_fn: Callable[..., None],
+) -> None:
+    """[GLOBAL-ARC-36] & [REG-WIDE-01] Validates dynamic tuple_slug columns on Wide Res 12 tables."""
+    static_keys = set(expected_contract.keys()) - DYNAMIC_TUPLE_PLACEHOLDERS
+    is_bool_mode = "has_tuple_slug" in expected_contract
+    pat = _DYN_BOOL_RE if is_bool_mode else _DYN_COUNT_RE
+    exp_type = "BOOLEAN" if is_bool_mode else "INTEGER"
+    for col_name, act_type in actual_cols.items():
+        if col_name in static_keys:
+            continue
+        if col_name not in DYNAMIC_TUPLE_PLACEHOLDERS and not pat.match(col_name):
+            raise_fn(
+                f"{rule_tag} Contract Violation: Invalid dynamic column name '{col_name}' in {fname}",
+                ValueError,
+            )
+        if act_type.strip().upper() != exp_type:
+            raise_fn(
+                f"{rule_tag} Type mismatch for dynamic column '{col_name}' in {fname}. Expected {exp_type}, got {act_type}"
+            )

@@ -1,5 +1,5 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_46_no_psutil_telemetry.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 
@@ -18,10 +18,12 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
             Path("core/base_processor.py"),
             Path("core/logic_build_entity_store.py"),
             Path("core/logic_build_entity_clipped_store.py"),
+            Path("core/logic_build_super_magnet_store.py"),
             Path("core/logic_build_isochrones.py"),
             Path("core/logic_polyfill_isochrones.py"),
             Path("core/logic_smooth_isochrones.py"),
-            Path("core/logic_compute_metrics.py"),
+            Path("core/logic_compute_tt_matrix_res12.py"),
+            Path("core/logic_build_wide_feature_table_res12.py"),
         ]
         for fpath in checked_files:
             clean_content = read_code_without_comments(fpath)

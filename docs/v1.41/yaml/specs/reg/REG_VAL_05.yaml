@@ -1,15 +1,14 @@
 # docs/v1.41/yaml/specs/reg/REG_VAL_05.yaml
-# VERSION ID: 03
+# VERSION ID: 05
 specifications:
   - id: "REG-VAL-05"
     perimeters:
       - "build_isochrones"
       - "polyfill_isochrones"
       - "smooth_isochrones"
-      - "compute_metrics"
-      - "build_context_store_res10"
-      - "build_wide_feature_table_res11"
-    title: "Parametric Routing Profiles (Global Scope)"
-    description: "Défini globalement pour piloter la séquence d'extraction des isochrones (build_isochrones), de polyfill (polyfill_isochrones), de lissage (smooth_isochrones), de consolidation analytique (compute_metrics) et des drapeaux booléens d'accessibilité (build_context_store_res10 / build_wide_feature_table_res11). Injecte les modificateurs de vitesse dans Valhalla."
-    implementation: "origin_anchor_h3_cell & costing_options"
-    test_binding: "test_REG_VAL_05_exact_centroids.py, test_REG_VAL_05_transit_pedestrian_options.py"
+      - "compute_tt_matrix_res12"
+      - "build_wide_feature_table_res12"
+    title: "Parametric Routing Profiles & Hierarchical H3 Res 12 Travel-Time Matrix"
+    description: "Pilote l'extraction des isochrones (build_isochrones), le polyfill (polyfill_isochrones), le lissage (smooth_isochrones), la matrice hiérarchique H3 Res 12 Valhalla (compute_tt_matrix_res12 : tt1..tt3, delta_tt3_tt1, gravité de Hansen, circuité, ratios Calme/Accès) et les tables larges d'accessibilité."
+    implementation: "core/logic_compute_tt_matrix_res12.py, executors/exec_compute_tt_matrix_res12.py & origin_anchor_h3_cell"
+    test_binding: "test_REG_VAL_05_exact_centroids.py, test_REG_VAL_05_transit_pedestrian_options.py, test_REG_VAL_05_tt_matrix_res12.py"

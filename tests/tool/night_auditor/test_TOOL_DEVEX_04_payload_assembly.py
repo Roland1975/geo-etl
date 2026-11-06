@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_payload_assembly.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from tests.base_test import BaseGeoETLTest
 from tests.tool.night_auditor.mixin_night_auditor import NightAuditorSuiteMixin
@@ -17,7 +17,7 @@ class TestToolDevex04PayloadAssembly(NightAuditorSuiteMixin, BaseGeoETLTest):
         assert resolve_target_run_dir(None, runs_base_dir=runs_dir) == latest_run
 
         p1 = build_mission_payload("mission_1", latest_run, root_dir=self.tmp_path)
-        assert "ACTIVE DAG AUDIT" in p1 and "places_place:" in p1 and "MAP-REDUCE CUBE SUMMARY" in p1
+        assert "ACTIVE DAG AUDIT" in p1 and "places_place:" in p1 and "REPORT 01 TUPLES" in p1
 
         p2 = build_mission_payload("mission_2", latest_run, root_dir=self.tmp_path)
-        assert "=== GEO ETL AUDIT REPORT ===" in p2 and "STAGE : topology_face_to_face" in p2
+        assert "=== GEO ETL AUDIT REPORT ===" in p2

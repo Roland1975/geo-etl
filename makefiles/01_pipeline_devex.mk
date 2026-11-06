@@ -1,5 +1,5 @@
 # makefiles/01_pipeline_devex.mk
-# VERSION ID: 01
+# VERSION ID: 03
 
 etl:
 	@echo "=================================================="
@@ -8,7 +8,7 @@ etl:
 	@$(EXEC_PY) main.py
 
 activate:
-	@if [ -z "$(aliases)" ]; then echo "❌ Usage : make activate aliases=\"0-99\" [release=...] [dataset=...] [toi=...]"; exit 1; fi
+	@if [ -z "$(aliases)" ]; then echo "❌ Usage : make activate aliases=\"0-52\" [release=...] [dataset=...] [toi=...]"; exit 1; fi
 	@CMD="python tools/toggle_aliases.py --aliases \"$(aliases)\""; \
 	if [ -n "$(release)" ]; then CMD="$$CMD --release \"$(release)\""; fi; \
 	if [ -n "$(toi)" ]; then CMD="$$CMD --toi \"$(toi)\""; fi; \

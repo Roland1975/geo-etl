@@ -1,5 +1,5 @@
 # core/base_processor.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import logging
 from pathlib import Path
@@ -38,6 +38,14 @@ class BaseProcessor(SchemaIntrospectionMixin):
         if load_spatial:
             self.conn.execute("LOAD spatial;")
             self._register_udfs(self.conn)
+
+    @staticmethod
+    def render_sql(sql_template: str, **params: Any) -> str:
+        """1. Replaces {key} placeholders without corrupting regex quantifiers like {4} or {15}."""
+        rendered = sql_template
+        for key, val in params.items():
+            rendered = rendered.replace("{" + str(key) + "}", str(val))
+        return rendered
 
     def _register_udfs(self, target_conn: duckdb.DuckDBPyConnection) -> None:
         register_core_spatial_udfs(target_conn)

@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_export_codebase_modes.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 import pytest
@@ -17,7 +17,7 @@ from tools.sync_headers import validate_file_header
 
 
 class TestToolDevex04ExportCodebaseModes(NightAuditorSuiteMixin, BaseGeoETLTest):
-    """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Validates Lean, YAML, Full, and --inc / --excl modes of export_codebase.py[cite: 1]."""
+    """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Validates Lean, YAML, Full, and --inc / --excl modes of export_codebase.py."""
 
     def test_TOOL_DEVEX_04_export_codebase_modes_and_header_validation(self) -> None:
         lean_excl = build_active_exclusions("", include_yaml=False, include_all=False)
@@ -25,7 +25,7 @@ class TestToolDevex04ExportCodebaseModes(NightAuditorSuiteMixin, BaseGeoETLTest)
         assert is_dynamically_excluded("README.md", lean_excl) is True
         assert is_dynamically_excluded("docs/guides/01_bare_metal_and_dood.md", lean_excl) is True
         assert is_dynamically_excluded("docs/v1.21/yaml/specs/global_arc/GLOBAL_ARC_01.yaml", lean_excl) is True
-        assert is_dynamically_excluded("config/contracts/contract_map_res8_cube.yaml", lean_excl) is True
+        assert is_dynamically_excluded("config/contracts/contract_build_super_magnet_store.yaml", lean_excl) is True
         assert is_dynamically_excluded("core/engine.py", lean_excl) is False
 
         yaml_excl = build_active_exclusions("", include_yaml=True, include_all=False)
@@ -38,7 +38,7 @@ class TestToolDevex04ExportCodebaseModes(NightAuditorSuiteMixin, BaseGeoETLTest)
 
         inc_pats = ["core/engine.py", "tests/reg/*"]
         assert is_dynamically_included("core/engine.py", inc_pats) is True
-        assert is_dynamically_included("tests/reg/wide_tables/test_REG_WIDE_01_res10_res11_contracts.py", inc_pats) is True
+        assert is_dynamically_included("tests/reg/wide_tables/test_REG_WIDE_01_wide_res12_and_query.py", inc_pats) is True
         assert is_dynamically_included("executors/base_executor.py", inc_pats) is False
 
         with pytest.raises(ValueError, match="Fail-Fast Header Violation"):

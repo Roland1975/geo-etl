@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/mixin_night_auditor.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Tuple
@@ -26,14 +26,13 @@ class NightAuditorSuiteMixin(BaseGeoETLTest):
         s_sem.mkdir(parents=True, exist_ok=True)
         (s_sem / "audit_ingest_overture_transit.yaml").write_text("places_place:\n  total_rows: 42\n", encoding="utf-8")
 
+        s_mag = get_stage_run_dir(CONFIG, latest_run, "build_super_magnet_store")
+        (s_mag / "reports").mkdir(parents=True, exist_ok=True)
+        (s_mag / "reports" / "01_report_tuples_subtype_class.txt").write_text("REPORT 01 TUPLES\n", encoding="utf-8")
+
         s_spat = get_stage_run_dir(CONFIG, latest_run, "build_isochrones")
         s_spat.mkdir(parents=True, exist_ok=True)
         (s_spat / "audit_build_isochrones.yaml").write_text("matrix: []\n", encoding="utf-8")
         (s_spat / "audit_schema_build_isochrones.txt").write_text("=== GEO ETL AUDIT REPORT ===\n", encoding="utf-8")
         (s_spat / "audit_samples_build_isochrones.txt").write_text("=== GEO ETL SAMPLES REPORT ===\n", encoding="utf-8")
-
-        s_red = get_stage_run_dir(CONFIG, latest_run, "reduce_res8_reports")
-        s_red.mkdir(parents=True, exist_ok=True)
-        (s_red / "00_datamart_res8_cube_summary_res9.txt").write_text("MAP-REDUCE CUBE SUMMARY\n", encoding="utf-8")
-        (s_red / "report_topology_face_to_face.txt").write_text("STAGE : topology_face_to_face\n", encoding="utf-8")
         return runs_dir, latest_run

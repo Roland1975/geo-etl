@@ -1,5 +1,21 @@
 # makefiles/03_qa_release.mk
-# VERSION ID: 05
+# VERSION ID: 11
+
+session:
+	@if [ -z "$(id)" ]; then echo "❌ Usage : make session id=7cf02118314001d7"; exit 1; fi
+	@$(EXEC_PY) tools/run_patches.py --set-session "$(id)"
+
+patch:
+	@$(EXEC_PY) tools/run_patches.py $(if $(bundle),--bundle "$(bundle)",) $(if $(s),--session "$(s)",)
+
+rollback:
+	@$(EXEC_PY) tools/run_patches.py --rollback $(if $(bundle),--bundle "$(bundle)",) $(if $(s),--session "$(s)",)
+
+check-q:
+	@$(EXEC_PY) tools/run_patches.py --check-q $(if $(s),--session "$(s)",)
+
+export-delta export_delta:
+	@$(EXEC_PY) tools/run_patches.py --export-delta $(if $(s),--session "$(s)",)
 
 audit-workspace:
 	@echo "=================================================="
@@ -19,14 +35,6 @@ audit-fractal audit_fractal:
 		$(if $(ini),--ini "$(ini)",) \
 		$(if $(all),--all,)
 
-audit-tripartite audit_tripartite:
-	@echo "=================================================="
-	@echo "⚖️ [TOOL-STATS-01] AUDITING TRIPARTITE & RAIL ALIGNMENT..."
-	@echo "=================================================="
-	@$(EXEC_PY) tools/audit_tripartite.py \
-		$(if $(run),--run "$(run)",) \
-		$(if $(res),--res "$(res)",)
-
 test:
 	@echo "=================================================="
 	@echo "🔍 [GLOBAL-ARC-31] AUDITING WORKSPACE INTEGRITY..."
@@ -36,9 +44,9 @@ test:
 	@echo "🧪 RUNNING PYTEST TEST SUITE..."
 	@if [ -n "$(k)" ]; then \
 		echo "🎯 Filtrage sur le mot-clé : $(k)"; \
-		$(EXEC_PY) -m pytest tests/ -k "$(k)"; \
+		$(EXEC_PY) -m pytest -p no:sugar -q --tb=short --no-header tests/ -k "$(k)"; \
 	else \
-		$(EXEC_PY) -m pytest tests/; \
+		$(EXEC_PY) -m pytest -p no:sugar -q --tb=short --no-header tests/; \
 	fi
 
 doc:

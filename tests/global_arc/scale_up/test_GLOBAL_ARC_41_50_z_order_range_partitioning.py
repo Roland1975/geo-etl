@@ -1,5 +1,5 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_41_50_z_order_range_partitioning.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 
@@ -11,7 +11,7 @@ class TestGlobalArc41And50ZOrderRangePartitioning(ScaleUpSuiteMixin, BaseGeoETLT
     """[GLOBAL-ARC-41] & [GLOBAL-ARC-50] Contiguous Z-Order range partitioning on origin_h3_cell."""
 
     def test_GLOBAL_ARC_41_50_contiguous_z_order_range_partitioning(self) -> None:
-        for fpath in [Path("core/logic_smooth_isochrones.py"), Path("core/logic_compute_metrics.py")]:
+        for fpath in [Path("core/logic_smooth_isochrones.py")]:
             clean_content = read_code_without_comments(fpath)
             assert "origin_h3_cell >=" in clean_content and "origin_h3_cell <=" in clean_content, (
                 f"[GLOBAL-ARC-50] {fpath.name} must filter batches using contiguous Z-Order range predicates."

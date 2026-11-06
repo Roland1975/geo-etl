@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_exception_sig_auditor.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import ast
 from pathlib import Path
@@ -13,7 +13,6 @@ _INLINE_SQL_RE = re.compile(
 )
 
 FORBIDDEN_DEFAULT_SIGNATURES: Dict[Tuple[str, str], Tuple[str, ...]] = {
-    ("core/utils/reduce_reports/reduce_cartesian_hydrator.py", "hydrate_cartesian_cube_query"): ("num_dims",),
     ("core/udfs/udfs_polyfill_flat.py", "polyfill_wkb_to_flat_arrow_table"): (
         "target_res",
         "parent_res",

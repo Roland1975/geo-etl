@@ -1,5 +1,5 @@
 # tests/global_arc/ssot_sync/mixin_ssot_sync.py
-# VERSION ID: 03
+# VERSION ID: 05
 
 import ast
 from pathlib import Path
@@ -13,7 +13,6 @@ from tests.base_test import BaseGeoETLTest
 ALLOWED_BASE_MIXIN_DIRS: Set[str] = {
     "base_processor",
     "base_mapreduce",
-    "base_wide_context",
     "base_executor",
 }
 

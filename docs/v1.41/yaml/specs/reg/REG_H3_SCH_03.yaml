@@ -1,12 +1,15 @@
 # docs/v1.41/yaml/specs/reg/REG_H3_SCH_03.yaml
-# VERSION ID: 02
+# VERSION ID: 04
 specifications:
   - id: "REG-H3-SCH-03"
     perimeters:
+      - "build_super_magnet_store"
       - "build_isochrones"
       - "polyfill_isochrones"
       - "smooth_isochrones"
-    title: "Decoupled Resolution-Agnostic Isochrone Contracts (Raw WKB, Flat H3 & Smooth Hull)"
-    description: "Suite à la scission [GLOBAL-ARC-47] et à l'éradication du hardcoding res10 [REG-H3-RES-01], le contrat isochrone est réparti en trois contrats agnostiques : valhalla_raw_wkb (build_isochrones : origin_h3_cell, géométrie brute Valhalla en EPSG:3812 et is_island), valhalla_flat_h3 (polyfill_isochrones : matrice de couverture 100% plate origin_h3_cell, isochrone_h3_cell et parent_h3_cell triée par Z-Order sans aucune liste), et valhalla_smooth_hull (smooth_isochrones : origin_h3_cell et enveloppe morphologique geom_h3_hull en EPSG:3812)."
-    implementation: "get_raw_isochrone_schema_contract(), get_flat_h3_schema_contract(), get_smooth_hull_schema_contract()"
-    test_binding: "test_REG_H3_SCH_02_03_contracts_compliance.py"
+      - "compute_tt_matrix_res12"
+      - "build_wide_feature_table_res12"
+    title: "Decoupled Isochrone, Super Magnet Res 12, TT Matrix & Dynamic Wide Res 12 Contracts"
+    description: "Contrats SSOT agnostiques couvrant la scission isochrone (valhalla_raw_wkb, valhalla_flat_h3, valhalla_smooth_hull), les 4 tables build_super_magnet_store (division_lookup, super_magnet_index, super_magnet_features, highway_access_targets), res12_tt_matrix et les tables dynamiques wide_feature_bool_res12 / wide_feature_count_res12 triées par Z-Order h3_res12."
+    implementation: "core/parquet_contracts.py, core/audit/utils_parquet_contracts.py & core/audit/utils_contract_validator.py"
+    test_binding: "test_REG_H3_SCH_02_03_contracts_compliance.py, test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py"

@@ -1,5 +1,5 @@
 # core/udfs/udfs_spatial.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
 from typing import Any, List, Tuple
@@ -44,6 +44,7 @@ from core.udfs.udfs_morpho_hull import (
     build_adaptive_hull_arrow_udf,
     parse_hull_profile,
 )
+from core.udfs.udfs_polygon_h3 import _xxh64_int64_arrow_udf, _xxh64_int64_udf
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +54,8 @@ __all__ = [
     "_CELL_TO_LATLNG",
     "_CELL_TO_PARENT",
     "_CELL_TO_CHILDREN",
+    "_xxh64_int64_udf",
+    "_xxh64_int64_arrow_udf",
     "_extract_multipart_wkb_list",
     "_extract_multipart_arrow_udf",
     "_h3_to_polygon_wkt",
@@ -126,6 +129,7 @@ def register_core_spatial_udfs(conn: duckdb.DuckDBPyConnection) -> None:
         ("h3_to_polygon_wkt", _h3_to_polygon_wkt_arrow_udf, [int], str),
         ("h3_cell_to_lat_udf", _h3_cell_to_lat_arrow_udf, [int], float),
         ("h3_cell_to_lng_udf", _h3_cell_to_lng_arrow_udf, [int], float),
+        ("xxh64_int64_udf", _xxh64_int64_arrow_udf, [str], int),
     ]
     for name, fn, params, ret in specs:
         safe_register_udf(conn, name, fn, params, ret, type="arrow", null_handling="special")

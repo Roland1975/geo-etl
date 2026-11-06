@@ -1,5 +1,5 @@
 # core/logic_wide_query.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import logging
 import re
@@ -76,7 +76,7 @@ class WideTableQueryEngine(BaseProcessor):
         join_col = (
             res_col if res_col in cols else ("h3_res9" if "h3_res9" in cols else "h3_res10")
         )
-        order_col = "w.h3_res11" if "h3_res11" in cols else "w.h3_res10"
+        order_col = "w.h3_res12" if "h3_res12" in cols else ("w.h3_res11" if "h3_res11" in cols else "w.h3_res10")
         sql = (
             f"WITH iso_cells AS (SELECT DISTINCT isochrone_h3_cell FROM {polyfill_expr} "
             f"WHERE origin_h3_cell = {orig_int} AND costing = '{costing}' AND contour = {int(contour)}) "
@@ -93,10 +93,10 @@ class WideTableQueryEngine(BaseProcessor):
         target_res: Optional[int] = None,
     ) -> pa.Table:
         cols = self.get_relation_columns(wide_table_expr)
-        res = int(target_res) if target_res is not None else (11 if "h3_res11" in cols else 10)
+        res = int(target_res) if target_res is not None else (12 if "h3_res12" in cols else (11 if "h3_res11" in cols else 10))
         res_col = f"h3_res{res}"
         join_col = (
-            res_col if res_col in cols else ("h3_res11" if "h3_res11" in cols else "h3_res10")
+            res_col if res_col in cols else ("h3_res12" if "h3_res12" in cols else ("h3_res11" if "h3_res11" in cols else "h3_res10"))
         )
         if isinstance(polygon_wkt_or_bbox, str):
             wkt = polygon_wkt_or_bbox.strip()

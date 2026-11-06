@@ -1,5 +1,5 @@
 # tests/global_arc/fail_fast/test_GLOBAL_ARC_36_type_mismatch.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from typing import Callable, Dict
 import pytest
@@ -15,19 +15,19 @@ class TestGlobalArc36TypeMismatch(BaseGeoETLTest):
         "contract_getter, table_name, col_name, bad_type, rule_tag, expected_pattern",
         [
             (
-                ParquetContractValidator.get_metrics_schema_contract,
+                ParquetContractValidator.get_tt_matrix_res12_contract,
                 "mock_native",
-                "accessible_places_count",
+                "tt1_park_walk_s",
                 "VARCHAR",
-                "[REG-METRICS-01]",
-                r"Type mismatch for 'accessible_places_count'. Expected INTEGER, got VARCHAR",
+                "[REG-VAL-05]",
+                r"Type mismatch for 'tt1_park_walk_s'. Expected SMALLINT, got VARCHAR",
             ),
             (
-                ParquetContractValidator.get_node_schema_contract,
+                ParquetContractValidator.get_super_magnet_features_contract,
                 "mock_complex",
                 "entity_id",
                 "BIGINT",
-                "[REG-H3-SCH-02]",
+                "[REG-SUPER-01]",
                 r"Type mismatch for 'entity_id'. Expected VARCHAR, got BIGINT",
             ),
         ],

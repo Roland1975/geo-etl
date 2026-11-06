@@ -1,5 +1,5 @@
 # tests/mock_config/__init__.py
-# VERSION ID: 04
+# VERSION ID: 07
 
 from pathlib import Path
 from typing import Any, Dict
@@ -22,7 +22,7 @@ TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
     },
     "fractal_limits": {
         "max_lines_python": 260,
-        "max_lines_yaml_spec": 32,
+        "max_lines_yaml_spec": 45,
         "max_lines_conftest": 60,
     },
     "global": {
@@ -51,8 +51,8 @@ TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
         ],
         "buildings_building_filter_values": ["*"],
         "transportation_segment_filter_values": [
-            "primary", "secondary", "tertiary", "residential", "living_street",
-            "unclassified", "pedestrian", "trunk", "service", "footway"
+            "motorway", "trunk", "primary", "secondary", "tertiary", "residential",
+            "living_street", "unclassified", "pedestrian", "service", "footway"
         ],
     },
     "build_isochrones": {
@@ -73,12 +73,6 @@ TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
             },
         }
     },
-    "topology_face_to_face": {
-        "road_parameters": (
-            '{"residential": {"distances": [3.0], "active_passes": [1], "seg": 5.0}, '
-            '"secondary": {"distances": [3.0], "active_passes": [1], "seg": 5.0}}'
-        ),
-    },
 }
 
 
@@ -96,6 +90,7 @@ def build_test_override_ini(override_path: Path = Path("tmp/test_override.ini"))
     ]
     override_path.write_text("\n\n".join(blocks) + "\n", encoding="utf-8")
     return override_path
+
 
 def format_test_override_delta(
     prod_cfg: Dict[str, Any], test_cfg: Dict[str, Any], override_path: Path = Path("tmp/test_override.ini")

@@ -1,8 +1,8 @@
 # config/nights_missions/02_mission_2.yaml
-# VERSION ID: 07
+# VERSION ID: 08
 missions:
   mission_2:
-    title: "Spatial, Routing, Topology, Wide Tables & Res 8 Cube Run Health Audit"
+    title: "Spatial Routing, Isochrones, TT Matrix Res 12 & Wide Tables Res 12 Run Health Audit"
     output_file: "02_spatial_routing_health.md"
     requires_inbox: false
     include_dag_audit: true
@@ -12,31 +12,19 @@ missions:
       - "build_isochrones"
       - "polyfill_isochrones"
       - "smooth_isochrones"
-      - "compute_metrics"
-      - "topology_face_to_face"
-      - "build_context_store_res10"
-      - "build_wide_feature_table_res11"
-      - "map_res8_cube"
-      - "reduce_res8_reports"
+      - "compute_tt_matrix_res12"
+      - "build_wide_feature_table_res12"
     stage_audit_globs:
       - "audit_*.yaml"
       - "audit_*.txt"
-      - "00_datamart_res8_cube_summary_*.txt"
-      - "report_build_isochrone_origins.txt"
-      - "report_isochrones_res*.txt"
-      - "report_compute_metrics.txt"
-      - "report_topology_face_to_face.txt"
-      - "report_build_context_store_res10.txt"
-      - "report_build_wide_feature_table_res11.txt"
+      - "reports/*.txt"
     include_specs_yaml: false
     include_pipeline_yaml: false
     include_all_run_yaml_audits: false
     repo_globs: []
     prompt: >
-      /NIGHT_AUDIT Mission 2 — Spatial, Routing, Topology, Wide Tables & Res 8 Cube Run Health Audit.
-      Analyze the attached TXT audits and Late Cartesian Hydrated reports for build_isochrone_origins,
-      build_isochrones, polyfill_isochrones, smooth_isochrones, compute_metrics, topology_face_to_face,
-      build_context_store_res10, build_wide_feature_table_res11, map_res8_cube, and reduce_res8_reports.
-      Evaluate H3 Res 12 ring anchoring, topological island rates, Z-Order flat H3 distribution,
-      14-counter ventilated multimodal accessibility, 1-N building occlusion, Res 10 STRUCT/MAP context,
-      and Res 11 Wide Boolean Feature Table coverage. Cite exact [GLOBAL-ARC-X], [REG-X], and [TOOL-X] tags.
+      /NIGHT_AUDIT Mission 2 — Spatial Routing, Isochrones, TT Matrix Res 12 & Wide Tables Res 12 Run Health Audit.
+      Analyze the attached TXT audits for build_isochrone_origins, build_isochrones, polyfill_isochrones,
+      smooth_isochrones, compute_tt_matrix_res12, and build_wide_feature_table_res12. Evaluate H3 Res 12
+      ring anchoring, topological island rates, Z-Order flat H3 distribution, hierarchical tt1..tt3 travel times,
+      Hansen gravity, walk circuity, and Dual Wide Res 12 boolean/count matrix coverage. Cite exact tags.

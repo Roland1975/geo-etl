@@ -1,5 +1,5 @@
 # tests/global_arc/dag_dispatcher/test_GLOBAL_CFG_02_stage_skipping.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from unittest.mock import MagicMock, patch
 
@@ -14,7 +14,7 @@ class TestGlobalCfg02StageSkipping(DagDispatcherSuiteMixin, BaseGeoETLTest):
     def test_GLOBAL_CFG_02_granular_stage_skipping(self) -> None:
         config = self.prepare_in_memory_dag_config()
         config["smooth_isochrones.enabled"] = False
-        config["topology_face_to_face.enabled"] = False
+        config["compute_tt_matrix_res12.enabled"] = False
 
         executed_ids = []
 
@@ -31,4 +31,4 @@ class TestGlobalCfg02StageSkipping(DagDispatcherSuiteMixin, BaseGeoETLTest):
 
         assert len(executed_ids) == len(config["dag.execution_order"]) - 2
         assert "smooth_isochrones" not in executed_ids
-        assert "topology_face_to_face" not in executed_ids
+        assert "compute_tt_matrix_res12" not in executed_ids

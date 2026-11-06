@@ -1,20 +1,17 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py
-# VERSION ID: 05
+# VERSION ID: 10
 
 import ast
 from pathlib import Path
 from typing import Dict, Set
 import pytest
 
-from core.logic_build_context_store_res10 import ContextStoreRes10Processor
+from core.logic_build_division_store import DivisionStoreProcessor
 from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
 from core.logic_build_entity_store import SpatialIndexingProcessor
-from core.logic_build_feature_store import FeatureStoreProcessor
-from core.logic_build_super_entity_store import SuperEntityStoreProcessor
-from core.logic_build_wide_feature_table_res11 import WideFeatureTableRes11Processor
-from core.logic_map_res8_cube import Res8CubeMapProcessor
-from core.logic_reduce_res8_reports import Res8ReportsReduceProcessor
-from core.logic_topology_face_to_face import TopologyProcessor
+from core.logic_build_super_magnet_store import SuperMagnetStoreProcessor
+from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
+from core.logic_compute_tt_matrix_res12 import ComputeTtMatrixRes12Processor
 from core.mixins.base_processor import SchemaIntrospectionMixin
 from tests.base_test import BaseGeoETLTest
 from tools.audit_fractal import AuditFractalTool
@@ -26,6 +23,7 @@ from tools.export_codebase import ExportCodebaseTool
 from tools.export_validate import ExportValidateTool
 from tools.generate_docs import GenerateDocsTool
 from tools.night_auditor import NightAuditorTool
+from tools.run_patches import RunPatchesTool
 from tools.sync_headers import SyncHeadersTool
 from tools.toggle_aliases import ToggleAliasesTool
 
@@ -37,7 +35,7 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
     2. Orthogonal micro-mixins (zero sibling inheritance inside mixin_*.py to prevent C3 MRO conflicts),
     3. Zero ': Callable' attribute shadowing in tools/mixins/,
     4. Active rejection of non-orthogonal mixins by AuditWorkspaceTool._audit_single_mixin_ast,
-    5. Valid C3 MRO linearization on all Core Processors and CLI Tools[cite: 1].
+    5. Valid C3 MRO linearization on all Core Processors and CLI Tools.
     """
 
     def test_GLOBAL_ARC_31_no_mro_stub_shadowing_and_orthogonal_mixins(self) -> None:
@@ -84,9 +82,8 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
         assert any("forbidden ': Callable' attribute" in e for e in neg_errs)
 
         for proc_cls in (
-            SpatialIndexingProcessor, EntityClippedStoreProcessor, TopologyProcessor,
-            SuperEntityStoreProcessor, FeatureStoreProcessor, ContextStoreRes10Processor,
-            WideFeatureTableRes11Processor, Res8CubeMapProcessor, Res8ReportsReduceProcessor,
+            SpatialIndexingProcessor, EntityClippedStoreProcessor, DivisionStoreProcessor,
+            SuperMagnetStoreProcessor, ComputeTtMatrixRes12Processor, WideFeatureTableRes12Processor,
         ):
             assert proc_cls.get_relation_columns is SchemaIntrospectionMixin.get_relation_columns
             assert proc_cls.resolve_entity_id_expr is SchemaIntrospectionMixin.resolve_entity_id_expr
@@ -95,7 +92,7 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
         for tool_cls in (
             AuditFractalTool, AuditOvertureTool, AuditWorkspaceTool, TransitBaselineTool,
             ExportCodebaseTool, ExportValidateTool, GenerateDocsTool, NightAuditorTool,
-            SyncHeadersTool, ToggleAliasesTool,
+            RunPatchesTool, SyncHeadersTool, ToggleAliasesTool,
         ):
             assert issubclass(tool_cls, BaseCLITool) and len(tool_cls.__mro__) >= 3
 

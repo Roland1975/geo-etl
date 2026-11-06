@@ -1,27 +1,14 @@
 # config/contracts/contract_build_isochrone_origins.yaml
-# VERSION ID: 04
+# VERSION ID: 05
 document:
   title: "GeoParquet Data Contracts - Routing Origins"
-  description: "Contrat agnostique à la résolution figeant les origines de routage ancrées sur le réseau réel (Ring Search H3 Res 12) avec olap_contract [REG-VAL-04] [REG-VAL-08] [TOOL-STATS-01]."
+  description: "Contrat agnostique à la résolution figeant les origines de routage ancrées sur le réseau réel (Ring Search H3 Res 12) [REG-VAL-04] [REG-VAL-08]."
 
 contracts:
   - executor: "exec_build_isochrone_origins"
     theme: "routing"
     type: "origins"
-    file_pattern: "30_build_isochrone_origins/routing_origins_res*.parquet"
-    olap_contract:
-      enabled: true
-      stage_id: "build_isochrone_origins"
-      grain_mode: "isochrone_origin"
-      h3_scalar_col: "origin_h3_cell"
-      h3_native_res: [8, 9, 10]
-      division_join_col: "origin_h3_cell"
-      toi_bounded: true
-      allow_array_unnest: false
-      dimensions:
-        - report_id: "build_isochrone_origins"
-          dimension_cols: ["resolution", "domain", "infra_type"]
-          measure_expr: "COUNT(*)"
+    file_pattern: "16_build_isochrone_origins/routing_origins_res*.parquet"
     metadata:
       target_crs: "None"
       geometry: "None (Tabular)"

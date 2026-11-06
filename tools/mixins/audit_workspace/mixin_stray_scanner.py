@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_stray_scanner.py
-# VERSION ID: 06
+# VERSION ID: 11
 
 from pathlib import Path
 import shutil
@@ -21,8 +21,6 @@ LEGACY_FILES_TO_ELIMINATE: Tuple[str, ...] = (
     "core/mixins/mixin_valhalla_worker.py",
     "core/mixins/mixin_wide_lookups.py",
     "core/mixins/mixin_wide_res11.py",
-    "core/mixins/build_feature_store/mixin_category_paths.py",
-    "core/mixins/build_feature_store/mixin_semantic_expressions.py",
     "executors/mixins/mixin_discovery.py",
     "executors/mixins/mixin_export_audit.py",
     "tools/audit_fractal_targets.py",
@@ -50,39 +48,43 @@ EXPECTED_MIXIN_SUBDIRS: Tuple[str, ...] = (
     "core/mixins/base_mapreduce",
     "core/mixins/ingest_overture_transit",
     "core/mixins/build_entity_clipped_store",
-    "core/mixins/build_feature_store",
+    "core/mixins/build_super_magnet_store",
     "core/mixins/build_isochrones",
-    "core/mixins/build_super_entity_store",
-    "core/mixins/base_wide_context",
-    "core/mixins/build_context_store_res10",
-    "core/mixins/build_wide_feature_table_res11",
-    "core/mixins/map_res8_cube",
-    "core/mixins/reduce_res8_reports",
+    "core/mixins/compute_tt_matrix_res12",
+    "core/mixins/build_wide_feature_table_res12",
     "executors/mixins/base_executor",
     "tools/mixins/audit_fractal",
     "tools/mixins/audit_overture",
-    "tools/mixins/audit_tripartite",
     "tools/mixins/audit_workspace",
     "tools/mixins/build_transit_baseline",
     "tools/mixins/export_codebase",
     "tools/mixins/export_validate",
     "tools/mixins/generate_docs",
     "tools/mixins/night_auditor",
+    "tools/mixins/run_patches",
     "tools/mixins/sync_headers",
     "tools/mixins/toggle_aliases",
 )
 
 
 class StrayScannerMixin:
-    """[GLOBAL-ARC-31] Detects and optionally purges legacy or root-level flat mixin files."""
+    """[GLOBAL-ARC-31] Detects and purges legacy files and empty deleted package directories."""
 
     @staticmethod
     def collect_stray_files(
         root_dir: Path, clean_stray: bool = False
     ) -> Tuple[List[Path], List[str]]:
-        misplaced_dir = root_dir / "core/utils/stats/super_entity"
-        if misplaced_dir.exists():
-            shutil.rmtree(misplaced_dir, ignore_errors=True)
+        for rel_pkg in ("core", "executors", "tools", "tests"):
+            pkg_root = root_dir / rel_pkg
+            if not pkg_root.exists():
+                continue
+            for sub in sorted(pkg_root.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+                if sub.is_dir() and sub.name != "__pycache__":
+                    for pyc in sub.glob("__pycache__"):
+                        shutil.rmtree(pyc, ignore_errors=True)
+                    if not any(sub.iterdir()):
+                        sub.rmdir()
+
         stray: List[Path] = [
             root_dir / p for p in LEGACY_FILES_TO_ELIMINATE if (root_dir / p).exists()
         ]

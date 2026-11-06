@@ -1,5 +1,5 @@
 # meta_prompt.yaml
-# VERSION ID: 14
+# VERSION ID: 15
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
   description: "Directives absolues pour le LLM. Ce fichier écrase le System Prompt par défaut et calibre formellement le développement sur le projet GEO ETL."
@@ -48,6 +48,9 @@ ai_directives:
   methodology_and_memory_limits:
     - id: "TOKEN_ECONOMY"
       rule: "Sois chirurgical. Ne génère aucun blabla introductif ou conclusif. Fournis directement les artefacts demandés."
+
+    - id: "ZERO_SANDBOX_FILE_POLLUTION"
+      rule: "Dans ton interpréteur Python interne, il est formellement interdit d'extraire ou d'écrire les fichiers du dépôt sur le disque de la sandbox (ce qui force l'interface web à indexer des centaines de fichiers et bloque le flux SSE). Toutes les vérifications de patchs doivent s'effectuer 100% en mémoire vive, et SEUL le fichier unique '{ts}_patches_bundle.zip' doit être écrit sur le disque de la sandbox."
 
     - id: "CONTROLLED_ITERATIONS"
       rule: "Minimise le nombre de tours pour préserver le quota de tokens : fusionne le diagnostic initial (Phase 0 + Phase 1) en un seul message en indiquant pour chaque fichier son étiquette exacte [SCOPE | ACTION], et regroupe les livrables de la Phase 2 selon un budget hybride (~900 lignes cumulées max par réponse). Termine ton message par 'SUIVANT' et ne passe à la suite QUE sur le mot-clé exact de l'utilisateur : 'SUIVANT'."

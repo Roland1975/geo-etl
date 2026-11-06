@@ -1,5 +1,5 @@
 # tools/mixins/night_auditor/mixin_night_payload.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -59,7 +59,7 @@ class NightPayloadMixin:
             auds = sorted(
                 set(run_dir.rglob("audit_*.yaml"))
                 | set(run_dir.rglob("audit_*.txt"))
-                | set(run_dir.glob("*_reduce_res8_reports/*.txt"))
+                | set(run_dir.rglob("reports/*.txt"))
             )
             chunks.extend(cls._fmt_block(af.relative_to(root_dir if af.is_relative_to(root_dir) else run_dir).as_posix(), af) for af in auds)
         for pat in m_cfg["repo_globs"]:

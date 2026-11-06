@@ -1,5 +1,5 @@
 # docs/v1.41/yaml/pipeline/polyfill_isochrones.yaml
-# VERSION ID: 05
+# VERSION ID: 06
 document:
   title: "GEO ETL Pipeline - Polyfill Isochrones (Flat H3 Engine)"
   description: "Moteur CPU-Bound de Polyfill H3 multi-processus en contexte 'spawn' générant un schéma relationnel 100% plat en Résolution 9 et trié par Z-Order [REG-H3-RES-01] [GLOBAL-ARC-45] [GLOBAL-ARC-47] [GLOBAL-ARC-48] [GLOBAL-ARC-50]."
@@ -53,4 +53,4 @@ steps:
       Pour éradiquer le deadlock POSIX `fork()` (« Process-in-Process »), le pool de travailleurs est instancié exclusivement via `multiprocessing.get_context("spawn")` [GLOBAL-ARC-48].
       Chaque processus enfant applique un confinement strict de ses moteurs C++ internes (`pa.set_cpu_count(1)`, `pa.set_io_thread_count(1)`, `PRAGMA threads=1`, et plafond mémoire dynamique `min(max_memory_per_thread, floor(max_memory_global / cpu_max_workers))`) [GLOBAL-ARC-42].
       En conformité absolue avec [GLOBAL-ARC-45] et [GLOBAL-ARC-49], aucune liste (`BIGINT[]`) ni aucun `UNNEST` SQL n'est exécuté : chaque worker transforme directement les WKB en une `pa.Table` PyArrow 1D (`valhalla_flat_h3` : `origin_h3_cell`, `costing`, `contour`, `isochrone_h3_cell`, `parent_h3_cell`) écrite sur disque, puis supprime immédiatement son dossier de swap à la fermeture [GLOBAL-ARC-23].
-      Enfin, la connexion maîtresse fusionne les chunks via une `VIEW` virtuelle [GLOBAL-ARC-44] avec un tri physique `ORDER BY origin_h3_cell, isochrone_h3_cell` [GLOBAL-ARC-50], permettant aux étapes aval (`smooth_isochrones` et `compute_metrics`) de sauter 99 % des blocs physiques via les Zone Maps Parquet.
+      Enfin, la connexion maîtresse fusionne les chunks via une `VIEW` virtuelle [GLOBAL-ARC-44] avec un tri physique `ORDER BY origin_h3_cell, isochrone_h3_cell` [GLOBAL-ARC-50], permettant aux étapes aval (`smooth_isochrones` et `build_wide_feature_table_res12`) de sauter 99 % des blocs physiques via les Zone Maps Parquet.

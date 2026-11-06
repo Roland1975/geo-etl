@@ -1,27 +1,14 @@
 # config/contracts/contract_polyfill_isochrones.yaml
-# VERSION ID: 04
+# VERSION ID: 05
 document:
   title: "GeoParquet Data Contracts - Flat H3 Coverage Matrix"
-  description: "Contrat de la Matrice de Couverture H3 100% plate (valhalla_flat_h3) avec olap_contract agrégé par origin_h3_cell [GLOBAL-ARC-45] [GLOBAL-ARC-47] [REG-H3-SCH-03] [TOOL-STATS-01]. Interdiction formelle des colonnes ARRAY/LIST et tri spatial Z-Order (origin_h3_cell, isochrone_h3_cell) [GLOBAL-ARC-50]."
+  description: "Contrat de la Matrice de Couverture H3 100% plate (valhalla_flat_h3) [GLOBAL-ARC-45] [GLOBAL-ARC-47] [REG-H3-SCH-03]. Interdiction formelle des colonnes ARRAY/LIST et tri spatial Z-Order (origin_h3_cell, isochrone_h3_cell) [GLOBAL-ARC-50]."
 
 contracts:
   - executor: "exec_polyfill_isochrones"
     contract_id: "valhalla_flat_h3"
     theme: "ALL_ACTIVE_THEMES"
     file_pattern: "32_polyfill_isochrones/isochrones_*.parquet"
-    olap_contract:
-      enabled: true
-      stage_id: "polyfill_isochrones"
-      grain_mode: "spatial_cell_fanout"
-      h3_scalar_col: "origin_h3_cell"
-      h3_native_res: [8, 9]
-      division_join_col: "origin_h3_cell"
-      toi_bounded: true
-      allow_array_unnest: false
-      dimensions:
-        - report_id: "polyfill_isochrones"
-          dimension_cols: ["costing", "contour", "is_island"]
-          measure_expr: "COUNT(*)"
     metadata:
       target_crs: "None"
       geometry: "None (Tabular Flat EAV)"

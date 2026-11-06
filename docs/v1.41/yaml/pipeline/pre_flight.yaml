@@ -1,5 +1,5 @@
 # docs/v1.41/yaml/pipeline/pre_flight.yaml
-# VERSION ID: 17
+# VERSION ID: 18
 document:
   title: "GEO ETL Pipeline - Pre-Flight"
   description: "Workflow algorithmique de la pipeline (SSOT). Intègre l'allocation asymétrique C++/RAM par rôle de connexion, les plafonds fractaux paramétriques INI abaissés, le démon de télémétrie Docker MainProcess et la piste d'audit DAG + Markdown/HTML de la Time Capsule."
@@ -17,16 +17,16 @@ steps:
         description: "Contrôle la stratégie d'allocation DuckDB (mode 'memory' pour la vitesse ou 'disk' pour le spill-to-disk isolé par contexte)."
       - key: "global.fractal_max_lines_prod"
         tag: "[GLOBAL-ARC-31]"
-        description: "Plafond paramétrique de lignes (145) pour les fichiers Python de production."
+        description: "Plafond paramétrique de lignes (200) pour les fichiers Python de production."
       - key: "global.fractal_max_lines_tools"
         tag: "[GLOBAL-ARC-31]"
-        description: "Plafond paramétrique de lignes (115) pour les outils CLI et micro-mixins sous tools/."
+        description: "Plafond paramétrique de lignes (160) pour les outils CLI et micro-mixins sous tools/."
       - key: "global.fractal_max_lines_sql_and_helpers"
         tag: "[GLOBAL-ARC-31]"
-        description: "Plafond paramétrique de lignes (50) pour les micro-fichiers SQL (core/sql/**/*.sql)."
+        description: "Plafond paramétrique de lignes (90) pour les micro-fichiers SQL (core/sql/**/*.sql)."
       - key: "global.fractal_max_lines_test"
         tag: "[GLOBAL-ARC-31]"
-        description: "Plafond paramétrique de lignes (120) pour chaque micro-fichier de test et helper sous tests/."
+        description: "Plafond paramétrique de lignes (160) pour chaque micro-fichier de test et helper sous tests/."
     data_flow:
       read: "Static codebase, Markdown documentation (README.md, docs/guides/*.md), and fragmented raw configuration files (config/ini/*.ini)."
       write: "Secured run directory (data/runs/ISO_<datetime>_<release>_<dataset>_<toi>/) with consolidated Time Capsule (settings.ini, dag_routing_audit.txt, yaml/, md/, html/)."

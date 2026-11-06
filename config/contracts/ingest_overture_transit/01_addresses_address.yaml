@@ -1,27 +1,14 @@
 # config/contracts/ingest_overture_transit/01_addresses_address.yaml
-# VERSION ID: 06
+# VERSION ID: 07
 document:
   title: "GeoParquet Data Contracts - Semantic Mapping Master (SSOT)"
-  description: "Contrats stricts, exhaustifs et centralisés pour l'ingestion Overture Maps et les Baselines Transit bornés au TOI [GLOBAL-DEF-TOI]. Définit le schéma d'extraction Data-Driven [REG-DL-01], l'ancre spatiale scalaire h3_cell (Res 9), la colonne racine has_name, le bilinguisme FR/NL, le filtrage sémantique bi-niveau [REG-FLT-SEM-01] et le contrat olap_contract [TOOL-STATS-01] [GLOBAL-ARC-36]."
+  description: "Contrats stricts, exhaustifs et centralisés pour l'ingestion Overture Maps et les Baselines Transit bornés au TOI [GLOBAL-DEF-TOI]. Définit le schéma d'extraction Data-Driven [REG-DL-01], l'ancre spatiale scalaire h3_cell (Res 9), la colonne racine has_name, le bilinguisme FR/NL et le filtrage sémantique bi-niveau [REG-FLT-SEM-01] [GLOBAL-ARC-36]."
 
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "addresses"
     type: "address"
     file_pattern: "00_ingest_overture_transit/*.parquet"
-    olap_contract:
-      enabled: true
-      stage_id: "ingest_overture_transit"
-      grain_mode: "atomic_entity_1_to_1"
-      h3_scalar_col: "h3_cell"
-      h3_native_res: 9
-      division_join_col: "h3_cell"
-      toi_bounded: true
-      allow_array_unnest: false
-      dimensions:
-        - report_id: "thematic_overview"
-          dimension_cols: ["dim_1", "dim_2", "has_name", "division"]
-          measure_expr: "COUNT(*)"
     metadata:
       target_crs: "OGC:CRS84"
       geometry: "Native Overture"

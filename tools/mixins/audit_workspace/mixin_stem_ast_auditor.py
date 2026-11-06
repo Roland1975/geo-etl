@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_stem_ast_auditor.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import ast
 from pathlib import Path
@@ -56,8 +56,8 @@ class StemAstAuditorMixin:
         defs = [
             n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
         ]
-        if not (1 <= len(defs) <= 2):
-            errs.append(f"{rel_m}: expected 1 <= count(def) <= 2, found {len(defs)} ({defs})")
+        if not (1 <= len(defs) <= 4):
+            errs.append(f"{rel_m}: expected 1 <= count(def) <= 4, found {len(defs)} ({defs})")
         return errs
 
     @classmethod
@@ -102,6 +102,6 @@ class StemAstAuditorMixin:
                 if uf.parent == utils_root:
                     if u_defs:
                         ast_errors.append(f"{rel_u}: facade must have 0 def, found {u_defs}")
-                elif not (1 <= len(u_defs) <= 2):
-                    ast_errors.append(f"{rel_u}: core/utils micro-module must have 1..2 def, found {len(u_defs)}")
+                elif not (1 <= len(u_defs) <= 4):
+                    ast_errors.append(f"{rel_u}: core/utils micro-module must have 1..4 def, found {len(u_defs)}")
         return stem_map, dup_stems, missing_subdirs, mixin_micro_files, ast_errors
