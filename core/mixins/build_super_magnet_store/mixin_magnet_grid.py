@@ -1,5 +1,5 @@
 # core/mixins/build_super_magnet_store/mixin_magnet_grid.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -13,25 +13,28 @@ _MAG_SQL_DIR = Path("core/sql/build_super_magnet_store")
 
 class MagnetGridMixin(SchemaIntrospectionMixin):
     """
-    [REG-SUPER-01], [GLOBAL-ARC-10] & [GLOBAL-ARC-49] Builds 1:1 H3 Res 12 road magnets
-    (with ST_ClosestPoint and Res 11/9 anchors) and 0D Point-in-Polygon xxh64 division lookups.
+    [REG-SUPER-01], [GLOBAL-ARC-10] & [GLOBAL-ARC-49] Micro-Brique 18.1: Builds 1:1 H3 Res 12 road magnets,
+    0D Point-in-Polygon xxh64 division lookups, and deduplicated highway_access_targets.
     """
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
 
-    def _register_magnet_lexical_macro(self) -> str:
+    @staticmethod
+    def _register_magnet_lexical_macro_on(
+        target_conn: duckdb.DuckDBPyConnection, config: Dict[str, Any]
+    ) -> str:
         """
-        1. Compiles FR/NL street prefixes and suffixes into DuckDB norm_lex(s) macro.
+        1. Compiles FR/NL street prefixes and suffixes into DuckDB norm_lex(s) macro on target_conn.
         2. Returns the SQL CASE expression for legal speed defaults by road class.
         """
         prefixes = [
             str(p).strip().lower()
-            for p in self.config["build_super_magnet_store.street_prefixes_fr_nl"]
+            for p in config["build_super_magnet_store.street_prefixes_fr_nl"]
             if str(p).strip()
         ]
         suffixes = [
             str(s).strip().lower()
-            for s in self.config["build_super_magnet_store.street_suffixes_nl"]
+            for s in config["build_super_magnet_store.street_suffixes_nl"]
             if str(s).strip()
         ]
         pref_re = "^(" + "|".join(sorted(prefixes, key=len, reverse=True)) + ")\\b\\s*" if prefixes else "^$"
@@ -43,8 +46,8 @@ class MagnetGridMixin(SchemaIntrospectionMixin):
             f"'\\b(de|du|des|la|le|les|l|d|van|den|der|het|ter|ten)\\b', ' ', 'g'), "
             f"'[^a-z0-9]+', ' ', 'g'), '{pref_re}', ''), '{suff_re}', '')));"
         )
-        self.conn.execute(macro_sql)
-        speeds = self.config["build_super_magnet_store.legal_speed_defaults_kmh"]
+        target_conn.execute(macro_sql)
+        speeds = config["build_super_magnet_store.legal_speed_defaults_kmh"]
         cases = " ".join(f"WHEN road_class = '{k}' THEN {int(v)}" for k, v in speeds.items())
         return f"CASE {cases} ELSE 30 END"
 
@@ -53,12 +56,13 @@ class MagnetGridMixin(SchemaIntrospectionMixin):
         road_src_expr: str,
         div_bridge_expr: Optional[str],
         div_contour_exprs: Dict[int, str],
+        out_highway_targets_table: str = "out_hw_targets",
     ) -> int:
         """
         1. Merges habitable road segments and projects 1:1 H3 Res 12 road magnets via ST_ClosestPoint.
-        2. Resolves 0D administrative divisions via Point-in-Polygon and xxh64_int64_udf.
+        2. Resolves 0D xxh64 divisions and materializes deduplicated highway_access_targets.
         """
-        default_speed_sql = self._register_magnet_lexical_macro()
+        default_speed_sql = self._register_magnet_lexical_macro_on(self.conn, self.config)
         r_cols = self.get_relation_columns(road_src_expr)
         if not r_cols or "geometry" not in r_cols:
             return 0
@@ -95,6 +99,9 @@ class MagnetGridMixin(SchemaIntrospectionMixin):
                 default_speed_case_sql=default_speed_sql,
                 road_densify_step_m=float(self.config["build_super_magnet_store.road_densify_step_m"]),
                 div_bridge_expr=br_expr,
+                out_highway_targets_table=out_highway_targets_table,
+                hw_id_expr=road_id_expr,
+                hw_road_expr=road_src_expr,
             )
         )
         res_mags = self.conn.execute("SELECT COUNT(*) FROM tmp_road_magnets").fetchone()

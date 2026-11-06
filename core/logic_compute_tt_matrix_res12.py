@@ -1,5 +1,5 @@
 # core/logic_compute_tt_matrix_res12.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
@@ -8,6 +8,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 import pyarrow as pa
+import pyarrow.parquet as pq
 
 from core.base_processor import BaseProcessor
 from core.mixins.compute_tt_matrix_res12 import (
@@ -15,7 +16,7 @@ from core.mixins.compute_tt_matrix_res12 import (
     TtMatrixValhallaClientMixin,
 )
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import log_perf
+from core.utils.utils_execution import heartbeat_monitor, log_perf
 
 logger = logging.getLogger(__name__)
 _TT_SQL_DIR = Path("core/sql/compute_tt_matrix_res12")
@@ -29,8 +30,9 @@ class ComputeTtMatrixRes12Processor(
     BaseProcessor,
 ):
     """
-    [REG-VAL-05], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
-    Hierarchical H3 Resolution 11/12 Valhalla Travel-Time Matrix & Flat Edges Processor.
+    [REG-VAL-05], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-43],
+    [GLOBAL-ARC-44], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
+    Hierarchical H3 Res 8/11/12 Valhalla Travel-Time Matrix & Streamed Flat Edges Processor.
     """
 
     def __init__(
@@ -38,42 +40,23 @@ class ComputeTtMatrixRes12Processor(
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
 
-    def _register_graph_arrow_views(
-        self,
-        local_edges: List[Tuple[int, int, str, int, int]],
-        macro_edges: List[Tuple[int, int, str, int, int]],
-        tc_routes: List[Tuple[int, int, int, float]],
-    ) -> None:
-        """1. Registers PyArrow zero-copy views for local Res 11 anchor edges, macro Res 9 edges, and transit/auto hub ratios."""
-        self.conn.register(
-            "v_tt_local_graph",
-            pa.Table.from_pydict({
-                "origin_res12": pa.array([r[0] for r in local_edges], type=pa.int64()),
-                "target_res12": pa.array([r[1] for r in local_edges], type=pa.int64()),
-                "mode": pa.array([r[2] for r in local_edges], type=pa.string()),
-                "travel_time_sec": pa.array([r[3] for r in local_edges], type=pa.int32()),
-                "network_dist_m": pa.array([r[4] for r in local_edges], type=pa.int32()),
-            }),
-        )
-        self.conn.register(
-            "v_tt_macro_graph",
-            pa.Table.from_pydict({
-                "parent_res9": pa.array([r[0] for r in macro_edges], type=pa.int64()),
-                "target_res12": pa.array([r[1] for r in macro_edges], type=pa.int64()),
-                "mode": pa.array([r[2] for r in macro_edges], type=pa.string()),
-                "travel_time_sec": pa.array([r[3] for r in macro_edges], type=pa.int32()),
-                "network_dist_m": pa.array([r[4] for r in macro_edges], type=pa.int32()),
-            }),
-        )
-        self.conn.register(
-            "v_tt_tc_routes",
-            pa.Table.from_pydict({
-                "parent_res9": pa.array([r[0] for r in tc_routes], type=pa.int64()),
-                "tt_transit_hub_s": pa.array([r[1] for r in tc_routes], type=pa.int32()),
-                "tt_auto_hub_s": pa.array([r[2] for r in tc_routes], type=pa.int32()),
-                "tc_vs_car_ratio": pa.array([r[3] for r in tc_routes], type=pa.float64()),
-            }),
-        )
+    @staticmethod
+    def _write_edge_chunk_parquet(
+        chunk_path: Path,
+        col0_name: str,
+        rows: List[Tuple[int, int, str, int, int]],
+        row_group_size: int,
+    ) -> int:
+        """1. Streams a single batch of Valhalla edges to a ZSTD-compressed Parquet chunk [GLOBAL-ARC-43]."""
+        tbl = pa.Table.from_pydict({
+            col0_name: pa.array([r[0] for r in rows], type=pa.int64()),
+            "target_res12": pa.array([r[1] for r in rows], type=pa.int64()),
+            "mode": pa.array([r[2] for r in rows], type=pa.string()),
+            "travel_time_sec": pa.array([r[3] for r in rows], type=pa.int32()),
+            "network_dist_m": pa.array([r[4] for r in rows], type=pa.int32()),
+        })
+        pq.write_table(tbl, chunk_path.as_posix(), compression="zstd", row_group_size=row_group_size)
+        return len(rows)
 
     def _create_empty_outputs(self, output_table_name: str, output_edges_table_name: str) -> None:
         self.create_empty_contract_relation(
@@ -92,8 +75,8 @@ class ComputeTtMatrixRes12Processor(
         output_edges_table_name: str = "out_res12_tt_edges",
     ) -> None:
         """
-        1. Prepares unique anchor_res11_h3_res12 sources, local Ring-4 targets, and macro Res 9 targets.
-        2. Queries Valhalla /sources_to_targets and materializes res12_tt_edges & res12_tt_matrix.
+        1. Prepares vectorized h3_res8 local/macro batches and streams Valhalla responses to Parquet chunks.
+        2. Assembles virtual VIEWs via create_chunks_view() and materializes res12_tt_edges & res12_tt_matrix.
         """
         t0 = time.time()
         if not magnet_index_expr or not magnet_features_expr:
@@ -103,9 +86,10 @@ class ComputeTtMatrixRes12Processor(
             self._create_empty_outputs(output_table_name, output_edges_table_name)
             return
 
-        local_batches, macro_srcs, macro_tgts = self._prepare_local_and_macro_batches(
-            magnet_index_expr, magnet_features_expr, hw_targets_expr
-        )
+        with heartbeat_monitor("35.1 Vectorized h3_res8 Targets Prep", "compute_tt_matrix_res12"):
+            local_batches, macro_batches, parent_origins = self._prepare_local_and_macro_batches(
+                magnet_index_expr, magnet_features_expr, hw_targets_expr
+            )
         if not local_batches:
             self._create_empty_outputs(output_table_name, output_edges_table_name)
             return
@@ -123,34 +107,60 @@ class ComputeTtMatrixRes12Processor(
         ref_d = str(self.config["global.transit_reference_date"]).strip().strip('"').strip("'")
         ref_t = str(self.config["global.transit_reference_time"]).strip().strip('"').strip("'")
         io_workers = max(1, min(16, int(self.config["global.io_max_workers"])))
+        rg_size = int(self.config["global.parquet_row_group_size"])
 
-        local_edges: List[Tuple[int, int, str, int, int]] = []
-        macro_edges: List[Tuple[int, int, str, int, int]] = []
-        with ThreadPoolExecutor(max_workers=io_workers) as pool:
-            f_loc = [pool.submit(self._call_valhalla_matrix_batch, api_url, m, s, t, timeout_s, src_step, tgt_step) for _, s, t in local_batches for m in ("pedestrian", "bicycle", "auto")]
-            f_mac = [pool.submit(self._call_valhalla_matrix_batch, api_url, m, macro_srcs, macro_tgts, timeout_s, src_step, tgt_step) for m in ("auto", "bicycle", "pedestrian") if macro_srcs and macro_tgts]
-            for f in as_completed(f_loc):
-                local_edges.extend(f.result())
-            for f in as_completed(f_mac):
-                macro_edges.extend(f.result())
+        _, chunks_dir = self.create_temp_workspace("tt_res12_edges")
+        loc_dir, mac_dir = chunks_dir / "local", chunks_dir / "macro"
+        loc_dir.mkdir(parents=True, exist_ok=True)
+        mac_dir.mkdir(parents=True, exist_ok=True)
+        self._write_edge_chunk_parquet(mac_dir / "chunk_0.parquet", "parent_res9", [], rg_size)
 
-        if not local_edges:
+        loc_total, loc_idx, mac_idx = 0, 0, 1
+        with heartbeat_monitor("35.2 Parallel h3_res8 Valhalla Matrix & Streaming Spill", "compute_tt_matrix_res12"):
+            with ThreadPoolExecutor(max_workers=io_workers) as pool:
+                f_loc = [pool.submit(self._call_valhalla_matrix_batch, api_url, m, s, t, timeout_s, src_step, tgt_step) for _, s, t in local_batches for m in ("pedestrian", "bicycle", "auto")]
+                f_mac = [pool.submit(self._call_valhalla_matrix_batch, api_url, m, ms, mt, timeout_s, src_step, tgt_step) for _, ms, mt in macro_batches for m in ("auto", "bicycle", "pedestrian")]
+                for f in as_completed(f_loc):
+                    rows = f.result()
+                    if rows:
+                        loc_total += self._write_edge_chunk_parquet(loc_dir / f"chunk_{loc_idx}.parquet", "origin_res12", rows, rg_size)
+                        loc_idx += 1
+                for f in as_completed(f_mac):
+                    m_rows = f.result()
+                    if m_rows:
+                        self._write_edge_chunk_parquet(mac_dir / f"chunk_{mac_idx}.parquet", "parent_res9", m_rows, rg_size)
+                        mac_idx += 1
+
+        if loc_total == 0:
             self._create_empty_outputs(output_table_name, output_edges_table_name)
             return
 
-        tc_routes = self._probe_valhalla_transit_vs_auto_routes(api_url, f"{ref_d}T{ref_t}", macro_srcs, hub_lat, hub_lon, timeout_s)
-        self._register_graph_arrow_views(local_edges, macro_edges, tc_routes)
-        for sql_fname in ("02_tt_matrix_and_edges.sql", "03_tt_matrix_pivot.sql"):
-            sql_tpl = (_TT_SQL_DIR / sql_fname).read_text(encoding="utf-8")
-            self.conn.execute(
-                self.render_sql(
-                    sql_tpl,
-                    output_edges_table_name=output_edges_table_name,
-                    output_table_name=output_table_name,
-                    hansen_beta=beta,
-                    transit_wait_penalty_sec=wait_pen_s,
-                    transit_tram_rail_speed_mps=tram_spd_mps,
-                    transit_bus_speed_mps=bus_spd_mps,
-                )
+        with heartbeat_monitor("35.3 Parallel Multimodal Hub Probing & SQL Pivot", "compute_tt_matrix_res12"):
+            tc_routes = self._probe_valhalla_transit_vs_auto_routes(
+                api_url, f"{ref_d}T{ref_t}", parent_origins, hub_lat, hub_lon, timeout_s, max_workers=io_workers
             )
+            self.create_chunks_view("v_tt_local_graph", loc_dir)
+            self.create_chunks_view("v_tt_macro_graph", mac_dir)
+            self.conn.register(
+                "v_tt_tc_routes",
+                pa.Table.from_pydict({
+                    "parent_res9": pa.array([r[0] for r in tc_routes], type=pa.int64()),
+                    "tt_transit_hub_s": pa.array([r[1] for r in tc_routes], type=pa.int32()),
+                    "tt_auto_hub_s": pa.array([r[2] for r in tc_routes], type=pa.int32()),
+                    "tc_vs_car_ratio": pa.array([r[3] for r in tc_routes], type=pa.float64()),
+                }),
+            )
+            for sql_fname in ("02_tt_matrix_and_edges.sql", "03_tt_matrix_pivot.sql"):
+                sql_tpl = (_TT_SQL_DIR / sql_fname).read_text(encoding="utf-8")
+                self.conn.execute(
+                    self.render_sql(
+                        sql_tpl,
+                        output_edges_table_name=output_edges_table_name,
+                        output_table_name=output_table_name,
+                        hansen_beta=beta,
+                        transit_wait_penalty_sec=wait_pen_s,
+                        transit_tram_rail_speed_mps=tram_spd_mps,
+                        transit_bus_speed_mps=bus_spd_mps,
+                    )
+                )
         log_perf("1. Hierarchical H3 Res 11/12 Valhalla Travel-Time Matrix & Edges", t0, "compute_tt_matrix_res12", conn=self.conn)

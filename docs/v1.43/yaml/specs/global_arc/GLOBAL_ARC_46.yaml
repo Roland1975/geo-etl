@@ -1,0 +1,10 @@
+# docs/v1.43/yaml/specs/global_arc/GLOBAL_ARC_46.yaml
+# VERSION ID: 04
+specifications:
+  - id: "GLOBAL-ARC-46"
+    perimeters:
+      - "GLOBAL"
+    title: "Real-Time Docker Cgroups Telemetry, Peak Tracking & Heartbeat Daemon"
+    description: "Abandon complet de psutil. Un thread démon unique restreint à MainProcess interroge /var/run/docker.sock en mode non-bloquant (stream=false&one-shot=true, ~2ms), maintient les valeurs instantanées et les pics (peak_cpu_percent, peak_ram_mb) dans /dev/shm/geo_etl_docker_stats.json, et émet un Heartbeat périodique toutes les 15s sur les étapes longues."
+    implementation: "core.telemetry_docker._ensure_telemetry_daemon(), reset_docker_peaks() & heartbeat_monitor()"
+    test_binding: "test_GLOBAL_ARC_46_no_psutil_telemetry.py"

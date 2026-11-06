@@ -1,8 +1,9 @@
 # core/mixins/compute_tt_matrix_res12/mixin_tt_valhalla_client.py
-# VERSION ID: 02
+# VERSION ID: 03
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import requests
 from requests.adapters import HTTPAdapter
 
@@ -12,7 +13,7 @@ logger = logging.getLogger(__name__)
 class TtMatrixValhallaClientMixin:
     """
     [REG-VAL-05] & [GLOBAL-ARC-39] Synchronous HTTP client helpers querying Valhalla
-    /sources_to_targets and /route for H3 Res 12 travel-time matrices.
+    /sources_to_targets and parallel /route probes for H3 Res 12 travel-time matrices.
     """
     config: Dict[str, Any]
 
@@ -64,34 +65,55 @@ class TtMatrixValhallaClientMixin:
         return rows
 
     @staticmethod
+    def _probe_single_parent_route(
+        api_url: str,
+        transit_dt: str,
+        origin: Tuple[int, float, float],
+        hub_lat: float,
+        hub_lon: float,
+        timeout_sec: int,
+    ) -> Optional[Tuple[int, int, int, float]]:
+        """1. Probes /route in auto and multimodal for a single parent Res 9 anchor."""
+        p_res9, lon, lat = origin
+        session = requests.Session()
+        try:
+            auto_p: Dict[str, Any] = {"locations": [{"lat": lat, "lon": lon}, {"lat": hub_lat, "lon": hub_lon}], "costing": "auto"}
+            tc_p: Dict[str, Any] = {"locations": [{"lat": lat, "lon": lon}, {"lat": hub_lat, "lon": hub_lon}], "costing": "multimodal", "date_time": {"type": 1, "value": transit_dt}}
+            r_auto = session.post(f"{api_url}/route", json=auto_p, timeout=timeout_sec)
+            r_tc = session.post(f"{api_url}/route", json=tc_p, timeout=timeout_sec)
+            if r_auto.status_code == 200 and r_tc.status_code == 200:
+                t_auto = int(round(float(r_auto.json().get("trip", {}).get("summary", {}).get("time", 0))))
+                t_tc = int(round(float(r_tc.json().get("trip", {}).get("summary", {}).get("time", 0))))
+                if t_auto > 0 and t_tc > 0:
+                    return (p_res9, t_tc, t_auto, round(t_tc / float(t_auto), 2))
+        except requests.RequestException:
+            return None
+        finally:
+            session.close()
+        return None
+
+    @classmethod
     def _probe_valhalla_transit_vs_auto_routes(
+        cls,
         api_url: str,
         transit_dt: str,
         parent_origins: List[Tuple[int, float, float]],
         hub_lat: float,
         hub_lon: float,
         timeout_sec: int,
+        max_workers: int = 8,
     ) -> List[Tuple[int, int, int, float]]:
-        """
-        1. Queries /route in auto and multimodal from each Res 9 anchor to the central hub.
-        2. Returns (parent_res9, tt_transit_s, tt_auto_s, tc_vs_car_ratio).
-        """
-        session = requests.Session()
+        """1. Executes parallel /route probes across parent_origins using ThreadPoolExecutor."""
+        if not parent_origins:
+            return []
         out: List[Tuple[int, int, int, float]] = []
-        try:
-            for p_res9, lon, lat in parent_origins:
-                auto_p: Dict[str, Any] = {"locations": [{"lat": lat, "lon": lon}, {"lat": hub_lat, "lon": hub_lon}], "costing": "auto"}
-                tc_p: Dict[str, Any] = {"locations": [{"lat": lat, "lon": lon}, {"lat": hub_lat, "lon": hub_lon}], "costing": "multimodal", "date_time": {"type": 1, "value": transit_dt}}
-                try:
-                    r_auto = session.post(f"{api_url}/route", json=auto_p, timeout=timeout_sec)
-                    r_tc = session.post(f"{api_url}/route", json=tc_p, timeout=timeout_sec)
-                    if r_auto.status_code == 200 and r_tc.status_code == 200:
-                        t_auto = int(round(float(r_auto.json().get("trip", {}).get("summary", {}).get("time", 0))))
-                        t_tc = int(round(float(r_tc.json().get("trip", {}).get("summary", {}).get("time", 0))))
-                        if t_auto > 0 and t_tc > 0:
-                            out.append((p_res9, t_tc, t_auto, round(t_tc / float(t_auto), 2)))
-                except requests.RequestException:
-                    continue
-        finally:
-            session.close()
+        with ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
+            futs = [
+                pool.submit(cls._probe_single_parent_route, api_url, transit_dt, orig, hub_lat, hub_lon, timeout_sec)
+                for orig in parent_origins
+            ]
+            for f in as_completed(futs):
+                res = f.result()
+                if res is not None:
+                    out.append(res)
         return out

@@ -1,5 +1,5 @@
 # tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import re
 from pathlib import Path
@@ -12,7 +12,7 @@ from tests.global_arc.ssot_sync.mixin_ssot_sync import SsotSyncSuiteMixin
 
 
 class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
-    """[GLOBAL-ARC-30] Bidirectional Code <-> SSOT YAML perimeters synchronization for ARC-36/43/44/48/49[cite: 1]."""
+    """[GLOBAL-ARC-30] Bidirectional Code <-> SSOT YAML perimeters synchronization for ARC-36/43/44/48/49."""
 
     def test_GLOBAL_ARC_30_bidirectional_perimeters_sync(self) -> None:
         cfg = load_config(apply_override=False)
@@ -27,9 +27,9 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
 
         udf_re = re.compile(
             r"\b(ST_Segmentize_UDF|ST_DumpPoints_UDF|ST_ExtractMultiParts_UDF|h3_latlng_to_cell_udf|"
-            r"h3_to_parent_udf|h3_to_children_udf|h3_cell_to_res15_centroid_udf|h3_polygon_wkb_to_cells_udf|"
-            r"h3_to_polygon_wkt|h3_cell_to_lat_udf|h3_cell_to_lng_udf|valhalla_isochrone_wkb_udf|"
-            r"adaptive_hull_arrow_udf|to_arrow_table|from_arrays)\b"
+            r"h3_to_parent_udf|h3_to_parent_macro|h3_to_children_udf|h3_grid_disk_udf|"
+            r"h3_polygon_wkb_to_cells_udf|h3_to_polygon_wkt|h3_cell_to_lat_udf|h3_cell_to_lng_udf|"
+            r"xxh64_int64_udf|to_arrow_table|from_arrays|from_pydict)\b"
         )
         view_re = re.compile(
             r"create_chunks_view\s*\(|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP\s+)?VIEW\s+\S+\s+AS\s+SELECT\s+\*\s+FROM\s+read_parquet\([^;]*\*\.parquet",
@@ -48,7 +48,7 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
             sql_c = "\n".join(
                 read_code_without_comments(sf, strip_sql_comments=True)
                 for sf in sorted(sql_dir.glob("*.sql"))
-            ) if sql_dir.exists() else "" 
+            ) if sql_dir.exists() else ""
             if "export_and_validate(" in exec_c or "ParquetContractValidator.validate_file(" in exec_c:
                 code_36.add(stage_id)
             if "strict_row_group=True" in exec_c or "ROW_GROUP_SIZE" in logic_c:

@@ -1,5 +1,5 @@
 # core/telemetry_docker.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import json
 import logging
@@ -11,15 +11,15 @@ import tempfile
 import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
-
 logger = logging.getLogger(__name__)
 _DOCKER_SOCK = Path("/var/run/docker.sock")
 _STATS_LOCK = threading.Lock()
 _DAEMON_STARTED = False
 _DAEMON_PID = 0
+_LAST_RESET_TS = 0.0
 _MEM_SNAPSHOT: Dict[str, Dict[str, float]] = {
-    "geo-etl": {"ram_mb": 0.0, "cpu_percent": 0.0},
-    "valhalla": {"ram_mb": 0.0, "cpu_percent": 0.0},
+    "geo-etl": {"ram_mb": 0.0, "cpu_percent": 0.0, "peak_ram_mb": 0.0, "peak_cpu_percent": 0.0},
+    "valhalla": {"ram_mb": 0.0, "cpu_percent": 0.0, "peak_ram_mb": 0.0, "peak_cpu_percent": 0.0},
 }
 _PREV_TICKS: Dict[str, Tuple[float, float]] = {}
 _SHM_CACHE_PATH = (
@@ -27,8 +27,6 @@ _SHM_CACHE_PATH = (
     if Path("/dev/shm").exists()
     else Path(tempfile.gettempdir()) / "geo_etl_docker_stats.json"
 )
-
-
 def _fetch_raw_container_stats(target_id: str) -> Dict[str, Any]:
     """[GLOBAL-ARC-46] Non-blocking one-shot HTTP/1.0 query on /var/run/docker.sock."""
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -49,8 +47,6 @@ def _fetch_raw_container_stats(target_id: str) -> Dict[str, Any]:
     if len(parts) < 2 or "200 OK" not in parts[0].decode("utf-8", errors="ignore"):
         raise ValueError(f"[GLOBAL-ARC-46] Docker API non-200 status for {target_id}")
     return json.loads(parts[1].decode("utf-8", errors="ignore").strip())
-
-
 def _sample_single_container(container_name: str) -> Optional[Dict[str, float]]:
     if not _DOCKER_SOCK.exists():
         return None
@@ -63,12 +59,10 @@ def _sample_single_container(container_name: str) -> Optional[Dict[str, float]]:
             stats = _fetch_raw_container_stats(socket.gethostname())
         except (OSError, ValueError):
             return None
-
     mem_stats = stats.get("memory_stats", {})
     mem_in = mem_stats.get("stats", {})
     cache = float(mem_in.get("inactive_file", mem_in.get("cache", 0.0)))
     ram_mb = max(0.0, float(mem_stats.get("usage", 0.0)) - cache) / (1024.0 * 1024.0)
-
     cpu_stats = stats.get("cpu_stats", {})
     cpu_u = cpu_stats.get("cpu_usage", {})
     cpu_total, sys_total = float(cpu_u.get("total_usage", 0.0)), float(cpu_stats.get("system_cpu_usage", 0.0))
@@ -77,13 +71,19 @@ def _sample_single_container(container_name: str) -> Optional[Dict[str, float]]:
     _PREV_TICKS[container_name] = (cpu_total, sys_total)
     cpu_pct = (((cpu_total - prev_cpu) / (sys_total - prev_sys)) * float(online_cpus) * 100.0) if (prev_sys > 0.0 and sys_total > prev_sys and cpu_total >= prev_cpu) else 0.0
     return {"ram_mb": round(ram_mb, 1), "cpu_percent": round(cpu_pct, 1)}
-
 def _refresh_all_containers_once() -> None:
-    updated: Dict[str, Any] = {"timestamp": time.time()}
+    updated: Dict[str, Any] = {"timestamp": time.time(), "reset_ts": _LAST_RESET_TS}
     for cname in ("geo-etl", "valhalla"):
         sample = _sample_single_container(cname)
+        prev = _MEM_SNAPSHOT[cname]
         if sample is not None:
-            _MEM_SNAPSHOT[cname] = sample
+            cur_ram, cur_cpu = sample["ram_mb"], sample["cpu_percent"]
+            pk_ram = max(float(prev.get("peak_ram_mb", 0.0)), cur_ram)
+            pk_cpu = max(float(prev.get("peak_cpu_percent", 0.0)), cur_cpu)
+            _MEM_SNAPSHOT[cname] = {
+                "ram_mb": cur_ram, "cpu_percent": cur_cpu,
+                "peak_ram_mb": round(pk_ram, 1), "peak_cpu_percent": round(pk_cpu, 1),
+            }
         updated[cname] = _MEM_SNAPSHOT[cname]
     try:
         _SHM_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -92,14 +92,19 @@ def _refresh_all_containers_once() -> None:
         os.replace(tmp_path, _SHM_CACHE_PATH)
     except OSError as e:
         logger.debug(f"Telemetry shm update skipped: {e}")
-
-
+def reset_docker_peaks() -> None:
+    """[GLOBAL-ARC-46] Resets peak CPU and RAM counters to current instantaneous values."""
+    global _LAST_RESET_TS
+    with _STATS_LOCK:
+        _LAST_RESET_TS = time.time()
+        for cname in ("geo-etl", "valhalla"):
+            cur = _MEM_SNAPSHOT[cname]
+            cur["peak_ram_mb"] = float(cur.get("ram_mb", 0.0))
+            cur["peak_cpu_percent"] = float(cur.get("cpu_percent", 0.0))
 def _telemetry_daemon_loop() -> None:
     while True:
         _refresh_all_containers_once()
         time.sleep(1.0)
-
-
 def _ensure_telemetry_daemon() -> None:
     """[GLOBAL-ARC-46] Starts a single background daemon thread strictly in MainProcess."""
     global _DAEMON_STARTED, _DAEMON_PID
@@ -115,26 +120,37 @@ def _ensure_telemetry_daemon() -> None:
         _refresh_all_containers_once()
         threading.Thread(target=_telemetry_daemon_loop, name="docker_telemetry", daemon=True).start()
         _DAEMON_STARTED, _DAEMON_PID = True, os.getpid()
-
-
 def get_docker_stats(container_name: str = "valhalla") -> Dict[str, float]:
+    default_stat = {"ram_mb": 0.0, "cpu_percent": 0.0, "peak_ram_mb": 0.0, "peak_cpu_percent": 0.0}
     if _DAEMON_STARTED and _DAEMON_PID == os.getpid():
-        return _MEM_SNAPSHOT.get(container_name, {"ram_mb": 0.0, "cpu_percent": 0.0})
+        return _MEM_SNAPSHOT.get(container_name, default_stat)
     if _SHM_CACHE_PATH.is_file():
         try:
             raw = _SHM_CACHE_PATH.read_text(encoding="utf-8").strip()
             data = json.loads(raw) if raw else {}
             if time.time() - float(data.get("timestamp", 0.0)) < 5.0 and isinstance(data.get(container_name), dict):
-                return {"ram_mb": float(data[container_name].get("ram_mb", 0.0)), "cpu_percent": float(data[container_name].get("cpu_percent", 0.0))}
+                c = data[container_name]
+                rm, cp = float(c.get("ram_mb", 0.0)), float(c.get("cpu_percent", 0.0))
+                return {
+                    "ram_mb": rm, "cpu_percent": cp,
+                    "peak_ram_mb": float(c.get("peak_ram_mb", rm)),
+                    "peak_cpu_percent": float(c.get("peak_cpu_percent", cp)),
+                }
         except (OSError, ValueError) as e:
             logger.debug(f"Telemetry shm read skipped: {e}")
     _ensure_telemetry_daemon()
-    return _MEM_SNAPSHOT.get(container_name, {"ram_mb": 0.0, "cpu_percent": 0.0})
-
+    return _MEM_SNAPSHOT.get(container_name, default_stat)
 def get_system_cpu() -> float:
     return float(get_docker_stats("geo-etl").get("cpu_percent", 0.0))
-
-
 def format_dual_docker_telemetry() -> str:
     geo, val = get_docker_stats("geo-etl"), get_docker_stats("valhalla")
-    return f"geo-etl: {geo['cpu_percent']:.1f}% CPU / {geo['ram_mb']:.1f} MB | valhalla: {val['cpu_percent']:.1f}% CPU / {val['ram_mb']:.1f} MB"
+    g_pk_cpu = geo.get("peak_cpu_percent", geo["cpu_percent"])
+    g_pk_ram = geo.get("peak_ram_mb", geo["ram_mb"])
+    v_pk_cpu = val.get("peak_cpu_percent", val["cpu_percent"])
+    v_pk_ram = val.get("peak_ram_mb", val["ram_mb"])
+    return (
+        f"geo-etl: {geo['cpu_percent']:.1f}% (peak: {g_pk_cpu:.1f}%) CPU / "
+        f"{geo['ram_mb']:.1f} MB (peak: {g_pk_ram:.1f} MB) | "
+        f"valhalla: {val['cpu_percent']:.1f}% (peak: {v_pk_cpu:.1f}%) CPU / "
+        f"{val['ram_mb']:.1f} MB (peak: {v_pk_ram:.1f} MB)"
+    )

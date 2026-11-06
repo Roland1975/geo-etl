@@ -1,8 +1,8 @@
 # core/mixins/build_super_magnet_store/mixin_daas_variables.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 import duckdb
 
 from core.audit.utils_audit_txt import get_top_level_struct_keys
@@ -13,18 +13,21 @@ _MAG_SQL_DIR = Path("core/sql/build_super_magnet_store")
 
 class MagnetDaasVariablesMixin(SchemaIntrospectionMixin):
     """
-    [REG-SUPER-01] & [GLOBAL-ARC-25] Computes the 24 DaaS urban/socio-economic variables,
-    4 confidence scores, division_lookup, super_magnet_index, and super_magnet_features.
+    [REG-SUPER-01] & [GLOBAL-ARC-25] Micro-Brique 18.3: Computes h3_res8 localized nuisance distances,
+    24 DaaS urban/socio-economic variables, 4 confidence scores, division_lookup, and final tables.
     """
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
 
     def _build_daas_morpho_and_road_canopy(
-        self: Any, road_src_expr: str, out_div_lookup_table: str
+        self: Any,
+        road_src_expr: str,
+        out_div_lookup_table: str,
+        flt_tables: Optional[Dict[str, str]] = None,
     ) -> None:
         """
         1. Executes the BOSA 3D floor cascade and aggregates H3 Res 9 urban morphology.
-        2. Computes length-weighted road stress, dead-end ratio, canopy, and division_lookup.
+        2. Computes road stress, dead-end ratio, canopy, h3_res8 nuisance distances, and division_lookup.
         """
         r9_area = float(self.config["build_super_magnet_store.h3_res9_avg_area_m2"])
         fl_h = float(self.config["build_super_magnet_store.default_floor_height_m"])
@@ -50,6 +53,10 @@ class MagnetDaasVariablesMixin(SchemaIntrospectionMixin):
         else:
             dead_cte = "SELECT 0::BIGINT AS h3_res9, 0.0::DOUBLE AS dead_end_node_ratio WHERE 1=0"
 
+        empty_road = "(SELECT ''::VARCHAR AS id, 0::BIGINT AS h3_cell, NULL::GEOMETRY('EPSG:3812') AS geometry, {'class': NULL, 'route_type': NULL} AS misc WHERE 1=0)"
+        rt_expr = (flt_tables["transit_route"] if (flt_tables and "transit_route" in flt_tables) else empty_road)
+        fb = self.config["build_super_magnet_store.default_nuisance_fallbacks_m"]
+
         s5 = (_MAG_SQL_DIR / "05_daas_morpho_road_nuisance.sql").read_text(encoding="utf-8")
         self.conn.execute(
             self.render_sql(
@@ -64,6 +71,15 @@ class MagnetDaasVariablesMixin(SchemaIntrospectionMixin):
                 has_spd_expr=has_spd_e,
                 road_src_expr=road_src_expr,
                 dead_end_cte_sql=dead_cte,
+                hw_road_expr=road_src_expr,
+                flt_route_expr=rt_expr,
+                fb_mw=float(fb["motorway"]),
+                fb_pr=float(fb["primary"]),
+                fb_rl=float(fb["rail"]),
+                fb_tr=float(fb["tram"]),
+                fb_bu=float(fb["bus"]),
+                fb_in=float(fb["industrial"]),
+                fb_nl=float(fb["nightlife"]),
                 out_div_lookup_table=out_div_lookup_table,
             )
         )
