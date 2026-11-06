@@ -1,5 +1,5 @@
 # core/mixins/build_super_magnet_store/mixin_magnet_grid.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -79,6 +79,8 @@ class MagnetGridMixin(SchemaIntrospectionMixin):
         self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_div_contours_all AS {c_sql}")
         br_expr = div_bridge_expr if (div_bridge_expr and self.get_relation_columns(div_bridge_expr)) else "(SELECT 0::BIGINT AS h3_cell, 0::INTEGER AS hierarchy_level, ''::VARCHAR AS division_id, ''::VARCHAR AS name, ''::VARCHAR AS name_fr, ''::VARCHAR AS name_nl WHERE 1=0)"
 
+        hab_classes = [str(c).strip() for c in self.config["build_super_magnet_store.habitable_roads_classes"] if str(c).strip()]
+        hab_in = ", ".join(f"'{c}'" for c in hab_classes) if hab_classes else "'primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'pedestrian'"
         s1 = (_MAG_SQL_DIR / "01_magnets_and_divisions.sql").read_text(encoding="utf-8")
         self.conn.execute(
             self.render_sql(
@@ -89,6 +91,7 @@ class MagnetGridMixin(SchemaIntrospectionMixin):
                 speed_expr=speed_e,
                 cobble_expr=cobble_e,
                 road_src_expr=road_src_expr,
+                habitable_roads_in=hab_in,
                 default_speed_case_sql=default_speed_sql,
                 road_densify_step_m=float(self.config["build_super_magnet_store.road_densify_step_m"]),
                 div_bridge_expr=br_expr,

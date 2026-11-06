@@ -1,5 +1,5 @@
 # core/mixins/build_super_magnet_store/mixin_magnet_facade_links.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from pathlib import Path
 from typing import Any, Dict, Optional, Set
@@ -136,6 +136,7 @@ class MagnetFacadeLinksMixin(SchemaIntrospectionMixin):
                 bld_fallback_max_dist_m=float(self.config["build_super_magnet_store.bld_fallback_max_dist_m"]),
                 hw_road_expr=hw_expr, flt_route_expr=rt_expr,
                 fb_mw=float(fb["motorway"]), fb_pr=float(fb["primary"]),
-                fb_rl=float(fb["rail"]), fb_in=float(fb["industrial"]), fb_nl=float(fb["nightlife"]),
+                fb_rl=float(fb["rail"]), fb_tr=float(fb["tram"]), fb_bu=float(fb["bus"]),
+                fb_in=float(fb["industrial"]), fb_nl=float(fb["nightlife"]),
             )
         )

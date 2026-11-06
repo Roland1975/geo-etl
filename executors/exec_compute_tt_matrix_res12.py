@@ -1,5 +1,5 @@
 # executors/exec_compute_tt_matrix_res12.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -37,6 +37,9 @@ class ComputeTtMatrixRes12Executor(BaseExecutor):
             _ = self.config[f"{self.dag_id}.valhalla_api_url"]
             _ = self.config[f"{self.dag_id}.local_ring_k"]
             _ = self.config[f"{self.dag_id}.hansen_gravity_beta"]
+            _ = self.config[f"{self.dag_id}.transit_wait_penalty_sec"]
+            _ = self.config[f"{self.dag_id}.transit_tram_rail_speed_mps"]
+            _ = self.config[f"{self.dag_id}.transit_bus_speed_mps"]
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}")
             raise KeyError(

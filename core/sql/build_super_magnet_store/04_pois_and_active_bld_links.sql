@@ -1,5 +1,5 @@
 -- core/sql/build_super_magnet_store/04_pois_and_active_bld_links.sql
--- VERSION ID: 01
+-- VERSION ID: 03
 -- [REG-SUPER-01] Snaps POIs (with crossroads lexical matching), unites 3 building link sources, and enriches 3D BOSA cascade.
 
 CREATE OR REPLACE TEMP TABLE tmp_poi_magnet_links AS
@@ -75,15 +75,16 @@ FROM act a FULL OUTER JOIN fb f ON a.entity_id = f.entity_id;
 
 CREATE OR REPLACE TEMP TABLE tmp_daas_nuisance_res12 AS
 WITH u_geom AS (
-    SELECT (SELECT ST_Union_Agg(geometry) FROM {hw_road_expr} WHERE CAST(misc.class AS VARCHAR) IN ('motorway', 'trunk')) AS g_mw,
-        (SELECT ST_Union_Agg(geometry) FROM {hw_road_expr} WHERE CAST(misc.class AS VARCHAR) = 'primary') AS g_pr,
-        (SELECT ST_Union_Agg(geometry) FROM {flt_route_expr} WHERE CAST(misc.route_type AS VARCHAR) IN ('2', 'route_rail', 'rail')) AS g_rl,
-        (SELECT ST_Union_Agg(geometry) FROM tmp_master_buildings WHERE raw_subtype = 'industrial') AS g_in,
-        (SELECT ST_Union_Agg(ST_Point(m.x_3812, m.y_3812)) FROM tmp_poi_magnet_links p JOIN tmp_road_magnets m ON p.h3_res12 = m.h3_res12 WHERE p.primary_cat IN ('bar', 'pub', 'nightclub', 'fast_food_restaurant')) AS g_nl
+    SELECT (SELECT ST_Union_Agg(geometry) FROM {hw_road_expr} WHERE CAST(misc.class AS VARCHAR) IN ('motorway', 'trunk') HAVING COUNT(*) > 0) AS g_mw,
+        (SELECT ST_Union_Agg(geometry) FROM {hw_road_expr} WHERE CAST(misc.class AS VARCHAR) = 'primary' HAVING COUNT(*) > 0) AS g_pr,
+        (SELECT ST_Union_Agg(geometry) FROM {flt_route_expr} WHERE CAST(misc.route_type AS VARCHAR) IN ('2', 'route_rail', 'rail') HAVING COUNT(*) > 0) AS g_rl,
+        (SELECT ST_Union_Agg(geometry) FROM {flt_route_expr} WHERE CAST(misc.route_type AS VARCHAR) IN ('0', 'route_tram', 'tram') HAVING COUNT(*) > 0) AS g_tr,
+        (SELECT ST_Union_Agg(geometry) FROM {flt_route_expr} WHERE CAST(misc.route_type AS VARCHAR) IN ('3', 'route_bus', 'bus') HAVING COUNT(*) > 0) AS g_bu,
+        (SELECT ST_Union_Agg(geometry) FROM tmp_master_buildings WHERE raw_subtype = 'industrial' HAVING COUNT(*) > 0) AS g_in,
+        (SELECT ST_Union_Agg(ST_Point(m.x_3812, m.y_3812)) FROM tmp_poi_magnet_links p JOIN tmp_road_magnets m ON p.h3_res12 = m.h3_res12 WHERE p.primary_cat IN ('bar', 'pub', 'nightclub', 'fast_food_restaurant') HAVING COUNT(*) > 0) AS g_nl
 )
-SELECT m.h3_res12, ROUND(COALESCE(ST_Distance(m.pt_0d_3812, u.g_mw), {fb_mw}), 1)::DOUBLE AS dist_motorway_track_m,
-    ROUND(COALESCE(ST_Distance(m.pt_0d_3812, u.g_pr), {fb_pr}), 1)::DOUBLE AS dist_primary_track_m,
-    ROUND(COALESCE(ST_Distance(m.pt_0d_3812, u.g_rl), {fb_rl}), 1)::DOUBLE AS dist_rail_track_m,
-    ROUND(COALESCE(ST_Distance(m.pt_0d_3812, u.g_in), {fb_in}), 1)::DOUBLE AS dist_industrial_m,
-    ROUND(COALESCE(ST_Distance(m.pt_0d_3812, u.g_nl), {fb_nl}), 1)::DOUBLE AS dist_nightlife_m
+SELECT m.h3_res12, ROUND(COALESCE(CASE WHEN NOT ST_IsEmpty(u.g_mw) THEN ST_Distance(m.pt_0d_3812, u.g_mw) END, {fb_mw}), 1)::DOUBLE AS dist_motorway_track_m,
+    ROUND(COALESCE(CASE WHEN NOT ST_IsEmpty(u.g_pr) THEN ST_Distance(m.pt_0d_3812, u.g_pr) END, {fb_pr}), 1)::DOUBLE AS dist_primary_track_m, ROUND(COALESCE(CASE WHEN NOT ST_IsEmpty(u.g_rl) THEN ST_Distance(m.pt_0d_3812, u.g_rl) END, {fb_rl}), 1)::DOUBLE AS dist_rail_track_m,
+    ROUND(COALESCE(CASE WHEN NOT ST_IsEmpty(u.g_tr) THEN ST_Distance(m.pt_0d_3812, u.g_tr) END, {fb_tr}), 1)::DOUBLE AS dist_tram_track_m, ROUND(COALESCE(CASE WHEN NOT ST_IsEmpty(u.g_bu) THEN ST_Distance(m.pt_0d_3812, u.g_bu) END, {fb_bu}), 1)::DOUBLE AS dist_bus_route_m,
+    ROUND(COALESCE(CASE WHEN NOT ST_IsEmpty(u.g_in) THEN ST_Distance(m.pt_0d_3812, u.g_in) END, {fb_in}), 1)::DOUBLE AS dist_industrial_m, ROUND(COALESCE(CASE WHEN NOT ST_IsEmpty(u.g_nl) THEN ST_Distance(m.pt_0d_3812, u.g_nl) END, {fb_nl}), 1)::DOUBLE AS dist_nightlife_m
 FROM tmp_road_magnets m CROSS JOIN u_geom u;

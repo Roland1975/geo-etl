@@ -1,5 +1,5 @@
 -- core/sql/build_super_magnet_store/01_magnets_and_divisions.sql
--- VERSION ID: 01
+-- VERSION ID: 02
 -- [REG-SUPER-01], [GLOBAL-ARC-10] & [GLOBAL-ARC-49] ST_ClosestPoint 1:1 H3 Res 12 road magnets, Res 11/9 anchors & 0D xxh64 divisions.
 
 CREATE OR REPLACE TEMP TABLE tmp_merged_roads AS
@@ -7,7 +7,7 @@ WITH raw_hab AS (
     SELECT {road_id_expr}::VARCHAR AS segment_id, COALESCE(CAST(misc.class AS VARCHAR), 'unclassified') AS road_class,
         COALESCE(NULLIF(TRIM(CAST(misc.subclass AS VARCHAR)), ''), COALESCE(CAST(misc.class AS VARCHAR), 'unclassified')) AS road_subclass,
         {st_fr_expr} AS street_fr, {st_nl_expr} AS street_nl, {speed_expr} AS seg_speed_kmh, {cobble_expr} AS is_cobble, geometry
-    FROM {road_src_expr} WHERE geometry IS NOT NULL AND COALESCE(CAST(misc.class AS VARCHAR), '') NOT IN ('motorway', 'service')
+    FROM {road_src_expr} WHERE geometry IS NOT NULL AND COALESCE(CAST(misc.class AS VARCHAR), 'unclassified') IN ({habitable_roads_in}) AND COALESCE(CAST(misc.subclass AS VARCHAR), '') NOT IN ('sidewalk', 'crosswalk')
 ),
 grouped AS (
     SELECT segment_id,

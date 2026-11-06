@@ -1,5 +1,5 @@
 # core/logic_compute_tt_matrix_res12.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
@@ -115,6 +115,9 @@ class ComputeTtMatrixRes12Processor(
         src_step = int(self.config["compute_tt_matrix_res12.valhalla_matrix_src_chunk"])
         tgt_step = int(self.config["compute_tt_matrix_res12.valhalla_matrix_tgt_chunk"])
         beta = float(self.config["compute_tt_matrix_res12.hansen_gravity_beta"])
+        wait_pen_s = int(self.config["compute_tt_matrix_res12.transit_wait_penalty_sec"])
+        tram_spd_mps = float(self.config["compute_tt_matrix_res12.transit_tram_rail_speed_mps"])
+        bus_spd_mps = float(self.config["compute_tt_matrix_res12.transit_bus_speed_mps"])
         hub_lat = float(self.config["compute_tt_matrix_res12.central_hub_lat"])
         hub_lon = float(self.config["compute_tt_matrix_res12.central_hub_lon"])
         ref_d = str(self.config["global.transit_reference_date"]).strip().strip('"').strip("'")
@@ -137,13 +140,17 @@ class ComputeTtMatrixRes12Processor(
 
         tc_routes = self._probe_valhalla_transit_vs_auto_routes(api_url, f"{ref_d}T{ref_t}", macro_srcs, hub_lat, hub_lon, timeout_s)
         self._register_graph_arrow_views(local_edges, macro_edges, tc_routes)
-        s2 = (_TT_SQL_DIR / "02_tt_matrix_and_edges.sql").read_text(encoding="utf-8")
-        self.conn.execute(
-            self.render_sql(
-                s2,
-                output_edges_table_name=output_edges_table_name,
-                output_table_name=output_table_name,
-                hansen_beta=beta,
+        for sql_fname in ("02_tt_matrix_and_edges.sql", "03_tt_matrix_pivot.sql"):
+            sql_tpl = (_TT_SQL_DIR / sql_fname).read_text(encoding="utf-8")
+            self.conn.execute(
+                self.render_sql(
+                    sql_tpl,
+                    output_edges_table_name=output_edges_table_name,
+                    output_table_name=output_table_name,
+                    hansen_beta=beta,
+                    transit_wait_penalty_sec=wait_pen_s,
+                    transit_tram_rail_speed_mps=tram_spd_mps,
+                    transit_bus_speed_mps=bus_spd_mps,
+                )
             )
-        )
         log_perf("1. Hierarchical H3 Res 11/12 Valhalla Travel-Time Matrix & Edges", t0, "compute_tt_matrix_res12", conn=self.conn)

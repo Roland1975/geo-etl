@@ -1,5 +1,5 @@
 # tests/reg/super_entity/test_REG_SUPER_01_magnet_store_res12.py
-# VERSION ID: 03
+# VERSION ID: 05
 
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import get_stage_run_dir
@@ -79,10 +79,12 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
         )
 
         idx_row = self.db.execute(
-            f"SELECT COUNT(*), BOOL_OR(has_tram), BOOL_OR(has_bosa_address), MIN(daas_confidence_score) > 0 "
+            f"SELECT COUNT(*), BOOL_OR(has_tram), BOOL_OR(has_bosa_address), MIN(daas_confidence_score) > 0, "
+            f"MIN(dist_tram_track_m) >= 0.0, MIN(dist_bus_route_m) == 1000.0, "
+            f"MIN(dist_rail_track_m) == 2000.0, MIN(dist_industrial_m) == 2000.0 "
             f"FROM read_parquet('{pq_idx.as_posix()}')"
         ).fetchone()
-        assert idx_row is not None and int(idx_row[0]) >= 1 and idx_row[1] is True and idx_row[2] is True and idx_row[3] is True
+        assert idx_row is not None and int(idx_row[0]) >= 1 and all(idx_row[1:])
 
         roles = {
             str(r[0])

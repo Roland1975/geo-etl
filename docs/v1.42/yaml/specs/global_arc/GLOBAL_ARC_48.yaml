@@ -1,0 +1,11 @@
+# docs/v1.42/yaml/specs/global_arc/GLOBAL_ARC_48.yaml
+# VERSION ID: 07
+specifications:
+  - id: "GLOBAL-ARC-48"
+    perimeters:
+      - "build_entity_store"
+      - "build_entity_clipped_store"
+    title: "GIL Destruction via Spawn ProcessPoolExecutor"
+    description: "Les étapes CPU-bound géométriques et H3 (build_entity_store et build_entity_clipped_store) distribuent leurs lots via ProcessPoolExecutor en contexte 'spawn' (BaseMapReduceProcessor.run_spawn_process_pool()) avec confinement strict de chaque worker à 1 thread C++ (pa.set_cpu_count(1), PRAGMA threads=1)."
+    implementation: "BaseMapReduceProcessor.run_spawn_process_pool() & init_worker_connection()"
+    test_binding: "test_GLOBAL_ARC_48_spawn_pools_enforcement.py, test_GLOBAL_ARC_30_perimeters_sync.py"

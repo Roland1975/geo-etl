@@ -1,5 +1,5 @@
 -- core/sql/build_super_magnet_store/06_socio_and_final_tables.sql
--- VERSION ID: 01
+-- VERSION ID: 02
 CREATE OR REPLACE TEMP TABLE tmp_daas_socio_res9 AS
 WITH poi_chains AS (SELECT LOWER(COALESCE(NULLIF(TRIM(brand_name), ''), NULLIF(TRIM(name_fr), ''), '')) AS clean_label, COUNT(*) AS occ_cnt FROM tmp_poi_magnet_links GROUP BY 1),
 poi_scored AS (
@@ -61,7 +61,7 @@ SELECT m.magnet_id::VARCHAR AS magnet_id, m.h3_res12::BIGINT AS h3_res12, m.h3_r
     COALESCE(rt.has_tram, FALSE)::BOOLEAN AS has_tram, COALESCE(rt.has_bus, FALSE)::BOOLEAN AS has_bus,
     COALESCE(mo.built_coverage_2d, 0.0)::DOUBLE AS built_coverage_2d, COALESCE(mo.floor_area_ratio_3d, 0.0)::DOUBLE AS floor_area_ratio_3d, COALESCE(mo.height_harmony_cv, 0.0)::DOUBLE AS height_harmony_cv, COALESCE(mo.residential_purity_3d, 0.0)::DOUBLE AS residential_purity_3d,
     COALESCE(rc.calm_street_ratio, 0.5)::DOUBLE AS calm_street_ratio, COALESCE(rc.traffic_stress_index, 2.0)::DOUBLE AS traffic_stress_index, COALESCE(rc.dead_end_node_ratio, 0.0)::DOUBLE AS dead_end_node_ratio, COALESCE(rc.cobblestone_ratio, 0.0)::DOUBLE AS cobblestone_ratio, COALESCE(rc.true_canopy_ratio, 0.0)::DOUBLE AS true_canopy_ratio,
-    nu.dist_motorway_track_m, nu.dist_primary_track_m, nu.dist_rail_track_m, nu.dist_industrial_m, nu.dist_nightlife_m,
+    nu.dist_motorway_track_m, nu.dist_primary_track_m, nu.dist_rail_track_m, nu.dist_tram_track_m, nu.dist_bus_route_m, nu.dist_industrial_m, nu.dist_nightlife_m,
     COALESCE(so.poi_shannon_entropy, 0.0)::DOUBLE AS poi_shannon_entropy, COALESCE(so.independent_poi_ratio, 0.0)::DOUBLE AS independent_poi_ratio, COALESCE(so.affluence_brand_score, {score_neutral})::DOUBLE AS affluence_brand_score, COALESCE(so.day_vs_night_ratio, 0.5)::DOUBLE AS day_vs_night_ratio, COALESCE(so.med_specialist_ratio, 0.0)::DOUBLE AS med_specialist_ratio, COALESCE(so.local_gradient_k3, 0.0)::DOUBLE AS local_gradient_k3,
     COALESCE(mo.conf_3d_morpho, 0.35)::DOUBLE AS conf_3d_morpho, COALESCE(rc.conf_road_attrs, 0.50)::DOUBLE AS conf_road_attrs, COALESCE(so.conf_socio_poi, 0.0)::DOUBLE AS conf_socio_poi,
     ROUND((COALESCE(mo.conf_3d_morpho, 0.35) + COALESCE(rc.conf_road_attrs, 0.50) + COALESCE(so.conf_socio_poi, 0.0)) / 3.0, 4)::DOUBLE AS daas_confidence_score,

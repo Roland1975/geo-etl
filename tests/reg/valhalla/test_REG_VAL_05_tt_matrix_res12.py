@@ -1,5 +1,5 @@
 # tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -59,6 +59,8 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
                 {"entity_id": "'park_1'", "entity_role": "'LAND_USE'", "primary_cat": "'park'", "secondary_cat": "'park'", "tuple_slug": "'lu_park__park'", "magnet_id": f"'{hex(c12_b)[2:]}'", "magnet_ids": f"['{hex(c12_b)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_b}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
                 {"entity_id": "'groc_1'", "entity_role": "'POI'", "primary_cat": "'food_and_beverage_store'", "secondary_cat": "'grocery_store'", "tuple_slug": "'poi_food_and_beverage_store__grocery_store'", "magnet_id": f"'{hex(c12_b)[2:]}'", "magnet_ids": f"['{hex(c12_b)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_b}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
                 {"entity_id": "'sncb_1'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'SNCB'", "secondary_cat": "'stop_rail'", "tuple_slug": "'stop_sncb__stop_rail'", "magnet_id": f"'{hex(c12_b)[2:]}'", "magnet_ids": f"['{hex(c12_b)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_b}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
+                {"entity_id": "'tram_1'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'STIB'", "secondary_cat": "'stop_tram'", "tuple_slug": "'stop_stib__stop_tram'", "magnet_id": f"'{hex(c12_b)[2:]}'", "magnet_ids": f"['{hex(c12_b)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_b}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
+                {"entity_id": "'bus_1'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'STIB'", "secondary_cat": "'stop_bus'", "tuple_slug": "'stop_stib__stop_bus'", "magnet_id": f"'{hex(c12_b)[2:]}'", "magnet_ids": f"['{hex(c12_b)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_b}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
             ],
         )
         self.db.execute(f"COPY mock_mag_feat TO '{(mag_dir / 'super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
@@ -97,7 +99,9 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
             self.db, edges_pq, ParquetContractValidator.get_tt_edges_res12_contract(), require_misc=False
         )
         row = self.db.execute(
-            f"SELECT COUNT(*), MIN(tt1_park_walk_s), MAX(gravity_food_walk) > 0, MIN(tc_vs_car_ratio) "
+            f"SELECT COUNT(*), MIN(tt1_park_walk_s), MIN(tt1_park_transit_s) <= MIN(tt1_park_walk_s), "
+            f"MIN(tt1_tram_stop_walk_s) > 0, MIN(tt1_bus_stop_walk_s) > 0, MIN(tt1_sncb_rail_transit_s) > 0, "
+            f"MIN(quiet_tram_access_ratio) > 0, MAX(gravity_food_walk) > 0, MIN(tc_vs_car_ratio) "
             f"FROM read_parquet('{tt_pq.as_posix()}')"
         ).fetchone()
-        assert row == (2, 120, True, 1.0)
+        assert row == (2, 120, True, True, True, True, True, True, 1.0)
