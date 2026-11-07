@@ -1,0 +1,11 @@
+# docs/v1.46/yaml/specs/reg/REG_DL_01.yaml
+# VERSION ID: 04
+specifications:
+  - id: "REG-DL-01"
+    perimeters:
+      - "ingest_overture_transit"
+      - "build_division_store"
+    title: "Data-Driven Semantic Mapping, Standard-Gauge Rail Hygiene & Administrative Divisions"
+    description: "Le mapping des schémas bruts Overture (release 2026-10-21.0 : taxonomy.primary, operating_status, BOSA address_levels, bilinguisme FR/NL et thèmes divisions_division / divisions_division_area) est dicté par semantic_mapping du YAML SSOT avec remplacement des cordes GTFS SNCB par les voies ferrées physiques Overture (subtype='rail', class='standard_gauge', hors tram/service), filtrage ST_Intersects sur le TOI et exclusion maritime dès ingest_overture_transit. L'étape build_division_store consolide les 5 niveaux hiérarchiques (L1..L5) et la table de pont H3 Res 9."
+    implementation: "core/logic_ingest_overture_transit.py & executors/exec_build_division_store.py"
+    test_binding: "test_REG_DL_01_semantic_mapping.py, test_REG_DL_01_division_store_and_cube.py"

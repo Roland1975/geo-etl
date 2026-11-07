@@ -1,0 +1,16 @@
+# docs/v1.46/yaml/specs/global_arc/GLOBAL_ARC_31.yaml
+# VERSION ID: 13
+specifications:
+  - id: "GLOBAL-ARC-31"
+    category: "Code Quality & Token Economy"
+    title: "Code Deduplication, Orthogonal Mixins, Micro-SQL (< 50L), Functional core/utils/ (1-2 def) & Predictive Fractal Auditor"
+    perimeters:
+      - "GLOBAL"
+    business_logic: >
+      Structure core/, executors/ et tools/ en sous-packages de Mixins OOP orthogonaux
+      (core/mixins/<dag_id|base_*>/mixin_*.py, executors/mixins/<dag_id|base_*>/mixin_*.py, tools/mixins/<cible>/mixin_*.py),
+      éclate core/utils/ en sous-packages de micro-modules fonctionnels stateless (1 à 2 def max par fichier),
+      interdit toute requête SQL inline >= 10 lignes dans les fichiers .py au profit de micro-fichiers
+      core/sql/**/*.sql <= 50 lignes chaînés par TEMP VIEW/MACRO, et pilote l'abaissement des plafonds
+      fractals via tools/audit_fractal.py (make audit-fractal) et config/ini/00_global.ini.
+    test_binding: "test_GLOBAL_ARC_31_continuous_audits_trigger.py, test_GLOBAL_ARC_31_code_deduplication.py, test_GLOBAL_ARC_31_guardrails.py, test_GLOBAL_ARC_31_sync_headers_relocation.py, test_GLOBAL_ARC_31_mixin_mro_integrity.py, test_GLOBAL_ARC_31_workspace_integrity.py, test_GLOBAL_ARC_31_audit_workspace_cli.py"

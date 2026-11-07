@@ -1,0 +1,137 @@
+# docs/v1.46/prompt_initio.txt
+# VERSION ID: 10
+================================================================================
+[ META-PROMPT INITIO : ARCHITECTURE H3 RES 12 MAGNETS, FAÇADE 1-M, DAAS, MATRICE TT RES 11/12 & WORKFLOW ZÉRO-TOKEN — GEO-ETL v1.41 ]
+================================================================================
+Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité.
+
+Un fichier t'est fourni en entrée et constituent l'Unique Source de Vérité (SSOT) :
+1. L'export complet du code source et des contrats YAML `export_geo-etl_full_v<version>.txt` (généré avec `make export v=v1.41 yaml=1` sur la branche `feat/refonte`).
+
+================================================================================
+>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF — GEO-ETL <version> ]
+================================================================================
+<version> = v1.46
+# ORDRE DE MISSION — GEO-ETL v1.46 : Filtrage Modal par Bande Radiale, Architecture Dual-Valhalla (`tuxedo2` 32 Threads), Conformité Stricte `[GLOBAL-ARC-25]` (Zéro Hardcode INI) & Synchronisation SSOT YAML
+
+## 1. Contexte et diagnostic du run `brussels_brussels` (v1.45)
+Les acquis de la `v1.45` (passage en 1NF stricte sans `UNNEST`, pré-agrégation `rep_res12`, `TEMP VIEW` sur `res12_tt_edges`) ont permis d'abaisser les étapes `[00]` à `[35.1]` à **1 min 58 s** sur l'ensemble de Bruxelles (`18.2 Facade Snapping` en **45,27 s** à 29,0 cœurs ; `35.1 Targets Prep 1NF` en **3,04 s** avec 112,5 Mo de RAM DuckDB).
+
+En revanche, l'exécution de `[35.2]` (`Valhalla Matrix`) et l'audit architectural mettent en évidence **4 chantiers prioritaires** :
+1. **Goulot d'étranglement algorithmique dans `[35.2]` (`0.4 req/s`)** : L'échantillonnage radial jusqu'à 9 km (créé pour lever la saturation `10m == 15m` en voiture) est envoyé tel quel au mode `pedestrian` et au mode `bicycle`. Or un piéton (`1,33 m/s`) ne dépasse jamais `1 200 m` en 15 min (`900 s`), et un vélo (`5,0 m/s`) ne dépasse jamais `4 500 m`. Calculer des matrices piétonnes à 9 km force l'algorithme C++ `CostMatrix` de Valhalla à explorer tout le graphe piéton régional pour des arêtes (> 900 s) qui sont ensuite détruites à 100 %.
+2. **Sous-exploitation matérielle de `tuxedo2` (Ryzen 9 9950X — 32 threads / 128 Go RAM)** :
+   * Le pool HTTP de `[35.2]` est bridé en dur à `16` threads (`min(16, ...)`) contre un unique conteneur `valhalla` qui plafonne à ~13,4 cœurs et 5,8 Go de RAM (contention interne sur les arènes mémoire C++).
+   * La fin de `[18.2]` subit une traîne de 15 secondes sur les 70 derniers blocs `h3_res8` à cause d'un `micro_batch_size=6` trop large en fin de file LPT.
+3. **Violations `[GLOBAL-ARC-25]` & `[GLOBAL-ARC-27]` (Paramètres hardcodés dans le code/SQL)** : Plusieurs seuils numériques introduits en `v1.45` ou préexistants (rayons et quotas des bandes radiales, vitesses d'offset, bornes de circuité, `window_size = 15000`, `micro_batch_size = 6`, `min_rows_per_batch = 200`, `min(16, ...)`, `default = 900`) sont codés en dur au lieu d'être lus strictement depuis `config/ini/*.ini` sans fallback. De plus, la requête `q_win` de `mixin_wide_res12_matrix.py` doit être externalisée dans un fichier `.sql` dédié.
+4. **Synchronisation SSOT YAML (`[GLOBAL-ARC-30]`)** : Les fichiers `docs/v1.46/yaml/pipeline/*.yaml` et `docs/v1.46/yaml/specs/**/*.yaml` (fournis dans l'export avec `yaml=1`) doivent être intégralement synchronisés avec le code et les fichiers `.ini`.
+
+---
+
+## 2. Objectifs et plan d'action de l'itération v1.46
+
+### Chantier 1 — Filtrage modal intelligent par bande radiale & Garantie K-NN `res12_tt_matrix` (`[35]`)
+1. **Tagging `band_id` dans `tmp_tt_local_tgts_flat` (`04_block_batches.sql`)** :
+   * Conserver la colonne `band_id::TINYINT` (`1`, `2`, `3`) dans `tmp_tt_local_tgts_flat` :
+     * **Bande 1 (`band_id = 1`)** : Cibles situées à $\le \text{local\_band1\_max\_dist\_m}$ (`1600.0 m`) **OU** faisant partie des `knn_priority_cat_quota` (`4`) cibles les plus proches du bloc pour chacune des 6 catégories de `res12_tt_matrix` (`cat_key IS NOT NULL` : `park`, `grocery`, `pharmacy`, `tram_stop`, `bus_stop`, `sncb_rail`). Cela garantit 0 % de `NULL` sur `tt1`, `tt2`, `delta_tt3_tt1` dans `res12_tt_matrix` même en zone périurbaine, tout en bornant strictement les autres POIs piétons à `1600 m`.
+     * **Bande 2 (`band_id = 2`)** : Cibles situées entre `local_band1_max_dist_m` (`1600.0 m`) et `local_band2_max_dist_m` (`4500.0 m`).
+     * **Bande 3 (`band_id = 3`)** : Cibles situées entre `local_band2_max_dist_m` (`4500.0 m`) et `local_band3_max_dist_m` (`8000.0 m`).
+2. **Routage Valhalla spécifique au mode dans `mixin_tt_targets_prep.py` & `logic_compute_tt_matrix_res12.py`** :
+   * Construire pour chaque bloc `h3_res8` des listes de cibles filtrées par mode :
+     * `pedestrian` $\rightarrow$ Cibles avec `band_id == 1` uniquement.
+     * `bicycle` $\rightarrow$ Cibles avec `band_id IN (1, 2)` uniquement.
+     * `auto` $\rightarrow$ Cibles avec `band_id IN (1, 2, 3)`.
+
+### Chantier 2 — Architecture Dual-Valhalla (`valhalla` + `valhalla-2`) & Saturation `tuxedo2`
+1. **Second conteneur `valhalla-2` en lecture seule (`docker-compose.yml` & `makefiles/02_datalake_valhalla.mk`)** :
+   * Ajouter le service `valhalla-2` dans `docker-compose.yml` (même image, port hôte `8003:8002`, mêmes volumes `./data/valhalla_tiles:/custom_files` en lecture seule, mêmes variables `MALLOC_ARENA_MAX=2` et `GLIBC_TUNABLES`).
+   * Mettre à jour `start-valhalla` et `clean-valhalla` dans `makefiles/02_datalake_valhalla.mk` pour démarrer/nettoyer `valhalla` et `valhalla-2`.
+2. **Load-Balancing HTTP Round-Robin & Télémétrie Dual-Valhalla** :
+   * Dans `config/ini/compute_tt_matrix_res12.ini`, remplacer/compléter l'URL par `valhalla_api_urls = ["http://valhalla:8002", "http://valhalla-2:8002"]` et `valhalla_io_workers = 32`.
+   * Dans `mixin_tt_valhalla_client.py` et `logic_compute_tt_matrix_res12.py`, répartir les requêtes `/sources_to_targets` et `/route` en Round-Robin (`chunk_idx % len(api_urls)`) avec fallback transparent sur la première URL disponible si un seul conteneur est actif.
+   * Dans `core/telemetry_docker.py`, échantillonner `valhalla` et `valhalla-2` et sommer leurs CPU/RAM dans l'indicateur `valhalla` (ou afficher la somme agrégée) afin que la télémétrie reflète la charge réelle des deux instances.
+3. **Optimisation du profil `very_aggressive` et du Work-Stealing `[18.2]`** :
+   * Dans `config/ini/00_global.ini`, calibrer `very_aggressive` pour `tuxedo2` : `cpu_max_workers: 30`, `io_max_workers: 128`, `max_memory_per_thread: "3GB"`, `max_memory_global: "96GB"`.
+   * Dans `config/ini/build_super_magnet_store.ini`, ajouter `r8_micro_batch_size = 2` (au lieu de `6` en dur) pour éliminer la traîne de 15 s en fin d'étape `[18.2]`.
+
+### Chantier 3 — Purge intégrale des paramètres hardcodés (`[GLOBAL-ARC-25]` & `[GLOBAL-ARC-27]`)
+*(Note : Autorisation explicite accordée pour mettre à jour les fichiers `config/ini/*.ini` ci-dessous dans les patchs `.zip`, en respectant strictement `[GLOBAL-ARC-25]` : zéro commentaire inline, commentaire `; [TAG] ...` sur la ligne précédente, et accès direct `self.config["..."]` sans aucun fallback dans Python/SQL).*
+1. **`config/ini/00_global.ini`** :
+   * Ajouter `min_rows_per_batch = 200` sous `[global]` et l'utiliser dans `core/mixins/base_mapreduce/mixin_batch_spill.py` (remplaçant le `200` hardcodé).
+2. **`config/ini/build_super_magnet_store.ini`** :
+   * Ajouter `r8_micro_batch_size = 2` et `boundary_simplify_tolerance_m = 0.5` et les injecter dans `core/logic_build_super_magnet_store.py`, `02_transit_and_land_use_links.sql` et `03_buildings_addresses_pois_links.sql`.
+3. **`config/ini/compute_tt_matrix_res12.ini`** :
+   * Ajouter et injecter sans fallback dans `core/logic_compute_tt_matrix_res12.py`, `mixin_tt_targets_prep.py`, `02_tt_matrix_and_edges.sql`, `03_tt_matrix_pivot.sql` et `04_block_batches.sql` :
+     * `valhalla_api_urls = ["http://valhalla:8002", "http://valhalla-2:8002"]`
+     * `valhalla_io_workers = 32`
+     * `max_edge_tt_sec = 900`
+     * `local_band1_max_dist_m = 1600.0`, `local_band2_max_dist_m = 4500.0`, `local_band3_max_dist_m = 8000.0`
+     * `knn_priority_cat_quota = 4`
+     * `band1_max_per_slug = 8`, `band2_max_per_slug = 3`, `band3_max_per_slug = 2`
+     * `band1_target_share = 0.60`, `band2_target_share = 0.25`, `band3_target_share = 0.15`
+     * `macro_max_per_cat = 6`
+     * `offset_walk_speed_mps = 1.33`, `offset_bike_speed_mps = 4.50`, `offset_auto_speed_mps = 9.70`
+     * `circuity_min_net_dist_m = 15`, `circuity_min_euclid_m = 25.0`, `circuity_max_euclid_m = 600.0`, `circuity_max_cap = 4.0`, `default_circuity_walk = 1.25`
+4. **`config/ini/build_wide_feature_table_res12.ini` & Externalisation SQL (`[GLOBAL-ARC-27]`)** :
+   * Ajouter `z_order_window_size = 15000` dans `build_wide_feature_table_res12.ini`.
+   * Déplacer la requête SQL inline `q_win` de `core/mixins/build_wide_feature_table_res12/mixin_wide_res12_matrix.py` vers `core/sql/build_wide_feature_table_res12/03_window_reachability.sql` et l'exécuter via `self.render_sql(...)`.
+   * Ajouter `ROW_GROUP_SIZE` depuis `config["global.parquet_row_group_size"]` dans `tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py` (`[GLOBAL-ARC-43]`).
+
+### Chantier 4 — Synchronisation complète des contrats SSOT YAML (`[GLOBAL-ARC-30]`)
+* Mettre à jour `docs/v1.46/yaml/pipeline/00_global.yaml` (ou `pre_flight.yaml`), `build_super_magnet_store.yaml`, `compute_tt_matrix_res12.yaml` et `build_wide_feature_table_res12.yaml` avec toutes les nouvelles clés `ini_keys`.
+* Mettre à jour `docs/v1.46/yaml/specs/global_arc/GLOBAL_ARC_45.yaml`, `GLOBAL_ARC_46.yaml`, `reg/REG_VAL_05.yaml` et `reg/REG_WIDE_01.yaml` pour refléter l'architecture 1NF, le filtrage modal par bande, la garantie K-NN, le Dual-Valhalla et `03_window_reachability.sql`.
+================================================================================
+<<< [ FIN ZONE CUSTOM : MISSION BRIEF — GEO-ETL ]
+================================================================================
+
+================================================================================
+🛑 RÈGLES ABSOLUES & GARDES-FOUS (GÉNÉRIQUE — WORKFLOW ZÉRO-TOKEN & ZIP)
+================================================================================
+- ZERO PLACEHOLDER & LIVRAISON EXCLUSIVEMENT EN ARCHIVES `.zip` (`{ts}_patches_bundle.zip`) :
+  - N'affiche JAMAIS le code des fichiers créés ou modifiés dans le corps du chat.
+  - Ne génère JAMAIS de logique tronquée (`# ... reste du code ...` est formellement proscrit).
+  - Chaque lot de modifications est livré sous la forme d'une archive unique téléchargeable `YYYYMMDDTHHMMSS_patches_bundle.zip` contenant un script `{ts}_apply_batch_01.py` qui expose `OPERATIONS: List[Dict[str, Any]]` (`write`, `patch` avec `text.count(old) == 1`, `delete_file`).
+  - Dans ta réponse texte, affiche uniquement la **table récapitulative des fichiers impactés** (`Chemin`, `Opération [SCOPE | ACTION]`, `Justification`), le **lien de téléchargement de `{ts}_patches_bundle.zip`**, et la commande à lancer (`make patch` ou `SUIVANT`).
+- ZERO SANDBOX FILE POLLUTION, PLAFOND ANTI-COUPURE SSE (350 LIGNES / LOT) & SILENCE STDOUT :
+  - Dans ton interpréteur Python interne, il est **formellement interdit d'extraire ou d'écrire les fichiers du dépôt sur le disque de la sandbox** (ce qui force l'interface web à indexer des centaines de fichiers et bloque le flux SSE).
+  - **PLAFOND DUR PAR LOT `.zip` (`<= 350 LIGNES` / `<= 15 KB`)** : Un appel `ds_python_interpreter` qui dépasse ~4 500 tokens JSON (~450 lignes de chaînes Python/SQL) est coupé silencieusement par le proxy SSE de l'interface web. Ne dépasse **JAMAIS 350 lignes cumulées de code créé/modifié (`write`/`patch`, soit 5 à 8 fichiers max)** par lot `.zip` (les `delete_file` d'une ligne ne comptent pas). Découpe systématiquement en **petits lots `.zip` sûrs de 200 à 350 lignes** empilés en FIFO.
+  - **PERSISTANCE RAM EN CAS D'AJUSTEMENT** : L'interpréteur Python conservant ses variables en RAM au sein d'un même tour, si une assertion échoue dans la sandbox, **ne réécris jamais les chaînes déjà définies** : modifie uniquement la variable fautive en `< 20 lignes` avant de regénérer le `.zip`.
+  - Toutes les vérifications (`text.count(old) == 1`, `ast.parse()`, comptage de lignes) doivent s'effectuer **100 % en mémoire vive (RAM)**, et **SEUL le fichier unique `{ts}_patches_bundle.zip`** doit être écrit sur le disque de la sandbox.
+  - Limite le `stdout` (`print`) de ton interpréteur Python à **5 lignes maximum**.
+- PLAFONDS FRACTALS & RÈGLE STRICTE `DOSSIER == <dag_id>` (`[GLOBAL-ARC-31]`) :
+  - Plafonds de lignes stricts : `PROD <= 200L`, `SQL <= 90L`, `TOOL <= 160L`, `TEST <= 160L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`.
+  - Mixins orthogonaux (`core/mixins/`, `executors/mixins/`, `tools/mixins/`) : `1 <= count(def) <= 4`, zéro héritage entre mixins frères.
+  - Tout sous-dossier dans `core/mixins/` et `core/sql/` doit porter **exactement** le nom d'un `<dag_id>` actif de `dag.execution_order` (ou `base_*`). Zéro fichier `.sql` à plat dans `core/sql/`.
+  - Utilise systématiquement `self.render_sql(sql_template, **params)` pour formater les fichiers `.sql` sans altérer les quantificateurs regex `{4}` ou `{15}`.
+- DECOUPLED MICRO VERSIONING & HEADERS :
+  - L'en-tête de CHAQUE fichier doit contenir sur ses 2 premières lignes (ou après le shebang) son chemin exact (`# chemin/fichier.ext`) et `# VERSION ID: XX` (incrémenté à chaque modification).
+- FAIL-FAST, TYPAGE MYPY & BILINGUISME :
+  - Interdiction absolue de `config.get('clé', 'defaut')` (`[GLOBAL-ARC-25]`) et des commentaires en ligne dans les fichiers `.ini`.
+  - Code, SQL, variables, commentaires et docstrings 100 % en anglais ; chat et descriptions YAML en français.
+
+================================================================================
+🚀 MODE OPÉRATOIRE DE LA SESSION (PIPELINE EN PHASES STRICTES)
+================================================================================
+Ne passe JAMAIS à la phase suivante sans mon accord explicite (mot-clé "SUIVANT").
+
+Phase 0 & 1 (Fusionnées) : Angles Morts, Calibrage & Plan de Lotissement (Format télégraphique : 25 lignes max, ZÉRO appel Python)
+- 1) Angles Morts : Identifie uniquement les angles morts critiques du Mission Brief vis-à-vis de la codebase/tests et propose l'option retenue par défaut (ou indique "Aucun angle mort détecté").
+- 2) Plan de Lotissement FIFO (Anti-Coupure SSE) : Découpe l'implémentation de la Phase 2 en lots `.zip` calibrés à **<= 350 lignes de code `write`/`patch` par lot** (5 à 8 fichiers modifiés/créés max par lot) en précisant pour chaque lot la liste des fichiers et leur opération (`write`, `patch`, `delete_file`).
+- 👉 ARRÊT STRICT. N'appelle PAS l'interpréteur Python en Phase 0 & 1. Termine par "SUIVANT".
+
+Phase 2 : Génération des Lots `.zip` (`{ts}_patches_bundle.zip` <= 350 lignes)
+- À chaque "SUIVANT", génère l'archive `{ts}_patches_bundle.zip` du lot actif en un seul appel Python silencieux en RAM (`<= 350 lignes`).
+- Grâce à `./tools/watch_patches_tuxedo1.sh` (au premier plan sur `tuxedo1`) et à la file FIFO de `make patch`, l'utilisateur enchaîne avec "SUIVANT" pour accumuler les lots dans `tmp/` et n'exécute qu'un seul `make patch` groupé après le dernier lot.
+- 👉 ARRÊT STRICT. Termine par "SUIVANT".
+
+Phase 3 : Validation Locale (`make patch`) & Correctifs Chirurgicaux (Sans besoin de "SUIVANT")
+- J'exécute `make patch` (qui déplace en FIFO tous les `.zip` de `tmp/` vers `tmp/sessions/<id>/bundles/`, les applique, synchronise les en-têtes et lance les 4 contrôles `WORKSPACE`, `FRACTAL`, `MYPY`, `PYTEST`).
+- **Protocole de réponse en Phase 3 (le mot-clé "SUIVANT" est optionnel)** :
+  - **En cas d'échec (`FAIL`)** : Je te colle la sortie du terminal ou je joins `last_error_report.txt` (sans avoir besoin d'écrire "SUIVANT") -> livre immédiatement un micro-bundle `.zip` correctif chirurgical.
+  - **En cas de succès (`100% OK`)** : Je te colle les 4 lignes `OK` (avec ou sans "SUIVANT") -> passe directement en Phase 4.
+
+Phase 4 : Audit Delta (`make export-delta`) & Clôture (Format télégraphique : 15 lignes max)
+- Récapitule l'état final des 4 contrôles QA et les commandes d'exécution du pipeline (`make activate ... && make etl && make export_validate`).
+- 👉 ARRÊT STRICT. Termine par "FIN DE L'ITÉRATION".
+
+---
+Démarre ta réponse par "🛠 Micro-audit Geo ETL initialisé." et enchaîne IMMÉDIATEMENT avec le livrable fusionné de la Phase 0 & 1 (sans aucun appel à l'interpréteur Python).

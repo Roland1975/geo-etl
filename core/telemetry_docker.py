@@ -1,5 +1,5 @@
 # core/telemetry_docker.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import json
 import logging
@@ -79,7 +79,17 @@ def _sample_single_container(container_name: str) -> Optional[Dict[str, float]]:
 def _refresh_all_containers_once() -> None:
     updated: Dict[str, Any] = {"timestamp": time.time(), "reset_ts": _LAST_RESET_TS}
     for cname in ("geo-etl", "valhalla"):
-        sample = _sample_single_container(cname)
+        if cname == "valhalla":
+            s1, s2 = _sample_single_container("valhalla"), _sample_single_container("valhalla-2")
+            sample = (
+                {
+                    "ram_mb": round((s1["ram_mb"] if s1 else 0.0) + (s2["ram_mb"] if s2 else 0.0), 1),
+                    "cpu_percent": round((s1["cpu_percent"] if s1 else 0.0) + (s2["cpu_percent"] if s2 else 0.0), 1),
+                }
+                if (s1 is not None or s2 is not None) else None
+            )
+        else:
+            sample = _sample_single_container(cname)
         prev = _MEM_SNAPSHOT[cname]
         if sample is not None:
             cur_ram, cur_cpu = sample["ram_mb"], sample["cpu_percent"]

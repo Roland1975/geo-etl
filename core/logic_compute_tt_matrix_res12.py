@@ -1,5 +1,5 @@
 # core/logic_compute_tt_matrix_res12.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
@@ -95,7 +95,7 @@ class ComputeTtMatrixRes12Processor(
             self._create_empty_outputs(output_table_name, output_edges_table_name)
             return
 
-        api_url = str(self.config["compute_tt_matrix_res12.valhalla_api_url"])
+        api_urls = [str(u) for u in self.config["compute_tt_matrix_res12.valhalla_api_urls"]]
         timeout_s = int(self.config["compute_tt_matrix_res12.valhalla_timeout_sec"])
         src_step = int(self.config["compute_tt_matrix_res12.valhalla_matrix_src_chunk"])
         tgt_step = int(self.config["compute_tt_matrix_res12.valhalla_matrix_tgt_chunk"])
@@ -107,7 +107,7 @@ class ComputeTtMatrixRes12Processor(
         hub_lon = float(self.config["compute_tt_matrix_res12.central_hub_lon"])
         ref_d = str(self.config["global.transit_reference_date"]).strip().strip('"').strip("'")
         ref_t = str(self.config["global.transit_reference_time"]).strip().strip('"').strip("'")
-        io_workers = max(1, min(16, int(self.config["global.io_max_workers"])))
+        io_workers = max(1, min(int(self.config["compute_tt_matrix_res12.valhalla_io_workers"]), int(self.config["global.io_max_workers"])))
         rg_size = int(self.config["global.parquet_row_group_size"])
 
         _, chunks_dir = self.create_temp_workspace("tt_res12_edges")
@@ -116,18 +116,22 @@ class ComputeTtMatrixRes12Processor(
         mac_dir.mkdir(parents=True, exist_ok=True)
         self._write_edge_chunk_parquet(mac_dir / "chunk_0.parquet", "parent_res9", [], rg_size)
 
-        total_reqs = len(local_batches) * 3 + len(macro_batches) * 3
+        tasks_spec = [
+            ("loc", m, s, t_map[m])
+            for _, s, t_map in local_batches for m in ("pedestrian", "bicycle", "auto") if t_map.get(m)
+        ] + [
+            ("mac", m, ms, mt_map["auto"])
+            for _, ms, mt_map in macro_batches for m in ("auto", "bicycle", "pedestrian") if mt_map.get("auto")
+        ]
+        total_reqs = len(tasks_spec)
         tracker = ProgressTracker(total=max(1, total_reqs), in_flight=min(io_workers, max(1, total_reqs)), unit="req")
         loc_total, loc_idx, mac_idx = 0, 0, 1
         with heartbeat_monitor("35.2 Parallel h3_res8 Valhalla Matrix & Streaming Spill", "compute_tt_matrix_res12", tracker=tracker):
             with ThreadPoolExecutor(max_workers=io_workers) as pool:
                 fut_map = {
-                    pool.submit(self._call_valhalla_matrix_batch, api_url, m, s, t, timeout_s, src_step, tgt_step): "loc"
-                    for _, s, t in local_batches for m in ("pedestrian", "bicycle", "auto")
+                    pool.submit(self._call_valhalla_matrix_batch, api_urls, m, s, t, timeout_s, src_step, tgt_step, idx): kind
+                    for idx, (kind, m, s, t) in enumerate(tasks_spec)
                 }
-                for _, ms, mt in macro_batches:
-                    for m in ("auto", "bicycle", "pedestrian"):
-                        fut_map[pool.submit(self._call_valhalla_matrix_batch, api_url, m, ms, mt, timeout_s, src_step, tgt_step)] = "mac"
                 for f in as_completed(fut_map):
                     kind = fut_map[f]
                     rows = f.result()
@@ -147,7 +151,7 @@ class ComputeTtMatrixRes12Processor(
 
         with heartbeat_monitor("35.3 Parallel Multimodal Hub Probing & SQL Pivot", "compute_tt_matrix_res12"):
             tc_routes = self._probe_valhalla_transit_vs_auto_routes(
-                api_url, f"{ref_d}T{ref_t}", parent_origins, hub_lat, hub_lon, timeout_s, max_workers=io_workers
+                api_urls, f"{ref_d}T{ref_t}", parent_origins, hub_lat, hub_lon, timeout_s, max_workers=io_workers
             )
             self.create_chunks_view("v_tt_local_graph", loc_dir)
             self.create_chunks_view("v_tt_macro_graph", mac_dir)
@@ -160,7 +164,8 @@ class ComputeTtMatrixRes12Processor(
                     "tc_vs_car_ratio": pa.array([r[3] for r in tc_routes], type=pa.float64()),
                 }),
             )
-            max_edge_sec = max((int(p["contour"]) * 60 for p in self.config["global.routing_profiles"]), default=900)
+            cfg_max_edge = int(self.config["compute_tt_matrix_res12.max_edge_tt_sec"])
+            max_edge_sec = max([cfg_max_edge] + [int(p["contour"]) * 60 for p in self.config["global.routing_profiles"]])
             for sql_fname in ("02_tt_matrix_and_edges.sql", "03_tt_matrix_pivot.sql"):
                 sql_tpl = (_TT_SQL_DIR / sql_fname).read_text(encoding="utf-8")
                 self.conn.execute(
@@ -173,6 +178,14 @@ class ComputeTtMatrixRes12Processor(
                         transit_tram_rail_speed_mps=tram_spd_mps,
                         transit_bus_speed_mps=bus_spd_mps,
                         max_edge_tt_sec=max_edge_sec,
+                        offset_walk_mps=float(self.config["compute_tt_matrix_res12.offset_walk_speed_mps"]),
+                        offset_bike_mps=float(self.config["compute_tt_matrix_res12.offset_bike_speed_mps"]),
+                        offset_auto_mps=float(self.config["compute_tt_matrix_res12.offset_auto_speed_mps"]),
+                        circ_min_net_m=int(self.config["compute_tt_matrix_res12.circuity_min_net_dist_m"]),
+                        circ_min_euclid_m=float(self.config["compute_tt_matrix_res12.circuity_min_euclid_m"]),
+                        circ_max_euclid_m=float(self.config["compute_tt_matrix_res12.circuity_max_euclid_m"]),
+                        circ_max_cap=float(self.config["compute_tt_matrix_res12.circuity_max_cap"]),
+                        default_circ_walk=float(self.config["compute_tt_matrix_res12.default_circuity_walk"]),
                     )
                 )
         log_perf("35.3 Parallel Multimodal Hub Probing & SQL Pivot", t0, "compute_tt_matrix_res12", conn=self.conn)

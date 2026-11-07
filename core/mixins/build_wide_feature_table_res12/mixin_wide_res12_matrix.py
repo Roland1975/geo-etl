@@ -1,10 +1,13 @@
 # core/mixins/build_wide_feature_table_res12/mixin_wide_res12_matrix.py
-# VERSION ID: 04
+# VERSION ID: 05
 
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 import numpy as np
 import pyarrow as pa
+
+_WIDE12_WIN_SQL = Path("core/sql/build_wide_feature_table_res12/03_window_reachability.sql")
 
 
 class WideRes12MatrixMixin:
@@ -16,7 +19,7 @@ class WideRes12MatrixMixin:
     config: Dict[str, Any]
 
     def _compute_mode_profile_matrices(
-        self,
+        self: Any,
         tt_edges_expr: str,
         h3_r12_vec: np.ndarray,
         num_r12: int,
@@ -37,7 +40,8 @@ class WideRes12MatrixMixin:
             for m_name, c_list in mode_contours.items()
             for c_min in c_list
         }
-        window_size = 15000
+        window_size = int(self.config["build_wide_feature_table_res12.z_order_window_size"])
+        win_tpl = _WIDE12_WIN_SQL.read_text(encoding="utf-8")
         for m_name, c_list in mode_contours.items():
             sorted_c = sorted(c_list)
             max_sec = max(sorted_c) * 60
@@ -48,11 +52,16 @@ class WideRes12MatrixMixin:
             for start_idx in range(0, num_r12, window_size):
                 end_idx = min(num_r12 - 1, start_idx + window_size - 1)
                 r12_lo, r12_hi = int(h3_r12_vec[start_idx]), int(h3_r12_vec[end_idx])
-                q_win = (
-                    f"WITH win_min AS (SELECT s.r12_idx::INTEGER AS r12_idx, t.slug_idx::SMALLINT AS slug_idx, t.entity_idx, MIN(e.travel_time_sec)::SMALLINT AS min_tt "
-                    f"FROM {tt_edges_expr} e JOIN tmp_wide12_spine s ON e.origin_res12 = s.h3_res12 JOIN tmp_wide12_entity_res12_targets t ON e.target_res12 = t.target_res12 "
-                    f"WHERE s.r12_idx BETWEEN {start_idx} AND {end_idx} AND e.origin_res12 BETWEEN {r12_lo} AND {r12_hi} AND e.mode = '{m_name}' AND e.travel_time_sec <= {max_sec} GROUP BY 1, 2, 3) "
-                    f"SELECT r12_idx, slug_idx::INTEGER AS slug_idx, {cnt_proj} FROM win_min GROUP BY 1, 2"
+                q_win = self.render_sql(
+                    win_tpl,
+                    tt_edges_expr=tt_edges_expr,
+                    start_idx=start_idx,
+                    end_idx=end_idx,
+                    r12_lo=r12_lo,
+                    r12_hi=r12_hi,
+                    m_name=m_name,
+                    max_sec=max_sec,
+                    cnt_proj=cnt_proj,
                 )
                 win_res = self.conn.execute(q_win).fetchnumpy()
                 if len(win_res["r12_idx"]) > 0:

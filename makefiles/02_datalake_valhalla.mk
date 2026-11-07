@@ -1,5 +1,5 @@
 # makefiles/02_datalake_valhalla.mk
-# VERSION ID: 03
+# VERSION ID: 04
 
 fetch-overture:
 	@echo "=================================================="
@@ -73,6 +73,6 @@ build-valhalla: build-support build-tiles build-extract build-transit build-extr
 	@echo "✅ VALHALLA FULL BUILD COMPLETE."
 
 start-valhalla:
-	@echo "🚀 STARTING VALHALLA SERVER..."
-	@$(COMPOSE) up -d valhalla
-	@echo "✅ Server started (Port 8002)."
+	@echo "🚀 STARTING DUAL VALHALLA SERVERS (valhalla & valhalla-2)..."
+	@$(COMPOSE) up -d valhalla valhalla-2
+	@echo "✅ Dual Valhalla servers started (Ports 8002 & 8003)."

@@ -1,5 +1,5 @@
 -- core/sql/compute_tt_matrix_res12/01_targets_and_parents.sql
--- VERSION ID: 04
+-- VERSION ID: 05
 -- [REG-VAL-05], [GLOBAL-ARC-10] & [GLOBAL-ARC-45] 1NF scalar H3 Res 12 road magnets, local targets, and macro targets.
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_road_magnets AS
@@ -73,6 +73,7 @@ CREATE OR REPLACE TEMP TABLE tmp_tt_unique_local_targets AS
 SELECT
     target_res12, FIRST(target_res9) AS target_res9, FIRST(target_res8) AS target_res8,
     FIRST(tuple_slug) AS primary_slug,
+    FIRST(cat_key) FILTER (WHERE cat_key IS NOT NULL) AS cat_key,
     BOOL_OR(cat_key IS NOT NULL OR is_food_slug) AS is_priority_slug,
     FIRST(lon) AS lon, FIRST(lat) AS lat, FIRST(x_3812) AS x_3812, FIRST(y_3812) AS y_3812
 FROM tmp_tt_local_features GROUP BY 1;

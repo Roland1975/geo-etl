@@ -1,5 +1,5 @@
 -- core/sql/build_super_magnet_store/02_transit_and_land_use_links.sql
--- VERSION ID: 03
+-- VERSION ID: 04
 -- [REG-SUPER-01] Worker-scoped transit routes/stops & simplified BBOX-pruned land_use ST_Boundary links per h3_res8 block.
 
 CREATE OR REPLACE TEMP TABLE tmp_mag_ring9 AS
@@ -55,7 +55,7 @@ WITH grouped AS (
 SELECT entity_id, has_name,
     CASE WHEN NOT has_name AND (raw_sub IN ('park', 'recreation', 'garden', 'nature_reserve', 'protected') OR raw_cls IN ('park', 'recreation', 'garden', 'nature_reserve')) THEN 'green_space_unnamed' ELSE raw_sub END AS primary_cat,
     raw_cls AS secondary_cat, name_fr, name_nl, h3_r9, cells_r9, geometry,
-    ST_Boundary(ST_SimplifyPreserveTopology(geometry, 0.5)) AS boundary_geom, ST_Area(geometry) AS area_m2,
+    ST_Boundary(ST_SimplifyPreserveTopology(geometry, {boundary_simplify_tolerance_m})) AS boundary_geom, ST_Area(geometry) AS area_m2,
     ST_X(ST_Centroid(geometry)) AS cx, ST_Y(ST_Centroid(geometry)) AS cy,
     ST_XMin(geometry) AS xmin, ST_XMax(geometry) AS xmax, ST_YMin(geometry) AS ymin, ST_YMax(geometry) AS ymax
 FROM grouped WHERE {owner_lu_r8_filter} AND (has_name OR ST_Area(geometry) >= {min_unnamed_green_area_m2} OR (raw_sub NOT IN ('park', 'recreation', 'garden', 'nature_reserve', 'protected') AND raw_cls NOT IN ('park', 'recreation', 'garden', 'nature_reserve')));

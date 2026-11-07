@@ -1,5 +1,5 @@
 -- core/sql/build_super_magnet_store/03_buildings_addresses_pois_links.sql
--- VERSION ID: 03
+-- VERSION ID: 04
 -- [REG-SUPER-01] Worker-scoped master buildings & BOSA short-circuit (via_facade -> direct_pt on orphans only).
 
 CREATE OR REPLACE TEMP TABLE tmp_master_buildings AS
@@ -9,7 +9,7 @@ SELECT {ent_bld_id_expr}::VARCHAR AS entity_id, COALESCE(b.has_name, FALSE)::BOO
     COALESCE(NULLIF(TRIM(CAST(b.misc.class AS VARCHAR)), ''), 'unclassified') AS raw_class,
     {bld_name_fr_expr} AS name_fr, {bld_name_nl_expr} AS name_nl, {bld_height_expr} AS raw_height_m, {bld_floors_expr} AS raw_floors,
     b.h3_cell::BIGINT AS h3_r9, ({bld_owner_r8_filter})::BOOLEAN AS is_owner_r8, b.geometry::GEOMETRY('EPSG:3812') AS geometry,
-    ST_Boundary(ST_SimplifyPreserveTopology(b.geometry, 0.5)) AS boundary_geom,
+    ST_Boundary(ST_SimplifyPreserveTopology(b.geometry, {boundary_simplify_tolerance_m})) AS boundary_geom,
     ST_Centroid(b.geometry) AS centroid_3812, ST_X(ST_Centroid(b.geometry)) AS cx, ST_Y(ST_Centroid(b.geometry)) AS cy,
     ST_Area(b.geometry)::DOUBLE AS area_2d_m2,
     ST_XMin(b.geometry) AS xmin, ST_XMax(b.geometry) AS xmax, ST_YMin(b.geometry) AS ymin, ST_YMax(b.geometry) AS ymax

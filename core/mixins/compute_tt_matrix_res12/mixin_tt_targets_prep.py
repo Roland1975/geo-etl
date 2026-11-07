@@ -1,5 +1,5 @@
 # core/mixins/compute_tt_matrix_res12/mixin_tt_targets_prep.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -21,20 +21,26 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
     @staticmethod
     def _assemble_flat_block_batches(
         conn: duckdb.DuckDBPyConnection, src_table: str, tgt_table: str
-    ) -> List[Tuple[int, List[Tuple[int, float, float]], List[Tuple[int, float, float]]]]:
-        """1. Groups flat 1NF (block_res8, id, lon, lat) rows into LPT-sorted Valhalla batch tuples."""
+    ) -> List[Tuple[int, List[Tuple[int, float, float]], Dict[str, List[Tuple[int, float, float]]]]]:
+        """1. Groups flat 1NF rows into LPT-sorted modal target dicts (pedestrian<=B1, bicycle<=B2, auto<=B3)."""
         srcs_by_blk: Dict[int, List[Tuple[int, float, float]]] = {}
         for r in conn.execute(f"SELECT block_res8, src_id, lon, lat FROM {src_table} ORDER BY block_res8, src_id").fetchall():
             srcs_by_blk.setdefault(int(r[0]), []).append((int(r[1]), float(r[2]), float(r[3])))
-        tgts_by_blk: Dict[int, List[Tuple[int, float, float]]] = {}
-        for r in conn.execute(f"SELECT block_res8, tgt_id, lon, lat FROM {tgt_table} ORDER BY block_res8, tgt_id").fetchall():
-            tgts_by_blk.setdefault(int(r[0]), []).append((int(r[1]), float(r[2]), float(r[3])))
+        tgts_by_blk: Dict[int, Dict[str, List[Tuple[int, float, float]]]] = {}
+        for r in conn.execute(f"SELECT block_res8, tgt_id, lon, lat, band_id FROM {tgt_table} ORDER BY block_res8, tgt_id").fetchall():
+            blk, pt, band = int(r[0]), (int(r[1]), float(r[2]), float(r[3])), int(r[4])
+            m_dict = tgts_by_blk.setdefault(blk, {"pedestrian": [], "bicycle": [], "auto": []})
+            if band == 1:
+                m_dict["pedestrian"].append(pt)
+            if band in (1, 2):
+                m_dict["bicycle"].append(pt)
+            m_dict["auto"].append(pt)
         batches = [
             (blk, s_list, tgts_by_blk[blk])
             for blk, s_list in srcs_by_blk.items()
-            if s_list and tgts_by_blk.get(blk)
+            if s_list and tgts_by_blk.get(blk) and tgts_by_blk[blk]["auto"]
         ]
-        batches.sort(key=lambda item: (-len(item[1]) * len(item[2]), item[0]))
+        batches.sort(key=lambda item: (-len(item[1]) * len(item[2]["auto"]), item[0]))
         return batches
 
     def _prepare_local_and_macro_batches(
@@ -43,8 +49,8 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
         magnet_features_expr: str,
         hw_targets_expr: Optional[str],
     ) -> Tuple[
-        List[Tuple[int, List[Tuple[int, float, float]], List[Tuple[int, float, float]]]],
-        List[Tuple[int, List[Tuple[int, float, float]], List[Tuple[int, float, float]]]],
+        List[Tuple[int, List[Tuple[int, float, float]], Dict[str, List[Tuple[int, float, float]]]]],
+        List[Tuple[int, List[Tuple[int, float, float]], Dict[str, List[Tuple[int, float, float]]]]],
         List[Tuple[int, float, float]],
     ]:
         """
@@ -67,21 +73,26 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
         )
 
         max_tiles = int(self.config["compute_tt_matrix_res12.max_res9_tiles"])
-        ring_k = int(self.config["compute_tt_matrix_res12.local_ring_k"])
-        max_src = int(self.config["compute_tt_matrix_res12.max_sources_per_res9"])
-        max_loc_tgt = int(self.config["compute_tt_matrix_res12.max_local_targets"])
-        max_mac_tgt = int(self.config["compute_tt_matrix_res12.max_macro_targets"])
         lim_clause = f"LIMIT {max_tiles}" if max_tiles > 0 else ""
-
         s4 = (_TT_SQL_DIR / "04_block_batches.sql").read_text(encoding="utf-8")
         self.conn.execute(
             self.render_sql(
                 s4,
                 lim_clause=lim_clause,
-                max_src=max_src,
-                ring_k=ring_k,
-                max_loc_tgt=max_loc_tgt,
-                max_mac_tgt=max_mac_tgt,
+                max_src=int(self.config["compute_tt_matrix_res12.max_sources_per_res9"]),
+                band1_max_m=float(self.config["compute_tt_matrix_res12.local_band1_max_dist_m"]),
+                band2_max_m=float(self.config["compute_tt_matrix_res12.local_band2_max_dist_m"]),
+                band3_max_m=float(self.config["compute_tt_matrix_res12.local_band3_max_dist_m"]),
+                knn_cat_quota=int(self.config["compute_tt_matrix_res12.knn_priority_cat_quota"]),
+                band1_slug_max=int(self.config["compute_tt_matrix_res12.band1_max_per_slug"]),
+                band2_slug_max=int(self.config["compute_tt_matrix_res12.band2_max_per_slug"]),
+                band3_slug_max=int(self.config["compute_tt_matrix_res12.band3_max_per_slug"]),
+                band1_share=float(self.config["compute_tt_matrix_res12.band1_target_share"]),
+                band2_share=float(self.config["compute_tt_matrix_res12.band2_target_share"]),
+                band3_share=float(self.config["compute_tt_matrix_res12.band3_target_share"]),
+                max_loc_tgt=int(self.config["compute_tt_matrix_res12.max_local_targets"]),
+                macro_cat_max=int(self.config["compute_tt_matrix_res12.macro_max_per_cat"]),
+                max_mac_tgt=int(self.config["compute_tt_matrix_res12.max_macro_targets"]),
             )
         )
         res_p = self.conn.execute("SELECT COUNT(*) FROM tmp_tt_sampled_parents").fetchone()

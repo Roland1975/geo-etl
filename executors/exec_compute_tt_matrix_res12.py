@@ -1,5 +1,5 @@
 # executors/exec_compute_tt_matrix_res12.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -34,8 +34,8 @@ class ComputeTtMatrixRes12Executor(BaseExecutor):
         """1. Executes ComputeTtMatrixRes12Processor and exports/validates res12_tt_matrix.parquet & res12_tt_edges.parquet."""
         logger.info(f"Starting Executor: Hierarchical H3 Res 12 Travel-Time Matrix under stage '{self.dag_id}'.")
         try:
-            _ = self.config[f"{self.dag_id}.valhalla_api_url"]
-            _ = self.config[f"{self.dag_id}.local_ring_k"]
+            _ = self.config[f"{self.dag_id}.valhalla_api_urls"]
+            _ = self.config[f"{self.dag_id}.local_band1_max_dist_m"]
             _ = self.config[f"{self.dag_id}.hansen_gravity_beta"]
             _ = self.config[f"{self.dag_id}.transit_wait_penalty_sec"]
             _ = self.config[f"{self.dag_id}.transit_tram_rail_speed_mps"]

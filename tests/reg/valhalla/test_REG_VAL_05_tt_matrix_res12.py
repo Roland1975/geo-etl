@@ -1,5 +1,5 @@
 # tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -73,8 +73,10 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         self.db.execute(f"COPY mock_hw_tgt TO '{(mag_dir / 'highway_access_targets.parquet').as_posix()}' (FORMAT PARQUET)")
 
         source_counts = []
+        called_hosts = set()
 
         def _side_effect(url: str, json: Any = None, timeout: int = 30) -> MagicMock:
+            called_hosts.add(url.split("/")[2])
             resp = MagicMock(status_code=200)
             if url.endswith("/sources_to_targets") and isinstance(json, dict):
                 n_s, n_t = len(json.get("sources", [])), len(json.get("targets", []))
@@ -109,3 +111,4 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         ).fetchone()
         assert row == (2, 120, True, True, True, True, True, True, 1.0)
         assert source_counts and all(c == 1 for c in source_counts)
+        assert {"mock", "mock-2"}.issubset(called_hosts)

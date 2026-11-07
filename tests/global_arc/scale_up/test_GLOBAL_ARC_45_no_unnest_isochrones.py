@@ -1,5 +1,5 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_45_no_unnest_isochrones.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 
@@ -18,6 +18,7 @@ class TestGlobalArc45NoUnnestIsochrones(ScaleUpSuiteMixin, BaseGeoETLTest):
             Path("core/sql/compute_tt_matrix_res12/04_block_batches.sql"),
             Path("core/sql/build_wide_feature_table_res12/01_selected_tuples_and_spine.sql"),
             Path("core/sql/build_wide_feature_table_res12/02_reachable_counts.sql"),
+            Path("core/sql/build_wide_feature_table_res12/03_window_reachability.sql"),
             Path("core/logic_compute_tt_matrix_res12.py"),
             Path("core/logic_build_wide_feature_table_res12.py"),
             Path("core/mixins/compute_tt_matrix_res12/mixin_tt_targets_prep.py"),

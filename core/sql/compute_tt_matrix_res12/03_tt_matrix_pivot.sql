@@ -1,5 +1,5 @@
 -- core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql
--- VERSION ID: 01
+-- VERSION ID: 02
 -- [REG-VAL-05] & [GLOBAL-ARC-50] Pivots local and macro travel times (walk, bike, transit, auto) and quiet access ratios into res12_tt_matrix.
 CREATE OR REPLACE TEMP TABLE tmp_tt_macro_parent AS
 WITH macro_entity_best AS (
@@ -56,23 +56,23 @@ SELECT mo.h3_res12::BIGINT AS h3_res12, mo.h3_res9::BIGINT AS h3_res9, mo.street
     lp.tt1_pharmacy_walk_s::SMALLINT AS tt1_pharmacy_walk_s, lp.tt2_pharmacy_walk_s::SMALLINT AS tt2_pharmacy_walk_s, lp.delta_tt3_tt1_pharmacy_walk_s::SMALLINT AS delta_tt3_tt1_pharmacy_walk_s,
     lp.tt1_tram_stop_walk_s::SMALLINT AS tt1_tram_stop_walk_s, lp.tt2_tram_stop_walk_s::SMALLINT AS tt2_tram_stop_walk_s, lp.delta_tt3_tt1_tram_stop_walk_s::SMALLINT AS delta_tt3_tt1_tram_stop_walk_s,
     lp.tt1_bus_stop_walk_s::SMALLINT AS tt1_bus_stop_walk_s, lp.tt2_bus_stop_walk_s::SMALLINT AS tt2_bus_stop_walk_s, lp.delta_tt3_tt1_bus_stop_walk_s::SMALLINT AS delta_tt3_tt1_bus_stop_walk_s,
-    COALESCE(lp.loc_sncb_walk_s, (mp.p_sncb_walk_s + CAST(ROUND(mo.dist_to_parent_anchor_m / 1.33) AS SMALLINT)))::SMALLINT AS tt1_sncb_rail_walk_s,
-    (mp.p_sncb_bike_s + CAST(ROUND(mo.dist_to_parent_anchor_m / 4.5) AS SMALLINT))::SMALLINT AS tt1_sncb_rail_bike_s,
-    LEAST(COALESCE(lp.loc_sncb_walk_s, (mp.p_sncb_walk_s + CAST(ROUND(mo.dist_to_parent_anchor_m / 1.33) AS SMALLINT))), COALESCE(lp.loc_sncb_transit_s, (COALESCE(lp.tt1_tram_stop_walk_s, lp.tt1_bus_stop_walk_s, CAST(ROUND(mo.dist_to_parent_anchor_m / 1.33) AS SMALLINT)) + {transit_wait_penalty_sec} + CAST(ROUND(COALESCE(mp.d_sncb_m / {transit_tram_rail_speed_mps}, mp.p_sncb_auto_s * COALESCE(tc.tc_vs_car_ratio, 1.2))) AS SMALLINT))))::SMALLINT AS tt1_sncb_rail_transit_s,
-    (mp.p_sncb_auto_s + CAST(ROUND(mo.dist_to_parent_anchor_m / 9.7) AS SMALLINT))::SMALLINT AS tt1_sncb_rail_auto_s,
-    (mp.p2_sncb_auto_s + CAST(ROUND(mo.dist_to_parent_anchor_m / 9.7) AS SMALLINT))::SMALLINT AS tt2_sncb_rail_auto_s,
-    LEAST((mp.p_th_walk_s + CAST(ROUND(mo.dist_to_parent_anchor_m / 1.33) AS SMALLINT)), (COALESCE(lp.tt1_tram_stop_walk_s, lp.tt1_bus_stop_walk_s, CAST(ROUND(mo.dist_to_parent_anchor_m / 1.33) AS SMALLINT)) + {transit_wait_penalty_sec} + CAST(ROUND(COALESCE(mp.d_th_m / {transit_tram_rail_speed_mps}, mp.p_th_auto_s * COALESCE(tc.tc_vs_car_ratio, 1.2))) AS SMALLINT)))::SMALLINT AS tt1_town_hall_transit_s,
-    (mp.p_th_auto_s + CAST(ROUND(mo.dist_to_parent_anchor_m / 9.7) AS SMALLINT))::SMALLINT AS tt1_town_hall_auto_s,
-    LEAST((mp.p_hosp_walk_s + CAST(ROUND(mo.dist_to_parent_anchor_m / 1.33) AS SMALLINT)), (COALESCE(lp.tt1_tram_stop_walk_s, lp.tt1_bus_stop_walk_s, CAST(ROUND(mo.dist_to_parent_anchor_m / 1.33) AS SMALLINT)) + {transit_wait_penalty_sec} + CAST(ROUND(COALESCE(mp.d_hosp_m / {transit_tram_rail_speed_mps}, mp.p_hosp_auto_s * COALESCE(tc.tc_vs_car_ratio, 1.2))) AS SMALLINT)))::SMALLINT AS tt1_hospital_transit_s,
-    (mp.p_hosp_auto_s + CAST(ROUND(mo.dist_to_parent_anchor_m / 9.7) AS SMALLINT))::SMALLINT AS tt1_hospital_auto_s,
-    (mp.p2_hosp_auto_s + CAST(ROUND(mo.dist_to_parent_anchor_m / 9.7) AS SMALLINT))::SMALLINT AS tt2_hospital_auto_s,
-    (mp.p_mw_auto_s + CAST(ROUND(mo.dist_to_parent_anchor_m / 9.7) AS SMALLINT))::SMALLINT AS tt1_motorway_onramp_auto_s,
-    (mp.p_pr_auto_s + CAST(ROUND(mo.dist_to_parent_anchor_m / 9.7) AS SMALLINT))::SMALLINT AS tt1_primary_road_auto_s,
-    (mp.p_sec_auto_s + CAST(ROUND(mo.dist_to_parent_anchor_m / 9.7) AS SMALLINT))::SMALLINT AS tt1_secondary_road_auto_s,
+    COALESCE(lp.loc_sncb_walk_s, (mp.p_sncb_walk_s + CAST(ROUND(mo.dist_to_parent_anchor_m / {offset_walk_mps}) AS SMALLINT)))::SMALLINT AS tt1_sncb_rail_walk_s,
+    (mp.p_sncb_bike_s + CAST(ROUND(mo.dist_to_parent_anchor_m / {offset_bike_mps}) AS SMALLINT))::SMALLINT AS tt1_sncb_rail_bike_s,
+    LEAST(COALESCE(lp.loc_sncb_walk_s, (mp.p_sncb_walk_s + CAST(ROUND(mo.dist_to_parent_anchor_m / {offset_walk_mps}) AS SMALLINT))), COALESCE(lp.loc_sncb_transit_s, (COALESCE(lp.tt1_tram_stop_walk_s, lp.tt1_bus_stop_walk_s, CAST(ROUND(mo.dist_to_parent_anchor_m / {offset_walk_mps}) AS SMALLINT)) + {transit_wait_penalty_sec} + CAST(ROUND(COALESCE(mp.d_sncb_m / {transit_tram_rail_speed_mps}, mp.p_sncb_auto_s * COALESCE(tc.tc_vs_car_ratio, 1.2))) AS SMALLINT))))::SMALLINT AS tt1_sncb_rail_transit_s,
+    (mp.p_sncb_auto_s + CAST(ROUND(mo.dist_to_parent_anchor_m / {offset_auto_mps}) AS SMALLINT))::SMALLINT AS tt1_sncb_rail_auto_s,
+    (mp.p2_sncb_auto_s + CAST(ROUND(mo.dist_to_parent_anchor_m / {offset_auto_mps}) AS SMALLINT))::SMALLINT AS tt2_sncb_rail_auto_s,
+    LEAST((mp.p_th_walk_s + CAST(ROUND(mo.dist_to_parent_anchor_m / {offset_walk_mps}) AS SMALLINT)), (COALESCE(lp.tt1_tram_stop_walk_s, lp.tt1_bus_stop_walk_s, CAST(ROUND(mo.dist_to_parent_anchor_m / {offset_walk_mps}) AS SMALLINT)) + {transit_wait_penalty_sec} + CAST(ROUND(COALESCE(mp.d_th_m / {transit_tram_rail_speed_mps}, mp.p_th_auto_s * COALESCE(tc.tc_vs_car_ratio, 1.2))) AS SMALLINT)))::SMALLINT AS tt1_town_hall_transit_s,
+    (mp.p_th_auto_s + CAST(ROUND(mo.dist_to_parent_anchor_m / {offset_auto_mps}) AS SMALLINT))::SMALLINT AS tt1_town_hall_auto_s,
+    LEAST((mp.p_hosp_walk_s + CAST(ROUND(mo.dist_to_parent_anchor_m / {offset_walk_mps}) AS SMALLINT)), (COALESCE(lp.tt1_tram_stop_walk_s, lp.tt1_bus_stop_walk_s, CAST(ROUND(mo.dist_to_parent_anchor_m / {offset_walk_mps}) AS SMALLINT)) + {transit_wait_penalty_sec} + CAST(ROUND(COALESCE(mp.d_hosp_m / {transit_tram_rail_speed_mps}, mp.p_hosp_auto_s * COALESCE(tc.tc_vs_car_ratio, 1.2))) AS SMALLINT)))::SMALLINT AS tt1_hospital_transit_s,
+    (mp.p_hosp_auto_s + CAST(ROUND(mo.dist_to_parent_anchor_m / {offset_auto_mps}) AS SMALLINT))::SMALLINT AS tt1_hospital_auto_s,
+    (mp.p2_hosp_auto_s + CAST(ROUND(mo.dist_to_parent_anchor_m / {offset_auto_mps}) AS SMALLINT))::SMALLINT AS tt2_hospital_auto_s,
+    (mp.p_mw_auto_s + CAST(ROUND(mo.dist_to_parent_anchor_m / {offset_auto_mps}) AS SMALLINT))::SMALLINT AS tt1_motorway_onramp_auto_s,
+    (mp.p_pr_auto_s + CAST(ROUND(mo.dist_to_parent_anchor_m / {offset_auto_mps}) AS SMALLINT))::SMALLINT AS tt1_primary_road_auto_s,
+    (mp.p_sec_auto_s + CAST(ROUND(mo.dist_to_parent_anchor_m / {offset_auto_mps}) AS SMALLINT))::SMALLINT AS tt1_secondary_road_auto_s,
     mo.dist_motorway_track_m::DOUBLE AS dist_motorway_track_m, mo.dist_primary_track_m::DOUBLE AS dist_primary_track_m,
     mo.dist_rail_track_m::DOUBLE AS dist_rail_track_m, mo.dist_tram_track_m::DOUBLE AS dist_tram_track_m,
-    ROUND(mo.dist_motorway_track_m / GREATEST(30.0, COALESCE(mp.p_mw_auto_s + mo.dist_to_parent_anchor_m / 9.7, 300.0)), 2)::DOUBLE AS quiet_motorway_access_ratio,
-    ROUND(mo.dist_primary_track_m / GREATEST(15.0, COALESCE(mp.p_pr_auto_s + mo.dist_to_parent_anchor_m / 9.7, 120.0)), 2)::DOUBLE AS quiet_primary_access_ratio,
+    ROUND(mo.dist_motorway_track_m / GREATEST(30.0, COALESCE(mp.p_mw_auto_s + mo.dist_to_parent_anchor_m / {offset_auto_mps}, 300.0)), 2)::DOUBLE AS quiet_motorway_access_ratio,
+    ROUND(mo.dist_primary_track_m / GREATEST(15.0, COALESCE(mp.p_pr_auto_s + mo.dist_to_parent_anchor_m / {offset_auto_mps}, 120.0)), 2)::DOUBLE AS quiet_primary_access_ratio,
     ROUND(mo.dist_tram_track_m / GREATEST(15.0, COALESCE(lp.tt1_tram_stop_walk_s, 300.0)), 2)::DOUBLE AS quiet_tram_access_ratio,
-    COALESCE(gc.gravity_food_walk, 0.0)::DOUBLE AS gravity_food_walk, COALESCE(gc.circuity_walk, 1.25)::DOUBLE AS circuity_walk, COALESCE(tc.tc_vs_car_ratio, 1.0)::DOUBLE AS tc_vs_car_ratio
+    COALESCE(gc.gravity_food_walk, 0.0)::DOUBLE AS gravity_food_walk, COALESCE(gc.circuity_walk, {default_circ_walk})::DOUBLE AS circuity_walk, COALESCE(tc.tc_vs_car_ratio, 1.0)::DOUBLE AS tc_vs_car_ratio
 FROM mag_offsets mo LEFT JOIN loc_piv lp ON mo.h3_res12 = lp.h3_res12 LEFT JOIN mac_piv mp ON mo.h3_res9 = mp.h3_res9 LEFT JOIN tmp_tt_gravity_circuity gc ON mo.h3_res12 = gc.origin_res12 LEFT JOIN v_tt_tc_routes tc ON mo.h3_res9 = tc.parent_res9 ORDER BY mo.h3_res12 ASC;

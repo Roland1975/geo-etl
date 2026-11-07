@@ -1,5 +1,5 @@
 # core/logic_build_super_magnet_store.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import logging
 import multiprocessing
@@ -140,7 +140,8 @@ class SuperMagnetStoreProcessor(
         r8_cells = self._get_lpt_sorted_r8_cells(flt_tables)
         is_main = multiprocessing.current_process().name == "MainProcess"
         all_pq = all("read_parquet" in str(v) for v in flt_tables.values()) and (not ent_bld_expr or "read_parquet" in ent_bld_expr)
-        batches, max_w = self.compute_batches(r8_cells, is_io_bound=False, use_batch_limit=False, micro_batch_size=6)
+        r8_batch_sz = int(self.config["build_super_magnet_store.r8_micro_batch_size"])
+        batches, max_w = self.compute_batches(r8_cells, is_io_bound=False, use_batch_limit=False, micro_batch_size=r8_batch_sz)
         pool_workers = min(len(batches), max_w)
         tracker = ProgressTracker(total=max(1, len(r8_cells)), in_flight=pool_workers, unit="blk")
         with heartbeat_monitor("18.2 Spawn h3_res8 1-M Facade Snapping", "build_super_magnet_store", tracker=tracker):

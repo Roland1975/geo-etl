@@ -1,5 +1,5 @@
 # core/mixins/base_mapreduce/mixin_batch_spill.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import math
 import multiprocessing
@@ -28,11 +28,12 @@ class BatchSpillMapReduceMixin:
     ) -> Tuple[Path, Path, str, List[List[int]], int]:
         max_workers = int(self.config["global.cpu_max_workers"])
         row_group_size = int(self.config["global.parquet_row_group_size"])
+        min_rows = int(self.config["global.min_rows_per_batch"])
         is_main = multiprocessing.current_process().name == "MainProcess"
-        if not is_main or total_rows < 200 or max_workers <= 1:
+        if not is_main or total_rows < min_rows or max_workers <= 1:
             num_batches = 1
         else:
-            num_batches = max(1, min(max_workers, math.ceil(total_rows / 200)))
+            num_batches = max(1, min(max_workers, math.ceil(total_rows / min_rows)))
 
         root_temp_dir, chunks_dir = self.create_temp_workspace(workspace_prefix)
         prepped_parquet = root_temp_dir / parquet_name

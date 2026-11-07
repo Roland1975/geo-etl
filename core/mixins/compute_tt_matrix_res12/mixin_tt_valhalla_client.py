@@ -1,9 +1,9 @@
 # core/mixins/compute_tt_matrix_res12/mixin_tt_valhalla_client.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 import requests
 from requests.adapters import HTTPAdapter
 
@@ -19,23 +19,26 @@ class TtMatrixValhallaClientMixin:
 
     def _call_valhalla_matrix_batch(
         self,
-        api_url: str,
+        api_urls: Union[str, Sequence[str]],
         mode: str,
         sources: List[Tuple[int, float, float]],
         targets: List[Tuple[int, float, float]],
         timeout_sec: int,
         src_step: int,
         tgt_step: int,
+        batch_idx: int = 0,
     ) -> List[Tuple[int, int, str, int, int]]:
         """
-        1. Slices sources and targets into sub-windows respecting Valhalla max_matrix_locations.
-        2. Queries /sources_to_targets and returns (origin_id, target_id, mode, time_s, dist_m).
+        1. Slices sources and targets into sub-windows and routes via Round-Robin across api_urls.
+        2. Queries /sources_to_targets with automatic failover if a secondary container is offline.
         """
+        urls = [api_urls] if isinstance(api_urls, str) else [str(u) for u in api_urls if str(u).strip()]
         session = requests.Session()
-        adapter = HTTPAdapter(pool_connections=1, pool_maxsize=1)
+        adapter = HTTPAdapter(pool_connections=len(urls), pool_maxsize=len(urls))
         session.mount("http://", adapter)
         session.mount("https://", adapter)
         rows: List[Tuple[int, int, str, int, int]] = []
+        sub_idx = batch_idx
         try:
             for s_start in range(0, len(sources), src_step):
                 s_chunk = sources[s_start : s_start + src_step]
@@ -46,13 +49,18 @@ class TtMatrixValhallaClientMixin:
                         "targets": [{"lat": t[2], "lon": t[1]} for t in t_chunk],
                         "costing": mode,
                     }
-                    try:
-                        resp = session.post(f"{api_url}/sources_to_targets", json=payload, timeout=timeout_sec)
-                        if resp.status_code != 200:
-                            continue
-                        matrix = resp.json().get("sources_to_targets", [])
-                    except requests.RequestException as req_err:
-                        logger.debug(f"[REG-VAL-05] Valhalla matrix batch skipped ({mode}): {req_err}")
+                    matrix = None
+                    for attempt in range(len(urls)):
+                        target_url = urls[(sub_idx + attempt) % len(urls)]
+                        try:
+                            resp = session.post(f"{target_url}/sources_to_targets", json=payload, timeout=timeout_sec)
+                            if resp.status_code == 200:
+                                matrix = resp.json().get("sources_to_targets", [])
+                                break
+                        except requests.RequestException as req_err:
+                            logger.debug(f"[REG-VAL-05] Valhalla endpoint {target_url} skipped ({mode}): {req_err}")
+                    sub_idx += 1
+                    if not matrix:
                         continue
                     for s_idx, row_list in enumerate(matrix):
                         orig_id = s_chunk[s_idx][0]
@@ -95,7 +103,7 @@ class TtMatrixValhallaClientMixin:
     @classmethod
     def _probe_valhalla_transit_vs_auto_routes(
         cls,
-        api_url: str,
+        api_urls: Union[str, Sequence[str]],
         transit_dt: str,
         parent_origins: List[Tuple[int, float, float]],
         hub_lat: float,
@@ -103,14 +111,19 @@ class TtMatrixValhallaClientMixin:
         timeout_sec: int,
         max_workers: int = 8,
     ) -> List[Tuple[int, int, int, float]]:
-        """1. Executes parallel /route probes across parent_origins using ThreadPoolExecutor."""
+        """1. Executes parallel /route probes across parent_origins using Round-Robin api_urls."""
         if not parent_origins:
             return []
+        urls = [api_urls] if isinstance(api_urls, str) else [str(u) for u in api_urls if str(u).strip()]
         out: List[Tuple[int, int, int, float]] = []
         with ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
             futs = [
-                pool.submit(cls._probe_single_parent_route, api_url, transit_dt, orig, hub_lat, hub_lon, timeout_sec)
-                for orig in parent_origins
+                pool.submit(
+                    cls._probe_single_parent_route,
+                    urls[idx % len(urls)],
+                    transit_dt, orig, hub_lat, hub_lon, timeout_sec,
+                )
+                for idx, orig in enumerate(parent_origins)
             ]
             for f in as_completed(futs):
                 res = f.result()

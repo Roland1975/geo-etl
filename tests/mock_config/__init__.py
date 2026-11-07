@@ -1,5 +1,5 @@
 # tests/mock_config/__init__.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 from pathlib import Path
 from typing import Any, Dict
@@ -57,6 +57,7 @@ TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
     },
     "compute_tt_matrix_res12": {
         "valhalla_api_url": "http://localhost:8002",
+        "valhalla_api_urls": ["http://localhost:8002", "http://localhost:8003"],
     },
 }
 

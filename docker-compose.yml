@@ -1,5 +1,5 @@
 # docker-compose.yml
-# VERSION ID: 06
+# VERSION ID: 08
 services:
   geo-etl:
     build:
@@ -82,6 +82,29 @@ services:
       - ./data/in/gtfs/20261002:/gtfs_feeds:ro
     environment:
       # [PHASE 2] Server Mode Only - Build is handled manually by make build-valhalla
+      - serve_tiles=True
+      - build_elevation=False
+      - build_admins=False
+      - build_timezones=False
+      - build_transit=False
+      - MALLOC_ARENA_MAX=2
+      - GLIBC_TUNABLES=glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=131072
+
+  valhalla-2:
+    image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
+    container_name: valhalla-2
+    ports:
+      - "8003:8002"
+    user: "1000:1000"
+    ulimits:
+      nofile:
+        soft: 1048576
+        hard: 1048576
+    volumes:
+      - ./data/valhalla_tiles:/custom_files
+      - ./data/in/osm/2026-09-09:/osm:ro
+      - ./data/in/gtfs/20261002:/gtfs_feeds:ro
+    environment:
       - serve_tiles=True
       - build_elevation=False
       - build_admins=False

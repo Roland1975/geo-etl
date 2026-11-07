@@ -1,5 +1,5 @@
 # tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -18,6 +18,7 @@ class GtfsExporterMixin:
         base_dir = Path(str(config["global.gtfs_base_dir"]))
         folders = config["global.gtfs_folders"]
         rt_map = config["global.transit_route_types"]
+        rg_size = int(config["global.parquet_row_group_size"])
 
         stop_cases = " ".join([
             f"WHEN CAST(r.route_type AS VARCHAR) = '{k}' THEN '{v['stop_label']}'"
@@ -53,7 +54,7 @@ class GtfsExporterMixin:
                     out_file = baseline_dir / fname
                     conn.execute(
                         f"COPY (WITH combined AS ({' UNION ALL '.join(queries)}) SELECT * FROM combined) "
-                        f"TO '{out_file.as_posix()}' (FORMAT PARQUET)"
+                        f"TO '{out_file.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
                     )
         except Exception as e:
             logger.error(f"[GLOBAL-ARC-27] GTFS Parquet Extraction failed: {e}")

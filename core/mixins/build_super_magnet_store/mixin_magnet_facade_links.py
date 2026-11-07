@@ -1,5 +1,5 @@
 # core/mixins/build_super_magnet_store/mixin_magnet_facade_links.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
@@ -79,6 +79,7 @@ class MagnetFacadeLinksMixin(SchemaIntrospectionMixin):
                 min_unnamed_green_area_m2=float(self.config["build_super_magnet_store.min_unnamed_green_area_m2"]),
                 lu_snap_max_dist_m=float(self.config["build_super_magnet_store.lu_snap_max_dist_m"]),
                 lu_active_facade_max_dist_m=float(self.config["build_super_magnet_store.lu_active_facade_max_dist_m"]),
+                boundary_simplify_tolerance_m=float(self.config["build_super_magnet_store.boundary_simplify_tolerance_m"]),
             )
         )
 
@@ -137,6 +138,7 @@ class MagnetFacadeLinksMixin(SchemaIntrospectionMixin):
                 addr_id_expr=addr_id, flt_addr_expr=flt_addr, addr_street_fr_expr=a_fr, addr_street_nl_expr=a_nl,
                 addr_to_bld_max_dist_m=float(self.config["build_super_magnet_store.addr_to_bld_max_dist_m"]),
                 addr_via_bld_max_dist_m=float(self.config["build_super_magnet_store.addr_via_bld_max_dist_m"]),
+                boundary_simplify_tolerance_m=float(self.config["build_super_magnet_store.boundary_simplify_tolerance_m"]),
             )
         )
 
