@@ -1,5 +1,5 @@
 # tests/reg/ingest_and_divisions/test_REG_DL_01_semantic_mapping.py
-# VERSION ID: 06
+# VERSION ID: 08
 
 from typing import Any, Dict
 
@@ -9,10 +9,13 @@ from tests.base_test import BaseGeoETLTest
 
 
 class TestRegDl01SemanticMapping(BaseGeoETLTest):
-    """[REG-DL-01] & [GLOBAL-DEF-TOI] Validates Overture 2026-10-21.0 taxonomy.primary, TOI spatial filtering, and SNCB rail replacement."""
+    """
+    [REG-DL-01] & [GLOBAL-DEF-TOI] Validates Overture 2026-10-21.0 taxonomy.primary,
+    TOI spatial filtering, CSV config rules, SNCB rail replacement, and Parquet->ASCII audit report.
+    """
 
     def test_REG_DL_01_data_driven_semantic_mapping(self) -> None:
-        out_file = self.tmp_path / "mapped_test.parquet"
+        out_file = self.tmp_path / "places_place.parquet"
         contract_raw = {
             "id": "VARCHAR", "geometry": "GEOMETRY", "version": "INTEGER",
             "names": "STRUCT(primary VARCHAR)",
@@ -24,7 +27,7 @@ class TestRegDl01SemanticMapping(BaseGeoETLTest):
         }
         rows = [{
             "id": "'uuid-1'", "geometry": "ST_GeomFromText('POINT(4.35 50.81)')", "version": "1",
-            "names": "{'primary': 'Test Cafe'}",
+            "names": "{'primary': 'Test Cafe - Proefcafe'}",
             "taxonomy": "{'primary': 'cafe', 'hierarchy': ['food_and_drink', 'cafe'], 'alternates': ['coffee_shop']}",
             "basic_category": "'cafe'", "operating_status": "'open'",
             "addresses": "[{'freeform': 'Chaussée de Waterloo 10', 'locality': 'Uccle', 'postcode': '1180', 'region': 'BRU'}]",
@@ -33,19 +36,24 @@ class TestRegDl01SemanticMapping(BaseGeoETLTest):
         }]
         raw_file = self.given_parquet("mock_raw", contract_raw, rows, filename="raw_test.parquet")
 
+        dim_pairs = ParquetContractValidator.get_semantic_dim_pairs()
+        assert dim_pairs.get("places_place") == ("misc.basic_category", "misc.category")
+        assert dim_pairs.get("buildings_building") == ("misc.subtype", "misc.class")
+
         ssot = ParquetContractValidator._load_yaml()
         places_contract: Dict[str, Any] = next(
             c for c in ssot["contracts"] if c.get("theme") == "places" and c.get("type") == "place"
         )
         proc = SemanticMappingProcessor(self.db, config=self.config)
-        proc.process_raw_download(raw_file, out_file, places_contract)
+        cfg_rows = proc.get_schemas_cfg()
+        proc.process_raw_download(raw_file, out_file, places_contract, schema_cfg=cfg_rows["places_place"])
 
         res = self.db.execute(
-            f"SELECT theme, type, misc.name, misc.category, misc.basic_category, "
+            f"SELECT theme, type, misc.name_fr, misc.name_nl, misc.category, misc.basic_category, "
             f"misc.operating_status, misc.locality, misc.postcode, misc.region "
             f"FROM read_parquet('{out_file.as_posix()}')"
         ).fetchone()
-        assert res == ("places", "place", "Test Cafe", "cafe", "cafe", "open", "Uccle", "1180", "BRU")
+        assert res == ("places", "place", "Test Cafe", "Proefcafe", "cafe", "cafe", "open", "Uccle", "1180", "BRU")
 
         ov_dir = self.tmp_path / "data/in/overture/2026-10-21.0/test_toi"
         ov_dir.mkdir(parents=True, exist_ok=True)
@@ -86,9 +94,17 @@ class TestRegDl01SemanticMapping(BaseGeoETLTest):
         )
         self.db.execute(f"COPY mock_tr_base TO '{tr_raw_pq.as_posix()}' (FORMAT PARQUET)")
 
-        out_tr_file = self.tmp_path / "mapped_transit_route.parquet"
-        assert proc.process_raw_download(tr_raw_pq, out_tr_file, tr_contract) == 2
+        out_tr_file = self.tmp_path / "transit_route.parquet"
+        assert proc.process_raw_download(tr_raw_pq, out_tr_file, tr_contract, schema_cfg=cfg_rows["transit_route"]) == 2
         rail_rows = self.db.execute(
             f"SELECT id, h3_cell > 0, has_name, misc.operator, misc.route_type FROM read_parquet('{out_tr_file.as_posix()}') WHERE misc.route_type = 'route_rail'"
         ).fetchall()
         assert rail_rows == [("SNCB_rail_line_26", True, True, "SNCB", "route_rail")]
+
+        summary_pq, rep_txt = proc.generate_ingest_audit_report(
+            self.tmp_path, [out_file, out_tr_file], cfg_rows
+        )
+        assert summary_pq.exists() and rep_txt.exists()
+        txt_body = rep_txt.read_text(encoding="utf-8")
+        assert "PROBE_SNCB_RAIL_HYGIENE" in txt_body and "chords=0, overture_rail_segs=1" in txt_body
+        assert "PROBE_BILINGUAL_SPLIT" in txt_body

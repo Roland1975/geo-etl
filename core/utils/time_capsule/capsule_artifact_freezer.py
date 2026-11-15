@@ -1,5 +1,5 @@
 # core/utils/time_capsule/capsule_artifact_freezer.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import configparser
 import logging
@@ -13,6 +13,7 @@ from config.settings import get_latest_override_file
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.logging.cli_dag_audit_lines import format_dag_routing_lines
 from core.utils.logging.cli_doc_consolidator import build_consolidated_yaml
+from core.utils.time_capsule.capsule_csv_consolidator import consolidate_run_csv_configs
 
 try:
     from tools.generate_docs import generate_html_docs  # type: ignore
@@ -24,7 +25,9 @@ except ImportError:
 logger = logging.getLogger("main")
 
 
-def _write_capsule_ini_and_audit(run_dir: Path, config: Dict[str, Any]) -> None:
+def _write_capsule_ini_and_audit(
+    run_dir: Path, config: Dict[str, Any], csv_audit_lines: Optional[List[str]] = None
+) -> None:
     parser = configparser.ConfigParser()
     for flat_key, val in config.items():
         if "." in flat_key:
@@ -42,23 +45,29 @@ def _write_capsule_ini_and_audit(run_dir: Path, config: Dict[str, Any]) -> None:
         override_trace = latest_override.name
 
     dag_lines = format_dag_routing_lines(config, colorize=False)
-    if dag_lines:
+    if dag_lines or csv_audit_lines:
         with open(run_dir / "dag_routing_audit.txt", "w", encoding="utf-8") as f:
             f.write("==================================================\n")
             f.write("🔍 TIME CAPSULE: DAG CONFIGURATION & FALLBACK AUDIT\n")
             f.write("==================================================\n")
             f.write(f"Active Override: {override_trace}\n")
-            f.write("--------------------------------------------------\n")
-            f.write("\n".join(dag_lines) + "\n")
+            if csv_audit_lines:
+                f.write("--------------------------------------------------\n")
+                f.write("📋 CONSOLIDATED TIME CAPSULE CSV CONFIGS:\n")
+                f.write("\n".join(csv_audit_lines) + "\n")
+            if dag_lines:
+                f.write("--------------------------------------------------\n")
+                f.write("\n".join(dag_lines) + "\n")
             f.write("==================================================\n")
 
 
 def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str) -> None:
     """
-    [GLOBAL-ARC-4] & [GLOBAL-ARC-35] Freezes merged configuration, active override file,
-    DAG routing audit, SSOT YAMLs, and HTML documentation[cite: 1].
+    [GLOBAL-ARC-4] & [GLOBAL-ARC-35] Consolidates *_cfg.csv files into run_dir/csv/,
+    freezes merged configuration, active override file, DAG routing audit, SSOT YAMLs, and HTML docs.
     """
-    _write_capsule_ini_and_audit(run_dir, config)
+    csv_audit_lines = consolidate_run_csv_configs(run_dir, config)
+    _write_capsule_ini_and_audit(run_dir, config, csv_audit_lines=csv_audit_lines)
     for src_str, dst_name in (
         ("config/settings.py", "settings.py"),
         (

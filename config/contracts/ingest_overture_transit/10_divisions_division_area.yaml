@@ -1,5 +1,5 @@
 # config/contracts/ingest_overture_transit/10_divisions_division_area.yaml
-# VERSION ID: 03
+# VERSION ID: 04
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "divisions"
@@ -46,4 +46,4 @@ contracts:
         region: { path: "region", source_type: "VARCHAR" }
         is_land: { path: "is_land", source_type: "BOOLEAN" }
         is_territorial: { path: "is_territorial", source_type: "BOOLEAN" }
-    filter_in: ""
+    csv_cfg_ref: { file_key: "ingest_overture_transit.schemas_cfg_csv", lookup_key: "schema_key", filter_in_dim1_col: "filter_in_dim1", filter_in_dim2_col: "filter_in_dim2" }

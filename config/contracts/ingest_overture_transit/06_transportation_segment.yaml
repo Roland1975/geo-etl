@@ -1,5 +1,5 @@
 # config/contracts/ingest_overture_transit/06_transportation_segment.yaml
-# VERSION ID: 05
+# VERSION ID: 06
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "transportation"
@@ -46,4 +46,4 @@ contracts:
         access_restrictions: { path: "access_restrictions", source_type: "STRUCT(...)[]" }
         speed_limits: { path: "speed_limits", source_type: "STRUCT(...)[]" }
         confidence: { path: "sources[1].confidence", source_type: "STRUCT(..., confidence DOUBLE, ...)[]" }
-    filter_in: "misc.class"
+    csv_cfg_ref: { file_key: "ingest_overture_transit.schemas_cfg_csv", lookup_key: "schema_key", filter_in_dim1_col: "filter_in_dim1", filter_in_dim2_col: "filter_in_dim2" }

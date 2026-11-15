@@ -1,8 +1,9 @@
 # core/parquet_contracts.py
-# VERSION ID: 43
+# VERSION ID: 44
 
+import csv
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 
 from core.audit.utils_contract_validator import _raise_contract_error, validate_parquet_file_contract
@@ -94,7 +95,28 @@ class ParquetContractValidator:
         return cls._get_contract("wide_feature_count_res12")
 
     @classmethod
+    def get_semantic_dim_pairs(cls) -> Dict[str, Tuple[str, str]]:
+        csv_path = Path("config/csv/ingest_overture_transit_cfg.csv")
+        if not csv_path.exists():
+            return {}
+        data_lines = [
+            ln for ln in csv_path.read_text(encoding="utf-8").splitlines()
+            if ln.strip() and not ln.lstrip().startswith("#")
+        ]
+        pairs: Dict[str, Tuple[str, str]] = {}
+        for row in csv.DictReader(data_lines):
+            sk = str(row["schema_key"]).strip()
+            d1 = str(row["filter_in_dim1"]).strip()
+            d2 = str(row["filter_in_dim2"]).strip()
+            if sk and d1:
+                pairs[sk] = (d1, d2)
+        return pairs
+
+    @classmethod
     def get_semantic_filter_mappings(cls) -> Dict[str, str]:
+        pairs = cls.get_semantic_dim_pairs()
+        if pairs:
+            return {sk: d1.removeprefix("misc.") for sk, (d1, _) in pairs.items() if d1}
         return {
             f"{c['theme']}_{c['type']}": str(c["filter_in"]).strip().removeprefix("misc.")
             for c in cls._load_yaml().get("contracts", [])

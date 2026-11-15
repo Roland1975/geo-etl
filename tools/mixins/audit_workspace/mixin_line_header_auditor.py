@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_line_header_auditor.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import List, Tuple
@@ -52,6 +52,7 @@ class LineHeaderAuditorMixin:
             + (sorted((root_dir / "makefiles").glob("*.mk")) if (root_dir / "makefiles").exists() else [])
             + (sorted((root_dir / "config").rglob("*.yaml")) if (root_dir / "config").exists() else [])
             + (sorted((root_dir / "config/ini").glob("*.ini")) if (root_dir / "config/ini").exists() else [])
+            + (sorted((root_dir / "config/csv").glob("*.csv")) if (root_dir / "config/csv").exists() else [])
             + (sorted((root_dir / "override").glob("*.ini")) if (root_dir / "override").exists() else [])
             + (sorted((root_dir / "tools/templates").glob("*.j2")) if (root_dir / "tools/templates").exists() else [])
             + (sorted((root_dir / "tools").glob("*.sh")) if (root_dir / "tools").exists() else [])

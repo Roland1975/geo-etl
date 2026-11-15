@@ -1,15 +1,18 @@
 # core/mixins/base_processor/mixin_relation_introspection.py
-# VERSION ID: 02
+# VERSION ID: 03
 
-from typing import List, Optional
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 import duckdb
 
 
 class RelationIntrospectionMixin:
     """
-    [GLOBAL-ARC-31] & [REG-GEO-02] DuckDB relation column introspection and canonical entity_id resolution.
+    [GLOBAL-ARC-25], [GLOBAL-ARC-31] & [REG-GEO-02] DuckDB relation column introspection,
+    canonical entity_id resolution, and Time Capsule *_cfg.csv loader into DuckDB TEMP TABLE.
     """
     conn: duckdb.DuckDBPyConnection
+    config: Dict[str, Any]
 
     def get_relation_columns(
         self,
@@ -44,3 +47,43 @@ class RelationIntrospectionMixin:
             else "id"
         )
         return f"regexp_replace({base_expr}::VARCHAR, '_[0-9a-f]{{15}}_[0-9]+$', '')"
+
+    def load_cfg_csv_to_temp_table(
+        self, cfg_key: str, table_name: str
+    ) -> Dict[str, Dict[str, str]]:
+        """
+        [GLOBAL-ARC-25] & [GLOBAL-ARC-31] Reads self.config[cfg_key], creates a DuckDB TEMP TABLE
+        via read_csv_auto(comment='#', header=true, all_varchar=true), and returns a dict keyed by col 0.
+        """
+        raw_path = str(self.config[cfg_key]).strip()
+        csv_path = Path(raw_path)
+        if not csv_path.exists():
+            fallback_path = Path("config/csv") / csv_path.name
+            if fallback_path.exists():
+                csv_path = fallback_path
+            else:
+                raise FileNotFoundError(
+                    f"[GLOBAL-ARC-25] CSV configuration file missing for '{cfg_key}': '{csv_path.as_posix()}'."
+                )
+
+        csv_posix = csv_path.as_posix()
+        self.conn.execute(
+            f"CREATE OR REPLACE TEMP TABLE {table_name} AS "
+            f"SELECT * FROM read_csv_auto('{csv_posix}', comment='#', header=true, all_varchar=true)"
+        )
+        cur = self.conn.execute(f"SELECT * FROM {table_name}")
+        col_names = [str(desc[0]) for desc in (cur.description or [])]
+        records = cur.fetchall()
+        if not col_names:
+            return {}
+
+        out: Dict[str, Dict[str, str]] = {}
+        for row in records:
+            row_dict = {
+                col_names[i]: (str(row[i]).strip() if row[i] is not None else "")
+                for i in range(len(col_names))
+            }
+            pk = row_dict[col_names[0]]
+            if pk:
+                out[pk] = row_dict
+        return out

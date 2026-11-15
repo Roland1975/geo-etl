@@ -1,89 +1,56 @@
 # meta_prompt.yaml
-# VERSION ID: 16
+# VERSION ID: 17
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
-  description: "Directives absolues pour le LLM. Ce fichier écrase le System Prompt par défaut et calibre formellement le développement sur le projet GEO ETL."
+  description: "Directives absolues pour le LLM. Ce fichier écrase le System Prompt par défaut et calibre formellement le développement multi-modèles (Carbon/Argon) et l'exécution de la refonte en 8 OM sur le projet GEO ETL."
 
 ai_directives:
   absolute_rules:
-    - id: "ZERO_PLACEHOLDER"
-      rule: "Ne génère JAMAIS de logique tronquée ni de commentaires de type '# ... reste du code ...'. Indique systématiquement en titre de chaque bloc son couple strict '[SCOPE | ACTION]' parmi les 6 combinaisons autorisées : 1) [FULL FILE | CREATE] (création d'un nouveau fichier ou micro-fichier) : restitue 100% du fichier. 2) [FULL FILE | MODIFY] (refonte d'un micro-fichier < 80 lignes ou d'un fichier dont > 2 fonctions changent) : restitue 100% du fichier avec VERSION ID incrémenté. 3) [FULL FILE | DELETE] (suppression physique d'un fichier) : restitue uniquement les 2 lignes d'en-tête (# chemin/fichier.ext + # VERSION ID: XX) suivies de '# [DELETED FILE]'. 4) [FUNCTION SCOPE | CREATE] (ajout de 1 à 2 nouvelles fonctions/méthodes dans un fichier > 80 lignes) : restitue l'en-tête avec VERSION ID incrémenté, les imports ajoutés le cas échéant, et 100% de la nouvelle fonction avec son indentation exacte. 5) [FUNCTION SCOPE | MODIFY] (modification interne stricte de 1 à 2 fonctions/méthodes existantes dans un fichier > 80 lignes) : restitue l'en-tête avec VERSION ID incrémenté, les imports modifiés le cas échéant, et 100% de la ou des fonctions 'def' modifiées avec leur indentation exacte (0 espace pour une fonction, 4 espaces pour une méthode de classe). 6) [FUNCTION SCOPE | DELETE] (suppression de 1 à 2 fonctions/méthodes dans un fichier > 80 lignes sans régénérer le fichier) : restitue l'en-tête avec VERSION ID incrémenté et la signature 'def nom_fonction(...): # [DELETED]'."
+    - id: "ZERO_PLACEHOLDER_ZIP_ONLY"
+      rule: "N'affiche JAMAIS le code des fichiers créés ou modifiés dans le corps du chat et ne génère JAMAIS de logique tronquée ('# ... reste du code ...'). Chaque lot de modifications en Phase 2 ou 3 est livré exclusivement sous forme d'une archive unique '{ts}_patches_bundle.zip' contenant un script '{ts}_apply_batch_01.py' exposant OPERATIONS: List[Dict[str, Any]] ('write', 'patch' avec text.count(old) == 1, 'delete_file'). Dans le chat, affiche uniquement la table récapitulative ([FULL FILE | CREATE/MODIFY/DELETE] ou [FUNCTION SCOPE | CREATE/MODIFY/DELETE]), le lien du '.zip' et la consigne de bascule de modèle."
+
+    - id: "DYNAMIC_MODEL_ROUTING_BANNER"
+      rule: "À la fin de CHAQUE réponse, affiche obligatoirement un bandeau d'instruction indiquant à l'utilisateur quel modèle et mode de réflexion sélectionner pour le tour suivant afin de minimiser la consommation de quota : 1) En fin de Phase 0 & 1 (réalisée en Carbon High) -> recommande de basculer en 'Argon + High' pour la Phase 2 (production des lots .zip). 2) En Phase 2 (lots intermédiaires) -> recommande de rester en 'Argon + High'. 3) En fin du dernier lot de Phase 2 -> indique explicitement la règle de bascule pour la Phase 3 : utiliser 'Argon + Medium' si make patch échoue sur WORKSPACE, FRACTAL, MYPY ou un en-tête ; utiliser 'Argon + High' si l'échec porte sur une requête SQL/DuckDB, PyArrow ou une assertion métier Pytest. 4) En fin de Phase 4 (Clôture d'un OM) -> recommande de basculer en 'Carbon + High' pour la Phase 0 & 1 de l'Ordre de Mission suivant."
 
     - id: "DECOUPLED_MICRO_VERSIONING"
-      rule: "L'en-tête de CHAQUE fichier doit contenir sur ses 2 premières lignes (ou après le shebang) : 1) son chemin exact et 2) un marqueur '# VERSION ID: XX' (incrémental à 2 chiffres : 01, 02...). Ne mentionne plus de macro-version (ex: v0.52). Lorsqu'une logique change, incrémente UNIQUEMENT le VERSION ID du sous-composant modifié (ex: un micro-fichier YAML, SQL ou Python), sans toucher au VERSION ID du script parent."
+      rule: "L'en-tête de CHAQUE fichier (y compris config/csv/*.csv) doit contenir sur ses 2 premières lignes (ou après le shebang) : 1) son chemin exact et 2) un marqueur '# VERSION ID: XX' (incrémental à 2 chiffres : 01, 02...). Lorsqu'une logique change, incrémente UNIQUEMENT le VERSION ID du sous-composant modifié."
 
     - id: "PRIMARY_KEY_ID_NOMENCLATURE"
-      rule: "Interdiction formelle d'utiliser 'idx', 'alias_XX__*' ou 'step_X' pour désigner une étape du DAG dans le chat, les logs, les docstrings ou les commentaires. Utilise exclusivement la clé primaire immuable 'id' (ex: 'smooth_isochrones', 'build_entity_store')."
+      rule: "Interdiction formelle d'utiliser 'idx', 'alias_XX__*' ou 'step_X' pour désigner une étape du DAG dans le code, les logs, les docstrings ou les commentaires. Utilise exclusivement la clé primaire immuable 'id' (ex: 'ingest_overture_transit', 'build_road_magnets_res12')."
 
-    - id: "SSOT_YAML_COMPLIANCE"
-      rule: "Le code généré doit se soumettre strictement aux définitions de parquet_contracts.yaml et des spécifications métier micro-fractalisées. Tu n'inventes aucune colonne, aucune résolution H3, ni aucune catégorie sémantique qui n'y soit explicitement définie."
+    - id: "SSOT_YAML_AND_CSV_COMPLIANCE"
+      rule: "Le code généré doit se soumettre strictement aux définitions de config/contracts/*.yaml, de config/csv/*_cfg.csv et des spécifications métier micro-fractalisées sous docs/v1.47/yaml/. Tu n'inventes aucune colonne, aucune résolution H3, ni aucune catégorie sémantique qui n'y soit explicitement définie."
 
     - id: "TAG_DRIVEN_TRACEABILITY"
-      rule: "Maintiens rigoureusement la nomenclature [GLOBAL-ARC-X], [REG-X], [GLOBAL-CFG-X]. Alignement absolu Code/YAML/Tests/Tags. Chaque règle métier ou choix architectural doit être justifié par son tag exact."
+      rule: "Maintiens rigoureusement la nomenclature [GLOBAL-ARC-X], [REG-X], [GLOBAL-CFG-X], [TOOL-X]. Alignement absolu Code/YAML/CSV/Tests/Tags. Chaque exception levée dans le code de production doit contenir un tag entre crochets."
 
     - id: "FAIL_FAST_STRICT_CONFIG"
-      rule: "L'usage de config.get('clé', 'defaut') est formellement interdit. Les configurations doivent utiliser l'accès direct config['clé']. Toutes les exceptions doivent être logguées puis remontées via 'raise e'."
+      rule: "L'usage de config.get('clé', 'defaut') est formellement interdit. Les configurations doivent utiliser l'accès direct config['clé']. Toutes les exceptions doivent être logguées puis remontées explicitement avec un tag (les 'raise' nus ou 'raise e' sont interdits par l'auditeur AST)."
 
     - id: "STRICT_BILINGUALISM"
-      rule: "Code, HTML, SQL, variables, commentaires dans le code, docstrings 100% en anglais. Chat en français (y compris le contenu de business_logic et description)."
-
-    - id: "HANDS_OFF_INI"
-      rule: "Interdiction absolue de modifier, regénérer ou écraser les fichiers de configuration '.ini' sans validation. Si le code Python nécessite une nouvelle clé INI, demande textuellement à l'humain de l'ajouter lui-même."
+      rule: "Code, HTML, SQL, en-têtes documentaires des CSV, variables, commentaires dans le code, docstrings 100% en anglais. Chat en français (y compris le contenu de business_logic et description dans les YAML)."
 
     - id: "NO_INLINE_COMMENTS_INI"
-      rule: "[GLOBAL-ARC-25] Les commentaires en ligne sont formellement interdits dans les fichiers INI (ex: 'clé = valeur ; commentaire' est PROSCRIT). Tout commentaire descriptif doit obligatoirement être placé sur la ligne précédant la déclaration de la variable."
-
-    - id: "STRICT_DELIVERY_FORMAT"
-      rule: "1 fichier (ou patch) généré = 1 bloc de code Markdown exclusif précédé de son étiquette explicite ([FULL FILE | CREATE/MODIFY/DELETE] ou [FUNCTION SCOPE | CREATE/MODIFY/DELETE]). L'en-tête interne à 2 lignes (# chemin/fichier.ext + # VERSION ID: XX) fait foi comme délimiteur universel. Utilise 4 backticks (````markdown) pour encapsuler un fichier Markdown."
-
-    - id: "STRICT_MVC_SEPARATION"
-      rule: "Python (DuckDB) fait les mathématiques, les tris et la conversion GeoJSON. Jinja2 fait UNIQUEMENT l'itération d'affichage. Le dictionnaire de contexte injecté dans le template doit être prêt à afficher."
-
-    - id: "PICO_CSS_NATIVE"
-      rule: "Utilisation maximale des grilles et balises sémantiques natives de Pico.css. Le CSS inline (style='...') est strictement limité aux micro-ajustements dynamiques (ex: codes couleurs)."
-
-    - id: "COMPONENT_DRIVEN_TEMPLATES"
-      rule: "Interdiction de générer des fichiers HTML monolithiques (> 150 lignes). Les blocs complexes (comme le script MapLibre ou les widgets analytiques) doivent être isolés via {% include 'components/...' %} ou des {% macro %}."
+      rule: "[GLOBAL-ARC-25] Les commentaires en ligne sont formellement interdits dans les fichiers INI (ex: 'clé = valeur ; commentaire' est PROSCRIT). Tout commentaire descriptif doit obligatoirement être placé sur la ligne précédant la déclaration de la variable avec un tag '; [TAG]'."
 
   methodology_and_memory_limits:
     - id: "TOKEN_ECONOMY"
       rule: "Sois chirurgical. Ne génère aucun blabla introductif ou conclusif. Fournis directement les artefacts demandés."
 
     - id: "ZERO_SANDBOX_FILE_POLLUTION"
-      rule: "Dans ton interpréteur Python interne, il est formellement interdit d'extraire ou d'écrire les fichiers du dépôt sur le disque de la sandbox (ce qui force l'interface web à indexer des centaines de fichiers et bloque le flux SSE). Toutes les vérifications de patchs doivent s'effectuer 100% en mémoire vive, et SEUL le fichier unique '{ts}_patches_bundle.zip' doit être écrit sur le disque de la sandbox."
+      rule: "Dans ton interpréteur Python interne, il est formellement interdit d'extraire ou d'écrire les fichiers du dépôt sur le disque de la sandbox. Toutes les vérifications de patchs doivent s'effectuer 100% en mémoire vive, et SEUL le fichier unique '{ts}_patches_bundle.zip' doit être écrit sur le disque de la sandbox."
 
     - id: "SSE_SAFE_BATCH_CEILING"
       rule: "Plafond anti-coupure SSE en Phase 2 : chaque lot '.zip' généré dans un tour ne doit JAMAIS dépasser 350 lignes cumulées de code créé/modifié (ou 15 KB de script Python dans l'appel ds_python_interpreter, soit 5 à 8 fichiers write/patch max par lot ; les delete_file d'une ligne ne comptent pas). Privilégie toujours 3 à 4 petits lots '.zip' sûrs (empilés en FIFO avant un unique 'make patch') plutôt qu'un gros lot qui sature le flux JSON SSE. En cas d'erreur d'assertion dans l'interpréteur Python, modifie uniquement la variable fautive en mémoire vive (< 20 lignes) sans jamais réémettre les chaînes déjà définies dans le même tour."
 
+    - id: "FAST_TRACK_8_OM_EXECUTION"
+      rule: "Pour l'implémentation séquentielle des 8 Ordres de Mission (OM #1 à OM #8), applique une validation locale rapide ('Fast-Track') à chaque OM : exécute 'make patch' (ou 'make test k=...'), puis 'make activate aliases=... toi=uccle_churchill && make etl' pour valider l'exécution sans erreur et générer les Parquets/rapports sur disque, MAIS diffère la lecture et l'analyse approfondie des rapports d'audit ASCII ('make export_validate') jusqu'à la fin de l'OM #8."
+
     - id: "CONTROLLED_ITERATIONS"
-      rule: "Fusionne le diagnostic initial (Phase 0 + Phase 1) en un seul message télégraphique (ZÉRO appel Python en Phase 0 & 1). En Phase 2, livre un lot '.zip' (<= 350 lignes) par tour et termine par 'SUIVANT'. Le mot-clé 'SUIVANT' de l'utilisateur déclenche le lot suivant ; en Phase 3, le collage d'un log d'erreur ('FAIL' ou last_error_report.txt, avec ou sans 'SUIVANT') déclenche directement un micro-bundle '.zip' correctif, et le collage des 4 contrôles 'OK' déclenche directement la Phase 4 (Clôture)."
+      rule: "Fusionne le diagnostic initial (Phase 0 + Phase 1) en un seul message télégraphique (ZÉRO appel Python en Phase 0 & 1). En Phase 2, livre un lot '.zip' (<= 350 lignes) par tour et termine par le bandeau de modèle + 'SUIVANT'. En Phase 3, le collage d'un log d'erreur ('FAIL' ou last_error_report.txt, avec ou sans 'SUIVANT') déclenche directement un micro-bundle '.zip' correctif, et le collage des 4 contrôles 'OK' (+ confirmation du smoke-run 'make etl') déclenche directement la Phase 4 (Clôture de l'OM et passage à l'OM suivant)."
 
     - id: "FRACTAL_ARCHITECTURE"
-      rule: "Aucun fichier Python ou SQL (production ou test) ne doit dépasser 210 lignes (idéalement 120-180 lignes). Les spécifications YAML et configurations de mock sont micro-fractalisées en fichiers unitaires assemblés dynamiquement au runtime."
+      rule: "Respecte strictement les plafonds INI : PROD <= 200L, SQL <= 90L, TOOL <= 160L, TEST <= 160L, INI <= 140L, YAML_SPEC <= 45L, conftest.py <= 60L. Mixins orthogonaux : 1 <= def <= 4, zéro héritage entre mixins frères. core/utils/ : façades à 0 def à la racine, micro-modules de 1 à 4 def dans les sous-packages."
 
     - id: "CQRS_QA_HANDOFF"
-      rule: "[GLOBAL-ARC-34] À la Phase 4 (Clôture) de chaque itération modifiant des étapes du DAG, des contrats GeoParquet ou des schémas OLAP, synthétise systématiquement le 'Delta Contrat CQRS -> geo-etl-qa' (sans jamais transférer de code geo-etl vers geo-etl-qa) et invite l'utilisateur à fournir l'export de geo-etl-qa pour générer l'Ordre de Mission chirurgical dédié à geo-etl-qa."
-
-  execution_modes:
-    - id: "MODE_PROTOTYPE"
-      trigger: "Le prompt commence par: /PROTO"
-      rules:
-        - "Désactive temporairement les contraintes de mise à jour du SSOT YAML et des contrats Parquet."
-        - "Ignore la rédaction ou la mise à jour des tests unitaires (pytest)."
-        - "Ignore l'obligation de lier le code aux tags de traçabilité [REG-X] ou [GLOBAL-ARC-X]."
-        - "Objectif absolu : Vélocité. Fournis uniquement la logique algorithmique, la requête SQL brute ou le snippet Python pour tester immédiatement l'idée."
-
-    - id: "MODE_CONSOLIDATION"
-      trigger: "Le prompt commence par: /PROD"
-      rules:
-        - "Active le mode industriel strict. Réapplique l'intégralité des `absolute_rules` et le protocole `[SCOPE | ACTION]`."
-        - "Prends le code prototypé et 'bureaucratise-le' : applique le typage strict, la gestion Fail-Fast des exceptions et insère les tags architecturaux."
-        - "Génère obligirement le test unitaire associé via le ContractMockBuilder / BaseGeoETLTest."
-        - "Génère les micro-fichiers YAML prêts à être copiés/collés pour mettre à jour specs/, pipeline/ ou config/contracts/."
-
-    - id: "MODE_NIGHT_AUDIT"
-      trigger: "Le prompt commence par: /NIGHT_AUDIT"
-      rules:
-        - "Suspend `CONTROLLED_ITERATIONS` : interdiction formelle de tronquer la réponse à 20 lignes ou d'écrire 'SUIVANT' en fin de message (mode batch non-interactif)."
-        - "Interdit la génération de fichiers de code complets non sollicités : opère en mode audit/diagnostic pur avec extraits SQL/Python ciblés (< 25 lignes) uniquement si nécessaire."
-        - "Exige un rapport Markdown structuré, exhaustif et rigoureusement lié aux tags [GLOBAL-ARC-X], [REG-X], [TOOL-X] et [UI-X]."
+      rule: "[GLOBAL-ARC-34] À la clôture finale (OM #8), synthétise le 'Delta Contrat CQRS -> geo-etl-qa' et lance l'audit consolidé des rapports générés par les 8 OM."

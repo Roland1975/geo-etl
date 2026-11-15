@@ -1,0 +1,10 @@
+# docs/v1.47/yaml/specs/global_arc/GLOBAL_ARC_01.yaml
+# VERSION ID: 02
+specifications:
+  - id: "GLOBAL-ARC-1"
+    perimeters:
+      - "GLOBAL"
+    title: "Dual-Engine Architecture"
+    description: "Bascule dynamique entre le mode d'exécution en mémoire (optimisé pour la vitesse) et le mode disque (spill-to-disk permettant une mise à l'échelle Out-of-Core)."
+    implementation: "get_duckdb_connection()"
+    test_binding: "test_GLOBAL_ARC_23_no_direct_connect.py"

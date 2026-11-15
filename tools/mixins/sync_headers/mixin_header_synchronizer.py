@@ -1,5 +1,5 @@
 # tools/mixins/sync_headers/mixin_header_synchronizer.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 import os
@@ -19,7 +19,7 @@ EXCLUDED_DIRS = {
     ".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".vscode", ".idea",
     "env", "venv", "ENV", "venv-geo-etl", "data", "tmp", "fake_run", "qgis_profile", "previous",
 }
-TARGET_EXTS = {".py", ".yaml", ".yml", ".ini", ".sql", ".j2", ".sh", ".md", ".txt", ".mk"}
+TARGET_EXTS = {".py", ".yaml", ".yml", ".ini", ".sql", ".j2", ".sh", ".md", ".txt", ".mk", ".csv"}
 TARGET_ROOT_FILES = {"Makefile", "Dockerfile", "docker-compose.yml", "requirements.txt", "README.md"}
 
 

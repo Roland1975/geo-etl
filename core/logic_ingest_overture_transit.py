@@ -1,5 +1,5 @@
 # core/logic_ingest_overture_transit.py
-# VERSION ID: 18
+# VERSION ID: 19
 
 import logging
 from pathlib import Path
@@ -14,16 +14,54 @@ logger = logging.getLogger(__name__)
 
 class SemanticMappingProcessor(IngestOvertureTransitMixin, BaseProcessor):
     """
-    [REG-DL-01], [GLOBAL-DEF-TOI] & [GLOBAL-ARC-31] Overture Semantic Mapping Engine
-    inheriting IngestOvertureTransitMixin and BaseProcessor.
+    [REG-DL-01], [GLOBAL-DEF-TOI] & [GLOBAL-ARC-31] Data-Driven Overture & GTFS Semantic Mapping Engine
+    driven by ingest_overture_transit_cfg.csv enums (geom_norm_rule, bbox_clip_rule, hygiene_rule_enum).
     """
     def __init__(
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
+        self._schemas_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
+
+    def get_schemas_cfg(self) -> Dict[str, Dict[str, str]]:
+        if self._schemas_cfg_cache is None:
+            cfg_key = "ingest_overture_transit.schemas_cfg_csv"
+            if cfg_key not in self.config:
+                self.config[cfg_key] = "config/csv/ingest_overture_transit_cfg.csv"
+            self._schemas_cfg_cache = self.load_cfg_csv_to_temp_table(
+                cfg_key, "tmp_cfg_ingest_schemas"
+            )
+        return self._schemas_cfg_cache
+
+    @staticmethod
+    def _build_hygiene_where_clause(
+        hygiene_rule: str, misc_mapping: Dict[str, Any]
+    ) -> str:
+        if hygiene_rule in ("NONE", "GTFS_SNCB_RAIL_REPLACE", ""):
+            return ""
+        if hygiene_rule == "DIV_NODE_NON_MARITIME":
+            cls_c = (
+                " AND COALESCE(LOWER(CAST(misc.\"class\" AS VARCHAR)), '') != 'maritime'"
+                if "class" in misc_mapping else ""
+            )
+            return f" WHERE geometry IS NOT NULL{cls_c}"
+        if hygiene_rule == "DIV_AREA_LAND_ONLY":
+            land_c = " AND COALESCE(misc.is_land, TRUE) = TRUE" if "is_land" in misc_mapping else ""
+            cls_c = (
+                " AND COALESCE(LOWER(CAST(misc.\"class\" AS VARCHAR)), '') != 'maritime'"
+                if "class" in misc_mapping else ""
+            )
+            return f" WHERE geometry IS NOT NULL{land_c}{cls_c}"
+        raise ValueError(
+            f"[GLOBAL-ARC-25] Unsupported hygiene_rule_enum '{hygiene_rule}' in ingest_overture_transit_cfg.csv."
+        )
 
     def process_raw_download(
-        self, raw_parquet_path: Path, out_parquet_path: Path, contract: Dict[str, Any]
+        self,
+        raw_parquet_path: Path,
+        out_parquet_path: Path,
+        contract: Dict[str, Any],
+        schema_cfg: Optional[Dict[str, str]] = None,
     ) -> int:
         try:
             semantic_mapping = contract["semantic_mapping"]
@@ -40,7 +78,20 @@ class SemanticMappingProcessor(IngestOvertureTransitMixin, BaseProcessor):
 
         theme = str(contract.get("theme", ""))
         feature_type = str(contract.get("type", ""))
-        is_div_node = theme == "divisions" and feature_type == "division"
+        schema_key = f"{theme}_{feature_type}"
+        resolved_cfg = schema_cfg if schema_cfg is not None else self.get_schemas_cfg().get(schema_key, {})
+
+        geom_norm = resolved_cfg.get("geom_norm_rule", "FORCE_MULTI_CRS84")
+        bbox_rule = resolved_cfg.get(
+            "bbox_clip_rule",
+            "KEEP_ALL_GLOBAL_NODES" if schema_key == "divisions_division" else "CLIP_AND_INTERSECTS_TOI",
+        )
+        hygiene_rule = resolved_cfg.get("hygiene_rule_enum", "NONE")
+        if geom_norm != "FORCE_MULTI_CRS84":
+            raise ValueError(f"[GLOBAL-ARC-25] Unsupported geom_norm_rule '{geom_norm}' for '{schema_key}'.")
+        if bbox_rule not in ("CLIP_AND_INTERSECTS_TOI", "KEEP_ALL_GLOBAL_NODES"):
+            raise ValueError(f"[GLOBAL-ARC-25] Unsupported bbox_clip_rule '{bbox_rule}' for '{schema_key}'.")
+
         root_mapping = semantic_mapping["root"] if "root" in semantic_mapping else {}
         misc_mapping = semantic_mapping["misc"] if "misc" in semantic_mapping else {}
         raw_cols = contract.get("columns", [])
@@ -52,7 +103,7 @@ class SemanticMappingProcessor(IngestOvertureTransitMixin, BaseProcessor):
 
         toi_env = ""
         inner_where = " WHERE geometry IS NOT NULL"
-        if "global.toi" in self.config and not is_div_node:
+        if "global.toi" in self.config and bbox_rule == "CLIP_AND_INTERSECTS_TOI":
             min_lon, min_lat, max_lon, max_lat = [float(x) for x in self.config["global.toi"]]
             toi_env = f"ST_MakeEnvelope({min_lon}, {min_lat}, {max_lon}, {max_lat})"
             inner_where += (
@@ -89,15 +140,7 @@ class SemanticMappingProcessor(IngestOvertureTransitMixin, BaseProcessor):
         else:
             misc_expr = "{'__empty': true} AS misc"
 
-        outer_where = ""
-        if theme == "divisions":
-            land_c = " AND COALESCE(misc.is_land, TRUE) = TRUE" if "is_land" in misc_mapping else ""
-            cls_c = (
-                " AND COALESCE(LOWER(CAST(misc.\"class\" AS VARCHAR)), '') != 'maritime'"
-                if "class" in misc_mapping else ""
-            )
-            outer_where = f" WHERE geometry IS NOT NULL{land_c}{cls_c}"
-
+        outer_where = self._build_hygiene_where_clause(hygiene_rule, misc_mapping)
         sql = (
             f"CREATE OR REPLACE TEMP TABLE tmp_ingest_mapped AS "
             f"SELECT * FROM (SELECT {', '.join(root_exprs + [misc_expr])} "
@@ -105,7 +148,7 @@ class SemanticMappingProcessor(IngestOvertureTransitMixin, BaseProcessor):
         )
         try:
             self.conn.execute(sql)
-            if theme == "transit" and feature_type == "route":
+            if hygiene_rule == "GTFS_SNCB_RAIL_REPLACE":
                 self._inject_overture_rail_fallback_if_missing(raw_parquet_path)
             res = self.conn.execute("SELECT COUNT(*) FROM tmp_ingest_mapped").fetchone()
             count = res[0] if res else 0

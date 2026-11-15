@@ -1,5 +1,5 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py
-# VERSION ID: 16
+# VERSION ID: 17
 
 import ast
 from pathlib import Path
@@ -19,6 +19,7 @@ class TestGlobalArc31Guardrails(BaseGeoETLTest):
     2. Strict <dag_id> | base_* alignment and cross-stage mixin isolation via assert_mixins_dag_id_alignment(CONFIG).
     3. AST check: every test_*.py has strictly 1 'def test_*' inside a 'Test*' class; every prod mixin_*.py has 1 'class *Mixin', 0 top-level free functions, and 1 <= count(def) <= 2.
     4. Every Python package subdirectory in core/, executors/, tools/, tests/ has an __init__.py with 2-line header.
+    5. Imposes 2-line header on config/csv/*.csv files.
     """
 
     def test_GLOBAL_ARC_31_fractal_and_header_guardrails(self) -> None:
@@ -99,6 +100,7 @@ class TestGlobalArc31Guardrails(BaseGeoETLTest):
         header_targets = (
             prod_py + all_test_py + sql_files + sorted(Path("makefiles").glob("*.mk"))
             + sorted(Path("config").rglob("*.yaml")) + sorted(Path("config/ini").glob("*.ini"))
+            + sorted(Path("config/csv").glob("*.csv"))
             + sorted(Path("override").glob("*.ini")) + sorted(Path("tools/templates").glob("*.j2"))
             + sorted(Path("tools").glob("*.sh")) + sorted(Path("docs/guides").glob("*.md"))
             + [Path(r) for r in ("Dockerfile", "Makefile", "docker-compose.yml", "requirements.txt", "README.md", "meta_prompt.yaml") if Path(r).exists()]

@@ -1,5 +1,5 @@
 # executors/exec_ingest_overture_transit.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 import logging
 from pathlib import Path
@@ -15,7 +15,8 @@ logger = logging.getLogger(__name__)
 
 class IngestOvertureTransitExecutor(BaseExecutor):
     """
-    [GLOBAL-ARC-12], [GLOBAL-ARC-31] & [REG-DL-01] Pure Semantic Mapping Engine driven by BaseExecutor.
+    [GLOBAL-ARC-12], [GLOBAL-ARC-31] & [REG-DL-01] Pure Semantic Mapping Engine driven by
+    BaseExecutor and run-consolidated schemas_cfg_csv.
     """
     def execute(self) -> None:
         logger.info(f"Starting Executor: Semantic Mapping (Data-Driven) under stage '{self.dag_id}'.")
@@ -24,6 +25,8 @@ class IngestOvertureTransitExecutor(BaseExecutor):
             overture_base = str(self.config["global.overture_base_dir"])
             source_dataset = str(self.config[f"{self.dag_id}.overture_source_dataset"])
             transit_baseline_rel = str(self.config["global.transit_baseline_dir"])
+            _ = str(self.config[f"{self.dag_id}.schemas_cfg_csv"])
+            export_pq = bool(self.config["global.export_parquet"])
             _ = int(self.config["global.parquet_row_group_size"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing required key in executor initialization: {e}")
@@ -45,7 +48,13 @@ class IngestOvertureTransitExecutor(BaseExecutor):
         exported_files: List[Path] = []
 
         with self.managed_processor(SemanticMappingProcessor, context_id=f"exec_mapping_{self.dag_id}") as (conn, processor):
+            cfg_rows = processor.get_schemas_cfg()
             for schema in schemas_to_run:
+                row_cfg = cfg_rows.get(schema, {})
+                if row_cfg and str(row_cfg.get("enabled", "true")).strip().lower() == "false":
+                    logger.info(f"   -> Skipping '{schema}' (disabled via schemas_cfg_csv override).")
+                    continue
+
                 theme, feature_type = schema.split("_", 1)
                 out_file = self.out_dir / f"{schema}.parquet"
 
@@ -65,20 +74,24 @@ class IngestOvertureTransitExecutor(BaseExecutor):
                         f"[GLOBAL-ARC-30] Missing SSOT contract for '{schema}' mapped to 'exec_ingest_overture_transit'."
                     )
 
-                if schema.startswith("transit_"):
+                src_kind = row_cfg.get(
+                    "source_kind",
+                    "GTFS_BASELINE" if schema.startswith("transit_") else "OVERTURE_RAW",
+                )
+                if src_kind == "GTFS_BASELINE":
                     raw_file = transit_baseline_dir / f"{schema}_baseline.parquet"
                     if not raw_file.exists():
                         logger.warning(f"Transit baseline not found at {raw_file}. Skipping.")
                         continue
-                    logger.info(f"   -> Mapping Local Baseline: '{schema}' via SSOT Contract...")
+                    logger.info(f"   -> Mapping Local Baseline: '{schema}' via CSV & SSOT Contract...")
                 else:
                     raw_file = overture_in_dir / f"raw_{schema}_{source_dataset}.parquet"
                     if not raw_file.exists():
                         logger.warning(f"Raw Overture file not found at {raw_file}. Skipping.")
                         continue
-                    logger.info(f"   -> Mapping Overture Raw Data: '{schema}' via SSOT Contract...")
+                    logger.info(f"   -> Mapping Overture Raw Data: '{schema}' via CSV & SSOT Contract...")
 
-                count = processor.process_raw_download(raw_file, out_file, contract)
+                count = processor.process_raw_download(raw_file, out_file, contract, schema_cfg=row_cfg)
                 expected_schema = {
                     col["name"]: col["type"]
                     for col in contract.get("columns", [])
@@ -89,6 +102,10 @@ class IngestOvertureTransitExecutor(BaseExecutor):
                 )
                 logger.info(f"      Successfully mapped {schema} -> \033[1;92m{count}\033[0m entries extracted.")
                 exported_files.append(out_file)
+
+            if export_pq and exported_files:
+                _, rep_txt = processor.generate_ingest_audit_report(self.out_dir, exported_files, cfg_rows)
+                logger.info(f"   📋 Generated Ingest Health & Blindspots Report: {rep_txt.as_posix()}")
 
         self.finalize_audits(audit_fn=trigger_continuous_audits, files=exported_files)
 
