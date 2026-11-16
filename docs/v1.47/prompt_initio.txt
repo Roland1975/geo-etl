@@ -1,5 +1,5 @@
 # docs/v1.47/prompt_initio.txt
-# VERSION ID: 13
+# VERSION ID: 14
 ================================================================================
 [ META-PROMPT INITIO : REFONTE DATA-DRIVEN *_cfg.csv EN 8 OM & WORKFLOW NATIF AGY CLI — GEO-ETL v1.47 ]
 ================================================================================
@@ -10,22 +10,24 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
+# ORDRE DE MISSION #TOOL-EXPORT-TREE — Option `--tree-only` sur `export_codebase.py`, Surcharge `tree=1` sur `make export` & Cible `make tree` Exhaustive (`all=1`)
 
-# ORDRE DE MISSION #OM_X — <Titre de l'Ordre de Mission> (Périmètre DAG : `aliases="<...>"`)
+Inspecte directement sur le disque `tools/export_codebase.py` (et ses sous-mixins directs dans `tools/mixins/export_codebase/`), le fichier `makefiles/*.mk` qui définit les cibles `export` et `help` (`makefiles/03_qa_release.mk`), ainsi que `docs/v1.47/prompt_initio.txt`, puis applique les modifications suivantes *in-place* (en incrémentant `# VERSION ID` de chaque fichier modifié) :
 
-## 0. Périmètre & Objectifs Fonctionnels
-- **Étapes DAG ciblées (`id`)** : `<dag_id_1>`, `<dag_id_2>` (`aliases="<...>"`)
-- **Périmètre strict des fichiers** : `<liste des fichiers core/, executors/, core/sql/<dag_id>/, config/csv/*_cfg.csv, docs/v1.47/yaml/, tests/>`
-- **Objectif métier et technique** : `<description concise des transformations et invariants attendus pour cet OM>`
+1. **`tools/export_codebase.py` & mixins `tools/mixins/export_codebase/` (`[TOOL-DEVEX-04]`, `TOOL <= 250L`, `1 <= count(def) <= 4`)** :
+   - Ajoute l'argument CLI `--tree-only` (`action="store_true"`).
+   - **Orthogonalité totale avec les filtres existants** : `--tree-only` exécute strictement le même pipeline de collecte, filtrage (`incl`, `excl`, `yaml`, `all`, etc.) et tri topologique que l'export complet, puis court-circuite l'écriture du contenu des fichiers pour n'écrire dans le fichier de sortie (`tmp/repo_tree.txt` par défaut si `--out` n'est pas fourni) que l'en-tête de synthèse et le bloc `PROJECT DIRECTORY TREE`.
+   - Respecte les plafonds fractals (`TOOL <= 250L`, `1 <= count(def) <= 4` dans les mixins) et le Fail-Fast (`[TOOL-DEVEX-04]`).
 
-## 1. Spécifications Techniques & Contrats SSOT
-- `<Détail des exigences [GLOBAL-ARC-X], [REG-X], [GLOBAL-CFG-X], [TOOL-X] à implémenter ou mettre à jour>`
+2. **Makefile (`Makefile` & `makefiles/03_qa_release.mk` définissant `export`, `tree` et `help`)** :
+   - Déclare `tree ?= 0`.
+   - Dans la cible `export`, transmets `--tree-only` à `tools/export_codebase.py` lorsque `tree=1` (`$(if $(filter 1,$(tree)),--tree-only,)`), et oriente la sortie par défaut vers `tmp/repo_tree.txt` lorsque `tree=1` et qu'aucun `out=` explicite n'est fourni, en conservant 100 % des options existantes (`incl`, `excl`, `yaml`, `all`, etc.).
+   - Définis la cible raccourci `make tree` comme `$(MAKE) export tree=1 all=1` (tout en permettant de la surcharger, ex: `make tree incl="docs/v1.47/yaml,core/sql"`), afin que `make tree` énumère par défaut l'intégralité du dépôt (YAML/specs, contrats, CSV, INI, code source et `tests/`).
+   - Documente explicitement `make export` (avec `tree=0|1` et sa compatibilité avec `incl`, `excl`, `yaml`, `all`) et `make tree` dans `make help` ainsi que dans `docs/v1.47/prompt_initio.txt`.
 
-## 2. Livrables & Validation Attendue sur `tuxedo2`
-1. Édition directe des fichiers sur le disque dans `/app` (croissance *in-place* privilégiée, zéro fusion de micro-fichiers existants).
-2. Synchronisation des en-têtes et validation QA : `python tools/sync_headers.py && make check-q` (`4/4 OK`).
-3. Smoke-run Fast-Track : `make activate aliases="<...>" toi=uccle_churchill && make etl`.
-
+3. **Validation & Contrôle** :
+   - Lance `python tools/sync_headers.py && make check-q` et confirme `4/4 OK`.
+   - Exécute `make tree` et vérifie que `tmp/repo_tree.txt` liste bien les fichiers sous `docs/v1.47/yaml/`, `config/contracts/`, `config/csv/`, `core/` et `tests/`, sans aucun contenu de fichier.
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
@@ -53,7 +55,10 @@ Pour valider chaque brique directement sur `tuxedo2` dans `/app` (sans étudier 
 ================================================================================
 - ÉDITION DIRECTE SUR LE DISQUE DANS `/app` VIA `agy` CLI (`--dangerously-skip-permissions`) :
   - Opère directement sur les fichiers du dépôt dans `/app` sur `tuxedo2` (zéro logique tronquée `# ... reste du code ...`).
-  - Ne lis jamais les exports massifs `tmp/export_*.txt` : inspecte uniquement les fichiers sources, contrats YAML, CSV et tests ciblés par l'OM actif.
+  - Ne lis jamais les exports massifs `tmp/export_*.txt` : inspecte uniquement les fichiers sources, contrats YAML, CSV et tests ciblés par l'OM actif. Pour inspecter rapidement l'arborescence complète ou filtrée du dépôt sans contenu de fichier, utilise `make tree` (`$(MAKE) export tree=1 all=1` -> `tmp/repo_tree.txt`) ou `make export tree=1 incl="core/sql,config/csv"` (voir `make help`).
+  - Référence `make export` & `make tree` (`tools/export_codebase.py`) :
+    - `make export [v=vX.XX] [tree=0|1] [all=1] [yaml=1] [incl="dir1,file2"] [excl="pat1,pat2"] [out="path"]` : lorsque `tree=1`, transmet `--tree-only` à `tools/export_codebase.py` et écrit uniquement l'en-tête de synthèse et le bloc `PROJECT DIRECTORY TREE` dans `tmp/repo_tree.txt` (par défaut si `out=` n'est pas fourni), en respectant 100 % des filtres (`incl`, `excl`, `yaml`, `all`). Lorsque `tree=0` (défaut), génère l'archive complète dans `tmp/export_geo-etl_full_<v>.txt`.
+    - `make tree [incl="..."] [excl="..."] [out="..."]` : raccourci pour `make export tree=1 all=1` énumérant par défaut l'intégralité du dépôt (`docs/v1.47/yaml/`, `config/contracts/`, `config/csv/`, `config/ini/`, `core/`, `executors/`, `tools/`, `tests/`) dans `tmp/repo_tree.txt`.
   - Fais suivre systématiquement toute édition de fichiers sur le disque par :
     1. `python tools/sync_headers.py`
     2. `make check-q` (qui appelle `tools/run_patches.py --check-q` et vérifie `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`)

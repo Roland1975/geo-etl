@@ -1,8 +1,8 @@
 # tools/mixins/export_codebase/mixin_tree_walker.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import os
-from typing import Any, List
+from typing import Any, List, Tuple
 
 from tools.mixins.export_codebase.mixin_pattern_matcher import (
     EXCLUDED_DIRS,
@@ -51,3 +51,31 @@ class ExportTreeWalkerMixin:
             return True
         active_excl = explicit_excl if inc_pats else excl_pats
         return bool(active_excl) and cls._matches_any_pattern(rel_path, active_excl)
+
+    @classmethod
+    def collect_filtered_files(
+        cls: Any,
+        version: str,
+        inc_str: str = "",
+        excl_str: str = "",
+        include_yaml: bool = False,
+        include_all: bool = False,
+    ) -> Tuple[List[str], int]:
+        inc_pats = [p.strip() for p in inc_str.split(",") if p.strip()]
+        explicit_excl = [p.strip() for p in excl_str.split(",") if p.strip()]
+        excl_pats = cls.build_active_exclusions(
+            excl_str, include_yaml=include_yaml, include_all=include_all
+        )
+        all_files = cls.get_physical_files(version)
+        selected: List[str] = []
+        skipped_count = 0
+        for rel_path in all_files:
+            if cls.should_skip_export_file(rel_path, inc_pats, excl_pats, explicit_excl):
+                skipped_count += 1
+            else:
+                selected.append(rel_path)
+        if inc_pats and not selected:
+            raise ValueError(
+                f"[TOOL-DEVEX-04] Fail-Fast: No repository files matched inclusion filter incl='{inc_str}'."
+            )
+        return selected, skipped_count

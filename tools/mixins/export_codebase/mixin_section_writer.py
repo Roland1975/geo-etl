@@ -1,15 +1,16 @@
 # tools/mixins/export_codebase/mixin_section_writer.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 import re
-from typing import Any
+from typing import Any, List, Optional
 
+from core.utils.utils_logging_cli import get_latest_doc_version
 from tools.sync_headers import sync_all_headers, validate_file_header
 
 
 class ExportSectionWriterMixin:
-    """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Orthogonal codebase archive section writer mixin."""
+    """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Orthogonal codebase archive and directory tree section writer mixin."""
 
     @staticmethod
     def _write_section_header(out_f: object, title: str) -> None:
@@ -17,26 +18,76 @@ class ExportSectionWriterMixin:
         getattr(out_f, "write")(f"{sep}[{title}]\n{sep}")
 
     @classmethod
+    def _write_tree_only_bundle(
+        cls: Any,
+        final_file: Path,
+        version: str,
+        selected_files: List[str],
+        skipped_count: int,
+        inc_str: str = "",
+        excl_str: str = "",
+        include_yaml: bool = False,
+        include_all: bool = False,
+    ) -> None:
+        sep = "=" * 80 + "\n"
+        incl_lbl = inc_str.strip() if inc_str.strip() else "ALL"
+        excl_lbl = excl_str.strip() if excl_str.strip() else ("NONE (all=1)" if include_all else "DEFAULT_LEAN")
+        with open(final_file, "w", encoding="utf-8") as out_f:
+            out_f.write(
+                f"{sep}GEO ETL REPOSITORY TREE EXPORT — VERSION: {version}\n"
+                f"MODE: tree_only=True | all={include_all} | yaml={include_yaml} | incl={incl_lbl} | excl={excl_lbl}\n"
+                f"MATCHED FILES: {len(selected_files)} ({skipped_count} excluded)\n{sep}\n"
+            )
+            cls._write_section_header(out_f, "PROJECT DIRECTORY TREE")
+            out_f.write("\n".join(selected_files) + ("\n" if selected_files else ""))
+
+    @classmethod
     def run_export_codebase(
         cls: Any,
-        version: str,
+        version: Optional[str] = None,
         excl_str: str = "",
         include_yaml: bool = False,
         include_all: bool = False,
         inc_str: str = "",
-    ) -> None:
-        sync_all_headers(target_version=version)
-        output_dir = Path("tmp")
-        output_dir.mkdir(parents=True, exist_ok=True)
-        final_file = output_dir / f"export_geo-etl_full_{version}.txt"
+        tree_only: bool = False,
+        out_path: str = "",
+    ) -> Path:
+        resolved_ver = (version or "").strip() or get_latest_doc_version(Path("docs"))
+        if not resolved_ver.startswith("v"):
+            raise ValueError(f"[TOOL-DEVEX-04] Invalid target documentation version: '{resolved_ver}'.")
+        sync_all_headers(target_version=resolved_ver)
+        if out_path and out_path.strip():
+            final_file = Path(out_path.strip())
+        elif tree_only:
+            final_file = Path("tmp/repo_tree.txt")
+        else:
+            final_file = Path(f"tmp/export_geo-etl_full_{resolved_ver}.txt")
+        final_file.parent.mkdir(parents=True, exist_ok=True)
 
-        inc_pats = [p.strip() for p in inc_str.split(",") if p.strip()]
-        explicit_excl = [p.strip() for p in excl_str.split(",") if p.strip()]
-        excl_pats = cls.build_active_exclusions(
-            excl_str, include_yaml=include_yaml, include_all=include_all
+        selected_files, skipped_count = cls.collect_filtered_files(
+            resolved_ver,
+            inc_str=inc_str,
+            excl_str=excl_str,
+            include_yaml=include_yaml,
+            include_all=include_all,
         )
-        all_files = cls.get_physical_files(version)
-        skipped_count = 0
+        if tree_only:
+            cls._write_tree_only_bundle(
+                final_file,
+                resolved_ver,
+                selected_files,
+                skipped_count,
+                inc_str=inc_str,
+                excl_str=excl_str,
+                include_yaml=include_yaml,
+                include_all=include_all,
+            )
+            print(
+                f"✅ Repository tree export completed ({len(selected_files)} files, "
+                f"{skipped_count} excluded): {final_file.as_posix()}"
+            )
+            return final_file
+
         include_re = re.compile(
             r"\.(py|ini|sql|html|sh|yaml|j2|md|mk|csv)$"
             r"|^Dockerfile$|^Makefile$|^docker-compose\.yml$|^requirements\.txt$|^README\.md$"
@@ -51,48 +102,41 @@ class ExportSectionWriterMixin:
                 out_f.write(meta_txt)
             out_f.write("\n\n")
 
-            cls._write_section_header(out_f, "SECTION 2: PROJECT TREE")
-            out_f.write("\n".join(all_files) + "\n\n\n")
+            cls._write_section_header(out_f, "SECTION 2: PROJECT DIRECTORY TREE")
+            out_f.write("\n".join(selected_files) + "\n\n\n")
 
             cls._write_section_header(out_f, "SECTION 3: YAML CONTRACTS")
-            yaml_dir = Path(f"docs/{version}/yaml")
-            if yaml_dir.is_dir():
-                yaml_cnt = 0
-                for yf in sorted(yaml_dir.rglob("*.yaml")):
-                    rel_yf = yf.as_posix()
-                    if yf.is_file() and not cls.should_skip_export_file(rel_yf, inc_pats, excl_pats, explicit_excl):
-                        yf_txt = yf.read_text(encoding="utf-8").rstrip()
-                        validate_file_header(rel_yf, yf_txt)
-                        out_f.write(f"\n\n{yf_txt}\n")
-                        yaml_cnt += 1
-                    elif yf.is_file():
-                        skipped_count += 1
-                if yaml_cnt == 0:
-                    out_f.write("\n# [LEAN EXPORT MODE] YAML Specifications omitted by default.\n")
+            yaml_prefix = f"docs/{resolved_ver}/yaml/"
+            yaml_files = [f for f in selected_files if f.startswith(yaml_prefix) and f.endswith(".yaml")]
+            if yaml_files:
+                for rel_yf in yaml_files:
+                    yf_txt = Path(rel_yf).read_text(encoding="utf-8").rstrip()
+                    validate_file_header(rel_yf, yf_txt)
+                    out_f.write(f"\n\n{yf_txt}\n")
+            else:
+                out_f.write("\n# [LEAN EXPORT MODE] YAML Specifications omitted by default.\n")
             out_f.write("\n\n")
 
             cls._write_section_header(out_f, "SECTION 4: CODEBASE")
-            for filepath in all_files:
+            for filepath in selected_files:
                 if (
                     filepath.startswith("reg/")
-                    or (filepath.startswith(f"docs/{version}/yaml/") and filepath.endswith(".yaml"))
-                    or filepath in (f"docs/{version}/prompt_initio.txt", "meta_prompt.yaml")
+                    or (filepath.startswith(yaml_prefix) and filepath.endswith(".yaml"))
+                    or filepath in (f"docs/{resolved_ver}/prompt_initio.txt", "meta_prompt.yaml")
                 ):
                     continue
                 if include_re.search(filepath):
-                    if cls.should_skip_export_file(filepath, inc_pats, excl_pats, explicit_excl):
-                        skipped_count += 1
-                        continue
                     f_txt = Path(filepath).read_text(encoding="utf-8").rstrip()
                     validate_file_header(filepath, f_txt)
                     out_f.write(f"\n\n{f_txt}\n")
             out_f.write("\n\n")
 
             cls._write_section_header(out_f, "SECTION 5: PROMPT INITIO")
-            prompt_file = Path(f"docs/{version}/prompt_initio.txt")
+            prompt_file = Path(f"docs/{resolved_ver}/prompt_initio.txt")
             if prompt_file.is_file():
                 p_txt = prompt_file.read_text(encoding="utf-8").strip()
-                validate_file_header(f"docs/{version}/prompt_initio.txt", p_txt)
+                validate_file_header(f"docs/{resolved_ver}/prompt_initio.txt", p_txt)
                 out_f.write(p_txt)
             out_f.write("\n\n")
         print(f"✅ Physical export completed ({skipped_count} excluded): {final_file.as_posix()}")
+        return final_file

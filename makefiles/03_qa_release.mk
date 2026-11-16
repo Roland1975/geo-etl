@@ -1,5 +1,28 @@
 # makefiles/03_qa_release.mk
-# VERSION ID: 12
+# VERSION ID: 13
+
+tree ?= 0
+
+.PHONY: help session patch rollback check-q export-delta export_delta audit-workspace audit-fractal audit_fractal test doc export tree export_validate export_validation release clean update_paths
+
+help:
+	@echo "================================================================================"
+	@echo "📖 GEO-ETL MAKEFILE COMMAND REFERENCE"
+	@echo "================================================================================"
+	@echo "  make etl                      : Run the active GEO-ETL pipeline"
+	@echo "  make activate aliases=\"...\"   : Generate dynamic override.ini (aliases, toi, release, dataset)"
+	@echo "  make check-q                  : Run 4/4 QA Tollgate (1. WORKSPACE, 2. FRACTAL, 3. MYPY, 4. PYTEST)"
+	@echo "  make test [k=\"...\"]           : Run workspace audit, mypy, and pytest (filtered by k)"
+	@echo "  make export [options]         : Export codebase or directory tree via tools/export_codebase.py"
+	@echo "                                  Options: [v=vX.XX] [tree=0|1] [all=1] [yaml=1]"
+	@echo "                                           [incl=\"dir1,file2\"] [excl=\"pat1,pat2\"] [out=\"path\"]"
+	@echo "                                  - tree=0 (default): full archive -> tmp/export_geo-etl_full_<v>.txt"
+	@echo "                                  - tree=1          : --tree-only -> tmp/repo_tree.txt (orthogonal to incl/excl/yaml/all)"
+	@echo "  make tree [options]           : Shortcut for '\$$(MAKE) export tree=1 all=1' -> tmp/repo_tree.txt"
+	@echo "                                  Enumerates the full repository (YAML/specs, contracts, CSV, INI, code, tests/)"
+	@echo "                                  Overridable with filters, e.g.: make tree incl=\"docs/v1.47/yaml,core/sql\""
+	@echo "  make export_validate          : Stream run validation bundle -> tmp/validation_<run_id>.txt ([run=...] [incl=...])"
+	@echo "================================================================================"
 
 session:
 	@$(EXEC_PY) tools/run_patches.py $(if $(id),--set-session "$(id)",--status)
@@ -53,13 +76,17 @@ doc:
 	@$(EXEC_PY) tools/generate_docs.py $(v) --run-dir $(r)
 
 export:
-	@if [ -z "$(v)" ]; then echo "❌ Usage : make export v=vX.XX [yaml=1] [all=1] [inc=\"file1,dir/*\"] [excl=\"file1,dir/*\"]"; exit 1; fi
-	@CMD="chmod +x tools/export_codebase.py && python tools/export_codebase.py $(v)"; \
-	if [ -n "$(yaml)" ]; then CMD="$$CMD --include-yaml"; fi; \
-	if [ -n "$(all)" ]; then CMD="$$CMD --all"; fi; \
-	if [ -n "$(inc)" ]; then CMD="$$CMD --inc \"$(inc)\""; fi; \
-	if [ -n "$(excl)" ]; then CMD="$$CMD --excl \"$(excl)\""; fi; \
-	$(EXEC_SH) "$$CMD"
+	@$(EXEC_PY) tools/export_codebase.py \
+		$(if $(v),"$(v)",) \
+		$(if $(filter-out 0 false FALSE no,$(yaml)),--include-yaml,) \
+		$(if $(filter-out 0 false FALSE no,$(all)),--all,) \
+		$(if $(incl),--incl "$(incl)",$(if $(inc),--incl "$(inc)",)) \
+		$(if $(excl),--excl "$(excl)",) \
+		$(if $(filter 1,$(tree)),--tree-only,) \
+		$(if $(out),--out "$(out)",$(if $(filter 1,$(tree)),--out "tmp/repo_tree.txt",))
+
+tree:
+	@$(MAKE) --no-print-directory export tree=1 all=$(if $(all),$(all),1)
 
 export_validate export_validation:
 	@echo "=================================================="

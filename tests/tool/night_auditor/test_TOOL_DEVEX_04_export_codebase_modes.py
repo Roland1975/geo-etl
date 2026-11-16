@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_export_codebase_modes.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from pathlib import Path
 import pytest
@@ -17,7 +17,7 @@ from tools.sync_headers import validate_file_header
 
 
 class TestToolDevex04ExportCodebaseModes(NightAuditorSuiteMixin, BaseGeoETLTest):
-    """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Validates Lean, YAML, Full, and --inc / --excl modes of export_codebase.py."""
+    """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Validates Lean, YAML, Full, --tree-only, and --incl / --excl modes of export_codebase.py."""
 
     def test_TOOL_DEVEX_04_export_codebase_modes_and_header_validation(self) -> None:
         lean_excl = build_active_exclusions("", include_yaml=False, include_all=False)
@@ -52,3 +52,23 @@ class TestToolDevex04ExportCodebaseModes(NightAuditorSuiteMixin, BaseGeoETLTest)
         export_txt = Path(f"tmp/export_geo-etl_full_{ver}.txt").read_text(encoding="utf-8")
         assert f"{'=' * 40}\nFILE :" not in export_txt
         assert "# core/engine.py\n# VERSION ID:" in export_txt
+
+        tree_out = self.tmp_path / "repo_tree_all.txt"
+        export_codebase(ver, include_all=True, tree_only=True, out_path=str(tree_out))
+        tree_txt = tree_out.read_text(encoding="utf-8")
+        assert "[PROJECT DIRECTORY TREE]" in tree_txt
+        assert f"docs/{ver}/yaml/" in tree_txt
+        assert "config/contracts/" in tree_txt
+        assert "config/csv/" in tree_txt
+        assert "core/engine.py" in tree_txt
+        assert "tests/" in tree_txt
+        assert "# core/engine.py\n# VERSION ID:" not in tree_txt
+
+        flt_out = self.tmp_path / "repo_tree_flt.txt"
+        export_codebase(ver, inc_str="core/sql,config/csv", tree_only=True, out_path=str(flt_out))
+        flt_txt = flt_out.read_text(encoding="utf-8")
+        assert "core/sql/" in flt_txt and "config/csv/" in flt_txt
+        assert "core/engine.py" not in flt_txt
+
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
+            export_codebase(ver, inc_str="nonexistent_dir_xyz/*", tree_only=True, out_path=str(flt_out))

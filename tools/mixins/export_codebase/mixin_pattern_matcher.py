@@ -1,16 +1,17 @@
 # tools/mixins/export_codebase/mixin_pattern_matcher.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import fnmatch
 from pathlib import Path
 from typing import List
 
 EXCLUDED_DIRS = {
-    ".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".vscode", ".idea",
-    "env", "venv", "ENV", "venv-geo-etl", "data", "tmp", "fake_run", "qgis_profile",
+    ".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".vscode", ".idea", ".gemini", ".devcontainer",
+    "env", "venv", ".venv", "ENV", "venv-geo-etl", "data", "tmp", "fake_run", "qgis_profile",
+    "override", "logs", "previous",
 }
 EXCLUDED_EXTS = {".pyc", ".pyo", ".parquet", ".log"}
-EXCLUDED_FILES = {"code_a_auditer.txt", "docs_overture.txt"}
+EXCLUDED_FILES = {"code_a_auditer.txt", "docs_overture.txt", ".env", ".gitignore", ".gitkeep"}
 DEFAULT_STATIC_EXCLUSIONS: List[str] = [
     "tools/templates/*",
     "README.md",
