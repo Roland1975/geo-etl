@@ -1,5 +1,5 @@
 # core/logic_build_entity_clipped_store.py
-# VERSION ID: 20
+# VERSION ID: 21
 
 import logging
 from pathlib import Path
@@ -97,7 +97,7 @@ class EntityClippedStoreProcessor(
         view_name = output_table_name if stream_view else f"tmp_view_{output_table_name}"
         self.create_chunks_view(view_name, chunks_dir, select_clause=f"id::VARCHAR AS id, entity_id::VARCHAR AS entity_id, h3_cell::BIGINT AS h3_cell, geometry::GEOMETRY('EPSG:3812') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, has_name::BOOLEAN AS has_name, misc{', ' + h3_select_str if h3_select_str else ''}")
         if not stream_view:
-            self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT * FROM {view_name}" if False else f"CREATE TABLE {output_table_name} AS SELECT * FROM {view_name}")
+            self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT * FROM {view_name}")
             self.conn.execute(f"DROP VIEW IF EXISTS {view_name}")
             self.cleanup()
         log_perf("Physical H3 Cell Clipping & Multipart Dump", t0, schema_key, conn=self.conn)

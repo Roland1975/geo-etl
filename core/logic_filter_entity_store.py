@@ -1,5 +1,5 @@
 # core/logic_filter_entity_store.py
-# VERSION ID: 37
+# VERSION ID: 38
 
 import logging
 from pathlib import Path
@@ -37,7 +37,10 @@ class SemanticFilteringProcessor(
         dedup_h3_resolution: Optional[int] = None,
     ) -> None:
         schema_key, t0 = f"{theme}_{feature_type}", time.time()
-        row_cfg = self.get_filter_cfg().get(schema_key, {})
+        row_cfg = dict(self.get_filter_cfg().get(schema_key, {}))
+        ov_key = f"filter_entity_store.override.{schema_key}"
+        if ov_key in self.config and isinstance(self.config[ov_key], dict):
+            row_cfg.update({str(k): str(v) for k, v in self.config[ov_key].items()})
         resolved_conf = (
             float(confidence_threshold) if confidence_threshold is not None
             else float(row_cfg.get("min_confidence") or self.config["filter_entity_store.confidence"])
@@ -47,16 +50,15 @@ class SemanticFilteringProcessor(
         resolved_min_area = float(building_min_area_m2) if building_min_area_m2 is not None else float(self.config["build_entity_store.building_min_area_m2"])
 
         filter_key = f"filter_entity_store.{schema_key}_filter_values"
-        ov_key = f"filter_entity_store.override.{schema_key}"
         pipe_cats = [c.strip() for c in row_cfg.get("allowed_dim1_pipe", "").split("|") if c.strip()]
         if categories_filter is not None:
             resolved_cats: Optional[List[str]] = categories_filter
-        elif ov_key in self.config and pipe_cats:
+        elif pipe_cats:
             resolved_cats = pipe_cats
         elif filter_key in self.config:
             resolved_cats = [str(c) for c in self.config[filter_key]]
         else:
-            resolved_cats = pipe_cats or None
+            resolved_cats = None
 
         cols = self.get_relation_columns(source_expression)
         has_entity_id, has_h3_cell = "entity_id" in cols, "h3_cell" in cols
@@ -78,8 +80,18 @@ class SemanticFilteringProcessor(
             return
 
         where_clauses = []
-        ssot_cat_path = self._get_category_path(theme, feature_type)
-        active_cat_paths = self._resolve_active_category_paths(source_expression, theme, feature_type)
+        raw_d1 = str(row_cfg.get("filter_in_dim1", "")).strip()
+        csv_d1 = (raw_d1 if raw_d1.startswith("misc.") else f"misc.{raw_d1}") if (raw_d1 and raw_d1.upper() != "NULL") else None
+        fallback_d1 = self._get_category_path(theme, feature_type)
+        ssot_cat_path = csv_d1 or fallback_d1
+        if csv_d1 and csv_d1 != fallback_d1:
+            try:
+                self.conn.execute(f"SELECT {csv_d1} FROM {source_expression} LIMIT 0")
+                active_cat_paths = [csv_d1]
+            except duckdb.BinderException:
+                active_cat_paths = []
+        else:
+            active_cat_paths = self._resolve_active_category_paths(source_expression, theme, feature_type)
         allow_null_d1 = str(row_cfg.get("allow_null_dim1", "true" if theme == "buildings" else "false")).strip().lower() == "true"
 
         if ssot_cat_path and resolved_cats and "*" not in resolved_cats:

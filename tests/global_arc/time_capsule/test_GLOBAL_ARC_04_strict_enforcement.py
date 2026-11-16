@@ -1,5 +1,5 @@
 # tests/global_arc/time_capsule/test_GLOBAL_ARC_04_strict_enforcement.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 from unittest.mock import patch
@@ -64,3 +64,9 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         bad_cfg["ingest_overture_transit.override.unknown_schema"] = {"enabled": False}
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*unknown_schema"):
             freeze_run_artifacts(self.make_run_dir("ISO_BAD_ROW"), bad_cfg, "v1.47")
+
+        bad_col_cfg = dict(self.config)
+        bad_col_cfg["ingest_overture_transit.schemas_cfg_csv"] = ssot_csv.as_posix()
+        bad_col_cfg["ingest_overture_transit.override.transit_route"] = {"non_existent_col": "NONE"}
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*non_existent_col"):
+            freeze_run_artifacts(self.make_run_dir("ISO_BAD_COL"), bad_col_cfg, "v1.47")

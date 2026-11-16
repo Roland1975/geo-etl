@@ -1,5 +1,5 @@
 # executors/exec_filter_entity_store.py
-# VERSION ID: 14
+# VERSION ID: 15
 
 import logging
 from pathlib import Path
@@ -46,7 +46,7 @@ class FilterEntityStoreExecutor(BaseExecutor):
                 cat_filter = self.config[f"{self.dag_id}.{schema}_filter_values"]
                 if not isinstance(cat_filter, list):
                     raise TypeError(f"[GLOBAL-ARC-25] {self.dag_id}.{schema}_filter_values must be a list.")
-                confidence = float(self.config[f"{self.dag_id}.confidence"])
+                _ = float(self.config[f"{self.dag_id}.confidence"])
             except KeyError as e:
                 logger.error(f"[GLOBAL-ARC-25] Missing required semantic configuration for active schema {schema}: {e}")
                 raise KeyError(
@@ -64,7 +64,8 @@ class FilterEntityStoreExecutor(BaseExecutor):
                     continue
                 processor.process_feature(
                     f"read_parquet('{local_in.as_posix()}')", table_name, theme, feature_type,
-                    cat_filter, confidence, 0.0, dedup_res
+                    categories_filter=None, confidence_threshold=None,
+                    building_min_area_m2=0.0, dedup_h3_resolution=dedup_res,
                 )
                 count = self.export_and_validate(
                     conn, table_name, out_parquet, contract, "[REG-H3-SCH-01]", require_misc=True, strict_row_group=True

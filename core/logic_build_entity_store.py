@@ -1,5 +1,5 @@
 # core/logic_build_entity_store.py
-# VERSION ID: 44
+# VERSION ID: 45
 
 import logging
 from pathlib import Path
@@ -87,7 +87,7 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
         strat = self.resolve_strategy_code(row_cfg["h3_index_strategy"]) if "h3_index_strategy" in row_cfg else mp["strategy"]
         eff_tol = self.simplify_tolerance_m if self._explicit_tol else float(row_cfg.get("simplify_tol_m", self.simplify_tolerance_m))
         csv_area = float(row_cfg.get("min_polygon_area_m2", 0.0))
-        eff_area = self.building_min_area_m2 if (self._explicit_area or csv_area > 0.0) else 0.0
+        eff_area = self.building_min_area_m2 if self._explicit_area else csv_area
         csv_step = float(row_cfg.get("segmentize_step_m", self.segmentize_step_m))
         eff_step = self.segmentize_step_m if (self._explicit_step or csv_step <= 0.0) else csv_step
 
