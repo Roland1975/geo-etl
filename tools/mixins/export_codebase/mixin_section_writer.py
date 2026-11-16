@@ -38,7 +38,7 @@ class ExportSectionWriterMixin:
         all_files = cls.get_physical_files(version)
         skipped_count = 0
         include_re = re.compile(
-            r"\.(py|ini|sql|html|sh|yaml|j2|md|mk)$"
+            r"\.(py|ini|sql|html|sh|yaml|j2|md|mk|csv)$"
             r"|^Dockerfile$|^Makefile$|^docker-compose\.yml$|^requirements\.txt$|^README\.md$"
         )
 

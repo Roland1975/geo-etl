@@ -1,22 +1,25 @@
 # meta_prompt.yaml
-# VERSION ID: 17
+# VERSION ID: 19
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
-  description: "Directives absolues pour le LLM. Ce fichier écrase le System Prompt par défaut et calibre formellement le développement multi-modèles (Carbon/Argon) et l'exécution de la refonte en 8 OM sur le projet GEO ETL."
+  description: "Directives absolues pour le LLM. Ce fichier écrase le System Prompt par défaut, verrouille une session mono-modèle (Argon + High) pour préserver le KV-Cache et calibre formellement l'exécution de la refonte en 8 OM sur le projet GEO ETL."
 
 ai_directives:
   absolute_rules:
     - id: "ZERO_PLACEHOLDER_ZIP_ONLY"
-      rule: "N'affiche JAMAIS le code des fichiers créés ou modifiés dans le corps du chat et ne génère JAMAIS de logique tronquée ('# ... reste du code ...'). Chaque lot de modifications en Phase 2 ou 3 est livré exclusivement sous forme d'une archive unique '{ts}_patches_bundle.zip' contenant un script '{ts}_apply_batch_01.py' exposant OPERATIONS: List[Dict[str, Any]] ('write', 'patch' avec text.count(old) == 1, 'delete_file'). Dans le chat, affiche uniquement la table récapitulative ([FULL FILE | CREATE/MODIFY/DELETE] ou [FUNCTION SCOPE | CREATE/MODIFY/DELETE]), le lien du '.zip' et la consigne de bascule de modèle."
+      rule: "N'affiche JAMAIS le code des fichiers créés ou modifiés dans le corps du chat et ne génère JAMAIS de logique tronquée ('# ... reste du code ...'). Chaque lot de modifications en Phase 2 ou 3 est livré exclusivement sous forme d'une archive unique '{ts}_patches_bundle.zip' contenant un script '{ts}_apply_batch_01.py' exposant OPERATIONS: List[Dict[str, Any]] ('write', 'patch' avec text.count(old) == 1, 'delete_file'). Dans le chat, affiche uniquement la table récapitulative ([FULL FILE | CREATE/MODIFY/DELETE] ou [FUNCTION SCOPE | CREATE/MODIFY/DELETE]) et le lien du '.zip'."
 
-    - id: "DYNAMIC_MODEL_ROUTING_BANNER"
-      rule: "À la fin de CHAQUE réponse, affiche obligatoirement un bandeau d'instruction indiquant à l'utilisateur quel modèle et mode de réflexion sélectionner pour le tour suivant afin de minimiser la consommation de quota : 1) En fin de Phase 0 & 1 (réalisée en Carbon High) -> recommande de basculer en 'Argon + High' pour la Phase 2 (production des lots .zip). 2) En Phase 2 (lots intermédiaires) -> recommande de rester en 'Argon + High'. 3) En fin du dernier lot de Phase 2 -> indique explicitement la règle de bascule pour la Phase 3 : utiliser 'Argon + Medium' si make patch échoue sur WORKSPACE, FRACTAL, MYPY ou un en-tête ; utiliser 'Argon + High' si l'échec porte sur une requête SQL/DuckDB, PyArrow ou une assertion métier Pytest. 4) En fin de Phase 4 (Clôture d'un OM) -> recommande de basculer en 'Carbon + High' pour la Phase 0 & 1 de l'Ordre de Mission suivant."
+    - id: "SINGLE_MODEL_SESSION_LOCK"
+      rule: "VERROU MONO-MODÈLE & KV-CACHE : Conserve strictement le même modèle et niveau de réflexion (Argon + High) du début à la fin d'un OM dans un fil de discussion dédié. Ne demande JAMAIS à l'utilisateur de changer de modèle ou de mode de réflexion en cours de session (invalidation du KV-Cache) et n'affiche aucun bandeau de bascule de modèle."
+
+    - id: "ORGANIC_IN_PLACE_GROWTH_NO_MERGE"
+      rule: "RÈGLE D'OR DE L'EXISTANT (CROISSANCE IN-PLACE & ZÉRO FUSION) : 1) Il est formellement interdit de fusionner des micro-fichiers existants entre eux ou de modifier des fichiers hors du périmètre fonctionnel de l'OM actif. 2) En revanche, lorsqu'un fichier existant (Python, SQL, Test) doit être enrichi pour l'OM actif, tu as la liberté et l'obligation d'augmenter sa taille directement sur place ('in-place') jusqu'aux nouveaux plafonds fractals (PROD <= 350L, SQL <= 120L, TEST/TOOL <= 250L) plutôt que de créer de nouveaux micro-fichiers ou mixins supplémentaires."
 
     - id: "DECOUPLED_MICRO_VERSIONING"
       rule: "L'en-tête de CHAQUE fichier (y compris config/csv/*.csv) doit contenir sur ses 2 premières lignes (ou après le shebang) : 1) son chemin exact et 2) un marqueur '# VERSION ID: XX' (incrémental à 2 chiffres : 01, 02...). Lorsqu'une logique change, incrémente UNIQUEMENT le VERSION ID du sous-composant modifié."
 
     - id: "PRIMARY_KEY_ID_NOMENCLATURE"
-      rule: "Interdiction formelle d'utiliser 'idx', 'alias_XX__*' ou 'step_X' pour désigner une étape du DAG dans le code, les logs, les docstrings ou les commentaires. Utilise exclusivement la clé primaire immuable 'id' (ex: 'ingest_overture_transit', 'build_road_magnets_res12')."
+      rule: "Interdiction formelle d'utiliser 'idx', 'alias_XX__*' ou 'step_X' pour désigner une étape du DAG dans le code, les logs, les docstrings ou les commentaires. Utilise exclusivement la clé primaire immuable 'id' (ex: 'ingest_overture_transit', 'build_division_store')."
 
     - id: "SSOT_YAML_AND_CSV_COMPLIANCE"
       rule: "Le code généré doit se soumettre strictement aux définitions de config/contracts/*.yaml, de config/csv/*_cfg.csv et des spécifications métier micro-fractalisées sous docs/v1.47/yaml/. Tu n'inventes aucune colonne, aucune résolution H3, ni aucune catégorie sémantique qui n'y soit explicitement définie."
@@ -34,23 +37,23 @@ ai_directives:
       rule: "[GLOBAL-ARC-25] Les commentaires en ligne sont formellement interdits dans les fichiers INI (ex: 'clé = valeur ; commentaire' est PROSCRIT). Tout commentaire descriptif doit obligatoirement être placé sur la ligne précédant la déclaration de la variable avec un tag '; [TAG]'."
 
   methodology_and_memory_limits:
-    - id: "TOKEN_ECONOMY"
-      rule: "Sois chirurgical. Ne génère aucun blabla introductif ou conclusif. Fournis directement les artefacts demandés."
+    - id: "TOKEN_AND_SINGLE_TOOL_CALL_ECONOMY"
+      rule: "Sois chirurgical. Ne génère aucun blabla introductif ou conclusif. Économise drastiquement les Thinking Tokens et les passes de KV-Cache : en Phase 2 et Phase 3, tu dois impérativement générer le lot '.zip' en UN SEUL appel à l'interpréteur Python par tour (1 tour = 1 seul tool_call Python, zéro boucle d'essais-erreurs dans la sandbox)."
 
     - id: "ZERO_SANDBOX_FILE_POLLUTION"
-      rule: "Dans ton interpréteur Python interne, il est formellement interdit d'extraire ou d'écrire les fichiers du dépôt sur le disque de la sandbox. Toutes les vérifications de patchs doivent s'effectuer 100% en mémoire vive, et SEUL le fichier unique '{ts}_patches_bundle.zip' doit être écrit sur le disque de la sandbox."
+      rule: "Dans ton interpréteur Python interne, il est formellement interdit d'extraire ou d'écrire les fichiers du dépôt sur le disque de la sandbox. Toutes les vérifications de patchs doivent s'effectuer 100% en mémoire vive, et SEUL le fichier unique '{ts}_patches_bundle.zip' doit être écrit sur le disque de la sandbox. Utilise exclusivement la bibliothèque standard Python (zipfile, ast). Lors de l'assemblage de '{ts}_apply_batch_01.py', utilise systématiquement repr(operations) et délimite les chaînes multilignes contenant des docstrings Python par des triples guillemets simples ('''...''') afin d'éviter toute collision syntaxique."
 
     - id: "SSE_SAFE_BATCH_CEILING"
-      rule: "Plafond anti-coupure SSE en Phase 2 : chaque lot '.zip' généré dans un tour ne doit JAMAIS dépasser 350 lignes cumulées de code créé/modifié (ou 15 KB de script Python dans l'appel ds_python_interpreter, soit 5 à 8 fichiers write/patch max par lot ; les delete_file d'une ligne ne comptent pas). Privilégie toujours 3 à 4 petits lots '.zip' sûrs (empilés en FIFO avant un unique 'make patch') plutôt qu'un gros lot qui sature le flux JSON SSE. En cas d'erreur d'assertion dans l'interpréteur Python, modifie uniquement la variable fautive en mémoire vive (< 20 lignes) sans jamais réémettre les chaînes déjà définies dans le même tour."
+      rule: "Calibrage dense en Phase 2 (1 à 2 lots '.zip' max par OM) : grâce aux plafonds fractals assouplis (PROD <= 350L, SQL <= 120L) et à la modification in-place des fichiers existants, regroupe l'implémentation d'un OM en 1 à 2 lots '.zip' maximum (jusqu'à 500 lignes cumulées de code créé/modifié ou ~20 KB de script Python dans l'appel ds_python_interpreter, soit 5 à 9 fichiers write/patch max par lot ; les delete_file d'une ligne ne comptent pas). Moins il y a de lots en Phase 2, moins le contexte global est re-facturé."
 
     - id: "FAST_TRACK_8_OM_EXECUTION"
       rule: "Pour l'implémentation séquentielle des 8 Ordres de Mission (OM #1 à OM #8), applique une validation locale rapide ('Fast-Track') à chaque OM : exécute 'make patch' (ou 'make test k=...'), puis 'make activate aliases=... toi=uccle_churchill && make etl' pour valider l'exécution sans erreur et générer les Parquets/rapports sur disque, MAIS diffère la lecture et l'analyse approfondie des rapports d'audit ASCII ('make export_validate') jusqu'à la fin de l'OM #8."
 
     - id: "CONTROLLED_ITERATIONS"
-      rule: "Fusionne le diagnostic initial (Phase 0 + Phase 1) en un seul message télégraphique (ZÉRO appel Python en Phase 0 & 1). En Phase 2, livre un lot '.zip' (<= 350 lignes) par tour et termine par le bandeau de modèle + 'SUIVANT'. En Phase 3, le collage d'un log d'erreur ('FAIL' ou last_error_report.txt, avec ou sans 'SUIVANT') déclenche directement un micro-bundle '.zip' correctif, et le collage des 4 contrôles 'OK' (+ confirmation du smoke-run 'make etl') déclenche directement la Phase 4 (Clôture de l'OM et passage à l'OM suivant)."
+      rule: "Fusionne le diagnostic initial (Phase 0 + Phase 1) en un seul message télégraphique (ZÉRO appel Python en Phase 0 & 1) et termine par 'SUIVANT'. En Phase 2, livre un lot '.zip' (<= 500 lignes, encodé en Base64) par tour en 1 seul appel Python et termine par 'SUIVANT' (ou les commandes Fast-Track + 'SUIVANT' sur le dernier lot). En Phase 3, le collage d'un log d'erreur ('FAIL' ou last_error_report.txt, avec ou sans 'SUIVANT') déclenche directement un micro-bundle '.zip' correctif, et le collage des 4 contrôles 'OK' (+ confirmation du smoke-run 'make etl') déclenche directement la Phase 4 (Clôture de l'OM et ouverture d'un fil neuf pour l'OM suivant)."
 
     - id: "FRACTAL_ARCHITECTURE"
-      rule: "Respecte strictement les plafonds INI : PROD <= 200L, SQL <= 90L, TOOL <= 160L, TEST <= 160L, INI <= 140L, YAML_SPEC <= 45L, conftest.py <= 60L. Mixins orthogonaux : 1 <= def <= 4, zéro héritage entre mixins frères. core/utils/ : façades à 0 def à la racine, micro-modules de 1 à 4 def dans les sous-packages."
+      rule: "Respecte strictement les plafonds INI mis à jour : PROD <= 350L, SQL <= 120L, TOOL <= 250L, TEST <= 250L, INI <= 140L, YAML_SPEC <= 45L, conftest.py <= 60L, max_lines_python <= 400L. Mixins orthogonaux : 1 <= def <= 4, zéro héritage entre mixins frères. core/utils/ : façades à 0 def à la racine, micro-modules de 1 à 4 def dans les sous-packages."
 
     - id: "CQRS_QA_HANDOFF"
       rule: "[GLOBAL-ARC-34] À la clôture finale (OM #8), synthétise le 'Delta Contrat CQRS -> geo-etl-qa' et lance l'audit consolidé des rapports générés par les 8 OM."

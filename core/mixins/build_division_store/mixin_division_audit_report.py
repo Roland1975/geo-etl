@@ -1,0 +1,105 @@
+# core/mixins/build_division_store/mixin_division_audit_report.py
+# VERSION ID: 01
+
+from pathlib import Path
+from typing import Any, Dict, List, Tuple
+import duckdb
+
+from core.utils.utils_stats import format_ascii_table
+
+_DIV_AUDIT_SQL = Path("core/sql/build_division_store/04_division_audit.sql")
+
+
+class DivisionAuditReportMixin:
+    """
+    [REG-DL-01] & [GLOBAL-ARC-43] Loads division_levels_cfg.csv into DuckDB and emits
+    audit_division_hierarchy.parquet + 01_report_division_hierarchy_and_blindspots.txt.
+    """
+    conn: duckdb.DuckDBPyConnection
+    config: Dict[str, Any]
+
+    def get_division_levels_cfg(self: Any) -> Dict[str, Dict[str, str]]:
+        if getattr(self, "_levels_cfg_cache", None) is None:
+            cfg_key = "build_division_store.levels_cfg_csv"
+            if cfg_key not in self.config:
+                self.config[cfg_key] = "config/csv/division_levels_cfg.csv"
+            self._levels_cfg_cache = self.load_cfg_csv_to_temp_table(
+                cfg_key, "tmp_cfg_division_levels"
+            )
+        return self._levels_cfg_cache
+
+    def generate_division_audit_report(self: Any, out_dir: Path) -> Tuple[Path, Path]:
+        reports_dir = out_dir / "reports"
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        audit_pq = reports_dir / "audit_division_hierarchy.parquet"
+        report_txt = reports_dir / "01_report_division_hierarchy_and_blindspots.txt"
+        rg_size = int(self.config["global.parquet_row_group_size"])
+
+        self.conn.execute(_DIV_AUDIT_SQL.read_text(encoding="utf-8"))
+        self.conn.execute(
+            f"COPY (SELECT * FROM tmp_division_audit_regional ORDER BY region, hierarchy_level, subtype) "
+            f"TO '{audit_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
+        )
+
+        reg_rows = self.conn.execute(
+            f"SELECT * FROM read_parquet('{audit_pq.as_posix()}') ORDER BY region, hierarchy_level, subtype"
+        ).fetchall()
+        t1_rows: List[Tuple[str, ...]] = [
+            (
+                str(r[0]),
+                f"L{int(r[1])}",
+                str(r[2]),
+                f"{int(r[3]):,}",
+                f"{int(r[4]):,}",
+                f"{int(r[5]):,}",
+                f"{float(r[6]):.4f}",
+                f"{float(r[7]):.4f}",
+                str(r[8]),
+            )
+            for r in reg_rows
+        ]
+
+        chain_rows = self.conn.execute(
+            "SELECT region, leaf_level, leaf_subtype, lineage_chain FROM tmp_division_audit_chains"
+        ).fetchall()
+        t2_rows: List[Tuple[str, ...]] = [
+            (str(r[0]), f"L{int(r[1])}", str(r[2]), str(r[3])) for r in chain_rows
+        ]
+
+        probe_q = (
+            "SELECT "
+            "COUNT(*) FILTER (WHERE region IN ('BE-WAL', 'BE-VLG') AND hierarchy_level = 3 AND subtype = 'localadmin' "
+            "AND EXISTS (SELECT 1 FROM tmp_reconciled_divisions c WHERE c.region = tmp_reconciled_divisions.region AND c.subtype IN ('county', 'macrocounty'))), "
+            "COUNT(*) FILTER (WHERE hierarchy_level = 4 AND (COALESCE(parent_subtype, '') = 'locality' OR NOT COALESCE(has_area_poly, FALSE))), "
+            "COUNT(*) FILTER (WHERE hierarchy_level BETWEEN 2 AND 5 AND (parent_division_id IS NULL OR TRIM(parent_division_id) = '')) "
+            "FROM tmp_reconciled_divisions"
+        )
+        p_row = self.conn.execute(probe_q).fetchone() or (0, 0, 0)
+        l3_coll, l4_leak, orphans = int(p_row[0]), int(p_row[1]), int(p_row[2])
+        t3_rows: List[Tuple[str, ...]] = [
+            ("PROBE_WAL_VLG_L3_COLLISION", f"polluting_localadmin_in_L3={l3_coll}", "OK" if l3_coll == 0 else "WARN"),
+            ("PROBE_L4_SECTIONS_LEAK", f"invalid_sections_or_pt_in_L4={l4_leak}", "OK" if l4_leak == 0 else "WARN"),
+            ("PROBE_ORPHAN_PARENTS", f"missing_parent_in_L2_L5={orphans}", "OK" if orphans == 0 else "WARN"),
+        ]
+
+        t1_str = format_ascii_table(
+            ("Region", "Level", "Subtype", "Total_Divs", "With_Polygon", "Point_Buffered", "Min_Area_km2", "Max_Area_km2", "Sample_FR_NL"),
+            t1_rows or [("-", "-", "-", "0", "0", "0", "0.0000", "0.0000", "-")],
+        )
+        t2_str = format_ascii_table(
+            ("Region", "Leaf_Level", "Leaf_Subtype", "Reconstructed_Lineage_Chain (Leaf -> ... -> L1)"),
+            t2_rows or [("-", "-", "-", "<EMPTY>")],
+        )
+        t3_str = format_ascii_table(("Blindspot Probe", "Diagnostic Metric", "Status"), t3_rows)
+        report_txt.write_text(
+            "\n".join([
+                "=" * 115,
+                "REPORT 01 — REGIONALIZED ADMINISTRATIVE DIVISION HIERARCHY & BLINDSPOT PROBES",
+                "=" * 115, "",
+                "--- TABLE 1: REGIONAL BREAKDOWN (REGION x HIERARCHY_LEVEL x SUBTYPE) ---", t1_str, "",
+                "--- TABLE 2: RECONSTRUCTED HIERARCHICAL LINEAGE CHAINS (UP TO 15 SAMPLES) ---", t2_str, "",
+                "--- TABLE 3: REGIONAL TOPOLOGY & HIERARCHY BLINDSPOT PROBES ---", t3_str, "",
+            ]),
+            encoding="utf-8",
+        )
+        return audit_pq, report_txt

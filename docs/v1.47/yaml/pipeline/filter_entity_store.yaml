@@ -1,5 +1,5 @@
 # docs/v1.47/yaml/pipeline/filter_entity_store.yaml
-# VERSION ID: 12
+# VERSION ID: 13
 document:
   title: "GEO ETL Pipeline - Filter Entity Store"
   description: "Filtrage sémantique bi-niveau C++ multi-threadé (Macro-filtre / Micro-attribut métier et purge des trottoirs/passages piétons sidewalk/crosswalk) [REG-FLT-SEM-01], préservation de (id, entity_id, h3_cell) issus du Clipped Store [REG-GEO-04] et déduplication anti-stacking vectorisée PyArrow en une passe [REG-FLT-DEDUP-01]."
@@ -12,6 +12,9 @@ steps:
       - key: "filter_entity_store.enabled"
         tag: "[GLOBAL-CFG-2]"
         description: "Bascule globale d'exécution de l'étape de filtrage."
+      - key: "filter_entity_store.filter_cfg_csv"
+        tag: "[REG-FLT-SEM-01]"
+        description: "Chemin vers le référentiel CSV du filtrage sémantique bi-niveau et de l'audit 2D (config/csv/filter_entity_store_cfg.csv)."
       - key: "filter_entity_store.depends_on"
         tag: "[REG-GEN-SRC-01]"
         description: "Déclaration de la dépendance amont (['build_entity_clipped_store'])."

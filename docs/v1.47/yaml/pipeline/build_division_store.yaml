@@ -1,17 +1,20 @@
 # docs/v1.47/yaml/pipeline/build_division_store.yaml
-# VERSION ID: 03
+# VERSION ID: 04
 document:
   title: "GEO ETL Pipeline - Build Division Store"
-  description: "Construction des 5 tables hiérarchiques de contours administratifs (L1 Country à L5 Neighborhood en EPSG:3812) avec réconciliation spatiale parent-enfant (ST_Intersects) et de la table de pont spatiale 100% plate en H3 Résolution 9 sans UNNEST SQL [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-33] [GLOBAL-ARC-36] [GLOBAL-ARC-37] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
+  description: "Construction Data-Driven (config/csv/division_levels_cfg.csv) des 5 tables hiérarchiques régionalisées (BE-BRU, BE-WAL, BE-VLG : L1 Country à L5 Neighborhood en EPSG:3812) avec synthèse des parents via hierarchies[1], saut du localadmin vers county en Wallonie/Flandre, séparation Commune L4 vs Section 1977 L5, pont plat H3 Res 9 sans UNNEST et rapport d'audit ASCII [REG-DL-01] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-33] [GLOBAL-ARC-36] [GLOBAL-ARC-37] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
 
 steps:
   - id: "build_division_store"
-    title: "Build Division Store: 5-Level Administrative Contours & Flat H3 Res 9 Bridge"
+    title: "Build Division Store: Regionalized 5-Level Administrative Contours & Flat H3 Res 9 Bridge"
     qa_role: "division_store"
     ini_keys:
       - key: "build_division_store.enabled"
         tag: "[GLOBAL-CFG-2]"
         description: "Bascule globale d'exécution de l'étape des divisions administratives."
+      - key: "build_division_store.levels_cfg_csv"
+        tag: "[REG-DL-01]"
+        description: "Chemin vers le référentiel CSV auto-documenté des 11 règles régionales L1..L5 (config/csv/division_levels_cfg.csv)."
       - key: "build_division_store.depends_on"
         tag: "[REG-GEN-SRC-01]"
         description: "Déclaration de la dépendance amont (['ingest_overture_transit'])."

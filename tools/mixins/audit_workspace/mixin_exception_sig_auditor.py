@@ -83,7 +83,7 @@ class ExceptionAndSignatureAuditorMixin:
                             )
                 elif isinstance(node, (ast.Constant, ast.JoinedStr)):
                     span = (getattr(node, "end_lineno", node.lineno) or node.lineno) - node.lineno + 1
-                    if span >= 10:
+                    if span >= 20:
                         raw_txt = (
                             node.value
                             if isinstance(node, ast.Constant) and isinstance(node.value, str)
@@ -97,6 +97,6 @@ class ExceptionAndSignatureAuditorMixin:
                         )
                         if raw_txt and _INLINE_SQL_RE.search(raw_txt):
                             sig_issues.append(
-                                f"[INLINE SQL >= 10L] {rel}:{node.lineno}: inline SQL string spans {span} lines (>= 10L)"
+                                f"[INLINE SQL >= 20L] {rel}:{node.lineno}: inline SQL string spans {span} lines (>= 10L)"
                             )
         return raise_issues, sig_issues

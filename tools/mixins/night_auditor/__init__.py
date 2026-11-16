@@ -1,5 +1,5 @@
 # tools/mixins/night_auditor/__init__.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from tools.mixins.night_auditor.mixin_night_cli_runner import NightCliRunnerMixin
 from tools.mixins.night_auditor.mixin_night_contract import (
@@ -10,6 +10,7 @@ from tools.mixins.night_auditor.mixin_night_contract import (
     NightContractMixin,
 )
 from tools.mixins.night_auditor.mixin_night_inbox import NightInboxMixin
+from tools.mixins.night_auditor.mixin_night_om_runner import NightOmRunnerMixin
 from tools.mixins.night_auditor.mixin_night_orchestrator import NightOrchestratorMixin
 from tools.mixins.night_auditor.mixin_night_payload import NightPayloadMixin
 from tools.mixins.night_auditor.mixin_night_settings import NightSettingsMixin
@@ -25,4 +26,5 @@ __all__ = [
     "NightPayloadMixin",
     "NightCliRunnerMixin",
     "NightOrchestratorMixin",
+    "NightOmRunnerMixin",
 ]

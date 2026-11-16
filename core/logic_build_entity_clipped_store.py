@@ -1,5 +1,5 @@
 # core/logic_build_entity_clipped_store.py
-# VERSION ID: 18
+# VERSION ID: 20
 
 import logging
 from pathlib import Path
@@ -11,7 +11,7 @@ from core.audit.utils_assertions import enforce_strict_multipart_geometry
 from core.base_processor import BaseMapReduceProcessor
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.mixins.base_mapreduce import BatchSpillMapReduceMixin
-from core.mixins.build_entity_clipped_store import ClipWorkerMixin
+from core.mixins.build_entity_clipped_store import ClippedStoreAuditMixin, ClipWorkerMixin
 from core.udfs.udfs_geom_wkb import _extract_multipart_arrow_udf, _extract_multipart_wkb_list
 from core.utils.utils_execution import format_dual_docker_telemetry, log_perf
 
@@ -20,7 +20,9 @@ logger = logging.getLogger(__name__)
 __all__ = ["EntityClippedStoreProcessor", "_extract_multipart_wkb_list", "_extract_multipart_arrow_udf"]
 
 
-class EntityClippedStoreProcessor(ClipWorkerMixin, BatchSpillMapReduceMixin, BaseMapReduceProcessor):
+class EntityClippedStoreProcessor(
+    ClippedStoreAuditMixin, ClipWorkerMixin, BatchSpillMapReduceMixin, BaseMapReduceProcessor
+):
     """[GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-31], [GLOBAL-ARC-37], [GLOBAL-ARC-42..44] & [GLOBAL-ARC-48] Physical H3 Clipping."""
 
     def __init__(
@@ -28,6 +30,7 @@ class EntityClippedStoreProcessor(ClipWorkerMixin, BatchSpillMapReduceMixin, Bas
         active_h3_resolution: Optional[int] = None, config: Optional[Dict[str, Any]] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
+        self._clipped_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
         self.h3_resolutions: List[int] = list(h3_resolutions) if h3_resolutions is not None else [int(r) for r in self.config["global.h3_resolutions"]]
         self.active_h3_resolution: int = int(active_h3_resolution) if active_h3_resolution is not None else int(self.config["global.active_h3_resolution"])
 
@@ -58,9 +61,14 @@ class EntityClippedStoreProcessor(ClipWorkerMixin, BatchSpillMapReduceMixin, Bas
     def process_feature(
         self, source_expression: str, output_table_name: str, theme: str, feature_type: str, stream_view: bool = False
     ) -> None:
-        schema_key = f"{theme}_{feature_type}"
+        schema_key, t0 = f"{theme}_{feature_type}", time.time()
+        row_cfg = self.get_clipped_cfg().get(schema_key, {})
         mapping = SpatialIndexingProcessor.SCHEMA_MAPPING.get(schema_key, {"geom": "GEOMETRY", "strategy": "mixed"})
-        strategy, t0 = mapping["strategy"], time.time()
+        exp_geom = row_cfg.get("expected_multi_geom") or mapping["geom"]
+        strategy = (
+            SpatialIndexingProcessor.resolve_strategy_code(row_cfg["h3_index_strategy"])
+            if "h3_index_strategy" in row_cfg else mapping["strategy"]
+        )
         cols = self.get_relation_columns(source_expression)
         act_col = f"h3_res{self.active_h3_resolution}"
         target_h3_col = act_col if act_col in cols else next((c for c in cols if c.startswith("h3_res")), act_col)
@@ -89,8 +97,8 @@ class EntityClippedStoreProcessor(ClipWorkerMixin, BatchSpillMapReduceMixin, Bas
         view_name = output_table_name if stream_view else f"tmp_view_{output_table_name}"
         self.create_chunks_view(view_name, chunks_dir, select_clause=f"id::VARCHAR AS id, entity_id::VARCHAR AS entity_id, h3_cell::BIGINT AS h3_cell, geometry::GEOMETRY('EPSG:3812') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, has_name::BOOLEAN AS has_name, misc{', ' + h3_select_str if h3_select_str else ''}")
         if not stream_view:
-            self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT * FROM {view_name}")
+            self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT * FROM {view_name}" if False else f"CREATE TABLE {output_table_name} AS SELECT * FROM {view_name}")
             self.conn.execute(f"DROP VIEW IF EXISTS {view_name}")
             self.cleanup()
         log_perf("Physical H3 Cell Clipping & Multipart Dump", t0, schema_key, conn=self.conn)
-        enforce_strict_multipart_geometry(self.conn, output_table_name, "geometry", mapping["geom"])
+        enforce_strict_multipart_geometry(self.conn, output_table_name, "geometry", exp_geom)

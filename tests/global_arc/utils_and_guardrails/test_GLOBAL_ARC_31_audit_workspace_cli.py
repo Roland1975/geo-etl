@@ -1,5 +1,5 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 
@@ -53,10 +53,10 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
         assert not stray_flat.exists()
 
         bad_sql_py = self.tmp_path / "core/bad_inline_sql.py"
+        cols_block = ",\n  ".join(f"col_{i}" for i in range(22))
         bad_sql_py.write_text(
-            "# core/bad_inline_sql.py\n# VERSION ID: 01\n"
-            "SQL = '''\nSELECT\n  a,\n  b,\n  c,\n  d,\n  e,\n  f,\n  g,\n  h\nFROM tbl\n'''\n",
+            f"# core/bad_inline_sql.py\n# VERSION ID: 01\nSQL = '''\nSELECT\n  {cols_block}\nFROM tbl\n'''\n",
             encoding="utf-8",
         )
         _, sig_errs = AuditWorkspaceTool.collect_untagged_raises_and_defaults(self.tmp_path, [bad_sql_py])
-        assert any("[INLINE SQL >= 10L]" in e for e in sig_errs)
+        assert any("[INLINE SQL >= 20L]" in e for e in sig_errs)

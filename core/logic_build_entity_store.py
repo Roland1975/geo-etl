@@ -1,5 +1,5 @@
 # core/logic_build_entity_store.py
-# VERSION ID: 43
+# VERSION ID: 44
 
 import logging
 from pathlib import Path
@@ -10,14 +10,15 @@ import duckdb
 from core.audit.utils_assertions import enforce_strict_multipart_geometry
 from core.base_processor import BaseMapReduceProcessor
 from core.mixins.base_mapreduce import BatchSpillMapReduceMixin
+from core.mixins.build_entity_store import EntityStoreAuditMixin
 from core.utils.utils_execution import format_dual_docker_telemetry, log_perf
 
 logger = logging.getLogger(__name__)
 _LINE_H3_SQL = Path("core/sql/build_entity_store/01_line_h3.sql")
 
 
-class SpatialIndexingProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor):
-    """[GLOBAL-ARC-12], [GLOBAL-ARC-20], [GLOBAL-ARC-31] & [REG-GEO-04] Spatial Indexing."""
+class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, BaseMapReduceProcessor):
+    """[GLOBAL-ARC-12], [GLOBAL-ARC-20], [GLOBAL-ARC-31] & [REG-GEO-04] Data-Driven Spatial Indexing."""
 
     SCHEMA_MAPPING: Dict[str, Dict[str, str]] = {
         "addresses_address": {"geom": "MULTIPOINT", "strategy": "point"},
@@ -42,6 +43,10 @@ class SpatialIndexingProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor)
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
         c = self.config
+        self._entity_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
+        self._explicit_step = segmentize_step_m is not None
+        self._explicit_area = building_min_area_m2 is not None
+        self._explicit_tol = simplify_tolerance_m is not None
         self.toi_bbox = list(toi_bbox) if toi_bbox else [float(x) for x in c["global.toi"]]
         self.h3_resolutions = list(h3_resolutions or [int(r) for r in c["global.h3_resolutions"]])
         self.segmentize_step_m = float(segmentize_step_m if segmentize_step_m is not None else c["global.segmentize_step_m"])
@@ -76,8 +81,17 @@ class SpatialIndexingProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor)
 
     def process_feature(self, src: str, out_tbl: str, theme: str, ftype: str, stream_view: bool = False) -> None:
         sk, t0 = f"{theme}_{ftype}", time.time()
+        row_cfg = self.get_entity_cfg().get(sk, {})
         mp = self.SCHEMA_MAPPING.get(sk, {"geom": "GEOMETRY", "strategy": "mixed"})
-        strat, cols = mp["strategy"], self.get_relation_columns(src)
+        exp_geom = row_cfg.get("expected_multi_geom") or mp["geom"]
+        strat = self.resolve_strategy_code(row_cfg["h3_index_strategy"]) if "h3_index_strategy" in row_cfg else mp["strategy"]
+        eff_tol = self.simplify_tolerance_m if self._explicit_tol else float(row_cfg.get("simplify_tol_m", self.simplify_tolerance_m))
+        csv_area = float(row_cfg.get("min_polygon_area_m2", 0.0))
+        eff_area = self.building_min_area_m2 if (self._explicit_area or csv_area > 0.0) else 0.0
+        csv_step = float(row_cfg.get("segmentize_step_m", self.segmentize_step_m))
+        eff_step = self.segmentize_step_m if (self._explicit_step or csv_step <= 0.0) else csv_step
+
+        cols = self.get_relation_columns(src)
         hn_e = "COALESCE(has_name, FALSE)::BOOLEAN" if "has_name" in cols else "FALSE::BOOLEAN"
         act_res = int(self.config["global.active_h3_resolution"])
         t_res = act_res if act_res in self.h3_resolutions else self.h3_resolutions[0]
@@ -85,11 +99,11 @@ class SpatialIndexingProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor)
         bwkt = f"POLYGON(({x0} {y0}, {x0} {y1}, {x1} {y1}, {x1} {y0}, {x0} {y0}))"
         g_map = {"MULTIPOLYGON": "AND ST_GeometryType(clipped_wgs84) IN ('POLYGON', 'MULTIPOLYGON')", "MULTILINESTRING": "AND ST_GeometryType(clipped_wgs84) IN ('LINESTRING', 'MULTILINESTRING')", "MULTIPOINT": "AND ST_GeometryType(clipped_wgs84) IN ('POINT', 'MULTIPOINT')"}
         r3812 = "ST_Transform(ST_Multi(clipped_wgs84), 'OGC:CRS84', 'EPSG:3812', true)"
-        g3812 = f"CASE WHEN ST_GeometryType({r3812}) IN ('POINT', 'MULTIPOINT') THEN ST_Multi({r3812})::GEOMETRY('EPSG:3812') ELSE ST_Multi(ST_SimplifyPreserveTopology({r3812}, {self.simplify_tolerance_m}))::GEOMETRY('EPSG:3812') END" if (strat != "point" and self.simplify_tolerance_m > 0.0) else f"ST_Multi({r3812})::GEOMETRY('EPSG:3812')"
-        a_flt = f"AND ST_Area({g3812}) >= {self.building_min_area_m2}" if (sk == "buildings_building" and self.building_min_area_m2 > 0) else ""
+        g3812 = f"CASE WHEN ST_GeometryType({r3812}) IN ('POINT', 'MULTIPOINT') THEN ST_Multi({r3812})::GEOMETRY('EPSG:3812') ELSE ST_Multi(ST_SimplifyPreserveTopology({r3812}, {eff_tol}))::GEOMETRY('EPSG:3812') END" if (strat != "point" and eff_tol > 0.0) else f"ST_Multi({r3812})::GEOMETRY('EPSG:3812')"
+        a_flt = f"AND ST_Area({g3812}) >= {eff_area}" if (strat == "polygon" and eff_area > 0.0) else ""
         ext_p = ", ST_Y(ST_Centroid(clipped_wgs84)) AS pt_lat, ST_X(ST_Centroid(clipped_wgs84)) AS pt_lon" if strat == "point" else ("" if strat == "line" else ", ST_AsWKB(clipped_wgs84) AS clipped_wkb")
         c9_cent = f"COALESCE(h3_latlng_to_cell_udf(ST_Y(ST_Centroid(clipped_wgs84)), ST_X(ST_Centroid(clipped_wgs84)), {t_res}), 0)::BIGINT"
-        self.conn.execute(f"CREATE TEMP TABLE tmp_rep_{sk} AS WITH int_g AS (SELECT id, theme, type, version, {hn_e} AS has_name, misc, ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}')) AS clipped_wgs84 FROM {src} WHERE ST_XMax(geometry)>={x0} AND ST_XMin(geometry)<={x1} AND ST_YMax(geometry)>={y0} AND ST_YMin(geometry)<={y1}) SELECT id, {c9_cent} AS h3_cell, {g3812} AS geometry, theme, type, version, has_name, misc {ext_p} FROM int_g WHERE ST_IsEmpty(clipped_wgs84)=FALSE {g_map.get(mp['geom'], '')} AND ST_IsEmpty({g3812})=FALSE {a_flt}")
+        self.conn.execute(f"CREATE TEMP TABLE tmp_rep_{sk} AS WITH int_g AS (SELECT id, theme, type, version, {hn_e} AS has_name, misc, ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}')) AS clipped_wgs84 FROM {src} WHERE ST_XMax(geometry)>={x0} AND ST_XMin(geometry)<={x1} AND ST_YMax(geometry)>={y0} AND ST_YMin(geometry)<={y1}) SELECT id, {c9_cent} AS h3_cell, {g3812} AS geometry, theme, type, version, has_name, misc {ext_p} FROM int_g WHERE ST_IsEmpty(clipped_wgs84)=FALSE {g_map.get(exp_geom, '')} AND ST_IsEmpty({g3812})=FALSE {a_flt}")
         res_r = self.conn.execute(f"SELECT COUNT(*) FROM tmp_rep_{sk}").fetchone()
         tot = int(res_r[0]) if res_r else 0
         if tot == 0:
@@ -99,10 +113,10 @@ class SpatialIndexingProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor)
         prep_pq, chunks_dir, prep_expr, batches, nb = self.prepare_batch_spill_parquet(f"tmp_rep_{sk}", f"idx_chunks_{sk}", f"prepped_{sk}.parquet", tot)
         self.conn.execute(f"DROP TABLE IF EXISTS tmp_rep_{sk}")
         if nb == 1:
-            self._process_chunk(batches[0], 0, dict(self.config), prep_expr, chunks_dir, strat, self.h3_resolutions, self.segmentize_step_m, sk)
+            self._process_chunk(batches[0], 0, dict(self.config), prep_expr, chunks_dir, strat, self.h3_resolutions, eff_step, sk)
         else:
             logger.info(f"       -> Partitioning [{sk}]: {tot} rows | {format_dual_docker_telemetry()}")
-            self.run_spawn_process_pool(self._process_chunk, batches, dict(self.config), prep_expr, chunks_dir, strat, self.h3_resolutions, self.segmentize_step_m, sk, max_workers=nb)
+            self.run_spawn_process_pool(self._process_chunk, batches, dict(self.config), prep_expr, chunks_dir, strat, self.h3_resolutions, eff_step, sk, max_workers=nb)
         prep_pq.unlink(missing_ok=True)
         h3_sel = ", ".join([f"h3_res{r}::BIGINT[] AS h3_res{r}" for r in self.h3_resolutions])
         vname = out_tbl if stream_view else f"tmp_view_{out_tbl}"
@@ -112,4 +126,4 @@ class SpatialIndexingProcessor(BatchSpillMapReduceMixin, BaseMapReduceProcessor)
             self.conn.execute(f"DROP VIEW IF EXISTS {vname}")
             self.cleanup()
         log_perf("Vectorized H3 Indexing", t0, sk, conn=self.conn)
-        enforce_strict_multipart_geometry(self.conn, out_tbl, "geometry", mp["geom"])
+        enforce_strict_multipart_geometry(self.conn, out_tbl, "geometry", exp_geom)

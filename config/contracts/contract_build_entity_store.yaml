@@ -1,5 +1,5 @@
 # config/contracts/contract_build_entity_store.yaml
-# VERSION ID: 19
+# VERSION ID: 20
 document:
   title: "GeoParquet Data Contracts - Indexing & Filtering"
   description: "Contrats stricts pour l'indexation H3 et le filtrage post-clipping incluant h3_cell BIGINT scalaire (Res 9) et has_name BOOLEAN à la racine. Application stricte du CRS [GLOBAL-ARC-37]."
@@ -31,6 +31,7 @@ contracts:
         type: "STRUCT"
       - name: "h3_resX"
         type: "BIGINT[]"
+    csv_cfg_ref: { file_key: "build_entity_store.entity_cfg_csv", lookup_key: "schema_key" }
 
   - executor: "exec_filter_entity_store"
     theme: "ALL_ACTIVE_THEMES"
@@ -43,3 +44,4 @@ contracts:
     added_columns:
       - name: "siblings_ids"
         type: "VARCHAR[]"
+    csv_cfg_ref: { file_key: "filter_entity_store.filter_cfg_csv", lookup_key: "schema_key", filter_in_dim1_col: "filter_in_dim1", filter_in_dim2_col: "preserve_dim2" }

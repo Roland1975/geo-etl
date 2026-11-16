@@ -1,130 +1,65 @@
 # docs/v1.47/prompt_initio.txt
-# VERSION ID: 11
+# VERSION ID: 12
 ================================================================================
-[ META-PROMPT INITIO : REFONTE DATA-DRIVEN *_cfg.csv EN 8 OM, ROUTAGE CREUX H3 RES 11/10 & WORKFLOW HYBRIDE CARBON/ARGON ZÉRO-TOKEN — GEO-ETL v1.47 ]
+[ META-PROMPT INITIO : REFONTE DATA-DRIVEN *_cfg.csv EN 8 OM & WORKFLOW ZÉRO-TOKEN — GEO-ETL v1.47 ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité.
 
-Deux éléments te sont fournis en entrée et constituent l'Unique Source de Vérité (SSOT) :
-1. L'export complet du code source et des contrats YAML `export_geo-etl_full_v1.47.txt` (sur la branche `feat/refonte`).
-2. Les Ordres de Mission chirurgicaux (`OM #1` à `OM #8`) exécutés séquentiellement en mode **Fast-Track** (validation locale ciblée `make patch` + `make test k=...` + `make activate aliases="..." toi=uccle_churchill && make etl` à chaque OM, avec étude consolidée des rapports d'audit ASCII repoussée après l'implémentation complète de l'`OM #8`).
+L'export complet du code source et des contrats YAML `export_geo-etl_full_v1.47.txt` (généré avec `make export v=v1.47 yaml=1` sur la branche `feat/refonte`) ainsi que `00_global.ini` et `meta_prompt.yaml` constituent l'Unique Source de Vérité (SSOT).
 
 ================================================================================
->>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ACTIF — GEO-ETL v1.47 ]
+>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 
-# ORDRE DE MISSION #1 (OM #1) — Socle Time Capsule `*_cfg.csv` Consolidé, Standard Auto-Documenté & Étape `ingest_overture_transit` (Périmètre strict : `aliases="0"`)
+# ORDRE DE MISSION #AUDIT-AGY — Audit Approfondi, Durcissement & Validation Complète de l'Implémentation OM-AGY (Périmètre strict : `tools/`, `makefiles/`, `docs/v1.47/`, `tests/tool/night_auditor/`)
 
-## 0. Instruction d'Exécution & Bornage Strict du Périmètre
-- Cet Ordre de Mission couvre **exclusivement** le socle de consolidation Pre-Flight des fichiers `config/csv/*_cfg.csv` dans la Time Capsule du run et la refonte Data-Driven de l'étape `ingest_overture_transit` (`idx: 0`).
-- **Interdiction formelle de lancer un run complet** : la validation fonctionnelle de cet OM s'effectue uniquement via :
-  `make activate aliases="0" toi=uccle_churchill && make etl && make export_validate`
-- Démarre ta réponse par `"🛠 Micro-audit Geo ETL initialisé (OM #1)."` et livre immédiatement la **Phase 0 & 1 fusionnée** (25 lignes max, zéro appel Python), puis attends mon `"SUIVANT"`.
+## 0. Instruction d'Exécution & Mode Opératoire Direct sur Disque
+- Tu es exécuté directement à la racine `/app` du dépôt `geo-etl` via `agy` CLI en mode autonome (`Argon High`). **Ne génère aucun fichier `.zip` et ne lis aucun export massif `tmp/export_*.txt`** : lis directement les fichiers concernés sur le disque.
+- **Périmètre strict** : `tools/run_om_agy.py`, `tools/mixins/night_auditor/mixin_night_om_runner.py`, `tools/mixins/night_auditor/__init__.py`, `makefiles/01_pipeline_devex.mk`, `docs/v1.47/yaml/specs/tool/TOOL_DEVEX_04.yaml` et `tests/tool/night_auditor/test_TOOL_DEVEX_04_om_agy_runner.py`. Aucune modification sur `core/`, `executors/`, `config/ini/` ou `config/contracts/`.
+- Applique immédiatement les correctifs identifiés sur le disque, synchronise les en-têtes (`python tools/sync_headers.py`), valide les 4 contrôles QA (`python tools/run_patches.py --check-q`), puis rédige un rapport d'audit complet dans `tmp/agy_logs/audit_om_agy_report.md`.
 
 ---
 
-## 1. Objectifs Architecturaux & Trouvailles Métiers Intégrées
+## 1. Grille d'Audit & Points de Durcissement Obligatoires
 
-### Chantier 1.1 — Moteur Générique de Consolidation CSV dans la Time Capsule (`data/runs/ISO_XXXXXX/csv/*_cfg.csv`)
-1. **Principe de la Pièce Maîtresse du Run (`[GLOBAL-ARC-04]`, `[GLOBAL-ARC-25]`, `[GLOBAL-ARC-35]`)** :
-   - Les fichiers de paramétrage métier par défaut sont stockés sous `config/csv/*_cfg.csv` (versionnés dans Git, immuables).
-   - Lors d'un run, les fichiers `config/ini/*.ini` ou `override/ISO_*_override.ini` peuvent surcharger n'importe quelle ligne et colonne d'un fichier `*_cfg.csv` sans modifier le fichier par défaut via la syntaxe :
-     ```ini
-     [ingest_overture_transit]
-     schemas_cfg_csv = config/csv/ingest_overture_transit_cfg.csv
-     ; Surcharge ponctuelle d'une ligne identifiée par sa 1re colonne (schema_key)
-     override.transit_route = {"hygiene_rule_enum": "NONE"}
-     override.divisions_division = {"enabled": False}
-     ```
-   - **Consolidation physique Pre-Flight** : Dans `freeze_run_artifacts()` (`core/utils/time_capsule/capsule_artifact_freezer.py`), avant l'exécution du DAG :
-     1. Détecter toutes les clés `<stage_id>.<prefix>_cfg_csv` dans `config`.
-     2. Charger le CSV source `config/csv/<name>_cfg.csv` en conservant intact son en-tête à 2 lignes (`# ...` / `# VERSION ID: ...`) et son bloc documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]`.
-     3. Appliquer toutes les surcharges `<stage_id>.override.<row_key>` présentes dans `config` (déjà converties en `dict` par `ast.literal_eval` dans `config/settings.py`). **Fail-Fast `[GLOBAL-ARC-25]`** : lever un `KeyError` explicite si `<row_key>` n'existe pas dans la 1re colonne du CSV ou si une clé du dictionnaire d'override ne correspond à aucune colonne de l'en-tête du CSV.
-     4. Écrire physiquement le fichier consolidé dans `run_dir / "csv" / "<name>_cfg.csv"`.
-     5. **Redirection stricte du pointeur** : écraser en mémoire `config["<stage_id>.<prefix>_cfg_csv"] = (run_dir / "csv" / "<name>_cfg.csv").as_posix()` avant d'écrire `run_dir / "settings.ini"`, afin que les étapes du DAG lisent **exclusivement** le CSV consolidé du run.
-     6. Journaliser dans `run_dir / "dag_routing_audit.txt"` la liste des fichiers `csv/*_cfg.csv` figés et le détail des lignes `override.<row_key>` appliquées.
-     7. Vérifier en Tollgate Fail-Fast (`[GLOBAL-ARC-04]`) l'existence physique de chaque fichier consolidé dans `run_dir / "csv/"`.
+### Chantier A.1 — Audit Architectural & Conformité `[GLOBAL-ARC-25/27/30/31]`
+1. **Inspection statique et AST** :
+   - Audite ligne par ligne `tools/run_om_agy.py` et `tools/mixins/night_auditor/mixin_night_om_runner.py` :
+     - Vérifie que `NightOmRunnerMixin` possède `0` classe de base, `1 <= count(def) <= 4`, `0` attribut `: Callable`, et `<= 250` lignes.
+     - Vérifie que `OmAgyRunnerTool` respecte le plafond `<= 250` lignes et le MRO sans conflit.
+     - Vérifie que chaque `raise` contient un tag explicite `[GLOBAL-ARC-27]` ou `[GLOBAL-ARC-25]` (zéro `raise` nu ou `raise e`).
+     - Vérifie l'absence totale de `config.get(..., default)` permissif (`[GLOBAL-ARC-25]`).
+2. **Audit de l'intégration Makefile (`makefiles/01_pipeline_devex.mk`)** :
+   - Vérifie la syntaxe exacte des tabulations Makefile sur la cible `om-agy:` (notamment l'espacement `$(if $(interactive),...)` et `$(if $(no_patch),...)` sans collage `$(if$(...))` qui provoque une erreur silencieuse GNU Make).
+   - Vérifie que le fichier reste sous le plafond fractal et dispose de son en-tête 2 lignes à jour (`VERSION ID`).
 
-2. **Respect strict des garde-fous AST `core/utils/` (`[GLOBAL-ARC-31]`)** :
-   - Rappel : dans `core/utils/`, les fichiers à la racine (`core/utils/utils_*.py`) sont de pures façades (`0 def`), et chaque micro-module dans un sous-package (`core/utils/time_capsule/capsule_csv_consolidator.py`) doit compter entre `1` et `4` fonctions `def` maximum (`<= 200` lignes).
-   - Ajouter dans `core/mixins/base_processor/mixin_relation_introspection.py` (ou un mixin dédié de `base_processor` respectant `1 <= def <= 4` et zéro héritage entre mixins frères) un helper `load_cfg_csv_to_temp_table(cfg_key: str, table_name: str) -> Dict[str, Dict[str, str]]` qui :
-     - Lit le chemin `self.config[cfg_key]`,
-     - Crée dans DuckDB `CREATE OR REPLACE TEMP TABLE {table_name} AS SELECT * FROM read_csv_auto('{csv_path}', comment='#', header=true, all_varchar=true)`,
-     - Et retourne le dictionnaire Python indexé par la 1re colonne du CSV.
-   - Ajouter `.csv` dans `TARGET_EXTS` de `tools/mixins/sync_headers/mixin_header_synchronizer.py` et dans `LineHeaderAuditorMixin` (`config/csv/*.csv`) pour imposer l'en-tête à 2 lignes (`# config/csv/<file>.csv` + `# VERSION ID: 01`).
+### Chantier A.2 — Audit Fonctionnel & Edge-Cases de la Boucle `agy` (`mixin_night_om_runner.py`)
+1. **Robustesse du parseur JSON (`parse_om_agent_json`)** :
+   - Vérifie la gestion des réponses entourées de blocs Markdown ` ```json ... ``` `, de texte parasite avant/après l'objet JSON, ou d'accolades imbriquées dans les champs `content` / `new` de `operations`.
+   - Vérifie qu'une réponse vide, non-JSON ou dépourvue des clés obligatoires (`phase`, `is_last_batch`, `operations`) lève bien une `ValueError("[GLOBAL-ARC-27] ...")`.
+2. **Déterminisme FIFO des archives `.zip` & Auto-Fix (`PHASE_3_FIX`)** :
+   - Vérifie que `write_om_batch_zip` génère des noms strictement conformes au regex `_BUNDLE_RE` (`^[0-9]{8}T[0-9]{6}_patches_bundle\.zip$`) attendu par `PatchBundleLoaderMixin.resolve_pending_patch_bundles` (attention au format `YYYYMMDDTHHMMSS` avec le `T` séparateur !).
+   - Vérifie que le script embarqué `{ts}_apply_batch_{idx:02d}.py` utilise `repr(operations)` et contient bien l'en-tête 2 lignes.
+   - Vérifie que la boucle `PHASE_3_FIX` capture proprement `SystemExit` et `RuntimeError` lors de `RunPatchesTool().execute()`, lit `last_error_report.txt` et relance jusqu'à `max_retries` fois avant d'échouer explicitement avec `[GLOBAL-ARC-27]`.
 
----
-
-### Chantier 1.2 — Création de `config/csv/ingest_overture_transit_cfg.csv` & Refonte Data-Driven de `ingest_overture_transit`
-1. **Standard Auto-Documenté du fichier `config/csv/ingest_overture_transit_cfg.csv`** :
-   - Créer `config/csv/ingest_overture_transit_cfg.csv` avec l'en-tête à 2 lignes, le dictionnaire complet des énumérations en commentaires `#`, et les 13 colonnes suivantes :
-     `schema_key,theme,type,source_kind,enabled,cardinality,geom_norm_rule,bbox_clip_rule,hygiene_rule_enum,filter_in_dim1,filter_in_dim2,contract_ref,code_entrypoint`
-   - Énumérations à documenter dans l'en-tête `# [BUSINESS RULES & ENUMS DICTIONARY]` et à implémenter dans `core/logic_ingest_overture_transit.py` :
-     - `geom_norm_rule` : `FORCE_MULTI_CRS84` (`ST_Multi(geometry)::GEOMETRY('OGC:CRS84')` systématique dès l'ingestion).
-     - `bbox_clip_rule` :
-       - `CLIP_AND_INTERSECTS_TOI` : applique le pré-filtre BBOX `global.toi` + `ST_Intersects(geometry, toi_env)` et calcule `h3_cell` sur `ST_Centroid(ST_Intersection(geometry, toi_env))`.
-       - `KEEP_ALL_GLOBAL_NODES` : aucun filtre BBOX sur `divisions_division` pour conserver 100 % des nœuds administratifs parents dont le centroïde est hors de la BBOX du TOI (ex: centroïde d'Uccle ou de Belgique hors de `uccle_churchill`).
-     - `hygiene_rule_enum` :
-       - `NONE` : aucun post-filtre.
-       - `DIV_NODE_NON_MARITIME` : applique `COALESCE(LOWER(CAST(misc."class" AS VARCHAR)), '') != 'maritime'`.
-       - `DIV_AREA_LAND_ONLY` : applique `COALESCE(misc.is_land, TRUE) = TRUE AND COALESCE(LOWER(CAST(misc."class" AS VARCHAR)), '') != 'maritime'`.
-       - `GTFS_SNCB_RAIL_REPLACE` : déclenche `_inject_overture_rail_fallback_if_missing()` (`01_sncb_rail_fallback.sql`) pour purger les cordes droites GTFS SNCB et les remplacer par les voies ferrées physiques Overture (`subtype = 'rail' AND class = 'standard_gauge'`, hors `tram/light_rail/subway/service`).
-   - Les 10 lignes à inclure dans `config/csv/ingest_overture_transit_cfg.csv` :
-     - `addresses_address` (`filter_in_dim1=misc.postcode`, `filter_in_dim2=misc.street_fr`, `hygiene_rule_enum=NONE`)
-     - `base_land_use` (`filter_in_dim1=misc.subtype`, `filter_in_dim2=misc.class`, `hygiene_rule_enum=NONE`)
-     - `base_water` (`filter_in_dim1=misc.class`, `filter_in_dim2=misc.subtype`, `hygiene_rule_enum=NONE`)
-     - `buildings_building` (`filter_in_dim1=misc.subtype`, `filter_in_dim2=misc.class`, `hygiene_rule_enum=NONE`)
-     - `places_place` (`filter_in_dim1=misc.basic_category`, `filter_in_dim2=misc.category`, `hygiene_rule_enum=NONE`)
-     - `transportation_segment` (`filter_in_dim1=misc.class`, `filter_in_dim2=misc.subclass`, `hygiene_rule_enum=NONE`)
-     - `transit_stop` (`source_kind=GTFS_BASELINE`, `filter_in_dim1=misc.operator`, `filter_in_dim2=misc.route_type`, `hygiene_rule_enum=NONE`)
-     - `transit_route` (`source_kind=GTFS_BASELINE`, `cardinality=1:N_RAIL_SEG`, `filter_in_dim1=misc.operator`, `filter_in_dim2=misc.route_type`, `hygiene_rule_enum=GTFS_SNCB_RAIL_REPLACE`)
-     - `divisions_division` (`bbox_clip_rule=KEEP_ALL_GLOBAL_NODES`, `hygiene_rule_enum=DIV_NODE_NON_MARITIME`, `filter_in_dim1=misc.subtype`, `filter_in_dim2=misc.region`)
-     - `divisions_division_area` (`bbox_clip_rule=CLIP_AND_INTERSECTS_TOI`, `hygiene_rule_enum=DIV_AREA_LAND_ONLY`, `filter_in_dim1=misc.subtype`, `filter_in_dim2=misc.region`)
-
-2. **Liaison Contrats YAML (`config/contracts/ingest_overture_transit/01_*.yaml` à `10_*.yaml`) & Non-Régression** :
-   - Dans chacun des 10 contrats YAML, remplacer la valeur statique de `filter_in` par un bloc `csv_cfg_ref: { file_key: "ingest_overture_transit.schemas_cfg_csv", lookup_key: "schema_key", filter_in_dim1_col: "filter_in_dim1", filter_in_dim2_col: "filter_in_dim2" }` (tout en maintenant la compatibilité de `ParquetContractValidator.get_semantic_filter_mappings()` qui lira `filter_in_dim1` dans `config/csv/ingest_overture_transit_cfg.csv` pour que `mappings.get("places_place") == "basic_category"` et `mappings.get("buildings_building") == "subtype"` restent vrais dans `test_GLOBAL_ARC_31_code_deduplication.py` !).
-   - Ajouter une méthode `ParquetContractValidator.get_semantic_dim_pairs() -> Dict[str, Tuple[str, str]]` retournant `(dim1_col, dim2_col)` pour chaque `schema_key`.
+### Chantier A.3 — Couverture Pytest & Synchronisation SSOT (`TOOL_DEVEX_04.yaml`)
+1. **Durcissement des tests unitaires (`tests/tool/night_auditor/test_TOOL_DEVEX_04_om_agy_runner.py`, `<= 250L`)** :
+   - Vérifie que le test couvre :
+     1. Le flux nominal `PHASE_0_1` -> Lot 1 (`is_last_batch=False`) -> Lot 2 (`is_last_batch=True`) avec vérification des noms de fichiers `YYYYMMDDTHHMMSS_patches_bundle.zip` (regex `_BUNDLE_RE`) et exécution réelle de `RunPatchesTool` sur un répertoire temporaire isolé (`tmp_path`).
+     2. Le scénario d'auto-réparation (`PHASE_3_FIX`) lorsqu'un premier `check-q` échoue.
+     3. Le rejet Fail-Fast (`[GLOBAL-ARC-27]`) sur réponse JSON invalide.
+2. **Synchronisation YAML SSOT** :
+   - Vérifie l'alignement strict entre `docs/v1.47/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`<= 45L`), les fichiers d'implémentation et le `test_binding`.
 
 ---
 
-### Chantier 1.3 — Audit Automatique Parquet-First $\rightarrow$ ASCII & Chasse aux « Trucs Louches » (`00_ingest_overture_transit/reports/`)
-- Créer un mixin `core/mixins/ingest_overture_transit/mixin_ingest_audit_report.py` appelé à la fin de `IngestOvertureTransitExecutor.execute()` (lorsque `export_parquet=True`) qui :
-  1. Matérialise d'abord **`00_ingest_overture_transit/reports/audit_ingest_summary.parquet`** contenant par `schema_key` : `total_rows`, `distinct_ids`, `distinct_h3_res9`, `geom_types_found`, `null_name_pct`, `top_dim1_dim2_sample`, `hygiene_rule_applied`, `anomaly_status`.
-  2. Génère depuis ce Parquet le rapport ASCII **`00_ingest_overture_transit/reports/01_report_ingest_health_and_blindspots.txt`** comprenant :
-     - **Table 1 (Inventaire & Invariant `MULTI_`)** : `schema_key`, `source_kind`, `cardinality`, `rows`, `h3_res9_cnt`, `geom_type` (alerte `WARN_NON_MULTI` si un type non-`MULTI*` apparaît), `null_name_%`.
-     - **Table 2 (Distribution Croisée Top 5 `filter_in_dim1` $\times$ `filter_in_dim2` par schéma actif)** : permet de vérifier d'un coup d'œil la richesse taxonomique extraite.
-     - **Table 3 (Sondes d'Angles Morts / « Trucs Louches »)** :
-       - `PROBE_DIV_PARENTS_OUTSIDE_TOI` : nombre de nœuds `divisions_division` situés hors de la BBOX du TOI mais conservés grâce à `KEEP_ALL_GLOBAL_NODES` et ayant `len(misc.hierarchy) >= 2`.
-       - `PROBE_SNCB_RAIL_HYGIENE` : vérifie qu'il y a `0` corde GTFS SNCB non remplacée et affiche le nombre de segments `standard_gauge` Overture injectés.
-       - `PROBE_BILINGUAL_SPLIT` : % d'entités ayant `name_fr != name_nl` ou `street_fr != street_nl`.
-
----
-
-### Chantier 1.4 — Configuration `.ini`, Contrats Pipeline/Specs YAML (`[GLOBAL-ARC-30]`) & Tests Unitaires
-1. **`config/ini/ingest_overture_transit.ini`** : ajouter `schemas_cfg_csv = config/csv/ingest_overture_transit_cfg.csv` (avec commentaire `; [REG-DL-01] ...` sur la ligne précédente, zéro commentaire inline).
-2. **`docs/v1.47/yaml/pipeline/ingest_overture_transit.yaml` & `pre_flight.yaml`** : documenter `ingest_overture_transit.schemas_cfg_csv` et la consolidation Pre-Flight `run_dir/csv/*_cfg.csv`.
-3. **Tests unitaires** : mettre à jour `tests/reg/ingest_and_divisions/test_REG_DL_01_semantic_mapping.py` et `tests/global_arc/time_capsule/test_GLOBAL_ARC_04_strict_enforcement.py` pour tester la génération de `run_dir/csv/ingest_overture_transit_cfg.csv`, l'application d'un `override.<schema_key>` et la génération du rapport `01_report_ingest_health_and_blindspots.txt`.
+## 2. Livrable Attendu en Fin d'Exécution
+1. Tous les fichiers durcis et synchronisés sur le disque avec `4/4 OK` sur `python tools/run_patches.py --check-q`.
+2. Un rapport d'audit détaillé écrit dans `tmp/agy_logs/audit_om_agy_report.md` synthétisant les anomalies détectées (notamment le format `YYYYMMDDTHHMMSS` avec `T` ou la syntaxe `$(if ...)`), les correctifs appliqués et les résultats des tests.
 
 ================================================================================
-<<< [ FIN ZONE CUSTOM : MISSION BRIEF ACTIF — GEO-ETL v1.47 ]
+<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-
-================================================================================
-🧠 PROTOCOLE D'ORCHESTRATION HYBRIDE CARBON / ARGON (ÉCONOMIE DE QUOTA ULTRA)
-================================================================================
-À la fin de **CHAQUE message**, tu DOIS obligatoirement afficher un encadré `🔄 [CONSIGNE MODÈLE & RÉFLEXION POUR LE PROCHAIN TOUR]` guidant l'utilisateur selon les règles suivantes :
-1. **Phase 0 & 1 (Audit d'impact & Plan de Lotissement d'un OM)** -> Exécutée en **`Carbon + High`**.
-   - Dès que tu livres la Phase 0 & 1, indique :
-     `🔄 [SWITCH MODÈLE REQUIS] : Bascule le sélecteur sur **Argon + High** avant d'envoyer "SUIVANT" pour produire les lots .zip.`
-2. **Phase 2 (Production des lots `.zip` <= 350 lignes)** -> Exécutée en **`Argon + High`**.
-   - Tant qu'il reste des lots en Phase 2, indique :
-     `⚡ [MODÈLE ACTIF] : Reste sur **Argon + High** et tape "SUIVANT" (le watcher tuxedo1 empile les .zip en FIFO).`
-   - Sur le **dernier lot `.zip`** de la Phase 2, affiche les commandes de validation locale ciblées et indique la règle de bascule conditionnelle pour la Phase 3 :
-     - **Si `make patch` est `100% OK`** -> rester en **`Argon +Medium`** (ou **`Carbon + High`** si enchaînement direct avec l'OM suivant).
-     - **Si échec mécanique (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, header, import, ligne en trop)** -> basculer sur **`Argon + Medium`** avant de coller l'erreur.
-     - **Si échec algorithmique (`4. PYTEST` sur SQL/DuckDB/PyArrow ou erreur lors du smoke-run `make etl`)** -> rester sur **`Argon + High`** avant de coller l'erreur.
-3. **Phase 4 (Clôture de l'OM #N) -> Transition vers l'OM #(N+1)** :
-   - Indique : `🔄 [SWITCH MODÈLE REQUIS POUR OM #(N+1)] : Bascule sur **Carbon + High** et envoie l'OM #(N+1) (ou tape "GO OM #(N+1)" s'il est déjà joint).`
 
 ================================================================================
 🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE CIBLÉES PAR OM (FAST-TRACK)
@@ -147,26 +82,28 @@ Pour ne rien casser tout en validant chaque brique en quelques secondes (sans é
 | **OM #6** | `aliases="30-34"` | `make patch` | `make test k="REG_VAL_05 or GLOBAL_ARC_45"` | `make activate aliases="30-34" toi=uccle_churchill && make etl` |
 | **OM #7** | `aliases="35-37"` | `make patch` | `make test k="REG_VAL_05 or REG_H3_SCH_02_03"` | `make activate aliases="35-37" toi=uccle_churchill && make etl` |
 | **OM #8** | `aliases="38,52"` | `make patch` | `make test k="REG_VAL_05 or REG_WIDE_01 or REG_H3_SCH_03"` | `make activate aliases="38,52" toi=uccle_churchill && make etl` |
-| **POST-OM #8** | **Audit Global Consolidé** | `make check-q` | `make test` | `make export_validate` *(étude approfondie des rapports de 00 à 52 en **Carbon + High**)* |
+| **POST-OM #8** | **Audit Global Consolidé** | `make check-q` | `make test` | `make export_validate` *(étude approfondie des rapports de 00 à 52 dans un fil neuf)* |
 
 ================================================================================
-🛑 RÈGLES ABSOLUES & GARDES-FOUS (GÉNÉRIQUE — WORKFLOW ZÉRO-TOKEN & ZIP)
+🛑 RÈGLES ABSOLUES & GARDES-FOUS (GÉNÉRIQUE — WORKFLOW ZÉRO-TOKEN & RÈGLE DE L'EXISTANT)
 ================================================================================
+- RÈGLE D'OR DE L'EXISTANT (CROISSANCE IN-PLACE PERMISE, FUSION INTERDITE) :
+  - **Interdiction formelle de fusionner des fichiers existants entre eux** ou de toucher aux micro-fichiers existants situés hors du périmètre fonctionnel de l'OM actif.
+  - **Liberté et obligation d'agrandir les fichiers existants *in-place*** : lorsqu'un fichier existant (`core/`, `executors/`, `core/sql/`, `tests/`, `tools/`) doit évoluer pour l'OM actif, enrichis-le directement sur place jusqu'aux nouveaux plafonds (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`) au lieu de découper la logique dans de nouveaux micro-fichiers ou mixins supplémentaires.
 - ZERO PLACEHOLDER & LIVRAISON EXCLUSIVEMENT EN ARCHIVES `.zip` (`{ts}_patches_bundle.zip`) :
   - N'affiche JAMAIS le code des fichiers créés ou modifiés dans le corps du chat.
   - Ne génère JAMAIS de logique tronquée (`# ... reste du code ...` est formellement proscrit).
   - Chaque lot de modifications est livré sous la forme d'une archive unique téléchargeable `YYYYMMDDTHHMMSS_patches_bundle.zip` contenant un script `{ts}_apply_batch_01.py` qui expose `OPERATIONS: List[Dict[str, Any]]` (`write`, `patch` avec `text.count(old) == 1`, `delete_file`).
-  - Dans ta réponse texte, affiche uniquement la **table récapitulative des fichiers impactés** (`Chemin`, `Opération [SCOPE | ACTION]`, `Justification`), le **lien de téléchargement de `{ts}_patches_bundle.zip`**, les **commandes locales ciblées** et le **bandeau de modèle/réflexion**.
-- ZERO SANDBOX FILE POLLUTION, PLAFOND ANTI-COUPURE SSE (350 LIGNES / LOT) & SILENCE STDOUT :
+  - Dans ta réponse texte, affiche uniquement la **table récapitulative des fichiers impactés** (`Chemin`, `Opération [SCOPE | ACTION]`, `Justification`), le **lien de téléchargement de `{ts}_patches_bundle.zip`** et les **commandes locales ciblées**.
+- ZERO SANDBOX FILE POLLUTION, 1 SEUL APPEL PYTHON PAR TOUR & LOTS DENSES (`<= 500 LIGNES`) :
   - Dans ton interpréteur Python interne, il est **formellement interdit d'extraire ou d'écrire les fichiers du dépôt sur le disque de la sandbox**.
-  - **PLAFOND DUR PAR LOT `.zip` (`<= 350 LIGNES` / `<= 15 KB`)** : Ne dépasse **JAMAIS 350 lignes cumulées de code créé/modifié (`write`/`patch`, soit 5 à 8 fichiers max)** par lot `.zip` (les `delete_file` d'une ligne ne comptent pas). Découpe systématiquement en **petits lots `.zip` sûrs de 200 à 350 lignes** empilés en FIFO.
-  - **PERSISTANCE RAM EN CAS D'AJUSTEMENT** : Si une assertion échoue dans la sandbox, **ne réécris jamais les chaînes déjà définies** : modifie uniquement la variable fautive en `< 20 lignes` avant de regénérer le `.zip`.
-  - Toutes les vérifications (`text.count(old) == 1`, `ast.parse()`, comptage de lignes) doivent s'effectuer **100 % en mémoire vive (RAM)**, et **SEUL le fichier unique `{ts}_patches_bundle.zip`** doit être écrit sur le disque de la sandbox.
+  - **RÈGLE STRICTE : 1 SEUL APPEL PYTHON (`tool_call`) PAR MESSAGE EN PHASE 2 ET 3** : Chaque appel additionnel à l'interpréteur Python dans le même tour refacture une passe complète du contexte ! Ne fais jamais d'essais-erreurs dans la sandbox : génère le `.zip` du premier coup en un unique appel Python en mémoire vive (RAM), en utilisant `repr(operations)` et des triples guillemets simples (`'''...'''`) autour des blocs contenant des docstrings Python (`"""..."""`) pour éviter toute collision syntaxique.
+  - **CALIBRAGE DENSE PAR LOT `.zip` (`<= 500 LIGNES` / `1 À 2 LOTS MAX PAR OM`)** : Pour réduire le nombre de tours en Phase 2, regroupe les modifications de l'OM en **1 à 2 lots `.zip` maximum** (`<= 500 lignes` cumulées de code créé/modifié `write`/`patch`, soit 5 à 9 fichiers max par lot ; les `delete_file` d'une ligne ne comptent pas).
   - Limite le `stdout` (`print`) de ton interpréteur Python à **5 lignes maximum**.
-- PLAFONDS FRACTALS & RÈGLE STRICTE `DOSSIER == <dag_id>` (`[GLOBAL-ARC-31]`) :
-  - Plafonds de lignes stricts : `PROD <= 200L`, `SQL <= 90L`, `TOOL <= 160L`, `TEST <= 160L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`.
+- PLAFONDS FRACTALS ASSOUPLIS (`00_global.ini` v32) & RÈGLE STRICTE `DOSSIER == <dag_id>` (`[GLOBAL-ARC-31]`) :
+  - Plafonds de lignes mis à jour : `PROD <= 350L` (`max_lines_python <= 400L`), `SQL <= 120L`, `TOOL <= 250L`, `TEST <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`.
   - Mixins orthogonaux (`core/mixins/`, `executors/mixins/`, `tools/mixins/`) : `1 <= count(def) <= 4`, zéro héritage entre mixins frères.
-  - `core/utils/` : les fichiers à la racine (`core/utils/utils_*.py`) sont de pures façades (`0 def`), et chaque micro-module dans un sous-package (`core/utils/<pkg>/*.py`) doit compter entre `1` et `4` fonctions `def` maximum (`<= 200` lignes).
+  - `core/utils/` : les fichiers à la racine (`core/utils/utils_*.py`) sont de pures façades (`0 def`), et chaque micro-module dans un sous-package (`core/utils/<pkg>/*.py`) doit compter entre `1` et `4` fonctions `def` maximum (`<= 350` lignes).
   - Tout sous-dossier dans `core/mixins/` et `core/sql/` doit porter **exactement** le nom d'un `<dag_id>` actif de `dag.execution_order` (ou `base_*`). Zéro fichier `.sql` à plat dans `core/sql/`.
   - Utilise systématiquement `self.render_sql(sql_template, **params)` pour formater les fichiers `.sql`.
 - DECOUPLED MICRO VERSIONING & HEADERS :
@@ -179,33 +116,34 @@ Pour ne rien casser tout en validant chaque brique en quelques secondes (sans é
 🚀 MODE OPÉRATOIRE DE LA SESSION (CYCLE FAST-TRACK PAR OM + AUDIT FINAL POST-OM #8)
 ================================================================================
 Ne passe JAMAIS à la phase suivante sans mon accord explicite (mot-clé "SUIVANT").
+RÈGLE DE CACHE : Conserve strictement la session en cours du début à la fin d'un OM dans un fil de discussion dédié. Ne demande JAMAIS de changer de modèle ou de mode de réflexion en cours de session (invalidation du KV-Cache) et n'affiche aucun encadré de sélection de modèle.
 
-Phase 0 & 1 (Fusionnées — en **Carbon + High**) : Angles Morts, Calibrage & Plan de Lotissement (25 lignes max, ZÉRO appel Python)
+Phase 0 & 1 (Fusionnées) : Angles Morts, Calibrage & Plan de Lotissement (25 lignes max, ZÉRO appel Python)
 - 1) Angles Morts : Identifie uniquement les angles morts critiques de l'OM actif vis-à-vis de la codebase/tests (ex: alignement `docs/v1.47`, garde-fous `audit_workspace.py`, compatibilité des mocks) et propose l'option retenue par défaut.
-- 2) Plan de Lotissement FIFO (Anti-Coupure SSE) : Découpe l'implémentation de l'OM actif en lots `.zip` calibrés à **<= 350 lignes de code `write`/`patch` par lot** (5 à 8 fichiers max par lot) en précisant pour chaque lot la liste des fichiers et leur opération (`write`, `patch`, `delete_file`).
-- 👉 ARRÊT STRICT. N'appelle PAS l'interpréteur Python en Phase 0 & 1. Affiche le bandeau `🔄 [SWITCH MODÈLE REQUIS : Argon + High]` et termine par "SUIVANT".
+- 2) Plan de Lotissement Dense (1 à 2 lots max) : En privilégiant l'agrandissement *in-place* des fichiers existants (jusqu'à `350L` en prod, `120L` en SQL, `250L` en test), découpe l'implémentation de l'OM actif en **1 à 2 lots `.zip` maximum** calibrés à **<= 500 lignes de code `write`/`patch` par lot** (5 à 9 fichiers max par lot) en précisant pour chaque lot la liste des fichiers et leur opération (`write`, `patch`, `delete_file`).
+- 👉 ARRÊT STRICT. N'appelle PAS l'interpréteur Python en Phase 0 & 1. Termine par "SUIVANT".
 
-Phase 2 (en **Argon + High**) : Génération des Lots `.zip` (`{ts}_patches_bundle.zip` <= 350 lignes)
-- À chaque "SUIVANT", génère l'archive `{ts}_patches_bundle.zip` du lot actif en un seul appel Python silencieux en RAM (`<= 350 lignes`).
+Phase 2 : Génération des Lots `.zip` (`{ts}_patches_bundle.zip` <= 500 lignes en 1 seul appel Python)
+- À chaque "SUIVANT", génère l'archive `{ts}_patches_bundle.zip` du lot actif en **un seul et unique appel Python silencieux en RAM** (`<= 500 lignes`, zéro boucle de reprise dans la sandbox).
 - Grâce à `./tools/watch_patches_tuxedo1.sh` (au premier plan sur `tuxedo1`) et à la file FIFO de `make patch`, l'utilisateur enchaîne avec "SUIVANT" pour accumuler les lots dans `tmp/` et n'exécute qu'un seul `make patch` groupé après le dernier lot.
-- Sur le dernier lot de l'OM, affiche les **commandes exactes de validation locale Fast-Track** (issues de la Matrice ci-dessus) et le bandeau de bascule conditionnelle (`Argon + Medium` vs `Argon + High`).
+- Sur le dernier lot de l'OM, affiche uniquement les **commandes exactes de validation locale Fast-Track** (issues de la Matrice ci-dessus).
 - 👉 ARRÊT STRICT. Termine par "SUIVANT".
 
-Phase 3 (en **Argon + Medium** si erreur mécanique / **Argon + High** si erreur logique) : Validation Locale Fast-Track (`make patch` + `make etl` ciblé)
+Phase 3 : Validation Locale Fast-Track (`make patch` + `make etl` ciblé)
 - J'exécute sur `tuxedo2` :
   1. `make patch` (qui applique les `.zip` en FIFO, synchronise les en-têtes et lance les 4 contrôles `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
   2. Si `make patch` est `OK`, je lance le smoke-run ciblé : `make activate aliases="<aliases_OM>" toi=uccle_churchill && make etl` (sans `make export_validate` pour les OM #1 à #7).
 - **Protocole de réponse en Phase 3 (le mot-clé "SUIVANT" est optionnel)** :
-  - **En cas d'échec (`FAIL` sur `make patch` ou `make etl`)** : Je te colle la sortie du terminal ou `last_error_report.txt` -> livre immédiatement un micro-bundle `.zip` correctif chirurgical (et rappelle la commande `make patch` + `make test k="..."`).
+  - **En cas d'échec (`FAIL` sur `make patch` ou `make etl`)** : Je te colle la sortie du terminal ou `last_error_report.txt` -> livre immédiatement un micro-bundle `.zip` correctif chirurgical en 1 seul appel Python (et rappelle la commande `make patch` + `make test k="..."`).
   - **En cas de succès (`4 OK` + `make etl` terminé)** : Je te confirme le `OK` -> passe directement en Phase 4.
 
 Phase 4 : Clôture Fast-Track de l'OM actif & Transition vers l'OM suivant (15 lignes max)
-- Récapitule l'état des 4 contrôles QA et les artefacts générés par l'étape, donne la commande optionnelle `git add . && git commit -m "feat(omX): ..."` et affiche le bandeau `🔄 [SWITCH MODÈLE REQUIS : Carbon + High pour OM #(N+1)]`.
+- Récapitule l'état des 4 contrôles QA et les artefacts générés par l'étape, donne la commande optionnelle `git add . && git commit -m "feat(omX): ..."` et indique d'ouvrir une **nouvelle conversation vierge** avec le nouveau `make export v=v1.47 yaml=1` pour l'OM suivant.
 - 👉 ARRÊT STRICT. Termine par "PRÊT POUR OM #(N+1)".
 
-Phase 5 (Uniquement après validation de l'**OM #8** — en **Carbon + High**) : Grand Audit Métier & Topologique Consolidé (`00` à `52`)
+Phase 5 (Uniquement après validation de l'**OM #8** — dans un fil neuf) : Grand Audit Métier & Topologique Consolidé (`00` à `52`)
 - Une fois l'OM #8 validé localement, je lance `make export_validate` et je te joins `tmp/validation_ISO_*.txt`.
 - Tu analyses alors en profondeur l'intégralité des rapports d'audit (`01_report_*.txt`) des étapes `00`, `10`, `11`, `12`, `15`, `18`, `19`, `20`, `21`, `30..34`, `35..37`, `38` et `52` ainsi que le Delta Contrat CQRS vers `geo-etl-qa`.
 
 ---
-Démarre ta réponse par "🛠 Micro-audit Geo ETL initialisé (OM #1)." et enchaîne IMMÉDIATEMENT avec le livrable fusionné de la Phase 0 & 1 de l'OM #1 (sans aucun appel à l'interpréteur Python), suivi du bandeau de sélection de modèle.
+Démarre ta réponse par "🛠 Micro-audit Geo ETL initialisé." et enchaîne IMMÉDIATEMENT avec le livrable fusionné de la Phase 0 & 1 de l'OM actif (sans aucun appel à l'interpréteur Python).

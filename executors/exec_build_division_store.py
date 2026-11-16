@@ -1,5 +1,5 @@
 # executors/exec_build_division_store.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from pathlib import Path
@@ -15,9 +15,9 @@ logger = logging.getLogger(__name__)
 
 class BuildDivisionStoreExecutor(BaseExecutor):
     """
-    [DAG-ARCHITECTURE], [GLOBAL-ARC-10], [GLOBAL-ARC-31], [GLOBAL-ARC-33],
+    [DAG-ARCHITECTURE], [REG-DL-01], [GLOBAL-ARC-10], [GLOBAL-ARC-31], [GLOBAL-ARC-33],
     [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
-    DAG Stage 15: Administrative Division Store Executor.
+    DAG Stage 15: Regionalized Administrative Division Store Executor.
     """
     def _discover_inputs(self) -> Tuple[Optional[str], Optional[str]]:
         div_file = (
@@ -39,6 +39,9 @@ class BuildDivisionStoreExecutor(BaseExecutor):
         try:
             toi_bbox = self.config["global.toi"]
             active_res = int(self.config["global.active_h3_resolution"])
+            export_pq = bool(self.config["global.export_parquet"])
+            if f"{self.dag_id}.levels_cfg_csv" in self.config:
+                _ = str(self.config[f"{self.dag_id}.levels_cfg_csv"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
             raise KeyError(
@@ -56,13 +59,13 @@ class BuildDivisionStoreExecutor(BaseExecutor):
             DivisionStoreProcessor,
             context_id=f"exec_{self.dag_id}",
             toi_bbox=toi_bbox,
-            active_h3_resolution=active_res
+            active_h3_resolution=active_res,
         ) as (conn, processor):
             processor.process_divisions(
                 div_expr=div_expr,
                 area_expr=area_expr,
                 level_tables=level_tables,
-                bridge_table_name=bridge_table
+                bridge_table_name=bridge_table,
             )
 
             total_contours = 0
@@ -76,10 +79,12 @@ class BuildDivisionStoreExecutor(BaseExecutor):
                     rule_tag="[GLOBAL-ARC-36]",
                     require_misc=False,
                     order_by="division_id",
-                    strict_row_group=True
+                    strict_row_group=True,
                 )
                 total_contours += cnt
-                logger.info(f"   -> Exported Division Contour [{label}] -> \033[1;92m{cnt}\033[0m features ({out_pq.name}).")
+                logger.info(
+                    f"   -> Exported Division Contour [{label}] -> \033[1;92m{cnt}\033[0m features ({out_pq.name})."
+                )
 
             bridge_pq = self.out_dir / "division_h3_res9_bridge.parquet"
             bridge_cnt = self.export_and_validate(
@@ -90,13 +95,18 @@ class BuildDivisionStoreExecutor(BaseExecutor):
                 rule_tag="[GLOBAL-ARC-45]",
                 require_misc=False,
                 order_by="h3_cell, hierarchy_level, division_id",
-                strict_row_group=True
+                strict_row_group=True,
             )
+            if export_pq:
+                _, rep_txt = processor.generate_division_audit_report(self.out_dir)
+                logger.info(f"   📋 Generated Division Hierarchy & Blindspots Report: {rep_txt.as_posix()}")
+
             logger.info(
                 f"Successfully built Division Store -> \033[1;92m{total_contours}\033[0m contours (L1..L5) & "
                 f"\033[1;92m{bridge_cnt}\033[0m flat H3 bridge rows ({bridge_pq.name}). | {format_dual_docker_telemetry()}"
             )
             self.finalize_audits(glob_pattern="division_*.parquet", audit_fn=trigger_continuous_audits)
+
 
 def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:
     BuildDivisionStoreExecutor(config, run_dir, dag_id, inputs_dict).execute()

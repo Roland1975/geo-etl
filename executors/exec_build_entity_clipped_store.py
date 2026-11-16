@@ -1,9 +1,9 @@
 # executors/exec_build_entity_clipped_store.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
 from core.parquet_contracts import ParquetContractValidator
@@ -25,6 +25,8 @@ class BuildEntityClippedStoreExecutor(BaseExecutor):
         try:
             h3_resolutions = self.config["global.h3_resolutions"]
             active_res = int(self.config["global.active_h3_resolution"])
+            _ = str(self.config[f"{self.dag_id}.entity_cfg_csv"])
+            export_pq = bool(self.config["global.export_parquet"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
             raise KeyError(
@@ -33,6 +35,7 @@ class BuildEntityClippedStoreExecutor(BaseExecutor):
 
         contract = ParquetContractValidator.get_clipped_schema_contract(h3_resolutions)
         total_saved = 0
+        exported_files: List[Path] = []
 
         for schema in self.get_active_schemas():
             theme, feature_type = schema.split("_", 1)
@@ -51,6 +54,10 @@ class BuildEntityClippedStoreExecutor(BaseExecutor):
                 h3_resolutions=h3_resolutions,
                 active_h3_resolution=active_res
             ) as (conn, processor):
+                row_cfg = processor.get_clipped_cfg().get(schema, {})
+                if row_cfg and str(row_cfg.get("enabled", "true")).strip().lower() == "false":
+                    logger.info(f"   -> Skipping '{schema}' (disabled via entity_cfg_csv override).")
+                    continue
                 processor.process_feature(
                     f"read_parquet('{local_in.as_posix()}')", table_name, theme, feature_type, stream_view=True
                 )
@@ -62,9 +69,15 @@ class BuildEntityClippedStoreExecutor(BaseExecutor):
                     f"| {format_dual_docker_telemetry()}"
                 )
                 total_saved += count
+                exported_files.append(out_parquet)
+
+        if export_pq and exported_files:
+            with self.managed_processor(EntityClippedStoreProcessor, context_id=f"exec_audit_{self.dag_id}") as (_, proc_a):
+                _, rep_txt = proc_a.generate_clipped_audit_report(self.out_dir, exported_files)
+                logger.info(f"   📋 Generated Clipped H3 Fragmentation Report: {rep_txt.as_posix()}")
 
         logger.info(f"Physical H3 Clipping concluded. Total fragments saved: \033[1;92m{total_saved}\033[0m.")
-        self.finalize_audits(audit_fn=trigger_continuous_audits)
+        self.finalize_audits(audit_fn=trigger_continuous_audits, files=exported_files if export_pq else None)
 
 
 def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:

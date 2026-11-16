@@ -1,5 +1,5 @@
 # makefiles/01_pipeline_devex.mk
-# VERSION ID: 03
+# VERSION ID: 05
 
 etl:
 	@echo "=================================================="
@@ -33,3 +33,16 @@ night-audit:
 		$(if $(missions),--missions "$(missions)",) \
 		$(if $(model),--model "$(model)",) \
 		$(if $(effort),--effort "$(effort)",)
+
+om-agy:
+	@echo "=================================================="
+	@echo "🤖 RUNNING HEADLESS OM ORCHESTRATOR (AGY CLI)..."
+	@echo "=================================================="
+	@$(EXEC_PY_HEADLESS) tools/run_om_agy.py \
+		$(if $(file),--export-file "$(file)",) \
+		$(if $(model),--model "$(model)",) \
+		$(if $(effort),--effort "$(effort)",) \
+		$(if $(s),--session "$(s)",) \
+		$(if $(retries),--max-retries "$(retries)",) \
+		$(if $(interactive),--interactive,) \
+		$(if $(no_patch),--no-patch,)

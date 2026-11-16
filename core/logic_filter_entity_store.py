@@ -1,5 +1,5 @@
 # core/logic_filter_entity_store.py
-# VERSION ID: 36
+# VERSION ID: 37
 
 import logging
 from pathlib import Path
@@ -9,17 +9,21 @@ import duckdb
 
 from core.base_processor import BaseProcessor
 from core.mixins.base_processor import SemanticFilterIntrospectionMixin
+from core.mixins.filter_entity_store import FilterEntityStoreAuditMixin
 from core.utils.utils_execution import log_perf
 
 logger = logging.getLogger(__name__)
 _DEDUP_SQL = Path("core/sql/filter_entity_store/01_dedup_points.sql")
 
 
-class SemanticFilteringProcessor(SemanticFilterIntrospectionMixin, BaseProcessor):
-    """[GLOBAL-ARC-12], [GLOBAL-ARC-31], [REG-FLT-SEM-01], [REG-GEO-04] & [REG-FLT-DEDUP-01] Semantic Filtering Engine."""
+class SemanticFilteringProcessor(
+    FilterEntityStoreAuditMixin, SemanticFilterIntrospectionMixin, BaseProcessor
+):
+    """[GLOBAL-ARC-12], [GLOBAL-ARC-31], [REG-FLT-SEM-01], [REG-GEO-04] & [REG-FLT-DEDUP-01] Data-Driven Semantic Filtering."""
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=True)
+        self._filter_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
 
     def process_feature(
         self,
@@ -33,14 +37,26 @@ class SemanticFilteringProcessor(SemanticFilterIntrospectionMixin, BaseProcessor
         dedup_h3_resolution: Optional[int] = None,
     ) -> None:
         schema_key, t0 = f"{theme}_{feature_type}", time.time()
-        resolved_conf = float(confidence_threshold) if confidence_threshold is not None else float(self.config["filter_entity_store.confidence"])
-        resolved_dedup_res = int(dedup_h3_resolution) if dedup_h3_resolution is not None else int(self.config["filter_entity_store.dedup_h3_resolution"])
-        resolved_min_area = float(building_min_area_m2) if building_min_area_m2 is not None else float(self.config["build_entity_store.building_min_area_m2"])
-        filter_key = f"filter_entity_store.{schema_key}_filter_values"
-        resolved_cats = (
-            categories_filter if categories_filter is not None
-            else ([str(c) for c in self.config[filter_key]] if filter_key in self.config else None)
+        row_cfg = self.get_filter_cfg().get(schema_key, {})
+        resolved_conf = (
+            float(confidence_threshold) if confidence_threshold is not None
+            else float(row_cfg.get("min_confidence") or self.config["filter_entity_store.confidence"])
         )
+        csv_dedup = int(row_cfg.get("dedup_points_h3_res", 15 if schema_key in ("places_place", "transit_stop", "addresses_address") else 0))
+        resolved_dedup_res = int(dedup_h3_resolution) if dedup_h3_resolution is not None else (csv_dedup if csv_dedup > 0 else int(self.config["filter_entity_store.dedup_h3_resolution"]))
+        resolved_min_area = float(building_min_area_m2) if building_min_area_m2 is not None else float(self.config["build_entity_store.building_min_area_m2"])
+
+        filter_key = f"filter_entity_store.{schema_key}_filter_values"
+        ov_key = f"filter_entity_store.override.{schema_key}"
+        pipe_cats = [c.strip() for c in row_cfg.get("allowed_dim1_pipe", "").split("|") if c.strip()]
+        if categories_filter is not None:
+            resolved_cats: Optional[List[str]] = categories_filter
+        elif ov_key in self.config and pipe_cats:
+            resolved_cats = pipe_cats
+        elif filter_key in self.config:
+            resolved_cats = [str(c) for c in self.config[filter_key]]
+        else:
+            resolved_cats = pipe_cats or None
 
         cols = self.get_relation_columns(source_expression)
         has_entity_id, has_h3_cell = "entity_id" in cols, "h3_cell" in cols
@@ -64,12 +80,13 @@ class SemanticFilteringProcessor(SemanticFilterIntrospectionMixin, BaseProcessor
         where_clauses = []
         ssot_cat_path = self._get_category_path(theme, feature_type)
         active_cat_paths = self._resolve_active_category_paths(source_expression, theme, feature_type)
+        allow_null_d1 = str(row_cfg.get("allow_null_dim1", "true" if theme == "buildings" else "false")).strip().lower() == "true"
 
         if ssot_cat_path and resolved_cats and "*" not in resolved_cats:
             if active_cat_paths:
                 cat_list = ", ".join([f"'{c}'" for c in resolved_cats])
                 or_clauses = [f"{p} IN ({cat_list})" for p in active_cat_paths]
-                if theme == "buildings":
+                if allow_null_d1:
                     or_clauses.append(f"{active_cat_paths[0]} IS NULL")
                 where_clauses.append(f"({' OR '.join(or_clauses)})")
             else:
@@ -79,10 +96,13 @@ class SemanticFilteringProcessor(SemanticFilterIntrospectionMixin, BaseProcessor
         else:
             where_clauses.append("1=1")
 
-        if schema_key == "transportation_segment":
+        excl_raw = row_cfg.get("exclude_dim2_pipe", "sidewalk|crosswalk" if schema_key == "transportation_segment" else "NONE")
+        dim2_col = row_cfg.get("preserve_dim2", "misc.subclass")
+        if excl_raw and excl_raw.upper() != "NONE" and dim2_col.startswith("misc."):
+            excl_vals = ", ".join(f"'{v.strip()}'" for v in excl_raw.split("|") if v.strip())
             try:
-                self.conn.execute(f"SELECT misc.subclass FROM {source_expression} LIMIT 0")
-                where_clauses.append("(misc.subclass IS NULL OR misc.subclass NOT IN ('sidewalk', 'crosswalk'))")
+                self.conn.execute(f"SELECT {dim2_col} FROM {source_expression} LIMIT 0")
+                where_clauses.append(f"({dim2_col} IS NULL OR {dim2_col} NOT IN ({excl_vals}))")
             except duckdb.BinderException:
                 pass
 
@@ -99,7 +119,7 @@ class SemanticFilteringProcessor(SemanticFilterIntrospectionMixin, BaseProcessor
         h3_aggs_str = (", " + ", ".join([f"FIRST({c}) AS {c}" for c in h3_cols])) if h3_cols else ""
         h3_cols_str = (", " + ", ".join(h3_cols)) if h3_cols else ""
 
-        if schema_key in ("places_place", "transit_stop", "addresses_address"):
+        if csv_dedup > 0:
             dedup_tpl = _DEDUP_SQL.read_text(encoding="utf-8").strip().rstrip(";")
             sql_query = self.render_sql(
                 dedup_tpl,

@@ -1,5 +1,5 @@
 # docs/v1.47/yaml/pipeline/build_entity_clipped_store.yaml
-# VERSION ID: 02
+# VERSION ID: 03
 document:
   title: "GEO ETL Pipeline - Build Entity Clipped Store"
   description: "Découpage géométrique physique C++ (ST_Intersection + ST_ExtractMultiParts_UDF + ST_Multi) distribué en multi-processus 'spawn' par cellule H3 active sur 100 % des thèmes actifs [GLOBAL-ARC-10] [GLOBAL-ARC-22] [GLOBAL-ARC-37] [GLOBAL-ARC-42] [GLOBAL-ARC-44] [GLOBAL-ARC-48] [REG-GEO-04] [REG-H3-SCH-01]."
@@ -12,6 +12,9 @@ steps:
       - key: "build_entity_clipped_store.enabled"
         tag: "[GLOBAL-CFG-2]"
         description: "Bascule globale d'exécution de l'étape de découpage physique H3."
+      - key: "build_entity_clipped_store.entity_cfg_csv"
+        tag: "[REG-GEO-04]"
+        description: "Chemin vers le référentiel CSV partagé des stratégies de découpage H3 (config/csv/build_entity_store_cfg.csv)."
       - key: "build_entity_clipped_store.depends_on"
         tag: "[REG-GEN-SRC-01]"
         description: "Déclaration de la dépendance amont (['build_entity_store'])."

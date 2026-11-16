@@ -1,5 +1,5 @@
 # tests/reg/filtering/test_REG_FLT_SEM_01_places_bilevel.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from core.logic_filter_entity_store import SemanticFilteringProcessor
 from tests.base_test import BaseGeoETLTest
@@ -27,7 +27,8 @@ class TestRegFltSem01PlacesBilevel(BaseGeoETLTest):
         ]
         self.given_master_table("mock_sem", rows=rows, resolutions=[8], include_siblings=False)
 
-        SemanticFilteringProcessor(self.db).process_feature(
+        proc = SemanticFilteringProcessor(self.db, config=self.config)
+        proc.process_feature(
             "mock_sem", "out_sem", "places", "place", categories_filter=["restaurant"], confidence_threshold=0.0
         )
 
@@ -36,3 +37,8 @@ class TestRegFltSem01PlacesBilevel(BaseGeoETLTest):
 
         preserved_micro = self.db.execute("SELECT misc.category FROM out_sem WHERE id = 'valid'").fetchone()
         assert preserved_micro == ("italian_restaurant",)
+
+        out_pq = self.tmp_path / "places_place.parquet"
+        self.db.execute(f"COPY out_sem TO '{out_pq.as_posix()}' (FORMAT PARQUET)")
+        mat_pq, rep_txt = proc.generate_filter_2d_audit_report(self.tmp_path, [out_pq])
+        assert mat_pq.exists() and "italian_restaurant" in rep_txt.read_text(encoding="utf-8")
