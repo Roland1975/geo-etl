@@ -1,5 +1,5 @@
 # docs/v1.47/prompt_initio.txt
-# VERSION ID: 14
+# VERSION ID: 15
 ================================================================================
 [ META-PROMPT INITIO : REFONTE DATA-DRIVEN *_cfg.csv EN 8 OM & WORKFLOW NATIF AGY CLI — GEO-ETL v1.47 ]
 ================================================================================
@@ -10,24 +10,106 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-# ORDRE DE MISSION #TOOL-EXPORT-TREE — Option `--tree-only` sur `export_codebase.py`, Surcharge `tree=1` sur `make export` & Cible `make tree` Exhaustive (`all=1`)
+# ORDRE DE MISSION #4A (OM #4A) — Étape `18` (`build_road_magnets_res12`) : Topologie Routière `1:N`, Directionnalité Overture (`flow_direction`), Vraies Intersections & Divisions 0D Pilotées par `road_magnets_cfg.csv` (Périmètre strict : `aliases="18"`)
 
-Inspecte directement sur le disque `tools/export_codebase.py` (et ses sous-mixins directs dans `tools/mixins/export_codebase/`), le fichier `makefiles/*.mk` qui définit les cibles `export` et `help` (`makefiles/03_qa_release.mk`), ainsi que `docs/v1.47/prompt_initio.txt`, puis applique les modifications suivantes *in-place* (en incrémentant `# VERSION ID` de chaque fichier modifié) :
+## 0. Mode d'Exécution CLI Direct & Découverte Locale (Sans Interaction Intermédiaire)
+- **Zéro intervention externe / zéro lot `.zip`** : applique directement toutes les créations et éditions *in-place* sur le disque dans `/app` en une seule exécution autonome (sans attendre de `"SUIVANT"`).
+- **Découverte locale via `tmp/repo_tree.txt` et le code existant** :
+  1. Lis `tmp/repo_tree.txt` (généré par `make tree`), `meta_prompt.yaml` et `docs/v1.47/prompt_initio.txt`.
+  2. Inspecte sur le disque les fichiers de référence existants pour calquer leurs signatures, contrats SSOT, en-têtes `# VERSION ID` et enregistrements DAG :
+     - `config/ini/00_global.ini`, `config/ini/build_division_store.ini` et `config/ini/build_super_magnet_store.ini`
+     - `core/logic_build_super_magnet_store.py`, `core/mixins/build_super_magnet_store/mixin_magnet_grid.py`, `core/sql/build_super_magnet_store/01_magnets_and_divisions.sql`, `executors/exec_build_super_magnet_store.py`
+     - `core/mixins/build_division_store/mixin_division_audit_report.py` (pattern Parquet-First -> ASCII)
+     - `core/parquet_contracts.py`, `core/audit/utils_contract_validator.py`, `config/contracts/contract_build_super_magnet_store.yaml`, `config/contracts/ingest_overture_transit/06_transportation_segment.yaml` et `docs/v1.47/yaml/pipeline/build_super_magnet_store.yaml`
+     - `config/csv/filter_entity_store_cfg.csv` (gabarit d'en-tête 2 lignes + bloc `# [BUSINESS RULES & ENUMS DICTIONARY]` 100 % en anglais)
+     - `tools/mixins/audit_workspace/mixin_stray_scanner.py` (`EXPECTED_MIXIN_SUBDIRS`) et les 13 fichiers YAML définissant les `perimeters` de `GLOBAL_ARC_10`, `11`, `14`, `20`, `36`, `37`, `43`, `49`, `50`, `REG_H3_RES_01`, `REG_H3_SCH_03`, `REG_SUPER_01`, `TOOL_AUDIT_00`
+     - `tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py`, `tests/reg/super_entity/mixin_super_entity.py`, `tests/reg/super_entity/test_REG_SUPER_01_magnet_store_res12.py`, `tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py` et `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py`.
+- **Règles de Validation & Interdiction de Run Complet** :
+  - Ne lis aucun fichier dans `tmp/export_*.txt` ni dans `data/runs/`.
+  - Validation statique obligatoire : `python tools/sync_headers.py && make check-q` (`4/4 OK` : `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
+  - Validation fonctionnelle Fast-Track uniquement sur l'étape `18` (sans `make export_validate`) : `make activate aliases="18" toi=uccle_churchill && make etl`, puis vérifie la présence sur disque des 4 GeoParquet + `reports/audit_road_magnets_topo.parquet` + `reports/01_report_road_topology_and_divisions.txt`.
 
-1. **`tools/export_codebase.py` & mixins `tools/mixins/export_codebase/` (`[TOOL-DEVEX-04]`, `TOOL <= 250L`, `1 <= count(def) <= 4`)** :
-   - Ajoute l'argument CLI `--tree-only` (`action="store_true"`).
-   - **Orthogonalité totale avec les filtres existants** : `--tree-only` exécute strictement le même pipeline de collecte, filtrage (`incl`, `excl`, `yaml`, `all`, etc.) et tri topologique que l'export complet, puis court-circuite l'écriture du contenu des fichiers pour n'écrire dans le fichier de sortie (`tmp/repo_tree.txt` par défaut si `--out` n'est pas fourni) que l'en-tête de synthèse et le bloc `PROJECT DIRECTORY TREE`.
-   - Respecte les plafonds fractals (`TOOL <= 250L`, `1 <= count(def) <= 4` dans les mixins) et le Fail-Fast (`[TOOL-DEVEX-04]`).
+---
 
-2. **Makefile (`Makefile` & `makefiles/03_qa_release.mk` définissant `export`, `tree` et `help`)** :
-   - Déclare `tree ?= 0`.
-   - Dans la cible `export`, transmets `--tree-only` à `tools/export_codebase.py` lorsque `tree=1` (`$(if $(filter 1,$(tree)),--tree-only,)`), et oriente la sortie par défaut vers `tmp/repo_tree.txt` lorsque `tree=1` et qu'aucun `out=` explicite n'est fourni, en conservant 100 % des options existantes (`incl`, `excl`, `yaml`, `all`, etc.).
-   - Définis la cible raccourci `make tree` comme `$(MAKE) export tree=1 all=1` (tout en permettant de la surcharger, ex: `make tree incl="docs/v1.47/yaml,core/sql"`), afin que `make tree` énumère par défaut l'intégralité du dépôt (YAML/specs, contrats, CSV, INI, code source et `tests/`).
-   - Documente explicitement `make export` (avec `tree=0|1` et sa compatibilité avec `incl`, `excl`, `yaml`, `all`) et `make tree` dans `make help` ainsi que dans `docs/v1.47/prompt_initio.txt`.
+## 1. Objectifs Architecturaux & Spécifications Techniques
 
-3. **Validation & Contrôle** :
-   - Lance `python tools/sync_headers.py && make check-q` et confirme `4/4 OK`.
-   - Exécute `make tree` et vérifie que `tmp/repo_tree.txt` liste bien les fichiers sous `docs/v1.47/yaml/`, `config/contracts/`, `config/csv/`, `core/` et `tests/`, sans aucun contenu de fichier.
+### Chantier 4A.1 — Création de `config/csv/road_magnets_cfg.csv` (Standard Auto-Documenté)
+1. Créer `config/csv/road_magnets_cfg.csv` avec en-tête strict à 2 lignes (`# config/csv/road_magnets_cfg.csv` + `# VERSION ID: 01`), dictionnaire `# [BUSINESS RULES & ENUMS DICTIONARY]` rédigé en anglais (`[STRICT_BILINGUALISM]`) et les 14 colonnes suivantes :
+   `road_class,enabled,cardinality_topo,cardinality_magnet,is_habitable_magnet,class_prio,default_speed_kmh,densify_step_m,is_calm_class,stress_weight_base,stress_weight_30kmh,highway_target_slug,highway_entry_rule_enum,code_entrypoint`
+2. **Normalisation de la classe routière Overture (`eff_road_class`)** :
+   - Dans Overture `transportation_segment`, les bretelles ont souvent `misc.class IN ('motorway', 'trunk')` et `misc.subclass = 'link'`. La clé de jointure avec `road_magnets_cfg.csv` (`tmp_cfg_road_magnets`) doit être :
+     `CASE WHEN LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) IN ('motorway', 'trunk') AND LOWER(COALESCE(CAST(misc.subclass AS VARCHAR), '')) = 'link' THEN LOWER(CAST(misc.class AS VARCHAR)) || '_link' ELSE LOWER(COALESCE(CAST(misc.class AS VARCHAR), 'unclassified')) END`.
+3. **12 lignes exactes du CSV** (toutes avec `code_entrypoint=core/logic_build_road_magnets_res12.py`) :
+   ```csv
+   road_class,enabled,cardinality_topo,cardinality_magnet,is_habitable_magnet,class_prio,default_speed_kmh,densify_step_m,is_calm_class,stress_weight_base,stress_weight_30kmh,highway_target_slug,highway_entry_rule_enum,code_entrypoint
+   motorway,true,1:N_SEG,NONE,false,99,100,0.0,false,4.0,4.0,highway_motorway_axis,AXIS_SAMPLE_RES11,core/logic_build_road_magnets_res12.py
+   motorway_link,true,1:N_SEG,NONE,false,99,70,0.0,false,4.0,4.0,highway_motorway_onramp,ONRAMP_LINK_CENTROID,core/logic_build_road_magnets_res12.py
+   trunk,true,1:N_SEG,NONE,false,99,70,0.0,false,4.0,4.0,highway_motorway_axis,AXIS_SAMPLE_RES11,core/logic_build_road_magnets_res12.py
+   trunk_link,true,1:N_SEG,NONE,false,99,50,0.0,false,3.5,3.5,highway_motorway_onramp,ONRAMP_LINK_CENTROID,core/logic_build_road_magnets_res12.py
+   primary,true,1:N_CELL_SEG,1:1_RES12,true,1,50,2.5,false,3.5,3.0,highway_primary_road,INTERSECTION_NODE_RES11,core/logic_build_road_magnets_res12.py
+   secondary,true,1:N_CELL_SEG,1:1_RES12,true,2,50,2.5,false,2.8,2.5,highway_secondary_road,INTERSECTION_NODE_RES11,core/logic_build_road_magnets_res12.py
+   tertiary,true,1:N_CELL_SEG,1:1_RES12,true,3,30,2.5,false,2.8,2.0,NONE,NONE,core/logic_build_road_magnets_res12.py
+   residential,true,1:N_CELL_SEG,1:1_RES12,true,4,30,2.5,true,1.5,1.2,NONE,NONE,core/logic_build_road_magnets_res12.py
+   living_street,true,1:N_CELL_SEG,1:1_RES12,true,5,20,2.5,true,1.0,1.0,NONE,NONE,core/logic_build_road_magnets_res12.py
+   pedestrian,true,1:N_CELL_SEG,1:1_RES12,true,6,6,2.5,true,1.0,1.0,NONE,NONE,core/logic_build_road_magnets_res12.py
+   unclassified,true,1:N_CELL_SEG,1:1_RES12,true,7,30,2.5,false,2.0,2.0,NONE,NONE,core/logic_build_road_magnets_res12.py
+   service,false,NONE,NONE,false,99,15,0.0,false,2.0,2.0,NONE,NONE,core/logic_build_road_magnets_res12.py
+   ```
+
+---
+
+### Chantier 4A.2 — Implémentation de `build_road_magnets_res12` (4 Tables GeoParquet & Contrats SSOT)
+1. **`road_topology_res12.parquet` (`1:N` par `(h3_res12, segment_id)`, trié `ORDER BY h3_res12, class_prio, segment_id`)** :
+   - **Contrat SSOT (`contract_id: "road_topology_res12"`, 18 colonnes)** :
+     `h3_res12 (BIGINT)`, `h3_res11 (BIGINT)`, `h3_res9 (BIGINT)`, `h3_res8 (BIGINT)`, `segment_id (VARCHAR)`, `road_class (VARCHAR)`, `road_subclass (VARCHAR)`, `class_prio (SMALLINT)`, `flow_direction (VARCHAR)`, `max_speed_kmh (SMALLINT)`, `is_cobblestone_seg (BOOLEAN)`, `is_true_intersection (BOOLEAN)`, `street_fr (VARCHAR)`, `street_nl (VARCHAR)`, `street_norm_fr (VARCHAR)`, `street_norm_nl (VARCHAR)`, `dist_to_cell_center_m (DOUBLE)`, `geometry (GEOMETRY('EPSG:3812'))` (point projeté `ST_Multi(closest_pt_3812)::GEOMETRY('EPSG:3812')` validé par `enforce_strict_multipart_geometry(..., "POINT")`).
+   - **Filtrage Data-Driven** : jointure des segments routiers (`geometry IS NOT NULL AND COALESCE(CAST(misc.subclass AS VARCHAR), '') NOT IN ('sidewalk', 'crosswalk')`) avec `tmp_cfg_road_magnets` sur `eff_road_class = LOWER(TRIM(cfg.road_class))` où `LOWER(TRIM(cfg.enabled)) = 'true'` et `LOWER(TRIM(cfg.is_habitable_magnet)) = 'true'`.
+   - **`flow_direction` (introspection défensive de `misc` pour compatibilité Overture + mocks unitaires)** :
+     - `'PEDESTRIAN_ONLY'` si `road_class = 'pedestrian'`,
+     - si `"access_restrictions"` est présent dans les clés de `misc` : `'ONEWAY_REV'` lorsque `len(list_filter(COALESCE(misc.access_restrictions, []), lambda x: LOWER(COALESCE(x.access_type, '')) = 'denied' AND LOWER(COALESCE(x."when".heading, '')) = 'forward')) > 0`, `'ONEWAY_FWD'` lorsque `len(list_filter(COALESCE(misc.access_restrictions, []), lambda x: LOWER(COALESCE(x.access_type, '')) = 'denied' AND LOWER(COALESCE(x."when".heading, '')) = 'backward')) > 0` (attention `[GLOBAL-ARC-10]` : utiliser exclusivement `lambda x: ...`, jamais `x -> ...`),
+     - sinon `'TWOWAY'`.
+   - **`is_true_intersection`** : `TRUE` si `>= 2` segments distincts (`c1.segment_id != c2.segment_id`) dans la même cellule `h3_res12` partagent un `connector_id` commun dans `misc.connectors` (`len(list_filter(c1.conn_ids, lambda x: x IS NOT NULL AND list_contains(c2.conn_ids, x))) > 0` lorsque `"connectors"` est dans `misc`) **ou** ont leurs points projetés `closest_pt_3812` à `<= true_intersection_max_dist_m` (`3.0` m) l'un de l'autre (`ST_Distance(c1.closest_pt_3812, c2.closest_pt_3812) <= 3.0`).
+2. **`road_magnets_res12.parquet` (`1:1` par `h3_res12`, trié `ORDER BY h3_res12`)** :
+   - **Contrat SSOT (`contract_id: "road_magnets_res12"`, 22 colonnes)** :
+     `magnet_id (VARCHAR)`, `h3_res12 (BIGINT)`, `h3_res11 (BIGINT)`, `h3_res10 (BIGINT)`, `h3_res9 (BIGINT)`, `h3_res8 (BIGINT)`, `anchor_res11_h3_res12 (BIGINT)`, `anchor_res9_h3_res12 (BIGINT)`, `div_hash_id (BIGINT)`, `segment_id (VARCHAR)`, `crossroad_segments_cnt (SMALLINT)`, `is_true_intersection (BOOLEAN)`, `road_class (VARCHAR)`, `road_subclass (VARCHAR)`, `flow_direction (VARCHAR)`, `max_speed_kmh (SMALLINT)`, `is_cobblestone_seg (BOOLEAN)`, `street_fr (VARCHAR)`, `street_nl (VARCHAR)`, `street_norm_fr (VARCHAR)`, `street_norm_nl (VARCHAR)`, `geometry (GEOMETRY('EPSG:3812'))` (`ST_Multi(pt_0d_3812)::GEOMETRY('EPSG:3812')`).
+   - Élection du gagnant `1:1` par `h3_res12` : `QUALIFY row_number() OVER (PARTITION BY h3_res12 ORDER BY dist_to_cell_center_m ASC, class_prio ASC, segment_id ASC) = 1`.
+   - Ancres hiérarchiques :
+     - `anchor_res11_h3_res12` : `FIRST_VALUE(h3_res12) OVER (PARTITION BY h3_res11 ORDER BY d_c11 ASC, class_prio ASC, h3_res12 ASC)::BIGINT`
+     - `anchor_res9_h3_res12` : `FIRST_VALUE(h3_res12) OVER (PARTITION BY h3_res9 ORDER BY class_prio ASC, d_c9 ASC, h3_res12 ASC)::BIGINT`.
+3. **`division_lookup.parquet` (`1:1` par `div_hash_id`, trié `ORDER BY div_hash_id`)** :
+   - Même contrat SSOT que `ParquetContractValidator.get_division_lookup_contract()` (17 colonnes).
+   - Résolu par Point-in-Polygon 0D sur les contours `L1..L5` de `build_division_store` via `division_h3_res9_bridge.parquet` + `division_L1..L5.parquet` :
+     - **Règle critique `L1..L4` vs `L5_neighborhood`** : activer le court-circuit `bc.cnt = 1` (et le repli `bc.single_id`) **uniquement** sur le pavage complet `lvl.l < 5` (`L1..L4`). Pour `lvl.l = 5` (`L5_neighborhood`), effectuer systématiquement la jointure spatiale `LEFT JOIN tmp_div_contours_all c ON (bc.cnt > 1 OR lvl.l = 5) AND lvl.l = c.hierarchy_level AND ST_Contains(c.geometry, p.pt_0d_3812)` et ne retenir `c.division_id` au niveau 5 que si `ST_Contains` est vérifié.
+4. **`highway_access_targets.parquet` (`1:1` par `(target_slug, target_res12)`, trié `ORDER BY target_slug, target_res12`)** :
+   - Même contrat SSOT que `ParquetContractValidator.get_highway_access_targets_contract()` (9 colonnes).
+   - Piloté dynamiquement par `tmp_cfg_road_magnets` (`WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND cfg.highway_target_slug != 'NONE' AND cfg.highway_entry_rule_enum != 'NONE'`) dans le disque `h3_grid_disk_udf(h3_res8, 1)` des cellules actives (ou `COALESCE(h3_cell, 0) = 0`) :
+     - `ONRAMP_LINK_CENTROID` (`motorway_link`, `trunk_link` -> `highway_motorway_onramp`) : centroïde `ST_Centroid(geometry)` de la bretelle indexé à `target_res12`.
+     - `AXIS_SAMPLE_RES11` (`motorway`, `trunk` -> `highway_motorway_axis`) : centroïde du segment d'axe indexé à `target_res12`.
+     - `INTERSECTION_NODE_RES11` (`primary` -> `highway_primary_road`, `secondary` -> `highway_secondary_road`) : point `closest_pt_3812` issu de la topologie Res 12 (ou centroïde segment), priorisant les vraies intersections (`ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC`).
+     - Déduplication finale de toutes les cibles par `GROUP BY h3_to_parent_macro(target_res12, 11), target_slug` (`ORDER BY target_slug, target_res12`).
+
+---
+
+### Chantier 4A.3 — Audit Parquet-First -> ASCII, Synchronisation SSOT & Garde-Fous (`[GLOBAL-ARC-30/31/35/43]`)
+1. **Rapport d'audit Parquet-First -> ASCII (`core/mixins/build_road_magnets_res12/mixin_road_magnets_audit.py`)** :
+   - Matérialiser `18_build_road_magnets_res12/reports/audit_road_magnets_topo.parquet` avec `FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size}` (`[GLOBAL-ARC-43]`).
+   - Générer `18_build_road_magnets_res12/reports/01_report_road_topology_and_divisions.txt` via `format_ascii_table` :
+     - **Table 1** : Compression globale (`Res12 -> Res11 -> Res9`) et ventilation `road_class x flow_direction` (`Topo_Rows_1N`, `Magnets_1_1`, `Res11_Anchors`, `Res9_Anchors`, `Avg_Speed_kmh`, `Cobble_Pct`, `True_Intersect_Pct`).
+     - **Table 2** : Top 10 des tuples administratifs `division_lookup` (`div_hash_id`, `country_fr`, `region_fr`, `admin_fr`, `locality_fr`, `neighborhood_fr`, `magnets_and_cells_cnt`).
+     - **Table 3** : Sondes de diagnostic `PROBE_DIV_HASH_ZERO` (`OK` si `0` aimant avec `div_hash_id = 0` sinon `WARN`), `PROBE_HIGH_DEGREE_CROSSROADS` (nombre d'aimants avec `crossroad_segments_cnt >= 3` et `is_true_intersection = TRUE`), et `PROBE_HIGHWAY_TARGETS_BY_RULE` (ventilation des cibles par `target_slug`).
+2. **Synchronisation DAG, Contrats & Plafonds Fractals (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `1 <= count(def) <= 4`)** :
+   - `config/ini/00_global.ini` : insérer `{"idx": 18, "id": "build_road_magnets_res12"}` et décaler provisoirement `{"idx": 21, "id": "build_super_magnet_store"}` dans `dag.execution_order`.
+   - Créer `config/ini/build_road_magnets_res12.ini` (zéro commentaire inline `[GLOBAL-ARC-25]`, chaque clé précédée de `; [TAG]`), `docs/v1.47/yaml/pipeline/build_road_magnets_res12.yaml` (avec toutes ses `ini_keys` présentes dans `config/ini/build_road_magnets_res12.ini` pour `test_GLOBAL_ARC_30_pipeline_ini_sync.py`) et `config/contracts/contract_build_road_magnets_res12.yaml`.
+   - Enrichir *in-place* `core/parquet_contracts.py` avec `get_road_topology_res12_contract()` et `get_road_magnets_res12_contract()`.
+   - Créer `core/logic_build_road_magnets_res12.py`, `executors/exec_build_road_magnets_res12.py`, `core/mixins/build_road_magnets_res12/__init__.py`, `core/mixins/build_road_magnets_res12/mixin_road_magnets_audit.py` et `core/sql/build_road_magnets_res12/01_road_topo_and_magnets.sql` + `02_divisions_and_hw_targets.sql` (chacun strictement `<= 120L`, sans aucun littéral `'18_build_road_magnets_res12'` dans le code `.py`/`.sql` conformément à `test_GLOBAL_ARC_35_no_legacy_aliases.py`).
+   - Ajouter `"core/mixins/build_road_magnets_res12"` dans `EXPECTED_MIXIN_SUBDIRS` (`tools/mixins/audit_workspace/mixin_stray_scanner.py`) et ajouter `RoadMagnetsRes12Processor` dans `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py`.
+   - Ajouter `"build_road_magnets_res12"` dans `perimeters` des 13 fichiers YAML : `GLOBAL_ARC_10`, `11`, `14`, `20`, `36`, `37`, `43`, `49`, `50`, `REG_H3_RES_01`, `REG_H3_SCH_03`, `REG_SUPER_01`, `TOOL_AUDIT_00` (et mettre à jour `implementation` dans `REG_SUPER_01.yaml`). **Ne pas** l'ajouter dans `GLOBAL_ARC_44` ni `GLOBAL_ARC_48` (car l'étape 18 n'utilise ni `create_chunks_view` ni `run_spawn_process_pool`, vérifié par `test_GLOBAL_ARC_30_perimeters_sync.py`).
+   - Mettre à jour *in-place* :
+     - `tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py` : tester `RoadMagnetsRes12Processor(self.db, config=self.config).process_road_magnets_res12(...)` sur état vide et enregistrer `"build_road_magnets_res12"` dans `tested_stage_tables`.
+     - `tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py` : valider `get_road_topology_res12_contract()` et `get_road_magnets_res12_contract()`.
+     - `tests/reg/super_entity/test_REG_SUPER_01_magnet_store_res12.py` (et `mixin_super_entity.py` si pertinent) : **attention `[GLOBAL-ARC-31]` (strictement 1 seule méthode `def test_*` par fichier `test_*.py`)** — enrichir la méthode existante `test_REG_SUPER_01_super_magnet_store_4_tables_and_4_ascii_reports` pour exécuter et valider également `run_build_road_magnets_res12` (les 4 GeoParquet `road_topology_res12.parquet`, `road_magnets_res12.parquet`, `division_lookup.parquet`, `highway_access_targets.parquet`, le `flow_direction`, `is_true_intersection`, ainsi que `reports/audit_road_magnets_topo.parquet` et `reports/01_report_road_topology_and_divisions.txt`).
+3. **Validation Complète** :
+   - Exécuter `python tools/sync_headers.py && make check-q` et obtenir `4/4 OK`.
+   - Exécuter `make activate aliases="18" toi=uccle_churchill && make etl` et vérifier dans le run généré la présence et la cohérence des 4 GeoParquet + `reports/audit_road_magnets_topo.parquet` + `reports/01_report_road_topology_and_divisions.txt`.
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
