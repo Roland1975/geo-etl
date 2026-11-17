@@ -1,5 +1,5 @@
 # core/logic_filter_entity_store.py
-# VERSION ID: 38
+# VERSION ID: 39
 
 import logging
 from pathlib import Path
@@ -19,7 +19,7 @@ _DEDUP_SQL = Path("core/sql/filter_entity_store/01_dedup_points.sql")
 class SemanticFilteringProcessor(
     FilterEntityStoreAuditMixin, SemanticFilterIntrospectionMixin, BaseProcessor
 ):
-    """[GLOBAL-ARC-12], [GLOBAL-ARC-31], [REG-FLT-SEM-01], [REG-GEO-04] & [REG-FLT-DEDUP-01] Data-Driven Semantic Filtering."""
+    """[GLOBAL-ARC-12], [GLOBAL-ARC-31], [REG-FLT-SEM-01], [REG-GEO-04], [REG-FLT-DEDUP-01] & [REG-FLT-DEDUP-02] Data-Driven Semantic Filtering."""
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=True)
@@ -132,12 +132,30 @@ class SemanticFilteringProcessor(
         h3_cols_str = (", " + ", ".join(h3_cols)) if h3_cols else ""
 
         if csv_dedup > 0:
+            cand_paths = (
+                ("misc.postcode", "misc.street_fr", "misc.street", 'misc."number"', "misc.unit")
+                if schema_key == "addresses_address"
+                else (csv_d1 or "", str(row_cfg.get("preserve_dim2", "")).strip())
+            )
+            valid_paths: List[str] = []
+            for p in cand_paths:
+                if p and p.upper() != "NULL" and p not in valid_paths:
+                    try:
+                        self.conn.execute(f"SELECT {p} FROM {source_expression} LIMIT 0")
+                        valid_paths.append(p)
+                    except duckdb.BinderException:
+                        pass
+            dedup_key_expr = (
+                " || '|' || ".join(f"COALESCE(CAST({p} AS VARCHAR), '')" for p in valid_paths)
+                if valid_paths
+                else "CAST(to_json(misc) AS VARCHAR)"
+            )
             dedup_tpl = _DEDUP_SQL.read_text(encoding="utf-8").strip().rstrip(";")
             sql_query = self.render_sql(
                 dedup_tpl,
                 source_expression=source_expression, full_where=full_where, dedup_h3_resolution=resolved_dedup_res,
                 entity_id_expr=entity_id_expr, h3_cell_expr=h3_cell_expr, has_name_expr=has_name_expr,
-                h3_aggs_str=h3_aggs_str, h3_cols_str=h3_cols_str,
+                dedup_key_expr=dedup_key_expr, h3_aggs_str=h3_aggs_str, h3_cols_str=h3_cols_str,
             )
         else:
             sql_query = (

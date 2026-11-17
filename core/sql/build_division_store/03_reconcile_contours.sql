@@ -1,6 +1,6 @@
 -- core/sql/build_division_store/03_reconcile_contours.sql
--- VERSION ID: 03
--- [REG-DL-01], [GLOBAL-ARC-10] & [GLOBAL-ARC-37] Regional lineage parent reconciliation & EPSG:3812 contour projection.
+-- VERSION ID: 04
+-- [REG-DL-01], [REG-DL-02], [GLOBAL-ARC-10] & [GLOBAL-ARC-37] Regional lineage parent reconciliation & EPSG:3812 contour projection.
 
 CREATE OR REPLACE TEMP TABLE tmp_reconciled_divisions AS
 SELECT
@@ -96,17 +96,16 @@ SELECT
         WHEN f.area_geom_wgs84 IS NOT NULL AND ST_IsEmpty(f.area_geom_wgs84) = FALSE
             THEN ST_AsWKB(ST_Intersection(f.area_geom_wgs84, ST_GeomFromText('{bbox_wkt}')))
         ELSE ST_AsWKB(
-            ST_Multi(
+            ST_Multi(ST_Intersection(
                 ST_Transform(
                     ST_Buffer(
                         ST_Transform(f.eff_geom_wgs84, 'OGC:CRS84', 'EPSG:3812', true),
                         COALESCE(f.rule_buffer_m, {point_fallback_buffer_m})
                     ),
-                    'EPSG:3812',
-                    'OGC:CRS84',
-                    true
-                )
-            )
+                    'EPSG:3812', 'OGC:CRS84', true
+                ),
+                ST_GeomFromText('{bbox_wkt}')
+            ))
         )
     END AS geom_wkb_wgs84
 FROM v_div_filtered f;

@@ -1,0 +1,10 @@
+# docs/v1.53/yaml/specs/tool/TOOL_DEVEX_02.yaml
+# VERSION ID: 02
+specifications:
+  - id: "TOOL-DEVEX-02"
+    perimeters:
+      - "DEVEX"
+    title: "QA Visual Debugger CLI (GeoJSON Viewer)"
+    description: "Outil CLI de débogage visuel permettant de convertir à la volée des index spatiaux H3 ou des chaînes GeoJSON brutes en URL encodée pointant directement vers geojson.io."
+    implementation: "tools/qa_viewer.py"
+    test_binding: "test_DEVEX_02_qa_viewer_geojson.py"

@@ -1,6 +1,6 @@
 -- core/sql/build_daas_index_res12/01_morpho_and_road_canopy.sql
--- VERSION ID: 01
--- [REG-SUPER-01] & [GLOBAL-ARC-25] H3 Res 9 3D BOSA urban morphology, road stress, dead-end ratio & green canopy.
+-- VERSION ID: 02
+-- [REG-SUPER-01], [REG-SUPER-02] & [GLOBAL-ARC-25] H3 Res 9 3D BOSA urban morphology, road stress, dead-end ratio & green canopy.
 
 CREATE OR REPLACE TEMP TABLE tmp_daas_morpho_res9 AS
 WITH bld_r9_links AS (
@@ -35,28 +35,29 @@ GROUP BY h3_res9;
 CREATE OR REPLACE TEMP TABLE tmp_daas_road_canopy_res9 AS
 WITH segs AS (
     SELECT
-        h3_cell AS h3_res9,
-        LOWER(COALESCE(CAST(misc.class AS VARCHAR), 'unclassified')) AS road_class,
-        ST_Length(geometry) AS seg_len_m,
-        COALESCE({speed_expr}, {default_speed_case_sql})::INTEGER AS eff_spd,
+        r.h3_cell AS h3_res9,
+        LOWER(TRIM(cfg.road_class)) AS road_class,
+        (LOWER(TRIM(cfg.is_calm_class)) = 'true') AS is_calm_cls,
+        TRY_CAST(cfg.stress_weight_base AS DOUBLE) AS w_base,
+        TRY_CAST(cfg.stress_weight_30kmh AS DOUBLE) AS w_30,
+        ST_Length(r.geometry) AS seg_len_m,
+        COALESCE({speed_expr}, TRY_CAST(cfg.default_speed_kmh AS INTEGER), {default_speed_case_sql})::INTEGER AS eff_spd,
         COALESCE({cobble_expr}, FALSE) AS is_cobble,
         (0.5 * CAST({has_surf_expr} AS INT) + 0.5 * CAST({has_spd_expr} AS INT)) AS tag_conf
-    FROM {road_src_expr}
-    WHERE geometry IS NOT NULL AND LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) NOT IN ('service')
+    FROM {road_src_expr} r
+    JOIN tmp_cfg_road_magnets cfg
+      ON (CASE WHEN LOWER(COALESCE(CAST(r.misc.class AS VARCHAR), '')) IN ('motorway', 'trunk')
+                    AND {road_subclass_expr} = 'link'
+               THEN LOWER(CAST(r.misc.class AS VARCHAR)) || '_link'
+               ELSE LOWER(COALESCE(CAST(r.misc.class AS VARCHAR), 'unclassified')) END) = LOWER(TRIM(cfg.road_class))
+    WHERE r.geometry IS NOT NULL AND LOWER(TRIM(cfg.enabled)) = 'true'
+      AND {road_subclass_expr} NOT IN ('sidewalk', 'crosswalk')
 ),
 road_r9 AS (
     SELECT
         h3_res9,
-        ROUND(COALESCE(SUM(seg_len_m) FILTER (WHERE road_class IN ('residential', 'living_street', 'pedestrian') OR eff_spd <= 30) / NULLIF(SUM(seg_len_m), 0.0), {fb_calm}), 4) AS calm_street_ratio,
-        ROUND(COALESCE(SUM(seg_len_m * CASE
-            WHEN road_class IN ('pedestrian', 'living_street') THEN 1.0
-            WHEN road_class = 'residential' AND eff_spd <= 30 THEN 1.2
-            WHEN road_class = 'tertiary' AND eff_spd <= 30 THEN 2.0
-            WHEN road_class IN ('secondary', 'tertiary') THEN 2.8
-            WHEN road_class = 'primary' THEN 3.5
-            WHEN road_class IN ('motorway', 'trunk') OR eff_spd >= 70 THEN 4.0
-            ELSE 2.0
-        END) / NULLIF(SUM(seg_len_m), 0.0), {fb_stress}), 3) AS traffic_stress_index,
+        ROUND(COALESCE(SUM(seg_len_m) FILTER (WHERE is_calm_cls OR eff_spd <= 30) / NULLIF(SUM(seg_len_m), 0.0), {fb_calm}), 4) AS calm_street_ratio,
+        ROUND(COALESCE(SUM(seg_len_m * CASE WHEN eff_spd <= 30 THEN w_30 ELSE w_base END) / NULLIF(SUM(seg_len_m), 0.0), {fb_stress}), 3) AS traffic_stress_index,
         ROUND(COALESCE(SUM(seg_len_m) FILTER (WHERE is_cobble) / NULLIF(SUM(seg_len_m), 0.0), 0.0), 4) AS cobblestone_ratio,
         ROUND(COALESCE(SUM(seg_len_m * tag_conf) / NULLIF(SUM(seg_len_m), 0.0), {fb_conf_road}), 4) AS conf_road_attrs
     FROM segs

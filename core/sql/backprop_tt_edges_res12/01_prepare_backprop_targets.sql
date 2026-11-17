@@ -1,6 +1,6 @@
 -- core/sql/backprop_tt_edges_res12/01_prepare_backprop_targets.sql
--- VERSION ID: 01
--- [REG-VAL-05], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] Unifies targets 31..34 into tmp_bp_target_nodes and pre-computes transit stop access.
+-- VERSION ID: 02
+-- [REG-VAL-05], [REG-VAL-06], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] Unifies targets 31..34 into tmp_bp_target_nodes and pre-computes transit stop access.
 
 CREATE OR REPLACE TEMP TABLE tmp_bp_origins_r11 AS
 SELECT
@@ -43,8 +43,8 @@ enriched AS (
         COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.tc_s_m), ':', 1) AS INTEGER), 0) AS tc_max_s,
         COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.auto_s_m), ':', 1) AS INTEGER), 0) AS auto_max_s,
         COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) AS knn_quota,
-        (u.tuple_slug LIKE 'stop_%__stop_tram' OR u.tuple_slug LIKE 'stop_%__stop_metro' OR u.tuple_slug LIKE 'stop_%__stop_rail') AS is_tram_rail_stop,
-        (u.tuple_slug LIKE 'stop_%__stop_bus') AS is_bus_stop
+        (starts_with(u.tuple_slug, 'stop_') AND (ends_with(u.tuple_slug, '__stop_tram') OR ends_with(u.tuple_slug, '__stop_metro') OR ends_with(u.tuple_slug, '__stop_rail'))) AS is_tram_rail_stop,
+        (starts_with(u.tuple_slug, 'stop_') AND ends_with(u.tuple_slug, '__stop_bus')) AS is_bus_stop
     FROM raw_union u
     JOIN tmp_cfg_routing_tuples_37 cfg ON u.tuple_slug = TRIM(cfg.tuple_slug)
     LEFT JOIN tmp_bp_origins_r11 o ON u.anchor_res11 = o.origin_res11

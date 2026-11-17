@@ -1,5 +1,5 @@
 # core/logic_probe_regional_macro_routes.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
@@ -25,7 +25,7 @@ __all__ = ["ProbeRegionalMacroRoutesProcessor"]
 
 class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
     """
-    [REG-VAL-05], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31],
+    [REG-VAL-05], [REG-VAL-06], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31],
     [GLOBAL-ARC-36], [GLOBAL-ARC-39], [GLOBAL-ARC-43], [GLOBAL-ARC-44], [GLOBAL-ARC-45],
     [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
     Regional Macro K-NN Router (parent_res9 -> K macro targets) & Parallel Multimodal /route Prober.
@@ -125,24 +125,25 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
         hub_lat: float,
         hub_lon: float,
         timeout_sec: int,
-    ) -> Optional[Tuple[int, int, int, float]]:
-        """1. Probes /route in auto and multimodal for a single parent Res 9 anchor."""
+    ) -> Optional[Tuple[int, int, int, float, int]]:
+        """1. Probes /route in auto and multimodal for a single parent Res 9 anchor (retains auto when multimodal is 400)."""
         p_res9, lon, lat = origin
         session = requests.Session()
         try:
-            auto_p: Dict[str, Any] = {"locations": [{"lat": lat, "lon": lon}, {"lat": hub_lat, "lon": hub_lon}], "costing": "auto"}
-            tc_p: Dict[str, Any] = {
-                "locations": [{"lat": lat, "lon": lon}, {"lat": hub_lat, "lon": hub_lon}],
-                "costing": "multimodal",
-                "date_time": {"type": 1, "value": transit_dt},
-            }
-            r_auto = session.post(f"{api_url}/route", json=auto_p, timeout=timeout_sec)
-            r_tc = session.post(f"{api_url}/route", json=tc_p, timeout=timeout_sec)
-            if r_auto.status_code == 200 and r_tc.status_code == 200:
-                t_auto = int(round(float(r_auto.json().get("trip", {}).get("summary", {}).get("time", 0))))
-                t_tc = int(round(float(r_tc.json().get("trip", {}).get("summary", {}).get("time", 0))))
-                if t_auto > 0 and t_tc > 0:
-                    return (p_res9, t_tc, t_auto, round(t_tc / float(t_auto), 2))
+            locs = [{"lat": lat, "lon": lon}, {"lat": hub_lat, "lon": hub_lon}]
+            r_auto = session.post(f"{api_url}/route", json={"locations": locs, "costing": "auto"}, timeout=timeout_sec)
+            r_tc = session.post(
+                f"{api_url}/route",
+                json={"locations": locs, "costing": "multimodal", "date_time": {"type": 1, "value": transit_dt}},
+                timeout=timeout_sec,
+            )
+            if r_auto.status_code == 200:
+                s_auto = r_auto.json().get("trip", {}).get("summary", {})
+                t_auto = int(round(float(s_auto.get("time", 0) or 0)))
+                d_auto_m = int(round(float(s_auto.get("length", 0.0) or 0.0) * 1000.0)) or max(1000, int(round(t_auto * 9.7)))
+                t_tc = int(round(float(r_tc.json().get("trip", {}).get("summary", {}).get("time", 0) or 0))) if r_tc.status_code == 200 else 0
+                if t_auto > 0:
+                    return (p_res9, t_tc, t_auto, round(t_tc / float(t_auto), 2) if t_tc > 0 else 0.0, d_auto_m)
         except requests.RequestException:
             return None
         finally:
@@ -274,7 +275,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
         total_reqs = len(tasks_spec) + len(parent_origins)
         tracker = ProgressTracker(total=max(1, total_reqs), in_flight=min(io_workers, max(1, total_reqs)), unit="req")
         chunk_idx = 1
-        tc_routes: List[Tuple[int, int, int, float]] = []
+        tc_routes: List[Tuple[int, int, int, float, int]] = []
         with heartbeat_monitor("36.2 Parallel Macro Matrix & Multimodal /route Probes", "probe_regional_macro_routes", tracker=tracker):
             with ThreadPoolExecutor(max_workers=io_workers) as pool:
                 mat_futs = {
@@ -305,6 +306,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
 
         with heartbeat_monitor("36.3 Finalize Macro Edges & Transit Hub Probes", "probe_regional_macro_routes"):
             self.create_chunks_view("v_macro_valhalla_raw", chunks_dir)
+            t0d_rel = targets_0d_expr if (targets_0d_expr and self.get_relation_columns(targets_0d_expr)) else "tmp_empty_36_t0d"
             self.conn.register(
                 "v_macro_tc_probes",
                 pa.Table.from_pydict({
@@ -312,6 +314,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
                     "tt_transit_hub_s": pa.array([r[1] for r in tc_routes], type=pa.int32()),
                     "tt_auto_hub_s": pa.array([r[2] for r in tc_routes], type=pa.int32()),
                     "tc_vs_car_ratio": pa.array([r[3] for r in tc_routes], type=pa.float64()),
+                    "d_auto_m": pa.array([r[4] for r in tc_routes], type=pa.int32()),
                 }),
             )
             s2 = (_MACRO_SQL_DIR / "02_finalize_macro_edges.sql").read_text(encoding="utf-8")
@@ -320,6 +323,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
                     s2,
                     out_macro_edges_table=out_macro_edges_table,
                     out_probes_table=out_probes_table,
+                    targets_0d_expr=t0d_rel,
                 )
             )
         log_perf("36.3 Finalize Macro Edges & Transit Hub Probes", t0, "probe_regional_macro_routes", conn=self.conn)

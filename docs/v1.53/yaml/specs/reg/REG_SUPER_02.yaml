@@ -1,0 +1,11 @@
+# docs/v1.53/yaml/specs/reg/REG_SUPER_02.yaml
+# VERSION ID: 01
+specifications:
+  - id: "REG-SUPER-02"
+    perimeters:
+      - "compute_local_nuisances_res12"
+      - "build_daas_index_res12"
+    title: "UTF-8 Word-Boundary Brand Scoring, Homonym Guard, Railway Polygon Union & Road Magnets CSV Driving"
+    description: "Impose des frontières de mots UTF-8 [^a-z0-9à-ÿ] et une garde sur les homonymes courts lors du scoring de brands_affluence_cfg.csv (étape 21), pilote 01_morpho_and_road_canopy.sql via road_magnets_cfg.csv (excluant les trottoirs footway pavés de cobblestone_ratio), et unit le contour ST_Boundary des polygones ferroviaires base_land_use (class='railway') dans rl_r8 (étape 20)."
+    implementation: "core/sql/compute_local_nuisances_res12/01_local_nuisances_and_perimeters.sql, core/mixins/build_daas_index_res12/mixin_daas_index_variables.py, core/sql/build_daas_index_res12/01_morpho_and_road_canopy.sql & core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql"
+    test_binding: "test_REG_SUPER_02_brands_and_road_cfg.py"

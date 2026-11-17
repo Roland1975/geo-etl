@@ -1,6 +1,6 @@
 -- core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql
--- VERSION ID: 01
--- [REG-SUPER-01], [GLOBAL-ARC-36] & [GLOBAL-ARC-50] Commercial brand scoring, Ring-1/Ring-3 socio-POI & 63-column super_magnet_index.
+-- VERSION ID: 02
+-- [REG-SUPER-01], [REG-SUPER-02], [GLOBAL-ARC-36] & [GLOBAL-ARC-50] Commercial brand scoring, Ring-1/Ring-3 socio-POI & 63-column super_magnet_index.
 
 CREATE OR REPLACE TEMP TABLE tmp_poi_brands_classified AS
 WITH poi_chains AS (
@@ -16,7 +16,9 @@ matched AS (
         FIRST(b.tier ORDER BY length(b.pat) DESC, b.score DESC) AS matched_tier,
         FIRST(b.score ORDER BY length(b.pat) DESC, b.score DESC) AS matched_score
     FROM tmp_daas_pois p
-    JOIN active_brands b ON p.clean_label != '' AND strpos(p.clean_label, b.pat) > 0
+    JOIN active_brands b ON p.clean_label != ''
+      AND regexp_matches(p.clean_label, '(^|[^a-z0-9à-ÿ])' || regexp_replace(b.pat, '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9à-ÿ])')
+      AND (p.has_explicit_brand OR p.clean_label = b.pat OR b.pat NOT IN ('di', 'paul', 'casa', 'action', 'boss', 'levi', 'circus', 'kik', 'netto'))
     GROUP BY 1
 )
 SELECT

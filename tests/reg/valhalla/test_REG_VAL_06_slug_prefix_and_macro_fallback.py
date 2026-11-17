@@ -1,0 +1,177 @@
+# tests/reg/valhalla/test_REG_VAL_06_slug_prefix_and_macro_fallback.py
+# VERSION ID: 01
+
+from typing import Any
+from unittest.mock import MagicMock, patch
+import h3
+
+from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_execution import get_stage_run_dir
+from executors.exec_backprop_tt_edges_res12 import (
+    run as run_backprop_tt_edges_res12,
+)
+from executors.exec_compute_tt_matrix_res12 import (
+    run as run_compute_tt_matrix_res12,
+)
+from executors.exec_prep_targets_0d_point import (
+    run as run_prep_targets_0d_point,
+)
+from executors.exec_prep_targets_1d_line import run as run_prep_targets_1d_line
+from executors.exec_probe_regional_macro_routes import (
+    run as run_probe_regional_macro_routes,
+)
+from executors.exec_route_valhalla_sparse_res11 import (
+    run as run_route_valhalla_sparse_res11,
+)
+from tests.base_test import BaseValhallaTest
+
+
+class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
+    """
+    [REG-VAL-06] Validates:
+    1) Stage 32 QUALIFY row_number() = 1 deduplication on highway_motorway_axis across nearby origins_res11.
+    2) Stage 36 preservation of tt_auto_hub_s (540s) and SQL synthesis of tt_transit_hub_s (> 540s) when multimodal returns HTTP 400.
+    3) Stage 38 immunity of cat_key='park' and PROBE_BARRIER_ENCLAVE_TOP5 against poi_parking__parking ('Proxiparking').
+    """
+
+    @patch("requests.Session.post")
+    def test_REG_VAL_06_axis_dedup_macro_400_fallback_and_parking_exclusion(self, mock_post: MagicMock) -> None:
+        self.config["global.export_parquet"] = True
+        run_dir = self.tmp_path / "data" / "runs" / "ISO_VAL06_TEST"
+        rm_dir = get_stage_run_dir(self.config, run_dir, "build_road_magnets_res12")
+        snap_dir = get_stage_run_dir(self.config, run_dir, "snap_facade_entities_res12")
+        nuis_dir = get_stage_run_dir(self.config, run_dir, "compute_local_nuisances_res12")
+        daas_dir = get_stage_run_dir(self.config, run_dir, "build_daas_index_res12")
+        orig_dir = get_stage_run_dir(self.config, run_dir, "prep_origins_res11")
+        for d in (rm_dir, snap_dir, nuis_dir, daas_dir, orig_dir):
+            d.mkdir(parents=True, exist_ok=True)
+
+        lat_fn = h3.latlng_to_cell if hasattr(h3, "latlng_to_cell") else getattr(h3, "geo_to_h3")
+        parent_fn = h3.cell_to_parent if hasattr(h3, "cell_to_parent") else getattr(h3, "h3_to_parent")
+        raw_a = lat_fn(50.8120, 4.3550, 12)
+        raw_b = lat_fn(50.8135, 4.3580, 12)
+        c12_a = raw_a if isinstance(raw_a, int) else int(raw_a, 16)
+        c12_b = raw_b if isinstance(raw_b, int) else int(raw_b, 16)
+        if c12_a > c12_b:
+            c12_a, c12_b = c12_b, c12_a
+        raw_11_a = parent_fn(hex(c12_a)[2:], 11)
+        raw_11_b = parent_fn(hex(c12_b)[2:], 11)
+        c11_a = raw_11_a if isinstance(raw_11_a, int) else int(raw_11_a, 16)
+        c11_b = raw_11_b if isinstance(raw_11_b, int) else int(raw_11_b, 16)
+        raw_c9 = parent_fn(hex(c12_a)[2:], 9)
+        c9 = raw_c9 if isinstance(raw_c9, int) else int(raw_c9, 16)
+        raw_c8 = parent_fn(hex(c12_a)[2:], 8)
+        c8 = raw_c8 if isinstance(raw_c8, int) else int(raw_c8, 16)
+
+        self.given_table(
+            "mock_v06_orig",
+            ParquetContractValidator.get_origins_res11_contract(),
+            [
+                {"origin_res11": f"{c11_a}::BIGINT", "anchor_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "max_orig_offset_m": "5.0", "x_3812": "649000.0", "y_3812": "665000.0", "lon": "4.3550", "lat": "50.8120"},
+                {"origin_res11": f"{c11_b}::BIGINT", "anchor_res12": f"{c12_b}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "road_class": "'secondary'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "max_orig_offset_m": "5.0", "x_3812": "649040.0", "y_3812": "665030.0", "lon": "4.3580", "lat": "50.8135"},
+            ],
+        )
+        self.db.execute(f"COPY mock_v06_orig TO '{(orig_dir / 'origins_res11.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.given_table(
+            "mock_v06_map",
+            ParquetContractValidator.get_origin_res12_to_res11_map_contract(),
+            [
+                {"h3_res12": f"{c12_a}::BIGINT", "origin_res11": f"{c11_a}::BIGINT", "anchor_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0", "oneway_penalty_factor": "1.0"},
+                {"h3_res12": f"{c12_b}::BIGINT", "origin_res11": f"{c11_b}::BIGINT", "anchor_res12": f"{c12_b}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0", "oneway_penalty_factor": "1.0"},
+            ],
+        )
+        self.db.execute(f"COPY mock_v06_map TO '{(orig_dir / 'origin_res12_to_res11_map.parquet').as_posix()}' (FORMAT PARQUET)")
+
+        self.given_table(
+            "mock_v06_hw",
+            ParquetContractValidator.get_highway_access_targets_contract(),
+            [{
+                "target_slug": "'highway_motorway_axis'", "entity_id": "'mw_axis_e19'",
+                "road_class": "'motorway'", "target_res12": f"{c12_a}::BIGINT",
+                "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT",
+                "x_3812": "649005.0", "y_3812": "665005.0", "lon": "4.3551", "lat": "50.8121",
+            }],
+        )
+        self.db.execute(f"COPY mock_v06_hw TO '{(rm_dir / 'highway_access_targets.parquet').as_posix()}' (FORMAT PARQUET)")
+        run_prep_targets_1d_line(self.config, run_dir, "prep_targets_1d_line", {"build_road_magnets_res12": rm_dir, "prep_origins_res11": orig_dir})
+        t1d_dir = get_stage_run_dir(self.config, run_dir, "prep_targets_1d_line")
+        axis_cnt = self.db.execute(
+            f"SELECT COUNT(*) FROM read_parquet('{(t1d_dir / 'targets_1d_line_res11.parquet').as_posix()}') WHERE tuple_slug = 'highway_motorway_axis'"
+        ).fetchone()
+        assert axis_cnt == (1,)
+
+        self.given_table(
+            "mock_v06_feat",
+            ParquetContractValidator.get_super_magnet_features_contract(),
+            [
+                {"entity_id": "'proxi_1'", "entity_role": "'POI'", "primary_cat": "'parking'", "secondary_cat": "'parking'", "tuple_slug": "'poi_parking__parking'", "name_fr": "'Proxiparking'", "magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
+                {"entity_id": "'real_park_1'", "entity_role": "'LAND_USE'", "primary_cat": "'park'", "secondary_cat": "'park'", "tuple_slug": "'lu_park__park'", "name_fr": "'Parc de Wolvendael'", "magnet_id": f"'{hex(c12_b)[2:]}'", "magnet_ids": f"['{hex(c12_b)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_b}::BIGINT", "h3_res11": f"{c11_b}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
+                {"entity_id": "'tram_stop_1'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'STIB'", "secondary_cat": "'stop_tram'", "tuple_slug": "'stop_stib__stop_tram'", "name_fr": "'Churchill'", "magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
+                {"entity_id": "'tram_stop_2'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'STIB'", "secondary_cat": "'stop_tram'", "tuple_slug": "'stop_stib__stop_tram'", "name_fr": "'Wolvendael'", "magnet_id": f"'{hex(c12_b)[2:]}'", "magnet_ids": f"['{hex(c12_b)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_b}::BIGINT", "h3_res11": f"{c11_b}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
+            ],
+        )
+        self.db.execute(f"COPY mock_v06_feat TO '{(snap_dir / 'super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.config["prep_targets_0d_point.enable_sovereign_hygiene_filter"] = False
+        run_prep_targets_0d_point(self.config, run_dir, "prep_targets_0d_point", {"snap_facade_entities_res12": snap_dir, "prep_origins_res11": orig_dir})
+        t0d_dir = get_stage_run_dir(self.config, run_dir, "prep_targets_0d_point")
+
+        def _valhalla_side_effect(url: str, json: Any = None, timeout: int = 30) -> MagicMock:
+            if url.endswith("/sources_to_targets") and isinstance(json, dict):
+                n_s, n_t = len(json.get("sources", [])), len(json.get("targets", []))
+                resp = MagicMock(status_code=200)
+                resp.json.return_value = {
+                    "sources_to_targets": [[{"to_index": ti, "time": 240, "distance": 0.32} for ti in range(n_t)] for _ in range(n_s)]
+                }
+                return resp
+            if isinstance(json, dict) and json.get("costing") == "multimodal":
+                return MagicMock(status_code=400)
+            resp_auto = MagicMock(status_code=200)
+            resp_auto.json.return_value = {"trip": {"summary": {"time": 540, "length": 5.4}}}
+            return resp_auto
+
+        mock_post.side_effect = _valhalla_side_effect
+        deps_routing = {"prep_origins_res11": orig_dir, "prep_targets_0d_point": t0d_dir, "prep_targets_1d_line": t1d_dir}
+        run_route_valhalla_sparse_res11(self.config, run_dir, "route_valhalla_sparse_res11", deps_routing)
+        sp_dir = get_stage_run_dir(self.config, run_dir, "route_valhalla_sparse_res11")
+        run_probe_regional_macro_routes(self.config, run_dir, "probe_regional_macro_routes", deps_routing)
+        mac_dir = get_stage_run_dir(self.config, run_dir, "probe_regional_macro_routes")
+
+        probe_row = self.db.execute(
+            f"SELECT tt_auto_hub_s, tt_transit_hub_s > 540, tc_vs_car_ratio > 1.5 "
+            f"FROM read_parquet('{(mac_dir / 'transit_hub_probes_res9.parquet').as_posix()}')"
+        ).fetchone()
+        assert probe_row == (540, True, True)
+
+        run_backprop_tt_edges_res12(
+            self.config, run_dir, "backprop_tt_edges_res12",
+            {**deps_routing, "route_valhalla_sparse_res11": sp_dir, "probe_regional_macro_routes": mac_dir},
+        )
+        bp_dir = get_stage_run_dir(self.config, run_dir, "backprop_tt_edges_res12")
+
+        pt_a = "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))::GEOMETRY('EPSG:3812')"
+        pt_b = "ST_Multi(ST_GeomFromText('POINT(649040 665030)'))::GEOMETRY('EPSG:3812')"
+        self.given_table(
+            "mock_v06_idx",
+            ParquetContractValidator.get_super_magnet_index_contract(),
+            [
+                {"magnet_id": f"'{hex(c12_a)[2:]}'", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "anchor_res11_h3_res12": f"{c12_a}::BIGINT", "anchor_res9_h3_res12": f"{c12_a}::BIGINT", "street_fr": "'Avenue Brugmann'", "road_class": "'residential'", "dist_park_perim_m": "10.0", "geometry": pt_a},
+                {"magnet_id": f"'{hex(c12_b)[2:]}'", "h3_res12": f"{c12_b}::BIGINT", "h3_res11": f"{c11_b}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "anchor_res11_h3_res12": f"{c12_b}::BIGINT", "anchor_res9_h3_res12": f"{c12_a}::BIGINT", "street_fr": "'Rue B'", "road_class": "'secondary'", "dist_park_perim_m": "10.0", "geometry": pt_b},
+            ],
+        )
+        self.db.execute(f"COPY mock_v06_idx TO '{(daas_dir / 'super_magnet_index.parquet').as_posix()}' (FORMAT PARQUET)")
+
+        run_compute_tt_matrix_res12(
+            self.config, run_dir, "compute_tt_matrix_res12",
+            {
+                **deps_routing, "build_road_magnets_res12": rm_dir, "snap_facade_entities_res12": snap_dir,
+                "compute_local_nuisances_res12": nuis_dir, "build_daas_index_res12": daas_dir,
+                "probe_regional_macro_routes": mac_dir, "backprop_tt_edges_res12": bp_dir,
+            },
+        )
+        tt_dir = get_stage_run_dir(self.config, run_dir, "compute_tt_matrix_res12")
+        tt_row = self.db.execute(
+            f"SELECT tt1_park_walk_s FROM read_parquet('{(tt_dir / 'res12_tt_matrix.parquet').as_posix()}') WHERE h3_res12 = {c12_a}"
+        ).fetchone()
+        assert tt_row == (240,)
+        rep_38 = (tt_dir / "reports" / "01_report_centrality_kpis_and_barrier_anomalies.txt").read_text(encoding="utf-8")
+        assert "Proxiparking" not in rep_38

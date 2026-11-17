@@ -1,5 +1,5 @@
 # core/mixins/build_daas_index_res12/mixin_daas_index_variables.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -14,7 +14,7 @@ _DAAS_SQL_DIR = Path("core/sql/build_daas_index_res12")
 
 class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
     """
-    [REG-SUPER-01] & [GLOBAL-ARC-25] Loads daas_variables_cfg.csv and brands_affluence_cfg.csv,
+    [REG-SUPER-01], [REG-SUPER-02] & [GLOBAL-ARC-25] Loads daas_variables_cfg.csv and brands_affluence_cfg.csv,
     prepares upstream Stage 18/19/20 relations, and executes 01_morpho_and_road_canopy.sql
     and 02_socio_and_super_magnet_index.sql.
     """
@@ -48,6 +48,10 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
     ) -> None:
         """1. Prepares tmp_canopy_lu and executes 01_morpho_and_road_canopy.sql."""
         var_cfg = self.get_daas_variables_cfg()
+        rm_key = "build_road_magnets_res12.road_magnets_cfg_csv"
+        if rm_key not in self.config:
+            self.config[rm_key] = "config/csv/road_magnets_cfg.csv"
+        self.load_cfg_csv_to_temp_table(rm_key, "tmp_cfg_road_magnets")
         r9_area = float(self.config["build_daas_index_res12.h3_res9_avg_area_m2"])
         fl_h = float(self.config["build_daas_index_res12.default_floor_height_m"])
         speeds = self.config["build_daas_index_res12.legal_speed_defaults_kmh"]
@@ -56,6 +60,7 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
         r_cols = self.get_relation_columns(road_src_expr) if road_src_expr else []
         res_m = self.conn.execute(f"DESCRIBE SELECT misc FROM {road_src_expr}").fetchone() if "misc" in r_cols else None
         m_keys = set(get_top_level_struct_keys(str(res_m[1]))) if res_m else set()
+        sub_cls_e = "LOWER(COALESCE(CAST(r.misc.subclass AS VARCHAR), ''))" if "subclass" in m_keys else "''::VARCHAR"
         speed_e = 'TRY_CAST(misc.speed_limits[1].max_speed."value" AS INTEGER)' if "speed_limits" in m_keys else "NULL::INTEGER"
         cobble_e = (
             'COALESCE(LOWER(CAST(misc.road_surface[1]."value" AS VARCHAR)) IN '
@@ -97,7 +102,7 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
         eff_road = (
             road_src_expr
             if r_cols
-            else "(SELECT ''::VARCHAR AS id, 0::BIGINT AS h3_cell, NULL::GEOMETRY('EPSG:3812') AS geometry, {'class': NULL::VARCHAR} AS misc WHERE 1=0)"
+            else "(SELECT ''::VARCHAR AS id, 0::BIGINT AS h3_cell, NULL::GEOMETRY('EPSG:3812') AS geometry, {'class': NULL::VARCHAR, 'subclass': NULL::VARCHAR} AS misc WHERE 1=0)"
         )
         s1 = (_DAAS_SQL_DIR / "01_morpho_and_road_canopy.sql").read_text(encoding="utf-8")
         self.conn.execute(
@@ -112,6 +117,7 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
                 has_surf_expr=has_surf_e,
                 has_spd_expr=has_spd_e,
                 road_src_expr=eff_road,
+                road_subclass_expr=sub_cls_e,
                 fb_calm=float(var_cfg["calm_street_ratio"]["fallback_default"]),
                 fb_stress=float(var_cfg["traffic_stress_index"]["fallback_default"]),
                 fb_conf_road=float(var_cfg["conf_road_attrs"]["fallback_default"]),

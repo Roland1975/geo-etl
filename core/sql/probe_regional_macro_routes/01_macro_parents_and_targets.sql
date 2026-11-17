@@ -1,6 +1,6 @@
 -- core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql
--- VERSION ID: 01
--- [REG-VAL-05], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] H3 Res 9 parent representative anchors and K-NN regional macro targets.
+-- VERSION ID: 02
+-- [REG-VAL-05], [REG-VAL-06], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] H3 Res 9 parent representative anchors and K-NN regional macro targets.
 
 CREATE OR REPLACE TEMP TABLE tmp_macro_sampled_parents AS
 WITH ranked_r9 AS (
@@ -50,7 +50,7 @@ classified AS (
         u.entity_id,
         u.tuple_slug,
         CASE
-            WHEN u.tuple_slug LIKE 'stop_%__stop_rail' OR u.tuple_slug = 'lu_transportation__railway' THEN 'sncb_rail'
+            WHEN (starts_with(u.tuple_slug, 'stop_') AND ends_with(u.tuple_slug, '__stop_rail')) OR u.tuple_slug = 'lu_transportation__railway' THEN 'sncb_rail'
             WHEN u.tuple_slug IN ('poi_hospital__hospital', 'lu_medical__hospital') THEN 'hospital'
             WHEN u.tuple_slug IN ('poi_government_office__town_hall', 'poi_government_office__government_office') THEN 'town_hall'
             WHEN u.tuple_slug IN ('highway_motorway_onramp', 'highway_motorway_axis') THEN 'motorway_onramp'

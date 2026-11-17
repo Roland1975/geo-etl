@@ -1,5 +1,5 @@
 # core/mixins/ingest_overture_transit/mixin_ingest_rail_fallback.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import logging
 from pathlib import Path
@@ -11,7 +11,7 @@ _RAIL_FALLBACK_SQL = Path("core/sql/ingest_overture_transit/01_sncb_rail_fallbac
 
 
 class IngestRailFallbackMixin:
-    """[REG-DL-01], [GLOBAL-DEF-TOI] & [GLOBAL-ARC-31] Overture standard_gauge rail replacement mixin for SNCB routes."""
+    """[REG-DL-01], [REG-DL-02], [GLOBAL-DEF-TOI] & [GLOBAL-ARC-31] Overture standard_gauge rail replacement mixin for SNCB routes."""
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
 
@@ -45,10 +45,12 @@ class IngestRailFallbackMixin:
                 toi_env = f"ST_MakeEnvelope({min_lon}, {min_lat}, {max_lon}, {max_lat})"
                 extra_clauses.append(
                     f"AND ST_XMax(geometry) >= {min_lon} AND ST_XMin(geometry) <= {max_lon} "
-                    f"AND ST_YMax(geometry) >= {min_lat} AND ST_YMin(geometry) <= {max_lat} "
-                    f"AND ST_Intersects(geometry, {toi_env})"
+                    f"AND ST_YMax(geometry) >= {min_lat} AND ST_YMin(geometry) <= {max_lat}"
                 )
-                centroid_geom = f"ST_Intersection(geometry, {toi_env})"
+                centroid_geom = (
+                    f"CASE WHEN ST_Intersects(geometry, {toi_env}) "
+                    f"THEN ST_Intersection(geometry, {toi_env}) ELSE geometry END"
+                )
             if "subclass" in seg_cols:
                 extra_clauses.append(
                     "AND LOWER(COALESCE(CAST(subclass AS VARCHAR), '')) "

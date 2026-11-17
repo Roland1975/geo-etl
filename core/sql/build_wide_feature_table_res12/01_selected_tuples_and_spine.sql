@@ -1,13 +1,13 @@
 -- core/sql/build_wide_feature_table_res12/01_selected_tuples_and_spine.sql
--- VERSION ID: 03
--- [REG-WIDE-01] Selects qualifying individual tuples + macro_feature_group columns and builds H3 Res 12 spine.
+-- VERSION ID: 04
+-- [REG-WIDE-01] & [REG-WIDE-02] Selects qualifying individual tuples + macro_feature_group columns and builds H3 Res 12 spine.
 
 CREATE OR REPLACE TEMP TABLE tmp_wide12_selected_tuples AS
 WITH raw_occurrences AS (
     SELECT entity_role::VARCHAR AS entity_role, tuple_slug::VARCHAR AS tuple_slug,
         entity_id::VARCHAR AS entity_id, h3_res9::BIGINT AS h3_res9
     FROM {magnet_features_expr}
-    WHERE entity_role IN ('BUILDING', 'LAND_USE', 'POI', 'TRANSIT_STOP')
+    WHERE entity_role IN ('BUILDING', 'LAND_USE', 'POI', 'TRANSIT_STOP') AND COALESCE(h3_res12, 0) > 0
       AND COALESCE(primary_cat, 'unclassified') != 'unclassified'
     UNION ALL
     SELECT 'ROAD_SEGMENT'::VARCHAR AS entity_role,
@@ -37,8 +37,8 @@ enriched_indiv AS (
         COALESCE(NULLIF(TRIM(cfg.macro_feature_group), ''),
             CASE
                 WHEN s.tuple_slug LIKE '%pharmacy%' OR s.tuple_slug LIKE '%hospital%' OR s.tuple_slug LIKE '%medical%' OR s.tuple_slug LIKE '%clinic%' OR s.tuple_slug LIKE '%doctor%' THEN 'macro_cat_healthcare'
-                WHEN s.tuple_slug LIKE 'lu_park__%' OR s.tuple_slug LIKE 'lu_recreation__%' OR s.tuple_slug LIKE 'poi_park__%' THEN 'macro_cat_park'
-                WHEN s.tuple_slug LIKE '%grocery%' OR s.tuple_slug LIKE '%supermarket%' OR s.tuple_slug LIKE '%bakery%' OR s.tuple_slug LIKE '%convenience_store%' THEN 'macro_cat_grocery'
+                WHEN starts_with(s.tuple_slug, 'lu_park__') OR starts_with(s.tuple_slug, 'lu_recreation__') OR starts_with(s.tuple_slug, 'poi_park__') THEN 'macro_cat_park'
+                WHEN s.tuple_slug LIKE '%grocery%' OR s.tuple_slug LIKE '%supermarket%' OR s.tuple_slug LIKE '%bakery%' OR contains(s.tuple_slug, 'convenience_store') THEN 'macro_cat_grocery'
                 WHEN s.tuple_slug LIKE '%restaurant%' OR s.tuple_slug LIKE '%cafe%' OR s.tuple_slug LIKE '%eatery%' THEN 'macro_cat_restaurant_all'
                 WHEN s.tuple_slug LIKE '%school%' OR s.tuple_slug LIKE '%education%' OR s.tuple_slug LIKE '%university%' OR s.tuple_slug LIKE '%college%' THEN 'macro_cat_education'
                 WHEN s.entity_role = 'TRANSIT_STOP' THEN 'macro_cat_public_transit'

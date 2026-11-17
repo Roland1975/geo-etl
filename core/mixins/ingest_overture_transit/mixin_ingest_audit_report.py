@@ -1,5 +1,5 @@
 # core/mixins/ingest_overture_transit/mixin_ingest_audit_report.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -13,7 +13,7 @@ _AUDIT_PROBES_SQL = Path("core/sql/ingest_overture_transit/02_ingest_audit_probe
 
 class IngestAuditReportMixin:
     """
-    [REG-DL-01], [GLOBAL-ARC-10] & [GLOBAL-ARC-43] Materializes audit_ingest_summary.parquet
+    [REG-DL-01], [REG-DL-02], [GLOBAL-ARC-10] & [GLOBAL-ARC-43] Materializes audit_ingest_summary.parquet
     and renders 01_report_ingest_health_and_blindspots.txt in 00_ingest_overture_transit/reports/.
     """
     conn: duckdb.DuckDBPyConnection
@@ -34,7 +34,17 @@ class IngestAuditReportMixin:
             )
             r_div = self.conn.execute(q_div).fetchone()
             n_out = int(r_div[0]) if r_div else 0
-            probes.append(("PROBE_DIV_PARENTS_OUTSIDE_TOI", f"{n_out:,} parent nodes preserved", "OK"))
+            q_anc = (
+                f"SELECT COUNT(DISTINCT h.division_id) FROM ("
+                f"SELECT unnest(misc.hierarchy) AS h FROM read_parquet('{div_s}') "
+                f"WHERE misc.hierarchy IS NOT NULL) "
+                f"WHERE h.division_id IS NOT NULL AND h.division_id NOT IN (SELECT id FROM read_parquet('{div_s}'))"
+            )
+            r_anc = self.conn.execute(q_anc).fetchone()
+            n_anc = int(r_anc[0]) if r_anc else 0
+            probes.append(
+                ("PROBE_DIV_PARENTS_OUTSIDE_TOI", f"{n_out:,} outside nodes, {n_anc:,} hierarchy ancestors preserved", "OK")
+            )
         else:
             probes.append(("PROBE_DIV_PARENTS_OUTSIDE_TOI", "0 (divisions_division not exported)", "SKIPPED"))
 

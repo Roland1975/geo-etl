@@ -1,5 +1,5 @@
 # core/logic_build_entity_store.py
-# VERSION ID: 45
+# VERSION ID: 46
 
 import logging
 from pathlib import Path
@@ -18,7 +18,7 @@ _LINE_H3_SQL = Path("core/sql/build_entity_store/01_line_h3.sql")
 
 
 class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, BaseMapReduceProcessor):
-    """[GLOBAL-ARC-12], [GLOBAL-ARC-20], [GLOBAL-ARC-31] & [REG-GEO-04] Data-Driven Spatial Indexing."""
+    """[GLOBAL-ARC-12], [GLOBAL-ARC-20], [GLOBAL-ARC-31], [REG-GEO-04] & [REG-DL-02] Data-Driven Spatial Indexing."""
 
     SCHEMA_MAPPING: Dict[str, Dict[str, str]] = {
         "addresses_address": {"geom": "MULTIPOINT", "strategy": "point"},
@@ -103,7 +103,13 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
         a_flt = f"AND ST_Area({g3812}) >= {eff_area}" if (strat == "polygon" and eff_area > 0.0) else ""
         ext_p = ", ST_Y(ST_Centroid(clipped_wgs84)) AS pt_lat, ST_X(ST_Centroid(clipped_wgs84)) AS pt_lon" if strat == "point" else ("" if strat == "line" else ", ST_AsWKB(clipped_wgs84) AS clipped_wkb")
         c9_cent = f"COALESCE(h3_latlng_to_cell_udf(ST_Y(ST_Centroid(clipped_wgs84)), ST_X(ST_Centroid(clipped_wgs84)), {t_res}), 0)::BIGINT"
-        self.conn.execute(f"CREATE TEMP TABLE tmp_rep_{sk} AS WITH int_g AS (SELECT id, theme, type, version, {hn_e} AS has_name, misc, ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}')) AS clipped_wgs84 FROM {src} WHERE ST_XMax(geometry)>={x0} AND ST_XMin(geometry)<={x1} AND ST_YMax(geometry)>={y0} AND ST_YMin(geometry)<={y1}) SELECT id, {c9_cent} AS h3_cell, {g3812} AS geometry, theme, type, version, has_name, misc {ext_p} FROM int_g WHERE ST_IsEmpty(clipped_wgs84)=FALSE {g_map.get(exp_geom, '')} AND ST_IsEmpty({g3812})=FALSE {a_flt}")
+        clip_e = (
+            f"CASE WHEN ST_Intersects(ST_Multi(geometry), ST_GeomFromText('{bwkt}')) "
+            f"THEN ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}')) ELSE ST_Multi(geometry) END"
+            if sk == "transit_route"
+            else f"ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}'))"
+        )
+        self.conn.execute(f"CREATE TEMP TABLE tmp_rep_{sk} AS WITH int_g AS (SELECT id, theme, type, version, {hn_e} AS has_name, misc, {clip_e} AS clipped_wgs84 FROM {src} WHERE ST_XMax(geometry)>={x0} AND ST_XMin(geometry)<={x1} AND ST_YMax(geometry)>={y0} AND ST_YMin(geometry)<={y1}) SELECT id, {c9_cent} AS h3_cell, {g3812} AS geometry, theme, type, version, has_name, misc {ext_p} FROM int_g WHERE ST_IsEmpty(clipped_wgs84)=FALSE {g_map.get(exp_geom, '')} AND ST_IsEmpty({g3812})=FALSE {a_flt}")
         res_r = self.conn.execute(f"SELECT COUNT(*) FROM tmp_rep_{sk}").fetchone()
         tot = int(res_r[0]) if res_r else 0
         if tot == 0:

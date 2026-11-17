@@ -1,5 +1,5 @@
 # config/csv/brands_affluence_cfg.csv
-# VERSION ID: 01
+# VERSION ID: 02
 # ==============================================================================
 # [BUSINESS RULES & ENUMS DICTIONARY] — Stage 21: Build DaaS Index Res 12 (Brands)
 # ==============================================================================
@@ -23,7 +23,7 @@ dandoy,premium,85.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
 pain quotidien,premium,85.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
 starbucks,premium,85.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
 exki,premium,85.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
-farm,premium,85.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
+farm,premium,85.0,false,super_magnet_index,core/logic_build_daas_index_res12.py
 sequoia,premium,85.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
 bio-planet,premium,85.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
 bio planet,premium,85.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
@@ -93,7 +93,7 @@ tanger,discount,20.0,true,super_magnet_index,core/logic_build_daas_index_res12.p
 atac,discount,20.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
 leader price,discount,20.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
 netto,discount,20.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
-extra,discount,20.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
+extra shop,discount,20.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
 trafic,discount,20.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
 kruidvat,discount,20.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
 medi-market,discount,20.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
@@ -126,7 +126,7 @@ point chaud,discount,20.0,true,super_magnet_index,core/logic_build_daas_index_re
 paul,discount,20.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
 bpost,discount,20.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
 western union,discount,20.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
-ria,discount,20.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
+ria money,discount,20.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
 moneygram,discount,20.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
 ladbrokes,discount,20.0,true,super_magnet_index,core/logic_build_daas_index_res12.py
 circus,discount,20.0,true,super_magnet_index,core/logic_build_daas_index_res12.py

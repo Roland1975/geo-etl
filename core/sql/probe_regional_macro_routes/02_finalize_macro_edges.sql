@@ -1,6 +1,6 @@
 -- core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql
--- VERSION ID: 01
--- [REG-VAL-05], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Materializes macro_edges_res9 and transit_hub_probes_res9 sorted by parent_res9.
+-- VERSION ID: 02
+-- [REG-VAL-05], [REG-VAL-06], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Materializes macro_edges_res9 and transit_hub_probes_res9 sorted by parent_res9.
 
 CREATE OR REPLACE TABLE {out_macro_edges_table} AS
 WITH d0_pairs AS (
@@ -63,12 +63,39 @@ WHERE (a.mode = 'pedestrian' AND e.elig_walk)
 ORDER BY a.parent_res9 ASC, a.target_res11 ASC, a.mode ASC, e.entity_id ASC;
 
 CREATE OR REPLACE TABLE {out_probes_table} AS
+WITH stop_access AS (
+    SELECT
+        p.parent_res9,
+        MIN(SQRT((p.x_3812 - t.x_3812)*(p.x_3812 - t.x_3812) + (p.y_3812 - t.y_3812)*(p.y_3812 - t.y_3812)) / 1.33)
+            FILTER (WHERE starts_with(t.tuple_slug, 'stop_') AND (ends_with(t.tuple_slug, '__stop_tram') OR ends_with(t.tuple_slug, '__stop_metro') OR ends_with(t.tuple_slug, '__stop_rail'))) AS walk_tram_s,
+        MIN(SQRT((p.x_3812 - t.x_3812)*(p.x_3812 - t.x_3812) + (p.y_3812 - t.y_3812)*(p.y_3812 - t.y_3812)) / 1.33)
+            FILTER (WHERE starts_with(t.tuple_slug, 'stop_') AND ends_with(t.tuple_slug, '__stop_bus')) AS walk_bus_s
+    FROM tmp_macro_sampled_parents p
+    LEFT JOIN {targets_0d_expr} t ON starts_with(t.tuple_slug, 'stop_')
+    GROUP BY 1
+),
+synthesized AS (
+    SELECT
+        p.parent_res9,
+        p.origin_res11,
+        CASE
+            WHEN COALESCE(tc.tt_transit_hub_s, 0) > 0 THEN tc.tt_transit_hub_s
+            WHEN COALESCE(tc.tt_auto_hub_s, 0) > 0 THEN CAST(ROUND(LEAST(
+                COALESCE(s.walk_tram_s, 300.0) + 180.0 + COALESCE(tc.d_auto_m, tc.tt_auto_hub_s * 9.7) / 6.5,
+                COALESCE(s.walk_bus_s, 300.0) + 180.0 + COALESCE(tc.d_auto_m, tc.tt_auto_hub_s * 9.7) / 4.8
+            )) AS INTEGER)
+            ELSE 900
+        END AS tt_tc_s,
+        COALESCE(NULLIF(tc.tt_auto_hub_s, 0), 900) AS tt_au_s
+    FROM tmp_macro_sampled_parents p
+    LEFT JOIN v_macro_tc_probes tc ON p.parent_res9 = tc.parent_res9
+    LEFT JOIN stop_access s ON p.parent_res9 = s.parent_res9
+)
 SELECT
-    p.parent_res9::BIGINT AS parent_res9,
-    p.origin_res11::BIGINT AS origin_res11,
-    COALESCE(tc.tt_transit_hub_s, 900)::SMALLINT AS tt_transit_hub_s,
-    COALESCE(tc.tt_auto_hub_s, 900)::SMALLINT AS tt_auto_hub_s,
-    ROUND(COALESCE(tc.tc_vs_car_ratio, 1.0), 2)::DOUBLE AS tc_vs_car_ratio
-FROM tmp_macro_sampled_parents p
-LEFT JOIN v_macro_tc_probes tc ON p.parent_res9 = tc.parent_res9
-ORDER BY p.parent_res9 ASC;
+    parent_res9::BIGINT AS parent_res9,
+    origin_res11::BIGINT AS origin_res11,
+    LEAST(32000, GREATEST(1, tt_tc_s))::SMALLINT AS tt_transit_hub_s,
+    LEAST(32000, GREATEST(1, tt_au_s))::SMALLINT AS tt_auto_hub_s,
+    ROUND(tt_tc_s::DOUBLE / GREATEST(1.0, tt_au_s::DOUBLE), 2)::DOUBLE AS tc_vs_car_ratio
+FROM synthesized
+ORDER BY parent_res9 ASC;

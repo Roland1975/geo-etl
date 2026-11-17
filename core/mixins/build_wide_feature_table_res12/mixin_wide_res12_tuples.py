@@ -1,5 +1,5 @@
 # core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -15,7 +15,7 @@ _WIDE12_SQL_DIR = Path("core/sql/build_wide_feature_table_res12")
 
 class WideRes12TuplesMixin:
     """
-    [REG-WIDE-01], [GLOBAL-ARC-31], [GLOBAL-ARC-43] & [GLOBAL-ARC-45] Loads wide_isochrone_tuples_cfg.csv,
+    [REG-WIDE-01], [REG-WIDE-02], [GLOBAL-ARC-31], [GLOBAL-ARC-43] & [GLOBAL-ARC-45] Loads wide_isochrone_tuples_cfg.csv,
     selects individual + macro_feature_group tuples, and emits audit_wide_features_coverage.parquet + ASCII report.
     """
     conn: duckdb.DuckDBPyConnection
@@ -211,6 +211,8 @@ class WideRes12TuplesMixin:
             f"monotonicity_violations={mono_viol} across {len(mono_checks)} contour pairs and {tot_rows:,} magnets (count_c1 <= count_c2 <= count_c3)",
             "OK" if mono_viol == 0 else "FAIL",
         )]
+        dead_cnt_row = self.conn.execute(f"SELECT COUNT(*) FROM read_parquet('{audit_pq.as_posix()}') WHERE nonzero_rows = 0").fetchone()
+        dead_cnt = int(dead_cnt_row[0]) if dead_cnt_row else 0
         dead_cols = [str(r[0]) for r in self.conn.execute(f"SELECT col_name FROM read_parquet('{audit_pq.as_posix()}') WHERE nonzero_rows = 0 ORDER BY col_name LIMIT 5").fetchall()]
         sat_cols: List[str] = []
         for c_hi_name, expr_sql in sat_checks[:20]:
@@ -219,8 +221,8 @@ class WideRes12TuplesMixin:
                 sat_cols.append(f"{c_hi_name}({float(r_s[0]):.1f}%)")
         t3_rows: List[Tuple[str, ...]] = [(
             "PROBE_DEAD_OR_SATURATED_COLUMNS",
-            f"DEAD_ZERO_COL={len(dead_cols)} ({', '.join(dead_cols[:3]) or 'none'}) | SATURATED_RADIUS_COL(>99%)={len(sat_cols)} ({', '.join(sat_cols[:3]) or 'none'})",
-            "OK" if not dead_cols else "WARN",
+            f"DEAD_ZERO_COL={dead_cnt} ({', '.join(dead_cols[:3]) or 'none'}) | SATURATED_RADIUS_COL(>99%)={len(sat_cols)} ({', '.join(sat_cols[:3]) or 'none'})",
+            "OK" if dead_cnt == 0 else "WARN",
         )]
         t1_str = format_ascii_table(("Feature_Kind", "Mode", "Emitted_Cols", "Avg_NonZero_Pct", "Dead_Zero_Cols", "Max_Entity_Count"), t1_rows or [("-", "-", "0", "0.00%", "0", "0")])
         t2_str = format_ascii_table(("Diagnostic Probe", "Metric / Breakdown", "Status"), t2_rows)

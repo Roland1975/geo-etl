@@ -1,0 +1,57 @@
+# docs/v1.53/yaml/pipeline/filter_entity_store.yaml
+# VERSION ID: 13
+document:
+  title: "GEO ETL Pipeline - Filter Entity Store"
+  description: "Filtrage sémantique bi-niveau C++ multi-threadé (Macro-filtre / Micro-attribut métier et purge des trottoirs/passages piétons sidewalk/crosswalk) [REG-FLT-SEM-01], préservation de (id, entity_id, h3_cell) issus du Clipped Store [REG-GEO-04] et déduplication anti-stacking vectorisée PyArrow en une passe [REG-FLT-DEDUP-01]."
+
+steps:
+  - id: "filter_entity_store"
+    title: "Filter Entity Store: Semantic Pruning & Quality Filtering"
+    qa_role: "semantic_filtering"
+    ini_keys:
+      - key: "filter_entity_store.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape de filtrage."
+      - key: "filter_entity_store.filter_cfg_csv"
+        tag: "[REG-FLT-SEM-01]"
+        description: "Chemin vers le référentiel CSV du filtrage sémantique bi-niveau et de l'audit 2D (config/csv/filter_entity_store_cfg.csv)."
+      - key: "filter_entity_store.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Déclaration de la dépendance amont (['build_entity_clipped_store'])."
+      - key: "filter_entity_store.load_[dep]_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Contrôle si le moteur consomme les données extraites lors de cette session ou pioche dans le fallback."
+      - key: "filter_entity_store.[schema]_filter_values"
+        tag: "[REG-FLT-SEM-01]"
+        description: "Filtrage sémantique bi-niveau strict en mémoire évalué conjointement avec la clé filter_in du contrat YAML (misc.<filter_in>)."
+      - key: "filter_entity_store.confidence"
+        tag: "[REG-PLC-QUAL-01]"
+        description: "Seuil de confiance global (0.0 à 1.0) pour exclure les entités incertaines."
+      - key: "filter_entity_store.dedup_h3_resolution"
+        tag: "[REG-FLT-DEDUP-01]"
+        description: "Résolution H3 ultra-fine pour la compression anti-stacking en mémoire."
+    data_flow:
+      read: "Clipped and indexed GeoParquets (resolved dynamically from build_entity_clipped_store)."
+      write: "Filtered and deduplicated GeoParquets (preserving id, entity_id, h3_cell), written in data/runs/ISO_XXXXXX/12_filter_entity_store/."
+    tasks:
+      - id: "1"
+        name: "Safe Introspection & Bi-Level C++ Semantic Filtering [GLOBAL-ARC-15] [GLOBAL-ARC-42] [REG-FLT-SEM-01]"
+        details:
+          - "Strictly resolve routing source encapsulated within the stage via the DAG inputs_dict [REG-GEN-SRC-01]."
+          - "Probe strict structural paths wrapping the SQL evaluation in a try...except BinderException to inject WHERE 1=0 bypasses dynamically [GLOBAL-ARC-15]."
+          - "Execute bi-level INI filtering (<schema>_filter_values coupled with SSOT filter_in), exclude parasitic footway subclasses (sidewalk, crosswalk) on transportation_segment [REG-FLT-SEM-01], and apply confidence filtering [REG-PLC-QUAL-01]."
+          - "Propagate id, entity_id, h3_cell, and h3_resX directly without any geometric recalculation [REG-GEO-04]."
+      - id: "2"
+        name: "Single-Pass Vectorized Anti-Stacking Deduplication [REG-FLT-DEDUP-01] [GLOBAL-ARC-49]"
+        details:
+          - "Bypass GROUP BY clustering entirely for non-point topologies (buildings, roads, land_use, water, transit_route) to maximize C++ throughput."
+          - "For Point geometries (addresses, places, transit_stop), pre-compute pt_wgs84 once in a CTE and evaluate dedup_cell via vectorized PyArrow h3_latlng_to_cell_udf (type='arrow') before grouping."
+          - "Retain FIRST(id), FIRST(entity_id), FIRST(h3_cell) and aggregate remaining identical entity_ids into the siblings_ids array."
+      - id: "3"
+        name: "Data Contract (Filtered Schema) [GLOBAL-ARC-36] [GLOBAL-ARC-43]"
+        details:
+          - "Export with ROW_GROUP_SIZE throttling [GLOBAL-ARC-43] and validate at runtime against SSOT before export [GLOBAL-ARC-36]."
+    business_logic: >
+      L'étape `filter_entity_store` agit comme un pur filtre sémantique et qualitatif en aval de `build_entity_clipped_store` [REG-GEN-SRC-01].
+      Elle évalue `<schema>_filter_values` sur la macro-catégorie déclarée dans `filter_in`, exclut les sous-classes parasites de trottoirs et passages piétons (`misc.subclass IN ('sidewalk', 'crosswalk')`) sur `transportation_segment` [REG-FLT-SEM-01], et applique le seuil de confiance `confidence` [REG-PLC-QUAL-01] tout en propageant intactes les colonnes `id` (fragment), `entity_id` (entité parente) et `h3_cell` (cellule propriétaire).
+      Les tables ponctuelles (`addresses_address`, `places_place`, `transit_stop`) exécutent la déduplication anti-stacking à résolution 15 en agrégeant les `entity_id` doublons dans `siblings_ids` [REG-FLT-DEDUP-01].

@@ -1,6 +1,6 @@
 -- core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql
--- VERSION ID: 01
--- [REG-VAL-05], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF 1D network entry targets (onramp junctions vs true intersections).
+-- VERSION ID: 02
+-- [REG-VAL-05], [REG-VAL-06], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF 1D network entry targets (onramp junctions vs true intersections).
 
 CREATE OR REPLACE TEMP TABLE tmp_1d_onramps AS
 SELECT h.entity_id::VARCHAR AS entity_id, h.target_slug::VARCHAR AS tuple_slug,
@@ -81,6 +81,10 @@ WITH all_qualified AS (
     LEFT JOIN {origins_res11_expr} o
       ON SQRT((a.x_3812 - o.x_3812)*(a.x_3812 - o.x_3812) + (a.y_3812 - o.y_3812)*(a.y_3812 - o.y_3812)) <= {onramp_junction_max_dist_m}
     WHERE a.has_nearby_onramp OR a.no_onramps_in_toi
+    QUALIFY row_number() OVER (
+        PARTITION BY a.entity_id, h3_to_parent_macro(a.target_res12, 11)
+        ORDER BY (o.origin_res11 IS NOT NULL) DESC, d_tgt_offset_m ASC, o.origin_res11 ASC
+    ) = 1
     UNION ALL
     SELECT entity_id, tuple_slug, target_res11, target_res9, target_res8,
         is_true_intersection, is_colocated_origin_res11, d_tgt_offset_m, x_3812, y_3812, lon, lat

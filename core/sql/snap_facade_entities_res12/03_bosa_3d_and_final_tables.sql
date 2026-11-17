@@ -1,6 +1,6 @@
 -- core/sql/snap_facade_entities_res12/03_bosa_3d_and_final_tables.sql
--- VERSION ID: 01
--- [REG-SUPER-01] & [GLOBAL-ARC-50] BOSA anti-clone residential lock, 3D floor cascade & 3 GeoParquet tables.
+-- VERSION ID: 02
+-- [REG-SUPER-01], [REG-WIDE-02] & [GLOBAL-ARC-50] BOSA anti-clone residential lock, 3D floor cascade & 3 GeoParquet tables.
 
 CREATE OR REPLACE TEMP TABLE tmp_bld_3d_enriched AS
 WITH bosa_parsed AS (
@@ -114,6 +114,6 @@ unified AS (
 SELECT u.entity_id::VARCHAR AS entity_id, u.entity_role::VARCHAR AS entity_role, u.theme::VARCHAR AS theme, u.type::VARCHAR AS type, COALESCE(u.has_name, FALSE)::BOOLEAN AS has_name, COALESCE(u.has_bosa_address, FALSE)::BOOLEAN AS has_bosa_address,
     u.primary_cat::VARCHAR AS primary_cat, u.secondary_cat::VARCHAR AS secondary_cat, u.tuple_slug::VARCHAR AS tuple_slug, u.name_fr::VARCHAR AS name_fr, u.name_nl::VARCHAR AS name_nl, u.street_fr::VARCHAR AS street_fr, u.street_nl::VARCHAR AS street_nl,
     u.house_number::VARCHAR AS house_number, u.unit::VARCHAR AS unit, u.postcode::VARCHAR AS postcode, u.segment_id::VARCHAR AS segment_id, u.magnet_id::VARCHAR AS magnet_id, u.magnet_ids::VARCHAR[] AS magnet_ids,
-    u.h3_res12::BIGINT AS h3_res12, u.h3_res11::BIGINT AS h3_res11, u.h3_res9::BIGINT AS h3_res9, COALESCE(m.div_hash_id, rd.div_hash_id, 0)::BIGINT AS div_hash_id, u.dist_centroid_m::DOUBLE AS dist_centroid_m, u.dist_facade_m::DOUBLE AS dist_facade_m
+    COALESCE(u.h3_res12, 0)::BIGINT AS h3_res12, COALESCE(u.h3_res11, 0)::BIGINT AS h3_res11, u.h3_res9::BIGINT AS h3_res9, COALESCE(m.div_hash_id, rd.div_hash_id, 0)::BIGINT AS div_hash_id, u.dist_centroid_m::DOUBLE AS dist_centroid_m, u.dist_facade_m::DOUBLE AS dist_facade_m
 FROM unified u LEFT JOIN tmp_road_magnets m ON u.h3_res12 = m.h3_res12 LEFT JOIN r9_div rd ON u.h3_res9 = rd.h3_res9
 ORDER BY COALESCE(u.h3_res12, 0) ASC, u.entity_role ASC, u.entity_id ASC;

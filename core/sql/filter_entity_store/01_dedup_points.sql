@@ -1,6 +1,6 @@
 -- core/sql/filter_entity_store/01_dedup_points.sql
--- VERSION ID: 05
--- [REG-FLT-DEDUP-01], [GLOBAL-ARC-10] & [GLOBAL-ARC-37] Single-pass centroid transformation and vectorized H3 anti-stacking deduplication.
+-- VERSION ID: 06
+-- [REG-FLT-DEDUP-01], [REG-FLT-DEDUP-02], [GLOBAL-ARC-10] & [GLOBAL-ARC-37] Single-pass centroid transformation and vectorized H3 anti-stacking deduplication.
 WITH pre_filtered AS (
     SELECT
         *,
@@ -15,23 +15,23 @@ indexed_pts AS (
     SELECT
         *,
         h3_latlng_to_cell_udf(ST_Y(pt_wgs84), ST_X(pt_wgs84), {dedup_h3_resolution}) AS dedup_cell,
-        CAST(to_json(misc) AS VARCHAR) AS misc_json
+        {dedup_key_expr} AS dedup_key
     FROM pre_filtered
 ),
 grouped AS (
     SELECT
-        FIRST(id) AS master_id,
-        list(_resolved_entity_id) AS all_entity_ids,
-        FIRST(_resolved_h3_cell) AS h3_cell,
-        FIRST(geometry) AS geometry,
+        FIRST(id ORDER BY id ASC) AS master_id,
+        list(_resolved_entity_id ORDER BY id ASC) AS all_entity_ids,
+        FIRST(_resolved_h3_cell ORDER BY id ASC) AS h3_cell,
+        FIRST(geometry ORDER BY id ASC) AS geometry,
         theme,
         type,
-        FIRST(version) AS version,
+        FIRST(version ORDER BY id ASC) AS version,
         BOOL_OR(_resolved_has_name) AS has_name,
-        FIRST(misc) AS misc
+        FIRST(misc ORDER BY id ASC) AS misc
         {h3_aggs_str}
     FROM indexed_pts
-    GROUP BY theme, type, dedup_cell, misc_json
+    GROUP BY theme, type, dedup_cell, dedup_key
 )
 SELECT
     master_id::VARCHAR AS id,

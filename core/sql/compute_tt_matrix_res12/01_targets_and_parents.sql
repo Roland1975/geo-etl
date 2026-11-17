@@ -1,6 +1,6 @@
 -- core/sql/compute_tt_matrix_res12/01_targets_and_parents.sql
--- VERSION ID: 06
--- [REG-VAL-05], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF H3 Res 12 road magnets and unified targets (31..34 + 18/19 fallback).
+-- VERSION ID: 07
+-- [REG-VAL-05], [REG-VAL-06], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF H3 Res 12 road magnets and unified targets (31..34 + 18/19 fallback).
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_origins_r11 AS
 SELECT
@@ -68,13 +68,13 @@ WITH raw_targets AS (
 classified AS (
     SELECT target_res12, tuple_slug, entity_id, FIRST(label) AS label, FIRST(x_3812) AS x_3812, FIRST(y_3812) AS y_3812,
         CASE
-            WHEN tuple_slug LIKE 'lu_park__%' OR tuple_slug LIKE 'lu_recreation__%' OR tuple_slug LIKE 'poi_park__%' THEN 'park'
-            WHEN tuple_slug LIKE 'lu_education__%' OR tuple_slug LIKE 'bld_education__%' OR tuple_slug IN ('poi_education__school', 'poi_education__college_university') THEN 'campus'
+            WHEN starts_with(tuple_slug, 'lu_park__') OR starts_with(tuple_slug, 'lu_recreation__') OR starts_with(tuple_slug, 'poi_park__') THEN 'park'
+            WHEN starts_with(tuple_slug, 'lu_education__') OR starts_with(tuple_slug, 'bld_education__') OR tuple_slug IN ('poi_education__school', 'poi_education__college_university') THEN 'campus'
             WHEN tuple_slug IN ('poi_food_and_beverage_store__grocery_store', 'poi_supermarket__supermarket', 'poi_convenience_store__convenience_store') THEN 'grocery'
             WHEN tuple_slug IN ('poi_pharmacy_and_drug_store__pharmacy', 'poi_pharmacy__pharmacy', 'poi_pharmacy__pharmacy_and_drug_store', 'bld_medical__pharmacy_and_drug_store') THEN 'pharmacy'
-            WHEN tuple_slug LIKE 'stop_%__stop_tram' OR tuple_slug LIKE 'stop_%__stop_metro' THEN 'tram_stop'
-            WHEN tuple_slug LIKE 'stop_%__stop_bus' THEN 'bus_stop'
-            WHEN tuple_slug LIKE 'stop_%__stop_rail' OR tuple_slug = 'lu_transportation__railway' THEN 'sncb_rail'
+            WHEN starts_with(tuple_slug, 'stop_') AND (ends_with(tuple_slug, '__stop_tram') OR ends_with(tuple_slug, '__stop_metro')) THEN 'tram_stop'
+            WHEN starts_with(tuple_slug, 'stop_') AND ends_with(tuple_slug, '__stop_bus') THEN 'bus_stop'
+            WHEN (starts_with(tuple_slug, 'stop_') AND ends_with(tuple_slug, '__stop_rail')) OR tuple_slug = 'lu_transportation__railway' THEN 'sncb_rail'
             WHEN tuple_slug IN ('poi_government_office__town_hall', 'poi_government_office__government_office') THEN 'town_hall'
             WHEN tuple_slug IN ('poi_hospital__hospital', 'lu_medical__hospital', 'bld_medical__hospital') THEN 'hospital'
             WHEN tuple_slug IN ('highway_motorway_onramp', 'highway_motorway_axis') THEN 'motorway_onramp'

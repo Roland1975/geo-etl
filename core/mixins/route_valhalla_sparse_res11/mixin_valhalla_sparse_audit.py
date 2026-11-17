@@ -1,5 +1,5 @@
 # core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -10,7 +10,7 @@ from core.utils.utils_stats import format_ascii_table
 
 class ValhallaSparseAuditMixin:
     """
-    [REG-VAL-05] & [GLOBAL-ARC-43] Loads routing_tuples_cfg.csv into DuckDB and emits
+    [REG-VAL-05], [REG-VAL-06] & [GLOBAL-ARC-43] Loads routing_tuples_cfg.csv into DuckDB and emits
     audit_valhalla_sparse_efficiency.parquet + 01_report_valhalla_sparse_and_shortcircuits.txt.
     """
     conn: duckdb.DuckDBPyConnection
@@ -84,7 +84,8 @@ class ValhallaSparseAuditMixin:
         circ_rows = self.conn.execute(
             f"SELECT origin_res11, target_res11, mode, ROUND(network_dist_m / NULLIF(euclid_dist_m, 0.0), 2) AS circ "
             f"FROM tmp_all_candidate_edges_res11 "
-            f"WHERE is_accepted AND euclid_dist_m >= 25.0 AND (network_dist_m / NULLIF(euclid_dist_m, 0.0)) > {ext_circ} "
+            f"WHERE is_accepted AND ((mode != 'auto' AND euclid_dist_m >= 100.0) OR (mode = 'auto' AND euclid_dist_m >= 250.0)) "
+            f"AND (network_dist_m / NULLIF(euclid_dist_m, 0.0)) > {ext_circ} "
             f"ORDER BY circ DESC LIMIT 5"
         ).fetchall()
         circ_str = "; ".join(f"{r[0]}->{r[1]}[{r[2]}]={float(r[3]):.2f}x" for r in circ_rows) if circ_rows else "NONE"

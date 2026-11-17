@@ -1,6 +1,6 @@
 -- core/sql/compute_local_nuisances_res12/01_local_nuisances_and_perimeters.sql
--- VERSION ID: 01
--- [REG-SUPER-01], [GLOBAL-ARC-49] & [GLOBAL-ARC-50] Vectorized h3_res8 halo 1D_TRACE, 2D_POLY_BOUNDARY & 0D_POINT_CLUSTER distances.
+-- VERSION ID: 02
+-- [REG-SUPER-01], [REG-SUPER-02], [GLOBAL-ARC-49] & [GLOBAL-ARC-50] Vectorized h3_res8 halo 1D_TRACE, 2D_POLY_BOUNDARY & 0D_POINT_CLUSTER distances.
 
 CREATE OR REPLACE TABLE {out_nuisances_table} AS
 WITH r8_grid AS (
@@ -16,8 +16,10 @@ pr_r8 AS (
     WHERE road_class IN ({pr_vals}) AND geometry IS NOT NULL GROUP BY 1
 ),
 rl_r8 AS (
-    SELECT r8, ST_Union_Agg(geometry) AS g FROM tmp_nuis_routes
-    WHERE route_type IN ({rl_vals}) AND geometry IS NOT NULL GROUP BY 1
+    SELECT r8, ST_Union_Agg(g) AS g FROM (
+        SELECT r8, geometry AS g FROM tmp_nuis_routes WHERE route_type IN ({rl_vals}) AND geometry IS NOT NULL
+        UNION ALL SELECT r8, ST_Boundary(geometry) AS g FROM tmp_nuis_polys WHERE cls_val = 'railway' AND geometry IS NOT NULL
+    ) GROUP BY 1
 ),
 tr_r8 AS (
     SELECT r8, ST_Union_Agg(geometry) AS g FROM tmp_nuis_routes
