@@ -1,153 +1,172 @@
 # docs/v1.53/prompt_initio.txt
-# VERSION ID: 29
+# VERSION ID: 31
 ================================================================================
-[ META-PROMPT INITIO : REFONTE DATA-DRIVEN *_cfg.csv EN 8 OM & WORKFLOW NATIF AGY CLI — GEO-ETL v1.53 ]
+[ META-PROMPT INITIO : REFONTE DATA-DRIVEN *_cfg.csv EN 8 OM & WORKFLOW NATIF AGY CLI — GEO-ETL v1.53 (docs/v${VERSION}/) ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
 
-Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables `config/csv/*_cfg.csv`, les spécifications `docs/v1.53/yaml/`, `config/ini/00_global.ini` et `meta_prompt.yaml` constituent l'Unique Source de Vérité (SSOT).
+Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables `config/csv/*_cfg.csv`, les spécifications `docs/v1.53/yaml/` (`docs/v${VERSION}/yaml/`), `config/ini/00_global.ini` et `meta_prompt.yaml` constituent l'Unique Source de Vérité (SSOT).
 
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-# ORDRE DE MISSION — AUDIT FINAL DE LA REFONTE (v1.53) : LOT 5 (`audit_lot_5_scaleup_brussels`) — Audit de Scalabilité `toi=brussels` ($\times 38$ / BBOX $\times 108$), Calibrage Paramétrique `.ini`, Couverture Finale Specs/Tests & Handoff CQRS `geo-etl-qa` (`[GLOBAL-ARC-34]`)
+# ORDRE DE MISSION — LOT D'AUDIT 6 (`audit_lot_6_gap_closure_devex`) : MÉTA-AUDIT DES ANGLES MORTS (LOTS 1–5), DURCISSEMENT DEVEX (`meta_prompt.yaml`, `docs/v1.53/prompt_initio.txt`, `makefiles/01_pipeline_devex.mk`), GARDE-FOU `toi` $\subseteq$ `dataset` (`[GLOBAL-CFG-2]` / `[TOOL-DEVEX-05]`) & RAPPORT DE CLÔTURE
 
-[CARTOGRAPHIE GLOBALE DE L'AUDIT FINAL EN 5 LOTS ORTHOGONAUX & SÉQUENCE `make agy-inv` / `make agy-run`]
-L'audit complet post-refonte `v1.53` est découpé en **5 lots orthogonaux** dont les brouillons et rapports certifiés sont persistés dans `tmp/` :
+[CARTOGRAPHIE GLOBALE DE L'AUDIT FINAL EN 6 LOTS ORTHOGONAUX & SÉQUENCE `make agy-inv` / `make agy-run`]
+L'audit complet post-refonte `v1.53` (`docs/v${VERSION}/`) est structuré en **6 lots orthogonaux** dont les rapports certifiés sont persistés dans `tmp/` :
 
-| Lot | `om` Slug | Rapport / Brouillon (`tmp/`) | Mode | Périmètre & Statut | Commande d'Exécution Directe |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Lot 1** *(Terminé)* | `audit_lot_1_leg1_ssot` | `tmp/audit_report_lot_1_leg1_ssot.md` | **Lecture Seule** *(Diagnostic)* | Gouvernance SSOT/Contrats/Tests + Jambe 1 (`00`, `10`, `11`, `12`, `15`) | Certifié (`[LOT4-FIX-1.1]` à `[LOT4-FIX-1.4]`) |
-| **Lot 2** *(Terminé)* | `audit_lot_2_leg2_super_entity` | `tmp/audit_report_lot_2_leg2_super_entity.md` | **Lecture Seule** *(Diagnostic)* | Jambe 2 Super-Entity Res 12 (`18`, `19`, `20`, `21`), BOSA 3D, Nuisances & Marques | Certifié (`[LOT4-FIX-2.1]` à `[LOT4-FIX-2.4]`) |
-| **Lot 3** *(Terminé)* | `audit_lot_3_leg3_routing_wide` | `tmp/audit_report_lot_3_leg3_routing_wide.md` | **Lecture Seule** *(Diagnostic)* | Jambe 3 Routage & Wide (`30..34`, `35..37`, `38`, `52`), `LIKE` `_`, `32`, `36`, `52` | Certifié (`[LOT4-FIX-3.1]` à `[LOT4-FIX-3.5]`) |
-| **Lot 4** *(Terminé)* | `audit_lot_4_remediation` | `tmp/draft_audit_lot_4.md` | **Remédiation Chirurgicale** | Correctifs *in-place* `[LOT4-FIX-1.1..3.5]` + 5 Specs YAML `docs/v1.53/` + 5 Tests `1:1` + `make check-q` (`4/4 OK`, `101` tests) | Certifié (`101 passed`) |
-| **Lot 5** *(Actif)* | `audit_lot_5_scaleup_brussels` | `tmp/audit_report_lot_5_scaleup_brussels.md` | **Audit Scale-Up & CQRS** | Calibrage `.ini` `toi=brussels` + Run consolidé `0-52` `uccle_churchill` + Rapport de Scalabilité ($\times 38$ / BBOX $\times 108$) & Handoff CQRS `geo-etl-qa` | `make agy-run om=audit_lot_5_scaleup_brussels` *(chargé ci-dessous)* |
-
----
-
-## 0. Mode Opératoire & Règles d'Exécution (`audit_lot_5_scaleup_brussels`)
-- **Mode Audit de Scalabilité, Calibrage Paramétrique `.ini` & Validation Finale** :
-  - Appliquer les ajustements paramétriques `.ini` (et leurs descriptions miroirs dans `docs/v1.53/yaml/pipeline/*.yaml`) identifiés lors de l'investigation pour éliminer les goulots d'étranglement I/O et mémoire sur `toi=brussels` (`19`, `35`, `36`, `52`).
-  - Valider systématiquement via `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK` sur les `101` tests unitaires et méta-tests SSOT).
-  - Exécuter un run complet unifié `make activate aliases="0-52" toi=uccle_churchill && make etl && make export_validate` afin de figer une Time Capsule `ISO_*` unique contenant les `19` étapes (`00` à `52`) et les `21` rapports ASCII post-remédiation Lot 4 + calibrage Lot 5.
-  - **Livrable final sur disque** : rédiger le rapport complet de certification et de préparation `brussels` + Delta Contrat CQRS dans **`tmp/audit_report_lot_5_scaleup_brussels.md`**.
+| Lot | `om` Slug | Rapport Certifié (`tmp/`) | Mode | Périmètre & Statut |
+| :--- | :--- | :--- | :--- | :--- |
+| **Lot 1** *(Terminé)* | `audit_lot_1_leg1_ssot` | `tmp/audit_report_lot_1_leg1_ssot.md` | **Lecture Seule** *(Diagnostic)* | Gouvernance SSOT/Contrats/Tests + Jambe 1 (`00`, `10`, `11`, `12`, `15`) — Certifié (`[LOT4-FIX-1.1..1.4]`) |
+| **Lot 2** *(Terminé)* | `audit_lot_2_leg2_super_entity` | `tmp/audit_report_lot_2_leg2_super_entity.md` | **Lecture Seule** *(Diagnostic)* | Jambe 2 Super-Entity Res 12 (`18`, `19`, `20`, `21`), BOSA 3D, Nuisances & Marques — Certifié (`[LOT4-FIX-2.1..2.4]`) |
+| **Lot 3** *(Terminé)* | `audit_lot_3_leg3_routing_wide` | `tmp/audit_report_lot_3_leg3_routing_wide.md` | **Lecture Seule** *(Diagnostic)* | Jambe 3 Routage & Wide (`30..34`, `35..37`, `38`, `52`), `LIKE` `_`, `32`, `36`, `52` — Certifié (`[LOT4-FIX-3.1..3.5]`) |
+| **Lot 4** *(Terminé)* | `audit_lot_4_remediation` | `tmp/agy_logs/v1.53_audit_lot_4_remediation_run_20261117_205610.thinking.log` | **Remédiation Chirurgicale** | `13` correctifs *in-place* `[LOT4-FIX-1.1..3.5]` + `5` nouvelles specs `REG_*_02.yaml` / `REG_VAL_06.yaml` + `5` tests `1:1` (`101 passed`) |
+| **Lot 5** *(Terminé)* | `audit_lot_5_scaleup_brussels` | `tmp/audit_report_lot_5_scaleup_brussels.md` | **Audit Scale-Up & CQRS** | Calibrage `.ini` `toi=brussels` + Run unifié `0-52` `ISO_20261117T215339` (`38.38s`) + Modélisation $\times 38$ / BBOX $\times 108$ & Handoff CQRS |
+| **Lot 6** *(Actif)* | `audit_lot_6_gap_closure_devex` | `tmp/audit_report_lot_6_gap_closure_devex.md` | **Clôture Angles Morts & DevEx** | Réconciliation Contrats/Specs Post-Lot 4 + Garde-Fou `toi` $\subseteq$ `dataset` (`[GLOBAL-CFG-2]` / `[TOOL-DEVEX-05]`) + Durcissement DevEx & Rapport Final `.md` |
 
 ---
 
-## 1. Calibrage Paramétrique `.ini` & Alignement `docs/v1.53/yaml/pipeline/` pour `toi=brussels`
-
-1. **Étape `19` (`snap_facade_entities_res12`) — Granularité des micro-lots LPT `h3_res8` (`[GLOBAL-ARC-48]`)** :
-   - **Fichier 1 : `config/ini/snap_facade_entities_res12.ini` (`51 / 140 L` $\rightarrow$ `# VERSION ID: 02`)** :
-     * Passer `r8_micro_batch_size = 2` à **`r8_micro_batch_size = 4`** (ligne 29).
-     * *Justification mathématique* : dans `BatchConcurrencyMixin.compute_batches`, `waves_per_worker = max(1, math.ceil(len(items) / (max_workers * 4)))` et `dynamic_batch_size = max(1, min(int(micro_batch_size), waves_per_worker))`. Sur `brussels` (`45` blocs urbains RBC à `859` blocs BBOX `toi_brussels`), `r8_micro_batch_size = 4` divise par `2` le nombre d'invocations `ProcessPoolExecutor('spawn')` (`430 -> 215` sur la BBOX complète) et le nombre de petits fichiers Parquet intermédiaires (`3,870 -> 1,935` fichiers `chunk_*.parquet` dans `_CHUNK_TABLES`) tout en maintenant `>= 4` vagues de Work-Stealing LPT par worker sous le plafond `max_memory_per_thread = "3GB"`.
-   - **Fichier 2 : `docs/v1.53/yaml/pipeline/snap_facade_entities_res12.yaml` (`58 L` $\rightarrow$ `# VERSION ID: 02`)** :
-     * Mettre à jour la description de `snap_facade_entities_res12.r8_micro_batch_size` (ligne 26) de `(2)` à `(4)`.
-
-2. **Étapes `35` (`route_valhalla_sparse_res11`) & `36` (`probe_regional_macro_routes`) — Calibrage HTTP Dual-Valhalla sous la contrainte matérielle `max_matrix_location_pairs = 2500`** :
-   - **Constat matériel critique dans `data/valhalla_tiles/valhalla.json`** :
-     * Les deux démons locaux `valhalla:8002` et `valhalla-2:8002` imposent `service_limits.{auto,bicycle,pedestrian}.max_matrix_location_pairs = 2500`.
-     * Un découpage `40 x 80 = 3,200` paires dépasse `2,500` et provoque un rejet immédiat `HTTP 400 {"error_code":150,"error":"Exceeded max locations: 2500.000000"}` !
-     * En revanche, le calibrage **`valhalla_matrix_src_chunk = 40`** et **`valhalla_matrix_tgt_chunk = 60`** (`40 * 60 = 2,400 <= 2,500` paires, soit `96 %` de la capacité matérielle maximale par requête) passe à `100 %` en `HTTP 200`, divise par **`4.8`** le nombre de requêtes HTTP `/sources_to_targets` par rapport à `20 x 25` (`500` paires), et divise par **`~2`** le temps de routage mesuré sur `valhalla` + `valhalla-2` (`1.81s` vs `3.56s` pour `26,374` arêtes).
-   - **Fichier 1 : `config/ini/route_valhalla_sparse_res11.ini` (`40 / 140 L` $\rightarrow$ `# VERSION ID: 02`)** :
-     * Passer `valhalla_io_workers = 24` (ligne 29), `valhalla_matrix_src_chunk = 40` (ligne 31), `valhalla_matrix_tgt_chunk = 60` (ligne 32) et `max_local_targets = 250` (ligne 33).
-   - **Fichier 2 : `config/ini/probe_regional_macro_routes.ini` (`41 / 140 L` $\rightarrow$ `# VERSION ID: 02`)** :
-     * Passer `valhalla_io_workers = 24` (ligne 29), `valhalla_matrix_src_chunk = 40` (ligne 31) et `valhalla_matrix_tgt_chunk = 60` (ligne 32).
-   - **Fichier 3 : `docs/v1.53/yaml/pipeline/route_valhalla_sparse_res11.yaml` (`52 L` $\rightarrow$ `# VERSION ID: 02`)** :
-     * Mettre à jour les valeurs documentées dans `ini_keys` : `valhalla_io_workers` (`(24)`, ligne 26) et `max_local_targets` (`(250)`, ligne 29).
-
-3. **Étape `52` (`build_wide_feature_table_res12`) — Fenêtrage Z-Order (`z_order_window_size = 5000`)** :
-   - **Fichier 1 : `config/ini/build_wide_feature_table_res12.ini` (`36 / 140 L` $\rightarrow$ `# VERSION ID: 07`)** :
-     * Passer `z_order_window_size = 15000` à **`z_order_window_size = 5000`** (ligne 34) afin que chaque fenêtre Z-Order de `03_window_reachability.sql` ne scanne qu'une tranche contiguë de `5,000` origines Res 12 (~`4.0M` arêtes par fenêtre sur `brussels`), contenant le pic mémoire DuckDB de la CTE `win_min` sous `~350 MB` par fenêtre.
-   - **Fichier 2 : `docs/v1.53/yaml/pipeline/build_wide_feature_table_res12.yaml` (`47 L` $\rightarrow$ `# VERSION ID: 07`)** :
-     * Mettre à jour la description de `build_wide_feature_table_res12.z_order_window_size` (ligne 26) de `(15000 aimants Res 12)` à `(5000 aimants Res 12)`.
+## 0. Mode Opératoire, Détection Dynamique de Version & Règle de Livrable `.md`
+- **Détection dynamique de version** : détecter `${VERSION}` dynamiquement depuis `docs/v*/` (`1.53` / `docs/v1.53/` actuellement via `detect_latest_version(Path("docs"))` / `get_latest_doc_version()`), sans jamais coder en dur un numéro de version obsolète (`v1.51`, `v1.52`) dans `meta_prompt.yaml`, les outils ou les tests.
+- **Mode ÉDITION IN-PLACE CHIRURGICALE sur `/app` + Livrable `.md` obligatoire** :
+  - Respect strict des plafonds fractals (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`).
+  - Incrémenter `# VERSION ID: XX` sur chaque fichier modifié, puis exécuter `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK` sur les **`102` tests unitaires et méta-tests SSOT**).
+  - **Sauter le smoke-run ETL complet** si aucune logique SQL/Python d'étape DAG (`core/`, `executors/`) n'est modifiée, ou vérifier par exécution directe de `make activate` que le garde-fou BBOX fonctionne et restaure un état propre (`make activate aliases="0-52" toi=uccle_churchill dataset=uccle_churchill`).
+  - **Rédiger impérativement** le rapport détaillé de clôture dans **`tmp/audit_report_lot_6_gap_closure_devex.md`** et supprimer tout fichier parasite éventuel `tmp/export_geo-etl_full_v*.txt`.
 
 ---
 
-## 2. Structure et Contenu Exigés du Rapport `tmp/audit_report_lot_5_scaleup_brussels.md`
+## 1. Synthèse de l'Audit Différentiel des Lots 1 à 5 (Constats d'Investigation)
 
-Rédiger dans **`tmp/audit_report_lot_5_scaleup_brussels.md`** le rapport final de certification et de préparation `toi=brussels` structuré selon les 3 grandes sections suivantes :
+L'inspection croisée intégrale de `tmp/audit_report_lot_1_leg1_ssot.md`, `tmp/audit_report_lot_2_leg2_super_entity.md`, `tmp/audit_report_lot_3_leg3_routing_wide.md`, du commit Lot 4 (`e00d23516bc7da1ad7e5bb566cee4a1232118f27`) et de `tmp/audit_report_lot_5_scaleup_brussels.md` établit le diagnostic suivant :
 
-### Section 1 — Modélisation Quantitative du Passage `uccle_churchill` $\rightarrow$ `brussels` (Cible RBC $\times 38$ vs Stress-Test BBOX Rectangulaire `toi_brussels` $\times 108$)
-Dresser la table comparative complète entre :
-1. **Référence Certifiée `uccle_churchill` (`[4.3400, 50.8080, 4.3750, 50.8180]`, ~`2.74 km²`)** :
-   - `41` cellules H3 Res 9 habitées (`45` dans `division_h3_res9_bridge.parquet`, `11` blocs H3 Res 8 dans `19`, `7` blocs avec origines dans `30..36`),
-   - `2,474` aimants routiers H3 Res 12 (`3,068` segments `1:N` dans `road_topology_res12.parquet`), `823` origines H3 Res 11 (`compression = 3.01x`),
-   - `24,434` adresses BOSA, `5,987` bâtiments bruts (`5,552` indexés $\ge 15\text{ m}^2$, `5,551` dans `building_3d_bosa_res12.parquet`), `2,843` POIs bruts (`633` filtrés), `165` `base_land_use` (`231` fragments filtrés), `11,685` lignes dans `super_magnet_features.parquet`,
-   - `354` ancres cibles `target_res11` mutualisées (`639` cibles `0D`, `66` cibles `1D`, `44` cibles `2D single-street`, `89` cibles `2D multi-street`),
-   - `522,181` arêtes `sparse_edges_res11.parquet` (`1.65 MB`), `1,721` arêtes `macro_edges_res9.parquet` + `44` sondes `transit_hub_probes_res9.parquet`, **`2,075,272` arêtes `res12_tt_edges.parquet`** (`6.18 MB`),
-   - `res12_tt_matrix.parquet` (`2,474 x 47`), `wide_feature_bool_res12.parquet` (`2,474 x 1,883`, `430.9 KB`), `wide_feature_count_res12.parquet` (`2,474 x 1,886`, `783.2 KB`),
-   - Temps total d'exécution (`00..52`) : **~`39s` à `48s`** (`~14s` sur `00..34`, `~25s` sur `35..52`), pic RAM conteneur `geo-etl` : **`~8.18 GB`** (`valhalla` : `~6.75 GB`).
-2. **Projection Cible Urbaine Région de Bruxelles-Capitale ($\times 38$, ~`162 km²`)** :
-   - ~`1,600` cellules H3 Res 9 (~`45` blocs H3 Res 8), ~`95,000` aimants H3 Res 12, ~`30,000` origines H3 Res 11, ~`250,000` bâtiments, ~`75M` à `85M` d'arêtes dans `res12_tt_edges.parquet` (~`240 MB` ZSTD).
-3. **Mesure Empirique sur le Data Lake `data/in/overture/2026-10-21.0/brussels` (BBOX Rectangulaire `toi_brussels = [4.2200, 50.7000, 4.5200, 50.9300]`, `21.2 km x 25.6 km = 542 km²`, $\times 107.8$)** :
-   - Volumétrie réelle mesurée sur disque (`ISO_20261107T001339` / `data/in/overture/2026-10-21.0/brussels`) :
-     * `1,075,587` adresses BOSA (`1,075,581` en `12`), `461,426` bâtiments bruts (`398,933` en `10`, `428,696` fragments en `12`), `102,878` POIs bruts (`28,144` filtrés en `12`), `30,903` `base_land_use` (`37,205` fragments en `12`), `127,582` segments routiers (`123,358` en `12`), `5,227` arrêts GTFS (`4,955` en `12`), `2,925` routes GTFS (`48,529` fragments clippés en `12`),
-     * `6,127` cellules H3 Res 9 dans `division_h3_res9_bridge.parquet` (`34,992` lignes, `542` contours `L1..L5`),
-     * **`266,702` aimants H3 Res 12**, **`92,193` origines H3 Res 11**, **`4,904` cellules H3 Res 9 habitées** et **`859` blocs H3 Res 8** (~`200M` à `240M` d'arêtes attendues dans `res12_tt_edges.parquet` sur la BBOX complète).
-
-### Section 2 — Audit Détaillé des 5 Points Critiques de Scalabilité (RAM / CPU / Spill / Valhalla HTTP / PyArrow)
-1. **Point 1 (`10`, `11`, `19`) — Pools `Spawn ProcessPoolExecutor` (`[GLOBAL-ARC-48]`) & Confinement Asymétrique (`[GLOBAL-ARC-42]`)** :
-   - Analyse de `core/engine.py` (`get_duckdb_connection`), `core/base_mapreduce_processor.py` (`init_worker_connection`) et `core/mixins/base_mapreduce/mixin_batch_concurrency.py` (`compute_batches`, `run_spawn_process_pool`) :
-     * En profil `very_aggressive` (`cpu_max_workers=30`, `max_memory_per_thread="3GB"`, `max_memory_global="96GB"`), chaque worker `spawn` reçoit `PRAGMA memory_limit='3GB'`, `PRAGMA threads=1`, `pa.set_cpu_count(1)`, `pa.set_io_thread_count(1)` et un dossier de spill dédié `data/temp_spill/<context_id>` purgé dans `finally` à la fermeture (`TrackedDuckDBConnection.close()`).
-     * Somme maximale théorique des 30 workers : `30 * 3 GB = 90 GB <= 96 GB` (et en pratique mesurée sur `brussels` en étapes `10`, `11`, `19` : pic conteneur `geo-etl` de **`11.30 GB`** à `30.6` cœurs CPU pour `1,755,454` géométries indexées en `14.4s`, `1,918,900` fragments clippés en `14.3s`, et `859` blocs `h3_res8` snappés en **`33.30s`** !).
-     * Impact de `r8_micro_batch_size = 4` dans `snap_facade_entities_res12.ini` : réduction de `430 -> 215` lots sur la BBOX `brussels` (`12` lots sur la cible RBC `45` blocs).
-2. **Point 2 (`20`, `21`, `33`, `34`) — Jointures Spatiales Halo H3 Res 8 (`k=3`) & Périmètres 2D** :
-   - Preuve ligne par ligne de l'absence totale de produit cartésien :
-     * **Étape `20` (`01_local_nuisances_and_perimeters.sql`)** : pré-agrégation géométrique `ST_Union_Agg` par cellule `r8` (`mw_r8..ae_r8`), union sur le disque `h3_grid_disk_udf(h3_res8, 3)` (`37` cellules `r8` par bloc dans `local_u`), puis jointure de hachage pure `FROM tmp_road_magnets m LEFT JOIN local_u u ON m.h3_res8 = u.h3_res8`. Temps mesuré empiriquement sur les **`266,702` aimants de `brussels`** : **`27.10s`** (~`9.5s` sur la cible RBC `95,000` aimants).
-     * **Étape `21` (`01_morpho_and_road_canopy.sql` & `02_socio_and_super_magnet_index.sql`)** : `0` jointure spatiale ; uniquement des jointures de hachage entières sur `h3_res9`, `h3_res12` et `magnet_id` (`h3_grid_disk_udf(h3_res9, 1)` et `k=3`).
-     * **Étapes `33` & `34` (`01_poly_perimeter_candidates.sql`)** :
-       1. Élagage sémantique amont dans `_prepare_2d_master_sources` / `_prepare_2d_multi_sources` (`WHERE UPPER(TRIM(cfg.geom_family)) = '2D_POLY' AND LOWER(TRIM(cfg.enabled)) = 'true'`) qui réduit les `398,933` bâtiments + `37,205` `base_land_use` de `brussels` à seulement **`7,721` polygones `2D_POLY` qualifiés en `0.52s`** !
-       2. Pré-filtrage systématique par boîte englobante (`xmin/xmax/ymin/ymax`) avant chaque prédicat `ST_DWithin` / `ST_Within` dans `fac_links`, `courtyard_fb`, `poly_addrs` et `poly_segs`, et par équi-jointure `pa.entity_id = l.entity_id` dans `matched_r11` et `seg_r11`.
-3. **Point 3 (`35`, `36`) — Routage HTTP Valhalla Sparse Res 11 & Macro Res 9** :
-   - Modélisation du volume de requêtes `/sources_to_targets` et `/route` avec `max_local_targets = 250`, `valhalla_matrix_src_chunk = 40`, `valhalla_matrix_tgt_chunk = 60` (`2,400 <= 2,500` `max_matrix_location_pairs`) et `valhalla_io_workers = 24` en Round-Robin sur `valhalla:8002` + `valhalla-2:8002` :
-     * **Cible RBC Nominale ($\times 38$, ~`45` blocs `h3_res8`, ~`30,000` origines Res 11 $\approx 667$ origines/bloc, ~`1,600` parents Res 9)** :
-       - Étape `35` : `45` blocs $\times 3$ modes = `135` tâches `tasks_spec` ; par bloc et par mode, `ceil(667 / 40) = 17` tranches sources $\times$ `ceil(250 / 60) = 5` tranches cibles = `85` appels HTTP `/sources_to_targets` (`2,400` paires/appel), soit **`~11,475` requêtes HTTP** au total (~`4.5` à `6.5 min` sur Dual-Valhalla à `30–40 req/s` pour `2,400` paires).
-       - Étape `36` : `45` blocs $\times 3$ modes (`~36` parents Res 9/bloc $\rightarrow 1 \times 5 = 5$ appels/mode/bloc $\rightarrow ~675$ requêtes matricielles) + `1,600` sondes `/route` (`auto` + `multimodal`) $\rightarrow$ **~`45s` à `75s`**.
-     * **Stress-Test BBOX Rectangulaire `toi_brussels` ($\times 108$, `859` blocs `h3_res8`, `92,193` origines Res 11 $\approx 107.3$ origines/bloc, `4,904` parents Res 9)** :
-       - Étape `35` : `859` blocs $\times 3$ modes = `2,577` tâches ; par bloc et par mode, `ceil(107.3 / 40) = 3` tranches sources $\times$ `ceil(250 / 60) = 5` tranches cibles = `15` appels HTTP (contre `6 x 9 = 54` appels en `20 x 25`), soit **`~38,655` requêtes HTTP** (contre `~139,158` en `20 x 25`, gain `-72 %` d'appels HTTP, temps attendu ramené de `~75 min` à **`~16–22 min`** sur Dual-Valhalla).
-4. **Point 4 (`37`, `38`) — Rétropropagation Res 12 & Pivot SQL 47 Colonnes sur ~`80M` d'arêtes** :
-   - Analyse de l'empreinte mémoire DuckDB sous `max_memory_global = 96GB` (`mode = disk`, `temp_dir = data/temp_spill`) :
-     * **Étape `37` (`02_backprop_res12_edges.sql`)** :
-       - `tmp_bp_res11_edges` : déduplique `(origin_res11, target_res11, mode)` sur `~25M` d'arêtes Res 11 (`~800 MB` RAM).
-       - `ranked_res12` + `GROUP BY origin_res12, target_res12, mode ORDER BY origin_res12 ASC, target_res12 ASC, mode ASC` sur `~80M` d'arêtes Res 12 (`20` octets/ligne utiles : `8B + 8B + 2B + 4B + mode`, soit `~1.6 GB` de données brutes et **`~6.5 à 9.5 GB` de RAM DuckDB** pour le `row_number() OVER (PARTITION BY origin_res12, mode, primary_slug)` + `GROUP BY` + `ORDER BY`, ou `~18 à 25 GB` sur les `~216M` d'arêtes de la BBOX complète — largement sous la limite `96 GB` avec spill disque actif et export `ROW_GROUP_SIZE 100000`).
-     * **Étape `38` (`02_tt_matrix_and_edges.sql` & `03_tt_matrix_pivot.sql`)** :
-       - `tmp_tt_all_edges` (`~80M` d'arêtes, `~4.8 GB` en table temporaire DuckDB),
-       - `tmp_tt_entity_ranked` : filtre immédiatement sur `WHERE f.cat_key IS NOT NULL` (les `12` catégories DaaS représentent `< 15 %` des cibles) et élague à `QUALIFY rk <= 3` (`<= 95,000 * 4 modes * 12 cats * 3 = ~13.7M` lignes en entrée de `entity_best_all` $\rightarrow$ **`~3.4M` lignes** retenues dans `tmp_tt_entity_ranked`, `< 400 MB` RAM),
-       - `tmp_tt_pivot_aux` & `res12_tt_matrix` : agrégation `GROUP BY origin_res12` sur `95,000` lignes $\times$ `47` colonnes (`< 50 MB` RAM). Pic total étape `38` sur `brussels` : **`~8 à 12 GB` RAM** (`< 15 %` des `96 GB`).
-5. **Point 5 (`52`) — Fenêtrage Z-Order (`z_order_window_size = 5000`) & Matrice NumPy/PyArrow** :
-   - Calcul mathématique exact de l'empreinte RAM dans `core/mixins/build_wide_feature_table_res12/mixin_wide_res12_matrix.py` :
-     * Nombre de profils `(mode, c_min, c_dist)` évalués dans `prof_mats` :
-       - `pedestrian` : `3` contours (`5:400`, `10:800`, `15:1200`),
-       - `bicycle` : `3` contours (`5:1500`, `10:3000`, `15:4500`),
-       - `transit` : `2` contours (`15:5000`, `30:12000`),
-       - `auto` : `3` contours (`5:3000`, `10:6000`, `15:10000`),
-       - Total : **`11` matrices `np.int32`** dans `prof_mats` + **`1` matrice `local_mat` (`np.int32`)** = **`12` matrices `np.int32`**.
-     * Pour la **Cible RBC ($\times 38$ : `num_r12 = 100,000`, `num_slugs = 300`)** :
-       - `1` matrice `np.int32` = $100,000 \times 300 \times 4\text{ octets} = 120,000,000\text{ octets} = \mathbf{120.0\text{ MB}}$ (`114.44 MiB`),
-       - `prof_mats` (`11` profils) = $11 \times 120\text{ MB} = \mathbf{1.32\text{ GB}}$ (`+ 120 MB` pour `local_mat` = `1.44 GB`),
-       - Tables PyArrow finales (`wide_feature_count_res12` : `~1,900` cols `int32` $\approx 760\text{ MB}$ ; `wide_feature_bool_res12` : `~1,900` cols `bool` bit-packed $\approx 24\text{ MB}$) $\rightarrow$ Pic RAM Python/PyArrow total : **`~2.3 GB`**.
-     * Pour le **Stress-Test BBOX Rectangulaire `toi_brussels` ($\times 108$ : `num_r12 = 266,702`, `num_slugs = 300`)** :
-       - `1` matrice `np.int32` = $266,702 \times 300 \times 4\text{ octets} = \mathbf{320.04\text{ MB}}$,
-       - `prof_mats` (`11` profils) = $11 \times 320.04\text{ MB} = \mathbf{3.52\text{ GB}}$ (`+ 320 MB` `local_mat` + `~2.1 GB` PyArrow tables = **`~6.0 GB` RAM**).
-     * **Efficacité du fenêtrage Z-Order (`z_order_window_size = 5000`) dans `03_window_reachability.sql`** :
-       - Comme `res12_tt_edges.parquet` est physiquement trié par `ORDER BY origin_res12 ASC, target_res12 ASC, mode ASC` (`ROW_GROUP_SIZE = 100,000`), le prédicat `WHERE s.r12_idx BETWEEN {start_idx} AND {end_idx} AND e.origin_res12 BETWEEN {r12_lo} AND {r12_hi}` exploite les statistiques `min/max` des Row Groups Parquet pour ne lire que la tranche contiguë de `5,000` origines Res 12 (~`4.0M` arêtes par fenêtre, `20` fenêtres pour `100,000` aimants / `54` fenêtres pour `266,702` aimants), bornant la RAM DuckDB de `win_min` à **`< 350 MB`** par fenêtre.
-
-### Section 3 — Synthèse Finale du Delta Contrat CQRS $\rightarrow$ `geo-etl-qa` (`[GLOBAL-ARC-34]`) & Commandes de Lancement `toi=brussels`
-Dresser les **4 tables exhaustives de référence** pour le handoff vers le dépôt aval `geo-etl-qa` :
-1. **Table 1 — Les `19` Étapes Actives du DAG (`00..52`)** : `idx`, `id` immuable, `executor`, GeoParquet produits (`37` tables physiques au total en comptant les `8` thèmes en `00/10/11/12` + `2` divisions en `00` + `6` tables en `15`), clés primaires et clauses `ORDER BY` Z-Order (`[GLOBAL-ARC-50]`).
-2. **Table 2 — Les `27` Contrats YAML SSOT (`config/contracts/`)** : chemin du contrat, `executor`, `contract_id` / tables couvertes, nombre de colonnes et types géométriques (`EPSG:3812` vs `OGC:CRS84` pour `15`).
-3. **Table 3 — Les `12` Référentiels Data-Driven `config/csv/*_cfg.csv` (`1,720` lignes métier)** : fichier CSV, nombre de lignes/colonnes, étape(s) consommatrice(s), `contract_ref` et `code_entrypoint`.
-4. **Table 4 — Les `21` Rapports d'Audit ASCII (`reports/*.txt`) & `19` Tables Parquet d'Audit (`reports/audit_*.parquet`)** : étape, chemin du rapport ASCII, table Parquet d'audit associée et sondes de diagnostic (`PROBE_*`) certifiées `OK` sur le run unifié `0-52` `uccle_churchill`.
-5. **Séquence CLI de Lancement Production `toi=brussels`** : commandes exactes de pré-vol, d'activation, d'exécution et d'export de validation (`make check-q`, `make activate aliases="0-52" toi=brussels && make etl && make export_validate`).
+1. **Vérification des 13 correctifs `[LOT4-FIX-1.1..3.5]` et des 5 couples Spec/Test créés au Lot 4** :
+   - Les **13 correctifs code/SQL/CSV** (`[LOT4-FIX-1.1]` à `[LOT4-FIX-1.4]`, `[LOT4-FIX-2.1]` à `[LOT4-FIX-2.4]`, `[LOT4-FIX-3.1]` à `[LOT4-FIX-3.5]`) ont été intégralement appliqués en Lot 4 et validés sur le run unifié `ISO_20261117T215339_2026-10-21.0_uccle_churchill_uccle_churchill` (`38.38s`, `21/21` rapports ASCII générés).
+   - Les **5 nouvelles specs YAML** sous `docs/v1.53/yaml/specs/reg/` (`REG_DL_02.yaml`, `REG_FLT_DEDUP_02.yaml`, `REG_SUPER_02.yaml`, `REG_VAL_06.yaml`, `REG_WIDE_02.yaml`) et leurs **5 tests unitaires `1:1`** (`test_REG_DL_02_rail_halo_and_l5_clip.py`, `test_REG_FLT_DEDUP_02_semantic_keys.py`, `test_REG_SUPER_02_brands_and_road_cfg.py`, `test_REG_VAL_06_slug_prefix_and_macro_fallback.py`, `test_REG_WIDE_02_unsnapped_zero_guard.py`) sont bien présents et passent à `100 %` (`101 passed`).
+2. **Angles morts documentaires et contractuels post-Lot 4 identifiés (Chantier 1)** :
+   - **`config/contracts/contract_snap_facade_entities_res12.yaml` (`203 L`, `# VERSION ID: 01`)** : ne documente pas encore l'invariant `[REG-WIDE-02]` sur les colonnes `h3_res12` et `h3_res11` de `super_magnet_features` et `building_3d_bosa_res12` (`COALESCE(..., 0)::BIGINT` non-null, vaut `0` pour les entités isolées hors rayon `snap_max_dist_m`).
+   - **Specs historiques `REG_SUPER_01.yaml` (`15/45L`), `REG_FLT_DEDUP_01.yaml` (`10/45L`) et `REG_VAL_05.yaml` (`19/45L`)** : leurs descriptions et chemins `implementation` n'ont pas été harmonisés avec les invariants introduits au Lot 4 (`brands_affluence_cfg.csv` à frontières de mots UTF-8 `[^a-z0-9à-ÿ]` + pilotage de `01_morpho_and_road_canopy.sql` par `road_magnets_cfg.csv` ; regroupement H3 Res 15 sur `(filter_in_dim1, preserve_dim2)` et `(postcode, street_fr, number, unit)` au lieu de `to_json(misc)` ; découplage `r_auto` vs `r_tc` dans `_probe_single_parent_route` et remplacement des `LIKE` contenant `_` par `starts_with` / `ends_with`).
+3. **Angle mort critique d'emprise spatiale `toi` vs `dataset` dans `make activate` (`tools/mixins/toggle_aliases/mixin_cli_actions.py`, L38–50) (Chantier 2)** :
+   - Actuellement, `ToggleCliActionsMixin.generate_override_file` résout `resolved_dataset = cls._resolve_override_param(dataset_override, "ingest_overture_transit.overture_source_dataset", base_config, resolved_toi)`.
+   - **Bug 1 (Défaut silencieux erroné lorsque `dataset=` est omis)** : comme `config/ini/ingest_overture_transit.ini` définit `overture_source_dataset = uccle_churchill`, l'exécution de `make activate aliases="0-52" toi=brussels` (sans `dataset=brussels`) conserve `overture_source_dataset = uccle_churchill` dans l'override généré alors que `active_toi = brussels` !
+   - **Bug 2 (Absence de vérification d'inclusion BBOX `toi` $\subseteq$ `dataset`)** : aucune vérification ne compare `global.toi_<resolved_toi>` (`[xmin_toi, ymin_toi, xmax_toi, ymax_toi]`) et `global.toi_<resolved_dataset>` (`[xmin_ds, ymin_ds, xmax_ds, ymax_ds]`), exposant l'étape `00` (`ingest_overture_transit`) à une troncature spatiale silencieuse si `dataset` est plus petit que `toi` (ex: `toi=brussels` avec `dataset=uccle_churchill`).
+4. **Angle mort de pollution de `tmp/` lors de `make check-q`** :
+   - Dans `tests/tool/night_auditor/test_TOOL_DEVEX_04_export_codebase_modes.py` (L51–52), l'appel `export_codebase(ver, inc_str="core/engine.py")` sans `out_path` écrit à chaque `pytest` un fichier `tmp/export_geo-etl_full_v1.53.txt` dans `tmp/`. Il convient soit de lui passer `out_path=str(self.tmp_path / f"export_geo-etl_full_{ver}.txt")` (ou de supprimer le fichier par défaut dans un bloc `finally` après assertion) afin qu'aucun fichier `tmp/export_geo-etl_full_v*.txt` ne subsiste après `make check-q`.
 
 ---
 
-## 3. Séquence d'Exécution Directe sur Disque (`make agy-run om=audit_lot_5_scaleup_brussels`)
-1. Éditer *in-place* les `4` fichiers `.ini` (`snap_facade_entities_res12.ini`, `route_valhalla_sparse_res11.ini`, `probe_regional_macro_routes.ini`, `build_wide_feature_table_res12.ini`) et les `3` fichiers `docs/v1.53/yaml/pipeline/*.yaml` correspondants en incrémentant leur `# VERSION ID: XX`.
-2. Exécuter `python tools/sync_headers.py && make tree && make check-q` et vérifier l'obtention de **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST` — `101 passed`).
-3. Exécuter le run complet unifié `0-52` sur `uccle_churchill` :
-   `make activate aliases="0-52" toi=uccle_churchill && make etl && make export_validate`
-4. Rédiger le rapport final **`tmp/audit_report_lot_5_scaleup_brussels.md`** en y consignant les métriques certifiées du nouveau run unifié `ISO_*` (`00..52`), l'audit des 5 points de scalabilité `brussels` ($\times 38$ et BBOX $\times 108$) et les 4 tables du Delta Contrat CQRS `geo-etl-qa`, puis relancer `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK`).
+## 2. Chantier 1 — Réconciliation des Angles Morts Post-Lot 4 (Contracts & Specs YAML)
+
+1. **`config/contracts/contract_snap_facade_entities_res12.yaml` (`203 -> 207 L`, `# VERSION ID: 01 -> 02`)** :
+   - Mettre à jour `document.description` (ligne 5) pour référencer `[REG-WIDE-02]` et la normalisation `COALESCE(..., 0)` non-null de `h3_res12` et `h3_res11`.
+   - Ajouter l'attribut `description` (supporté nativement par `tools/templates/parquet_contracts.html.j2` L50) sur `h3_res12` et `h3_res11` dans `super_magnet_features` (L56–59) et dans `building_3d_bosa_res12` (L192–195) :
+     ```yaml
+      - name: "h3_res12"
+        type: "BIGINT"
+        description: "COALESCE(h3_res12, 0) non-null (0 when unsnapped beyond snap_max_dist_m) [REG-WIDE-02]"
+      - name: "h3_res11"
+        type: "BIGINT"
+        description: "COALESCE(h3_res11, 0) non-null parent H3 Res 11 (0 when unsnapped) [REG-WIDE-02]"
+     ```
+2. **`docs/v1.53/yaml/specs/reg/REG_SUPER_01.yaml` (`15 / 45 L` $\rightarrow$ `# VERSION ID: 12`, strictement `<= 45 L`)** :
+   - Enrichir `description` pour documenter explicitement :
+     * le matching d'enseignes commerciales par frontières de mots UTF-8 `[^a-z0-9à-ÿ]` et la garde sur les homonymes courts sans marque Overture explicite (`brands_affluence_cfg.csv`),
+     * le pilotage Data-Driven de `01_morpho_and_road_canopy.sql` par `road_magnets_cfg.csv` (excluant les trottoirs `footway` pavés de `cobblestone_ratio` et appliquant `stress_weight_base` / `stress_weight_30kmh`).
+3. **`docs/v1.53/yaml/specs/reg/REG_FLT_DEDUP_01.yaml` (`10 / 45 L` $\rightarrow$ `# VERSION ID: 04`, strictement `<= 45 L`)** :
+   - Enrichir `description` et `implementation` (`core/logic_filter_entity_store.py & core/sql/filter_entity_store/01_dedup_points.sql`) pour préciser que le regroupement H3 Res 15 (`dedup_key_expr`) s'opère sur les dimensions sémantiques résolues `(filter_in_dim1, preserve_dim2)` pour `places_place` et `transit_stop`, et sur `(postcode, street_fr, number, unit)` pour les adresses BOSA (`addresses_address`), plutôt que sur le JSON brut `to_json(misc)`.
+4. **`docs/v1.53/yaml/specs/reg/REG_VAL_05.yaml` (`19 / 45 L` $\rightarrow$ `# VERSION ID: 12`, strictement `<= 45 L`)** :
+   - Enrichir `description` pour documenter le découplage du fallback `r_auto` (`HTTP 200`) vs `r_tc` (`HTTP 400`) dans `_probe_single_parent_route` (`probe_regional_macro_routes`) avec synthèse SQL de `tt_transit_hub_s`, ainsi que le remplacement des prédicats `LIKE` contenant `_` par `starts_with` / `ends_with` / `contains`.
+5. **Règle d'intangibilité `pipeline/*.yaml`** : ne modifier aucun fichier `docs/v1.53/yaml/pipeline/*.yaml` (topologie DAG inchangée, verrouillée par Dimension 8 `[GRAPH DRIFT]`).
+
+---
+
+## 3. Chantier 2 — Garde-Fou Anti-Troncature `toi` $\subseteq$ `dataset` dans `make activate` (`[GLOBAL-CFG-2]` / `[TOOL-DEVEX-05]`)
+
+1. **Implémentation dans `tools/mixins/toggle_aliases/mixin_cli_actions.py` (`101 / 250 L` $\rightarrow$ `# VERSION ID: 03`)** :
+   - Respecter strictement la règle AST des mixins `tools/mixins/` (`1 <= count(def) <= 4`, **zéro `def` imbriqué**, zéro attribut `: Callable`, `cls: Any`).
+   - Ajouter dans `ToggleCliActionsMixin` une méthode `@classmethod def _resolve_and_validate_dataset_bounds(cls: Any, resolved_toi: str, dataset_override: Optional[str], base_config: Dict[str, Any]) -> str:` (ce qui porte `ToggleCliActionsMixin` à `3` méthodes `def` sur un maximum autorisé de `4`) :
+     1. **Résolution de la BBOX du `toi` (`toi_k = f"global.toi_{resolved_toi}"`)** :
+        - Rechercher `toi_k` dans `base_config` puis dans `CONFIG`. Si absent, lever `KeyError(f"[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing bounding box key '{toi_k}'.")`.
+        - Extraire `xmin_toi, ymin_toi, xmax_toi, ymax_toi = [float(v) for v in toi_bbox]`.
+     2. **Déduction automatique du `dataset` lorsque `dataset_override` est omis (`None` ou `""`)** :
+        - Si `dataset_override` est fourni explicitement (non vide), `resolved_dataset = dataset_override.strip()`.
+        - Sinon (`dataset_override` omis) :
+          * Si `f"global.toi_{resolved_toi}"` existe (cas nominal où le `toi` possède son propre identifiant de dataset comme `uccle_churchill`, `brussels`, `uccle_commune`, `belgium`), ou si le dataset par défaut `cfg_ds` de `base_config["ingest_overture_transit.overture_source_dataset"]` ne couvre pas intégralement `toi_bbox`, sélectionner automatiquement **`resolved_toi`** (ou, si `resolved_toi` n'est pas un dataset mais qu'un `toi_<cand>` dans `base_config`/`CONFIG` couvre `toi_bbox`, le plus petit `cand` couvrant 100 % de `toi_bbox` selon `(b[2] - b[0]) * (b[3] - b[1])`).
+     3. **Validation bloquante de l'inclusion spatiale `toi` $\subseteq$ `dataset` (`[GLOBAL-CFG-2]` / `[TOOL-DEVEX-05]`)** :
+        - Résoudre la BBOX du `dataset` via `ds_k = f"global.toi_{resolved_dataset}"` dans `base_config` puis `CONFIG`. Si `ds_k` est introuvable, lever `KeyError(f"[GLOBAL-CFG-2] [TOOL-DEVEX-05] Unknown dataset bounding box key '{ds_k}'.")`.
+        - Extraire `xmin_ds, ymin_ds, xmax_ds, ymax_ds = [float(v) for v in ds_bbox]`.
+        - Si `xmin_ds > xmin_toi or ymin_ds > ymin_toi or xmax_ds < xmax_toi or ymax_ds < ymax_toi` :
+          lever immédiatement :
+          ```python
+          raise ValueError(
+              f"[GLOBAL-CFG-2] [TOOL-DEVEX-05] Spatial truncation guard: dataset '{resolved_dataset}' "
+              f"BBOX {ds_bbox} does not fully cover toi '{resolved_toi}' BBOX {toi_bbox}."
+          )
+          ```
+   - Appeler `resolved_dataset = cls._resolve_and_validate_dataset_bounds(resolved_toi, dataset_override, base_config)` dans `generate_override_file`.
+   - Mettre à jour le docstring de `ToggleCliActionsMixin` et de `tools/toggle_aliases.py` (`# VERSION ID: 25`) pour inclure `[GLOBAL-CFG-2]` et `[TOOL-DEVEX-05]`.
+
+2. **Mise à jour de `docs/v1.53/yaml/specs/global_arc/GLOBAL_CFG_02.yaml` (`10 / 45 L` $\rightarrow$ `# VERSION ID: 03`) & Création de `docs/v1.53/yaml/specs/tool/TOOL_DEVEX_05.yaml` (`<= 45 L`, `# VERSION ID: 01`)** :
+   - Dans `docs/v1.53/yaml/specs/global_arc/GLOBAL_CFG_02.yaml` : enrichir `description` et `implementation` (`config/ini/00_global.ini, config/ini/01_global_routing_cube.ini & tools/mixins/toggle_aliases/mixin_cli_actions.py`) pour mentionner le garde-fou d'inclusion spatiale `toi` $\subseteq$ `dataset` lors de l'activation CLI.
+   - Créer `docs/v1.53/yaml/specs/tool/TOOL_DEVEX_05.yaml` (`11 / 45 L`) :
+     ```yaml
+     specifications:
+       - id: "TOOL-DEVEX-05"
+         perimeters:
+           - "DEVEX"
+           - "GLOBAL"
+         title: "Spatial BBOX Inclusion Guardrail (toi <= dataset) in make activate"
+         description: "Impose dans make activate (tools/toggle_aliases.py) la validation bloquante d'inclusion spatiale BBOX (xmin_ds <= xmin_toi, ymin_ds <= ymin_toi, xmax_ds >= xmax_toi, ymax_ds >= ymax_toi) entre le TOI cible et le dataset Overture sélectionné (ou déduit automatiquement depuis toi lorsque dataset= est omis), levant une ValueError taguée [GLOBAL-CFG-2] [TOOL-DEVEX-05] en cas de troncature."
+         implementation: "tools/toggle_aliases.py, tools/mixins/toggle_aliases/mixin_cli_actions.py, config/ini/00_global.ini & config/ini/01_global_routing_cube.ini"
+         test_binding: "test_TOOL_DEVEX_05_activate_toi_dataset_bounds.py"
+     ```
+
+3. **Création du test unitaire `1:1` `tests/tool/devex_cli/test_TOOL_DEVEX_05_activate_toi_dataset_bounds.py` (`<= 250 L`, `1` seule méthode `def test_*`)** :
+   - **Attention au garde-fou `[GLOBAL-ARC-31]` (`test_GLOBAL_ARC_31_guardrails.py` L52–53)** : aucun fichier `test_*.py` ne doit être placé directement à la racine de `tests/tool/` (`stray test_*.py`). Le fichier doit obligatoirement résider dans le sous-package `tests/tool/devex_cli/test_TOOL_DEVEX_05_activate_toi_dataset_bounds.py` (résolu automatiquement via `tests_dir.rglob(token)` par `test_GLOBAL_ARC_30_test_binding_sync.py`).
+   - Dans `TestToolDevex05ActivateToiDatasetBounds(DevexCliSuiteMixin, BaseGeoETLTest)` -> `def test_TOOL_DEVEX_05_activate_toi_dataset_bbox_inclusion_guard(self) -> None:` :
+     1. Configurer un environnement INI de test contenant `toi_uccle_churchill = [4.3400, 50.8080, 4.3750, 50.8180]`, `toi_uccle_commune = [4.3100, 50.7600, 4.4000, 50.8300]` et `toi_brussels = [4.2200, 50.7000, 4.5200, 50.9300]`, avec `overture_source_dataset = uccle_churchill` par défaut dans `ingest_overture_transit.ini`.
+     2. Vérifier que `toi_override="brussels"` + `dataset_override="uccle_churchill"` lève `pytest.raises(ValueError, match=r"\[GLOBAL-CFG-2\].*\[TOOL-DEVEX-05\]")`.
+     3. Vérifier que `toi_override="uccle_commune"` + `dataset_override="uccle_churchill"` lève également `ValueError` taguée `[GLOBAL-CFG-2]`.
+     4. Vérifier que `toi_override="brussels"` + `dataset_override="brussels"` réussit et écrit `active_toi = brussels` et `overture_source_dataset = brussels`.
+     5. Vérifier que `toi_override="brussels"` avec `dataset_override=None` (`dataset` omis) déduit automatiquement `overture_source_dataset = brussels` (au lieu de garder `uccle_churchill`) et réussit.
+     6. Vérifier que `toi_override="uccle_churchill"` + `dataset_override="brussels"` (`toi` strictement inclus dans un `dataset` plus large) réussit et écrit `active_toi = uccle_churchill` et `overture_source_dataset = brussels`.
+
+---
+
+## 4. Chantier 3 — Améliorations DevEx (`meta_prompt.yaml`, `docs/v1.53/prompt_initio.txt`, `makefiles/01_pipeline_devex.mk`, `makefiles/03_qa_release.mk`, `test_TOOL_DEVEX_04_export_codebase_modes.py`)
+
+Appliquer *in-place* les 6 améliorations suivantes :
+
+1. **Suppression des numéros de version codés en dur (`v1.51` / `v1.52` / `v1.47`)** :
+   - Dans **`meta_prompt.yaml` (`# VERSION ID: 22 -> 23`)** : remplacer les 4 occurrences résiduelles de `docs/v1.53/` (lignes 25, 74, 80, 86) par `docs/v${VERSION}/`.
+   - Dans **`makefiles/03_qa_release.mk` (`# VERSION ID: 15 -> 16`)** : remplacer `docs/v1.53/yaml` (ligne 25) par `docs/v$${VERSION}/yaml` et étendre `update_paths` (ligne 118) pour synchroniser également tout chemin versionné éventuel si demandé.
+   - Dans **`docs/v1.53/prompt_initio.txt`** : conserver la ligne 1 `# docs/v1.53/prompt_initio.txt` (exigée par `validate_file_header`) et utiliser `docs/v${VERSION}/` dans les directives génériques.
+
+2. **Nouvelle section `run_audit_protocol` dans `meta_prompt.yaml`** :
+   - Ajouter la section racine `run_audit_protocol:` dans `meta_prompt.yaml` (et vérifier dans `test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` que `"run_audit_protocol" in meta_doc`) :
+     * Interdire formellement la lecture intégrale des bundles monolithiques (`tmp/validation_ISO_*.txt` et `tmp/export_geo-etl_full_*.txt`) lors d'un audit de run.
+     * Imposer la lecture ciblée des rapports individuels `data/runs/ISO_*/**/reports/*.txt` et l'exécution de requêtes DuckDB agrégées en lecture seule sur les `.parquet` du run (`data/runs/ISO_*/**/*.parquet`).
+
+3. **Absence de `make export` automatique dans `agy-inv` / `agy-run` & Élimination du fichier parasite `tmp/export_geo-etl_full_v*.txt` lors de `pytest`** :
+   - Dans **`makefiles/01_pipeline_devex.mk` (`# VERSION ID: 08 -> 09`)** : documenter explicitement dans l'en-tête de `agy-inv` / `agy-run` que `make export` (`tmp/export_geo-etl_full_v*.txt`) n'est jamais appelé par `agy-inv` ni `agy-run` (seul `sync_repo_tree()` met à jour `tmp/repo_tree.txt` aux 4 bornes), `make export` restant une cible manuelle à la demande.
+   - Dans **`tests/tool/night_auditor/test_TOOL_DEVEX_04_export_codebase_modes.py` (`79 / 250 L` $\rightarrow$ `# VERSION ID: 08`)** : aux lignes 51–55, supprimer `Path(f"tmp/export_geo-etl_full_{ver}.txt")` dans un bloc `try ... finally: Path(f"tmp/export_geo-etl_full_{ver}.txt").unlink(missing_ok=True)` afin que l'exécution de `make check-q` ne laisse plus jamais de fichier `tmp/export_geo-etl_full_v*.txt` sur le disque !
+
+4. **Règle explicite de couplage `toi` / `dataset` dans la matrice CLI de `docs/v1.53/prompt_initio.txt`** :
+   - Mettre à jour la matrice CLI et les règles de `docs/v1.53/prompt_initio.txt` pour documenter le couple explicite `make activate aliases="0-52" toi=brussels dataset=brussels` (et `toi=uccle_churchill dataset=uccle_churchill`) ainsi que le garde-fou bloquant d'inclusion BBOX `toi` $\subseteq$ `dataset` (`[GLOBAL-CFG-2]` / `[TOOL-DEVEX-05]`).
+
+5. **Gestion native des fichiers proches du plafond fractal (`NEAR`) dans `meta_prompt.yaml` (`known_pitfalls`)** :
+   - Ajouter dans `meta_prompt.yaml` (`known_pitfalls`) l'entrée `FRACTAL_NEAR_CEILING_ISO_LINE_EDIT` (`tags: ["GLOBAL-ARC-31"]`, `file: "tools/audit_fractal.py"`) imposant de vérifier systématiquement la marge `(MAXL - NL)` dans `tmp/repo_tree.txt` avant toute édition d'un fichier `.sql` (`<= 120L`) ou `.py` (`<= 350L` / `250L`) en zone `NEAR` (ex: `02_tt_matrix_and_edges.sql` et `03_bosa_3d_and_final_tables.sql` à `119/120L` $\rightarrow$ édition strictement à iso-lignes ou compression).
+
+6. **Règle systématique de rapport `.md` dans `agy-run` (`meta_prompt.yaml`, `docs/v1.53/prompt_initio.txt`, `docs/prompts/run.txt`)** :
+   - Inscrire dans `meta_prompt.yaml` (`methodology_and_memory_limits` / `run_audit_protocol`), `docs/v1.53/prompt_initio.txt` et `docs/prompts/run.txt` que toute exécution `make agy-run om=<slug>` (qu'elle soit en lecture seule ou en remédiation) doit produire un rapport structuré `tmp/audit_report_<slug>.md` (ou `tmp/report_<slug>.md`) résumant les constats, les fichiers modifiés, le statut `4/4 OK` de `make check-q` et les métriques de validation.
+
+---
+
+## 5. Séquence d'Exécution Directe sur Disque & Livrable `tmp/audit_report_lot_6_gap_closure_devex.md`
+1. Appliquer *in-place* les modifications des Chantiers 1, 2 et 3 en incrémentant `# VERSION ID: XX` sur chaque fichier touché.
+2. Supprimer tout fichier d'export monolithique résiduel : `rm -f tmp/export_geo-etl_full_v*.txt`.
+3. Exécuter `python tools/sync_headers.py && make tree && make check-q` et vérifier **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST` — `102 passed`) et l'absence de `tmp/export_geo-etl_full_v*.txt`.
+4. Rédiger le rapport complet de clôture dans **`tmp/audit_report_lot_6_gap_closure_devex.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_lot_6_gap_closure_devex.md -->` / `<!-- VERSION ID: 01 -->`), puis relancer `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK`).
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
@@ -155,44 +174,46 @@ Dresser les **4 tables exhaustives de référence** pour le handoff vers le dép
 ================================================================================
 🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE CIBLÉES PAR OM (FAST-TRACK SUR TUXEDO2)
 ================================================================================
-Pour valider chaque brique directement sur `tuxedo2` dans `/app` (sans étudier les rapports ASCII avant la fin de l'OM #8), exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes, le contrôle QA global et le smoke-run correspondant à l'OM actif :
+Pour valider chaque brique directement sur `tuxedo2` dans `/app` (sans étudier les rapports ASCII avant la fin de l'OM #8), exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes, le contrôle QA global et le smoke-run correspondant à l'OM actif (en couplant explicitement `toi=<cible> dataset=<cible>`, protégé par le garde-fou bloquant d'inclusion BBOX `toi` $\subseteq$ `dataset` `[GLOBAL-CFG-2]` / `[TOOL-DEVEX-05]`) :
 
 | OM | Périmètre DAG (`aliases`) | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Smoke-Run ETL Ciblé (génère Parquets & Rapports sans les lire) |
 | :--- | :--- | :--- | :--- | :--- |
-| **OM #1** | `aliases="0"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_DL_01 or GLOBAL_ARC_04 or GLOBAL_ARC_31"` | `make activate aliases="0" toi=uccle_churchill && make etl` |
-| **OM #2** | `aliases="10-12"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_H3_SCH_01 or REG_FLT or REG_GEO_04"` | `make activate aliases="10-12" toi=uccle_churchill && make etl` |
-| **OM #3** | `aliases="15"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_DL_01_division or REG_H3_OVL_01"` | `make activate aliases="15" toi=uccle_churchill && make etl` |
-| **OM #4A** | `aliases="18"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_SUPER_01 or REG_H3_SCH_03"` | `make activate aliases="18" toi=uccle_churchill && make etl` |
-| **OM #4B** | `aliases="19"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_SUPER_01"` | `make activate aliases="19" toi=uccle_churchill && make etl` |
-| **OM #5** | `aliases="20,21"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_SUPER_01 or REG_H3_SCH_03"` | `make activate aliases="20,21" toi=uccle_churchill && make etl` |
-| **OM #6** | `aliases="30-34"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_VAL_05 or GLOBAL_ARC_45"` | `make activate aliases="30-34" toi=uccle_churchill && make etl` |
-| **OM #7** | `aliases="35-37"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_VAL_05 or REG_H3_SCH_02_03"` | `make activate aliases="35-37" toi=uccle_churchill && make etl` |
-| **OM #8** | `aliases="38,52"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_VAL_05 or REG_WIDE_01 or REG_H3_SCH_03"` | `make activate aliases="38,52" toi=uccle_churchill && make etl` |
-| **POST-OM #8** | **Audit Global Consolidé** | `python tools/sync_headers.py && make check-q` | `make test` | `make export_validate` *(étude approfondie des rapports de 00 à 52)* |
+| **OM #1** | `aliases="0"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_DL_01 or GLOBAL_ARC_04 or GLOBAL_ARC_31"` | `make activate aliases="0" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #2** | `aliases="10-12"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_H3_SCH_01 or REG_FLT or REG_GEO_04"` | `make activate aliases="10-12" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #3** | `aliases="15"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_DL_01_division or REG_H3_OVL_01"` | `make activate aliases="15" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #4A** | `aliases="18"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_SUPER_01 or REG_H3_SCH_03"` | `make activate aliases="18" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #4B** | `aliases="19"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_SUPER_01"` | `make activate aliases="19" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #5** | `aliases="20,21"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_SUPER_01 or REG_H3_SCH_03"` | `make activate aliases="20,21" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #6** | `aliases="30-34"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_VAL_05 or GLOBAL_ARC_45"` | `make activate aliases="30-34" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #7** | `aliases="35-37"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_VAL_05 or REG_H3_SCH_02_03"` | `make activate aliases="35-37" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #8** | `aliases="38,52"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_VAL_05 or REG_WIDE_01 or REG_H3_SCH_03"` | `make activate aliases="38,52" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **SCALE-UP BRUSSELS** | `aliases="0-52"` | `python tools/sync_headers.py && make check-q` | `make test k="TOOL_DEVEX_05 or GLOBAL_CFG_02"` | `make activate aliases="0-52" toi=brussels dataset=brussels && make etl` |
+| **POST-OM #8** | **Audit Global Consolidé** | `python tools/sync_headers.py && make check-q` | `make test` | Lecture ciblée `data/runs/ISO_*/**/reports/*.txt` + requêtes DuckDB RO sur `.parquet` |
 
 ================================================================================
 🛑 RÈGLES ABSOLUES & GARDES-FOUS (WORKFLOW NATIF AGY CLI SUR TUXEDO2 & RÈGLE DE L'EXISTANT)
 ================================================================================
 - ÉDITION DIRECTE SUR LE DISQUE DANS `/app` VIA `agy` CLI (`--dangerously-skip-permissions`) :
   - Opère directement sur les fichiers du dépôt dans `/app` sur `tuxedo2` (zéro logique tronquée `# ... reste du code ...`).
-  - Ne lis jamais les exports massifs `tmp/export_*.txt` : inspecte uniquement les fichiers sources, contrats YAML, CSV et tests ciblés par l'OM actif. Pour inspecter rapidement l'arborescence complète ou filtrée du dépôt sans contenu de fichier, utilise `make tree` (`$(MAKE) export tree=1 all=1` -> `tmp/repo_tree.txt`) ou `make export tree=1 incl="core/sql,config/csv"` (voir `make help`).
-  - Référence `make export` & `make tree` (`tools/export_codebase.py`) :
-    - `make export [v=vX.XX] [tree=0|1] [all=1] [yaml=1] [incl="dir1,file2"] [excl="pat1,pat2"] [out="path"]` : lorsque `tree=1`, transmet `--tree-only` à `tools/export_codebase.py` et écrit uniquement l'en-tête de synthèse et le bloc `PROJECT DIRECTORY TREE` dans `tmp/repo_tree.txt` (par défaut si `out=` n'est pas fourni), en respectant 100 % des filtres (`incl`, `excl`, `yaml`, `all`). Lorsque `tree=0` (défaut), génère l'archive complète dans `tmp/export_geo-etl_full_<v>.txt`.
-    - `make tree [incl="..."] [excl="..."] [out="..."]` : raccourci pour `make export tree=1 all=1` énumérant par défaut l'intégralité du dépôt (`docs/v1.53/yaml/`, `config/contracts/`, `config/csv/`, `config/ini/`, `core/`, `executors/`, `tools/`, `tests/`) dans `tmp/repo_tree.txt`.
+  - Ne lis jamais les exports monolithiques `tmp/export_*.txt` ni `tmp/validation_ISO_*.txt` : consulte `tmp/repo_tree.txt` en une seule passe, inspecte uniquement les fichiers sources, contrats YAML, CSV, tests et rapports individuels `data/runs/ISO_*/**/reports/*.txt` ciblés par l'OM actif, et interroge les `.parquet` en lecture seule via DuckDB.
+  - Référence `make tree` & `make export` (`tools/export_codebase.py`) :
+    - `make tree [incl="..."] [excl="..."] [out="..."]` : raccourci pour `make export tree=1 all=1` énumérant l'intégralité du dépôt (`docs/v${VERSION}/yaml/`, `config/contracts/`, `config/csv/`, `config/ini/`, `core/`, `executors/`, `tools/`, `tests/`) dans `tmp/repo_tree.txt`. Synchronisé automatiquement aux 4 bornes de `make agy-inv` et `make agy-run`.
+    - `make export` (avec `tree=0`) reste une cible manuelle à la demande et n'est jamais invoquée automatiquement par `agy-inv` ni `agy-run`.
+  - Garde-fou d'inclusion spatiale BBOX (`[GLOBAL-CFG-2]` / `[TOOL-DEVEX-05]`) : lors de `make activate`, la BBOX du `dataset` sélectionné (ou déduit automatiquement du `toi` si `dataset=` est omis) doit couvrir 100 % de la BBOX du `toi` (`toi` $\subseteq$ `dataset`), sinon une `ValueError` taguée `[GLOBAL-CFG-2] [TOOL-DEVEX-05]` interrompt immédiatement l'activation.
+  - Rapport `.md` systématique : toute exécution `make agy-run om=<slug>` doit persister un rapport structuré `tmp/audit_report_<slug>.md` (ou `tmp/report_<slug>.md`) résumant les constats, les fichiers modifiés, le statut `4/4 OK` de `make check-q` et les métriques de validation.
   - Fais suivre systématiquement toute édition de fichiers sur le disque par :
     1. `python tools/sync_headers.py`
-    2. `make check-q` (qui appelle `tools/run_patches.py --check-q` et vérifie `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`)
-    3. Le smoke-run Fast-Track : `make activate aliases="..." toi=uccle_churchill && make etl`
+    2. `make tree && make check-q` (qui appelle `tools/run_patches.py --check-q` et vérifie `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`)
+    3. Le smoke-run Fast-Track : `make activate aliases="..." toi=uccle_churchill dataset=uccle_churchill && make etl` (sauf OM purement documentaire/outillage `tools/`).
 - RÈGLE D'OR DE L'EXISTANT (CROISSANCE IN-PLACE PERMISE, ZÉRO FUSION) :
   - **Interdiction formelle de fusionner des micro-fichiers existants entre eux** ou de toucher aux fichiers situés hors du périmètre fonctionnel de l'OM actif.
-  - **Liberté et obligation d'agrandir les fichiers existants *in-place*** : lorsqu'un fichier existant (`core/`, `executors/`, `core/sql/`, `tests/`, `tools/`) doit évoluer pour l'OM actif, enrichis-le directement sur place jusqu'aux plafonds fractals (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`) au lieu de découper la logique dans de nouveaux micro-fichiers ou mixins supplémentaires.
-- PLAFONDS FRACTALS (`00_global.ini` v32) & RÈGLE STRICTE `DOSSIER == <dag_id>` (`[GLOBAL-ARC-31]`) :
+  - **Liberté et obligation d'agrandir les fichiers existants *in-place*** : lorsqu'un fichier existant (`core/`, `executors/`, `core/sql/`, `tests/`, `tools/`) doit évoluer pour l'OM actif, enrichis-le directement sur place jusqu'aux plafonds fractals (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`) en vérifiant au préalable la marge `(MAXL - NL)` dans `tmp/repo_tree.txt` (édition à iso-lignes obligatoire pour les fichiers en zone `NEAR`).
+- PLAFONDS FRACTALS (`00_global.ini`) & RÈGLE STRICTE `DOSSIER == <dag_id>` (`[GLOBAL-ARC-31]`) :
   - Plafonds de lignes : `PROD <= 350L` (`max_lines_python <= 400L`), `SQL <= 120L`, `TOOL <= 250L`, `TEST <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`.
-  - Mixins orthogonaux (`core/mixins/`, `executors/mixins/`, `tools/mixins/`) : `1 <= count(def) <= 4`, zéro héritage entre mixins frères.
+  - Mixins orthogonaux (`core/mixins/`, `executors/mixins/`, `tools/mixins/`) : `1 <= count(def) <= 4`, zéro `def` imbriqué, zéro héritage entre mixins frères.
   - `core/utils/` : les fichiers à la racine (`core/utils/utils_*.py`) sont de pures façades (`0 def`), et chaque micro-module dans un sous-package (`core/utils/<pkg>/*.py`) doit compter entre `1` et `4` fonctions `def` maximum (`<= 350` lignes).
   - Tout sous-dossier dans `core/mixins/` et `core/sql/` doit porter **exactement** le nom d'un `<dag_id>` actif de `dag.execution_order` (ou `base_*`). Zéro fichier `.sql` à plat dans `core/sql/`.
-  - Utilise systématiquement `self.render_sql(sql_template, **params)` pour formater les fichiers `.sql`.
-  - Chaque fichier de test `tests/**/test_*.py` contient strictement `1` méthode `def test_*` dans une classe `Test*` héritant de `BaseGeoETLTest` ou `BaseValhallaTest`.
+  - Chaque fichier de test `tests/**/test_*.py` doit résider dans un sous-package thématique (`tests/<cat>/<subpkg>/test_*.py`, jamais à plat dans `tests/tool/` ou `tests/reg/`) et contenir strictement `1` méthode `def test_*` dans une classe `Test*` héritant de `BaseGeoETLTest` ou `BaseValhallaTest`.
 - EN-TÊTES 2 LIGNES OBLIGATOIRES (`DECOUPLED_MICRO_VERSIONING`) :
   - L'en-tête de CHAQUE fichier (y compris `config/csv/*.csv`) doit contenir sur ses 2 premières lignes (ou après le shebang) son chemin exact (`# chemin/fichier.ext`) et `# VERSION ID: XX` (incrémenté à chaque modification et validé via `python tools/sync_headers.py`).
 - NOMENCLATURE `id`, TAGS `[GLOBAL-ARC-X]`/`[REG-X]`/`[TOOL-X]`, FAIL-FAST STRICT & BILINGUISME STRICT :
@@ -202,31 +223,18 @@ Pour valider chaque brique directement sur `tuxedo2` dans `/app` (sans étudier 
   - Bilinguisme strict : code, HTML, SQL, en-têtes documentaires des CSV, variables, commentaires et docstrings 100 % en anglais ; chat et champs `description` / `business_logic` des YAML en français.
 
 ================================================================================
-🚀 MODE OPÉRATOIRE DE LA SESSION (EXÉCUTION DIRECTE SUR DISQUE VIA AGY CLI + FAST-TRACK PAR OM + AUDIT FINAL POST-OM #8)
+🚀 MODE OPÉRATOIRE DE LA SESSION (EXÉCUTION DIRECTE SUR DISQUE VIA AGY CLI + RAPPORT .MD SYSTÉMATIQUE)
 ================================================================================
 RÈGLE DE CACHE : Conserve strictement le même modèle et niveau de réflexion (`Argon + High`) du début à la fin d'un OM dans un fil de discussion dédié. Ne demande JAMAIS de changer de modèle ou de mode de réflexion en cours de session (invalidation du KV-Cache).
 
 Étape 1 : Diagnostic Ciblé & Plan d'Édition In-Place
-- Inspecte directement sur le disque dans `/app` uniquement les fichiers du périmètre de l'OM actif.
-- Identifie les angles morts critiques (alignement `docs/v1.53`, garde-fous `audit_workspace.py`, compatibilité des mocks) et privilégie systématiquement la croissance *in-place* des fichiers existants (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`).
+- Consulte `tmp/repo_tree.txt` en une seule passe pour vérifier les marges `(MAXL - NL)` et inspecte directement dans `/app` uniquement les fichiers du périmètre de l'OM actif.
 
 Étape 2 : Édition Directe sur le Disque dans `/app`
-- Applique directement les créations, modifications *in-place* et suppressions de fichiers dans `/app` via `agy` CLI (`--dangerously-skip-permissions`) en incrémentant le `# VERSION ID: XX` de chaque fichier modifié.
+- Applique directement les créations, modifications *in-place* et suppressions de fichiers dans `/app` en incrémentant le `# VERSION ID: XX` de chaque fichier modifié.
 
 Étape 3 : Synchronisation des En-têtes & Validation QA (`4/4 OK`)
-- Exécute systématiquement :
-  1. `python tools/sync_headers.py`
-  2. `make check-q` (qui appelle `tools/run_patches.py --check-q` et exécute `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
-- Si l'un des 4 contrôles échoue (`FAIL`), analyse immédiatement le rapport d'erreur (`last_error_report.txt` ou sortie console), corrige les fichiers sur le disque et relance `python tools/sync_headers.py && make check-q` jusqu'à obtenir `4/4 OK`.
+- Exécute systématiquement `python tools/sync_headers.py && make tree && make check-q` (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`) jusqu'à obtenir `4/4 OK`.
 
-Étape 4 : Smoke-Run Fast-Track & Clôture de l'OM
-- Dès que `make check-q` affiche `4/4 OK`, exécute le smoke-run Fast-Track de la Matrice :
-  `make activate aliases="<aliases_OM>" toi=uccle_churchill && make etl` (sans `make export_validate` pour les OM #1 à #7).
-- Présente un récapitulatif concis contenant :
-  1. La table des fichiers impactés (`Chemin`, `Opération [SCOPE | ACTION]`, `Justification`).
-  2. Le résultat `4/4 OK` de `make check-q` et le statut du smoke-run `make etl`.
-  3. La commande `git add . && git commit -m "feat(omX): ..."` pour clore l'OM et passer à l'OM suivant.
-
-Étape 5 (Uniquement après validation de l'**OM #8** — POST-OM #8) : Grand Audit Métier & Topologique Consolidé (`00` à `52`)
-- Une fois l'OM #8 validé localement (`4/4 OK` + smoke-run), exécute `make export_validate` pour générer `tmp/validation_ISO_*.txt`.
-- Analyse alors en profondeur l'intégralité des rapports d'audit (`01_report_*.txt`) des étapes `00`, `10`, `11`, `12`, `15`, `18`, `19`, `20`, `21`, `30..34`, `35..37`, `38` et `52` ainsi que le Delta Contrat CQRS vers `geo-etl-qa` (`[GLOBAL-ARC-34]`).
+Étape 4 : Smoke-Run Fast-Track, Rapport `.md` & Clôture de l'OM
+- Exécute le smoke-run Fast-Track de la Matrice (si étapes DAG impactées) et rédige systématiquement le rapport `tmp/audit_report_<om_slug>.md` (ou `tmp/report_<om_slug>.md`) résumant les constats, les fichiers impactés, le résultat `4/4 OK` de `make check-q` et la commande `git add -A && git commit -m "..."`.

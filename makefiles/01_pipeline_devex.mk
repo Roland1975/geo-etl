@@ -1,5 +1,5 @@
 # makefiles/01_pipeline_devex.mk
-# VERSION ID: 08
+# VERSION ID: 09
 
 .PHONY: etl activate view night-audit om-agy agy-inv agy-run
 
@@ -63,8 +63,13 @@ om-agy:
 # - Dual timeout guardrails: idle_timeout=600.0s (inactivity) & max_timeout=3600.0s
 #   (overrideable via timeout=... or AGY_TIMEOUT).
 # - Pipeline smoke-runs triggered during Phase 2 always run through the official
-#   dispatcher (`make activate aliases="..." toi=uccle_churchill && make etl`)
+#   dispatcher (`make activate aliases="..." toi=uccle_churchill dataset=uccle_churchill && make etl`)
 #   or stage executors (`exec_<stage>.py`).
+# - Zero automatic full codebase export: `make export` (`tmp/export_geo-etl_full_v*.txt`)
+#   is never invoked by `agy-inv` or `agy-run` (only `sync_repo_tree()` updates
+#   `tmp/repo_tree.txt` at the 4 bounds); `make export` remains a manual on-demand target.
+# - Every `make agy-run om=<om>` execution persists a structured Markdown report in
+#   `tmp/audit_report_<om>.md` (or `tmp/report_<om>.md`).
 # - Dual timestamped PTY logs (clean stream .thinking.log & raw stream .raw.log):
 #   tmp/agy_logs/v<VERSION>_<om>_<inv|run>_<YYYYMMDD_HHMMSS>.{thinking,raw}.log
 # ==============================================================================

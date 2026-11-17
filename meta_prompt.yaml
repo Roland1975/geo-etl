@@ -1,5 +1,5 @@
 # meta_prompt.yaml
-# VERSION ID: 22
+# VERSION ID: 23
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
   description: "Directives absolues pour l'agent agy CLI sur tuxedo2. Ce fichier verrouille une session mono-modèle (Argon + High) pour préserver le KV-Cache et calibre formellement l'exécution directe sur disque de la refonte en 8 OM sur le projet GEO ETL."
@@ -7,7 +7,7 @@ document:
 ai_directives:
   absolute_rules:
     - id: "DIRECT_DISK_EDIT_ZERO_PLACEHOLDER"
-      rule: "Édite directement les fichiers sur le disque dans /app via agy CLI (en mode autonome --dangerously-skip-permissions). Ne génère JAMAIS de logique tronquée ('# ... reste du code ...'). Toute modification sur le disque doit être suivie systématiquement de 'python tools/sync_headers.py' et 'make check-q' (qui appelle tools/run_patches.py --check-q), puis du smoke-run Fast-Track 'make activate aliases=\"...\" toi=uccle_churchill && make etl'. Dans le chat, affiche une table récapitulative concise ([FULL FILE | CREATE/MODIFY/DELETE] ou [FUNCTION SCOPE | CREATE/MODIFY/DELETE]) et le statut des contrôles QA."
+      rule: "Édite directement les fichiers sur le disque dans /app via agy CLI (en mode autonome --dangerously-skip-permissions). Ne génère JAMAIS de logique tronquée ('# ... reste du code ...'). Toute modification sur le disque doit être suivie systématiquement de 'python tools/sync_headers.py' et 'make check-q' (qui appelle tools/run_patches.py --check-q), puis du smoke-run Fast-Track 'make activate aliases=\"...\" toi=uccle_churchill dataset=uccle_churchill && make etl'. Dans le chat, affiche une table récapitulative concise ([FULL FILE | CREATE/MODIFY/DELETE] ou [FUNCTION SCOPE | CREATE/MODIFY/DELETE]) et le statut des contrôles QA."
 
     - id: "SINGLE_MODEL_SESSION_LOCK"
       rule: "VERROU MONO-MODÈLE & KV-CACHE : Conserve strictement le même modèle et niveau de réflexion (Argon + High) du début à la fin d'un OM dans un fil de discussion dédié. Ne demande JAMAIS à l'utilisateur de changer de modèle ou de mode de réflexion en cours de session (invalidation du KV-Cache) et n'affiche aucun bandeau de bascule de modèle."
@@ -22,7 +22,7 @@ ai_directives:
       rule: "Interdiction formelle d'utiliser 'idx', 'alias_XX__*' ou 'step_X' pour désigner une étape du DAG dans le code, les logs, les docstrings ou les commentaires. Utilise exclusivement la clé primaire immuable 'id' (ex: 'ingest_overture_transit', 'build_division_store')."
 
     - id: "SSOT_YAML_AND_CSV_COMPLIANCE"
-      rule: "Le code généré doit se soumettre strictement aux définitions de config/contracts/*.yaml, de config/csv/*_cfg.csv et des spécifications métier micro-fractalisées sous docs/v1.51/yaml/. Tu n'inventes aucune colonne, aucune résolution H3, ni aucune catégorie sémantique qui n'y soit explicitement définie."
+      rule: "Le code généré doit se soumettre strictement aux définitions de config/contracts/*.yaml, de config/csv/*_cfg.csv et des spécifications métier micro-fractalisées sous docs/v${VERSION}/yaml/. Tu n'inventes aucune colonne, aucune résolution H3, ni aucune catégorie sémantique qui n'y soit explicitement définie."
 
     - id: "TAG_DRIVEN_TRACEABILITY"
       rule: "Maintiens rigoureusement la nomenclature [GLOBAL-ARC-X], [REG-X], [GLOBAL-CFG-X], [TOOL-X]. Alignement absolu Code/YAML/CSV/Tests/Tags. Chaque exception levée dans le code de production doit contenir un tag entre crochets."
@@ -52,6 +52,24 @@ ai_directives:
     - id: "CQRS_QA_HANDOFF"
       rule: "[GLOBAL-ARC-34] À la clôture finale (OM #8), synthétise le 'Delta Contrat CQRS -> geo-etl-qa' et lance l'audit consolidé des rapports générés par les 8 OM ('make export_validate')."
 
+    - id: "SYSTEMATIC_MD_REPORT_ON_AGY_RUN"
+      rule: "Toute exécution 'make agy-run om=<slug>' (qu'elle soit en lecture seule ou en remédiation) doit persister un rapport structuré 'tmp/audit_report_<slug>.md' (ou 'tmp/report_<slug>.md') résumant les constats, les fichiers modifiés, le statut 4/4 OK de 'make check-q' et les métriques de validation."
+
+run_audit_protocol:
+  forbid_monolithic_bundles:
+    - "tmp/validation_ISO_*.txt"
+    - "tmp/export_geo-etl_full_*.txt"
+  targeted_inspection_sources:
+    - "data/runs/ISO_*/**/reports/*.txt"
+    - "data/runs/ISO_*/**/*.parquet (requêtes DuckDB agrégées en lecture seule)"
+  mandatory_deliverable: "tmp/audit_report_<om_slug>.md (ou tmp/report_<om_slug>.md)"
+  rule: >
+    Lors d'un audit de run ou d'une session agy-run, il est formellement interdit de lire
+    intégralement les bundles monolithiques tmp/validation_ISO_*.txt et tmp/export_geo-etl_full_*.txt.
+    Inspecte exclusivement les rapports ASCII individuels data/runs/ISO_*/**/reports/*.txt et
+    exécute des requêtes DuckDB agrégées en lecture seule sur les fichiers .parquet du run,
+    puis consigne systématiquement le rapport structuré dans tmp/audit_report_<om_slug>.md.
+
 ast_symbol_tree_guide:
   path: "tmp/repo_tree.txt"
   command: "make tree"
@@ -71,19 +89,19 @@ ast_symbol_tree_guide:
 spec_routing_index:
   add_or_update_dag_stage:
     specs: ["GLOBAL-CFG-2", "REG-GEN-SRC-01", "GLOBAL-ARC-10", "GLOBAL-ARC-11", "GLOBAL-ARC-14", "GLOBAL-ARC-20", "GLOBAL-ARC-30", "GLOBAL-ARC-36", "GLOBAL-ARC-43", "GLOBAL-ARC-49", "GLOBAL-ARC-50", "TOOL-AUDIT-00"]
-    transverse_files: ["config/ini/00_global.ini", "config/ini/<stage_id>.ini", "docs/v1.51/yaml/pipeline/<stage_id>.yaml", "tools/mixins/audit_workspace/mixin_stray_scanner.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py", "tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py"]
+    transverse_files: ["config/ini/00_global.ini", "config/ini/<stage_id>.ini", "docs/v${VERSION}/yaml/pipeline/<stage_id>.yaml", "tools/mixins/audit_workspace/mixin_stray_scanner.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py", "tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py"]
   add_or_update_parquet_contract:
     specs: ["GLOBAL-ARC-36", "GLOBAL-ARC-37", "GLOBAL-ARC-38", "GLOBAL-ARC-43", "GLOBAL-ARC-45", "GLOBAL-ARC-50", "REG-H3-SCH-01", "REG-H3-SCH-03"]
     transverse_files: ["config/contracts/contract_<stage_id>.yaml", "core/parquet_contracts.py", "core/audit/utils_contract_validator.py", "core/audit/utils_parquet_contracts.py", "tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py"]
   add_or_update_sql_or_udf:
     specs: ["GLOBAL-ARC-10", "GLOBAL-ARC-20", "GLOBAL-ARC-31", "GLOBAL-ARC-33", "GLOBAL-ARC-45", "GLOBAL-ARC-49", "REG-H3-RES-01"]
-    transverse_files: ["core/sql/<stage_id>/*.sql", "core/udfs/*.py", "docs/v1.51/yaml/specs/global_arc/GLOBAL_ARC_49.yaml", "tests/global_arc/scale_up/test_GLOBAL_ARC_45_no_unnest_isochrones.py"]
+    transverse_files: ["core/sql/<stage_id>/*.sql", "core/udfs/*.py", "docs/v${VERSION}/yaml/specs/global_arc/GLOBAL_ARC_49.yaml", "tests/global_arc/scale_up/test_GLOBAL_ARC_45_no_unnest_isochrones.py"]
   add_or_update_mixin_or_util:
     specs: ["GLOBAL-ARC-24", "GLOBAL-ARC-30", "GLOBAL-ARC-31"]
     transverse_files: ["tools/mixins/audit_workspace/mixin_stray_scanner.py", "tools/mixins/audit_workspace/mixin_stem_ast_auditor.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py"]
   add_or_update_cli_tool_or_test:
-    specs: ["GLOBAL-ARC-25", "GLOBAL-ARC-27", "GLOBAL-ARC-28", "GLOBAL-ARC-30", "GLOBAL-ARC-31", "TOOL-DEVEX-01", "TOOL-DEVEX-04"]
-    transverse_files: ["docs/v1.51/yaml/specs/tool/TOOL_DEVEX_*.yaml", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_28_anti_blind_mocks.py"]
+    specs: ["GLOBAL-ARC-25", "GLOBAL-ARC-27", "GLOBAL-ARC-28", "GLOBAL-ARC-30", "GLOBAL-ARC-31", "GLOBAL-CFG-2", "TOOL-DEVEX-01", "TOOL-DEVEX-04", "TOOL-DEVEX-05"]
+    transverse_files: ["docs/v${VERSION}/yaml/specs/tool/TOOL_DEVEX_*.yaml", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_28_anti_blind_mocks.py"]
 
 known_pitfalls:
   - id: "Z_ORDER_PARQUET_SORTING"
@@ -118,4 +136,12 @@ known_pitfalls:
     tags: ["GLOBAL-ARC-31", "TOOL-DEVEX-04"]
     file: "tools/audit_workspace.py"
     rule: "tmp/repo_tree.txt doit toujours être synchronisé avec le disque (python tools/sync_headers.py ou make tree) ; toute dérive de fichier fait échouer audit_workspace.py ([REPO TREE DRIFT])."
+  - id: "FRACTAL_NEAR_CEILING_ISO_LINE_EDIT"
+    tags: ["GLOBAL-ARC-31"]
+    file: "tools/audit_fractal.py"
+    rule: "Vérifier systématiquement la marge (MAXL - NL) dans tmp/repo_tree.txt avant toute édition d'un fichier .sql (<= 120L) ou .py (<= 350L / 250L) en zone NEAR (ex: 02_tt_matrix_and_edges.sql et 03_bosa_3d_and_final_tables.sql à 119/120L -> édition strictement à iso-lignes ou compression)."
+  - id: "TOI_DATASET_BBOX_INCLUSION_GUARD"
+    tags: ["GLOBAL-CFG-2", "TOOL-DEVEX-05"]
+    file: "tools/mixins/toggle_aliases/mixin_cli_actions.py"
+    rule: "Lors de make activate, la BBOX du dataset sélectionné (ou déduit automatiquement du toi si dataset= est omis) doit couvrir 100 % de la BBOX du toi (toi <= dataset), sinon une ValueError taguée [GLOBAL-CFG-2] [TOOL-DEVEX-05] interrompt l'activation."
 

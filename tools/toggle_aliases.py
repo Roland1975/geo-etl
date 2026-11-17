@@ -1,5 +1,5 @@
 # tools/toggle_aliases.py
-# VERSION ID: 24
+# VERSION ID: 25
 
 import argparse
 from pathlib import Path
@@ -24,7 +24,7 @@ class ToggleAliasesTool(
     AliasParserMixin,
     BaseCLITool,
 ):
-    """[TOOL-DEVEX-01] & [GLOBAL-ARC-35] OOP Non-destructive INI Override Generator & DAG stage toggler."""
+    """[TOOL-DEVEX-01], [TOOL-DEVEX-05], [GLOBAL-CFG-2] & [GLOBAL-ARC-35] OOP Non-destructive INI Override Generator & DAG stage toggler."""
 
     def execute(self, *args: Any, **kwargs: Any) -> Path:
         return self.generate_override_file(*args, **kwargs)

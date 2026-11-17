@@ -1,5 +1,5 @@
 # makefiles/03_qa_release.mk
-# VERSION ID: 15
+# VERSION ID: 16
 
 tree ?= 0
 
@@ -22,7 +22,7 @@ help:
 	@echo "                                  - tree=1          : --tree-only -> tmp/repo_tree.txt (orthogonal to incl/excl/yaml/all)"
 	@echo "  make tree [options]           : Shortcut for '\$$(MAKE) export tree=1 all=1' -> tmp/repo_tree.txt"
 	@echo "                                  Enumerates the full repository (YAML/specs, contracts, CSV, INI, code, tests/)"
-	@echo "                                  Overridable with filters, e.g.: make tree incl=\"docs/v1.47/yaml,core/sql\""
+	@echo "                                  Overridable with filters, e.g.: make tree incl=\"docs/v\$${VERSION}/yaml,core/sql\""
 	@echo "  make export_validate          : Stream run validation bundle -> tmp/validation_<run_id>.txt ([run=...] [incl=...])"
 	@echo "================================================================================"
 

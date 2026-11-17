@@ -1,5 +1,5 @@
 # tools/mixins/toggle_aliases/mixin_cli_actions.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from datetime import datetime
 from pathlib import Path
@@ -10,7 +10,68 @@ from core.utils.utils_logging_cli import format_dag_routing_lines
 
 
 class ToggleCliActionsMixin:
-    """[TOOL-DEVEX-01] & [GLOBAL-ARC-35] Orthogonal override file generation and console audit mixin."""
+    """[TOOL-DEVEX-01], [TOOL-DEVEX-05], [GLOBAL-CFG-2] & [GLOBAL-ARC-35] Orthogonal override file generation and console audit mixin."""
+
+    @classmethod
+    def _resolve_and_validate_dataset_bounds(
+        cls: Any,
+        resolved_toi: str,
+        dataset_override: Optional[str],
+        base_config: Dict[str, Any],
+    ) -> str:
+        toi_k = f"global.toi_{resolved_toi}"
+        if toi_k in base_config:
+            toi_bbox = base_config[toi_k]
+        elif toi_k in CONFIG:
+            toi_bbox = CONFIG[toi_k]
+        else:
+            raise KeyError(f"[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing bounding box key '{toi_k}'.")
+        xmin_toi, ymin_toi, xmax_toi, ymax_toi = [float(v) for v in toi_bbox]
+
+        if dataset_override is not None and str(dataset_override).strip():
+            resolved_dataset = str(dataset_override).strip()
+        else:
+            cfg_ds = cls._resolve_override_param(
+                None,
+                "ingest_overture_transit.overture_source_dataset",
+                base_config,
+                resolved_toi,
+            )
+            cfg_ds_k = f"global.toi_{cfg_ds}"
+            cfg_ds_bbox = (
+                base_config[cfg_ds_k]
+                if cfg_ds_k in base_config
+                else (CONFIG[cfg_ds_k] if cfg_ds_k in CONFIG else None)
+            )
+            if (
+                toi_k in base_config
+                or toi_k in CONFIG
+                or cfg_ds_bbox is None
+                or float(cfg_ds_bbox[0]) > xmin_toi
+                or float(cfg_ds_bbox[1]) > ymin_toi
+                or float(cfg_ds_bbox[2]) < xmax_toi
+                or float(cfg_ds_bbox[3]) < ymax_toi
+            ):
+                resolved_dataset = resolved_toi
+            else:
+                resolved_dataset = cfg_ds
+
+        ds_k = f"global.toi_{resolved_dataset}"
+        if ds_k in base_config:
+            ds_bbox = base_config[ds_k]
+        elif ds_k in CONFIG:
+            ds_bbox = CONFIG[ds_k]
+        else:
+            raise KeyError(
+                f"[GLOBAL-CFG-2] [TOOL-DEVEX-05] Unknown dataset bounding box key '{ds_k}'."
+            )
+        xmin_ds, ymin_ds, xmax_ds, ymax_ds = [float(v) for v in ds_bbox]
+        if xmin_ds > xmin_toi or ymin_ds > ymin_toi or xmax_ds < xmax_toi or ymax_ds < ymax_toi:
+            raise ValueError(
+                f"[GLOBAL-CFG-2] [TOOL-DEVEX-05] Spatial truncation guard: dataset '{resolved_dataset}' "
+                f"BBOX {ds_bbox} does not fully cover toi '{resolved_toi}' BBOX {toi_bbox}."
+            )
+        return resolved_dataset
 
     @classmethod
     def generate_override_file(
@@ -38,15 +99,8 @@ class ToggleCliActionsMixin:
         resolved_toi = cls._resolve_override_param(
             toi_override, "global.active_toi", base_config, "uccle_churchill"
         )
-        toi_k = f"global.toi_{resolved_toi}"
-        if toi_override is not None and toi_k not in base_config and toi_k not in CONFIG:
-            raise KeyError(f"[GLOBAL-ARC-25] Missing bounding box key '{toi_k}'.")
-
-        resolved_dataset = cls._resolve_override_param(
-            dataset_override,
-            "ingest_overture_transit.overture_source_dataset",
-            base_config,
-            resolved_toi,
+        resolved_dataset = cls._resolve_and_validate_dataset_bounds(
+            resolved_toi, dataset_override, base_config
         )
         resolved_release = cls._resolve_override_param(
             release_override,

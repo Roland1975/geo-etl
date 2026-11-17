@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py
-# VERSION ID: 14
+# VERSION ID: 15
 
 import os
 from pathlib import Path
@@ -47,7 +47,8 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
         meta_doc = yaml.safe_load(Path("meta_prompt.yaml").read_text(encoding="utf-8"))
         assert "ast_symbol_tree_guide" in meta_doc
         assert "spec_routing_index" in meta_doc
-        assert "known_pitfalls" in meta_doc and len(meta_doc["known_pitfalls"]) >= 8
+        assert "run_audit_protocol" in meta_doc
+        assert "known_pitfalls" in meta_doc and len(meta_doc["known_pitfalls"]) >= 9
 
         expected_files = {
             "00_defaults.yaml", "01_mission_1.yaml", "02_mission_2.yaml",

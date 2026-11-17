@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_export_codebase_modes.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 from pathlib import Path
 import pytest
@@ -48,10 +48,14 @@ class TestToolDevex04ExportCodebaseModes(NightAuditorSuiteMixin, BaseGeoETLTest)
             validate_file_header("core/dummy.py", "# core/dummy.py\n# VERSION ID: 01\nx = 1\n# VERSION ID: 02\n")
 
         ver = get_latest_doc_version()
-        export_codebase(ver, inc_str="core/engine.py")
-        export_txt = Path(f"tmp/export_geo-etl_full_{ver}.txt").read_text(encoding="utf-8")
-        assert f"{'=' * 40}\nFILE :" not in export_txt
-        assert "# core/engine.py\n# VERSION ID:" in export_txt
+        default_export_path = Path(f"tmp/export_geo-etl_full_{ver}.txt")
+        try:
+            export_codebase(ver, inc_str="core/engine.py")
+            export_txt = default_export_path.read_text(encoding="utf-8")
+            assert f"{'=' * 40}\nFILE :" not in export_txt
+            assert "# core/engine.py\n# VERSION ID:" in export_txt
+        finally:
+            default_export_path.unlink(missing_ok=True)
 
         tree_out = self.tmp_path / "repo_tree_all.txt"
         export_codebase(ver, include_all=True, tree_only=True, out_path=str(tree_out))

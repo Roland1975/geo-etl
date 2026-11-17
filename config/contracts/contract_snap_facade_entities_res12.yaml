@@ -1,8 +1,8 @@
 # config/contracts/contract_snap_facade_entities_res12.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
   title: "GeoParquet Data Contracts - Snap Facade Entities Res 12 & BOSA 3D Cascade (Stage 19)"
-  description: "Contrats SSOT 3-Tables de l'étape snap_facade_entities_res12 : super_magnet_features (rattachement façade 1-M déflaté par numéro de police sur ADDRESS), magnet_bosa_stats_res12 (agrégats BOSA, bâtiments, POIs, land-use et transports 1:1 par aimant H3 Res 12) et building_3d_bosa_res12 (bâtiments maîtres 3D enrichis avec verrou résidentiel is_residential_locked) [REG-SUPER-01] [GLOBAL-ARC-36] [GLOBAL-ARC-50]."
+  description: "Contrats SSOT 3-Tables de l'étape snap_facade_entities_res12 : super_magnet_features (rattachement façade 1-M déflaté par numéro de police sur ADDRESS, avec h3_res12 et h3_res11 normalisés via COALESCE(..., 0)::BIGINT non-null valant 0 hors rayon snap_max_dist_m), magnet_bosa_stats_res12 (agrégats BOSA, bâtiments, POIs, land-use et transports 1:1 par aimant H3 Res 12) et building_3d_bosa_res12 (bâtiments maîtres 3D enrichis avec verrou résidentiel is_residential_locked et h3_res12/h3_res11 normalisés à 0 si non snappés) [REG-SUPER-01] [REG-WIDE-02] [GLOBAL-ARC-36] [GLOBAL-ARC-50]."
 
 contracts:
   - contract_id: "super_magnet_features"
@@ -55,8 +55,10 @@ contracts:
         type: "VARCHAR[]"
       - name: "h3_res12"
         type: "BIGINT"
+        description: "COALESCE(h3_res12, 0) non-null (0 when unsnapped beyond snap_max_dist_m) [REG-WIDE-02]"
       - name: "h3_res11"
         type: "BIGINT"
+        description: "COALESCE(h3_res11, 0) non-null parent H3 Res 11 (0 when unsnapped) [REG-WIDE-02]"
       - name: "h3_res9"
         type: "BIGINT"
       - name: "div_hash_id"
@@ -191,8 +193,10 @@ contracts:
         type: "VARCHAR[]"
       - name: "h3_res12"
         type: "BIGINT"
+        description: "COALESCE(h3_res12, 0) non-null (0 when unsnapped beyond snap_max_dist_m) [REG-WIDE-02]"
       - name: "h3_res11"
         type: "BIGINT"
+        description: "COALESCE(h3_res11, 0) non-null parent H3 Res 11 (0 when unsnapped) [REG-WIDE-02]"
       - name: "h3_res9"
         type: "BIGINT"
       - name: "dist_centroid_m"
