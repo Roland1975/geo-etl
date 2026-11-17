@@ -1,5 +1,5 @@
 # tools/sync_headers.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 from pathlib import Path
 import sys
@@ -57,3 +57,6 @@ __all__ = [
 
 if __name__ == "__main__":
     sync_all_headers()
+    from tools.export_codebase import sync_repo_tree
+
+    sync_repo_tree()

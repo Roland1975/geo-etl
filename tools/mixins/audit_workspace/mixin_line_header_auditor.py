@@ -1,15 +1,61 @@
 # tools/mixins/audit_workspace/mixin_line_header_auditor.py
-# VERSION ID: 03
+# VERSION ID: 04
 
+import os
 from pathlib import Path
 from typing import List, Tuple
 
 from core.utils.utils_logging_cli import get_latest_doc_version
+from tools.export_codebase import EXCLUDED_DIRS, EXCLUDED_EXTS, EXCLUDED_FILES, ExportCodebaseTool
 from tools.sync_headers import validate_file_header
 
 
 class LineHeaderAuditorMixin:
-    """[GLOBAL-ARC-31] Verifies fractal line-count ceilings (including recursive core/sql/**/*.sql) and 2-line headers[cite: 1]."""
+    """[GLOBAL-ARC-31] Verifies fractal line-count ceilings (including recursive core/sql/**/*.sql), 2-line headers, and AST repo tree sync[cite: 1]."""
+
+    @staticmethod
+    def collect_repo_tree_drift_issues(root_dir: Path) -> List[str]:
+        tree_file = root_dir / "tmp/repo_tree.txt"
+        has_makefile = (root_dir / "Makefile").exists()
+        if not tree_file.exists() and not has_makefile:
+            return []
+        if not tree_file.exists():
+            return ["tmp/repo_tree.txt: missing AST repository tree file (run 'make tree')"]
+        raw = tree_file.read_text(encoding="utf-8", errors="replace")
+        if "[PROJECT DIRECTORY TREE]" not in raw:
+            return ["tmp/repo_tree.txt: missing '[PROJECT DIRECTORY TREE]' section header"]
+        body = raw.split("[PROJECT DIRECTORY TREE]", 1)[1]
+        top_lines = [
+            ln.rstrip()
+            for ln in body.splitlines()
+            if ln.strip() and not ln.startswith((" ", "="))
+        ]
+        bad_fmt = [ln for ln in top_lines if not (" [" in ln and " / " in ln)]
+        if bad_fmt:
+            return [
+                f"tmp/repo_tree.txt: missing AST '[NL / MAXL]' counter format on {len(bad_fmt)} line(s) (e.g. {bad_fmt[0]!r})"
+            ]
+        tree_files = [ln.split(" [", 1)[0].strip() for ln in top_lines]
+        if root_dir.resolve() == Path(".").resolve():
+            latest_ver = get_latest_doc_version(root_dir / "docs")
+            expected_files = ExportCodebaseTool.get_physical_files(latest_ver)
+        else:
+            expected_files = []
+            for r, dirs, files in os.walk(root_dir):
+                dirs[:] = [d for d in dirs if d not in EXCLUDED_DIRS]
+                rel_r = "" if os.path.relpath(r, root_dir) == "." else os.path.relpath(r, root_dir)
+                for f in files:
+                    if f in EXCLUDED_FILES or any(f.endswith(ext) for ext in EXCLUDED_EXTS):
+                        continue
+                    expected_files.append(os.path.join(rel_r, f).replace("\\", "/").lstrip("/"))
+            expected_files.sort()
+        missing = sorted(set(expected_files) - set(tree_files))
+        extra = sorted(set(tree_files) - set(expected_files))
+        if missing or extra or tree_files != sorted(tree_files):
+            return [
+                f"tmp/repo_tree.txt out of sync with disk (missing={missing[:5]}, extra={extra[:5]}, sorted={tree_files == sorted(tree_files)})"
+            ]
+        return []
 
     @staticmethod
     def collect_line_and_header_issues(

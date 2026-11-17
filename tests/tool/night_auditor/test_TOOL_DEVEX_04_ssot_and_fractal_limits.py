@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 import os
 from pathlib import Path
@@ -8,6 +8,7 @@ import subprocess
 import sys
 from unittest.mock import patch
 import pytest
+import yaml
 
 from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
@@ -42,6 +43,11 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
         assert not Path("config/night_missions.yaml").exists()
         assert not Path("tools/utils_night_auditor.py").exists()
         assert DEFAULT_MISSIONS_DIR.exists() and DEFAULT_MISSIONS_DIR.is_dir()
+
+        meta_doc = yaml.safe_load(Path("meta_prompt.yaml").read_text(encoding="utf-8"))
+        assert "ast_symbol_tree_guide" in meta_doc
+        assert "spec_routing_index" in meta_doc
+        assert "known_pitfalls" in meta_doc and len(meta_doc["known_pitfalls"]) >= 8
 
         expected_files = {
             "00_defaults.yaml", "01_mission_1.yaml", "02_mission_2.yaml",
@@ -167,6 +173,9 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
             idle_timeout=0.15,
             max_timeout=15.0,
         )
+        sim_tree_file = sim_root / "tmp/repo_tree.txt"
+        assert sim_tree_file.is_file()
+        assert "draft_om_test.md [1 / -]" in sim_tree_file.read_text(encoding="utf-8")
         raw_log_path = Path(str(log_path).replace(".thinking.log", ".raw.log"))
         assert log_path.name.endswith(".thinking.log") and log_path.is_file() and raw_log_path.is_file()
         log_txt = log_path.read_text(encoding="utf-8")

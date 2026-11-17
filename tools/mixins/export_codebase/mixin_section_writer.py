@@ -1,9 +1,9 @@
 # tools/mixins/export_codebase/mixin_section_writer.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from pathlib import Path
 import re
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tools.sync_headers import sync_all_headers, validate_file_header
@@ -17,6 +17,20 @@ class ExportSectionWriterMixin:
         sep = "=" * 80 + "\n"
         getattr(out_f, "write")(f"{sep}[{title}]\n{sep}")
 
+    @staticmethod
+    def _resolve_fractal_ceilings() -> Dict[str, int]:
+        from config.settings import CONFIG
+
+        return {
+            "PROD": int(CONFIG["global.fractal_max_lines_prod"]),
+            "SQL": int(CONFIG["global.fractal_max_lines_sql_and_helpers"]),
+            "TOOL": int(CONFIG["global.fractal_max_lines_tools"]),
+            "TEST": int(CONFIG["global.fractal_max_lines_test"]),
+            "INI": int(CONFIG["global.fractal_max_lines_ini"]),
+            "YAML_SPEC": int(CONFIG["fractal_limits.max_lines_yaml_spec"]),
+            "CONFTEST": int(CONFIG["fractal_limits.max_lines_conftest"]),
+        }
+
     @classmethod
     def _write_tree_only_bundle(
         cls: Any,
@@ -28,18 +42,24 @@ class ExportSectionWriterMixin:
         excl_str: str = "",
         include_yaml: bool = False,
         include_all: bool = False,
+        root_dir: Path = Path("."),
     ) -> None:
         sep = "=" * 80 + "\n"
         incl_lbl = inc_str.strip() if inc_str.strip() else "ALL"
         excl_lbl = excl_str.strip() if excl_str.strip() else ("NONE (all=1)" if include_all else "DEFAULT_LEAN")
+        ceilings = cls._resolve_fractal_ceilings()
+        ast_lines: List[str] = []
+        for rel_path in sorted(selected_files):
+            ast_lines.extend(cls.summarize_repo_file_ast(rel_path, ceilings, root_dir=root_dir))
         with open(final_file, "w", encoding="utf-8") as out_f:
             out_f.write(
                 f"{sep}GEO ETL REPOSITORY TREE EXPORT — VERSION: {version}\n"
                 f"MODE: tree_only=True | all={include_all} | yaml={include_yaml} | incl={incl_lbl} | excl={excl_lbl}\n"
-                f"MATCHED FILES: {len(selected_files)} ({skipped_count} excluded)\n{sep}\n"
+                f"MATCHED FILES: {len(selected_files)} ({skipped_count} excluded)\n"
+                f"FORMAT: <filepath> [NL / MAXL] [metadata/tags] — <summary> (+ 2-space indented AST class/def signatures)\n{sep}\n"
             )
             cls._write_section_header(out_f, "PROJECT DIRECTORY TREE")
-            out_f.write("\n".join(selected_files) + ("\n" if selected_files else ""))
+            out_f.write("\n".join(ast_lines) + ("\n" if ast_lines else ""))
 
     @classmethod
     def run_export_codebase(

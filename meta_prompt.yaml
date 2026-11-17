@@ -1,5 +1,5 @@
 # meta_prompt.yaml
-# VERSION ID: 20
+# VERSION ID: 21
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
   description: "Directives absolues pour l'agent agy CLI sur tuxedo2. Ce fichier verrouille une session mono-modèle (Argon + High) pour préserver le KV-Cache et calibre formellement l'exécution directe sur disque de la refonte en 8 OM sur le projet GEO ETL."
@@ -22,7 +22,7 @@ ai_directives:
       rule: "Interdiction formelle d'utiliser 'idx', 'alias_XX__*' ou 'step_X' pour désigner une étape du DAG dans le code, les logs, les docstrings ou les commentaires. Utilise exclusivement la clé primaire immuable 'id' (ex: 'ingest_overture_transit', 'build_division_store')."
 
     - id: "SSOT_YAML_AND_CSV_COMPLIANCE"
-      rule: "Le code généré doit se soumettre strictement aux définitions de config/contracts/*.yaml, de config/csv/*_cfg.csv et des spécifications métier micro-fractalisées sous docs/v1.47/yaml/. Tu n'inventes aucune colonne, aucune résolution H3, ni aucune catégorie sémantique qui n'y soit explicitement définie."
+      rule: "Le code généré doit se soumettre strictement aux définitions de config/contracts/*.yaml, de config/csv/*_cfg.csv et des spécifications métier micro-fractalisées sous docs/v1.48/yaml/. Tu n'inventes aucune colonne, aucune résolution H3, ni aucune catégorie sémantique qui n'y soit explicitement définie."
 
     - id: "TAG_DRIVEN_TRACEABILITY"
       rule: "Maintiens rigoureusement la nomenclature [GLOBAL-ARC-X], [REG-X], [GLOBAL-CFG-X], [TOOL-X]. Alignement absolu Code/YAML/CSV/Tests/Tags. Chaque exception levée dans le code de production doit contenir un tag entre crochets."
@@ -38,16 +38,84 @@ ai_directives:
 
   methodology_and_memory_limits:
     - id: "SURGICAL_DIRECT_DISK_WORKFLOW"
-      rule: "Sois chirurgical. Ne génère aucun blabla introductif ou conclusif. Économise drastiquement les Thinking Tokens et le KV-Cache : lis uniquement les fichiers ciblés par l'OM directement sur le disque dans /app (ne lis jamais d'export massif tmp/export_*.txt), applique les modifications directement sur le disque, puis valide systématiquement via 'python tools/sync_headers.py' et 'make check-q'."
+      rule: "Sois chirurgical. Ne génère aucun blabla introductif ou conclusif. Économise drastiquement les Thinking Tokens et le KV-Cache : consulte d'abord la carte symbolique AST tmp/repo_tree.txt ainsi que spec_routing_index et known_pitfalls pour localiser les classes, signatures, tables SQL et budgets de lignes sans lancer de grep exploratoire, lis uniquement les fichiers ciblés par l'OM directement sur le disque dans /app (ne lis jamais d'export massif tmp/export_*.txt), applique les modifications directement sur le disque, puis valide systématiquement via 'python tools/sync_headers.py && make tree && make check-q'."
 
     - id: "FAST_TRACK_8_OM_EXECUTION"
       rule: "Pour l'implémentation séquentielle des 8 Ordres de Mission (OM #1 à OM #8), applique une validation locale rapide ('Fast-Track') à chaque OM sur tuxedo2 : exécute 'python tools/sync_headers.py' et 'make check-q' (qui appelle tools/run_patches.py --check-q, ou 'make test k=...' en debug ciblé), puis 'make activate aliases=\"...\" toi=uccle_churchill && make etl' pour valider l'exécution sans erreur et générer les Parquets/rapports sur disque, MAIS diffère la lecture et l'analyse approfondie des rapports d'audit ASCII ('make export_validate') jusqu'à la fin de l'OM #8."
 
     - id: "AUTONOMOUS_QA_TOLLGATE_LOOP"
-      rule: "Après l'édition directe des fichiers sur le disque dans /app, lance systématiquement 'python tools/sync_headers.py' suivi de 'make check-q' (1. WORKSPACE, 2. FRACTAL, 3. MYPY, 4. PYTEST). Si l'un des 4 contrôles échoue, corrige immédiatement sur le disque et relance jusqu'à obtenir 4/4 OK avant d'exécuter le smoke-run 'make activate aliases=\"...\" toi=uccle_churchill && make etl'."
+      rule: "Après l'édition directe des fichiers sur le disque dans /app, lance systématiquement 'python tools/sync_headers.py' (qui régénère tmp/repo_tree.txt) suivi de 'make check-q' (1. WORKSPACE incluant l'audit [REPO TREE DRIFT], 2. FRACTAL, 3. MYPY, 4. PYTEST). Si l'un des 4 contrôles échoue, corrige immédiatement sur le disque et relance jusqu'à obtenir 4/4 OK avant d'exécuter le smoke-run 'make activate aliases=\"...\" toi=uccle_churchill && make etl'."
 
     - id: "FRACTAL_ARCHITECTURE"
       rule: "Respecte strictement les plafonds INI mis à jour : PROD <= 350L, SQL <= 120L, TOOL <= 250L, TEST <= 250L, INI <= 140L, YAML_SPEC <= 45L, conftest.py <= 60L, max_lines_python <= 400L. Mixins orthogonaux : 1 <= def <= 4, zéro héritage entre mixins frères. core/utils/ : façades à 0 def à la racine, micro-modules de 1 à 4 def dans les sous-packages."
 
     - id: "CQRS_QA_HANDOFF"
       rule: "[GLOBAL-ARC-34] À la clôture finale (OM #8), synthétise le 'Delta Contrat CQRS -> geo-etl-qa' et lance l'audit consolidé des rapports générés par les 8 OM ('make export_validate')."
+
+ast_symbol_tree_guide:
+  path: "tmp/repo_tree.txt"
+  command: "make tree"
+  line_format: "<filepath> [NL / MAXL] [metadata/tags] — <summary> (+ 2-space indented AST class/def signatures)"
+  synchronization_bounds:
+    - "Borne 1 (Début agy-inv) : pré-hook Python sync_repo_tree() dans tools/agy_run.py + confirmation make tree."
+    - "Borne 2 (Fin agy-inv) : python tools/sync_headers.py && make tree + post-hook finally sync_repo_tree() dans tools/agy_run.py."
+    - "Borne 3 (Début agy-run) : pré-hook Python sync_repo_tree() dans tools/agy_run.py + make session id=<om> && make tree."
+    - "Borne 4 (Fin agy-run) : python tools/sync_headers.py (qui appelle sync_repo_tree()) + post-hook finally sync_repo_tree() dans tools/agy_run.py + vérification [REPO TREE DRIFT] dans tools/audit_workspace.py."
+  usage_protocol: >
+    Consulte systématiquement tmp/repo_tree.txt en début de session pour identifier directement :
+    1) la marge de lignes disponible avant plafond fractal (MAXL - NL),
+    2) la hiérarchie des classes/mixins et les signatures typées des méthodes (def/async def) sans grep exploratoire,
+    3) les tables/vues/macros créées (creates=[...]) et paramètres ({param}) des fichiers core/sql/**/*.sql,
+    4) les contrats YAML (executor, contracts, colonnes), étapes pipeline (stage_id, qa_role, ini_keys), sections/clés .ini et schémas .csv (rows, cols).
+
+spec_routing_index:
+  add_or_update_dag_stage:
+    specs: ["GLOBAL-CFG-2", "REG-GEN-SRC-01", "GLOBAL-ARC-10", "GLOBAL-ARC-11", "GLOBAL-ARC-14", "GLOBAL-ARC-20", "GLOBAL-ARC-30", "GLOBAL-ARC-36", "GLOBAL-ARC-43", "GLOBAL-ARC-49", "GLOBAL-ARC-50", "TOOL-AUDIT-00"]
+    transverse_files: ["config/ini/00_global.ini", "config/ini/<stage_id>.ini", "docs/v1.48/yaml/pipeline/<stage_id>.yaml", "tools/mixins/audit_workspace/mixin_stray_scanner.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py", "tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py"]
+  add_or_update_parquet_contract:
+    specs: ["GLOBAL-ARC-36", "GLOBAL-ARC-37", "GLOBAL-ARC-38", "GLOBAL-ARC-43", "GLOBAL-ARC-45", "GLOBAL-ARC-50", "REG-H3-SCH-01", "REG-H3-SCH-03"]
+    transverse_files: ["config/contracts/contract_<stage_id>.yaml", "core/parquet_contracts.py", "core/audit/utils_contract_validator.py", "core/audit/utils_parquet_contracts.py", "tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py"]
+  add_or_update_sql_or_udf:
+    specs: ["GLOBAL-ARC-10", "GLOBAL-ARC-20", "GLOBAL-ARC-31", "GLOBAL-ARC-33", "GLOBAL-ARC-45", "GLOBAL-ARC-49", "REG-H3-RES-01"]
+    transverse_files: ["core/sql/<stage_id>/*.sql", "core/udfs/*.py", "docs/v1.48/yaml/specs/global_arc/GLOBAL_ARC_49.yaml", "tests/global_arc/scale_up/test_GLOBAL_ARC_45_no_unnest_isochrones.py"]
+  add_or_update_mixin_or_util:
+    specs: ["GLOBAL-ARC-24", "GLOBAL-ARC-30", "GLOBAL-ARC-31"]
+    transverse_files: ["tools/mixins/audit_workspace/mixin_stray_scanner.py", "tools/mixins/audit_workspace/mixin_stem_ast_auditor.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py"]
+  add_or_update_cli_tool_or_test:
+    specs: ["GLOBAL-ARC-25", "GLOBAL-ARC-27", "GLOBAL-ARC-28", "GLOBAL-ARC-30", "GLOBAL-ARC-31", "TOOL-DEVEX-01", "TOOL-DEVEX-04"]
+    transverse_files: ["docs/v1.48/yaml/specs/tool/TOOL_DEVEX_*.yaml", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_28_anti_blind_mocks.py"]
+
+known_pitfalls:
+  - id: "Z_ORDER_PARQUET_SORTING"
+    tags: ["GLOBAL-ARC-50"]
+    file: "core/audit/utils_contract_validator.py"
+    rule: "Tri obligatoire avant export Parquet : ORDER BY h3_res11 ASC (si h3_res11 sans h3_res12), ORDER BY h3_res12 ASC (si h3_res12 sans entity_role), ORDER BY origin_res11 ASC, ORDER BY target_node_id ASC, ORDER BY target_res11 ASC (si sans entry_strategy), ORDER BY (h3_cell, hierarchy_level, division_id) pour division_h3_res9_bridge, et ORDER BY origin_res12 pour tt_edges."
+  - id: "EXPECTED_MIXIN_SUBDIRS_AND_DAG_ID"
+    tags: ["GLOBAL-ARC-30", "GLOBAL-ARC-31"]
+    file: "tools/mixins/audit_workspace/mixin_stray_scanner.py"
+    rule: "Tout sous-package core/mixins/<dag_id>, executors/mixins/<dag_id>, tools/mixins/<cible> doit figurer dans EXPECTED_MIXIN_SUBDIRS avec un __init__.py à en-tête 2 lignes ; tout dossier core/sql/<dag_id> doit appartenir à dag.execution_order (zéro .sql à plat)."
+  - id: "MIXIN_AST_ORTHOGONALITY_AND_NESTED_DEF"
+    tags: ["GLOBAL-ARC-31"]
+    file: "tools/mixins/audit_workspace/mixin_stem_ast_auditor.py"
+    rule: "Chaque mixin_*.py doit avoir 1 classe *Mixin, 0 fonction libre top-level, 1 <= count(def) <= 4 sur ast.walk(tree) (zéro def imbriqué !), et dans tools/mixins/ : 0 classe de base et zéro attribut ': Callable' (utiliser cls: Any)."
+  - id: "INLINE_SQL_UNDER_20_LINES"
+    tags: ["GLOBAL-ARC-31"]
+    file: "tools/mixins/audit_workspace/mixin_exception_sig_auditor.py"
+    rule: "Toute chaîne ou f-string SQL >= 20 lignes dans un .py de prod déclenche [INLINE SQL >= 20L] ; externaliser dans core/sql/<dag_id>/*.sql (<= 120L) via self.render_sql(sql_template, **params)."
+  - id: "ANTI_BLIND_MOCKS_GIVEN_TABLE"
+    tags: ["GLOBAL-ARC-28", "GLOBAL-ARC-30"]
+    file: "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_28_anti_blind_mocks.py"
+    rule: "CREATE [TEMP] TABLE et COPY (SELECT ...) sont bannis dans tests/**/*.py ; utiliser exclusivement self.given_table(...), self.export_table_to_parquet(...) ou ContractMockBuilder. Chaque test_*.py a strictement 1 def test_* et est lié dans test_binding d'une spec YAML (<= 45L)."
+  - id: "BIDIRECTIONAL_PERIMETERS_SYNC"
+    tags: ["GLOBAL-ARC-30"]
+    file: "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py"
+    rule: "Alignement exact Code <-> YAML perimeters pour GLOBAL-ARC-36 (export_and_validate), GLOBAL-ARC-43 (strict_row_group=True / ROW_GROUP_SIZE), GLOBAL-ARC-44 (create_chunks_view), GLOBAL-ARC-48 (run_spawn_process_pool) et GLOBAL-ARC-49 (appel d'au moins un symbole de udf_re tel que h3_to_parent_macro)."
+  - id: "GEOMETRY_ALWAYS_XY_AND_ZERO_UNNEST"
+    tags: ["GLOBAL-ARC-10", "GLOBAL-ARC-45"]
+    file: "tests/global_arc/geometry/test_GLOBAL_ARC_10_epsg4326_and_always_xy_ban.py"
+    rule: "Interdiction statique de EPSG:4326, de la lambda DuckDB 'x -> ...' (utiliser '(lambda x: ...)') et de UNNEST dans les étapes plates ; 4e argument always_xy = true obligatoire sur ST_Transform(..., 'OGC:CRS84', 'EPSG:3812', true)."
+  - id: "REPO_TREE_SYNC_TOLLGATE"
+    tags: ["GLOBAL-ARC-31", "TOOL-DEVEX-04"]
+    file: "tools/audit_workspace.py"
+    rule: "tmp/repo_tree.txt doit toujours être synchronisé avec le disque (python tools/sync_headers.py ou make tree) ; toute dérive de fichier fait échouer audit_workspace.py ([REPO TREE DRIFT])."
+

@@ -1,8 +1,12 @@
 # tools/mixins/export_codebase/mixin_tree_walker.py
-# VERSION ID: 04
+# VERSION ID: 05
 
+import ast
 import os
-from typing import Any, List, Tuple
+from pathlib import Path
+import re
+from typing import Any, Dict, List, Tuple
+import yaml
 
 from tools.mixins.export_codebase.mixin_pattern_matcher import (
     EXCLUDED_DIRS,
@@ -10,9 +14,15 @@ from tools.mixins.export_codebase.mixin_pattern_matcher import (
     EXCLUDED_FILES,
 )
 
+_TAG_RE = re.compile(r"\[(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]")
+_SQL_CREATE_RE = re.compile(
+    r"CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP(?:ORARY)?\s+)?(?:TABLE|VIEW|MACRO)\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-zA-Z0-9_.]+)",
+    re.IGNORECASE,
+)
+
 
 class ExportTreeWalkerMixin:
-    """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Physical workspace tree walker and filter mixin."""
+    """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Physical workspace tree walker, filter, and AST symbol summarizer mixin."""
 
     @staticmethod
     def get_physical_files(version: str) -> List[str]:
@@ -81,3 +91,124 @@ class ExportTreeWalkerMixin:
                 f"[TOOL-DEVEX-04] Fail-Fast: No repository files matched inclusion filter incl='{inc_str}'."
             )
         return selected, skipped_count
+
+    @classmethod
+    def summarize_repo_file_ast(
+        cls: Any, rel_path: str, ceilings: Dict[str, int], root_dir: Path = Path(".")
+    ) -> List[str]:
+        fpath = root_dir / rel_path
+        raw_txt = fpath.read_text(encoding="utf-8", errors="replace") if fpath.is_file() else ""
+        lines = raw_txt.splitlines()
+        n_lines = len(lines)
+        if rel_path.startswith("config/ini/") and rel_path.endswith(".ini"):
+            max_l = str(ceilings["INI"])
+        elif rel_path.startswith("core/sql/") and rel_path.endswith(".sql"):
+            max_l = str(ceilings["SQL"])
+        elif rel_path == "tests/conftest.py":
+            max_l = str(ceilings["CONFTEST"])
+        elif rel_path.startswith("tests/") and rel_path.endswith(".py"):
+            max_l = str(ceilings["TEST"])
+        elif rel_path.startswith("tools/") and rel_path.endswith(".py"):
+            max_l = str(ceilings["TOOL"])
+        elif (rel_path == "main.py" or rel_path.startswith(("config/", "core/", "executors/"))) and rel_path.endswith(".py"):
+            max_l = str(ceilings["PROD"])
+        elif rel_path.startswith("docs/v") and "/yaml/specs/" in rel_path and rel_path.endswith(".yaml"):
+            max_l = str(ceilings["YAML_SPEC"])
+        else:
+            max_l = "-"
+        tags = sorted(set(_TAG_RE.findall(raw_txt)))[:6]
+        tags_s = f" tags=[{', '.join(tags)}]" if tags else ""
+        head_prefix = f"{rel_path} [{n_lines} / {max_l}]"
+
+        if rel_path.endswith(".py"):
+            try:
+                tree = ast.parse(raw_txt, filename=rel_path)
+            except SyntaxError:
+                return [f"{head_prefix}{tags_s}"]
+            cls_nodes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
+            mod_doc = ast.get_docstring(tree) or (ast.get_docstring(cls_nodes[0]) if cls_nodes else None)
+            doc_l1 = mod_doc.strip().splitlines()[0].strip() if mod_doc and mod_doc.strip() else ""
+            if not doc_l1:
+                for st in tree.body:
+                    if isinstance(st, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "__all__" for t in st.targets):
+                        if isinstance(st.value, (ast.List, ast.Tuple)):
+                            exps = [e.value for e in st.value.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+                            doc_l1 = f"exports=[{', '.join(exps)}]" if exps else ""
+            out = [f"{head_prefix}{tags_s}" + (f" — {doc_l1}" if doc_l1 else "")]
+            for c_node in cls_nodes:
+                bases = f"({', '.join(ast.unparse(b) for b in c_node.bases)})" if c_node.bases else ""
+                m_sigs: List[str] = []
+                for m in (s for s in c_node.body if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef))):
+                    kw = "async def" if isinstance(m, ast.AsyncFunctionDef) else "def"
+                    m_args = [a for a in (m.args.posonlyargs + m.args.args + m.args.kwonlyargs) if a.arg not in ("self", "cls")]
+                    a_str = ", ".join(f"{a.arg}: {ast.unparse(a.annotation)}" if a.annotation else a.arg for a in m_args)
+                    ret_s = f" -> {ast.unparse(m.returns)}" if m.returns else ""
+                    m_sigs.append(f"{kw} {m.name}({a_str}){ret_s}")
+                out.append(f"  class {c_node.name}{bases}: {' ; '.join(m_sigs)}" if m_sigs else f"  class {c_node.name}{bases}")
+            f_sigs: List[str] = []
+            for fn in (n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
+                kw = "async def" if isinstance(fn, ast.AsyncFunctionDef) else "def"
+                f_args = [a for a in (fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs) if a.arg not in ("self", "cls")]
+                a_str = ", ".join(f"{a.arg}: {ast.unparse(a.annotation)}" if a.annotation else a.arg for a in f_args)
+                ret_s = f" -> {ast.unparse(fn.returns)}" if fn.returns else ""
+                f_sigs.append(f"{kw} {fn.name}({a_str}){ret_s}")
+            if f_sigs:
+                out.append(f"  {' ; '.join(f_sigs)}")
+            return out
+
+        if rel_path.startswith("core/sql/") and rel_path.endswith(".sql"):
+            creates = list(dict.fromkeys(_SQL_CREATE_RE.findall(raw_txt)))
+            params = sorted(set(re.findall(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}", raw_txt)))
+            c_lns = [
+                ln.strip().lstrip("-").strip() for ln in lines[2:]
+                if ln.strip().startswith("--") and ln.strip().lstrip("-").strip() and not ln.strip().lstrip("-").strip().startswith("=")
+            ]
+            c_str = f" — {c_lns[0]}" if c_lns else ""
+            return [f"{head_prefix}{tags_s} creates=[{', '.join(creates)}] params=[{', '.join(params)}]{c_str}"]
+
+        if rel_path.endswith(".yaml"):
+            try:
+                y_doc = yaml.safe_load(raw_txt)
+            except Exception:
+                y_doc = None
+            if isinstance(y_doc, dict):
+                if rel_path.startswith("docs/v") and "/yaml/specs/" in rel_path and "specifications" in y_doc and isinstance(y_doc["specifications"], list) and y_doc["specifications"]:
+                    sp = y_doc["specifications"][0]
+                    sid = sp["id"] if "id" in sp else "-"
+                    prms = len(sp["perimeters"]) if "perimeters" in sp and isinstance(sp["perimeters"], list) else 0
+                    tb = [t.strip() for t in str(sp["test_binding"] if "test_binding" in sp else "").split(",") if t.strip()]
+                    ttl = f" — {str(sp['title']).strip()}" if "title" in sp else ""
+                    return [f"{head_prefix} spec_id={sid} perimeters={prms} test_binding=[{', '.join(tb)}]{ttl}"]
+                if rel_path.startswith("config/contracts/"):
+                    c_list = y_doc["contracts"] if "contracts" in y_doc and isinstance(y_doc["contracts"], list) else []
+                    ex = str(c_list[0]["executor"]) if c_list and "executor" in c_list[0] else "-"
+                    c_items: List[str] = []
+                    for c in c_list:
+                        if isinstance(c, dict):
+                            cid = str(c["contract_id"]) if "contract_id" in c else (str(c["theme"]) + "_" + str(c["type"]) if "theme" in c and "type" in c else (str(c["theme"]) if "theme" in c else "contract"))
+                            ncols = len(c["columns"]) if "columns" in c and isinstance(c["columns"], list) else (len(c["added_columns"]) if "added_columns" in c and isinstance(c["added_columns"], list) else 0)
+                            c_items.append(f"{cid}({ncols} cols)")
+                    return [f"{head_prefix} executor={ex} contracts=[{', '.join(c_items)}]"]
+                if rel_path.startswith("docs/v") and "/yaml/pipeline/" in rel_path and "steps" in y_doc and isinstance(y_doc["steps"], list) and y_doc["steps"]:
+                    st = y_doc["steps"][0]
+                    stid, qar = (st["id"] if "id" in st else "-"), (st["qa_role"] if "qa_role" in st else "-")
+                    inik = len(st["ini_keys"]) if "ini_keys" in st and isinstance(st["ini_keys"], list) else 0
+                    ttl = f" — {str(st['title']).strip()}" if "title" in st else ""
+                    return [f"{head_prefix} stage_id={stid} qa_role={qar} ini_keys={inik}{ttl}"]
+                doc_d = y_doc["document"] if "document" in y_doc and isinstance(y_doc["document"], dict) else {}
+                summary = str(doc_d["title"]).strip() if "title" in doc_d else f"keys=[{', '.join(str(k) for k in y_doc.keys())}]"
+                return [f"{head_prefix}{tags_s} — {summary}"]
+
+        if rel_path.startswith("config/ini/") and rel_path.endswith(".ini"):
+            secs = re.findall(r"^\s*\[([^\]]+)\]", raw_txt, flags=re.MULTILINE)
+            keys = re.findall(r"^\s*([a-zA-Z0-9_]+)\s*=", raw_txt, flags=re.MULTILINE)
+            dep_m = re.search(r"^\s*depends_on\s*=\s*(\[[^\n\r]*\])", raw_txt, flags=re.MULTILINE)
+            dep_s = f" depends_on={dep_m.group(1).strip()}" if dep_m else ""
+            return [f"{head_prefix} sections=[{', '.join(secs)}]{dep_s} keys=[{', '.join(keys)}]"]
+
+        if rel_path.startswith("config/csv/") and rel_path.endswith(".csv"):
+            d_lines = [ln.strip() for ln in lines if ln.strip() and not ln.lstrip().startswith("#")]
+            cols = [c.strip() for c in d_lines[0].split(",") if c.strip()] if d_lines else []
+            return [f"{head_prefix} rows={max(0, len(d_lines) - 1)} cols({len(cols)})=[{', '.join(cols)}]"]
+
+        return [f"{head_prefix}{tags_s}"]

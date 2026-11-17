@@ -1,25 +1,15 @@
 #!/usr/bin/env python3
 # tools/agy_run.py
-# VERSION ID: 07
+# VERSION ID: 08
 """Non-interactive PTY runner for Antigravity CLI (`agy --dangerously-skip-permissions`)."""
 
-import argparse
+import argparse, fcntl, os, pty, re, select, shutil, struct, subprocess, sys, termios, time
 from datetime import datetime
-import fcntl
-import os
 from pathlib import Path
-import pty
-import re
-import select
-import shutil
-import struct
-import subprocess
-import sys
-import termios
-import time
 from typing import IO, List, Optional, Set, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
+from tools.export_codebase import sync_repo_tree
 from tools.mixins.night_auditor.mixin_night_pty_filter import NightPtyFilterMixin
 
 DEFAULT_AGY_MODEL, DEFAULT_AGY_EFFORT = "gemini-4-argon-high", "high"
@@ -27,8 +17,7 @@ DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT = 600.0, 3600.0
 VALID_EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 _VER_DIR_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$")
 _MODEL_ACTIVITY_RE = re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Generating|Working)\b|esc to cancel")
-clean_ansi = NightPtyFilterMixin.clean_ansi
-extract_clean_turn_lines = NightPtyFilterMixin.extract_clean_turn_lines
+clean_ansi, extract_clean_turn_lines = NightPtyFilterMixin.clean_ansi, NightPtyFilterMixin.extract_clean_turn_lines
 
 
 def detect_latest_version(docs_dir: Path = Path("docs")) -> str:
@@ -181,6 +170,7 @@ def run_pty_session(
         raise ValueError("[TOOL-DEVEX-04] --om slug must not be empty.")
     eff_max, (resolved_model, resolved_effort) = resolve_max_timeout(max_timeout), resolve_model_and_effort(model, effort)
     version = detect_latest_version(root_dir / "docs")
+    sync_repo_tree(root_dir=root_dir, version=version)
     (root_dir / "tmp/agy_logs").mkdir(parents=True, exist_ok=True)
     stem_rel = f"tmp/agy_logs/v{version}_{clean_slug}_{mode}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     log_rel, raw_rel = f"{stem_rel}.thinking.log", f"{stem_rel}.raw.log"
@@ -218,6 +208,7 @@ def run_pty_session(
                 proc.wait(timeout=3.0)
             except subprocess.TimeoutExpired:
                 proc.kill()
+        sync_repo_tree(root_dir=root_dir, version=version)
     return log_path
 
 

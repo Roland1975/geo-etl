@@ -1,17 +1,20 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from pathlib import Path
 
 from tests.base_test import BaseGeoETLTest
 from tools.audit_fractal import run_fractal_audit
 from tools.audit_workspace import AuditWorkspaceTool, EXPECTED_MIXIN_SUBDIRS, run_workspace_audit
+from tools.export_codebase import sync_repo_tree
 
 
 class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
-    """[GLOBAL-ARC-31] Validates tools/audit_workspace.py, tools/audit_fractal.py, and inline SQL / core/utils guardrails[cite: 1]."""
+    """[GLOBAL-ARC-31] Validates tools/audit_workspace.py, tools/audit_fractal.py, AST repo_tree sync, and inline SQL / core/utils guardrails[cite: 1]."""
 
     def test_GLOBAL_ARC_31_audit_workspace_cli_and_stray_cleanup(self) -> None:
+        sync_repo_tree()
+        assert AuditWorkspaceTool.collect_repo_tree_drift_issues(Path(".")) == []
         assert run_workspace_audit(root_dir=Path("."), clean_stray=False) == 0
 
         over_rows = run_fractal_audit(root_dir=Path("."), include_all=False)
@@ -51,6 +54,19 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
 
         assert run_workspace_audit(root_dir=self.tmp_path, clean_stray=True) == 0
         assert not stray_flat.exists()
+
+        (self.tmp_path / "tmp").mkdir(parents=True, exist_ok=True)
+        (self.tmp_path / "tmp/repo_tree.txt").write_text(
+            "================================================================================\n"
+            "[PROJECT DIRECTORY TREE]\n"
+            "================================================================================\n"
+            "ghost_file.py [10 / 350]\n",
+            encoding="utf-8",
+        )
+        drift_errs = AuditWorkspaceTool.collect_repo_tree_drift_issues(self.tmp_path)
+        assert len(drift_errs) == 1 and "out of sync with disk" in drift_errs[0]
+        assert run_workspace_audit(root_dir=self.tmp_path, clean_stray=False) == 1
+        (self.tmp_path / "tmp/repo_tree.txt").unlink()
 
         bad_sql_py = self.tmp_path / "core/bad_inline_sql.py"
         cols_block = ",\n  ".join(f"col_{i}" for i in range(22))

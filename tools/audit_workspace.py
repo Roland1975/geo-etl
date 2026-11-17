@@ -1,5 +1,5 @@
 # tools/audit_workspace.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import argparse
 from pathlib import Path
@@ -9,6 +9,7 @@ from typing import List, Tuple
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
+from tools.export_codebase import sync_repo_tree
 from tools.mixins.audit_workspace import (
     EXPECTED_MIXIN_SUBDIRS,
     LEGACY_FILES_TO_ELIMINATE,
@@ -55,6 +56,10 @@ class AuditWorkspaceTool(
         line_err, hdr_targets, hdr_err = self.collect_line_and_header_issues(
             self.root_dir, prod_py, max_prod, max_sql, max_test, max_tools=max_tools
         )
+        tree_err = self.collect_repo_tree_drift_issues(self.root_dir)
+        if clean_stray and tree_err and (self.root_dir / "Makefile").exists():
+            sync_repo_tree(self.root_dir)
+            tree_err = self.collect_repo_tree_drift_issues(self.root_dir)
         ini_err = self.collect_ini_hygiene_issues(self.root_dir, max_ini_lines=max_ini)
         raise_err, sig_err = self.collect_untagged_raises_and_defaults(self.root_dir, prod_py)
         tot_leg, tot_sub = len(LEGACY_FILES_TO_ELIMINATE), len(EXPECTED_MIXIN_SUBDIRS)
@@ -64,7 +69,7 @@ class AuditWorkspaceTool(
             ("3. Target Mixin Subpackages & __init__", f"{tot_sub - len(miss_sub)}/{tot_sub} subdirs", "OK" if not miss_sub else f"FAIL ({len(miss_sub)})"),
             ("4. Orthogonal Mixin & core/utils AST", f"{len(mixin_f)} micro-mixins audited", "OK" if not ast_err else f"FAIL ({len(ast_err)})"),
             ("5. Fractal Line-Count & INI Hygiene", f"Prod<={max_prod}, SQL<={max_sql}, Tools<={max_tools}", "OK" if not (line_err or ini_err) else f"FAIL ({len(line_err) + len(ini_err)})"),
-            ("6. 2-Line Headers & Path Alignment", f"{len(hdr_targets)} files verified", "OK" if not hdr_err else f"FAIL ({len(hdr_err)})"),
+            ("6. 2-Line Headers & AST Repo Tree Sync", f"{len(hdr_targets)} files verified", "OK" if not (hdr_err or tree_err) else f"FAIL ({len(hdr_err) + len(tree_err)})"),
             ("7. Tagged Raises, Signatures & Inline SQL", f"{len(prod_py)} prod files audited", "OK" if not (raise_err or sig_err) else f"FAIL ({len(raise_err) + len(sig_err)})"),
         ]
         print("=" * 95 + f"\n🔍 GEO-ETL WORKSPACE & REFACTORING AUDIT REPORT (Version: {self.get_latest_version()})\n" + "=" * 95)
@@ -76,7 +81,8 @@ class AuditWorkspaceTool(
             + [f"[DUPLICATE STEM] {k}: {v}" for k, v in dup_stems.items()]
             + [f"[MISSING SUBDIR] {d}" for d in miss_sub] + [f"[MIXIN AST] {e}" for e in ast_err]
             + [f"[LINE CEILING] {e}" for e in line_err] + [f"[INI HYGIENE] {e}" for e in ini_err]
-            + [f"[HEADER] {e}" for e in hdr_err] + [f"[UNTAGGED RAISE] {e}" for e in raise_err]
+            + [f"[HEADER] {e}" for e in hdr_err] + [f"[REPO TREE DRIFT] {e}" for e in tree_err]
+            + [f"[UNTAGGED RAISE] {e}" for e in raise_err]
             + [f"[SIGNATURE / SQL] {e}" for e in sig_err]
         )
         if issues:

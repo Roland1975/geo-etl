@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_export_codebase_modes.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from pathlib import Path
 import pytest
@@ -57,10 +57,15 @@ class TestToolDevex04ExportCodebaseModes(NightAuditorSuiteMixin, BaseGeoETLTest)
         export_codebase(ver, include_all=True, tree_only=True, out_path=str(tree_out))
         tree_txt = tree_out.read_text(encoding="utf-8")
         assert "[PROJECT DIRECTORY TREE]" in tree_txt
+        assert "FORMAT: <filepath> [NL / MAXL]" in tree_txt
         assert f"docs/{ver}/yaml/" in tree_txt
         assert "config/contracts/" in tree_txt
         assert "config/csv/" in tree_txt
-        assert "core/engine.py" in tree_txt
+        assert "core/engine.py [" in tree_txt
+        assert "class ExportCodebaseTool(" in tree_txt and "def execute(" in tree_txt
+        assert "creates=[" in tree_txt and "params=[" in tree_txt
+        assert "spec_id=" in tree_txt and "contracts=[" in tree_txt and "stage_id=" in tree_txt
+        assert "sections=[" in tree_txt and "rows=" in tree_txt and "cols(" in tree_txt
         assert "tests/" in tree_txt
         assert "# core/engine.py\n# VERSION ID:" not in tree_txt
 

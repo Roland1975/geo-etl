@@ -1,7 +1,8 @@
 # tools/export_codebase.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 import argparse
+import os
 from pathlib import Path
 import sys
 from typing import List, Optional
@@ -53,6 +54,7 @@ build_active_exclusions = ExportCodebaseTool.build_active_exclusions
 get_physical_files = ExportCodebaseTool.get_physical_files
 should_skip_export_file = ExportCodebaseTool.should_skip_export_file
 collect_filtered_files = ExportCodebaseTool.collect_filtered_files
+summarize_repo_file_ast = ExportCodebaseTool.summarize_repo_file_ast
 
 
 def is_dynamically_excluded(filepath: str, excl_patterns: List[str]) -> bool:
@@ -83,6 +85,37 @@ def export_codebase(
     )
 
 
+def sync_repo_tree(root_dir: Path = Path("."), version: Optional[str] = None) -> Path:
+    clean_v = (version or "").strip()
+    resolved_ver = (
+        f"v{clean_v}"
+        if clean_v and clean_v[0].isdigit()
+        else (clean_v or ExportCodebaseTool(root_dir=root_dir).get_latest_version())
+    )
+    out_file = root_dir / "tmp/repo_tree.txt"
+    if root_dir.resolve() == Path(".").resolve():
+        return export_codebase(
+            version=resolved_ver,
+            include_all=True,
+            tree_only=True,
+            out_path=out_file.as_posix(),
+        )
+    sim_files: List[str] = []
+    for r, dirs, files in os.walk(root_dir):
+        dirs[:] = [d for d in dirs if d not in EXCLUDED_DIRS]
+        rel_r = "" if os.path.relpath(r, root_dir) == "." else os.path.relpath(r, root_dir)
+        for f in files:
+            if f in EXCLUDED_FILES or any(f.endswith(ext) for ext in EXCLUDED_EXTS):
+                continue
+            sim_files.append(os.path.join(rel_r, f).replace("\\", "/").lstrip("/"))
+    sim_files.sort()
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    ExportCodebaseTool._write_tree_only_bundle(
+        out_file, resolved_ver, sim_files, 0, include_all=True, root_dir=root_dir
+    )
+    return out_file
+
+
 __all__ = [
     "EXCLUDED_DIRS",
     "EXCLUDED_EXTS",
@@ -95,7 +128,9 @@ __all__ = [
     "build_active_exclusions",
     "should_skip_export_file",
     "collect_filtered_files",
+    "summarize_repo_file_ast",
     "export_codebase",
+    "sync_repo_tree",
 ]
 
 
