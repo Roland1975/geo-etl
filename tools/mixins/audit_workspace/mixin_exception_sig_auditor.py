@@ -1,12 +1,17 @@
 # tools/mixins/audit_workspace/mixin_exception_sig_auditor.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import ast
+import csv
 from pathlib import Path
 import re
-from typing import Dict, List, Tuple
+from typing import Dict, List, Set, Tuple
+import yaml
+
+from config.settings import load_config
 
 _INI_TAG_COMMENT_RE = re.compile(r"^\s*[;#]\s*\[(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]")
+_TAG_ID_RE = re.compile(r"\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_-]+)\]")
 _INLINE_SQL_RE = re.compile(
     r"\b(?:SELECT|WITH|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP\s+)?(?:TABLE|VIEW|MACRO)|INSERT\s+INTO)\b",
     re.IGNORECASE,
@@ -100,3 +105,100 @@ class ExceptionAndSignatureAuditorMixin:
                                 f"[INLINE SQL >= 20L] {rel}:{node.lineno}: inline SQL string spans {span} lines (>= 10L)"
                             )
         return raise_issues, sig_issues
+
+    @staticmethod
+    def collect_traceability_graph_issues(root_dir: Path) -> List[str]:
+        if not (root_dir / "config/ini/00_global.ini").exists() or not (root_dir / "Makefile").exists():
+            return []
+        issues: List[str] = []
+        cfg = load_config(ini_dir_name=(root_dir.resolve() / "config/ini").as_posix(), apply_override=False)
+        dag_ids = [str(e["id"]) if isinstance(e, dict) else str(e) for e in cfg["dag.execution_order"]]
+        dag_pos = {sid: idx for idx, sid in enumerate(dag_ids)}
+
+        for sid in dag_ids:
+            for rel_p in (f"config/ini/{sid}.ini", f"executors/exec_{sid}.py", f"core/logic_{sid}.py"):
+                if not (root_dir / rel_p).exists():
+                    issues.append(f"Missing DAG stage file: {rel_p}")
+            deps = [str(d) for d in cfg[f"{sid}.depends_on"]] if f"{sid}.depends_on" in cfg else []
+            for dep in deps:
+                if dep not in dag_pos:
+                    issues.append(f"{sid}.depends_on references unknown stage '{dep}'")
+                elif dag_pos[dep] >= dag_pos[sid]:
+                    issues.append(f"{sid}.depends_on topological inversion: '{dep}' ({dag_pos[dep]}) >= '{sid}' ({dag_pos[sid]})")
+                if f"{sid}.load_{dep}_current_run" not in cfg:
+                    issues.append(f"{sid}: missing routing key '{sid}.load_{dep}_current_run'")
+            for k in cfg.keys():
+                if k.startswith(f"{sid}.load_") and k.endswith("_current_run"):
+                    dep_k = k[len(f"{sid}.load_") : -len("_current_run")]
+                    if dep_k not in deps:
+                        issues.append(f"{sid}: orphan routing key '{k}' not in {sid}.depends_on")
+
+        contract_ids: Set[str] = set()
+        contracts_dir = root_dir / "config/contracts"
+        if contracts_dir.exists():
+            for cf in sorted(contracts_dir.rglob("*.yaml")):
+                if cf.parent == contracts_dir and cf.name.startswith("contract_"):
+                    c_stem = cf.stem.removeprefix("contract_")
+                    if c_stem not in dag_pos:
+                        issues.append(f"{cf.relative_to(root_dir).as_posix()}: stem '{c_stem}' not in dag.execution_order")
+                data = yaml.safe_load(cf.read_text(encoding="utf-8")) or {}
+                for c_blk in data.get("contracts", []):
+                    if "contract_id" in c_blk:
+                        contract_ids.add(str(c_blk["contract_id"]))
+                    ex_sid = str(c_blk.get("executor", "")).removeprefix("exec_")
+                    if ex_sid and ex_sid not in dag_pos:
+                        issues.append(f"{cf.name}: executor 'exec_{ex_sid}' not in dag.execution_order")
+
+        csv_dir = root_dir / "config/csv"
+        if csv_dir.exists():
+            for csv_f in sorted(csv_dir.glob("*.csv")):
+                rows = [ln for ln in csv_f.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+                for row in csv.DictReader(rows):
+                    ep = (row.get("code_entrypoint") or "").strip()
+                    if ep and not (root_dir / ep).exists():
+                        issues.append(f"config/csv/{csv_f.name}: missing code_entrypoint '{ep}'")
+                    cref = (row.get("contract_ref") or "").strip()
+                    if cref and cref.upper() != "NONE":
+                        c_clean = cref.split(":")[0].strip()
+                        if (
+                            not (root_dir / c_clean).exists()
+                            and not (contracts_dir / c_clean).exists()
+                            and c_clean not in contract_ids
+                            and cref not in contract_ids
+                        ):
+                            issues.append(f"config/csv/{csv_f.name}: invalid contract_ref '{cref}'")
+                    s_stg = (row.get("source_stage") or "").strip()
+                    if s_stg and s_stg not in dag_pos:
+                        issues.append(f"config/csv/{csv_f.name}: unknown source_stage '{s_stg}'")
+
+        sql_root = root_dir / "core/sql"
+        if sql_root.exists():
+            for sf in sorted(sql_root.rglob("*.sql")):
+                stg = sf.parent.name
+                if stg not in dag_pos:
+                    issues.append(f"core/sql/{stg}/{sf.name}: parent dir '{stg}' not in dag.execution_order")
+                py_cands = [root_dir / f"core/logic_{stg}.py"] + sorted((root_dir / f"core/mixins/{stg}").glob("*.py"))
+                py_blob = "\n".join(p.read_text(encoding="utf-8") for p in py_cands if p.exists())
+                if sf.name not in py_blob:
+                    issues.append(f"core/sql/{stg}/{sf.name}: unreferenced in core/logic_{stg}.py or core/mixins/{stg}/")
+
+        docs_dir = root_dir / "docs"
+        ver_dirs = sorted(d.name for d in docs_dir.glob("v*.*") if d.is_dir()) if docs_dir.exists() else []
+        if ver_dirs:
+            ver = ver_dirs[-1]
+            spec_ids: Set[str] = set()
+            for sp_f in sorted((docs_dir / ver / "yaml/specs").rglob("*.yaml")):
+                sp_data = yaml.safe_load(sp_f.read_text(encoding="utf-8")) or {}
+                for sp in sp_data.get("specifications", []):
+                    if "id" in sp:
+                        spec_ids.add(str(sp["id"]))
+            for scan_base in ("config", "core", "executors", "tools", "tests", f"docs/{ver}/yaml/pipeline"):
+                bp = root_dir / scan_base
+                if not bp.exists():
+                    continue
+                for f in sorted(bp.rglob("*")):
+                    if f.is_file() and f.suffix in (".py", ".sql", ".ini", ".yaml"):
+                        for tag in _TAG_ID_RE.findall(f.read_text(encoding="utf-8")):
+                            if not tag.endswith("-X") and not tag.endswith("_X") and tag not in spec_ids:
+                                issues.append(f"{f.relative_to(root_dir).as_posix()}: unknown tag '[{tag}]'")
+        return issues

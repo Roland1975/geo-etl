@@ -1,5 +1,5 @@
 # executors/exec_build_entity_clipped_store.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import logging
 from pathlib import Path
@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 class BuildEntityClippedStoreExecutor(BaseExecutor):
     """
-    [DAG-ARCHITECTURE], [GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-31],
+    [REG-GEN-SRC-01], [GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-31],
     [GLOBAL-ARC-42], [GLOBAL-ARC-43], [GLOBAL-ARC-44] & [GLOBAL-ARC-48]
     Physical H3 Cell Clipping Executor across 100% of active schemas using Spawn Multi-Processing
     and Zero-RAM virtual VIEW streaming.

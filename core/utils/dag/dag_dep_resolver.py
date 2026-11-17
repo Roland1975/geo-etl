@@ -1,5 +1,5 @@
 # core/utils/dag/dag_dep_resolver.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
@@ -69,7 +69,7 @@ def trigger_continuous_audits(
     config: Dict[str, Any], run_dir: Path, dag_id: str, exported_files: List[Path]
 ) -> None:
     """
-    [TOOL-AUDIT-00] Continuous Ultra-Light TXT Audit[cite: 1].
+    [GLOBAL-ARC-34] & [TOOL-AUDIT-00] Continuous Ultra-Light TXT Audit[cite: 1].
     """
     if not exported_files:
         return

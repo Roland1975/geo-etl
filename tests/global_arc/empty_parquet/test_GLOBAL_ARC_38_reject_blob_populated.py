@@ -1,5 +1,5 @@
 # tests/global_arc/empty_parquet/test_GLOBAL_ARC_38_reject_blob_populated.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import pytest
 
@@ -19,8 +19,8 @@ class TestGlobalArc38RejectBlobPopulated(BaseGeoETLTest):
         self.db.execute(f"COPY mock_ruined TO '{pq_path.as_posix()}' (FORMAT PARQUET)")
 
         with pytest.raises(
-            TypeError, match=r"\[REG-H3-SCH-X\] Type mismatch for 'geometry'. Expected GEOMETRY, got BLOB"
+            TypeError, match=r"\[REG-H3-SCH-01\] Type mismatch for 'geometry'. Expected GEOMETRY, got BLOB"
         ):
             ParquetContractValidator.validate_file(
-                self.db, pq_path, contract, require_misc=False, rule_tag="[REG-H3-SCH-X]"
+                self.db, pq_path, contract, require_misc=False, rule_tag="[REG-H3-SCH-01]"
             )

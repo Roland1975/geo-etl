@@ -1,5 +1,5 @@
 # executors/exec_build_entity_store.py
-# VERSION ID: 15
+# VERSION ID: 16
 
 import logging
 from pathlib import Path
@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 class BuildEntityStoreExecutor(BaseExecutor):
     """
-    [DAG-ARCHITECTURE], [GLOBAL-ARC-31], [GLOBAL-ARC-42] & [GLOBAL-ARC-48]
+    [REG-GEN-SRC-01], [GLOBAL-ARC-31], [GLOBAL-ARC-42] & [GLOBAL-ARC-48]
     Spatial Anchoring, Master C++ Clipping/Reprojection/Simplification & Spawn Multi-Process H3 Indexing.
     """
     def execute(self) -> None:

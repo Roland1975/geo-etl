@@ -1,5 +1,5 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from pathlib import Path
 
@@ -15,6 +15,7 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
     def test_GLOBAL_ARC_31_audit_workspace_cli_and_stray_cleanup(self) -> None:
         sync_repo_tree()
         assert AuditWorkspaceTool.collect_repo_tree_drift_issues(Path(".")) == []
+        assert AuditWorkspaceTool.collect_traceability_graph_issues(Path(".")) == []
         assert run_workspace_audit(root_dir=Path("."), clean_stray=False) == 0
 
         over_rows = run_fractal_audit(root_dir=Path("."), include_all=False)

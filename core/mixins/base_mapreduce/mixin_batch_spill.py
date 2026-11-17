@@ -1,5 +1,5 @@
 # core/mixins/base_mapreduce/mixin_batch_spill.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import math
 import multiprocessing
@@ -10,7 +10,7 @@ import duckdb
 
 class BatchSpillMapReduceMixin:
     """
-    [GLOBAL-ARC-23], [GLOBAL-ARC-31], [GLOBAL-ARC-41], [GLOBAL-ARC-43] & [GLOBAL-ARC-48]
+    [GLOBAL-ARC-23], [GLOBAL-ARC-31], [GLOBAL-ARC-42], [GLOBAL-ARC-43] & [GLOBAL-ARC-48]
     Factorizes balanced batch_id Parquet spill preparation for Spawn ProcessPool stages[cite: 1].
     """
     conn: duckdb.DuckDBPyConnection

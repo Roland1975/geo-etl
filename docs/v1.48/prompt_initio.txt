@@ -1,5 +1,5 @@
 # docs/v1.48/prompt_initio.txt
-# VERSION ID: 20
+# VERSION ID: 21
 ================================================================================
 [ META-PROMPT INITIO : REFONTE DATA-DRIVEN *_cfg.csv EN 8 OM & WORKFLOW NATIF AGY CLI — GEO-ETL v1.48 ]
 ================================================================================
@@ -10,173 +10,175 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-# ORDRE DE MISSION `OM-TOOL-AST` — Carte Symbolique AST (`tmp/repo_tree.txt`), Synchronisation Automatique à 4 Bornes (`agy-inv` / `agy-run`), Audit de Non-Dérive `[GLOBAL-ARC-31]` & Index de Routage Déterministe (`meta_prompt.yaml`)
+# ORDRE DE MISSION `OM-AUDIT-GRAPH` — Audit & Alignement de Traçabilité de Bout en Bout (`def`/SQL $\leftrightarrow$ `[TAG-ID]` $\leftrightarrow$ Specs/Contracts $\leftrightarrow$ CSV/INI $\leftrightarrow$ DAG $\leftrightarrow$ Tests)
+
+[BORNE DE PÉRIMÈTRE OM-AUDIT-GRAPH]
+Auditer et corriger UNIQUEMENT les étapes déjà actives dans `dag.execution_order` (étapes 00 à 34). Ne pas créer ni anticiper les étapes, contrats ou fichiers des Ordres de Mission #7 et #8 (étapes >= 35).
 
 ## 0. Mode d'Exécution CLI Direct & Découverte Locale (Sans Interaction Intermédiaire)
 - **Zéro intervention externe / zéro lot `.zip` / zéro `"SUIVANT"`** : applique directement toutes les éditions *in-place* sur le disque dans `/app` en une seule exécution autonome.
-- **Périmètre exclusif Outillage / DevEx (`tools/`, `docs/prompts/`, `meta_prompt.yaml`, `docs/v1.48/yaml/specs/`, `tests/`)** :
-  - Cet OM porte exclusivement sur l'outillage `tools/`, les prompts `docs/prompts/{inv,run}.txt`, `meta_prompt.yaml` et les tests associés (aucune étape DAG ETL n'est modifiée ; pas de smoke-run `make etl` requis conformément à `docs/prompts/run.txt`).
-  - Croissance *in-place* stricte (`[ORGANIC_IN_PLACE_GROWTH_NO_MERGE]`) : enrichis directement les fichiers et mixins existants sans créer de nouveau micro-fichier ni fusionner de modules existants.
+- **Périmètre Outillage / Gouvernance SSOT & Alignement Graphe (`config/`, `core/`, `executors/`, `tools/`, `docs/v1.48/yaml/`, `tests/`)** :
+  - Cet OM corrige les dérives de traçabilité inter-couches identifiées sur le graphe `v1.48` et pérennise le contrôle déterministe dans `tools/audit_workspace.py` et `tests/global_arc/ssot_sync/` (aucun smoke-run `make etl` requis, ou optionnel si uniquement outillage/SSOT).
+  - Croissance *in-place* stricte (`[ORGANIC_IN_PLACE_GROWTH_NO_MERGE]`) : enrichis directement les fichiers et mixins existants sans créer de nouveau micro-fichier Python ni fusionner de modules existants (à l'exception du renommage `git mv` / création+suppression du contrat YAML `config/contracts/contract_build_super_magnet_store.yaml` $\rightarrow$ `config/contracts/contract_build_daas_index_res12.yaml`).
 - **Découverte locale préalable** :
-  1. Lis `meta_prompt.yaml`, `tmp/repo_tree.txt` et `docs/v1.48/prompt_initio.txt`.
-  2. Inspecte sur le disque les fichiers ciblés :
-     - `tools/export_codebase.py`, `tools/mixins/export_codebase/mixin_tree_walker.py`, `tools/mixins/export_codebase/mixin_section_writer.py`, `tools/mixins/export_codebase/mixin_pattern_matcher.py`
-     - `tools/agy_run.py`, `tools/sync_headers.py`, `docs/prompts/inv.txt`, `docs/prompts/run.txt`
-     - `tools/audit_workspace.py`, `tools/mixins/audit_workspace/mixin_line_header_auditor.py`, `tools/mixins/audit_workspace/mixin_stem_ast_auditor.py`
-     - `docs/v1.48/yaml/specs/tool/TOOL_DEVEX_04.yaml`, `docs/v1.48/yaml/specs/global_arc/GLOBAL_ARC_31.yaml`
-     - `tests/tool/night_auditor/test_TOOL_DEVEX_04_export_codebase_modes.py`, `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py`, `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py`.
+  1. Consulte `meta_prompt.yaml` (`ast_symbol_tree_guide`, `spec_routing_index`, `known_pitfalls`), `tmp/repo_tree.txt` et `docs/v1.48/prompt_initio.txt`.
+  2. Inspecte uniquement les fichiers ciblés listés dans les Chantiers 1 à 4 ci-dessous (ne lis jamais `tmp/export_*.txt`).
 - **Règles de Validation Obligatoires** :
-  - Ne lis jamais l'export massif `tmp/export_*.txt`.
   - Validation obligatoire après édition : `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK` : `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
 
 ---
 
-## 1. Chantier 1 — Carte Symbolique AST Déterministe dans `tmp/repo_tree.txt` (`make tree`)
+## 1. Chantier 1 — Alignement du Graphe DAG (`depends_on` / `load_*_current_run`), des Contrats YAML et des Fichiers Pipeline YAML
 
-### 1.1. Résolution des Plafonds Fractals & Extraction Symbolique (`tools/mixins/export_codebase/`)
+### 1.1. Renommage du Contrat `contract_build_super_magnet_store.yaml` $\rightarrow$ `contract_build_daas_index_res12.yaml`
+1. Créer `config/contracts/contract_build_daas_index_res12.yaml` (`# config/contracts/contract_build_daas_index_res12.yaml`, `# VERSION ID: 01`) avec le contenu exact de `config/contracts/contract_build_super_magnet_store.yaml` (`contract_id: "super_magnet_index"`, `executor: "exec_build_daas_index_res12"`, 63 colonnes), puis supprimer `config/contracts/contract_build_super_magnet_store.yaml`.
+2. Dans `tools/mixins/audit_workspace/mixin_stray_scanner.py` (`115 / 250L`, incrémenter `# VERSION ID: 18` $\rightarrow$ `# VERSION ID: 19`) :
+   - Ajouter `"config/contracts/contract_build_super_magnet_store.yaml"` à `LEGACY_FILES_TO_ELIMINATE`.
+
+### 1.2. Alignement Topologique de `depends_on` & Suppression des Clés INI Orphelines (`config/ini/*.ini`)
+1. Dans `config/ini/compute_tt_matrix_res12.ini` (`58 / 140L`, incrémenter `# VERSION ID: 04` $\rightarrow$ `# VERSION ID: 05`) :
+   - Remplacer la dépendance obsolète `build_super_magnet_store` par les 3 étapes productrices réelles consommées par `exec_compute_tt_matrix_res12.py` (`highway_access_targets.parquet`, `super_magnet_features.parquet`, `super_magnet_index.parquet`) :
+     ```ini
+     ; [REG-GEN-SRC-01] Strict upstream DAG dependencies and current-run routing switches
+     depends_on = [
+         "build_road_magnets_res12",
+         "snap_facade_entities_res12",
+         "build_daas_index_res12"
+         ]
+     load_build_road_magnets_res12_current_run = True
+     load_snap_facade_entities_res12_current_run = True
+     load_build_daas_index_res12_current_run = True
+     ```
+   - Supprimer la clé orpheline `local_ring_k = 4` (remplacée par `local_band1_max_dist_m..local_band3_max_dist_m`).
+2. Dans `config/ini/build_wide_feature_table_res12.ini` (`17 / 140L`, incrémenter `# VERSION ID: 03` $\rightarrow$ `# VERSION ID: 04`) :
+   - Remplacer la dépendance obsolète `build_super_magnet_store` par les étapes productrices réelles consommées par `exec_build_wide_feature_table_res12.py` (`super_magnet_features.parquet`, `super_magnet_index.parquet`, `res12_tt_edges.parquet`) :
+     ```ini
+     ; [REG-GEN-SRC-01] Strict upstream DAG dependencies and current-run routing switches
+     depends_on = [
+         "snap_facade_entities_res12",
+         "build_daas_index_res12",
+         "compute_tt_matrix_res12"
+         ]
+     load_snap_facade_entities_res12_current_run = True
+     load_build_daas_index_res12_current_run = True
+     load_compute_tt_matrix_res12_current_run = True
+     ```
+3. Dans `config/ini/prep_targets_0d_point.ini` (`28 / 140L`, incrémenter `# VERSION ID: 01` $\rightarrow$ `# VERSION ID: 02`) :
+   - Retirer `"build_road_magnets_res12"` de `depends_on` ainsi que `load_build_road_magnets_res12_current_run = True` (`exec_prep_targets_0d_point.py` ne lit que `snap_facade_entities_res12` et `prep_origins_res11`).
+
+### 1.3. Synchronisation des Fichiers `docs/v1.48/yaml/pipeline/*.yaml` & `config/nights_missions/*.yaml`
+1. `docs/v1.48/yaml/pipeline/compute_tt_matrix_res12.yaml` (incrémenter `# VERSION ID: 06` $\rightarrow$ `# VERSION ID: 07`) :
+   - Mettre à jour `compute_tt_matrix_res12.depends_on` (`description: "Dépendances amont (build_road_magnets_res12, snap_facade_entities_res12, build_daas_index_res12)."`) et `data_flow.read` (`"super_magnet_index.parquet (build_daas_index_res12), super_magnet_features.parquet (snap_facade_entities_res12) et highway_access_targets.parquet (build_road_magnets_res12)."`).
+2. `docs/v1.48/yaml/pipeline/build_wide_feature_table_res12.yaml` (incrémenter `# VERSION ID: 03` $\rightarrow$ `# VERSION ID: 04`) :
+   - Mettre à jour `build_wide_feature_table_res12.depends_on` (`description: "Dépendances amont (snap_facade_entities_res12, build_daas_index_res12, compute_tt_matrix_res12)."`) et `data_flow.read` (`"super_magnet_index.parquet (build_daas_index_res12), super_magnet_features.parquet (snap_facade_entities_res12) et res12_tt_edges.parquet (compute_tt_matrix_res12)."`).
+3. `docs/v1.48/yaml/pipeline/prep_targets_0d_point.yaml` (incrémenter `# VERSION ID: 01` $\rightarrow$ `# VERSION ID: 02`) :
+   - Mettre à jour `prep_targets_0d_point.depends_on` (`description: "Dépendances amont (snap_facade_entities_res12, prep_origins_res11)."`).
+4. `docs/v1.48/yaml/pipeline/pre_flight.yaml` (incrémenter `# VERSION ID: 20` $\rightarrow$ `# VERSION ID: 21`) :
+   - Mettre à jour les descriptions des plafonds INI pour refléter `config/ini/00_global.ini` : `fractal_max_lines_prod` (`350`), `fractal_max_lines_tools` (`250`), `fractal_max_lines_sql_and_helpers` (`120`), `fractal_max_lines_test` (`250`).
+5. `docs/v1.48/yaml/pipeline/build_entity_clipped_store.yaml` (incrémenter `# VERSION ID: 03` $\rightarrow$ `# VERSION ID: 04`) :
+   - Remplacer `[GLOBAL-ARC-41]` par `[GLOBAL-ARC-42]` dans `tasks[0].name` (sans dupliquer le tag).
+6. `config/nights_missions/01_mission_1.yaml` (`# VERSION ID: 09` $\rightarrow$ `# VERSION ID: 10`), `config/nights_missions/02_mission_2.yaml` (`# VERSION ID: 09` $\rightarrow$ `# VERSION ID: 10`) et `config/nights_missions/03_mission_3.yaml` (`# VERSION ID: 02` $\rightarrow$ `# VERSION ID: 03`) :
+   - `01_mission_1.yaml` : inclure `build_road_magnets_res12`, `snap_facade_entities_res12`, `compute_local_nuisances_res12`, `build_daas_index_res12` dans `stages:` et `prompt`.
+   - `02_mission_2.yaml` : remplacer dans `stages:` et `prompt` les étapes supprimées (`build_isochrone_origins`, `build_isochrones`, `polyfill_isochrones`, `smooth_isochrones`) par `prep_origins_res11`, `prep_targets_0d_point`, `prep_targets_1d_line`, `prep_targets_2d_single_street`, `prep_targets_2d_multi_street`, `compute_tt_matrix_res12`, `build_wide_feature_table_res12`.
+   - `03_mission_3.yaml` : remplacer `[GLOBAL-ARC-01]` par `[GLOBAL-ARC-1]`.
+
+---
+
+## 2. Chantier 2 — Purge des Replis Silencieux `build_super_magnet_store` & Bijection `[TAG-ID] <-> Specs YAML`
+
+### 2.1. Purge des Replis `build_super_magnet_store.*` dans `core/` (`[GLOBAL-ARC-25]`)
+1. `core/logic_build_road_magnets_res12.py` (`256 / 350L`, incrémenter `# VERSION ID: 01` $\rightarrow$ `# VERSION ID: 02`) :
+   - Dans `_register_road_lexical_macro_on`, lire directement `config["build_road_magnets_res12.street_prefixes_fr_nl"]` et `config["build_road_magnets_res12.street_suffixes_nl"]` sans repli sur `build_super_magnet_store.*`.
+   - Dans `_build_road_topo_and_magnets`, lire directement `float(self.config["build_road_magnets_res12.road_densify_step_m"])`.
+   - Dans docstring module (ligne 25) et `core/logic_build_daas_index_res12.py` / `core/logic_compute_local_nuisances_res12.py` : conserver les tags officiels.
+2. `core/logic_snap_facade_entities_res12.py` (`262 / 350L`, incrémenter `# VERSION ID: 01` $\rightarrow$ `# VERSION ID: 02`) :
+   - Dans `process_snap_facade_entities_res12`, lire directement `int(self.config["snap_facade_entities_res12.r8_micro_batch_size"])` sans repli sur `build_super_magnet_store.r8_micro_batch_size`.
+3. `core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py` (`151 / 350L`, incrémenter `# VERSION ID: 01` $\rightarrow$ `# VERSION ID: 02`) :
+   - Dans `_build_bosa_3d_and_final_tables`, lire directement `float(self.config["snap_facade_entities_res12.default_floor_height_m"])` et `float(self.config["snap_facade_entities_res12.gross_area_per_unit_m2"])`.
+4. `core/mixins/snap_facade_entities_res12/mixin_facade_snapping_links.py` (`241 / 350L`, incrémenter `# VERSION ID: 01` $\rightarrow$ `# VERSION ID: 02`) :
+   - Dans `_build_transit_and_land_use_links`, lire directement `float(self.config["snap_facade_entities_res12.min_unnamed_green_area_m2"])`.
+
+### 2.2. Alignement 1-to-1 des `[TAG-ID]` Code/Tests $\leftrightarrow$ `docs/v1.48/yaml/specs/**/*.yaml`
+1. **Purge des tags fantômes / obsolètes dans `core/`, `executors/` et `tests/`** :
+   - Remplacer `[GLOBAL-ARC-41]` par `[GLOBAL-ARC-42]` (sans doublon) dans :
+     - `core/base_mapreduce_processor.py` (`# VERSION ID: 05` $\rightarrow$ `06`)
+     - `core/mixins/base_mapreduce/__init__.py` (`# VERSION ID: 01` $\rightarrow$ `02`)
+     - `core/mixins/base_mapreduce/mixin_batch_concurrency.py` (`# VERSION ID: 03` $\rightarrow$ `04`)
+     - `core/mixins/base_mapreduce/mixin_batch_spill.py` (`# VERSION ID: 02` $\rightarrow$ `03`)
+     - `core/logic_build_entity_clipped_store.py` (`# VERSION ID: 01` $\rightarrow$ `02`, remplacer `[GLOBAL-ARC-42..44]` par `[GLOBAL-ARC-42], [GLOBAL-ARC-43], [GLOBAL-ARC-44]`)
+   - Remplacer `[REG-GEO-02]` par `[REG-GEO-04]` (sans doublon) dans :
+     - `core/mixins/base_processor/mixin_relation_introspection.py` (`# VERSION ID: 03` $\rightarrow$ `04`)
+     - `tests/reg/topology_and_wkb/mixin_topology.py` (`# VERSION ID: 01` $\rightarrow$ `02`)
+   - Remplacer `[DAG-ARCHITECTURE]` par `[REG-GEN-SRC-01]` dans :
+     - `executors/exec_build_division_store.py` (`# VERSION ID: 05` $\rightarrow$ `06`)
+     - `executors/exec_build_entity_clipped_store.py` (`# VERSION ID: 06` $\rightarrow$ `07`)
+     - `executors/exec_build_entity_store.py` (`# VERSION ID: 15` $\rightarrow$ `16`)
+     - `executors/exec_filter_entity_store.py` (`# VERSION ID: 15` $\rightarrow$ `16`)
+   - Ajouter `[GLOBAL-ARC-34]` à la docstring de `trigger_continuous_audits` dans `core/utils/dag/dag_dep_resolver.py` (`# VERSION ID: 01` $\rightarrow$ `02`).
+   - Supprimer `[GLOBAL-ARC-17], ` dans `tests/utils_mock.py` (`# VERSION ID: 21` $\rightarrow$ `22`) et remplacer `[REG-H3-SCH-X]` par `[REG-H3-SCH-01]` dans `tests/global_arc/empty_parquet/test_GLOBAL_ARC_38_reject_blob_populated.py` (`# VERSION ID: 01` $\rightarrow$ `02`).
+   - Remplacer `[GLOBAL-ARC-04]` par `[GLOBAL-ARC-4]` dans :
+     - `tests/global_arc/time_capsule/mixin_time_capsule.py` (`# VERSION ID: 01` $\rightarrow$ `02`)
+     - `tests/global_arc/time_capsule/test_GLOBAL_ARC_04_fail_fast.py` (`# VERSION ID: 01` $\rightarrow$ `02`)
+     - `tests/global_arc/time_capsule/test_GLOBAL_ARC_04_standalone_docs.py` (`# VERSION ID: 01` $\rightarrow$ `02`)
+     - `tests/global_arc/time_capsule/test_GLOBAL_ARC_04_strict_enforcement.py` (`# VERSION ID: 01` $\rightarrow$ `02`)
+2. **Synchronisation des `perimeters` de `docs/v1.48/yaml/specs/global_arc/GLOBAL_ARC_11.yaml` (`23 / 45L`, `# VERSION ID: 08` $\rightarrow$ `09`)** :
+   - Ajouter `"ingest_overture_transit"` et `"build_division_store"` à `perimeters` afin que les 16 étapes du DAG (qui utilisent toutes `self.managed_processor(..., context_id=...)` $\rightarrow$ `get_duckdb_connection(config, context_id)`) figurent dans `GLOBAL-ARC-11`.
+
+---
+
+## 3. Chantier 3 — Auditeur Statique Déterministe du Graphe de Traçabilité (`tools/audit_workspace.py` & `mixin_exception_sig_auditor.py`)
+
+### 3.1. Méthode `collect_traceability_graph_issues` dans `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py`
 - **Contraintes fractales & AST strictes (`[GLOBAL-ARC-31]`)** :
-  - Chaque mixin sous `tools/mixins/export_codebase/` doit conserver `0` classe de base, `0` fonction libre top-level, `0` annotation `: Callable`, **`1 <= count(def) <= 4`** (attention : `ast.walk(tree)` dans `mixin_stem_ast_auditor.py` compte aussi toute fonction `def` imbriquée — **interdiction absolue d'utiliser un `def` imbriqué** dans une méthode de mixin !) et **`<= 250` lignes** (`fractal_max_lines_tools = 250`).
-- **Dans `tools/mixins/export_codebase/mixin_tree_walker.py` (actuellement 83L, 3 `def` $\rightarrow$ passer à 4 `def`, `<= 250L`)** :
-  1. Conserver `get_physical_files(version: str) -> List[str]`, `should_skip_export_file(...) -> bool` et `collect_filtered_files(...) -> Tuple[List[str], int]`.
-  2. Ajouter la 4e méthode `@classmethod def summarize_repo_file_ast(cls: Any, rel_path: str, ceilings: Dict[str, int], root_dir: Path = Path(".")) -> List[str]` (sans aucun `def` interne) qui extrait par introspection statique (sans exécution) les métadonnées de chaque fichier `rel_path` :
-     - **Compteur de lignes vs plafond fractal `[NL / MAXL]`** :
-       - `n_lines = len(raw_txt.splitlines())`
-       - Plafond `max_l` résolu selon la catégorie :
-         - `config/ini/*.ini` $\rightarrow$ `ceilings["INI"]` (`140`)
-         - `core/sql/**/*.sql` $\rightarrow$ `ceilings["SQL"]` (`120`)
-         - `tests/conftest.py` $\rightarrow$ `ceilings["CONFTEST"]` (`60`)
-         - `tests/**/*.py` (hors `conftest.py`) $\rightarrow$ `ceilings["TEST"]` (`250`)
-         - `tools/**/*.py` $\rightarrow$ `ceilings["TOOL"]` (`250`)
-         - `main.py`, `config/**/*.py`, `core/**/*.py`, `executors/**/*.py` $\rightarrow$ `ceilings["PROD"]` (`350`)
-         - `docs/v*/yaml/specs/**/*.yaml` $\rightarrow$ `ceilings["YAML_SPEC"]` (`45`)
-         - Autres fichiers (`.csv`, contrats `.yaml`, pipeline `.yaml`, `Makefile`, `.mk`, `.md`, `.txt`, `.j2`, `.sh`, `Dockerfile`) $\rightarrow$ `"-"` (formaté `[NL / -]`).
-     - **Tags `[TAG-ID]` détectés** : `sorted(set(re.findall(r"\[(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]", raw_txt)))[:6]`.
-     - **Pour les modules Python (`.py`) via `ast.parse`** :
-       - Première ligne de docstring module (`ast.get_docstring(tree)`), ou à défaut première ligne de docstring de la première classe du module, ou `exports=[...]` si `__all__` est défini dans un `__init__.py`.
-       - Ligne de tête (colonne 0, sans indentation) :
-         `<rel_path> [<NL> / <MAXL>]` + (` tags=[...]` si tags présents) + (` — <docstring_L1>` si présente).
-       - Lignes symboliques indentées de 2 espaces (`"  "`) :
-         - Pour chaque `ast.ClassDef` de `tree.body` : bases extraites via `ast.unparse(b)` et méthodes (`ast.FunctionDef` / `ast.AsyncFunctionDef`) avec paramètres typés synthétiques (`arg: Type`, hors `self`/`cls`) et type de retour (`-> Ret`) sur une ligne compacte :
-           `  class ClassName(Base1, Base2): def m1(x: int) -> str ; async def m2(y: Path) -> None`
-         - Pour les fonctions libres top-level de `tree.body` :
-           `  def func_a(x: str) -> bool ; def func_b(y: int) -> Path`
-     - **Pour les fichiers SQL (`core/sql/**/*.sql`)** :
-       - Extraire les objets créés `creates=[...]` (`CREATE [OR REPLACE] [TEMP|TEMPORARY] TABLE|VIEW|MACRO [IF NOT EXISTS] <nom>`), les paramètres de template `params=[...]` (`{param}`) et le premier commentaire descriptif `-- ...` (après la ligne 2).
-       - Émettre sur une seule ligne :
-         `<rel_path> [<NL> / 120] tags=[...] creates=[...] params=[...] — <comment_L1>`
-     - **Pour les fichiers YAML (`.yaml`) via `yaml.safe_load`** :
-       - `docs/v*/yaml/specs/**/*.yaml` : `<rel_path> [<NL> / 45] spec_id=<id> perimeters=<N> test_binding=[<tests>] — <title>`
-       - `config/contracts/**/*.yaml` : `<rel_path> [<NL> / -] executor=<executor> contracts=[<contract_id_or_theme_type>(<N> cols), ...]`
-       - `docs/v*/yaml/pipeline/*.yaml` : `<rel_path> [<NL> / -] stage_id=<id> qa_role=<qa_role> ini_keys=<N> — <title>`
-       - Autres `.yaml` (`meta_prompt.yaml`, `config/nights_missions/*.yaml`, etc.) : `<rel_path> [<NL> / -] — <title_or_keys>`
-     - **Pour les fichiers INI (`config/ini/*.ini`)** :
-       - Extraire `sections=[...]`, `depends_on=[...]` (si présent) et `keys=[...]` :
-         `<rel_path> [<NL> / 140] sections=[...] depends_on=[...] keys=[...]`
-     - **Pour les fichiers CSV (`config/csv/*.csv`)** :
-       - Extraire le nombre de lignes de données actives `rows=<N>` (hors commentaires `#` et ligne d'en-tête) et la liste des colonnes `cols(<M>)=[col1, col2, ...]` :
-         `<rel_path> [<NL> / -] rows=<N> cols(<M>)=[...]`
-     - **Pour les autres fichiers** : `<rel_path> [<NL> / -]`.
+  - `mixin_exception_sig_auditor.py` compte actuellement `102 / 250` lignes et `2` méthodes `def` (`collect_ini_hygiene_issues`, `collect_untagged_raises_and_defaults`).
+  - Ajouter une 3e méthode `@staticmethod def collect_traceability_graph_issues(root_dir: Path) -> List[str]` (**zéro `def` imbriqué**, total `3 def <= 4`, fichier `<= 250` lignes).
+  - Comportement de `collect_traceability_graph_issues(root_dir: Path) -> List[str]` :
+    1. Si ni `(root_dir / "config/ini/00_global.ini").exists()` ni `(root_dir / "Makefile").exists()`, retourner `[]` (permet aux tests unitaires sur `self.tmp_path` minimal de s'exécuter sans faux positif).
+    2. Charger la configuration depuis `root_dir / "config/ini"` via `load_config(ini_dir_name=(root_dir / "config/ini").as_posix(), apply_override=False)` :
+       - Extraire `exec_order = cfg["dag.execution_order"]`, `dag_ids = [str(e["id"]) for e in exec_order]`, `dag_pos = {sid: i for i, sid in enumerate(dag_ids)}`.
+       - Pour chaque `sid` de `dag_ids` :
+         - Vérifier l'existence de `config/ini/{sid}.ini`, `executors/exec_{sid}.py` et `core/logic_{sid}.py`.
+         - Vérifier que chaque `dep` dans `cfg[f"{sid}.depends_on"]` existe dans `dag_pos` avec `dag_pos[dep] < dag_pos[sid]` (graphe DAG topologiquement acyclique) et que `f"{sid}.load_{dep}_current_run"` existe dans `cfg`.
+         - Vérifier qu'aucune clé `f"{sid}.load_*_current_run"` dans `cfg` ne cible une étape absente de `cfg[f"{sid}.depends_on"]`.
+    3. Vérifier l'alignement **Contracts YAML $\leftrightarrow$ DAG** :
+       - Tout fichier `config/contracts/contract_<stem>.yaml` doit avoir `<stem>` dans `dag_pos`.
+       - Tout bloc contrat dans `config/contracts/**/*.yaml` doit avoir `executor.removeprefix("exec_")` dans `dag_pos`.
+    4. Vérifier l'alignement **CSV $\leftrightarrow$ Code / Contracts / DAG** :
+       - Pour chaque fichier `config/csv/*.csv`, lire les lignes hors commentaires `#` via `csv.DictReader` et vérifier que chaque `code_entrypoint` existe sous `root_dir`, chaque `contract_ref` (hors `""` / `"NONE"`) correspond à un fichier `.yaml` existant ou à un `contract_id` déclaré, et chaque `source_stage` appartient à `dag_pos`.
+    5. Vérifier l'alignement **SQL $\leftrightarrow$ Python** :
+       - Chaque fichier `core/sql/<stage_id>/*.sql` doit être référencé par son nom de fichier dans `core/logic_<stage_id>.py` ou `core/mixins/<stage_id>/*.py`.
+    6. Vérifier la bijection **`[TAG-ID]` $\leftrightarrow$ Specs YAML** :
+       - Collecter tous les `spec["id"]` dans `docs/<latest_ver>/yaml/specs/**/*.yaml`.
+       - Scanner les fichiers `.py`, `.sql`, `.ini`, `.yaml` sous `config/`, `core/`, `executors/`, `tools/`, `tests/`, `docs/<latest_ver>/yaml/pipeline/` avec `re.findall(r"\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_-]+)\]", txt)` (en ignorant les jokers terminés par `-X` ou `_X`) et signaler tout tag absent de `spec_ids`.
 
-- **Dans `tools/mixins/export_codebase/mixin_section_writer.py` (actuellement 142L, 3 `def` $\rightarrow$ passer à 4 `def`, `<= 250L`)** :
-  1. Ajouter `@staticmethod def _resolve_fractal_ceilings() -> Dict[str, int]` qui lit `CONFIG` depuis `config.settings` (`PROD=350`, `SQL=120`, `TOOL=250`, `TEST=250`, `INI=140`, `YAML_SPEC=45`, `CONFTEST=60`).
-  2. Mettre à jour `_write_tree_only_bundle(...)` (en acceptant `root_dir: Path = Path(".")`) pour :
-     - Écrire dans l'en-tête de `tmp/repo_tree.txt` la ligne descriptive :
-       `FORMAT: <filepath> [NL / MAXL] [metadata/tags] — <summary> (+ 2-space indented AST class/def signatures)`
-     - Sous `[PROJECT DIRECTORY TREE]`, pour chaque `rel_path` de `selected_files` (trié alphabétiquement), appeler `cls.summarize_repo_file_ast(rel_path, ceilings, root_dir=root_dir)` et écrire les lignes correspondantes.
-  3. Conserver dans `SECTION 2: PROJECT DIRECTORY TREE` de l'export complet (`tree_only=False`) la liste compacte des fichiers afin de ne pas alourdir `tmp/export_geo-etl_full_<v>.txt`.
-
-- **Dans `tools/export_codebase.py` (actuellement 121L / 250L)** :
-  - Ajouter et exporter dans `__all__` la fonction helper `sync_repo_tree(root_dir: Path = Path("."), version: Optional[str] = None) -> Path` :
-    - Si `root_dir.resolve() == Path(".").resolve()`, appelle `export_codebase(version=resolved_ver, include_all=True, tree_only=True, out_path=(root_dir / "tmp/repo_tree.txt").as_posix())`.
-    - Sinon (cas d'un dépôt simulé `sim_root` en test unitaire), collecte les fichiers physiques de `root_dir` (hors `EXCLUDED_DIRS`, `EXCLUDED_FILES`, `EXCLUDED_EXTS`), écrit `(root_dir / "tmp/repo_tree.txt")` via `ExportCodebaseTool._write_tree_only_bundle(..., root_dir=root_dir)` et retourne le `Path`.
+### 3.2. Intégration dans `tools/audit_workspace.py` (`106 / 250L`, incrémenter `# VERSION ID: 07` $\rightarrow$ `# VERSION ID: 08`)
+- Dans `AuditWorkspaceTool.execute(self, clean_stray: bool = False) -> int` :
+  - Appeler `graph_err = self.collect_traceability_graph_issues(self.root_dir)`.
+  - Ajouter la ligne `("8. End-to-End Traceability Graph", "DAG/CSV/SQL/Contracts/Tags", "OK" if not graph_err else f"FAIL ({len(graph_err)})")` dans `rows`.
+  - Ajouter `+ [f"[GRAPH DRIFT] {e}" for e in graph_err]` dans `issues`.
 
 ---
 
-## 2. Chantier 2 — Synchronisation AST à 4 Bornes (`agy-inv` / `agy-run` / `sync_headers`) & Audit Statique de Non-Dérive (`[GLOBAL-ARC-31]`)
+## 4. Chantier 4 — Alignement & Renforcement des Tests Unitaires (`tests/`)
 
-### 2.1. Synchronisation Automatique aux 4 Bornes dans `tools/agy_run.py`, `tools/sync_headers.py` et `docs/prompts/{inv,run}.txt`
-- **Attention au plafond fractal de `tools/agy_run.py` (`243 / 250` lignes actuellement !)** :
-  - Maintenir `tools/agy_run.py` strictement **`<= 250` lignes** (viser `<= 242` lignes en compactant quelques lignes d'imports/constantes).
-  - Importer `sync_repo_tree` depuis `tools.export_codebase` (et l'exposer dans `tools/agy_run.py`).
-  - Dans `run_pty_session(...)` de `tools/agy_run.py` :
-    1. **Borne 1 (Début `agy-inv`) & Borne 3 (Début `agy-run`) — Pré-hook Python** :
-       Appeler `sync_repo_tree(root_dir=root_dir, version=version)` **avant** `build_consolidated_prompt(...)` et l'ouverture du PTY, afin que `tmp/repo_tree.txt` reflète l'état exact du disque dès l'initialisation.
-    2. **Borne 2 (Fin `agy-inv`) & Borne 4 (Fin `agy-run`) — Post-hook Python inconditionnel** :
-       Dans le bloc `finally:` de `run_pty_session(...)` (après fermeture de `master_fd` et arrêt du processus PTY), appeler `sync_repo_tree(root_dir=root_dir, version=version)` afin de garantir un `tmp/repo_tree.txt` à jour même en cas d'interruption ou de timeout.
-- **Dans `tools/sync_headers.py` (actuellement 59L / 250L)** :
-  - Dans le bloc CLI `if __name__ == "__main__":` (et uniquement dans le point d'entrée CLI pour éviter toute récursion avec `export_codebase.py` qui appelle `sync_all_headers()`), appeler `sync_all_headers()` suivi de `sync_repo_tree()` (depuis `tools.export_codebase`), de sorte que toute exécution de `python tools/sync_headers.py && make check-q` régénère automatiquement `tmp/repo_tree.txt` après synchronisation des en-têtes !
-- **Dans `docs/prompts/inv.txt` et `docs/prompts/run.txt`** :
-  - **`docs/prompts/inv.txt`** :
-    - Début : confirmer l'exécution de `make tree` et exploiter la carte symbolique AST `tmp/repo_tree.txt` (`[NL / MAXL]`, classes/mixins, signatures `def`, `.sql` `creates`/`params`, contrats YAML, `.ini`, `.csv`) ainsi que `spec_routing_index` et `known_pitfalls` de `meta_prompt.yaml` pour éviter les `grep` redondants.
-    - Fin (avant `[TÉLÉMÉTRIE FIN]`) : exécuter `python tools/sync_headers.py && make tree` après l'édition de `docs/v{VERSION}/prompt_initio.txt` pour synchroniser son en-tête et mettre à jour `tmp/repo_tree.txt`.
-  - **`docs/prompts/run.txt`** :
-    - Début : exécuter `make session id={OM_SLUG} && make tree` pour aligner la session et la carte AST `tmp/repo_tree.txt`.
-    - Validation : exécuter `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK`).
-    - Clôture (avant `[TÉLÉMÉTRIE FIN]`) : régénérer `make tree` une dernière fois avant d'écrire le bloc `=== RAPPORT DE CLÔTURE ===`.
-
-### 2.2. Vérification Statique de Non-Dérive dans `tools/audit_workspace.py` & `tools/mixins/audit_workspace/mixin_line_header_auditor.py`
-- **Dans `tools/mixins/audit_workspace/mixin_line_header_auditor.py` (actuellement 79L, 1 `def` $\rightarrow$ passer à 2 `def`, `<= 250L`)** :
-  - Ajouter `@staticmethod def collect_repo_tree_drift_issues(root_dir: Path) -> List[str]` :
-    - Si ni `(root_dir / "tmp/repo_tree.txt").exists()` ni `(root_dir / "Makefile").exists()` (cas d'un répertoire temporaire minimal de test unitaire sans `Makefile` ni `tmp/repo_tree.txt`), retourner `[]`.
-    - Si `(root_dir / "tmp/repo_tree.txt")` est absent alors que `(root_dir / "Makefile").exists()`, retourner `["tmp/repo_tree.txt: missing AST repository tree file (run 'make tree')"]`.
-    - Extraire les lignes de fichiers top-level situées après `[PROJECT DIRECTORY TREE]` (toute ligne non vide ne commençant ni par `" "` ni par `"="`) :
-      - Vérifier que chaque ligne de fichier top-level comporte le marqueur de compteur `[NL / MAXL]` (`" [" in ln and " / " in ln`), sinon signaler une anomalie de format AST.
-      - Extraire la liste ordonnée `tree_files = [ln.split(" [", 1)[0].strip() for ln in top_lines]`.
-      - Calculer `expected_files` via `ExportCodebaseTool.get_physical_files(latest_ver)` (lorsque `root_dir.resolve() == Path(".").resolve()`) ou par parcours de `root_dir` (en test isolé).
-      - Si `set(tree_files) != set(expected_files)` ou `tree_files != sorted(tree_files)`, retourner une anomalie explicite listant `missing` et `extra`.
-- **Dans `tools/audit_workspace.py` (actuellement 100L / 250L)** :
-  - Appeler `tree_err = self.collect_repo_tree_drift_issues(self.root_dir)` dans `execute(...)` (si `clean_stray=True` et `tree_err` et `(self.root_dir / "Makefile").exists()`, régénérer via `sync_repo_tree(self.root_dir)` puis re-vérifier).
-  - Intégrer `tree_err` à la dimension 6 du rapport (`"6. 2-Line Headers & AST Repo Tree Sync"`) et à la liste `issues` avec le préfixe `[REPO TREE DRIFT]`.
-
----
-
-## 3. Chantier 3 — Enrichissement de `meta_prompt.yaml` (`ast_symbol_tree_guide`, `spec_routing_index` & `known_pitfalls`)
-
-- Éditer `meta_prompt.yaml` (incrémenter `# VERSION ID: 20` $\rightarrow$ `# VERSION ID: 21`, corriger la référence `docs/v1.48/yaml/` en `docs/v1.48/yaml/` dans `SSOT_YAML_AND_CSV_COMPLIANCE` et mettre à jour `SURGICAL_DIRECT_DISK_WORKFLOW` / `AUTONOMOUS_QA_TOLLGATE_LOOP` pour inclure la lecture de la carte symbolique AST `tmp/repo_tree.txt` et `make tree`).
-- Ajouter dans `meta_prompt.yaml` trois sections structurées, compactes et déterministes :
-  1. **`ast_symbol_tree_guide`** :
-     - Documente le format de `tmp/repo_tree.txt` (`<filepath> [NL / MAXL] tags=[...] — <docstring_L1>` suivi des lignes indentées `  class ...: def ... -> ...`, et des résumés `.sql` `creates`/`params`, `.yaml` `spec_id`/`contracts`/`stage_id`, `.ini` `sections`/`depends_on`/`keys`, `.csv` `rows`/`cols`) et les 4 bornes de synchronisation (`agy-inv` début/fin, `agy-run` début/fin).
-     - Prescrit de consulter `tmp/repo_tree.txt` en début de session pour localiser directement les classes, méthodes, budgets de lignes restants (`MAXL - NL`) et tables SQL sans lancer de `grep -rn` exploratoire.
-  2. **`spec_routing_index`** (table de routage déterministe *Famille d'opération $\rightarrow$ Specs YAML & Fichiers Transverses à synchroniser*) :
-     - `add_or_update_dag_stage` :
-       - `specs`: `["GLOBAL-CFG-2", "REG-GEN-SRC-01", "GLOBAL-ARC-10", "GLOBAL-ARC-11", "GLOBAL-ARC-14", "GLOBAL-ARC-20", "GLOBAL-ARC-30", "GLOBAL-ARC-36", "GLOBAL-ARC-43", "GLOBAL-ARC-49", "GLOBAL-ARC-50", "TOOL-AUDIT-00"]`
-       - `transverse_files`: `["config/ini/00_global.ini", "config/ini/<stage_id>.ini", "docs/v1.48/yaml/pipeline/<stage_id>.yaml", "tools/mixins/audit_workspace/mixin_stray_scanner.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py", "tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py"]`
-     - `add_or_update_parquet_contract` :
-       - `specs`: `["GLOBAL-ARC-36", "GLOBAL-ARC-37", "GLOBAL-ARC-38", "GLOBAL-ARC-43", "GLOBAL-ARC-45", "GLOBAL-ARC-50", "REG-H3-SCH-01", "REG-H3-SCH-03"]`
-       - `transverse_files`: `["config/contracts/contract_<stage_id>.yaml", "core/parquet_contracts.py", "core/audit/utils_contract_validator.py", "core/audit/utils_parquet_contracts.py", "tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py"]`
-     - `add_or_update_sql_or_udf` :
-       - `specs`: `["GLOBAL-ARC-10", "GLOBAL-ARC-20", "GLOBAL-ARC-31", "GLOBAL-ARC-33", "GLOBAL-ARC-45", "GLOBAL-ARC-49", "REG-H3-RES-01"]`
-       - `transverse_files`: `["core/sql/<stage_id>/*.sql", "core/udfs/*.py", "docs/v1.48/yaml/specs/global_arc/GLOBAL_ARC_49.yaml", "tests/global_arc/scale_up/test_GLOBAL_ARC_45_no_unnest_isochrones.py"]`
-     - `add_or_update_mixin_or_util` :
-       - `specs`: `["GLOBAL-ARC-24", "GLOBAL-ARC-30", "GLOBAL-ARC-31"]`
-       - `transverse_files`: `["tools/mixins/audit_workspace/mixin_stray_scanner.py", "tools/mixins/audit_workspace/mixin_stem_ast_auditor.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py"]`
-     - `add_or_update_cli_tool_or_test` :
-       - `specs`: `["GLOBAL-ARC-25", "GLOBAL-ARC-27", "GLOBAL-ARC-28", "GLOBAL-ARC-30", "GLOBAL-ARC-31", "TOOL-DEVEX-01", "TOOL-DEVEX-04"]`
-       - `transverse_files`: `["docs/v1.48/yaml/specs/tool/TOOL_DEVEX_*.yaml", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_28_anti_blind_mocks.py"]`
-  3. **`known_pitfalls`** (synthèse des 8 invariants critiques issus des OM #1 à #6) :
-     - `Z_ORDER_PARQUET_SORTING` (`[GLOBAL-ARC-50]`, `core/audit/utils_contract_validator.py`) : tri obligatoire `ORDER BY h3_res11 ASC` (si contrat avec `h3_res11` sans `h3_res12`), `ORDER BY h3_res12 ASC` (si `h3_res12` sans `entity_role`), `ORDER BY origin_res11 ASC`, `ORDER BY target_node_id ASC`, `ORDER BY target_res11 ASC` (si sans `entry_strategy`), `ORDER BY (h3_cell, hierarchy_level, division_id)` pour `division_h3_res9_bridge`, et `ORDER BY origin_res12` pour `tt_edges`.
-     - `EXPECTED_MIXIN_SUBDIRS_AND_DAG_ID` (`[GLOBAL-ARC-30]`, `[GLOBAL-ARC-31]`) : tout sous-package `core/mixins/<dag_id>`, `executors/mixins/<dag_id>`, `tools/mixins/<cible>` doit figurer dans `EXPECTED_MIXIN_SUBDIRS` (`mixin_stray_scanner.py`) avec un `__init__.py` à en-tête 2 lignes ; tout dossier `core/sql/<dag_id>` doit être dans `dag.execution_order` (zéro `.sql` à plat).
-     - `MIXIN_AST_ORTHOGONALITY_AND_NESTED_DEF` (`[GLOBAL-ARC-31]`, `mixin_stem_ast_auditor.py`) : chaque `mixin_*.py` doit avoir `1` classe `*Mixin`, `0` fonction libre top-level, `1 <= count(def) <= 4` sur `ast.walk(tree)` (**zéro `def` imbriqué !**), et dans `tools/mixins/` : `0` classe de base et zéro attribut `: Callable` (utiliser `cls: Any`).
-     - `INLINE_SQL_UNDER_20_LINES` (`[GLOBAL-ARC-31]`, `mixin_exception_sig_auditor.py`) : toute chaîne ou f-string SQL $\ge 20$ lignes dans un `.py` de prod déclenche `[INLINE SQL >= 20L]` ; externaliser dans `core/sql/<dag_id>/*.sql` ($\le 120$L) via `self.render_sql(sql_template, **params)`.
-     - `ANTI_BLIND_MOCKS_GIVEN_TABLE` (`[GLOBAL-ARC-28]`, `test_GLOBAL_ARC_28_anti_blind_mocks.py`) : `CREATE [TEMP] TABLE` et `COPY (SELECT ...)` sont bannis dans `tests/**/*.py` ; utiliser exclusivement `self.given_table(...)`, `self.export_table_to_parquet(...)` ou `ContractMockBuilder`. Chaque `test_*.py` a strictement `1` `def test_*` et est lié dans `test_binding` d'une spec YAML ($\le 45$L).
-     - `BIDIRECTIONAL_PERIMETERS_SYNC` (`[GLOBAL-ARC-30]`, `test_GLOBAL_ARC_30_perimeters_sync.py`) : alignement exact Code $\leftrightarrow$ YAML `perimeters` pour `GLOBAL-ARC-36` (`export_and_validate`), `GLOBAL-ARC-43` (`strict_row_group=True` / `ROW_GROUP_SIZE`), `GLOBAL-ARC-44` (`create_chunks_view`), `GLOBAL-ARC-48` (`run_spawn_process_pool`) et `GLOBAL-ARC-49` (appel d'au moins un symbole de `udf_re` tel que `h3_to_parent_macro`).
-     - `GEOMETRY_ALWAYS_XY_AND_ZERO_UNNEST` (`[GLOBAL-ARC-10]`, `[GLOBAL-ARC-45]`) : interdiction statique de `EPSG:4326`, de la lambda `x -> ...` (utiliser `(lambda x: ...)`) et de `UNNEST` dans les étapes plates ; 4e argument `always_xy = true` obligatoire sur `ST_Transform(..., 'OGC:CRS84', 'EPSG:3812', true)`.
-     - `REPO_TREE_SYNC_TOLLGATE` (`[GLOBAL-ARC-31]`, `[TOOL-DEVEX-04]`) : `tmp/repo_tree.txt` doit toujours être synchronisé avec le disque (`python tools/sync_headers.py` ou `make tree`) ; toute dérive de fichier fait échouer `audit_workspace.py` (`[REPO TREE DRIFT]`).
-
----
-
-## 4. Chantier 4 — Alignement des Spécifications YAML (`docs/v1.48/yaml/specs/`) & Tests Unitaires (`tests/`)
-
-1. **Spécifications YAML (`<= 45L` chacune)** :
-   - `docs/v1.48/yaml/specs/tool/TOOL_DEVEX_04.yaml` : documenter la synchronisation automatique de `tmp/repo_tree.txt` aux 4 bornes du cycle `agy-inv` / `agy-run` (`sync_repo_tree` en pré-hook et post-hook `finally` dans `tools/agy_run.py`) et l'extraction symbolique AST dans `tools/export_codebase.py` (`make tree`).
-   - `docs/v1.48/yaml/specs/global_arc/GLOBAL_ARC_31.yaml` : documenter la carte symbolique AST `tmp/repo_tree.txt` (`[NL / MAXL]`, classes/mixins, signatures `def`, `.sql`, `.yaml`, `.ini`, `.csv`) et le contrôle statique de non-dérive `[REPO TREE DRIFT]` dans `tools/audit_workspace.py`.
-2. **Mise à jour *in-place* des Tests Unitaires (`<= 250L`, `1` seul `def test_*` par fichier)** :
-   - `tests/tool/night_auditor/test_TOOL_DEVEX_04_export_codebase_modes.py` :
-     - Vérifier que `export_codebase(ver, include_all=True, tree_only=True, out_path=str(tree_out))` génère les marqueurs `[NL / MAXL]`, les signatures `class ExportCodebaseTool` / `def execute`, les résumés `.sql` (`creates=`), `.yaml` (`spec_id=`, `contracts=`, `stage_id=`), `.ini` (`sections=`) et `.csv` (`rows=`, `cols`), sans inclure le corps brut des fichiers (`# core/engine.py\n# VERSION ID:` absent).
-   - `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` :
-     - Vérifier que `run_pty_session(...)` génère et maintient à jour `(sim_root / "tmp/repo_tree.txt")` en pré-hook et post-hook, et que `meta_prompt.yaml` contient bien les clés `ast_symbol_tree_guide`, `spec_routing_index` et `known_pitfalls`.
-   - `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py` :
-     - Vérifier que `AuditWorkspaceTool.collect_repo_tree_drift_issues` retourne `[]` sur le dépôt synchronisé, et détecte une anomalie `[REPO TREE DRIFT]` lorsque `tmp/repo_tree.txt` dans `self.tmp_path` omet un fichier ou contient un fichier fantôme.
+1. **Mise à jour des tests référençant l'ancien stage `build_super_magnet_store` (`<= 250L`, `1` `def test_*` par fichier)** :
+   - `tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py` (`# VERSION ID: 07` $\rightarrow$ `08`) :
+     - Écrire `super_magnet_index.parquet` dans `daas_dir = get_stage_run_dir(self.config, run_dir, "build_daas_index_res12")`, `super_magnet_features.parquet` dans `snap_dir = get_stage_run_dir(self.config, run_dir, "snap_facade_entities_res12")` et `highway_access_targets.parquet` dans `rm_dir = get_stage_run_dir(self.config, run_dir, "build_road_magnets_res12")`, puis passer `{"build_road_magnets_res12": rm_dir, "snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir}` à `run_compute_tt_matrix_res12`.
+   - `tests/reg/wide_tables/test_REG_WIDE_01_wide_res12_and_query.py` (`# VERSION ID: 03` $\rightarrow$ `04`) :
+     - Écrire `super_magnet_index.parquet` dans `daas_dir = get_stage_run_dir(self.config, run_dir, "build_daas_index_res12")` et `super_magnet_features.parquet` dans `snap_dir = get_stage_run_dir(self.config, run_dir, "snap_facade_entities_res12")`, puis passer `{"snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir, "compute_tt_matrix_res12": tt_dir}` à `run_build_wide_feature_table_res12`.
+   - `tests/tool/devex_cli/test_DEVEX_01_parse_aliases.py` (`# VERSION ID: 03` $\rightarrow$ `04`) :
+     - Remplacer `{"idx": 18, "id": "build_super_magnet_store"}` par `{"idx": 18, "id": "build_road_magnets_res12"}`.
+   - `tests/tool/night_auditor/test_TOOL_DEVEX_04_export_codebase_modes.py` (`# VERSION ID: 06` $\rightarrow$ `07`) :
+     - Remplacer `"config/contracts/contract_build_super_magnet_store.yaml"` par `"config/contracts/contract_build_daas_index_res12.yaml"`.
+2. **Renforcement *in-place* des tests SSOT & Guardrails (`<= 250L`, `1` `def test_*` par fichier)** :
+   - `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py` (`48 / 250L`, `# VERSION ID: 01` $\rightarrow$ `02`) :
+     - Vérifier en plus : 1) l'ordre topologique strict `pos(dep) < pos(stage_id)` sur `depends_on`, 2) la bijection `depends_on <-> load_<dep>_current_run`, 3) la présence dans `depends_on` des étapes productrices des fichiers Parquet amont lus par chaque `executors/exec_<stage_id>.py`, et 4) la validité des colonnes `code_entrypoint`, `contract_ref` et `source_stage` de tous les fichiers `config/csv/*.csv`.
+   - `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py` (`77 / 250L`, `# VERSION ID: 05` $\rightarrow$ `06`) :
+     - Étendre la vérification bidirectionnelle des `perimeters` à `GLOBAL-ARC-10` (16 étapes), `GLOBAL-ARC-11` (16 étapes), `GLOBAL-ARC-14` (15 étapes), `GLOBAL-ARC-50` (12 étapes ayant `order_by=` dans `exec_<stage_id>.py`) et `TOOL-AUDIT-00` (16 étapes ayant `finalize_audits`), et vérifier que chaque fichier `core/sql/<stage_id>/*.sql` voit 100 % de ses paramètres `{param}` fournis lors des appels `render_sql(...)`.
+   - `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py` (`64 / 250L`, `# VERSION ID: 02` $\rightarrow$ `03`) :
+     - Vérifier en plus la bijection complète `[TAG-ID] <-> Specs YAML` (tout tag cité dans le dépôt existe dans `docs/v1.48/yaml/specs/**/*.yaml` et chaque `spec.id` déclaré est référencé dans le dépôt).
+   - `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py` (`78 / 250L`, `# VERSION ID: 05` $\rightarrow$ `06`) :
+     - Vérifier que `AuditWorkspaceTool.collect_traceability_graph_issues(Path(".")) == []`.
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================

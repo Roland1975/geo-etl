@@ -1,5 +1,5 @@
 # tests/reg/topology_and_wkb/mixin_topology.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from typing import Any, Dict, List
 
@@ -7,7 +7,7 @@ from tests.base_test import BaseGeoETLTest
 
 
 class TopologySuiteMixin(BaseGeoETLTest):
-    """[REG-GEO-02] & [REG-GEO-04] Shared helper for Street-to-Building Topology and WKB H3 Indexing tests."""
+    """[REG-GEO-04] Shared helper for Street-to-Building Topology and WKB H3 Indexing tests."""
 
     @staticmethod
     def h3_cells_expr_from_3812(geom_expr: str, res: int = 9) -> str:

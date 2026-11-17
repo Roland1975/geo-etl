@@ -1,5 +1,5 @@
 # docs/v1.48/yaml/pipeline/prep_targets_0d_point.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
   title: "GEO ETL Pipeline - Prepare 0D Point Routing Targets Res 11"
   description: "Qualification 1NF des cibles ponctuelles 0D_POINT (POI et TRANSIT_STOP actifs de config/csv/routing_tuples_cfg.csv) en h3_res11 avec filtre d'hygiène régalien sur town_hall et hospital et mutualisation des coordonnées sur origins_res11 [REG-VAL-05] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
@@ -17,7 +17,7 @@ steps:
         description: "Chemin vers le référentiel CSV auto-documenté des 733 tuples de routage (config/csv/routing_tuples_cfg.csv)."
       - key: "prep_targets_0d_point.depends_on"
         tag: "[REG-GEN-SRC-01]"
-        description: "Dépendances amont (build_road_magnets_res12, snap_facade_entities_res12, prep_origins_res11)."
+        description: "Dépendances amont (snap_facade_entities_res12, prep_origins_res11)."
       - key: "prep_targets_0d_point.enable_sovereign_hygiene_filter"
         tag: "[REG-VAL-05]"
         description: "Active le filtre d'hygiène régalien écartant les faux positifs town_hall et hospital."

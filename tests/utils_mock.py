@@ -1,5 +1,5 @@
 # tests/utils_mock.py
-# VERSION ID: 21
+# VERSION ID: 22
 
 from typing import Any, Dict, List, Optional
 import duckdb
@@ -9,7 +9,7 @@ from tests.utils_mock_factories import ValhallaMockFactory, resolve_clean_mock_c
 
 class ContractMockBuilder:
     """
-    [GLOBAL-ARC-17], [GLOBAL-ARC-28] & [GLOBAL-ARC-31] Centralized Dynamic Mock Generator.
+    [GLOBAL-ARC-28] & [GLOBAL-ARC-31] Centralized Dynamic Mock Generator.
     """
     DEFAULT_VALUES = {
         "VARCHAR": "'dummy'",

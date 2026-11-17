@@ -1,8 +1,10 @@
 # tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py
-# VERSION ID: 01
+# VERSION ID: 02
 
+import csv
 from pathlib import Path
-from typing import List
+import re
+from typing import Dict, List, Set
 import pytest
 import yaml
 
@@ -12,7 +14,7 @@ from tests.global_arc.ssot_sync.mixin_ssot_sync import SsotSyncSuiteMixin
 
 
 class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
-    """[GLOBAL-ARC-30] & [GLOBAL-ARC-35] Bidirectional Pipeline YAML <-> INI Synchronization."""
+    """[GLOBAL-ARC-30] & [GLOBAL-ARC-35] Bidirectional Pipeline YAML <-> INI, DAG Topology & CSV Synchronization."""
 
     def test_GLOBAL_ARC_30_pipeline_yaml_and_ini_sync(self) -> None:
         cfg = load_config(apply_override=False)
@@ -20,13 +22,59 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
         ini_dir = Path("config/ini")
         assert pipeline_yaml_dir.exists() and ini_dir.exists()
 
+        dag_ids = [str(e["id"]) if isinstance(e, dict) else str(e) for e in cfg["dag.execution_order"]]
+        dag_pos = {sid: idx for idx, sid in enumerate(dag_ids)}
         missing_stage_files: List[str] = []
-        for entry in cfg["dag.execution_order"]:
-            dag_id = str(entry["id"]) if isinstance(entry, dict) else str(entry)
+        topo_and_routing_errors: List[str] = []
+
+        pq_producers: Dict[str, Set[str]] = {}
+        contract_ids: Set[str] = set()
+        for cf in sorted(Path("config/contracts").rglob("*.yaml")):
+            c_data = yaml.safe_load(cf.read_text(encoding="utf-8")) or {}
+            for c_blk in c_data.get("contracts", []):
+                if "contract_id" in c_blk:
+                    contract_ids.add(str(c_blk["contract_id"]))
+                ex = str(c_blk.get("executor", "")).removeprefix("exec_")
+                fp = str(c_blk.get("file_pattern", "")).split("/")[-1]
+                if fp and "*" not in fp and "{" not in fp:
+                    pq_producers.setdefault(fp, set()).add(ex)
+
+        for dag_id in dag_ids:
             if not (ini_dir / f"{dag_id}.ini").exists():
                 missing_stage_files.append(f"{dag_id}.ini")
             if not (pipeline_yaml_dir / f"{dag_id}.yaml").exists():
                 missing_stage_files.append(f"{dag_id}.yaml")
+            deps = [str(d) for d in cfg[f"{dag_id}.depends_on"]]
+            for dep in deps:
+                if dep not in dag_pos or dag_pos[dep] >= dag_pos[dag_id]:
+                    topo_and_routing_errors.append(f"Topological order violation: {dag_id} -> {dep}")
+                if f"{dag_id}.load_{dep}_current_run" not in cfg:
+                    topo_and_routing_errors.append(f"Missing load_{dep}_current_run for {dag_id}")
+            for k in cfg.keys():
+                if k.startswith(f"{dag_id}.load_") and k.endswith("_current_run"):
+                    dep_k = k[len(f"{dag_id}.load_") : -len("_current_run")]
+                    if dep_k not in deps:
+                        topo_and_routing_errors.append(f"Orphan routing switch: {k}")
+            exec_txt = Path(f"executors/exec_{dag_id}.py").read_text(encoding="utf-8")
+            for pq_name in re.findall(r"find_upstream_file\(\s*[\"']([a-z0-9_]+\.parquet)[\"']", exec_txt):
+                prods = pq_producers.get(pq_name, set())
+                if prods and not (prods & set(deps)):
+                    topo_and_routing_errors.append(f"{dag_id} reads '{pq_name}' from {prods} not in depends_on={deps}")
+
+        for csv_f in sorted(Path("config/csv").glob("*.csv")):
+            rows = [ln for ln in csv_f.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+            for row in csv.DictReader(rows):
+                ep = (row.get("code_entrypoint") or "").strip()
+                if ep and not Path(ep).exists():
+                    topo_and_routing_errors.append(f"{csv_f.name}: missing code_entrypoint '{ep}'")
+                cref = (row.get("contract_ref") or "").strip()
+                if cref and cref.upper() != "NONE":
+                    c_clean = cref.split(":")[0].strip()
+                    if not Path(c_clean).exists() and not (Path("config/contracts") / c_clean).exists() and c_clean not in contract_ids and cref not in contract_ids:
+                        topo_and_routing_errors.append(f"{csv_f.name}: invalid contract_ref '{cref}'")
+                s_stg = (row.get("source_stage") or "").strip()
+                if s_stg and s_stg not in dag_pos:
+                    topo_and_routing_errors.append(f"{csv_f.name}: unknown source_stage '{s_stg}'")
 
         missing_ini_keys: List[str] = []
         for yf in sorted(pipeline_yaml_dir.glob("*.yaml")):
@@ -42,7 +90,8 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                     if key_name not in cfg and not any(k.startswith(f"{key_name}.") for k in cfg.keys()):
                         missing_ini_keys.append(f"{yf.name} [{step_id}] -> '{key_name}'")
 
-        if missing_stage_files or missing_ini_keys:
+        if missing_stage_files or missing_ini_keys or topo_and_routing_errors:
             pytest.fail(
-                f"[GLOBAL-ARC-30] Pipeline YAML <-> INI sync violation: files={missing_stage_files}, keys={missing_ini_keys}"
+                f"[GLOBAL-ARC-30] Pipeline YAML <-> INI/DAG/CSV sync violation: "
+                f"files={missing_stage_files}, keys={missing_ini_keys}, graph={topo_and_routing_errors}"
             )

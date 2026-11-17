@@ -1,5 +1,5 @@
 # core/logic_snap_facade_entities_res12.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 import multiprocessing
@@ -204,12 +204,7 @@ class SnapFacadeEntitiesRes12Processor(
         r8_cells = self._get_lpt_sorted_r8_cells(flt_tables)
         is_main = multiprocessing.current_process().name == "MainProcess"
         all_pq = all("read_parquet" in str(v) for v in flt_tables.values()) and (not ent_bld_expr or "read_parquet" in ent_bld_expr)
-        batch_key = (
-            "snap_facade_entities_res12.r8_micro_batch_size"
-            if "snap_facade_entities_res12.r8_micro_batch_size" in self.config
-            else "build_super_magnet_store.r8_micro_batch_size"
-        )
-        r8_batch_sz = int(self.config[batch_key])
+        r8_batch_sz = int(self.config["snap_facade_entities_res12.r8_micro_batch_size"])
         batches, max_w = self.compute_batches(r8_cells, is_io_bound=False, use_batch_limit=False, micro_batch_size=r8_batch_sz)
         pool_workers = min(len(batches), max_w)
         tracker = ProgressTracker(total=max(1, len(r8_cells)), in_flight=pool_workers, unit="blk")

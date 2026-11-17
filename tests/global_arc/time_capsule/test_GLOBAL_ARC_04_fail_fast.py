@@ -1,5 +1,5 @@
 # tests/global_arc/time_capsule/test_GLOBAL_ARC_04_fail_fast.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from unittest.mock import patch
 import pytest
@@ -10,7 +10,7 @@ from tests.global_arc.time_capsule.mixin_time_capsule import TimeCapsuleSuiteMix
 
 
 class TestGlobalArc04FailFast(TimeCapsuleSuiteMixin, BaseGeoETLTest):
-    """[GLOBAL-ARC-04] Validates that missing mandatory Time Capsule artifacts trigger a Fail-Fast FileNotFoundError."""
+    """[GLOBAL-ARC-4] Validates that missing mandatory Time Capsule artifacts trigger a Fail-Fast FileNotFoundError."""
 
     def test_GLOBAL_ARC_04_time_capsule_fail_fast(self) -> None:
         run_dir = self.make_run_dir("ISO_TEST_FAIL")

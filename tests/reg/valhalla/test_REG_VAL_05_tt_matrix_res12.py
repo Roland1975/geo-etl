@@ -1,5 +1,5 @@
 # tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -24,8 +24,12 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
     def test_REG_VAL_05_hierarchical_res12_tt_matrix_computation(self, mock_post: MagicMock) -> None:
         self.config["global.export_parquet"] = True
         run_dir = self.tmp_path / "data" / "runs" / "ISO_TT_RES12_TEST"
-        mag_dir = get_stage_run_dir(self.config, run_dir, "build_super_magnet_store")
-        mag_dir.mkdir(parents=True, exist_ok=True)
+        rm_dir = get_stage_run_dir(self.config, run_dir, "build_road_magnets_res12")
+        snap_dir = get_stage_run_dir(self.config, run_dir, "snap_facade_entities_res12")
+        daas_dir = get_stage_run_dir(self.config, run_dir, "build_daas_index_res12")
+        rm_dir.mkdir(parents=True, exist_ok=True)
+        snap_dir.mkdir(parents=True, exist_ok=True)
+        daas_dir.mkdir(parents=True, exist_ok=True)
 
         lat_fn = h3.latlng_to_cell if hasattr(h3, "latlng_to_cell") else getattr(h3, "geo_to_h3")
         parent_fn = h3.cell_to_parent if hasattr(h3, "cell_to_parent") else getattr(h3, "h3_to_parent")
@@ -50,7 +54,7 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
                 {"magnet_id": f"'{hex(c12_b)[2:]}'", "h3_res12": f"{c12_b}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "anchor_res11_h3_res12": f"{c12_a}::BIGINT", "anchor_res9_h3_res12": f"{c12_a}::BIGINT", "street_fr": "'Rue B'", "road_class": "'secondary'", "dist_motorway_track_m": "1100.0", "dist_primary_track_m": "250.0", "geometry": pt_b},
             ],
         )
-        self.db.execute(f"COPY mock_mag_idx TO '{(mag_dir / 'super_magnet_index.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY mock_mag_idx TO '{(daas_dir / 'super_magnet_index.parquet').as_posix()}' (FORMAT PARQUET)")
         self.verify_prep_stages_30_to_34(run_dir, c12_a, c12_b, c9, c8)
 
         self.given_table(
@@ -64,14 +68,14 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
                 {"entity_id": "'bus_1'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'STIB'", "secondary_cat": "'stop_bus'", "tuple_slug": "'stop_stib__stop_bus'", "magnet_id": f"'{hex(c12_b)[2:]}'", "magnet_ids": f"['{hex(c12_b)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_b}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
             ],
         )
-        self.db.execute(f"COPY mock_mag_feat TO '{(mag_dir / 'super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY mock_mag_feat TO '{(snap_dir / 'super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
 
         self.given_table(
             "mock_hw_tgt",
             ParquetContractValidator.get_highway_access_targets_contract(),
             [{"target_res12": f"{c12_b}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT", "target_slug": "'highway_motorway_onramp'", "entity_id": "'mw_1'", "x_3812": "649080.0", "y_3812": "665060.0", "lon": "4.355", "lat": "50.812"}],
         )
-        self.db.execute(f"COPY mock_hw_tgt TO '{(mag_dir / 'highway_access_targets.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY mock_hw_tgt TO '{(rm_dir / 'highway_access_targets.parquet').as_posix()}' (FORMAT PARQUET)")
 
         source_counts = []
         called_hosts = set()
@@ -92,7 +96,7 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         mock_post.side_effect = _side_effect
         run_compute_tt_matrix_res12(
             self.config, run_dir, "compute_tt_matrix_res12",
-            {"build_super_magnet_store": mag_dir},
+            {"build_road_magnets_res12": rm_dir, "snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir},
         )
         tt_dir = get_stage_run_dir(self.config, run_dir, "compute_tt_matrix_res12")
         tt_pq = tt_dir / "res12_tt_matrix.parquet"

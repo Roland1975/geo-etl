@@ -1,5 +1,5 @@
 # tests/reg/wide_tables/test_REG_WIDE_01_wide_res12_and_query.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import h3
 
@@ -35,9 +35,11 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
         mag_hex = hex(c12)[2:]
 
         run_dir = self.tmp_path / "data" / "runs" / "ISO_WIDE_RES12_TEST"
-        mag_dir = get_stage_run_dir(self.config, run_dir, "build_super_magnet_store")
+        snap_dir = get_stage_run_dir(self.config, run_dir, "snap_facade_entities_res12")
+        daas_dir = get_stage_run_dir(self.config, run_dir, "build_daas_index_res12")
         tt_dir = get_stage_run_dir(self.config, run_dir, "compute_tt_matrix_res12")
-        mag_dir.mkdir(parents=True, exist_ok=True)
+        snap_dir.mkdir(parents=True, exist_ok=True)
+        daas_dir.mkdir(parents=True, exist_ok=True)
         tt_dir.mkdir(parents=True, exist_ok=True)
 
         self.given_table(
@@ -55,7 +57,7 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
                 "geometry": "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))::GEOMETRY('EPSG:3812')",
             }],
         )
-        self.db.execute(f"COPY mock_w12_idx TO '{(mag_dir / 'super_magnet_index.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY mock_w12_idx TO '{(daas_dir / 'super_magnet_index.parquet').as_posix()}' (FORMAT PARQUET)")
 
         self.given_table(
             "mock_w12_feat",
@@ -65,7 +67,7 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
                 {"entity_id": "'poi_1'", "entity_role": "'POI'", "primary_cat": "'pharmacy'", "secondary_cat": "'pharmacy_and_drug_store'", "tuple_slug": "'poi_pharmacy__pharmacy_and_drug_store'", "magnet_id": f"'{mag_hex}'", "magnet_ids": f"['{mag_hex}']::VARCHAR[]", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
             ],
         )
-        self.db.execute(f"COPY mock_w12_feat TO '{(mag_dir / 'super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY mock_w12_feat TO '{(snap_dir / 'super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
 
         self.given_table(
             "mock_w12_edges",
@@ -79,7 +81,7 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
 
         run_build_wide_feature_table_res12(
             self.config, run_dir, "build_wide_feature_table_res12",
-            {"build_super_magnet_store": mag_dir, "compute_tt_matrix_res12": tt_dir},
+            {"snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir, "compute_tt_matrix_res12": tt_dir},
         )
         w12_dir = get_stage_run_dir(self.config, run_dir, "build_wide_feature_table_res12")
         pq_bool = w12_dir / "wide_feature_bool_res12.parquet"

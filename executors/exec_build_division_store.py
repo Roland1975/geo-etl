@@ -1,5 +1,5 @@
 # executors/exec_build_division_store.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
 from pathlib import Path
@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 class BuildDivisionStoreExecutor(BaseExecutor):
     """
-    [DAG-ARCHITECTURE], [REG-DL-01], [GLOBAL-ARC-10], [GLOBAL-ARC-31], [GLOBAL-ARC-33],
+    [REG-GEN-SRC-01], [REG-DL-01], [GLOBAL-ARC-10], [GLOBAL-ARC-31], [GLOBAL-ARC-33],
     [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
     DAG Stage 15: Regionalized Administrative Division Store Executor.
     """

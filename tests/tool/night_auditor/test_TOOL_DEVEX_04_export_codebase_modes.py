@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_export_codebase_modes.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from pathlib import Path
 import pytest
@@ -25,7 +25,7 @@ class TestToolDevex04ExportCodebaseModes(NightAuditorSuiteMixin, BaseGeoETLTest)
         assert is_dynamically_excluded("README.md", lean_excl) is True
         assert is_dynamically_excluded("docs/guides/01_bare_metal_and_dood.md", lean_excl) is True
         assert is_dynamically_excluded("docs/v1.21/yaml/specs/global_arc/GLOBAL_ARC_01.yaml", lean_excl) is True
-        assert is_dynamically_excluded("config/contracts/contract_build_super_magnet_store.yaml", lean_excl) is True
+        assert is_dynamically_excluded("config/contracts/contract_build_daas_index_res12.yaml", lean_excl) is True
         assert is_dynamically_excluded("core/engine.py", lean_excl) is False
 
         yaml_excl = build_active_exclusions("", include_yaml=True, include_all=False)

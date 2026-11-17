@@ -1,5 +1,5 @@
 # docs/v1.48/yaml/pipeline/build_entity_clipped_store.yaml
-# VERSION ID: 03
+# VERSION ID: 04
 document:
   title: "GEO ETL Pipeline - Build Entity Clipped Store"
   description: "Découpage géométrique physique C++ (ST_Intersection + ST_ExtractMultiParts_UDF + ST_Multi) distribué en multi-processus 'spawn' par cellule H3 active sur 100 % des thèmes actifs [GLOBAL-ARC-10] [GLOBAL-ARC-22] [GLOBAL-ARC-37] [GLOBAL-ARC-42] [GLOBAL-ARC-44] [GLOBAL-ARC-48] [REG-GEO-04] [REG-H3-SCH-01]."
@@ -32,7 +32,7 @@ steps:
       write: "Physically Clipped EPSG:3812 GeoParquets (1 id fragment -> 1 h3_cell, 1 entity_id -> N fragments) in data/runs/ISO_XXXXXX/11_build_entity_clipped_store/."
     tasks:
       - id: "1"
-        name: "Balanced Batch Partitioning & Spawn Multi-Process Dispatch [GLOBAL-ARC-41] [GLOBAL-ARC-42] [GLOBAL-ARC-48]"
+        name: "Balanced Batch Partitioning & Spawn Multi-Process Dispatch [GLOBAL-ARC-42] [GLOBAL-ARC-48]"
         details:
           - "Partition entities into balanced batch_id chunks and spill to a temporary Parquet unlinked immediately after worker completion [GLOBAL-ARC-23]."
           - "Spawn isolated OS worker processes via ProcessPoolExecutor ('spawn') with pa.set_cpu_count(1), PRAGMA threads=1, and bounded worker RAM [GLOBAL-ARC-42] [GLOBAL-ARC-48]."

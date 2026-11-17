@@ -1,5 +1,5 @@
 # tests/tool/devex_cli/test_DEVEX_01_parse_aliases.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
@@ -15,7 +15,7 @@ class TestDevex01ParseAliases(DevexCliSuiteMixin, BaseGeoETLTest):
             {"idx": 10, "id": "build_entity_store"},
             {"idx": 11, "id": "build_entity_clipped_store"},
             {"idx": 12, "id": "filter_entity_store"},
-            {"idx": 18, "id": "build_super_magnet_store"},
+            {"idx": 18, "id": "build_road_magnets_res12"},
             {"idx": 35, "id": "compute_tt_matrix_res12"},
         ]
 

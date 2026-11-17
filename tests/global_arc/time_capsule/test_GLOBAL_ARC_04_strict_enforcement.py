@@ -1,5 +1,5 @@
 # tests/global_arc/time_capsule/test_GLOBAL_ARC_04_strict_enforcement.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from pathlib import Path
 from unittest.mock import patch
@@ -12,7 +12,7 @@ from tests.global_arc.time_capsule.mixin_time_capsule import TimeCapsuleSuiteMix
 
 class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
     """
-    [GLOBAL-ARC-04], [GLOBAL-ARC-25] & [GLOBAL-ARC-35] Validates that 3 YAMLs, consolidated
+    [GLOBAL-ARC-4], [GLOBAL-ARC-25] & [GLOBAL-ARC-35] Validates that 3 YAMLs, consolidated
     run_dir/csv/*_cfg.csv with non-destructive stage overrides, and all HTMLs are frozen.
     """
 

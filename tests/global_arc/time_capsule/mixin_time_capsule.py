@@ -1,5 +1,5 @@
 # tests/global_arc/time_capsule/mixin_time_capsule.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Tuple, Dict, Any
@@ -8,7 +8,7 @@ from tests.base_test import BaseGeoETLTest
 
 
 class TimeCapsuleSuiteMixin(BaseGeoETLTest):
-    """[GLOBAL-ARC-04] & [GLOBAL-ARC-28] Shared fixtures for Time Capsule tests."""
+    """[GLOBAL-ARC-4] & [GLOBAL-ARC-28] Shared fixtures for Time Capsule tests."""
 
     EXPECTED_HTML_FILES = (
         "pipeline.html",

@@ -1,5 +1,5 @@
 # core/logic_build_road_magnets_res12.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
@@ -39,18 +39,8 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
         target_conn: duckdb.DuckDBPyConnection, config: Dict[str, Any]
     ) -> None:
         """1. Compiles FR/NL street prefixes and suffixes into DuckDB norm_lex(s) macro on target_conn."""
-        pfx_key = (
-            "build_road_magnets_res12.street_prefixes_fr_nl"
-            if "build_road_magnets_res12.street_prefixes_fr_nl" in config
-            else "build_super_magnet_store.street_prefixes_fr_nl"
-        )
-        sfx_key = (
-            "build_road_magnets_res12.street_suffixes_nl"
-            if "build_road_magnets_res12.street_suffixes_nl" in config
-            else "build_super_magnet_store.street_suffixes_nl"
-        )
-        prefixes = [str(p).strip().lower() for p in config[pfx_key] if str(p).strip()]
-        suffixes = [str(s).strip().lower() for s in config[sfx_key] if str(s).strip()]
+        prefixes = [str(p).strip().lower() for p in config["build_road_magnets_res12.street_prefixes_fr_nl"] if str(p).strip()]
+        suffixes = [str(s).strip().lower() for s in config["build_road_magnets_res12.street_suffixes_nl"] if str(s).strip()]
         pref_re = "^(" + "|".join(sorted(prefixes, key=len, reverse=True)) + ")\\b\\s*" if prefixes else "^$"
         suff_re = "\\s*(" + "|".join(sorted(suffixes, key=len, reverse=True)) + ")\\b$" if suffixes else "^$"
         macro_sql = (
@@ -155,11 +145,6 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
             else "(SELECT 0::BIGINT AS h3_cell, 0::INTEGER AS hierarchy_level, ''::VARCHAR AS division_id, ''::VARCHAR AS name, ''::VARCHAR AS name_fr, ''::VARCHAR AS name_nl WHERE 1=0)"
         )
 
-        step_key = (
-            "build_road_magnets_res12.road_densify_step_m"
-            if "build_road_magnets_res12.road_densify_step_m" in self.config
-            else "build_super_magnet_store.road_densify_step_m"
-        )
         dist_m = (
             float(self.config["build_road_magnets_res12.true_intersection_max_dist_m"])
             if "build_road_magnets_res12.true_intersection_max_dist_m" in self.config
@@ -178,7 +163,7 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
                 speed_expr=speed_e,
                 cobble_expr=cobble_e,
                 road_src_expr=road_src_expr,
-                road_densify_step_m=float(self.config[step_key]),
+                road_densify_step_m=float(self.config["build_road_magnets_res12.road_densify_step_m"]),
                 true_intersection_max_dist_m=dist_m,
                 out_road_topo_table=out_road_topo_table,
             )

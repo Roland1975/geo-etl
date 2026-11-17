@@ -1,5 +1,5 @@
 # core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -39,16 +39,6 @@ class FacadeSnappingAuditMixin:
         """1. Executes 03_bosa_3d_and_final_tables.sql and enforces strict MULTIPOINT on building_3d_bosa_res12."""
         cfg = self.get_facade_snapping_cfg()
         bld_cfg, addr_cfg = cfg["BUILDING"], cfg["ADDRESS"]
-        fl_key = (
-            "snap_facade_entities_res12.default_floor_height_m"
-            if "snap_facade_entities_res12.default_floor_height_m" in self.config
-            else "build_super_magnet_store.default_floor_height_m"
-        )
-        area_key = (
-            "snap_facade_entities_res12.gross_area_per_unit_m2"
-            if "snap_facade_entities_res12.gross_area_per_unit_m2" in self.config
-            else "build_super_magnet_store.gross_area_per_unit_m2"
-        )
         agg_by_hn = addr_cfg["export_rows_mode"].strip().upper() == "AGGREGATE_BY_HOUSE_NUMBER"
 
         s3 = (_SNAP_SQL_DIR / "03_bosa_3d_and_final_tables.sql").read_text(encoding="utf-8")
@@ -57,8 +47,8 @@ class FacadeSnappingAuditMixin:
                 s3,
                 min_bosa_units_lock_res=int(bld_cfg["min_bosa_units_lock_res"]),
                 min_bosa_addrs_lock_res=int(bld_cfg["min_bosa_addrs_lock_res"]),
-                default_floor_height_m=float(self.config[fl_key]),
-                gross_area_per_unit_m2=float(self.config[area_key]),
+                default_floor_height_m=float(self.config["snap_facade_entities_res12.default_floor_height_m"]),
+                gross_area_per_unit_m2=float(self.config["snap_facade_entities_res12.gross_area_per_unit_m2"]),
                 addr_agg_by_hn_sql="TRUE" if agg_by_hn else "FALSE",
                 out_building_3d_table=out_building_3d_table,
                 out_magnet_bosa_stats_table=out_magnet_bosa_stats_table,

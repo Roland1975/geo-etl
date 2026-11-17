@@ -1,5 +1,5 @@
 # core/mixins/snap_facade_entities_res12/mixin_facade_snapping_links.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
@@ -110,7 +110,6 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
         lm_keys: Set[str] = set(get_top_level_struct_keys(str(res_lm[1]))) if res_lm else set()
         lu_fr = "COALESCE(CAST(misc.name_fr AS VARCHAR), CAST(misc.name AS VARCHAR))" if "name_fr" in lm_keys else ("CAST(misc.name AS VARCHAR)" if "name" in lm_keys else "NULL::VARCHAR")
         lu_nl = "COALESCE(CAST(misc.name_nl AS VARCHAR), CAST(misc.name AS VARCHAR))" if "name_nl" in lm_keys else ("CAST(misc.name AS VARCHAR)" if "name" in lm_keys else "NULL::VARCHAR")
-        green_key = "snap_facade_entities_res12.min_unnamed_green_area_m2" if "snap_facade_entities_res12.min_unnamed_green_area_m2" in self.config else "build_super_magnet_store.min_unnamed_green_area_m2"
 
         s1 = (_SNAP_SQL_DIR / "01_transit_and_land_use_links.sql").read_text(encoding="utf-8")
         self.conn.execute(
@@ -136,7 +135,7 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
                 lu_enabled_sql="TRUE" if lu_cfg["enabled"].lower() == "true" else "FALSE",
                 lu_name_fr_expr=lu_fr,
                 lu_name_nl_expr=lu_nl,
-                min_unnamed_green_area_m2=float(self.config[green_key]),
+                min_unnamed_green_area_m2=float(self.config["snap_facade_entities_res12.min_unnamed_green_area_m2"]),
                 lu_boundary_simplify_tol_m=float(lu_cfg["boundary_simplify_tol_m"]),
                 lu_bbox_pad_m=float(lu_cfg["bbox_pad_m"]),
                 lu_snap_max_dist_m=float(lu_cfg["snap_max_dist_m"]),

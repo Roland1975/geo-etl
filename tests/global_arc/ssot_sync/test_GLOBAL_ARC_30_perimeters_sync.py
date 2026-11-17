@@ -1,8 +1,9 @@
 # tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py
-# VERSION ID: 05
+# VERSION ID: 06
 
-import re
+import ast
 from pathlib import Path
+import re
 from typing import List, Set
 import pytest
 
@@ -12,18 +13,24 @@ from tests.global_arc.ssot_sync.mixin_ssot_sync import SsotSyncSuiteMixin
 
 
 class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
-    """[GLOBAL-ARC-30] Bidirectional Code <-> SSOT YAML perimeters synchronization for ARC-36/43/44/48/49."""
+    """[GLOBAL-ARC-30] Bidirectional Code <-> SSOT YAML perimeters & SQL render_sql parameter sync."""
 
     def test_GLOBAL_ARC_30_bidirectional_perimeters_sync(self) -> None:
         cfg = load_config(apply_override=False)
         dag_ids = [str(e["id"]) if isinstance(e, dict) else str(e) for e in cfg["dag.execution_order"]]
         perimeters = self.load_all_spec_perimeters()
 
+        code_10: Set[str] = set()
+        code_11: Set[str] = set()
+        code_14: Set[str] = set()
         code_36: Set[str] = set()
         code_43: Set[str] = set()
         code_44: Set[str] = set()
         code_48: Set[str] = set()
         code_49: Set[str] = set()
+        code_50: Set[str] = set()
+        code_audit_00: Set[str] = set()
+        sql_param_errors: List[str] = []
 
         udf_re = re.compile(
             r"\b(ST_Segmentize_UDF|ST_DumpPoints_UDF|ST_ExtractMultiParts_UDF|h3_latlng_to_cell_udf|"
@@ -49,6 +56,14 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 read_code_without_comments(sf, strip_sql_comments=True)
                 for sf in sorted(sql_dir.glob("*.sql"))
             ) if sql_dir.exists() else ""
+            all_c = f"{exec_c}\n{logic_c}\n{mixin_c}\n{sql_c}"
+
+            if any(k in all_c for k in ("ST_", "GEOMETRY", "enforce_strict_multipart_geometry", "require_misc")):
+                code_10.add(stage_id)
+            if "managed_processor(" in exec_c or "get_duckdb_connection(" in all_c:
+                code_11.add(stage_id)
+            if any(k in logic_c for k in ("create_empty_contract_relation(", "_create_empty", "_create_all_empty", "[GLOBAL-ARC-14]")):
+                code_14.add(stage_id)
             if "export_and_validate(" in exec_c or "ParquetContractValidator.validate_file(" in exec_c:
                 code_36.add(stage_id)
             if "strict_row_group=True" in exec_c or "ROW_GROUP_SIZE" in logic_c:
@@ -57,16 +72,39 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 code_44.add(stage_id)
             if "run_spawn_process_pool(" in logic_c:
                 code_48.add(stage_id)
-            if udf_re.search(f"{exec_c}\n{logic_c}\n{mixin_c}\n{sql_c}"):
+            if udf_re.search(all_c):
                 code_49.add(stage_id)
+            if "order_by=" in exec_c:
+                code_50.add(stage_id)
+            if "finalize_audits(" in exec_c:
+                code_audit_00.add(stage_id)
 
-        violations: List[str] = []
+            if sql_dir.exists():
+                py_files = [logic_p] + (sorted(mixin_dir.glob("*.py")) if mixin_dir.exists() else [])
+                supplied_kw: Set[str] = set()
+                for pf in py_files:
+                    if not pf.exists():
+                        continue
+                    for node in ast.walk(ast.parse(pf.read_text(encoding="utf-8"))):
+                        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "render_sql":
+                            supplied_kw.update(kw.arg for kw in node.keywords if kw.arg)
+                for sf in sorted(sql_dir.glob("*.sql")):
+                    req_p = set(re.findall(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}", read_code_without_comments(sf, strip_sql_comments=True)))
+                    if req_p - supplied_kw:
+                        sql_param_errors.append(f"{stage_id}/{sf.name}: missing render_sql params {sorted(req_p - supplied_kw)}")
+
+        violations: List[str] = list(sql_param_errors)
         for spec_id, c_stages in (
+            ("GLOBAL-ARC-10", code_10),
+            ("GLOBAL-ARC-11", code_11),
+            ("GLOBAL-ARC-14", code_14),
             ("GLOBAL-ARC-36", code_36),
             ("GLOBAL-ARC-43", code_43),
             ("GLOBAL-ARC-44", code_44),
             ("GLOBAL-ARC-48", code_48),
             ("GLOBAL-ARC-49", code_49),
+            ("GLOBAL-ARC-50", code_50),
+            ("TOOL-AUDIT-00", code_audit_00),
         ):
             y_stages = perimeters.get(spec_id, set())
             if y_stages and (c_stages ^ y_stages):
@@ -74,4 +112,4 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                     f"{spec_id}: missing={sorted(c_stages - y_stages)}, extra={sorted(y_stages - c_stages)}"
                 )
         if violations:
-            pytest.fail("[GLOBAL-ARC-30] Bidirectional Code <-> YAML perimeters drift:\n" + "\n".join(violations))
+            pytest.fail("[GLOBAL-ARC-30] Bidirectional Code <-> YAML perimeters/SQL drift:\n" + "\n".join(violations))

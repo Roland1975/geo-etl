@@ -1,5 +1,5 @@
 # core/mixins/base_mapreduce/mixin_batch_concurrency.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import concurrent.futures
 import logging
@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 class BatchConcurrencyMixin:
     """
-    [GLOBAL-ARC-27], [GLOBAL-ARC-31], [GLOBAL-ARC-41] & [GLOBAL-ARC-48]
+    [GLOBAL-ARC-27], [GLOBAL-ARC-31], [GLOBAL-ARC-42] & [GLOBAL-ARC-48]
     Disjoint batching and Spawn ProcessPoolExecutor orchestration mixin.
     """
     config: Dict[str, Any]

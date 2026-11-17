@@ -1,5 +1,5 @@
 # tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 import re
@@ -12,7 +12,7 @@ from tests.global_arc.ssot_sync.mixin_ssot_sync import SsotSyncSuiteMixin
 
 
 class TestGlobalArc30TestBindingSync(SsotSyncSuiteMixin, BaseGeoETLTest):
-    """[GLOBAL-ARC-30] Bidirectional SSOT Specification <-> Pytest & Implementation Path Synchronization."""
+    """[GLOBAL-ARC-30] Bidirectional SSOT Specification <-> Pytest, Implementation Path & [TAG-ID] Synchronization."""
 
     def test_GLOBAL_ARC_30_test_binding_and_implementation_files_exist(self) -> None:
         specs_dir = self.latest_specs_dir()
@@ -25,12 +25,15 @@ class TestGlobalArc30TestBindingSync(SsotSyncSuiteMixin, BaseGeoETLTest):
         missing_targets: List[str] = []
         missing_impls: List[str] = []
         bound_test_names: Set[str] = set()
+        declared_spec_ids: Set[str] = set()
         impl_path_re = re.compile(r"\b(?:config|core|executors|tools|tests)/[A-Za-z0-9_./*-]+\.(?:py|sql|yaml|ini)\b")
+        tag_re = re.compile(r"\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_-]+)\]")
 
         for spec_file in sorted(specs_dir.rglob("*.yaml")):
             data = yaml.safe_load(spec_file.read_text(encoding="utf-8")) or {}
             for spec in data.get("specifications", []):
                 spec_id = str(spec.get("id", "UNKNOWN"))
+                declared_spec_ids.add(spec_id)
                 raw_impl = str(spec.get("implementation", "")).strip()
                 for m_path in impl_path_re.findall(raw_impl):
                     if "*" in m_path:
@@ -56,9 +59,26 @@ class TestGlobalArc30TestBindingSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                         else:
                             bound_test_names.add(token)
 
+        referenced_tags: Set[str] = set()
+        unknown_tags: List[str] = []
+        pipeline_dir = self.latest_pipeline_dir()
+        for base in (Path("config"), Path("core"), Path("executors"), Path("tools"), Path("tests"), pipeline_dir):
+            if not base.exists():
+                continue
+            for f in sorted(base.rglob("*")):
+                if f.is_file() and f.suffix in (".py", ".sql", ".ini", ".yaml"):
+                    for m_tag in tag_re.findall(f.read_text(encoding="utf-8")):
+                        if m_tag.endswith("-X") or m_tag.endswith("_X"):
+                            continue
+                        referenced_tags.add(m_tag)
+                        if m_tag not in declared_spec_ids:
+                            unknown_tags.append(f"{f.as_posix()}: [{m_tag}]")
+
         orphan_tests = sorted(set(physical_test_files.keys()) - bound_test_names)
-        if missing_targets or orphan_tests or missing_impls:
+        unreferenced_specs = sorted(declared_spec_ids - referenced_tags)
+        if missing_targets or orphan_tests or missing_impls or unknown_tags or unreferenced_specs:
             pytest.fail(
                 f"[GLOBAL-ARC-30] SSOT sync violation: missing_tests={missing_targets}, "
-                f"orphans={orphan_tests}, missing_impls={missing_impls}"
+                f"orphans={orphan_tests}, missing_impls={missing_impls}, "
+                f"unknown_tags={unknown_tags}, unreferenced_specs={unreferenced_specs}"
             )

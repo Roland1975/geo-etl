@@ -1,5 +1,5 @@
 # config/nights_missions/02_mission_2.yaml
-# VERSION ID: 09
+# VERSION ID: 10
 missions:
   mission_2:
     title: "Spatial Routing, TT Matrix Res 12 & Wide Tables Res 12 Run Health Audit"
@@ -8,6 +8,11 @@ missions:
     include_dag_audit: true
     include_telemetry_log: false
     stages:
+      - "prep_origins_res11"
+      - "prep_targets_0d_point"
+      - "prep_targets_1d_line"
+      - "prep_targets_2d_single_street"
+      - "prep_targets_2d_multi_street"
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"
     stage_audit_globs:
@@ -19,8 +24,9 @@ missions:
     include_all_run_yaml_audits: false
     repo_globs: []
     prompt: >
-      /NIGHT_AUDIT Mission 2 — Spatial Routing, Isochrones, TT Matrix Res 12 & Wide Tables Res 12 Run Health Audit.
-      Analyze the attached TXT audits for build_isochrone_origins, build_isochrones, polyfill_isochrones,
-      smooth_isochrones, compute_tt_matrix_res12, and build_wide_feature_table_res12. Evaluate H3 Res 12
-      ring anchoring, topological island rates, Z-Order flat H3 distribution, hierarchical tt1..tt3 travel times,
+      /NIGHT_AUDIT Mission 2 — Spatial Routing, Origins & Targets Res 11, TT Matrix Res 12 & Wide Tables Res 12 Run Health Audit.
+      Analyze the attached TXT audits and direct ASCII reports for prep_origins_res11, prep_targets_0d_point,
+      prep_targets_1d_line, prep_targets_2d_single_street, prep_targets_2d_multi_street,
+      compute_tt_matrix_res12, and build_wide_feature_table_res12. Evaluate H3 Res 11/12
+      ring anchoring, target qualification tiers, Z-Order flat H3 distribution, hierarchical tt1..tt3 travel times,
       Hansen gravity, walk circuity, and Dual Wide Res 12 boolean/count matrix coverage. Cite exact tags.

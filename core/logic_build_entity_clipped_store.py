@@ -1,5 +1,5 @@
 # core/logic_build_entity_clipped_store.py
-# VERSION ID: 21
+# VERSION ID: 22
 
 import logging
 from pathlib import Path
@@ -23,7 +23,7 @@ __all__ = ["EntityClippedStoreProcessor", "_extract_multipart_wkb_list", "_extra
 class EntityClippedStoreProcessor(
     ClippedStoreAuditMixin, ClipWorkerMixin, BatchSpillMapReduceMixin, BaseMapReduceProcessor
 ):
-    """[GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-31], [GLOBAL-ARC-37], [GLOBAL-ARC-42..44] & [GLOBAL-ARC-48] Physical H3 Clipping."""
+    """[GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-31], [GLOBAL-ARC-37], [GLOBAL-ARC-42], [GLOBAL-ARC-43], [GLOBAL-ARC-44] & [GLOBAL-ARC-48] Physical H3 Clipping."""
 
     def __init__(
         self, conn: duckdb.DuckDBPyConnection, h3_resolutions: Optional[List[int]] = None,

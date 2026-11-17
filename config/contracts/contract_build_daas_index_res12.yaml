@@ -1,5 +1,5 @@
-# config/contracts/contract_build_super_magnet_store.yaml
-# VERSION ID: 04
+# config/contracts/contract_build_daas_index_res12.yaml
+# VERSION ID: 01
 document:
   title: "GeoParquet Data Contracts - Build DaaS Index Res 12 & Super Magnet Index (Stage 21)"
   description: "Contrat SSOT de l'étape build_daas_index_res12 : super_magnet_index (bijection 1:1 H3 Res 12, 10 distances de nuisances et pourtours, variables DaaS morpho/voirie/socio-POI et 4 scores de confiance, 63 colonnes) [REG-SUPER-01] [GLOBAL-ARC-36] [GLOBAL-ARC-50]."
