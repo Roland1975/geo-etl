@@ -1,5 +1,5 @@
 # executors/base_executor.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 from contextlib import contextmanager
 import logging
@@ -26,7 +26,6 @@ class BaseExecutor(UpstreamDiscoveryMixin, ExportAndAuditMixin):
         self.config = config
         self.run_dir = run_dir
         self.dag_id = dag_id
-        self.alias_name = dag_id
         self.inputs_dict = inputs_dict
         try:
             self.toi_name = str(self.config["global.toi_name"])
@@ -75,33 +74,3 @@ class BaseExecutor(UpstreamDiscoveryMixin, ExportAndAuditMixin):
         else:
             with self.managed_processor(proc_cls, context_id=f"exec_master_{self.dag_id}") as (_, m_proc):
                 getattr(m_proc, "process_resolutions_concurrently")(int_res, _worker)
-
-
-class BaseRoutingExecutor(BaseExecutor):
-    """[GLOBAL-ARC-31] & [REG-VAL-05] Specialized Base Class for Routing & Metrics Executors."""
-    def __init__(self, config: Dict[str, Any], run_dir: Path, alias_name: str, inputs_dict: Dict[str, Path]) -> None:
-        super().__init__(config, run_dir, alias_name, inputs_dict)
-        try:
-            self.routing_profiles = self.config["global.routing_profiles"]
-            if not isinstance(self.routing_profiles, list):
-                raise ValueError("[GLOBAL-ARC-25] global.routing_profiles must be a valid list.")
-        except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in routing executor initialization: {e}")
-            raise KeyError(
-                f"[GLOBAL-ARC-25] Strict lookup failed in routing executor initialization: {e}"
-            ) from e
-
-    def iter_routing_profiles(self, sep: str = "_") -> Iterator[Tuple[Dict[str, Any], str, int, str]]:
-        for profile in self.routing_profiles:
-            try:
-                mode, contour = str(profile["mode"]), int(profile["contour"])
-            except KeyError as e:
-                logger.error(f"[GLOBAL-ARC-25] Profile missing mandatory key: {e}")
-                raise KeyError(f"[GLOBAL-ARC-25] Profile missing mandatory key: {e}") from e
-            yield profile, mode, contour, f"{mode}{sep}{contour}m"
-
-    def iso_filename(self, mode: str, contour: int) -> str:
-        return f"isochrones_{mode}_{contour}m.parquet"
-
-    def metrics_filename(self, mode: str, contour: int) -> str:
-        return f"metrics_{mode}_{contour}m.parquet"

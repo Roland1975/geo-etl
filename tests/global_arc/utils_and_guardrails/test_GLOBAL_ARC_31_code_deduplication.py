@@ -1,5 +1,5 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_code_deduplication.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import ast
 from pathlib import Path
@@ -50,7 +50,7 @@ class TestGlobalArc31CodeDeduplication(BaseGeoETLTest):
             assert "DESCRIBE SELECT *" not in clean_code
             tree = ast.parse(logic_file.read_text(encoding="utf-8"), filename=logic_file.as_posix())
             bases = {b.id for n in ast.walk(tree) if isinstance(n, ast.ClassDef) for b in n.bases if isinstance(b, ast.Name)}
-            assert bases & {"BaseProcessor", "BaseMapReduceProcessor", "BaseWideContextProcessor"}
+            assert bases & {"BaseProcessor", "BaseMapReduceProcessor"}
 
         for mixin_file in sorted(Path("core/mixins").rglob("*.py")):
             if mixin_file.name not in ("__init__.py", "mixin_relation_introspection.py"):
@@ -62,4 +62,4 @@ class TestGlobalArc31CodeDeduplication(BaseGeoETLTest):
             assert "self.managed_processor(" in clean_exec or "self.run_multi_resolution_workers(" in clean_exec
             tree = ast.parse(exec_file.read_text(encoding="utf-8"), filename=exec_file.as_posix())
             bases = {b.id for n in ast.walk(tree) if isinstance(n, ast.ClassDef) for b in n.bases if isinstance(b, ast.Name)}
-            assert bases & {"BaseExecutor", "BaseRoutingExecutor"}
+            assert "BaseExecutor" in bases

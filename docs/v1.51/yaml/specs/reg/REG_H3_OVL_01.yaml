@@ -1,0 +1,10 @@
+# docs/v1.51/yaml/specs/reg/REG_H3_OVL_01.yaml
+# VERSION ID: 04
+specifications:
+  - id: "REG-H3-OVL-01"
+    perimeters:
+      - "build_division_store"
+    title: "Zero-UNNEST Flat Polyfill & Degenerate Tolerance"
+    description: "Exécuté dans build_division_store. Les cellules H3 intersectant la géométrie (intérieur + tracé de frontière) sont transformées directement en table PyArrow plate 1D (polyfill_divisions_to_flat_arrow_table) sans jamais instancier de colonne BIGINT[] ni d'UNNEST dans DuckDB. Intègre une tolérance absolue aux déchets topologiques en les ignorant sans crasher."
+    implementation: "core/udfs/udfs_polyfill_flat.py::h3_polyfill_udf, polyfill_wkb_to_flat_arrow_table & polyfill_divisions_to_flat_arrow_table"
+    test_binding: "test_REG_H3_OVL_01_polyfill_flattened.py, test_REG_H3_OVL_01_geometry_collection_resilience.py"

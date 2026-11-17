@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_exception_sig_auditor.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import ast
 import csv
@@ -115,6 +115,32 @@ class ExceptionAndSignatureAuditorMixin:
         dag_ids = [str(e["id"]) if isinstance(e, dict) else str(e) for e in cfg["dag.execution_order"]]
         dag_pos = {sid: idx for idx, sid in enumerate(dag_ids)}
 
+        pq_producers: Dict[str, Set[str]] = {}
+        contract_ids: Set[str] = set()
+        contracts_dir = root_dir / "config/contracts"
+        if contracts_dir.exists():
+            for cf in sorted(contracts_dir.rglob("*.yaml")):
+                if cf.parent == contracts_dir and cf.name.startswith("contract_"):
+                    c_stem = cf.stem.removeprefix("contract_")
+                    if c_stem not in dag_pos:
+                        issues.append(f"{cf.relative_to(root_dir).as_posix()}: stem '{c_stem}' not in dag.execution_order")
+                data = yaml.safe_load(cf.read_text(encoding="utf-8")) or {}
+                for c_blk in data.get("contracts", []):
+                    if "contract_id" in c_blk:
+                        cid = str(c_blk["contract_id"])
+                        if cid in contract_ids:
+                            issues.append(f"{cf.name}: duplicate contract_id '{cid}'")
+                        contract_ids.add(cid)
+                    ex_sid = str(c_blk.get("executor", "")).removeprefix("exec_")
+                    if ex_sid and ex_sid not in dag_pos:
+                        issues.append(f"{cf.name}: executor 'exec_{ex_sid}' not in dag.execution_order")
+                    fp = str(c_blk.get("file_pattern", "")).split("/")[-1]
+                    if fp and "*" not in fp and "{" not in fp and ex_sid:
+                        pq_producers.setdefault(fp, set()).add(ex_sid)
+        for fp, prods in sorted(pq_producers.items()):
+            if len(prods) > 1:
+                issues.append(f"Duplicate Parquet file_pattern '{fp}' across executors: {sorted(prods)}")
+
         for sid in dag_ids:
             for rel_p in (f"config/ini/{sid}.ini", f"executors/exec_{sid}.py", f"core/logic_{sid}.py"):
                 if not (root_dir / rel_p).exists():
@@ -132,22 +158,24 @@ class ExceptionAndSignatureAuditorMixin:
                     dep_k = k[len(f"{sid}.load_") : -len("_current_run")]
                     if dep_k not in deps:
                         issues.append(f"{sid}: orphan routing key '{k}' not in {sid}.depends_on")
-
-        contract_ids: Set[str] = set()
-        contracts_dir = root_dir / "config/contracts"
-        if contracts_dir.exists():
-            for cf in sorted(contracts_dir.rglob("*.yaml")):
-                if cf.parent == contracts_dir and cf.name.startswith("contract_"):
-                    c_stem = cf.stem.removeprefix("contract_")
-                    if c_stem not in dag_pos:
-                        issues.append(f"{cf.relative_to(root_dir).as_posix()}: stem '{c_stem}' not in dag.execution_order")
-                data = yaml.safe_load(cf.read_text(encoding="utf-8")) or {}
-                for c_blk in data.get("contracts", []):
-                    if "contract_id" in c_blk:
-                        contract_ids.add(str(c_blk["contract_id"]))
-                    ex_sid = str(c_blk.get("executor", "")).removeprefix("exec_")
-                    if ex_sid and ex_sid not in dag_pos:
-                        issues.append(f"{cf.name}: executor 'exec_{ex_sid}' not in dag.execution_order")
+            exec_p = root_dir / f"executors/exec_{sid}.py"
+            if exec_p.exists():
+                exec_txt = exec_p.read_text(encoding="utf-8")
+                consumed: Set[str] = {d for d in deps if f'"{d}"' in exec_txt or f"'{d}'" in exec_txt}
+                if 'f"{schema}.parquet"' in exec_txt or '"divisions_division.parquet"' in exec_txt:
+                    consumed.update(set(deps) & {"ingest_overture_transit", "build_entity_store", "build_entity_clipped_store"})
+                for pq_n in re.findall(
+                    r"(?:find_upstream_file|_pq|_resolve_pq)\([^)\n]*[\"']([a-z0-9_]+\.parquet)[\"']",
+                    exec_txt,
+                ):
+                    prods = pq_producers.get(pq_n, set())
+                    if prods:
+                        if not (prods & set(deps)):
+                            issues.append(f"{sid}: reads upstream '{pq_n}' from {sorted(prods)} not in {sid}.depends_on")
+                        consumed.update(prods & set(deps))
+                for dep in deps:
+                    if dep not in consumed:
+                        issues.append(f"{sid}: dependency '{dep}' declared in depends_on but unconsumed in exec_{sid}.py")
 
         csv_dir = root_dir / "config/csv"
         if csv_dir.exists():

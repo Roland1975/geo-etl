@@ -1,5 +1,5 @@
 # executors/mixins/base_executor/mixin_export_audit.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -16,7 +16,7 @@ class ExportAndAuditMixin:
     """
     config: Dict[str, Any]
     run_dir: Path
-    alias_name: str
+    dag_id: str
     out_dir: Path
 
     def export_and_validate(
@@ -58,4 +58,4 @@ class ExportAndAuditMixin:
     ) -> None:
         exported_files = files if files is not None else sorted(self.out_dir.glob(glob_pattern))
         target_fn = audit_fn if audit_fn is not None else trigger_continuous_audits
-        target_fn(self.config, self.run_dir, self.alias_name, exported_files)
+        target_fn(self.config, self.run_dir, self.dag_id, exported_files)

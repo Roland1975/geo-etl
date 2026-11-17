@@ -1,5 +1,5 @@
 # core/logic_compute_tt_matrix_res12.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import logging
 from pathlib import Path
@@ -38,19 +38,12 @@ class ComputeTtMatrixRes12Processor(
         super().__init__(conn, config=config, load_spatial=True)
         self._wide_daas_kpis_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
 
-    def _create_empty_outputs(
-        self, output_table_name: str, output_edges_table_name: Optional[str] = None
-    ) -> None:
+    def _create_empty_outputs(self, output_table_name: str) -> None:
         """1. Creates a 0-row SSOT-typed res12_tt_matrix table [GLOBAL-ARC-14]."""
         self.conn.execute(f"DROP TABLE IF EXISTS {output_table_name}")
         self.create_empty_contract_relation(
             output_table_name, ParquetContractValidator.get_tt_matrix_res12_contract(), is_view=False
         )
-        if output_edges_table_name:
-            self.conn.execute(f"DROP TABLE IF EXISTS {output_edges_table_name}")
-            self.create_empty_contract_relation(
-                output_edges_table_name, ParquetContractValidator.get_tt_edges_res12_contract(), is_view=False
-            )
 
     def _build_tt_matrix_res12(
         self,
@@ -168,7 +161,6 @@ class ComputeTtMatrixRes12Processor(
         magnet_features_expr: Optional[str],
         hw_targets_expr: Optional[str],
         output_table_name: str,
-        output_edges_table_name: Optional[str] = None,
         nuisances_expr: Optional[str] = None,
         origins_res11_expr: Optional[str] = None,
         origin_map_expr: Optional[str] = None,
@@ -201,7 +193,7 @@ class ComputeTtMatrixRes12Processor(
                 tt_edges_expr=tt_edges_expr,
             ) == 0:
                 logger.warning("[GLOBAL-ARC-14] Empty state detected in compute_tt_matrix_res12.")
-                self._create_empty_outputs(output_table_name, output_edges_table_name)
+                self._create_empty_outputs(output_table_name)
                 return []
         log_perf("38.1 Zero-HTTP SQL Pivot of 47 DaaS Centrality KPIs", t0, "compute_tt_matrix_res12", conn=self.conn)
 

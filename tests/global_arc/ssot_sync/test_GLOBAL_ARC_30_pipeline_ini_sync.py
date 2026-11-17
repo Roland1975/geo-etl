@@ -1,5 +1,5 @@
 # tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import csv
 from pathlib import Path
@@ -33,11 +33,17 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
             c_data = yaml.safe_load(cf.read_text(encoding="utf-8")) or {}
             for c_blk in c_data.get("contracts", []):
                 if "contract_id" in c_blk:
-                    contract_ids.add(str(c_blk["contract_id"]))
+                    cid = str(c_blk["contract_id"])
+                    if cid in contract_ids:
+                        topo_and_routing_errors.append(f"{cf.name}: duplicate contract_id '{cid}'")
+                    contract_ids.add(cid)
                 ex = str(c_blk.get("executor", "")).removeprefix("exec_")
                 fp = str(c_blk.get("file_pattern", "")).split("/")[-1]
                 if fp and "*" not in fp and "{" not in fp:
                     pq_producers.setdefault(fp, set()).add(ex)
+        for fp, prods in sorted(pq_producers.items()):
+            if len(prods) != 1:
+                topo_and_routing_errors.append(f"Parquet '{fp}' has non-unique producers: {sorted(prods)}")
 
         for dag_id in dag_ids:
             if not (ini_dir / f"{dag_id}.ini").exists():
@@ -56,10 +62,21 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                     if dep_k not in deps:
                         topo_and_routing_errors.append(f"Orphan routing switch: {k}")
             exec_txt = Path(f"executors/exec_{dag_id}.py").read_text(encoding="utf-8")
-            for pq_name in re.findall(r"find_upstream_file\(\s*[\"']([a-z0-9_]+\.parquet)[\"']", exec_txt):
+            consumed: Set[str] = {d for d in deps if f'"{d}"' in exec_txt or f"'{d}'" in exec_txt}
+            if 'f"{schema}.parquet"' in exec_txt or '"divisions_division.parquet"' in exec_txt:
+                consumed.update(set(deps) & {"ingest_overture_transit", "build_entity_store", "build_entity_clipped_store"})
+            for pq_name in re.findall(
+                r"(?:find_upstream_file|_pq|_resolve_pq)\([^)\n]*[\"']([a-z0-9_]+\.parquet)[\"']",
+                exec_txt,
+            ):
                 prods = pq_producers.get(pq_name, set())
-                if prods and not (prods & set(deps)):
-                    topo_and_routing_errors.append(f"{dag_id} reads '{pq_name}' from {prods} not in depends_on={deps}")
+                if prods:
+                    if not (prods & set(deps)):
+                        topo_and_routing_errors.append(f"{dag_id} reads '{pq_name}' from {prods} not in depends_on={deps}")
+                    consumed.update(prods & set(deps))
+            for dep in deps:
+                if dep not in consumed:
+                    topo_and_routing_errors.append(f"{dag_id} declares unconsumed dependency '{dep}' in depends_on")
 
         for csv_f in sorted(Path("config/csv").glob("*.csv")):
             rows = [ln for ln in csv_f.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]

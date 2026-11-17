@@ -1,5 +1,5 @@
 # executors/exec_build_wide_feature_table_res12.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -8,12 +8,12 @@ from typing import Any, Dict, Optional, Tuple
 from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
-from executors.base_executor import BaseRoutingExecutor
+from executors.base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
 
 
-class BuildWideFeatureTableRes12Executor(BaseRoutingExecutor):
+class BuildWideFeatureTableRes12Executor(BaseExecutor):
     """
     [REG-WIDE-01], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
     DAG Stage 52: Dual Wide Boolean & Count Feature Tables at H3 Resolution 12 Executor.

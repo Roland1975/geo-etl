@@ -1,5 +1,5 @@
 # tests/reg/wide_tables/test_REG_WIDE_01_wide_res12_and_query.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import h3
 
@@ -40,8 +40,7 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
         snap_dir = get_stage_run_dir(self.config, run_dir, "snap_facade_entities_res12")
         daas_dir = get_stage_run_dir(self.config, run_dir, "build_daas_index_res12")
         bp_dir = get_stage_run_dir(self.config, run_dir, "backprop_tt_edges_res12")
-        tt_dir = get_stage_run_dir(self.config, run_dir, "compute_tt_matrix_res12")
-        for d in (snap_dir, daas_dir, bp_dir, tt_dir):
+        for d in (snap_dir, daas_dir, bp_dir):
             d.mkdir(parents=True, exist_ok=True)
 
         self.given_table(
@@ -86,7 +85,7 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
 
         run_build_wide_feature_table_res12(
             self.config, run_dir, "build_wide_feature_table_res12",
-            {"snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir, "backprop_tt_edges_res12": bp_dir, "compute_tt_matrix_res12": tt_dir},
+            {"snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir, "backprop_tt_edges_res12": bp_dir},
         )
         w12_dir = get_stage_run_dir(self.config, run_dir, "build_wide_feature_table_res12")
         pq_bool = w12_dir / "wide_feature_bool_res12.parquet"
