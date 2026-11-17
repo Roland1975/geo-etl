@@ -1,0 +1,11 @@
+# docs/v1.52/yaml/specs/reg/REG_GEN_GEO_01.yaml
+# VERSION ID: 01
+specifications:
+  - id: "REG-GEN-GEO-01"
+    perimeters:
+      - "build_entity_store"
+      - "build_division_store"
+    title: "Strict BBOX Pre-Filtering"
+    description: "Filtre brutalement les entités situées hors de la zone d'intérêt globale (TOI) en se basant sur la Bounding Box native, prévenant les engorgements mémoire."
+    implementation: "WHERE ST_XMax(geometry) >= ..."
+    test_binding: "test_REG_GEN_GEO_01_bbox.py"

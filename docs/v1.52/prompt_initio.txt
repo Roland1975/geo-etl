@@ -1,0 +1,166 @@
+# docs/v1.52/prompt_initio.txt
+# VERSION ID: 25
+================================================================================
+[ META-PROMPT INITIO : REFONTE DATA-DRIVEN *_cfg.csv EN 8 OM & WORKFLOW NATIF AGY CLI — GEO-ETL v1.51 ]
+================================================================================
+Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
+
+Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables `config/csv/*_cfg.csv`, les spécifications `docs/v1.52/yaml/`, `config/ini/00_global.ini` et `meta_prompt.yaml` constituent l'Unique Source de Vérité (SSOT).
+
+================================================================================
+>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+# ORDRE DE MISSION — AUDIT FINAL DE LA REFONTE (v1.52) : LOT 1 (`audit_lot_1_leg1_ssot`) — Diagnostic Lecture Seule Gouvernance SSOT/Contrats/Tests & Jambe 1 (`00` $\rightarrow$ `15`)
+
+[CARTOGRAPHIE GLOBALE DE L'AUDIT FINAL EN 5 LOTS ORTHOGONAUX & SÉQUENCE `make agy-inv` / `make agy-run`]
+L'audit complet post-refonte `v1.52` (couvrant le code, les 12 CSV, les 27 contrats YAML, les 75 tests, le run réel `data/runs/ISO_20261117T185514_2026-10-21.0_uccle_churchill_uccle_churchill/` et la préparation `toi=brussels`) est découpé en **5 lots orthogonaux** dont les brouillons sont persistés dans `tmp/draft_audit_lot_{1..5}.md` :
+
+| Lot | `om` Slug | Brouillon (`tmp/`) | Mode | Périmètre & Objectif | Commande d'Exécution Directe |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Lot 1** *(Actif)* | `audit_lot_1_leg1_ssot` | `tmp/draft_audit_lot_1.md` | **Lecture Seule** *(Diagnostic)* | Gouvernance SSOT/Contrats/Tests (Dim. 8) + Jambe 1 (`00`, `10`, `11`, `12`, `15`) $\rightarrow$ `tmp/audit_report_lot_1_leg1_ssot.md` | `make agy-run om=audit_lot_1_leg1_ssot` *(déjà chargé ci-dessous)* |
+| **Lot 2** | `audit_lot_2_leg2_super_entity` | `tmp/draft_audit_lot_2.md` | **Lecture Seule** *(Diagnostic)* | Jambe 2 Super-Entity Res 12 (`18`, `19`, `20`, `21`), BOSA 3D, Nuisances & Faux positifs `brands_affluence_cfg.csv` $\rightarrow$ `tmp/audit_report_lot_2_leg2_super_entity.md` | `make agy-inv om=audit_lot_2_leg2_super_entity draft=tmp/draft_audit_lot_2.md && make agy-run om=audit_lot_2_leg2_super_entity` |
+| **Lot 3** | `audit_lot_3_leg3_routing_wide` | `tmp/draft_audit_lot_3.md` | **Lecture Seule** *(Diagnostic)* | Jambe 3 Routage & Wide (`30..34`, `35..37`, `38`, `52`), bug `LIKE 'poi_park__%'` (`Proxiparking`), gain `32`, sondes `36` & `DEAD_ZERO_COL` `52` $\rightarrow$ `tmp/audit_report_lot_3_leg3_routing_wide.md` | `make agy-inv om=audit_lot_3_leg3_routing_wide draft=tmp/draft_audit_lot_3.md && make agy-run om=audit_lot_3_leg3_routing_wide` |
+| **Lot 4** | `audit_lot_4_remediation` | `tmp/draft_audit_lot_4.md` | **Remédiation Chirurgicale** | Correctifs *in-place* des anomalies confirmées aux Lots 1–3 + `make check-q` (`4/4 OK`) + Run complet `0-52` `uccle_churchill` & `make export_validate` | `make agy-inv om=audit_lot_4_remediation draft=tmp/draft_audit_lot_4.md && make agy-run om=audit_lot_4_remediation` |
+| **Lot 5** | `audit_lot_5_scaleup_brussels` | `tmp/draft_audit_lot_5.md` | **Audit Scale-Up & CQRS** | Préparation montée en charge `toi=brussels` ($\times 38$ : RAM/CPU/Spill/Valhalla/Z-Order) & Handoff CQRS `geo-etl-qa` $\rightarrow$ `tmp/audit_report_lot_5_scaleup_brussels.md` | `make agy-inv om=audit_lot_5_scaleup_brussels draft=tmp/draft_audit_lot_5.md && make agy-run om=audit_lot_5_scaleup_brussels` |
+
+---
+
+## 0. Objectif, Périmètre Strict & Mode Lecture Seule du Lot 1 (`audit_lot_1_leg1_ssot`)
+- **Mode LECTURE SEULE absolu sur le dépôt versionné** : durant l'exécution de ce Lot 1 (`make agy-run om=audit_lot_1_leg1_ssot`), **ne modifie aucun fichier suivi par Git** (`core/`, `executors/`, `config/`, `tools/`, `tests/`, `docs/v1.52/`).
+- **Livrable attendu sur disque** : écris le rapport d'audit complet, chiffré et structuré dans `tmp/audit_report_lot_1_leg1_ssot.md` (le dossier `tmp/` est ignoré par Git et par `tools/audit_workspace.py`).
+- **Pas de relance `make etl` requise dans ce lot de diagnostic** : exploite directement via des requêtes Python/DuckDB en lecture seule les GeoParquet et rapports déjà matérialisés dans `data/runs/ISO_20261117T185514_2026-10-21.0_uccle_churchill_uccle_churchill/`, et exécute `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK`) pour certifier l'état statique et unitaire du dépôt.
+
+---
+
+## 1. Chantier 1 — Audit de Gouvernance SSOT, Contrats YAML, INI & Couverture des Tests (Dimension 8)
+
+1. **Vérification des 8 Dimensions de `tools/audit_workspace.py` & `tools/audit_fractal.py`** :
+   - Exécuter `python tools/sync_headers.py && make tree && make check-q` et consigner les métriques exactes des 4 contrôles (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
+   - Identifier dans `tools/audit_fractal.py --all` les fichiers de production (`PROD <= 350L`), SQL (`SQL <= 120L`), outils (`TOOL <= 250L`) et tests (`TEST <= 250L`) les plus proches de leur plafond fractal (marge `<= 15` lignes) afin de guider les futures retouches *in-place* du Lot 4 sans jamais franchir un plafond.
+2. **Audit de Bijection SSOT & Couverture réelle des Tests (`tests/global_arc/ssot_sync/` & `tests/reg/`)** :
+   - Vérifier l'alignement strict entre :
+     * `config/ini/00_global.ini` (`dag.execution_order`, 19 étapes actives de `00` à `52`),
+     * `config/ini/<stage_id>.ini` (`depends_on` $\leftrightarrow$ `load_<dep>_current_run`),
+     * `docs/v1.52/yaml/pipeline/<stage_id>.yaml` (20 fichiers pipeline),
+     * `config/contracts/**/*.yaml` (27 contrats YAML) & `core/parquet_contracts.py`,
+     * `config/csv/*_cfg.csv` (12 tables CSV : vérifier que chaque `contract_ref`, `code_entrypoint` et `source_stage` pointe vers une cible existante et testée).
+   - Identifier les éventuels angles morts de la suite de tests unitaires `tests/reg/` vis-à-vis des règles Data-Driven introduites dans les OM #1 à #8 (ex: cas limites de matching regex/sous-chaîne, jokers SQL `LIKE`, résilience HTTP partielle, filtrage `h3_res12 > 0`).
+
+---
+
+## 2. Chantier 2 — Audit Approfondi de la Jambe 1 (`00` $\rightarrow$ `15`) sur Code/SQL & Artefacts `ISO_20261117T185514`
+
+Inspecter le code Python/SQL et interroger en lecture seule avec DuckDB les fichiers GeoParquet de `data/runs/ISO_20261117T185514_2026-10-21.0_uccle_churchill_uccle_churchill/` sur les 4 points suivants :
+
+1. **Étape `00` (`ingest_overture_transit`) — Sonde `PROBE_DIV_PARENTS_OUTSIDE_TOI` (`0 parent nodes preserved`) vs `KEEP_ALL_GLOBAL_NODES`** :
+   - Lire `core/logic_ingest_overture_transit.py`, `core/mixins/ingest_overture_transit/mixin_ingest_audit_report.py` et `core/sql/ingest_overture_transit/02_ingest_audit_probes.sql`.
+   - Interroger `data/in/overture/2026-10-21.0/uccle_churchill/raw_divisions_division_uccle_churchill.parquet` et `00_ingest_overture_transit/divisions_division.parquet` (`8` lignes) pour déterminer :
+     * Pourquoi `PROBE_DIV_PARENTS_OUTSIDE_TOI` affiche `0 parent nodes preserved` (le fichier brut `raw_divisions_division_uccle_churchill.parquet` a-t-il été téléchargé avec le filtre BBOX d'Overture lors du fetch initial, et comment `15_build_division_store` parvient-il malgré tout à synthétiser `L1..L4` via `hierarchies[1]` dans `01_nodes_and_links.sql` ?).
+     * Si la sonde `PROBE_DIV_PARENTS_OUTSIDE_TOI` ou la documentation de `KEEP_ALL_GLOBAL_NODES` nécessite une clarification/ajustement au Lot 4.
+2. **Étape `00` (`ingest_overture_transit`) — Sonde `PROBE_SNCB_RAIL_HYGIENE` (`chords=0, overture_rail_segs=0`) & Segments Ferroviaires Overture** :
+   - Lire `core/mixins/ingest_overture_transit/mixin_ingest_rail_fallback.py` et `core/sql/ingest_overture_transit/01_sncb_rail_fallback.sql`.
+   - Interroger `data/in/overture/2026-10-21.0/uccle_churchill/raw_transportation_segment_uccle_churchill.parquet` et `00_ingest_overture_transit/transportation_segment.parquet` (`1,203` lignes) + `transit_route.parquet` (`78` lignes) + `transit_stop.parquet` (`60` lignes) :
+     * Vérifier s'il existe des segments ferroviaires (`subtype = 'rail'` ou `class = 'standard_gauge'`) dans le Parquet brut `raw_transportation_segment_uccle_churchill.parquet`,
+     * Expliquer pourquoi `00_ingest_overture_transit/transportation_segment.parquet` contient-il ou non des segments `rail` (et pourquoi `filter_entity_store.ini` filtre `transportation_segment_filter_values` sur les classes routières, ce qui explique ou impacte `dist_rail_track_m = 2000.0m (100% cap)` en étape `20` !).
+3. **Étape `10` (`build_entity_store`), Étape `11` (`build_entity_clipped_store`) & Étape `12` (`filter_entity_store`) — Indexation WKB, Fragmentation H3 & Sonde `PROBE_ANTI_STACKING_DEDUP` (`clusters=0, merged_siblings=0`)** :
+   - Lire `core/logic_build_entity_store.py`, `core/logic_build_entity_clipped_store.py`, `core/logic_filter_entity_store.py`, `core/sql/filter_entity_store/01_dedup_points.sql` et `02_filter_2d_audit.sql`.
+   - Interroger `11_build_entity_clipped_store/places_place.parquet` (`2,843` lignes) et `12_filter_entity_store/places_place.parquet` (`648` lignes) avec DuckDB :
+     * Pourquoi `PROBE_ANTI_STACKING_DEDUP` rapporte `clusters=0, merged_siblings=0` ? Vérifier dans `01_dedup_points.sql` la clé de `GROUP BY` (ex: `(h3_cell_res15, dim1, dim2, name)` : si le nom est inclus dans la clé de regroupement, deux POI distincts partageant exactement la même coordonnée et la même catégorie ne fusionnent jamais dans `siblings_ids` !).
+     * Vérifier s'il s'agit d'un bug de sur-partitionnement dans `01_dedup_points.sql` à corriger au Lot 4.
+4. **Étape `15` (`build_division_store`) — Hiérarchie Régionalisée `L1..L5` (`BE-BRU`, `BE-WAL`, `BE-VLG`) & Couverture Spatiale `L5`** :
+   - Lire `core/logic_build_division_store.py` et `core/sql/build_division_store/01_nodes_and_links.sql` à `04_division_audit.sql`.
+   - Interroger `15_build_division_store/01_country.parquet` .. `05_neighborhood.parquet` et `division_h3_res9_bridge.parquet` :
+     * Vérifier l'intégrité des `41` cellules H3 Res 9 dans `division_h3_res9_bridge.parquet`, le tri Z-Order `(h3_cell, hierarchy_level, division_id)`, et la couverture des `9` entités L5 (`4` polygones + `5` points bufferisés à `200m`).
+
+---
+
+## 3. Chantier 3 — Rédaction du Rapport `tmp/audit_report_lot_1_leg1_ssot.md` & Clôture
+
+1. **Structure obligatoire de `tmp/audit_report_lot_1_leg1_ssot.md`** :
+   - **Section 1 — État de Santé Global & Marges Fractales (`make check-q`)** : statut des 8 dimensions `audit_workspace.py`, table des fichiers à marge fractale `<= 15L`, bilan de couverture `tests/`.
+   - **Section 2 — Résultats de l'Audit Jambe 1 (`00` $\rightarrow$ `15`) sur `ISO_20261117T185514`** : preuves chiffrées DuckDB pour chacun des 4 points du Chantier 2.
+   - **Section 3 — Registre des Anomalies Retenues pour le Lot 4 (`[LOT4-FIX-1.x]`)** : pour chaque anomalie confirmée (notamment le filtrage des voies ferrées `rail` entre `00`/`10`/`11`/`12` et `20`, ou la clé de déduplication H3 Res 15 dans `01_dedup_points.sql`), indiquer le fichier exact, les numéros de lignes, la marge fractale disponible (`NL / MAXL`) et le correctif SQL/Python exact à appliquer lors du Lot 4.
+2. **Vérification Finale de Non-Dérive** :
+   - Exécuter `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK`) et `git status --short` (confirmer qu'aucun fichier versionné n'a été modifié).
+================================================================================
+<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+
+================================================================================
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE CIBLÉES PAR OM (FAST-TRACK SUR TUXEDO2)
+================================================================================
+Pour valider chaque brique directement sur `tuxedo2` dans `/app` (sans étudier les rapports ASCII avant la fin de l'OM #8), exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes, le contrôle QA global et le smoke-run correspondant à l'OM actif :
+
+| OM | Périmètre DAG (`aliases`) | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Smoke-Run ETL Ciblé (génère Parquets & Rapports sans les lire) |
+| :--- | :--- | :--- | :--- | :--- |
+| **OM #1** | `aliases="0"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_DL_01 or GLOBAL_ARC_04 or GLOBAL_ARC_31"` | `make activate aliases="0" toi=uccle_churchill && make etl` |
+| **OM #2** | `aliases="10-12"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_H3_SCH_01 or REG_FLT or REG_GEO_04"` | `make activate aliases="10-12" toi=uccle_churchill && make etl` |
+| **OM #3** | `aliases="15"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_DL_01_division or REG_H3_OVL_01"` | `make activate aliases="15" toi=uccle_churchill && make etl` |
+| **OM #4A** | `aliases="18"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_SUPER_01 or REG_H3_SCH_03"` | `make activate aliases="18" toi=uccle_churchill && make etl` |
+| **OM #4B** | `aliases="19"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_SUPER_01"` | `make activate aliases="19" toi=uccle_churchill && make etl` |
+| **OM #5** | `aliases="20,21"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_SUPER_01 or REG_H3_SCH_03"` | `make activate aliases="20,21" toi=uccle_churchill && make etl` |
+| **OM #6** | `aliases="30-34"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_VAL_05 or GLOBAL_ARC_45"` | `make activate aliases="30-34" toi=uccle_churchill && make etl` |
+| **OM #7** | `aliases="35-37"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_VAL_05 or REG_H3_SCH_02_03"` | `make activate aliases="35-37" toi=uccle_churchill && make etl` |
+| **OM #8** | `aliases="38,52"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_VAL_05 or REG_WIDE_01 or REG_H3_SCH_03"` | `make activate aliases="38,52" toi=uccle_churchill && make etl` |
+| **POST-OM #8** | **Audit Global Consolidé** | `python tools/sync_headers.py && make check-q` | `make test` | `make export_validate` *(étude approfondie des rapports de 00 à 52)* |
+
+================================================================================
+🛑 RÈGLES ABSOLUES & GARDES-FOUS (WORKFLOW NATIF AGY CLI SUR TUXEDO2 & RÈGLE DE L'EXISTANT)
+================================================================================
+- ÉDITION DIRECTE SUR LE DISQUE DANS `/app` VIA `agy` CLI (`--dangerously-skip-permissions`) :
+  - Opère directement sur les fichiers du dépôt dans `/app` sur `tuxedo2` (zéro logique tronquée `# ... reste du code ...`).
+  - Ne lis jamais les exports massifs `tmp/export_*.txt` : inspecte uniquement les fichiers sources, contrats YAML, CSV et tests ciblés par l'OM actif. Pour inspecter rapidement l'arborescence complète ou filtrée du dépôt sans contenu de fichier, utilise `make tree` (`$(MAKE) export tree=1 all=1` -> `tmp/repo_tree.txt`) ou `make export tree=1 incl="core/sql,config/csv"` (voir `make help`).
+  - Référence `make export` & `make tree` (`tools/export_codebase.py`) :
+    - `make export [v=vX.XX] [tree=0|1] [all=1] [yaml=1] [incl="dir1,file2"] [excl="pat1,pat2"] [out="path"]` : lorsque `tree=1`, transmet `--tree-only` à `tools/export_codebase.py` et écrit uniquement l'en-tête de synthèse et le bloc `PROJECT DIRECTORY TREE` dans `tmp/repo_tree.txt` (par défaut si `out=` n'est pas fourni), en respectant 100 % des filtres (`incl`, `excl`, `yaml`, `all`). Lorsque `tree=0` (défaut), génère l'archive complète dans `tmp/export_geo-etl_full_<v>.txt`.
+    - `make tree [incl="..."] [excl="..."] [out="..."]` : raccourci pour `make export tree=1 all=1` énumérant par défaut l'intégralité du dépôt (`docs/v1.52/yaml/`, `config/contracts/`, `config/csv/`, `config/ini/`, `core/`, `executors/`, `tools/`, `tests/`) dans `tmp/repo_tree.txt`.
+  - Fais suivre systématiquement toute édition de fichiers sur le disque par :
+    1. `python tools/sync_headers.py`
+    2. `make check-q` (qui appelle `tools/run_patches.py --check-q` et vérifie `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`)
+    3. Le smoke-run Fast-Track : `make activate aliases="..." toi=uccle_churchill && make etl`
+- RÈGLE D'OR DE L'EXISTANT (CROISSANCE IN-PLACE PERMISE, ZÉRO FUSION) :
+  - **Interdiction formelle de fusionner des micro-fichiers existants entre eux** ou de toucher aux fichiers situés hors du périmètre fonctionnel de l'OM actif.
+  - **Liberté et obligation d'agrandir les fichiers existants *in-place*** : lorsqu'un fichier existant (`core/`, `executors/`, `core/sql/`, `tests/`, `tools/`) doit évoluer pour l'OM actif, enrichis-le directement sur place jusqu'aux plafonds fractals (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`) au lieu de découper la logique dans de nouveaux micro-fichiers ou mixins supplémentaires.
+- PLAFONDS FRACTALS (`00_global.ini` v32) & RÈGLE STRICTE `DOSSIER == <dag_id>` (`[GLOBAL-ARC-31]`) :
+  - Plafonds de lignes : `PROD <= 350L` (`max_lines_python <= 400L`), `SQL <= 120L`, `TOOL <= 250L`, `TEST <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`.
+  - Mixins orthogonaux (`core/mixins/`, `executors/mixins/`, `tools/mixins/`) : `1 <= count(def) <= 4`, zéro héritage entre mixins frères.
+  - `core/utils/` : les fichiers à la racine (`core/utils/utils_*.py`) sont de pures façades (`0 def`), et chaque micro-module dans un sous-package (`core/utils/<pkg>/*.py`) doit compter entre `1` et `4` fonctions `def` maximum (`<= 350` lignes).
+  - Tout sous-dossier dans `core/mixins/` et `core/sql/` doit porter **exactement** le nom d'un `<dag_id>` actif de `dag.execution_order` (ou `base_*`). Zéro fichier `.sql` à plat dans `core/sql/`.
+  - Utilise systématiquement `self.render_sql(sql_template, **params)` pour formater les fichiers `.sql`.
+  - Chaque fichier de test `tests/**/test_*.py` contient strictement `1` méthode `def test_*` dans une classe `Test*` héritant de `BaseGeoETLTest` ou `BaseValhallaTest`.
+- EN-TÊTES 2 LIGNES OBLIGATOIRES (`DECOUPLED_MICRO_VERSIONING`) :
+  - L'en-tête de CHAQUE fichier (y compris `config/csv/*.csv`) doit contenir sur ses 2 premières lignes (ou après le shebang) son chemin exact (`# chemin/fichier.ext`) et `# VERSION ID: XX` (incrémenté à chaque modification et validé via `python tools/sync_headers.py`).
+- NOMENCLATURE `id`, TAGS `[GLOBAL-ARC-X]`/`[REG-X]`/`[TOOL-X]`, FAIL-FAST STRICT & BILINGUISME STRICT :
+  - Utilise exclusivement la clé primaire immuable `id` pour désigner une étape du DAG (interdiction de `idx`, `alias_XX__*`, `step_X`).
+  - Maintiens rigoureusement les tags `[GLOBAL-ARC-X]`, `[REG-X]`, `[GLOBAL-CFG-X]`, `[TOOL-X]` avec un alignement absolu Code/YAML/CSV/Tests/Tags.
+  - Fail-Fast strict : accès direct `config['clé']` obligatoire (interdiction absolue de `config.get('clé', 'defaut')` `[GLOBAL-ARC-25]`), chaque exception levée doit contenir un `[TAG]` explicite (`[GLOBAL-ARC-27]`, zéro `raise` nu ou `raise e`), et zéro commentaire en ligne dans les fichiers `.ini`.
+  - Bilinguisme strict : code, HTML, SQL, en-têtes documentaires des CSV, variables, commentaires et docstrings 100 % en anglais ; chat et champs `description` / `business_logic` des YAML en français.
+
+================================================================================
+🚀 MODE OPÉRATOIRE DE LA SESSION (EXÉCUTION DIRECTE SUR DISQUE VIA AGY CLI + FAST-TRACK PAR OM + AUDIT FINAL POST-OM #8)
+================================================================================
+RÈGLE DE CACHE : Conserve strictement le même modèle et niveau de réflexion (`Argon + High`) du début à la fin d'un OM dans un fil de discussion dédié. Ne demande JAMAIS de changer de modèle ou de mode de réflexion en cours de session (invalidation du KV-Cache).
+
+Étape 1 : Diagnostic Ciblé & Plan d'Édition In-Place
+- Inspecte directement sur le disque dans `/app` uniquement les fichiers du périmètre de l'OM actif.
+- Identifie les angles morts critiques (alignement `docs/v1.52`, garde-fous `audit_workspace.py`, compatibilité des mocks) et privilégie systématiquement la croissance *in-place* des fichiers existants (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`).
+
+Étape 2 : Édition Directe sur le Disque dans `/app`
+- Applique directement les créations, modifications *in-place* et suppressions de fichiers dans `/app` via `agy` CLI (`--dangerously-skip-permissions`) en incrémentant le `# VERSION ID: XX` de chaque fichier modifié.
+
+Étape 3 : Synchronisation des En-têtes & Validation QA (`4/4 OK`)
+- Exécute systématiquement :
+  1. `python tools/sync_headers.py`
+  2. `make check-q` (qui appelle `tools/run_patches.py --check-q` et exécute `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
+- Si l'un des 4 contrôles échoue (`FAIL`), analyse immédiatement le rapport d'erreur (`last_error_report.txt` ou sortie console), corrige les fichiers sur le disque et relance `python tools/sync_headers.py && make check-q` jusqu'à obtenir `4/4 OK`.
+
+Étape 4 : Smoke-Run Fast-Track & Clôture de l'OM
+- Dès que `make check-q` affiche `4/4 OK`, exécute le smoke-run Fast-Track de la Matrice :
+  `make activate aliases="<aliases_OM>" toi=uccle_churchill && make etl` (sans `make export_validate` pour les OM #1 à #7).
+- Présente un récapitulatif concis contenant :
+  1. La table des fichiers impactés (`Chemin`, `Opération [SCOPE | ACTION]`, `Justification`).
+  2. Le résultat `4/4 OK` de `make check-q` et le statut du smoke-run `make etl`.
+  3. La commande `git add . && git commit -m "feat(omX): ..."` pour clore l'OM et passer à l'OM suivant.
+
+Étape 5 (Uniquement après validation de l'**OM #8** — POST-OM #8) : Grand Audit Métier & Topologique Consolidé (`00` à `52`)
+- Une fois l'OM #8 validé localement (`4/4 OK` + smoke-run), exécute `make export_validate` pour générer `tmp/validation_ISO_*.txt`.
+- Analyse alors en profondeur l'intégralité des rapports d'audit (`01_report_*.txt`) des étapes `00`, `10`, `11`, `12`, `15`, `18`, `19`, `20`, `21`, `30..34`, `35..37`, `38` et `52` ainsi que le Delta Contrat CQRS vers `geo-etl-qa` (`[GLOBAL-ARC-34]`).

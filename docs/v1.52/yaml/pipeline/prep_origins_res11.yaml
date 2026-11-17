@@ -1,0 +1,37 @@
+# docs/v1.52/yaml/pipeline/prep_origins_res11.yaml
+# VERSION ID: 01
+document:
+  title: "GEO ETL Pipeline - Prepare H3 Res 11 Routing Origins & Res 12->11 Offset Map"
+  description: "Réduction géométrique 1NF de la grille d'aimants routiers H3 Résolution 12 vers les origines de routage H3 Résolution 11 (origins_res11.parquet) avec sélection d'ancre directionnelle (is_true_intersection DESC, TWOWAY DESC, dist_to_res11_center_m ASC, class_prio ASC) et table de correspondance 1:1 (origin_res12_to_res11_map.parquet) intégrant la pénalité de sens unique oneway_offset_penalty_factor [REG-VAL-05] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
+
+steps:
+  - id: "prep_origins_res11"
+    title: "Prepare Origins Res 11: H3 Res 12 -> Origin Res 11 Reduction & Directional Offset Map"
+    qa_role: "prep_origins_res11"
+    ini_keys:
+      - key: "prep_origins_res11.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape de préparation des origines de routage H3 Res 11."
+      - key: "prep_origins_res11.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendances amont (build_road_magnets_res12, build_daas_index_res12)."
+      - key: "prep_origins_res11.oneway_offset_penalty_factor"
+        tag: "[REG-VAL-05]"
+        description: "Facteur multiplicatif de pénalité de distance d'offset (1.25) sur les segments à sens unique."
+      - key: "prep_origins_res11.max_offset_alert_m"
+        tag: "[REG-VAL-05]"
+        description: "Seuil d'alerte maximal (80.0 m) sur d_orig_offset_m vérifié par la sonde PROBE_OFFSET_OVER_80M."
+      - key: "prep_origins_res11.export_ascii_reports"
+        tag: "[REG-VAL-05]"
+        description: "Active la génération du rapport d'audit Parquet-First et ASCII dans reports/."
+    data_flow:
+      read: "Topologie routière 1:N (road_topology_res12.parquet) et index des aimants H3 Res 12 (super_magnet_index.parquet / road_magnets_res12.parquet)."
+      write: "origins_res11.parquet, origin_res12_to_res11_map.parquet, reports/audit_origins_res11.parquet et reports/01_report_origins_res11_compression_and_offsets.txt."
+    tasks:
+      - id: "1"
+        name: "Directional Anchor Election & One-Way Offset Penalty Calculation [REG-VAL-05] [GLOBAL-ARC-45] [GLOBAL-ARC-49]"
+        details:
+          - "Elect 1:1 anchor_res12 per origin_res11 prioritizing true intersections (is_true_intersection DESC), bidirectional streets (flow_direction = 'TWOWAY' DESC), and proximity to H3 Res 11 center."
+          - "Compute exact Euclidean offset distance d_orig_offset_m from each H3 Res 12 road point to its anchor_res12 and multiply by oneway_offset_penalty_factor on ONEWAY_FWD / ONEWAY_REV segments."
+    business_logic: >
+      L'étape `prep_origins_res11` compresse les cellules routières `h3_res12` en origines de routage `origin_res11` (`origins_res11.parquet`) et matérialise la table de correspondance `1:1` `origin_res12_to_res11_map.parquet` sans aucun appel HTTP Valhalla [REG-VAL-05] [GLOBAL-ARC-50].
