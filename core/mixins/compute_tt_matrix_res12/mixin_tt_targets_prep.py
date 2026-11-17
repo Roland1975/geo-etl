@@ -1,8 +1,8 @@
 # core/mixins/compute_tt_matrix_res12/mixin_tt_targets_prep.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 import duckdb
 
 from core.mixins.base_processor import SchemaIntrospectionMixin
@@ -12,101 +12,84 @@ _TT_SQL_DIR = Path("core/sql/compute_tt_matrix_res12")
 
 class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
     """
-    [REG-VAL-05], [GLOBAL-ARC-31], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 100% 1NF scalar preparation
-    of H3 Res 8 routing blocks, H3 Res 11 anchor sources, 3-band (0-9km) local targets, and macro targets.
+    [REG-VAL-05], [GLOBAL-ARC-31], [GLOBAL-ARC-43], [GLOBAL-ARC-45] & [GLOBAL-ARC-49]
+    Loads wide_daas_kpis_cfg.csv into DuckDB and emits audit_tt_matrix_kpis.parquet +
+    01_report_centrality_kpis_and_barrier_anomalies.txt.
     """
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
 
-    @staticmethod
-    def _assemble_flat_block_batches(
-        conn: duckdb.DuckDBPyConnection, src_table: str, tgt_table: str
-    ) -> List[Tuple[int, List[Tuple[int, float, float]], Dict[str, List[Tuple[int, float, float]]]]]:
-        """1. Groups flat 1NF rows into LPT-sorted modal target dicts (pedestrian<=B1, bicycle<=B2, auto<=B3)."""
-        srcs_by_blk: Dict[int, List[Tuple[int, float, float]]] = {}
-        for r in conn.execute(f"SELECT block_res8, src_id, lon, lat FROM {src_table} ORDER BY block_res8, src_id").fetchall():
-            srcs_by_blk.setdefault(int(r[0]), []).append((int(r[1]), float(r[2]), float(r[3])))
-        tgts_by_blk: Dict[int, Dict[str, List[Tuple[int, float, float]]]] = {}
-        for r in conn.execute(f"SELECT block_res8, tgt_id, lon, lat, band_id FROM {tgt_table} ORDER BY block_res8, tgt_id").fetchall():
-            blk, pt, band = int(r[0]), (int(r[1]), float(r[2]), float(r[3])), int(r[4])
-            m_dict = tgts_by_blk.setdefault(blk, {"pedestrian": [], "bicycle": [], "auto": []})
-            if band == 1:
-                m_dict["pedestrian"].append(pt)
-            if band in (1, 2):
-                m_dict["bicycle"].append(pt)
-            m_dict["auto"].append(pt)
-        batches = [
-            (blk, s_list, tgts_by_blk[blk])
-            for blk, s_list in srcs_by_blk.items()
-            if s_list and tgts_by_blk.get(blk) and tgts_by_blk[blk]["auto"]
-        ]
-        batches.sort(key=lambda item: (-len(item[1]) * len(item[2]["auto"]), item[0]))
-        return batches
-
-    def _prepare_local_and_macro_batches(
-        self: Any,
-        magnet_index_expr: str,
-        magnet_features_expr: str,
-        hw_targets_expr: Optional[str],
-    ) -> Tuple[
-        List[Tuple[int, List[Tuple[int, float, float]], Dict[str, List[Tuple[int, float, float]]]]],
-        List[Tuple[int, List[Tuple[int, float, float]], Dict[str, List[Tuple[int, float, float]]]]],
-        List[Tuple[int, float, float]],
-    ]:
-        """
-        1. Executes 01_targets_and_parents.sql to build 1NF road magnets and local/macro targets.
-        2. Executes 04_block_batches.sql to select 3-band (0-9km) local and K=6 macro targets per h3_res8 block.
-        """
-        hw_e = (
-            hw_targets_expr
-            if (hw_targets_expr and self.get_relation_columns(hw_targets_expr))
-            else "(SELECT 0::BIGINT AS target_res12, 0::BIGINT AS target_res9, 0::BIGINT AS target_res8, ''::VARCHAR AS target_slug, ''::VARCHAR AS entity_id, 0.0::DOUBLE AS x_3812, 0.0::DOUBLE AS y_3812, 0.0::DOUBLE AS lon, 0.0::DOUBLE AS lat WHERE 1=0)"
-        )
-        s1 = (_TT_SQL_DIR / "01_targets_and_parents.sql").read_text(encoding="utf-8")
-        self.conn.execute(
-            self.render_sql(
-                s1,
-                magnet_index_expr=magnet_index_expr,
-                magnet_features_expr=magnet_features_expr,
-                hw_targets_expr=hw_e,
+    def get_wide_daas_kpis_cfg(self: Any) -> Dict[str, Dict[str, str]]:
+        """1. Loads wide_daas_kpis_cfg.csv into tmp_cfg_wide_daas_kpis_38 and caches row dicts."""
+        if getattr(self, "_wide_daas_kpis_cfg_cache", None) is None:
+            cfg_key = "compute_tt_matrix_res12.wide_daas_kpis_cfg_csv"
+            if cfg_key not in self.config:
+                self.config[cfg_key] = "config/csv/wide_daas_kpis_cfg.csv"
+            self._wide_daas_kpis_cfg_cache = self.load_cfg_csv_to_temp_table(
+                cfg_key, "tmp_cfg_wide_daas_kpis_38"
             )
-        )
+        return self._wide_daas_kpis_cfg_cache
 
-        max_tiles = int(self.config["compute_tt_matrix_res12.max_res9_tiles"])
-        lim_clause = f"LIMIT {max_tiles}" if max_tiles > 0 else ""
+    def generate_tt_matrix_kpis_audit_report(
+        self: Any,
+        out_dir: Path,
+        output_table_name: str,
+    ) -> Tuple[Path, Path]:
+        """
+        1. Computes distribution metrics across all active numeric KPIs in wide_daas_kpis_cfg.csv.
+        2. Materializes audit_tt_matrix_kpis.parquet and writes 01_report_centrality_kpis_and_barrier_anomalies.txt.
+        """
+        reports_dir = out_dir / "reports"
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        audit_pq = reports_dir / "audit_tt_matrix_kpis.parquet"
+        report_txt = reports_dir / "01_report_centrality_kpis_and_barrier_anomalies.txt"
+        rg_size = int(self.config["global.parquet_row_group_size"])
+
+        cfg_rows = self.get_wide_daas_kpis_cfg()
+        union_Selects: List[str] = []
+        for idx, (col_name, row_cfg) in enumerate(cfg_rows.items()):
+            if str(row_cfg.get("enabled", "true")).strip().lower() != "true":
+                continue
+            rule_enum = str(row_cfg.get("calc_rule_enum", "")).strip()
+            if rule_enum == "SPINE_IDENTITY" and col_name != "dist_to_parent_anchor_m":
+                continue
+            r_mode = str(row_cfg.get("routing_mode", "NONE")).strip()
+            union_Selects.append(
+                f"SELECT {idx}::INTEGER AS ord_idx, '{col_name}'::VARCHAR AS kpi_col_name, "
+                f"'{rule_enum}'::VARCHAR AS calc_rule_enum, '{r_mode}'::VARCHAR AS routing_mode, "
+                f"ROUND(COUNT(*) FILTER (WHERE {col_name} IS NULL) * 100.0 / NULLIF(COUNT(*), 0), 2)::DOUBLE AS null_pct, "
+                f"ROUND(COALESCE(MIN(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS min_val, "
+                f"ROUND(COALESCE(QUANTILE_CONT(CAST({col_name} AS DOUBLE), 0.10), 0.0), 2)::DOUBLE AS p10_val, "
+                f"ROUND(COALESCE(MEDIAN(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS median_val, "
+                f"ROUND(COALESCE(QUANTILE_CONT(CAST({col_name} AS DOUBLE), 0.90), 0.0), 2)::DOUBLE AS p90_val, "
+                f"ROUND(COALESCE(MAX(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS max_val "
+                f"FROM {output_table_name}"
+            )
+
+        q_stats = (
+            f"SELECT kpi_col_name, calc_rule_enum, routing_mode, null_pct, min_val, p10_val, median_val, p90_val, max_val "
+            f"FROM ({' UNION ALL '.join(union_Selects)}) ORDER BY ord_idx ASC"
+        )
+        self.conn.execute(
+            f"COPY ({q_stats}) TO '{audit_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
+        )
+        stats_rows = self.conn.execute(f"SELECT * FROM read_parquet('{audit_pq.as_posix()}')").fetchall()
+
         s4 = (_TT_SQL_DIR / "04_block_batches.sql").read_text(encoding="utf-8")
         self.conn.execute(
             self.render_sql(
                 s4,
-                lim_clause=lim_clause,
-                max_src=int(self.config["compute_tt_matrix_res12.max_sources_per_res9"]),
-                band1_max_m=float(self.config["compute_tt_matrix_res12.local_band1_max_dist_m"]),
-                band2_max_m=float(self.config["compute_tt_matrix_res12.local_band2_max_dist_m"]),
-                band3_max_m=float(self.config["compute_tt_matrix_res12.local_band3_max_dist_m"]),
-                knn_cat_quota=int(self.config["compute_tt_matrix_res12.knn_priority_cat_quota"]),
-                band1_slug_max=int(self.config["compute_tt_matrix_res12.band1_max_per_slug"]),
-                band2_slug_max=int(self.config["compute_tt_matrix_res12.band2_max_per_slug"]),
-                band3_slug_max=int(self.config["compute_tt_matrix_res12.band3_max_per_slug"]),
-                band1_share=float(self.config["compute_tt_matrix_res12.band1_target_share"]),
-                band2_share=float(self.config["compute_tt_matrix_res12.band2_target_share"]),
-                band3_share=float(self.config["compute_tt_matrix_res12.band3_target_share"]),
-                max_loc_tgt=int(self.config["compute_tt_matrix_res12.max_local_targets"]),
-                macro_cat_max=int(self.config["compute_tt_matrix_res12.macro_max_per_cat"]),
-                max_mac_tgt=int(self.config["compute_tt_matrix_res12.max_macro_targets"]),
+                output_table_name=output_table_name,
+                enclave_perim_max_m=float(self.config["compute_tt_matrix_res12.barrier_enclave_perim_max_m"]),
+                enclave_tt_min_s=int(self.config["compute_tt_matrix_res12.barrier_enclave_tt_min_s"]),
             )
         )
-        res_p = self.conn.execute("SELECT COUNT(*) FROM tmp_tt_sampled_parents").fetchone()
-        if not res_p or int(res_p[0]) == 0:
-            return [], [], []
+        viol_row = self.conn.execute("SELECT total_magnets, order_violation_cnt FROM tmp_tt_order_violations").fetchone() or (0, 0)
+        tot_mag, viol_cnt = int(viol_row[0]), int(viol_row[1])
+        top5_rows = self.conn.execute("SELECT * FROM tmp_tt_barrier_enclave_top5").fetchall()
 
-        local_batches = self._assemble_flat_block_batches(
-            self.conn, "tmp_tt_local_srcs_flat", "tmp_tt_local_tgts_flat"
+        report_txt.write_text(
+            self.format_tt_kpis_ascii_report(stats_rows, viol_cnt, tot_mag, top5_rows),
+            encoding="utf-8",
         )
-        macro_batches = self._assemble_flat_block_batches(
-            self.conn, "tmp_tt_macro_srcs_flat", "tmp_tt_macro_tgts_flat"
-        )
-        parent_origins = [
-            (int(r[0]), float(r[1]), float(r[2]))
-            for r in self.conn.execute("SELECT parent_res9, lon, lat FROM tmp_tt_sampled_parents ORDER BY parent_res9").fetchall()
-        ]
-        return local_batches, macro_batches, parent_origins
+        return audit_pq, report_txt

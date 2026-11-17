@@ -1,0 +1,52 @@
+# docs/v1.50/yaml/pipeline/route_valhalla_sparse_res11.yaml
+# VERSION ID: 01
+document:
+  title: "GEO ETL Pipeline - Route Valhalla Sparse Res 11 & d=0 Short-Circuit"
+  description: "Interrogation Dual-Valhalla Round-Robin (/sources_to_targets) sur le graphe creux H3 Résolution 11 pilotée par les colonnes walk_s_m, bike_s_m, tc_s_m, auto_s_m et knn_quota de routing_tuples_cfg.csv avec mutualisation par ancre routière unique anchor_res11 et court-circuit mathématique d=0 lorsque origin_res11 == target_res11 [REG-VAL-05] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-39] [GLOBAL-ARC-43] [GLOBAL-ARC-44] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
+
+steps:
+  - id: "route_valhalla_sparse_res11"
+    title: "Route Valhalla Sparse Res 11: Tuple-Driven Modal Pruning & d=0 Short-Circuit"
+    qa_role: "route_valhalla_sparse_res11"
+    ini_keys:
+      - key: "route_valhalla_sparse_res11.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape de routage Valhalla creux en H3 Résolution 11."
+      - key: "route_valhalla_sparse_res11.routing_tuples_cfg_csv"
+        tag: "[REG-VAL-05]"
+        description: "Chemin vers le référentiel CSV auto-documenté des 733 tuples de routage (config/csv/routing_tuples_cfg.csv)."
+      - key: "route_valhalla_sparse_res11.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendances amont (prep_origins_res11, prep_targets_0d_point, prep_targets_1d_line, prep_targets_2d_single_street, prep_targets_2d_multi_street)."
+      - key: "route_valhalla_sparse_res11.valhalla_api_urls"
+        tag: "[REG-VAL-05]"
+        description: "Liste des endpoints HTTP Valhalla interrogés en Round-Robin (valhalla:8002, valhalla-2:8002)."
+      - key: "route_valhalla_sparse_res11.valhalla_io_workers"
+        tag: "[REG-VAL-05]"
+        description: "Nombre de workers HTTP parallèles (32) dédiés aux requêtes /sources_to_targets."
+      - key: "route_valhalla_sparse_res11.max_local_targets"
+        tag: "[REG-VAL-05]"
+        description: "Plafond de cibles locales distinctes (220) évaluées par bloc h3_res8."
+      - key: "route_valhalla_sparse_res11.post_valhalla_reject_warn_pct"
+        tag: "[REG-VAL-05]"
+        description: "Seuil d'alerte d'audit (35.0 %) sur le taux de rejet post-Valhalla hors budget temps."
+      - key: "route_valhalla_sparse_res11.extreme_circuity_threshold"
+        tag: "[REG-VAL-05]"
+        description: "Seuil de détection (3.5) des paires présentant un ratio de circuité extrême dans la sonde d'audit."
+      - key: "route_valhalla_sparse_res11.export_ascii_reports"
+        tag: "[REG-VAL-05]"
+        description: "Active la génération du rapport d'audit Parquet-First et ASCII dans reports/."
+    data_flow:
+      read: "Origines H3 Res 11 (origins_res11.parquet), cibles 0D/1D/2D (31..34) et référentiel routing_tuples_cfg.csv."
+      write: "sparse_edges_res11.parquet, reports/audit_valhalla_sparse_efficiency.parquet et reports/01_report_valhalla_sparse_and_shortcircuits.txt."
+    tasks:
+      - id: "1"
+        name: "1NF Target Unification, anchor_res11 Mutualization & d=0 Short-Circuit [REG-VAL-05] [GLOBAL-ARC-45]"
+        details:
+          - "Unify qualified routing targets from stages 31..34, mutualize by unique anchor_res11, and short-circuit origin_res11 == target_res11 pairs at 0s / 0m in SQL."
+      - id: "2"
+        name: "Round-Robin Dual-Valhalla /sources_to_targets & Modal Time/KNN Pruning [GLOBAL-ARC-39] [GLOBAL-ARC-43] [GLOBAL-ARC-44] [GLOBAL-ARC-50]"
+        details:
+          - "Stream HTTP matrix responses to Parquet chunks assembled via create_chunks_view() and retain edges within modal time ceilings or K-NN quota."
+    business_logic: >
+      L'étape `route_valhalla_sparse_res11` unifie les cibles `31..34`, court-circuite mathématiquement $d=0$ lorsque `origin_res11 == target_res11` et interroge Dual-Valhalla uniquement sur les modes autorisés par `routing_tuples_cfg.csv` [REG-VAL-05] [GLOBAL-ARC-44] [GLOBAL-ARC-50].

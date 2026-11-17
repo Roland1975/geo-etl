@@ -1,5 +1,5 @@
 # config/nights_missions/02_mission_2.yaml
-# VERSION ID: 11
+# VERSION ID: 12
 missions:
   mission_2:
     title: "Spatial Routing, TT Matrix Res 12 & Wide Tables Res 12 Run Health Audit"
@@ -30,6 +30,7 @@ missions:
       /NIGHT_AUDIT Mission 2 — Spatial Routing, Origins & Targets Res 11, TT Matrix Res 12 & Wide Tables Res 12 Run Health Audit.
       Analyze the attached TXT audits and direct ASCII reports for prep_origins_res11, prep_targets_0d_point,
       prep_targets_1d_line, prep_targets_2d_single_street, prep_targets_2d_multi_street,
+      route_valhalla_sparse_res11, probe_regional_macro_routes, backprop_tt_edges_res12,
       compute_tt_matrix_res12, and build_wide_feature_table_res12. Evaluate H3 Res 11/12
-      ring anchoring, target qualification tiers, Z-Order flat H3 distribution, hierarchical tt1..tt3 travel times,
-      Hansen gravity, walk circuity, and Dual Wide Res 12 boolean/count matrix coverage. Cite exact tags.
+      ring anchoring, target qualification tiers, 47-col DaaS centrality KPIs, barrier enclave ratios,
+      and 4-mode Dual Wide Res 12 boolean/count matrix monotonicity and coverage. Cite exact tags.

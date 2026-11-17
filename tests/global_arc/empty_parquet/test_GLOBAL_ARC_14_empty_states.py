@@ -1,5 +1,5 @@
 # tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 30
+# VERSION ID: 31
 
 from pathlib import Path
 from typing import List
@@ -91,7 +91,7 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
             None, None, None, None, None, None, None, None, "out_empty_37_bp"
         )
         ComputeTtMatrixRes12Processor(self.db, config=self.config).process_tt_matrix(
-            None, None, None, "out_empty_38", "out_empty_38_edges"
+            None, None, None, "out_empty_38"
         )
         WideFeatureTableRes12Processor(self.db, config=self.config).process_wide_tables_res12(
             None, None, None, "out_empty_52_bool", "out_empty_52_cnt"
@@ -104,12 +104,14 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         desc_21 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_21_idx").fetchall()}
         desc_30 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_30_orig").fetchall()}
         desc_33 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_33_2d_s1").fetchall()}
+        desc_38 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_38").fetchall()}
         assert desc_10["geometry"] == "GEOMETRY('EPSG:3812')" and desc_10["has_name"] == "BOOLEAN"
         assert desc_18_rm["geometry"] == "GEOMETRY('EPSG:3812')" and desc_18_rm["flow_direction"] == "VARCHAR"
         assert desc_19_b3d["geometry"] == "GEOMETRY('EPSG:3812')" and desc_19_b3d["is_residential_locked"] == "BOOLEAN"
         assert desc_20_nuis["dist_park_perim_m"] == "DOUBLE" and desc_20_nuis["dist_aerodrome_perim_m"] == "DOUBLE"
         assert desc_21["geometry"] == "GEOMETRY('EPSG:3812')" and desc_21["daas_confidence_score"] == "DOUBLE"
         assert desc_30["origin_res11"] == "BIGINT" and desc_33["target_node_id"] == "BIGINT"
+        assert len(desc_38) == 47 and desc_38["barrier_ratio_park_walk"] == "DOUBLE" and desc_38["barrier_ratio_campus_walk"] == "DOUBLE"
         self.assert_count("out_empty_30_map", 0)
         self.assert_count("out_empty_36_probes", 0)
 

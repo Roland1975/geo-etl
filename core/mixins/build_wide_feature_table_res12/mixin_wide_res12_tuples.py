@@ -1,30 +1,68 @@
 # core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py
-# VERSION ID: 03
+# VERSION ID: 05
 
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 import numpy as np
 import pyarrow as pa
+
+from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_stats import format_ascii_table
 
 _WIDE12_SQL_DIR = Path("core/sql/build_wide_feature_table_res12")
 
 
 class WideRes12TuplesMixin:
     """
-    [REG-WIDE-01], [GLOBAL-ARC-31] & [GLOBAL-ARC-45] Selects qualifying (subtype+class) tuples >= min_footprint_pct
-    and computes 1NF local H3 Res 12 entity count matrices in NumPy/PyArrow.
+    [REG-WIDE-01], [GLOBAL-ARC-31], [GLOBAL-ARC-43] & [GLOBAL-ARC-45] Loads wide_isochrone_tuples_cfg.csv,
+    selects individual + macro_feature_group tuples, and emits audit_wide_features_coverage.parquet + ASCII report.
     """
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
 
+    def get_wide_isochrone_tuples_cfg(self: Any) -> Dict[str, Dict[str, str]]:
+        """1. Loads wide_isochrone_tuples_cfg.csv into tmp_cfg_wide_isochrone_tuples_52 and caches row dicts."""
+        if getattr(self, "_wide_isochrone_tuples_cfg_cache", None) is None:
+            cfg_key = "build_wide_feature_table_res12.wide_isochrone_tuples_cfg_csv"
+            if cfg_key not in self.config:
+                self.config[cfg_key] = "config/csv/wide_isochrone_tuples_cfg.csv"
+            self._wide_isochrone_tuples_cfg_cache = self.load_cfg_csv_to_temp_table(
+                cfg_key, "tmp_cfg_wide_isochrone_tuples_52"
+            )
+        return self._wide_isochrone_tuples_cfg_cache
+
     def _prepare_tuples_and_spine(
-        self: Any, magnet_index_expr: str, magnet_features_expr: str
-    ) -> Tuple[List[str], pa.Table]:
+        self: Any,
+        magnet_index_expr: str,
+        magnet_features_expr: str,
+        origins_res11_expr: Optional[str] = None,
+        targets_0d_expr: Optional[str] = None,
+        targets_1d_expr: Optional[str] = None,
+        targets_2d_s1_expr: Optional[str] = None,
+        targets_2d_sn_expr: Optional[str] = None,
+    ) -> Tuple[List[Dict[str, Any]], pa.Table]:
         """
-        1. Evaluates Res 9 footprint % across all (subtype+class) tuples and filters >= min_footprint_pct.
-        2. Builds the Z-Ordered H3 Res 12 spine Arrow table and pre-computes 1NF Res 12 entity_idx targets.
+        1. Evaluates Res 9 footprint % across tuples and selects qualifying individual tuples + macro_feature_group rows.
+        2. Builds the Z-Ordered H3 Res 12 spine Arrow table and 1NF DISTINCT_ENTITY_ID targets.
         """
+        self.get_wide_isochrone_tuples_cfg()
+        rel_specs = [
+            (origins_res11_expr, "tmp_empty_52_orig", ParquetContractValidator.get_origins_res11_contract()),
+            (targets_0d_expr, "tmp_empty_52_t0d", ParquetContractValidator.get_targets_0d_point_res11_contract()),
+            (targets_1d_expr, "tmp_empty_52_t1d", ParquetContractValidator.get_targets_1d_line_res11_contract()),
+            (targets_2d_s1_expr, "tmp_empty_52_t2d_s1", ParquetContractValidator.get_targets_2d_single_street_contract()),
+            (targets_2d_sn_expr, "tmp_empty_52_t2d_sn", ParquetContractValidator.get_targets_2d_multi_street_contract()),
+        ]
+        resolved_rels: List[str] = []
+        for expr, empty_name, contract in rel_specs:
+            if expr and self.get_relation_columns(expr):
+                resolved_rels.append(expr)
+            else:
+                self.create_empty_contract_relation(empty_name, contract, is_view=True)
+                resolved_rels.append(empty_name)
+        orig_s, t0d_s, t1d_s, t2d_s1, t2d_sn = resolved_rels
+
         tot_r9_row = self.conn.execute(
             f"SELECT COUNT(DISTINCT h3_res9) FROM {magnet_index_expr} WHERE h3_res9 > 0"
         ).fetchone()
@@ -38,6 +76,10 @@ class WideRes12TuplesMixin:
                 tot_res9=max(1, tot_res9),
                 magnet_features_expr=magnet_features_expr,
                 magnet_index_expr=magnet_index_expr,
+                targets_0d_expr=t0d_s,
+                targets_1d_expr=t1d_s,
+                targets_2d_s1_expr=t2d_s1,
+                targets_2d_sn_expr=t2d_sn,
                 min_footprint_pct=min_pct,
             )
         )
@@ -47,28 +89,41 @@ class WideRes12TuplesMixin:
                 s2,
                 magnet_features_expr=magnet_features_expr,
                 magnet_index_expr=magnet_index_expr,
+                origins_res11_expr=orig_s,
+                targets_0d_expr=t0d_s,
+                targets_1d_expr=t1d_s,
+                targets_2d_s1_expr=t2d_s1,
+                targets_2d_sn_expr=t2d_sn,
             )
         )
-        slug_list = [
-            str(r[0])
-            for r in self.conn.execute(
-                "SELECT tuple_slug FROM tmp_wide12_selected_tuples ORDER BY slug_idx ASC"
-            ).fetchall()
+        q_meta = (
+            "SELECT slug_idx, tuple_slug, feature_kind, emit_local_col, emit_individual_iso_cols, "
+            "walk_contours_min_m, bike_contours_min_m, tc_contours_min_m, auto_contours_min_m "
+            "FROM tmp_wide12_selected_tuples ORDER BY slug_idx ASC"
+        )
+        slug_meta_list: List[Dict[str, Any]] = [
+            {
+                "slug_idx": int(r[0]),
+                "tuple_slug": str(r[1]),
+                "feature_kind": str(r[2]),
+                "emit_local_col": bool(r[3]),
+                "emit_individual_iso_cols": bool(r[4]),
+                "walk_contours_min_m": str(r[5]),
+                "bike_contours_min_m": str(r[6]),
+                "tc_contours_min_m": str(r[7]),
+                "auto_contours_min_m": str(r[8]),
+            }
+            for r in self.conn.execute(q_meta).fetchall()
         ]
         spine_arrow = self.conn.execute("SELECT * FROM tmp_wide12_spine ORDER BY r12_idx ASC").to_arrow_table()
-        return slug_list, spine_arrow
+        return slug_meta_list, spine_arrow
 
     def _compute_local_tuple_matrix(
         self,
-        magnet_index_expr: str,
-        magnet_features_expr: str,
         num_r12: int,
         num_slugs: int,
     ) -> np.ndarray:
-        """
-        1. Aggregates distinct 1NF entity_idx per (r12_idx, slug_idx) across features and road segments.
-        2. Populates and returns a 2D int32 NumPy matrix (num_r12 x num_slugs).
-        """
+        """1. Aggregates distinct 1NF entity_idx per (r12_idx, slug_idx) and returns a 2D int32 NumPy matrix."""
         local_mat = np.zeros((num_r12, num_slugs), dtype=np.int32)
         if num_r12 == 0 or num_slugs == 0:
             return local_mat
@@ -82,3 +137,103 @@ class WideRes12TuplesMixin:
         if len(local_pairs["r12_idx"]) > 0:
             local_mat[local_pairs["r12_idx"], local_pairs["slug_idx"]] = local_pairs["cnt"]
         return local_mat
+
+    def generate_wide_res12_audit_report(
+        self: Any,
+        out_dir: Path,
+        out_count_table: str,
+        slug_meta_list: List[Dict[str, Any]],
+        iso_col_specs: List[Tuple[str, str, int, str]],
+    ) -> Tuple[Path, Path]:
+        """1. Materializes audit_wide_features_coverage.parquet and writes 01_report_wide_res12_monotonicity_and_coverage.txt."""
+        reports_dir = out_dir / "reports"
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        audit_pq = reports_dir / "audit_wide_features_coverage.parquet"
+        report_txt = reports_dir / "01_report_wide_res12_monotonicity_and_coverage.txt"
+        rg_size = int(self.config["global.parquet_row_group_size"])
+
+        tot_r_row = self.conn.execute(f"SELECT COUNT(*) FROM {out_count_table}").fetchone()
+        tot_rows = int(tot_r_row[0]) if tot_r_row else 0
+        col_stats_queries: List[str] = []
+        for meta in slug_meta_list:
+            if meta["emit_local_col"]:
+                s_name, f_kind, c_name = meta["tuple_slug"], meta["feature_kind"], f"{meta['tuple_slug']}_local_count"
+                col_stats_queries.append(
+                    f"SELECT '{c_name}'::VARCHAR AS col_name, '{s_name}'::VARCHAR AS tuple_slug, "
+                    f"'{f_kind}'::VARCHAR AS feature_kind, 'local'::VARCHAR AS mode, 0::INTEGER AS contour_min, "
+                    f"COUNT(*) FILTER (WHERE {c_name} > 0)::BIGINT AS nonzero_rows, "
+                    f"ROUND(COUNT(*) FILTER (WHERE {c_name} > 0) * 100.0 / NULLIF(COUNT(*), 0), 2)::DOUBLE AS nonzero_pct, "
+                    f"COALESCE(MAX({c_name}), 0)::INTEGER AS max_count FROM {out_count_table}"
+                )
+        for s_name, f_kind, c_min, m_name in iso_col_specs:
+            c_name = f"{s_name}_{c_min}m_{m_name}_count"
+            col_stats_queries.append(
+                f"SELECT '{c_name}'::VARCHAR AS col_name, '{s_name}'::VARCHAR AS tuple_slug, "
+                f"'{f_kind}'::VARCHAR AS feature_kind, '{m_name}'::VARCHAR AS mode, {c_min}::INTEGER AS contour_min, "
+                f"COUNT(*) FILTER (WHERE {c_name} > 0)::BIGINT AS nonzero_rows, "
+                f"ROUND(COUNT(*) FILTER (WHERE {c_name} > 0) * 100.0 / NULLIF(COUNT(*), 0), 2)::DOUBLE AS nonzero_pct, "
+                f"COALESCE(MAX({c_name}), 0)::INTEGER AS max_count FROM {out_count_table}"
+            )
+
+        q_cov = " UNION ALL ".join(col_stats_queries) if col_stats_queries else (
+            "SELECT ''::VARCHAR AS col_name, ''::VARCHAR AS tuple_slug, ''::VARCHAR AS feature_kind, "
+            "''::VARCHAR AS mode, 0::INTEGER AS contour_min, 0::BIGINT AS nonzero_rows, 0.0::DOUBLE AS nonzero_pct, 0::INTEGER AS max_count WHERE 1=0"
+        )
+        self.conn.execute(
+            f"COPY ({q_cov}) TO '{audit_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
+        )
+        t1_rows: List[Tuple[str, ...]] = [
+            (str(r[0]), str(r[1]), f"{int(r[2]):,}", f"{float(r[3]):.2f}%", f"{int(r[4]):,}", f"{int(r[5]):,}")
+            for r in self.conn.execute(
+                f"SELECT feature_kind, mode, COUNT(*), ROUND(AVG(nonzero_pct), 2), COUNT(*) FILTER (WHERE nonzero_rows = 0), MAX(max_count) "
+                f"FROM read_parquet('{audit_pq.as_posix()}') GROUP BY 1, 2 ORDER BY 1, 2"
+            ).fetchall()
+        ]
+
+        by_slug_mode: Dict[Tuple[str, str], List[int]] = {}
+        for s_name, _, c_min, m_name in iso_col_specs:
+            by_slug_mode.setdefault((s_name, m_name), []).append(c_min)
+        mono_checks: List[str] = []
+        sat_checks: List[Tuple[str, str]] = []
+        for (s_name, m_name), c_list in by_slug_mode.items():
+            sc = sorted(set(c_list))
+            for i in range(len(sc) - 1):
+                c_lo, c_hi = f"{s_name}_{sc[i]}m_{m_name}_count", f"{s_name}_{sc[i + 1]}m_{m_name}_count"
+                mono_checks.append(f"({c_lo} > {c_hi})")
+                if sc[i] == 10 and sc[i + 1] == 15:
+                    sat_checks.append((c_hi, f"COUNT(*) FILTER (WHERE {c_hi} > 0 AND {c_lo} = {c_hi}) * 100.0 / NULLIF(COUNT(*), 0)"))
+        mono_viol = 0
+        if mono_checks and tot_rows > 0:
+            r_m = self.conn.execute(f"SELECT COUNT(*) FILTER (WHERE {' OR '.join(mono_checks)}) FROM {out_count_table}").fetchone()
+            mono_viol = int(r_m[0]) if r_m else 0
+        t2_rows: List[Tuple[str, ...]] = [(
+            "PROBE_ISOCHRONE_MONOTONICITY",
+            f"monotonicity_violations={mono_viol} across {len(mono_checks)} contour pairs and {tot_rows:,} magnets (count_c1 <= count_c2 <= count_c3)",
+            "OK" if mono_viol == 0 else "FAIL",
+        )]
+        dead_cols = [str(r[0]) for r in self.conn.execute(f"SELECT col_name FROM read_parquet('{audit_pq.as_posix()}') WHERE nonzero_rows = 0 ORDER BY col_name LIMIT 5").fetchall()]
+        sat_cols: List[str] = []
+        for c_hi_name, expr_sql in sat_checks[:20]:
+            r_s = self.conn.execute(f"SELECT {expr_sql} FROM {out_count_table}").fetchone()
+            if r_s and r_s[0] is not None and float(r_s[0]) > 99.0:
+                sat_cols.append(f"{c_hi_name}({float(r_s[0]):.1f}%)")
+        t3_rows: List[Tuple[str, ...]] = [(
+            "PROBE_DEAD_OR_SATURATED_COLUMNS",
+            f"DEAD_ZERO_COL={len(dead_cols)} ({', '.join(dead_cols[:3]) or 'none'}) | SATURATED_RADIUS_COL(>99%)={len(sat_cols)} ({', '.join(sat_cols[:3]) or 'none'})",
+            "OK" if not dead_cols else "WARN",
+        )]
+        t1_str = format_ascii_table(("Feature_Kind", "Mode", "Emitted_Cols", "Avg_NonZero_Pct", "Dead_Zero_Cols", "Max_Entity_Count"), t1_rows or [("-", "-", "0", "0.00%", "0", "0")])
+        t2_str = format_ascii_table(("Diagnostic Probe", "Metric / Breakdown", "Status"), t2_rows)
+        t3_str = format_ascii_table(("Diagnostic Probe", "Metric / Breakdown", "Status"), t3_rows)
+        report_txt.write_text(
+            "\n".join([
+                "=" * 125,
+                "REPORT 01 — STAGE 52: DUAL WIDE FEATURE TABLES RES 12 (4 MODES, MACRO GROUPS, DISTINCT_ENTITY_ID & MONOTONICITY AUDIT)",
+                "=" * 125, "",
+                "--- TABLE 1: EMITTED WIDE COLUMNS COVERAGE BY FEATURE KIND (INDIVIDUAL vs MACRO_GROUP) & MODE ---", t1_str, "",
+                "--- TABLE 2: ISOCHRONE MONOTONICITY INVARIANT PROBE (PROBE_ISOCHRONE_MONOTONICITY) ---", t2_str, "",
+                "--- TABLE 3: DEAD ZERO & SATURATED RADIUS DIAGNOSTIC PROBE (PROBE_DEAD_OR_SATURATED_COLUMNS) ---", t3_str, "",
+            ]),
+            encoding="utf-8",
+        )
+        return audit_pq, report_txt

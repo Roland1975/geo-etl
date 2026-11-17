@@ -1,0 +1,314 @@
+# docs/v1.50/prompt_initio.txt
+# VERSION ID: 23
+================================================================================
+[ META-PROMPT INITIO : REFONTE DATA-DRIVEN *_cfg.csv EN 8 OM & WORKFLOW NATIF AGY CLI — GEO-ETL v1.50 ]
+================================================================================
+Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
+
+Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables `config/csv/*_cfg.csv`, les spécifications `docs/v1.50/yaml/`, `config/ini/00_global.ini` et `meta_prompt.yaml` constituent l'Unique Source de Vérité (SSOT).
+
+================================================================================
+>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+# ORDRE DE MISSION #8 (OM #8) — Pivot des KPIs de Centralité DaaS (`38_compute_tt_matrix_res12`, 0 appel HTTP) & Tables Larges Isochrones 4 Modes (`52_build_wide_feature_table_res12`) Pilotés par `wide_daas_kpis_cfg.csv` et `wide_isochrone_tuples_cfg.csv` (Périmètre strict : `aliases="38,52"`)
+
+[BORNE DE PÉRIMÈTRE OM #8]
+Refactoriser *in-place* les 2 étapes finales du DAG `compute_tt_matrix_res12` (`idx: 38`, en conservant sa clé primaire immuable `id: "compute_tt_matrix_res12"` conformément à `[PRIMARY_KEY_ID_NOMENCLATURE]` et `[ORGANIC_IN_PLACE_GROWTH_NO_MERGE]`) et `build_wide_feature_table_res12` (`idx: 52`), pilotées respectivement par les 2 nouveaux fichiers de configuration SSOT `config/csv/wide_daas_kpis_cfg.csv` et `config/csv/wide_isochrone_tuples_cfg.csv`, puis synchroniser les contrats YAML, la documentation `docs/v1.50/yaml/`, la suite Pytest (`make check-q` `4/4 OK`), le smoke-run `make activate aliases="38,52" toi=uccle_churchill && make etl` et le **Delta Contrat CQRS $\rightarrow$ `geo-etl-qa`** (`[GLOBAL-ARC-34]`).
+
+## 0. Instruction d'Exécution (Exécution Directe & Autonome)
+- **Zéro intervention externe / zéro lot `.zip` / zéro `"SUIVANT"`** : applique directement toutes les créations et modifications *in-place* sur le disque dans `/app` en une seule exécution autonome.
+- Les étapes amont `00` à `37` étant validées et verrouillées, cet **OM #8** exécute directement sur le disque la finalisation de l'architecture 100 % pilotée par `*_cfg.csv` :
+  1. **Refactorisation *in-place* de `compute_tt_matrix_res12` (`idx: 38`, `38_compute_tt_matrix_res12`, `0` appel HTTP)** pilotée par **`config/csv/wide_daas_kpis_cfg.csv`** (`47` colonnes dans `res12_tt_matrix.parquet`) :
+     - Lit sans aucun appel réseau Valhalla le graphe rétro-propagé `37_backprop_tt_edges_res12/res12_tt_edges.parquet`, les arcs et sondes régionales `36_probe_regional_macro_routes/macro_edges_res9.parquet` & `transit_hub_probes_res9.parquet`, les cibles `31..34`, les origines `30_prep_origins_res11`, les nuisances `20_compute_local_nuisances_res12/magnet_nuisances_res12.parquet` et l'index `21_build_daas_index_res12/super_magnet_index.parquet`.
+     - Calcule en 100 % SQL vectorisé (zéro `UNNEST`) les temps `tt1..tt2`, l'écart de redondance `delta_tt3_tt1`, l'indice de gravité alimentaire de Hansen `gravity_food_walk`, la circosité piétonne médiane `circuity_walk`, les ratios bruit/accès `quiet_*_access_ratio`, la compétitivité modale `tc_vs_car_ratio` et les **2 nouveaux ratios d'effet barrière `barrier_ratio_park_walk` & `barrier_ratio_campus_walk`** croisant la distance réseau jusqu'à la vraie porte d'entrée (`33`/`34`/`37`) et la distance euclidienne au pourtour (`dist_park_perim_m`, `dist_campus_perim_m` de `20`/`21`).
+     - Génère l'audit Parquet-First `38_compute_tt_matrix_res12/reports/audit_tt_matrix_kpis.parquet` et le rapport ASCII `38_compute_tt_matrix_res12/reports/01_report_centrality_kpis_and_barrier_anomalies.txt` (`PROBE_TT_ORDER_VIOLATION` et `PROBE_BARRIER_ENCLAVE_TOP5`).
+  2. **Refactorisation *in-place* de `build_wide_feature_table_res12` (`idx: 52`, `52_build_wide_feature_table_res12`, NumPy/PyArrow Zero-Copy)** pilotée par **`config/csv/wide_isochrone_tuples_cfg.csv`** (`733` tuples, `18` colonnes) :
+     - Évalue les **4 modes (`pedestrian`, `bicycle`, `transit`, `auto`)** avec seuils combinés `durée_max_min:dist_max_m` (`walk_contours_min_m`, `bike_contours_min_m`, `tc_contours_min_m`, `auto_contours_min_m`),
+     - Émet le **double niveau de colonnes** : colonnes individuelles (`has_<tuple_slug>`, `<tuple_slug>_local_count`, `is_<tuple_slug>_<c>m_<mode>`, `<tuple_slug>_<c>m_<mode>_count`) **ET** colonnes consolidées de macro-familles (`has_macro_<group>`, `macro_<group>_local_count`, `is_macro_<group>_<c>m_<mode>`, `macro_<group>_<c>m_<mode>_count` pour `macro_cat_restaurant_all`, `macro_cat_grocery`, `macro_cat_park`, `macro_cat_healthcare`, `macro_cat_education`, `macro_cat_public_transit`, `macro_cat_highway_access`), garantissant qu'aucun tuple rare ($< 2\,\%$ d'empreinte) n'est jamais perdu,
+     - Applique la déduplication stricte `dedup_rule_enum = DISTINCT_ENTITY_ID` (`GROUP BY r12_idx, slug_idx, entity_idx` sur `MIN(travel_time_sec)` et `MIN(network_dist_m)`) en unifiant les cibles multi-entrées de `31..34` avec `19`/`21` pour qu'un parc ou campus à 5 entrées compte toujours pour **exactement `1` entité** et jamais `5`,
+     - Génère l'audit Parquet-First `52_build_wide_feature_table_res12/reports/audit_wide_features_coverage.parquet` et le rapport ASCII `52_build_wide_feature_table_res12/reports/01_report_wide_res12_monotonicity_and_coverage.txt` (`PROBE_ISOCHRONE_MONOTONICITY` et `PROBE_DEAD_OR_SATURATED_COLUMNS`).
+- **Validation obligatoire en clôture** :
+  1. `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK` : `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`)
+  2. `make activate aliases="38,52" toi=uccle_churchill && make etl`
+
+---
+
+## 1. Chantier 8.1 — Spécification de `config/csv/wide_daas_kpis_cfg.csv` & Refactorisation de `compute_tt_matrix_res12` (`idx: 38`, 0 appel HTTP)
+
+### 1.1. Création de `config/csv/wide_daas_kpis_cfg.csv` (`# VERSION ID: 01`)
+1. **En-tête Auto-Documenté `# [BUSINESS RULES & CALCULATION FORMULAS (calc_rule_enum)]`** (100 % en anglais `[STRICT_BILINGUALISM]`, avec les 2 premières lignes `# config/csv/wide_daas_kpis_cfg.csv` et `# VERSION ID: 01`) :
+   - Documenter dans l'en-tête du CSV les **7 formules mathématiques** (ainsi que `SPINE_IDENTITY` et `STAGE20_NUISANCE_DIST` pour les colonnes d'identifiants et de distances brutes) interprétées par l'étape `compute_tt_matrix_res12` :
+     1. `KTH_NEAREST_TT_S` : Travel time (in seconds) to the $K$-th fastest **distinct entity (`entity_idx`)** of `target_group_or_slug` in mode `routing_mode` (`param_1 = K` $\in \{1, 2, 3\}$).
+     2. `DELTA_TT_K_MINUS_1_S` : Redundancy gap $\text{tt}_K - \text{tt}_1$ in seconds (`param_1 = 3`, `param_2 = 1` $\rightarrow \text{tt}_3 - \text{tt}_1$, measuring vulnerability to closure of the closest facility).
+     3. `HANSEN_EXP_GRAVITY` : Exponential gravitational accessibility index $\sum_{e \in G} \exp(-\beta \cdot \text{tt}_e)$ over distinct entities $e$ of group `target_group_or_slug` (`food_walk`) with $\beta = \text{param\_1}$ (`0.0025`) and $\text{tt}_e \le \text{max\_tt\_filter\_s}$ (`900 s`).
+     4. `MEDIAN_CIRCUITY_RATIO` : Median topological detour $\text{LEAST}(\text{cap}, \text{GREATEST}(1.0, d_{\text{net}} / d_{\text{euclid}}))$ over local targets reached within Euclidean radius $[\text{param\_1}, \text{param\_2}]$ (`[25m, 600m]`, `floor_or_cap_val = 4.0`, fallback `1.25`).
+     5. `QUIET_ACCESS_RATIO` : Ratio $\text{round}(d_{\text{nuisance\_m}} / \text{GREATEST}(\text{floor\_s}, \text{tt}_1), 2)$ crossing Euclidean distance to nuisance track (`dist_motorway_track_m`, `dist_primary_track_m`, `dist_tram_track_m` from stage `compute_local_nuisances_res12`) and access time `tt1` to entry point (`motorway_onramp`, `primary_road`, `tram_stop`).
+     6. `BARRIER_ENCLAVE_RATIO` : Ratio $\text{round}(\text{GREATEST}(1.0, d_{\text{net\_entry\_m}} / \text{GREATEST}(\text{floor\_m}, d_{\text{perim\_euclid\_m}})), 2)$ crossing network distance to the true entrance (`prep_targets_2d_single_street` / `prep_targets_2d_multi_street` / `backprop_tt_edges_res12`) and Euclidean perimeter distance (`dist_park_perim_m`, `dist_campus_perim_m` from stage `compute_local_nuisances_res12`).
+     7. `MODAL_COMPETITIVENESS` : Ratio $\text{round}(\text{tt}_{\text{mode\_A}} / \text{GREATEST}(\text{floor\_s}, \text{tt}_{\text{mode\_B}}), 2)$ from regional probe `transit_hub_probes_res9.parquet` (`tc_vs_car_ratio`).
+2. **Structure exacte des 14 colonnes (`47` lignes de données correspondant aux `47` colonnes de `res12_tt_matrix.parquet`)** :
+   `kpi_col_name,output_dtype,enabled,cardinality,calc_rule_enum,target_group_or_slug,routing_mode,nuisance_or_perim_col,param_1,param_2,floor_or_cap_val,max_tt_filter_s,contract_ref,code_entrypoint`
+   - Toutes les lignes ont `contract_ref = res12_tt_matrix` et `code_entrypoint = core/logic_compute_tt_matrix_res12.py`.
+   - Inclut les 45 colonnes existantes de `res12_tt_matrix` + les 2 nouvelles colonnes `barrier_ratio_park_walk` (`DOUBLE`) et `barrier_ratio_campus_walk` (`DOUBLE`).
+
+### 1.2. Mise à jour de `config/contracts/contract_compute_tt_matrix_res12.yaml` (`# VERSION ID: 04` $\rightarrow$ `05`) & `config/ini/compute_tt_matrix_res12.ini` (`# VERSION ID: 06` $\rightarrow$ `07`)
+1. Dans **`config/contracts/contract_compute_tt_matrix_res12.yaml`** :
+   - Conserver uniquement le contrat `contract_id: "res12_tt_matrix"` (`executor: "exec_compute_tt_matrix_res12"`, `file_pattern: "38_compute_tt_matrix_res12/res12_tt_matrix.parquet"`) — le contrat `res12_tt_edges` étant désormais porté exclusivement par `config/contracts/contract_backprop_tt_edges_res12.yaml` (`37_backprop_tt_edges_res12/res12_tt_edges.parquet`).
+   - Ajouter dans `columns` de `res12_tt_matrix` (juste après `quiet_tram_access_ratio`) les 2 nouvelles colonnes :
+     - `name: "barrier_ratio_park_walk"`, `type: "DOUBLE"`
+     - `name: "barrier_ratio_campus_walk"`, `type: "DOUBLE"`
+     portant le contrat `res12_tt_matrix` à **47 colonnes**.
+2. Dans **`config/ini/compute_tt_matrix_res12.ini`** (zéro commentaire en ligne `[GLOBAL-ARC-25]`, `<= 140L`) :
+   - Déclarer `wide_daas_kpis_cfg_csv = config/csv/wide_daas_kpis_cfg.csv`.
+   - Mettre à jour `depends_on` pour référencer les étapes amont produisant les Parquets consommés (sans appel HTTP Valhalla) :
+     ```ini
+     depends_on = [
+         "build_road_magnets_res12",
+         "snap_facade_entities_res12",
+         "compute_local_nuisances_res12",
+         "build_daas_index_res12",
+         "prep_origins_res11",
+         "prep_targets_0d_point",
+         "prep_targets_1d_line",
+         "prep_targets_2d_single_street",
+         "prep_targets_2d_multi_street",
+         "probe_regional_macro_routes",
+         "backprop_tt_edges_res12"
+         ]
+     ```
+     avec les 11 clés `load_<dep>_current_run = True` correspondantes.
+   - Conserver les clés paramétriques de calcul KPI (`oneway_detour_factor = 1.35`, `offset_walk_speed_mps = 1.33`, `offset_bike_speed_mps = 4.50`, `offset_auto_speed_mps = 9.70`, `circuity_min_net_dist_m = 15`, `circuity_min_euclid_m = 25.0`, `circuity_max_euclid_m = 600.0`, `circuity_max_cap = 4.0`, `default_circuity_walk = 1.25`, `hansen_gravity_beta = 0.0025`, `transit_wait_penalty_sec = 180`, `transit_tram_rail_speed_mps = 6.5`, `transit_bus_speed_mps = 4.8`, `max_edge_tt_sec = 1800`) et ajouter :
+     - `barrier_floor_m = 15.0`
+     - `barrier_enclave_perim_max_m = 30.0`
+     - `barrier_enclave_tt_min_s = 300`
+     - `export_ascii_reports = True`
+3. Dans **`docs/v1.50/yaml/specs/global_arc/GLOBAL_ARC_44.yaml`** (`# VERSION ID: 11` $\rightarrow$ `12`) :
+   - Retirer `"compute_tt_matrix_res12"` de `perimeters` (le streaming de chunks Valhalla étant désormais exécuté dans `route_valhalla_sparse_res11` et `probe_regional_macro_routes`, tandis que `compute_tt_matrix_res12` opère en 100 % SQL sur `res12_tt_edges.parquet`).
+4. Dans **`tests/mock_config/__init__.py`** (`# VERSION ID: 10` $\rightarrow$ `11`) & **`tests/base_test.py`** (`# VERSION ID: 07` $\rightarrow$ `08`) :
+   - Retirer la section `"compute_tt_matrix_res12"` de `TEST_CONFIG_OVERRIDES` et de `_inject_valhalla_config` (seules `route_valhalla_sparse_res11` et `probe_regional_macro_routes` interrogent désormais Valhalla en HTTP).
+
+### 1.3. Refactorisation *In-Place* des 4 fichiers SQL (`core/sql/compute_tt_matrix_res12/*.sql`, chacun `<= 120L`, zéro `UNNEST`)
+> **Règle d'Or de l'Existant (`[ORGANIC_IN_PLACE_GROWTH_NO_MERGE]`)** : Conserver et mettre à jour *in-place* les 4 fichiers `.sql` existants de `core/sql/compute_tt_matrix_res12/` ainsi que les 2 mixins existants de `core/mixins/compute_tt_matrix_res12/` (`mixin_tt_targets_prep.py` et `mixin_tt_valhalla_client.py`).
+
+1. **`core/sql/compute_tt_matrix_res12/01_targets_and_parents.sql`** (`# VERSION ID: 05` $\rightarrow$ `06`, `<= 120L`) :
+   - Crée `tmp_tt_road_magnets` à partir de `{magnet_index_expr}` joint en `LEFT JOIN` à `{nuisances_expr}` et `{origin_map_expr}` / `{origins_res11_expr}` :
+     - Extrait `h3_res12`, `h3_res11`, `COALESCE(NULLIF(m.h3_res9, 0), h3_to_parent_macro(m.h3_res12, 9))::BIGINT AS h3_res9`, `h3_res8`, `street_fr`, `road_class`, `dist_motorway_track_m`, `dist_primary_track_m`, `dist_rail_track_m`, `dist_tram_track_m`, `dist_park_perim_m`, `dist_campus_perim_m`, `x_3812`, `y_3812`, `lon`, `lat`, et `dist_to_parent_anchor_m` (`COALESCE(om.d_orig_offset_m, 0.0)`).
+   - Crée `tmp_tt_entity_targets` en unifiant (avec `DENSE_RANK() OVER (ORDER BY entity_id ASC)::INTEGER AS entity_idx`) :
+     - Les cibles préparées des étapes `31..34` (`{targets_0d_expr}`, `{targets_1d_expr}`, `{targets_2d_s1_expr}`, `{targets_2d_sn_expr}`) projetées sur leur `target_res12 = COALESCE(NULLIF(o.anchor_res12, 0), h3_latlng_to_cell_udf(u.lat, u.lon, 12))::BIGINT`,
+     - Et en union/fallback les entités de `{magnet_features_expr}` (`19`) et `{hw_targets_expr}` (`18`),
+     - En attribuant à chaque cible son `cat_key` (`'park'`, `'campus'`, `'grocery'`, `'pharmacy'`, `'tram_stop'`, `'bus_stop'`, `'sncb_rail'`, `'town_hall'`, `'hospital'`, `'motorway_onramp'`, `'primary_road'`, `'secondary_road'`), son booléen `is_food_slug` (`gravity_group = 'food_walk'`), son `label` (`COALESCE(label, tuple_slug)`) et ses coordonnées `x_3812, y_3812`.
+2. **`core/sql/compute_tt_matrix_res12/02_tt_matrix_and_edges.sql`** (`# VERSION ID: 06` $\rightarrow$ `07`, `<= 120L`) :
+   - Crée `tmp_tt_entity_ranked` à partir de `{tt_edges_expr}` (`37_backprop_tt_edges_res12/res12_tt_edges.parquet`) et en union/fallback `{macro_edges_expr}` (`36_probe_regional_macro_routes/macro_edges_res9.parquet` projeté sur `h3_res9` + offset parent) joints à `tmp_tt_entity_targets` :
+     - Déduplique strictement par `(origin_res12, mode, cat_key, entity_idx)` via `MIN(travel_time_sec) AS travel_time_sec`, `MIN(network_dist_m) AS network_dist_m`, `FIRST(label) AS entity_label`.
+     - Classe par `row_number() OVER (PARTITION BY origin_res12, mode, cat_key ORDER BY travel_time_sec ASC, network_dist_m ASC, entity_idx ASC)::INTEGER AS rk` (`QUALIFY rk <= 3`).
+   - Crée `tmp_tt_gravity_circuity` :
+     - `MEDIAN_CIRCUITY_RATIO` (`circuity_walk`) sur les arcs `mode = 'pedestrian'` de `{tt_edges_expr}` tels que $d_{\text{net}} > \text{circ\_min\_net\_m}$ (`15 m`) et $d_{\text{euclid}} \in [\text{circ\_min\_euclid\_m}, \text{circ\_max\_euclid\_m}]$ (`[25 m, 600 m]`), borné dans $[1.0, \text{circ\_max\_cap}]$ (`4.0`), fallback `{default_circ_walk}` (`1.25`).
+     - `HANSEN_EXP_GRAVITY` (`gravity_food_walk`) : $\sum_{e \in \text{food\_walk}} \exp(-\beta \cdot \text{tt}_e)$ sur les `entity_idx` distincts atteints en `mode = 'pedestrian'` avec $\text{tt}_e \le \text{max\_food\_tt\_s}$ (`900 s`).
+3. **`core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql`** (`# VERSION ID: 02` $\rightarrow$ `03`, `<= 120L`) :
+   - Pivote par `h3_res12` (`tmp_tt_road_magnets` filtré sur les aimants actifs ayant au moins un arc dans `{tt_edges_expr}` ou `tmp_tt_entity_ranked`) l'intégralité des **47 colonnes** du contrat `res12_tt_matrix` triées par `ORDER BY h3_res12 ASC` :
+     - Pour chaque catégorie à redondance (`park`, `grocery`, `pharmacy`, `tram_stop`, `bus_stop`, `sncb_rail`, `hospital`), garantit mathématiquement `tt2 >= tt1` (`COALESCE(tt_rk2, tt_rk1)`) et `delta_tt3_tt1 >= 0` (`GREATEST(0, COALESCE(tt_rk3 - tt_rk1, tt_rk2 - tt_rk1, 0))::SMALLINT`).
+     - Calcule `quiet_motorway_access_ratio`, `quiet_primary_access_ratio`, `quiet_tram_access_ratio` (`QUIET_ACCESS_RATIO`).
+     - Calcule `barrier_ratio_park_walk` et `barrier_ratio_campus_walk` (`BARRIER_ENCLAVE_RATIO` : `ROUND(GREATEST(1.0, COALESCE(d1_park_walk_m, dist_park_perim_m) / GREATEST({barrier_floor_m}, dist_park_perim_m)), 2)::DOUBLE`).
+     - Joint `{probes_expr}` (`transit_hub_probes_res9.parquet`) sur `h3_res9 = parent_res9` pour `tc_vs_car_ratio` (`MODAL_COMPETITIVENESS`).
+4. **`core/sql/compute_tt_matrix_res12/04_block_batches.sql`** (`# VERSION ID: 05` $\rightarrow$ `06`, `<= 120L`) :
+   - Crée les tables d'audit Parquet-First à partir de `{output_table_name}` et `tmp_cfg_wide_daas_kpis_38` :
+     - `tmp_tt_order_violations` (`PROBE_TT_ORDER_VIOLATION` : compte les aimants où `tt1 > tt2` ou `delta_tt3_tt1 < 0` sur l'ensemble des couples `tt1`/`tt2`/`delta_tt3_tt1`).
+     - `tmp_tt_barrier_enclave_top5` (`PROBE_BARRIER_ENCLAVE_TOP5` : sélectionne le Top 5 des aimants `h3_res12` présentant la plus forte anomalie d'effet barrière, en priorisant `dist_park_perim_m <= {enclave_perim_max_m}` (`30 m`) et `tt1_park_walk_s >= {enclave_tt_min_s}` (`300 s`), puis par `barrier_ratio_park_walk DESC, tt1_park_walk_s DESC LIMIT 5`, avec `h3_res12`, `street_fr`, `nearest_park_label`, `dist_park_perim_m`, `d1_park_walk_m`, `tt1_park_walk_s`, `barrier_ratio_park_walk`).
+
+### 1.4. Refactorisation *In-Place* des Mixins, Processeur & Exécuteur de l'Étape `38` (`compute_tt_matrix_res12`)
+1. **`core/mixins/compute_tt_matrix_res12/mixin_tt_valhalla_client.py`** (`# VERSION ID: 04` $\rightarrow$ `05`, `<= 350L`, `1 <= def <= 4`, **zéro `.execute(` et zéro `.sql(`** pour satisfaire `test_GLOBAL_ARC_39_no_sql_in_callbacks.py`) :
+   - Conserver la classe `TtMatrixValhallaClientMixin` avec des méthodes pures Python (sans exécution SQL) de formatage du rapport d'audit ASCII de l'étape `38` (`format_tt_kpis_ascii_report(stats_rows, order_viol_cnt, total_magnets, top5_barrier_rows) -> str`).
+2. **`core/mixins/compute_tt_matrix_res12/mixin_tt_targets_prep.py`** (`# VERSION ID: 06` $\rightarrow$ `07`, `<= 350L`, `1 <= def <= 4`) :
+   - `get_wide_daas_kpis_cfg(self) -> Dict[str, Dict[str, str]]` : charge `compute_tt_matrix_res12.wide_daas_kpis_cfg_csv` dans `tmp_cfg_wide_daas_kpis_38` via `self.load_cfg_csv_to_temp_table(...)`.
+   - `generate_tt_matrix_kpis_audit_report(self, out_dir: Path, output_table_name: str) -> Tuple[Path, Path]` :
+     - Calcule pour chaque KPI numérique actif de `wide_daas_kpis_cfg.csv` ses statistiques (`kpi_col_name, calc_rule_enum, routing_mode, null_pct, min_val, p10_val, median_val, p90_val, max_val`), les exporte dans `reports/audit_tt_matrix_kpis.parquet` (`ROW_GROUP_SIZE` bridé `[GLOBAL-ARC-43]`), exécute `04_block_batches.sql` (`PROBE_TT_ORDER_VIOLATION` et `PROBE_BARRIER_ENCLAVE_TOP5`) et écrit `reports/01_report_centrality_kpis_and_barrier_anomalies.txt`.
+3. **`core/logic_compute_tt_matrix_res12.py`** (`# VERSION ID: 07` $\rightarrow$ `08`, `<= 350L`) :
+   - `ComputeTtMatrixRes12Processor(TtMatrixValhallaClientMixin, TtMatrixTargetsPrepMixin, BaseProcessor)` :
+     - `_create_empty_outputs(self, output_table_name: str) -> None` : crée la relation vide `output_table_name` typée selon `ParquetContractValidator.get_tt_matrix_res12_contract()`.
+     - `process_tt_matrix(...) -> List[Path]` :
+       - Accepte `magnet_index_expr`, `magnet_features_expr`, `hw_targets_expr`, ` output_table_name`, ainsi que les paramètres optionnels `nuisances_expr`, `origins_res11_expr`, `origin_map_expr`, `targets_0d_expr`, `targets_1d_expr`, `targets_2d_s1_expr`, `targets_2d_sn_expr`, `macro_edges_expr`, `probes_expr`, `tt_edges_expr`, `reports_out_dir`.
+       - Si `magnet_index_expr` est vide ou si ni `tt_edges_expr` ni `magnet_features_expr` ne contiennent de lignes, appelle `self._create_empty_outputs(output_table_name)` et retourne `[]` (`[GLOBAL-ARC-14]`).
+       - Sinon, exécute en séquence `01_targets_and_parents.sql`, `02_tt_matrix_and_edges.sql`, `03_tt_matrix_pivot.sql` et génère le rapport d'audit `01_report_centrality_kpis_and_barrier_anomalies.txt` si `reports_out_dir` est fourni.
+4. **`executors/exec_compute_tt_matrix_res12.py`** (`# VERSION ID: 04` $\rightarrow$ `05`, `<= 350L`) :
+   - `_discover_tt_inputs(self)` : résout via `self.find_upstream_file(...)` les Parquets amont (`super_magnet_index.parquet`, `super_magnet_features.parquet`, `highway_access_targets.parquet`, `magnet_nuisances_res12.parquet`, `origins_res11.parquet`, `origin_res12_to_res11_map.parquet`, `targets_0d_point_res11.parquet`, `targets_1d_line_res11.parquet`, `targets_2d_single_street.parquet`, `targets_2d_multi_street.parquet`, `macro_edges_res9.parquet`, `transit_hub_probes_res9.parquet`, `res12_tt_edges.parquet`).
+   - Exporte et valide `38_compute_tt_matrix_res12/res12_tt_matrix.parquet` (`order_by="h3_res12"`, `strict_row_group=True`) et déclenche `self.finalize_audits(glob_pattern="res12_tt_matrix.parquet", audit_fn=trigger_continuous_audits)`.
+
+---
+
+## 2. Chantier 8.2 — Spécification de `config/csv/wide_isochrone_tuples_cfg.csv` & Refactorisation de `build_wide_feature_table_res12` (`idx: 52`)
+
+### 2.1. Création de `config/csv/wide_isochrone_tuples_cfg.csv` (`# VERSION ID: 01`, `733` lignes de données, `18` colonnes)
+1. **En-tête Auto-Documenté & Colonnes (`18 colonnes`)** :
+   - Premières lignes : `# config/csv/wide_isochrone_tuples_cfg.csv` et `# VERSION ID: 01`, suivies du bloc `# [BUSINESS RULES & ENUMS DICTIONARY]` en anglais documentant :
+     - Les 4 colonnes de contours modaux (`walk_contours_min_m`, `bike_contours_min_m`, `tc_contours_min_m`, `auto_contours_min_m`) au format `durée_min:dist_max_m|...` ou `OFF`,
+     - Le double niveau d'émission (`emit_local_col`, `emit_individual_iso_cols` + `macro_feature_group`),
+     - La règle anti-double-comptage `dedup_rule_enum = DISTINCT_ENTITY_ID`.
+   - En-tête CSV exact :
+     `tuple_slug,entity_role,primary_cat,secondary_cat,enabled,cardinality,emit_local_col,emit_individual_iso_cols,macro_feature_group,gravity_group,dedup_rule_enum,min_footprint_pct_override,walk_contours_min_m,bike_contours_min_m,tc_contours_min_m,auto_contours_min_m,contract_ref,code_entrypoint`
+   - Peupler les **733 tuples** (exactement alignés sur les 733 `tuple_slug` de `config/csv/routing_tuples_cfg.csv`) :
+     - `walk_contours_min_m` : `5:400|10:800|15:1200` (ou `5:400|10:800` pour les arrêts de bus à plafond `600:800`, `OFF` si `walk_s_m == '0:0'`).
+     - `bike_contours_min_m` : `5:1500|10:3000|15:4500` (ou `5:1250|10:2500` si `bike_s_m == '600:2500'`, `OFF` si `bike_s_m == '0:0'`).
+     - `tc_contours_min_m` : `15:5000|30:12000` sur les pôles pertinents en TC (`grocery`, `park`, `hospital`, `clinic`, `pharmacy`, `town_hall`, `government_office`, `sncb_rail`, `railway`, `university`, `college`, `school`, `education`), `OFF` sinon.
+     - `auto_contours_min_m` : `5:3000|10:6000|15:10000` sur les tuples routables en voiture (`auto_s_m != '0:0'`), `OFF` sur les arrêts de tram/bus/métro, petits squares piétons et `LOCAL_ONLY`/`DROP`.
+     - `macro_feature_group` :
+       - `macro_cat_restaurant_all` (restaurants, cafés, casual_eatery, bars, pubs, fast_food)
+       - `macro_cat_grocery` (grocery_store, supermarket, convenience_store, bakery, butcher, food_and_beverage_store, greengrocer, etc.)
+       - `macro_cat_park` (`lu_park__*`, `lu_recreation__*`, `poi_park__*`)
+       - `macro_cat_healthcare` (hospital, medical, clinic, pharmacy, pharmacy_and_drug_store, doctors_office, dental_clinic, pediatric_clinic, health_care, etc.)
+       - `macro_cat_education` (education, school, college, university, college_university, kindergarten, preschool, music_school, schoolyard)
+       - `macro_cat_public_transit` (`TRANSIT_STOP`, `lu_transportation__railway`)
+       - `macro_cat_highway_access` (`HIGHWAY_ACCESS`)
+       - `NONE` pour les autres tuples.
+     - `gravity_group` : `food_walk` pour les commerces alimentaires de proximité (`grocery_store`, `convenience_store`, `bakery`, `restaurant`), `NONE` sinon.
+     - `dedup_rule_enum` : `DISTINCT_ENTITY_ID` (`NONE` pour `DROP`).
+     - `min_footprint_pct_override` : `0.0` sur les tuples régaliens/stratégiques (`TRANSIT_STOP`, `HIGHWAY_ACCESS`, `lu_park__park`, `lu_medical__hospital`, `poi_hospital__hospital`, `poi_government_office__town_hall`, `poi_food_and_beverage_store__grocery_store`, `poi_pharmacy_and_drug_store__pharmacy`, `bld_education__school`, `lu_education__school`), `-1.0` sinon (utilise `build_wide_feature_table_res12.min_footprint_pct`).
+     - `contract_ref = wide_feature_bool_res12` et `code_entrypoint = core/logic_build_wide_feature_table_res12.py`.
+
+### 2.2. Mise à jour de `config/ini/build_wide_feature_table_res12.ini` (`# VERSION ID: 04` $\rightarrow$ `05`) & `config/contracts/contract_build_wide_feature_table_res12.yaml` (`# VERSION ID: 01` $\rightarrow$ `02`)
+1. Dans **`config/ini/build_wide_feature_table_res12.ini`** :
+   - Ajouter `wide_isochrone_tuples_cfg_csv = config/csv/wide_isochrone_tuples_cfg.csv` et `export_ascii_reports = True`.
+   - Mettre à jour `depends_on` :
+     ```ini
+     depends_on = [
+         "snap_facade_entities_res12",
+         "build_daas_index_res12",
+         "prep_origins_res11",
+         "prep_targets_0d_point",
+         "prep_targets_1d_line",
+         "prep_targets_2d_single_street",
+         "prep_targets_2d_multi_street",
+         "backprop_tt_edges_res12",
+         "compute_tt_matrix_res12"
+         ]
+     ```
+     avec les 9 clés `load_<dep>_current_run = True` correspondantes.
+2. Dans **`config/contracts/contract_build_wide_feature_table_res12.yaml`** :
+   - Mettre à jour la description et les notes pour documenter le pilotage par `wide_isochrone_tuples_cfg.csv` (tuples individuels + `macro_feature_group` + 4 modes `pedestrian`, `bicycle`, `transit`, `auto` + déduplication `DISTINCT_ENTITY_ID`).
+
+### 2.3. Refactorisation *In-Place* des SQL, Mixins, Processeur & Exécuteur de l'Étape `52` (`build_wide_feature_table_res12`)
+1. **`core/sql/build_wide_feature_table_res12/01_selected_tuples_and_spine.sql`** (`# VERSION ID: 01` $\rightarrow$ `02`, `<= 120L`) :
+   - Calcule l'empreinte `footprint_pct` sur `{magnet_features_expr}`, `{magnet_index_expr}` (`road_<class>__<subclass>`) et les cibles `{targets_0d_expr}`, `{targets_1d_expr}`, `{targets_2d_s1_expr}`, `{targets_2d_sn_expr}`.
+   - Joint avec `tmp_cfg_wide_isochrone_tuples_52` (avec repli par défaut pour tout tuple dynamique de `{magnet_index_expr}` ou de test unitaire absent du CSV) pour construire `tmp_wide12_selected_tuples` (`slug_idx`, `tuple_slug`, `feature_kind` `'INDIVIDUAL_TUPLE'` vs `'MACRO_GROUP'`, `emit_local_col`, `emit_individual_iso_cols`, `walk_contours_min_m`, `bike_contours_min_m`, `tc_contours_min_m`, `auto_contours_min_m`) en incluant :
+     1. Tous les tuples individuels actifs franchissant `COALESCE(NULLIF(TRY_CAST(cfg.min_footprint_pct_override AS DOUBLE), -1.0), {min_footprint_pct})`,
+     2. Toutes les familles `macro_feature_group != 'NONE'` présentes dans les données actives (`feature_kind = 'MACRO_GROUP'`, où `tuple_slug` vaut `macro_cat_*`).
+   - Construit `tmp_wide12_spine` trié par `r12_idx ASC` (`h3_res12 ASC`).
+2. **`core/sql/build_wide_feature_table_res12/02_reachable_counts.sql`** (`# VERSION ID: 02` $\rightarrow$ `03`, `<= 120L`) :
+   - Unifie toutes les cibles d'entités `(target_res12, tuple_slug, entity_id)` depuis :
+     - `{magnet_features_expr}` (`19`),
+     - `{magnet_index_expr}` (`21`, segments routiers),
+     - `{targets_0d_expr}` (`31`), `{targets_1d_expr}` (`32`), `{targets_2d_s1_expr}` (`33`), `{targets_2d_sn_expr}` (`34`) projetés sur `target_res12 = COALESCE(NULLIF(o.anchor_res12, 0), h3_latlng_to_cell_udf(u.lat, u.lon, 12))::BIGINT` via `{origins_res11_expr}` (`30`).
+   - Associe chaque entité à la fois à son `slug_idx` individuel (si qualifié dans `tmp_wide12_selected_tuples`) **ET** au `slug_idx` de son `macro_feature_group` (si `macro_feature_group != 'NONE'`), de sorte que même un tuple rare ($< 2\,\%$ d'empreinte) alimente sa colonne `macro_cat_*` !
+   - Encode `DENSE_RANK() OVER (ORDER BY entity_id ASC)::INTEGER AS entity_idx` dans `tmp_wide12_entity_res12_targets` : toutes les entrées (`res11`/`res10` $\rightarrow$ `res12`) d'un même polygone multi-rues (`33`/`34`) partagent le **même `entity_idx`**.
+3. **`core/sql/build_wide_feature_table_res12/03_window_reachability.sql`** (`# VERSION ID: 01` $\rightarrow$ `02`, `<= 120L`) :
+   - Dans `win_min`, groupe par `(s.r12_idx, t.slug_idx, t.entity_idx)` en calculant `MIN(e.travel_time_sec)::SMALLINT AS min_tt` et `MIN(e.network_dist_m)::INTEGER AS min_dist` (filtré sur `e.travel_time_sec <= {max_sec} AND e.network_dist_m <= {max_dist_m}`).
+   - Projette `{cnt_proj}` où chaque contour combiné `(c_min, c_dist_m)` évalue `COUNT(*) FILTER (WHERE min_tt <= {c_sec} AND min_dist <= {c_dist_m})::INTEGER`, garantissant qu'un parc ou campus à 5 portes d'entrée compte pour **exactement `1`** et que la monotonie `count_5m <= count_10m <= count_15m` est mathématiquement inviolable (`0` violation).
+4. **`core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py`** (`# VERSION ID: 03` $\rightarrow$ `04`, `<= 350L`, `1 <= def <= 4`) & **`core/mixins/build_wide_feature_table_res12/mixin_wide_res12_matrix.py`** (`# VERSION ID: 05` $\rightarrow$ `06`, `<= 350L`, `1 <= def <= 4`) :
+   - Dans `WideRes12TuplesMixin` :
+     - `get_wide_isochrone_tuples_cfg(self)` : charge `build_wide_feature_table_res12.wide_isochrone_tuples_cfg_csv` dans `tmp_cfg_wide_isochrone_tuples_52`.
+     - `_prepare_tuples_and_spine(...)` & `_compute_local_tuple_matrix(...)` : préparent les métadonnées de tuples (`slug_meta_list`) et la matrice locale NumPy `local_mat`.
+     - `generate_wide_res12_audit_report(self, out_dir: Path, out_count_table: str, slug_meta_list: List[Dict[str, Any]], iso_col_specs: List[Tuple[str, str, int, str]]) -> Tuple[Path, Path]` :
+       - Matérialise `reports/audit_wide_features_coverage.parquet` (`ROW_GROUP_SIZE` bridé `[GLOBAL-ARC-43]`) et écrit `reports/01_report_wide_res12_monotonicity_and_coverage.txt` contenant :
+         - Table 1 : Ventilation des colonnes générées (`Feature_Kind` `INDIVIDUAL_TUPLE` vs `MACRO_GROUP` et par mode `local`, `pedestrian`, `bicycle`, `transit`, `auto`).
+         - Table 2 : Sonde `PROBE_ISOCHRONE_MONOTONICITY` vérifiant sur 100 % des tuples/groupes et des modes que `count_c1 <= count_c2 <= count_c3` (`0` violation tolérée $\rightarrow$ `OK`).
+         - Table 3 : Sonde `PROBE_DEAD_OR_SATURATED_COLUMNS` identifiant toute colonne dynamique ayant `100 %` de zéros (`DEAD_ZERO_COL`) ou `count_10m == count_15m` sur $> 99\,\%$ des aimants (`SATURATED_RADIUS_COL`).
+   - Dans `WideRes12MatrixMixin` :
+     - Parse les couples `c_min:c_dist_m` de `walk_contours_min_m`, `bike_contours_min_m`, `tc_contours_min_m`, `auto_contours_min_m` par tuple/macro-groupe, exécute `03_window_reachability.sql` en une passe par mode et par fenêtre Z-Order, et assemble en Zero-Copy PyArrow `wide_feature_bool_res12` (`has_<slug>`, `is_<slug>_<c>m_<mode>`) et `wide_feature_count_res12` (`<slug>_local_count`, `<slug>_<c>m_<mode>_count`).
+5. **`core/logic_build_wide_feature_table_res12.py`** (`# VERSION ID: 02` $\rightarrow$ `03`, `<= 350L`) & **`executors/exec_build_wide_feature_table_res12.py`** (`# VERSION ID: 02` $\rightarrow$ `03`, `<= 350L`) :
+   - Découvrent `super_magnet_index.parquet` (`21`), `super_magnet_features.parquet` (`19`), `origins_res11.parquet` (`30`), `targets_0d_point_res11.parquet` (`31`), `targets_1d_line_res11.parquet` (`32`), `targets_2d_single_street.parquet` (`33`), `targets_2d_multi_street.parquet` (`34`) et `res12_tt_edges.parquet` (`37`, avec fallback sur `38` si appelé depuis un test isolé), génèrent les 2 tables larges + le rapport d'audit ASCII dans `52_build_wide_feature_table_res12/reports/`.
+
+---
+
+## 3. Chantier 8.3 — Synchronisation Finale SSOT (`docs/v1.50/yaml/`, `config/nights_missions/`, `tests/`) & Clôture CQRS
+
+1. **Documentation Pipeline & Spécifications YAML (`docs/v1.50/yaml/`)** :
+   - Mettre à jour **`docs/v1.50/yaml/pipeline/compute_tt_matrix_res12.yaml`** (`# VERSION ID: 08` $\rightarrow$ `09`) : aligner `ini_keys`, `data_flow`, `tasks` et `business_logic` sur le pivot SQL 0-HTTP piloté par `wide_daas_kpis_cfg.csv` (`47` colonnes incluant `barrier_ratio_park_walk` et `barrier_ratio_campus_walk`) et le rapport `01_report_centrality_kpis_and_barrier_anomalies.txt`.
+   - Mettre à jour **`docs/v1.50/yaml/pipeline/build_wide_feature_table_res12.yaml`** (`# VERSION ID: 04` $\rightarrow$ `05`) : aligner `ini_keys` (`wide_isochrone_tuples_cfg_csv`, `export_ascii_reports`, `depends_on`), `data_flow`, `tasks` et `business_logic` sur `wide_isochrone_tuples_cfg.csv` (4 modes, seuils `min:dist_m`, `macro_feature_group`, `DISTINCT_ENTITY_ID` et `01_report_wide_res12_monotonicity_and_coverage.txt`).
+   - Mettre à jour **`docs/v1.50/yaml/specs/reg/REG_VAL_05.yaml`** (`# VERSION ID: 09` $\rightarrow$ `10`), **`docs/v1.50/yaml/specs/reg/REG_WIDE_01.yaml`** (`# VERSION ID: 06` $\rightarrow$ `07`), **`docs/v1.50/yaml/specs/reg/REG_H3_SCH_03.yaml`** (`# VERSION ID: 10` $\rightarrow$ `11`) et **`config/nights_missions/02_mission_2.yaml`** (`# VERSION ID: 11` $\rightarrow$ `12`).
+2. **Suite Pytest (`tests/`, chaque fichier `<= 250L` et `1` `def test_*`)** :
+   - **`tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py`** (`# VERSION ID: 30` $\rightarrow$ `31`) : adapter l'appel `ComputeTtMatrixRes12Processor.process_tt_matrix` (et vérifier les 47 colonnes de `out_empty_38`).
+   - **`tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py`** (`# VERSION ID: 06` $\rightarrow$ `07`) : vérifier que `get_tt_matrix_res12_contract()` comporte `47` colonnes incluant `barrier_ratio_park_walk` et `barrier_ratio_campus_walk`, et que `validate_dynamic_wide_res12_columns` valide les colonnes `has_macro_cat_*` / `macro_cat_*_count`.
+   - **`tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py`** (`# VERSION ID: 09` $\rightarrow$ `10`) : passer les sorties de `30..37` à `run_compute_tt_matrix_res12`, vérifier `res12_tt_matrix.parquet` (`47` colonnes, `barrier_ratio_park_walk >= 1.0`, `barrier_ratio_campus_walk >= 1.0`, `tt1 <= tt2`, `delta_tt3_tt1 >= 0`), ainsi que l'existence de `audit_tt_matrix_kpis.parquet` et `01_report_centrality_kpis_and_barrier_anomalies.txt` (`PROBE_TT_ORDER_VIOLATION` et `PROBE_BARRIER_ENCLAVE_TOP5`).
+   - **`tests/reg/wide_tables/test_REG_WIDE_01_wide_res12_and_query.py`** (`# VERSION ID: 04` $\rightarrow$ `05`) : tester `poi_pharmacy_and_drug_store__pharmacy` (avec seuil combiné `durée:distance`), un parc multi-entrées (`lu_park__park` avec 2 cibles `target_res12` partageant le même `entity_id` $\rightarrow$ compté `1` seule fois grâce à `DISTINCT_ENTITY_ID`), un tuple rare alimentant `macro_cat_healthcare` (`has_macro_cat_healthcare`, `macro_cat_healthcare_5m_pedestrian_count`), ainsi que l'existence de `audit_wide_features_coverage.parquet` et `01_report_wide_res12_monotonicity_and_coverage.txt` (`PROBE_ISOCHRONE_MONOTONICITY` et `PROBE_DEAD_OR_SATURATED_COLUMNS`).
+3. **Synthèse du Delta Contrat CQRS $\rightarrow$ `geo-etl-qa` (`[GLOBAL-ARC-34]`)** :
+   - À la clôture de l'OM #8, afficher dans le récapitulatif final la table complète du **Delta Contrat CQRS $\rightarrow$ `geo-etl-qa`** récapitulant tous les nouveaux contrats et colonnes produits par la refonte OM #1 à OM #8 (`00` à `52`).
+================================================================================
+<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+
+================================================================================
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE CIBLÉES PAR OM (FAST-TRACK SUR TUXEDO2)
+================================================================================
+Pour valider chaque brique directement sur `tuxedo2` dans `/app` (sans étudier les rapports ASCII avant la fin de l'OM #8), exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes, le contrôle QA global et le smoke-run correspondant à l'OM actif :
+
+| OM | Périmètre DAG (`aliases`) | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Smoke-Run ETL Ciblé (génère Parquets & Rapports sans les lire) |
+| :--- | :--- | :--- | :--- | :--- |
+| **OM #1** | `aliases="0"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_DL_01 or GLOBAL_ARC_04 or GLOBAL_ARC_31"` | `make activate aliases="0" toi=uccle_churchill && make etl` |
+| **OM #2** | `aliases="10-12"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_H3_SCH_01 or REG_FLT or REG_GEO_04"` | `make activate aliases="10-12" toi=uccle_churchill && make etl` |
+| **OM #3** | `aliases="15"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_DL_01_division or REG_H3_OVL_01"` | `make activate aliases="15" toi=uccle_churchill && make etl` |
+| **OM #4A** | `aliases="18"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_SUPER_01 or REG_H3_SCH_03"` | `make activate aliases="18" toi=uccle_churchill && make etl` |
+| **OM #4B** | `aliases="19"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_SUPER_01"` | `make activate aliases="19" toi=uccle_churchill && make etl` |
+| **OM #5** | `aliases="20,21"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_SUPER_01 or REG_H3_SCH_03"` | `make activate aliases="20,21" toi=uccle_churchill && make etl` |
+| **OM #6** | `aliases="30-34"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_VAL_05 or GLOBAL_ARC_45"` | `make activate aliases="30-34" toi=uccle_churchill && make etl` |
+| **OM #7** | `aliases="35-37"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_VAL_05 or REG_H3_SCH_02_03"` | `make activate aliases="35-37" toi=uccle_churchill && make etl` |
+| **OM #8** | `aliases="38,52"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_VAL_05 or REG_WIDE_01 or REG_H3_SCH_03"` | `make activate aliases="38,52" toi=uccle_churchill && make etl` |
+| **POST-OM #8** | **Audit Global Consolidé** | `python tools/sync_headers.py && make check-q` | `make test` | `make export_validate` *(étude approfondie des rapports de 00 à 52)* |
+
+================================================================================
+🛑 RÈGLES ABSOLUES & GARDES-FOUS (WORKFLOW NATIF AGY CLI SUR TUXEDO2 & RÈGLE DE L'EXISTANT)
+================================================================================
+- ÉDITION DIRECTE SUR LE DISQUE DANS `/app` VIA `agy` CLI (`--dangerously-skip-permissions`) :
+  - Opère directement sur les fichiers du dépôt dans `/app` sur `tuxedo2` (zéro logique tronquée `# ... reste du code ...`).
+  - Ne lis jamais les exports massifs `tmp/export_*.txt` : inspecte uniquement les fichiers sources, contrats YAML, CSV et tests ciblés par l'OM actif. Pour inspecter rapidement l'arborescence complète ou filtrée du dépôt sans contenu de fichier, utilise `make tree` (`$(MAKE) export tree=1 all=1` -> `tmp/repo_tree.txt`) ou `make export tree=1 incl="core/sql,config/csv"` (voir `make help`).
+  - Référence `make export` & `make tree` (`tools/export_codebase.py`) :
+    - `make export [v=vX.XX] [tree=0|1] [all=1] [yaml=1] [incl="dir1,file2"] [excl="pat1,pat2"] [out="path"]` : lorsque `tree=1`, transmet `--tree-only` à `tools/export_codebase.py` et écrit uniquement l'en-tête de synthèse et le bloc `PROJECT DIRECTORY TREE` dans `tmp/repo_tree.txt` (par défaut si `out=` n'est pas fourni), en respectant 100 % des filtres (`incl`, `excl`, `yaml`, `all`). Lorsque `tree=0` (défaut), génère l'archive complète dans `tmp/export_geo-etl_full_<v>.txt`.
+    - `make tree [incl="..."] [excl="..."] [out="..."]` : raccourci pour `make export tree=1 all=1` énumérant par défaut l'intégralité du dépôt (`docs/v1.50/yaml/`, `config/contracts/`, `config/csv/`, `config/ini/`, `core/`, `executors/`, `tools/`, `tests/`) dans `tmp/repo_tree.txt`.
+  - Fais suivre systématiquement toute édition de fichiers sur le disque par :
+    1. `python tools/sync_headers.py`
+    2. `make check-q` (qui appelle `tools/run_patches.py --check-q` et vérifie `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`)
+    3. Le smoke-run Fast-Track : `make activate aliases="..." toi=uccle_churchill && make etl`
+- RÈGLE D'OR DE L'EXISTANT (CROISSANCE IN-PLACE PERMISE, ZÉRO FUSION) :
+  - **Interdiction formelle de fusionner des micro-fichiers existants entre eux** ou de toucher aux fichiers situés hors du périmètre fonctionnel de l'OM actif.
+  - **Liberté et obligation d'agrandir les fichiers existants *in-place*** : lorsqu'un fichier existant (`core/`, `executors/`, `core/sql/`, `tests/`, `tools/`) doit évoluer pour l'OM actif, enrichis-le directement sur place jusqu'aux plafonds fractals (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`) au lieu de découper la logique dans de nouveaux micro-fichiers ou mixins supplémentaires.
+- PLAFONDS FRACTALS (`00_global.ini` v32) & RÈGLE STRICTE `DOSSIER == <dag_id>` (`[GLOBAL-ARC-31]`) :
+  - Plafonds de lignes : `PROD <= 350L` (`max_lines_python <= 400L`), `SQL <= 120L`, `TOOL <= 250L`, `TEST <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`.
+  - Mixins orthogonaux (`core/mixins/`, `executors/mixins/`, `tools/mixins/`) : `1 <= count(def) <= 4`, zéro héritage entre mixins frères.
+  - `core/utils/` : les fichiers à la racine (`core/utils/utils_*.py`) sont de pures façades (`0 def`), et chaque micro-module dans un sous-package (`core/utils/<pkg>/*.py`) doit compter entre `1` et `4` fonctions `def` maximum (`<= 350` lignes).
+  - Tout sous-dossier dans `core/mixins/` et `core/sql/` doit porter **exactement** le nom d'un `<dag_id>` actif de `dag.execution_order` (ou `base_*`). Zéro fichier `.sql` à plat dans `core/sql/`.
+  - Utilise systématiquement `self.render_sql(sql_template, **params)` pour formater les fichiers `.sql`.
+  - Chaque fichier de test `tests/**/test_*.py` contient strictement `1` méthode `def test_*` dans une classe `Test*` héritant de `BaseGeoETLTest` ou `BaseValhallaTest`.
+- EN-TÊTES 2 LIGNES OBLIGATOIRES (`DECOUPLED_MICRO_VERSIONING`) :
+  - L'en-tête de CHAQUE fichier (y compris `config/csv/*.csv`) doit contenir sur ses 2 premières lignes (ou après le shebang) son chemin exact (`# chemin/fichier.ext`) et `# VERSION ID: XX` (incrémenté à chaque modification et validé via `python tools/sync_headers.py`).
+- NOMENCLATURE `id`, TAGS `[GLOBAL-ARC-X]`/`[REG-X]`/`[TOOL-X]`, FAIL-FAST STRICT & BILINGUISME STRICT :
+  - Utilise exclusivement la clé primaire immuable `id` pour désigner une étape du DAG (interdiction de `idx`, `alias_XX__*`, `step_X`).
+  - Maintiens rigoureusement les tags `[GLOBAL-ARC-X]`, `[REG-X]`, `[GLOBAL-CFG-X]`, `[TOOL-X]` avec un alignement absolu Code/YAML/CSV/Tests/Tags.
+  - Fail-Fast strict : accès direct `config['clé']` obligatoire (interdiction absolue de `config.get('clé', 'defaut')` `[GLOBAL-ARC-25]`), chaque exception levée doit contenir un `[TAG]` explicite (`[GLOBAL-ARC-27]`, zéro `raise` nu ou `raise e`), et zéro commentaire en ligne dans les fichiers `.ini`.
+  - Bilinguisme strict : code, HTML, SQL, en-têtes documentaires des CSV, variables, commentaires et docstrings 100 % en anglais ; chat et champs `description` / `business_logic` des YAML en français.
+
+================================================================================
+🚀 MODE OPÉRATOIRE DE LA SESSION (EXÉCUTION DIRECTE SUR DISQUE VIA AGY CLI + FAST-TRACK PAR OM + AUDIT FINAL POST-OM #8)
+================================================================================
+RÈGLE DE CACHE : Conserve strictement le même modèle et niveau de réflexion (`Argon + High`) du début à la fin d'un OM dans un fil de discussion dédié. Ne demande JAMAIS de changer de modèle ou de mode de réflexion en cours de session (invalidation du KV-Cache).
+
+Étape 1 : Diagnostic Ciblé & Plan d'Édition In-Place
+- Inspecte directement sur le disque dans `/app` uniquement les fichiers du périmètre de l'OM actif.
+- Identifie les angles morts critiques (alignement `docs/v1.50`, garde-fous `audit_workspace.py`, compatibilité des mocks) et privilégie systématiquement la croissance *in-place* des fichiers existants (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`).
+
+Étape 2 : Édition Directe sur le Disque dans `/app`
+- Applique directement les créations, modifications *in-place* et suppressions de fichiers dans `/app` via `agy` CLI (`--dangerously-skip-permissions`) en incrémentant le `# VERSION ID: XX` de chaque fichier modifié.
+
+Étape 3 : Synchronisation des En-têtes & Validation QA (`4/4 OK`)
+- Exécute systématiquement :
+  1. `python tools/sync_headers.py`
+  2. `make check-q` (qui appelle `tools/run_patches.py --check-q` et exécute `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
+- Si l'un des 4 contrôles échoue (`FAIL`), analyse immédiatement le rapport d'erreur (`last_error_report.txt` ou sortie console), corrige les fichiers sur le disque et relance `python tools/sync_headers.py && make check-q` jusqu'à obtenir `4/4 OK`.
+
+Étape 4 : Smoke-Run Fast-Track & Clôture de l'OM
+- Dès que `make check-q` affiche `4/4 OK`, exécute le smoke-run Fast-Track de la Matrice :
+  `make activate aliases="<aliases_OM>" toi=uccle_churchill && make etl` (sans `make export_validate` pour les OM #1 à #7).
+- Présente un récapitulatif concis contenant :
+  1. La table des fichiers impactés (`Chemin`, `Opération [SCOPE | ACTION]`, `Justification`).
+  2. Le résultat `4/4 OK` de `make check-q` et le statut du smoke-run `make etl`.
+  3. La commande `git add . && git commit -m "feat(omX): ..."` pour clore l'OM et passer à l'OM suivant.
+
+Étape 5 (Uniquement après validation de l'**OM #8** — POST-OM #8) : Grand Audit Métier & Topologique Consolidé (`00` à `52`)
+- Une fois l'OM #8 validé localement (`4/4 OK` + smoke-run), exécute `make export_validate` pour générer `tmp/validation_ISO_*.txt`.
+- Analyse alors en profondeur l'intégralité des rapports d'audit (`01_report_*.txt`) des étapes `00`, `10`, `11`, `12`, `15`, `18`, `19`, `20`, `21`, `30..34`, `35..37`, `38` et `52` ainsi que le Delta Contrat CQRS vers `geo-etl-qa` (`[GLOBAL-ARC-34]`).

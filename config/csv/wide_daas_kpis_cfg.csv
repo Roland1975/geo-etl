@@ -1,0 +1,80 @@
+# config/csv/wide_daas_kpis_cfg.csv
+# VERSION ID: 01
+# ==============================================================================
+# [BUSINESS RULES & CALCULATION FORMULAS (calc_rule_enum)] — Stage 38: DaaS Centrality KPIs
+# ==============================================================================
+# 1. SPINE_IDENTITY:
+#    H3 Res 12 / Res 9 spatial spine, street name, road class, and Euclidean offset to parent Res 9 anchor.
+# 2. KTH_NEAREST_TT_S:
+#    Travel time (in seconds) to the K-th fastest distinct entity (entity_idx) of target_group_or_slug
+#    in mode routing_mode (param_1 = K in {1, 2, 3}).
+# 3. DELTA_TT_K_MINUS_1_S:
+#    Redundancy gap (tt_K - tt_1) in seconds (param_1 = 3, param_2 = 1 -> tt3 - tt1, measuring vulnerability
+#    to closure of the closest facility).
+# 4. HANSEN_EXP_GRAVITY:
+#    Exponential gravitational accessibility index SUM(exp(-beta * tt_e)) over distinct entities e of group
+#    target_group_or_slug (food_walk) with beta = param_1 (0.0025) and tt_e <= max_tt_filter_s (900 s).
+# 5. MEDIAN_CIRCUITY_RATIO:
+#    Median topological detour LEAST(cap, GREATEST(1.0, d_net / d_euclid)) over local targets reached within
+#    Euclidean radius [param_1, param_2] ([25m, 600m], floor_or_cap_val = 4.0, fallback 1.25).
+# 6. STAGE20_NUISANCE_DIST:
+#    Euclidean distance (in meters) to nearest nuisance track from stage compute_local_nuisances_res12.
+# 7. QUIET_ACCESS_RATIO:
+#    Ratio ROUND(d_nuisance_m / GREATEST(floor_s, tt1), 2) crossing Euclidean distance to nuisance track
+#    (dist_motorway_track_m, dist_primary_track_m, dist_tram_track_m from compute_local_nuisances_res12)
+#    and access time tt1 to entry point (motorway_onramp, primary_road, tram_stop).
+# 8. BARRIER_ENCLAVE_RATIO:
+#    Ratio ROUND(GREATEST(1.0, d_net_entry_m / GREATEST(floor_m, d_perim_euclid_m)), 2) crossing network
+#    distance to the true entrance (prep_targets_2d_single_street / prep_targets_2d_multi_street / backprop_tt_edges_res12)
+#    and Euclidean perimeter distance (dist_park_perim_m, dist_campus_perim_m from compute_local_nuisances_res12).
+# 9. MODAL_COMPETITIVENESS:
+#    Ratio ROUND(tt_mode_A / GREATEST(floor_s, tt_mode_B), 2) from regional probe transit_hub_probes_res9.parquet (tc_vs_car_ratio).
+# ==============================================================================
+kpi_col_name,output_dtype,enabled,cardinality,calc_rule_enum,target_group_or_slug,routing_mode,nuisance_or_perim_col,param_1,param_2,floor_or_cap_val,max_tt_filter_s,contract_ref,code_entrypoint
+h3_res12,BIGINT,true,1:1,SPINE_IDENTITY,NONE,NONE,NONE,0,0,0.0,0,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+h3_res9,BIGINT,true,1:1,SPINE_IDENTITY,NONE,NONE,NONE,0,0,0.0,0,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+street_fr,VARCHAR,true,1:1,SPINE_IDENTITY,NONE,NONE,NONE,0,0,0.0,0,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+road_class,VARCHAR,true,1:1,SPINE_IDENTITY,NONE,NONE,NONE,0,0,0.0,0,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+dist_to_parent_anchor_m,DOUBLE,true,1:1,SPINE_IDENTITY,NONE,NONE,NONE,0,0,0.0,0,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt1_park_walk_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,park,pedestrian,NONE,1,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt2_park_walk_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,park,pedestrian,NONE,2,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+delta_tt3_tt1_park_walk_s,SMALLINT,true,1:1,DELTA_TT_K_MINUS_1_S,park,pedestrian,NONE,3,1,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt1_park_transit_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,park,transit,NONE,1,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt1_grocery_walk_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,grocery,pedestrian,NONE,1,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt2_grocery_walk_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,grocery,pedestrian,NONE,2,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+delta_tt3_tt1_grocery_walk_s,SMALLINT,true,1:1,DELTA_TT_K_MINUS_1_S,grocery,pedestrian,NONE,3,1,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt1_grocery_transit_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,grocery,transit,NONE,1,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt1_pharmacy_walk_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,pharmacy,pedestrian,NONE,1,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt2_pharmacy_walk_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,pharmacy,pedestrian,NONE,2,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+delta_tt3_tt1_pharmacy_walk_s,SMALLINT,true,1:1,DELTA_TT_K_MINUS_1_S,pharmacy,pedestrian,NONE,3,1,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt1_tram_stop_walk_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,tram_stop,pedestrian,NONE,1,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt2_tram_stop_walk_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,tram_stop,pedestrian,NONE,2,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+delta_tt3_tt1_tram_stop_walk_s,SMALLINT,true,1:1,DELTA_TT_K_MINUS_1_S,tram_stop,pedestrian,NONE,3,1,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt1_bus_stop_walk_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,bus_stop,pedestrian,NONE,1,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt2_bus_stop_walk_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,bus_stop,pedestrian,NONE,2,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+delta_tt3_tt1_bus_stop_walk_s,SMALLINT,true,1:1,DELTA_TT_K_MINUS_1_S,bus_stop,pedestrian,NONE,3,1,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt1_sncb_rail_walk_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,sncb_rail,pedestrian,NONE,1,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt1_sncb_rail_bike_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,sncb_rail,bicycle,NONE,1,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt1_sncb_rail_transit_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,sncb_rail,transit,NONE,1,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt1_sncb_rail_auto_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,sncb_rail,auto,NONE,1,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt2_sncb_rail_auto_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,sncb_rail,auto,NONE,2,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt1_town_hall_transit_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,town_hall,transit,NONE,1,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt1_town_hall_auto_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,town_hall,auto,NONE,1,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt1_hospital_transit_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,hospital,transit,NONE,1,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt1_hospital_auto_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,hospital,auto,NONE,1,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt2_hospital_auto_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,hospital,auto,NONE,2,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt1_motorway_onramp_auto_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,motorway_onramp,auto,NONE,1,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt1_primary_road_auto_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,primary_road,auto,NONE,1,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tt1_secondary_road_auto_s,SMALLINT,true,1:1,KTH_NEAREST_TT_S,secondary_road,auto,NONE,1,0,0.0,1800,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+dist_motorway_track_m,DOUBLE,true,1:1,STAGE20_NUISANCE_DIST,NONE,NONE,dist_motorway_track_m,0,0,5000.0,0,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+dist_primary_track_m,DOUBLE,true,1:1,STAGE20_NUISANCE_DIST,NONE,NONE,dist_primary_track_m,0,0,3000.0,0,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+dist_rail_track_m,DOUBLE,true,1:1,STAGE20_NUISANCE_DIST,NONE,NONE,dist_rail_track_m,0,0,2000.0,0,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+dist_tram_track_m,DOUBLE,true,1:1,STAGE20_NUISANCE_DIST,NONE,NONE,dist_tram_track_m,0,0,1500.0,0,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+quiet_motorway_access_ratio,DOUBLE,true,1:1,QUIET_ACCESS_RATIO,motorway_onramp,auto,dist_motorway_track_m,1,0,30.0,0,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+quiet_primary_access_ratio,DOUBLE,true,1:1,QUIET_ACCESS_RATIO,primary_road,auto,dist_primary_track_m,1,0,15.0,0,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+quiet_tram_access_ratio,DOUBLE,true,1:1,QUIET_ACCESS_RATIO,tram_stop,pedestrian,dist_tram_track_m,1,0,15.0,0,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+barrier_ratio_park_walk,DOUBLE,true,1:1,BARRIER_ENCLAVE_RATIO,park,pedestrian,dist_park_perim_m,1,0,15.0,0,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+barrier_ratio_campus_walk,DOUBLE,true,1:1,BARRIER_ENCLAVE_RATIO,campus,pedestrian,dist_campus_perim_m,1,0,15.0,0,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+gravity_food_walk,DOUBLE,true,1:1,HANSEN_EXP_GRAVITY,food_walk,pedestrian,NONE,0.0025,0,0.0,900,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+circuity_walk,DOUBLE,true,1:1,MEDIAN_CIRCUITY_RATIO,ALL_LOCAL,pedestrian,NONE,25.0,600.0,4.0,900,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+tc_vs_car_ratio,DOUBLE,true,1:1,MODAL_COMPETITIVENESS,central_hub,transit,NONE,1,0,1.0,3600,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py

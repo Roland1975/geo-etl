@@ -1,8 +1,8 @@
 # config/contracts/contract_compute_tt_matrix_res12.yaml
-# VERSION ID: 04
+# VERSION ID: 05
 document:
-  title: "GeoParquet Data Contracts - Hierarchical H3 Res 12 Valhalla Travel-Time Matrix & Edges (Stage 38)"
-  description: "Contrats SSOT de l'étape compute_tt_matrix_res12 (res12_tt_matrix et res12_tt_edges routés depuis anchor_res11_h3_res12 et anchor_res9_h3_res12 avec séparation Tram/Bus/SNCB, tt1/tt2/delta_tt3_tt1, mode transit et quiet_tram_access_ratio) [REG-VAL-05] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
+  title: "GeoParquet Data Contracts - H3 Res 12 DaaS Centrality & Accessibility KPIs Matrix (Stage 38)"
+  description: "Contrat SSOT de l'étape compute_tt_matrix_res12 (res12_tt_matrix à 47 colonnes piloté par wide_daas_kpis_cfg.csv en 0 appel HTTP : tt1/tt2/delta_tt3_tt1, gravité de Hansen, circosité piétonne, quiet_*_access_ratio, barrier_ratio_park_walk, barrier_ratio_campus_walk et tc_vs_car_ratio) [REG-VAL-05] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
 
 contracts:
   - contract_id: "res12_tt_matrix"
@@ -12,7 +12,7 @@ contracts:
     file_pattern: "38_compute_tt_matrix_res12/res12_tt_matrix.parquet"
     metadata:
       target_crs: "None"
-      geometry: "None (Tabular H3 Res 12 Travel-Time Matrix)"
+      geometry: "None (Tabular H3 Res 12 Travel-Time & Centrality KPI Matrix)"
       cardinality: "1:1 per evaluated H3 Resolution 12 road magnet"
     columns:
       - name: "h3_res12"
@@ -99,30 +99,13 @@ contracts:
         type: "DOUBLE"
       - name: "quiet_tram_access_ratio"
         type: "DOUBLE"
+      - name: "barrier_ratio_park_walk"
+        type: "DOUBLE"
+      - name: "barrier_ratio_campus_walk"
+        type: "DOUBLE"
       - name: "gravity_food_walk"
         type: "DOUBLE"
       - name: "circuity_walk"
         type: "DOUBLE"
       - name: "tc_vs_car_ratio"
         type: "DOUBLE"
-
-  - contract_id: "res12_tt_edges"
-    executor: "exec_compute_tt_matrix_res12"
-    theme: "routing"
-    type: "tt_edges"
-    file_pattern: "38_compute_tt_matrix_res12/res12_tt_edges.parquet"
-    metadata:
-      target_crs: "None"
-      geometry: "None (Tabular 100% Flat H3 Res 12 Travel-Time Graph)"
-      cardinality: "1:M per (origin_res12, target_res12, mode)"
-    columns:
-      - name: "origin_res12"
-        type: "BIGINT"
-      - name: "target_res12"
-        type: "BIGINT"
-      - name: "mode"
-        type: "VARCHAR"
-      - name: "travel_time_sec"
-        type: "SMALLINT"
-      - name: "network_dist_m"
-        type: "INTEGER"

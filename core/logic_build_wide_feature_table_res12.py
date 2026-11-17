@@ -1,7 +1,8 @@
 # core/logic_build_wide_feature_table_res12.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
+from pathlib import Path
 import time
 from typing import Any, Dict, Optional
 import duckdb
@@ -25,7 +26,7 @@ class WideFeatureTableRes12Processor(
     BaseProcessor,
 ):
     """
-    [REG-WIDE-01], [GLOBAL-ARC-14], [GLOBAL-ARC-31], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
+    [REG-WIDE-01], [GLOBAL-ARC-14], [GLOBAL-ARC-31], [GLOBAL-ARC-43], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
     Dual Wide Boolean & Count Feature Table Processor at H3 Resolution 12 (NumPy / PyArrow Zero-Copy).
     """
 
@@ -33,6 +34,7 @@ class WideFeatureTableRes12Processor(
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
+        self._wide_isochrone_tuples_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
 
     def _create_empty_dual_wide_tables(
         self, out_bool_table: str, out_count_table: str
@@ -52,10 +54,16 @@ class WideFeatureTableRes12Processor(
         tt_edges_expr: Optional[str],
         out_bool_table: str,
         out_count_table: str,
+        origins_res11_expr: Optional[str] = None,
+        targets_0d_expr: Optional[str] = None,
+        targets_1d_expr: Optional[str] = None,
+        targets_2d_s1_expr: Optional[str] = None,
+        targets_2d_sn_expr: Optional[str] = None,
+        reports_out_dir: Optional[Path] = None,
     ) -> int:
         """
-        1. Filters (subtype+class) tuples >= min_footprint_pct and builds the H3 Res 12 spine.
-        2. Assembles wide_feature_bool_res12 and wide_feature_count_res12 from res12_tt_edges.
+        1. Selects qualifying individual tuples + macro_feature_group rows and builds the H3 Res 12 spine.
+        2. Assembles wide_feature_bool_res12 and wide_feature_count_res12 across 4 modes and emits ASCII audit.
         """
         t0 = time.time()
         if not magnet_index_expr or not magnet_features_expr:
@@ -65,16 +73,24 @@ class WideFeatureTableRes12Processor(
             self._create_empty_dual_wide_tables(out_bool_table, out_count_table)
             return 0
 
-        slug_list, spine_arrow = self._prepare_tuples_and_spine(magnet_index_expr, magnet_features_expr)
+        slug_meta_list, spine_arrow = self._prepare_tuples_and_spine(
+            magnet_index_expr=magnet_index_expr,
+            magnet_features_expr=magnet_features_expr,
+            origins_res11_expr=origins_res11_expr,
+            targets_0d_expr=targets_0d_expr,
+            targets_1d_expr=targets_1d_expr,
+            targets_2d_s1_expr=targets_2d_s1_expr,
+            targets_2d_sn_expr=targets_2d_sn_expr,
+        )
         if spine_arrow.num_rows == 0:
             self._create_empty_dual_wide_tables(out_bool_table, out_count_table)
             return 0
 
         local_mat = self._compute_local_tuple_matrix(
-            magnet_index_expr, magnet_features_expr, spine_arrow.num_rows, len(slug_list)
+            spine_arrow.num_rows, len(slug_meta_list)
         )
-        bool_tbl, cnt_tbl = self._assemble_wide_res12_arrow_tables(
-            spine_arrow, slug_list, local_mat, tt_edges_expr
+        bool_tbl, cnt_tbl, iso_col_specs = self._assemble_wide_res12_arrow_tables(
+            spine_arrow, slug_meta_list, local_mat, tt_edges_expr
         )
         self.conn.register("v_wide12_bool_arrow", bool_tbl)
         self.conn.register("v_wide12_cnt_arrow", cnt_tbl)
@@ -83,7 +99,17 @@ class WideFeatureTableRes12Processor(
         self.conn.unregister("v_wide12_bool_arrow")
         self.conn.unregister("v_wide12_cnt_arrow")
         log_perf(
-            f"1. Dual Wide Res 12 Boolean & Count Tables ({len(slug_list)} tuples)",
+            f"1. Dual Wide Res 12 Boolean & Count Tables ({len(slug_meta_list)} tuples/groups)",
             t0, "build_wide_feature_table_res12", conn=self.conn,
         )
-        return len(slug_list)
+
+        export_key = (
+            "build_wide_feature_table_res12.export_ascii_reports"
+            if "build_wide_feature_table_res12.export_ascii_reports" in self.config
+            else "global.export_parquet"
+        )
+        if bool(self.config[export_key]) and reports_out_dir is not None:
+            self.generate_wide_res12_audit_report(
+                reports_out_dir, out_count_table, slug_meta_list, iso_col_specs
+            )
+        return len(slug_meta_list)

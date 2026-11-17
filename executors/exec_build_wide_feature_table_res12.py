@@ -1,5 +1,5 @@
 # executors/exec_build_wide_feature_table_res12.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -15,30 +15,46 @@ logger = logging.getLogger(__name__)
 
 class BuildWideFeatureTableRes12Executor(BaseRoutingExecutor):
     """
-    [REG-WIDE-01], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
+    [REG-WIDE-01], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
     DAG Stage 52: Dual Wide Boolean & Count Feature Tables at H3 Resolution 12 Executor.
     """
 
-    def _discover_wide12_inputs(self) -> Tuple[Optional[str], Optional[str], Optional[str]]:
-        """1. Discovers super_magnet_index, super_magnet_features, and res12_tt_edges Parquets."""
-        idx_file = self.find_upstream_file("super_magnet_index.parquet")
-        feat_file = self.find_upstream_file("super_magnet_features.parquet")
-        edges_file = self.find_upstream_file("res12_tt_edges.parquet")
-        idx_expr = f"read_parquet('{idx_file.as_posix()}')" if idx_file else None
-        feat_expr = f"read_parquet('{feat_file.as_posix()}')" if feat_file else None
-        edges_expr = f"read_parquet('{edges_file.as_posix()}')" if edges_file else None
-        return idx_expr, feat_expr, edges_expr
+    def _discover_wide12_inputs(
+        self,
+    ) -> Tuple[
+        Optional[str], Optional[str], Optional[str], Optional[str],
+        Optional[str], Optional[str], Optional[str], Optional[str]
+    ]:
+        """1. Discovers super_magnet_index, super_magnet_features, origins/targets (30..34), and res12_tt_edges."""
+        def _pq(fname: str) -> Optional[str]:
+            p = self.find_upstream_file(fname)
+            return f"read_parquet('{p.as_posix()}')" if p else None
+
+        return (
+            _pq("super_magnet_index.parquet"),
+            _pq("super_magnet_features.parquet"),
+            _pq("res12_tt_edges.parquet"),
+            _pq("origins_res11.parquet"),
+            _pq("targets_0d_point_res11.parquet"),
+            _pq("targets_1d_line_res11.parquet"),
+            _pq("targets_2d_single_street.parquet"),
+            _pq("targets_2d_multi_street.parquet"),
+        )
 
     def execute(self) -> None:
         """1. Executes WideFeatureTableRes12Processor and exports/validates both Wide Res 12 Parquets."""
         logger.info(f"Starting Executor: Dual Wide Boolean & Count Feature Tables Res 12 under stage '{self.dag_id}'.")
         try:
             _ = float(self.config[f"{self.dag_id}.min_footprint_pct"])
+            _ = self.config[f"{self.dag_id}.wide_isochrone_tuples_cfg_csv"]
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing required key in {self.dag_id}: {e}")
             raise KeyError(f"[GLOBAL-ARC-25] Missing required key in {self.dag_id}: {e}") from e
 
-        idx_expr, feat_expr, edges_expr = self._discover_wide12_inputs()
+        (
+            idx_expr, feat_expr, edges_expr, orig_expr,
+            t0d_expr, t1d_expr, t2d_s1_expr, t2d_sn_expr,
+        ) = self._discover_wide12_inputs()
         c_bool = ParquetContractValidator.get_wide_feature_bool_res12_contract()
         c_cnt = ParquetContractValidator.get_wide_feature_count_res12_contract()
         t_bool, t_cnt = "out_wide_feature_bool_res12", "out_wide_feature_count_res12"
@@ -47,7 +63,17 @@ class BuildWideFeatureTableRes12Executor(BaseRoutingExecutor):
 
         with self.managed_processor(WideFeatureTableRes12Processor, context_id=f"exec_{self.dag_id}") as (conn, proc):
             n_tuples = proc.process_wide_tables_res12(
-                idx_expr, feat_expr, edges_expr, t_bool, t_cnt
+                magnet_index_expr=idx_expr,
+                magnet_features_expr=feat_expr,
+                tt_edges_expr=edges_expr,
+                out_bool_table=t_bool,
+                out_count_table=t_cnt,
+                origins_res11_expr=orig_expr,
+                targets_0d_expr=t0d_expr,
+                targets_1d_expr=t1d_expr,
+                targets_2d_s1_expr=t2d_s1_expr,
+                targets_2d_sn_expr=t2d_sn_expr,
+                reports_out_dir=self.out_dir,
             )
             cnt_b = self.export_and_validate(
                 conn, t_bool, pq_bool, c_bool, rule_tag="[REG-WIDE-01]",
@@ -58,7 +84,7 @@ class BuildWideFeatureTableRes12Executor(BaseRoutingExecutor):
                 require_misc=False, order_by="h3_res12", strict_row_group=True,
             )
             logger.info(
-                f"Successfully built Dual Wide Res 12 Tables ({n_tuples} tuples) -> "
+                f"Successfully built Dual Wide Res 12 Tables ({n_tuples} tuples/groups) -> "
                 f"Bool: \033[1;92m{cnt_b}\033[0m | Count: \033[1;92m{cnt_c}\033[0m magnets saved. | {format_dual_docker_telemetry()}"
             )
             self.finalize_audits(glob_pattern="wide_feature_*_res12.parquet", audit_fn=trigger_continuous_audits)

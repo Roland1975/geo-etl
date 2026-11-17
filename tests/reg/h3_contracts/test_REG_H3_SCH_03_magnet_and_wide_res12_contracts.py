@@ -1,5 +1,5 @@
 # tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import pytest
 
@@ -124,6 +124,7 @@ class TestRegH3Sch03MagnetAndWideRes12Contracts(H3ContractsSuiteMixin, BaseGeoET
         assert ParquetContractValidator.validate_file(self.db, self.given_parquet("mock_probes_r9", c_probes, [{"parent_res9": "5::BIGINT", "origin_res11": "10::BIGINT", "tc_vs_car_ratio": "1.0"}]), c_probes, require_misc=False)
 
         c_tt = ParquetContractValidator.get_tt_matrix_res12_contract()
+        assert len(c_tt) == 47 and "barrier_ratio_park_walk" in c_tt and "barrier_ratio_campus_walk" in c_tt
         pq_tt = self.given_parquet("mock_tt_r12", c_tt, [{"h3_res12": "100::BIGINT", "h3_res9": "10::BIGINT"}])
         assert ParquetContractValidator.validate_file(self.db, pq_tt, c_tt, require_misc=False)
 
@@ -132,6 +133,7 @@ class TestRegH3Sch03MagnetAndWideRes12Contracts(H3ContractsSuiteMixin, BaseGeoET
             "h3_res12": "BIGINT", "h3_res11": "BIGINT", "h3_res9": "BIGINT", "h3_res8": "BIGINT",
             "div_hash_id": "BIGINT", "has_route_tram": "BOOLEAN", "has_route_bus": "BOOLEAN",
             "has_bld_residential__house": "BOOLEAN", "is_poi_pharmacy__pharmacy_5m_pedestrian": "BOOLEAN",
+            "has_macro_cat_healthcare": "BOOLEAN", "is_macro_cat_healthcare_5m_pedestrian": "BOOLEAN",
         }
         pq_bool = self.given_parquet("mock_wide_bool", dyn_bool_schema, [{"h3_res12": "100::BIGINT"}])
         assert ParquetContractValidator.validate_file(self.db, pq_bool, c_bool, require_misc=False)
@@ -144,6 +146,8 @@ class TestRegH3Sch03MagnetAndWideRes12Contracts(H3ContractsSuiteMixin, BaseGeoET
             "total_local_addresses_count": "INTEGER", "total_local_pois_count": "INTEGER",
             "bld_residential__house_local_count": "INTEGER",
             "poi_pharmacy__pharmacy_5m_pedestrian_count": "INTEGER",
+            "macro_cat_healthcare_local_count": "INTEGER",
+            "macro_cat_healthcare_5m_pedestrian_count": "INTEGER",
         }
         pq_cnt = self.given_parquet("mock_wide_cnt", dyn_cnt_schema, [{"h3_res12": "100::BIGINT"}])
         assert ParquetContractValidator.validate_file(self.db, pq_cnt, c_cnt, require_misc=False)
