@@ -1,8 +1,11 @@
 # tests/reg/super_entity/test_REG_SUPER_01_magnet_store_res12.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import get_stage_run_dir
+from executors.exec_build_road_magnets_res12 import (
+    run as run_build_road_magnets_res12,
+)
 from executors.exec_build_super_magnet_store import (
     run as run_build_super_magnet_store,
 )
@@ -13,7 +16,7 @@ from tests.reg.super_entity.mixin_super_entity import SuperEntitySuiteMixin
 class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
     """
     [REG-SUPER-01], [GLOBAL-ARC-36] & [GLOBAL-ARC-50] End-to-end validation of Stage 18
-    (build_super_magnet_store: 4 GeoParquet tables + 4 direct ASCII reports).
+    (build_road_magnets_res12) and Stage 21 (build_super_magnet_store).
     """
 
     def test_REG_SUPER_01_super_magnet_store_4_tables_and_4_ascii_reports(self) -> None:
@@ -55,6 +58,33 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
         )
         stage_dirs["build_entity_store"] = ent_dir
         stage_dirs["build_entity_clipped_store"] = clip_dir
+
+        run_build_road_magnets_res12(self.config, run_dir, "build_road_magnets_res12", stage_dirs)
+        rm_dir = get_stage_run_dir(self.config, run_dir, "build_road_magnets_res12")
+        pq_rm_topo = rm_dir / "road_topology_res12.parquet"
+        pq_rm_mag = rm_dir / "road_magnets_res12.parquet"
+        pq_rm_div = rm_dir / "division_lookup.parquet"
+        pq_rm_hw = rm_dir / "highway_access_targets.parquet"
+        assert pq_rm_topo.exists() and pq_rm_mag.exists() and pq_rm_div.exists() and pq_rm_hw.exists()
+        assert ParquetContractValidator.validate_file(
+            self.db, pq_rm_topo, ParquetContractValidator.get_road_topology_res12_contract(), require_misc=False
+        )
+        assert ParquetContractValidator.validate_file(
+            self.db, pq_rm_mag, ParquetContractValidator.get_road_magnets_res12_contract(), require_misc=False
+        )
+        assert ParquetContractValidator.validate_file(
+            self.db, pq_rm_div, ParquetContractValidator.get_division_lookup_contract(), require_misc=False
+        )
+        assert ParquetContractValidator.validate_file(
+            self.db, pq_rm_hw, ParquetContractValidator.get_highway_access_targets_contract(), require_misc=False
+        )
+        topo_chk = self.db.execute(
+            f"SELECT COUNT(*), BOOL_OR(is_true_intersection), BOOL_OR(flow_direction = 'TWOWAY') "
+            f"FROM read_parquet('{pq_rm_topo.as_posix()}')"
+        ).fetchone()
+        assert topo_chk is not None and int(topo_chk[0]) >= 2 and bool(topo_chk[1]) and bool(topo_chk[2])
+        assert (rm_dir / "reports" / "audit_road_magnets_topo.parquet").exists()
+        assert (rm_dir / "reports" / "01_report_road_topology_and_divisions.txt").exists()
 
         run_build_super_magnet_store(self.config, run_dir, "build_super_magnet_store", stage_dirs)
         mag_dir = get_stage_run_dir(self.config, run_dir, "build_super_magnet_store")

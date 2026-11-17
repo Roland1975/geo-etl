@@ -1,5 +1,5 @@
 # tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 25
+# VERSION ID: 26
 
 from pathlib import Path
 from typing import List
@@ -8,6 +8,7 @@ import yaml
 from core.logic_build_division_store import DIVISION_LEVELS, DivisionStoreProcessor
 from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
 from core.logic_build_entity_store import SpatialIndexingProcessor
+from core.logic_build_road_magnets_res12 import RoadMagnetsRes12Processor
 from core.logic_build_super_magnet_store import SuperMagnetStoreProcessor
 from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
 from core.logic_compute_tt_matrix_res12 import ComputeTtMatrixRes12Processor
@@ -41,6 +42,10 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
 
         empty_div_levels = {lvl: f"out_empty_15_{lbl}" for lvl, lbl, _ in DIVISION_LEVELS}
         DivisionStoreProcessor(self.db, config=self.config).process_divisions(None, None, empty_div_levels, "out_empty_15_bridge")
+        RoadMagnetsRes12Processor(self.db, config=self.config).process_road_magnets_res12(
+            None, None, {},
+            "out_empty_18_topo", "out_empty_18_mag", "out_empty_18_rm_div", "out_empty_18_rm_hw",
+        )
         SuperMagnetStoreProcessor(self.db, config=self.config).process_super_magnets(
             {}, None, None, None, {},
             "out_empty_18_div", "out_empty_18_idx", "out_empty_18_feat", "out_empty_18_hw",
@@ -53,8 +58,10 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         )
 
         desc_10 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_10").fetchall()}
+        desc_18_rm = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_18_mag").fetchall()}
         desc_18 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_18_idx").fetchall()}
         assert desc_10["geometry"] == "GEOMETRY('EPSG:3812')" and desc_10["has_name"] == "BOOLEAN"
+        assert desc_18_rm["geometry"] == "GEOMETRY('EPSG:3812')" and desc_18_rm["flow_direction"] == "VARCHAR"
         assert desc_18["geometry"] == "GEOMETRY('EPSG:3812')" and desc_18["daas_confidence_score"] == "DOUBLE"
 
         tested_stage_tables = {
@@ -62,6 +69,7 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
             "build_entity_clipped_store": "out_empty_11",
             "filter_entity_store": "out_empty_12",
             "build_division_store": "out_empty_15_bridge",
+            "build_road_magnets_res12": "out_empty_18_mag",
             "build_super_magnet_store": "out_empty_18_idx",
             "compute_tt_matrix_res12": "out_empty_35",
             "build_wide_feature_table_res12": "out_empty_52_bool",

@@ -1,5 +1,5 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_01_export_validate.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import pytest
 
@@ -27,7 +27,7 @@ class TestToolDevex01ExportValidate(DevexCliSuiteMixin, BaseGeoETLTest):
         (latest_run / f"execution_{latest_run.name}.log").write_text("EXECUTION LOG HEADER\n", encoding="utf-8")
 
         for s_name, label in (
-            ("18_build_super_magnet_store", "STAGE 18"),
+            ("18_build_road_magnets_res12", "STAGE 18"),
             ("35_compute_tt_matrix_res12", "STAGE 35"),
             ("52_build_wide_feature_table_res12", "STAGE 52"),
         ):
@@ -37,7 +37,7 @@ class TestToolDevex01ExportValidate(DevexCliSuiteMixin, BaseGeoETLTest):
             (s_dir / f"audit_schema_{stg_id}.txt").write_text(f"SCHEMA {label}\n", encoding="utf-8")
             (s_dir / f"audit_samples_{stg_id}.txt").write_text(f"SAMPLES {label}\n", encoding="utf-8")
 
-        rep_dir = latest_run / "18_build_super_magnet_store" / "reports"
+        rep_dir = latest_run / "18_build_road_magnets_res12" / "reports"
         rep_dir.mkdir(parents=True)
         (rep_dir / "01_report_tuples_subtype_class.txt").write_text("REPORT 01 TUPLES\n", encoding="utf-8")
         (rep_dir / "02_report_magnet_distributions_and_empty_shells.txt").write_text("REPORT 02 DIST\n", encoding="utf-8")

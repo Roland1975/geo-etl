@@ -1,5 +1,5 @@
 # tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import pytest
 
@@ -25,8 +25,28 @@ class TestRegH3Sch03MagnetAndWideRes12Contracts(H3ContractsSuiteMixin, BaseGeoET
         pq_div = self.given_parquet("mock_div_lu", c_div, [{"div_hash_id": f"{h_val[0]}::BIGINT"}])
         assert ParquetContractValidator.validate_file(self.db, pq_div, c_div, require_misc=False)
 
-        c_idx = ParquetContractValidator.get_super_magnet_index_contract()
         pt_3812 = "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))::GEOMETRY('EPSG:3812')"
+        c_topo = ParquetContractValidator.get_road_topology_res12_contract()
+        pq_topo = self.given_parquet(
+            "mock_road_topo", c_topo,
+            [
+                {"h3_res12": "100::BIGINT", "segment_id": "'seg_1'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "geometry": pt_3812},
+                {"h3_res12": "100::BIGINT", "segment_id": "'seg_2'", "flow_direction": "'ONEWAY_FWD'", "is_true_intersection": "TRUE", "geometry": pt_3812},
+            ],
+        )
+        assert ParquetContractValidator.validate_file(self.db, pq_topo, c_topo, require_misc=False)
+
+        c_rmag = ParquetContractValidator.get_road_magnets_res12_contract()
+        pq_rmag = self.given_parquet(
+            "mock_road_mag", c_rmag,
+            [
+                {"magnet_id": "'8c1fa44f41301ff'", "h3_res12": "100::BIGINT", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "geometry": pt_3812},
+                {"magnet_id": "'8c1fa44f41303ff'", "h3_res12": "200::BIGINT", "flow_direction": "'PEDESTRIAN_ONLY'", "is_true_intersection": "FALSE", "geometry": pt_3812},
+            ],
+        )
+        assert ParquetContractValidator.validate_file(self.db, pq_rmag, c_rmag, require_misc=False)
+
+        c_idx = ParquetContractValidator.get_super_magnet_index_contract()
         pq_idx = self.given_parquet(
             "mock_mag_idx", c_idx,
             [

@@ -1,0 +1,28 @@
+# config/csv/road_magnets_cfg.csv
+# VERSION ID: 01
+# ==============================================================================
+# [BUSINESS RULES & ENUMS DICTIONARY] — Stage 18: Build Road Magnets Res 12
+# ==============================================================================
+# 1. cardinality_topo / cardinality_magnet:
+#    - 1:N_CELL_SEG / 1:1_RES12 : Habitable road segments projected to 1:N road_topology_res12 and 1:1 road_magnets_res12 [REG-SUPER-01]
+#    - 1:N_SEG / NONE           : Non-habitable high-speed road axes/links retained for highway_access_targets only
+#    - NONE / NONE              : Excluded service roads (enabled=false)
+# 2. highway_entry_rule_enum:
+#    - ONRAMP_LINK_CENTROID     : Centroid of motorway_link / trunk_link ramp indexed at H3 Res 12
+#    - AXIS_SAMPLE_RES11        : Centroid of motorway / trunk axis segment deduplicated per H3 Res 11
+#    - INTERSECTION_NODE_RES11  : H3 Res 12 road node prioritizing true intersections (is_true_intersection DESC) per H3 Res 11
+#    - NONE                     : Not eligible as a macro highway access target
+# ==============================================================================
+road_class,enabled,cardinality_topo,cardinality_magnet,is_habitable_magnet,class_prio,default_speed_kmh,densify_step_m,is_calm_class,stress_weight_base,stress_weight_30kmh,highway_target_slug,highway_entry_rule_enum,code_entrypoint
+motorway,true,1:N_SEG,NONE,false,99,100,0.0,false,4.0,4.0,highway_motorway_axis,AXIS_SAMPLE_RES11,core/logic_build_road_magnets_res12.py
+motorway_link,true,1:N_SEG,NONE,false,99,70,0.0,false,4.0,4.0,highway_motorway_onramp,ONRAMP_LINK_CENTROID,core/logic_build_road_magnets_res12.py
+trunk,true,1:N_SEG,NONE,false,99,70,0.0,false,4.0,4.0,highway_motorway_axis,AXIS_SAMPLE_RES11,core/logic_build_road_magnets_res12.py
+trunk_link,true,1:N_SEG,NONE,false,99,50,0.0,false,3.5,3.5,highway_motorway_onramp,ONRAMP_LINK_CENTROID,core/logic_build_road_magnets_res12.py
+primary,true,1:N_CELL_SEG,1:1_RES12,true,1,50,2.5,false,3.5,3.0,highway_primary_road,INTERSECTION_NODE_RES11,core/logic_build_road_magnets_res12.py
+secondary,true,1:N_CELL_SEG,1:1_RES12,true,2,50,2.5,false,2.8,2.5,highway_secondary_road,INTERSECTION_NODE_RES11,core/logic_build_road_magnets_res12.py
+tertiary,true,1:N_CELL_SEG,1:1_RES12,true,3,30,2.5,false,2.8,2.0,NONE,NONE,core/logic_build_road_magnets_res12.py
+residential,true,1:N_CELL_SEG,1:1_RES12,true,4,30,2.5,true,1.5,1.2,NONE,NONE,core/logic_build_road_magnets_res12.py
+living_street,true,1:N_CELL_SEG,1:1_RES12,true,5,20,2.5,true,1.0,1.0,NONE,NONE,core/logic_build_road_magnets_res12.py
+pedestrian,true,1:N_CELL_SEG,1:1_RES12,true,6,6,2.5,true,1.0,1.0,NONE,NONE,core/logic_build_road_magnets_res12.py
+unclassified,true,1:N_CELL_SEG,1:1_RES12,true,7,30,2.5,false,2.0,2.0,NONE,NONE,core/logic_build_road_magnets_res12.py
+service,false,NONE,NONE,false,99,15,0.0,false,2.0,2.0,NONE,NONE,core/logic_build_road_magnets_res12.py

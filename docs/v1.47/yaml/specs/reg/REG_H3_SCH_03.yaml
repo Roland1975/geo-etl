@@ -1,8 +1,9 @@
 # docs/v1.47/yaml/specs/reg/REG_H3_SCH_03.yaml
-# VERSION ID: 05
+# VERSION ID: 06
 specifications:
   - id: "REG-H3-SCH-03"
     perimeters:
+      - "build_road_magnets_res12"
       - "build_super_magnet_store"
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"

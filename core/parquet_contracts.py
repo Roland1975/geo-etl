@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 44
+# VERSION ID: 45
 
 import csv
 from pathlib import Path
@@ -61,6 +61,14 @@ class ParquetContractValidator:
     @classmethod
     def get_division_bridge_contract(cls) -> Dict[str, str]:
         return cls._get_contract("exec_build_division_store", feature_type="bridge")
+
+    @classmethod
+    def get_road_topology_res12_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("road_topology_res12")
+
+    @classmethod
+    def get_road_magnets_res12_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("road_magnets_res12")
 
     @classmethod
     def get_division_lookup_contract(cls) -> Dict[str, str]:

@@ -1,9 +1,10 @@
 # docs/v1.47/yaml/specs/global_arc/GLOBAL_ARC_50.yaml
-# VERSION ID: 04
+# VERSION ID: 05
 specifications:
   - id: "GLOBAL-ARC-50"
     perimeters:
       - "build_division_store"
+      - "build_road_magnets_res12"
       - "build_super_magnet_store"
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"

@@ -1,5 +1,5 @@
 # tests/reg/super_entity/mixin_super_entity.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from pathlib import Path
 from typing import Dict, Tuple
@@ -66,7 +66,10 @@ class SuperEntitySuiteMixin(BaseGeoETLTest):
         )
         self.given_master_table(
             "flt_road",
-            rows=[{"id": "'seg_stalle_1'", "entity_id": "'seg_stalle'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(649030 665000, 649030 665030)'))::GEOMETRY('EPSG:3812')", "theme": "'transportation'", "type": "'segment'", "misc": "{'name': 'Rue de Stalle - Stallestraat', 'name_fr': 'Rue de Stalle', 'name_nl': 'Stallestraat', 'class': 'secondary', 'subclass': 'street'}", **h3_base}],
+            rows=[
+                {"id": "'seg_stalle_1'", "entity_id": "'seg_stalle'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(649030 665000, 649030 665030)'))::GEOMETRY('EPSG:3812')", "theme": "'transportation'", "type": "'segment'", "misc": "{'name': 'Rue de Stalle - Stallestraat', 'name_fr': 'Rue de Stalle', 'name_nl': 'Stallestraat', 'class': 'secondary', 'subclass': 'street'}", **h3_base},
+                {"id": "'seg_cross_1'", "entity_id": "'seg_cross'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(649030 665005, 649031 665025)'))::GEOMETRY('EPSG:3812')", "theme": "'transportation'", "type": "'segment'", "misc": "{'name': 'Rue Croisée - Kruisstraat', 'name_fr': 'Rue Croisée', 'name_nl': 'Kruisstraat', 'class': 'residential', 'subclass': 'street'}", **h3_base},
+            ],
             resolutions=[8, 9, 10], include_siblings=True,
         )
         self.given_master_table(
