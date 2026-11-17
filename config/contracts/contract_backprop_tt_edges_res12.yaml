@@ -1,0 +1,27 @@
+# config/contracts/contract_backprop_tt_edges_res12.yaml
+# VERSION ID: 01
+document:
+  title: "GeoParquet Data Contracts - Backpropagated H3 Res 12 Travel-Time Edges Graph (Stage 37)"
+  description: "Contrat SSOT de l'étape backprop_tt_edges_res12 : res12_tt_edges (rétro-propagation analytique vectorielle res11/res9 -> res12 intégrant d_orig_offset_m, d_tgt_offset_m, oneway_detour_factor et la synthèse du mode transit, trié par Z-Order origin_res12, target_res12, mode) [REG-VAL-05] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
+
+contracts:
+  - contract_id: "res12_tt_edges"
+    executor: "exec_backprop_tt_edges_res12"
+    theme: "routing"
+    type: "tt_edges"
+    file_pattern: "37_backprop_tt_edges_res12/res12_tt_edges.parquet"
+    metadata:
+      target_crs: "None"
+      geometry: "None (Tabular 100% Flat H3 Res 12 Travel-Time Graph)"
+      cardinality: "1:M per (origin_res12, target_res12, mode)"
+    columns:
+      - name: "origin_res12"
+        type: "BIGINT"
+      - name: "target_res12"
+        type: "BIGINT"
+      - name: "mode"
+        type: "VARCHAR"
+      - name: "travel_time_sec"
+        type: "SMALLINT"
+      - name: "network_dist_m"
+        type: "INTEGER"

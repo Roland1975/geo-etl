@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 48
+# VERSION ID: 49
 
 import csv
 from pathlib import Path
@@ -121,6 +121,18 @@ class ParquetContractValidator:
     @classmethod
     def get_targets_2d_multi_street_contract(cls) -> Dict[str, str]:
         return cls._get_contract("targets_2d_multi_street")
+
+    @classmethod
+    def get_sparse_edges_res11_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("sparse_edges_res11")
+
+    @classmethod
+    def get_macro_edges_res9_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("macro_edges_res9")
+
+    @classmethod
+    def get_transit_hub_probes_res9_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("transit_hub_probes_res9")
 
     @classmethod
     def get_tt_matrix_res12_contract(cls) -> Dict[str, str]:

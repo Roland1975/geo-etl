@@ -1,10 +1,11 @@
 # tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 29
+# VERSION ID: 30
 
 from pathlib import Path
 from typing import List
 import yaml
 
+from core.logic_backprop_tt_edges_res12 import BackpropTtEdgesRes12Processor
 from core.logic_build_daas_index_res12 import BuildDaasIndexRes12Processor
 from core.logic_build_division_store import DIVISION_LEVELS, DivisionStoreProcessor
 from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
@@ -19,6 +20,8 @@ from core.logic_prep_targets_0d_point import PrepTargets0dPointProcessor
 from core.logic_prep_targets_1d_line import PrepTargets1dLineProcessor
 from core.logic_prep_targets_2d_multi_street import PrepTargets2dMultiStreetProcessor
 from core.logic_prep_targets_2d_single_street import PrepTargets2dSingleStreetProcessor
+from core.logic_probe_regional_macro_routes import ProbeRegionalMacroRoutesProcessor
+from core.logic_route_valhalla_sparse_res11 import RouteValhallaSparseRes11Processor
 from core.logic_snap_facade_entities_res12 import SnapFacadeEntitiesRes12Processor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_logging_cli import get_latest_doc_version
@@ -78,8 +81,17 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         PrepTargets2dMultiStreetProcessor(self.db, config=self.config).process_targets_2d_multi_street(
             None, {}, None, None, None, "out_empty_34_2d_sn"
         )
+        RouteValhallaSparseRes11Processor(self.db, config=self.config).process_sparse_valhalla_res11(
+            None, None, None, None, None, "out_empty_35_sparse"
+        )
+        ProbeRegionalMacroRoutesProcessor(self.db, config=self.config).process_regional_macro_routes(
+            None, None, None, None, None, "out_empty_36_macro", "out_empty_36_probes"
+        )
+        BackpropTtEdgesRes12Processor(self.db, config=self.config).process_backprop_edges_res12(
+            None, None, None, None, None, None, None, None, "out_empty_37_bp"
+        )
         ComputeTtMatrixRes12Processor(self.db, config=self.config).process_tt_matrix(
-            None, None, None, "out_empty_35", "out_empty_35_edges"
+            None, None, None, "out_empty_38", "out_empty_38_edges"
         )
         WideFeatureTableRes12Processor(self.db, config=self.config).process_wide_tables_res12(
             None, None, None, "out_empty_52_bool", "out_empty_52_cnt"
@@ -99,6 +111,7 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         assert desc_21["geometry"] == "GEOMETRY('EPSG:3812')" and desc_21["daas_confidence_score"] == "DOUBLE"
         assert desc_30["origin_res11"] == "BIGINT" and desc_33["target_node_id"] == "BIGINT"
         self.assert_count("out_empty_30_map", 0)
+        self.assert_count("out_empty_36_probes", 0)
 
         tested_stage_tables = {
             "build_entity_store": "out_empty_10",
@@ -114,7 +127,10 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
             "prep_targets_1d_line": "out_empty_32_1d",
             "prep_targets_2d_single_street": "out_empty_33_2d_s1",
             "prep_targets_2d_multi_street": "out_empty_34_2d_sn",
-            "compute_tt_matrix_res12": "out_empty_35",
+            "route_valhalla_sparse_res11": "out_empty_35_sparse",
+            "probe_regional_macro_routes": "out_empty_36_macro",
+            "backprop_tt_edges_res12": "out_empty_37_bp",
+            "compute_tt_matrix_res12": "out_empty_38",
             "build_wide_feature_table_res12": "out_empty_52_bool",
         }
         for tbl in tested_stage_tables.values():

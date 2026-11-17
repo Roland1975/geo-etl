@@ -1,5 +1,5 @@
 # tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import pytest
 
@@ -114,6 +114,14 @@ class TestRegH3Sch03MagnetAndWideRes12Contracts(H3ContractsSuiteMixin, BaseGeoET
         assert ParquetContractValidator.validate_file(self.db, self.given_parquet("mock_t1d_r11", c_t1d, [{"target_res11": "10::BIGINT", "tuple_slug": "'highway_motorway_onramp'"}]), c_t1d, require_misc=False)
         assert ParquetContractValidator.validate_file(self.db, self.given_parquet("mock_t2d_s1", c_t2d_s1, [{"target_node_id": "10::BIGINT", "target_h3_res": "11::SMALLINT"}]), c_t2d_s1, require_misc=False)
         assert ParquetContractValidator.validate_file(self.db, self.given_parquet("mock_t2d_sn", c_t2d_sn, [{"target_node_id": "10::BIGINT", "target_h3_res": "10::SMALLINT"}]), c_t2d_sn, require_misc=False)
+
+        c_sparse = ParquetContractValidator.get_sparse_edges_res11_contract()
+        c_macro = ParquetContractValidator.get_macro_edges_res9_contract()
+        c_probes = ParquetContractValidator.get_transit_hub_probes_res9_contract()
+        assert len(c_sparse) == 6 and len(c_macro) == 9 and len(c_probes) == 5
+        assert ParquetContractValidator.validate_file(self.db, self.given_parquet("mock_sparse_r11", c_sparse, [{"origin_res11": "10::BIGINT", "target_res11": "10::BIGINT", "is_short_circuit_d0": "TRUE"}]), c_sparse, require_misc=False)
+        assert ParquetContractValidator.validate_file(self.db, self.given_parquet("mock_macro_r9", c_macro, [{"parent_res9": "5::BIGINT", "origin_res11": "10::BIGINT", "target_res11": "20::BIGINT"}]), c_macro, require_misc=False)
+        assert ParquetContractValidator.validate_file(self.db, self.given_parquet("mock_probes_r9", c_probes, [{"parent_res9": "5::BIGINT", "origin_res11": "10::BIGINT", "tc_vs_car_ratio": "1.0"}]), c_probes, require_misc=False)
 
         c_tt = ParquetContractValidator.get_tt_matrix_res12_contract()
         pq_tt = self.given_parquet("mock_tt_r12", c_tt, [{"h3_res12": "100::BIGINT", "h3_res9": "10::BIGINT"}])

@@ -1,7 +1,7 @@
 # config/contracts/contract_compute_tt_matrix_res12.yaml
-# VERSION ID: 03
+# VERSION ID: 04
 document:
-  title: "GeoParquet Data Contracts - Hierarchical H3 Res 12 Valhalla Travel-Time Matrix & Edges (Stage 35)"
+  title: "GeoParquet Data Contracts - Hierarchical H3 Res 12 Valhalla Travel-Time Matrix & Edges (Stage 38)"
   description: "Contrats SSOT de l'étape compute_tt_matrix_res12 (res12_tt_matrix et res12_tt_edges routés depuis anchor_res11_h3_res12 et anchor_res9_h3_res12 avec séparation Tram/Bus/SNCB, tt1/tt2/delta_tt3_tt1, mode transit et quiet_tram_access_ratio) [REG-VAL-05] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
 
 contracts:
@@ -9,7 +9,7 @@ contracts:
     executor: "exec_compute_tt_matrix_res12"
     theme: "routing"
     type: "tt_matrix"
-    file_pattern: "35_compute_tt_matrix_res12/res12_tt_matrix.parquet"
+    file_pattern: "38_compute_tt_matrix_res12/res12_tt_matrix.parquet"
     metadata:
       target_crs: "None"
       geometry: "None (Tabular H3 Res 12 Travel-Time Matrix)"
@@ -110,7 +110,7 @@ contracts:
     executor: "exec_compute_tt_matrix_res12"
     theme: "routing"
     type: "tt_edges"
-    file_pattern: "35_compute_tt_matrix_res12/res12_tt_edges.parquet"
+    file_pattern: "38_compute_tt_matrix_res12/res12_tt_edges.parquet"
     metadata:
       target_crs: "None"
       geometry: "None (Tabular 100% Flat H3 Res 12 Travel-Time Graph)"

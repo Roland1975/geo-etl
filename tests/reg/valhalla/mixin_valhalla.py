@@ -1,5 +1,5 @@
 # tests/reg/valhalla/mixin_valhalla.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 from typing import Any, Dict, Tuple
@@ -9,6 +9,7 @@ import shapely.wkb
 
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import get_stage_run_dir
+from executors.exec_backprop_tt_edges_res12 import run as run_backprop_tt_edges_res12
 from executors.exec_prep_origins_res11 import run as run_prep_origins_res11
 from executors.exec_prep_targets_0d_point import run as run_prep_targets_0d_point
 from executors.exec_prep_targets_1d_line import run as run_prep_targets_1d_line
@@ -17,6 +18,12 @@ from executors.exec_prep_targets_2d_multi_street import (
 )
 from executors.exec_prep_targets_2d_single_street import (
     run as run_prep_targets_2d_single_street,
+)
+from executors.exec_probe_regional_macro_routes import (
+    run as run_probe_regional_macro_routes,
+)
+from executors.exec_route_valhalla_sparse_res11 import (
+    run as run_route_valhalla_sparse_res11,
 )
 from tests.base_test import BaseValhallaTest
 
@@ -160,3 +167,42 @@ class ValhallaSuiteMixin(BaseValhallaTest):
         assert r_s1 == ("bld_school_1", 1, True, "R1_1_AT_RES11")
         r_sn = self.db.execute(f"SELECT entity_id, n_adjacent_streets, has_path_crossing FROM read_parquet('{t2d_sn_pq.as_posix()}')").fetchone()
         assert r_sn == ("lu_park_1", 2, True)
+
+    def verify_routing_stages_35_to_37(self, run_dir: Path) -> None:
+        """[REG-VAL-05] Validates DAG stages 35 -> 36 -> 37 and their GeoParquets + ASCII reports."""
+        p30 = get_stage_run_dir(self.config, run_dir, "prep_origins_res11")
+        p31 = get_stage_run_dir(self.config, run_dir, "prep_targets_0d_point")
+        p32 = get_stage_run_dir(self.config, run_dir, "prep_targets_1d_line")
+        p33 = get_stage_run_dir(self.config, run_dir, "prep_targets_2d_single_street")
+        p34 = get_stage_run_dir(self.config, run_dir, "prep_targets_2d_multi_street")
+        p35 = get_stage_run_dir(self.config, run_dir, "route_valhalla_sparse_res11")
+        p36 = get_stage_run_dir(self.config, run_dir, "probe_regional_macro_routes")
+        p37 = get_stage_run_dir(self.config, run_dir, "backprop_tt_edges_res12")
+        deps_30_34 = {
+            "prep_origins_res11": p30,
+            "prep_targets_0d_point": p31,
+            "prep_targets_1d_line": p32,
+            "prep_targets_2d_single_street": p33,
+            "prep_targets_2d_multi_street": p34,
+        }
+        run_route_valhalla_sparse_res11(self.config, run_dir, "route_valhalla_sparse_res11", deps_30_34)
+        run_probe_regional_macro_routes(self.config, run_dir, "probe_regional_macro_routes", deps_30_34)
+        deps_37 = {**deps_30_34, "route_valhalla_sparse_res11": p35, "probe_regional_macro_routes": p36}
+        run_backprop_tt_edges_res12(self.config, run_dir, "backprop_tt_edges_res12", deps_37)
+
+        pq_35 = p35 / "sparse_edges_res11.parquet"
+        pq_36_mac = p36 / "macro_edges_res9.parquet"
+        pq_36_prb = p36 / "transit_hub_probes_res9.parquet"
+        pq_37 = p37 / "res12_tt_edges.parquet"
+        assert pq_35.exists() and pq_36_mac.exists() and pq_36_prb.exists() and pq_37.exists()
+        assert (p35 / "reports/01_report_valhalla_sparse_and_shortcircuits.txt").exists()
+        assert (p36 / "reports/01_report_macro_routes_and_transit_probes.txt").exists()
+        assert (p37 / "reports/01_report_backprop_res12_and_modes.txt").exists()
+        assert ParquetContractValidator.validate_file(self.db, pq_35, ParquetContractValidator.get_sparse_edges_res11_contract(), require_misc=False)
+        assert ParquetContractValidator.validate_file(self.db, pq_36_mac, ParquetContractValidator.get_macro_edges_res9_contract(), require_misc=False)
+        assert ParquetContractValidator.validate_file(self.db, pq_36_prb, ParquetContractValidator.get_transit_hub_probes_res9_contract(), require_misc=False)
+        assert ParquetContractValidator.validate_file(self.db, pq_37, ParquetContractValidator.get_tt_edges_res12_contract(), require_misc=False)
+        r35 = self.db.execute(f"SELECT COUNT(*), BOOL_OR(is_short_circuit_d0) FROM read_parquet('{pq_35.as_posix()}')").fetchone()
+        assert r35 is not None and int(r35[0]) > 0 and bool(r35[1]) is True
+        modes_37 = {r[0] for r in self.db.execute(f"SELECT DISTINCT mode FROM read_parquet('{pq_37.as_posix()}')").fetchall()}
+        assert {"pedestrian", "transit", "auto"}.issubset(modes_37)

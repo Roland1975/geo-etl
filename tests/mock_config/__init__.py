@@ -1,5 +1,5 @@
 # tests/mock_config/__init__.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 from pathlib import Path
 from typing import Any, Dict
@@ -54,6 +54,14 @@ TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
             "motorway", "trunk", "primary", "secondary", "tertiary", "residential",
             "living_street", "unclassified", "pedestrian", "service", "footway"
         ],
+    },
+    "route_valhalla_sparse_res11": {
+        "valhalla_api_url": "http://localhost:8002",
+        "valhalla_api_urls": ["http://localhost:8002", "http://localhost:8003"],
+    },
+    "probe_regional_macro_routes": {
+        "valhalla_api_url": "http://localhost:8002",
+        "valhalla_api_urls": ["http://localhost:8002", "http://localhost:8003"],
     },
     "compute_tt_matrix_res12": {
         "valhalla_api_url": "http://localhost:8002",

@@ -1,0 +1,11 @@
+# docs/v1.49/yaml/specs/tool/TOOL_DEVEX_03.yaml
+# VERSION ID: 02
+specifications:
+  - id: "TOOL-DEVEX-03"
+    perimeters:
+      - "DEVEX"
+      - "CONFIG"
+    title: "Overture Maps Data Lake Fetch (Default All 17 Schemas) & Raw Schema Audit CLI"
+    description: "Orchestrateur de téléchargement asynchrone (fetch_overture.py, téléchargeant par défaut l'intégralité des 17 schémas Overture en mode Data Lake, ou restreint via --lean / lean=1) et auditeur autonome de schémas/samples en streaming sur le Data Lake brut (audit_overture.py via make audit-overture). Découple formellement le Data Lake (source définie via --dataset et --release) du Data Mart (zone de traitement active_toi)."
+    implementation: "tools/fetch_overture.py & tools/audit_overture.py"
+    test_binding: "test_TOOL_DEVEX_03_fetch_override.py, test_TOOL_DEVEX_03_audit_raw_datalake.py"

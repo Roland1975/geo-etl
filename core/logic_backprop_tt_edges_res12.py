@@ -1,0 +1,166 @@
+# core/logic_backprop_tt_edges_res12.py
+# VERSION ID: 01
+
+import logging
+from pathlib import Path
+import time
+from typing import Any, Dict, List, Optional
+import duckdb
+
+from core.base_processor import BaseProcessor
+from core.mixins.backprop_tt_edges_res12 import BackpropRes12AuditMixin
+from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_execution import heartbeat_monitor, log_perf
+
+logger = logging.getLogger(__name__)
+_BACKPROP_SQL_DIR = Path("core/sql/backprop_tt_edges_res12")
+
+__all__ = ["BackpropTtEdgesRes12Processor"]
+
+
+class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
+    """
+    [REG-VAL-05], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31],
+    [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
+    100% SQL Vectorized Backpropagation Engine (res11/res9 -> res12) with ONEWAY Detour & Transit Synthesis.
+    """
+
+    def __init__(
+        self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
+    ) -> None:
+        super().__init__(conn, config=config, load_spatial=True)
+        self._routing_tuples_37_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
+
+    def _create_all_empty_outputs(self, out_edges_table: str) -> None:
+        """1. Generates a 0-row SSOT-typed table when upstream inputs are empty [GLOBAL-ARC-14]."""
+        self.conn.execute(f"DROP TABLE IF EXISTS {out_edges_table}")
+        self.create_empty_contract_relation(
+            out_edges_table, ParquetContractValidator.get_tt_edges_res12_contract(), is_view=False
+        )
+
+    def _build_backprop_edges_res12(
+        self,
+        origins_res11_expr: Optional[str],
+        origin_map_expr: Optional[str],
+        targets_0d_expr: Optional[str],
+        targets_1d_expr: Optional[str],
+        targets_2d_s1_expr: Optional[str],
+        targets_2d_sn_expr: Optional[str],
+        sparse_edges_expr: Optional[str],
+        macro_edges_expr: Optional[str],
+        out_edges_table: str,
+    ) -> int:
+        """1. Executes 01_prepare_backprop_targets.sql and 02_backprop_res12_edges.sql."""
+        self.get_routing_tuples_37_cfg()
+        if not origins_res11_expr or not origin_map_expr:
+            return 0
+        if not self.get_relation_columns(origins_res11_expr) or not self.get_relation_columns(origin_map_expr):
+            return 0
+
+        def _ensure_rel(expr: Optional[str], empty_name: str, contract: Dict[str, str]) -> str:
+            if expr and self.get_relation_columns(expr):
+                return expr
+            self.create_empty_contract_relation(empty_name, contract, is_view=True)
+            return empty_name
+
+        t0d_s = _ensure_rel(targets_0d_expr, "tmp_empty_37_t0d", ParquetContractValidator.get_targets_0d_point_res11_contract())
+        t1d_s = _ensure_rel(targets_1d_expr, "tmp_empty_37_t1d", ParquetContractValidator.get_targets_1d_line_res11_contract())
+        t2d_s1 = _ensure_rel(targets_2d_s1_expr, "tmp_empty_37_t2d_s1", ParquetContractValidator.get_targets_2d_single_street_contract())
+        t2d_sn = _ensure_rel(targets_2d_sn_expr, "tmp_empty_37_t2d_sn", ParquetContractValidator.get_targets_2d_multi_street_contract())
+        sp_s = _ensure_rel(sparse_edges_expr, "tmp_empty_37_sparse", ParquetContractValidator.get_sparse_edges_res11_contract())
+        mac_s = _ensure_rel(macro_edges_expr, "tmp_empty_37_macro", ParquetContractValidator.get_macro_edges_res9_contract())
+
+        walk_mps = float(self.config["backprop_tt_edges_res12.offset_walk_speed_mps"])
+        bike_mps = float(self.config["backprop_tt_edges_res12.offset_bike_speed_mps"])
+        auto_mps = float(self.config["backprop_tt_edges_res12.offset_auto_speed_mps"])
+        detour_f = float(self.config["backprop_tt_edges_res12.oneway_detour_factor"])
+        wait_pen_s = int(self.config["backprop_tt_edges_res12.transit_wait_penalty_sec"])
+        tram_mps = float(self.config["backprop_tt_edges_res12.transit_tram_rail_speed_mps"])
+        bus_mps = float(self.config["backprop_tt_edges_res12.transit_bus_speed_mps"])
+        cfg_max_edge = int(self.config["backprop_tt_edges_res12.max_edge_tt_sec"])
+        max_edge_sec = max([cfg_max_edge] + [int(p["contour"]) * 60 for p in self.config["global.routing_profiles"]])
+
+        s1 = (_BACKPROP_SQL_DIR / "01_prepare_backprop_targets.sql").read_text(encoding="utf-8")
+        self.conn.execute(
+            self.render_sql(
+                s1,
+                origins_res11_expr=origins_res11_expr,
+                targets_0d_expr=t0d_s,
+                targets_1d_expr=t1d_s,
+                targets_2d_s1_expr=t2d_s1,
+                targets_2d_sn_expr=t2d_sn,
+                sparse_edges_expr=sp_s,
+                offset_walk_mps=walk_mps,
+            )
+        )
+        n_tgts = self.conn.execute("SELECT COUNT(*) FROM tmp_bp_target_nodes").fetchone()
+        if not n_tgts or int(n_tgts[0]) == 0:
+            return 0
+
+        s2 = (_BACKPROP_SQL_DIR / "02_backprop_res12_edges.sql").read_text(encoding="utf-8")
+        self.conn.execute(
+            self.render_sql(
+                s2,
+                origin_map_expr=origin_map_expr,
+                sparse_edges_expr=sp_s,
+                macro_edges_expr=mac_s,
+                oneway_detour_factor=detour_f,
+                offset_walk_mps=walk_mps,
+                offset_bike_mps=bike_mps,
+                offset_auto_mps=auto_mps,
+                transit_wait_penalty_sec=wait_pen_s,
+                transit_tram_rail_speed_mps=tram_mps,
+                transit_bus_speed_mps=bus_mps,
+                max_edge_tt_sec=max_edge_sec,
+                out_edges_table=out_edges_table,
+            )
+        )
+        res_cnt = self.conn.execute(f"SELECT COUNT(*) FROM {out_edges_table}").fetchone()
+        return int(res_cnt[0]) if res_cnt else 0
+
+    def process_backprop_edges_res12(
+        self,
+        origins_res11_expr: Optional[str],
+        origin_map_expr: Optional[str],
+        targets_0d_expr: Optional[str],
+        targets_1d_expr: Optional[str],
+        targets_2d_s1_expr: Optional[str],
+        targets_2d_sn_expr: Optional[str],
+        sparse_edges_expr: Optional[str],
+        macro_edges_expr: Optional[str],
+        out_edges_table: str,
+        reports_out_dir: Optional[Path] = None,
+    ) -> List[Path]:
+        """1. Executes vectorized Res 11/9 -> Res 12 travel-time backpropagation and ASCII audit."""
+        t0 = time.time()
+        with heartbeat_monitor("37.1 Vectorized Backpropagation (Res 11/9 -> Res 12) & Transit Synthesis", "backprop_tt_edges_res12"):
+            if self._build_backprop_edges_res12(
+                origins_res11_expr,
+                origin_map_expr,
+                targets_0d_expr,
+                targets_1d_expr,
+                targets_2d_s1_expr,
+                targets_2d_sn_expr,
+                sparse_edges_expr,
+                macro_edges_expr,
+                out_edges_table,
+            ) == 0:
+                logger.warning("[GLOBAL-ARC-14] Empty state detected in backprop_tt_edges_res12.")
+                self._create_all_empty_outputs(out_edges_table)
+                return []
+        log_perf(
+            "37.1 Vectorized Backpropagation (Res 11/9 -> Res 12) & Transit Synthesis",
+            t0,
+            "backprop_tt_edges_res12",
+            conn=self.conn,
+        )
+
+        export_key = (
+            "backprop_tt_edges_res12.export_ascii_reports"
+            if "backprop_tt_edges_res12.export_ascii_reports" in self.config
+            else "global.export_parquet"
+        )
+        if bool(self.config[export_key]) and reports_out_dir is not None:
+            _, rep_txt = self.generate_backprop_res12_audit_report(reports_out_dir, out_edges_table)
+            return [rep_txt]
+        return []

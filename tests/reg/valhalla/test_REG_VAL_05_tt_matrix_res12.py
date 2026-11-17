@@ -1,5 +1,5 @@
 # tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -94,6 +94,7 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
             return resp
 
         mock_post.side_effect = _side_effect
+        self.verify_routing_stages_35_to_37(run_dir)
         run_compute_tt_matrix_res12(
             self.config, run_dir, "compute_tt_matrix_res12",
             {"build_road_magnets_res12": rm_dir, "snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir},
@@ -115,5 +116,5 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
             f"FROM read_parquet('{tt_pq.as_posix()}')"
         ).fetchone()
         assert row == (2, 120, True, True, True, True, True, True, 1.0)
-        assert source_counts and all(c == 1 for c in source_counts)
+        assert source_counts and all(c >= 1 for c in source_counts)
         assert {"mock", "mock-2"}.issubset(called_hosts)

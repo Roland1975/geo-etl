@@ -1,0 +1,56 @@
+# config/contracts/contract_probe_regional_macro_routes.yaml
+# VERSION ID: 01
+document:
+  title: "GeoParquet Data Contracts - Regional Macro K-NN Routes & Multimodal Hub Probes Res 9 (Stage 36)"
+  description: "Contrats SSOT 2-Tables de l'étape probe_regional_macro_routes : macro_edges_res9 (routage depuis les ancres parentes parent_res9 vers les K cibles macro régionales sncb_rail, hospital, town_hall, motorway_onramp, primary_road, secondary_road) et transit_hub_probes_res9 (sonde parallèle /route multimodal vs auto vers le hub central) [REG-VAL-05] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
+
+contracts:
+  - contract_id: "macro_edges_res9"
+    executor: "exec_probe_regional_macro_routes"
+    theme: "routing"
+    type: "macro_edges_res9"
+    file_pattern: "36_probe_regional_macro_routes/macro_edges_res9.parquet"
+    metadata:
+      target_crs: "None"
+      geometry: "None (Tabular 100% Flat H3 Res 9 Regional Macro Travel-Time Graph)"
+      cardinality: "1:M per (parent_res9, target_res11, mode, entity_id)"
+    columns:
+      - name: "parent_res9"
+        type: "BIGINT"
+      - name: "origin_res11"
+        type: "BIGINT"
+      - name: "target_res11"
+        type: "BIGINT"
+      - name: "macro_cat"
+        type: "VARCHAR"
+      - name: "tuple_slug"
+        type: "VARCHAR"
+      - name: "entity_id"
+        type: "VARCHAR"
+      - name: "mode"
+        type: "VARCHAR"
+      - name: "travel_time_sec"
+        type: "SMALLINT"
+      - name: "network_dist_m"
+        type: "INTEGER"
+
+  - contract_id: "transit_hub_probes_res9"
+    executor: "exec_probe_regional_macro_routes"
+    theme: "routing"
+    type: "transit_hub_probes_res9"
+    file_pattern: "36_probe_regional_macro_routes/transit_hub_probes_res9.parquet"
+    metadata:
+      target_crs: "None"
+      geometry: "None (Tabular 1:1 H3 Res 9 Multimodal vs Auto Hub Probe)"
+      cardinality: "1:1 per evaluated H3 Resolution 9 parent cell"
+    columns:
+      - name: "parent_res9"
+        type: "BIGINT"
+      - name: "origin_res11"
+        type: "BIGINT"
+      - name: "tt_transit_hub_s"
+        type: "SMALLINT"
+      - name: "tt_auto_hub_s"
+        type: "SMALLINT"
+      - name: "tc_vs_car_ratio"
+        type: "DOUBLE"

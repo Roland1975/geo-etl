@@ -1,5 +1,5 @@
 # core/audit/utils_contract_validator.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import logging
 from pathlib import Path
@@ -95,14 +95,24 @@ def validate_parquet_file_contract(
         is_wide_res11 = "h3_res11" in expected_contract and "h3_res12" not in expected_contract
         is_res12 = "h3_res12" in expected_contract and "entity_role" not in expected_contract
         is_div_bridge = "h3_cell" in expected_contract and "hierarchy_level" in expected_contract
-        is_prep_flat = any(k in expected_contract for k in ("origin_res11", "target_res11", "target_node_id"))
+        is_prep_flat = any(
+            k in expected_contract for k in ("origin_res11", "target_res11", "target_node_id", "parent_res9")
+        )
         z_order_col = (
-            "origin_res11"
-            if ("origin_res11" in expected_contract and "h3_res12" not in expected_contract)
+            "parent_res9"
+            if "parent_res9" in expected_contract
             else (
-                "target_node_id"
-                if "target_node_id" in expected_contract
-                else ("target_res11" if ("target_res11" in expected_contract and "entry_strategy" not in expected_contract) else "")
+                "origin_res11"
+                if ("origin_res11" in expected_contract and "h3_res12" not in expected_contract)
+                else (
+                    "target_node_id"
+                    if "target_node_id" in expected_contract
+                    else (
+                        "target_res11"
+                        if ("target_res11" in expected_contract and "entry_strategy" not in expected_contract)
+                        else ""
+                    )
+                )
             )
         )
         if is_flat_h3 or is_wide_res11 or is_wide_res12 or is_div_bridge or is_prep_flat:

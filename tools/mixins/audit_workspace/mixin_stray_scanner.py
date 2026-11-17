@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_stray_scanner.py
-# VERSION ID: 19
+# VERSION ID: 20
 
 from pathlib import Path
 import shutil
@@ -61,6 +61,9 @@ EXPECTED_MIXIN_SUBDIRS: Tuple[str, ...] = (
     "core/mixins/prep_targets_1d_line",
     "core/mixins/prep_targets_2d_single_street",
     "core/mixins/prep_targets_2d_multi_street",
+    "core/mixins/route_valhalla_sparse_res11",
+    "core/mixins/probe_regional_macro_routes",
+    "core/mixins/backprop_tt_edges_res12",
     "core/mixins/compute_tt_matrix_res12",
     "core/mixins/build_wide_feature_table_res12",
     "executors/mixins/base_executor",
