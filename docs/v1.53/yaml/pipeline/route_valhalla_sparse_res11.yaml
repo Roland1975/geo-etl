@@ -1,5 +1,5 @@
 # docs/v1.53/yaml/pipeline/route_valhalla_sparse_res11.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
   title: "GEO ETL Pipeline - Route Valhalla Sparse Res 11 & d=0 Short-Circuit"
   description: "Interrogation Dual-Valhalla Round-Robin (/sources_to_targets) sur le graphe creux H3 Résolution 11 pilotée par les colonnes walk_s_m, bike_s_m, tc_s_m, auto_s_m et knn_quota de routing_tuples_cfg.csv avec mutualisation par ancre routière unique anchor_res11 et court-circuit mathématique d=0 lorsque origin_res11 == target_res11 [REG-VAL-05] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-39] [GLOBAL-ARC-43] [GLOBAL-ARC-44] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
@@ -23,10 +23,10 @@ steps:
         description: "Liste des endpoints HTTP Valhalla interrogés en Round-Robin (valhalla:8002, valhalla-2:8002)."
       - key: "route_valhalla_sparse_res11.valhalla_io_workers"
         tag: "[REG-VAL-05]"
-        description: "Nombre de workers HTTP parallèles (32) dédiés aux requêtes /sources_to_targets."
+        description: "Nombre de workers HTTP parallèles (24) dédiés aux requêtes /sources_to_targets."
       - key: "route_valhalla_sparse_res11.max_local_targets"
         tag: "[REG-VAL-05]"
-        description: "Plafond de cibles locales distinctes (220) évaluées par bloc h3_res8."
+        description: "Plafond de cibles locales distinctes (250) évaluées par bloc h3_res8."
       - key: "route_valhalla_sparse_res11.post_valhalla_reject_warn_pct"
         tag: "[REG-VAL-05]"
         description: "Seuil d'alerte d'audit (35.0 %) sur le taux de rejet post-Valhalla hors budget temps."

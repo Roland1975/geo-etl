@@ -1,5 +1,5 @@
 # docs/v1.53/prompt_initio.txt
-# VERSION ID: 28
+# VERSION ID: 29
 ================================================================================
 [ META-PROMPT INITIO : REFONTE DATA-DRIVEN *_cfg.csv EN 8 OM & WORKFLOW NATIF AGY CLI — GEO-ETL v1.53 ]
 ================================================================================
@@ -10,7 +10,7 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-# ORDRE DE MISSION — AUDIT FINAL DE LA REFONTE (v1.53) : LOT 4 (`audit_lot_4_remediation`) — Remédiation Chirurgicale In-Place, Sacralisation Bijective Specs/Tests `1:1`, Non-Régression `4/4 OK` & Re-Validation End-to-End `uccle_churchill` (`00` $\rightarrow$ `52`)
+# ORDRE DE MISSION — AUDIT FINAL DE LA REFONTE (v1.53) : LOT 5 (`audit_lot_5_scaleup_brussels`) — Audit de Scalabilité `toi=brussels` ($\times 38$ / BBOX $\times 108$), Calibrage Paramétrique `.ini`, Couverture Finale Specs/Tests & Handoff CQRS `geo-etl-qa` (`[GLOBAL-ARC-34]`)
 
 [CARTOGRAPHIE GLOBALE DE L'AUDIT FINAL EN 5 LOTS ORTHOGONAUX & SÉQUENCE `make agy-inv` / `make agy-run`]
 L'audit complet post-refonte `v1.53` est découpé en **5 lots orthogonaux** dont les brouillons et rapports certifiés sont persistés dans `tmp/` :
@@ -20,279 +20,134 @@ L'audit complet post-refonte `v1.53` est découpé en **5 lots orthogonaux** don
 | **Lot 1** *(Terminé)* | `audit_lot_1_leg1_ssot` | `tmp/audit_report_lot_1_leg1_ssot.md` | **Lecture Seule** *(Diagnostic)* | Gouvernance SSOT/Contrats/Tests + Jambe 1 (`00`, `10`, `11`, `12`, `15`) | Certifié (`[LOT4-FIX-1.1]` à `[LOT4-FIX-1.4]`) |
 | **Lot 2** *(Terminé)* | `audit_lot_2_leg2_super_entity` | `tmp/audit_report_lot_2_leg2_super_entity.md` | **Lecture Seule** *(Diagnostic)* | Jambe 2 Super-Entity Res 12 (`18`, `19`, `20`, `21`), BOSA 3D, Nuisances & Marques | Certifié (`[LOT4-FIX-2.1]` à `[LOT4-FIX-2.4]`) |
 | **Lot 3** *(Terminé)* | `audit_lot_3_leg3_routing_wide` | `tmp/audit_report_lot_3_leg3_routing_wide.md` | **Lecture Seule** *(Diagnostic)* | Jambe 3 Routage & Wide (`30..34`, `35..37`, `38`, `52`), `LIKE` `_`, `32`, `36`, `52` | Certifié (`[LOT4-FIX-3.1]` à `[LOT4-FIX-3.5]`) |
-| **Lot 4** *(Actif)* | `audit_lot_4_remediation` | `tmp/draft_audit_lot_4.md` | **Remédiation Chirurgicale** | Correctifs *in-place* `[LOT4-FIX-1.1..3.5]` + 5 Specs YAML `docs/v1.53/` + 5 Tests `1:1` + `make check-q` (`4/4 OK`) + Run `0-52` `uccle_churchill` & `make export_validate` | `make agy-run om=audit_lot_4_remediation` *(chargé ci-dessous)* |
-| **Lot 5** | `audit_lot_5_scaleup_brussels` | `tmp/draft_audit_lot_5.md` | **Audit Scale-Up & CQRS** | Préparation montée en charge `toi=brussels` ($\times 38$ : RAM/CPU/Spill/Valhalla/Z-Order) & Handoff CQRS `geo-etl-qa` $\rightarrow$ `tmp/audit_report_lot_5_scaleup_brussels.md` | `make agy-inv om=audit_lot_5_scaleup_brussels draft=tmp/draft_audit_lot_5.md && make agy-run om=audit_lot_5_scaleup_brussels` |
+| **Lot 4** *(Terminé)* | `audit_lot_4_remediation` | `tmp/draft_audit_lot_4.md` | **Remédiation Chirurgicale** | Correctifs *in-place* `[LOT4-FIX-1.1..3.5]` + 5 Specs YAML `docs/v1.53/` + 5 Tests `1:1` + `make check-q` (`4/4 OK`, `101` tests) | Certifié (`101 passed`) |
+| **Lot 5** *(Actif)* | `audit_lot_5_scaleup_brussels` | `tmp/audit_report_lot_5_scaleup_brussels.md` | **Audit Scale-Up & CQRS** | Calibrage `.ini` `toi=brussels` + Run consolidé `0-52` `uccle_churchill` + Rapport de Scalabilité ($\times 38$ / BBOX $\times 108$) & Handoff CQRS `geo-etl-qa` | `make agy-run om=audit_lot_5_scaleup_brussels` *(chargé ci-dessous)* |
 
 ---
 
-## 0. Mode Opératoire & Garde-Fous Stricts d'Exécution (`audit_lot_4_remediation`)
-- **Mode ÉDITION IN-PLACE CHIRURGICALE sur `/app`** :
-  - Respect absolu des plafonds fractals (`config/ini/00_global.ini`) : `PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`.
-  - **Vigilance maximale sur les fichiers `NEAR` (édition strictement à iso-lignes)** :
-    * `core/sql/snap_facade_entities_res12/03_bosa_3d_and_final_tables.sql` (`119 / 120 L`, marge `1 L`) $\rightarrow$ doit rester à **`119 / 120 L`**,
-    * `core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql` (`117 / 120 L`, marge `3 L`) $\rightarrow$ doit rester à **`117 / 120 L`**,
-    * `core/logic_probe_regional_macro_routes.py` (`337 / 350 L`, marge `13 L`) $\rightarrow$ doit rester **`<= 345 / 350 L`**,
-    * `core/sql/build_division_store/03_reconcile_contours.sql` (`112 / 120 L`, marge `8 L`) $\rightarrow$ doit rester **`<= 112 / 120 L`**,
-    * `core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql` (`110 / 120 L`, marge `10 L`) $\rightarrow$ doit rester **`<= 112 / 120 L`**.
-  - Chaque fichier modifié voit son `# VERSION ID: XX` incrémenté (et chaque fichier créé démarre à `# VERSION ID: 01` sur sa ligne 2 après `# <chemin/relatif>`), suivi de `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK`).
-  - **Dossier de spécifications actif** : toutes les nouvelles spécifications YAML doivent être créées sous **`docs/v1.53/yaml/specs/reg/`** (ne jamais utiliser `docs/v1.53/`).
-  - **Sous-package de test `tests/reg/datalake/`** : créer `tests/reg/datalake/__init__.py` avec son en-tête 2 lignes (`# tests/reg/datalake/__init__.py` / `# VERSION ID: 01`) pour satisfaire `test_GLOBAL_ARC_31_guardrails.py` (ligne 57 : chaque sous-dossier de `tests/` doit posséder un `__init__.py` valide).
+## 0. Mode Opératoire & Règles d'Exécution (`audit_lot_5_scaleup_brussels`)
+- **Mode Audit de Scalabilité, Calibrage Paramétrique `.ini` & Validation Finale** :
+  - Appliquer les ajustements paramétriques `.ini` (et leurs descriptions miroirs dans `docs/v1.53/yaml/pipeline/*.yaml`) identifiés lors de l'investigation pour éliminer les goulots d'étranglement I/O et mémoire sur `toi=brussels` (`19`, `35`, `36`, `52`).
+  - Valider systématiquement via `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK` sur les `101` tests unitaires et méta-tests SSOT).
+  - Exécuter un run complet unifié `make activate aliases="0-52" toi=uccle_churchill && make etl && make export_validate` afin de figer une Time Capsule `ISO_*` unique contenant les `19` étapes (`00` à `52`) et les `21` rapports ASCII post-remédiation Lot 4 + calibrage Lot 5.
+  - **Livrable final sur disque** : rédiger le rapport complet de certification et de préparation `brussels` + Delta Contrat CQRS dans **`tmp/audit_report_lot_5_scaleup_brussels.md`**.
 
 ---
 
-## 1. Chantiers de Remédiation Chirurgicale (*In-Place*)
+## 1. Calibrage Paramétrique `.ini` & Alignement `docs/v1.53/yaml/pipeline/` pour `toi=brussels`
 
-### 1.1. Jambe 1 (`00` $\rightarrow$ `15` — `tmp/audit_report_lot_1_leg1_ssot.md` Section 3)
+1. **Étape `19` (`snap_facade_entities_res12`) — Granularité des micro-lots LPT `h3_res8` (`[GLOBAL-ARC-48]`)** :
+   - **Fichier 1 : `config/ini/snap_facade_entities_res12.ini` (`51 / 140 L` $\rightarrow$ `# VERSION ID: 02`)** :
+     * Passer `r8_micro_batch_size = 2` à **`r8_micro_batch_size = 4`** (ligne 29).
+     * *Justification mathématique* : dans `BatchConcurrencyMixin.compute_batches`, `waves_per_worker = max(1, math.ceil(len(items) / (max_workers * 4)))` et `dynamic_batch_size = max(1, min(int(micro_batch_size), waves_per_worker))`. Sur `brussels` (`45` blocs urbains RBC à `859` blocs BBOX `toi_brussels`), `r8_micro_batch_size = 4` divise par `2` le nombre d'invocations `ProcessPoolExecutor('spawn')` (`430 -> 215` sur la BBOX complète) et le nombre de petits fichiers Parquet intermédiaires (`3,870 -> 1,935` fichiers `chunk_*.parquet` dans `_CHUNK_TABLES`) tout en maintenant `>= 4` vagues de Work-Stealing LPT par worker sous le plafond `max_memory_per_thread = "3GB"`.
+   - **Fichier 2 : `docs/v1.53/yaml/pipeline/snap_facade_entities_res12.yaml` (`58 L` $\rightarrow$ `# VERSION ID: 02`)** :
+     * Mettre à jour la description de `snap_facade_entities_res12.r8_micro_batch_size` (ligne 26) de `(2)` à `(4)`.
 
-1. **`[LOT4-FIX-1.1]` — Sonde `PROBE_DIV_PARENTS_OUTSIDE_TOI` (`core/mixins/ingest_overture_transit/mixin_ingest_audit_report.py`, `149 / 350 L`, marge `201 L`)** :
-   - Ajouter le tag `[REG-DL-02]` dans la docstring de `IngestAuditReportMixin`.
-   - Dans `_compute_ingest_blindspot_probes` (L26–L38), conserver le comptage `n_out` des nœuds `divisions_division` dont la géométrie est hors BBOX TOI et ajouter le comptage `n_anc` des ancêtres hiérarchiques distincts (`h.division_id` dans `unnest(misc.hierarchy)`) non présents comme `id` direct dans `divisions_division.parquet` :
-     ```python
-            q_anc = (
-                f"SELECT COUNT(DISTINCT h.division_id) FROM ("
-                f"SELECT unnest(misc.hierarchy) AS h FROM read_parquet('{div_s}') "
-                f"WHERE misc.hierarchy IS NOT NULL) "
-                f"WHERE h.division_id IS NOT NULL AND h.division_id NOT IN (SELECT id FROM read_parquet('{div_s}'))"
-            )
-            r_anc = self.conn.execute(q_anc).fetchone()
-            n_anc = int(r_anc[0]) if r_anc else 0
-            probes.append(
-                ("PROBE_DIV_PARENTS_OUTSIDE_TOI", f"{n_out:,} outside nodes, {n_anc:,} hierarchy ancestors preserved", "OK")
-            )
-     ```
+2. **Étapes `35` (`route_valhalla_sparse_res11`) & `36` (`probe_regional_macro_routes`) — Calibrage HTTP Dual-Valhalla sous la contrainte matérielle `max_matrix_location_pairs = 2500`** :
+   - **Constat matériel critique dans `data/valhalla_tiles/valhalla.json`** :
+     * Les deux démons locaux `valhalla:8002` et `valhalla-2:8002` imposent `service_limits.{auto,bicycle,pedestrian}.max_matrix_location_pairs = 2500`.
+     * Un découpage `40 x 80 = 3,200` paires dépasse `2,500` et provoque un rejet immédiat `HTTP 400 {"error_code":150,"error":"Exceeded max locations: 2500.000000"}` !
+     * En revanche, le calibrage **`valhalla_matrix_src_chunk = 40`** et **`valhalla_matrix_tgt_chunk = 60`** (`40 * 60 = 2,400 <= 2,500` paires, soit `96 %` de la capacité matérielle maximale par requête) passe à `100 %` en `HTTP 200`, divise par **`4.8`** le nombre de requêtes HTTP `/sources_to_targets` par rapport à `20 x 25` (`500` paires), et divise par **`~2`** le temps de routage mesuré sur `valhalla` + `valhalla-2` (`1.81s` vs `3.56s` pour `26,374` arêtes).
+   - **Fichier 1 : `config/ini/route_valhalla_sparse_res11.ini` (`40 / 140 L` $\rightarrow$ `# VERSION ID: 02`)** :
+     * Passer `valhalla_io_workers = 24` (ligne 29), `valhalla_matrix_src_chunk = 40` (ligne 31), `valhalla_matrix_tgt_chunk = 60` (ligne 32) et `max_local_targets = 250` (ligne 33).
+   - **Fichier 2 : `config/ini/probe_regional_macro_routes.ini` (`41 / 140 L` $\rightarrow$ `# VERSION ID: 02`)** :
+     * Passer `valhalla_io_workers = 24` (ligne 29), `valhalla_matrix_src_chunk = 40` (ligne 31) et `valhalla_matrix_tgt_chunk = 60` (ligne 32).
+   - **Fichier 3 : `docs/v1.53/yaml/pipeline/route_valhalla_sparse_res11.yaml` (`52 L` $\rightarrow$ `# VERSION ID: 02`)** :
+     * Mettre à jour les valeurs documentées dans `ini_keys` : `valhalla_io_workers` (`(24)`, ligne 26) et `max_local_targets` (`(250)`, ligne 29).
 
-2. **`[LOT4-FIX-1.2]` — Préservation des segments ferroviaires SNCB (`standard_gauge`) en halo BBOX (`00` $\rightarrow$ `10` $\rightarrow$ `20`)** :
-   - **Fichier 1 : `core/mixins/ingest_overture_transit/mixin_ingest_rail_fallback.py` (`69 / 350 L`, marge `281 L`)** :
-     * Ajouter `[REG-DL-02]` dans la docstring de `IngestRailFallbackMixin`.
-     * Aux lignes 43–51, conserver le filtre de chevauchement d'enveloppe BBOX (`ST_XMax >= min_lon AND ST_XMin <= max_lon AND ST_YMax >= min_lat AND ST_YMin <= max_lat`) **sans** exiger `AND ST_Intersects(geometry, {toi_env})` (ce qui préserve les `3` segments SNCB `standard_gauge` du halo `h3_res8` de `uccle_churchill` tout en rejetant les segments hors BBOX comme `rail_out_toi` dans `test_REG_DL_01_semantic_mapping.py`), et calculer `centroid_geom` via :
-       ```python
-                extra_clauses.append(
-                    f"AND ST_XMax(geometry) >= {min_lon} AND ST_XMin(geometry) <= {max_lon} "
-                    f"AND ST_YMax(geometry) >= {min_lat} AND ST_YMin(geometry) <= {max_lat}"
-                )
-                centroid_geom = (
-                    f"CASE WHEN ST_Intersects(geometry, {toi_env}) "
-                    f"THEN ST_Intersection(geometry, {toi_env}) ELSE geometry END"
-                )
-       ```
-   - **Fichier 2 : `core/logic_build_entity_store.py` (`129 / 350 L`, marge `221 L`)** :
-     * Ajouter `[REG-DL-02]` dans la docstring de `SpatialIndexingProcessor`.
-     * Aux lignes 105–106, définir `clip_e` pour ne pas éliminer les segments `transit_route` (`SNCB_%`) situés dans le halo BBOX lorsque `ST_Intersects(ST_Multi(geometry), ST_GeomFromText('{bwkt}'))` est `FALSE` :
-       ```python
-        clip_e = (
-            f"CASE WHEN ST_Intersects(ST_Multi(geometry), ST_GeomFromText('{bwkt}')) "
-            f"THEN ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}')) ELSE ST_Multi(geometry) END"
-            if sk == "transit_route"
-            else f"ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}'))"
-        )
-       ```
-       et utiliser `{clip_e} AS clipped_wgs84` dans `CREATE TEMP TABLE tmp_rep_{sk}`.
-
-3. **`[LOT4-FIX-1.3]` — Déduplication anti-stacking H3 Res 15 par clés sémantiques (`Stage 12`)** :
-   - **Fichier 1 : `core/sql/filter_entity_store/01_dedup_points.sql` (`48 / 120 L`, marge `72 L`)** :
-     * Ajouter `[REG-FLT-DEDUP-02]` dans l'en-tête commentaire.
-     * Remplacer `CAST(to_json(misc) AS VARCHAR) AS misc_json` (L18) par `{dedup_key_expr} AS dedup_key` et `GROUP BY theme, type, dedup_cell, misc_json` (L34) par `GROUP BY theme, type, dedup_cell, dedup_key` (en ordonnant les agrégats `FIRST(id ORDER BY id ASC)`, `list(_resolved_entity_id ORDER BY id ASC)` pour un déterminisme strict).
-   - **Fichier 2 : `core/logic_filter_entity_store.py` (`150 / 350 L`, marge `200 L`)** :
-     * Ajouter `[REG-FLT-DEDUP-02]` dans la docstring de `SemanticFilteringProcessor`.
-     * Dans `process_feature` (avant `if csv_dedup > 0:`), construire dynamiquement `dedup_key_expr` en sondant les colonnes `misc.*` réellement présentes dans `{source_expression}` :
-       - Pour `addresses_address` (`schema_key == "addresses_address"`) : tester dans l'ordre `("misc.postcode", "misc.street_fr", "misc.street", 'misc."number"', "misc.unit")` (préserve 100 % des boîtes BOSA `unit` distinctes tout en fusionnant deux doublons d'adresse strictement identiques).
-       - Pour `places_place`, `transit_stop` et tout autre schéma ponctuel : tester `(csv_d1 or "", str(row_cfg.get("preserve_dim2", "")).strip())` (ex: `("misc.basic_category", "misc.category")` pour `places_place`, `("misc.operator", "misc.route_type")` pour `transit_stop`).
-       - Concaténer les expressions existantes via `" || '|' || ".join(f"COALESCE(CAST({p} AS VARCHAR), '')" for p in valid_paths)` (avec repli sur `"CAST(to_json(misc) AS VARCHAR)"` uniquement si aucun chemin candidat n'existe dans `{source_expression}`), et passer `dedup_key_expr=dedup_key_expr` à `self.render_sql(...)`.
-
-4. **`[LOT4-FIX-1.4]` — Clip BBOX des buffers ponctuels `L5` pour `geom_wkb_wgs84` (`core/sql/build_division_store/03_reconcile_contours.sql`, `112 / 120 L`, marge `8 L`)** :
-   - Ajouter `[REG-DL-02]` dans le commentaire d'en-tête (L3).
-   - Aux lignes 95–111, envelopper la branche `ELSE` de `geom_wkb_wgs84` dans `ST_Intersection(..., ST_GeomFromText('{bbox_wkt}'))` à iso-lignes (`<= 112 / 120 L`) afin qu'aucun buffer ponctuel `L5` de `120 m` en bordure de TOI ne déborde sur une cellule H3 Res 9 orpheline de `L1..L4` :
-     ```sql
-    CASE
-        WHEN f.area_geom_wgs84 IS NOT NULL AND ST_IsEmpty(f.area_geom_wgs84) = FALSE
-            THEN ST_AsWKB(ST_Intersection(f.area_geom_wgs84, ST_GeomFromText('{bbox_wkt}')))
-        ELSE ST_AsWKB(
-            ST_Multi(
-                ST_Intersection(
-                    ST_Transform(
-                        ST_Buffer(
-                            ST_Transform(f.eff_geom_wgs84, 'OGC:CRS84', 'EPSG:3812', true),
-                            COALESCE(f.rule_buffer_m, {point_fallback_buffer_m})
-                        ),
-                        'EPSG:3812', 'OGC:CRS84', true
-                    ),
-                    ST_GeomFromText('{bbox_wkt}')
-                )
-            )
-        )
-    END AS geom_wkb_wgs84
-     ```
+3. **Étape `52` (`build_wide_feature_table_res12`) — Fenêtrage Z-Order (`z_order_window_size = 5000`)** :
+   - **Fichier 1 : `config/ini/build_wide_feature_table_res12.ini` (`36 / 140 L` $\rightarrow$ `# VERSION ID: 07`)** :
+     * Passer `z_order_window_size = 15000` à **`z_order_window_size = 5000`** (ligne 34) afin que chaque fenêtre Z-Order de `03_window_reachability.sql` ne scanne qu'une tranche contiguë de `5,000` origines Res 12 (~`4.0M` arêtes par fenêtre sur `brussels`), contenant le pic mémoire DuckDB de la CTE `win_min` sous `~350 MB` par fenêtre.
+   - **Fichier 2 : `docs/v1.53/yaml/pipeline/build_wide_feature_table_res12.yaml` (`47 L` $\rightarrow$ `# VERSION ID: 07`)** :
+     * Mettre à jour la description de `build_wide_feature_table_res12.z_order_window_size` (ligne 26) de `(15000 aimants Res 12)` à `(5000 aimants Res 12)`.
 
 ---
 
-### 1.2. Jambe 2 (`18` $\rightarrow$ `21` — `tmp/audit_report_lot_2_leg2_super_entity.md` Section 4)
+## 2. Structure et Contenu Exigés du Rapport `tmp/audit_report_lot_5_scaleup_brussels.md`
 
-1. **`[LOT4-FIX-2.1]` — Frontières de mots UTF-8 `[^a-z0-9à-ÿ]` & Garde d'homonymes sur le scoring des marques (`Stage 21`)** :
-   - **Fichier 1 : `core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql` (`110 -> 112 / 120 L`)** :
-     * Ajouter `[REG-SUPER-02]` à la ligne 3.
-     * Remplacer la ligne 19 (`JOIN active_brands b ON p.clean_label != '' AND strpos(p.clean_label, b.pat) > 0`) par :
-       ```sql
-    FROM tmp_daas_pois p
-    JOIN active_brands b ON p.clean_label != ''
-      AND regexp_matches(p.clean_label, '(^|[^a-z0-9à-ÿ])' || regexp_replace(b.pat, '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9à-ÿ])')
-      AND (p.has_explicit_brand OR p.clean_label = b.pat OR b.pat NOT IN ('di', 'paul', 'casa', 'action', 'boss', 'levi', 'circus', 'kik', 'netto'))
-    GROUP BY 1
-       ```
-   - **Fichier 2 : `config/csv/brands_affluence_cfg.csv` (`136 L` $\rightarrow$ `136 L`)** :
-     * Incrémenter `# VERSION ID: 02`.
-     * Mettre à jour L26 (`farm,premium,85.0,false,super_magnet_index,core/logic_build_daas_index_res12.py`), L96 (`extra shop,discount,20.0,true,super_magnet_index,core/logic_build_daas_index_res12.py`) et L129 (`ria money,discount,20.0,true,super_magnet_index,core/logic_build_daas_index_res12.py`).
+Rédiger dans **`tmp/audit_report_lot_5_scaleup_brussels.md`** le rapport final de certification et de préparation `toi=brussels` structuré selon les 3 grandes sections suivantes :
 
-2. **`[LOT4-FIX-2.2]` — Union de `ST_Boundary(geometry)` des polygones ferroviaires (`cls_val = 'railway'`) dans `rl_r8` (`core/sql/compute_local_nuisances_res12/01_local_nuisances_and_perimeters.sql`, `95 -> 98 / 120 L`)** :
-   - Ajouter `[REG-SUPER-02]` à la ligne 3.
-   - Remplacer la CTE `rl_r8` (L18–L21) par :
-     ```sql
-rl_r8 AS (
-    SELECT r8, ST_Union_Agg(g) AS g FROM (
-        SELECT r8, geometry AS g FROM tmp_nuis_routes WHERE route_type IN ({rl_vals}) AND geometry IS NOT NULL
-        UNION ALL SELECT r8, ST_Boundary(geometry) AS g FROM tmp_nuis_polys WHERE cls_val = 'railway' AND geometry IS NOT NULL
-    ) GROUP BY 1
-),
-     ```
+### Section 1 — Modélisation Quantitative du Passage `uccle_churchill` $\rightarrow$ `brussels` (Cible RBC $\times 38$ vs Stress-Test BBOX Rectangulaire `toi_brussels` $\times 108$)
+Dresser la table comparative complète entre :
+1. **Référence Certifiée `uccle_churchill` (`[4.3400, 50.8080, 4.3750, 50.8180]`, ~`2.74 km²`)** :
+   - `41` cellules H3 Res 9 habitées (`45` dans `division_h3_res9_bridge.parquet`, `11` blocs H3 Res 8 dans `19`, `7` blocs avec origines dans `30..36`),
+   - `2,474` aimants routiers H3 Res 12 (`3,068` segments `1:N` dans `road_topology_res12.parquet`), `823` origines H3 Res 11 (`compression = 3.01x`),
+   - `24,434` adresses BOSA, `5,987` bâtiments bruts (`5,552` indexés $\ge 15\text{ m}^2$, `5,551` dans `building_3d_bosa_res12.parquet`), `2,843` POIs bruts (`633` filtrés), `165` `base_land_use` (`231` fragments filtrés), `11,685` lignes dans `super_magnet_features.parquet`,
+   - `354` ancres cibles `target_res11` mutualisées (`639` cibles `0D`, `66` cibles `1D`, `44` cibles `2D single-street`, `89` cibles `2D multi-street`),
+   - `522,181` arêtes `sparse_edges_res11.parquet` (`1.65 MB`), `1,721` arêtes `macro_edges_res9.parquet` + `44` sondes `transit_hub_probes_res9.parquet`, **`2,075,272` arêtes `res12_tt_edges.parquet`** (`6.18 MB`),
+   - `res12_tt_matrix.parquet` (`2,474 x 47`), `wide_feature_bool_res12.parquet` (`2,474 x 1,883`, `430.9 KB`), `wide_feature_count_res12.parquet` (`2,474 x 1,886`, `783.2 KB`),
+   - Temps total d'exécution (`00..52`) : **~`39s` à `48s`** (`~14s` sur `00..34`, `~25s` sur `35..52`), pic RAM conteneur `geo-etl` : **`~8.18 GB`** (`valhalla` : `~6.75 GB`).
+2. **Projection Cible Urbaine Région de Bruxelles-Capitale ($\times 38$, ~`162 km²`)** :
+   - ~`1,600` cellules H3 Res 9 (~`45` blocs H3 Res 8), ~`95,000` aimants H3 Res 12, ~`30,000` origines H3 Res 11, ~`250,000` bâtiments, ~`75M` à `85M` d'arêtes dans `res12_tt_edges.parquet` (~`240 MB` ZSTD).
+3. **Mesure Empirique sur le Data Lake `data/in/overture/2026-10-21.0/brussels` (BBOX Rectangulaire `toi_brussels = [4.2200, 50.7000, 4.5200, 50.9300]`, `21.2 km x 25.6 km = 542 km²`, $\times 107.8$)** :
+   - Volumétrie réelle mesurée sur disque (`ISO_20261107T001339` / `data/in/overture/2026-10-21.0/brussels`) :
+     * `1,075,587` adresses BOSA (`1,075,581` en `12`), `461,426` bâtiments bruts (`398,933` en `10`, `428,696` fragments en `12`), `102,878` POIs bruts (`28,144` filtrés en `12`), `30,903` `base_land_use` (`37,205` fragments en `12`), `127,582` segments routiers (`123,358` en `12`), `5,227` arrêts GTFS (`4,955` en `12`), `2,925` routes GTFS (`48,529` fragments clippés en `12`),
+     * `6,127` cellules H3 Res 9 dans `division_h3_res9_bridge.parquet` (`34,992` lignes, `542` contours `L1..L5`),
+     * **`266,702` aimants H3 Res 12**, **`92,193` origines H3 Res 11**, **`4,904` cellules H3 Res 9 habitées** et **`859` blocs H3 Res 8** (~`200M` à `240M` d'arêtes attendues dans `res12_tt_edges.parquet` sur la BBOX complète).
 
-3. **`[LOT4-FIX-2.3]` — Normalisation `COALESCE(u.h3_res12, 0)` & `COALESCE(u.h3_res11, 0)` à iso-lignes (`core/sql/snap_facade_entities_res12/03_bosa_3d_and_final_tables.sql`, `119 / 120 L` $\rightarrow$ `119 / 120 L`)** :
-   - Ajouter `[REG-WIDE-02]` à la ligne 3.
-   - Remplacer strictement la ligne 117 à iso-lignes (`119 / 120 L`) par :
-     ```sql
-    COALESCE(u.h3_res12, 0)::BIGINT AS h3_res12, COALESCE(u.h3_res11, 0)::BIGINT AS h3_res11, u.h3_res9::BIGINT AS h3_res9, COALESCE(m.div_hash_id, rd.div_hash_id, 0)::BIGINT AS div_hash_id, u.dist_centroid_m::DOUBLE AS dist_centroid_m, u.dist_facade_m::DOUBLE AS dist_facade_m
-     ```
+### Section 2 — Audit Détaillé des 5 Points Critiques de Scalabilité (RAM / CPU / Spill / Valhalla HTTP / PyArrow)
+1. **Point 1 (`10`, `11`, `19`) — Pools `Spawn ProcessPoolExecutor` (`[GLOBAL-ARC-48]`) & Confinement Asymétrique (`[GLOBAL-ARC-42]`)** :
+   - Analyse de `core/engine.py` (`get_duckdb_connection`), `core/base_mapreduce_processor.py` (`init_worker_connection`) et `core/mixins/base_mapreduce/mixin_batch_concurrency.py` (`compute_batches`, `run_spawn_process_pool`) :
+     * En profil `very_aggressive` (`cpu_max_workers=30`, `max_memory_per_thread="3GB"`, `max_memory_global="96GB"`), chaque worker `spawn` reçoit `PRAGMA memory_limit='3GB'`, `PRAGMA threads=1`, `pa.set_cpu_count(1)`, `pa.set_io_thread_count(1)` et un dossier de spill dédié `data/temp_spill/<context_id>` purgé dans `finally` à la fermeture (`TrackedDuckDBConnection.close()`).
+     * Somme maximale théorique des 30 workers : `30 * 3 GB = 90 GB <= 96 GB` (et en pratique mesurée sur `brussels` en étapes `10`, `11`, `19` : pic conteneur `geo-etl` de **`11.30 GB`** à `30.6` cœurs CPU pour `1,755,454` géométries indexées en `14.4s`, `1,918,900` fragments clippés en `14.3s`, et `859` blocs `h3_res8` snappés en **`33.30s`** !).
+     * Impact de `r8_micro_batch_size = 4` dans `snap_facade_entities_res12.ini` : réduction de `430 -> 215` lots sur la BBOX `brussels` (`12` lots sur la cible RBC `45` blocs).
+2. **Point 2 (`20`, `21`, `33`, `34`) — Jointures Spatiales Halo H3 Res 8 (`k=3`) & Périmètres 2D** :
+   - Preuve ligne par ligne de l'absence totale de produit cartésien :
+     * **Étape `20` (`01_local_nuisances_and_perimeters.sql`)** : pré-agrégation géométrique `ST_Union_Agg` par cellule `r8` (`mw_r8..ae_r8`), union sur le disque `h3_grid_disk_udf(h3_res8, 3)` (`37` cellules `r8` par bloc dans `local_u`), puis jointure de hachage pure `FROM tmp_road_magnets m LEFT JOIN local_u u ON m.h3_res8 = u.h3_res8`. Temps mesuré empiriquement sur les **`266,702` aimants de `brussels`** : **`27.10s`** (~`9.5s` sur la cible RBC `95,000` aimants).
+     * **Étape `21` (`01_morpho_and_road_canopy.sql` & `02_socio_and_super_magnet_index.sql`)** : `0` jointure spatiale ; uniquement des jointures de hachage entières sur `h3_res9`, `h3_res12` et `magnet_id` (`h3_grid_disk_udf(h3_res9, 1)` et `k=3`).
+     * **Étapes `33` & `34` (`01_poly_perimeter_candidates.sql`)** :
+       1. Élagage sémantique amont dans `_prepare_2d_master_sources` / `_prepare_2d_multi_sources` (`WHERE UPPER(TRIM(cfg.geom_family)) = '2D_POLY' AND LOWER(TRIM(cfg.enabled)) = 'true'`) qui réduit les `398,933` bâtiments + `37,205` `base_land_use` de `brussels` à seulement **`7,721` polygones `2D_POLY` qualifiés en `0.52s`** !
+       2. Pré-filtrage systématique par boîte englobante (`xmin/xmax/ymin/ymax`) avant chaque prédicat `ST_DWithin` / `ST_Within` dans `fac_links`, `courtyard_fb`, `poly_addrs` et `poly_segs`, et par équi-jointure `pa.entity_id = l.entity_id` dans `matched_r11` et `seg_r11`.
+3. **Point 3 (`35`, `36`) — Routage HTTP Valhalla Sparse Res 11 & Macro Res 9** :
+   - Modélisation du volume de requêtes `/sources_to_targets` et `/route` avec `max_local_targets = 250`, `valhalla_matrix_src_chunk = 40`, `valhalla_matrix_tgt_chunk = 60` (`2,400 <= 2,500` `max_matrix_location_pairs`) et `valhalla_io_workers = 24` en Round-Robin sur `valhalla:8002` + `valhalla-2:8002` :
+     * **Cible RBC Nominale ($\times 38$, ~`45` blocs `h3_res8`, ~`30,000` origines Res 11 $\approx 667$ origines/bloc, ~`1,600` parents Res 9)** :
+       - Étape `35` : `45` blocs $\times 3$ modes = `135` tâches `tasks_spec` ; par bloc et par mode, `ceil(667 / 40) = 17` tranches sources $\times$ `ceil(250 / 60) = 5` tranches cibles = `85` appels HTTP `/sources_to_targets` (`2,400` paires/appel), soit **`~11,475` requêtes HTTP** au total (~`4.5` à `6.5 min` sur Dual-Valhalla à `30–40 req/s` pour `2,400` paires).
+       - Étape `36` : `45` blocs $\times 3$ modes (`~36` parents Res 9/bloc $\rightarrow 1 \times 5 = 5$ appels/mode/bloc $\rightarrow ~675$ requêtes matricielles) + `1,600` sondes `/route` (`auto` + `multimodal`) $\rightarrow$ **~`45s` à `75s`**.
+     * **Stress-Test BBOX Rectangulaire `toi_brussels` ($\times 108$, `859` blocs `h3_res8`, `92,193` origines Res 11 $\approx 107.3$ origines/bloc, `4,904` parents Res 9)** :
+       - Étape `35` : `859` blocs $\times 3$ modes = `2,577` tâches ; par bloc et par mode, `ceil(107.3 / 40) = 3` tranches sources $\times$ `ceil(250 / 60) = 5` tranches cibles = `15` appels HTTP (contre `6 x 9 = 54` appels en `20 x 25`), soit **`~38,655` requêtes HTTP** (contre `~139,158` en `20 x 25`, gain `-72 %` d'appels HTTP, temps attendu ramené de `~75 min` à **`~16–22 min`** sur Dual-Valhalla).
+4. **Point 4 (`37`, `38`) — Rétropropagation Res 12 & Pivot SQL 47 Colonnes sur ~`80M` d'arêtes** :
+   - Analyse de l'empreinte mémoire DuckDB sous `max_memory_global = 96GB` (`mode = disk`, `temp_dir = data/temp_spill`) :
+     * **Étape `37` (`02_backprop_res12_edges.sql`)** :
+       - `tmp_bp_res11_edges` : déduplique `(origin_res11, target_res11, mode)` sur `~25M` d'arêtes Res 11 (`~800 MB` RAM).
+       - `ranked_res12` + `GROUP BY origin_res12, target_res12, mode ORDER BY origin_res12 ASC, target_res12 ASC, mode ASC` sur `~80M` d'arêtes Res 12 (`20` octets/ligne utiles : `8B + 8B + 2B + 4B + mode`, soit `~1.6 GB` de données brutes et **`~6.5 à 9.5 GB` de RAM DuckDB** pour le `row_number() OVER (PARTITION BY origin_res12, mode, primary_slug)` + `GROUP BY` + `ORDER BY`, ou `~18 à 25 GB` sur les `~216M` d'arêtes de la BBOX complète — largement sous la limite `96 GB` avec spill disque actif et export `ROW_GROUP_SIZE 100000`).
+     * **Étape `38` (`02_tt_matrix_and_edges.sql` & `03_tt_matrix_pivot.sql`)** :
+       - `tmp_tt_all_edges` (`~80M` d'arêtes, `~4.8 GB` en table temporaire DuckDB),
+       - `tmp_tt_entity_ranked` : filtre immédiatement sur `WHERE f.cat_key IS NOT NULL` (les `12` catégories DaaS représentent `< 15 %` des cibles) et élague à `QUALIFY rk <= 3` (`<= 95,000 * 4 modes * 12 cats * 3 = ~13.7M` lignes en entrée de `entity_best_all` $\rightarrow$ **`~3.4M` lignes** retenues dans `tmp_tt_entity_ranked`, `< 400 MB` RAM),
+       - `tmp_tt_pivot_aux` & `res12_tt_matrix` : agrégation `GROUP BY origin_res12` sur `95,000` lignes $\times$ `47` colonnes (`< 50 MB` RAM). Pic total étape `38` sur `brussels` : **`~8 à 12 GB` RAM** (`< 15 %` des `96 GB`).
+5. **Point 5 (`52`) — Fenêtrage Z-Order (`z_order_window_size = 5000`) & Matrice NumPy/PyArrow** :
+   - Calcul mathématique exact de l'empreinte RAM dans `core/mixins/build_wide_feature_table_res12/mixin_wide_res12_matrix.py` :
+     * Nombre de profils `(mode, c_min, c_dist)` évalués dans `prof_mats` :
+       - `pedestrian` : `3` contours (`5:400`, `10:800`, `15:1200`),
+       - `bicycle` : `3` contours (`5:1500`, `10:3000`, `15:4500`),
+       - `transit` : `2` contours (`15:5000`, `30:12000`),
+       - `auto` : `3` contours (`5:3000`, `10:6000`, `15:10000`),
+       - Total : **`11` matrices `np.int32`** dans `prof_mats` + **`1` matrice `local_mat` (`np.int32`)** = **`12` matrices `np.int32`**.
+     * Pour la **Cible RBC ($\times 38$ : `num_r12 = 100,000`, `num_slugs = 300`)** :
+       - `1` matrice `np.int32` = $100,000 \times 300 \times 4\text{ octets} = 120,000,000\text{ octets} = \mathbf{120.0\text{ MB}}$ (`114.44 MiB`),
+       - `prof_mats` (`11` profils) = $11 \times 120\text{ MB} = \mathbf{1.32\text{ GB}}$ (`+ 120 MB` pour `local_mat` = `1.44 GB`),
+       - Tables PyArrow finales (`wide_feature_count_res12` : `~1,900` cols `int32` $\approx 760\text{ MB}$ ; `wide_feature_bool_res12` : `~1,900` cols `bool` bit-packed $\approx 24\text{ MB}$) $\rightarrow$ Pic RAM Python/PyArrow total : **`~2.3 GB`**.
+     * Pour le **Stress-Test BBOX Rectangulaire `toi_brussels` ($\times 108$ : `num_r12 = 266,702`, `num_slugs = 300`)** :
+       - `1` matrice `np.int32` = $266,702 \times 300 \times 4\text{ octets} = \mathbf{320.04\text{ MB}}$,
+       - `prof_mats` (`11` profils) = $11 \times 320.04\text{ MB} = \mathbf{3.52\text{ GB}}$ (`+ 320 MB` `local_mat` + `~2.1 GB` PyArrow tables = **`~6.0 GB` RAM**).
+     * **Efficacité du fenêtrage Z-Order (`z_order_window_size = 5000`) dans `03_window_reachability.sql`** :
+       - Comme `res12_tt_edges.parquet` est physiquement trié par `ORDER BY origin_res12 ASC, target_res12 ASC, mode ASC` (`ROW_GROUP_SIZE = 100,000`), le prédicat `WHERE s.r12_idx BETWEEN {start_idx} AND {end_idx} AND e.origin_res12 BETWEEN {r12_lo} AND {r12_hi}` exploite les statistiques `min/max` des Row Groups Parquet pour ne lire que la tranche contiguë de `5,000` origines Res 12 (~`4.0M` arêtes par fenêtre, `20` fenêtres pour `100,000` aimants / `54` fenêtres pour `266,702` aimants), bornant la RAM DuckDB de `win_min` à **`< 350 MB`** par fenêtre.
 
-4. **`[LOT4-FIX-2.4]` — Pilotage Data-Driven de `01_morpho_and_road_canopy.sql` par `road_magnets_cfg.csv` (`Stage 21`)** :
-   - **Fichier 1 : `core/mixins/build_daas_index_res12/mixin_daas_index_variables.py` (`152 -> 158 / 350 L`)** :
-     * Ajouter `[REG-SUPER-02]` dans la docstring de `DaasIndexVariablesMixin`.
-     * Dans `_build_morpho_and_road_canopy`, charger `tmp_cfg_road_magnets` via :
-       ```python
-        rm_key = "build_road_magnets_res12.road_magnets_cfg_csv"
-        if rm_key not in self.config:
-            self.config[rm_key] = "config/csv/road_magnets_cfg.csv"
-        self.load_cfg_csv_to_temp_table(rm_key, "tmp_cfg_road_magnets")
-       ```
-     * Construire `sub_cls_e = "LOWER(COALESCE(CAST(r.misc.subclass AS VARCHAR), ''))" if "subclass" in m_keys else "''::VARCHAR"` (pour supporter les tables mockées sans champ `subclass` dans `misc`), mettre à jour `eff_road` (L100) avec `{'class': NULL::VARCHAR, 'subclass': NULL::VARCHAR} AS misc`, et passer `road_subclass_expr=sub_cls_e` à `self.render_sql(s1, ...)`.
-   - **Fichier 2 : `core/sql/build_daas_index_res12/01_morpho_and_road_canopy.sql` (`82 -> 80 / 120 L`)** :
-     * Ajouter `[REG-SUPER-02]` à la ligne 3.
-     * Remplacer les CTEs `segs` et `road_r9` (L36–L64) par la jointure sur `tmp_cfg_road_magnets` (`LOWER(TRIM(cfg.enabled)) = 'true'`, hors `sidewalk`/`crosswalk` via `{road_subclass_expr}`), ce qui exclut les trottoirs `footway` en `paving_stones` de `cobblestone_ratio` (`16.0% -> 0.6%`) et applique `stress_weight_30kmh` / `stress_weight_base` :
-       ```sql
-WITH segs AS (
-    SELECT
-        r.h3_cell AS h3_res9,
-        LOWER(TRIM(cfg.road_class)) AS road_class,
-        (LOWER(TRIM(cfg.is_calm_class)) = 'true') AS is_calm_cls,
-        TRY_CAST(cfg.stress_weight_base AS DOUBLE) AS w_base,
-        TRY_CAST(cfg.stress_weight_30kmh AS DOUBLE) AS w_30,
-        ST_Length(r.geometry) AS seg_len_m,
-        COALESCE({speed_expr}, TRY_CAST(cfg.default_speed_kmh AS INTEGER), {default_speed_case_sql})::INTEGER AS eff_spd,
-        COALESCE({cobble_expr}, FALSE) AS is_cobble,
-        (0.5 * CAST({has_surf_expr} AS INT) + 0.5 * CAST({has_spd_expr} AS INT)) AS tag_conf
-    FROM {road_src_expr} r
-    JOIN tmp_cfg_road_magnets cfg
-      ON (CASE WHEN LOWER(COALESCE(CAST(r.misc.class AS VARCHAR), '')) IN ('motorway', 'trunk')
-                    AND {road_subclass_expr} = 'link'
-               THEN LOWER(CAST(r.misc.class AS VARCHAR)) || '_link'
-               ELSE LOWER(COALESCE(CAST(r.misc.class AS VARCHAR), 'unclassified')) END) = LOWER(TRIM(cfg.road_class))
-    WHERE r.geometry IS NOT NULL AND LOWER(TRIM(cfg.enabled)) = 'true'
-      AND {road_subclass_expr} NOT IN ('sidewalk', 'crosswalk')
-),
-road_r9 AS (
-    SELECT
-        h3_res9,
-        ROUND(COALESCE(SUM(seg_len_m) FILTER (WHERE is_calm_cls OR eff_spd <= 30) / NULLIF(SUM(seg_len_m), 0.0), {fb_calm}), 4) AS calm_street_ratio,
-        ROUND(COALESCE(SUM(seg_len_m * CASE WHEN eff_spd <= 30 THEN w_30 ELSE w_base END) / NULLIF(SUM(seg_len_m), 0.0), {fb_stress}), 3) AS traffic_stress_index,
-        ROUND(COALESCE(SUM(seg_len_m) FILTER (WHERE is_cobble) / NULLIF(SUM(seg_len_m), 0.0), 0.0), 4) AS cobblestone_ratio,
-        ROUND(COALESCE(SUM(seg_len_m * tag_conf) / NULLIF(SUM(seg_len_m), 0.0), {fb_conf_road}), 4) AS conf_road_attrs
-    FROM segs
-    GROUP BY h3_res9
-),
-       ```
+### Section 3 — Synthèse Finale du Delta Contrat CQRS $\rightarrow$ `geo-etl-qa` (`[GLOBAL-ARC-34]`) & Commandes de Lancement `toi=brussels`
+Dresser les **4 tables exhaustives de référence** pour le handoff vers le dépôt aval `geo-etl-qa` :
+1. **Table 1 — Les `19` Étapes Actives du DAG (`00..52`)** : `idx`, `id` immuable, `executor`, GeoParquet produits (`37` tables physiques au total en comptant les `8` thèmes en `00/10/11/12` + `2` divisions en `00` + `6` tables en `15`), clés primaires et clauses `ORDER BY` Z-Order (`[GLOBAL-ARC-50]`).
+2. **Table 2 — Les `27` Contrats YAML SSOT (`config/contracts/`)** : chemin du contrat, `executor`, `contract_id` / tables couvertes, nombre de colonnes et types géométriques (`EPSG:3812` vs `OGC:CRS84` pour `15`).
+3. **Table 3 — Les `12` Référentiels Data-Driven `config/csv/*_cfg.csv` (`1,720` lignes métier)** : fichier CSV, nombre de lignes/colonnes, étape(s) consommatrice(s), `contract_ref` et `code_entrypoint`.
+4. **Table 4 — Les `21` Rapports d'Audit ASCII (`reports/*.txt`) & `19` Tables Parquet d'Audit (`reports/audit_*.parquet`)** : étape, chemin du rapport ASCII, table Parquet d'audit associée et sondes de diagnostic (`PROBE_*`) certifiées `OK` sur le run unifié `0-52` `uccle_churchill`.
+5. **Séquence CLI de Lancement Production `toi=brussels`** : commandes exactes de pré-vol, d'activation, d'exécution et d'export de validation (`make check-q`, `make activate aliases="0-52" toi=brussels && make etl && make export_validate`).
 
 ---
 
-### 1.3. Jambe 3 (`30` $\rightarrow$ `52` — `tmp/audit_report_lot_3_leg3_routing_wide.md` Section 4)
-
-1. **`[LOT4-FIX-3.1]` — Remplacement à iso-lignes des 14 occurrences de `LIKE` contenant `_` par `starts_with` / `ends_with` / `contains` (`Stages 36, 37, 38, 52`)** :
-   - **`core/sql/compute_tt_matrix_res12/01_targets_and_parents.sql` (`96 / 120 L`, iso-lignes, + tag `[REG-VAL-06]` L3)** :
-     * Remplacer L71–L77 par `starts_with(tuple_slug, 'lu_park__') OR starts_with(tuple_slug, 'lu_recreation__') OR starts_with(tuple_slug, 'poi_park__')`, `starts_with(tuple_slug, 'lu_education__') OR starts_with(tuple_slug, 'bld_education__')`, et `starts_with(tuple_slug, 'stop_') AND ends_with(tuple_slug, '__stop_*')`.
-   - **`core/sql/build_wide_feature_table_res12/01_selected_tuples_and_spine.sql` (`87 / 120 L`, iso-lignes, + tag `[REG-WIDE-02]` L3)** :
-     * Remplacer L40–L41 par `starts_with(s.tuple_slug, 'lu_park__') OR starts_with(s.tuple_slug, 'lu_recreation__') OR starts_with(s.tuple_slug, 'poi_park__')` et `contains(s.tuple_slug, 'convenience_store')`.
-   - **`core/sql/build_wide_feature_table_res12/02_reachable_counts.sql` (`81 / 120 L`, iso-lignes, + tag `[REG-WIDE-02]` L3)** :
-     * Remplacer L69–L70 et L73–L74 par `starts_with(de.tuple_slug, ...)` et `contains(de.tuple_slug, 'convenience_store')`.
-   - **`core/sql/backprop_tt_edges_res12/01_prepare_backprop_targets.sql` (`79 / 120 L`, iso-lignes, + tag `[REG-VAL-06]` L3)** :
-     * Remplacer L46–L47 par `(starts_with(u.tuple_slug, 'stop_') AND (ends_with(u.tuple_slug, '__stop_tram') OR ends_with(u.tuple_slug, '__stop_metro') OR ends_with(u.tuple_slug, '__stop_rail')))` et `(starts_with(u.tuple_slug, 'stop_') AND ends_with(u.tuple_slug, '__stop_bus'))`.
-   - **`core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql` (`117 / 120 L`, strictement à iso-lignes `117 / 120 L`, + tag `[REG-VAL-06]` L3)** :
-     * Remplacer L53 par :
-       `WHEN (starts_with(u.tuple_slug, 'stop_') AND ends_with(u.tuple_slug, '__stop_rail')) OR u.tuple_slug = 'lu_transportation__railway' THEN 'sncb_rail'`
-
-2. **`[LOT4-FIX-3.2]` — Unicité `QUALIFY row_number() = 1` sur `tmp_1d_axis_candidates` (`core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql`, `106 -> 109 / 120 L`)** :
-   - Ajouter `[REG-VAL-06]` à la ligne 3.
-   - Aux lignes 80–84, ajouter `QUALIFY row_number() OVER (PARTITION BY a.entity_id, h3_to_parent_macro(a.target_res12, 11) ORDER BY (o.origin_res11 IS NOT NULL) DESC, d_tgt_offset_m ASC, o.origin_res11 ASC) = 1` avant `UNION ALL` pour ramener `highway_motorway_axis` de `18` cibles dupliquées (`0.06x`) à `1` cible unique (`1.00x`).
-
-3. **`[LOT4-FIX-3.3]` — Découplage `r_auto` / `r_tc` et synthèse SQL de `tt_transit_hub_s` (`Stage 36`)** :
-   - **Fichier 1 : `core/logic_probe_regional_macro_routes.py` (`337 -> 342 / 350 L`)** :
-     * Ajouter `[REG-VAL-06]` dans la docstring de `ProbeRegionalMacroRoutesProcessor`.
-     * Dans `_probe_single_parent_route` (L121–L150), retourner `Optional[Tuple[int, int, int, float, int]]` : dès que `r_auto.status_code == 200` et `t_auto > 0`, conserver `t_auto` et `d_auto_m` même si `r_tc.status_code != 200` (`t_tc = 0` si `r_tc` échoue en HTTP 400, ou `t_tc > 0` si `r_tc` réussit comme dans le mock de `test_REG_VAL_05_tt_matrix_res12.py`).
-     * Aux lignes 308–324, enregistrer la colonne `"d_auto_m"` dans `v_macro_tc_probes`, résoudre `t0d_rel` (`targets_0d_expr` ou `"tmp_empty_36_t0d"` déjà créé par `_prepare_macro_blocks`), et passer `targets_0d_expr=t0d_rel` à `self.render_sql(s2, ...)`.
-   - **Fichier 2 : `core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql` (`74 -> 96 / 120 L`)** :
-     * Ajouter `[REG-VAL-06]` à la ligne 3.
-     * Remplacer L65–L74 par les CTEs `stop_access` et `synthesized` (utilisant `{targets_0d_expr}` pour calculer l'accès piéton à l'arrêt `stop_%` le plus proche de `p`, la pénalité d'attente `180 s` et les vitesses `6.5 m/s` tram/rail ou `4.8 m/s` bus lorsque `COALESCE(tc.tt_transit_hub_s, 0) <= 0` et `COALESCE(tc.tt_auto_hub_s, 0) > 0`).
-
-4. **`[LOT4-FIX-3.4]` — Élimination des `20` colonnes `DEAD_ZERO_COL` & Comptage sans troncature `LIMIT 5` (`Stage 52`)** :
-   - **Fichier 1 : `core/sql/build_wide_feature_table_res12/01_selected_tuples_and_spine.sql` (`87 / 120 L`, iso-lignes)** :
-     * À la ligne 10, filtrer `WHERE entity_role IN ('BUILDING', 'LAND_USE', 'POI', 'TRANSIT_STOP') AND COALESCE(h3_res12, 0) > 0`.
-   - **Fichier 2 : `core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py` (`239 -> 241 / 350 L`)** :
-     * Ajouter `[REG-WIDE-02]` dans la docstring de `WideRes12TuplesMixin`.
-     * Aux lignes 214–224, calculer `dead_cnt` via `SELECT COUNT(*) FROM read_parquet('{audit_pq.as_posix()}') WHERE nonzero_rows = 0` et utiliser `dead_cnt` dans `DEAD_ZERO_COL={dead_cnt}` et `"OK" if dead_cnt == 0 else "WARN"`.
-
-5. **`[LOT4-FIX-3.5]` — Seuil euclidien modal dans `PROBE_EXTREME_CIRCUITY_AND_ISLANDS` (`core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py`, `134 -> 135 / 350 L`)** :
-   - Ajouter `[REG-VAL-06]` dans la docstring de `ValhallaSparseAuditMixin`.
-   - Aux lignes 84–90, remplacer `euclid_dist_m >= 25.0` par `((mode != 'auto' AND euclid_dist_m >= 100.0) OR (mode = 'auto' AND euclid_dist_m >= 250.0))`.
-
----
-
-## 2. Sacralisation Bijective : 5 Nouvelles Specs YAML (`docs/v1.53/yaml/specs/reg/`, `<= 45L`) + 5 Tests `1:1` (`<= 250L`, `1 def test_*`)
-
-Créer les **5 spécifications YAML** sous **`docs/v1.53/yaml/specs/reg/`** (chacune strictement `<= 45L`, avec en-tête 2 lignes `# docs/v1.53/yaml/specs/reg/REG_*.yaml` / `# VERSION ID: 01`) et leurs **5 fichiers de test liés `1:1`** via `test_binding` (chacun avec en-tête 2 lignes `# VERSION ID: 01`, `1` seule méthode `def test_*` dans une classe `Test*` héritant de `BaseGeoETLTest` ou `BaseValhallaTest`, et **zéro `CREATE TABLE` / `COPY (SELECT ...)`** — utiliser exclusivement `self.given_table`, `self.given_master_table`, `self.given_parquet`) :
-
-1. **`docs/v1.53/yaml/specs/reg/REG_DL_02.yaml`** (`id: "REG-DL-02"`) $\leftrightarrow$ **`tests/reg/datalake/test_REG_DL_02_rail_halo_and_l5_clip.py`** (et créer `tests/reg/datalake/__init__.py`) :
-   - Valide :
-     1. En étape `00` (`SemanticMappingProcessor`) puis `10` (`SpatialIndexingProcessor`), qu'un segment ferroviaire Overture `subtype='rail', class='standard_gauge'` dont la BBOX chevauche le TOI sans intersecter l'intérieur de la BBOX (`ST_Intersects(geometry, toi_env) = FALSE`) est préservé dans `transit_route` (`SNCB_%`), indexé en H3, et que `PROBE_DIV_PARENTS_OUTSIDE_TOI` compte les ancêtres `misc.hierarchy` ;
-     2. En étape `15` (`DivisionStoreProcessor`), qu'un nœud ponctuel `L5` situé à `20 m` du bord intérieur de la BBOX TOI voit son buffer `120 m` clippé à `bbox_wkt` dans `geom_wkb_wgs84` (`0` cellule H3 Res 9 dans `division_h3_res9_bridge` ayant uniquement `hierarchy_level = 5` sans `L1..L4`).
-
-2. **`docs/v1.53/yaml/specs/reg/REG_FLT_DEDUP_02.yaml`** (`id: "REG-FLT-DEDUP-02"`) $\leftrightarrow$ **`tests/reg/filtering/test_REG_FLT_DEDUP_02_semantic_keys.py`** :
-   - Valide dans `SemanticFilteringProcessor` (`Stage 12`) :
-     1. Que `2` POIs `places_place` superposés sur la même cellule H3 Res 15 avec la même catégorie (`basic_category='museum', category='museum'`) mais des `confidence` (`0.993` vs `0.998`), `name` et `street` distincts fusionnent en **`1` seule ligne** avec `len(siblings_ids) == 1` ;
-     2. Que `2` adresses BOSA `addresses_address` superposées sur la même cellule H3 Res 15 avec les mêmes `postcode`, `street_fr` et `number` mais des boîtes `misc.unit` distinctes (`'0101'` vs `'0201'`) sont **toutes deux préservées (`2` lignes)** tandis qu'un doublon exact de `'0101'` fusionne dans `siblings_ids`.
-
-3. **`docs/v1.53/yaml/specs/reg/REG_SUPER_02.yaml`** (`id: "REG-SUPER-02"`) $\leftrightarrow$ **`tests/reg/super_entity/test_REG_SUPER_02_brands_and_road_cfg.py`** :
-   - Valide dans `BuildDaasIndexRes12Processor` (`Stage 21`) et `ComputeLocalNuisancesRes12Processor` (`Stage 20`) :
-     1. Les frontières de mots UTF-8 `[^a-z0-9à-ÿ]` et la garde sur les homonymes de `brands_affluence_cfg.csv` : `'Animo Studios'`, `'Médi Vanderkindere'`, `'Proxiparking'` et `'La Casa Pasta'` (sans `brand` explicite) sont classés **`'neutral'` (`brand_score == 50.0`, `is_chain == False`)**, tandis que `'ING Longchamp'` et `'Färm Uccle'` sont classés **`'premium'` (`85.0`, `is_chain == True`)** ;
-     2. Le pilotage de `01_morpho_and_road_canopy.sql` par `road_magnets_cfg.csv` : un segment `footway` pavé (`road_surface = 'paving_stones'`) est exclu de `segs` et maintient **`cobblestone_ratio == 0.0`** sur une voirie `residential` asphaltée ;
-     3. La prise en compte des polygones `base_land_use` (`class = 'railway'`) dans `dist_rail_track_m` en étape `20`.
-
-4. **`docs/v1.53/yaml/specs/reg/REG_VAL_06.yaml`** (`id: "REG-VAL-06"`) $\leftrightarrow$ **`tests/reg/valhalla/test_REG_VAL_06_slug_prefix_and_macro_fallback.py`** :
-   - Valide sur la Jambe 3 (`Stages 32, 36, 38`) :
-     1. Qu'un candidat `highway_motorway_axis` entouré de plusieurs origines `origins_res11` dans un rayon de `150 m` produit exactement **`1` seule cible** dans `targets_1d_line_res11` (`QUALIFY row_number() = 1`) ;
-     2. Qu'en étape `36` (`ProbeRegionalMacroRoutesProcessor`), lorsque `/route` `auto` retourne `HTTP 200` (`time = 540s, length = 5.4km`) et que `/route` `multimodal` échoue en `HTTP 400`, `tt_auto_hub_s` vaut **`540`** (et non `900`) et `tt_transit_hub_s` est synthétisé (`> 540`, `tc_vs_car_ratio > 1.5`) ;
-     3. Qu'en étape `38` (`ComputeTtMatrixRes12Processor`), un POI `poi_parking__parking` (`Proxiparking`) colocalisé à `0 s` ne pollue **pas** `cat_key = 'park'` (`tt1_park_walk_s > 0` pointe vers le vrai parc `lu_park__park` et `Proxiparking` est absent de `PROBE_BARRIER_ENCLAVE_TOP5`).
-
-5. **`docs/v1.53/yaml/specs/reg/REG_WIDE_02.yaml`** (`id: "REG-WIDE-02"`) $\leftrightarrow$ **`tests/reg/wide_tables/test_REG_WIDE_02_unsnapped_zero_guard.py`** :
-   - Valide entre l'étape `19` et l'étape `52` (`WideFeatureTableRes12Processor`) :
-     1. Qu'une entité isolée (`bld_commercial__kiosk` ou `poi_restaurant__breakfast_and_brunch_restaurant`) ayant `h3_res12 = 0` (non snappée) mais `h3_res9 > 0` dans `super_magnet_features` est exclue de `01_selected_tuples_and_spine.sql`, n'émet aucune colonne morte, et garantit **`DEAD_ZERO_COL=0 | ... | OK`** dans `01_report_wide_res12_monotonicity_and_coverage.txt` ;
-     2. Qu'un POI `poi_parking__parking` sans `macro_feature_group` ne pollue pas `macro_cat_park_local_count`.
-
----
-
-## 3. Tollgate QA & Re-Validation End-to-End `uccle_churchill` (`00` $\rightarrow$ `52`)
-1. Exécuter `python tools/sync_headers.py && make tree && make check-q` et obtenir **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST` incluant les `101` tests dont les 5 nouveaux `test_REG_*_02/06_*.py`).
-2. Exécuter le run complet End-to-End sur `uccle_churchill` et régénérer le bundle de validation :
+## 3. Séquence d'Exécution Directe sur Disque (`make agy-run om=audit_lot_5_scaleup_brussels`)
+1. Éditer *in-place* les `4` fichiers `.ini` (`snap_facade_entities_res12.ini`, `route_valhalla_sparse_res11.ini`, `probe_regional_macro_routes.ini`, `build_wide_feature_table_res12.ini`) et les `3` fichiers `docs/v1.53/yaml/pipeline/*.yaml` correspondants en incrémentant leur `# VERSION ID: XX`.
+2. Exécuter `python tools/sync_headers.py && make tree && make check-q` et vérifier l'obtention de **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST` — `101 passed`).
+3. Exécuter le run complet unifié `0-52` sur `uccle_churchill` :
    `make activate aliases="0-52" toi=uccle_churchill && make etl && make export_validate`
-3. Vérifier et certifier dans les nouveaux rapports générés du run `ISO_*` :
-   - **Étape `00` & `20`** : `PROBE_DIV_PARENTS_OUTSIDE_TOI` affiche `0 outside nodes, 6 hierarchy ancestors preserved`, `PROBE_SNCB_RAIL_HYGIENE` affiche `chords=0, overture_rail_segs=3`, et en étape `20` `dist_rail_track_m` passe à **`OK` (`54.08% cap`, `min=1189.3m`)** ;
-   - **Étape `12` & `15`** : `PROBE_ANTI_STACKING_DEDUP` affiche **`clusters=8, merged_siblings=15`** (`places_place = 633` lignes, `addresses_address = 24,434` lignes préservées), et `division_h3_res9_bridge.parquet` couvre exactement **`45` cellules H3 Res 9** (`0` cellule `[5]` orpheline de `L1..L4`) ;
-   - **Étape `19` & `21`** : `0` `NULL` sur `h3_res12`/`h3_res11` dans `super_magnet_features.parquet`, **`0` faux positif** (`Animo Studios`, `Médi Vanderkindere`, `Proxiparking` absents des marques `premium`/`discount`) dans `02_inventory_poi_brands_and_chains.txt`, et **`cobblestone_ratio ~ 0.006`** dans `03_report_daas_24_variables_and_blindspots.txt` ;
-   - **Étape `32`, `35`, `36`, `38` & `52`** : `highway_motorway_axis = 1` cible (`1.00x`, `66` lignes dans `targets_1d_line_res11.parquet`), `PROBE_EXTREME_CIRCUITY_AND_ISLANDS` purgée des sens uniques `< 250m` en `auto`, `tt_auto_hub_s` (`387..679s`) / `tt_transit_hub_s` (`997..1533s`) / `tc_vs_car_ratio` (`1.79..3.05`) différenciés en `36`/`38`, **`0` `Proxiparking`** dans `PROBE_BARRIER_ENCLAVE_TOP5` (`100%` vrais parcs), et **`DEAD_ZERO_COL=0` (`OK`)** en étape `52`.
+4. Rédiger le rapport final **`tmp/audit_report_lot_5_scaleup_brussels.md`** en y consignant les métriques certifiées du nouveau run unifié `ISO_*` (`00..52`), l'audit des 5 points de scalabilité `brussels` ($\times 38$ et BBOX $\times 108$) et les 4 tables du Delta Contrat CQRS `geo-etl-qa`, puis relancer `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK`).
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
