@@ -1,13 +1,7 @@
 #!/usr/bin/env python3
 # tools/agy_run.py
-# VERSION ID: 06
-"""
-Non-interactive PTY runner for Antigravity CLI (`agy --dangerously-skip-permissions`).
-Spawns `agy --dangerously-skip-permissions --model <MODEL> --effort <EFFORT>` in an
-isolated PTY (`50x160`, `start_new_session=True`), archives the raw PTY stream in
-`<log_stem>.raw.log`, and streams deduplicated, spinner-free output in real time to
-`stdout` and `<log_stem>.thinking.log` with `/usage` start/end capture and `ESC` close.
-"""
+# VERSION ID: 07
+"""Non-interactive PTY runner for Antigravity CLI (`agy --dangerously-skip-permissions`)."""
 
 import argparse
 from datetime import datetime
@@ -28,13 +22,11 @@ from typing import IO, List, Optional, Set, Tuple
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from tools.mixins.night_auditor.mixin_night_pty_filter import NightPtyFilterMixin
 
-DEFAULT_AGY_MODEL = "gemini-4-argon-high"
-DEFAULT_AGY_EFFORT = "high"
+DEFAULT_AGY_MODEL, DEFAULT_AGY_EFFORT = "gemini-4-argon-high", "high"
+DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT = 600.0, 3600.0
 VALID_EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
-
 _VER_DIR_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$")
-_MODEL_ACTIVITY_RE = re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Generating|Working)\b|esc to cancel")
-
+_MODEL_ACTIVITY_RE = re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Generating|Working)\b|esc to cancel")
 clean_ansi = NightPtyFilterMixin.clean_ansi
 extract_clean_turn_lines = NightPtyFilterMixin.extract_clean_turn_lines
 
@@ -59,6 +51,14 @@ def resolve_model_and_effort(model: Optional[str] = None, effort: Optional[str] 
     if clean_effort not in VALID_EFFORT_LEVELS:
         raise ValueError(f"[TOOL-DEVEX-04] Invalid effort level '{clean_effort}'.")
     return clean_model, clean_effort
+
+
+def resolve_max_timeout(timeout: Optional[float] = None) -> float:
+    env_raw = os.environ["AGY_TIMEOUT"].strip() if "AGY_TIMEOUT" in os.environ else ""
+    val = float(timeout) if timeout is not None else (float(env_raw) if env_raw else DEFAULT_MAX_TIMEOUT)
+    if val <= 0:
+        raise ValueError(f"[TOOL-DEVEX-04] Timeout must be strictly positive, got {val}.")
+    return val
 
 
 def build_consolidated_prompt(
@@ -103,20 +103,25 @@ def _emit_dual(log_f: IO[str], text: str, raw_f: Optional[IO[str]] = None) -> No
 
 
 def _read_until_prompt_ready(
-    master_fd: int, proc: subprocess.Popen[bytes], idle_timeout: float, max_timeout: float,
+    master_fd: int, proc: subprocess.Popen[bytes],
+    idle_timeout: float = DEFAULT_IDLE_TIMEOUT, max_timeout: float = DEFAULT_MAX_TIMEOUT,
     log_handle: Optional[IO[str]] = None, raw_handle: Optional[IO[str]] = None,
     wait_model_turn: bool = False, wait_full_silence: bool = False,
-    wait_usage_quota: bool = False, prompt_norm: str = "",
+    wait_usage_quota: bool = False, prompt_norm: str = "", settle_silence: float = 1.5,
 ) -> str:
     chunks: List[str] = []
     seen_lines: Set[str] = set()
     start_ts = last_data_ts = time.monotonic()
     activity_seen, post_activity_idx = not wait_model_turn, 0
+    quiet_target = min(settle_silence, idle_timeout * 0.5)
+    poll_step = min(0.1, max(0.01, quiet_target * 0.5))
     while True:
         now = time.monotonic()
         if now - start_ts > max_timeout:
             raise TimeoutError(f"[TOOL-DEVEX-04] PTY session timed out after {max_timeout}s waiting for prompt.")
-        rlist, _, _ = select.select([master_fd], [], [], 0.1)
+        if now - last_data_ts > idle_timeout:
+            raise TimeoutError(f"[TOOL-DEVEX-04] PTY session timed out after {idle_timeout}s of inactivity waiting for prompt.")
+        rlist, _, _ = select.select([master_fd], [], [], poll_step)
         if rlist:
             try:
                 data = os.read(master_fd, 4096)
@@ -138,11 +143,12 @@ def _read_until_prompt_ready(
                 if new_lns:
                     _emit_dual(log_handle, "\n".join(new_lns) + "\n")
         else:
+            now = time.monotonic()
             if not activity_seen and (now - start_ts) >= 3.0:
-                activity_seen, last_data_ts, post_activity_idx = True, now, len(chunks)
+                activity_seen, post_activity_idx = True, len(chunks)
             tail = "".join(chunks[post_activity_idx:]).strip() if activity_seen else ""
             prompt_ready = NightPtyFilterMixin.is_turn_or_prompt_ready(tail, now - start_ts, wait_usage_quota, wait_full_silence)
-            if (activity_seen and prompt_ready and (now - last_data_ts) >= idle_timeout) or proc.poll() is not None:
+            if (activity_seen and prompt_ready and (now - last_data_ts) >= quiet_target) or proc.poll() is not None:
                 break
     if log_handle is not None:
         final_lns = extract_clean_turn_lines("".join(chunks[post_activity_idx:]), True, seen_lines, prompt_norm)
@@ -152,28 +158,28 @@ def _read_until_prompt_ready(
 
 
 def _capture_and_close_usage(
-    master_fd: int, proc: subprocess.Popen[bytes], usage_silence: float, close_silence: float,
+    master_fd: int, proc: subprocess.Popen[bytes], idle_timeout: float,
     max_timeout: float, raw_handle: Optional[IO[str]] = None,
 ) -> str:
     _write_all(master_fd, b"/usage\r")
-    raw_usage = _read_until_prompt_ready(master_fd, proc, usage_silence, max_timeout, raw_handle=raw_handle, wait_usage_quota=True)
+    raw_usage = _read_until_prompt_ready(master_fd, proc, idle_timeout, max_timeout, raw_handle=raw_handle, wait_usage_quota=True, settle_silence=1.5)
     if "Models & Quota" in raw_usage:
         raw_usage = raw_usage[raw_usage.find("Models & Quota") :]
     if proc.poll() is None:
         _write_all(master_fd, b"\x1b")
-        _read_until_prompt_ready(master_fd, proc, close_silence, max_timeout, raw_handle=raw_handle, wait_full_silence=True)
+        _read_until_prompt_ready(master_fd, proc, idle_timeout, max_timeout, raw_handle=raw_handle, wait_full_silence=True, settle_silence=0.8)
     return raw_usage.strip()
 
 
 def run_pty_session(
     mode: str, om_slug: str, draft_file: Optional[Path] = None, root_dir: Path = Path("."),
-    agy_cmd: Optional[List[str]] = None, idle_timeout: float = 1.5, max_timeout: float = 1800.0,
-    model: str = DEFAULT_AGY_MODEL, effort: Optional[str] = None,
+    agy_cmd: Optional[List[str]] = None, idle_timeout: float = DEFAULT_IDLE_TIMEOUT,
+    max_timeout: Optional[float] = None, model: str = DEFAULT_AGY_MODEL, effort: Optional[str] = None,
 ) -> Path:
     clean_slug = om_slug.strip()
     if not clean_slug:
         raise ValueError("[TOOL-DEVEX-04] --om slug must not be empty.")
-    resolved_model, resolved_effort = resolve_model_and_effort(model, effort)
+    eff_max, (resolved_model, resolved_effort) = resolve_max_timeout(max_timeout), resolve_model_and_effort(model, effort)
     version = detect_latest_version(root_dir / "docs")
     (root_dir / "tmp/agy_logs").mkdir(parents=True, exist_ok=True)
     stem_rel = f"tmp/agy_logs/v{version}_{clean_slug}_{mode}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
@@ -185,18 +191,17 @@ def run_pty_session(
     cmd = agy_cmd if agy_cmd is not None else [resolve_agy_bin(), "--dangerously-skip-permissions", "--model", resolved_model, "--effort", resolved_effort]
     proc = subprocess.Popen(cmd, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, cwd=str(root_dir), close_fds=True, start_new_session=True)
     os.close(slave_fd)
-    usage_silence, turn_silence, close_silence = max(idle_timeout, 1.5), max(idle_timeout, 2.0), min(idle_timeout, 0.8)
     try:
         with open(log_path, "w", encoding="utf-8") as log_f, open(raw_log_path, "w", encoding="utf-8") as raw_f:
             _emit_dual(log_f, f"=== [PROMPT CONSOLIDÉ ENVOYÉ] ===\n{prompt_text.rstrip()}\n=================================\n", raw_f)
-            _read_until_prompt_ready(master_fd, proc, idle_timeout, max_timeout, raw_handle=raw_f)
-            u_init = _capture_and_close_usage(master_fd, proc, usage_silence, close_silence, max_timeout, raw_handle=raw_f)
+            _read_until_prompt_ready(master_fd, proc, idle_timeout, eff_max, raw_handle=raw_f, settle_silence=1.5)
+            u_init = _capture_and_close_usage(master_fd, proc, idle_timeout, eff_max, raw_handle=raw_f)
             _emit_dual(log_f, f"--- [USAGE DÉBUT] ---\n{u_init}\n", raw_f)
             _write_all(master_fd, f"\x1b[200~{prompt_text}\x1b[201~".encode("utf-8"))
             time.sleep(0.2)
             _write_all(master_fd, b"\r")
-            _read_until_prompt_ready(master_fd, proc, turn_silence, max_timeout, log_f, raw_f, True, prompt_norm=" ".join(prompt_text.split()))
-            u_end = _capture_and_close_usage(master_fd, proc, usage_silence, close_silence, max_timeout, raw_handle=raw_f) if proc.poll() is None else "N/A"
+            _read_until_prompt_ready(master_fd, proc, idle_timeout, eff_max, log_f, raw_f, True, prompt_norm=" ".join(prompt_text.split()), settle_silence=2.0)
+            u_end = _capture_and_close_usage(master_fd, proc, idle_timeout, eff_max, raw_handle=raw_f) if proc.poll() is None else "N/A"
             _emit_dual(log_f, f"\n--- [USAGE FIN] ---\n{u_end}\n", raw_f)
             if proc.poll() is None:
                 _write_all(master_fd, b"/exit\r")
@@ -217,26 +222,20 @@ def run_pty_session(
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    epilog = (
-        "Examples:\n"
-        "  make agy-inv om=om6 draft=tmp/draft_om6.md [model=gemini-4-argon-high]\n"
-        "  make agy-run om=om6 [model=gemini-4-argon-high]\n"
-    )
-    parser = argparse.ArgumentParser(
-        description="Non-interactive PTY runner for Antigravity CLI (inv / run workflows).",
-        formatter_class=argparse.RawDescriptionHelpFormatter, epilog=epilog,
-    )
+    epilog = "Examples:\n  make agy-inv om=om6 draft=tmp/draft_om6.md [model=gemini-4-argon-high] [timeout=3600]\n  make agy-run om=om6 [model=gemini-4-argon-high] [timeout=3600]\n"
+    parser = argparse.ArgumentParser(description="Non-interactive PTY runner for Antigravity CLI (inv / run workflows).", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=epilog)
     parser.add_argument("mode", choices=("inv", "run"), help="Workflow phase: 'inv' or 'run'.")
     parser.add_argument("--om", required=True, type=str, help="Short mission identifier (e.g. om6, om_tool_agy).")
     parser.add_argument("--draft-file", default=None, type=str, help="Path to draft file (required when mode='inv').")
     parser.add_argument("--model", default=DEFAULT_AGY_MODEL, type=str, help="AGY model (default: gemini-4-argon-high).")
     parser.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), help="Reasoning effort override.")
+    parser.add_argument("--timeout", default=None, type=float, help="Global safety timeout in seconds (overrides AGY_TIMEOUT, default: 3600.0).")
     return parser
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_arg_parser().parse_args(argv)
-    run_pty_session(args.mode, args.om, Path(args.draft_file) if args.draft_file else None, model=args.model, effort=args.effort)
+    run_pty_session(args.mode, args.om, Path(args.draft_file) if args.draft_file else None, max_timeout=args.timeout, model=args.model, effort=args.effort)
     return 0
 
 

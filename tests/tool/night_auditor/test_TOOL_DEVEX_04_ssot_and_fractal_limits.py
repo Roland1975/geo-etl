@@ -1,18 +1,26 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py
-# VERSION ID: 12
+# VERSION ID: 13
 
+import os
 from pathlib import Path
+import pty
 import subprocess
 import sys
+from unittest.mock import patch
+import pytest
 
 from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
 from tests.tool.night_auditor.mixin_night_auditor import NightAuditorSuiteMixin
 from tools.agy_run import (
     DEFAULT_AGY_MODEL as AGY_RUN_DEFAULT_MODEL,
+    DEFAULT_IDLE_TIMEOUT,
+    DEFAULT_MAX_TIMEOUT,
+    _read_until_prompt_ready,
     build_consolidated_prompt,
     clean_ansi,
     detect_latest_version,
+    resolve_max_timeout,
     resolve_model_and_effort,
     run_pty_session,
 )
@@ -65,12 +73,20 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
         assert Path("docs/prompts/run.txt").is_file()
         devex_mk = Path("makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
         root_mk = Path("Makefile").read_text(encoding="utf-8")
-        assert "agy-inv:" in devex_mk and "agy-run:" in devex_mk
+        assert "agy-inv:" in devex_mk and "agy-run:" in devex_mk and "--timeout" in devex_mk
         assert "agy-inv:" not in root_mk and "agy-run:" not in root_mk
 
         assert AGY_RUN_DEFAULT_MODEL == "gemini-4-argon-high"
+        assert DEFAULT_IDLE_TIMEOUT == 600.0 and DEFAULT_MAX_TIMEOUT == 3600.0
         assert resolve_model_and_effort() == ("gemini-4-argon-high", "high")
         assert resolve_model_and_effort("gemini-4-argon-medium") == ("gemini-4-argon-medium", "medium")
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("AGY_TIMEOUT", None)
+            assert resolve_max_timeout() == 3600.0
+            assert resolve_max_timeout(5400.0) == 5400.0
+        with patch.dict(os.environ, {"AGY_TIMEOUT": "7200"}):
+            assert resolve_max_timeout() == 7200.0
+            assert resolve_max_timeout(1800.0) == 1800.0
 
         help_res = subprocess.run(
             [sys.executable, "tools/agy_run.py", "--help"],
@@ -78,7 +94,7 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
             text=True,
             check=True,
         )
-        assert "make agy-inv" in help_res.stdout and "gemini-4-argon-high" in help_res.stdout
+        assert "make agy-inv" in help_res.stdout and "gemini-4-argon-high" in help_res.stdout and "--timeout" in help_res.stdout
 
         ver = detect_latest_version(Path("docs"))
         assert not ver.startswith("v") and "." in ver
@@ -163,3 +179,41 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
         assert "Generating..." not in log_txt and "Working..." not in log_txt and "Antigravity CLI" not in log_txt
         assert "--- [USAGE FIN] ---" in log_txt
         assert "=== [TÉLÉMÉTRIE FIN] END=" in log_txt
+
+        active_code = (
+            "import sys, time\n"
+            "for i in range(4):\n"
+            "    sys.stdout.write(f'● Edited file_{i}.py\\nWorking...\\n')\n"
+            "    sys.stdout.flush()\n"
+            "    time.sleep(0.07)\n"
+            "sys.stdout.write('? for shortcuts\\n')\n"
+            "sys.stdout.flush()\n"
+            "time.sleep(0.5)\n"
+        )
+        m_fd, s_fd = pty.openpty()
+        proc = subprocess.Popen([sys.executable, "-u", "-c", active_code], stdin=s_fd, stdout=s_fd, stderr=s_fd, close_fds=True)
+        os.close(s_fd)
+        try:
+            out = _read_until_prompt_ready(m_fd, proc, idle_timeout=0.18, max_timeout=5.0, wait_model_turn=True, settle_silence=0.05)
+            assert "Edited file_3.py" in out and "? for shortcuts" in out
+        finally:
+            os.close(m_fd)
+            proc.terminate()
+            proc.wait(timeout=2.0)
+
+        stalled_code = (
+            "import sys, time\n"
+            "sys.stdout.write('● Working...\\nesc to cancel\\n')\n"
+            "sys.stdout.flush()\n"
+            "time.sleep(2.0)\n"
+        )
+        m_fd2, s_fd2 = pty.openpty()
+        proc2 = subprocess.Popen([sys.executable, "-u", "-c", stalled_code], stdin=s_fd2, stdout=s_fd2, stderr=s_fd2, close_fds=True)
+        os.close(s_fd2)
+        try:
+            with pytest.raises(TimeoutError, match=r"\[TOOL-DEVEX-04\].*inactivity"):
+                _read_until_prompt_ready(m_fd2, proc2, idle_timeout=0.15, max_timeout=5.0, wait_model_turn=True)
+        finally:
+            os.close(m_fd2)
+            proc2.terminate()
+            proc2.wait(timeout=2.0)
