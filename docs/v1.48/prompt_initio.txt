@@ -1,7 +1,7 @@
 # docs/v1.48/prompt_initio.txt
-# VERSION ID: 17
+# VERSION ID: 18
 ================================================================================
-[ META-PROMPT INITIO : REFONTE DATA-DRIVEN *_cfg.csv EN 8 OM & WORKFLOW NATIF AGY CLI — GEO-ETL v1.47 ]
+[ META-PROMPT INITIO : REFONTE DATA-DRIVEN *_cfg.csv EN 8 OM & WORKFLOW NATIF AGY CLI — GEO-ETL v1.48 ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
 
@@ -10,104 +10,109 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-# ORDRE DE MISSION #5 (OM #5) — Scission `20` (`compute_local_nuisances_res12` : Distances aux Tracés `1D_TRACE` & aux Pourtours `2D_POLY_BOUNDARY`) et `21` (`build_daas_index_res12` : Cascade 3D BOSA, Marques & 24 Variables DaaS) (Périmètre strict : `aliases="20,21"`)
+# ORDRE DE MISSION OUTILLAGE (`OM-TOOL-AGY`) — Exécuteur CLI Non-Interactif `tools/agy_run.py` et Cibles `Makefile` (`agy-inv` / `agy-run`) avec Capture `/usage` Début/Fin (Périmètre strict : Outillage `tools/` & `Makefile` — Zéro Étape DAG)
 
-## 0. Mode d'Exécution CLI Direct & Découverte Locale (Sans Interaction Intermédiaire)
-- **Zéro intervention externe / zéro lot `.zip`** : applique directement toutes les créations, éditions *in-place* et suppressions sur le disque dans `/app` en une seule exécution autonome (sans attendre de `"SUIVANT"`).
-- **Objectif du chantier** : achever la décomposition et le remplacement définitif de l'ancien monolithe `build_super_magnet_store` en créant :
-  1. **`compute_local_nuisances_res12` (`idx: 20`)** pilotée par `config/csv/local_nuisances_cfg.csv`, qui produit `magnet_nuisances_res12.parquet` (14 colonnes dont les 10 colonnes de distances euclidiennes aux tracés `1D_TRACE` et aux pourtours `2D_POLY_BOUNDARY`),
-  2. **`build_daas_index_res12` (`idx: 21`)** pilotée par `config/csv/daas_variables_cfg.csv` et `config/csv/brands_affluence_cfg.csv`, qui produit la table maîtresse `super_magnet_index.parquet` (63 colonnes) et remplace définitivement `build_super_magnet_store`.
+## 0. Mode d'Exécution CLI Direct, Objectif & Contraintes Architecturales
+- **Zéro intervention externe / zéro lot `.zip` / zéro `"SUIVANT"`** : applique directement toutes les créations et éditions *in-place* sur le disque dans `/app` en une seule exécution autonome.
+- **Objectif du chantier** : sortir du mode TUI manuel d'Antigravity CLI (`agy`) pour les deux phases du workflow (**Investigation/Rédaction `inv`** et **Exécution In-Place + Smoke-Run `run`**) en pilotant `agy` dans un pseudo-terminal PTY via un script Python non-interactif (`tools/agy_run.py`) et deux cibles `Makefile` (`make agy-inv` et `make agy-run`).
+- **Templates externes déjà présents sur disque** :
+  - `docs/prompts/inv.txt` : contient les placeholders `{VERSION}`, `{OM_SLUG}`, `{LOG_FILE}` et `{DRAFT_CONTENT}`.
+  - `docs/prompts/run.txt` : contient les placeholders `{VERSION}`, `{OM_SLUG}` et `{LOG_FILE}`.
+  - *Note critique sur `docs/prompts/*.txt`* : ces fichiers servent de gabarits bruts injectés dans `agy` et ne doivent **pas** recevoir d'en-tête 2 lignes `# docs/prompts/...` (déjà exclus par `tools/mixins/sync_headers/mixin_header_synchronizer.py`).
 - **Découverte locale via `tmp/repo_tree.txt` et le code existant** :
   1. Lis `tmp/repo_tree.txt` (généré par `make tree`), `meta_prompt.yaml` et `docs/v1.48/prompt_initio.txt`.
   2. Inspecte sur le disque les fichiers de référence existants :
-     - `config/ini/00_global.ini`, `config/ini/build_road_magnets_res12.ini`, `config/ini/snap_facade_entities_res12.ini`, `config/ini/build_super_magnet_store.ini`
-     - `config/csv/road_magnets_cfg.csv` et `config/csv/facade_snapping_cfg.csv`
-     - `core/logic_build_super_magnet_store.py`, `core/mixins/build_super_magnet_store/mixin_daas_variables.py`, `core/mixins/build_super_magnet_store/mixin_magnet_reports.py`, `core/sql/build_super_magnet_store/05_daas_morpho_road_nuisance.sql`, `core/sql/build_super_magnet_store/06_socio_and_final_tables.sql`, `executors/exec_build_super_magnet_store.py`
-     - `core/logic_snap_facade_entities_res12.py`, `executors/exec_snap_facade_entities_res12.py`, `core/parquet_contracts.py`, `config/contracts/contract_build_super_magnet_store.yaml`, `config/contracts/contract_snap_facade_entities_res12.yaml`
-     - `tools/mixins/audit_workspace/mixin_stray_scanner.py` (`EXPECTED_MIXIN_SUBDIRS`), `config/nights_missions/01_mission_1.yaml`, et les fichiers `docs/v1.48/yaml/specs/**/*.yaml` référençant `build_super_magnet_store`
-     - `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py`, `tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py`, `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py`, `tests/global_arc/geometry/mixin_geometry.py`, `tests/global_arc/scale_up/test_GLOBAL_ARC_11_isolation.py`, `tests/global_arc/scale_up/test_GLOBAL_ARC_46_no_psutil_telemetry.py`, `tests/tool/night_auditor/mixin_night_auditor.py`, `tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py` et `tests/reg/super_entity/test_REG_SUPER_01_magnet_store_res12.py`.
-- **Règles de Validation & Smoke-Run Fast-Track** :
-  - Ne lis aucun fichier dans `tmp/export_*.txt`.
-  - Validation statique obligatoire : `python tools/sync_headers.py && make check-q` (`4/4 OK` : `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
-  - Validation fonctionnelle Fast-Track sur les étapes `20,21` (sans `make export_validate`) : `make activate aliases="20,21" toi=uccle_churchill && make etl`, puis vérifie sur disque la présence de `20_compute_local_nuisances_res12/magnet_nuisances_res12.parquet`, `20_compute_local_nuisances_res12/reports/audit_nuisances_perim.parquet`, `20_compute_local_nuisances_res12/reports/01_report_nuisance_and_perimeter_distances.txt`, `21_build_daas_index_res12/super_magnet_index.parquet`, et des 3 couples Parquet + TXT dans `21_build_daas_index_res12/reports/`.
+     - `docs/prompts/inv.txt` et `docs/prompts/run.txt`
+     - `Makefile`, `makefiles/01_pipeline_devex.mk` et `makefiles/03_qa_release.mk`
+     - `tools/audit_workspace.py`, `tools/mixins/audit_workspace/mixin_line_header_auditor.py`, `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py`, `tools/mixins/audit_workspace/mixin_stem_ast_auditor.py`
+     - `tools/audit_fractal.py`, `tools/mixins/audit_fractal/mixin_workspace_scanner.py`
+     - `tools/sync_headers.py`, `tools/mixins/sync_headers/mixin_header_synchronizer.py`, `tools/mixins/sync_headers/mixin_header_validator.py`
+     - `tools/export_codebase.py`, `tools/mixins/export_codebase/mixin_tree_walker.py`, `tools/mixins/export_codebase/mixin_section_writer.py`
+     - `docs/v1.48/yaml/specs/tool/TOOL_DEVEX_04.yaml` et `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py`.
+- **Exigences architecturales strictes** :
+  - **Plafonds fractals & SSOT (`[GLOBAL-ARC-31]`, `[DECOUPLED_MICRO_VERSIONING]`)** : `tools/agy_run.py` doit respecter strictement `<= 250` lignes (`TOOL <= 250L` dans `config/ini/00_global.ini`), débuter par `#!/usr/bin/env python3` suivi de l'en-tête 2 lignes `# tools/agy_run.py` + `# VERSION ID: 01`, et passer `python tools/sync_headers.py && make check-q` (`4/4 OK` : `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
+  - **Garde-fous AST (`[GLOBAL-ARC-25]`, `[GLOBAL-ARC-27]`, `[STRICT_BILINGUALISM]`)** :
+    - Code, variables, commentaires et docstrings de `tools/agy_run.py` 100 % en anglais (les bannières de télémétrie écrites dans le fichier `.log` conservent les marqueurs exacts attendus : `=== [PROMPT CONSOLIDÉ ENVOYÉ] ===`, `--- [USAGE DÉBUT] ---`, `--- [USAGE FIN] ---`, `=== [TÉLÉMÉTRIE FIN] END=... | DURATION=...s ===`).
+    - Toute instruction `raise` dans `tools/agy_run.py` doit lever une exception explicite contenant un tag entre crochets (ex. `raise ValueError("[TOOL-DEVEX-04] ...")` ou `raise FileNotFoundError("[TOOL-DEVEX-04] ...")` ou `raise RuntimeError("[GLOBAL-ARC-27] ...")`) ; interdiction absolue des `raise` nus, `raise e` ou des blocs `except Exception: pass` / `continue` (`test_GLOBAL_ARC_27_no_swallowed_exceptions.py`).
+    - Typage statique `mypy` complet sur toutes les fonctions et méthodes de `tools/agy_run.py`.
+  - **Zéro numéro de version écrit en dur dans `tools/agy_run.py`** : la version documentaire (`VERSION`, sans préfixe `v`, ex. `"1.48"` pour que `docs/v{VERSION}/` et `v{VERSION}_${OM_SLUG}_...` soient substitués sans doublon de `v`) est résolue dynamiquement en scannant `docs/v*/` par ordre de version croissant (`tuple(int(x) for x in ...)`).
+  - **Nommage symétrique des logs dans `tmp/agy_logs/`** :
+    - Mode `inv` : `tmp/agy_logs/v${VERSION}_${OM_SLUG}_inv_${YYYYMMDD_HHMMSS}.log`
+    - Mode `run` : `tmp/agy_logs/v${VERSION}_${OM_SLUG}_run_${YYYYMMDD_HHMMSS}.log`
+  - **Exécution pipeline conforme aux exécuteurs `exec_*`** : la validation fonctionnelle déclenchée par `docs/prompts/run.txt` passe obligatoirement par le dispatcher officiel (`make activate aliases="<aliases>" toi=uccle_churchill && make etl` ou invocation de l'exécuteur `exec_<stage>.py` déclaré dans `00_global.ini`), jamais par un appel direct court-circuitant les contrats GeoParquet et rapports d'audit (pour cet OM purement outillage `OM-TOOL-AGY`, aucun smoke-run `make etl` n'est requis).
+  - **Isolation Git manuelle** : aucune commande `git add`, `git commit` ou `git status` ne doit être exécutée automatiquement par `tools/agy_run.py` ; seule la commande `git add -A && git commit -m "..."` prête à copier-coller est affichée en clôture.
 
 ---
 
-## 1. Objectifs Architecturaux & Spécifications Techniques
+## 1. Livrables à Créer / Modifier In-Place
 
-### Chantier 5.1 — Étape `20` (`compute_local_nuisances_res12`) & `config/csv/local_nuisances_cfg.csv`
-1. **Unification des Distances Euclidiennes aux Tracés Linéaires (`1D_TRACE`) ET aux Pourtours des Grands Polygones (`2D_POLY_BOUNDARY`)** :
-   - Créer `config/csv/local_nuisances_cfg.csv` avec en-tête strict à 2 lignes (`# config/csv/local_nuisances_cfg.csv` + `# VERSION ID: 01`), dictionnaire `# [BUSINESS RULES & ENUMS DICTIONARY]` 100 % en anglais (`[STRICT_BILINGUALISM]`) et les 12 colonnes suivantes :
-     `dist_col_name,enabled,source_stage,source_table_or_schema,filter_sql_rule_enum,filter_values_pipe,geom_measurement_rule_enum,h3_res8_halo_ring_k,fallback_max_dist_m,nuisance_or_amenity_kind,contract_ref,code_entrypoint`
-   - **10 lignes exactes de `config/csv/local_nuisances_cfg.csv`** :
-     ```csv
-     dist_col_name,enabled,source_stage,source_table_or_schema,filter_sql_rule_enum,filter_values_pipe,geom_measurement_rule_enum,h3_res8_halo_ring_k,fallback_max_dist_m,nuisance_or_amenity_kind,contract_ref,code_entrypoint
-     dist_motorway_track_m,true,build_entity_clipped_store,transportation_segment,ROAD_CLASS_IN,motorway|trunk,LINE_TRACE_DISTANCE_M,3,2500.0,NUISANCE_TRAFFIC,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
-     dist_primary_track_m,true,build_entity_clipped_store,transportation_segment,ROAD_CLASS_IN,primary,LINE_TRACE_DISTANCE_M,3,1500.0,NUISANCE_TRAFFIC,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
-     dist_rail_track_m,true,filter_entity_store,transit_route,ROUTE_TYPE_IN,2|route_rail|rail,LINE_TRACE_DISTANCE_M,3,2000.0,NUISANCE_TRANSIT,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
-     dist_tram_track_m,true,filter_entity_store,transit_route,ROUTE_TYPE_IN,0|route_tram|tram,LINE_TRACE_DISTANCE_M,3,1500.0,NUISANCE_TRANSIT,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
-     dist_bus_route_m,true,filter_entity_store,transit_route,ROUTE_TYPE_IN,3|route_bus|bus,LINE_TRACE_DISTANCE_M,3,1000.0,NUISANCE_TRANSIT,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
-     dist_industrial_m,true,build_entity_store,buildings_building|base_land_use,SUBTYPE_OR_CLASS_IN,industrial,POLY_BOUNDARY_DISTANCE_M,3,2000.0,NUISANCE_INDUSTRIAL,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
-     dist_nightlife_m,true,snap_facade_entities_res12,super_magnet_features,POI_CATEGORY_IN,bar|pub|nightclub|fast_food_restaurant,POINT_CLUSTER_DISTANCE_M,3,1500.0,NUISANCE_NIGHTLIFE,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
-     dist_park_perim_m,true,filter_entity_store,base_land_use,SUBTYPE_OR_CLASS_IN,park|recreation|nature_reserve|protected|forest,POLY_BOUNDARY_DISTANCE_M,3,1500.0,AMENITY_GREEN_PERIM,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
-     dist_campus_perim_m,true,filter_entity_store,base_land_use|buildings_building,SUBTYPE_OR_CLASS_IN,university|college|college_university|hospital,POLY_BOUNDARY_DISTANCE_M,3,2500.0,AMENITY_CAMPUS_PERIM,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
-     dist_aerodrome_perim_m,true,filter_entity_store,base_land_use|buildings_building,SUBTYPE_OR_CLASS_IN,aerodrome|airport|railway,POLY_BOUNDARY_DISTANCE_M,3,5000.0,NUISANCE_AERODROME_RAIL_PERIM,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
-     ```
-2. **Règles Géométriques Vectorisées sur Halo `h3_res8` (`k = 3`) & Contrat `magnet_nuisances_res12.parquet`** :
-   - `LINE_TRACE_DISTANCE_M` : `ST_Distance(m.pt_0d_3812, ST_Union_Agg(line_geom_3812))` sur le halo `h3_res8` (`unnest(h3_grid_disk_udf(h3_res8, 3))`), borné par `fallback_max_dist_m`.
-   - `POLY_BOUNDARY_DISTANCE_M` : `0.0` si `ST_Within(m.pt_0d_3812, ST_Union_Agg(poly_geom_3812))` (aimant situé à l'intérieur de l'emprise surfacique), sinon `LEAST(fallback_max_dist_m, ST_Distance(m.pt_0d_3812, ST_Union_Agg(ST_Boundary(poly_geom_3812))))`.
-   - `POINT_CLUSTER_DISTANCE_M` : `ST_Distance(m.pt_0d_3812, ST_Union_Agg(poi_pt_3812))` aux aimants/points porteurs de POIs `nightlife` (`bar|pub|nightclub|fast_food_restaurant` depuis `super_magnet_features.parquet` ou `places_place.parquet`), borné par `fallback_max_dist_m`.
-   - Créer `config/contracts/contract_compute_local_nuisances_res12.yaml` (`contract_id: "magnet_nuisances_res12"`, `executor: "exec_compute_local_nuisances_res12"`, `file_pattern: "20_compute_local_nuisances_res12/magnet_nuisances_res12.parquet"`, 14 colonnes : `magnet_id (VARCHAR)`, `h3_res12 (BIGINT)`, `h3_res9 (BIGINT)`, `h3_res8 (BIGINT)`, et les 10 colonnes `dist_*_m (DOUBLE)`, trié `ORDER BY h3_res12`) et ajouter `get_magnet_nuisances_res12_contract()` dans `core/parquet_contracts.py`.
-   - Créer `config/ini/compute_local_nuisances_res12.ini`, `docs/v1.48/yaml/pipeline/compute_local_nuisances_res12.yaml`, `core/logic_compute_local_nuisances_res12.py` (`ComputeLocalNuisancesRes12Processor`), `core/mixins/compute_local_nuisances_res12/__init__.py`, `core/mixins/compute_local_nuisances_res12/mixin_local_nuisances_audit.py`, `core/sql/compute_local_nuisances_res12/01_local_nuisances_and_perimeters.sql` (`<= 120L`) et `executors/exec_compute_local_nuisances_res12.py`.
-
----
-
-### Chantier 5.2 — Étape `21` (`build_daas_index_res12`), `brands_affluence_cfg.csv`, `daas_variables_cfg.csv` & `super_magnet_index.parquet`
-1. **Externalisation intégrale des 110+ Enseignes Commerciales et des Règles DaaS** :
-   - Créer `config/csv/brands_affluence_cfg.csv` (en-tête 2 lignes `# config/csv/brands_affluence_cfg.csv` + `# VERSION ID: 01`, dictionnaire `# [BUSINESS RULES & ENUMS DICTIONARY]` 100 % en anglais, et 6 colonnes `brand_pattern,affluence_tier,affluence_score,enabled,contract_ref,code_entrypoint`) contenant l'intégralité des chaînes `premium` (`85.0`), `discount` (`20.0`) et la règle par défaut `<DEFAULT_NEUTRAL>,neutral,50.0,true,super_magnet_index,core/logic_build_daas_index_res12.py`. Ne placer aucune liste `premium_chains` ou `discount_chains` dans `config/ini/*.ini`.
-   - Créer `config/csv/daas_variables_cfg.csv` (en-tête 2 lignes `# config/csv/daas_variables_cfg.csv` + `# VERSION ID: 01`, dictionnaire `# [BUSINESS RULES & ENUMS DICTIONARY]` 100 % en anglais, et 11 colonnes `var_name,var_family,enabled,aggregation_scope,formula_rule_enum,param_1,param_2,fallback_default,confidence_weight,contract_ref,code_entrypoint`) couvrant les 4 familles (`3D_MORPHO`, `ROAD_CANOPY`, `NUISANCE_PERIM` incluant les 10 distances issues de l'étape `20`, `SOCIO_POI`) et les 4 scores de confiance (`conf_3d_morpho`, `conf_road_attrs`, `conf_socio_poi`, `daas_confidence_score`).
-2. **Assemblage de `super_magnet_index.parquet` & Remplacement Définitif de `build_super_magnet_store`** :
-   - Mettre à jour *in-place* `config/contracts/contract_build_super_magnet_store.yaml` (conserver le nom du fichier pour `test_TOOL_DEVEX_04_export_codebase_modes.py`) : mettre à jour `executor: "exec_build_daas_index_res12"`, `file_pattern: "21_build_daas_index_res12/super_magnet_index.parquet"`, et insérer les 3 nouvelles colonnes `dist_park_perim_m (DOUBLE)`, `dist_campus_perim_m (DOUBLE)` et `dist_aerodrome_perim_m (DOUBLE)` immédiatement après `dist_nightlife_m` dans `super_magnet_index` (soit 63 colonnes au total, trié `ORDER BY h3_res12` avec `geometry` validée par `enforce_strict_multipart_geometry(..., "MULTIPOINT")`).
-   - L'étape `build_daas_index_res12` joint :
-     - `road_magnets_res12.parquet` (`build_road_magnets_res12`),
-     - `magnet_bosa_stats_res12.parquet`, `super_magnet_features.parquet` et `building_3d_bosa_res12.parquet` (`snap_facade_entities_res12` — avec repli sur `buildings_building.parquet` / `places_place.parquet` / `addresses_address.parquet` si les tables de `19` ne sont pas fournies),
-     - `magnet_nuisances_res12.parquet` (`compute_local_nuisances_res12` — avec repli sur les valeurs `fallback_default` de `daas_variables_cfg.csv`),
-     - `transportation_segment.parquet` (`build_entity_clipped_store` / `filter_entity_store`) et `base_land_use.parquet` (`filter_entity_store`) pour calculer `ROAD_CANOPY` et `true_canopy_ratio`.
-   - Créer `config/ini/build_daas_index_res12.ini`, `docs/v1.48/yaml/pipeline/build_daas_index_res12.yaml`, `core/logic_build_daas_index_res12.py` (`BuildDaasIndexRes12Processor`), `core/mixins/build_daas_index_res12/__init__.py`, `core/mixins/build_daas_index_res12/mixin_daas_index_variables.py`, `core/mixins/build_daas_index_res12/mixin_daas_index_reports.py`, `core/sql/build_daas_index_res12/01_morpho_and_road_canopy.sql` (`<= 120L`), `core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql` (`<= 120L`), et `executors/exec_build_daas_index_res12.py`.
-   - Supprimer définitivement les fichiers obsolètes de `build_super_magnet_store` : `config/ini/build_super_magnet_store.ini`, `docs/v1.48/yaml/pipeline/build_super_magnet_store.yaml`, `core/logic_build_super_magnet_store.py`, `executors/exec_build_super_magnet_store.py`, `core/mixins/build_super_magnet_store/` et `core/sql/build_super_magnet_store/`.
+### Chantier 1.1 — Créer `tools/agy_run.py` (`[FULL FILE | CREATE]`, `<= 250` lignes)
+1. **En-tête, Permissions & Bibliothèque Standard Uniquement** :
+   - Fichier exécutable (`chmod +x tools/agy_run.py`) commençant par le shebang `#!/usr/bin/env python3` suivi de l'en-tête 2 lignes `# tools/agy_run.py` et `# VERSION ID: 01`.
+   - Utiliser exclusivement la bibliothèque standard Python 3 (`argparse`, `datetime`, `fcntl`, `os`, ` pathlib`, `pty`, `re`, `select`, `shutil`, `struct`, `subprocess`, `sys`, `termios`, `time`, `typing`).
+   - **Docstring de module exhaustif (en anglais)** détaillant :
+     - Le pilotage non-interactif d'Antigravity CLI (`agy --dangerously-skip-permissions`) dans un pseudo-terminal PTY (`pty.openpty()`) avec dimensionnement `TIOCSWINSZ` (`50x160`).
+     - L'injection du prompt multi-ligne par séquence *bracketed-paste* (`\x1b[200~` + prompt + `\x1b[201~` suivi d'une temporisation courte puis `\r`) afin d'éviter toute soumission prématurée sur les retours à la ligne `\n`.
+     - La détection d'invite prête (`>` ou `❯` suivie d'une fenêtre de silence PTY), la capture automatique de `/usage\r` au démarrage (`--- [USAGE DÉBUT] ---`) et en clôture (`--- [USAGE FIN] ---`), le nettoyage des séquences d'échappement ANSI/VT100/OSC, le streaming temps réel sur `stdout` et dans `tmp/agy_logs/v${VERSION}_${OM_SLUG}_${MODE}_${TS}.log`, et l'archivage du prompt consolidé en tête de log (`=== [PROMPT CONSOLIDÉ ENVOYÉ] ===`).
+2. **Interface CLI (`argparse` avec `RawDescriptionHelpFormatter`)** :
+   - Commandes supportées :
+     - `python3 tools/agy_run.py inv --om <om_slug> --draft-file <chemin_fichier>`
+     - `python3 tools/agy_run.py run --om <om_slug>`
+   - Arguments :
+     - `mode` (positionnel, `choices=("inv", "run")`) : phase du workflow (`inv` pour Investigation/Rédaction de l'OM dans `prompt_initio.txt`, `run` pour Exécution In-Place + QA + Smoke-Run).
+     - `--om` (`required=True`, `type=str`) : identifiant court de l'Ordre de Mission (ex. `om6`, `om_tool_agy`).
+     - `--draft-file` (`default=None`, `type=str`) : chemin du fichier brouillon Markdown/texte (obligatoire lorsque `mode == "inv"` ; lève `ValueError("[TOOL-DEVEX-04] --draft-file is required in 'inv' mode.")` ou `FileNotFoundError("[TOOL-DEVEX-04] Draft file not found: ...")` si absent ou introuvable).
+   - Inclure dans `epilog` des exemples complets d'invocation directe (`python3 tools/agy_run.py ...`) et via `Makefile` (`make agy-inv om=om6 draft=tmp/draft_om6.md`, `make agy-run om=om6`).
+3. **Fonctions Modulaires & Séquence d'Exécution PTY** :
+   - `detect_latest_version(docs_dir: Path = Path("docs")) -> str` :
+     - Scanne `docs/v*/`, filtre les dossiers `^v\d+\.\d+[a-z]?$`, trie par composantes numériques et retourne le numéro de version **sans** le `v` initial (ex. `"1.48"`). Lève `FileNotFoundError("[TOOL-DEVEX-04] No versioned directory docs/v*/ found.")` si aucun dossier n'existe.
+   - `clean_ansi(raw_text: str) -> str` :
+     - Supprime les séquences OSC (`\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`), les séquences CSI/VT100 (`\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])`), normalise `\r\n` et `\r` en `\n`, et filtre les caractères de contrôle non imprimables (hors `\n` et `\t`).
+   - `build_consolidated_prompt(mode: str, version: str, om_slug: str, log_rel_path: str, draft_file: Optional[Path] = None, prompts_dir: Path = Path("docs/prompts")) -> str` :
+     - Charge `prompts_dir / f"{mode}.txt"`, vérifie l'existence et le contenu de `draft_file` en UTF-8 lorsque `mode == "inv"`, et substitue `{VERSION}`, `{OM_SLUG}`, `{LOG_FILE}` et `{DRAFT_CONTENT}`.
+   - `run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, root_dir: Path = Path("."), agy_cmd: Optional[List[str]] = None, idle_timeout: float = 1.5, max_timeout: float = 1800.0) -> Path` :
+     1. Résout `version = detect_latest_version(root_dir / "docs")`, crée `root_dir / "tmp/agy_logs"`, construit `log_rel = f"tmp/agy_logs/v{version}_{om_slug}_{mode}_{ts}.log"` (`ts = datetime.now().strftime("%Y%m%d_%H%M%S")`), génère le prompt consolidé et écrit immédiatement en tête du fichier `.log` :
+        ```text
+        === [PROMPT CONSOLIDÉ ENVOYÉ] ===
+        <texte intégral du prompt consolidé>
+        =================================
+        ```
+     2. Ouvre un PTY (`master_fd, slave_fd = pty.openpty()`), configure `TIOCSWINSZ` (`50x160`), démarre `agy_cmd` (par défaut `[resolve_agy_bin(), "--dangerously-skip-permissions"]`) attaché à `slave_fd` (`stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, close_fds=True`), ferme `slave_fd` dans le parent.
+     3. Attend l'invite initiale `>` (ou `❯`), envoie `/usage\r`, lit la réponse jusqu'au retour au calme / invite `>` et consigne le bloc nettoyé sous `--- [USAGE DÉBUT] ---` dans le `.log` (et sur `stdout`).
+     4. Envoie le prompt consolidé encadré par *bracketed-paste* (`\x1b[200~` + prompt + `\x1b[201~`), attend `0.2s` puis envoie `\r`, et streame la sortie en direct sur `stdout` et dans le `.log` (nettoyée des séquences ANSI) jusqu'au retour complet à l'invite `>` après exécution de l'agent.
+     5. Envoie `/usage\r`, capture et consigne `--- [USAGE FIN] ---` dans le `.log`, envoie `/exit\r`, ferme proprement le PTY et le processus enfant, calcule la durée totale écoulée et écrit en fin de log (et sur `stdout`) :
+        `=== [TÉLÉMÉTRIE FIN] END=<YYYY-MM-DD HH:MM:SS> | DURATION=<X.XX>s | LOG=<log_rel> ===`
 
 ---
 
-### Chantier 5.3 — Audits Automatiques Parquet-First $\rightarrow$ ASCII (`20` & `21`), Synchronisation SSOT & Tests
-1. **Dans `20_compute_local_nuisances_res12/reports/` (`mixin_local_nuisances_audit.py`)** :
-   - Matérialiser `audit_nuisances_perim.parquet` (`FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size}` `[GLOBAL-ARC-43]`) et générer `01_report_nuisance_and_perimeter_distances.txt` :
-     - **Table 1** : Par colonne de distance (`dist_motorway_track_m` .. `dist_aerodrome_perim_m`) : `Min_m`, `P10_m`, `Median_m`, `P90_m`, `Pct_At_Fallback_Cap`, `Count_Inside_0m`, `Status`.
-     - **Table 2 (Sonde « Trucs Louches » `PROBE_100PCT_FALLBACK_CAP`)** : détecte si une colonne est à 100 % bloquée sur sa valeur `fallback_max_dist_m`.
-2. **Dans `21_build_daas_index_res12/reports/` (`mixin_daas_index_reports.py`)** :
-   - Matérialiser 3 tables Parquet d'audit avec `ROW_GROUP_SIZE {rg_size}` (`[GLOBAL-ARC-43]`) et générer les 3 rapports ASCII correspondants :
-     1. `audit_bosa_3d_cascade.parquet` + `01_audit_bosa_3d_floor_cascade.txt` : ventilation par palier BOSA (`0_SINGLE_OR_NO_UNIT`, `1_SMALL_1_2_UNITS`, `2_MEDIUM_3_9_UNITS`, `3_LARGE_10_PLUS_UNITS`) avec `Buildings`, `Locked_Res_Cnt`, `Avg_2D_Area`, `Med_Est_Floors`, `Avg_3D_Conf`.
-     2. `audit_poi_brands_inventory.parquet` + `02_inventory_poi_brands_and_chains.txt` : inventaire des enseignes et chaînes classées via `brands_affluence_cfg.csv` (`Brand / Chain Label`, `Primary Category`, `Tier`, `Score`, `POI Count`, `Res 9 Cells`).
-     3. `audit_daas_variables_health.parquet` + `03_report_daas_24_variables_and_blindspots.txt` :
-        - **Table 1** : Distribution (`Min`, `P10`, `Median`, `Mean`, `P90`, `Max`, `Null_Cnt`) de chaque variable DaaS et score de confiance de `daas_variables_cfg.csv`.
-        - **Table 2** : Synthèse Anti-Coquilles Vides (`div_hash_id = 0`, `daas_confidence_score < 0.25`, moyennes 2D/3D/Affluence/Confiance).
-        - **Table 3 (Sonde « Trucs Louches » `PROBE_BOSA_ZERO_RESIDENTIAL_PURITY`)** : Top 5 des aimants ayant `n_bosa_units > 0` mais `residential_purity_3d == 0.0` (vérifie l'efficacité du verrou résidentiel BOSA de l'OM #4 ; `Status = 'OK'` si `0`).
-3. **Synchronisation Globale DAG, Garde-Fous & Suite Pytest** :
-   - `config/ini/00_global.ini` : remplacer `{"idx": 21, "id": "build_super_magnet_store"}` par `{"idx": 20, "id": "compute_local_nuisances_res12"}` et `{"idx": 21, "id": "build_daas_index_res12"}`.
-   - `tools/mixins/audit_workspace/mixin_stray_scanner.py` : remplacer `"core/mixins/build_super_magnet_store"` par `"core/mixins/compute_local_nuisances_res12"` et `"core/mixins/build_daas_index_res12"` dans `EXPECTED_MIXIN_SUBDIRS`.
-   - `config/nights_missions/01_mission_1.yaml` et `tests/tool/night_auditor/mixin_night_auditor.py` : remplacer `"build_super_magnet_store"` par `"build_daas_index_res12"`.
-   - `docs/v1.48/yaml/specs/**/*.yaml` :
-     - Dans `GLOBAL_ARC_10`, `11`, `14`, `20`, `36`, `37`, `43`, `49`, `50`, `REG_H3_RES_01`, `REG_H3_SCH_03`, `REG_SUPER_01`, `TOOL_AUDIT_00` : remplacer `"build_super_magnet_store"` par `"compute_local_nuisances_res12"` et `"build_daas_index_res12"`.
-     - Dans `GLOBAL_ARC_22`, `GLOBAL_ARC_38`, `REG_H3_POLY_02` : remplacer `"build_super_magnet_store"` par `"build_road_magnets_res12"`, `"snap_facade_entities_res12"`, `"compute_local_nuisances_res12"`, `"build_daas_index_res12"`.
-     - Dans `GLOBAL_ARC_44` et `GLOBAL_ARC_48` : supprimer `"build_super_magnet_store"` de `perimeters` (seul `snap_facade_entities_res12` utilise `create_chunks_view` et `run_spawn_process_pool`).
-     - Dans `REG_SUPER_01.yaml` : mettre à jour `implementation` avec les nouveaux modules `compute_local_nuisances_res12` et `build_daas_index_res12`.
-   - Mettre à jour *in-place* les tests :
-     - `tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py` (`ComputeLocalNuisancesRes12Processor` et `BuildDaasIndexRes12Processor`)
-     - `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py`
-     - `tests/global_arc/geometry/mixin_geometry.py`
-     - `tests/global_arc/scale_up/test_GLOBAL_ARC_11_isolation.py`
-     - `tests/global_arc/scale_up/test_GLOBAL_ARC_46_no_psutil_telemetry.py`
-     - `tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py` (valider `get_magnet_nuisances_res12_contract()` et `get_super_magnet_index_contract()` à 63 colonnes)
-     - `tests/reg/super_entity/test_REG_SUPER_01_magnet_store_res12.py` (enchaîner `18 -> 19 -> 20 -> 21` et vérifier `magnet_nuisances_res12.parquet`, `super_magnet_index.parquet` avec ses 10 distances dont `dist_park_perim_m < 1500.0`, et les rapports Parquet + TXT de `20` et `21`).
+### Chantier 1.2 — Mettre à jour `Makefile`, `makefiles/03_qa_release.mk`, `tools/mixins/export_codebase/mixin_tree_walker.py`, `TOOL_DEVEX_04.yaml` & Tests (`[FUNCTION SCOPE | MODIFY]`)
+1. **`Makefile` (`[FUNCTION SCOPE | MODIFY]`, incrémenter `# VERSION ID: 33`)** :
+   - Ajouter une section documentée par des commentaires clairs (en anglais pour `[STRICT_BILINGUALISM]`) expliquant :
+     - Le mode d'emploi des 2 phases (`make agy-inv om=<om_slug> draft=<path>` puis `make agy-run om=<om_slug>`),
+     - L'obligation de passer par le dispatcher (`make activate ... && make etl`) ou les exécuteurs `exec_<stage>.py` lors des smoke-runs,
+     - L'emplacement des journaux horodatés (`tmp/agy_logs/v<VERSION>_<om>_<inv|run>_<YYYYMMDD_HHMMSS>.log`).
+   - Déclarer `.PHONY: agy-inv agy-run` et les deux cibles :
+     - `agy-inv` : vérifie la présence de `$(om)` et `$(draft)`, puis exécute `python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)"`.
+     - `agy-run` : vérifie la présence de `$(om)`, puis exécute `python3 tools/agy_run.py run --om "$(om)"`.
+2. **`makefiles/03_qa_release.mk` (`[FUNCTION SCOPE | MODIFY]`, incrémenter `# VERSION ID: 14`)** :
+   - Ajouter `make agy-inv om=... draft=...` et `make agy-run om=...` dans la bannière d'aide `make help`.
+3. **`tools/mixins/export_codebase/mixin_tree_walker.py` (`[FUNCTION SCOPE | MODIFY]`, incrémenter `# VERSION ID: 04`)** :
+   - Dans `get_physical_files(version: str)`, autoriser le sous-dossier `docs/prompts` (`parts[1] not in (version, "guides", "prompts")`) et ses fichiers `.txt` (`if rel_path.startswith("docs/prompts/") and not rel_path.endswith(".txt"): continue`) afin que `make tree` inclue `docs/prompts/inv.txt` et `docs/prompts/run.txt` dans `tmp/repo_tree.txt`, tout en les laissant hors de `include_re` dans `mixin_section_writer.py` (zéro validation d'en-tête 2 lignes sur les templates de prompts bruts).
+4. **`docs/v1.48/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`[FUNCTION SCOPE | MODIFY]`, incrémenter `# VERSION ID: 08`)** :
+   - Mentionner `tools/agy_run.py` dans `description` et `implementation` pour maintenir la synchronisation bidirectionnelle SSOT (`test_GLOBAL_ARC_30_test_binding_sync.py`).
+5. **`tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` (`[FUNCTION SCOPE | MODIFY]`, incrémenter `# VERSION ID: 07`, `<= 250L`)** :
+   - Enrichir le test existant *in-place* pour vérifier :
+     - La présence de `tools/agy_run.py` (`<= max_tools_lines`) et des templates `docs/prompts/inv.txt` et `docs/prompts/run.txt`,
+     - Le bon fonctionnement de `python3 tools/agy_run.py --help` (code retour `0`, présence de `agy-inv` et `agy-run`),
+     - La substitution de template (`build_consolidated_prompt`) et une exécution PTY simulée (`run_pty_session` avec une commande Python mockant l'invite `>`, `/usage` et `/exit`) validant la création du log `tmp/agy_logs/v*_inv_*.log` avec les marqueurs `=== [PROMPT CONSOLIDÉ ENVOYÉ] ===`, `--- [USAGE DÉBUT] ---`, `--- [USAGE FIN] ---` et `=== [TÉLÉMÉTRIE FIN]`.
+
+---
+
+## 2. Critères de Validation Obligatoires
+1. `python tools/sync_headers.py && make check-q` : **4/4 OK** (`1. WORKSPACE`, `2. FRACTAL` avec `tools/agy_run.py <= 250L`, `3. MYPY`, `4. PYTEST`).
+2. `python3 tools/agy_run.py --help` affiche clairement l'aide complète et les exemples `make agy-inv` / `make agy-run`.
+3. `make tree` inclut désormais `docs/prompts/inv.txt`, `docs/prompts/run.txt` et `tools/agy_run.py` dans `tmp/repo_tree.txt`.
+4. Afficher en clôture la table des fichiers créés/modifiés, la syntaxe exacte des deux commandes (`make agy-inv om=om6 draft=tmp/draft_om6.md` et `make agy-run om=om6`) et la commande `git add -A && git commit -m "..."` prête à exécuter.
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================

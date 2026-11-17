@@ -1,5 +1,5 @@
 # tools/mixins/export_codebase/mixin_tree_walker.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import os
 from typing import Any, List, Tuple
@@ -22,7 +22,7 @@ class ExportTreeWalkerMixin:
             dirs[:] = [d for d in dirs if d not in EXCLUDED_DIRS]
             if rel_root.startswith("docs"):
                 parts = rel_root.split(os.sep)
-                if len(parts) >= 2 and parts[1] not in (version, "guides"):
+                if len(parts) >= 2 and parts[1] not in (version, "guides", "prompts"):
                     continue
                 if len(parts) >= 3 and parts[1] == version and parts[2] not in ["yaml"]:
                     continue
@@ -35,6 +35,8 @@ class ExportTreeWalkerMixin:
                 ):
                     continue
                 if rel_path.startswith("docs/guides/") and not rel_path.endswith(".md"):
+                    continue
+                if rel_path.startswith("docs/prompts/") and not rel_path.endswith(".txt"):
                     continue
                 all_files.append(rel_path)
         return sorted(all_files)

@@ -1,0 +1,14 @@
+[TÉLÉMÉTRIE DÉBUT] Avant toute action, relève l'heure exacte (date '+%Y-%m-%d %H:%M:%S') et confirme l'initialisation de la session d'investigation :
+- VERSION={VERSION} (détectée dynamiquement depuis docs/v*/)
+- OM_SLUG={OM_SLUG}
+- LOG_FILE={LOG_FILE}
+
+Mode lecture seule sur le code (ne modifie aucun fichier du dépôt, sauf docs/v{VERSION}/prompt_initio.txt et tmp/repo_tree.txt via make tree).
+Exécute `make tree` pour générer `tmp/repo_tree.txt` à jour.
+Lis meta_prompt.yaml et tmp/repo_tree.txt, puis inspecte dans /app les fichiers concernés par le besoin ci-dessous (en utilisant systématiquement docs/v{VERSION}/, sans jamais coder en dur un numéro de version).
+Rédige un Ordre de Mission complet, précis et directement exécutable in-place en CLI (sans lots .zip ni "SUIVANT", aligné sur les contrats SSOT, les plafonds fractals et make check-q, en référençant docs/v{VERSION}/) dans la zone custom de docs/v{VERSION}/prompt_initio.txt.
+
+[TÉLÉMÉTRIE FIN] Relève l'heure de fin, calcule la durée écoulée et affiche à l'écran le résumé complet des fichiers impactés, les points d'attention et les métriques de télémétrie.
+
+Besoin / Brouillon :
+{DRAFT_CONTENT}

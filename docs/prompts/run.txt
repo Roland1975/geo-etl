@@ -1,0 +1,17 @@
+[TÉLÉMÉTRIE DÉBUT] Avant toute action, relève l'heure exacte (date '+%Y-%m-%d %H:%M:%S') et initialise immédiatement la session active :
+- VERSION={VERSION} (détectée dynamiquement depuis docs/v*/)
+- OM_SLUG={OM_SLUG}
+- LOG_FILE={LOG_FILE}
+- Exécute `make session id={OM_SLUG}` afin d'aligner le répertoire de session interne (`tmp/sessions/{OM_SLUG}/`) sur l'OM actif.
+
+Lis meta_prompt.yaml, tmp/repo_tree.txt (généré lors de la passe d'investigation) et docs/v{VERSION}/prompt_initio.txt (zone custom), puis exécute intégralement l'Ordre de Mission actif directement in-place sur le disque dans /app.
+Consigne toutes les sorties de commandes dans {LOG_FILE} :
+1. Valide avec `python tools/sync_headers.py && make check-q` (4/4 OK). En cas d'échec (`FAIL`), annexe systématiquement `tmp/sessions/{OM_SLUG}/logs/last_error_report.txt` dans `{LOG_FILE}` avant d'appliquer le correctif.
+2. Exécute le smoke-run Fast-Track officiel correspondant au périmètre de l'OM (`make activate aliases="<aliases_de_l_om>" toi=uccle_churchill && make etl`, en passant par le dispatcher et les exécuteurs `exec_<stage>.py` — sauter uniquement si l'OM porte exclusivement sur l'outillage `tools/` sans étape DAG) et vérifie la présence sur disque des GeoParquet et des rapports d'audit générés (nombre de lignes et taille).
+
+[TÉLÉMÉTRIE FIN] Relève l'heure de fin et calcule la durée totale d'exécution.
+Écris obligatoirement dans `{LOG_FILE}` (bloc final `=== RAPPORT DE CLÔTURE ===`) et affiche à l'écran le rapport synthétique complet :
+- Horodatage début / fin et durée totale
+- Table des fichiers impactés (`Chemin`, `Opération [SCOPE | ACTION]`, `Justification`)
+- Statut `make check-q` (`4/4 OK`) et inventaire chiffré des GeoParquet et rapports d'audit produits
+- Commande `git add -A && git commit -m "..."` prête à exécuter.
