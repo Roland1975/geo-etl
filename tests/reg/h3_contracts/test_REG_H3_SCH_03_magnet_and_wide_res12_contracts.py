@@ -1,5 +1,5 @@
 # tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import pytest
 
@@ -69,6 +69,20 @@ class TestRegH3Sch03MagnetAndWideRes12Contracts(H3ContractsSuiteMixin, BaseGeoET
         c_feat = ParquetContractValidator.get_super_magnet_features_contract()
         pq_feat = self.given_parquet("mock_mag_feat", c_feat, [{"entity_id": "'bld_1'", "h3_res12": "100::BIGINT"}])
         assert ParquetContractValidator.validate_file(self.db, pq_feat, c_feat, require_misc=False)
+
+        c_mstats = ParquetContractValidator.get_magnet_bosa_stats_res12_contract()
+        pq_mstats = self.given_parquet(
+            "mock_mag_stats", c_mstats,
+            [{"magnet_id": "'8c1fa44f41301ff'", "h3_res12": "100::BIGINT", "n_bosa_units": "2::SMALLINT"}],
+        )
+        assert ParquetContractValidator.validate_file(self.db, pq_mstats, c_mstats, require_misc=False)
+
+        c_bld3d = ParquetContractValidator.get_building_3d_bosa_res12_contract()
+        pq_bld3d = self.given_parquet(
+            "mock_bld_3d", c_bld3d,
+            [{"entity_id": "'bld_1'", "h3_res12": "100::BIGINT", "is_residential_locked": "TRUE", "geometry": pt_3812}],
+        )
+        assert ParquetContractValidator.validate_file(self.db, pq_bld3d, c_bld3d, require_misc=False)
 
         c_hw = ParquetContractValidator.get_highway_access_targets_contract()
         pq_hw = self.given_parquet("mock_hw_tgt", c_hw, [{"target_res12": "100::BIGINT", "target_slug": "'road_motorway'"}])

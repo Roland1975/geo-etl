@@ -1,5 +1,5 @@
 # tests/reg/super_entity/mixin_super_entity.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from pathlib import Path
 from typing import Dict, Tuple
@@ -51,7 +51,8 @@ class SuperEntitySuiteMixin(BaseGeoETLTest):
         self.given_master_table(
             "flt_addr",
             rows=[
-                {"id": "'addr_1'", "entity_id": "'addr_1'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649021 665010)'))::GEOMETRY('EPSG:3812')", "theme": "'addresses'", "type": "'address'", "misc": "{'street': 'Rue de Stalle - Stallestraat', 'number': '40', 'unit': '0101', 'postcode': '1180'}", **h3_base},
+                {"id": "'addr_1'", "entity_id": "'addr_1'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649019 665010)'))::GEOMETRY('EPSG:3812')", "theme": "'addresses'", "type": "'address'", "misc": "{'street': 'Rue de Stalle - Stallestraat', 'number': '40', 'unit': '0101', 'postcode': '1180'}", **h3_base},
+                {"id": "'addr_2'", "entity_id": "'addr_2'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649019 665011)'))::GEOMETRY('EPSG:3812')", "theme": "'addresses'", "type": "'address'", "misc": "{'street': 'Rue de Stalle - Stallestraat', 'number': '40', 'unit': '0201', 'postcode': '1180'}", **h3_base},
                 {"id": "'addr_prox3'", "entity_id": "'addr_prox3'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649025 665015)'))::GEOMETRY('EPSG:3812')", "theme": "'addresses'", "type": "'address'", "misc": "{'street': 'Rue de Stalle', 'number': '42', 'unit': '', 'postcode': '1180'}", **h3_base},
             ],
             resolutions=[8, 9, 10], include_siblings=True,

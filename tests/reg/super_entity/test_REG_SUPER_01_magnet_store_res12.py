@@ -1,5 +1,5 @@
 # tests/reg/super_entity/test_REG_SUPER_01_magnet_store_res12.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import get_stage_run_dir
@@ -9,6 +9,9 @@ from executors.exec_build_road_magnets_res12 import (
 from executors.exec_build_super_magnet_store import (
     run as run_build_super_magnet_store,
 )
+from executors.exec_snap_facade_entities_res12 import (
+    run as run_snap_facade_entities_res12,
+)
 from tests.base_test import BaseGeoETLTest
 from tests.reg.super_entity.mixin_super_entity import SuperEntitySuiteMixin
 
@@ -16,7 +19,7 @@ from tests.reg.super_entity.mixin_super_entity import SuperEntitySuiteMixin
 class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
     """
     [REG-SUPER-01], [GLOBAL-ARC-36] & [GLOBAL-ARC-50] End-to-end validation of Stage 18
-    (build_road_magnets_res12) and Stage 21 (build_super_magnet_store).
+    (build_road_magnets_res12), Stage 19 (snap_facade_entities_res12), and Stage 21 (build_super_magnet_store).
     """
 
     def test_REG_SUPER_01_super_magnet_store_4_tables_and_4_ascii_reports(self) -> None:
@@ -61,6 +64,7 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
 
         run_build_road_magnets_res12(self.config, run_dir, "build_road_magnets_res12", stage_dirs)
         rm_dir = get_stage_run_dir(self.config, run_dir, "build_road_magnets_res12")
+        stage_dirs["build_road_magnets_res12"] = rm_dir
         pq_rm_topo = rm_dir / "road_topology_res12.parquet"
         pq_rm_mag = rm_dir / "road_magnets_res12.parquet"
         pq_rm_div = rm_dir / "division_lookup.parquet"
@@ -85,6 +89,33 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
         assert topo_chk is not None and int(topo_chk[0]) >= 2 and bool(topo_chk[1]) and bool(topo_chk[2])
         assert (rm_dir / "reports" / "audit_road_magnets_topo.parquet").exists()
         assert (rm_dir / "reports" / "01_report_road_topology_and_divisions.txt").exists()
+
+        run_snap_facade_entities_res12(self.config, run_dir, "snap_facade_entities_res12", stage_dirs)
+        snap_dir = get_stage_run_dir(self.config, run_dir, "snap_facade_entities_res12")
+        pq_s_feat = snap_dir / "super_magnet_features.parquet"
+        pq_s_stats = snap_dir / "magnet_bosa_stats_res12.parquet"
+        pq_s_bld3d = snap_dir / "building_3d_bosa_res12.parquet"
+        assert pq_s_feat.exists() and pq_s_stats.exists() and pq_s_bld3d.exists()
+        assert ParquetContractValidator.validate_file(
+            self.db, pq_s_feat, ParquetContractValidator.get_super_magnet_features_contract(), require_misc=False
+        )
+        assert ParquetContractValidator.validate_file(
+            self.db, pq_s_stats, ParquetContractValidator.get_magnet_bosa_stats_res12_contract(), require_misc=False
+        )
+        assert ParquetContractValidator.validate_file(
+            self.db, pq_s_bld3d, ParquetContractValidator.get_building_3d_bosa_res12_contract(), require_misc=False
+        )
+        lock_row = self.db.execute(
+            f"SELECT primary_cat, secondary_cat, is_residential_locked, n_units "
+            f"FROM read_parquet('{pq_s_bld3d.as_posix()}') WHERE entity_id = 'bld_comm'"
+        ).fetchone()
+        assert lock_row == ("residential", "apartments", True, 2)
+        addr_defl_cnt = self.db.execute(
+            f"SELECT COUNT(*) FROM read_parquet('{pq_s_feat.as_posix()}') WHERE entity_role = 'ADDRESS' AND house_number = '40'"
+        ).fetchone()
+        assert addr_defl_cnt is not None and int(addr_defl_cnt[0]) == 1
+        assert (snap_dir / "reports" / "audit_facade_top_magnets.parquet").exists()
+        assert (snap_dir / "reports" / "01_report_top5_magnets_and_bosa_blindspots.txt").exists()
 
         run_build_super_magnet_store(self.config, run_dir, "build_super_magnet_store", stage_dirs)
         mag_dir = get_stage_run_dir(self.config, run_dir, "build_super_magnet_store")

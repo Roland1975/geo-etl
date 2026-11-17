@@ -1,0 +1,31 @@
+# config/csv/facade_snapping_cfg.csv
+# VERSION ID: 01
+# ==============================================================================
+# [BUSINESS RULES & ENUMS DICTIONARY] — Stage 19: Snap Facade Entities Res 12
+# ==============================================================================
+# 1. cardinality:
+#    - 1:M_MAGNET          : Surface transit corridors matched to all H3 Res 12 magnets within corridor width [REG-SUPER-01]
+#    - 1:1_NEAREST_MAGNET  : Point transit stops snapped to nearest H3 Res 12 road magnet within threshold
+#    - 1:M_BOUNDARY_FACADE : Land-use polygons simplified and snapped 1-M along ST_Boundary active facades
+#    - 1:M_ACTIVE_FACADE   : Master buildings linked via 3-source cascade (OFFICIAL_BOSA_DOOR, FACADE_FOOTPRINT, POI_HOST)
+#    - N:1_HOUSE_NUMBER    : BOSA addresses snapped via building facade or direct point fallback and deflated per house number
+#    - 1:1_LEXICAL_MAGNET  : POIs snapped to nearest H3 Res 12 road magnet prioritizing lexical street name match
+# 2. snapping_rule_enum:
+#    - SURFACE_CORRIDOR_DWITHIN       : ST_DWithin corridor buffer around tram and bus routes
+#    - POINT_NEAREST_MAGNET           : Nearest 0D road magnet within snap_max_dist_m
+#    - BOUNDARY_FACADE_1M             : 1-M active facade links <= active_facade_max_dist_m plus closest magnet <= snap_max_dist_m
+#    - BOSA_DOOR_FACADE_POI_3SOURCE   : Priority 0=OFFICIAL_BOSA_DOOR, 1=FACADE_FOOTPRINT, 2=POI_HOST, 3=FALLBACK with BOSA residential lock
+#    - VIA_BUILDING_FACADE_OR_DIRECT_PT: Building attachment <= to_building_max_dist_m (fallback <= active_facade_max_dist_m on units) then facade/point snap
+#    - LEXICAL_STREET_PRIORITY_NEAREST: Host building attachment <= to_building_max_dist_m and lexical street-matched magnet priority
+# 3. export_rows_mode:
+#    - SUMMARY_ONLY              : Aggregated into magnet_bosa_stats_res12 only (not exported as rows in super_magnet_features)
+#    - 1:1_ENTITY                : 1 row per master entity in super_magnet_features
+#    - AGGREGATE_BY_HOUSE_NUMBER : Deflates apartment unit boxes by (h3_res12, building_id, postcode, street_fr, house_number) in super_magnet_features
+# ==============================================================================
+entity_role,source_schema,enabled,cardinality,snap_max_dist_m,active_facade_max_dist_m,to_building_max_dist_m,bbox_pad_m,boundary_simplify_tol_m,min_bosa_units_lock_res,min_bosa_addrs_lock_res,snapping_rule_enum,export_rows_mode,contract_ref,code_entrypoint
+TRANSIT_ROUTE,transit_route,true,1:M_MAGNET,14.0,14.0,0.0,14.0,0.0,0,0,SURFACE_CORRIDOR_DWITHIN,SUMMARY_ONLY,magnet_bosa_stats_res12,core/logic_snap_facade_entities_res12.py
+TRANSIT_STOP,transit_stop,true,1:1_NEAREST_MAGNET,45.0,45.0,0.0,45.0,0.0,0,0,POINT_NEAREST_MAGNET,1:1_ENTITY,super_magnet_features,core/logic_snap_facade_entities_res12.py
+LAND_USE,base_land_use,true,1:M_BOUNDARY_FACADE,50.0,25.0,0.0,50.0,0.5,0,0,BOUNDARY_FACADE_1M,1:1_ENTITY,super_magnet_features,core/logic_snap_facade_entities_res12.py
+BUILDING,buildings_building,true,1:M_ACTIVE_FACADE,50.0,25.0,0.0,120.0,0.5,2,3,BOSA_DOOR_FACADE_POI_3SOURCE,1:1_ENTITY,super_magnet_features,core/logic_snap_facade_entities_res12.py
+ADDRESS,addresses_address,true,N:1_HOUSE_NUMBER,120.0,35.0,12.0,120.0,0.0,0,0,VIA_BUILDING_FACADE_OR_DIRECT_PT,AGGREGATE_BY_HOUSE_NUMBER,super_magnet_features,core/logic_snap_facade_entities_res12.py
+POI,places_place,true,1:1_LEXICAL_MAGNET,90.0,90.0,5.0,90.0,0.0,0,0,LEXICAL_STREET_PRIORITY_NEAREST,1:1_ENTITY,super_magnet_features,core/logic_snap_facade_entities_res12.py

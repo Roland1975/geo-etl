@@ -1,5 +1,5 @@
 # tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 26
+# VERSION ID: 27
 
 from pathlib import Path
 from typing import List
@@ -13,6 +13,7 @@ from core.logic_build_super_magnet_store import SuperMagnetStoreProcessor
 from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
 from core.logic_compute_tt_matrix_res12 import ComputeTtMatrixRes12Processor
 from core.logic_filter_entity_store import SemanticFilteringProcessor
+from core.logic_snap_facade_entities_res12 import SnapFacadeEntitiesRes12Processor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
@@ -46,6 +47,10 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
             None, None, {},
             "out_empty_18_topo", "out_empty_18_mag", "out_empty_18_rm_div", "out_empty_18_rm_hw",
         )
+        SnapFacadeEntitiesRes12Processor(self.db, config=self.config).process_snap_facade_entities_res12(
+            {}, None, None, None,
+            "out_empty_19_feat", "out_empty_19_stats", "out_empty_19_bld3d",
+        )
         SuperMagnetStoreProcessor(self.db, config=self.config).process_super_magnets(
             {}, None, None, None, {},
             "out_empty_18_div", "out_empty_18_idx", "out_empty_18_feat", "out_empty_18_hw",
@@ -59,9 +64,11 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
 
         desc_10 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_10").fetchall()}
         desc_18_rm = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_18_mag").fetchall()}
+        desc_19_b3d = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_19_bld3d").fetchall()}
         desc_18 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_18_idx").fetchall()}
         assert desc_10["geometry"] == "GEOMETRY('EPSG:3812')" and desc_10["has_name"] == "BOOLEAN"
         assert desc_18_rm["geometry"] == "GEOMETRY('EPSG:3812')" and desc_18_rm["flow_direction"] == "VARCHAR"
+        assert desc_19_b3d["geometry"] == "GEOMETRY('EPSG:3812')" and desc_19_b3d["is_residential_locked"] == "BOOLEAN"
         assert desc_18["geometry"] == "GEOMETRY('EPSG:3812')" and desc_18["daas_confidence_score"] == "DOUBLE"
 
         tested_stage_tables = {
@@ -70,6 +77,7 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
             "filter_entity_store": "out_empty_12",
             "build_division_store": "out_empty_15_bridge",
             "build_road_magnets_res12": "out_empty_18_mag",
+            "snap_facade_entities_res12": "out_empty_19_bld3d",
             "build_super_magnet_store": "out_empty_18_idx",
             "compute_tt_matrix_res12": "out_empty_35",
             "build_wide_feature_table_res12": "out_empty_52_bool",

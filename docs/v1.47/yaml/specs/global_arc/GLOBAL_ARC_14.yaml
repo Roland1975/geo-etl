@@ -1,5 +1,5 @@
 # docs/v1.47/yaml/specs/global_arc/GLOBAL_ARC_14.yaml
-# VERSION ID: 07
+# VERSION ID: 08
 specifications:
   - id: "GLOBAL-ARC-14"
     perimeters:
@@ -8,6 +8,7 @@ specifications:
       - "filter_entity_store"
       - "build_division_store"
       - "build_road_magnets_res12"
+      - "snap_facade_entities_res12"
       - "build_super_magnet_store"
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"

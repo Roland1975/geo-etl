@@ -1,5 +1,5 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import ast
 from pathlib import Path
@@ -13,6 +13,7 @@ from core.logic_build_road_magnets_res12 import RoadMagnetsRes12Processor
 from core.logic_build_super_magnet_store import SuperMagnetStoreProcessor
 from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
 from core.logic_compute_tt_matrix_res12 import ComputeTtMatrixRes12Processor
+from core.logic_snap_facade_entities_res12 import SnapFacadeEntitiesRes12Processor
 from core.mixins.base_processor import SchemaIntrospectionMixin
 from tests.base_test import BaseGeoETLTest
 from tools.audit_fractal import AuditFractalTool
@@ -84,8 +85,8 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
 
         for proc_cls in (
             SpatialIndexingProcessor, EntityClippedStoreProcessor, DivisionStoreProcessor,
-            RoadMagnetsRes12Processor, SuperMagnetStoreProcessor, ComputeTtMatrixRes12Processor,
-            WideFeatureTableRes12Processor,
+            RoadMagnetsRes12Processor, SnapFacadeEntitiesRes12Processor, SuperMagnetStoreProcessor,
+            ComputeTtMatrixRes12Processor, WideFeatureTableRes12Processor,
         ):
             assert proc_cls.get_relation_columns is SchemaIntrospectionMixin.get_relation_columns
             assert proc_cls.resolve_entity_id_expr is SchemaIntrospectionMixin.resolve_entity_id_expr

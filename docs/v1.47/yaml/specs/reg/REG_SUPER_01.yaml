@@ -1,13 +1,14 @@
 # docs/v1.47/yaml/specs/reg/REG_SUPER_01.yaml
-# VERSION ID: 09
+# VERSION ID: 10
 specifications:
   - id: "REG-SUPER-01"
     perimeters:
       - "build_road_magnets_res12"
+      - "snap_facade_entities_res12"
       - "build_super_magnet_store"
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"
     title: "H3 Res 12 1:N Road Topology, 1:1 Road Magnets, 1-M Facade Links, 24 DaaS Variables & Direct ASCII Reports"
-    description: "Construit la topologie routière 1:N (road_topology_res12), la bijection 1:1 d'aimants routiers H3 Res 12 (road_magnets_res12 et super_magnet_index avec 24 variables DaaS et 4 scores de confiance), les liens de façade 1-M sur ST_Boundary (super_magnet_features), la table division_lookup (xxh64 0D avec ST_Contains strict sur L5), highway_access_targets et les rapports ASCII directs."
-    implementation: "core/logic_build_road_magnets_res12.py, executors/exec_build_road_magnets_res12.py, core/logic_build_super_magnet_store.py, core/mixins/build_super_magnet_store/mixin_*.py & executors/exec_build_super_magnet_store.py"
+    description: "Construit la topologie routière 1:N (road_topology_res12), la bijection 1:1 d'aimants routiers H3 Res 12 (road_magnets_res12 et super_magnet_index avec 24 variables DaaS et 4 scores de confiance), les liens de façade 1-M sur ST_Boundary (super_magnet_features, magnet_bosa_stats_res12, building_3d_bosa_res12), la table division_lookup (xxh64 0D avec ST_Contains strict sur L5), highway_access_targets et les rapports ASCII directs."
+    implementation: "core/logic_build_road_magnets_res12.py, executors/exec_build_road_magnets_res12.py, core/logic_snap_facade_entities_res12.py, executors/exec_snap_facade_entities_res12.py, core/logic_build_super_magnet_store.py, core/mixins/build_super_magnet_store/mixin_*.py & executors/exec_build_super_magnet_store.py"
     test_binding: "test_REG_SUPER_01_bilingual_ingest.py, test_REG_SUPER_01_magnet_store_res12.py"

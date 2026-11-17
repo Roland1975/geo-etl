@@ -1,10 +1,11 @@
 # docs/v1.47/yaml/specs/global_arc/GLOBAL_ARC_44.yaml
-# VERSION ID: 08
+# VERSION ID: 09
 specifications:
   - id: "GLOBAL-ARC-44"
     perimeters:
       - "build_entity_store"
       - "build_entity_clipped_store"
+      - "snap_facade_entities_res12"
       - "build_super_magnet_store"
       - "compute_tt_matrix_res12"
     title: "Zero-RAM Reduce via Virtual VIEW"
