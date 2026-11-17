@@ -1,5 +1,5 @@
 # tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -16,8 +16,8 @@ from tests.reg.valhalla.mixin_valhalla import ValhallaSuiteMixin
 
 class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
     """
-    [REG-VAL-05], [GLOBAL-ARC-36], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Validates Stage 35
-    (compute_tt_matrix_res12: Res 11 anchor routing, Hansen gravity, walk circuity & res12_tt_edges).
+    [REG-VAL-05], [GLOBAL-ARC-36], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Validates Stages 30..34 & 35
+    (prep_origins_res11, prep_targets_0d..2d & compute_tt_matrix_res12).
     """
 
     @patch("requests.Session.post")
@@ -51,6 +51,7 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
             ],
         )
         self.db.execute(f"COPY mock_mag_idx TO '{(mag_dir / 'super_magnet_index.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.verify_prep_stages_30_to_34(run_dir, c12_a, c12_b, c9, c8)
 
         self.given_table(
             "mock_mag_feat",

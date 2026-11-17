@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 47
+# VERSION ID: 48
 
 import csv
 from pathlib import Path
@@ -97,6 +97,30 @@ class ParquetContractValidator:
     @classmethod
     def get_highway_access_targets_contract(cls) -> Dict[str, str]:
         return cls._get_contract("highway_access_targets")
+
+    @classmethod
+    def get_origins_res11_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("origins_res11")
+
+    @classmethod
+    def get_origin_res12_to_res11_map_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("origin_res12_to_res11_map")
+
+    @classmethod
+    def get_targets_0d_point_res11_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("targets_0d_point_res11")
+
+    @classmethod
+    def get_targets_1d_line_res11_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("targets_1d_line_res11")
+
+    @classmethod
+    def get_targets_2d_single_street_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("targets_2d_single_street")
+
+    @classmethod
+    def get_targets_2d_multi_street_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("targets_2d_multi_street")
 
     @classmethod
     def get_tt_matrix_res12_contract(cls) -> Dict[str, str]:

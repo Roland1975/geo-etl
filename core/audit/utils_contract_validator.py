@@ -1,5 +1,5 @@
 # core/audit/utils_contract_validator.py
-# VERSION ID: 06
+# VERSION ID: 08
 
 import logging
 from pathlib import Path
@@ -28,6 +28,7 @@ def _verify_z_order_sorting(
     is_wide_res11: bool,
     is_div_bridge: bool,
     is_res12: bool = False,
+    z_order_col: str = "",
 ) -> None:
     if is_flat_h3:
         unsorted = conn.execute(
@@ -42,8 +43,13 @@ def _verify_z_order_sorting(
                 f"Rows are not strictly ordered by (origin_h3_cell, isochrone_h3_cell).",
                 ValueError,
             )
-    is_tt_edges = "origin_res12" in str_path or "tt_edges" in fname
-    for z_col, active in (("h3_res11", is_wide_res11), ("h3_res12", is_res12), ("origin_res12", is_tt_edges)):
+    is_tt_edges = "tt_edges" in fname
+    for z_col, active in (
+        ("h3_res11", is_wide_res11),
+        ("h3_res12", is_res12),
+        ("origin_res12", is_tt_edges),
+        (z_order_col, bool(z_order_col)),
+    ):
         if active:
             uz = conn.execute(
                 f"SELECT COUNT(*) FROM (SELECT {z_col}, LAG({z_col}) OVER () AS pz "
@@ -89,7 +95,17 @@ def validate_parquet_file_contract(
         is_wide_res11 = "h3_res11" in expected_contract and "h3_res12" not in expected_contract
         is_res12 = "h3_res12" in expected_contract and "entity_role" not in expected_contract
         is_div_bridge = "h3_cell" in expected_contract and "hierarchy_level" in expected_contract
-        if is_flat_h3 or is_wide_res11 or is_wide_res12 or is_div_bridge:
+        is_prep_flat = any(k in expected_contract for k in ("origin_res11", "target_res11", "target_node_id"))
+        z_order_col = (
+            "origin_res11"
+            if ("origin_res11" in expected_contract and "h3_res12" not in expected_contract)
+            else (
+                "target_node_id"
+                if "target_node_id" in expected_contract
+                else ("target_res11" if ("target_res11" in expected_contract and "entry_strategy" not in expected_contract) else "")
+            )
+        )
+        if is_flat_h3 or is_wide_res11 or is_wide_res12 or is_div_bridge or is_prep_flat:
             for act_col, act_type in actual_cols.items():
                 if "[" in act_type or any(t in act_type.upper() for t in ("LIST", "ARRAY", "STRUCT", "MAP")):
                     _raise_contract_error(
@@ -128,7 +144,9 @@ def validate_parquet_file_contract(
         if require_misc and ("misc" not in actual_cols or not actual_cols["misc"].startswith("STRUCT")):
             _raise_contract_error(f"{rule_tag} Contract Violation: 'misc' missing in {fname}")
         if not is_empty:
-            _verify_z_order_sorting(conn, str_path, fname, "isochrone_h3_cell" in expected_contract, is_wide_res11, is_div_bridge, is_res12)
+            _verify_z_order_sorting(
+                conn, str_path, fname, "isochrone_h3_cell" in expected_contract, is_wide_res11, is_div_bridge, is_res12, z_order_col
+            )
         return True
     except duckdb.Error as e:
         logger.error(f"[GLOBAL-ARC-27] Failed to introspect {file_path.name}: {e}")

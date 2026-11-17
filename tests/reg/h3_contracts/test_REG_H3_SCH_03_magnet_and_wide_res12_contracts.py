@@ -1,5 +1,5 @@
 # tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import pytest
 
@@ -12,7 +12,7 @@ from tests.reg.h3_contracts.mixin_h3_contracts import H3ContractsSuiteMixin
 class TestRegH3Sch03MagnetAndWideRes12Contracts(H3ContractsSuiteMixin, BaseGeoETLTest):
     """
     [REG-H3-SCH-03], [REG-WIDE-01], [GLOBAL-ARC-36], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
-    Validates Stage 18/35/52 H3 Res 12 SSOT contracts, xxh64_int64_udf, and dynamic tuple_slug validation.
+    Validates Stage 18/30..35/52 H3 Res 12/11/10 SSOT contracts, xxh64_int64_udf, and dynamic tuple_slug validation.
     """
 
     def test_REG_H3_SCH_03_magnet_tt_and_dynamic_wide_res12_validation(self) -> None:
@@ -99,6 +99,21 @@ class TestRegH3Sch03MagnetAndWideRes12Contracts(H3ContractsSuiteMixin, BaseGeoET
         c_hw = ParquetContractValidator.get_highway_access_targets_contract()
         pq_hw = self.given_parquet("mock_hw_tgt", c_hw, [{"target_res12": "100::BIGINT", "target_slug": "'road_motorway'"}])
         assert ParquetContractValidator.validate_file(self.db, pq_hw, c_hw, require_misc=False)
+
+        c_orig = ParquetContractValidator.get_origins_res11_contract()
+        c_omap = ParquetContractValidator.get_origin_res12_to_res11_map_contract()
+        c_t0d = ParquetContractValidator.get_targets_0d_point_res11_contract()
+        c_t1d = ParquetContractValidator.get_targets_1d_line_res11_contract()
+        c_t2d_s1 = ParquetContractValidator.get_targets_2d_single_street_contract()
+        c_t2d_sn = ParquetContractValidator.get_targets_2d_multi_street_contract()
+        assert len(c_orig) == 13 and len(c_omap) == 8 and len(c_t0d) == 17 and len(c_t1d) == 17
+        assert len(c_t2d_s1) == 27 and len(c_t2d_sn) == 27
+        assert ParquetContractValidator.validate_file(self.db, self.given_parquet("mock_orig_r11", c_orig, [{"origin_res11": "10::BIGINT"}]), c_orig, require_misc=False)
+        assert ParquetContractValidator.validate_file(self.db, self.given_parquet("mock_omap_r11", c_omap, [{"h3_res12": "100::BIGINT", "origin_res11": "10::BIGINT"}]), c_omap, require_misc=False)
+        assert ParquetContractValidator.validate_file(self.db, self.given_parquet("mock_t0d_r11", c_t0d, [{"target_res11": "10::BIGINT", "tuple_slug": "'stop_sncb__stop_rail'"}]), c_t0d, require_misc=False)
+        assert ParquetContractValidator.validate_file(self.db, self.given_parquet("mock_t1d_r11", c_t1d, [{"target_res11": "10::BIGINT", "tuple_slug": "'highway_motorway_onramp'"}]), c_t1d, require_misc=False)
+        assert ParquetContractValidator.validate_file(self.db, self.given_parquet("mock_t2d_s1", c_t2d_s1, [{"target_node_id": "10::BIGINT", "target_h3_res": "11::SMALLINT"}]), c_t2d_s1, require_misc=False)
+        assert ParquetContractValidator.validate_file(self.db, self.given_parquet("mock_t2d_sn", c_t2d_sn, [{"target_node_id": "10::BIGINT", "target_h3_res": "10::SMALLINT"}]), c_t2d_sn, require_misc=False)
 
         c_tt = ParquetContractValidator.get_tt_matrix_res12_contract()
         pq_tt = self.given_parquet("mock_tt_r12", c_tt, [{"h3_res12": "100::BIGINT", "h3_res9": "10::BIGINT"}])

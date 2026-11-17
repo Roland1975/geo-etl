@@ -1,5 +1,5 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 import ast
 from pathlib import Path
@@ -14,6 +14,11 @@ from core.logic_build_road_magnets_res12 import RoadMagnetsRes12Processor
 from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
 from core.logic_compute_local_nuisances_res12 import ComputeLocalNuisancesRes12Processor
 from core.logic_compute_tt_matrix_res12 import ComputeTtMatrixRes12Processor
+from core.logic_prep_origins_res11 import PrepOriginsRes11Processor
+from core.logic_prep_targets_0d_point import PrepTargets0dPointProcessor
+from core.logic_prep_targets_1d_line import PrepTargets1dLineProcessor
+from core.logic_prep_targets_2d_multi_street import PrepTargets2dMultiStreetProcessor
+from core.logic_prep_targets_2d_single_street import PrepTargets2dSingleStreetProcessor
 from core.logic_snap_facade_entities_res12 import SnapFacadeEntitiesRes12Processor
 from core.mixins.base_processor import SchemaIntrospectionMixin
 from tests.base_test import BaseGeoETLTest
@@ -88,6 +93,8 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
             SpatialIndexingProcessor, EntityClippedStoreProcessor, DivisionStoreProcessor,
             RoadMagnetsRes12Processor, SnapFacadeEntitiesRes12Processor,
             ComputeLocalNuisancesRes12Processor, BuildDaasIndexRes12Processor,
+            PrepOriginsRes11Processor, PrepTargets0dPointProcessor, PrepTargets1dLineProcessor,
+            PrepTargets2dSingleStreetProcessor, PrepTargets2dMultiStreetProcessor,
             ComputeTtMatrixRes12Processor, WideFeatureTableRes12Processor,
         ):
             assert proc_cls.get_relation_columns is SchemaIntrospectionMixin.get_relation_columns

@@ -1,5 +1,5 @@
 # tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 28
+# VERSION ID: 29
 
 from pathlib import Path
 from typing import List
@@ -14,6 +14,11 @@ from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Proce
 from core.logic_compute_local_nuisances_res12 import ComputeLocalNuisancesRes12Processor
 from core.logic_compute_tt_matrix_res12 import ComputeTtMatrixRes12Processor
 from core.logic_filter_entity_store import SemanticFilteringProcessor
+from core.logic_prep_origins_res11 import PrepOriginsRes11Processor
+from core.logic_prep_targets_0d_point import PrepTargets0dPointProcessor
+from core.logic_prep_targets_1d_line import PrepTargets1dLineProcessor
+from core.logic_prep_targets_2d_multi_street import PrepTargets2dMultiStreetProcessor
+from core.logic_prep_targets_2d_single_street import PrepTargets2dSingleStreetProcessor
 from core.logic_snap_facade_entities_res12 import SnapFacadeEntitiesRes12Processor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_logging_cli import get_latest_doc_version
@@ -58,6 +63,21 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         BuildDaasIndexRes12Processor(self.db, config=self.config).process_daas_index_res12(
             None, None, None, None, None, None, None, {}, "out_empty_21_idx",
         )
+        PrepOriginsRes11Processor(self.db, config=self.config).process_origins_res11(
+            None, None, "out_empty_30_orig", "out_empty_30_map"
+        )
+        PrepTargets0dPointProcessor(self.db, config=self.config).process_targets_0d_point(
+            None, None, None, "out_empty_31_0d"
+        )
+        PrepTargets1dLineProcessor(self.db, config=self.config).process_targets_1d_line(
+            None, None, None, "out_empty_32_1d"
+        )
+        PrepTargets2dSingleStreetProcessor(self.db, config=self.config).process_targets_2d_single_street(
+            None, {}, None, None, None, "out_empty_33_2d_s1"
+        )
+        PrepTargets2dMultiStreetProcessor(self.db, config=self.config).process_targets_2d_multi_street(
+            None, {}, None, None, None, "out_empty_34_2d_sn"
+        )
         ComputeTtMatrixRes12Processor(self.db, config=self.config).process_tt_matrix(
             None, None, None, "out_empty_35", "out_empty_35_edges"
         )
@@ -70,11 +90,15 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         desc_19_b3d = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_19_bld3d").fetchall()}
         desc_20_nuis = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_20_nuis").fetchall()}
         desc_21 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_21_idx").fetchall()}
+        desc_30 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_30_orig").fetchall()}
+        desc_33 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_33_2d_s1").fetchall()}
         assert desc_10["geometry"] == "GEOMETRY('EPSG:3812')" and desc_10["has_name"] == "BOOLEAN"
         assert desc_18_rm["geometry"] == "GEOMETRY('EPSG:3812')" and desc_18_rm["flow_direction"] == "VARCHAR"
         assert desc_19_b3d["geometry"] == "GEOMETRY('EPSG:3812')" and desc_19_b3d["is_residential_locked"] == "BOOLEAN"
         assert desc_20_nuis["dist_park_perim_m"] == "DOUBLE" and desc_20_nuis["dist_aerodrome_perim_m"] == "DOUBLE"
         assert desc_21["geometry"] == "GEOMETRY('EPSG:3812')" and desc_21["daas_confidence_score"] == "DOUBLE"
+        assert desc_30["origin_res11"] == "BIGINT" and desc_33["target_node_id"] == "BIGINT"
+        self.assert_count("out_empty_30_map", 0)
 
         tested_stage_tables = {
             "build_entity_store": "out_empty_10",
@@ -85,6 +109,11 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
             "snap_facade_entities_res12": "out_empty_19_bld3d",
             "compute_local_nuisances_res12": "out_empty_20_nuis",
             "build_daas_index_res12": "out_empty_21_idx",
+            "prep_origins_res11": "out_empty_30_orig",
+            "prep_targets_0d_point": "out_empty_31_0d",
+            "prep_targets_1d_line": "out_empty_32_1d",
+            "prep_targets_2d_single_street": "out_empty_33_2d_s1",
+            "prep_targets_2d_multi_street": "out_empty_34_2d_sn",
             "compute_tt_matrix_res12": "out_empty_35",
             "build_wide_feature_table_res12": "out_empty_52_bool",
         }

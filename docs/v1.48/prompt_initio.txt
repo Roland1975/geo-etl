@@ -1,5 +1,5 @@
 # docs/v1.48/prompt_initio.txt
-# VERSION ID: 18
+# VERSION ID: 19
 ================================================================================
 [ META-PROMPT INITIO : REFONTE DATA-DRIVEN *_cfg.csv EN 8 OM & WORKFLOW NATIF AGY CLI — GEO-ETL v1.48 ]
 ================================================================================
@@ -10,109 +10,163 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-# ORDRE DE MISSION OUTILLAGE (`OM-TOOL-AGY`) — Exécuteur CLI Non-Interactif `tools/agy_run.py` et Cibles `Makefile` (`agy-inv` / `agy-run`) avec Capture `/usage` Début/Fin (Périmètre strict : Outillage `tools/` & `Makefile` — Zéro Étape DAG)
+# ORDRE DE MISSION #6 (OM #6) — Découpage Géométrique `30` à `34` en `h3_res11` / `h3_res10` (`prep_origins_res11`, `prep_targets_0d_point`, `prep_targets_1d_line`, `prep_targets_2d_single_street`, `prep_targets_2d_multi_street`) Piloté par `routing_tuples_cfg.csv` (Périmètre strict : `aliases="30-34"`, 0 appel Valhalla)
 
-## 0. Mode d'Exécution CLI Direct, Objectif & Contraintes Architecturales
+## 0. Mode d'Exécution CLI Direct & Découverte Locale (Sans Interaction Intermédiaire)
 - **Zéro intervention externe / zéro lot `.zip` / zéro `"SUIVANT"`** : applique directement toutes les créations et éditions *in-place* sur le disque dans `/app` en une seule exécution autonome.
-- **Objectif du chantier** : sortir du mode TUI manuel d'Antigravity CLI (`agy`) pour les deux phases du workflow (**Investigation/Rédaction `inv`** et **Exécution In-Place + Smoke-Run `run`**) en pilotant `agy` dans un pseudo-terminal PTY via un script Python non-interactif (`tools/agy_run.py`) et deux cibles `Makefile` (`make agy-inv` et `make agy-run`).
-- **Templates externes déjà présents sur disque** :
-  - `docs/prompts/inv.txt` : contient les placeholders `{VERSION}`, `{OM_SLUG}`, `{LOG_FILE}` et `{DRAFT_CONTENT}`.
-  - `docs/prompts/run.txt` : contient les placeholders `{VERSION}`, `{OM_SLUG}` et `{LOG_FILE}`.
-  - *Note critique sur `docs/prompts/*.txt`* : ces fichiers servent de gabarits bruts injectés dans `agy` et ne doivent **pas** recevoir d'en-tête 2 lignes `# docs/prompts/...` (déjà exclus par `tools/mixins/sync_headers/mixin_header_synchronizer.py`).
+- **Objectif du chantier** : créer les **5 étapes de préparation géométrique pré-Valhalla (`30` à `34`)** travaillant exclusivement en **`h3_res11` et `h3_res10`** (pour les cibles) et pilotées par le grand référentiel métier **`config/csv/routing_tuples_cfg.csv`** (**733 tuples** qualifiés sur Bruxelles complet, purgeant **91,18 %** des entités non routables).
+- **Aucun appel HTTP Valhalla n'est exécuté dans cet OM** : l'objectif est de produire, valider et auditer à 100 % les tables d'origines et de cibles dédupliquées en quelques secondes sur DuckDB avant de brancher Valhalla dans l'OM #7 (`35` à `37`).
 - **Découverte locale via `tmp/repo_tree.txt` et le code existant** :
   1. Lis `tmp/repo_tree.txt` (généré par `make tree`), `meta_prompt.yaml` et `docs/v1.48/prompt_initio.txt`.
   2. Inspecte sur le disque les fichiers de référence existants :
-     - `docs/prompts/inv.txt` et `docs/prompts/run.txt`
-     - `Makefile`, `makefiles/01_pipeline_devex.mk` et `makefiles/03_qa_release.mk`
-     - `tools/audit_workspace.py`, `tools/mixins/audit_workspace/mixin_line_header_auditor.py`, `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py`, `tools/mixins/audit_workspace/mixin_stem_ast_auditor.py`
-     - `tools/audit_fractal.py`, `tools/mixins/audit_fractal/mixin_workspace_scanner.py`
-     - `tools/sync_headers.py`, `tools/mixins/sync_headers/mixin_header_synchronizer.py`, `tools/mixins/sync_headers/mixin_header_validator.py`
-     - `tools/export_codebase.py`, `tools/mixins/export_codebase/mixin_tree_walker.py`, `tools/mixins/export_codebase/mixin_section_writer.py`
-     - `docs/v1.48/yaml/specs/tool/TOOL_DEVEX_04.yaml` et `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py`.
-- **Exigences architecturales strictes** :
-  - **Plafonds fractals & SSOT (`[GLOBAL-ARC-31]`, `[DECOUPLED_MICRO_VERSIONING]`)** : `tools/agy_run.py` doit respecter strictement `<= 250` lignes (`TOOL <= 250L` dans `config/ini/00_global.ini`), débuter par `#!/usr/bin/env python3` suivi de l'en-tête 2 lignes `# tools/agy_run.py` + `# VERSION ID: 01`, et passer `python tools/sync_headers.py && make check-q` (`4/4 OK` : `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
-  - **Garde-fous AST (`[GLOBAL-ARC-25]`, `[GLOBAL-ARC-27]`, `[STRICT_BILINGUALISM]`)** :
-    - Code, variables, commentaires et docstrings de `tools/agy_run.py` 100 % en anglais (les bannières de télémétrie écrites dans le fichier `.log` conservent les marqueurs exacts attendus : `=== [PROMPT CONSOLIDÉ ENVOYÉ] ===`, `--- [USAGE DÉBUT] ---`, `--- [USAGE FIN] ---`, `=== [TÉLÉMÉTRIE FIN] END=... | DURATION=...s ===`).
-    - Toute instruction `raise` dans `tools/agy_run.py` doit lever une exception explicite contenant un tag entre crochets (ex. `raise ValueError("[TOOL-DEVEX-04] ...")` ou `raise FileNotFoundError("[TOOL-DEVEX-04] ...")` ou `raise RuntimeError("[GLOBAL-ARC-27] ...")`) ; interdiction absolue des `raise` nus, `raise e` ou des blocs `except Exception: pass` / `continue` (`test_GLOBAL_ARC_27_no_swallowed_exceptions.py`).
-    - Typage statique `mypy` complet sur toutes les fonctions et méthodes de `tools/agy_run.py`.
-  - **Zéro numéro de version écrit en dur dans `tools/agy_run.py`** : la version documentaire (`VERSION`, sans préfixe `v`, ex. `"1.48"` pour que `docs/v{VERSION}/` et `v{VERSION}_${OM_SLUG}_...` soient substitués sans doublon de `v`) est résolue dynamiquement en scannant `docs/v*/` par ordre de version croissant (`tuple(int(x) for x in ...)`).
-  - **Nommage symétrique des logs dans `tmp/agy_logs/`** :
-    - Mode `inv` : `tmp/agy_logs/v${VERSION}_${OM_SLUG}_inv_${YYYYMMDD_HHMMSS}.log`
-    - Mode `run` : `tmp/agy_logs/v${VERSION}_${OM_SLUG}_run_${YYYYMMDD_HHMMSS}.log`
-  - **Exécution pipeline conforme aux exécuteurs `exec_*`** : la validation fonctionnelle déclenchée par `docs/prompts/run.txt` passe obligatoirement par le dispatcher officiel (`make activate aliases="<aliases>" toi=uccle_churchill && make etl` ou invocation de l'exécuteur `exec_<stage>.py` déclaré dans `00_global.ini`), jamais par un appel direct court-circuitant les contrats GeoParquet et rapports d'audit (pour cet OM purement outillage `OM-TOOL-AGY`, aucun smoke-run `make etl` n'est requis).
-  - **Isolation Git manuelle** : aucune commande `git add`, `git commit` ou `git status` ne doit être exécutée automatiquement par `tools/agy_run.py` ; seule la commande `git add -A && git commit -m "..."` prête à copier-coller est affichée en clôture.
+     - `config/ini/00_global.ini`, `config/ini/build_road_magnets_res12.ini`, `config/ini/snap_facade_entities_res12.ini`, `config/ini/compute_local_nuisances_res12.ini`, `config/ini/compute_tt_matrix_res12.ini`
+     - `config/csv/road_magnets_cfg.csv`, `config/csv/facade_snapping_cfg.csv`, `config/csv/local_nuisances_cfg.csv`
+     - `config/contracts/contract_build_road_magnets_res12.yaml`, `config/contracts/contract_snap_facade_entities_res12.yaml`, `config/contracts/contract_compute_local_nuisances_res12.yaml`, `config/contracts/contract_compute_tt_matrix_res12.yaml`
+     - `core/parquet_contracts.py`, `core/audit/utils_contract_validator.py`, `core/mixins/base_processor/mixin_relation_introspection.py`
+     - `core/logic_build_road_magnets_res12.py`, `core/logic_snap_facade_entities_res12.py`, `core/logic_compute_local_nuisances_res12.py`, `executors/exec_compute_local_nuisances_res12.py`
+     - `tools/mixins/audit_workspace/mixin_stray_scanner.py` (`EXPECTED_MIXIN_SUBDIRS`), et les fichiers `docs/v1.48/yaml/specs/**/*.yaml` (`GLOBAL_ARC_10`, `11`, `14`, `20`, `36`, `43`, `45`, `49`, `50`, `REG_H3_RES_01`, `REG_H3_SCH_03`, `REG_VAL_05`, `TOOL_AUDIT_00`)
+     - `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py`, `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py`, `tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py`, `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py`, `tests/global_arc/scale_up/test_GLOBAL_ARC_45_no_unnest_isochrones.py`, `tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py`, `tests/reg/valhalla/mixin_valhalla.py` et `tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py`.
+- **Règles de Validation & Smoke-Run Fast-Track** :
+  - Ne lis jamais l'export massif `tmp/export_*.txt`.
+  - Validation statique obligatoire : `python tools/sync_headers.py && make check-q` (`4/4 OK` : `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
+  - Validation fonctionnelle Fast-Track sur `aliases="30-34"` :
+    `make activate aliases="30-34" toi=uccle_churchill && make etl` (vérifie la génération sur disque des 6 GeoParquet et des 5 couples Parquet + ASCII dans `<stage_dir>/reports/`).
 
 ---
 
-## 1. Livrables à Créer / Modifier In-Place
+## 1. Le Référentiel Métier `config/csv/routing_tuples_cfg.csv` (733 Tuples)
 
-### Chantier 1.1 — Créer `tools/agy_run.py` (`[FULL FILE | CREATE]`, `<= 250` lignes)
-1. **En-tête, Permissions & Bibliothèque Standard Uniquement** :
-   - Fichier exécutable (`chmod +x tools/agy_run.py`) commençant par le shebang `#!/usr/bin/env python3` suivi de l'en-tête 2 lignes `# tools/agy_run.py` et `# VERSION ID: 01`.
-   - Utiliser exclusivement la bibliothèque standard Python 3 (`argparse`, `datetime`, `fcntl`, `os`, ` pathlib`, `pty`, `re`, `select`, `shutil`, `struct`, `subprocess`, `sys`, `termios`, `time`, `typing`).
-   - **Docstring de module exhaustif (en anglais)** détaillant :
-     - Le pilotage non-interactif d'Antigravity CLI (`agy --dangerously-skip-permissions`) dans un pseudo-terminal PTY (`pty.openpty()`) avec dimensionnement `TIOCSWINSZ` (`50x160`).
-     - L'injection du prompt multi-ligne par séquence *bracketed-paste* (`\x1b[200~` + prompt + `\x1b[201~` suivi d'une temporisation courte puis `\r`) afin d'éviter toute soumission prématurée sur les retours à la ligne `\n`.
-     - La détection d'invite prête (`>` ou `❯` suivie d'une fenêtre de silence PTY), la capture automatique de `/usage\r` au démarrage (`--- [USAGE DÉBUT] ---`) et en clôture (`--- [USAGE FIN] ---`), le nettoyage des séquences d'échappement ANSI/VT100/OSC, le streaming temps réel sur `stdout` et dans `tmp/agy_logs/v${VERSION}_${OM_SLUG}_${MODE}_${TS}.log`, et l'archivage du prompt consolidé en tête de log (`=== [PROMPT CONSOLIDÉ ENVOYÉ] ===`).
-2. **Interface CLI (`argparse` avec `RawDescriptionHelpFormatter`)** :
-   - Commandes supportées :
-     - `python3 tools/agy_run.py inv --om <om_slug> --draft-file <chemin_fichier>`
-     - `python3 tools/agy_run.py run --om <om_slug>`
-   - Arguments :
-     - `mode` (positionnel, `choices=("inv", "run")`) : phase du workflow (`inv` pour Investigation/Rédaction de l'OM dans `prompt_initio.txt`, `run` pour Exécution In-Place + QA + Smoke-Run).
-     - `--om` (`required=True`, `type=str`) : identifiant court de l'Ordre de Mission (ex. `om6`, `om_tool_agy`).
-     - `--draft-file` (`default=None`, `type=str`) : chemin du fichier brouillon Markdown/texte (obligatoire lorsque `mode == "inv"` ; lève `ValueError("[TOOL-DEVEX-04] --draft-file is required in 'inv' mode.")` ou `FileNotFoundError("[TOOL-DEVEX-04] Draft file not found: ...")` si absent ou introuvable).
-   - Inclure dans `epilog` des exemples complets d'invocation directe (`python3 tools/agy_run.py ...`) et via `Makefile` (`make agy-inv om=om6 draft=tmp/draft_om6.md`, `make agy-run om=om6`).
-3. **Fonctions Modulaires & Séquence d'Exécution PTY** :
-   - `detect_latest_version(docs_dir: Path = Path("docs")) -> str` :
-     - Scanne `docs/v*/`, filtre les dossiers `^v\d+\.\d+[a-z]?$`, trie par composantes numériques et retourne le numéro de version **sans** le `v` initial (ex. `"1.48"`). Lève `FileNotFoundError("[TOOL-DEVEX-04] No versioned directory docs/v*/ found.")` si aucun dossier n'existe.
-   - `clean_ansi(raw_text: str) -> str` :
-     - Supprime les séquences OSC (`\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`), les séquences CSI/VT100 (`\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])`), normalise `\r\n` et `\r` en `\n`, et filtre les caractères de contrôle non imprimables (hors `\n` et `\t`).
-   - `build_consolidated_prompt(mode: str, version: str, om_slug: str, log_rel_path: str, draft_file: Optional[Path] = None, prompts_dir: Path = Path("docs/prompts")) -> str` :
-     - Charge `prompts_dir / f"{mode}.txt"`, vérifie l'existence et le contenu de `draft_file` en UTF-8 lorsque `mode == "inv"`, et substitue `{VERSION}`, `{OM_SLUG}`, `{LOG_FILE}` et `{DRAFT_CONTENT}`.
-   - `run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, root_dir: Path = Path("."), agy_cmd: Optional[List[str]] = None, idle_timeout: float = 1.5, max_timeout: float = 1800.0) -> Path` :
-     1. Résout `version = detect_latest_version(root_dir / "docs")`, crée `root_dir / "tmp/agy_logs"`, construit `log_rel = f"tmp/agy_logs/v{version}_{om_slug}_{mode}_{ts}.log"` (`ts = datetime.now().strftime("%Y%m%d_%H%M%S")`), génère le prompt consolidé et écrit immédiatement en tête du fichier `.log` :
-        ```text
-        === [PROMPT CONSOLIDÉ ENVOYÉ] ===
-        <texte intégral du prompt consolidé>
-        =================================
-        ```
-     2. Ouvre un PTY (`master_fd, slave_fd = pty.openpty()`), configure `TIOCSWINSZ` (`50x160`), démarre `agy_cmd` (par défaut `[resolve_agy_bin(), "--dangerously-skip-permissions"]`) attaché à `slave_fd` (`stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, close_fds=True`), ferme `slave_fd` dans le parent.
-     3. Attend l'invite initiale `>` (ou `❯`), envoie `/usage\r`, lit la réponse jusqu'au retour au calme / invite `>` et consigne le bloc nettoyé sous `--- [USAGE DÉBUT] ---` dans le `.log` (et sur `stdout`).
-     4. Envoie le prompt consolidé encadré par *bracketed-paste* (`\x1b[200~` + prompt + `\x1b[201~`), attend `0.2s` puis envoie `\r`, et streame la sortie en direct sur `stdout` et dans le `.log` (nettoyée des séquences ANSI) jusqu'au retour complet à l'invite `>` après exécution de l'agent.
-     5. Envoie `/usage\r`, capture et consigne `--- [USAGE FIN] ---` dans le `.log`, envoie `/exit\r`, ferme proprement le PTY et le processus enfant, calcule la durée totale écoulée et écrit en fin de log (et sur `stdout`) :
-        `=== [TÉLÉMÉTRIE FIN] END=<YYYY-MM-DD HH:MM:SS> | DURATION=<X.XX>s | LOG=<log_rel> ===`
+1. **En-tête Auto-Documenté & Structure des 19 Colonnes** :
+   - Créer `config/csv/routing_tuples_cfg.csv` avec en-tête strict à 2 lignes (`# config/csv/routing_tuples_cfg.csv` + `# VERSION ID: 01`), dictionnaire `# [BUSINESS RULES & ENUMS DICTIONARY]` 100 % en anglais (`[STRICT_BILINGUALISM]`) et les **19 colonnes** suivantes :
+     `tuple_slug,entity_role,primary_cat,secondary_cat,geom_family,entry_strategy,compute_perim_dist,base_target_res,s1_facade_tiers,sn_perim_tiers,area_overflow_m2,overflow_target_res,walk_s_m,bike_s_m,tc_s_m,auto_s_m,knn_quota,enabled,code_entrypoint`
+2. **Construction Déterministe des 733 Tuples depuis le Référentiel Bruxelles (`super_magnet_features.parquet` + `6` tuples linéaires)** :
+   - Extraire les **727 tuples non-`ADDRESS`** observés sur Bruxelles complet (`data/runs/ISO_20261107T001339_2026-10-21.0_brussels_brussels/18_build_super_magnet_store/super_magnet_features.parquet` : `507` `POI`, `173` `BUILDING`, `41` `LAND_USE`, `6` `TRANSIT_STOP`) et y adjoindre les **6 tuples linéaires** (`4` `HIGHWAY_ACCESS` en `1D_ENTRY` + `2` `TRANSIT_ROUTE` en `1D_TRACE`), soit **exactement 733 lignes de données** :
+     - **`0D_POINT` (`31_prep_targets_0d_point`, `entry_strategy=SNAP_MAGNET_RES11`, `base_target_res=11`, `s1_facade_tiers=NONE`, `sn_perim_tiers=NONE`, `area_overflow_m2=0`, `overflow_target_res=11`, `enabled=true`, `code_entrypoint=core/logic_prep_targets_0d_point.py`)** :
+       - Les **`6` tuples `TRANSIT_STOP`** (`stop_de_lijn__stop_bus`, `stop_sncb__stop_rail`, `stop_stib__stop_bus`, `stop_stib__stop_metro`, `stop_stib__stop_tram`, `stop_tec__stop_bus`).
+       - Les **`255` tuples `POI` actifs** sur Bruxelles (les 258 tuples `POI` ayant `count >= 10` sur Bruxelles moins les 3 doublons d'emprises/stationnement `poi_parking__parking`, `poi_train_station__train_station`, `poi_public_plaza__public_plaza`). Les `252` autres tuples `POI` sont marqués `geom_family=LOCAL_ONLY` (ou `DROP` pour les 3 doublons), `entry_strategy=NONE`, `walk_s_m=0:0`, `bike_s_m=0:0`, `tc_s_m=0:0`, `auto_s_m=0:0`, `knn_quota=0`, `enabled=false`.
+     - **`1D_ENTRY` (`32_prep_targets_1d_line`, `entity_role=HIGHWAY_ACCESS`, `base_target_res=11`, `enabled=true`, `code_entrypoint=core/logic_prep_targets_1d_line.py`)** :
+       - `highway_motorway_onramp` (`primary_cat=motorway`, `secondary_cat=onramp`, `entry_strategy=ONRAMP_JUNCTION_RES11`, `auto_s_m=900:10000`, `knn_quota=6`)
+       - `highway_motorway_axis` (`primary_cat=motorway`, `secondary_cat=axis`, `entry_strategy=ONRAMP_JUNCTION_RES11`, `auto_s_m=900:10000`, `knn_quota=6`)
+       - `highway_primary_road` (`primary_cat=primary`, `secondary_cat=road`, `entry_strategy=TRUE_INTERSECTION_RES11`, `auto_s_m=900:8000`, `knn_quota=6`)
+       - `highway_secondary_road` (`primary_cat=secondary`, `secondary_cat=road`, `entry_strategy=TRUE_INTERSECTION_RES11`, `auto_s_m=900:6000`, `knn_quota=6`)
+     - **`1D_TRACE` (`20_compute_local_nuisances_res12`, `entity_role=TRANSIT_ROUTE`, `entry_strategy=NONE`, `walk_s_m=0:0`, `bike_s_m=0:0`, `tc_s_m=0:0`, `auto_s_m=0:0`, `knn_quota=0`, `enabled=false`, `code_entrypoint=core/logic_compute_local_nuisances_res12.py`)** :
+       - `route_tram_track` (`primary_cat=STIB`, `secondary_cat=route_tram`, `compute_perim_dist=true`)
+       - `route_rail_track` (`primary_cat=SNCB`, `secondary_cat=route_rail`, `compute_perim_dist=true`)
+     - **`2D_POLY` (`33_prep_targets_2d_single_street` si `n_adjacent_streets == 1`, `34_prep_targets_2d_multi_street` si `n_adjacent_streets > 1`, `base_target_res=11`, `s1_facade_tiers=1-3:1@11|4-10:2@11|11+:2@10`, `sn_perim_tiers=1-3:1@11|4-10:3@11|11+:ALL@10`, `area_overflow_m2=10000`, `overflow_target_res=10`, `enabled=true`, `code_entrypoint=core/logic_prep_targets_2d_single_street.py`)** :
+       - Les **`27` tuples `BUILDING` d'équipements publics/collectifs** (`bld_education__school`, `bld_education__elementary_school`, `bld_education__high_school`, `bld_education__kindergarten`, `bld_education__college`, `bld_education__university`, `bld_education__college_university`, `bld_education__place_of_learning`, `bld_medical__hospital`, `bld_transportation__train_station` en `TERMINAL_BLD_ONLY`, `bld_civic__government_office`, `bld_religious__church`, `bld_religious__christian_place_of_worship`, `bld_religious__mosque`, `bld_religious__jewish_place_of_worship`, `bld_civic__museum`, `bld_civic__cultural_center`, `bld_civic__community_center`, `bld_civic__theatre_venue`, `bld_entertainment__theatre_venue`, `bld_civic__library`, `bld_entertainment__sport_or_fitness_facility`, `bld_entertainment__sports_centre`, `bld_entertainment__stadium`, `bld_entertainment__gym`, `bld_entertainment__fitness_studio`, `bld_entertainment__swimming_pool`). Les `146` autres tuples `BUILDING` (`residential`, `commercial` re-taggés par un POI, `industrial`, `unclassified`, etc.) sont en `LOCAL_ONLY` (`enabled=false`).
+       - Les **`19` tuples `LAND_USE` actifs** :
+         - `entry_strategy=PATH_CROSSING_OR_FACADE` : `lu_park__park`, `lu_park__dog_park`, `lu_park__village_green`, `lu_recreation__pitch`, `lu_recreation__playground`, `lu_recreation__recreation_ground`, `lu_recreation__stadium`, `lu_recreation__track`, `lu_pedestrian__pedestrian`, `lu_pedestrian__plaza` (10 tuples).
+         - `entry_strategy=ADDR_OR_FACADE` : `lu_education__college`, `lu_education__education`, `lu_education__kindergarten`, `lu_education__school`, `lu_education__schoolyard`, `lu_education__university`, `lu_medical__clinic`, `lu_medical__hospital` (8 tuples).
+         - `entry_strategy=TERMINAL_BLD_ONLY` : `lu_transportation__railway` (1 tuple, couvrant également `aeroway`/`aerodrome`).
+         - Les `22` autres tuples `LAND_USE` (`green_space_unnamed`, `cemetery`, `traffic_island`, etc.) sont en `LOCAL_ONLY` / `DROP` (`enabled=false`).
 
 ---
 
-### Chantier 1.2 — Mettre à jour `Makefile`, `makefiles/03_qa_release.mk`, `tools/mixins/export_codebase/mixin_tree_walker.py`, `TOOL_DEVEX_04.yaml` & Tests (`[FUNCTION SCOPE | MODIFY]`)
-1. **`Makefile` (`[FUNCTION SCOPE | MODIFY]`, incrémenter `# VERSION ID: 33`)** :
-   - Ajouter une section documentée par des commentaires clairs (en anglais pour `[STRICT_BILINGUALISM]`) expliquant :
-     - Le mode d'emploi des 2 phases (`make agy-inv om=<om_slug> draft=<path>` puis `make agy-run om=<om_slug>`),
-     - L'obligation de passer par le dispatcher (`make activate ... && make etl`) ou les exécuteurs `exec_<stage>.py` lors des smoke-runs,
-     - L'emplacement des journaux horodatés (`tmp/agy_logs/v<VERSION>_<om>_<inv|run>_<YYYYMMDD_HHMMSS>.log`).
-   - Déclarer `.PHONY: agy-inv agy-run` et les deux cibles :
-     - `agy-inv` : vérifie la présence de `$(om)` et `$(draft)`, puis exécute `python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)"`.
-     - `agy-run` : vérifie la présence de `$(om)`, puis exécute `python3 tools/agy_run.py run --om "$(om)"`.
-2. **`makefiles/03_qa_release.mk` (`[FUNCTION SCOPE | MODIFY]`, incrémenter `# VERSION ID: 14`)** :
-   - Ajouter `make agy-inv om=... draft=...` et `make agy-run om=...` dans la bannière d'aide `make help`.
-3. **`tools/mixins/export_codebase/mixin_tree_walker.py` (`[FUNCTION SCOPE | MODIFY]`, incrémenter `# VERSION ID: 04`)** :
-   - Dans `get_physical_files(version: str)`, autoriser le sous-dossier `docs/prompts` (`parts[1] not in (version, "guides", "prompts")`) et ses fichiers `.txt` (`if rel_path.startswith("docs/prompts/") and not rel_path.endswith(".txt"): continue`) afin que `make tree` inclue `docs/prompts/inv.txt` et `docs/prompts/run.txt` dans `tmp/repo_tree.txt`, tout en les laissant hors de `include_re` dans `mixin_section_writer.py` (zéro validation d'en-tête 2 lignes sur les templates de prompts bruts).
-4. **`docs/v1.48/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`[FUNCTION SCOPE | MODIFY]`, incrémenter `# VERSION ID: 08`)** :
-   - Mentionner `tools/agy_run.py` dans `description` et `implementation` pour maintenir la synchronisation bidirectionnelle SSOT (`test_GLOBAL_ARC_30_test_binding_sync.py`).
-5. **`tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` (`[FUNCTION SCOPE | MODIFY]`, incrémenter `# VERSION ID: 07`, `<= 250L`)** :
-   - Enrichir le test existant *in-place* pour vérifier :
-     - La présence de `tools/agy_run.py` (`<= max_tools_lines`) et des templates `docs/prompts/inv.txt` et `docs/prompts/run.txt`,
-     - Le bon fonctionnement de `python3 tools/agy_run.py --help` (code retour `0`, présence de `agy-inv` et `agy-run`),
-     - La substitution de template (`build_consolidated_prompt`) et une exécution PTY simulée (`run_pty_session` avec une commande Python mockant l'invite `>`, `/usage` et `/exit`) validant la création du log `tmp/agy_logs/v*_inv_*.log` avec les marqueurs `=== [PROMPT CONSOLIDÉ ENVOYÉ] ===`, `--- [USAGE DÉBUT] ---`, `--- [USAGE FIN] ---` et `=== [TÉLÉMÉTRIE FIN]`.
+## 2. Spécification Chirurgicale des 5 Étapes (`30` à `34`) & de leurs Contrats SSOT
+
+### Chantier 6.1 — Étape `30` (`prep_origins_res11`) : Réduction `res12 -> origin_res11` & Topologie Directionnelle
+1. **Dépendances & Entrées (`config/ini/prep_origins_res11.ini` & `docs/v1.48/yaml/pipeline/prep_origins_res11.yaml`)** :
+   - `depends_on = ["build_road_magnets_res12", "build_daas_index_res12"]` (`load_build_road_magnets_res12_current_run = True`, `load_build_daas_index_res12_current_run = True`).
+   - Clés INI : `oneway_offset_penalty_factor = 1.25`, `max_offset_alert_m = 80.0`, `export_ascii_reports = True`.
+   - Lit `road_topology_res12.parquet` (`18`) et `super_magnet_index.parquet` (`21`, avec repli sur `road_magnets_res12.parquet` si `super_magnet_index` n'est pas fourni).
+2. **Logique SQL 1NF (`core/sql/prep_origins_res11/01_origins_and_res12_map.sql`, `<= 120L`, zéro `UNNEST`)** :
+   - Pour chaque cellule routière `h3_res12` active, détermine son segment principal (depuis `road_topology_res12` joint à `super_magnet_index`) et calcule la distance de son point projeté sur route (`ST_Centroid(geometry)`) au centre de `h3_res11` (`ST_Transform(ST_Point(h3_cell_to_lng_udf(h3_res11), h3_cell_to_lat_udf(h3_res11)), 'OGC:CRS84', 'EPSG:3812', true)`).
+   - Sélectionne l'ancre `anchor_res12` de chaque `origin_res11` (`h3_res11`) en privilégiant :
+     `ORDER BY is_true_intersection DESC, (flow_direction = 'TWOWAY') DESC, dist_to_res11_center_m ASC, class_prio ASC, h3_res12 ASC`.
+   - **`origins_res11.parquet` (`contract_id: "origins_res11"`, `1:1` par `origin_res11`, trié `ORDER BY origin_res11 ASC`)** — 13 colonnes :
+     `origin_res11 (BIGINT)`, `anchor_res12 (BIGINT)`, `h3_res9 (BIGINT)`, `h3_res8 (BIGINT)`, `segment_id (VARCHAR)`, `road_class (VARCHAR)`, `flow_direction (VARCHAR)`, `is_true_intersection (BOOLEAN)`, `n_child_res12 (SMALLINT)`, `x_3812 (DOUBLE)`, `y_3812 (DOUBLE)`, `lon (DOUBLE)`, `lat (DOUBLE)`.
+   - **`origin_res12_to_res11_map.parquet` (`contract_id: "origin_res12_to_res11_map"`, `1:1` par `h3_res12`, trié `ORDER BY h3_res12 ASC`)** — 8 colonnes :
+     `h3_res12 (BIGINT)`, `origin_res11 (BIGINT)`, `anchor_res12 (BIGINT)`, `h3_res9 (BIGINT)`, `h3_res8 (BIGINT)`, `segment_id (VARCHAR)`, `flow_direction (VARCHAR)`, `d_orig_offset_m (DOUBLE)` (distance euclidienne exacte entre le point sur route de `h3_res12` et celui de `anchor_res12`, multipliée par `oneway_offset_penalty_factor` lorsque `flow_direction IN ('ONEWAY_FWD', 'ONEWAY_REV')`).
 
 ---
 
-## 2. Critères de Validation Obligatoires
-1. `python tools/sync_headers.py && make check-q` : **4/4 OK** (`1. WORKSPACE`, `2. FRACTAL` avec `tools/agy_run.py <= 250L`, `3. MYPY`, `4. PYTEST`).
-2. `python3 tools/agy_run.py --help` affiche clairement l'aide complète et les exemples `make agy-inv` / `make agy-run`.
-3. `make tree` inclut désormais `docs/prompts/inv.txt`, `docs/prompts/run.txt` et `tools/agy_run.py` dans `tmp/repo_tree.txt`.
-4. Afficher en clôture la table des fichiers créés/modifiés, la syntaxe exacte des deux commandes (`make agy-inv om=om6 draft=tmp/draft_om6.md` et `make agy-run om=om6`) et la commande `git add -A && git commit -m "..."` prête à exécuter.
+### Chantier 6.2 — Étape `31` (`prep_targets_0d_point`) : Cibles Ponctuelles `0D` (`POI` & `TRANSIT_STOP`) en `res11`
+1. **Dépendances & Entrées (`config/ini/prep_targets_0d_point.ini` & `docs/v1.48/yaml/pipeline/prep_targets_0d_point.yaml`)** :
+   - `depends_on = ["build_road_magnets_res12", "snap_facade_entities_res12", "prep_origins_res11"]`.
+   - Clés INI : `routing_tuples_cfg_csv = config/csv/routing_tuples_cfg.csv`, `enable_sovereign_hygiene_filter = True`, `export_ascii_reports = True`.
+   - Lit `super_magnet_features.parquet` (`19`), `origins_res11.parquet` et `origin_res12_to_res11_map.parquet` (`30`), `division_lookup.parquet` (`18`, optionnel) et `routing_tuples_cfg.csv` (`geom_family == '0D_POINT' AND enabled == 'true'`).
+2. **Filtre d'Hygiène sur les Cibles Régaliennes (`town_hall`, `hospital`, `sncb_rail`) & Colocalisation `origin_res11`** :
+   - **Hygiène `town_hall` (`poi_government_office__town_hall`, `poi_government_office__government_office`)** :
+     Un POI `town_hall` / `government_office` n'est retenu que s'il ne contient aucun motif parasite (`auto-ecole|auto-école|annexe|antenne|depot|dépôt|parking`) **ET** qu'il est soit corroboré dans la même cellule `h3_res11` par un bâtiment `BUILDING` nommé (`has_name = TRUE` et `secondary_cat IN ('town_hall', 'government_office', 'government')`), soit porteur d'un intitulé officiel d'hôtel de ville / maison communale (`REGEXP_MATCHES(LOWER(COALESCE(name_fr, name_nl, '')), 'maison communale|h[ôo]tel de ville|stadhuis|gemeentehuis|administration communale|gemeentebestuur')`). *(Écarte à 100 % le bureau « Commune de Bruxelles » du Boulevard de la Cambre 34 à Uccle).*
+   - **Hygiène `hospital` (`poi_hospital__hospital`)** :
+     Un POI `hospital` n'est retenu que s'il ne contient aucun motif de cabinet privé / dentaire / kiné / morgue (`NOT REGEXP_MATCHES(LOWER(COALESCE(name_fr, name_nl, '')), 'dent|kine|kiné|morgue|opti|auto-ecole|auto-école|veterin|vétérin|pharmacie')`) **ET** qu'il est soit corroboré dans la même cellule `h3_res11` par un `BUILDING`/`LAND_USE` nommé (`has_name = TRUE` et `secondary_cat = 'hospital'`), soit porteur d'un nom de centre hospitalier ou clinique reconnu (`REGEXP_MATCHES(LOWER(COALESCE(name_fr, name_nl, '')), 'h[ôo]pital|hospital|clinique|ziekenhuis|kliniek|chu|uz|chirec|cavell|moli[èe]re|brugmann|erasme|saint-luc|saint-pierre|bordet|delta|iris|huderf|valida')`).
+   - **Colocalisation `is_colocated_origin_res11`** :
+     Joint `target_res11 = COALESCE(NULLIF(f.h3_res11, 0), h3_to_parent_macro(f.h3_res12, 11))` à `origins_res11.parquet` (`o.origin_res11 = target_res11`). Marque `is_colocated_origin_res11 = (o.origin_res11 IS NOT NULL)`, mutualise `(x_3812, y_3812, lon, lat)` sur l'ancre `origins_res11` et calcule `d_tgt_offset_m = ROUND(COALESCE(f.dist_facade_m, 0.0) + COALESCE(m12.d_orig_offset_m, 0.0), 2)`.
+   - **`targets_0d_point_res11.parquet` (`contract_id: "targets_0d_point_res11"`, trié `ORDER BY target_res11, tuple_slug, entity_id`)** — 17 colonnes :
+     `entity_id (VARCHAR)`, `entity_role (VARCHAR)`, `tuple_slug (VARCHAR)`, `label (VARCHAR)`, `target_res11 (BIGINT)`, `target_res9 (BIGINT)`, `target_res8 (BIGINT)`, `is_colocated_origin_res11 (BOOLEAN)`, `d_tgt_offset_m (DOUBLE)`, `x_3812 (DOUBLE)`, `y_3812 (DOUBLE)`, `lon (DOUBLE)`, `lat (DOUBLE)`, `walk_s_m (VARCHAR)`, `bike_s_m (VARCHAR)`, `tc_s_m (VARCHAR)`, `auto_s_m (VARCHAR)`.
+
+---
+
+### Chantier 6.3 — Étape `32` (`prep_targets_1d_line`) : Accès Réseau `1D_ENTRY` (Bretelles vs Intersections) en `res11`
+1. **Dépendances & Entrées (`config/ini/prep_targets_1d_line.ini` & `docs/v1.48/yaml/pipeline/prep_targets_1d_line.yaml`)** :
+   - `depends_on = ["build_road_magnets_res12", "prep_origins_res11"]`.
+   - Clés INI : `routing_tuples_cfg_csv = config/csv/routing_tuples_cfg.csv`, `onramp_junction_max_dist_m = 150.0`, `export_ascii_reports = True`.
+   - Lit `road_topology_res12.parquet` (`18`), `highway_access_targets.parquet` (`18`), `origins_res11.parquet` (`30`) et `routing_tuples_cfg.csv` (`geom_family == '1D_ENTRY' AND enabled == 'true'`).
+2. **Distinction Stricte Rangs 1–2 (`ONRAMP_JUNCTION_RES11`) vs Rangs 3–5 (`TRUE_INTERSECTION_RES11`)** :
+   - **Rangs 1–2 (`highway_motorway_onramp`, `highway_motorway_axis`)** :
+     Cible les points de jonction où une bretelle (`target_slug == 'highway_motorway_onramp'`) rejoint la voirie habitable (`origins_res11` à $\le 150.0\text{ m}$ si disponible, sinon le point `highway_access_targets`), et pour `highway_motorway_axis` ne conserve que les cellules `target_res11` colocalisées ou adjacentes ($\le 150.0\text{ m}$) à une bretelle `highway_motorway_onramp` (avec repli sur l'échantillon `highway_motorway_axis` uniquement si le TOI ne contient aucune bretelle), évitant ainsi de cibler un viaduc/tranchée d'autoroute sans bretelle.
+   - **Rangs 3–5 (`highway_primary_road`, `highway_secondary_road`)** :
+     Cible dans `road_topology_res12.parquet` **uniquement** les cellules `target_res11` (`h3_res11`) possédant une **vraie intersection topologique (`is_true_intersection == TRUE`)** sur `road_class IN ('primary', 'secondary')` (avec repli sur `highway_access_targets` uniquement dans un test unitaire où `road_topology_res12` est absent).
+   - **`targets_1d_line_res11.parquet` (`contract_id: "targets_1d_line_res11"`, `1:1` par `(tuple_slug, target_res11)`, trié `ORDER BY tuple_slug, target_res11`)** — 17 colonnes :
+     `entity_id (VARCHAR)`, `tuple_slug (VARCHAR)`, `entry_strategy (VARCHAR)`, `target_res11 (BIGINT)`, `target_res9 (BIGINT)`, `target_res8 (BIGINT)`, `is_true_intersection (BOOLEAN)`, `is_colocated_origin_res11 (BOOLEAN)`, `d_tgt_offset_m (DOUBLE)`, `x_3812 (DOUBLE)`, `y_3812 (DOUBLE)`, `lon (DOUBLE)`, `lat (DOUBLE)`, `walk_s_m (VARCHAR)`, `bike_s_m (VARCHAR)`, `tc_s_m (VARCHAR)`, `auto_s_m (VARCHAR)`.
+
+---
+
+### Chantier 6.4 — Étapes `33` (`prep_targets_2d_single_street`) & `34` (`prep_targets_2d_multi_street`) : Polygones `2D_POLY` en `res11` / `res10`
+1. **Dépendances & Entrées (`prep_targets_2d_single_street.ini` & `prep_targets_2d_multi_street.ini`)** :
+   - `depends_on = ["build_entity_store", "filter_entity_store", "build_road_magnets_res12", "snap_facade_entities_res12", "prep_origins_res11"]`.
+   - Clés INI : `routing_tuples_cfg_csv = config/csv/routing_tuples_cfg.csv`, `facade_max_dist_m = 25.0`, `courtyard_fallback_max_dist_m = 100.0`, `bosa_door_max_dist_m = 5.0`, `path_crossing_max_dist_m = 5.0`, `export_ascii_reports = True`.
+   - **Zéro `h3_res12` dans les étapes `33` et `34`** : la voirie issue de `road_topology_res12.parquet` est immédiatement agrégée par cellule **`h3_res11`** (`ST_Union_Agg(geometry) GROUP BY h3_res11`, avec `street_key = COALESCE(NULLIF(street_norm_fr, ''), NULLIF(street_norm_nl, ''), NULLIF(LOWER(TRIM(street_fr)), ''), segment_id)` et coordonnées d'ancre issues de `origins_res11.parquet`).
+2. **Qualification Géométrique des Polygones (`BUILDING` & `LAND_USE` actifs de `routing_tuples_cfg.csv`)** :
+   - **Rattachement des cellules `h3_res11` de pourtour** :
+     Pour chaque polygone maître (`poly_geom`, `bnd_geom = ST_Boundary(poly_geom)`, `area_m2 = ST_Area(poly_geom)`), identifie toutes les cellules routières `h3_res11` à $\le 25.0\text{ m}$ (`ST_DWithin(bnd_geom, road_geom_r11, 25.0)`). Si un pavillon en cœur d'îlot n'a aucune cellule à $\le 25.0\text{ m}$, replie sur la cellule `h3_res11` la plus proche à $\le 100.0\text{ m}$ (`n_adjacent_streets = 1`).
+   - **Vraie Porte d'Entrée BOSA (`has_true_bosa_door` — Correctif du « trottoir d'en face »)** :
+     Une cellule `h3_res11` candidate d'un polygone est marquée `has_true_bosa_door = TRUE` **si et seulement si** un point d'adresse (`addresses_address.parquet`) se situe géométriquement à **$\le 5.0\text{ m}$ du polygone lui-même (`ST_DWithin(poly_geom, addr_pt_3812, 5.0)`)** et est rattaché à cette cellule `h3_res11` ($\le 35.0\text{ m}$).
+   - **Croisement de Chemin / Allée (`has_path_crossing`)** :
+     Une cellule `h3_res11` candidate est marquée `has_path_crossing = TRUE` si `ST_DWithin(bnd_geom, road_geom_r11, 5.0)` **OU** si un segment 1D de `transportation_segment.parquet` (`footway`, `pedestrian`, `path`, `cycleway`, `service`, `residential`, etc.) coupe la bande de $5.0\text{ m}$ du pourtour (`ST_Buffer(bnd_geom, 5.0)`) au voisinage de cette cellule `h3_res11`.
+3. **Étape `33` (`prep_targets_2d_single_street`) — Condition `n_adjacent_streets == 1` & Paliers `s1_facade_tiers`** :
+   - Filtre : `COUNT(DISTINCT street_key) == 1`.
+   - **Palier `R1` (`raw_r11_cnt BETWEEN 1 AND 3 AND area_m2 < area_overflow_m2`)** : conserve **`1` cible `res11`** (`target_h3_res = 11`, `target_node_id = h3_res11`) en privilégiant `has_true_bosa_door DESC, has_path_crossing DESC, dist_to_bnd_m ASC, h3_res11 ASC`.
+   - **Palier `R2` (`raw_r11_cnt BETWEEN 4 AND 10 AND area_m2 < area_overflow_m2`)** : conserve **`2` cibles `res11`** (`target_h3_res = 11`, `target_node_id = h3_res11`) en privilégiant les portes BOSA et les 2 extrémités de la façade sur la rue.
+   - **Palier `R3` (`raw_r11_cnt >= 11 OR area_m2 >= area_overflow_m2`)** : bascule à la résolution **`overflow_target_res` (`10`)** (`target_h3_res = 10`, `target_node_id = h3_to_parent_macro(h3_res11, 10)`), sélectionne 1 ancre `anchor_res11` par cellule `h3_res10` et conserve au maximum **`2` cibles `res10`**.
+4. **Étape `34` (`prep_targets_2d_multi_street`) — Condition `n_adjacent_streets > 1`, 3 Stratégies `entry_strategy` & Paliers `sn_perim_tiers`** :
+   - Filtre : `COUNT(DISTINCT street_key) > 1` (et `entry_strategy == 'TERMINAL_BLD_ONLY'` si multi-rue).
+   - **Application des 3 stratégies `entry_strategy`** :
+     1. `PATH_CROSSING_OR_FACADE` : filtre en priorité les cellules `h3_res11` ayant `has_path_crossing = TRUE` (avec repli sur les façades $\le 25.0\text{ m}$ uniquement si le square n'a aucun `has_path_crossing`).
+     2. `ADDR_OR_FACADE` : privilégie les cellules `h3_res11` ayant `has_true_bosa_door = TRUE` ou `has_path_crossing = TRUE`, sinon 1 point de façade par rue riveraine (`street_key`).
+     3. `TERMINAL_BLD_ONLY` : interdit le ciblage du pourtour grillagé ; ne retient que les cellules `h3_res11` portant un bâtiment/arrêt terminal (`train_station`, `stop_rail`, `aerodrome`, ou porte BOSA `has_true_bosa_door = TRUE`) situé à l'intérieur ou à $\le 25.0\text{ m}$ de l'emprise.
+   - **Paliers `sn_perim_tiers` (`1-3:1@11|4-10:3@11|11+:ALL@10`)** :
+     - **`R1` (`raw_r11_cnt BETWEEN 1 AND 3 AND area_m2 < area_overflow_m2`)** : conserve **`1` cible `res11`**.
+     - **`R2` (`raw_r11_cnt BETWEEN 4 AND 10 AND area_m2 < area_overflow_m2`)** : conserve jusqu'à **`3` cibles `res11`** en répartissant d'abord 1 entrée par `street_key` distincte (`row_number() OVER (PARTITION BY entity_id, street_key ...)`).
+     - **`R3` (`raw_r11_cnt >= 11 OR area_m2 >= area_overflow_m2`)** : bascule les entrées éligibles à la résolution **`overflow_target_res` (`10`)** (`target_h3_res = 10`, `target_node_id = h3_to_parent_macro(h3_res11, 10)`) en ne conservant **qu'une seule ancre routière réelle (`anchor_res11`) par cellule `h3_res10`** !
+5. **Contrat SSOT identique pour `targets_2d_single_street.parquet` (`33`) et `targets_2d_multi_street.parquet` (`34`)** — 27 colonnes (triées `ORDER BY target_node_id, tuple_slug, entity_id`) :
+   `entity_id (VARCHAR)`, `entity_role (VARCHAR)`, `primary_cat (VARCHAR)`, `secondary_cat (VARCHAR)`, `tuple_slug (VARCHAR)`, `label (VARCHAR)`, `entry_strategy (VARCHAR)`, `tier_rule (VARCHAR)`, `n_adjacent_streets (SMALLINT)`, `raw_r11_cnt (SMALLINT)`, `area_m2 (DOUBLE)`, `has_true_bosa_door (BOOLEAN)`, `has_path_crossing (BOOLEAN)`, `target_node_id (BIGINT)`, `target_h3_res (SMALLINT)`, `anchor_res11 (BIGINT)`, `target_res9 (BIGINT)`, `target_res8 (BIGINT)`, `d_tgt_offset_m (DOUBLE)`, `x_3812 (DOUBLE)`, `y_3812 (DOUBLE)`, `lon (DOUBLE)`, `lat (DOUBLE)`, `walk_s_m (VARCHAR)`, `bike_s_m (VARCHAR)`, `tc_s_m (VARCHAR)`, `auto_s_m (VARCHAR)`.
+
+---
+
+## 3. Audits Automatiques Parquet-First $\rightarrow$ ASCII (`30` à `34`) & Synchronisation Globale SSOT
+
+1. **Rapports Parquet-First + ASCII dans `<stage_dir>/reports/` (`ROW_GROUP_SIZE {rg_size}` `[GLOBAL-ARC-43]`)** :
+   - **En `30` (`mixin_prep_origins_audit.py`)** : `audit_origins_res11.parquet` + `01_report_origins_res11_compression_and_offsets.txt` (Table 1 : `Total_Res12`, `Unique_Origin_Res11`, `Compression_Gain_x`, `Pct_True_Intersection`, `Pct_TWOWAY`, `Pct_ONEWAY`, `Pct_PEDESTRIAN_ONLY`, `Median_Offset_m`, `P90_Offset_m`, `Max_Offset_m` ; Table 2 : sonde `PROBE_OFFSET_OVER_80M` vérifiant `d_orig_offset_m <= 80.0 m`).
+   - **En `31` (`mixin_prep_targets_0d_audit.py`)** : `audit_targets_0d_point.parquet` + `01_report_targets_0d_colocation_and_hygiene.txt` (Table 1 par `(entity_role, primary_cat, secondary_cat, tuple_slug)` : `Ent_Cnt`, `Uniq_Target_Res11`, `Colocated_Origin_Res11_Pct`, `Med_Offset_m` ; Table 2 : sonde `PROBE_SOVEREIGN_HYGIENE_REJECTED_POIS` listant les POIs `town_hall`/`hospital` écartés par le filtre d'hygiène, dont *Commune de Bruxelles — Boulevard de la Cambre 34*).
+   - **En `32` (`mixin_prep_targets_1d_audit.py`)** : `audit_targets_1d_line.parquet` + `01_report_targets_1d_onramps_and_intersections.txt` (Table 1 par `(tuple_slug, entry_strategy)` : `Raw_Candidates`, `Uniq_Target_Res11`, `True_Intersection_Pct`, `Colocated_Origin_Res11_Pct`, `Compression_Gain_x` ; Table 2 : sonde `PROBE_MOTORWAY_VIADUCT_LEAK` vérifiant `0` cible sur tablier continu sans jonction).
+   - **En `33` (`mixin_prep_targets_2d_single_audit.py`) et `34` (`mixin_prep_targets_2d_multi_audit.py`)** :
+     - `audit_targets_2d_single_street.parquet` + `01_report_targets_2d_single_street_tiers.txt` (`33`)
+     - `audit_targets_2d_multi_street.parquet` + `01_report_targets_2d_multi_street_tiers.txt` (`34`)
+     - **Table 1 (ventilée par `Role, Dim 1, Dim 2, Tuple_Slug`)** :
+       `Ent_Cnt | KPI_R1(1-3@R11) | KPI_R2(4-10@R11) | KPI_R3(R10) | True_Addr% (<=5m) | Path_Cross% (<=5m) | P90_Area_m2 | Raw_R11 -> Retained_Targets | Compression_Gain_x`.
+     - **Table 2 (Sonde « Trucs Louches » `PROBE_LARGE_POLY_ZERO_ENTRY_OR_BLIND`)** : liste tout parc, hôpital ou école $> 5\,000\text{ m}^2$ ayant `0` point d'entrée retenu ou `0 %` de `Path_Cross%` / `True_Addr%` (`Status = 'OK'` si `0`).
+2. **Synchronisation DAG, Contrats, `EXPECTED_MIXIN_SUBDIRS`, YAML Specs & Suite Pytest** :
+   - `config/ini/00_global.ini` : insérer `{"idx": 30, "id": "prep_origins_res11"}`, `{"idx": 31, "id": "prep_targets_0d_point"}`, `{"idx": 32, "id": "prep_targets_1d_line"}`, `{"idx": 33, "id": "prep_targets_2d_single_street"}`, `{"idx": 34, "id": "prep_targets_2d_multi_street"}` dans `dag.execution_order`.
+   - `core/parquet_contracts.py` : ajouter `get_origins_res11_contract()`, `get_origin_res12_to_res11_map_contract()`, `get_targets_0d_point_res11_contract()`, `get_targets_1d_line_res11_contract()`, `get_targets_2d_single_street_contract()`, `get_targets_2d_multi_street_contract()`.
+   - `tools/mixins/audit_workspace/mixin_stray_scanner.py` : ajouter les 5 sous-dossiers `core/mixins/prep_*` dans `EXPECTED_MIXIN_SUBDIRS`.
+   - `docs/v1.48/yaml/specs/**/*.yaml` : ajouter les 5 étapes `prep_*` dans `perimeters` de `GLOBAL_ARC_10`, `11`, `14`, `20`, `36`, `43`, `45`, `49`, `50`, `REG_H3_RES_01`, `REG_H3_SCH_03`, `REG_VAL_05`, `TOOL_AUDIT_00` (en veillant à ce que chaque étape appelle au moins une macro/UDF de `udf_re` telle que `h3_to_parent_macro` pour `test_GLOBAL_ARC_30_perimeters_sync.py` et reste `<= 45` lignes).
+   - Mettre à jour *in-place* les tests :
+     - `tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py`
+     - `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py`
+     - `tests/global_arc/scale_up/test_GLOBAL_ARC_45_no_unnest_isochrones.py`
+     - `tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py`
+     - `tests/reg/valhalla/mixin_valhalla.py` & `tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py` (valider l'enchaînement complet `30 -> 31 -> 32 -> 33 -> 34`, la purge d'hygiène régalienne, le correctif du trottoir d'en face `<= 5.0 m`, les paliers `R1/R2/R3` et les rapports Parquet + ASCII).
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================

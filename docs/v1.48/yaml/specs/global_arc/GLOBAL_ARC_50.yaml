@@ -1,5 +1,5 @@
 # docs/v1.48/yaml/specs/global_arc/GLOBAL_ARC_50.yaml
-# VERSION ID: 07
+# VERSION ID: 08
 specifications:
   - id: "GLOBAL-ARC-50"
     perimeters:
@@ -8,6 +8,11 @@ specifications:
       - "snap_facade_entities_res12"
       - "compute_local_nuisances_res12"
       - "build_daas_index_res12"
+      - "prep_origins_res11"
+      - "prep_targets_0d_point"
+      - "prep_targets_1d_line"
+      - "prep_targets_2d_single_street"
+      - "prep_targets_2d_multi_street"
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"
     title: "Parquet Spatial Z-Ordering & Hash Joins"
