@@ -1,17 +1,18 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 import ast
 from pathlib import Path
 from typing import Dict, Set
 import pytest
 
+from core.logic_build_daas_index_res12 import BuildDaasIndexRes12Processor
 from core.logic_build_division_store import DivisionStoreProcessor
 from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.logic_build_road_magnets_res12 import RoadMagnetsRes12Processor
-from core.logic_build_super_magnet_store import SuperMagnetStoreProcessor
 from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
+from core.logic_compute_local_nuisances_res12 import ComputeLocalNuisancesRes12Processor
 from core.logic_compute_tt_matrix_res12 import ComputeTtMatrixRes12Processor
 from core.logic_snap_facade_entities_res12 import SnapFacadeEntitiesRes12Processor
 from core.mixins.base_processor import SchemaIntrospectionMixin
@@ -85,7 +86,8 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
 
         for proc_cls in (
             SpatialIndexingProcessor, EntityClippedStoreProcessor, DivisionStoreProcessor,
-            RoadMagnetsRes12Processor, SnapFacadeEntitiesRes12Processor, SuperMagnetStoreProcessor,
+            RoadMagnetsRes12Processor, SnapFacadeEntitiesRes12Processor,
+            ComputeLocalNuisancesRes12Processor, BuildDaasIndexRes12Processor,
             ComputeTtMatrixRes12Processor, WideFeatureTableRes12Processor,
         ):
             assert proc_cls.get_relation_columns is SchemaIntrospectionMixin.get_relation_columns

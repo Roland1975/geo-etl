@@ -1,5 +1,5 @@
 # docs/v1.48/yaml/specs/global_arc/GLOBAL_ARC_20.yaml
-# VERSION ID: 06
+# VERSION ID: 07
 specifications:
   - id: "GLOBAL-ARC-20"
     perimeters:
@@ -9,7 +9,8 @@ specifications:
       - "build_division_store"
       - "build_road_magnets_res12"
       - "snap_facade_entities_res12"
-      - "build_super_magnet_store"
+      - "compute_local_nuisances_res12"
+      - "build_daas_index_res12"
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"
     title: "Vectorized Data Integration & Scalar UDF Purge"

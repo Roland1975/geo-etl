@@ -1,11 +1,14 @@
 # docs/v1.48/yaml/specs/global_arc/GLOBAL_ARC_22.yaml
-# VERSION ID: 02
+# VERSION ID: 03
 specifications:
   - id: "GLOBAL-ARC-22"
     perimeters:
       - "build_entity_store"
       - "build_entity_clipped_store"
-      - "build_super_magnet_store"
+      - "build_road_magnets_res12"
+      - "snap_facade_entities_res12"
+      - "compute_local_nuisances_res12"
+      - "build_daas_index_res12"
     title: "Geometric Degradation Resilience"
     description: "Les intersections géométriques provoquant une dégradation mathématique (ex: un polygone devenant une ligne lors du clipping BBOX ou H3) sont strictement filtrées/extraites pour maintenir la dimension topologique attendue."
     implementation: "ST_GeometryType() IN (...) & ST_ExtractMultiParts_UDF()"

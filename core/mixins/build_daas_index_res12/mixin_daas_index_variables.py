@@ -1,0 +1,152 @@
+# core/mixins/build_daas_index_res12/mixin_daas_index_variables.py
+# VERSION ID: 01
+
+from pathlib import Path
+from typing import Any, Dict, Optional
+import duckdb
+
+from core.audit.utils_assertions import enforce_strict_multipart_geometry
+from core.audit.utils_audit_txt import get_top_level_struct_keys
+from core.mixins.base_processor import SchemaIntrospectionMixin
+
+_DAAS_SQL_DIR = Path("core/sql/build_daas_index_res12")
+
+
+class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
+    """
+    [REG-SUPER-01] & [GLOBAL-ARC-25] Loads daas_variables_cfg.csv and brands_affluence_cfg.csv,
+    prepares upstream Stage 18/19/20 relations, and executes 01_morpho_and_road_canopy.sql
+    and 02_socio_and_super_magnet_index.sql.
+    """
+    conn: duckdb.DuckDBPyConnection
+    config: Dict[str, Any]
+
+    def get_daas_variables_cfg(self: Any) -> Dict[str, Dict[str, str]]:
+        """1. Loads daas_variables_cfg.csv into tmp_cfg_daas_variables and caches row dicts."""
+        if getattr(self, "_daas_variables_cfg_cache", None) is None:
+            cfg_key = "build_daas_index_res12.daas_variables_cfg_csv"
+            if cfg_key not in self.config:
+                self.config[cfg_key] = "config/csv/daas_variables_cfg.csv"
+            self._daas_variables_cfg_cache = self.load_cfg_csv_to_temp_table(
+                cfg_key, "tmp_cfg_daas_variables"
+            )
+        return self._daas_variables_cfg_cache
+
+    def get_brands_affluence_cfg(self: Any) -> Dict[str, Dict[str, str]]:
+        """1. Loads brands_affluence_cfg.csv into tmp_cfg_brands_affluence and caches row dicts."""
+        if getattr(self, "_brands_affluence_cfg_cache", None) is None:
+            cfg_key = "build_daas_index_res12.brands_affluence_cfg_csv"
+            if cfg_key not in self.config:
+                self.config[cfg_key] = "config/csv/brands_affluence_cfg.csv"
+            self._brands_affluence_cfg_cache = self.load_cfg_csv_to_temp_table(
+                cfg_key, "tmp_cfg_brands_affluence"
+            )
+        return self._brands_affluence_cfg_cache
+
+    def _build_morpho_and_road_canopy(
+        self: Any, road_src_expr: str, flt_tables: Dict[str, str], magnet_features_expr: Optional[str]
+    ) -> None:
+        """1. Prepares tmp_canopy_lu and executes 01_morpho_and_road_canopy.sql."""
+        var_cfg = self.get_daas_variables_cfg()
+        r9_area = float(self.config["build_daas_index_res12.h3_res9_avg_area_m2"])
+        fl_h = float(self.config["build_daas_index_res12.default_floor_height_m"])
+        speeds = self.config["build_daas_index_res12.legal_speed_defaults_kmh"]
+        default_speed_sql = "CASE " + " ".join(f"WHEN road_class = '{k}' THEN {int(v)}" for k, v in speeds.items()) + " ELSE 30 END"
+
+        r_cols = self.get_relation_columns(road_src_expr) if road_src_expr else []
+        res_m = self.conn.execute(f"DESCRIBE SELECT misc FROM {road_src_expr}").fetchone() if "misc" in r_cols else None
+        m_keys = set(get_top_level_struct_keys(str(res_m[1]))) if res_m else set()
+        speed_e = 'TRY_CAST(misc.speed_limits[1].max_speed."value" AS INTEGER)' if "speed_limits" in m_keys else "NULL::INTEGER"
+        cobble_e = (
+            'COALESCE(LOWER(CAST(misc.road_surface[1]."value" AS VARCHAR)) IN '
+            "('cobblestone', 'sett', 'unhewn_cobblestone', 'paving_stones'), FALSE)"
+            if "road_surface" in m_keys
+            else "FALSE"
+        )
+        has_surf_e = "(misc.road_surface IS NOT NULL AND len(misc.road_surface) > 0)" if "road_surface" in m_keys else "FALSE"
+        has_spd_e = "(misc.speed_limits IS NOT NULL AND len(misc.speed_limits) > 0)" if "speed_limits" in m_keys else "FALSE"
+
+        if "connectors" in m_keys:
+            dead_cte = (
+                f"SELECT h3_cell AS h3_res9, ROUND(COALESCE(COUNT(*) FILTER (WHERE deg = 1)::DOUBLE / NULLIF(COUNT(*), 0), 0.0), 4) AS dead_end_node_ratio "
+                f"FROM (SELECT FIRST(h3_cell) AS h3_cell, c.connector_id, COUNT(DISTINCT id) AS deg "
+                f"FROM (SELECT id, h3_cell, unnest(misc.connectors) AS c FROM {road_src_expr} WHERE misc.connectors IS NOT NULL) "
+                f'WHERE c."at" <= 0.001 OR c."at" >= 0.999 GROUP BY c.connector_id) GROUP BY h3_cell'
+            )
+        else:
+            dead_cte = "SELECT 0::BIGINT AS h3_res9, 0.0::DOUBLE AS dead_end_node_ratio WHERE 1=0"
+
+        lu_src = flt_tables["base_land_use"] if "base_land_use" in flt_tables else ""
+        lu_cols = self.get_relation_columns(lu_src) if lu_src else []
+        if lu_cols and "geometry" in lu_cols:
+            res_lu = self.conn.execute(f"DESCRIBE SELECT misc FROM {lu_src}").fetchone() if "misc" in lu_cols else None
+            lu_keys = set(get_top_level_struct_keys(str(res_lu[1]))) if res_lu else set()
+            sub_e = "LOWER(COALESCE(CAST(misc.subtype AS VARCHAR), ''))" if "subtype" in lu_keys else "''::VARCHAR"
+            cls_e = "LOWER(COALESCE(CAST(misc.class AS VARCHAR), ''))" if "class" in lu_keys else "''::VARCHAR"
+            min_gr = float(self.config["build_daas_index_res12.min_unnamed_green_area_m2"])
+            self.conn.execute(
+                f"CREATE OR REPLACE TEMP VIEW tmp_canopy_lu AS "
+                f"SELECT h3_cell::BIGINT AS h3_res9, ST_Area(geometry)::DOUBLE AS area_m2 FROM {lu_src} "
+                f"WHERE h3_cell > 0 AND geometry IS NOT NULL AND ("
+                f"{sub_e} IN ('park', 'recreation', 'protected', 'nature_reserve', 'forest') OR "
+                f"{cls_e} IN ('park', 'recreation', 'protected', 'nature_reserve', 'forest') OR ST_Area(geometry) >= {min_gr})"
+            )
+        else:
+            self.conn.execute("CREATE OR REPLACE TEMP VIEW tmp_canopy_lu AS SELECT 0::BIGINT AS h3_res9, 0.0::DOUBLE AS area_m2 WHERE 1=0")
+
+        eff_road = (
+            road_src_expr
+            if r_cols
+            else "(SELECT ''::VARCHAR AS id, 0::BIGINT AS h3_cell, NULL::GEOMETRY('EPSG:3812') AS geometry, {'class': NULL::VARCHAR} AS misc WHERE 1=0)"
+        )
+        s1 = (_DAAS_SQL_DIR / "01_morpho_and_road_canopy.sql").read_text(encoding="utf-8")
+        self.conn.execute(
+            self.render_sql(
+                s1,
+                h3_res9_avg_area_m2=r9_area,
+                default_floor_height_m=fl_h,
+                fb_conf_morpho=float(var_cfg["conf_3d_morpho"]["fallback_default"]),
+                speed_expr=speed_e,
+                default_speed_case_sql=default_speed_sql,
+                cobble_expr=cobble_e,
+                has_surf_expr=has_surf_e,
+                has_spd_expr=has_spd_e,
+                road_src_expr=eff_road,
+                fb_calm=float(var_cfg["calm_street_ratio"]["fallback_default"]),
+                fb_stress=float(var_cfg["traffic_stress_index"]["fallback_default"]),
+                fb_conf_road=float(var_cfg["conf_road_attrs"]["fallback_default"]),
+                dead_end_cte_sql=dead_cte,
+            )
+        )
+
+    def _build_socio_and_super_magnet_index(self: Any, out_magnet_index_table: str) -> None:
+        """1. Executes 02_socio_and_super_magnet_index.sql and enforces strict MULTIPOINT on super_magnet_index."""
+        var_cfg = self.get_daas_variables_cfg()
+        brands_cfg = self.get_brands_affluence_cfg()
+        neutral_score = float(brands_cfg["<DEFAULT_NEUTRAL>"]["affluence_score"])
+        min_occ = int(self.config["build_daas_index_res12.min_chain_occurrences"])
+
+        s2 = (_DAAS_SQL_DIR / "02_socio_and_super_magnet_index.sql").read_text(encoding="utf-8")
+        self.conn.execute(
+            self.render_sql(
+                s2,
+                min_chain_occurrences=min_occ,
+                score_neutral=neutral_score,
+                out_magnet_index_table=out_magnet_index_table,
+                fb_calm=float(var_cfg["calm_street_ratio"]["fallback_default"]),
+                fb_stress=float(var_cfg["traffic_stress_index"]["fallback_default"]),
+                fb_mw=float(var_cfg["dist_motorway_track_m"]["fallback_default"]),
+                fb_pr=float(var_cfg["dist_primary_track_m"]["fallback_default"]),
+                fb_rl=float(var_cfg["dist_rail_track_m"]["fallback_default"]),
+                fb_tr=float(var_cfg["dist_tram_track_m"]["fallback_default"]),
+                fb_bu=float(var_cfg["dist_bus_route_m"]["fallback_default"]),
+                fb_in=float(var_cfg["dist_industrial_m"]["fallback_default"]),
+                fb_nl=float(var_cfg["dist_nightlife_m"]["fallback_default"]),
+                fb_pk=float(var_cfg["dist_park_perim_m"]["fallback_default"]),
+                fb_cp=float(var_cfg["dist_campus_perim_m"]["fallback_default"]),
+                fb_ae=float(var_cfg["dist_aerodrome_perim_m"]["fallback_default"]),
+                fb_conf_morpho=float(var_cfg["conf_3d_morpho"]["fallback_default"]),
+                fb_conf_road=float(var_cfg["conf_road_attrs"]["fallback_default"]),
+            )
+        )
+        enforce_strict_multipart_geometry(self.conn, out_magnet_index_table, "geometry", "MULTIPOINT")

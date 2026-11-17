@@ -1,5 +1,5 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_46_no_psutil_telemetry.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from pathlib import Path
 
@@ -20,7 +20,9 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
             Path("core/base_processor.py"),
             Path("core/logic_build_entity_store.py"),
             Path("core/logic_build_entity_clipped_store.py"),
-            Path("core/logic_build_super_magnet_store.py"),
+            Path("core/logic_snap_facade_entities_res12.py"),
+            Path("core/logic_compute_local_nuisances_res12.py"),
+            Path("core/logic_build_daas_index_res12.py"),
             Path("core/logic_compute_tt_matrix_res12.py"),
             Path("core/logic_build_wide_feature_table_res12.py"),
         ]

@@ -1,5 +1,5 @@
 # docs/v1.48/prompt_initio.txt
-# VERSION ID: 16
+# VERSION ID: 17
 ================================================================================
 [ META-PROMPT INITIO : REFONTE DATA-DRIVEN *_cfg.csv EN 8 OM & WORKFLOW NATIF AGY CLI — GEO-ETL v1.47 ]
 ================================================================================
@@ -10,94 +10,104 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-# ORDRE DE MISSION #4B (OM #4B) — Étape `19` (`snap_facade_entities_res12`) : Snapping Façade `1-M` en `Spawn` LPT, Verrou BOSA Anti-Clonage `POI -> BUILDING` & Réconciliation Rue Émile Claus Pilotés par `facade_snapping_cfg.csv` (Périmètre strict : `aliases="19"`)
+# ORDRE DE MISSION #5 (OM #5) — Scission `20` (`compute_local_nuisances_res12` : Distances aux Tracés `1D_TRACE` & aux Pourtours `2D_POLY_BOUNDARY`) et `21` (`build_daas_index_res12` : Cascade 3D BOSA, Marques & 24 Variables DaaS) (Périmètre strict : `aliases="20,21"`)
 
 ## 0. Mode d'Exécution CLI Direct & Découverte Locale (Sans Interaction Intermédiaire)
-- **Zéro intervention externe / zéro lot `.zip`** : applique directement toutes les créations et éditions *in-place* sur le disque dans `/app` en une seule exécution autonome (sans attendre de `"SUIVANT"`).
+- **Zéro intervention externe / zéro lot `.zip`** : applique directement toutes les créations, éditions *in-place* et suppressions sur le disque dans `/app` en une seule exécution autonome (sans attendre de `"SUIVANT"`).
+- **Objectif du chantier** : achever la décomposition et le remplacement définitif de l'ancien monolithe `build_super_magnet_store` en créant :
+  1. **`compute_local_nuisances_res12` (`idx: 20`)** pilotée par `config/csv/local_nuisances_cfg.csv`, qui produit `magnet_nuisances_res12.parquet` (14 colonnes dont les 10 colonnes de distances euclidiennes aux tracés `1D_TRACE` et aux pourtours `2D_POLY_BOUNDARY`),
+  2. **`build_daas_index_res12` (`idx: 21`)** pilotée par `config/csv/daas_variables_cfg.csv` et `config/csv/brands_affluence_cfg.csv`, qui produit la table maîtresse `super_magnet_index.parquet` (63 colonnes) et remplace définitivement `build_super_magnet_store`.
 - **Découverte locale via `tmp/repo_tree.txt` et le code existant** :
   1. Lis `tmp/repo_tree.txt` (généré par `make tree`), `meta_prompt.yaml` et `docs/v1.48/prompt_initio.txt`.
-  2. Inspecte sur le disque les fichiers de référence existants pour calquer leurs signatures, contrats SSOT, en-têtes `# VERSION ID` et enregistrements DAG :
-     - `config/ini/00_global.ini`, `config/ini/build_road_magnets_res12.ini` et `config/ini/build_super_magnet_store.ini`
-     - `config/csv/road_magnets_cfg.csv` (gabarit d'en-tête 2 lignes + bloc `# [BUSINESS RULES & ENUMS DICTIONARY]` 100 % en anglais)
-     - `core/logic_build_road_magnets_res12.py`, `executors/exec_build_road_magnets_res12.py`, `core/mixins/build_road_magnets_res12/mixin_road_magnets_audit.py`
-     - `core/logic_build_super_magnet_store.py`, `core/mixins/build_super_magnet_store/mixin_magnet_facade_links.py`, `core/mixins/build_super_magnet_store/mixin_magnet_grid.py`, `core/sql/build_super_magnet_store/02_transit_and_land_use_links.sql`, `03_buildings_addresses_pois_links.sql`, `04_pois_and_active_bld_links.sql`, `05_daas_morpho_road_nuisance.sql`, `06_socio_and_final_tables.sql`
-     - `core/parquet_contracts.py`, `core/audit/utils_contract_validator.py`, `config/contracts/contract_build_road_magnets_res12.yaml`, `config/contracts/contract_build_super_magnet_store.yaml` et `docs/v1.48/yaml/pipeline/build_road_magnets_res12.yaml`
-     - `tools/mixins/audit_workspace/mixin_stray_scanner.py` (`EXPECTED_MIXIN_SUBDIRS`) et les 15 fichiers YAML définissant les `perimeters` de `GLOBAL_ARC_10`, `11`, `14`, `20`, `36`, `37`, `43`, `44`, `48`, `49`, `50`, `REG_H3_RES_01`, `REG_H3_SCH_03`, `REG_SUPER_01`, `TOOL_AUDIT_00`
-     - `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py`, `tests/global_arc/scale_up/test_GLOBAL_ARC_44_zero_ram_virtual_view.py`, `tests/global_arc/scale_up/test_GLOBAL_ARC_48_spawn_pools_enforcement.py`, `tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py`, `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py`, `tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py`, `tests/reg/super_entity/mixin_super_entity.py` et `tests/reg/super_entity/test_REG_SUPER_01_magnet_store_res12.py`.
-- **Règles de Validation & Interdiction de Run Complet** :
-  - Ne lis aucun fichier dans `tmp/export_*.txt` ni dans `data/runs/`. Ne modifie aucun fichier de `build_super_magnet_store` (réservé à l'OM #5).
+  2. Inspecte sur le disque les fichiers de référence existants :
+     - `config/ini/00_global.ini`, `config/ini/build_road_magnets_res12.ini`, `config/ini/snap_facade_entities_res12.ini`, `config/ini/build_super_magnet_store.ini`
+     - `config/csv/road_magnets_cfg.csv` et `config/csv/facade_snapping_cfg.csv`
+     - `core/logic_build_super_magnet_store.py`, `core/mixins/build_super_magnet_store/mixin_daas_variables.py`, `core/mixins/build_super_magnet_store/mixin_magnet_reports.py`, `core/sql/build_super_magnet_store/05_daas_morpho_road_nuisance.sql`, `core/sql/build_super_magnet_store/06_socio_and_final_tables.sql`, `executors/exec_build_super_magnet_store.py`
+     - `core/logic_snap_facade_entities_res12.py`, `executors/exec_snap_facade_entities_res12.py`, `core/parquet_contracts.py`, `config/contracts/contract_build_super_magnet_store.yaml`, `config/contracts/contract_snap_facade_entities_res12.yaml`
+     - `tools/mixins/audit_workspace/mixin_stray_scanner.py` (`EXPECTED_MIXIN_SUBDIRS`), `config/nights_missions/01_mission_1.yaml`, et les fichiers `docs/v1.48/yaml/specs/**/*.yaml` référençant `build_super_magnet_store`
+     - `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py`, `tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py`, `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py`, `tests/global_arc/geometry/mixin_geometry.py`, `tests/global_arc/scale_up/test_GLOBAL_ARC_11_isolation.py`, `tests/global_arc/scale_up/test_GLOBAL_ARC_46_no_psutil_telemetry.py`, `tests/tool/night_auditor/mixin_night_auditor.py`, `tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py` et `tests/reg/super_entity/test_REG_SUPER_01_magnet_store_res12.py`.
+- **Règles de Validation & Smoke-Run Fast-Track** :
+  - Ne lis aucun fichier dans `tmp/export_*.txt`.
   - Validation statique obligatoire : `python tools/sync_headers.py && make check-q` (`4/4 OK` : `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
-  - Validation fonctionnelle Fast-Track uniquement sur l'étape `19` (sans `make export_validate`) : `make activate aliases="19" toi=uccle_churchill && make etl`, puis vérifie la présence sur disque des 3 GeoParquet (`super_magnet_features.parquet`, `magnet_bosa_stats_res12.parquet`, `building_3d_bosa_res12.parquet`) + `reports/audit_facade_top_magnets.parquet` + `reports/01_report_top5_magnets_and_bosa_blindspots.txt`.
+  - Validation fonctionnelle Fast-Track sur les étapes `20,21` (sans `make export_validate`) : `make activate aliases="20,21" toi=uccle_churchill && make etl`, puis vérifie sur disque la présence de `20_compute_local_nuisances_res12/magnet_nuisances_res12.parquet`, `20_compute_local_nuisances_res12/reports/audit_nuisances_perim.parquet`, `20_compute_local_nuisances_res12/reports/01_report_nuisance_and_perimeter_distances.txt`, `21_build_daas_index_res12/super_magnet_index.parquet`, et des 3 couples Parquet + TXT dans `21_build_daas_index_res12/reports/`.
 
 ---
 
 ## 1. Objectifs Architecturaux & Spécifications Techniques
 
-### Chantier 4B.1 — Création de `config/csv/facade_snapping_cfg.csv` (Standard Auto-Documenté)
-1. Créer `config/csv/facade_snapping_cfg.csv` avec en-tête strict à 2 lignes (`# config/csv/facade_snapping_cfg.csv` + `# VERSION ID: 01`), dictionnaire `# [BUSINESS RULES & ENUMS DICTIONARY]` rédigé en anglais (`[STRICT_BILINGUALISM]`) et les 15 colonnes suivantes :
-   `entity_role,source_schema,enabled,cardinality,snap_max_dist_m,active_facade_max_dist_m,to_building_max_dist_m,bbox_pad_m,boundary_simplify_tol_m,min_bosa_units_lock_res,min_bosa_addrs_lock_res,snapping_rule_enum,export_rows_mode,contract_ref,code_entrypoint`
-2. **6 lignes exactes du CSV** (toutes avec `code_entrypoint=core/logic_snap_facade_entities_res12.py`) :
-   ```csv
-   entity_role,source_schema,enabled,cardinality,snap_max_dist_m,active_facade_max_dist_m,to_building_max_dist_m,bbox_pad_m,boundary_simplify_tol_m,min_bosa_units_lock_res,min_bosa_addrs_lock_res,snapping_rule_enum,export_rows_mode,contract_ref,code_entrypoint
-   TRANSIT_ROUTE,transit_route,true,1:M_MAGNET,14.0,14.0,0.0,14.0,0.0,0,0,SURFACE_CORRIDOR_DWITHIN,SUMMARY_ONLY,magnet_bosa_stats_res12,core/logic_snap_facade_entities_res12.py
-   TRANSIT_STOP,transit_stop,true,1:1_NEAREST_MAGNET,45.0,45.0,0.0,45.0,0.0,0,0,POINT_NEAREST_MAGNET,1:1_ENTITY,super_magnet_features,core/logic_snap_facade_entities_res12.py
-   LAND_USE,base_land_use,true,1:M_BOUNDARY_FACADE,50.0,25.0,0.0,50.0,0.5,0,0,BOUNDARY_FACADE_1M,1:1_ENTITY,super_magnet_features,core/logic_snap_facade_entities_res12.py
-   BUILDING,buildings_building,true,1:M_ACTIVE_FACADE,50.0,25.0,0.0,120.0,0.5,2,3,BOSA_DOOR_FACADE_POI_3SOURCE,1:1_ENTITY,super_magnet_features,core/logic_snap_facade_entities_res12.py
-   ADDRESS,addresses_address,true,N:1_HOUSE_NUMBER,120.0,35.0,12.0,120.0,0.0,0,0,VIA_BUILDING_FACADE_OR_DIRECT_PT,AGGREGATE_BY_HOUSE_NUMBER,super_magnet_features,core/logic_snap_facade_entities_res12.py
-   POI,places_place,true,1:1_LEXICAL_MAGNET,90.0,90.0,5.0,90.0,0.0,0,0,LEXICAL_STREET_PRIORITY_NEAREST,1:1_ENTITY,super_magnet_features,core/logic_snap_facade_entities_res12.py
-   ```
+### Chantier 5.1 — Étape `20` (`compute_local_nuisances_res12`) & `config/csv/local_nuisances_cfg.csv`
+1. **Unification des Distances Euclidiennes aux Tracés Linéaires (`1D_TRACE`) ET aux Pourtours des Grands Polygones (`2D_POLY_BOUNDARY`)** :
+   - Créer `config/csv/local_nuisances_cfg.csv` avec en-tête strict à 2 lignes (`# config/csv/local_nuisances_cfg.csv` + `# VERSION ID: 01`), dictionnaire `# [BUSINESS RULES & ENUMS DICTIONARY]` 100 % en anglais (`[STRICT_BILINGUALISM]`) et les 12 colonnes suivantes :
+     `dist_col_name,enabled,source_stage,source_table_or_schema,filter_sql_rule_enum,filter_values_pipe,geom_measurement_rule_enum,h3_res8_halo_ring_k,fallback_max_dist_m,nuisance_or_amenity_kind,contract_ref,code_entrypoint`
+   - **10 lignes exactes de `config/csv/local_nuisances_cfg.csv`** :
+     ```csv
+     dist_col_name,enabled,source_stage,source_table_or_schema,filter_sql_rule_enum,filter_values_pipe,geom_measurement_rule_enum,h3_res8_halo_ring_k,fallback_max_dist_m,nuisance_or_amenity_kind,contract_ref,code_entrypoint
+     dist_motorway_track_m,true,build_entity_clipped_store,transportation_segment,ROAD_CLASS_IN,motorway|trunk,LINE_TRACE_DISTANCE_M,3,2500.0,NUISANCE_TRAFFIC,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+     dist_primary_track_m,true,build_entity_clipped_store,transportation_segment,ROAD_CLASS_IN,primary,LINE_TRACE_DISTANCE_M,3,1500.0,NUISANCE_TRAFFIC,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+     dist_rail_track_m,true,filter_entity_store,transit_route,ROUTE_TYPE_IN,2|route_rail|rail,LINE_TRACE_DISTANCE_M,3,2000.0,NUISANCE_TRANSIT,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+     dist_tram_track_m,true,filter_entity_store,transit_route,ROUTE_TYPE_IN,0|route_tram|tram,LINE_TRACE_DISTANCE_M,3,1500.0,NUISANCE_TRANSIT,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+     dist_bus_route_m,true,filter_entity_store,transit_route,ROUTE_TYPE_IN,3|route_bus|bus,LINE_TRACE_DISTANCE_M,3,1000.0,NUISANCE_TRANSIT,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+     dist_industrial_m,true,build_entity_store,buildings_building|base_land_use,SUBTYPE_OR_CLASS_IN,industrial,POLY_BOUNDARY_DISTANCE_M,3,2000.0,NUISANCE_INDUSTRIAL,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+     dist_nightlife_m,true,snap_facade_entities_res12,super_magnet_features,POI_CATEGORY_IN,bar|pub|nightclub|fast_food_restaurant,POINT_CLUSTER_DISTANCE_M,3,1500.0,NUISANCE_NIGHTLIFE,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+     dist_park_perim_m,true,filter_entity_store,base_land_use,SUBTYPE_OR_CLASS_IN,park|recreation|nature_reserve|protected|forest,POLY_BOUNDARY_DISTANCE_M,3,1500.0,AMENITY_GREEN_PERIM,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+     dist_campus_perim_m,true,filter_entity_store,base_land_use|buildings_building,SUBTYPE_OR_CLASS_IN,university|college|college_university|hospital,POLY_BOUNDARY_DISTANCE_M,3,2500.0,AMENITY_CAMPUS_PERIM,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+     dist_aerodrome_perim_m,true,filter_entity_store,base_land_use|buildings_building,SUBTYPE_OR_CLASS_IN,aerodrome|airport|railway,POLY_BOUNDARY_DISTANCE_M,3,5000.0,NUISANCE_AERODROME_RAIL_PERIM,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+     ```
+2. **Règles Géométriques Vectorisées sur Halo `h3_res8` (`k = 3`) & Contrat `magnet_nuisances_res12.parquet`** :
+   - `LINE_TRACE_DISTANCE_M` : `ST_Distance(m.pt_0d_3812, ST_Union_Agg(line_geom_3812))` sur le halo `h3_res8` (`unnest(h3_grid_disk_udf(h3_res8, 3))`), borné par `fallback_max_dist_m`.
+   - `POLY_BOUNDARY_DISTANCE_M` : `0.0` si `ST_Within(m.pt_0d_3812, ST_Union_Agg(poly_geom_3812))` (aimant situé à l'intérieur de l'emprise surfacique), sinon `LEAST(fallback_max_dist_m, ST_Distance(m.pt_0d_3812, ST_Union_Agg(ST_Boundary(poly_geom_3812))))`.
+   - `POINT_CLUSTER_DISTANCE_M` : `ST_Distance(m.pt_0d_3812, ST_Union_Agg(poi_pt_3812))` aux aimants/points porteurs de POIs `nightlife` (`bar|pub|nightclub|fast_food_restaurant` depuis `super_magnet_features.parquet` ou `places_place.parquet`), borné par `fallback_max_dist_m`.
+   - Créer `config/contracts/contract_compute_local_nuisances_res12.yaml` (`contract_id: "magnet_nuisances_res12"`, `executor: "exec_compute_local_nuisances_res12"`, `file_pattern: "20_compute_local_nuisances_res12/magnet_nuisances_res12.parquet"`, 14 colonnes : `magnet_id (VARCHAR)`, `h3_res12 (BIGINT)`, `h3_res9 (BIGINT)`, `h3_res8 (BIGINT)`, et les 10 colonnes `dist_*_m (DOUBLE)`, trié `ORDER BY h3_res12`) et ajouter `get_magnet_nuisances_res12_contract()` dans `core/parquet_contracts.py`.
+   - Créer `config/ini/compute_local_nuisances_res12.ini`, `docs/v1.48/yaml/pipeline/compute_local_nuisances_res12.yaml`, `core/logic_compute_local_nuisances_res12.py` (`ComputeLocalNuisancesRes12Processor`), `core/mixins/compute_local_nuisances_res12/__init__.py`, `core/mixins/compute_local_nuisances_res12/mixin_local_nuisances_audit.py`, `core/sql/compute_local_nuisances_res12/01_local_nuisances_and_perimeters.sql` (`<= 120L`) et `executors/exec_compute_local_nuisances_res12.py`.
 
 ---
 
-### Chantier 4B.2 — Les 3 Correctifs Chirurgicaux & les 3 Tables GeoParquet de `snap_facade_entities_res12`
-1. **Entrées amont consommées par `snap_facade_entities_res12`** :
-   - Depuis `build_road_magnets_res12` (`18`) : `road_magnets_res12.parquet` (`1:1` par `h3_res12` avec `div_hash_id` et `geometry`) et `road_topology_res12.parquet` (`1:N` par `(h3_res12, segment_id)` permettant de construire `all_norms_fr` et `all_norms_nl` par `h3_res12`, avec repli sur `[street_norm_fr]` / `[street_norm_nl]` de `road_magnets_res12.parquet`).
-   - Depuis `build_entity_store` (`10`) : `buildings_building.parquet` (polygones maîtres non clippés, avec repli sur `filter_entity_store/buildings_building.parquet`).
-   - Depuis `filter_entity_store` (`12`) : `buildings_building.parquet`, `base_land_use.parquet`, `addresses_address.parquet`, `places_place.parquet`, `transit_stop.parquet`, `transit_route.parquet`.
-   - Exécution distribuée en **`ProcessPoolExecutor('spawn')` par micro-lots LPT `h3_res8`** (`BaseMapReduceProcessor`, `self.run_spawn_process_pool(self._process_chunk, ...)`, `BaseMapReduceProcessor.init_worker_connection`, assemblage Zero-RAM via `self.create_chunks_view` `[GLOBAL-ARC-44]` `[GLOBAL-ARC-48]`).
-2. **Correctif Anomalie #1 — Verrou Résidentiel BOSA Anti-Clonage `POI -> BUILDING` (`min_bosa_units_lock_res = 2`, `min_bosa_addrs_lock_res = 3`)** :
-   - Tout bâtiment maître ayant `raw_subtype IN ('unclassified', '<NULL>', '')` et possédant `n_units >= min_bosa_units_lock_res` (`2`) **OU** `n_addrs >= min_bosa_addrs_lock_res` (`3`) est **verrouillé en `primary_cat = 'residential'`, `secondary_cat = 'apartments'`** (et `'house'` si `n_addrs >= 1` et `n_units <= 1` sans POI structurel).
-   - L'imputation du tag d'un POI (`pi.poi_sub` / `pi.poi_cls`) sur un bâtiment non classé n'est permise **que si** `COALESCE(ba.n_units, 0) = 0 AND COALESCE(ba.n_addrs, 0) <= 1`.
-   - Exposer le booléen `is_residential_locked` (`TRUE` si `raw_subtype IN ('unclassified', '<NULL>', '') AND (n_units >= min_bosa_units_lock_res OR n_addrs >= min_bosa_addrs_lock_res) AND pi.poi_sub IS NOT NULL`) dans `building_3d_bosa_res12.parquet`.
-3. **Correctif Anomalie #2 — Réconciliation `ADDRESS -> BUILDING -> Aimant` (Cas Aimant #1 *Rue Émile Claus* : `203 boîtes BOSA` mais `BUILDING = 0`)** :
-   - Dans `addr_bld`, utiliser `to_building_max_dist_m = 12.0 m` issu de `facade_snapping_cfg.csv` pour rattacher les adresses aux bâtiments maîtres `tmp_master_buildings` du halo `h3_res8` (avec repli jusqu'à `active_facade_max_dist_m = 35.0 m` pour les boîtes multi-logements `unit IS NOT NULL` si aucun bâtiment n'est à `<= 12.0 m`, en priorisant `ST_Distance <= 12.0 DESC, ST_Distance ASC`).
-   - Calculer `tmp_bld_magnet_dists` sur l'ensemble des bâtiments de `tmp_master_buildings` (en conservant la colonne `is_owner_r8`) afin que `via_facade` fonctionne même lorsqu'une adresse et son bâtiment traversent une frontière `h3_res8`.
-   - Dans `tmp_link_bld_active`, tout bâtiment `building_id IS NOT NULL` lié à une adresse BOSA aimantée (`magnet_id IS NOT NULL`, via façade `via_facade` **OU** via le court-circuit `direct_pt`) est obligatoirement rattaché à ce `magnet_id` avec `link_source = 'OFFICIAL_BOSA_DOOR'`. Conserver la priorité de source (`0 = OFFICIAL_BOSA_DOOR`, `1 = FACADE_FOOTPRINT`, `2 = POI_HOST`, `3 = FALLBACK`) et le nombre de portes BOSA (`n_door_links DESC`) lors de l'agrégation `tmp_bld_links_agg` et de la déduplication inter-chunks `_assemble_spawn_chunks_views`.
-4. **Correctif Anomalie #4 — Déflation de `super_magnet_features.parquet` & Contrats SSOT des 3 Tables GeoParquet** :
-   - **`super_magnet_features.parquet` (`contract_id: "super_magnet_features"`, 25 colonnes, trié `ORDER BY COALESCE(h3_res12, 0), entity_role, entity_id`)** :
-     - Même contrat SSOT que `ParquetContractValidator.get_super_magnet_features_contract()`.
-     - Lorsque `export_rows_mode = 'AGGREGATE_BY_HOUSE_NUMBER'` sur `ADDRESS`, regrouper les lignes `ADDRESS` de `tmp_addr_magnet_links` par `(COALESCE(h3_res12, 0), COALESCE(building_id, ''), COALESCE(postcode, ''), COALESCE(street_fr, ''), COALESCE(house_number, entity_id))` au lieu de dupliquer les 203 boîtes d'appartements d'un même numéro de police.
-   - **`magnet_bosa_stats_res12.parquet` (`contract_id: "magnet_bosa_stats_res12"`, 26 colonnes, `1:1` par `h3_res12`, trié `ORDER BY h3_res12`)** :
-     - Colonnes exactes :
-       `magnet_id (VARCHAR)`, `h3_res12 (BIGINT)`, `h3_res11 (BIGINT)`, `h3_res9 (BIGINT)`, `h3_res8 (BIGINT)`, `div_hash_id (BIGINT)`, `segment_id (VARCHAR)`, `road_class (VARCHAR)`, `postcode (VARCHAR)`, `street_fr (VARCHAR)`, `street_nl (VARCHAR)`, `street_norm_fr (VARCHAR)`, `street_norm_nl (VARCHAR)`, `house_numbers (VARCHAR[])`, `has_bosa_address (BOOLEAN)`, `n_buildings (SMALLINT)`, `n_house_numbers (SMALLINT)`, `n_bosa_units (SMALLINT)`, `n_addresses (SMALLINT)`, `verticality_ratio (DOUBLE)`, `n_pois (SMALLINT)`, `n_land_uses (SMALLINT)`, `n_stops (SMALLINT)`, `n_routes (SMALLINT)`, `has_tram (BOOLEAN)`, `has_bus (BOOLEAN)`.
-     - Calculé sur `tmp_addr_magnet_links` non déflaté (avant regroupement par `house_number`) et `tmp_link_bld_active` (`COUNT(DISTINCT entity_id)` par `magnet_id`).
-   - **`building_3d_bosa_res12.parquet` (`contract_id: "building_3d_bosa_res12"`, 31 colonnes, `1:1` par bâtiment maître, trié `ORDER BY h3_res12, h3_res9, entity_id`)** :
-     - Colonnes exactes :
-       `entity_id (VARCHAR)`, `has_name (BOOLEAN)`, `raw_subtype (VARCHAR)`, `raw_class (VARCHAR)`, `primary_cat (VARCHAR)`, `secondary_cat (VARCHAR)`, `tuple_slug (VARCHAR)`, `is_residential_locked (BOOLEAN)`, `name_fr (VARCHAR)`, `name_nl (VARCHAR)`, `bosa_street_fr (VARCHAR)`, `bosa_street_nl (VARCHAR)`, `bosa_number (VARCHAR)`, `bosa_unit (VARCHAR)`, `bosa_postcode (VARCHAR)`, `n_addrs (INTEGER)`, `n_units (INTEGER)`, `area_2d_m2 (DOUBLE)`, `raw_height_m (DOUBLE)`, `raw_floors (INTEGER)`, `est_floors (DOUBLE)`, `bld_3d_conf (DOUBLE)`, `segment_id (VARCHAR)`, `magnet_id (VARCHAR)`, `magnet_ids (VARCHAR[])`, `h3_res12 (BIGINT)` (`COALESCE(bl.h3_res12, 0)::BIGINT`), `h3_res11 (BIGINT)` (`COALESCE(bl.h3_res11, 0)::BIGINT`), `h3_res9 (BIGINT)`, `dist_centroid_m (DOUBLE)`, `dist_facade_m (DOUBLE)`, `geometry (GEOMETRY('EPSG:3812'))` (`ST_Multi(b.centroid_3812)::GEOMETRY('EPSG:3812')` validé par `enforce_strict_multipart_geometry(..., "MULTIPOINT")`). *(Soit 31 colonnes exactement : vérifier l'alignement strict entre `contract_snap_facade_entities_res12.yaml`, `ParquetContractValidator.get_building_3d_bosa_res12_contract()` et la requête SQL `03_bosa_3d_and_final_tables.sql`)*.
+### Chantier 5.2 — Étape `21` (`build_daas_index_res12`), `brands_affluence_cfg.csv`, `daas_variables_cfg.csv` & `super_magnet_index.parquet`
+1. **Externalisation intégrale des 110+ Enseignes Commerciales et des Règles DaaS** :
+   - Créer `config/csv/brands_affluence_cfg.csv` (en-tête 2 lignes `# config/csv/brands_affluence_cfg.csv` + `# VERSION ID: 01`, dictionnaire `# [BUSINESS RULES & ENUMS DICTIONARY]` 100 % en anglais, et 6 colonnes `brand_pattern,affluence_tier,affluence_score,enabled,contract_ref,code_entrypoint`) contenant l'intégralité des chaînes `premium` (`85.0`), `discount` (`20.0`) et la règle par défaut `<DEFAULT_NEUTRAL>,neutral,50.0,true,super_magnet_index,core/logic_build_daas_index_res12.py`. Ne placer aucune liste `premium_chains` ou `discount_chains` dans `config/ini/*.ini`.
+   - Créer `config/csv/daas_variables_cfg.csv` (en-tête 2 lignes `# config/csv/daas_variables_cfg.csv` + `# VERSION ID: 01`, dictionnaire `# [BUSINESS RULES & ENUMS DICTIONARY]` 100 % en anglais, et 11 colonnes `var_name,var_family,enabled,aggregation_scope,formula_rule_enum,param_1,param_2,fallback_default,confidence_weight,contract_ref,code_entrypoint`) couvrant les 4 familles (`3D_MORPHO`, `ROAD_CANOPY`, `NUISANCE_PERIM` incluant les 10 distances issues de l'étape `20`, `SOCIO_POI`) et les 4 scores de confiance (`conf_3d_morpho`, `conf_road_attrs`, `conf_socio_poi`, `daas_confidence_score`).
+2. **Assemblage de `super_magnet_index.parquet` & Remplacement Définitif de `build_super_magnet_store`** :
+   - Mettre à jour *in-place* `config/contracts/contract_build_super_magnet_store.yaml` (conserver le nom du fichier pour `test_TOOL_DEVEX_04_export_codebase_modes.py`) : mettre à jour `executor: "exec_build_daas_index_res12"`, `file_pattern: "21_build_daas_index_res12/super_magnet_index.parquet"`, et insérer les 3 nouvelles colonnes `dist_park_perim_m (DOUBLE)`, `dist_campus_perim_m (DOUBLE)` et `dist_aerodrome_perim_m (DOUBLE)` immédiatement après `dist_nightlife_m` dans `super_magnet_index` (soit 63 colonnes au total, trié `ORDER BY h3_res12` avec `geometry` validée par `enforce_strict_multipart_geometry(..., "MULTIPOINT")`).
+   - L'étape `build_daas_index_res12` joint :
+     - `road_magnets_res12.parquet` (`build_road_magnets_res12`),
+     - `magnet_bosa_stats_res12.parquet`, `super_magnet_features.parquet` et `building_3d_bosa_res12.parquet` (`snap_facade_entities_res12` — avec repli sur `buildings_building.parquet` / `places_place.parquet` / `addresses_address.parquet` si les tables de `19` ne sont pas fournies),
+     - `magnet_nuisances_res12.parquet` (`compute_local_nuisances_res12` — avec repli sur les valeurs `fallback_default` de `daas_variables_cfg.csv`),
+     - `transportation_segment.parquet` (`build_entity_clipped_store` / `filter_entity_store`) et `base_land_use.parquet` (`filter_entity_store`) pour calculer `ROAD_CANOPY` et `true_canopy_ratio`.
+   - Créer `config/ini/build_daas_index_res12.ini`, `docs/v1.48/yaml/pipeline/build_daas_index_res12.yaml`, `core/logic_build_daas_index_res12.py` (`BuildDaasIndexRes12Processor`), `core/mixins/build_daas_index_res12/__init__.py`, `core/mixins/build_daas_index_res12/mixin_daas_index_variables.py`, `core/mixins/build_daas_index_res12/mixin_daas_index_reports.py`, `core/sql/build_daas_index_res12/01_morpho_and_road_canopy.sql` (`<= 120L`), `core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql` (`<= 120L`), et `executors/exec_build_daas_index_res12.py`.
+   - Supprimer définitivement les fichiers obsolètes de `build_super_magnet_store` : `config/ini/build_super_magnet_store.ini`, `docs/v1.48/yaml/pipeline/build_super_magnet_store.yaml`, `core/logic_build_super_magnet_store.py`, `executors/exec_build_super_magnet_store.py`, `core/mixins/build_super_magnet_store/` et `core/sql/build_super_magnet_store/`.
 
 ---
 
-### Chantier 4B.3 — Audit Parquet-First -> ASCII, Synchronisation SSOT & Garde-Fous (`[GLOBAL-ARC-30/31/35/43/44/48]`)
-1. **Rapport d'audit Parquet-First -> ASCII (`core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py`)** :
-   - Matérialiser `19_snap_facade_entities_res12/reports/audit_facade_top_magnets.parquet` avec `FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size}` (`[GLOBAL-ARC-43]`).
-   - Générer `19_snap_facade_entities_res12/reports/01_report_top5_magnets_and_bosa_blindspots.txt` via `format_ascii_table` :
-     - **Table 1 (Top 5 des Aimants `h3_res12` les plus denses)** : `rank_idx`, `h3_res12`, `h3_res11`, `street_fr`, `road_class`, `n_bosa_units`, ventilation `ADDRESS / BUILDING / POI / LAND_USE / STOP / ROUTE` et détail des `tuple_slug` rattachés (`f.h3_res12 = m.h3_res12 OR list_contains(f.magnet_ids, m.magnet_id)`).
-     - **Table 2 (`PROBE_BOSA_WITHOUT_BUILDING`)** : vérifie sur `magnet_bosa_stats_res12` qu'il ne reste aucun aimant avec `n_bosa_units >= 5` et `n_buildings = 0` (`Status = 'OK'` si `0`, sinon `'WARN'`).
-     - **Table 3 (`PROBE_RESIDENTIAL_LOCK_SAVED`)** : compte dans `building_3d_bosa_res12` le nombre d'immeubles résidentiels (`is_residential_locked = TRUE`) protégés contre l'écrasement par un POI de rez-de-chaussée (`Status = 'OK'`).
-2. **Synchronisation DAG, Contrats & Plafonds Fractals (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `1 <= count(def) <= 4`)** :
-   - `config/ini/00_global.ini` : insérer `{"idx": 19, "id": "snap_facade_entities_res12"}` entre `18` (`build_road_magnets_res12`) et `21` (`build_super_magnet_store`) dans `dag.execution_order`.
-   - Créer `config/ini/snap_facade_entities_res12.ini` (zéro commentaire inline `[GLOBAL-ARC-25]`, chaque clé précédée de `; [TAG]`), `docs/v1.48/yaml/pipeline/snap_facade_entities_res12.yaml` (avec toutes ses `ini_keys` présentes dans `config/ini/snap_facade_entities_res12.ini`) et `config/contracts/contract_snap_facade_entities_res12.yaml`.
-   - Enrichir *in-place* `core/parquet_contracts.py` avec `get_magnet_bosa_stats_res12_contract()` et `get_building_3d_bosa_res12_contract()`.
-   - Créer `core/logic_snap_facade_entities_res12.py`, `executors/exec_snap_facade_entities_res12.py`, `core/mixins/snap_facade_entities_res12/__init__.py`, `core/mixins/snap_facade_entities_res12/mixin_facade_snapping_links.py`, `core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py` et `core/sql/snap_facade_entities_res12/01_transit_and_land_use_links.sql`, `02_buildings_addresses_pois_links.sql`, `03_bosa_3d_and_final_tables.sql` (chacun strictement `<= 120L`, sans aucun littéral `'19_snap_facade_entities_res12'` dans le code `.py`/`.sql` conformément à `test_GLOBAL_ARC_35_no_legacy_aliases.py`).
-   - Ajouter `"core/mixins/snap_facade_entities_res12"` dans `EXPECTED_MIXIN_SUBDIRS` (`tools/mixins/audit_workspace/mixin_stray_scanner.py`) et ajouter `SnapFacadeEntitiesRes12Processor` dans `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py`.
-   - Ajouter `"snap_facade_entities_res12"` dans `perimeters` des **15 fichiers YAML** : `GLOBAL_ARC_10`, `11`, `14`, `20`, `36`, `37`, `43`, `44`, `48`, `49`, `50`, `REG_H3_RES_01`, `REG_H3_SCH_03`, `REG_SUPER_01`, `TOOL_AUDIT_00` (et mettre à jour `implementation` dans `REG_SUPER_01.yaml`). *(Note : `GLOBAL_ARC_44` et `GLOBAL_ARC_48` sont obligatoires car `logic_snap_facade_entities_res12.py` hérite de `BaseMapReduceProcessor` et appelle `self.create_chunks_view` et `self.run_spawn_process_pool`)*.
-   - Mettre à jour *in-place* :
-     - `tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py` : tester `SnapFacadeEntitiesRes12Processor(self.db, config=self.config).process_snap_facade_entities_res12(...)` sur état vide et enregistrer `"snap_facade_entities_res12"` dans `tested_stage_tables`.
-     - `tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py` : valider `get_magnet_bosa_stats_res12_contract()` et `get_building_3d_bosa_res12_contract()`.
-     - `tests/reg/super_entity/mixin_super_entity.py` et `tests/reg/super_entity/test_REG_SUPER_01_magnet_store_res12.py` (strictement 1 seule méthode `def test_*` par fichier `test_*.py`, `<= 250L`) : ajouter dans la fixture un second logement BOSA (`number: '40'`, `unit: '0201'`) sur le bâtiment non classé `bld_comm` hébergeant `poi_pharma`, puis exécuter et valider `run_snap_facade_entities_res12` (les 3 GeoParquet `super_magnet_features.parquet`, `magnet_bosa_stats_res12.parquet`, `building_3d_bosa_res12.parquet`, la déflation `AGGREGATE_BY_HOUSE_NUMBER` sur `ADDRESS`, le verrou résidentiel `is_residential_locked = TRUE` sur `bld_comm`, ainsi que `reports/audit_facade_top_magnets.parquet` et `reports/01_report_top5_magnets_and_bosa_blindspots.txt`).
-3. **Validation Complète** :
-   - Exécuter `python tools/sync_headers.py && make check-q` et obtenir `4/4 OK`.
-   - Exécuter `make activate aliases="19" toi=uccle_churchill && make etl` et vérifier dans le run généré la présence et la cohérence des 3 GeoParquet + `reports/audit_facade_top_magnets.parquet` + `reports/01_report_top5_magnets_and_bosa_blindspots.txt` (`PROBE_BOSA_WITHOUT_BUILDING = OK` avec `0` aimant sans bâtiment, et `PROBE_RESIDENTIAL_LOCK_SAVED = OK`).
+### Chantier 5.3 — Audits Automatiques Parquet-First $\rightarrow$ ASCII (`20` & `21`), Synchronisation SSOT & Tests
+1. **Dans `20_compute_local_nuisances_res12/reports/` (`mixin_local_nuisances_audit.py`)** :
+   - Matérialiser `audit_nuisances_perim.parquet` (`FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size}` `[GLOBAL-ARC-43]`) et générer `01_report_nuisance_and_perimeter_distances.txt` :
+     - **Table 1** : Par colonne de distance (`dist_motorway_track_m` .. `dist_aerodrome_perim_m`) : `Min_m`, `P10_m`, `Median_m`, `P90_m`, `Pct_At_Fallback_Cap`, `Count_Inside_0m`, `Status`.
+     - **Table 2 (Sonde « Trucs Louches » `PROBE_100PCT_FALLBACK_CAP`)** : détecte si une colonne est à 100 % bloquée sur sa valeur `fallback_max_dist_m`.
+2. **Dans `21_build_daas_index_res12/reports/` (`mixin_daas_index_reports.py`)** :
+   - Matérialiser 3 tables Parquet d'audit avec `ROW_GROUP_SIZE {rg_size}` (`[GLOBAL-ARC-43]`) et générer les 3 rapports ASCII correspondants :
+     1. `audit_bosa_3d_cascade.parquet` + `01_audit_bosa_3d_floor_cascade.txt` : ventilation par palier BOSA (`0_SINGLE_OR_NO_UNIT`, `1_SMALL_1_2_UNITS`, `2_MEDIUM_3_9_UNITS`, `3_LARGE_10_PLUS_UNITS`) avec `Buildings`, `Locked_Res_Cnt`, `Avg_2D_Area`, `Med_Est_Floors`, `Avg_3D_Conf`.
+     2. `audit_poi_brands_inventory.parquet` + `02_inventory_poi_brands_and_chains.txt` : inventaire des enseignes et chaînes classées via `brands_affluence_cfg.csv` (`Brand / Chain Label`, `Primary Category`, `Tier`, `Score`, `POI Count`, `Res 9 Cells`).
+     3. `audit_daas_variables_health.parquet` + `03_report_daas_24_variables_and_blindspots.txt` :
+        - **Table 1** : Distribution (`Min`, `P10`, `Median`, `Mean`, `P90`, `Max`, `Null_Cnt`) de chaque variable DaaS et score de confiance de `daas_variables_cfg.csv`.
+        - **Table 2** : Synthèse Anti-Coquilles Vides (`div_hash_id = 0`, `daas_confidence_score < 0.25`, moyennes 2D/3D/Affluence/Confiance).
+        - **Table 3 (Sonde « Trucs Louches » `PROBE_BOSA_ZERO_RESIDENTIAL_PURITY`)** : Top 5 des aimants ayant `n_bosa_units > 0` mais `residential_purity_3d == 0.0` (vérifie l'efficacité du verrou résidentiel BOSA de l'OM #4 ; `Status = 'OK'` si `0`).
+3. **Synchronisation Globale DAG, Garde-Fous & Suite Pytest** :
+   - `config/ini/00_global.ini` : remplacer `{"idx": 21, "id": "build_super_magnet_store"}` par `{"idx": 20, "id": "compute_local_nuisances_res12"}` et `{"idx": 21, "id": "build_daas_index_res12"}`.
+   - `tools/mixins/audit_workspace/mixin_stray_scanner.py` : remplacer `"core/mixins/build_super_magnet_store"` par `"core/mixins/compute_local_nuisances_res12"` et `"core/mixins/build_daas_index_res12"` dans `EXPECTED_MIXIN_SUBDIRS`.
+   - `config/nights_missions/01_mission_1.yaml` et `tests/tool/night_auditor/mixin_night_auditor.py` : remplacer `"build_super_magnet_store"` par `"build_daas_index_res12"`.
+   - `docs/v1.48/yaml/specs/**/*.yaml` :
+     - Dans `GLOBAL_ARC_10`, `11`, `14`, `20`, `36`, `37`, `43`, `49`, `50`, `REG_H3_RES_01`, `REG_H3_SCH_03`, `REG_SUPER_01`, `TOOL_AUDIT_00` : remplacer `"build_super_magnet_store"` par `"compute_local_nuisances_res12"` et `"build_daas_index_res12"`.
+     - Dans `GLOBAL_ARC_22`, `GLOBAL_ARC_38`, `REG_H3_POLY_02` : remplacer `"build_super_magnet_store"` par `"build_road_magnets_res12"`, `"snap_facade_entities_res12"`, `"compute_local_nuisances_res12"`, `"build_daas_index_res12"`.
+     - Dans `GLOBAL_ARC_44` et `GLOBAL_ARC_48` : supprimer `"build_super_magnet_store"` de `perimeters` (seul `snap_facade_entities_res12` utilise `create_chunks_view` et `run_spawn_process_pool`).
+     - Dans `REG_SUPER_01.yaml` : mettre à jour `implementation` avec les nouveaux modules `compute_local_nuisances_res12` et `build_daas_index_res12`.
+   - Mettre à jour *in-place* les tests :
+     - `tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py` (`ComputeLocalNuisancesRes12Processor` et `BuildDaasIndexRes12Processor`)
+     - `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py`
+     - `tests/global_arc/geometry/mixin_geometry.py`
+     - `tests/global_arc/scale_up/test_GLOBAL_ARC_11_isolation.py`
+     - `tests/global_arc/scale_up/test_GLOBAL_ARC_46_no_psutil_telemetry.py`
+     - `tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py` (valider `get_magnet_nuisances_res12_contract()` et `get_super_magnet_index_contract()` à 63 colonnes)
+     - `tests/reg/super_entity/test_REG_SUPER_01_magnet_store_res12.py` (enchaîner `18 -> 19 -> 20 -> 21` et vérifier `magnet_nuisances_res12.parquet`, `super_magnet_index.parquet` avec ses 10 distances dont `dist_park_perim_m < 1500.0`, et les rapports Parquet + TXT de `20` et `21`).
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
@@ -158,7 +168,7 @@ RÈGLE DE CACHE : Conserve strictement le même modèle et niveau de réflexion 
 
 Étape 1 : Diagnostic Ciblé & Plan d'Édition In-Place
 - Inspecte directement sur le disque dans `/app` uniquement les fichiers du périmètre de l'OM actif.
-- Identifie les angles morts critiques (alignement `docs/v1.48`, garde-fous `audit_workspace.py`, compatibilité des mocks) et privilégie systématiquement la croissance *in-place* des fichiers existants (`PROD <= 350L`, `SQL <= 120L`, `TOOL <= 250L`, `TEST <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`).
+- Identifie les angles morts critiques (alignement `docs/v1.48`, garde-fous `audit_workspace.py`, compatibilité des mocks) et privilégie systématiquement la croissance *in-place* des fichiers existants (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`).
 
 Étape 2 : Édition Directe sur le Disque dans `/app`
 - Applique directement les créations, modifications *in-place* et suppressions de fichiers dans `/app` via `agy` CLI (`--dangerously-skip-permissions`) en incrémentant le `# VERSION ID: XX` de chaque fichier modifié.

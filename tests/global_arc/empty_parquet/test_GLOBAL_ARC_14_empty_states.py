@@ -1,16 +1,17 @@
 # tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 27
+# VERSION ID: 28
 
 from pathlib import Path
 from typing import List
 import yaml
 
+from core.logic_build_daas_index_res12 import BuildDaasIndexRes12Processor
 from core.logic_build_division_store import DIVISION_LEVELS, DivisionStoreProcessor
 from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.logic_build_road_magnets_res12 import RoadMagnetsRes12Processor
-from core.logic_build_super_magnet_store import SuperMagnetStoreProcessor
 from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
+from core.logic_compute_local_nuisances_res12 import ComputeLocalNuisancesRes12Processor
 from core.logic_compute_tt_matrix_res12 import ComputeTtMatrixRes12Processor
 from core.logic_filter_entity_store import SemanticFilteringProcessor
 from core.logic_snap_facade_entities_res12 import SnapFacadeEntitiesRes12Processor
@@ -51,9 +52,11 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
             {}, None, None, None,
             "out_empty_19_feat", "out_empty_19_stats", "out_empty_19_bld3d",
         )
-        SuperMagnetStoreProcessor(self.db, config=self.config).process_super_magnets(
-            {}, None, None, None, {},
-            "out_empty_18_div", "out_empty_18_idx", "out_empty_18_feat", "out_empty_18_hw",
+        ComputeLocalNuisancesRes12Processor(self.db, config=self.config).process_local_nuisances_res12(
+            None, None, None, {}, None, "out_empty_20_nuis",
+        )
+        BuildDaasIndexRes12Processor(self.db, config=self.config).process_daas_index_res12(
+            None, None, None, None, None, None, None, {}, "out_empty_21_idx",
         )
         ComputeTtMatrixRes12Processor(self.db, config=self.config).process_tt_matrix(
             None, None, None, "out_empty_35", "out_empty_35_edges"
@@ -65,11 +68,13 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         desc_10 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_10").fetchall()}
         desc_18_rm = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_18_mag").fetchall()}
         desc_19_b3d = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_19_bld3d").fetchall()}
-        desc_18 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_18_idx").fetchall()}
+        desc_20_nuis = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_20_nuis").fetchall()}
+        desc_21 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_21_idx").fetchall()}
         assert desc_10["geometry"] == "GEOMETRY('EPSG:3812')" and desc_10["has_name"] == "BOOLEAN"
         assert desc_18_rm["geometry"] == "GEOMETRY('EPSG:3812')" and desc_18_rm["flow_direction"] == "VARCHAR"
         assert desc_19_b3d["geometry"] == "GEOMETRY('EPSG:3812')" and desc_19_b3d["is_residential_locked"] == "BOOLEAN"
-        assert desc_18["geometry"] == "GEOMETRY('EPSG:3812')" and desc_18["daas_confidence_score"] == "DOUBLE"
+        assert desc_20_nuis["dist_park_perim_m"] == "DOUBLE" and desc_20_nuis["dist_aerodrome_perim_m"] == "DOUBLE"
+        assert desc_21["geometry"] == "GEOMETRY('EPSG:3812')" and desc_21["daas_confidence_score"] == "DOUBLE"
 
         tested_stage_tables = {
             "build_entity_store": "out_empty_10",
@@ -78,7 +83,8 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
             "build_division_store": "out_empty_15_bridge",
             "build_road_magnets_res12": "out_empty_18_mag",
             "snap_facade_entities_res12": "out_empty_19_bld3d",
-            "build_super_magnet_store": "out_empty_18_idx",
+            "compute_local_nuisances_res12": "out_empty_20_nuis",
+            "build_daas_index_res12": "out_empty_21_idx",
             "compute_tt_matrix_res12": "out_empty_35",
             "build_wide_feature_table_res12": "out_empty_52_bool",
         }

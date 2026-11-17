@@ -1,13 +1,16 @@
 # tests/reg/super_entity/test_REG_SUPER_01_magnet_store_res12.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import get_stage_run_dir
+from executors.exec_build_daas_index_res12 import (
+    run as run_build_daas_index_res12,
+)
 from executors.exec_build_road_magnets_res12 import (
     run as run_build_road_magnets_res12,
 )
-from executors.exec_build_super_magnet_store import (
-    run as run_build_super_magnet_store,
+from executors.exec_compute_local_nuisances_res12 import (
+    run as run_compute_local_nuisances_res12,
 )
 from executors.exec_snap_facade_entities_res12 import (
     run as run_snap_facade_entities_res12,
@@ -19,10 +22,11 @@ from tests.reg.super_entity.mixin_super_entity import SuperEntitySuiteMixin
 class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
     """
     [REG-SUPER-01], [GLOBAL-ARC-36] & [GLOBAL-ARC-50] End-to-end validation of Stage 18
-    (build_road_magnets_res12), Stage 19 (snap_facade_entities_res12), and Stage 21 (build_super_magnet_store).
+    (build_road_magnets_res12), Stage 19 (snap_facade_entities_res12), Stage 20
+    (compute_local_nuisances_res12), and Stage 21 (build_daas_index_res12).
     """
 
-    def test_REG_SUPER_01_super_magnet_store_4_tables_and_4_ascii_reports(self) -> None:
+    def test_REG_SUPER_01_super_magnet_store_4_stages_and_audit_reports(self) -> None:
         from core.udfs.udfs_spatial import register_core_spatial_udfs
         register_core_spatial_udfs(self.db)
         run_dir, stage_dirs = self.setup_super_entity_run_inputs()
@@ -116,33 +120,39 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
         assert addr_defl_cnt is not None and int(addr_defl_cnt[0]) == 1
         assert (snap_dir / "reports" / "audit_facade_top_magnets.parquet").exists()
         assert (snap_dir / "reports" / "01_report_top5_magnets_and_bosa_blindspots.txt").exists()
+        stage_dirs["snap_facade_entities_res12"] = snap_dir
 
-        run_build_super_magnet_store(self.config, run_dir, "build_super_magnet_store", stage_dirs)
-        mag_dir = get_stage_run_dir(self.config, run_dir, "build_super_magnet_store")
-
-        pq_div = mag_dir / "division_lookup.parquet"
-        pq_idx = mag_dir / "super_magnet_index.parquet"
-        pq_feat = mag_dir / "super_magnet_features.parquet"
-        pq_hw = mag_dir / "highway_access_targets.parquet"
-        assert pq_div.exists() and pq_idx.exists() and pq_feat.exists() and pq_hw.exists()
-
+        run_compute_local_nuisances_res12(self.config, run_dir, "compute_local_nuisances_res12", stage_dirs)
+        nuis_dir = get_stage_run_dir(self.config, run_dir, "compute_local_nuisances_res12")
+        stage_dirs["compute_local_nuisances_res12"] = nuis_dir
+        pq_nuis = nuis_dir / "magnet_nuisances_res12.parquet"
+        assert pq_nuis.exists()
         assert ParquetContractValidator.validate_file(
-            self.db, pq_div, ParquetContractValidator.get_division_lookup_contract(), require_misc=False
+            self.db, pq_nuis, ParquetContractValidator.get_magnet_nuisances_res12_contract(), require_misc=False
         )
+        nuis_row = self.db.execute(
+            f"SELECT COUNT(*), MIN(dist_tram_track_m) >= 0.0, MIN(dist_park_perim_m) < 1500.0, "
+            f"MIN(dist_aerodrome_perim_m) == 5000.0 FROM read_parquet('{pq_nuis.as_posix()}')"
+        ).fetchone()
+        assert nuis_row is not None and int(nuis_row[0]) >= 1 and all(nuis_row[1:])
+        assert (nuis_dir / "reports" / "audit_nuisances_perim.parquet").exists()
+        assert (nuis_dir / "reports" / "01_report_nuisance_and_perimeter_distances.txt").exists()
+
+        run_build_daas_index_res12(self.config, run_dir, "build_daas_index_res12", stage_dirs)
+        daas_dir = get_stage_run_dir(self.config, run_dir, "build_daas_index_res12")
+        pq_idx = daas_dir / "super_magnet_index.parquet"
+        assert pq_idx.exists()
         assert ParquetContractValidator.validate_file(
             self.db, pq_idx, ParquetContractValidator.get_super_magnet_index_contract(), require_misc=False
-        )
-        assert ParquetContractValidator.validate_file(
-            self.db, pq_feat, ParquetContractValidator.get_super_magnet_features_contract(), require_misc=False
-        )
-        assert ParquetContractValidator.validate_file(
-            self.db, pq_hw, ParquetContractValidator.get_highway_access_targets_contract(), require_misc=False
         )
 
         idx_row = self.db.execute(
             f"SELECT COUNT(*), BOOL_OR(has_tram), BOOL_OR(has_bosa_address), MIN(daas_confidence_score) > 0, "
             f"MIN(dist_tram_track_m) >= 0.0, MIN(dist_bus_route_m) == 1000.0, "
-            f"MIN(dist_rail_track_m) == 2000.0, MIN(dist_industrial_m) == 2000.0 "
+            f"MIN(dist_rail_track_m) == 2000.0, MIN(dist_industrial_m) == 2000.0, "
+            f"MIN(dist_park_perim_m) < 1500.0, MIN(dist_campus_perim_m) == 2500.0, "
+            f"MIN(dist_aerodrome_perim_m) == 5000.0, "
+            f"COUNT(*) FILTER (WHERE n_bosa_units > 0 AND residential_purity_3d == 0.0) == 0 "
             f"FROM read_parquet('{pq_idx.as_posix()}')"
         ).fetchone()
         assert idx_row is not None and int(idx_row[0]) >= 1 and all(idx_row[1:])
@@ -150,16 +160,18 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
         roles = {
             str(r[0])
             for r in self.db.execute(
-                f"SELECT DISTINCT entity_role FROM read_parquet('{pq_feat.as_posix()}')"
+                f"SELECT DISTINCT entity_role FROM read_parquet('{pq_s_feat.as_posix()}')"
             ).fetchall()
         }
         assert {"BUILDING", "LAND_USE", "ADDRESS", "POI"}.issubset(roles)
 
-        reports_dir = mag_dir / "reports"
+        reports_dir = daas_dir / "reports"
         for rep_name in (
-            "01_report_tuples_subtype_class.txt",
-            "02_report_magnet_distributions_and_empty_shells.txt",
-            "03_inventory_poi_brands_and_chains.txt",
-            "04_audit_bosa_unit_patterns.txt",
+            "audit_bosa_3d_cascade.parquet",
+            "01_audit_bosa_3d_floor_cascade.txt",
+            "audit_poi_brands_inventory.parquet",
+            "02_inventory_poi_brands_and_chains.txt",
+            "audit_daas_variables_health.parquet",
+            "03_report_daas_24_variables_and_blindspots.txt",
         ):
-            assert (reports_dir / rep_name).exists(), f"Missing ASCII report {rep_name}"
+            assert (reports_dir / rep_name).exists(), f"Missing report artifact {rep_name}"

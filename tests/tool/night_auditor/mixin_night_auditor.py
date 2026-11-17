@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/mixin_night_auditor.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from pathlib import Path
 from typing import Tuple
@@ -26,7 +26,7 @@ class NightAuditorSuiteMixin(BaseGeoETLTest):
         s_sem.mkdir(parents=True, exist_ok=True)
         (s_sem / "audit_ingest_overture_transit.yaml").write_text("places_place:\n  total_rows: 42\n", encoding="utf-8")
 
-        s_mag = get_stage_run_dir(CONFIG, latest_run, "build_super_magnet_store")
+        s_mag = get_stage_run_dir(CONFIG, latest_run, "build_daas_index_res12")
         (s_mag / "reports").mkdir(parents=True, exist_ok=True)
         (s_mag / "reports" / "01_report_tuples_subtype_class.txt").write_text("REPORT 01 TUPLES\n", encoding="utf-8")
 

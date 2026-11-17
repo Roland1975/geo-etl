@@ -1,5 +1,5 @@
 # docs/v1.48/yaml/specs/global_arc/GLOBAL_ARC_49.yaml
-# VERSION ID: 11
+# VERSION ID: 12
 specifications:
   - id: "GLOBAL-ARC-49"
     perimeters:
@@ -10,7 +10,8 @@ specifications:
       - "build_division_store"
       - "build_road_magnets_res12"
       - "snap_facade_entities_res12"
-      - "build_super_magnet_store"
+      - "compute_local_nuisances_res12"
+      - "build_daas_index_res12"
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"
     title: "Vectorized PyArrow UDFs, C++ Bitwise H3 Macro & Zero-Copy IPC"

@@ -1,5 +1,5 @@
 # tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import pytest
 
@@ -46,7 +46,19 @@ class TestRegH3Sch03MagnetAndWideRes12Contracts(H3ContractsSuiteMixin, BaseGeoET
         )
         assert ParquetContractValidator.validate_file(self.db, pq_rmag, c_rmag, require_misc=False)
 
+        c_nuis = ParquetContractValidator.get_magnet_nuisances_res12_contract()
+        assert len(c_nuis) == 14 and "dist_park_perim_m" in c_nuis and "dist_aerodrome_perim_m" in c_nuis
+        pq_nuis = self.given_parquet(
+            "mock_mag_nuis", c_nuis,
+            [
+                {"magnet_id": "'8c1fa44f41301ff'", "h3_res12": "100::BIGINT", "dist_park_perim_m": "0.0"},
+                {"magnet_id": "'8c1fa44f41303ff'", "h3_res12": "200::BIGINT", "dist_park_perim_m": "120.5"},
+            ],
+        )
+        assert ParquetContractValidator.validate_file(self.db, pq_nuis, c_nuis, require_misc=False)
+
         c_idx = ParquetContractValidator.get_super_magnet_index_contract()
+        assert len(c_idx) == 63 and "dist_park_perim_m" in c_idx and "dist_campus_perim_m" in c_idx and "dist_aerodrome_perim_m" in c_idx
         pq_idx = self.given_parquet(
             "mock_mag_idx", c_idx,
             [

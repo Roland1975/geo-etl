@@ -1,13 +1,14 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_11_isolation.py
-# VERSION ID: 16
+# VERSION ID: 17
 
 import concurrent.futures
 from typing import Any
 import pytest
 
 from core.engine import get_duckdb_connection
+from core.logic_build_daas_index_res12 import BuildDaasIndexRes12Processor
 from core.logic_build_entity_store import SpatialIndexingProcessor
-from core.logic_build_super_magnet_store import SuperMagnetStoreProcessor
+from core.logic_compute_local_nuisances_res12 import ComputeLocalNuisancesRes12Processor
 from core.logic_filter_entity_store import SemanticFilteringProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest
@@ -59,13 +60,16 @@ def _worker_filter_entity_store(config: Any, task_id: str) -> int:
         conn.close()
 
 
-def _worker_super_magnet_store(config: Any, task_id: str) -> int:
+def _worker_daas_index_res12(config: Any, task_id: str) -> int:
     conn = get_duckdb_connection(config, f"ctx_3_{task_id}")
     try:
-        proc = SuperMagnetStoreProcessor(conn, config=config)
-        proc.process_super_magnets(
-            {}, None, None, None, {},
-            f"out_div_{task_id}", f"out_idx_{task_id}", f"out_feat_{task_id}", f"out_hw_{task_id}",
+        nuis_proc = ComputeLocalNuisancesRes12Processor(conn, config=config)
+        nuis_proc.process_local_nuisances_res12(
+            None, None, None, {}, None, f"out_nuis_{task_id}"
+        )
+        proc = BuildDaasIndexRes12Processor(conn, config=config)
+        proc.process_daas_index_res12(
+            None, None, None, None, None, None, None, {}, f"out_idx_{task_id}"
         )
         res = conn.execute(f"SELECT COUNT(*) FROM out_idx_{task_id}").fetchone()
         return res[0] if res else 0
@@ -76,7 +80,7 @@ def _worker_super_magnet_store(config: Any, task_id: str) -> int:
 class TestGlobalArc11Isolation(ScaleUpSuiteMixin, BaseGeoETLTest):
     """[GLOBAL-ARC-11] Validates that concurrent connections do not leak or overlap."""
 
-    @pytest.mark.parametrize("worker_func", [_worker_entity_store, _worker_filter_entity_store, _worker_super_magnet_store])
+    @pytest.mark.parametrize("worker_func", [_worker_entity_store, _worker_filter_entity_store, _worker_daas_index_res12])
     def test_GLOBAL_ARC_11_multithread_isolation(self, worker_func: Any) -> None:
         with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
             futures = [executor.submit(worker_func, self.config, t) for t in ("a", "b", "c")]
