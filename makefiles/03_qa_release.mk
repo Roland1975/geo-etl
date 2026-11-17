@@ -1,5 +1,5 @@
 # makefiles/03_qa_release.mk
-# VERSION ID: 14
+# VERSION ID: 15
 
 tree ?= 0
 
@@ -13,8 +13,8 @@ help:
 	@echo "  make activate aliases=\"...\"   : Generate dynamic override.ini (aliases, toi, release, dataset)"
 	@echo "  make check-q                  : Run 4/4 QA Tollgate (1. WORKSPACE, 2. FRACTAL, 3. MYPY, 4. PYTEST)"
 	@echo "  make test [k=\"...\"]           : Run workspace audit, mypy, and pytest (filtered by k)"
-	@echo "  make agy-inv om=... draft=... : Run non-interactive PTY AGY investigation & OM drafting"
-	@echo "  make agy-run om=...           : Run non-interactive PTY AGY in-place execution & QA"
+	@echo "  make agy-inv om=... draft=... : Run PTY AGY investigation ([model=gemini-4-argon-high] [effort=high])"
+	@echo "  make agy-run om=...           : Run PTY AGY in-place execution & QA ([model=gemini-4-argon-high])"
 	@echo "  make export [options]         : Export codebase or directory tree via tools/export_codebase.py"
 	@echo "                                  Options: [v=vX.XX] [tree=0|1] [all=1] [yaml=1]"
 	@echo "                                           [incl=\"dir1,file2\"] [excl=\"pat1,pat2\"] [out=\"path\"]"

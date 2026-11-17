@@ -1,21 +1,12 @@
 #!/usr/bin/env python3
 # tools/agy_run.py
-# VERSION ID: 01
+# VERSION ID: 06
 """
 Non-interactive PTY runner for Antigravity CLI (`agy --dangerously-skip-permissions`).
-
-1. Spawns `agy --dangerously-skip-permissions` inside a dedicated pseudo-terminal
-   (`pty.openpty()`) configured with `TIOCSWINSZ` (`50x160` geometry).
-2. Dynamically resolves the active documentation version (`VERSION` without the
-   leading `v`, e.g. `"1.48"`) by scanning `docs/v*/` in ascending numeric order.
-3. Injects multi-line prompts (`docs/prompts/inv.txt` or `docs/prompts/run.txt`)
-   using terminal bracketed-paste (`\\x1b[200~` + prompt + `\\x1b[201~`) followed by
-   a short settle delay (`0.2s`) and `\\r` to avoid premature newline submission.
-4. Detects prompt readiness (`>` or `❯` + PTY silence window), captures `/usage\\r`
-   before (`--- [USAGE DÉBUT] ---`) and after (`--- [USAGE FIN] ---`) execution,
-   strips ANSI/VT100/OSC sequences, streams live output to `stdout` and
-   `tmp/agy_logs/v${VERSION}_${OM_SLUG}_${MODE}_${TS}.log`, and archives the
-   consolidated prompt at the top of the log (`=== [PROMPT CONSOLIDÉ ENVOYÉ] ===`).
+Spawns `agy --dangerously-skip-permissions --model <MODEL> --effort <EFFORT>` in an
+isolated PTY (`50x160`, `start_new_session=True`), archives the raw PTY stream in
+`<log_stem>.raw.log`, and streams deduplicated, spinner-free output in real time to
+`stdout` and `<log_stem>.thinking.log` with `/usage` start/end capture and `ESC` close.
 """
 
 import argparse
@@ -32,22 +23,28 @@ import subprocess
 import sys
 import termios
 import time
-from typing import IO, List, Optional, Tuple
+from typing import IO, List, Optional, Set, Tuple
 
-_OSC_RE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
-_CSI_RE = re.compile(r"\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
-_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+from tools.mixins.night_auditor.mixin_night_pty_filter import NightPtyFilterMixin
+
+DEFAULT_AGY_MODEL = "gemini-4-argon-high"
+DEFAULT_AGY_EFFORT = "high"
+VALID_EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
+
 _VER_DIR_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$")
+_MODEL_ACTIVITY_RE = re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Generating|Working)\b|esc to cancel")
+
+clean_ansi = NightPtyFilterMixin.clean_ansi
+extract_clean_turn_lines = NightPtyFilterMixin.extract_clean_turn_lines
 
 
 def detect_latest_version(docs_dir: Path = Path("docs")) -> str:
-    """Scan docs/v*/ directories and return the latest version string without leading 'v'."""
     if not docs_dir.is_dir():
         raise FileNotFoundError(f"[TOOL-DEVEX-04] Documentation directory not found: {docs_dir.as_posix()}")
     candidates: List[Tuple[Tuple[int, ...], str, str]] = [
         (tuple(int(x) for x in re.findall(r"\d+", e.name)), re.sub(r"^v\d+\.\d+", "", e.name), e.name[1:])
-        for e in docs_dir.iterdir()
-        if e.is_dir() and _VER_DIR_RE.match(e.name)
+        for e in docs_dir.iterdir() if e.is_dir() and _VER_DIR_RE.match(e.name)
     ]
     if not candidates:
         raise FileNotFoundError("[TOOL-DEVEX-04] No versioned directory docs/v*/ found.")
@@ -55,21 +52,19 @@ def detect_latest_version(docs_dir: Path = Path("docs")) -> str:
     return candidates[-1][2]
 
 
-def clean_ansi(raw_text: str) -> str:
-    """Strip OSC and CSI/VT100 escape sequences, normalize newlines, and remove control chars."""
-    no_csi = _CSI_RE.sub("", _OSC_RE.sub("", raw_text))
-    return _CTRL_RE.sub("", no_csi.replace("\r\n", "\n").replace("\r", "\n"))
+def resolve_model_and_effort(model: Optional[str] = None, effort: Optional[str] = None) -> Tuple[str, str]:
+    clean_model = (model or "").strip() or DEFAULT_AGY_MODEL
+    suffix = clean_model.rsplit("-", 1)[-1].lower() if "-" in clean_model else ""
+    clean_effort = (effort or "").strip().lower() or (suffix if suffix in VALID_EFFORT_LEVELS else DEFAULT_AGY_EFFORT)
+    if clean_effort not in VALID_EFFORT_LEVELS:
+        raise ValueError(f"[TOOL-DEVEX-04] Invalid effort level '{clean_effort}'.")
+    return clean_model, clean_effort
 
 
 def build_consolidated_prompt(
-    mode: str,
-    version: str,
-    om_slug: str,
-    log_rel_path: str,
-    draft_file: Optional[Path] = None,
-    prompts_dir: Path = Path("docs/prompts"),
+    mode: str, version: str, om_slug: str, log_rel_path: str,
+    draft_file: Optional[Path] = None, prompts_dir: Path = Path("docs/prompts"),
 ) -> str:
-    """Load prompt template for `inv` or `run` and substitute runtime placeholders."""
     if mode not in ("inv", "run"):
         raise ValueError(f"[TOOL-DEVEX-04] Unsupported mode '{mode}'. Expected 'inv' or 'run'.")
     tpl_path = prompts_dir / f"{mode}.txt"
@@ -84,24 +79,15 @@ def build_consolidated_prompt(
         draft_content = draft_file.read_text(encoding="utf-8").strip()
         if not draft_content:
             raise ValueError(f"[TOOL-DEVEX-04] Draft file is empty: {draft_file.as_posix()}")
-    return (
-        tpl_path.read_text(encoding="utf-8")
-        .replace("{VERSION}", version)
-        .replace("{OM_SLUG}", om_slug)
-        .replace("{LOG_FILE}", log_rel_path)
-        .replace("{DRAFT_CONTENT}", draft_content)
-    )
+    return tpl_path.read_text(encoding="utf-8").replace("{VERSION}", version).replace("{OM_SLUG}", om_slug).replace("{LOG_FILE}", log_rel_path).replace("{DRAFT_CONTENT}", draft_content)
 
 
 def resolve_agy_bin() -> str:
-    """Resolve the `agy` executable path from PATH or standard local installation."""
-    found = shutil.which("agy")
-    fallback = Path.home() / ".local/bin/agy"
+    found, fallback = shutil.which("agy"), Path.home() / ".local/bin/agy"
     return found if found else (fallback.as_posix() if fallback.is_file() else "agy")
 
 
 def _write_all(fd: int, payload: bytes) -> None:
-    """Write all bytes to a file descriptor, handling partial writes."""
     view, offset = memoryview(payload), 0
     while offset < len(view):
         written = os.write(fd, view[offset : offset + 4096])
@@ -110,27 +96,25 @@ def _write_all(fd: int, payload: bytes) -> None:
         offset += written
 
 
-def _emit_dual(log_f: IO[str], text: str) -> None:
-    """Write text to both stdout and the active log file handle with immediate flush."""
-    sys.stdout.write(text)
-    sys.stdout.flush()
-    log_f.write(text)
-    log_f.flush()
+def _emit_dual(log_f: IO[str], text: str, raw_f: Optional[IO[str]] = None) -> None:
+    for h in (sys.stdout, log_f, *([raw_f] if raw_f is not None else [])):
+        h.write(text)
+        h.flush()
 
 
 def _read_until_prompt_ready(
-    master_fd: int,
-    proc: subprocess.Popen[bytes],
-    idle_timeout: float,
-    max_timeout: float,
-    log_handle: Optional[IO[str]] = None,
+    master_fd: int, proc: subprocess.Popen[bytes], idle_timeout: float, max_timeout: float,
+    log_handle: Optional[IO[str]] = None, raw_handle: Optional[IO[str]] = None,
+    wait_model_turn: bool = False, wait_full_silence: bool = False,
+    wait_usage_quota: bool = False, prompt_norm: str = "",
 ) -> str:
-    """Read PTY stream until prompt (`>` or `❯`) is observed followed by `idle_timeout` silence."""
     chunks: List[str] = []
+    seen_lines: Set[str] = set()
     start_ts = last_data_ts = time.monotonic()
-    prompt_seen = False
+    activity_seen, post_activity_idx = not wait_model_turn, 0
     while True:
-        if time.monotonic() - start_ts > max_timeout:
+        now = time.monotonic()
+        if now - start_ts > max_timeout:
             raise TimeoutError(f"[TOOL-DEVEX-04] PTY session timed out after {max_timeout}s waiting for prompt.")
         rlist, _, _ = select.select([master_fd], [], [], 0.1)
         if rlist:
@@ -141,69 +125,83 @@ def _read_until_prompt_ready(
             if not data:
                 break
             last_data_ts = time.monotonic()
-            cleaned = clean_ansi(data.decode("utf-8", errors="replace"))
+            raw_str = data.decode("utf-8", errors="replace")
+            if raw_handle is not None and raw_str:
+                raw_handle.write(raw_str)
+                raw_handle.flush()
+            cleaned = clean_ansi(raw_str)
             chunks.append(cleaned)
-            if log_handle is not None and cleaned:
-                _emit_dual(log_handle, cleaned)
-            tail = "".join(chunks[-8:]).strip()
-            if tail.endswith((">", "❯")) or ">" in tail.splitlines()[-1:]:
-                prompt_seen = True
+            if not activity_seen and _MODEL_ACTIVITY_RE.search(cleaned):
+                activity_seen, post_activity_idx = True, len(chunks) - 1
+            if log_handle is not None and activity_seen:
+                new_lns = extract_clean_turn_lines("".join(chunks[post_activity_idx:]), False, seen_lines, prompt_norm)
+                if new_lns:
+                    _emit_dual(log_handle, "\n".join(new_lns) + "\n")
         else:
-            if "".join(chunks).strip().endswith((">", "❯")):
-                prompt_seen = True
-            if (prompt_seen and (time.monotonic() - last_data_ts) >= idle_timeout) or proc.poll() is not None:
+            if not activity_seen and (now - start_ts) >= 3.0:
+                activity_seen, last_data_ts, post_activity_idx = True, now, len(chunks)
+            tail = "".join(chunks[post_activity_idx:]).strip() if activity_seen else ""
+            prompt_ready = NightPtyFilterMixin.is_turn_or_prompt_ready(tail, now - start_ts, wait_usage_quota, wait_full_silence)
+            if (activity_seen and prompt_ready and (now - last_data_ts) >= idle_timeout) or proc.poll() is not None:
                 break
+    if log_handle is not None:
+        final_lns = extract_clean_turn_lines("".join(chunks[post_activity_idx:]), True, seen_lines, prompt_norm)
+        if final_lns:
+            _emit_dual(log_handle, "\n".join(final_lns) + "\n")
     return "".join(chunks)
 
 
+def _capture_and_close_usage(
+    master_fd: int, proc: subprocess.Popen[bytes], usage_silence: float, close_silence: float,
+    max_timeout: float, raw_handle: Optional[IO[str]] = None,
+) -> str:
+    _write_all(master_fd, b"/usage\r")
+    raw_usage = _read_until_prompt_ready(master_fd, proc, usage_silence, max_timeout, raw_handle=raw_handle, wait_usage_quota=True)
+    if "Models & Quota" in raw_usage:
+        raw_usage = raw_usage[raw_usage.find("Models & Quota") :]
+    if proc.poll() is None:
+        _write_all(master_fd, b"\x1b")
+        _read_until_prompt_ready(master_fd, proc, close_silence, max_timeout, raw_handle=raw_handle, wait_full_silence=True)
+    return raw_usage.strip()
+
+
 def run_pty_session(
-    mode: str,
-    om_slug: str,
-    draft_file: Optional[Path] = None,
-    root_dir: Path = Path("."),
-    agy_cmd: Optional[List[str]] = None,
-    idle_timeout: float = 1.5,
-    max_timeout: float = 1800.0,
+    mode: str, om_slug: str, draft_file: Optional[Path] = None, root_dir: Path = Path("."),
+    agy_cmd: Optional[List[str]] = None, idle_timeout: float = 1.5, max_timeout: float = 1800.0,
+    model: str = DEFAULT_AGY_MODEL, effort: Optional[str] = None,
 ) -> Path:
-    """Execute a complete non-interactive PTY session (`inv` or `run`) with `/usage` telemetry."""
     clean_slug = om_slug.strip()
     if not clean_slug:
         raise ValueError("[TOOL-DEVEX-04] --om slug must not be empty.")
+    resolved_model, resolved_effort = resolve_model_and_effort(model, effort)
     version = detect_latest_version(root_dir / "docs")
     (root_dir / "tmp/agy_logs").mkdir(parents=True, exist_ok=True)
-    log_rel = f"tmp/agy_logs/v{version}_{clean_slug}_{mode}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
-    log_path = root_dir / log_rel
-    prompt_text = build_consolidated_prompt(
-        mode, version, clean_slug, log_rel, draft_file=draft_file, prompts_dir=root_dir / "docs/prompts"
-    )
-    start_wall = time.monotonic()
-    master_fd, slave_fd = pty.openpty()
+    stem_rel = f"tmp/agy_logs/v{version}_{clean_slug}_{mode}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    log_rel, raw_rel = f"{stem_rel}.thinking.log", f"{stem_rel}.raw.log"
+    log_path, raw_log_path = root_dir / log_rel, root_dir / raw_rel
+    prompt_text = build_consolidated_prompt(mode, version, clean_slug, log_rel, draft_file=draft_file, prompts_dir=root_dir / "docs/prompts")
+    start_wall, master_fd, slave_fd = time.monotonic(), *pty.openpty()
     fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 160, 0, 0))
-    cmd = agy_cmd if agy_cmd is not None else [resolve_agy_bin(), "--dangerously-skip-permissions"]
-    proc = subprocess.Popen(cmd, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, cwd=str(root_dir), close_fds=True)
+    cmd = agy_cmd if agy_cmd is not None else [resolve_agy_bin(), "--dangerously-skip-permissions", "--model", resolved_model, "--effort", resolved_effort]
+    proc = subprocess.Popen(cmd, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, cwd=str(root_dir), close_fds=True, start_new_session=True)
     os.close(slave_fd)
+    usage_silence, turn_silence, close_silence = max(idle_timeout, 1.5), max(idle_timeout, 2.0), min(idle_timeout, 0.8)
     try:
-        with open(log_path, "w", encoding="utf-8") as log_f:
-            log_f.write(f"=== [PROMPT CONSOLIDÉ ENVOYÉ] ===\n{prompt_text.rstrip()}\n=================================\n")
-            log_f.flush()
-            _read_until_prompt_ready(master_fd, proc, idle_timeout, max_timeout)
-            _write_all(master_fd, b"/usage\r")
-            usage_init = _read_until_prompt_ready(master_fd, proc, idle_timeout, max_timeout).strip()
-            _emit_dual(log_f, f"--- [USAGE DÉBUT] ---\n{usage_init}\n")
+        with open(log_path, "w", encoding="utf-8") as log_f, open(raw_log_path, "w", encoding="utf-8") as raw_f:
+            _emit_dual(log_f, f"=== [PROMPT CONSOLIDÉ ENVOYÉ] ===\n{prompt_text.rstrip()}\n=================================\n", raw_f)
+            _read_until_prompt_ready(master_fd, proc, idle_timeout, max_timeout, raw_handle=raw_f)
+            u_init = _capture_and_close_usage(master_fd, proc, usage_silence, close_silence, max_timeout, raw_handle=raw_f)
+            _emit_dual(log_f, f"--- [USAGE DÉBUT] ---\n{u_init}\n", raw_f)
             _write_all(master_fd, f"\x1b[200~{prompt_text}\x1b[201~".encode("utf-8"))
             time.sleep(0.2)
             _write_all(master_fd, b"\r")
-            _read_until_prompt_ready(master_fd, proc, idle_timeout, max_timeout, log_handle=log_f)
-            if proc.poll() is None:
-                _write_all(master_fd, b"/usage\r")
-                usage_final = _read_until_prompt_ready(master_fd, proc, idle_timeout, max_timeout).strip()
-            else:
-                usage_final = "N/A (process exited before final /usage)"
-            _emit_dual(log_f, f"\n--- [USAGE FIN] ---\n{usage_final}\n")
+            _read_until_prompt_ready(master_fd, proc, turn_silence, max_timeout, log_f, raw_f, True, prompt_norm=" ".join(prompt_text.split()))
+            u_end = _capture_and_close_usage(master_fd, proc, usage_silence, close_silence, max_timeout, raw_handle=raw_f) if proc.poll() is None else "N/A"
+            _emit_dual(log_f, f"\n--- [USAGE FIN] ---\n{u_end}\n", raw_f)
             if proc.poll() is None:
                 _write_all(master_fd, b"/exit\r")
             duration, end_str = time.monotonic() - start_wall, datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            _emit_dual(log_f, f"=== [TÉLÉMÉTRIE FIN] END={end_str} | DURATION={duration:.2f}s | LOG={log_rel} ===\n")
+            _emit_dual(log_f, f"=== [TÉLÉMÉTRIE FIN] END={end_str} | DURATION={duration:.2f}s | LOG={log_rel} | RAW={raw_rel} ===\n", raw_f)
     finally:
         try:
             os.close(master_fd)
@@ -219,29 +217,26 @@ def run_pty_session(
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    """Create the CLI ArgumentParser with full usage examples."""
     epilog = (
         "Examples:\n"
-        "  1. Investigation & OM Drafting: python3 tools/agy_run.py inv --om om6 --draft-file tmp/draft_om6.md\n"
-        "     Makefile shortcut:           make agy-inv om=om6 draft=tmp/draft_om6.md\n"
-        "  2. Autonomous Execution & QA:   python3 tools/agy_run.py run --om om6\n"
-        "     Makefile shortcut:           make agy-run om=om6\n"
+        "  make agy-inv om=om6 draft=tmp/draft_om6.md [model=gemini-4-argon-high]\n"
+        "  make agy-run om=om6 [model=gemini-4-argon-high]\n"
     )
     parser = argparse.ArgumentParser(
         description="Non-interactive PTY runner for Antigravity CLI (inv / run workflows).",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=epilog,
+        formatter_class=argparse.RawDescriptionHelpFormatter, epilog=epilog,
     )
     parser.add_argument("mode", choices=("inv", "run"), help="Workflow phase: 'inv' or 'run'.")
     parser.add_argument("--om", required=True, type=str, help="Short mission identifier (e.g. om6, om_tool_agy).")
     parser.add_argument("--draft-file", default=None, type=str, help="Path to draft file (required when mode='inv').")
+    parser.add_argument("--model", default=DEFAULT_AGY_MODEL, type=str, help="AGY model (default: gemini-4-argon-high).")
+    parser.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), help="Reasoning effort override.")
     return parser
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    """CLI entrypoint for `tools/agy_run.py`."""
     args = build_arg_parser().parse_args(argv)
-    run_pty_session(mode=args.mode, om_slug=args.om, draft_file=Path(args.draft_file) if args.draft_file else None)
+    run_pty_session(args.mode, args.om, Path(args.draft_file) if args.draft_file else None, model=args.model, effort=args.effort)
     return 0
 
 

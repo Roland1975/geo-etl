@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py
-# VERSION ID: 07
+# VERSION ID: 12
 
 from pathlib import Path
 import subprocess
@@ -9,9 +9,11 @@ from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
 from tests.tool.night_auditor.mixin_night_auditor import NightAuditorSuiteMixin
 from tools.agy_run import (
+    DEFAULT_AGY_MODEL as AGY_RUN_DEFAULT_MODEL,
     build_consolidated_prompt,
     clean_ansi,
     detect_latest_version,
+    resolve_model_and_effort,
     run_pty_session,
 )
 from tools.night_auditor import (
@@ -53,7 +55,7 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
             Path("tools/agy_run.py"),
             *sorted(Path("tools/mixins/night_auditor").glob("mixin_night_*.py")),
         ]
-        assert len(night_modules) >= 8
+        assert len(night_modules) >= 9
         for mod_path in night_modules:
             assert mod_path.exists()
             line_count = len(mod_path.read_text(encoding="utf-8").splitlines())
@@ -61,6 +63,14 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
 
         assert Path("docs/prompts/inv.txt").is_file()
         assert Path("docs/prompts/run.txt").is_file()
+        devex_mk = Path("makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
+        root_mk = Path("Makefile").read_text(encoding="utf-8")
+        assert "agy-inv:" in devex_mk and "agy-run:" in devex_mk
+        assert "agy-inv:" not in root_mk and "agy-run:" not in root_mk
+
+        assert AGY_RUN_DEFAULT_MODEL == "gemini-4-argon-high"
+        assert resolve_model_and_effort() == ("gemini-4-argon-high", "high")
+        assert resolve_model_and_effort("gemini-4-argon-medium") == ("gemini-4-argon-medium", "medium")
 
         help_res = subprocess.run(
             [sys.executable, "tools/agy_run.py", "--help"],
@@ -68,11 +78,16 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
             text=True,
             check=True,
         )
-        assert "make agy-inv" in help_res.stdout and "make agy-run" in help_res.stdout
+        assert "make agy-inv" in help_res.stdout and "gemini-4-argon-high" in help_res.stdout
 
         ver = detect_latest_version(Path("docs"))
         assert not ver.startswith("v") and "." in ver
-        assert clean_ansi("\x1b[32mOK\x1b[0m\r\n") == "OK\n"
+        assert clean_ansi("\x1bP>|xterm.js(6.1.0-beta.304)\x1b\\\x1b[?1;2c\x1b[32mOK\x1b[0m\r\n") == "OK\n"
+        assert clean_ansi("^[P>|xterm.js(6.1.0-beta.304)^[\\^[[?1;2cOK\n") == "OK\n"
+        assert (
+            clean_ansi("mixin_stray_scanner.py\x1b[20;1Hutils_contract_validator.py")
+            == "mixin_stray_scanner.py\nutils_contract_validator.py"
+        )
 
         sim_root = self.tmp_path / "sim_repo"
         (sim_root / f"docs/v{ver}").mkdir(parents=True, exist_ok=True)
@@ -88,26 +103,44 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
             mode="inv",
             version=ver,
             om_slug="om_test",
-            log_rel_path="tmp/agy_logs/test.log",
+            log_rel_path="tmp/agy_logs/test.thinking.log",
             draft_file=draft_p,
             prompts_dir=sim_root / "docs/prompts",
         )
-        assert f"V={ver}|OM=om_test|LOG=tmp/agy_logs/test.log|DRAFT=Test mission draft payload" == rendered
+        assert f"V={ver}|OM=om_test|LOG=tmp/agy_logs/test.thinking.log|DRAFT=Test mission draft payload" == rendered
 
         mock_cli_code = (
             "import sys\n"
-            "sys.stdout.write('Welcome >')\n"
+            "sys.stdout.write('>\\n? for shortcuts')\n"
             "sys.stdout.flush()\n"
-            "for raw in sys.stdin:\n"
-            "    line = raw.strip()\n"
-            "    if '/usage' in line:\n"
-            "        sys.stdout.write('Quota: 99%\\n>')\n"
-            "        sys.stdout.flush()\n"
-            "    elif '/exit' in line:\n"
+            "in_modal = False\n"
+            "buf = ''\n"
+            "while True:\n"
+            "    ch = sys.stdin.read(1)\n"
+            "    if not ch:\n"
             "        break\n"
-            "    elif line:\n"
-            "        sys.stdout.write('Executed mission step.\\n>')\n"
+            "    if ch == '\\x1b':\n"
+            "        in_modal = False\n"
+            "        sys.stdout.write('\\n? for shortcuts')\n"
             "        sys.stdout.flush()\n"
+            "        continue\n"
+            "    buf += ch\n"
+            "    if ch in ('\\r', '\\n'):\n"
+            "        line = buf.strip()\n"
+            "        buf = ''\n"
+            "        if '/usage' in line:\n"
+            "            in_modal = True\n"
+            "            sys.stdout.write('Models & Quota\\nWeekly Limit Remaining 89%\\nQuota: 99%\\nesc Close')\n"
+            "            sys.stdout.flush()\n"
+            "        elif '/exit' in line and not in_modal:\n"
+            "            break\n"
+            "        elif line and not in_modal:\n"
+            "            sys.stdout.write("
+            "'Antigravity CLI 1.4.7\\n⣷ Generating...\\n>\\nesc to cancel\\n'"
+            "+ '○ Thought for 1s\\n● Ran command\\n● Explored 2 files\\nExecuted mission step.\\n'"
+            "+ '└ Tip: To disable tips, toggle Show Tips in /settings.\\n⣽ Working...\\n? for shortcuts'"
+            ")\n"
+            "            sys.stdout.flush()\n"
         )
         log_path = run_pty_session(
             mode="inv",
@@ -116,11 +149,17 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
             root_dir=sim_root,
             agy_cmd=[sys.executable, "-u", "-c", mock_cli_code],
             idle_timeout=0.15,
-            max_timeout=10.0,
+            max_timeout=15.0,
         )
-        assert log_path.is_file() and f"v{ver}_om_test_inv_" in log_path.name
+        raw_log_path = Path(str(log_path).replace(".thinking.log", ".raw.log"))
+        assert log_path.name.endswith(".thinking.log") and log_path.is_file() and raw_log_path.is_file()
         log_txt = log_path.read_text(encoding="utf-8")
-        assert "=== [PROMPT CONSOLIDÉ ENVOYÉ] ===" in log_txt
-        assert "--- [USAGE DÉBUT] ---" in log_txt
+        raw_txt = raw_log_path.read_text(encoding="utf-8")
+        assert "Generating..." in raw_txt and "Working..." in raw_txt
+        assert log_txt.count("=== [PROMPT CONSOLIDÉ ENVOYÉ] ===") == 1
+        assert "--- [USAGE DÉBUT] ---" in log_txt and "Weekly Limit Remaining 89%" in log_txt
+        assert "○ Thought for 1s" in log_txt and "● Ran command" in log_txt and "● Explored 2 files" in log_txt
+        assert "Executed mission step." in log_txt
+        assert "Generating..." not in log_txt and "Working..." not in log_txt and "Antigravity CLI" not in log_txt
         assert "--- [USAGE FIN] ---" in log_txt
         assert "=== [TÉLÉMÉTRIE FIN] END=" in log_txt

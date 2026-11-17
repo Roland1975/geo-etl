@@ -1,5 +1,7 @@
 # makefiles/01_pipeline_devex.mk
-# VERSION ID: 05
+# VERSION ID: 07
+
+.PHONY: etl activate view night-audit om-agy agy-inv agy-run
 
 etl:
 	@echo "=================================================="
@@ -46,3 +48,36 @@ om-agy:
 		$(if $(retries),--max-retries "$(retries)",) \
 		$(if $(interactive),--interactive,) \
 		$(if $(no_patch),--no-patch,)
+
+# ==============================================================================
+# NON-INTERACTIVE ANTIGRAVITY CLI (AGY) TWO-PHASE WORKFLOW (PTY RUNNER)
+# ==============================================================================
+# Phase 1 (Investigation & OM Drafting in docs/v<VERSION>/prompt_initio.txt):
+#   make agy-inv om=om6 draft=tmp/draft_om6.md [model=gemini-4-argon-high] [effort=high]
+#
+# Phase 2 (Autonomous In-Place Execution, 4/4 QA Tollgate & Official Smoke-Run):
+#   make agy-run om=om6 [model=gemini-4-argon-high] [effort=high]
+#
+# Execution Rules:
+# - Default model is gemini-4-argon-high (effort=high). Override with model=...
+# - Pipeline smoke-runs triggered during Phase 2 always run through the official
+#   dispatcher (`make activate aliases="..." toi=uccle_churchill && make etl`)
+#   or stage executors (`exec_<stage>.py`).
+# - Dual timestamped PTY logs (clean stream .thinking.log & raw stream .raw.log):
+#   tmp/agy_logs/v<VERSION>_<om>_<inv|run>_<YYYYMMDD_HHMMSS>.{thinking,raw}.log
+# ==============================================================================
+agy-inv:
+	@if [ -z "$(om)" ] || [ -z "$(draft)" ]; then \
+		echo "❌ Usage: make agy-inv om=<om_slug> draft=<path_to_draft> [model=gemini-4-argon-high] [effort=high]"; exit 1; \
+	fi
+	@python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" \
+		$(if $(model),--model "$(model)",) \
+		$(if $(effort),--effort "$(effort)",)
+
+agy-run:
+	@if [ -z "$(om)" ]; then \
+		echo "❌ Usage: make agy-run om=<om_slug> [model=gemini-4-argon-high] [effort=high]"; exit 1; \
+	fi
+	@python3 tools/agy_run.py run --om "$(om)" \
+		$(if $(model),--model "$(model)",) \
+		$(if $(effort),--effort "$(effort)",)
