@@ -1,0 +1,18 @@
+# docs/v1.48/yaml/specs/global_arc/GLOBAL_ARC_20.yaml
+# VERSION ID: 06
+specifications:
+  - id: "GLOBAL-ARC-20"
+    perimeters:
+      - "build_entity_store"
+      - "build_entity_clipped_store"
+      - "filter_entity_store"
+      - "build_division_store"
+      - "build_road_magnets_res12"
+      - "snap_facade_entities_res12"
+      - "build_super_magnet_store"
+      - "compute_tt_matrix_res12"
+      - "build_wide_feature_table_res12"
+    title: "Vectorized Data Integration & Scalar UDF Purge"
+    description: "Les fonctions UDF à forte volumétrie traitent les données par blocs en utilisant des vecteurs natifs PyArrow (type='arrow') et le binaire WKB afin d'éviter la saturation du Garbage Collector."
+    implementation: "type=\"arrow\""
+    test_binding: "test_REG_FLT_SEM_01_places_bilevel.py, test_GLOBAL_ARC_31_code_deduplication.py"
