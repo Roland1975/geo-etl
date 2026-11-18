@@ -1,11 +1,12 @@
 # tests/global_arc/time_capsule/test_GLOBAL_ARC_04_strict_enforcement.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from pathlib import Path
+import re
 from unittest.mock import patch
 import pytest
 
-from main import freeze_run_artifacts
+from main import freeze_run_artifacts, get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.time_capsule.mixin_time_capsule import TimeCapsuleSuiteMixin
 
@@ -13,11 +14,12 @@ from tests.global_arc.time_capsule.mixin_time_capsule import TimeCapsuleSuiteMix
 class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
     """
     [GLOBAL-ARC-4], [GLOBAL-ARC-25] & [GLOBAL-ARC-35] Validates that 3 YAMLs, consolidated
-    run_dir/csv/*_cfg.csv with non-destructive stage overrides, and all HTMLs are frozen.
+    run_dir/csv/*_cfg.csv with non-destructive stage overrides, and all HTMLs/MDs are frozen.
     """
 
     def test_GLOBAL_ARC_04_time_capsule_strict_enforcement(self) -> None:
         run_dir = self.make_run_dir("ISO_TEST")
+        latest_ver = get_latest_doc_version()
         mock_pipeline, mock_specs, mock_contracts = self.mock_yaml_payloads()
 
         ssot_csv = Path("config/csv/ingest_overture_transit_cfg.csv")
@@ -30,7 +32,7 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
 
         with patch("main.build_consolidated_yaml", side_effect=[mock_pipeline, mock_specs]):
             with patch("main.ParquetContractValidator._load_yaml", return_value=mock_contracts):
-                freeze_run_artifacts(run_dir, self.config, "v1.47")
+                freeze_run_artifacts(run_dir, self.config, latest_ver)
 
         yaml_dir = run_dir / "yaml"
         assert (yaml_dir / "pipeline.yaml").exists()
@@ -51,9 +53,17 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert "CONSOLIDATED TIME CAPSULE CSV CONFIGS" in audit_txt
         assert "ingest_overture_transit.override.transit_route" in audit_txt
 
+        guide_files = sorted(Path("docs/guides").glob("*.md"))
+        assert 7 <= len(guide_files) <= 23, f"Expected between 7 and 23 guides, found {len(guide_files)}"
+        assert [int(g.name[:2]) for g in guide_files] == list(range(1, len(guide_files) + 1))
+
         html_dir = run_dir / "html"
         for expected_html in self.EXPECTED_HTML_FILES:
             assert (html_dir / expected_html).exists(), f"Missing {expected_html} in Time Capsule html/"
+        for g in guide_files:
+            assert re.match(r"^(0[1-9]|1[0-9]|2[0-3])_[a-z0-9_]+\.md$", g.name), f"Invalid guide name: {g.name}"
+            assert (html_dir / f"{g.stem}.html").exists(), f"Missing HTML for {g.name}"
+            assert (run_dir / "md" / g.name).exists(), f"Missing frozen Markdown for {g.name}"
 
         readme_html = (html_dir / "README.html").read_text(encoding="utf-8")
         assert "01_bare_metal_and_dood.html" in readme_html
@@ -63,10 +73,10 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         bad_cfg["ingest_overture_transit.schemas_cfg_csv"] = ssot_csv.as_posix()
         bad_cfg["ingest_overture_transit.override.unknown_schema"] = {"enabled": False}
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*unknown_schema"):
-            freeze_run_artifacts(self.make_run_dir("ISO_BAD_ROW"), bad_cfg, "v1.47")
+            freeze_run_artifacts(self.make_run_dir("ISO_BAD_ROW"), bad_cfg, latest_ver)
 
         bad_col_cfg = dict(self.config)
         bad_col_cfg["ingest_overture_transit.schemas_cfg_csv"] = ssot_csv.as_posix()
         bad_col_cfg["ingest_overture_transit.override.transit_route"] = {"non_existent_col": "NONE"}
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*non_existent_col"):
-            freeze_run_artifacts(self.make_run_dir("ISO_BAD_COL"), bad_col_cfg, "v1.47")
+            freeze_run_artifacts(self.make_run_dir("ISO_BAD_COL"), bad_col_cfg, latest_ver)

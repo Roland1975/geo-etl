@@ -1,11 +1,11 @@
 # docs/guides/01_bare_metal_and_dood.md
-# VERSION ID: 04
+# VERSION ID: 05
 
-# Bare-Metal Setup (`tuxedo1` & `tuxedo2`), Storage & Docker-out-of-Docker Reference
+# Bare-Metal Setup (`tuxedo1` & `tuxedo2`), Storage & Docker-out-of-Docker Reference (`v1.57`)
 
 ## 1. Distributed Hardware Architecture
-- **`tuxedo1` (Workstation / Thin Client)**: Runs VS Code UI (Remote-SSH) and local QGIS Desktop (reading GeoParquet outputs over CIFS/SMB)[cite: 1].
-- **`tuxedo2` (Headless Compute Server - `192.168.129.20`)**: AMD Ryzen 9 9950X (16 Physical Cores / 32 Threads) / 128 GB RAM (123.2 GiB usable)[cite: 1]. Runs SSH daemon, Docker Engine, `/datadisk` NVMe storage, and all containers (`geo-etl`, `valhalla`)[cite: 1].
+- **`tuxedo1` (Workstation / Thin Client)**: Runs VS Code UI (Remote-SSH) and local QGIS Desktop (reading GeoParquet outputs over CIFS/SMB).
+- **`tuxedo2` (Headless Compute Server - `192.168.129.20`)**: AMD Ryzen 9 9950X (16 Physical Cores / 32 Threads) / 128 GB RAM (123.2 GiB usable). Runs SSH daemon, Docker Engine, `/datadisk` NVMe storage, and all containers (`geo-etl`, `valhalla`).
 
 ### Step 1: Prepare `tuxedo2` (Headless Server)
 1. **System packages & SSH Server**:
@@ -30,7 +30,7 @@
    echo 'export COMPOSE_BAKE=false' >> ~/.profile
    ```
 5. **Expose `/datadisk` via Samba (for `tuxedo1` QGIS access)**:
-   Add to `/etc/samba/smb.conf` on `tuxedo2`[cite: 1]:
+   Add to `/etc/samba/smb.conf` on `tuxedo2`:
    ```ini
    [datadisk]
       path = /datadisk
@@ -40,7 +40,7 @@
       force user = roland
       force group = roland
    ```
-   Set Samba password and restart: `sudo smbpasswd -a roland && sudo systemctl restart smbd`[cite: 1].
+   Set Samba password and restart: `sudo smbpasswd -a roland && sudo systemctl restart smbd`.
 
 ### Step 2: Prepare `tuxedo1` (Client Workstation)
 1. **SSH Key-Based Authentication**:
@@ -48,7 +48,7 @@
    ssh-keygen -t ed25519
    ssh-copy-id roland@192.168.129.20
    ```
-   Configure `~/.ssh/config` on `tuxedo1`[cite: 1]:
+   Configure `~/.ssh/config` on `tuxedo1`:
    ```sshconfig
    Host tuxedo2
        HostName 192.168.129.20
@@ -56,11 +56,11 @@
        ForwardAgent yes
    ```
 2. **Mount `tuxedo2:/datadisk` via CIFS on `tuxedo1`**:
-   Add to `/etc/fstab`[cite: 1]:
+   Add to `/etc/fstab`:
    ```fstab
    //192.168.129.20/datadisk /datadisk cifs credentials=/home/roland/.smbcredentials,uid=1000,gid=1000,iocharset=utf8,_netdev,noperm 0 0
    ```
-3. **VS Code Extensions**: Install **Remote - SSH** (`ms-vscode-remote.remote-ssh`) and **Dev Containers** (`ms-vscode-remote.remote-containers`)[cite: 1].
+3. **VS Code Extensions**: Install **Remote - SSH** (`ms-vscode-remote.remote-ssh`) and **Dev Containers** (`ms-vscode-remote.remote-containers`).
 
 ### Step 3: Clone & Initialize Project on `tuxedo2`
 ```bash
@@ -74,20 +74,32 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
 
 ---
 
-## 2. Storage Architecture & `/datadisk` Layout
-* **Symlink Design**: `./data` points to `/datadisk/geo-etl-data`, protecting root OS disk space while keeping relative paths (`./data/...`) portable across Git and Docker[cite: 1].
-* **Directory Layout in `/datadisk/geo-etl-data/`**:
-  - `in/`: Raw inputs (`osm/2026-09-09/belgium.osm.pbf`, `gtfs/20261002`, `overture/2026-10-21.0/<dataset>/`) and `transit_baseline/`[cite: 1].
-  - `runs/`: Timestamped execution capsules (`ISO_<datetime>_<release>_<dataset>_<toi>/<idx>_<id>/`) and nightly LLM reports (`night_audits/`)[cite: 1].
-  - `valhalla_tiles/`: Mounted to `/custom_files` for compiled Valhalla routing tiles[cite: 1].
-* **Validation Sanctuary (`./tmp/`)**: `make export_validate` packages run logs, continuous TXT schema/sample audits, and Stage 99 cube reports into `tmp/validation_<run_id>.txt`[cite: 1].
+## 2. Storage Architecture & `/datadisk` Layout (`v1.57` — 20-Stage Canonical DAG)
+- **Symlink Design**: `./data` points to `/datadisk/geo-etl-data`, protecting root OS disk space while keeping relative paths (`./data/...`) portable across Git and Docker.
+- **Directory Layout in `/datadisk/geo-etl-data/`**:
+  - `in/`: Raw inputs (`osm/2026-09-09/belgium.osm.pbf`, `gtfs/20261002`, `overture/2026-10-21.0/<dataset>/`) and `transit_baseline/` (`transit_stop_baseline.parquet`, `transit_route_baseline.parquet`).
+  - `runs/`: Timestamped Time Capsule execution directories `ISO_<datetime>_<release>_<dataset>_<toi>/` across the **20-stage canonical DAG (`00` to `52`)** (`[GLOBAL-ARC-4]`, `[REG-GEN-SRC-01]`):
+    - `<idx:02d>_<id>/`: Stage output directory (e.g., `00_ingest_overture_transit/`, `18_build_road_magnets_res12/`, `19_snap_facade_entities_res12/`, `21_build_daas_index_res12/`, `25_build_pyramid_poles_nms/`, `35_route_valhalla_sparse_res11/`, `38_compute_tt_matrix_res12/`, `52_build_wide_feature_table_res12/`) containing:
+      - Stage output GeoParquet / Parquet files sorted in Z-Order (`[GLOBAL-ARC-50]`),
+      - `reports/01_report_*.txt` and `reports/audit_*.parquet` (Parquet-First analytical stage reports),
+      - `audit/audit_schema_<id>.txt` and `audit/audit_samples_<id>.txt` (continuous streamed pure-ASCII vertical schema and hydrated samples audit `[TOOL-AUDIT-00]`).
+    - `yaml/`: Consolidated `pipeline.yaml`, `specs.yaml`, and `parquet_contracts.yaml` frozen at run startup (`[GLOBAL-ARC-4]`).
+    - `csv/`: Consolidated `*_cfg.csv` (`13` parametric SSOT tables with non-destructive `<stage>.override.<pk>` rules applied by `consolidate_run_csv_configs`).
+    - `html/` & `md/`: Standalone Jinja2 HTML documentation (`pipeline.html`, `specs.html`, `parquet_contracts.html`, `configuration.html`, `README.html`, and all `01_*.html` .. `23_*.html` guides) plus frozen Markdown sources.
+    - `settings.ini`, `dag_routing_audit.txt`, and `execution.log`: Exact effective INI snapshot, upstream fallback routing table, and ANSI-stripped execution transcript.
+    - `night_audits/`: Automated nightly headless LLM audit reports (`[TOOL-DEVEX-04]`).
+  - `valhalla_tiles/`: Mounted to `/custom_files` for compiled Valhalla multimodal routing tiles.
+- **Workspace Metadata & Validation Sanctuary (`./tmp/`)**:
+  - `tmp/repo_tree.txt`: AST symbol tree and fractal line-budget map (`make tree`), synchronized and verified against `[REPO TREE DRIFT]` by `tools/audit_workspace.py` (`[GLOBAL-ARC-31]`, `[TOOL-DEVEX-04]`).
+  - `tmp/audit_report_<slug>.md`: Structured Markdown audit and mission closure reports persisted after every `make agy-run om=<slug>` session.
+  - `tmp/validation_<run_id>.txt`: Streamed validation bundle generated on demand via `make export_validate` (`[TOOL-DEVEX-01]`).
 
 ---
 
-## 3. Nightly Headless Auditor (`[TOOL-DEVEX-04]`) — Antigravity CLI (`agy`) OAuth & Cron Setup
+## 3. Nightly Headless Auditor & Antigravity CLI Workflow (`[TOOL-DEVEX-04]`)
 
 1. **One-Time Interactive OAuth Login (Google AI Ultra via `agy`)**:
-   Ensure `~/.gemini` is a directory on `tuxedo2`, start the container, and complete the interactive `agy` login & color scheme wizard once[cite: 1]:
+   Ensure `~/.gemini` is a directory on `tuxedo2`, start the container, and complete the interactive `agy` login & color scheme wizard once:
    ```bash
    mkdir -p ~/.gemini
    docker compose up -d --build geo-etl
@@ -95,18 +107,33 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
    # 1. Select "1. Google OAuth" and complete browser authentication.
    # 2. Press Enter on the color scheme onboarding screen until the chat prompt appears, then exit (Ctrl+C).
    ```
-   The OAuth credentials and `~/.gemini/antigravity-cli` state (`gemini-4-argon-high` with `--effort high`) are persisted on `tuxedo2` in `~/.gemini/`[cite: 1].
+   The OAuth credentials and `~/.gemini/antigravity-cli` state (`gemini-4-argon-high` with `--effort high`) are persisted on `tuxedo2` in `~/.gemini/`.
 
-2. **Manual Verification & Night Inbox**:
-   - Add optional architectural questions in `docs/night_questions.md`[cite: 1].
-   - Test a single mission or full audit[cite: 1]:
-     ```bash
-     make night-audit missions="mission_1,inbox"
-     make night-audit
-     ```
+2. **Fractal Nightly Mission Contracts (`config/nights_missions/`)**:
+   Nightly headless audits are governed by 6 modular YAML contracts loaded via `NightContractMixin.load_night_missions_contract()`:
+   - `00_defaults.yaml`: Default model (`gemini-4-argon-high`), thinking effort (`high`), and output directory (`night_audits`).
+   - `01_mission_1.yaml` .. `04_mission_4.yaml`: Specialized architectural, data-contract, Z-Order/scale-up, and anti-blind-mock audit missions.
+   - `05_inbox.yaml`: Dynamic Night Inbox processor reading active questions from `docs/night_questions.md`.
 
-3. **Automated Nightly Cron Job (`crontab -e` on `tuxedo2`)**:
-   Uses `make night-audit` (`docker exec -i` without `-t`) so `cron` executes cleanly without a TTY[cite: 1]:
+3. **Native Antigravity CLI Commands & QA Tollgate**:
+   ```bash
+   # 1. Synchronize 2-line headers, regenerate tmp/repo_tree.txt, and run the 4-stage QA Tollgate
+   #    (1. WORKSPACE + [REPO TREE DRIFT], 2. FRACTAL, 3. MYPY, 4. PYTEST)
+   python tools/sync_headers.py && make tree && make check-q
+
+   # 2. Calibrate docs/v${VERSION}/prompt_initio.txt from a draft brief (read-only investigation)
+   make agy-inv om=<om_slug> draft=<path_to_draft.md>
+
+   # 3. Execute the active Mission Brief in-place on disk with PTY telemetry and Markdown report
+   make agy-run om=<om_slug>
+
+   # 4. Run the Nightly Headless Auditor manually or on specific missions
+   make night-audit missions="mission_1,inbox"
+   make night-audit
+   ```
+
+4. **Automated Nightly Cron Job (`crontab -e` on `tuxedo2`)**:
+   Uses `make night-audit` (`docker exec -i` without `-t`) so `cron` executes cleanly without a TTY:
    ```cron
    0 2 * * * cd /home/roland/Projets/geo-etl && /usr/bin/make night-audit >> /datadisk/geo-etl-data/night_audit_cron.log 2>&1
    ```
@@ -117,9 +144,9 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
 
 | Symptom / Error | Probable Cause | Solution |
 | :--- | :--- | :--- |
-| `additional privileges requested: pass "--allow=fs.read=/tmp/devcontainercli-..."` | `docker buildx bake` blocks reading the temporary Dockerfile in `/tmp` during Rebuild[cite: 1]. | Export `COMPOSE_BAKE=false` in `~/.bashrc` and `~/.profile` on `tuxedo2`, and set `"updateRemoteUserUID": false` in `devcontainer.json`[cite: 1]. |
-| Valhalla volumes missing or mounted from `/home/roland` | `${PWD}` in Remote-SSH resolves to `$HOME` instead of the project folder[cite: 1]. | Set `HOST_PWD=/home/roland/Projets/geo-etl` in `.env` and use `HOST_PWD=${HOST_PWD}` in `docker-compose.yml`[cite: 1]. |
-| `permission denied at unix:///var/run/docker.sock` | Container lacks permissions on host Docker socket[cite: 1]. | Match `group_add` in `docker-compose.yml` with `stat -c '%g' /var/run/docker.sock` on `tuxedo2`, or run `sudo chmod 666 /var/run/docker.sock`[cite: 1]. |
-| Pipeline freezes at `0.39% CPU` with `450+ PIDs` during `build_entity_store`, `build_entity_clipped_store`, `topology_face_to_face`, `polyfill_isochrones`, or `smooth_isochrones` | `ProcessPoolExecutor` using default POSIX `fork()` in a multi-threaded DuckDB/PyArrow parent process[cite: 1]. | Always pass `mp_context=multiprocessing.get_context("spawn")` to `ProcessPoolExecutor` and set `pa.set_cpu_count(1)` inside workers (`[GLOBAL-ARC-48]`)[cite: 1]. |
-| `BrokenProcessPool` (OOM) | Worker duplication on `parent_h3_cell` or unthrottled per-worker `memory_limit`[cite: 1]. | Partition `smooth_isochrones` and `compute_metrics` on contiguous `origin_h3_cell` ranges (`[GLOBAL-ARC-50]`) and let `core/engine.py` cap worker RAM (`[GLOBAL-ARC-42]`)[cite: 1]. |
-| `the input device is not a TTY` during `cron` execution | `docker exec -it` invoked from a non-interactive `cron` daemon[cite: 1]. | Use `make night-audit` which routes through `EXEC_PY_HEADLESS` (`docker exec -i`)[cite: 1]. |
+| `additional privileges requested: pass "--allow=fs.read=/tmp/devcontainercli-..."` | `docker buildx bake` blocks reading the temporary Dockerfile in `/tmp` during Rebuild. | Export `COMPOSE_BAKE=false` in `~/.bashrc` and `~/.profile` on `tuxedo2`, and set `"updateRemoteUserUID": false` in `devcontainer.json`. |
+| Valhalla volumes missing or mounted from `/home/roland` | `${PWD}` in Remote-SSH resolves to `$HOME` instead of the project folder. | Set `HOST_PWD=/home/roland/Projets/geo-etl` in `.env` and use `HOST_PWD=${HOST_PWD}` in `docker-compose.yml`. |
+| `permission denied at unix:///var/run/docker.sock` | Container lacks permissions on host Docker socket. | Match `group_add` in `docker-compose.yml` with `stat -c '%g' /var/run/docker.sock` on `tuxedo2`, or run `sudo chmod 666 /var/run/docker.sock`. |
+| Pipeline freezes at `0.39% CPU` with `450+ PIDs` during `build_entity_store`, `build_entity_clipped_store`, or `snap_facade_entities_res12` | `ProcessPoolExecutor` using default POSIX `fork()` in a multi-threaded DuckDB/PyArrow parent process. | Always pass `mp_context=multiprocessing.get_context("spawn")` to `ProcessPoolExecutor` and set `pa.set_cpu_count(1)`, `pa.set_io_thread_count(1)`, and `PRAGMA threads=1` inside workers (`[GLOBAL-ARC-48]`). |
+| `BrokenProcessPool` (OOM) or memory spike during `snap_facade_entities_res12` or `build_wide_feature_table_res12` | Unbounded worker batch size, unsorted Parquet reads, or unthrottled per-worker `memory_limit`. | Use LPT-sorted `h3_res8` micro-batches (`r8_micro_batch_size = 4` `[GLOBAL-ARC-48]`), enforce physical Z-Order sorting on `h3_res12` / `origin_res11` (`[GLOBAL-ARC-50]`), and let `core/engine.py` cap worker RAM (`[GLOBAL-ARC-42]`). |
+| `the input device is not a TTY` during `cron` execution | `docker exec -it` invoked from a non-interactive `cron` daemon. | Use `make night-audit` which routes through `EXEC_PY_HEADLESS` (`docker exec -i`). |

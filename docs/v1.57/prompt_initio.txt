@@ -1,7 +1,7 @@
 # docs/v1.57/prompt_initio.txt
-# VERSION ID: 41
+# VERSION ID: 42
 ================================================================================
-[ META-PROMPT INITIO : LOT 9 : ARCHITECTURE MULTI-RÉGIMES EN 5 OM (9A..9E) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
+[ META-PROMPT INITIO : GUIDES VAGUE 1 (`guides_wave1_foundation_and_hypercube`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
 
@@ -10,213 +10,221 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-# ORDRE DE MISSION — LOT 9E (`lot9e_fix_critical_major_audit`) : REMÉDIATION CHIRURGICALE DES ANOMALIES DE L'AUDIT POST-LOT 9 (`3 CRITIQUE`, `5 MAJEUR`, `4 MINEUR`, `1 OBSERVATION`) & SCALABILITÉ NATIONALE BELGIQUE (`BE`)
+# ORDRE DE MISSION — GUIDES VAGUE 1 (`guides_wave1_foundation_and_hypercube`) : NETTOYAGE `docs/guides/`, ACTUALISATION DU SOCLE `01..03`, ADAPTATION DES TESTS TIME CAPSULE & RÉDACTION DES GUIDES CONCEPTUELS `04..07`
 
-## 0. Référentiel, Source de Vérité & Objectif Architectural
-1. **Rapport d'audit de référence** : lire intégralement **`tmp/audit_report_post_lot9_alignment.md`** (sections 1 à 6) avant toute édition.
-2. **Détection dynamique de version** : utiliser systématiquement `docs/v1.57/` (`docs/v${VERSION}/` via `get_latest_doc_version()`), sans jamais coder en dur un numéro de version dans le code ou les tests.
-3. **Exigence de clôture** : corriger de manière chirurgicale, *in-place* (zéro lot `.zip`, zéro `"SUIVANT"`), l'ensemble des **3 anomalies `CRITIQUE`**, **5 anomalies `MAJEUR`**, **4 écarts `MINEUR`** et **1 `OBSERVATION`** documentaire identifiés sur le run `brussels` (`ISO_20261118T192439`), tout en conservant `make check-q` (**`4/4 OK`**) et le respect strict des plafonds fractals (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`).
+## 0. Référentiel, Source de Vérité & Contraintes Impératives
+1. **Détection dynamique de version** : utiliser systématiquement `docs/v1.57/` (`docs/v${VERSION}/` via `get_latest_doc_version()`), sans jamais coder en dur un numéro de version dans le code ou les tests.
+2. **Périmètre strict (`Zéro modification de core/ ou config/`)** :
+   - **Aucune modification** n'est autorisée dans `core/`, `executors/` ou `config/`.
+   - Seuls sont modifiés/créés/supprimés : les fichiers sous `docs/guides/*.md`, les 2 fichiers de test Time Capsule (`tests/global_arc/time_capsule/mixin_time_capsule.py` et `tests/global_arc/time_capsule/test_GLOBAL_ARC_04_strict_enforcement.py`), la carte AST `tmp/repo_tree.txt` et le rapport final `tmp/audit_report_guides_w1.md`.
+3. **Garde-fous statiques sur `docs/guides/*.md`** :
+   - Chaque fichier `docs/guides/*.md` est audité par `tools/audit_workspace.py` (`mixin_line_header_auditor.py:105`) et `test_GLOBAL_ARC_31_guardrails.py:105` : il doit obligatoirement porter sur ses 2 premières lignes l'en-tête exact `# docs/guides/<nom_fichier>.md` et `# VERSION ID: XX`.
+   - Chaque fichier `docs/guides/*.md` est scanné par `test_GLOBAL_ARC_35_no_legacy_aliases.py:26` : il est **formellement interdit** d'y écrire un motif banni par `r"(alias_\d+__|alias_mapping|ALIAS_[A-Z_]+|assemble_metrics|\bsteps[./])"` (même à titre d'exemple historique).
+   - Chaque fichier `docs/guides/*.md` est compilé en HTML lors de `freeze_run_artifacts()` / `generate_html_docs()` via `tools/mixins/generate_docs/mixin_markdown_parser.py` et `mixin_markdown_tables.py` : utiliser un Markdown GFM propre (titres `#` à `####`, listes `-` ou `1.`, blocs de code ` ``` `, tableaux `| col | col |`).
 
 ---
 
-## 1. Chantier 1 — `[MAJEUR-04]`, `[MAJEUR-05]` & `[MINEUR-03]` : Marques Homonymes SSOT (`requires_brand_or_exact`), Propagation `has_explicit_brand`, Reclassification 3D `poi_imp` & Filtrage `grocery_store` (`Étapes 12, 19, 21, 25, 31`)
+## 1. Chantier 1 — Nettoyage de `docs/guides/` & Actualisation du Socle d'Infrastructure (`01` à `03`) post-Lot 9E (`v1.57`)
 
-1. **`config/csv/brands_affluence_cfg.csv` (`# VERSION ID: 03 -> 04`)** :
-   - Ajouter la colonne booléenne `requires_brand_or_exact` (avant `enabled` : `brand_pattern,affluence_tier,affluence_score,gravity_weight,fallback_basic_category,fallback_category,requires_brand_or_exact,enabled,contract_ref,code_entrypoint`).
-   - Positionner `requires_brand_or_exact = true` exclusivement sur les 9 motifs homonymes courts (`di`, `paul`, `casa`, `action`, `boss`, `levi`, `circus`, `kik`, `netto`) et `false` sur toutes les autres lignes (`158` lignes au total).
-2. **`config/contracts/contract_snap_facade_entities_res12.yaml` (`# VERSION ID: 02 -> 03`) & `core/sql/snap_facade_entities_res12/03_bosa_3d_and_final_tables.sql` (`# VERSION ID: 03 -> 04`, `<= 117/120L` — zone `NEAR`)** :
-   - Dans `contract_snap_facade_entities_res12.yaml`, ajouter la colonne `has_explicit_brand` (`BOOLEAN`) au contrat `super_magnet_features` (`25 -> 26` colonnes, après `has_bosa_address`).
-   - Dans `03_bosa_3d_and_final_tables.sql` :
-     - **`[MAJEUR-05]`** : Dans la CTE `poi_imp` (`ligne 21`), intégrer les **19 catégories débloquées au Lot 9A** dans le `CASE WHEN primary_cat IN (...)` :
-       - `'education'` : ajouter `'child_care_and_day_care', 'day_care_preschool', 'campus_building', 'educational_facility'` ;
-       - `'medical'` : ajouter `'physical_medicine_and_rehabilitation', 'physical_therapy', 'behavioral_or_mental_health_clinic', 'pediatric_clinic', 'vision_or_eye_care_clinic', 'primary_care_or_general_clinic', 'urgent_care_clinic', 'diagnostics_imaging_or_lab_service'` ;
-       - `'entertainment'` : ajouter `'sport_or_recreation_club', 'sports_and_recreation', 'sport_court', 'sport_field', 'playground', 'movie_theater'` ;
-       - `'transportation'` : ajouter `'parking_garage', 'park_and_ride', 'ev_charging_station'`.
-     - **`[MAJEUR-05]`** : Dans `base_3d` (`ligne 29`), remplacer `WHEN b.raw_subtype NOT IN ('residential', 'unclassified', '<NULL>', '') THEN b.raw_subtype` par `WHEN b.raw_subtype NOT IN ('residential', 'unclassified', '<NULL>', '') THEN COALESCE(NULLIF(pi.poi_cls, b.raw_subtype), 'unclassified')` afin d'éliminer les duplications redondantes `bld_medical__medical`, `bld_civic__civic`, `bld_entertainment__entertainment`, `bld_education__education`, `bld_transportation__transportation`.
-     - **`[MAJEUR-04]`** : Dans `unified` et le `SELECT` final de `{out_magnet_features_table}`, propager `(brand_name IS NOT NULL AND TRIM(brand_name) != '')::BOOLEAN AS has_explicit_brand` sur `POI` et `FALSE::BOOLEAN` sur `BUILDING`, `LAND_USE`, `ADDRESS`, `TRANSIT_STOP`.
-3. **Suppression des listes de 9 homonymes codées en dur dans les 4 fichiers (`[MAJEUR-04]`)** :
-   - `core/logic_filter_entity_store.py` (`# VERSION ID: 40 -> 41`) : projeter `(LOWER(TRIM(COALESCE(requires_brand_or_exact, 'false'))) = 'true') AS req_exact` depuis `tmp_cfg_brands_rescue`, remplacer `AND (p.has_explicit_brand OR p.clean_label = b.pat OR b.pat NOT IN {homonym_sql})` par `AND (NOT b.req_exact OR p.has_explicit_brand OR p.clean_label = b.pat)` et supprimer `homonym_sql`.
-   - `core/mixins/filter_entity_store/mixin_filter_2d_audit.py` (`# VERSION ID: 02 -> 03`) : projeter `(LOWER(TRIM(COALESCE(requires_brand_or_exact, 'false'))) = 'true') AS req_exact` depuis `tmp_cfg_brands_rescue`, remplacer `b.pat NOT IN {hom_s}` par `NOT b.req_exact` et supprimer `hom_s`.
-   - `core/logic_build_daas_index_res12.py` (`# VERSION ID: 02 -> 03`) & `core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql` (`# VERSION ID: 03 -> 04`, `<= 115/120L`) : dans `tmp_daas_pois`, utiliser `(COALESCE(f.has_explicit_brand, FALSE) OR rb.raw_brand IS NOT NULL)::BOOLEAN AS has_explicit_brand` ; dans `02_socio_and_super_magnet_index.sql`, projeter `(LOWER(TRIM(COALESCE(requires_brand_or_exact, 'false'))) = 'true') AS req_exact` et `TRIM(fallback_basic_category) AS fb_bc` depuis `tmp_cfg_brands_affluence`, et remplacer la liste en dur par `AND (NOT b.req_exact OR p.has_explicit_brand OR p.clean_label = b.pat OR p.primary_cat = b.fb_bc)`.
-   - `core/sql/build_pyramid_poles_nms/01_local_masses_and_ring3_scores.sql` (`# VERSION ID: 01 -> 02`, `<= 105/120L`) : projeter `(LOWER(TRIM(COALESCE(requires_brand_or_exact, 'false'))) = 'true') AS req_exact` et `TRIM(fallback_basic_category) AS fb_bc` depuis `tmp_cfg_brands_affluence_25`, inclure `primary_cat` et `BOOL_OR(COALESCE(has_explicit_brand, FALSE)) AS has_explicit_brand` dans `distinct_labels`, et remplacer la liste en dur par `AND (NOT b.req_exact OR l.has_explicit_brand OR l.clean_label = b.pat OR l.primary_cat = b.fb_bc)` (ce qui restitue le poids `gravity_weight = 1.40 / 1.70` aux enseignes suffixées telles que `"Action Etterbeek"`, `"Action Anderlecht"`, `"BOSS Store"`, `"Paul Sablon"`, `"Casa Docks"`).
-4. **`[MINEUR-03]` — Filtrage par enseigne de `poi_food_and_beverage_store__grocery_store` pour `supermarket_anchor` (`core/sql/prep_targets_0d_point/01_targets_0d_and_hygiene.sql` `# VERSION ID: 03 -> 04`, `<= 118/120L`)** :
-   - Dans `01_targets_0d_and_hygiene.sql`, propager `COALESCE(f.has_explicit_brand, FALSE)::BOOLEAN AS has_explicit_brand` dans `raw_0d` et ajouter dans le `CASE` de `is_hygiene_valid` (lorsque `{enable_hygiene_sql}` est vrai) la branche :
-     ```sql
-     WHEN r.tuple_slug = 'poi_food_and_beverage_store__grocery_store' THEN (
-         r.has_explicit_brand
-         OR REGEXP_MATCHES(r.low_name, 'delhaize|proxy|shop\s*&\s*go|carrefour|aldi|lidl|colruyt|okay|intermarch|spar|match|albert\s*heijn|jumbo|bio[- ]?planet|f[äa]rm|sequoia|delitraiteur|rob|picard|cora|makro|leader\s*price|netto|atac|tanger|supermarch|supermarkt')
+1. **Suppression physique des 5 anciens guides obsolètes (`git rm` / suppression disque)** :
+   - Supprimer immédiatement :
+     - `docs/guides/04_guide_topologie_passes_et_context_store.md`
+     - `docs/guides/05_guide_super_entity_store_et_topology_status.md`
+     - `docs/guides/10_division_store_and_h3_bridge.md`
+     - `docs/guides/11_ingestion_h3_clipping_and_filtering.md`
+     - `docs/guides/13_first_etl_leg_prerequisites_to_super_entity.md`
+2. **Actualisation de `docs/guides/01_bare_metal_and_dood.md` (`# VERSION ID: 04 -> 05`)** :
+   - Conserver l'architecture matérielle distribuée (`tuxedo1` thin client / `tuxedo2` `192.168.129.20` AMD Ryzen 9 9950X 16C/32T, 128 GB RAM, `/datadisk` NVMe) et actualiser les sections 2, 3 et 4 sur l'état `v1.57` post-Lot 9E :
+     - **Section 2 (`Storage Architecture & /datadisk Layout`)** : documenter la structure réelle d'une Time Capsule `data/runs/ISO_<datetime>_<release>_<dataset>_<toi>/` sur le DAG canonique à **20 étapes (`00` à `52`)** (`<idx:02d>_<id>/` contenant les GeoParquet de sortie, `reports/01_report_*.txt` + `reports/audit_*.parquet`, et `audit/audit_schema_<id>.txt` + `audit/audit_samples_<id>.txt` `[TOOL-AUDIT-00]`, ainsi que `yaml/`, `csv/`, `html/`, `md/`, `settings.ini`, `dag_routing_audit.txt` `[GLOBAL-ARC-4]`). Mentionner `tmp/repo_tree.txt` (`make tree`) et les rapports d'audit `tmp/audit_report_*.md`.
+     - **Section 3 (`Nightly Headless Auditor & Antigravity CLI Workflow [TOOL-DEVEX-04]`)** : documenter les contrats fractals `config/nights_missions/00_defaults.yaml` à `05_inbox.yaml`, ainsi que les commandes CLI `make agy-inv om=<slug> draft=<file>`, `make agy-run om=<slug>`, `make tree`, `make check-q` (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`) et `make night-audit`.
+     - **Section 4 (`Troubleshooting`)** : remplacer dans le tableau les anciens noms d'étapes supprimées (`topology_face_to_face`, `polyfill_isochrones`, `smooth_isochrones`, `compute_metrics`) par les étapes réelles de `v1.57` (`build_entity_store`, `build_entity_clipped_store`, `snap_facade_entities_res12` pour `ProcessPoolExecutor(mp_context="spawn")` `[GLOBAL-ARC-48]`, et partitionnement Z-Order `h3_res12` / `origin_res11` `[GLOBAL-ARC-50]`).
+3. **Actualisation de `docs/guides/02_concurrency_and_scale_up.md` (`# VERSION ID: 02 -> 03`)** :
+   - Remplacer intégralement l'ancienne matrice à 17 étapes (`v1.28`) par l'architecture de concurrence **`v1.57` post-Lot 9E à 20 étapes (`00` à `52`)** :
+     - **Section 1 (`Reference Hardware Profile`)** : afficher les valeurs exactes de `very_aggressive` dans `config/ini/00_global.ini` :
+       `{"cpu_max_workers": 30, "io_max_workers": 128, "spatial_batch_size_cpu": 10000, "spatial_batch_size_io": 500, "parquet_row_group_size": 100000, "max_memory_per_thread": "3GB", "max_memory_global": "96GB"}`.
+     - **Section 2 (`Taxonomy of a Worker`)** :
+       1. `ProcessPoolExecutor` (`mp_context="spawn"`, `[GLOBAL-ARC-48]`, `pa.set_cpu_count(1)`, `pa.set_io_thread_count(1)`, `PRAGMA threads=1`) : utilisé dans `build_entity_store` (`10`), `build_entity_clipped_store` (`11`) et `snap_facade_entities_res12` (`19`, micro-lots `h3_res8` triés par ordre LPT `r8_micro_batch_size = 4`).
+       2. `ThreadPoolExecutor` (`[GLOBAL-ARC-42]`, I/O HTTP Valhalla `/sources_to_targets`) : utilisé dans `route_valhalla_sparse_res11` (`35`) et `probe_regional_macro_routes` (`36`) avec `valhalla_io_workers = 16`, `valhalla_matrix_src_chunk = 50`, `valhalla_matrix_tgt_chunk = 100`.
+       3. Master DuckDB C++ Vectorisé (`PRAGMA threads = 30`, `PRAGMA memory_limit = '96GB'`, macros C++ bit-à-bit `h3_to_parent_macro`, Hash Joins $O(N)$ bornés sur `h3_res7` / `h3_res8` et fenêtres lat/lon, assemblage PyArrow Zero-Copy en étape `52` `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`).
+     - **Section 3 (`Asymmetric Thread & RAM Calculation Formula [GLOBAL-ARC-42]`)** : documenter `core/engine.py` avec `max_memory_global = 96GB`, `cpu_max_workers = 30`, `max_memory_per_thread = 3GB` $\Rightarrow$ `safe_gb = 3 GB` par worker (`30 x 3 GB = 90 GB` max) et nettoyage automatique de `data/temp_spill` à la fermeture (`[GLOBAL-ARC-23]`).
+     - **Section 4 (`Complete 20-Stage DAG Concurrency & Resource Matrix`)** : dresser la table complète des **20 étapes** dans l'ordre exact de `config/ini/00_global.ini` (`00` `ingest_overture_transit`, `10` `build_entity_store`, `11` `build_entity_clipped_store`, `12` `filter_entity_store`, `15` `build_division_store`, `18` `build_road_magnets_res12`, `19` `snap_facade_entities_res12`, `20` `compute_local_nuisances_res12`, `21` `build_daas_index_res12`, `30` `prep_origins_res11`, `25` `build_pyramid_poles_nms`, `31` `prep_targets_0d_point`, `32` `prep_targets_1d_line`, `33` `prep_targets_2d_single_street`, `34` `prep_targets_2d_multi_street`, `35` `route_valhalla_sparse_res11`, `36` `probe_regional_macro_routes`, `37` `backprop_tt_edges_res12`, `38` `compute_tt_matrix_res12`, `52` `build_wide_feature_table_res12`).
+     - **Section 5 (`Z-Order Spatial Sorting & Bounded Window Reachability [GLOBAL-ARC-50]`)** : documenter les clés de tri Z-Order validées par `core/audit/utils_contract_validator.py` (`h3_res12 ASC`, `origin_res11 ASC`, `target_res11 ASC`, `origin_res12 ASC`, etc.) et le fenêtrage `z_order_window_size = 50000` en étape `52`.
+4. **Actualisation de `docs/guides/03_valhalla_and_gtfs_baseline.md` (`# VERSION ID: 02 -> 03`)** :
+   - Remplacer la mention de l'ancien script supprimé `tools/gtfs_pruner.py` par l'architecture OOP actuelle `tools/build_transit_baseline.py` et ses 3 mixins (`GtfsPrunerMixin`, `GtfsQueriesMixin`, `GtfsExporterMixin` sous `tools/mixins/build_transit_baseline/`).
+   - Documenter le remplacement des cordes GTFS SNCB par les segments ferroviaires physiques Overture `standard_gauge` avec halo BBOX (`[REG-DL-01]`, `[REG-DL-02]`, `core/sql/ingest_overture_transit/01_sncb_rail_fallback.sql`).
+   - Documenter le garde-fou d'inclusion spatiale BBOX `toi <= dataset` lors de `make activate` (`[GLOBAL-CFG-2]`, `[TOOL-DEVEX-05]`).
+   - Mettre à jour la section de routage Valhalla sur le pipeline matriciel `v1.57` : appels HTTP `/sources_to_targets` en étapes `35` (`route_valhalla_sparse_res11`) et `36` (`probe_regional_macro_routes` + `/route` `multimodal` sur les sondes `transit_hub_probes_res9` vers le hub régional dynamique `nms_n3_urban_core_hub` / `sncb_rail`), puis synthèse analytique sans HTTP en étapes `37` (`backprop_tt_edges_res12`) et `38` (`compute_tt_matrix_res12`).
+
+---
+
+## 2. Chantier 2 — Adaptation des Tests Unitaires Time Capsule (`01_*.md` à `23_*.md`)
+
+1. **`tests/global_arc/time_capsule/mixin_time_capsule.py` (`# VERSION ID: 02 -> 03`, `<= 45/250L`)** :
+   - Remplacer la liste statique des 3 guides dans `EXPECTED_HTML_FILES` par une découverte dynamique sur `Path("docs/guides").glob("*.md")` :
+     ```python
+     EXPECTED_HTML_FILES = (
+         "pipeline.html",
+         "specs.html",
+         "parquet_contracts.html",
+         "configuration.html",
+         "README.html",
+         *tuple(f"{g.stem}.html" for g in sorted(Path("docs/guides").glob("*.md"))),
      )
      ```
-     Ainsi, seules les enseignes de supermarchés alimentent les cibles discrètes Niveau 0 `supermarket_anchor` (`targets_0d_point_res11.parquet`), tandis que les épiceries indépendantes restent agrégées dans les masses `STRATUM_1_PROXIMITY_R11` (`nms_n1_retail_daily`) et `STRATUM_2_QUARTER_R10` (`nms_n2_quarter_commercial`) à l'étape 25.
+2. **`tests/global_arc/time_capsule/test_GLOBAL_ARC_04_strict_enforcement.py` (`# VERSION ID: 05 -> 06`, `<= 85/250L`)** :
+   - Ajouter `import re` et vérifier dans `test_GLOBAL_ARC_04_time_capsule_strict_enforcement` que :
+     1. Les fichiers `guide_files = sorted(Path("docs/guides").glob("*.md"))` ont un cardinal compris entre `7` et `23` (`7 <= len(guide_files) <= 23`) ;
+     2. Chaque nom de fichier respecte strictement `re.match(r"^(0[1-9]|1[0-9]|2[0-3])_[a-z0-9_]+\.md$", g.name)` ;
+     3. Les préfixes numériques forment une **série continue sans trou depuis `01`** :
+        `assert [int(g.name[:2]) for g in guide_files] == list(range(1, len(guide_files) + 1))` ;
+     4. Chaque guide génère bien son fichier HTML `(html_dir / f"{g.stem}.html").exists()` et sa copie Markdown `(run_dir / "md" / g.name).exists()`.
 
 ---
 
-## 2. Chantier 2 — `[CRITIQUE-02]`, `[CRITIQUE-03]`, `[MINEUR-01]` & `[MINEUR-02]` : Suppression des Jointures Cartésiennes, Recalibration du Double Seuil Adaptatif Urbain/Rural & Pureté SSOT (`Étapes 25, 35, 36`)
+## 3. Chantier 3 — Rédaction des 4 Guides Conceptuels de la Vague 1 (`04` à `07`)
 
-1. **`config/csv/pyramid_strata_nms_cfg.csv` (`# VERSION ID: 01 -> 02`)** :
-   - Ajouter 2 colonnes SSOT avant `walk_s_m` :
-     - `rural_max_origins_res8` (`INTEGER` : plafond de densité urbaine du bloc `h3_res8` en nombre de cellules `origins_res11` habitées au-delà duquel la branche `RURAL_REL_RES8` est désactivée au profit de `URBAN_ABS`, fixé à `60` pour les 6 strates).
-     - `input_quota_groups_pipe` (`VARCHAR` : groupes fonctionnels `quota_group_slug` alimentant chaque strate NMS, éliminant les 6 blocs `UNION ALL` codés en dur dans `01_local_masses_and_ring3_scores.sql`) :
-       - `nms_n1_retail_daily` : `nms_n1_retail_daily|supermarket_anchor|pharmacy`
-       - `nms_n1_transit_hub_surface` : `nms_n1_transit_hub_surface|stop_bus_any|stop_tram_any`
-       - `nms_n2_quarter_commercial` : `nms_n2_quarter_commercial|supermarket_anchor`
-       - `nms_n2_health_care_local` : `nms_n2_health_care_local|pharmacy`
-       - `nms_n2_leisure_green_culture` : `nms_n2_leisure_green_culture|major_park`
-       - `nms_n3_urban_core_hub` : `*`
-2. **`core/sql/build_pyramid_poles_nms/01_local_masses_and_ring3_scores.sql` (`# VERSION ID: 01 -> 02`, `<= 105/120L`)** :
-   - **`[MINEUR-01]`** : Remplacer les 6 blocs `UNION ALL` codés en dur de `tmp_pyramid_cell_masses` (`lignes 87–110`) par une unique jointure déclarative sur `tmp_cfg_pyramid_strata_25 ps` :
-     ```sql
-     CREATE OR REPLACE TEMP TABLE tmp_pyramid_cell_masses AS
-     SELECT TRIM(ps.pole_stratum_slug)::VARCHAR AS pole_stratum_slug,
-         TRY_CAST(TRIM(ps.h3_res) AS SMALLINT) AS h3_res,
-         (CASE TRY_CAST(TRIM(ps.h3_res) AS INTEGER) WHEN 11 THEN w.h3_res11 WHEN 10 THEN w.h3_res10 ELSE w.h3_res9 END)::BIGINT AS cell_h3,
-         COUNT(*)::INTEGER AS entity_cnt, ROUND(SUM(w.w_raw), 4)::DOUBLE AS local_raw,
-         ROUND(SUM(w.w_aff), 4)::DOUBLE AS local_aff, ROUND(SUM(w.w_loco), 4)::DOUBLE AS local_loco
-     FROM tmp_pyramid_weighted_entities w
-     JOIN tmp_cfg_pyramid_strata_25 ps ON LOWER(TRIM(ps.enabled)) = 'true'
-       AND (TRIM(ps.input_quota_groups_pipe) = '*' OR list_contains(string_split(TRIM(ps.input_quota_groups_pipe), '|'), w.quota_group_slug))
-     WHERE (CASE TRY_CAST(TRIM(ps.h3_res) AS INTEGER) WHEN 11 THEN w.h3_res11 WHEN 10 THEN w.h3_res10 ELSE w.h3_res9 END) > 0
-     GROUP BY 1, 2, 3;
-     ```
-3. **`core/sql/build_pyramid_poles_nms/02_nms_election_and_origin_attach.sql` (`# VERSION ID: 01 -> 02`, `<= 118/120L`) & `core/mixins/build_pyramid_poles_nms/mixin_pyramid_nms_audit.py` (`# VERSION ID: 01 -> 02`)** :
-   - **`[CRITIQUE-03]`** : Dans `tmp_pyramid_nms_evaluated`, ajouter une CTE `orig_r8` agrégeant `{origins_res11_expr}` par `COALESCE(NULLIF(h3_res8, 0), h3_to_parent_macro(origin_res11, 8))::BIGINT AS h3_res8` pour compter `COUNT(DISTINCT origin_res11) AS n_orig_r11`, `COUNT(DISTINCT h3_to_parent_macro(origin_res11, 10)) AS n_orig_r10` et `COUNT(DISTINCT COALESCE(NULLIF(h3_res9, 0), h3_to_parent_macro(origin_res11, 9))) AS n_orig_r9`.
-   - Calculer `mean_raw_res8`, `mean_aff_res8` et `mean_loco_res8` sur **toutes** les cellules actives/habitées du bloc `h3_res8` (cellules à `0` incluses) :
-     `SUM(s.r3_score_loco) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8) / GREATEST(COUNT(*) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8), CASE WHEN s.h3_res = 11 THEN COALESCE(o8.n_orig_r11, 1) WHEN s.h3_res = 10 THEN COALESCE(o8.n_orig_r10, 1) ELSE COALESCE(o8.n_orig_r9, 1) END)::DOUBLE AS mean_loco_res8` (et idem pour `raw` et `aff`).
-   - Projeter dans `tmp_pyramid_nms_evaluated` le booléen `is_rural_block` :
-     `(COALESCE(o8.n_orig_r11, 0) <= COALESCE(TRY_CAST(TRIM(cfg.rural_max_origins_res8) AS INTEGER), 60) AND MAX(s.r3_score_loco) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8) < TRY_CAST(cfg.tau_med_urban AS DOUBLE))::BOOLEAN AS is_rural_block`.
-   - Conditionner la branche `RURAL_REL_RES8` dans `elected` (`02_nms_election_and_origin_attach.sql`) ET dans `_compute_table2_and_table3_rows` (`mixin_pyramid_nms_audit.py:105–106`) à `is_rural_block AND (sc / GREATEST(0.5, mr)) >= rel_res8_ratio`, ce qui ramène l'élection sur Bruxelles de `1,080` à **`~316` (`~308`) pôles élus (`~91%` `URBAN_ABS`)** tout en préservant l'élection rurale sur les blocs peu denses (`test_REG_VAL_08` et `uccle_churchill`).
-   - **`[CRITIQUE-02]`** : Dans `{out_elected_poles_table}` (`ligne 108`), remplacer le `LEFT JOIN` cartésien `FROM elected e LEFT JOIN {origins_res11_expr} o ON o.origin_res11 IS NOT NULL AND o.origin_res11 > 0` par un **Hash Join $O(N)$ borné sur le parent `h3_res7`** :
-     ```sql
-     FROM elected e LEFT JOIN {origins_res11_expr} o ON h3_to_parent_macro(o.origin_res11, 7) = h3_to_parent_macro(e.cell_h3, 7)
-     ```
-     réduisant le volume de jointure national Belgique (`BE`) de `22.5 milliards` à `< 150,000` lignes (`0` pôle orphelin, exécution `< 0.2s` au lieu de `15.8s`).
-4. **`[CRITIQUE-02]` (Étape 35) — Pré-sélection Spatiale K-NN Bornée par Fenêtre Lat/Lon (`core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql` `# VERSION ID: 04 -> 05`, `<= 115/120L`)** :
-   - Dans `blk_centers`, calculer `AVG(lat) AS b_lat, AVG(lon) AS b_lon` en plus de `bx, by`.
-   - Ajouter `grp_cnt AS (SELECT quota_group_slug, COUNT(DISTINCT anchor_res11) AS n_anchors FROM tmp_unified_entity_targets GROUP BY 1)`.
-   - Dans `best_ent_anchor`, remplacer `FROM blk_centers bc CROSS JOIN tmp_unified_entity_targets u` par :
-     ```sql
-     FROM blk_centers bc
-     JOIN tmp_unified_entity_targets u
-       ON (ABS(u.lat - bc.b_lat) <= 0.35 AND ABS(u.lon - bc.b_lon) <= 0.50)
-       OR u.quota_group_slug IN (SELECT quota_group_slug FROM grp_cnt WHERE n_anchors <= 50)
-     ```
-5. **`[MINEUR-01]` & `[MINEUR-04]` (Étape 36) — Colonne SSOT `is_macro_regional_target` & Hub Régional Dynamique (`config/csv/routing_tuples_cfg.csv` `# VERSION ID: 06 -> 07`, `core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql` `# VERSION ID: 05 -> 06`, `core/logic_probe_regional_macro_routes.py` `# VERSION ID: 03 -> 04`, `<= 346/350L`)** :
-   - Dans `config/csv/routing_tuples_cfg.csv`, ajouter la colonne booléenne `is_macro_regional_target` (avant `enabled` : `true` pour les tuples actifs ayant `quota_group_slug IN ('sncb_rail', 'hospital', 'town_hall', 'highway_motorway_onramp', 'highway_motorway_axis', 'highway_primary_road', 'highway_secondary_road', 'nms_n3_urban_core_hub')`, `false` ailleurs).
-   - Dans `01_macro_parents_and_targets.sql:39–49`, remplacer le `CASE` codé en dur par :
-     ```sql
-     CASE WHEN LOWER(TRIM(COALESCE(cfg.is_macro_regional_target, 'false'))) = 'true'
-          THEN REPLACE(REPLACE(TRIM(cfg.quota_group_slug), 'highway_motorway_axis', 'motorway_onramp'), 'highway_', '')
-          ELSE NULL END::VARCHAR AS macro_cat,
-     ```
-   - Dans `core/logic_probe_regional_macro_routes.py` (`process_regional_macro_routes`), résoudre dynamiquement pour chaque `parent_res9` le hub régional le plus proche (`macro_cat IN ('nms_n3_urban_core_hub', 'sncb_rail')` dans `tmp_macro_unique_targets` situé à `> 500m`, ordonné par `(macro_cat = 'nms_n3_urban_core_hub') DESC, d2 ASC`), avec fallback sur `(central_hub_lat, central_hub_lon)` de `probe_regional_macro_routes.ini`.
+Chaque guide doit être rédigé en français technique précis (avec les identifiants de colonnes, tables, fonctions, fichiers et tags `[GLOBAL-ARC-X]` / `[REG-X]` / `[TOOL-X]` exacts en anglais), directement extrait des fichiers réels du dépôt :
+
+### 3.1. `docs/guides/04_glossaire_acronymes.md` (`# VERSION ID: 01`)
+Organiser le glossaire en 4 sections thématiques couvrant l'intégralité des acronymes et concepts du moteur `v1.57` :
+1. **Gouvernance, Architecture & Exécution (`SSOT`, `1NF`, `CQRS`, `DAG`, `AST / Fractal`, `Z-Order`)** :
+   - **`SSOT` (*Single Source of Truth*)** : gouvernance tripartite unifiant `config/contracts/*.yaml` (`28` contrats YAML), `config/csv/*_cfg.csv` (`13` tables CSV paramétriques) et `docs/v1.57/yaml/` (`pipeline/*.yaml` & `specs/**/*.yaml`), synchronisée par `test_GLOBAL_ARC_30_*` et figée dans chaque Time Capsule (`[GLOBAL-ARC-4]`, `[GLOBAL-ARC-30]`).
+   - **`1NF` (*First Normal Form* / Schéma Relationnel Plat `[GLOBAL-ARC-45]`)** : interdiction de tout `STRUCT`, tableau imbriqué ou `UNNEST` dans le sous-graphe de routage et de matrices (`étapes 25, 30..38 et 52`), garantissant l'absence de *Vector Capacity Skew* DuckDB et la déduplication exacte par `entity_id` (`DISTINCT_ENTITY_ID`).
+   - **`CQRS` (*Command Query Responsibility Segregation* `[GLOBAL-ARC-34]`)** : découplage entre le moteur d'exécution ETL (`geo-etl`, écriture des GeoParquet et des rapports continus `reports/` & `audit/`) et l'exploitation analytique en lecture seule (`WideTableQueryEngine` dans `core/logic_wide_query.py` et dépôt `geo-etl-qa`).
+   - **`DAG` (*Directed Acyclic Graph* `[GLOBAL-CFG-2]`, `[REG-GEN-SRC-01]`)** : graphe canonique à **20 étapes (`00` à `52`)** déclaré dans `config/ini/00_global.ini`, découplant l'indice d'affichage base-10 (`idx`) de la clé primaire immuable (`id`) et résolvant dynamiquement les entrées amont via `load_<dep>_current_run` (`core/utils/dag/dag_dep_resolver.py`).
+   - **`AST / Fractal` (`[GLOBAL-ARC-31]`, `[TOOL-DEVEX-04]`)** : architecture micro-modulaire limitant la taille des fichiers (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`), imposant des mixins orthogonaux (`1 <= count(def) <= 4`, zéro `def` imbriqué) et maintenant la carte symbolique AST `tmp/repo_tree.txt` via `make tree` / `tools/audit_workspace.py`.
+   - **`Z-Order` (*Courbe de remplissage spatial H3* `[GLOBAL-ARC-50]`)** : tri physique obligatoire des fichiers GeoParquet selon l'indice entier 64 bits H3 (`ORDER BY h3_res12 ASC`, `origin_res11 ASC`, `target_res11 ASC`, `origin_res12 ASC`), exploitant la localité spatiale des préfixes binaires H3 pour activer le *Zone Map Data Skipping* Parquet et le fenêtrage `z_order_window_size = 50000` en étape `52`.
+2. **Grille Spatiale Multi-Résolution & Réconciliation Topologique (`H3 Res 8..12` & `Res 15`, `BOSA`, `GTFS`)** :
+   - **`H3 Res 8..12` (et `Res 15`)** : table complète du rôle exact de chaque résolution H3 dans le pipeline :
+     - `Res 7` : clé de Hash Join borné $O(N)$ (`h3_to_parent_macro(..., 7)`) pour le rattachement des pôles NMS aux origines `Res 11` (étape `25`) et la couture diffuse en étape `52` ;
+     - `Res 8` : grain des micro-lots de travail LPT (`snap_facade_entities_res12`), du halo de nuisances (`h3_res8_halo_ring_k = 1` en étape `20`), de l'évaluation adaptative Urbain/Rural (`mean_*_res8`, `rural_max_origins_res8 = 60` en étape `25`) et des blocs d'appel matriciel Valhalla (`route_valhalla_sparse_res11`) ;
+     - `Res 9` : résolution active (`active_h3_resolution = 9`) du découpage géométrique (`étape 11`), du pont administratif (`division_h3_res9_bridge.parquet` en étape `15`), de la morphologie urbaine 3D et canopée DaaS (`H3_RES9_LOCAL` en étape `21`), des pôles métropolitains `LEVEL_3_RES9_RING3` (`nms_n3_urban_core_hub` en étape `25`) et du routage macro régional (`probe_regional_macro_routes` en étape `36`) ;
+     - `Res 10` : grain de l'anneau socio-commercial DaaS (`H3_RES10_RING3` en étape `21`), des pôles de quartier `LEVEL_2_RES10_RING3` (`nms_n2_*` en étape `25`) et de la couronne `R3` de débordement des grands polygones 2D (`area_overflow_m2 = 25000` en étapes `33..34`) ;
+     - `Res 11` : grain des ancres routières d'origine (`origins_res11.parquet` en étape `30`), des pôles de proximité `LEVEL_1_RES11_RING3` (`nms_n1_*` en étape `25`), des cibles `0D/1D/2D` (`étapes 31..34`) et du graphe routé sparse (`sparse_edges_res11.parquet` en étape `35`) ;
+     - `Res 12` : atome spatial de référence (`~300 m²`, arête `~9.4 m`) des aimants de voirie `1:1` (`road_magnets_res12.parquet` en étape `18`), du rattachement de façades (`super_magnet_features.parquet`, `magnet_bosa_stats_res12.parquet`, `building_3d_bosa_res12.parquet` en étape `19`), des nuisances (`magnet_nuisances_res12.parquet` en étape `20`), du DaaS Index (`super_magnet_index.parquet`, `63` cols en étape `21`), des arêtes rétro-propagées (`res12_tt_edges.parquet` en étape `37`), de la matrice de centralité (`res12_tt_matrix.parquet`, `75` cols en étape `38`) et des tables larges duales (`wide_feature_bool_res12.parquet` & `wide_feature_count_res12.parquet` en étape `52`) ;
+     - `Res 15` : grain sub-métrique (`~0.9 m²`) de la déduplication vectorisée anti-empilement des points (`dedup_points_h3_res = 15` en étape `12`, `[REG-FLT-DEDUP-01]`, `[REG-FLT-DEDUP-02]`).
+   - **`BOSA` (*Best Address / Référentiel Fédéral Belge des Adresses et Unités*)** : réconciliation spatiale et lexicale FR/NL (`via_facade` $\le 15\text{ m}$ + `direct_pt` $\le 8\text{ m}$ en étape `19`), verrou résidentiel anti-clonage (`min_bosa_units_lock_res = 2`, `min_bosa_addrs_lock_res = 2`), et cascade 3D d'estimation des étages et logements (`default_floor_height_m = 3.2`, `gross_area_per_unit_m2 = 95.0`).
+   - **`GTFS` (*General Transit Feed Specification* `[REG-GTFS-01]`, `[REG-GEN-DAT-01]`, `[REG-DL-02]`)** : consolidation des 4 opérateurs belges (`STIB`, `TEC`, `De Lijn`, `SNCB`), préfixage strict `<operator>_`, patch calendaire universel `20250101..20301231`, et substitution des cordes ferroviaires SNCB par les voies Overture `standard_gauge`.
+3. **Gravité Commerciale, Enseignes & Pyramide Multi-Échelle (`Discount`, `Affluence`, `Locomotive`, `gravity_weight`, `NMS`, `Variante B`)** :
+   - **`Discount`, `Affluence`, `Locomotive` & `gravity_weight` (`config/csv/brands_affluence_cfg.csv`, `[REG-SUPER-02]`)** :
+     - Dictionnaire SSOT de `158` motifs d'enseignes classés en 4 niveaux (`affluence_tier`) : `DISCOUNT` (ex. `action`, `aldi`, `lidl`, `zeeman`, `kik`, `netto` : `affluence_score` $\in [1.0, 1.5]$, `gravity_weight` $\in [0.80, 1.70]$), `STANDARD` (`affluence_score` $\in [2.0, 2.8]$, `gravity_weight` $\in [0.85, 1.85]$), `PREMIUM` (`affluence_score` $\in [3.0, 4.2]$, `gravity_weight` $\in [1.10, 1.90]$), `LUXURY` (`affluence_score` $\in [4.5, 5.0]$, `gravity_weight` $\in [1.40, 1.75]$).
+     - Définition exacte des 3 coefficients :
+       1. **`affluence_score`** ($\in [1.0, 5.0]$, neutre `score_neutral = 2.5`) : indice de positionnement socio-commercial alimentant `brand_affluence_mean_r9`, `brand_discount_share_r9`, `brand_premium_share_r9` (étape `21`) et la pondération `w_aff = affluence_score / 2.5` (étape `25`).
+       2. **`gravity_weight`** ($\in [0.80, 2.50]$, défaut `1.0`) : multiplicateur d'attractivité gravitaire dissociant le pouvoir d'attraction spatial d'une enseigne de son positionnement prix (ex. un hypermarché ou un discounter structurant comme `colruyt`, `carrefour`, `delhaize`, `ikea`, `decathlon`, `action` possède un `gravity_weight` élevé $\ge 1.50$ malgré un tier `DISCOUNT` ou `STANDARD`).
+       3. **`Locomotive`** : enseigne structurante à fort pouvoir générateur de flux, caractérisée dans le moteur par `gravity_weight >= 1.50` (`brand_locomotive_count_r9` en étape `21` et pondération `w_loco = gravity_weight` dans `r3_score_loco` en étape `25`).
+       4. **Garde-fou d'homonymie (`requires_brand_or_exact`)** : booléen positionné à `true` sur les 9 motifs courts homonymes (`di`, `paul`, `casa`, `action`, `boss`, `levi`, `circus`, `kik`, `netto`) exigeant `has_explicit_brand = TRUE` ou l'égalité exacte du libellé nettoyé `clean_label = pat` (ou `primary_cat = fallback_basic_category`).
+   - **`NMS` (*Non-Maximum Suppression* `[REG-VAL-08]`, étape `25` `build_pyramid_poles_nms`)** :
+     - Agrégation radiale sur disque H3 de rayon `ring_k = 3` ($37$ hexagones) avec décroissance `ring_weights_pipe = 1.00|0.70|0.40|0.20` :
+       $$S_{\text{loco}}(c) = \sum_{d=0}^{3} w_d \sum_{e \in \text{Ring}_d(c)} \text{gravity\_weight}(e)$$
+     - Élection des maxima locaux stricts sur voisinage `nms_k = 3` (`is_local_max = TRUE`, bris d'égalité déterministe par `(r3_score_loco DESC, local_loco DESC, cell_h3 ASC)`) filtrés par le **Double Seuil Adaptatif Urbain/Rural** (`URBAN_ABS` si `r3_score_loco >= tau_med_urban`, ou `RURAL_REL_RES8` si `is_rural_block AND r3_score_loco / GREATEST(0.5, mean_loco_res8) >= rel_res8_ratio` sous le plancher `r3_score_loco >= tau_abs_floor`).
+   - **`Variante B` (*Architecture Hybride à Deux Régimes de Routage* `[REG-VAL-08]`)** :
+     - Combinaison du routage individuel K-NN pour les équipements structurants discrets (`STRATUM_0_DISCRETE_POLE`, `51` tuples / `21` groupes) et du routage vers les pôles d'agrégation pyramidaux NMS (`STRATUM_1_PROXIMITY_R11`, `STRATUM_2_QUARTER_R10`, `STRATUM_3_CATCHMENT_R9`, `6` strates NMS) complété en étape `52` par la couture diffuse rattachant `100%` des entités diffuses `N1/N2/N3` à l'`anchor_res12` de leur pôle NMS élu le plus proche pour le calcul des compteurs `macro_cat_*`.
+4. **Routage Multimodal, Rétro-Propagation & Matrices DaaS (`DaaS`, `K-NN`)** :
+   - **`DaaS` (*Data-as-a-Service*)** : les deux tables maîtresses d'indicateurs prêts pour le Machine Learning et l'évaluation immobilière au grain `h3_res12` :
+     1. `super_magnet_index.parquet` (étape `21`, `63` colonnes pilotées par `daas_variables_cfg.csv` : morphologie 3D BOSA, stress/calme routier, canopée `true_canopy_ratio`, structure commerciale `brands_affluence_cfg.csv`, entropie de Shannon, mixité socio-POI `H3_RES10_RING3` et scores synthétiques `daas_score_*`) ;
+     2. `res12_tt_matrix.parquet` (étape `38`, `75` colonnes pilotées par `wide_daas_kpis_cfg.csv` : temps d'accès multimodaux `tt1_*`, `tt2_*`, `tt3_*`, `delta_tt21_*`, distances locales et 4 familles de ratios).
+   - **`K-NN` (*K-Nearest Neighbors* par `quota_group_slug` `[REG-VAL-07]`, `[REG-VAL-08]`)** : pré-sélection et filtrage des cibles par groupe fonctionnel à hauteur de `knn_quota + knn_safety_margin` avant la déduplication des ancres `anchor_res11`, éliminant tout effet d'ombrage (*shadowing*) entre catégories co-localisées.
 
 ---
 
-## 3. Chantier 3 — `[CRITIQUE-01]`, `[MAJEUR-01]`, `[MAJEUR-03]`, `[MINEUR-01]`, `[MINEUR-02]` & `[MINEUR-04]` : Étape `38` (`compute_tt_matrix_res12`)
-
-1. **`config/csv/wide_daas_kpis_cfg.csv` (`# VERSION ID: 04 -> 05`)** :
-   - **`[MINEUR-02]`** : Aligner `floor_or_cap_val` de `0.5` à `1.0` sur `gravity_scale_ratio_n1_n2` et `gravity_scale_ratio_n2_n3` (lignes 36, 119 et 120) en cohérence avec `GREATEST(1.0, ...)` de l'étape 25.
-2. **`core/sql/compute_tt_matrix_res12/01_targets_and_parents.sql` (`# VERSION ID: 08 -> 09`, `<= 102/120L`)** :
-   - **`[CRITIQUE-01]`** : Ajouter `entity_weight` dans `raw_targets` (`1::INTEGER AS entity_weight` pour `targets_0d..2d`, `{magnet_features_expr}` et `{hw_targets_expr}`, et `GREATEST(1, COALESCE(p.entity_count_in_ring3, 1))::INTEGER AS entity_weight` pour `{elected_poles_expr} p`, en excluant `WHERE entity_role != 'NMS_POLE'` de `{targets_0d_expr}` lorsque `{elected_poles_expr}` est non vide afin d'utiliser le poids `entity_count_in_ring3` de `{elected_poles_expr}`).
-   - Dans `classified` (`ligne 81`), activer `is_food_slug` sur `nms_n1_retail_daily` :
-     `TRIM(cfg.quota_group_slug) IN ('supermarket_anchor', 'nms_n1_retail_daily')::BOOLEAN AS is_food_slug` et projeter `MAX(rt.entity_weight)::INTEGER AS entity_weight`.
-   - **`[MAJEUR-01]`** : Dans la branche `{magnet_features_expr} f` de `raw_targets` (`lignes 61–66`), interdire toute ré-injection de tuples `STRATUM_0_DISCRETE_POLE` déjà routés ou soumis à l'hygiène souveraine :
-     ```sql
-     WHERE COALESCE(f.primary_cat, '') != 'green_space_unnamed'
-       AND f.tuple_slug NOT IN ('poi_hospital__hospital', 'poi_government_office__town_hall', 'poi_government_office__government_office')
-       AND NOT EXISTS (
-           SELECT 1 FROM (
-               SELECT tuple_slug FROM {targets_0d_expr}
-               UNION ALL SELECT tuple_slug FROM {targets_1d_expr}
-               UNION ALL SELECT tuple_slug FROM {targets_2d_s1_expr}
-               UNION ALL SELECT tuple_slug FROM {targets_2d_sn_expr}
-           ) t WHERE t.tuple_slug = f.tuple_slug
-       )
-     ```
-     (Élimine les `78` faux hôpitaux/mairies/bureaux gouvernementaux en étape 38 tout en préservant les tests unitaires à `targets_0d` partiel).
-3. **`core/sql/compute_tt_matrix_res12/02_tt_matrix_and_edges.sql` (`# VERSION ID: 08 -> 09`, `<= 108/120L`)** :
-   - **`[MINEUR-01]`** : Dans `transit_fallback` (`ligne 54`), remplacer la liste de 7 `cat_key` codée en dur par une sous-requête dynamique sur `tmp_cfg_wide_daas_kpis_38` :
-     ```sql
-     AND eb.cat_key IN (SELECT DISTINCT TRIM(target_group_or_slug) FROM tmp_cfg_wide_daas_kpis_38 WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(routing_mode) = 'transit' AND TRIM(target_group_or_slug) NOT IN ('NONE', 'central_hub'))
-     ```
-   - **`[CRITIQUE-01]`** : Dans `food_entities` et `grav` (`lignes 88–96`), propager `MAX(f.entity_weight) AS entity_weight` et pondérer la gravité de Hansen par `SUM(entity_weight * EXP(-{hansen_beta} * tt_sec))::DOUBLE AS gravity_food_walk`.
-4. **`core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql` (`# VERSION ID: 04 -> 05`, `<= 118/120L`)** :
-   - **`[MAJEUR-03]`** :
-     - Aligner `d1_campus_walk_m` (`ligne 13`) sur `cat_key IN ('edu_higher_university', 'hospital')` (cohérent avec `dist_campus_perim_m` de l'étape 20) et projeter `MIN(euclid_dist_m) FILTER (WHERE mode = 'pedestrian' AND cat_key IN ('edu_higher_university', 'hospital') AND rk = 1) AS eu_campus_m`.
-     - Aligner `d1_park_walk_m` (`ligne 10`) sur le périmètre des espaces verts publics accessibles `cat_key IN ('major_park', 'nms_n2_leisure_green_culture')` et projeter `MIN(euclid_dist_m) FILTER (WHERE mode = 'pedestrian' AND cat_key IN ('major_park', 'nms_n2_leisure_green_culture') AND rk = 1) AS eu_park_m`.
-     - Calculer `barrier_ratio_park_walk` et `barrier_ratio_campus_walk` (`lignes 106–107`) via :
-       ```sql
-       ROUND(GREATEST(1.0, COALESCE(p.d1_park_walk_m, m.dist_park_perim_m) / GREATEST({barrier_floor_m}, m.dist_park_perim_m, COALESCE(p.eu_park_m, {barrier_floor_m}))), 2)::DOUBLE AS barrier_ratio_park_walk,
-       ROUND(GREATEST(1.0, COALESCE(p.d1_campus_walk_m, m.dist_campus_perim_m) / GREATEST({barrier_floor_m}, LEAST(m.dist_campus_perim_m, COALESCE(p.eu_campus_m, m.dist_campus_perim_m)))), 2)::DOUBLE AS barrier_ratio_campus_walk,
-       ```
-   - **`[MINEUR-04]`** : Dans les 4 ratios `modal_*` (`lignes 101–104`), ne jamais utiliser `COALESCE(tc1, au1)` au numérateur (qui écrase le ratio à `1.00` en l'absence d'offre TC) : utiliser `COALESCE(p.n3_uc_tc1, 1800)`, `COALESCE(p.n3_uc_bk1, 1800)`, `COALESCE(p.sn_tc1, p.sn_wk1, 1800)` et `COALESCE(p.ho_tc1, 1800)`.
+### 3.2. `docs/guides/05_hypercube_4_axes_6_modalites.md` (`# VERSION ID: 01`)
+Formaliser le **modèle mathématique de l'Hypercube Analytique Creux (`4 Axes × 6 Modalités`)** gouvernant les étapes `25`, `31..38` et `52` :
+1. **Définition Formelle du Tenseur Creux $\mathcal{H}$** :
+   - Exprimer l'espace conceptuel comme le produit cartésien des **4 Axes structurels** $(A_1 \times A_2 \times A_3 \times A_4)$ modulé par les **6 Modalités orthogonales** $(M_1 \times M_2 \times M_3 \times M_4 \times M_5 \times M_6)$.
+2. **Détail Exhaustif des 4 Axes Structurels (avec toutes les énumérations réelles des CSV)** :
+   - **Axe 1 — Niveau d'Échelle Spatiale (`level_id`)** :
+     - Niveau 0 (`LEVEL_0_DISCRETE_RES12_RES11` : aimant local `h3_res12` et ancre routière `origin_res11`) ;
+     - `LEVEL_1_RES11_RING3` (`h3_res = 11`, `ring_k = 3`, `nms_k = 3`, $37$ cellules `Res 11`, rayon $\sim 100\text{ m}$) ;
+     - `LEVEL_2_RES10_RING3` (`h3_res = 10`, `ring_k = 3`, `nms_k = 3`, $37$ cellules `Res 10`, rayon $\sim 250\text{ m}$) ;
+     - `LEVEL_3_RES9_RING3` (`h3_res = 9`, `ring_k = 3`, `nms_k = 3`, $37$ cellules `Res 9`, rayon $\sim 600\text{ m}$).
+   - **Axe 2 — Strate de Routage (`routing_stratum`, 5 valeurs de `_VALID_ROUTING_STRATA` + strate synthétique d'audit)** :
+     - `STRATUM_0_NON_ROUTED` (`420` tuples) ;
+     - `STRATUM_0_DISCRETE_POLE` (`51` tuples) ;
+     - `STRATUM_1_PROXIMITY_R11` (`35` tuples) ;
+     - `STRATUM_2_QUARTER_R10` (`267` tuples) ;
+     - `STRATUM_3_CATCHMENT_R9` (`22` tuples) ;
+     - (+ `MACRO_GROUP_CONSOLIDATED` pour les `9` groupes `macro_cat_*` en étape `52`).
+   - **Axe 3 — Groupe Fonctionnel (`quota_group_slug` & `macro_feature_group`)** :
+     - Énumérer les **`27` `quota_group_slug` actifs** (et `'NONE'`) répartis par strate, ainsi que les **`9` `macro_feature_group`** (`macro_cat_education`, `macro_cat_grocery`, `macro_cat_healthcare`, `macro_cat_highway_access`, `macro_cat_park`, `macro_cat_public_transit`, `macro_cat_quarter_commercial`, `macro_cat_restaurant_all`, `macro_cat_urban_core`, et `'NONE'`).
+   - **Axe 4 — Famille de Métriques & Ratios (`calc_rule_enum` dans `wide_daas_kpis_cfg.csv`, `75` colonnes)** :
+     - Documenter les **11 valeurs exactes de `calc_rule_enum`** et détailler les formules SQL exactes (`02_tt_matrix_and_edges.sql` & `03_tt_matrix_pivot.sql`) des **4 familles de ratios** :
+       1. `QUIET_ACCESS_RATIO` (`3` cols : `quiet_motorway_access_ratio`, `quiet_primary_access_ratio`, `quiet_tram_access_ratio`, ratio $\text{dist\_nuisance\_m} / \text{GREATEST}(60.0, \text{tt1\_sec})$ plafonné à `floor_or_cap_val = 20.0`) ;
+       2. `DISPERSION_RATIO_TT2_TT1` (`4` cols : `disp_ratio_hospital_auto`, `disp_ratio_sncb_auto`, `disp_ratio_supermarket_walk`, `disp_ratio_edu_primary_walk`, ratio $\text{tt2} / \text{GREATEST}(60.0, \text{tt1})$ borné à $\ge 1.0$, mesurant la vulnérabilité à la défaillance du $1^{\text{er}}$ équipement) ;
+       3. `MODAL_RATIO_A_OVER_B` (`4` cols : `modal_tc_vs_auto_n3_urban_core`, `modal_bike_vs_auto_n3_urban_core`, `modal_tc_vs_auto_sncb_rail`, `modal_tc_vs_auto_hospital`, sans écrasement du numérateur par `auto` en l'absence d'offre TC `[MINEUR-04]`) & `MODAL_COMPETITIVENESS` (`1` col : `modal_tc_competitiveness` issue de `transit_hub_probes_res9`) ;
+       4. `BARRIER_ENCLAVE_RATIO` (`2` cols : `barrier_ratio_park_walk`, `barrier_ratio_campus_walk`, avec `barrier_floor_m = 50.0`), `POLE_BARRIER_RATIO` (`2` cols : `barrier_ratio_n1_retail_walk`, `barrier_ratio_n2_quarter_walk`), `MEDIAN_CIRCUITY_RATIO` (`1` col : `circuity_walk`, médiane de $d_{\text{net}} / d_{\text{euclid}}$ sur $[25\text{ m}, 600\text{ m}]$ plafonnée à `6.0`), `HANSEN_EXP_GRAVITY` (`1` col : `gravity_food_walk` $= \sum \text{entity\_weight} \cdot e^{-0.0025 \cdot \text{tt}}$ sur `supermarket_anchor` + `nms_n1_retail_daily` pour $\text{tt} \le 1200\text{ s}$) et `PYRAMID_GRAVITY_SCALE_RATIO` (`2` cols : `gravity_scale_ratio_n1_n2` et `gravity_scale_ratio_n2_n3` avec plancher `1.0`).
+3. **Détail Exhaustif des 6 Modalités Orthogonales** :
+   - **M1 (`Mode`)** : `pedestrian`, `bicycle`, `transit`, `auto` (+ `local`, `NONE`), avec leurs vitesses d'offset `Res 11 -> Res 12` (`offset_walk_speed_mps = 1.33`, `offset_bike_speed_mps = 4.50`, `offset_auto_speed_mps = 8.33`, `oneway_detour_factor = 1.40`) et la synthèse analytique TC (`transit_wait_penalty_sec = 300`, `transit_tram_rail_speed_mps = 7.50`, `transit_bus_speed_mps = 5.00`).
+   - **M2 (`Rang K-NN`)** : $k=1$, $k=2$, $k=3$, et fenêtre bornée $k \le \text{knn\_quota} + \text{knn\_safety\_margin}$.
+   - **M3 (`Horizon Local vs Isochrone Bi-Borné`)** : séparation physique en étape `52` entre `tmp_wide12_local_entities` (présence locale sur la façade `f.h3_res12`) et `tmp_wide12_entity_res12_targets` (isochrones `<slug>_<c>m_<mode>_count` à double borne temps + distance `walk_contours_min_m`, `bike_contours_min_m`, `tc_contours_min_m`, `auto_contours_min_m`).
+   - **M4 (`Pondération Gravitaire raw / aff / loco`)** : formules de `w_raw`, `w_aff`, `w_loco` en étape `25` et propagation de `entity_weight = GREATEST(1, entity_count_in_ring3)` en étapes `38` et `52`.
+   - **M5 (`Régime Morphologique Urbain vs Rural`)** : prédicat exact `is_rural_block` en étape `25` (`n_orig_r11 <= 60` et `MAX(r3_score_loco) < tau_med_urban`) gouvernant la bascule `URBAN_ABS` vs `RURAL_REL_RES8`.
+   - **M6 (`Nature Sémantique bool / count / nuisance / tt / ratio`)** : typage physique Arrow/Parquet (`BOOLEAN`, `INTEGER`, `DOUBLE`) et invariants de monotonie ($C_{5\text{m}} \le C_{10\text{m}} \le C_{15\text{m}}$).
 
 ---
 
-## 4. Chantier 4 — `[CRITIQUE-01]`, `[MAJEUR-01]` & `[MAJEUR-02]` : Couture Isochrones Diffuses (`N1/N2/N3`) & Séparation Stricte des Présences Locales en Étape `52` (`build_wide_feature_table_res12`)
-
-1. **Dépendance `build_pyramid_poles_nms` en Étape `52`** :
-   - Dans `config/ini/build_wide_feature_table_res12.ini` (`# VERSION ID: 07 -> 08`) et `docs/v1.57/yaml/pipeline/build_wide_feature_table_res12.yaml` (`# VERSION ID: 08 -> 09`), ajouter `"build_pyramid_poles_nms"` dans `depends_on` et `load_build_pyramid_poles_nms_current_run = True`.
-   - Dans `executors/exec_build_wide_feature_table_res12.py` (`# VERSION ID: 04 -> 05`), `core/logic_build_wide_feature_table_res12.py` (`# VERSION ID: 03 -> 04`) et `core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py` (`# VERSION ID: 08 -> 09`), découvrir `_pq("elected_nms_poles_res11.parquet")` et le transmettre via `elected_poles_expr: Optional[str] = None` (avec relation vide de secours `tmp_empty_52_epoles` via `ParquetContractValidator.get_elected_nms_poles_res11_contract()` lorsque `elected_poles_expr` est `None`).
-2. **`core/sql/build_wide_feature_table_res12/01_selected_tuples_and_spine.sql` (`# VERSION ID: 06 -> 07`, `<= 105/120L`)** :
-   - Dans `enriched_indiv` (`lignes 40–41`), utiliser `COALESCE(LOWER(TRIM(cfg.enabled)) = 'true', s.entity_role = 'ROAD_SEGMENT') AS is_enabled` et `COALESCE(LOWER(TRIM(cfg.emit_local_col)) = 'true', s.entity_role = 'ROAD_SEGMENT') AS emit_local_col` afin qu'aucun tuple `bld_*` non catalogué ou désactivé ne soit émis par défaut.
-3. **`core/sql/build_wide_feature_table_res12/02_reachable_counts.sql` (`# VERSION ID: 04 -> 05`, `<= 118/120L`)** :
-   - **`[MAJEUR-02]` & `[MAJEUR-01]`** : Séparer en **deux tables distinctes** :
-     1. **`tmp_wide12_local_entities` `(target_res12, slug_idx, entity_idx)`** — dédiée **exclusivement** à `_compute_local_tuple_matrix` (`has_<slug>` et `<slug>_local_count`) :
-        - Contient uniquement les présences physiques locales sur leur vrai aimant de façade `f.h3_res12` depuis `{magnet_features_expr}` (`WHERE f.h3_res12 IS NOT NULL AND f.h3_res12 > 0`, en filtrant les 4 tuples soumis à l'hygiène souveraine `'poi_hospital__hospital', 'poi_government_office__town_hall', 'poi_government_office__government_office', 'poi_food_and_beverage_store__grocery_store'` par `f.entity_id IN (SELECT entity_id FROM {targets_0d_expr})` dès lors que `EXISTS (SELECT 1 FROM {targets_0d_expr})`) et les segments routiers de `{magnet_index_expr}`.
-        - **Zéro union avec `o.anchor_res12` de `targets_0d..2d`** $\to$ élimine `100%` des `10,900` présences locales fantômes (`[MAJEUR-02]`) et `100%` des `605` faux positifs d'hygiène souveraine (`[MAJEUR-01]`) !
-     2. **`tmp_wide12_entity_res12_targets` `(target_res12, slug_idx, entity_idx, entity_weight)`** — dédiée aux isochrones `<slug>_<c>m_<mode>_count` :
-        - **Pour les cibles discrètes `STRATUM_0_DISCRETE_POLE` (`indiv_links` & `macro_links`)** : lire **exclusivement** depuis `{targets_0d_expr} WHERE entity_role != 'NMS_POLE'`, `{targets_1d_expr}`, `{targets_2d_s1_expr}`, `{targets_2d_sn_expr}` rattachés à `o.anchor_res12 AS target_res12` avec `1::INTEGER AS entity_weight` (et fallback sur `{magnet_features_expr}` uniquement si `NOT EXISTS (SELECT 1 FROM {targets_0d_expr})` pour les tests unitaires isolés comme `test_REG_WIDE_01`).
-        - **Pour les `6` colonnes individuelles `nms_*` (`indiv_links`)** : lire les pôles NMS élus depuis `{elected_poles_expr}` (ou `{targets_0d_expr} WHERE entity_role = 'NMS_POLE'` si `{elected_poles_expr}` est vide) rattachés à `o.anchor_res12 AS target_res12` avec **`GREATEST(1, COALESCE(p.entity_count_in_ring3, 1))::INTEGER AS entity_weight`**.
-        - **Pour les entités diffuses `STRATUM_1_PROXIMITY_R11`, `STRATUM_2_QUARTER_R10`, `STRATUM_3_CATCHMENT_R9` (`macro_links` pour `macro_cat_*`)** : projeter chaque entité diffuse `f` de `{magnet_features_expr}` (`WHERE f.h3_res12 > 0 AND TRIM(rt.routing_stratum) IN ('STRATUM_1_PROXIMITY_R11', 'STRATUM_2_QUARTER_R10', 'STRATUM_3_CATCHMENT_R9')`) sur l'`anchor_res12` du pôle NMS élu le plus proche de son `quota_group_slug` (`p.pole_stratum_slug = TRIM(rt.quota_group_slug)` borné par égalité `h3_to_parent_macro(p.target_res11, 7) = h3_to_parent_macro(f.h3_res12, 7)`, avec fallback sur `o_self.anchor_res12`), avec `1::INTEGER AS entity_weight` $\to$ **restaure `100.0%` des entités diffuses `N1/N2/N3` dans `macro_cat_*` (`[CRITIQUE-01]`)** !
-4. **`core/sql/build_wide_feature_table_res12/03_window_reachability.sql` (`# VERSION ID: 02 -> 03`, `<= 32/120L`), `core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py` (`# VERSION ID: 08 -> 09`) & `core/mixins/build_wide_feature_table_res12/mixin_wide_res12_matrix.py` (`# VERSION ID: 06 -> 07`)** :
-   - Dans `_compute_local_tuple_matrix` (`mixin_wide_res12_tuples.py:151`), lire `FROM tmp_wide12_local_entities t` au lieu de `tmp_wide12_entity_res12_targets`.
-   - Dans `03_window_reachability.sql`, ajouter `MAX(t.entity_weight)::INTEGER AS entity_weight` dans `win_min`, et dans `mixin_wide_res12_matrix.py:79`, remplacer `COUNT(*) FILTER (...)` par `COALESCE(SUM(entity_weight) FILTER (WHERE min_tt <= {c_min * 60} AND min_dist <= {c_dist}), 0)::INTEGER AS c_{c_min}_{c_dist}`.
+### 3.3. `docs/guides/06_bijections_partitions_et_parcimonie.md` (`# VERSION ID: 01`)
+Démontrer mathématiquement et empiriquement les **5 théorèmes de structure et de parcimonie** du moteur :
+1. **Théorème 1 — Bijection Niveaux $\leftrightarrow$ Strates (`level_id` $\leftrightarrow$ `routing_stratum`)** :
+   - Table de bijection complète reliant les niveaux spatiaux aux 5 strates `_VALID_ROUTING_STRATA`, avec leurs résolutions H3 (`12/11`, `11`, `10`, `9`), leurs rayons `ring_k = 3` / `nms_k = 3`, leurs seuils (`tau_low`, `tau_med_urban`, `tau_high`, `tau_abs_floor`, `rel_res8_ratio = 2.0`, `rural_max_origins_res8 = 60`) et leurs budgets modaux (`walk_s_m`, `bike_s_m`, `tc_s_m`, `auto_s_m`) issus de `pyramid_strata_nms_cfg.csv`.
+2. **Théorème 2 — Bijection `1:1` entre `routing_tuples_cfg.csv` (`795` tuples) et `wide_isochrone_tuples_cfg.csv` (`795` tuples)** :
+   - Preuve de l'alignement strict `1:1` sur `(tuple_slug, entity_role, primary_cat, secondary_cat, routing_stratum, quota_group_slug)` contrôlé par `WideRes12TuplesMixin.get_wide_isochrone_tuples_cfg()`.
+   - Explication détaillée du tableau croisé `(routing_stratum, enabled_routing, enabled_wide, emit_local_col, emit_individual_iso_cols)` :
+     - `STRATUM_0_DISCRETE_POLE` : `51` tuples (`51` routés, `51` avec `emit_local_col = true` et `emit_individual_iso_cols = true`) ;
+     - `STRATUM_1_PROXIMITY_R11` : `35` tuples (`33` actifs en étape `25`, `35` avec `emit_local_col = true` en étape `52`, et uniquement les **`2` pôles NMS** `nms_n1_retail_daily` & `nms_n1_transit_hub_surface` avec `emit_individual_iso_cols = true`) ;
+     - `STRATUM_2_QUARTER_R10` : `267` tuples (`108` actifs en étape `25`, `267` avec `emit_local_col = true` en étape `52`, et uniquement les **`3` pôles NMS** `nms_n2_quarter_commercial`, `nms_n2_health_care_local`, `nms_n2_leisure_green_culture` avec `emit_individual_iso_cols = true`) ;
+     - `STRATUM_3_CATCHMENT_R9` : `22` tuples (`2` actifs en étape `25`, `21` avec `emit_local_col = true` en étape `52`, et uniquement le **`1` pôle NMS** `nms_n3_urban_core_hub` avec `emit_individual_iso_cols = true`) ;
+     - `STRATUM_0_NON_ROUTED` : `420` tuples (`0` routé, `362` avec `emit_local_col = true` pour les présences locales `has_<slug>` / `<slug>_local_count`, `58` désactivés, `0` avec `emit_individual_iso_cols = true`).
+     - Total exact : **`57` tuples** (`51` discrets + `6` pôles NMS) émettent des colonnes d'isochrones individuelles en étape `52`.
+3. **Théorème 3 — Partition Disjointe des `27` `quota_group_slug` actifs (`5` cycles éducatifs $\subset$ `27` groupes K-NN $\to$ `9` `macro_feature_group`)** :
+   - Démontrer que les `375` tuples routables (`routing_stratum != 'STRATUM_0_NON_ROUTED'`) sont partitionnés en **`27` `quota_group_slug` strictement disjoints** (`21` en `STRATUM_0_DISCRETE_POLE`, `2` en `STRATUM_1_PROXIMITY_R11`, `3` en `STRATUM_2_QUARTER_R10`, `1` en `STRATUM_3_CATCHMENT_R9`).
+   - Dresser la table complète des **`27` `quota_group_slug`** avec : `routing_stratum`, nombre de tuples, `geom_family` (`0D_POINT`, `1D_LINE`, `2D_POLYGON`), `knn_quota`, `knn_safety_margin`, budgets `walk_s_m` / `bike_s_m` / `tc_s_m` / `auto_s_m`, `is_macro_regional_target`, et projection vers `macro_feature_group`.
+   - Détailler l'emboîtement des **`5` cycles éducatifs** (`edu_creche_preschool` [2 tuples, quota 3+2], `edu_kindergarten_primary` [2 tuples, quota 3+2], `edu_secondary_school` [2 tuples, quota 3+1], `edu_higher_university` [3 tuples, quota 2+1], `edu_general_school` [5 tuples, quota 3+1]) $\subset$ `21` groupes discrets $\subset$ `27` groupes K-NN, et leur agrégation avec les `40` tuples éducatifs spécialisés de `nms_n2_leisure_green_culture` dans `macro_cat_education` (`54` tuples au total).
+4. **Théorème 4 — Exception `MACRO_GROUP_CONSOLIDATED` en Étape `52` et Couture Diffuse (`02_reachable_counts.sql`)** :
+   - Montrer comment les `9` `macro_feature_group` (`525` tuples au total : `macro_cat_restaurant_all` [148], `macro_cat_quarter_commercial` [117], `macro_cat_healthcare` [75], `macro_cat_park` [59], `macro_cat_education` [54], `macro_cat_grocery` [29], `macro_cat_urban_core` [23], `macro_cat_public_transit` [11], `macro_cat_highway_access` [9]) transcendent la frontière entre `STRATUM_0_DISCRETE_POLE` et `STRATUM_1..3` grâce à la couture diffuse sur les pôles NMS élus (`h3_to_parent_macro(p.target_res11, 7) = h3_to_parent_macro(f.h3_res12, 7)`), justifiant la strate synthétique `MACRO_GROUP_CONSOLIDATED` dans l'audit de l'étape `52`.
+5. **Théorème 5 — Calcul Quantitatif de Parcimonie (`~2%` de Cellules Actives)** :
+   - Chiffrer la réduction à chaque étage (de $795 \times 4 \times 3 = 9\,540$ colonnes d'isochrones théoriques à `57` tuples individuels + `9` macro-groupes éligibles, puis filtrage par modes actifs et par `min_footprint_pct = 1.0%`, et sélection de `75` KPIs dans `res12_tt_matrix.parquet` sur l'espace combinatoire des $4 \times 6$ dimensions, soit **`~2%`** de cellules actives).
 
 ---
 
-## 5. Chantier 5 — `[OBSERVATION-01]`, Tests Unitaires, Tollgate `4/4 OK`, Runs ETL Complets (`uccle_churchill` + `brussels`, `aliases="0-52"`) & Rapport `tmp/audit_report_lot9e_fix_critical_major.md`
+### 3.4. `docs/guides/07_cartographie_globale_des_csv.md` (`# VERSION ID: 01`)
+Dresser la cartographie complète des **13 fichiers `config/csv/*_cfg.csv`** :
+1. **Tableau Maître des 13 CSV SSOT** :
+   - Pour chacun des 13 fichiers (`ingest_overture_transit_cfg.csv`, `build_entity_store_cfg.csv`, `filter_entity_store_cfg.csv`, `division_levels_cfg.csv`, `road_magnets_cfg.csv`, `facade_snapping_cfg.csv`, `local_nuisances_cfg.csv`, `daas_variables_cfg.csv`, `brands_affluence_cfg.csv`, `pyramid_strata_nms_cfg.csv`, `routing_tuples_cfg.csv`, `wide_daas_kpis_cfg.csv`, `wide_isochrone_tuples_cfg.csv`), documenter : nombre exact de lignes (`rows`), nombre et liste complète des colonnes (`cols`), clé primaire (`col[0]`), clé `.ini` associée, étape(s) DAG consommatrice(s), contrat YAML cible (`contract_ref`) et module Python (`code_entrypoint`).
+2. **Graphe de Dépendance & Jointures Inter-CSV dans le DAG (`00..52`)** :
+   - Diagramme ASCII et description des flux reliant les CSV entre eux :
+     - `ingest_overture_transit_cfg.csv` (`00`) $\to$ `build_entity_store_cfg.csv` (`10`, `11`) $\to$ `filter_entity_store_cfg.csv` (`12`, joint sur `brands_affluence_cfg.csv` pour `rescue_null_dim1_via_brands`) ;
+     - `road_magnets_cfg.csv` (`18`, émettant `highway_target_slug` et `routing_stratum`) + `facade_snapping_cfg.csv` (`19`, émettant les tuples `(entity_role, primary_cat, secondary_cat)` de `super_magnet_features.parquet`) + `local_nuisances_cfg.csv` (`20`, émettant les `10` colonnes `dist_*_m` de `magnet_nuisances_res12.parquet`) $\to$ `daas_variables_cfg.csv` + `brands_affluence_cfg.csv` (`21`, émettant `super_magnet_index.parquet`) ;
+     - `routing_tuples_cfg.csv` + `brands_affluence_cfg.csv` + `pyramid_strata_nms_cfg.csv` (`25`, agrégeant `input_quota_groups_pipe` et élisant `elected_nms_poles_res11.parquet`) $\to$ `routing_tuples_cfg.csv` (`31..34` cibles `0D/1D/2D`, `35` routage sparse par `quota_group_slug`, `36` routage macro via `is_macro_regional_target`, `37` rétro-propagation `Res 11/9 -> Res 12`) ;
+     - `routing_tuples_cfg.csv` + `wide_daas_kpis_cfg.csv` (`38`, joint sur `target_group_or_slug` et `nuisance_or_perim_col` de `local_nuisances_cfg.csv`) ;
+     - `routing_tuples_cfg.csv` $\leftrightarrow$ `wide_isochrone_tuples_cfg.csv` (`52`, bijection `1:1` sur `tuple_slug` et `routing_stratum`).
+3. **Matrice de Projection des 13 CSV dans l'Hypercube `4 Axes × 6 Modalités`** :
+   - Tableau synthétique montrant quels axes (`A1..A4`) et quelles modalités (`M1..M6`) chaque CSV paramètre.
+4. **Surcharges Non-Destructives Time Capsule (`consolidate_run_csv_configs`) & Garde-Fous *Fail-Fast* (`[GLOBAL-ARC-25]`, `[GLOBAL-ARC-30]`, `[REG-VAL-08]`)** :
+   - Documenter la mécanique de gel dans `run_dir/csv/*_cfg.csv` (`core/utils/time_capsule/capsule_csv_consolidator.py`), les 5 règles de validation `_validate_routing_stratum_csv()` dans `core/mixins/base_processor/mixin_relation_introspection.py`, la validation croisée `1:1` dans `core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py`, et l'audit statique du graphe de traçabilité dans `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py`.
 
-1. **`[OBSERVATION-01]` — Correction documentaire dans `tmp/audit_report_lot9d_centrality_ratios_and_wide_38_52.md` (`# VERSION ID: 01 -> 02`)** :
-   - Aux sections `§4.1` (ligne 68) et `§6` (lignes 171–172), remplacer la mention erronée de `brand_locomotive_count_r9` et `true_canopy_coverage_pct_r9` par les 2 colonnes réelles ajoutées au contrat `super_magnet_index.parquet` (`61 -> 63` colonnes) au Lot 9A : `h3_res10` (`BIGINT`, grain `H3_RES10_RING3`) et `true_canopy_ratio` (`DOUBLE`, canopée routière + espaces verts qualifiés).
-2. **Mise à jour des spécifications YAML (`docs/v1.57/yaml/`) et des tests unitaires** :
-   - Mettre à jour `docs/v1.57/yaml/pipeline/build_wide_feature_table_res12.yaml`, `docs/v1.57/yaml/specs/reg/REG_VAL_08.yaml`, `REG_SUPER_01.yaml` et `REG_SUPER_02.yaml`.
-   - Dans `tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py` (`# VERSION ID: 12 -> 13`), nommer `'groc_1'` en `'Delhaize Proxy'` (`name_fr: "'Delhaize Proxy'"`) afin qu'il passe le filtre d'enseigne `supermarket_anchor` (`[MINEUR-03]`).
-   - Dans `tests/reg/valhalla/test_REG_VAL_08_routing_stratum_and_be_calibration.py` (`# VERSION ID: 06 -> 07`), vérifier la présence des nouvelles colonnes SSOT (`rural_max_origins_res8` et `input_quota_groups_pipe` dans `pyramid_strata_nms_cfg.csv`, `is_macro_regional_target` dans `routing_tuples_cfg.csv`, `requires_brand_or_exact` dans `brands_affluence_cfg.csv`), la séparation `tmp_wide12_local_entities` vs `tmp_wide12_entity_res12_targets` et la pondération `entity_count_in_ring3` des colonnes `nms_*`.
-3. **Validation QA (`4/4 OK`), Runs Complets depuis l'Étape `0` (`aliases="0-52"`) & Vérifications DuckDB** :
-   - Exécuter `python tools/sync_headers.py && make tree && make check-q` (**`4/4 OK`** : `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
-   - Exécuter le run complet depuis l'étape `0` sur `uccle_churchill` :
-     ```bash
-     make activate aliases="0-52" toi=uccle_churchill dataset=uccle_churchill && make etl
-     ```
-   - Exécuter le run complet depuis l'étape `0` sur `brussels` :
-     ```bash
-     make activate aliases="0-52" toi=brussels dataset=brussels && make etl
-     ```
-   - Vérifier via DuckDB en mémoire sur le nouveau run `brussels` :
-     - Nombre de pôles NMS élus **`~308` (`~316`)** dont **`~90%` `URBAN_ABS`** (`0` orphelin) ;
-     - Couverture des entités diffuses `N1/N2/N3` dans `macro_cat_*` égale à **`100.0%`** (`0` perte silencieuse) et colonnes `nms_*_<c>m_<mode>_count` restituant la somme des masses `entity_count_in_ring3` ;
-     - **`0` présence locale fantôme** dans `has_*` / `*_local_count` et **`0` faux hôpital / mairie / bureau gouvernemental** dans les étapes `38` et `52` ;
-     - Distribution saine de `barrier_ratio_campus_walk` (`% == 1.00 < 10%` au lieu de `84.66%`) et `barrier_ratio_park_walk` (`P90 < 2.5x` au lieu de `20.70x`) ;
-     - `DEAD_ZERO_COL = 0 (none)` et `monotonicity_violations = 0` sur `uccle_churchill` et `brussels`.
-   - Rédiger le rapport final **`tmp/audit_report_lot9e_fix_critical_major.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_lot9e_fix_critical_major.md -->` / `<!-- VERSION ID: 01 -->`) contenant les tableaux comparatifs complets **Avant (`ISO_20261118T192439`) / Après Lot 9E** sur les 13 points de l'audit.
-   - Relancer `python tools/sync_headers.py && make tree && make check-q` (**`4/4 OK`**).
+---
+
+## 4. Chantier 4 — Validation QA (`4/4 OK`) & Rapport `tmp/audit_report_guides_w1.md`
+
+1. Exécuter `python tools/sync_headers.py && make tree && make check-q` et vérifier l'obtention de **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
+2. Rédiger le rapport de clôture **`tmp/audit_report_guides_w1.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_guides_w1.md -->` / `<!-- VERSION ID: 01 -->`) détaillant :
+   - La liste des 5 guides obsolètes supprimés, des 3 guides d'infrastructure actualisés (`01..03`), des 2 fichiers de test Time Capsule adaptés et des 4 nouveaux guides conceptuels rédigés (`04..07`) avec leurs nombres de lignes ;
+   - La synthèse des invariants mathématiques et des nombres clés extraits des CSV (`795` tuples, `27` `quota_group_slug`, `5` cycles éducatifs, `9` `macro_feature_group`, `6` strates NMS, `57` tuples à isochrones individuels, `75` KPIs étape `38`, `158` motifs d'enseignes dont `9` homonymes `requires_brand_or_exact = true`) ;
+   - Les résultats `4/4 OK` de `make check-q`.
+3. Relancer `python tools/sync_headers.py && make tree && make check-q` (**`4/4 OK`**) avant de conclure.
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 
 ================================================================================
-🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — LOT 9 (DÉMARRAGE ÉTAPE 0 & ACHÈVEMENT INTÉGRAL)
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — GUIDES & LOT 9
 ================================================================================
-Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes, le contrôle QA global (`4/4 OK`) et le run ETL complet depuis l'étape `0` (`aliases="0-..."`, zéro fallback de run antérieur, exécution intégrale en avant-plan bloquant sur `uccle_churchill` puis `brussels` avant la rédaction du rapport `.md`) :
+Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes et le contrôle QA global (`4/4 OK`) :
 
-| OM | Périmètre DAG (`aliases`) | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Run ETL Complet depuis Étape 0 (`uccle_churchill` + `brussels`) |
+| OM | Périmètre | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Livrable de Clôture |
 | :--- | :--- | :--- | :--- | :--- |
-| **Lot 9A** | `aliases="0-21"` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="REG_FLT or REG_SUPER or REG_PLC_QUAL"` | `make activate aliases="0-21" toi=uccle_churchill dataset=uccle_churchill && make etl` puis `toi=brussels dataset=brussels` |
-| **Lot 9B** | `aliases="0-30,build_pyramid_poles_nms"` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="REG_VAL_08 or GLOBAL_ARC_14 or GLOBAL_ARC_30"` | `make activate aliases="0-30,build_pyramid_poles_nms" toi=uccle_churchill dataset=uccle_churchill && make etl` puis `toi=brussels dataset=brussels` |
-| **Lot 9C** | `aliases="0-37"` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="REG_VAL_06 or REG_VAL_07 or REG_VAL_08"` | `make activate aliases="0-37" toi=uccle_churchill dataset=uccle_churchill && make etl` puis `toi=brussels dataset=brussels` |
-| **Lot 9D** | `aliases="0-52"` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="REG_VAL_05 or REG_WIDE_01 or REG_H3_SCH_03"` | `make activate aliases="0-52" toi=uccle_churchill dataset=uccle_churchill && make etl` puis `toi=brussels dataset=brussels` |
-| **Lot 9E** | `aliases="0-52"` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="REG_VAL_05 or REG_VAL_08 or REG_WIDE_01 or REG_SUPER"` | `make activate aliases="0-52" toi=uccle_churchill dataset=uccle_churchill && make etl` puis `toi=brussels dataset=brussels` |
+| **`guides_wave1_foundation_and_hypercube`** | `docs/guides/01..07_*.md` + `tests/global_arc/time_capsule/` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="GLOBAL_ARC_04 or GLOBAL_ARC_31 or GLOBAL_ARC_35"` | `tmp/audit_report_guides_w1.md` |
+| **Lot 9A..9E** | `aliases="0-52"` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="REG_VAL_05 or REG_VAL_08 or REG_WIDE_01 or REG_SUPER"` | `make activate aliases="0-52" toi=uccle_churchill dataset=uccle_churchill && make etl` puis `brussels` |
 
 ================================================================================
 🛑 RÈGLES ABSOLUES & GARDES-FOUS (WORKFLOW NATIF AGY CLI SUR TUXEDO2 & RÈGLE DE L'EXISTANT)
@@ -243,7 +251,7 @@ Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute syst�
   - Tout sous-dossier dans `core/mixins/` et `core/sql/` doit porter **exactement** le nom d'un `<dag_id>` actif de `dag.execution_order` (ou `base_*`). Zéro fichier `.sql` à plat dans `core/sql/`.
   - Chaque fichier de test `tests/**/test_*.py` doit résider dans un sous-package thématique (`tests/<cat>/<subpkg>/test_*.py`, jamais à plat dans `tests/tool/` ou `tests/reg/`) et contenir strictement `1` méthode `def test_*` dans une classe `Test*` héritant de `BaseGeoETLTest` ou `BaseValhallaTest`.
 - EN-TÊTES 2 LIGNES OBLIGATOIRES (`DECOUPLED_MICRO_VERSIONING`) :
-  - L'en-tête de CHAQUE fichier (y compris `config/csv/*.csv`) doit contenir sur ses 2 premières lignes (ou après le shebang) son chemin exact (`# chemin/fichier.ext`) et `# VERSION ID: XX` (incrémenté à chaque modification et validé via `python tools/sync_headers.py`).
+  - L'en-tête de CHAQUE fichier (y compris `config/csv/*.csv` et `docs/guides/*.md`) doit contenir sur ses 2 premières lignes (ou après le shebang) son chemin exact (`# chemin/fichier.ext`) et `# VERSION ID: XX` (incrémenté à chaque modification et validé via `python tools/sync_headers.py`).
 - NOMENCLATURE `id`, TAGS `[GLOBAL-ARC-X]`/`[REG-X]`/`[TOOL-X]`, FAIL-FAST STRICT & BILINGUISME STRICT :
   - Utilise exclusivement la clé primaire immuable `id` pour désigner une étape du DAG (interdiction de `idx`, `alias_XX__*`, `step_X`).
   - Maintiens rigoureusement les tags `[GLOBAL-ARC-X]`, `[REG-X]`, `[GLOBAL-CFG-X]`, `[TOOL-X]` avec un alignement absolu Code/YAML/CSV/Tests/Tags.

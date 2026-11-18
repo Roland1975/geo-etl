@@ -1,5 +1,5 @@
 # tests/global_arc/time_capsule/mixin_time_capsule.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Tuple, Dict, Any
@@ -16,9 +16,7 @@ class TimeCapsuleSuiteMixin(BaseGeoETLTest):
         "parquet_contracts.html",
         "configuration.html",
         "README.html",
-        "01_bare_metal_and_dood.html",
-        "02_concurrency_and_scale_up.html",
-        "03_valhalla_and_gtfs_baseline.html",
+        *tuple(f"{g.stem}.html" for g in sorted(Path("docs/guides").glob("*.md"))),
     )
 
     def make_run_dir(self, name: str = "ISO_TEST") -> Path:

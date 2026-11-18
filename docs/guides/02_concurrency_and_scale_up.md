@@ -1,87 +1,103 @@
 # docs/guides/02_concurrency_and_scale_up.md
-# VERSION ID: 02
+# VERSION ID: 03
 
-# High-Concurrency Scale-Up Architecture (`v1.28`): Multi-Resolution H3, `spawn` Workers & Z-Ordering
+# High-Concurrency Scale-Up Architecture (`v1.57`): Multi-Resolution H3, `spawn` Workers & Z-Ordering
 
-Scaling the 17-stage DAG pipeline to metropolitan and national datasets on `tuxedo2` (32 logical threads / 123.2 GiB RAM) combines[cite: 1]:
-1. **Multi-Resolution Upstream & Analytical Storage (`global.h3_resolutions = [8, 9, 10]`, `Res 11` Wide Table)** across `build_entity_store`, `build_entity_clipped_store`, `build_super_entity_store`, `build_feature_store` (`res8`, `res9`, `res10`), `build_isochrone_origins` (Network-Anchored Origins `res8`, `res9`, `res10` snapped via concentric H3 Resolution 12 Ring Search `[REG-VAL-04]`), `build_context_store_res10`, and `build_wide_feature_table_res11` (`[REG-WIDE-01]`)[cite: 1].
-2. **Active Business Resolution (`global.active_h3_resolution = 9`)** with resolution-agnostic contracts (`origin_h3_cell`, `isochrone_h3_cell`, `parent_h3_cell`) across `build_division_store`, `build_isochrones`, `polyfill_isochrones`, `smooth_isochrones`, and the unified Map-Reduce `compute_metrics` stage (`[REG-H3-RES-01]`, `[REG-METRICS-01]`)[cite: 1].
-3. **Deterministic Mathematical Bounds** on OS processes, Python threads, C++ engine threads, and RAM (`[GLOBAL-ARC-42]`, `[GLOBAL-ARC-48]`)[cite: 1].
+Scaling the **20-stage canonical DAG pipeline (`00` to `52`)** to metropolitan (`brussels`) and national (`belgium`) datasets on `tuxedo2` (AMD Ryzen 9 9950X, 16 Physical Cores / 32 Threads, 128 GB RAM) combines:
+1. **Multi-Resolution H3 Spatial Hierarchy (`Res 7` to `Res 12` + `Res 15` anti-stacking)**:
+   - Upstream indexing (`[8, 9, 10]` in `build_entity_store` and physical clipping at `active_h3_resolution = 9` in `build_entity_clipped_store`, `[REG-H3-RES-01]`),
+   - Sub-metric point deduplication at `Res 15` in `filter_entity_store` (`[REG-FLT-DEDUP-01]`, `[REG-FLT-DEDUP-02]`),
+   - Atomic `1:1` road magnets and `1:M` facade snapping at `Res 12` (`build_road_magnets_res12`, `snap_facade_entities_res12`, `compute_local_nuisances_res12`, `build_daas_index_res12`, `[REG-SUPER-01]`),
+   - Multi-scale Ring-3 ($k=3$, $37$ hexes) NMS pole election across `Res 11` (`LEVEL_1_RES11_RING3`), `Res 10` (`LEVEL_2_RES10_RING3`), and `Res 9` (`LEVEL_3_RES9_RING3`) in `build_pyramid_poles_nms` (`[REG-VAL-08]`),
+   - `Res 11` sparse routing and `Res 9` macro regional probing (`prep_origins_res11`, `prep_targets_*`, `route_valhalla_sparse_res11`, `probe_regional_macro_routes`, `[REG-VAL-05]`, `[REG-VAL-07]`),
+   - Vectorized backpropagation and dual `Res 12` analytical matrices (`backprop_tt_edges_res12`, `compute_tt_matrix_res12`, `build_wide_feature_table_res12`, `[REG-WIDE-01]`).
+2. **Strict 1NF Flat Relational Schemas (`[GLOBAL-ARC-45]`) & C++ Bitwise H3 Macros (`[GLOBAL-ARC-49]`)**: Zero `STRUCT`, zero nested arrays, and zero `UNNEST` across the entire routing and analytical subgraph (`stages 25, 30..38, and 52`), preventing DuckDB Vector Capacity Skew.
+3. **Deterministic Mathematical Bounds** on OS processes, Python threads, C++ engine threads, and RAM (`[GLOBAL-ARC-42]`, `[GLOBAL-ARC-48]`).
 
 ---
 
 ## 1. Reference Hardware Profile (`very_aggressive` in `config/ini/00_global.ini`)
 ```ini
 very_aggressive = {
-    "cpu_max_workers": 28,
+    "cpu_max_workers": 30,
     "io_max_workers": 128,
     "spatial_batch_size_cpu": 10000,
     "spatial_batch_size_io": 500,
     "parquet_row_group_size": 100000,
-    "max_memory_per_thread": "2GB",
-    "max_memory_global": "64GB"
+    "max_memory_per_thread": "3GB",
+    "max_memory_global": "96GB"
 }
 ```
 
 ---
 
-## 2. Taxonomy of a "Worker": Thread vs. Spawned Process vs. C++ Engine Thread
-The codebase uses three distinct concurrency primitives through `BaseMapReduceProcessor`[cite: 1]:
+## 2. Taxonomy of a Worker: Spawned Process vs. Thread vs. Master DuckDB C++
+The engine uses three orthogonal concurrency primitives managed through `BaseProcessor` and `BaseMapReduceProcessor`:
 
-1. **Python Thread Worker (`ThreadPoolExecutor`)**:
-   - **What it is**: A lightweight POSIX thread created inside the **single parent `MainProcess`** (shares the same OS PID, virtual memory space, and Python GIL)[cite: 1].
+1. **Spawned OS Process Worker (`ProcessPoolExecutor` with `mp_context="spawn"`, `[GLOBAL-ARC-48]`)**:
+   - **What it is**: An independent OS child process with its own PID, private virtual address space, and dedicated Python interpreter (100% immune to the Python GIL and POSIX `fork()` mutex deadlocks).
+   - **Internal Thread Confinement (`BaseMapReduceProcessor.init_worker_connection`)**: Every spawned worker locks its internal C++ engines to **1 thread** (`pa.set_cpu_count(1)`, `pa.set_io_thread_count(1)`, `PRAGMA threads=1`) to prevent thread oversubscription ($30 \times 32 = 960\text{ threads}$).
    - **Where it is used**:
-     - **`build_feature_store` & `build_isochrone_origins`**: 3 concurrent threads building the `[8, 9, 10]` resolution tables in parallel on isolated DuckDB connections[cite: 1].
-     - **`build_isochrones` (`valhalla_worker_X`)**: 128 concurrent threads waiting on HTTP network sockets (`requests`)[cite: 1]. Because `requests` (`urllib3` socket wait) and DuckDB's `COPY` release the GIL in C, 128 threads saturate all 32 cores of the `valhalla` container while keeping `geo-etl` at ~3.5 GB RAM[cite: 1].
-     - **`compute_metrics` (`metrics_worker_X`)**: 28 concurrent threads executing contiguous Z-Order range EQUI-JOIN queries against `feature_store_res9`, immediately assembled via a Zero-RAM virtual `VIEW` in the same stage (`[REG-METRICS-01]`, `[GLOBAL-ARC-44]`)[cite: 1].
+     - **`build_entity_store` (`10`)**: `30` spawned workers executing vectorized PyArrow WKB H3 indexing (`_h3_polygon_wkb_to_cells_arrow_udf`, `ST_Segmentize_UDF`, `ST_DumpPoints_UDF`).
+     - **`build_entity_clipped_store` (`11`)**: `30` spawned workers executing physical H3 cell intersection (`ST_Intersection`) and `ST_ExtractMultiParts_UDF`, consolidated via a Zero-RAM virtual `VIEW` (`create_chunks_view`, `[GLOBAL-ARC-44]`).
+     - **`snap_facade_entities_res12` (`19`)**: `30` spawned workers processing `h3_res8` spatial blocks sorted in **Longest Processing Time first (`LPT`)** order (`_get_lpt_sorted_r8_cells`) by micro-batches of `r8_micro_batch_size = 4` cells with a `k=1` halo ring, eliminating tail-latency bottlenecks on dense urban cores.
 
-2. **Spawned OS Process Worker (`ProcessPoolExecutor` with `mp_context="spawn"`)**:
-   - **What it is**: A completely independent **OS child process** with its own PID, private virtual memory space, and independent Python interpreter (100% immune to the Python GIL)[cite: 1].
-   - **Where it is used (`[GLOBAL-ARC-48]`)**:
-     - **`build_entity_store` (`idx_worker_<schema>_X`)**: 28 spawned processes executing vectorized PyArrow WKB H3 indexing (`_h3_polygon_wkb_to_cells_arrow_udf`, `ST_Segmentize_UDF`, `ST_DumpPoints_UDF`)[cite: 1].
-     - **`build_entity_clipped_store` (`clip_worker_<schema>_X`)**: 28 spawned processes executing physical H3 cell intersection (`ST_Intersection`), `ST_ExtractMultiParts_UDF`, and fragment `h3_res10` re-indexing[cite: 1].
-     - **`topology_face_to_face` (`topo_worker_X`)**: 28 spawned processes generating flat-cap lateral parallel offset ray points (`ST_LateralOffsetPoints_UDF`) on reconstituted parent road segments[cite: 1].
-     - **`polyfill_isochrones` (`polyfill_worker_X`) & `smooth_isochrones` (`smooth_worker_X`)**: 28 spawned processes executing H3 polyfill at Resolution 9 into 1D PyArrow tables and `shapely` adaptive concave/convex hull wrapping[cite: 1].
-   - **Internal Thread Confinement (`BaseMapReduceProcessor.init_worker_connection`)**: Every spawned worker immediately locks its internal C++ engines to **1 thread** (`pa.set_cpu_count(1)`, `pa.set_io_thread_count(1)`, `PRAGMA threads=1`) to prevent thread oversubscription ($28 \times 32 = 896\text{ threads}$)[cite: 1].
+2. **Python I/O Thread Worker (`ThreadPoolExecutor`, `[GLOBAL-ARC-42]`, `[GLOBAL-ARC-39]`)**:
+   - **What it is**: A lightweight POSIX thread inside `MainProcess` releasing the GIL during HTTP socket waits (`urllib3` / `requests`) against the `valhalla` container (`valhalla_io_workers = 16`). Zero SQL is executed inside HTTP callbacks (`[GLOBAL-ARC-39]`).
+   - **Where it is used**:
+     - **`route_valhalla_sparse_res11` (`35`)**: Concurrent HTTP `/sources_to_targets` matrix requests over `h3_res8` origin blocks (`valhalla_matrix_src_chunk = 50`, `valhalla_matrix_tgt_chunk = 100`), streamed to ZSTD Parquet chunks (`row_group_size = 100000`).
+     - **`probe_regional_macro_routes` (`36`)**: Concurrent HTTP `/sources_to_targets` matrix requests from representative `parent_res9` anchors to `is_macro_regional_target = true` targets, plus `/route` (`costing = "multimodal"`) transit hub probes (`transit_hub_probes_res9`).
 
-3. **Master DuckDB C++ Threads (`PRAGMA threads=28` in `MainProcess`)**:
-   - **What it is**: Native C++ threads managed internally by a single DuckDB connection in `MainProcess` when `context_id` does **not** contain `"worker"`[cite: 1].
+3. **Master DuckDB C++ Vectorized Engine (`PRAGMA threads = 30`, `PRAGMA memory_limit = '96GB'`)**:
+   - **What it is**: Native C++ morsel-driven parallelism inside a single DuckDB connection in `MainProcess` when `context_id` does not contain `"worker"`.
+   - **Key vectorization mechanisms (`[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`)**:
+     - Pure C++ bitwise macro `h3_to_parent_macro(cell, parent_res)` computing hierarchical H3 parents in $O(1)$ CPU registers without Python transitions,
+     - Bounded $O(N)$ Hash Joins partitioned on `h3_res8` / `h3_res7` parents (`h3_to_parent_macro(..., 7)`) and bounded lat/lon windows,
+     - Zero-Copy PyArrow / NumPy matrix assembly (`fetchnumpy()` + `pa.Table.from_arrays()`) in `build_wide_feature_table_res12` (`52`).
 
 ---
 
 ## 3. Asymmetric Thread & RAM Calculation Formula (`core/engine.py` — `[GLOBAL-ARC-42]`)
 - **Isolated Worker Connection (`"worker" in context_id.lower()`)**:
   $$\text{safe\_gb} = \max\left(1, \min\left(\text{max\_memory\_per\_thread}, \left\lfloor \frac{\text{max\_memory\_global}}{\text{cpu\_max\_workers}} \right\rfloor\right)\right)$$
-  With `very_aggressive` (`max_memory_global = 64GB`, `cpu_max_workers = 28`, `max_memory_per_thread = 2GB`), `PRAGMA memory_limit` is capped at $\mathbf{2\text{ GB}}$ per worker (`PRAGMA threads=1`), bounding worst-case aggregate worker RAM to $28 \times 2\text{ GB} = \mathbf{56\text{ GB}}$ with automatic Spill-to-Disk cleanup on `close()` (`[GLOBAL-ARC-23]`)[cite: 1].
+  With `very_aggressive` (`max_memory_global = 96GB`, `cpu_max_workers = 30`, `max_memory_per_thread = 3GB`), `PRAGMA memory_limit` is capped at $\mathbf{3\text{ GB}}$ per worker (`PRAGMA threads=1`), bounding worst-case aggregate worker RAM to $30 \times 3\text{ GB} = \mathbf{90\text{ GB}}$ (leaving $> 33\text{ GB}$ headroom for OS page cache and Valhalla) with automatic `data/temp_spill` cleanup on `close()` (`[GLOBAL-ARC-23]`).
 - **Master / Reducer / Audit Connection (`"worker" not in context_id.lower()`)**:
-  `PRAGMA memory_limit = '64GB'` and `PRAGMA threads = 28`[cite: 1].
+  `PRAGMA memory_limit = '96GB'` and `PRAGMA threads = 30`.
 
 ---
 
-## 4. Complete 17-Stage DAG Concurrency & Resource Matrix (`very_aggressive` Profile)
+## 4. Complete 20-Stage DAG Concurrency & Resource Matrix (`very_aggressive` Profile)
 
-| `idx` | Stage `id` | Concurrency Model (`Executor`) | Spawned Processes | Python Threads | C++ Threads / Unit | DuckDB RAM Cap | Max RAM Ceiling |
+| `idx` | Stage `id` | Concurrency Model (`Executor` / `Processor`) | Spawned Processes | Python Threads | C++ Threads / Unit | DuckDB RAM Cap | Max RAM Ceiling |
 | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| `00` | `ingest_overture_transit` | Sequential Master (`MainProcess`)[cite: 1] | `0`[cite: 1] | `1`[cite: 1] | `28` (Master DDB)[cite: 1] | `64 GB`[cite: 1] | `64 GB`[cite: 1] |
-| `10` | `build_entity_store` | **Clip/Reproj**: Master C++<br>**H3 Index**: `ProcessPoolExecutor` (`spawn`)[cite: 1] | `0`<br>**`28`**[cite: 1] | `1`<br>`1`[cite: 1] | `28` (Master DDB)<br>`1` DDB + `1` Arrow[cite: 1] | `64 GB` master<br>`2 GB` / process[cite: 1] | `64 GB`<br>**`56 GB`**[cite: 1] |
-| `11` | `build_entity_clipped_store` | **Map**: `ProcessPoolExecutor` (`spawn`)<br>**Reduce**: Master `VIEW` + `COPY`[cite: 1] | **`28`**<br>`0` | `1`<br>`1` | `1` DDB + `1` Arrow<br>`28` (Master DDB) | `2 GB` / process<br>`64 GB` master | **`56 GB`**<br>`64 GB` |
-| `12` | `filter_entity_store` | Sequential Master C++ + Vectorized Dedup[cite: 1] | `0`[cite: 1] | `1`[cite: 1] | `28` (Master DDB)[cite: 1] | `64 GB`[cite: 1] | `64 GB`[cite: 1] |
-| `15` | `build_division_store` | Master C++ + PyArrow Flat H3 Res 9 Bridge[cite: 1] | `0` | `1` | `28` (Master DDB) | `64 GB` | `64 GB` |
-| `16` | `topology_face_to_face` | **Table A**: `ProcessPoolExecutor` (`spawn`)<br>**Table B**: Master C++ Bitwise H3 Join[cite: 1] | **`28`**<br>`0` | `1`<br>`1` | `1` DDB + `1` Arrow<br>`28` (Master DDB) | `2 GB` / process<br>`64 GB` master | **`56 GB`**<br>`64 GB` |
-| `18` | `build_super_entity_store` | Master C++ 8-Theme Multi-Pass + `topo_flags`[cite: 1] | `0` | `1` | `28` (Master DDB) | `64 GB` | `64 GB` |
-| `20` | `build_feature_store` | `ThreadPoolExecutor` (`3` res `[8, 9, 10]`)[cite: 1] | `0`[cite: 1] | **`3`**[cite: 1] | `1` DDB / thread[cite: 1] | `2 GB` / worker[cite: 1] | `6 GB`[cite: 1] |
-| `30` | `build_isochrone_origins` | **Ref Set**: Master C++ (Res 12)<br>**Ring Search**: `ThreadPoolExecutor` (`[8, 9, 10]`)[cite: 1] | `0`<br>`0`[cite: 1] | `1`<br>**`3`**[cite: 1] | `28` (Master DDB)<br>`1` DDB / thread[cite: 1] | `64 GB` master<br>`2 GB` / worker[cite: 1] | `64 GB`<br>`6 GB`[cite: 1] |
-| `31` | `build_isochrones` | **Map**: `ThreadPoolExecutor` (`128` I/O)<br>**Reduce**: Master `VIEW` + Z-Order `COPY`[cite: 1] | `0`<br>`0`[cite: 1] | `128`<br>`1`[cite: 1] | `1` DDB / thread<br>`28` (Master DDB)[cite: 1] | `2 GB` / worker<br>`64 GB` master[cite: 1] | `56 GB`<br>`64 GB`[cite: 1] |
-| `32` | `polyfill_isochrones` | **Map**: `ProcessPoolExecutor` (`28` `spawn`, Res 9)<br>**Reduce**: Master `VIEW` + Z-Order `COPY`[cite: 1] | **`28`**<br>`0`[cite: 1] | `1`<br>`1`[cite: 1] | `1` DDB + `1` Arrow<br>`28` (Master DDB)[cite: 1] | `2 GB` / process<br>`64 GB` master[cite: 1] | **`56 GB`**<br>`64 GB`[cite: 1] |
-| `33` | `smooth_isochrones` | **Map**: `ProcessPoolExecutor` (`28` `spawn`)<br>**Reduce**: Master `VIEW` + Z-Order `COPY`[cite: 1] | **`28`**<br>`0`[cite: 1] | `1`<br>`1`[cite: 1] | `1` DDB + `1` Arrow<br>`28` (Master DDB)[cite: 1] | `2 GB` / process<br>`64 GB` master[cite: 1] | **`56 GB`**<br>`64 GB`[cite: 1] |
-| `40` | `compute_metrics` | **Map**: `ThreadPoolExecutor` (`28` CPU SQL)<br>**Reduce**: Master `VIEW` + Z-Order `COPY`[cite: 1] | `0`<br>`0` | **`28`**<br>`1` | `1` DDB / thread<br>`28` (Master DDB) | `2 GB` / worker<br>`64 GB` master | **`56 GB`**<br>`64 GB` |
-| `51` | `build_context_store_res10` | Master C++ (`STRUCT` & `MAP` + `topo_flags`)[cite: 1] | `0` | `1` | `28` (Master DDB) | `64 GB` | `64 GB` |
-| `52` | `build_wide_feature_table_res11` | Master C++ Res 11 Clipping + Flat Boolean[cite: 1] | `0` | `1` | `28` (Master DDB) | `64 GB` | `64 GB` |
-| `98` | `map_res8_cube` | Master C++ Multi-Resolution (`8..11`) Sparse Cube[cite: 1] | `0` | `1` | `28` (Master DDB) | `64 GB` | `64 GB` |
-| `99` | `reduce_res8_reports` | Per-Report Parquet Chunks + Master `VIEW`[cite: 1] | `0` | `1` | `28` (Master DDB) | `64 GB` | `64 GB` |
+| `00` | `ingest_overture_transit` | Master C++ + Overture `standard_gauge` rail fallback | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
+| `10` | `build_entity_store` | **Prep**: Master C++<br>**H3 Index**: `ProcessPoolExecutor` (`spawn`) | `0`<br>**`30`** | `1`<br>`1` | `30` (Master DDB)<br>`1` DDB + `1` Arrow | `96 GB` master<br>`3 GB` / worker | `96 GB`<br>**`90 GB`** |
+| `11` | `build_entity_clipped_store` | **Map**: `ProcessPoolExecutor` (`spawn`)<br>**Reduce**: Master `VIEW` (`create_chunks_view`) + `COPY` | **`30`**<br>`0` | `1`<br>`1` | `1` DDB + `1` Arrow<br>`30` (Master DDB) | `3 GB` / worker<br>`96 GB` master | **`90 GB`**<br>`96 GB` |
+| `12` | `filter_entity_store` | Master C++ Bi-Level Filter + `Res 15` Anti-Stacking Dedup | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
+| `15` | `build_division_store` | Master C++ 5-Level Regional Contours + PyArrow Flat `Res 9` Bridge | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
+| `18` | `build_road_magnets_res12` | Master C++ `1:N` Road Topology + `1:1` `Res 12` Magnets + `0D` PiP Divisions | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
+| `19` | `snap_facade_entities_res12` | **Map**: `ProcessPoolExecutor` (`spawn`, LPT `h3_res8` micro-batches of `4`)<br>**Reduce**: Master `VIEW` + BOSA 3D Cascade | **`30`**<br>`0` | `1`<br>`1` | `1` DDB + `1` Arrow<br>`30` (Master DDB) | `3 GB` / worker<br>`96 GB` master | **`90 GB`**<br>`96 GB` |
+| `20` | `compute_local_nuisances_res12` | Master C++ `h3_res8` Halo (`k=3`) `1D_TRACE` & `2D_POLY_BOUNDARY` Distances | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
+| `21` | `build_daas_index_res12` | Master C++ 3D BOSA Morphology, Brand Scoring & 63-Col `super_magnet_index` | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
+| `30` | `prep_origins_res11` | Master C++ `Res 12 -> Res 11` Anchor Election & ONEWAY Offset Map | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
+| `25` | `build_pyramid_poles_nms` | Master C++ + PyArrow Ring-3 (`k=3`) Expansion & Adaptive NMS (`nms_k=3`) | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
+| `31` | `prep_targets_0d_point` | Master C++ Sovereign Hygiene Filter, NMS Poles & `origin_res11` Colocation | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
+| `32` | `prep_targets_1d_line` | Master C++ Motorway Onramp Junctions vs Primary/Secondary Intersections | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
+| `33` | `prep_targets_2d_single_street` | Master C++ `Res 11` Single-Street Perimeter & `s1_facade_tiers` (`R1/R2/R3`) | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
+| `34` | `prep_targets_2d_multi_street` | Master C++ `Res 11` Multi-Street 3 Entry Strategies & `sn_perim_tiers` | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
+| `35` | `route_valhalla_sparse_res11` | **Prep**: Master C++ `d=0` Short-Circuit + `h3_res8` K-NN Blocks<br>**HTTP**: `ThreadPoolExecutor` (`16` I/O threads) + Master `VIEW` | `0`<br>`0` | `1`<br>**`16`** | `30` (Master DDB)<br>HTTP I/O + PyArrow | `96 GB` master | `96 GB` |
+| `36` | `probe_regional_macro_routes` | **Prep**: Master C++ `parent_res9` Anchors<br>**HTTP**: `ThreadPoolExecutor` (`16` I/O threads, `/sources_to_targets` & `/route`) | `0`<br>`0` | `1`<br>**`16`** | `30` (Master DDB)<br>HTTP I/O + PyArrow | `96 GB` master | `96 GB` |
+| `37` | `backprop_tt_edges_res12` | Master C++ Vectorized `Res 11/9 -> Res 12` Backpropagation & TC Synthesis | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
+| `38` | `compute_tt_matrix_res12` | Master C++ Zero-HTTP Entity Ranking, Hansen Gravity & 75-Col DaaS Pivot | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
+| `52` | `build_wide_feature_table_res12` | Master C++ Z-Order Windowed Reachability (`50000`) + Zero-Copy PyArrow Dual Tables | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
 
 ---
 
-## 5. Contiguous Z-Order Range Partitioning (`origin_h3_cell` — `[GLOBAL-ARC-50]`)
-In `valhalla_flat_h3` (`polyfill_isochrones` output), `parent_h3_cell` is the parent of the *reached cell* (`isochrone_h3_cell`), whereas the Parquet file is physically sorted on disk by `(origin_h3_cell, isochrone_h3_cell)`[cite: 1].
-Both `smooth_isochrones` (`logic_smooth_isochrones.py`) and `compute_metrics` (`logic_compute_metrics.py`) extract the sorted list of distinct `origin_h3_cell` and assign contiguous, non-overlapping slices (`WHERE origin_h3_cell >= min_orig AND origin_h3_cell <= max_orig`) to each worker[cite: 1]. This guarantees **100% Parquet Zone Map data skipping**, **zero cross-worker origin duplication**, and **100% exact `COUNT(DISTINCT entity_id)` scalar metrics** consolidated via a Zero-RAM virtual `VIEW`[cite: 1].
+## 5. Z-Order Spatial Sorting & Bounded Window Reachability (`[GLOBAL-ARC-50]`)
+Every exported GeoParquet file is physically sorted on disk along the 64-bit integer H3 space-filling curve (`Z-Order`) and verified prior to completion by `_verify_z_order_sorting` in `core/audit/utils_contract_validator.py`:
+- **`ORDER BY h3_res12 ASC`**: `road_topology_res12.parquet`, `road_magnets_res12.parquet`, `division_lookup.parquet`, `super_magnet_features.parquet`, `magnet_bosa_stats_res12.parquet`, `magnet_nuisances_res12.parquet`, `super_magnet_index.parquet`, `magnet_pyramid_scores_res12.parquet`, `res12_tt_matrix.parquet`, `wide_feature_bool_res12.parquet`, `wide_feature_count_res12.parquet`.
+- **`ORDER BY origin_res11 ASC` / `target_res11 ASC`**: `origins_res11.parquet`, `elected_nms_poles_res11.parquet`, `targets_0d_point_res11.parquet`, `targets_1d_line_res11.parquet`, `sparse_edges_res11.parquet` (`origin_res11 ASC, target_res11 ASC, mode ASC`).
+- **`ORDER BY origin_res12 ASC, target_res12 ASC, mode ASC`**: `res12_tt_edges.parquet`.
+- **`ORDER BY h3_cell ASC, hierarchy_level ASC, division_id ASC`**: `division_h3_res9_bridge.parquet`.
+
+In Stage `52` (`build_wide_feature_table_res12`), because both `tmp_wide12_spine` (`h3_res12`) and `res12_tt_edges.parquet` (`origin_res12`) are sorted in ascending H3 Z-Order, `WideRes12MatrixMixin._compute_mode_profile_matrices` scans `res12_tt_edges` in contiguous windows of `z_order_window_size = 50000` magnets (`WHERE e.origin_res12 BETWEEN {r12_lo} AND {r12_hi}` in `03_window_reachability.sql`). This activates **100% Parquet Zone Map Data Skipping**, bounds peak intermediate memory, and guarantees exact `COUNT(DISTINCT entity_idx)` (`DISTINCT_ENTITY_ID`) aggregation across all 4 transport modes.
