@@ -1,5 +1,5 @@
 # docs/v1.55/prompt_initio.txt
-# VERSION ID: 35
+# VERSION ID: 36
 ================================================================================
 [ META-PROMPT INITIO : REFONTE DATA-DRIVEN *_cfg.csv EN 8 OM & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
 ================================================================================
@@ -10,152 +10,169 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-# ORDRE DE MISSION — LOT 9A (`lot9a_upstream_hygiene_12_19_21`) : HYGIÈNE AMONT PILOTÉE PAR CSV (`12`), DÉDUPLICATION `LAND_USE` & VERROU BOSA (`19`), POIDS GRAVITAIRES `gravity_weight` & BASCULE `H3_RES10_RING3` (`21`) + RAPPORTS D'AUDIT EXHAUSTIFS
+# ORDRE DE MISSION — SOLUTION STRUCTURELLE ANTI-INTERRUPTION PRÉMATURÉE & ANTI-TIMEOUT DU RUNNER PTY (`fix_agy_pty_timeout`)
 
 ## 0. Mode Opératoire, Garde-Fous SSOT & Plafonds Fractals
 - **Détection dynamique de version** : détecter `${VERSION}` dynamiquement depuis `docs/v*/` (`docs/v1.55/` actuellement via `detect_latest_version(Path("docs"))` / `get_latest_doc_version()`), sans jamais coder en dur un numéro de version dans le code ou les tests.
 - **Mode ÉDITION IN-PLACE CHIRURGICALE sur `/app` + Livrable `.md` obligatoire** :
-  - Respect strict des plafonds fractals (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`) et de l'orthogonalité des mixins (`1 <= count(def) <= 4`, zéro `def` imbriqué `[GLOBAL-ARC-31]`).
-  - **Vigilance sur les fichiers SQL `NEAR` (édition à iso-lignes ou compression)** :
-    - `core/sql/snap_facade_entities_res12/03_bosa_3d_and_final_tables.sql` (`119/120L`, marge `1L` $\rightarrow$ compacter à `<= 115/120L`),
-    - `core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql` (`112/120L`, marge `8L` $\rightarrow$ maintenir `<= 116/120L`).
-  - **Zéro règle métier orpheline dans `.ini`** : toutes les énumérations, catégories, seuils numériques et règles de fallback doivent résider dans `config/csv/*_cfg.csv` avec leur documentation en anglais sous `# [BUSINESS RULES & ENUMS DICTIONARY]`.
-  - **Respect strict de `[GLOBAL-ARC-45]` (Zéro `UNNEST` dans les étapes plates `30`–`52` et Zéro `struct_pack`) et `[GLOBAL-ARC-43]` (`strict_row_group=True` / `ROW_GROUP_SIZE`)**.
-  - Incrémenter `# VERSION ID: XX` (ou `-- VERSION ID: XX` / `; VERSION ID: XX`) sur chaque fichier modifié, puis exécuter systématiquement `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK` sur les **`104` tests unitaires et méta-tests SSOT**).
-  - **Rédiger impérativement** le rapport de clôture complet dans **`tmp/audit_report_lot9a_upstream_hygiene_12_19_21.md`**.
+  - Respect strict des plafonds fractals (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`) et de l'orthogonalité des mixins (`1 <= count(def) <= 4`, zéro `def` imbriqué, zéro classe de base et zéro annotation `: Callable` dans `tools/mixins/` `[GLOBAL-ARC-31]`).
+  - **Vigilance sur les fichiers `TOOL` et `TEST` proches du plafond `250L` (édition à iso-lignes / compaction)** :
+    - `tools/agy_run.py` (`234/250L`, marge `16L` $\rightarrow$ maintenir `<= 246/250L`),
+    - `tools/mixins/night_auditor/mixin_night_pty_filter.py` (`145/250L`, marge `105L`, `3 def` $\rightarrow$ passer à `4 def` max et `<= 235/250L`),
+    - `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` (`235/250L`, marge `15L` $\rightarrow$ compacter et maintenir `<= 246/250L`, `1` seul `def test_*`),
+    - `docs/v1.55/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`11/45L` $\rightarrow$ maintenir `<= 20/45L`).
+  - **Respect strict de `[GLOBAL-ARC-46]`** : interdiction absolue d'importer `psutil` ; l'inspection de l'arbre de sous-processus doit utiliser exclusivement la bibliothèque standard Python via `Path("/proc")`.
+  - **Respect strict de `[GLOBAL-ARC-27]`** : toutes les exceptions levées doivent être taguées (`[TOOL-DEVEX-04]` ou `[GLOBAL-ARC-27]`), zéro `raise` nu ou `raise e`.
+  - Incrémenter `# VERSION ID: XX` sur chaque fichier modifié, puis exécuter systématiquement `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK` sur les **`104` tests unitaires et méta-tests SSOT**).
+  - **Rédiger impérativement** le rapport d'audit et de clôture complet dans **`tmp/audit_report_fix_agy_pty_timeout.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_fix_agy_pty_timeout.md -->` / `<!-- VERSION ID: 01 -->`).
 
 ---
 
-## 1. Chantier 1 — Étape `12` (`filter_entity_store`) : Catégories Débloquées, Seuil `0.50` Piloté par CSV & Repêchage Lexical/Enseignes sur Entités Nommées
+## 1. Diagnostic Forensique des Interruptions Prématurées (`2413.16s` et `313.25s`) & Architecture de la Solution en 5 Piliers
 
-1. **Enrichissement de `config/csv/brands_affluence_cfg.csv` (`6 -> 9` colonnes, `# VERSION ID: 02 -> 03`)** :
-   - Mettre à jour `# [BUSINESS RULES & ENUMS DICTIONARY]` en anglais pour documenter :
-     - `gravity_weight` (`DOUBLE`) : poids gravitaire locomotive commercial dissocié du score socio-économique (`1.70` pour `premium`, `1.40` pour les locomotives commerciales `discount` à fort flux comme `aldi`, `lidl`, `colruyt`, `okay`, `tanger`, `atac`, `leader price`, `netto`, `action`, `zeeman`, `wibra`, `primark`, `kik`, `pepco`, `extra shop`, `trafic`, `kruidvat`, `medi-market`, `multipharma`, `blokker`, `casa`, `hema`, `c&a`, `h&m`, `new yorker`, `bristol`, `chaussea`, `besson`, `decathlon`, `hubo`, `brico`, `gamma`, `ikea`, `1.00` pour `<DEFAULT_NEUTRAL>`, la restauration rapide, boulangeries de chaîne, `bpost` et les motifs lexicaux génériques, et `0.20` pour les agences de paris / transfert d'argent `western union`, `ria money`, `moneygram`, `ladbrokes`, `circus`, `golden palace`, `magic dice`, `napoleon games`, `betfirst`).
-     - `fallback_basic_category` et `fallback_category` (`VARCHAR`) : couple canonique Overture attribué en étape `12` lorsqu'un POI nommé (`has_name = true`) a `misc.basic_category IS NULL` mais matche `brand_pattern` avec frontières de mots UTF-8 (`NONE` pour `<DEFAULT_NEUTRAL>`).
-   - Nouveau schéma (`9` colonnes) :
-     ```csv
-     brand_pattern,affluence_tier,affluence_score,gravity_weight,fallback_basic_category,fallback_category,enabled,contract_ref,code_entrypoint
-     ```
-   - Attribuer à chaque enseigne existante son couple `(fallback_basic_category, fallback_category)` exact :
-     - Alimentation / supermarchés (`delitraiteur`, `rob`, `fauchon`, `marcolini`, `neuhaus`, `godiva`, `leonidas`, `dandoy`, `farm`, `sequoia`, `bio-planet`, `bio planet`, `coko`, `färm`, `cru`, `delhaize`, `proxy delhaize`, `shop & go`, `carrefour market`, `carrefour express`, `intermarche`, `intermarché`, `picard`, `aldi`, `lidl`, `colruyt`, `okay`, `tanger`, `atac`, `leader price`, `netto`) $\rightarrow$ `food_and_beverage_store,grocery_store`.
-     - Cafés & boulangeries (`pain quotidien`, `panos`, `point chaud`, `paul` $\rightarrow$ `casual_eatery,bakery` ; `starbucks`, `exki` $\rightarrow$ `coffee_shop,coffee_shop`).
-     - Restauration rapide (`mcdonald`, `burger king`, `quick`, `kfc`, `pizza hut`, `domino`, `subway`, `otacos`, `o tacos`) $\rightarrow$ `fast_food_restaurant,fast_food_restaurant`.
-     - Sport & plein air (`as adventure`, `a.s.adventure` $\rightarrow$ `sporting_goods_store,outdoor_store` ; `decathlon` $\rightarrow$ `sporting_goods_store,sporting_goods_store`).
-     - Électronique / culture (`fnac`, `apple`) $\rightarrow$ `electronics_store,electronics_store`.
-     - Beauté & parfumerie (`rituals`, `l occitane`, `di`, `ici paris xl`, `planet parfum`, `april`) $\rightarrow$ `personal_care_and_beauty_store,cosmetics_and_fragrance_store`.
-     - Mode & habillement (`zara`, `massimo dutti`, `cos`, `other stories`, `sandro`, `maje`, `ba&sh`, `claudie pierlot`, `zadig`, `hilfiger`, `ralph lauren`, `lacoste`, `boss`, `calvin klein`, `levi`, `diesel`, `zeeman`, `wibra`, `primark`, `kik`, `pepco`, `c&a`, `h&m`, `new yorker`, `bristol`, `chaussea`, `besson`) $\rightarrow$ `fashion_and_apparel_store,clothing_store`.
-     - Salles de sport (`basic-fit`, `jims`, `aspria`, `david lloyd`, `stadium`) $\rightarrow$ `gym,gym`.
-     - Cinémas (`kinepolis`, `ugc`) $\rightarrow$ `movie_theater,movie_theater`.
-     - Banques (`ing`, `bnp`, `kbc`, `belfius`, `crelan`, `argenta`, `degroof`, `delens`) $\rightarrow$ `bank_or_credit_union,bank_credit_union`.
-     - Discount & bazar (`action`, `extra shop`, `trafic`, `blokker`, `casa`, `hema`) $\rightarrow$ `discount_store,discount_store`.
-     - Pharmacies & parapharmacies (`kruidvat`, `medi-market`, `multipharma`) $\rightarrow$ `pharmacy_and_drug_store,pharmacy`.
-     - Bricolage & maison (`hubo`, `brico`, `gamma`, `ikea`) $\rightarrow$ `hardware_home_and_garden_store,hardware_store`.
-     - Poste (`bpost`) $\rightarrow$ `post_office,post_office`.
-     - Transfert d'argent (`western union`, `ria money`, `moneygram`) $\rightarrow$ `financial_service,financial_service`.
-     - Agences de paris (`ladbrokes`, `circus`, `golden palace`, `magic dice`, `napoleon games`, `betfirst`) $\rightarrow$ `bar,bar`.
-   - Ajouter en fin de `brands_affluence_cfg.csv` (`affluence_tier = neutral, affluence_score = 50.0, gravity_weight = 1.00`) les motifs lexicaux génériques FR/NL et enseignes utilitaires permettant de repêcher les POIs nommés sans `basic_category` :
-     - `collect&go`, `carrefour`, `supermarché`, `supermarche`, `supermarkt` $\rightarrow$ `food_and_beverage_store,grocery_store`
-     - `press shop`, `relay` $\rightarrow$ `convenience_store,convenience_store`
-     - `totalenergies`, `q8`, `texaco`, `lukoil`, `dats 24` $\rightarrow$ `gas_station,gas_station`
-     - `allego`, `charging station`, `fastned` $\rightarrow$ `ev_charging_station,ev_charging_station`
-     - `pharmacie`, `apotheek` $\rightarrow$ `pharmacy_and_drug_store,pharmacy`
-     - `boulangerie`, `bakkerij` $\rightarrow$ `casual_eatery,bakery`
-     - `boucherie`, `slagerij` $\rightarrow$ `food_and_beverage_store,butcher_shop`
-     - `crèche`, `creche`, `kinderopvang`, `garderie` $\rightarrow$ `child_care_and_day_care,child_care_and_day_care`
-     - `dentiste`, `tandarts`, `cabinet dentaire` $\rightarrow$ `dental_clinic,dental_clinic`
-     - `kinésithérapeute`, `kinesitherapeute`, `kinesist` $\rightarrow$ `physical_medicine_and_rehabilitation,physical_therapy`
-     - `docteur`, `médecin`, `medecin`, `huisarts` $\rightarrow$ `doctors_office,doctors_office`
-
-2. **Enrichissement de `config/csv/filter_entity_store_cfg.csv` (`14 -> 17` colonnes, `# VERSION ID: 01 -> 02`) & `config/ini/filter_entity_store.ini` (`; VERSION ID: 12 -> 13`)** :
-   - Documenter dans `# [BUSINESS RULES & ENUMS DICTIONARY]` et ajouter 3 colonnes après `min_confidence` :
-     ```csv
-     schema_key,theme,type,enabled,cardinality,filter_in_dim1,preserve_dim2,allow_null_dim1,min_confidence,low_min_confidence,low_conf_categories_pipe,rescue_null_dim1_via_brands,dedup_points_h3_res,exclude_dim2_pipe,allowed_dim1_pipe,contract_ref,code_entrypoint
-     ```
-     - `low_min_confidence` : `0.50` sur `places_place`, `0.70` sur les 7 autres schémas.
-     - `low_conf_categories_pipe` : `doctors_office|dental_clinic|physical_therapy|pediatric_clinic|vision_or_eye_care_clinic|outpatient_care_facility|specialized_health_care|primary_care_or_general_clinic|behavioral_or_mental_health_clinic|child_care_and_day_care|day_care_preschool|preschool` sur `places_place` (`NONE` sur les 7 autres schémas).
-     - `rescue_null_dim1_via_brands` : `true` sur `places_place` (`false` sur les 7 autres schémas).
-   - Compléter `allowed_dim1_pipe` sur `places_place` (et synchroniser `places_place_filter_values` dans `config/ini/filter_entity_store.ini`) avec les 19 catégories :
-     `physical_therapy|ev_charging_station|fueling_station|parking_garage|park_and_ride|atm|discount_store|shopping_mall|department_store|personal_care_and_beauty_store|sporting_goods_store|electronics_store|bookstore|movie_theater|coffee_shop|park|supermarket|child_care_and_day_care|day_care_preschool`.
-
-3. **Implémentation dans `core/logic_filter_entity_store.py` (`168/350L` $\rightarrow$ `~230/350L`, `# VERSION ID: 39 -> 40`) & `core/mixins/filter_entity_store/mixin_filter_2d_audit.py` (`109/350L` $\rightarrow$ `~215/350L`, `<= 4 def`, `# VERSION ID: 01 -> 02`)** :
-   - Dans `SemanticFilteringProcessor.process_feature` (`core/logic_filter_entity_store.py`) :
-     - Lorsque `str(row_cfg.get("rescue_null_dim1_via_brands", "false")).strip().lower() == "true"` et que `misc` possède les clés `basic_category` et `category` (`get_top_level_struct_keys`), charger `brands_affluence_cfg.csv` dans `tmp_cfg_brands_rescue` (via `self.load_cfg_csv_to_temp_table`) et créer une vue/table temporaire `tmp_src_rescued_places` qui enrichit **uniquement** les lignes ayant `(misc.basic_category IS NULL OR TRIM(CAST(misc.basic_category AS VARCHAR)) = '') AND COALESCE(has_name, FALSE)` par correspondance UTF-8 word-boundary `'(^|[^a-z0-9à-ÿ])' || regexp_replace(LOWER(TRIM(b.brand_pattern)), '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9à-ÿ])'` (avec garde sur les homonymes courts `'di', 'paul', 'casa', 'action', 'boss', 'levi', 'circus', 'kik', 'netto'`) pour hydrater `misc.basic_category` et `misc.category` avec `(fallback_basic_category, fallback_category)` via reconstruction littérale `{...}` du `STRUCT` `misc` (zéro `struct_insert` ni `struct_pack`). Les entités sans nom (`has_name = FALSE`) et sans catégorie restent strictement éliminées.
-     - Appliquer le seuil de confiance dual : si `confidence_threshold is None`, `low_min_conf < resolved_conf` et `low_conf_categories_pipe != "NONE"`, générer :
-       `(misc.confidence >= {resolved_conf} OR (misc.confidence >= {low_min_conf} AND ({low_cat_cond})) OR misc.confidence IS NULL)` où `low_cat_cond` teste `misc.basic_category IN (...)` et/ou `misc.category IN (...)`.
-   - Dans `FilterEntityStoreAuditMixin.generate_filter_2d_audit_report` (`core/mixins/filter_entity_store/mixin_filter_2d_audit.py`) :
-     - Ajouter dans `reports/01_report_2d_dim1_dim2_cross_matrix.txt` (et persister dans `reports/audit_filter_low_conf_and_brands_rescue.parquet` avec `ROW_GROUP_SIZE`) 3 nouvelles sections ASCII :
-       1. `AUDIT_LOW_CONFIDENCE_RESCUE_050_070` : par catégorie de `low_conf_categories_pipe`, comptage `>= 0.70`, `[0.50, 0.70)` rattrapés, `< 0.50` rejetés (si le Parquet amont `11_build_entity_clipped_store/places_place.parquet` est accessible dans `out_dir.parent`) et Top-3 noms.
-       2. `AUDIT_NULL_CATEGORY_NAMED_RESCUE` : comptage des POIs `basic_category IS NULL` repêchés par `(fallback_basic_category, fallback_category)` vs non-repêchés/anonymes rejetés.
-       3. `PROBE_BRANDS_SURVIVAL_STAGE12` : nombre d'occurrences survivantes en étape `12` pour les enseignes actives de `brands_affluence_cfg.csv`.
+L'inspection forensique des journaux bruts PTY (`.raw.log` et `.thinking.log`) a mis en évidence 5 vulnérabilités structurelles combinées :
+1. **Rafraîchissements différentiels 2D du TUI (`\x1b[45A`) masquant le tiroir des tâches de fond dans `dock_slice`** :
+   - Lorsqu'une commande longue (`make check-q`, `make etl` sur `brussels` ou `0-52`) dépasse `WaitMsBeforeAsync=10000 ms`, `run_command` la bascule en tâche de fond (`● [HH:MM:SS] ... running` et `1 task(s) · /tasks`) et le modèle termine son tour intermédiaire en attendant la notification de réveil réactif (*reactive wakeup*).
+   - Lors de la fin de ce tour intermédiaire, le moteur de rendu TUI (Ink) écrit d'abord `? for shortcuts` en bas à gauche, puis remonte de 45 lignes (`\x1b[45A`) pour redessiner le haut de la conversation jusqu'à `\n>\n────────` **sans réémettre** les lignes inchangées `● [HH:MM:SS] ... running` ni `Gemini 4 Argon · high · 1 task(s) · /tasks` situées sous `>`. Si un rafraîchissement partiel ultérieur réémet `? for shortcuts` après ce `\n>`, le découpage myope `dock_slice = tail[p_pos:]` perd toute trace de la tâche `running` pourtant toujours présente à l'écran.
+2. **Faux positifs de `busy_pos` sur les mots de prose `"Working"`, `"Loading"`, `"Generating"` dans les résumés `○ Thought for ...`** :
+   - Le redessin supérieur `\x1b[45A` émis *après* `? for shortcuts` réimprime les lignes `○ Thought for Xs (Generating ... / Loading ... / Working ...)`. La recherche naïve `tail.rfind("Generating")` / `tail.rfind("Loading")` / `tail.rfind("Working")` plaçait `busy_pos > sc_pos` alors que le tour était terminé, bloquant `is_turn_or_prompt_ready` à `False` jusqu'au timeout.
+3. **Absence de vérité terrain OS (`/proc`) et déclenchement de `idle_timeout` pendant les tâches de fond silencieuses** :
+   - Pendant qu'une tâche de fond (`make etl` sur `brussels` ou `0-52`) s'exécute entre deux tours du modèle, le TUI d'`agy` est totalement statique (`0 octet` émis sur `master_fd`). Sans rafraîchissement du heartbeat `last_data_ts` tant qu'une tâche de fond TUI ou un sous-processus enfant (`/proc/<pid>`) est actif, tout run en arrière-plan dépassant `idle_timeout` déclenche un `TimeoutError(... inactivity ...)` fatal.
+4. **Fenêtre de course (race window de `2s–8s`) au moment exact où une tâche de fond se termine** :
+   - À la milliseconde où le sous-processus `make etl` se termine, le TUI efface `1 task(s) · /tasks` (`Gemini 4 Argon · high` à 0 tâche) alors que `? for shortcuts` est encore affiché, puis `agy` met quelques secondes (`2s–8s`) à envoyer la sortie au LLM et à démarrer le tour de réveil réactif (`Generating...` / `esc to cancel`). Avec `settle_silence = 2.0s` sans délai de grâce post-tâche (`bg_wakeup_grace`), le runner PTY peut couper la session juste avant le réveil du modèle.
+5. **Absence de vérification du contrat de livrable (`.md` + bloc de clôture) et d'auto-continuation avant `/usage` et `/exit`** :
+   - `run_pty_session` envoyait `/usage` puis `/exit` dès le premier retour de `_read_until_prompt_ready`, sans vérifier si le livrable obligatoire (`tmp/audit_report_<om_slug>.md` en mode `run` ou `docs/v<VERSION>/prompt_initio.txt` en mode `inv` + bloc `=== RAPPORT DE CLÔTURE ===` / `[TÉLÉMÉTRIE FIN]`) avait réellement été produit durant la session.
 
 ---
 
-## 2. Chantier 2 — Étape `19` (`snap_facade_entities_res12`) : Zéro Doublon `LAND_USE`, Verrou BOSA Résidentiel & Table Exhaustive des Tuples
+## 2. Chantier 1 — `tools/mixins/night_auditor/mixin_night_pty_filter.py` (`145/250L` $\rightarrow$ `~225/250L`, `4 def`, `# VERSION ID: 03 -> 04`)
 
-1. **Suppression des 26 doublons `LAND_USE` inter-blocs `h3_res8`** :
-   - Dans `core/sql/snap_facade_entities_res12/01_transit_and_land_use_links.sql` (`89/120L`, `-- VERSION ID: 01 -> 02`) : remplacer `FIRST(h3_cell) AS h3_r9` par `MIN(h3_cell) AS h3_r9` dans `tmp_master_lu` pour garantir une cellule propriétaire `h3_r9` déterministe, et ordonner les agrégats `FIRST(... ORDER BY c.dist_facade_m ASC NULLS LAST, c.h3_res12 ASC, c.segment_id ASC)` dans `tmp_lu_magnet_links`.
-   - Dans `core/logic_snap_facade_entities_res12.py` (`257/350L`, `# VERSION ID: 02 -> 03`) : dans `_assemble_spawn_chunks_views`, ajouter une branche `elif sub_name == "lu_links":` utilisant `self.create_chunks_view(..., group_by="entity_id")` pour dédupliquer strictement par `entity_id` en fusionnant `list_sort(list_distinct(flatten(list(magnet_ids)))) AS magnet_ids` et en élisant l'aimant principal par `ORDER BY dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC`.
-
-2. **Restriction du verrou BOSA aux seuls bâtiments résidentiels/non-classifiés (`core/sql/snap_facade_entities_res12/03_bosa_3d_and_final_tables.sql`, `119/120L` $\rightarrow$ `<= 115/120L`, `-- VERSION ID: 02 -> 03`)** :
-   - Compacter les lignes 25–42 et verrouiller `secondary_cat` pour que tout bâtiment ayant un `b.raw_subtype` qualifié non-résidentiel (`b.raw_subtype NOT IN ('residential', 'unclassified', '<NULL>', '')`, soit `civic`, `medical`, `education`, `commercial`, `industrial`, `entertainment`, `religious`, `transportation`) conserve `b.raw_class` s'il est renseigné, ou prenne `b.raw_subtype` lorsque `b.raw_class IN ('unclassified', '<NULL>', '')` — sans jamais basculer en `'apartments'` ni `'house'` :
-     ```sql
-        CASE WHEN b.raw_class NOT IN ('unclassified', '<NULL>', '') THEN b.raw_class
-             WHEN b.raw_subtype NOT IN ('residential', 'unclassified', '<NULL>', '') THEN b.raw_subtype
-             WHEN COALESCE(ba.n_units, 0) >= {min_bosa_units_lock_res} OR COALESCE(ba.n_addrs, 0) >= {min_bosa_addrs_lock_res} THEN 'apartments'
-             WHEN pi.poi_cls IS NOT NULL AND COALESCE(ba.n_units, 0) = 0 AND COALESCE(ba.n_addrs, 0) <= 1 THEN pi.poi_cls
-             WHEN COALESCE(ba.n_addrs, 0) > 0 THEN 'house' ELSE 'unclassified' END AS secondary_cat,
+1. **Affiner les expressions régulières de détection TUI et de sous-processus en tête de module** :
+   - Conserver `_ACTIVE_BG_TASK_RE` :
+     ```python
+     _ACTIVE_BG_TASK_RE = re.compile(
+         r"(?:[●○]\s*\[\d{2}:\d{2}:\d{2}\][^\n]*\brunning\b|\b[1-9]\d*\s+task\(s\)\s*·\s*/tasks\b)",
+         re.IGNORECASE,
+     )
+     ```
+   - Ajouter `_ZERO_BG_TASK_STATUS_RE` détectant une barre d'état modèle/effort redessinée **sans** compteur `· N task(s) · /tasks` (preuve TUI que le compteur de tâches de fond est retombé à 0) :
+     ```python
+     _ZERO_BG_TASK_STATUS_RE = re.compile(
+         r"(?:Gemini|Claude|GPT)[^\n·]*·\s*(?:low|medium|high|xhigh|max)\s*(?=\n|$)",
+         re.IGNORECASE,
+     )
+     ```
+   - Ajouter `_BUSY_SPINNER_RE` ciblant exclusivement les vrais indicateurs d'occupation TUI (`esc to cancel` ou verbes de spinner suivis de `...`), afin que les mots `"Generating"`, `"Loading"` ou `"Working"` présents dans la prose de `○ Thought for Xs (...)` lors d'un redessin `\x1b[45A` ne soient plus jamais confondus avec un spinner actif :
+     ```python
+     _BUSY_SPINNER_RE = re.compile(
+         r"(?:esc to cancel|(?:[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷]\s*)?\b(?:Working|Loading|Generating|Running command|Reading file)\.{3})"
+     )
+     ```
+   - Ajouter `_CHILD_WORKLOAD_RE` identifiant les sous-processus de travail lancés par `run_command` dans `/proc` :
+     ```python
+     _CHILD_WORKLOAD_RE = re.compile(
+         r"(?:\b(?:make|pytest|mypy|duckdb|tee|git|rm|cp|find|sleep)\b|main\.py|tools/)"
+     )
      ```
 
-3. **Alignement des nouveaux tuples dans `config/csv/routing_tuples_cfg.csv` (`# VERSION ID: 03 -> 04`) et `config/csv/wide_isochrone_tuples_cfg.csv` (`# VERSION ID: 03 -> 04`)** :
-   - Désactiver proprement les `12` tuples chimériques `bld_*__house` / `bld_*__apartments` non-résidentiels (`bld_civic__house`, `bld_commercial__house`, `bld_entertainment__house`, `bld_religious__house`, `bld_medical__house`, `bld_education__house`, `bld_civic__apartments`, `bld_religious__apartments`, `bld_education__apartments`, `bld_entertainment__apartments`, `bld_commercial__apartments`, `bld_medical__apartments`) : `geom_family = DROP, enabled = false` dans `routing_tuples_cfg.csv` et `enabled = false, emit_local_col = false, emit_individual_iso_cols = false` dans `wide_isochrone_tuples_cfg.csv`.
-   - Ajouter en bijection `1:1` dans `routing_tuples_cfg.csv` et `wide_isochrone_tuples_cfg.csv` les **`56` nouveaux couples `(primary_cat, secondary_cat)`** débloqués en étape `12` et nettoyés en étape `19` (`54` `POI` + `2` `BUILDING` `bld_medical__medical`, `bld_entertainment__entertainment`, portant le total à `789` lignes en conservant les `43` `STRATUM_1_DAAS` intacts à `sum(knn_quota)=67, sum(knn_safety_margin)=24, sum=91`).
+2. **Ajouter la 4e méthode `@staticmethod def has_active_background_or_child_task(tail: str, root_pid: Optional[int] = None) -> bool` dans `NightPtyFilterMixin` (`count(def) == 4`, zéro `def` imbriqué `[GLOBAL-ARC-31]`)** :
+   - **Volet A — Vérité terrain OS `/proc` (`root_pid`)** :
+     - Si `root_pid is not None and root_pid > 0` et `Path("/proc").is_dir()` :
+     - Parcourir `Path("/proc").iterdir()` pour les répertoires numériques `p.name.isdigit()`, lire `/proc/<pid>/stat`, extraire `rpar = stat_txt.rfind(")")`, `fields = stat_txt[rpar + 2 :].split()`, ignorer les zombies (`fields[0] == "Z"`) et construire `children_map: Dict[int, List[int]]` (`ppid -> [pid, ...]`).
+     - Parcourir en largeur (file `queue = list(children_map.get(root_pid, []))`, ensemble `visited: Set[int] = set()`) tous les descendants de `root_pid` (en ignorant `os.getpid()`). Pour chaque `cpid` descendant, lire `/proc/<cpid>/cmdline` (remplacer `\x00` par `' '`) et, si `_CHILD_WORKLOAD_RE.search(cmdline)` est vrai, retourner immédiatement `True`.
+   - **Volet B — Vérité TUI Stateful Multi-Trames (`tail`)** :
+     - Si `not tail`, retourner `False`.
+     - Calculer `sc_pos = tail.rfind("? for shortcuts")`, `p_pos = tail.rfind("\n>", 0, sc_pos) if sc_pos >= 0 else tail.rfind("\n>")`, et `dock_slice = tail[p_pos:] if p_pos >= 0 else (tail[max(0, sc_pos - 450) :] if sc_pos >= 0 else "\n".join(tail.splitlines()[-8:]))`.
+     - Si `_ACTIVE_BG_TASK_RE.search(dock_slice)` est vrai $\rightarrow$ retourner `True`.
+     - Suivi stateful sur l'ensemble de `tail` : trouver `last_bg_end = max((m.end() for m in _ACTIVE_BG_TASK_RE.finditer(tail)), default=-1)`.
+     - Si `last_bg_end >= 0` :
+       - Extraire `after_bg = tail[last_bg_end:]`.
+       - Si `_ZERO_BG_TASK_STATUS_RE.search(after_bg)` est vrai $\rightarrow$ la barre d'état a été redessinée avec 0 tâche après la dernière tâche active (`False`).
+       - Sinon, si aucune barre d'état modèle (`(?:Gemini|Claude|GPT)`) n'apparaît dans `tail` (cas d'un test unitaire synthétique minimaliste) et que `re.search(r"[●○✦]\s*Ran\b", after_bg)` est vrai $\rightarrow$ retourner `False`.
+       - Dans tous les autres cas (notamment lors d'un rafraîchissement différentiel `\x1b[45A` qui réémet `○ Thought`, `● Ran` historiques, `>` et `? for shortcuts` sans barre d'état à 0 tâche) $\rightarrow$ retourner **`True`**.
+     - Retourner `False`.
 
-4. **Nouvel Audit Exhaustif des Tuples en Étape `19` (`core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py`, `141/350L` $\rightarrow$ `~230/350L`, `<= 4 def`, `# VERSION ID: 02 -> 03`)** :
-   - Charger `routing_tuples_cfg.csv` dans `tmp_cfg_routing_tuples_19` et matérialiser `reports/audit_tuples_inventory_stage19.parquet` (`ROW_GROUP_SIZE`) contenant pour **tous** les tuples de `routing_tuples_cfg.csv` :
-     `tuple_slug`, `entity_role`, `routing_stratum`, `geom_family`, `enabled`, `knn_quota`, `entity_count`, `distinct_res11`, `distinct_res10`, `distinct_res9`, `mean_per_res11`, `p90_per_res11`.
-   - Enrichir `reports/01_report_top5_magnets_and_bosa_blindspots.txt` avec :
-     - La sonde `PROBE_ENTITY_ID_UNIQUENESS_AND_BOSA_PURITY` vérifiant `dup_land_use_cnt == 0` et `chimeric_non_res_house_apt_cnt == 0` (`STATUS = OK`),
-     - Un tableau de synthèse macro par `(entity_role × routing_stratum × geom_family)` (`nb_tuples_csv`, `active_tuples`, `empty_tuples`, `sum_entity_count`),
-     - La table exhaustive de tous les tuples de `routing_tuples_cfg.csv` triée par `entity_count DESC, tuple_slug ASC`.
-
----
-
-## 3. Chantier 3 — Étape `21` (`build_daas_index_res12`) : Corrections `true_canopy_ratio` & `med_specialist_ratio`, `gravity_weight` et Bascule `H3_RES10_RING3`
-
-1. **Correction de `true_canopy_ratio` (`core/mixins/build_daas_index_res12/mixin_daas_index_variables.py`, `# VERSION ID: 02 -> 03`)** :
-   - Dans `_build_morpho_and_road_canopy`, supprimer le `OR ST_Area(geometry) >= {min_gr}` non filtré qui capturait tous les polygones `residential`/`industrial`/`commercial` et le remplacer par :
-     `({sub_e} IN ('park', 'recreation', 'protected', 'nature_reserve', 'forest', 'garden', 'horticulture') OR {cls_e} IN ('park', 'recreation', 'protected', 'nature_reserve', 'forest', 'garden', 'horticulture')) AND ({has_nm_e} OR ST_Area(geometry) >= {min_gr})`.
-
-2. **Bascule de `H3_RES9_RING1` vers `H3_RES10_RING3`, `gravity_weight` & Correction de `med_specialist_ratio`** :
-   - **`config/csv/daas_variables_cfg.csv` (`# VERSION ID: 01 -> 02`)** : documenter `H3_RES10_RING3` (`k=3` H3 Resolution 10 disk smoothing, `37` hexes, `~41.7 ha`) dans `# [BUSINESS RULES & ENUMS DICTIONARY]` et basculer `aggregation_scope` de `H3_RES9_RING1` vers `H3_RES10_RING3` pour `poi_shannon_entropy`, `independent_poi_ratio`, `affluence_brand_score`, `day_vs_night_ratio`, `med_specialist_ratio` et `conf_socio_poi`.
-   - **`core/logic_build_daas_index_res12.py` (`# VERSION ID: 01 -> 02`)** : ajouter `h3_res10` (`BIGINT`) dans `tmp_daas_pois` (via `CASE WHEN f.h3_res12 > 0 THEN h3_to_parent_macro(f.h3_res12, 10)::BIGINT WHEN f.h3_res11 > 0 THEN h3_to_parent_macro(f.h3_res11, 10)::BIGINT ELSE COALESCE(rb.raw_h3_res10, 0)::BIGINT END`).
-   - **`core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql` (`112/120L` $\rightarrow$ `<= 116/120L`, `-- VERSION ID: 02 -> 03`)** :
-     - Hydrater `gravity_weight` (`COALESCE(m.matched_gw, 1.0)::DOUBLE AS gravity_weight`) et `h3_res10` dans `tmp_poi_brands_classified`.
-     - Restreindre `is_chain` aux vraies chaînes commerciales : `(p.has_explicit_brand OR m.matched_tier IN ('premium', 'discount') OR COALESCE(c.occ_cnt, 1) >= {min_chain_occurrences})::BOOLEAN AS is_chain` afin que les motifs lexicaux génériques `neutral` (`pharmacie`, `boulangerie`, `docteur`...) ne transforment pas les indépendants en chaînes.
-     - Calculer les 6 variables socio-POI sur le disque `k = 3` à résolution `10` (`unnest(h3_grid_disk_udf(h3_res10, 3))::BIGINT` sur `SELECT DISTINCT h3_res10 FROM tmp_road_magnets WHERE h3_res10 > 0`) et joindre sur `m.h3_res10 = so.h3_res10`.
-     - Dans `med_specialist_ratio`, tester à la fois `primary_cat` **et** `secondary_cat` pour les spécialistes (`dental_clinic`, `specialized_health_care`, `vision_or_eye_care_clinic`, `pediatric_clinic`, `physical_medicine_and_rehabilitation`, `physical_therapy`, `behavioral_or_mental_health_clinic`) et pour l'ensemble du corps médical (`doctors_office`, `primary_care_or_general_clinic`, `family_practice`, `pharmacy`, `pharmacy_and_drug_store`, `hospital`, `health_care`, `outpatient_care_facility`, `urgent_care_clinic`, `diagnostics_imaging_or_lab_service` + spécialistes).
-   - **`core/mixins/build_daas_index_res12/mixin_daas_index_reports.py` (`# VERSION ID: 01 -> 02`)** : exposer `gravity_weight` dans `audit_poi_brands_inventory.parquet` et `02_inventory_poi_brands_and_chains.txt`.
+3. **Mettre à jour `@staticmethod def is_turn_or_prompt_ready(tail: str, elapsed: float, wait_usage_quota: bool = False, wait_full_silence: bool = False, root_pid: Optional[int] = None) -> bool`** :
+   - Après les gardes `if not tail: return False`, `if wait_usage_quota: ...` et `if wait_full_silence: return True` :
+   - Appeler `if NightPtyFilterMixin.has_active_background_or_child_task(tail, root_pid=root_pid): return False`.
+   - Calculer `sc_pos = tail.rfind("? for shortcuts")` et `busy_pos = max((m.start() for m in _BUSY_SPINNER_RE.finditer(tail)), default=-1)`.
+   - Si `busy_pos >= 0: return sc_pos > busy_pos`.
+   - Sinon retourner `sc_pos >= 0 or tail.endswith((">", "❯")) or any(">" in ln or "❯" in ln for ln in tail.splitlines()[-4:])`.
 
 ---
 
-## 4. Chantier 4 — Alignement Specs YAML (`<= 45L`), Tests Unitaires (`<= 250L`), Smoke-Run (`aliases="12,19,21"`) & Livrable `.md`
+## 3. Chantier 2 — `tools/agy_run.py` (`234/250L` $\rightarrow$ `<= 246/250L`, `# VERSION ID: 08 -> 09`)
 
-1. **Mettre à jour les spécifications YAML impactées (`<= 45L`)** :
-   - `docs/v1.55/yaml/specs/reg/REG_FLT_SEM_01.yaml` (`# VERSION ID: 02 -> 03`)
-   - `docs/v1.55/yaml/specs/reg/REG_PLC_QUAL_01.yaml` (`# VERSION ID: 01 -> 02`)
-   - `docs/v1.55/yaml/specs/reg/REG_SUPER_01.yaml` (`# VERSION ID: 12 -> 13`)
-   - `docs/v1.55/yaml/specs/reg/REG_SUPER_02.yaml` (`# VERSION ID: 01 -> 02`)
-2. **Enrichir *in-place* les tests unitaires (`<= 250L`, `1` seul `def test_*` par fichier, zéro `CREATE TABLE` direct `[GLOBAL-ARC-28]`)** :
-   - `tests/reg/filtering/test_REG_FLT_SEM_01_places_bilevel.py` (`# VERSION ID: 02 -> 03`) : valider le repêchage d'un POI nommé avec `basic_category: None` (`'Proxy Delhaize'` $\rightarrow$ `'food_and_beverage_store'` / `'grocery_store'`), le rejet d'un POI anonyme sans catégorie (`has_name = FALSE`), le repêchage à `confidence = 0.55` d'un `doctors_office` / `physical_therapy`, et la présence des 3 nouvelles sections dans le rapport d'audit de l'étape `12`.
-   - `tests/reg/super_entity/test_REG_SUPER_01_magnet_store_res12.py` (`# VERSION ID: 08 -> 09`) : vérifier que `bld_edu` (`subtype='education'`) ou un bâtiment `civic` / `unclassified` avec adresses BOSA ne devient jamais `'house'` ni `'apartments'` (`chimeric_non_res_house_apt_cnt == 0`), que `dup_land_use_cnt == 0`, et que `audit_tuples_inventory_stage19.parquet` est généré.
-   - `tests/reg/super_entity/test_REG_SUPER_02_brands_and_road_cfg.py` (`# VERSION ID: 01 -> 02`) : vérifier `gravity_weight` (`1.70` sur `ING Longchamp` / `Färm Uccle`, `1.00` sur neutres), `true_canopy_ratio` excluant les polygones non-verts de `>= 2500 m2`, et l'agrégation `H3_RES10_RING3`.
-   - `tests/reg/valhalla/test_REG_VAL_08_routing_stratum_and_be_calibration.py` (`# VERSION ID: 02 -> 03`) : aligner le compteur total de tuples (`789`) et la répartition `(43, 136, 186, 424)` des strates suite à l'ajout des `56` nouveaux tuples.
-3. **Tollgate QA & Exécution sur `uccle_churchill` et `brussels` (`aliases="12,19,21"`)** :
-   - Exécuter `python tools/sync_headers.py && make tree && make check-q` $\rightarrow$ **`4/4 OK`** (`104 passed`).
-   - Exécuter :
-     `make activate aliases="12,19,21" toi=uccle_churchill dataset=uccle_churchill && make etl`
-     `make activate aliases="12,19,21" toi=brussels dataset=brussels && make etl`
-   - Consigner tous les tableaux statistiques obtenus sur `brussels` dans **`tmp/audit_report_lot9a_upstream_hygiene_12_19_21.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_lot9a_upstream_hygiene_12_19_21.md -->` / `<!-- VERSION ID: 01 -->`) et relancer `python tools/sync_headers.py && make tree && make check-q` (**`4/4 OK`**).
+1. **Nouveaux plafonds temporels par défaut & résolution configurable (`DEFAULT_IDLE_TIMEOUT = 900.0`, `DEFAULT_MAX_TIMEOUT = 7200.0`, `MAX_AUTO_CONTINUATIONS = 3`)** :
+   - Mettre à jour :
+     ```python
+     DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT = 900.0, 7200.0
+     MAX_AUTO_CONTINUATIONS = 3
+     ```
+   - Ajouter `resolve_idle_timeout(idle_timeout: Optional[float] = None) -> float` lisant `idle_timeout` s'il est fourni, sinon `os.environ["AGY_IDLE_TIMEOUT"].strip()` si présent, sinon `DEFAULT_IDLE_TIMEOUT` (`900.0`), en levant une `ValueError` taguée `[TOOL-DEVEX-04]` si `<= 0`.
+   - Ajouter l'argument CLI `--idle-timeout` (`default=None, type=float`) dans `build_arg_parser()` et le propager dans `main()`.
+
+2. **Heartbeat d'inactivité sur tâche de fond / sous-processus & Grâce de réveil réactif post-tâche dans `_read_until_prompt_ready`** :
+   - Initialiser `last_bg_active_ts = 0.0` et `bg_wakeup_grace = min(8.0, idle_timeout * 0.5)`.
+   - Dans la boucle `while True:`, avant de tester `if now - last_data_ts > idle_timeout:`, si `wait_model_turn`: vérifier si une tâche de fond ou un sous-processus enfant est actif via `NightPtyFilterMixin.has_active_background_or_child_task("".join(chunks[post_activity_idx:]) if activity_seen else "".join(chunks), root_pid=proc.pid)` ; si oui, rafraîchir `last_data_ts = last_bg_active_ts = now`.
+   - Dans la branche `else:` (silence sur `master_fd`) :
+     - Évaluer `tail = "".join(chunks[post_activity_idx:]).strip() if activity_seen else ""`
+     - Si `wait_model_turn and NightPtyFilterMixin.has_active_background_or_child_task(tail, root_pid=proc.pid)` : mettre à jour `last_data_ts = last_bg_active_ts = now` et continuer la boucle (`continue`).
+     - Passer `root_pid=proc.pid if wait_model_turn else None` à `NightPtyFilterMixin.is_turn_or_prompt_ready(...)`.
+     - Lorsqu'une tâche de fond a été observée durant le tour (`last_bg_active_ts > 0.0`), exiger que `(now - last_bg_active_ts) >= max(quiet_target, bg_wakeup_grace)` en plus de `(now - last_data_ts) >= quiet_target` avant d'autoriser le `break` de fin de tour, afin de couvrir la fenêtre de transition (`2s–8s`) entre la fin d'une tâche de fond et le démarrage du tour de réveil réactif d'`agy`.
+
+3. **Vérification du contrat de livrable (`_is_mission_deliverable_ready`) & Boucle d'Auto-Continuation dans `run_pty_session`** :
+   - Définir la fonction `_is_mission_deliverable_ready(mode: str, om_slug: str, root_dir: Path, version: str, log_path: Path, session_start_epoch: float) -> bool` :
+     - Lire `log_txt = log_path.read_text(encoding="utf-8") if log_path.is_file() else ""`.
+     - En mode `"run"` : vérifier qu'au moins un rapport `root_dir / f"tmp/audit_report_{om_slug}.md"` ou `root_dir / f"tmp/report_{om_slug}.md"` existe, est non vide (`stat().st_size > 0`) et a été modifié pendant la session (`stat().st_mtime >= session_start_epoch - 1.0`), **ET** que `"=== RAPPORT DE CLÔTURE ==="` ou `"[TÉLÉMÉTRIE FIN]"` figure dans `log_txt` (après l'écho du prompt initial).
+     - En mode `"inv"` : vérifier que `root_dir / f"docs/v{version}/prompt_initio.txt"` a été modifié pendant la session (`stat().st_mtime >= session_start_epoch - 1.0`) ou que `"[TÉLÉMÉTRIE FIN]"` figure dans `log_txt` après l'écho du prompt initial.
+   - Dans `run_pty_session` :
+     - Résoudre `eff_idle = resolve_idle_timeout(idle_timeout)` et `session_start_epoch = time.time()`.
+     - Après l'exécution du premier `_read_until_prompt_ready(master_fd, proc, eff_idle, eff_max, log_f, raw_f, True, prompt_norm=" ".join(prompt_text.split()), settle_silence=2.0)` :
+     - Si `agy_cmd is None` (session réelle `agy`, ou si un rapport de mission est attendu dans `docs/prompts/`), exécuter une boucle d'auto-continuation bornée (`for cont_idx in range(MAX_AUTO_CONTINUATIONS):`) :
+       - Si `proc.poll() is not None` ou `_is_mission_deliverable_ready(mode, clean_slug, root_dir, version, log_path, session_start_epoch)` ou `(time.monotonic() - start_wall) >= eff_max`, sortir de la boucle (`break`).
+       - Sinon, construire le message de relance `cont_msg` :
+         - En mode `"run"` : `f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] L'Ordre de Mission '{clean_slug}' n'est pas encore clôturé (rapport tmp/audit_report_{clean_slug}.md ou bloc === RAPPORT DE CLÔTURE === manquant). Vérifie l'état des tâches et runs sur disque, finalise le rapport tmp/audit_report_{clean_slug}.md, valide python tools/sync_headers.py && make tree && make check-q (4/4 OK) et écris le bloc === RAPPORT DE CLÔTURE === dans {log_rel}."`
+         - En mode `"inv"` : `f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] Finalise la rédaction de l'Ordre de Mission dans docs/v{version}/prompt_initio.txt, exécute python tools/sync_headers.py && make tree et affiche [TÉLÉMÉTRIE FIN]."`
+       - Journaliser la relance dans `log_f` / `raw_f`, injecter `\x1b[200~{cont_msg}\x1b[201~` + `\r` sur `master_fd`, et appeler `_read_until_prompt_ready(master_fd, proc, eff_idle, max(60.0, eff_max - (time.monotonic() - start_wall)), log_f, raw_f, True, prompt_norm=" ".join(cont_msg.split()), settle_silence=2.0)`.
+
+---
+
+## 4. Chantier 3 — Alignement `makefiles/01_pipeline_devex.mk`, `docs/prompts/run.txt`, `config/nights_missions/00_defaults.yaml` & `docs/v1.55/yaml/specs/tool/TOOL_DEVEX_04.yaml`
+
+1. **`makefiles/01_pipeline_devex.mk` (`# VERSION ID: 09 -> 10`)** :
+   - Mettre à jour les commentaires et messages d'usage (`timeout=7200`, `idle_timeout=900`) et passer `$(if $(idle_timeout),--idle-timeout "$(idle_timeout)",)` aux cibles `agy-inv` et `agy-run`.
+2. **`docs/prompts/run.txt`** :
+   - Préciser à l'étape 2 et à l'étape 3 que lorsqu'une commande longue (`make check-q`, `make etl`) bascule en tâche de fond après `10s`, le runner PTY maintient la session ouverte pendant toute l'exécution du sous-processus et attend le tour de réveil réactif, et que la session ne peut être clôturée qu'après l'écriture effective sur disque de `tmp/audit_report_{OM_SLUG}.md` (avec en-tête 2 lignes conforme), la validation `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK`) et l'écriture du bloc final `=== RAPPORT DE CLÔTURE ===` dans `{LOG_FILE}`.
+3. **`config/nights_missions/00_defaults.yaml` (`# VERSION ID: 01 -> 02`)** :
+   - Ajouter sous `defaults:` :
+     ```yaml
+     pty_idle_timeout_sec: 900.0
+     pty_max_timeout_sec: 7200.0
+     pty_max_auto_continuations: 3
+     ```
+4. **`docs/v1.55/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`# VERSION ID: 13 -> 14`, `<= 45L`)** :
+   - Mettre à jour `description` pour documenter le double garde-fou temporel recalibré (`idle_timeout=900.0s` avec heartbeat sur tâche de fond TUI et arbre de sous-processus `/proc`, `max_timeout=7200.0s`), la détection stateful multi-trames (`has_active_background_or_child_task`), la fenêtre de grâce post-tâche (`bg_wakeup_grace`) et la boucle d'auto-continuation (`max=3`) vérifiant la présence effective de `tmp/audit_report_<om_slug>.md` et du bloc `=== RAPPORT DE CLÔTURE ===`.
+
+---
+
+## 5. Chantier 4 — Tests Unitaires (`tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py`, `<= 246/250L`, `# VERSION ID: 16 -> 17`), Tollgate QA (`4/4 OK`) & Rapport `.md`
+
+1. **Enrichir *in-place* `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` (`# VERSION ID: 16 -> 17`, `<= 246/250L`, `1` seul `def test_*`)** :
+   - Importer et valider `DEFAULT_IDLE_TIMEOUT == 900.0`, `DEFAULT_MAX_TIMEOUT == 7200.0`, `resolve_max_timeout()` (`7200.0` par défaut, surchargeable via argument et `AGY_TIMEOUT`) et `resolve_idle_timeout()` (`900.0` par défaut, surchargeable via argument et `AGY_IDLE_TIMEOUT`).
+   - Vérifier la présence des clés `pty_idle_timeout_sec`, `pty_max_timeout_sec`, `pty_max_auto_continuations` dans `contract["defaults"]`.
+   - **Test de résilience aux rafraîchissements différentiels ANSI `\x1b[45A` pendant une tâche de fond** :
+     - Vérifier que `partial_redraw = bg_dock + "○ Thought for 4m 0s (Generating SQL and Loading CSV)\n● Ran mkdir -p tmp\n>\n────────────\n? for shortcuts\n"` (qui réémet `Thought`, un ancien `● Ran`, `>` et `? for shortcuts` **sans** barre de statut à 0 tâche `Gemini 4 Argon · high`) est détecté comme **toujours actif** (`NightPtyFilterMixin.has_active_background_or_child_task(partial_redraw) is True` et `NightPtyFilterMixin.is_turn_or_prompt_ready(partial_redraw, 12.0) is False`).
+     - Vérifier qu'une fois la barre de statut à 0 tâche ajoutée (`partial_redraw + "● Ran make etl\n>\n? for shortcuts\nGemini 4 Argon · high\n"`), `has_active_background_or_child_task` passe à `False` et `is_turn_or_prompt_ready` passe à `True`.
+   - **Test d'immunité de `_BUSY_SPINNER_RE` face aux mots `"Generating"`, `"Loading"`, `"Working"` dans `○ Thought for ...`** :
+     - Vérifier que `thought_after_sc = ">\n? for shortcuts\n○ Thought for 15s (Working on SQL, Loading CSV and Generating report)\n>\nGemini 4 Argon · high\n"` retourne `is_turn_or_prompt_ready(...) is True`, tandis que `"? for shortcuts\n⣽ Generating...\n"` retourne `False`.
+   - **Test d'inspection `/proc` d'un sous-processus enfant (`root_pid`) & Heartbeat `_read_until_prompt_ready`** :
+     - Vérifier que lorsqu'un sous-processus enfant `sleep` tourne sous le PID testé (ou qu'une tâche de fond TUI est active pendant un silence supérieur à `idle_timeout`), `_read_until_prompt_ready` ne lève **pas** `TimeoutError(... inactivity ...)` et attend la fin effective de la tâche.
+   - **Test de `_is_mission_deliverable_ready`** :
+     - Vérifier que `_is_mission_deliverable_ready("run", "om_test", sim_root, ver, log_path, session_start_epoch)` retourne `False` tant que `tmp/audit_report_om_test.md` et `=== RAPPORT DE CLÔTURE ===` sont absents, et `True` dès qu'ils sont écrits sur disque.
+2. **Validation QA Globale & Rapport de Clôture** :
+   - Exécuter `python tools/sync_headers.py && make tree && make check-q` $\rightarrow$ **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST` — `104 passed`).
+   - Rédiger le rapport complet dans **`tmp/audit_report_fix_agy_pty_timeout.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_fix_agy_pty_timeout.md -->` / `<!-- VERSION ID: 01 -->`) et relancer `python tools/sync_headers.py && make tree && make check-q` (**`4/4 OK`**).
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
@@ -227,23 +244,3 @@ RÈGLE DE CACHE : Conserve strictement le même modèle et niveau de réflexion 
 
 Étape 4 : Smoke-Run Fast-Track, Rapport `.md` & Clôture de l'OM
 - Exécute le smoke-run Fast-Track de la Matrice (si étapes DAG impactées) et rédige systématiquement le rapport `tmp/audit_report_<om_slug>.md` (ou `tmp/report_<om_slug>.md`) résumant les constats, les fichiers impactés, le résultat `4/4 OK` de `make check-q` et la commande `git add -A && git commit -m "..."`.
-
-## Incident d'Interruption Prématurée & Achèvement du Lot 9A
-Lors de l'exécution précédente de `make agy-run om=lot9a_upstream_hygiene_12_19_21`, le processus `agy` s'est arrêté prématurément au bout de `313.25s` alors qu'une tâche était encore active (`1 task(s)` / `running`), avant la fin de l'exécution et la rédaction du rapport `tmp/audit_report_lot9a_upstream_hygiene_12_19_21.md`.
-
-Extrait exact du log PTY de l'interruption :
-```text
-● Editing 1 file (prompt_initio.txt) (ctrl+o to expand)
-  ● [15:15:11] LOG_FILE="tmp/agy_logs/v1.55_lot9a_upstream_hygiene_12_19_21_run_20261118_151054.thinking.log" rm -rf data/runs/ISO_20261118T144906_20... running
-  L'exécution des smoke-runs ETL sur brussels et uccle_churchill (aliases="12,19,21") est en cours en tâche de fond ; j'attends sa complétion pour extraire
-  les métriques de validation et
-
---- [USAGE FIN] ---
-...
-Gemini 4 Argon · high · 1 task(s) · /tasks
-=== [TÉLÉMÉTRIE FIN] END=2026-11-18 15:16:07 | DURATION=313.25s | LOG=tmp/agy_logs/v1.55_lot9a_upstream_hygiene_12_19_21_run_20261118_151054.thinking.log | RAW=tmp/agy_logs/v1.55_lot9a_upstream_hygiene_12_19_21_run_20261118_151054.raw.log ===
-```
-
-**Exigences :**
-1. Analyse la cause de cet arrêt prématuré et choisis la meilleure solution technique afin que le processus ne s'interrompe plus jamais avant la fin réelle de l'exécution (ni côté runner/PTY ni côté exécution des commandes).
-2. Reprends et termine intégralement le Lot 9A (`lot9a_upstream_hygiene_12_19_21`), génère le rapport complet `tmp/audit_report_lot9a_upstream_hygiene_12_19_21.md` à partir des résultats sur `brussels` et valide avec `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK`).
