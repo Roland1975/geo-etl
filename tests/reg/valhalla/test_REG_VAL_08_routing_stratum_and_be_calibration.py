@@ -1,5 +1,5 @@
 # tests/reg/valhalla/test_REG_VAL_08_routing_stratum_and_be_calibration.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import csv
 from pathlib import Path
@@ -63,8 +63,16 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
             else (int(r["knn_quota"]) == 0 and wi_map[r["tuple_slug"]]["emit_individual_iso_cols"] == "false")
             for r in (*s1_r11, *s2_r10, *s3_r9, *s0_nr)
         )
-        assert sum(1 for r in kpi_rows if r["routing_stratum"] == "STRATUM_0_DISCRETE_POLE") == 38
-        assert sum(1 for r in kpi_rows if r["routing_stratum"] == "STRATUM_0_NON_ROUTED") == 9
+        assert len(kpi_rows) == 75
+        assert (
+            sum(1 for r in kpi_rows if r["routing_stratum"] == "STRATUM_0_DISCRETE_POLE"),
+            sum(1 for r in kpi_rows if r["routing_stratum"] == "STRATUM_1_PROXIMITY_R11"),
+            sum(1 for r in kpi_rows if r["routing_stratum"] == "STRATUM_2_QUARTER_R10"),
+            sum(1 for r in kpi_rows if r["routing_stratum"] == "STRATUM_3_CATCHMENT_R9"),
+            sum(1 for r in kpi_rows if r["routing_stratum"] == "STRATUM_0_NON_ROUTED"),
+        ) == (50, 4, 7, 5, 9)
+        active_wi_0_3 = [r for r in wi_rows if r["routing_stratum"] != "STRATUM_0_NON_ROUTED"]
+        assert len(active_wi_0_3) == 375 and all(r["macro_feature_group"] != "NONE" for r in active_wi_0_3)
         assert sum(1 for r in rm_rows if r["routing_stratum"] == "STRATUM_0_DISCRETE_POLE") == 6
         assert sum(1 for r in rm_rows if r["routing_stratum"] == "STRATUM_0_NON_ROUTED") == 6
 

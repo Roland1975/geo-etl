@@ -1,5 +1,5 @@
 # tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 32
+# VERSION ID: 33
 
 from pathlib import Path
 from typing import List
@@ -115,7 +115,15 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         assert desc_20_nuis["dist_park_perim_m"] == "DOUBLE" and desc_20_nuis["dist_aerodrome_perim_m"] == "DOUBLE"
         assert desc_21["geometry"] == "GEOMETRY('EPSG:3812')" and desc_21["daas_confidence_score"] == "DOUBLE"
         assert desc_30["origin_res11"] == "BIGINT" and desc_33["target_node_id"] == "BIGINT"
-        assert len(desc_38) == 47 and desc_38["barrier_ratio_park_walk"] == "DOUBLE" and desc_38["barrier_ratio_campus_walk"] == "DOUBLE"
+        assert (
+            len(desc_38) == 75
+            and desc_38["barrier_ratio_park_walk"] == "DOUBLE"
+            and desc_38["barrier_ratio_campus_walk"] == "DOUBLE"
+            and desc_38["disp_ratio_hospital_auto"] == "DOUBLE"
+            and desc_38["modal_tc_vs_auto_n3_urban_core"] == "DOUBLE"
+            and desc_38["barrier_ratio_n1_retail_walk"] == "DOUBLE"
+            and desc_38["gravity_scale_ratio_n1_n2"] == "DOUBLE"
+        )
         self.assert_count("out_empty_30_map", 0)
         self.assert_count("out_empty_25_poles", 0)
         self.assert_count("out_empty_36_probes", 0)

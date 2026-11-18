@@ -1,6 +1,6 @@
 -- core/sql/compute_tt_matrix_res12/04_block_batches.sql
--- VERSION ID: 06
--- [REG-VAL-05], [GLOBAL-ARC-25] & [GLOBAL-ARC-45] Diagnostic SQL probes (PROBE_TT_ORDER_VIOLATION & PROBE_BARRIER_ENCLAVE_TOP5).
+-- VERSION ID: 07
+-- [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-25] & [GLOBAL-ARC-45] Diagnostic SQL probes (PROBE_TT_ORDER_VIOLATION & PROBE_BARRIER_ENCLAVE_TOP5).
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_order_violations AS
 SELECT
@@ -8,16 +8,20 @@ SELECT
     COUNT(*) FILTER (
         WHERE COALESCE(tt1_park_walk_s, 0) > COALESCE(tt2_park_walk_s, 0)
            OR COALESCE(delta_tt3_tt1_park_walk_s, 0) < 0
-           OR COALESCE(tt1_grocery_walk_s, 0) > COALESCE(tt2_grocery_walk_s, 0)
-           OR COALESCE(delta_tt3_tt1_grocery_walk_s, 0) < 0
+           OR COALESCE(tt1_supermarket_walk_s, 0) > COALESCE(tt2_supermarket_walk_s, 0)
            OR COALESCE(tt1_pharmacy_walk_s, 0) > COALESCE(tt2_pharmacy_walk_s, 0)
            OR COALESCE(delta_tt3_tt1_pharmacy_walk_s, 0) < 0
-           OR COALESCE(tt1_tram_stop_walk_s, 0) > COALESCE(tt2_tram_stop_walk_s, 0)
-           OR COALESCE(delta_tt3_tt1_tram_stop_walk_s, 0) < 0
-           OR COALESCE(tt1_bus_stop_walk_s, 0) > COALESCE(tt2_bus_stop_walk_s, 0)
-           OR COALESCE(delta_tt3_tt1_bus_stop_walk_s, 0) < 0
+           OR COALESCE(tt1_edu_primary_walk_s, 0) > COALESCE(tt2_edu_primary_walk_s, 0)
            OR COALESCE(tt1_sncb_rail_auto_s, 0) > COALESCE(tt2_sncb_rail_auto_s, 0)
            OR COALESCE(tt1_hospital_auto_s, 0) > COALESCE(tt2_hospital_auto_s, 0)
+           OR COALESCE(disp_ratio_hospital_auto, 1.0) < 1.0
+           OR COALESCE(disp_ratio_sncb_auto, 1.0) < 1.0
+           OR COALESCE(disp_ratio_supermarket_walk, 1.0) < 1.0
+           OR COALESCE(disp_ratio_edu_primary_walk, 1.0) < 1.0
+           OR COALESCE(barrier_ratio_park_walk, 1.0) < 1.0
+           OR COALESCE(barrier_ratio_campus_walk, 1.0) < 1.0
+           OR COALESCE(barrier_ratio_n1_retail_walk, 1.0) < 1.0
+           OR COALESCE(barrier_ratio_n2_quarter_walk, 1.0) < 1.0
     )::BIGINT AS order_violation_cnt
 FROM {output_table_name};
 
@@ -29,7 +33,10 @@ SELECT
     ROUND(COALESCE(m.dist_park_perim_m, 0.0), 1)::DOUBLE AS dist_park_perim_m,
     COALESCE(p.d1_park_walk_m, CAST(ROUND(COALESCE(m.dist_park_perim_m, 0.0)) AS INTEGER))::INTEGER AS d1_park_walk_m,
     COALESCE(t.tt1_park_walk_s, 0)::SMALLINT AS tt1_park_walk_s,
-    ROUND(COALESCE(t.barrier_ratio_park_walk, 1.0), 2)::DOUBLE AS barrier_ratio_park_walk
+    ROUND(COALESCE(t.barrier_ratio_park_walk, 1.0), 2)::DOUBLE AS barrier_ratio_park_walk,
+    ROUND(COALESCE(t.barrier_ratio_campus_walk, 1.0), 2)::DOUBLE AS barrier_ratio_campus_walk,
+    ROUND(COALESCE(t.barrier_ratio_n1_retail_walk, 1.0), 2)::DOUBLE AS barrier_ratio_n1_retail_walk,
+    ROUND(COALESCE(t.barrier_ratio_n2_quarter_walk, 1.0), 2)::DOUBLE AS barrier_ratio_n2_quarter_walk
 FROM {output_table_name} t
 LEFT JOIN tmp_tt_road_magnets m ON t.h3_res12 = m.h3_res12
 LEFT JOIN tmp_tt_pivot_aux p ON t.h3_res12 = p.h3_res12

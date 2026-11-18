@@ -1,5 +1,5 @@
 # core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -200,13 +200,6 @@ class WideRes12TuplesMixin:
         self.conn.execute(
             f"COPY ({q_cov}) TO '{audit_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
         )
-        t1_rows: List[Tuple[str, ...]] = [
-            (str(r[0]), str(r[1]), f"{int(r[2]):,}", f"{float(r[3]):.2f}%", f"{int(r[4]):,}", f"{int(r[5]):,}")
-            for r in self.conn.execute(
-                f"SELECT feature_kind, mode, COUNT(*), ROUND(AVG(nonzero_pct), 2), COUNT(*) FILTER (WHERE nonzero_rows = 0), MAX(max_count) "
-                f"FROM read_parquet('{audit_pq.as_posix()}') GROUP BY 1, 2 ORDER BY 1, 2"
-            ).fetchall()
-        ]
 
         by_slug_mode: Dict[Tuple[str, str], List[int]] = {}
         for s_name, _, c_min, m_name in iso_col_specs:
@@ -224,6 +217,35 @@ class WideRes12TuplesMixin:
         if mono_checks and tot_rows > 0:
             r_m = self.conn.execute(f"SELECT COUNT(*) FILTER (WHERE {' OR '.join(mono_checks)}) FROM {out_count_table}").fetchone()
             mono_viol = int(r_m[0]) if r_m else 0
+
+        q_cross = (
+            f"SELECT CASE WHEN a.feature_kind = 'MACRO_GROUP' THEN 'MACRO_GROUP_CONSOLIDATED' "
+            f"ELSE COALESCE(NULLIF(TRIM(cfg.routing_stratum), ''), 'STRATUM_0_NON_ROUTED') END AS routing_stratum, "
+            f"CASE WHEN a.feature_kind = 'MACRO_GROUP' THEN a.tuple_slug "
+            f"ELSE COALESCE(NULLIF(TRIM(cfg.macro_feature_group), ''), 'NONE') END AS macro_grp, "
+            f"COUNT(DISTINCT a.tuple_slug), COUNT(*) FILTER (WHERE a.mode = 'local'), COUNT(*) FILTER (WHERE a.mode != 'local'), "
+            f"ROUND(COALESCE(MEDIAN(a.nonzero_pct) FILTER (WHERE a.mode = 'pedestrian' AND a.contour_min = 10), 0.0), 2), "
+            f"ROUND(COALESCE(MEDIAN(a.nonzero_pct) FILTER (WHERE a.mode = 'transit' AND a.contour_min = 15), 0.0), 2), "
+            f"ROUND(COALESCE(MEDIAN(a.nonzero_pct) FILTER (WHERE a.mode = 'auto' AND a.contour_min = 15), 0.0), 2), "
+            f"COUNT(*) FILTER (WHERE a.nonzero_rows = 0) "
+            f"FROM read_parquet('{audit_pq.as_posix()}') a "
+            f"LEFT JOIN tmp_cfg_wide_isochrone_tuples_52 cfg ON a.tuple_slug = TRIM(cfg.tuple_slug) "
+            f"GROUP BY 1, 2 ORDER BY 1 ASC, 2 ASC"
+        )
+        t_cross_rows: List[Tuple[str, ...]] = [
+            (
+                str(r[0]), str(r[1]), f"{int(r[2]):,}", f"{int(r[3]):,}", f"{int(r[4]):,}",
+                f"{float(r[5]):.2f}%", f"{float(r[6]):.2f}%", f"{float(r[7]):.2f}%", f"{mono_viol}", f"{int(r[8]):,}",
+            )
+            for r in self.conn.execute(q_cross).fetchall()
+        ]
+        t1_rows: List[Tuple[str, ...]] = [
+            (str(r[0]), str(r[1]), f"{int(r[2]):,}", f"{float(r[3]):.2f}%", f"{int(r[4]):,}", f"{int(r[5]):,}")
+            for r in self.conn.execute(
+                f"SELECT feature_kind, mode, COUNT(*), ROUND(AVG(nonzero_pct), 2), COUNT(*) FILTER (WHERE nonzero_rows = 0), MAX(max_count) "
+                f"FROM read_parquet('{audit_pq.as_posix()}') GROUP BY 1, 2 ORDER BY 1, 2"
+            ).fetchall()
+        ]
         t2_rows: List[Tuple[str, ...]] = [(
             "PROBE_ISOCHRONE_MONOTONICITY",
             f"monotonicity_violations={mono_viol} across {len(mono_checks)} contour pairs and {tot_rows:,} magnets (count_c1 <= count_c2 <= count_c3)",
@@ -242,6 +264,13 @@ class WideRes12TuplesMixin:
             f"DEAD_ZERO_COL={dead_cnt} ({', '.join(dead_cols[:3]) or 'none'}) | SATURATED_RADIUS_COL(>99%)={len(sat_cols)} ({', '.join(sat_cols[:3]) or 'none'})",
             "OK" if dead_cnt == 0 else "WARN",
         )]
+        t_cross_str = format_ascii_table(
+            (
+                "Routing_Stratum", "Macro_Feature_Group", "Active_Tuples", "Local_Cols", "Iso_Cols",
+                "Med_Cov_10m_Walk_Pct", "Med_Cov_15m_TC_Pct", "Med_Cov_15m_Auto_Pct", "Monotonicity_Viol_Cnt", "Dead_Zero_Cols",
+            ),
+            t_cross_rows or [("-", "-", "0", "0", "0", "0.00%", "0.00%", "0.00%", "0", "0")],
+        )
         t1_str = format_ascii_table(("Feature_Kind", "Mode", "Emitted_Cols", "Avg_NonZero_Pct", "Dead_Zero_Cols", "Max_Entity_Count"), t1_rows or [("-", "-", "0", "0.00%", "0", "0")])
         t2_str = format_ascii_table(("Diagnostic Probe", "Metric / Breakdown", "Status"), t2_rows)
         t3_str = format_ascii_table(("Diagnostic Probe", "Metric / Breakdown", "Status"), t3_rows)
@@ -250,9 +279,10 @@ class WideRes12TuplesMixin:
                 "=" * 125,
                 "REPORT 01 — STAGE 52: DUAL WIDE FEATURE TABLES RES 12 (4 MODES, MACRO GROUPS, DISTINCT_ENTITY_ID & MONOTONICITY AUDIT)",
                 "=" * 125, "",
-                "--- TABLE 1: EMITTED WIDE COLUMNS COVERAGE BY FEATURE KIND (INDIVIDUAL vs MACRO_GROUP) & MODE ---", t1_str, "",
-                "--- TABLE 2: ISOCHRONE MONOTONICITY INVARIANT PROBE (PROBE_ISOCHRONE_MONOTONICITY) ---", t2_str, "",
-                "--- TABLE 3: DEAD ZERO & SATURATED RADIUS DIAGNOSTIC PROBE (PROBE_DEAD_OR_SATURATED_COLUMNS) ---", t3_str, "",
+                "--- TABLE 1: CROSS_SUMMARY_WIDE_FEATURES_BY_STRATUM_AND_GROUP (Routing_Stratum x Macro_Feature_Group) ---", t_cross_str, "",
+                "--- TABLE 2: EMITTED WIDE COLUMNS COVERAGE BY FEATURE KIND (INDIVIDUAL vs MACRO_GROUP) & MODE ---", t1_str, "",
+                "--- TABLE 3: ISOCHRONE MONOTONICITY INVARIANT PROBE (PROBE_ISOCHRONE_MONOTONICITY) ---", t2_str, "",
+                "--- TABLE 4: DEAD ZERO & SATURATED RADIUS DIAGNOSTIC PROBE (PROBE_DEAD_OR_SATURATED_COLUMNS) ---", t3_str, "",
             ]),
             encoding="utf-8",
         )

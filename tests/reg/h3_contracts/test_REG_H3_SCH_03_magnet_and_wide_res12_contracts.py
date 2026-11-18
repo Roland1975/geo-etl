@@ -1,5 +1,5 @@
 # tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import pytest
 
@@ -129,7 +129,15 @@ class TestRegH3Sch03MagnetAndWideRes12Contracts(H3ContractsSuiteMixin, BaseGeoET
         assert ParquetContractValidator.validate_file(self.db, self.given_parquet("mock_probes_r9", c_probes, [{"parent_res9": "5::BIGINT", "origin_res11": "10::BIGINT", "tc_vs_car_ratio": "1.0"}]), c_probes, require_misc=False)
 
         c_tt = ParquetContractValidator.get_tt_matrix_res12_contract()
-        assert len(c_tt) == 47 and "barrier_ratio_park_walk" in c_tt and "barrier_ratio_campus_walk" in c_tt
+        assert (
+            len(c_tt) == 75
+            and "barrier_ratio_park_walk" in c_tt
+            and "barrier_ratio_campus_walk" in c_tt
+            and "disp_ratio_hospital_auto" in c_tt
+            and "modal_tc_vs_auto_n3_urban_core" in c_tt
+            and "barrier_ratio_n1_retail_walk" in c_tt
+            and "gravity_scale_ratio_n1_n2" in c_tt
+        )
         pq_tt = self.given_parquet("mock_tt_r12", c_tt, [{"h3_res12": "100::BIGINT", "h3_res9": "10::BIGINT"}])
         assert ParquetContractValidator.validate_file(self.db, pq_tt, c_tt, require_misc=False)
 

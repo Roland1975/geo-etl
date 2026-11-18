@@ -1,5 +1,5 @@
 # executors/exec_compute_tt_matrix_res12.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
 from pathlib import Path
@@ -15,8 +15,8 @@ logger = logging.getLogger(__name__)
 
 class ComputeTtMatrixRes12Executor(BaseExecutor):
     """
-    [REG-VAL-05], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
-    DAG Stage 38: Zero-HTTP H3 Res 12 DaaS Centrality & Accessibility KPIs Matrix Executor (47 columns).
+    [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
+    DAG Stage 38: Zero-HTTP H3 Res 12 DaaS Centrality & Accessibility KPIs Matrix Executor (75 columns).
     """
 
     def _discover_tt_inputs(
@@ -24,9 +24,10 @@ class ComputeTtMatrixRes12Executor(BaseExecutor):
     ) -> Tuple[
         Optional[str], Optional[str], Optional[str], Optional[str],
         Optional[str], Optional[str], Optional[str], Optional[str],
-        Optional[str], Optional[str], Optional[str], Optional[str], Optional[str]
+        Optional[str], Optional[str], Optional[str], Optional[str],
+        Optional[str], Optional[str], Optional[str]
     ]:
-        """1. Resolves upstream GeoParquets from Stages 18, 19, 20, 21, 30..34, 36, and 37."""
+        """1. Resolves upstream GeoParquets from Stages 18, 19, 20, 21, 25, 30..34, 36, and 37."""
         def _pq(fname: str) -> Optional[str]:
             p = self.find_upstream_file(fname)
             return f"read_parquet('{p.as_posix()}')" if p else None
@@ -45,6 +46,8 @@ class ComputeTtMatrixRes12Executor(BaseExecutor):
             _pq("macro_edges_res9.parquet"),
             _pq("transit_hub_probes_res9.parquet"),
             _pq("res12_tt_edges.parquet"),
+            _pq("magnet_pyramid_scores_res12.parquet"),
+            _pq("elected_nms_poles_res11.parquet"),
         )
 
     def execute(self) -> None:
@@ -66,6 +69,7 @@ class ComputeTtMatrixRes12Executor(BaseExecutor):
         (
             idx_expr, feat_expr, hw_expr, nuis_expr, orig_expr, omap_expr,
             t0d_expr, t1d_expr, t2d_s1_expr, t2d_sn_expr, mac_expr, prb_expr, edges_expr,
+            pscores_expr, epoles_expr,
         ) = self._discover_tt_inputs()
         mat_contract = ParquetContractValidator.get_tt_matrix_res12_contract()
         out_table = "out_res12_tt_matrix"
@@ -88,6 +92,8 @@ class ComputeTtMatrixRes12Executor(BaseExecutor):
                 probes_expr=prb_expr,
                 tt_edges_expr=edges_expr,
                 reports_out_dir=self.out_dir,
+                pyramid_scores_expr=pscores_expr,
+                elected_poles_expr=epoles_expr,
             )
             count_mat = self.export_and_validate(
                 conn=conn, table_name=out_table, out_parquet=out_parquet, contract=mat_contract,
@@ -95,7 +101,7 @@ class ComputeTtMatrixRes12Executor(BaseExecutor):
             )
             logger.info(
                 f"Successfully computed H3 Res 12 Centrality KPIs Matrix -> \033[1;92m{count_mat}\033[0m magnets "
-                f"({out_parquet.name}, 47 cols). | {format_dual_docker_telemetry()}"
+                f"({out_parquet.name}, 75 cols). | {format_dual_docker_telemetry()}"
             )
             self.finalize_audits(glob_pattern="res12_tt_matrix.parquet", audit_fn=trigger_continuous_audits)
 

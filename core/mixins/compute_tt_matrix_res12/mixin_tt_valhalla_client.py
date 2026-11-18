@@ -1,5 +1,5 @@
 # core/mixins/compute_tt_matrix_res12/mixin_tt_valhalla_client.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from typing import Any, Dict, List, Tuple
 
@@ -8,7 +8,7 @@ from core.utils.utils_stats import format_ascii_table
 
 class TtMatrixValhallaClientMixin:
     """
-    [REG-VAL-05] & [GLOBAL-ARC-39] Pure Python ASCII report formatter for Stage 38
+    [REG-VAL-05], [REG-VAL-08] & [GLOBAL-ARC-39] Pure Python ASCII report formatter for Stage 38
     (compute_tt_matrix_res12) with zero SQL execution inside callback/helper methods.
     """
     config: Dict[str, Any]
@@ -21,75 +21,76 @@ class TtMatrixValhallaClientMixin:
         top5_barrier_rows: List[Tuple[Any, ...]],
     ) -> str:
         """
-        1. Formats Table 1 (42 numeric centrality KPI distributions), Table 2 (PROBE_TT_ORDER_VIOLATION),
-           and Table 3 (PROBE_BARRIER_ENCLAVE_TOP5) into a pure ASCII report.
+        1. Formats Table 1 (SUMMARY_BY_LEVEL_STRATUM_AND_RATIO_FAMILY), Table 2 (FULL_DAAS_KPIS_DISTRIBUTION_TABLE),
+           and Table 3 (PROBE_TT_MONOTONICITY_AND_BARRIER_TOP5) into a pure ASCII report.
         """
-        t1_rows: List[Tuple[str, ...]] = [
+        grouped: Dict[Tuple[str, str, str], List[Tuple[float, float, float, float, float]]] = {}
+        t2_rows: List[Tuple[str, ...]] = []
+        for r in stats_rows:
+            if len(r) >= 13:
+                col_n, lvl, strat, rule_e, r_mode = str(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4])
+                n_pct, u_pct, v_min, v_p10, v_p50, v_p90, v_max, v_mean = (float(x) for x in r[5:13])
+            else:
+                col_n, lvl, strat, rule_e, r_mode = str(r[0]), "LEVEL_0_DISCRETE", "STRATUM_0_DISCRETE_POLE", str(r[1]), str(r[2])
+                n_pct, v_min, v_p10, v_p50, v_p90, v_max = (float(x) for x in r[3:9])
+                u_pct, v_mean = 100.0 - n_pct, v_p50
+            grouped.setdefault((lvl, strat, rule_e), []).append((u_pct, v_p10, v_p50, v_p90, v_mean))
+            t2_rows.append((
+                col_n, lvl, strat, rule_e, r_mode,
+                f"{n_pct:.2f}%", f"{u_pct:.2f}%", f"{v_min:.2f}", f"{v_p10:.2f}",
+                f"{v_p50:.2f}", f"{v_p90:.2f}", f"{v_max:.2f}", f"{v_mean:.2f}",
+            ))
+
+        t1_rows: List[Tuple[str, ...]] = []
+        for (lvl, strat, rule_e), vals in grouped.items():
+            cnt = len(vals)
+            t1_rows.append((
+                lvl, strat, rule_e, f"{cnt}",
+                f"{sum(v[0] for v in vals) / cnt:.2f}%",
+                f"{sum(v[1] for v in vals) / cnt:.2f}",
+                f"{sum(v[2] for v in vals) / cnt:.2f}",
+                f"{sum(v[3] for v in vals) / cnt:.2f}",
+                f"{sum(v[4] for v in vals) / cnt:.2f}",
+            ))
+
+        t3_viol_rows: List[Tuple[str, ...]] = [(
+            "PROBE_TT_ORDER_VIOLATION",
+            f"violating_magnets={order_viol_cnt} / total_magnets={total_magnets:,} (checks tt1 <= tt2, delta_tt3_tt1 >= 0, disp_ratio >= 1.0, barrier_ratio >= 1.0)",
+            "OK" if order_viol_cnt == 0 else "FAIL",
+        )]
+        t3_bar_rows: List[Tuple[str, ...]] = [
             (
-                str(r[0]),
-                str(r[1]),
-                str(r[2]),
-                f"{float(r[3]):.2f}%",
-                f"{float(r[4]):.2f}",
-                f"{float(r[5]):.2f}",
-                f"{float(r[6]):.2f}",
-                f"{float(r[7]):.2f}",
-                f"{float(r[8]):.2f}",
-            )
-            for r in stats_rows
-        ]
-        t2_rows: List[Tuple[str, ...]] = [
-            (
-                "PROBE_TT_ORDER_VIOLATION",
-                f"violating_magnets={order_viol_cnt} / total_magnets={total_magnets:,} (checks tt1 <= tt2 and delta_tt3_tt1 >= 0)",
-                "OK" if order_viol_cnt == 0 else "FAIL",
-            )
-        ]
-        t3_rows: List[Tuple[str, ...]] = [
-            (
-                str(r[0]),
-                str(r[1]),
-                str(r[2]),
-                f"{float(r[3]):.1f}m",
-                f"{int(r[4])}m",
-                f"{int(r[5])}s",
-                f"{float(r[6]):.2f}x",
+                str(r[0]), str(r[1]), str(r[2]), f"{float(r[3]):.1f}m",
+                f"{int(r[4])}m", f"{int(r[5])}s", f"{float(r[6]):.2f}x",
+                f"{float(r[7]):.2f}x" if len(r) > 7 else "1.00x",
+                f"{float(r[8]):.2f}x" if len(r) > 8 else "1.00x",
+                f"{float(r[9]):.2f}x" if len(r) > 9 else "1.00x",
             )
             for r in top5_barrier_rows
         ]
 
         t1_str = format_ascii_table(
-            (
-                "KPI_Column",
-                "Calc_Rule_Enum",
-                "Routing_Mode",
-                "Null_Pct",
-                "Min",
-                "P10",
-                "Median",
-                "P90",
-                "Max",
-            ),
-            t1_rows or [("-", "-", "-", "0.00%", "0.00", "0.00", "0.00", "0.00", "0.00")],
+            ("Level_ID", "Routing_Stratum", "Calc_Rule_Enum", "KPIs_Cnt", "Uncapped_Pct", "P10", "P50", "P90", "Mean"),
+            t1_rows or [("-", "-", "-", "0", "0.00%", "0.00", "0.00", "0.00", "0.00")],
         )
-        t2_str = format_ascii_table(("Diagnostic Probe", "Metric / Breakdown", "Status"), t2_rows)
-        t3_str = format_ascii_table(
+        t2_str = format_ascii_table(
+            ("KPI_Column", "Level_ID", "Routing_Stratum", "Calc_Rule_Enum", "Routing_Mode", "Null_Pct", "Uncapped_Pct", "Min", "P10", "Median", "P90", "Max", "Mean"),
+            t2_rows or [("-", "-", "-", "-", "-", "0.00%", "0.00%", "0.00", "0.00", "0.00", "0.00", "0.00", "0.00")],
+        )
+        t3_v_str = format_ascii_table(("Diagnostic Probe", "Metric / Breakdown", "Status"), t3_viol_rows)
+        t3_b_str = format_ascii_table(
             (
-                "H3_Res12",
-                "Street_FR",
-                "Nearest_Park_Label",
-                "Dist_Park_Perim_m",
-                "D1_Park_Walk_m",
-                "TT1_Park_Walk_s",
-                "Barrier_Ratio_Park_Walk",
+                "H3_Res12", "Street_FR", "Nearest_Park_Label", "Dist_Park_Perim_m", "D1_Park_Walk_m", "TT1_Park_Walk_s",
+                "Barrier_Ratio_Park_Walk", "Barrier_Ratio_Campus_Walk", "Barrier_Ratio_N1_Retail_Walk", "Barrier_Ratio_N2_Quarter_Walk",
             ),
-            t3_rows or [("-", "-", "-", "0.0m", "0m", "0s", "1.00x")],
+            t3_bar_rows or [("-", "-", "-", "0.0m", "0m", "0s", "1.00x", "1.00x", "1.00x", "1.00x")],
         )
         return "\n".join([
             "=" * 125,
-            "REPORT 01 — STAGE 38: DAAS CENTRALITY KPIS (0-HTTP SQL PIVOT), REDUNDANCY GAPS & BARRIER ENCLAVE ANOMALIES AUDIT",
+            "REPORT 01 — STAGE 38: DAAS CENTRALITY KPIS (75 COLS, 0-HTTP SQL PIVOT), 4 RATIO FAMILIES & BARRIER ENCLAVE AUDIT",
             "=" * 125, "",
-            "--- TABLE 1: CENTRALITY & ACCESSIBILITY KPI STATISTICAL DISTRIBUTION (wide_daas_kpis_cfg.csv) ---", t1_str, "",
-            "--- TABLE 2: TRAVEL-TIME MONOTONICITY & REDUNDANCY INVARIANT PROBE (PROBE_TT_ORDER_VIOLATION) ---", t2_str, "",
-            "--- TABLE 3: TOP 5 URBAN BARRIER & ENCLAVE ANOMALIES (PROBE_BARRIER_ENCLAVE_TOP5) ---", t3_str, "",
+            "--- TABLE 1: SUMMARY_BY_LEVEL_STRATUM_AND_RATIO_FAMILY (Level_ID x Routing_Stratum x Calc_Rule_Enum) ---", t1_str, "",
+            "--- TABLE 2: FULL_DAAS_KPIS_DISTRIBUTION_TABLE (71 Numeric Centrality KPIs & Ratios) ---", t2_str, "",
+            "--- TABLE 3: PROBE_TT_MONOTONICITY_AND_BARRIER_TOP5 (PROBE_TT_ORDER_VIOLATION & PROBE_BARRIER_ENCLAVE_TOP5) ---",
+            t3_v_str, "", t3_b_str, "",
         ])

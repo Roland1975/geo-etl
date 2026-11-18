@@ -1,5 +1,5 @@
 # core/mixins/compute_tt_matrix_res12/mixin_tt_targets_prep.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -8,11 +8,18 @@ import duckdb
 from core.mixins.base_processor import SchemaIntrospectionMixin
 
 _TT_SQL_DIR = Path("core/sql/compute_tt_matrix_res12")
+_STRATUM_TO_LEVEL_ID = {
+    "STRATUM_0_DISCRETE_POLE": "LEVEL_0_DISCRETE",
+    "STRATUM_1_PROXIMITY_R11": "LEVEL_1_RES11_NMS",
+    "STRATUM_2_QUARTER_R10": "LEVEL_2_RES10_NMS",
+    "STRATUM_3_CATCHMENT_R9": "LEVEL_3_RES9_NMS",
+    "STRATUM_0_NON_ROUTED": "LEVEL_0_NON_ROUTED",
+}
 
 
 class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
     """
-    [REG-VAL-05], [GLOBAL-ARC-31], [GLOBAL-ARC-43], [GLOBAL-ARC-45] & [GLOBAL-ARC-49]
+    [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-31], [GLOBAL-ARC-43], [GLOBAL-ARC-45] & [GLOBAL-ARC-49]
     Loads wide_daas_kpis_cfg.csv into DuckDB and emits audit_tt_matrix_kpis.parquet +
     01_report_centrality_kpis_and_barrier_anomalies.txt.
     """
@@ -46,29 +53,43 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
         rg_size = int(self.config["global.parquet_row_group_size"])
 
         cfg_rows = self.get_wide_daas_kpis_cfg()
-        union_Selects: List[str] = []
+        union_selects: List[str] = []
         for idx, (col_name, row_cfg) in enumerate(cfg_rows.items()):
             if str(row_cfg.get("enabled", "true")).strip().lower() != "true":
                 continue
             rule_enum = str(row_cfg.get("calc_rule_enum", "")).strip()
             if rule_enum == "SPINE_IDENTITY" and col_name != "dist_to_parent_anchor_m":
                 continue
+            stratum = str(row_cfg.get("routing_stratum", "STRATUM_0_DISCRETE_POLE")).strip()
+            lvl_id = _STRATUM_TO_LEVEL_ID.get(stratum, "LEVEL_0_DISCRETE")
             r_mode = str(row_cfg.get("routing_mode", "NONE")).strip()
-            union_Selects.append(
+            max_tt = float(row_cfg.get("max_tt_filter_s", "0") or 0.0)
+            f_cap = float(row_cfg.get("floor_or_cap_val", "0") or 0.0)
+            if rule_enum in ("KTH_NEAREST_TT_S", "DELTA_TT_K_MINUS_1_S") and max_tt > 0:
+                uncap_cond = f"{col_name} IS NOT NULL AND CAST({col_name} AS DOUBLE) < {max_tt}"
+            elif rule_enum in ("STAGE20_NUISANCE_DIST", "MEDIAN_CIRCUITY_RATIO") and f_cap > 0:
+                uncap_cond = f"{col_name} IS NOT NULL AND CAST({col_name} AS DOUBLE) < {f_cap}"
+            else:
+                uncap_cond = f"{col_name} IS NOT NULL"
+            union_selects.append(
                 f"SELECT {idx}::INTEGER AS ord_idx, '{col_name}'::VARCHAR AS kpi_col_name, "
+                f"'{lvl_id}'::VARCHAR AS level_id, '{stratum}'::VARCHAR AS routing_stratum, "
                 f"'{rule_enum}'::VARCHAR AS calc_rule_enum, '{r_mode}'::VARCHAR AS routing_mode, "
                 f"ROUND(COUNT(*) FILTER (WHERE {col_name} IS NULL) * 100.0 / NULLIF(COUNT(*), 0), 2)::DOUBLE AS null_pct, "
+                f"ROUND(COUNT(*) FILTER (WHERE {uncap_cond}) * 100.0 / NULLIF(COUNT(*), 0), 2)::DOUBLE AS uncapped_pct, "
                 f"ROUND(COALESCE(MIN(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS min_val, "
                 f"ROUND(COALESCE(QUANTILE_CONT(CAST({col_name} AS DOUBLE), 0.10), 0.0), 2)::DOUBLE AS p10_val, "
                 f"ROUND(COALESCE(MEDIAN(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS median_val, "
                 f"ROUND(COALESCE(QUANTILE_CONT(CAST({col_name} AS DOUBLE), 0.90), 0.0), 2)::DOUBLE AS p90_val, "
-                f"ROUND(COALESCE(MAX(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS max_val "
+                f"ROUND(COALESCE(MAX(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS max_val, "
+                f"ROUND(COALESCE(AVG(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS mean_val "
                 f"FROM {output_table_name}"
             )
 
         q_stats = (
-            f"SELECT kpi_col_name, calc_rule_enum, routing_mode, null_pct, min_val, p10_val, median_val, p90_val, max_val "
-            f"FROM ({' UNION ALL '.join(union_Selects)}) ORDER BY ord_idx ASC"
+            f"SELECT kpi_col_name, level_id, routing_stratum, calc_rule_enum, routing_mode, "
+            f"null_pct, uncapped_pct, min_val, p10_val, median_val, p90_val, max_val, mean_val "
+            f"FROM ({' UNION ALL '.join(union_selects)}) ORDER BY ord_idx ASC"
         )
         self.conn.execute(
             f"COPY ({q_stats}) TO '{audit_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"

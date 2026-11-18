@@ -1,22 +1,14 @@
 -- core/sql/compute_tt_matrix_res12/02_tt_matrix_and_edges.sql
--- VERSION ID: 07
--- [REG-VAL-05], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Zero-HTTP SQL entity deduplication, ranking, Hansen gravity & walk circuity.
+-- VERSION ID: 08
+-- [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Zero-HTTP SQL entity deduplication, ranking, Hansen gravity & walk circuity.
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_all_edges AS
 WITH combined_edges AS (
-    SELECT
-        e.origin_res12::BIGINT AS origin_res12,
-        e.target_res12::BIGINT AS target_res12,
-        e.mode::VARCHAR AS mode,
-        e.travel_time_sec::SMALLINT AS travel_time_sec,
-        e.network_dist_m::INTEGER AS network_dist_m
-    FROM {tt_edges_expr} e
-    WHERE e.travel_time_sec <= {max_edge_tt_sec}
+    SELECT e.origin_res12::BIGINT AS origin_res12, e.target_res12::BIGINT AS target_res12,
+        e.mode::VARCHAR AS mode, e.travel_time_sec::SMALLINT AS travel_time_sec, e.network_dist_m::INTEGER AS network_dist_m
+    FROM {tt_edges_expr} e WHERE e.travel_time_sec <= {max_edge_tt_sec}
     UNION ALL
-    SELECT
-        m.h3_res12::BIGINT AS origin_res12,
-        o.anchor_res12::BIGINT AS target_res12,
-        me.mode::VARCHAR AS mode,
+    SELECT m.h3_res12::BIGINT AS origin_res12, o.anchor_res12::BIGINT AS target_res12, me.mode::VARCHAR AS mode,
         LEAST(32000, GREATEST(0, me.travel_time_sec + CAST(ROUND(m.dist_to_parent_anchor_m / CASE me.mode WHEN 'pedestrian' THEN {offset_walk_mps} WHEN 'bicycle' THEN {offset_bike_mps} ELSE {offset_auto_mps} END) AS INTEGER)))::SMALLINT AS travel_time_sec,
         GREATEST(0, me.network_dist_m + CAST(ROUND(m.dist_to_parent_anchor_m) AS INTEGER))::INTEGER AS network_dist_m
     FROM {macro_edges_expr} me
@@ -24,37 +16,30 @@ WITH combined_edges AS (
     JOIN tmp_tt_origins_r11 o ON me.target_res11 = o.origin_res11
     WHERE o.anchor_res12 IS NOT NULL AND o.anchor_res12 > 0
 )
-SELECT
-    origin_res12, target_res12, mode,
-    MIN(travel_time_sec)::SMALLINT AS travel_time_sec,
-    MIN(network_dist_m)::INTEGER AS network_dist_m
-FROM combined_edges
-GROUP BY 1, 2, 3;
+SELECT origin_res12, target_res12, mode,
+    MIN(travel_time_sec)::SMALLINT AS travel_time_sec, MIN(network_dist_m)::INTEGER AS network_dist_m
+FROM combined_edges GROUP BY 1, 2, 3;
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_entity_ranked AS
 WITH entity_best_base AS (
-    SELECT
-        e.origin_res12, e.mode, f.cat_key, f.entity_idx,
-        MIN(e.travel_time_sec)::SMALLINT AS travel_time_sec,
-        MIN(e.network_dist_m)::INTEGER AS network_dist_m,
+    SELECT e.origin_res12, e.mode, f.cat_key, f.entity_idx,
+        MIN(e.travel_time_sec)::SMALLINT AS travel_time_sec, MIN(e.network_dist_m)::INTEGER AS network_dist_m,
+        MIN(SQRT((m.x_3812 - f.x_3812)*(m.x_3812 - f.x_3812) + (m.y_3812 - f.y_3812)*(m.y_3812 - f.y_3812)))::DOUBLE AS euclid_dist_m,
         FIRST(f.label ORDER BY e.travel_time_sec ASC, e.network_dist_m ASC) AS entity_label
     FROM tmp_tt_all_edges e
     JOIN tmp_tt_entity_targets f ON e.target_res12 = f.target_res12
+    JOIN tmp_tt_road_magnets m ON e.origin_res12 = m.h3_res12
     WHERE f.cat_key IS NOT NULL
     GROUP BY 1, 2, 3, 4
 ),
 stop_walk AS (
-    SELECT
-        origin_res12,
-        MIN(travel_time_sec) FILTER (WHERE cat_key = 'tram_stop') AS min_tram_walk_s,
-        MIN(travel_time_sec) FILTER (WHERE cat_key = 'bus_stop') AS min_bus_walk_s
-    FROM entity_best_base
-    WHERE mode = 'pedestrian'
-    GROUP BY 1
+    SELECT origin_res12,
+        MIN(travel_time_sec) FILTER (WHERE cat_key IN ('stop_tram_any', 'stop_metro')) AS min_tram_walk_s,
+        MIN(travel_time_sec) FILTER (WHERE cat_key = 'stop_bus_any') AS min_bus_walk_s
+    FROM entity_best_base WHERE mode = 'pedestrian' GROUP BY 1
 ),
 transit_fallback AS (
-    SELECT
-        eb.origin_res12, 'transit'::VARCHAR AS mode, eb.cat_key, eb.entity_idx,
+    SELECT eb.origin_res12, 'transit'::VARCHAR AS mode, eb.cat_key, eb.entity_idx,
         LEAST(
             eb.travel_time_sec,
             COALESCE(LEAST(
@@ -62,22 +47,20 @@ transit_fallback AS (
                 sw.min_bus_walk_s + {transit_wait_penalty_sec} + CAST(ROUND(eb.network_dist_m / {transit_bus_speed_mps}) AS INTEGER)
             ), eb.travel_time_sec)
         )::SMALLINT AS travel_time_sec,
-        eb.network_dist_m,
-        eb.entity_label
+        eb.network_dist_m, eb.euclid_dist_m, eb.entity_label
     FROM entity_best_base eb
     LEFT JOIN stop_walk sw ON eb.origin_res12 = sw.origin_res12
-    WHERE eb.mode = 'pedestrian' AND eb.cat_key IN ('park', 'grocery', 'sncb_rail', 'town_hall', 'hospital')
+    WHERE eb.mode = 'pedestrian'
+      AND eb.cat_key IN ('major_park', 'sncb_rail', 'town_hall', 'hospital', 'edu_secondary_school', 'edu_higher_university', 'nms_n3_urban_core_hub')
 ),
 entity_best_all AS (
     SELECT origin_res12, mode, cat_key, entity_idx,
-        MIN(travel_time_sec)::SMALLINT AS travel_time_sec,
-        MIN(network_dist_m)::INTEGER AS network_dist_m,
-        FIRST(entity_label ORDER BY travel_time_sec ASC) AS entity_label
+        MIN(travel_time_sec)::SMALLINT AS travel_time_sec, MIN(network_dist_m)::INTEGER AS network_dist_m,
+        MIN(euclid_dist_m)::DOUBLE AS euclid_dist_m, FIRST(entity_label ORDER BY travel_time_sec ASC) AS entity_label
     FROM (SELECT * FROM entity_best_base UNION ALL SELECT * FROM transit_fallback)
     GROUP BY 1, 2, 3, 4
 )
-SELECT
-    origin_res12, mode, cat_key, entity_idx, travel_time_sec, network_dist_m, entity_label,
+SELECT origin_res12, mode, cat_key, entity_idx, travel_time_sec, network_dist_m, euclid_dist_m, entity_label,
     row_number() OVER (
         PARTITION BY origin_res12, mode, cat_key
         ORDER BY travel_time_sec ASC, network_dist_m ASC, entity_idx ASC

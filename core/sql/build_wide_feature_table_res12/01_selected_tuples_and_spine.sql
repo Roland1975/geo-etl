@@ -1,5 +1,5 @@
 -- core/sql/build_wide_feature_table_res12/01_selected_tuples_and_spine.sql
--- VERSION ID: 05
+-- VERSION ID: 06
 -- [REG-WIDE-01], [REG-WIDE-02] & [REG-VAL-08] Selects qualifying individual tuples + macro_feature_group columns and builds H3 Res 12 spine.
 
 CREATE OR REPLACE TEMP TABLE tmp_wide12_selected_tuples AS
@@ -58,10 +58,10 @@ enriched_indiv AS (
             END
         )::VARCHAR AS macro_feature_group,
         COALESCE(NULLIF(TRY_CAST(TRIM(cfg.min_footprint_pct_override) AS DOUBLE), -1.0), {min_footprint_pct}) AS eff_min_pct,
-        COALESCE(NULLIF(TRIM(cfg.walk_contours_min_m), ''), '5:400|10:800|15:1200')::VARCHAR AS walk_contours_min_m,
-        COALESCE(NULLIF(TRIM(cfg.bike_contours_min_m), ''), '5:1500|10:3000|15:4500')::VARCHAR AS bike_contours_min_m,
-        COALESCE(NULLIF(TRIM(cfg.tc_contours_min_m), ''), 'OFF')::VARCHAR AS tc_contours_min_m,
-        COALESCE(NULLIF(TRIM(cfg.auto_contours_min_m), ''), '5:3000|10:6000|15:10000')::VARCHAR AS auto_contours_min_m,
+        CASE WHEN COALESCE(LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true', FALSE) AND TRIM(rt.walk_s_m) = '0:0' THEN 'OFF' ELSE COALESCE(NULLIF(TRIM(cfg.walk_contours_min_m), ''), '5:400|10:800|15:1200') END::VARCHAR AS walk_contours_min_m,
+        CASE WHEN COALESCE(LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true', FALSE) AND TRIM(rt.bike_s_m) = '0:0' THEN 'OFF' ELSE COALESCE(NULLIF(TRIM(cfg.bike_contours_min_m), ''), '5:1500|10:3000|15:4500') END::VARCHAR AS bike_contours_min_m,
+        CASE WHEN COALESCE(LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true', FALSE) AND TRIM(rt.tc_s_m) = '0:0' THEN 'OFF' ELSE COALESCE(NULLIF(TRIM(cfg.tc_contours_min_m), ''), 'OFF') END::VARCHAR AS tc_contours_min_m,
+        CASE WHEN COALESCE(LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true', FALSE) AND TRIM(rt.auto_s_m) = '0:0' THEN 'OFF' ELSE COALESCE(NULLIF(TRIM(cfg.auto_contours_min_m), ''), '5:3000|10:6000|15:10000') END::VARCHAR AS auto_contours_min_m,
         s.entity_cnt, s.footprint_pct
     FROM tuple_stats s
     LEFT JOIN tmp_cfg_wide_isochrone_tuples_52 cfg ON s.tuple_slug = TRIM(cfg.tuple_slug)
@@ -71,14 +71,14 @@ qualifying_indiv AS (
     SELECT entity_role, tuple_slug, feature_kind, emit_local_col, emit_individual_iso_cols,
         macro_feature_group, walk_contours_min_m, bike_contours_min_m, tc_contours_min_m, auto_contours_min_m,
         entity_cnt, footprint_pct
-    FROM enriched_indiv WHERE is_enabled AND footprint_pct >= eff_min_pct
+    FROM enriched_indiv WHERE is_enabled AND (emit_local_col OR emit_individual_iso_cols) AND footprint_pct >= eff_min_pct
 ),
 macro_groups AS (
     SELECT 'MACRO_GROUP'::VARCHAR AS entity_role, macro_feature_group AS tuple_slug, 'MACRO_GROUP'::VARCHAR AS feature_kind,
         TRUE AS emit_local_col, TRUE AS emit_individual_iso_cols, macro_feature_group,
-        CASE WHEN macro_feature_group = 'macro_cat_highway_access' THEN 'OFF' ELSE '5:400|10:800|15:1200' END::VARCHAR AS walk_contours_min_m,
+        CASE WHEN macro_feature_group IN ('macro_cat_highway_access', 'macro_cat_urban_core') THEN 'OFF' ELSE '5:400|10:800|15:1200' END::VARCHAR AS walk_contours_min_m,
         CASE WHEN macro_feature_group = 'macro_cat_highway_access' THEN 'OFF' ELSE '5:1500|10:3000|15:4500' END::VARCHAR AS bike_contours_min_m,
-        CASE WHEN macro_feature_group IN ('macro_cat_highway_access', 'macro_cat_restaurant_all') THEN 'OFF' ELSE '15:5000|30:12000' END::VARCHAR AS tc_contours_min_m,
+        CASE WHEN macro_feature_group IN ('macro_cat_highway_access', 'macro_cat_restaurant_all', 'macro_cat_quarter_commercial') THEN 'OFF' ELSE '15:5000|30:12000' END::VARCHAR AS tc_contours_min_m,
         '5:3000|10:6000|15:10000'::VARCHAR AS auto_contours_min_m,
         SUM(entity_cnt)::BIGINT AS entity_cnt, MAX(footprint_pct)::DOUBLE AS footprint_pct
     FROM enriched_indiv WHERE is_enabled AND macro_feature_group IS NOT NULL AND macro_feature_group != 'NONE' GROUP BY macro_feature_group

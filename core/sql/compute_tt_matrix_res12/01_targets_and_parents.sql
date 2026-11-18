@@ -1,6 +1,6 @@
 -- core/sql/compute_tt_matrix_res12/01_targets_and_parents.sql
--- VERSION ID: 07
--- [REG-VAL-05], [REG-VAL-06], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF H3 Res 12 road magnets and unified targets (31..34 + 18/19 fallback).
+-- VERSION ID: 08
+-- [REG-VAL-05], [REG-VAL-06], [REG-VAL-08], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF H3 Res 12 road magnets and CSV-driven unified targets.
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_origins_r11 AS
 SELECT
@@ -30,64 +30,59 @@ SELECT
     ST_Y(ST_Centroid(m.geometry))::DOUBLE AS y_3812,
     ST_X(ST_Transform(ST_Centroid(m.geometry), 'EPSG:3812', 'OGC:CRS84', true))::DOUBLE AS lon,
     ST_Y(ST_Transform(ST_Centroid(m.geometry), 'EPSG:3812', 'OGC:CRS84', true))::DOUBLE AS lat,
-    ROUND(COALESCE(om.d_orig_offset_m, 0.0), 1)::DOUBLE AS dist_to_parent_anchor_m
+    ROUND(COALESCE(om.d_orig_offset_m, 0.0), 1)::DOUBLE AS dist_to_parent_anchor_m,
+    COALESCE(ps.gravity_scale_ratio_n1_n2, 0.0)::DOUBLE AS gravity_scale_ratio_n1_n2,
+    COALESCE(ps.gravity_scale_ratio_n2_n3, 0.0)::DOUBLE AS gravity_scale_ratio_n2_n3
 FROM {magnet_index_expr} m
 LEFT JOIN {nuisances_expr} n ON m.h3_res12 = n.h3_res12
 LEFT JOIN {origin_map_expr} om ON m.h3_res12 = om.h3_res12
+LEFT JOIN {pyramid_scores_expr} ps ON m.h3_res12 = ps.h3_res12
 WHERE m.h3_res12 IS NOT NULL AND m.h3_res12 > 0;
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_entity_targets AS
 WITH raw_targets AS (
     SELECT u.entity_id::VARCHAR AS entity_id, u.tuple_slug::VARCHAR AS tuple_slug,
-        COALESCE(u.label, u.tuple_slug)::VARCHAR AS label,
+        u.entity_role::VARCHAR AS entity_role, COALESCE(u.label, u.tuple_slug)::VARCHAR AS label,
         COALESCE(NULLIF(o.anchor_res12, 0), h3_latlng_to_cell_udf(u.lat, u.lon, 12))::BIGINT AS target_res12,
         u.x_3812::DOUBLE AS x_3812, u.y_3812::DOUBLE AS y_3812
     FROM (
-        SELECT entity_id, tuple_slug, label, target_res11 AS anchor_res11, x_3812, y_3812, lon, lat FROM {targets_0d_expr}
+        SELECT entity_id, tuple_slug, entity_role, label, target_res11 AS anchor_res11, x_3812, y_3812, lon, lat FROM {targets_0d_expr}
         UNION ALL
-        SELECT entity_id, tuple_slug, tuple_slug AS label, target_res11 AS anchor_res11, x_3812, y_3812, lon, lat FROM {targets_1d_expr}
+        SELECT entity_id, tuple_slug, 'HIGHWAY_ACCESS' AS entity_role, tuple_slug AS label, target_res11 AS anchor_res11, x_3812, y_3812, lon, lat FROM {targets_1d_expr}
         UNION ALL
-        SELECT entity_id, tuple_slug, label, anchor_res11, x_3812, y_3812, lon, lat FROM {targets_2d_s1_expr}
+        SELECT entity_id, tuple_slug, entity_role, label, anchor_res11, x_3812, y_3812, lon, lat FROM {targets_2d_s1_expr}
         UNION ALL
-        SELECT entity_id, tuple_slug, label, anchor_res11, x_3812, y_3812, lon, lat FROM {targets_2d_sn_expr}
+        SELECT entity_id, tuple_slug, entity_role, label, anchor_res11, x_3812, y_3812, lon, lat FROM {targets_2d_sn_expr}
+        UNION ALL
+        SELECT p.pole_id AS entity_id, p.pole_stratum_slug AS tuple_slug, 'NMS_POLE' AS entity_role, p.pole_stratum_slug AS label, p.target_res11 AS anchor_res11, p.x_3812, p.y_3812, p.lon, p.lat FROM {elected_poles_expr} p
     ) u
     LEFT JOIN tmp_tt_origins_r11 o ON u.anchor_res11 = o.origin_res11
     UNION ALL
     SELECT f.entity_id::VARCHAR AS entity_id, f.tuple_slug::VARCHAR AS tuple_slug,
-        COALESCE(f.name_fr, f.name_nl, f.tuple_slug)::VARCHAR AS label,
+        f.entity_role::VARCHAR AS entity_role, COALESCE(f.name_fr, f.name_nl, f.tuple_slug)::VARCHAR AS label,
         m.h3_res12 AS target_res12, m.x_3812, m.y_3812
     FROM {magnet_features_expr} f
     JOIN tmp_tt_road_magnets m ON f.h3_res12 = m.h3_res12
     WHERE COALESCE(f.primary_cat, '') != 'green_space_unnamed'
     UNION ALL
     SELECT h.entity_id::VARCHAR AS entity_id, h.target_slug::VARCHAR AS tuple_slug,
-        h.target_slug::VARCHAR AS label, h.target_res12::BIGINT AS target_res12,
-        h.x_3812::DOUBLE AS x_3812, h.y_3812::DOUBLE AS y_3812
+        'HIGHWAY_ACCESS'::VARCHAR AS entity_role, h.target_slug::VARCHAR AS label,
+        h.target_res12::BIGINT AS target_res12, h.x_3812::DOUBLE AS x_3812, h.y_3812::DOUBLE AS y_3812
     FROM {hw_targets_expr} h
 ),
 classified AS (
-    SELECT target_res12, tuple_slug, entity_id, FIRST(label) AS label, FIRST(x_3812) AS x_3812, FIRST(y_3812) AS y_3812,
+    SELECT rt.target_res12, rt.tuple_slug, rt.entity_id,
+        FIRST(rt.label) AS label, FIRST(rt.x_3812) AS x_3812, FIRST(rt.y_3812) AS y_3812,
         CASE
-            WHEN starts_with(tuple_slug, 'lu_park__') OR starts_with(tuple_slug, 'lu_recreation__') OR starts_with(tuple_slug, 'poi_park__') THEN 'park'
-            WHEN starts_with(tuple_slug, 'lu_education__') OR starts_with(tuple_slug, 'bld_education__') OR tuple_slug IN ('poi_education__school', 'poi_education__college_university') THEN 'campus'
-            WHEN tuple_slug IN ('poi_food_and_beverage_store__grocery_store', 'poi_supermarket__supermarket', 'poi_convenience_store__convenience_store') THEN 'grocery'
-            WHEN tuple_slug IN ('poi_pharmacy_and_drug_store__pharmacy', 'poi_pharmacy__pharmacy', 'poi_pharmacy__pharmacy_and_drug_store', 'bld_medical__pharmacy_and_drug_store') THEN 'pharmacy'
-            WHEN starts_with(tuple_slug, 'stop_') AND (ends_with(tuple_slug, '__stop_tram') OR ends_with(tuple_slug, '__stop_metro')) THEN 'tram_stop'
-            WHEN starts_with(tuple_slug, 'stop_') AND ends_with(tuple_slug, '__stop_bus') THEN 'bus_stop'
-            WHEN (starts_with(tuple_slug, 'stop_') AND ends_with(tuple_slug, '__stop_rail')) OR tuple_slug = 'lu_transportation__railway' THEN 'sncb_rail'
-            WHEN tuple_slug IN ('poi_government_office__town_hall', 'poi_government_office__government_office') THEN 'town_hall'
-            WHEN tuple_slug IN ('poi_hospital__hospital', 'lu_medical__hospital', 'bld_medical__hospital') THEN 'hospital'
-            WHEN tuple_slug IN ('highway_motorway_onramp', 'highway_motorway_axis') THEN 'motorway_onramp'
-            WHEN tuple_slug = 'highway_primary_road' THEN 'primary_road'
-            WHEN tuple_slug = 'highway_secondary_road' THEN 'secondary_road'
+            WHEN TRIM(cfg.routing_stratum) = 'STRATUM_0_DISCRETE_POLE' OR TRIM(cfg.entity_role) = 'NMS_POLE'
+            THEN CASE WHEN TRIM(cfg.quota_group_slug) = 'highway_motorway_axis' THEN 'highway_motorway_onramp' ELSE NULLIF(TRIM(cfg.quota_group_slug), 'NONE') END
             ELSE NULL
         END::VARCHAR AS cat_key,
-        (tuple_slug IN (
-            'poi_food_and_beverage_store__grocery_store', 'poi_convenience_store__convenience_store',
-            'poi_casual_eatery__bakery', 'poi_restaurant__restaurant', 'poi_supermarket__supermarket'
-        ))::BOOLEAN AS is_food_slug
-    FROM raw_targets WHERE target_res12 IS NOT NULL AND target_res12 > 0
-    GROUP BY 1, 2, 3
+        (TRIM(cfg.quota_group_slug) IN ('supermarket_anchor', 'nms_n1_retail_daily') AND COALESCE(rt.entity_role, '') != 'NMS_POLE')::BOOLEAN AS is_food_slug
+    FROM raw_targets rt
+    LEFT JOIN tmp_cfg_routing_tuples_38 cfg ON rt.tuple_slug = TRIM(cfg.tuple_slug)
+    WHERE rt.target_res12 IS NOT NULL AND rt.target_res12 > 0
+    GROUP BY 1, 2, 3, 7, 8
 )
 SELECT
     target_res12, tuple_slug, entity_id,

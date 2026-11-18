@@ -1,5 +1,5 @@
 # tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -7,6 +7,7 @@ import h3
 
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import get_stage_run_dir
+from executors.exec_build_pyramid_poles_nms import run as run_build_pyramid_poles_nms
 from executors.exec_compute_tt_matrix_res12 import (
     run as run_compute_tt_matrix_res12,
 )
@@ -16,8 +17,8 @@ from tests.reg.valhalla.mixin_valhalla import ValhallaSuiteMixin
 
 class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
     """
-    [REG-VAL-05], [GLOBAL-ARC-36], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Validates Stages 30..34, 35..37 & 38
-    (prep_origins_res11, prep_targets_0d..2d, route/probe/backprop & 0-HTTP compute_tt_matrix_res12).
+    [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-36], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Validates Stages 25, 30..34, 35..37 & 38
+    (prep_origins_res11, build_pyramid_poles_nms, prep_targets_0d..2d, route/probe/backprop & 75-col 0-HTTP compute_tt_matrix_res12).
     """
 
     @patch("requests.Session.post")
@@ -39,6 +40,10 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         c12_b = raw_b if isinstance(raw_b, int) else int(raw_b, 16)
         if c12_a > c12_b:
             c12_a, c12_b = c12_b, c12_a
+        raw_c11_a = parent_fn(hex(c12_a)[2:], 11)
+        c11_a = raw_c11_a if isinstance(raw_c11_a, int) else int(raw_c11_a, 16)
+        raw_c10_a = parent_fn(hex(c12_a)[2:], 10)
+        c10_a = raw_c10_a if isinstance(raw_c10_a, int) else int(raw_c10_a, 16)
         raw_c9 = parent_fn(hex(c12_a)[2:], 9)
         c9 = raw_c9 if isinstance(raw_c9, int) else int(raw_c9, 16)
         raw_c8 = parent_fn(hex(c12_a)[2:], 8)
@@ -50,8 +55,8 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
             "mock_mag_idx",
             ParquetContractValidator.get_super_magnet_index_contract(),
             [
-                {"magnet_id": f"'{hex(c12_a)[2:]}'", "h3_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "anchor_res11_h3_res12": f"{c12_a}::BIGINT", "anchor_res9_h3_res12": f"{c12_a}::BIGINT", "street_fr": "'Rue A'", "road_class": "'residential'", "dist_motorway_track_m": "1200.0", "dist_primary_track_m": "300.0", "dist_park_perim_m": "20.0", "dist_campus_perim_m": "40.0", "geometry": pt_a},
-                {"magnet_id": f"'{hex(c12_b)[2:]}'", "h3_res12": f"{c12_b}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "anchor_res11_h3_res12": f"{c12_a}::BIGINT", "anchor_res9_h3_res12": f"{c12_a}::BIGINT", "street_fr": "'Rue B'", "road_class": "'secondary'", "dist_motorway_track_m": "1100.0", "dist_primary_track_m": "250.0", "dist_park_perim_m": "25.0", "dist_campus_perim_m": "50.0", "geometry": pt_b},
+                {"magnet_id": f"'{hex(c12_a)[2:]}'", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res10": f"{c10_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "anchor_res11_h3_res12": f"{c12_a}::BIGINT", "anchor_res9_h3_res12": f"{c12_a}::BIGINT", "street_fr": "'Rue A'", "road_class": "'residential'", "dist_motorway_track_m": "1200.0", "dist_primary_track_m": "300.0", "dist_park_perim_m": "20.0", "dist_campus_perim_m": "40.0", "geometry": pt_a},
+                {"magnet_id": f"'{hex(c12_b)[2:]}'", "h3_res12": f"{c12_b}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res10": f"{c10_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "anchor_res11_h3_res12": f"{c12_a}::BIGINT", "anchor_res9_h3_res12": f"{c12_a}::BIGINT", "street_fr": "'Rue B'", "road_class": "'secondary'", "dist_motorway_track_m": "1100.0", "dist_primary_track_m": "250.0", "dist_park_perim_m": "25.0", "dist_campus_perim_m": "50.0", "geometry": pt_b},
             ],
         )
         self.db.execute(f"COPY mock_mag_idx TO '{(daas_dir / 'super_magnet_index.parquet').as_posix()}' (FORMAT PARQUET)")
@@ -61,14 +66,21 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
             "mock_mag_feat",
             ParquetContractValidator.get_super_magnet_features_contract(),
             [
-                {"entity_id": "'park_1'", "entity_role": "'LAND_USE'", "primary_cat": "'park'", "secondary_cat": "'park'", "tuple_slug": "'lu_park__park'", "magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
-                {"entity_id": "'groc_1'", "entity_role": "'POI'", "primary_cat": "'food_and_beverage_store'", "secondary_cat": "'grocery_store'", "tuple_slug": "'poi_food_and_beverage_store__grocery_store'", "magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
-                {"entity_id": "'sncb_1'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'SNCB'", "secondary_cat": "'stop_rail'", "tuple_slug": "'stop_sncb__stop_rail'", "magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
-                {"entity_id": "'tram_1'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'STIB'", "secondary_cat": "'stop_tram'", "tuple_slug": "'stop_stib__stop_tram'", "magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
-                {"entity_id": "'bus_1'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'STIB'", "secondary_cat": "'stop_bus'", "tuple_slug": "'stop_stib__stop_bus'", "magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
+                {"entity_id": "'park_1'", "entity_role": "'LAND_USE'", "primary_cat": "'park'", "secondary_cat": "'park'", "tuple_slug": "'lu_park__park'", "magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT"},
+                {"entity_id": "'groc_1'", "entity_role": "'POI'", "primary_cat": "'food_and_beverage_store'", "secondary_cat": "'grocery_store'", "tuple_slug": "'poi_food_and_beverage_store__grocery_store'", "magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT"},
+                {"entity_id": "'sncb_1'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'SNCB'", "secondary_cat": "'stop_rail'", "tuple_slug": "'stop_sncb__stop_rail'", "magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT"},
+                {"entity_id": "'tram_1'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'STIB'", "secondary_cat": "'stop_tram'", "tuple_slug": "'stop_stib__stop_tram'", "magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT"},
+                {"entity_id": "'bus_1'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'STIB'", "secondary_cat": "'stop_bus'", "tuple_slug": "'stop_stib__stop_bus'", "magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT"},
             ],
         )
         self.db.execute(f"COPY mock_mag_feat TO '{(snap_dir / 'super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
+
+        orig_dir = get_stage_run_dir(self.config, run_dir, "prep_origins_res11")
+        run_build_pyramid_poles_nms(
+            self.config, run_dir, "build_pyramid_poles_nms",
+            {"snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir, "prep_origins_res11": orig_dir},
+        )
+        pyr_dir = get_stage_run_dir(self.config, run_dir, "build_pyramid_poles_nms")
 
         source_counts = []
         called_hosts = set()
@@ -93,7 +105,8 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
             "snap_facade_entities_res12": snap_dir,
             "compute_local_nuisances_res12": nuis_dir,
             "build_daas_index_res12": daas_dir,
-            "prep_origins_res11": get_stage_run_dir(self.config, run_dir, "prep_origins_res11"),
+            "prep_origins_res11": orig_dir,
+            "build_pyramid_poles_nms": pyr_dir,
             "prep_targets_0d_point": get_stage_run_dir(self.config, run_dir, "prep_targets_0d_point"),
             "prep_targets_1d_line": get_stage_run_dir(self.config, run_dir, "prep_targets_1d_line"),
             "prep_targets_2d_single_street": get_stage_run_dir(self.config, run_dir, "prep_targets_2d_single_street"),
@@ -108,6 +121,9 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         rep_txt = tt_dir / "reports/01_report_centrality_kpis_and_barrier_anomalies.txt"
         assert tt_pq.exists() and audit_pq.exists() and rep_txt.exists()
         rep_content = rep_txt.read_text(encoding="utf-8")
+        assert "SUMMARY_BY_LEVEL_STRATUM_AND_RATIO_FAMILY" in rep_content
+        assert "FULL_DAAS_KPIS_DISTRIBUTION_TABLE" in rep_content
+        assert "PROBE_TT_MONOTONICITY_AND_BARRIER_TOP5" in rep_content
         assert "PROBE_TT_ORDER_VIOLATION" in rep_content and "PROBE_BARRIER_ENCLAVE_TOP5" in rep_content
         assert ParquetContractValidator.validate_file(
             self.db, tt_pq, ParquetContractValidator.get_tt_matrix_res12_contract(), require_misc=False
@@ -115,9 +131,12 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         row = self.db.execute(
             f"SELECT COUNT(*), MIN(tt1_park_walk_s) <= MIN(tt2_park_walk_s), MIN(delta_tt3_tt1_park_walk_s) >= 0, "
             f"MIN(tt1_park_transit_s) <= MIN(tt1_park_walk_s), MIN(tt1_tram_stop_walk_s) >= 0, "
-            f"MIN(barrier_ratio_park_walk) >= 1.0, MIN(barrier_ratio_campus_walk) >= 1.0, MAX(gravity_food_walk) > 0, MIN(tc_vs_car_ratio) "
+            f"MIN(disp_ratio_hospital_auto) >= 1.0, MIN(modal_tc_vs_auto_sncb_rail) > 0, "
+            f"MIN(barrier_ratio_park_walk) >= 1.0, MIN(barrier_ratio_campus_walk) >= 1.0, "
+            f"MIN(barrier_ratio_n1_retail_walk) >= 1.0, MIN(gravity_scale_ratio_n1_n2) >= 0.0, "
+            f"MAX(gravity_food_walk) > 0, MIN(tc_vs_car_ratio) "
             f"FROM read_parquet('{tt_pq.as_posix()}')"
         ).fetchone()
-        assert row == (2, True, True, True, True, True, True, True, 1.0)
+        assert row == (2, True, True, True, True, True, True, True, True, True, True, True, 1.0)
         assert source_counts and all(c >= 1 for c in source_counts)
         assert {"mock", "mock-2"}.issubset(called_hosts)

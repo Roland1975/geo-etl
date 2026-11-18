@@ -1,5 +1,5 @@
 # core/logic_compute_tt_matrix_res12.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 import logging
 from pathlib import Path
@@ -27,9 +27,9 @@ class ComputeTtMatrixRes12Processor(
     BaseProcessor,
 ):
     """
-    [REG-VAL-05], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31],
+    [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31],
     [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
-    Zero-HTTP 100% SQL Vectorized DaaS Centrality & Accessibility KPIs Processor (47 columns).
+    Zero-HTTP 100% SQL Vectorized DaaS Centrality & Accessibility KPIs Processor (75 columns).
     """
 
     def __init__(
@@ -61,9 +61,15 @@ class ComputeTtMatrixRes12Processor(
         macro_edges_expr: Optional[str] = None,
         probes_expr: Optional[str] = None,
         tt_edges_expr: Optional[str] = None,
+        pyramid_scores_expr: Optional[str] = None,
+        elected_poles_expr: Optional[str] = None,
     ) -> int:
         """1. Executes 01_targets_and_parents.sql, 02_tt_matrix_and_edges.sql, and 03_tt_matrix_pivot.sql."""
         cfg_rows = self.get_wide_daas_kpis_cfg()
+        rt_key = "route_valhalla_sparse_res11.routing_tuples_cfg_csv"
+        if rt_key not in self.config:
+            self.config[rt_key] = "config/csv/routing_tuples_cfg.csv"
+        self.load_cfg_csv_to_temp_table(rt_key, "tmp_cfg_routing_tuples_38")
         if not magnet_index_expr or not self.get_relation_columns(magnet_index_expr):
             return 0
 
@@ -85,6 +91,8 @@ class ComputeTtMatrixRes12Processor(
         mac_s = _ensure_rel(macro_edges_expr, "tmp_empty_38_macro", ParquetContractValidator.get_macro_edges_res9_contract())
         prb_s = _ensure_rel(probes_expr, "tmp_empty_38_probes", ParquetContractValidator.get_transit_hub_probes_res9_contract())
         edges_s = _ensure_rel(tt_edges_expr, "tmp_empty_38_edges", ParquetContractValidator.get_tt_edges_res12_contract())
+        pscores_s = _ensure_rel(pyramid_scores_expr, "tmp_empty_38_pscores", ParquetContractValidator.get_magnet_pyramid_scores_res12_contract())
+        epoles_s = _ensure_rel(elected_poles_expr, "tmp_empty_38_epoles", ParquetContractValidator.get_elected_nms_poles_res11_contract())
 
         s1 = (_TT_SQL_DIR / "01_targets_and_parents.sql").read_text(encoding="utf-8")
         self.conn.execute(
@@ -100,6 +108,8 @@ class ComputeTtMatrixRes12Processor(
                 targets_2d_sn_expr=t2d_sn,
                 magnet_features_expr=feat_s,
                 hw_targets_expr=hw_s,
+                pyramid_scores_expr=pscores_s,
+                elected_poles_expr=epoles_s,
             )
         )
         n_mag = self.conn.execute("SELECT COUNT(*) FROM tmp_tt_road_magnets").fetchone()
@@ -172,10 +182,12 @@ class ComputeTtMatrixRes12Processor(
         probes_expr: Optional[str] = None,
         tt_edges_expr: Optional[str] = None,
         reports_out_dir: Optional[Path] = None,
+        pyramid_scores_expr: Optional[str] = None,
+        elected_poles_expr: Optional[str] = None,
     ) -> List[Path]:
         """1. Executes zero-HTTP SQL KPI pivot for res12_tt_matrix and emits ASCII audit report."""
         t0 = time.time()
-        with heartbeat_monitor("38.1 Zero-HTTP SQL Pivot of 47 DaaS Centrality KPIs", "compute_tt_matrix_res12"):
+        with heartbeat_monitor("38.1 Zero-HTTP SQL Pivot of 75 DaaS Centrality KPIs", "compute_tt_matrix_res12"):
             if self._build_tt_matrix_res12(
                 magnet_index_expr=magnet_index_expr,
                 magnet_features_expr=magnet_features_expr,
@@ -191,11 +203,13 @@ class ComputeTtMatrixRes12Processor(
                 macro_edges_expr=macro_edges_expr,
                 probes_expr=probes_expr,
                 tt_edges_expr=tt_edges_expr,
+                pyramid_scores_expr=pyramid_scores_expr,
+                elected_poles_expr=elected_poles_expr,
             ) == 0:
                 logger.warning("[GLOBAL-ARC-14] Empty state detected in compute_tt_matrix_res12.")
                 self._create_empty_outputs(output_table_name)
                 return []
-        log_perf("38.1 Zero-HTTP SQL Pivot of 47 DaaS Centrality KPIs", t0, "compute_tt_matrix_res12", conn=self.conn)
+        log_perf("38.1 Zero-HTTP SQL Pivot of 75 DaaS Centrality KPIs", t0, "compute_tt_matrix_res12", conn=self.conn)
 
         export_key = (
             "compute_tt_matrix_res12.export_ascii_reports"

@@ -1,5 +1,5 @@
 # tests/reg/wide_tables/test_REG_WIDE_01_wide_res12_and_query.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import h3
 
@@ -78,7 +78,9 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
             [
                 {"origin_res12": f"{c12}::BIGINT", "target_res12": f"{c12}::BIGINT", "mode": "'pedestrian'", "travel_time_sec": "120::SMALLINT", "network_dist_m": "150"},
                 {"origin_res12": f"{c12}::BIGINT", "target_res12": f"{c12_b}::BIGINT", "mode": "'pedestrian'", "travel_time_sec": "180::SMALLINT", "network_dist_m": "220"},
-                {"origin_res12": f"{c12}::BIGINT", "target_res12": f"{c12}::BIGINT", "mode": "'auto'", "travel_time_sec": "720::SMALLINT", "network_dist_m": "5500"},
+                {"origin_res12": f"{c12}::BIGINT", "target_res12": f"{c12}::BIGINT", "mode": "'bicycle'", "travel_time_sec": "90::SMALLINT", "network_dist_m": "250"},
+                {"origin_res12": f"{c12}::BIGINT", "target_res12": f"{c12}::BIGINT", "mode": "'transit'", "travel_time_sec": "240::SMALLINT", "network_dist_m": "400"},
+                {"origin_res12": f"{c12}::BIGINT", "target_res12": f"{c12}::BIGINT", "mode": "'auto'", "travel_time_sec": "240::SMALLINT", "network_dist_m": "1500"},
             ],
         )
         self.db.execute(f"COPY mock_w12_edges TO '{(bp_dir / 'res12_tt_edges.parquet').as_posix()}' (FORMAT PARQUET)")
@@ -94,7 +96,9 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
         rep_txt = w12_dir / "reports/01_report_wide_res12_monotonicity_and_coverage.txt"
         assert pq_bool.exists() and pq_cnt.exists() and audit_pq.exists() and rep_txt.exists()
         rep_content = rep_txt.read_text(encoding="utf-8")
+        assert "CROSS_SUMMARY_WIDE_FEATURES_BY_STRATUM_AND_GROUP" in rep_content
         assert "PROBE_ISOCHRONE_MONOTONICITY" in rep_content and "PROBE_DEAD_OR_SATURATED_COLUMNS" in rep_content
+        assert "DEAD_ZERO_COL=0 (none)" in rep_content
 
         qe = WideTableQueryEngine(self.db, config=self.config)
         iso_res = qe.query_by_isochrone(
@@ -107,10 +111,10 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
         )
         assert poly_res.num_rows == 1
         cnt_row = self.db.execute(
-            f"SELECT poi_pharmacy_and_drug_store__pharmacy_10m_auto_count, "
-            f"poi_pharmacy_and_drug_store__pharmacy_15m_auto_count, "
+            f"SELECT poi_pharmacy_and_drug_store__pharmacy_5m_auto_count, "
+            f"poi_pharmacy_and_drug_store__pharmacy_10m_auto_count, "
             f"lu_park__park_5m_pedestrian_count, "
             f"macro_cat_healthcare_5m_pedestrian_count "
             f"FROM read_parquet('{pq_cnt.as_posix()}')"
         ).fetchone()
-        assert cnt_row == (0, 1, 1, 1)
+        assert cnt_row == (1, 1, 1, 1)
