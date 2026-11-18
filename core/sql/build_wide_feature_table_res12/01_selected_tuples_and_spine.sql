@@ -1,6 +1,6 @@
 -- core/sql/build_wide_feature_table_res12/01_selected_tuples_and_spine.sql
--- VERSION ID: 04
--- [REG-WIDE-01] & [REG-WIDE-02] Selects qualifying individual tuples + macro_feature_group columns and builds H3 Res 12 spine.
+-- VERSION ID: 05
+-- [REG-WIDE-01], [REG-WIDE-02] & [REG-VAL-08] Selects qualifying individual tuples + macro_feature_group columns and builds H3 Res 12 spine.
 
 CREATE OR REPLACE TEMP TABLE tmp_wide12_selected_tuples AS
 WITH raw_occurrences AS (
@@ -29,11 +29,22 @@ tuple_stats AS (
         ROUND(COUNT(DISTINCT h3_res9) * 100.0 / NULLIF({tot_res9}, 0), 2)::DOUBLE AS footprint_pct
     FROM raw_occurrences WHERE tuple_slug IS NOT NULL AND tuple_slug != '' GROUP BY tuple_slug
 ),
+routed_slugs AS (
+    SELECT DISTINCT tuple_slug::VARCHAR AS tuple_slug FROM {targets_0d_expr}
+    UNION SELECT DISTINCT tuple_slug::VARCHAR AS tuple_slug FROM {targets_1d_expr}
+    UNION SELECT DISTINCT tuple_slug::VARCHAR AS tuple_slug FROM {targets_2d_s1_expr}
+    UNION SELECT DISTINCT tuple_slug::VARCHAR AS tuple_slug FROM {targets_2d_sn_expr}
+),
 enriched_indiv AS (
     SELECT s.entity_role, s.tuple_slug, 'INDIVIDUAL_TUPLE'::VARCHAR AS feature_kind,
         COALESCE(LOWER(TRIM(cfg.enabled)) = 'true', TRUE) AS is_enabled,
         COALESCE(LOWER(TRIM(cfg.emit_local_col)) = 'true', TRUE) AS emit_local_col,
-        COALESCE(LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true', s.entity_role != 'ROAD_SEGMENT') AS emit_individual_iso_cols,
+        (
+            COALESCE(LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true', FALSE)
+            AND COALESCE(LOWER(TRIM(rt.enabled)) = 'true', FALSE)
+            AND COALESCE(TRY_CAST(TRIM(rt.knn_quota) AS INTEGER), 0) > 0
+            AND (s.tuple_slug IN (SELECT tuple_slug FROM routed_slugs) OR NOT EXISTS (SELECT 1 FROM routed_slugs))
+        )::BOOLEAN AS emit_individual_iso_cols,
         COALESCE(NULLIF(TRIM(cfg.macro_feature_group), ''),
             CASE
                 WHEN s.tuple_slug LIKE '%pharmacy%' OR s.tuple_slug LIKE '%hospital%' OR s.tuple_slug LIKE '%medical%' OR s.tuple_slug LIKE '%clinic%' OR s.tuple_slug LIKE '%doctor%' THEN 'macro_cat_healthcare'
@@ -52,7 +63,9 @@ enriched_indiv AS (
         COALESCE(NULLIF(TRIM(cfg.tc_contours_min_m), ''), 'OFF')::VARCHAR AS tc_contours_min_m,
         COALESCE(NULLIF(TRIM(cfg.auto_contours_min_m), ''), '5:3000|10:6000|15:10000')::VARCHAR AS auto_contours_min_m,
         s.entity_cnt, s.footprint_pct
-    FROM tuple_stats s LEFT JOIN tmp_cfg_wide_isochrone_tuples_52 cfg ON s.tuple_slug = TRIM(cfg.tuple_slug)
+    FROM tuple_stats s
+    LEFT JOIN tmp_cfg_wide_isochrone_tuples_52 cfg ON s.tuple_slug = TRIM(cfg.tuple_slug)
+    LEFT JOIN tmp_cfg_routing_tuples_52 rt ON s.tuple_slug = TRIM(rt.tuple_slug) AND TRIM(cfg.routing_stratum) = TRIM(rt.routing_stratum)
 ),
 qualifying_indiv AS (
     SELECT entity_role, tuple_slug, feature_kind, emit_local_col, emit_individual_iso_cols,

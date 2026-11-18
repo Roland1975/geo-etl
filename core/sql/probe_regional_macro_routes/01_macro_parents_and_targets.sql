@@ -1,6 +1,6 @@
 -- core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql
--- VERSION ID: 03
--- [REG-VAL-05], [REG-VAL-06], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] H3 Res 9 parent representative anchors and K-NN regional macro targets.
+-- VERSION ID: 04
+-- [REG-VAL-05], [REG-VAL-06], [REG-VAL-07], [REG-VAL-08], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] H3 Res 9 parent representative anchors and K-NN regional macro targets.
 
 CREATE OR REPLACE TEMP TABLE tmp_macro_sampled_parents AS
 WITH ranked_r9 AS (
@@ -71,7 +71,7 @@ classified AS (
         (COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.auto_s_m), ':', 1) AS INTEGER), 0) > 0)::BOOLEAN AS elig_auto
     FROM raw_union u
     JOIN tmp_cfg_routing_tuples_36 cfg ON u.tuple_slug = TRIM(cfg.tuple_slug)
-    WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) > 0 AND u.target_res11 IS NOT NULL AND u.target_res11 > 0
+    WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.routing_stratum) != 'STRATUM_0_NON_ROUTED' AND COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) > 0 AND u.target_res11 IS NOT NULL AND u.target_res11 > 0
 )
 SELECT
     entity_id, tuple_slug, macro_cat, target_res11,

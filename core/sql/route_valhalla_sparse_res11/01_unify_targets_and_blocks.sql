@@ -1,6 +1,6 @@
 -- core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql
--- VERSION ID: 02
--- [REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF target unification (31..34), anchor_res11 mutualization & d=0 short-circuits.
+-- VERSION ID: 03
+-- [REG-VAL-05], [REG-VAL-07], [REG-VAL-08], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF target unification (31..34), anchor_res11 mutualization & d=0 short-circuits.
 
 CREATE OR REPLACE TEMP TABLE tmp_sparse_origins AS
 SELECT
@@ -52,7 +52,7 @@ SELECT
 FROM raw_union u
 JOIN tmp_cfg_routing_tuples_35 cfg ON u.tuple_slug = TRIM(cfg.tuple_slug)
 LEFT JOIN tmp_sparse_origins o ON u.anchor_res11 = o.origin_res11
-WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) > 0 AND u.anchor_res11 IS NOT NULL AND u.anchor_res11 > 0;
+WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.routing_stratum) != 'STRATUM_0_NON_ROUTED' AND COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) > 0 AND u.anchor_res11 IS NOT NULL AND u.anchor_res11 > 0;
 
 CREATE OR REPLACE TEMP TABLE tmp_unique_target_anchors_res11 AS
 SELECT

@@ -1,5 +1,5 @@
 # docs/v1.54/prompt_initio.txt
-# VERSION ID: 33
+# VERSION ID: 34
 ================================================================================
 [ META-PROMPT INITIO : REFONTE DATA-DRIVEN *_cfg.csv EN 8 OM & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
 ================================================================================
@@ -10,212 +10,184 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-# ORDRE DE MISSION — LOT 7 (`lot_7_knn_driven_valhalla`) : PILOTAGE 100 % CSV DU ROUTAGE K-NN VALHALLA (`knn_quota` + `knn_safety_margin`), VARIANTE B ANTI-SHADOWING (`35`–`37`), ACTIVATION STRATE 1 (43 TUPLES) & SUPPRESSION DES PLAFONDS STATIQUES `.ini`
+# ORDRE DE MISSION — LOT 8 (`lot_8_routing_stratum_and_be_calibration`) : STRATIFICATION TRANSVERSALE `routing_stratum` DES CSV DE TUPLES (`18`, `30`–`52`), CALIBRAGE QUOTAS BELGIQUE (`BE`), CONTRÔLE FAIL-FAST INTER-CSV & ZÉRO COLONNE ISOCHRONE VIDE (`knn_quota = 0`) EN ÉTAPE `52`
 
 ## 0. Mode Opératoire, Détection Dynamique de Version & Règles d'Exécution
 - **Détection dynamique de version** : détecter `${VERSION}` dynamiquement depuis `docs/v*/` (`docs/v1.54/` actuellement via `detect_latest_version(Path("docs"))` / `get_latest_doc_version()`), sans jamais coder en dur un numéro de version dans le code ou les tests.
 - **Mode ÉDITION IN-PLACE CHIRURGICALE sur `/app` + Livrable `.md` obligatoire** :
   - Respect strict des plafonds fractals (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`).
-  - **Vigilance maximale sur les fichiers `NEAR` (édition à iso-lignes ou réduction)** :
-    - `core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql` (`117/120L`, marge `3L` $\rightarrow$ cible `~112L <= 120L`),
-    - `core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql` (`117/120L`, marge `3L` $\rightarrow$ cible `~114L <= 120L`),
-    - `core/logic_probe_regional_macro_routes.py` (`341/350L`, marge `9L` $\rightarrow$ la suppression de `macro_max_per_cat` et `max_macro_targets` ramène le fichier à `337/350L`).
-  - Incrémenter `# VERSION ID: XX` (ou `-- VERSION ID: XX` / `; VERSION ID: XX`) sur chaque fichier modifié, puis exécuter systématiquement `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK` sur les **`103` tests unitaires et méta-tests SSOT**).
-  - **Périmètre intouché** : ne pas modifier la structure de l'étape `38` (`compute_tt_matrix_res12`) ni les `macro_cat_*` de l'étape `52` (`build_wide_feature_table_res12`).
-  - **Rédiger impérativement** le rapport de clôture complet dans **`tmp/audit_report_lot_7_knn_driven_valhalla.md`**.
+  - **Vigilance sur les fichiers `NEAR` (édition à iso-lignes)** :
+    - `core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql` (`114/120L`, marge `6L`),
+    - `core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql` (`116/120L`, marge `4L`),
+    - `core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql` (`110/120L`, marge `10L`).
+  - Incrémenter `# VERSION ID: XX` (ou `-- VERSION ID: XX`) sur chaque fichier modifié, puis exécuter systématiquement `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK` sur les **`104` tests unitaires et méta-tests SSOT**).
+  - **Rédiger impérativement** le rapport de clôture complet dans **`tmp/audit_report_lot_8_routing_stratum_and_be_calibration.md`**.
 
 ---
 
-## 1. Chantier 1 — Refonte 100 % CSV de `config/csv/routing_tuples_cfg.csv` (Option A : Strate 1 Active + `knn_safety_margin`)
+## 1. Chantier 1 — Stratification Transversale `routing_stratum` (`config/csv/*.csv`) & Calibrage National Belgique (`BE`)
 
-1. **`config/csv/routing_tuples_cfg.csv` (`758 L` $\rightarrow$ `# VERSION ID: 01 -> 02`)** :
-   - **Documentation d'en-tête (`# [BUSINESS RULES & ENUMS DICTIONARY]`, 100 % en anglais `[STRICT_BILINGUALISM]`)** :
-     Ajouter l'entrée `4. knn_quota & knn_safety_margin:` documentant que `knn_quota > 0` active le routage K-NN Valhalla pour le `tuple_slug` (Option A : 43 tuples de Strate 1 actifs, Strates 2/3 à `knn_quota = 0`) et que `knn_safety_margin` est la marge entière ajoutée à `knn_quota` lors de la présélection euclidienne par `(block_res8, tuple_slug)` en amont de `/sources_to_targets` pour absorber les détours topologiques entre le barycentre `block_res8` et chaque `origin_res11` `[REG-VAL-07]`.
-   - **Insertion de la colonne `knn_safety_margin` immédiatement après `knn_quota` (20 colonnes au total)** :
+### A. Taxonomie Canonique `routing_stratum` (Pont Inter-CSV `18` $\leftrightarrow$ `31`–`34` $\leftrightarrow$ `35`–`37` $\leftrightarrow$ `38` $\leftrightarrow$ `52`)
+Définir et documenter en anglais (`[STRICT_BILINGUALISM]`) dans `# [BUSINESS RULES & ENUMS DICTIONARY]` des 4 CSV manipulant des `tuple_slug` / cibles (`routing_tuples_cfg.csv`, `wide_isochrone_tuples_cfg.csv`, `wide_daas_kpis_cfg.csv`, `road_magnets_cfg.csv`) les 4 strates canoniques :
+1. **`STRATUM_1_DAAS` (`43` tuples dans `routing_tuples_cfg.csv` & `wide_isochrone_tuples_cfg.csv`)** :
+   Tuples structurants alimentant les `38` KPIs routés de l'étape `38` (`wide_daas_kpis_cfg.csv`) ainsi que les colonnes isochrones individuelles et macro de l'étape `52` (`wide_isochrone_tuples_cfg.csv`). Toujours `enabled = true` et `knn_quota >= 1` dans `routing_tuples_cfg.csv`, et `enabled = true, emit_local_col = true, emit_individual_iso_cols = true` dans `wide_isochrone_tuples_cfg.csv`.
+2. **`STRATUM_2_MACRO` (`114` tuples)** :
+   Tuples routables (`0D_POINT`, `2D_POLY`) hors Strate 1 rattachés à un groupe `macro_feature_group != NONE` (`macro_cat_restaurant_all`, `macro_cat_grocery`, `macro_cat_park`, `macro_cat_healthcare`, `macro_cat_education`, `macro_cat_public_transit`, `macro_cat_highway_access`). Conservés à `enabled = true, knn_quota = 0, knn_safety_margin = 0` dans `routing_tuples_cfg.csv` (préservant l'extraction géométrique `31`–`34`, l'agrégation `macro_cat_*` et la bascule Option A / Option B) et à `enabled = true, emit_local_col = true, emit_individual_iso_cols = false` dans `wide_isochrone_tuples_cfg.csv` (contours `walk/bike/tc/auto_contours_min_m` conservés).
+3. **`STRATUM_3_GRANULAR` (`154` sous-tuples isolés)** :
+   Sous-tuples granulaires (`0D_POINT`, `2D_POLY`) hors Strate 1 ayant `macro_feature_group = NONE`. Passés à **`enabled = false, knn_quota = 0, knn_safety_margin = 0`** dans `routing_tuples_cfg.csv` pour alléger les étapes `31`–`34` et `35`–`37` à l'échelle nationale Belgique (`BE`), et à `enabled = true, emit_local_col = true, emit_individual_iso_cols = false` dans `wide_isochrone_tuples_cfg.csv` (présence locale `has_<slug>` / `<slug>_local_count` conservée depuis l'étape `19`).
+4. **`STRATUM_0_NON_ROUTED` (`422` tuples)** :
+   Tuples non routés (`LOCAL_ONLY`, `1D_TRACE`, `DROP`) à `enabled = false, knn_quota = 0, knn_safety_margin = 0` dans `routing_tuples_cfg.csv` et `emit_individual_iso_cols = false` dans `wide_isochrone_tuples_cfg.csv`.
+
+### B. Mise à jour des 4 fichiers `config/csv/*_cfg.csv`
+
+1. **`config/csv/routing_tuples_cfg.csv` (`733` lignes de données, `20 -> 21` colonnes, `# VERSION ID: 02 -> 03`)** :
+   - **En-tête `# [BUSINESS RULES & ENUMS DICTIONARY]`** : mettre à jour `4. knn_quota & knn_safety_margin` (calibrage national Belgique `BE` : `43` tuples `STRATUM_1_DAAS` totalisant `sum(knn_quota) = 67` et `sum(knn_quota + knn_safety_margin) = 91` cibles par `block_res8` contre `212` précédemment) et ajouter `5. routing_stratum (Cross-CSV Stratification Bridge [REG-VAL-08])`.
+   - **Schéma (`21` colonnes, insertion de `routing_stratum` en 5e colonne après `secondary_cat`)** :
      ```csv
-     tuple_slug,entity_role,primary_cat,secondary_cat,geom_family,entry_strategy,compute_perim_dist,base_target_res,s1_facade_tiers,sn_perim_tiers,area_overflow_m2,overflow_target_res,walk_s_m,bike_s_m,tc_s_m,auto_s_m,knn_quota,knn_safety_margin,enabled,code_entrypoint
+     tuple_slug,entity_role,primary_cat,secondary_cat,routing_stratum,geom_family,entry_strategy,compute_perim_dist,base_target_res,s1_facade_tiers,sn_perim_tiers,area_overflow_m2,overflow_target_res,walk_s_m,bike_s_m,tc_s_m,auto_s_m,knn_quota,knn_safety_margin,enabled,code_entrypoint
      ```
-   - **Paramétrage des 733 lignes selon l'Option A** :
-     - **Strate 1 — Les `43` `tuple_slug` alimentant l'étape `38` (`wide_daas_kpis_cfg.csv`)** :
-       Conserver `enabled = true`, conserver leur `knn_quota > 0` actuel (`3`, `4` ou `6`) et fixer **`knn_safety_margin = 1`** sur ces **43 `tuple_slug`** exactement :
-       1. *Transports publics (7)* : `stop_stib__stop_bus` (`4`), `stop_de_lijn__stop_bus` (`4`), `stop_tec__stop_bus` (`4`), `stop_stib__stop_tram` (`4`), `stop_stib__stop_metro` (`4`), `stop_sncb__stop_rail` (`4`), `lu_transportation__railway` (`4`).
-       2. *Accès réseau routier (4)* : `highway_motorway_onramp` (`6`), `highway_motorway_axis` (`6`), `highway_primary_road` (`6`), `highway_secondary_road` (`6`).
-       3. *Parcs & espaces récréatifs (8)* : `lu_park__park` (`4`), `lu_park__dog_park` (`3`), `lu_park__village_green` (`3`), `lu_recreation__pitch` (`3`), `lu_recreation__playground` (`3`), `lu_recreation__recreation_ground` (`3`), `lu_recreation__stadium` (`3`), `lu_recreation__track` (`3`).
-       4. *Éducation & campus (14)* : `lu_education__college` (`3`), `lu_education__education` (`3`), `lu_education__kindergarten` (`3`), `lu_education__school` (`3`), `lu_education__schoolyard` (`3`), `lu_education__university` (`3`), `bld_education__college` (`3`), `bld_education__college_university` (`3`), `bld_education__elementary_school` (`3`), `bld_education__high_school` (`3`), `bld_education__kindergarten` (`3`), `bld_education__place_of_learning` (`3`), `bld_education__school` (`3`), `bld_education__university` (`3`).
-       5. *Santé — Hôpitaux & Pharmacies (4)* : `poi_hospital__hospital` (`6`), `lu_medical__hospital` (`6`), `bld_medical__hospital` (`6`), `poi_pharmacy_and_drug_store__pharmacy` (`4`).
-       6. *Alimentation quotidienne & Gravité de Hansen (4)* : `poi_convenience_store__convenience_store` (`4`), `poi_food_and_beverage_store__grocery_store` (`4`), `poi_casual_eatery__bakery` (`4`), `poi_restaurant__restaurant` (`4`).
-       7. *Mairies / Souveraineté (2)* : `poi_government_office__town_hall` (`6`), `poi_government_office__government_office` (`6`).
-     - **Strates 2 & 3 — Les `268` autres `tuple_slug` ayant initialement `enabled = true` et `knn_quota > 0`** :
-       Fixer **`knn_quota = 0`** et **`knn_safety_margin = 0`**, tout en conservant **`enabled = true`** (préservant l'extraction géométrique `31..34` et l'indexation locale `52`).
-     - **Les `422` `tuple_slug` déjà à `enabled = false` et `knn_quota = 0`** :
-       Fixer **`knn_safety_margin = 0`**.
+   - **Calibrage national Belgique (`BE`) des `43` tuples `STRATUM_1_DAAS` (`enabled = true`, `sum(knn_quota) = 67`, `sum(knn_safety_margin) = 24`, `sum(knn_quota + knn_safety_margin) = 91`)** :
+     - **`knn_quota = 3, knn_safety_margin = 0` (`10` tuples de proximité multi-offre `0D_POINT`)** :
+       `stop_stib__stop_bus`, `stop_de_lijn__stop_bus`, `stop_tec__stop_bus`, `stop_stib__stop_tram`, `stop_stib__stop_metro`, `poi_restaurant__restaurant`, `poi_food_and_beverage_store__grocery_store`, `poi_pharmacy_and_drug_store__pharmacy`, `poi_casual_eatery__bakery`, `poi_convenience_store__convenience_store`.
+     - **`knn_quota = 3, knn_safety_margin = 1` (`1` tuple parc principal `2D_POLY`)** :
+       `lu_park__park`.
+     - **`knn_quota = 2, knn_safety_margin = 0` (`2` tuples d'intersections artérielles `1D_ENTRY`)** :
+       `highway_primary_road`, `highway_secondary_road`.
+     - **`knn_quota = 1, knn_safety_margin = 1` (`23` tuples d'équipements structurants ou d'attraction unique)** :
+       `stop_sncb__stop_rail`, `highway_motorway_onramp`, `highway_motorway_axis`, `lu_transportation__railway`, `lu_education__school`, `lu_education__schoolyard`, `lu_education__kindergarten`, `lu_education__college`, `lu_education__education`, `lu_education__university`, `bld_education__school`, `bld_education__place_of_learning`, `bld_education__university`, `bld_education__elementary_school`, `bld_education__college`, `bld_education__college_university`, `bld_education__kindergarten`, `bld_education__high_school`, `lu_medical__hospital`, `bld_medical__hospital`, `poi_hospital__hospital`, `poi_government_office__government_office`, `poi_government_office__town_hall`.
+     - **`knn_quota = 1, knn_safety_margin = 0` (`7` sous-équipements récréatifs `2D_POLY`)** :
+       `lu_recreation__pitch`, `lu_recreation__playground`, `lu_recreation__recreation_ground`, `lu_park__dog_park`, `lu_recreation__stadium`, `lu_recreation__track`, `lu_park__village_green`.
+   - **Paramétrage des strates `2`, `3` et `0`** :
+     - `STRATUM_2_MACRO` (`114` tuples avec `macro_feature_group != NONE` dans `wide_isochrone_tuples_cfg.csv`) : `routing_stratum = STRATUM_2_MACRO, knn_quota = 0, knn_safety_margin = 0, enabled = true`.
+     - `STRATUM_3_GRANULAR` (`154` tuples avec `macro_feature_group = NONE`) : `routing_stratum = STRATUM_3_GRANULAR, knn_quota = 0, knn_safety_margin = 0, enabled = false`.
+     - `STRATUM_0_NON_ROUTED` (`422` tuples `LOCAL_ONLY` / `1D_TRACE` / `DROP`) : `routing_stratum = STRATUM_0_NON_ROUTED, knn_quota = 0, knn_safety_margin = 0, enabled = false`.
+
+2. **`config/csv/wide_isochrone_tuples_cfg.csv` (`733` lignes de données, `18 -> 19` colonnes, `# VERSION ID: 02 -> 03`)** :
+   - **En-tête `# [BUSINESS RULES & ENUMS DICTIONARY]`** : mettre à jour `2. Dual-Level Column Emission` et ajouter `4. routing_stratum (Cross-CSV Stratification Bridge [REG-VAL-08])`.
+   - **Schéma (`19` colonnes, insertion de `routing_stratum` en 5e colonne après `secondary_cat`)** :
+     ```csv
+     tuple_slug,entity_role,primary_cat,secondary_cat,routing_stratum,enabled,cardinality,emit_local_col,emit_individual_iso_cols,macro_feature_group,gravity_group,dedup_rule_enum,min_footprint_pct_override,walk_contours_min_m,bike_contours_min_m,tc_contours_min_m,auto_contours_min_m,contract_ref,code_entrypoint
+     ```
+   - **Alignement `1:1` avec `routing_tuples_cfg.csv`** :
+     - Assigner à chaque `tuple_slug` exactement le même `routing_stratum` que dans `routing_tuples_cfg.csv` (`43` `STRATUM_1_DAAS`, `114` `STRATUM_2_MACRO`, `154` `STRATUM_3_GRANULAR`, `422` `STRATUM_0_NON_ROUTED`).
+     - Conserver `emit_individual_iso_cols = true` **exclusivement** sur les **`43` tuples `STRATUM_1_DAAS`** (`knn_quota >= 1`), et passer `emit_individual_iso_cols = false` sur les `114` tuples `STRATUM_2_MACRO` et `154` tuples `STRATUM_3_GRANULAR` (tout en conservant `enabled = true`, `emit_local_col = true` et leurs définitions `walk/bike/tc/auto_contours_min_m` intactes pour la bascule Option B).
+
+3. **`config/csv/wide_daas_kpis_cfg.csv` (`47` lignes de données, `14 -> 15` colonnes, `# VERSION ID: 01 -> 02`)** :
+   - **En-tête `# [BUSINESS RULES & CALCULATION FORMULAS]`** : ajouter `10. routing_stratum (Cross-CSV Stratification Bridge [REG-VAL-08])`.
+   - **Schéma (`15` colonnes, insertion de `routing_stratum` après `target_group_or_slug`)** :
+     ```csv
+     kpi_col_name,output_dtype,enabled,cardinality,calc_rule_enum,target_group_or_slug,routing_stratum,routing_mode,nuisance_or_perim_col,param_1,param_2,floor_or_cap_val,max_tt_filter_s,contract_ref,code_entrypoint
+     ```
+   - **Valeurs** : `STRATUM_1_DAAS` sur les `38` KPIs routés (`target_group_or_slug != NONE`) et `STRATUM_0_NON_ROUTED` sur les `9` colonnes `SPINE_IDENTITY` / `STAGE20_NUISANCE_DIST` (`target_group_or_slug = NONE`).
+
+4. **`config/csv/road_magnets_cfg.csv` (`12` lignes de données, `14 -> 15` colonnes, `# VERSION ID: 01 -> 02`)** :
+   - **En-tête `# [BUSINESS RULES & ENUMS DICTIONARY]`** : ajouter `3. routing_stratum (Cross-CSV Stratification Bridge [REG-VAL-08])`.
+   - **Schéma (`15` colonnes, insertion de `routing_stratum` après `highway_target_slug`)** :
+     ```csv
+     road_class,enabled,cardinality_topo,cardinality_magnet,is_habitable_magnet,class_prio,default_speed_kmh,densify_step_m,is_calm_class,stress_weight_base,stress_weight_30kmh,highway_target_slug,routing_stratum,highway_entry_rule_enum,code_entrypoint
+     ```
+   - **Valeurs** : `STRATUM_1_DAAS` sur les `6` classes routières avec `highway_target_slug != NONE` (`motorway`, `motorway_link`, `trunk`, `trunk_link`, `primary`, `secondary`) et `STRATUM_0_NON_ROUTED` sur les `6` classes avec `highway_target_slug = NONE`.
 
 ---
 
-## 2. Chantier 2 — Refonte du Moteur K-NN (`35`, `36`, `37`) : Variante B, Anti-Shadowing & Zéro Plafond `.ini`
+## 2. Chantier 2 — Contrôle Fail-Fast au Chargement & Jointure Explicite `routing_stratum` (`18`, `31`–`34`, `35`–`37`, `38`, `52`)
 
-### A. Étape `35` (`route_valhalla_sparse_res11`)
+1. **`core/mixins/base_processor/mixin_relation_introspection.py` (`89/350L` $\rightarrow$ `~145/350L`, `4` méthodes `def` max, `# VERSION ID: 04 -> 05`)** :
+   - Taguer le module avec `[GLOBAL-ARC-25], [GLOBAL-ARC-31], [REG-GEO-04] & [REG-VAL-08]`.
+   - Ajouter la 4e méthode `def _validate_routing_stratum_csv(self, csv_name: str, rows_by_pk: Dict[str, Dict[str, str]]) -> None:` (zéro `def` imbriqué `[GLOBAL-ARC-31]`) appelée à la fin de `load_cfg_csv_to_temp_table`:
+     - Pour `csv_name in ("routing_tuples_cfg.csv", "wide_isochrone_tuples_cfg.csv", "wide_daas_kpis_cfg.csv", "road_magnets_cfg.csv")` : vérifier que chaque ligne possède une colonne `routing_stratum` appartenant à `{"STRATUM_1_DAAS", "STRATUM_2_MACRO", "STRATUM_3_GRANULAR", "STRATUM_0_NON_ROUTED"}`, sinon lever `ValueError(f"[REG-VAL-08] [GLOBAL-ARC-25] Invalid or missing routing_stratum in '{csv_name}' for '{pk}': '{stratum}'.")`.
+     - Pour `csv_name == "routing_tuples_cfg.csv"` :
+       - Vérifier que chaque ligne `STRATUM_1_DAAS` a `enabled.lower() == "true"` et `int(knn_quota) >= 1`, sinon lever `ValueError(f"[REG-VAL-08] [GLOBAL-ARC-25] STRATUM_1_DAAS tuple '{pk}' in routing_tuples_cfg.csv must have enabled=true and knn_quota >= 1.")`.
+       - Vérifier que chaque ligne `STRATUM_0_NON_ROUTED` a `enabled.lower() == "false"` et `int(knn_quota) == 0`, et que toute ligne avec `int(knn_quota) > 0` a `enabled.lower() == "true"`, sinon lever `ValueError` taguée `[REG-VAL-08] [GLOBAL-ARC-25]`.
+     - Pour `csv_name == "wide_daas_kpis_cfg.csv"` : vérifier que `target_group_or_slug != "NONE"` $\iff$ `routing_stratum == "STRATUM_1_DAAS"` (et `"NONE"` $\iff$ `"STRATUM_0_NON_ROUTED"`), sinon lever `ValueError` taguée `[REG-VAL-08] [GLOBAL-ARC-25]`.
+     - Pour `csv_name == "road_magnets_cfg.csv"` : vérifier que `highway_target_slug != "NONE"` $\iff$ `routing_stratum == "STRATUM_1_DAAS"` (et `"NONE"` $\iff$ `"STRATUM_0_NON_ROUTED"`), sinon lever `ValueError` taguée `[REG-VAL-08] [GLOBAL-ARC-25]`.
 
-1. **`core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql` (`117/120L` $\rightarrow$ `~112/120L`, `-- VERSION ID: 01 -> 02`)** :
-   - Taguer l'en-tête avec `[REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-49]`.
-   - Dans `tmp_unified_entity_targets` :
-     - Extraire `COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) AS knn_quota` et `COALESCE(TRY_CAST(TRIM(cfg.knn_safety_margin) AS INTEGER), 0) AS knn_safety_margin`.
-     - Filtrer strictement sur :
-       `WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) > 0 AND u.anchor_res11 IS NOT NULL AND u.anchor_res11 > 0;`
-   - Conserver intactes `tmp_unique_target_anchors_res11`, `tmp_shortcircuit_d0_edges_res11` et `tmp_sparse_block_srcs_flat`.
-   - Réécrire `tmp_sparse_block_tgts_flat` selon la **Variante B + Règle 2** (sans `dist_blk_m <= max_m`, sans `primary_slug`, et sans `{max_local_targets}`) :
+2. **`core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py` (`241/350L` $\rightarrow$ `~270/350L`, conserver `4` méthodes `def`, `# VERSION ID: 06 -> 07`)** :
+   - Taguer avec `[REG-VAL-08]`.
+   - Dans `get_wide_isochrone_tuples_cfg(self: Any)` :
+     - Charger `wide_isochrone_tuples_cfg.csv` dans `tmp_cfg_wide_isochrone_tuples_52`.
+     - Charger également `routing_tuples_cfg.csv` (via la clé `"route_valhalla_sparse_res11.routing_tuples_cfg_csv"` si présente dans `self.config`, sinon `"config/csv/routing_tuples_cfg.csv"`) dans `tmp_cfg_routing_tuples_52`.
+     - Vérifier en **Fail-Fast** la cohérence inter-CSV entre `wide_cfg` et `rt_cfg` :
+       1. Chaque `tuple_slug` de `wide_cfg` doit exister dans `rt_cfg` avec **exactement le même `routing_stratum`**, sinon lever `ValueError(f"[REG-VAL-08] [GLOBAL-ARC-30] Cross-CSV routing_stratum mismatch for '{slug}'.")`.
+       2. Si un tuple de `wide_cfg` a `enabled.lower() == "true"` et `emit_individual_iso_cols.lower() == "true"`, alors son entrée dans `rt_cfg` doit obligatoirement avoir `enabled.lower() == "true"` et `int(knn_quota) >= 1`, sinon lever `ValueError(f"[REG-VAL-08] [GLOBAL-ARC-25] Tuple '{slug}' sets emit_individual_iso_cols=true in Stage 52 but has knn_quota=0 or enabled=false in routing_tuples_cfg.csv.")`.
+
+3. **`core/sql/build_wide_feature_table_res12/01_selected_tuples_and_spine.sql` (`87/120L` $\rightarrow$ `~93/120L`, `-- VERSION ID: 04 -> 05`)** :
+   - Taguer l'en-tête avec `[REG-WIDE-01], [REG-WIDE-02] & [REG-VAL-08]`.
+   - Dans `enriched_indiv`, joindre explicitement `tmp_cfg_routing_tuples_52 rt ON s.tuple_slug = TRIM(rt.tuple_slug) AND TRIM(cfg.routing_stratum) = TRIM(rt.routing_stratum)` et verrouiller `emit_individual_iso_cols` :
      ```sql
-     CREATE OR REPLACE TEMP TABLE tmp_sparse_block_tgts_flat AS
-     WITH blk_centers AS (
-         SELECT block_res8, AVG(x_3812) AS bx, AVG(y_3812) AS by FROM tmp_sparse_origins GROUP BY 1
-     ),
-     best_ent_anchor AS (
-         SELECT bc.block_res8, u.tuple_slug, u.entity_id, u.anchor_res11::BIGINT AS target_res11,
-             u.lon, u.lat, u.walk_max_s, u.bike_max_s, u.tc_max_s, u.auto_max_s, u.knn_quota, u.knn_safety_margin,
-             (u.x_3812 - bc.bx)*(u.x_3812 - bc.bx) + (u.y_3812 - bc.by)*(u.y_3812 - bc.by) AS d2
-         FROM blk_centers bc CROSS JOIN tmp_unified_entity_targets u
-         QUALIFY row_number() OVER (PARTITION BY bc.block_res8, u.tuple_slug, u.entity_id ORDER BY d2 ASC, u.anchor_res11 ASC) = 1
-     ),
-     knn_per_tuple AS (
-         SELECT * FROM best_ent_anchor
-         QUALIFY row_number() OVER (PARTITION BY block_res8, tuple_slug ORDER BY d2 ASC, entity_id ASC, target_res11 ASC) <= knn_quota + knn_safety_margin
-     )
-     SELECT block_res8::BIGINT AS block_res8, target_res11::BIGINT AS target_res11,
-         FIRST(lon)::DOUBLE AS lon, FIRST(lat)::DOUBLE AS lat,
-         BOOL_OR(walk_max_s > 0 OR tc_max_s > 0)::BOOLEAN AS elig_walk,
-         BOOL_OR(bike_max_s > 0)::BOOLEAN AS elig_bike,
-         BOOL_OR(auto_max_s > 0)::BOOLEAN AS elig_auto
-     FROM knn_per_tuple
-     WHERE (walk_max_s > 0 OR tc_max_s > 0 OR bike_max_s > 0 OR auto_max_s > 0)
-     GROUP BY 1, 2
-     ORDER BY block_res8 ASC, MIN(d2) ASC, target_res11 ASC;
+     (
+         COALESCE(LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true', FALSE)
+         AND COALESCE(LOWER(TRIM(rt.enabled)) = 'true', FALSE)
+         AND COALESCE(TRY_CAST(TRIM(rt.knn_quota) AS INTEGER), 0) > 0
+     )::BOOLEAN AS emit_individual_iso_cols,
      ```
 
-2. **`core/sql/route_valhalla_sparse_res11/02_finalize_sparse_edges.sql` (`86/120L` $\rightarrow$ `~98/120L`, `-- VERSION ID: 01 -> 02`)** :
-   - Taguer l'en-tête avec `[REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]`.
-   - Éliminer le bug d'écrasement post-Valhalla où `slug_rk` était partitionné par `t.primary_slug` :
-     - Après `dedup`, ajouter les CTEs :
-       1. `ent_cand` : joint `dedup d` et `tmp_unified_entity_targets u ON d.target_res11 = u.anchor_res11` en calculant `tuple_mode_max_s = CASE d.mode WHEN 'pedestrian' THEN GREATEST(u.walk_max_s, u.tc_max_s) WHEN 'bicycle' THEN u.bike_max_s ELSE u.auto_max_s END` et filtrant sur `tuple_mode_max_s > 0`,
-       2. `ent_ranked` : agrège par `(origin_res11, mode, tuple_slug, entity_id)` (`MIN(travel_time_sec) AS ent_min_tt`, `MIN(network_dist_m) AS ent_min_dist`, `MAX(knn_quota) AS knn_quota`) et calcule `tuple_rk = row_number() OVER (PARTITION BY origin_res11, mode, tuple_slug ORDER BY ent_min_tt ASC, ent_min_dist ASC, entity_id ASC)::INTEGER`,
-       3. `target_eval` : joint `ent_cand c` et `ent_ranked r` sur `(origin_res11, mode, tuple_slug, entity_id)` et agrège par `(origin_res11, target_res11, mode)` :
-          `MIN(r.tuple_rk)::INTEGER AS best_tuple_rk`,
-          `BOOL_OR(c.travel_time_sec <= c.tuple_mode_max_s OR r.tuple_rk <= r.knn_quota)::BOOLEAN AS is_tuple_accepted`.
-     - Dans `enriched` (`LEFT JOIN target_eval te ON d.origin_res11 = te.origin_res11 AND d.target_res11 = te.target_res11 AND d.mode = te.mode`), exposer `COALESCE(te.best_tuple_rk, 999999)::INTEGER AS slug_rk` et `(d.is_short_circuit_d0 OR COALESCE(te.is_tuple_accepted, FALSE))::BOOLEAN AS is_accepted` tout en conservant intactes les 12 colonnes de `tmp_all_candidate_edges_res11` pour `mixin_valhalla_sparse_audit.py`.
-
-3. **Suppression de `max_local_targets` (`.ini`, `.yaml`, `.py`)** :
-   - **`config/ini/route_valhalla_sparse_res11.ini` (`40 -> 39L`, `; VERSION ID: 02 -> 03`)** : supprimer `max_local_targets = 250` et ajouter `[REG-VAL-07]` au commentaire de `routing_tuples_cfg_csv`.
-   - **`docs/v1.54/yaml/pipeline/route_valhalla_sparse_res11.yaml` (`52 -> 49L`, `# VERSION ID: 02 -> 03`)** : retirer l'entrée `route_valhalla_sparse_res11.max_local_targets` de `ini_keys` et mentionner `knn_safety_margin` + `[REG-VAL-07]` dans `description` et `business_logic`.
-   - **`core/logic_route_valhalla_sparse_res11.py` (`278 -> 272L`, `# VERSION ID: 01 -> 02`)** : ajouter `[REG-VAL-07]` au docstring de classe, supprimer `max_loc` (lignes 144–148) et supprimer `max_local_targets=max_loc` de `self.render_sql(s1, ...)` (ligne 158) pour satisfaire `test_GLOBAL_ARC_30_perimeters_sync.py`.
+4. **Filtres explicites `routing_stratum` dans les SQL/Processeurs des étapes `31`–`37` (à iso-lignes sur les fichiers `NEAR`)** :
+   - `core/sql/prep_targets_0d_point/01_targets_0d_and_hygiene.sql` (`97/120L`, `-- VERSION ID: 01 -> 02`) : ajouter `[REG-VAL-08]` et `AND TRIM(cfg.routing_stratum) != 'STRATUM_0_NON_ROUTED'` dans `raw_0d`.
+   - `core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql` (`110/120L`, `-- VERSION ID: 02 -> 03`) : ajouter `[REG-VAL-08]` et `AND TRIM(cfg.routing_stratum) = 'STRATUM_1_DAAS'` dans `dedup`.
+   - `core/logic_prep_targets_2d_single_street.py` (`227/350L`, `# VERSION ID: 01 -> 02`) et `core/logic_prep_targets_2d_multi_street.py` (`234/350L`, `# VERSION ID: 01 -> 02`) : ajouter `[REG-VAL-08]` et `AND TRIM(cfg.routing_stratum) != 'STRATUM_0_NON_ROUTED'` dans `q_polys`.
+   - `core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql` (`114/120L`, `-- VERSION ID: 02 -> 03`), `core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql` (`116/120L`, `-- VERSION ID: 03 -> 04`) et `core/sql/backprop_tt_edges_res12/01_prepare_backprop_targets.sql` (`93/120L`, `-- VERSION ID: 03 -> 04`) : ajouter `[REG-VAL-08]` et `AND TRIM(cfg.routing_stratum) != 'STRATUM_0_NON_ROUTED'` sur la ligne `WHERE LOWER(TRIM(cfg.enabled)) = 'true'` (à iso-lignes).
 
 ---
 
-### B. Étape `36` (`probe_regional_macro_routes`)
+## 3. Chantier 3 — Sacralisation Bijective SSOT (`GLOBAL-ARC-30`) : Spec YAML `REG_VAL_08.yaml` (`<= 45L`), Adaptation `test_REG_VAL_07` & Nouveau Test `1:1` `test_REG_VAL_08` (`<= 250L`)
 
-1. **`core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql` (`117/120L` $\rightarrow$ `~114/120L`, `-- VERSION ID: 02 -> 03`)** :
-   - Taguer l'en-tête avec `[REG-VAL-05], [REG-VAL-06], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-49]`.
-   - Dans `tmp_macro_entity_targets` (`classified`) :
-     - Inclure `'bld_medical__hospital'` dans `WHEN u.tuple_slug IN ('poi_hospital__hospital', 'lu_medical__hospital', 'bld_medical__hospital') THEN 'hospital'`.
-     - Extraire `COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) AS knn_quota` et `COALESCE(TRY_CAST(TRIM(cfg.knn_safety_margin) AS INTEGER), 0) AS knn_safety_margin`.
-     - Filtrer sur `WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) > 0 AND u.target_res11 IS NOT NULL AND u.target_res11 > 0`.
-     - Exposer `MAX(knn_quota) AS knn_quota, MAX(knn_safety_margin) AS knn_safety_margin` dans le `SELECT` final de `tmp_macro_entity_targets`.
-   - Conserver `tmp_macro_unique_targets` et `tmp_macro_srcs_flat`.
-   - Réécrire `tmp_macro_tgts_flat` selon la **Variante B** directement sur `tmp_macro_entity_targets` (sans `tmp_macro_unique_targets`, sans `{macro_cat_max}` et sans `{max_macro_targets}`) :
-     ```sql
-     CREATE OR REPLACE TEMP TABLE tmp_macro_tgts_flat AS
-     WITH blk_centers AS (
-         SELECT block_res8, AVG(x_3812) AS bx, AVG(y_3812) AS by FROM tmp_macro_sampled_parents GROUP BY 1
-     ),
-     best_ent_anchor AS (
-         SELECT b.block_res8, e.tuple_slug, e.entity_id, e.target_res11, e.lon, e.lat,
-             e.knn_quota, e.knn_safety_margin, e.elig_walk, e.elig_bike, e.elig_auto,
-             (e.x_3812 - b.bx)*(e.x_3812 - b.bx) + (e.y_3812 - b.by)*(e.y_3812 - b.by) AS d2
-         FROM blk_centers b CROSS JOIN tmp_macro_entity_targets e
-         QUALIFY row_number() OVER (PARTITION BY b.block_res8, e.tuple_slug, e.entity_id ORDER BY d2 ASC, e.target_res11 ASC) = 1
-     ),
-     knn_per_tuple AS (
-         SELECT * FROM best_ent_anchor
-         QUALIFY row_number() OVER (PARTITION BY block_res8, tuple_slug ORDER BY d2 ASC, entity_id ASC, target_res11 ASC) <= knn_quota + knn_safety_margin
-     )
-     SELECT block_res8::BIGINT AS block_res8, target_res11::BIGINT AS target_res11,
-         FIRST(lon)::DOUBLE AS lon, FIRST(lat)::DOUBLE AS lat,
-         BOOL_OR(elig_walk)::BOOLEAN AS elig_walk, BOOL_OR(elig_bike)::BOOLEAN AS elig_bike, BOOL_OR(elig_auto)::BOOLEAN AS elig_auto
-     FROM knn_per_tuple GROUP BY 1, 2
-     ORDER BY block_res8 ASC, MIN(d2) ASC, target_res11 ASC;
-     ```
-
-2. **Suppression de `macro_max_per_cat` et `max_macro_targets` (`.ini`, `.yaml`, `.py`)** :
-   - **`config/ini/probe_regional_macro_routes.ini` (`41 -> 39L`, `; VERSION ID: 02 -> 03`)** : supprimer `macro_max_per_cat = 6` et `max_macro_targets = 250`, et ajouter `[REG-VAL-07]`.
-   - **`docs/v1.54/yaml/pipeline/probe_regional_macro_routes.yaml` (`49 -> 46L`, `# VERSION ID: 01 -> 02`)** : retirer `probe_regional_macro_routes.macro_max_per_cat` de `ini_keys` et mentionner `knn_quota` + `knn_safety_margin` `[REG-VAL-07]`.
-   - **`executors/exec_probe_regional_macro_routes.py` (`101 -> 100L`, `# VERSION ID: 01 -> 02`)** : supprimer `_ = self.config[f"{self.dag_id}.macro_max_per_cat"]` (ligne 48).
-   - **`core/logic_probe_regional_macro_routes.py` (`341 -> 337L`, `# VERSION ID: 02 -> 03`)** : ajouter `[REG-VAL-07]` au docstring, supprimer `cat_max` et `mac_max` (lignes 180–181) ainsi que `macro_cat_max=cat_max` et `max_macro_targets=mac_max` dans `self.render_sql(s1, ...)` (lignes 191–192).
-
----
-
-### C. Étape `37` (`backprop_tt_edges_res12`)
-
-1. **`core/sql/backprop_tt_edges_res12/01_prepare_backprop_targets.sql` (`79/120L` $\rightarrow$ `~92/120L`, `-- VERSION ID: 02 -> 03`)** :
-   - Taguer l'en-tête avec `[REG-VAL-05], [REG-VAL-06], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-49]`.
-   - Créer `tmp_bp_enriched_targets` (filtrée sur `LOWER(TRIM(cfg.enabled)) = 'true' AND COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) > 0 AND u.anchor_res11 IS NOT NULL AND u.anchor_res11 > 0` et `target_res12 IS NOT NULL AND target_res12 > 0`).
-   - Matérialiser `tmp_bp_target_nodes` par `GROUP BY target_res11, target_res12` depuis `tmp_bp_enriched_targets` (conservant la même structure pour `base_res12`, `transit_synth` et `tmp_bp_origin_stop_access`).
-   - Matérialiser en complément **`tmp_bp_tuple_quotas`** au grain `(target_res12, tuple_slug)` :
-     ```sql
-     CREATE OR REPLACE TEMP TABLE tmp_bp_tuple_quotas AS
-     SELECT
-         target_res12,
-         tuple_slug,
-         MAX(walk_max_s)::INTEGER AS walk_max_s,
-         MAX(bike_max_s)::INTEGER AS bike_max_s,
-         MAX(tc_max_s)::INTEGER AS tc_max_s,
-         MAX(auto_max_s)::INTEGER AS auto_max_s,
-         MAX(knn_quota)::INTEGER AS knn_quota
-     FROM tmp_bp_enriched_targets
-     GROUP BY 1, 2;
-     ```
-
-2. **`core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql` (`81/120L` $\rightarrow$ `~94/120L`, `-- VERSION ID: 01 -> 02`)** :
-   - Taguer l'en-tête avec `[REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]`.
-   - Dans `all_res12`, dédupliquer les candidats par `(origin_res12, target_res12, mode)` (`MIN(travel_time_sec) AS travel_time_sec, MIN(network_dist_m) AS network_dist_m`) sous `WHERE travel_time_sec <= {max_edge_tt_sec}`.
-   - Dans `ranked_res12`, joindre `all_res12 a` avec `tmp_bp_tuple_quotas q ON a.target_res12 = q.target_res12` (filtré sur l'éligibilité modale du tuple `q` pour `a.mode`) et calculer le rang par **vrai `(a.origin_res12, a.mode, q.tuple_slug)`** :
-     `row_number() OVER (PARTITION BY a.origin_res12, a.mode, q.tuple_slug ORDER BY a.travel_time_sec ASC, a.network_dist_m ASC, a.target_res12 ASC)::INTEGER AS slug_rk`.
-   - Retenir dans `{out_edges_table}` les arêtes vérifiant `travel_time_sec <= tuple_mode_max_s OR slug_rk <= tuple_knn_quota`, dédupliquées par `GROUP BY origin_res12, target_res12, mode` et triées par `ORDER BY origin_res12 ASC, target_res12 ASC, mode ASC`.
-
----
-
-## 3. Chantier 3 — Sacralisation Bijective SSOT (`GLOBAL-ARC-30`) : Spec YAML `REG_VAL_07.yaml` (`<= 45L`) & Test `1:1` (`<= 250L`)
-
-1. **Créer `docs/v1.54/yaml/specs/reg/REG_VAL_07.yaml` (`16/45L`)** :
+1. **Créer `docs/v1.54/yaml/specs/reg/REG_VAL_08.yaml` (`20/45L`, `# VERSION ID: 01`)** :
    ```yaml
    specifications:
-     - id: "REG-VAL-07"
+     - id: "REG-VAL-08"
        perimeters:
+         - "build_road_magnets_res12"
+         - "prep_targets_0d_point"
+         - "prep_targets_1d_line"
+         - "prep_targets_2d_single_street"
+         - "prep_targets_2d_multi_street"
          - "route_valhalla_sparse_res11"
          - "probe_regional_macro_routes"
          - "backprop_tt_edges_res12"
-       title: "CSV-Driven Per-Tuple K-NN Selection, Pre-Deduplication Anti-Shadowing & Zero Static Target Caps"
-       description: "Pilote la sélection des cibles envoyées à Valhalla exclusivement par les colonnes knn_quota et knn_safety_margin de routing_tuples_cfg.csv (Option A : 43 tuples Strate 1 à knn_quota > 0, Strates 2/3 à knn_quota = 0), applique la Variante B (1 meilleure entrée anchor_res11 par (block_res8, tuple_slug, entity_id) puis sélection des knn_quota + knn_safety_margin entités distinctes par (block_res8, tuple_slug) avant déduplication géométrique par target_res11), supprime le filtrage par rayon dist_blk_m <= max_m et les plafonds statiques max_local_targets / max_macro_targets / macro_max_per_cat, et évalue le rang K-NN post-Valhalla par vrai tuple_slug sans écrasement par primary_slug."
-       implementation: "config/csv/routing_tuples_cfg.csv, config/ini/route_valhalla_sparse_res11.ini, config/ini/probe_regional_macro_routes.ini, core/logic_route_valhalla_sparse_res11.py, core/logic_probe_regional_macro_routes.py, core/sql/route_valhalla_sparse_res11/*.sql, core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql & core/sql/backprop_tt_edges_res12/*.sql"
-       test_binding: "test_REG_VAL_07_knn_tuple_selection_and_no_shadowing.py"
+         - "compute_tt_matrix_res12"
+         - "build_wide_feature_table_res12"
+       title: "Cross-CSV routing_stratum Bridge, Fail-Fast Stratum Validation & Belgium (BE) K-NN Quota Calibration"
+       description: "Unifie les CSV de routage et de tables larges (routing_tuples_cfg.csv, wide_isochrone_tuples_cfg.csv, wide_daas_kpis_cfg.csv, road_magnets_cfg.csv) via la colonne canonique routing_stratum (STRATUM_1_DAAS, STRATUM_2_MACRO, STRATUM_3_GRANULAR, STRATUM_0_NON_ROUTED), calibre les quotas K-NN nationaux Belgique (BE) sur STRATUM_1_DAAS (43 tuples, sum(knn_quota)=67, sum(knn_quota+knn_safety_margin)=91 par bloc Res 8 contre 212 précédemment), désactive STRATUM_3_GRANULAR (154 sous-tuples isolés à enabled=false, knn_quota=0) tout en conservant STRATUM_2_MACRO (114 tuples à enabled=true, knn_quota=0), et impose un contrôle fail-fast au chargement interdisant tout tuple STRATUM_1_DAAS à enabled=false ou knn_quota<1 ainsi que toute émission de colonnes isochrones individuelles vides en étape 52 pour des tuples à knn_quota=0."
+       implementation: "config/csv/routing_tuples_cfg.csv, config/csv/wide_isochrone_tuples_cfg.csv, config/csv/wide_daas_kpis_cfg.csv, config/csv/road_magnets_cfg.csv, core/mixins/base_processor/mixin_relation_introspection.py, core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py & core/sql/build_wide_feature_table_res12/01_selected_tuples_and_spine.sql"
+       test_binding: "test_REG_VAL_08_routing_stratum_and_be_calibration.py"
    ```
 
-2. **Mettre à jour `docs/v1.54/yaml/specs/reg/REG_VAL_05.yaml` (`19/45L`, `# VERSION ID: 12 -> 13`)** :
-   - Mentionner `knn_quota` + `knn_safety_margin` dans `description`.
+2. **Mettre à jour `docs/v1.54/yaml/specs/reg/REG_VAL_07.yaml` (`12/45L`, `# VERSION ID: 01 -> 02`)** :
+   - Actualiser la description pour refléter les `43` tuples `STRATUM_1_DAAS` calibrés `BE` (`knn_quota` dans `{1, 2, 3}`, `knn_safety_margin` dans `{0, 1}`) et les `114` tuples `STRATUM_2_MACRO` à `enabled = true, knn_quota = 0`.
 
-3. **Créer `tests/reg/valhalla/test_REG_VAL_07_knn_tuple_selection_and_no_shadowing.py` (`<= 250L`, `1` seule méthode `def test_*`, `# VERSION ID: 01`)** :
-   - Hérite de `BaseValhallaTest` (en utilisant exclusivement `self.given_table(...)` `[GLOBAL-ARC-28]`) et valide dans `test_REG_VAL_07_knn_tuple_selection_and_no_shadowing(self, mock_post: MagicMock) -> None` :
-     1. **Contrat CSV & INI** : présence de `knn_safety_margin` dans `config/csv/routing_tuples_cfg.csv`, exactement `43` tuples avec `enabled == 'true'` et `int(knn_quota) > 0` (tous à `int(knn_safety_margin) == 1`), `268` tuples avec `enabled == 'true'` et `int(knn_quota) == 0`, et absence de `route_valhalla_sparse_res11.max_local_targets`, `probe_regional_macro_routes.max_macro_targets` et `probe_regional_macro_routes.macro_max_per_cat` dans `self.config`.
-     2. **Exclusion des tuples `knn_quota = 0` & suppression de `dist_blk_m <= max_m`** : une cible `poi_bar__bar` (`enabled=true, knn_quota=0`) située à $10\text{ m}$ de l'origine n'est pas routée par l'étape `35`.
-     3. **Variante B sur polygone `2D` multi-entrées (`lu_park__park`, `knn_quota=4, knn_safety_margin=1`)** : un parc `park_1` doté de `3` entrées `anchor_res11` distinctes ne consomme que `1` rang d'entité (son entrée la plus proche du barycentre `block_res8`), permettant aux `4` autres parcs distincts (`park_2..park_5`) d'être tous sélectionnés et routés.
-     4. **Anti-Shadowing colocalisé (`35`, `36`, `37`) au-delà de `mode_max_s`** : lorsque `poi_hospital__hospital` (`knn_quota=6`), `poi_pharmacy_and_drug_store__pharmacy` (`knn_quota=4`) et `poi_government_office__town_hall` (`knn_quota=6`) partagent des cellules `target_res11` et que leurs temps de trajet excèdent `mode_max_s` (`travel_time_sec > mode_max_s`, avec 6 autres hôpitaux plus proches saturant le quota `poi_hospital__hospital`), les 4 pharmacies et les mairies colocalisées sont intégralement préservées dans `sparse_edges_res11.parquet` (`35`), `macro_edges_res9.parquet` (`36`) et `res12_tt_edges.parquet` (`37`).
+3. **Adapter `tests/reg/valhalla/test_REG_VAL_07_knn_tuple_selection_and_no_shadowing.py` (`219/250L`, `# VERSION ID: 01 -> 02`)** :
+   - Aligner les assertions CSV et le jeu de cibles mockées sur le calibrage `BE` de `routing_tuples_cfg.csv` :
+     - `len(s1_active) == 43` avec `all(int(r["knn_safety_margin"]) in (0, 1) for r in s1_active)` et `sum(int(r["knn_quota"]) + int(r["knn_safety_margin"]) for r in s1_active) == 91`,
+     - `len(s2_local) == 114` (`enabled == 'true'` et `int(knn_quota) == 0`),
+     - Pour `lu_park__park` (`knn_quota = 3, knn_safety_margin = 1` $\rightarrow$ `3 + 1 = 4` parcs distincts) : vérifier que `park_1` (3 entrées) ne consomme qu'un seul rang et que les 4 premiers parcs distincts (`park_1..park_4`, soit `park_cells[0]` et `park_cells[3:6]`) sont tous routés.
+     - Pour l'anti-shadowing colocalisé au-delà de `mode_max_s` (`poi_hospital__hospital` `1+1=2` saturé par `hosp_near_cells`, `poi_pharmacy_and_drug_store__pharmacy` `knn_quota=3`, `poi_government_office__town_hall` `knn_quota=1, knn_safety_margin=1`) : tester sur `3` cellules colocalisées (`coloc_lats = [50.8300 + i * 0.0020 for i in range(3)]`) et vérifier que les `3` pharmacies colocalisées sont préservées dans `sparse_edges_res11.parquet` (`35`) et `res12_tt_edges.parquet` (`37`), et que la mairie colocalisée (`coloc_cells[0]`) est préservée dans `macro_edges_res9.parquet` (`36`).
+
+4. **Créer `tests/reg/valhalla/test_REG_VAL_08_routing_stratum_and_be_calibration.py` (`<= 250L`, `1` seule méthode `def test_*`, `# VERSION ID: 01`)** :
+   - Hérite de `BaseValhallaTest` (en utilisant exclusivement `self.given_table(...)` `[GLOBAL-ARC-28]`) et valide dans `test_REG_VAL_08_routing_stratum_bridge_be_quotas_and_fail_fast(self) -> None` :
+     1. **Contrat Inter-CSV `routing_stratum` & Calibrage `BE`** :
+        - Présence de `routing_stratum` et de sa documentation dans `routing_tuples_cfg.csv`, `wide_isochrone_tuples_cfg.csv`, `wide_daas_kpis_cfg.csv` et `road_magnets_cfg.csv`.
+        - Bijection exacte `1:1` des `733` couples `(tuple_slug, routing_stratum)` entre `routing_tuples_cfg.csv` et `wide_isochrone_tuples_cfg.csv` : `43` `STRATUM_1_DAAS`, `114` `STRATUM_2_MACRO`, `154` `STRATUM_3_GRANULAR`, `422` `STRATUM_0_NON_ROUTED`.
+        - Calibrage `BE` de `STRATUM_1_DAAS` : `sum(knn_quota) == 67`, `sum(knn_safety_margin) == 24`, `sum(knn_quota + knn_safety_margin) == 91`, tous à `enabled == 'true'` et `emit_individual_iso_cols == 'true'`.
+        - `STRATUM_2_MACRO` (`114`) à `enabled == 'true', knn_quota == 0` dans `routing_tuples_cfg.csv` et `emit_local_col == 'true', emit_individual_iso_cols == 'false'` dans `wide_isochrone_tuples_cfg.csv`.
+        - `STRATUM_3_GRANULAR` (`154`) à `enabled == 'false', knn_quota == 0` dans `routing_tuples_cfg.csv` et `emit_local_col == 'true', emit_individual_iso_cols == 'false'` dans `wide_isochrone_tuples_cfg.csv`.
+        - `wide_daas_kpis_cfg.csv` : `38` `STRATUM_1_DAAS` + `9` `STRATUM_0_NON_ROUTED`. `road_magnets_cfg.csv` : `6` `STRATUM_1_DAAS` + `6` `STRATUM_0_NON_ROUTED`.
+     2. **Garde-fous Fail-Fast au Chargement (`[REG-VAL-08] [GLOBAL-ARC-25]`)** :
+        - Un CSV `routing_tuples_cfg.csv` altéré où un tuple `STRATUM_1_DAAS` a `knn_quota = 0` ou `enabled = false` lève `ValueError` (`match=r"\[REG-VAL-08\]"`).
+        - Un CSV `wide_isochrone_tuples_cfg.csv` altéré où un tuple `STRATUM_2_MACRO` (`knn_quota = 0`) a `emit_individual_iso_cols = true` (ou un `routing_stratum` discordant avec `routing_tuples_cfg.csv`) lève `ValueError` (`match=r"\[REG-VAL-08\]"`).
+     3. **Exécution Bout-en-Bout Étapes `31` & `52`** :
+        - Sur 3 entités snappées (`poi_pharmacy_and_drug_store__pharmacy` en `STRATUM_1_DAAS`, `poi_cafe__cafe` en `STRATUM_2_MACRO`, `poi_bank_or_credit_union__bank` en `STRATUM_3_GRANULAR`), l'étape `31` (`prep_targets_0d_point`) extrait `STRATUM_1_DAAS` et `STRATUM_2_MACRO` mais élague `STRATUM_3_GRANULAR` (`enabled = false`).
+        - L'étape `52` (`build_wide_feature_table_res12`) émet les colonnes locales (`has_*`, `*_local_count`) pour les 3 strates, les colonnes locales et isochrones de `macro_cat_restaurant_all` (alimenté par `poi_cafe__cafe`), et les colonnes isochrones individuelles **uniquement** pour `poi_pharmacy_and_drug_store__pharmacy` (`STRATUM_1_DAAS`), avec `0` colonne isochrone individuelle émise pour `poi_cafe__cafe` ni `poi_bank_or_credit_union__bank` et `DEAD_ZERO_COL=0 (none)` dans le rapport ASCII.
 
 ---
 
 ## 4. Tollgate Final, Smoke-Run & Livrable `.md`
-1. Exécuter `python tools/sync_headers.py && make tree && make check-q` et obtenir **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST` — `103 passed`).
-2. Exécuter la suite de tests ciblée : `make test k="REG_VAL_05 or REG_VAL_06 or REG_VAL_07 or GLOBAL_ARC_30"`.
+1. Exécuter `python tools/sync_headers.py && make tree && make check-q` et obtenir **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST` — `104 passed`).
+2. Exécuter la suite de tests ciblée : `make test k="REG_VAL_07 or REG_VAL_08 or REG_WIDE or GLOBAL_ARC_30"`.
 3. Exécuter le smoke-run Fast-Track sur `uccle_churchill` :
    `make activate aliases="30-52" toi=uccle_churchill dataset=uccle_churchill && make etl`
-   et vérifier dans les rapports générés (`35`, `36`, `37`, `38`, `52`) l'absence d'erreur et la cohérence des KPIs.
-4. Rédiger le rapport de clôture complet dans **`tmp/audit_report_lot_7_knn_driven_valhalla.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_lot_7_knn_driven_valhalla.md -->` / `<!-- VERSION ID: 01 -->`), puis relancer `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK`).
+   et vérifier dans les rapports générés (`31`–`34`, `35`–`37`, `38`, `52`) la baisse du volume de cibles (`31`–`34`), l'efficacité Valhalla (`35`–`37`), `violating_magnets = 0` (`38`) et `DEAD_ZERO_COL = 0 (none)` (`52`).
+4. Rédiger le rapport de clôture complet dans **`tmp/audit_report_lot_8_routing_stratum_and_be_calibration.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_lot_8_routing_stratum_and_be_calibration.md -->` / `<!-- VERSION ID: 01 -->`), puis relancer `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK`).
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================

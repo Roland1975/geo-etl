@@ -1,15 +1,28 @@
 # core/mixins/base_processor/mixin_relation_introspection.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 import duckdb
 
+_VALID_ROUTING_STRATA = {
+    "STRATUM_1_DAAS",
+    "STRATUM_2_MACRO",
+    "STRATUM_3_GRANULAR",
+    "STRATUM_0_NON_ROUTED",
+}
+_STRATUM_CSV_NAMES = (
+    "routing_tuples_cfg.csv",
+    "wide_isochrone_tuples_cfg.csv",
+    "wide_daas_kpis_cfg.csv",
+    "road_magnets_cfg.csv",
+)
+
 
 class RelationIntrospectionMixin:
     """
-    [GLOBAL-ARC-25], [GLOBAL-ARC-31] & [REG-GEO-04] DuckDB relation column introspection,
-    canonical entity_id resolution, and Time Capsule *_cfg.csv loader into DuckDB TEMP TABLE.
+    [GLOBAL-ARC-25], [GLOBAL-ARC-31], [REG-GEO-04] & [REG-VAL-08] DuckDB relation column introspection,
+    canonical entity_id resolution, and Time Capsule *_cfg.csv loader with routing_stratum validation.
     """
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
@@ -48,11 +61,57 @@ class RelationIntrospectionMixin:
         )
         return f"regexp_replace({base_expr}::VARCHAR, '_[0-9a-f]{{15}}_[0-9]+$', '')"
 
+    def _validate_routing_stratum_csv(
+        self, csv_name: str, rows_by_pk: Dict[str, Dict[str, str]]
+    ) -> None:
+        """[REG-VAL-08] & [GLOBAL-ARC-25] Fail-Fast validation of routing_stratum invariants on CSV load."""
+        target_csv = next(
+            (c for c in _STRATUM_CSV_NAMES if csv_name == c or csv_name.endswith(c)),
+            "",
+        )
+        if not target_csv:
+            return
+        for pk, row in rows_by_pk.items():
+            stratum = row["routing_stratum"].strip() if "routing_stratum" in row else ""
+            if stratum not in _VALID_ROUTING_STRATA:
+                raise ValueError(
+                    f"[REG-VAL-08] [GLOBAL-ARC-25] Invalid or missing routing_stratum in '{csv_name}' for '{pk}': '{stratum}'."
+                )
+            if target_csv == "routing_tuples_cfg.csv":
+                is_enabled = row["enabled"].strip().lower() == "true"
+                quota = int(row["knn_quota"].strip() or "0")
+                if stratum == "STRATUM_1_DAAS" and (not is_enabled or quota < 1):
+                    raise ValueError(
+                        f"[REG-VAL-08] [GLOBAL-ARC-25] STRATUM_1_DAAS tuple '{pk}' in routing_tuples_cfg.csv must have enabled=true and knn_quota >= 1."
+                    )
+                if stratum == "STRATUM_0_NON_ROUTED" and (is_enabled or quota != 0):
+                    raise ValueError(
+                        f"[REG-VAL-08] [GLOBAL-ARC-25] STRATUM_0_NON_ROUTED tuple '{pk}' in routing_tuples_cfg.csv must have enabled=false and knn_quota == 0."
+                    )
+                if quota > 0 and (not is_enabled or stratum != "STRATUM_1_DAAS"):
+                    raise ValueError(
+                        f"[REG-VAL-08] [GLOBAL-ARC-25] Tuple '{pk}' with knn_quota > 0 in routing_tuples_cfg.csv must have enabled=true and STRATUM_1_DAAS."
+                    )
+            elif target_csv == "wide_daas_kpis_cfg.csv":
+                tgt = row["target_group_or_slug"].strip()
+                expected = "STRATUM_0_NON_ROUTED" if tgt == "NONE" else "STRATUM_1_DAAS"
+                if stratum != expected:
+                    raise ValueError(
+                        f"[REG-VAL-08] [GLOBAL-ARC-25] Invalid routing_stratum '{stratum}' for KPI '{pk}' (target='{tgt}', expected '{expected}')."
+                    )
+            elif target_csv == "road_magnets_cfg.csv":
+                hw_slug = row["highway_target_slug"].strip()
+                expected = "STRATUM_0_NON_ROUTED" if hw_slug == "NONE" else "STRATUM_1_DAAS"
+                if stratum != expected:
+                    raise ValueError(
+                        f"[REG-VAL-08] [GLOBAL-ARC-25] Invalid routing_stratum '{stratum}' for road_class '{pk}' (highway_target_slug='{hw_slug}', expected '{expected}')."
+                    )
+
     def load_cfg_csv_to_temp_table(
         self, cfg_key: str, table_name: str
     ) -> Dict[str, Dict[str, str]]:
         """
-        [GLOBAL-ARC-25] & [GLOBAL-ARC-31] Reads self.config[cfg_key], creates a DuckDB TEMP TABLE
+        [GLOBAL-ARC-25], [GLOBAL-ARC-31] & [REG-VAL-08] Reads self.config[cfg_key], creates a DuckDB TEMP TABLE
         via read_csv_auto(comment='#', header=true, all_varchar=true), and returns a dict keyed by col 0.
         """
         raw_path = str(self.config[cfg_key]).strip()
@@ -86,4 +145,5 @@ class RelationIntrospectionMixin:
             pk = row_dict[col_names[0]]
             if pk:
                 out[pk] = row_dict
+        self._validate_routing_stratum_csv(csv_path.name, out)
         return out

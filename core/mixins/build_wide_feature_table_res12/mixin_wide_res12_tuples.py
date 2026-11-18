@@ -1,5 +1,5 @@
 # core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -15,21 +15,39 @@ _WIDE12_SQL_DIR = Path("core/sql/build_wide_feature_table_res12")
 
 class WideRes12TuplesMixin:
     """
-    [REG-WIDE-01], [REG-WIDE-02], [GLOBAL-ARC-31], [GLOBAL-ARC-43] & [GLOBAL-ARC-45] Loads wide_isochrone_tuples_cfg.csv,
-    selects individual + macro_feature_group tuples, and emits audit_wide_features_coverage.parquet + ASCII report.
+    [REG-WIDE-01], [REG-WIDE-02], [REG-VAL-08], [GLOBAL-ARC-31], [GLOBAL-ARC-43] & [GLOBAL-ARC-45] Loads
+    wide_isochrone_tuples_cfg.csv & routing_tuples_cfg.csv, enforces cross-CSV routing_stratum sync, and emits audit report.
     """
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
 
     def get_wide_isochrone_tuples_cfg(self: Any) -> Dict[str, Dict[str, str]]:
-        """1. Loads wide_isochrone_tuples_cfg.csv into tmp_cfg_wide_isochrone_tuples_52 and caches row dicts."""
+        """1. Loads wide_isochrone_tuples_cfg.csv + routing_tuples_cfg.csv and validates cross-CSV routing_stratum [REG-VAL-08]."""
         if getattr(self, "_wide_isochrone_tuples_cfg_cache", None) is None:
             cfg_key = "build_wide_feature_table_res12.wide_isochrone_tuples_cfg_csv"
             if cfg_key not in self.config:
                 self.config[cfg_key] = "config/csv/wide_isochrone_tuples_cfg.csv"
-            self._wide_isochrone_tuples_cfg_cache = self.load_cfg_csv_to_temp_table(
+            rt_key = "route_valhalla_sparse_res11.routing_tuples_cfg_csv"
+            if rt_key not in self.config:
+                self.config[rt_key] = "config/csv/routing_tuples_cfg.csv"
+            wide_cfg = self.load_cfg_csv_to_temp_table(
                 cfg_key, "tmp_cfg_wide_isochrone_tuples_52"
             )
+            rt_cfg = self.load_cfg_csv_to_temp_table(
+                rt_key, "tmp_cfg_routing_tuples_52"
+            )
+            for slug, w_row in wide_cfg.items():
+                if slug not in rt_cfg or w_row["routing_stratum"] != rt_cfg[slug]["routing_stratum"]:
+                    raise ValueError(
+                        f"[REG-VAL-08] [GLOBAL-ARC-30] Cross-CSV routing_stratum mismatch for '{slug}'."
+                    )
+                if w_row["enabled"].lower() == "true" and w_row["emit_individual_iso_cols"].lower() == "true":
+                    rt_row = rt_cfg[slug]
+                    if rt_row["enabled"].lower() != "true" or int(rt_row["knn_quota"] or "0") < 1:
+                        raise ValueError(
+                            f"[REG-VAL-08] [GLOBAL-ARC-25] Tuple '{slug}' sets emit_individual_iso_cols=true in Stage 52 but has knn_quota=0 or enabled=false in routing_tuples_cfg.csv."
+                        )
+            self._wide_isochrone_tuples_cfg_cache = wide_cfg
         return self._wide_isochrone_tuples_cfg_cache
 
     def _prepare_tuples_and_spine(

@@ -1,6 +1,6 @@
 -- core/sql/prep_targets_0d_point/01_targets_0d_and_hygiene.sql
--- VERSION ID: 01
--- [REG-VAL-05], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF 0D point routing targets, sovereign hygiene filter & origin_res11 colocation.
+-- VERSION ID: 02
+-- [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF 0D point routing targets, sovereign hygiene filter & origin_res11 colocation.
 
 CREATE OR REPLACE TEMP TABLE tmp_corrob_bld_lu_r11 AS
 SELECT COALESCE(NULLIF(h3_res11, 0), h3_to_parent_macro(h3_res12, 11))::BIGINT AS h3_res11,
@@ -39,7 +39,7 @@ WITH raw_0d AS (
     FROM {magnet_features_expr} f
     JOIN tmp_cfg_routing_tuples cfg ON f.tuple_slug = TRIM(cfg.tuple_slug)
     WHERE UPPER(TRIM(cfg.geom_family)) = '0D_POINT'
-      AND LOWER(TRIM(cfg.enabled)) = 'true'
+      AND LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.routing_stratum) != 'STRATUM_0_NON_ROUTED'
       AND COALESCE(NULLIF(f.h3_res11, 0), h3_to_parent_macro(f.h3_res12, 11)) > 0
 )
 SELECT r.*,

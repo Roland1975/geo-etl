@@ -1,6 +1,6 @@
 -- core/sql/backprop_tt_edges_res12/01_prepare_backprop_targets.sql
--- VERSION ID: 03
--- [REG-VAL-05], [REG-VAL-06], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] Unifies targets 31..34 into tmp_bp_target_nodes / tmp_bp_tuple_quotas and pre-computes transit stop access.
+-- VERSION ID: 04
+-- [REG-VAL-05], [REG-VAL-06], [REG-VAL-07], [REG-VAL-08], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] Unifies targets 31..34 into tmp_bp_target_nodes / tmp_bp_tuple_quotas and pre-computes transit stop access.
 
 CREATE OR REPLACE TEMP TABLE tmp_bp_origins_r11 AS
 SELECT
@@ -47,7 +47,7 @@ SELECT
 FROM raw_union u
 JOIN tmp_cfg_routing_tuples_37 cfg ON u.tuple_slug = TRIM(cfg.tuple_slug)
 LEFT JOIN tmp_bp_origins_r11 o ON u.anchor_res11 = o.origin_res11
-WHERE LOWER(TRIM(cfg.enabled)) = 'true'
+WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.routing_stratum) != 'STRATUM_0_NON_ROUTED'
   AND COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) > 0
   AND u.anchor_res11 IS NOT NULL AND u.anchor_res11 > 0
   AND COALESCE(NULLIF(o.anchor_res12, 0), h3_latlng_to_cell_udf(u.lat, u.lon, 12)) > 0;
