@@ -1,5 +1,5 @@
 # core/mixins/build_wide_feature_table_res12/mixin_wide_res12_matrix.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -76,7 +76,7 @@ class WideRes12MatrixMixin:
             max_sec = max(c_min * 60 for c_min, _ in p_list)
             max_dist_m = max(c_dist for _, c_dist in p_list)
             cnt_proj = ", ".join(
-                f"COUNT(*) FILTER (WHERE min_tt <= {c_min * 60} AND min_dist <= {c_dist})::INTEGER AS c_{c_min}_{c_dist}"
+                f"COALESCE(SUM(entity_weight) FILTER (WHERE min_tt <= {c_min * 60} AND min_dist <= {c_dist}), 0)::INTEGER AS c_{c_min}_{c_dist}"
                 for c_min, c_dist in p_list
             )
             for start_idx in range(0, num_r12, window_size):

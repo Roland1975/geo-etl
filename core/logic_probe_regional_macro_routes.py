@@ -1,5 +1,5 @@
 # core/logic_probe_regional_macro_routes.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
@@ -249,6 +249,15 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
         tgt_step = int(self.config["probe_regional_macro_routes.valhalla_matrix_tgt_chunk"])
         hub_lat = float(self.config["probe_regional_macro_routes.central_hub_lat"])
         hub_lon = float(self.config["probe_regional_macro_routes.central_hub_lon"])
+        q_hubs = (
+            "SELECT p.parent_res9, t.lat, t.lon, "
+            "((t.x_3812 - p.x_3812)*(t.x_3812 - p.x_3812) + (t.y_3812 - p.y_3812)*(t.y_3812 - p.y_3812)) AS d2 "
+            "FROM tmp_macro_sampled_parents p JOIN tmp_macro_unique_targets t "
+            "ON t.macro_cat IN ('nms_n3_urban_core_hub', 'sncb_rail') "
+            "AND ((t.x_3812 - p.x_3812)*(t.x_3812 - p.x_3812) + (t.y_3812 - p.y_3812)*(t.y_3812 - p.y_3812)) > 250000.0 "
+            "QUALIFY row_number() OVER (PARTITION BY p.parent_res9 ORDER BY (t.macro_cat = 'nms_n3_urban_core_hub') DESC, d2 ASC, t.target_res11 ASC) = 1"
+        )
+        hub_by_r9 = {int(r[0]): (float(r[1]), float(r[2])) for r in self.conn.execute(q_hubs).fetchall()}
         ref_d = str(self.config["global.transit_reference_date"]).strip().strip('"').strip("'")
         ref_t = str(self.config["global.transit_reference_time"]).strip().strip('"').strip("'")
         io_workers = max(
@@ -284,7 +293,11 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
                 probe_futs = {
                     pool.submit(
                         self._probe_single_parent_route,
-                        api_urls[idx % len(api_urls)], f"{ref_d}T{ref_t}", orig, hub_lat, hub_lon, timeout_s,
+                        api_urls[idx % len(api_urls)],
+                        f"{ref_d}T{ref_t}",
+                        orig,
+                        *hub_by_r9.get(orig[0], (hub_lat, hub_lon)),
+                        timeout_s,
                     ): "probe"
                     for idx, orig in enumerate(parent_origins)
                 }

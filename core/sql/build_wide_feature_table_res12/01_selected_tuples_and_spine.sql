@@ -1,30 +1,33 @@
 -- core/sql/build_wide_feature_table_res12/01_selected_tuples_and_spine.sql
--- VERSION ID: 06
+-- VERSION ID: 07
 -- [REG-WIDE-01], [REG-WIDE-02] & [REG-VAL-08] Selects qualifying individual tuples + macro_feature_group columns and builds H3 Res 12 spine.
 
 CREATE OR REPLACE TEMP TABLE tmp_wide12_selected_tuples AS
 WITH raw_occurrences AS (
     SELECT entity_role::VARCHAR AS entity_role, tuple_slug::VARCHAR AS tuple_slug,
-        entity_id::VARCHAR AS entity_id, h3_res9::BIGINT AS h3_res9
+        entity_id::VARCHAR AS entity_id, h3_res9::BIGINT AS h3_res9, TRUE::BOOLEAN AS is_local_occ
     FROM {magnet_features_expr}
     WHERE entity_role IN ('BUILDING', 'LAND_USE', 'POI', 'TRANSIT_STOP') AND COALESCE(h3_res12, 0) > 0
       AND COALESCE(primary_cat, 'unclassified') != 'unclassified'
+      AND (tuple_slug NOT IN ('poi_hospital__hospital', 'poi_government_office__town_hall', 'poi_government_office__government_office', 'poi_food_and_beverage_store__grocery_store')
+           OR NOT EXISTS (SELECT 1 FROM {targets_0d_expr}) OR entity_id IN (SELECT entity_id FROM {targets_0d_expr}))
     UNION ALL
     SELECT 'ROAD_SEGMENT'::VARCHAR AS entity_role,
         LOWER(REGEXP_REPLACE('road_' || road_class || '__' || road_subclass, '[^a-zA-Z0-9_]+', '_', 'g')) AS tuple_slug,
-        segment_id::VARCHAR AS entity_id, h3_res9::BIGINT AS h3_res9
+        segment_id::VARCHAR AS entity_id, h3_res9::BIGINT AS h3_res9, TRUE::BOOLEAN AS is_local_occ
     FROM {magnet_index_expr} WHERE h3_res12 IS NOT NULL AND h3_res12 > 0
     UNION ALL
-    SELECT entity_role::VARCHAR AS entity_role, tuple_slug::VARCHAR AS tuple_slug, entity_id::VARCHAR AS entity_id, target_res9::BIGINT AS h3_res9 FROM {targets_0d_expr}
+    SELECT entity_role::VARCHAR AS entity_role, tuple_slug::VARCHAR AS tuple_slug, entity_id::VARCHAR AS entity_id, target_res9::BIGINT AS h3_res9, FALSE::BOOLEAN AS is_local_occ FROM {targets_0d_expr}
     UNION ALL
-    SELECT 'HIGHWAY_ACCESS'::VARCHAR AS entity_role, tuple_slug::VARCHAR AS tuple_slug, entity_id::VARCHAR AS entity_id, target_res9::BIGINT AS h3_res9 FROM {targets_1d_expr}
+    SELECT 'HIGHWAY_ACCESS'::VARCHAR AS entity_role, tuple_slug::VARCHAR AS tuple_slug, entity_id::VARCHAR AS entity_id, target_res9::BIGINT AS h3_res9, FALSE::BOOLEAN AS is_local_occ FROM {targets_1d_expr}
     UNION ALL
-    SELECT entity_role::VARCHAR AS entity_role, tuple_slug::VARCHAR AS tuple_slug, entity_id::VARCHAR AS entity_id, target_res9::BIGINT AS h3_res9 FROM {targets_2d_s1_expr}
+    SELECT entity_role::VARCHAR AS entity_role, tuple_slug::VARCHAR AS tuple_slug, entity_id::VARCHAR AS entity_id, target_res9::BIGINT AS h3_res9, FALSE::BOOLEAN AS is_local_occ FROM {targets_2d_s1_expr}
     UNION ALL
-    SELECT entity_role::VARCHAR AS entity_role, tuple_slug::VARCHAR AS tuple_slug, entity_id::VARCHAR AS entity_id, target_res9::BIGINT AS h3_res9 FROM {targets_2d_sn_expr}
+    SELECT entity_role::VARCHAR AS entity_role, tuple_slug::VARCHAR AS tuple_slug, entity_id::VARCHAR AS entity_id, target_res9::BIGINT AS h3_res9, FALSE::BOOLEAN AS is_local_occ FROM {targets_2d_sn_expr}
 ),
 tuple_stats AS (
     SELECT FIRST(entity_role) AS entity_role, tuple_slug, COUNT(DISTINCT entity_id)::BIGINT AS entity_cnt,
+        COUNT(DISTINCT entity_id) FILTER (WHERE is_local_occ)::BIGINT AS local_cnt,
         COUNT(DISTINCT h3_res9)::BIGINT AS res9_cells_cnt,
         ROUND(COUNT(DISTINCT h3_res9) * 100.0 / NULLIF({tot_res9}, 0), 2)::DOUBLE AS footprint_pct
     FROM raw_occurrences WHERE tuple_slug IS NOT NULL AND tuple_slug != '' GROUP BY tuple_slug
@@ -37,8 +40,8 @@ routed_slugs AS (
 ),
 enriched_indiv AS (
     SELECT s.entity_role, s.tuple_slug, 'INDIVIDUAL_TUPLE'::VARCHAR AS feature_kind,
-        COALESCE(LOWER(TRIM(cfg.enabled)) = 'true', TRUE) AS is_enabled,
-        COALESCE(LOWER(TRIM(cfg.emit_local_col)) = 'true', TRUE) AS emit_local_col,
+        COALESCE(LOWER(TRIM(cfg.enabled)) = 'true', s.entity_role = 'ROAD_SEGMENT') AS is_enabled,
+        (COALESCE(LOWER(TRIM(cfg.emit_local_col)) = 'true', s.entity_role = 'ROAD_SEGMENT') AND s.local_cnt > 0)::BOOLEAN AS emit_local_col,
         (
             COALESCE(LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true', FALSE)
             AND COALESCE(LOWER(TRIM(rt.enabled)) = 'true', FALSE)
@@ -75,7 +78,7 @@ qualifying_indiv AS (
 ),
 macro_groups AS (
     SELECT 'MACRO_GROUP'::VARCHAR AS entity_role, macro_feature_group AS tuple_slug, 'MACRO_GROUP'::VARCHAR AS feature_kind,
-        TRUE AS emit_local_col, TRUE AS emit_individual_iso_cols, macro_feature_group,
+        BOOL_OR(emit_local_col)::BOOLEAN AS emit_local_col, TRUE AS emit_individual_iso_cols, macro_feature_group,
         CASE WHEN macro_feature_group IN ('macro_cat_highway_access', 'macro_cat_urban_core') THEN 'OFF' ELSE '5:400|10:800|15:1200' END::VARCHAR AS walk_contours_min_m,
         CASE WHEN macro_feature_group = 'macro_cat_highway_access' THEN 'OFF' ELSE '5:1500|10:3000|15:4500' END::VARCHAR AS bike_contours_min_m,
         CASE WHEN macro_feature_group IN ('macro_cat_highway_access', 'macro_cat_restaurant_all', 'macro_cat_quarter_commercial') THEN 'OFF' ELSE '15:5000|30:12000' END::VARCHAR AS tc_contours_min_m,

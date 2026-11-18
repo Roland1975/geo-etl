@@ -1,5 +1,5 @@
 -- core/sql/compute_tt_matrix_res12/02_tt_matrix_and_edges.sql
--- VERSION ID: 08
+-- VERSION ID: 09
 -- [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Zero-HTTP SQL entity deduplication, ranking, Hansen gravity & walk circuity.
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_all_edges AS
@@ -51,7 +51,7 @@ transit_fallback AS (
     FROM entity_best_base eb
     LEFT JOIN stop_walk sw ON eb.origin_res12 = sw.origin_res12
     WHERE eb.mode = 'pedestrian'
-      AND eb.cat_key IN ('major_park', 'sncb_rail', 'town_hall', 'hospital', 'edu_secondary_school', 'edu_higher_university', 'nms_n3_urban_core_hub')
+      AND eb.cat_key IN (SELECT DISTINCT TRIM(target_group_or_slug) FROM tmp_cfg_wide_daas_kpis_38 WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(routing_mode) = 'transit' AND TRIM(target_group_or_slug) NOT IN ('NONE', 'central_hub'))
 ),
 entity_best_all AS (
     SELECT origin_res12, mode, cat_key, entity_idx,
@@ -86,13 +86,13 @@ circ AS (
     FROM walk_pairs WHERE euclid_m BETWEEN {circ_min_euclid_m} AND {circ_max_euclid_m} GROUP BY 1
 ),
 food_entities AS (
-    SELECT e.origin_res12, f.entity_idx, MIN(e.travel_time_sec) AS tt_sec
+    SELECT e.origin_res12, f.entity_idx, MIN(e.travel_time_sec) AS tt_sec, MAX(f.entity_weight) AS entity_weight
     FROM tmp_tt_all_edges e JOIN tmp_tt_entity_targets f ON e.target_res12 = f.target_res12
     WHERE e.mode = 'pedestrian' AND f.is_food_slug AND e.travel_time_sec <= {max_food_tt_s}
     GROUP BY 1, 2
 ),
 grav AS (
-    SELECT origin_res12, SUM(EXP(-{hansen_beta} * tt_sec))::DOUBLE AS gravity_food_walk FROM food_entities GROUP BY 1
+    SELECT origin_res12, SUM(entity_weight * EXP(-{hansen_beta} * tt_sec))::DOUBLE AS gravity_food_walk FROM food_entities GROUP BY 1
 )
 SELECT m.h3_res12 AS origin_res12,
     ROUND(COALESCE(c.circuity_walk, {default_circ_walk}), 3)::DOUBLE AS circuity_walk,

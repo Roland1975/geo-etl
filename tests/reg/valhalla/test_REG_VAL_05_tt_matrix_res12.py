@@ -1,5 +1,5 @@
 # tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -67,7 +67,7 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
             ParquetContractValidator.get_super_magnet_features_contract(),
             [
                 {"entity_id": "'park_1'", "entity_role": "'LAND_USE'", "primary_cat": "'park'", "secondary_cat": "'park'", "tuple_slug": "'lu_park__park'", "magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT"},
-                {"entity_id": "'groc_1'", "entity_role": "'POI'", "primary_cat": "'food_and_beverage_store'", "secondary_cat": "'grocery_store'", "tuple_slug": "'poi_food_and_beverage_store__grocery_store'", "magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT"},
+                {"entity_id": "'groc_1'", "entity_role": "'POI'", "primary_cat": "'food_and_beverage_store'", "secondary_cat": "'grocery_store'", "tuple_slug": "'poi_food_and_beverage_store__grocery_store'", "name_fr": "'Delhaize Proxy'", "magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT"},
                 {"entity_id": "'sncb_1'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'SNCB'", "secondary_cat": "'stop_rail'", "tuple_slug": "'stop_sncb__stop_rail'", "magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT"},
                 {"entity_id": "'tram_1'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'STIB'", "secondary_cat": "'stop_tram'", "tuple_slug": "'stop_stib__stop_tram'", "magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT"},
                 {"entity_id": "'bus_1'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'STIB'", "secondary_cat": "'stop_bus'", "tuple_slug": "'stop_stib__stop_bus'", "magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT"},

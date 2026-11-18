@@ -1,5 +1,5 @@
 -- core/sql/build_pyramid_poles_nms/02_nms_election_and_origin_attach.sql
--- VERSION ID: 01
+-- VERSION ID: 02
 -- [REG-VAL-08], [GLOBAL-ARC-10], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-50] Ring-3 radial decay scores, NMS (k=3) election under Adaptive Dual Threshold & Origin Res 11 attachment.
 
 CREATE OR REPLACE TEMP TABLE tmp_pyramid_ring3_scores AS
@@ -54,36 +54,37 @@ SELECT am.h3_res12::BIGINT AS h3_res12, am.h3_res11::BIGINT AS h3_res11, am.h3_r
     ROUND((COALESCE(s11.n1_ret_loco, 0.0) + COALESCE(s11.n1_trn_loco, 0.0)) / GREATEST(1.0, COALESCE(s10.n2_com_loco, 0.0) + COALESCE(s10.n2_hlt_loco, 0.0) + COALESCE(s10.n2_lei_loco, 0.0)), 4)::DOUBLE AS gravity_scale_ratio_n1_n2,
     ROUND((COALESCE(s10.n2_com_loco, 0.0) + COALESCE(s10.n2_hlt_loco, 0.0) + COALESCE(s10.n2_lei_loco, 0.0)) / GREATEST(1.0, COALESCE(s9.n3_cor_loco, 0.0)), 4)::DOUBLE AS gravity_scale_ratio_n2_n3
 FROM tmp_pyramid_active_magnets am
-LEFT JOIN r11_piv s11 ON am.h3_res11 = s11.cell_h3
-LEFT JOIN r10_piv s10 ON am.h3_res10 = s10.cell_h3
-LEFT JOIN r9_piv s9 ON am.h3_res9 = s9.cell_h3
+LEFT JOIN r11_piv s11 ON am.h3_res11 = s11.cell_h3 LEFT JOIN r10_piv s10 ON am.h3_res10 = s10.cell_h3 LEFT JOIN r9_piv s9 ON am.h3_res9 = s9.cell_h3
 ORDER BY am.h3_res12 ASC;
 
 CREATE OR REPLACE TEMP TABLE tmp_pyramid_nms_evaluated AS
-WITH nbr_cmp AS (
+WITH orig_r8 AS (
+    SELECT COALESCE(NULLIF(h3_res8, 0), h3_to_parent_macro(origin_res11, 8))::BIGINT AS h3_res8, COUNT(DISTINCT origin_res11) AS n_orig_r11,
+        COUNT(DISTINCT h3_to_parent_macro(origin_res11, 10)) AS n_orig_r10, COUNT(DISTINCT COALESCE(NULLIF(h3_res9, 0), h3_to_parent_macro(origin_res11, 9))) AS n_orig_r9
+    FROM {origins_res11_expr} WHERE origin_res11 IS NOT NULL AND origin_res11 > 0 GROUP BY 1
+),
+nbr_cmp AS (
     SELECT s.pole_stratum_slug, s.cell_h3,
         COALESCE(BOOL_OR(n.r3_score_raw > s.r3_score_raw OR (n.r3_score_raw = s.r3_score_raw AND n.local_raw > s.local_raw) OR (n.r3_score_raw = s.r3_score_raw AND n.local_raw = s.local_raw AND n.cell_h3 < s.cell_h3)), FALSE) AS dom_raw,
         COALESCE(BOOL_OR(n.r3_score_aff > s.r3_score_aff OR (n.r3_score_aff = s.r3_score_aff AND n.local_aff > s.local_aff) OR (n.r3_score_aff = s.r3_score_aff AND n.local_aff = s.local_aff AND n.cell_h3 < s.cell_h3)), FALSE) AS dom_aff,
         COALESCE(BOOL_OR(n.r3_score_loco > s.r3_score_loco OR (n.r3_score_loco = s.r3_score_loco AND n.local_loco > s.local_loco) OR (n.r3_score_loco = s.r3_score_loco AND n.local_loco = s.local_loco AND n.cell_h3 < s.cell_h3)), FALSE) AS dom_loco
-    FROM tmp_pyramid_ring3_scores s
-    LEFT JOIN tmp_nms_k3_pairs k3 ON s.cell_h3 = k3.center_cell AND k3.ring_dist >= 1
-    LEFT JOIN tmp_pyramid_ring3_scores n ON s.pole_stratum_slug = n.pole_stratum_slug AND k3.neighbor_cell = n.cell_h3
-    GROUP BY 1, 2
+    FROM tmp_pyramid_ring3_scores s LEFT JOIN tmp_nms_k3_pairs k3 ON s.cell_h3 = k3.center_cell AND k3.ring_dist >= 1
+    LEFT JOIN tmp_pyramid_ring3_scores n ON s.pole_stratum_slug = n.pole_stratum_slug AND k3.neighbor_cell = n.cell_h3 GROUP BY 1, 2
 )
 SELECT s.*, (NOT c.dom_raw AND s.r3_score_raw > 0)::BOOLEAN AS is_max_raw,
     (NOT c.dom_aff AND s.r3_score_aff > 0)::BOOLEAN AS is_max_aff, (NOT c.dom_loco AND s.r3_score_loco > 0)::BOOLEAN AS is_max_loco,
-    AVG(s.r3_score_raw) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8)::DOUBLE AS mean_raw_res8,
-    AVG(s.r3_score_aff) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8)::DOUBLE AS mean_aff_res8,
-    AVG(s.r3_score_loco) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8)::DOUBLE AS mean_loco_res8,
+    (SUM(s.r3_score_raw) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8) / GREATEST(COUNT(*) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8), CASE WHEN s.h3_res = 11 THEN COALESCE(o8.n_orig_r11, 1) WHEN s.h3_res = 10 THEN COALESCE(o8.n_orig_r10, 1) ELSE COALESCE(o8.n_orig_r9, 1) END))::DOUBLE AS mean_raw_res8,
+    (SUM(s.r3_score_aff) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8) / GREATEST(COUNT(*) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8), CASE WHEN s.h3_res = 11 THEN COALESCE(o8.n_orig_r11, 1) WHEN s.h3_res = 10 THEN COALESCE(o8.n_orig_r10, 1) ELSE COALESCE(o8.n_orig_r9, 1) END))::DOUBLE AS mean_aff_res8,
+    (SUM(s.r3_score_loco) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8) / GREATEST(COUNT(*) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8), CASE WHEN s.h3_res = 11 THEN COALESCE(o8.n_orig_r11, 1) WHEN s.h3_res = 10 THEN COALESCE(o8.n_orig_r10, 1) ELSE COALESCE(o8.n_orig_r9, 1) END))::DOUBLE AS mean_loco_res8,
+    (COALESCE(o8.n_orig_r11, 0) <= COALESCE(TRY_CAST(TRIM(cfg.rural_max_origins_res8) AS INTEGER), 60) AND MAX(s.r3_score_loco) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8) < TRY_CAST(cfg.tau_med_urban AS DOUBLE))::BOOLEAN AS is_rural_block,
     TRIM(cfg.routing_stratum)::VARCHAR AS routing_stratum, TRIM(cfg.level_id)::VARCHAR AS level_id,
     TRY_CAST(cfg.tau_low AS DOUBLE) AS tau_low, TRY_CAST(cfg.tau_med_urban AS DOUBLE) AS tau_med_urban,
     TRY_CAST(cfg.tau_high AS DOUBLE) AS tau_high, TRY_CAST(cfg.tau_abs_floor AS DOUBLE) AS tau_abs_floor,
     TRY_CAST(cfg.rel_res8_ratio AS DOUBLE) AS rel_res8_ratio, TRIM(cfg.walk_s_m)::VARCHAR AS walk_s_m,
     TRIM(cfg.bike_s_m)::VARCHAR AS bike_s_m, TRIM(cfg.tc_s_m)::VARCHAR AS tc_s_m, TRIM(cfg.auto_s_m)::VARCHAR AS auto_s_m,
     TRY_CAST(cfg.knn_quota AS SMALLINT) AS knn_quota, TRY_CAST(cfg.knn_safety_margin AS SMALLINT) AS knn_safety_margin
-FROM tmp_pyramid_ring3_scores s
-JOIN nbr_cmp c ON s.pole_stratum_slug = c.pole_stratum_slug AND s.cell_h3 = c.cell_h3
-JOIN tmp_cfg_pyramid_strata_25 cfg ON s.pole_stratum_slug = TRIM(cfg.pole_stratum_slug) WHERE LOWER(TRIM(cfg.enabled)) = 'true';
+FROM tmp_pyramid_ring3_scores s JOIN nbr_cmp c ON s.pole_stratum_slug = c.pole_stratum_slug AND s.cell_h3 = c.cell_h3
+JOIN tmp_cfg_pyramid_strata_25 cfg ON s.pole_stratum_slug = TRIM(cfg.pole_stratum_slug) LEFT JOIN orig_r8 o8 ON s.h3_res8 = o8.h3_res8 WHERE LOWER(TRIM(cfg.enabled)) = 'true';
 
 CREATE OR REPLACE TABLE {out_elected_poles_table} AS
 WITH elected AS (
@@ -91,7 +92,7 @@ WITH elected AS (
         ST_X(ST_Transform(ST_Point(h3_cell_to_lng_udf(cell_h3), h3_cell_to_lat_udf(cell_h3)), 'OGC:CRS84', 'EPSG:3812', true)) AS cx_3812,
         ST_Y(ST_Transform(ST_Point(h3_cell_to_lng_udf(cell_h3), h3_cell_to_lat_udf(cell_h3)), 'OGC:CRS84', 'EPSG:3812', true)) AS cy_3812
     FROM tmp_pyramid_nms_evaluated
-    WHERE is_max_loco AND r3_score_loco >= tau_abs_floor AND (r3_score_loco >= tau_med_urban OR (r3_score_loco / GREATEST(0.5, mean_loco_res8)) >= rel_res8_ratio)
+    WHERE is_max_loco AND r3_score_loco >= tau_abs_floor AND (r3_score_loco >= tau_med_urban OR (is_rural_block AND (r3_score_loco / GREATEST(0.5, mean_loco_res8)) >= rel_res8_ratio))
 )
 SELECT (e.pole_stratum_slug || '__' || printf('%015x', e.cell_h3))::VARCHAR AS pole_id,
     e.pole_stratum_slug::VARCHAR AS pole_stratum_slug, e.routing_stratum::VARCHAR AS routing_stratum, e.level_id::VARCHAR AS level_id,
@@ -105,7 +106,7 @@ SELECT (e.pole_stratum_slug || '__' || printf('%015x', e.cell_h3))::VARCHAR AS p
     COALESCE(o.lon, h3_cell_to_lng_udf(e.cell_h3))::DOUBLE AS lon, COALESCE(o.lat, h3_cell_to_lat_udf(e.cell_h3))::DOUBLE AS lat,
     e.walk_s_m::VARCHAR AS walk_s_m, e.bike_s_m::VARCHAR AS bike_s_m, e.tc_s_m::VARCHAR AS tc_s_m, e.auto_s_m::VARCHAR AS auto_s_m,
     e.knn_quota::SMALLINT AS knn_quota, e.knn_safety_margin::SMALLINT AS knn_safety_margin
-FROM elected e LEFT JOIN {origins_res11_expr} o ON o.origin_res11 IS NOT NULL AND o.origin_res11 > 0
+FROM elected e LEFT JOIN {origins_res11_expr} o ON h3_to_parent_macro(o.origin_res11, 7) = h3_to_parent_macro(e.cell_h3, 7)
 QUALIFY row_number() OVER (PARTITION BY e.pole_stratum_slug, e.cell_h3 ORDER BY
     (CASE WHEN e.h3_res = 11 THEN o.origin_res11 WHEN e.h3_res = 10 THEN h3_to_parent_macro(o.origin_res11, 10) ELSE h3_to_parent_macro(o.origin_res11, 9) END = e.cell_h3) DESC,
     CASE WHEN (CASE WHEN e.h3_res = 11 THEN o.origin_res11 WHEN e.h3_res = 10 THEN h3_to_parent_macro(o.origin_res11, 10) ELSE h3_to_parent_macro(o.origin_res11, 9) END = e.cell_h3) THEN COALESCE(o.n_child_res12, 1) ELSE 0 END DESC,

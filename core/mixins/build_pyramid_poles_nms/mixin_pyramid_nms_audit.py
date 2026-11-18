@@ -1,5 +1,5 @@
 # core/mixins/build_pyramid_poles_nms/mixin_pyramid_nms_audit.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -102,8 +102,8 @@ class PyramidNmsAuditMixin:
         for slug in _STRATA_ORDER:
             for w in ("raw", "aff", "loco"):
                 sc, im, mr = f"r3_score_{w}", f"is_max_{w}", f"mean_{w}_res8"
-                el_w = f"({im} AND {sc} >= tau_abs_floor AND ({sc} >= tau_med_urban OR ({sc} / GREATEST(0.5, {mr})) >= rel_res8_ratio))"
-                el_raw = "(is_max_raw AND r3_score_raw >= tau_abs_floor AND (r3_score_raw >= tau_med_urban OR (r3_score_raw / GREATEST(0.5, mean_raw_res8)) >= rel_res8_ratio))"
+                el_w = f"({im} AND {sc} >= tau_abs_floor AND ({sc} >= tau_med_urban OR (is_rural_block AND ({sc} / GREATEST(0.5, {mr})) >= rel_res8_ratio)))"
+                el_raw = "(is_max_raw AND r3_score_raw >= tau_abs_floor AND (r3_score_raw >= tau_med_urban OR (is_rural_block AND (r3_score_raw / GREATEST(0.5, mean_raw_res8)) >= rel_res8_ratio)))"
                 q_t2 = (
                     f"SELECT COUNT(*) FILTER (WHERE {im} AND {sc} > 0), "
                     f"COUNT(*) FILTER (WHERE {im} AND {sc} >= tau_low), "

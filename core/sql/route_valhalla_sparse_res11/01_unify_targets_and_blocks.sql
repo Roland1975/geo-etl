@@ -1,5 +1,5 @@
 -- core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql
--- VERSION ID: 04
+-- VERSION ID: 05
 -- [REG-VAL-05], [REG-VAL-07], [REG-VAL-08], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF target unification (31..34), quota_group_slug mutualization & d=0 short-circuits.
 
 CREATE OR REPLACE TEMP TABLE tmp_sparse_origins AS
@@ -80,13 +80,19 @@ SELECT block_res8, origin_res11, lon, lat FROM tmp_sparse_origins ORDER BY block
 
 CREATE OR REPLACE TEMP TABLE tmp_sparse_block_tgts_flat AS
 WITH blk_centers AS (
-    SELECT block_res8, AVG(x_3812) AS bx, AVG(y_3812) AS by FROM tmp_sparse_origins GROUP BY 1
+    SELECT block_res8, AVG(x_3812) AS bx, AVG(y_3812) AS by, AVG(lat) AS b_lat, AVG(lon) AS b_lon FROM tmp_sparse_origins GROUP BY 1
+),
+grp_cnt AS (
+    SELECT quota_group_slug, COUNT(DISTINCT anchor_res11) AS n_anchors FROM tmp_unified_entity_targets GROUP BY 1
 ),
 best_ent_anchor AS (
     SELECT bc.block_res8, u.routing_stratum, u.quota_group_slug, u.tuple_slug, u.entity_id, u.anchor_res11::BIGINT AS target_res11,
         u.lon, u.lat, u.walk_max_s, u.bike_max_s, u.tc_max_s, u.auto_max_s, u.knn_quota, u.knn_safety_margin,
         (u.x_3812 - bc.bx)*(u.x_3812 - bc.bx) + (u.y_3812 - bc.by)*(u.y_3812 - bc.by) AS d2
-    FROM blk_centers bc CROSS JOIN tmp_unified_entity_targets u
+    FROM blk_centers bc
+    JOIN tmp_unified_entity_targets u
+      ON (ABS(u.lat - bc.b_lat) <= 0.35 AND ABS(u.lon - bc.b_lon) <= 0.50)
+      OR u.quota_group_slug IN (SELECT quota_group_slug FROM grp_cnt WHERE n_anchors <= 50)
     QUALIFY row_number() OVER (PARTITION BY bc.block_res8, u.quota_group_slug, u.entity_id ORDER BY d2 ASC, u.anchor_res11 ASC) = 1
 ),
 dedup_grp_anchor AS (

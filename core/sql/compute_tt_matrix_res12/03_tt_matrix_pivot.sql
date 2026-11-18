@@ -1,5 +1,5 @@
 -- core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql
--- VERSION ID: 04
+-- VERSION ID: 05
 -- [REG-VAL-05], [REG-VAL-08] & [GLOBAL-ARC-50] Pivots all 75 columns of res12_tt_matrix across Levels 0..3 and 4 ratio families.
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_pivot_aux AS
@@ -7,10 +7,12 @@ SELECT origin_res12 AS h3_res12,
     MAX(travel_time_sec) FILTER (WHERE mode = 'pedestrian' AND cat_key = 'major_park' AND rk = 1) AS pk_tt1,
     MAX(travel_time_sec) FILTER (WHERE mode = 'pedestrian' AND cat_key = 'major_park' AND rk = 2) AS pk_tt2,
     MAX(travel_time_sec) FILTER (WHERE mode = 'pedestrian' AND cat_key = 'major_park' AND rk = 3) AS pk_tt3,
-    MAX(network_dist_m) FILTER (WHERE mode = 'pedestrian' AND cat_key = 'major_park' AND rk = 1) AS d1_park_walk_m,
+    MIN(network_dist_m) FILTER (WHERE mode = 'pedestrian' AND cat_key IN ('major_park', 'nms_n2_leisure_green_culture') AND rk = 1) AS d1_park_walk_m,
+    MIN(euclid_dist_m) FILTER (WHERE mode = 'pedestrian' AND cat_key IN ('major_park', 'nms_n2_leisure_green_culture') AND rk = 1) AS eu_park_m,
     FIRST(entity_label) FILTER (WHERE mode = 'pedestrian' AND cat_key = 'major_park' AND rk = 1) AS nearest_park_label,
     MAX(travel_time_sec) FILTER (WHERE mode = 'transit' AND cat_key = 'major_park' AND rk = 1) AS pk_tc1,
-    MIN(network_dist_m) FILTER (WHERE mode = 'pedestrian' AND starts_with(cat_key, 'edu_') AND rk = 1) AS d1_campus_walk_m,
+    MIN(network_dist_m) FILTER (WHERE mode = 'pedestrian' AND cat_key IN ('edu_higher_university', 'hospital') AND rk = 1) AS d1_campus_walk_m,
+    MIN(euclid_dist_m) FILTER (WHERE mode = 'pedestrian' AND cat_key IN ('edu_higher_university', 'hospital') AND rk = 1) AS eu_campus_m,
     MAX(travel_time_sec) FILTER (WHERE mode = 'pedestrian' AND cat_key = 'supermarket_anchor' AND rk = 1) AS sm_wk1,
     MAX(travel_time_sec) FILTER (WHERE mode = 'pedestrian' AND cat_key = 'supermarket_anchor' AND rk = 2) AS sm_wk2,
     MAX(travel_time_sec) FILTER (WHERE mode = 'auto' AND cat_key = 'supermarket_anchor' AND rk = 1) AS sm_au1,
@@ -98,13 +100,13 @@ SELECT m.h3_res12::BIGINT AS h3_res12, m.h3_res9::BIGINT AS h3_res9, m.street_fr
     ROUND(GREATEST(1.0, COALESCE(p.sn_au2, p.sn_au1, p.sn_tc1, 300)::DOUBLE / GREATEST(30.0, COALESCE(p.sn_au1, p.sn_tc1, 300)::DOUBLE)), 2)::DOUBLE AS disp_ratio_sncb_auto,
     ROUND(GREATEST(1.0, COALESCE(p.sm_wk2, p.sm_wk1, 300)::DOUBLE / GREATEST(30.0, COALESCE(p.sm_wk1, 300)::DOUBLE)), 2)::DOUBLE AS disp_ratio_supermarket_walk,
     ROUND(GREATEST(1.0, COALESCE(p.ep_wk2, p.ep_wk1, 300)::DOUBLE / GREATEST(30.0, COALESCE(p.ep_wk1, 300)::DOUBLE)), 2)::DOUBLE AS disp_ratio_edu_primary_walk,
-    ROUND(GREATEST(0.1, COALESCE(p.n3_uc_tc1, p.n3_uc_au1, 600)::DOUBLE / GREATEST(60.0, COALESCE(p.n3_uc_au1, p.n3_uc_tc1, 600)::DOUBLE)), 2)::DOUBLE AS modal_tc_vs_auto_n3_urban_core,
-    ROUND(GREATEST(0.1, COALESCE(p.n3_uc_bk1, p.n3_uc_au1, 600)::DOUBLE / GREATEST(60.0, COALESCE(p.n3_uc_au1, p.n3_uc_bk1, 600)::DOUBLE)), 2)::DOUBLE AS modal_bike_vs_auto_n3_urban_core,
-    ROUND(GREATEST(0.1, COALESCE(p.sn_tc1, p.sn_au1, 600)::DOUBLE / GREATEST(60.0, COALESCE(p.sn_au1, p.sn_tc1, 600)::DOUBLE)), 2)::DOUBLE AS modal_tc_vs_auto_sncb_rail,
-    ROUND(GREATEST(0.1, COALESCE(p.ho_tc1, p.ho_au1, 600)::DOUBLE / GREATEST(60.0, COALESCE(p.ho_au1, p.ho_tc1, 600)::DOUBLE)), 2)::DOUBLE AS modal_tc_vs_auto_hospital,
+    ROUND(GREATEST(0.1, COALESCE(p.n3_uc_tc1, 1800)::DOUBLE / GREATEST(60.0, COALESCE(p.n3_uc_au1, p.n3_uc_tc1, 600)::DOUBLE)), 2)::DOUBLE AS modal_tc_vs_auto_n3_urban_core,
+    ROUND(GREATEST(0.1, COALESCE(p.n3_uc_bk1, 1800)::DOUBLE / GREATEST(60.0, COALESCE(p.n3_uc_au1, p.n3_uc_bk1, 600)::DOUBLE)), 2)::DOUBLE AS modal_bike_vs_auto_n3_urban_core,
+    ROUND(GREATEST(0.1, COALESCE(p.sn_tc1, p.sn_wk1, 1800)::DOUBLE / GREATEST(60.0, COALESCE(p.sn_au1, p.sn_tc1, 600)::DOUBLE)), 2)::DOUBLE AS modal_tc_vs_auto_sncb_rail,
+    ROUND(GREATEST(0.1, COALESCE(p.ho_tc1, 1800)::DOUBLE / GREATEST(60.0, COALESCE(p.ho_au1, p.ho_tc1, 600)::DOUBLE)), 2)::DOUBLE AS modal_tc_vs_auto_hospital,
     ROUND(COALESCE(pr.tc_vs_car_ratio, 1.0), 2)::DOUBLE AS tc_vs_car_ratio,
-    ROUND(GREATEST(1.0, COALESCE(p.d1_park_walk_m, m.dist_park_perim_m) / GREATEST({barrier_floor_m}, m.dist_park_perim_m)), 2)::DOUBLE AS barrier_ratio_park_walk,
-    ROUND(GREATEST(1.0, COALESCE(p.d1_campus_walk_m, m.dist_campus_perim_m) / GREATEST({barrier_floor_m}, m.dist_campus_perim_m)), 2)::DOUBLE AS barrier_ratio_campus_walk,
+    ROUND(GREATEST(1.0, COALESCE(p.d1_park_walk_m, m.dist_park_perim_m) / GREATEST({barrier_floor_m}, m.dist_park_perim_m, COALESCE(p.eu_park_m, {barrier_floor_m}))), 2)::DOUBLE AS barrier_ratio_park_walk,
+    ROUND(GREATEST(1.0, COALESCE(p.d1_campus_walk_m, m.dist_campus_perim_m) / GREATEST({barrier_floor_m}, LEAST(m.dist_campus_perim_m, COALESCE(p.eu_campus_m, m.dist_campus_perim_m)))), 2)::DOUBLE AS barrier_ratio_campus_walk,
     ROUND(GREATEST(1.0, COALESCE(p.d1_n1_ret_wk_m, p.eu_n1_ret_m, {barrier_floor_m}) / GREATEST({barrier_floor_m}, COALESCE(p.eu_n1_ret_m, {barrier_floor_m}))), 2)::DOUBLE AS barrier_ratio_n1_retail_walk,
     ROUND(GREATEST(1.0, COALESCE(p.d1_n2_qc_wk_m, p.eu_n2_qc_m, {barrier_floor_m}) / GREATEST({barrier_floor_m}, COALESCE(p.eu_n2_qc_m, {barrier_floor_m}))), 2)::DOUBLE AS barrier_ratio_n2_quarter_walk,
     COALESCE(gc.circuity_walk, {default_circ_walk})::DOUBLE AS circuity_walk, COALESCE(gc.gravity_food_walk, 0.0)::DOUBLE AS gravity_food_walk,

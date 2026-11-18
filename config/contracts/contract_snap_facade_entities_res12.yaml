@@ -1,8 +1,8 @@
 # config/contracts/contract_snap_facade_entities_res12.yaml
-# VERSION ID: 02
+# VERSION ID: 03
 document:
   title: "GeoParquet Data Contracts - Snap Facade Entities Res 12 & BOSA 3D Cascade (Stage 19)"
-  description: "Contrats SSOT 3-Tables de l'étape snap_facade_entities_res12 : super_magnet_features (rattachement façade 1-M déflaté par numéro de police sur ADDRESS, avec h3_res12 et h3_res11 normalisés via COALESCE(..., 0)::BIGINT non-null valant 0 hors rayon snap_max_dist_m), magnet_bosa_stats_res12 (agrégats BOSA, bâtiments, POIs, land-use et transports 1:1 par aimant H3 Res 12) et building_3d_bosa_res12 (bâtiments maîtres 3D enrichis avec verrou résidentiel is_residential_locked et h3_res12/h3_res11 normalisés à 0 si non snappés) [REG-SUPER-01] [REG-WIDE-02] [GLOBAL-ARC-36] [GLOBAL-ARC-50]."
+  description: "Contrats SSOT 3-Tables de l'étape snap_facade_entities_res12 : super_magnet_features (rattachement façade 1-M déflaté par numéro de police sur ADDRESS, avec has_explicit_brand pour la traçabilité des enseignes Overture et h3_res12/h3_res11 normalisés via COALESCE(..., 0)::BIGINT non-null valant 0 hors rayon snap_max_dist_m), magnet_bosa_stats_res12 (agrégats BOSA, bâtiments, POIs, land-use et transports 1:1 par aimant H3 Res 12) et building_3d_bosa_res12 (bâtiments maîtres 3D enrichis avec verrou résidentiel is_residential_locked et h3_res12/h3_res11 normalisés à 0 si non snappés) [REG-SUPER-01] [REG-WIDE-02] [GLOBAL-ARC-36] [GLOBAL-ARC-50]."
 
 contracts:
   - contract_id: "super_magnet_features"
@@ -26,6 +26,8 @@ contracts:
       - name: "has_name"
         type: "BOOLEAN"
       - name: "has_bosa_address"
+        type: "BOOLEAN"
+      - name: "has_explicit_brand"
         type: "BOOLEAN"
       - name: "primary_cat"
         type: "VARCHAR"

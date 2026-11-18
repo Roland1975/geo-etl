@@ -1,5 +1,5 @@
 -- core/sql/prep_targets_0d_point/01_targets_0d_and_hygiene.sql
--- VERSION ID: 03
+-- VERSION ID: 04
 -- [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF 0D point routing targets, sovereign hygiene filter, NMS poles & origin_res11 colocation.
 
 CREATE OR REPLACE TEMP TABLE tmp_corrob_bld_lu_r11 AS
@@ -25,6 +25,7 @@ WITH raw_0d AS (
         f.tuple_slug::VARCHAR AS tuple_slug,
         COALESCE(NULLIF(TRIM(f.name_fr), ''), NULLIF(TRIM(f.name_nl), ''), f.tuple_slug)::VARCHAR AS label,
         LOWER(COALESCE(f.name_fr, f.name_nl, '')) AS low_name,
+        COALESCE(f.has_explicit_brand, FALSE)::BOOLEAN AS has_explicit_brand,
         COALESCE(NULLIF(TRIM(f.street_fr), ''), NULLIF(TRIM(f.street_nl), ''), '-')::VARCHAR AS street_lbl,
         COALESCE(NULLIF(TRIM(f.house_number), ''), '')::VARCHAR AS house_number,
         f.h3_res12::BIGINT AS h3_res12,
@@ -58,6 +59,10 @@ SELECT r.*,
                 COALESCE(c.has_named_hosp_poly, FALSE)
                 OR REGEXP_MATCHES(r.low_name, 'h[ôo]pital|hospital|clinique|ziekenhuis|kliniek|chu|uz|chirec|cavell|moli[èe]re|brugmann|erasme|saint-luc|saint-pierre|bordet|delta|iris|huderf|valida')
             )
+        )
+        WHEN r.tuple_slug = 'poi_food_and_beverage_store__grocery_store' THEN (
+            r.has_explicit_brand
+            OR REGEXP_MATCHES(r.low_name, 'delhaize|proxy|shop\s*&\s*go|carrefour|aldi|lidl|colruyt|okay|intermarch|spar|match|albert\s*heijn|jumbo|bio[- ]?planet|f[äa]rm|sequoia|delitraiteur|rob|picard|cora|makro|leader\s*price|netto|atac|tanger|supermarch|supermarkt')
         )
         ELSE TRUE
     END::BOOLEAN AS is_hygiene_valid

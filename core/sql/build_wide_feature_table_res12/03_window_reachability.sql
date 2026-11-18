@@ -1,5 +1,5 @@
 -- core/sql/build_wide_feature_table_res12/03_window_reachability.sql
--- VERSION ID: 02
+-- VERSION ID: 03
 -- [REG-WIDE-01] & [GLOBAL-ARC-45] Single-pass Z-Order windowed reachability aggregation with DISTINCT_ENTITY_ID and min:dist_m bounds.
 
 WITH win_min AS (
@@ -7,6 +7,7 @@ WITH win_min AS (
         s.r12_idx::INTEGER AS r12_idx,
         t.slug_idx::SMALLINT AS slug_idx,
         t.entity_idx,
+        MAX(t.entity_weight)::INTEGER AS entity_weight,
         MIN(e.travel_time_sec)::SMALLINT AS min_tt,
         MIN(e.network_dist_m)::INTEGER AS min_dist
     FROM {tt_edges_expr} e

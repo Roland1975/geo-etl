@@ -1,5 +1,5 @@
 # tests/reg/valhalla/test_REG_VAL_08_routing_stratum_and_be_calibration.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import csv
 from pathlib import Path
@@ -75,12 +75,17 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         assert len(active_wi_0_3) == 375 and all(r["macro_feature_group"] != "NONE" for r in active_wi_0_3)
         assert sum(1 for r in rm_rows if r["routing_stratum"] == "STRATUM_0_DISCRETE_POLE") == 6
         assert sum(1 for r in rm_rows if r["routing_stratum"] == "STRATUM_0_NON_ROUTED") == 6
+        assert all("rural_max_origins_res8" in r and "input_quota_groups_pipe" in r for r in ps_rows)
+        assert all("is_macro_regional_target" in r for r in rt_rows)
+        br_text = Path("config/csv/brands_affluence_cfg.csv").read_text(encoding="utf-8")
+        br_rows = list(csv.DictReader([ln for ln in br_text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]))
+        assert sum(1 for r in br_rows if r["requires_brand_or_exact"] == "true") == 9
 
         bad_rt = self.tmp_path / "bad_routing_tuples_cfg.csv"
         bad_rt.write_text(
             rt_text.replace(
-                "poi_pharmacy_and_drug_store__pharmacy,POI,pharmacy_and_drug_store,pharmacy,STRATUM_0_DISCRETE_POLE,pharmacy,0D_POINT,SNAP_MAGNET_RES11,false,11,NONE,NONE,0,11,900:1200,600:2500,1200:4500,600:4500,2,0,true",
-                "poi_pharmacy_and_drug_store__pharmacy,POI,pharmacy_and_drug_store,pharmacy,STRATUM_0_DISCRETE_POLE,pharmacy,0D_POINT,SNAP_MAGNET_RES11,false,11,NONE,NONE,0,11,900:1200,600:2500,1200:4500,600:4500,0,0,true",
+                "poi_pharmacy_and_drug_store__pharmacy,POI,pharmacy_and_drug_store,pharmacy,STRATUM_0_DISCRETE_POLE,pharmacy,0D_POINT,SNAP_MAGNET_RES11,false,11,NONE,NONE,0,11,900:1200,600:2500,1200:4500,600:4500,2,0,false,true",
+                "poi_pharmacy_and_drug_store__pharmacy,POI,pharmacy_and_drug_store,pharmacy,STRATUM_0_DISCRETE_POLE,pharmacy,0D_POINT,SNAP_MAGNET_RES11,false,11,NONE,NONE,0,11,900:1200,600:2500,1200:4500,600:4500,0,0,false,true",
             ),
             encoding="utf-8",
         )
@@ -212,7 +217,8 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
             self.config, run_dir, "build_wide_feature_table_res12",
             {
                 "snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir,
-                "prep_origins_res11": orig_dir, "prep_targets_0d_point": t0d_dir, "backprop_tt_edges_res12": bp_dir,
+                "prep_origins_res11": orig_dir, "build_pyramid_poles_nms": pyr_dir,
+                "prep_targets_0d_point": t0d_dir, "backprop_tt_edges_res12": bp_dir,
             },
         )
         w12_dir = get_stage_run_dir(self.config, run_dir, "build_wide_feature_table_res12")
@@ -225,3 +231,7 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         assert "poi_cafe__cafe_5m_pedestrian_count" not in cnt_cols
         assert "poi_bank_or_credit_union__bank_local_count" in cnt_cols
         assert "poi_bank_or_credit_union__bank_5m_pedestrian_count" not in cnt_cols
+        nms_val = self.db.execute(
+            f"SELECT MAX(nms_n1_retail_daily_5m_pedestrian_count) FROM read_parquet('{pq_cnt.as_posix()}')"
+        ).fetchone()
+        assert nms_val is not None and int(nms_val[0]) >= 10

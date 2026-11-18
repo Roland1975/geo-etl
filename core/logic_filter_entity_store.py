@@ -1,5 +1,5 @@
 # core/logic_filter_entity_store.py
-# VERSION ID: 40
+# VERSION ID: 41
 
 import logging
 from pathlib import Path
@@ -104,18 +104,18 @@ class SemanticFilteringProcessor(
                 misc_struct_sql = "{" + ", ".join(struct_fields) + "} AS misc"
                 root_sel_sql = ", ".join(misc_struct_sql if c == "misc" else f's."{c}"' for c in cols)
                 wb_re_sql = r"'(^|[^a-z0-9à-ÿ])' || regexp_replace(b.pat, '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9à-ÿ])'"
-                homonym_sql = "('di', 'paul', 'casa', 'action', 'boss', 'levi', 'circus', 'kik', 'netto')"
                 q_rescue = (
                     f"CREATE OR REPLACE TEMP TABLE tmp_src_rescued_places AS "
                     f"WITH active_b AS (SELECT LOWER(TRIM(brand_pattern)) AS pat, TRY_CAST(affluence_score AS DOUBLE) AS score, "
-                    f"TRIM(fallback_basic_category) AS fb_bc, TRIM(fallback_category) AS fb_cat FROM tmp_cfg_brands_rescue "
+                    f"TRIM(fallback_basic_category) AS fb_bc, TRIM(fallback_category) AS fb_cat, "
+                    f"(LOWER(TRIM(COALESCE(requires_brand_or_exact, 'false'))) = 'true') AS req_exact FROM tmp_cfg_brands_rescue "
                     f"WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '<DEFAULT_NEUTRAL>' AND TRIM(fallback_basic_category) NOT IN ('', 'NONE')), "
                     f"null_pois AS (SELECT s.id, {clean_lbl_sql} AS clean_label, {has_br_sql} AS has_explicit_brand FROM {source_expression} s "
                     f"WHERE (s.misc.basic_category IS NULL OR TRIM(CAST(s.misc.basic_category AS VARCHAR)) = '') AND {has_nm_cond}), "
                     f"matched_b AS (SELECT p.id, FIRST(b.fb_bc ORDER BY length(b.pat) DESC, b.score DESC) AS fb_bc, "
                     f"FIRST(b.fb_cat ORDER BY length(b.pat) DESC, b.score DESC) AS fb_cat FROM null_pois p JOIN active_b b "
                     f"ON p.clean_label != '' AND regexp_matches(p.clean_label, {wb_re_sql}) "
-                    f"AND (p.has_explicit_brand OR p.clean_label = b.pat OR b.pat NOT IN {homonym_sql}) GROUP BY 1) "
+                    f"AND (NOT b.req_exact OR p.has_explicit_brand OR p.clean_label = b.pat) GROUP BY 1) "
                     f"SELECT {root_sel_sql} FROM {source_expression} s LEFT JOIN matched_b m ON s.id = m.id"
                 )
                 self.conn.execute(q_rescue)

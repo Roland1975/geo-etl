@@ -1,5 +1,5 @@
 # core/mixins/filter_entity_store/mixin_filter_2d_audit.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -119,15 +119,15 @@ class FilterEntityStoreAuditMixin:
             self.conn.execute(q_lc)
 
         wb_re = r"'(^|[^a-z0-9à-ÿ])' || regexp_replace(b.pat, '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9à-ÿ])'"
-        hom_s = "('di', 'paul', 'casa', 'action', 'boss', 'levi', 'circus', 'kik', 'netto')"
         q_nc = (
             f"WITH act_b AS (SELECT LOWER(TRIM(brand_pattern)) AS pat, TRY_CAST(affluence_score AS DOUBLE) AS sc, "
-            f"TRIM(fallback_basic_category) AS fb_bc, TRIM(fallback_category) AS fb_cat FROM tmp_cfg_brands_rescue "
+            f"TRIM(fallback_basic_category) AS fb_bc, TRIM(fallback_category) AS fb_cat, "
+            f"(LOWER(TRIM(COALESCE(requires_brand_or_exact, 'false'))) = 'true') AS req_exact FROM tmp_cfg_brands_rescue "
             f"WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '<DEFAULT_NEUTRAL>' AND TRIM(fallback_basic_category) NOT IN ('', 'NONE')), "
             f"n_ent AS (SELECT eid, h_nm, nm, cl, h_br, cf FROM tmp_up_places_audit WHERE bc IS NULL), "
             f"m_ent AS (SELECT e.*, FIRST(b.fb_bc ORDER BY length(b.pat) DESC, b.sc DESC) AS fb_bc, "
             f"FIRST(b.fb_cat ORDER BY length(b.pat) DESC, b.sc DESC) AS fb_cat FROM n_ent e LEFT JOIN act_b b "
-            f"ON e.h_nm AND e.cl != '' AND regexp_matches(e.cl, {wb_re}) AND (e.h_br OR e.cl = b.pat OR b.pat NOT IN {hom_s}) GROUP BY ALL) "
+            f"ON e.h_nm AND e.cl != '' AND regexp_matches(e.cl, {wb_re}) AND (NOT b.req_exact OR e.h_br OR e.cl = b.pat) GROUP BY ALL) "
             f"INSERT INTO tmp_audit_filter_rescue SELECT 'AUDIT_NULL_CATEGORY_NAMED_RESCUE', "
             f"COALESCE(fb_bc, CASE WHEN h_nm THEN '<UNMATCHED_NAMED_REJECTED>' ELSE '<ANONYMOUS_NULL_CAT_REJECTED>' END), "
             f"COALESCE(fb_cat, '<REJECTED>'), COUNT(*) FILTER (WHERE fb_bc IS NOT NULL), "
@@ -144,12 +144,12 @@ class FilterEntityStoreAuditMixin:
         p12_br = '(NULLIF(TRIM(CAST(p.misc."brand" AS VARCHAR)), \'\') IS NOT NULL)' if "brand" in p12_keys else "FALSE"
         q_br = (
             f"WITH act_b AS (SELECT LOWER(TRIM(brand_pattern)) AS pat, TRIM(affluence_tier) AS tier, "
-            f"TRIM(fallback_basic_category) AS fb_bc FROM tmp_cfg_brands_rescue "
+            f"TRIM(fallback_basic_category) AS fb_bc, (LOWER(TRIM(COALESCE(requires_brand_or_exact, 'false'))) = 'true') AS req_exact FROM tmp_cfg_brands_rescue "
             f"WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '<DEFAULT_NEUTRAL>'), "
             f"p12 AS (SELECT entity_id, FIRST({p12_cl}) AS cl, BOOL_OR({p12_br}) AS h_br FROM {pq12_s} p GROUP BY 1) "
             f"INSERT INTO tmp_audit_filter_rescue SELECT 'PROBE_BRANDS_SURVIVAL_STAGE12', b.pat, b.tier, "
             f"COUNT(DISTINCT p.entity_id), 0, 0, b.fb_bc FROM act_b b JOIN p12 p ON p.cl != '' "
-            f"AND regexp_matches(p.cl, {wb_re}) AND (p.h_br OR p.cl = b.pat OR b.pat NOT IN {hom_s}) "
+            f"AND regexp_matches(p.cl, {wb_re}) AND (NOT b.req_exact OR p.h_br OR p.cl = b.pat) "
             f"GROUP BY 2, 3, 7 HAVING COUNT(DISTINCT p.entity_id) > 0"
         )
         self.conn.execute(q_br)

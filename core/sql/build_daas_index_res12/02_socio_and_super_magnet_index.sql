@@ -1,5 +1,5 @@
 -- core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql
--- VERSION ID: 03
+-- VERSION ID: 04
 -- [REG-SUPER-01], [REG-SUPER-02], [GLOBAL-ARC-36] & [GLOBAL-ARC-50] Commercial brand scoring, H3_RES10_RING3 socio-POI & 63-column super_magnet_index.
 
 CREATE OR REPLACE TEMP TABLE tmp_poi_brands_classified AS
@@ -8,7 +8,8 @@ WITH poi_chains AS (
 ),
 active_brands AS (
     SELECT LOWER(TRIM(brand_pattern)) AS pat, LOWER(TRIM(affluence_tier)) AS tier,
-        TRY_CAST(affluence_score AS DOUBLE) AS score, COALESCE(TRY_CAST(gravity_weight AS DOUBLE), 1.0) AS gw
+        TRY_CAST(affluence_score AS DOUBLE) AS score, COALESCE(TRY_CAST(gravity_weight AS DOUBLE), 1.0) AS gw,
+        TRIM(fallback_basic_category) AS fb_bc, (LOWER(TRIM(COALESCE(requires_brand_or_exact, 'false'))) = 'true') AS req_exact
     FROM tmp_cfg_brands_affluence
     WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '<DEFAULT_NEUTRAL>'
 ),
@@ -20,7 +21,7 @@ matched AS (
     FROM tmp_daas_pois p
     JOIN active_brands b ON p.clean_label != ''
       AND regexp_matches(p.clean_label, '(^|[^a-z0-9à-ÿ])' || regexp_replace(b.pat, '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9à-ÿ])')
-      AND (p.has_explicit_brand OR p.clean_label = b.pat OR b.pat NOT IN ('di', 'paul', 'casa', 'action', 'boss', 'levi', 'circus', 'kik', 'netto'))
+      AND (NOT b.req_exact OR p.has_explicit_brand OR p.clean_label = b.pat OR p.primary_cat = b.fb_bc)
     GROUP BY 1
 )
 SELECT

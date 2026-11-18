@@ -1,5 +1,5 @@
 # core/logic_build_wide_feature_table_res12.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -60,6 +60,7 @@ class WideFeatureTableRes12Processor(
         targets_2d_s1_expr: Optional[str] = None,
         targets_2d_sn_expr: Optional[str] = None,
         reports_out_dir: Optional[Path] = None,
+        elected_poles_expr: Optional[str] = None,
     ) -> int:
         """
         1. Selects qualifying individual tuples + macro_feature_group rows and builds the H3 Res 12 spine.
@@ -81,6 +82,7 @@ class WideFeatureTableRes12Processor(
             targets_1d_expr=targets_1d_expr,
             targets_2d_s1_expr=targets_2d_s1_expr,
             targets_2d_sn_expr=targets_2d_sn_expr,
+            elected_poles_expr=elected_poles_expr,
         )
         if spine_arrow.num_rows == 0:
             self._create_empty_dual_wide_tables(out_bool_table, out_count_table)

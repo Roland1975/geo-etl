@@ -1,5 +1,5 @@
 -- core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql
--- VERSION ID: 05
+-- VERSION ID: 06
 -- [REG-VAL-05], [REG-VAL-06], [REG-VAL-07], [REG-VAL-08], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] H3 Res 9 parent representative anchors and K-NN regional macro targets.
 
 CREATE OR REPLACE TEMP TABLE tmp_macro_sampled_parents AS
@@ -36,17 +36,9 @@ WITH raw_union AS (
 ),
 classified AS (
     SELECT u.entity_id, u.tuple_slug, TRIM(cfg.quota_group_slug)::VARCHAR AS quota_group_slug,
-        CASE TRIM(cfg.quota_group_slug)
-            WHEN 'sncb_rail' THEN 'sncb_rail'
-            WHEN 'hospital' THEN 'hospital'
-            WHEN 'town_hall' THEN 'town_hall'
-            WHEN 'highway_motorway_onramp' THEN 'motorway_onramp'
-            WHEN 'highway_motorway_axis' THEN 'motorway_onramp'
-            WHEN 'highway_primary_road' THEN 'primary_road'
-            WHEN 'highway_secondary_road' THEN 'secondary_road'
-            WHEN 'nms_n3_urban_core_hub' THEN 'nms_n3_urban_core_hub'
-            ELSE NULL
-        END::VARCHAR AS macro_cat,
+        CASE WHEN LOWER(TRIM(COALESCE(cfg.is_macro_regional_target, 'false'))) = 'true'
+             THEN REPLACE(REPLACE(TRIM(cfg.quota_group_slug), 'highway_motorway_axis', 'motorway_onramp'), 'highway_', '')
+             ELSE NULL END::VARCHAR AS macro_cat,
         u.target_res11, u.x_3812, u.y_3812, u.lon, u.lat,
         COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) AS knn_quota,
         COALESCE(TRY_CAST(TRIM(cfg.knn_safety_margin) AS INTEGER), 0) AS knn_safety_margin,

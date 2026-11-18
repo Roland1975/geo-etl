@@ -1,5 +1,5 @@
 # docs/v1.57/yaml/specs/reg/REG_VAL_08.yaml
-# VERSION ID: 04
+# VERSION ID: 05
 specifications:
   - id: "REG-VAL-08"
     perimeters:
@@ -15,6 +15,6 @@ specifications:
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"
     title: "Cross-CSV routing_stratum Bridge, Fail-Fast Stratum Validation & Belgium (BE) K-NN Quota Calibration"
-    description: "Unifie les CSV de routage et de tables larges (routing_tuples_cfg.csv, wide_isochrone_tuples_cfg.csv, wide_daas_kpis_cfg.csv à 75 KPIs répartis en 50/4/7/5/9, road_magnets_cfg.csv, pyramid_strata_nms_cfg.csv) via routing_stratum et quota_group_slug sur 795 tuples en bijection 1:1 (51 STRATUM_0_DISCRETE_POLE répartis en 21 groupes fonctionnels dont 5 groupes éducatifs, 35 STRATUM_1_PROXIMITY_R11, 267 STRATUM_2_QUARTER_R10, 22 STRATUM_3_CATCHMENT_R9, 420 STRATUM_0_NON_ROUTED), rattache 100 % des 375 tuples actifs des Niveaux 0..3 à un macro_feature_group canonique (!= NONE), et émet en étape 52 les colonnes isochrones individuelles pour les 51 tuples STRATUM_0_DISCRETE_POLE et les 6 centroïdes NMS_POLE avec DEAD_ZERO_COL = 0."
+    description: "Unifie les CSV de routage et de tables larges (routing_tuples_cfg.csv avec is_macro_regional_target, wide_isochrone_tuples_cfg.csv, wide_daas_kpis_cfg.csv à 75 KPIs répartis en 50/4/7/5/9, road_magnets_cfg.csv, pyramid_strata_nms_cfg.csv avec rural_max_origins_res8 et input_quota_groups_pipe) via routing_stratum et quota_group_slug sur 795 tuples en bijection 1:1, calibre le double seuil adaptatif urbain/rural de build_pyramid_poles_nms (Hash Join h3_res7), sépare tmp_wide12_local_entities de tmp_wide12_entity_res12_targets en étape 52 et pondère les colonnes nms_* par entity_count_in_ring3 avec DEAD_ZERO_COL = 0."
     implementation: "config/csv/routing_tuples_cfg.csv, config/csv/wide_isochrone_tuples_cfg.csv, config/csv/wide_daas_kpis_cfg.csv, config/csv/road_magnets_cfg.csv, config/csv/pyramid_strata_nms_cfg.csv, core/mixins/base_processor/mixin_relation_introspection.py, core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py & core/sql/build_wide_feature_table_res12/01_selected_tuples_and_spine.sql"
     test_binding: "test_REG_VAL_08_routing_stratum_and_be_calibration.py"

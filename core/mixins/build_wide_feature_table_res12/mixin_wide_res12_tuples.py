@@ -1,5 +1,5 @@
 # core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -59,6 +59,7 @@ class WideRes12TuplesMixin:
         targets_1d_expr: Optional[str] = None,
         targets_2d_s1_expr: Optional[str] = None,
         targets_2d_sn_expr: Optional[str] = None,
+        elected_poles_expr: Optional[str] = None,
     ) -> Tuple[List[Dict[str, Any]], pa.Table]:
         """
         1. Evaluates Res 9 footprint % across tuples and selects qualifying individual tuples + macro_feature_group rows.
@@ -71,6 +72,7 @@ class WideRes12TuplesMixin:
             (targets_1d_expr, "tmp_empty_52_t1d", ParquetContractValidator.get_targets_1d_line_res11_contract()),
             (targets_2d_s1_expr, "tmp_empty_52_t2d_s1", ParquetContractValidator.get_targets_2d_single_street_contract()),
             (targets_2d_sn_expr, "tmp_empty_52_t2d_sn", ParquetContractValidator.get_targets_2d_multi_street_contract()),
+            (elected_poles_expr, "tmp_empty_52_epoles", ParquetContractValidator.get_elected_nms_poles_res11_contract()),
         ]
         resolved_rels: List[str] = []
         for expr, empty_name, contract in rel_specs:
@@ -79,7 +81,7 @@ class WideRes12TuplesMixin:
             else:
                 self.create_empty_contract_relation(empty_name, contract, is_view=True)
                 resolved_rels.append(empty_name)
-        orig_s, t0d_s, t1d_s, t2d_s1, t2d_sn = resolved_rels
+        orig_s, t0d_s, t1d_s, t2d_s1, t2d_sn, epoles_s = resolved_rels
 
         tot_r9_row = self.conn.execute(
             f"SELECT COUNT(DISTINCT h3_res9) FROM {magnet_index_expr} WHERE h3_res9 > 0"
@@ -112,6 +114,7 @@ class WideRes12TuplesMixin:
                 targets_1d_expr=t1d_s,
                 targets_2d_s1_expr=t2d_s1,
                 targets_2d_sn_expr=t2d_sn,
+                elected_poles_expr=epoles_s,
             )
         )
         q_meta = (
@@ -148,7 +151,7 @@ class WideRes12TuplesMixin:
         q_local = (
             "SELECT s.r12_idx::INTEGER AS r12_idx, t.slug_idx::INTEGER AS slug_idx, "
             "COUNT(DISTINCT t.entity_idx)::INTEGER AS cnt "
-            "FROM tmp_wide12_entity_res12_targets t "
+            "FROM tmp_wide12_local_entities t "
             "JOIN tmp_wide12_spine s ON t.target_res12 = s.h3_res12 GROUP BY 1, 2"
         )
         local_pairs = self.conn.execute(q_local).fetchnumpy()

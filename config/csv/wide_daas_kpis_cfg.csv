@@ -1,5 +1,5 @@
 # config/csv/wide_daas_kpis_cfg.csv
-# VERSION ID: 04
+# VERSION ID: 05
 # ==============================================================================
 # [BUSINESS RULES & CALCULATION FORMULAS (calc_rule_enum)] — DaaS Centrality KPIs (75 Columns)
 # ==============================================================================
@@ -33,7 +33,7 @@
 #     Ratio ROUND(GREATEST(1.0, d_net_entry_m / GREATEST(floor_m, d_euclid_m)), 2) measuring topological barrier
 #     detours to polygon entrances (park, campus) and elected NMS poles (n1_retail, n2_quarter).
 # 11. PYRAMID_GRAVITY_SCALE_RATIO (Ratio Family 4 — Multi-Scale Ring-3 Scores Levels 1..3):
-#     Ratio score_loco_level_k / GREATEST(0.5, score_loco_level_k+1) joined 1:1 from magnet_pyramid_scores_res12.parquet
+#     Ratio score_loco_level_k / GREATEST(1.0, score_loco_level_k+1) joined 1:1 from magnet_pyramid_scores_res12.parquet
 #     (gravity_scale_ratio_n1_n2 and gravity_scale_ratio_n2_n3).
 # 12. routing_stratum (Cross-CSV Stratification Bridge [REG-VAL-08] — 75 Columns = 50 + 4 + 7 + 5 + 9):
 #     - STRATUM_0_DISCRETE_POLE  : 50 routed Level 0 discrete pole KPIs & ratios (target_group_or_slug != NONE)
@@ -116,5 +116,5 @@ barrier_ratio_n1_retail_walk,DOUBLE,true,1:1,POLE_BARRIER_RATIO,nms_n1_retail_da
 barrier_ratio_n2_quarter_walk,DOUBLE,true,1:1,POLE_BARRIER_RATIO,nms_n2_quarter_commercial,STRATUM_2_QUARTER_R10,pedestrian,euclid_dist_m,1,0,15.0,0,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
 circuity_walk,DOUBLE,true,1:1,MEDIAN_CIRCUITY_RATIO,ALL_LOCAL,STRATUM_0_DISCRETE_POLE,pedestrian,NONE,25.0,600.0,4.0,900,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
 gravity_food_walk,DOUBLE,true,1:1,HANSEN_EXP_GRAVITY,food_walk,STRATUM_0_DISCRETE_POLE,pedestrian,NONE,0.0025,0,0.0,900,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
-gravity_scale_ratio_n1_n2,DOUBLE,true,1:1,PYRAMID_GRAVITY_SCALE_RATIO,nms_n1_retail_daily,STRATUM_1_PROXIMITY_R11,NONE,NONE,1,2,0.5,0,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
-gravity_scale_ratio_n2_n3,DOUBLE,true,1:1,PYRAMID_GRAVITY_SCALE_RATIO,nms_n2_quarter_commercial,STRATUM_2_QUARTER_R10,NONE,NONE,2,3,0.5,0,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+gravity_scale_ratio_n1_n2,DOUBLE,true,1:1,PYRAMID_GRAVITY_SCALE_RATIO,nms_n1_retail_daily,STRATUM_1_PROXIMITY_R11,NONE,NONE,1,2,1.0,0,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py
+gravity_scale_ratio_n2_n3,DOUBLE,true,1:1,PYRAMID_GRAVITY_SCALE_RATIO,nms_n2_quarter_commercial,STRATUM_2_QUARTER_R10,NONE,NONE,2,3,1.0,0,res12_tt_matrix,core/logic_compute_tt_matrix_res12.py

@@ -1,5 +1,5 @@
 # executors/exec_build_wide_feature_table_res12.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from pathlib import Path
@@ -22,10 +22,10 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
     def _discover_wide12_inputs(
         self,
     ) -> Tuple[
-        Optional[str], Optional[str], Optional[str], Optional[str],
+        Optional[str], Optional[str], Optional[str], Optional[str], Optional[str],
         Optional[str], Optional[str], Optional[str], Optional[str]
     ]:
-        """1. Discovers super_magnet_index, super_magnet_features, origins/targets (30..34), and res12_tt_edges."""
+        """1. Discovers super_magnet_index, super_magnet_features, origins/poles/targets (25, 30..34), and res12_tt_edges."""
         def _pq(fname: str) -> Optional[str]:
             p = self.find_upstream_file(fname)
             return f"read_parquet('{p.as_posix()}')" if p else None
@@ -39,6 +39,7 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
             _pq("targets_1d_line_res11.parquet"),
             _pq("targets_2d_single_street.parquet"),
             _pq("targets_2d_multi_street.parquet"),
+            _pq("elected_nms_poles_res11.parquet"),
         )
 
     def execute(self) -> None:
@@ -53,7 +54,7 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
 
         (
             idx_expr, feat_expr, edges_expr, orig_expr,
-            t0d_expr, t1d_expr, t2d_s1_expr, t2d_sn_expr,
+            t0d_expr, t1d_expr, t2d_s1_expr, t2d_sn_expr, epoles_expr,
         ) = self._discover_wide12_inputs()
         c_bool = ParquetContractValidator.get_wide_feature_bool_res12_contract()
         c_cnt = ParquetContractValidator.get_wide_feature_count_res12_contract()
@@ -74,6 +75,7 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
                 targets_2d_s1_expr=t2d_s1_expr,
                 targets_2d_sn_expr=t2d_sn_expr,
                 reports_out_dir=self.out_dir,
+                elected_poles_expr=epoles_expr,
             )
             cnt_b = self.export_and_validate(
                 conn, t_bool, pq_bool, c_bool, rule_tag="[REG-WIDE-01]",

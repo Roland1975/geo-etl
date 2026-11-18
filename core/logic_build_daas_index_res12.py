@@ -1,5 +1,5 @@
 # core/logic_build_daas_index_res12.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -141,7 +141,7 @@ class BuildDaasIndexRes12Processor(
                 f"COALESCE(f.primary_cat, 'unclassified')::VARCHAR AS primary_cat, COALESCE(f.secondary_cat, 'unclassified')::VARCHAR AS secondary_cat, "
                 f"COALESCE(rb.raw_brand, NULLIF(TRIM(f.name_fr), ''), NULLIF(TRIM(f.name_nl), ''), rb.raw_name, '')::VARCHAR AS brand_label, "
                 f"LOWER(COALESCE(rb.raw_brand, NULLIF(TRIM(f.name_fr), ''), NULLIF(TRIM(f.name_nl), ''), rb.raw_name, ''))::VARCHAR AS clean_label, "
-                f"(rb.raw_brand IS NOT NULL)::BOOLEAN AS has_explicit_brand "
+                f"(COALESCE(f.has_explicit_brand, FALSE) OR rb.raw_brand IS NOT NULL)::BOOLEAN AS has_explicit_brand "
                 f"FROM {magnet_features_expr} f LEFT JOIN tmp_raw_poi_brands rb ON f.entity_id = rb.entity_id "
                 f"WHERE f.entity_role = 'POI' AND f.h3_res9 > 0"
             )
