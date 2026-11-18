@@ -1,5 +1,5 @@
 # core/logic_snap_facade_entities_res12.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 import multiprocessing
@@ -156,6 +156,26 @@ class SnapFacadeEntitiesRes12Processor(
                         "FIRST(name_fr) FILTER (WHERE name_fr IS NOT NULL) AS name_fr, FIRST(name_nl) FILTER (WHERE name_nl IS NOT NULL) AS name_nl, "
                         "MAX(raw_height_m) AS raw_height_m, MAX(raw_floors) AS raw_floors, FIRST(h3_r9) AS h3_r9, "
                         "MAX(area_2d_m2) AS area_2d_m2, FIRST(geometry) AS geometry"
+                    ),
+                    group_by="entity_id",
+                )
+            elif sub_name == "lu_links":
+                self.create_chunks_view(
+                    tbl_name,
+                    chunks_dir / sub_name,
+                    select_clause=(
+                        "entity_id, BOOL_OR(has_name) AS has_name, FIRST(primary_cat) AS primary_cat, FIRST(secondary_cat) AS secondary_cat, "
+                        "FIRST(tuple_slug) AS tuple_slug, FIRST(name_fr) FILTER (WHERE name_fr IS NOT NULL) AS name_fr, "
+                        "FIRST(name_nl) FILTER (WHERE name_nl IS NOT NULL) AS name_nl, "
+                        "FIRST(street_fr ORDER BY dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) FILTER (WHERE street_fr IS NOT NULL) AS street_fr, "
+                        "FIRST(street_nl ORDER BY dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) FILTER (WHERE street_nl IS NOT NULL) AS street_nl, "
+                        "FIRST(segment_id ORDER BY dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS segment_id, "
+                        "FIRST(magnet_id ORDER BY dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS magnet_id, "
+                        "list_sort(list_distinct(flatten(list(magnet_ids)))) AS magnet_ids, "
+                        "FIRST(h3_res12 ORDER BY dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS h3_res12, "
+                        "FIRST(h3_res11 ORDER BY dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS h3_res11, "
+                        "FIRST(h3_res9 ORDER BY dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS h3_res9, "
+                        "MIN(dist_centroid_m)::DOUBLE AS dist_centroid_m, MIN(dist_facade_m)::DOUBLE AS dist_facade_m"
                     ),
                     group_by="entity_id",
                 )

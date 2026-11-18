@@ -1,5 +1,5 @@
 # core/logic_filter_entity_store.py
-# VERSION ID: 39
+# VERSION ID: 40
 
 import logging
 from pathlib import Path
@@ -7,6 +7,7 @@ import time
 from typing import Any, Dict, List, Optional
 import duckdb
 
+from core.audit.utils_audit_txt import get_top_level_struct_keys
 from core.base_processor import BaseProcessor
 from core.mixins.base_processor import SemanticFilterIntrospectionMixin
 from core.mixins.filter_entity_store import FilterEntityStoreAuditMixin
@@ -24,6 +25,7 @@ class SemanticFilteringProcessor(
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=True)
         self._filter_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
+        self._last_places_source_expr: Optional[str] = None
 
     def process_feature(
         self,
@@ -37,6 +39,8 @@ class SemanticFilteringProcessor(
         dedup_h3_resolution: Optional[int] = None,
     ) -> None:
         schema_key, t0 = f"{theme}_{feature_type}", time.time()
+        if schema_key == "places_place":
+            self._last_places_source_expr = source_expression
         row_cfg = dict(self.get_filter_cfg().get(schema_key, {}))
         ov_key = f"filter_entity_store.override.{schema_key}"
         if ov_key in self.config and isinstance(self.config[ov_key], dict):
@@ -79,6 +83,44 @@ class SemanticFilteringProcessor(
             )
             return
 
+        rescue_brands = str(row_cfg.get("rescue_null_dim1_via_brands", "false")).strip().lower() == "true"
+        if rescue_brands and "misc" in cols:
+            res_m = self.conn.execute(f"DESCRIBE SELECT misc FROM {source_expression}").fetchone()
+            m_keys = get_top_level_struct_keys(str(res_m[1])) if res_m else []
+            if "basic_category" in m_keys and "category" in m_keys:
+                br_key = "build_daas_index_res12.brands_affluence_cfg_csv"
+                if br_key not in self.config:
+                    self.config[br_key] = "config/csv/brands_affluence_cfg.csv"
+                self.load_cfg_csv_to_temp_table(br_key, "tmp_cfg_brands_rescue")
+                lbl_parts = [f'NULLIF(TRIM(CAST(s.misc."{k}" AS VARCHAR)), \'\')' for k in ("brand", "name_fr", "name_nl", "name") if k in m_keys]
+                clean_lbl_sql = f"LOWER(COALESCE({', '.join(lbl_parts)}, ''))" if lbl_parts else "''::VARCHAR"
+                has_br_sql = '(NULLIF(TRIM(CAST(s.misc."brand" AS VARCHAR)), \'\') IS NOT NULL)' if "brand" in m_keys else "FALSE"
+                has_nm_cond = "COALESCE(s.has_name, FALSE)" if "has_name" in cols else "FALSE"
+                struct_fields = [
+                    "'basic_category': COALESCE(NULLIF(TRIM(CAST(s.misc.basic_category AS VARCHAR)), ''), m.fb_bc)" if k == "basic_category"
+                    else ("'category': COALESCE(NULLIF(TRIM(CAST(s.misc.category AS VARCHAR)), ''), m.fb_cat)" if k == "category" else f'\'{k}\': s.misc."{k}"')
+                    for k in m_keys
+                ]
+                misc_struct_sql = "{" + ", ".join(struct_fields) + "} AS misc"
+                root_sel_sql = ", ".join(misc_struct_sql if c == "misc" else f's."{c}"' for c in cols)
+                wb_re_sql = r"'(^|[^a-z0-9à-ÿ])' || regexp_replace(b.pat, '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9à-ÿ])'"
+                homonym_sql = "('di', 'paul', 'casa', 'action', 'boss', 'levi', 'circus', 'kik', 'netto')"
+                q_rescue = (
+                    f"CREATE OR REPLACE TEMP TABLE tmp_src_rescued_places AS "
+                    f"WITH active_b AS (SELECT LOWER(TRIM(brand_pattern)) AS pat, TRY_CAST(affluence_score AS DOUBLE) AS score, "
+                    f"TRIM(fallback_basic_category) AS fb_bc, TRIM(fallback_category) AS fb_cat FROM tmp_cfg_brands_rescue "
+                    f"WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '<DEFAULT_NEUTRAL>' AND TRIM(fallback_basic_category) NOT IN ('', 'NONE')), "
+                    f"null_pois AS (SELECT s.id, {clean_lbl_sql} AS clean_label, {has_br_sql} AS has_explicit_brand FROM {source_expression} s "
+                    f"WHERE (s.misc.basic_category IS NULL OR TRIM(CAST(s.misc.basic_category AS VARCHAR)) = '') AND {has_nm_cond}), "
+                    f"matched_b AS (SELECT p.id, FIRST(b.fb_bc ORDER BY length(b.pat) DESC, b.score DESC) AS fb_bc, "
+                    f"FIRST(b.fb_cat ORDER BY length(b.pat) DESC, b.score DESC) AS fb_cat FROM null_pois p JOIN active_b b "
+                    f"ON p.clean_label != '' AND regexp_matches(p.clean_label, {wb_re_sql}) "
+                    f"AND (p.has_explicit_brand OR p.clean_label = b.pat OR b.pat NOT IN {homonym_sql}) GROUP BY 1) "
+                    f"SELECT {root_sel_sql} FROM {source_expression} s LEFT JOIN matched_b m ON s.id = m.id"
+                )
+                self.conn.execute(q_rescue)
+                source_expression = "tmp_src_rescued_places"
+
         where_clauses = []
         raw_d1 = str(row_cfg.get("filter_in_dim1", "")).strip()
         csv_d1 = (raw_d1 if raw_d1.startswith("misc.") else f"misc.{raw_d1}") if (raw_d1 and raw_d1.upper() != "NULL") else None
@@ -118,9 +160,19 @@ class SemanticFilteringProcessor(
             except duckdb.BinderException:
                 pass
 
+        low_min_conf = float(row_cfg.get("low_min_confidence") or resolved_conf)
+        low_cats_raw = str(row_cfg.get("low_conf_categories_pipe", "NONE")).strip()
+        low_cats = [c.strip() for c in low_cats_raw.split("|") if c.strip() and c.strip().upper() != "NONE"]
         try:
             self.conn.execute(f"SELECT misc.confidence FROM {source_expression} LIMIT 0")
-            where_clauses.append(f"(misc.confidence >= {resolved_conf} OR misc.confidence IS NULL)")
+            if confidence_threshold is None and low_min_conf < resolved_conf and low_cats and active_cat_paths:
+                low_list = ", ".join(f"'{c}'" for c in low_cats)
+                low_cond = " OR ".join(f"{p} IN ({low_list})" for p in active_cat_paths)
+                where_clauses.append(
+                    f"(misc.confidence >= {resolved_conf} OR (misc.confidence >= {low_min_conf} AND ({low_cond})) OR misc.confidence IS NULL)"
+                )
+            else:
+                where_clauses.append(f"(misc.confidence >= {resolved_conf} OR misc.confidence IS NULL)")
         except duckdb.BinderException:
             pass
 

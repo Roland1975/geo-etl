@@ -1,5 +1,5 @@
 # tests/reg/valhalla/test_REG_VAL_08_routing_stratum_and_be_calibration.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import csv
 from pathlib import Path
@@ -38,7 +38,7 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         kpi_rows = list(csv.DictReader([ln for ln in kpi_text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]))
         rm_rows = list(csv.DictReader([ln for ln in rm_text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]))
 
-        assert len(rt_rows) == 733 and len(wi_rows) == 733
+        assert len(rt_rows) == 789 and len(wi_rows) == 789
         rt_map = {r["tuple_slug"]: r for r in rt_rows}
         wi_map = {r["tuple_slug"]: r for r in wi_rows}
         assert {k: v["routing_stratum"] for k, v in rt_map.items()} == {k: v["routing_stratum"] for k, v in wi_map.items()}
@@ -47,7 +47,7 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         s2 = [r for r in rt_rows if r["routing_stratum"] == "STRATUM_2_MACRO"]
         s3 = [r for r in rt_rows if r["routing_stratum"] == "STRATUM_3_GRANULAR"]
         s0 = [r for r in rt_rows if r["routing_stratum"] == "STRATUM_0_NON_ROUTED"]
-        assert (len(s1), len(s2), len(s3), len(s0)) == (43, 114, 154, 422)
+        assert (len(s1), len(s2), len(s3), len(s0)) == (43, 136, 186, 424)
         assert sum(int(r["knn_quota"]) for r in s1) == 67
         assert sum(int(r["knn_safety_margin"]) for r in s1) == 24
         assert sum(int(r["knn_quota"]) + int(r["knn_safety_margin"]) for r in s1) == 91

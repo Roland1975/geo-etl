@@ -1,0 +1,52 @@
+# docs/v1.55/yaml/pipeline/backprop_tt_edges_res12.yaml
+# VERSION ID: 01
+document:
+  title: "GEO ETL Pipeline - Backpropagate H3 Res 12 Travel-Time Edges Graph"
+  description: "Rétro-propagation analytique vectorielle 100 % SQL/DuckDB (zéro UNNEST) depuis les ancres res11/res9 vers chaque aimant h3_res12 intégrant d_orig_offset_m, d_tgt_offset_m, la pénalité directionnelle oneway_detour_factor et la synthèse du mode transit [REG-VAL-05] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
+
+steps:
+  - id: "backprop_tt_edges_res12"
+    title: "Backprop TT Edges Res 12: Vectorized Res 11/9 -> Res 12 Backpropagation, ONEWAY Penalty & Transit Synthesis"
+    qa_role: "backprop_tt_edges_res12"
+    ini_keys:
+      - key: "backprop_tt_edges_res12.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape de rétro-propagation analytique vers H3 Résolution 12."
+      - key: "backprop_tt_edges_res12.routing_tuples_cfg_csv"
+        tag: "[REG-VAL-05]"
+        description: "Chemin vers le référentiel CSV auto-documenté des 733 tuples de routage (config/csv/routing_tuples_cfg.csv)."
+      - key: "backprop_tt_edges_res12.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendances amont (prep_origins_res11, prep_targets_0d..2d, route_valhalla_sparse_res11, probe_regional_macro_routes)."
+      - key: "backprop_tt_edges_res12.oneway_detour_factor"
+        tag: "[REG-VAL-05]"
+        description: "Facteur multiplicatif de détour (1.35) appliqué à d_orig_offset_m sur les segments ONEWAY_FWD/ONEWAY_REV pour auto et bicycle."
+      - key: "backprop_tt_edges_res12.offset_walk_speed_mps"
+        tag: "[REG-VAL-05]"
+        description: "Vitesse piétonne (1.33 m/s) appliquée aux offsets origine et cible."
+      - key: "backprop_tt_edges_res12.offset_bike_speed_mps"
+        tag: "[REG-VAL-05]"
+        description: "Vitesse cyclable (4.50 m/s) appliquée aux offsets origine et cible."
+      - key: "backprop_tt_edges_res12.offset_auto_speed_mps"
+        tag: "[REG-VAL-05]"
+        description: "Vitesse automobile (9.70 m/s) appliquée aux offsets origine et cible."
+      - key: "backprop_tt_edges_res12.transit_wait_penalty_sec"
+        tag: "[REG-VAL-05]"
+        description: "Pénalité d'attente moyenne en secondes (180 s) pour la synthèse du mode transit."
+      - key: "backprop_tt_edges_res12.max_edge_tt_sec"
+        tag: "[REG-VAL-05]"
+        description: "Plafond global de temps de parcours (1800 s) des arcs rétro-propagés en H3 Res 12."
+      - key: "backprop_tt_edges_res12.export_ascii_reports"
+        tag: "[REG-VAL-05]"
+        description: "Active la génération du rapport d'audit Parquet-First et ASCII dans reports/."
+    data_flow:
+      read: "origin_res12_to_res11_map.parquet (30), cibles 0D/1D/2D (31..34), sparse_edges_res11.parquet (35), macro_edges_res9.parquet (36) et routing_tuples_cfg.csv."
+      write: "res12_tt_edges.parquet trié par Z-Order (origin_res12, target_res12, mode), reports/audit_backprop_res12.parquet et reports/01_report_backprop_res12_and_modes.txt."
+    tasks:
+      - id: "1"
+        name: "Vectorized Analytical Backpropagation, Directional ONEWAY Detour & Transit Mode Synthesis [REG-VAL-05] [GLOBAL-ARC-45] [GLOBAL-ARC-50]"
+        details:
+          - "Backpropagate sparse_edges_res11 and macro_edges_res9 onto every H3 Res 12 magnet with directional ONEWAY detour factor and synthesize transit mode edges."
+          - "Prune edges by tuple modal ceilings, deduplicate by (origin_res12, target_res12, mode), and sort by Z-Order."
+    business_logic: >
+      L'étape `backprop_tt_edges_res12` rétro-propage en 100 % SQL les temps de parcours `res11`/`res9` vers chaque aimant `h3_res12`, synthétise le mode `transit` et exporte `37_backprop_tt_edges_res12/res12_tt_edges.parquet` trié par Z-Order [REG-VAL-05] [GLOBAL-ARC-45] [GLOBAL-ARC-50].

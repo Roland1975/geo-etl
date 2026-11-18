@@ -1,5 +1,5 @@
 -- core/sql/snap_facade_entities_res12/01_transit_and_land_use_links.sql
--- VERSION ID: 01
+-- VERSION ID: 02
 -- [REG-SUPER-01] Worker-scoped transit routes/stops & simplified BBOX-pruned land_use ST_Boundary links per h3_res8 block.
 
 CREATE OR REPLACE TEMP TABLE tmp_mag_ring9 AS
@@ -47,7 +47,7 @@ WITH grouped AS (
         COALESCE(NULLIF(TRIM(FIRST(CAST(misc.subtype AS VARCHAR))), ''), 'unclassified') AS raw_sub,
         COALESCE(NULLIF(TRIM(FIRST(CAST(misc.class AS VARCHAR))), ''), 'unclassified') AS raw_cls,
         FIRST({lu_name_fr_expr}) AS name_fr, FIRST({lu_name_nl_expr}) AS name_nl,
-        FIRST(h3_cell) AS h3_r9, list_distinct(flatten(list(COALESCE(h3_res9, [h3_cell])))) AS cells_r9,
+        MIN(h3_cell) AS h3_r9, list_distinct(flatten(list(COALESCE(h3_res9, [h3_cell])))) AS cells_r9,
         ST_Multi(ST_Union_Agg(geometry))::GEOMETRY('EPSG:3812') AS geometry
     FROM {flt_lu_expr} WHERE {lu_enabled_sql} AND geometry IS NOT NULL AND {halo_r8_filter}
       AND COALESCE(CAST(misc.subtype AS VARCHAR), '') NOT IN ('residential', 'developed', 'horticulture') GROUP BY 1
@@ -80,10 +80,10 @@ cand_dists AS (
 )
 SELECT l.entity_id, l.has_name, l.primary_cat, l.secondary_cat,
     LOWER(REGEXP_REPLACE('lu_' || l.primary_cat || '__' || l.secondary_cat, '[^a-zA-Z0-9_]+', '_', 'g'))::VARCHAR AS tuple_slug,
-    l.name_fr, l.name_nl, FIRST(c.street_fr ORDER BY c.dist_facade_m ASC) AS street_fr, FIRST(c.street_nl ORDER BY c.dist_facade_m ASC) AS street_nl,
-    FIRST(c.segment_id ORDER BY c.dist_facade_m ASC) AS segment_id, FIRST(c.magnet_id ORDER BY c.dist_facade_m ASC) AS magnet_id,
+    l.name_fr, l.name_nl, FIRST(c.street_fr ORDER BY c.dist_facade_m ASC NULLS LAST, c.h3_res12 ASC, c.segment_id ASC) AS street_fr, FIRST(c.street_nl ORDER BY c.dist_facade_m ASC NULLS LAST, c.h3_res12 ASC, c.segment_id ASC) AS street_nl,
+    FIRST(c.segment_id ORDER BY c.dist_facade_m ASC NULLS LAST, c.h3_res12 ASC, c.segment_id ASC) AS segment_id, FIRST(c.magnet_id ORDER BY c.dist_facade_m ASC NULLS LAST, c.h3_res12 ASC, c.segment_id ASC) AS magnet_id,
     COALESCE(list_sort(list_distinct(list(c.magnet_id) FILTER (WHERE c.dist_facade_m <= {lu_active_facade_max_dist_m} OR c.dist_facade_m = c.min_f_m))), []::VARCHAR[]) AS magnet_ids,
-    FIRST(c.h3_res12 ORDER BY c.dist_facade_m ASC) AS h3_res12, FIRST(c.h3_res11 ORDER BY c.dist_facade_m ASC) AS h3_res11,
-    COALESCE(FIRST(c.h3_res9 ORDER BY c.dist_facade_m ASC), l.h3_r9) AS h3_res9, MIN(c.dist_centroid_m)::DOUBLE AS dist_centroid_m, MIN(c.dist_facade_m)::DOUBLE AS dist_facade_m
+    FIRST(c.h3_res12 ORDER BY c.dist_facade_m ASC NULLS LAST, c.h3_res12 ASC, c.segment_id ASC) AS h3_res12, FIRST(c.h3_res11 ORDER BY c.dist_facade_m ASC NULLS LAST, c.h3_res12 ASC, c.segment_id ASC) AS h3_res11,
+    COALESCE(FIRST(c.h3_res9 ORDER BY c.dist_facade_m ASC NULLS LAST, c.h3_res12 ASC, c.segment_id ASC), l.h3_r9) AS h3_res9, MIN(c.dist_centroid_m)::DOUBLE AS dist_centroid_m, MIN(c.dist_facade_m)::DOUBLE AS dist_facade_m
 FROM tmp_master_lu l LEFT JOIN cand_dists c ON l.entity_id = c.entity_id
 GROUP BY l.entity_id, l.has_name, l.primary_cat, l.secondary_cat, l.name_fr, l.name_nl, l.h3_r9;

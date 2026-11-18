@@ -1,5 +1,5 @@
 # core/logic_build_daas_index_res12.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
@@ -111,21 +111,33 @@ class BuildDaasIndexRes12Processor(
             p_id_e = self.resolve_entity_id_expr(poi_src, cols=p_cols)
             br_e = "NULLIF(TRIM(CAST(misc.brand AS VARCHAR)), '')" if "brand" in p_keys else "NULL::VARCHAR"
             nm_e = "NULLIF(TRIM(CAST(misc.name AS VARCHAR)), '')" if "name" in p_keys else "NULL::VARCHAR"
+            r10_e = (
+                "COALESCE(h3_res10[1], 0)::BIGINT" if "h3_res10" in p_cols
+                else (
+                    "COALESCE(h3_latlng_to_cell_udf(ST_Y(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84', true))), "
+                    "ST_X(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84', true))), 10), 0)::BIGINT"
+                    if "geometry" in p_cols else "0::BIGINT"
+                )
+            )
             self.conn.execute(
                 f"CREATE OR REPLACE TEMP VIEW tmp_raw_poi_brands AS "
-                f"SELECT {p_id_e}::VARCHAR AS entity_id, FIRST({br_e}) AS raw_brand, FIRST({nm_e}) AS raw_name "
-                f"FROM {poi_src} GROUP BY 1"
+                f"SELECT {p_id_e}::VARCHAR AS entity_id, FIRST({br_e}) AS raw_brand, FIRST({nm_e}) AS raw_name, "
+                f"FIRST({r10_e}) AS raw_h3_res10 FROM {poi_src} GROUP BY 1"
             )
         else:
+            r10_e = "0::BIGINT"
             self.conn.execute(
                 "CREATE OR REPLACE TEMP VIEW tmp_raw_poi_brands AS "
-                "SELECT ''::VARCHAR AS entity_id, NULL::VARCHAR AS raw_brand, NULL::VARCHAR AS raw_name WHERE 1=0"
+                "SELECT ''::VARCHAR AS entity_id, NULL::VARCHAR AS raw_brand, NULL::VARCHAR AS raw_name, 0::BIGINT AS raw_h3_res10 WHERE 1=0"
             )
 
         if magnet_features_expr and self.get_relation_columns(magnet_features_expr):
             self.conn.execute(
                 f"CREATE OR REPLACE TEMP VIEW tmp_daas_pois AS "
                 f"SELECT f.entity_id::VARCHAR AS entity_id, f.h3_res9::BIGINT AS h3_res9, "
+                f"CASE WHEN f.h3_res12 > 0 THEN h3_to_parent_macro(f.h3_res12, 10)::BIGINT "
+                f"     WHEN f.h3_res11 > 0 THEN h3_to_parent_macro(f.h3_res11, 10)::BIGINT "
+                f"     ELSE COALESCE(rb.raw_h3_res10, 0)::BIGINT END AS h3_res10, "
                 f"COALESCE(f.primary_cat, 'unclassified')::VARCHAR AS primary_cat, COALESCE(f.secondary_cat, 'unclassified')::VARCHAR AS secondary_cat, "
                 f"COALESCE(rb.raw_brand, NULLIF(TRIM(f.name_fr), ''), NULLIF(TRIM(f.name_nl), ''), rb.raw_name, '')::VARCHAR AS brand_label, "
                 f"LOWER(COALESCE(rb.raw_brand, NULLIF(TRIM(f.name_fr), ''), NULLIF(TRIM(f.name_nl), ''), rb.raw_name, ''))::VARCHAR AS clean_label, "
@@ -141,14 +153,14 @@ class BuildDaasIndexRes12Processor(
             nm_e = "NULLIF(TRIM(CAST(misc.name AS VARCHAR)), '')" if "name" in p_keys else "NULL::VARCHAR"
             self.conn.execute(
                 f"CREATE OR REPLACE TEMP VIEW tmp_daas_pois AS "
-                f"SELECT {p_id_e}::VARCHAR AS entity_id, h3_cell::BIGINT AS h3_res9, {c1_e} AS primary_cat, {c2_e} AS secondary_cat, "
+                f"SELECT {p_id_e}::VARCHAR AS entity_id, h3_cell::BIGINT AS h3_res9, {r10_e} AS h3_res10, {c1_e} AS primary_cat, {c2_e} AS secondary_cat, "
                 f"COALESCE({br_e}, {nm_e}, '')::VARCHAR AS brand_label, LOWER(COALESCE({br_e}, {nm_e}, ''))::VARCHAR AS clean_label, "
                 f"({br_e} IS NOT NULL)::BOOLEAN AS has_explicit_brand FROM {poi_src} WHERE h3_cell > 0"
             )
         else:
             self.conn.execute(
                 "CREATE OR REPLACE TEMP VIEW tmp_daas_pois AS "
-                "SELECT ''::VARCHAR AS entity_id, 0::BIGINT AS h3_res9, ''::VARCHAR AS primary_cat, ''::VARCHAR AS secondary_cat, "
+                "SELECT ''::VARCHAR AS entity_id, 0::BIGINT AS h3_res9, 0::BIGINT AS h3_res10, ''::VARCHAR AS primary_cat, ''::VARCHAR AS secondary_cat, "
                 "''::VARCHAR AS brand_label, ''::VARCHAR AS clean_label, FALSE::BOOLEAN AS has_explicit_brand WHERE 1=0"
             )
 

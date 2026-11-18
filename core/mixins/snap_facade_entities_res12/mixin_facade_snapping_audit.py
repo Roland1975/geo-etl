@@ -1,5 +1,5 @@
 # core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -59,6 +59,94 @@ class FacadeSnappingAuditMixin:
             self.conn, out_building_3d_table, "geometry", "MULTIPOINT"
         )
 
+    def _build_stage19_tuples_inventory(
+        self: Any,
+        reports_dir: Path,
+        out_magnet_features_table: str,
+        out_building_3d_table: str,
+        rg_size: int,
+    ) -> List[str]:
+        """1. Materializes audit_tuples_inventory_stage19.parquet and formats uniqueness probes + exhaustive tuple tables."""
+        rt_key = "prep_targets_0d_point.routing_tuples_cfg_csv"
+        if rt_key not in self.config:
+            self.config[rt_key] = "config/csv/routing_tuples_cfg.csv"
+        self.load_cfg_csv_to_temp_table(rt_key, "tmp_cfg_routing_tuples_19")
+
+        inv_pq = reports_dir / "audit_tuples_inventory_stage19.parquet"
+        q_inv = (
+            f"WITH f_agg AS (SELECT tuple_slug, COUNT(DISTINCT entity_id)::BIGINT AS entity_count, "
+            f"COUNT(DISTINCT h3_res11) FILTER (WHERE h3_res11 > 0)::BIGINT AS distinct_res11, "
+            f"COUNT(DISTINCT CASE WHEN h3_res11 > 0 THEN h3_to_parent_macro(h3_res11, 10) WHEN h3_res12 > 0 THEN h3_to_parent_macro(h3_res12, 10) ELSE NULL END)::BIGINT AS distinct_res10, "
+            f"COUNT(DISTINCT h3_res9) FILTER (WHERE h3_res9 > 0)::BIGINT AS distinct_res9 "
+            f"FROM {out_magnet_features_table} GROUP BY 1), "
+            f"r11_d AS (SELECT tuple_slug, h3_res11, COUNT(DISTINCT entity_id)::DOUBLE AS c11 "
+            f"FROM {out_magnet_features_table} WHERE h3_res11 > 0 GROUP BY 1, 2), "
+            f"r11_s AS (SELECT tuple_slug, ROUND(COALESCE(AVG(c11), 0.0), 2)::DOUBLE AS mean_per_res11, "
+            f"ROUND(COALESCE(QUANTILE_CONT(c11, 0.90), 0.0), 2)::DOUBLE AS p90_per_res11 FROM r11_d GROUP BY 1) "
+            f"SELECT TRIM(c.tuple_slug)::VARCHAR AS tuple_slug, TRIM(c.entity_role)::VARCHAR AS entity_role, "
+            f"TRIM(c.routing_stratum)::VARCHAR AS routing_stratum, TRIM(c.geom_family)::VARCHAR AS geom_family, "
+            f"(LOWER(TRIM(c.enabled)) = 'true')::BOOLEAN AS enabled, COALESCE(TRY_CAST(c.knn_quota AS INTEGER), 0)::INTEGER AS knn_quota, "
+            f"COALESCE(f.entity_count, 0)::BIGINT AS entity_count, COALESCE(f.distinct_res11, 0)::BIGINT AS distinct_res11, "
+            f"COALESCE(f.distinct_res10, 0)::BIGINT AS distinct_res10, COALESCE(f.distinct_res9, 0)::BIGINT AS distinct_res9, "
+            f"COALESCE(s.mean_per_res11, 0.0)::DOUBLE AS mean_per_res11, COALESCE(s.p90_per_res11, 0.0)::DOUBLE AS p90_per_res11 "
+            f"FROM tmp_cfg_routing_tuples_19 c LEFT JOIN f_agg f ON TRIM(c.tuple_slug) = f.tuple_slug "
+            f"LEFT JOIN r11_s s ON TRIM(c.tuple_slug) = s.tuple_slug "
+            f"ORDER BY COALESCE(f.entity_count, 0) DESC, TRIM(c.tuple_slug) ASC"
+        )
+        self.conn.execute(
+            f"COPY ({q_inv}) TO '{inv_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
+        )
+
+        dup_row = self.conn.execute(
+            f"SELECT COUNT(*) - COUNT(DISTINCT entity_id) FROM {out_magnet_features_table} WHERE entity_role = 'LAND_USE'"
+        ).fetchone() or (0,)
+        chim_row = self.conn.execute(
+            f"SELECT COUNT(*) FROM {out_building_3d_table} "
+            f"WHERE raw_subtype IS NOT NULL AND raw_subtype NOT IN ('residential', 'unclassified', '<NULL>', '') "
+            f"AND secondary_cat IN ('house', 'apartments')"
+        ).fetchone() or (0,)
+        dup_lu, chim_cnt = int(dup_row[0]), int(chim_row[0])
+        t_purity = format_ascii_table(
+            ("Diagnostic Probe", "Metric / Breakdown", "Status"),
+            [(
+                "PROBE_ENTITY_ID_UNIQUENESS_AND_BOSA_PURITY",
+                f"dup_land_use_cnt={dup_lu}, chimeric_non_res_house_apt_cnt={chim_cnt}",
+                "OK" if (dup_lu == 0 and chim_cnt == 0) else "FAIL",
+            )],
+        )
+
+        macro_rows: List[Tuple[str, ...]] = [
+            (str(r[0]), str(r[1]), str(r[2]), f"{int(r[3]):,}", f"{int(r[4]):,}", f"{int(r[5]):,}", f"{int(r[6]):,}")
+            for r in self.conn.execute(
+                f"SELECT entity_role, routing_stratum, geom_family, COUNT(*), "
+                f"COUNT(*) FILTER (WHERE entity_count > 0), COUNT(*) FILTER (WHERE entity_count = 0), "
+                f"COALESCE(SUM(entity_count), 0) FROM read_parquet('{inv_pq.as_posix()}') "
+                f"GROUP BY 1, 2, 3 ORDER BY 7 DESC, 1 ASC, 2 ASC, 3 ASC"
+            ).fetchall()
+        ]
+        t_macro = format_ascii_table(
+            ("Entity_Role", "Routing_Stratum", "Geom_Family", "nb_tuples_csv", "active_tuples", "empty_tuples", "sum_entity_count"),
+            macro_rows or [("-", "-", "-", "0", "0", "0", "0")],
+        )
+
+        full_rows: List[Tuple[str, ...]] = [
+            (
+                str(r[0]), str(r[1]), str(r[2]), str(r[3]), "true" if bool(r[4]) else "false",
+                str(int(r[5])), f"{int(r[6]):,}", f"{int(r[7]):,}", f"{int(r[8]):,}", f"{int(r[9]):,}",
+                f"{float(r[10]):.2f}", f"{float(r[11]):.2f}",
+            )
+            for r in self.conn.execute(f"SELECT * FROM read_parquet('{inv_pq.as_posix()}')").fetchall()
+        ]
+        t_full = format_ascii_table(
+            ("tuple_slug", "entity_role", "routing_stratum", "geom_family", "enabled", "knn_quota", "entity_count", "distinct_res11", "distinct_res10", "distinct_res9", "mean_per_res11", "p90_per_res11"),
+            full_rows or [("-", "-", "-", "-", "false", "0", "0", "0", "0", "0", "0.00", "0.00")],
+        )
+        return [
+            "--- TABLE 4: ENTITY_ID UNIQUENESS (LAND_USE) & BOSA NON-RESIDENTIAL PURITY PROBE ---", t_purity, "",
+            "--- TABLE 5: STAGE 19 TUPLES MACRO SUMMARY (ENTITY_ROLE x ROUTING_STRATUM x GEOM_FAMILY) ---", t_macro, "",
+            "--- TABLE 6: EXHAUSTIVE STAGE 19 ROUTING_TUPLES_CFG.CSV INVENTORY ---", t_full, "",
+        ]
+
     def generate_facade_snapping_audit_report(
         self: Any,
         out_dir: Path,
@@ -66,7 +154,7 @@ class FacadeSnappingAuditMixin:
         out_magnet_bosa_stats_table: str,
         out_building_3d_table: str,
     ) -> Tuple[Path, Path]:
-        """1. Materializes audit_facade_top_magnets.parquet and writes 01_report_top5_magnets_and_bosa_blindspots.txt."""
+        """1. Materializes audit_facade_top_magnets.parquet + audit_tuples_inventory_stage19.parquet and writes Report 01."""
         reports_dir = out_dir / "reports"
         reports_dir.mkdir(parents=True, exist_ok=True)
         audit_pq = reports_dir / "audit_facade_top_magnets.parquet"
@@ -127,6 +215,9 @@ class FacadeSnappingAuditMixin:
         )
         t2_str = format_ascii_table(("Diagnostic Probe", "Metric / Breakdown", "Status"), t2_rows)
         t3_str = format_ascii_table(("Diagnostic Probe", "Metric / Breakdown", "Status"), t3_rows)
+        inv_lines = self._build_stage19_tuples_inventory(
+            reports_dir, out_magnet_features_table, out_building_3d_table, rg_size
+        )
         report_txt.write_text(
             "\n".join([
                 "=" * 120,
@@ -135,6 +226,7 @@ class FacadeSnappingAuditMixin:
                 "--- TABLE 1: TOP 5 DENSEST H3 RES 12 MAGNETS & ATTACHED TUPLE SLUGS ---", t1_str, "",
                 "--- TABLE 2: BOSA ADDRESS -> BUILDING -> MAGNET RECONCILIATION PROBE ---", t2_str, "",
                 "--- TABLE 3: BOSA RESIDENTIAL ANTI-CLONE LOCK PROBE (POI -> BUILDING) ---", t3_str, "",
+                *inv_lines,
             ]),
             encoding="utf-8",
         )

@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py
-# VERSION ID: 15
+# VERSION ID: 16
 
 import os
 from pathlib import Path
@@ -25,6 +25,7 @@ from tools.agy_run import (
     resolve_model_and_effort,
     run_pty_session,
 )
+from tools.mixins.night_auditor.mixin_night_pty_filter import NightPtyFilterMixin
 from tools.night_auditor import (
     DEFAULT_AGY_MODEL,
     DEFAULT_MISSIONS_DIR,
@@ -227,3 +228,8 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
             os.close(m_fd2)
             proc2.terminate()
             proc2.wait(timeout=2.0)
+
+        bg_dock = "● Edited prompt_initio.txt\n>\n  ● [15:15:11] make etl... running\n? for shortcuts\nGemini 4 Argon · high · 1 task(s) · /tasks\n"
+        assert not NightPtyFilterMixin.is_turn_or_prompt_ready(bg_dock, 5.0)
+        done_dock = bg_dock + "● Ran make etl\n>\n? for shortcuts\nGemini 4 Argon · high\n"
+        assert NightPtyFilterMixin.is_turn_or_prompt_ready(done_dock, 10.0)

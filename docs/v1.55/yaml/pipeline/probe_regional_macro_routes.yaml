@@ -1,0 +1,46 @@
+# docs/v1.55/yaml/pipeline/probe_regional_macro_routes.yaml
+# VERSION ID: 02
+document:
+  title: "GEO ETL Pipeline - Probe Regional Macro Routes & Multimodal Hub Res 9"
+  description: "Routage K-NN régional piloté par knn_quota et knn_safety_margin de routing_tuples_cfg.csv depuis les ancres parentes parent_res9 vers les 6 catégories macro (sncb_rail, hospital, town_hall, motorway_onramp, primary_road, secondary_road) avec présélection anti-shadowing par (block_res8, tuple_slug) et sonde parallèle /route multimodal vs auto vers le hub central à transit_reference_date + transit_reference_time [REG-VAL-05] [REG-VAL-07] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-39] [GLOBAL-ARC-43] [GLOBAL-ARC-44] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
+
+steps:
+  - id: "probe_regional_macro_routes"
+    title: "Probe Regional Macro Routes: Parent Res 9 K-NN Macro Routing & Multimodal Hub Probes"
+    qa_role: "probe_regional_macro_routes"
+    ini_keys:
+      - key: "probe_regional_macro_routes.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape de routage macro régional et sonde multimodale H3 Res 9."
+      - key: "probe_regional_macro_routes.routing_tuples_cfg_csv"
+        tag: "[REG-VAL-05]"
+        description: "Chemin vers le référentiel CSV auto-documenté des 733 tuples de routage (config/csv/routing_tuples_cfg.csv)."
+      - key: "probe_regional_macro_routes.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendances amont (prep_origins_res11, prep_targets_0d_point, prep_targets_1d_line, prep_targets_2d_single_street, prep_targets_2d_multi_street)."
+      - key: "probe_regional_macro_routes.valhalla_api_urls"
+        tag: "[REG-VAL-05]"
+        description: "Liste des endpoints HTTP Valhalla interrogés en Round-Robin (valhalla:8002, valhalla-2:8002)."
+      - key: "probe_regional_macro_routes.central_hub_lat"
+        tag: "[REG-VAL-05]"
+        description: "Latitude WGS84 du hub central de référence (Bruxelles-Central : 50.8456)."
+      - key: "probe_regional_macro_routes.central_hub_lon"
+        tag: "[REG-VAL-05]"
+        description: "Longitude WGS84 du hub central de référence (Bruxelles-Central : 4.3571)."
+      - key: "probe_regional_macro_routes.export_ascii_reports"
+        tag: "[REG-VAL-05]"
+        description: "Active la génération du rapport d'audit Parquet-First et ASCII dans reports/."
+    data_flow:
+      read: "Origines H3 Res 11 (origins_res11.parquet), cibles 0D/1D/2D (31..34) et référentiel routing_tuples_cfg.csv."
+      write: "macro_edges_res9.parquet, transit_hub_probes_res9.parquet, reports/audit_macro_routes_res9.parquet et reports/01_report_macro_routes_and_transit_probes.txt."
+    tasks:
+      - id: "1"
+        name: "Parent Res 9 Anchor Election & Regional K-NN Macro Target Selection [REG-VAL-05] [REG-VAL-07] [GLOBAL-ARC-45] [GLOBAL-ARC-49]"
+        details:
+          - "Elect representative origin_res11 per parent_res9 cell and select knn_quota + knn_safety_margin closest regional targets per (block_res8, tuple_slug) across the 6 macro categories."
+      - id: "2"
+        name: "Parallel /sources_to_targets Macro Routing & Multimodal /route Hub Probing [GLOBAL-ARC-39] [GLOBAL-ARC-43] [GLOBAL-ARC-44] [GLOBAL-ARC-50]"
+        details:
+          - "Execute Round-Robin HTTP matrix queries and parallel multimodal vs auto /route probes to materialize macro_edges_res9 and transit_hub_probes_res9."
+    business_logic: >
+      L'étape `probe_regional_macro_routes` route chaque ancre parente `parent_res9` vers les `knn_quota + knn_safety_margin` cibles macro régionales les plus proches par `(block_res8, tuple_slug)` (Variante B anti-shadowing) et sonde en parallèle `/route` `multimodal` vs `auto` vers le hub central [REG-VAL-05] [REG-VAL-07] [GLOBAL-ARC-44] [GLOBAL-ARC-50].

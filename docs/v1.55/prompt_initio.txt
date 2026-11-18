@@ -1,0 +1,249 @@
+# docs/v1.55/prompt_initio.txt
+# VERSION ID: 35
+================================================================================
+[ META-PROMPT INITIO : REFONTE DATA-DRIVEN *_cfg.csv EN 8 OM & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
+================================================================================
+Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
+
+Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables `config/csv/*_cfg.csv`, les spécifications `docs/v1.55/yaml/` (`docs/v${VERSION}/yaml/`), `config/ini/00_global.ini` et `meta_prompt.yaml` constituent l'Unique Source de Vérité (SSOT).
+
+================================================================================
+>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+# ORDRE DE MISSION — LOT 9A (`lot9a_upstream_hygiene_12_19_21`) : HYGIÈNE AMONT PILOTÉE PAR CSV (`12`), DÉDUPLICATION `LAND_USE` & VERROU BOSA (`19`), POIDS GRAVITAIRES `gravity_weight` & BASCULE `H3_RES10_RING3` (`21`) + RAPPORTS D'AUDIT EXHAUSTIFS
+
+## 0. Mode Opératoire, Garde-Fous SSOT & Plafonds Fractals
+- **Détection dynamique de version** : détecter `${VERSION}` dynamiquement depuis `docs/v*/` (`docs/v1.55/` actuellement via `detect_latest_version(Path("docs"))` / `get_latest_doc_version()`), sans jamais coder en dur un numéro de version dans le code ou les tests.
+- **Mode ÉDITION IN-PLACE CHIRURGICALE sur `/app` + Livrable `.md` obligatoire** :
+  - Respect strict des plafonds fractals (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`) et de l'orthogonalité des mixins (`1 <= count(def) <= 4`, zéro `def` imbriqué `[GLOBAL-ARC-31]`).
+  - **Vigilance sur les fichiers SQL `NEAR` (édition à iso-lignes ou compression)** :
+    - `core/sql/snap_facade_entities_res12/03_bosa_3d_and_final_tables.sql` (`119/120L`, marge `1L` $\rightarrow$ compacter à `<= 115/120L`),
+    - `core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql` (`112/120L`, marge `8L` $\rightarrow$ maintenir `<= 116/120L`).
+  - **Zéro règle métier orpheline dans `.ini`** : toutes les énumérations, catégories, seuils numériques et règles de fallback doivent résider dans `config/csv/*_cfg.csv` avec leur documentation en anglais sous `# [BUSINESS RULES & ENUMS DICTIONARY]`.
+  - **Respect strict de `[GLOBAL-ARC-45]` (Zéro `UNNEST` dans les étapes plates `30`–`52` et Zéro `struct_pack`) et `[GLOBAL-ARC-43]` (`strict_row_group=True` / `ROW_GROUP_SIZE`)**.
+  - Incrémenter `# VERSION ID: XX` (ou `-- VERSION ID: XX` / `; VERSION ID: XX`) sur chaque fichier modifié, puis exécuter systématiquement `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK` sur les **`104` tests unitaires et méta-tests SSOT**).
+  - **Rédiger impérativement** le rapport de clôture complet dans **`tmp/audit_report_lot9a_upstream_hygiene_12_19_21.md`**.
+
+---
+
+## 1. Chantier 1 — Étape `12` (`filter_entity_store`) : Catégories Débloquées, Seuil `0.50` Piloté par CSV & Repêchage Lexical/Enseignes sur Entités Nommées
+
+1. **Enrichissement de `config/csv/brands_affluence_cfg.csv` (`6 -> 9` colonnes, `# VERSION ID: 02 -> 03`)** :
+   - Mettre à jour `# [BUSINESS RULES & ENUMS DICTIONARY]` en anglais pour documenter :
+     - `gravity_weight` (`DOUBLE`) : poids gravitaire locomotive commercial dissocié du score socio-économique (`1.70` pour `premium`, `1.40` pour les locomotives commerciales `discount` à fort flux comme `aldi`, `lidl`, `colruyt`, `okay`, `tanger`, `atac`, `leader price`, `netto`, `action`, `zeeman`, `wibra`, `primark`, `kik`, `pepco`, `extra shop`, `trafic`, `kruidvat`, `medi-market`, `multipharma`, `blokker`, `casa`, `hema`, `c&a`, `h&m`, `new yorker`, `bristol`, `chaussea`, `besson`, `decathlon`, `hubo`, `brico`, `gamma`, `ikea`, `1.00` pour `<DEFAULT_NEUTRAL>`, la restauration rapide, boulangeries de chaîne, `bpost` et les motifs lexicaux génériques, et `0.20` pour les agences de paris / transfert d'argent `western union`, `ria money`, `moneygram`, `ladbrokes`, `circus`, `golden palace`, `magic dice`, `napoleon games`, `betfirst`).
+     - `fallback_basic_category` et `fallback_category` (`VARCHAR`) : couple canonique Overture attribué en étape `12` lorsqu'un POI nommé (`has_name = true`) a `misc.basic_category IS NULL` mais matche `brand_pattern` avec frontières de mots UTF-8 (`NONE` pour `<DEFAULT_NEUTRAL>`).
+   - Nouveau schéma (`9` colonnes) :
+     ```csv
+     brand_pattern,affluence_tier,affluence_score,gravity_weight,fallback_basic_category,fallback_category,enabled,contract_ref,code_entrypoint
+     ```
+   - Attribuer à chaque enseigne existante son couple `(fallback_basic_category, fallback_category)` exact :
+     - Alimentation / supermarchés (`delitraiteur`, `rob`, `fauchon`, `marcolini`, `neuhaus`, `godiva`, `leonidas`, `dandoy`, `farm`, `sequoia`, `bio-planet`, `bio planet`, `coko`, `färm`, `cru`, `delhaize`, `proxy delhaize`, `shop & go`, `carrefour market`, `carrefour express`, `intermarche`, `intermarché`, `picard`, `aldi`, `lidl`, `colruyt`, `okay`, `tanger`, `atac`, `leader price`, `netto`) $\rightarrow$ `food_and_beverage_store,grocery_store`.
+     - Cafés & boulangeries (`pain quotidien`, `panos`, `point chaud`, `paul` $\rightarrow$ `casual_eatery,bakery` ; `starbucks`, `exki` $\rightarrow$ `coffee_shop,coffee_shop`).
+     - Restauration rapide (`mcdonald`, `burger king`, `quick`, `kfc`, `pizza hut`, `domino`, `subway`, `otacos`, `o tacos`) $\rightarrow$ `fast_food_restaurant,fast_food_restaurant`.
+     - Sport & plein air (`as adventure`, `a.s.adventure` $\rightarrow$ `sporting_goods_store,outdoor_store` ; `decathlon` $\rightarrow$ `sporting_goods_store,sporting_goods_store`).
+     - Électronique / culture (`fnac`, `apple`) $\rightarrow$ `electronics_store,electronics_store`.
+     - Beauté & parfumerie (`rituals`, `l occitane`, `di`, `ici paris xl`, `planet parfum`, `april`) $\rightarrow$ `personal_care_and_beauty_store,cosmetics_and_fragrance_store`.
+     - Mode & habillement (`zara`, `massimo dutti`, `cos`, `other stories`, `sandro`, `maje`, `ba&sh`, `claudie pierlot`, `zadig`, `hilfiger`, `ralph lauren`, `lacoste`, `boss`, `calvin klein`, `levi`, `diesel`, `zeeman`, `wibra`, `primark`, `kik`, `pepco`, `c&a`, `h&m`, `new yorker`, `bristol`, `chaussea`, `besson`) $\rightarrow$ `fashion_and_apparel_store,clothing_store`.
+     - Salles de sport (`basic-fit`, `jims`, `aspria`, `david lloyd`, `stadium`) $\rightarrow$ `gym,gym`.
+     - Cinémas (`kinepolis`, `ugc`) $\rightarrow$ `movie_theater,movie_theater`.
+     - Banques (`ing`, `bnp`, `kbc`, `belfius`, `crelan`, `argenta`, `degroof`, `delens`) $\rightarrow$ `bank_or_credit_union,bank_credit_union`.
+     - Discount & bazar (`action`, `extra shop`, `trafic`, `blokker`, `casa`, `hema`) $\rightarrow$ `discount_store,discount_store`.
+     - Pharmacies & parapharmacies (`kruidvat`, `medi-market`, `multipharma`) $\rightarrow$ `pharmacy_and_drug_store,pharmacy`.
+     - Bricolage & maison (`hubo`, `brico`, `gamma`, `ikea`) $\rightarrow$ `hardware_home_and_garden_store,hardware_store`.
+     - Poste (`bpost`) $\rightarrow$ `post_office,post_office`.
+     - Transfert d'argent (`western union`, `ria money`, `moneygram`) $\rightarrow$ `financial_service,financial_service`.
+     - Agences de paris (`ladbrokes`, `circus`, `golden palace`, `magic dice`, `napoleon games`, `betfirst`) $\rightarrow$ `bar,bar`.
+   - Ajouter en fin de `brands_affluence_cfg.csv` (`affluence_tier = neutral, affluence_score = 50.0, gravity_weight = 1.00`) les motifs lexicaux génériques FR/NL et enseignes utilitaires permettant de repêcher les POIs nommés sans `basic_category` :
+     - `collect&go`, `carrefour`, `supermarché`, `supermarche`, `supermarkt` $\rightarrow$ `food_and_beverage_store,grocery_store`
+     - `press shop`, `relay` $\rightarrow$ `convenience_store,convenience_store`
+     - `totalenergies`, `q8`, `texaco`, `lukoil`, `dats 24` $\rightarrow$ `gas_station,gas_station`
+     - `allego`, `charging station`, `fastned` $\rightarrow$ `ev_charging_station,ev_charging_station`
+     - `pharmacie`, `apotheek` $\rightarrow$ `pharmacy_and_drug_store,pharmacy`
+     - `boulangerie`, `bakkerij` $\rightarrow$ `casual_eatery,bakery`
+     - `boucherie`, `slagerij` $\rightarrow$ `food_and_beverage_store,butcher_shop`
+     - `crèche`, `creche`, `kinderopvang`, `garderie` $\rightarrow$ `child_care_and_day_care,child_care_and_day_care`
+     - `dentiste`, `tandarts`, `cabinet dentaire` $\rightarrow$ `dental_clinic,dental_clinic`
+     - `kinésithérapeute`, `kinesitherapeute`, `kinesist` $\rightarrow$ `physical_medicine_and_rehabilitation,physical_therapy`
+     - `docteur`, `médecin`, `medecin`, `huisarts` $\rightarrow$ `doctors_office,doctors_office`
+
+2. **Enrichissement de `config/csv/filter_entity_store_cfg.csv` (`14 -> 17` colonnes, `# VERSION ID: 01 -> 02`) & `config/ini/filter_entity_store.ini` (`; VERSION ID: 12 -> 13`)** :
+   - Documenter dans `# [BUSINESS RULES & ENUMS DICTIONARY]` et ajouter 3 colonnes après `min_confidence` :
+     ```csv
+     schema_key,theme,type,enabled,cardinality,filter_in_dim1,preserve_dim2,allow_null_dim1,min_confidence,low_min_confidence,low_conf_categories_pipe,rescue_null_dim1_via_brands,dedup_points_h3_res,exclude_dim2_pipe,allowed_dim1_pipe,contract_ref,code_entrypoint
+     ```
+     - `low_min_confidence` : `0.50` sur `places_place`, `0.70` sur les 7 autres schémas.
+     - `low_conf_categories_pipe` : `doctors_office|dental_clinic|physical_therapy|pediatric_clinic|vision_or_eye_care_clinic|outpatient_care_facility|specialized_health_care|primary_care_or_general_clinic|behavioral_or_mental_health_clinic|child_care_and_day_care|day_care_preschool|preschool` sur `places_place` (`NONE` sur les 7 autres schémas).
+     - `rescue_null_dim1_via_brands` : `true` sur `places_place` (`false` sur les 7 autres schémas).
+   - Compléter `allowed_dim1_pipe` sur `places_place` (et synchroniser `places_place_filter_values` dans `config/ini/filter_entity_store.ini`) avec les 19 catégories :
+     `physical_therapy|ev_charging_station|fueling_station|parking_garage|park_and_ride|atm|discount_store|shopping_mall|department_store|personal_care_and_beauty_store|sporting_goods_store|electronics_store|bookstore|movie_theater|coffee_shop|park|supermarket|child_care_and_day_care|day_care_preschool`.
+
+3. **Implémentation dans `core/logic_filter_entity_store.py` (`168/350L` $\rightarrow$ `~230/350L`, `# VERSION ID: 39 -> 40`) & `core/mixins/filter_entity_store/mixin_filter_2d_audit.py` (`109/350L` $\rightarrow$ `~215/350L`, `<= 4 def`, `# VERSION ID: 01 -> 02`)** :
+   - Dans `SemanticFilteringProcessor.process_feature` (`core/logic_filter_entity_store.py`) :
+     - Lorsque `str(row_cfg.get("rescue_null_dim1_via_brands", "false")).strip().lower() == "true"` et que `misc` possède les clés `basic_category` et `category` (`get_top_level_struct_keys`), charger `brands_affluence_cfg.csv` dans `tmp_cfg_brands_rescue` (via `self.load_cfg_csv_to_temp_table`) et créer une vue/table temporaire `tmp_src_rescued_places` qui enrichit **uniquement** les lignes ayant `(misc.basic_category IS NULL OR TRIM(CAST(misc.basic_category AS VARCHAR)) = '') AND COALESCE(has_name, FALSE)` par correspondance UTF-8 word-boundary `'(^|[^a-z0-9à-ÿ])' || regexp_replace(LOWER(TRIM(b.brand_pattern)), '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9à-ÿ])'` (avec garde sur les homonymes courts `'di', 'paul', 'casa', 'action', 'boss', 'levi', 'circus', 'kik', 'netto'`) pour hydrater `misc.basic_category` et `misc.category` avec `(fallback_basic_category, fallback_category)` via reconstruction littérale `{...}` du `STRUCT` `misc` (zéro `struct_insert` ni `struct_pack`). Les entités sans nom (`has_name = FALSE`) et sans catégorie restent strictement éliminées.
+     - Appliquer le seuil de confiance dual : si `confidence_threshold is None`, `low_min_conf < resolved_conf` et `low_conf_categories_pipe != "NONE"`, générer :
+       `(misc.confidence >= {resolved_conf} OR (misc.confidence >= {low_min_conf} AND ({low_cat_cond})) OR misc.confidence IS NULL)` où `low_cat_cond` teste `misc.basic_category IN (...)` et/ou `misc.category IN (...)`.
+   - Dans `FilterEntityStoreAuditMixin.generate_filter_2d_audit_report` (`core/mixins/filter_entity_store/mixin_filter_2d_audit.py`) :
+     - Ajouter dans `reports/01_report_2d_dim1_dim2_cross_matrix.txt` (et persister dans `reports/audit_filter_low_conf_and_brands_rescue.parquet` avec `ROW_GROUP_SIZE`) 3 nouvelles sections ASCII :
+       1. `AUDIT_LOW_CONFIDENCE_RESCUE_050_070` : par catégorie de `low_conf_categories_pipe`, comptage `>= 0.70`, `[0.50, 0.70)` rattrapés, `< 0.50` rejetés (si le Parquet amont `11_build_entity_clipped_store/places_place.parquet` est accessible dans `out_dir.parent`) et Top-3 noms.
+       2. `AUDIT_NULL_CATEGORY_NAMED_RESCUE` : comptage des POIs `basic_category IS NULL` repêchés par `(fallback_basic_category, fallback_category)` vs non-repêchés/anonymes rejetés.
+       3. `PROBE_BRANDS_SURVIVAL_STAGE12` : nombre d'occurrences survivantes en étape `12` pour les enseignes actives de `brands_affluence_cfg.csv`.
+
+---
+
+## 2. Chantier 2 — Étape `19` (`snap_facade_entities_res12`) : Zéro Doublon `LAND_USE`, Verrou BOSA Résidentiel & Table Exhaustive des Tuples
+
+1. **Suppression des 26 doublons `LAND_USE` inter-blocs `h3_res8`** :
+   - Dans `core/sql/snap_facade_entities_res12/01_transit_and_land_use_links.sql` (`89/120L`, `-- VERSION ID: 01 -> 02`) : remplacer `FIRST(h3_cell) AS h3_r9` par `MIN(h3_cell) AS h3_r9` dans `tmp_master_lu` pour garantir une cellule propriétaire `h3_r9` déterministe, et ordonner les agrégats `FIRST(... ORDER BY c.dist_facade_m ASC NULLS LAST, c.h3_res12 ASC, c.segment_id ASC)` dans `tmp_lu_magnet_links`.
+   - Dans `core/logic_snap_facade_entities_res12.py` (`257/350L`, `# VERSION ID: 02 -> 03`) : dans `_assemble_spawn_chunks_views`, ajouter une branche `elif sub_name == "lu_links":` utilisant `self.create_chunks_view(..., group_by="entity_id")` pour dédupliquer strictement par `entity_id` en fusionnant `list_sort(list_distinct(flatten(list(magnet_ids)))) AS magnet_ids` et en élisant l'aimant principal par `ORDER BY dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC`.
+
+2. **Restriction du verrou BOSA aux seuls bâtiments résidentiels/non-classifiés (`core/sql/snap_facade_entities_res12/03_bosa_3d_and_final_tables.sql`, `119/120L` $\rightarrow$ `<= 115/120L`, `-- VERSION ID: 02 -> 03`)** :
+   - Compacter les lignes 25–42 et verrouiller `secondary_cat` pour que tout bâtiment ayant un `b.raw_subtype` qualifié non-résidentiel (`b.raw_subtype NOT IN ('residential', 'unclassified', '<NULL>', '')`, soit `civic`, `medical`, `education`, `commercial`, `industrial`, `entertainment`, `religious`, `transportation`) conserve `b.raw_class` s'il est renseigné, ou prenne `b.raw_subtype` lorsque `b.raw_class IN ('unclassified', '<NULL>', '')` — sans jamais basculer en `'apartments'` ni `'house'` :
+     ```sql
+        CASE WHEN b.raw_class NOT IN ('unclassified', '<NULL>', '') THEN b.raw_class
+             WHEN b.raw_subtype NOT IN ('residential', 'unclassified', '<NULL>', '') THEN b.raw_subtype
+             WHEN COALESCE(ba.n_units, 0) >= {min_bosa_units_lock_res} OR COALESCE(ba.n_addrs, 0) >= {min_bosa_addrs_lock_res} THEN 'apartments'
+             WHEN pi.poi_cls IS NOT NULL AND COALESCE(ba.n_units, 0) = 0 AND COALESCE(ba.n_addrs, 0) <= 1 THEN pi.poi_cls
+             WHEN COALESCE(ba.n_addrs, 0) > 0 THEN 'house' ELSE 'unclassified' END AS secondary_cat,
+     ```
+
+3. **Alignement des nouveaux tuples dans `config/csv/routing_tuples_cfg.csv` (`# VERSION ID: 03 -> 04`) et `config/csv/wide_isochrone_tuples_cfg.csv` (`# VERSION ID: 03 -> 04`)** :
+   - Désactiver proprement les `12` tuples chimériques `bld_*__house` / `bld_*__apartments` non-résidentiels (`bld_civic__house`, `bld_commercial__house`, `bld_entertainment__house`, `bld_religious__house`, `bld_medical__house`, `bld_education__house`, `bld_civic__apartments`, `bld_religious__apartments`, `bld_education__apartments`, `bld_entertainment__apartments`, `bld_commercial__apartments`, `bld_medical__apartments`) : `geom_family = DROP, enabled = false` dans `routing_tuples_cfg.csv` et `enabled = false, emit_local_col = false, emit_individual_iso_cols = false` dans `wide_isochrone_tuples_cfg.csv`.
+   - Ajouter en bijection `1:1` dans `routing_tuples_cfg.csv` et `wide_isochrone_tuples_cfg.csv` les **`56` nouveaux couples `(primary_cat, secondary_cat)`** débloqués en étape `12` et nettoyés en étape `19` (`54` `POI` + `2` `BUILDING` `bld_medical__medical`, `bld_entertainment__entertainment`, portant le total à `789` lignes en conservant les `43` `STRATUM_1_DAAS` intacts à `sum(knn_quota)=67, sum(knn_safety_margin)=24, sum=91`).
+
+4. **Nouvel Audit Exhaustif des Tuples en Étape `19` (`core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py`, `141/350L` $\rightarrow$ `~230/350L`, `<= 4 def`, `# VERSION ID: 02 -> 03`)** :
+   - Charger `routing_tuples_cfg.csv` dans `tmp_cfg_routing_tuples_19` et matérialiser `reports/audit_tuples_inventory_stage19.parquet` (`ROW_GROUP_SIZE`) contenant pour **tous** les tuples de `routing_tuples_cfg.csv` :
+     `tuple_slug`, `entity_role`, `routing_stratum`, `geom_family`, `enabled`, `knn_quota`, `entity_count`, `distinct_res11`, `distinct_res10`, `distinct_res9`, `mean_per_res11`, `p90_per_res11`.
+   - Enrichir `reports/01_report_top5_magnets_and_bosa_blindspots.txt` avec :
+     - La sonde `PROBE_ENTITY_ID_UNIQUENESS_AND_BOSA_PURITY` vérifiant `dup_land_use_cnt == 0` et `chimeric_non_res_house_apt_cnt == 0` (`STATUS = OK`),
+     - Un tableau de synthèse macro par `(entity_role × routing_stratum × geom_family)` (`nb_tuples_csv`, `active_tuples`, `empty_tuples`, `sum_entity_count`),
+     - La table exhaustive de tous les tuples de `routing_tuples_cfg.csv` triée par `entity_count DESC, tuple_slug ASC`.
+
+---
+
+## 3. Chantier 3 — Étape `21` (`build_daas_index_res12`) : Corrections `true_canopy_ratio` & `med_specialist_ratio`, `gravity_weight` et Bascule `H3_RES10_RING3`
+
+1. **Correction de `true_canopy_ratio` (`core/mixins/build_daas_index_res12/mixin_daas_index_variables.py`, `# VERSION ID: 02 -> 03`)** :
+   - Dans `_build_morpho_and_road_canopy`, supprimer le `OR ST_Area(geometry) >= {min_gr}` non filtré qui capturait tous les polygones `residential`/`industrial`/`commercial` et le remplacer par :
+     `({sub_e} IN ('park', 'recreation', 'protected', 'nature_reserve', 'forest', 'garden', 'horticulture') OR {cls_e} IN ('park', 'recreation', 'protected', 'nature_reserve', 'forest', 'garden', 'horticulture')) AND ({has_nm_e} OR ST_Area(geometry) >= {min_gr})`.
+
+2. **Bascule de `H3_RES9_RING1` vers `H3_RES10_RING3`, `gravity_weight` & Correction de `med_specialist_ratio`** :
+   - **`config/csv/daas_variables_cfg.csv` (`# VERSION ID: 01 -> 02`)** : documenter `H3_RES10_RING3` (`k=3` H3 Resolution 10 disk smoothing, `37` hexes, `~41.7 ha`) dans `# [BUSINESS RULES & ENUMS DICTIONARY]` et basculer `aggregation_scope` de `H3_RES9_RING1` vers `H3_RES10_RING3` pour `poi_shannon_entropy`, `independent_poi_ratio`, `affluence_brand_score`, `day_vs_night_ratio`, `med_specialist_ratio` et `conf_socio_poi`.
+   - **`core/logic_build_daas_index_res12.py` (`# VERSION ID: 01 -> 02`)** : ajouter `h3_res10` (`BIGINT`) dans `tmp_daas_pois` (via `CASE WHEN f.h3_res12 > 0 THEN h3_to_parent_macro(f.h3_res12, 10)::BIGINT WHEN f.h3_res11 > 0 THEN h3_to_parent_macro(f.h3_res11, 10)::BIGINT ELSE COALESCE(rb.raw_h3_res10, 0)::BIGINT END`).
+   - **`core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql` (`112/120L` $\rightarrow$ `<= 116/120L`, `-- VERSION ID: 02 -> 03`)** :
+     - Hydrater `gravity_weight` (`COALESCE(m.matched_gw, 1.0)::DOUBLE AS gravity_weight`) et `h3_res10` dans `tmp_poi_brands_classified`.
+     - Restreindre `is_chain` aux vraies chaînes commerciales : `(p.has_explicit_brand OR m.matched_tier IN ('premium', 'discount') OR COALESCE(c.occ_cnt, 1) >= {min_chain_occurrences})::BOOLEAN AS is_chain` afin que les motifs lexicaux génériques `neutral` (`pharmacie`, `boulangerie`, `docteur`...) ne transforment pas les indépendants en chaînes.
+     - Calculer les 6 variables socio-POI sur le disque `k = 3` à résolution `10` (`unnest(h3_grid_disk_udf(h3_res10, 3))::BIGINT` sur `SELECT DISTINCT h3_res10 FROM tmp_road_magnets WHERE h3_res10 > 0`) et joindre sur `m.h3_res10 = so.h3_res10`.
+     - Dans `med_specialist_ratio`, tester à la fois `primary_cat` **et** `secondary_cat` pour les spécialistes (`dental_clinic`, `specialized_health_care`, `vision_or_eye_care_clinic`, `pediatric_clinic`, `physical_medicine_and_rehabilitation`, `physical_therapy`, `behavioral_or_mental_health_clinic`) et pour l'ensemble du corps médical (`doctors_office`, `primary_care_or_general_clinic`, `family_practice`, `pharmacy`, `pharmacy_and_drug_store`, `hospital`, `health_care`, `outpatient_care_facility`, `urgent_care_clinic`, `diagnostics_imaging_or_lab_service` + spécialistes).
+   - **`core/mixins/build_daas_index_res12/mixin_daas_index_reports.py` (`# VERSION ID: 01 -> 02`)** : exposer `gravity_weight` dans `audit_poi_brands_inventory.parquet` et `02_inventory_poi_brands_and_chains.txt`.
+
+---
+
+## 4. Chantier 4 — Alignement Specs YAML (`<= 45L`), Tests Unitaires (`<= 250L`), Smoke-Run (`aliases="12,19,21"`) & Livrable `.md`
+
+1. **Mettre à jour les spécifications YAML impactées (`<= 45L`)** :
+   - `docs/v1.55/yaml/specs/reg/REG_FLT_SEM_01.yaml` (`# VERSION ID: 02 -> 03`)
+   - `docs/v1.55/yaml/specs/reg/REG_PLC_QUAL_01.yaml` (`# VERSION ID: 01 -> 02`)
+   - `docs/v1.55/yaml/specs/reg/REG_SUPER_01.yaml` (`# VERSION ID: 12 -> 13`)
+   - `docs/v1.55/yaml/specs/reg/REG_SUPER_02.yaml` (`# VERSION ID: 01 -> 02`)
+2. **Enrichir *in-place* les tests unitaires (`<= 250L`, `1` seul `def test_*` par fichier, zéro `CREATE TABLE` direct `[GLOBAL-ARC-28]`)** :
+   - `tests/reg/filtering/test_REG_FLT_SEM_01_places_bilevel.py` (`# VERSION ID: 02 -> 03`) : valider le repêchage d'un POI nommé avec `basic_category: None` (`'Proxy Delhaize'` $\rightarrow$ `'food_and_beverage_store'` / `'grocery_store'`), le rejet d'un POI anonyme sans catégorie (`has_name = FALSE`), le repêchage à `confidence = 0.55` d'un `doctors_office` / `physical_therapy`, et la présence des 3 nouvelles sections dans le rapport d'audit de l'étape `12`.
+   - `tests/reg/super_entity/test_REG_SUPER_01_magnet_store_res12.py` (`# VERSION ID: 08 -> 09`) : vérifier que `bld_edu` (`subtype='education'`) ou un bâtiment `civic` / `unclassified` avec adresses BOSA ne devient jamais `'house'` ni `'apartments'` (`chimeric_non_res_house_apt_cnt == 0`), que `dup_land_use_cnt == 0`, et que `audit_tuples_inventory_stage19.parquet` est généré.
+   - `tests/reg/super_entity/test_REG_SUPER_02_brands_and_road_cfg.py` (`# VERSION ID: 01 -> 02`) : vérifier `gravity_weight` (`1.70` sur `ING Longchamp` / `Färm Uccle`, `1.00` sur neutres), `true_canopy_ratio` excluant les polygones non-verts de `>= 2500 m2`, et l'agrégation `H3_RES10_RING3`.
+   - `tests/reg/valhalla/test_REG_VAL_08_routing_stratum_and_be_calibration.py` (`# VERSION ID: 02 -> 03`) : aligner le compteur total de tuples (`789`) et la répartition `(43, 136, 186, 424)` des strates suite à l'ajout des `56` nouveaux tuples.
+3. **Tollgate QA & Exécution sur `uccle_churchill` et `brussels` (`aliases="12,19,21"`)** :
+   - Exécuter `python tools/sync_headers.py && make tree && make check-q` $\rightarrow$ **`4/4 OK`** (`104 passed`).
+   - Exécuter :
+     `make activate aliases="12,19,21" toi=uccle_churchill dataset=uccle_churchill && make etl`
+     `make activate aliases="12,19,21" toi=brussels dataset=brussels && make etl`
+   - Consigner tous les tableaux statistiques obtenus sur `brussels` dans **`tmp/audit_report_lot9a_upstream_hygiene_12_19_21.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_lot9a_upstream_hygiene_12_19_21.md -->` / `<!-- VERSION ID: 01 -->`) et relancer `python tools/sync_headers.py && make tree && make check-q` (**`4/4 OK`**).
+================================================================================
+<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+
+================================================================================
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE CIBLÉES PAR OM (FAST-TRACK SUR TUXEDO2)
+================================================================================
+Pour valider chaque brique directement sur `tuxedo2` dans `/app` (sans étudier les rapports ASCII avant la fin de l'OM #8), exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes, le contrôle QA global et le smoke-run correspondant à l'OM actif (en couplant explicitement `toi=<cible> dataset=<cible>`, protégé par le garde-fou bloquant d'inclusion BBOX `toi` $\subseteq$ `dataset` `[GLOBAL-CFG-2]` / `[TOOL-DEVEX-05]`) :
+
+| OM | Périmètre DAG (`aliases`) | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Smoke-Run ETL Ciblé (génère Parquets & Rapports sans les lire) |
+| :--- | :--- | :--- | :--- | :--- |
+| **OM #1** | `aliases="0"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_DL_01 or GLOBAL_ARC_04 or GLOBAL_ARC_31"` | `make activate aliases="0" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #2** | `aliases="10-12"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_H3_SCH_01 or REG_FLT or REG_GEO_04"` | `make activate aliases="10-12" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #3** | `aliases="15"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_DL_01_division or REG_H3_OVL_01"` | `make activate aliases="15" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #4A** | `aliases="18"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_SUPER_01 or REG_H3_SCH_03"` | `make activate aliases="18" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #4B** | `aliases="19"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_SUPER_01"` | `make activate aliases="19" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #5** | `aliases="20,21"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_SUPER_01 or REG_H3_SCH_03"` | `make activate aliases="20,21" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #6** | `aliases="30-34"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_VAL_05 or GLOBAL_ARC_45"` | `make activate aliases="30-34" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #7** | `aliases="35-37"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_VAL_05 or REG_H3_SCH_02_03"` | `make activate aliases="35-37" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #8** | `aliases="38,52"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_VAL_05 or REG_WIDE_01 or REG_H3_SCH_03"` | `make activate aliases="38,52" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **SCALE-UP BRUSSELS** | `aliases="0-52"` | `python tools/sync_headers.py && make check-q` | `make test k="TOOL_DEVEX_05 or GLOBAL_CFG_02"` | `make activate aliases="0-52" toi=brussels dataset=brussels && make etl` |
+| **POST-OM #8** | **Audit Global Consolidé** | `python tools/sync_headers.py && make check-q` | `make test` | Lecture ciblée `data/runs/ISO_*/**/reports/*.txt` + requêtes DuckDB RO sur `.parquet` |
+
+================================================================================
+🛑 RÈGLES ABSOLUES & GARDES-FOUS (WORKFLOW NATIF AGY CLI SUR TUXEDO2 & RÈGLE DE L'EXISTANT)
+================================================================================
+- ÉDITION DIRECTE SUR LE DISQUE DANS `/app` VIA `agy` CLI (`--dangerously-skip-permissions`) :
+  - Opère directement sur les fichiers du dépôt dans `/app` sur `tuxedo2` (zéro logique tronquée `# ... reste du code ...`).
+  - Ne lis jamais les exports monolithiques `tmp/export_*.txt` ni `tmp/validation_ISO_*.txt` : consulte `tmp/repo_tree.txt` en une seule passe, inspecte uniquement les fichiers sources, contrats YAML, CSV, tests et rapports individuels `data/runs/ISO_*/**/reports/*.txt` ciblés par l'OM actif, et interroge les `.parquet` en lecture seule via DuckDB.
+  - Référence `make tree` & `make export` (`tools/export_codebase.py`) :
+    - `make tree [incl="..."] [excl="..."] [out="..."]` : raccourci pour `make export tree=1 all=1` énumérant l'intégralité du dépôt (`docs/v${VERSION}/yaml/`, `config/contracts/`, `config/csv/`, `config/ini/`, `core/`, `executors/`, `tools/`, `tests/`) dans `tmp/repo_tree.txt`. Synchronisé automatiquement aux 4 bornes de `make agy-inv` et `make agy-run`.
+    - `make export` (avec `tree=0`) reste une cible manuelle à la demande et n'est jamais invoquée automatiquement par `agy-inv` ni `agy-run`.
+  - Garde-fou d'inclusion spatiale BBOX (`[GLOBAL-CFG-2]` / `[TOOL-DEVEX-05]`) : lors de `make activate`, la BBOX du `dataset` sélectionné (ou déduit automatiquement du `toi` si `dataset=` est omis) doit couvrir 100 % de la BBOX du `toi` (`toi` $\subseteq$ `dataset`), sinon une `ValueError` taguée `[GLOBAL-CFG-2] [TOOL-DEVEX-05]` interrompt immédiatement l'activation.
+  - Rapport `.md` systématique : toute exécution `make agy-run om=<slug>` doit persister un rapport structuré `tmp/audit_report_<slug>.md` (ou `tmp/report_<slug>.md`) résumant les constats, les fichiers modifiés, le statut `4/4 OK` de `make check-q` et les métriques de validation.
+  - Fais suivre systématiquement toute édition de fichiers sur le disque par :
+    1. `python tools/sync_headers.py`
+    2. `make tree && make check-q` (qui appelle `tools/run_patches.py --check-q` et vérifie `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`)
+    3. Le smoke-run Fast-Track : `make activate aliases="..." toi=uccle_churchill dataset=uccle_churchill && make etl` (sauf OM purement documentaire/outillage `tools/`).
+- RÈGLE D'OR DE L'EXISTANT (CROISSANCE IN-PLACE PERMISE, ZÉRO FUSION) :
+  - **Interdiction formelle de fusionner des micro-fichiers existants entre eux** ou de toucher aux fichiers situés hors du périmètre fonctionnel de l'OM actif.
+  - **Liberté et obligation d'agrandir les fichiers existants *in-place*** : lorsqu'un fichier existant (`core/`, `executors/`, `core/sql/`, `tests/`, `tools/`) doit évoluer pour l'OM actif, enrichis-le directement sur place jusqu'aux plafonds fractals (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`) en vérifiant au préalable la marge `(MAXL - NL)` dans `tmp/repo_tree.txt` (édition à iso-lignes obligatoire pour les fichiers en zone `NEAR`).
+- PLAFONDS FRACTALS (`00_global.ini`) & RÈGLE STRICTE `DOSSIER == <dag_id>` (`[GLOBAL-ARC-31]`) :
+  - Plafonds de lignes : `PROD <= 350L` (`max_lines_python <= 400L`), `SQL <= 120L`, `TOOL <= 250L`, `TEST <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`.
+  - Mixins orthogonaux (`core/mixins/`, `executors/mixins/`, `tools/mixins/`) : `1 <= count(def) <= 4`, zéro `def` imbriqué, zéro héritage entre mixins frères.
+  - `core/utils/` : les fichiers à la racine (`core/utils/utils_*.py`) sont de pures façades (`0 def`), et chaque micro-module dans un sous-package (`core/utils/<pkg>/*.py`) doit compter entre `1` et `4` fonctions `def` maximum (`<= 350` lignes).
+  - Tout sous-dossier dans `core/mixins/` et `core/sql/` doit porter **exactement** le nom d'un `<dag_id>` actif de `dag.execution_order` (ou `base_*`). Zéro fichier `.sql` à plat dans `core/sql/`.
+  - Chaque fichier de test `tests/**/test_*.py` doit résider dans un sous-package thématique (`tests/<cat>/<subpkg>/test_*.py`, jamais à plat dans `tests/tool/` ou `tests/reg/`) et contenir strictement `1` méthode `def test_*` dans une classe `Test*` héritant de `BaseGeoETLTest` ou `BaseValhallaTest`.
+- EN-TÊTES 2 LIGNES OBLIGATOIRES (`DECOUPLED_MICRO_VERSIONING`) :
+  - L'en-tête de CHAQUE fichier (y compris `config/csv/*.csv`) doit contenir sur ses 2 premières lignes (ou après le shebang) son chemin exact (`# chemin/fichier.ext`) et `# VERSION ID: XX` (incrémenté à chaque modification et validé via `python tools/sync_headers.py`).
+- NOMENCLATURE `id`, TAGS `[GLOBAL-ARC-X]`/`[REG-X]`/`[TOOL-X]`, FAIL-FAST STRICT & BILINGUISME STRICT :
+  - Utilise exclusivement la clé primaire immuable `id` pour désigner une étape du DAG (interdiction de `idx`, `alias_XX__*`, `step_X`).
+  - Maintiens rigoureusement les tags `[GLOBAL-ARC-X]`, `[REG-X]`, `[GLOBAL-CFG-X]`, `[TOOL-X]` avec un alignement absolu Code/YAML/CSV/Tests/Tags.
+  - Fail-Fast strict : accès direct `config['clé']` obligatoire (interdiction absolue de `config.get('clé', 'defaut')` `[GLOBAL-ARC-25]`), chaque exception levée doit contenir un `[TAG]` explicite (`[GLOBAL-ARC-27]`, zéro `raise` nu ou `raise e`), et zéro commentaire en ligne dans les fichiers `.ini`.
+  - Bilinguisme strict : code, HTML, SQL, en-têtes documentaires des CSV, variables, commentaires et docstrings 100 % en anglais ; chat et champs `description` / `business_logic` des YAML en français.
+
+================================================================================
+🚀 MODE OPÉRATOIRE DE LA SESSION (EXÉCUTION DIRECTE SUR DISQUE VIA AGY CLI + RAPPORT .MD SYSTÉMATIQUE)
+================================================================================
+RÈGLE DE CACHE : Conserve strictement le même modèle et niveau de réflexion (`Argon + High`) du début à la fin d'un OM dans un fil de discussion dédié. Ne demande JAMAIS de changer de modèle ou de mode de réflexion en cours de session (invalidation du KV-Cache).
+
+Étape 1 : Diagnostic Ciblé & Plan d'Édition In-Place
+- Consulte `tmp/repo_tree.txt` en une seule passe pour vérifier les marges `(MAXL - NL)` et inspecte directement dans `/app` uniquement les fichiers du périmètre de l'OM actif.
+
+Étape 2 : Édition Directe sur le Disque dans `/app`
+- Applique directement les créations, modifications *in-place* et suppressions de fichiers dans `/app` en incrémentant le `# VERSION ID: XX` de chaque fichier modifié.
+
+Étape 3 : Synchronisation des En-têtes & Validation QA (`4/4 OK`)
+- Exécute systématiquement `python tools/sync_headers.py && make tree && make check-q` (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`) jusqu'à obtenir `4/4 OK`.
+
+Étape 4 : Smoke-Run Fast-Track, Rapport `.md` & Clôture de l'OM
+- Exécute le smoke-run Fast-Track de la Matrice (si étapes DAG impactées) et rédige systématiquement le rapport `tmp/audit_report_<om_slug>.md` (ou `tmp/report_<om_slug>.md`) résumant les constats, les fichiers impactés, le résultat `4/4 OK` de `make check-q` et la commande `git add -A && git commit -m "..."`.
+
+## Incident d'Interruption Prématurée & Achèvement du Lot 9A
+Lors de l'exécution précédente de `make agy-run om=lot9a_upstream_hygiene_12_19_21`, le processus `agy` s'est arrêté prématurément au bout de `313.25s` alors qu'une tâche était encore active (`1 task(s)` / `running`), avant la fin de l'exécution et la rédaction du rapport `tmp/audit_report_lot9a_upstream_hygiene_12_19_21.md`.
+
+Extrait exact du log PTY de l'interruption :
+```text
+● Editing 1 file (prompt_initio.txt) (ctrl+o to expand)
+  ● [15:15:11] LOG_FILE="tmp/agy_logs/v1.55_lot9a_upstream_hygiene_12_19_21_run_20261118_151054.thinking.log" rm -rf data/runs/ISO_20261118T144906_20... running
+  L'exécution des smoke-runs ETL sur brussels et uccle_churchill (aliases="12,19,21") est en cours en tâche de fond ; j'attends sa complétion pour extraire
+  les métriques de validation et
+
+--- [USAGE FIN] ---
+...
+Gemini 4 Argon · high · 1 task(s) · /tasks
+=== [TÉLÉMÉTRIE FIN] END=2026-11-18 15:16:07 | DURATION=313.25s | LOG=tmp/agy_logs/v1.55_lot9a_upstream_hygiene_12_19_21_run_20261118_151054.thinking.log | RAW=tmp/agy_logs/v1.55_lot9a_upstream_hygiene_12_19_21_run_20261118_151054.raw.log ===
+```
+
+**Exigences :**
+1. Analyse la cause de cet arrêt prématuré et choisis la meilleure solution technique afin que le processus ne s'interrompe plus jamais avant la fin réelle de l'exécution (ni côté runner/PTY ni côté exécution des commandes).
+2. Reprends et termine intégralement le Lot 9A (`lot9a_upstream_hygiene_12_19_21`), génère le rapport complet `tmp/audit_report_lot9a_upstream_hygiene_12_19_21.md` à partir des résultats sur `brussels` et valide avec `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK`).

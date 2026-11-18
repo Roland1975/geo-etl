@@ -1,5 +1,5 @@
 # tests/reg/super_entity/test_REG_SUPER_02_brands_and_road_cfg.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from core.logic_build_daas_index_res12 import BuildDaasIndexRes12Processor
 from core.parquet_contracts import ParquetContractValidator
@@ -60,6 +60,7 @@ class TestRegSuper02BrandsAndRoadCfg(SuperEntitySuiteMixin, BaseGeoETLTest):
             rows=[
                 {"id": "'lu_park'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POLYGON((649000 665030, 649080 665030, 649080 665090, 649000 665090, 649000 665030))'))::GEOMETRY('EPSG:3812')", "theme": "'base'", "type": "'land_use'", "misc": "{'name': 'Parc Brugmann', 'subtype': 'park', 'class': 'park', 'name_fr': 'Parc Brugmann', 'name_nl': 'Brugmannpark'}"},
                 {"id": "'lu_rail_corridor'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POLYGON((649100 665000, 649120 665000, 649120 665050, 649100 665050, 649100 665000))'))::GEOMETRY('EPSG:3812')", "theme": "'base'", "type": "'land_use'", "misc": "{'name': 'Ligne 124 SNCB', 'subtype': 'transportation', 'class': 'railway', 'name_fr': 'Ligne 124 SNCB', 'name_nl': 'Spoorlijn 124'}"},
+                {"id": "'lu_res_big'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "FALSE", "geometry": "ST_Multi(ST_GeomFromText('POLYGON((649200 665000, 649300 665000, 649300 665100, 649200 665100, 649200 665000))'))::GEOMETRY('EPSG:3812')", "theme": "'base'", "type": "'land_use'", "misc": "{'name': '', 'subtype': 'residential', 'class': 'residential', 'name_fr': '', 'name_nl': ''}"},
             ],
             resolutions=[8, 9],
             include_siblings=True,
@@ -123,17 +124,18 @@ class TestRegSuper02BrandsAndRoadCfg(SuperEntitySuiteMixin, BaseGeoETLTest):
         )
 
         brand_tiers = {
-            str(r[0]): (str(r[1]), float(r[2]), bool(r[3]))
+            str(r[0]): (str(r[1]), float(r[2]), float(r[3]), bool(r[4]))
             for r in self.db.execute(
-                "SELECT brand_label, affluence_tier, brand_score, is_chain FROM tmp_poi_brands_classified"
+                "SELECT brand_label, affluence_tier, brand_score, gravity_weight, is_chain FROM tmp_poi_brands_classified"
             ).fetchall()
         }
         for false_pos in ("Animo Studios", "Médi Vanderkindere", "Proxiparking", "La Casa Pasta"):
-            assert brand_tiers[false_pos] == ("neutral", 50.0, False)
-        assert brand_tiers["ING Longchamp"] == ("premium", 85.0, True)
-        assert brand_tiers["Färm Uccle"] == ("premium", 85.0, True)
+            assert brand_tiers[false_pos] == ("neutral", 50.0, 1.0, False)
+        assert brand_tiers["ING Longchamp"] == ("premium", 85.0, 1.7, True)
+        assert brand_tiers["Färm Uccle"] == ("premium", 85.0, 1.7, True)
+        assert proc_21.get_daas_variables_cfg()["affluence_brand_score"]["aggregation_scope"] == "H3_RES10_RING3"
 
         row_daas = self.db.execute(
-            "SELECT MAX(cobblestone_ratio), MIN(dist_rail_track_m) < 200.0 FROM out_super_magnet_idx_02"
+            "SELECT MAX(cobblestone_ratio), MIN(dist_rail_track_m) < 200.0, MAX(true_canopy_ratio) < 0.06 FROM out_super_magnet_idx_02"
         ).fetchone()
-        assert row_daas == (0.0, True)
+        assert row_daas == (0.0, True, True)

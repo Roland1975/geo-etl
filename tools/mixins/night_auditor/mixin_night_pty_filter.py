@@ -1,5 +1,5 @@
 # tools/mixins/night_auditor/mixin_night_pty_filter.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import re
 from typing import List, Set, Tuple
@@ -19,12 +19,18 @@ _BRAILLE_RE = re.compile(r"[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯�
 _CHROME_RE = re.compile(
     r"(?:esc to cancel|\? for shortcuts|└ Tip:|Tip:\s+To disable tips|Start your message with !|"
     r"toggle Show Tips|Press esc to interrupt|Use /fork to branch|external editor for long prompts|"
-    r"Antigravity CLI|Google AI Ultra|Gemini 4 Argon|▄▀▀|▀▀▀|^─{15,}$|^>\s*$|^/app$|^\[Pasted text)"
+    r"Antigravity CLI|Google AI Ultra|Gemini 4 Argon|▄▀▀|▀▀▀|^─{15,}$|^>\s*$|^/app$|^\[Pasted text|"
+    r"\b\d+\s+task\(s\)\s*·\s*/tasks\b)"
 )
 _TRANSIENT_RE = re.compile(
-    r"^(?:[○●]?\s*(?:Running|Using|Used|Thinking)\b|(?:Th)?inking\.{0,3}\s*\(|…?\s*\d+\s+more actions|"
+    r"^(?:[○●]?\s*(?:Running|Using|Used|Thinking)\b|[○●]\s*\[\d{2}:\d{2}:\d{2}\].*\brunning$|"
+    r"(?:Th)?inking\.{0,3}\s*\(|…?\s*\d+\s+more actions|"
     r"\d+\s+(?:tools|files|commands)\s*\(|Reading file\.{0,3}$|Working\.{0,3}$|Loading\.{0,3}$|"
     r"Generating\.{0,3}$|Running command\.{0,3}$)"
+)
+_ACTIVE_BG_TASK_RE = re.compile(
+    r"(?:[●○]\s*\[\d{2}:\d{2}:\d{2}\][^\n]*\brunning\b|\b[1-9]\d*\s+task\(s\)\s*·\s*/tasks\b)",
+    re.IGNORECASE,
 )
 _PARTIAL_THOUGHT_RE = re.compile(r"^(?:(?:○\s*)?(?:Th)?ought for\s+)?(\d+(?:\.\d+)?[ms](?:\s+\d+s)?\s*\(.+)$")
 _MILESTONE_RE = re.compile(r"^(?:[○▸]\s*Thought\b|[●✦]\s*(?:Ran|Explored|Edited|Created|Wrote)\b)")
@@ -50,13 +56,20 @@ class NightPtyFilterMixin:
         wait_usage_quota: bool = False,
         wait_full_silence: bool = False,
     ) -> bool:
-        """Evaluate whether the PTY stream has reached a ready prompt or quota table state."""
+        """Evaluate whether the PTY stream has reached a ready prompt or quota table state with zero active background tasks."""
         if not tail:
             return False
         if wait_usage_quota:
             return any(k in tail for k in ("Limit Remaining", "Quota:", "Quota available")) or elapsed >= 4.0
         if wait_full_silence:
             return True
+        sc_pos = tail.rfind("? for shortcuts")
+        p_pos = tail.rfind("\n>", 0, sc_pos) if sc_pos >= 0 else tail.rfind("\n>")
+        dock_slice = (
+            tail[p_pos:] if p_pos >= 0 else (tail[max(0, sc_pos - 450) :] if sc_pos >= 0 else "\n".join(tail.splitlines()[-8:]))
+        )
+        if _ACTIVE_BG_TASK_RE.search(dock_slice):
+            return False
         busy_pos = max(
             tail.rfind("esc to cancel"),
             tail.rfind("Working"),
@@ -64,9 +77,9 @@ class NightPtyFilterMixin:
             tail.rfind("Generating"),
         )
         if busy_pos >= 0:
-            return tail.rfind("? for shortcuts") > busy_pos
+            return sc_pos > busy_pos
         return (
-            "? for shortcuts" in tail
+            sc_pos >= 0
             or tail.endswith((">", "❯"))
             or any(">" in ln or "❯" in ln for ln in tail.splitlines()[-4:])
         )

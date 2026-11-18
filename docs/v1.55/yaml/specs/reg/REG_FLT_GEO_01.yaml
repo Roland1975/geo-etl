@@ -1,0 +1,11 @@
+# docs/v1.55/yaml/specs/reg/REG_FLT_GEO_01.yaml
+# VERSION ID: 02
+specifications:
+  - id: "REG-FLT-GEO-01"
+    perimeters:
+      - "build_entity_store"
+      - "filter_entity_store"
+    title: "Geometric Pruning (Building Minimum Area)"
+    description: "Rejette dès build_entity_store (avant le découpage H3 de build_entity_clipped_store) les bâtiments dont la surface totale au sol n'atteint pas le seuil configuré (building_min_area_m2 = 20.0)."
+    implementation: "ST_Area(geometry) >= building_min_area_m2"
+    test_binding: "test_REG_FLT_GEO_01_building_area.py"

@@ -1,5 +1,5 @@
 # tests/reg/valhalla/test_REG_VAL_07_knn_tuple_selection_and_no_shadowing.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import csv
 from pathlib import Path
@@ -31,12 +31,12 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
             if ln.strip() and not ln.lstrip().startswith("#")
         ]
         rows = list(csv.DictReader(csv_lines))
-        assert len(rows) == 733 and "knn_safety_margin" in rows[0]
+        assert len(rows) == 789 and "knn_safety_margin" in rows[0]
         s1_active = [r for r in rows if r["enabled"].lower() == "true" and int(r["knn_quota"]) > 0]
         s2_local = [r for r in rows if r["enabled"].lower() == "true" and int(r["knn_quota"]) == 0]
         assert len(s1_active) == 43 and all(int(r["knn_safety_margin"]) in (0, 1) for r in s1_active)
         assert sum(int(r["knn_quota"]) + int(r["knn_safety_margin"]) for r in s1_active) == 91
-        assert len(s2_local) == 114 and all(int(r["knn_safety_margin"]) == 0 for r in s2_local)
+        assert len(s2_local) == 136 and all(int(r["knn_safety_margin"]) == 0 for r in s2_local)
         assert "route_valhalla_sparse_res11.max_local_targets" not in self.config
         assert "probe_regional_macro_routes.max_macro_targets" not in self.config
         assert "probe_regional_macro_routes.macro_max_per_cat" not in self.config

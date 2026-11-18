@@ -1,5 +1,5 @@
 # tests/reg/super_entity/test_REG_SUPER_01_magnet_store_res12.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import get_stage_run_dir
@@ -114,12 +114,28 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
             f"FROM read_parquet('{pq_s_bld3d.as_posix()}') WHERE entity_id = 'bld_comm'"
         ).fetchone()
         assert lock_row == ("residential", "apartments", True, 2)
+        edu_row = self.db.execute(
+            f"SELECT primary_cat, secondary_cat FROM read_parquet('{pq_s_bld3d.as_posix()}') WHERE entity_id = 'bld_edu'"
+        ).fetchone()
+        assert edu_row == ("education", "school")
+        chimeric_cnt = self.db.execute(
+            f"SELECT COUNT(*) FROM read_parquet('{pq_s_bld3d.as_posix()}') "
+            f"WHERE raw_subtype IS NOT NULL AND raw_subtype NOT IN ('residential', 'unclassified', '<NULL>', '') "
+            f"AND secondary_cat IN ('house', 'apartments')"
+        ).fetchone()
+        assert chimeric_cnt == (0,)
+        dup_lu_cnt = self.db.execute(
+            f"SELECT COUNT(*) - COUNT(DISTINCT entity_id) FROM read_parquet('{pq_s_feat.as_posix()}') WHERE entity_role = 'LAND_USE'"
+        ).fetchone()
+        assert dup_lu_cnt == (0,)
         addr_defl_cnt = self.db.execute(
             f"SELECT COUNT(*) FROM read_parquet('{pq_s_feat.as_posix()}') WHERE entity_role = 'ADDRESS' AND house_number = '40'"
         ).fetchone()
         assert addr_defl_cnt is not None and int(addr_defl_cnt[0]) == 1
         assert (snap_dir / "reports" / "audit_facade_top_magnets.parquet").exists()
-        assert (snap_dir / "reports" / "01_report_top5_magnets_and_bosa_blindspots.txt").exists()
+        assert (snap_dir / "reports" / "audit_tuples_inventory_stage19.parquet").exists()
+        rep19_txt = (snap_dir / "reports" / "01_report_top5_magnets_and_bosa_blindspots.txt").read_text(encoding="utf-8")
+        assert "PROBE_ENTITY_ID_UNIQUENESS_AND_BOSA_PURITY" in rep19_txt
         stage_dirs["snap_facade_entities_res12"] = snap_dir
 
         run_compute_local_nuisances_res12(self.config, run_dir, "compute_local_nuisances_res12", stage_dirs)

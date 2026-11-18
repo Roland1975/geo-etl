@@ -1,5 +1,5 @@
 # core/mixins/build_daas_index_res12/mixin_daas_index_variables.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -88,13 +88,15 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
             lu_keys = set(get_top_level_struct_keys(str(res_lu[1]))) if res_lu else set()
             sub_e = "LOWER(COALESCE(CAST(misc.subtype AS VARCHAR), ''))" if "subtype" in lu_keys else "''::VARCHAR"
             cls_e = "LOWER(COALESCE(CAST(misc.class AS VARCHAR), ''))" if "class" in lu_keys else "''::VARCHAR"
+            has_nm_e = "COALESCE(has_name, FALSE)" if "has_name" in lu_cols else "FALSE"
             min_gr = float(self.config["build_daas_index_res12.min_unnamed_green_area_m2"])
             self.conn.execute(
                 f"CREATE OR REPLACE TEMP VIEW tmp_canopy_lu AS "
                 f"SELECT h3_cell::BIGINT AS h3_res9, ST_Area(geometry)::DOUBLE AS area_m2 FROM {lu_src} "
                 f"WHERE h3_cell > 0 AND geometry IS NOT NULL AND ("
-                f"{sub_e} IN ('park', 'recreation', 'protected', 'nature_reserve', 'forest') OR "
-                f"{cls_e} IN ('park', 'recreation', 'protected', 'nature_reserve', 'forest') OR ST_Area(geometry) >= {min_gr})"
+                f"{sub_e} IN ('park', 'recreation', 'protected', 'nature_reserve', 'forest', 'garden', 'horticulture') OR "
+                f"{cls_e} IN ('park', 'recreation', 'protected', 'nature_reserve', 'forest', 'garden', 'horticulture')) "
+                f"AND ({has_nm_e} OR ST_Area(geometry) >= {min_gr})"
             )
         else:
             self.conn.execute("CREATE OR REPLACE TEMP VIEW tmp_canopy_lu AS SELECT 0::BIGINT AS h3_res9, 0.0::DOUBLE AS area_m2 WHERE 1=0")

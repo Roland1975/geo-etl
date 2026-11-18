@@ -1,5 +1,5 @@
 # core/mixins/build_daas_index_res12/mixin_daas_index_reports.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -56,20 +56,21 @@ class DaasIndexReportsMixin:
         q_brands = (
             "SELECT COALESCE(NULLIF(TRIM(brand_label), ''), '<UNNAMED>')::VARCHAR AS brand_label, "
             "primary_cat::VARCHAR AS primary_cat, affluence_tier::VARCHAR AS tier, brand_score::DOUBLE AS score, "
+            "gravity_weight::DOUBLE AS gravity_weight, "
             "COUNT(*)::BIGINT AS poi_count, COUNT(DISTINCT h3_res9)::BIGINT AS res9_cells "
-            "FROM tmp_poi_brands_classified GROUP BY 1, 2, 3, 4 "
+            "FROM tmp_poi_brands_classified GROUP BY 1, 2, 3, 4, 5 "
             "ORDER BY (CASE WHEN tier != 'neutral' THEN 0 ELSE 1 END) ASC, poi_count DESC, brand_label ASC LIMIT 120"
         )
         self.conn.execute(
             f"COPY ({q_brands}) TO '{pq_brands.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
         )
         r2: List[Tuple[str, ...]] = [
-            (str(r[0]), str(r[1]), str(r[2]), f"{float(r[3]):.1f}", f"{int(r[4]):,}", f"{int(r[5]):,}")
+            (str(r[0]), str(r[1]), str(r[2]), f"{float(r[3]):.1f}", f"{float(r[4]):.2f}", f"{int(r[5]):,}", f"{int(r[6]):,}")
             for r in self.conn.execute(f"SELECT * FROM read_parquet('{pq_brands.as_posix()}')").fetchall()
         ]
         t2_str = format_ascii_table(
-            ("Brand / Chain Label", "Primary Category", "Tier", "Score", "POI Count", "Res 9 Cells"),
-            r2 or [("<NONE>", "-", "neutral", "50.0", "0", "0")],
+            ("Brand / Chain Label", "Primary Category", "Tier", "Score", "Gravity Weight", "POI Count", "Res 9 Cells"),
+            r2 or [("<NONE>", "-", "neutral", "50.0", "1.00", "0", "0")],
         )
         txt_brands.write_text(
             "\n".join([

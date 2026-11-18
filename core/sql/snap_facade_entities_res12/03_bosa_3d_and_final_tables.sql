@@ -1,5 +1,5 @@
 -- core/sql/snap_facade_entities_res12/03_bosa_3d_and_final_tables.sql
--- VERSION ID: 02
+-- VERSION ID: 03
 -- [REG-SUPER-01], [REG-WIDE-02] & [GLOBAL-ARC-50] BOSA anti-clone residential lock, 3D floor cascade & 3 GeoParquet tables.
 
 CREATE OR REPLACE TEMP TABLE tmp_bld_3d_enriched AS
@@ -23,19 +23,15 @@ WITH bosa_parsed AS (
     FROM tmp_poi_magnet_links WHERE building_id IS NOT NULL GROUP BY 1
 ), base_3d AS (
     SELECT b.entity_id, b.has_name, b.raw_subtype, b.raw_class, b.name_fr, b.name_nl, b.h3_r9, b.area_2d_m2, b.geometry,
-        CASE WHEN b.raw_subtype NOT IN ('unclassified', '<NULL>', '') THEN b.raw_subtype
-             WHEN COALESCE(ba.n_units, 0) >= {min_bosa_units_lock_res} OR COALESCE(ba.n_addrs, 0) >= {min_bosa_addrs_lock_res} THEN 'residential'
-             WHEN pi.poi_sub IS NOT NULL AND COALESCE(ba.n_units, 0) = 0 AND COALESCE(ba.n_addrs, 0) <= 1 THEN pi.poi_sub
-             WHEN COALESCE(ba.n_addrs, 0) > 0 THEN 'residential' ELSE 'unclassified' END AS primary_cat,
+        CASE WHEN b.raw_subtype NOT IN ('unclassified', '<NULL>', '') THEN b.raw_subtype WHEN COALESCE(ba.n_units, 0) >= {min_bosa_units_lock_res} OR COALESCE(ba.n_addrs, 0) >= {min_bosa_addrs_lock_res} THEN 'residential'
+             WHEN pi.poi_sub IS NOT NULL AND COALESCE(ba.n_units, 0) = 0 AND COALESCE(ba.n_addrs, 0) <= 1 THEN pi.poi_sub WHEN COALESCE(ba.n_addrs, 0) > 0 THEN 'residential' ELSE 'unclassified' END AS primary_cat,
         CASE WHEN b.raw_class NOT IN ('unclassified', '<NULL>', '') THEN b.raw_class
+             WHEN b.raw_subtype NOT IN ('residential', 'unclassified', '<NULL>', '') THEN b.raw_subtype
              WHEN COALESCE(ba.n_units, 0) >= {min_bosa_units_lock_res} OR COALESCE(ba.n_addrs, 0) >= {min_bosa_addrs_lock_res} THEN 'apartments'
              WHEN pi.poi_cls IS NOT NULL AND COALESCE(ba.n_units, 0) = 0 AND COALESCE(ba.n_addrs, 0) <= 1 THEN pi.poi_cls
-             WHEN COALESCE(ba.n_addrs, 0) > 0 AND COALESCE(ba.n_units, 0) >= {min_bosa_units_lock_res} THEN 'apartments'
              WHEN COALESCE(ba.n_addrs, 0) > 0 THEN 'house' ELSE 'unclassified' END AS secondary_cat,
         (b.raw_subtype IN ('unclassified', '<NULL>', '') AND (COALESCE(ba.n_units, 0) >= {min_bosa_units_lock_res} OR COALESCE(ba.n_addrs, 0) >= {min_bosa_addrs_lock_res}) AND pi.poi_sub IS NOT NULL)::BOOLEAN AS is_residential_locked,
-        COALESCE(ba.n_addrs, 0)::INTEGER AS n_addrs, COALESCE(ba.n_units, 0)::INTEGER AS n_units,
-        COALESCE(ba.bosa_st_fr, pi.poi_st_fr) AS bosa_street_fr, COALESCE(ba.bosa_st_nl, pi.poi_st_nl) AS bosa_street_nl,
-        COALESCE(ba.bosa_num, pi.poi_num) AS bosa_number, ba.bosa_unit, COALESCE(ba.bosa_pc, pi.poi_pc) AS bosa_postcode,
+        COALESCE(ba.n_addrs, 0)::INTEGER AS n_addrs, COALESCE(ba.n_units, 0)::INTEGER AS n_units, COALESCE(ba.bosa_st_fr, pi.poi_st_fr) AS bosa_street_fr, COALESCE(ba.bosa_st_nl, pi.poi_st_nl) AS bosa_street_nl, COALESCE(ba.bosa_num, pi.poi_num) AS bosa_number, ba.bosa_unit, COALESCE(ba.bosa_pc, pi.poi_pc) AS bosa_postcode,
         CASE WHEN ba.n_hundred_units >= 2 AND ba.max_hundred_floor IS NOT NULL THEN LEAST(25.0, ba.max_hundred_floor + 1.0) WHEN ba.max_pfx_floor IS NOT NULL THEN LEAST(25.0, ba.max_pfx_floor + 1.0) ELSE NULL END AS unit_decoded_floors,
         LEAST(12.0, GREATEST(2.0, CEIL(COALESCE(ba.n_units, 0) / GREATEST(1.5, b.area_2d_m2 / {gross_area_per_unit_m2})))) AS density_est_floors, b.raw_floors, b.raw_height_m
     FROM tmp_master_buildings b LEFT JOIN bosa_agg ba ON b.entity_id = ba.building_id LEFT JOIN poi_imp pi ON b.entity_id = pi.building_id

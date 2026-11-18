@@ -1,0 +1,19 @@
+# docs/v1.55/yaml/specs/reg/REG_VAL_08.yaml
+# VERSION ID: 01
+specifications:
+  - id: "REG-VAL-08"
+    perimeters:
+      - "build_road_magnets_res12"
+      - "prep_targets_0d_point"
+      - "prep_targets_1d_line"
+      - "prep_targets_2d_single_street"
+      - "prep_targets_2d_multi_street"
+      - "route_valhalla_sparse_res11"
+      - "probe_regional_macro_routes"
+      - "backprop_tt_edges_res12"
+      - "compute_tt_matrix_res12"
+      - "build_wide_feature_table_res12"
+    title: "Cross-CSV routing_stratum Bridge, Fail-Fast Stratum Validation & Belgium (BE) K-NN Quota Calibration"
+    description: "Unifie les CSV de routage et de tables larges (routing_tuples_cfg.csv, wide_isochrone_tuples_cfg.csv, wide_daas_kpis_cfg.csv, road_magnets_cfg.csv) via la colonne canonique routing_stratum (STRATUM_1_DAAS, STRATUM_2_MACRO, STRATUM_3_GRANULAR, STRATUM_0_NON_ROUTED), calibre les quotas K-NN nationaux Belgique (BE) sur STRATUM_1_DAAS (43 tuples, sum(knn_quota)=67, sum(knn_quota+knn_safety_margin)=91 par bloc Res 8 contre 212 précédemment), désactive STRATUM_3_GRANULAR (154 sous-tuples isolés à enabled=false, knn_quota=0) tout en conservant STRATUM_2_MACRO (114 tuples à enabled=true, knn_quota=0), et impose un contrôle fail-fast au chargement interdisant tout tuple STRATUM_1_DAAS à enabled=false ou knn_quota<1 ainsi que toute émission de colonnes isochrones individuelles vides en étape 52 pour des tuples à knn_quota=0."
+    implementation: "config/csv/routing_tuples_cfg.csv, config/csv/wide_isochrone_tuples_cfg.csv, config/csv/wide_daas_kpis_cfg.csv, config/csv/road_magnets_cfg.csv, core/mixins/base_processor/mixin_relation_introspection.py, core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py & core/sql/build_wide_feature_table_res12/01_selected_tuples_and_spine.sql"
+    test_binding: "test_REG_VAL_08_routing_stratum_and_be_calibration.py"
