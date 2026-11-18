@@ -1,5 +1,5 @@
 # executors/exec_probe_regional_macro_routes.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 class ProbeRegionalMacroRoutesExecutor(BaseExecutor):
     """
-    [REG-VAL-05], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
+    [REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
     DAG Stage 36: Regional Macro K-NN Routes & Multimodal Hub Probes at H3 Res 9.
     """
 
@@ -45,7 +45,6 @@ class ProbeRegionalMacroRoutesExecutor(BaseExecutor):
         try:
             _ = self.config[f"{self.dag_id}.routing_tuples_cfg_csv"]
             _ = self.config[f"{self.dag_id}.valhalla_api_urls"]
-            _ = self.config[f"{self.dag_id}.macro_max_per_cat"]
             _ = self.config[f"{self.dag_id}.central_hub_lat"]
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}")

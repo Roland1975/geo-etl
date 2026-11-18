@@ -1,5 +1,5 @@
 # core/logic_route_valhalla_sparse_res11.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
@@ -25,7 +25,7 @@ __all__ = ["RouteValhallaSparseRes11Processor"]
 
 class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor):
     """
-    [REG-VAL-05], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31],
+    [REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31],
     [GLOBAL-ARC-36], [GLOBAL-ARC-39], [GLOBAL-ARC-43], [GLOBAL-ARC-44], [GLOBAL-ARC-45],
     [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
     Sparse H3 Res 11 Dual-Valhalla Matrix Router with d=0 Mathematical Short-Circuit.
@@ -141,11 +141,6 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         t2d_s1 = _ensure_rel(targets_2d_s1_expr, "tmp_empty_35_t2d_s1", ParquetContractValidator.get_targets_2d_single_street_contract())
         t2d_sn = _ensure_rel(targets_2d_sn_expr, "tmp_empty_35_t2d_sn", ParquetContractValidator.get_targets_2d_multi_street_contract())
 
-        max_loc = (
-            int(self.config["route_valhalla_sparse_res11.max_local_targets"])
-            if "route_valhalla_sparse_res11.max_local_targets" in self.config
-            else 220
-        )
         s1 = (_SPARSE_SQL_DIR / "01_unify_targets_and_blocks.sql").read_text(encoding="utf-8")
         self.conn.execute(
             self.render_sql(
@@ -155,7 +150,6 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
                 targets_1d_expr=t1d_s,
                 targets_2d_s1_expr=t2d_s1,
                 targets_2d_sn_expr=t2d_sn,
-                max_local_targets=max_loc,
             )
         )
         n_anchors = self.conn.execute("SELECT COUNT(*) FROM tmp_unique_target_anchors_res11").fetchone()

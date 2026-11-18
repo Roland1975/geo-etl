@@ -1,0 +1,289 @@
+# docs/v1.54/prompt_initio.txt
+# VERSION ID: 33
+================================================================================
+[ META-PROMPT INITIO : REFONTE DATA-DRIVEN *_cfg.csv EN 8 OM & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
+================================================================================
+Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
+
+Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables `config/csv/*_cfg.csv`, les spécifications `docs/v1.54/yaml/` (`docs/v${VERSION}/yaml/`), `config/ini/00_global.ini` et `meta_prompt.yaml` constituent l'Unique Source de Vérité (SSOT).
+
+================================================================================
+>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+# ORDRE DE MISSION — LOT 7 (`lot_7_knn_driven_valhalla`) : PILOTAGE 100 % CSV DU ROUTAGE K-NN VALHALLA (`knn_quota` + `knn_safety_margin`), VARIANTE B ANTI-SHADOWING (`35`–`37`), ACTIVATION STRATE 1 (43 TUPLES) & SUPPRESSION DES PLAFONDS STATIQUES `.ini`
+
+## 0. Mode Opératoire, Détection Dynamique de Version & Règles d'Exécution
+- **Détection dynamique de version** : détecter `${VERSION}` dynamiquement depuis `docs/v*/` (`docs/v1.54/` actuellement via `detect_latest_version(Path("docs"))` / `get_latest_doc_version()`), sans jamais coder en dur un numéro de version dans le code ou les tests.
+- **Mode ÉDITION IN-PLACE CHIRURGICALE sur `/app` + Livrable `.md` obligatoire** :
+  - Respect strict des plafonds fractals (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`).
+  - **Vigilance maximale sur les fichiers `NEAR` (édition à iso-lignes ou réduction)** :
+    - `core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql` (`117/120L`, marge `3L` $\rightarrow$ cible `~112L <= 120L`),
+    - `core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql` (`117/120L`, marge `3L` $\rightarrow$ cible `~114L <= 120L`),
+    - `core/logic_probe_regional_macro_routes.py` (`341/350L`, marge `9L` $\rightarrow$ la suppression de `macro_max_per_cat` et `max_macro_targets` ramène le fichier à `337/350L`).
+  - Incrémenter `# VERSION ID: XX` (ou `-- VERSION ID: XX` / `; VERSION ID: XX`) sur chaque fichier modifié, puis exécuter systématiquement `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK` sur les **`103` tests unitaires et méta-tests SSOT**).
+  - **Périmètre intouché** : ne pas modifier la structure de l'étape `38` (`compute_tt_matrix_res12`) ni les `macro_cat_*` de l'étape `52` (`build_wide_feature_table_res12`).
+  - **Rédiger impérativement** le rapport de clôture complet dans **`tmp/audit_report_lot_7_knn_driven_valhalla.md`**.
+
+---
+
+## 1. Chantier 1 — Refonte 100 % CSV de `config/csv/routing_tuples_cfg.csv` (Option A : Strate 1 Active + `knn_safety_margin`)
+
+1. **`config/csv/routing_tuples_cfg.csv` (`758 L` $\rightarrow$ `# VERSION ID: 01 -> 02`)** :
+   - **Documentation d'en-tête (`# [BUSINESS RULES & ENUMS DICTIONARY]`, 100 % en anglais `[STRICT_BILINGUALISM]`)** :
+     Ajouter l'entrée `4. knn_quota & knn_safety_margin:` documentant que `knn_quota > 0` active le routage K-NN Valhalla pour le `tuple_slug` (Option A : 43 tuples de Strate 1 actifs, Strates 2/3 à `knn_quota = 0`) et que `knn_safety_margin` est la marge entière ajoutée à `knn_quota` lors de la présélection euclidienne par `(block_res8, tuple_slug)` en amont de `/sources_to_targets` pour absorber les détours topologiques entre le barycentre `block_res8` et chaque `origin_res11` `[REG-VAL-07]`.
+   - **Insertion de la colonne `knn_safety_margin` immédiatement après `knn_quota` (20 colonnes au total)** :
+     ```csv
+     tuple_slug,entity_role,primary_cat,secondary_cat,geom_family,entry_strategy,compute_perim_dist,base_target_res,s1_facade_tiers,sn_perim_tiers,area_overflow_m2,overflow_target_res,walk_s_m,bike_s_m,tc_s_m,auto_s_m,knn_quota,knn_safety_margin,enabled,code_entrypoint
+     ```
+   - **Paramétrage des 733 lignes selon l'Option A** :
+     - **Strate 1 — Les `43` `tuple_slug` alimentant l'étape `38` (`wide_daas_kpis_cfg.csv`)** :
+       Conserver `enabled = true`, conserver leur `knn_quota > 0` actuel (`3`, `4` ou `6`) et fixer **`knn_safety_margin = 1`** sur ces **43 `tuple_slug`** exactement :
+       1. *Transports publics (7)* : `stop_stib__stop_bus` (`4`), `stop_de_lijn__stop_bus` (`4`), `stop_tec__stop_bus` (`4`), `stop_stib__stop_tram` (`4`), `stop_stib__stop_metro` (`4`), `stop_sncb__stop_rail` (`4`), `lu_transportation__railway` (`4`).
+       2. *Accès réseau routier (4)* : `highway_motorway_onramp` (`6`), `highway_motorway_axis` (`6`), `highway_primary_road` (`6`), `highway_secondary_road` (`6`).
+       3. *Parcs & espaces récréatifs (8)* : `lu_park__park` (`4`), `lu_park__dog_park` (`3`), `lu_park__village_green` (`3`), `lu_recreation__pitch` (`3`), `lu_recreation__playground` (`3`), `lu_recreation__recreation_ground` (`3`), `lu_recreation__stadium` (`3`), `lu_recreation__track` (`3`).
+       4. *Éducation & campus (14)* : `lu_education__college` (`3`), `lu_education__education` (`3`), `lu_education__kindergarten` (`3`), `lu_education__school` (`3`), `lu_education__schoolyard` (`3`), `lu_education__university` (`3`), `bld_education__college` (`3`), `bld_education__college_university` (`3`), `bld_education__elementary_school` (`3`), `bld_education__high_school` (`3`), `bld_education__kindergarten` (`3`), `bld_education__place_of_learning` (`3`), `bld_education__school` (`3`), `bld_education__university` (`3`).
+       5. *Santé — Hôpitaux & Pharmacies (4)* : `poi_hospital__hospital` (`6`), `lu_medical__hospital` (`6`), `bld_medical__hospital` (`6`), `poi_pharmacy_and_drug_store__pharmacy` (`4`).
+       6. *Alimentation quotidienne & Gravité de Hansen (4)* : `poi_convenience_store__convenience_store` (`4`), `poi_food_and_beverage_store__grocery_store` (`4`), `poi_casual_eatery__bakery` (`4`), `poi_restaurant__restaurant` (`4`).
+       7. *Mairies / Souveraineté (2)* : `poi_government_office__town_hall` (`6`), `poi_government_office__government_office` (`6`).
+     - **Strates 2 & 3 — Les `268` autres `tuple_slug` ayant initialement `enabled = true` et `knn_quota > 0`** :
+       Fixer **`knn_quota = 0`** et **`knn_safety_margin = 0`**, tout en conservant **`enabled = true`** (préservant l'extraction géométrique `31..34` et l'indexation locale `52`).
+     - **Les `422` `tuple_slug` déjà à `enabled = false` et `knn_quota = 0`** :
+       Fixer **`knn_safety_margin = 0`**.
+
+---
+
+## 2. Chantier 2 — Refonte du Moteur K-NN (`35`, `36`, `37`) : Variante B, Anti-Shadowing & Zéro Plafond `.ini`
+
+### A. Étape `35` (`route_valhalla_sparse_res11`)
+
+1. **`core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql` (`117/120L` $\rightarrow$ `~112/120L`, `-- VERSION ID: 01 -> 02`)** :
+   - Taguer l'en-tête avec `[REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-49]`.
+   - Dans `tmp_unified_entity_targets` :
+     - Extraire `COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) AS knn_quota` et `COALESCE(TRY_CAST(TRIM(cfg.knn_safety_margin) AS INTEGER), 0) AS knn_safety_margin`.
+     - Filtrer strictement sur :
+       `WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) > 0 AND u.anchor_res11 IS NOT NULL AND u.anchor_res11 > 0;`
+   - Conserver intactes `tmp_unique_target_anchors_res11`, `tmp_shortcircuit_d0_edges_res11` et `tmp_sparse_block_srcs_flat`.
+   - Réécrire `tmp_sparse_block_tgts_flat` selon la **Variante B + Règle 2** (sans `dist_blk_m <= max_m`, sans `primary_slug`, et sans `{max_local_targets}`) :
+     ```sql
+     CREATE OR REPLACE TEMP TABLE tmp_sparse_block_tgts_flat AS
+     WITH blk_centers AS (
+         SELECT block_res8, AVG(x_3812) AS bx, AVG(y_3812) AS by FROM tmp_sparse_origins GROUP BY 1
+     ),
+     best_ent_anchor AS (
+         SELECT bc.block_res8, u.tuple_slug, u.entity_id, u.anchor_res11::BIGINT AS target_res11,
+             u.lon, u.lat, u.walk_max_s, u.bike_max_s, u.tc_max_s, u.auto_max_s, u.knn_quota, u.knn_safety_margin,
+             (u.x_3812 - bc.bx)*(u.x_3812 - bc.bx) + (u.y_3812 - bc.by)*(u.y_3812 - bc.by) AS d2
+         FROM blk_centers bc CROSS JOIN tmp_unified_entity_targets u
+         QUALIFY row_number() OVER (PARTITION BY bc.block_res8, u.tuple_slug, u.entity_id ORDER BY d2 ASC, u.anchor_res11 ASC) = 1
+     ),
+     knn_per_tuple AS (
+         SELECT * FROM best_ent_anchor
+         QUALIFY row_number() OVER (PARTITION BY block_res8, tuple_slug ORDER BY d2 ASC, entity_id ASC, target_res11 ASC) <= knn_quota + knn_safety_margin
+     )
+     SELECT block_res8::BIGINT AS block_res8, target_res11::BIGINT AS target_res11,
+         FIRST(lon)::DOUBLE AS lon, FIRST(lat)::DOUBLE AS lat,
+         BOOL_OR(walk_max_s > 0 OR tc_max_s > 0)::BOOLEAN AS elig_walk,
+         BOOL_OR(bike_max_s > 0)::BOOLEAN AS elig_bike,
+         BOOL_OR(auto_max_s > 0)::BOOLEAN AS elig_auto
+     FROM knn_per_tuple
+     WHERE (walk_max_s > 0 OR tc_max_s > 0 OR bike_max_s > 0 OR auto_max_s > 0)
+     GROUP BY 1, 2
+     ORDER BY block_res8 ASC, MIN(d2) ASC, target_res11 ASC;
+     ```
+
+2. **`core/sql/route_valhalla_sparse_res11/02_finalize_sparse_edges.sql` (`86/120L` $\rightarrow$ `~98/120L`, `-- VERSION ID: 01 -> 02`)** :
+   - Taguer l'en-tête avec `[REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]`.
+   - Éliminer le bug d'écrasement post-Valhalla où `slug_rk` était partitionné par `t.primary_slug` :
+     - Après `dedup`, ajouter les CTEs :
+       1. `ent_cand` : joint `dedup d` et `tmp_unified_entity_targets u ON d.target_res11 = u.anchor_res11` en calculant `tuple_mode_max_s = CASE d.mode WHEN 'pedestrian' THEN GREATEST(u.walk_max_s, u.tc_max_s) WHEN 'bicycle' THEN u.bike_max_s ELSE u.auto_max_s END` et filtrant sur `tuple_mode_max_s > 0`,
+       2. `ent_ranked` : agrège par `(origin_res11, mode, tuple_slug, entity_id)` (`MIN(travel_time_sec) AS ent_min_tt`, `MIN(network_dist_m) AS ent_min_dist`, `MAX(knn_quota) AS knn_quota`) et calcule `tuple_rk = row_number() OVER (PARTITION BY origin_res11, mode, tuple_slug ORDER BY ent_min_tt ASC, ent_min_dist ASC, entity_id ASC)::INTEGER`,
+       3. `target_eval` : joint `ent_cand c` et `ent_ranked r` sur `(origin_res11, mode, tuple_slug, entity_id)` et agrège par `(origin_res11, target_res11, mode)` :
+          `MIN(r.tuple_rk)::INTEGER AS best_tuple_rk`,
+          `BOOL_OR(c.travel_time_sec <= c.tuple_mode_max_s OR r.tuple_rk <= r.knn_quota)::BOOLEAN AS is_tuple_accepted`.
+     - Dans `enriched` (`LEFT JOIN target_eval te ON d.origin_res11 = te.origin_res11 AND d.target_res11 = te.target_res11 AND d.mode = te.mode`), exposer `COALESCE(te.best_tuple_rk, 999999)::INTEGER AS slug_rk` et `(d.is_short_circuit_d0 OR COALESCE(te.is_tuple_accepted, FALSE))::BOOLEAN AS is_accepted` tout en conservant intactes les 12 colonnes de `tmp_all_candidate_edges_res11` pour `mixin_valhalla_sparse_audit.py`.
+
+3. **Suppression de `max_local_targets` (`.ini`, `.yaml`, `.py`)** :
+   - **`config/ini/route_valhalla_sparse_res11.ini` (`40 -> 39L`, `; VERSION ID: 02 -> 03`)** : supprimer `max_local_targets = 250` et ajouter `[REG-VAL-07]` au commentaire de `routing_tuples_cfg_csv`.
+   - **`docs/v1.54/yaml/pipeline/route_valhalla_sparse_res11.yaml` (`52 -> 49L`, `# VERSION ID: 02 -> 03`)** : retirer l'entrée `route_valhalla_sparse_res11.max_local_targets` de `ini_keys` et mentionner `knn_safety_margin` + `[REG-VAL-07]` dans `description` et `business_logic`.
+   - **`core/logic_route_valhalla_sparse_res11.py` (`278 -> 272L`, `# VERSION ID: 01 -> 02`)** : ajouter `[REG-VAL-07]` au docstring de classe, supprimer `max_loc` (lignes 144–148) et supprimer `max_local_targets=max_loc` de `self.render_sql(s1, ...)` (ligne 158) pour satisfaire `test_GLOBAL_ARC_30_perimeters_sync.py`.
+
+---
+
+### B. Étape `36` (`probe_regional_macro_routes`)
+
+1. **`core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql` (`117/120L` $\rightarrow$ `~114/120L`, `-- VERSION ID: 02 -> 03`)** :
+   - Taguer l'en-tête avec `[REG-VAL-05], [REG-VAL-06], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-49]`.
+   - Dans `tmp_macro_entity_targets` (`classified`) :
+     - Inclure `'bld_medical__hospital'` dans `WHEN u.tuple_slug IN ('poi_hospital__hospital', 'lu_medical__hospital', 'bld_medical__hospital') THEN 'hospital'`.
+     - Extraire `COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) AS knn_quota` et `COALESCE(TRY_CAST(TRIM(cfg.knn_safety_margin) AS INTEGER), 0) AS knn_safety_margin`.
+     - Filtrer sur `WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) > 0 AND u.target_res11 IS NOT NULL AND u.target_res11 > 0`.
+     - Exposer `MAX(knn_quota) AS knn_quota, MAX(knn_safety_margin) AS knn_safety_margin` dans le `SELECT` final de `tmp_macro_entity_targets`.
+   - Conserver `tmp_macro_unique_targets` et `tmp_macro_srcs_flat`.
+   - Réécrire `tmp_macro_tgts_flat` selon la **Variante B** directement sur `tmp_macro_entity_targets` (sans `tmp_macro_unique_targets`, sans `{macro_cat_max}` et sans `{max_macro_targets}`) :
+     ```sql
+     CREATE OR REPLACE TEMP TABLE tmp_macro_tgts_flat AS
+     WITH blk_centers AS (
+         SELECT block_res8, AVG(x_3812) AS bx, AVG(y_3812) AS by FROM tmp_macro_sampled_parents GROUP BY 1
+     ),
+     best_ent_anchor AS (
+         SELECT b.block_res8, e.tuple_slug, e.entity_id, e.target_res11, e.lon, e.lat,
+             e.knn_quota, e.knn_safety_margin, e.elig_walk, e.elig_bike, e.elig_auto,
+             (e.x_3812 - b.bx)*(e.x_3812 - b.bx) + (e.y_3812 - b.by)*(e.y_3812 - b.by) AS d2
+         FROM blk_centers b CROSS JOIN tmp_macro_entity_targets e
+         QUALIFY row_number() OVER (PARTITION BY b.block_res8, e.tuple_slug, e.entity_id ORDER BY d2 ASC, e.target_res11 ASC) = 1
+     ),
+     knn_per_tuple AS (
+         SELECT * FROM best_ent_anchor
+         QUALIFY row_number() OVER (PARTITION BY block_res8, tuple_slug ORDER BY d2 ASC, entity_id ASC, target_res11 ASC) <= knn_quota + knn_safety_margin
+     )
+     SELECT block_res8::BIGINT AS block_res8, target_res11::BIGINT AS target_res11,
+         FIRST(lon)::DOUBLE AS lon, FIRST(lat)::DOUBLE AS lat,
+         BOOL_OR(elig_walk)::BOOLEAN AS elig_walk, BOOL_OR(elig_bike)::BOOLEAN AS elig_bike, BOOL_OR(elig_auto)::BOOLEAN AS elig_auto
+     FROM knn_per_tuple GROUP BY 1, 2
+     ORDER BY block_res8 ASC, MIN(d2) ASC, target_res11 ASC;
+     ```
+
+2. **Suppression de `macro_max_per_cat` et `max_macro_targets` (`.ini`, `.yaml`, `.py`)** :
+   - **`config/ini/probe_regional_macro_routes.ini` (`41 -> 39L`, `; VERSION ID: 02 -> 03`)** : supprimer `macro_max_per_cat = 6` et `max_macro_targets = 250`, et ajouter `[REG-VAL-07]`.
+   - **`docs/v1.54/yaml/pipeline/probe_regional_macro_routes.yaml` (`49 -> 46L`, `# VERSION ID: 01 -> 02`)** : retirer `probe_regional_macro_routes.macro_max_per_cat` de `ini_keys` et mentionner `knn_quota` + `knn_safety_margin` `[REG-VAL-07]`.
+   - **`executors/exec_probe_regional_macro_routes.py` (`101 -> 100L`, `# VERSION ID: 01 -> 02`)** : supprimer `_ = self.config[f"{self.dag_id}.macro_max_per_cat"]` (ligne 48).
+   - **`core/logic_probe_regional_macro_routes.py` (`341 -> 337L`, `# VERSION ID: 02 -> 03`)** : ajouter `[REG-VAL-07]` au docstring, supprimer `cat_max` et `mac_max` (lignes 180–181) ainsi que `macro_cat_max=cat_max` et `max_macro_targets=mac_max` dans `self.render_sql(s1, ...)` (lignes 191–192).
+
+---
+
+### C. Étape `37` (`backprop_tt_edges_res12`)
+
+1. **`core/sql/backprop_tt_edges_res12/01_prepare_backprop_targets.sql` (`79/120L` $\rightarrow$ `~92/120L`, `-- VERSION ID: 02 -> 03`)** :
+   - Taguer l'en-tête avec `[REG-VAL-05], [REG-VAL-06], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-49]`.
+   - Créer `tmp_bp_enriched_targets` (filtrée sur `LOWER(TRIM(cfg.enabled)) = 'true' AND COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) > 0 AND u.anchor_res11 IS NOT NULL AND u.anchor_res11 > 0` et `target_res12 IS NOT NULL AND target_res12 > 0`).
+   - Matérialiser `tmp_bp_target_nodes` par `GROUP BY target_res11, target_res12` depuis `tmp_bp_enriched_targets` (conservant la même structure pour `base_res12`, `transit_synth` et `tmp_bp_origin_stop_access`).
+   - Matérialiser en complément **`tmp_bp_tuple_quotas`** au grain `(target_res12, tuple_slug)` :
+     ```sql
+     CREATE OR REPLACE TEMP TABLE tmp_bp_tuple_quotas AS
+     SELECT
+         target_res12,
+         tuple_slug,
+         MAX(walk_max_s)::INTEGER AS walk_max_s,
+         MAX(bike_max_s)::INTEGER AS bike_max_s,
+         MAX(tc_max_s)::INTEGER AS tc_max_s,
+         MAX(auto_max_s)::INTEGER AS auto_max_s,
+         MAX(knn_quota)::INTEGER AS knn_quota
+     FROM tmp_bp_enriched_targets
+     GROUP BY 1, 2;
+     ```
+
+2. **`core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql` (`81/120L` $\rightarrow$ `~94/120L`, `-- VERSION ID: 01 -> 02`)** :
+   - Taguer l'en-tête avec `[REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]`.
+   - Dans `all_res12`, dédupliquer les candidats par `(origin_res12, target_res12, mode)` (`MIN(travel_time_sec) AS travel_time_sec, MIN(network_dist_m) AS network_dist_m`) sous `WHERE travel_time_sec <= {max_edge_tt_sec}`.
+   - Dans `ranked_res12`, joindre `all_res12 a` avec `tmp_bp_tuple_quotas q ON a.target_res12 = q.target_res12` (filtré sur l'éligibilité modale du tuple `q` pour `a.mode`) et calculer le rang par **vrai `(a.origin_res12, a.mode, q.tuple_slug)`** :
+     `row_number() OVER (PARTITION BY a.origin_res12, a.mode, q.tuple_slug ORDER BY a.travel_time_sec ASC, a.network_dist_m ASC, a.target_res12 ASC)::INTEGER AS slug_rk`.
+   - Retenir dans `{out_edges_table}` les arêtes vérifiant `travel_time_sec <= tuple_mode_max_s OR slug_rk <= tuple_knn_quota`, dédupliquées par `GROUP BY origin_res12, target_res12, mode` et triées par `ORDER BY origin_res12 ASC, target_res12 ASC, mode ASC`.
+
+---
+
+## 3. Chantier 3 — Sacralisation Bijective SSOT (`GLOBAL-ARC-30`) : Spec YAML `REG_VAL_07.yaml` (`<= 45L`) & Test `1:1` (`<= 250L`)
+
+1. **Créer `docs/v1.54/yaml/specs/reg/REG_VAL_07.yaml` (`16/45L`)** :
+   ```yaml
+   specifications:
+     - id: "REG-VAL-07"
+       perimeters:
+         - "route_valhalla_sparse_res11"
+         - "probe_regional_macro_routes"
+         - "backprop_tt_edges_res12"
+       title: "CSV-Driven Per-Tuple K-NN Selection, Pre-Deduplication Anti-Shadowing & Zero Static Target Caps"
+       description: "Pilote la sélection des cibles envoyées à Valhalla exclusivement par les colonnes knn_quota et knn_safety_margin de routing_tuples_cfg.csv (Option A : 43 tuples Strate 1 à knn_quota > 0, Strates 2/3 à knn_quota = 0), applique la Variante B (1 meilleure entrée anchor_res11 par (block_res8, tuple_slug, entity_id) puis sélection des knn_quota + knn_safety_margin entités distinctes par (block_res8, tuple_slug) avant déduplication géométrique par target_res11), supprime le filtrage par rayon dist_blk_m <= max_m et les plafonds statiques max_local_targets / max_macro_targets / macro_max_per_cat, et évalue le rang K-NN post-Valhalla par vrai tuple_slug sans écrasement par primary_slug."
+       implementation: "config/csv/routing_tuples_cfg.csv, config/ini/route_valhalla_sparse_res11.ini, config/ini/probe_regional_macro_routes.ini, core/logic_route_valhalla_sparse_res11.py, core/logic_probe_regional_macro_routes.py, core/sql/route_valhalla_sparse_res11/*.sql, core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql & core/sql/backprop_tt_edges_res12/*.sql"
+       test_binding: "test_REG_VAL_07_knn_tuple_selection_and_no_shadowing.py"
+   ```
+
+2. **Mettre à jour `docs/v1.54/yaml/specs/reg/REG_VAL_05.yaml` (`19/45L`, `# VERSION ID: 12 -> 13`)** :
+   - Mentionner `knn_quota` + `knn_safety_margin` dans `description`.
+
+3. **Créer `tests/reg/valhalla/test_REG_VAL_07_knn_tuple_selection_and_no_shadowing.py` (`<= 250L`, `1` seule méthode `def test_*`, `# VERSION ID: 01`)** :
+   - Hérite de `BaseValhallaTest` (en utilisant exclusivement `self.given_table(...)` `[GLOBAL-ARC-28]`) et valide dans `test_REG_VAL_07_knn_tuple_selection_and_no_shadowing(self, mock_post: MagicMock) -> None` :
+     1. **Contrat CSV & INI** : présence de `knn_safety_margin` dans `config/csv/routing_tuples_cfg.csv`, exactement `43` tuples avec `enabled == 'true'` et `int(knn_quota) > 0` (tous à `int(knn_safety_margin) == 1`), `268` tuples avec `enabled == 'true'` et `int(knn_quota) == 0`, et absence de `route_valhalla_sparse_res11.max_local_targets`, `probe_regional_macro_routes.max_macro_targets` et `probe_regional_macro_routes.macro_max_per_cat` dans `self.config`.
+     2. **Exclusion des tuples `knn_quota = 0` & suppression de `dist_blk_m <= max_m`** : une cible `poi_bar__bar` (`enabled=true, knn_quota=0`) située à $10\text{ m}$ de l'origine n'est pas routée par l'étape `35`.
+     3. **Variante B sur polygone `2D` multi-entrées (`lu_park__park`, `knn_quota=4, knn_safety_margin=1`)** : un parc `park_1` doté de `3` entrées `anchor_res11` distinctes ne consomme que `1` rang d'entité (son entrée la plus proche du barycentre `block_res8`), permettant aux `4` autres parcs distincts (`park_2..park_5`) d'être tous sélectionnés et routés.
+     4. **Anti-Shadowing colocalisé (`35`, `36`, `37`) au-delà de `mode_max_s`** : lorsque `poi_hospital__hospital` (`knn_quota=6`), `poi_pharmacy_and_drug_store__pharmacy` (`knn_quota=4`) et `poi_government_office__town_hall` (`knn_quota=6`) partagent des cellules `target_res11` et que leurs temps de trajet excèdent `mode_max_s` (`travel_time_sec > mode_max_s`, avec 6 autres hôpitaux plus proches saturant le quota `poi_hospital__hospital`), les 4 pharmacies et les mairies colocalisées sont intégralement préservées dans `sparse_edges_res11.parquet` (`35`), `macro_edges_res9.parquet` (`36`) et `res12_tt_edges.parquet` (`37`).
+
+---
+
+## 4. Tollgate Final, Smoke-Run & Livrable `.md`
+1. Exécuter `python tools/sync_headers.py && make tree && make check-q` et obtenir **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST` — `103 passed`).
+2. Exécuter la suite de tests ciblée : `make test k="REG_VAL_05 or REG_VAL_06 or REG_VAL_07 or GLOBAL_ARC_30"`.
+3. Exécuter le smoke-run Fast-Track sur `uccle_churchill` :
+   `make activate aliases="30-52" toi=uccle_churchill dataset=uccle_churchill && make etl`
+   et vérifier dans les rapports générés (`35`, `36`, `37`, `38`, `52`) l'absence d'erreur et la cohérence des KPIs.
+4. Rédiger le rapport de clôture complet dans **`tmp/audit_report_lot_7_knn_driven_valhalla.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_lot_7_knn_driven_valhalla.md -->` / `<!-- VERSION ID: 01 -->`), puis relancer `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK`).
+================================================================================
+<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+
+================================================================================
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE CIBLÉES PAR OM (FAST-TRACK SUR TUXEDO2)
+================================================================================
+Pour valider chaque brique directement sur `tuxedo2` dans `/app` (sans étudier les rapports ASCII avant la fin de l'OM #8), exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes, le contrôle QA global et le smoke-run correspondant à l'OM actif (en couplant explicitement `toi=<cible> dataset=<cible>`, protégé par le garde-fou bloquant d'inclusion BBOX `toi` $\subseteq$ `dataset` `[GLOBAL-CFG-2]` / `[TOOL-DEVEX-05]`) :
+
+| OM | Périmètre DAG (`aliases`) | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Smoke-Run ETL Ciblé (génère Parquets & Rapports sans les lire) |
+| :--- | :--- | :--- | :--- | :--- |
+| **OM #1** | `aliases="0"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_DL_01 or GLOBAL_ARC_04 or GLOBAL_ARC_31"` | `make activate aliases="0" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #2** | `aliases="10-12"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_H3_SCH_01 or REG_FLT or REG_GEO_04"` | `make activate aliases="10-12" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #3** | `aliases="15"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_DL_01_division or REG_H3_OVL_01"` | `make activate aliases="15" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #4A** | `aliases="18"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_SUPER_01 or REG_H3_SCH_03"` | `make activate aliases="18" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #4B** | `aliases="19"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_SUPER_01"` | `make activate aliases="19" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #5** | `aliases="20,21"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_SUPER_01 or REG_H3_SCH_03"` | `make activate aliases="20,21" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #6** | `aliases="30-34"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_VAL_05 or GLOBAL_ARC_45"` | `make activate aliases="30-34" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #7** | `aliases="35-37"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_VAL_05 or REG_H3_SCH_02_03"` | `make activate aliases="35-37" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **OM #8** | `aliases="38,52"` | `python tools/sync_headers.py && make check-q` | `make test k="REG_VAL_05 or REG_WIDE_01 or REG_H3_SCH_03"` | `make activate aliases="38,52" toi=uccle_churchill dataset=uccle_churchill && make etl` |
+| **SCALE-UP BRUSSELS** | `aliases="0-52"` | `python tools/sync_headers.py && make check-q` | `make test k="TOOL_DEVEX_05 or GLOBAL_CFG_02"` | `make activate aliases="0-52" toi=brussels dataset=brussels && make etl` |
+| **POST-OM #8** | **Audit Global Consolidé** | `python tools/sync_headers.py && make check-q` | `make test` | Lecture ciblée `data/runs/ISO_*/**/reports/*.txt` + requêtes DuckDB RO sur `.parquet` |
+
+================================================================================
+🛑 RÈGLES ABSOLUES & GARDES-FOUS (WORKFLOW NATIF AGY CLI SUR TUXEDO2 & RÈGLE DE L'EXISTANT)
+================================================================================
+- ÉDITION DIRECTE SUR LE DISQUE DANS `/app` VIA `agy` CLI (`--dangerously-skip-permissions`) :
+  - Opère directement sur les fichiers du dépôt dans `/app` sur `tuxedo2` (zéro logique tronquée `# ... reste du code ...`).
+  - Ne lis jamais les exports monolithiques `tmp/export_*.txt` ni `tmp/validation_ISO_*.txt` : consulte `tmp/repo_tree.txt` en une seule passe, inspecte uniquement les fichiers sources, contrats YAML, CSV, tests et rapports individuels `data/runs/ISO_*/**/reports/*.txt` ciblés par l'OM actif, et interroge les `.parquet` en lecture seule via DuckDB.
+  - Référence `make tree` & `make export` (`tools/export_codebase.py`) :
+    - `make tree [incl="..."] [excl="..."] [out="..."]` : raccourci pour `make export tree=1 all=1` énumérant l'intégralité du dépôt (`docs/v${VERSION}/yaml/`, `config/contracts/`, `config/csv/`, `config/ini/`, `core/`, `executors/`, `tools/`, `tests/`) dans `tmp/repo_tree.txt`. Synchronisé automatiquement aux 4 bornes de `make agy-inv` et `make agy-run`.
+    - `make export` (avec `tree=0`) reste une cible manuelle à la demande et n'est jamais invoquée automatiquement par `agy-inv` ni `agy-run`.
+  - Garde-fou d'inclusion spatiale BBOX (`[GLOBAL-CFG-2]` / `[TOOL-DEVEX-05]`) : lors de `make activate`, la BBOX du `dataset` sélectionné (ou déduit automatiquement du `toi` si `dataset=` est omis) doit couvrir 100 % de la BBOX du `toi` (`toi` $\subseteq$ `dataset`), sinon une `ValueError` taguée `[GLOBAL-CFG-2] [TOOL-DEVEX-05]` interrompt immédiatement l'activation.
+  - Rapport `.md` systématique : toute exécution `make agy-run om=<slug>` doit persister un rapport structuré `tmp/audit_report_<slug>.md` (ou `tmp/report_<slug>.md`) résumant les constats, les fichiers modifiés, le statut `4/4 OK` de `make check-q` et les métriques de validation.
+  - Fais suivre systématiquement toute édition de fichiers sur le disque par :
+    1. `python tools/sync_headers.py`
+    2. `make tree && make check-q` (qui appelle `tools/run_patches.py --check-q` et vérifie `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`)
+    3. Le smoke-run Fast-Track : `make activate aliases="..." toi=uccle_churchill dataset=uccle_churchill && make etl` (sauf OM purement documentaire/outillage `tools/`).
+- RÈGLE D'OR DE L'EXISTANT (CROISSANCE IN-PLACE PERMISE, ZÉRO FUSION) :
+  - **Interdiction formelle de fusionner des micro-fichiers existants entre eux** ou de toucher aux fichiers situés hors du périmètre fonctionnel de l'OM actif.
+  - **Liberté et obligation d'agrandir les fichiers existants *in-place*** : lorsqu'un fichier existant (`core/`, `executors/`, `core/sql/`, `tests/`, `tools/`) doit évoluer pour l'OM actif, enrichis-le directement sur place jusqu'aux plafonds fractals (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`) en vérifiant au préalable la marge `(MAXL - NL)` dans `tmp/repo_tree.txt` (édition à iso-lignes obligatoire pour les fichiers en zone `NEAR`).
+- PLAFONDS FRACTALS (`00_global.ini`) & RÈGLE STRICTE `DOSSIER == <dag_id>` (`[GLOBAL-ARC-31]`) :
+  - Plafonds de lignes : `PROD <= 350L` (`max_lines_python <= 400L`), `SQL <= 120L`, `TOOL <= 250L`, `TEST <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`.
+  - Mixins orthogonaux (`core/mixins/`, `executors/mixins/`, `tools/mixins/`) : `1 <= count(def) <= 4`, zéro `def` imbriqué, zéro héritage entre mixins frères.
+  - `core/utils/` : les fichiers à la racine (`core/utils/utils_*.py`) sont de pures façades (`0 def`), et chaque micro-module dans un sous-package (`core/utils/<pkg>/*.py`) doit compter entre `1` et `4` fonctions `def` maximum (`<= 350` lignes).
+  - Tout sous-dossier dans `core/mixins/` et `core/sql/` doit porter **exactement** le nom d'un `<dag_id>` actif de `dag.execution_order` (ou `base_*`). Zéro fichier `.sql` à plat dans `core/sql/`.
+  - Chaque fichier de test `tests/**/test_*.py` doit résider dans un sous-package thématique (`tests/<cat>/<subpkg>/test_*.py`, jamais à plat dans `tests/tool/` ou `tests/reg/`) et contenir strictement `1` méthode `def test_*` dans une classe `Test*` héritant de `BaseGeoETLTest` ou `BaseValhallaTest`.
+- EN-TÊTES 2 LIGNES OBLIGATOIRES (`DECOUPLED_MICRO_VERSIONING`) :
+  - L'en-tête de CHAQUE fichier (y compris `config/csv/*.csv`) doit contenir sur ses 2 premières lignes (ou après le shebang) son chemin exact (`# chemin/fichier.ext`) et `# VERSION ID: XX` (incrémenté à chaque modification et validé via `python tools/sync_headers.py`).
+- NOMENCLATURE `id`, TAGS `[GLOBAL-ARC-X]`/`[REG-X]`/`[TOOL-X]`, FAIL-FAST STRICT & BILINGUISME STRICT :
+  - Utilise exclusivement la clé primaire immuable `id` pour désigner une étape du DAG (interdiction de `idx`, `alias_XX__*`, `step_X`).
+  - Maintiens rigoureusement les tags `[GLOBAL-ARC-X]`, `[REG-X]`, `[GLOBAL-CFG-X]`, `[TOOL-X]` avec un alignement absolu Code/YAML/CSV/Tests/Tags.
+  - Fail-Fast strict : accès direct `config['clé']` obligatoire (interdiction absolue de `config.get('clé', 'defaut')` `[GLOBAL-ARC-25]`), chaque exception levée doit contenir un `[TAG]` explicite (`[GLOBAL-ARC-27]`, zéro `raise` nu ou `raise e`), et zéro commentaire en ligne dans les fichiers `.ini`.
+  - Bilinguisme strict : code, HTML, SQL, en-têtes documentaires des CSV, variables, commentaires et docstrings 100 % en anglais ; chat et champs `description` / `business_logic` des YAML en français.
+
+================================================================================
+🚀 MODE OPÉRATOIRE DE LA SESSION (EXÉCUTION DIRECTE SUR DISQUE VIA AGY CLI + RAPPORT .MD SYSTÉMATIQUE)
+================================================================================
+RÈGLE DE CACHE : Conserve strictement le même modèle et niveau de réflexion (`Argon + High`) du début à la fin d'un OM dans un fil de discussion dédié. Ne demande JAMAIS de changer de modèle ou de mode de réflexion en cours de session (invalidation du KV-Cache).
+
+Étape 1 : Diagnostic Ciblé & Plan d'Édition In-Place
+- Consulte `tmp/repo_tree.txt` en une seule passe pour vérifier les marges `(MAXL - NL)` et inspecte directement dans `/app` uniquement les fichiers du périmètre de l'OM actif.
+
+Étape 2 : Édition Directe sur le Disque dans `/app`
+- Applique directement les créations, modifications *in-place* et suppressions de fichiers dans `/app` en incrémentant le `# VERSION ID: XX` de chaque fichier modifié.
+
+Étape 3 : Synchronisation des En-têtes & Validation QA (`4/4 OK`)
+- Exécute systématiquement `python tools/sync_headers.py && make tree && make check-q` (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`) jusqu'à obtenir `4/4 OK`.
+
+Étape 4 : Smoke-Run Fast-Track, Rapport `.md` & Clôture de l'OM
+- Exécute le smoke-run Fast-Track de la Matrice (si étapes DAG impactées) et rédige systématiquement le rapport `tmp/audit_report_<om_slug>.md` (ou `tmp/report_<om_slug>.md`) résumant les constats, les fichiers impactés, le résultat `4/4 OK` de `make check-q` et la commande `git add -A && git commit -m "..."`.

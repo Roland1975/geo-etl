@@ -1,6 +1,6 @@
 -- core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql
--- VERSION ID: 01
--- [REG-VAL-05], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Vectorized Res 11/9 -> Res 12 backpropagation, ONEWAY penalty & transit synthesis.
+-- VERSION ID: 02
+-- [REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Vectorized Res 11/9 -> Res 12 backpropagation, ONEWAY penalty & transit synthesis.
 
 CREATE OR REPLACE TEMP TABLE tmp_bp_res11_edges AS
 WITH r11_parents AS (
@@ -28,7 +28,6 @@ CREATE OR REPLACE TABLE {out_edges_table} AS
 WITH base_res12 AS (
     SELECT
         om.h3_res12::BIGINT AS origin_res12, t.target_res12::BIGINT AS target_res12, e.mode::VARCHAR AS mode,
-        t.primary_slug, t.max_knn_quota,
         CASE e.mode WHEN 'pedestrian' THEN GREATEST(t.walk_max_s, t.tc_max_s) WHEN 'bicycle' THEN t.bike_max_s ELSE t.auto_max_s END::INTEGER AS mode_max_s,
         LEAST(32000, GREATEST(0, e.travel_time_sec + CAST(ROUND(
             (COALESCE(om.d_orig_offset_m, 0.0) * CASE WHEN e.mode IN ('auto', 'bicycle') AND COALESCE(om.flow_direction, 'TWOWAY') IN ('ONEWAY_FWD', 'ONEWAY_REV') THEN {oneway_detour_factor} ELSE 1.0 END + t.min_tgt_offset_m)
@@ -45,7 +44,7 @@ WITH base_res12 AS (
 transit_synth AS (
     SELECT
         om.h3_res12::BIGINT AS origin_res12, t.target_res12::BIGINT AS target_res12, 'transit'::VARCHAR AS mode,
-        t.primary_slug, t.max_knn_quota, t.tc_max_s::INTEGER AS mode_max_s,
+        t.tc_max_s::INTEGER AS mode_max_s,
         LEAST(32000, GREATEST(0, LEAST(
             e.travel_time_sec + CAST(ROUND((COALESCE(om.d_orig_offset_m, 0.0) + t.min_tgt_offset_m) / {offset_walk_mps}) AS INTEGER),
             COALESCE(LEAST(
@@ -62,20 +61,30 @@ transit_synth AS (
     LEFT JOIN tmp_bp_origin_stop_access sa ON om.origin_res11 = sa.origin_res11
     WHERE e.mode = 'pedestrian' AND t.tc_max_s > 0 AND om.h3_res12 IS NOT NULL AND om.h3_res12 > 0
 ),
-all_res12 AS (
-    SELECT * FROM base_res12 WHERE mode_max_s > 0
+raw_res12 AS (
+    SELECT origin_res12, target_res12, mode, travel_time_sec, network_dist_m FROM base_res12 WHERE mode_max_s > 0
     UNION ALL
-    SELECT * FROM transit_synth
+    SELECT origin_res12, target_res12, mode, travel_time_sec, network_dist_m FROM transit_synth
+),
+all_res12 AS (
+    SELECT origin_res12, target_res12, mode,
+        MIN(travel_time_sec)::SMALLINT AS travel_time_sec, MIN(network_dist_m)::INTEGER AS network_dist_m
+    FROM raw_res12 WHERE travel_time_sec <= {max_edge_tt_sec}
+    GROUP BY 1, 2, 3
 ),
 ranked_res12 AS (
-    SELECT origin_res12, target_res12, mode, travel_time_sec, network_dist_m, mode_max_s, max_knn_quota,
-        row_number() OVER (PARTITION BY origin_res12, mode, primary_slug ORDER BY travel_time_sec ASC, network_dist_m ASC, target_res12 ASC)::INTEGER AS slug_rk
-    FROM all_res12 WHERE travel_time_sec <= {max_edge_tt_sec}
+    SELECT a.origin_res12, a.target_res12, a.mode, a.travel_time_sec, a.network_dist_m,
+        CASE a.mode WHEN 'pedestrian' THEN GREATEST(q.walk_max_s, q.tc_max_s) WHEN 'bicycle' THEN q.bike_max_s WHEN 'transit' THEN q.tc_max_s ELSE q.auto_max_s END::INTEGER AS tuple_mode_max_s,
+        q.knn_quota AS tuple_knn_quota,
+        row_number() OVER (PARTITION BY a.origin_res12, a.mode, q.tuple_slug ORDER BY a.travel_time_sec ASC, a.network_dist_m ASC, a.target_res12 ASC)::INTEGER AS slug_rk
+    FROM all_res12 a
+    JOIN tmp_bp_tuple_quotas q ON a.target_res12 = q.target_res12
+    WHERE (CASE a.mode WHEN 'pedestrian' THEN GREATEST(q.walk_max_s, q.tc_max_s) WHEN 'bicycle' THEN q.bike_max_s WHEN 'transit' THEN q.tc_max_s ELSE q.auto_max_s END) > 0
 )
 SELECT
     origin_res12::BIGINT AS origin_res12, target_res12::BIGINT AS target_res12, mode::VARCHAR AS mode,
     MIN(travel_time_sec)::SMALLINT AS travel_time_sec, MIN(network_dist_m)::INTEGER AS network_dist_m
 FROM ranked_res12
-WHERE travel_time_sec <= mode_max_s OR slug_rk <= max_knn_quota
+WHERE travel_time_sec <= tuple_mode_max_s OR slug_rk <= tuple_knn_quota
 GROUP BY 1, 2, 3
 ORDER BY origin_res12 ASC, target_res12 ASC, mode ASC;

@@ -1,5 +1,5 @@
 # core/logic_probe_regional_macro_routes.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
@@ -25,9 +25,9 @@ __all__ = ["ProbeRegionalMacroRoutesProcessor"]
 
 class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
     """
-    [REG-VAL-05], [REG-VAL-06], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31],
-    [GLOBAL-ARC-36], [GLOBAL-ARC-39], [GLOBAL-ARC-43], [GLOBAL-ARC-44], [GLOBAL-ARC-45],
-    [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
+    [REG-VAL-05], [REG-VAL-06], [REG-VAL-07], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25],
+    [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-39], [GLOBAL-ARC-43], [GLOBAL-ARC-44],
+    [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
     Regional Macro K-NN Router (parent_res9 -> K macro targets) & Parallel Multimodal /route Prober.
     """
 
@@ -177,8 +177,6 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
         t2d_s1 = _ensure_rel(targets_2d_s1_expr, "tmp_empty_36_t2d_s1", ParquetContractValidator.get_targets_2d_single_street_contract())
         t2d_sn = _ensure_rel(targets_2d_sn_expr, "tmp_empty_36_t2d_sn", ParquetContractValidator.get_targets_2d_multi_street_contract())
 
-        cat_max = int(self.config["probe_regional_macro_routes.macro_max_per_cat"])
-        mac_max = int(self.config["probe_regional_macro_routes.max_macro_targets"])
         s1 = (_MACRO_SQL_DIR / "01_macro_parents_and_targets.sql").read_text(encoding="utf-8")
         self.conn.execute(
             self.render_sql(
@@ -188,8 +186,6 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
                 targets_1d_expr=t1d_s,
                 targets_2d_s1_expr=t2d_s1,
                 targets_2d_sn_expr=t2d_sn,
-                macro_cat_max=cat_max,
-                max_macro_targets=mac_max,
             )
         )
         parent_origins = [

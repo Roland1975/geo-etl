@@ -1,6 +1,6 @@
 -- core/sql/route_valhalla_sparse_res11/02_finalize_sparse_edges.sql
--- VERSION ID: 01
--- [REG-VAL-05], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Combines d=0 short-circuits with Valhalla edges and filters by modal time/KNN bounds.
+-- VERSION ID: 02
+-- [REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Combines d=0 short-circuits with Valhalla edges and filters by per-tuple modal time/KNN bounds.
 
 CREATE OR REPLACE TEMP TABLE tmp_all_candidate_edges_res11 AS
 WITH combined AS (
@@ -34,6 +34,28 @@ dedup AS (
     FROM combined
     GROUP BY 1, 2, 3
 ),
+ent_cand AS (
+    SELECT d.origin_res11, d.target_res11, d.mode, d.travel_time_sec, d.network_dist_m,
+        u.tuple_slug, u.entity_id, u.knn_quota,
+        CASE d.mode WHEN 'pedestrian' THEN GREATEST(u.walk_max_s, u.tc_max_s) WHEN 'bicycle' THEN u.bike_max_s ELSE u.auto_max_s END::INTEGER AS tuple_mode_max_s
+    FROM dedup d
+    JOIN tmp_unified_entity_targets u ON d.target_res11 = u.anchor_res11
+    WHERE (CASE d.mode WHEN 'pedestrian' THEN GREATEST(u.walk_max_s, u.tc_max_s) WHEN 'bicycle' THEN u.bike_max_s ELSE u.auto_max_s END) > 0
+),
+ent_ranked AS (
+    SELECT origin_res11, mode, tuple_slug, entity_id,
+        MIN(travel_time_sec) AS ent_min_tt, MIN(network_dist_m) AS ent_min_dist, MAX(knn_quota) AS knn_quota,
+        row_number() OVER (PARTITION BY origin_res11, mode, tuple_slug ORDER BY MIN(travel_time_sec) ASC, MIN(network_dist_m) ASC, entity_id ASC)::INTEGER AS tuple_rk
+    FROM ent_cand GROUP BY 1, 2, 3, 4
+),
+target_eval AS (
+    SELECT c.origin_res11, c.target_res11, c.mode,
+        MIN(r.tuple_rk)::INTEGER AS best_tuple_rk,
+        BOOL_OR(c.travel_time_sec <= c.tuple_mode_max_s OR r.tuple_rk <= r.knn_quota)::BOOLEAN AS is_tuple_accepted
+    FROM ent_cand c
+    JOIN ent_ranked r ON c.origin_res11 = r.origin_res11 AND c.mode = r.mode AND c.tuple_slug = r.tuple_slug AND c.entity_id = r.entity_id
+    GROUP BY 1, 2, 3
+),
 enriched AS (
     SELECT
         d.origin_res11,
@@ -50,13 +72,12 @@ enriched AS (
             ELSE t.auto_max_s
         END::INTEGER AS mode_max_s,
         SQRT((o.x_3812 - t.x_3812)*(o.x_3812 - t.x_3812) + (o.y_3812 - t.y_3812)*(o.y_3812 - t.y_3812))::DOUBLE AS euclid_dist_m,
-        row_number() OVER (
-            PARTITION BY d.origin_res11, d.mode, t.primary_slug
-            ORDER BY d.travel_time_sec ASC, d.network_dist_m ASC, d.target_res11 ASC
-        )::INTEGER AS slug_rk
+        COALESCE(te.best_tuple_rk, 999999)::INTEGER AS slug_rk,
+        (d.is_short_circuit_d0 OR COALESCE(te.is_tuple_accepted, FALSE))::BOOLEAN AS is_accepted
     FROM dedup d
     JOIN tmp_sparse_origins o ON d.origin_res11 = o.origin_res11
     JOIN tmp_unique_target_anchors_res11 t ON d.target_res11 = t.target_res11
+    LEFT JOIN target_eval te ON d.origin_res11 = te.origin_res11 AND d.target_res11 = te.target_res11 AND d.mode = te.mode
 )
 SELECT
     origin_res11,
@@ -70,7 +91,7 @@ SELECT
     mode_max_s,
     euclid_dist_m,
     slug_rk,
-    (is_short_circuit_d0 OR travel_time_sec <= mode_max_s OR slug_rk <= max_knn_quota)::BOOLEAN AS is_accepted
+    is_accepted
 FROM enriched;
 
 CREATE OR REPLACE TABLE {out_sparse_table} AS

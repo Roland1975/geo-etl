@@ -1,6 +1,6 @@
 -- core/sql/backprop_tt_edges_res12/01_prepare_backprop_targets.sql
--- VERSION ID: 02
--- [REG-VAL-05], [REG-VAL-06], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] Unifies targets 31..34 into tmp_bp_target_nodes and pre-computes transit stop access.
+-- VERSION ID: 03
+-- [REG-VAL-05], [REG-VAL-06], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] Unifies targets 31..34 into tmp_bp_target_nodes / tmp_bp_tuple_quotas and pre-computes transit stop access.
 
 CREATE OR REPLACE TEMP TABLE tmp_bp_origins_r11 AS
 SELECT
@@ -14,7 +14,7 @@ SELECT
 FROM {origins_res11_expr} o
 WHERE o.origin_res11 IS NOT NULL AND o.origin_res11 > 0;
 
-CREATE OR REPLACE TEMP TABLE tmp_bp_target_nodes AS
+CREATE OR REPLACE TEMP TABLE tmp_bp_enriched_targets AS
 WITH raw_union AS (
     SELECT entity_id::VARCHAR AS entity_id, tuple_slug::VARCHAR AS tuple_slug, target_res11::BIGINT AS anchor_res11,
         COALESCE(d_tgt_offset_m, 0.0)::DOUBLE AS d_tgt_offset_m, lon::DOUBLE AS lon, lat::DOUBLE AS lat
@@ -31,25 +31,28 @@ WITH raw_union AS (
     SELECT entity_id::VARCHAR AS entity_id, tuple_slug::VARCHAR AS tuple_slug, anchor_res11::BIGINT AS anchor_res11,
         COALESCE(d_tgt_offset_m, 0.0)::DOUBLE AS d_tgt_offset_m, lon::DOUBLE AS lon, lat::DOUBLE AS lat
     FROM {targets_2d_sn_expr}
-),
-enriched AS (
-    SELECT
-        u.anchor_res11 AS target_res11,
-        COALESCE(NULLIF(o.anchor_res12, 0), h3_latlng_to_cell_udf(u.lat, u.lon, 12))::BIGINT AS target_res12,
-        u.tuple_slug,
-        u.d_tgt_offset_m,
-        COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.walk_s_m), ':', 1) AS INTEGER), 0) AS walk_max_s,
-        COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.bike_s_m), ':', 1) AS INTEGER), 0) AS bike_max_s,
-        COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.tc_s_m), ':', 1) AS INTEGER), 0) AS tc_max_s,
-        COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.auto_s_m), ':', 1) AS INTEGER), 0) AS auto_max_s,
-        COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) AS knn_quota,
-        (starts_with(u.tuple_slug, 'stop_') AND (ends_with(u.tuple_slug, '__stop_tram') OR ends_with(u.tuple_slug, '__stop_metro') OR ends_with(u.tuple_slug, '__stop_rail'))) AS is_tram_rail_stop,
-        (starts_with(u.tuple_slug, 'stop_') AND ends_with(u.tuple_slug, '__stop_bus')) AS is_bus_stop
-    FROM raw_union u
-    JOIN tmp_cfg_routing_tuples_37 cfg ON u.tuple_slug = TRIM(cfg.tuple_slug)
-    LEFT JOIN tmp_bp_origins_r11 o ON u.anchor_res11 = o.origin_res11
-    WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND u.anchor_res11 IS NOT NULL AND u.anchor_res11 > 0
 )
+SELECT
+    u.anchor_res11 AS target_res11,
+    COALESCE(NULLIF(o.anchor_res12, 0), h3_latlng_to_cell_udf(u.lat, u.lon, 12))::BIGINT AS target_res12,
+    u.tuple_slug,
+    u.d_tgt_offset_m,
+    COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.walk_s_m), ':', 1) AS INTEGER), 0) AS walk_max_s,
+    COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.bike_s_m), ':', 1) AS INTEGER), 0) AS bike_max_s,
+    COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.tc_s_m), ':', 1) AS INTEGER), 0) AS tc_max_s,
+    COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.auto_s_m), ':', 1) AS INTEGER), 0) AS auto_max_s,
+    COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) AS knn_quota,
+    (starts_with(u.tuple_slug, 'stop_') AND (ends_with(u.tuple_slug, '__stop_tram') OR ends_with(u.tuple_slug, '__stop_metro') OR ends_with(u.tuple_slug, '__stop_rail'))) AS is_tram_rail_stop,
+    (starts_with(u.tuple_slug, 'stop_') AND ends_with(u.tuple_slug, '__stop_bus')) AS is_bus_stop
+FROM raw_union u
+JOIN tmp_cfg_routing_tuples_37 cfg ON u.tuple_slug = TRIM(cfg.tuple_slug)
+LEFT JOIN tmp_bp_origins_r11 o ON u.anchor_res11 = o.origin_res11
+WHERE LOWER(TRIM(cfg.enabled)) = 'true'
+  AND COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) > 0
+  AND u.anchor_res11 IS NOT NULL AND u.anchor_res11 > 0
+  AND COALESCE(NULLIF(o.anchor_res12, 0), h3_latlng_to_cell_udf(u.lat, u.lon, 12)) > 0;
+
+CREATE OR REPLACE TEMP TABLE tmp_bp_target_nodes AS
 SELECT
     target_res11,
     target_res12,
@@ -62,8 +65,19 @@ SELECT
     MAX(knn_quota)::INTEGER AS max_knn_quota,
     BOOL_OR(is_tram_rail_stop)::BOOLEAN AS is_tram_rail_stop,
     BOOL_OR(is_bus_stop)::BOOLEAN AS is_bus_stop
-FROM enriched
-WHERE target_res12 IS NOT NULL AND target_res12 > 0
+FROM tmp_bp_enriched_targets
+GROUP BY 1, 2;
+
+CREATE OR REPLACE TEMP TABLE tmp_bp_tuple_quotas AS
+SELECT
+    target_res12,
+    tuple_slug,
+    MAX(walk_max_s)::INTEGER AS walk_max_s,
+    MAX(bike_max_s)::INTEGER AS bike_max_s,
+    MAX(tc_max_s)::INTEGER AS tc_max_s,
+    MAX(auto_max_s)::INTEGER AS auto_max_s,
+    MAX(knn_quota)::INTEGER AS knn_quota
+FROM tmp_bp_enriched_targets
 GROUP BY 1, 2;
 
 CREATE OR REPLACE TEMP TABLE tmp_bp_origin_stop_access AS
