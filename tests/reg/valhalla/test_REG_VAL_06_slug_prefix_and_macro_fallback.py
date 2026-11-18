@@ -1,5 +1,5 @@
 # tests/reg/valhalla/test_REG_VAL_06_slug_prefix_and_macro_fallback.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -43,7 +43,8 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
         nuis_dir = get_stage_run_dir(self.config, run_dir, "compute_local_nuisances_res12")
         daas_dir = get_stage_run_dir(self.config, run_dir, "build_daas_index_res12")
         orig_dir = get_stage_run_dir(self.config, run_dir, "prep_origins_res11")
-        for d in (rm_dir, snap_dir, nuis_dir, daas_dir, orig_dir):
+        pyr_dir = get_stage_run_dir(self.config, run_dir, "build_pyramid_poles_nms")
+        for d in (rm_dir, snap_dir, nuis_dir, daas_dir, orig_dir, pyr_dir):
             d.mkdir(parents=True, exist_ok=True)
 
         lat_fn = h3.latlng_to_cell if hasattr(h3, "latlng_to_cell") else getattr(h3, "geo_to_h3")
@@ -111,8 +112,23 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
             ],
         )
         self.db.execute(f"COPY mock_v06_feat TO '{(snap_dir / 'super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.given_table(
+            "mock_v06_poles",
+            ParquetContractValidator.get_elected_nms_poles_res11_contract(),
+            [{
+                "pole_id": f"'nms_n3_urban_core_hub__{c9}'", "pole_stratum_slug": "'nms_n3_urban_core_hub'",
+                "routing_stratum": "'STRATUM_3_CATCHMENT_R9'", "level_id": "'LEVEL_3_RES9_RING3'",
+                "h3_res": "9::SMALLINT", "pole_h3_cell": f"{c9}::BIGINT", "selection_regime": "'URBAN_ABS'",
+                "target_res11": f"{c11_b}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT",
+                "x_3812": "649040.0", "y_3812": "665030.0", "lon": "4.3580", "lat": "50.8135",
+            }],
+        )
+        self.db.execute(f"COPY mock_v06_poles TO '{(pyr_dir / 'elected_nms_poles_res11.parquet').as_posix()}' (FORMAT PARQUET)")
         self.config["prep_targets_0d_point.enable_sovereign_hygiene_filter"] = False
-        run_prep_targets_0d_point(self.config, run_dir, "prep_targets_0d_point", {"snap_facade_entities_res12": snap_dir, "prep_origins_res11": orig_dir})
+        run_prep_targets_0d_point(
+            self.config, run_dir, "prep_targets_0d_point",
+            {"snap_facade_entities_res12": snap_dir, "prep_origins_res11": orig_dir, "build_pyramid_poles_nms": pyr_dir},
+        )
         t0d_dir = get_stage_run_dir(self.config, run_dir, "prep_targets_0d_point")
 
         def _valhalla_side_effect(url: str, json: Any = None, timeout: int = 30) -> MagicMock:
@@ -141,6 +157,12 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
             f"FROM read_parquet('{(mac_dir / 'transit_hub_probes_res9.parquet').as_posix()}')"
         ).fetchone()
         assert probe_row == (540, True, True)
+        mac_cats = {
+            str(r[0]) for r in self.db.execute(
+                f"SELECT DISTINCT macro_cat FROM read_parquet('{(mac_dir / 'macro_edges_res9.parquet').as_posix()}')"
+            ).fetchall()
+        }
+        assert "nms_n3_urban_core_hub" in mac_cats
 
         run_backprop_tt_edges_res12(
             self.config, run_dir, "backprop_tt_edges_res12",

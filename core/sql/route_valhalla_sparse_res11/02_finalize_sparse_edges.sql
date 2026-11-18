@@ -1,6 +1,6 @@
 -- core/sql/route_valhalla_sparse_res11/02_finalize_sparse_edges.sql
--- VERSION ID: 02
--- [REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Combines d=0 short-circuits with Valhalla edges and filters by per-tuple modal time/KNN bounds.
+-- VERSION ID: 03
+-- [REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Combines d=0 short-circuits with Valhalla edges and filters by per-group modal time/KNN bounds.
 
 CREATE OR REPLACE TEMP TABLE tmp_all_candidate_edges_res11 AS
 WITH combined AS (
@@ -36,16 +36,16 @@ dedup AS (
 ),
 ent_cand AS (
     SELECT d.origin_res11, d.target_res11, d.mode, d.travel_time_sec, d.network_dist_m,
-        u.tuple_slug, u.entity_id, u.knn_quota,
+        u.quota_group_slug, u.tuple_slug, u.entity_id, u.knn_quota,
         CASE d.mode WHEN 'pedestrian' THEN GREATEST(u.walk_max_s, u.tc_max_s) WHEN 'bicycle' THEN u.bike_max_s ELSE u.auto_max_s END::INTEGER AS tuple_mode_max_s
     FROM dedup d
     JOIN tmp_unified_entity_targets u ON d.target_res11 = u.anchor_res11
     WHERE (CASE d.mode WHEN 'pedestrian' THEN GREATEST(u.walk_max_s, u.tc_max_s) WHEN 'bicycle' THEN u.bike_max_s ELSE u.auto_max_s END) > 0
 ),
 ent_ranked AS (
-    SELECT origin_res11, mode, tuple_slug, entity_id,
+    SELECT origin_res11, mode, quota_group_slug, target_res11,
         MIN(travel_time_sec) AS ent_min_tt, MIN(network_dist_m) AS ent_min_dist, MAX(knn_quota) AS knn_quota,
-        row_number() OVER (PARTITION BY origin_res11, mode, tuple_slug ORDER BY MIN(travel_time_sec) ASC, MIN(network_dist_m) ASC, entity_id ASC)::INTEGER AS tuple_rk
+        row_number() OVER (PARTITION BY origin_res11, mode, quota_group_slug ORDER BY MIN(travel_time_sec) ASC, MIN(network_dist_m) ASC, target_res11 ASC)::INTEGER AS tuple_rk
     FROM ent_cand GROUP BY 1, 2, 3, 4
 ),
 target_eval AS (
@@ -53,7 +53,7 @@ target_eval AS (
         MIN(r.tuple_rk)::INTEGER AS best_tuple_rk,
         BOOL_OR(c.travel_time_sec <= c.tuple_mode_max_s OR r.tuple_rk <= r.knn_quota)::BOOLEAN AS is_tuple_accepted
     FROM ent_cand c
-    JOIN ent_ranked r ON c.origin_res11 = r.origin_res11 AND c.mode = r.mode AND c.tuple_slug = r.tuple_slug AND c.entity_id = r.entity_id
+    JOIN ent_ranked r ON c.origin_res11 = r.origin_res11 AND c.mode = r.mode AND c.quota_group_slug = r.quota_group_slug AND c.target_res11 = r.target_res11
     GROUP BY 1, 2, 3
 ),
 enriched AS (

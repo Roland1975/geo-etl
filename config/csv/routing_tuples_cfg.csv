@@ -1,10 +1,10 @@
 # config/csv/routing_tuples_cfg.csv
-# VERSION ID: 05
+# VERSION ID: 06
 # ==============================================================================
 # [BUSINESS RULES & ENUMS DICTIONARY] — Target Prep & K-NN Multi-Regime Routing
 # ==============================================================================
 # 1. geom_family:
-#    - 0D_POINT   : Point entities (TRANSIT_STOP, active POI) snapped to H3 Res 11 road magnets [REG-VAL-05]
+#    - 0D_POINT   : Point entities (TRANSIT_STOP, active POI, NMS_POLE centroids) snapped to H3 Res 11 road magnets [REG-VAL-05]
 #    - 1D_ENTRY   : Linear network access targets (HIGHWAY_ACCESS: motorway onramps & primary/secondary intersections)
 #    - 1D_TRACE   : Continuous linear tracks (TRANSIT_ROUTE) evaluated in localized perimeter distances
 #    - 2D_POLY    : Polygonal facilities and parks (BUILDING, LAND_USE) routed via single-street or multi-street prep
@@ -23,9 +23,9 @@
 #    - 1-3:1@11|4-10:3@11|11+:ALL@10: Multi-street 2D polygon tiers R1 (1@Res11), R2 (<=3@Res11 across streets), R3/overflow (1@Res10 per cell)
 # 4. routing_stratum & quota_group_slug (5 Canonical Strata & Cross-CSV Stratification Bridge [REG-VAL-08]):
 #    - STRATUM_0_DISCRETE_POLE  : 51 discrete anchor tuples across 21 functional quota_group_slugs (enabled=true, knn_quota>=1)
-#    - STRATUM_1_PROXIMITY_R11  : 33 daily proximity tuples aggregated at H3 Res 11 Ring-3 NMS (nms_n1_retail_daily, nms_n1_transit_hub_surface; knn_quota=0)
-#    - STRATUM_2_QUARTER_R10    : 264 quarter-level tuples aggregated at H3 Res 10 Ring-3 NMS (nms_n2_health_care_local, nms_n2_leisure_green_culture, nms_n2_quarter_commercial; knn_quota=0)
-#    - STRATUM_3_CATCHMENT_R9   : 21 regional catchment tuples aggregated at H3 Res 9 Ring-3 NMS (nms_n3_urban_core_hub; knn_quota=0)
+#    - STRATUM_1_PROXIMITY_R11  : 35 daily proximity tuples (33 diffuse POIs with knn_quota=0 + 2 NMS_POLE centroids nms_n1_retail_daily & nms_n1_transit_hub_surface with knn_quota=1)
+#    - STRATUM_2_QUARTER_R10    : 267 quarter-level tuples (264 diffuse entities with knn_quota=0 + 3 NMS_POLE centroids nms_n2_health_care_local, nms_n2_leisure_green_culture & nms_n2_quarter_commercial with knn_quota=1)
+#    - STRATUM_3_CATCHMENT_R9   : 22 regional catchment tuples (21 diffuse entities with knn_quota=0 + 1 NMS_POLE centroid nms_n3_urban_core_hub with knn_quota=1)
 #    - STRATUM_0_NON_ROUTED     : 420 non-routed tuples (LOCAL_ONLY, 1D_TRACE, DROP; quota_group_slug=NONE, enabled=false, knn_quota=0)
 # ==============================================================================
 tuple_slug,entity_role,primary_cat,secondary_cat,routing_stratum,quota_group_slug,geom_family,entry_strategy,compute_perim_dist,base_target_res,s1_facade_tiers,sn_perim_tiers,area_overflow_m2,overflow_target_res,walk_s_m,bike_s_m,tc_s_m,auto_s_m,knn_quota,knn_safety_margin,enabled,code_entrypoint
@@ -818,3 +818,9 @@ poi_specialized_health_care__occupational_medicine,POI,specialized_health_care,o
 poi_specialized_health_care__sleep_medicine,POI,specialized_health_care,sleep_medicine,STRATUM_2_QUARTER_R10,nms_n2_health_care_local,0D_POINT,SNAP_MAGNET_RES11,false,11,NONE,NONE,0,11,900:1200,600:2500,900:3500,600:3500,0,0,true,core/logic_prep_targets_0d_point.py
 poi_sporting_goods_store__surf_store,POI,sporting_goods_store,surf_store,STRATUM_2_QUARTER_R10,nms_n2_quarter_commercial,0D_POINT,SNAP_MAGNET_RES11,false,11,NONE,NONE,0,11,900:1200,600:2500,900:3500,600:3500,0,0,false,core/logic_prep_targets_0d_point.py
 poi_vision_or_eye_care_clinic__refractive_surgery_or_lasik,POI,vision_or_eye_care_clinic,refractive_surgery_or_lasik,STRATUM_2_QUARTER_R10,nms_n2_health_care_local,0D_POINT,SNAP_MAGNET_RES11,false,11,NONE,NONE,0,11,900:1200,600:2500,900:3500,600:3500,0,0,true,core/logic_prep_targets_0d_point.py
+nms_n1_retail_daily,NMS_POLE,pyramid_nms,retail_daily,STRATUM_1_PROXIMITY_R11,nms_n1_retail_daily,0D_POINT,SNAP_MAGNET_RES11,false,11,NONE,NONE,0,11,900:1200,600:2500,0:0,0:0,1,1,true,core/logic_prep_targets_0d_point.py
+nms_n1_transit_hub_surface,NMS_POLE,pyramid_nms,transit_hub_surface,STRATUM_1_PROXIMITY_R11,nms_n1_transit_hub_surface,0D_POINT,SNAP_MAGNET_RES11,false,11,NONE,NONE,0,11,900:1200,600:2500,0:0,0:0,1,0,true,core/logic_prep_targets_0d_point.py
+nms_n2_quarter_commercial,NMS_POLE,pyramid_nms,quarter_commercial,STRATUM_2_QUARTER_R10,nms_n2_quarter_commercial,0D_POINT,SNAP_MAGNET_RES11,false,11,NONE,NONE,0,11,900:1200,900:3500,1200:5000,600:5000,1,1,true,core/logic_prep_targets_0d_point.py
+nms_n2_health_care_local,NMS_POLE,pyramid_nms,health_care_local,STRATUM_2_QUARTER_R10,nms_n2_health_care_local,0D_POINT,SNAP_MAGNET_RES11,false,11,NONE,NONE,0,11,900:1200,900:3500,1200:5000,600:5000,1,1,true,core/logic_prep_targets_0d_point.py
+nms_n2_leisure_green_culture,NMS_POLE,pyramid_nms,leisure_green_culture,STRATUM_2_QUARTER_R10,nms_n2_leisure_green_culture,0D_POINT,SNAP_MAGNET_RES11,false,11,NONE,NONE,0,11,900:1200,900:3500,1200:5000,600:5000,1,1,true,core/logic_prep_targets_0d_point.py
+nms_n3_urban_core_hub,NMS_POLE,pyramid_nms,urban_core_hub,STRATUM_3_CATCHMENT_R9,nms_n3_urban_core_hub,0D_POINT,SNAP_MAGNET_RES11,false,11,NONE,NONE,0,11,0:0,1200:5000,1800:10000,900:10000,1,1,true,core/logic_prep_targets_0d_point.py

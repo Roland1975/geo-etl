@@ -1,0 +1,10 @@
+# docs/v1.57/yaml/specs/reg/REG_FLT_SEM_01.yaml
+# VERSION ID: 03
+specifications:
+  - id: "REG-FLT-SEM-01"
+    perimeters:
+      - "filter_entity_store"
+    title: "Bi-Level Semantic Targeting & Named Brand/Lexical Null-Category Rescue"
+    description: "Élagage sémantique bi-niveau piloté par filter_entity_store_cfg.csv évaluant dynamiquement allowed_dim1_pipe (incluant les 19 catégories débloquées) sur la macro-catégorie (misc.subtype pour buildings_building et base_land_use, misc.basic_category pour places_place, misc.class pour transportation_segment), tout en repêchant en amont les POIs nommés (has_name=true) ayant misc.basic_category IS NULL par correspondance UTF-8 word-boundary sur brands_affluence_cfg.csv (fallback_basic_category, fallback_category)."
+    implementation: "core/logic_filter_entity_store.py, core/mixins/filter_entity_store/mixin_filter_2d_audit.py & executors/exec_filter_entity_store.py"
+    test_binding: "test_REG_FLT_SEM_01_places_bilevel.py, test_REG_FLT_SEM_01_land_use_bilevel.py"

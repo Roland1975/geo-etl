@@ -1,5 +1,5 @@
 -- core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql
--- VERSION ID: 02
+-- VERSION ID: 03
 -- [REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Vectorized Res 11/9 -> Res 12 backpropagation, ONEWAY penalty & transit synthesis.
 
 CREATE OR REPLACE TEMP TABLE tmp_bp_res11_edges AS
@@ -28,7 +28,7 @@ CREATE OR REPLACE TABLE {out_edges_table} AS
 WITH base_res12 AS (
     SELECT
         om.h3_res12::BIGINT AS origin_res12, t.target_res12::BIGINT AS target_res12, e.mode::VARCHAR AS mode,
-        CASE e.mode WHEN 'pedestrian' THEN GREATEST(t.walk_max_s, t.tc_max_s) WHEN 'bicycle' THEN t.bike_max_s ELSE t.auto_max_s END::INTEGER AS mode_max_s,
+        CASE e.mode WHEN 'pedestrian' THEN t.walk_max_s WHEN 'bicycle' THEN t.bike_max_s ELSE t.auto_max_s END::INTEGER AS mode_max_s,
         LEAST(32000, GREATEST(0, e.travel_time_sec + CAST(ROUND(
             (COALESCE(om.d_orig_offset_m, 0.0) * CASE WHEN e.mode IN ('auto', 'bicycle') AND COALESCE(om.flow_direction, 'TWOWAY') IN ('ONEWAY_FWD', 'ONEWAY_REV') THEN {oneway_detour_factor} ELSE 1.0 END + t.min_tgt_offset_m)
             / CASE e.mode WHEN 'pedestrian' THEN {offset_walk_mps} WHEN 'bicycle' THEN {offset_bike_mps} ELSE {offset_auto_mps} END
@@ -74,12 +74,12 @@ all_res12 AS (
 ),
 ranked_res12 AS (
     SELECT a.origin_res12, a.target_res12, a.mode, a.travel_time_sec, a.network_dist_m,
-        CASE a.mode WHEN 'pedestrian' THEN GREATEST(q.walk_max_s, q.tc_max_s) WHEN 'bicycle' THEN q.bike_max_s WHEN 'transit' THEN q.tc_max_s ELSE q.auto_max_s END::INTEGER AS tuple_mode_max_s,
+        CASE a.mode WHEN 'pedestrian' THEN q.walk_max_s WHEN 'bicycle' THEN q.bike_max_s WHEN 'transit' THEN q.tc_max_s ELSE q.auto_max_s END::INTEGER AS tuple_mode_max_s,
         q.knn_quota AS tuple_knn_quota,
-        row_number() OVER (PARTITION BY a.origin_res12, a.mode, q.tuple_slug ORDER BY a.travel_time_sec ASC, a.network_dist_m ASC, a.target_res12 ASC)::INTEGER AS slug_rk
+        row_number() OVER (PARTITION BY a.origin_res12, a.mode, q.quota_group_slug ORDER BY a.travel_time_sec ASC, a.network_dist_m ASC, a.target_res12 ASC)::INTEGER AS slug_rk
     FROM all_res12 a
     JOIN tmp_bp_tuple_quotas q ON a.target_res12 = q.target_res12
-    WHERE (CASE a.mode WHEN 'pedestrian' THEN GREATEST(q.walk_max_s, q.tc_max_s) WHEN 'bicycle' THEN q.bike_max_s WHEN 'transit' THEN q.tc_max_s ELSE q.auto_max_s END) > 0
+    WHERE (CASE a.mode WHEN 'pedestrian' THEN q.walk_max_s WHEN 'bicycle' THEN q.bike_max_s WHEN 'transit' THEN q.tc_max_s ELSE q.auto_max_s END) > 0
 )
 SELECT
     origin_res12::BIGINT AS origin_res12, target_res12::BIGINT AS target_res12, mode::VARCHAR AS mode,

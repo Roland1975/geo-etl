@@ -1,5 +1,5 @@
 # core/logic_prep_targets_2d_multi_street.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -100,7 +100,7 @@ class PrepTargets2dMultiStreetProcessor(PrepTargets2dMultiAuditMixin, BaseProces
             f"m.poly_geom, ST_Boundary(ST_SimplifyPreserveTopology(m.poly_geom, 0.5)) AS bnd_geom, ROUND(ST_Area(m.poly_geom), 2)::DOUBLE AS area_m2, "
             f"ST_XMin(m.poly_geom) AS xmin, ST_XMax(m.poly_geom) AS xmax, ST_YMin(m.poly_geom) AS ymin, ST_YMax(m.poly_geom) AS ymax "
             f"FROM merged m JOIN tmp_cfg_routing_tuples_2d_sn cfg ON m.tuple_slug = TRIM(cfg.tuple_slug) "
-            f"WHERE UPPER(TRIM(cfg.geom_family)) = '2D_POLY' AND LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.routing_stratum) != 'STRATUM_0_NON_ROUTED' AND m.poly_geom IS NOT NULL AND ST_IsEmpty(m.poly_geom) = FALSE"
+            f"WHERE UPPER(TRIM(cfg.geom_family)) = '2D_POLY' AND LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.routing_stratum) = 'STRATUM_0_DISCRETE_POLE' AND m.poly_geom IS NOT NULL AND ST_IsEmpty(m.poly_geom) = FALSE"
         )
         self.conn.execute(q_polys)
 

@@ -1,5 +1,5 @@
 # executors/exec_prep_targets_0d_point.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
@@ -15,14 +15,14 @@ logger = logging.getLogger(__name__)
 
 class PrepTargets0dPointExecutor(BaseExecutor):
     """
-    [REG-VAL-05], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
-    DAG Stage 31: 0D Point Routing Targets (POI & TRANSIT_STOP) at H3 Res 11 with Sovereign Hygiene Filter.
+    [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
+    DAG Stage 31: 0D Point Routing Targets (POI, TRANSIT_STOP & NMS_POLE) at H3 Res 11 with Sovereign Hygiene Filter.
     """
 
     def _discover_targets_0d_inputs(
         self,
-    ) -> Tuple[Optional[str], Optional[str], Optional[str]]:
-        """1. Discovers Stage 19 super_magnet_features and Stage 30 origins_res11 + origin_res12_to_res11_map."""
+    ) -> Tuple[Optional[str], Optional[str], Optional[str], Optional[str]]:
+        """1. Discovers Stage 19 super_magnet_features, Stage 30 origins_res11/map, and Stage 25 elected_nms_poles_res11."""
         snap_dir = (
             self.inputs_dict["snap_facade_entities_res12"]
             if "snap_facade_entities_res12" in self.inputs_dict
@@ -53,7 +53,19 @@ class PrepTargets0dPointExecutor(BaseExecutor):
         origins_res11_expr = f"read_parquet('{orig_pq.as_posix()}')" if orig_pq else None
         origin_map_expr = f"read_parquet('{map_pq.as_posix()}')" if map_pq else None
 
-        return magnet_features_expr, origins_res11_expr, origin_map_expr
+        pyr_dir = (
+            self.inputs_dict["build_pyramid_poles_nms"]
+            if "build_pyramid_poles_nms" in self.inputs_dict
+            else None
+        )
+        poles_pq = (
+            (pyr_dir / "elected_nms_poles_res11.parquet")
+            if (pyr_dir and (pyr_dir / "elected_nms_poles_res11.parquet").exists())
+            else self.find_upstream_file("elected_nms_poles_res11.parquet")
+        )
+        elected_poles_expr = f"read_parquet('{poles_pq.as_posix()}')" if poles_pq else None
+
+        return magnet_features_expr, origins_res11_expr, origin_map_expr, elected_poles_expr
 
     def execute(self) -> None:
         """1. Runs PrepTargets0dPointProcessor and exports/validates targets_0d_point_res11.parquet."""
@@ -67,7 +79,7 @@ class PrepTargets0dPointExecutor(BaseExecutor):
                 f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}"
             ) from e
 
-        mag_feats, orig_r11, orig_map = self._discover_targets_0d_inputs()
+        mag_feats, orig_r11, orig_map, elected_poles = self._discover_targets_0d_inputs()
         t_0d = "out_targets_0d_point_res11"
         pq_0d = self.out_dir / "targets_0d_point_res11.parquet"
 
@@ -78,6 +90,7 @@ class PrepTargets0dPointExecutor(BaseExecutor):
                 orig_map,
                 t_0d,
                 reports_out_dir=self.out_dir,
+                elected_poles_expr=elected_poles,
             )
             c_0d = self.export_and_validate(
                 conn,

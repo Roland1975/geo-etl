@@ -1,5 +1,5 @@
 # tests/reg/valhalla/test_REG_VAL_07_knn_tuple_selection_and_no_shadowing.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import csv
 from pathlib import Path
@@ -18,10 +18,9 @@ from tests.base_test import BaseValhallaTest
 class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
     """
     [REG-VAL-07] Validates:
-    1) CSV & INI Contract: 43 STRATUM_1_DAAS tuples (sum(knn_quota+knn_safety_margin)=91), 114 STRATUM_2_MACRO with knn_quota=0, and zero static caps in INI.
-    2) Exclusion of knn_quota = 0 tuples (poi_bar__bar at 10m) and removal of dist_blk_m <= max_m.
-    3) Variant B on multi-entry 2D polygons (lu_park__park, 3+1=4): 1 best anchor_res11 per entity_id so 4 distinct parks are routed.
-    4) Co-located Anti-Shadowing across Stages 35, 36, and 37 beyond mode_max_s when hospital quota is saturated by closer hospitals.
+    1) CSV & INI Contract: 795 tuples (51 STRATUM_0_DISCRETE_POLE across 21 quota_group_slugs reducing group quota sum from 86 (+31)=117 to 37 (+13)=50 + 6 NMS_POLE rows), and zero static caps in INI.
+    2) Exclusion of knn_quota = 0 tuples (poi_bar__bar at 10m) and Variant B on multi-entry 2D polygons (lu_park__park, 3+1=4).
+    3) Intra-cell deduplication (block_res8, quota_group_slug, target_res11) when poi_hospital__hospital and bld_medical__hospital share target_res11, and co-located Anti-Shadowing across Stages 35..37.
     """
 
     @patch("requests.Session.post")
@@ -31,12 +30,18 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
             if ln.strip() and not ln.lstrip().startswith("#")
         ]
         rows = list(csv.DictReader(csv_lines))
-        assert len(rows) == 789 and "knn_safety_margin" in rows[0] and "quota_group_slug" in rows[0]
-        s0_active = [r for r in rows if r["enabled"].lower() == "true" and int(r["knn_quota"]) > 0]
-        assert len(s0_active) == 51 and all(r["routing_stratum"] == "STRATUM_0_DISCRETE_POLE" for r in s0_active)
-        assert all(int(r["knn_safety_margin"]) in (0, 1) for r in s0_active)
+        assert len(rows) == 795 and "knn_safety_margin" in rows[0] and "quota_group_slug" in rows[0]
+        s0_active = [r for r in rows if r["routing_stratum"] == "STRATUM_0_DISCRETE_POLE"]
+        nms_active = [r for r in rows if r["entity_role"] == "NMS_POLE"]
+        assert len(s0_active) == 51 and len(nms_active) == 6
+        assert all(r["enabled"].lower() == "true" and int(r["knn_quota"]) >= 1 for r in (*s0_active, *nms_active))
+        assert all(int(r["knn_safety_margin"]) in (0, 1) for r in (*s0_active, *nms_active))
         assert sum(int(r["knn_quota"]) for r in s0_active) == 86
         assert sum(int(r["knn_quota"]) + int(r["knn_safety_margin"]) for r in s0_active) == 117
+        grp_quotas = {r["quota_group_slug"]: (int(r["knn_quota"]), int(r["knn_safety_margin"])) for r in s0_active}
+        assert len(grp_quotas) == 21
+        assert sum(q for q, _ in grp_quotas.values()) == 35
+        assert sum(q + m for q, m in grp_quotas.values()) == 47
         assert "route_valhalla_sparse_res11.max_local_targets" not in self.config
         assert "probe_regional_macro_routes.max_macro_targets" not in self.config
         assert "probe_regional_macro_routes.macro_max_per_cat" not in self.config
@@ -113,10 +118,19 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
             }
             for idx, (pid, lat, lon, xv) in enumerate(park_coords)
         ]
+        hosp_near_cells = [_cell(50.8150 + i * 0.0020, 4.3600, 11) for i in range(6)]
+        sn_rows.append({
+            "target_node_id": "99::BIGINT", "entity_id": "'hosp_bld_near_1'",
+            "entity_role": "'BUILDING'", "tuple_slug": "'bld_medical__hospital'",
+            "entry_strategy": "'ADDR_OR_FACADE'", "tier_rule": "'R1_1_AT_RES11'",
+            "target_h3_res": "11::SMALLINT", "target_h3_cell": f"{hosp_near_cells[0]}::BIGINT",
+            "anchor_res11": f"{hosp_near_cells[0]}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT",
+            "x_3812": "649600.0", "y_3812": "665000.0", "lon": "4.3600", "lat": "50.8150",
+            "walk_s_m": "'900:1200'", "bike_s_m": "'900:4000'", "tc_s_m": "'1800:8000'", "auto_s_m": "'900:8000'",
+        })
         self.given_table("mock_v07_sn", ParquetContractValidator.get_targets_2d_multi_street_contract(), sn_rows)
         self.db.execute(f"COPY mock_v07_sn TO '{(t2d_sn_dir / 'targets_2d_multi_street.parquet').as_posix()}' (FORMAT PARQUET)")
 
-        hosp_near_cells = [_cell(50.8150 + i * 0.0020, 4.3600, 11) for i in range(6)]
         coloc_lats = [50.8300 + i * 0.0020 for i in range(3)]
         coloc_cells = [_cell(lat, 4.3700, 11) for lat in coloc_lats]
         coloc_r12_cells = [_cell(lat, 4.3700, 12) for lat in coloc_lats]
@@ -202,7 +216,11 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
         assert c11_bar not in sp_targets
         assert park_cells[0] in sp_targets and park_cells[1] not in sp_targets and park_cells[2] not in sp_targets
         assert set(park_cells[3:6]).issubset(sp_targets) and park_cells[6] not in sp_targets
+        assert set(hosp_near_cells[:2]).issubset(sp_targets)
         assert set(coloc_cells[:2]).issubset(sp_targets)
+        rep_35 = (sp_dir / "reports" / "01_report_valhalla_sparse_and_shortcircuits.txt").read_text(encoding="utf-8")
+        assert "CROSS_MATRIX_LEVEL_STRATUM_FUNCTIONAL_GROUPS" in rep_35
+        assert "VALHALLA_TARGETS_IMPACT_PER_BLOCK_RES8" in rep_35
 
         mac_th_targets = {
             int(r[0]) for r in self.db.execute(

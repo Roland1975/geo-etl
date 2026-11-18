@@ -1,5 +1,5 @@
 # tests/reg/valhalla/test_REG_VAL_08_routing_stratum_and_be_calibration.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import csv
 from pathlib import Path
@@ -42,7 +42,7 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         rm_rows = list(csv.DictReader([ln for ln in rm_text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]))
         ps_rows = list(csv.DictReader([ln for ln in ps_text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]))
 
-        assert len(rt_rows) == 789 and len(wi_rows) == 789 and len(ps_rows) == 6
+        assert len(rt_rows) == 795 and len(wi_rows) == 795 and len(ps_rows) == 6
         rt_map = {r["tuple_slug"]: r for r in rt_rows}
         wi_map = {r["tuple_slug"]: r for r in wi_rows}
         assert {k: (v["routing_stratum"], v["quota_group_slug"]) for k, v in rt_map.items()} == {
@@ -54,10 +54,15 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         s2_r10 = [r for r in rt_rows if r["routing_stratum"] == "STRATUM_2_QUARTER_R10"]
         s3_r9 = [r for r in rt_rows if r["routing_stratum"] == "STRATUM_3_CATCHMENT_R9"]
         s0_nr = [r for r in rt_rows if r["routing_stratum"] == "STRATUM_0_NON_ROUTED"]
-        assert (len(s0_p), len(s1_r11), len(s2_r10), len(s3_r9), len(s0_nr)) == (51, 33, 264, 21, 420)
+        assert (len(s0_p), len(s1_r11), len(s2_r10), len(s3_r9), len(s0_nr)) == (51, 35, 267, 22, 420)
         assert len({r["quota_group_slug"] for r in s0_p}) == 21
         assert all(r["enabled"] == "true" and int(r["knn_quota"]) >= 1 and wi_map[r["tuple_slug"]]["emit_individual_iso_cols"] == "true" for r in s0_p)
-        assert all(int(r["knn_quota"]) == 0 and wi_map[r["tuple_slug"]]["emit_individual_iso_cols"] == "false" for r in (*s1_r11, *s2_r10, *s3_r9, *s0_nr))
+        assert all(
+            (int(r["knn_quota"]) == 1 and wi_map[r["tuple_slug"]]["emit_individual_iso_cols"] == "true")
+            if r["entity_role"] == "NMS_POLE"
+            else (int(r["knn_quota"]) == 0 and wi_map[r["tuple_slug"]]["emit_individual_iso_cols"] == "false")
+            for r in (*s1_r11, *s2_r10, *s3_r9, *s0_nr)
+        )
         assert sum(1 for r in kpi_rows if r["routing_stratum"] == "STRATUM_0_DISCRETE_POLE") == 38
         assert sum(1 for r in kpi_rows if r["routing_stratum"] == "STRATUM_0_NON_ROUTED") == 9
         assert sum(1 for r in rm_rows if r["routing_stratum"] == "STRATUM_0_DISCRETE_POLE") == 6
@@ -171,7 +176,7 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
 
         run_prep_targets_0d_point(
             self.config, run_dir, "prep_targets_0d_point",
-            {"snap_facade_entities_res12": snap_dir, "prep_origins_res11": orig_dir},
+            {"snap_facade_entities_res12": snap_dir, "prep_origins_res11": orig_dir, "build_pyramid_poles_nms": pyr_dir},
         )
         t0d_dir = get_stage_run_dir(self.config, run_dir, "prep_targets_0d_point")
         t0d_slugs = {
@@ -179,8 +184,10 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
                 f"SELECT DISTINCT tuple_slug FROM read_parquet('{(t0d_dir / 'targets_0d_point_res11.parquet').as_posix()}')"
             ).fetchall()
         }
-        assert {"poi_pharmacy_and_drug_store__pharmacy", "poi_cafe__cafe"}.issubset(t0d_slugs)
-        assert "poi_bank_or_credit_union__bank" not in t0d_slugs
+        assert {"poi_pharmacy_and_drug_store__pharmacy", "nms_n1_retail_daily"}.issubset(t0d_slugs)
+        assert "poi_cafe__cafe" not in t0d_slugs and "poi_bank_or_credit_union__bank" not in t0d_slugs
+        rep_31_txt = (t0d_dir / "reports" / "01_report_targets_0d_colocation_and_hygiene.txt").read_text(encoding="utf-8")
+        assert "CROSS_MATRIX_LEVEL_STRATUM_FUNCTIONAL_GROUPS" in rep_31_txt
 
         self.given_table(
             "mock_v08_edges",
@@ -205,6 +212,7 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         cnt_cols = {str(r[0]) for r in self.db.execute(f"DESCRIBE SELECT * FROM read_parquet('{pq_cnt.as_posix()}')").fetchall()}
         assert "poi_pharmacy_and_drug_store__pharmacy_local_count" in cnt_cols
         assert "poi_pharmacy_and_drug_store__pharmacy_5m_pedestrian_count" in cnt_cols
+        assert "nms_n1_retail_daily_5m_pedestrian_count" in cnt_cols
         assert "poi_cafe__cafe_local_count" in cnt_cols
         assert "poi_cafe__cafe_5m_pedestrian_count" not in cnt_cols
         assert "poi_bank_or_credit_union__bank_local_count" in cnt_cols

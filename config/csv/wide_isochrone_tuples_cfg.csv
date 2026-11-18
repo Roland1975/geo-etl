@@ -1,5 +1,5 @@
 # config/csv/wide_isochrone_tuples_cfg.csv
-# VERSION ID: 05
+# VERSION ID: 06
 # ==============================================================================
 # [BUSINESS RULES & ENUMS DICTIONARY] — Dual Wide Boolean & Count Matrices
 # ==============================================================================
@@ -8,16 +8,16 @@
 #    - An entity is counted inside contour <c>m_<mode> iff BOTH min_tt_sec <= c*60 AND min_net_dist_m <= max_dist_m.
 # 2. Dual-Level Column Emission (INDIVIDUAL_TUPLE vs MACRO_GROUP):
 #    - emit_local_col=true emits has_<tuple_slug> (BOOLEAN) and <tuple_slug>_local_count (INTEGER).
-#    - emit_individual_iso_cols=true emits is_<tuple_slug>_<c>m_<mode> and <tuple_slug>_<c>m_<mode>_count exclusively for the 51 STRATUM_0_DISCRETE_POLE tuples (knn_quota>=1) [REG-VAL-08].
+#    - emit_individual_iso_cols=true emits is_<tuple_slug>_<c>m_<mode> and <tuple_slug>_<c>m_<mode>_count exclusively for the 51 STRATUM_0_DISCRETE_POLE tuples and 6 NMS_POLE centroids (knn_quota>=1) [REG-VAL-08].
 #    - macro_feature_group aggregates all member tuples into consolidated macro_cat_* columns.
 # 3. Anti-Double-Counting Rule (dedup_rule_enum):
 #    - DISTINCT_ENTITY_ID: Groups multi-entry polygons and road segments by (r12_idx, slug_idx, entity_idx)
 #      taking MIN(travel_time_sec) and MIN(network_dist_m) so a park or campus with N entrances counts as 1 entity.
 # 4. routing_stratum & quota_group_slug (5 Canonical Strata & Cross-CSV Stratification Bridge [REG-VAL-08]):
 #    - STRATUM_0_DISCRETE_POLE  : 51 discrete anchor tuples (enabled=true, emit_local_col=true, emit_individual_iso_cols=true)
-#    - STRATUM_1_PROXIMITY_R11  : 33 daily proximity tuples (enabled=true, emit_local_col=true, emit_individual_iso_cols=false)
-#    - STRATUM_2_QUARTER_R10    : 264 quarter-level tuples (enabled=true, emit_local_col=true, emit_individual_iso_cols=false)
-#    - STRATUM_3_CATCHMENT_R9   : 21 regional catchment tuples (enabled=true, emit_local_col=true, emit_individual_iso_cols=false)
+#    - STRATUM_1_PROXIMITY_R11  : 35 daily proximity tuples (33 diffuse POIs with emit_individual_iso_cols=false + 2 NMS_POLE centroids with emit_individual_iso_cols=true)
+#    - STRATUM_2_QUARTER_R10    : 267 quarter-level tuples (264 diffuse entities with emit_individual_iso_cols=false + 3 NMS_POLE centroids with emit_individual_iso_cols=true)
+#    - STRATUM_3_CATCHMENT_R9   : 22 regional catchment tuples (21 diffuse entities with emit_individual_iso_cols=false + 1 NMS_POLE centroid with emit_individual_iso_cols=true)
 #    - STRATUM_0_NON_ROUTED     : 420 non-routed tuples (LOCAL_ONLY, 1D_TRACE, DROP; quota_group_slug=NONE, emit_individual_iso_cols=false)
 # ==============================================================================
 tuple_slug,entity_role,primary_cat,secondary_cat,routing_stratum,quota_group_slug,enabled,cardinality,emit_local_col,emit_individual_iso_cols,macro_feature_group,gravity_group,dedup_rule_enum,min_footprint_pct_override,walk_contours_min_m,bike_contours_min_m,tc_contours_min_m,auto_contours_min_m,contract_ref,code_entrypoint
@@ -810,3 +810,9 @@ poi_specialized_health_care__occupational_medicine,POI,specialized_health_care,o
 poi_specialized_health_care__sleep_medicine,POI,specialized_health_care,sleep_medicine,STRATUM_2_QUARTER_R10,nms_n2_health_care_local,true,1:M,true,false,macro_cat_healthcare,NONE,DISTINCT_ENTITY_ID,-1.0,5:400|10:800|15:1200,5:1250|10:2500,15:5000|30:12000,5:3000|10:6000|15:10000,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py
 poi_sporting_goods_store__surf_store,POI,sporting_goods_store,surf_store,STRATUM_2_QUARTER_R10,nms_n2_quarter_commercial,true,1:M,true,false,NONE,NONE,DISTINCT_ENTITY_ID,-1.0,5:400|10:800|15:1200,5:1250|10:2500,OFF,5:3000|10:6000|15:10000,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py
 poi_vision_or_eye_care_clinic__refractive_surgery_or_lasik,POI,vision_or_eye_care_clinic,refractive_surgery_or_lasik,STRATUM_2_QUARTER_R10,nms_n2_health_care_local,true,1:M,true,false,macro_cat_healthcare,NONE,DISTINCT_ENTITY_ID,-1.0,5:400|10:800|15:1200,5:1250|10:2500,15:5000|30:12000,5:3000|10:6000|15:10000,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py
+nms_n1_retail_daily,NMS_POLE,pyramid_nms,retail_daily,STRATUM_1_PROXIMITY_R11,nms_n1_retail_daily,true,1:M,true,true,NONE,NONE,DISTINCT_ENTITY_ID,0.0,5:400|10:800|15:1200,5:1250|10:2500,OFF,OFF,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py
+nms_n1_transit_hub_surface,NMS_POLE,pyramid_nms,transit_hub_surface,STRATUM_1_PROXIMITY_R11,nms_n1_transit_hub_surface,true,1:M,true,true,NONE,NONE,DISTINCT_ENTITY_ID,0.0,5:400|10:800|15:1200,5:1250|10:2500,OFF,OFF,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py
+nms_n2_quarter_commercial,NMS_POLE,pyramid_nms,quarter_commercial,STRATUM_2_QUARTER_R10,nms_n2_quarter_commercial,true,1:M,true,true,NONE,NONE,DISTINCT_ENTITY_ID,0.0,5:400|10:800|15:1200,5:1500|10:3500,15:5000,5:2500|10:5000,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py
+nms_n2_health_care_local,NMS_POLE,pyramid_nms,health_care_local,STRATUM_2_QUARTER_R10,nms_n2_health_care_local,true,1:M,true,true,NONE,NONE,DISTINCT_ENTITY_ID,0.0,5:400|10:800|15:1200,5:1500|10:3500,15:5000,5:2500|10:5000,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py
+nms_n2_leisure_green_culture,NMS_POLE,pyramid_nms,leisure_green_culture,STRATUM_2_QUARTER_R10,nms_n2_leisure_green_culture,true,1:M,true,true,NONE,NONE,DISTINCT_ENTITY_ID,0.0,5:400|10:800|15:1200,5:1500|10:3500,15:5000,5:2500|10:5000,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py
+nms_n3_urban_core_hub,NMS_POLE,pyramid_nms,urban_core_hub,STRATUM_3_CATCHMENT_R9,nms_n3_urban_core_hub,true,1:M,true,true,NONE,NONE,DISTINCT_ENTITY_ID,0.0,OFF,10:3000|20:5000,15:5000|30:10000,10:5000|15:10000,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py

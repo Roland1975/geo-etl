@@ -1,5 +1,5 @@
 # core/logic_route_valhalla_sparse_res11.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
@@ -36,6 +36,8 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
         self._routing_tuples_35_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
+        self._last_valhalla_http_sec: float = 0.0
+        self._last_valhalla_reqs_cnt: int = 0
 
     def _create_all_empty_outputs(self, out_sparse_table: str) -> None:
         """1. Generates a 0-row SSOT-typed table when upstream inputs are empty [GLOBAL-ARC-14]."""
@@ -230,6 +232,8 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
             if t_map.get(m)
         ]
         total_reqs = len(tasks_spec)
+        self._last_valhalla_reqs_cnt = total_reqs
+        t_http_start = time.time()
         tracker = ProgressTracker(total=max(1, total_reqs), in_flight=min(io_workers, max(1, total_reqs)), unit="req")
         chunk_idx = 1
         with heartbeat_monitor("35.2 Parallel Sparse Valhalla /sources_to_targets", "route_valhalla_sparse_res11", tracker=tracker):
@@ -248,6 +252,7 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
                         if rows:
                             self._write_sparse_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", rows, rg_size)
                             chunk_idx += 1
+        self._last_valhalla_http_sec = round(max(0.0, time.time() - t_http_start), 2)
         t0 = log_perf("35.2 Parallel Sparse Valhalla /sources_to_targets", t0, "route_valhalla_sparse_res11", conn=self.conn)
 
         with heartbeat_monitor("35.3 Finalize Sparse H3 Res 11 Edges & Modal Pruning", "route_valhalla_sparse_res11"):

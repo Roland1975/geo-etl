@@ -1,5 +1,5 @@
 -- core/sql/backprop_tt_edges_res12/01_prepare_backprop_targets.sql
--- VERSION ID: 04
+-- VERSION ID: 05
 -- [REG-VAL-05], [REG-VAL-06], [REG-VAL-07], [REG-VAL-08], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] Unifies targets 31..34 into tmp_bp_target_nodes / tmp_bp_tuple_quotas and pre-computes transit stop access.
 
 CREATE OR REPLACE TEMP TABLE tmp_bp_origins_r11 AS
@@ -36,6 +36,7 @@ SELECT
     u.anchor_res11 AS target_res11,
     COALESCE(NULLIF(o.anchor_res12, 0), h3_latlng_to_cell_udf(u.lat, u.lon, 12))::BIGINT AS target_res12,
     u.tuple_slug,
+    TRIM(cfg.quota_group_slug)::VARCHAR AS quota_group_slug,
     u.d_tgt_offset_m,
     COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.walk_s_m), ':', 1) AS INTEGER), 0) AS walk_max_s,
     COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.bike_s_m), ':', 1) AS INTEGER), 0) AS bike_max_s,
@@ -71,7 +72,8 @@ GROUP BY 1, 2;
 CREATE OR REPLACE TEMP TABLE tmp_bp_tuple_quotas AS
 SELECT
     target_res12,
-    tuple_slug,
+    quota_group_slug,
+    FIRST(tuple_slug ORDER BY knn_quota DESC, tuple_slug ASC)::VARCHAR AS tuple_slug,
     MAX(walk_max_s)::INTEGER AS walk_max_s,
     MAX(bike_max_s)::INTEGER AS bike_max_s,
     MAX(tc_max_s)::INTEGER AS tc_max_s,
