@@ -1,7 +1,7 @@
 # config/csv/road_magnets_cfg.csv
-# VERSION ID: 02
+# VERSION ID: 03
 # ==============================================================================
-# [BUSINESS RULES & ENUMS DICTIONARY] — Stage 18: Build Road Magnets Res 12
+# [BUSINESS RULES & ENUMS DICTIONARY] — Build Road Magnets Res 12
 # ==============================================================================
 # 1. cardinality_topo / cardinality_magnet:
 #    - 1:N_CELL_SEG / 1:1_RES12 : Habitable road segments projected to 1:N road_topology_res12 and 1:1 road_magnets_res12 [REG-SUPER-01]
@@ -13,16 +13,16 @@
 #    - INTERSECTION_NODE_RES11  : H3 Res 12 road node prioritizing true intersections (is_true_intersection DESC) per H3 Res 11
 #    - NONE                     : Not eligible as a macro highway access target
 # 3. routing_stratum (Cross-CSV Stratification Bridge [REG-VAL-08]):
-#    - STRATUM_1_DAAS      : 6 arterial/motorway road classes emitting highway_target_slug != NONE for Stage 32 1D routing
-#    - STRATUM_0_NON_ROUTED: 6 local/service road classes without macro highway entry targets (highway_target_slug = NONE)
+#    - STRATUM_0_DISCRETE_POLE: 6 arterial/motorway road classes emitting highway_target_slug != NONE for 1D routing
+#    - STRATUM_0_NON_ROUTED   : 6 local/service road classes without macro highway entry targets (highway_target_slug = NONE)
 # ==============================================================================
 road_class,enabled,cardinality_topo,cardinality_magnet,is_habitable_magnet,class_prio,default_speed_kmh,densify_step_m,is_calm_class,stress_weight_base,stress_weight_30kmh,highway_target_slug,routing_stratum,highway_entry_rule_enum,code_entrypoint
-motorway,true,1:N_SEG,NONE,false,99,100,0.0,false,4.0,4.0,highway_motorway_axis,STRATUM_1_DAAS,AXIS_SAMPLE_RES11,core/logic_build_road_magnets_res12.py
-motorway_link,true,1:N_SEG,NONE,false,99,70,0.0,false,4.0,4.0,highway_motorway_onramp,STRATUM_1_DAAS,ONRAMP_LINK_CENTROID,core/logic_build_road_magnets_res12.py
-trunk,true,1:N_SEG,NONE,false,99,70,0.0,false,4.0,4.0,highway_motorway_axis,STRATUM_1_DAAS,AXIS_SAMPLE_RES11,core/logic_build_road_magnets_res12.py
-trunk_link,true,1:N_SEG,NONE,false,99,50,0.0,false,3.5,3.5,highway_motorway_onramp,STRATUM_1_DAAS,ONRAMP_LINK_CENTROID,core/logic_build_road_magnets_res12.py
-primary,true,1:N_CELL_SEG,1:1_RES12,true,1,50,2.5,false,3.5,3.0,highway_primary_road,STRATUM_1_DAAS,INTERSECTION_NODE_RES11,core/logic_build_road_magnets_res12.py
-secondary,true,1:N_CELL_SEG,1:1_RES12,true,2,50,2.5,false,2.8,2.5,highway_secondary_road,STRATUM_1_DAAS,INTERSECTION_NODE_RES11,core/logic_build_road_magnets_res12.py
+motorway,true,1:N_SEG,NONE,false,99,100,0.0,false,4.0,4.0,highway_motorway_axis,STRATUM_0_DISCRETE_POLE,AXIS_SAMPLE_RES11,core/logic_build_road_magnets_res12.py
+motorway_link,true,1:N_SEG,NONE,false,99,70,0.0,false,4.0,4.0,highway_motorway_onramp,STRATUM_0_DISCRETE_POLE,ONRAMP_LINK_CENTROID,core/logic_build_road_magnets_res12.py
+trunk,true,1:N_SEG,NONE,false,99,70,0.0,false,4.0,4.0,highway_motorway_axis,STRATUM_0_DISCRETE_POLE,AXIS_SAMPLE_RES11,core/logic_build_road_magnets_res12.py
+trunk_link,true,1:N_SEG,NONE,false,99,50,0.0,false,3.5,3.5,highway_motorway_onramp,STRATUM_0_DISCRETE_POLE,ONRAMP_LINK_CENTROID,core/logic_build_road_magnets_res12.py
+primary,true,1:N_CELL_SEG,1:1_RES12,true,1,50,2.5,false,3.5,3.0,highway_primary_road,STRATUM_0_DISCRETE_POLE,INTERSECTION_NODE_RES11,core/logic_build_road_magnets_res12.py
+secondary,true,1:N_CELL_SEG,1:1_RES12,true,2,50,2.5,false,2.8,2.5,highway_secondary_road,STRATUM_0_DISCRETE_POLE,INTERSECTION_NODE_RES11,core/logic_build_road_magnets_res12.py
 tertiary,true,1:N_CELL_SEG,1:1_RES12,true,3,30,2.5,false,2.8,2.0,NONE,STRATUM_0_NON_ROUTED,NONE,core/logic_build_road_magnets_res12.py
 residential,true,1:N_CELL_SEG,1:1_RES12,true,4,30,2.5,true,1.5,1.2,NONE,STRATUM_0_NON_ROUTED,NONE,core/logic_build_road_magnets_res12.py
 living_street,true,1:N_CELL_SEG,1:1_RES12,true,5,20,2.5,true,1.0,1.0,NONE,STRATUM_0_NON_ROUTED,NONE,core/logic_build_road_magnets_res12.py

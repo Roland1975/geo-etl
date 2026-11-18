@@ -1,9 +1,10 @@
 # core/udfs/udfs_polyfill_flat.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import h3
+import h3.api.basic_int as h3_int
 import pyarrow as pa
 import shapely.geometry
 import shapely.wkb
@@ -130,5 +131,87 @@ def polyfill_divisions_to_flat_arrow_table(arrow_batch: pa.Table, target_res: in
         [pa.array(f_cell, type=pa.int64()), pa.array(f_par, type=pa.int64()), pa.array(f_lvl, type=pa.int32()),
          pa.array(f_id, type=pa.string()), pa.array(f_pid, type=pa.string()), pa.array(f_sub, type=pa.string()),
          pa.array(f_nm, type=pa.string()), pa.array(f_fr, type=pa.string()), pa.array(f_nl, type=pa.string())],
+        schema=out_schema,
+    )
+
+
+def expand_h3_grid_rings_to_flat_arrow_table(
+    cells: List[int], k: int, include_center: bool = True
+) -> pa.Table:
+    """[GLOBAL-ARC-45] & [GLOBAL-ARC-49] Zero-UNNEST Flat H3 Grid Ring Expansion Transformer."""
+    out_schema = pa.schema([
+        pa.field("center_cell", pa.int64()),
+        pa.field("neighbor_cell", pa.int64()),
+        pa.field("ring_dist", pa.int8()),
+    ])
+    if not cells:
+        return pa.Table.from_arrays([pa.array([], type=f.type) for f in out_schema], schema=out_schema)
+
+    f_center: List[int] = []
+    f_nbr: List[int] = []
+    f_dist: List[int] = []
+    for raw_c in cells:
+        c = int(raw_c)
+        if c <= 0:
+            continue
+        if include_center:
+            f_center.append(c)
+            f_nbr.append(c)
+            f_dist.append(0)
+        for d in range(1, k + 1):
+            for nbr in h3_int.grid_ring(c, d):
+                f_center.append(c)
+                f_nbr.append(int(nbr))
+                f_dist.append(d)
+
+    return pa.Table.from_arrays(
+        [
+            pa.array(f_center, type=pa.int64()),
+            pa.array(f_nbr, type=pa.int64()),
+            pa.array(f_dist, type=pa.int8()),
+        ],
+        schema=out_schema,
+    )
+
+
+def compute_h3_center_child_grid_dist_arrow_table(
+    pairs: List[Tuple[int, int, int]]
+) -> pa.Table:
+    """[GLOBAL-ARC-45] & [GLOBAL-ARC-49] Computes center_r11 and ring_dist_r11 for (elected_cell_h3, elected_h3_res, origin_res11)."""
+    out_schema = pa.schema([
+        pa.field("elected_cell_h3", pa.int64()),
+        pa.field("elected_h3_res", pa.int16()),
+        pa.field("origin_res11", pa.int64()),
+        pa.field("center_r11", pa.int64()),
+        pa.field("ring_dist_r11", pa.int16()),
+    ])
+    if not pairs:
+        return pa.Table.from_arrays([pa.array([], type=f.type) for f in out_schema], schema=out_schema)
+
+    f_cell, f_res, f_orig, f_center, f_dist = [], [], [], [], []
+    for raw_cell, raw_res, raw_orig in pairs:
+        c_val, r_val, o_val = int(raw_cell), int(raw_res), int(raw_orig)
+        center_r11 = c_val if r_val == 11 else int(h3_int.cell_to_center_child(c_val, 11))
+        if o_val <= 0:
+            dist_r11 = 99
+        else:
+            try:
+                dist_r11 = int(h3_int.grid_distance(o_val, center_r11))
+            except Exception:
+                dist_r11 = 99
+        f_cell.append(c_val)
+        f_res.append(r_val)
+        f_orig.append(o_val)
+        f_center.append(center_r11)
+        f_dist.append(dist_r11)
+
+    return pa.Table.from_arrays(
+        [
+            pa.array(f_cell, type=pa.int64()),
+            pa.array(f_res, type=pa.int16()),
+            pa.array(f_orig, type=pa.int64()),
+            pa.array(f_center, type=pa.int64()),
+            pa.array(f_dist, type=pa.int16()),
+        ],
         schema=out_schema,
     )

@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 49
+# VERSION ID: 50
 
 import csv
 from pathlib import Path
@@ -105,6 +105,14 @@ class ParquetContractValidator:
     @classmethod
     def get_origin_res12_to_res11_map_contract(cls) -> Dict[str, str]:
         return cls._get_contract("origin_res12_to_res11_map")
+
+    @classmethod
+    def get_magnet_pyramid_scores_res12_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("magnet_pyramid_scores_res12")
+
+    @classmethod
+    def get_elected_nms_poles_res11_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("elected_nms_poles_res11")
 
     @classmethod
     def get_targets_0d_point_res11_contract(cls) -> Dict[str, str]:

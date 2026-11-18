@@ -1,5 +1,5 @@
 -- core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql
--- VERSION ID: 03
+-- VERSION ID: 04
 -- [REG-VAL-05], [REG-VAL-06], [REG-VAL-08], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF 1D network entry targets (onramp junctions vs true intersections).
 
 CREATE OR REPLACE TEMP TABLE tmp_1d_onramps AS
@@ -101,7 +101,7 @@ dedup AS (
         TRIM(cfg.tc_s_m)::VARCHAR AS tc_s_m, TRIM(cfg.auto_s_m)::VARCHAR AS auto_s_m
     FROM all_qualified q
     JOIN tmp_cfg_routing_tuples_1d cfg ON q.tuple_slug = TRIM(cfg.tuple_slug)
-    WHERE UPPER(TRIM(cfg.geom_family)) = '1D_ENTRY' AND LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.routing_stratum) = 'STRATUM_1_DAAS'
+    WHERE UPPER(TRIM(cfg.geom_family)) = '1D_ENTRY' AND LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.routing_stratum) = 'STRATUM_0_DISCRETE_POLE'
     QUALIFY row_number() OVER (
         PARTITION BY q.tuple_slug, q.target_res11
         ORDER BY q.is_true_intersection DESC, q.is_colocated_origin_res11 DESC, q.d_tgt_offset_m ASC, q.entity_id ASC

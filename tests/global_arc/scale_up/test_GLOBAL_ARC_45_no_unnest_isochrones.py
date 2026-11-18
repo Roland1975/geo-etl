@@ -1,5 +1,5 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_45_no_unnest_isochrones.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from pathlib import Path
 
@@ -13,6 +13,8 @@ class TestGlobalArc45NoUnnestIsochrones(ScaleUpSuiteMixin, BaseGeoETLTest):
     def test_GLOBAL_ARC_45_no_unnest_in_isochrone_pipeline(self) -> None:
         checked_files = [
             Path("core/sql/prep_origins_res11/01_origins_and_res12_map.sql"),
+            Path("core/sql/build_pyramid_poles_nms/01_local_masses_and_ring3_scores.sql"),
+            Path("core/sql/build_pyramid_poles_nms/02_nms_election_and_origin_attach.sql"),
             Path("core/sql/prep_targets_0d_point/01_targets_0d_and_hygiene.sql"),
             Path("core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql"),
             Path("core/sql/prep_targets_2d_single_street/01_poly_perimeter_candidates.sql"),
@@ -33,6 +35,7 @@ class TestGlobalArc45NoUnnestIsochrones(ScaleUpSuiteMixin, BaseGeoETLTest):
             Path("core/sql/build_wide_feature_table_res12/02_reachable_counts.sql"),
             Path("core/sql/build_wide_feature_table_res12/03_window_reachability.sql"),
             Path("core/logic_prep_origins_res11.py"),
+            Path("core/logic_build_pyramid_poles_nms.py"),
             Path("core/logic_prep_targets_0d_point.py"),
             Path("core/logic_prep_targets_1d_line.py"),
             Path("core/logic_prep_targets_2d_single_street.py"),
@@ -43,6 +46,7 @@ class TestGlobalArc45NoUnnestIsochrones(ScaleUpSuiteMixin, BaseGeoETLTest):
             Path("core/logic_compute_tt_matrix_res12.py"),
             Path("core/logic_build_wide_feature_table_res12.py"),
             Path("core/mixins/prep_origins_res11/mixin_prep_origins_audit.py"),
+            Path("core/mixins/build_pyramid_poles_nms/mixin_pyramid_nms_audit.py"),
             Path("core/mixins/prep_targets_0d_point/mixin_prep_targets_0d_audit.py"),
             Path("core/mixins/prep_targets_1d_line/mixin_prep_targets_1d_audit.py"),
             Path("core/mixins/prep_targets_2d_single_street/mixin_prep_targets_2d_single_audit.py"),

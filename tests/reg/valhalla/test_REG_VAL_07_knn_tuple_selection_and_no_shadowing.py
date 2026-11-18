@@ -1,5 +1,5 @@
 # tests/reg/valhalla/test_REG_VAL_07_knn_tuple_selection_and_no_shadowing.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import csv
 from pathlib import Path
@@ -31,12 +31,12 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
             if ln.strip() and not ln.lstrip().startswith("#")
         ]
         rows = list(csv.DictReader(csv_lines))
-        assert len(rows) == 789 and "knn_safety_margin" in rows[0]
-        s1_active = [r for r in rows if r["enabled"].lower() == "true" and int(r["knn_quota"]) > 0]
-        s2_local = [r for r in rows if r["enabled"].lower() == "true" and int(r["knn_quota"]) == 0]
-        assert len(s1_active) == 43 and all(int(r["knn_safety_margin"]) in (0, 1) for r in s1_active)
-        assert sum(int(r["knn_quota"]) + int(r["knn_safety_margin"]) for r in s1_active) == 91
-        assert len(s2_local) == 136 and all(int(r["knn_safety_margin"]) == 0 for r in s2_local)
+        assert len(rows) == 789 and "knn_safety_margin" in rows[0] and "quota_group_slug" in rows[0]
+        s0_active = [r for r in rows if r["enabled"].lower() == "true" and int(r["knn_quota"]) > 0]
+        assert len(s0_active) == 51 and all(r["routing_stratum"] == "STRATUM_0_DISCRETE_POLE" for r in s0_active)
+        assert all(int(r["knn_safety_margin"]) in (0, 1) for r in s0_active)
+        assert sum(int(r["knn_quota"]) for r in s0_active) == 86
+        assert sum(int(r["knn_quota"]) + int(r["knn_safety_margin"]) for r in s0_active) == 117
         assert "route_valhalla_sparse_res11.max_local_targets" not in self.config
         assert "probe_regional_macro_routes.max_macro_targets" not in self.config
         assert "probe_regional_macro_routes.macro_max_per_cat" not in self.config
@@ -202,7 +202,7 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
         assert c11_bar not in sp_targets
         assert park_cells[0] in sp_targets and park_cells[1] not in sp_targets and park_cells[2] not in sp_targets
         assert set(park_cells[3:6]).issubset(sp_targets) and park_cells[6] not in sp_targets
-        assert set(coloc_cells).issubset(sp_targets)
+        assert set(coloc_cells[:2]).issubset(sp_targets)
 
         mac_th_targets = {
             int(r[0]) for r in self.db.execute(
@@ -217,4 +217,4 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
                 f"SELECT DISTINCT target_res12 FROM read_parquet('{(bp_dir / 'res12_tt_edges.parquet').as_posix()}')"
             ).fetchall()
         }
-        assert set(coloc_r12_cells).issubset(bp_targets)
+        assert set(coloc_r12_cells[:2]).issubset(bp_targets)

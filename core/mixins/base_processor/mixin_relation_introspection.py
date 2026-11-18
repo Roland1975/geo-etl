@@ -1,14 +1,15 @@
 # core/mixins/base_processor/mixin_relation_introspection.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 import duckdb
 
 _VALID_ROUTING_STRATA = {
-    "STRATUM_1_DAAS",
-    "STRATUM_2_MACRO",
-    "STRATUM_3_GRANULAR",
+    "STRATUM_0_DISCRETE_POLE",
+    "STRATUM_1_PROXIMITY_R11",
+    "STRATUM_2_QUARTER_R10",
+    "STRATUM_3_CATCHMENT_R9",
     "STRATUM_0_NON_ROUTED",
 }
 _STRATUM_CSV_NAMES = (
@@ -16,6 +17,7 @@ _STRATUM_CSV_NAMES = (
     "wide_isochrone_tuples_cfg.csv",
     "wide_daas_kpis_cfg.csv",
     "road_magnets_cfg.csv",
+    "pyramid_strata_nms_cfg.csv",
 )
 
 
@@ -80,28 +82,46 @@ class RelationIntrospectionMixin:
             if target_csv == "routing_tuples_cfg.csv":
                 is_enabled = row["enabled"].strip().lower() == "true"
                 quota = int(row["knn_quota"].strip() or "0")
-                if stratum == "STRATUM_1_DAAS" and (not is_enabled or quota < 1):
+                q_grp = row["quota_group_slug"].strip() if "quota_group_slug" in row else ""
+                e_role = row["entity_role"].strip() if "entity_role" in row else ""
+                if not q_grp:
                     raise ValueError(
-                        f"[REG-VAL-08] [GLOBAL-ARC-25] STRATUM_1_DAAS tuple '{pk}' in routing_tuples_cfg.csv must have enabled=true and knn_quota >= 1."
+                        f"[REG-VAL-08] [GLOBAL-ARC-25] Missing quota_group_slug in routing_tuples_cfg.csv for '{pk}'."
                     )
-                if stratum == "STRATUM_0_NON_ROUTED" and (is_enabled or quota != 0):
+                if stratum == "STRATUM_0_DISCRETE_POLE" and (not is_enabled or quota < 1 or q_grp == "NONE"):
                     raise ValueError(
-                        f"[REG-VAL-08] [GLOBAL-ARC-25] STRATUM_0_NON_ROUTED tuple '{pk}' in routing_tuples_cfg.csv must have enabled=false and knn_quota == 0."
+                        f"[REG-VAL-08] [GLOBAL-ARC-25] STRATUM_0_DISCRETE_POLE tuple '{pk}' in routing_tuples_cfg.csv must have enabled=true, knn_quota >= 1, and quota_group_slug != 'NONE'."
                     )
-                if quota > 0 and (not is_enabled or stratum != "STRATUM_1_DAAS"):
+                if stratum == "STRATUM_0_NON_ROUTED" and (is_enabled or quota != 0 or q_grp != "NONE"):
                     raise ValueError(
-                        f"[REG-VAL-08] [GLOBAL-ARC-25] Tuple '{pk}' with knn_quota > 0 in routing_tuples_cfg.csv must have enabled=true and STRATUM_1_DAAS."
+                        f"[REG-VAL-08] [GLOBAL-ARC-25] STRATUM_0_NON_ROUTED tuple '{pk}' in routing_tuples_cfg.csv must have enabled=false, knn_quota == 0, and quota_group_slug == 'NONE'."
+                    )
+                if quota > 0 and e_role != "NMS_POLE" and (not is_enabled or stratum != "STRATUM_0_DISCRETE_POLE"):
+                    raise ValueError(
+                        f"[REG-VAL-08] [GLOBAL-ARC-25] Tuple '{pk}' with knn_quota > 0 in routing_tuples_cfg.csv must have enabled=true and STRATUM_0_DISCRETE_POLE."
+                    )
+            elif target_csv == "pyramid_strata_nms_cfg.csv":
+                if (
+                    stratum not in {"STRATUM_1_PROXIMITY_R11", "STRATUM_2_QUARTER_R10", "STRATUM_3_CATCHMENT_R9"}
+                    or int(row["h3_res"].strip()) not in (9, 10, 11)
+                    or int(row["ring_k"].strip()) != 3
+                    or int(row["nms_k"].strip()) != 3
+                    or float(row["tau_abs_floor"].strip()) <= 0
+                    or float(row["tau_med_urban"].strip()) < float(row["tau_abs_floor"].strip())
+                    or int(row["knn_quota"].strip()) < 1
+                ):
+                    raise ValueError(
+                        f"[REG-VAL-08] [GLOBAL-ARC-25] Invalid pyramid NMS configuration for stratum '{pk}' in '{csv_name}'."
                     )
             elif target_csv == "wide_daas_kpis_cfg.csv":
                 tgt = row["target_group_or_slug"].strip()
-                expected = "STRATUM_0_NON_ROUTED" if tgt == "NONE" else "STRATUM_1_DAAS"
-                if stratum != expected:
+                if (tgt == "NONE" and stratum != "STRATUM_0_NON_ROUTED") or (tgt != "NONE" and stratum == "STRATUM_0_NON_ROUTED"):
                     raise ValueError(
-                        f"[REG-VAL-08] [GLOBAL-ARC-25] Invalid routing_stratum '{stratum}' for KPI '{pk}' (target='{tgt}', expected '{expected}')."
+                        f"[REG-VAL-08] [GLOBAL-ARC-25] Invalid routing_stratum '{stratum}' for KPI '{pk}' (target='{tgt}')."
                     )
             elif target_csv == "road_magnets_cfg.csv":
                 hw_slug = row["highway_target_slug"].strip()
-                expected = "STRATUM_0_NON_ROUTED" if hw_slug == "NONE" else "STRATUM_1_DAAS"
+                expected = "STRATUM_0_NON_ROUTED" if hw_slug == "NONE" else "STRATUM_0_DISCRETE_POLE"
                 if stratum != expected:
                     raise ValueError(
                         f"[REG-VAL-08] [GLOBAL-ARC-25] Invalid routing_stratum '{stratum}' for road_class '{pk}' (highway_target_slug='{hw_slug}', expected '{expected}')."

@@ -1,0 +1,10 @@
+# docs/v1.56/yaml/specs/global_arc/GLOBAL_ARC_33.yaml
+# VERSION ID: 02
+specifications:
+  - id: "GLOBAL-ARC-33"
+    perimeters:
+      - "build_division_store"
+    title: "SQL Evaluation Order & Anti-Unnesting"
+    description: "Éradication de tout UNNEST() post-UDF sur la table de pont des divisions administratives. Les relations 1-N (cellules H3) sont produites nativement à plat via des tables PyArrow 1D."
+    implementation: "polyfill_divisions_to_flat_arrow_table()"
+    test_binding: "N/A"

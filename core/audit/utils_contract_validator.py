@@ -1,5 +1,5 @@
 # core/audit/utils_contract_validator.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 import logging
 from pathlib import Path
@@ -96,7 +96,15 @@ def validate_parquet_file_contract(
         is_res12 = "h3_res12" in expected_contract and "entity_role" not in expected_contract
         is_div_bridge = "h3_cell" in expected_contract and "hierarchy_level" in expected_contract
         is_prep_flat = any(
-            k in expected_contract for k in ("origin_res11", "target_res11", "target_node_id", "parent_res9")
+            k in expected_contract
+            for k in (
+                "origin_res11",
+                "target_res11",
+                "target_node_id",
+                "parent_res9",
+                "score_n1_retail_loco",
+                "elected_cell_h3",
+            )
         )
         z_order_col = (
             "parent_res9"

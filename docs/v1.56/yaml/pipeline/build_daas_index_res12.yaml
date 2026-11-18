@@ -1,0 +1,56 @@
+# docs/v1.56/yaml/pipeline/build_daas_index_res12.yaml
+# VERSION ID: 01
+document:
+  title: "GEO ETL Pipeline - Build DaaS Index Res 12 & Super Magnet Index"
+  description: "Assemblage Data-Driven (config/csv/daas_variables_cfg.csv et config/csv/brands_affluence_cfg.csv) de la table maîtresse super_magnet_index.parquet (63 colonnes) joignant road_magnets_res12, magnet_bosa_stats_res12, building_3d_bosa_res12, super_magnet_features et magnet_nuisances_res12, calculant les familles 3D_MORPHO, ROAD_CANOPY, NUISANCE_PERIM, SOCIO_POI et les 4 scores de confiance, et générant les 3 couples de rapports Parquet-First -> ASCII [REG-SUPER-01] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-37] [GLOBAL-ARC-43] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
+
+steps:
+  - id: "build_daas_index_res12"
+    title: "Build DaaS Index Res 12: 3D BOSA Morphology, Commercial Brands & 63-Column Super Magnet Index"
+    qa_role: "build_daas_index_res12"
+    ini_keys:
+      - key: "build_daas_index_res12.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape d'assemblage de l'index maître DaaS H3 Res 12."
+      - key: "build_daas_index_res12.daas_variables_cfg_csv"
+        tag: "[REG-SUPER-01]"
+        description: "Chemin vers le référentiel CSV auto-documenté des variables DaaS et scores de confiance (config/csv/daas_variables_cfg.csv)."
+      - key: "build_daas_index_res12.brands_affluence_cfg_csv"
+        tag: "[REG-SUPER-01]"
+        description: "Chemin vers le référentiel CSV auto-documenté des 110+ enseignes commerciales et paliers d'affluence (config/csv/brands_affluence_cfg.csv)."
+      - key: "build_daas_index_res12.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendances amont (build_entity_store, build_entity_clipped_store, filter_entity_store, build_road_magnets_res12, snap_facade_entities_res12, compute_local_nuisances_res12)."
+      - key: "build_daas_index_res12.export_ascii_reports"
+        tag: "[REG-SUPER-01]"
+        description: "Active la génération des 3 couples de rapports d'audit Parquet-First et ASCII dans reports/."
+      - key: "build_daas_index_res12.h3_res9_avg_area_m2"
+        tag: "[GLOBAL-ARC-25]"
+        description: "Surface moyenne de référence d'un hexagone H3 Résolution 9 (105332.5 m2) pour la normalisation 2D/3D et canopée."
+      - key: "build_daas_index_res12.default_floor_height_m"
+        tag: "[GLOBAL-ARC-25]"
+        description: "Hauteur d'étage par défaut (3.1 m) pour l'harmonie verticale et la cascade 3D de repli."
+      - key: "build_daas_index_res12.gross_area_per_unit_m2"
+        tag: "[GLOBAL-ARC-25]"
+        description: "Surface brute de plancher par logement (95.0 m2) pour la cascade 3D BOSA."
+      - key: "build_daas_index_res12.min_chain_occurrences"
+        tag: "[GLOBAL-ARC-25]"
+        description: "Seuil minimal d'occurrences (3) pour qualifier une enseigne commerciale comme chaîne."
+      - key: "build_daas_index_res12.legal_speed_defaults_kmh"
+        tag: "[GLOBAL-ARC-25]"
+        description: "Dictionnaire des vitesses légales par défaut (km/h) par classe routière."
+    data_flow:
+      read: "road_magnets_res12.parquet (build_road_magnets_res12), magnet_bosa_stats_res12.parquet, super_magnet_features.parquet, building_3d_bosa_res12.parquet (snap_facade_entities_res12), magnet_nuisances_res12.parquet (compute_local_nuisances_res12), transportation_segment.parquet et base_land_use.parquet."
+      write: "super_magnet_index.parquet et 3 couples Parquet + TXT dans 21_build_daas_index_res12/reports/."
+    tasks:
+      - id: "1"
+        name: "H3 Res 9 3D Urban Morphology, Road Stress & True Canopy Aggregation [REG-SUPER-01] [GLOBAL-ARC-25]"
+        details:
+          - "Aggregate 3D BOSA building morphology (built_coverage_2d, floor_area_ratio_3d, height_harmony_cv, residential_purity_3d, conf_3d_morpho) and road/canopy indicators (calm_street_ratio, traffic_stress_index, dead_end_node_ratio, cobblestone_ratio, true_canopy_ratio, conf_road_attrs) at H3 Resolution 9."
+      - id: "2"
+        name: "Commercial Brand Scoring, Ring-1/Ring-3 Socio-POI & 63-Column Super Magnet Index [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-50]"
+        details:
+          - "Match POI brands against brands_affluence_cfg.csv, compute Ring-1 Shannon entropy, independent share, affluence score, day/night ratio, medical specialist ratio, Ring-3 gradient, and join all 63 columns into super_magnet_index.parquet sorted by h3_res12."
+          - "Emit the 3 Parquet-First + ASCII audit reports (01_audit_bosa_3d_floor_cascade.txt, 02_inventory_poi_brands_and_chains.txt, 03_report_daas_24_variables_and_blindspots.txt)."
+    business_logic: >
+      L'étape `build_daas_index_res12` assemble la table maîtresse `super_magnet_index.parquet` (63 colonnes) en joignant les aimants routiers `1:1` de l'étape `18`, les agrégats BOSA et bâtiments 3D de l'étape `19` et les 10 distances de nuisances et de pourtours de l'étape `20`, tout en pilotant les formules DaaS et le scoring des 110+ enseignes commerciales via `config/csv/daas_variables_cfg.csv` et `config/csv/brands_affluence_cfg.csv` [REG-SUPER-01] [GLOBAL-ARC-50].

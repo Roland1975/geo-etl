@@ -1,0 +1,256 @@
+# docs/v1.56/prompt_initio.txt
+# VERSION ID: 38
+================================================================================
+[ META-PROMPT INITIO : LOT 9 : ARCHITECTURE MULTI-RÉGIMES EN 4 OM (9A..9D) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
+================================================================================
+Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
+
+Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables `config/csv/*_cfg.csv`, les spécifications `docs/v1.56/yaml/` (`docs/v${VERSION}/yaml/`), `config/ini/00_global.ini` et `meta_prompt.yaml` constituent l'Unique Source de Vérité (SSOT).
+
+================================================================================
+>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+# ORDRE DE MISSION — LOT 9B (`lot9b_pyramid_poles_nms_stage25`) : NOUVELLE ÉTAPE DAG DÉDIÉE `build_pyramid_poles_nms` (`idx: 25`), VENTILATION CSV DES 5 STRATES & ÉLECTION DES PÔLES `NMS (k = 3)` À DOUBLE SEUIL ADAPTATIF
+
+## 0. Objectif Architectural, Isolation dans le DAG & Garde-Fous SSOT
+Afin de ne jamais mélanger le calcul morphologique de base (`build_daas_index_res12`) ni la préparation des points 0D (`prep_targets_0d_point`) avec l'agrégation multi-échelles et l'élection des pôles de centralité, ce **Lot 9B** introduit une **étape DAG dédiée et autonome** :
+- **Détection dynamique de version** : détecter `${VERSION}` dynamiquement depuis `docs/v*/` (`docs/v1.56/` actuellement via `get_latest_doc_version()`), sans jamais coder en dur un numéro de version dans le code ou les tests.
+- **Insertion topologique de `build_pyramid_poles_nms` (`idx: 25`) dans `config/ini/00_global.ini`** :
+  - Insérer `{"idx": 25, "id": "build_pyramid_poles_nms"}` dans `dag.execution_order` **juste après `{"idx": 30, "id": "prep_origins_res11"}`** (et avant `{"idx": 31, "id": "prep_targets_0d_point"}`), avec `depends_on = ["snap_facade_entities_res12", "build_daas_index_res12", "prep_origins_res11"]`.
+  - **Double garantie architecturale** :
+    1. Dans `execution_order`, `prep_origins_res11` précède `build_pyramid_poles_nms` (`dag_pos["prep_origins_res11"] < dag_pos["build_pyramid_poles_nms"]`), satisfaisant à 100 % l'invariant topologique strict de `test_GLOBAL_ARC_30_pipeline_ini_sync.py` et `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py` tout en permettant à `build_pyramid_poles_nms` de rattacher directement chaque pôle élu à son ancre routière `origin_res11` (`origins_res11.parquet`).
+    2. Son index d'affichage `"idx": 25` produit le répertoire `25_build_pyramid_poles_nms`, évite toute collision d'index avec `"idx": 30` dans `AliasParserMixin`, et est automatiquement inclus lors de `make activate aliases="0-30,build_pyramid_poles_nms"` (ou `aliases="0-30"`).
+- **Pilotage 100 % par CSV (`[GLOBAL-ARC-25]`)** : aucun seuil métier (`tau_low`, `tau_med_urban`, `tau_high`, `tau_abs_floor`, `rel_res8_ratio`, `ring_k`, `nms_k`, poids radiaux) ne doit figurer dans `config/ini/build_pyramid_poles_nms.ini`. Tout est piloté par `config/csv/pyramid_strata_nms_cfg.csv`, `config/csv/routing_tuples_cfg.csv` et `config/csv/brands_affluence_cfg.csv`.
+- **Respect strict des plafonds fractals (`[GLOBAL-ARC-31]`)** : `PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`.
+
+---
+
+## 1. Chantier 1 — Référentiels CSV SSOT : `pyramid_strata_nms_cfg.csv` & Taxonomie à 5 Strates (`routing_tuples_cfg.csv`, `wide_isochrone_tuples_cfg.csv`, `road_magnets_cfg.csv`, `wide_daas_kpis_cfg.csv`)
+
+### 1.1 Créer `config/csv/pyramid_strata_nms_cfg.csv` (`[FULL FILE | CREATE]`, `# VERSION ID: 01`)
+1. **En-tête 2 lignes & Dictionnaire métier en anglais** :
+   - Lignes 1–2 : `# config/csv/pyramid_strata_nms_cfg.csv` / `# VERSION ID: 01`
+   - Bloc `# [BUSINESS RULES & ENUMS DICTIONARY] — Stage build_pyramid_poles_nms` documentant :
+     - La mécanique `ring 3` (`37` hexagones : `1` centre `d=0`, `6` à `d=1`, `12` à `d=2`, `18` à `d=3`),
+     - Les 3 schémas de pondération (`raw`: `1.00`, `aff`: `affluence_score / 50.0` dans `[0.40, 1.70]`, `loco`: `gravity_weight` de `brands_affluence_cfg.csv` où `premium=1.70`, `discount_locomotive=1.40`, `neutral=1.00`, `gambling/betting=0.20`),
+     - La décroissance radiale `ring_weights_pipe` (`1.00|0.70|0.40|0.20` pour `d=0|1|2|3`),
+     - La formule d'élection **NMS (`k = 3`) à Double Seuil Adaptatif (Urbain vs Ruralité BE)** :
+       $$\text{is\_elected}(c) \iff \text{is\_local\_max}_{k=3}(c) \;\land\; \text{score}_{\text{loco}}(c) \ge \tau_{\text{abs\_floor}} \;\land\; \left(\text{score}_{\text{loco}}(c) \ge \tau_{\text{med\_urban}} \;\lor\; \frac{\text{score}_{\text{loco}}(c)}{\max(0.5, \text{mean\_score}_{\text{parent\_res8}}(c))} \ge \text{rel\_res8\_ratio}\right)$$
+2. **Schéma exact (`21` colonnes) et les `6` lignes de strates pyramidales NMS** :
+   ```csv
+   pole_stratum_slug,routing_stratum,level_id,h3_res,ring_k,nms_k,ring_weights_pipe,tau_low,tau_med_urban,tau_high,tau_abs_floor,rel_res8_ratio,walk_s_m,bike_s_m,tc_s_m,auto_s_m,knn_quota,knn_safety_margin,enabled,contract_ref,code_entrypoint
+   nms_n1_retail_daily,STRATUM_1_PROXIMITY_R11,LEVEL_1_RES11_RING3,11,3,3,1.00|0.70|0.40|0.20,2.0,10.0,18.0,3.0,2.0,900:1200,600:2500,0:0,0:0,1,1,true,elected_nms_poles_res11,core/logic_build_pyramid_poles_nms.py
+   nms_n1_transit_hub_surface,STRATUM_1_PROXIMITY_R11,LEVEL_1_RES11_RING3,11,3,3,1.00|0.70|0.40|0.20,1.5,7.5,12.0,2.5,2.0,900:1200,600:2500,0:0,0:0,1,0,true,elected_nms_poles_res11,core/logic_build_pyramid_poles_nms.py
+   nms_n2_quarter_commercial,STRATUM_2_QUARTER_R10,LEVEL_2_RES10_RING3,10,3,3,1.00|0.70|0.40|0.20,5.0,18.0,35.0,5.0,2.0,900:1200,900:3500,1200:5000,600:5000,1,1,true,elected_nms_poles_res11,core/logic_build_pyramid_poles_nms.py
+   nms_n2_health_care_local,STRATUM_2_QUARTER_R10,LEVEL_2_RES10_RING3,10,3,3,1.00|0.70|0.40|0.20,3.0,9.0,18.0,3.0,2.0,900:1200,900:3500,1200:5000,600:5000,1,1,true,elected_nms_poles_res11,core/logic_build_pyramid_poles_nms.py
+   nms_n2_leisure_green_culture,STRATUM_2_QUARTER_R10,LEVEL_2_RES10_RING3,10,3,3,1.00|0.70|0.40|0.20,2.5,10.0,18.0,3.5,2.0,900:1200,900:3500,1200:5000,600:5000,1,1,true,elected_nms_poles_res11,core/logic_build_pyramid_poles_nms.py
+   nms_n3_urban_core_hub,STRATUM_3_CATCHMENT_R9,LEVEL_3_RES9_RING3,9,3,3,1.00|0.70|0.40|0.20,20.0,60.0,150.0,25.0,2.0,0:0,1200:5000,1800:10000,900:10000,1,1,true,elected_nms_poles_res11,core/logic_build_pyramid_poles_nms.py
+   ```
+
+### 1.2 Faire évoluer `routing_stratum` vers les 5 strates canoniques et ajouter `quota_group_slug` dans `config/csv/routing_tuples_cfg.csv` (`# VERSION ID: 04 -> 05`) et `config/csv/wide_isochrone_tuples_cfg.csv` (`# VERSION ID: 04 -> 05`)
+1. **Nouvelle colonne `quota_group_slug`** insérée juste après `routing_stratum` dans `routing_tuples_cfg.csv` (`21 -> 22` colonnes) et `wide_isochrone_tuples_cfg.csv` (`19 -> 20` colonnes), en bijection `1:1` stricte sur les **`789` tuples** :
+   - **`STRATUM_0_DISCRETE_POLE` (`51` tuples répartis en `21` groupes fonctionnels `quota_group_slug`, tous à `enabled=true`, `knn_quota >= 1`, `emit_individual_iso_cols=true`)** :
+     - `hospital` (`knn_quota=2, knn_safety_margin=1`, `900:1200 / 900:4000 / 1800:8000 / 900:8000`) : `poi_hospital__hospital`, `bld_medical__hospital`, `lu_medical__hospital`.
+     - `pharmacy` (`knn_quota=2, knn_safety_margin=0`, `900:1200 / 600:2500 / 1200:4500 / 600:4500`) : `poi_pharmacy_and_drug_store__pharmacy`, `poi_pharmacy_and_drug_store__drugstore`, `bld_medical__pharmacy_and_drug_store` (promu en `2D_POLY`, `ADDR_OR_FACADE`).
+     - `supermarket_anchor` (`knn_quota=2, knn_safety_margin=1`, `900:1200 / 600:2500 / 1200:4500 / 600:4500`) : `bld_commercial__supermarket` (promu en `2D_POLY`, `ADDR_OR_FACADE`), `poi_food_and_beverage_store__grocery_store`.
+     - **5 Groupes Fonctionnels d'Éducation** :
+       - `edu_creche_preschool` (`2+1`, `900:1200 / 600:2500 / 1200:4500 / 600:4500`) : `poi_family_service__child_care_and_day_care`, `poi_family_service__day_care_preschool`, `poi_preschool__preschool`, `bld_education__preschool` (promu en `2D_POLY`, `ADDR_OR_FACADE`).
+       - `edu_kindergarten_primary` (`2+1`, `900:1200 / 600:2500 / 1200:4500 / 600:4500`) : `poi_elementary_school__elementary_school`, `bld_education__elementary_school`, `bld_education__kindergarten`, `lu_education__kindergarten`.
+       - `edu_secondary_school` (`2+1`, `900:1200 / 600:2500 / 1200:4500 / 600:4500`) : `poi_high_school__high_school`, `poi_middle_school__middle_school`, `bld_education__high_school`, `bld_education__middle_school` (promu en `2D_POLY`, `ADDR_OR_FACADE`).
+       - `edu_general_school` (`2+0`, `900:1200 / 600:2500 / 1200:4500 / 600:4500`) : `bld_education__school`, `lu_education__school`, `poi_place_of_learning__school`, `poi_place_of_learning__private_school`, `bld_education__place_of_learning` (tandis que `lu_education__schoolyard` et `lu_education__education` sont déclassés en `STRATUM_0_NON_ROUTED`, `LOCAL_ONLY`, `enabled=false`, `knn_quota=0`).
+       - `edu_higher_university` (`1+1`, `900:1200 / 600:2500 / 1200:4500 / 600:4500`) : `bld_education__university`, `lu_education__university`, `bld_education__college`, `lu_education__college`, `bld_education__college_university`, `poi_college_university__college_university`.
+     - `sncb_rail` (`2+1`, `900:1200 / 900:3500 / 1800:8000 / 900:6000`) : `stop_sncb__stop_rail`, `lu_transportation__railway`.
+     - `stop_metro` (`2+0`, `900:1200 / 600:2500 / 0:0 / 0:0`) : `stop_stib__stop_metro`.
+     - `park_and_ride` (`1+1`, `600:800 / 900:3500 / 1800:8000 / 900:8000`) : `poi_park_and_ride__park_and_ride`.
+     - `stop_tram_any` (`2+0`, `900:1200 / 600:2500 / 0:0 / 0:0`) : `stop_stib__stop_tram`.
+     - `stop_bus_any` (`2+0`, `600:800 / 0:0 / 0:0 / 0:0`) : `stop_stib__stop_bus`, `stop_de_lijn__stop_bus`, `stop_tec__stop_bus`.
+     - `highway_motorway_onramp` (`1+1`, `0:0 / 0:0 / 0:0 / 900:10000`), `highway_motorway_axis` (`1+1`, `0:0 / 0:0 / 0:0 / 900:10000`), `highway_primary_road` (`2+0`, `0:0 / 0:0 / 0:0 / 900:8000`), `highway_secondary_road` (`1+0`, `0:0 / 0:0 / 0:0 / 900:6000`).
+     - `ev_charging` (`1+0`, `600:800 / 0:0 / 0:0 / 600:4500`) : `poi_ev_charging_station__ev_charging_station`.
+     - `gas_station` (`1+0`, `0:0 / 0:0 / 0:0 / 600:6000`) : `poi_gas_station__gas_station`, `poi_fueling_station__fueling_station`, `poi_fueling_station__unclassified`, `bld_commercial__gas_station` (promu en `2D_POLY`, `ADDR_OR_FACADE`).
+     - `town_hall` (`1+1`, `900:1200 / 900:3500 / 1800:8000 / 900:6000`) : `poi_government_office__town_hall`, `poi_government_office__government_office`.
+     - `major_park` (`3+1`, `900:1200 / 600:2500 / 1200:4500 / 600:4500`) : `lu_park__park` (maintenu à `knn_quota=3, knn_safety_margin=1` pour `delta_tt3_tt1_park_walk_s` et `test_REG_VAL_07`).
+   - **`STRATUM_1_PROXIMITY_R11` (`33` tuples, `knn_quota=0, knn_safety_margin=0`, `emit_individual_iso_cols=false`)** :
+     - `quota_group_slug = nms_n1_retail_daily` (`31` tuples) : tous les tuples `0D_POINT` hors Niveau 0 avec `primary_cat IN ('food_and_beverage_store', 'convenience_store', 'cafe', 'coffee_shop', 'casual_eatery')` (incluant `poi_casual_eatery__bakery`, `poi_convenience_store__convenience_store`, `poi_cafe__cafe`, `poi_food_and_beverage_store__butcher_shop`, etc.).
+     - `quota_group_slug = nms_n1_transit_hub_surface` (`2` tuples) : `primary_cat == 'public_transit_facility_or_service'` (`poi_public_transit_facility_or_service__bus_station`, `poi_public_transit_facility_or_service__public_transit_facility_or_service`).
+   - **`STRATUM_2_QUARTER_R10` (`264` tuples, `knn_quota=0, knn_safety_margin=0`, `emit_individual_iso_cols=false`)** :
+     - `quota_group_slug = nms_n2_health_care_local` (`37` tuples) : tous les tuples `0D_POINT` / `2D_POLY` hors Niveau 0 avec `primary_cat IN ('dental_clinic', 'diagnostics_imaging_or_lab_service', 'health_care', 'outpatient_care_facility', 'pediatric_clinic', 'physical_medicine_and_rehabilitation', 'primary_care_or_general_clinic', 'specialized_health_care', 'vision_or_eye_care_clinic', 'behavioral_or_mental_health_clinic', 'medical')` (`lu_medical__clinic`, généralistes, dentistes, kinés, pédiatres, ophtalmos, psychologues, labos).
+     - `quota_group_slug = nms_n2_leisure_green_culture` (`54` tuples) : tous les tuples `0D_POINT` / `2D_POLY` hors Niveau 0/N3 avec `primary_cat IN ('park', 'recreation', 'pedestrian', 'garden', 'nature_reserve', 'playground', 'gym', 'fitness_studio', 'sport_court', 'sport_field', 'sport_or_fitness_facility', 'sport_or_recreation_club', 'sports_and_recreation', 'swimming_pool', 'library', 'cultural_center', 'community_center', 'art_gallery', 'christian_place_of_worship', 'muslim_place_of_worship', 'religious', 'entertainment', 'education', 'specialty_school', 'place_of_learning')` et `secondary_cat != 'stadium'` (incluant `lu_recreation__pitch`, `lu_recreation__playground`, `lu_recreation__recreation_ground`, `lu_recreation__track`, `lu_park__dog_park`, `lu_park__village_green`).
+     - `quota_group_slug = nms_n2_quarter_commercial` (`173` tuples) : `bld_transportation__parking` + tous les autres tuples `0D_POINT` commerciaux/services/Horeca (`restaurant`, `bar`, `fast_food_restaurant`, `fashion_and_apparel_store`, `hardware_home_and_garden_store`, `electronics_store`, `sporting_goods_store`, `books_music_and_video_store`, `discount_store`, `personal_care_and_beauty_store`, `personal_or_beauty_service`, `wellness_service`, `bank_or_credit_union`, `atm`, `financial_service`, `shipping_or_delivery_service`, `professional_service`, `real_estate_service`, `corporate_or_business_office`, `family_service`, `lodging`, `parking_garage`).
+   - **`STRATUM_3_CATCHMENT_R9` (`21` tuples, `quota_group_slug = nms_n3_urban_core_hub`, `knn_quota=0, knn_safety_margin=0`, `emit_individual_iso_cols=false`)** :
+     - Tous les tuples `0D_POINT` / `2D_POLY` hors Niveau 0 avec `primary_cat IN ('shopping_mall', 'department_store', 'stadium_arena', 'museum', 'theatre_venue', 'movie_theater', 'hotel', 'campus_building')` ou `(entity_role == 'BUILDING' and primary_cat IN ('civic', 'transportation'))` ou `secondary_cat == 'stadium'` (`lu_recreation__stadium`, `bld_entertainment__stadium`).
+   - **`STRATUM_0_NON_ROUTED` (`420` tuples, `quota_group_slug = NONE`, `enabled = false`, `knn_quota = 0, knn_safety_margin = 0`, `emit_individual_iso_cols = false`)** :
+     - Tous les tuples `LOCAL_ONLY`, `1D_TRACE` et `DROP` (incluant `lu_education__schoolyard` et `lu_education__education`).
+
+### 1.3 Alignement de `road_magnets_cfg.csv`, `wide_daas_kpis_cfg.csv`, `mixin_relation_introspection.py` et `01_targets_1d_onramps_and_intersections.sql`
+1. **`config/csv/road_magnets_cfg.csv` (`# VERSION ID: 02 -> 03`)** : remplacer `STRATUM_1_DAAS` par `STRATUM_0_DISCRETE_POLE` sur les 6 classes routières ayant `highway_target_slug != NONE`.
+2. **`config/csv/wide_daas_kpis_cfg.csv` (`# VERSION ID: 02 -> 03`)** : remplacer `STRATUM_1_DAAS` par `STRATUM_0_DISCRETE_POLE` sur les 38 KPIs ayant `target_group_or_slug != NONE`.
+3. **`core/mixins/base_processor/mixin_relation_introspection.py` (`# VERSION ID: 05 -> 06`, `<= 175/350L`)** :
+   - Mettre à jour `_VALID_ROUTING_STRATA = {"STRATUM_0_DISCRETE_POLE", "STRATUM_1_PROXIMITY_R11", "STRATUM_2_QUARTER_R10", "STRATUM_3_CATCHMENT_R9", "STRATUM_0_NON_ROUTED"}`.
+   - Ajouter `"pyramid_strata_nms_cfg.csv"` à `_STRATUM_CSV_NAMES`.
+   - Dans `_validate_routing_stratum_csv` :
+     - Pour `routing_tuples_cfg.csv` : vérifier que `quota_group_slug` est présent et non vide ; que tout tuple `STRATUM_0_DISCRETE_POLE` a `enabled=true`, `knn_quota >= 1` et `quota_group_slug != 'NONE'` ; que tout tuple `STRATUM_0_NON_ROUTED` a `enabled=false`, `knn_quota == 0` et `quota_group_slug == 'NONE'` ; et que tout tuple avec `knn_quota > 0` (hors `entity_role == 'NMS_POLE'`) appartient à `STRATUM_0_DISCRETE_POLE` avec `enabled=true`.
+     - Pour `pyramid_strata_nms_cfg.csv` : vérifier que `routing_stratum in {"STRATUM_1_PROXIMITY_R11", "STRATUM_2_QUARTER_R10", "STRATUM_3_CATCHMENT_R9"}`, `int(row["h3_res"]) in (9, 10, 11)`, `int(row["ring_k"]) == 3`, `int(row["nms_k"]) == 3`, `float(row["tau_abs_floor"]) > 0`, `float(row["tau_med_urban"]) >= float(row["tau_abs_floor"])` et `int(row["knn_quota"]) >= 1`.
+     - Pour `wide_daas_kpis_cfg.csv` et `road_magnets_cfg.csv` : remplacer `'STRATUM_1_DAAS'` par `'STRATUM_0_DISCRETE_POLE'` (et accepter les strates actives `!= 'STRATUM_0_NON_ROUTED'` pour les KPIs routés).
+4. **`core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql` (`# VERSION ID: 03 -> 04`, `110/120L`)** :
+   - Ligne 104 : remplacer `TRIM(cfg.routing_stratum) = 'STRATUM_1_DAAS'` par `TRIM(cfg.routing_stratum) = 'STRATUM_0_DISCRETE_POLE'`.
+
+---
+
+## 2. Chantier 2 — Implémentation de l'Étape DAG `build_pyramid_poles_nms` (`config/`, `core/`, `executors/`, `docs/v1.56/`)
+
+### 2.1 Configuration INI & Spécification Pipeline YAML
+1. **`config/ini/00_global.ini` (`# VERSION ID: 37 -> 38`)** :
+   - Ajouter `{"idx": 25, "id": "build_pyramid_poles_nms"},` juste après `{"idx": 30, "id": "prep_origins_res11"},`.
+2. **`config/ini/build_pyramid_poles_nms.ini` (`[FULL FILE | CREATE]`, `# VERSION ID: 01`, `<= 35/140L`)** :
+   - Section `[build_pyramid_poles_nms]` avec commentaires `; [TAG]` sur ligne dédiée (zéro commentaire en ligne `[GLOBAL-ARC-25]`) :
+     - `enabled = True`
+     - `executor = exec_build_pyramid_poles_nms`
+     - `pyramid_strata_nms_cfg_csv = config/csv/pyramid_strata_nms_cfg.csv`
+     - `routing_tuples_cfg_csv = config/csv/routing_tuples_cfg.csv`
+     - `brands_affluence_cfg_csv = config/csv/brands_affluence_cfg.csv`
+     - `depends_on = ["snap_facade_entities_res12", "build_daas_index_res12", "prep_origins_res11"]`
+     - `load_snap_facade_entities_res12_current_run = True`
+     - `load_build_daas_index_res12_current_run = True`
+     - `load_prep_origins_res11_current_run = True`
+     - `export_ascii_reports = True`
+3. **`docs/v1.56/yaml/pipeline/build_pyramid_poles_nms.yaml` (`[FULL FILE | CREATE]`, `# VERSION ID: 01`)** :
+   - Documenter `stage_id: "build_pyramid_poles_nms"`, `qa_role: "build_pyramid_poles_nms"`, les `7` `ini_keys` (`enabled`, `pyramid_strata_nms_cfg_csv`, `routing_tuples_cfg_csv`, `brands_affluence_cfg_csv`, `depends_on`, `export_ascii_reports`), `data_flow`, `tasks` et `business_logic`.
+
+### 2.2 Contrats Parquet (`config/contracts/contract_build_pyramid_poles_nms.yaml`, `core/parquet_contracts.py`, `core/audit/utils_contract_validator.py`)
+1. **Créer `config/contracts/contract_build_pyramid_poles_nms.yaml` (`[FULL FILE | CREATE]`, `# VERSION ID: 01`)** :
+   - Contrat 1 : `contract_id: "magnet_pyramid_scores_res12"`, `executor: "exec_build_pyramid_poles_nms"`, `file_pattern: "25_build_pyramid_poles_nms/magnet_pyramid_scores_res12.parquet"`, **19 colonnes** (triées par `ORDER BY h3_res12 ASC` `[GLOBAL-ARC-50]`) :
+     `h3_res12` (`BIGINT`), `h3_res11` (`BIGINT`), `h3_res10` (`BIGINT`), `h3_res9` (`BIGINT`), `h3_res8` (`BIGINT`), `score_n1_retail_raw` (`DOUBLE`), `score_n1_retail_aff` (`DOUBLE`), `score_n1_retail_loco` (`DOUBLE`), `score_n1_transit_loco` (`DOUBLE`), `score_n2_commercial_raw` (`DOUBLE`), `score_n2_commercial_aff` (`DOUBLE`), `score_n2_commercial_loco` (`DOUBLE`), `score_n2_health_loco` (`DOUBLE`), `score_n2_leisure_loco` (`DOUBLE`), `score_n3_core_raw` (`DOUBLE`), `score_n3_core_aff` (`DOUBLE`), `score_n3_core_loco` (`DOUBLE`), `gravity_scale_ratio_n1_n2` (`DOUBLE`), `gravity_scale_ratio_n2_n3` (`DOUBLE`).
+   - Contrat 2 : `contract_id: "elected_nms_poles_res11"`, `executor: "exec_build_pyramid_poles_nms"`, `file_pattern: "25_build_pyramid_poles_nms/elected_nms_poles_res11.parquet"`, **25 colonnes** (triées par `ORDER BY target_res11 ASC` `[GLOBAL-ARC-50]`) :
+     `pole_id` (`VARCHAR`), `pole_stratum_slug` (`VARCHAR`), `routing_stratum` (`VARCHAR`), `level_id` (`VARCHAR`), `elected_cell_h3` (`BIGINT`), `elected_h3_res` (`SMALLINT`), `selection_regime` (`VARCHAR`), `r3_score_raw` (`DOUBLE`), `r3_score_aff` (`DOUBLE`), `r3_score_loco` (`DOUBLE`), `entity_count_in_ring3` (`INTEGER`), `target_res11` (`BIGINT`), `target_res9` (`BIGINT`), `target_res8` (`BIGINT`), `d_tgt_offset_m` (`DOUBLE`), `x_3812` (`DOUBLE`), `y_3812` (`DOUBLE`), `lon` (`DOUBLE`), `lat` (`DOUBLE`), `walk_s_m` (`VARCHAR`), `bike_s_m` (`VARCHAR`), `tc_s_m` (`VARCHAR`), `auto_s_m` (`VARCHAR`), `knn_quota` (`SMALLINT`), `knn_safety_margin` (`SMALLINT`).
+2. **`core/parquet_contracts.py` (`# VERSION ID: 49 -> 50`)** :
+   - Ajouter `get_magnet_pyramid_scores_res12_contract()` et `get_elected_nms_poles_res11_contract()`.
+3. **`core/audit/utils_contract_validator.py` (`# VERSION ID: 09 -> 10`)** :
+   - Ajouter `"score_n1_retail_loco"` et `"elected_cell_h3"` dans le tuple de détection `is_prep_flat` afin d'imposer le contrôle de schéma plat 1NF (`[GLOBAL-ARC-45]`) sur les deux nouvelles tables Parquet en plus du contrôle de tri Z-Order (`[GLOBAL-ARC-50]`).
+
+### 2.3 Helper PyArrow Zero-UNNEST (`core/udfs/udfs_polyfill_flat.py`), Micro-SQL (`core/sql/build_pyramid_poles_nms/*.sql`), Mixin d'Audit & Processeur/Exécuteur
+1. **`core/udfs/udfs_polyfill_flat.py` (`# VERSION ID: 05 -> 06`, `134/350L -> ~180/350L`)** :
+   - Ajouter `expand_h3_grid_rings_to_flat_arrow_table(cells: List[int], k: int, include_center: bool = True) -> pa.Table` utilisant `h3.api.basic_int.grid_ring(c, d)` pour retourner une table PyArrow plate `(center_cell: int64, neighbor_cell: int64, ring_dist: int8)` sans aucun `UNNEST` en SQL (`[GLOBAL-ARC-45]`, `[GLOBAL-ARC-49]`).
+   - Ajouter `compute_h3_center_child_grid_dist_arrow_table(pairs: List[Tuple[int, int, int]]) -> pa.Table` calculant en `h3.api.basic_int` pour chaque triplet `(elected_cell_h3, elected_h3_res, origin_res11)` l'enfant central `center_r11 = elected_cell_h3 if res == 11 else h3_int.cell_to_center_child(elected_cell_h3, 11)` et la distance de grille H3 `ring_dist_r11 = h3_int.grid_distance(origin_res11, center_r11)` (avec repli sécurisé si hors distance).
+2. **`core/sql/build_pyramid_poles_nms/01_local_masses_and_ring3_scores.sql` (`[FULL FILE | CREATE]`, `# VERSION ID: 01`, `<= 115/120L`)** :
+   - Pondérer les entités non-adresses (`entity_role != 'ADDRESS' AND h3_res12 > 0`) via `tmp_cfg_brands_affluence_25` (`contains(clean_label, pat) AND regexp_matches(clean_label, rx)` sur les labels distincts) pour obtenir `w_raw = 1.0`, `w_aff = COALESCE(matched_score, score_neutral) / score_neutral` et `w_loco = COALESCE(matched_gw, 1.0)`.
+   - Agréger `tmp_pyramid_cell_masses` par `(pole_stratum_slug, h3_res, cell_h3)` pour les 6 strates :
+     - `nms_n1_retail_daily` (`res11`) : `quota_group_slug IN ('nms_n1_retail_daily', 'supermarket_anchor', 'pharmacy')`
+     - `nms_n1_transit_hub_surface` (`res11`) : `quota_group_slug IN ('nms_n1_transit_hub_surface', 'stop_bus_any', 'stop_tram_any')`
+     - `nms_n2_quarter_commercial` (`res10`) : `quota_group_slug IN ('nms_n2_quarter_commercial', 'supermarket_anchor')`
+     - `nms_n2_health_care_local` (`res10`) : `quota_group_slug IN ('nms_n2_health_care_local', 'pharmacy')`
+     - `nms_n2_leisure_green_culture` (`res10`) : `quota_group_slug IN ('nms_n2_leisure_green_culture', 'major_park')`
+     - `nms_n3_urban_core_hub` (`res9`) : toutes les entités avec `routing_stratum != 'STRATUM_0_NON_ROUTED'` (`N0 + N1 + N2 + N3`).
+3. **`core/sql/build_pyramid_poles_nms/02_nms_election_and_origin_attach.sql` (`[FULL FILE | CREATE]`, `# VERSION ID: 01`, `<= 115/120L`)** :
+   - Joindre `tmp_pyramid_cell_masses` avec la table PyArrow enregistrée `tmp_ring3_expansion_pairs` et `tmp_cfg_pyramid_strata_25` (`SPLIT_PART(ring_weights_pipe, '|', ring_dist + 1)`) pour matérialiser `tmp_pyramid_ring3_scores` et la table de sortie `{out_pyramid_scores_table}` (`magnet_pyramid_scores_res12`, triée par `ORDER BY h3_res12 ASC`) incluant :
+     - `gravity_scale_ratio_n1_n2 = ROUND((score_n1_retail_loco + score_n1_transit_loco) / GREATEST(1.0, score_n2_commercial_loco + score_n2_health_loco + score_n2_leisure_loco), 4)`
+     - `gravity_scale_ratio_n2_n3 = ROUND((score_n2_commercial_loco + score_n2_health_loco + score_n2_leisure_loco) / GREATEST(1.0, score_n3_core_loco), 4)`.
+   - Évaluer `tmp_pyramid_nms_evaluated` (sommets locaux `is_max_raw`, `is_max_aff`, `is_max_loco` sur `tmp_nms_k3_pairs` selon l'ordre strict `(r3_score DESC, local_score DESC, cell_h3 ASC)`, et moyenne `mean_loco_res8 = AVG(r3_score_loco)` par `(pole_stratum_slug, h3_res8)`).
+   - Élire les pôles sous le **Double Seuil Adaptatif** (`selection_regime = CASE WHEN r3_score_loco >= tau_med_urban THEN 'URBAN_ABS' ELSE 'RURAL_REL_RES8' END`) et rattacher chaque cellule élue `e.cell_h3` à la meilleure ancre `o.origin_res11` de `{origins_res11_expr}` située à l'intérieur de la cellule élue (priorité : inclusion hiérarchique stricte `(CASE WHEN e.h3_res = 11 THEN o.origin_res11 WHEN e.h3_res = 10 THEN h3_to_parent_macro(o.origin_res11, 10) ELSE h3_to_parent_macro(o.origin_res11, 9) END = e.cell_h3) DESC`, densité locale de façade/aimants `COALESCE(o.n_child_res12, 1) DESC`, `COALESCE(o.is_true_intersection, FALSE) DESC`, proximité euclidienne au centre de la cellule élue `d_tgt_offset_m ASC`, `o.origin_res11 ASC`).
+   - Matérialiser `{out_elected_poles_table}` (`elected_nms_poles_res11`, triée par `ORDER BY target_res11 ASC, pole_stratum_slug ASC, pole_id ASC`).
+4. **`core/mixins/build_pyramid_poles_nms/__init__.py` & `core/mixins/build_pyramid_poles_nms/mixin_pyramid_nms_audit.py` (`[FULL FILE | CREATE]`, `# VERSION ID: 01`, `<= 245/350L`, `1 <= def <= 4`)** :
+   - Charger les 3 CSV (`get_pyramid_strata_nms_cfg`), vérifier en Fail-Fast (`[REG-VAL-08] [GLOBAL-ARC-27]`) que `orphan_poles_cnt == 0` sur `{out_elected_poles_table}`, matérialiser `reports/audit_pyramid_ring3_and_nms_poles.parquet` avec `ROW_GROUP_SIZE` et écrire `reports/01_report_pyramid_ring3_and_nms_poles.txt` contenant exactement les **3 tables statistiques** :
+     - **Table 1 — `DISTRIBUTION_PYRAMID_RING3_SCORES`** (`N1_RETAIL_DAILY`, `N1_TRANSIT_SURFACE`, `N1_ALL`, `N2_QUARTER_COMMERCIAL`, `N2_HEALTH_CARE_LOCAL`, `N2_LEISURE_GREEN`, `N2_ALL`, `N3_URBAN_CORE_HUB` x `raw`, `aff`, `loco` : `pct_zeros`, `p10`, `p25`, `p50`, `p75`, `p90`, `max`, `mean`),
+     - **Table 2 — `BENCHMARK_NMS_K3_THRESHOLD_REGIMES`** (6 strates x `raw`, `aff`, `loco` : `local_max_gt0`, `elected_tau_low`, `elected_tau_med_urban`, `elected_tau_high`, `urban_abs_cnt`, `rural_rel_res8_cnt`, `elected_adaptive_be`, `spatial_stability_pct_vs_raw`),
+     - **Table 3 — `AUDIT_ORIGIN_RES11_ANCHOR_ATTACHMENT`** (6 strates + `TOTAL` : `total_elected_poles`, `attached_origin_res11_cnt`, `attached_pct`, `orphan_cnt`, `exact_center_match_cnt`, `max_ring_dist_r11`).
+5. **`core/logic_build_pyramid_poles_nms.py` (`[FULL FILE | CREATE]`, `# VERSION ID: 01`, `<= 220/350L`) & `executors/exec_build_pyramid_poles_nms.py` (`[FULL FILE | CREATE]`, `# VERSION ID: 01`, `<= 140/350L`)** :
+   - Implémenter `BuildPyramidPolesNmsProcessor(PyramidNmsAuditMixin, BaseProcessor)` et `BuildPyramidPolesNmsExecutor(BaseExecutor)` dans le respect strict de `[GLOBAL-ARC-10]`, `[GLOBAL-ARC-11]`, `[GLOBAL-ARC-14]`, `[GLOBAL-ARC-25]`, `[GLOBAL-ARC-27]`, `[GLOBAL-ARC-31]`, `[GLOBAL-ARC-36]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]` et `[TOOL-AUDIT-00]`.
+
+---
+
+## 3. Chantier 3 — Alignement Transversal SSOT (`[GRAPH DRIFT]` & `test_GLOBAL_ARC_30`) et Tests Unitaires (`4/4 OK`)
+
+1. **`tools/mixins/audit_workspace/mixin_stray_scanner.py` (`# VERSION ID: 20 -> 21`)** :
+   - Ajouter `"core/mixins/build_pyramid_poles_nms",` dans `EXPECTED_MIXIN_SUBDIRS`.
+2. **Spécifications YAML (`docs/v1.56/yaml/specs/`, toutes `<= 45L`)** :
+   - Ajouter `"build_pyramid_poles_nms"` dans `perimeters` de :
+     `GLOBAL_ARC_10.yaml`, `GLOBAL_ARC_11.yaml`, `GLOBAL_ARC_14.yaml`, `GLOBAL_ARC_20.yaml`, `GLOBAL_ARC_36.yaml`, `GLOBAL_ARC_43.yaml`, `GLOBAL_ARC_45.yaml`, `GLOBAL_ARC_49.yaml`, `GLOBAL_ARC_50.yaml`, `REG_H3_RES_01.yaml`, `REG_H3_SCH_03.yaml`, `REG_VAL_08.yaml`, `TOOL_AUDIT_00.yaml`.
+3. **Mise à jour des tests unitaires et méta-tests (`tests/`, tous `<= 250L`, `1` seul `def test_*` par fichier)** :
+   - `tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py` (`# VERSION ID: 31 -> 32`) : tester `BuildPyramidPolesNmsProcessor` sur entrées vides (`out_empty_25_scores`, `out_empty_25_poles`) et l'inclure dans `tested_stage_tables`.
+   - `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py` (`# VERSION ID: 15 -> 16`) : inclure `BuildPyramidPolesNmsProcessor` dans la vérification MRO.
+   - `tests/global_arc/scale_up/test_GLOBAL_ARC_45_no_unnest_isochrones.py` (`# VERSION ID: 06 -> 07`) : inclure `core/sql/build_pyramid_poles_nms/01_local_masses_and_ring3_scores.sql`, `core/sql/build_pyramid_poles_nms/02_nms_election_and_origin_attach.sql`, `core/logic_build_pyramid_poles_nms.py` et `core/mixins/build_pyramid_poles_nms/mixin_pyramid_nms_audit.py` dans `checked_files`.
+   - `tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py` (`# VERSION ID: 07 -> 08`) : valider les contrats `get_magnet_pyramid_scores_res12_contract()` (`19` colonnes, tri `h3_res12`) et `get_elected_nms_poles_res11_contract()` (`25` colonnes, tri `target_res11`).
+   - `tests/reg/valhalla/test_REG_VAL_07_knn_tuple_selection_and_no_shadowing.py` (`# VERSION ID: 03 -> 04`) : aligner l'assertion des compteurs de `routing_tuples_cfg.csv` sur les `51` tuples `STRATUM_0_DISCRETE_POLE` (`knn_quota > 0`).
+   - `tests/reg/valhalla/test_REG_VAL_08_routing_stratum_and_be_calibration.py` (`# VERSION ID: 03 -> 04`, `<= 245/250L`) :
+     - Valider la bijection `1:1` des `789` tuples sur les 5 strates canoniques `(51, 33, 264, 21, 420)` et `quota_group_slug`, la présence de `pyramid_strata_nms_cfg.csv` (`6` strates NMS), et le Fail-Fast `[REG-VAL-08]` sur `STRATUM_0_DISCRETE_POLE` / `emit_individual_iso_cols`.
+     - Valider de bout en bout l'exécution de `exec_build_pyramid_poles_nms` sur des pôles synthétiques couvrant à la fois le régime `'URBAN_ABS'` (`score_loco >= tau_med_urban`) et le régime `'RURAL_REL_RES8'` (`tau_abs_floor <= score_loco < tau_med_urban` mais `score_loco / mean_score_parent_res8 >= 2.0`), vérifier l'attachement `origin_res11` sans orphelin (`orphan_cnt == 0`), la conformité des 2 contrats Parquet et la génération des 3 tables dans `01_report_pyramid_ring3_and_nms_poles.txt`.
+
+---
+
+## 4. Protocole d'Exécution & Validation Complète Depuis l'Étape 0 (`uccle_churchill` + `brussels`)
+
+1. Exécuter `python tools/sync_headers.py && make tree && make check-q` (**`4/4 OK`** : `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
+2. Exécuter la chaîne ETL complète **depuis l'étape 0** (`aliases="0-30,build_pyramid_poles_nms"`, zéro fallback de run antérieur) sur `uccle_churchill` :
+   ```bash
+   make activate aliases="0-30,build_pyramid_poles_nms" toi=uccle_churchill dataset=uccle_churchill && make etl
+   ```
+3. Exécuter la chaîne ETL complète **depuis l'étape 0** (`aliases="0-30,build_pyramid_poles_nms"`, zéro fallback de run antérieur) sur `brussels` :
+   ```bash
+   make activate aliases="0-30,build_pyramid_poles_nms" toi=brussels dataset=brussels && make etl
+   ```
+4. Inspecter `25_build_pyramid_poles_nms/reports/01_report_pyramid_ring3_and_nms_poles.txt` ainsi que les Parquets `magnet_pyramid_scores_res12.parquet` et `elected_nms_poles_res11.parquet` via DuckDB en lecture seule, et consigner l'intégralité des résultats (les 3 tables complètes, l'inventaire disque des runs `uccle_churchill` et `brussels`, et le statut `4/4 OK`) dans **`tmp/audit_report_lot9b_pyramid_poles_nms_stage25.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_lot9b_pyramid_poles_nms_stage25.md -->` / `<!-- VERSION ID: 01 -->`).
+5. Relancer `python tools/sync_headers.py && make tree && make check-q` (**`4/4 OK`**).
+================================================================================
+<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+
+================================================================================
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — LOT 9 (DÉMARRAGE ÉTAPE 0 & ACHÈVEMENT INTÉGRAL)
+================================================================================
+Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes, le contrôle QA global (`4/4 OK`) et le run ETL complet depuis l'étape `0` (`aliases="0-..."`, zéro fallback de run antérieur, exécution intégrale en avant-plan bloquant sur `uccle_churchill` puis `brussels` avant la rédaction du rapport `.md`) :
+
+| OM | Périmètre DAG (`aliases`) | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Run ETL Complet depuis Étape 0 (`uccle_churchill` + `brussels`) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Lot 9A** | `aliases="0-21"` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="REG_FLT or REG_SUPER or REG_PLC_QUAL"` | `make activate aliases="0-21" toi=uccle_churchill dataset=uccle_churchill && make etl` puis `toi=brussels dataset=brussels` |
+| **Lot 9B** | `aliases="0-30,build_pyramid_poles_nms"` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="REG_VAL_08 or GLOBAL_ARC_14 or GLOBAL_ARC_30"` | `make activate aliases="0-30,build_pyramid_poles_nms" toi=uccle_churchill dataset=uccle_churchill && make etl` puis `toi=brussels dataset=brussels` |
+| **Lot 9C** | `aliases="0-37"` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="REG_VAL_06 or REG_VAL_07 or REG_VAL_08"` | `make activate aliases="0-37" toi=uccle_churchill dataset=uccle_churchill && make etl` puis `toi=brussels dataset=brussels` |
+| **Lot 9D** | `aliases="0-52"` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="REG_VAL_05 or REG_WIDE_01 or REG_H3_SCH_03"` | `make activate aliases="0-52" toi=uccle_churchill dataset=uccle_churchill && make etl` puis `toi=brussels dataset=brussels` |
+| **POST-LOT 9D** | **Audit & Export Consolidé** | `python tools/sync_headers.py && make tree && make check-q` | `make test` | `make export_validate` + lecture ciblée `data/runs/ISO_*/**/reports/*.txt` + Delta CQRS `geo-etl-qa` |
+
+================================================================================
+🛑 RÈGLES ABSOLUES & GARDES-FOUS (WORKFLOW NATIF AGY CLI SUR TUXEDO2 & RÈGLE DE L'EXISTANT)
+================================================================================
+- ÉDITION DIRECTE SUR LE DISQUE DANS `/app` VIA `agy` CLI (`--dangerously-skip-permissions`) :
+  - Opère directement sur les fichiers du dépôt dans `/app` sur `tuxedo2` (zéro logique tronquée `# ... reste du code ...`).
+  - Ne lis jamais les exports monolithiques `tmp/export_*.txt` ni `tmp/validation_ISO_*.txt` : consulte `tmp/repo_tree.txt` en une seule passe, inspecte uniquement les fichiers sources, contrats YAML, CSV, tests et rapports individuels `data/runs/ISO_*/**/reports/*.txt` ciblés par l'OM actif, et interroge les `.parquet` en lecture seule via DuckDB.
+  - Référence `make tree` & `make export` (`tools/export_codebase.py`) :
+    - `make tree [incl="..."] [excl="..."] [out="..."]` : raccourci pour `make export tree=1 all=1` énumérant l'intégralité du dépôt (`docs/v${VERSION}/yaml/`, `config/contracts/`, `config/csv/`, `config/ini/`, `core/`, `executors/`, `tools/`, `tests/`) dans `tmp/repo_tree.txt`. Synchronisé automatiquement aux 4 bornes de `make agy-inv` et `make agy-run`.
+    - `make export` (avec `tree=0`) reste une cible manuelle à la demande et n'est jamais invoquée automatiquement par `agy-inv` ni `agy-run`.
+  - Garde-fou d'inclusion spatiale BBOX (`[GLOBAL-CFG-2]` / `[TOOL-DEVEX-05]`) : lors de `make activate`, la BBOX du `dataset` sélectionné (ou déduit automatiquement du `toi` si `dataset=` est omis) doit couvrir 100 % de la BBOX du `toi` (`toi` $\subseteq$ `dataset`), sinon une `ValueError` taguée `[GLOBAL-CFG-2] [TOOL-DEVEX-05]` interrompt immédiatement l'activation.
+  - Rapport `.md` systématique : toute exécution `make agy-run om=<slug>` doit persister un rapport structuré `tmp/audit_report_<slug>.md` (ou `tmp/report_<slug>.md`) résumant les constats, les fichiers modifiés, le statut `4/4 OK` de `make check-q` et les métriques de validation.
+  - Fais suivre systématiquement toute édition de fichiers sur le disque par :
+    1. `python tools/sync_headers.py`
+    2. `make tree && make check-q` (qui appelle `tools/run_patches.py --check-q` et vérifie `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`)
+    3. Le smoke-run Fast-Track : `make activate aliases="0-..." toi=uccle_churchill dataset=uccle_churchill && make etl (puis brussels)` (sauf OM purement documentaire/outillage `tools/`).
+- RÈGLE D'OR DE L'EXISTANT (CROISSANCE IN-PLACE PERMISE, ZÉRO FUSION) :
+  - **Interdiction formelle de fusionner des micro-fichiers existants entre eux** ou de toucher aux fichiers situés hors du périmètre fonctionnel de l'OM actif.
+  - **Liberté et obligation d'agrandir les fichiers existants *in-place*** : lorsqu'un fichier existant (`core/`, `executors/`, `core/sql/`, `tests/`, `tools/`) doit évoluer pour l'OM actif, enrichis-le directement sur place jusqu'aux plafonds fractals (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`) en vérifiant au préalable la marge `(MAXL - NL)` dans `tmp/repo_tree.txt` (édition à iso-lignes obligatoire pour les fichiers en zone `NEAR`).
+- PLAFONDS FRACTALS (`00_global.ini`) & RÈGLE STRICTE `DOSSIER == <dag_id>` (`[GLOBAL-ARC-31]`) :
+  - Plafonds de lignes : `PROD <= 350L` (`max_lines_python <= 400L`), `SQL <= 120L`, `TOOL <= 250L`, `TEST <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest.py <= 60L`.
+  - Mixins orthogonaux (`core/mixins/`, `executors/mixins/`, `tools/mixins/`) : `1 <= count(def) <= 4`, zéro `def` imbriqué, zéro héritage entre mixins frères.
+  - `core/utils/` : les fichiers à la racine (`core/utils/utils_*.py`) sont de pures façades (`0 def`), et chaque micro-module dans un sous-package (`core/utils/<pkg>/*.py`) doit compter entre `1` et `4` fonctions `def` maximum (`<= 350` lignes).
+  - Tout sous-dossier dans `core/mixins/` et `core/sql/` doit porter **exactement** le nom d'un `<dag_id>` actif de `dag.execution_order` (ou `base_*`). Zéro fichier `.sql` à plat dans `core/sql/`.
+  - Chaque fichier de test `tests/**/test_*.py` doit résider dans un sous-package thématique (`tests/<cat>/<subpkg>/test_*.py`, jamais à plat dans `tests/tool/` ou `tests/reg/`) et contenir strictement `1` méthode `def test_*` dans une classe `Test*` héritant de `BaseGeoETLTest` ou `BaseValhallaTest`.
+- EN-TÊTES 2 LIGNES OBLIGATOIRES (`DECOUPLED_MICRO_VERSIONING`) :
+  - L'en-tête de CHAQUE fichier (y compris `config/csv/*.csv`) doit contenir sur ses 2 premières lignes (ou après le shebang) son chemin exact (`# chemin/fichier.ext`) et `# VERSION ID: XX` (incrémenté à chaque modification et validé via `python tools/sync_headers.py`).
+- NOMENCLATURE `id`, TAGS `[GLOBAL-ARC-X]`/`[REG-X]`/`[TOOL-X]`, FAIL-FAST STRICT & BILINGUISME STRICT :
+  - Utilise exclusivement la clé primaire immuable `id` pour désigner une étape du DAG (interdiction de `idx`, `alias_XX__*`, `step_X`).
+  - Maintiens rigoureusement les tags `[GLOBAL-ARC-X]`, `[REG-X]`, `[GLOBAL-CFG-X]`, `[TOOL-X]` avec un alignement absolu Code/YAML/CSV/Tests/Tags.
+  - Fail-Fast strict : accès direct `config['clé']` obligatoire (interdiction absolue de `config.get('clé', 'defaut')` `[GLOBAL-ARC-25]`), chaque exception levée doit contenir un `[TAG]` explicite (`[GLOBAL-ARC-27]`, zéro `raise` nu ou `raise e`), et zéro commentaire en ligne dans les fichiers `.ini`.
+  - Bilinguisme strict : code, HTML, SQL, en-têtes documentaires des CSV, variables, commentaires et docstrings 100 % en anglais ; chat et champs `description` / `business_logic` des YAML en français.
+
+================================================================================
+🚀 MODE OPÉRATOIRE DE LA SESSION (EXÉCUTION DIRECTE SUR DISQUE VIA AGY CLI + RAPPORT .MD SYSTÉMATIQUE)
+================================================================================
+RÈGLE DE CACHE : Conserve strictement le même modèle et niveau de réflexion (`Argon + High`) du début à la fin d'un OM dans un fil de discussion dédié. Ne demande JAMAIS de changer de modèle ou de mode de réflexion en cours de session (invalidation du KV-Cache).
+
+Étape 1 : Diagnostic Ciblé & Plan d'Édition In-Place
+- Consulte `tmp/repo_tree.txt` en une seule passe pour vérifier les marges `(MAXL - NL)` et inspecte directement dans `/app` uniquement les fichiers du périmètre de l'OM actif.
+
+Étape 2 : Édition Directe sur le Disque dans `/app`
+- Applique directement les créations, modifications *in-place* et suppressions de fichiers dans `/app` en incrémentant le `# VERSION ID: XX` de chaque fichier modifié.
+
+Étape 3 : Synchronisation des En-têtes & Validation QA (`4/4 OK`)
+- Exécute systématiquement `python tools/sync_headers.py && make tree && make check-q` (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`) jusqu'à obtenir `4/4 OK`.
+
+Étape 4 : Smoke-Run Fast-Track, Rapport `.md` & Clôture de l'OM
+- Exécute le smoke-run Fast-Track de la Matrice (si étapes DAG impactées) et rédige systématiquement le rapport `tmp/audit_report_<om_slug>.md` (ou `tmp/report_<om_slug>.md`) résumant les constats, les fichiers impactés, le résultat `4/4 OK` de `make check-q` et la commande `git add -A && git commit -m "..."`.

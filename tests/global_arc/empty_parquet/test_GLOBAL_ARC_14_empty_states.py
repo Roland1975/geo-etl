@@ -1,5 +1,5 @@
 # tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 31
+# VERSION ID: 32
 
 from pathlib import Path
 from typing import List
@@ -10,6 +10,7 @@ from core.logic_build_daas_index_res12 import BuildDaasIndexRes12Processor
 from core.logic_build_division_store import DIVISION_LEVELS, DivisionStoreProcessor
 from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
 from core.logic_build_entity_store import SpatialIndexingProcessor
+from core.logic_build_pyramid_poles_nms import BuildPyramidPolesNmsProcessor
 from core.logic_build_road_magnets_res12 import RoadMagnetsRes12Processor
 from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
 from core.logic_compute_local_nuisances_res12 import ComputeLocalNuisancesRes12Processor
@@ -69,6 +70,9 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         PrepOriginsRes11Processor(self.db, config=self.config).process_origins_res11(
             None, None, "out_empty_30_orig", "out_empty_30_map"
         )
+        BuildPyramidPolesNmsProcessor(self.db, config=self.config).process_pyramid_poles_nms(
+            None, None, None, "out_empty_25_scores", "out_empty_25_poles"
+        )
         PrepTargets0dPointProcessor(self.db, config=self.config).process_targets_0d_point(
             None, None, None, "out_empty_31_0d"
         )
@@ -113,6 +117,7 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         assert desc_30["origin_res11"] == "BIGINT" and desc_33["target_node_id"] == "BIGINT"
         assert len(desc_38) == 47 and desc_38["barrier_ratio_park_walk"] == "DOUBLE" and desc_38["barrier_ratio_campus_walk"] == "DOUBLE"
         self.assert_count("out_empty_30_map", 0)
+        self.assert_count("out_empty_25_poles", 0)
         self.assert_count("out_empty_36_probes", 0)
 
         tested_stage_tables = {
@@ -125,6 +130,7 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
             "compute_local_nuisances_res12": "out_empty_20_nuis",
             "build_daas_index_res12": "out_empty_21_idx",
             "prep_origins_res11": "out_empty_30_orig",
+            "build_pyramid_poles_nms": "out_empty_25_scores",
             "prep_targets_0d_point": "out_empty_31_0d",
             "prep_targets_1d_line": "out_empty_32_1d",
             "prep_targets_2d_single_street": "out_empty_33_2d_s1",
