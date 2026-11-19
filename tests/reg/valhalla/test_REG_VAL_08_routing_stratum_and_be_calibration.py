@@ -1,5 +1,5 @@
 # tests/reg/valhalla/test_REG_VAL_08_routing_stratum_and_be_calibration.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import csv
 from pathlib import Path
@@ -22,7 +22,7 @@ from tests.base_test import BaseValhallaTest
 class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
     """
     [REG-VAL-08] Validates:
-    1) Cross-CSV 5-stratum 1:1 bijection (51/33/264/21/420), quota_group_slug, and pyramid_strata_nms_cfg.csv (6 strata).
+    1) Cross-CSV 5-stratum 1:1 bijection (51/35/267/22/420), quota_group_slug, and pyramid_strata_nms_cfg.csv (6 strata).
     2) Fail-Fast ValueError on invalid STRATUM_0_DISCRETE_POLE quota/enabled or cross-CSV emit_individual_iso_cols mismatch.
     3) End-to-end build_pyramid_poles_nms ('URBAN_ABS' + 'RURAL_REL_RES8'), zero orphan origin_res11 anchors, and 3-table ASCII report.
     """

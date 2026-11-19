@@ -1,5 +1,5 @@
 # tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import csv
 from pathlib import Path
@@ -94,18 +94,30 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                     topo_and_routing_errors.append(f"{csv_f.name}: unknown source_stage '{s_stg}'")
 
         missing_ini_keys: List[str] = []
+        yaml_keys_by_stage: Dict[str, Set[str]] = {}
         for yf in sorted(pipeline_yaml_dir.glob("*.yaml")):
             data = yaml.safe_load(yf.read_text(encoding="utf-8")) or {}
             for step in data.get("steps", []):
                 step_id = str(step.get("id", yf.stem))
+                y_set = yaml_keys_by_stage.setdefault(step_id, set())
                 for k_obj in step.get("ini_keys", []):
                     if not isinstance(k_obj, dict) or "key" not in k_obj:
                         continue
                     key_name = str(k_obj["key"]).strip()
+                    y_set.add(key_name)
                     if "[" in key_name or "]" in key_name:
                         continue
                     if key_name not in cfg and not any(k.startswith(f"{key_name}.") for k in cfg.keys()):
                         missing_ini_keys.append(f"{yf.name} [{step_id}] -> '{key_name}'")
+
+        for dag_id in dag_ids:
+            y_keys = yaml_keys_by_stage.get(dag_id, set())
+            has_wc = any("[" in k for k in y_keys)
+            for k in cfg.keys():
+                if not k.startswith(f"{dag_id}.") or k == f"{dag_id}.executor" or (k.startswith(f"{dag_id}.load_") and k.endswith("_current_run")):
+                    continue
+                if k not in y_keys and not (has_wc and (dag_id == "ingest_overture_transit" or k.endswith("_filter_values"))):
+                    missing_ini_keys.append(f"{dag_id}.ini -> '{k}' missing from {dag_id}.yaml ini_keys")
 
         if missing_stage_files or missing_ini_keys or topo_and_routing_errors:
             pytest.fail(

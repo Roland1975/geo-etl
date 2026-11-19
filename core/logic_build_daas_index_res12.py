@@ -1,5 +1,5 @@
 # core/logic_build_daas_index_res12.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -29,7 +29,7 @@ class BuildDaasIndexRes12Processor(
     """
     [REG-SUPER-01], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31],
     [GLOBAL-ARC-37], [GLOBAL-ARC-43], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
-    Data-Driven 3D BOSA Urban Morphology, Road Stress/Canopy, 110+ Commercial Brands,
+    Data-Driven 3D BOSA Urban Morphology, Road Stress/Canopy, 158 Commercial Brands,
     Ring-1/Ring-3 Socio-POI & 63-Column Super Magnet Index Engine.
     """
 

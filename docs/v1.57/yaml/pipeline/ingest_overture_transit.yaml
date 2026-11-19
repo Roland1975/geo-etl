@@ -1,5 +1,5 @@
 # docs/v1.57/yaml/pipeline/ingest_overture_transit.yaml
-# VERSION ID: 22
+# VERSION ID: 23
 document:
   title: "GEO ETL Pipeline - Ingest Overture Transit"
   description: "Pur moteur de Mapping Sémantique piloté par les données (Data-Driven via config/csv/ingest_overture_transit_cfg.csv) sous architecture DAG supportant la release Overture 2026-10-21.0, le bilinguisme FR/NL, le remplacement des cordes GTFS SNCB par les voies ferrées physiques Overture standard_gauge, le filtrage ST_Intersects sur division_area et la préservation des nœuds hiérarchiques division [REG-DL-01]."
@@ -12,6 +12,9 @@ steps:
       - key: "ingest_overture_transit.enabled"
         tag: "[GLOBAL-CFG-2]"
         description: "Bascule globale d'exécution de l'étape d'ingestion."
+      - key: "ingest_overture_transit.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Racine du DAG (aucune dépendance amont : [])."
       - key: "ingest_overture_transit.schemas_cfg_csv"
         tag: "[REG-DL-01]"
         description: "Chemin vers le fichier CSV de paramétrage auto-documenté des schémas d'ingestion (config/csv/ingest_overture_transit_cfg.csv)."

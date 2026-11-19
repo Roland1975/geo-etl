@@ -1,5 +1,5 @@
 # docs/v1.57/yaml/pipeline/probe_regional_macro_routes.yaml
-# VERSION ID: 03
+# VERSION ID: 04
 document:
   title: "GEO ETL Pipeline - Probe Regional Macro Routes & Multimodal Hub Res 9"
   description: "Routage K-NN régional piloté par quota_group_slug, knn_quota et knn_safety_margin de routing_tuples_cfg.csv depuis les ancres parentes parent_res9 vers les 7 catégories macro (sncb_rail, hospital, town_hall, motorway_onramp, primary_road, secondary_road, nms_n3_urban_core_hub) avec présélection anti-shadowing par (parent_res9, quota_group_slug) et sonde parallèle /route multimodal vs auto vers le hub central à transit_reference_date + transit_reference_time [REG-VAL-05] [REG-VAL-07] [REG-VAL-08] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-39] [GLOBAL-ARC-43] [GLOBAL-ARC-44] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
@@ -18,9 +18,24 @@ steps:
       - key: "probe_regional_macro_routes.depends_on"
         tag: "[REG-GEN-SRC-01]"
         description: "Dépendances amont (prep_origins_res11, prep_targets_0d_point, prep_targets_1d_line, prep_targets_2d_single_street, prep_targets_2d_multi_street)."
+      - key: "probe_regional_macro_routes.valhalla_api_url"
+        tag: "[REG-VAL-05]"
+        description: "Endpoint HTTP Valhalla primaire de repli (http://valhalla:8002)."
       - key: "probe_regional_macro_routes.valhalla_api_urls"
         tag: "[REG-VAL-05]"
         description: "Liste des endpoints HTTP Valhalla interrogés en Round-Robin (valhalla:8002, valhalla-2:8002)."
+      - key: "probe_regional_macro_routes.valhalla_io_workers"
+        tag: "[REG-VAL-05]"
+        description: "Nombre de workers HTTP parallèles (24) dédiés aux requêtes régionales Res 9."
+      - key: "probe_regional_macro_routes.valhalla_timeout_sec"
+        tag: "[REG-VAL-05]"
+        description: "Timeout HTTP en secondes (30 s) par requête /sources_to_targets ou /route."
+      - key: "probe_regional_macro_routes.valhalla_matrix_src_chunk"
+        tag: "[REG-VAL-05]"
+        description: "Taille maximale de lot de parents Res 9 (50) par requête matricielle."
+      - key: "probe_regional_macro_routes.valhalla_matrix_tgt_chunk"
+        tag: "[REG-VAL-05]"
+        description: "Taille maximale de lot de cibles macro (100) par requête matricielle."
       - key: "probe_regional_macro_routes.central_hub_lat"
         tag: "[REG-VAL-05]"
         description: "Latitude WGS84 du hub central de référence (Bruxelles-Central : 50.8456)."

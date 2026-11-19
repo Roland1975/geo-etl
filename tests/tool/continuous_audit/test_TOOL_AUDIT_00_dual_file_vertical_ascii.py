@@ -1,5 +1,5 @@
 # tests/tool/continuous_audit/test_TOOL_AUDIT_00_dual_file_vertical_ascii.py
-# VERSION ID: 02
+# VERSION ID: 04
 
 from core.audit.utils_audit_txt import generate_txt_audit_step
 from core.parquet_contracts import ParquetContractValidator
@@ -7,7 +7,7 @@ from tests.base_test import BaseGeoETLTest
 
 
 class TestToolAudit00DualFileVerticalAscii(BaseGeoETLTest):
-    """[TOOL-AUDIT-00] & [GLOBAL-ARC-25] Continuous Dual-File Pure-ASCII Vertical TXT Audit."""
+    """[TOOL-AUDIT-00] & [GLOBAL-ARC-25] Continuous Dual-File Pure-ASCII Vertical TXT Audit (795 tuples)."""
 
     def test_TOOL_AUDIT_00_dual_file_vertical_ascii_audit(self) -> None:
         run_name = "test_audit_run"
@@ -18,7 +18,7 @@ class TestToolAudit00DualFileVerticalAscii(BaseGeoETLTest):
         contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=False)
         poly_expr = "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')"
         rows = [
-            {"id": "'uuid_1'", "geometry": poly_expr, "theme": "'places'", "type": "'place'", "version": "1", "h3_res8": "[123, 456, 789, 101]::BIGINT[]", "misc": "{'cat': 'c1', 'conf': 0.95}"},
+            {"id": "'uuid_1'", "geometry": poly_expr, "theme": "'places'", "type": "'place'", "version": "1", "h3_res8": "[123, 456, 795, 101]::BIGINT[]", "misc": "{'cat': 'c1', 'conf': 0.95}"},
             {"id": "'uuid_2'", "geometry": poly_expr, "theme": "'places'", "type": "'place'", "version": "1", "h3_res8": "[223]::BIGINT[]", "misc": "{'cat': 'c2', 'conf': 0.85}"},
             {"id": "'uuid_3'", "geometry": poly_expr, "theme": "'places'", "type": "'place'", "version": "1", "h3_res8": "[323]::BIGINT[]", "misc": "{'cat': 'c3', 'conf': 0.75}"},
         ]

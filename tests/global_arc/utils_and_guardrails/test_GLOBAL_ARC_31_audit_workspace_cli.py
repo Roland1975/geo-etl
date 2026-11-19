@@ -1,5 +1,5 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from pathlib import Path
 
@@ -16,6 +16,11 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
         sync_repo_tree()
         assert AuditWorkspaceTool.collect_repo_tree_drift_issues(Path(".")) == []
         assert AuditWorkspaceTool.collect_traceability_graph_issues(Path(".")) == []
+        assert AuditWorkspaceTool.collect_ssot_7layers_alignment_issues(Path(".")) == []
+        all_py = [Path("main.py")] + [
+            p for d in ("config", "core", "executors", "tools", "tests") for p in sorted(Path(d).rglob("*.py"))
+        ]
+        assert AuditWorkspaceTool.collect_ast_unused_imports_issues(Path("."), all_py) == []
         assert run_workspace_audit(root_dir=Path("."), clean_stray=False) == 0
 
         over_rows = run_fractal_audit(root_dir=Path("."), include_all=False)
@@ -77,3 +82,11 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
         )
         _, sig_errs = AuditWorkspaceTool.collect_untagged_raises_and_defaults(self.tmp_path, [bad_sql_py])
         assert any("[INLINE SQL >= 20L]" in e for e in sig_errs)
+
+        unused_imp_py = self.tmp_path / "core/unused_imp.py"
+        unused_imp_py.write_text(
+            "# core/unused_imp.py\n# VERSION ID: 01\nimport math\nfrom typing import Any, List\nx: List[int] = [1]\n",
+            encoding="utf-8",
+        )
+        imp_errs = AuditWorkspaceTool.collect_ast_unused_imports_issues(self.tmp_path, [unused_imp_py])
+        assert len(imp_errs) == 2 and any("math" in e for e in imp_errs) and any("Any" in e for e in imp_errs)

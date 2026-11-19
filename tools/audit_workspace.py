@@ -1,5 +1,5 @@
 # tools/audit_workspace.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import argparse
 from pathlib import Path
@@ -62,7 +62,10 @@ class AuditWorkspaceTool(
             tree_err = self.collect_repo_tree_drift_issues(self.root_dir)
         ini_err = self.collect_ini_hygiene_issues(self.root_dir, max_ini_lines=max_ini)
         raise_err, sig_err = self.collect_untagged_raises_and_defaults(self.root_dir, prod_py)
+        all_py = prod_py + (sorted((self.root_dir / "tests").rglob("*.py")) if (self.root_dir / "tests").exists() else [])
+        imp_err = self.collect_ast_unused_imports_issues(self.root_dir, all_py)
         graph_err = self.collect_traceability_graph_issues(self.root_dir)
+        ssot7_err = self.collect_ssot_7layers_alignment_issues(self.root_dir)
         tot_leg, tot_sub = len(LEGACY_FILES_TO_ELIMINATE), len(EXPECTED_MIXIN_SUBDIRS)
         rows: List[Tuple[str, ...]] = [
             ("1. Legacy / Flat Mixins Eliminated", f"{tot_leg - len(stray_f)}/{tot_leg} purged", "OK" if not stray_f else f"FAIL ({len(stray_f)})"),
@@ -71,8 +74,8 @@ class AuditWorkspaceTool(
             ("4. Orthogonal Mixin & core/utils AST", f"{len(mixin_f)} micro-mixins audited", "OK" if not ast_err else f"FAIL ({len(ast_err)})"),
             ("5. Fractal Line-Count & INI Hygiene", f"Prod<={max_prod}, SQL<={max_sql}, Tools<={max_tools}", "OK" if not (line_err or ini_err) else f"FAIL ({len(line_err) + len(ini_err)})"),
             ("6. 2-Line Headers & AST Repo Tree Sync", f"{len(hdr_targets)} files verified", "OK" if not (hdr_err or tree_err) else f"FAIL ({len(hdr_err) + len(tree_err)})"),
-            ("7. Tagged Raises, Signatures & Inline SQL", f"{len(prod_py)} prod files audited", "OK" if not (raise_err or sig_err) else f"FAIL ({len(raise_err) + len(sig_err)})"),
-            ("8. End-to-End Traceability Graph", "DAG/CSV/SQL/Contracts/Tags", "OK" if not graph_err else f"FAIL ({len(graph_err)})"),
+            ("7. Tagged Raises, Signatures & AST Imports", f"{len(all_py)} py files audited", "OK" if not (raise_err or sig_err or imp_err) else f"FAIL ({len(raise_err) + len(sig_err) + len(imp_err)})"),
+            ("8. End-to-End 7-Layer SSOT Graph", "INI/CSV/Contracts/Specs/Tags/SQL", "OK" if not (graph_err or ssot7_err) else f"FAIL ({len(graph_err) + len(ssot7_err)})"),
         ]
         print("=" * 95 + f"\n🔍 GEO-ETL WORKSPACE & REFACTORING AUDIT REPORT (Version: {self.get_latest_version()})\n" + "=" * 95)
         if cleaned_f:
@@ -86,7 +89,9 @@ class AuditWorkspaceTool(
             + [f"[HEADER] {e}" for e in hdr_err] + [f"[REPO TREE DRIFT] {e}" for e in tree_err]
             + [f"[UNTAGGED RAISE] {e}" for e in raise_err]
             + [f"[SIGNATURE / SQL] {e}" for e in sig_err]
+            + [f"[UNUSED IMPORT] {e}" for e in imp_err]
             + [f"[GRAPH DRIFT] {e}" for e in graph_err]
+            + [f"[SSOT 7-LAYER] {e}" for e in ssot7_err]
         )
         if issues:
             print("\n❌ DETAILED ANOMALIES:\n" + "\n".join(f"  - {i}" for i in issues))

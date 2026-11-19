@@ -1,7 +1,7 @@
 # docs/v1.57/prompt_initio.txt
-# VERSION ID: 46
+# VERSION ID: 47
 ================================================================================
-[ META-PROMPT INITIO : LOT 10A (`lot10a_agy_nohup_native`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
+[ META-PROMPT INITIO : LOT 10B (`lot10b_ssot_ast_alignment`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
 
@@ -10,129 +10,201 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-# ORDRE DE MISSION — LOT 10A (`lot10a_agy_nohup_native`) : RÉSILIENCE NATIVE DE `make agy-inv` ET `make agy-run` AUX DÉCONNEXIONS SSH (`SIGHUP`, MODE DÉTACHÉ `bg=1`, `make agy-tail` & `make agy-stop`)
+# ORDRE DE MISSION — LOT 10B (`lot10b_ssot_ast_alignment`) : RÉCONCILIATION INTÉGRALE DES 7 COUCHES (`INI` / `CSV` / `CONTRATS` / `SPECS` / `TAGS` / `CODE` / `TESTS`) & BÉTONNAGE AST (`v1.57`)
 
 ## 0. Référentiel, Source de Vérité & Contraintes Impératives
-1. **Détection dynamique de version** : utiliser systématiquement `docs/v1.57/` (`docs/v${VERSION}/` via `detect_latest_version()` / `get_latest_doc_version()`), sans jamais coder en dur un numéro de version dans le code ou les tests.
-2. **Objectif fonctionnel (`[TOOL-DEVEX-04]`, `[GLOBAL-ARC-27]`, `[GLOBAL-ARC-31]`)** :
-   - Éliminer le recours aux scripts wrappers externes lors des sessions SSH distantes (`tuxedo1` $\to$ `tuxedo2`, VS Code Remote-SSH) en rendant `make agy-inv` et `make agy-run` nativement insensibles au signal `SIGHUP` et capables de s'exécuter en arrière-plan détaché (`bg=1`) avec suivi en temps réel (`make agy-tail`) et arrêt propre du groupe de processus (`make agy-stop`).
+1. **Détection dynamique de version** : utiliser systématiquement `docs/v1.57/` (`docs/v${VERSION}/` via `get_latest_doc_version()` / `detect_latest_version()`), sans jamais coder en dur un numéro de version dans le code ou les tests.
+2. **Objectif fonctionnel (`[GLOBAL-ARC-24]`, `[GLOBAL-ARC-25]`, `[GLOBAL-ARC-27]`, `[GLOBAL-ARC-28]`, `[GLOBAL-ARC-30]`, `[GLOBAL-ARC-31]`, `[REG-VAL-05]`, `[REG-VAL-08]`, `[REG-SUPER-01]`, `[REG-SUPER-02]`, `[REG-WIDE-01]`, `[REG-WIDE-02]`)** :
+   - Réaligner à **100 %** les **7 couches de vérité du dépôt** (`1. INI`, `2. CSV`, `3. Contrats Parquet`, `4. Pipeline & Specs YAML`, `5. Tags`, `6. Code & SQL`, `7. Tests Pytest`) après les Lots 9A..9E, `lot10a_agy_nohup_native` et la série des 23 guides `docs/guides/01..23_*.md`.
+   - Assainir l'AST Python (`config/`, `core/`, `executors/`, `tools/`, `tests/`), purger les imports orphelins et le code/constantes pré-Lot 9, combler la couverture unitaire sur les invariants Lot 9E (`[CRITIQUE-01..03]`, `[MAJEUR-01..05]`) et verrouiller la cohérence croisée des 7 couches dans l'auditeur statique `tools/audit_workspace.py` (`tools/mixins/audit_workspace/mixin_stem_ast_auditor.py`) et la suite `tests/global_arc/ssot_sync/`.
 3. **Périmètre strict & Budgets de lignes (`tmp/repo_tree.txt`, Règle d'Or de l'Existant `ORGANIC_IN_PLACE_GROWTH_NO_MERGE`)** :
-   - **Aucune modification** n'est autorisée dans `core/`, `executors/` ou `config/`.
-   - **Croissance *in-place* obligatoire** (zéro création de nouveau fichier `.py` de test ou de mixin) :
-     - `tools/agy_run.py` : actuellement à **`[235 / 250]` lignes** (`# VERSION ID: 09` $\to$ `10`, zone `NEAR` à `15` lignes du plafond `TOOL <= 250L`). L'enrichissement *in-place* doit rester strictement **$\le 250$ lignes**.
-     - `makefiles/01_pipeline_devex.mk` : actuellement à **`[95 / -]` lignes** (`# VERSION ID: 10` $\to$ `11`).
-     - `docs/v1.57/yaml/specs/tool/TOOL_DEVEX_04.yaml` : actuellement à **`[11 / 45]` lignes** (`# VERSION ID: 14` $\to$ `15`, plafond `YAML_SPEC <= 45L`).
-     - `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` : actuellement à **`[182 / 250]` lignes** (`# VERSION ID: 17` $\to$ `18`, marge de `68` lignes avant le plafond `TEST <= 250L`). Enrichir directement la méthode existante `test_TOOL_DEVEX_04_ssot_and_fractal_limits` (strictement `1 def test_*` par fichier de test `[GLOBAL-ARC-31]`).
-     - `tmp/repo_tree.txt` : mis à jour via `python tools/sync_headers.py && make tree`.
-     - `tmp/audit_report_lot10a_agy_nohup_native.md` : rapport d'audit de clôture (`<!-- VERSION ID: 01 -->`).
+   - **Croissance *in-place* exclusive** (zéro création de nouveau fichier `.py` ou `.sql`, zéro fusion de micro-fichiers) :
+     - **Couche 1 (`INI`) & Couche 3 (`Contrats`) & Couche 4 (`Pipeline YAML`)** :
+       - `config/ini/build_daas_index_res12.ini` (`[64 / 140]`, `# VERSION ID: 01` $\to$ `02`)
+       - `config/ini/build_pyramid_poles_nms.ini` (`[24 / 140]`, `# VERSION ID: 01` $\to$ `02`)
+       - `config/contracts/contract_build_division_store.yaml` (`[68 / -]`, `# VERSION ID: 04` $\to$ `05`)
+       - `docs/v1.57/yaml/pipeline/ingest_overture_transit.yaml` (`[59 / -]`, `# VERSION ID: 22` $\to$ `23`)
+       - `docs/v1.57/yaml/pipeline/build_daas_index_res12.yaml` (`[56 / -]`, `# VERSION ID: 01` $\to$ `02`)
+       - `docs/v1.57/yaml/pipeline/build_pyramid_poles_nms.yaml` (`[43 / -]`, `# VERSION ID: 01` $\to$ `02`)
+       - `docs/v1.57/yaml/pipeline/route_valhalla_sparse_res11.yaml` (`[49 / -]`, `# VERSION ID: 04` $\to$ `05`)
+       - `docs/v1.57/yaml/pipeline/probe_regional_macro_routes.yaml` (`[46 / -]`, `# VERSION ID: 03` $\to$ `04`)
+       - `docs/v1.57/yaml/pipeline/backprop_tt_edges_res12.yaml` (`[52 / -]`, `# VERSION ID: 02` $\to$ `03`)
+       - `docs/v1.57/yaml/pipeline/compute_tt_matrix_res12.yaml` (`[65 / -]`, `# VERSION ID: 10` $\to$ `11`)
+     - **Couche 4 (`Specs YAML <= 45L`) & Couche 5 (`Tags`)** :
+       - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_12.yaml` (`[10 / 45]`, `# VERSION ID: 01` $\to$ `02`)
+       - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_24.yaml` (`[10 / 45]`, `# VERSION ID: 01` $\to$ `02`)
+       - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_31.yaml` (`[18 / 45]`, `# VERSION ID: 14` $\to$ `15`)
+       - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_33.yaml` (`[10 / 45]`, `# VERSION ID: 02` $\to$ `03`)
+       - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_34.yaml` (`[10 / 45]`, `# VERSION ID: 02` $\to$ `03`)
+       - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_50.yaml` (`[25 / 45]`, `# VERSION ID: 10` $\to$ `11`)
+       - `docs/guides/22_gardefous_qa_et_audits_ascii.md` (`[78 / -]`, `# VERSION ID: 01` $\to$ `02`)
+       - `tools/base_tool.py` (`[32 / 250]`, `# VERSION ID: 01` $\to$ `02`)
+       - `tests/global_arc/scale_up/mixin_scale_up.py` (`[23 / 250]`, `# VERSION ID: 02` $\to$ `03`)
+       - `tests/reg/h3_contracts/mixin_h3_contracts.py` (`[30 / 250]`, `# VERSION ID: 01` $\to$ `02`)
+     - **Couche 6 (`Code & Auditeur AST/SSOT`) & Couche 7 (`Tests Pytest <= 250L`)** :
+       - `core/utils/execution/exec_batch_runner.py` (`[36 / 350]`, `# VERSION ID: 01` $\to$ `02`)
+       - `core/logic_build_daas_index_res12.py` (`[225 / 350]`, `# VERSION ID: 02` $\to$ `03`)
+       - `tests/utils_mock_factories.py` (`[88 / 250]`, `# VERSION ID: 11` $\to$ `12`)
+       - `tools/mixins/audit_workspace/mixin_stem_ast_auditor.py` (`[116 / 250]`, `# VERSION ID: 06` $\to$ `07`, marge `134L`, plafond `<= 250L` et `1 <= count(def) <= 4`)
+       - `tools/audit_workspace.py` (`[109 / 250]`, `# VERSION ID: 08` $\to$ `09`, marge `141L`, plafond `<= 250L`)
+       - `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py` (`[114 / 250]`, `# VERSION ID: 03` $\to$ `04`, marge `136L`)
+       - `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py` (`[84 / 250]`, `# VERSION ID: 03` $\to$ `04`, marge `166L`)
+       - `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py` (`[79 / 250]`, `# VERSION ID: 06` $\to$ `07`, marge `171L`)
+       - `tests/reg/wide_tables/test_REG_WIDE_02_unsnapped_zero_guard.py` (`[106 / 250]`, `# VERSION ID: 01` $\to$ `02`, marge `144L`)
+       - `tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py` (`[142 / 250]`, `# VERSION ID: 13` $\to$ `14`, marge `108L`)
+       - `tests/reg/valhalla/test_REG_VAL_08_routing_stratum_and_be_calibration.py` (`[237 / 250]`, `# VERSION ID: 07` $\to$ `08`, zone `NEAR` à `13L` du plafond -> édition docstring à iso-lignes)
+       - `tests/reg/super_entity/test_REG_SUPER_02_brands_and_road_cfg.py` (`[141 / 250]`, `# VERSION ID: 02` $\to$ `03`, marge `109L`)
+       - `tests/tool/continuous_audit/test_TOOL_AUDIT_00_dual_file_vertical_ascii.py` (`[52 / 250]`, `# VERSION ID: 03` $\to$ `04`)
+       - `tmp/audit_report_lot10b_ssot_ast_alignment.md` : rapport d'audit de clôture (`<!-- VERSION ID: 01 -->`).
 
 ---
 
-## 1. Chantier 1 — Bouclier Intrinsèque Anti-`SIGHUP` & Résilience `stdout` dans `tools/agy_run.py` (`# VERSION ID: 10`, $\le 250\text{L}$)
+## 1. Chantier 1 — Couture Bidirectionnelle `INI` $\leftrightarrow$ `Pipeline YAML` $\leftrightarrow$ `Contrats Parquet` (`00` $\to$ `52`) & Confrontation Empirique `brussels`
 
-Modifier `tools/agy_run.py` *in-place* en respectant scrupuleusement le budget fractal (`<= 250` lignes) et les garde-fous AST `[GLOBAL-ARC-27]` :
-
-1. **Import `signal` & Fonction `install_sighup_shield() -> None`** :
-   - Ajouter `signal` aux imports de la ligne 6 (`import argparse, fcntl, os, pty, re, select, shutil, signal, struct, subprocess, sys, termios, time`).
-   - Définir et exporter la fonction publique `install_sighup_shield() -> None` :
-     ```python
-     def install_sighup_shield() -> None:
-         if hasattr(signal, "SIGHUP"):
-             signal.signal(signal.SIGHUP, signal.SIG_IGN)
-     ```
-   - Invoquer `install_sighup_shield()` :
-     1. Dès le chargement du module `tools/agy_run.py` (après sa définition) ;
-     2. Dès l'entrée de `run_pty_session(...)` ;
-     3. Dès l'entrée de `main(...)`.
-2. **Session PTY Détachée (`start_new_session=True`)** :
-   - Conserver impérativement `start_new_session=True` lors de l'instanciation `subprocess.Popen(cmd, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, cwd=str(root_dir), close_fds=True, start_new_session=True)` dans `run_pty_session()`, garantissant que le sous-processus `agy` est leader de sa propre session rattachée au descripteur `slave_fd` et isolé du terminal de contrôle SSH parent.
-3. **Résilience de `_emit_dual` aux Coupures du Terminal Parent (`OSError` / `EIO` / `BrokenPipeError`)** :
-   - Dans `_emit_dual(log_f: IO[str], text: str, raw_f: Optional[IO[str]] = None) -> None`, écrire et flusher **en premier** sur les descripteurs fichiers persistants `(log_f, *([raw_f] if raw_f is not None else []))`, puis encapsuler l'écriture sur `sys.stdout` dans un bloc `try ... except OSError: return` (attention : utiliser `except OSError:` avec `return`, jamais `except Exception: pass` interdit par `test_GLOBAL_ARC_27_no_swallowed_exceptions.py`) :
-     ```python
-     def _emit_dual(log_f: IO[str], text: str, raw_f: Optional[IO[str]] = None) -> None:
-         for h in (log_f, *([raw_f] if raw_f is not None else [])):
-             h.write(text)
-             h.flush()
-         try:
-             sys.stdout.write(text)
-             sys.stdout.flush()
-         except OSError:
-             return
-     ```
-   - Ainsi, même si une session lancée au premier plan subit une perte brutale du PTY SSH parent (`EIO` / `EPIPE` sur `sys.stdout`), l'écriture nominale de `<stem>.thinking.log` et `<stem>.raw.log` dans `tmp/agy_logs/` se poursuit jusqu'à la clôture complète de l'Ordre de Mission.
-4. **Documentation CLI (`build_arg_parser`)** :
-   - Mettre à jour l'`epilog` de `build_arg_parser()` pour mentionner l'option `bg=1` ainsi que les cibles `make agy-tail` et `make agy-stop`.
-
----
-
-## 2. Chantier 2 — Mode Détaché Natif (`bg=1`), Suivi (`make agy-tail`) & Arrêt (`make agy-stop`) dans `makefiles/01_pipeline_devex.mk` (`# VERSION ID: 11`)
-
-Mettre à jour `makefiles/01_pipeline_devex.mk` :
-
-1. **Déclaration `.PHONY`** :
-   - Étendre la ligne `.PHONY` :
-     ```makefile
-     .PHONY: etl activate view night-audit om-agy agy-inv agy-run agy-tail agy-stop
-     ```
-2. **Support du Mode Détaché `bg=1` sur `agy-inv` et `agy-run`** :
-   - Utiliser la fonction conditionnelle GNU Make `$(if $(filter 1,$(bg)), ... , ...)` afin que `make -n agy-inv ... bg=1` et `make -n agy-run ... bg=1` développent exclusivement la branche détachée (`nohup`), tandis que l'appel sans `bg=1` développe exclusivement la branche nominale au premier plan :
-   - Pour **`agy-inv`** :
-     - Lorsque `bg=1` :
-       - Créer `mkdir -p tmp/agy_logs` ;
-       - Lancer `nohup python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) </dev/null >/dev/null 2>&1 &` ;
-       - Capturer `PID=$$!`, persister `echo "$$PID" > tmp/agy_logs/agy_active.pid` et afficher immédiatement le PID ainsi que la commande de suivi `make agy-tail` (et `make agy-stop`).
-     - Lorsque `bg` est omis (ou `!= 1`) : conserver l'exécution directe au premier plan `python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" ...`.
-   - Pour **`agy-run`** :
-     - Lorsque `bg=1` :
-       - Créer `mkdir -p tmp/agy_logs` ;
-       - Lancer `nohup python3 tools/agy_run.py run --om "$(om)" $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) </dev/null >/dev/null 2>&1 &` ;
-       - Capturer `PID=$$!`, persister `echo "$$PID" > tmp/agy_logs/agy_active.pid` et afficher immédiatement le PID ainsi que la commande de suivi `make agy-tail` (et `make agy-stop`).
-     - Lorsque `bg` est omis (ou `!= 1`) : conserver l'exécution directe au premier plan `python3 tools/agy_run.py run --om "$(om)" ...`.
-3. **Nouvelle Cible `agy-tail`** :
-   - Afficher l'état du PID enregistré dans `tmp/agy_logs/agy_active.pid` (`RUNNING` si `kill -0 "$$PID" 2>/dev/null`, sinon `FINISHED / NOT RUNNING`, ou absence de fichier PID) ;
-   - Résoudre le dernier journal `LATEST=$$(ls -1t tmp/agy_logs/*.thinking.log 2>/dev/null | head -n 1)` (échouer proprement avec `exit 1` si aucun fichier `tmp/agy_logs/*.thinking.log` n'existe) ;
-   - Afficher le chemin de `$$LATEST` et exécuter `tail -f "$$LATEST"`.
-4. **Nouvelle Cible `agy-stop`** :
-   - Si `tmp/agy_logs/agy_active.pid` existe :
-     - Lire `PID=$$(cat tmp/agy_logs/agy_active.pid 2>/dev/null | tr -d '[:space:]')` ;
-     - Si `$$PID` est actif (`kill -0 "$$PID" 2>/dev/null`), arrêter proprement ses sous-processus et son groupe de processus (`pkill -TERM -P "$$PID" 2>/dev/null || true; kill -TERM -"$$PID" 2>/dev/null || kill -TERM "$$PID" 2>/dev/null || true`), puis nettoyer `rm -f tmp/agy_logs/agy_active.pid` ;
-     - Sinon, nettoyer `rm -f tmp/agy_logs/agy_active.pid` en signalant que le processus `$$PID` est déjà terminé.
-   - Si `tmp/agy_logs/agy_active.pid` n'existe pas : s'assurer de l'absence du fichier (`rm -f tmp/agy_logs/agy_active.pid`) et afficher un message d'état propre sans erreur.
+1. **Synchronisation Bidirectionnelle `config/ini/<step>.ini` $\leftrightarrow$ `docs/v1.57/yaml/pipeline/<step>.yaml`** :
+   - Ajouter dans `ini_keys` des fichiers `docs/v1.57/yaml/pipeline/<step>.yaml` l'intégralité des clés métier de `config/ini/<step>.ini` (hors `<step>.executor` et `<step>.load_<dep>_current_run`) qui manquaient lors de la vérification inverse `INI -> YAML` :
+     1. **`docs/v1.57/yaml/pipeline/ingest_overture_transit.yaml` (`# VERSION ID: 23`)** :
+        - Ajouter la clé `ingest_overture_transit.depends_on` (`tag: "[REG-GEN-SRC-01]"`, `description: "Racine du DAG (aucune dépendance amont : [])."`) dans `ini_keys`.
+     2. **`docs/v1.57/yaml/pipeline/build_daas_index_res12.yaml` (`# VERSION ID: 02`)** :
+        - Ajouter dans `ini_keys` les 3 clés de `config/ini/build_daas_index_res12.ini` :
+          - `build_daas_index_res12.min_unnamed_green_area_m2` (`tag: "[GLOBAL-ARC-25]"`, `description: "Surface minimale (1000.0 m2) pour retenir un espace vert non nommé dans true_canopy_ratio."`)
+          - `build_daas_index_res12.street_prefixes_fr_nl` (`tag: "[REG-SUPER-01]"`, `description: "Préfixes odonymiques bilingues FR/NL purgés lors de la normalisation lexicale."`)
+          - `build_daas_index_res12.street_suffixes_nl` (`tag: "[REG-SUPER-01]"`, `description: "Suffixes odonymiques néerlandais purgés lors de la normalisation lexicale."`)
+        - Remplacer les mentions résiduelles `110+ enseignes` par `158 enseignes` (lignes 20 et 56).
+     3. **`docs/v1.57/yaml/pipeline/build_pyramid_poles_nms.yaml` (`# VERSION ID: 02`)** :
+        - Remplacer `789 tuples` par `795 tuples` dans la description de `build_pyramid_poles_nms.routing_tuples_cfg_csv` (ligne 23).
+     4. **`docs/v1.57/yaml/pipeline/route_valhalla_sparse_res11.yaml` (`# VERSION ID: 05`)** :
+        - Ajouter dans `ini_keys` les 4 clés de `config/ini/route_valhalla_sparse_res11.ini` :
+          - `route_valhalla_sparse_res11.valhalla_api_url` (`tag: "[REG-VAL-05]"`, `description: "Endpoint HTTP Valhalla primaire de repli (http://valhalla:8002)."`)
+          - `route_valhalla_sparse_res11.valhalla_timeout_sec` (`tag: "[REG-VAL-05]"`, `description: "Timeout HTTP en secondes (30 s) par requête matricielle /sources_to_targets."`)
+          - `route_valhalla_sparse_res11.valhalla_matrix_src_chunk` (`tag: "[REG-VAL-05]"`, `description: "Taille maximale de lot d'origines Res 11 (50) par appel /sources_to_targets."`)
+          - `route_valhalla_sparse_res11.valhalla_matrix_tgt_chunk` (`tag: "[REG-VAL-05]"`, `description: "Taille maximale de lot de cibles Res 11 (100) par appel /sources_to_targets."`)
+     5. **`docs/v1.57/yaml/pipeline/probe_regional_macro_routes.yaml` (`# VERSION ID: 04`)** :
+        - Ajouter dans `ini_keys` les 5 clés de `config/ini/probe_regional_macro_routes.ini` :
+          - `probe_regional_macro_routes.valhalla_api_url` (`tag: "[REG-VAL-05]"`, `description: "Endpoint HTTP Valhalla primaire de repli (http://valhalla:8002)."`)
+          - `probe_regional_macro_routes.valhalla_io_workers` (`tag: "[REG-VAL-05]"`, `description: "Nombre de workers HTTP parallèles (24) dédiés aux requêtes régionales Res 9."`)
+          - `probe_regional_macro_routes.valhalla_timeout_sec` (`tag: "[REG-VAL-05]"`, `description: "Timeout HTTP en secondes (30 s) par requête /sources_to_targets ou /route."`)
+          - `probe_regional_macro_routes.valhalla_matrix_src_chunk` (`tag: "[REG-VAL-05]"`, `description: "Taille maximale de lot de parents Res 9 (50) par requête matricielle."`)
+          - `probe_regional_macro_routes.valhalla_matrix_tgt_chunk` (`tag: "[REG-VAL-05]"`, `description: "Taille maximale de lot de cibles macro (100) par requête matricielle."`)
+     6. **`docs/v1.57/yaml/pipeline/backprop_tt_edges_res12.yaml` (`# VERSION ID: 03`)** :
+        - Ajouter dans `ini_keys` les 2 clés de `config/ini/backprop_tt_edges_res12.ini` :
+          - `backprop_tt_edges_res12.transit_tram_rail_speed_mps` (`tag: "[REG-VAL-05]"`, `description: "Vitesse commerciale moyenne (6.50 m/s) pour la synthèse TC Tram/Train."`)
+          - `backprop_tt_edges_res12.transit_bus_speed_mps` (`tag: "[REG-VAL-05]"`, `description: "Vitesse commerciale moyenne (4.80 m/s) pour la synthèse TC Bus."`)
+     7. **`docs/v1.57/yaml/pipeline/compute_tt_matrix_res12.yaml` (`# VERSION ID: 11`)** :
+        - Ajouter dans `ini_keys` les 9 clés de `config/ini/compute_tt_matrix_res12.ini` :
+          - `compute_tt_matrix_res12.oneway_detour_factor` (`tag: "[REG-VAL-05]"`, `description: "Facteur multiplicatif de détour (1.35) appliqué aux segments à sens unique."`)
+          - `compute_tt_matrix_res12.circuity_min_net_dist_m` (`tag: "[REG-VAL-05]"`, `description: "Distance réseau minimale (30.0 m) pour qualifier une paire dans walk_circuity_res9."`)
+          - `compute_tt_matrix_res12.circuity_min_euclid_m` (`tag: "[REG-VAL-05]"`, `description: "Distance euclidienne minimale (50.0 m) pour le calcul de walk_circuity_res9."`)
+          - `compute_tt_matrix_res12.circuity_max_euclid_m` (`tag: "[REG-VAL-05]"`, `description: "Distance euclidienne maximale (1200.0 m) pour le calcul de walk_circuity_res9."`)
+          - `compute_tt_matrix_res12.circuity_max_cap` (`tag: "[REG-VAL-05]"`, `description: "Plafond de saturation (4.0) du ratio de circuité piétonne walk_circuity_res9."`)
+          - `compute_tt_matrix_res12.default_circuity_walk` (`tag: "[REG-VAL-05]"`, `description: "Valeur de repli par défaut (1.35) de walk_circuity_res9 et des ratios barrières."`)
+          - `compute_tt_matrix_res12.max_edge_tt_sec` (`tag: "[REG-VAL-05]"`, `description: "Plafond temporel (1800 s) appliqué aux temps de parcours et de repli."`)
+          - `compute_tt_matrix_res12.barrier_enclave_perim_max_m` (`tag: "[REG-VAL-05]"`, `description: "Seuil maximal de distance au pourtour (30.0 m) pour la sonde PROBE_BARRIER_ENCLAVE_TOP5."`)
+          - `compute_tt_matrix_res12.barrier_enclave_tt_min_s` (`tag: "[REG-VAL-05]"`, `description: "Seuil minimal de temps piéton (300 s) pour la sonde PROBE_BARRIER_ENCLAVE_TOP5."`)
+2. **Alignement des Commentaires `.ini` & `file_pattern` du Contrat `build_division_store`** :
+   - Dans `config/ini/build_daas_index_res12.ini` (`# VERSION ID: 02`) : remplacer `110+ commercial brands` par `158 commercial brands` (ligne 11).
+   - Dans `config/ini/build_pyramid_poles_nms.ini` (`# VERSION ID: 02`) : remplacer `789 tuples` par `795 tuples` (ligne 11).
+   - Dans `config/contracts/contract_build_division_store.yaml` (`# VERSION ID: 05`) : ajouter `file_pattern: "15_build_division_store/division_L*.parquet"` sous `type: "contour"` dans le bloc `contract_id: "division_level_contour"` afin que 100 % des blocs de contrats du dépôt exposent un `file_pattern` explicite.
+3. **Confrontation Empirique DuckDB en Lecture Seule sur le Dernier Run `brussels`** :
+   - Interroger en lecture seule via DuckDB les `64` fichiers `.parquet` de sortie d'étape du run `data/runs/ISO_20261118T213724_2026-10-21.0_brussels_brussels` pour consigner dans le rapport final `tmp/audit_report_lot10b_ssot_ast_alignment.md` la matrice complète d'isomorphisme `INI <-> Pipeline YAML <-> Contrats <-> CSV <-> Parquets brussels`.
 
 ---
 
-## 3. Chantier 3 — Alignement SSOT `docs/v1.57/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`# VERSION ID: 15`) & Tests Unitaires dans `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` (`# VERSION ID: 18`, $\le 250\text{L}$)
+## 2. Chantier 2 — Réconciliation `Specs YAML` $\leftrightarrow$ `Tags` $\leftrightarrow$ `Code & Tests` & Couverture `pytest` des Invariants Lot 9E
 
-1. **Spécification SSOT `docs/v1.57/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`# VERSION ID: 15`, $\le 45\text{L}$)** :
-   - Enrichir `description` (point 4) pour documenter explicitement :
-     - la protection intrinsèque contre `SIGHUP` (`install_sighup_shield()` / `signal.signal(signal.SIGHUP, signal.SIG_IGN)` dès l'entrée de `tools/agy_run.py`, isolation de session PTY via `start_new_session=True`, et tolérance de `_emit_dual` aux erreurs `OSError` sur `sys.stdout` après coupure SSH),
-     - le mode détaché natif `bg=1` sur `make agy-inv` et `make agy-run` (`nohup ... </dev/null >/dev/null 2>&1 &` avec enregistrement du PID dans `tmp/agy_logs/agy_active.pid`),
-     - les cibles `make agy-tail` (état du PID actif + `tail -f` sur le dernier `tmp/agy_logs/*.thinking.log`) et `make agy-stop` (arrêt propre du groupe de processus actif et nettoyage de `tmp/agy_logs/agy_active.pid`).
-2. **Tests Unitaires `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` (`# VERSION ID: 18`, $\le 250\text{L}$)** :
-   - Importer `signal` et `install_sighup_shield`, `_emit_dual` depuis `tools.agy_run`.
-   - Dans `test_TOOL_DEVEX_04_ssot_and_fractal_limits`, ajouter les vérifications suivantes :
-     1. **Vérification `SIG_IGN` & `SIGHUP` dans `tools/agy_run.py`** :
-        - Vérifier que `install_sighup_shield()` positionne `signal.getsignal(signal.SIGHUP) == signal.SIG_IGN` (même après une réinitialisation temporaire à `signal.SIG_DFL`) et que l'envoi effectif d'un signal `os.kill(os.getpid(), signal.SIGHUP)` est ignoré sans interrompre le processus ;
-        - Vérifier statiquement dans le code de `tools/agy_run.py` la présence de `signal.signal(signal.SIGHUP, signal.SIG_IGN)` et de `start_new_session=True` ;
-        - Vérifier que `_emit_dual(log_f, "resilient line\n", raw_f)` écrit bien dans `log_f` et `raw_f` sans lever d'exception lorsque `sys.stdout.write` lève `OSError(5, "Input/output error")`.
-     2. **Vérification Dry-Run `make -n` des Cibles `agy-inv bg=1`, `agy-run bg=1`, `agy-tail` et `agy-stop`** :
-        - `subprocess.run(["make", "-n", "agy-inv", "om=lot10a_test", "draft=tmp/draft.md", "bg=1"], capture_output=True, text=True, check=True)` : vérifier la présence de `nohup python3 tools/agy_run.py inv --om "lot10a_test" --draft-file "tmp/draft.md"`, `</dev/null >/dev/null 2>&1 &`, `tmp/agy_logs/agy_active.pid` et `make agy-tail` ;
-        - `subprocess.run(["make", "-n", "agy-inv", "om=lot10a_test", "draft=tmp/draft.md"], capture_output=True, text=True, check=True)` : vérifier que le mode nominal sans `bg=1` n'invoque pas `nohup` ;
-        - `subprocess.run(["make", "-n", "agy-run", "om=lot10a_test", "bg=1"], capture_output=True, text=True, check=True)` : vérifier la présence de `nohup python3 tools/agy_run.py run --om "lot10a_test"`, `</dev/null >/dev/null 2>&1 &`, `tmp/agy_logs/agy_active.pid` et `make agy-tail` ;
-        - `subprocess.run(["make", "-n", "agy-run", "om=lot10a_test"], capture_output=True, text=True, check=True)` : vérifier que le mode nominal sans `bg=1` n'invoque pas `nohup` ;
-        - `subprocess.run(["make", "-n", "agy-tail"], capture_output=True, text=True, check=True)` : vérifier la présence de `tmp/agy_logs/agy_active.pid`, `tmp/agy_logs/*.thinking.log` et `tail -f` ;
-        - `subprocess.run(["make", "-n", "agy-stop"], capture_output=True, text=True, check=True)` : vérifier la présence de `tmp/agy_logs/agy_active.pid`, `kill` et `rm -f tmp/agy_logs/agy_active.pid`.
+1. **Normalisation Structurelle et Couverture `test_binding` à 100 % des 61 Spécifications `docs/v1.57/yaml/specs/**/*.yaml` ($\le 45\text{L}$)** :
+   - **`docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_31.yaml` (`# VERSION ID: 15`, $\le 45\text{L}$)** :
+     - Supprimer la clé orpheline `category: "Code Quality & Token Economy"` ;
+     - Renommer `business_logic:` en `description:` (clé requise par `tools/templates/specs.html.j2`) ;
+     - Ajouter `implementation: "tools/audit_workspace.py, tools/audit_fractal.py, tools/export_codebase.py, core/mixins/*, executors/mixins/*, tools/mixins/*, core/utils/* & core/sql/**/*.sql"`.
+   - **`docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_50.yaml` (`# VERSION ID: 11`, $\le 45\text{L}$)** :
+     - Enrichir `description` et `implementation` pour documenter explicitement les clés de tri Z-Order sur l'intégralité des 16 étapes de `perimeters` : `(h3_cell, hierarchy_level, division_id)` sur `15`, `h3_res12` sur `18..21`, `25` (`magnet_pyramid_scores_res12`), `30` (`origin_res12_to_res11_map`), `38` et `52`, `origin_res11` sur `30` (`origins_res11`) et `35`, `target_res11` sur `25` (`elected_nms_poles_res11`) et `31..32`, `target_node_id` sur `33..34`, `parent_res9` sur `36`, et `(origin_res12, target_res12, mode)` sur `37`.
+   - **Élimination des 4 derniers `test_binding: "N/A"` dans `docs/v1.57/yaml/specs/global_arc/`** :
+     - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_12.yaml` (`# VERSION ID: 02`) : remplacer `test_binding: "N/A"` par `test_binding: "test_REG_DL_01_semantic_mapping.py, test_TOOL_DEVEX_04_ssot_and_fractal_limits.py"`.
+     - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_24.yaml` (`# VERSION ID: 02`) : remplacer `test_binding: "N/A"` par `test_binding: "test_GLOBAL_ARC_31_mixin_mro_integrity.py"`.
+     - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_33.yaml` (`# VERSION ID: 03`) : remplacer `test_binding: "N/A"` par `test_binding: "test_REG_H3_OVL_01_polyfill_flattened.py, test_REG_DL_01_division_store_and_cube.py"`.
+     - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_34.yaml` (`# VERSION ID: 03`) : remplacer `test_binding: "N/A"` par `test_binding: "test_GLOBAL_ARC_31_continuous_audits_trigger.py"`.
+2. **Éradication des Tags d'Intervalle Non-Standards (`[TAG-01..02]`) et du Tag Fantôme `REG-H3-SCH-02`** :
+   - **`docs/guides/22_gardefous_qa_et_audits_ascii.md` (`# VERSION ID: 02`)** :
+     - Aux lignes 30 et 31, remplacer tous les tags d'intervalle par leurs tags atomiques SSOT exacts :
+       - `[REG-DL-01..02]` $\to$ `[REG-DL-01]`, `[REG-DL-02]`
+       - `[REG-FLT-DEDUP-01..02]` $\to$ `[REG-FLT-DEDUP-01]`, `[REG-FLT-DEDUP-02]`
+       - `[REG-SUPER-01..02]` $\to$ `[REG-SUPER-01]`, `[REG-SUPER-02]`
+       - `[REG-VAL-05..08]` $\to$ `[REG-VAL-05]`, `[REG-VAL-06]`, `[REG-VAL-07]`, `[REG-VAL-08]`
+       - `[REG-WIDE-01..02]` $\to$ `[REG-WIDE-01]`, `[REG-WIDE-02]`
+       - `[TOOL-DEVEX-01..05]` $\to$ `[TOOL-DEVEX-01]`, `[TOOL-DEVEX-02]`, `[TOOL-DEVEX-03]`, `[TOOL-DEVEX-04]`, `[TOOL-DEVEX-05]`
+   - **`tools/base_tool.py` (`# VERSION ID: 02`)** :
+     - Remplacer `[TOOL-DEVEX-01..04]` par `[TOOL-DEVEX-01], [TOOL-DEVEX-02], [TOOL-DEVEX-03], [TOOL-DEVEX-04] & [TOOL-DEVEX-05]` à la ligne 13.
+   - **`tests/global_arc/scale_up/mixin_scale_up.py` (`# VERSION ID: 03`)** :
+     - Remplacer `[GLOBAL-ARC-40..50]` par `[GLOBAL-ARC-30], [GLOBAL-ARC-40], [GLOBAL-ARC-42], [GLOBAL-ARC-43], [GLOBAL-ARC-44], [GLOBAL-ARC-45], [GLOBAL-ARC-46] & [GLOBAL-ARC-48]` à la ligne 13.
+   - **`tests/reg/h3_contracts/mixin_h3_contracts.py` (`# VERSION ID: 02`)** :
+     - Remplacer `[REG-H3-SCH-01..03]` par `[REG-H3-SCH-01], [REG-H3-SCH-03]` à la ligne 13.
+   - **Synchronisation des compteurs documentaires dans les docstrings** :
+     - `core/logic_build_daas_index_res12.py` (`# VERSION ID: 03`) : `110+ commercial brands` $\to$ `158 commercial brands` (ligne 32).
+     - `tests/reg/valhalla/test_REG_VAL_08_routing_stratum_and_be_calibration.py` (`# VERSION ID: 08`, édition à iso-lignes `[237 / 250]`) : `(51/33/264/21/420)` $\to$ `(51/35/267/22/420)` (ligne 25).
+     - `tests/tool/continuous_audit/test_TOOL_AUDIT_00_dual_file_vertical_ascii.py` (`# VERSION ID: 04`) : `789 tuples` $\to$ `795 tuples` (ligne 21).
+3. **Couverture Unitaire `pytest` Explicite des 8 Invariants Lot 9E (`[CRITIQUE-01..03]`, `[MAJEUR-01..05]`)** :
+   - **`tests/reg/wide_tables/test_REG_WIDE_02_unsnapped_zero_guard.py` (`# VERSION ID: 02`, actuellement `[106 / 250]`, marge `144L`, rester $\le 250\text{L}$)** :
+     - Enrichir `test_REG_WIDE_02_unsnapped_entities_excluded_and_zero_dead_cols` pour valider conjointement :
+       1. **`[CRITIQUE-01]` (Rattachement isochrone des entités diffuses `STRATUM_1..3` aux pôles NMS élus & masse `entity_count_in_ring3`)** : ajouter une seconde cellule `c12_b` (`c11_b != c11`) portant une entité diffuse `poi_cafe__cafe` (`STRATUM_1_PROXIMITY_R11`, `macro_cat_restaurant_all`) sans arête directe `(c12 -> c12_b)` dans `res12_tt_edges.parquet`, ainsi qu'un pôle élu `nms_n1_retail_daily` sur `c12` (`target_res11 = c11`, `entity_count_in_ring3 = 7`) dans `elected_nms_poles_res11.parquet` et `origins_res11.parquet`. Vérifier que sur `c12`, `macro_cat_restaurant_all_5m_pedestrian_count == 1` (entité diffuse atteinte via son pôle NMS élu) et `nms_n1_retail_daily_5m_pedestrian_count == 7` (pondération par `entity_count_in_ring3`).
+       2. **`[MAJEUR-01]` (Étanchéité du filtre d'hygiène souveraine Stage 31 $\to$ Stage 52)** : injecter dans `super_magnet_features.parquet` sur `c12` un faux hôpital `poi_hospital__hospital` (`entity_id = 'fake_hosp'`) non retenu dans `targets_0d_point_res11.parquet` (qui ne contient qu'un hôpital validé `'real_hosp'`). Vérifier que `poi_hospital__hospital_local_count == 1` et `poi_hospital__hospital_5m_pedestrian_count == 1` (`0` fuite de `'fake_hosp'`).
+       3. **`[MAJEUR-02]` (Zéro présence locale fantôme en Stage 52)** : vérifier que sur `c12`, `poi_cafe__cafe_local_count == 0` (ou absence de présence locale sur `c12` pour l'entité physique située sur `c12_b`), prouvant que `tmp_wide12_local_entities` n'est jamais polluée par les ancres de routage `tmp_wide12_entity_res12_targets`.
+   - **`tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py` (`# VERSION ID: 14`, actuellement `[142 / 250]`, marge `108L`, rester $\le 250\text{L}$)** :
+     - Enrichir `test_REG_VAL_05_hierarchical_res12_tt_matrix_computation` pour vérifier :
+       1. **`[CRITIQUE-02]` & `[CRITIQUE-03]` (Jointures spatiales bornées $O(N)$ & garde-fou `is_rural_block`)** : vérifier statiquement sur `core/sql/build_pyramid_poles_nms/02_nms_election_and_origin_attach.sql` la présence du Hash Join borné `h3_to_parent_macro(o.origin_res11, 7) = h3_to_parent_macro(e.cell_h3, 7)` et de `rural_max_origins_res8` / `is_rural_block`, et sur `core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql` la jointure bornée `ABS(u.lat - bc.b_lat) <= 0.35`.
+       2. **`[MAJEUR-03]` (Symétrie sémantique de `barrier_ratio_campus_walk` et `barrier_ratio_park_walk`)** : vérifier sur `core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql` l'alignement symétrique de `d1_campus_walk_m` / `eu_campus_m` sur `('edu_higher_university', 'hospital')` et de `d1_park_walk_m` / `eu_park_m` sur `('major_park', 'nms_n2_leisure_green_culture')`, et l'absence de `COALESCE(tc1, au1)` dans les numérateurs `modal_*`.
+   - **`tests/reg/super_entity/test_REG_SUPER_02_brands_and_road_cfg.py` (`# VERSION ID: 03`, actuellement `[141 / 250]`, marge `109L`, rester $\le 250\text{L}$)** :
+     - Enrichir `test_REG_SUPER_02_utf8_brand_boundaries_road_cfg_and_railway_poly` pour vérifier :
+       1. **`[MAJEUR-04]` (`requires_brand_or_exact` & `has_explicit_brand`)** : ajouter dans `flt_poi_02` un POI `"Action Uccle"` avec `brand: 'Action'` (`requires_brand_or_exact=true`) et un bâtiment `flt_bld` `'bld_rehab'` (`subtype: 'unclassified', class: ''`) hébergeant à $\le 15\text{ m}$ un POI médical Lot 9A (`basic_category: 'medical', category: 'physical_medicine_and_rehabilitation'`), ainsi qu'un bâtiment `'bld_med_raw'` (`subtype: 'medical', class: ''`).
+       2. Vérifier dans `super_magnet_features.parquet` que `has_explicit_brand` vaut `True` pour `"Action Uccle"` et `False` pour `"La Casa Pasta"`, et dans `tmp_poi_brands_classified` que `"Action Uccle"` est classé `("value", 30.0, 1.4, False)` tandis que `"La Casa Pasta"` reste `("neutral", 50.0, 1.0, False)`.
+       3. **`[MAJEUR-05]` (Reclassification `poi_imp` sur les 19 catégories Lot 9A & normalisation `secondary_cat`)** : vérifier dans `building_3d_bosa_res12.parquet` que `'bld_rehab'` est reclassé en `('medical', 'physical_medicine_and_rehabilitation')` (hors `commercial`) et que `'bld_med_raw'` est normalisé en `('medical', 'unclassified')` (`0` doublon `bld_medical__medical`).
 
 ---
 
-## 4. Chantier 4 — Validation QA (`4/4 OK`) & Rapport `tmp/audit_report_lot10a_agy_nohup_native.md`
+## 3. Chantier 3 — Assainissement AST & Garde-Fou Statique SSOT dans `tools/audit_workspace.py` & `tests/global_arc/ssot_sync/`
+
+1. **Purge des Imports Orphelins et de la Dette Pré-Lot 9 dans le Code et les Mocks** :
+   - **`core/utils/execution/exec_batch_runner.py` (`# VERSION ID: 02`)** :
+     - Supprimer l'import inutilisé `Any` à la ligne 6 (`from typing import Callable, List, Tuple`).
+   - **`tests/utils_mock_factories.py` (`# VERSION ID: 12`)** :
+     - Dans `ValhallaMockFactory.create_mock_routing_origins`, remplacer le dictionnaire pré-Lot 9 codé en dur (`origin_h3_cell`, `origin_anchor_h3_cell`, `infra_types`) par le contrat SSOT Lot 9 `ParquetContractValidator.get_origins_res11_contract()` (ce qui utilise effectivement l'import `ParquetContractValidator` de la ligne 9 et élimine le dernier schéma pré-Lot 9 du dépôt).
+2. **Enrichissement *In-Place* de l'Auditeur AST & SSOT 7 Couches dans `tools/mixins/audit_workspace/mixin_stem_ast_auditor.py` (`# VERSION ID: 07`, $\le 250\text{L}$, `4 def` max) et `tools/audit_workspace.py` (`# VERSION ID: 09`, $\le 250\text{L}$)** :
+   - Dans `StemAstAuditorMixin` (`tools/mixins/audit_workspace/mixin_stem_ast_auditor.py`, actuellement `[116 / 250]` lignes et `2` méthodes `def`), ajouter `2` nouvelles méthodes `@staticmethod` (portant le total à `4 def`, dans le respect strict de `1 <= count(def) <= 4` et `<= 250L`, sans aucun `def` imbriqué ni `lambda` complexe) :
+     1. **`collect_ast_unused_imports_issues(root_dir: Path, py_files: List[Path]) -> List[str]`** :
+        - Pour chaque fichier Python dans `py_files` (hors `__init__.py` et façades `core/utils/utils_*.py`), parser l'AST (`ast.parse`) ;
+        - Collecter les noms importés via `ast.Import` et `ast.ImportFrom` (hors `__future__` et `*`) ;
+        - Collecter l'ensemble des identifiants référencés dans les nœuds `ast.Name` et `ast.Attribute` de l'arbre AST ainsi que les chaînes littérales exportées dans `__all__` ;
+        - Retourner une anomalie `[UNUSED IMPORT] <rel_path>:<lineno>: unused import '<name>'` pour tout symbole importé non utilisé et absent de `__all__`.
+     2. **`collect_ssot_7layers_alignment_issues(root_dir: Path) -> List[str]`** :
+        - Si `(root_dir / "config/ini/00_global.ini").exists()` et `(root_dir / "Makefile").exists()`, vérifier en mode *Fail-Fast* :
+          - **Bijection `INI <-> Pipeline YAML`** : pour chaque `<sid>` de `dag.execution_order`, chaque clé `<sid>.<k>` de `config/ini/<sid>.ini` (hors `<sid>.executor`, `<sid>.load_*_current_run`, et clés dynamiques couvertes par `ingest_overture_transit.[schema_name]` ou `filter_entity_store.[schema]_filter_values`) doit être déclarée dans `ini_keys` de `docs/v${VERSION}/yaml/pipeline/<sid>.yaml` ;
+          - **Intégrité structurelle & `test_binding` des `Specs YAML`** : chaque spécification de `docs/v${VERSION}/yaml/specs/**/*.yaml` (hors `00_document.yaml`) doit posséder les 6 clés non vides `{"id", "perimeters", "title", "description", "implementation", "test_binding"}` avec `test_binding != "N/A"` et sans clé `business_logic` ;
+          - **Résolution universelle des `[TAG]` (incluant `docs/guides/*.md`)** : chaque occurrence `\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_.-]+)\]` dans `config/`, `core/`, `executors/`, `tools/`, `tests/`, `docs/v${VERSION}/yaml/` et `docs/guides/*.md` (hors jokers génériques `-X` / `_X`) doit appartenir exactement à l'ensemble des `id` de `docs/v${VERSION}/yaml/specs/` (interdisant tout tag d'intervalle `..` ou tag fantôme) ;
+          - **Isomorphisme `CSV <-> Contrats Parquet`** : vérifier que 100 % des `var_name` de `daas_variables_cfg.csv` appartiennent aux colonnes de `super_magnet_index` (`contract_build_daas_index_res12.yaml`), que la liste ordonnée des `kpi_col_name` de `wide_daas_kpis_cfg.csv` correspond exactement aux `75` colonnes de `res12_tt_matrix` (`contract_compute_tt_matrix_res12.yaml`), et que `routing_tuples_cfg.csv` et `wide_isochrone_tuples_cfg.csv` sont en bijection 1:1 sur `(tuple_slug, routing_stratum, quota_group_slug)`.
+   - Dans `AuditWorkspaceTool.execute()` (`tools/audit_workspace.py`, `# VERSION ID: 09`) :
+     - Construire `all_py = prod_py + (sorted((self.root_dir / "tests").rglob("*.py")) if (self.root_dir / "tests").exists() else [])` ;
+     - Appeler `imp_err = self.collect_ast_unused_imports_issues(self.root_dir, all_py)` et `ssot7_err = self.collect_ssot_7layers_alignment_issues(self.root_dir)` ;
+     - Agréger `imp_err` dans la dimension `7. Tagged Raises, Signatures & AST Imports` (`[UNUSED IMPORT]`) et `ssot7_err` dans la dimension `8. End-to-End 7-Layer SSOT Graph` (`[SSOT 7-LAYER]`).
+3. **Verrouillage dans la Suite `tests/global_arc/`** :
+   - **`tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py` (`# VERSION ID: 04`, $\le 250\text{L}$)** :
+     - Ajouter la vérification inverse `INI -> Pipeline YAML` (toute clé `<dag_id>.<key>` de `config/ini/<dag_id>.ini`, hors `executor`, `load_*_current_run` et jokers `[schema]`, doit figurer dans `ini_keys` de `docs/v${VERSION}/yaml/pipeline/<dag_id>.yaml`).
+   - **`tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py` (`# VERSION ID: 04`, $\le 250\text{L}$)** :
+     - Interdire `test_binding == "N/A"` ou l'absence de `description` / `implementation` sur 100 % des spécifications de `docs/v${VERSION}/yaml/specs/**/*.yaml` ;
+     - Étendre `tag_re` à `\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_.-]+)\]` et inclure `Path("docs/guides")` dans la boucle de scan des tags afin d'interdire tout tag d'intervalle (`..`) ou tag inconnu dans les 23 guides Markdown.
+   - **`tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py` (`# VERSION ID: 07`, $\le 250\text{L}$)** :
+     - Vérifier que `AuditWorkspaceTool.collect_ast_unused_imports_issues(Path("."), ...)` et `AuditWorkspaceTool.collect_ssot_7layers_alignment_issues(Path("."))` retournent `[]` sur le dépôt, et qu'un fichier `.py` contenant un import inutilisé dans `self.tmp_path` est bien détecté par `collect_ast_unused_imports_issues`.
+
+---
+
+## 4. Chantier 4 — Validation QA (`4/4 OK`) & Rapport `tmp/audit_report_lot10b_ssot_ast_alignment.md`
 
 1. Exécuter `python tools/sync_headers.py && make tree && make check-q` et vérifier l'obtention de **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
-   - *Note* : cet OM portant exclusivement sur l'outillage DevEx `tools/agy_run.py` et `makefiles/01_pipeline_devex.mk` sans modifier aucune étape du DAG ETL, aucun smoke-run `make etl` n'est requis (conformément à `docs/prompts/run.txt`).
-2. Rédiger le rapport de clôture **`tmp/audit_report_lot10a_agy_nohup_native.md`** (`<!-- tmp/audit_report_lot10a_agy_nohup_native.md -->` / `<!-- VERSION ID: 01 -->`) résumant :
-   - L'architecture de résilience `SIGHUP` (`install_sighup_shield`, `start_new_session=True`, protection `OSError` dans `_emit_dual`) et le workflow détaché `bg=1` / `make agy-tail` / `make agy-stop` ;
-   - La table des fichiers impactés avec leurs budgets de lignes finaux (`[NL / MAXL]`) ;
-   - Le résultat **`4/4 OK`** de `make check-q` et la commande `git add -A && git commit -m "..."`.
+   - *Note* : aucune logique SQL ou Python d'exécution des étapes du DAG ETL n'étant altérée (uniquement commentaires/docstrings, YAML SSOT, auditeur statique `tools/audit_workspace.py` et tests unitaires `tests/`), aucun run `make etl` n'est requis ; la confrontation empirique s'effectue en lecture seule DuckDB sur le dernier run `brussels` (`data/runs/ISO_20261118T213724_2026-10-21.0_brussels_brussels`).
+2. Rédiger le rapport exhaustif **`tmp/audit_report_lot10b_ssot_ast_alignment.md`** (`<!-- tmp/audit_report_lot10b_ssot_ast_alignment.md -->` / `<!-- VERSION ID: 01 -->`) contenant :
+   - La **Matrice de Conformité des 7 Couches** (`1. INI`, `2. CSV`, `3. Contrats Parquet`, `4. Pipeline & Specs YAML`, `5. Tags`, `6. Code & SQL`, `7. Tests Pytest`) ;
+   - Le tableau de confrontation empirique DuckDB en lecture seule des `64` fichiers `.parquet` du dernier run `brussels` (`ISO_20261118T213724_2026-10-21.0_brussels_brussels`) avec `config/contracts/*.yaml` et `config/csv/*_cfg.csv` ;
+   - Le bilan de santé AST (`0` import orphelin, `0` code mort pré-Lot 9, `0` dépassement fractal, couverture unitaire 100 % des 61 specs YAML et des 8 invariants Lot 9E `[CRITIQUE-01..03]` / `[MAJEUR-01..05]`) ;
+   - La table des fichiers impactés avec leurs budgets de lignes finaux (`[NL / MAXL]`), le statut **`4/4 OK`** de `make check-q` et la commande `git add -A && git commit -m "..."`.
 3. Relancer `python tools/sync_headers.py && make tree && make check-q` (**`4/4 OK`**) avant de conclure.
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
@@ -145,6 +217,7 @@ Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute syst�
 
 | OM | Périmètre | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Livrable de Clôture |
 | :--- | :--- | :--- | :--- | :--- |
+| **`lot10b_ssot_ast_alignment`** | `docs/v1.57/yaml/` + `config/` + `tools/audit_workspace.py` + `tests/` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="GLOBAL_ARC_30 or GLOBAL_ARC_31 or REG_WIDE_02 or REG_VAL_05 or REG_SUPER_02"` | `tmp/audit_report_lot10b_ssot_ast_alignment.md` |
 | **`lot10a_agy_nohup_native`** | `tools/agy_run.py` + `makefiles/01_pipeline_devex.mk` + `TOOL_DEVEX_04.yaml` + `tests/tool/night_auditor/` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="TOOL_DEVEX_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `tmp/audit_report_lot10a_agy_nohup_native.md` |
 | **`guides_wave4_engine_ratios_qa_cqrs`** | `docs/guides/14..23_*.md` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="GLOBAL_ARC_04 or GLOBAL_ARC_31 or GLOBAL_ARC_35"` | `tmp/audit_report_guides_w4.md` |
 | **`guides_wave3_csv_kpis_magnets_brands`** | `docs/guides/11..13_*.md` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="GLOBAL_ARC_04 or GLOBAL_ARC_31 or GLOBAL_ARC_35"` | `tmp/audit_report_guides_w3.md` |

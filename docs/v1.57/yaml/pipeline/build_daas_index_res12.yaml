@@ -1,5 +1,5 @@
 # docs/v1.57/yaml/pipeline/build_daas_index_res12.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
   title: "GEO ETL Pipeline - Build DaaS Index Res 12 & Super Magnet Index"
   description: "Assemblage Data-Driven (config/csv/daas_variables_cfg.csv et config/csv/brands_affluence_cfg.csv) de la table maîtresse super_magnet_index.parquet (63 colonnes) joignant road_magnets_res12, magnet_bosa_stats_res12, building_3d_bosa_res12, super_magnet_features et magnet_nuisances_res12, calculant les familles 3D_MORPHO, ROAD_CANOPY, NUISANCE_PERIM, SOCIO_POI et les 4 scores de confiance, et générant les 3 couples de rapports Parquet-First -> ASCII [REG-SUPER-01] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-37] [GLOBAL-ARC-43] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
@@ -17,7 +17,7 @@ steps:
         description: "Chemin vers le référentiel CSV auto-documenté des variables DaaS et scores de confiance (config/csv/daas_variables_cfg.csv)."
       - key: "build_daas_index_res12.brands_affluence_cfg_csv"
         tag: "[REG-SUPER-01]"
-        description: "Chemin vers le référentiel CSV auto-documenté des 110+ enseignes commerciales et paliers d'affluence (config/csv/brands_affluence_cfg.csv)."
+        description: "Chemin vers le référentiel CSV auto-documenté des 158 enseignes commerciales et paliers d'affluence (config/csv/brands_affluence_cfg.csv)."
       - key: "build_daas_index_res12.depends_on"
         tag: "[REG-GEN-SRC-01]"
         description: "Dépendances amont (build_entity_store, build_entity_clipped_store, filter_entity_store, build_road_magnets_res12, snap_facade_entities_res12, compute_local_nuisances_res12)."
@@ -33,12 +33,21 @@ steps:
       - key: "build_daas_index_res12.gross_area_per_unit_m2"
         tag: "[GLOBAL-ARC-25]"
         description: "Surface brute de plancher par logement (95.0 m2) pour la cascade 3D BOSA."
+      - key: "build_daas_index_res12.min_unnamed_green_area_m2"
+        tag: "[GLOBAL-ARC-25]"
+        description: "Surface minimale (1000.0 m2) pour retenir un espace vert non nommé dans true_canopy_ratio."
       - key: "build_daas_index_res12.min_chain_occurrences"
         tag: "[GLOBAL-ARC-25]"
         description: "Seuil minimal d'occurrences (3) pour qualifier une enseigne commerciale comme chaîne."
       - key: "build_daas_index_res12.legal_speed_defaults_kmh"
         tag: "[GLOBAL-ARC-25]"
         description: "Dictionnaire des vitesses légales par défaut (km/h) par classe routière."
+      - key: "build_daas_index_res12.street_prefixes_fr_nl"
+        tag: "[REG-SUPER-01]"
+        description: "Préfixes odonymiques bilingues FR/NL purgés lors de la normalisation lexicale."
+      - key: "build_daas_index_res12.street_suffixes_nl"
+        tag: "[REG-SUPER-01]"
+        description: "Suffixes odonymiques néerlandais purgés lors de la normalisation lexicale."
     data_flow:
       read: "road_magnets_res12.parquet (build_road_magnets_res12), magnet_bosa_stats_res12.parquet, super_magnet_features.parquet, building_3d_bosa_res12.parquet (snap_facade_entities_res12), magnet_nuisances_res12.parquet (compute_local_nuisances_res12), transportation_segment.parquet et base_land_use.parquet."
       write: "super_magnet_index.parquet et 3 couples Parquet + TXT dans 21_build_daas_index_res12/reports/."
@@ -53,4 +62,4 @@ steps:
           - "Match POI brands against brands_affluence_cfg.csv, compute Ring-1 Shannon entropy, independent share, affluence score, day/night ratio, medical specialist ratio, Ring-3 gradient, and join all 63 columns into super_magnet_index.parquet sorted by h3_res12."
           - "Emit the 3 Parquet-First + ASCII audit reports (01_audit_bosa_3d_floor_cascade.txt, 02_inventory_poi_brands_and_chains.txt, 03_report_daas_24_variables_and_blindspots.txt)."
     business_logic: >
-      L'étape `build_daas_index_res12` assemble la table maîtresse `super_magnet_index.parquet` (63 colonnes) en joignant les aimants routiers `1:1` de l'étape `18`, les agrégats BOSA et bâtiments 3D de l'étape `19` et les 10 distances de nuisances et de pourtours de l'étape `20`, tout en pilotant les formules DaaS et le scoring des 110+ enseignes commerciales via `config/csv/daas_variables_cfg.csv` et `config/csv/brands_affluence_cfg.csv` [REG-SUPER-01] [GLOBAL-ARC-50].
+      L'étape `build_daas_index_res12` assemble la table maîtresse `super_magnet_index.parquet` (63 colonnes) en joignant les aimants routiers `1:1` de l'étape `18`, les agrégats BOSA et bâtiments 3D de l'étape `19` et les 10 distances de nuisances et de pourtours de l'étape `20`, tout en pilotant les formules DaaS et le scoring des 158 enseignes commerciales via `config/csv/daas_variables_cfg.csv` et `config/csv/brands_affluence_cfg.csv` [REG-SUPER-01] [GLOBAL-ARC-50].

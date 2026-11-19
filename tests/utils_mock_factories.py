@@ -1,5 +1,5 @@
 # tests/utils_mock_factories.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import ast
 import re
@@ -74,15 +74,11 @@ class ValhallaMockFactory:
         infra_types: str = "['primary']::VARCHAR[]"
     ) -> str:
         from tests.utils_mock import ContractMockBuilder
-        contract = {
-            "origin_h3_cell": "BIGINT",
-            "origin_anchor_h3_cell": "BIGINT",
-            "infra_types": "VARCHAR[]",
-        }
+        contract = ParquetContractValidator.get_origins_res11_contract()
         rows = [{
-            "origin_h3_cell": f"{origin_cell}::BIGINT",
-            "origin_anchor_h3_cell": f"{anchor_cell}::BIGINT",
-            "infra_types": infra_types,
+            "origin_res11": f"{origin_cell}::BIGINT",
+            "anchor_res12": f"{anchor_cell}::BIGINT",
+            "road_class": f"({infra_types})[1]",
         }]
         ContractMockBuilder.create_table(conn, table_name, contract, rows)
         return table_name

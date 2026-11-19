@@ -1,6 +1,7 @@
 # tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py
-# VERSION ID: 13
+# VERSION ID: 14
 
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 import h3
@@ -140,3 +141,13 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         assert row == (2, True, True, True, True, True, True, True, True, True, True, True, 1.0)
         assert source_counts and all(c >= 1 for c in source_counts)
         assert {"mock", "mock-2"}.issubset(called_hosts)
+
+        sql_25 = Path("core/sql/build_pyramid_poles_nms/02_nms_election_and_origin_attach.sql").read_text(encoding="utf-8")
+        assert "h3_to_parent_macro(o.origin_res11, 7) = h3_to_parent_macro(e.cell_h3, 7)" in sql_25
+        assert "rural_max_origins_res8" in sql_25 and "is_rural_block" in sql_25
+        sql_35 = Path("core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql").read_text(encoding="utf-8")
+        assert "ABS(u.lat - bc.b_lat) <= 0.35" in sql_35
+        sql_38 = Path("core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql").read_text(encoding="utf-8")
+        assert sql_38.count("cat_key IN ('edu_higher_university', 'hospital') AND rk = 1") == 2
+        assert sql_38.count("cat_key IN ('major_park', 'nms_n2_leisure_green_culture') AND rk = 1") == 2
+        assert "COALESCE(p.n3_uc_tc1, 1800)" in sql_38 and "COALESCE(p.ho_tc1, 1800)" in sql_38

@@ -1,17 +1,23 @@
 # tools/mixins/audit_workspace/mixin_stem_ast_auditor.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import ast
+import csv
 from pathlib import Path
+import re
 from typing import Dict, List, Set, Tuple
+import yaml
 
 from tools.mixins.audit_workspace.mixin_stray_scanner import EXPECTED_MIXIN_SUBDIRS
+
+_TAG_7L_RE = re.compile(r"\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_.-]+)\]")
 
 
 class StemAstAuditorMixin:
     """
-    [GLOBAL-ARC-31] Audits unique module stems, target mixin subpackages,
-    orthogonal micro-mixin AST bounds, and 1..2 def functional micro-modules in core/utils/[cite: 1].
+    [GLOBAL-ARC-31] & [GLOBAL-ARC-30] Audits unique module stems, target mixin subpackages,
+    orthogonal micro-mixin AST bounds, core/utils/ micro-modules, AST unused imports,
+    and 7-layer SSOT alignment[cite: 1].
     """
 
     @staticmethod
@@ -114,3 +120,100 @@ class StemAstAuditorMixin:
                 if sub_sql.is_dir() and sub_sql.name not in valid_dag_ids:
                     ast_errors.append(f"{sub_sql.relative_to(root_dir).as_posix()}: SQL dir not in dag.execution_order")
         return stem_map, dup_stems, missing_subdirs, mixin_micro_files, ast_errors
+
+    @staticmethod
+    def collect_ast_unused_imports_issues(root_dir: Path, py_files: List[Path]) -> List[str]:
+        issues: List[str] = []
+        for py_f in py_files:
+            if not py_f.exists() or py_f.name == "__init__.py":
+                continue
+            rel = py_f.relative_to(root_dir).as_posix()
+            if rel.startswith("core/utils/utils_"):
+                continue
+            tree = ast.parse(py_f.read_text(encoding="utf-8"), filename=rel)
+            imported: Dict[str, int] = {}
+            used: Set[str] = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        imported.setdefault(alias.asname or alias.name.split(".")[0], node.lineno)
+                elif isinstance(node, ast.ImportFrom) and node.module != "__future__":
+                    for alias in node.names:
+                        if alias.name != "*":
+                            imported.setdefault(alias.asname or alias.name, node.lineno)
+                elif isinstance(node, ast.Name):
+                    used.add(node.id)
+                elif isinstance(node, ast.Attribute):
+                    used.add(node.attr)
+                elif isinstance(node, ast.Assign):
+                    for t in node.targets:
+                        if isinstance(t, ast.Name) and t.id == "__all__" and isinstance(node.value, (ast.List, ast.Tuple)):
+                            for elt in node.value.elts:
+                                if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
+                                    used.add(elt.value)
+            for name, lineno in imported.items():
+                if name not in used:
+                    issues.append(f"{rel}:{lineno}: unused import '{name}'")
+        return issues
+
+    @staticmethod
+    def collect_ssot_7layers_alignment_issues(root_dir: Path) -> List[str]:
+        if not (root_dir / "config/ini/00_global.ini").exists() or not (root_dir / "Makefile").exists():
+            return []
+        from config.settings import load_config
+        from core.parquet_contracts import ParquetContractValidator
+
+        issues: List[str] = []
+        cfg = load_config(apply_override=False)
+        docs_dir = root_dir / "docs"
+        ver_dirs = sorted(d.name for d in docs_dir.glob("v*.*") if d.is_dir()) if docs_dir.exists() else []
+        if not ver_dirs:
+            return issues
+        ver = ver_dirs[-1]
+        pipe_dir, specs_dir = docs_dir / ver / "yaml/pipeline", docs_dir / ver / "yaml/specs"
+        dag_ids = [str(e["id"]) if isinstance(e, dict) else str(e) for e in cfg["dag.execution_order"]]
+        for sid in dag_ids:
+            yf = pipe_dir / f"{sid}.yaml"
+            y_data = yaml.safe_load(yf.read_text(encoding="utf-8")) or {} if yf.exists() else {}
+            y_keys = {str(ko.get("key", "")).strip() for st in y_data.get("steps", []) for ko in st.get("ini_keys", []) if isinstance(ko, dict)}
+            has_wc = any("[" in k for k in y_keys)
+            for k in cfg.keys():
+                if not k.startswith(f"{sid}.") or k == f"{sid}.executor" or (k.startswith(f"{sid}.load_") and k.endswith("_current_run")):
+                    continue
+                if k not in y_keys and not (has_wc and (sid == "ingest_overture_transit" or k.endswith("_filter_values"))):
+                    issues.append(f"{sid}.ini -> key '{k}' missing from {yf.name}")
+        req_keys = {"id", "perimeters", "title", "description", "implementation", "test_binding"}
+        spec_ids: Set[str] = set()
+        for sf in sorted(specs_dir.rglob("*.yaml")):
+            if sf.name == "00_document.yaml":
+                continue
+            s_data = yaml.safe_load(sf.read_text(encoding="utf-8")) or {}
+            for sp in s_data.get("specifications", []):
+                sp_id = str(sp.get("id", "")).strip()
+                spec_ids.add(sp_id)
+                if not req_keys.issubset(sp.keys()) or "business_logic" in sp or str(sp.get("test_binding", "N/A")).strip().upper() == "N/A":
+                    issues.append(f"{sf.name} [{sp_id}]: invalid spec schema or test_binding=N/A")
+        for base in ("config", "core", "executors", "tools", "tests", f"docs/{ver}/yaml", "docs/guides"):
+            bp = root_dir / base
+            if not bp.exists():
+                continue
+            for f in sorted(bp.rglob("*")):
+                if f.is_file() and f.suffix in (".py", ".sql", ".ini", ".yaml", ".md"):
+                    for t in _TAG_7L_RE.findall(f.read_text(encoding="utf-8")):
+                        if not t.endswith("-X") and not t.endswith("_X") and t not in spec_ids:
+                            issues.append(f"{f.relative_to(root_dir).as_posix()}: unknown/range tag '[{t}]'")
+        csv_dir = root_dir / "config/csv"
+        if csv_dir.exists():
+            daas_cols = set(ParquetContractValidator.get_super_magnet_index_contract().keys())
+            tt_cols = list(ParquetContractValidator.get_tt_matrix_res12_contract().keys())
+            daas_vars = {r["var_name"].strip() for r in csv.DictReader([ln for ln in (csv_dir / "daas_variables_cfg.csv").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")])}
+            if not daas_vars.issubset(daas_cols):
+                issues.append(f"daas_variables_cfg.csv not subset of super_magnet_index: {sorted(daas_vars - daas_cols)}")
+            kpi_cols = [r["kpi_col_name"].strip() for r in csv.DictReader([ln for ln in (csv_dir / "wide_daas_kpis_cfg.csv").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")])]
+            if kpi_cols != tt_cols:
+                issues.append("wide_daas_kpis_cfg.csv columns != res12_tt_matrix contract")
+            rt_map = {r["tuple_slug"].strip(): (r["routing_stratum"].strip(), r["quota_group_slug"].strip()) for r in csv.DictReader([ln for ln in (csv_dir / "routing_tuples_cfg.csv").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")])}
+            wi_map = {r["tuple_slug"].strip(): (r["routing_stratum"].strip(), r["quota_group_slug"].strip()) for r in csv.DictReader([ln for ln in (csv_dir / "wide_isochrone_tuples_cfg.csv").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")])}
+            if rt_map != wi_map:
+                issues.append("routing_tuples_cfg.csv != wide_isochrone_tuples_cfg.csv 1:1 bijection mismatch")
+        return issues

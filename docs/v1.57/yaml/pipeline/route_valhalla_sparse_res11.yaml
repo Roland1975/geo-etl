@@ -1,5 +1,5 @@
 # docs/v1.57/yaml/pipeline/route_valhalla_sparse_res11.yaml
-# VERSION ID: 04
+# VERSION ID: 05
 document:
   title: "GEO ETL Pipeline - Route Valhalla Sparse Res 11 & d=0 Short-Circuit"
   description: "Interrogation Dual-Valhalla Round-Robin (/sources_to_targets) sur le graphe creux H3 Résolution 11 pilotée par quota_group_slug, walk_s_m, bike_s_m, tc_s_m, auto_s_m, knn_quota et knn_safety_margin de routing_tuples_cfg.csv (Niveaux 0, 1 et 2) avec double déduplication (block_res8, quota_group_slug, entity_id) puis (block_res8, quota_group_slug, target_res11) avant présélection K-NN par (block_res8, quota_group_slug) et court-circuit mathématique d=0 lorsque origin_res11 == target_res11 [REG-VAL-05] [REG-VAL-07] [REG-VAL-08] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-39] [GLOBAL-ARC-43] [GLOBAL-ARC-44] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
@@ -18,12 +18,24 @@ steps:
       - key: "route_valhalla_sparse_res11.depends_on"
         tag: "[REG-GEN-SRC-01]"
         description: "Dépendances amont (prep_origins_res11, prep_targets_0d_point, prep_targets_1d_line, prep_targets_2d_single_street, prep_targets_2d_multi_street)."
+      - key: "route_valhalla_sparse_res11.valhalla_api_url"
+        tag: "[REG-VAL-05]"
+        description: "Endpoint HTTP Valhalla primaire de repli (http://valhalla:8002)."
       - key: "route_valhalla_sparse_res11.valhalla_api_urls"
         tag: "[REG-VAL-05]"
         description: "Liste des endpoints HTTP Valhalla interrogés en Round-Robin (valhalla:8002, valhalla-2:8002)."
       - key: "route_valhalla_sparse_res11.valhalla_io_workers"
         tag: "[REG-VAL-05]"
         description: "Nombre de workers HTTP parallèles (24) dédiés aux requêtes /sources_to_targets."
+      - key: "route_valhalla_sparse_res11.valhalla_timeout_sec"
+        tag: "[REG-VAL-05]"
+        description: "Timeout HTTP en secondes (30 s) par requête matricielle /sources_to_targets."
+      - key: "route_valhalla_sparse_res11.valhalla_matrix_src_chunk"
+        tag: "[REG-VAL-05]"
+        description: "Taille maximale de lot d'origines Res 11 (50) par appel /sources_to_targets."
+      - key: "route_valhalla_sparse_res11.valhalla_matrix_tgt_chunk"
+        tag: "[REG-VAL-05]"
+        description: "Taille maximale de lot de cibles Res 11 (100) par appel /sources_to_targets."
       - key: "route_valhalla_sparse_res11.post_valhalla_reject_warn_pct"
         tag: "[REG-VAL-05]"
         description: "Seuil d'alerte d'audit (35.0 %) sur le taux de rejet post-Valhalla hors budget temps."

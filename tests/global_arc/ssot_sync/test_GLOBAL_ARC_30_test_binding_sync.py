@@ -1,5 +1,5 @@
 # tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 import re
@@ -27,13 +27,18 @@ class TestGlobalArc30TestBindingSync(SsotSyncSuiteMixin, BaseGeoETLTest):
         bound_test_names: Set[str] = set()
         declared_spec_ids: Set[str] = set()
         impl_path_re = re.compile(r"\b(?:config|core|executors|tools|tests)/[A-Za-z0-9_./*-]+\.(?:py|sql|yaml|ini)\b")
-        tag_re = re.compile(r"\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_-]+)\]")
+        tag_re = re.compile(r"\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_.-]+)\]")
+        req_keys = {"id", "perimeters", "title", "description", "implementation", "test_binding"}
 
         for spec_file in sorted(specs_dir.rglob("*.yaml")):
+            if spec_file.name == "00_document.yaml":
+                continue
             data = yaml.safe_load(spec_file.read_text(encoding="utf-8")) or {}
             for spec in data.get("specifications", []):
                 spec_id = str(spec.get("id", "UNKNOWN"))
                 declared_spec_ids.add(spec_id)
+                if not req_keys.issubset(spec.keys()) or "business_logic" in spec:
+                    missing_impls.append(f"{spec_file.name} [{spec_id}] -> invalid spec keys {sorted(spec.keys())}")
                 raw_impl = str(spec.get("implementation", "")).strip()
                 for m_path in impl_path_re.findall(raw_impl):
                     if "*" in m_path:
@@ -44,6 +49,7 @@ class TestGlobalArc30TestBindingSync(SsotSyncSuiteMixin, BaseGeoETLTest):
 
                 raw_binding = str(spec.get("test_binding", "N/A")).strip()
                 if not raw_binding or raw_binding.upper() == "N/A":
+                    missing_targets.append(f"{spec_file.name} [{spec_id}] -> forbidden test_binding='N/A'")
                     continue
                 for token in [t.strip() for t in raw_binding.split(",") if t.strip()]:
                     if "/" in token:
@@ -62,11 +68,11 @@ class TestGlobalArc30TestBindingSync(SsotSyncSuiteMixin, BaseGeoETLTest):
         referenced_tags: Set[str] = set()
         unknown_tags: List[str] = []
         pipeline_dir = self.latest_pipeline_dir()
-        for base in (Path("config"), Path("core"), Path("executors"), Path("tools"), Path("tests"), pipeline_dir):
+        for base in (Path("config"), Path("core"), Path("executors"), Path("tools"), Path("tests"), pipeline_dir, Path("docs/guides")):
             if not base.exists():
                 continue
             for f in sorted(base.rglob("*")):
-                if f.is_file() and f.suffix in (".py", ".sql", ".ini", ".yaml"):
+                if f.is_file() and f.suffix in (".py", ".sql", ".ini", ".yaml", ".md"):
                     for m_tag in tag_re.findall(f.read_text(encoding="utf-8")):
                         if m_tag.endswith("-X") or m_tag.endswith("_X"):
                             continue

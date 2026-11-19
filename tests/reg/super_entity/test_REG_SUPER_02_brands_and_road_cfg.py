@@ -1,5 +1,5 @@
 # tests/reg/super_entity/test_REG_SUPER_02_brands_and_road_cfg.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from core.logic_build_daas_index_res12 import BuildDaasIndexRes12Processor
 from core.parquet_contracts import ParquetContractValidator
@@ -21,10 +21,11 @@ from tests.reg.super_entity.mixin_super_entity import SuperEntitySuiteMixin
 class TestRegSuper02BrandsAndRoadCfg(SuperEntitySuiteMixin, BaseGeoETLTest):
     """
     [REG-SUPER-02] Validates:
-    1) UTF-8 word-boundary regex and homonym guard in Stage 21 brand scoring (Animo Studios, Médi Vanderkindere,
-       Proxiparking, La Casa Pasta -> neutral 50.0 vs ING Longchamp, Färm Uccle -> premium 85.0).
-    2) Driving 01_morpho_and_road_canopy.sql via road_magnets_cfg.csv (excluding paved footway from cobblestone_ratio).
-    3) Union of base_land_use (class='railway') polygon boundaries into dist_rail_track_m in Stage 20.
+    1) UTF-8 word-boundary regex, homonym guard, and requires_brand_or_exact / has_explicit_brand in Stage 21
+       (Animo Studios, Médi Vanderkindere, Proxiparking, La Casa Pasta -> neutral 50.0 vs Action Uccle -> value 30.0
+       and ING Longchamp, Färm Uccle -> premium 85.0).
+    2) Stage 19 poi_imp reclassification on Lot 9A medical categories and secondary_cat normalization (0 duplicate subtype).
+    3) Driving 01_morpho_and_road_canopy.sql via road_magnets_cfg.csv and base_land_use railway polygon boundaries in Stage 20.
     """
 
     def test_REG_SUPER_02_utf8_brand_boundaries_road_cfg_and_railway_poly(self) -> None:
@@ -51,6 +52,18 @@ class TestRegSuper02BrandsAndRoadCfg(SuperEntitySuiteMixin, BaseGeoETLTest):
                 {"id": "'p_casa'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649026 665008)'))::GEOMETRY('EPSG:3812')", "theme": "'places'", "type": "'place'", "misc": "{'name': 'La Casa Pasta', 'basic_category': 'restaurant', 'category': 'italian_restaurant', 'name_fr': 'La Casa Pasta', 'name_nl': 'La Casa Pasta', 'brand': '', 'street': 'Rue A', 'number': '4', 'postcode': '1180'}"},
                 {"id": "'p_ing'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649030 665008)'))::GEOMETRY('EPSG:3812')", "theme": "'places'", "type": "'place'", "misc": "{'name': 'ING Longchamp', 'basic_category': 'financial_service', 'category': 'bank_credit_union', 'name_fr': 'ING Longchamp', 'name_nl': 'ING Longchamp', 'brand': '', 'street': 'Rue A', 'number': '5', 'postcode': '1180'}"},
                 {"id": "'p_farm'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649034 665008)'))::GEOMETRY('EPSG:3812')", "theme": "'places'", "type": "'place'", "misc": "{'name': 'Färm Uccle', 'basic_category': 'food_and_beverage_store', 'category': 'supermarket', 'name_fr': 'Färm Uccle', 'name_nl': 'Färm Ukkel', 'brand': '', 'street': 'Rue A', 'number': '6', 'postcode': '1180'}"},
+                {"id": "'p_action'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649038 665008)'))::GEOMETRY('EPSG:3812')", "theme": "'places'", "type": "'place'", "misc": "{'name': 'Action Uccle', 'basic_category': 'retail', 'category': 'discount_store', 'name_fr': 'Action Uccle', 'name_nl': 'Action Ukkel', 'brand': 'Action', 'street': 'Rue A', 'number': '7', 'postcode': '1180'}"},
+                {"id": "'p_rehab'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649045 665005)'))::GEOMETRY('EPSG:3812')", "theme": "'places'", "type": "'place'", "misc": "{'name': 'Centre Rehab Uccle', 'basic_category': 'physical_medicine_and_rehabilitation', 'category': 'physical_medicine_and_rehabilitation', 'name_fr': 'Centre Rehab Uccle', 'name_nl': 'Rehab Ukkel', 'brand': '', 'street': 'Rue A', 'number': '8', 'postcode': '1180'}"},
+            ],
+            resolutions=[8, 9],
+            include_siblings=True,
+        )
+        self.given_master_table(
+            "flt_bld_02",
+            rows=[
+                {"id": "'bld_comm_1'", "entity_id": "'bld_comm'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "FALSE", "geometry": "ST_Multi(ST_GeomFromText('POLYGON((649000 665000, 649000 665020, 649020 665020, 649020 665000, 649000 665000))'))::GEOMETRY('EPSG:3812')", "theme": "'buildings'", "type": "'building'", "misc": "{'name': '', 'subtype': '', 'class': ''}"},
+                {"id": "'bld_rehab_1'", "entity_id": "'bld_rehab'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "FALSE", "geometry": "ST_Multi(ST_GeomFromText('POLYGON((649040 665000, 649040 665015, 649055 665015, 649055 665000, 649040 665000))'))::GEOMETRY('EPSG:3812')", "theme": "'buildings'", "type": "'building'", "misc": "{'name': '', 'subtype': 'unclassified', 'class': ''}"},
+                {"id": "'bld_med_raw_1'", "entity_id": "'bld_med_raw'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POLYGON((649056 665000, 649056 665015, 649065 665015, 649065 665000, 649056 665000))'))::GEOMETRY('EPSG:3812')", "theme": "'buildings'", "type": "'building'", "misc": "{'name': 'Clinique Raw', 'subtype': 'medical', 'class': ''}"},
             ],
             resolutions=[8, 9],
             include_siblings=True,
@@ -74,13 +87,13 @@ class TestRegSuper02BrandsAndRoadCfg(SuperEntitySuiteMixin, BaseGeoETLTest):
             "flt_road_02",
             road_contract,
             rows=[
-                {"id": "'seg_res_asphalt'", "entity_id": "'seg_res_asphalt'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(649000 665000, 649060 665000)'))::GEOMETRY('EPSG:3812')", "theme": "'transportation'", "type": "'segment'", "misc": "{'name': 'Rue A', 'subtype': 'road', 'class': 'residential', 'subclass': 'street', 'name_fr': 'Rue A', 'name_nl': 'Straat A', 'speed_limits': [{'max_speed': {'value': 30, 'unit': 'km/h'}}], 'road_surface': [{'value': 'asphalt'}]}"},
-                {"id": "'seg_footway_paved'", "entity_id": "'seg_footway_paved'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "FALSE", "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(649000 665002, 649060 665002)'))::GEOMETRY('EPSG:3812')", "theme": "'transportation'", "type": "'segment'", "misc": "{'name': '', 'subtype': 'road', 'class': 'footway', 'subclass': 'footway', 'name_fr': '', 'name_nl': '', 'speed_limits': [{'max_speed': {'value': 5, 'unit': 'km/h'}}], 'road_surface': [{'value': 'paving_stones'}]}"},
+                {"id": "'seg_res_asphalt'", "entity_id": "'seg_res_asphalt'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(649000 665000, 649065 665000)'))::GEOMETRY('EPSG:3812')", "theme": "'transportation'", "type": "'segment'", "misc": "{'name': 'Rue A', 'subtype': 'road', 'class': 'residential', 'subclass': 'street', 'name_fr': 'Rue A', 'name_nl': 'Straat A', 'speed_limits': [{'max_speed': {'value': 30, 'unit': 'km/h'}}], 'road_surface': [{'value': 'asphalt'}]}"},
+                {"id": "'seg_footway_paved'", "entity_id": "'seg_footway_paved'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "FALSE", "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(649000 665002, 649065 665002)'))::GEOMETRY('EPSG:3812')", "theme": "'transportation'", "type": "'segment'", "misc": "{'name': '', 'subtype': 'road', 'class': 'footway', 'subclass': 'footway', 'name_fr': '', 'name_nl': '', 'speed_limits': [{'max_speed': {'value': 5, 'unit': 'km/h'}}], 'road_surface': [{'value': 'paving_stones'}]}"},
             ],
         )
 
         for tbl, fname in (
-            ("flt_bld", "buildings_building.parquet"),
+            ("flt_bld_02", "buildings_building.parquet"),
             ("flt_lu_02", "base_land_use.parquet"),
             ("flt_addr", "addresses_address.parquet"),
             ("flt_poi_02", "places_place.parquet"),
@@ -92,7 +105,7 @@ class TestRegSuper02BrandsAndRoadCfg(SuperEntitySuiteMixin, BaseGeoETLTest):
 
         self.db.execute(f"UPDATE div_bridge SET h3_cell = {true_c9}::BIGINT")
         self.db.execute(f"COPY div_bridge TO '{(stage_dirs['build_division_store'] / 'division_h3_res9_bridge.parquet').as_posix()}' (FORMAT PARQUET)")
-        self.db.execute(f"COPY flt_bld TO '{(ent_dir / 'buildings_building.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY flt_bld_02 TO '{(ent_dir / 'buildings_building.parquet').as_posix()}' (FORMAT PARQUET)")
         self.db.execute(f"COPY flt_road_02 TO '{(clip_dir / 'transportation_segment.parquet').as_posix()}' (FORMAT PARQUET)")
         stage_dirs["build_entity_store"] = ent_dir
         stage_dirs["build_entity_clipped_store"] = clip_dir
@@ -107,17 +120,28 @@ class TestRegSuper02BrandsAndRoadCfg(SuperEntitySuiteMixin, BaseGeoETLTest):
         nuis_dir = get_stage_run_dir(self.config, run_dir, "compute_local_nuisances_res12")
         stage_dirs["compute_local_nuisances_res12"] = nuis_dir
 
+        feat_pq = (snap_dir / "super_magnet_features.parquet").as_posix()
+        bld3d_pq = (snap_dir / "building_3d_bosa_res12.parquet").as_posix()
+        exp_brands = dict(self.db.execute(f"SELECT name_fr, has_explicit_brand FROM read_parquet('{feat_pq}') WHERE entity_role = 'POI'").fetchall())
+        assert exp_brands["Action Uccle"] is True and exp_brands["La Casa Pasta"] is False
+        bld_cats = {
+            str(r[0]): (str(r[1]), str(r[2]), str(r[3]))
+            for r in self.db.execute(f"SELECT entity_id, primary_cat, secondary_cat, tuple_slug FROM read_parquet('{bld3d_pq}')").fetchall()
+        }
+        assert bld_cats["bld_rehab"] == ("medical", "physical_medicine_and_rehabilitation", "bld_medical__physical_medicine_and_rehabilitation")
+        assert bld_cats["bld_med_raw"] == ("medical", "unclassified", "bld_medical__unclassified")
+
         daas_dir = get_stage_run_dir(self.config, run_dir, "build_daas_index_res12")
         daas_dir.mkdir(parents=True, exist_ok=True)
         proc_21 = BuildDaasIndexRes12Processor(self.db, config=self.config)
         proc_21.process_daas_index_res12(
             f"read_parquet('{(rm_dir / 'road_magnets_res12.parquet').as_posix()}')",
             f"read_parquet('{(snap_dir / 'magnet_bosa_stats_res12.parquet').as_posix()}')",
-            f"read_parquet('{(snap_dir / 'super_magnet_features.parquet').as_posix()}')",
-            f"read_parquet('{(snap_dir / 'building_3d_bosa_res12.parquet').as_posix()}')",
+            f"read_parquet('{feat_pq}')",
+            f"read_parquet('{bld3d_pq}')",
             f"read_parquet('{(nuis_dir / 'magnet_nuisances_res12.parquet').as_posix()}')",
             "flt_road_02",
-            "flt_bld",
+            "flt_bld_02",
             {"places_place": "flt_poi_02", "base_land_use": "flt_lu_02"},
             "out_super_magnet_idx_02",
             reports_out_dir=daas_dir,
@@ -131,6 +155,7 @@ class TestRegSuper02BrandsAndRoadCfg(SuperEntitySuiteMixin, BaseGeoETLTest):
         }
         for false_pos in ("Animo Studios", "Médi Vanderkindere", "Proxiparking", "La Casa Pasta"):
             assert brand_tiers[false_pos] == ("neutral", 50.0, 1.0, False)
+        assert brand_tiers["Action"] == ("discount", 20.0, 1.4, True)
         assert brand_tiers["ING Longchamp"] == ("premium", 85.0, 1.7, True)
         assert brand_tiers["Färm Uccle"] == ("premium", 85.0, 1.7, True)
         assert proc_21.get_daas_variables_cfg()["affluence_brand_score"]["aggregation_scope"] == "H3_RES10_RING3"

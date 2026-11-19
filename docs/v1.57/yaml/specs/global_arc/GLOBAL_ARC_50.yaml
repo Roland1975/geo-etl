@@ -1,5 +1,5 @@
 # docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_50.yaml
-# VERSION ID: 10
+# VERSION ID: 11
 specifications:
   - id: "GLOBAL-ARC-50"
     perimeters:
@@ -20,6 +20,7 @@ specifications:
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"
     title: "Parquet Spatial Z-Ordering & Hash Joins"
-    description: "Impose un tri physique strict avant l'écriture Parquet (ORDER BY h3_cell, hierarchy_level, division_id sur build_division_store, ORDER BY h3_res12 sur build_road_magnets_res12, snap_facade_entities_res12, compute_local_nuisances_res12, build_daas_index_res12, compute_tt_matrix_res12 et build_wide_feature_table_res12, ORDER BY origin_res12, target_res12, mode sur res12_tt_edges.parquet)."
-    implementation: "ORDER BY h3_cell, hierarchy_level, division_id / ORDER BY origin_res12 / ORDER BY h3_res12"
+    description: "Impose un tri physique Z-Order strict sur les 16 étapes avant écriture Parquet : (h3_cell, hierarchy_level, division_id) sur 15, h3_res12 sur 18..21, 25 (magnet_pyramid_scores_res12), 30 (origin_res12_to_res11_map), 38 et 52, origin_res11 sur 30 (origins_res11) et 35, target_res11 sur 25 (elected_nms_poles_res11) et 31..32, target_node_id sur 33..34, parent_res9 sur 36, et (origin_res12, target_res12, mode) sur 37."
+    implementation: "ORDER BY (h3_cell, hierarchy_level, division_id) / h3_res12 / origin_res11 / target_res11 / target_node_id / parent_res9 / (origin_res12, target_res12, mode)"
     test_binding: "test_REG_H3_SCH_02_03_contracts_compliance.py, test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py, test_REG_WIDE_01_wide_res12_and_query.py"
+
