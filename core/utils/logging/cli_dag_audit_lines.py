@@ -1,10 +1,11 @@
 # core/utils/logging/cli_dag_audit_lines.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
 from typing import Any, Dict, List
 
+from core.telemetry_docker import init_telemetry_db
 from core.utils.logging.cli_log_formatters import (
     COLOR_GREEN,
     COLOR_RED,
@@ -15,11 +16,18 @@ from core.utils.logging.cli_log_formatters import (
 
 
 def setup_run_logger(run_dir: Path) -> None:
+    run_dir.mkdir(parents=True, exist_ok=True)
+    root_logger = logging.getLogger()
+    for h in list(root_logger.handlers):
+        if isinstance(h, logging.FileHandler):
+            root_logger.removeHandler(h)
+            h.close()
+    init_telemetry_db(run_dir)
     fh = logging.FileHandler(
         str(run_dir / f"execution_{run_dir.name}.log"), mode="w", encoding="utf-8"
     )
     fh.setFormatter(StripANSIFormatter())
-    logging.getLogger().addHandler(fh)
+    root_logger.addHandler(fh)
 
 
 def format_dag_routing_lines(config: Dict[str, Any], colorize: bool = False) -> List[str]:

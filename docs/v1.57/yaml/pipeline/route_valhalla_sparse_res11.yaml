@@ -1,8 +1,8 @@
 # docs/v1.57/yaml/pipeline/route_valhalla_sparse_res11.yaml
-# VERSION ID: 05
+# VERSION ID: 06
 document:
   title: "GEO ETL Pipeline - Route Valhalla Sparse Res 11 & d=0 Short-Circuit"
-  description: "Interrogation Dual-Valhalla Round-Robin (/sources_to_targets) sur le graphe creux H3 Résolution 11 pilotée par quota_group_slug, walk_s_m, bike_s_m, tc_s_m, auto_s_m, knn_quota et knn_safety_margin de routing_tuples_cfg.csv (Niveaux 0, 1 et 2) avec double déduplication (block_res8, quota_group_slug, entity_id) puis (block_res8, quota_group_slug, target_res11) avant présélection K-NN par (block_res8, quota_group_slug) et court-circuit mathématique d=0 lorsque origin_res11 == target_res11 [REG-VAL-05] [REG-VAL-07] [REG-VAL-08] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-39] [GLOBAL-ARC-43] [GLOBAL-ARC-44] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
+  description: "Interrogation Dual-Valhalla Round-Robin (/sources_to_targets) sur le graphe creux H3 Résolution 11 pilotée par quota_group_slug, walk_s_m, bike_s_m, tc_s_m, auto_s_m, knn_quota et knn_safety_margin de routing_tuples_cfg.csv (Niveaux 0, 1 et 2) avec jointure HASH sur tuiles entières (gx, gy), élagage modal euclidien à iso-précision (max_walk_euclid_m, max_bike_euclid_m, max_auto_euclid_m), mutualisation des lots block_res8 frères par parent h3_res7, pas dynamique eff_src_step, flush Parquet bufférisé (chunk_flush_min_rows) et court-circuit mathématique d=0 lorsque origin_res11 == target_res11 [REG-VAL-05] [REG-VAL-07] [REG-VAL-08] [GLOBAL-ARC-10] [GLOBAL-ARC-23] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-39] [GLOBAL-ARC-43] [GLOBAL-ARC-44] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
 
 steps:
   - id: "route_valhalla_sparse_res11"
@@ -35,7 +35,19 @@ steps:
         description: "Taille maximale de lot d'origines Res 11 (50) par appel /sources_to_targets."
       - key: "route_valhalla_sparse_res11.valhalla_matrix_tgt_chunk"
         tag: "[REG-VAL-05]"
-        description: "Taille maximale de lot de cibles Res 11 (100) par appel /sources_to_targets."
+        description: "Taille maximale de lot de cibles Res 11 (60) par appel /sources_to_targets."
+      - key: "route_valhalla_sparse_res11.max_walk_euclid_m"
+        tag: "[REG-VAL-05]"
+        description: "Rayon maximal d'éligibilité euclidienne en mètres (4500 m) pour les cibles piétonnes/TC du graphe creux."
+      - key: "route_valhalla_sparse_res11.max_bike_euclid_m"
+        tag: "[REG-VAL-05]"
+        description: "Rayon maximal d'éligibilité euclidienne en mètres (5500 m) pour les cibles cyclables du graphe creux."
+      - key: "route_valhalla_sparse_res11.max_auto_euclid_m"
+        tag: "[REG-VAL-05]"
+        description: "Rayon maximal d'éligibilité euclidienne en mètres (12000 m) pour les cibles automobiles du graphe creux."
+      - key: "route_valhalla_sparse_res11.chunk_flush_min_rows"
+        tag: "[GLOBAL-ARC-43]"
+        description: "Seuil minimal d'arêtes accumulées en mémoire (250000) avant écriture consolidée d'un chunk Parquet ZSTD sous temp_spill."
       - key: "route_valhalla_sparse_res11.post_valhalla_reject_warn_pct"
         tag: "[REG-VAL-05]"
         description: "Seuil d'alerte d'audit (35.0 %) sur le taux de rejet post-Valhalla hors budget temps."

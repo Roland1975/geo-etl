@@ -1,13 +1,19 @@
 # core/utils/dag/dag_dispatcher_runner.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import importlib
 import logging
 from pathlib import Path
 from typing import Any, Dict
 
-from core.telemetry_docker import format_dual_docker_telemetry
+from core.telemetry_docker import (
+    format_dual_docker_telemetry,
+    format_stage_initial_telemetry,
+    format_stage_summary_telemetry,
+    init_telemetry_db,
+)
 from core.utils.dag.dag_dep_resolver import resolve_dependencies
+from core.utils.execution.exec_perf_logger import heartbeat_monitor
 from core.utils.logging.cli_step_banners import log_step_context
 
 
@@ -23,6 +29,7 @@ def execute_dag_stages(
             "[GLOBAL-ARC-25] Strict Config Enforcement: Missing 'dag.execution_order'."
         )
 
+    init_telemetry_db(run_dir)
     for entry in config["dag.execution_order"]:
         dag_id = str(entry["id"]) if isinstance(entry, dict) else str(entry)
         enabled_key = f"{dag_id}.enabled"
@@ -33,8 +40,14 @@ def execute_dag_stages(
             else:
                 executor_module = f"executors.exec_{dag_id}"
 
+            stage_title = (
+                str(config[f"{dag_id}.title"])
+                if f"{dag_id}.title" in config
+                else dag_id
+            )
             inputs_dict = resolve_dependencies(config, run_dir, dag_id)
             log_step_context(main_logger, dag_id, config, run_dir, inputs_dict)
+            main_logger.info(format_stage_initial_telemetry(dag_id, stage_title, run_dir=run_dir))
 
             try:
                 module = importlib.import_module(executor_module)
@@ -43,15 +56,17 @@ def execute_dag_stages(
                     f"[GLOBAL-ARC-27] Failed to load executor module '{executor_module}': {e}"
                 ) from e
 
-            if hasattr(module, "run"):
-                module.run(config, run_dir, dag_id, inputs_dict)
-            elif hasattr(module, f"run_{dag_id}"):
-                getattr(module, f"run_{dag_id}")(config, run_dir)
-            else:
-                raise AttributeError(
-                    f"[GLOBAL-ARC-27] Executor {executor_module} lacks 'run' method."
-                )
+            with heartbeat_monitor(stage_title, dag_id, run_dir=run_dir):
+                if hasattr(module, "run"):
+                    module.run(config, run_dir, dag_id, inputs_dict)
+                elif hasattr(module, f"run_{dag_id}"):
+                    getattr(module, f"run_{dag_id}")(config, run_dir)
+                else:
+                    raise AttributeError(
+                        f"[GLOBAL-ARC-27] Executor {executor_module} lacks 'run' method."
+                    )
 
+            main_logger.info(format_stage_summary_telemetry(dag_id, stage_title, run_dir=run_dir))
             telemetry = format_dual_docker_telemetry()
             main_logger.info(f"   ✅ Stage '{dag_id}' completed. [\033[96m{telemetry}\033[0m]")
         else:

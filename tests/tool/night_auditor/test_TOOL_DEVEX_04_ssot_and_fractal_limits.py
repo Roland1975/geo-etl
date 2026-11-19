@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py
-# VERSION ID: 18
+# VERSION ID: 19
 
 import io, os, pty, signal, subprocess, sys, time
 from pathlib import Path
@@ -38,7 +38,7 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
         contract = load_night_missions_contract()
         defs = contract["defaults"]
         assert defs["model"] == DEFAULT_AGY_MODEL and defs["effort"] == "high"
-        assert defs["pty_idle_timeout_sec"] == 900.0 and defs["pty_max_timeout_sec"] == 7200.0 and defs["pty_max_auto_continuations"] == 3
+        assert defs["pty_idle_timeout_sec"] == 1800.0 and defs["pty_max_timeout_sec"] == 14400.0 and defs["pty_max_auto_continuations"] == 3
         assert set(contract["missions"].keys()) == {"mission_1", "mission_2", "mission_3", "mission_4", "inbox"}
 
         for m_id, m_cfg in contract["missions"].items():
@@ -58,14 +58,14 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
         assert "agy-inv:" not in root_mk and "agy-run:" not in root_mk
 
         assert AGY_RUN_DEFAULT_MODEL == "gemini-4-argon-high"
-        assert DEFAULT_IDLE_TIMEOUT == 900.0 and DEFAULT_MAX_TIMEOUT == 7200.0
+        assert DEFAULT_IDLE_TIMEOUT == 1800.0 and DEFAULT_MAX_TIMEOUT == 14400.0
         assert resolve_model_and_effort() == ("gemini-4-argon-high", "high")
         assert resolve_model_and_effort("gemini-4-argon-medium") == ("gemini-4-argon-medium", "medium")
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("AGY_TIMEOUT", None)
             os.environ.pop("AGY_IDLE_TIMEOUT", None)
-            assert resolve_max_timeout() == 7200.0 and resolve_max_timeout(5400.0) == 5400.0
-            assert resolve_idle_timeout() == 900.0 and resolve_idle_timeout(300.0) == 300.0
+            assert resolve_max_timeout() == 14400.0 and resolve_max_timeout(5400.0) == 5400.0
+            assert resolve_idle_timeout() == 1800.0 and resolve_idle_timeout(300.0) == 300.0
         with patch.dict(os.environ, {"AGY_TIMEOUT": "10800", "AGY_IDLE_TIMEOUT": "1200"}):
             assert resolve_max_timeout() == 10800.0 and resolve_max_timeout(1800.0) == 1800.0
             assert resolve_idle_timeout() == 1200.0 and resolve_idle_timeout(450.0) == 450.0

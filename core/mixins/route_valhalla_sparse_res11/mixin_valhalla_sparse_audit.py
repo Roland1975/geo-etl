@@ -1,5 +1,5 @@
 # core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py
-# VERSION ID: 03
+# VERSION ID: 07
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -100,24 +100,17 @@ class ValhallaSparseAuditMixin:
 
     def _build_block_res8_impact_rows(self: Any) -> List[Tuple[str, ...]]:
         """1. Computes TABLE 5 per-block_res8 target distribution across Level 0, Level 1, Level 2 and Total."""
-        q_prep1 = (
-            "CREATE OR REPLACE TEMP TABLE tmp_35_blk_best_ent AS "
-            "WITH blk_c AS (SELECT block_res8, AVG(x_3812) AS bx, AVG(y_3812) AS by FROM tmp_sparse_origins GROUP BY 1) "
-            "SELECT bc.block_res8, u.routing_stratum, u.quota_group_slug, u.tuple_slug, u.entity_id, "
-            "u.anchor_res11::BIGINT AS target_res11, u.knn_quota + u.knn_safety_margin AS k_lim, "
-            "CASE WHEN u.routing_stratum = 'STRATUM_0_DISCRETE_POLE' AND starts_with(u.quota_group_slug, 'edu_') THEN 'LEVEL_0_EDU_5_GROUPS' "
-            "WHEN u.routing_stratum = 'STRATUM_0_DISCRETE_POLE' THEN 'LEVEL_0_HEALTH_TRANSIT_ROAD' "
-            "WHEN u.routing_stratum = 'STRATUM_1_PROXIMITY_R11' THEN 'LEVEL_1_NMS_RES11' ELSE 'LEVEL_2_NMS_RES10' END AS seg, "
-            "(u.x_3812 - bc.bx)*(u.x_3812 - bc.bx) + (u.y_3812 - bc.by)*(u.y_3812 - bc.by) AS d2 "
-            "FROM blk_c bc CROSS JOIN tmp_unified_entity_targets u "
-            "QUALIFY row_number() OVER (PARTITION BY bc.block_res8, u.quota_group_slug, u.entity_id ORDER BY d2 ASC, u.anchor_res11 ASC) = 1"
-        )
-        self.conn.execute(q_prep1)
         q_prep2 = (
             "CREATE OR REPLACE TEMP TABLE tmp_35_blk_seg_knn AS "
-            "WITH raw_t AS (SELECT block_res8, seg, target_res11 FROM tmp_35_blk_best_ent "
-            "QUALIFY row_number() OVER (PARTITION BY block_res8, tuple_slug ORDER BY d2 ASC, entity_id ASC, target_res11 ASC) <= k_lim), "
-            "ded_g AS (SELECT * FROM tmp_35_blk_best_ent "
+            "WITH cands AS (SELECT block_res8, quota_group_slug, tuple_slug, entity_id, target_res11, d2, "
+            "knn_quota + knn_safety_margin AS k_lim, "
+            "CASE WHEN routing_stratum = 'STRATUM_0_DISCRETE_POLE' AND starts_with(quota_group_slug, 'edu_') THEN 'LEVEL_0_EDU_5_GROUPS' "
+            "WHEN routing_stratum = 'STRATUM_0_DISCRETE_POLE' THEN 'LEVEL_0_HEALTH_TRANSIT_ROAD' "
+            "WHEN routing_stratum = 'STRATUM_1_PROXIMITY_R11' THEN 'LEVEL_1_NMS_RES11' ELSE 'LEVEL_2_NMS_RES10' END AS seg "
+            "FROM tmp_sparse_blk_knn_cands), "
+            "raw_t AS (SELECT block_res8, seg, target_res11 FROM cands "
+            "QUALIFY row_number() OVER (PARTITION BY block_res8, quota_group_slug ORDER BY d2 ASC, target_res11 ASC) <= k_lim), "
+            "ded_g AS (SELECT * FROM cands "
             "QUALIFY row_number() OVER (PARTITION BY block_res8, quota_group_slug, target_res11 ORDER BY d2 ASC, entity_id ASC) = 1), "
             "knn_g AS (SELECT block_res8, seg, target_res11 FROM ded_g "
             "QUALIFY row_number() OVER (PARTITION BY block_res8, quota_group_slug ORDER BY d2 ASC, target_res11 ASC) <= k_lim) "

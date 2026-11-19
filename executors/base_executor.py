@@ -1,5 +1,5 @@
 # executors/base_executor.py
-# VERSION ID: 14
+# VERSION ID: 15
 
 from contextlib import contextmanager
 import logging
@@ -9,7 +9,7 @@ import duckdb
 
 from core.base_processor import BaseProcessor
 from core.engine import get_duckdb_connection
-from core.utils.utils_execution import get_stage_run_dir
+from core.utils.utils_execution import get_stage_run_dir, heartbeat_monitor
 from executors.mixins.base_executor import ExportAndAuditMixin, UpstreamDiscoveryMixin
 
 logger = logging.getLogger(__name__)
@@ -47,7 +47,8 @@ class BaseExecutor(UpstreamDiscoveryMixin, ExportAndAuditMixin):
             proc_kwargs["config"] = self.config
         processor: P = proc_cls(conn, **proc_kwargs)
         try:
-            yield conn, processor
+            with heartbeat_monitor(context_id, self.dag_id, run_dir=self.run_dir):
+                yield conn, processor
         finally:
             processor.cleanup()
             conn.close()

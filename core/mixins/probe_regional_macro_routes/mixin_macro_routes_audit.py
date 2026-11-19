@@ -1,10 +1,11 @@
 # core/mixins/probe_regional_macro_routes/mixin_macro_routes_audit.py
-# VERSION ID: 01
+# VERSION ID: 04
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 import duckdb
 
+from core.udfs.udfs_matrix import _h3_int_to_parent
 from core.utils.utils_stats import format_ascii_table
 
 
@@ -26,6 +27,76 @@ class MacroRoutesAuditMixin:
                 cfg_key, "tmp_cfg_routing_tuples_36"
             )
         return self._routing_tuples_36_cfg_cache
+
+    def _build_macro_tasks_and_probe_plan(
+        self: Any,
+        batches: List[Tuple[int, List[Tuple[int, float, float]], Dict[str, List[Tuple[int, float, float]]]]],
+        parent_origins: List[Tuple[int, float, float]],
+        src_step: int,
+        tgt_step: int,
+    ) -> Tuple[
+        List[Tuple[str, List[Tuple[int, float, float]], List[Tuple[int, float, float]]]],
+        List[Tuple[int, float, float]],
+        Dict[int, Tuple[float, float]],
+        Dict[int, List[int]],
+    ]:
+        """1. Coalesces sibling block_res8 macro matrix batches by H3 Res 7 parent and deduplicates regional /route probes."""
+        by_r7_mode: Dict[Tuple[int, str], List[Tuple[List[Any], List[Tuple[int, float, float]]]]] = {}
+        for blk, s_list, t_map in batches:
+            r7 = _h3_int_to_parent(int(blk), 7) if int(blk) > 0 else int(blk)
+            for m in ("auto", "bicycle", "pedestrian"):
+                if t_map.get(m):
+                    t_list = t_map[m]
+                    t_ids = frozenset(pt[0] for pt in t_list)
+                    s_tagged = [(s[0], s[1], s[2], t_ids) for s in s_list]
+                    by_r7_mode.setdefault((r7, m), []).append((s_tagged, t_list))
+        tasks_spec: List[Tuple[str, List[Any], List[Tuple[int, float, float]]]] = []
+        max_pairs = max(1, src_step * tgt_step)
+        for (_, m), blk_items in by_r7_mode.items():
+            cur_srcs: List[Any] = []
+            cur_tgts_map: Dict[int, Tuple[int, float, float]] = {}
+            for s_list, t_list in blk_items:
+                if not cur_srcs:
+                    cur_srcs, cur_tgts_map = list(s_list), {pt[0]: pt for pt in t_list}
+                    continue
+                union_tgts = {**cur_tgts_map, **{pt[0]: pt for pt in t_list}}
+                if len(union_tgts) <= tgt_step and (len(cur_srcs) + len(s_list)) * len(union_tgts) <= max_pairs:
+                    cur_srcs.extend(s_list)
+                    cur_tgts_map = union_tgts
+                else:
+                    tasks_spec.append((m, cur_srcs, list(cur_tgts_map.values())))
+                    cur_srcs, cur_tgts_map = list(s_list), {pt[0]: pt for pt in t_list}
+            if cur_srcs:
+                tasks_spec.append((m, cur_srcs, list(cur_tgts_map.values())))
+
+        if len(parent_origins) > 256:
+            probe_origins: List[Tuple[int, float, float]] = []
+            fanout_by_rep: Dict[int, List[int]] = {}
+            rep_by_blk: Dict[int, int] = {}
+            for r in self.conn.execute("SELECT block_res8, parent_res9, lon, lat FROM tmp_macro_srcs_flat").fetchall():
+                blk, r9, lon, lat = int(r[0]), int(r[1]), float(r[2]), float(r[3])
+                if blk not in rep_by_blk:
+                    rep_by_blk[blk] = r9
+                    probe_origins.append((r9, lon, lat))
+                    fanout_by_rep[r9] = [r9]
+                else:
+                    fanout_by_rep[rep_by_blk[blk]].append(r9)
+            p_src_sql = "(SELECT * FROM tmp_macro_sampled_parents QUALIFY row_number() OVER (PARTITION BY block_res8 ORDER BY parent_res9 ASC) = 1)"
+        else:
+            probe_origins = list(parent_origins)
+            fanout_by_rep = {orig[0]: [orig[0]] for orig in parent_origins}
+            p_src_sql = "tmp_macro_sampled_parents"
+
+        q_hubs = (
+            f"SELECT p.parent_res9, t.lat, t.lon, "
+            f"((t.x_3812 - p.x_3812)*(t.x_3812 - p.x_3812) + (t.y_3812 - p.y_3812)*(t.y_3812 - p.y_3812)) AS d2 "
+            f"FROM {p_src_sql} p JOIN tmp_macro_unique_targets t "
+            f"ON t.macro_cat IN ('nms_n3_urban_core_hub', 'sncb_rail') "
+            f"AND ((t.x_3812 - p.x_3812)*(t.x_3812 - p.x_3812) + (t.y_3812 - p.y_3812)*(t.y_3812 - p.y_3812)) > 250000.0 "
+            f"QUALIFY row_number() OVER (PARTITION BY p.parent_res9 ORDER BY (t.macro_cat = 'nms_n3_urban_core_hub') DESC, d2 ASC, t.target_res11 ASC) = 1"
+        )
+        hub_by_r9 = {int(r[0]): (float(r[1]), float(r[2])) for r in self.conn.execute(q_hubs).fetchall()}
+        return tasks_spec, probe_origins, hub_by_r9, fanout_by_rep
 
     def generate_macro_routes_audit_report(
         self: Any,

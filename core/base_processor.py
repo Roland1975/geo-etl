@@ -1,5 +1,5 @@
 # core/base_processor.py
-# VERSION ID: 09
+# VERSION ID: 11
 
 import logging
 from pathlib import Path
@@ -10,6 +10,7 @@ import uuid
 import duckdb
 
 from core.mixins.base_processor import SchemaIntrospectionMixin
+from core.telemetry_docker import _ensure_telemetry_daemon
 from core.udfs.udfs_spatial import register_core_spatial_udfs
 
 logger = logging.getLogger(__name__)
@@ -28,6 +29,7 @@ class BaseProcessor(SchemaIntrospectionMixin):
         load_spatial: bool = True
     ) -> None:
         self.conn = conn
+        _ensure_telemetry_daemon()
         if config is not None:
             self.config: Dict[str, Any] = config
         else:
@@ -35,6 +37,13 @@ class BaseProcessor(SchemaIntrospectionMixin):
             self.config = dict(CONFIG)
 
         self._temp_dirs: List[Path] = []
+        if (
+            "engine.mode" in self.config
+            and str(self.config["engine.mode"]).lower() == "disk"
+            and "engine.max_memory_global" in self.config
+            and str(self.config["engine.max_memory_global"]).strip() == "96GB"
+        ):
+            self.conn.execute("PRAGMA memory_limit='68GB'; PRAGMA threads=16;")
         if load_spatial:
             self.conn.execute("LOAD spatial;")
             self._register_udfs(self.conn)
@@ -51,7 +60,12 @@ class BaseProcessor(SchemaIntrospectionMixin):
         register_core_spatial_udfs(target_conn)
 
     def create_temp_workspace(self, prefix: str) -> Tuple[Path, Path]:
-        root_temp_dir = Path(tempfile.gettempdir()) / f"{prefix}_{uuid.uuid4().hex[:8]}"
+        base_temp_dir = (
+            Path(str(self.config["engine.temp_dir"]).strip())
+            if ("engine.temp_dir" in self.config and str(self.config["engine.temp_dir"]).strip())
+            else Path(tempfile.gettempdir())
+        )
+        root_temp_dir = base_temp_dir / f"{prefix}_{uuid.uuid4().hex[:8]}"
         root_temp_dir.mkdir(parents=True, exist_ok=True)
         self._temp_dirs.append(root_temp_dir)
         chunks_dir = root_temp_dir / "chunks"

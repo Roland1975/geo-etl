@@ -1,11 +1,15 @@
 # core/utils/utils_execution.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 from core.telemetry_docker import (
     _ensure_telemetry_daemon,
     format_dual_docker_telemetry,
+    format_stage_initial_telemetry,
+    format_stage_summary_telemetry,
     get_docker_stats,
     get_system_cpu,
+    init_telemetry_db,
+    record_heartbeat_sqlite,
     reset_docker_peaks,
 )
 from core.utils.dag.dag_dep_resolver import (
@@ -27,6 +31,10 @@ __all__ = [
     "get_system_cpu",
     "reset_docker_peaks",
     "format_dual_docker_telemetry",
+    "init_telemetry_db",
+    "record_heartbeat_sqlite",
+    "format_stage_initial_telemetry",
+    "format_stage_summary_telemetry",
     "ProgressTracker",
     "log_perf",
     "heartbeat_monitor",

@@ -1,7 +1,7 @@
 # docs/v1.57/prompt_initio.txt
-# VERSION ID: 48
+# VERSION ID: 50
 ================================================================================
-[ META-PROMPT INITIO : LOT 11 (`lot11_hainaut_oom_clipping`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
+[ META-PROMPT INITIO : LOT 13 (`lot13_telemetry_sqlite`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
 
@@ -10,155 +10,165 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-# ORDRE DE MISSION — LOT 11 (`lot11_hainaut_oom_clipping`) : ÉRADICATION DE L'OOM DUCKDB WORKER (`2.7 GiB`) AU STAGE 11 (`build_entity_clipped_store`) SUR `hainaut` (`base_land_use`) via PRÉ-DÉCOUPAGE PYRAMIDAL H3 RES 7, PURGE DES TABLEAUX `BIGINT[]` DUPLIQUÉS & MICRO-BATCHING LPT (`v1.57`)
+# ORDRE DE MISSION — LOT 13 (`lot13_telemetry_sqlite`) : TÉLÉMÉTRIE TEMPS RÉEL SQLITE WAL DES 3 CONTENEURS (`geo-etl`, `valhalla`, `valhalla-2`) SUR TOUTES LES ÉTAPES (`00` $\to$ `52`), ALLÈGEMENT DU LOG `.txt` (`execution_*.log`) & RELÈVEMENT DU TIMEOUT PTY (`v1.57`)
 
-## 0. Référentiel, Diagnostic Empirique (`ISO_20261119T092726`) & Contraintes Impératives
-1. **Détection dynamique de version** : utiliser systématiquement `docs/v1.57/` (`docs/v${VERSION}/` via `get_latest_doc_version()` / `detect_latest_version()`), sans jamais coder en dur un numéro de version dans le code ou les tests.
-2. **Diagnostic Empirique DuckDB sur la Time Capsule `data/runs/ISO_20261119T092726_2026-10-21.0_hainaut_hainaut`** :
-   - Lors de la campagne de validation provinciale/régionale BE post-Lot 10B (`leuven` validé `00 -> 52` en `153s`, `arlon` validé `00 -> 52` en `66s`), le run `hainaut` a franchi `00_ingest_overture_transit` (`10.0s`) et `10_build_entity_store` (`71.4s`, `6 150 979` entités), puis `addresses_address` au Stage 11 en `2.66s` (`2 167 975` fragments), avant d'avorter au Stage 11 (`11_build_entity_clipped_store`) après `8.14s` sur `base_land_use` (`227 204` polygones, `30` workers `spawn`) avec :
-     `[GLOBAL-ARC-27] Critical Error in Spawn Process Worker: Out of Memory Error: failed to allocate data of size 16.0 MiB (2.7 GiB/2.7 GiB used)` dans `EntityClippedStoreProcessor._process_chunk` (`core/logic_build_entity_clipped_store.py:55`).
-   - L'audit DuckDB en lecture seule des Parquets du Stage 10 de `ISO_20261119T092726_2026-10-21.0_hainaut_hainaut` met en évidence une asymétrie géométrique extrême sur `base_land_use.parquet` par rapport à `buildings_building.parquet` (`2 903 010` lignes, `max(len(h3_res9)) = 9`, `max(ST_NPoints) = 354`), `base_water.parquet` (`60 017` lignes, `max(len(h3_res9)) = 178`, `max(ST_NPoints) = 1 377`) et `transportation_segment.parquet` (`525 538` lignes, `max(len(h3_res9)) = 313`) :
-     - `base_land_use.parquet` contient `227 204` polygones (`133 279` multi-cellules Res 9, `647 032` paires `(entity, h3_res9)`), dominés par des parcs naturels régionaux et nationaux géants :
-       1. `id = '6d54ca5c-9ce6-36bc-87ec-51e05f3f3e1e'` (`protected_landscape_seascape`, `1 236.58 km²`) : **`14 220` cellules `h3_res9`**, **`96 454` cellules `h3_res10`**, **`10 125` sommets** (`162 KB` WKB) ;
-       2. `id = 'e8bbfc26-c332-3684-9255-2ad63679c694'` (`national_park`, `226.94 km²`) : **`3 174` cellules `h3_res9`**, **`19 457` cellules `h3_res10`**, **`22 499` sommets** (`360 KB` WKB) ;
-       3. `id = '33403609-6077-38ec-8199-f31c37538b6c'` (`494.12 km²`, `5 817` cellules `h3_res9`, `39 036` cellules `h3_res10`, `5 362` sommets), `id = '3fff6988-a9a7-3f58-ae41-bacd644453aa'` (`468.62 km²`, `5 511` cellules `h3_res9`, `37 056` cellules `h3_res10`, `5 500` sommets), `id = 'd808e905-787e-36f7-a67f-74883a4a60d3'` (`471.25 km²`, `5 341` cellules `h3_res9`, `36 336` cellules `h3_res10`, `1 860` sommets).
-   - Cinq défauts structurels cumulés dans `mixin_clip_worker.py`, `01_clip_and_dump.sql`, `mixin_batch_spill.py` et `logic_build_entity_clipped_store.py` provoquent l'explosion mémoire (`> 12.84 GB` sur un seul worker pour un plafond isolé de `3 GB` = `2.7 GiB`) :
-     1. **Duplication quadratique $O(N_{\text{res9}} \times N_{\text{res10}})$ des tableaux `BIGINT[]` parents après `UNNEST` (`12.84 GB` sur un seul polygone, `20.94 GB` sur `base_land_use`)** : `ClipWorkerMixin.build_clip_chunk_sql` projette `h3_res8`, `h3_res9` et `h3_res10` dans `raw_h3_clause` et `u_h3_clause` à travers `unnested_entities`, `v_clip_intersected`, `dumped` et `numbered`. Or `h3_res8` (`r < active_h3_resolution`) et `h3_res9` (`r == active_h3_resolution`) sont recalculés uniquement à partir du scalaire `h3_cell`, et `h3_res10` (`r > active_h3_resolution`) n'est lu depuis le parent que lorsque `cell_cnt == 1` (`CASE WHEN cell_cnt = 1 THEN h3_res10 ...`). Pour le polygone `6d54ca5c...` (`cell_cnt = 14 220`), `unnest(h3_res9)` duplique `14 220` fois le tableau `h3_res10` de `96 454` `BIGINT` (`10.97 GB`) et `h3_res9` de `14 220` `BIGINT` (`1.62 GB`) pour finalement les jeter dans la branche `ELSE` !
-     2. **Matérialisation CTE de la géométrie parente dépliée (`2.30 GB` sur un seul polygone, `5.94 GB` total) et absence de pré-découpage pyramidal H3 Res 7** : `unnested_entities` est référencée deux fois (par `distinct_cells` et par `v_clip_intersected`) et déplie `unnest(h3_res9)` directement avec la géométrie parente complète (`10 125` à `22 499` sommets = `162..360 KB` par ligne $\times$ `2 048` lignes par vecteur DuckDB = `737 MB` par vecteur lors du `HASH_JOIN`). En regroupant d'abord les cellules `h3_cell` des grands polygones (`cell_cnt > p7_preclip_min_cells`) par parent `p7_cell = h3_to_parent_macro(h3_cell, GREATEST(0, active_h3_resolution - 2))` et en pré-découpant la géométrie parente par l'enveloppe exacte `p7_env_3812` de chaque cluster Res 7 (`p7_tiles AS MATERIALIZED`, $\le 49$ cellules Res 9 par tuile) **avant** `unnest(p7_h3_cells)`, on applique l'identité exacte $(P \cap B_{p_7}) \cap c = P \cap c$ : la géométrie portée par les lignes dépliées passe de `22 499` sommets (`360 KB`) à `~20..150` sommets (`~1 KB`), abaissant le pic RAM du worker le plus lourd de `> 12.84 GB` à **`< 180 MiB`** (passe sous `PRAGMA memory_limit='256MB'`) et divisant le temps CPU de `ST_Intersection` par `2.7x`.
-     3. **Triple évaluation de `ST_Intersection` + `ST_ExtractMultiParts_UDF` et de `ST_GeomFromWKB` par `FilterPushdown` DuckDB** : dans `01_clip_and_dump.sql`, `WHERE parts_wkb IS NOT NULL AND len(parts_wkb) > 0` dans `dumped` et `WHERE part_geom IS NOT NULL AND ST_IsEmpty(part_geom) = FALSE` dans `numbered` forcent l'optimiseur DuckDB à inliner et réévaluer **3 fois** `ST_ExtractMultiParts_UDF(ST_AsWKB(ST_Intersection(...)))` et **3 fois** `ST_GeomFromWKB(unnest(parts_wkb))`. Or `_extract_multipart_wkb_list` filtre déjà les géométries `None`/vides et retourne `[]` (que `unnest(parts_wkb)` élimine nativement en SQL DuckDB).
-     4. **Opérateur de fenêtrage bloquant `row_number() OVER (PARTITION BY entity_id, h3_cell)`** : `numbered` matérialise et partitionne en RAM la totalité des fragments du lot avant l'écriture Parquet. Avec `unnest(list_distinct({target_h3_col}))`, chaque paire `(entity_id, h3_cell)` est unique en entrée de `dumped`, ce qui permet de numéroter les fragments `1..K` en streaming $O(1)$ RAM via `generate_subscripts(parts_wkb, 1) AS part_idx` en parallèle de `unnest(parts_wkb)`.
-     5. **Partitionnement modulo non trié en vague unique (`30` lots monolithiques de `7 574` polygones)** : `BatchSpillMapReduceMixin.prepare_batch_spill_parquet` plafonne `num_batches` à `max_workers` (`30`) sans tri LPT par complexité (`len(h3_res9) DESC, id ASC`) ni micro-lots de work-stealing (`lpt_waves_per_worker = 4` $\to$ `120` micro-lots LPT distribués sur `30` workers).
-3. **Périmètre strict & Budgets de lignes (`tmp/repo_tree.txt`, Règle d'Or de l'Existant `ORGANIC_IN_PLACE_GROWTH_NO_MERGE`)** :
-   - **Croissance *in-place* exclusive** (zéro création de nouveau fichier `.py` ou `.sql`, zéro fusion de micro-fichiers) :
-     1. `config/ini/build_entity_clipped_store.ini` (`[13 / 140]`, `# VERSION ID: 03` $\to$ `04`)
-     2. `core/engine.py` (`[129 / 350]`, `# VERSION ID: 14` $\to$ `15`)
-     3. `core/mixins/base_mapreduce/mixin_batch_spill.py` (`[51 / 350]`, `# VERSION ID: 03` $\to$ `04`)
-     4. `core/mixins/build_entity_clipped_store/mixin_clip_worker.py` (`[80 / 350]`, `# VERSION ID: 05` $\to$ `06`)
-     5. `core/sql/build_entity_clipped_store/01_clip_and_dump.sql` (`[66 / 120]`, `-- VERSION ID: 01` $\to$ `02`, plafond SQL $\le 120\text{L}$)
-     6. `core/logic_build_entity_clipped_store.py` (`[104 / 350]`, `# VERSION ID: 22` $\to$ `23`)
-     7. `docs/v1.57/yaml/pipeline/build_entity_clipped_store.yaml` (`[52 / -]`, `# VERSION ID: 04` $\to$ `05`)
-     8. `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_23.yaml` (`[11 / 45]`, `# VERSION ID: 04` $\to$ `05`, plafond $\le 45\text{L}$)
-     9. `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_48.yaml` (`[12 / 45]`, `# VERSION ID: 11` $\to$ `12`, plafond $\le 45\text{L}$)
-     10. `tests/global_arc/anti_oom/test_GLOBAL_ARC_23_massive_polygon.py` (`[25 / 250]`, `# VERSION ID: 01` $\to$ `02`, plafond $\le 250\text{L}$)
-     11. `tmp/audit_report_lot11_hainaut_oom_clipping.md` : rapport d'audit de clôture (`<!-- VERSION ID: 01 -->`).
+## 0. Référentiel, Diagnostic & Contraintes Impératives
+1. **Détection dynamique de version & Préservation des Lots 11 et 12** :
+   - Utiliser systématiquement `docs/v1.57/` (`docs/v${VERSION}/` via `get_latest_doc_version()` / `detect_latest_version()`), sans jamais coder en dur un numéro de version dans le code ou les tests.
+   - Conserver intégralement les acquis commités des Lots 11 et 12 (`make check-q` `4/4 OK`, run provincial `hainaut` `00` $\to$ `52` validé).
+2. **Diagnostic Technique des 3 Problèmes Résolus par le Lot 13** :
+   - **Problème 1 — Pollution de `execution_*.log` par les lignes `[HEARTBEAT 5s]` & fichier texte `logs/stage_io_watchdog.log` séparé** :
+     - Dans `core/utils/execution/exec_perf_logger.py` (`lignes 59–93`), chaque battement de `5s` écrit une ligne `⏳ [HEARTBEAT ...]` dans `execution_*.log` ainsi qu'une ligne `[IO-WATCHDOG ...]` dans `logs/stage_io_watchdog.log`. Sur un run provincial (`hainaut`, `~30 min`) ou national (`belgium`), cela génère des centaines de lignes dans `execution_*.log`, alourdissant la lecture humaine et la consommation de tokens lors des audits `agy`.
+   - **Problème 2 — Collecte incomplète sur le DAG (`00` $\to$ `52`) & Fusion des métriques `valhalla` + `valhalla-2`** :
+     - Dans `core/telemetry_docker.py` (`lignes 20–23` et `81–90`), `_MEM_SNAPSHOT` ne maintient que 2 clés (`"geo-etl"` et `"valhalla"`) et additionne `valhalla` (`~16,4 Go`) + `valhalla-2` (`~16,2 Go`) sous la clé unique `"valhalla"` (`~32,6 Go`), masquant la répartition réelle de charge CPU/RAM entre les deux instances Valhalla.
+     - De plus, `heartbeat_monitor` n'est actuellement invoqué que dans certaines sous-étapes (`18`, `19`, `20`, `21`, `25`, `30..38`), tandis que les étapes `00_ingest_overture_transit`, `10_build_entity_store`, `11_build_entity_clipped_store`, `12_filter_entity_store`, `15_build_division_store` et `52_build_wide_feature_table_res12` ne sont pas couvertes de bout en bout par un moniteur heartbeat continu de l'entrée à la sortie de `run()`.
+   - **Problème 3 — Timeout PTY par défaut (`DEFAULT_MAX_TIMEOUT = 7200.0` / `DEFAULT_IDLE_TIMEOUT = 900.0`) trop court pour les runs provinciaux et nationaux (`toi_belgium`)** :
+     - Dans `tools/agy_run.py` (`ligne 16`, `[248 / 250]`), `config/nights_missions/00_defaults.yaml` (`lignes 18–19`) et `makefiles/01_pipeline_devex.mk`, le plafond `7200.0s` (`2 h`) / `900.0s` (`15 min`) doit être relevé à **`14400.0s` (`4 h`)** et **`1800.0s` (`30 min`)**.
+3. **Périmètre strict & Budgets de lignes (`tmp/repo_tree.txt`, Règle d'Or `ORGANIC_IN_PLACE_GROWTH_NO_MERGE`)** :
+   - **Croissance *in-place* exclusive** (zéro création de nouveau fichier `.py`, zéro fusion de micro-fichiers) :
+     1. `core/telemetry_docker.py` (`[171 / 350]`, `# VERSION ID: 09` $\to$ `10`, $\le 350\text{L}$)
+     2. `core/utils/execution/exec_perf_logger.py` (`[109 / 350]`, `# VERSION ID: 04` $\to$ `05`, $\le 350\text{L}$, **respecter strictement `1 <= count(def) <= 4` sur `ast.walk(tree)` pour `core/utils/execution/`**)
+     3. `core/utils/execution/__init__.py` (`[18 / 350]`, `# VERSION ID: 03` $\to$ `04`, $\le 350\text{L}$)
+     4. `core/utils/utils_execution.py` (`[39 / 350]`, `# VERSION ID: 07` $\to$ `08`, $\le 350\text{L}$, **façade `0 def`**)
+     5. `core/utils/logging/cli_dag_audit_lines.py` (`[87 / 350]`, `# VERSION ID: 01` $\to$ `02`, $\le 350\text{L}$, `2 def` $\le 4$)
+     6. `core/utils/dag/dag_dispatcher_runner.py` (`[58 / 350]`, `# VERSION ID: 01` $\to$ `02`, $\le 350\text{L}$, `1 def` $\le 4$)
+     7. `core/base_processor.py` (`[99 / 350]`, `# VERSION ID: 10` $\to$ `11`, $\le 350\text{L}$)
+     8. `executors/base_executor.py` (`[76 / 350]`, `# VERSION ID: 14` $\to$ `15`, $\le 350\text{L}$)
+     9. `tools/agy_run.py` (`[248 / 250]`, `# VERSION ID: 10` $\to$ `11`, **zone `NEAR` à `248 / 250` : édition strictement à iso-lignes $\le 250\text{L}$**)
+     10. `config/nights_missions/00_defaults.yaml` (`[20 / -]`, `# VERSION ID: 02` $\to$ `03`)
+     11. `makefiles/01_pipeline_devex.mk` (`[131 / -]`, `# VERSION ID: 11` $\to$ `12`)
+     12. `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_46.yaml` (`[10 / 45]`, `# VERSION ID: 07` $\to$ `08`, $\le 45\text{L}$)
+     13. `docs/v1.57/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`[11 / 45]`, `# VERSION ID: 15` $\to$ `16`, $\le 45\text{L}$)
+     14. `tests/global_arc/scale_up/test_GLOBAL_ARC_46_no_psutil_telemetry.py` (`[48 / 250]`, `# VERSION ID: 07` $\to$ `08`, $\le 250\text{L}$, `1 def test_*`)
+     15. `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` (`[212 / 250]`, `# VERSION ID: 18` $\to$ `19`, $\le 250\text{L}$, `1 def test_*`)
+     16. `tmp/audit_report_lot13_telemetry_sqlite.md` : rapport d'audit de clôture (`<!-- VERSION ID: 01 -->`).
 
 ---
 
-## 1. Chantier 1 — Configuration SSOT (`build_entity_clipped_store.ini`), Hygiène PRAGMA (`core/engine.py`) & Micro-Batching LPT (`mixin_batch_spill.py` & `logic_build_entity_clipped_store.py`)
+## 1. Chantier 1 — Collecte Distincte des 3 Conteneurs (`geo-etl`, `valhalla`, `valhalla-2`) & Base SQLite WAL Embarquée (`<run_dir>/logs/telemetry.sqlite`) dans `core/telemetry_docker.py`
 
-1. **`config/ini/build_entity_clipped_store.ini` (`# VERSION ID: 04`, $\le 140\text{L}$, zéro commentaire en ligne `[GLOBAL-ARC-25]`)** :
-   - Ajouter sous `[build_entity_clipped_store]` les 2 clés paramétriques de confinement anti-OOM et de work-stealing LPT :
-     ```ini
-     ; [GLOBAL-ARC-48] Number of LPT work-stealing micro-batch waves per Spawn worker for multi-cell clipping
-     lpt_waves_per_worker = 4
-     ; [GLOBAL-ARC-23] Minimum active H3 cells per entity triggering two-level H3 parent envelope pyramid pre-clipping
-     p7_preclip_min_cells = 16
+1. **Collecte distincte des 3 conteneurs (`geo-etl`, `valhalla`, `valhalla-2`) via `/var/run/docker.sock` (`core/telemetry_docker.py`, `# VERSION ID: 10`, $\le 350\text{L}$)** :
+   - Définir `_CONTAINERS: Tuple[str, str, str] = ("geo-etl", "valhalla", "valhalla-2")` et initialiser `_MEM_SNAPSHOT` avec les **3 entrées distinctes** (`"geo-etl"`, `"valhalla"`, `"valhalla-2"`), chacune dotée de `{"ram_mb": 0.0, "cpu_percent": 0.0, "peak_ram_mb": 0.0, "peak_cpu_percent": 0.0}`.
+   - Dans `_refresh_all_containers_once()` :
+     - Échantillonner séparément chaque conteneur `for cname in _CONTAINERS: sample = _sample_single_container(cname)` (sans fusionner `valhalla` et `valhalla-2`), mettre à jour `_MEM_SNAPSHOT[cname]` (`ram_mb`, `cpu_percent`, `peak_ram_mb`, `peak_cpu_percent`) et persister les 3 entrées dans `_SHM_CACHE_PATH` (`/dev/shm/geo_etl_docker_stats.json`).
+     - En l'absence de `/var/run/docker.sock` ou d'un conteneur (tests unitaires isolés), conserver le repli gracieux (`0.0` sans crash).
+   - Dans `reset_docker_peaks()` : réinitialiser `peak_ram_mb` et `peak_cpu_percent` sur les 3 conteneurs `_CONTAINERS`.
+   - Dans `format_dual_docker_telemetry() -> str` :
+     - Formater les **3 conteneurs** (`geo-etl`, `valhalla`, `valhalla-2`) avec CPU `%`, cœurs logiques (`Xc`), `peak`, et RAM `MB` (`peak`) :
+       `geo-etl: {g_cpu:.1f}% ({g_cpu/100:.1f}c, peak: {g_pk_cpu:.1f}% / {g_pk_cpu/100:.1f}c) CPU / {g_ram:.1f} MB (peak: {g_pk_ram:.1f} MB) | valhalla: ... | valhalla-2: ...`
+2. **Base SQLite WAL `<run_dir>/logs/telemetry.sqlite` & Table `heartbeats` (`core/telemetry_docker.py`)** :
+   - Maintenir l'état thread-safe du run et de l'étape active (`_SQLITE_LOCK = threading.Lock()`, `_ACTIVE_RUN_DIR: Optional[Path] = None`, `_ACTIVE_STAGE_CTX: Dict[str, Any] = {"stage_id": "", "stage_name": "", "t0": 0.0}`, `_ACTIVE_SUBSTEP_STACK: List[Tuple[str, str, Optional[Any]]] = []`).
+   - Implémenter `init_telemetry_db(run_dir: Path) -> Path` :
+     - Positionner `_ACTIVE_RUN_DIR = run_dir`, créer `db_path = run_dir / "logs" / "telemetry.sqlite"` (`db_path.parent.mkdir(parents=True, exist_ok=True)`), ouvrir `sqlite3.connect(db_path.as_posix(), timeout=10.0)` et exécuter (en gardant chaque chaîne SQL sur $< 15$ lignes pour respecter `[INLINE SQL < 20L]`) :
+       - `PRAGMA journal_mode=WAL;`
+       - `PRAGMA synchronous=NORMAL;`
+       - Création de la table `heartbeats` avec exactement les 18 colonnes spécifiées :
+         `id INTEGER PRIMARY KEY AUTOINCREMENT, ts_utc TEXT, elapsed_s REAL, stage_id TEXT, stage_name TEXT, sub_step TEXT, etl_cpu_pct REAL, etl_ram_mb REAL, valhalla1_cpu_pct REAL, valhalla1_ram_mb REAL, valhalla2_cpu_pct REAL, valhalla2_ram_mb REAL, temp_spill_files INTEGER, temp_spill_mb REAL, stage_out_files INTEGER, progress_done INTEGER, progress_total INTEGER, rate_req_s REAL`
+       - Création de l'index analytique :
+         `CREATE INDEX IF NOT EXISTS idx_heartbeats_stage_ts ON heartbeats(stage_id, ts_utc);`
+     - Démarrer le démon de télémétrie `_ensure_telemetry_daemon()` et retourner `db_path`.
+   - Implémenter `record_heartbeat_sqlite(stage_id: str, stage_name: str, sub_step: str, elapsed_s: float, tracker: Optional[Any] = None, run_dir: Optional[Path] = None) -> None` :
+     - Résoudre le répertoire de run actif (`run_dir`, ou `_ACTIVE_RUN_DIR` s'il existe sur disque, ou via les `logging.FileHandler` actifs `ISO_*`, ou `CONFIG["global.active_run_dir"]`). Si aucun répertoire de run actif n'existe sur disque, retourner silencieusement.
+     - Si `_ACTIVE_STAGE_CTX["stage_id"]` est défini (lorsqu'une étape DAG `00` $\to$ `52` est en cours) et que `stage_id != _ACTIVE_STAGE_CTX["stage_id"]` (cas des appels `log_perf` par schéma `addresses_address`, `buildings_building`, etc. aux Stages `10`, `11`, `12`), rattacher l'enregistrement à `eff_stage_id = _ACTIVE_STAGE_CTX["stage_id"]`, `eff_stage_name = _ACTIVE_STAGE_CTX["stage_name"]`, et préfixer `eff_sub_step = f"[{stage_id}] {sub_step}"`.
+     - Lire les métriques instantanées des 3 conteneurs via `get_docker_stats("geo-etl")`, `get_docker_stats("valhalla")`, `get_docker_stats("valhalla-2")`.
+     - Mesurer `temp_spill_files` et `temp_spill_mb` dans `CONFIG["engine.temp_dir"]` (`data/temp_spill/`) ainsi que `stage_out_files` dans le dossier de sortie de l'étape (`active_run_dir.glob(f"*_{eff_stage_id}")`), remplaçant ainsi complètement l'ancien fichier texte `logs/stage_io_watchdog.log`.
+     - Extraire de `tracker` (si fourni et doté des attributs `done`, `total`, `start_time`) : `progress_done = int(tracker.done)`, `progress_total = int(tracker.total)`, `rate_req_s = round(progress_done / max(0.001, time.time() - float(tracker.start_time)), 2)` (sinon `None` / `NULL`).
+     - Insérer la ligne dans `heartbeats` (`ts_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")`) sous `_SQLITE_LOCK`, en capturant `(OSError, sqlite3.Error)` en `logger.debug` pour garantir une résilience absolue en test unitaire.
+3. **Formatage de l'état initial et du bilan statistique `min / max / mean / std` en fin d'étape (`core/telemetry_docker.py`)** :
+   - Implémenter `format_stage_initial_telemetry(stage_id: str, stage_name: str = "", run_dir: Optional[Path] = None) -> str` :
+     - Positionner `_ACTIVE_STAGE_CTX.update({"stage_id": stage_id, "stage_name": stage_name or stage_id, "t0": time.time()})`.
+     - Rafraîchir/lire `get_docker_stats` sur `"geo-etl"`, `"valhalla"`, `"valhalla-2"`, enregistrer immédiatement le point initial (`sub_step="STAGE_START"`, `elapsed_s=0.0`) dans `telemetry.sqlite` via `record_heartbeat_sqlite(stage_id, stage_name or stage_id, "STAGE_START", 0.0, run_dir=run_dir)`, et retourner la ligne concise de début d'étape pour `execution_*.log` :
+       `   🟢 [TELEMETRY START] [{stage_id}] geo-etl: {g_cpu:.1f}% CPU / {g_ram:.1f} MB | valhalla: {v1_cpu:.1f}% CPU / {v1_ram:.1f} MB | valhalla-2: {v2_cpu:.1f}% CPU / {v2_ram:.1f} MB`
+   - Implémenter `format_stage_summary_telemetry(stage_id: str, stage_name: str = "", run_dir: Optional[Path] = None) -> str` :
+     - Enregistrer le point final de l'étape (`sub_step="STAGE_END"`, `elapsed_s=round(time.time() - float(_ACTIVE_STAGE_CTX.get("t0") or time.time()), 2)`) dans `telemetry.sqlite` via `record_heartbeat_sqlite(...)`, puis réinitialiser `_ACTIVE_STAGE_CTX["stage_id"] = ""`.
+     - Interroger `<run_dir>/logs/telemetry.sqlite` :
+       `SELECT etl_cpu_pct, etl_ram_mb, valhalla1_cpu_pct, valhalla1_ram_mb, valhalla2_cpu_pct, valhalla2_ram_mb FROM heartbeats WHERE stage_id = ? ORDER BY id ASC`
+     - Calculer pour chacun des **3 conteneurs** (`geo-etl`, `valhalla`, `valhalla-2`) les statistiques **`min`, `max`, `mean`, `std`** ($\sigma = \sqrt{\frac{1}{N}\sum_{i=1}^N (x_i - \bar{x})^2}$) du CPU (%) et de la RAM (Mo) sur les $N$ échantillons de l'étape, et retourner le bloc synthétique multi-lignes pour `execution_*.log` :
+       ```text
+          📈 [TELEMETRY SUMMARY] [{stage_id}] (samples={n}):
+             - geo-etl    | CPU (%): min={...:.1f}, max={...:.1f}, mean={...:.1f}, std={...:.1f} | RAM (MB): min={...:.1f}, max={...:.1f}, mean={...:.1f}, std={...:.1f}
+             - valhalla   | CPU (%): min={...:.1f}, max={...:.1f}, mean={...:.1f}, std={...:.1f} | RAM (MB): min={...:.1f}, max={...:.1f}, mean={...:.1f}, std={...:.1f}
+             - valhalla-2 | CPU (%): min={...:.1f}, max={...:.1f}, mean={...:.1f}, std={...:.1f} | RAM (MB): min={...:.1f}, max={...:.1f}, mean={...:.1f}, std={...:.1f}
+       ```
+
+---
+
+## 2. Chantier 2 — Moniteur Heartbeat Universel (`00` $\to$ `52`) Dirigé vers `telemetry.sqlite` & Allègement de `execution_*.log`
+
+1. **`core/utils/execution/exec_perf_logger.py` (`# VERSION ID: 05`, $\le 350\text{L}$, strictement `4 def` sur `ast.walk(tree)`)** :
+   - Dans `log_perf(stage: str, start_time: float, context_id: str, conn: Optional[Any] = None) -> float` :
+     - Appeler `record_heartbeat_sqlite(context_id, context_id, stage, round(elapsed, 2))` afin que chaque sous-étape chronométrée (y compris chaque schéma des Stages `10`, `11`, `12` et chaque sous-étape des Stages `15`..`52`) soit consignée dans `telemetry.sqlite`.
+   - Dans `heartbeat_monitor(stage: str, context_id: str, interval_sec: float = 5.0, tracker: Optional[ProgressTracker] = None, run_dir: Optional[Path] = None) -> Iterator[None]` :
+     - **Support de l'imbrication étape / sous-étape sans thread dupliqué** :
+       - À l'entrée du context manager : empiler `(context_id, stage, tracker)` dans `_ACTIVE_SUBSTEP_STACK` et enregistrer immédiatement un point d'entrée dans `telemetry.sqlite` via `record_heartbeat_sqlite(context_id, context_id, stage, 0.0, tracker=tracker, run_dir=run_dir)`.
+       - Si ce `heartbeat_monitor` est le moniteur racine (`len(_ACTIVE_SUBSTEP_STACK) == 1`), démarrer le thread démon `_beat()` qui, toutes les `interval_sec` (`5.0s`), lit le triplet actif `(cur_ctx, cur_stage, cur_tracker)` au sommet de `_ACTIVE_SUBSTEP_STACK` et appelle **exclusivement** `record_heartbeat_sqlite(cur_ctx, cur_ctx, cur_stage, round(elapsed, 2), tracker=cur_tracker, run_dir=run_dir)` (**zéro écriture de `[HEARTBEAT ...]` dans `execution_*.log` et zéro fichier `logs/stage_io_watchdog.log`**).
+       - À la sortie (`finally:`) : arrêter/joindre le thread `_beat()` (s'il s'agit du moniteur racine), enregistrer un point de sortie `record_heartbeat_sqlite(context_id, context_id, stage, round(time.time() - t0, 2), tracker=tracker, run_dir=run_dir)` et dépiler `_ACTIVE_SUBSTEP_STACK`.
+2. **Façades & Initialisation du Logger de Run (`core/utils/execution/__init__.py`, `core/utils/utils_execution.py`, `core/utils/logging/cli_dag_audit_lines.py`)** :
+   - Exporter `init_telemetry_db`, `record_heartbeat_sqlite`, `format_stage_initial_telemetry`, `format_stage_summary_telemetry` dans `core/utils/utils_execution.py` (`# VERSION ID: 08`, façade `0 def`) et `core/utils/execution/__init__.py` (`# VERSION ID: 04`).
+   - Dans `core/utils/logging/cli_dag_audit_lines.py` (`# VERSION ID: 02`, `setup_run_logger(run_dir: Path)`) :
+     - Retirer/fermer proprement tout ancien `logging.FileHandler` résiduel sur `logging.getLogger()` avant d'attacher `execution_{run_dir.name}.log`, et appeler `init_telemetry_db(run_dir)` dès l'ouverture du run pour créer `<run_dir>/logs/telemetry.sqlite` en mode WAL.
+3. **Activation Systématique sur Toutes les Étapes (`00` $\to$ `52`) (`core/utils/dag/dag_dispatcher_runner.py`, `core/base_processor.py`, `executors/base_executor.py`)** :
+   - Dans `core/utils/dag/dag_dispatcher_runner.py` (`# VERSION ID: 02`, `execute_dag_stages`) :
+     - Appeler `init_telemetry_db(run_dir)` au démarrage du dispatcher.
+     - Pour chaque étape active `dag_id` (`00` $\to$ `52`) :
+       1. Après `log_step_context(main_logger, dag_id, config, run_dir, inputs_dict)`, écrire dans `main_logger` (`execution_*.log`) la ligne d'état initial des 3 conteneurs via `main_logger.info(format_stage_initial_telemetry(dag_id, stage_title, run_dir=run_dir))`.
+       2. Envelopper l'appel complet `module.run(config, run_dir, dag_id, inputs_dict)` (ou `run_<dag_id>`) dans `with heartbeat_monitor(stage_title, dag_id, run_dir=run_dir):` pour garantir que le moniteur heartbeat tourne de l'entrée à la sortie de `run()` sur **100 % des étapes du DAG (`00` à `52`)**.
+       3. Dès la sortie de `run()`, écrire dans `main_logger` (`execution_*.log`) le bloc synthétique `min / max / mean / std` des 3 conteneurs interrogé depuis `telemetry.sqlite` via `main_logger.info(format_stage_summary_telemetry(dag_id, stage_title, run_dir=run_dir))`, suivi de la ligne `✅ Stage '{dag_id}' completed.`.
+   - Dans `core/base_processor.py` (`# VERSION ID: 11`) : appeler `_ensure_telemetry_daemon()` dans `BaseProcessor.__init__` pour garantir que le démon de collecte Docker 3-conteneurs est actif dès l'instanciation de tout processeur.
+   - Dans `executors/base_executor.py` (`# VERSION ID: 15`) : dans `BaseExecutor.managed_processor`, envelopper `yield conn, processor` dans `with heartbeat_monitor(context_id, self.dag_id, run_dir=self.run_dir):` afin que même une exécution unitaire directe d'un `exec_<stage>.py` hors `execute_dag_stages` alimente automatiquement `telemetry.sqlite` pendant toute la durée du processeur.
+
+---
+
+## 3. Chantier 3 — Relèvement du Timeout PTY par Défaut (`14400.0s` / `1800.0s`) dans `tools/agy_run.py`, `00_defaults.yaml` & `01_pipeline_devex.mk`
+
+1. **`tools/agy_run.py` (`# VERSION ID: 11`, `[248 / 250]` $\to$ édition strictement à iso-lignes `248 / 250` $\le 250\text{L}$)** :
+   - Ligne 16 : remplacer `DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT, MAX_AUTO_CONTINUATIONS = 900.0, 7200.0, 3` par :
+     `DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT, MAX_AUTO_CONTINUATIONS = 1800.0, 14400.0, 3`
+   - Lignes 230, 237, 238 : mettre à jour les valeurs par défaut documentées dans `epilog` et `--timeout` / `--idle-timeout` (`14400` / `14400.0` et `1800` / `1800.0`).
+2. **`config/nights_missions/00_defaults.yaml` (`# VERSION ID: 03`, `[20 / -]`)** :
+   - Mettre à jour `pty_idle_timeout_sec: 1800.0` et `pty_max_timeout_sec: 14400.0`.
+3. **`makefiles/01_pipeline_devex.mk` (`# VERSION ID: 12`, `[131 / -]`)** :
+   - Mettre à jour les commentaires et messages d'usage `agy-inv` / `agy-run` avec `[timeout=14400] [idle_timeout=1800]` (`idle_timeout=1800.0s` & `max_timeout=14400.0s`).
+
+---
+
+## 4. Chantier 4 — Synchronisation SSOT (`GLOBAL-ARC-46`, `TOOL-DEVEX-04`), Tests Pytest, Smoke-Run `uccle_churchill` (`00` $\to$ `52`), Rapport & Commit Git
+
+1. **Synchronisation des Spécifications YAML ($\le 45\text{L}$)** :
+   - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_46.yaml` (`# VERSION ID: 08`, $\le 45\text{L}$) : documenter la collecte distincte des 3 conteneurs (`geo-etl`, `valhalla`, `valhalla-2`), la base SQLite WAL `<run_dir>/logs/telemetry.sqlite` (table `heartbeats` à 18 colonnes + index `idx_heartbeats_stage_ts` intégrant `temp_spill_files`, `temp_spill_mb`, `stage_out_files`), l'exécution universelle de `heartbeat_monitor` sur toutes les étapes (`00` $\to$ `52`), la suppression du spam `[HEARTBEAT 5s]` dans `execution_*.log` et l'émission dans `execution_*.log` de l'état initial et du bilan de fin d'étape (`min`, `max`, `mean`, `std` CPU/RAM des 3 conteneurs).
+   - `docs/v1.57/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`# VERSION ID: 16`, $\le 45\text{L}$) : mettre à jour les garde-fous temporels PTY (`idle_timeout=1800.0s`, `max_timeout=14400.0s`).
+2. **Mise à jour des Tests Pytest ($\le 250\text{L}$, `1 def test_*` par fichier)** :
+   - `tests/global_arc/scale_up/test_GLOBAL_ARC_46_no_psutil_telemetry.py` (`# VERSION ID: 08`, $\le 250\text{L}$) :
+     - Vérifier que `format_dual_docker_telemetry()` expose distinctement les **3 conteneurs** (`"geo-etl:"`, `"valhalla:"`, `"valhalla-2:"`).
+     - Tester sur un répertoire de run simulé `sim_run = self.tmp_path / "ISO_20261119T153000_test"` avec `setup_run_logger(sim_run)` :
+       1. Que `<sim_run>/logs/telemetry.sqlite` est créé en mode `WAL` (`PRAGMA journal_mode;` $\to$ `"wal"`), avec la table `heartbeats` (18 colonnes) et l'index `idx_heartbeats_stage_ts` ;
+       2. Qu'un bloc `with heartbeat_monitor("sub_step_test", "ingest_overture_transit", interval_sec=0.05, tracker=tracker, run_dir=sim_run):` alimente la table `heartbeats` avec les colonnes des 3 conteneurs (`etl_cpu_pct`, `etl_ram_mb`, `valhalla1_cpu_pct`, `valhalla1_ram_mb`, `valhalla2_cpu_pct`, `valhalla2_ram_mb`), `temp_spill_files`, `temp_spill_mb`, `stage_out_files`, `progress_done`, `progress_total`, `rate_req_s`, **sans écrire aucune ligne `[HEARTBEAT`** dans `execution_*.log` ni créer `stage_io_watchdog.log` ;
+       3. Que `format_stage_initial_telemetry("ingest_overture_transit", run_dir=sim_run)` et `format_stage_summary_telemetry("ingest_overture_transit", run_dir=sim_run)` émettent bien l'état initial et les statistiques `min=`, `max=`, `mean=`, `std=` pour `geo-etl`, `valhalla` et `valhalla-2`.
+   - `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` (`# VERSION ID: 19`, $\le 250\text{L}$) :
+     - Mettre à jour les assertions sur `pty_idle_timeout_sec == 1800.0`, `pty_max_timeout_sec == 14400.0`, `DEFAULT_IDLE_TIMEOUT == 1800.0`, `DEFAULT_MAX_TIMEOUT == 14400.0`, `resolve_max_timeout() == 14400.0` et `resolve_idle_timeout() == 1800.0`.
+3. **Validation QA (`4/4 OK`), Smoke-Run Complet `uccle_churchill` (`00` $\to$ `52`), Rapport & Commit Git** :
+   - Exécuter `python tools/sync_headers.py && make tree && make check-q` et vérifier l'obtention de **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
+   - Exécuter un smoke-run complet `uccle_churchill` sur toutes les étapes (`00` $\to$ `52`) :
+     ```bash
+     make activate aliases="0-100" toi="uccle_churchill" dataset="uccle_churchill" && make etl
      ```
-2. **`core/engine.py` (`# VERSION ID: 15`, $\le 350\text{L}$)** :
-   - Dans `get_duckdb_connection(config, context_id)`, exécuter `conn.execute("PRAGMA preserve_insertion_order=false")` quel que soit le mode (`disk` ou `memory`) afin de désactiver systématiquement la préservation d'ordre d'insertion consommatrice de RAM lors des `COPY ... TO ... (FORMAT PARQUET)` et des `UNNEST` massifs, tout en conservant intacts le calcul asymétrique `mem_limit = f"{max(1, int(min(pt_gb, max(1.0, g_gb // w_cnt))))}GB"`, `PRAGMA threads={threads_limit}`, `PRAGMA temp_directory` et le nettoyage `TrackedDuckDBConnection.close()`.
-3. **`core/mixins/base_mapreduce/mixin_batch_spill.py` (`# VERSION ID: 04`, $\le 350\text{L}$, `1 def`)** :
-   - Enrichir la signature de `BatchSpillMapReduceMixin.prepare_batch_spill_parquet` avec deux paramètres optionnels rétrocompatibles :
-     ```python
-     def prepare_batch_spill_parquet(
-         self,
-         source_sql: str,
-         workspace_prefix: str,
-         parquet_name: str,
-         total_rows: int,
-         select_cols: str = "*",
-         where_clause: str = "",
-         order_by_expr: str = "",
-         waves_per_worker: int = 1,
-     ) -> Tuple[Path, Path, str, List[List[int]], int]:
-     ```
-   - Calculer `max_batches = max(1, max_workers * max(1, int(waves_per_worker)))` et `num_batches = 1 if (not is_main or total_rows < min_rows or max_workers <= 1) else max(1, min(max_batches, math.ceil(total_rows / min_rows)))`.
-   - Construire `win_order = f"ORDER BY {order_by_expr}" if order_by_expr else ""` et utiliser `row_number() OVER ({win_order}) - 1) % {num_batches}` dans le `COPY (...) TO ...` afin d'entrelacer les géométries les plus lourdes en round-robin LPT (`batch_id = 0, 1, ..., num_batches - 1`) sur l'ensemble des micro-lots.
-4. **`core/logic_build_entity_clipped_store.py` (`# VERSION ID: 23`, $\le 350\text{L}$)** :
-   - Dans `EntityClippedStoreProcessor._process_chunk` :
-     - Extraire `p7_min_cells = int(config["build_entity_clipped_store.p7_preclip_min_cells"])` (ou `16` uniquement si `build_entity_clipped_store.p7_preclip_min_cells` est absent d'un dictionnaire de test synthétique minimal, via vérification `"build_entity_clipped_store.p7_preclip_min_cells" in config` conforme à `[GLOBAL-ARC-25]` sans `.get()`) et le transmettre à `ClipWorkerMixin.build_clip_chunk_sql(..., p7_preclip_min_cells=p7_min_cells)`.
-   - Dans `EntityClippedStoreProcessor.process_feature` :
-     - Extraire `lpt_waves = int(self.config["build_entity_clipped_store.lpt_waves_per_worker"]) if "build_entity_clipped_store.lpt_waves_per_worker" in self.config else 4` ;
-     - Définir `lpt_order = f"len({target_h3_col}) DESC, id ASC" if (strategy != "point" and "id" in cols) else (f"len({target_h3_col}) DESC" if strategy != "point" else "")` ;
-     - Appeler `self.prepare_batch_spill_parquet(source_expression, f"clip_chunks_{schema_key}", f"prepped_clip_{schema_key}.parquet", total_rows, where_clause=where_valid, order_by_expr=lpt_order, waves_per_worker=lpt_waves)` ;
-     - Lorsque `num_batches > 1`, borner le nombre de processus du pool à `pool_workers = min(num_batches, int(self.config["global.cpu_max_workers"]))` et appeler `self.run_spawn_process_pool(..., max_workers=pool_workers)` pour que les `30` workers exécutent les `120` micro-lots LPT en work-stealing dynamique.
-
----
-
-## 2. Chantier 2 — Pré-Découpage Pyramidal H3 Res 7, Purge des Tableaux `BIGINT[]` Parents & Streaming Lockstep Sans Fenêtrage (`mixin_clip_worker.py` & `01_clip_and_dump.sql`)
-
-1. **`core/mixins/build_entity_clipped_store/mixin_clip_worker.py` (`# VERSION ID: 06`, $\le 350\text{L}$, `1 def`)** :
-   - Dans `ClipWorkerMixin.build_clip_chunk_sql` (ajouter le paramètre `p7_preclip_min_cells: int = 16` en fin de signature) :
-     - Identifier uniquement les résolutions enfants strictement supérieures à `active_h3_resolution` présentes dans `cols` :
-       `child_res = [r for r in h3_resolutions if r > active_h3_resolution and f"h3_res{r}" in cols]`
-     - Définir :
-       - `raw_h3 = ", ".join([f"h3_res{r}" for r in child_res])`
-       - `u_h3 = ", ".join([f"u.h3_res{r} AS h3_res{r}" for r in child_res])`
-       - `null_h3 = ", ".join([f"NULL::BIGINT[] AS h3_res{r}" for r in child_res])`
-       - `p7_res = max(0, int(active_h3_resolution) - 2)`
-     - Ainsi, `h3_res8` (`r < active_h3_resolution`) et `h3_res9` (`r == active_h3_resolution`) ne sont **jamais** projetés depuis la table amont dans les CTEs dépliées (ni en mode `point`, ni en mode `polygon`/`line`/`mixed`), et en mode `polygon`/`line`/`mixed`, la branche multi-cellules (`cell_cnt > 1`) projette `NULL::BIGINT[] AS h3_res10` (`0 octet` dupliqué au lieu de `12.84 GB`), tandis que la branche mono-cellule (`cell_cnt == 1`) conserve `h3_res10` sans aucun recalcul UDF.
-     - Passer à `BaseProcessor.render_sql(...)` l'ensemble exact des paramètres du template SQL : `target_h3_col`, `strategy`, `has_name_in`, `p7_res`, `p7_preclip_min_cells`, `null_h3_clause=(", " + null_h3 if null_h3 else "")`, `raw_h3_clause=(", " + raw_h3 if raw_h3 else "")`, `u_h3_clause=(", " + u_h3 if u_h3 else "")`, `clip_h3_clause=(", " + clip_h3_proj if clip_h3_proj else "")`, `prepped_expr`, `batch_ids_str`.
-2. **`core/sql/build_entity_clipped_store/01_clip_and_dump.sql` (`-- VERSION ID: 02`, strictement $\le 120\text{L}$)** :
-   - Remplacer la requête par le pipeline pyramidal à 2 niveaux et dépliage lockstep sans opérateur de fenêtrage ni double évaluation de filtre :
-     1. `raw_multi_cells` : déplie uniquement `(id AS entity_id, len({target_h3_col}) AS cell_cnt, unnest(list_distinct({target_h3_col}))::BIGINT AS h3_cell)` pour `batch_id IN ({batch_ids_str}) AND len({target_h3_col}) > 1` (sans porter `geometry`, `misc` ni `h3_res*`).
-     2. `distinct_cells` : calcule une seule fois par `h3_cell` distincte de `raw_multi_cells` le parent `h3_to_parent_macro(h3_cell, {p7_res}) AS p7_cell` et l'hexagone projeté `ST_Transform(ST_GeomFromText(h3_to_polygon_wkt(h3_cell)), 'OGC:CRS84', 'EPSG:3812', true) AS cell_geom_3812`.
-     3. `entity_p7_clusters` : regroupe `raw_multi_cells r JOIN distinct_cells c ON r.h3_cell = c.h3_cell` par `(r.entity_id, r.cell_cnt, c.p7_cell)` pour construire `list(r.h3_cell) AS p7_h3_cells` ($\le 49$ cellules) et l'enveloppe exacte `ST_MakeEnvelope(MIN(ST_XMin(c.cell_geom_3812)) - 1.0, MIN(ST_YMin(c.cell_geom_3812)) - 1.0, MAX(ST_XMax(c.cell_geom_3812)) + 1.0, MAX(ST_YMax(c.cell_geom_3812)) + 1.0) AS p7_env_3812`.
-     4. `p7_tiles AS MATERIALIZED` : joint `entity_p7_clusters ep` à `(SELECT *, {has_name_in} FROM {prepped_expr} WHERE batch_id IN ({batch_ids_str}) AND len({target_h3_col}) > 1) src ON src.id = ep.entity_id` et pré-découpe `CASE WHEN ep.cell_cnt > {p7_preclip_min_cells} THEN ST_Intersection(src.geometry, ep.p7_env_3812) ELSE src.geometry END AS tile_geom` **avant** le dépliage des cellules Res 9, tout en évaluant `eff_strategy` sur `src.geometry`.
-     5. `unnested_entities` :
-        - Branche 1 (`cell_cnt > 1`) : sélectionne depuis `p7_tiles WHERE tile_geom IS NOT NULL AND ST_IsEmpty(tile_geom) = FALSE` en dépliant `unnest(p7_h3_cells)::BIGINT AS h3_cell` sur la petite tuile `tile_geom AS geometry` avec `{null_h3_clause}`.
-        - `UNION ALL` Branche 2 (`cell_cnt == 1`) : sélectionne directement depuis `{prepped_expr} WHERE batch_id IN ({batch_ids_str}) AND len({target_h3_col}) = 1` avec `{target_h3_col}[1]::BIGINT AS h3_cell` et `{raw_h3_clause}` (court-circuit géométrique total sans jointure ni `ST_Intersection`).
-     6. `v_clip_intersected` : `LEFT JOIN distinct_cells c ON u.h3_cell = c.h3_cell` produisant `parts_wkb`.
-     7. `dumped` : déplie en lockstep `generate_subscripts(parts_wkb, 1) AS part_idx` et `ST_Multi(ST_GeomFromWKB(unnest(parts_wkb)))::GEOMETRY('EPSG:3812') AS geometry` **sans clause `WHERE` redondante** (évitant le `FilterPushdown` triple évaluation) et **sans `row_number() OVER (PARTITION BY ...)`** (zéro buffer de fenêtrage).
-     8. `SELECT` final : projette `(entity_id || '_' || printf('%x', h3_cell) || '_' || CAST(part_idx AS VARCHAR))::VARCHAR AS id`, `entity_id`, `h3_cell`, `geometry`, `theme`, `type`, `version`, `has_name`, `misc {clip_h3_clause}` depuis `dumped`.
-
----
-
-## 3. Chantier 3 — Synchronisation des 7 Couches SSOT (`Pipeline YAML`, `Specs YAML <= 45L`, `Tests Pytest <= 250L`)
-
-1. **`docs/v1.57/yaml/pipeline/build_entity_clipped_store.yaml` (`# VERSION ID: 05`)** :
-   - Ajouter dans `ini_keys` les 2 nouvelles clés de `config/ini/build_entity_clipped_store.ini` (requis par la bijection `INI <-> Pipeline YAML` de `tools/audit_workspace.py` et `test_GLOBAL_ARC_30_pipeline_ini_sync.py`) :
-     - `build_entity_clipped_store.lpt_waves_per_worker` (`tag: "[GLOBAL-ARC-48]"`, `description: "Nombre de vagues de micro-lots LPT par worker Spawn (4 -> 120 micro-lots triés par len(h3_res9) DESC)."`)
-     - `build_entity_clipped_store.p7_preclip_min_cells` (`tag: "[GLOBAL-ARC-23]"`, `description: "Seuil de cellules H3 actives (16) déclenchant le pré-découpage pyramidal par enveloppe parente H3 Res 7 avant dépliage."`)
-   - Mettre à jour `tasks` et `business_logic` pour documenter le tri LPT `ORDER BY len(h3_res9) DESC, id ASC`, le pré-découpage pyramidal `p7_tiles AS MATERIALIZED`, la purge des tableaux `BIGINT[]` parents sur `cell_cnt > 1` et le dépliage lockstep `generate_subscripts(parts_wkb, 1)`.
-2. **`docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_23.yaml` (`# VERSION ID: 05`, $\le 45\text{L}$)** :
-   - Ajouter `"build_entity_clipped_store"` dans `perimeters` ;
-   - Enrichir `description` et `implementation` pour mentionner le confinement mémoire du découpage H3 massif (pré-découpage pyramidal par enveloppe H3 Res 7 `p7_tiles` au-delà de `p7_preclip_min_cells`, projection `NULL::BIGINT[]` des résolutions enfants sur `cell_cnt > 1` et dépliage lockstep sans fenêtrage).
-3. **`docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_48.yaml` (`# VERSION ID: 12`, $\le 45\text{L}$)** :
-   - Enrichir `description` et `implementation` pour mentionner l'ordonnancement LPT `ORDER BY len(h3_res9) DESC, id ASC` et le multiplicateur de vagues `waves_per_worker` (`lpt_waves_per_worker = 4`) dans `BatchSpillMapReduceMixin.prepare_batch_spill_parquet()`.
-4. **`tests/global_arc/anti_oom/test_GLOBAL_ARC_23_massive_polygon.py` (`# VERSION ID: 02`, actuellement `[25 / 250]`, rester $\le 250\text{L}$, `1 def test_*`)** :
-   - Enrichir `test_GLOBAL_ARC_23_anti_oom_massive_polygon` *in-place* pour valider conjointement :
-     1. Le pré-découpage BBOX TOI au Stage 10 (`SpatialIndexingProcessor`) sur le polygone continental `mock_ocean` ;
-     2. Le découpage physique pyramidal H3 au Stage 11 (`EntityClippedStoreProcessor` + `ClipWorkerMixin.build_clip_chunk_sql`) sur un grand polygone `base_land_use` couvrant $> 20$ cellules H3 Res 9 (`[4.32, 50.79, 4.39, 50.84]`, `h3_resolutions=[8, 9, 10]`, `active_h3_resolution=9`, `p7_preclip_min_cells=4`) :
-        - Vérifier statiquement sur le SQL généré par `ClipWorkerMixin.build_clip_chunk_sql` la présence de `entity_p7_clusters`, `p7_tiles AS MATERIALIZED`, `NULL::BIGINT[] AS h3_res10`, `generate_subscripts(parts_wkb, 1) AS part_idx` et l'absence de `OVER (PARTITION BY` et de `WHERE parts_wkb IS NOT NULL` ;
-        - Vérifier dynamiquement après `EntityClippedStoreProcessor.process_feature` que tous les fragments générés (`> 20` fragments) sont des `MULTIPOLYGON` valides en `EPSG:3812` avec `len(h3_res8) == 1`, `len(h3_res9) == 1` et `1 <= len(h3_res10) < len(parent_res10)`.
-
----
-
-## 4. Chantier 4 — Validation QA (`4/4 OK`), Run Complet `hainaut` (`00` $\to$ `52`), Rapport `tmp/audit_report_lot11_hainaut_oom_clipping.md` & Commit Git
-
-1. Exécuter `python tools/sync_headers.py && make tree && make check-q` et vérifier l'obtention de **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
-2. Activer et exécuter le run complet **`hainaut`** sur l'intégralité du DAG (`00` $\to$ `52`) :
-   ```bash
-   make activate aliases="0-100" toi="hainaut" dataset="hainaut" && make etl
-   ```
-   - Vérifier que les 20 étapes du DAG (`00_ingest_overture_transit` $\to$ `52_build_wide_feature_table_res12`), et en particulier `11_build_entity_clipped_store` sur `base_land_use` (`227 204` polygones), `buildings_building` (`2 903 010` bâtiments), `base_water` (`60 017` entités) et `transportation_segment` (`525 538` segments), se terminent avec succès sans aucune erreur OOM.
-   - Inspecter exclusivement les rapports ASCII individuels `data/runs/ISO_*_hainaut_hainaut/**/reports/*.txt` et interroger les `.parquet` via DuckDB en lecture seule (sans jamais lire `tmp/validation_ISO_*.txt` ni `tmp/export_*.txt`).
-3. Rédiger le rapport exhaustif **`tmp/audit_report_lot11_hainaut_oom_clipping.md`** (`<!-- tmp/audit_report_lot11_hainaut_oom_clipping.md -->` / `<!-- VERSION ID: 01 -->`) contenant :
-   - Le diagnostic racine des 5 facteurs d'amplification mémoire sur `ISO_20261119T092726_2026-10-21.0_hainaut_hainaut` (`12.84 GB` de tableaux `BIGINT[]` dupliqués sur le polygone `6d54ca5c-9ce6-36bc-87ec-51e05f3f3e1e` de `1 236.58 km²` / `14 220` cellules Res 9 / `96 454` cellules Res 10) ;
-   - Le bilan technique de l'architecture corrective (pré-découpage pyramidal `p7_tiles AS MATERIALIZED`, purge des `BIGINT[]` parents, suppression de la triple évaluation `FilterPushdown`, dépliage lockstep `generate_subscripts` sans fenêtrage et micro-batching LPT `120` lots sur `30` workers) ;
-   - Les métriques complètes (temps par étape, volumétrie Parquet et pic RAM/CPU Docker) du run complet `hainaut` (`00` $\to$ `52`) ;
-   - La table des fichiers modifiés avec leurs budgets de lignes finaux (`[NL / MAXL]`) et le statut **`4/4 OK`** de `make check-q`.
-4. Relancer `python tools/sync_headers.py && make tree && make check-q` (**`4/4 OK`**) et effectuer le commit Git propre sur la branche active (`git add -A && git commit -m "fix(clip): resolve Stage 11 Hainaut DuckDB worker OOM via H3 Res 7 envelope pyramid pre-clipping and LPT micro-batching [Lot 11]"`).
+   - Inspecter la Time Capsule générée `data/runs/ISO_*_uccle_churchill_uccle_churchill` pour vérifier :
+     1. La présence et le contenu de `logs/telemetry.sqlite` (toutes les 19 étapes actives `00` $\to$ `52` présentes dans `SELECT stage_id, COUNT(*) FROM heartbeats GROUP BY stage_id`) ;
+     2. L'absence totale de lignes `[HEARTBEAT` dans `execution_*.log` et la présence pour chacune des 19 étapes de la ligne `[TELEMETRY START]` et du bloc `[TELEMETRY SUMMARY]` (`min`, `max`, `mean`, `std` sur `geo-etl`, `valhalla`, `valhalla-2`).
+   - Rédiger le rapport exhaustif **`tmp/audit_report_lot13_telemetry_sqlite.md`** (`<!-- tmp/audit_report_lot13_telemetry_sqlite.md -->` / `<!-- VERSION ID: 01 -->`), relancer `python tools/sync_headers.py && make tree && make check-q` (**`4/4 OK`**) et commiter (`git add -A && git commit -m "feat(telemetry): embed per-run SQLite WAL 3-container telemetry across all DAG stages, declutter execution log with min/max/mean/std summaries, and raise agy_run timeout to 14400s [Lot 13]"`).
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 
 ================================================================================
-🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — LOT 11, LOT 10 & GUIDES
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
 ================================================================================
 Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes et le contrôle QA global (`4/4 OK`) :
 
 | OM | Périmètre | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Livrable de Clôture |
 | :--- | :--- | :--- | :--- | :--- |
+| **`lot13_telemetry_sqlite`** | `core/telemetry_docker.py` + `core/utils/execution/` + `core/utils/logging/` + `core/utils/dag/` + `core/base_processor.py` + `executors/base_executor.py` + `tools/agy_run.py` + `config/nights_missions/00_defaults.yaml` + `makefiles/01_pipeline_devex.mk` + `docs/v1.57/yaml/specs/` + `tests/` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="GLOBAL_ARC_46 or TOOL_DEVEX_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or GLOBAL_ARC_35"` | `make activate aliases="0-100" toi="uccle_churchill" dataset="uccle_churchill" && make etl` + `tmp/audit_report_lot13_telemetry_sqlite.md` |
+| **`lot12_valhalla_perf`** | `core/sql/route_valhalla_sparse_res11/` + `core/sql/probe_regional_macro_routes/` + `core/logic_route_valhalla_sparse_res11.py` + `core/logic_probe_regional_macro_routes.py` + `core/mixins/` + `core/base_processor.py` + `core/utils/execution/exec_perf_logger.py` + `config/ini/` + `docs/v1.57/yaml/` + `tests/reg/valhalla/` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="REG_VAL_05 or REG_VAL_06 or REG_VAL_07 or REG_VAL_08 or GLOBAL_ARC_23 or GLOBAL_ARC_30 or GLOBAL_ARC_46"` | `make activate aliases="0-100" toi="hainaut" dataset="hainaut" && make etl` + `tmp/audit_report_lot12_valhalla_perf.md` |
 | **`lot11_hainaut_oom_clipping`** | `core/sql/build_entity_clipped_store/` + `core/mixins/` + `core/logic_build_entity_clipped_store.py` + `config/ini/` + `docs/v1.57/yaml/` + `tests/` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="GLOBAL_ARC_23 or REG_H3_SCH_01 or GLOBAL_ARC_30 or GLOBAL_ARC_48"` | `make activate aliases="0-100" toi="hainaut" dataset="hainaut" && make etl` + `tmp/audit_report_lot11_hainaut_oom_clipping.md` |
 | **`lot10b_ssot_ast_alignment`** | `docs/v1.57/yaml/` + `config/` + `tools/audit_workspace.py` + `tests/` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="GLOBAL_ARC_30 or GLOBAL_ARC_31 or REG_WIDE_02 or REG_VAL_05 or REG_SUPER_02"` | `tmp/audit_report_lot10b_ssot_ast_alignment.md` |
 | **`lot10a_agy_nohup_native`** | `tools/agy_run.py` + `makefiles/01_pipeline_devex.mk` + `TOOL_DEVEX_04.yaml` + `tests/tool/night_auditor/` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="TOOL_DEVEX_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `tmp/audit_report_lot10a_agy_nohup_native.md` |

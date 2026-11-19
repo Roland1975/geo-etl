@@ -1,5 +1,5 @@
 -- core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql
--- VERSION ID: 06
+-- VERSION ID: 07
 -- [REG-VAL-05], [REG-VAL-06], [REG-VAL-07], [REG-VAL-08], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] H3 Res 9 parent representative anchors and K-NN regional macro targets.
 
 CREATE OR REPLACE TEMP TABLE tmp_macro_sampled_parents AS
@@ -69,23 +69,48 @@ CREATE OR REPLACE TEMP TABLE tmp_macro_srcs_flat AS
 SELECT block_res8, parent_res9, origin_res11, lon, lat FROM tmp_macro_sampled_parents ORDER BY block_res8 ASC, parent_res9 ASC;
 
 CREATE OR REPLACE TEMP TABLE tmp_macro_tgts_flat AS
-WITH best_ent_anchor AS (
-    SELECT p.block_res8, p.parent_res9, e.quota_group_slug, e.tuple_slug, e.entity_id, e.target_res11, e.lon, e.lat,
+WITH blk_c AS (
+    SELECT block_res8, AVG(x_3812) AS bx, AVG(y_3812) AS by,
+        CAST(FLOOR(AVG(x_3812) / 15000.0) AS INTEGER) AS gx, CAST(FLOOR(AVG(y_3812) / 15000.0) AS INTEGER) AS gy
+    FROM tmp_macro_sampled_parents GROUP BY 1
+),
+blk_grid AS (
+    SELECT bc.block_res8, bc.bx, bc.by, bc.gx + dx.x AS gx, bc.gy + dy.y AS gy
+    FROM blk_c bc, (VALUES (-1), (0), (1)) dx(x), (VALUES (-1), (0), (1)) dy(y)
+),
+grp_cnt AS (SELECT quota_group_slug, COUNT(*) AS n_rows FROM tmp_macro_entity_targets GROUP BY 1),
+e_prep AS (
+    SELECT e.*, (g.n_rows > 2000) AS is_dense_grp,
+        CAST(FLOOR(e.x_3812 / 15000.0) AS INTEGER) AS gx, CAST(FLOOR(e.y_3812 / 15000.0) AS INTEGER) AS gy
+    FROM tmp_macro_entity_targets e JOIN grp_cnt g USING (quota_group_slug)
+),
+raw_cands AS (
+    SELECT bc.block_res8, e.quota_group_slug, e.tuple_slug, e.entity_id, e.target_res11, e.lon, e.lat,
         e.knn_quota, e.knn_safety_margin, e.elig_walk, e.elig_bike, e.elig_auto,
-        (e.x_3812 - p.x_3812)*(e.x_3812 - p.x_3812) + (e.y_3812 - p.y_3812)*(e.y_3812 - p.y_3812) AS d2
-    FROM tmp_macro_sampled_parents p CROSS JOIN tmp_macro_entity_targets e
-    QUALIFY row_number() OVER (PARTITION BY p.parent_res9, e.quota_group_slug, e.entity_id ORDER BY d2 ASC, e.target_res11 ASC) = 1
+        (e.x_3812 - bc.bx)*(e.x_3812 - bc.bx) + (e.y_3812 - bc.by)*(e.y_3812 - bc.by) AS d2
+    FROM blk_grid bc JOIN e_prep e ON e.is_dense_grp AND e.gx = bc.gx AND e.gy = bc.gy
+    UNION ALL
+    SELECT bc.block_res8, e.quota_group_slug, e.tuple_slug, e.entity_id, e.target_res11, e.lon, e.lat,
+        e.knn_quota, e.knn_safety_margin, e.elig_walk, e.elig_bike, e.elig_auto,
+        (e.x_3812 - bc.bx)*(e.x_3812 - bc.bx) + (e.y_3812 - bc.by)*(e.y_3812 - bc.by) AS d2
+    FROM blk_c bc JOIN e_prep e ON NOT e.is_dense_grp
+),
+best_ent_anchor AS (
+    SELECT * FROM raw_cands
+    QUALIFY row_number() OVER (PARTITION BY block_res8, quota_group_slug, entity_id ORDER BY d2 ASC, target_res11 ASC) = 1
 ),
 dedup_grp_anchor AS (
     SELECT * FROM best_ent_anchor
-    QUALIFY row_number() OVER (PARTITION BY parent_res9, quota_group_slug, target_res11 ORDER BY d2 ASC, entity_id ASC) = 1
+    QUALIFY row_number() OVER (PARTITION BY block_res8, quota_group_slug, target_res11 ORDER BY d2 ASC, entity_id ASC) = 1
 ),
-knn_per_r9 AS (
+knn_per_blk AS (
     SELECT * FROM dedup_grp_anchor
-    QUALIFY row_number() OVER (PARTITION BY parent_res9, quota_group_slug ORDER BY d2 ASC, target_res11 ASC) <= knn_quota + knn_safety_margin
+    QUALIFY row_number() OVER (PARTITION BY block_res8, quota_group_slug ORDER BY d2 ASC, target_res11 ASC) <= knn_quota + knn_safety_margin
 )
-SELECT block_res8::BIGINT AS block_res8, target_res11::BIGINT AS target_res11,
-    FIRST(lon)::DOUBLE AS lon, FIRST(lat)::DOUBLE AS lat,
-    BOOL_OR(elig_walk)::BOOLEAN AS elig_walk, BOOL_OR(elig_bike)::BOOLEAN AS elig_bike, BOOL_OR(elig_auto)::BOOLEAN AS elig_auto
-FROM knn_per_r9 GROUP BY 1, 2
+SELECT block_res8::BIGINT AS block_res8, target_res11::BIGINT AS target_res11, FIRST(lon)::DOUBLE AS lon, FIRST(lat)::DOUBLE AS lat,
+    BOOL_OR(elig_walk AND d2 <= {max_walk_d2})::BOOLEAN AS elig_walk,
+    BOOL_OR(elig_bike AND d2 <= {max_bike_d2})::BOOLEAN AS elig_bike,
+    BOOL_OR(elig_auto)::BOOLEAN AS elig_auto
+FROM knn_per_blk GROUP BY 1, 2
+HAVING BOOL_OR(elig_walk AND d2 <= {max_walk_d2}) OR BOOL_OR(elig_bike AND d2 <= {max_bike_d2}) OR BOOL_OR(elig_auto)
 ORDER BY block_res8 ASC, MIN(d2) ASC, target_res11 ASC;

@@ -1,5 +1,5 @@
 -- core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql
--- VERSION ID: 02
+-- VERSION ID: 03
 -- [REG-VAL-05], [REG-VAL-06], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Materializes macro_edges_res9 and transit_hub_probes_res9 sorted by parent_res9.
 
 CREATE OR REPLACE TABLE {out_macro_edges_table} AS
@@ -63,15 +63,25 @@ WHERE (a.mode = 'pedestrian' AND e.elig_walk)
 ORDER BY a.parent_res9 ASC, a.target_res11 ASC, a.mode ASC, e.entity_id ASC;
 
 CREATE OR REPLACE TABLE {out_probes_table} AS
-WITH stop_access AS (
+WITH stops_grid AS (
+    SELECT t.tuple_slug, t.x_3812, t.y_3812,
+        CAST(FLOOR(t.x_3812 / 3000.0) AS INTEGER) AS gx, CAST(FLOOR(t.y_3812 / 3000.0) AS INTEGER) AS gy
+    FROM {targets_0d_expr} t WHERE starts_with(t.tuple_slug, 'stop_')
+),
+parents_grid AS (
+    SELECT p.parent_res9, p.x_3812, p.y_3812,
+        CAST(FLOOR(p.x_3812 / 3000.0) AS INTEGER) + dx.x AS gx, CAST(FLOOR(p.y_3812 / 3000.0) AS INTEGER) + dy.y AS gy
+    FROM tmp_macro_sampled_parents p, (VALUES (-1), (0), (1)) dx(x), (VALUES (-1), (0), (1)) dy(y)
+),
+stop_access AS (
     SELECT
         p.parent_res9,
         MIN(SQRT((p.x_3812 - t.x_3812)*(p.x_3812 - t.x_3812) + (p.y_3812 - t.y_3812)*(p.y_3812 - t.y_3812)) / 1.33)
-            FILTER (WHERE starts_with(t.tuple_slug, 'stop_') AND (ends_with(t.tuple_slug, '__stop_tram') OR ends_with(t.tuple_slug, '__stop_metro') OR ends_with(t.tuple_slug, '__stop_rail'))) AS walk_tram_s,
+            FILTER (WHERE ends_with(t.tuple_slug, '__stop_tram') OR ends_with(t.tuple_slug, '__stop_metro') OR ends_with(t.tuple_slug, '__stop_rail')) AS walk_tram_s,
         MIN(SQRT((p.x_3812 - t.x_3812)*(p.x_3812 - t.x_3812) + (p.y_3812 - t.y_3812)*(p.y_3812 - t.y_3812)) / 1.33)
-            FILTER (WHERE starts_with(t.tuple_slug, 'stop_') AND ends_with(t.tuple_slug, '__stop_bus')) AS walk_bus_s
-    FROM tmp_macro_sampled_parents p
-    LEFT JOIN {targets_0d_expr} t ON starts_with(t.tuple_slug, 'stop_')
+            FILTER (WHERE ends_with(t.tuple_slug, '__stop_bus')) AS walk_bus_s
+    FROM parents_grid p
+    JOIN stops_grid t ON p.gx = t.gx AND p.gy = t.gy
     GROUP BY 1
 ),
 synthesized AS (

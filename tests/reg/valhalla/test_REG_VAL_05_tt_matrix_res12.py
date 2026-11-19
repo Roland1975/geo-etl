@@ -1,11 +1,12 @@
 # tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py
-# VERSION ID: 14
+# VERSION ID: 15
 
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 import h3
 
+from core.base_processor import BaseProcessor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import get_stage_run_dir
 from executors.exec_build_pyramid_poles_nms import run as run_build_pyramid_poles_nms
@@ -146,8 +147,26 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         assert "h3_to_parent_macro(o.origin_res11, 7) = h3_to_parent_macro(e.cell_h3, 7)" in sql_25
         assert "rural_max_origins_res8" in sql_25 and "is_rural_block" in sql_25
         sql_35 = Path("core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql").read_text(encoding="utf-8")
-        assert "ABS(u.lat - bc.b_lat) <= 0.35" in sql_35
+        assert "tmp_sparse_blk_knn_cands" in sql_35 and "ABS(u.lat - bc.b_lat) <= 0.35" in sql_35
+        assert "{max_walk_d2}" in sql_35 and "{max_bike_d2}" in sql_35 and "{max_auto_d2}" in sql_35
+        mixin_35 = Path("core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py").read_text(encoding="utf-8")
+        assert "CROSS JOIN tmp_unified_entity_targets" not in mixin_35
+        sql_36_1 = Path("core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql").read_text(encoding="utf-8")
+        assert "CROSS JOIN tmp_macro_entity_targets" not in sql_36_1
+        assert "{max_walk_d2}" in sql_36_1 and "{max_bike_d2}" in sql_36_1
+        sql_36_2 = Path("core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql").read_text(encoding="utf-8")
+        assert "LEFT JOIN {targets_0d_expr} t ON starts_with(t.tuple_slug, 'stop_')" not in sql_36_2
+        assert "stops_grid" in sql_36_2 and "parents_grid" in sql_36_2
         sql_38 = Path("core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql").read_text(encoding="utf-8")
         assert sql_38.count("cat_key IN ('edu_higher_university', 'hospital') AND rk = 1") == 2
         assert sql_38.count("cat_key IN ('major_park', 'nms_n2_leisure_green_culture') AND rk = 1") == 2
         assert "COALESCE(p.n3_uc_tc1, 1800)" in sql_38 and "COALESCE(p.ho_tc1, 1800)" in sql_38
+
+        custom_spill = self.tmp_path / "custom_spill_dir"
+        cfg_spill = dict(self.config)
+        cfg_spill["engine.temp_dir"] = custom_spill.as_posix()
+        proc_spill = BaseProcessor(self.db, config=cfg_spill, load_spatial=False)
+        ws_root, ws_chunks = proc_spill.create_temp_workspace("spill_check")
+        assert ws_root.parent == custom_spill and ws_chunks.is_dir()
+        proc_spill.cleanup()
+        assert not ws_root.exists()

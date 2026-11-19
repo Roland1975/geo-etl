@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # tools/agy_run.py
-# VERSION ID: 10
+# VERSION ID: 11
 """Non-interactive PTY runner for Antigravity CLI (`agy --dangerously-skip-permissions`)."""
 
 import argparse, fcntl, os, pty, re, select, shutil, signal, struct, subprocess, sys, termios, time
@@ -13,7 +13,7 @@ from tools.export_codebase import sync_repo_tree
 from tools.mixins.night_auditor.mixin_night_pty_filter import NightPtyFilterMixin
 
 DEFAULT_AGY_MODEL, DEFAULT_AGY_EFFORT = "gemini-4-argon-high", "high"
-DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT, MAX_AUTO_CONTINUATIONS = 900.0, 7200.0, 3
+DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT, MAX_AUTO_CONTINUATIONS = 1800.0, 14400.0, 3
 VALID_EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 _VER_DIR_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$")
 _MODEL_ACTIVITY_RE = re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Generating|Working)\b|esc to cancel")
@@ -227,15 +227,15 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     return log_path
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    epilog = "Examples:\n  make agy-inv om=om6 draft=tmp/draft_om6.md [bg=1] [model=gemini-4-argon-high] [timeout=7200] [idle_timeout=900]\n  make agy-run om=om6 [bg=1] [model=gemini-4-argon-high] [timeout=7200] [idle_timeout=900]\n  make agy-tail\n  make agy-stop\n"
+    epilog = "Examples:\n  make agy-inv om=om6 draft=tmp/draft_om6.md [bg=1] [model=gemini-4-argon-high] [timeout=14400] [idle_timeout=1800]\n  make agy-run om=om6 [bg=1] [model=gemini-4-argon-high] [timeout=14400] [idle_timeout=1800]\n  make agy-tail\n  make agy-stop\n"
     parser = argparse.ArgumentParser(description="Non-interactive PTY runner for Antigravity CLI (inv / run workflows).", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=epilog)
     parser.add_argument("mode", choices=("inv", "run"), help="Workflow phase: 'inv' or 'run'.")
     parser.add_argument("--om", required=True, type=str, help="Short mission identifier (e.g. om6, om_tool_agy).")
     parser.add_argument("--draft-file", default=None, type=str, help="Path to draft file (required when mode='inv').")
     parser.add_argument("--model", default=DEFAULT_AGY_MODEL, type=str, help="AGY model (default: gemini-4-argon-high).")
     parser.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), help="Reasoning effort override.")
-    parser.add_argument("--timeout", default=None, type=float, help="Global safety timeout in seconds (overrides AGY_TIMEOUT, default: 7200.0).")
-    parser.add_argument("--idle-timeout", default=None, type=float, help="Inactivity timeout in seconds (overrides AGY_IDLE_TIMEOUT, default: 900.0).")
+    parser.add_argument("--timeout", default=None, type=float, help="Global safety timeout in seconds (overrides AGY_TIMEOUT, default: 14400.0).")
+    parser.add_argument("--idle-timeout", default=None, type=float, help="Inactivity timeout in seconds (overrides AGY_IDLE_TIMEOUT, default: 1800.0).")
     return parser
 
 def main(argv: Optional[List[str]] = None) -> int:
