@@ -1,12 +1,76 @@
 -- core/sql/build_entity_clipped_store/01_clip_and_dump.sql
--- VERSION ID: 01
--- [GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-37] & [REG-GEO-04] Unnests multi-cell entities, intersects against H3 boundaries, and dumps valid multipart fragments.
+-- VERSION ID: 02
+-- [GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-23], [GLOBAL-ARC-37], [GLOBAL-ARC-49] & [REG-GEO-04] H3 Res 7 envelope pyramid pre-clipping & lockstep multipart dump.
 
-WITH unnested_entities AS (
+WITH raw_multi_cells AS (
     SELECT
         id AS entity_id,
         len({target_h3_col}) AS cell_cnt,
-        unnest({target_h3_col})::BIGINT AS h3_cell,
+        unnest(list_distinct({target_h3_col}))::BIGINT AS h3_cell
+    FROM {prepped_expr}
+    WHERE batch_id IN ({batch_ids_str}) AND len({target_h3_col}) > 1
+),
+distinct_cells AS (
+    SELECT
+        h3_cell,
+        h3_to_parent_macro(h3_cell, {p7_res}) AS p7_cell,
+        ST_Transform(ST_GeomFromText(h3_to_polygon_wkt(h3_cell)), 'OGC:CRS84', 'EPSG:3812', true) AS cell_geom_3812
+    FROM (SELECT DISTINCT h3_cell FROM raw_multi_cells)
+),
+entity_p7_clusters AS (
+    SELECT
+        r.entity_id,
+        r.cell_cnt,
+        c.p7_cell,
+        list(r.h3_cell) AS p7_h3_cells,
+        ST_MakeEnvelope(
+            MIN(ST_XMin(c.cell_geom_3812)) - 1.0,
+            MIN(ST_YMin(c.cell_geom_3812)) - 1.0,
+            MAX(ST_XMax(c.cell_geom_3812)) + 1.0,
+            MAX(ST_YMax(c.cell_geom_3812)) + 1.0
+        ) AS p7_env_3812
+    FROM raw_multi_cells r
+    JOIN distinct_cells c ON r.h3_cell = c.h3_cell
+    GROUP BY r.entity_id, r.cell_cnt, c.p7_cell
+),
+p7_tiles AS MATERIALIZED (
+    SELECT
+        ep.entity_id,
+        ep.cell_cnt,
+        ep.p7_h3_cells,
+        CASE
+            WHEN ep.cell_cnt > {p7_preclip_min_cells} THEN ST_Intersection(src.geometry, ep.p7_env_3812)
+            ELSE src.geometry
+        END AS tile_geom,
+        CASE
+            WHEN '{strategy}' != 'mixed' THEN '{strategy}'
+            WHEN ST_GeometryType(src.geometry) IN ('POLYGON', 'MULTIPOLYGON') THEN 'polygon'
+            WHEN ST_GeometryType(src.geometry) IN ('LINESTRING', 'MULTILINESTRING') THEN 'line'
+            ELSE 'point'
+        END AS eff_strategy,
+        src.theme, src.type, src.version, src.has_name, src.misc
+    FROM entity_p7_clusters ep
+    JOIN (
+        SELECT id, geometry, theme, type, version, {has_name_in}, misc
+        FROM {prepped_expr}
+        WHERE batch_id IN ({batch_ids_str}) AND len({target_h3_col}) > 1
+    ) src ON src.id = ep.entity_id
+),
+unnested_entities AS (
+    SELECT
+        entity_id,
+        cell_cnt,
+        unnest(p7_h3_cells)::BIGINT AS h3_cell,
+        tile_geom AS geometry,
+        eff_strategy,
+        theme, type, version, has_name, misc {null_h3_clause}
+    FROM p7_tiles
+    WHERE tile_geom IS NOT NULL AND ST_IsEmpty(tile_geom) = FALSE
+    UNION ALL
+    SELECT
+        id AS entity_id,
+        1 AS cell_cnt,
+        {target_h3_col}[1]::BIGINT AS h3_cell,
         geometry,
         CASE
             WHEN '{strategy}' != 'mixed' THEN '{strategy}'
@@ -16,14 +80,7 @@ WITH unnested_entities AS (
         END AS eff_strategy,
         theme, type, version, {has_name_in}, misc {raw_h3_clause}
     FROM {prepped_expr}
-    WHERE batch_id IN ({batch_ids_str})
-),
-distinct_cells AS (
-    SELECT DISTINCT
-        h3_cell,
-        ST_Transform(ST_GeomFromText(h3_to_polygon_wkt(h3_cell)), 'OGC:CRS84', 'EPSG:3812', true) AS cell_geom_3812
-    FROM unnested_entities
-    WHERE cell_cnt > 1
+    WHERE batch_id IN ({batch_ids_str}) AND len({target_h3_col}) = 1
 ),
 v_clip_intersected AS (
     SELECT
@@ -39,19 +96,10 @@ v_clip_intersected AS (
 dumped AS (
     SELECT
         entity_id, cell_cnt, h3_cell,
-        ST_GeomFromWKB(unnest(parts_wkb)) AS part_geom,
+        generate_subscripts(parts_wkb, 1) AS part_idx,
+        ST_Multi(ST_GeomFromWKB(unnest(parts_wkb)))::GEOMETRY('EPSG:3812') AS geometry,
         theme, type, version, has_name, misc {raw_h3_clause}
     FROM v_clip_intersected
-    WHERE parts_wkb IS NOT NULL AND len(parts_wkb) > 0
-),
-numbered AS (
-    SELECT
-        entity_id, cell_cnt, h3_cell,
-        row_number() OVER (PARTITION BY entity_id, h3_cell) AS part_idx,
-        ST_Multi(part_geom)::GEOMETRY('EPSG:3812') AS geometry,
-        theme, type, version, has_name, misc {raw_h3_clause}
-    FROM dumped
-    WHERE part_geom IS NOT NULL AND ST_IsEmpty(part_geom) = FALSE
 )
 SELECT
     (entity_id || '_' || printf('%x', h3_cell) || '_' || CAST(part_idx AS VARCHAR))::VARCHAR AS id,
@@ -63,4 +111,4 @@ SELECT
     version::INTEGER AS version,
     has_name::BOOLEAN AS has_name,
     misc {clip_h3_clause}
-FROM numbered
+FROM dumped

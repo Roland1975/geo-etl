@@ -1,5 +1,5 @@
 # core/engine.py
-# VERSION ID: 14
+# VERSION ID: 15
 
 import logging
 from pathlib import Path
@@ -82,6 +82,7 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
     """[GLOBAL-ARC-1], [GLOBAL-ARC-10], [GLOBAL-ARC-23] & [GLOBAL-ARC-42] Connection factory."""
     global _SPATIAL_INSTALLED
     conn = duckdb.connect(":memory:")
+    conn.execute("PRAGMA preserve_insertion_order=false")
     thread_temp_dir: Optional[Path] = None
     try:
         if str(config["engine.mode"]).lower() == "disk":

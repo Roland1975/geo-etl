@@ -1,5 +1,5 @@
 # core/mixins/build_entity_clipped_store/mixin_clip_worker.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from pathlib import Path
 from typing import List
@@ -10,7 +10,7 @@ _CLIP_SQL_FILE = Path("core/sql/build_entity_clipped_store/01_clip_and_dump.sql"
 
 
 class ClipWorkerMixin:
-    """[GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-31] & [REG-GEO-04] Physical H3 clip chunk SQL builder mixin[cite: 1]."""
+    """[GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-23], [GLOBAL-ARC-31] & [REG-GEO-04] Physical H3 clip chunk SQL builder mixin."""
 
     @staticmethod
     def build_clip_chunk_sql(
@@ -21,10 +21,14 @@ class ClipWorkerMixin:
         active_h3_resolution: int,
         target_h3_col: str,
         cols: List[str],
+        p7_preclip_min_cells: int = 16,
     ) -> str:
         batch_ids_str = ", ".join(str(b) for b in batch_ids)
-        raw_h3 = ", ".join([f"h3_res{r}" for r in h3_resolutions if f"h3_res{r}" in cols])
-        u_h3 = ", ".join([f"u.h3_res{r} AS h3_res{r}" for r in h3_resolutions if f"h3_res{r}" in cols])
+        child_res = [r for r in h3_resolutions if r > active_h3_resolution and f"h3_res{r}" in cols]
+        raw_h3 = ", ".join([f"h3_res{r}" for r in child_res])
+        u_h3 = ", ".join([f"u.h3_res{r} AS h3_res{r}" for r in child_res])
+        null_h3 = ", ".join([f"NULL::BIGINT[] AS h3_res{r}" for r in child_res])
+        p7_res = max(0, int(active_h3_resolution) - 2)
         has_name_in = (
             "COALESCE(has_name, FALSE)::BOOLEAN AS has_name"
             if "has_name" in cols
@@ -72,6 +76,9 @@ class ClipWorkerMixin:
             target_h3_col=target_h3_col,
             strategy=strategy,
             has_name_in=has_name_in,
+            p7_res=p7_res,
+            p7_preclip_min_cells=int(p7_preclip_min_cells),
+            null_h3_clause=(", " + null_h3 if null_h3 else ""),
             raw_h3_clause=(", " + raw_h3 if raw_h3 else ""),
             u_h3_clause=(", " + u_h3 if u_h3 else ""),
             clip_h3_clause=(", " + clip_h3_proj if clip_h3_proj else ""),

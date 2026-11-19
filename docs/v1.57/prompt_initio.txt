@@ -1,7 +1,7 @@
 # docs/v1.57/prompt_initio.txt
-# VERSION ID: 47
+# VERSION ID: 48
 ================================================================================
-[ META-PROMPT INITIO : LOT 10B (`lot10b_ssot_ast_alignment`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
+[ META-PROMPT INITIO : LOT 11 (`lot11_hainaut_oom_clipping`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
 
@@ -10,213 +10,156 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-# ORDRE DE MISSION — LOT 10B (`lot10b_ssot_ast_alignment`) : RÉCONCILIATION INTÉGRALE DES 7 COUCHES (`INI` / `CSV` / `CONTRATS` / `SPECS` / `TAGS` / `CODE` / `TESTS`) & BÉTONNAGE AST (`v1.57`)
+# ORDRE DE MISSION — LOT 11 (`lot11_hainaut_oom_clipping`) : ÉRADICATION DE L'OOM DUCKDB WORKER (`2.7 GiB`) AU STAGE 11 (`build_entity_clipped_store`) SUR `hainaut` (`base_land_use`) via PRÉ-DÉCOUPAGE PYRAMIDAL H3 RES 7, PURGE DES TABLEAUX `BIGINT[]` DUPLIQUÉS & MICRO-BATCHING LPT (`v1.57`)
 
-## 0. Référentiel, Source de Vérité & Contraintes Impératives
+## 0. Référentiel, Diagnostic Empirique (`ISO_20261119T092726`) & Contraintes Impératives
 1. **Détection dynamique de version** : utiliser systématiquement `docs/v1.57/` (`docs/v${VERSION}/` via `get_latest_doc_version()` / `detect_latest_version()`), sans jamais coder en dur un numéro de version dans le code ou les tests.
-2. **Objectif fonctionnel (`[GLOBAL-ARC-24]`, `[GLOBAL-ARC-25]`, `[GLOBAL-ARC-27]`, `[GLOBAL-ARC-28]`, `[GLOBAL-ARC-30]`, `[GLOBAL-ARC-31]`, `[REG-VAL-05]`, `[REG-VAL-08]`, `[REG-SUPER-01]`, `[REG-SUPER-02]`, `[REG-WIDE-01]`, `[REG-WIDE-02]`)** :
-   - Réaligner à **100 %** les **7 couches de vérité du dépôt** (`1. INI`, `2. CSV`, `3. Contrats Parquet`, `4. Pipeline & Specs YAML`, `5. Tags`, `6. Code & SQL`, `7. Tests Pytest`) après les Lots 9A..9E, `lot10a_agy_nohup_native` et la série des 23 guides `docs/guides/01..23_*.md`.
-   - Assainir l'AST Python (`config/`, `core/`, `executors/`, `tools/`, `tests/`), purger les imports orphelins et le code/constantes pré-Lot 9, combler la couverture unitaire sur les invariants Lot 9E (`[CRITIQUE-01..03]`, `[MAJEUR-01..05]`) et verrouiller la cohérence croisée des 7 couches dans l'auditeur statique `tools/audit_workspace.py` (`tools/mixins/audit_workspace/mixin_stem_ast_auditor.py`) et la suite `tests/global_arc/ssot_sync/`.
+2. **Diagnostic Empirique DuckDB sur la Time Capsule `data/runs/ISO_20261119T092726_2026-10-21.0_hainaut_hainaut`** :
+   - Lors de la campagne de validation provinciale/régionale BE post-Lot 10B (`leuven` validé `00 -> 52` en `153s`, `arlon` validé `00 -> 52` en `66s`), le run `hainaut` a franchi `00_ingest_overture_transit` (`10.0s`) et `10_build_entity_store` (`71.4s`, `6 150 979` entités), puis `addresses_address` au Stage 11 en `2.66s` (`2 167 975` fragments), avant d'avorter au Stage 11 (`11_build_entity_clipped_store`) après `8.14s` sur `base_land_use` (`227 204` polygones, `30` workers `spawn`) avec :
+     `[GLOBAL-ARC-27] Critical Error in Spawn Process Worker: Out of Memory Error: failed to allocate data of size 16.0 MiB (2.7 GiB/2.7 GiB used)` dans `EntityClippedStoreProcessor._process_chunk` (`core/logic_build_entity_clipped_store.py:55`).
+   - L'audit DuckDB en lecture seule des Parquets du Stage 10 de `ISO_20261119T092726_2026-10-21.0_hainaut_hainaut` met en évidence une asymétrie géométrique extrême sur `base_land_use.parquet` par rapport à `buildings_building.parquet` (`2 903 010` lignes, `max(len(h3_res9)) = 9`, `max(ST_NPoints) = 354`), `base_water.parquet` (`60 017` lignes, `max(len(h3_res9)) = 178`, `max(ST_NPoints) = 1 377`) et `transportation_segment.parquet` (`525 538` lignes, `max(len(h3_res9)) = 313`) :
+     - `base_land_use.parquet` contient `227 204` polygones (`133 279` multi-cellules Res 9, `647 032` paires `(entity, h3_res9)`), dominés par des parcs naturels régionaux et nationaux géants :
+       1. `id = '6d54ca5c-9ce6-36bc-87ec-51e05f3f3e1e'` (`protected_landscape_seascape`, `1 236.58 km²`) : **`14 220` cellules `h3_res9`**, **`96 454` cellules `h3_res10`**, **`10 125` sommets** (`162 KB` WKB) ;
+       2. `id = 'e8bbfc26-c332-3684-9255-2ad63679c694'` (`national_park`, `226.94 km²`) : **`3 174` cellules `h3_res9`**, **`19 457` cellules `h3_res10`**, **`22 499` sommets** (`360 KB` WKB) ;
+       3. `id = '33403609-6077-38ec-8199-f31c37538b6c'` (`494.12 km²`, `5 817` cellules `h3_res9`, `39 036` cellules `h3_res10`, `5 362` sommets), `id = '3fff6988-a9a7-3f58-ae41-bacd644453aa'` (`468.62 km²`, `5 511` cellules `h3_res9`, `37 056` cellules `h3_res10`, `5 500` sommets), `id = 'd808e905-787e-36f7-a67f-74883a4a60d3'` (`471.25 km²`, `5 341` cellules `h3_res9`, `36 336` cellules `h3_res10`, `1 860` sommets).
+   - Cinq défauts structurels cumulés dans `mixin_clip_worker.py`, `01_clip_and_dump.sql`, `mixin_batch_spill.py` et `logic_build_entity_clipped_store.py` provoquent l'explosion mémoire (`> 12.84 GB` sur un seul worker pour un plafond isolé de `3 GB` = `2.7 GiB`) :
+     1. **Duplication quadratique $O(N_{\text{res9}} \times N_{\text{res10}})$ des tableaux `BIGINT[]` parents après `UNNEST` (`12.84 GB` sur un seul polygone, `20.94 GB` sur `base_land_use`)** : `ClipWorkerMixin.build_clip_chunk_sql` projette `h3_res8`, `h3_res9` et `h3_res10` dans `raw_h3_clause` et `u_h3_clause` à travers `unnested_entities`, `v_clip_intersected`, `dumped` et `numbered`. Or `h3_res8` (`r < active_h3_resolution`) et `h3_res9` (`r == active_h3_resolution`) sont recalculés uniquement à partir du scalaire `h3_cell`, et `h3_res10` (`r > active_h3_resolution`) n'est lu depuis le parent que lorsque `cell_cnt == 1` (`CASE WHEN cell_cnt = 1 THEN h3_res10 ...`). Pour le polygone `6d54ca5c...` (`cell_cnt = 14 220`), `unnest(h3_res9)` duplique `14 220` fois le tableau `h3_res10` de `96 454` `BIGINT` (`10.97 GB`) et `h3_res9` de `14 220` `BIGINT` (`1.62 GB`) pour finalement les jeter dans la branche `ELSE` !
+     2. **Matérialisation CTE de la géométrie parente dépliée (`2.30 GB` sur un seul polygone, `5.94 GB` total) et absence de pré-découpage pyramidal H3 Res 7** : `unnested_entities` est référencée deux fois (par `distinct_cells` et par `v_clip_intersected`) et déplie `unnest(h3_res9)` directement avec la géométrie parente complète (`10 125` à `22 499` sommets = `162..360 KB` par ligne $\times$ `2 048` lignes par vecteur DuckDB = `737 MB` par vecteur lors du `HASH_JOIN`). En regroupant d'abord les cellules `h3_cell` des grands polygones (`cell_cnt > p7_preclip_min_cells`) par parent `p7_cell = h3_to_parent_macro(h3_cell, GREATEST(0, active_h3_resolution - 2))` et en pré-découpant la géométrie parente par l'enveloppe exacte `p7_env_3812` de chaque cluster Res 7 (`p7_tiles AS MATERIALIZED`, $\le 49$ cellules Res 9 par tuile) **avant** `unnest(p7_h3_cells)`, on applique l'identité exacte $(P \cap B_{p_7}) \cap c = P \cap c$ : la géométrie portée par les lignes dépliées passe de `22 499` sommets (`360 KB`) à `~20..150` sommets (`~1 KB`), abaissant le pic RAM du worker le plus lourd de `> 12.84 GB` à **`< 180 MiB`** (passe sous `PRAGMA memory_limit='256MB'`) et divisant le temps CPU de `ST_Intersection` par `2.7x`.
+     3. **Triple évaluation de `ST_Intersection` + `ST_ExtractMultiParts_UDF` et de `ST_GeomFromWKB` par `FilterPushdown` DuckDB** : dans `01_clip_and_dump.sql`, `WHERE parts_wkb IS NOT NULL AND len(parts_wkb) > 0` dans `dumped` et `WHERE part_geom IS NOT NULL AND ST_IsEmpty(part_geom) = FALSE` dans `numbered` forcent l'optimiseur DuckDB à inliner et réévaluer **3 fois** `ST_ExtractMultiParts_UDF(ST_AsWKB(ST_Intersection(...)))` et **3 fois** `ST_GeomFromWKB(unnest(parts_wkb))`. Or `_extract_multipart_wkb_list` filtre déjà les géométries `None`/vides et retourne `[]` (que `unnest(parts_wkb)` élimine nativement en SQL DuckDB).
+     4. **Opérateur de fenêtrage bloquant `row_number() OVER (PARTITION BY entity_id, h3_cell)`** : `numbered` matérialise et partitionne en RAM la totalité des fragments du lot avant l'écriture Parquet. Avec `unnest(list_distinct({target_h3_col}))`, chaque paire `(entity_id, h3_cell)` est unique en entrée de `dumped`, ce qui permet de numéroter les fragments `1..K` en streaming $O(1)$ RAM via `generate_subscripts(parts_wkb, 1) AS part_idx` en parallèle de `unnest(parts_wkb)`.
+     5. **Partitionnement modulo non trié en vague unique (`30` lots monolithiques de `7 574` polygones)** : `BatchSpillMapReduceMixin.prepare_batch_spill_parquet` plafonne `num_batches` à `max_workers` (`30`) sans tri LPT par complexité (`len(h3_res9) DESC, id ASC`) ni micro-lots de work-stealing (`lpt_waves_per_worker = 4` $\to$ `120` micro-lots LPT distribués sur `30` workers).
 3. **Périmètre strict & Budgets de lignes (`tmp/repo_tree.txt`, Règle d'Or de l'Existant `ORGANIC_IN_PLACE_GROWTH_NO_MERGE`)** :
    - **Croissance *in-place* exclusive** (zéro création de nouveau fichier `.py` ou `.sql`, zéro fusion de micro-fichiers) :
-     - **Couche 1 (`INI`) & Couche 3 (`Contrats`) & Couche 4 (`Pipeline YAML`)** :
-       - `config/ini/build_daas_index_res12.ini` (`[64 / 140]`, `# VERSION ID: 01` $\to$ `02`)
-       - `config/ini/build_pyramid_poles_nms.ini` (`[24 / 140]`, `# VERSION ID: 01` $\to$ `02`)
-       - `config/contracts/contract_build_division_store.yaml` (`[68 / -]`, `# VERSION ID: 04` $\to$ `05`)
-       - `docs/v1.57/yaml/pipeline/ingest_overture_transit.yaml` (`[59 / -]`, `# VERSION ID: 22` $\to$ `23`)
-       - `docs/v1.57/yaml/pipeline/build_daas_index_res12.yaml` (`[56 / -]`, `# VERSION ID: 01` $\to$ `02`)
-       - `docs/v1.57/yaml/pipeline/build_pyramid_poles_nms.yaml` (`[43 / -]`, `# VERSION ID: 01` $\to$ `02`)
-       - `docs/v1.57/yaml/pipeline/route_valhalla_sparse_res11.yaml` (`[49 / -]`, `# VERSION ID: 04` $\to$ `05`)
-       - `docs/v1.57/yaml/pipeline/probe_regional_macro_routes.yaml` (`[46 / -]`, `# VERSION ID: 03` $\to$ `04`)
-       - `docs/v1.57/yaml/pipeline/backprop_tt_edges_res12.yaml` (`[52 / -]`, `# VERSION ID: 02` $\to$ `03`)
-       - `docs/v1.57/yaml/pipeline/compute_tt_matrix_res12.yaml` (`[65 / -]`, `# VERSION ID: 10` $\to$ `11`)
-     - **Couche 4 (`Specs YAML <= 45L`) & Couche 5 (`Tags`)** :
-       - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_12.yaml` (`[10 / 45]`, `# VERSION ID: 01` $\to$ `02`)
-       - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_24.yaml` (`[10 / 45]`, `# VERSION ID: 01` $\to$ `02`)
-       - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_31.yaml` (`[18 / 45]`, `# VERSION ID: 14` $\to$ `15`)
-       - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_33.yaml` (`[10 / 45]`, `# VERSION ID: 02` $\to$ `03`)
-       - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_34.yaml` (`[10 / 45]`, `# VERSION ID: 02` $\to$ `03`)
-       - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_50.yaml` (`[25 / 45]`, `# VERSION ID: 10` $\to$ `11`)
-       - `docs/guides/22_gardefous_qa_et_audits_ascii.md` (`[78 / -]`, `# VERSION ID: 01` $\to$ `02`)
-       - `tools/base_tool.py` (`[32 / 250]`, `# VERSION ID: 01` $\to$ `02`)
-       - `tests/global_arc/scale_up/mixin_scale_up.py` (`[23 / 250]`, `# VERSION ID: 02` $\to$ `03`)
-       - `tests/reg/h3_contracts/mixin_h3_contracts.py` (`[30 / 250]`, `# VERSION ID: 01` $\to$ `02`)
-     - **Couche 6 (`Code & Auditeur AST/SSOT`) & Couche 7 (`Tests Pytest <= 250L`)** :
-       - `core/utils/execution/exec_batch_runner.py` (`[36 / 350]`, `# VERSION ID: 01` $\to$ `02`)
-       - `core/logic_build_daas_index_res12.py` (`[225 / 350]`, `# VERSION ID: 02` $\to$ `03`)
-       - `tests/utils_mock_factories.py` (`[88 / 250]`, `# VERSION ID: 11` $\to$ `12`)
-       - `tools/mixins/audit_workspace/mixin_stem_ast_auditor.py` (`[116 / 250]`, `# VERSION ID: 06` $\to$ `07`, marge `134L`, plafond `<= 250L` et `1 <= count(def) <= 4`)
-       - `tools/audit_workspace.py` (`[109 / 250]`, `# VERSION ID: 08` $\to$ `09`, marge `141L`, plafond `<= 250L`)
-       - `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py` (`[114 / 250]`, `# VERSION ID: 03` $\to$ `04`, marge `136L`)
-       - `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py` (`[84 / 250]`, `# VERSION ID: 03` $\to$ `04`, marge `166L`)
-       - `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py` (`[79 / 250]`, `# VERSION ID: 06` $\to$ `07`, marge `171L`)
-       - `tests/reg/wide_tables/test_REG_WIDE_02_unsnapped_zero_guard.py` (`[106 / 250]`, `# VERSION ID: 01` $\to$ `02`, marge `144L`)
-       - `tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py` (`[142 / 250]`, `# VERSION ID: 13` $\to$ `14`, marge `108L`)
-       - `tests/reg/valhalla/test_REG_VAL_08_routing_stratum_and_be_calibration.py` (`[237 / 250]`, `# VERSION ID: 07` $\to$ `08`, zone `NEAR` à `13L` du plafond -> édition docstring à iso-lignes)
-       - `tests/reg/super_entity/test_REG_SUPER_02_brands_and_road_cfg.py` (`[141 / 250]`, `# VERSION ID: 02` $\to$ `03`, marge `109L`)
-       - `tests/tool/continuous_audit/test_TOOL_AUDIT_00_dual_file_vertical_ascii.py` (`[52 / 250]`, `# VERSION ID: 03` $\to$ `04`)
-       - `tmp/audit_report_lot10b_ssot_ast_alignment.md` : rapport d'audit de clôture (`<!-- VERSION ID: 01 -->`).
+     1. `config/ini/build_entity_clipped_store.ini` (`[13 / 140]`, `# VERSION ID: 03` $\to$ `04`)
+     2. `core/engine.py` (`[129 / 350]`, `# VERSION ID: 14` $\to$ `15`)
+     3. `core/mixins/base_mapreduce/mixin_batch_spill.py` (`[51 / 350]`, `# VERSION ID: 03` $\to$ `04`)
+     4. `core/mixins/build_entity_clipped_store/mixin_clip_worker.py` (`[80 / 350]`, `# VERSION ID: 05` $\to$ `06`)
+     5. `core/sql/build_entity_clipped_store/01_clip_and_dump.sql` (`[66 / 120]`, `-- VERSION ID: 01` $\to$ `02`, plafond SQL $\le 120\text{L}$)
+     6. `core/logic_build_entity_clipped_store.py` (`[104 / 350]`, `# VERSION ID: 22` $\to$ `23`)
+     7. `docs/v1.57/yaml/pipeline/build_entity_clipped_store.yaml` (`[52 / -]`, `# VERSION ID: 04` $\to$ `05`)
+     8. `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_23.yaml` (`[11 / 45]`, `# VERSION ID: 04` $\to$ `05`, plafond $\le 45\text{L}$)
+     9. `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_48.yaml` (`[12 / 45]`, `# VERSION ID: 11` $\to$ `12`, plafond $\le 45\text{L}$)
+     10. `tests/global_arc/anti_oom/test_GLOBAL_ARC_23_massive_polygon.py` (`[25 / 250]`, `# VERSION ID: 01` $\to$ `02`, plafond $\le 250\text{L}$)
+     11. `tmp/audit_report_lot11_hainaut_oom_clipping.md` : rapport d'audit de clôture (`<!-- VERSION ID: 01 -->`).
 
 ---
 
-## 1. Chantier 1 — Couture Bidirectionnelle `INI` $\leftrightarrow$ `Pipeline YAML` $\leftrightarrow$ `Contrats Parquet` (`00` $\to$ `52`) & Confrontation Empirique `brussels`
+## 1. Chantier 1 — Configuration SSOT (`build_entity_clipped_store.ini`), Hygiène PRAGMA (`core/engine.py`) & Micro-Batching LPT (`mixin_batch_spill.py` & `logic_build_entity_clipped_store.py`)
 
-1. **Synchronisation Bidirectionnelle `config/ini/<step>.ini` $\leftrightarrow$ `docs/v1.57/yaml/pipeline/<step>.yaml`** :
-   - Ajouter dans `ini_keys` des fichiers `docs/v1.57/yaml/pipeline/<step>.yaml` l'intégralité des clés métier de `config/ini/<step>.ini` (hors `<step>.executor` et `<step>.load_<dep>_current_run`) qui manquaient lors de la vérification inverse `INI -> YAML` :
-     1. **`docs/v1.57/yaml/pipeline/ingest_overture_transit.yaml` (`# VERSION ID: 23`)** :
-        - Ajouter la clé `ingest_overture_transit.depends_on` (`tag: "[REG-GEN-SRC-01]"`, `description: "Racine du DAG (aucune dépendance amont : [])."`) dans `ini_keys`.
-     2. **`docs/v1.57/yaml/pipeline/build_daas_index_res12.yaml` (`# VERSION ID: 02`)** :
-        - Ajouter dans `ini_keys` les 3 clés de `config/ini/build_daas_index_res12.ini` :
-          - `build_daas_index_res12.min_unnamed_green_area_m2` (`tag: "[GLOBAL-ARC-25]"`, `description: "Surface minimale (1000.0 m2) pour retenir un espace vert non nommé dans true_canopy_ratio."`)
-          - `build_daas_index_res12.street_prefixes_fr_nl` (`tag: "[REG-SUPER-01]"`, `description: "Préfixes odonymiques bilingues FR/NL purgés lors de la normalisation lexicale."`)
-          - `build_daas_index_res12.street_suffixes_nl` (`tag: "[REG-SUPER-01]"`, `description: "Suffixes odonymiques néerlandais purgés lors de la normalisation lexicale."`)
-        - Remplacer les mentions résiduelles `110+ enseignes` par `158 enseignes` (lignes 20 et 56).
-     3. **`docs/v1.57/yaml/pipeline/build_pyramid_poles_nms.yaml` (`# VERSION ID: 02`)** :
-        - Remplacer `789 tuples` par `795 tuples` dans la description de `build_pyramid_poles_nms.routing_tuples_cfg_csv` (ligne 23).
-     4. **`docs/v1.57/yaml/pipeline/route_valhalla_sparse_res11.yaml` (`# VERSION ID: 05`)** :
-        - Ajouter dans `ini_keys` les 4 clés de `config/ini/route_valhalla_sparse_res11.ini` :
-          - `route_valhalla_sparse_res11.valhalla_api_url` (`tag: "[REG-VAL-05]"`, `description: "Endpoint HTTP Valhalla primaire de repli (http://valhalla:8002)."`)
-          - `route_valhalla_sparse_res11.valhalla_timeout_sec` (`tag: "[REG-VAL-05]"`, `description: "Timeout HTTP en secondes (30 s) par requête matricielle /sources_to_targets."`)
-          - `route_valhalla_sparse_res11.valhalla_matrix_src_chunk` (`tag: "[REG-VAL-05]"`, `description: "Taille maximale de lot d'origines Res 11 (50) par appel /sources_to_targets."`)
-          - `route_valhalla_sparse_res11.valhalla_matrix_tgt_chunk` (`tag: "[REG-VAL-05]"`, `description: "Taille maximale de lot de cibles Res 11 (100) par appel /sources_to_targets."`)
-     5. **`docs/v1.57/yaml/pipeline/probe_regional_macro_routes.yaml` (`# VERSION ID: 04`)** :
-        - Ajouter dans `ini_keys` les 5 clés de `config/ini/probe_regional_macro_routes.ini` :
-          - `probe_regional_macro_routes.valhalla_api_url` (`tag: "[REG-VAL-05]"`, `description: "Endpoint HTTP Valhalla primaire de repli (http://valhalla:8002)."`)
-          - `probe_regional_macro_routes.valhalla_io_workers` (`tag: "[REG-VAL-05]"`, `description: "Nombre de workers HTTP parallèles (24) dédiés aux requêtes régionales Res 9."`)
-          - `probe_regional_macro_routes.valhalla_timeout_sec` (`tag: "[REG-VAL-05]"`, `description: "Timeout HTTP en secondes (30 s) par requête /sources_to_targets ou /route."`)
-          - `probe_regional_macro_routes.valhalla_matrix_src_chunk` (`tag: "[REG-VAL-05]"`, `description: "Taille maximale de lot de parents Res 9 (50) par requête matricielle."`)
-          - `probe_regional_macro_routes.valhalla_matrix_tgt_chunk` (`tag: "[REG-VAL-05]"`, `description: "Taille maximale de lot de cibles macro (100) par requête matricielle."`)
-     6. **`docs/v1.57/yaml/pipeline/backprop_tt_edges_res12.yaml` (`# VERSION ID: 03`)** :
-        - Ajouter dans `ini_keys` les 2 clés de `config/ini/backprop_tt_edges_res12.ini` :
-          - `backprop_tt_edges_res12.transit_tram_rail_speed_mps` (`tag: "[REG-VAL-05]"`, `description: "Vitesse commerciale moyenne (6.50 m/s) pour la synthèse TC Tram/Train."`)
-          - `backprop_tt_edges_res12.transit_bus_speed_mps` (`tag: "[REG-VAL-05]"`, `description: "Vitesse commerciale moyenne (4.80 m/s) pour la synthèse TC Bus."`)
-     7. **`docs/v1.57/yaml/pipeline/compute_tt_matrix_res12.yaml` (`# VERSION ID: 11`)** :
-        - Ajouter dans `ini_keys` les 9 clés de `config/ini/compute_tt_matrix_res12.ini` :
-          - `compute_tt_matrix_res12.oneway_detour_factor` (`tag: "[REG-VAL-05]"`, `description: "Facteur multiplicatif de détour (1.35) appliqué aux segments à sens unique."`)
-          - `compute_tt_matrix_res12.circuity_min_net_dist_m` (`tag: "[REG-VAL-05]"`, `description: "Distance réseau minimale (30.0 m) pour qualifier une paire dans walk_circuity_res9."`)
-          - `compute_tt_matrix_res12.circuity_min_euclid_m` (`tag: "[REG-VAL-05]"`, `description: "Distance euclidienne minimale (50.0 m) pour le calcul de walk_circuity_res9."`)
-          - `compute_tt_matrix_res12.circuity_max_euclid_m` (`tag: "[REG-VAL-05]"`, `description: "Distance euclidienne maximale (1200.0 m) pour le calcul de walk_circuity_res9."`)
-          - `compute_tt_matrix_res12.circuity_max_cap` (`tag: "[REG-VAL-05]"`, `description: "Plafond de saturation (4.0) du ratio de circuité piétonne walk_circuity_res9."`)
-          - `compute_tt_matrix_res12.default_circuity_walk` (`tag: "[REG-VAL-05]"`, `description: "Valeur de repli par défaut (1.35) de walk_circuity_res9 et des ratios barrières."`)
-          - `compute_tt_matrix_res12.max_edge_tt_sec` (`tag: "[REG-VAL-05]"`, `description: "Plafond temporel (1800 s) appliqué aux temps de parcours et de repli."`)
-          - `compute_tt_matrix_res12.barrier_enclave_perim_max_m` (`tag: "[REG-VAL-05]"`, `description: "Seuil maximal de distance au pourtour (30.0 m) pour la sonde PROBE_BARRIER_ENCLAVE_TOP5."`)
-          - `compute_tt_matrix_res12.barrier_enclave_tt_min_s` (`tag: "[REG-VAL-05]"`, `description: "Seuil minimal de temps piéton (300 s) pour la sonde PROBE_BARRIER_ENCLAVE_TOP5."`)
-2. **Alignement des Commentaires `.ini` & `file_pattern` du Contrat `build_division_store`** :
-   - Dans `config/ini/build_daas_index_res12.ini` (`# VERSION ID: 02`) : remplacer `110+ commercial brands` par `158 commercial brands` (ligne 11).
-   - Dans `config/ini/build_pyramid_poles_nms.ini` (`# VERSION ID: 02`) : remplacer `789 tuples` par `795 tuples` (ligne 11).
-   - Dans `config/contracts/contract_build_division_store.yaml` (`# VERSION ID: 05`) : ajouter `file_pattern: "15_build_division_store/division_L*.parquet"` sous `type: "contour"` dans le bloc `contract_id: "division_level_contour"` afin que 100 % des blocs de contrats du dépôt exposent un `file_pattern` explicite.
-3. **Confrontation Empirique DuckDB en Lecture Seule sur le Dernier Run `brussels`** :
-   - Interroger en lecture seule via DuckDB les `64` fichiers `.parquet` de sortie d'étape du run `data/runs/ISO_20261118T213724_2026-10-21.0_brussels_brussels` pour consigner dans le rapport final `tmp/audit_report_lot10b_ssot_ast_alignment.md` la matrice complète d'isomorphisme `INI <-> Pipeline YAML <-> Contrats <-> CSV <-> Parquets brussels`.
+1. **`config/ini/build_entity_clipped_store.ini` (`# VERSION ID: 04`, $\le 140\text{L}$, zéro commentaire en ligne `[GLOBAL-ARC-25]`)** :
+   - Ajouter sous `[build_entity_clipped_store]` les 2 clés paramétriques de confinement anti-OOM et de work-stealing LPT :
+     ```ini
+     ; [GLOBAL-ARC-48] Number of LPT work-stealing micro-batch waves per Spawn worker for multi-cell clipping
+     lpt_waves_per_worker = 4
+     ; [GLOBAL-ARC-23] Minimum active H3 cells per entity triggering two-level H3 parent envelope pyramid pre-clipping
+     p7_preclip_min_cells = 16
+     ```
+2. **`core/engine.py` (`# VERSION ID: 15`, $\le 350\text{L}$)** :
+   - Dans `get_duckdb_connection(config, context_id)`, exécuter `conn.execute("PRAGMA preserve_insertion_order=false")` quel que soit le mode (`disk` ou `memory`) afin de désactiver systématiquement la préservation d'ordre d'insertion consommatrice de RAM lors des `COPY ... TO ... (FORMAT PARQUET)` et des `UNNEST` massifs, tout en conservant intacts le calcul asymétrique `mem_limit = f"{max(1, int(min(pt_gb, max(1.0, g_gb // w_cnt))))}GB"`, `PRAGMA threads={threads_limit}`, `PRAGMA temp_directory` et le nettoyage `TrackedDuckDBConnection.close()`.
+3. **`core/mixins/base_mapreduce/mixin_batch_spill.py` (`# VERSION ID: 04`, $\le 350\text{L}$, `1 def`)** :
+   - Enrichir la signature de `BatchSpillMapReduceMixin.prepare_batch_spill_parquet` avec deux paramètres optionnels rétrocompatibles :
+     ```python
+     def prepare_batch_spill_parquet(
+         self,
+         source_sql: str,
+         workspace_prefix: str,
+         parquet_name: str,
+         total_rows: int,
+         select_cols: str = "*",
+         where_clause: str = "",
+         order_by_expr: str = "",
+         waves_per_worker: int = 1,
+     ) -> Tuple[Path, Path, str, List[List[int]], int]:
+     ```
+   - Calculer `max_batches = max(1, max_workers * max(1, int(waves_per_worker)))` et `num_batches = 1 if (not is_main or total_rows < min_rows or max_workers <= 1) else max(1, min(max_batches, math.ceil(total_rows / min_rows)))`.
+   - Construire `win_order = f"ORDER BY {order_by_expr}" if order_by_expr else ""` et utiliser `row_number() OVER ({win_order}) - 1) % {num_batches}` dans le `COPY (...) TO ...` afin d'entrelacer les géométries les plus lourdes en round-robin LPT (`batch_id = 0, 1, ..., num_batches - 1`) sur l'ensemble des micro-lots.
+4. **`core/logic_build_entity_clipped_store.py` (`# VERSION ID: 23`, $\le 350\text{L}$)** :
+   - Dans `EntityClippedStoreProcessor._process_chunk` :
+     - Extraire `p7_min_cells = int(config["build_entity_clipped_store.p7_preclip_min_cells"])` (ou `16` uniquement si `build_entity_clipped_store.p7_preclip_min_cells` est absent d'un dictionnaire de test synthétique minimal, via vérification `"build_entity_clipped_store.p7_preclip_min_cells" in config` conforme à `[GLOBAL-ARC-25]` sans `.get()`) et le transmettre à `ClipWorkerMixin.build_clip_chunk_sql(..., p7_preclip_min_cells=p7_min_cells)`.
+   - Dans `EntityClippedStoreProcessor.process_feature` :
+     - Extraire `lpt_waves = int(self.config["build_entity_clipped_store.lpt_waves_per_worker"]) if "build_entity_clipped_store.lpt_waves_per_worker" in self.config else 4` ;
+     - Définir `lpt_order = f"len({target_h3_col}) DESC, id ASC" if (strategy != "point" and "id" in cols) else (f"len({target_h3_col}) DESC" if strategy != "point" else "")` ;
+     - Appeler `self.prepare_batch_spill_parquet(source_expression, f"clip_chunks_{schema_key}", f"prepped_clip_{schema_key}.parquet", total_rows, where_clause=where_valid, order_by_expr=lpt_order, waves_per_worker=lpt_waves)` ;
+     - Lorsque `num_batches > 1`, borner le nombre de processus du pool à `pool_workers = min(num_batches, int(self.config["global.cpu_max_workers"]))` et appeler `self.run_spawn_process_pool(..., max_workers=pool_workers)` pour que les `30` workers exécutent les `120` micro-lots LPT en work-stealing dynamique.
 
 ---
 
-## 2. Chantier 2 — Réconciliation `Specs YAML` $\leftrightarrow$ `Tags` $\leftrightarrow$ `Code & Tests` & Couverture `pytest` des Invariants Lot 9E
+## 2. Chantier 2 — Pré-Découpage Pyramidal H3 Res 7, Purge des Tableaux `BIGINT[]` Parents & Streaming Lockstep Sans Fenêtrage (`mixin_clip_worker.py` & `01_clip_and_dump.sql`)
 
-1. **Normalisation Structurelle et Couverture `test_binding` à 100 % des 61 Spécifications `docs/v1.57/yaml/specs/**/*.yaml` ($\le 45\text{L}$)** :
-   - **`docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_31.yaml` (`# VERSION ID: 15`, $\le 45\text{L}$)** :
-     - Supprimer la clé orpheline `category: "Code Quality & Token Economy"` ;
-     - Renommer `business_logic:` en `description:` (clé requise par `tools/templates/specs.html.j2`) ;
-     - Ajouter `implementation: "tools/audit_workspace.py, tools/audit_fractal.py, tools/export_codebase.py, core/mixins/*, executors/mixins/*, tools/mixins/*, core/utils/* & core/sql/**/*.sql"`.
-   - **`docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_50.yaml` (`# VERSION ID: 11`, $\le 45\text{L}$)** :
-     - Enrichir `description` et `implementation` pour documenter explicitement les clés de tri Z-Order sur l'intégralité des 16 étapes de `perimeters` : `(h3_cell, hierarchy_level, division_id)` sur `15`, `h3_res12` sur `18..21`, `25` (`magnet_pyramid_scores_res12`), `30` (`origin_res12_to_res11_map`), `38` et `52`, `origin_res11` sur `30` (`origins_res11`) et `35`, `target_res11` sur `25` (`elected_nms_poles_res11`) et `31..32`, `target_node_id` sur `33..34`, `parent_res9` sur `36`, et `(origin_res12, target_res12, mode)` sur `37`.
-   - **Élimination des 4 derniers `test_binding: "N/A"` dans `docs/v1.57/yaml/specs/global_arc/`** :
-     - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_12.yaml` (`# VERSION ID: 02`) : remplacer `test_binding: "N/A"` par `test_binding: "test_REG_DL_01_semantic_mapping.py, test_TOOL_DEVEX_04_ssot_and_fractal_limits.py"`.
-     - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_24.yaml` (`# VERSION ID: 02`) : remplacer `test_binding: "N/A"` par `test_binding: "test_GLOBAL_ARC_31_mixin_mro_integrity.py"`.
-     - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_33.yaml` (`# VERSION ID: 03`) : remplacer `test_binding: "N/A"` par `test_binding: "test_REG_H3_OVL_01_polyfill_flattened.py, test_REG_DL_01_division_store_and_cube.py"`.
-     - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_34.yaml` (`# VERSION ID: 03`) : remplacer `test_binding: "N/A"` par `test_binding: "test_GLOBAL_ARC_31_continuous_audits_trigger.py"`.
-2. **Éradication des Tags d'Intervalle Non-Standards (`[TAG-01..02]`) et du Tag Fantôme `REG-H3-SCH-02`** :
-   - **`docs/guides/22_gardefous_qa_et_audits_ascii.md` (`# VERSION ID: 02`)** :
-     - Aux lignes 30 et 31, remplacer tous les tags d'intervalle par leurs tags atomiques SSOT exacts :
-       - `[REG-DL-01..02]` $\to$ `[REG-DL-01]`, `[REG-DL-02]`
-       - `[REG-FLT-DEDUP-01..02]` $\to$ `[REG-FLT-DEDUP-01]`, `[REG-FLT-DEDUP-02]`
-       - `[REG-SUPER-01..02]` $\to$ `[REG-SUPER-01]`, `[REG-SUPER-02]`
-       - `[REG-VAL-05..08]` $\to$ `[REG-VAL-05]`, `[REG-VAL-06]`, `[REG-VAL-07]`, `[REG-VAL-08]`
-       - `[REG-WIDE-01..02]` $\to$ `[REG-WIDE-01]`, `[REG-WIDE-02]`
-       - `[TOOL-DEVEX-01..05]` $\to$ `[TOOL-DEVEX-01]`, `[TOOL-DEVEX-02]`, `[TOOL-DEVEX-03]`, `[TOOL-DEVEX-04]`, `[TOOL-DEVEX-05]`
-   - **`tools/base_tool.py` (`# VERSION ID: 02`)** :
-     - Remplacer `[TOOL-DEVEX-01..04]` par `[TOOL-DEVEX-01], [TOOL-DEVEX-02], [TOOL-DEVEX-03], [TOOL-DEVEX-04] & [TOOL-DEVEX-05]` à la ligne 13.
-   - **`tests/global_arc/scale_up/mixin_scale_up.py` (`# VERSION ID: 03`)** :
-     - Remplacer `[GLOBAL-ARC-40..50]` par `[GLOBAL-ARC-30], [GLOBAL-ARC-40], [GLOBAL-ARC-42], [GLOBAL-ARC-43], [GLOBAL-ARC-44], [GLOBAL-ARC-45], [GLOBAL-ARC-46] & [GLOBAL-ARC-48]` à la ligne 13.
-   - **`tests/reg/h3_contracts/mixin_h3_contracts.py` (`# VERSION ID: 02`)** :
-     - Remplacer `[REG-H3-SCH-01..03]` par `[REG-H3-SCH-01], [REG-H3-SCH-03]` à la ligne 13.
-   - **Synchronisation des compteurs documentaires dans les docstrings** :
-     - `core/logic_build_daas_index_res12.py` (`# VERSION ID: 03`) : `110+ commercial brands` $\to$ `158 commercial brands` (ligne 32).
-     - `tests/reg/valhalla/test_REG_VAL_08_routing_stratum_and_be_calibration.py` (`# VERSION ID: 08`, édition à iso-lignes `[237 / 250]`) : `(51/33/264/21/420)` $\to$ `(51/35/267/22/420)` (ligne 25).
-     - `tests/tool/continuous_audit/test_TOOL_AUDIT_00_dual_file_vertical_ascii.py` (`# VERSION ID: 04`) : `789 tuples` $\to$ `795 tuples` (ligne 21).
-3. **Couverture Unitaire `pytest` Explicite des 8 Invariants Lot 9E (`[CRITIQUE-01..03]`, `[MAJEUR-01..05]`)** :
-   - **`tests/reg/wide_tables/test_REG_WIDE_02_unsnapped_zero_guard.py` (`# VERSION ID: 02`, actuellement `[106 / 250]`, marge `144L`, rester $\le 250\text{L}$)** :
-     - Enrichir `test_REG_WIDE_02_unsnapped_entities_excluded_and_zero_dead_cols` pour valider conjointement :
-       1. **`[CRITIQUE-01]` (Rattachement isochrone des entités diffuses `STRATUM_1..3` aux pôles NMS élus & masse `entity_count_in_ring3`)** : ajouter une seconde cellule `c12_b` (`c11_b != c11`) portant une entité diffuse `poi_cafe__cafe` (`STRATUM_1_PROXIMITY_R11`, `macro_cat_restaurant_all`) sans arête directe `(c12 -> c12_b)` dans `res12_tt_edges.parquet`, ainsi qu'un pôle élu `nms_n1_retail_daily` sur `c12` (`target_res11 = c11`, `entity_count_in_ring3 = 7`) dans `elected_nms_poles_res11.parquet` et `origins_res11.parquet`. Vérifier que sur `c12`, `macro_cat_restaurant_all_5m_pedestrian_count == 1` (entité diffuse atteinte via son pôle NMS élu) et `nms_n1_retail_daily_5m_pedestrian_count == 7` (pondération par `entity_count_in_ring3`).
-       2. **`[MAJEUR-01]` (Étanchéité du filtre d'hygiène souveraine Stage 31 $\to$ Stage 52)** : injecter dans `super_magnet_features.parquet` sur `c12` un faux hôpital `poi_hospital__hospital` (`entity_id = 'fake_hosp'`) non retenu dans `targets_0d_point_res11.parquet` (qui ne contient qu'un hôpital validé `'real_hosp'`). Vérifier que `poi_hospital__hospital_local_count == 1` et `poi_hospital__hospital_5m_pedestrian_count == 1` (`0` fuite de `'fake_hosp'`).
-       3. **`[MAJEUR-02]` (Zéro présence locale fantôme en Stage 52)** : vérifier que sur `c12`, `poi_cafe__cafe_local_count == 0` (ou absence de présence locale sur `c12` pour l'entité physique située sur `c12_b`), prouvant que `tmp_wide12_local_entities` n'est jamais polluée par les ancres de routage `tmp_wide12_entity_res12_targets`.
-   - **`tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py` (`# VERSION ID: 14`, actuellement `[142 / 250]`, marge `108L`, rester $\le 250\text{L}$)** :
-     - Enrichir `test_REG_VAL_05_hierarchical_res12_tt_matrix_computation` pour vérifier :
-       1. **`[CRITIQUE-02]` & `[CRITIQUE-03]` (Jointures spatiales bornées $O(N)$ & garde-fou `is_rural_block`)** : vérifier statiquement sur `core/sql/build_pyramid_poles_nms/02_nms_election_and_origin_attach.sql` la présence du Hash Join borné `h3_to_parent_macro(o.origin_res11, 7) = h3_to_parent_macro(e.cell_h3, 7)` et de `rural_max_origins_res8` / `is_rural_block`, et sur `core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql` la jointure bornée `ABS(u.lat - bc.b_lat) <= 0.35`.
-       2. **`[MAJEUR-03]` (Symétrie sémantique de `barrier_ratio_campus_walk` et `barrier_ratio_park_walk`)** : vérifier sur `core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql` l'alignement symétrique de `d1_campus_walk_m` / `eu_campus_m` sur `('edu_higher_university', 'hospital')` et de `d1_park_walk_m` / `eu_park_m` sur `('major_park', 'nms_n2_leisure_green_culture')`, et l'absence de `COALESCE(tc1, au1)` dans les numérateurs `modal_*`.
-   - **`tests/reg/super_entity/test_REG_SUPER_02_brands_and_road_cfg.py` (`# VERSION ID: 03`, actuellement `[141 / 250]`, marge `109L`, rester $\le 250\text{L}$)** :
-     - Enrichir `test_REG_SUPER_02_utf8_brand_boundaries_road_cfg_and_railway_poly` pour vérifier :
-       1. **`[MAJEUR-04]` (`requires_brand_or_exact` & `has_explicit_brand`)** : ajouter dans `flt_poi_02` un POI `"Action Uccle"` avec `brand: 'Action'` (`requires_brand_or_exact=true`) et un bâtiment `flt_bld` `'bld_rehab'` (`subtype: 'unclassified', class: ''`) hébergeant à $\le 15\text{ m}$ un POI médical Lot 9A (`basic_category: 'medical', category: 'physical_medicine_and_rehabilitation'`), ainsi qu'un bâtiment `'bld_med_raw'` (`subtype: 'medical', class: ''`).
-       2. Vérifier dans `super_magnet_features.parquet` que `has_explicit_brand` vaut `True` pour `"Action Uccle"` et `False` pour `"La Casa Pasta"`, et dans `tmp_poi_brands_classified` que `"Action Uccle"` est classé `("value", 30.0, 1.4, False)` tandis que `"La Casa Pasta"` reste `("neutral", 50.0, 1.0, False)`.
-       3. **`[MAJEUR-05]` (Reclassification `poi_imp` sur les 19 catégories Lot 9A & normalisation `secondary_cat`)** : vérifier dans `building_3d_bosa_res12.parquet` que `'bld_rehab'` est reclassé en `('medical', 'physical_medicine_and_rehabilitation')` (hors `commercial`) et que `'bld_med_raw'` est normalisé en `('medical', 'unclassified')` (`0` doublon `bld_medical__medical`).
+1. **`core/mixins/build_entity_clipped_store/mixin_clip_worker.py` (`# VERSION ID: 06`, $\le 350\text{L}$, `1 def`)** :
+   - Dans `ClipWorkerMixin.build_clip_chunk_sql` (ajouter le paramètre `p7_preclip_min_cells: int = 16` en fin de signature) :
+     - Identifier uniquement les résolutions enfants strictement supérieures à `active_h3_resolution` présentes dans `cols` :
+       `child_res = [r for r in h3_resolutions if r > active_h3_resolution and f"h3_res{r}" in cols]`
+     - Définir :
+       - `raw_h3 = ", ".join([f"h3_res{r}" for r in child_res])`
+       - `u_h3 = ", ".join([f"u.h3_res{r} AS h3_res{r}" for r in child_res])`
+       - `null_h3 = ", ".join([f"NULL::BIGINT[] AS h3_res{r}" for r in child_res])`
+       - `p7_res = max(0, int(active_h3_resolution) - 2)`
+     - Ainsi, `h3_res8` (`r < active_h3_resolution`) et `h3_res9` (`r == active_h3_resolution`) ne sont **jamais** projetés depuis la table amont dans les CTEs dépliées (ni en mode `point`, ni en mode `polygon`/`line`/`mixed`), et en mode `polygon`/`line`/`mixed`, la branche multi-cellules (`cell_cnt > 1`) projette `NULL::BIGINT[] AS h3_res10` (`0 octet` dupliqué au lieu de `12.84 GB`), tandis que la branche mono-cellule (`cell_cnt == 1`) conserve `h3_res10` sans aucun recalcul UDF.
+     - Passer à `BaseProcessor.render_sql(...)` l'ensemble exact des paramètres du template SQL : `target_h3_col`, `strategy`, `has_name_in`, `p7_res`, `p7_preclip_min_cells`, `null_h3_clause=(", " + null_h3 if null_h3 else "")`, `raw_h3_clause=(", " + raw_h3 if raw_h3 else "")`, `u_h3_clause=(", " + u_h3 if u_h3 else "")`, `clip_h3_clause=(", " + clip_h3_proj if clip_h3_proj else "")`, `prepped_expr`, `batch_ids_str`.
+2. **`core/sql/build_entity_clipped_store/01_clip_and_dump.sql` (`-- VERSION ID: 02`, strictement $\le 120\text{L}$)** :
+   - Remplacer la requête par le pipeline pyramidal à 2 niveaux et dépliage lockstep sans opérateur de fenêtrage ni double évaluation de filtre :
+     1. `raw_multi_cells` : déplie uniquement `(id AS entity_id, len({target_h3_col}) AS cell_cnt, unnest(list_distinct({target_h3_col}))::BIGINT AS h3_cell)` pour `batch_id IN ({batch_ids_str}) AND len({target_h3_col}) > 1` (sans porter `geometry`, `misc` ni `h3_res*`).
+     2. `distinct_cells` : calcule une seule fois par `h3_cell` distincte de `raw_multi_cells` le parent `h3_to_parent_macro(h3_cell, {p7_res}) AS p7_cell` et l'hexagone projeté `ST_Transform(ST_GeomFromText(h3_to_polygon_wkt(h3_cell)), 'OGC:CRS84', 'EPSG:3812', true) AS cell_geom_3812`.
+     3. `entity_p7_clusters` : regroupe `raw_multi_cells r JOIN distinct_cells c ON r.h3_cell = c.h3_cell` par `(r.entity_id, r.cell_cnt, c.p7_cell)` pour construire `list(r.h3_cell) AS p7_h3_cells` ($\le 49$ cellules) et l'enveloppe exacte `ST_MakeEnvelope(MIN(ST_XMin(c.cell_geom_3812)) - 1.0, MIN(ST_YMin(c.cell_geom_3812)) - 1.0, MAX(ST_XMax(c.cell_geom_3812)) + 1.0, MAX(ST_YMax(c.cell_geom_3812)) + 1.0) AS p7_env_3812`.
+     4. `p7_tiles AS MATERIALIZED` : joint `entity_p7_clusters ep` à `(SELECT *, {has_name_in} FROM {prepped_expr} WHERE batch_id IN ({batch_ids_str}) AND len({target_h3_col}) > 1) src ON src.id = ep.entity_id` et pré-découpe `CASE WHEN ep.cell_cnt > {p7_preclip_min_cells} THEN ST_Intersection(src.geometry, ep.p7_env_3812) ELSE src.geometry END AS tile_geom` **avant** le dépliage des cellules Res 9, tout en évaluant `eff_strategy` sur `src.geometry`.
+     5. `unnested_entities` :
+        - Branche 1 (`cell_cnt > 1`) : sélectionne depuis `p7_tiles WHERE tile_geom IS NOT NULL AND ST_IsEmpty(tile_geom) = FALSE` en dépliant `unnest(p7_h3_cells)::BIGINT AS h3_cell` sur la petite tuile `tile_geom AS geometry` avec `{null_h3_clause}`.
+        - `UNION ALL` Branche 2 (`cell_cnt == 1`) : sélectionne directement depuis `{prepped_expr} WHERE batch_id IN ({batch_ids_str}) AND len({target_h3_col}) = 1` avec `{target_h3_col}[1]::BIGINT AS h3_cell` et `{raw_h3_clause}` (court-circuit géométrique total sans jointure ni `ST_Intersection`).
+     6. `v_clip_intersected` : `LEFT JOIN distinct_cells c ON u.h3_cell = c.h3_cell` produisant `parts_wkb`.
+     7. `dumped` : déplie en lockstep `generate_subscripts(parts_wkb, 1) AS part_idx` et `ST_Multi(ST_GeomFromWKB(unnest(parts_wkb)))::GEOMETRY('EPSG:3812') AS geometry` **sans clause `WHERE` redondante** (évitant le `FilterPushdown` triple évaluation) et **sans `row_number() OVER (PARTITION BY ...)`** (zéro buffer de fenêtrage).
+     8. `SELECT` final : projette `(entity_id || '_' || printf('%x', h3_cell) || '_' || CAST(part_idx AS VARCHAR))::VARCHAR AS id`, `entity_id`, `h3_cell`, `geometry`, `theme`, `type`, `version`, `has_name`, `misc {clip_h3_clause}` depuis `dumped`.
 
 ---
 
-## 3. Chantier 3 — Assainissement AST & Garde-Fou Statique SSOT dans `tools/audit_workspace.py` & `tests/global_arc/ssot_sync/`
+## 3. Chantier 3 — Synchronisation des 7 Couches SSOT (`Pipeline YAML`, `Specs YAML <= 45L`, `Tests Pytest <= 250L`)
 
-1. **Purge des Imports Orphelins et de la Dette Pré-Lot 9 dans le Code et les Mocks** :
-   - **`core/utils/execution/exec_batch_runner.py` (`# VERSION ID: 02`)** :
-     - Supprimer l'import inutilisé `Any` à la ligne 6 (`from typing import Callable, List, Tuple`).
-   - **`tests/utils_mock_factories.py` (`# VERSION ID: 12`)** :
-     - Dans `ValhallaMockFactory.create_mock_routing_origins`, remplacer le dictionnaire pré-Lot 9 codé en dur (`origin_h3_cell`, `origin_anchor_h3_cell`, `infra_types`) par le contrat SSOT Lot 9 `ParquetContractValidator.get_origins_res11_contract()` (ce qui utilise effectivement l'import `ParquetContractValidator` de la ligne 9 et élimine le dernier schéma pré-Lot 9 du dépôt).
-2. **Enrichissement *In-Place* de l'Auditeur AST & SSOT 7 Couches dans `tools/mixins/audit_workspace/mixin_stem_ast_auditor.py` (`# VERSION ID: 07`, $\le 250\text{L}$, `4 def` max) et `tools/audit_workspace.py` (`# VERSION ID: 09`, $\le 250\text{L}$)** :
-   - Dans `StemAstAuditorMixin` (`tools/mixins/audit_workspace/mixin_stem_ast_auditor.py`, actuellement `[116 / 250]` lignes et `2` méthodes `def`), ajouter `2` nouvelles méthodes `@staticmethod` (portant le total à `4 def`, dans le respect strict de `1 <= count(def) <= 4` et `<= 250L`, sans aucun `def` imbriqué ni `lambda` complexe) :
-     1. **`collect_ast_unused_imports_issues(root_dir: Path, py_files: List[Path]) -> List[str]`** :
-        - Pour chaque fichier Python dans `py_files` (hors `__init__.py` et façades `core/utils/utils_*.py`), parser l'AST (`ast.parse`) ;
-        - Collecter les noms importés via `ast.Import` et `ast.ImportFrom` (hors `__future__` et `*`) ;
-        - Collecter l'ensemble des identifiants référencés dans les nœuds `ast.Name` et `ast.Attribute` de l'arbre AST ainsi que les chaînes littérales exportées dans `__all__` ;
-        - Retourner une anomalie `[UNUSED IMPORT] <rel_path>:<lineno>: unused import '<name>'` pour tout symbole importé non utilisé et absent de `__all__`.
-     2. **`collect_ssot_7layers_alignment_issues(root_dir: Path) -> List[str]`** :
-        - Si `(root_dir / "config/ini/00_global.ini").exists()` et `(root_dir / "Makefile").exists()`, vérifier en mode *Fail-Fast* :
-          - **Bijection `INI <-> Pipeline YAML`** : pour chaque `<sid>` de `dag.execution_order`, chaque clé `<sid>.<k>` de `config/ini/<sid>.ini` (hors `<sid>.executor`, `<sid>.load_*_current_run`, et clés dynamiques couvertes par `ingest_overture_transit.[schema_name]` ou `filter_entity_store.[schema]_filter_values`) doit être déclarée dans `ini_keys` de `docs/v${VERSION}/yaml/pipeline/<sid>.yaml` ;
-          - **Intégrité structurelle & `test_binding` des `Specs YAML`** : chaque spécification de `docs/v${VERSION}/yaml/specs/**/*.yaml` (hors `00_document.yaml`) doit posséder les 6 clés non vides `{"id", "perimeters", "title", "description", "implementation", "test_binding"}` avec `test_binding != "N/A"` et sans clé `business_logic` ;
-          - **Résolution universelle des `[TAG]` (incluant `docs/guides/*.md`)** : chaque occurrence `\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_.-]+)\]` dans `config/`, `core/`, `executors/`, `tools/`, `tests/`, `docs/v${VERSION}/yaml/` et `docs/guides/*.md` (hors jokers génériques `-X` / `_X`) doit appartenir exactement à l'ensemble des `id` de `docs/v${VERSION}/yaml/specs/` (interdisant tout tag d'intervalle `..` ou tag fantôme) ;
-          - **Isomorphisme `CSV <-> Contrats Parquet`** : vérifier que 100 % des `var_name` de `daas_variables_cfg.csv` appartiennent aux colonnes de `super_magnet_index` (`contract_build_daas_index_res12.yaml`), que la liste ordonnée des `kpi_col_name` de `wide_daas_kpis_cfg.csv` correspond exactement aux `75` colonnes de `res12_tt_matrix` (`contract_compute_tt_matrix_res12.yaml`), et que `routing_tuples_cfg.csv` et `wide_isochrone_tuples_cfg.csv` sont en bijection 1:1 sur `(tuple_slug, routing_stratum, quota_group_slug)`.
-   - Dans `AuditWorkspaceTool.execute()` (`tools/audit_workspace.py`, `# VERSION ID: 09`) :
-     - Construire `all_py = prod_py + (sorted((self.root_dir / "tests").rglob("*.py")) if (self.root_dir / "tests").exists() else [])` ;
-     - Appeler `imp_err = self.collect_ast_unused_imports_issues(self.root_dir, all_py)` et `ssot7_err = self.collect_ssot_7layers_alignment_issues(self.root_dir)` ;
-     - Agréger `imp_err` dans la dimension `7. Tagged Raises, Signatures & AST Imports` (`[UNUSED IMPORT]`) et `ssot7_err` dans la dimension `8. End-to-End 7-Layer SSOT Graph` (`[SSOT 7-LAYER]`).
-3. **Verrouillage dans la Suite `tests/global_arc/`** :
-   - **`tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py` (`# VERSION ID: 04`, $\le 250\text{L}$)** :
-     - Ajouter la vérification inverse `INI -> Pipeline YAML` (toute clé `<dag_id>.<key>` de `config/ini/<dag_id>.ini`, hors `executor`, `load_*_current_run` et jokers `[schema]`, doit figurer dans `ini_keys` de `docs/v${VERSION}/yaml/pipeline/<dag_id>.yaml`).
-   - **`tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py` (`# VERSION ID: 04`, $\le 250\text{L}$)** :
-     - Interdire `test_binding == "N/A"` ou l'absence de `description` / `implementation` sur 100 % des spécifications de `docs/v${VERSION}/yaml/specs/**/*.yaml` ;
-     - Étendre `tag_re` à `\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_.-]+)\]` et inclure `Path("docs/guides")` dans la boucle de scan des tags afin d'interdire tout tag d'intervalle (`..`) ou tag inconnu dans les 23 guides Markdown.
-   - **`tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py` (`# VERSION ID: 07`, $\le 250\text{L}$)** :
-     - Vérifier que `AuditWorkspaceTool.collect_ast_unused_imports_issues(Path("."), ...)` et `AuditWorkspaceTool.collect_ssot_7layers_alignment_issues(Path("."))` retournent `[]` sur le dépôt, et qu'un fichier `.py` contenant un import inutilisé dans `self.tmp_path` est bien détecté par `collect_ast_unused_imports_issues`.
+1. **`docs/v1.57/yaml/pipeline/build_entity_clipped_store.yaml` (`# VERSION ID: 05`)** :
+   - Ajouter dans `ini_keys` les 2 nouvelles clés de `config/ini/build_entity_clipped_store.ini` (requis par la bijection `INI <-> Pipeline YAML` de `tools/audit_workspace.py` et `test_GLOBAL_ARC_30_pipeline_ini_sync.py`) :
+     - `build_entity_clipped_store.lpt_waves_per_worker` (`tag: "[GLOBAL-ARC-48]"`, `description: "Nombre de vagues de micro-lots LPT par worker Spawn (4 -> 120 micro-lots triés par len(h3_res9) DESC)."`)
+     - `build_entity_clipped_store.p7_preclip_min_cells` (`tag: "[GLOBAL-ARC-23]"`, `description: "Seuil de cellules H3 actives (16) déclenchant le pré-découpage pyramidal par enveloppe parente H3 Res 7 avant dépliage."`)
+   - Mettre à jour `tasks` et `business_logic` pour documenter le tri LPT `ORDER BY len(h3_res9) DESC, id ASC`, le pré-découpage pyramidal `p7_tiles AS MATERIALIZED`, la purge des tableaux `BIGINT[]` parents sur `cell_cnt > 1` et le dépliage lockstep `generate_subscripts(parts_wkb, 1)`.
+2. **`docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_23.yaml` (`# VERSION ID: 05`, $\le 45\text{L}$)** :
+   - Ajouter `"build_entity_clipped_store"` dans `perimeters` ;
+   - Enrichir `description` et `implementation` pour mentionner le confinement mémoire du découpage H3 massif (pré-découpage pyramidal par enveloppe H3 Res 7 `p7_tiles` au-delà de `p7_preclip_min_cells`, projection `NULL::BIGINT[]` des résolutions enfants sur `cell_cnt > 1` et dépliage lockstep sans fenêtrage).
+3. **`docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_48.yaml` (`# VERSION ID: 12`, $\le 45\text{L}$)** :
+   - Enrichir `description` et `implementation` pour mentionner l'ordonnancement LPT `ORDER BY len(h3_res9) DESC, id ASC` et le multiplicateur de vagues `waves_per_worker` (`lpt_waves_per_worker = 4`) dans `BatchSpillMapReduceMixin.prepare_batch_spill_parquet()`.
+4. **`tests/global_arc/anti_oom/test_GLOBAL_ARC_23_massive_polygon.py` (`# VERSION ID: 02`, actuellement `[25 / 250]`, rester $\le 250\text{L}$, `1 def test_*`)** :
+   - Enrichir `test_GLOBAL_ARC_23_anti_oom_massive_polygon` *in-place* pour valider conjointement :
+     1. Le pré-découpage BBOX TOI au Stage 10 (`SpatialIndexingProcessor`) sur le polygone continental `mock_ocean` ;
+     2. Le découpage physique pyramidal H3 au Stage 11 (`EntityClippedStoreProcessor` + `ClipWorkerMixin.build_clip_chunk_sql`) sur un grand polygone `base_land_use` couvrant $> 20$ cellules H3 Res 9 (`[4.32, 50.79, 4.39, 50.84]`, `h3_resolutions=[8, 9, 10]`, `active_h3_resolution=9`, `p7_preclip_min_cells=4`) :
+        - Vérifier statiquement sur le SQL généré par `ClipWorkerMixin.build_clip_chunk_sql` la présence de `entity_p7_clusters`, `p7_tiles AS MATERIALIZED`, `NULL::BIGINT[] AS h3_res10`, `generate_subscripts(parts_wkb, 1) AS part_idx` et l'absence de `OVER (PARTITION BY` et de `WHERE parts_wkb IS NOT NULL` ;
+        - Vérifier dynamiquement après `EntityClippedStoreProcessor.process_feature` que tous les fragments générés (`> 20` fragments) sont des `MULTIPOLYGON` valides en `EPSG:3812` avec `len(h3_res8) == 1`, `len(h3_res9) == 1` et `1 <= len(h3_res10) < len(parent_res10)`.
 
 ---
 
-## 4. Chantier 4 — Validation QA (`4/4 OK`) & Rapport `tmp/audit_report_lot10b_ssot_ast_alignment.md`
+## 4. Chantier 4 — Validation QA (`4/4 OK`), Run Complet `hainaut` (`00` $\to$ `52`), Rapport `tmp/audit_report_lot11_hainaut_oom_clipping.md` & Commit Git
 
 1. Exécuter `python tools/sync_headers.py && make tree && make check-q` et vérifier l'obtention de **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
-   - *Note* : aucune logique SQL ou Python d'exécution des étapes du DAG ETL n'étant altérée (uniquement commentaires/docstrings, YAML SSOT, auditeur statique `tools/audit_workspace.py` et tests unitaires `tests/`), aucun run `make etl` n'est requis ; la confrontation empirique s'effectue en lecture seule DuckDB sur le dernier run `brussels` (`data/runs/ISO_20261118T213724_2026-10-21.0_brussels_brussels`).
-2. Rédiger le rapport exhaustif **`tmp/audit_report_lot10b_ssot_ast_alignment.md`** (`<!-- tmp/audit_report_lot10b_ssot_ast_alignment.md -->` / `<!-- VERSION ID: 01 -->`) contenant :
-   - La **Matrice de Conformité des 7 Couches** (`1. INI`, `2. CSV`, `3. Contrats Parquet`, `4. Pipeline & Specs YAML`, `5. Tags`, `6. Code & SQL`, `7. Tests Pytest`) ;
-   - Le tableau de confrontation empirique DuckDB en lecture seule des `64` fichiers `.parquet` du dernier run `brussels` (`ISO_20261118T213724_2026-10-21.0_brussels_brussels`) avec `config/contracts/*.yaml` et `config/csv/*_cfg.csv` ;
-   - Le bilan de santé AST (`0` import orphelin, `0` code mort pré-Lot 9, `0` dépassement fractal, couverture unitaire 100 % des 61 specs YAML et des 8 invariants Lot 9E `[CRITIQUE-01..03]` / `[MAJEUR-01..05]`) ;
-   - La table des fichiers impactés avec leurs budgets de lignes finaux (`[NL / MAXL]`), le statut **`4/4 OK`** de `make check-q` et la commande `git add -A && git commit -m "..."`.
-3. Relancer `python tools/sync_headers.py && make tree && make check-q` (**`4/4 OK`**) avant de conclure.
+2. Activer et exécuter le run complet **`hainaut`** sur l'intégralité du DAG (`00` $\to$ `52`) :
+   ```bash
+   make activate aliases="0-100" toi="hainaut" dataset="hainaut" && make etl
+   ```
+   - Vérifier que les 20 étapes du DAG (`00_ingest_overture_transit` $\to$ `52_build_wide_feature_table_res12`), et en particulier `11_build_entity_clipped_store` sur `base_land_use` (`227 204` polygones), `buildings_building` (`2 903 010` bâtiments), `base_water` (`60 017` entités) et `transportation_segment` (`525 538` segments), se terminent avec succès sans aucune erreur OOM.
+   - Inspecter exclusivement les rapports ASCII individuels `data/runs/ISO_*_hainaut_hainaut/**/reports/*.txt` et interroger les `.parquet` via DuckDB en lecture seule (sans jamais lire `tmp/validation_ISO_*.txt` ni `tmp/export_*.txt`).
+3. Rédiger le rapport exhaustif **`tmp/audit_report_lot11_hainaut_oom_clipping.md`** (`<!-- tmp/audit_report_lot11_hainaut_oom_clipping.md -->` / `<!-- VERSION ID: 01 -->`) contenant :
+   - Le diagnostic racine des 5 facteurs d'amplification mémoire sur `ISO_20261119T092726_2026-10-21.0_hainaut_hainaut` (`12.84 GB` de tableaux `BIGINT[]` dupliqués sur le polygone `6d54ca5c-9ce6-36bc-87ec-51e05f3f3e1e` de `1 236.58 km²` / `14 220` cellules Res 9 / `96 454` cellules Res 10) ;
+   - Le bilan technique de l'architecture corrective (pré-découpage pyramidal `p7_tiles AS MATERIALIZED`, purge des `BIGINT[]` parents, suppression de la triple évaluation `FilterPushdown`, dépliage lockstep `generate_subscripts` sans fenêtrage et micro-batching LPT `120` lots sur `30` workers) ;
+   - Les métriques complètes (temps par étape, volumétrie Parquet et pic RAM/CPU Docker) du run complet `hainaut` (`00` $\to$ `52`) ;
+   - La table des fichiers modifiés avec leurs budgets de lignes finaux (`[NL / MAXL]`) et le statut **`4/4 OK`** de `make check-q`.
+4. Relancer `python tools/sync_headers.py && make tree && make check-q` (**`4/4 OK`**) et effectuer le commit Git propre sur la branche active (`git add -A && git commit -m "fix(clip): resolve Stage 11 Hainaut DuckDB worker OOM via H3 Res 7 envelope pyramid pre-clipping and LPT micro-batching [Lot 11]"`).
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 
 ================================================================================
-🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — LOT 10 & GUIDES
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — LOT 11, LOT 10 & GUIDES
 ================================================================================
 Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes et le contrôle QA global (`4/4 OK`) :
 
 | OM | Périmètre | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Livrable de Clôture |
 | :--- | :--- | :--- | :--- | :--- |
+| **`lot11_hainaut_oom_clipping`** | `core/sql/build_entity_clipped_store/` + `core/mixins/` + `core/logic_build_entity_clipped_store.py` + `config/ini/` + `docs/v1.57/yaml/` + `tests/` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="GLOBAL_ARC_23 or REG_H3_SCH_01 or GLOBAL_ARC_30 or GLOBAL_ARC_48"` | `make activate aliases="0-100" toi="hainaut" dataset="hainaut" && make etl` + `tmp/audit_report_lot11_hainaut_oom_clipping.md` |
 | **`lot10b_ssot_ast_alignment`** | `docs/v1.57/yaml/` + `config/` + `tools/audit_workspace.py` + `tests/` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="GLOBAL_ARC_30 or GLOBAL_ARC_31 or REG_WIDE_02 or REG_VAL_05 or REG_SUPER_02"` | `tmp/audit_report_lot10b_ssot_ast_alignment.md` |
 | **`lot10a_agy_nohup_native`** | `tools/agy_run.py` + `makefiles/01_pipeline_devex.mk` + `TOOL_DEVEX_04.yaml` + `tests/tool/night_auditor/` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="TOOL_DEVEX_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `tmp/audit_report_lot10a_agy_nohup_native.md` |
 | **`guides_wave4_engine_ratios_qa_cqrs`** | `docs/guides/14..23_*.md` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="GLOBAL_ARC_04 or GLOBAL_ARC_31 or GLOBAL_ARC_35"` | `tmp/audit_report_guides_w4.md` |

@@ -1,11 +1,12 @@
 # docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_23.yaml
-# VERSION ID: 04
+# VERSION ID: 05
 specifications:
   - id: "GLOBAL-ARC-23"
     perimeters:
       - "GLOBAL"
+      - "build_entity_clipped_store"
       - "build_wide_feature_table_res12"
     title: "Anti-OOM Resource Confinement & Spill Cleanup"
-    description: "Déploie un Singleton ConnectionTracker pour traquer les connexions zombies et supprime immédiatement le dossier de swap individuel (thread_temp_dir) ainsi que les Parquets intermédiaires de préparation dès la fermeture du worker."
-    implementation: "ConnectionTracker, TrackedDuckDBConnection.close(), unlink(missing_ok=True)"
+    description: "Déploie ConnectionTracker, désactive preserve_insertion_order, supprime immédiatement les spills/Parquets temporaires dès la fermeture du worker, et confine le découpage H3 massif par pré-découpage pyramidal d'enveloppe H3 Res 7 (p7_tiles au-delà de p7_preclip_min_cells), projection NULL::BIGINT[] des résolutions enfants sur cell_cnt > 1 et dépliage lockstep sans fenêtrage."
+    implementation: "ConnectionTracker, TrackedDuckDBConnection.close(), ClipWorkerMixin.build_clip_chunk_sql() & 01_clip_and_dump.sql (p7_tiles)"
     test_binding: "test_GLOBAL_ARC_23_massive_polygon.py, test_GLOBAL_ARC_23_connection_tracker.py, test_GLOBAL_ARC_23_no_direct_connect.py, test_GLOBAL_ARC_42_asymmetric_worker_ram.py"

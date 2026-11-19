@@ -1,5 +1,5 @@
 # core/logic_build_entity_clipped_store.py
-# VERSION ID: 22
+# VERSION ID: 23
 
 import logging
 from pathlib import Path
@@ -23,7 +23,7 @@ __all__ = ["EntityClippedStoreProcessor", "_extract_multipart_wkb_list", "_extra
 class EntityClippedStoreProcessor(
     ClippedStoreAuditMixin, ClipWorkerMixin, BatchSpillMapReduceMixin, BaseMapReduceProcessor
 ):
-    """[GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-31], [GLOBAL-ARC-37], [GLOBAL-ARC-42], [GLOBAL-ARC-43], [GLOBAL-ARC-44] & [GLOBAL-ARC-48] Physical H3 Clipping."""
+    """[GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-23], [GLOBAL-ARC-31], [GLOBAL-ARC-37], [GLOBAL-ARC-42], [GLOBAL-ARC-43], [GLOBAL-ARC-44] & [GLOBAL-ARC-48] Physical H3 Clipping."""
 
     def __init__(
         self, conn: duckdb.DuckDBPyConnection, h3_resolutions: Optional[List[int]] = None,
@@ -49,8 +49,14 @@ class EntityClippedStoreProcessor(
         )
         try:
             chunk_path = chunks_dir / f"chunk_{chunk_id}.parquet"
+            p7_min_cells = (
+                int(config["build_entity_clipped_store.p7_preclip_min_cells"])
+                if "build_entity_clipped_store.p7_preclip_min_cells" in config
+                else 16
+            )
             select_sql = ClipWorkerMixin.build_clip_chunk_sql(
-                batch_ids, prepped_expr, strategy, h3_resolutions, active_h3_resolution, target_h3_col, cols
+                batch_ids, prepped_expr, strategy, h3_resolutions, active_h3_resolution,
+                target_h3_col, cols, p7_preclip_min_cells=p7_min_cells,
             )
             conn_thread.execute(f"COPY ({select_sql}) TO '{chunk_path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})")
             res_cnt = conn_thread.execute(f"SELECT COUNT(*) FROM read_parquet('{chunk_path.as_posix()}')").fetchone()
@@ -83,14 +89,26 @@ class EntityClippedStoreProcessor(
             self._create_empty_output(source_expression, output_table_name, stream_view)
             return
 
+        lpt_waves = (
+            int(self.config["build_entity_clipped_store.lpt_waves_per_worker"])
+            if "build_entity_clipped_store.lpt_waves_per_worker" in self.config
+            else 4
+        )
+        lpt_order = (
+            f"len({target_h3_col}) DESC, id ASC"
+            if (strategy != "point" and "id" in cols)
+            else (f"len({target_h3_col}) DESC" if strategy != "point" else "")
+        )
         prepped_pq, chunks_dir, prepped_expr, batches, num_batches = self.prepare_batch_spill_parquet(
-            source_expression, f"clip_chunks_{schema_key}", f"prepped_clip_{schema_key}.parquet", total_rows, where_clause=where_valid
+            source_expression, f"clip_chunks_{schema_key}", f"prepped_clip_{schema_key}.parquet",
+            total_rows, where_clause=where_valid, order_by_expr=lpt_order, waves_per_worker=lpt_waves,
         )
         if num_batches == 1:
             self._process_chunk(batches[0], 0, dict(self.config), prepped_expr, chunks_dir, strategy, self.h3_resolutions, self.active_h3_resolution, target_h3_col, cols, schema_key)
         else:
-            logger.info(f"       -> Spatial Partitioning [{schema_key}]: {total_rows} features across {num_batches} workers... | {format_dual_docker_telemetry()}")
-            self.run_spawn_process_pool(self._process_chunk, batches, dict(self.config), prepped_expr, chunks_dir, strategy, self.h3_resolutions, self.active_h3_resolution, target_h3_col, cols, schema_key, max_workers=num_batches)
+            pool_workers = min(num_batches, int(self.config["global.cpu_max_workers"]))
+            logger.info(f"       -> Spatial Partitioning [{schema_key}]: {total_rows} features across {num_batches} LPT micro-batches ({pool_workers} workers)... | {format_dual_docker_telemetry()}")
+            self.run_spawn_process_pool(self._process_chunk, batches, dict(self.config), prepped_expr, chunks_dir, strategy, self.h3_resolutions, self.active_h3_resolution, target_h3_col, cols, schema_key, max_workers=pool_workers)
         prepped_pq.unlink(missing_ok=True)
 
         h3_select_str = ", ".join([f"h3_res{res}::BIGINT[] AS h3_res{res}" for res in self.h3_resolutions if f"h3_res{res}" in cols])
