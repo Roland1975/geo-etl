@@ -1,7 +1,7 @@
 # docs/v1.57/prompt_initio.txt
-# VERSION ID: 45
+# VERSION ID: 46
 ================================================================================
-[ META-PROMPT INITIO : GUIDES VAGUE 4 (`guides_wave4_engine_ratios_qa_cqrs`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
+[ META-PROMPT INITIO : LOT 10A (`lot10a_agy_nohup_native`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
 
@@ -10,382 +10,142 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-# ORDRE DE MISSION — GUIDES VAGUE 4 (`guides_wave4_engine_ratios_qa_cqrs`) : MÉCANIQUE DU MOTEUR ETL, RATIOS DE CENTRALITÉ, GARDE-FOUS QA & ÉCOSYSTÈME CQRS (`Guides 14..23`)
+# ORDRE DE MISSION — LOT 10A (`lot10a_agy_nohup_native`) : RÉSILIENCE NATIVE DE `make agy-inv` ET `make agy-run` AUX DÉCONNEXIONS SSH (`SIGHUP`, MODE DÉTACHÉ `bg=1`, `make agy-tail` & `make agy-stop`)
 
 ## 0. Référentiel, Source de Vérité & Contraintes Impératives
-1. **Détection dynamique de version** : utiliser systématiquement `docs/v1.57/` (`docs/v${VERSION}/` via `get_latest_doc_version()`), sans jamais coder en dur un numéro de version dans le code ou les tests.
-2. **Périmètre strict (`Zéro modification de core/, executors/, config/, tools/ ou tests/`)** :
-   - **Aucune modification** n'est autorisée dans `core/`, `executors/`, `config/`, `tools/` ou `tests/`.
-   - Seuls sont créés/mis à jour :
-     - `docs/guides/14_grille_h3_et_parquet_1nf.md` (`# VERSION ID: 01`)
-     - `docs/guides/15_scoring_ring3_et_election_nms.md` (`# VERSION ID: 01`)
-     - `docs/guides/16_cibles_0d_1d_2d_et_variante_b.md` (`# VERSION ID: 01`)
-     - `docs/guides/17_mutualisation_et_routage_valhalla.md` (`# VERSION ID: 01`)
-     - `docs/guides/18_retropropagation_res12_et_plafonds.md` (`# VERSION ID: 01`)
-     - `docs/guides/19_matrice_centralite_75_colonnes.md` (`# VERSION ID: 01`)
-     - `docs/guides/20_quatre_familles_de_ratios.md` (`# VERSION ID: 01`)
-     - `docs/guides/21_tables_larges_isochrones_sql.md` (`# VERSION ID: 01`)
-     - `docs/guides/22_gardefous_qa_et_audits_ascii.md` (`# VERSION ID: 01`)
-     - `docs/guides/23_decouplage_cqrs_et_scalabilite_be.md` (`# VERSION ID: 01`)
-     - la carte symbolique AST `tmp/repo_tree.txt` (via `python tools/sync_headers.py && make tree`)
-     - le rapport d'audit de clôture `tmp/audit_report_guides_w4.md` (`<!-- VERSION ID: 01 -->`).
-3. **Garde-fous statiques & Time Capsule sur `docs/guides/14..23_*.md`** :
-   - **En-tête 2 lignes obligatoire** (`tools/audit_workspace.py` / `mixin_line_header_auditor.py:105` et `test_GLOBAL_ARC_31_guardrails.py:105`) : chaque fichier `docs/guides/<nom>.md` doit porter sur ses 2 premières lignes exactement `# docs/guides/<nom>.md` puis `# VERSION ID: 01`.
-   - **Série continue complète `01..23` sans trou** (`test_GLOBAL_ARC_04_strict_enforcement.py:56-66`) : l'ajout des guides `14` à `23` complète la série canonique `docs/guides/01_*.md .. 23_*.md` à **`23` guides exactement** (`7 <= len(guide_files) <= 23`, regex `r"^(0[1-9]|1[0-9]|2[0-3])_[a-z0-9_]+\.md$"`, `[int(g.name[:2]) for g in guide_files] == list(range(1, 24))`), automatiquement découverts par `EXPECTED_HTML_FILES` dans `tests/global_arc/time_capsule/mixin_time_capsule.py` et compilés en HTML via `tools/generate_docs.py`.
-   - **Interdiction absolue des motifs bannis** (`test_GLOBAL_ARC_35_no_legacy_aliases.py:26`) : il est **formellement interdit** d'écrire dans `docs/guides/*.md` une chaîne correspondant à `r"(alias_\d+__|alias_mapping|ALIAS_[A-Z_]+|assemble_metrics|\bsteps[./])"`. Pour mentionner l'interdiction des anciens alias dans le Guide `22`, décrire la règle en prose ou séparer les jetons sans jamais déclencher la regex ci-dessus.
-   - **Protocole d'inspection de run (`run_audit_protocol` de `meta_prompt.yaml`)** : il est formellement interdit de lire les bundles monolithiques `tmp/validation_ISO_*.txt` ou `tmp/export_geo-etl_full_*.txt`. S'appuyer exclusivement sur le code source Python/SQL, les contrats YAML/CSV et les rapports ASCII individuels du run de référence Bruxelles `data/runs/ISO_20261118T213724_2026-10-21.0_brussels_brussels/**/reports/*.txt`.
-   - **Formatage Markdown GFM compatible Time Capsule** (`tools/mixins/generate_docs/mixin_markdown_parser.py` & `mixin_markdown_tables.py`) : utiliser des titres `#` à `####`, des listes `-` ou `1.`, des blocs de code ` ```sql `, ` ```python `, ` ```text `, et des tableaux GFM propres `| col | col |`.
+1. **Détection dynamique de version** : utiliser systématiquement `docs/v1.57/` (`docs/v${VERSION}/` via `detect_latest_version()` / `get_latest_doc_version()`), sans jamais coder en dur un numéro de version dans le code ou les tests.
+2. **Objectif fonctionnel (`[TOOL-DEVEX-04]`, `[GLOBAL-ARC-27]`, `[GLOBAL-ARC-31]`)** :
+   - Éliminer le recours aux scripts wrappers externes lors des sessions SSH distantes (`tuxedo1` $\to$ `tuxedo2`, VS Code Remote-SSH) en rendant `make agy-inv` et `make agy-run` nativement insensibles au signal `SIGHUP` et capables de s'exécuter en arrière-plan détaché (`bg=1`) avec suivi en temps réel (`make agy-tail`) et arrêt propre du groupe de processus (`make agy-stop`).
+3. **Périmètre strict & Budgets de lignes (`tmp/repo_tree.txt`, Règle d'Or de l'Existant `ORGANIC_IN_PLACE_GROWTH_NO_MERGE`)** :
+   - **Aucune modification** n'est autorisée dans `core/`, `executors/` ou `config/`.
+   - **Croissance *in-place* obligatoire** (zéro création de nouveau fichier `.py` de test ou de mixin) :
+     - `tools/agy_run.py` : actuellement à **`[235 / 250]` lignes** (`# VERSION ID: 09` $\to$ `10`, zone `NEAR` à `15` lignes du plafond `TOOL <= 250L`). L'enrichissement *in-place* doit rester strictement **$\le 250$ lignes**.
+     - `makefiles/01_pipeline_devex.mk` : actuellement à **`[95 / -]` lignes** (`# VERSION ID: 10` $\to$ `11`).
+     - `docs/v1.57/yaml/specs/tool/TOOL_DEVEX_04.yaml` : actuellement à **`[11 / 45]` lignes** (`# VERSION ID: 14` $\to$ `15`, plafond `YAML_SPEC <= 45L`).
+     - `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` : actuellement à **`[182 / 250]` lignes** (`# VERSION ID: 17` $\to$ `18`, marge de `68` lignes avant le plafond `TEST <= 250L`). Enrichir directement la méthode existante `test_TOOL_DEVEX_04_ssot_and_fractal_limits` (strictement `1 def test_*` par fichier de test `[GLOBAL-ARC-31]`).
+     - `tmp/repo_tree.txt` : mis à jour via `python tools/sync_headers.py && make tree`.
+     - `tmp/audit_report_lot10a_agy_nohup_native.md` : rapport d'audit de clôture (`<!-- VERSION ID: 01 -->`).
 
 ---
 
-## 1. Livrable 1 — `docs/guides/14_grille_h3_et_parquet_1nf.md` (`# VERSION ID: 01`)
-### Hiérarchie `H3 Res 7..12` & `Res 15`, Expansion `Ring-3` Plate en PyArrow sans `UNNEST` (`[GLOBAL-ARC-45]`), Compression des Origines (`30`) & Tri Spatial `Z-Order` (`[GLOBAL-ARC-50]`)
+## 1. Chantier 1 — Bouclier Intrinsèque Anti-`SIGHUP` & Résilience `stdout` dans `tools/agy_run.py` (`# VERSION ID: 10`, $\le 250\text{L}$)
 
-Rédiger `docs/guides/14_grille_h3_et_parquet_1nf.md` en couvrant avec précision :
-1. **Topologie de la Grille Hexagonale Multi-Résolution (`H3 Res 7..12` et `Res 15` `[REG-H3-RES-01]`, `[GLOBAL-ARC-49]`)** :
-   - Table comparative complète des résolutions H3 utilisées par le moteur (`Res 7` $\sim 5{,}16\text{ km}^2$ pour le Hash Join spatial borné $O(N)$ ; `Res 8` $\sim 0{,}74\text{ km}^2$ pour les micro-lots Map-Reduce `spawn`, le halo de nuisances $k=3$, le régime rural `RURAL_REL_RES8` et les blocs HTTP Valhalla ; `Res 9` $\sim 0{,}105\text{ km}^2$ comme `active_h3_resolution = 9`, pont administratif `division_h3_res9_bridge`, morphologie 3D BOSA, strates `LEVEL_3_RES9_RING3` et macro-routage régional ; `Res 10` $\sim 15\,047\text{ m}^2$ pour les disques `H3_RES10_RING3`, les pôles `LEVEL_2_RES10_RING3` et le tier `R3` des grands polygones 2D ; `Res 11` $\sim 2\,150\text{ m}^2$ pour les ancres routières `origins_res11`, les pôles `LEVEL_1_RES11_RING3` et le graphe `sparse_edges_res11` ; `Res 12` $\sim 307\text{ m}^2$ comme atome `Super Magnet` `1:1` ; `Res 15` $\sim 0{,}89\text{ m}^2$ pour l'anti-stacking `01_dedup_points.sql`).
-   - Anatomie de la macro SQL C++ bit-à-bit `h3_to_parent_macro(cell, parent_res)` enregistrée dans `BaseProcessor._register_udfs()` (`core/base_processor.py`) : manipulation directe des bits IEEE/H3 64 bits sans appel Python ni FFI par ligne.
-2. **Invariant `1NF` Strict & Expansion `Ring-3` Plate en PyArrow sans `UNNEST` (`[GLOBAL-ARC-33]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-49]`)** :
-   - Expliquer le phénomène de *Vector Capacity Skew* dans l'exécuteur vectorisé C++ de DuckDB lors de l'usage de `UNNEST` sur des listes de longueur variable ($37$ voisins `Ring-3` ou centaines de cellules d'un polyfill) et le garde-fou statique `test_GLOBAL_ARC_45_no_unnest_isochrones.py` interdisant toute colonne `LIST`/`ARRAY`/`STRUCT`/`MAP` et tout `UNNEST`/`STRUCT_PACK` dans les étapes `25`, `30..38` et `52`.
-   - Détailler l'implémentation de `expand_h3_grid_rings_to_flat_arrow_table(cells, k=3, include_center=True)` et `compute_h3_center_child_grid_dist_arrow_table(pairs)` dans `core/udfs/udfs_polyfill_flat.py:138-217` : construction en C++/PyArrow de la table plate `(center_cell INT64, neighbor_cell INT64, ring_dist INT8)` où chaque disque $k=3$ déplie exactement $1 + 6 + 12 + 18 = 37$ lignes scalaires `1NF`, injectée en Zero-Copy dans DuckDB via `self.conn.register("tmp_ring3_expansion_arrow", r3_arrow)`.
-3. **Étape `30` (`prep_origins_res11`) — Compression Topologique `Res 12 -> Origin Res 11` & Pénalité Directionnelle `ONEWAY` (`core/sql/prep_origins_res11/01_origins_and_res12_map.sql`)** :
-   - Détailler l'algorithme SQL en 3 phases de `01_origins_and_res12_map.sql` :
-     1. Fusion `FULL OUTER JOIN` entre `super_magnet_index` / `road_magnets_res12` (`1:1`) et `road_topology_res12` (`1:N`) dans `tmp_prep_r12_cells`, avec reprojection obligatoire `ST_Transform(..., 'EPSG:3812', 'OGC:CRS84', true)` (`[GLOBAL-ARC-10]`) ;
-     2. Élection de l'ancre représentative `anchor_res12` par `origin_res11` dans `origins_res11.parquet` (`13` colonnes) suivant l'ordre de priorité déterministe à 5 niveaux (`01_origins_and_res12_map.sql:55-58`) :
-        ```sql
-        ORDER BY is_true_intersection DESC, (flow_direction = 'TWOWAY') DESC, dist_to_res11_center_m ASC, class_prio ASC, h3_res12 ASC
-        ```
-     3. Calcul de l'offset pénalisé `d_orig_offset_m` dans `origin_res12_to_res11_map.parquet` (`8` colonnes, `01_origins_and_res12_map.sql:74-78`) avec `oneway_offset_penalty_factor = 1.35` (`config/ini/prep_origins_res11.ini`) :
-        $$d_{\text{orig\_offset\_m}}(c_{12}) = \text{ROUND}\!\left(\sqrt{(x_{12} - x_{\text{anchor}})^2 + (y_{12} - y_{\text{anchor}})^2} \cdot \begin{cases} 1.35 & \text{si } \texttt{flow\_direction} \in \{\texttt{ONEWAY\_FWD}, \texttt{ONEWAY\_REV}\} \\ 1.00 & \text{sinon} \end{cases},\; 2\right)$$
-   - **Métriques réelles de Bruxelles (`30_prep_origins_res11/reports/01_report_origins_res11_compression_and_offsets.txt`)** : réduction de **`266,702` aimants `h3_res12`** en **`92,193` ancres `origin_res11`** (gain de compression **`2.89x`**, soit une réduction par $2.89^2 \approx 8.35\times$ de la surface combinatoire des matrices routières !), avec `22.34%` de carrefours réels (`is_true_intersection`), `72.39%` de voies `TWOWAY`, `25.00%` de `ONEWAY`, `2.61%` de `PEDESTRIAN_ONLY`, un offset médian de **`15.08 m`**, `P90 = 24.10 m`, `Max = 67.67 m <= 80.0 m` (`PROBE_OFFSET_OVER_80M = 0`, statut `OK`).
-4. **Tri Spatial `Z-Order` (`[GLOBAL-ARC-50]`), Throttling Parquet (`[GLOBAL-ARC-43]`) & Validation `_verify_z_order_sorting`** :
-   - Documenter la table de correspondance exacte des clés de tri `ORDER BY` vérifiées par `_verify_z_order_sorting` dans `core/audit/utils_contract_validator.py:23-77` et `validate_parquet_file_contract` (lignes 109-125) :
-     - `h3_res12 ASC` (`road_magnets_res12`, `magnet_bosa_stats_res12`, `magnet_nuisances_res12`, `super_magnet_index`, `magnet_pyramid_scores_res12`, `origin_res12_to_res11_map`, `res12_tt_matrix`, `wide_feature_bool_res12`, `wide_feature_count_res12`) ;
-     - `origin_res11 ASC` (`origins_res11`, `sparse_edges_res11`) ;
-     - `target_res11 ASC` (`elected_nms_poles_res11`, `targets_0d_point_res11`) ;
-     - `target_node_id ASC` (`targets_2d_single_street`, `targets_2d_multi_street`) ;
-     - `parent_res9 ASC` (`macro_edges_res9`, `transit_hub_probes_res9`) ;
-     - `origin_res12 ASC` (`res12_tt_edges`) ;
-     - `(h3_cell, hierarchy_level, division_id) ASC` (`division_h3_res9_bridge`).
-   - Expliquer l'interaction entre le tri Z-Order H3, le découpage en `ROW_GROUP_SIZE = 100000` (`[GLOBAL-ARC-43]`) et les *Zone Maps* (`min`/`max` int64 par Row Group) exploitées par les Hash/Merge Joins DuckDB et le fenêtrage `z_order_window_size = 50000` de l'étape `52`.
+Modifier `tools/agy_run.py` *in-place* en respectant scrupuleusement le budget fractal (`<= 250` lignes) et les garde-fous AST `[GLOBAL-ARC-27]` :
 
----
-
-## 2. Livrable 2 — `docs/guides/15_scoring_ring3_et_election_nms.md` (`# VERSION ID: 01`)
-### Étape `25` (`build_pyramid_poles_nms`) : Concentration de POIs Non Plafonnée (`raw`, `aff`, `loco`), Algorithme `NMS (k = 3)`, Double Seuil Adaptatif `URBAN_ABS` vs `RURAL_REL_RES8` & Rattachement `origins_res11` (`h3_res7`)
-
-Rédiger `docs/guides/15_scoring_ring3_et_election_nms.md` en détaillant :
-1. **Séparation Architecturale Fondamentale entre Concentration Gravitaire Non Plafonnée (Étape `25`) et Quotas K-NN de Routage (Étapes `35..38`)** :
-   - Expliquer pourquoi la concentration locale et `Ring-3` des POIs dans `01_local_masses_and_ring3_scores.sql` n'applique **aucun plafond de comptage** (`SUM(w_raw)`, `SUM(w_aff)`, `SUM(w_loco)` sur 100 % des entités non-adresses dédupliquées par `(entity_id, tuple_slug)`) : à Bruxelles, le disque `Ring-3` d'un pôle de quartier `N2` cumule jusqu'à **`328.20` en score `raw`** (`333.33` en `loco`) et un cœur métropolitain `N3` atteint **`1,773.50` en `raw`** (`1,810.44` en `loco`) !
-   - À l'inverse, une fois les sommets spatiaux élus par NMS (`316` pôles élus sur Bruxelles), le routage Valhalla n'interroge que `knn_quota = 1` (+ `knn_safety_margin`) pôle par strate et par bloc `h3_res8`, tout en propageant la masse réelle `entity_count_in_ring3` comme poids gravitaire `entity_weight` en étapes `38` (`gravity_food_walk`) et `52` (isochrones des pôles NMS).
-2. **Mécanique Exacte des 3 Schémas de Pondération (`raw`, `aff`, `loco`) & Rôle des Locomotives et du Discount (`01_local_masses_and_ring3_scores.sql:29-104`)** :
-   - Détail de la résolution de `score_neutral = 50.0` depuis `<DEFAULT_NEUTRAL>` (`core/logic_build_pyramid_poles_nms.py:91-95`) et du matching RegExp UTF-8 à frontières de mots avec garde `requires_brand_or_exact` :
-     $$w_{\text{raw}}(e) = 1.0, \qquad w_{\text{aff}}(e) = \text{ROUND}\!\left(\frac{\text{COALESCE}(\text{matched\_score},\; 50.0)}{50.0},\; 4\right) \in [0.40, 1.70], \qquad w_{\text{loco}}(e) = \text{ROUND}\big(\text{COALESCE}(\text{matched\_gw},\; 1.0),\; 4\big) \in [0.20, 1.70]$$
-   - Démontrer, chiffres de Bruxelles à l'appui (`25_build_pyramid_poles_nms/reports/01_report_pyramid_ring3_and_nms_poles.txt`), comment la dissociation entre `aff` et `loco` permet aux locomotives `discount` (`Colruyt`, `Aldi`, `Lidl`, `Action`, `Kruidvat` à `affluence_score = 20.0` $\implies w_{\text{aff}} = 0.40$, mais `gravity_weight = 1.40` $\implies w_{\text{loco}} = 1.40$) de propulser l'élection de **`23` pôles `nms_n1_retail_daily` en schéma `loco`** contre seulement `16` en schéma `raw` (`+43.7%` de pôles quotidiens élus dans les quartiers populaires dotés d'une locomotive discount !) et **`94` pôles `nms_n2_quarter_commercial` en `loco`** contre `91` en `raw`, tandis que les salles de paris (`Ladbrokes`, `Circus` à $w_{\text{loco}} = 0.20$) sont neutralisées.
-3. **Expansion PyArrow à Deux Passes (`seed_arrow` $\to$ `r3_arrow`) & Convolution Radiale `Ring-3` (`core/logic_build_pyramid_poles_nms.py:110-122` & `02_nms_election_and_origin_attach.sql:5-58`)** :
-   - Expliquer pourquoi `BuildPyramidPolesNmsProcessor._build_pyramid_poles_nms()` exécute **deux appels successifs** à `expand_h3_grid_rings_to_flat_arrow_table` :
-     1. `seed_arrow = expand_h3_grid_rings_to_flat_arrow_table(mass_cells, 3, include_center=True)` : dilate l'ensemble des cellules contenant au moins un POI (`mass_cells`) d'un rayon $k=3$ pour inclure toutes les cellules candidates `cand_cells` pouvant recevoir du score par diffusion radiale ;
-     2. `r3_arrow = expand_h3_grid_rings_to_flat_arrow_table(cand_cells, 3, include_center=True)` : génère les paires `(center_cell, neighbor_cell, ring_dist)` à la fois pour la convolution `Ring-3` ($w_0=1.00, w_1=0.70, w_2=0.40, w_3=0.20$) et pour la vue `tmp_nms_k3_pairs` (`WHERE ring_dist >= 1`).
-   - Documenter la matérialisation de `magnet_pyramid_scores_res12.parquet` (`19` colonnes au grain `h3_res12`, incluant `gravity_scale_ratio_n1_n2` et `gravity_scale_ratio_n2_n3` aux lignes 54-55).
-4. **Suppression des Non-Maxima Locaux `NMS (k = 3)` & Double Seuil Adaptatif `URBAN_ABS` vs `RURAL_REL_RES8` (`02_nms_election_and_origin_attach.sql:60-96`)** :
-   - Formule exacte de domination stricte à 3 niveaux dans la CTE `nbr_cmp` (`r3_score_loco` $\to$ `local_loco` $\to$ `n.cell_h3 < s.cell_h3`) garantissant l'unicité mathématique du vainqueur sur tout plateau d'ex-æquo dans un disque de $37$ hexagones.
-   - Formule exacte de `mean_loco_res8` normalisée par $\max(\text{COUNT}(c), N_{\text{orig}}(b_8, \text{h3\_res}))$ et de la bascule `is_rural_block` (`n_orig_r11 <= 60 AND max_loco_res8 < tau_med_urban`), avec commentaire complet des tables 1 et 2 du rapport de Bruxelles (`316` pôles élus en schéma `loco` : `23` `nms_n1_retail_daily` [`21` `URBAN_ABS` + `2` `RURAL_REL_RES8`], `33` `nms_n1_transit_hub_surface` [`22` + `11`], `94` `nms_n2_quarter_commercial` [`89` + `5`], `96` `nms_n2_health_care_local` [`90` + `6`], `41` `nms_n2_leisure_green_culture` [`36` + `5`], `29` `nms_n3_urban_core_hub` [`29` + `0`]).
-5. **Rattachement Déterministe `origins_res11` par Hash Join `h3_res7` & Zéro Orphelin (`02_nms_election_and_origin_attach.sql:109-115`)** :
-   - Détailler le `LEFT JOIN {origins_res11_expr} o ON h3_to_parent_macro(o.origin_res11, 7) = h3_to_parent_macro(e.cell_h3, 7)` et l'ordre `QUALIFY row_number() OVER (...) = 1` en 5 critères (1. appartenance directe de `o.origin_res11` à l'hexagone élu `e.cell_h3` ; 2. densité routière `n_child_res12 DESC` à l'intérieur du pôle ; 3. carrefour réel `is_true_intersection DESC` ; 4. distance euclidienne `d_tgt_offset_m ASC` au centroïde du pôle ; 5. `o.origin_res11 ASC`).
-   - Commenter la Table 3 de Bruxelles (`316 / 316` pôles rattachés = **`100.00%`**, **`orphan_cnt = 0`**, `100` correspondances au centre exact `ring_dist_r11 = 0`, distance maximale de grille `max_ring_dist_r11 = 0` en `N1`, `1` en `N2` et `4` en `N3`).
-
----
-
-## 3. Livrable 3 — `docs/guides/16_cibles_0d_1d_2d_et_variante_b.md` (`# VERSION ID: 01`)
-### Étapes `31` $\rightarrow$ `34` : Cibles `0D_POINT`, Hygiène Souveraine & Union `NMS_POLE` (`31`), Segments `1D_ENTRY` (`32`), Polygones `2D` Mono-Rue (`33`) vs Multi-Rues (`34`) & Paradigme **Variante B**
-
-Rédiger `docs/guides/16_cibles_0d_1d_2d_et_variante_b.md` en couvrant :
-1. **Vue d'Ensemble de la Variante B (Étapes `31` à `34`)** :
-   - Expliquer comment les 4 étapes de préparation des cibles transforment les entités hétérogènes (`0D_POINT`, `1D_ENTRY`, `2D_POLY` mono-rue et multi-rues, ainsi que les pôles `NMS_POLE` de l'étape `25`) en ancres routables `Res 11` munies de leur décalage `d_tgt_offset_m`, sans jamais router individuellement les `324` tuples diffus de `STRATUM_1..3` ni les `420` tuples passifs de `STRATUM_0_NON_ROUTED`.
-2. **Étape `31` (`prep_targets_0d_point`) — Filtre d'Hygiène Souveraine, Corroboration Bâtiment/Land-Use `Res 11` & Union `NMS_POLE` (`core/sql/prep_targets_0d_point/01_targets_0d_and_hygiene.sql`)** :
-   - Détailler la table de corroboration spatiale `tmp_corrob_bld_lu_r11` (`has_named_gov_bld`, `has_named_hosp_poly` sur la même cellule `h3_res11`) et les **3 règles d'hygiène souveraine** (`is_hygiene_valid`, lignes 47-68) qui purgent les faux positifs Overture :
-     1. `poi_government_office__town_hall` & `poi_government_office__government_office` : exclusion des annexes, dépôts, auto-écoles et parkings + exigence de corroboration par un bâtiment public nommé ou par les motifs bilingues `maison communale|hôtel de ville|stadhuis|gemeentehuis|administration communale|gemeentebestuur` ;
-     2. `poi_hospital__hospital` : exclusion des cabinets dentaires, kinés, morgues, opticiens, vétérinaires et pharmacies + exigence de corroboration par un polygone hospitalier nommé ou par le dictionnaire hospitalier (`hôpital|hospital|clinique|ziekenhuis|kliniek|chu|uz|chirec|cavell|molière|brugmann|erasme|saint-luc|saint-pierre|bordet|delta|iris|huderf|valida`) ;
-     3. `poi_food_and_beverage_store__grocery_store` : exigence d'un tag `has_explicit_brand = TRUE` ou d'une enseigne de supermarché reconnue (`delhaize|carrefour|aldi|lidl|colruyt|okay|intermarch|spar|match|albert heijn|jumbo|bio-planet|färm|sequoia|delitraiteur|rob|picard|cora|makro|...`) pour empêcher les petites épiceries de nuit sans enseigne d'usurper le groupe `supermarket_anchor`.
-   - Détailler la déduplication par `entity_id` (`ORDER BY is_colocated_origin_res11 DESC, d_tgt_offset_m ASC, c.target_res11 ASC`), le calcul de `d_tgt_offset_m = ROUND(c.dist_facade_m + COALESCE(m12.d_orig_offset_m, 0.0), 2)` et le `UNION ALL` avec les `316` pôles `nms_poles` dans `targets_0d_point_res11.parquet` (`17` colonnes).
-   - **Métriques réelles de Bruxelles (`31_prep_targets_0d_point/reports/01_report_targets_0d_colocation_and_hygiene.txt`)** : **`7,836` entités `0D` qualifiées** sur `32` tuples (`22` groupes fonctionnels), compactées en **`6,564` ancres `target_res11` uniques** (`16.23%` de gain intra-cellule, `100.00%` de co-localisation sur `origins_res11`).
-3. **Étape `32` (`prep_targets_1d_line`) — Jonctions de Bretelles Autoroutières vs Carrefours Réels d'Artères & Anti-Fuite de Viaduc (`core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql`)** :
-   - Expliquer les deux stratégies géométriques `1D_ENTRY` :
-     1. **`ONRAMP_JUNCTION_RES11`** (`highway_motorway_onramp` et `highway_motorway_axis`) : rattachement de chaque bretelle à l'ancre du réseau habitable `origins_res11` située dans un rayon `onramp_junction_max_dist_m = 250.0 m`. Pour `highway_motorway_axis` (`tmp_1d_axis_candidates`, lignes 25-35 et 83), un échantillon de pleine voie autoroutière n'est retenu **que s'il possède une bretelle d'accès à $\le 250\text{ m}$ (`WHERE a.has_nearby_onramp OR a.no_onramps_in_toi`)** (`[REG-VAL-06]`), ce qui élimine 100 % des accès fantômes sur viaducs ou tranchées sans échangeur !
-     2. **`TRUE_INTERSECTION_RES11`** (`highway_primary_road` et `highway_secondary_road`) : filtrage strict `WHERE is_true_intersection` (degré $\ge 3$) et déduplication `PARTITION BY tuple_slug, target_res11`.
-   - **Métriques réelles de Bruxelles (`32_prep_targets_1d_line/reports/01_report_targets_1d_onramps_and_intersections.txt`)** :
-     - `highway_motorway_axis` : `1,214` candidats bruts $\to$ **`466` échantillons de viaducs/pleine voie sans échangeur purgés** (`PROBE_MOTORWAY_VIADUCT_LEAK : unconnected_viaduct_targets_leaked = 0`, statut `OK`) $\to$ **`617` ancres `target_res11`** (`1.97x`) ;
-     - `highway_motorway_onramp` : `942` $\to$ **`779` ancres** (`1.21x`) ;
-     - `highway_primary_road` : `21,366` $\to$ **`1,766` carrefours `Res 11`** (`12.10x`, `100.00%` `True_Intersection_Pct`) ;
-     - `highway_secondary_road` : `24,074` $\to$ **`2,205` carrefours `Res 11`** (`10.92x`, `100.00%` `True_Intersection_Pct`).
-4. **Étapes `33` & `34` (`prep_targets_2d_single_street` vs `prep_targets_2d_multi_street`) — Périmètres `2D_POLY`, Portes BOSA $\le 5\text{ m}$, Croisements de Sentiers $\le 5\text{ m}$ & Tiers `R1 / R2 / R3` (`zero h3_res12`)** :
-   - Expliquer comment les deux étapes agrègent la voirie directement au grain `h3_res11` (`tmp_road_r11`, **zéro dépendance `h3_res12`**), qualifient les liens façade $\le 25\text{ m}$ (`facade_max_dist_m = 25.0`, plus le repli de cour intérieure `courtyard_fallback_max_dist_m = 100.0` en étape `33` pour les écoles/hôpitaux en cœur d'îlot), détectent les vraies portes d'adresse BOSA à $\le 5\text{ m}$ (`bosa_door_max_dist_m = 5.0`) et les croisements de chemins piétons à $\le 5\text{ m}$ (`path_crossing_max_dist_m = 5.0`), puis partitionnent les polygones selon le nombre de rues adjacentes distinctes `n_adjacent_streets = COUNT(DISTINCT street_key)` :
-   - **Comparaison mathématique et SQL exacte entre Mono-Rue (`n_adjacent_streets == 1`, Étape `33` `s1_facade_tiers`) et Multi-Rues (`n_adjacent_streets > 1`, Étape `34` `sn_perim_tiers`)** :
-     - **Étape `33` (`s1_facade_tiers` dans `02_single_street_tiers.sql`)** :
-       - `R1_1_AT_RES11` (`raw_r11_cnt BETWEEN 1 AND 3 AND area_m2 < 25000`) : **1 ancre `Res 11`** priorisant `has_true_bosa_door DESC, has_path_crossing DESC, dist_to_bnd_m ASC` ;
-       - `R2_2_AT_RES11` (`raw_r11_cnt BETWEEN 4 AND 10 AND area_m2 < 25000`) : **2 ancres `Res 11` aux extrémités opposées de la façade** via le double classement diagonal `(x_3812 + y_3812) ASC` (`rk_start = 1`) et `(x_3812 + y_3812) DESC` (`rk_end = 1`) (`02_single_street_tiers.sql:46-72`) ;
-       - `R3_2_AT_RES10` (`raw_r11_cnt >= 11 OR area_m2 >= 25000`) : débordement à `overflow_target_res = 10` (`target_node_id = h3_to_parent_macro(h3_res11, 10)`), plafonné à **2 ancres `Res 10`** (chacune représentée par sa meilleure cellule `anchor_res11`).
-     - **Étape `34` (`sn_perim_tiers` & 3 `entry_strategy` dans `02_multi_street_tiers.sql`)** :
-       - Filtrage préalable par `entry_strategy` (`02_multi_street_tiers.sql:41-52`) :
-         1. `PATH_CROSSING_OR_FACADE` (parcs `lu_park__park`) : retient uniquement les cellules présentant une intersection physique de sentier (`has_path_crossing = TRUE`), avec repli sur la façade si le parc est dépourvu de sentier ;
-         2. `ADDR_OR_FACADE` (écoles, hôpitaux, supermarchés, universités) : retient les portes BOSA (`has_true_bosa_door`) ou passages piétons (`has_path_crossing`), sinon la cellule la plus proche sur chaque rue (`st_fac_rk = 1`) ;
-         3. `TERMINAL_BLD_ONLY` (emprises ferroviaires `lu_transportation__railway`) : retient exclusivement les cellules terminales dotées d'une porte BOSA ou d'un bâtiment/gare (`is_terminal_cell = TRUE`), évitant de router les citoyens vers le ballast d'une voie ferrée en pleine ligne !
-       - Tiers multi-rues : `R1_1_AT_RES11` (**1 ancre `Res 11`**), `R2_3_AT_RES11` (**jusqu'à 3 ancres `Res 11` réparties sur des rues distinctes** grâce à `ORDER BY st_rk ASC, has_true_bosa_door DESC...` où `st_rk = row_number() OVER (PARTITION BY entity_id, street_key ...)` garantit un accès sur chaque rue bordante avant d'ajouter une 2e entrée sur la même rue !), et `R3_ALL_AT_RES10` (**1 ancre `anchor_res11` par cellule `Res 10` de périmètre sans plafond arbitraire**, permettant d'entrer dans la Forêt de Soignes, le Parc du Cinquantenaire ou le campus de l'ULB par n'importe quel côté).
-   - **Métriques réelles de Bruxelles (`33` et `34`)** : en étape `33`, `lu_park__park` passe de `478` cellules brutes à `223` cibles (`2.14x`) et `lu_education__school` de `600` à `256` (`2.34x`) ; en étape `34`, les `450` parcs multi-rues passent de `5,981` cellules `Res 11` de périmètre à **`2,369` entrées qualifiées** (`2.52x`, `96.4%` de `Path_Cross%`), les `434` écoles `lu_education__school` de `3,147` à **`1,314`** (`2.39x`, `90.8%` de `True_Addr%`) et les `28` emprises ferroviaires `lu_transportation__railway` de `296` à **`54` entrées terminales** (`5.48x` de compression grâce à `TERMINAL_BLD_ONLY`).
-
----
-
-## 4. Livrable 4 — `docs/guides/17_mutualisation_et_routage_valhalla.md` (`# VERSION ID: 01`)
-### Étapes `35` (`route_valhalla_sparse_res11`) & `36` (`probe_regional_macro_routes`) : Double Déduplication Anti-Shadowing, Mutualisation par `(block_res8, quota_group_slug)`, Parallélisation HTTP `/sources_to_targets` & Sondes Macro `Res 9`
-
-Rédiger `docs/guides/17_mutualisation_et_routage_valhalla.md` en détaillant :
-1. **Unification `1NF` des Cibles `31..34` & Court-Circuit Mathématique $d = 0$ (`core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql:12-77`)** :
-   - Expliquer comment `tmp_unified_entity_targets` unit les 4 tables `targets_0d_point_res11`, `targets_1d_line_res11`, `targets_2d_single_street` et `targets_2d_multi_street` sur les strates `STRATUM_0_DISCRETE_POLE`, `STRATUM_1_PROXIMITY_R11` et `STRATUM_2_QUARTER_R10` (`56` tuples actifs à Bruxelles).
-   - Détail du court-circuit $d = 0$ (`tmp_shortcircuit_d0_edges_res11`, lignes 62-77) : toute paire où l'origine `origin_res11` coïncide avec l'ancre `target_res11` reçoit directement en SQL `travel_time_sec = 0`, `network_dist_m = 0`, `is_short_circuit_d0 = TRUE` sans générer d'appel HTTP (et `_call_valhalla_sparse_batch` filtre également `orig_id != tgt_id`). Noter que `elig_walk` inclut `walk_max_s > 0 OR tc_max_s > 0` afin de fournir les arêtes piétonnes de base à la synthèse TC en étape `37`.
-2. **Algorithme de Double Déduplication (`entity_id` puis `target_res11`) & Mutualisation K-NN par `(block_res8, quota_group_slug)` (`01_unify_targets_and_blocks.sql:81-112` `[REG-VAL-07]`, `[REG-VAL-08]`)** :
-   - Expliquer pourquoi un quota K-NN naïf appliqué après fusion des cellules provoquerait deux biais critiques :
-     1. *Auto-saturation multi-entrées* : un grand parc (`lu_park__park`) possédant 15 entrées `anchor_res11` consommerait à lui seul les $3+1=4$ places du quota `major_park` d'un bloc `h3_res8`, masquant le 2e et le 3e parc ;
-     2. *Shadowing inter-catégories* : $50$ arrêts de bus proches satureraient un plafond global d'ancres avant la 1re école ou le 1er hôpital.
-   - Détailler la chaîne des **3 CTEs SQL de `tmp_sparse_block_tgts_flat`** (`01_unify_targets_and_blocks.sql:88-112`) :
-     1. **Déduplication 1 — Par entité physique (`best_ent_anchor`)** : `PARTITION BY bc.block_res8, u.quota_group_slug, u.entity_id ORDER BY d2 ASC, u.anchor_res11 ASC = 1` ne retient que **l'entrée `anchor_res11` la plus proche du centre du bloc `block_res8` pour chaque entité physique `entity_id`** ;
-     2. **Déduplication 2 — Intra-cellule par groupe de quota (`dedup_grp_anchor`)** : `PARTITION BY block_res8, quota_group_slug, target_res11 ORDER BY d2 ASC, entity_id ASC = 1` fusionne plusieurs entités d'un même groupe co-localisées sur la même ancre `target_res11` (ex. deux arrêts de bus STIB et De Lijn face à face sur le même hexagone `Res 11`, ou 3 écoles du même groupe sur le même carrefour) ;
-     3. **Sélection K-NN équitable par groupe (`knn_per_group`) puis mutualisation finale (`GROUP BY block_res8, target_res11`)** : `PARTITION BY block_res8, quota_group_slug ORDER BY d2 ASC, target_res11 ASC <= knn_quota + knn_safety_margin` sélectionne les $K + M$ meilleures ancres distinctes de chaque groupe fonctionnel, puis le `GROUP BY block_res8, target_res11` mutualise les coordonnées entre groupes pour n'interroger Valhalla qu'une seule fois par ancre et par mode éligible (`elig_walk`, `elig_bike`, `elig_auto`) !
-   - **Métriques réelles de Bruxelles (`35_route_valhalla_sparse_res11/reports/01_report_valhalla_sparse_and_shortcircuits.txt`)** :
-     - Sur les **`26` groupes de quotas actifs** (`21` `LEVEL_0_DISCRETE` + `2` `LEVEL_1_RES11_NMS` + `3` `LEVEL_2_RES10_NMS`, soit `56` tuples et `14,571` entités qualifiées), les `19,690` paires pré-mutualisation sont réduites à **`16,985` ancres post-mutualisation** (**`13.74%` de gain intra-cellule**, atteignant `32.15%` sur `edu_higher_university`, `28.71%` sur `edu_general_school`, `28.03%` sur `hospital`, `25.30%` sur `stop_bus_any`) ;
-     - La somme des quotas passe de `91 (+35) = 126` (avant mutualisation par tuple) à **`40 (+16) = 56` ancres maximum par bloc** après mutualisation par `quota_group_slug` ;
-     - Sur les **`859` blocs `h3_res8` de Bruxelles**, le nombre moyen de cibles interrogées par bloc tombe de `125.00` candidats bruts à **`53.05` ancres dédupliquées** (`Min = 46`, `P50 = 53`, `P90 = 55`, `Max = 56`), exécutées en **`2,577` requêtes HTTP Valhalla en `464.38 s`** ;
-     - Répartition par mode (Table 1) : `auto` (`4,096,847` paires candidates, `11,010` courts-circuits $d=0$, `3,995,887` arêtes retenues, `2.47%` rejetées post-Valhalla), `bicycle` (`3,993,762` candidates, `7,198` $d=0$, `3,423,253` retenues, `14.31%` rejetées), `pedestrian` (`4,234,663` candidates, `9,724` $d=0$, `3,401,423` retenues, `19.72%` rejetées).
-3. **Parallélisation HTTP `/sources_to_targets`, Ordonnancement LPT, Élagage Post-Valhalla & Zero-RAM Virtual View (`core/logic_route_valhalla_sparse_res11.py` & `02_finalize_sparse_edges.sql`)** :
-   - Expliquer le tri LPT (*Longest Processing Time First*) des blocs `batches.sort(key=lambda item: (-len(item[1]) * sum(len(v) for v in item[2].values()), item[0]))` (lignes 183-188), le découpage en sous-matrices `valhalla_matrix_src_chunk = 50` $\times$ `valhalla_matrix_tgt_chunk = 100`, l'équilibrage Round-Robin multi-instances `valhalla_api_urls` (`http://valhalla:8002`, `http://valhalla_2:8002`), l'interdiction absolue de requêtes SQL dans les callbacks HTTP (`[GLOBAL-ARC-39]`), le streaming sur disque `chunk_<idx>.parquet` (`[GLOBAL-ARC-43]`) et la réduction Zero-RAM `self.create_chunks_view("v_sparse_valhalla_raw", chunks_dir)` (`[GLOBAL-ARC-44]`).
-   - Expliquer la règle d'acceptation post-Valhalla dans `02_finalize_sparse_edges.sql:54, 76` : `is_accepted = d.is_short_circuit_d0 OR (c.travel_time_sec <= c.tuple_mode_max_s OR r.tuple_rk <= r.knn_quota)`, qui garantit qu'une origine en bordure rurale conserve toujours ses `knn_quota` équipements les plus proches même si leur temps dépasse le budget urbain nominal `tuple_mode_max_s`.
-4. **Étape `36` (`probe_regional_macro_routes`) — Ancres Parentes `Res 9`, Macro-Routage Régional K-NN & Sondes Multimodales `/route` (`core/logic_probe_regional_macro_routes.py` & `core/sql/probe_regional_macro_routes/01..02_*.sql`)** :
-   - Élection d'une ancre représentative `origin_res11` par cellule `parent_res9` (`tmp_macro_sampled_parents`, **`4,904` parents `Res 9` à Bruxelles** sur `266,702` aimants `Res 12`, soit un facteur de réduction de **`54.38x`** !).
-   - Sélection K-NN sans plafond BBOX (`CROSS JOIN` sur les **`7` `macro_cat` régionaux** où `is_macro_regional_target = true` ou `STRATUM_3_CATCHMENT_R9` : `hospital` [`211` entités], `motorway_onramp` [`728`], `nms_n3_urban_core_hub` [`29`], `primary_road` [`1,132`], `secondary_road` [`1,197`], `sncb_rail` [`107`], `town_hall` [`47`]) et matérialisation de `macro_edges_res9.parquet` (`9` colonnes).
-   - Sondes `/route` (`_probe_single_parent_route`) en `auto` et `multimodal` vers le pôle `nms_n3_urban_core_hub` (ou `sncb_rail`) distant d'au moins $500\text{ m}$ ($d^2 > 250\,000\text{ m}^2$, lignes 252-260), avec formule de synthèse de repli lorsque Valhalla `/route` `multimodal` renvoie `HTTP 400` (`02_finalize_macro_edges.sql:81-90` `[REG-VAL-06]`) :
-     $$tt_{\text{tc\_s}} = \text{ROUND}\!\left(\min\!\left(tt_{\text{walk\_tram\_s}} + 180 + \frac{d_{\text{auto\_m}}}{6.5},\; tt_{\text{walk\_bus\_s}} + 180 + \frac{d_{\text{auto\_m}}}{4.8}\right)\right)$$
-   - **Métriques réelles de Bruxelles (`36_probe_regional_macro_routes/reports/01_report_macro_routes_and_transit_probes.txt`)** : `4,904` parents `Res 9` sondés (`med_transit = 946.0 s`, `med_auto = 263.0 s`, `tc_vs_car_ratio` médian = **`3.83`**, min = **`1.64`**, max = **`12.97`**, statut `OK`).
-
----
-
-## 5. Livrable 5 — `docs/guides/18_retropropagation_res12_et_plafonds.md` (`# VERSION ID: 01`)
-### Étape `37` (`backprop_tt_edges_res12`) : Rétro-Propagation Vectorisée `Res 11 / Res 9 -> Res 12`, Pénalité `ONEWAY`, Synthèse `transit` & Re-Classement K-NN par `(origin_res12, mode, quota_group_slug)`
-
-Rédiger `docs/guides/18_retropropagation_res12_et_plafonds.md` en couvrant :
-1. **Fusion Vectorisée des Arêtes Locales `Res 11` et Macro `Res 9` (`core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql:5-25`)** :
-   - Expliquer comment `tmp_bp_res11_edges` combine par `UNION ALL` et `GROUP BY origin_res11, target_res11, mode` (`MIN(travel_time_sec)`, `MIN(network_dist_m)`) les arêtes locales de `sparse_edges_res11.parquet` (étape `35`) et les arêtes régionales de `macro_edges_res9.parquet` (étape `36`) projetées sur tous les `origin_res11` enfants de `parent_res9`.
-   - Expliquer la projection des cibles `target_res11` vers `target_res12 = COALESCE(NULLIF(o.anchor_res12, 0), h3_latlng_to_cell_udf(u.lat, u.lon, 12))` dans `01_prepare_backprop_targets.sql:37`.
-2. **Équations Cinématiques de Rétro-Propagation `Res 11 -> Res 12` & Pénalité Directionnelle `ONEWAY` (`02_backprop_res12_edges.sql:28-43`)** :
-   - Écrire et commenter l'équation exacte de `base_res12` pour `e.mode IN ('pedestrian', 'bicycle', 'auto')` avec les constantes de `config/ini/backprop_tt_edges_res12.ini` (`oneway_detour_factor = 1.35`, `offset_walk_speed_mps = 1.33`, `offset_bike_speed_mps = 4.50`, `offset_auto_speed_mps = 9.70`) :
-     $$\Delta d_{\text{local}}(o_{12}, t_{12}, m) = d_{\text{orig\_offset\_m}}(o_{12}) \cdot \alpha_{\text{oneway}}(o_{12}, m) + \min\_d_{\text{tgt\_offset\_m}}(t_{11})$$
-     $$tt_{12}(o_{12}, t_{12}, m) = \min\!\left(32000,\; \max\!\left(0,\; tt_{11}(o_{11}, t_{11}, m) + \text{ROUND}\!\left(\frac{\Delta d_{\text{local}}(o_{12}, t_{12}, m)}{v_m}\right)\right)\right)$$
-     $$d_{\text{net}, 12}(o_{12}, t_{12}, m) = \max\!\big(0,\; d_{\text{net}, 11}(o_{11}, t_{11}, m) + \text{ROUND}(\Delta d_{\text{local}}(o_{12}, t_{12}, m))\big)$$
-     où $\alpha_{\text{oneway}}(o_{12}, m) = 1.35$ si $m \in \{\texttt{auto}, \texttt{bicycle}\}$ et $\texttt{flow\_direction} \in \{\texttt{ONEWAY\_FWD}, \texttt{ONEWAY\_REV}\}$, et $1.0$ en mode `pedestrian` ou sur voie `TWOWAY` (un piéton sur trottoir ne subissant pas le sens interdit de la chaussée !).
-3. **Synthèse Vectorisée du Mode `transit` & Rôle Critique de `walk_max_s` vs `tc_max_s` (`01_prepare_backprop_targets.sql:85-95` & `02_backprop_res12_edges.sql:44-63`)** :
-   - Expliquer pourquoi les cibles routées en transport en commun (`tc_max_s > 0`, comme les écoles secondaires, universités, hôpitaux, gares SNCB, mairies et pôles `N2`/`N3`) sont routées en mode `pedestrian` à l'étape `35` grâce à la clause `WHERE t.walk_max_s > 0 OR t.tc_max_s > 0` (`01_unify_targets_and_blocks.sql:66, 108` et `GREATEST(u.walk_max_s, u.tc_max_s)` dans `02_finalize_sparse_edges.sql:40, 70`) :
-     - Si une cible a `walk_max_s = 0` mais `tc_max_s = 1800` (ex. `nms_n3_urban_core_hub` où `walk_s_m = 0:0` et `tc_s_m = 1800:10000`), l'étape `35` conserve ses arêtes `pedestrian` sous le plafond `GREATEST(0, 1800) = 1800 s` afin de fournir la distance réseau $d_{\text{net}, 11}$ à la synthèse `transit_synth` de l'étape `37` !
-     - Puis, en étape `37`, `base_res12` filtre `WHERE mode_max_s > 0` (ce qui **éteint** l'arête `pedestrian` de `nms_n3_urban_core_hub` où `walk_max_s = 0`), tandis que `transit_synth` (`WHERE e.mode = 'pedestrian' AND t.tc_max_s > 0`) synthétise l'arête `mode = 'transit'` à partir du temps d'accès piéton au meilleur arrêt de tram/métro/train (`min_tram_rail_walk_s` dans `tmp_bp_origin_stop_access`) ou de bus (`min_bus_walk_s`), de la pénalité d'attente `transit_wait_penalty_sec = 180 s` et des vitesses commerciales `transit_tram_rail_speed_mps = 6.5 m/s` ($23{,}4\text{ km/h}$) et `transit_bus_speed_mps = 4.8 m/s` ($17{,}3\text{ km/h}$), borné supérieurement par le temps de marche directe :
-       $$tt_{\text{transit}}(o_{12}, t_{12}) = \min\!\Big(tt_{\text{walk}, 12}(o_{12}, t_{12}),\; tt_{\text{walk\_stop\_tram/rail}}(o_{12}) + 180 + \frac{d_{\text{net}}}{6.5},\; tt_{\text{walk\_stop\_bus}}(o_{12}) + 180 + \frac{d_{\text{net}}}{4.8}\Big)$$
-4. **Re-Classement K-NN Post-Rétropropagation par `(origin_res12, mode, quota_group_slug)` & Plafond `max_edge_tt_sec = 1800 s` (`02_backprop_res12_edges.sql:69-90` `[REG-VAL-07]`)** :
-   - Expliquer pourquoi l'ordre des cibles peut s'inverser entre le centre `anchor_res12` d'une cellule `origin_res11` et un aimant enfant `origin_res12` situé en bordure d'hexagone ou sur une rue à sens unique (`d_orig_offset_m * 1.35`).
-   - Détailler la CTE `ranked_res12` qui joint `tmp_bp_tuple_quotas` et recalcule :
-     ```sql
-     row_number() OVER (
-         PARTITION BY a.origin_res12, a.mode, q.quota_group_slug
-         ORDER BY a.travel_time_sec ASC, a.network_dist_m ASC, a.target_res12 ASC
-     )::INTEGER AS slug_rk
+1. **Import `signal` & Fonction `install_sighup_shield() -> None`** :
+   - Ajouter `signal` aux imports de la ligne 6 (`import argparse, fcntl, os, pty, re, select, shutil, signal, struct, subprocess, sys, termios, time`).
+   - Définir et exporter la fonction publique `install_sighup_shield() -> None` :
+     ```python
+     def install_sighup_shield() -> None:
+         if hasattr(signal, "SIGHUP"):
+             signal.signal(signal.SIGHUP, signal.SIG_IGN)
      ```
-     puis filtre `WHERE travel_time_sec <= tuple_mode_max_s OR slug_rk <= tuple_knn_quota` sous l'enveloppe globale `travel_time_sec <= max_edge_tt_sec` (`1800 s`), avant le `GROUP BY origin_res12, target_res12, mode` et le tri Z-Order `ORDER BY origin_res12 ASC, target_res12 ASC, mode ASC`.
-   - **Métriques réelles de Bruxelles (`37_backprop_tt_edges_res12/reports/01_report_backprop_res12_and_modes.txt`)** :
-     - **`42,875,454` arêtes `res12_tt_edges.parquet`** (`5` colonnes : `origin_res12`, `target_res12`, `mode`, `travel_time_sec`, `network_dist_m`), avec **`0` doublon** sur la clé primaire composite `(origin_res12, target_res12, mode)` (`PROBE_DUPLICATE_RES12_EDGES = 0`, statut `OK`) ;
-     - Facteurs d'amplification `Res 11 -> Res 12` et distribution temporelle par mode :
-       - `auto` : `5,437,732` $\to$ **`15,863,449` arêtes** (`2.92x`, `266,526` origines $\times$ `11,179` cibles, `P10 = 70.0 s`, `P50 = 206.0 s`, `P90 = 486.0 s`, `Max = 1535 s`) ;
-       - `bicycle` : `4,034,266` $\to$ **`10,737,388` arêtes** (`2.66x`, `266,702` origines $\times$ `7,219` cibles, `P10 = 124.0 s`, `P50 = 367.0 s`, `P90 = 954.0 s`, `Max = 1800 s`) ;
-       - `pedestrian` : `4,060,010` $\to$ **`7,062,216` arêtes** (`1.74x`, `266,454` origines $\times$ `9,724` cibles, `P10 = 243.0 s`, `P50 = 642.0 s`, `P90 = 1377.0 s`, `Max = 1800 s`) ;
-       - `transit` : `4,060,010` $\to$ **`9,212,401` arêtes** (`2.27x`, `266,394` origines $\times$ `6,686` cibles, `P10 = 314.0 s`, `P50 = 681.0 s`, `P90 = 1327.0 s`, `Max = 1800 s`).
+   - Invoquer `install_sighup_shield()` :
+     1. Dès le chargement du module `tools/agy_run.py` (après sa définition) ;
+     2. Dès l'entrée de `run_pty_session(...)` ;
+     3. Dès l'entrée de `main(...)`.
+2. **Session PTY Détachée (`start_new_session=True`)** :
+   - Conserver impérativement `start_new_session=True` lors de l'instanciation `subprocess.Popen(cmd, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, cwd=str(root_dir), close_fds=True, start_new_session=True)` dans `run_pty_session()`, garantissant que le sous-processus `agy` est leader de sa propre session rattachée au descripteur `slave_fd` et isolé du terminal de contrôle SSH parent.
+3. **Résilience de `_emit_dual` aux Coupures du Terminal Parent (`OSError` / `EIO` / `BrokenPipeError`)** :
+   - Dans `_emit_dual(log_f: IO[str], text: str, raw_f: Optional[IO[str]] = None) -> None`, écrire et flusher **en premier** sur les descripteurs fichiers persistants `(log_f, *([raw_f] if raw_f is not None else []))`, puis encapsuler l'écriture sur `sys.stdout` dans un bloc `try ... except OSError: return` (attention : utiliser `except OSError:` avec `return`, jamais `except Exception: pass` interdit par `test_GLOBAL_ARC_27_no_swallowed_exceptions.py`) :
+     ```python
+     def _emit_dual(log_f: IO[str], text: str, raw_f: Optional[IO[str]] = None) -> None:
+         for h in (log_f, *([raw_f] if raw_f is not None else [])):
+             h.write(text)
+             h.flush()
+         try:
+             sys.stdout.write(text)
+             sys.stdout.flush()
+         except OSError:
+             return
+     ```
+   - Ainsi, même si une session lancée au premier plan subit une perte brutale du PTY SSH parent (`EIO` / `EPIPE` sur `sys.stdout`), l'écriture nominale de `<stem>.thinking.log` et `<stem>.raw.log` dans `tmp/agy_logs/` se poursuit jusqu'à la clôture complète de l'Ordre de Mission.
+4. **Documentation CLI (`build_arg_parser`)** :
+   - Mettre à jour l'`epilog` de `build_arg_parser()` pour mentionner l'option `bg=1` ainsi que les cibles `make agy-tail` et `make agy-stop`.
 
 ---
 
-## 6. Livrable 6 — `docs/guides/19_matrice_centralite_75_colonnes.md` (`# VERSION ID: 01`)
-### Étape `38` (`compute_tt_matrix_res12`, `0` Appel HTTP) : Fusion Locale/Macro, Déduplication `entity_idx`, Pivot Vectorisé & Catalogue Complet des `75` Colonnes (`Niveau 0` + `Niveaux 1..3 NMS`)
+## 2. Chantier 2 — Mode Détaché Natif (`bg=1`), Suivi (`make agy-tail`) & Arrêt (`make agy-stop`) dans `makefiles/01_pipeline_devex.mk` (`# VERSION ID: 11`)
 
-Rédiger `docs/guides/19_matrice_centralite_75_colonnes.md` en détaillant :
-1. **Architecture *Zero-HTTP* en 4 Micro-SQL (`core/sql/compute_tt_matrix_res12/01..04_*.sql`)** :
-   - Expliquer comment l'étape `38` assemble un vecteur dense de `75` colonnes pour chacun des **`266,702` aimants `h3_res12`** de Bruxelles sans émettre un seul appel réseau vers Valhalla :
-     1. `01_targets_and_parents.sql` : construit l'épine dorsale `tmp_tt_road_magnets` (joignant `super_magnet_index`, `magnet_nuisances_res12`, `origin_res12_to_res11_map` et `magnet_pyramid_scores_res12`) et la table unifiée `tmp_tt_entity_targets` (attribuant à chaque cible son groupe `cat_key`, son drapeau `is_food_slug`, son poids `entity_weight` et son rang d'entité physique unique `entity_idx = DENSE_RANK() OVER (ORDER BY entity_id ASC)`) ;
-     2. `02_tt_matrix_and_edges.sql` : fusionne `res12_tt_edges.parquet` ($\le 1800\text{ s}$) et `macro_edges_res9.parquet` (pénalisé par `dist_to_parent_anchor_m / v_mode`, pouvant excéder $1800\text{ s}$ en zone périurbaine pour éviter les `NULL`), déduplique les entrées multiples par `(origin_res12, mode, cat_key, entity_idx)` dans `entity_best_base`, injecte `transit_fallback`, classe les 3 meilleures entités physiques distinctes (`QUALIFY rk <= 3` dans `tmp_tt_entity_ranked`), et calcule `tmp_tt_gravity_circuity` ;
-     3. `03_tt_matrix_pivot.sql` : exécute en une seule passe `GROUP BY origin_res12` le pivot conditionnel `MAX(travel_time_sec) FILTER (WHERE mode = ... AND cat_key = ... AND rk = ...)` (`tmp_tt_pivot_aux`), applique les chaînes de repli intermodal monotone (`COALESCE(p.sn_bk1, p.sn_wk1)`, `COALESCE(p.sn_tc1, p.sn_wk1)`, `COALESCE(p.sn_au1, p.sn_tc1)`, `COALESCE(p.pk_tt2, p.pk_tt1)`) et matérialise les `75` colonnes triées par `ORDER BY m.h3_res12 ASC` ;
-     4. `04_block_batches.sql` : exécute les deux sondes d'intégrité `tmp_tt_order_violations` et `tmp_tt_barrier_enclave_top5`.
-2. **Pourquoi la Déduplication par `entity_idx` Avant le Classement `rk <= 3` Est Critique (`02_tt_matrix_and_edges.sql:24-69`)** :
-   - Démontrer avec l'exemple d'un parc (`lu_park__park`), d'une école (`lu_education__school`) ou d'un hôpital (`lu_medical__hospital`) multi-rues ayant généré 3 à 15 ancres `target_res12` en étape `34` : sans le `GROUP BY origin_res12, mode, cat_key, entity_idx` de `entity_best_base` (qui sélectionne `MIN(e.travel_time_sec)` parmi toutes les portes d'un même polygone), les rangs `rk = 1`, `rk = 2` et `rk = 3` pointeraient vers **trois portes du même parc ou du même hôpital**, faussant totalement `tt2_*`, `delta_tt3_tt1_*` et `disp_ratio_*` !
-3. **Catalogue Exhaustif des `75` Colonnes de `res12_tt_matrix.parquet` avec leurs Quantiles Réels sur Bruxelles (`38_compute_tt_matrix_res12/reports/01_report_centrality_kpis_and_barrier_anomalies.txt`)** :
-   - Dresser le catalogue complet des **`75` colonnes** (`config/contracts/contract_compute_tt_matrix_res12.yaml`) structuré selon les 5 strates (`50 + 4 + 7 + 5 + 9 = 75`) en reportant pour chaque KPI numérique ses métriques réelles observées sur les **`266,702` aimants de Bruxelles** (`Null_Pct`, `Uncapped_Pct`, `Min`, `P10`, `Median`, `P90`, `Max`, `Mean`) issues de la Table 2 du rapport `01_report_centrality_kpis_and_barrier_anomalies.txt` :
-     - **Bloc 1 — Épine dorsale `SPINE_IDENTITY` (`5` cols, `STRATUM_0_NON_ROUTED`)** : `h3_res12` (`BIGINT`), `h3_res9` (`BIGINT`), `street_fr` (`VARCHAR`), `road_class` (`VARCHAR`), `dist_to_parent_anchor_m` (`DOUBLE`, `Median = 15.10 m`, `P90 = 24.10 m`, `Max = 67.70 m`, `Mean = 12.51 m`) ;
-     - **Bloc 2 — Centralité discrète `LEVEL_0_DISCRETE` (`34` cols `KTH_NEAREST_TT_S` + `2` cols `DELTA_TT_K_MINUS_1_S`, `SMALLINT`)** : parcs (`tt1_park_walk_s` médiane `372 s`, `tt2_park_walk_s` `580 s`, `delta_tt3_tt1_park_walk_s` `282 s`, `tt1_park_transit_s` `370 s`), supermarchés (`tt1_supermarket_walk_s` `517 s`, `tt2_supermarket_walk_s` `732 s`, `tt1_supermarket_auto_s` `108 s`), pharmacies (`tt1_pharmacy_walk_s` `464 s`, `tt2_pharmacy_walk_s` `677 s`, `delta_tt3_tt1_pharmacy_walk_s` `245 s`), éducation des 5 cycles (`creche` `534 s`, `primary` `tt1=501 s / tt2=664 s`, `secondary_transit` `715 s`, `general_walk` `377 s`, `higher_transit` `732 s`), arrêts de transport (`tram_stop_walk` `545 s`, `bus_stop_walk` `280 s` à `99.83%` uncapped, `metro_stop_walk` `826 s`), gares SNCB (`walk` `1094 s`, `bike` `374 s`, `transit` `739 s`, `auto` `tt1=186 s / tt2=268 s` avec `0.00%` `Null_Pct` grâce à la fusion macro `Res 9`), mobilité (`park_and_ride_auto` `561 s`, `ev_charging_walk/auto` `870 s / 188 s`, `gas_station_auto` `118 s`), mairies (`transit` `824 s`, `auto` `225 s`, `0.00%` `Null_Pct`), hôpitaux (`transit` `744 s`, `auto` `tt1=195 s / tt2=251 s`, `0.00%` `Null_Pct`), accès routier 1D (`motorway_onramp_auto` `164 s`, `primary_road_auto` `110 s`, `secondary_road_auto` `78 s`) ;
-     - **Bloc 3 — Centralité pyramidale `LEVEL_1..3_NMS` (`10` cols `KTH_NEAREST_TT_S`, `SMALLINT`)** : Niveau 1 `Res 11` (`tt1_n1_retail_daily_walk_s` médiane `1028 s`, `tt1_n1_transit_hub_walk_s` `985 s`), Niveau 2 `Res 10` (`tt1_n2_quarter_comm_walk/bike/auto_s` `714 s / 280 s / 158 s`, `tt1_n2_health_local_walk_s` `705 s`, `tt1_n2_leisure_green_walk_s` `893 s`), Niveau 3 `Res 9` (`tt1_n3_urban_core_auto/bike/transit_s` `240 s / 472 s / 815 s`) ;
-     - **Bloc 4 — Distances de nuisances `STAGE20_NUISANCE_DIST` (`4` cols, `DOUBLE`)** (`dist_motorway_track_m` médiane `1027.35 m`, `dist_primary_track_m` `682.50 m`, `dist_rail_track_m` `881.50 m`, `dist_tram_track_m` `1284.20 m`) et **`20` colonnes de ratios, sinuosité et gravité** (renvoyant au Guide `20` pour l'analyse mathématique approfondie des 4 familles de ratios).
+Mettre à jour `makefiles/01_pipeline_devex.mk` :
 
----
-
-## 7. Livrable 7 — `docs/guides/20_quatre_familles_de_ratios.md` (`# VERSION ID: 01`)
-### Formules Exactes, Bornes Mathématiques, Régularisation des Dénominateurs & Interprétation Urbaine des `4` Familles de Ratios (+ Ratios d'Accès Silencieux, Sinuosité & Gravité de Hansen)
-
-Rédiger `docs/guides/20_quatre_familles_de_ratios.md` en formalisant pour chaque famille ses équations exactes dans `02_tt_matrix_and_edges.sql` et `03_tt_matrix_pivot.sql`, ses bornes mathématiques théoriques, ses quantiles réels à Bruxelles (`ISO_20261118T213724_2026-10-21.0_brussels_brussels`) et son interprétation géomarketing/urbanistique :
-1. **Famille 1 — Dispersion & Redondance Spatiale (`DISPERSION_RATIO_TT2_TT1`, `4` colonnes + `DELTA_TT_K_MINUS_1_S`, `2` colonnes)** :
-   - **Formule exacte (`03_tt_matrix_pivot.sql:99-102`)** :
-     $$\text{disp\_ratio}_{g, m}(o) = \text{ROUND}\!\left(\max\!\left(1.0,\; \frac{tt_2(o, g, m)}{\max(30.0,\; tt_1(o, g, m))}\right),\; 2\right) \in [1.00, +\infty)$$
-     accompagnée de l'écart absolu $\Delta(tt_3 - tt_1) = \max(0, \text{COALESCE}(tt_3 - tt_1, tt_2 - tt_1, 0))$ (`03_tt_matrix_pivot.sql:70, 75`).
-   - **Rôle du plancher de dénominateur `floor = 30.0 s`** : régularise le ratio lorsqu'un aimant est situé face à l'entrée du 1er équipement ($tt_1 \in [0, 29]\text{ s}$), évitant toute division par zéro et bornant le maximum observé à Bruxelles à `17.13` (`disp_ratio_hospital_auto`), `20.97` (`disp_ratio_sncb_auto`), `53.33` (`disp_ratio_supermarket_walk`) et `55.10` (`disp_ratio_edu_primary_walk`).
-   - **Interprétation urbaine & quantiles bruxellois** : médianes très resserrées entre **`1.11`** (`edu_primary_walk`) et **`1.26`** (`sncb_auto`) confirmant le maillage polycentrique dense de Bruxelles (le 2e équipement n'est qu'à $+11\%$ à $+26\%$ plus loin que le 1er), tandis que le `P90` (`2.19` à `2.68`) identifie les poches périphériques en situation de monopole local.
-2. **Famille 2 — Compétitivité Intermodale (`MODAL_RATIO_A_OVER_B`, `4` colonnes & `MODAL_COMPETITIVENESS`, `1` colonne)** :
-   - **Formules exactes (`03_tt_matrix_pivot.sql:103-107`)** :
-     $$\text{modal\_ratio}_{A/B, g}(o) = \text{ROUND}\!\left(\max\!\left(0.1,\; \frac{tt_{A, 1}(o, g)}{\max(60.0,\; tt_{\text{auto}, 1}(o, g))}\right),\; 2\right) \in [0.10, +\infty), \qquad \text{tc\_vs\_car\_ratio}(o) = \text{ROUND}\!\left(\frac{tt_{\text{transit\_hub\_s}}(r_9)}{\max(1.0,\; tt_{\text{auto\_hub\_s}}(r_9))},\; 2\right)$$
-   - **Rôle du plancher `floor = 60.0 s` et de la borne inférieure `0.10`** : garantit qu'un trajet automobile ultra-court ($< 1\text{ min}$) ne distorsionne pas le ratio intermodal.
-   - **Interprétation urbaine & quantiles bruxellois** :
-     - Le vélo vers les cœurs urbains `N3` (`modal_bike_vs_auto_n3_urban_core`) affiche une médiane de **`2.02`** (`P10 = 1.29`, `P90 = 2.79`), prouvant une forte compétitivité cyclable face à l'automobile ;
-     - Les ratios TC/Auto hors-pointe congestionnée (`modal_tc_vs_auto_n3_urban_core` médiane **`3.64`**, `modal_tc_vs_auto_hospital` **`3.73`**, `modal_tc_vs_auto_sncb_rail` **`3.97`**, et `tc_vs_car_ratio` régional médiane **`3.43`**, `Min = 1.64`, `P10 = 2.22`, `P90 = 5.31`) reflètent le poids de la marche d'approche et de la pénalité d'attente de $180\text{ s}$ sur les trajets courts à moyens.
-3. **Famille 3 — Effet Barrière, Enclavement Topologique & Sinuosité (`BARRIER_ENCLAVE_RATIO`, `2` cols, `POLE_BARRIER_RATIO`, `2` cols, `MEDIAN_CIRCUITY_RATIO`, `1` col & `QUIET_ACCESS_RATIO`, `3` cols)** :
-   - **Formules exactes (`03_tt_matrix_pivot.sql:96-98, 108-112` & `02_tt_matrix_and_edges.sql:75-87`)** :
-     - Enclavement de polygone (`barrier_ratio_park_walk`, `barrier_ratio_campus_walk`) avec `barrier_floor_m = 15.0 m` :
-       $$\text{barrier\_ratio\_park\_walk}(o) = \text{ROUND}\!\left(\max\!\left(1.0,\; \frac{\text{COALESCE}(d_{1,\text{park\_walk\_m}}(o),\; d_{\text{park\_perim\_m}}(o))}{\max(15.0,\; d_{\text{park\_perim\_m}}(o),\; d_{\text{euclid\_park\_m}}(o))}\right),\; 2\right) \ge 1.00$$
-       $$\text{barrier\_ratio\_campus\_walk}(o) = \text{ROUND}\!\left(\max\!\left(1.0,\; \frac{\text{COALESCE}(d_{1,\text{campus\_walk\_m}}(o),\; d_{\text{campus\_perim\_m}}(o))}{\max(15.0,\; \min(d_{\text{campus\_perim\_m}}(o),\; d_{\text{euclid\_campus\_m}}(o)))}\right),\; 2\right) \ge 1.00$$
-     - Coupure vers pôle NMS (`barrier_ratio_n1_retail_walk`, `barrier_ratio_n2_quarter_walk`) :
-       $$\text{barrier\_ratio\_n1/n2\_walk}(o) = \text{ROUND}\!\left(\max\!\left(1.0,\; \frac{d_{1,\text{net\_walk\_m}}(o, p)}{\max(15.0,\; d_{\text{euclid\_m}}(o, p))}\right),\; 2\right) \ge 1.00$$
-     - Sinuosité piétonne médiane (`circuity_walk`) sur l'anneau euclidien $[25\text{ m}, 600\text{ m}]$ ($d_{\text{net}} > 15\text{ m}$) plafonnée à `4.0` (`default = 1.25`) :
-       $$\text{circuity\_walk}(o) = \text{ROUND}\!\left(\operatorname*{MEDIAN}_{t \in [25\text{ m}, 600\text{ m}]}\!\left(\min\!\left(4.0,\; \max\!\left(1.0,\; \frac{d_{\text{net}}(o, t)}{d_{\text{euclid}}(o, t)}\right)\right)\right),\; 3\right) \in [1.000, 4.000]$$
-     - Ratio d'accès silencieux (`quiet_*_access_ratio` $[\text{m/s}]$) : $d_{\text{track\_m}} / \max(\text{floor}_s, tt_1)$.
-   - **Analyse du Top-5 réel des anomalies d'enclavement à Bruxelles (`PROBE_BARRIER_ENCLAVE_TOP5`, Table 3 de l'étape `38`)** :
-     - Expliquer comment la sonde épingle des cas réels d'effet « mur de clôture » : `Luchthaven Brussel Nationaal` face au `Memorial Garden` (`dist_park_perim_m = 27.6 m` de la clôture, mais **`860 m` / `608 s` à pied** pour contourner l'enceinte jusqu'à l'entrée routable $\implies$ **`barrier_ratio_park_walk = 31.16x`** !), `Medialaan` et `Indringingsweg` à Vilvorde en bordure clôturée du `Parc Trois Fontaines` (`dist_park_perim_m = 0.0 m`, mais **`771 m` à `792 m` de marche** $\implies$ **`24.39x` à `16.34x`**), et `Woluwelaan` face au `Park van Diegem` (`20.7 m` vs `688 m` $\implies$ **`20.73x`**).
-4. **Famille 4 — Hiérarchie Gravitaire Multi-Échelle (`PYRAMID_GRAVITY_SCALE_RATIO`, `2` cols & `HANSEN_EXP_GRAVITY`, `1` col)** :
-   - **Formules exactes (`02_nms_election_and_origin_attach.sql:54-55` & `02_tt_matrix_and_edges.sql:88-96`)** :
-     $$\text{gravity\_scale\_ratio\_n1\_n2}(c_{12}) = \text{ROUND}\!\left(\frac{\text{score\_n1\_retail\_loco}(c_{11}) + \text{score\_n1\_transit\_loco}(c_{11})}{\max\!\big(1.0,\; \text{score\_n2\_commercial\_loco}(c_{10}) + \text{score\_n2\_health\_loco}(c_{10}) + \text{score\_n2\_leisure\_loco}(c_{10})\big)},\; 3\right)$$
-     $$\text{gravity\_scale\_ratio\_n2\_n3}(c_{12}) = \text{ROUND}\!\left(\frac{\text{score\_n2\_commercial\_loco}(c_{10}) + \text{score\_n2\_health\_loco}(c_{10}) + \text{score\_n2\_leisure\_loco}(c_{10})}{\max\!\big(1.0,\; \text{score\_n3\_core\_loco}(c_9)\big)},\; 3\right)$$
-     $$\text{gravity\_food\_walk}(o_{12}) = \text{ROUND}\!\left(\sum_{e \in \text{food}(o_{12}),\; tt_e \le 900\text{ s}} w_e \cdot \exp(-0.0025 \cdot tt_e),\; 3\right)$$
-     où $w_e = 1$ pour chaque supermarché (`supermarket_anchor`) et $w_e = \text{entity\_count\_in\_ring3}$ pour chaque pôle `nms_n1_retail_daily` (avec demi-vie exponentielle $\ln(2)/0.0025 \approx 277\text{ s} \approx 4{,}6\text{ min}$).
-   - **Interprétation urbaine & quantiles bruxellois** :
-     - Comme un disque `Ring-3` `Res 10` couvre $7\times$ la surface d'un disque `Res 11` (et `Res 9` couvre $7\times$ `Res 10`), le rapport moyen théorique à densité uniforme vaut $1/7 \approx 0.143$. À Bruxelles, `gravity_scale_ratio_n1_n2` a pour médiane `0.01`, `P90 = 0.19` et monte jusqu'à **`Max = 4.80`** au cœur exact des micro-centralités commerciales d'îlot ; `gravity_scale_ratio_n2_n3` a pour médiane **`0.09`**, `P90 = 0.19`, `Max = 0.83` (identifiant les centres de communes autonomes comme Uccle-Centre ou Waterloo qui concentrent jusqu'à $83\%$ de la masse de leur bassin `Res 9`). `gravity_food_walk` affiche une médiane de `0.65`, un `P90` de **`7.42`** et un maximum de **`68.09`** dans l'hypercentre commerçant.
+1. **Déclaration `.PHONY`** :
+   - Étendre la ligne `.PHONY` :
+     ```makefile
+     .PHONY: etl activate view night-audit om-agy agy-inv agy-run agy-tail agy-stop
+     ```
+2. **Support du Mode Détaché `bg=1` sur `agy-inv` et `agy-run`** :
+   - Utiliser la fonction conditionnelle GNU Make `$(if $(filter 1,$(bg)), ... , ...)` afin que `make -n agy-inv ... bg=1` et `make -n agy-run ... bg=1` développent exclusivement la branche détachée (`nohup`), tandis que l'appel sans `bg=1` développe exclusivement la branche nominale au premier plan :
+   - Pour **`agy-inv`** :
+     - Lorsque `bg=1` :
+       - Créer `mkdir -p tmp/agy_logs` ;
+       - Lancer `nohup python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) </dev/null >/dev/null 2>&1 &` ;
+       - Capturer `PID=$$!`, persister `echo "$$PID" > tmp/agy_logs/agy_active.pid` et afficher immédiatement le PID ainsi que la commande de suivi `make agy-tail` (et `make agy-stop`).
+     - Lorsque `bg` est omis (ou `!= 1`) : conserver l'exécution directe au premier plan `python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" ...`.
+   - Pour **`agy-run`** :
+     - Lorsque `bg=1` :
+       - Créer `mkdir -p tmp/agy_logs` ;
+       - Lancer `nohup python3 tools/agy_run.py run --om "$(om)" $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) </dev/null >/dev/null 2>&1 &` ;
+       - Capturer `PID=$$!`, persister `echo "$$PID" > tmp/agy_logs/agy_active.pid` et afficher immédiatement le PID ainsi que la commande de suivi `make agy-tail` (et `make agy-stop`).
+     - Lorsque `bg` est omis (ou `!= 1`) : conserver l'exécution directe au premier plan `python3 tools/agy_run.py run --om "$(om)" ...`.
+3. **Nouvelle Cible `agy-tail`** :
+   - Afficher l'état du PID enregistré dans `tmp/agy_logs/agy_active.pid` (`RUNNING` si `kill -0 "$$PID" 2>/dev/null`, sinon `FINISHED / NOT RUNNING`, ou absence de fichier PID) ;
+   - Résoudre le dernier journal `LATEST=$$(ls -1t tmp/agy_logs/*.thinking.log 2>/dev/null | head -n 1)` (échouer proprement avec `exit 1` si aucun fichier `tmp/agy_logs/*.thinking.log` n'existe) ;
+   - Afficher le chemin de `$$LATEST` et exécuter `tail -f "$$LATEST"`.
+4. **Nouvelle Cible `agy-stop`** :
+   - Si `tmp/agy_logs/agy_active.pid` existe :
+     - Lire `PID=$$(cat tmp/agy_logs/agy_active.pid 2>/dev/null | tr -d '[:space:]')` ;
+     - Si `$$PID` est actif (`kill -0 "$$PID" 2>/dev/null`), arrêter proprement ses sous-processus et son groupe de processus (`pkill -TERM -P "$$PID" 2>/dev/null || true; kill -TERM -"$$PID" 2>/dev/null || kill -TERM "$$PID" 2>/dev/null || true`), puis nettoyer `rm -f tmp/agy_logs/agy_active.pid` ;
+     - Sinon, nettoyer `rm -f tmp/agy_logs/agy_active.pid` en signalant que le processus `$$PID` est déjà terminé.
+   - Si `tmp/agy_logs/agy_active.pid` n'existe pas : s'assurer de l'absence du fichier (`rm -f tmp/agy_logs/agy_active.pid`) et afficher un message d'état propre sans erreur.
 
 ---
 
-## 8. Livrable 8 — `docs/guides/21_tables_larges_isochrones_sql.md` (`# VERSION ID: 01`)
-### Étape `52` (`build_wide_feature_table_res12`) : Présence Locale vs Isochrone Reconstruit en SQL depuis `res12_tt_edges` (`Zéro /isochrone` Valhalla), Plafond K-NN Individuel vs Cumul `macro_cat_*`, Couture Diffuse & `DEAD_ZERO_COL = 0`
+## 3. Chantier 3 — Alignement SSOT `docs/v1.57/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`# VERSION ID: 15`) & Tests Unitaires dans `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` (`# VERSION ID: 18`, $\le 250\text{L}$)
 
-Rédiger `docs/guides/21_tables_larges_isochrones_sql.md` en expliquant de bout en bout l'architecture de l'étape `52` :
-1. **Révolution Architecturale : Pourquoi les Isochrones Sont Reconstruits en SQL depuis `res12_tt_edges.parquet` sans Appeler l'Endpoint `/isochrone` de Valhalla (`[REG-WIDE-01]`, `[GLOBAL-ARC-45]`)** :
-   - Expliquer les 3 limites rédhibitoires de l'endpoint `/isochrone` géométrique de Valhalla à l'échelle de `266,702` aimants `Res 12` ($\sim 2{,}4\text{ M}$ à l'échelle Belgique) : 1) coût CPU/HTTP prohibitif ($266\,702 \times 4\text{ modes} > 1\text{ million}$ de polygones WKB à générer et polyfiller) ; 2) artefacts géométriques (îlots déconnectés, enveloppes concaves imprécises aux résolutions fines `Res 12`) ; 3) impossibilité de distinguer les portes d'entrée réelles (`BOSA <= 5m`, `TERMINAL_BLD_ONLY`) d'un simple chevauchement polygonal.
-   - Montrer comment `03_window_reachability.sql` reconstruit **exactement** le domaine d'accessibilité isochrone en interrogeant le graphe d'arêtes orientées `res12_tt_edges.parquet` avec un **double filtre cinématique et métrique `<duration_min>:<max_dist_m>`** (`min_tt <= c_min * 60 AND min_dist <= c_dist`) par fenêtre Z-Order de `z_order_window_size = 50,000` aimants (`mixin_wide_res12_matrix.py:72-102`).
-2. **Distinction Stricte entre Présence Physique Locale (`has_<slug>` / `<slug>_local_count`) et Accessibilité Isochrone (`is_<slug>_<c>m_<mode>` / `<slug>_<c>m_<mode>_count`) (`02_reachable_counts.sql`)** :
-   - **Matrice Locale (`tmp_wide12_local_entities`, `02_reachable_counts.sql:9-43` & `_compute_local_tuple_matrix`)** : compte exclusivement les entités physiquement snappées sur l'aimant `h3_res12` (`super_magnet_features` où `h3_res12 > 0` + segments routiers `road_<class>__<subclass>` de `super_magnet_index`), en respectant le filtre d'hygiène souveraine de l'étape `31` et la déduplication `COUNT(DISTINCT entity_idx)`.
-   - **Matrice Isochrone (`tmp_wide12_entity_res12_targets`, `02_reachable_counts.sql:45-117`)** : projette sur `target_res12` trois populations complémentaires :
-     1. Les cibles discrètes routées des étapes `31..34` (`STRATUM_0_DISCRETE_POLE`, avec `entity_weight = 1`, `is_nms_pole = FALSE`) ;
-     2. Les `6` strates de pôles pyramidaux élus `nms_poles` (`elected_nms_poles_res11`, avec **`entity_weight = GREATEST(1, entity_count_in_ring3)`** et **`is_nms_pole = TRUE`**) ;
-     3. **La Couture Diffuse (`diffuse_r11` & `r11_pole_map`, lignes 57-72 et 87-92)** : chaque entité physique individuelle des strates `STRATUM_1_PROXIMITY_R11`, `STRATUM_2_QUARTER_R10` et `STRATUM_3_CATCHMENT_R9` (`entity_weight = 1`, `is_nms_pole = FALSE`) est cousue par Hash Join `h3_res7` (ou fenêtre $\Delta\text{lat} \le 0.25^\circ, \Delta\text{lon} \le 0.35^\circ$) sur le `target_res12` du pôle NMS élu le plus proche de son `quota_group_slug` (`COALESCE(pm.target_res12, NULLIF(o_self.anchor_res12, 0), f.h3_res12)`).
-3. **Plafond K-NN sur les Colonnes d'Isochrones Individuelles vs Cumul Réel Non Plafonné dans les `9` `macro_cat_*` (`02_reachable_counts.sql:99-117`)** :
-   - Expliquer la mécanique subtile des lignes 99-114 de `02_reachable_counts.sql` :
-     - Sur une **colonne d'isochrone individuelle d'un tuple discret `STRATUM_0_DISCRETE_POLE`** (`indiv_links`), le nombre d'entités atteignables depuis `origin_res12` est naturellement borné par le quota d'arêtes rétro-propagées en étape `37` (`slug_rk <= knn_quota` ou `travel_time_sec <= tuple_mode_max_s`), tandis que sur une **colonne d'isochrone individuelle d'un pôle `NMS_POLE`** (`nms_n1_*`, `nms_n2_*`, `nms_n3_*`), `SUM(entity_weight)` restitue la somme des `entity_count_in_ring3` des pôles NMS atteints (jusqu'à **`6,717` entités** à Bruxelles !).
-     - Sur une **colonne d'isochrone consolidée `MACRO_GROUP` (`macro_cat_*`, `macro_links` lignes 103-114)**, la clause `WHERE st_m.feature_kind = 'MACRO_GROUP' AND NOT de.is_nms_pole` **exclut les centroïdes virtuels `NMS_POLE` (évitant tout double comptage !)** et **somme directement avec `entity_weight = 1` toutes les entités physiques distinctes (`entity_idx`)** — à la fois les équipements discrets `STRATUM_0` et tous les commerces/restaurants/cabinets médicaux diffus `STRATUM_1..3` cousus sur les pôles NMS atteints ! Ainsi, à Bruxelles, `macro_cat_quarter_commercial`, `macro_cat_restaurant_all`, `macro_cat_grocery` et `macro_cat_healthcare` cumulent jusqu'à **`1,385` entités physiques distinctes** par isochrone (`Table 2` du rapport de l'étape `52`).
-4. **Élimination des Colonnes Mortes (`DEAD_ZERO_COL = 0` `[REG-WIDE-02]`) & Dimensionnement Exact des Tables Larges de Bruxelles (`52_build_wide_feature_table_res12/reports/01_report_wide_res12_monotonicity_and_coverage.txt`)** :
-   - Détailler les 4 filtres de qualification de `01_selected_tuples_and_spine.sql:41-88` qui garantissent mathématiquement **`DEAD_ZERO_COL = 0`** :
-     1. Pour `emit_local_col` : `s.local_cnt > 0` (`COUNT(DISTINCT entity_id) FILTER (WHERE is_local_occ AND h3_res12 > 0) > 0`) ;
-     2. Pour `emit_individual_iso_cols` : `rt.enabled = 'true' AND rt.knn_quota > 0 AND s.tuple_slug IN (SELECT tuple_slug FROM routed_slugs)` ;
-     3. Extinction automatique des contours dont le budget de routage amont est nul : `WHEN TRIM(rt.walk_s_m) = '0:0' THEN 'OFF'` (idem pour `bike_s_m`, `tc_s_m`, `auto_s_m`), plus les extinctions métier sur `macro_groups` (`walk = OFF` sur `macro_cat_highway_access` et `macro_cat_urban_core`, `tc = OFF` sur `macro_cat_highway_access`, `macro_cat_restaurant_all`, `macro_cat_quarter_commercial`) ;
-     4. Seuil d'empreinte spatiale `footprint_pct >= eff_min_pct` (`min_footprint_pct = 3.0%` par défaut, ou `min_footprint_pct_override = 0.0%` sur les équipements structurants rares comme les hôpitaux, gares SNCB, universités, P+R).
-   - **Décompte exact des colonnes produites sur Bruxelles (`266,702` lignes)** :
-     - `123` colonnes locales individuelles + `9` colonnes locales `macro_cat_*` = **`132` colonnes locales** ;
-     - `251` colonnes d'isochrones individuelles (`77` `auto` + `56` `bicycle` + `81` `pedestrian` + `37` `transit`) + `84` colonnes d'isochrones `macro_cat_*` (`27` `auto` + `24` `bicycle` + `21` `pedestrian` + `12` `transit`) = **`335` colonnes d'isochrones** ;
-     - Total des colonnes dynamiques par table : $132 + 335 = \mathbf{467}$ colonnes dynamiques, soit :
-       - **`wide_feature_bool_res12.parquet`** : $7\text{ (spine)} + 467 = \mathbf{474\text{ colonnes}}$ (`BOOLEAN` en bit-packing PyArrow) ;
-       - **`wide_feature_count_res12.parquet`** : $10\text{ (spine)} + 467 = \mathbf{477\text{ colonnes}}$ (`INTEGER` `int32`) ;
-     - Invariants QA validés sur Bruxelles : **`monotonicity_violations = 0`** sur `205` paires de contours $\times$ `266,702` aimants (`OK`), **`DEAD_ZERO_COL = 0`** (`OK`), **`SATURATED_RADIUS_COL(>99%) = 0`** (`OK`).
+1. **Spécification SSOT `docs/v1.57/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`# VERSION ID: 15`, $\le 45\text{L}$)** :
+   - Enrichir `description` (point 4) pour documenter explicitement :
+     - la protection intrinsèque contre `SIGHUP` (`install_sighup_shield()` / `signal.signal(signal.SIGHUP, signal.SIG_IGN)` dès l'entrée de `tools/agy_run.py`, isolation de session PTY via `start_new_session=True`, et tolérance de `_emit_dual` aux erreurs `OSError` sur `sys.stdout` après coupure SSH),
+     - le mode détaché natif `bg=1` sur `make agy-inv` et `make agy-run` (`nohup ... </dev/null >/dev/null 2>&1 &` avec enregistrement du PID dans `tmp/agy_logs/agy_active.pid`),
+     - les cibles `make agy-tail` (état du PID actif + `tail -f` sur le dernier `tmp/agy_logs/*.thinking.log`) et `make agy-stop` (arrêt propre du groupe de processus actif et nettoyage de `tmp/agy_logs/agy_active.pid`).
+2. **Tests Unitaires `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` (`# VERSION ID: 18`, $\le 250\text{L}$)** :
+   - Importer `signal` et `install_sighup_shield`, `_emit_dual` depuis `tools.agy_run`.
+   - Dans `test_TOOL_DEVEX_04_ssot_and_fractal_limits`, ajouter les vérifications suivantes :
+     1. **Vérification `SIG_IGN` & `SIGHUP` dans `tools/agy_run.py`** :
+        - Vérifier que `install_sighup_shield()` positionne `signal.getsignal(signal.SIGHUP) == signal.SIG_IGN` (même après une réinitialisation temporaire à `signal.SIG_DFL`) et que l'envoi effectif d'un signal `os.kill(os.getpid(), signal.SIGHUP)` est ignoré sans interrompre le processus ;
+        - Vérifier statiquement dans le code de `tools/agy_run.py` la présence de `signal.signal(signal.SIGHUP, signal.SIG_IGN)` et de `start_new_session=True` ;
+        - Vérifier que `_emit_dual(log_f, "resilient line\n", raw_f)` écrit bien dans `log_f` et `raw_f` sans lever d'exception lorsque `sys.stdout.write` lève `OSError(5, "Input/output error")`.
+     2. **Vérification Dry-Run `make -n` des Cibles `agy-inv bg=1`, `agy-run bg=1`, `agy-tail` et `agy-stop`** :
+        - `subprocess.run(["make", "-n", "agy-inv", "om=lot10a_test", "draft=tmp/draft.md", "bg=1"], capture_output=True, text=True, check=True)` : vérifier la présence de `nohup python3 tools/agy_run.py inv --om "lot10a_test" --draft-file "tmp/draft.md"`, `</dev/null >/dev/null 2>&1 &`, `tmp/agy_logs/agy_active.pid` et `make agy-tail` ;
+        - `subprocess.run(["make", "-n", "agy-inv", "om=lot10a_test", "draft=tmp/draft.md"], capture_output=True, text=True, check=True)` : vérifier que le mode nominal sans `bg=1` n'invoque pas `nohup` ;
+        - `subprocess.run(["make", "-n", "agy-run", "om=lot10a_test", "bg=1"], capture_output=True, text=True, check=True)` : vérifier la présence de `nohup python3 tools/agy_run.py run --om "lot10a_test"`, `</dev/null >/dev/null 2>&1 &`, `tmp/agy_logs/agy_active.pid` et `make agy-tail` ;
+        - `subprocess.run(["make", "-n", "agy-run", "om=lot10a_test"], capture_output=True, text=True, check=True)` : vérifier que le mode nominal sans `bg=1` n'invoque pas `nohup` ;
+        - `subprocess.run(["make", "-n", "agy-tail"], capture_output=True, text=True, check=True)` : vérifier la présence de `tmp/agy_logs/agy_active.pid`, `tmp/agy_logs/*.thinking.log` et `tail -f` ;
+        - `subprocess.run(["make", "-n", "agy-stop"], capture_output=True, text=True, check=True)` : vérifier la présence de `tmp/agy_logs/agy_active.pid`, `kill` et `rm -f tmp/agy_logs/agy_active.pid`.
 
 ---
 
-## 9. Livrable 9 — `docs/guides/22_gardefous_qa_et_audits_ascii.md` (`# VERSION ID: 01`)
-### Gouvernance QA : Règles `GLOBAL-ARC-*` & `REG-*`, Plafonds Fractals (`350L` Python / `120L` SQL), Résilience aux États Vides (`[GLOBAL-ARC-14]`), Monotonie Isochrone (`5m <= 10m <= 15m`) & Lecture des Rapports ASCII
+## 4. Chantier 4 — Validation QA (`4/4 OK`) & Rapport `tmp/audit_report_lot10a_agy_nohup_native.md`
 
-Rédiger `docs/guides/22_gardefous_qa_et_audits_ascii.md` (en veillant à ne **jamais** écrire un motif interdit par `test_GLOBAL_ARC_35_no_legacy_aliases.py`) :
-1. **La Quadruple Barrière `make check-q` (`tools/run_patches.py --check-q`)** :
-   - Détailler l'exécution séquentielle et les critères bloquants des 4 tollgates :
-     1. **`1. WORKSPACE` (`tools/audit_workspace.py` / `AuditWorkspaceTool`)** :
-        - Synchronisation de la carte symbolique AST `tmp/repo_tree.txt` (`[REPO TREE DRIFT]` dans `LineHeaderAuditorMixin.collect_repo_tree_drift_issues`) ;
-        - En-têtes 2 lignes obligatoires (`# <rel_path>` + `# VERSION ID: XX` dans `HeaderValidatorMixin.validate_file_header`) sur tous les fichiers `.py`, `.sql`, `.yaml`, `.ini`, `.csv`, `.md`, `.sh`, `Makefile`, `Dockerfile` ;
-        - Orthogonalité AST des mixins (`StemAstAuditorMixin` : `1` classe `*Mixin`, `0` fonction top-level, `1 <= count(def) <= 4` sans `def` imbriqué, `0` classe de base dans `tools/mixins/`, sous-dossiers alignés sur `EXPECTED_MIXIN_SUBDIRS` et `dag.execution_order`) et des façades `core/utils/utils_*.py` (`0 def` à la racine) ;
-        - Audit AST des exceptions et du SQL inline (`ExceptionAndSignatureAuditorMixin` : interdiction des `raise` nus ou sans `[TAG]`, interdiction des chaînes SQL inline $\ge 20$ lignes `[INLINE SQL >= 20L]`, interdiction des commentaires inline dans `config/ini/*.ini` `[GLOBAL-ARC-25]`, graphe de traçabilité Code $\leftrightarrow$ YAML).
-     2. **`2. FRACTAL` (`tools/audit_fractal.py` / `AuditFractalTool`)** :
-        - Vérification des plafonds paramétriques définis dans `config/ini/00_global.ini` : `PROD <= 350L` (`fractal_max_lines_prod`), `SQL <= 120L` (`fractal_max_lines_sql_and_helpers`), `TOOL <= 250L` (`fractal_max_lines_tools`), `TEST <= 250L` (`fractal_max_lines_test`), `INI <= 140L` (`fractal_max_lines_ini`), `YAML_SPEC <= 45L` (`max_lines_yaml_spec`), `conftest.py <= 60L` (`max_lines_conftest`).
-     3. **`3. MYPY` (`mypy.ini`, `[GLOBAL-ARC-24]`)** : typage statique strict sur l'ensemble du dépôt.
-     4. **`4. PYTEST` (`tests/`, `104` tests unitaires et méta-tests AST)** : synchronisation bidirectionnelle `test_GLOBAL_ARC_30_perimeters_sync.py`, `test_GLOBAL_ARC_30_pipeline_ini_sync.py`, `test_GLOBAL_ARC_30_test_binding_sync.py`, `test_GLOBAL_ARC_28_anti_blind_mocks.py` (`self.given_table` / `ContractMockBuilder`), `test_GLOBAL_ARC_10_epsg4326_and_always_xy_ban.py`, `test_GLOBAL_ARC_45_no_unnest_isochrones.py`.
-2. **Matrice Synthétique des Garde-Fous Architecturaux (`GLOBAL-ARC-*`, `GLOBAL-CFG-*`, `REG-*`, `TOOL-*`)** :
-   - Dresser un tableau de référence classant les spécifications `docs/v1.57/yaml/specs/` par domaine :
-     - Géométrie & H3 (`[GLOBAL-ARC-10]` `always_xy=true` et ban `EPSG:4326`, `[GLOBAL-ARC-20]`, `[GLOBAL-ARC-22]`, `[GLOBAL-ARC-33]`, `[GLOBAL-ARC-37]` anti-érosion de type, `[REG-GEO-04]`, `[REG-H3-OVL-01]`, `[REG-H3-POLY-02]`, `[REG-H3-RES-01]`, `[REG-H3-SCH-01]`, `[REG-H3-SCH-03]`) ;
-     - Concurrence, Mémoire & Stockage (`[GLOBAL-ARC-1]`, `[GLOBAL-ARC-11]`, `[GLOBAL-ARC-23]` `ConnectionTracker`, `[GLOBAL-ARC-39]` zéro SQL dans callbacks/UDFs, `[GLOBAL-ARC-40]`, `[GLOBAL-ARC-42]` RAM asymétrique master/workers, `[GLOBAL-ARC-43]` throttling `ROW_GROUP_SIZE=100000`, `[GLOBAL-ARC-44]` `create_chunks_view`, `[GLOBAL-ARC-45]` 1NF plat, `[GLOBAL-ARC-46]` télémétrie Docker cgroups, `[GLOBAL-ARC-48]` pools `spawn` LPT, `[GLOBAL-ARC-49]` PyArrow IPC & macro C++ H3, `[GLOBAL-ARC-50]` Z-Order) ;
-     - Configuration, Fail-Fast & Contrats (`[GLOBAL-ARC-4]` Time Capsule, `[GLOBAL-ARC-12]`, `[GLOBAL-ARC-14]`, `[GLOBAL-ARC-15]`, `[GLOBAL-ARC-25]` `StrictConfig` interdisant `.get()`, `[GLOBAL-ARC-27]` 100 % Fail-Fast tagué, `[GLOBAL-ARC-28]`, `[GLOBAL-ARC-29]`, `[GLOBAL-ARC-30]`, `[GLOBAL-ARC-31]`, `[GLOBAL-ARC-34]` CQRS, `[GLOBAL-ARC-35]` overrides INI non-destructifs, `[GLOBAL-ARC-36]` validation Zero-Trust avant export, `[GLOBAL-ARC-38]`, `[GLOBAL-CFG-1]`, `[GLOBAL-CFG-2]` & `[TOOL-DEVEX-05]` garde-fou BBOX `toi <= dataset`, `[GLOBAL-DEF-TOI]`) ;
-     - Règles Métier (`[REG-DL-01..02]`, `[REG-FLT-DEDUP-01..02]`, `[REG-FLT-GEO-01]`, `[REG-FLT-SEM-01]`, `[REG-PLC-QUAL-01]`, `[REG-GEN-DAT-01]`, `[REG-GEN-GEO-01]`, `[REG-GEN-SRC-01]`, `[REG-GTFS-01]`, `[REG-SUPER-01..02]`, `[REG-VAL-05..08]`, `[REG-WIDE-01..02]`).
-3. **Résilience aux États Vides (`[GLOBAL-ARC-14]` & `[GLOBAL-ARC-38]`)** :
-   - Expliquer le patron `EmptyContractMixin.create_empty_contract_relation()` (`core/mixins/base_processor/mixin_empty_contract.py`) et les méthodes `_create_all_empty_outputs()` sur les `19` étapes du périmètre `GLOBAL-ARC-14` (`test_GLOBAL_ARC_14_empty_states.py`) : lorsqu'une table amont est vide (`0` ligne), l'étape court-circuite les calculs lourds tout en matérialisant un fichier GeoParquet à `0` ligne typé à 100 % selon le contrat YAML, et `validate_parquet_file_contract` (`core/audit/utils_contract_validator.py:146`) tolère la représentation physique `BLOB` d'une colonne `GEOMETRY` uniquement lorsque `is_empty == True` (`test_GLOBAL_ARC_38_empty_parquet_resilience.py` vs `test_GLOBAL_ARC_38_reject_blob_populated.py`).
-4. **Architecture Duale des Rapports d'Audit ASCII (`[TOOL-AUDIT-00]` vs Rapports Métier Parquet-First) & Guide de Lecture des Sondes Diagnostiques** :
-   - **Audits continus automatiques (`[TOOL-AUDIT-00]`, `core/audit/utils_audit_txt.py`)** : générés après chaque étape via `trigger_continuous_audits()` :
-     - `audit_schema_<dag_id>.txt` : bloc `--- UPSTREAM DAG ROUTING ---` (`CURRENT RUN` vs `FALLBACK`), comptage de lignes et table `Column Name | Column Type | Null %` (basculant automatiquement de `SUMMARIZE` au scan rapide des métadonnées Parquet au-delà de `audit_fast_summarize_max_rows = 250000`) ;
-     - `audit_samples_<dag_id>.txt` : aperçu vertical côte-à-côte de `audit_samples_limit = 3` enregistrements avec dépliage hydraté jusqu'à `audit_struct_array_max_items = 5` éléments pour les colonnes `STRUCT[]`.
-   - **Rapports métier Parquet-First (`<idx:02d>_<dag_id>/reports/audit_*.parquet` + `01_report_*.txt`)** : expliquer le principe *Parquet-First* (matérialisation préalable des métriques agrégées en Parquet ZSTD avec `ROW_GROUP_SIZE`, puis formatage en tables ASCII via `format_ascii_table`) et dresser le guide d'interprétation de toutes les sondes `PROBE_*` du pipeline (`PROBE_DIV_HASH_ZERO`, `PROBE_OFFSET_OVER_80M`, `PROBE_SOVEREIGN_HYGIENE_REJECTED_POIS`, `PROBE_MOTORWAY_VIADUCT_LEAK`, `PROBE_LARGE_POLY_ZERO_ENTRY_OR_BLIND`, `PROBE_EXTREME_CIRCUITY_AND_ISLANDS`, `PROBE_TRANSIT_VS_AUTO_HUB_RATIO`, `PROBE_DUPLICATE_RES12_EDGES`, `PROBE_TT_ORDER_VIOLATION`, `PROBE_BARRIER_ENCLAVE_TOP5`, `PROBE_ISOCHRONE_MONOTONICITY` vérifiant $c_{5\text{m}} \le c_{10\text{m}} \le c_{15\text{m}}$ sur les `205` paires de contours, et `PROBE_DEAD_OR_SATURATED_COLUMNS`).
-
----
-
-## 10. Livrable 10 — `docs/guides/23_decouplage_cqrs_et_scalabilite_be.md` (`# VERSION ID: 01`)
-### Frontière CQRS `[GLOBAL-ARC-34]` avec `geo-etl-qa` (FastAPI, DuckDB, MapLibre GL JS), Contrat de Schéma Consolidé Post-Lot 9E & Dimensionnement Flandre (`BE-VLG`) / Wallonie (`BE-WAL`) / Belgique (`BE`)
-
-Rédiger `docs/guides/23_decouplage_cqrs_et_scalabilite_be.md` en couvrant :
-1. **Frontière Architecturale CQRS (`[GLOBAL-ARC-34]`) entre `geo-etl` (*Command / OLAP Compute*) et `geo-etl-qa` (*Query / Web-Mapping & Visual QA*)** :
-   - Expliquer pourquoi `geo-etl` ne contient aucun serveur HTTP applicatif ni interface cartographique lourde : `geo-etl` est un pur moteur batch C++/DuckDB/PyArrow produisant des capsules temporelles immuables `data/runs/ISO_<timestamp>_<release>_<dataset>_<toi>/` (contenant les GeoParquet triés en Z-Order, les contrats figés `yaml/parquet_contracts.yaml`, les référentiels consolidés `csv/*_cfg.csv`, la documentation statique `html/*.html` et les audits `reports/*.txt`), plus le moteur léger de requêtage analytique `WideTableQueryEngine` (`core/logic_wide_query.py`) et le débogueur CLI `tools/qa_viewer.py` (`make view h3="..."` `[TOOL-DEVEX-02]`).
-   - Décrire comment l'application aval **`geo-etl-qa`** (**FastAPI + DuckDB en lecture seule + PyArrow + MapLibre GL JS / Deck.gl**) monte directement le répertoire `data/runs/ISO_*/` en lecture seule :
-     - Requêtage en $O(\log N)$ par *Zone Map Data Skipping* sur les fichiers GeoParquet Z-Ordered (`ORDER BY h3_res12 ASC`, `origin_res12 ASC`, `target_res11 ASC`) sans base PostgreSQL/PostGIS intermédiaire ;
-     - Exploitation directe des deux patrons de requête de `WideTableQueryEngine` (`core/logic_wide_query.py:62-108`) :
-       1. `query_by_isochrone(wide_table_expr, tt_edges_expr, origin_h3_cell, costing, contour, boolean_filters)` : jointure instantanée entre `res12_tt_edges.parquet` (`WHERE origin_res12 = ... AND mode = ... AND travel_time_sec <= contour * 60`) et `wide_feature_bool_res12.parquet` / `wide_feature_count_res12.parquet` avec validation anti-injection `_SAFE_COL_RE` (`^[a-zA-Z_][a-zA-Z0-9_]*$`) ;
-       2. `query_by_polygon(wide_table_expr, polygon_wkt_or_bbox, boolean_filters, target_res=12)` : polyfill WKB en mémoire via `_h3_polygon_wkb_to_cells_udf` suivi d'un filtre `WHERE w.h3_res12 IN (...)` ordonné en Z-Order.
-2. **Contrat de Schéma Consolidé Post-Lot 9E (`Delta Contrat CQRS -> geo-etl-qa`)** :
-   - Dresser la table de référence complète des **principaux livrables GeoParquet post-Lot 9E** exposés à `geo-etl-qa`, avec leur étape DAG, leur nom de fichier, leur nombre exact de colonnes, leur clé primaire / tri Z-Order et leur volume réel sur Bruxelles (`ISO_20261118T213724_2026-10-21.0_brussels_brussels`) :
-     - Étape `15` (`build_division_store`) : `01_country.parquet` .. `05_neighborhood.parquet` (`11` cols, `EPSG:3812`) & `division_h3_res9_bridge.parquet` (`9` cols, trié par `h3_cell, hierarchy_level, division_id`) ;
-     - Étape `18` (`build_road_magnets_res12`) : `road_topology_res12.parquet` (`18` cols, `330,743` lignes `1:N`), `road_magnets_res12.parquet` (`22` cols, `266,702` lignes `1:1`), `division_lookup.parquet` (`17` cols, `266,702` lignes `1:1`), `highway_access_targets.parquet` (`9` cols, `14,748` cibles brutes) ;
-     - Étape `19` (`snap_facade_entities_res12`) : `super_magnet_features.parquet` (`26` cols, liens `1:M`), `magnet_bosa_stats_res12.parquet` (`26` cols, `1:1`), `building_3d_bosa_res12.parquet` (`31` cols, `1:1` par bâtiment) ;
-     - Étape `20` (`compute_local_nuisances_res12`) : `magnet_nuisances_res12.parquet` (`14` cols, `266,702` lignes `1:1`) ;
-     - Étape `21` (`build_daas_index_res12`) : `super_magnet_index.parquet` (**`63` colonnes**, `266,702` lignes `1:1`) ;
-     - Étape `25` (`build_pyramid_poles_nms`) : `magnet_pyramid_scores_res12.parquet` (**`19` colonnes**, `266,702` lignes `1:1`, incluant les scores `raw`/`aff`/`loco` et `gravity_scale_ratio_n1_n2` / `n2_n3`) & `elected_nms_poles_res11.parquet` (**`25` colonnes**, `316` pôles élus à Bruxelles) ;
-     - Étape `30` (`prep_origins_res11`) : `origins_res11.parquet` (`13` cols, `92,193` ancres) & `origin_res12_to_res11_map.parquet` (`8` cols, `266,702` lignes) ;
-     - Étapes `31..34` : `targets_0d_point_res11.parquet` (`17` cols, `6,564` ancres / `7,836` entités incluant les `316` `NMS_POLE`), `targets_1d_line_res11.parquet` (`17` cols, `5,367` ancres), `targets_2d_single_street.parquet` (`27` cols), `targets_2d_multi_street.parquet` (`27` cols) ;
-     - Étapes `35 & 36` : `sparse_edges_res11.parquet` (`6` cols, `10,820,563` arêtes acceptées sur 3 modes), `macro_edges_res9.parquet` (`9` cols, `302,785` arêtes régionales sur `4,904` parents `Res 9`), `transit_hub_probes_res9.parquet` (`5` cols, `4,904` parents `Res 9`) ;
-     - Étape `37` (`backprop_tt_edges_res12`) : `res12_tt_edges.parquet` (`5` cols, **`42,875,454` arêtes** sur 4 modes, trié par `origin_res12 ASC, target_res12 ASC, mode ASC`) ;
-     - Étape `38` (`compute_tt_matrix_res12`) : `res12_tt_matrix.parquet` (**`75` colonnes**, `266,702` lignes `1:1`, trié par `h3_res12 ASC`) ;
-     - Étape `52` (`build_wide_feature_table_res12`) : `wide_feature_bool_res12.parquet` (**`474` colonnes** à Bruxelles = `7` spine + `132` locales + `335` isochrones) & `wide_feature_count_res12.parquet` (**`477` colonnes** à Bruxelles = `10` spine + `132` locales + `335` isochrones).
-3. **Scalabilité Régionale et Nationale : Dimensionnement Flandre (`BE-VLG`), Wallonie (`BE-WAL`) et Belgique Entière (`toi_belgium`)** :
-   - Expliquer comment les mécanismes introduits dans les Lots 9A à 9E garantissent le passage à l'échelle sans explosion mémoire ni angle mort rural lors du passage de `toi_brussels` (`[4.22, 50.70, 4.52, 50.93]`) aux TOIs régionaux (`toi_leuven`, `toi_hainaut`, `toi_namur`, `toi_arlon`) et national (`toi_belgium = [2.40, 49.40, 6.55, 51.55]` dans `config/ini/01_global_routing_cube.ini`) :
-     1. **Garde-fou d'inclusion spatiale BBOX (`[GLOBAL-CFG-2]` / `[TOOL-DEVEX-05]`)** : vérification automatique `toi <= dataset` dans `make activate` (`tools/mixins/toggle_aliases/mixin_cli_actions.py`) ;
-     2. **Règles administratives régionalisées `BE-BRU` / `BE-VLG` / `BE-WAL` (`config/csv/division_levels_cfg.csv`)** : gestion native des deelgemeenten flamandes (`point_fallback_buffer_m = 200.0 m`) et des sections/anciennes communes wallonnes de 1977 (`250.0 m`) en niveau `L5_neighborhood`, et bilinguisme lexical FR/NL (`street_prefixes_fr_nl`, `street_suffixes_nl`, `brands_affluence_cfg.csv`) ;
-     3. **Double seuil adaptatif NMS (`URBAN_ABS` vs `RURAL_REL_RES8`)** : bascule automatique en régime relatif rural (`n_orig_r11 <= 60` dans un bloc `h3_res8`, ratio $\ge 2.0\times$ la moyenne du bloc normalisée par l'habitat et plancher `tau_abs_floor`) pour élire les centres de bourgs en Wallonie (Ardenne, Hainaut, Namur) et en Flandre rurale ;
-     4. **Compression hiérarchique et fenêtrage mémoire $O(1)$** :
-        - Dresser la table de dimensionnement extrapolée depuis le benchmark réel de Bruxelles (`266,702` aimants `Res 12`, `92,193` ancres `origin_res11`, `859` blocs `Res 8`, `4,904` parents `Res 9`, `2,577` requêtes HTTP Valhalla en `464 s`, `42.88 M` arêtes `Res 12`) vers la **Flandre (`BE-VLG`, $\sim 1{,}35\text{ M}$ aimants `Res 12`, $\sim 460\,\text{k}$ ancres `Res 11`, $\sim 18\,500$ blocs `Res 8`)**, la **Wallonie (`BE-WAL`, $\sim 850\,\text{k}$ aimants `Res 12`, $\sim 300\,\text{k}$ ancres `Res 11`, $\sim 22\,000$ blocs `Res 8`)** et la **Belgique entière (`BE`, $\sim 2{,}45\text{ M}$ aimants `Res 12`, $\sim 850\,\text{k}$ ancres `Res 11`, $\sim 41\,000$ blocs `Res 8`)** ;
-        - Montrer comment le profil matériel `very_aggressive` de `tuxedo2` (`30` workers CPU `spawn` $\times$ `3 GB` RAM/worker, `96 GB` RAM master, `128` threads I/O HTTP sur double conteneur `valhalla` + `valhalla_2`, chunks Parquet `ROW_GROUP_SIZE = 100000` réduits par `VIEW` Zero-RAM, et fenêtrage Z-Order `z_order_window_size = 50000` en étape `52`) maintient une empreinte mémoire bornée de bout en bout à l'échelle nationale belge.
-
----
-
-## 11. Chantier 11 — Validation Finale (`23` Guides, `4/4 OK`) & Rapport `tmp/audit_report_guides_w4.md`
-
-1. Vérifier que `docs/guides/` contient exactement **`23` fichiers numérotés en série continue `01_*.md` à `23_*.md`**.
-2. Exécuter `python tools/sync_headers.py && make tree && make check-q` et vérifier l'obtention de **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`, incluant `test_GLOBAL_ARC_04_strict_enforcement.py` sur la série complète `01..23`, `test_GLOBAL_ARC_31_guardrails.py` et `test_GLOBAL_ARC_35_no_legacy_aliases.py`).
-3. Rédiger le rapport de clôture **`tmp/audit_report_guides_w4.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_guides_w4.md -->` / `<!-- VERSION ID: 01 -->`) détaillant :
-   - La table récapitulative des `10` guides créés (`docs/guides/14_*.md` à `docs/guides/23_*.md`) avec leurs nombres de lignes et l'inventaire complet de la collection finale des `23` guides (`01..23`) ;
-   - La synthèse des métriques réelles de Bruxelles (`ISO_20261118T213724_2026-10-21.0_brussels_brussels`) et des invariants SSOT documentés à travers les guides `14` à `23` ;
-   - Le statut **`4/4 OK`** de `make check-q`.
-4. Relancer `python tools/sync_headers.py && make tree && make check-q` (**`4/4 OK`**) avant de conclure.
+1. Exécuter `python tools/sync_headers.py && make tree && make check-q` et vérifier l'obtention de **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
+   - *Note* : cet OM portant exclusivement sur l'outillage DevEx `tools/agy_run.py` et `makefiles/01_pipeline_devex.mk` sans modifier aucune étape du DAG ETL, aucun smoke-run `make etl` n'est requis (conformément à `docs/prompts/run.txt`).
+2. Rédiger le rapport de clôture **`tmp/audit_report_lot10a_agy_nohup_native.md`** (`<!-- tmp/audit_report_lot10a_agy_nohup_native.md -->` / `<!-- VERSION ID: 01 -->`) résumant :
+   - L'architecture de résilience `SIGHUP` (`install_sighup_shield`, `start_new_session=True`, protection `OSError` dans `_emit_dual`) et le workflow détaché `bg=1` / `make agy-tail` / `make agy-stop` ;
+   - La table des fichiers impactés avec leurs budgets de lignes finaux (`[NL / MAXL]`) ;
+   - Le résultat **`4/4 OK`** de `make check-q` et la commande `git add -A && git commit -m "..."`.
+3. Relancer `python tools/sync_headers.py && make tree && make check-q` (**`4/4 OK`**) avant de conclure.
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 
 ================================================================================
-🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — GUIDES & LOT 9
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — LOT 10 & GUIDES
 ================================================================================
 Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes et le contrôle QA global (`4/4 OK`) :
 
 | OM | Périmètre | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Livrable de Clôture |
 | :--- | :--- | :--- | :--- | :--- |
+| **`lot10a_agy_nohup_native`** | `tools/agy_run.py` + `makefiles/01_pipeline_devex.mk` + `TOOL_DEVEX_04.yaml` + `tests/tool/night_auditor/` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="TOOL_DEVEX_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `tmp/audit_report_lot10a_agy_nohup_native.md` |
 | **`guides_wave4_engine_ratios_qa_cqrs`** | `docs/guides/14..23_*.md` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="GLOBAL_ARC_04 or GLOBAL_ARC_31 or GLOBAL_ARC_35"` | `tmp/audit_report_guides_w4.md` |
 | **`guides_wave3_csv_kpis_magnets_brands`** | `docs/guides/11..13_*.md` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="GLOBAL_ARC_04 or GLOBAL_ARC_31 or GLOBAL_ARC_35"` | `tmp/audit_report_guides_w3.md` |
 | **`guides_wave2_csv_routing_iso_nms`** | `docs/guides/08..10_*.md` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="GLOBAL_ARC_04 or GLOBAL_ARC_31 or GLOBAL_ARC_35"` | `tmp/audit_report_guides_w2.md` |

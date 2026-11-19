@@ -1,7 +1,7 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py
-# VERSION ID: 17
+# VERSION ID: 18
 
-import os, pty, subprocess, sys, time
+import io, os, pty, signal, subprocess, sys, time
 from pathlib import Path
 from unittest.mock import patch
 import pytest
@@ -12,8 +12,8 @@ from tests.base_test import BaseGeoETLTest
 from tests.tool.night_auditor.mixin_night_auditor import NightAuditorSuiteMixin
 from tools.agy_run import (
     DEFAULT_AGY_MODEL as AGY_RUN_DEFAULT_MODEL, DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT,
-    _is_mission_deliverable_ready, _read_until_prompt_ready, build_consolidated_prompt,
-    clean_ansi, detect_latest_version, resolve_idle_timeout, resolve_max_timeout,
+    _emit_dual, _is_mission_deliverable_ready, _read_until_prompt_ready, build_consolidated_prompt,
+    clean_ansi, detect_latest_version, install_sighup_shield, resolve_idle_timeout, resolve_max_timeout,
     resolve_model_and_effort, run_pty_session,
 )
 from tools.mixins.night_auditor.mixin_night_pty_filter import NightPtyFilterMixin
@@ -180,3 +180,33 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
         assert _is_mission_deliverable_ready("run", "om_test", sim_root, ver, run_log_p, session_start_epoch) is False
         run_log_p.write_text(run_log_p.read_text(encoding="utf-8") + "=== RAPPORT DE CLÔTURE ===\n", encoding="utf-8")
         assert _is_mission_deliverable_ready("run", "om_test", sim_root, ver, run_log_p, session_start_epoch) is True
+
+        agy_run_src = Path("tools/agy_run.py").read_text(encoding="utf-8")
+        assert "signal.signal(signal.SIGHUP, signal.SIG_IGN)" in agy_run_src and "start_new_session=True" in agy_run_src
+        if hasattr(signal, "SIGHUP"):
+            signal.signal(signal.SIGHUP, signal.SIG_DFL)
+            install_sighup_shield()
+            assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+            os.kill(os.getpid(), signal.SIGHUP)
+
+        buf_log, buf_raw = io.StringIO(), io.StringIO()
+        with patch.object(sys.stdout, "write", side_effect=OSError(5, "Input/output error")):
+            _emit_dual(buf_log, "resilient line\n", buf_raw)
+        assert buf_log.getvalue() == "resilient line\n" and buf_raw.getvalue() == "resilient line\n"
+
+        inv_bg = subprocess.run(["make", "-n", "agy-inv", "om=lot10a_test", "draft=tmp/draft.md", "bg=1"], capture_output=True, text=True, check=True).stdout
+        assert 'nohup python3 tools/agy_run.py inv --om "lot10a_test" --draft-file "tmp/draft.md"' in inv_bg
+        assert "</dev/null >/dev/null 2>&1 &" in inv_bg and "tmp/agy_logs/agy_active.pid" in inv_bg and "make agy-tail" in inv_bg
+        inv_fg = subprocess.run(["make", "-n", "agy-inv", "om=lot10a_test", "draft=tmp/draft.md"], capture_output=True, text=True, check=True).stdout
+        assert "nohup" not in inv_fg and 'python3 tools/agy_run.py inv --om "lot10a_test" --draft-file "tmp/draft.md"' in inv_fg
+
+        run_bg = subprocess.run(["make", "-n", "agy-run", "om=lot10a_test", "bg=1"], capture_output=True, text=True, check=True).stdout
+        assert 'nohup python3 tools/agy_run.py run --om "lot10a_test"' in run_bg
+        assert "</dev/null >/dev/null 2>&1 &" in run_bg and "tmp/agy_logs/agy_active.pid" in run_bg and "make agy-tail" in run_bg
+        run_fg = subprocess.run(["make", "-n", "agy-run", "om=lot10a_test"], capture_output=True, text=True, check=True).stdout
+        assert "nohup" not in run_fg and 'python3 tools/agy_run.py run --om "lot10a_test"' in run_fg
+
+        tail_n = subprocess.run(["make", "-n", "agy-tail"], capture_output=True, text=True, check=True).stdout
+        assert "tmp/agy_logs/agy_active.pid" in tail_n and "tmp/agy_logs/*.thinking.log" in tail_n and "tail -f" in tail_n
+        stop_n = subprocess.run(["make", "-n", "agy-stop"], capture_output=True, text=True, check=True).stdout
+        assert "tmp/agy_logs/agy_active.pid" in stop_n and "kill" in stop_n and "rm -f tmp/agy_logs/agy_active.pid" in stop_n

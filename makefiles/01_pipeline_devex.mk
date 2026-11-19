@@ -1,7 +1,7 @@
 # makefiles/01_pipeline_devex.mk
-# VERSION ID: 10
+# VERSION ID: 11
 
-.PHONY: etl activate view night-audit om-agy agy-inv agy-run
+.PHONY: etl activate view night-audit om-agy agy-inv agy-run agy-tail agy-stop
 
 etl:
 	@echo "=================================================="
@@ -53,13 +53,21 @@ om-agy:
 # NON-INTERACTIVE ANTIGRAVITY CLI (AGY) TWO-PHASE WORKFLOW (PTY RUNNER)
 # ==============================================================================
 # Phase 1 (Investigation & OM Drafting in docs/v<VERSION>/prompt_initio.txt):
-#   make agy-inv om=om6 draft=tmp/draft_om6.md [model=gemini-4-argon-high] [effort=high] [timeout=7200] [idle_timeout=900]
+#   make agy-inv om=om6 draft=tmp/draft_om6.md [bg=1] [model=gemini-4-argon-high] [effort=high] [timeout=7200] [idle_timeout=900]
 #
 # Phase 2 (Autonomous In-Place Execution, 4/4 QA Tollgate & Official Smoke-Run):
-#   make agy-run om=om6 [model=gemini-4-argon-high] [effort=high] [timeout=7200] [idle_timeout=900]
+#   make agy-run om=om6 [bg=1] [model=gemini-4-argon-high] [effort=high] [timeout=7200] [idle_timeout=900]
+#
+# Detached Background Monitoring & Control:
+#   make agy-tail
+#   make agy-stop
 #
 # Execution Rules:
 # - Default model is gemini-4-argon-high (effort=high). Override with model=...
+# - Intrinsic SIGHUP resilience (`signal.SIG_IGN`, `start_new_session=True`,
+#   and `OSError`-tolerant `_emit_dual`) + optional detached background mode
+#   `bg=1` (`nohup ... </dev/null >/dev/null 2>&1 &`, PID stored in
+#   `tmp/agy_logs/agy_active.pid`).
 # - Dual timeout guardrails: idle_timeout=900.0s (inactivity, overrideable via
 #   idle_timeout=... or AGY_IDLE_TIMEOUT) & max_timeout=7200.0s (overrideable via
 #   timeout=... or AGY_TIMEOUT).
@@ -76,20 +84,48 @@ om-agy:
 # ==============================================================================
 agy-inv:
 	@if [ -z "$(om)" ] || [ -z "$(draft)" ]; then \
-		echo "❌ Usage: make agy-inv om=<om_slug> draft=<path_to_draft> [model=gemini-4-argon-high] [effort=high] [timeout=7200] [idle_timeout=900]"; exit 1; \
+		echo "❌ Usage: make agy-inv om=<om_slug> draft=<path_to_draft> [bg=1] [model=gemini-4-argon-high] [effort=high] [timeout=7200] [idle_timeout=900]"; exit 1; \
 	fi
-	@python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" \
-		$(if $(model),--model "$(model)",) \
-		$(if $(effort),--effort "$(effort)",) \
-		$(if $(timeout),--timeout "$(timeout)",) \
-		$(if $(idle_timeout),--idle-timeout "$(idle_timeout)",)
+	@$(if $(filter 1,$(bg)),mkdir -p tmp/agy_logs && nohup python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) </dev/null >/dev/null 2>&1 & PID=$$!; echo "$$PID" > tmp/agy_logs/agy_active.pid; echo "🚀 [AGY-INV BG] Detached PID=$$PID (tmp/agy_logs/agy_active.pid) | Follow: make agy-tail | Stop: make agy-stop",python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",))
 
 agy-run:
 	@if [ -z "$(om)" ]; then \
-		echo "❌ Usage: make agy-run om=<om_slug> [model=gemini-4-argon-high] [effort=high] [timeout=7200] [idle_timeout=900]"; exit 1; \
+		echo "❌ Usage: make agy-run om=<om_slug> [bg=1] [model=gemini-4-argon-high] [effort=high] [timeout=7200] [idle_timeout=900]"; exit 1; \
 	fi
-	@python3 tools/agy_run.py run --om "$(om)" \
-		$(if $(model),--model "$(model)",) \
-		$(if $(effort),--effort "$(effort)",) \
-		$(if $(timeout),--timeout "$(timeout)",) \
-		$(if $(idle_timeout),--idle-timeout "$(idle_timeout)",)
+	@$(if $(filter 1,$(bg)),mkdir -p tmp/agy_logs && nohup python3 tools/agy_run.py run --om "$(om)" $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) </dev/null >/dev/null 2>&1 & PID=$$!; echo "$$PID" > tmp/agy_logs/agy_active.pid; echo "🚀 [AGY-RUN BG] Detached PID=$$PID (tmp/agy_logs/agy_active.pid) | Follow: make agy-tail | Stop: make agy-stop",python3 tools/agy_run.py run --om "$(om)" $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",))
+
+agy-tail:
+	@if [ -f tmp/agy_logs/agy_active.pid ]; then \
+		PID=$$(cat tmp/agy_logs/agy_active.pid 2>/dev/null | tr -d '[:space:]'); \
+		if [ -n "$$PID" ] && kill -0 "$$PID" 2>/dev/null; then \
+			echo "🟢 [AGY STATUS] Active detached runner PID=$$PID (RUNNING)"; \
+		else \
+			echo "⚪ [AGY STATUS] Last recorded PID=$$PID (FINISHED / NOT RUNNING)"; \
+		fi; \
+	else \
+		echo "⚪ [AGY STATUS] No tmp/agy_logs/agy_active.pid file found"; \
+	fi; \
+	LATEST=$$(ls -1t tmp/agy_logs/*.thinking.log 2>/dev/null | head -n 1); \
+	if [ -z "$$LATEST" ]; then \
+		echo "❌ No thinking log found in tmp/agy_logs/*.thinking.log"; exit 1; \
+	fi; \
+	echo "📡 Tailing latest thinking log: $$LATEST (Ctrl+C detaches tail without stopping AGY)"; \
+	tail -f "$$LATEST"
+
+agy-stop:
+	@if [ -f tmp/agy_logs/agy_active.pid ]; then \
+		PID=$$(cat tmp/agy_logs/agy_active.pid 2>/dev/null | tr -d '[:space:]'); \
+		if [ -n "$$PID" ] && kill -0 "$$PID" 2>/dev/null; then \
+			echo "🛑 Stopping active AGY runner PID=$$PID and child processes..."; \
+			pkill -TERM -P "$$PID" 2>/dev/null || true; \
+			kill -TERM -"$$PID" 2>/dev/null || kill -TERM "$$PID" 2>/dev/null || true; \
+			rm -f tmp/agy_logs/agy_active.pid; \
+			echo "✅ AGY runner PID=$$PID stopped and tmp/agy_logs/agy_active.pid removed."; \
+		else \
+			rm -f tmp/agy_logs/agy_active.pid; \
+			echo "⚪ Process PID=$$PID is already finished; cleaned up tmp/agy_logs/agy_active.pid."; \
+		fi; \
+	else \
+		rm -f tmp/agy_logs/agy_active.pid; \
+		echo "⚪ No active AGY runner PID file (tmp/agy_logs/agy_active.pid)."; \
+	fi

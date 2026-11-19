@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # tools/agy_run.py
-# VERSION ID: 09
+# VERSION ID: 10
 """Non-interactive PTY runner for Antigravity CLI (`agy --dangerously-skip-permissions`)."""
 
-import argparse, fcntl, os, pty, re, select, shutil, struct, subprocess, sys, termios, time
+import argparse, fcntl, os, pty, re, select, shutil, signal, struct, subprocess, sys, termios, time
 from datetime import datetime
 from pathlib import Path
 from typing import IO, List, Optional, Set, Tuple
@@ -18,6 +18,12 @@ VALID_EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 _VER_DIR_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$")
 _MODEL_ACTIVITY_RE = re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Generating|Working)\b|esc to cancel")
 clean_ansi, extract_clean_turn_lines = NightPtyFilterMixin.clean_ansi, NightPtyFilterMixin.extract_clean_turn_lines
+
+def install_sighup_shield() -> None:
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+
+install_sighup_shield()
 
 def detect_latest_version(docs_dir: Path = Path("docs")) -> str:
     if not docs_dir.is_dir():
@@ -80,9 +86,14 @@ def _write_all(fd: int, payload: bytes) -> None:
         offset += written
 
 def _emit_dual(log_f: IO[str], text: str, raw_f: Optional[IO[str]] = None) -> None:
-    for h in (sys.stdout, log_f, *([raw_f] if raw_f is not None else [])):
+    for h in (log_f, *([raw_f] if raw_f is not None else [])):
         h.write(text)
         h.flush()
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    except OSError:
+        return
 
 def _is_mission_deliverable_ready(mode: str, om_slug: str, root_dir: Path, version: str, log_path: Path, session_start_epoch: float) -> bool:
     log_txt = log_path.read_text(encoding="utf-8") if log_path.is_file() else ""
@@ -158,6 +169,7 @@ def _capture_and_close_usage(master_fd: int, proc: subprocess.Popen[bytes], idle
     return raw_usage.strip()
 
 def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, root_dir: Path = Path("."), agy_cmd: Optional[List[str]] = None, idle_timeout: Optional[float] = None, max_timeout: Optional[float] = None, model: str = DEFAULT_AGY_MODEL, effort: Optional[str] = None) -> Path:
+    install_sighup_shield()
     clean_slug = om_slug.strip()
     if not clean_slug:
         raise ValueError("[TOOL-DEVEX-04] --om slug must not be empty.")
@@ -215,7 +227,7 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     return log_path
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    epilog = "Examples:\n  make agy-inv om=om6 draft=tmp/draft_om6.md [model=gemini-4-argon-high] [timeout=7200] [idle_timeout=900]\n  make agy-run om=om6 [model=gemini-4-argon-high] [timeout=7200] [idle_timeout=900]\n"
+    epilog = "Examples:\n  make agy-inv om=om6 draft=tmp/draft_om6.md [bg=1] [model=gemini-4-argon-high] [timeout=7200] [idle_timeout=900]\n  make agy-run om=om6 [bg=1] [model=gemini-4-argon-high] [timeout=7200] [idle_timeout=900]\n  make agy-tail\n  make agy-stop\n"
     parser = argparse.ArgumentParser(description="Non-interactive PTY runner for Antigravity CLI (inv / run workflows).", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=epilog)
     parser.add_argument("mode", choices=("inv", "run"), help="Workflow phase: 'inv' or 'run'.")
     parser.add_argument("--om", required=True, type=str, help="Short mission identifier (e.g. om6, om_tool_agy).")
@@ -227,6 +239,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 def main(argv: Optional[List[str]] = None) -> int:
+    install_sighup_shield()
     args = build_arg_parser().parse_args(argv)
     run_pty_session(args.mode, args.om, Path(args.draft_file) if args.draft_file else None, idle_timeout=args.idle_timeout, max_timeout=args.timeout, model=args.model, effort=args.effort)
     return 0
