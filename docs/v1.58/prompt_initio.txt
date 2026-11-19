@@ -1,7 +1,7 @@
 # docs/v1.58/prompt_initio.txt
-# VERSION ID: 55
+# VERSION ID: 56
 ================================================================================
-[ META-PROMPT INITIO : LOT 16 (`lot16_zero_defaults_dead_code_and_fractal_relief`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
+[ META-PROMPT INITIO : LOT 17 (`lot17_review_batch_scheduler_and_missions`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
 
@@ -10,204 +10,188 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-# ORDRE DE MISSION — LOT 16 (`lot16_zero_defaults_dead_code_and_fractal_relief`, `v1.58`) : ÉLIMINATION DES VALEURS PAR DÉFAUT EN DUR (100 % INI FAIL-FAST), PURGE DU CODE MORT & SUPPRESSION DE `core/filters.py`, FACTORISATION DES DOUBLONS & DÉSENGORGEMENT DES 31 FICHIERS FRACTALS `NEAR >= 85%` (`31 -> 0 NEAR`)
+# ORDRE DE MISSION — LOT 17 (`lot17_review_batch_scheduler_and_missions`, `v1.58`) : REVUE ARCHITECTURALE DU PLANIFICATEUR DE BATCH (`make batch-plan` / `make batch-run`) & NORMALISATION DES 12 MISSIONS RÉCURRENTES (`docs/missions/01..12_*.md`) — **LECTURE SEULE (ZÉRO IMPLÉMENTATION)**
 
-## 0. Contexte Opérationnel, Budgets Fractals Pré-Vérifiés & Objectifs Exécutables à 100 % In-Place
-1. **Détection dynamique de version & Référentiel SSOT** :
-   - Utiliser systématiquement `docs/v1.58/` (`docs/v${VERSION}/` via `get_latest_doc_version()` / `detect_latest_version()`), sans jamais coder en dur un numéro de version dans le code généré.
-2. **Pourquoi ce Lot 16** :
-   - **Chantier 1 — Zéro valeur par défaut silencieuse dans le code (`[GLOBAL-ARC-25]` / `FAIL_FAST_STRICT_CONFIG`)** : toute valeur de paramétrage doit provenir explicitement de `config/ini/*.ini`. Purger `main.py`, `core/` (`core/logic_*.py`, `core/mixins/`, `core/utils/`, `core/engine.py`, `core/base_processor.py`) et `executors/` de tous les branchements ternaires `if '<clé>' in self.config else <default>`, des `getattr(self, '_*_cfg_cache', None)` sur les processeurs, du bloc codé en dur `"96GB" -> "68GB"` dans `BaseProcessor.__init__`, et du paramètre par défaut `p7_preclip_min_cells: int = 16` dans `ClipWorkerMixin.build_clip_chunk_sql`.
-   - **Chantier 2 — Purge du code mort & suppression du fichier vide résiduel `core/filters.py`** :
-     - Supprimer physiquement le fichier vide résiduel `core/filters.py` (`[2/350L | def=0/-]`, identifié sous le nom générique `filter.py` dans le besoin initial), retirer la clé morte `filter_script_path = core/filters.py` de `config/ini/00_global.ini`, supprimer sa copie de repli dans `core/utils/time_capsule/capsule_artifact_freezer.py`, et inscrire `"core/filters.py"` dans `LEGACY_FILES_TO_ELIMINATE` (`tools/mixins/audit_workspace/mixin_stray_scanner.py`) sans toucher à l'étape active `filter_entity_store` (`executors/exec_filter_entity_store.py`, `core/logic_filter_entity_store.py`).
-     - Supprimer les méthodes, fonctions et constantes mortes à `0` référence de production et `0` test dédié : `BaseExecutor.run_multi_resolution_workers` (et son `_worker` imbriqué dans `executors/base_executor.py`), `ThreadPoolConcurrencyMixin.process_resolutions_concurrently` (`core/mixins/base_mapreduce/mixin_thread_concurrency.py`), `parse_cell_filter_list` (`core/utils/stats/stats_ascii_formatter.py`), `get_system_cpu` et l'alias inutilisé `record_heartbeat_parquet` (`core/telemetry_docker.py`), ainsi que `COLOR_MAGENTA` (`core/utils/logging/cli_log_formatters.py`).
-   - **Chantier 3 — Factorisation *in-place* des 5 poches majeures de duplication (`[GLOBAL-ARC-31]` / `ORGANIC_IN_PLACE_GROWTH_NO_MERGE`)** :
-     1. **Résolution amont Parquet `_resolve_pq` & validation Fail-Fast `require_config_keys` dans `executors/`** : mutualiser `_resolve_pq(self, dep_id: str, filename: str) -> Optional[str]` dans `UpstreamFilesMixin` (`executors/mixins/base_executor/mixin_upstream_files.py`, `2/4` $\to$ `3/4 def`) et `require_config_keys(self, *keys: str) -> None` dans `BaseExecutor` (`executors/base_executor.py`, `3/- def`), éliminant les 5 fonctions imbriquées `def _resolve_pq` / `def _pq` et les 15 blocs répétitifs `try: _ = self.config[...] except KeyError:` dans `executors/exec_*.py`.
-     2. **Cache unifié des tables CSV `_csv_cfg_cache` dans `BaseProcessor` & `RelationIntrospectionMixin`** : initialiser `self._csv_cfg_cache: Dict[str, Dict[str, Dict[str, str]]] = {}` dans `BaseProcessor.__init__` et gérer la vérification `if cfg_key not in self.config:` + mise en cache par `table_name` directement dans `RelationIntrospectionMixin.load_cfg_csv_to_temp_table`, éliminant les 18 `if getattr(self, "_*_cfg_cache", None) is None:` et les 19 attributs `self._*_cfg_cache = None` à travers `core/logic_*.py` et `core/mixins/*/*.py`.
-     3. **Relations vides de repli `ensure_relation_or_empty` & macro lexicale `register_street_lexical_macro` & sources 2D `prepare_2d_polygon_target_sources` dans `EmptyContractMixin`** : enrichir *in-place* `core/mixins/base_processor/mixin_empty_contract.py` (`[43/350L | def=1/4]` $\to$ `~160/350L | def=4/4`) avec `ensure_relation_or_empty` (éliminant les 4 `def _ensure_rel` imbriqués dans les stages 35..38), `register_street_lexical_macro` (mutualisant `_register_road_lexical_macro_on` et `_register_facade_lexical_macro_on`), et `prepare_2d_polygon_target_sources` (mutualisant les ~100 lignes dupliquées entre `_prepare_2d_master_sources` dans `core/logic_prep_targets_2d_single_street.py` et `_prepare_2d_multi_sources` dans `core/logic_prep_targets_2d_multi_street.py`).
-     4. **Mutualisation du client HTTP Valhalla Matrix & writer Parquet chunké dans `core/utils/execution/exec_batch_runner.py`** : enrichir *in-place* `core/utils/execution/exec_batch_runner.py` (`[36/350L | def=1/4]` $\to$ `~115/350L | def=3/4`) avec `write_valhalla_chunk_parquet` et `call_valhalla_matrix_batch`, appelés par `_write_sparse_chunk_parquet` / `_call_valhalla_sparse_batch` (`core/logic_route_valhalla_sparse_res11.py`) et `_write_macro_chunk_parquet` / `_call_valhalla_macro_batch` (`core/logic_probe_regional_macro_routes.py`).
-   - **Chantier 4 — Désengorgement total des 31 fichiers fractals `NEAR >= 85%` (`31 -> 0 NEAR`)** :
-     - Ramener **100 % des 31 fichiers actuellement en zone `NEAR`** (`2 PROD`, `6 TOOL`, `2 TEST`, `21 SQL`) sous le seuil strict `< 85%` (et `delta < -10`) de `tools/audit_fractal.py` (`PROD <= 297/350L`, `TOOL <= 212/250L`, `TEST <= 212/250L`, `SQL <= 101/120L`), afin que `python tools/audit_fractal.py --all` et `make budget` affichent **`Total OVER: 0 | NEAR >= 85%: 0`**.
+## 0. Nature de la Mission : **AUDIT & CONCEPTION UNIQUEMENT (AUCUNE MODIFICATION DE CODE)**
+1. **Verrou Absolu de Lecture Seule sur le Dépôt** :
+   - **Interdiction formelle de modifier le code source, les configurations, les tests ou les missions** (`main.py`, `config/`, `core/`, `executors/`, `tools/`, `makefiles/`, `tests/`, `docs/missions/*.md`, `docs/v1.58/yaml/`, `meta_prompt.yaml`, `docs/prompts/`) durant ce Lot 17.
+   - **Aucun smoke-run `make etl` n'est requis** pour ce lot de conception purement documentaire/outillage (conformément au point 2 de `docs/prompts/run.txt`).
+   - Le **seul fichier à créer sur disque** lors de `make agy-run om=lot17_review_batch_scheduler_and_missions` est le rapport complet d'audit architectural, d'arbitrages techniques et de templates normalisés dans :
+     **`tmp/audit_report_lot17_review_batch_scheduler_and_missions.md`** (avec en-tête 2 lignes conforme `<!-- tmp/audit_report_lot17_review_batch_scheduler_and_missions.md -->` / `<!-- VERSION ID: 01 -->`).
+   - L'implémentation effective du planificateur de batch (`tools/batch_scheduler.py`, `tools/agy_run.py`, `makefiles/01_pipeline_devex.mk`, `tools/mixins/export_codebase/`, `tools/mixins/audit_workspace/`, `docs/v1.58/yaml/specs/tool/TOOL_DEVEX_04.yaml`, `tests/`) et la mise à jour physique des fichiers `docs/missions/01..12_*.md` feront l'objet du **Lot 18** après validation humaine de ce rapport.
 
 ---
 
-## 1. Spécifications Techniques Détaillées par Chantier
+## 1. Partie I du Rapport : Audit Technique de Faisabilité, Angles Morts & Arbitrages du Planificateur de Batch (`make batch-plan` / `make batch-run`)
 
-### 1.1. Chantier 1 — Élimination des Valeurs par Défaut en Dur (`100 % INI Fail-Fast` `[GLOBAL-ARC-25]`)
-1. **[`main.py`](file:///app/main.py) (`[103/350L | def=1/-]`, `# VERSION ID: 35` $\to$ `36`)** :
-   - Remplacer `base_dir = Path(str(CONFIG["global.output_base_dir"])) if "global.output_base_dir" in CONFIG else Path("data/runs")` par l'accès direct `base_dir = Path(str(CONFIG["global.output_base_dir"]))`.
-2. **[`core/base_processor.py`](file:///app/core/base_processor.py) (`[101/350L | def=6/-]`, `# VERSION ID: 11` $\to$ `12`)** :
-   - Supprimer `import tempfile`.
-   - Dans `__init__` : initialiser `self._csv_cfg_cache: Dict[str, Dict[str, Dict[str, str]]] = {}` et supprimer le bloc codé en dur lignes 40-46 (`if "engine.mode" in self.config ... and str(self.config["engine.max_memory_global"]).strip() == "96GB": self.conn.execute("PRAGMA memory_limit='68GB'; PRAGMA threads=16;")`).
-   - Dans `create_temp_workspace` : remplacer le ternaire `if ("engine.temp_dir" in self.config ...)` par `base_temp_dir = Path(str(self.config["engine.temp_dir"]).strip())`.
-3. **[`core/engine.py`](file:///app/core/engine.py) (`[130/350L | def=12/-]`, `# VERSION ID: 15` $\to$ `16`)** :
-   - Dans `get_duckdb_connection` (branche `str(config["engine.mode"]).lower() == "disk"`) :
-     - Remplacer `if "engine.max_memory_global" in config and "global.cpu_max_workers" in config:` par le calcul direct à partir de `config["engine.max_memory_global"]`, `config["engine.max_memory_per_thread"]` et `config["global.cpu_max_workers"]` ;
-     - Remplacer `threads_limit = max(1, int(config["global.cpu_max_workers"])) if "global.cpu_max_workers" in config else 1` par `threads_limit = max(1, int(config["global.cpu_max_workers"]))`.
-4. **Suppression du défaut de signature sur [`core/mixins/build_entity_clipped_store/mixin_clip_worker.py`](file:///app/core/mixins/build_entity_clipped_store/mixin_clip_worker.py) (`[87/350L | def=1/4]`, `# VERSION ID: 02` $\to$ `03`)** :
-   - Dans `build_clip_chunk_sql`, remplacer `p7_preclip_min_cells: int = 16` par **`p7_preclip_min_cells: int`** (sans valeur par défaut).
-   - Enregistrer `("core/mixins/build_entity_clipped_store/mixin_clip_worker.py", "build_clip_chunk_sql"): ("p7_preclip_min_cells",)` dans `FORBIDDEN_DEFAULT_SIGNATURES` de [`tools/mixins/audit_workspace/mixin_exception_sig_auditor.py`](file:///app/tools/mixins/audit_workspace/mixin_exception_sig_auditor.py).
-5. **Remplacement de tous les ternaires `if '<clé>' in self.config else <default>` dans `core/logic_*.py`, `core/mixins/` et `core/utils/`** (toutes les clés ci-dessous existent déjà dans `config/ini/*.ini` et dans `docs/v1.58/yaml/pipeline/*.yaml`) :
-   - [`core/logic_build_entity_clipped_store.py`](file:///app/core/logic_build_entity_clipped_store.py) (`# VERSION ID: 13` $\to$ `14`) :
-     - Ligne 53 : `p7_min_cells = int(config["build_entity_clipped_store.p7_preclip_min_cells"])` (supprimer `if ... in config else 16`).
-     - Ligne 93 : `waves = int(self.config["build_entity_clipped_store.lpt_waves_per_worker"])` (supprimer `if ... in self.config else 4`).
-   - [`core/logic_build_road_magnets_res12.py`](file:///app/core/logic_build_road_magnets_res12.py) (`# VERSION ID: 02` $\to$ `03`) :
-     - Ligne 149 : `true_intersection_max_dist_m=float(self.config["build_road_magnets_res12.true_intersection_max_dist_m"])` (supprimer `if ... in self.config else 3.0`).
-   - [`core/logic_compute_local_nuisances_res12.py`](file:///app/core/logic_compute_local_nuisances_res12.py) (`# VERSION ID: 02` $\to$ `03`) :
-     - Ligne 181 : `halo_ring_k = int(self.config["compute_local_nuisances_res12.h3_res8_halo_ring_k"])` (supprimer `if ... in self.config else ...`).
-   - [`core/logic_compute_tt_matrix_res12.py`](file:///app/core/logic_compute_tt_matrix_res12.py) (`# VERSION ID: 04` $\to$ `05`) :
-     - Ligne 124 : `barrier_floor_m = float(self.config["compute_tt_matrix_res12.barrier_floor_m"])` (supprimer `if ... in self.config else 15.0`).
-   - [`core/logic_prep_origins_res11.py`](file:///app/core/logic_prep_origins_res11.py) (`# VERSION ID: 02` $\to$ `03`) :
-     - Ligne 80 : `penalty = float(self.config["prep_origins_res11.oneway_offset_penalty_factor"])` (supprimer `if ... in self.config else 1.25`).
-   - [`core/logic_prep_targets_0d_point.py`](file:///app/core/logic_prep_targets_0d_point.py) (`# VERSION ID: 03` $\to$ `04`) :
-     - Ligne 91 : `enable_hygiene = bool(self.config["prep_targets_0d_point.enable_sovereign_hygiene_filter"])` (supprimer `if ... in self.config else True`).
-   - [`core/logic_prep_targets_1d_line.py`](file:///app/core/logic_prep_targets_1d_line.py) (`# VERSION ID: 02` $\to$ `03`) :
-     - Ligne 83 : `onramp_dist = float(self.config["prep_targets_1d_line.onramp_junction_max_dist_m"])` (supprimer `if ... in self.config else 150.0`).
-   - [`core/logic_probe_regional_macro_routes.py`](file:///app/core/logic_probe_regional_macro_routes.py) (`# VERSION ID: 05` $\to$ `06`) :
-     - Lignes 185-186 : `max_walk_m = float(self.config["probe_regional_macro_routes.max_walk_euclid_m"])` et `max_bike_m = float(self.config["probe_regional_macro_routes.max_bike_euclid_m"])` (supprimer `else 5000.0` et `else 6000.0`).
-     - Ligne 254 : `flush_min_rows = int(self.config["probe_regional_macro_routes.chunk_flush_min_rows"])` (supprimer `else 100000`).
-   - [`core/logic_route_valhalla_sparse_res11.py`](file:///app/core/logic_route_valhalla_sparse_res11.py) (`# VERSION ID: 06` $\to$ `07`) :
-     - Lignes 150-164 : `max_walk_m = float(self.config["route_valhalla_sparse_res11.max_walk_euclid_m"])`, `max_bike_m = float(self.config["route_valhalla_sparse_res11.max_bike_euclid_m"])`, `max_auto_m = float(self.config["route_valhalla_sparse_res11.max_auto_euclid_m"])` (supprimer `else 4500.0`, `else 5500.0`, `else 12000.0`).
-     - Lignes 248-252 : `flush_min_rows = int(self.config["route_valhalla_sparse_res11.chunk_flush_min_rows"])` (supprimer `else 250000`).
-   - **Accès direct `<stage_id>.export_ascii_reports` sur les 15 processeurs des stages 18..52** (`logic_build_road_magnets_res12.py`, `logic_snap_facade_entities_res12.py`, `logic_compute_local_nuisances_res12.py`, `logic_build_daas_index_res12.py`, `logic_prep_origins_res11.py`, `logic_build_pyramid_poles_nms.py`, `logic_prep_targets_0d_point.py`, `logic_prep_targets_1d_line.py`, `logic_prep_targets_2d_single_street.py`, `logic_prep_targets_2d_multi_street.py`, `logic_route_valhalla_sparse_res11.py`, `logic_probe_regional_macro_routes.py`, `logic_backprop_tt_edges_res12.py`, `logic_compute_tt_matrix_res12.py`, `logic_build_wide_feature_table_res12.py`) :
-     - Remplacer `export_key = "<stage_id>.export_ascii_reports" if "<stage_id>.export_ascii_reports" in self.config else "global.export_parquet"` par `if reports_out_dir is not None and bool(self.config["<stage_id>.export_ascii_reports"]):`.
-   - [`core/utils/dag/dag_dispatcher_runner.py`](file:///app/core/utils/dag/dag_dispatcher_runner.py) (`# VERSION ID: 04` $\to$ `05`), [`core/utils/logging/cli_step_banners.py`](file:///app/core/utils/logging/cli_step_banners.py) (`# VERSION ID: 02` $\to$ `03`) & [`core/utils/logging/cli_dag_audit_lines.py`](file:///app/core/utils/logging/cli_dag_audit_lines.py) (`# VERSION ID: 03` $\to$ `04`) :
-     - Supprimer les replis sur la clé inexistante `f"{dag_id}.title"` (`stage_title = dag_id` dans `dag_dispatcher_runner.py` ; `main_logger.info(f"\n{COLOR_BOLD_YELLOW}Executing Stage: {dag_id.upper()}{COLOR_RESET}")` dans `cli_step_banners.py`).
-     - Dans `cli_step_banners.py` et `cli_dag_audit_lines.py` : accéder directement à `exec_order = config["dag.execution_order"]` et `base_r = str(config["global.output_base_dir"])`.
-6. **Durcissement du méta-test [`tests/global_arc/config/test_GLOBAL_ARC_25_no_permissive_get.py`](file:///app/tests/global_arc/config/test_GLOBAL_ARC_25_no_permissive_get.py) (`# VERSION ID: 02` $\to$ `03`)** :
-   - Étendre `forbidden_re` pour interdire statiquement tout retour des ternaires `if "<stage>.(export_ascii_reports|p7_preclip_min_cells|lpt_waves_per_worker|true_intersection_max_dist_m|h3_res8_halo_ring_k|barrier_floor_m|oneway_offset_penalty_factor|enable_sovereign_hygiene_filter|onramp_junction_max_dist_m|max_walk_euclid_m|max_bike_euclid_m|max_auto_euclid_m|chunk_flush_min_rows|street_prefixes_fr_nl|street_suffixes_nl)" in (self.)?config` ainsi que `global.filter_script_path`, et vérifier `assert not Path("core/filters.py").exists()`.
+Le rapport `tmp/audit_report_lot17_review_batch_scheduler_and_missions.md` doit documenter avec précision (références de fichiers, numéros de lignes et extraits de code exacts à l'appui) les **5 familles d'angles morts** identifiées dans l'architecture actuelle (`v1.58`) ainsi que les **arbitrages techniques prêts à implémenter au Lot 18** :
 
-### 1.2. Chantier 2 — Purge du Code Mort & Suppression de `core/filters.py`
-1. **Suppression physique de `core/filters.py` & nettoyage de `global.filter_script_path`** :
-   - Supprimer le fichier vide [`core/filters.py`](file:///app/core/filters.py) (`[2/350L | def=0/-]`) du disque.
-   - Dans [`config/ini/00_global.ini`](file:///app/config/ini/00_global.ini) (`# VERSION ID: 38` $\to$ `39`) : supprimer les lignes 58-59 (`; [GLOBAL-ARC-4] Legacy filter script path archived into Time Capsule` et `filter_script_path = core/filters.py`).
-   - Dans [`core/utils/time_capsule/capsule_artifact_freezer.py`](file:///app/core/utils/time_capsule/capsule_artifact_freezer.py) (`# VERSION ID: 02` $\to$ `03`) : dans `freeze_run_artifacts`, remplacer la boucle copiant `config/settings.py` et `global.filter_script_path` par la copie directe de `Path("config/settings.py")` vers `run_dir / "settings.py"`.
-   - Dans [`tools/mixins/audit_workspace/mixin_stray_scanner.py`](file:///app/tools/mixins/audit_workspace/mixin_stray_scanner.py) (`# VERSION ID: 21` $\to$ `22`) : ajouter `"core/filters.py"` à `LEGACY_FILES_TO_ELIMINATE`.
-2. **Suppression des méthodes, fonctions et constantes mortes (`0` appel en production)** :
-   - [`executors/base_executor.py`](file:///app/executors/base_executor.py) (`# VERSION ID: 15` $\to$ `16`) : supprimer `run_multi_resolution_workers` (et sa fonction imbriquée `_worker`, lignes 56-77).
-   - [`core/mixins/base_mapreduce/mixin_thread_concurrency.py`](file:///app/core/mixins/base_mapreduce/mixin_thread_concurrency.py) (`# VERSION ID: 02` $\to$ `03`) : supprimer `process_resolutions_concurrently` (lignes 49-62 ; le mixin passe de `2/4` à `1/4 def`).
-   - [`core/utils/stats/stats_ascii_formatter.py`](file:///app/core/utils/stats/stats_ascii_formatter.py) (`# VERSION ID: 01` $\to$ `02`), [`core/utils/stats/__init__.py`](file:///app/core/utils/stats/__init__.py) (`# VERSION ID: 01` $\to$ `02`) et [`core/utils/utils_stats.py`](file:///app/core/utils/utils_stats.py) (`# VERSION ID: 03` $\to$ `04`) : supprimer `parse_cell_filter_list` (`stats_ascii_formatter.py` passe de `2/4` à `1/4 def`).
-   - [`core/telemetry_docker.py`](file:///app/core/telemetry_docker.py) (`# VERSION ID: 11` $\to$ `12`), [`core/utils/execution/__init__.py`](file:///app/core/utils/execution/__init__.py) (`# VERSION ID: 02` $\to$ `03`) et [`core/utils/utils_execution.py`](file:///app/core/utils/utils_execution.py) (`# VERSION ID: 06` $\to$ `07`) : supprimer la fonction inutilisée `get_system_cpu` et l'alias inutilisé `record_heartbeat_parquet`.
-   - [`core/utils/logging/cli_log_formatters.py`](file:///app/core/utils/logging/cli_log_formatters.py) (`# VERSION ID: 02` $\to$ `03`), [`core/utils/logging/__init__.py`](file:///app/core/utils/logging/__init__.py) (`# VERSION ID: 02` $\to$ `03`) et [`core/utils/utils_logging_cli.py`](file:///app/core/utils/utils_logging_cli.py) (`# VERSION ID: 06` $\to$ `07`) : supprimer la constante inutilisée `COLOR_MAGENTA`.
-   - Mettre à jour [`tests/global_arc/scale_up/test_GLOBAL_ARC_48_spawn_pools_enforcement.py`](file:///app/tests/global_arc/scale_up/test_GLOBAL_ARC_48_spawn_pools_enforcement.py) (`# VERSION ID: 04` $\to$ `05`) et [`tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_code_deduplication.py`](file:///app/tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_code_deduplication.py) (`# VERSION ID: 05` $\to$ `06`) pour retirer `"process_resolutions_concurrently("` et `"self.run_multi_resolution_workers("` des assertions sur les exécuteurs/processeurs.
+### 1.1. Intégration de `docs/missions/*.md` dans les Gardes-Fous SSOT (`export_codebase`, `audit_workspace`, `sync_headers`, `test_GLOBAL_ARC_31_guardrails.py`)
+1. **Angle mort #1A — Invisibilité actuelle de `docs/missions/*.md` dans `tmp/repo_tree.txt` (`make tree`)** :
+   - Dans [`tools/mixins/export_codebase/mixin_tree_walker.py`](file:///app/tools/mixins/export_codebase/mixin_tree_walker.py#L27-L37) (`[170/250L | def=4/4]`), `ExportTreeWalkerMixin.get_physical_files()` filtre les sous-dossiers de `docs/` via `parts[1] not in (version, "guides", "prompts")` (ligne 29) et ignore tout chemin hors de ces 3 sous-dossiers (ligne 35).
+   - Conséquence : bien que `.gitignore` autorise `!docs/missions/*.md`, les 12 fichiers `docs/missions/01..12_*.md` sont actuellement **exclus de `tmp/repo_tree.txt`** (et donc non couverts par le contrôle `[REPO TREE DRIFT]` de `LineHeaderAuditorMixin.collect_repo_tree_drift_issues()`).
+   - **Arbitrage Lot 18** :
+     - Dans [`tools/mixins/export_codebase/mixin_tree_walker.py`](file:///app/tools/mixins/export_codebase/mixin_tree_walker.py#L29-L36), ajouter `"missions"` au tuple autorisé (`parts[1] not in (version, "guides", "prompts", "missions")`) et `(rel_path.startswith("docs/missions/") and not rel_path.endswith(".md"))`.
+     - Dans [`tools/mixins/export_codebase/mixin_pattern_matcher.py`](file:///app/tools/mixins/export_codebase/mixin_pattern_matcher.py#L15-L19) (`[54/250L | def=2/4]`), ajouter `"docs/missions/*"` à `DEFAULT_STATIC_EXCLUSIONS` (au même titre que `"docs/guides/*"`) pour que `make tree` (`all=1`) les recense dans `tmp/repo_tree.txt` tout en gardant `make export` lean par défaut.
+2. **Angle mort #1B — En-têtes 2 lignes (`DECOUPLED_MICRO_VERSIONING`) sur `docs/missions/*.md`** :
+   - Actuellement, aucun des 12 fichiers `docs/missions/01..12_*.md` ne comporte l'en-tête 2 lignes `# docs/missions/<XX>_<slug>.md` / `# VERSION ID: 01`.
+   - Dans [`tools/mixins/audit_workspace/mixin_line_header_auditor.py`](file:///app/tools/mixins/audit_workspace/mixin_line_header_auditor.py#L105) (`[125/250L | def=2/4]`) et [`tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py`](file:///app/tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py#L105) (`[117/250L | def=1/1]`), seul `docs/guides/*.md` est listé dans `header_targets`.
+   - **Arbitrage Lot 18** :
+     - Munir chacun des 12 fichiers `docs/missions/01..12_*.md` de son en-tête 2 lignes standard (`# docs/missions/<XX>_<slug>.md` / `# VERSION ID: 01`) afin que `python tools/sync_headers.py` les maintienne automatiquement.
+     - Ajouter `sorted((root_dir / "docs/missions").glob("*.md"))` dans `header_targets` de `mixin_line_header_auditor.py` et `test_GLOBAL_ARC_31_guardrails.py`.
+3. **Angle mort #1C — Validation 7-Couches des Tags `[TAG]` dans les fichiers `.md` ([`tools/mixins/audit_workspace/mixin_stem_ast_auditor.py`](file:///app/tools/mixins/audit_workspace/mixin_stem_ast_auditor.py#L167-L174))** :
+   - `StemAstAuditorMixin.collect_ssot_7layers_alignment_issues()` scanne les tags `\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_.-]+)\]` et rejette tout tag qui n'existe pas dans `spec_ids` sauf s'il se termine par `-X` ou `_X`.
+   - **Garde-fou Lot 18** : si `"docs/missions"` est ajouté aux répertoires scannés par `collect_ssot_7layers_alignment_issues()`, tous les exemples génériques dans `docs/missions/*.md` doivent utiliser exclusivement des tags SSOT réels (ex. `[GLOBAL-ARC-25]`, `[GLOBAL-ARC-30]`) ou le suffixe générique officiel `-X` (`[GLOBAL-ARC-X]`, `[REG-X]`, `[TOOL-X]`), et jamais un placeholder non reconnu comme `[GLOBAL-ARC-N]`.
 
-### 1.3. Chantier 3 — Refactoring *In-Place* des Poches de Code Dupliqué (`[GLOBAL-ARC-31]`)
-1. **Poche 1 — Résolution Parquet amont `_resolve_pq` & validation Fail-Fast `require_config_keys` dans `executors/`** :
-   - Dans [`executors/mixins/base_executor/mixin_upstream_files.py`](file:///app/executors/mixins/base_executor/mixin_upstream_files.py) (`[43/350L | def=2/4]` $\to$ `~54/350L | def=3/4`, `# VERSION ID: 01` $\to$ `02`), ajouter :
-     ```python
-     def _resolve_pq(self, dep_id: str, filename: str) -> Optional[str]:
-         stg_dir = self.inputs_dict[dep_id] if dep_id in self.inputs_dict else None
-         pq_path = (
-             (stg_dir / filename)
-             if (stg_dir is not None and (stg_dir / filename).exists())
-             else self.find_upstream_file(filename)
-         )
-         return f"read_parquet('{pq_path.as_posix()}')" if pq_path else None
-     ```
-     *(Conserver le nom `_resolve_pq` afin que l'expression régulière `(?:find_upstream_file|_pq|_resolve_pq)` de `mixin_exception_sig_auditor.py` et `test_GLOBAL_ARC_30_pipeline_ini_sync.py` reconnaisse nativement chaque lecture Parquet amont.)*
-   - Dans [`executors/base_executor.py`](file:///app/executors/base_executor.py) (`# VERSION ID: 15` $\to$ `16`, `3/- def`), ajouter :
-     ```python
-     def require_config_keys(self, *keys: str) -> None:
-         """[GLOBAL-ARC-25] Fail-Fast pre-flight check asserting mandatory configuration keys exist."""
-         try:
-             for k in keys:
-                 _ = self.config[k if "." in k else f"{self.dag_id}.{k}"]
-         except KeyError as e:
-             logger.error(f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}")
-             raise KeyError(
-                 f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}"
-             ) from e
-     ```
-   - Refactorer les 15 exécuteurs [`executors/exec_build_road_magnets_res12.py`](file:///app/executors/exec_build_road_magnets_res12.py), [`executors/exec_snap_facade_entities_res12.py`](file:///app/executors/exec_snap_facade_entities_res12.py), [`executors/exec_compute_local_nuisances_res12.py`](file:///app/executors/exec_compute_local_nuisances_res12.py), [`executors/exec_build_daas_index_res12.py`](file:///app/executors/exec_build_daas_index_res12.py), [`executors/exec_prep_origins_res11.py`](file:///app/executors/exec_prep_origins_res11.py), [`executors/exec_build_pyramid_poles_nms.py`](file:///app/executors/exec_build_pyramid_poles_nms.py), [`executors/exec_prep_targets_0d_point.py`](file:///app/executors/exec_prep_targets_0d_point.py), [`executors/exec_prep_targets_1d_line.py`](file:///app/executors/exec_prep_targets_1d_line.py), [`executors/exec_prep_targets_2d_single_street.py`](file:///app/executors/exec_prep_targets_2d_single_street.py), [`executors/exec_prep_targets_2d_multi_street.py`](file:///app/executors/exec_prep_targets_2d_multi_street.py), [`executors/exec_route_valhalla_sparse_res11.py`](file:///app/executors/exec_route_valhalla_sparse_res11.py), [`executors/exec_probe_regional_macro_routes.py`](file:///app/executors/exec_probe_regional_macro_routes.py), [`executors/exec_backprop_tt_edges_res12.py`](file:///app/executors/exec_backprop_tt_edges_res12.py), [`executors/exec_compute_tt_matrix_res12.py`](file:///app/executors/exec_compute_tt_matrix_res12.py) et [`executors/exec_build_wide_feature_table_res12.py`](file:///app/executors/exec_build_wide_feature_table_res12.py) pour utiliser `self._resolve_pq("<dep_id>", "<file>.parquet")` et `self.require_config_keys(...)` (éliminant les 5 `def _resolve_pq` / `def _pq` imbriqués).
-2. **Poche 2 — Cache CSV unifié dans [`core/mixins/base_processor/mixin_relation_introspection.py`](file:///app/core/mixins/base_processor/mixin_relation_introspection.py) (`[169/350L | def=4/4]`, `# VERSION ID: 06` $\to$ `07`)** :
-   - Dans `load_cfg_csv_to_temp_table(self, cfg_key: str, table_name: str) -> Dict[str, Dict[str, str]]` :
-     - Vérifier en tête :
-       ```python
-       if cfg_key not in self.config:
-           raise KeyError(f"[GLOBAL-ARC-25] Missing '{cfg_key}' in configuration.")
-       cache_map: Optional[Dict[str, Dict[str, Dict[str, str]]]] = getattr(self, "_csv_cfg_cache", None)
-       if cache_map is not None and table_name in cache_map:
-           return cache_map[table_name]
-       ```
-     - En fin de méthode, si `cache_map is not None: cache_map[table_name] = out`.
-   - Simplifier les 18 méthodes `get_*_cfg()` dans `core/logic_ingest_overture_transit.py` et `core/mixins/*/*.py` (`mixin_backprop_res12_audit.py`, `mixin_daas_index_variables.py`, `mixin_division_audit_report.py`, `mixin_clipped_audit.py`, `mixin_entity_store_audit.py`, `mixin_pyramid_nms_audit.py`, `mixin_road_magnets_audit.py`, `mixin_wide_res12_tuples.py`, `mixin_local_nuisances_audit.py`, `mixin_tt_targets_prep.py`, `mixin_filter_2d_audit.py`, `mixin_prep_targets_0d_audit.py`, `mixin_prep_targets_1d_audit.py`, `mixin_prep_targets_2d_multi_audit.py`, `mixin_prep_targets_2d_single_audit.py`, `mixin_macro_routes_audit.py`, `mixin_valhalla_sparse_audit.py`, `mixin_facade_snapping_audit.py`) ainsi que les appels directs dans `logic_compute_tt_matrix_res12.py` et `logic_filter_entity_store.py`, et supprimer les 19 attributs `self._*_cfg_cache = None` des `__init__` de `core/logic_*.py`.
-3. **Poche 3 — Mutualisation de `ensure_relation_or_empty`, `register_street_lexical_macro` et `prepare_2d_polygon_target_sources` dans [`core/mixins/base_processor/mixin_empty_contract.py`](file:///app/core/mixins/base_processor/mixin_empty_contract.py) (`[43/350L | def=1/4]` $\to$ `~160/350L | def=4/4`, `# VERSION ID: 02` $\to$ `03`)** :
-   - Ajouter sur `EmptyContractMixin` (hérité par `SchemaIntrospectionMixin` $\to$ `BaseProcessor`) exactement 3 méthodes (portant `EmptyContractMixin` à `4/4 def`, zéro `def` imbriqué) :
-     1. `def ensure_relation_or_empty(self: Any, expr: Optional[str], empty_name: str, contract: Dict[str, str], is_view: bool = True) -> str:` : retourne `expr` si `expr and self.get_relation_columns(expr)`, sinon appelle `self.create_empty_contract_relation(empty_name, contract, is_view=is_view)` et retourne `empty_name`. Utiliser `self.ensure_relation_or_empty(...)` dans `core/logic_route_valhalla_sparse_res11.py`, `core/logic_probe_regional_macro_routes.py`, `core/logic_backprop_tt_edges_res12.py`, `core/logic_compute_tt_matrix_res12.py`, `core/logic_prep_targets_0d_point.py`, `core/logic_prep_targets_1d_line.py`, `core/logic_build_pyramid_poles_nms.py` et `core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py` (éliminant les 4 `def _ensure_rel` imbriqués).
-     2. `@staticmethod def register_street_lexical_macro(target_conn: duckdb.DuckDBPyConnection, config: Dict[str, Any], stage_id: str) -> None:` : compile `config[f"{stage_id}.street_prefixes_fr_nl"]` et `config[f"{stage_id}.street_suffixes_nl"]` dans la macro DuckDB `norm_lex(s)` sur `target_conn`. Remplacer `_register_road_lexical_macro_on` dans `core/logic_build_road_magnets_res12.py` et `_register_facade_lexical_macro_on` dans `core/mixins/snap_facade_entities_res12/mixin_facade_snapping_links.py` (et dans `core/logic_snap_facade_entities_res12.py`) par `self.register_street_lexical_macro(target_conn, config, "<stage_id>")`.
-     3. `def prepare_2d_polygon_target_sources(self: Any, ent_bld_expr: Optional[str], flt_tables: Dict[str, str], magnet_features_expr: Optional[str], cfg_table_name: str, include_terminals: bool = False) -> int:` : mutualise la préparation de `tmp_2d_raw_geoms`, `tmp_2d_master_polys`, `tmp_2d_terminal_r11` (si `include_terminals=True`), `tmp_2d_addresses` et `tmp_2d_segments`. Remplacer `_prepare_2d_master_sources` dans [`core/logic_prep_targets_2d_single_street.py`](file:///app/core/logic_prep_targets_2d_single_street.py) (`[227/350L]` $\to$ `~115/350L`) et `_prepare_2d_multi_sources` dans [`core/logic_prep_targets_2d_multi_street.py`](file:///app/core/logic_prep_targets_2d_multi_street.py) (`[234/350L]` $\to$ `~115/350L`) par l'appel à `self.prepare_2d_polygon_target_sources(...)`.
-4. **Poche 4 — Mutualisation de `write_valhalla_chunk_parquet` & `call_valhalla_matrix_batch` dans [`core/utils/execution/exec_batch_runner.py`](file:///app/core/utils/execution/exec_batch_runner.py) (`[36/350L | def=1/4]` $\to$ `~115/350L | def=3/4`, `# VERSION ID: 02` $\to$ `03`)** :
-   - Ajouter dans `core/utils/execution/exec_batch_runner.py` (et ré-exporter dans `core/utils/execution/__init__.py` et `core/utils/utils_execution.py`) :
-     1. `def write_valhalla_chunk_parquet(chunk_path: Path, rows: List[Tuple[int, int, str, int, int]], row_group_size: int, origin_col: str = "origin_res11") -> int:`
-     2. `def call_valhalla_matrix_batch(api_urls: Union[str, Sequence[str]], mode: str, sources: List[Tuple[int, float, float]], targets: List[Tuple[int, float, float]], timeout_sec: int, src_step: int, tgt_step: int, batch_idx: int = 0, skip_self_loop: bool = True) -> List[Tuple[int, int, str, int, int]]:`
-   - Déléguer `_write_sparse_chunk_parquet` et `_call_valhalla_sparse_batch` (`skip_self_loop=True`) dans [`core/logic_route_valhalla_sparse_res11.py`](file:///app/core/logic_route_valhalla_sparse_res11.py) ainsi que `_write_macro_chunk_parquet` (`origin_col="parent_res9"`) et `_call_valhalla_macro_batch` (`skip_self_loop=False`) dans [`core/logic_probe_regional_macro_routes.py`](file:///app/core/logic_probe_regional_macro_routes.py) à ces deux fonctions partagées (en conservant les wrappers `@staticmethod` sur les deux classes pour la compatibilité de `test_REG_VAL_09_modal_bounds_and_coalescing.py`).
+### 1.2. Override des Chemins de Logs, Détection de Livrable & Gestion des Slugs dans `tools/agy_run.py` et `makefiles/01_pipeline_devex.mk`
+1. **Angle mort #2A — Chemins de logs codés en dur dans [`tools/agy_run.py`](file:///app/tools/agy_run.py#L140-L143) (`[194/250L | def=15/-]`)** :
+   - Lignes 140–142 : `stem_rel = f"tmp/agy_logs/v{version}_{clean_slug}_{mode}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"` est codé en dur.
+   - **Arbitrage Lot 18 (croissance *in-place* dans `tools/agy_run.py`, marge disponible `56L` avant `250L`, ou `18L` avant le seuil `NEAR` de `212L`)** :
+     - Ajouter deux paramètres optionnels `log_file: Optional[Path] = None` et `raw_log_file: Optional[Path] = None` à `run_pty_session(...)` et deux arguments CLI `--log-file` et `--raw-log-file` dans `build_arg_parser()`.
+     - Dans `run_pty_session(...)` :
+       - Si `log_file` est fourni, résoudre `log_path` et calculer `log_rel` relativement à `root_dir` (si sous `root_dir`, sinon `log_path.as_posix()`), et créer `log_path.parent.mkdir(parents=True, exist_ok=True)`. Idem pour `raw_log_file` (`raw_log_path`, `raw_rel`).
+       - Si non fournis (appel unitaire `make agy-inv` / `make agy-run`), conserver strictement le chemin par défaut sous `tmp/agy_logs/v{version}_{clean_slug}_{mode}_{ts}.{thinking,raw}.log`.
+       - Ainsi, `build_consolidated_prompt(mode, version, clean_slug, log_rel, ...)` injecte directement `{LOG_FILE} = data/batches/<batch_id>/<seq>__<XX>_<slug>/run_thinking.log` dans le prompt envoyé à AGY !
+     - Dans [`makefiles/01_pipeline_devex.mk`](file:///app/makefiles/01_pipeline_devex.mk#L85-L95) (`[131 / -]`), propager `$(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",)` sur les cibles `agy-inv` et `agy-run`.
+2. **Angle mort #2B — Convention `om_slug` et prévention des faux positifs sur `tmp/audit_report_<slug>.md` lors d'exécutions récurrentes** :
+   - Dans [`tools/agy_run.py`](file:///app/tools/agy_run.py#L78-L86), `_is_mission_deliverable_ready("run", om_slug, ...)` vérifie que `tmp/audit_report_{om_slug}.md` existe, est non vide et possède un `st_mtime >= session_start_epoch - 1.0`.
+   - **Arbitrage Lot 18** :
+     - Pour le fichier source `docs/missions/<XX>_<slug>.md` (ex. `11_audit_resilience_memoire_duckdb_et_concurrence.md`), définir `source_id = "11"` et `slug = "audit_resilience_memoire_duckdb_et_concurrence"` (sans le préfixe `<XX>_`).
+     - Passer `om="<slug>"` à `make agy-inv` et `make agy-run` : AGY produira ainsi exactement `tmp/audit_report_<slug>.md` conformément à la Section 2.2 du cahier des charges.
+     - Avant de lancer `make agy-inv` sur la demande `seq`, `run_batch.sh` supprime tout éventuel ancien `rm -f "tmp/audit_report_${slug}.md" "tmp/report_${slug}.md"` (puisque le rapport de chaque batch est archivé dans `<step_dir>/final_report.md`), éliminant tout risque de collision avec une exécution antérieure de la même mission récurrente.
 
-### 1.4. Chantier 4 — Désengorgement Total des 31 Fichiers Fractals `NEAR >= 85%` (`31 -> 0 NEAR`)
-1. **Fichiers `PROD` (`2 -> 0 NEAR`, cible `<= 297/350L`)** :
-   - [`core/logic_route_valhalla_sparse_res11.py`](file:///app/core/logic_route_valhalla_sparse_res11.py) : `345/350L` (`98.6%`) $\to$ **`~235/350L` (`~67%` OK)** grâce aux Chantiers 1–3.
-   - [`core/logic_probe_regional_macro_routes.py`](file:///app/core/logic_probe_regional_macro_routes.py) : `323/350L` (`92.3%`) $\to$ **`~230/350L` (`~66%` OK)** grâce aux Chantiers 1–3.
-2. **Fichiers `TOOL` (`6 -> 0 NEAR`, cible `<= 212/250L`)** :
-   - [`tools/agy_run.py`](file:///app/tools/agy_run.py) (`248/250L` $\to$ **`<= 200/250L`**, `# VERSION ID: 11` $\to$ `12`) : compacter *in-place* les helpers de résolution de timeout, d'écriture PTY et d'arguments CLI sans modifier aucune des 15 signatures exposées.
-   - [`tools/inspect_capsule.py`](file:///app/tools/inspect_capsule.py) (`236/250L` $\to$ **`<= 200/250L`**, `# VERSION ID: 02` $\to$ `03`) : compacter *in-place* les signatures multi-lignes et les requêtes SQL DuckDB de `inspect_telemetry_parquets`, `inspect_parquets_and_reports` et `execute`.
-   - [`tools/mixins/night_auditor/mixin_night_om_runner.py`](file:///app/tools/mixins/night_auditor/mixin_night_om_runner.py) (`234/250L` $\to$ **`<= 200/250L`**, `# VERSION ID: 02` $\to$ `03`) : compacter *in-place* `resolve_om_export_file`, `parse_om_agent_json`, `write_om_batch_zip` et `run_om_agy` (`4/4 def`).
-   - [`tools/mixins/audit_workspace/mixin_exception_sig_auditor.py`](file:///app/tools/mixins/audit_workspace/mixin_exception_sig_auditor.py) (`232/250L` $\to$ **`<= 205/250L`**, `# VERSION ID: 06` $\to$ `07`) : compacter *in-place* `collect_untagged_raises_and_defaults` et `collect_traceability_graph_issues` tout en ajoutant `("core/mixins/build_entity_clipped_store/mixin_clip_worker.py", "build_clip_chunk_sql"): ("p7_preclip_min_cells",)` dans `FORBIDDEN_DEFAULT_SIGNATURES`.
-   - [`tools/mixins/export_codebase/mixin_tree_walker.py`](file:///app/tools/mixins/export_codebase/mixin_tree_walker.py) (`220/250L` $\to$ **`<= 195/250L`**, `# VERSION ID: 06` $\to$ `07`) : compacter *in-place* `get_physical_files`, `collect_filtered_files` et le formatage des signatures AST dans `summarize_repo_file_ast` (`4/4 def`).
-   - [`tools/mixins/audit_workspace/mixin_stem_ast_auditor.py`](file:///app/tools/mixins/audit_workspace/mixin_stem_ast_auditor.py) (`219/250L` $\to$ **`<= 195/250L`**, `# VERSION ID: 07` $\to$ `08`) : compacter *in-place* `_audit_single_mixin_ast`, `collect_stem_and_mixin_ast_issues` et `collect_ssot_7layers_alignment_issues` (`4/4 def`).
-3. **Fichiers `TEST` (`2 -> 0 NEAR`, cible `<= 212/250L`)** :
-   - [`tests/reg/valhalla/test_REG_VAL_07_knn_tuple_selection_and_no_shadowing.py`](file:///app/tests/reg/valhalla/test_REG_VAL_07_knn_tuple_selection_and_no_shadowing.py) (`238/250L` $\to$ **`<= 195/250L`**, `# VERSION ID: 05` $\to$ `06`) : utiliser `h3.api.basic_int as h3_int` (éliminant la fonction imbriquée `def _cell`) et compacter les dictionnaires de fixtures.
-   - [`tests/reg/valhalla/test_REG_VAL_08_routing_stratum_and_be_calibration.py`](file:///app/tests/reg/valhalla/test_REG_VAL_08_routing_stratum_and_be_calibration.py) (`237/250L` $\to$ **`<= 195/250L`**, `# VERSION ID: 08` $\to$ `09`) : compacter *in-place* les chargements CSV et les créations de tables/Parquets de test.
-4. **Fichiers `SQL` (`21 -> 0 NEAR`, cible `<= 98/120L`, soit strictement `<= 101/120L` pour `delta <= -19 < -10` et `< 85%`)** :
-   - Compacter *in-place* (sans renommer ni découper les fichiers pour préserver 100 % des références de `test_GLOBAL_ARC_45_no_unnest_isochrones.py`, `test_REG_VAL_05_tt_matrix_res12.py` et `tools/sql_probe.py`, et sans modifier aucune sémantique SQL ni expression testée) les 21 scripts SQL suivants sous `<= 98/120L` en incrémentant leur `# VERSION ID: XX` :
-     1. [`core/sql/prep_targets_0d_point/01_targets_0d_and_hygiene.sql`](file:///app/core/sql/prep_targets_0d_point/01_targets_0d_and_hygiene.sql) (`118/120L` $\to$ `<= 96/120L`)
-     2. [`core/sql/build_wide_feature_table_res12/02_reachable_counts.sql`](file:///app/core/sql/build_wide_feature_table_res12/02_reachable_counts.sql) (`117/120L` $\to$ `<= 96/120L`)
-     3. [`core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql`](file:///app/core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql) (`117/120L` $\to$ `<= 96/120L`)
-     4. [`core/sql/snap_facade_entities_res12/02_buildings_addresses_pois_links.sql`](file:///app/core/sql/snap_facade_entities_res12/02_buildings_addresses_pois_links.sql) (`117/120L` $\to$ `<= 96/120L`)
-     5. [`core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql`](file:///app/core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql) (`116/120L` $\to$ `<= 96/120L`)
-     6. [`core/sql/build_pyramid_poles_nms/02_nms_election_and_origin_attach.sql`](file:///app/core/sql/build_pyramid_poles_nms/02_nms_election_and_origin_attach.sql) (`115/120L` $\to$ `<= 96/120L`)
-     7. [`core/sql/build_road_magnets_res12/01_road_topo_and_magnets.sql`](file:///app/core/sql/build_road_magnets_res12/01_road_topo_and_magnets.sql) (`115/120L` $\to$ `<= 96/120L`)
-     8. [`core/sql/build_road_magnets_res12/02_divisions_and_hw_targets.sql`](file:///app/core/sql/build_road_magnets_res12/02_divisions_and_hw_targets.sql) (`115/120L` $\to$ `<= 96/120L`)
-     9. [`core/sql/snap_facade_entities_res12/03_bosa_3d_and_final_tables.sql`](file:///app/core/sql/snap_facade_entities_res12/03_bosa_3d_and_final_tables.sql) (`115/120L` $\to$ `<= 96/120L`)
-     10. [`core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql`](file:///app/core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql) (`114/120L` $\to$ `<= 96/120L`)
-     11. [`core/sql/build_entity_clipped_store/01_clip_and_dump.sql`](file:///app/core/sql/build_entity_clipped_store/01_clip_and_dump.sql) (`114/120L` $\to$ `<= 96/120L`)
-     12. [`core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql`](file:///app/core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql) (`113/120L` $\to$ `<= 96/120L`)
-     13. [`core/sql/build_division_store/03_reconcile_contours.sql`](file:///app/core/sql/build_division_store/03_reconcile_contours.sql) (`111/120L` $\to$ `<= 96/120L`)
-     14. [`core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql`](file:///app/core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql) (`111/120L` $\to$ `<= 96/120L`)
-     15. [`core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql`](file:///app/core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql) (`110/120L` $\to$ `<= 96/120L`)
-     16. [`core/sql/route_valhalla_sparse_res11/02_finalize_sparse_edges.sql`](file:///app/core/sql/route_valhalla_sparse_res11/02_finalize_sparse_edges.sql) (`107/120L` $\to$ `<= 95/120L`)
-     17. [`core/sql/build_division_store/01_nodes_and_links.sql`](file:///app/core/sql/build_division_store/01_nodes_and_links.sql) (`104/120L` $\to$ `<= 95/120L`)
-     18. [`core/sql/build_pyramid_poles_nms/01_local_masses_and_ring3_scores.sql`](file:///app/core/sql/build_pyramid_poles_nms/01_local_masses_and_ring3_scores.sql) (`104/120L` $\to$ `<= 95/120L`)
-     19. [`core/sql/build_wide_feature_table_res12/01_selected_tuples_and_spine.sql`](file:///app/core/sql/build_wide_feature_table_res12/01_selected_tuples_and_spine.sql) (`103/120L` $\to$ `<= 95/120L`)
-     20. [`core/sql/compute_tt_matrix_res12/02_tt_matrix_and_edges.sql`](file:///app/core/sql/compute_tt_matrix_res12/02_tt_matrix_and_edges.sql) (`102/120L` $\to$ `<= 95/120L`)
-     21. [`core/sql/prep_targets_2d_multi_street/02_multi_street_tiers.sql`](file:///app/core/sql/prep_targets_2d_multi_street/02_multi_street_tiers.sql) (`102/120L` $\to$ `<= 95/120L`)
+### 1.3. Cycle de Vie Git, Mutation de `prompt_initio.txt`, Validation Post-Run & Sémantique de `resume=1`
+1. **Angle mort #3A — Mutation *in-place* de `docs/v${VERSION}/prompt_initio.txt` par `make agy-inv` et Checkpoints Git Atomiques** :
+   - `docs/v${VERSION}/prompt_initio.txt` est suivi par Git (`!docs/*/prompt_initio.txt` dans `.gitignore`).
+   - Chaque phase `make agy-inv` modifie `docs/v${VERSION}/prompt_initio.txt` (et incrémente son `# VERSION ID: XX`).
+   - Même lorsqu'une mission `make agy-run` n'effectue aucune modification sur le code de production (cas où un audit conclut que tout est déjà conforme), l'arbre Git a au moins `docs/v${VERSION}/prompt_initio.txt` modifié (tandis que `tmp/` et `data/batches/` sont ignorés par `.gitignore`).
+   - **Arbitrage Lot 18** :
+     - À la fin de chaque demande réussie (`inv` `exit 0` + `run` `exit 0`), `run_batch.sh` :
+       1. Vérifie que `tmp/audit_report_${slug}.md` existe et est non vide, puis le copie vers `<step_dir>/final_report.md` ;
+       2. Exécute un **contrôle QA déterministe indépendant** `python3 tools/sync_headers.py && make tree && make check-q` (car `agy_run.py` peut sortir avec code `0` après expiration des `MAX_AUTO_CONTINUATIONS = 3` même si la mission n'a pas terminé son tollgate !) ; si ce contrôle ou la présence de `final_report.md` échoue, l'étape est marquée `FAILED` (`exit_code = 1`) dans `batch_state.parquet` et le batch s'arrête immédiatement (politique Zéro Rollback) ;
+       3. Si le contrôle `4/4 OK` réussit, exécute `git add -A && git commit --allow-empty -m "batch(${BATCH_ID}): [${SEQ}__${SOURCE_ID}_${SLUG}] automated checkpoint"` (l'option `--allow-empty` évite tout échec sous `set -euo pipefail` dans le cas théorique où aucun fichier suivi n'aurait changé), récupère `COMMIT_SHA=$(git rev-parse --short HEAD)`, met à jour `batch_state.parquet` (`status = 'DONE'`, `commit_sha = COMMIT_SHA`, `exit_code = 0`), ce qui **restaure un `git status --porcelain` strictement vide** avant la demande suivante `seq + 1` !
+2. **Angle mort #3B — Algorithme d'auto-incrémentation de `<N>` (`lot<N>`) résilient au nettoyage de `tmp/`** :
+   - `tmp/` étant un répertoire volatile ignoré par Git, inspecter uniquement `data/batches/*_lot*` et `tmp/audit_report_lot*.md` risquerait de réinitialiser `<N>` si `tmp/` et `data/batches/` étaient purgés.
+   - **Arbitrage Lot 18** : calculer `next_lot_num = max(existing_lots) + 1` en scannant l'union de :
+     1. `data/batches/*_lot*` (`r"_lot(\d+)\b"`),
+     2. `tmp/audit_report_lot*.md` (`r"audit_report_lot(\d+)[a-z]?\b"`),
+     3. `docs/v*/prompt_initio.txt` (`r"\blot(\d+)[a-z]?_"` dans la matrice historique des OM),
+     4. `git log -n 50 --oneline` (`r"\blot(\d+)[a-z]?\b"`),
+     tout en permettant un override optionnel `make batch-plan ids="11,02" [lot=18]`.
+3. **Angle mort #3C — Protocole exact de `resume=1` après échec (« Zéro Rollback »)** :
+   - Sans `resume=1` : `make batch-run id=<batch_id>` exige `git status --porcelain` strictement vide et refuse de démarrer si une étape est déjà `DONE` ou `FAILED` (en invitant explicitement l'opérateur à passer `resume=1`).
+   - Avec `resume=1` :
+     - Le pré-contrôle `git status --porcelain` est **relâché** au démarrage du batch afin de permettre à l'opérateur d'intervenir manuellement sur l'arbre Git laissé intact par l'échec.
+     - `run_batch.sh` lit `batch_state.parquet`, ignore toutes les demandes ayant `status == 'DONE'`, et reprend à la première demande dont `status != 'DONE'` (`FAILED`, `RUNNING_INV`, `RUNNING_RUN` ou `PENDING`).
+     - **Deux sous-modes de reprise documentés et arbitrés** :
+       - *Par défaut (`resume=1`)* : si l'étape interrompue `k` possède déjà un `<step_dir>/prompt_initio.txt` non vide (ce qui prouve que `agy-inv` avait réussi et que l'échec a eu lieu pendant `agy-run`), `run_batch.sh` restaure `cp "<step_dir>/prompt_initio.txt" "docs/v${VERSION}/prompt_initio.txt"` et reprend directement à `make agy-run` (économisant ~5–10 min de Thinking Tokens `inv`), sauf si `reinv=1` est passé (`make batch-run id=<batch_id> resume=1 reinv=1`), auquel cas `agy-inv` + `agy-run` sont rejoués intégralement.
+
+### 1.4. Isolation Processus, `setsid`, `tee`, Signaux (`SIGHUP`/`SIGPIPE`) & Environnement Docker (`Makefile`)
+1. **Angle mort #4A — Crash `the input device is not a TTY` sur `docker exec -it` dans [`Makefile`](file:///app/Makefile#L8-L11)** :
+   - Dans [`Makefile`](file:///app/Makefile#L8-L11), lorsque `make` est invoqué depuis l'hôte (`DOCKER_ENV` vide), `EXEC_PY := docker exec -it geo-etl python` et `EXEC_SH := docker exec -it geo-etl bash -c`.
+   - Or, dès que `run_batch.sh` s'exécute dans une nouvelle session détachée via `setsid` (sans terminal de contrôle), tout appel interne à `make tree` ou `make check-q` depuis l'hôte échouerait avec `the input device is not a TTY` à cause du flag `-t` !
+   - De plus, `agy` CLI est exécuté dans l'environnement où `~/.gemini` et `duckdb`/`pyarrow` sont disponibles (le conteneur `geo-etl` sous UID `1000:1000`, ou l'hôte si `agy` y est installé).
+   - **Arbitrage Lot 18** :
+     - Dans [`Makefile`](file:///app/Makefile#L8-L11), remplacer `-it` codé en dur par une détection dynamique du TTY :
+       `DOCKER_TTY := $(shell [ -t 0 ] && echo "-it" || echo "-i")`
+       puis `EXEC_PY := docker exec $(DOCKER_TTY) geo-etl python` et `EXEC_SH := docker exec $(DOCKER_TTY) geo-etl bash -c`.
+2. **Angle mort #4B — Rupture de pipe (`SIGPIPE`) sur `setsid ./run_batch.sh 2>&1 | tee -a batch_master.log` à la fermeture d'un terminal SSH** :
+   - Si `run_batch.sh` écrit dans un pipe vers un `tee` attaché au PTY du terminal SSH de l'utilisateur, la fermeture de la session SSH tue `tee`, ce qui envoie `SIGPIPE` à `run_batch.sh` et interrompt le batch malgré `setsid` !
+   - **Arbitrage Lot 18** :
+     - Dans `run_batch.sh` :
+       1. Poser `set -euo pipefail` et `trap '' HUP PIPE` dès l'en-tête.
+       2. Supporter deux modes dans `make batch-run id=<batch_id> [resume=1] [bg=1]` :
+          - **Mode par défaut (avant-plan détaché de la session courante via `setsid`, dupliqué terminal + fichier)** :
+            `bash -c 'set -o pipefail; setsid --wait "$(batch_dir)/run_batch.sh" 2>&1 | tee -i -a "$(batch_dir)/batch_master.log"'` (ou fallback `setsid` + `wait` si `--wait` absent).
+          - **Mode détaché survie SSH (`bg=1`)** :
+            `setsid "$(batch_dir)/run_batch.sh" </dev/null >>"$(batch_dir)/batch_master.log" 2>&1 &` avec enregistrement du PID dans `data/batches/batch_active.pid` (et suivi live via `tail -f` / `make agy-tail` sans risque de `SIGPIPE`).
+3. **Angle mort #4C — Verrou d'exclusion mutuelle anti-collision (`batch_active.pid` & `agy_active.pid`)** :
+   - `make batch-run` doit vérifier au démarrage qu'aucun PID listé dans `data/batches/batch_active.pid` ni `tmp/agy_logs/agy_active.pid` n'est vivant (`kill -0`), enregistrer le PID de `run_batch.sh` dans `data/batches/batch_active.pid` et `<batch_dir>/batch.pid`, et les nettoyer via `trap ... EXIT`.
+
+### 1.5. Architecture Fractale de `tools/batch_scheduler.py` (`TOOL <= 212/250L`, `0 NEAR`) & Atomicité ZSTD de `batch_state.parquet`
+1. **Conception de `tools/batch_scheduler.py` sous les plafonds fractals** :
+   - En vertu de `ORGANIC_IN_PLACE_GROWTH_NO_MERGE` et des plafonds `TOOL <= 250L` (cible `<= 200/250L` pour maintenir `0 NEAR >= 85%` dans `make budget`), implémenter un outil CLI orienté objet **`tools/batch_scheduler.py`** (`class BatchSchedulerTool(BaseCLITool)`) d'environ `175/250L` (`6–8 def`, sans nécessiter de sous-package mixin supplémentaire dans `EXPECTED_MIXIN_SUBDIRS`), exposant 3 sous-commandes CLI :
+     - `python3 tools/batch_scheduler.py plan --ids "11,02" [--lot N]`
+     - `python3 tools/batch_scheduler.py update-state --batch-dir <dir> --seq <seq> --status <STATUS> [--exit-code C] [--commit-sha SHA]`
+     - `python3 tools/batch_scheduler.py run --id <batch_id> [--resume] [--reinv] [--bg]`
+2. **Écriture Atomique ZSTD de `batch_state.parquet`** :
+   - Schéma typé PyArrow/DuckDB (`compression='ZSTD'`) :
+     `seq: VARCHAR`, `source_id: VARCHAR`, `slug: VARCHAR`, `status: VARCHAR`, `started_at: VARCHAR`, `ended_at: VARCHAR`, `duration_s: DOUBLE`, `commit_sha: VARCHAR`, `exit_code: INTEGER`.
+   - À chaque transition d'état (`PENDING` $\to$ `RUNNING_INV` $\to$ `RUNNING_RUN` $\to$ `DONE` / `FAILED`), `update-state` réécrit la table dans `<batch_dir>/batch_state.parquet.tmp` en ZSTD puis exécute `os.replace(tmp_file, state_file)` (atomicité POSIX garantie) et imprime la table d'état ASCII dans `batch_master.log`.
+3. **Snapshots Figés par Demande (`<seq>__<XX>_<slug>/`)** :
+   - Lors de `make batch-plan` : copie figée de `draft.md`, `inv.txt`, `run.txt`, `meta_prompt.yaml`.
+   - Lors de `run_batch.sh` au démarrage de la demande `seq` : génération et snapshot immédiat de `tmp/repo_tree.txt` $\to$ `<step_dir>/repo_tree.txt`.
+   - Juste après `make agy-inv` (`exit 0`) : snapshot immédiat de `docs/v${VERSION}/prompt_initio.txt` $\to$ `<step_dir>/prompt_initio.txt`.
+   - Juste après `make agy-run` (`exit 0`) : copie de `tmp/audit_report_<slug>.md` $\to$ `<step_dir>/final_report.md`.
 
 ---
 
-## 2. Tollgate de Validation & Livrable de Clôture (`run`)
+## 2. Partie II du Rapport : Revue Critique & Réécriture Générique des 12 Missions (`docs/missions/01_*.md` à `12_*.md`)
 
-1. **Synchronisation, Audit Fractal (`0 NEAR`) & Tollgate QA (`4/4 OK`)** :
-   - Exécuter `python tools/sync_headers.py && make tree && make budget && python tools/audit_fractal.py --all && make check-q` jusqu'à obtenir **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`) et **`Total OVER: 0 | NEAR >= 85%: 0`**.
-   - Exécuter `make sql-probe` (`[META-DRY-BENCHMARK]`) pour confirmer `0` violation statique ou `EXPLAIN (FORMAT JSON)` sur l'ensemble des scripts `core/sql/**/*.sql` compactés.
-2. **Smoke-Run `uccle_churchill` & Inspection Forensique Time Capsule** :
-   - Exécuter `make activate aliases="0-100" toi=uccle_churchill dataset=uccle_churchill && make etl`.
-   - Exécuter `make capsule-inspect` (`[META-TELEMETRY-FIRST]`) pour confirmer `0` fuite de spill, `0` erreur de contrat Parquet, et la tenue des métriques sur les 20 étapes du DAG.
-3. **Rapport Final & Clôture** :
-   - Rédiger **`tmp/audit_report_lot16_zero_defaults_dead_code_and_fractal_relief.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_lot16_zero_defaults_dead_code_and_fractal_relief.md -->` / `<!-- VERSION ID: 01 -->`) documentant :
-     - L'inventaire exhaustif des valeurs par défaut en dur supprimées (Chantier 1) ;
-     - La suppression de `core/filters.py` + `global.filter_script_path` et la liste des symboles de code mort purgés (Chantier 2) ;
-     - Les 4 poches de duplication factorisées *in-place* (Chantier 3) ;
-     - Le bilan comparatif Avant / Après des 31 fichiers fractals `NEAR >= 85%` ramenés à `0 NEAR` (Chantier 4) ;
-     - Le statut `4/4 OK` de `make check-q` et les métriques de `make capsule-inspect` sur le smoke-run `uccle_churchill`.
-   - Relancer `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`) avant d'émettre `=== RAPPORT DE CLÔTURE ===`.
+Le rapport `tmp/audit_report_lot17_review_batch_scheduler_and_missions.md` doit présenter :
+
+### 2.1. Diagnostic Critique des 12 Fichiers Actuels (`docs/missions/01..12_*.md`)
+1. **Erreurs factuelles et non-conformités SSOT détectées dans les 12 brouillons actuels** :
+   - **Absence des en-têtes 2 lignes** (`# docs/missions/<XX>_<slug>.md` / `# VERSION ID: 01`) sur les 12 fichiers.
+   - **Commande `make etl toi=uccle_churchill` invalide** dans `01`, `09` et `11` : la cible `make etl` dans `makefiles/01_pipeline_devex.mk` ignore `toi=` ; il faut utiliser la séquence officielle `make activate aliases="0-100" toi=uccle_churchill dataset=uccle_churchill && make etl` (qui vérifie le garde-fou BBOX `[TOOL-DEVEX-05]`).
+   - **Commande `make capsule-inspect --compare` invalide** dans `02` : la cible Makefile prend `make capsule-inspect compare=<ref_run>` (ou `python tools/inspect_capsule.py --compare <ref_run>`).
+   - **Attribution erronée de l'extracteur AST à `tools/sync_headers.py`** dans `03` et `07` : l'extracteur AST qui génère `tmp/repo_tree.txt` se trouve dans `tools/export_codebase.py` et `tools/mixins/export_codebase/mixin_tree_walker.py` (`sync_headers.py` ne fait que synchroniser les en-têtes 2 lignes avant d'appeler `sync_repo_tree()`).
+   - **Seuil fractal `80 %` et recommandation de découpage `0N_*.sql` dangereux** dans `01` : le seuil officiel de `tools/audit_fractal.py` (`make budget`) est **`NEAR >= 85%` (ou `delta >= -10`)**, et tout renommage/découpage de `.sql` existant casse les tests statiques (`test_GLOBAL_ARC_45_no_unnest_isochrones.py`, `test_REG_VAL_05_tt_matrix_res12.py`, `tools/sql_probe.py`) et viole `ORGANIC_IN_PLACE_GROWTH_NO_MERGE`. Il faut prescrire la compaction *in-place* à iso-sémantique sous `< 85%` (`PROD <= 297/350L`, `SQL <= 101/120L`, `TOOL <= 212/250L`, `TEST <= 212/250L`, `INI <= 118/140L`).
+   - **Violation de `PRIMARY_KEY_ID_NOMENCLATURE`** dans `05` : utilisation des numéros bruts `18`, `19`, `20`, `25`, `35`, `36`, `38`, `52` au lieu des `stage_id` immuables (`build_road_magnets_res12`, `snap_facade_entities_res12`, `compute_local_nuisances_res12`, `build_daas_index_res12`, `build_pyramid_poles_nms`, `route_valhalla_sparse_res11`, `probe_regional_macro_routes`, `compute_tt_matrix_res12`, `build_wide_feature_table_res12`).
+   - **Omission de `GLOBAL_CFG_*` et `GLOBAL_DEF_*` et risque sur le pattern `GLOBAL_ARC_N`** dans `08` : le dossier `docs/v${VERSION}/yaml/specs/global_arc/` contient `GLOBAL_ARC_*.yaml`, `GLOBAL_CFG_*.yaml` et `GLOBAL_DEF_TOI.yaml`, et tout tag générique entre crochets doit s'écrire `[GLOBAL-ARC-X]` / `[GLOBAL-CFG-X]` (jamais `[GLOBAL-ARC-N]`).
+   - **Omission des garde-fous `[GLOBAL-ARC-28]` (`given_table`, `ContractMockBuilder`), `[GLOBAL-ARC-51]` (`make sql-probe`) et `[META-PARQUET-METADATA-ONLY]`** dans `09`, `11` et `12`.
+2. **Matrice d'Orthogonalité & Arbitrage de Périmètre entre les 12 Missions** :
+   - Clarifier la frontière entre :
+     - `03` (synchronisation structurelle des 7 couches SSOT & richesse de `tmp/repo_tree.txt`) vs `08`/`09`/`10` (audit sémantique profond et fidélité d'implémentation par famille `GLOBAL-ARC/CFG/DEF`, `REG`, `TOOL`) ;
+     - `02` (profilage empirique post-run sur Time Capsule `telemetry_*.parquet` + `make sql-probe`) vs `11` (audit statique et architectural du code de concurrence `spawn`, cycle de vie DuckDB, `ROW_GROUP_SIZE`, spills et clients HTTP Valhalla) ;
+     - `04` (gouvernance prospective du corpus normatif face au scale-up `toi_belgium`) vs `07` (forensique empirique des traces `thinking`/`raw` d'AGY pour réduire les tokens et les boucles de tollgate) ;
+     - `06` (surface opérationnelle `Makefile`, génération Time Capsule HTML/YAML `[GLOBAL-ARC-4]` et contrat CQRS `geo-etl-qa` + `WideTableQueryEngine` `[GLOBAL-ARC-34]`) vs `10` (conformité des specs `TOOL-AUDIT-00` et `TOOL-DEVEX-01..06` et de leurs tests `tests/tool/**`).
+   - Évaluer l'opportunité d'une éventuelle mission `13_audit_datalake_overture_et_gtfs_baseline.md` (ou l'intégration explicite du Data Lake Overture `tools/audit_overture.py` et de la baseline GTFS `tools/build_transit_baseline.py` dans `05` et `09`).
+
+### 2.2. Fourniture des 12 Templates Markdown Complets, Génériques et Validés (`docs/missions/01_*.md` à `12_*.md`)
+Le rapport `tmp/audit_report_lot17_review_batch_scheduler_and_missions.md` doit contenir **intégralement, dans 12 blocs de code Markdown prêts à être copiés sur disque au Lot 18**, le texte complet et normalisé de chacune des 12 missions :
+1. `docs/missions/01_audit_hygiene_dette_technique_et_fractales.md`
+2. `docs/missions/02_audit_performance_run_et_telemetrie.md`
+3. `docs/missions/03_audit_alignement_ssot_ast_et_cfg.md`
+4. `docs/missions/04_audit_ssot_angles_morts_et_regles.md`
+5. `docs/missions/05_audit_qualite_donnees_et_rapports_metier.md`
+6. `docs/missions/06_audit_surface_cli_makefile_et_contrat_cqrs.md`
+7. `docs/missions/07_audit_agy_forensics_et_guardrails.md`
+8. `docs/missions/08_audit_regles_global_arc_et_corrections.md`
+9. `docs/missions/09_audit_regles_reg_et_corrections.md`
+10. `docs/missions/10_audit_regles_tool_et_corrections.md`
+11. `docs/missions/11_audit_resilience_memoire_duckdb_et_concurrence.md`
+12. `docs/missions/12_audit_suite_tests_couverture_et_rapidite.md`
+
+Chaque template fourni dans le rapport doit :
+- commencer par son en-tête 2 lignes exact (`# docs/missions/<XX>_<slug>.md` / `# VERSION ID: 01`) ;
+- être 100 % générique et auto-portant (aucune version codée en dur, utilisation systématique de `docs/v${VERSION}/`, compatibilité totale avec une exécution récurrente tous les $N$ jours en mode `inv` + `run`) ;
+- intégrer explicitement les garde-fous `meta_prompt.yaml` `v25` (`[META-BUDGET-PREFLIGHT]`, `[META-TELEMETRY-FIRST]`, `[META-NO-SAMPLES-TXT-SCAN]`, `[META-PARQUET-METADATA-ONLY]`, `[META-DRY-BENCHMARK]`, `[META-QA-BEFORE-ETL]`, `ORGANIC_IN_PLACE_GROWTH_NO_MERGE`, `PRIMARY_KEY_ID_NOMENCLATURE`) ;
+- prescrire les commandes de validation exactes (`python tools/sync_headers.py && make tree && make budget && make check-q`, `make sql-probe`, `make activate aliases="0-100" toi=uccle_churchill dataset=uccle_churchill && make etl`, `make capsule-inspect`).
+
+---
+
+## 3. Tollgate de Validation & Livrable de Clôture (`run`)
+
+1. **Rédaction du Rapport Unique** :
+   - Écrire le rapport complet dans **`tmp/audit_report_lot17_review_batch_scheduler_and_missions.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_lot17_review_batch_scheduler_and_missions.md -->` / `<!-- VERSION ID: 01 -->`).
+2. **Vérification du Verrou Lecture Seule & Tollgate QA (`4/4 OK`)** :
+   - Vérifier via `git status --porcelain` qu'aucun fichier suivi du dépôt (hors `docs/v1.58/prompt_initio.txt` mis à jour lors de `inv`) n'a été modifié.
+   - Exécuter `python tools/sync_headers.py && make tree && make budget && make check-q` jusqu'à obtenir **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`) et **`Total OVER: 0 | NEAR >= 85%: 0`**.
+3. **Clôture de Session** :
+   - Émettre le bloc final `=== RAPPORT DE CLÔTURE ===` dans `{LOG_FILE}` et à l'écran.
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 
 ================================================================================
-🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
 ================================================================================
 Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes et le contrôle QA global (`4/4 OK`) :
 
 | OM | Périmètre | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Livrable de Clôture |
 | :--- | :--- | :--- | :--- | :--- |
+| **`lot17_review_batch_scheduler_and_missions`** | Audit Architectural du Planificateur de Batch (`make batch-plan` / `make batch-run`) & Normalisation des 12 Missions Récurrentes (`docs/missions/01..12_*.md`) — **Lecture seule (Zéro modification de code)** | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="TOOL_DEVEX_04 or TOOL_DEVEX_06 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `tmp/audit_report_lot17_review_batch_scheduler_and_missions.md` (`make check-q` `4/4 OK`, zéro modification du code source ni de `docs/missions/*.md`) |
 | **`lot16_zero_defaults_dead_code_and_fractal_relief`** | `main.py` + `config/ini/00_global.ini` + `core/filters.py` (DELETE) + `core/base_processor.py` + `core/engine.py` + `core/telemetry_docker.py` + `core/logic_*.py` + `core/mixins/` + `core/utils/` + `core/sql/**/*.sql` + `executors/base_executor.py` + `executors/mixins/base_executor/mixin_upstream_files.py` + `executors/exec_*.py` + `tools/` + `tests/` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="GLOBAL_ARC_25 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or GLOBAL_ARC_45 or GLOBAL_ARC_48 or GLOBAL_ARC_51 or REG_VAL_05 or REG_VAL_07 or REG_VAL_08 or REG_VAL_09 or TOOL_DEVEX_04 or TOOL_DEVEX_06"` | `make activate aliases="0-100" toi="uccle_churchill" dataset="uccle_churchill" && make etl` + `make capsule-inspect` + `make sql-probe` + `tmp/audit_report_lot16_zero_defaults_dead_code_and_fractal_relief.md` |
 | **`lot15_parquet_telemetry_and_metaprompt`** | `config/contracts/contract_telemetry.yaml` + `core/parquet_contracts.py` + `core/utils/logging/parquet_telemetry_sink.py` + `core/utils/logging/` + `core/utils/utils_logging_cli.py` + `core/telemetry_docker.py` + `core/utils/dag/dag_dispatcher_runner.py` + `tools/inspect_capsule.py` + `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py` + `makefiles/03_qa_release.mk` + `meta_prompt.yaml` + `docs/prompts/` + `docs/v1.58/yaml/specs/` + `tests/` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="GLOBAL_ARC_46 or TOOL_DEVEX_06 or TOOL_DEVEX_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or GLOBAL_ARC_35"` | `make activate aliases="0-100" toi="uccle_churchill" dataset="uccle_churchill" && make etl` + `make capsule-inspect` + `make capsule-inspect stage=route_valhalla_sparse_res11 logs=1` + `tmp/audit_report_lot15_parquet_telemetry_and_metaprompt.md` |
 | **`lot14b_guardrails_and_clean_logs`** | `tools/inspect_capsule.py` + `tools/sql_probe.py` + `tools/audit_fractal.py` + `tools/mixins/audit_fractal/` + `tools/mixins/export_codebase/mixin_tree_walker.py` + `tools/mixins/audit_workspace/mixin_line_header_auditor.py` + `makefiles/03_qa_release.mk` + `meta_prompt.yaml` + `docs/prompts/` + `docs/v1.58/yaml/specs/` + `core/sql/` + `core/` + `executors/exec_*.py` + `tests/` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="GLOBAL_ARC_51 or REG_VAL_09 or TOOL_DEVEX_06 or GLOBAL_ARC_46 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or TOOL_DEVEX_04"` | `make activate aliases="0-100" toi="uccle_churchill" dataset="uccle_churchill" && make etl` + `make capsule-inspect` + `make sql-probe` + `tmp/audit_report_lot14b_guardrails_and_clean_logs.md` |
