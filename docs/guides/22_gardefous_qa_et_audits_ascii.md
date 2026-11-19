@@ -1,0 +1,78 @@
+# docs/guides/22_gardefous_qa_et_audits_ascii.md
+# VERSION ID: 01
+
+# Guide 22 — Gouvernance QA : Quadruple Barrière `make check-q`, Règles `GLOBAL-ARC-*` & `REG-*`, Plafonds Fractals (`350L` Python / `120L` SQL), Résilience aux États Vides (`[GLOBAL-ARC-14]`) & Lecture des Rapports ASCII
+
+Ce guide documente l'écosystème d'assurance qualité, de vérification statique AST et d'audit continu du moteur **GEO-ETL** (`v1.57`) : la quadruple barrière **`make check-q`** (`tools/run_patches.py --check-q`), la matrice complète des spécifications `GLOBAL-ARC-*`, `GLOBAL-CFG-*`, `REG-*` et `TOOL-*`, la résilience aux états vides (`[GLOBAL-ARC-14]`, `[GLOBAL-ARC-38]`), et le guide de lecture des rapports d'audit ASCII continus et Parquet-First (`[TOOL-AUDIT-00]`, `[GLOBAL-ARC-31]`).
+
+---
+
+## 1. La Quadruple Barrière `make check-q` (`tools/run_patches.py --check-q`)
+
+Toute modification du dépôt est soumise à l'exécution séquentielle et bloquante de **`python tools/sync_headers.py && make tree && make check-q`**, qui orchestre quatre tollgates complémentaires devant afficher **`4/4 OK`** :
+
+| Tollgate `make check-q` | Outil / Exécuteur Souverain | Invariants Statiques, AST & Dynamiques Vérifiés |
+| :--- | :--- | :--- |
+| **`1. WORKSPACE`** | `tools/audit_workspace.py` (`AuditWorkspaceTool` + 4 mixins dans `tools/mixins/audit_workspace/`) | **1) Synchronisation AST (`[REPO TREE DRIFT]`)** : vérifie que `tmp/repo_tree.txt` reflète à l'identique les fichiers et signatures AST du disque (`LineHeaderAuditorMixin.collect_repo_tree_drift_issues`). **2) En-têtes 2 lignes (`[DECOUPLED_MICRO_VERSIONING]`)** : valide `# <rel_path>` + `# VERSION ID: XX` sur 100 % des fichiers `.py`, `.sql`, `.yaml`, `.ini`, `.csv`, `.md`, `.sh`, `.mk`, `.j2`, `Dockerfile`, `Makefile`, `README.md`. **3) Orthogonalité AST des Mixins & `core/utils/` (`StemAstAuditorMixin`)** : chaque `mixin_*.py` contient exactement `1` classe `*Mixin`, `0` fonction top-level, `1 <= count(def) <= 4` sur l'arbre AST complet (zéro `def` imbriqué), `0` classe de base et `0` annotation `: Callable` dans `tools/mixins/`, et réside dans un sous-dossier appartenant à `EXPECTED_MIXIN_SUBDIRS` / `dag.execution_order` ; les fichiers `core/utils/utils_*.py` à la racine sont de pures façades (`0 def`). **4) Audit AST Fail-Fast & SQL Inline (`ExceptionAndSignatureAuditorMixin`)** : interdit les `raise` nus ou sans `[TAG]`, interdit les chaînes SQL inline $\ge 20$ lignes (`[INLINE SQL >= 20L]`), interdit les commentaires inline dans `config/ini/*.ini` (`[GLOBAL-ARC-25]`), et valide le graphe de traçabilité Code $\leftrightarrow$ YAML. |
+| **`2. FRACTAL`** | `tools/audit_fractal.py` (`AuditFractalTool` + 3 mixins dans `tools/mixins/audit_fractal/`) | Charge les plafonds paramétriques depuis `config/ini/00_global.ini` (`IniCeilingLoaderMixin`) et vérifie qu'aucun fichier du dépôt ne franchit son budget de lignes : **`PROD <= 350L`** (`fractal_max_lines_prod`), **`SQL <= 120L`** (`fractal_max_lines_sql_and_helpers`), **`TOOL <= 250L`** (`fractal_max_lines_tools`), **`TEST <= 250L`** (`fractal_max_lines_test`), **`INI <= 140L`** (`fractal_max_lines_ini`), **`YAML_SPEC <= 45L`** (`max_lines_yaml_spec`), **`conftest.py <= 60L`** (`max_lines_conftest`). Signale les fichiers en zone `NEAR` ($\ge 90\%$ du plafond) nécessitant une édition à iso-lignes. |
+| **`3. MYPY`** | `mypy` (`mypy.ini`, `[GLOBAL-ARC-24]`) | Analyse statique des annotations de types Python sur l'ensemble des packages `config/`, `core/`, `executors/`, `tools/` et `tests/` (`0` erreur tolérée). |
+| **`4. PYTEST`** | `pytest` (`tests/`, `104` tests unitaires et méta-tests AST) | Exécute les `104` tests unitaires et méta-tests architecturaux (1 seul `def test_*` par fichier dans une classe `Test*` héritant de `BaseGeoETLTest` ou `BaseValhallaTest`), incluant la synchronisation bidirectionnelle Code $\leftrightarrow$ YAML (`test_GLOBAL_ARC_30_*`), l'interdiction des mocks aveugles (`test_GLOBAL_ARC_28_anti_blind_mocks.py`), l'interdiction des anciens préfixes d'étapes numérotés ou anciens répertoires (`test_GLOBAL_ARC_35_no_legacy_aliases.py`), et la validation de la série continue des `23` guides `01..23` dans la Time Capsule (`test_GLOBAL_ARC_04_strict_enforcement.py`). |
+
+---
+
+## 2. Matrice Synthétique des Garde-Fous Architecturaux (`GLOBAL-ARC-*`, `GLOBAL-CFG-*`, `REG-*`, `TOOL-*`)
+
+| Domaine Architectural | Tags SSOT (`docs/v1.57/yaml/specs/`) | Règle Souveraine & Mécanisme d'Application |
+| :--- | :--- | :--- |
+| **Géométrie, CRS & Indexation H3** | `[GLOBAL-ARC-10]`, `[GLOBAL-ARC-20]`, `[GLOBAL-ARC-22]`, `[GLOBAL-ARC-33]`, `[GLOBAL-ARC-37]`, `[REG-GEO-04]`, `[REG-H3-OVL-01]`, `[REG-H3-POLY-02]`, `[REG-H3-RES-01]`, `[REG-H3-SCH-01]`, `[REG-H3-SCH-03]` | Interdiction statique de `EPSG:4326` et de la syntaxe lambda `x ->` ; 4e argument `always_xy = true` obligatoire sur `ST_Transform(..., 'OGC:CRS84', 'EPSG:3812', true)` ; densification métrique (`segmentize_step_m`) avant extraction H3 ; préservation stricte des types géométriques et numériques DuckDB (anti-érosion de type). |
+| **Concurrence, Mémoire & Stockage Parquet** | `[GLOBAL-ARC-1]`, `[GLOBAL-ARC-11]`, `[GLOBAL-ARC-23]`, `[GLOBAL-ARC-39]`, `[GLOBAL-ARC-40]`, `[GLOBAL-ARC-42]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-44]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-46]`, `[GLOBAL-ARC-48]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]` | Singleton `ConnectionTracker` anti-fuite ; confinement RAM asymétrique master (`96 GB`) vs workers `spawn` (`3 GB`, `threads=1`) ; zéro requête SQL dans les callbacks HTTP ou UDFs pures (`[GLOBAL-ARC-39]`) ; throttling Parquet `ROW_GROUP_SIZE 100000` (`[GLOBAL-ARC-43]`) ; réduction Zero-RAM par `create_chunks_view` (`[GLOBAL-ARC-44]`) ; schéma `1NF` plat sans `UNNEST` (`[GLOBAL-ARC-45]`) ; macro C++ bit-à-bit `h3_to_parent_macro` et IPC PyArrow Zero-Copy (`[GLOBAL-ARC-49]`) ; tri spatial Z-Order vérifié avant export (`[GLOBAL-ARC-50]`). |
+| **Configuration, Contrats & Fail-Fast** | `[GLOBAL-ARC-4]`, `[GLOBAL-ARC-12]`, `[GLOBAL-ARC-14]`, `[GLOBAL-ARC-15]`, `[GLOBAL-ARC-24]`, `[GLOBAL-ARC-25]`, `[GLOBAL-ARC-27]`, `[GLOBAL-ARC-28]`, `[GLOBAL-ARC-29]`, `[GLOBAL-ARC-30]`, `[GLOBAL-ARC-31]`, `[GLOBAL-ARC-34]`, `[GLOBAL-ARC-35]`, `[GLOBAL-ARC-36]`, `[GLOBAL-ARC-38]`, `[GLOBAL-CFG-1]`, `[GLOBAL-CFG-2]`, `[GLOBAL-DEF-TOI]` | Dictionnaire `StrictConfig` levant `AttributeError` sur `.get()` et `KeyError` sur toute clé manquante (`[GLOBAL-ARC-25]`) ; 100 % des exceptions logguées et remontées avec un `[TAG]` (`[GLOBAL-ARC-27]`) ; mocks de tests liés aux contrats via `self.given_table()` / `ContractMockBuilder` (`[GLOBAL-ARC-28]`) ; nomenclature exclusive par clé primaire `id` d'étape DAG et overrides `.ini` non-destructifs (`[GLOBAL-ARC-35]`) ; validation Zero-Trust des schémas et du tri Z-Order avant export (`[GLOBAL-ARC-36]`). |
+| **Règles Métier & Calibrage Belge (`BE`)** | `[REG-DL-01..02]`, `[REG-FLT-DEDUP-01..02]`, `[REG-FLT-GEO-01]`, `[REG-FLT-SEM-01]`, `[REG-PLC-QUAL-01]`, `[REG-GEN-DAT-01]`, `[REG-GEN-GEO-01]`, `[REG-GEN-SRC-01]`, `[REG-GTFS-01]`, `[REG-SUPER-01..02]`, `[REG-VAL-05..08]`, `[REG-WIDE-01..02]` | Remplacement des cordes GTFS SNCB par les rails Overture `standard_gauge` avec halo BBOX (`[REG-DL-01..02]`) ; hiérarchie administrative régionalisée `BE-BRU` / `BE-VLG` / `BE-WAL` ; déduplication anti-stacking `H3 Res 15` préservant les unités BOSA (`[REG-FLT-DEDUP-02]`) ; sauvetage lexical/marque et double seuil de confiance `0.70 / 0.50` (`[REG-FLT-SEM-01]`, `[REG-PLC-QUAL-01]`) ; aimants routiers `Res 12`, index DaaS `63` colonnes et scoring UTF-8 des marques (`[REG-SUPER-01..02]`) ; pyramide NMS, double déduplication K-NN, synthèse TC et matrice `75` colonnes (`[REG-VAL-05..08]`) ; tables larges Bool/Count sans colonne morte (`[REG-WIDE-01..02]`). |
+| **Outillage DevEx & Audits Continus** | `[TOOL-AUDIT-00]`, `[TOOL-DEVEX-01..05]` | Audits continus ASCII double-fichier (`[TOOL-AUDIT-00]`), orchestrateur de patchs transactionnels et export de validation (`[TOOL-DEVEX-01]`), débogueur GeoJSON `qa_viewer.py` (`[TOOL-DEVEX-02]`), fetch/audit Data Lake Overture (`[TOOL-DEVEX-03]`), runner headless PTY et carte AST `tmp/repo_tree.txt` (`[TOOL-DEVEX-04]`), et garde-fou d'inclusion spatiale BBOX `toi <= dataset` lors de `make activate` (`[TOOL-DEVEX-05]`). |
+
+---
+
+## 3. Résilience aux États Vides (`[GLOBAL-ARC-14]` & `[GLOBAL-ARC-38]`)
+
+Lorsqu'une étape du DAG s'exécute sur une zone géographique dépourvue d'une catégorie d'entités (par exemple `0` station de métro en zone rurale, ou une table amont vide à `0` ligne lors d'un test d'intégration partiel), le pipeline ne doit jamais lever d'erreur SQL sur une table inexistante ni produire un fichier Parquet au schéma dégradé :
+
+1. **Court-circuit déterministe `_create_all_empty_outputs()` (`[GLOBAL-ARC-14]`)** :
+   - Chacune des **`19` étapes** déclarées dans `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_14.yaml` (testées de bout en bout par `tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py`) vérifie dès l'entrée si ses sources amont sont absentes ou à `0` ligne ;
+   - Si tel est le cas, le processeur invoque `self.create_empty_contract_relation(table_name, contract)` (`EmptyContractMixin` dans `core/mixins/base_processor/mixin_empty_contract.py`), qui construit une table DuckDB à `0` ligne dont chaque colonne porte le type exact défini dans `config/contracts/contract_<stage_id>.yaml` (`CAST(NULL AS <col_type>) AS <col_name> WHERE 1=0`), puis l'exécuteur l'exporte via `self.export_and_validate(...)`.
+2. **Tolérance contrôlée des métadonnées `BLOB` sur GeoParquet vide (`[GLOBAL-ARC-38]`)** :
+   - Lorsqu'une table contenant une colonne `GEOMETRY` est exportée en Parquet avec **`0` ligne**, l'extension spatiale de DuckDB écrit parfois le type physique sous-jacent `BLOB` (WKB brut) faute d'enregistrement permettant d'attacher l'extension logique GeoParquet ;
+   - Dans `validate_parquet_file_contract()` (`core/audit/utils_contract_validator.py:143-155`), le validateur inspecte `is_empty = (row_count == 0)` :
+     - Si **`is_empty == True`**, un type `BLOB` (ou `BYTE_ARRAY`) est accepté pour une colonne attendue comme `GEOMETRY` (`test_GLOBAL_ARC_38_empty_parquet_resilience.py`) ;
+     - En revanche, dès que **`row_count >= 1`** (`is_empty == False`), toute colonne géométrique sérialisée en simple `BLOB` non typé `GEOMETRY` déclenche immédiatement un `TypeError` tagué `[GLOBAL-ARC-38]` (`test_GLOBAL_ARC_38_reject_blob_populated.py`) !
+
+---
+
+## 4. Architecture Duale des Rapports d'Audit ASCII (`[TOOL-AUDIT-00]` vs Rapports Métier Parquet-First) & Guide de Lecture des Sondes Diagnostiques
+
+Chaque étape exécutée dans un run `data/runs/ISO_<timestamp>_<release>_<dataset>_<toi>/<idx:02d>_<dag_id>/` génère automatiquement deux familles complémentaires de rapports d'audit en pur texte ASCII :
+
+### 4.1. Audits Continus Automatiques de Schéma et d'Échantillons (`[TOOL-AUDIT-00]`, `core/audit/utils_audit_txt.py`)
+Invoqués automatiquement à la fin de chaque étape par `trigger_continuous_audits()` (`core/utils/dag/dag_dep_resolver.py:55-98`), ils produisent deux fichiers à la racine du dossier de l'étape :
+1. **`audit_schema_<dag_id>.txt`** :
+   - Affiche en en-tête le bloc `--- UPSTREAM DAG ROUTING ---` traçant pour chaque dépendance amont si elle provient du run courant (`CURRENT RUN`) ou d'un run de repli (`FALLBACK -> ISO_...`) ;
+   - Pour chaque fichier `.parquet` produit par l'étape, affiche `Total Rows` et la table `Column Name | Column Type | Null %`. Au-delà de `audit_fast_summarize_max_rows = 250000` lignes (ex. `res12_tt_edges.parquet` à `42,88 M` de lignes ou les tables `Res 12` à `266,702` lignes), `_build_fast_schema_rows()` (`core/audit/utils_audit_formatting.py:39-64`) bascule automatiquement de `SUMMARIZE` vers une lecture instantanée en $O(1)$ des statistiques `parquet_metadata()` !
+2. **`audit_samples_<dag_id>.txt`** :
+   - Présente un tableau vertical côte-à-côte (`Field | Record 1 | Record 2 | Record 3`, `audit_samples_limit = 3`) permettant d'inspecter simultanément jusqu'à `477` colonnes sans retour à la ligne illisible, avec hydratation automatique des tableaux de structures jusqu'à `audit_struct_array_max_items = 5` éléments.
+
+### 4.2. Rapports Métier Parquet-First (`reports/audit_*.parquet` + `reports/01_report_*.txt`) & Dictionnaire des Sondes `PROBE_*`
+Chaque étape métier matérialise d'abord ses métriques agrégées dans un fichier Parquet ZSTD (`reports/audit_<stage>.parquet` avec `ROW_GROUP_SIZE = 100000` `[GLOBAL-ARC-43]`), puis formate ses tables et ses sondes diagnostiques `PROBE_*` dans `reports/01_report_*.txt` :
+
+| Sonde Diagnostique (`Diagnostic Probe`) | Étape DAG & Rapport ASCII | Invariant Vérifié & Critère de Statut `OK` vs `WARN` |
+| :--- | :--- | :--- |
+| **`PROBE_DIV_HASH_ZERO`** | `15` (`build_division_store`) | Vérifie qu'aucun `division_id` haché par `xxh64_int64` ne vaut `0` ou `NULL` et que la couverture L1..L5 est complète (`OK`). |
+| **`PROBE_OFFSET_OVER_80M`** | `30` (`prep_origins_res11`) | Vérifie que 100 % des offsets pénalisés `d_orig_offset_m` (`Res 12 -> Origin Res 11`) sont $\le 80{,}0\text{ m}$ (`max_observed = 67.67m <= 80.0m` à Bruxelles — `OK`). |
+| **`PROBE_SOVEREIGN_HYGIENE_REJECTED_POIS`** | `31` (`prep_targets_0d_point`) | Liste les faux positifs Overture purgés par les 3 règles d'hygiène souveraine (`town_hall`, `hospital`, `grocery_store`). |
+| **`PROBE_MOTORWAY_VIADUCT_LEAK`** | `32` (`prep_targets_1d_line`) | Vérifie qu'aucun échantillon de pleine voie autoroutière dépourvu de bretelle d'accès à $\le 250\text{ m}$ n'a fuité dans les cibles (`unconnected_viaduct_targets_leaked = 0`, `466` échantillons purgés à Bruxelles — `OK`). |
+| **`PROBE_LARGE_POLY_ZERO_ENTRY_OR_BLIND`** | `33` & `34` (`prep_targets_2d_*`) | Identifie les grands polygones $> 5\,000\text{ m}^2$ dépourvus de porte BOSA $\le 5\text{ m}$ ou de croisement de sentier $\le 5\text{ m}$ (repliés sur leur façade routière $\le 25\text{ m}$ ou cour $\le 100\text{ m}$). |
+| **`PROBE_EXTREME_CIRCUITY_AND_ISLANDS`** | `35` (`route_valhalla_sparse_res11`) | Épingle le Top-5 des paires présentant un fort détour réseau/euclidien ($\ge 3.5\times$, ex. sens uniques d'échangeurs) et les ancres isolées hors composante connexe. |
+| **`PROBE_TRANSIT_VS_AUTO_HUB_RATIO`** | `36` (`probe_regional_macro_routes`) | Audite la distribution du ratio multimodal `tc_vs_car_ratio` sur les parents `Res 9` (`4,904` parents à Bruxelles, médiane `3.83`, min `1.64`, max `12.97` — `OK`). |
+| **`PROBE_DUPLICATE_RES12_EDGES`** | `37` (`backprop_tt_edges_res12`) | Vérifie l'unicité stricte de la clé primaire `(origin_res12, target_res12, mode)` sur les `42,875,454` arêtes (`duplicate_edges = 0` — `OK`). |
+| **`PROBE_TT_ORDER_VIOLATION`** | `38` (`compute_tt_matrix_res12`) | Vérifie sur les `266,702` aimants que $tt_1 \le tt_2$, $\Delta(tt_3 - tt_1) \ge 0$, $\text{disp\_ratio} \ge 1.0$ et $\text{barrier\_ratio} \ge 1.0$ (`violating_magnets = 0` — `OK`). |
+| **`PROBE_BARRIER_ENCLAVE_TOP5`** | `38` (`compute_tt_matrix_res12`) | Extrait le Top-5 des aimants subissant un effet « mur de clôture » (`dist_park_perim_m <= 30.0 m` mais `tt1_park_walk_s >= 300 s`). |
+| **`PROBE_ISOCHRONE_MONOTONICITY`** | `52` (`build_wide_feature_table_res12`) | Vérifie la monotonie croissante $c_{5\text{m}} \le c_{10\text{m}} \le c_{15\text{m}}$ sur les `205` paires de contours $\times$ `266,702` aimants (`monotonicity_violations = 0` — `OK`). |
+| **`PROBE_DEAD_OR_SATURATED_COLUMNS`** | `52` (`build_wide_feature_table_res12`) | Vérifie l'absence totale de colonne morte à `0` (`DEAD_ZERO_COL = 0`) et de colonne d'isochrone saturée à $> 99\%$ dès le 1er rayon (`SATURATED_RADIUS_COL(>99%) = 0` — `OK`). |
