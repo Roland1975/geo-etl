@@ -1,5 +1,5 @@
 # executors/exec_filter_entity_store.py
-# VERSION ID: 16
+# VERSION ID: 17
 
 import logging
 from pathlib import Path
@@ -7,7 +7,7 @@ from typing import Any, Dict, List
 
 from core.logic_filter_entity_store import SemanticFilteringProcessor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
+from core.utils.utils_execution import trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
@@ -70,7 +70,7 @@ class FilterEntityStoreExecutor(BaseExecutor):
                 count = self.export_and_validate(
                     conn, table_name, out_parquet, contract, "[REG-H3-SCH-01]", require_misc=True, strict_row_group=True
                 )
-                logger.info(f"Successfully filtered {schema} -> \033[1;92m{count}\033[0m valid entries kept. | {format_dual_docker_telemetry()}")
+                logger.info(f"Successfully filtered {schema} -> \033[1;92m{count}\033[0m valid entries kept.")
                 total_saved += count
                 exported_files.append(out_parquet)
 

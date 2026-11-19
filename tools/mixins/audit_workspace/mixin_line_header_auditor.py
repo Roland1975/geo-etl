@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_line_header_auditor.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import os
 from pathlib import Path
@@ -30,7 +30,7 @@ class LineHeaderAuditorMixin:
             for ln in body.splitlines()
             if ln.strip() and not ln.startswith((" ", "="))
         ]
-        bad_fmt = [ln for ln in top_lines if not (" [" in ln and " / " in ln)]
+        bad_fmt = [ln for ln in top_lines if not (" [" in ln and "/" in ln)]
         if bad_fmt:
             return [
                 f"tmp/repo_tree.txt: missing AST '[NL / MAXL]' counter format on {len(bad_fmt)} line(s) (e.g. {bad_fmt[0]!r})"

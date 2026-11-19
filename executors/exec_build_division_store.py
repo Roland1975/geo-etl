@@ -1,5 +1,5 @@
 # executors/exec_build_division_store.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import logging
 from pathlib import Path
@@ -7,7 +7,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from core.logic_build_division_store import DIVISION_LEVELS, DivisionStoreProcessor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
+from core.utils.utils_execution import trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
@@ -103,7 +103,7 @@ class BuildDivisionStoreExecutor(BaseExecutor):
 
             logger.info(
                 f"Successfully built Division Store -> \033[1;92m{total_contours}\033[0m contours (L1..L5) & "
-                f"\033[1;92m{bridge_cnt}\033[0m flat H3 bridge rows ({bridge_pq.name}). | {format_dual_docker_telemetry()}"
+                f"\033[1;92m{bridge_cnt}\033[0m flat H3 bridge rows ({bridge_pq.name})."
             )
             self.finalize_audits(glob_pattern="division_*.parquet", audit_fn=trigger_continuous_audits)
 

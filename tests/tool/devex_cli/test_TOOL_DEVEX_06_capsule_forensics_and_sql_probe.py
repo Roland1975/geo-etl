@@ -1,0 +1,159 @@
+# tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py
+# VERSION ID: 02
+
+import logging
+from pathlib import Path
+import yaml
+
+from core.parquet_contracts import ParquetContractValidator
+from core.telemetry_docker import init_telemetry_db, record_heartbeat_sqlite
+from core.utils.logging.cli_dag_audit_lines import setup_run_logger
+from core.utils.logging.parquet_telemetry_sink import (
+    ParquetRunEventHandler,
+    append_heartbeat_row,
+)
+from tests.base_test import BaseGeoETLTest
+from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
+from tools.audit_fractal import run_fractal_audit
+from tools.export_codebase import sync_repo_tree
+from tools.inspect_capsule import InspectCapsuleTool
+
+
+class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLTest):
+    """
+    [TOOL-DEVEX-06] & [GLOBAL-ARC-46] Validates InspectCapsuleTool on ZSTD Parquet telemetry
+    (R1/R2/R4, --compare, --logs, anomaly alerts) and make budget (--dirty).
+    """
+
+    def test_TOOL_DEVEX_06_inspect_capsule_sql_probe_and_dirty_budget(self) -> None:
+        meta_doc = yaml.safe_load(Path("meta_prompt.yaml").read_text(encoding="utf-8"))
+        assert "telemetry_parquet_contracts" in meta_doc
+        t_contracts = meta_doc["telemetry_parquet_contracts"]
+        assert t_contracts["contract_file"] == "config/contracts/contract_telemetry.yaml"
+        assert "telemetry_heartbeats" in t_contracts["tables"] and "telemetry_events" in t_contracts["tables"]
+
+        runs_root = self.tmp_path / "runs"
+        run_ref = runs_root / "ISO_20261119T150000_2026-10-21.0_uccle_churchill_uccle_churchill"
+        run_new = runs_root / "ISO_20261119T160000_2026-10-21.0_uccle_churchill_uccle_churchill"
+
+        try:
+            for r_dir, n_rows in ((run_ref, 2), (run_new, 3)):
+                stg_dir = r_dir / "30_prep_origins_res11"
+                rep_dir = stg_dir / "reports"
+                rep_dir.mkdir(parents=True, exist_ok=True)
+                setup_run_logger(r_dir)
+                init_telemetry_db(r_dir)
+                logging.getLogger("test_capsule").info(f"▶ [30_prep_origins_res11] START ({n_rows} rows)")
+                record_heartbeat_sqlite("prep_origins_res11", "prep_origins_res11", "STAGE_START", 0.0, run_dir=r_dir)
+                record_heartbeat_sqlite("prep_origins_res11", "prep_origins_res11", "30.1 Build Origins", 0.45, run_dir=r_dir)
+                record_heartbeat_sqlite("prep_origins_res11", "prep_origins_res11", "STAGE_END", 0.50, run_dir=r_dir)
+
+                rows = [
+                    {
+                        "origin_res11": 626625352842559487 + i,
+                        "h3_res9": 617618153587777535,
+                        "h3_res8": 613114553960407039,
+                    }
+                    for i in range(n_rows)
+                ]
+                pq_tmp = self.given_parquet(
+                    f"tbl_orig_{n_rows}",
+                    ParquetContractValidator.get_origins_res11_contract(),
+                    rows,
+                    filename=f"origins_{n_rows}.parquet",
+                )
+                (stg_dir / "origins_res11.parquet").write_bytes(pq_tmp.read_bytes())
+                (rep_dir / "01_report_origins_res11.txt").write_text(
+                    "=== STAGE 30 REPORT ===\n[WARN] synthetic offset threshold alert\n",
+                    encoding="utf-8",
+                )
+                (stg_dir / "audit_samples_prep_origins_res11.txt").write_text(
+                    "Record 1: POI name = '[ERROR] Fake Sample Should Be Ignored'\n",
+                    encoding="utf-8",
+                )
+
+            tool = InspectCapsuleTool(root_dir=self.tmp_path)
+            res_ok = tool.execute(
+                run_override=run_new.name,
+                compare_override=run_ref.name,
+                runs_base_dir=runs_root,
+                include_logs=True,
+            )
+            assert res_ok["exit_code"] == 0
+            assert len(res_ok["r1_stages"]) == 1
+            assert len(res_ok["r2_substeps"]) == 1
+            assert res_ok["r4_parquets"][0][2] == "3"
+            assert len(res_ok["events"]) >= 1
+            assert len(res_ok["ascii_alerts"]) == 1 and "[WARN] synthetic offset" in res_ok["ascii_alerts"][0]
+            assert not any("Fake Sample Should Be Ignored" in a for a in res_ok["ascii_alerts"])
+            assert len(res_ok["comparison"]) == 1 and res_ok["comparison"][0][9] == "+1"
+
+            logging.getLogger("valhalla_client").warning("Synthetic Valhalla retry warning")
+            append_heartbeat_row(
+                {
+                    "ts_utc": "2026-11-19T16:00:05Z",
+                    "elapsed_s": 2.0,
+                    "stage_id": "route_valhalla_sparse_res11",
+                    "stage_name": "route_valhalla_sparse_res11",
+                    "sub_step": "35.2 Parallel Sparse Valhalla",
+                    "etl_cpu_pct": 100.0,
+                    "etl_ram_mb": 5000.0,
+                    "valhalla1_cpu_pct": 95.0,
+                    "valhalla1_ram_mb": 16000.0,
+                    "valhalla2_cpu_pct": 5.0,
+                    "valhalla2_ram_mb": 16000.0,
+                    "temp_spill_files": 0,
+                    "temp_spill_mb": 0.0,
+                    "stage_out_files": 1,
+                    "progress_done": 10,
+                    "progress_total": 20,
+                    "rate_req_s": 5.0,
+                },
+                run_dir=run_new,
+                force_flush=True,
+            )
+            append_heartbeat_row(
+                {
+                    "ts_utc": "2026-11-19T16:00:06Z",
+                    "elapsed_s": 2.5,
+                    "stage_id": "route_valhalla_sparse_res11",
+                    "stage_name": "route_valhalla_sparse_res11",
+                    "sub_step": "STAGE_END",
+                    "etl_cpu_pct": 50.0,
+                    "etl_ram_mb": 5000.0,
+                    "valhalla1_cpu_pct": 10.0,
+                    "valhalla1_ram_mb": 16000.0,
+                    "valhalla2_cpu_pct": 10.0,
+                    "valhalla2_ram_mb": 16000.0,
+                    "temp_spill_files": 2,
+                    "temp_spill_mb": 0.5,
+                    "stage_out_files": 1,
+                    "progress_done": 20,
+                    "progress_total": 20,
+                    "rate_req_s": 8.0,
+                },
+                run_dir=run_new,
+                force_flush=True,
+            )
+
+            res_fail = tool.execute(run_override=run_new.name, runs_base_dir=runs_root, include_logs=True)
+            assert res_fail["exit_code"] == 1
+            assert any("[WARN-VALHALLA-ASYMMETRY]" in a for a in res_fail["anomalies"])
+            assert any("[FAIL-TEMP-SPILL-LEAK]" in a for a in res_fail["anomalies"])
+            assert any("[EVENT-WARNING]" in a and "Synthetic Valhalla retry warning" in a for a in res_fail["anomalies"])
+        finally:
+            root_logger = logging.getLogger()
+            for h in list(root_logger.handlers):
+                if isinstance(h, (logging.FileHandler, ParquetRunEventHandler)):
+                    root_logger.removeHandler(h)
+                    h.close()
+
+        budget_rows = run_fractal_audit(root_dir=Path("."), dirty_only=True)
+        assert len(budget_rows) >= 20
+        assert any(r[6] == "NEAR" and "/" in r[7] for r in budget_rows)
+
+        sync_repo_tree()
+        tree_txt = Path("tmp/repo_tree.txt").read_text(encoding="utf-8")
+        assert "L | def=" in tree_txt
+        assert "tools/mixins/audit_fractal/mixin_workspace_scanner.py [" in tree_txt
+        assert "def=4/4]" in tree_txt

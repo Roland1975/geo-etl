@@ -1,5 +1,5 @@
 # executors/exec_build_road_magnets_res12.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
@@ -8,7 +8,7 @@ from typing import Any, Dict, Optional, Tuple
 from core.logic_build_division_store import DIVISION_LEVELS
 from core.logic_build_road_magnets_res12 import RoadMagnetsRes12Processor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
+from core.utils.utils_execution import trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
@@ -102,7 +102,7 @@ class BuildRoadMagnetsRes12Executor(BaseExecutor):
             logger.info(
                 f"Successfully built Road Magnets Res 12 -> \033[1;92m{c_topo}\033[0m topo rows (1:N), "
                 f"\033[1;92m{c_mag}\033[0m magnets (1:1), \033[1;92m{c_div}\033[0m div hashes, "
-                f"\033[1;92m{c_hw}\033[0m hw targets & \033[1;92m{len(reports)}\033[0m ASCII reports. | {format_dual_docker_telemetry()}"
+                f"\033[1;92m{c_hw}\033[0m hw targets & \033[1;92m{len(reports)}\033[0m ASCII reports."
             )
             self.finalize_audits(glob_pattern="*.parquet", audit_fn=trigger_continuous_audits)
 

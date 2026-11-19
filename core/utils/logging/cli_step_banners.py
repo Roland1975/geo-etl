@@ -1,5 +1,5 @@
 # core/utils/logging/cli_step_banners.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
@@ -18,9 +18,16 @@ from core.utils.logging.cli_log_formatters import (
 def display_global_execution_plan(
     main_logger: logging.Logger, run_id: str, run_dir: Path, config: Dict[str, Any]
 ) -> None:
+    exec_order = config["dag.execution_order"] if "dag.execution_order" in config else []
+    active_cnt = sum(
+        1
+        for entry in (exec_order if isinstance(exec_order, list) else [])
+        if f"{(str(entry['id']) if isinstance(entry, dict) else str(entry))}.enabled" in config
+        and bool(config[f"{(str(entry['id']) if isinstance(entry, dict) else str(entry))}.enabled"])
+    )
     main_logger.info(
         f"🚀 {COLOR_BOLD_YELLOW}STARTING GEO ETL DAG DISPATCHER{COLOR_RESET} "
-        f"| Run: {COLOR_CYAN}{run_id}{COLOR_RESET}"
+        f"| Run: {COLOR_CYAN}{run_id}{COLOR_RESET} | Active stages: {active_cnt}"
     )
     for line in format_dag_routing_lines(config, colorize=True):
         main_logger.info(line)

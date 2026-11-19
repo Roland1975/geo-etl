@@ -1,5 +1,5 @@
 # core/logic_build_entity_clipped_store.py
-# VERSION ID: 23
+# VERSION ID: 24
 
 import logging
 from pathlib import Path
@@ -13,7 +13,7 @@ from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.mixins.base_mapreduce import BatchSpillMapReduceMixin
 from core.mixins.build_entity_clipped_store import ClippedStoreAuditMixin, ClipWorkerMixin
 from core.udfs.udfs_geom_wkb import _extract_multipart_arrow_udf, _extract_multipart_wkb_list
-from core.utils.utils_execution import format_dual_docker_telemetry, log_perf
+from core.utils.utils_execution import log_perf
 
 logger = logging.getLogger(__name__)
 
@@ -107,7 +107,7 @@ class EntityClippedStoreProcessor(
             self._process_chunk(batches[0], 0, dict(self.config), prepped_expr, chunks_dir, strategy, self.h3_resolutions, self.active_h3_resolution, target_h3_col, cols, schema_key)
         else:
             pool_workers = min(num_batches, int(self.config["global.cpu_max_workers"]))
-            logger.info(f"       -> Spatial Partitioning [{schema_key}]: {total_rows} features across {num_batches} LPT micro-batches ({pool_workers} workers)... | {format_dual_docker_telemetry()}")
+            logger.info(f"       -> Spatial Partitioning [{schema_key}]: {total_rows} features across {num_batches} LPT micro-batches ({pool_workers} workers)...")
             self.run_spawn_process_pool(self._process_chunk, batches, dict(self.config), prepped_expr, chunks_dir, strategy, self.h3_resolutions, self.active_h3_resolution, target_h3_col, cols, schema_key, max_workers=pool_workers)
         prepped_pq.unlink(missing_ok=True)
 

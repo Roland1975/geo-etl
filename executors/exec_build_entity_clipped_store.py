@@ -1,5 +1,5 @@
 # executors/exec_build_entity_clipped_store.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import logging
 from pathlib import Path
@@ -7,7 +7,7 @@ from typing import Any, Dict, List
 
 from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
+from core.utils.utils_execution import trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
@@ -65,8 +65,7 @@ class BuildEntityClippedStoreExecutor(BaseExecutor):
                     conn, table_name, out_parquet, contract, "[REG-H3-SCH-01]", require_misc=True, strict_row_group=True
                 )
                 logger.info(
-                    f"Successfully clipped {schema} -> \033[1;92m{count}\033[0m fragments saved. "
-                    f"| {format_dual_docker_telemetry()}"
+                    f"Successfully clipped {schema} -> \033[1;92m{count}\033[0m fragments saved."
                 )
                 total_saved += count
                 exported_files.append(out_parquet)

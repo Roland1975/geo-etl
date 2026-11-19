@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_exception_sig_auditor.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import ast
 import csv
@@ -122,7 +122,7 @@ class ExceptionAndSignatureAuditorMixin:
             for cf in sorted(contracts_dir.rglob("*.yaml")):
                 if cf.parent == contracts_dir and cf.name.startswith("contract_"):
                     c_stem = cf.stem.removeprefix("contract_")
-                    if c_stem not in dag_pos:
+                    if c_stem not in dag_pos and c_stem != "telemetry":
                         issues.append(f"{cf.relative_to(root_dir).as_posix()}: stem '{c_stem}' not in dag.execution_order")
                 data = yaml.safe_load(cf.read_text(encoding="utf-8")) or {}
                 for c_blk in data.get("contracts", []):
@@ -132,10 +132,10 @@ class ExceptionAndSignatureAuditorMixin:
                             issues.append(f"{cf.name}: duplicate contract_id '{cid}'")
                         contract_ids.add(cid)
                     ex_sid = str(c_blk.get("executor", "")).removeprefix("exec_")
-                    if ex_sid and ex_sid not in dag_pos:
+                    if ex_sid and ex_sid not in dag_pos and ex_sid not in ("telemetry", "core.telemetry_docker"):
                         issues.append(f"{cf.name}: executor 'exec_{ex_sid}' not in dag.execution_order")
                     fp = str(c_blk.get("file_pattern", "")).split("/")[-1]
-                    if fp and "*" not in fp and "{" not in fp and ex_sid:
+                    if fp and "*" not in fp and "{" not in fp and ex_sid in dag_pos:
                         pq_producers.setdefault(fp, set()).add(ex_sid)
         for fp, prods in sorted(pq_producers.items()):
             if len(prods) > 1:

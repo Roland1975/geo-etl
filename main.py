@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: 34
+# VERSION ID: 35
 
 from datetime import datetime
 import logging
@@ -11,7 +11,7 @@ from config.settings import CONFIG
 from core.engine import ConnectionTracker, clean_temp_spill
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_dag_dispatcher import execute_dag_stages
-from core.utils.utils_execution import format_dual_docker_telemetry, resolve_dependencies
+from core.utils.utils_execution import resolve_dependencies
 from core.utils.utils_logging_cli import (
     COLOR_GREEN,
     COLOR_RED,
@@ -81,19 +81,15 @@ def main() -> None:
         clean_temp_spill(CONFIG)
         main_logger.info("")
         elapsed = time.time() - start_time
-        telemetry = format_dual_docker_telemetry()
         main_logger.info(
-            f"🎉 {COLOR_GREEN}ETL DAG PIPELINE FINISHED{COLOR_RESET} "
-            f"(Time: {elapsed:.2f}s) [\033[96m{telemetry}\033[0m]"
+            f"🎉 {COLOR_GREEN}ETL DAG PIPELINE FINISHED{COLOR_RESET} (Time: {elapsed:.2f}s)"
         )
     except Exception as e:
         clean_temp_spill(CONFIG)
         main_logger.error("")
         elapsed = time.time() - start_time
-        telemetry = format_dual_docker_telemetry()
         main_logger.error(
-            f"❌ {COLOR_RED}ETL PIPELINE ABORTED CRITICALLY{COLOR_RESET} "
-            f"(Time: {elapsed:.2f}s) [\033[96m{telemetry}\033[0m]"
+            f"❌ {COLOR_RED}ETL PIPELINE ABORTED CRITICALLY{COLOR_RESET} (Time: {elapsed:.2f}s)"
         )
         main_logger.error(f"Reason: {str(e)}")
         if isinstance(e, ValueError):

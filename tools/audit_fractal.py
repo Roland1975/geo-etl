@@ -1,5 +1,5 @@
 # tools/audit_fractal.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import argparse
 from pathlib import Path
@@ -22,7 +22,7 @@ class AuditFractalTool(
     BaseCLITool,
 ):
     """
-    [GLOBAL-ARC-25] & [GLOBAL-ARC-31] Predictive Fractal Line Ceiling Auditor & Simulator.
+    [GLOBAL-ARC-25], [GLOBAL-ARC-31] & [TOOL-DEVEX-06] Predictive Fractal Line Ceiling & AST Def Budget Auditor.
     """
 
     def execute(
@@ -33,7 +33,9 @@ class AuditFractalTool(
         test_sim: Optional[int] = None,
         ini_sim: Optional[int] = None,
         include_all: bool = False,
-    ) -> List[Tuple[str, str, int, int, int, int, str]]:
+        dirty_only: bool = False,
+        files_filter: Optional[List[str]] = None,
+    ) -> List[Tuple[str, str, int, int, int, int, str, str]]:
         ini_ceilings, sim_ceilings = self.resolve_ini_and_sim_ceilings(
             prod_sim=prod_sim,
             sql_sim=sql_sim,
@@ -42,7 +44,12 @@ class AuditFractalTool(
             ini_sim=ini_sim,
         )
         rows = self.scan_workspace_metrics(
-            self.root_dir, ini_ceilings, sim_ceilings, include_all=include_all
+            self.root_dir,
+            ini_ceilings,
+            sim_ceilings,
+            include_all=include_all,
+            dirty_only=dirty_only,
+            files_filter=files_filter,
         )
         print(self.render_fractal_report(rows, ini_ceilings, sim_ceilings))
         return rows
@@ -57,7 +64,9 @@ def run_fractal_audit(
     test_sim: Optional[int] = None,
     ini_sim: Optional[int] = None,
     include_all: bool = False,
-) -> List[Tuple[str, str, int, int, int, int, str]]:
+    dirty_only: bool = False,
+    files_filter: Optional[List[str]] = None,
+) -> List[Tuple[str, str, int, int, int, int, str, str]]:
     return AuditFractalTool(root_dir=root_dir, config=config).execute(
         prod_sim=prod_sim,
         sql_sim=sql_sim,
@@ -65,18 +74,23 @@ def run_fractal_audit(
         test_sim=test_sim,
         ini_sim=ini_sim,
         include_all=include_all,
+        dirty_only=dirty_only,
+        files_filter=files_filter,
     )
 
 
 def main(argv: Optional[List[str]] = None) -> None:
-    parser = argparse.ArgumentParser(description="Audit and simulate fractal line ceilings.")
+    parser = argparse.ArgumentParser(description="Audit and simulate fractal line ceilings and AST def budgets.")
     parser.add_argument("--prod", type=int, default=None)
     parser.add_argument("--sql", type=int, default=None)
     parser.add_argument("--tool", type=int, default=None)
     parser.add_argument("--test", type=int, default=None)
     parser.add_argument("--ini", type=int, default=None)
     parser.add_argument("--all", action="store_true")
+    parser.add_argument("--dirty", action="store_true")
+    parser.add_argument("--files", type=str, default=None)
     args = parser.parse_args(argv)
+    files_list = [f.strip() for f in str(args.files).split(",") if f.strip()] if args.files else None
     run_fractal_audit(
         prod_sim=args.prod,
         sql_sim=args.sql,
@@ -84,6 +98,8 @@ def main(argv: Optional[List[str]] = None) -> None:
         test_sim=args.test,
         ini_sim=args.ini,
         include_all=bool(args.all),
+        dirty_only=bool(args.dirty),
+        files_filter=files_list,
     )
 
 

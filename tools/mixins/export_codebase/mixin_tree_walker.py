@@ -1,5 +1,5 @@
 # tools/mixins/export_codebase/mixin_tree_walker.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import ast
 import os
@@ -8,6 +8,7 @@ import re
 from typing import Any, Dict, List, Tuple
 import yaml
 
+from tools.mixins.audit_fractal.mixin_workspace_scanner import WorkspaceScannerMixin
 from tools.mixins.export_codebase.mixin_pattern_matcher import (
     EXCLUDED_DIRS,
     EXCLUDED_EXTS,
@@ -118,7 +119,12 @@ class ExportTreeWalkerMixin:
             max_l = "-"
         tags = sorted(set(_TAG_RE.findall(raw_txt)))[:6]
         tags_s = f" tags=[{', '.join(tags)}]" if tags else ""
-        head_prefix = f"{rel_path} [{n_lines} / {max_l}]"
+        def_b = WorkspaceScannerMixin.compute_ast_def_budget(fpath, rel_path)
+        head_prefix = (
+            f"{rel_path} [{n_lines}/{max_l}L | def={def_b}]"
+            if max_l != "-"
+            else f"{rel_path} [{n_lines} / -]"
+        )
 
         if rel_path.endswith(".py"):
             try:

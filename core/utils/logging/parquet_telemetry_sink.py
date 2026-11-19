@@ -1,0 +1,166 @@
+# core/utils/logging/parquet_telemetry_sink.py
+# VERSION ID: 01
+
+from datetime import datetime, timezone
+import logging
+import os
+from pathlib import Path
+import re
+import threading
+import time
+from typing import Any, Dict, List, Optional, Tuple
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+_TELEMETRY_LOCK = threading.RLock()
+_HEARTBEAT_BUFFER: List[Dict[str, Any]] = []
+_EVENT_BUFFER: List[Dict[str, Any]] = []
+_SINK_STATE: Dict[str, Any] = {
+    "run_dir": None,
+    "t0": 0.0,
+    "last_flush_ts": 0.0,
+    "stage_id": "GLOBAL",
+}
+
+_HEARTBEAT_SCHEMA = pa.schema(
+    [
+        ("id", pa.int64()),
+        ("ts_utc", pa.string()),
+        ("elapsed_s", pa.float64()),
+        ("stage_id", pa.string()),
+        ("stage_name", pa.string()),
+        ("sub_step", pa.string()),
+        ("etl_cpu_pct", pa.float64()),
+        ("etl_ram_mb", pa.float64()),
+        ("valhalla1_cpu_pct", pa.float64()),
+        ("valhalla1_ram_mb", pa.float64()),
+        ("valhalla2_cpu_pct", pa.float64()),
+        ("valhalla2_ram_mb", pa.float64()),
+        ("temp_spill_files", pa.int64()),
+        ("temp_spill_mb", pa.float64()),
+        ("stage_out_files", pa.int64()),
+        ("progress_done", pa.int64()),
+        ("progress_total", pa.int64()),
+        ("rate_req_s", pa.float64()),
+    ]
+)
+
+_EVENT_SCHEMA = pa.schema(
+    [
+        ("id", pa.int64()),
+        ("ts_utc", pa.string()),
+        ("elapsed_s", pa.float64()),
+        ("stage_id", pa.string()),
+        ("level", pa.string()),
+        ("logger_name", pa.string()),
+        ("message", pa.string()),
+    ]
+)
+
+
+def flush_telemetry_parquets(
+    run_dir: Optional[Path] = None, force: bool = False
+) -> Tuple[Optional[Path], Optional[Path]]:
+    """[GLOBAL-ARC-46] Atomically flushes heartbeat and event buffers to ZSTD Parquet tables."""
+    with _TELEMETRY_LOCK:
+        target_dir: Optional[Path] = run_dir or _SINK_STATE["run_dir"]
+        if target_dir is None:
+            return None, None
+        logs_dir = target_dir / "logs"
+        hb_path = logs_dir / "telemetry_heartbeats.parquet"
+        ev_path = logs_dir / "telemetry_events.parquet"
+        now_ts = time.time()
+        if (
+            not force
+            and (now_ts - float(_SINK_STATE["last_flush_ts"] or 0.0)) < 10.0
+            and hb_path.is_file()
+            and ev_path.is_file()
+        ):
+            return hb_path, ev_path
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        hb_table = pa.Table.from_pylist(list(_HEARTBEAT_BUFFER), schema=_HEARTBEAT_SCHEMA)
+        ev_table = pa.Table.from_pylist(list(_EVENT_BUFFER), schema=_EVENT_SCHEMA)
+        pid_tid = f"{os.getpid()}_{threading.get_ident()}"
+        tmp_hb = logs_dir / f".tmp_hb_{pid_tid}.parquet"
+        tmp_ev = logs_dir / f".tmp_ev_{pid_tid}.parquet"
+        pq.write_table(hb_table, tmp_hb, compression="zstd")
+        os.replace(tmp_hb, hb_path)
+        pq.write_table(ev_table, tmp_ev, compression="zstd")
+        os.replace(tmp_ev, ev_path)
+        _SINK_STATE["last_flush_ts"] = now_ts
+        return hb_path, ev_path
+
+
+def init_telemetry_parquet_sink(run_dir: Path) -> Path:
+    """[GLOBAL-ARC-46] Initializes per-run ZSTD Parquet telemetry tables in <run_dir>/logs/."""
+    with _TELEMETRY_LOCK:
+        hb_path = run_dir / "logs" / "telemetry_heartbeats.parquet"
+        if _SINK_STATE["run_dir"] != run_dir or not hb_path.is_file():
+            _HEARTBEAT_BUFFER.clear()
+            _EVENT_BUFFER.clear()
+            _SINK_STATE.update(
+                {
+                    "run_dir": run_dir,
+                    "t0": time.time(),
+                    "last_flush_ts": 0.0,
+                    "stage_id": "GLOBAL",
+                }
+            )
+        flush_telemetry_parquets(run_dir, force=True)
+        return hb_path
+
+
+def append_heartbeat_row(
+    row: Dict[str, Any], run_dir: Optional[Path] = None, force_flush: bool = False
+) -> None:
+    """[GLOBAL-ARC-46] Appends a heartbeat record to the buffer and flushes on stage boundary or interval."""
+    with _TELEMETRY_LOCK:
+        target_dir: Optional[Path] = run_dir or _SINK_STATE["run_dir"]
+        if target_dir is None:
+            return
+        if _SINK_STATE["run_dir"] != target_dir:
+            _SINK_STATE["run_dir"] = target_dir
+            hb_p = target_dir / "logs" / "telemetry_heartbeats.parquet"
+            ev_p = target_dir / "logs" / "telemetry_events.parquet"
+            _HEARTBEAT_BUFFER[:] = pq.read_table(hb_p).to_pylist() if hb_p.is_file() else []
+            _EVENT_BUFFER[:] = pq.read_table(ev_p).to_pylist() if ev_p.is_file() else []
+        row_copy = dict(row)
+        row_copy["id"] = len(_HEARTBEAT_BUFFER) + 1
+        _HEARTBEAT_BUFFER.append(row_copy)
+        sub_step = str(row_copy.get("sub_step") or "")
+        flush_telemetry_parquets(
+            target_dir,
+            force=force_flush or sub_step in ("STAGE_START", "STAGE_END"),
+        )
+
+
+class ParquetRunEventHandler(logging.Handler):
+    """[GLOBAL-ARC-46] Logging handler capturing all structured INFO/WARNING/ERROR events into telemetry_events.parquet."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if _SINK_STATE["run_dir"] is None:
+            return
+        clean_msg = re.sub(r"\x1b\[[0-9;]*m", "", record.getMessage()).strip()
+        if not clean_msg:
+            return
+        with _TELEMETRY_LOCK:
+            t0 = float(_SINK_STATE["t0"] or time.time())
+            ev_row: Dict[str, Any] = {
+                "id": len(_EVENT_BUFFER) + 1,
+                "ts_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+                "elapsed_s": round(max(0.0, time.time() - t0), 2),
+                "stage_id": str(_SINK_STATE["stage_id"] or "GLOBAL"),
+                "level": str(record.levelname),
+                "logger_name": str(record.name),
+                "message": clean_msg,
+            }
+            _EVENT_BUFFER.append(ev_row)
+            should_flush = (
+                record.levelno >= logging.WARNING
+                or "STARTING GEO ETL DAG DISPATCHER" in clean_msg
+                or "ETL DAG PIPELINE FINISHED" in clean_msg
+                or "ETL PIPELINE ABORTED" in clean_msg
+                or "[TELEMETRY SUMMARY]" in clean_msg
+                or clean_msg.startswith("✅ [")
+            )
+            flush_telemetry_parquets(force=should_flush)

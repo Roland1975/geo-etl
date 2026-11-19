@@ -1,5 +1,5 @@
 # executors/exec_probe_regional_macro_routes.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -7,7 +7,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from core.logic_probe_regional_macro_routes import ProbeRegionalMacroRoutesProcessor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
+from core.utils.utils_execution import trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
@@ -91,7 +91,7 @@ class ProbeRegionalMacroRoutesExecutor(BaseExecutor):
             )
             logger.info(
                 f"Successfully probed Regional Macro Routes -> \033[1;92m{c_mac}\033[0m macro_edges_res9, "
-                f"\033[1;92m{c_prb}\033[0m transit_hub_probes_res9 & \033[1;92m{len(reports)}\033[0m ASCII reports. | {format_dual_docker_telemetry()}"
+                f"\033[1;92m{c_prb}\033[0m transit_hub_probes_res9 & \033[1;92m{len(reports)}\033[0m ASCII reports."
             )
             self.finalize_audits(glob_pattern="*.parquet", audit_fn=trigger_continuous_audits)
 

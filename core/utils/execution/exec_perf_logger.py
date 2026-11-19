@@ -1,5 +1,5 @@
 # core/utils/execution/exec_perf_logger.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from contextlib import contextmanager
 import logging
@@ -12,7 +12,6 @@ import duckdb
 from core.telemetry_docker import (
     _ACTIVE_SUBSTEP_STACK,
     _STATS_LOCK,
-    format_dual_docker_telemetry,
     record_heartbeat_sqlite,
     reset_docker_peaks,
 )
@@ -26,7 +25,6 @@ def log_perf(
 ) -> float:
     elapsed = time.time() - start_time
     record_heartbeat_sqlite(context_id, context_id, stage, round(elapsed, 2))
-    telemetry_str = format_dual_docker_telemetry()
     db_mem_str = ""
     if conn is not None and callable(getattr(conn, "execute", None)):
         try:
@@ -41,7 +39,7 @@ def log_perf(
         except (duckdb.Error, TypeError, ValueError) as e:
             logger.debug(f"DuckDB memory probe skipped for {context_id}: {e}")
     logger.info(
-        f"   📊 [{context_id}] {stage} completed in {elapsed:.2f}s | {telemetry_str}{db_mem_str}"
+        f"   📊 [{context_id}] {stage} completed in {elapsed:.2f}s{db_mem_str}"
     )
     reset_docker_peaks()
     return time.time()

@@ -1,7 +1,7 @@
 # docs/v1.57/prompt_initio.txt
-# VERSION ID: 51
+# VERSION ID: 54
 ================================================================================
-[ META-PROMPT INITIO : LOT 14 (`lot14_agy_forensics_guardrails`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
+[ META-PROMPT INITIO : LOT 15 (`lot15_parquet_telemetry_and_metaprompt`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
 
@@ -10,287 +10,228 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-# ORDRE DE MISSION — LOT 14 (`lot14_agy_forensics_guardrails`) : REVUE ARCHITECTURALE CRITIQUE, ADAPTATION & CONCEPTION DES OUTILS FORENSIQUES CLI, RÈGLES META-PROMPT ET SPECS SSOT POUR AGY INTÉGRANT `logs/telemetry.sqlite` (`v1.57`)
+# ORDRE DE MISSION — LOT 15 (`lot15_parquet_telemetry_and_metaprompt`, `v1.57`) : REMPLACEMENT TOTAL DE SQLITE PAR PARQUET ZSTD (`telemetry_heartbeats.parquet` & `telemetry_events.parquet`), CONTRAT DE DONNÉES YAML (`contract_telemetry.yaml`), COMPACTAGE EXÉCUTIF DE `execution_*.log` & ASSAINISSEMENT DE `meta_prompt.yaml`
 
-## 0. Référentiel, Périmètre Strict (Audit & Conception — Zéro Modification du Code de Production) & Objectifs
-1. **Détection dynamique de version & Prérequis Lot 13 validé** :
-   - Utiliser systématiquement `docs/v1.57/` (`docs/v${VERSION}/` via `get_latest_doc_version()` / `detect_latest_version()`), sans jamais coder en dur un numéro de version.
-   - Cette mission s'appuie directement sur l'état commité du **Lot 13 (`lot13_telemetry_sqlite`)**, incluant la collecte distincte des 3 conteneurs (`geo-etl`, `valhalla`, `valhalla-2`) dans [`core/telemetry_docker.py`](file:///app/core/telemetry_docker.py) (`[337 / 350]`, `# VERSION ID: 10`), la base SQLite WAL embarquée `<run_dir>/logs/telemetry.sqlite` (table `heartbeats` à 18 colonnes + index `idx_heartbeats_stage_ts`), les bilans `[TELEMETRY START]` / `[TELEMETRY SUMMARY]` (`min/max/mean/std`) dans `execution_*.log`, et la Time Capsule de référence disponible sur disque (`data/runs/ISO_20261119T154702_2026-10-21.0_uccle_churchill_uccle_churchill`).
-2. **Périmètre strict de la phase `run` (Mission d'Audit, Revue Critique & Conception — Zéro Édition du Code Source)** :
-   - **Interdiction formelle de modifier les fichiers de production** (`core/`, `executors/`, `tools/`, `config/`, `tests/`, `docs/`, `makefiles/`) durant le Lot 14.
-   - Le **seul fichier créé/modifié sur disque** en phase `run` est le rapport d'architecture et plan d'implémentation final **`tmp/audit_report_lot14_agy_forensics_guardrails.md`** (avec en-tête 2 lignes conforme `<!-- tmp/audit_report_lot14_agy_forensics_guardrails.md -->` / `<!-- VERSION ID: 01 -->`).
-   - En phase `run`, exécuter des sondes forensiques en lecture seule sur la Time Capsule réelle du Lot 13 (`data/runs/ISO_*/logs/telemetry.sqlite`, `data/runs/ISO_*/**/*.parquet`, `core/sql/**/*.sql`) ainsi que `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK`) afin d'étayer chaque décision, chaque requête SQLite/DuckDB canonique et chaque budget de lignes `[NL / MAXL]` par des mesures réelles vérifiées sur `tuxedo2`.
-3. **Les 4 Objectifs Structurants du Livrable `tmp/audit_report_lot14_agy_forensics_guardrails.md`** :
-   1. **Matrice de Décision Argumentée (`APPROUVÉ` / `ADAPTÉ` / `REJETÉ`) sur les 10 propositions du catalogue (A.1–A.3, B.1–B.4, C.1–C.3)** au regard de l'architecture réelle de `geo-etl` (`v1.57`), de ses plafonds fractals (`PROD <= 350L`, `SQL <= 120L`, `TOOL <= 250L`, `TEST <= 250L`, `YAML_SPEC <= 45L`, `1 <= def <= 4`), de la règle d'or `ORGANIC_IN_PLACE_GROWTH_NO_MERGE` et du coût en tokens AGY.
-   2. **Adaptation Exacte aux Conventions du Dépôt** (`makefiles/03_qa_release.mk`, `tools/`, `docs/prompts/`, `meta_prompt.yaml`, `docs/v${VERSION}/yaml/specs/`, `tests/`, `EXPECTED_MIXIN_SUBDIRS` dans `tools/mixins/audit_workspace/mixin_stray_scanner.py`, synchronisation bidirectionnelle 7 couches `test_GLOBAL_ARC_30_test_binding_sync.py`).
-   3. **Schéma d'Intégration Détaillé avec `logs/telemetry.sqlite` (Lot 13)** : requêtes SQLite canoniques prêtes à l'emploi, détection automatique des pics et anomalies CPU/RAM sur les 3 conteneurs (`geo-etl`, `valhalla`, `valhalla-2`), déséquilibre de charge Round-Robin Valhalla (`valhalla` vs `valhalla-2`), corrélation avec `temp_spill_files` / `temp_spill_mb`, `stage_out_files` et les débits HTTP `rate_req_s`.
-   4. **Propositions Additionnelles d'AGY (classées par ROI : gain de tokens / gain de temps / prévention d'OOM) & Plan d'Implémentation Complet Prêt à Exécuter pour le Lot 15** (liste exacte des fichiers à créer/modifier, budgets `[NL / MAXL]` actuels et projetés, signatures AST `def`, cibles `Makefile` et tests `pytest` associés).
-
----
-
-## 1. Chantier 1 — Évaluation Critique & Adaptation Architecturale des 10 Propositions (Catalogue A, B, C)
-
-Dans la Section 1 de **`tmp/audit_report_lot14_agy_forensics_guardrails.md`**, documenter la matrice de décision complète et l'analyse technique détaillée des 10 propositions selon les conclusions d'investigation ci-dessous :
-
-### A. Nouveaux Outils CLI Déterministes (`tools/`, plafond `TOOL <= 250L`)
-
-1. **Proposition A.1 — `tools/inspect_capsule.py` (`make capsule-inspect [run=<ISO_...>] [stage=<stage_id>] [compare=<ISO_...>]`)** :
-   - **Statut** : **`APPROUVÉ & ADAPTÉ` (Priorité #1 — ROI Maximal en Tokens & Temps Forensique)**.
-   - **Justification & Constats sur l'Existant** :
-     - Un run complet `00` $\to$ `52` (tel que `ISO_20261119T154702_2026-10-21.0_uccle_churchill_uccle_churchill`) génère **88 fichiers GeoParquet** et **63 rapports ASCII `.txt`** (20 rapports consolidés `audit_*.txt` + 43 sous-rapports thématiques `*_schema.txt` et `*_samples.txt` sur les étapes `00`, `10`, `11`, `12`), en plus de `logs/telemetry.sqlite` (`253` lignes dans `heartbeats`) et `execution_*.log` (`533` lignes).
-     - Sans inspecteur déterministe, un agent AGY doit lancer plusieurs commandes `sqlite3`, `duckdb` et lectures de fichiers, consommant `3 000` à `8 000` tokens par run inspecté.
-   - **Adaptations Techniques & Fractales Obligatoires** :
-     1. **Architecture OOP & Conformité AST (`[GLOBAL-ARC-31]`)** :
-        - Implémenter `tools/inspect_capsule.py` ($\le 240\text{L}$, `# VERSION ID: 01`, tagué `[GLOBAL-ARC-46]` et `[TOOL-DEVEX-06]`) avec une classe `InspectCapsuleTool(BaseCLITool)` héritant de [`tools/base_tool.py`](file:///app/tools/base_tool.py) (`[32 / 250]`), sans créer de sous-package dans `tools/mixins/` (ce qui évite d'alourdir `EXPECTED_MIXIN_SUBDIRS` dans [`tools/mixins/audit_workspace/mixin_stray_scanner.py`](file:///app/tools/mixins/audit_workspace/mixin_stray_scanner.py) tout en respectant `TOOL <= 250L` et l'absence de contrainte `len(__mro__) >= 3` hors de la liste fixe des 11 outils historiques de [`test_GLOBAL_ARC_31_mixin_mro_integrity.py`](file:///app/tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py)).
-     2. **Résolution Automatique du Run & Lecture Zero-Scan des 88 GeoParquet** :
-        - Si `--run` est omis, résoudre automatiquement le dernier répertoire `data/runs/ISO_*` (tri lexicographique descendant).
-        - Interroger les `.parquet` **exclusivement via `parquet_metadata()` et `parquet_schema()`** sous DuckDB en mémoire (`SELECT file_name, COUNT(DISTINCT row_group_id) AS rgs, COALESCE(MAX(num_rows), 0) AS rows, ROUND(SUM(total_compressed_size)/(1024.0*1024.0), 2) AS size_mb FROM parquet_metadata(...)`) : temps d'exécution $< 50\text{ ms}$ en $O(1)$ RAM sans jamais décoder les blobs WKB.
-     3. **Filtrage Intelligent des 63 Rapports ASCII (Anti-Bruit `*_samples.txt`)** :
-        - Par défaut, scanner uniquement les rapports principaux `**/reports/audit_*.txt` et `**/reports/*_schema.txt` (en ignorant les `*_samples.txt` qui contiennent des valeurs brutes d'attributs OSM/Overture susceptibles de déclencher de faux positifs sur les mots `WARN`/`ERROR`) et extraire uniquement les lignes contenant un jeton de statut ou d'anomalie (`WARN`, `FAIL`, `VIOLATION`, `ALERT`, `REJECT`, `DEAD_ZERO_COL`, `ERROR`, `❌`, `⚠️`).
-     4. **Intégration Native du Mode Comparatif (`--compare <ISO_other>`)** :
-        - Permettre la comparaison directe entre deux Time Capsules ($\Delta \text{durée}$, $\Delta \text{RAM peak}$, $\Delta \text{rows}$ par table Parquet).
-
-2. **Proposition A.2 — `tools/sql_probe.py` (`make sql-probe [sql=<fichier.sql>] [stage=<stage_id>] [run=<ISO_...>]`)** :
-   - **Statut** : **`ADAPTÉ` (Forte Valeur Anti-OOM / Anti-Explosion Cartésienne, sous réserve d'Hydratation Contextuelle des Templates `{param}` et des Tables Amont)**.
-   - **Justification & Piège Architectural Identifié** :
-     - Dans `geo-etl`, aucun fichier `core/sql/<stage_id>/*.sql` (39 fichiers SQL au total) ne peut être exécuté tel quel par DuckDB :
-       1. Chaque fichier `.sql` est un **template Python** rendu via `BaseProcessor.render_sql()` contenant des paramètres `{origins_res11_expr}`, `{max_auto_d2}`, `{halo_r8_filter}`, `{out_sparse_table}`, etc. (auditables dans `tmp/repo_tree.txt` sous `params=[...]`) ;
-       2. Les scripts `02_*.sql`, `03_*.sql`, `04_*.sql` dépendent des tables `TEMP` créées par `01_*.sql` (`creates=[...]`, ex. `tmp_sparse_origins`, `tmp_unified_entity_targets`, `tmp_cfg_routing_tuples_35`) ainsi que des UDFs/macros spatiales (`h3_to_parent_macro`, `h3_cell_to_lat`, etc.) enregistrées par `BaseProcessor._register_udfs()`.
-     - Exécuter `EXPLAIN` sur un fichier `.sql` isolé sans hydratation lèverait systématiquement `Parser Error` ou `Catalog Error`.
-   - **Adaptations Techniques & Fractales Obligatoires** :
-     1. **Hydratation Automatique depuis une Time Capsule (`data/runs/ISO_*`) + `CONFIG` (`config/ini/*.ini`)** :
-        - `tools/sql_probe.py` ($\le 240\text{L}$, `class SqlProbeTool(BaseCLITool)`, tagué `[GLOBAL-ARC-51]` et `[TOOL-DEVEX-06]`) doit ouvrir une connexion DuckDB bornée (`SET memory_limit='4GB'; SET threads=4;`), appeler `BaseProcessor(conn, config=cfg, load_spatial=True)` pour enregistrer toutes les UDFs/macros et charger les CSV de configuration (`load_cfg_csv_to_temp_table`), puis binder les expressions `{*_expr}` sur les fichiers `.parquet` du dernier run `data/runs/ISO_*` (ou sur des relations vides typées via `create_empty_contract_relation` si aucun run n'est présent).
-     2. **Exécution Séquentielle par Étape (`--stage <stage_id>` ou `--sql <path.sql>`) & Inspection AST du Plan `EXPLAIN`** :
-        - Lorsque `--sql core/sql/<stage_id>/02_*.sql` est ciblé, exécuter d'abord en mode préparatoire (`LIMIT 0` ou sur un sous-ensemble de `5` `block_res8` via `--sample-blocks 5`) le script amont `01_*.sql` de la même étape pour matérialiser les tables `TEMP` requises, puis exécuter `EXPLAIN` (et optionnellement `EXPLAIN ANALYZE` si `--analyze` est fourni) sur chaque instruction du fichier cible.
-        - Détecter dans la sortie `EXPLAIN` les opérateurs à risque d'explosion : `CROSS_PRODUCT`, `NESTED_LOOP_JOIN`, `BLOCKWISE_NL_JOIN` (hors jointures sur petites tables de configuration `tmp_cfg_*` ou constantes `VALUES (-1), (0), (1)`), et retourner un code de sortie non nul (`1`) en cas de détection.
-
-3. **Proposition A.3 — `tools/check_budget.py` (`make budget`)** :
-   - **Statut** : **`REJETÉ COMME NOUVEAU FICHIER SÉPARÉ` $\to$ `ADAPTÉ PAR ENRICHISSEMENT IN-PLACE DE tools/audit_fractal.py (--dirty / --files)`**.
-   - **Justification Technique & Fractale (`ORGANIC_IN_PLACE_GROWTH_NO_MERGE`)** :
-     - La règle absolue `ORGANIC_IN_PLACE_GROWTH_NO_MERGE` de [`meta_prompt.yaml`](file:///app/meta_prompt.yaml) (ligne 16) interdit de créer de nouveaux micro-fichiers lorsqu'un outil existant couvre déjà le domaine fonctionnel et dispose de la marge fractale nécessaire.
-     - Or, [`tools/audit_fractal.py`](file:///app/tools/audit_fractal.py) est actuellement à **`[94 / 250]`** (marge : **`156 lignes`**), [`tools/mixins/audit_fractal/mixin_workspace_scanner.py`](file:///app/tools/mixins/audit_fractal/mixin_workspace_scanner.py) est à **`[71 / 250]`** (`2 def / 4`, marge : **`179 lignes`**) et [`tools/mixins/audit_fractal/mixin_ascii_table_renderer.py`](file:///app/tools/mixins/audit_fractal/mixin_ascii_table_renderer.py) est à **`[55 / 250]`** (`1 def / 4`, marge : **`195 lignes`**).
-     - Créer `tools/check_budget.py` dupliquerait le chargement des plafonds `00_global.ini` (`IniCeilingLoaderMixin`) et la classification des fichiers (`WorkspaceScannerMixin`).
-   - **Adaptation Optimale (*In-Place* dans `tools/audit_fractal.py` + cible `make budget`)** :
-     - Ajouter à `tools/audit_fractal.py` les options `--dirty` (filtrage rapide `< 0,15 s` sur les fichiers modifiés/non-trackés issus de `git status --porcelain` + affichage automatique de tous les fichiers du dépôt en zone `NEAR >= 85 %`) et `--files <csv_paths>`.
-     - Enrichir `WorkspaceScannerMixin` (`2 def` $\to$ `3 def <= 4`) et `AsciiTableRendererMixin` (`1 def` $\to$ `2 def <= 4`) pour calculer et afficher en sus de `[NL / MAXL]` le compteur AST **`[N_DEF / MAX_DEF]`** (`count(def)` sur `ast.walk(tree)` vs plafond `4` pour mixins/`core/utils/<pkg>/`, `0` pour façades `core/utils/utils_*.py`, `1 def test_*` pour `tests/**/test_*.py`).
-     - Exposer la cible `make budget` dans [`makefiles/03_qa_release.mk`](file:///app/makefiles/03_qa_release.mk) : `@$(EXEC_PY) tools/audit_fractal.py --dirty $(if $(files),--files "$(files)",)`.
+## 0. Contexte Opérationnel, Budgets Fractals Pré-Vérifiés & Objectifs Exécutables à 100 % In-Place
+1. **Détection dynamique de version & Référentiel SSOT** :
+   - Utiliser systématiquement `docs/v1.57/` (`docs/v${VERSION}/` via `get_latest_doc_version()` / `detect_latest_version()`), sans jamais coder en dur un numéro de version dans le code généré.
+2. **Pourquoi ce Lot 15** :
+   - **Architecture 100 % DuckDB / Apache Parquet ZSTD (Zéro SQLite)** : supprimer définitivement toute dépendance à `sqlite3` et tout fichier `logs/telemetry.sqlite*` (`.sqlite-wal`, `.sqlite-shm`) au profit de deux tables Parquet compressées en ZSTD sous `<run_dir>/logs/` :
+     1. `<run_dir>/logs/telemetry_heartbeats.parquet` (métriques temporelles CPU/RAM des 3 conteneurs `geo-etl`, `valhalla`, `valhalla-2`, spill disque et débit `rate_req_s`) ;
+     2. `<run_dir>/logs/telemetry_events.parquet` (journal structuré complet des événements d'exécution : arbre initial du DAG, routage amont `🔗 Routing`, métriques de sous-étapes `📊`, compteurs d'entités, génération d'audits, `🟢 [TELEMETRY START]`, `📈 [TELEMETRY SUMMARY]`, `WARNING` et `ERROR`).
+   - **Réduction drastique de la verbosité de `<run_dir>/execution_<run_id>.log`** : déporter tous les logs `INFO` granulaires dans `logs/telemetry_events.parquet` et filtrer `execution_<run_id>.log` via un `logging.Filter` dédié (`ExecutionCompactFilter`) pour ne conserver que **~42 à 80 lignes exécutives** sur `uccle_churchill` (`< 90` lignes : en-tête du run avec nombre d'étapes actives, lignes `▶ [<idx>_<stage_id>] START` et `✅ [<idx>_<stage_id>] DONE (...)` par étape active, tout `WARNING`/`ERROR`, et ligne finale `🎉 ETL DAG PIPELINE FINISHED`).
+   - **Contrat SSOT YAML (`config/contracts/contract_telemetry.yaml`) & Assainissement de `meta_prompt.yaml` (`# VERSION ID: 25`)** : formaliser le schéma des deux tables de télémétrie Parquet dans `config/contracts/contract_telemetry.yaml`, l'exposer dans `ParquetContractValidator` et `meta_prompt.yaml` (`telemetry_parquet_contracts`), et purger `meta_prompt.yaml` des directives obsolètes de l'ancienne campagne en 8 OM (`FAST_TRACK_8_OM_EXECUTION`, `CQRS_QA_HANDOFF`).
+3. **Pré-Vérification des Budgets Fractals (`[META-BUDGET-PREFLIGHT]`)** :
+   - `core/telemetry_docker.py` : actuellement `[337/350L | def=17/-]` (zone `NEAR`). Le remplacement de la logique SQLite par des délégations à `core/utils/logging/parquet_telemetry_sink.py` réduira sa taille à `~245/350L`.
+   - `core/utils/logging/parquet_telemetry_sink.py` (NOUVEAU micro-module sous `core/utils/logging/`) : plafond `PROD <= 350L` (cible `<= 180L`) et contrainte AST stricte **`1 <= count(def) <= 4` sur `ast.walk(tree)` (zéro `def` imbriqué !)**.
+   - `core/utils/logging/cli_log_formatters.py` : actuellement `[39/350L | def=2/4]`. L'ajout de `class ExecutionCompactFilter(logging.Filter)` (`1 def filter`) portera ce fichier à `~65/350L` et `3/4 def`.
+   - `core/utils/logging/cli_dag_audit_lines.py` : actuellement `[95/350L | def=2/4]` (`2/4 def` inchangé).
+   - `core/utils/logging/cli_step_banners.py` : actuellement `[49/350L | def=2/4]` (`2/4 def` inchangé).
+   - `core/utils/dag/dag_dispatcher_runner.py` : actuellement `[71/350L | def=1/4]` (`1/4 def` inchangé).
+   - `core/utils/execution/exec_perf_logger.py` : actuellement `[103/350L | def=4/4]` (`4/4 def` inchangé — contient 3 fonctions top-level + `_beat`).
+   - `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py` : actuellement `[232/250L | def=3/4]`. Édition à iso-lignes (`+0` à `+2L`) pour autoriser le contrat transverse `config/contracts/contract_telemetry.yaml` hors `dag.execution_order`.
+   - `tools/inspect_capsule.py` : actuellement `[209/250L | def=6/-]` (plafond `TOOL <= 250L`).
 
 ---
 
-### B. Nouvelles Règles Meta-Prompt (`docs/prompts/` & `meta_prompt.yaml`)
+## 1. Spécifications Techniques Détaillées par Composant
 
-1. **Proposition B.1 — `[META-TELEMETRY-FIRST]`** :
-   - **Statut** : **`APPROUVÉ & ADAPTÉ`**.
-   - **Intégration Exacte** :
-     - Ajouter `[META-TELEMETRY-FIRST]` dans [`meta_prompt.yaml`](file:///app/meta_prompt.yaml) (section `run_audit_protocol`) et dans [`docs/prompts/inv.txt`](file:///app/docs/prompts/inv.txt) / [`docs/prompts/run.txt`](file:///app/docs/prompts/run.txt) :
-     - *« Lors de tout audit ou diagnostic de performance/exécution d'une Time Capsule `data/runs/ISO_*`, exécute obligatoirement en premier `make capsule-inspect` (ou interroge `<run_dir>/logs/telemetry.sqlite` en lecture seule) avant toute lecture de `execution_*.log` ou des rapports ASCII `reports/*.txt`. Ne lis dans `execution_*.log` ou `reports/audit_*.txt` que les sections des étapes signalées en anomalie ou en goulot d'étranglement par `telemetry.sqlite`. »*
+### 1.1. Contrat SSOT `config/contracts/contract_telemetry.yaml` & Reconnaissance Transverse Workspace
+1. **Créer `config/contracts/contract_telemetry.yaml` (`# VERSION ID: 01`, `~85L`)** :
+   - En-tête 2 lignes obligatoire (`# config/contracts/contract_telemetry.yaml` suivi du marqueur `VERSION ID: 01`).
+   - Section `document` (`title`, `description` référençant `[GLOBAL-ARC-46]` et `[TOOL-DEVEX-06]`).
+   - Section `contracts` définissant formellement les 2 tables :
+     1. `contract_id: "telemetry_heartbeats"` :
+        - `executor: "core.telemetry_docker"`, `theme: "telemetry"`, `type: "telemetry_heartbeats"`, `file_pattern: "logs/telemetry_heartbeats.parquet"`
+        - `metadata`: `target_crs: "None"`, `geometry: "None (Tabular 100% Flat Parquet ZSTD Docker & IO Heartbeats)"`, `cardinality: "1:1 per heartbeat tick (ORDER BY id ASC)"`, `compression: "ZSTD"`
+        - `columns` (18 colonnes exactes) :
+          `id` (`BIGINT`), `ts_utc` (`VARCHAR`), `elapsed_s` (`DOUBLE`), `stage_id` (`VARCHAR`), `stage_name` (`VARCHAR`), `sub_step` (`VARCHAR`), `etl_cpu_pct` (`DOUBLE`), `etl_ram_mb` (`DOUBLE`), `valhalla1_cpu_pct` (`DOUBLE`), `valhalla1_ram_mb` (`DOUBLE`), `valhalla2_cpu_pct` (`DOUBLE`), `valhalla2_ram_mb` (`DOUBLE`), `temp_spill_files` (`BIGINT`), `temp_spill_mb` (`DOUBLE`), `stage_out_files` (`BIGINT`), `progress_done` (`BIGINT`), `progress_total` (`BIGINT`), `rate_req_s` (`DOUBLE`).
+     2. `contract_id: "telemetry_events"` :
+        - `executor: "core.telemetry_docker"`, `theme: "telemetry"`, `type: "telemetry_events"`, `file_pattern: "logs/telemetry_events.parquet"`
+        - `metadata`: `target_crs: "None"`, `geometry: "None (Tabular 100% Flat Parquet ZSTD Structured Execution Events)"`, `cardinality: "1:1 per logged execution event (ORDER BY id ASC)"`, `compression: "ZSTD"`
+        - `columns` (7 colonnes exactes) :
+          `id` (`BIGINT`), `ts_utc` (`VARCHAR`), `elapsed_s` (`DOUBLE`), `stage_id` (`VARCHAR`), `level` (`VARCHAR`), `logger_name` (`VARCHAR`), `message` (`VARCHAR`).
+2. **Exposer les accesseurs dans [`core/parquet_contracts.py`](file:///app/core/parquet_contracts.py) (`[196/350L]`, `# VERSION ID: 50` $\to$ `51`)** :
+   - Ajouter sur `ParquetContractValidator` :
+     ```python
+     @classmethod
+     def get_telemetry_heartbeats_contract(cls) -> Dict[str, str]:
+         return cls._get_contract("telemetry_heartbeats")
 
-2. **Proposition B.2 — `[META-BUDGET-PREFLIGHT]`** :
-   - **Statut** : **`APPROUVÉ & ADAPTÉ` (avec prise en compte de la contrainte `N_DEF <= 4` des mixins et de `EXPECTED_MIXIN_SUBDIRS`)**.
-   - **Intégration Exacte** :
-     - Dans `geo-etl` (`v1.57`), l'audit de `tmp/repo_tree.txt` montre que plusieurs fichiers critiques sont déjà à `>= 85 %` de leur plafond fractal (`PROD >= 298/350L`, `SQL >= 102/120L`, `TOOL/TEST >= 213/250L`) :
-       - `.py` `PROD` (`>= 298 / 350L`) : `core/logic_route_valhalla_sparse_res11.py` (`345 / 350`), `core/telemetry_docker.py` (`337 / 350`), `core/logic_probe_regional_macro_routes.py` (`323 / 350`).
-       - `.py` `TOOL` (`>= 213 / 250L`) : `tools/agy_run.py` (`248 / 250`), `tools/mixins/night_auditor/mixin_night_om_runner.py` (`234 / 250`), `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py` (`232 / 250`), `tools/mixins/audit_workspace/mixin_stem_ast_auditor.py` (`219 / 250`), `tools/mixins/export_codebase/mixin_tree_walker.py` (`214 / 250`).
-       - `.sql` (`>= 102 / 120L`) : **21 fichiers SQL sur 39** sont entre `102 / 120L` et `118 / 120L` (dont `01_targets_0d_and_hygiene.sql` à `118 / 120`, `02_reachable_counts.sql` à `117 / 120`, `03_tt_matrix_pivot.sql` à `117 / 120`, `02_buildings_addresses_pois_links.sql` à `117 / 120`, `01_macro_parents_and_targets.sql` à `116 / 120`).
-     - **Adaptation indispensable de la règle** :
-       - Lorsqu'un fichier cible est à `>= 85 %` de son plafond (`NEAR`), vérifier simultanément dans `tmp/repo_tree.txt` (ou via `make budget`) :
-         1. Pour un `.py` de `core/logic_<stage_id>.py` : si le mixin de l'étape `core/mixins/<stage_id>/mixin_*.py` dispose encore d'un slot de méthode (`N_DEF < 4` et `NL < 298L`), déporter une méthode privée vers ce mixin ; si le mixin est déjà à `4 def` (ex. `ValhallaSparseAuditMixin` est à `4 def` et `270 / 350L`, mais `MacroRoutesAuditMixin` est à `3 def` et `180 / 350L`), imposer une **factorisation à iso-lignes** (ou l'ajout d'un second micro-mixin `mixin_*.py` dans le **même** sous-dossier `core/mixins/<stage_id>/` déjà autorisé par `EXPECTED_MIXIN_SUBDIRS`).
-         2. Pour un `.sql` à `>= 102 / 120L` : imposer soit une édition strictement à iso-lignes, soit l'extraction d'une étape SQL vers un fichier numéroté dans le **même** répertoire `core/sql/<stage_id>/` (aucun nouveau dossier SQL n'étant requis).
+     @classmethod
+     def get_telemetry_events_contract(cls) -> Dict[str, str]:
+         return cls._get_contract("telemetry_events")
+     ```
+3. **Reconnaissance du contrat transverse dans [`tools/mixins/audit_workspace/mixin_exception_sig_auditor.py`](file:///app/tools/mixins/audit_workspace/mixin_exception_sig_auditor.py#L122-L140) (`[232/250L | def=3/4]`, `# VERSION ID: 05` $\to$ `06`)** :
+   - Dans `collect_traceability_graph_issues` (lignes 124-139) :
+     - Autoriser `c_stem == "telemetry"` (`if c_stem not in dag_pos and c_stem != "telemetry":`) ;
+     - Autoriser `ex_sid in ("telemetry", "core.telemetry_docker")` (`if ex_sid and ex_sid not in dag_pos and ex_sid not in ("telemetry", "core.telemetry_docker"):`) et n'enregistrer dans `pq_producers` que si `ex_sid in dag_pos` (`if fp and "*" not in fp and "{" not in fp and ex_sid in dag_pos:`).
+   - Conserver l'édition à iso-lignes (`<= 234/250L`).
 
-3. **Proposition B.3 — `[META-DRY-BENCHMARK]`** :
-   - **Statut** : **`ADAPTÉ` (Ciblé sur les OM de Performance SQL / Routage Valhalla & Strictement en Lecture Seule en Phase `inv`)**.
-   - **Intégration Exacte** :
-     - En phase `inv`, l'agent est en mode lecture seule sur le dépôt. Le micro-benchmark pré-OM doit donc être exécuté **exclusivement en mémoire** (`duckdb.connect(':memory:')` ou `make sql-probe stage=<stage_id> --sample-blocks 5`) en lisant en lecture seule les fichiers `.parquet` de la dernière Time Capsule `data/runs/ISO_*` sur un échantillon de `5` à `10` `block_res8` réels, sans modifier aucun fichier du dépôt ni lancer de run ETL complet en phase `inv`.
-     - Restreindre cette exigence aux seuls OM touchant la performance SQL (`core/sql/`), les UDFs PyArrow (`core/udfs/`) ou le routage Valhalla (`stages 35..38, 52`), afin de ne pas gaspiller de tokens sur les OM documentaires, DevEx ou de configuration.
+### 1.2. Sink Parquet Atomique ZSTD (`core/utils/logging/parquet_telemetry_sink.py`) & Filtre Compact (`cli_log_formatters.py`)
+1. **Créer `core/utils/logging/parquet_telemetry_sink.py` (`<= 180L / 350L`, `# VERSION ID: 01`, strictement `1 <= count(def) <= 4` sur `ast.walk(tree)`)** :
+   - **Attention contrainte AST `[GLOBAL-ARC-31]`** : tout micro-module sous `core/utils/<pkg>/*.py` est contrôlé par `collect_stem_and_mixin_ast_issues` et doit avoir **`1 <= len(u_defs) <= 4` sur `ast.walk(u_tree)` (zéro fonction imbriquée, zéro méthode superflue)**.
+   - Définir les schémas PyArrow explicites alignés à 100 % sur `config/contracts/contract_telemetry.yaml` :
+     - `_HEARTBEAT_SCHEMA = pa.schema([("id", pa.int64()), ("ts_utc", pa.string()), ("elapsed_s", pa.float64()), ("stage_id", pa.string()), ("stage_name", pa.string()), ("sub_step", pa.string()), ("etl_cpu_pct", pa.float64()), ("etl_ram_mb", pa.float64()), ("valhalla1_cpu_pct", pa.float64()), ("valhalla1_ram_mb", pa.float64()), ("valhalla2_cpu_pct", pa.float64()), ("valhalla2_ram_mb", pa.float64()), ("temp_spill_files", pa.int64()), ("temp_spill_mb", pa.float64()), ("stage_out_files", pa.int64()), ("progress_done", pa.int64()), ("progress_total", pa.int64()), ("rate_req_s", pa.float64())])`
+     - `_EVENT_SCHEMA = pa.schema([("id", pa.int64()), ("ts_utc", pa.string()), ("elapsed_s", pa.float64()), ("stage_id", pa.string()), ("level", pa.string()), ("logger_name", pa.string()), ("message", pa.string())])`
+   - Maintenir en mémoire sous `_TELEMETRY_LOCK = threading.RLock()` :
+     - `_HEARTBEAT_BUFFER: List[Dict[str, Any]] = []`
+     - `_EVENT_BUFFER: List[Dict[str, Any]] = []`
+     - `_SINK_STATE: Dict[str, Any] = {"run_dir": None, "t0": 0.0, "last_flush_ts": 0.0, "stage_id": "GLOBAL"}`
+   - Implémenter **exactement 4 `def`** (zéro `def` imbriqué) :
+     1. `def flush_telemetry_parquets(run_dir: Optional[Path] = None, force: bool = False) -> Tuple[Optional[Path], Optional[Path]]:`
+        - Résout `target_dir = run_dir or _SINK_STATE.get("run_dir")`. Si `target_dir is None`, retourne `(None, None)`.
+        - Sous `_TELEMETRY_LOCK`, si `not force and (time.time() - float(_SINK_STATE.get("last_flush_ts", 0.0))) < 10.0`, retourne `(target_dir / "logs" / "telemetry_heartbeats.parquet", target_dir / "logs" / "telemetry_events.parquet")`.
+        - Crée `logs_dir = target_dir / "logs"` (`logs_dir.mkdir(parents=True, exist_ok=True)`).
+        - Construit `hb_table = pa.Table.from_pylist(list(_HEARTBEAT_BUFFER), schema=_HEARTBEAT_SCHEMA)` et `ev_table = pa.Table.from_pylist(list(_EVENT_BUFFER), schema=_EVENT_SCHEMA)`.
+        - Écrit atomiquement via fichiers temporaires dans `logs_dir` (`tmp_hb = logs_dir / f".tmp_hb_{os.getpid()}_{threading.get_ident()}.parquet"` $\to$ `pq.write_table(hb_table, tmp_hb, compression="zstd")` $\to$ `os.replace(tmp_hb, logs_dir / "telemetry_heartbeats.parquet")`, idem pour `telemetry_events.parquet`), met à jour `_SINK_STATE["last_flush_ts"] = time.time()`, et retourne `(hb_path, ev_path)`.
+     2. `def init_telemetry_parquet_sink(run_dir: Path) -> Path:`
+        - Sous `_TELEMETRY_LOCK`, si `_SINK_STATE.get("run_dir") != run_dir` ou si `not (run_dir / "logs" / "telemetry_heartbeats.parquet").is_file()`, réinitialise `_HEARTBEAT_BUFFER.clear()`, `_EVENT_BUFFER.clear()`, `_SINK_STATE.update({"run_dir": run_dir, "t0": time.time(), "last_flush_ts": 0.0, "stage_id": "GLOBAL"})`, appelle `flush_telemetry_parquets(run_dir, force=True)`, et retourne `run_dir / "logs" / "telemetry_heartbeats.parquet"`.
+     3. `def append_heartbeat_row(row: Dict[str, Any], run_dir: Optional[Path] = None, force_flush: bool = False) -> None:`
+        - Sous `_TELEMETRY_LOCK`, si `run_dir is not None and _SINK_STATE.get("run_dir") != run_dir`: initialise `_SINK_STATE["run_dir"] = run_dir` (et vide les buffers si c'est un nouveau `run_dir`, ou recharge les lignes existantes si `telemetry_heartbeats.parquet` existe déjà dans `run_dir` via `pq.read_table(hb_path).to_pylist()` pour permettre des appels unitaires successifs sur un même `run_dir` !).
+        - Assigne `row["id"] = len(_HEARTBEAT_BUFFER) + 1`, ajoute `row` à `_HEARTBEAT_BUFFER`, et appelle `flush_telemetry_parquets(run_dir, force=force_flush or str(row.get("sub_step", "")) in ("STAGE_START", "STAGE_END"))`.
+     4. `class ParquetRunEventHandler(logging.Handler):` avec uniquement `def emit(self, record: logging.LogRecord) -> None:` (ne pas définir `__init__` pour respecter le plafond `4/4 def`) :
+        - Nettoie les séquences ANSI du message (`re.sub(r"\x1b\[[0-9;]*m", "", record.getMessage()).strip()`). Si le message nettoyé est vide, ignore.
+        - Sous `_TELEMETRY_LOCK`, construit l'événement `{"id": len(_EVENT_BUFFER) + 1, "ts_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"), "elapsed_s": round(max(0.0, time.time() - float(_SINK_STATE.get("t0") or time.time())), 2), "stage_id": str(_SINK_STATE.get("stage_id") or "GLOBAL"), "level": str(record.levelname), "logger_name": str(record.name), "message": clean_msg}`, l'ajoute à `_EVENT_BUFFER`, et appelle `flush_telemetry_parquets(force=(record.levelno >= logging.WARNING or "ETL DAG PIPELINE FINISHED" in clean_msg or "ETL PIPELINE ABORTED" in clean_msg or clean_msg.startswith("✅ [")))`.
+2. **Enrichir [`core/utils/logging/cli_log_formatters.py`](file:///app/core/utils/logging/cli_log_formatters.py) (`[39/350L | def=2/4]` $\to$ `~65/350L | def=3/4`, `# VERSION ID: 01` $\to$ `02`)** :
+   - Ajouter `class ExecutionCompactFilter(logging.Filter):` avec `def filter(self, record: logging.LogRecord) -> bool:` :
+     - Si `record.levelno >= logging.WARNING` : retourne `True` (tout `WARNING` ou `ERROR` est écrit dans `execution_*.log`).
+     - Sinon, nettoie les codes ANSI et espaces de tête de `record.getMessage()` et retourne `True` **uniquement** si le message commence par l'un des préfixes exécutifs :
+       `("🚀 STARTING GEO ETL DAG DISPATCHER", "▶ [", "✅ [", "⏭️", "🎉 ETL DAG PIPELINE FINISHED", "❌ ETL PIPELINE ABORTED CRITICALLY")`.
+3. **Mettre à jour [`core/utils/logging/cli_dag_audit_lines.py`](file:///app/core/utils/logging/cli_dag_audit_lines.py) (`[95/350L | def=2/4]`, `# VERSION ID: 02` $\to$ `03`)** :
+   - Dans `setup_run_logger(run_dir: Path) -> None` :
+     - Retirer des handlers de `root_logger` tout `logging.FileHandler` et tout `ParquetRunEventHandler` existant.
+     - Appeler `init_telemetry_db(run_dir)`.
+     - Créer le `FileHandler` sur `run_dir / f"execution_{run_dir.name}.log"`, lui appliquer `StripANSIFormatter()` **et** `fh.addFilter(ExecutionCompactFilter())`, puis l'attacher à `root_logger`.
+     - Instancier `ev_handler = ParquetRunEventHandler(level=logging.INFO)` et l'attacher à `root_logger`.
+4. **Mettre à jour [`core/utils/logging/__init__.py`](file:///app/core/utils/logging/__init__.py) (`# VERSION ID: 01` $\to$ `02`) et la façade [`core/utils/utils_logging_cli.py`](file:///app/core/utils/utils_logging_cli.py) (`0 def`, `# VERSION ID: 05` $\to$ `06`)** :
+   - Ré-exporter `ExecutionCompactFilter`, `ParquetRunEventHandler`, `append_heartbeat_row`, `flush_telemetry_parquets`, `init_telemetry_parquet_sink`.
 
-4. **Proposition B.4 — `[META-QA-BEFORE-ETL]`** :
-   - **Statut** : **`APPROUVÉ & ADAPTÉ`**.
-   - **Intégration Exacte** :
-     - Formaliser dans `meta_prompt.yaml` (`AUTONOMOUS_QA_TOLLGATE_LOOP`) et `docs/prompts/run.txt` le pipeline de validation séquentiel :
-       `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`) $\to$ smoke-run Fast-Track `make activate aliases="<aliases>" toi=uccle_churchill dataset=uccle_churchill && make etl` $\to$ `make capsule-inspect` (vérification `0 FAIL`, `0 temp_spill` résiduel, bilans 3 conteneurs) $\to$ run provincial/national (`hainaut` / `belgium`) lorsque requis par l'OM.
+### 1.3. Refactorisation Sans SQLite de [`core/telemetry_docker.py`](file:///app/core/telemetry_docker.py) (`[337/350L]` $\to$ `~255/350L`, `# VERSION ID: 10` $\to$ `11`)
+- **Supprimer `import sqlite3`**, `_SQLITE_LOCK`, `_CREATE_HEARTBEATS_SQL`, `_CREATE_HB_IDX_SQL` et `_init_db_unlocked`.
+- Importer `_HEARTBEAT_BUFFER`, `_SINK_STATE`, `_TELEMETRY_LOCK`, `append_heartbeat_row`, `flush_telemetry_parquets`, `init_telemetry_parquet_sink` depuis `core.utils.logging.parquet_telemetry_sink`.
+- **`init_telemetry_db(run_dir: Path) -> Path`** :
+  - Met à jour `_ACTIVE_RUN_DIR = run_dir`, appelle `hb_path = init_telemetry_parquet_sink(run_dir)`, démarre `_ensure_telemetry_daemon()` et retourne `hb_path` (`<run_dir>/logs/telemetry_heartbeats.parquet`).
+- **`record_heartbeat_sqlite(...)` / `record_heartbeat_parquet(...)`** :
+  - Construire le dictionnaire des 17 colonnes de mesures (`ts_utc`, `elapsed_s`, `stage_id`, `stage_name`, `sub_step`, `etl_cpu_pct`, `etl_ram_mb`, `valhalla1_cpu_pct`, `valhalla1_ram_mb`, `valhalla2_cpu_pct`, `valhalla2_ram_mb`, `temp_spill_files`, `temp_spill_mb`, `stage_out_files`, `progress_done`, `progress_total`, `rate_req_s`) et appeler `append_heartbeat_row(row_dict, run_dir=active_run_dir, force_flush=(sub_step in ("STAGE_START", "STAGE_END")))`.
+  - Conserver le nom `record_heartbeat_sqlite` (et exposer `record_heartbeat_parquet = record_heartbeat_sqlite` dans `core/telemetry_docker.py`, `core/utils/execution/__init__.py` et `core/utils/utils_execution.py`) pour la compatibilité des imports existants.
+- **`format_stage_initial_telemetry(stage_id: str, stage_name: str = "", run_dir: Optional[Path] = None) -> str`** :
+  - Met à jour `_ACTIVE_STAGE_CTX.update({"stage_id": stage_id, "stage_name": stage_name or stage_id, "t0": time.time()})` et `_SINK_STATE["stage_id"] = stage_id`.
+  - Enregistre le heartbeat `"STAGE_START"` (`force_flush=True`) et retourne la ligne `🟢 [TELEMETRY START] [{stage_id}] ...`.
+- **`format_stage_summary_telemetry(stage_id: str, stage_name: str = "", run_dir: Optional[Path] = None) -> str`** :
+  - Enregistre le heartbeat `"STAGE_END"` (`force_flush=True`), lit les échantillons de `stage_id` directement depuis `_HEARTBEAT_BUFFER` sous `_TELEMETRY_LOCK` (zéro requête SQLite !), remet `_ACTIVE_STAGE_CTX["stage_id"] = ""` et `_SINK_STATE["stage_id"] = "GLOBAL"`, appelle `flush_telemetry_parquets(active_run_dir, force=True)` et retourne le bloc `📈 [TELEMETRY SUMMARY] [{stage_id}] (samples=...)`.
 
----
+### 1.4. Format Exécutif Compact dans [`core/utils/logging/cli_step_banners.py`](file:///app/core/utils/logging/cli_step_banners.py) & [`core/utils/dag/dag_dispatcher_runner.py`](file:///app/core/utils/dag/dag_dispatcher_runner.py)
+1. **[`core/utils/logging/cli_step_banners.py`](file:///app/core/utils/logging/cli_step_banners.py) (`[49/350L | def=2/4]`, `# VERSION ID: 01` $\to$ `02`)** :
+   - Dans `display_global_execution_plan(main_logger: logging.Logger, run_id: str, run_dir: Path, config: Dict[str, Any]) -> None` :
+     - Calculer le nombre d'étapes actives `active_cnt` dans `config["dag.execution_order"]` et émettre :
+       ```python
+       main_logger.info(
+           f"🚀 {COLOR_BOLD_YELLOW}STARTING GEO ETL DAG DISPATCHER{COLOR_RESET} "
+           f"| Run: {COLOR_CYAN}{run_id}{COLOR_RESET} | Active stages: {active_cnt}"
+       )
+       ```
+     - Les lignes suivantes `format_dag_routing_lines(config, colorize=True)` continuent d'être émises via `main_logger.info(line)` : elles s'affichent en console, sont enregistrées dans `logs/telemetry_events.parquet`, et sont filtrées hors de `execution_*.log` par `ExecutionCompactFilter`.
+2. **[`core/utils/dag/dag_dispatcher_runner.py`](file:///app/core/utils/dag/dag_dispatcher_runner.py) (`[71/350L | def=1/4]`, `# VERSION ID: 03` $\to$ `04`)** :
+   - Importer `time` et `get_stage_dir_name` (depuis `core.utils.dag.dag_stage_paths`) ainsi que `_HEARTBEAT_BUFFER` et `_TELEMETRY_LOCK` (depuis `core.utils.logging.parquet_telemetry_sink`).
+   - Pour chaque étape active :
+     - Calculer `stg_dir_name = get_stage_dir_name(config, dag_id)` (ex. `00_ingest_overture_transit`) et `t0_stg = time.time()`.
+     - Émettre `main_logger.info(f"▶ [{stg_dir_name}] START")` (conservé dans `execution_*.log` et `telemetry_events.parquet`).
+     - Appeler `log_step_context(...)` et `main_logger.info(format_stage_initial_telemetry(dag_id, stage_title, run_dir=run_dir))` (capturés dans `telemetry_events.parquet`, filtrés hors de `execution_*.log`).
+     - Exécuter le module dans `with heartbeat_monitor(stage_title, dag_id, run_dir=run_dir):`.
+     - Appeler `main_logger.info(format_stage_summary_telemetry(dag_id, stage_title, run_dir=run_dir))` (capturé dans `telemetry_events.parquet`, filtré hors de `execution_*.log`).
+     - Extraire depuis `_HEARTBEAT_BUFFER` (sous `_TELEMETRY_LOCK`) pour `r["stage_id"] == dag_id` : `dur_s = time.time() - t0_stg`, `peak_ram = max((float(r["etl_ram_mb"]) for r in stg_rows), default=0.0)`, `v_avg = sum((float(r["valhalla1_cpu_pct"]) + float(r["valhalla2_cpu_pct"])) * 0.5 for r in stg_rows) / max(1, len(stg_rows))` et émettre :
+       ```python
+       main_logger.info(
+           f"✅ [{stg_dir_name}] DONE ({dur_s:.2f}s | geo-etl peak {peak_ram:.1f} MB | v1/v2 avg {v_avg:.1f}%)"
+       )
+       ```
+       *(Note : aucun deux-points après `peak`, de sorte que `grep -c "peak:" execution_*.log` reste strictement égal à `0` !)*
 
-### C. Nouvelles Specs SSOT (`docs/v${VERSION}/yaml/specs/`, plafond `YAML_SPEC <= 45L`)
+### 1.5. Migration 100 % DuckDB Parquet de [`tools/inspect_capsule.py`](file:///app/tools/inspect_capsule.py) (`<= 245/250L`, `# VERSION ID: 01` $\to$ `02`) & [`makefiles/03_qa_release.mk`](file:///app/makefiles/03_qa_release.mk) (`# VERSION ID: 17` $\to$ `18`)
+1. **[`tools/inspect_capsule.py`](file:///app/tools/inspect_capsule.py)** :
+   - **Supprimer `import sqlite3`**.
+   - Remplacer l'inspection SQLite par l'interrogation DuckDB via `get_duckdb_connection(self.config, context_id="inspect_capsule_telemetry")` sur `<run_dir>/logs/telemetry_heartbeats.parquet` et `<run_dir>/logs/telemetry_events.parquet` :
+     - Si `not hb_path.is_file()` : retourner `[], [], [f"[WARN-NO-TELEMETRY-PARQUET] Missing {hb_path.as_posix()}"]` (et `[]` pour les logs d'événements).
+     - **Attention syntaxe SQL DuckDB vs SQLite** : dans la requête R2 (`valhalla_imbalance_ratio`), remplacer le `MAX(1.0, AVG(valhalla1_cpu_pct) + AVG(valhalla2_cpu_pct))` de SQLite par **`GREATEST(1.0, AVG(valhalla1_cpu_pct) + AVG(valhalla2_cpu_pct))`** en DuckDB !
+     - Utiliser des paramètres préparés ou un filtre sûr `WHERE stage_id = ?` avec `[stage_filter]` sur `read_parquet('.../telemetry_heartbeats.parquet')`.
+     - Si `ev_path.is_file()` (`<run_dir>/logs/telemetry_events.parquet`) :
+       - Extraire automatiquement tous les événements où `level IN ('WARNING', 'ERROR', 'CRITICAL')` (filtrés par `stage_id` si `stage_filter` est fourni) et les ajouter à `anomalies` sous la forme `f"[EVENT-{lvl}] {stg} ({logger_name}): {msg}"`.
+       - Si `include_logs=True` (`--logs` en CLI / `logs=1` dans `make capsule-inspect`), exécuter :
+         `SELECT id, ROUND(elapsed_s, 2), stage_id, level, logger_name, message FROM read_parquet('...') [WHERE stage_id = ?] ORDER BY id ASC`, afficher la table ASCII `("ID", "Elapsed_s", "Stage_ID", "Level", "Logger", "Message")` et retourner `"events": event_rows` dans le dictionnaire de résultat de `execute(...)`.
+   - Ajouter l'argument CLI `--logs` (`action="store_true"`) dans `main()` et le paramètre `include_logs: bool = False` dans `execute(...)`.
+2. **[`makefiles/03_qa_release.mk`](file:///app/makefiles/03_qa_release.mk)** :
+   - Mettre à jour la ligne d'aide `help:` de `make capsule-inspect` (`telemetry_*.parquet, Parquets & ASCII alerts ([run=...] [stage=...] [compare=...] [logs=1])`).
+   - Dans la cible `capsule-inspect:`, transmettre `$(if $(filter 1 true TRUE yes,$(logs)),--logs,)`.
 
-1. **Proposition C.1 — `GLOBAL-ARC-51` (`Data-Scale Spatial & Relational Join Guard`)** :
-   - **Statut** : **`APPROUVÉ & ADAPTÉ`**.
-   - **Conception Exacte & Alignement 7 Couches (`[GLOBAL-ARC-30]`)** :
-     - Fichier spec : `docs/v${VERSION}/yaml/specs/global_arc/GLOBAL_ARC_51.yaml` ($\le 25\text{L} \le 45\text{L}$).
-     - `perimeters`: `["GLOBAL"]` (ou les étapes SQL concernées).
-     - `implementation`: `"tools/sql_probe.py, core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql, core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql & core/sql/snap_facade_entities_res12/*.sql"`
-     - `test_binding`: `"test_GLOBAL_ARC_51_spatial_join_guard.py"` (situé dans `tests/global_arc/scale_up/test_GLOBAL_ARC_51_spatial_join_guard.py`, `1 def test_*`, $\le 120\text{L} \le 250\text{L}$).
-     - **Contenu du garde-fou testé par `pytest`** :
-       1. Scan statique/AST de tous les fichiers `core/sql/**/*.sql` interdisant tout `CROSS JOIN` non borné (hors petites constantes `VALUES` ou tables de configuration `tmp_cfg_*`) ;
-       2. Vérification que les requêtes d'appariement spatial origine-cible (`01_unify_targets_and_blocks.sql`, `01_macro_parents_and_targets.sql`, `01_local_nuisances_and_perimeters.sql`, `01_transit_and_land_use_links.sql`, `02_buildings_addresses_pois_links.sql`) appliquent obligatoirement un pré-filtre de partitionnement spatial (`gx`/`gy` par `FLOOR(...)`, `h3_res8`, `h3_res7`, `block_res8` ou `&&` BBOX) et/ou une borne de distance euclidienne carrée `d2 <= {max_*_d2}` ;
-       3. Validation dynamique via `SqlProbeTool` (`tools/sql_probe.py`) confirmant l'absence de `CROSS_PRODUCT` non borné dans le plan `EXPLAIN` DuckDB.
-     - **Règle de synchronisation `[GLOBAL-ARC-30]`** : taguer `[GLOBAL-ARC-51]` dans `tools/sql_probe.py` et `tests/global_arc/scale_up/test_GLOBAL_ARC_51_spatial_join_guard.py` pour satisfaire `test_GLOBAL_ARC_30_test_binding_sync.py` (`unreferenced_specs == []`).
+### 1.6. Assainissement de [`meta_prompt.yaml`](file:///app/meta_prompt.yaml) (`# VERSION ID: 24` $\to$ `25`) & Alignement des Prompts (`docs/prompts/inv.txt`, `docs/prompts/run.txt`)
+1. **[`meta_prompt.yaml`](file:///app/meta_prompt.yaml) (`# VERSION ID: 25`)** :
+   - **`document.description`** : retirer toute mention de `la refonte en 8 OM` (`"Directives absolues pour l'agent agy CLI sur tuxedo2. Ce fichier verrouille une session mono-modèle (Argon + High) pour préserver le KV-Cache et régit l'exécution directe in-place sur le disque du projet GEO ETL."`).
+   - **Purge & Fusion des directives** :
+     - Supprimer `FAST_TRACK_8_OM_EXECUTION` et `CQRS_QA_HANDOFF`.
+     - Fusionner et harmoniser `DIRECT_DISK_EDIT_ZERO_PLACEHOLDER`, `AUTONOMOUS_QA_TOLLGATE_LOOP` et `META_QA_BEFORE_ETL` pour prescrire la séquence `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`), suivie d'un smoke-run `make etl` (et `make activate` uniquement si le périmètre d'étapes ou le TOI doit être changé) puis `make capsule-inspect`.
+     - Standardiser le livrable unique : **`tmp/audit_report_<slug>.md`** (supprimer la variante `tmp/report_<slug>.md` dans `SYSTEMATIC_MD_REPORT_ON_AGY_RUN` et `run_audit_protocol.mandatory_deliverable`).
+   - **Nouvelle section racine `telemetry_parquet_contracts`** :
+     - Documenter explicitement `contract_file: "config/contracts/contract_telemetry.yaml"` et le schéma complet (nom, chemin `data/runs/ISO_*/logs/telemetry_*.parquet`, compression `ZSTD`, tri `ORDER BY id ASC`, rôle et liste exacte des colonnes typées) des 2 tables `telemetry_heartbeats` (18 colonnes) et `telemetry_events` (7 colonnes).
+   - **Mise à jour de `META_TELEMETRY_FIRST`, `META_PARQUET_METADATA_ONLY` et `run_audit_protocol`** :
+     1. `[META-TELEMETRY-FIRST]` : exécuter `make capsule-inspect` (qui interroge `logs/telemetry_heartbeats.parquet` et `logs/telemetry_events.parquet` via DuckDB) en tout premier lors de tout audit de run ; la lecture de `<run_dir>/execution_*.log` (désormais compact, `< 90` lignes) est explicitement autorisée **après** `make capsule-inspect`.
+     2. `[META-PARQUET-METADATA-ONLY]` : interdire `SELECT *` et `SUMMARIZE` sur les GeoParquet de données (`<idx>_<stage>/*.parquet`) au profit de `parquet_metadata()` / `parquet_file_metadata()`, tout en **autorisant explicitement** les requêtes SQL DuckDB directes (`SELECT *`) sur `logs/telemetry_heartbeats.parquet`, `logs/telemetry_events.parquet` et `<idx>_<stage>/reports/audit_*.parquet`.
+   - **Mise à jour de `FRACTAL_NEAR_CEILING_ISO_LINE_EDIT` dans `known_pitfalls`** :
+     - Citer les fichiers SQL réellement proches du plafond de `120L` : `01_targets_0d_and_hygiene.sql` (`118/120L`), `02_reachable_counts.sql` (`117/120L`), `03_tt_matrix_pivot.sql` (`117/120L`), `02_buildings_addresses_pois_links.sql` (`117/120L`) et `01_macro_parents_and_targets.sql` (`116/120L`).
+   - **Compatibilité `test_TOOL_DEVEX_04_ssot_and_fractal_limits.py`** : conserver les clés racines `ast_symbol_tree_guide`, `spec_routing_index`, `run_audit_protocol`, `known_pitfalls` (avec `len(known_pitfalls) >= 9`).
+2. **[`docs/prompts/inv.txt`](file:///app/docs/prompts/inv.txt) & [`docs/prompts/run.txt`](file:///app/docs/prompts/run.txt)** :
+   - Aligner `[META-TELEMETRY-FIRST]` et `[META-PARQUET-METADATA-ONLY]` sur `logs/telemetry_heartbeats.parquet` et `logs/telemetry_events.parquet` (requêtables en `SELECT *` au même titre que `<idx>_<stage>/reports/audit_*.parquet`), et utiliser exclusivement `tmp/audit_report_{OM_SLUG}.md` dans `docs/prompts/run.txt`.
 
-2. **Proposition C.2 — `REG-VAL-09` (`Modal Reachability Bounding & Matrix Coalescing`)** :
-   - **Statut** : **`APPROUVÉ & ADAPTÉ`**.
-   - **Conception Exacte & Alignement 7 Couches (`[GLOBAL-ARC-30]`)** :
-     - Fichier spec : `docs/v${VERSION}/yaml/specs/reg/REG_VAL_09.yaml` ($\le 25\text{L} \le 45\text{L}$).
-     - `perimeters`: `["route_valhalla_sparse_res11", "probe_regional_macro_routes"]`.
-     - `implementation`: `"config/ini/route_valhalla_sparse_res11.ini, config/ini/probe_regional_macro_routes.ini, core/logic_route_valhalla_sparse_res11.py, core/logic_probe_regional_macro_routes.py, core/mixins/probe_regional_macro_routes/mixin_macro_routes_audit.py, core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql & core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql"`
-     - `test_binding`: `"test_REG_VAL_09_modal_bounds_and_coalescing.py"` (situé dans `tests/reg/valhalla/test_REG_VAL_09_modal_bounds_and_coalescing.py`, `1 def test_*`, $\le 140\text{L} \le 250\text{L}$).
-     - **Invariants verrouillés par le contrat et le test** :
-       1. Présence et application effective des plafonds euclidiens modaux `max_walk_euclid_m` (`4500.0` / `5000.0`), `max_bike_euclid_m` (`5500.0` / `6000.0`) et `max_auto_euclid_m` (`12000.0`) convertis en bornes carrées $d^2 \le d_{\max}^2$ (`max_walk_d2`, `max_bike_d2`, `max_auto_d2`) ;
-       2. Coalescing des blocs en requêtes HTTP `/sources_to_targets` par `(h3_res7, mode)` (Stage 35) et `(h3_res6, mode)` (Stage 36) avec filtrage strict post-matrice `allowed_tgts = s_item[3]` (`frozenset`) empêchant toute fuite d'arêtes hors du bloc d'origine ;
-       3. Calcul du pas dynamique `eff_src_step = max(1, max(src_step, min(len(sources), (src_step * tgt_step) // max(1, len(t_chunk)))))` maximisant la taille des lots envoyés aux 2 conteneurs Valhalla en Round-Robin.
-
-3. **Proposition C.3 — `TOOL-DEVEX-05` (`Embedded Capsule Telemetry Contract`) $\to$ Renommée en `TOOL-DEVEX-06` (`Time Capsule Forensics Inspector, SQL Plan Probe & Dirty Budget CLI`)** :
-   - **Statut** : **`ADAPTÉ` (Correction d'une collision critique d'ID SSOT avec `TOOL-DEVEX-05` existant et déduplication vis-à-vis de `GLOBAL-ARC-46`)**.
-   - **Justification Factuelle** :
-     - Dans le dépôt actuel (`v1.57`), **`docs/v1.57/yaml/specs/tool/TOOL_DEVEX_05.yaml` existe déjà** et porte sur `Spatial BBOX Inclusion Guardrail (toi <= dataset) in make activate` (lié à `test_TOOL_DEVEX_05_activate_toi_dataset_bounds.py`).
-     - Par ailleurs, le schéma SQLite WAL `<run_dir>/logs/telemetry.sqlite` (table `heartbeats` à 18 colonnes, index `idx_heartbeats_stage_ts`, collecte 3 conteneurs `geo-etl`, `valhalla`, `valhalla-2`, compteurs `temp_spill_files`, `temp_spill_mb`, `stage_out_files` et bilans `min/max/mean/std`) est **déjà spécifié et verrouillé dans `GLOBAL-ARC-46`** (`docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_46.yaml` et `test_GLOBAL_ARC_46_no_psutil_telemetry.py`).
-   - **Conception Exacte de `TOOL-DEVEX-06`** :
-     - Créer `docs/v${VERSION}/yaml/specs/tool/TOOL_DEVEX_06.yaml` (`spec_id: "TOOL-DEVEX-06"`, $\le 25\text{L} \le 45\text{L}$) dédié aux outils forensiques consommateurs de la Time Capsule et des garde-fous pré-run :
-       - `tools/inspect_capsule.py` (`make capsule-inspect`), consommateur en lecture seule de `logs/telemetry.sqlite` (`[GLOBAL-ARC-46]`), des métadonnées GeoParquet et des alertes ASCII ;
-       - `tools/sql_probe.py` (`make sql-probe`), sonde `EXPLAIN` / `EXPLAIN ANALYZE` DuckDB ;
-       - `tools/audit_fractal.py --dirty` (`make budget`), contrôle pré-édition `< 0,15 s` des budgets `[NL / MAXL]` et `[N_DEF / MAX_DEF]`.
-     - Lier `TOOL-DEVEX-06` au test unitaire `tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py` (`1 def test_*`, $\le 180\text{L} \le 250\text{L}$).
-
----
-
-## 2. Chantier 2 — Schéma d'Intégration Forensique avec `logs/telemetry.sqlite` (Lot 13) & Validation sur la Time Capsule Réelle
-
-Dans la Section 2 de **`tmp/audit_report_lot14_agy_forensics_guardrails.md`**, documenter l'architecture exacte d'exploitation de `<run_dir>/logs/telemetry.sqlite` par `tools/inspect_capsule.py` et par l'agent AGY, et **exécuter en phase `run` les 4 requêtes canoniques ci-dessous sur la Time Capsule réelle du Lot 13 (`data/runs/ISO_20261119T154702_2026-10-21.0_uccle_churchill_uccle_churchill/logs/telemetry.sqlite`)** pour inclure leurs résultats réels dans le rapport :
-
-1. **Requête Canonique R1 — Profil Temporel & CPU/RAM (`min/max/mean/std`) des 3 Conteneurs par Étape (`00` $\to$ `52`)** :
-   ```sql
-   SELECT
-       MIN(id) AS first_id,
-       stage_id,
-       COUNT(*) AS samples,
-       ROUND(MAX(elapsed_s), 2) AS duration_s,
-       ROUND(MIN(etl_cpu_pct), 1) AS etl_cpu_min,
-       ROUND(MAX(etl_cpu_pct), 1) AS etl_cpu_max,
-       ROUND(AVG(etl_cpu_pct), 1) AS etl_cpu_avg,
-       ROUND(MIN(etl_ram_mb), 1) AS etl_ram_min,
-       ROUND(MAX(etl_ram_mb), 1) AS etl_ram_max,
-       ROUND(AVG(valhalla1_cpu_pct), 1) AS v1_cpu_avg,
-       ROUND(MAX(valhalla1_ram_mb), 1) AS v1_ram_max,
-       ROUND(AVG(valhalla2_cpu_pct), 1) AS v2_cpu_avg,
-       ROUND(MAX(valhalla2_ram_mb), 1) AS v2_ram_max,
-       MAX(temp_spill_files) AS max_spill_files,
-       ROUND(MAX(temp_spill_mb), 2) AS max_spill_mb,
-       MAX(stage_out_files) AS out_files
-   FROM heartbeats
-   GROUP BY stage_id
-   ORDER BY first_id ASC;
-   ```
-2. **Requête Canonique R2 — Détection des Goulots d'Étranglement Sous-Étapes (`sub_step`), Débits HTTP Valhalla (`rate_req_s`) & Déséquilibre Round-Robin (`valhalla` vs `valhalla-2`)** :
-   ```sql
-   SELECT
-       stage_id,
-       sub_step,
-       COUNT(*) AS ticks,
-       ROUND(MAX(elapsed_s), 2) AS sub_elapsed_s,
-       ROUND(MAX(etl_ram_mb), 1) AS peak_etl_ram_mb,
-       ROUND(AVG(valhalla1_cpu_pct), 1) AS v1_cpu_avg,
-       ROUND(AVG(valhalla2_cpu_pct), 1) AS v2_cpu_avg,
-       ROUND(
-           ABS(AVG(valhalla1_cpu_pct) - AVG(valhalla2_cpu_pct))
-           / MAX(1.0, AVG(valhalla1_cpu_pct) + AVG(valhalla2_cpu_pct)),
-           3
-       ) AS valhalla_imbalance_ratio,
-       MAX(progress_done) AS done,
-       MAX(progress_total) AS total,
-       ROUND(AVG(rate_req_s), 2) AS avg_req_s,
-       ROUND(MAX(rate_req_s), 2) AS peak_req_s
-   FROM heartbeats
-   WHERE sub_step NOT IN ('STAGE_START', 'STAGE_END')
-   GROUP BY stage_id, sub_step
-   ORDER BY sub_elapsed_s DESC, MIN(id) ASC;
-   ```
-3. **Requête Canonique R3 — Détection Automatique d'Anomalies (`temp_spill_mb`, Fuite de `temp_spill` post-étape, Pics RAM $> 80\text{ %}$ de la limite, Saturation/Asymétrie Valhalla)** :
-   ```sql
-   SELECT
-       stage_id,
-       sub_step,
-       ts_utc,
-       etl_ram_mb,
-       temp_spill_files,
-       temp_spill_mb,
-       valhalla1_cpu_pct,
-       valhalla2_cpu_pct,
-       rate_req_s
-   FROM heartbeats
-   WHERE temp_spill_mb > 0.0
-      OR (sub_step = 'STAGE_END' AND temp_spill_files > 0)
-      OR etl_ram_mb > 12288.0
-   ORDER BY id ASC;
-   ```
-4. **Requête Canonique R4 — Inventaire Rapide $O(1)$ des GeoParquet de la Time Capsule via `parquet_metadata`** :
-   - Exécuter sous DuckDB une requête d'agrégation sur `data/runs/ISO_20261119T154702_2026-10-21.0_uccle_churchill_uccle_churchill/**/*.parquet` (hors `reports/audit_*.parquet`) pour démontrer l'extraction en $< 50\text{ ms}$ du nombre de fichiers, lignes, row groups et taille compressée par étape.
-
----
-
-## 3. Chantier 3 — Propositions Additionnelles d'AGY Classées par ROI (Retours d'Expérience Lots 9 à 13)
-
-Dans la Section 3 de **`tmp/audit_report_lot14_agy_forensics_guardrails.md`**, formuler et détailler **5 propositions additionnelles à haut ROI** identifiées lors des sessions `inv` et `run` des Lots 9 à 13 :
-
-1. **`[AGY-PROP-01]` (ROI #1 — Gain de Tokens `~85 %` en Validation Post-Run) : Mode Différentiel Inter-Capsules (`make capsule-inspect run=<ISO_new> compare=<ISO_ref>`) intégré à `tools/inspect_capsule.py`** :
-   - Compare automatiquement deux runs (`ISO_ref` vs `ISO_new`) en joignant leurs bases `logs/telemetry.sqlite` et leurs métadonnées Parquet (`parquet_metadata`), et affiche uniquement les deltas significatifs ($\Delta \text{duration\_s}$, $\Delta \text{peak\_ram\_mb}$, $\Delta \text{rows} \neq 0$, nouvelles alertes `WARN`/`FAIL`). Évite à l'agent de charger deux jeux de rapports dans sa fenêtre de contexte.
-2. **`[AGY-PROP-02]` (ROI #2 — Prévention des Régressions Silencieuses de Débit Valhalla) : Garde-fou Forensique d'Équilibre Dual-Valhalla (`valhalla_imbalance_ratio <= 0.25`) & Surveillance `temp_spill` Résiduel dans `inspect_capsule.py`** :
-   - Signale automatiquement un `[WARN-VALHALLA-ASYMMETRY]` si l'une des deux instances (`valhalla` ou `valhalla-2`) traite $< 35\text{ %}$ de la charge CPU cumulée lors des étapes `35_route_valhalla_sparse_res11` ou `36_probe_regional_macro_routes`, et un `[FAIL-TEMP-SPILL-LEAK]` si `temp_spill_files > 0` sur un enregistrement `sub_step = 'STAGE_END'` (`[GLOBAL-ARC-23]`).
-3. **`[AGY-PROP-03]` (ROI #3 — Zéro Échec `[FRACTAL CEILING]` / `[MIXIN AST]` en Boucle `check-q`) : Radar Prédictif des Fichiers `NEAR >= 85 %` & Compteur AST `N_DEF` dans `make budget` (`tools/audit_fractal.py --dirty`)** :
-   - Enrichit `tools/audit_fractal.py --dirty` pour afficher en `< 0,15 s` :
-     1. Les fichiers modifiés (`git status --porcelain`) avec `[NL / MAXL]`, marge `MAXL - NL`, **`[N_DEF / MAX_DEF]`** (`ast.walk`) et validation de l'en-tête 2 lignes (`# path` + `# VERSION ID: XX`) ;
-     2. Un bandeau compact des fichiers du périmètre situés en zone `NEAR >= 85 %` (les 3 fichiers `.py` `PROD >= 298L` et les 21 fichiers `.sql >= 102L`), rappelant immédiatement l'obligation d'édition à iso-lignes avant même de lancer `make check-q`.
-4. **`[AGY-PROP-04]` (ROI #4 — Gain de Temps & Prévention d'OOM sur Runs Provinciaux/Nationaux) : Échantillonneur Déterministe `--sample-blocks <K>` dans `tools/sql_probe.py`** :
-   - Permet de tester n'importe quel script `core/sql/<stage_id>/*.sql` non seulement à vide (`EXPLAIN`), mais aussi en `EXPLAIN ANALYZE` réel sur les $K$ blocs `h3_res8` les plus denses (`ORDER BY n_origins DESC LIMIT K`, ex. $K=5$) extraits en lecture seule de la dernière Time Capsule `data/runs/ISO_*`, sous plafond strict `SET memory_limit='4GB'`. Fournit en `< 3 s` le temps réel par bloc et la cardinalité exacte des CTE intermédiaires avant de lancer un run `hainaut` ou `belgium` de `25 min`.
-5. **`[AGY-PROP-05]` (ROI #5 — Économie de Contexte KV-Cache) : Règle Meta-Prompt `[META-PARQUET-METADATA-ONLY]` & `[META-NO-SAMPLES-TXT-SCAN]` dans `meta_prompt.yaml`** :
-   - Interdit formellement à l'agent d'exécuter `SELECT *` ou `SUMMARIZE` complet sur les gros GeoParquet ou de lire les 43 sous-rapports `*_samples.txt` lors d'un audit global ; impose l'usage de `parquet_metadata()` / `parquet_schema()` (intégrés dans `tools/inspect_capsule.py`) et la lecture ciblée des seuls rapports `audit_*.txt`.
-
----
-
-## 4. Chantier 4 — Plan d'Implémentation Complet Prêt à l'Emploi pour le Lot 15 (`lot15_forensics_tools_and_guardrails`)
-
-Dans la Section 4 de **`tmp/audit_report_lot14_agy_forensics_guardrails.md`**, fournir le plan d'exécution chirurgical du **Lot 15** prêt à être copié dans `prompt_initio.txt`, incluant :
-
-1. **Table Exacte des 15 Fichiers Cibles du Lot 15 avec Budgets `[NL / MAXL]` Actuels et Projetés** :
-   - `tools/inspect_capsule.py` : `[CREATE | 0 -> ~215 / 250]`, `# VERSION ID: 01`, `class InspectCapsuleTool(BaseCLITool)` (`4 def` : `resolve_run_dir`, `inspect_telemetry_sqlite`, `inspect_parquets_and_reports`, `execute` + `main`), tags `[GLOBAL-ARC-46]`, `[TOOL-DEVEX-06]`.
-   - `tools/sql_probe.py` : `[CREATE | 0 -> ~220 / 250]`, `# VERSION ID: 01`, `class SqlProbeTool(BaseCLITool)` (`4 def` : `_bind_capsule_params`, `audit_static_sql_joins`, `probe_sql_explain`, `execute` + `main`), tags `[GLOBAL-ARC-51]`, `[TOOL-DEVEX-06]`.
-   - `tools/audit_fractal.py` : `[MODIFY IN-PLACE | 94 -> ~135 / 250]`, `# VERSION ID: 01 -> 02`, ajout des arguments CLI `--dirty` et `--files`.
-   - `tools/mixins/audit_fractal/mixin_workspace_scanner.py` : `[MODIFY IN-PLACE | 71 -> ~125 / 250]`, `# VERSION ID: 01 -> 02` (`2 def -> 3 def <= 4`), ajout de `compute_ast_def_budget()` et du filtre `dirty_only` / `files_filter`.
-   - `tools/mixins/audit_fractal/mixin_ascii_table_renderer.py` : `[MODIFY IN-PLACE | 55 -> ~85 / 250]`, `# VERSION ID: 01 -> 02` (`1 def -> 2 def <= 4`), affichage de la colonne `DEFS [N/MAX]` et du résumé `DIRTY / NEAR >= 85%`.
-   - `makefiles/03_qa_release.mk` : `[MODIFY IN-PLACE | 119 -> ~138 / -]`, `# VERSION ID: 16 -> 17`, ajout des 3 cibles `.PHONY` : `capsule-inspect`, `sql-probe`, `budget`.
-   - `meta_prompt.yaml` : `[MODIFY IN-PLACE | 147 -> ~172 / -]`, `# VERSION ID: 23 -> 24`, ajout des règles `[META-TELEMETRY-FIRST]`, `[META-BUDGET-PREFLIGHT]`, `[META-DRY-BENCHMARK]`, `[META-QA-BEFORE-ETL]`, `[META-PARQUET-METADATA-ONLY]` et référencement de `GLOBAL-ARC-51`, `REG-VAL-09`, `TOOL-DEVEX-06` dans `spec_routing_index`.
-   - `docs/prompts/inv.txt` : `[MODIFY IN-PLACE | 14 -> ~20 / -]`, intégration concise de `[META-TELEMETRY-FIRST]`, `[META-BUDGET-PREFLIGHT]` et `[META-DRY-BENCHMARK]`.
-   - `docs/prompts/run.txt` : `[MODIFY IN-PLACE | 18 -> ~24 / -]`, intégration concise de `[META-QA-BEFORE-ETL]` (`make budget` + `make check-q` + `make capsule-inspect`).
-   - `docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_51.yaml` : `[CREATE | 0 -> ~14 / 45]`, `# VERSION ID: 01`, `spec_id: GLOBAL-ARC-51`, `test_binding: test_GLOBAL_ARC_51_spatial_join_guard.py`.
-   - `docs/v1.57/yaml/specs/reg/REG_VAL_09.yaml` : `[CREATE | 0 -> ~15 / 45]`, `# VERSION ID: 01`, `spec_id: REG-VAL-09`, `test_binding: test_REG_VAL_09_modal_bounds_and_coalescing.py`.
-   - `docs/v1.57/yaml/specs/tool/TOOL_DEVEX_06.yaml` : `[CREATE | 0 -> ~14 / 45]`, `# VERSION ID: 01`, `spec_id: TOOL-DEVEX-06`, `test_binding: test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py`.
-   - `tests/global_arc/scale_up/test_GLOBAL_ARC_51_spatial_join_guard.py` : `[CREATE | 0 -> ~95 / 250]`, `# VERSION ID: 01`, `1 def test_GLOBAL_ARC_51_spatial_and_relational_join_guard(self) -> None`.
-   - `tests/reg/valhalla/test_REG_VAL_09_modal_bounds_and_coalescing.py` : `[CREATE | 0 -> ~115 / 250]`, `# VERSION ID: 01`, `1 def test_REG_VAL_09_modal_euclid_bounds_and_matrix_coalescing(self) -> None`.
-   - `tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py` : `[CREATE | 0 -> ~140 / 250]`, `# VERSION ID: 01`, `1 def test_TOOL_DEVEX_06_inspect_capsule_sql_probe_and_dirty_budget(self) -> None`.
-2. **Spécification Exacte des Cibles `Makefile` (`makefiles/03_qa_release.mk`) et des Commandes de Validation du Lot 15** :
-   - `make budget [files="..."]`
-   - `make capsule-inspect [run="ISO_..."] [stage="..."] [compare="ISO_..."]`
-   - `make sql-probe [sql="core/sql/..."] [stage="..."] [run="ISO_..."] [sample_blocks=5]`
-   - Commandes de validation QA du Lot 15 : `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`) + test ciblé `make test k="GLOBAL_ARC_51 or REG_VAL_09 or TOOL_DEVEX_06 or GLOBAL_ARC_30 or GLOBAL_ARC_31"`.
+### 1.7. Mise à Jour des Specs SSOT (`GLOBAL_ARC_46.yaml`, `TOOL_DEVEX_06.yaml`) & des Suites `pytest`
+1. **[`docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_46.yaml`](file:///app/docs/v1.57/yaml/specs/global_arc/GLOBAL_ARC_46.yaml) (`<= 45L`, `# VERSION ID: 08` $\to$ `09`)** :
+   - Mettre à jour `title`, `description` et `implementation` pour décrire l'architecture 100 % Parquet ZSTD (`logs/telemetry_heartbeats.parquet` à 18 colonnes et `logs/telemetry_events.parquet` à 7 colonnes sous contrat SSOT `config/contracts/contract_telemetry.yaml`, flush atomique via `core/utils/logging/parquet_telemetry_sink.py`, et filtrage exécutif compact de `execution_*.log` via `ExecutionCompactFilter`, zéro SQLite).
+2. **[`docs/v1.57/yaml/specs/tool/TOOL_DEVEX_06.yaml`](file:///app/docs/v1.57/yaml/specs/tool/TOOL_DEVEX_06.yaml) (`<= 45L`, `# VERSION ID: 01` $\to$ `02`)** :
+   - Mettre à jour `description` pour remplacer `logs/telemetry.sqlite` par `logs/telemetry_heartbeats.parquet` et `logs/telemetry_events.parquet` via DuckDB `read_parquet()` avec support de `--logs` (`make capsule-inspect stage=<stage_id> logs=1`).
+3. **[`tests/global_arc/scale_up/test_GLOBAL_ARC_46_no_psutil_telemetry.py`](file:///app/tests/global_arc/scale_up/test_GLOBAL_ARC_46_no_psutil_telemetry.py) (`<= 250L`, `1 def test_*`, `# VERSION ID: 10` $\to$ `11`)** :
+   - **Supprimer `import sqlite3`**.
+   - Vérifier par analyse statique (`read_code_without_comments`) qu'**aucun** fichier parmi `core/telemetry_docker.py`, `core/utils/execution/*.py`, `core/utils/logging/*.py` et `tools/inspect_capsule.py` ne contient `import sqlite3`.
+   - Simuler un cycle complet sur `sim_run` avec `setup_run_logger(sim_run)`, émission de `🚀 STARTING GEO ETL DAG DISPATCHER`, `▶ [00_ingest_overture_transit] START`, `format_stage_initial_telemetry`, `heartbeat_monitor`, `log_perf`, un log `INFO` détaillé (`🔗 Routing ...`), un `WARNING` synthétique, `format_stage_summary_telemetry` et `✅ [00_ingest_overture_transit] DONE (...)`.
+   - Vérifier :
+     - L'absence totale de tout fichier `*.sqlite*` dans `sim_run / "logs"` ;
+     - La présence et la conformité au contrat SSOT via `ParquetContractValidator.validate_file(self.db, hb_path, ParquetContractValidator.get_telemetry_heartbeats_contract(), require_misc=False, rule_tag="[GLOBAL-ARC-46]")` et `ParquetContractValidator.validate_file(self.db, ev_path, ParquetContractValidator.get_telemetry_events_contract(), require_misc=False, rule_tag="[GLOBAL-ARC-46]")` ;
+     - La présence dans `telemetry_heartbeats.parquet` des lignes `STAGE_START`, `sub_step_test` (avec `progress_done == 3`, `progress_total == 6`, `rate_req_s > 0`) et `STAGE_END` ;
+     - La présence dans `telemetry_events.parquet` des événements détaillés (`🔗 Routing`, `📊`, `[TELEMETRY START]`, `[TELEMETRY SUMMARY]`, `WARNING`) ;
+     - Le filtrage compact de `execution_<sim_run>.log` (contient `🚀 STARTING`, `▶ [00_ingest_overture_transit] START`, `✅ [00_ingest_overture_transit] DONE`, et le `WARNING`, mais **ne contient ni** `🔗 Routing`, ni `📊`, ni `[TELEMETRY SUMMARY]`, ni `"peak:"`).
+4. **[`tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py`](file:///app/tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py) (`<= 250L`, `1 def test_*`, `# VERSION ID: 01` $\to$ `02`)** :
+   - **Supprimer `import sqlite3`**.
+   - Remplacer l'injection SQLite directe par des appels à `record_heartbeat_sqlite` / `append_heartbeat_row` (et un événement `WARNING` dans `telemetry_events.parquet`).
+   - Valider `InspectCapsuleTool().execute(...)` en mode standard, en mode `--compare`, en mode `--logs` (`include_logs=True`, vérifiant `len(res["events"]) >= 1`), ainsi que la détection de `[WARN-VALHALLA-ASYMMETRY]`, `[FAIL-TEMP-SPILL-LEAK]` (`exit_code == 1`) et `[EVENT-WARNING]`.
+   - Vérifier que `"telemetry_parquet_contracts" in yaml.safe_load(Path("meta_prompt.yaml").read_text(encoding="utf-8"))`.
 
 ---
 
-## 5. Procédure d'Exécution & Clôture de la Phase `run` du Lot 14
+## 2. Tollgate de Validation & Livrable de Clôture (`run`)
 
-1. Exécuter en lecture seule les 4 requêtes forensiques canoniques (Chantier 2) sur `data/runs/ISO_20261119T154702_2026-10-21.0_uccle_churchill_uccle_churchill/logs/telemetry.sqlite` et sur les `.parquet` / `.sql` du dépôt pour collecter les métriques réelles.
-2. Rédiger intégralement le rapport d'architecture **`tmp/audit_report_lot14_agy_forensics_guardrails.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_lot14_agy_forensics_guardrails.md -->` / `<!-- VERSION ID: 01 -->`) couvrant les 4 sections (1. Matrice de décision & adaptation des 10 propositions ; 2. Schéma d'intégration `logs/telemetry.sqlite` & résultats réels sur la Time Capsule du Lot 13 ; 3. Propositions additionnelles AGY classées par ROI ; 4. Plan d'implémentation complet du Lot 15).
-3. Vérifier qu'aucun fichier suivi par Git n'a été altéré (`git status -s` propre hors `tmp/`) et exécuter `python tools/sync_headers.py && make tree && make check-q` (**`4/4 OK`** : `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
-4. Clôturer la session par le bloc `=== RAPPORT DE CLÔTURE ===`.
+1. **Synchronisation & Tollgate QA (`4/4 OK`)** :
+   - Exécuter `python tools/sync_headers.py && make tree && make budget && make check-q` jusqu'à obtenir **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`).
+2. **Smoke-Run `uccle_churchill` & Vérifications Forensiques Parquet** :
+   - Exécuter `make activate aliases="0-100" toi=uccle_churchill dataset=uccle_churchill && make etl`.
+   - Vérifier sur le nouveau run `data/runs/<NOUVEAU_RUN>` :
+     - Présence de `logs/telemetry_heartbeats.parquet` et `logs/telemetry_events.parquet`, et absence totale de fichier `*.sqlite*` ;
+     - Compacité de `execution_<NOUVEAU_RUN>.log` : nombre total de lignes `< 90` (`wc -l`), `0` ligne `🔗 Routing`, `0` ligne `peak:` ;
+     - Exécution réussie de `make capsule-inspect` et de `make capsule-inspect stage=route_valhalla_sparse_res11 logs=1`.
+3. **Rapport Final & Clôture** :
+   - Rédiger **`tmp/audit_report_lot15_parquet_telemetry_and_metaprompt.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_lot15_parquet_telemetry_and_metaprompt.md -->` / `<!-- VERSION ID: 01 -->`) documentant les fichiers créés/modifiés, la validation `4/4 OK` de `make check-q`, les métriques des fichiers `telemetry_heartbeats.parquet` et `telemetry_events.parquet`, le nombre exact de lignes de `execution_*.log`, et la sortie de `make capsule-inspect stage=route_valhalla_sparse_res11 logs=1`.
+   - Relancer `python tools/sync_headers.py && make tree && make check-q` (`4/4 OK`) avant d'émettre `=== RAPPORT DE CLÔTURE ===`.
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 
 ================================================================================
-🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
 ================================================================================
 Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes et le contrôle QA global (`4/4 OK`) :
 
 | OM | Périmètre | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Livrable de Clôture |
 | :--- | :--- | :--- | :--- | :--- |
-| **`lot14_agy_forensics_guardrails`** | Audit & Conception Architecturale (Lecture seule sur le code source ; sondes SQLite/DuckDB sur `data/runs/ISO_*/logs/telemetry.sqlite` et `core/sql/**/*.sql`) | `python tools/sync_headers.py && make tree && make check-q` | `make test k="GLOBAL_ARC_46 or TOOL_DEVEX_04 or TOOL_DEVEX_05 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `tmp/audit_report_lot14_agy_forensics_guardrails.md` (`make check-q` `4/4 OK`, zéro modification du code source) |
+| **`lot15_parquet_telemetry_and_metaprompt`** | `config/contracts/contract_telemetry.yaml` + `core/parquet_contracts.py` + `core/utils/logging/parquet_telemetry_sink.py` + `core/utils/logging/` + `core/utils/utils_logging_cli.py` + `core/telemetry_docker.py` + `core/utils/dag/dag_dispatcher_runner.py` + `tools/inspect_capsule.py` + `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py` + `makefiles/03_qa_release.mk` + `meta_prompt.yaml` + `docs/prompts/` + `docs/v1.57/yaml/specs/` + `tests/` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="GLOBAL_ARC_46 or TOOL_DEVEX_06 or TOOL_DEVEX_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or GLOBAL_ARC_35"` | `make activate aliases="0-100" toi="uccle_churchill" dataset="uccle_churchill" && make etl` + `make capsule-inspect` + `make capsule-inspect stage=route_valhalla_sparse_res11 logs=1` + `tmp/audit_report_lot15_parquet_telemetry_and_metaprompt.md` |
+| **`lot14b_guardrails_and_clean_logs`** | `tools/inspect_capsule.py` + `tools/sql_probe.py` + `tools/audit_fractal.py` + `tools/mixins/audit_fractal/` + `tools/mixins/export_codebase/mixin_tree_walker.py` + `tools/mixins/audit_workspace/mixin_line_header_auditor.py` + `makefiles/03_qa_release.mk` + `meta_prompt.yaml` + `docs/prompts/` + `docs/v1.57/yaml/specs/` + `core/sql/` + `core/` + `executors/exec_*.py` + `tests/` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="GLOBAL_ARC_51 or REG_VAL_09 or TOOL_DEVEX_06 or GLOBAL_ARC_46 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or TOOL_DEVEX_04"` | `make activate aliases="0-100" toi="uccle_churchill" dataset="uccle_churchill" && make etl` + `make capsule-inspect` + `make sql-probe` + `tmp/audit_report_lot14b_guardrails_and_clean_logs.md` |
+| **`lot14_agy_forensics_guardrails`** | Audit & Conception Architecturale (Lecture seule sur le code source) | `python tools/sync_headers.py && make tree && make check-q` | `make test k="GLOBAL_ARC_46 or TOOL_DEVEX_04 or TOOL_DEVEX_05 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `tmp/audit_report_lot14_agy_forensics_guardrails.md` (`make check-q` `4/4 OK`, zéro modification du code source) |
 | **`lot13_telemetry_sqlite`** | `core/telemetry_docker.py` + `core/utils/execution/` + `core/utils/logging/` + `core/utils/dag/` + `core/base_processor.py` + `executors/base_executor.py` + `tools/agy_run.py` + `config/nights_missions/00_defaults.yaml` + `makefiles/01_pipeline_devex.mk` + `docs/v1.57/yaml/specs/` + `tests/` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="GLOBAL_ARC_46 or TOOL_DEVEX_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or GLOBAL_ARC_35"` | `make activate aliases="0-100" toi="uccle_churchill" dataset="uccle_churchill" && make etl` + `tmp/audit_report_lot13_telemetry_sqlite.md` |
 | **`lot12_valhalla_perf`** | `core/sql/route_valhalla_sparse_res11/` + `core/sql/probe_regional_macro_routes/` + `core/logic_route_valhalla_sparse_res11.py` + `core/logic_probe_regional_macro_routes.py` + `core/mixins/` + `core/base_processor.py` + `core/utils/execution/exec_perf_logger.py` + `config/ini/` + `docs/v1.57/yaml/` + `tests/reg/valhalla/` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="REG_VAL_05 or REG_VAL_06 or REG_VAL_07 or REG_VAL_08 or GLOBAL_ARC_23 or GLOBAL_ARC_30 or GLOBAL_ARC_46"` | `make activate aliases="0-100" toi="hainaut" dataset="hainaut" && make etl` + `tmp/audit_report_lot12_valhalla_perf.md` |
 | **`lot11_hainaut_oom_clipping`** | `core/sql/build_entity_clipped_store/` + `core/mixins/` + `core/logic_build_entity_clipped_store.py` + `config/ini/` + `docs/v1.57/yaml/` + `tests/` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="GLOBAL_ARC_23 or REG_H3_SCH_01 or GLOBAL_ARC_30 or GLOBAL_ARC_48"` | `make activate aliases="0-100" toi="hainaut" dataset="hainaut" && make etl` + `tmp/audit_report_lot11_hainaut_oom_clipping.md` |
@@ -300,23 +241,22 @@ Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute syst�
 | **`guides_wave3_csv_kpis_magnets_brands`** | `docs/guides/11..13_*.md` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="GLOBAL_ARC_04 or GLOBAL_ARC_31 or GLOBAL_ARC_35"` | `tmp/audit_report_guides_w3.md` |
 | **`guides_wave2_csv_routing_iso_nms`** | `docs/guides/08..10_*.md` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="GLOBAL_ARC_04 or GLOBAL_ARC_31 or GLOBAL_ARC_35"` | `tmp/audit_report_guides_w2.md` |
 | **`guides_wave1_foundation_and_hypercube`** | `docs/guides/01..07_*.md` + `tests/global_arc/time_capsule/` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="GLOBAL_ARC_04 or GLOBAL_ARC_31 or GLOBAL_ARC_35"` | `tmp/audit_report_guides_w1.md` |
-| **Lot 9A..9E** | `aliases="0-52"` | `python tools/sync_headers.py && make tree && make check-q` | `make test k="REG_VAL_05 or REG_VAL_08 or REG_WIDE_01 or REG_SUPER"` | `make activate aliases="0-52" toi=uccle_churchill dataset=uccle_churchill && make etl` puis `brussels` |
 
 ================================================================================
 🛑 RÈGLES ABSOLUES & GARDES-FOUS (WORKFLOW NATIF AGY CLI SUR TUXEDO2 & RÈGLE DE L'EXISTANT)
 ================================================================================
 - ÉDITION DIRECTE SUR LE DISQUE DANS `/app` VIA `agy` CLI (`--dangerously-skip-permissions`) :
   - Opère directement sur les fichiers du dépôt dans `/app` sur `tuxedo2` (zéro logique tronquée `# ... reste du code ...`).
-  - Ne lis jamais les exports monolithiques `tmp/export_*.txt` ni `tmp/validation_ISO_*.txt` : consulte `tmp/repo_tree.txt` en une seule passe, inspecte uniquement les fichiers sources, contrats YAML, CSV, tests et rapports individuels `data/runs/ISO_*/**/reports/*.txt` ciblés par l'OM actif, et interroge les `.parquet` en lecture seule via DuckDB.
+  - Ne lis jamais les exports monolithiques `tmp/export_*.txt` ni `tmp/validation_ISO_*.txt` : consulte `tmp/repo_tree.txt` en une seule passe, exécute `make capsule-inspect` en premier sur toute Time Capsule (`[META-TELEMETRY-FIRST]`), inspecte uniquement les fichiers sources, contrats YAML, CSV, tests et rapports individuels `data/runs/ISO_*/**/reports/*.txt` (ou `execution_*.log` après `make capsule-inspect`), et interroge les `.parquet` en lecture seule via DuckDB (`parquet_metadata()` sur `<idx>_<stage>/*.parquet` ; `SELECT *` autorisé sur `logs/telemetry_*.parquet` et `<idx>_<stage>/reports/audit_*.parquet` `[META-PARQUET-METADATA-ONLY]`).
   - Référence `make tree` & `make export` (`tools/export_codebase.py`) :
     - `make tree [incl="..."] [excl="..."] [out="..."]` : raccourci pour `make export tree=1 all=1` énumérant l'intégralité du dépôt (`docs/v${VERSION}/yaml/`, `config/contracts/`, `config/csv/`, `config/ini/`, `core/`, `executors/`, `tools/`, `tests/`) dans `tmp/repo_tree.txt`. Synchronisé automatiquement aux 4 bornes de `make agy-inv` et `make agy-run`.
     - `make export` (avec `tree=0`) reste une cible manuelle à la demande et n'est jamais invoquée automatiquement par `agy-inv` ni `agy-run`.
   - Garde-fou d'inclusion spatiale BBOX (`[GLOBAL-CFG-2]` / `[TOOL-DEVEX-05]`) : lors de `make activate`, la BBOX du `dataset` sélectionné (ou déduit automatiquement du `toi` si `dataset=` est omis) doit couvrir 100 % de la BBOX du `toi` (`toi` $\subseteq$ `dataset`), sinon une `ValueError` taguée `[GLOBAL-CFG-2] [TOOL-DEVEX-05]` interrompt immédiatement l'activation.
-  - Rapport `.md` systématique : toute exécution `make agy-run om=<slug>` doit persister un rapport structuré `tmp/audit_report_<slug>.md` (ou `tmp/report_<slug>.md`) résumant les constats, les fichiers modifiés, le statut `4/4 OK` de `make check-q` et les métriques de validation.
+  - Rapport `.md` systématique : toute exécution `make agy-run om=<slug>` doit persister un rapport structuré `tmp/audit_report_<slug>.md` résumant les constats, les fichiers modifiés, le statut `4/4 OK` de `make check-q` et les métriques de validation.
   - Fais suivre systématiquement toute édition de fichiers sur le disque par :
     1. `python tools/sync_headers.py`
-    2. `make tree && make check-q` (qui appelle `tools/run_patches.py --check-q` et vérifie `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`)
-    3. Le smoke-run Fast-Track : `make activate aliases="0-..." toi=uccle_churchill dataset=uccle_churchill && make etl (puis brussels)` (sauf OM purement documentaire/outillage `tools/`).
+    2. `make tree && make budget && make check-q` (qui appelle `tools/run_patches.py --check-q` et vérifie `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`)
+    3. Le smoke-run Fast-Track : `make etl` (précédé de `make activate` si changement d'étapes ou de TOI) suivi de `make capsule-inspect` (sauf OM purement documentaire/outillage `tools/`).
 - RÈGLE D'OR DE L'EXISTANT (CROISSANCE IN-PLACE PERMISE, ZÉRO FUSION) :
   - **Interdiction formelle de fusionner des micro-fichiers existants entre eux** ou de toucher aux fichiers situés hors du périmètre fonctionnel de l'OM actif.
   - **Liberté et obligation d'agrandir les fichiers existants *in-place*** : lorsqu'un fichier existant (`core/`, `executors/`, `core/sql/`, `tests/`, `tools/`) doit évoluer pour l'OM actif, enrichis-le directement sur place jusqu'aux plafonds fractals (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `TOOL <= 250L`) en vérifiant au préalable la marge `(MAXL - NL)` dans `tmp/repo_tree.txt` (édition à iso-lignes obligatoire pour les fichiers en zone `NEAR`).
@@ -346,7 +286,7 @@ RÈGLE DE CACHE : Conserve strictement le même modèle et niveau de réflexion 
 - Applique directement les créations, modifications *in-place* et suppressions de fichiers dans `/app` en incrémentant le `# VERSION ID: XX` de chaque fichier modifié.
 
 Étape 3 : Synchronisation des En-têtes & Validation QA (`4/4 OK`)
-- Exécute systématiquement `python tools/sync_headers.py && make tree && make check-q` (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`) jusqu'à obtenir `4/4 OK`.
+- Exécute systématiquement `python tools/sync_headers.py && make tree && make budget && make check-q` (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`) jusqu'à obtenir `4/4 OK`.
 
 Étape 4 : Smoke-Run Fast-Track, Rapport `.md` & Clôture de l'OM
-- Exécute le smoke-run Fast-Track de la Matrice (si étapes DAG impactées) et rédige systématiquement le rapport `tmp/audit_report_<om_slug>.md` (ou `tmp/report_<om_slug>.md`) résumant les constats, les fichiers impactés, le résultat `4/4 OK` de `make check-q` et la commande `git add -A && git commit -m "..."`.
+- Exécute le smoke-run Fast-Track de la Matrice (si étapes DAG impactées) et rédige systématiquement le rapport `tmp/audit_report_<om_slug>.md` résumant les constats, les fichiers impactés, le résultat `4/4 OK` de `make check-q` et la commande `git add -A && git commit -m "..."`.

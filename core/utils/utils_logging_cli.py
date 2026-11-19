@@ -1,5 +1,5 @@
 # core/utils/utils_logging_cli.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from core.utils.logging import (
     COLOR_BOLD_YELLOW,
@@ -10,11 +10,16 @@ from core.utils.logging import (
     COLOR_RESET,
     COLOR_YELLOW,
     ColorConsoleFormatter,
+    ExecutionCompactFilter,
+    ParquetRunEventHandler,
     StripANSIFormatter,
+    append_heartbeat_row,
     build_consolidated_yaml,
     display_global_execution_plan,
+    flush_telemetry_parquets,
     format_dag_routing_lines,
     get_latest_doc_version,
+    init_telemetry_parquet_sink,
     log_step_context,
     setup_run_logger,
 )
@@ -29,6 +34,11 @@ __all__ = [
     "COLOR_RESET",
     "ColorConsoleFormatter",
     "StripANSIFormatter",
+    "ExecutionCompactFilter",
+    "ParquetRunEventHandler",
+    "append_heartbeat_row",
+    "flush_telemetry_parquets",
+    "init_telemetry_parquet_sink",
     "setup_run_logger",
     "get_latest_doc_version",
     "build_consolidated_yaml",

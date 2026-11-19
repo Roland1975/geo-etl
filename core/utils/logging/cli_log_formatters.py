@@ -1,5 +1,5 @@
 # core/utils/logging/cli_log_formatters.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 import re
@@ -11,6 +11,15 @@ COLOR_YELLOW = "\033[93m"
 COLOR_MAGENTA = "\033[95m"
 COLOR_BOLD_YELLOW = "\033[1;93m"
 COLOR_RESET = "\033[0m"
+
+_COMPACT_EXEC_PREFIXES = (
+    "🚀 STARTING GEO ETL DAG DISPATCHER",
+    "▶ [",
+    "✅ [",
+    "⏭️",
+    "🎉 ETL DAG PIPELINE FINISHED",
+    "❌ ETL PIPELINE ABORTED CRITICALLY",
+)
 
 
 class ColorConsoleFormatter(logging.Formatter):
@@ -37,3 +46,13 @@ class StripANSIFormatter(logging.Formatter):
         if record.exc_info:
             raw += f"\n{record.exc_text or self.formatException(record.exc_info)}"
         return re.sub(r"\x1b\[[0-9;]*m", "", raw)
+
+
+class ExecutionCompactFilter(logging.Filter):
+    """[GLOBAL-ARC-46] Retains only executive lifecycle banners and WARNING/ERROR lines in execution_*.log."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.levelno >= logging.WARNING:
+            return True
+        clean_msg = re.sub(r"\x1b\[[0-9;]*m", "", record.getMessage()).strip()
+        return clean_msg.startswith(_COMPACT_EXEC_PREFIXES)

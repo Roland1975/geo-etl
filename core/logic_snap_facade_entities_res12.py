@@ -1,5 +1,5 @@
 # core/logic_snap_facade_entities_res12.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 import multiprocessing
@@ -16,7 +16,6 @@ from core.mixins.snap_facade_entities_res12 import (
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import (
     ProgressTracker,
-    format_dual_docker_telemetry,
     heartbeat_monitor,
     log_perf,
 )
@@ -237,7 +236,7 @@ class SnapFacadeEntitiesRes12Processor(
                     f"COPY tmp_road_magnets TO '{mag_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg})"
                 )
                 logger.info(
-                    f"       -> LPT Work-Stealing [snap_facade_entities_res12]: {len(r8_cells)} h3_res8 blocks in {len(batches)} micro-batches across {pool_workers} workers | {format_dual_docker_telemetry()}"
+                    f"       -> LPT Work-Stealing [snap_facade_entities_res12]: {len(r8_cells)} h3_res8 blocks in {len(batches)} micro-batches across {pool_workers} workers"
                 )
                 self.run_spawn_process_pool(
                     self._process_chunk,

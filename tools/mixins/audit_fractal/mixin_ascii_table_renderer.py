@@ -1,19 +1,19 @@
 # tools/mixins/audit_fractal/mixin_ascii_table_renderer.py
-# VERSION ID: 01
+# VERSION ID: 02
 
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Sequence, Tuple
 
 from core.utils.utils_stats import format_ascii_table
 
 
 class AsciiTableRendererMixin:
     """
-    [GLOBAL-ARC-31] Renders the ASCII table and category summary for fractal ceiling audits.
+    [GLOBAL-ARC-31] & [TOOL-DEVEX-06] Renders the ASCII table, AST Defs budget column, and category summary for fractal ceiling audits.
     """
 
     @staticmethod
     def render_fractal_report(
-        rows: List[Tuple[str, str, int, int, int, int, str]],
+        rows: Sequence[Tuple[Any, ...]],
         ini_ceilings: Dict[str, int],
         sim_ceilings: Dict[str, int],
     ) -> str:
@@ -32,24 +32,29 @@ class AsciiTableRendererMixin:
 
         fmt_rows: List[Tuple[str, ...]] = [
             (
-                cat,
-                rel_str,
-                str(lines),
-                str(ini_max),
-                str(sim_max),
-                f"+{delta}" if delta > 0 else str(delta),
-                status,
+                str(r[0]),
+                str(r[1]),
+                str(r[2]),
+                str(r[3]),
+                str(r[4]),
+                f"+{r[5]}" if int(r[5]) > 0 else str(r[5]),
+                str(r[7]) if len(r) > 7 else "-",
+                str(r[6]),
             )
-            for cat, rel_str, lines, ini_max, sim_max, delta, status in rows
+            for r in rows
         ]
         table_str = format_ascii_table(
-            ("Cat", "File Path", "Lines", "INI Max", "Sim Target", "Delta", "Status"),
+            ("Cat", "File Path", "Lines", "INI Max", "Sim Target", "Delta", "Defs", "Status"),
             fmt_rows,
         )
-        over_cnt = sum(1 for r in rows if r[5] > 0)
+        over_cnt = sum(1 for r in rows if int(r[5]) > 0)
+        near_cnt = sum(1 for r in rows if str(r[6]) == "NEAR")
         cat_counts = ", ".join(
-            f"{c}: {sum(1 for r in rows if r[0] == c and r[5] > 0)} OVER"
+            f"{c}: {sum(1 for r in rows if r[0] == c and int(r[5]) > 0)} OVER"
             for c in ("PROD", "SQL", "TOOL", "TEST", "INI")
         )
-        summary = f"📊 Displayed: {len(rows)} files | Total OVER: {over_cnt} ({cat_counts})"
+        summary = (
+            f"📊 Displayed: {len(rows)} files | Total OVER: {over_cnt} | "
+            f"NEAR >= 85%: {near_cnt} ({cat_counts})"
+        )
         return f"{header_banner}\n{table_str}\n{summary}"

@@ -1,5 +1,5 @@
 # executors/exec_build_pyramid_poles_nms.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
@@ -7,7 +7,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from core.logic_build_pyramid_poles_nms import BuildPyramidPolesNmsProcessor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
+from core.utils.utils_execution import trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
@@ -111,7 +111,7 @@ class BuildPyramidPolesNmsExecutor(BaseExecutor):
             )
             logger.info(
                 f"Successfully built Pyramid Poles NMS -> \033[1;92m{c_scores}\033[0m Res 12 magnet scores, "
-                f"\033[1;92m{c_poles}\033[0m elected NMS poles & \033[1;92m{len(reports)}\033[0m ASCII reports. | {format_dual_docker_telemetry()}"
+                f"\033[1;92m{c_poles}\033[0m elected NMS poles & \033[1;92m{len(reports)}\033[0m ASCII reports."
             )
             self.finalize_audits(glob_pattern="*.parquet", audit_fn=trigger_continuous_audits)
 

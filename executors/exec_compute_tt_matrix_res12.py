@@ -1,5 +1,5 @@
 # executors/exec_compute_tt_matrix_res12.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import logging
 from pathlib import Path
@@ -7,7 +7,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from core.logic_compute_tt_matrix_res12 import ComputeTtMatrixRes12Processor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
+from core.utils.utils_execution import trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
@@ -101,7 +101,7 @@ class ComputeTtMatrixRes12Executor(BaseExecutor):
             )
             logger.info(
                 f"Successfully computed H3 Res 12 Centrality KPIs Matrix -> \033[1;92m{count_mat}\033[0m magnets "
-                f"({out_parquet.name}, 75 cols). | {format_dual_docker_telemetry()}"
+                f"({out_parquet.name}, 75 cols)."
             )
             self.finalize_audits(glob_pattern="res12_tt_matrix.parquet", audit_fn=trigger_continuous_audits)
 

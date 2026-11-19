@@ -1,5 +1,5 @@
 # executors/exec_prep_targets_2d_single_street.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
@@ -9,7 +9,7 @@ from core.logic_prep_targets_2d_single_street import (
     PrepTargets2dSingleStreetProcessor,
 )
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
+from core.utils.utils_execution import trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
@@ -123,7 +123,7 @@ class PrepTargets2dSingleStreetExecutor(BaseExecutor):
             )
             logger.info(
                 f"Successfully prepared 2D Single-Street Targets -> \033[1;92m{c_2d_s1}\033[0m targets "
-                f"& \033[1;92m{len(reports)}\033[0m ASCII reports. | {format_dual_docker_telemetry()}"
+                f"& \033[1;92m{len(reports)}\033[0m ASCII reports."
             )
             self.finalize_audits(glob_pattern="*.parquet", audit_fn=trigger_continuous_audits)
 

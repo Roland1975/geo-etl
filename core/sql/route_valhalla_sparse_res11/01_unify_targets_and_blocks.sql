@@ -1,6 +1,6 @@
 -- core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql
--- VERSION ID: 06
--- [REG-VAL-05], [REG-VAL-07], [REG-VAL-08], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF target unification (31..34), quota_group_slug mutualization & d=0 short-circuits.
+-- VERSION ID: 07
+-- [REG-VAL-05], [REG-VAL-07], [REG-VAL-08], [REG-VAL-09], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-51] 1NF target unification (31..34), quota_group_slug mutualization & d=0 short-circuits.
 
 CREATE OR REPLACE TEMP TABLE tmp_sparse_origins AS
 SELECT o.origin_res11::BIGINT AS origin_res11,

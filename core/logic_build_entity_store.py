@@ -1,5 +1,5 @@
 # core/logic_build_entity_store.py
-# VERSION ID: 46
+# VERSION ID: 47
 
 import logging
 from pathlib import Path
@@ -11,7 +11,7 @@ from core.audit.utils_assertions import enforce_strict_multipart_geometry
 from core.base_processor import BaseMapReduceProcessor
 from core.mixins.base_mapreduce import BatchSpillMapReduceMixin
 from core.mixins.build_entity_store import EntityStoreAuditMixin
-from core.utils.utils_execution import format_dual_docker_telemetry, log_perf
+from core.utils.utils_execution import log_perf
 
 logger = logging.getLogger(__name__)
 _LINE_H3_SQL = Path("core/sql/build_entity_store/01_line_h3.sql")
@@ -121,7 +121,7 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
         if nb == 1:
             self._process_chunk(batches[0], 0, dict(self.config), prep_expr, chunks_dir, strat, self.h3_resolutions, eff_step, sk)
         else:
-            logger.info(f"       -> Partitioning [{sk}]: {tot} rows | {format_dual_docker_telemetry()}")
+            logger.info(f"       -> Partitioning [{sk}]: {tot} rows")
             self.run_spawn_process_pool(self._process_chunk, batches, dict(self.config), prep_expr, chunks_dir, strat, self.h3_resolutions, eff_step, sk, max_workers=nb)
         prep_pq.unlink(missing_ok=True)
         h3_sel = ", ".join([f"h3_res{r}::BIGINT[] AS h3_res{r}" for r in self.h3_resolutions])

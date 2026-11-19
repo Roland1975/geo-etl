@@ -1,5 +1,5 @@
 # core/utils/utils_execution.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 from core.telemetry_docker import (
     _ensure_telemetry_daemon,
@@ -9,6 +9,7 @@ from core.telemetry_docker import (
     get_docker_stats,
     get_system_cpu,
     init_telemetry_db,
+    record_heartbeat_parquet,
     record_heartbeat_sqlite,
     reset_docker_peaks,
 )
@@ -33,6 +34,7 @@ __all__ = [
     "format_dual_docker_telemetry",
     "init_telemetry_db",
     "record_heartbeat_sqlite",
+    "record_heartbeat_parquet",
     "format_stage_initial_telemetry",
     "format_stage_summary_telemetry",
     "ProgressTracker",

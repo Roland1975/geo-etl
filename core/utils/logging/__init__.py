@@ -1,5 +1,5 @@
 # core/utils/logging/__init__.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from core.utils.logging.cli_dag_audit_lines import (
     format_dag_routing_lines,
@@ -18,11 +18,18 @@ from core.utils.logging.cli_log_formatters import (
     COLOR_RESET,
     COLOR_YELLOW,
     ColorConsoleFormatter,
+    ExecutionCompactFilter,
     StripANSIFormatter,
 )
 from core.utils.logging.cli_step_banners import (
     display_global_execution_plan,
     log_step_context,
+)
+from core.utils.logging.parquet_telemetry_sink import (
+    ParquetRunEventHandler,
+    append_heartbeat_row,
+    flush_telemetry_parquets,
+    init_telemetry_parquet_sink,
 )
 
 __all__ = [
@@ -35,6 +42,11 @@ __all__ = [
     "COLOR_RESET",
     "ColorConsoleFormatter",
     "StripANSIFormatter",
+    "ExecutionCompactFilter",
+    "ParquetRunEventHandler",
+    "append_heartbeat_row",
+    "flush_telemetry_parquets",
+    "init_telemetry_parquet_sink",
     "setup_run_logger",
     "get_latest_doc_version",
     "build_consolidated_yaml",

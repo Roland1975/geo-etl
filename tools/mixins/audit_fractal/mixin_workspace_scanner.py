@@ -1,8 +1,10 @@
 # tools/mixins/audit_fractal/mixin_workspace_scanner.py
-# VERSION ID: 01
+# VERSION ID: 02
 
+import ast
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+import subprocess
+from typing import Dict, List, Optional, Set, Tuple
 
 SKIP_DIRS = {
     ".git",
@@ -21,8 +23,8 @@ SKIP_DIRS = {
 
 class WorkspaceScannerMixin:
     """
-    [GLOBAL-ARC-31] Scans repository files, classifies categories (PROD, SQL, TOOL, TEST, INI),
-    and computes line deltas against INI and simulated ceilings.
+    [GLOBAL-ARC-31] & [TOOL-DEVEX-06] Scans repository files, classifies categories (PROD, SQL, TOOL, TEST, INI),
+    computes AST def budgets [N_DEF/MAX_DEF], and evaluates line deltas against INI and simulated ceilings.
     """
 
     @staticmethod
@@ -41,6 +43,51 @@ class WorkspaceScannerMixin:
             return "PROD"
         return None
 
+    @staticmethod
+    def compute_ast_def_budget(path: Path, rel_str: str) -> str:
+        if not rel_str.endswith(".py") or not path.is_file():
+            return "-/-"
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"), filename=rel_str)
+        except SyntaxError:
+            return "?/-"
+        if rel_str.startswith("tests/") and path.name.startswith("test_"):
+            n_test = sum(
+                1 for n in ast.walk(tree)
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("test_")
+            )
+            return f"{n_test}/1"
+        n_def = sum(
+            1 for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+        )
+        if rel_str.startswith(("core/mixins/", "executors/mixins/", "tools/mixins/")) and not rel_str.endswith("__init__.py"):
+            max_def = "4"
+        elif rel_str.startswith("core/utils/") and not rel_str.endswith("__init__.py") and rel_str.count("/") == 2:
+            max_def = "0"
+        elif rel_str.startswith("core/utils/") and not rel_str.endswith("__init__.py") and rel_str.count("/") > 2:
+            max_def = "4"
+        else:
+            max_def = "-"
+        return f"{n_def}/{max_def}"
+
+    @staticmethod
+    def resolve_dirty_files(root_dir: Path) -> Set[str]:
+        res = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=root_dir,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        dirty: Set[str] = set()
+        for raw_ln in res.stdout.splitlines():
+            if len(raw_ln) > 3:
+                entry = raw_ln[3:].strip()
+                if " -> " in entry:
+                    entry = entry.split(" -> ", 1)[1].strip()
+                dirty.add(entry.strip('"').replace("\\", "/").lstrip("/"))
+        return dirty
+
     @classmethod
     def scan_workspace_metrics(
         cls,
@@ -48,8 +95,16 @@ class WorkspaceScannerMixin:
         ini_ceilings: Dict[str, int],
         sim_ceilings: Dict[str, int],
         include_all: bool = False,
-    ) -> List[Tuple[str, str, int, int, int, int, str]]:
-        rows: List[Tuple[str, str, int, int, int, int, str]] = []
+        dirty_only: bool = False,
+        files_filter: Optional[List[str]] = None,
+    ) -> List[Tuple[str, str, int, int, int, int, str, str]]:
+        dirty_set = cls.resolve_dirty_files(root_dir) if dirty_only else set()
+        flt_set = (
+            {f.strip().replace("\\", "/").lstrip("/") for f in files_filter if f.strip()}
+            if files_filter
+            else set()
+        )
+        rows: List[Tuple[str, str, int, int, int, int, str, str]] = []
         for path in sorted(root_dir.rglob("*")):
             if not path.is_file() or path.suffix not in {".py", ".sql", ".ini"}:
                 continue
@@ -64,8 +119,15 @@ class WorkspaceScannerMixin:
             ini_max = ini_ceilings[cat]
             sim_max = sim_ceilings[cat]
             delta = line_count - sim_max
-            status = "OVER" if delta > 0 else ("NEAR" if delta >= -10 else "OK")
-            if include_all or delta > 0 or line_count > ini_max:
-                rows.append((cat, rel_str, line_count, ini_max, sim_max, delta, status))
+            is_near_85 = (line_count * 100 >= sim_max * 85) or (delta >= -10)
+            status = "OVER" if delta > 0 else ("NEAR" if is_near_85 else "OK")
+            is_over = delta > 0 or line_count > ini_max
+            in_target = (
+                (rel_str in flt_set)
+                or (dirty_only and (rel_str in dirty_set or is_near_85 or is_over))
+            )
+            if include_all or is_over or in_target:
+                def_budget = cls.compute_ast_def_budget(path, rel_str)
+                rows.append((cat, rel_str, line_count, ini_max, sim_max, delta, status, def_budget))
         rows.sort(key=lambda item: (item[5], item[2]), reverse=True)
         return rows

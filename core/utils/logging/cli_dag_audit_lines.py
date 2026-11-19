@@ -1,25 +1,28 @@
 # core/utils/logging/cli_dag_audit_lines.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
 from typing import Any, Dict, List
 
-from core.telemetry_docker import init_telemetry_db
 from core.utils.logging.cli_log_formatters import (
     COLOR_GREEN,
     COLOR_RED,
     COLOR_RESET,
     COLOR_YELLOW,
+    ExecutionCompactFilter,
     StripANSIFormatter,
 )
+from core.utils.logging.parquet_telemetry_sink import ParquetRunEventHandler
 
 
 def setup_run_logger(run_dir: Path) -> None:
+    from core.telemetry_docker import init_telemetry_db
+
     run_dir.mkdir(parents=True, exist_ok=True)
     root_logger = logging.getLogger()
     for h in list(root_logger.handlers):
-        if isinstance(h, logging.FileHandler):
+        if isinstance(h, (logging.FileHandler, ParquetRunEventHandler)):
             root_logger.removeHandler(h)
             h.close()
     init_telemetry_db(run_dir)
@@ -27,7 +30,10 @@ def setup_run_logger(run_dir: Path) -> None:
         str(run_dir / f"execution_{run_dir.name}.log"), mode="w", encoding="utf-8"
     )
     fh.setFormatter(StripANSIFormatter())
+    fh.addFilter(ExecutionCompactFilter())
     root_logger.addHandler(fh)
+    ev_handler = ParquetRunEventHandler(level=logging.INFO)
+    root_logger.addHandler(ev_handler)
 
 
 def format_dag_routing_lines(config: Dict[str, Any], colorize: bool = False) -> List[str]:

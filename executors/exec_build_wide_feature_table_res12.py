@@ -1,5 +1,5 @@
 # executors/exec_build_wide_feature_table_res12.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
 from pathlib import Path
@@ -7,7 +7,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
+from core.utils.utils_execution import trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
@@ -87,7 +87,7 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
             )
             logger.info(
                 f"Successfully built Dual Wide Res 12 Tables ({n_tuples} tuples/groups) -> "
-                f"Bool: \033[1;92m{cnt_b}\033[0m | Count: \033[1;92m{cnt_c}\033[0m magnets saved. | {format_dual_docker_telemetry()}"
+                f"Bool: \033[1;92m{cnt_b}\033[0m | Count: \033[1;92m{cnt_c}\033[0m magnets saved."
             )
             self.finalize_audits(glob_pattern="wide_feature_*_res12.parquet", audit_fn=trigger_continuous_audits)
 

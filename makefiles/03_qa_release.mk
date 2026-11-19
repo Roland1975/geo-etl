@@ -1,9 +1,9 @@
 # makefiles/03_qa_release.mk
-# VERSION ID: 16
+# VERSION ID: 18
 
 tree ?= 0
 
-.PHONY: help session patch rollback check-q export-delta export_delta audit-workspace audit-fractal audit_fractal test doc export tree export_validate export_validation release clean update_paths
+.PHONY: help session patch rollback check-q export-delta export_delta audit-workspace audit-fractal audit_fractal budget capsule-inspect sql-probe test doc export tree export_validate export_validation release clean update_paths
 
 help:
 	@echo "================================================================================"
@@ -12,6 +12,9 @@ help:
 	@echo "  make etl                      : Run the active GEO-ETL pipeline"
 	@echo "  make activate aliases=\"...\"   : Generate dynamic override.ini (aliases, toi, release, dataset)"
 	@echo "  make check-q                  : Run 4/4 QA Tollgate (1. WORKSPACE, 2. FRACTAL, 3. MYPY, 4. PYTEST)"
+	@echo "  make budget [files=\"...\"]     : Run fractal & AST def budget check on dirty and NEAR>=85% files"
+	@echo "  make capsule-inspect          : Inspect Time Capsule telemetry_*.parquet, Parquets & ASCII alerts ([run=...] [stage=...] [compare=...] [logs=1])"
+	@echo "  make sql-probe                : Probe static & EXPLAIN (FORMAT JSON) SQL join plans ([stage=...] [sql=...] [sample_blocks=...])"
 	@echo "  make test [k=\"...\"]           : Run workspace audit, mypy, and pytest (filtered by k)"
 	@echo "  make agy-inv om=... draft=... : Run PTY AGY investigation ([model=gemini-4-argon-high] [effort=high])"
 	@echo "  make agy-run om=...           : Run PTY AGY in-place execution & QA ([model=gemini-4-argon-high])"
@@ -58,6 +61,24 @@ audit-fractal audit_fractal:
 		$(if $(test),--test "$(test)",) \
 		$(if $(ini),--ini "$(ini)",) \
 		$(if $(all),--all,)
+
+budget:
+	@$(EXEC_PY) tools/audit_fractal.py --dirty $(if $(files),--files "$(files)",)
+
+capsule-inspect:
+	@$(EXEC_PY) tools/inspect_capsule.py \
+		$(if $(run),--run "$(run)",) \
+		$(if $(stage),--stage "$(stage)",) \
+		$(if $(compare),--compare "$(compare)",) \
+		$(if $(filter 1 true TRUE yes,$(logs)),--logs,)
+
+sql-probe:
+	@$(EXEC_PY) tools/sql_probe.py \
+		$(if $(sql),--sql "$(sql)",) \
+		$(if $(stage),--stage "$(stage)",) \
+		$(if $(run),--run "$(run)",) \
+		$(if $(sample_blocks),--sample-blocks "$(sample_blocks)",) \
+		$(if $(filter 1 true TRUE yes,$(analyze)),--analyze,)
 
 test:
 	@echo "=================================================="

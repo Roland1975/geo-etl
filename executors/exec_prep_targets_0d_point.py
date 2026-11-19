@@ -1,5 +1,5 @@
 # executors/exec_prep_targets_0d_point.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -7,7 +7,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from core.logic_prep_targets_0d_point import PrepTargets0dPointProcessor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import format_dual_docker_telemetry, trigger_continuous_audits
+from core.utils.utils_execution import trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
@@ -104,7 +104,7 @@ class PrepTargets0dPointExecutor(BaseExecutor):
             )
             logger.info(
                 f"Successfully prepared 0D Point Targets Res 11 -> \033[1;92m{c_0d}\033[0m targets "
-                f"& \033[1;92m{len(reports)}\033[0m ASCII reports. | {format_dual_docker_telemetry()}"
+                f"& \033[1;92m{len(reports)}\033[0m ASCII reports."
             )
             self.finalize_audits(glob_pattern="*.parquet", audit_fn=trigger_continuous_audits)
 
