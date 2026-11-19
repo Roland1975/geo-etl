@@ -1,5 +1,5 @@
 # core/mixins/base_mapreduce/mixin_thread_concurrency.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import concurrent.futures
 import logging
@@ -45,18 +45,3 @@ class ThreadPoolConcurrencyMixin:
                     raise RuntimeError(
                         f"[GLOBAL-ARC-27] Critical Error in Thread Worker: {e}"
                     ) from e
-
-    def process_resolutions_concurrently(
-        self,
-        resolutions: List[int],
-        worker_fn: Callable[[List[int], int], None],
-    ) -> None:
-        cpu_workers = (
-            int(self.config["global.cpu_max_workers"])
-            if "global.cpu_max_workers" in self.config
-            else int(self.config["global.max_threads"])
-        )
-        batches = [[int(r)] for r in resolutions]
-        self.run_thread_pool(
-            worker_fn, batches, max_workers=max(1, min(len(batches), cpu_workers))
-        )

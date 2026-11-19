@@ -1,5 +1,5 @@
 # core/logic_build_entity_store.py
-# VERSION ID: 47
+# VERSION ID: 48
 
 import logging
 from pathlib import Path
@@ -43,7 +43,6 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
         c = self.config
-        self._entity_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
         self._explicit_step = segmentize_step_m is not None
         self._explicit_area = building_min_area_m2 is not None
         self._explicit_tol = simplify_tolerance_m is not None

@@ -1,5 +1,5 @@
 # core/logic_prep_origins_res11.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -76,11 +76,7 @@ class PrepOriginsRes11Processor(PrepOriginsAuditMixin, BaseProcessor):
             mag_flow = "m.flow_direction"
             mag_int = "m.is_true_intersection"
 
-        penalty = (
-            float(self.config["prep_origins_res11.oneway_offset_penalty_factor"])
-            if "prep_origins_res11.oneway_offset_penalty_factor" in self.config
-            else 1.25
-        )
+        penalty = float(self.config["prep_origins_res11.oneway_offset_penalty_factor"])
         s1 = (_ORIGINS_SQL_DIR / "01_origins_and_res12_map.sql").read_text(encoding="utf-8")
         self.conn.execute(
             self.render_sql(
@@ -119,12 +115,7 @@ class PrepOriginsRes11Processor(PrepOriginsAuditMixin, BaseProcessor):
             conn=self.conn,
         )
 
-        export_key = (
-            "prep_origins_res11.export_ascii_reports"
-            if "prep_origins_res11.export_ascii_reports" in self.config
-            else "global.export_parquet"
-        )
-        if bool(self.config[export_key]) and reports_out_dir is not None:
+        if reports_out_dir is not None and bool(self.config["prep_origins_res11.export_ascii_reports"]):
             _, rep_txt = self.generate_prep_origins_audit_report(
                 reports_out_dir, out_origins_table, out_map_table
             )

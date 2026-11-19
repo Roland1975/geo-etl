@@ -1,5 +1,5 @@
 # core/logic_build_road_magnets_res12.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -32,25 +32,6 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
-        self._road_magnets_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
-
-    @staticmethod
-    def _register_road_lexical_macro_on(
-        target_conn: duckdb.DuckDBPyConnection, config: Dict[str, Any]
-    ) -> None:
-        """1. Compiles FR/NL street prefixes and suffixes into DuckDB norm_lex(s) macro on target_conn."""
-        prefixes = [str(p).strip().lower() for p in config["build_road_magnets_res12.street_prefixes_fr_nl"] if str(p).strip()]
-        suffixes = [str(s).strip().lower() for s in config["build_road_magnets_res12.street_suffixes_nl"] if str(s).strip()]
-        pref_re = "^(" + "|".join(sorted(prefixes, key=len, reverse=True)) + ")\\b\\s*" if prefixes else "^$"
-        suff_re = "\\s*(" + "|".join(sorted(suffixes, key=len, reverse=True)) + ")\\b$" if suffixes else "^$"
-        macro_sql = (
-            f"CREATE OR REPLACE MACRO norm_lex(s) AS ("
-            f"TRIM(regexp_replace(regexp_replace(regexp_replace(regexp_replace("
-            f"strip_accents(LOWER(COALESCE(s, ''))), "
-            f"'\\b(de|du|des|la|le|les|l|d|van|den|der|het|ter|ten)\\b', ' ', 'g'), "
-            f"'[^a-z0-9]+', ' ', 'g'), '{pref_re}', ''), '{suff_re}', '')));"
-        )
-        target_conn.execute(macro_sql)
 
     def _create_all_empty_outputs(
         self,
@@ -85,7 +66,7 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
     ) -> int:
         """1. Executes 01_road_topo_and_magnets.sql and 02_divisions_and_hw_targets.sql."""
         self.get_road_magnets_cfg()
-        self._register_road_lexical_macro_on(self.conn, self.config)
+        self.register_street_lexical_macro(self.conn, self.config, "build_road_magnets_res12")
         r_cols = self.get_relation_columns(road_src_expr)
         if not r_cols or "geometry" not in r_cols:
             return 0
@@ -145,11 +126,7 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
             else "(SELECT 0::BIGINT AS h3_cell, 0::INTEGER AS hierarchy_level, ''::VARCHAR AS division_id, ''::VARCHAR AS name, ''::VARCHAR AS name_fr, ''::VARCHAR AS name_nl WHERE 1=0)"
         )
 
-        dist_m = (
-            float(self.config["build_road_magnets_res12.true_intersection_max_dist_m"])
-            if "build_road_magnets_res12.true_intersection_max_dist_m" in self.config
-            else 3.0
-        )
+        dist_m = float(self.config["build_road_magnets_res12.true_intersection_max_dist_m"])
 
         s1 = (_ROAD_MAG_SQL_DIR / "01_road_topo_and_magnets.sql").read_text(encoding="utf-8")
         self.conn.execute(
@@ -224,12 +201,7 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
             conn=self.conn,
         )
 
-        export_key = (
-            "build_road_magnets_res12.export_ascii_reports"
-            if "build_road_magnets_res12.export_ascii_reports" in self.config
-            else "global.export_parquet"
-        )
-        if bool(self.config[export_key]) and reports_out_dir is not None:
+        if reports_out_dir is not None and bool(self.config["build_road_magnets_res12.export_ascii_reports"]):
             _, rep_txt = self.generate_road_magnets_audit_report(
                 reports_out_dir,
                 out_road_topo_table,

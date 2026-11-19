@@ -1,5 +1,5 @@
 # core/logic_ingest_overture_transit.py
-# VERSION ID: 19
+# VERSION ID: 20
 
 import logging
 from pathlib import Path
@@ -21,17 +21,11 @@ class SemanticMappingProcessor(IngestOvertureTransitMixin, BaseProcessor):
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
-        self._schemas_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
 
     def get_schemas_cfg(self) -> Dict[str, Dict[str, str]]:
-        if self._schemas_cfg_cache is None:
-            cfg_key = "ingest_overture_transit.schemas_cfg_csv"
-            if cfg_key not in self.config:
-                self.config[cfg_key] = "config/csv/ingest_overture_transit_cfg.csv"
-            self._schemas_cfg_cache = self.load_cfg_csv_to_temp_table(
-                cfg_key, "tmp_cfg_ingest_schemas"
-            )
-        return self._schemas_cfg_cache
+        return self.load_cfg_csv_to_temp_table(
+            "ingest_overture_transit.schemas_cfg_csv", "tmp_cfg_ingest_schemas"
+        )
 
     @staticmethod
     def _build_hygiene_where_clause(

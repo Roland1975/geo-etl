@@ -1,5 +1,5 @@
 # core/logic_filter_entity_store.py
-# VERSION ID: 41
+# VERSION ID: 42
 
 import logging
 from pathlib import Path
@@ -24,7 +24,6 @@ class SemanticFilteringProcessor(
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=True)
-        self._filter_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
         self._last_places_source_expr: Optional[str] = None
 
     def process_feature(
@@ -88,10 +87,9 @@ class SemanticFilteringProcessor(
             res_m = self.conn.execute(f"DESCRIBE SELECT misc FROM {source_expression}").fetchone()
             m_keys = get_top_level_struct_keys(str(res_m[1])) if res_m else []
             if "basic_category" in m_keys and "category" in m_keys:
-                br_key = "build_daas_index_res12.brands_affluence_cfg_csv"
-                if br_key not in self.config:
-                    self.config[br_key] = "config/csv/brands_affluence_cfg.csv"
-                self.load_cfg_csv_to_temp_table(br_key, "tmp_cfg_brands_rescue")
+                self.load_cfg_csv_to_temp_table(
+                    "build_daas_index_res12.brands_affluence_cfg_csv", "tmp_cfg_brands_rescue"
+                )
                 lbl_parts = [f'NULLIF(TRIM(CAST(s.misc."{k}" AS VARCHAR)), \'\')' for k in ("brand", "name_fr", "name_nl", "name") if k in m_keys]
                 clean_lbl_sql = f"LOWER(COALESCE({', '.join(lbl_parts)}, ''))" if lbl_parts else "''::VARCHAR"
                 has_br_sql = '(NULLIF(TRIM(CAST(s.misc."brand" AS VARCHAR)), \'\') IS NOT NULL)' if "brand" in m_keys else "FALSE"

@@ -1,10 +1,10 @@
 # executors/base_executor.py
-# VERSION ID: 15
+# VERSION ID: 16
 
 from contextlib import contextmanager
 import logging
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Type, TypeVar
+from typing import Any, Dict, Iterator, Tuple, Type, TypeVar
 import duckdb
 
 from core.base_processor import BaseProcessor
@@ -37,6 +37,17 @@ class BaseExecutor(UpstreamDiscoveryMixin, ExportAndAuditMixin):
         self.out_dir = get_stage_run_dir(self.config, self.run_dir, self.dag_id)
         self.out_dir.mkdir(parents=True, exist_ok=True)
 
+    def require_config_keys(self, *keys: str) -> None:
+        """[GLOBAL-ARC-25] Fail-Fast pre-flight check asserting mandatory configuration keys exist."""
+        try:
+            for k in keys:
+                _ = self.config[k if "." in k else f"{self.dag_id}.{k}"]
+        except KeyError as e:
+            logger.error(f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}")
+            raise KeyError(
+                f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}"
+            ) from e
+
     @contextmanager
     def managed_processor(
         self, proc_cls: Type[P], context_id: str, **proc_kwargs: Any
@@ -52,26 +63,3 @@ class BaseExecutor(UpstreamDiscoveryMixin, ExportAndAuditMixin):
         finally:
             processor.cleanup()
             conn.close()
-
-    def run_multi_resolution_workers(
-        self,
-        proc_cls: Type[P],
-        resolutions: List[int],
-        worker_body_fn: Callable[[duckdb.DuckDBPyConnection, P, int, int], None],
-        master_proc: Optional[P] = None,
-        context_prefix: Optional[str] = None
-    ) -> None:
-        """[GLOBAL-ARC-31] & [GLOBAL-ARC-42] Executes multi-resolution builds concurrently across worker connections."""
-        pfx = context_prefix if context_prefix is not None else f"exec_worker_{self.dag_id}"
-
-        def _worker(batch_res: List[int], chunk_id: int) -> None:
-            res = int(batch_res[0])
-            with self.managed_processor(proc_cls, context_id=f"{pfx}_res{res}") as (conn_w, proc_w):
-                worker_body_fn(conn_w, proc_w, res, chunk_id)
-
-        int_res = [int(r) for r in resolutions]
-        if master_proc is not None and hasattr(master_proc, "process_resolutions_concurrently"):
-            getattr(master_proc, "process_resolutions_concurrently")(int_res, _worker)
-        else:
-            with self.managed_processor(proc_cls, context_id=f"exec_master_{self.dag_id}") as (_, m_proc):
-                getattr(m_proc, "process_resolutions_concurrently")(int_res, _worker)

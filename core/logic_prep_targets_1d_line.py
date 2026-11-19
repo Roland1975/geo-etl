@@ -1,5 +1,5 @@
 # core/logic_prep_targets_1d_line.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -29,7 +29,6 @@ class PrepTargets1dLineProcessor(PrepTargets1dAuditMixin, BaseProcessor):
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
-        self._routing_tuples_1d_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
 
     def _create_all_empty_outputs(self, out_targets_1d_table: str) -> None:
         """1. Generates a 0-row SSOT-typed table when upstream inputs are empty [GLOBAL-ARC-14]."""
@@ -63,27 +62,17 @@ class PrepTargets1dLineProcessor(PrepTargets1dAuditMixin, BaseProcessor):
             )
             topo_src = "tmp_empty_1d_topo"
 
-        if h_cols and "target_res12" in h_cols:
-            hw_src = str(hw_targets_expr)
-        else:
-            self.create_empty_contract_relation(
-                "tmp_empty_1d_hw", ParquetContractValidator.get_highway_access_targets_contract(), is_view=True
-            )
-            hw_src = "tmp_empty_1d_hw"
-
-        if origins_res11_expr and self.get_relation_columns(origins_res11_expr):
-            orig_src = origins_res11_expr
-        else:
-            self.create_empty_contract_relation(
-                "tmp_empty_1d_origins", ParquetContractValidator.get_origins_res11_contract(), is_view=True
-            )
-            orig_src = "tmp_empty_1d_origins"
-
-        max_dist_m = (
-            float(self.config["prep_targets_1d_line.onramp_junction_max_dist_m"])
-            if "prep_targets_1d_line.onramp_junction_max_dist_m" in self.config
-            else 150.0
+        hw_src = self.ensure_relation_or_empty(
+            hw_targets_expr if "target_res12" in h_cols else None,
+            "tmp_empty_1d_hw",
+            ParquetContractValidator.get_highway_access_targets_contract(),
         )
+        orig_src = self.ensure_relation_or_empty(
+            origins_res11_expr,
+            "tmp_empty_1d_origins",
+            ParquetContractValidator.get_origins_res11_contract(),
+        )
+        max_dist_m = float(self.config["prep_targets_1d_line.onramp_junction_max_dist_m"])
         s1 = (_TARGETS_1D_SQL_DIR / "01_targets_1d_onramps_and_intersections.sql").read_text(encoding="utf-8")
         self.conn.execute(
             self.render_sql(
@@ -123,12 +112,7 @@ class PrepTargets1dLineProcessor(PrepTargets1dAuditMixin, BaseProcessor):
             conn=self.conn,
         )
 
-        export_key = (
-            "prep_targets_1d_line.export_ascii_reports"
-            if "prep_targets_1d_line.export_ascii_reports" in self.config
-            else "global.export_parquet"
-        )
-        if bool(self.config[export_key]) and reports_out_dir is not None:
+        if reports_out_dir is not None and bool(self.config["prep_targets_1d_line.export_ascii_reports"]):
             _, rep_txt = self.generate_prep_targets_1d_audit_report(reports_out_dir, out_targets_1d_table)
             return [rep_txt]
         return []

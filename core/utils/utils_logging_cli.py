@@ -1,11 +1,10 @@
 # core/utils/utils_logging_cli.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from core.utils.logging import (
     COLOR_BOLD_YELLOW,
     COLOR_CYAN,
     COLOR_GREEN,
-    COLOR_MAGENTA,
     COLOR_RED,
     COLOR_RESET,
     COLOR_YELLOW,
@@ -29,7 +28,6 @@ __all__ = [
     "COLOR_RED",
     "COLOR_CYAN",
     "COLOR_YELLOW",
-    "COLOR_MAGENTA",
     "COLOR_BOLD_YELLOW",
     "COLOR_RESET",
     "ColorConsoleFormatter",

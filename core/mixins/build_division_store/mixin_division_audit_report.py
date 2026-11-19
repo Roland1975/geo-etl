@@ -1,5 +1,5 @@
 # core/mixins/build_division_store/mixin_division_audit_report.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -19,14 +19,9 @@ class DivisionAuditReportMixin:
     config: Dict[str, Any]
 
     def get_division_levels_cfg(self: Any) -> Dict[str, Dict[str, str]]:
-        if getattr(self, "_levels_cfg_cache", None) is None:
-            cfg_key = "build_division_store.levels_cfg_csv"
-            if cfg_key not in self.config:
-                self.config[cfg_key] = "config/csv/division_levels_cfg.csv"
-            self._levels_cfg_cache = self.load_cfg_csv_to_temp_table(
-                cfg_key, "tmp_cfg_division_levels"
-            )
-        return self._levels_cfg_cache
+        return self.load_cfg_csv_to_temp_table(
+            "build_division_store.levels_cfg_csv", "tmp_cfg_division_levels"
+        )
 
     def generate_division_audit_report(self: Any, out_dir: Path) -> Tuple[Path, Path]:
         reports_dir = out_dir / "reports"

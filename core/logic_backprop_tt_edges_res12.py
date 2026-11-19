@@ -1,5 +1,5 @@
 # core/logic_backprop_tt_edges_res12.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
@@ -29,7 +29,6 @@ class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
-        self._routing_tuples_37_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
 
     def _create_all_empty_outputs(self, out_edges_table: str) -> None:
         """1. Generates a 0-row SSOT-typed table when upstream inputs are empty [GLOBAL-ARC-14]."""
@@ -57,18 +56,24 @@ class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
         if not self.get_relation_columns(origins_res11_expr) or not self.get_relation_columns(origin_map_expr):
             return 0
 
-        def _ensure_rel(expr: Optional[str], empty_name: str, contract: Dict[str, str]) -> str:
-            if expr and self.get_relation_columns(expr):
-                return expr
-            self.create_empty_contract_relation(empty_name, contract, is_view=True)
-            return empty_name
-
-        t0d_s = _ensure_rel(targets_0d_expr, "tmp_empty_37_t0d", ParquetContractValidator.get_targets_0d_point_res11_contract())
-        t1d_s = _ensure_rel(targets_1d_expr, "tmp_empty_37_t1d", ParquetContractValidator.get_targets_1d_line_res11_contract())
-        t2d_s1 = _ensure_rel(targets_2d_s1_expr, "tmp_empty_37_t2d_s1", ParquetContractValidator.get_targets_2d_single_street_contract())
-        t2d_sn = _ensure_rel(targets_2d_sn_expr, "tmp_empty_37_t2d_sn", ParquetContractValidator.get_targets_2d_multi_street_contract())
-        sp_s = _ensure_rel(sparse_edges_expr, "tmp_empty_37_sparse", ParquetContractValidator.get_sparse_edges_res11_contract())
-        mac_s = _ensure_rel(macro_edges_expr, "tmp_empty_37_macro", ParquetContractValidator.get_macro_edges_res9_contract())
+        t0d_s = self.ensure_relation_or_empty(
+            targets_0d_expr, "tmp_empty_37_t0d", ParquetContractValidator.get_targets_0d_point_res11_contract()
+        )
+        t1d_s = self.ensure_relation_or_empty(
+            targets_1d_expr, "tmp_empty_37_t1d", ParquetContractValidator.get_targets_1d_line_res11_contract()
+        )
+        t2d_s1 = self.ensure_relation_or_empty(
+            targets_2d_s1_expr, "tmp_empty_37_t2d_s1", ParquetContractValidator.get_targets_2d_single_street_contract()
+        )
+        t2d_sn = self.ensure_relation_or_empty(
+            targets_2d_sn_expr, "tmp_empty_37_t2d_sn", ParquetContractValidator.get_targets_2d_multi_street_contract()
+        )
+        sp_s = self.ensure_relation_or_empty(
+            sparse_edges_expr, "tmp_empty_37_sparse", ParquetContractValidator.get_sparse_edges_res11_contract()
+        )
+        mac_s = self.ensure_relation_or_empty(
+            macro_edges_expr, "tmp_empty_37_macro", ParquetContractValidator.get_macro_edges_res9_contract()
+        )
 
         walk_mps = float(self.config["backprop_tt_edges_res12.offset_walk_speed_mps"])
         bike_mps = float(self.config["backprop_tt_edges_res12.offset_bike_speed_mps"])
@@ -155,12 +160,7 @@ class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
             conn=self.conn,
         )
 
-        export_key = (
-            "backprop_tt_edges_res12.export_ascii_reports"
-            if "backprop_tt_edges_res12.export_ascii_reports" in self.config
-            else "global.export_parquet"
-        )
-        if bool(self.config[export_key]) and reports_out_dir is not None:
+        if reports_out_dir is not None and bool(self.config["backprop_tt_edges_res12.export_ascii_reports"]):
             _, rep_txt = self.generate_backprop_res12_audit_report(reports_out_dir, out_edges_table)
             return [rep_txt]
         return []

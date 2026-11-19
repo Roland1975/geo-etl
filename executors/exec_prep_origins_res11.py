@@ -1,5 +1,5 @@
 # executors/exec_prep_origins_res11.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -21,49 +21,16 @@ class PrepOriginsRes11Executor(BaseExecutor):
 
     def _discover_prep_origins_inputs(self) -> Tuple[Optional[str], Optional[str]]:
         """1. Discovers Stage 18 road_topology_res12 and Stage 21 super_magnet_index (with fallback on road_magnets_res12)."""
-        rm_dir = (
-            self.inputs_dict["build_road_magnets_res12"]
-            if "build_road_magnets_res12" in self.inputs_dict
-            else None
+        road_topo_expr = self._resolve_pq("build_road_magnets_res12", "road_topology_res12.parquet")
+        magnets_expr = self._resolve_pq("build_daas_index_res12", "super_magnet_index.parquet") or (
+            self._resolve_pq("build_road_magnets_res12", "road_magnets_res12.parquet")
         )
-        topo_pq = (
-            (rm_dir / "road_topology_res12.parquet")
-            if (rm_dir and (rm_dir / "road_topology_res12.parquet").exists())
-            else self.find_upstream_file("road_topology_res12.parquet")
-        )
-        road_topo_expr = f"read_parquet('{topo_pq.as_posix()}')" if topo_pq else None
-
-        daas_dir = (
-            self.inputs_dict["build_daas_index_res12"]
-            if "build_daas_index_res12" in self.inputs_dict
-            else None
-        )
-        idx_pq = (
-            (daas_dir / "super_magnet_index.parquet")
-            if (daas_dir and (daas_dir / "super_magnet_index.parquet").exists())
-            else self.find_upstream_file("super_magnet_index.parquet")
-        )
-        if idx_pq is None:
-            idx_pq = (
-                (rm_dir / "road_magnets_res12.parquet")
-                if (rm_dir and (rm_dir / "road_magnets_res12.parquet").exists())
-                else self.find_upstream_file("road_magnets_res12.parquet")
-            )
-        magnets_expr = f"read_parquet('{idx_pq.as_posix()}')" if idx_pq else None
-
         return road_topo_expr, magnets_expr
 
     def execute(self) -> None:
         """1. Runs PrepOriginsRes11Processor and exports/validates origins_res11.parquet and origin_res12_to_res11_map.parquet."""
         logger.info(f"Starting Executor: Prepare Origins Res 11 & Offset Map under stage '{self.dag_id}'.")
-        try:
-            _ = self.config[f"{self.dag_id}.oneway_offset_penalty_factor"]
-            _ = self.config[f"{self.dag_id}.max_offset_alert_m"]
-        except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}")
-            raise KeyError(
-                f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}"
-            ) from e
+        self.require_config_keys("oneway_offset_penalty_factor", "max_offset_alert_m")
 
         road_topo_expr, magnets_expr = self._discover_prep_origins_inputs()
         t_orig = "out_origins_res11"

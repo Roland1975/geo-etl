@@ -1,5 +1,5 @@
 # core/telemetry_docker.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 from datetime import datetime, timezone
 import json
@@ -153,8 +153,6 @@ def get_docker_stats(container_name: str = "valhalla") -> Dict[str, float]:
             logger.debug(f"Telemetry shm read skipped: {e}")
     _ensure_telemetry_daemon()
     return _MEM_SNAPSHOT.get(container_name, default_stat)
-def get_system_cpu() -> float:
-    return float(get_docker_stats("geo-etl").get("cpu_percent", 0.0))
 def _fmt_container_stat(cname: str) -> str:
     st = get_docker_stats(cname)
     cpu, pk_cpu = st["cpu_percent"], st.get("peak_cpu_percent", st["cpu_percent"])
@@ -225,7 +223,6 @@ def record_heartbeat_sqlite(
         append_heartbeat_row(row_dict, run_dir=active_run_dir, force_flush=(eff_sub_step in ("STAGE_START", "STAGE_END")))
     except OSError as err:
         logger.debug(f"[GLOBAL-ARC-46] Parquet heartbeat record skipped for {eff_stage_id}: {err}")
-record_heartbeat_parquet = record_heartbeat_sqlite
 def format_stage_initial_telemetry(stage_id: str, stage_name: str = "", run_dir: Optional[Path] = None) -> str:
     """[GLOBAL-ARC-46] Records STAGE_START in telemetry_heartbeats.parquet and formats initial 3-container telemetry line."""
     _ACTIVE_STAGE_CTX.update({"stage_id": stage_id, "stage_name": stage_name or stage_id, "t0": time.time()})

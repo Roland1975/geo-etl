@@ -1,11 +1,12 @@
 # tools/mixins/audit_workspace/mixin_stray_scanner.py
-# VERSION ID: 21
+# VERSION ID: 22
 
 from pathlib import Path
 import shutil
 from typing import List, Tuple
 
 LEGACY_FILES_TO_ELIMINATE: Tuple[str, ...] = (
+    "core/filters.py",
     "core/mixins/mixin_batch_spill.py",
     "core/mixins/mixin_clip_worker.py",
     "core/mixins/mixin_concurrency.py",

@@ -1,5 +1,5 @@
 # core/mixins/backprop_tt_edges_res12/mixin_backprop_res12_audit.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -18,14 +18,9 @@ class BackpropRes12AuditMixin:
 
     def get_routing_tuples_37_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         """1. Loads routing_tuples_cfg.csv into tmp_cfg_routing_tuples_37 and caches row dicts."""
-        if getattr(self, "_routing_tuples_37_cfg_cache", None) is None:
-            cfg_key = "backprop_tt_edges_res12.routing_tuples_cfg_csv"
-            if cfg_key not in self.config:
-                self.config[cfg_key] = "config/csv/routing_tuples_cfg.csv"
-            self._routing_tuples_37_cfg_cache = self.load_cfg_csv_to_temp_table(
-                cfg_key, "tmp_cfg_routing_tuples_37"
-            )
-        return self._routing_tuples_37_cfg_cache
+        return self.load_cfg_csv_to_temp_table(
+            "backprop_tt_edges_res12.routing_tuples_cfg_csv", "tmp_cfg_routing_tuples_37"
+        )
 
     def generate_backprop_res12_audit_report(
         self: Any,

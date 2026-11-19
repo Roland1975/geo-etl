@@ -1,0 +1,12 @@
+# docs/v1.58/yaml/specs/global_arc/GLOBAL_ARC_23.yaml
+# VERSION ID: 06
+specifications:
+  - id: "GLOBAL-ARC-23"
+    perimeters:
+      - "GLOBAL"
+      - "build_entity_clipped_store"
+      - "build_wide_feature_table_res12"
+    title: "Anti-OOM Resource Confinement & Spill Cleanup"
+    description: "Déploie ConnectionTracker, désactive preserve_insertion_order, route BaseProcessor.create_temp_workspace vers engine.temp_dir (data/temp_spill/), libère immédiatement les objets Future terminés par fenêtre glissante bornée avec flush Parquet bufférisé (chunk_flush_min_rows) aux étapes 35 et 36, et confine le découpage H3 massif par pré-découpage pyramidal d'enveloppe H3 Res 7 (p7_tiles au-delà de p7_preclip_min_cells)."
+    implementation: "ConnectionTracker, BaseProcessor.create_temp_workspace(), ClipWorkerMixin.build_clip_chunk_sql() & 01_clip_and_dump.sql (p7_tiles)"
+    test_binding: "test_GLOBAL_ARC_23_massive_polygon.py, test_GLOBAL_ARC_23_connection_tracker.py, test_GLOBAL_ARC_23_no_direct_connect.py, test_GLOBAL_ARC_42_asymmetric_worker_ram.py"

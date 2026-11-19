@@ -1,5 +1,5 @@
 # executors/exec_prep_targets_1d_line.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -23,49 +23,16 @@ class PrepTargets1dLineExecutor(BaseExecutor):
         self,
     ) -> Tuple[Optional[str], Optional[str], Optional[str]]:
         """1. Discovers Stage 18 road_topology_res12 + highway_access_targets and Stage 30 origins_res11."""
-        rm_dir = (
-            self.inputs_dict["build_road_magnets_res12"]
-            if "build_road_magnets_res12" in self.inputs_dict
-            else None
+        return (
+            self._resolve_pq("build_road_magnets_res12", "road_topology_res12.parquet"),
+            self._resolve_pq("build_road_magnets_res12", "highway_access_targets.parquet"),
+            self._resolve_pq("prep_origins_res11", "origins_res11.parquet"),
         )
-        topo_pq = (
-            (rm_dir / "road_topology_res12.parquet")
-            if (rm_dir and (rm_dir / "road_topology_res12.parquet").exists())
-            else self.find_upstream_file("road_topology_res12.parquet")
-        )
-        hw_pq = (
-            (rm_dir / "highway_access_targets.parquet")
-            if (rm_dir and (rm_dir / "highway_access_targets.parquet").exists())
-            else self.find_upstream_file("highway_access_targets.parquet")
-        )
-        road_topo_expr = f"read_parquet('{topo_pq.as_posix()}')" if topo_pq else None
-        hw_targets_expr = f"read_parquet('{hw_pq.as_posix()}')" if hw_pq else None
-
-        orig_dir = (
-            self.inputs_dict["prep_origins_res11"]
-            if "prep_origins_res11" in self.inputs_dict
-            else None
-        )
-        orig_pq = (
-            (orig_dir / "origins_res11.parquet")
-            if (orig_dir and (orig_dir / "origins_res11.parquet").exists())
-            else self.find_upstream_file("origins_res11.parquet")
-        )
-        origins_res11_expr = f"read_parquet('{orig_pq.as_posix()}')" if orig_pq else None
-
-        return road_topo_expr, hw_targets_expr, origins_res11_expr
 
     def execute(self) -> None:
         """1. Runs PrepTargets1dLineProcessor and exports/validates targets_1d_line_res11.parquet."""
         logger.info(f"Starting Executor: Prepare 1D Network Entry Routing Targets Res 11 under stage '{self.dag_id}'.")
-        try:
-            _ = self.config[f"{self.dag_id}.routing_tuples_cfg_csv"]
-            _ = self.config[f"{self.dag_id}.onramp_junction_max_dist_m"]
-        except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}")
-            raise KeyError(
-                f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}"
-            ) from e
+        self.require_config_keys("routing_tuples_cfg_csv", "onramp_junction_max_dist_m")
 
         road_topo, hw_tgts, orig_r11 = self._discover_targets_1d_inputs()
         t_1d = "out_targets_1d_line_res11"

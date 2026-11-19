@@ -1,5 +1,5 @@
 # core/mixins/compute_local_nuisances_res12/mixin_local_nuisances_audit.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -18,14 +18,9 @@ class LocalNuisancesAuditMixin:
 
     def get_local_nuisances_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         """1. Loads local_nuisances_cfg.csv into tmp_cfg_local_nuisances and caches row dicts."""
-        if getattr(self, "_local_nuisances_cfg_cache", None) is None:
-            cfg_key = "compute_local_nuisances_res12.local_nuisances_cfg_csv"
-            if cfg_key not in self.config:
-                self.config[cfg_key] = "config/csv/local_nuisances_cfg.csv"
-            self._local_nuisances_cfg_cache = self.load_cfg_csv_to_temp_table(
-                cfg_key, "tmp_cfg_local_nuisances"
-            )
-        return self._local_nuisances_cfg_cache
+        return self.load_cfg_csv_to_temp_table(
+            "compute_local_nuisances_res12.local_nuisances_cfg_csv", "tmp_cfg_local_nuisances"
+        )
 
     def generate_local_nuisances_audit_report(
         self: Any, out_dir: Path, out_nuisances_table: str

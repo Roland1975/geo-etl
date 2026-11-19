@@ -1,5 +1,5 @@
 # core/utils/logging/cli_dag_audit_lines.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -38,7 +38,7 @@ def setup_run_logger(run_dir: Path) -> None:
 
 def format_dag_routing_lines(config: Dict[str, Any], colorize: bool = False) -> List[str]:
     lines: List[str] = []
-    exec_order = config["dag.execution_order"] if "dag.execution_order" in config else []
+    exec_order = config["dag.execution_order"]
     if not isinstance(exec_order, list):
         return lines
     for pos, entry in enumerate(exec_order):
@@ -78,11 +78,7 @@ def format_dag_routing_lines(config: Dict[str, Any], colorize: bool = False) -> 
                 u_fb = f"{dep}.fallback_dir"
                 if r_id in config and str(config[r_id]).strip():
                     raw_id = str(config[r_id]).strip()
-                    base_r = (
-                        str(config["global.output_base_dir"])
-                        if "global.output_base_dir" in config
-                        else "data/runs"
-                    )
+                    base_r = str(config["global.output_base_dir"])
                     fb_dir = raw_id if Path(raw_id).exists() else f"{base_r}/{raw_id}/{dep}"
                 else:
                     fb_dir = (

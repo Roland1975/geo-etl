@@ -1,5 +1,5 @@
 # core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -23,32 +23,26 @@ class WideRes12TuplesMixin:
 
     def get_wide_isochrone_tuples_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         """1. Loads wide_isochrone_tuples_cfg.csv + routing_tuples_cfg.csv and validates cross-CSV routing_stratum [REG-VAL-08]."""
-        if getattr(self, "_wide_isochrone_tuples_cfg_cache", None) is None:
-            cfg_key = "build_wide_feature_table_res12.wide_isochrone_tuples_cfg_csv"
-            if cfg_key not in self.config:
-                self.config[cfg_key] = "config/csv/wide_isochrone_tuples_cfg.csv"
-            rt_key = "route_valhalla_sparse_res11.routing_tuples_cfg_csv"
-            if rt_key not in self.config:
-                self.config[rt_key] = "config/csv/routing_tuples_cfg.csv"
-            wide_cfg = self.load_cfg_csv_to_temp_table(
-                cfg_key, "tmp_cfg_wide_isochrone_tuples_52"
-            )
-            rt_cfg = self.load_cfg_csv_to_temp_table(
-                rt_key, "tmp_cfg_routing_tuples_52"
-            )
-            for slug, w_row in wide_cfg.items():
-                if slug not in rt_cfg or w_row["routing_stratum"] != rt_cfg[slug]["routing_stratum"]:
+        wide_cfg = self.load_cfg_csv_to_temp_table(
+            "build_wide_feature_table_res12.wide_isochrone_tuples_cfg_csv",
+            "tmp_cfg_wide_isochrone_tuples_52",
+        )
+        rt_cfg = self.load_cfg_csv_to_temp_table(
+            "route_valhalla_sparse_res11.routing_tuples_cfg_csv",
+            "tmp_cfg_routing_tuples_52",
+        )
+        for slug, w_row in wide_cfg.items():
+            if slug not in rt_cfg or w_row["routing_stratum"] != rt_cfg[slug]["routing_stratum"]:
+                raise ValueError(
+                    f"[REG-VAL-08] [GLOBAL-ARC-30] Cross-CSV routing_stratum mismatch for '{slug}'."
+                )
+            if w_row["enabled"].lower() == "true" and w_row["emit_individual_iso_cols"].lower() == "true":
+                rt_row = rt_cfg[slug]
+                if rt_row["enabled"].lower() != "true" or int(rt_row["knn_quota"] or "0") < 1:
                     raise ValueError(
-                        f"[REG-VAL-08] [GLOBAL-ARC-30] Cross-CSV routing_stratum mismatch for '{slug}'."
+                        f"[REG-VAL-08] [GLOBAL-ARC-25] Tuple '{slug}' sets emit_individual_iso_cols=true in Stage 52 but has knn_quota=0 or enabled=false in routing_tuples_cfg.csv."
                     )
-                if w_row["enabled"].lower() == "true" and w_row["emit_individual_iso_cols"].lower() == "true":
-                    rt_row = rt_cfg[slug]
-                    if rt_row["enabled"].lower() != "true" or int(rt_row["knn_quota"] or "0") < 1:
-                        raise ValueError(
-                            f"[REG-VAL-08] [GLOBAL-ARC-25] Tuple '{slug}' sets emit_individual_iso_cols=true in Stage 52 but has knn_quota=0 or enabled=false in routing_tuples_cfg.csv."
-                        )
-            self._wide_isochrone_tuples_cfg_cache = wide_cfg
-        return self._wide_isochrone_tuples_cfg_cache
+        return wide_cfg
 
     def _prepare_tuples_and_spine(
         self: Any,
@@ -66,22 +60,17 @@ class WideRes12TuplesMixin:
         2. Builds the Z-Ordered H3 Res 12 spine Arrow table and 1NF DISTINCT_ENTITY_ID targets.
         """
         self.get_wide_isochrone_tuples_cfg()
-        rel_specs = [
-            (origins_res11_expr, "tmp_empty_52_orig", ParquetContractValidator.get_origins_res11_contract()),
-            (targets_0d_expr, "tmp_empty_52_t0d", ParquetContractValidator.get_targets_0d_point_res11_contract()),
-            (targets_1d_expr, "tmp_empty_52_t1d", ParquetContractValidator.get_targets_1d_line_res11_contract()),
-            (targets_2d_s1_expr, "tmp_empty_52_t2d_s1", ParquetContractValidator.get_targets_2d_single_street_contract()),
-            (targets_2d_sn_expr, "tmp_empty_52_t2d_sn", ParquetContractValidator.get_targets_2d_multi_street_contract()),
-            (elected_poles_expr, "tmp_empty_52_epoles", ParquetContractValidator.get_elected_nms_poles_res11_contract()),
+        orig_s, t0d_s, t1d_s, t2d_s1, t2d_sn, epoles_s = [
+            self.ensure_relation_or_empty(expr, empty_name, contract)
+            for expr, empty_name, contract in (
+                (origins_res11_expr, "tmp_empty_52_orig", ParquetContractValidator.get_origins_res11_contract()),
+                (targets_0d_expr, "tmp_empty_52_t0d", ParquetContractValidator.get_targets_0d_point_res11_contract()),
+                (targets_1d_expr, "tmp_empty_52_t1d", ParquetContractValidator.get_targets_1d_line_res11_contract()),
+                (targets_2d_s1_expr, "tmp_empty_52_t2d_s1", ParquetContractValidator.get_targets_2d_single_street_contract()),
+                (targets_2d_sn_expr, "tmp_empty_52_t2d_sn", ParquetContractValidator.get_targets_2d_multi_street_contract()),
+                (elected_poles_expr, "tmp_empty_52_epoles", ParquetContractValidator.get_elected_nms_poles_res11_contract()),
+            )
         ]
-        resolved_rels: List[str] = []
-        for expr, empty_name, contract in rel_specs:
-            if expr and self.get_relation_columns(expr):
-                resolved_rels.append(expr)
-            else:
-                self.create_empty_contract_relation(empty_name, contract, is_view=True)
-                resolved_rels.append(empty_name)
-        orig_s, t0d_s, t1d_s, t2d_s1, t2d_sn, epoles_s = resolved_rels
 
         tot_r9_row = self.conn.execute(
             f"SELECT COUNT(DISTINCT h3_res9) FROM {magnet_index_expr} WHERE h3_res9 > 0"

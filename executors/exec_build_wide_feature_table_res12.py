@@ -1,5 +1,5 @@
 # executors/exec_build_wide_feature_table_res12.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import logging
 from pathlib import Path
@@ -26,31 +26,22 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
         Optional[str], Optional[str], Optional[str], Optional[str]
     ]:
         """1. Discovers super_magnet_index, super_magnet_features, origins/poles/targets (25, 30..34), and res12_tt_edges."""
-        def _pq(fname: str) -> Optional[str]:
-            p = self.find_upstream_file(fname)
-            return f"read_parquet('{p.as_posix()}')" if p else None
-
         return (
-            _pq("super_magnet_index.parquet"),
-            _pq("super_magnet_features.parquet"),
-            _pq("res12_tt_edges.parquet"),
-            _pq("origins_res11.parquet"),
-            _pq("targets_0d_point_res11.parquet"),
-            _pq("targets_1d_line_res11.parquet"),
-            _pq("targets_2d_single_street.parquet"),
-            _pq("targets_2d_multi_street.parquet"),
-            _pq("elected_nms_poles_res11.parquet"),
+            self._resolve_pq("build_daas_index_res12", "super_magnet_index.parquet"),
+            self._resolve_pq("snap_facade_entities_res12", "super_magnet_features.parquet"),
+            self._resolve_pq("backprop_tt_edges_res12", "res12_tt_edges.parquet"),
+            self._resolve_pq("prep_origins_res11", "origins_res11.parquet"),
+            self._resolve_pq("prep_targets_0d_point", "targets_0d_point_res11.parquet"),
+            self._resolve_pq("prep_targets_1d_line", "targets_1d_line_res11.parquet"),
+            self._resolve_pq("prep_targets_2d_single_street", "targets_2d_single_street.parquet"),
+            self._resolve_pq("prep_targets_2d_multi_street", "targets_2d_multi_street.parquet"),
+            self._resolve_pq("build_pyramid_poles_nms", "elected_nms_poles_res11.parquet"),
         )
 
     def execute(self) -> None:
         """1. Executes WideFeatureTableRes12Processor and exports/validates both Wide Res 12 Parquets."""
         logger.info(f"Starting Executor: Dual Wide Boolean & Count Feature Tables Res 12 under stage '{self.dag_id}'.")
-        try:
-            _ = float(self.config[f"{self.dag_id}.min_footprint_pct"])
-            _ = self.config[f"{self.dag_id}.wide_isochrone_tuples_cfg_csv"]
-        except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Missing required key in {self.dag_id}: {e}")
-            raise KeyError(f"[GLOBAL-ARC-25] Missing required key in {self.dag_id}: {e}") from e
+        self.require_config_keys("min_footprint_pct", "wide_isochrone_tuples_cfg_csv")
 
         (
             idx_expr, feat_expr, edges_expr, orig_expr,

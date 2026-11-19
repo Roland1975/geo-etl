@@ -1,5 +1,5 @@
 # core/logic_compute_local_nuisances_res12.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
@@ -31,7 +31,6 @@ class ComputeLocalNuisancesRes12Processor(LocalNuisancesAuditMixin, BaseProcesso
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
-        self._local_nuisances_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
 
     def _create_all_empty_outputs(self, out_nuisances_table: str) -> None:
         """1. Generates a 0-row SSOT-typed table when upstream road magnets are empty [GLOBAL-ARC-14]."""
@@ -177,11 +176,7 @@ class ComputeLocalNuisancesRes12Processor(LocalNuisancesAuditMixin, BaseProcesso
                 return []
 
             cfg = self.get_local_nuisances_cfg()
-            halo_k = (
-                int(self.config["compute_local_nuisances_res12.h3_res8_halo_ring_k"])
-                if "compute_local_nuisances_res12.h3_res8_halo_ring_k" in self.config
-                else int(cfg["dist_motorway_track_m"]["h3_res8_halo_ring_k"])
-            )
+            halo_k = int(self.config["compute_local_nuisances_res12.h3_res8_halo_ring_k"])
             s1 = (_NUIS_SQL_DIR / "01_local_nuisances_and_perimeters.sql").read_text(encoding="utf-8")
             self.conn.execute(
                 self.render_sql(
@@ -217,12 +212,7 @@ class ComputeLocalNuisancesRes12Processor(LocalNuisancesAuditMixin, BaseProcesso
             conn=self.conn,
         )
 
-        export_key = (
-            "compute_local_nuisances_res12.export_ascii_reports"
-            if "compute_local_nuisances_res12.export_ascii_reports" in self.config
-            else "global.export_parquet"
-        )
-        if bool(self.config[export_key]) and reports_out_dir is not None:
+        if reports_out_dir is not None and bool(self.config["compute_local_nuisances_res12.export_ascii_reports"]):
             _, rep_txt = self.generate_local_nuisances_audit_report(reports_out_dir, out_nuisances_table)
             return [rep_txt]
         return []

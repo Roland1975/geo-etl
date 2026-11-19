@@ -1,5 +1,5 @@
 # core/engine.py
-# VERSION ID: 15
+# VERSION ID: 16
 
 import logging
 from pathlib import Path
@@ -89,17 +89,14 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
             base_temp_dir = Path(str(config["engine.temp_dir"]))
             if "worker" in context_id.lower():
                 raw_pt = str(config["engine.max_memory_per_thread"])
-                if "engine.max_memory_global" in config and "global.cpu_max_workers" in config:
-                    g_gb = _parse_memory_gb(str(config["engine.max_memory_global"]))
-                    pt_gb = _parse_memory_gb(raw_pt)
-                    w_cnt = max(1, int(config["global.cpu_max_workers"]))
-                    mem_limit = f"{max(1, int(min(pt_gb, max(1.0, g_gb // w_cnt))))}GB"
-                else:
-                    mem_limit = raw_pt
+                g_gb = _parse_memory_gb(str(config["engine.max_memory_global"]))
+                pt_gb = _parse_memory_gb(raw_pt)
+                w_cnt = max(1, int(config["global.cpu_max_workers"]))
+                mem_limit = f"{max(1, int(min(pt_gb, max(1.0, g_gb // w_cnt))))}GB"
                 threads_limit = 1
             else:
                 mem_limit = str(config["engine.max_memory_global"])
-                threads_limit = max(1, int(config["global.cpu_max_workers"])) if "global.cpu_max_workers" in config else 1
+                threads_limit = max(1, int(config["global.cpu_max_workers"]))
             thread_temp_dir = base_temp_dir / context_id
             thread_temp_dir.mkdir(parents=True, exist_ok=True)
             conn.execute(f"PRAGMA temp_directory='{thread_temp_dir.as_posix()}'")

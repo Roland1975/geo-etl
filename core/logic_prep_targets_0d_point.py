@@ -1,5 +1,5 @@
 # core/logic_prep_targets_0d_point.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -29,7 +29,6 @@ class PrepTargets0dPointProcessor(PrepTargets0dAuditMixin, BaseProcessor):
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
-        self._routing_tuples_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
 
     def _create_all_empty_outputs(self, out_targets_0d_table: str) -> None:
         """1. Generates a 0-row SSOT-typed table when upstream inputs are empty [GLOBAL-ARC-14]."""
@@ -55,43 +54,28 @@ class PrepTargets0dPointProcessor(PrepTargets0dAuditMixin, BaseProcessor):
         if not has_feat and not has_poles:
             return 0
 
-        if has_feat:
-            feat_src = str(magnet_features_expr)
-        else:
-            self.create_empty_contract_relation(
-                "tmp_empty_31_mag_feat", ParquetContractValidator.get_super_magnet_features_contract(), is_view=True
-            )
-            feat_src = "tmp_empty_31_mag_feat"
-
-        if has_poles:
-            poles_src = str(elected_poles_expr)
-        else:
-            self.create_empty_contract_relation(
-                "tmp_empty_31_nms_poles", ParquetContractValidator.get_elected_nms_poles_res11_contract(), is_view=True
-            )
-            poles_src = "tmp_empty_31_nms_poles"
-
-        if origins_res11_expr and self.get_relation_columns(origins_res11_expr):
-            orig_src = origins_res11_expr
-        else:
-            self.create_empty_contract_relation(
-                "tmp_empty_origins_r11", ParquetContractValidator.get_origins_res11_contract(), is_view=True
-            )
-            orig_src = "tmp_empty_origins_r11"
-
-        if origin_map_expr and self.get_relation_columns(origin_map_expr):
-            map_src = origin_map_expr
-        else:
-            self.create_empty_contract_relation(
-                "tmp_empty_origin_map", ParquetContractValidator.get_origin_res12_to_res11_map_contract(), is_view=True
-            )
-            map_src = "tmp_empty_origin_map"
-
-        hygiene_on = (
-            bool(self.config["prep_targets_0d_point.enable_sovereign_hygiene_filter"])
-            if "prep_targets_0d_point.enable_sovereign_hygiene_filter" in self.config
-            else True
+        feat_src = self.ensure_relation_or_empty(
+            magnet_features_expr if has_feat else None,
+            "tmp_empty_31_mag_feat",
+            ParquetContractValidator.get_super_magnet_features_contract(),
         )
+        poles_src = self.ensure_relation_or_empty(
+            elected_poles_expr if has_poles else None,
+            "tmp_empty_31_nms_poles",
+            ParquetContractValidator.get_elected_nms_poles_res11_contract(),
+        )
+        orig_src = self.ensure_relation_or_empty(
+            origins_res11_expr,
+            "tmp_empty_origins_r11",
+            ParquetContractValidator.get_origins_res11_contract(),
+        )
+        map_src = self.ensure_relation_or_empty(
+            origin_map_expr,
+            "tmp_empty_origin_map",
+            ParquetContractValidator.get_origin_res12_to_res11_map_contract(),
+        )
+
+        hygiene_on = bool(self.config["prep_targets_0d_point.enable_sovereign_hygiene_filter"])
         s1 = (_TARGETS_0D_SQL_DIR / "01_targets_0d_and_hygiene.sql").read_text(encoding="utf-8")
         self.conn.execute(
             self.render_sql(
@@ -132,12 +116,7 @@ class PrepTargets0dPointProcessor(PrepTargets0dAuditMixin, BaseProcessor):
             conn=self.conn,
         )
 
-        export_key = (
-            "prep_targets_0d_point.export_ascii_reports"
-            if "prep_targets_0d_point.export_ascii_reports" in self.config
-            else "global.export_parquet"
-        )
-        if bool(self.config[export_key]) and reports_out_dir is not None:
+        if reports_out_dir is not None and bool(self.config["prep_targets_0d_point.export_ascii_reports"]):
             _, rep_txt = self.generate_prep_targets_0d_audit_report(reports_out_dir, out_targets_0d_table)
             return [rep_txt]
         return []

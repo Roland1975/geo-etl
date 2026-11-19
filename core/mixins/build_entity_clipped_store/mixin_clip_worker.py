@@ -1,5 +1,5 @@
 # core/mixins/build_entity_clipped_store/mixin_clip_worker.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from pathlib import Path
 from typing import List
@@ -21,7 +21,7 @@ class ClipWorkerMixin:
         active_h3_resolution: int,
         target_h3_col: str,
         cols: List[str],
-        p7_preclip_min_cells: int = 16,
+        p7_preclip_min_cells: int,
     ) -> str:
         batch_ids_str = ", ".join(str(b) for b in batch_ids)
         child_res = [r for r in h3_resolutions if r > active_h3_resolution and f"h3_res{r}" in cols]

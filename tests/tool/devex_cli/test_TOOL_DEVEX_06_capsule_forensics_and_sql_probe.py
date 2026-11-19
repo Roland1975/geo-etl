@@ -1,5 +1,5 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -148,8 +148,9 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
                     root_logger.removeHandler(h)
                     h.close()
 
-        budget_rows = run_fractal_audit(root_dir=Path("."), dirty_only=True)
-        assert len(budget_rows) >= 20
+        all_rows = run_fractal_audit(root_dir=Path("."), include_all=True)
+        assert len(all_rows) >= 400 and all(r[6] == "OK" and "/" in r[7] for r in all_rows)
+        budget_rows = run_fractal_audit(root_dir=Path("."), dirty_only=True, prod_sim=300)
         assert any(r[6] == "NEAR" and "/" in r[7] for r in budget_rows)
 
         sync_repo_tree()

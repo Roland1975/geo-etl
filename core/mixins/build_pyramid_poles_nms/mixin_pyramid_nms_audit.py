@@ -1,5 +1,5 @@
 # core/mixins/build_pyramid_poles_nms/mixin_pyramid_nms_audit.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -28,18 +28,16 @@ class PyramidNmsAuditMixin:
 
     def get_pyramid_strata_nms_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         """1. Loads pyramid_strata_nms_cfg.csv, routing_tuples_cfg.csv, and brands_affluence_cfg.csv into DuckDB."""
-        if getattr(self, "_pyramid_strata_nms_cfg_cache", None) is None:
-            for k, default_p, tbl in (
-                ("build_pyramid_poles_nms.pyramid_strata_nms_cfg_csv", "config/csv/pyramid_strata_nms_cfg.csv", "tmp_cfg_pyramid_strata_25"),
-                ("build_pyramid_poles_nms.routing_tuples_cfg_csv", "config/csv/routing_tuples_cfg.csv", "tmp_cfg_routing_tuples_25"),
-                ("build_pyramid_poles_nms.brands_affluence_cfg_csv", "config/csv/brands_affluence_cfg.csv", "tmp_cfg_brands_affluence_25"),
-            ):
-                if k not in self.config:
-                    self.config[k] = default_p
-                res = self.load_cfg_csv_to_temp_table(k, tbl)
-                if tbl == "tmp_cfg_pyramid_strata_25":
-                    self._pyramid_strata_nms_cfg_cache = res
-        return self._pyramid_strata_nms_cfg_cache
+        res = self.load_cfg_csv_to_temp_table(
+            "build_pyramid_poles_nms.pyramid_strata_nms_cfg_csv", "tmp_cfg_pyramid_strata_25"
+        )
+        self.load_cfg_csv_to_temp_table(
+            "build_pyramid_poles_nms.routing_tuples_cfg_csv", "tmp_cfg_routing_tuples_25"
+        )
+        self.load_cfg_csv_to_temp_table(
+            "build_pyramid_poles_nms.brands_affluence_cfg_csv", "tmp_cfg_brands_affluence_25"
+        )
+        return res
 
     def _compute_table1_distribution_rows(self: Any) -> List[Tuple[str, ...]]:
         """1. Computes Table 1 (DISTRIBUTION_PYRAMID_RING3_SCORES) across the 8 pyramid groups x (raw, aff, loco)."""

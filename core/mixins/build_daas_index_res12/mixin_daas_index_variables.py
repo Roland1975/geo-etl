@@ -1,5 +1,5 @@
 # core/mixins/build_daas_index_res12/mixin_daas_index_variables.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -23,35 +23,24 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
 
     def get_daas_variables_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         """1. Loads daas_variables_cfg.csv into tmp_cfg_daas_variables and caches row dicts."""
-        if getattr(self, "_daas_variables_cfg_cache", None) is None:
-            cfg_key = "build_daas_index_res12.daas_variables_cfg_csv"
-            if cfg_key not in self.config:
-                self.config[cfg_key] = "config/csv/daas_variables_cfg.csv"
-            self._daas_variables_cfg_cache = self.load_cfg_csv_to_temp_table(
-                cfg_key, "tmp_cfg_daas_variables"
-            )
-        return self._daas_variables_cfg_cache
+        return self.load_cfg_csv_to_temp_table(
+            "build_daas_index_res12.daas_variables_cfg_csv", "tmp_cfg_daas_variables"
+        )
 
     def get_brands_affluence_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         """1. Loads brands_affluence_cfg.csv into tmp_cfg_brands_affluence and caches row dicts."""
-        if getattr(self, "_brands_affluence_cfg_cache", None) is None:
-            cfg_key = "build_daas_index_res12.brands_affluence_cfg_csv"
-            if cfg_key not in self.config:
-                self.config[cfg_key] = "config/csv/brands_affluence_cfg.csv"
-            self._brands_affluence_cfg_cache = self.load_cfg_csv_to_temp_table(
-                cfg_key, "tmp_cfg_brands_affluence"
-            )
-        return self._brands_affluence_cfg_cache
+        return self.load_cfg_csv_to_temp_table(
+            "build_daas_index_res12.brands_affluence_cfg_csv", "tmp_cfg_brands_affluence"
+        )
 
     def _build_morpho_and_road_canopy(
         self: Any, road_src_expr: str, flt_tables: Dict[str, str], magnet_features_expr: Optional[str]
     ) -> None:
         """1. Prepares tmp_canopy_lu and executes 01_morpho_and_road_canopy.sql."""
         var_cfg = self.get_daas_variables_cfg()
-        rm_key = "build_road_magnets_res12.road_magnets_cfg_csv"
-        if rm_key not in self.config:
-            self.config[rm_key] = "config/csv/road_magnets_cfg.csv"
-        self.load_cfg_csv_to_temp_table(rm_key, "tmp_cfg_road_magnets")
+        self.load_cfg_csv_to_temp_table(
+            "build_road_magnets_res12.road_magnets_cfg_csv", "tmp_cfg_road_magnets"
+        )
         r9_area = float(self.config["build_daas_index_res12.h3_res9_avg_area_m2"])
         fl_h = float(self.config["build_daas_index_res12.default_floor_height_m"])
         speeds = self.config["build_daas_index_res12.legal_speed_defaults_kmh"]

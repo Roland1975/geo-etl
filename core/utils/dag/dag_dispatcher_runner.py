@@ -1,5 +1,5 @@
 # core/utils/dag/dag_dispatcher_runner.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import importlib
 import logging
@@ -42,11 +42,7 @@ def execute_dag_stages(
             else:
                 executor_module = f"executors.exec_{dag_id}"
 
-            stage_title = (
-                str(config[f"{dag_id}.title"])
-                if f"{dag_id}.title" in config
-                else dag_id
-            )
+            stage_title = dag_id
             stg_dir_name = get_stage_dir_name(config, dag_id)
             t0_stg = time.time()
             main_logger.info(f"▶ [{stg_dir_name}] START")

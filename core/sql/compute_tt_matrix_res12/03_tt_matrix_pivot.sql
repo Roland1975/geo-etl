@@ -1,5 +1,5 @@
 -- core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql
--- VERSION ID: 05
+-- VERSION ID: 06
 -- [REG-VAL-05], [REG-VAL-08] & [GLOBAL-ARC-50] Pivots all 75 columns of res12_tt_matrix across Levels 0..3 and 4 ratio families.
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_pivot_aux AS
@@ -64,38 +64,19 @@ FROM tmp_tt_entity_ranked GROUP BY 1;
 CREATE OR REPLACE TABLE {output_table_name} AS
 WITH active_magnets AS (SELECT m.* FROM tmp_tt_road_magnets m WHERE m.h3_res12 IN (SELECT DISTINCT origin_res12 FROM tmp_tt_all_edges)),
 probes_dedup AS (SELECT parent_res9, MIN(tc_vs_car_ratio)::DOUBLE AS tc_vs_car_ratio FROM {probes_expr} GROUP BY 1)
-SELECT m.h3_res12::BIGINT AS h3_res12, m.h3_res9::BIGINT AS h3_res9, m.street_fr::VARCHAR AS street_fr,
-    m.road_class::VARCHAR AS road_class, m.dist_to_parent_anchor_m::DOUBLE AS dist_to_parent_anchor_m,
-    p.pk_tt1::SMALLINT AS tt1_park_walk_s, COALESCE(p.pk_tt2, p.pk_tt1)::SMALLINT AS tt2_park_walk_s,
-    GREATEST(0, COALESCE(p.pk_tt3 - p.pk_tt1, p.pk_tt2 - p.pk_tt1, 0))::SMALLINT AS delta_tt3_tt1_park_walk_s,
-    LEAST(p.pk_tt1, COALESCE(p.pk_tc1, p.pk_tt1))::SMALLINT AS tt1_park_transit_s,
-    p.sm_wk1::SMALLINT AS tt1_supermarket_walk_s, COALESCE(p.sm_wk2, p.sm_wk1)::SMALLINT AS tt2_supermarket_walk_s,
-    COALESCE(p.sm_au1, p.sm_wk1)::SMALLINT AS tt1_supermarket_auto_s,
-    p.ph_tt1::SMALLINT AS tt1_pharmacy_walk_s, COALESCE(p.ph_tt2, p.ph_tt1)::SMALLINT AS tt2_pharmacy_walk_s,
-    GREATEST(0, COALESCE(p.ph_tt3 - p.ph_tt1, p.ph_tt2 - p.ph_tt1, 0))::SMALLINT AS delta_tt3_tt1_pharmacy_walk_s,
-    p.ec_wk1::SMALLINT AS tt1_edu_creche_walk_s, p.ep_wk1::SMALLINT AS tt1_edu_primary_walk_s,
-    COALESCE(p.ep_wk2, p.ep_wk1)::SMALLINT AS tt2_edu_primary_walk_s, p.es_tc1::SMALLINT AS tt1_edu_secondary_transit_s,
-    p.eg_wk1::SMALLINT AS tt1_edu_general_walk_s, p.eh_tc1::SMALLINT AS tt1_edu_higher_transit_s,
+SELECT m.h3_res12::BIGINT AS h3_res12, m.h3_res9::BIGINT AS h3_res9, m.street_fr::VARCHAR AS street_fr, m.road_class::VARCHAR AS road_class, m.dist_to_parent_anchor_m::DOUBLE AS dist_to_parent_anchor_m,
+    p.pk_tt1::SMALLINT AS tt1_park_walk_s, COALESCE(p.pk_tt2, p.pk_tt1)::SMALLINT AS tt2_park_walk_s, GREATEST(0, COALESCE(p.pk_tt3 - p.pk_tt1, p.pk_tt2 - p.pk_tt1, 0))::SMALLINT AS delta_tt3_tt1_park_walk_s, LEAST(p.pk_tt1, COALESCE(p.pk_tc1, p.pk_tt1))::SMALLINT AS tt1_park_transit_s,
+    p.sm_wk1::SMALLINT AS tt1_supermarket_walk_s, COALESCE(p.sm_wk2, p.sm_wk1)::SMALLINT AS tt2_supermarket_walk_s, COALESCE(p.sm_au1, p.sm_wk1)::SMALLINT AS tt1_supermarket_auto_s,
+    p.ph_tt1::SMALLINT AS tt1_pharmacy_walk_s, COALESCE(p.ph_tt2, p.ph_tt1)::SMALLINT AS tt2_pharmacy_walk_s, GREATEST(0, COALESCE(p.ph_tt3 - p.ph_tt1, p.ph_tt2 - p.ph_tt1, 0))::SMALLINT AS delta_tt3_tt1_pharmacy_walk_s,
+    p.ec_wk1::SMALLINT AS tt1_edu_creche_walk_s, p.ep_wk1::SMALLINT AS tt1_edu_primary_walk_s, COALESCE(p.ep_wk2, p.ep_wk1)::SMALLINT AS tt2_edu_primary_walk_s, p.es_tc1::SMALLINT AS tt1_edu_secondary_transit_s, p.eg_wk1::SMALLINT AS tt1_edu_general_walk_s, p.eh_tc1::SMALLINT AS tt1_edu_higher_transit_s,
     p.tr_tt1::SMALLINT AS tt1_tram_stop_walk_s, p.bu_tt1::SMALLINT AS tt1_bus_stop_walk_s, p.me_tt1::SMALLINT AS tt1_metro_stop_walk_s,
-    p.sn_wk1::SMALLINT AS tt1_sncb_rail_walk_s, COALESCE(p.sn_bk1, p.sn_wk1)::SMALLINT AS tt1_sncb_rail_bike_s,
-    COALESCE(p.sn_tc1, p.sn_wk1)::SMALLINT AS tt1_sncb_rail_transit_s, COALESCE(p.sn_au1, p.sn_tc1)::SMALLINT AS tt1_sncb_rail_auto_s,
-    COALESCE(p.sn_au2, p.sn_au1, p.sn_tc1)::SMALLINT AS tt2_sncb_rail_auto_s, p.pr_park_au1::SMALLINT AS tt1_park_and_ride_auto_s,
-    p.ev_wk1::SMALLINT AS tt1_ev_charging_walk_s, COALESCE(p.ev_au1, p.ev_wk1)::SMALLINT AS tt1_ev_charging_auto_s,
-    p.gs_au1::SMALLINT AS tt1_gas_station_auto_s, COALESCE(p.th_tc1, p.th_au1)::SMALLINT AS tt1_town_hall_transit_s,
-    COALESCE(p.th_au1, p.th_tc1)::SMALLINT AS tt1_town_hall_auto_s, COALESCE(p.ho_tc1, p.ho_au1)::SMALLINT AS tt1_hospital_transit_s,
-    COALESCE(p.ho_au1, p.ho_tc1)::SMALLINT AS tt1_hospital_auto_s, COALESCE(p.ho_au2, p.ho_au1, p.ho_tc1)::SMALLINT AS tt2_hospital_auto_s,
+    p.sn_wk1::SMALLINT AS tt1_sncb_rail_walk_s, COALESCE(p.sn_bk1, p.sn_wk1)::SMALLINT AS tt1_sncb_rail_bike_s, COALESCE(p.sn_tc1, p.sn_wk1)::SMALLINT AS tt1_sncb_rail_transit_s, COALESCE(p.sn_au1, p.sn_tc1)::SMALLINT AS tt1_sncb_rail_auto_s, COALESCE(p.sn_au2, p.sn_au1, p.sn_tc1)::SMALLINT AS tt2_sncb_rail_auto_s, p.pr_park_au1::SMALLINT AS tt1_park_and_ride_auto_s,
+    p.ev_wk1::SMALLINT AS tt1_ev_charging_walk_s, COALESCE(p.ev_au1, p.ev_wk1)::SMALLINT AS tt1_ev_charging_auto_s, p.gs_au1::SMALLINT AS tt1_gas_station_auto_s, COALESCE(p.th_tc1, p.th_au1)::SMALLINT AS tt1_town_hall_transit_s, COALESCE(p.th_au1, p.th_tc1)::SMALLINT AS tt1_town_hall_auto_s, COALESCE(p.ho_tc1, p.ho_au1)::SMALLINT AS tt1_hospital_transit_s, COALESCE(p.ho_au1, p.ho_tc1)::SMALLINT AS tt1_hospital_auto_s, COALESCE(p.ho_au2, p.ho_au1, p.ho_tc1)::SMALLINT AS tt2_hospital_auto_s,
     p.mw_au1::SMALLINT AS tt1_motorway_onramp_auto_s, p.pr_au1::SMALLINT AS tt1_primary_road_auto_s, p.se_au1::SMALLINT AS tt1_secondary_road_auto_s,
-    p.n1_ret_wk1::SMALLINT AS tt1_n1_retail_daily_walk_s, p.n1_tr_wk1::SMALLINT AS tt1_n1_transit_hub_walk_s,
-    p.n2_qc_wk1::SMALLINT AS tt1_n2_quarter_comm_walk_s, COALESCE(p.n2_qc_bk1, p.n2_qc_wk1)::SMALLINT AS tt1_n2_quarter_comm_bike_s,
-    COALESCE(p.n2_qc_au1, p.n2_qc_bk1, p.n2_qc_wk1)::SMALLINT AS tt1_n2_quarter_comm_auto_s,
-    p.n2_hl_wk1::SMALLINT AS tt1_n2_health_local_walk_s, p.n2_lg_wk1::SMALLINT AS tt1_n2_leisure_green_walk_s,
-    p.n3_uc_au1::SMALLINT AS tt1_n3_urban_core_auto_s, COALESCE(p.n3_uc_bk1, p.n3_uc_au1)::SMALLINT AS tt1_n3_urban_core_bike_s,
-    COALESCE(p.n3_uc_tc1, p.n3_uc_au1)::SMALLINT AS tt1_n3_urban_core_transit_s,
-    m.dist_motorway_track_m::DOUBLE AS dist_motorway_track_m, m.dist_primary_track_m::DOUBLE AS dist_primary_track_m,
-    m.dist_rail_track_m::DOUBLE AS dist_rail_track_m, m.dist_tram_track_m::DOUBLE AS dist_tram_track_m,
-    ROUND(m.dist_motorway_track_m / GREATEST(30.0, COALESCE(p.mw_au1, 300.0)), 2)::DOUBLE AS quiet_motorway_access_ratio,
-    ROUND(m.dist_primary_track_m / GREATEST(15.0, COALESCE(p.pr_au1, 120.0)), 2)::DOUBLE AS quiet_primary_access_ratio,
-    ROUND(m.dist_tram_track_m / GREATEST(15.0, COALESCE(p.tr_tt1, 300.0)), 2)::DOUBLE AS quiet_tram_access_ratio,
+    p.n1_ret_wk1::SMALLINT AS tt1_n1_retail_daily_walk_s, p.n1_tr_wk1::SMALLINT AS tt1_n1_transit_hub_walk_s, p.n2_qc_wk1::SMALLINT AS tt1_n2_quarter_comm_walk_s, COALESCE(p.n2_qc_bk1, p.n2_qc_wk1)::SMALLINT AS tt1_n2_quarter_comm_bike_s, COALESCE(p.n2_qc_au1, p.n2_qc_bk1, p.n2_qc_wk1)::SMALLINT AS tt1_n2_quarter_comm_auto_s,
+    p.n2_hl_wk1::SMALLINT AS tt1_n2_health_local_walk_s, p.n2_lg_wk1::SMALLINT AS tt1_n2_leisure_green_walk_s, p.n3_uc_au1::SMALLINT AS tt1_n3_urban_core_auto_s, COALESCE(p.n3_uc_bk1, p.n3_uc_au1)::SMALLINT AS tt1_n3_urban_core_bike_s, COALESCE(p.n3_uc_tc1, p.n3_uc_au1)::SMALLINT AS tt1_n3_urban_core_transit_s,
+    m.dist_motorway_track_m::DOUBLE AS dist_motorway_track_m, m.dist_primary_track_m::DOUBLE AS dist_primary_track_m, m.dist_rail_track_m::DOUBLE AS dist_rail_track_m, m.dist_tram_track_m::DOUBLE AS dist_tram_track_m,
+    ROUND(m.dist_motorway_track_m / GREATEST(30.0, COALESCE(p.mw_au1, 300.0)), 2)::DOUBLE AS quiet_motorway_access_ratio, ROUND(m.dist_primary_track_m / GREATEST(15.0, COALESCE(p.pr_au1, 120.0)), 2)::DOUBLE AS quiet_primary_access_ratio, ROUND(m.dist_tram_track_m / GREATEST(15.0, COALESCE(p.tr_tt1, 300.0)), 2)::DOUBLE AS quiet_tram_access_ratio,
     ROUND(GREATEST(1.0, COALESCE(p.ho_au2, p.ho_au1, p.ho_tc1, 300)::DOUBLE / GREATEST(30.0, COALESCE(p.ho_au1, p.ho_tc1, 300)::DOUBLE)), 2)::DOUBLE AS disp_ratio_hospital_auto,
     ROUND(GREATEST(1.0, COALESCE(p.sn_au2, p.sn_au1, p.sn_tc1, 300)::DOUBLE / GREATEST(30.0, COALESCE(p.sn_au1, p.sn_tc1, 300)::DOUBLE)), 2)::DOUBLE AS disp_ratio_sncb_auto,
     ROUND(GREATEST(1.0, COALESCE(p.sm_wk2, p.sm_wk1, 300)::DOUBLE / GREATEST(30.0, COALESCE(p.sm_wk1, 300)::DOUBLE)), 2)::DOUBLE AS disp_ratio_supermarket_walk,
@@ -110,8 +91,6 @@ SELECT m.h3_res12::BIGINT AS h3_res12, m.h3_res9::BIGINT AS h3_res9, m.street_fr
     ROUND(GREATEST(1.0, COALESCE(p.d1_n1_ret_wk_m, p.eu_n1_ret_m, {barrier_floor_m}) / GREATEST({barrier_floor_m}, COALESCE(p.eu_n1_ret_m, {barrier_floor_m}))), 2)::DOUBLE AS barrier_ratio_n1_retail_walk,
     ROUND(GREATEST(1.0, COALESCE(p.d1_n2_qc_wk_m, p.eu_n2_qc_m, {barrier_floor_m}) / GREATEST({barrier_floor_m}, COALESCE(p.eu_n2_qc_m, {barrier_floor_m}))), 2)::DOUBLE AS barrier_ratio_n2_quarter_walk,
     COALESCE(gc.circuity_walk, {default_circ_walk})::DOUBLE AS circuity_walk, COALESCE(gc.gravity_food_walk, 0.0)::DOUBLE AS gravity_food_walk,
-    ROUND(COALESCE(m.gravity_scale_ratio_n1_n2, 0.0), 3)::DOUBLE AS gravity_scale_ratio_n1_n2,
-    ROUND(COALESCE(m.gravity_scale_ratio_n2_n3, 0.0), 3)::DOUBLE AS gravity_scale_ratio_n2_n3
+    ROUND(COALESCE(m.gravity_scale_ratio_n1_n2, 0.0), 3)::DOUBLE AS gravity_scale_ratio_n1_n2, ROUND(COALESCE(m.gravity_scale_ratio_n2_n3, 0.0), 3)::DOUBLE AS gravity_scale_ratio_n2_n3
 FROM active_magnets m LEFT JOIN tmp_tt_pivot_aux p ON m.h3_res12 = p.h3_res12
-LEFT JOIN tmp_tt_gravity_circuity gc ON m.h3_res12 = gc.origin_res12 LEFT JOIN probes_dedup pr ON m.h3_res9 = pr.parent_res9
-ORDER BY m.h3_res12 ASC;
+LEFT JOIN tmp_tt_gravity_circuity gc ON m.h3_res12 = gc.origin_res12 LEFT JOIN probes_dedup pr ON m.h3_res9 = pr.parent_res9 ORDER BY m.h3_res12 ASC;

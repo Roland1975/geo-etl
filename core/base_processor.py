@@ -1,10 +1,9 @@
 # core/base_processor.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import logging
 from pathlib import Path
 import shutil
-import tempfile
 from typing import Any, Dict, List, Optional, Tuple
 import uuid
 import duckdb
@@ -37,13 +36,7 @@ class BaseProcessor(SchemaIntrospectionMixin):
             self.config = dict(CONFIG)
 
         self._temp_dirs: List[Path] = []
-        if (
-            "engine.mode" in self.config
-            and str(self.config["engine.mode"]).lower() == "disk"
-            and "engine.max_memory_global" in self.config
-            and str(self.config["engine.max_memory_global"]).strip() == "96GB"
-        ):
-            self.conn.execute("PRAGMA memory_limit='68GB'; PRAGMA threads=16;")
+        self._csv_cfg_cache: Dict[str, Dict[str, Dict[str, str]]] = {}
         if load_spatial:
             self.conn.execute("LOAD spatial;")
             self._register_udfs(self.conn)
@@ -60,11 +53,7 @@ class BaseProcessor(SchemaIntrospectionMixin):
         register_core_spatial_udfs(target_conn)
 
     def create_temp_workspace(self, prefix: str) -> Tuple[Path, Path]:
-        base_temp_dir = (
-            Path(str(self.config["engine.temp_dir"]).strip())
-            if ("engine.temp_dir" in self.config and str(self.config["engine.temp_dir"]).strip())
-            else Path(tempfile.gettempdir())
-        )
+        base_temp_dir = Path(str(self.config["engine.temp_dir"]).strip())
         root_temp_dir = base_temp_dir / f"{prefix}_{uuid.uuid4().hex[:8]}"
         root_temp_dir.mkdir(parents=True, exist_ok=True)
         self._temp_dirs.append(root_temp_dir)

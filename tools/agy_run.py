@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # tools/agy_run.py
-# VERSION ID: 11
+# VERSION ID: 12
 """Non-interactive PTY runner for Antigravity CLI (`agy --dangerously-skip-permissions`)."""
 
 import argparse, fcntl, os, pty, re, select, shutil, signal, struct, subprocess, sys, termios, time
@@ -15,62 +15,48 @@ from tools.mixins.night_auditor.mixin_night_pty_filter import NightPtyFilterMixi
 DEFAULT_AGY_MODEL, DEFAULT_AGY_EFFORT = "gemini-4-argon-high", "high"
 DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT, MAX_AUTO_CONTINUATIONS = 1800.0, 14400.0, 3
 VALID_EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
-_VER_DIR_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$")
-_MODEL_ACTIVITY_RE = re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Generating|Working)\b|esc to cancel")
+_VER_DIR_RE, _MODEL_ACTIVITY_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$"), re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Generating|Working)\b|esc to cancel")
 clean_ansi, extract_clean_turn_lines = NightPtyFilterMixin.clean_ansi, NightPtyFilterMixin.extract_clean_turn_lines
 
 def install_sighup_shield() -> None:
-    if hasattr(signal, "SIGHUP"):
-        signal.signal(signal.SIGHUP, signal.SIG_IGN)
-
+    if hasattr(signal, "SIGHUP"): signal.signal(signal.SIGHUP, signal.SIG_IGN)
 install_sighup_shield()
 
 def detect_latest_version(docs_dir: Path = Path("docs")) -> str:
-    if not docs_dir.is_dir():
-        raise FileNotFoundError(f"[TOOL-DEVEX-04] Documentation directory not found: {docs_dir.as_posix()}")
+    if not docs_dir.is_dir(): raise FileNotFoundError(f"[TOOL-DEVEX-04] Documentation directory not found: {docs_dir.as_posix()}")
     candidates: List[Tuple[Tuple[int, ...], str, str]] = [(tuple(int(x) for x in re.findall(r"\d+", e.name)), re.sub(r"^v\d+\.\d+", "", e.name), e.name[1:]) for e in docs_dir.iterdir() if e.is_dir() and _VER_DIR_RE.match(e.name)]
-    if not candidates:
-        raise FileNotFoundError("[TOOL-DEVEX-04] No versioned directory docs/v*/ found.")
-    candidates.sort(key=lambda item: (item[0], item[1]))
-    return candidates[-1][2]
+    if not candidates: raise FileNotFoundError("[TOOL-DEVEX-04] No versioned directory docs/v*/ found.")
+    return sorted(candidates, key=lambda item: (item[0], item[1]))[-1][2]
 
 def resolve_model_and_effort(model: Optional[str] = None, effort: Optional[str] = None) -> Tuple[str, str]:
     clean_model = (model or "").strip() or DEFAULT_AGY_MODEL
     suffix = clean_model.rsplit("-", 1)[-1].lower() if "-" in clean_model else ""
     clean_effort = (effort or "").strip().lower() or (suffix if suffix in VALID_EFFORT_LEVELS else DEFAULT_AGY_EFFORT)
-    if clean_effort not in VALID_EFFORT_LEVELS:
-        raise ValueError(f"[TOOL-DEVEX-04] Invalid effort level '{clean_effort}'.")
+    if clean_effort not in VALID_EFFORT_LEVELS: raise ValueError(f"[TOOL-DEVEX-04] Invalid effort level '{clean_effort}'.")
     return clean_model, clean_effort
 
 def resolve_max_timeout(timeout: Optional[float] = None) -> float:
     env_raw = os.environ["AGY_TIMEOUT"].strip() if "AGY_TIMEOUT" in os.environ else ""
     val = float(timeout) if timeout is not None else (float(env_raw) if env_raw else DEFAULT_MAX_TIMEOUT)
-    if val <= 0:
-        raise ValueError(f"[TOOL-DEVEX-04] Timeout must be strictly positive, got {val}.")
+    if val <= 0: raise ValueError(f"[TOOL-DEVEX-04] Timeout must be strictly positive, got {val}.")
     return val
 
 def resolve_idle_timeout(idle_timeout: Optional[float] = None) -> float:
     env_raw = os.environ["AGY_IDLE_TIMEOUT"].strip() if "AGY_IDLE_TIMEOUT" in os.environ else ""
     val = float(idle_timeout) if idle_timeout is not None else (float(env_raw) if env_raw else DEFAULT_IDLE_TIMEOUT)
-    if val <= 0:
-        raise ValueError(f"[TOOL-DEVEX-04] Idle timeout must be strictly positive, got {val}.")
+    if val <= 0: raise ValueError(f"[TOOL-DEVEX-04] Idle timeout must be strictly positive, got {val}.")
     return val
 
 def build_consolidated_prompt(mode: str, version: str, om_slug: str, log_rel_path: str, draft_file: Optional[Path] = None, prompts_dir: Path = Path("docs/prompts")) -> str:
-    if mode not in ("inv", "run"):
-        raise ValueError(f"[TOOL-DEVEX-04] Unsupported mode '{mode}'. Expected 'inv' or 'run'.")
+    if mode not in ("inv", "run"): raise ValueError(f"[TOOL-DEVEX-04] Unsupported mode '{mode}'. Expected 'inv' or 'run'.")
     tpl_path = prompts_dir / f"{mode}.txt"
-    if not tpl_path.is_file():
-        raise FileNotFoundError(f"[TOOL-DEVEX-04] Prompt template not found: {tpl_path.as_posix()}")
+    if not tpl_path.is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-04] Prompt template not found: {tpl_path.as_posix()}")
     draft_content = ""
     if mode == "inv":
-        if draft_file is None:
-            raise ValueError("[TOOL-DEVEX-04] --draft-file is required in 'inv' mode.")
-        if not draft_file.is_file():
-            raise FileNotFoundError(f"[TOOL-DEVEX-04] Draft file not found: {draft_file.as_posix()}")
+        if draft_file is None: raise ValueError("[TOOL-DEVEX-04] --draft-file is required in 'inv' mode.")
+        if not draft_file.is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-04] Draft file not found: {draft_file.as_posix()}")
         draft_content = draft_file.read_text(encoding="utf-8").strip()
-        if not draft_content:
-            raise ValueError(f"[TOOL-DEVEX-04] Draft file is empty: {draft_file.as_posix()}")
+        if not draft_content: raise ValueError(f"[TOOL-DEVEX-04] Draft file is empty: {draft_file.as_posix()}")
     return tpl_path.read_text(encoding="utf-8").replace("{VERSION}", version).replace("{OM_SLUG}", om_slug).replace("{LOG_FILE}", log_rel_path).replace("{DRAFT_CONTENT}", draft_content)
 
 def resolve_agy_bin() -> str:
@@ -81,19 +67,13 @@ def _write_all(fd: int, payload: bytes) -> None:
     view, offset = memoryview(payload), 0
     while offset < len(view):
         written = os.write(fd, view[offset : offset + 4096])
-        if written <= 0:
-            raise RuntimeError("[GLOBAL-ARC-27] Zero bytes written to PTY master descriptor.")
+        if written <= 0: raise RuntimeError("[GLOBAL-ARC-27] Zero bytes written to PTY master descriptor.")
         offset += written
 
 def _emit_dual(log_f: IO[str], text: str, raw_f: Optional[IO[str]] = None) -> None:
-    for h in (log_f, *([raw_f] if raw_f is not None else [])):
-        h.write(text)
-        h.flush()
-    try:
-        sys.stdout.write(text)
-        sys.stdout.flush()
-    except OSError:
-        return
+    for h in (log_f, *([raw_f] if raw_f is not None else [])): h.write(text); h.flush()
+    try: sys.stdout.write(text); sys.stdout.flush()
+    except OSError: return
 
 def _is_mission_deliverable_ready(mode: str, om_slug: str, root_dir: Path, version: str, log_path: Path, session_start_epoch: float) -> bool:
     log_txt = log_path.read_text(encoding="utf-8") if log_path.is_file() else ""
@@ -109,75 +89,54 @@ def _read_until_prompt_ready(master_fd: int, proc: subprocess.Popen[bytes], idle
     chunks: List[str] = []
     seen_lines: Set[str] = set()
     start_ts, last_data_ts, last_bg_active_ts = time.monotonic(), time.monotonic(), 0.0
-    activity_seen, post_activity_idx = not wait_model_turn, 0
-    quiet_target, bg_wakeup_grace = min(settle_silence, idle_timeout * 0.5), min(8.0, idle_timeout * 0.5)
+    activity_seen, post_activity_idx, quiet_target, bg_wakeup_grace = not wait_model_turn, 0, min(settle_silence, idle_timeout * 0.5), min(8.0, idle_timeout * 0.5)
     poll_step = min(0.1, max(0.01, quiet_target * 0.5))
     while True:
         now = time.monotonic()
-        if now - start_ts > max_timeout:
-            raise TimeoutError(f"[TOOL-DEVEX-04] PTY session timed out after {max_timeout}s waiting for prompt.")
+        if now - start_ts > max_timeout: raise TimeoutError(f"[TOOL-DEVEX-04] PTY session timed out after {max_timeout}s waiting for prompt.")
         if wait_model_turn and NightPtyFilterMixin.has_active_background_or_child_task("".join(chunks[post_activity_idx:]) if activity_seen else "".join(chunks), root_pid=proc.pid):
             last_data_ts = last_bg_active_ts = now
-        if now - last_data_ts > idle_timeout:
-            raise TimeoutError(f"[TOOL-DEVEX-04] PTY session timed out after {idle_timeout}s of inactivity waiting for prompt.")
-        rlist, _, _ = select.select([master_fd], [], [], poll_step)
-        if rlist:
-            try:
-                data = os.read(master_fd, 4096)
-            except OSError:
-                break
-            if not data:
-                break
+        if now - last_data_ts > idle_timeout: raise TimeoutError(f"[TOOL-DEVEX-04] PTY session timed out after {idle_timeout}s of inactivity waiting for prompt.")
+        if select.select([master_fd], [], [], poll_step)[0]:
+            try: data = os.read(master_fd, 4096)
+            except OSError: break
+            if not data: break
             last_data_ts, raw_str = time.monotonic(), data.decode("utf-8", errors="replace")
-            if raw_handle is not None and raw_str:
-                raw_handle.write(raw_str)
-                raw_handle.flush()
-            cleaned = clean_ansi(raw_str)
-            chunks.append(cleaned)
-            if not activity_seen and _MODEL_ACTIVITY_RE.search(cleaned):
-                activity_seen, post_activity_idx = True, len(chunks) - 1
+            if raw_handle is not None and raw_str: raw_handle.write(raw_str); raw_handle.flush()
+            cleaned = clean_ansi(raw_str); chunks.append(cleaned)
+            if not activity_seen and _MODEL_ACTIVITY_RE.search(cleaned): activity_seen, post_activity_idx = True, len(chunks) - 1
             if log_handle is not None and activity_seen:
                 new_lns = extract_clean_turn_lines("".join(chunks[post_activity_idx:]), False, seen_lines, prompt_norm)
-                if new_lns:
-                    _emit_dual(log_handle, "\n".join(new_lns) + "\n")
+                if new_lns: _emit_dual(log_handle, "\n".join(new_lns) + "\n")
         else:
             now = time.monotonic()
-            if not activity_seen and (now - start_ts) >= 3.0:
-                activity_seen, post_activity_idx = True, len(chunks)
+            if not activity_seen and (now - start_ts) >= 3.0: activity_seen, post_activity_idx = True, len(chunks)
             tail = "".join(chunks[post_activity_idx:]).strip() if activity_seen else ""
             if wait_model_turn and NightPtyFilterMixin.has_active_background_or_child_task(tail, root_pid=proc.pid):
-                last_data_ts = last_bg_active_ts = now
-                continue
+                last_data_ts = last_bg_active_ts = now; continue
             prompt_ready = NightPtyFilterMixin.is_turn_or_prompt_ready(tail, now - start_ts, wait_usage_quota, wait_full_silence, root_pid=proc.pid if wait_model_turn else None)
             bg_settled = last_bg_active_ts <= 0.0 or (now - last_bg_active_ts) >= max(quiet_target, bg_wakeup_grace)
-            if (activity_seen and prompt_ready and (now - last_data_ts) >= quiet_target and bg_settled) or proc.poll() is not None:
-                break
+            if (activity_seen and prompt_ready and (now - last_data_ts) >= quiet_target and bg_settled) or proc.poll() is not None: break
     if log_handle is not None:
         final_lns = extract_clean_turn_lines("".join(chunks[post_activity_idx:]), True, seen_lines, prompt_norm)
-        if final_lns:
-            _emit_dual(log_handle, "\n".join(final_lns) + "\n")
+        if final_lns: _emit_dual(log_handle, "\n".join(final_lns) + "\n")
     return "".join(chunks)
 
 def _capture_and_close_usage(master_fd: int, proc: subprocess.Popen[bytes], idle_timeout: float, max_timeout: float, raw_handle: Optional[IO[str]] = None) -> str:
     _write_all(master_fd, b"/usage\r")
     raw_usage = _read_until_prompt_ready(master_fd, proc, idle_timeout, max_timeout, raw_handle=raw_handle, wait_usage_quota=True, settle_silence=1.5)
-    if "Models & Quota" in raw_usage:
-        raw_usage = raw_usage[raw_usage.find("Models & Quota") :]
+    if "Models & Quota" in raw_usage: raw_usage = raw_usage[raw_usage.find("Models & Quota") :]
     if proc.poll() is None:
-        _write_all(master_fd, b"\x1b")
-        _read_until_prompt_ready(master_fd, proc, idle_timeout, max_timeout, raw_handle=raw_handle, wait_full_silence=True, settle_silence=0.8)
+        _write_all(master_fd, b"\x1b"); _read_until_prompt_ready(master_fd, proc, idle_timeout, max_timeout, raw_handle=raw_handle, wait_full_silence=True, settle_silence=0.8)
     return raw_usage.strip()
 
 def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, root_dir: Path = Path("."), agy_cmd: Optional[List[str]] = None, idle_timeout: Optional[float] = None, max_timeout: Optional[float] = None, model: str = DEFAULT_AGY_MODEL, effort: Optional[str] = None) -> Path:
-    install_sighup_shield()
-    clean_slug = om_slug.strip()
-    if not clean_slug:
-        raise ValueError("[TOOL-DEVEX-04] --om slug must not be empty.")
+    install_sighup_shield(); clean_slug = om_slug.strip()
+    if not clean_slug: raise ValueError("[TOOL-DEVEX-04] --om slug must not be empty.")
     eff_idle, eff_max = resolve_idle_timeout(idle_timeout), resolve_max_timeout(max_timeout)
     resolved_model, resolved_effort = resolve_model_and_effort(model, effort)
     version, session_start_epoch = detect_latest_version(root_dir / "docs"), time.time()
-    sync_repo_tree(root_dir=root_dir, version=version)
-    (root_dir / "tmp/agy_logs").mkdir(parents=True, exist_ok=True)
+    sync_repo_tree(root_dir=root_dir, version=version); (root_dir / "tmp/agy_logs").mkdir(parents=True, exist_ok=True)
     stem_rel = f"tmp/agy_logs/v{version}_{clean_slug}_{mode}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     log_rel, raw_rel = f"{stem_rel}.thinking.log", f"{stem_rel}.raw.log"
     log_path, raw_log_path = root_dir / log_rel, root_dir / raw_rel
@@ -191,38 +150,26 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
         with open(log_path, "w", encoding="utf-8") as log_f, open(raw_log_path, "w", encoding="utf-8") as raw_f:
             _emit_dual(log_f, f"=== [PROMPT CONSOLIDÉ ENVOYÉ] ===\n{prompt_text.rstrip()}\n=================================\n", raw_f)
             _read_until_prompt_ready(master_fd, proc, eff_idle, eff_max, raw_handle=raw_f, settle_silence=1.5)
-            u_init = _capture_and_close_usage(master_fd, proc, eff_idle, eff_max, raw_handle=raw_f)
-            _emit_dual(log_f, f"--- [USAGE DÉBUT] ---\n{u_init}\n", raw_f)
-            _write_all(master_fd, f"\x1b[200~{prompt_text}\x1b[201~".encode("utf-8"))
-            time.sleep(0.2)
-            _write_all(master_fd, b"\r")
+            _emit_dual(log_f, f"--- [USAGE DÉBUT] ---\n{_capture_and_close_usage(master_fd, proc, eff_idle, eff_max, raw_handle=raw_f)}\n", raw_f)
+            _write_all(master_fd, f"\x1b[200~{prompt_text}\x1b[201~".encode("utf-8")); time.sleep(0.2); _write_all(master_fd, b"\r")
             _read_until_prompt_ready(master_fd, proc, eff_idle, eff_max, log_f, raw_f, True, prompt_norm=" ".join(prompt_text.split()), settle_silence=2.0)
             for cont_idx in range(MAX_AUTO_CONTINUATIONS if agy_cmd is None else 0):
-                if proc.poll() is not None or _is_mission_deliverable_ready(mode, clean_slug, root_dir, version, log_path, session_start_epoch) or (time.monotonic() - start_wall) >= eff_max:
-                    break
+                if proc.poll() is not None or _is_mission_deliverable_ready(mode, clean_slug, root_dir, version, log_path, session_start_epoch) or (time.monotonic() - start_wall) >= eff_max: break
                 cont_msg = f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] L'Ordre de Mission '{clean_slug}' n'est pas encore clôturé (rapport tmp/audit_report_{clean_slug}.md ou bloc === RAPPORT DE CLÔTURE === manquant). Vérifie l'état des tâches et runs sur disque, finalise le rapport tmp/audit_report_{clean_slug}.md, valide python tools/sync_headers.py && make tree && make check-q (4/4 OK) et écris le bloc === RAPPORT DE CLÔTURE === dans {log_rel}." if mode == "run" else f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] Finalise la rédaction de l'Ordre de Mission dans docs/v{version}/prompt_initio.txt, exécute python tools/sync_headers.py && make tree et affiche [TÉLÉMÉTRIE FIN]."
                 _emit_dual(log_f, f"\n--- [AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] ---\n{cont_msg}\n", raw_f)
-                _write_all(master_fd, f"\x1b[200~{cont_msg}\x1b[201~".encode("utf-8"))
-                time.sleep(0.2)
-                _write_all(master_fd, b"\r")
+                _write_all(master_fd, f"\x1b[200~{cont_msg}\x1b[201~".encode("utf-8")); time.sleep(0.2); _write_all(master_fd, b"\r")
                 _read_until_prompt_ready(master_fd, proc, eff_idle, max(60.0, eff_max - (time.monotonic() - start_wall)), log_f, raw_f, True, prompt_norm=" ".join(cont_msg.split()), settle_silence=2.0)
             u_end = _capture_and_close_usage(master_fd, proc, eff_idle, eff_max, raw_handle=raw_f) if proc.poll() is None else "N/A"
             _emit_dual(log_f, f"\n--- [USAGE FIN] ---\n{u_end}\n", raw_f)
-            if proc.poll() is None:
-                _write_all(master_fd, b"/exit\r")
-            duration, end_str = time.monotonic() - start_wall, datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            _emit_dual(log_f, f"=== [TÉLÉMÉTRIE FIN] END={end_str} | DURATION={duration:.2f}s | LOG={log_rel} | RAW={raw_rel} ===\n", raw_f)
+            if proc.poll() is None: _write_all(master_fd, b"/exit\r")
+            _emit_dual(log_f, f"=== [TÉLÉMÉTRIE FIN] END={datetime.now().strftime('%Y-%m-%d %H:%M:%S')} | DURATION={time.monotonic() - start_wall:.2f}s | LOG={log_rel} | RAW={raw_rel} ===\n", raw_f)
     finally:
-        try:
-            os.close(master_fd)
-        except OSError as close_err:
-            sys.stderr.write(f"[TOOL-DEVEX-04] PTY master close notice: {close_err}\n")
+        try: os.close(master_fd)
+        except OSError as close_err: sys.stderr.write(f"[TOOL-DEVEX-04] PTY master close notice: {close_err}\n")
         if proc.poll() is None:
             proc.terminate()
-            try:
-                proc.wait(timeout=3.0)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+            try: proc.wait(timeout=3.0)
+            except subprocess.TimeoutExpired: proc.kill()
         sync_repo_tree(root_dir=root_dir, version=version)
     return log_path
 
@@ -239,8 +186,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 def main(argv: Optional[List[str]] = None) -> int:
-    install_sighup_shield()
-    args = build_arg_parser().parse_args(argv)
+    install_sighup_shield(); args = build_arg_parser().parse_args(argv)
     run_pty_session(args.mode, args.om, Path(args.draft_file) if args.draft_file else None, idle_timeout=args.idle_timeout, max_timeout=args.timeout, model=args.model, effort=args.effort)
     return 0
 

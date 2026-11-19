@@ -1,5 +1,5 @@
 # executors/exec_compute_local_nuisances_res12.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -33,67 +33,18 @@ class ComputeLocalNuisancesRes12Executor(BaseExecutor):
             ],
             dep_id="filter_entity_store",
         )
-        rm_dir = (
-            self.inputs_dict["build_road_magnets_res12"]
-            if "build_road_magnets_res12" in self.inputs_dict
-            else None
+        return (
+            self._resolve_pq("build_road_magnets_res12", "road_magnets_res12.parquet"),
+            self._resolve_pq("build_entity_clipped_store", "transportation_segment.parquet"),
+            self._resolve_pq("build_entity_store", "buildings_building.parquet"),
+            flt_tables,
+            self._resolve_pq("snap_facade_entities_res12", "super_magnet_features.parquet"),
         )
-        rm_mag_pq = (
-            (rm_dir / "road_magnets_res12.parquet")
-            if (rm_dir and (rm_dir / "road_magnets_res12.parquet").exists())
-            else self.find_upstream_file("road_magnets_res12.parquet")
-        )
-        road_magnets_expr = f"read_parquet('{rm_mag_pq.as_posix()}')" if rm_mag_pq else None
-
-        clip_dir = (
-            self.inputs_dict["build_entity_clipped_store"]
-            if "build_entity_clipped_store" in self.inputs_dict
-            else None
-        )
-        clip_road_pq = (
-            (clip_dir / "transportation_segment.parquet")
-            if (clip_dir and (clip_dir / "transportation_segment.parquet").exists())
-            else self.find_upstream_file("transportation_segment.parquet")
-        )
-        clip_road_expr = f"read_parquet('{clip_road_pq.as_posix()}')" if clip_road_pq else None
-
-        ent_dir = (
-            self.inputs_dict["build_entity_store"]
-            if "build_entity_store" in self.inputs_dict
-            else None
-        )
-        ent_bld_pq = (
-            (ent_dir / "buildings_building.parquet")
-            if (ent_dir and (ent_dir / "buildings_building.parquet").exists())
-            else self.find_upstream_file("buildings_building.parquet")
-        )
-        ent_bld_expr = f"read_parquet('{ent_bld_pq.as_posix()}')" if ent_bld_pq else None
-
-        snap_dir = (
-            self.inputs_dict["snap_facade_entities_res12"]
-            if "snap_facade_entities_res12" in self.inputs_dict
-            else None
-        )
-        snap_feat_pq = (
-            (snap_dir / "super_magnet_features.parquet")
-            if (snap_dir and (snap_dir / "super_magnet_features.parquet").exists())
-            else self.find_upstream_file("super_magnet_features.parquet")
-        )
-        magnet_features_expr = f"read_parquet('{snap_feat_pq.as_posix()}')" if snap_feat_pq else None
-
-        return road_magnets_expr, clip_road_expr, ent_bld_expr, flt_tables, magnet_features_expr
 
     def execute(self) -> None:
         """1. Runs ComputeLocalNuisancesRes12Processor and exports/validates magnet_nuisances_res12.parquet."""
         logger.info(f"Starting Executor: Compute Local Nuisances & Perimeter Distances Res 12 under stage '{self.dag_id}'.")
-        try:
-            _ = self.config[f"{self.dag_id}.local_nuisances_cfg_csv"]
-            _ = self.config[f"{self.dag_id}.h3_res8_halo_ring_k"]
-        except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}")
-            raise KeyError(
-                f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}"
-            ) from e
+        self.require_config_keys("local_nuisances_cfg_csv", "h3_res8_halo_ring_k")
 
         road_mags, clip_road, ent_bld, flt_tables, mag_feats = self._discover_local_nuisances_inputs()
         t_nuis = "out_magnet_nuisances_res12"

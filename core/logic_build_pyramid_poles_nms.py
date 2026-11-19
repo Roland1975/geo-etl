@@ -1,5 +1,5 @@
 # core/logic_build_pyramid_poles_nms.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 from pathlib import Path
@@ -30,7 +30,6 @@ class BuildPyramidPolesNmsProcessor(PyramidNmsAuditMixin, BaseProcessor):
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
-        self._pyramid_strata_nms_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
 
     def _create_all_empty_outputs(
         self, out_pyramid_scores_table: str, out_elected_poles_table: str
@@ -64,29 +63,21 @@ class BuildPyramidPolesNmsProcessor(PyramidNmsAuditMixin, BaseProcessor):
         if not f_cols and not i_cols:
             return 0
 
-        if f_cols and "entity_id" in f_cols:
-            feat_src = str(magnet_features_expr)
-        else:
-            self.create_empty_contract_relation(
-                "tmp_empty_25_feat", ParquetContractValidator.get_super_magnet_features_contract(), is_view=True
-            )
-            feat_src = "tmp_empty_25_feat"
-
-        if i_cols and "h3_res12" in i_cols:
-            idx_src = str(magnet_index_expr)
-        else:
-            self.create_empty_contract_relation(
-                "tmp_empty_25_idx", ParquetContractValidator.get_super_magnet_index_contract(), is_view=True
-            )
-            idx_src = "tmp_empty_25_idx"
-
-        if origins_res11_expr and self.get_relation_columns(origins_res11_expr):
-            orig_src = str(origins_res11_expr)
-        else:
-            self.create_empty_contract_relation(
-                "tmp_empty_25_orig", ParquetContractValidator.get_origins_res11_contract(), is_view=True
-            )
-            orig_src = "tmp_empty_25_orig"
+        feat_src = self.ensure_relation_or_empty(
+            magnet_features_expr if "entity_id" in f_cols else None,
+            "tmp_empty_25_feat",
+            ParquetContractValidator.get_super_magnet_features_contract(),
+        )
+        idx_src = self.ensure_relation_or_empty(
+            magnet_index_expr if "h3_res12" in i_cols else None,
+            "tmp_empty_25_idx",
+            ParquetContractValidator.get_super_magnet_index_contract(),
+        )
+        orig_src = self.ensure_relation_or_empty(
+            origins_res11_expr,
+            "tmp_empty_25_orig",
+            ParquetContractValidator.get_origins_res11_contract(),
+        )
 
         n_row = self.conn.execute(
             "SELECT COALESCE(TRY_CAST(affluence_score AS DOUBLE), 50.0) "
@@ -162,12 +153,7 @@ class BuildPyramidPolesNmsProcessor(PyramidNmsAuditMixin, BaseProcessor):
             conn=self.conn,
         )
 
-        export_key = (
-            "build_pyramid_poles_nms.export_ascii_reports"
-            if "build_pyramid_poles_nms.export_ascii_reports" in self.config
-            else "global.export_parquet"
-        )
-        if bool(self.config[export_key]) and reports_out_dir is not None:
+        if reports_out_dir is not None and bool(self.config["build_pyramid_poles_nms.export_ascii_reports"]):
             _, rep_txt = self.generate_pyramid_nms_audit_report(
                 reports_out_dir, out_pyramid_scores_table, out_elected_poles_table
             )

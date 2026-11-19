@@ -1,6 +1,6 @@
 # core/utils/utils_stats.py
-# VERSION ID: 05
+# VERSION ID: 06
 
-from core.utils.stats import format_ascii_table, parse_cell_filter_list
+from core.utils.stats import format_ascii_table
 
-__all__ = ["parse_cell_filter_list", "format_ascii_table"]
+__all__ = ["format_ascii_table"]

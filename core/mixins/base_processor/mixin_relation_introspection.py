@@ -1,5 +1,5 @@
 # core/mixins/base_processor/mixin_relation_introspection.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -28,6 +28,7 @@ class RelationIntrospectionMixin:
     """
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
+    _csv_cfg_cache: Dict[str, Dict[str, Dict[str, str]]]
 
     def get_relation_columns(
         self,
@@ -134,6 +135,10 @@ class RelationIntrospectionMixin:
         [GLOBAL-ARC-25], [GLOBAL-ARC-31] & [REG-VAL-08] Reads self.config[cfg_key], creates a DuckDB TEMP TABLE
         via read_csv_auto(comment='#', header=true, all_varchar=true), and returns a dict keyed by col 0.
         """
+        if cfg_key not in self.config:
+            raise KeyError(f"[GLOBAL-ARC-25] Missing '{cfg_key}' in configuration.")
+        if hasattr(self, "_csv_cfg_cache") and table_name in self._csv_cfg_cache:
+            return self._csv_cfg_cache[table_name]
         raw_path = str(self.config[cfg_key]).strip()
         csv_path = Path(raw_path)
         if not csv_path.exists():
@@ -166,4 +171,6 @@ class RelationIntrospectionMixin:
             if pk:
                 out[pk] = row_dict
         self._validate_routing_stratum_csv(csv_path.name, out)
+        if hasattr(self, "_csv_cfg_cache"):
+            self._csv_cfg_cache[table_name] = out
         return out

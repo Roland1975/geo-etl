@@ -1,5 +1,5 @@
 # core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -21,14 +21,9 @@ class FacadeSnappingAuditMixin:
 
     def get_facade_snapping_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         """1. Loads facade_snapping_cfg.csv into tmp_cfg_facade_snapping and caches row dicts."""
-        if getattr(self, "_facade_snapping_cfg_cache", None) is None:
-            cfg_key = "snap_facade_entities_res12.facade_snapping_cfg_csv"
-            if cfg_key not in self.config:
-                self.config[cfg_key] = "config/csv/facade_snapping_cfg.csv"
-            self._facade_snapping_cfg_cache = self.load_cfg_csv_to_temp_table(
-                cfg_key, "tmp_cfg_facade_snapping"
-            )
-        return self._facade_snapping_cfg_cache
+        return self.load_cfg_csv_to_temp_table(
+            "snap_facade_entities_res12.facade_snapping_cfg_csv", "tmp_cfg_facade_snapping"
+        )
 
     def _build_bosa_3d_and_final_tables(
         self: Any,
@@ -67,10 +62,9 @@ class FacadeSnappingAuditMixin:
         rg_size: int,
     ) -> List[str]:
         """1. Materializes audit_tuples_inventory_stage19.parquet and formats uniqueness probes + exhaustive tuple tables."""
-        rt_key = "prep_targets_0d_point.routing_tuples_cfg_csv"
-        if rt_key not in self.config:
-            self.config[rt_key] = "config/csv/routing_tuples_cfg.csv"
-        self.load_cfg_csv_to_temp_table(rt_key, "tmp_cfg_routing_tuples_19")
+        self.load_cfg_csv_to_temp_table(
+            "prep_targets_0d_point.routing_tuples_cfg_csv", "tmp_cfg_routing_tuples_19"
+        )
 
         inv_pq = reports_dir / "audit_tuples_inventory_stage19.parquet"
         q_inv = (

@@ -1,5 +1,5 @@
 # core/mixins/build_road_magnets_res12/mixin_road_magnets_audit.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -18,14 +18,9 @@ class RoadMagnetsAuditMixin:
 
     def get_road_magnets_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         """1. Loads road_magnets_cfg.csv into tmp_cfg_road_magnets and caches row dicts."""
-        if getattr(self, "_road_magnets_cfg_cache", None) is None:
-            cfg_key = "build_road_magnets_res12.road_magnets_cfg_csv"
-            if cfg_key not in self.config:
-                self.config[cfg_key] = "config/csv/road_magnets_cfg.csv"
-            self._road_magnets_cfg_cache = self.load_cfg_csv_to_temp_table(
-                cfg_key, "tmp_cfg_road_magnets"
-            )
-        return self._road_magnets_cfg_cache
+        return self.load_cfg_csv_to_temp_table(
+            "build_road_magnets_res12.road_magnets_cfg_csv", "tmp_cfg_road_magnets"
+        )
 
     def generate_road_magnets_audit_report(
         self: Any,

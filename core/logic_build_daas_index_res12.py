@@ -1,5 +1,5 @@
 # core/logic_build_daas_index_res12.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from pathlib import Path
@@ -37,8 +37,6 @@ class BuildDaasIndexRes12Processor(
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
-        self._daas_variables_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
-        self._brands_affluence_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
 
     def _create_all_empty_outputs(self, out_magnet_index_table: str) -> None:
         """1. Generates a 0-row SSOT-typed super_magnet_index table when upstream inputs are empty [GLOBAL-ARC-14]."""
@@ -215,11 +213,6 @@ class BuildDaasIndexRes12Processor(
             conn=self.conn,
         )
 
-        export_key = (
-            "build_daas_index_res12.export_ascii_reports"
-            if "build_daas_index_res12.export_ascii_reports" in self.config
-            else "global.export_parquet"
-        )
-        if bool(self.config[export_key]) and reports_out_dir is not None:
+        if reports_out_dir is not None and bool(self.config["build_daas_index_res12.export_ascii_reports"]):
             return self.generate_daas_index_audit_reports(reports_out_dir, out_magnet_index_table)
         return []

@@ -1,5 +1,5 @@
 # core/mixins/build_entity_store/mixin_entity_store_audit.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -27,13 +27,7 @@ class EntityStoreAuditMixin:
     def get_entity_cfg(
         self: Any, cfg_key: str = "build_entity_store.entity_cfg_csv"
     ) -> Dict[str, Dict[str, str]]:
-        if getattr(self, "_entity_cfg_cache", None) is None:
-            if cfg_key not in self.config:
-                self.config[cfg_key] = "config/csv/build_entity_store_cfg.csv"
-            self._entity_cfg_cache = self.load_cfg_csv_to_temp_table(
-                cfg_key, "tmp_cfg_entity_store"
-            )
-        return self._entity_cfg_cache
+        return self.load_cfg_csv_to_temp_table(cfg_key, "tmp_cfg_entity_store")
 
     @staticmethod
     def resolve_strategy_code(raw_enum: str) -> str:

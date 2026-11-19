@@ -1,5 +1,5 @@
 # core/logic_build_division_store.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 import logging
 from pathlib import Path
@@ -41,7 +41,6 @@ class DivisionStoreProcessor(DivisionAuditReportMixin, BaseProcessor):
         config: Optional[Dict[str, Any]] = None,
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
-        self._levels_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
         self.toi_bbox: List[float] = (
             list(toi_bbox) if toi_bbox is not None else [float(x) for x in self.config["global.toi"]]
         )

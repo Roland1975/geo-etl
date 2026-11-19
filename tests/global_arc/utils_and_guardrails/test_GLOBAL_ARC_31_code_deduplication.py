@@ -1,5 +1,5 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_code_deduplication.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import ast
 from pathlib import Path
@@ -59,7 +59,7 @@ class TestGlobalArc31CodeDeduplication(BaseGeoETLTest):
         for exec_file in sorted(Path("executors").glob("exec_*.py")):
             clean_exec = read_code_without_comments(exec_file)
             assert "get_duckdb_connection(" not in clean_exec
-            assert "self.managed_processor(" in clean_exec or "self.run_multi_resolution_workers(" in clean_exec
+            assert "self.managed_processor(" in clean_exec
             tree = ast.parse(exec_file.read_text(encoding="utf-8"), filename=exec_file.as_posix())
             bases = {b.id for n in ast.walk(tree) if isinstance(n, ast.ClassDef) for b in n.bases if isinstance(b, ast.Name)}
             assert "BaseExecutor" in bases

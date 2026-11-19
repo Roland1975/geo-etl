@@ -1,61 +1,39 @@
 -- core/sql/build_pyramid_poles_nms/02_nms_election_and_origin_attach.sql
--- VERSION ID: 02
+-- VERSION ID: 03
 -- [REG-VAL-08], [GLOBAL-ARC-10], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-50] Ring-3 radial decay scores, NMS (k=3) election under Adaptive Dual Threshold & Origin Res 11 attachment.
 
 CREATE OR REPLACE TEMP TABLE tmp_pyramid_ring3_scores AS
-SELECT m.pole_stratum_slug::VARCHAR AS pole_stratum_slug, m.h3_res::SMALLINT AS h3_res,
-    r.center_cell::BIGINT AS cell_h3, h3_to_parent_macro(r.center_cell, 8)::BIGINT AS h3_res8,
-    COALESCE(MAX(m.entity_cnt) FILTER (WHERE r.ring_dist = 0), 0)::INTEGER AS local_entity_cnt,
-    SUM(m.entity_cnt)::INTEGER AS entity_count_in_ring3,
-    ROUND(COALESCE(MAX(m.local_raw) FILTER (WHERE r.ring_dist = 0), 0.0), 4)::DOUBLE AS local_raw,
-    ROUND(COALESCE(MAX(m.local_aff) FILTER (WHERE r.ring_dist = 0), 0.0), 4)::DOUBLE AS local_aff,
-    ROUND(COALESCE(MAX(m.local_loco) FILTER (WHERE r.ring_dist = 0), 0.0), 4)::DOUBLE AS local_loco,
+SELECT m.pole_stratum_slug::VARCHAR AS pole_stratum_slug, m.h3_res::SMALLINT AS h3_res, r.center_cell::BIGINT AS cell_h3, h3_to_parent_macro(r.center_cell, 8)::BIGINT AS h3_res8,
+    COALESCE(MAX(m.entity_cnt) FILTER (WHERE r.ring_dist = 0), 0)::INTEGER AS local_entity_cnt, SUM(m.entity_cnt)::INTEGER AS entity_count_in_ring3,
+    ROUND(COALESCE(MAX(m.local_raw) FILTER (WHERE r.ring_dist = 0), 0.0), 4)::DOUBLE AS local_raw, ROUND(COALESCE(MAX(m.local_aff) FILTER (WHERE r.ring_dist = 0), 0.0), 4)::DOUBLE AS local_aff, ROUND(COALESCE(MAX(m.local_loco) FILTER (WHERE r.ring_dist = 0), 0.0), 4)::DOUBLE AS local_loco,
     ROUND(SUM(m.local_raw * TRY_CAST(SPLIT_PART(TRIM(cfg.ring_weights_pipe), '|', r.ring_dist + 1) AS DOUBLE)), 4)::DOUBLE AS r3_score_raw,
     ROUND(SUM(m.local_aff * TRY_CAST(SPLIT_PART(TRIM(cfg.ring_weights_pipe), '|', r.ring_dist + 1) AS DOUBLE)), 4)::DOUBLE AS r3_score_aff,
     ROUND(SUM(m.local_loco * TRY_CAST(SPLIT_PART(TRIM(cfg.ring_weights_pipe), '|', r.ring_dist + 1) AS DOUBLE)), 4)::DOUBLE AS r3_score_loco
-FROM tmp_ring3_expansion_pairs r
-JOIN tmp_pyramid_cell_masses m ON r.neighbor_cell = m.cell_h3
-JOIN tmp_cfg_pyramid_strata_25 cfg ON m.pole_stratum_slug = TRIM(cfg.pole_stratum_slug)
-GROUP BY 1, 2, 3, 4;
+FROM tmp_ring3_expansion_pairs r JOIN tmp_pyramid_cell_masses m ON r.neighbor_cell = m.cell_h3 JOIN tmp_cfg_pyramid_strata_25 cfg ON m.pole_stratum_slug = TRIM(cfg.pole_stratum_slug) GROUP BY 1, 2, 3, 4;
 
 CREATE OR REPLACE TABLE {out_pyramid_scores_table} AS
 WITH r11_piv AS (
-    SELECT cell_h3,
-        COALESCE(MAX(r3_score_raw) FILTER (WHERE pole_stratum_slug = 'nms_n1_retail_daily'), 0.0) AS n1_ret_raw,
-        COALESCE(MAX(r3_score_aff) FILTER (WHERE pole_stratum_slug = 'nms_n1_retail_daily'), 0.0) AS n1_ret_aff,
-        COALESCE(MAX(r3_score_loco) FILTER (WHERE pole_stratum_slug = 'nms_n1_retail_daily'), 0.0) AS n1_ret_loco,
-        COALESCE(MAX(r3_score_loco) FILTER (WHERE pole_stratum_slug = 'nms_n1_transit_hub_surface'), 0.0) AS n1_trn_loco
+    SELECT cell_h3, COALESCE(MAX(r3_score_raw) FILTER (WHERE pole_stratum_slug = 'nms_n1_retail_daily'), 0.0) AS n1_ret_raw, COALESCE(MAX(r3_score_aff) FILTER (WHERE pole_stratum_slug = 'nms_n1_retail_daily'), 0.0) AS n1_ret_aff,
+        COALESCE(MAX(r3_score_loco) FILTER (WHERE pole_stratum_slug = 'nms_n1_retail_daily'), 0.0) AS n1_ret_loco, COALESCE(MAX(r3_score_loco) FILTER (WHERE pole_stratum_slug = 'nms_n1_transit_hub_surface'), 0.0) AS n1_trn_loco
     FROM tmp_pyramid_ring3_scores WHERE h3_res = 11 GROUP BY 1
 ),
 r10_piv AS (
-    SELECT cell_h3,
-        COALESCE(MAX(r3_score_raw) FILTER (WHERE pole_stratum_slug = 'nms_n2_quarter_commercial'), 0.0) AS n2_com_raw,
-        COALESCE(MAX(r3_score_aff) FILTER (WHERE pole_stratum_slug = 'nms_n2_quarter_commercial'), 0.0) AS n2_com_aff,
-        COALESCE(MAX(r3_score_loco) FILTER (WHERE pole_stratum_slug = 'nms_n2_quarter_commercial'), 0.0) AS n2_com_loco,
-        COALESCE(MAX(r3_score_loco) FILTER (WHERE pole_stratum_slug = 'nms_n2_health_care_local'), 0.0) AS n2_hlt_loco,
+    SELECT cell_h3, COALESCE(MAX(r3_score_raw) FILTER (WHERE pole_stratum_slug = 'nms_n2_quarter_commercial'), 0.0) AS n2_com_raw, COALESCE(MAX(r3_score_aff) FILTER (WHERE pole_stratum_slug = 'nms_n2_quarter_commercial'), 0.0) AS n2_com_aff,
+        COALESCE(MAX(r3_score_loco) FILTER (WHERE pole_stratum_slug = 'nms_n2_quarter_commercial'), 0.0) AS n2_com_loco, COALESCE(MAX(r3_score_loco) FILTER (WHERE pole_stratum_slug = 'nms_n2_health_care_local'), 0.0) AS n2_hlt_loco,
         COALESCE(MAX(r3_score_loco) FILTER (WHERE pole_stratum_slug = 'nms_n2_leisure_green_culture'), 0.0) AS n2_lei_loco
     FROM tmp_pyramid_ring3_scores WHERE h3_res = 10 GROUP BY 1
 ),
 r9_piv AS (
-    SELECT cell_h3,
-        COALESCE(MAX(r3_score_raw) FILTER (WHERE pole_stratum_slug = 'nms_n3_urban_core_hub'), 0.0) AS n3_cor_raw,
-        COALESCE(MAX(r3_score_aff) FILTER (WHERE pole_stratum_slug = 'nms_n3_urban_core_hub'), 0.0) AS n3_cor_aff,
-        COALESCE(MAX(r3_score_loco) FILTER (WHERE pole_stratum_slug = 'nms_n3_urban_core_hub'), 0.0) AS n3_cor_loco
+    SELECT cell_h3, COALESCE(MAX(r3_score_raw) FILTER (WHERE pole_stratum_slug = 'nms_n3_urban_core_hub'), 0.0) AS n3_cor_raw, COALESCE(MAX(r3_score_aff) FILTER (WHERE pole_stratum_slug = 'nms_n3_urban_core_hub'), 0.0) AS n3_cor_aff, COALESCE(MAX(r3_score_loco) FILTER (WHERE pole_stratum_slug = 'nms_n3_urban_core_hub'), 0.0) AS n3_cor_loco
     FROM tmp_pyramid_ring3_scores WHERE h3_res = 9 GROUP BY 1
 )
-SELECT am.h3_res12::BIGINT AS h3_res12, am.h3_res11::BIGINT AS h3_res11, am.h3_res10::BIGINT AS h3_res10,
-    am.h3_res9::BIGINT AS h3_res9, am.h3_res8::BIGINT AS h3_res8,
-    COALESCE(s11.n1_ret_raw, 0.0)::DOUBLE AS score_n1_retail_raw, COALESCE(s11.n1_ret_aff, 0.0)::DOUBLE AS score_n1_retail_aff,
-    COALESCE(s11.n1_ret_loco, 0.0)::DOUBLE AS score_n1_retail_loco, COALESCE(s11.n1_trn_loco, 0.0)::DOUBLE AS score_n1_transit_loco,
-    COALESCE(s10.n2_com_raw, 0.0)::DOUBLE AS score_n2_commercial_raw, COALESCE(s10.n2_com_aff, 0.0)::DOUBLE AS score_n2_commercial_aff,
-    COALESCE(s10.n2_com_loco, 0.0)::DOUBLE AS score_n2_commercial_loco, COALESCE(s10.n2_hlt_loco, 0.0)::DOUBLE AS score_n2_health_loco,
-    COALESCE(s10.n2_lei_loco, 0.0)::DOUBLE AS score_n2_leisure_loco, COALESCE(s9.n3_cor_raw, 0.0)::DOUBLE AS score_n3_core_raw,
-    COALESCE(s9.n3_cor_aff, 0.0)::DOUBLE AS score_n3_core_aff, COALESCE(s9.n3_cor_loco, 0.0)::DOUBLE AS score_n3_core_loco,
+SELECT am.h3_res12::BIGINT AS h3_res12, am.h3_res11::BIGINT AS h3_res11, am.h3_res10::BIGINT AS h3_res10, am.h3_res9::BIGINT AS h3_res9, am.h3_res8::BIGINT AS h3_res8,
+    COALESCE(s11.n1_ret_raw, 0.0)::DOUBLE AS score_n1_retail_raw, COALESCE(s11.n1_ret_aff, 0.0)::DOUBLE AS score_n1_retail_aff, COALESCE(s11.n1_ret_loco, 0.0)::DOUBLE AS score_n1_retail_loco, COALESCE(s11.n1_trn_loco, 0.0)::DOUBLE AS score_n1_transit_loco,
+    COALESCE(s10.n2_com_raw, 0.0)::DOUBLE AS score_n2_commercial_raw, COALESCE(s10.n2_com_aff, 0.0)::DOUBLE AS score_n2_commercial_aff, COALESCE(s10.n2_com_loco, 0.0)::DOUBLE AS score_n2_commercial_loco, COALESCE(s10.n2_hlt_loco, 0.0)::DOUBLE AS score_n2_health_loco, COALESCE(s10.n2_lei_loco, 0.0)::DOUBLE AS score_n2_leisure_loco,
+    COALESCE(s9.n3_cor_raw, 0.0)::DOUBLE AS score_n3_core_raw, COALESCE(s9.n3_cor_aff, 0.0)::DOUBLE AS score_n3_core_aff, COALESCE(s9.n3_cor_loco, 0.0)::DOUBLE AS score_n3_core_loco,
     ROUND((COALESCE(s11.n1_ret_loco, 0.0) + COALESCE(s11.n1_trn_loco, 0.0)) / GREATEST(1.0, COALESCE(s10.n2_com_loco, 0.0) + COALESCE(s10.n2_hlt_loco, 0.0) + COALESCE(s10.n2_lei_loco, 0.0)), 4)::DOUBLE AS gravity_scale_ratio_n1_n2,
     ROUND((COALESCE(s10.n2_com_loco, 0.0) + COALESCE(s10.n2_hlt_loco, 0.0) + COALESCE(s10.n2_lei_loco, 0.0)) / GREATEST(1.0, COALESCE(s9.n3_cor_loco, 0.0)), 4)::DOUBLE AS gravity_scale_ratio_n2_n3
-FROM tmp_pyramid_active_magnets am
-LEFT JOIN r11_piv s11 ON am.h3_res11 = s11.cell_h3 LEFT JOIN r10_piv s10 ON am.h3_res10 = s10.cell_h3 LEFT JOIN r9_piv s9 ON am.h3_res9 = s9.cell_h3
-ORDER BY am.h3_res12 ASC;
+FROM tmp_pyramid_active_magnets am LEFT JOIN r11_piv s11 ON am.h3_res11 = s11.cell_h3 LEFT JOIN r10_piv s10 ON am.h3_res10 = s10.cell_h3 LEFT JOIN r9_piv s9 ON am.h3_res9 = s9.cell_h3 ORDER BY am.h3_res12 ASC;
 
 CREATE OR REPLACE TEMP TABLE tmp_pyramid_nms_evaluated AS
 WITH orig_r8 AS (
@@ -71,17 +49,14 @@ nbr_cmp AS (
     FROM tmp_pyramid_ring3_scores s LEFT JOIN tmp_nms_k3_pairs k3 ON s.cell_h3 = k3.center_cell AND k3.ring_dist >= 1
     LEFT JOIN tmp_pyramid_ring3_scores n ON s.pole_stratum_slug = n.pole_stratum_slug AND k3.neighbor_cell = n.cell_h3 GROUP BY 1, 2
 )
-SELECT s.*, (NOT c.dom_raw AND s.r3_score_raw > 0)::BOOLEAN AS is_max_raw,
-    (NOT c.dom_aff AND s.r3_score_aff > 0)::BOOLEAN AS is_max_aff, (NOT c.dom_loco AND s.r3_score_loco > 0)::BOOLEAN AS is_max_loco,
+SELECT s.*, (NOT c.dom_raw AND s.r3_score_raw > 0)::BOOLEAN AS is_max_raw, (NOT c.dom_aff AND s.r3_score_aff > 0)::BOOLEAN AS is_max_aff, (NOT c.dom_loco AND s.r3_score_loco > 0)::BOOLEAN AS is_max_loco,
     (SUM(s.r3_score_raw) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8) / GREATEST(COUNT(*) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8), CASE WHEN s.h3_res = 11 THEN COALESCE(o8.n_orig_r11, 1) WHEN s.h3_res = 10 THEN COALESCE(o8.n_orig_r10, 1) ELSE COALESCE(o8.n_orig_r9, 1) END))::DOUBLE AS mean_raw_res8,
     (SUM(s.r3_score_aff) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8) / GREATEST(COUNT(*) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8), CASE WHEN s.h3_res = 11 THEN COALESCE(o8.n_orig_r11, 1) WHEN s.h3_res = 10 THEN COALESCE(o8.n_orig_r10, 1) ELSE COALESCE(o8.n_orig_r9, 1) END))::DOUBLE AS mean_aff_res8,
     (SUM(s.r3_score_loco) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8) / GREATEST(COUNT(*) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8), CASE WHEN s.h3_res = 11 THEN COALESCE(o8.n_orig_r11, 1) WHEN s.h3_res = 10 THEN COALESCE(o8.n_orig_r10, 1) ELSE COALESCE(o8.n_orig_r9, 1) END))::DOUBLE AS mean_loco_res8,
     (COALESCE(o8.n_orig_r11, 0) <= COALESCE(TRY_CAST(TRIM(cfg.rural_max_origins_res8) AS INTEGER), 60) AND MAX(s.r3_score_loco) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8) < TRY_CAST(cfg.tau_med_urban AS DOUBLE))::BOOLEAN AS is_rural_block,
     TRIM(cfg.routing_stratum)::VARCHAR AS routing_stratum, TRIM(cfg.level_id)::VARCHAR AS level_id,
-    TRY_CAST(cfg.tau_low AS DOUBLE) AS tau_low, TRY_CAST(cfg.tau_med_urban AS DOUBLE) AS tau_med_urban,
-    TRY_CAST(cfg.tau_high AS DOUBLE) AS tau_high, TRY_CAST(cfg.tau_abs_floor AS DOUBLE) AS tau_abs_floor,
-    TRY_CAST(cfg.rel_res8_ratio AS DOUBLE) AS rel_res8_ratio, TRIM(cfg.walk_s_m)::VARCHAR AS walk_s_m,
-    TRIM(cfg.bike_s_m)::VARCHAR AS bike_s_m, TRIM(cfg.tc_s_m)::VARCHAR AS tc_s_m, TRIM(cfg.auto_s_m)::VARCHAR AS auto_s_m,
+    TRY_CAST(cfg.tau_low AS DOUBLE) AS tau_low, TRY_CAST(cfg.tau_med_urban AS DOUBLE) AS tau_med_urban, TRY_CAST(cfg.tau_high AS DOUBLE) AS tau_high, TRY_CAST(cfg.tau_abs_floor AS DOUBLE) AS tau_abs_floor, TRY_CAST(cfg.rel_res8_ratio AS DOUBLE) AS rel_res8_ratio,
+    TRIM(cfg.walk_s_m)::VARCHAR AS walk_s_m, TRIM(cfg.bike_s_m)::VARCHAR AS bike_s_m, TRIM(cfg.tc_s_m)::VARCHAR AS tc_s_m, TRIM(cfg.auto_s_m)::VARCHAR AS auto_s_m,
     TRY_CAST(cfg.knn_quota AS SMALLINT) AS knn_quota, TRY_CAST(cfg.knn_safety_margin AS SMALLINT) AS knn_safety_margin
 FROM tmp_pyramid_ring3_scores s JOIN nbr_cmp c ON s.pole_stratum_slug = c.pole_stratum_slug AND s.cell_h3 = c.cell_h3
 JOIN tmp_cfg_pyramid_strata_25 cfg ON s.pole_stratum_slug = TRIM(cfg.pole_stratum_slug) LEFT JOIN orig_r8 o8 ON s.h3_res8 = o8.h3_res8 WHERE LOWER(TRIM(cfg.enabled)) = 'true';

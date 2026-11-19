@@ -1,5 +1,5 @@
 # executors/exec_build_pyramid_poles_nms.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -23,56 +23,18 @@ class BuildPyramidPolesNmsExecutor(BaseExecutor):
         self,
     ) -> Tuple[Optional[str], Optional[str], Optional[str]]:
         """1. Discovers super_magnet_features, super_magnet_index, and origins_res11."""
-        snap_dir = (
-            self.inputs_dict["snap_facade_entities_res12"]
-            if "snap_facade_entities_res12" in self.inputs_dict
-            else None
+        return (
+            self._resolve_pq("snap_facade_entities_res12", "super_magnet_features.parquet"),
+            self._resolve_pq("build_daas_index_res12", "super_magnet_index.parquet"),
+            self._resolve_pq("prep_origins_res11", "origins_res11.parquet"),
         )
-        feat_pq = (
-            (snap_dir / "super_magnet_features.parquet")
-            if (snap_dir and (snap_dir / "super_magnet_features.parquet").exists())
-            else self.find_upstream_file("super_magnet_features.parquet")
-        )
-        magnet_features_expr = f"read_parquet('{feat_pq.as_posix()}')" if feat_pq else None
-
-        daas_dir = (
-            self.inputs_dict["build_daas_index_res12"]
-            if "build_daas_index_res12" in self.inputs_dict
-            else None
-        )
-        idx_pq = (
-            (daas_dir / "super_magnet_index.parquet")
-            if (daas_dir and (daas_dir / "super_magnet_index.parquet").exists())
-            else self.find_upstream_file("super_magnet_index.parquet")
-        )
-        magnet_index_expr = f"read_parquet('{idx_pq.as_posix()}')" if idx_pq else None
-
-        orig_dir = (
-            self.inputs_dict["prep_origins_res11"]
-            if "prep_origins_res11" in self.inputs_dict
-            else None
-        )
-        orig_pq = (
-            (orig_dir / "origins_res11.parquet")
-            if (orig_dir and (orig_dir / "origins_res11.parquet").exists())
-            else self.find_upstream_file("origins_res11.parquet")
-        )
-        origins_res11_expr = f"read_parquet('{orig_pq.as_posix()}')" if orig_pq else None
-
-        return magnet_features_expr, magnet_index_expr, origins_res11_expr
 
     def execute(self) -> None:
         """1. Runs BuildPyramidPolesNmsProcessor and exports/validates magnet_pyramid_scores_res12 and elected_nms_poles_res11."""
         logger.info(f"Starting Executor: Build Pyramid Poles NMS under stage '{self.dag_id}'.")
-        try:
-            _ = self.config[f"{self.dag_id}.pyramid_strata_nms_cfg_csv"]
-            _ = self.config[f"{self.dag_id}.routing_tuples_cfg_csv"]
-            _ = self.config[f"{self.dag_id}.brands_affluence_cfg_csv"]
-        except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}")
-            raise KeyError(
-                f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}"
-            ) from e
+        self.require_config_keys(
+            "pyramid_strata_nms_cfg_csv", "routing_tuples_cfg_csv", "brands_affluence_cfg_csv"
+        )
 
         mag_feats, mag_idx, orig_r11 = self._discover_pyramid_poles_inputs()
         t_scores = "out_magnet_pyramid_scores_res12"

@@ -1,5 +1,5 @@
 # executors/exec_snap_facade_entities_res12.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -34,50 +34,19 @@ class SnapFacadeEntitiesRes12Executor(BaseExecutor):
             ],
             dep_id="filter_entity_store",
         )
-        ent_dir = (
-            self.inputs_dict["build_entity_store"]
-            if "build_entity_store" in self.inputs_dict
-            else None
+        return (
+            flt_tables,
+            self._resolve_pq("build_entity_store", "buildings_building.parquet"),
+            self._resolve_pq("build_road_magnets_res12", "road_magnets_res12.parquet"),
+            self._resolve_pq("build_road_magnets_res12", "road_topology_res12.parquet"),
         )
-        ent_bld_pq = (
-            (ent_dir / "buildings_building.parquet")
-            if (ent_dir and (ent_dir / "buildings_building.parquet").exists())
-            else self.find_upstream_file("buildings_building.parquet")
-        )
-        ent_bld_expr = f"read_parquet('{ent_bld_pq.as_posix()}')" if ent_bld_pq else None
-
-        rm_dir = (
-            self.inputs_dict["build_road_magnets_res12"]
-            if "build_road_magnets_res12" in self.inputs_dict
-            else None
-        )
-        rm_mag_pq = (
-            (rm_dir / "road_magnets_res12.parquet")
-            if (rm_dir and (rm_dir / "road_magnets_res12.parquet").exists())
-            else self.find_upstream_file("road_magnets_res12.parquet")
-        )
-        rm_topo_pq = (
-            (rm_dir / "road_topology_res12.parquet")
-            if (rm_dir and (rm_dir / "road_topology_res12.parquet").exists())
-            else self.find_upstream_file("road_topology_res12.parquet")
-        )
-        road_magnets_expr = f"read_parquet('{rm_mag_pq.as_posix()}')" if rm_mag_pq else None
-        road_topo_expr = f"read_parquet('{rm_topo_pq.as_posix()}')" if rm_topo_pq else None
-
-        return flt_tables, ent_bld_expr, road_magnets_expr, road_topo_expr
 
     def execute(self) -> None:
         """1. Runs SnapFacadeEntitiesRes12Processor and exports/validates the 3 GeoParquet tables."""
         logger.info(f"Starting Executor: Snap Facade Entities H3 Res 12 & BOSA 3D under stage '{self.dag_id}'.")
-        try:
-            _ = self.config[f"{self.dag_id}.facade_snapping_cfg_csv"]
-            _ = self.config[f"{self.dag_id}.r8_micro_batch_size"]
-            _ = self.config[f"{self.dag_id}.default_floor_height_m"]
-        except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}")
-            raise KeyError(
-                f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}"
-            ) from e
+        self.require_config_keys(
+            "facade_snapping_cfg_csv", "r8_micro_batch_size", "default_floor_height_m"
+        )
 
         flt_tables, ent_bld, road_mags, road_topo = self._discover_facade_snapping_inputs()
         t_feat = "out_super_magnet_features"

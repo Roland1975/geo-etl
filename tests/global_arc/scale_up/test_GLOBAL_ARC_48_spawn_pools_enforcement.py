@@ -1,5 +1,5 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_48_spawn_pools_enforcement.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import ast
 from pathlib import Path
@@ -39,15 +39,7 @@ class TestGlobalArc48SpawnPoolsEnforcement(ScaleUpSuiteMixin, BaseGeoETLTest):
                 combined = read_code_without_comments(logic_file) + (
                     "\n" + read_code_without_comments(exec_file) if exec_file.exists() else ""
                 )
-                assert any(
-                    c in combined
-                    for c in (
-                        "run_spawn_process_pool(",
-                        "run_thread_pool(",
-                        "process_resolutions_concurrently(",
-                        "run_multi_resolution_workers(",
-                    )
-                )
+                assert any(c in combined for c in ("run_spawn_process_pool(", "run_thread_pool("))
 
         arc_48_stages = self.get_spec_perimeters("GLOBAL-ARC-48")
         assert len(arc_48_stages) >= 2

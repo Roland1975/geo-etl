@@ -1,5 +1,5 @@
 # core/mixins/filter_entity_store/mixin_filter_2d_audit.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -22,14 +22,9 @@ class FilterEntityStoreAuditMixin:
     config: Dict[str, Any]
 
     def get_filter_cfg(self: Any) -> Dict[str, Dict[str, str]]:
-        if getattr(self, "_filter_cfg_cache", None) is None:
-            cfg_key = "filter_entity_store.filter_cfg_csv"
-            if cfg_key not in self.config:
-                self.config[cfg_key] = "config/csv/filter_entity_store_cfg.csv"
-            self._filter_cfg_cache = self.load_cfg_csv_to_temp_table(
-                cfg_key, "tmp_cfg_filter_store"
-            )
-        return self._filter_cfg_cache
+        return self.load_cfg_csv_to_temp_table(
+            "filter_entity_store.filter_cfg_csv", "tmp_cfg_filter_store"
+        )
 
     def _compute_filter_probes(self: Any, exported_map: Dict[str, Path]) -> List[Tuple[str, ...]]:
         probes: List[Tuple[str, ...]] = []
@@ -71,10 +66,9 @@ class FilterEntityStoreAuditMixin:
             )
             return []
 
-        br_key = "build_daas_index_res12.brands_affluence_cfg_csv"
-        if br_key not in self.config:
-            self.config[br_key] = "config/csv/brands_affluence_cfg.csv"
-        self.load_cfg_csv_to_temp_table(br_key, "tmp_cfg_brands_rescue")
+        self.load_cfg_csv_to_temp_table(
+            "build_daas_index_res12.brands_affluence_cfg_csv", "tmp_cfg_brands_rescue"
+        )
 
         pq12_s = f"read_parquet('{exported_map['places_place'].as_posix()}')"
         try:

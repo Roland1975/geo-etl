@@ -1,5 +1,5 @@
 # core/logic_build_wide_feature_table_res12.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from pathlib import Path
@@ -34,7 +34,6 @@ class WideFeatureTableRes12Processor(
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
-        self._wide_isochrone_tuples_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
 
     def _create_empty_dual_wide_tables(
         self, out_bool_table: str, out_count_table: str
@@ -105,12 +104,7 @@ class WideFeatureTableRes12Processor(
             t0, "build_wide_feature_table_res12", conn=self.conn,
         )
 
-        export_key = (
-            "build_wide_feature_table_res12.export_ascii_reports"
-            if "build_wide_feature_table_res12.export_ascii_reports" in self.config
-            else "global.export_parquet"
-        )
-        if bool(self.config[export_key]) and reports_out_dir is not None:
+        if reports_out_dir is not None and bool(self.config["build_wide_feature_table_res12.export_ascii_reports"]):
             self.generate_wide_res12_audit_report(
                 reports_out_dir, out_count_table, slug_meta_list, iso_col_specs
             )

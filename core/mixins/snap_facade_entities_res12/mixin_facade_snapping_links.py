@@ -1,5 +1,5 @@
 # core/mixins/snap_facade_entities_res12/mixin_facade_snapping_links.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
@@ -19,34 +19,6 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
     """
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
-
-    @staticmethod
-    def _register_facade_lexical_macro_on(
-        target_conn: duckdb.DuckDBPyConnection, config: Dict[str, Any]
-    ) -> None:
-        """1. Compiles FR/NL street prefixes and suffixes into DuckDB norm_lex(s) macro on target_conn."""
-        pfx_key = (
-            "snap_facade_entities_res12.street_prefixes_fr_nl"
-            if "snap_facade_entities_res12.street_prefixes_fr_nl" in config
-            else "build_road_magnets_res12.street_prefixes_fr_nl"
-        )
-        sfx_key = (
-            "snap_facade_entities_res12.street_suffixes_nl"
-            if "snap_facade_entities_res12.street_suffixes_nl" in config
-            else "build_road_magnets_res12.street_suffixes_nl"
-        )
-        prefixes = [str(p).strip().lower() for p in config[pfx_key] if str(p).strip()]
-        suffixes = [str(s).strip().lower() for s in config[sfx_key] if str(s).strip()]
-        pref_re = "^(" + "|".join(sorted(prefixes, key=len, reverse=True)) + ")\\b\\s*" if prefixes else "^$"
-        suff_re = "\\s*(" + "|".join(sorted(suffixes, key=len, reverse=True)) + ")\\b$" if suffixes else "^$"
-        macro_sql = (
-            f"CREATE OR REPLACE MACRO norm_lex(s) AS ("
-            f"TRIM(regexp_replace(regexp_replace(regexp_replace(regexp_replace("
-            f"strip_accents(LOWER(COALESCE(s, ''))), "
-            f"'\\b(de|du|des|la|le|les|l|d|van|den|der|het|ter|ten)\\b', ' ', 'g'), "
-            f"'[^a-z0-9]+', ' ', 'g'), '{pref_re}', ''), '{suff_re}', '')));"
-        )
-        target_conn.execute(macro_sql)
 
     def _get_lpt_sorted_r8_cells(self: Any, flt_tables: Dict[str, str]) -> List[int]:
         """1. Orders active h3_res8 blocks by descending geometric cost (LAND_USE + BUILDING + POI) [GLOBAL-ARC-48]."""

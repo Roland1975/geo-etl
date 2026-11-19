@@ -1,5 +1,5 @@
 # core/mixins/compute_tt_matrix_res12/mixin_tt_targets_prep.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -28,14 +28,9 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
 
     def get_wide_daas_kpis_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         """1. Loads wide_daas_kpis_cfg.csv into tmp_cfg_wide_daas_kpis_38 and caches row dicts."""
-        if getattr(self, "_wide_daas_kpis_cfg_cache", None) is None:
-            cfg_key = "compute_tt_matrix_res12.wide_daas_kpis_cfg_csv"
-            if cfg_key not in self.config:
-                self.config[cfg_key] = "config/csv/wide_daas_kpis_cfg.csv"
-            self._wide_daas_kpis_cfg_cache = self.load_cfg_csv_to_temp_table(
-                cfg_key, "tmp_cfg_wide_daas_kpis_38"
-            )
-        return self._wide_daas_kpis_cfg_cache
+        return self.load_cfg_csv_to_temp_table(
+            "compute_tt_matrix_res12.wide_daas_kpis_cfg_csv", "tmp_cfg_wide_daas_kpis_38"
+        )
 
     def generate_tt_matrix_kpis_audit_report(
         self: Any,

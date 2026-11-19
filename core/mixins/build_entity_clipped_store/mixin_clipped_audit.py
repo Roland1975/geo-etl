@@ -1,5 +1,5 @@
 # core/mixins/build_entity_clipped_store/mixin_clipped_audit.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -19,14 +19,9 @@ class ClippedStoreAuditMixin:
     config: Dict[str, Any]
 
     def get_clipped_cfg(self: Any) -> Dict[str, Dict[str, str]]:
-        if getattr(self, "_clipped_cfg_cache", None) is None:
-            cfg_key = "build_entity_clipped_store.entity_cfg_csv"
-            if cfg_key not in self.config:
-                self.config[cfg_key] = "config/csv/build_entity_store_cfg.csv"
-            self._clipped_cfg_cache = self.load_cfg_csv_to_temp_table(
-                cfg_key, "tmp_cfg_clipped_store"
-            )
-        return self._clipped_cfg_cache
+        return self.load_cfg_csv_to_temp_table(
+            "build_entity_clipped_store.entity_cfg_csv", "tmp_cfg_clipped_store"
+        )
 
     def generate_clipped_audit_report(
         self: Any, out_dir: Path, exported_files: List[Path]

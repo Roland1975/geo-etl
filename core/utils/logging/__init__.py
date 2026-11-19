@@ -1,5 +1,5 @@
 # core/utils/logging/__init__.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from core.utils.logging.cli_dag_audit_lines import (
     format_dag_routing_lines,
@@ -13,7 +13,6 @@ from core.utils.logging.cli_log_formatters import (
     COLOR_BOLD_YELLOW,
     COLOR_CYAN,
     COLOR_GREEN,
-    COLOR_MAGENTA,
     COLOR_RED,
     COLOR_RESET,
     COLOR_YELLOW,
@@ -37,7 +36,6 @@ __all__ = [
     "COLOR_RED",
     "COLOR_CYAN",
     "COLOR_YELLOW",
-    "COLOR_MAGENTA",
     "COLOR_BOLD_YELLOW",
     "COLOR_RESET",
     "ColorConsoleFormatter",

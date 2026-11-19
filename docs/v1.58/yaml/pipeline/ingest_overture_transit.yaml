@@ -1,0 +1,62 @@
+# docs/v1.58/yaml/pipeline/ingest_overture_transit.yaml
+# VERSION ID: 23
+document:
+  title: "GEO ETL Pipeline - Ingest Overture Transit"
+  description: "Pur moteur de Mapping Sémantique piloté par les données (Data-Driven via config/csv/ingest_overture_transit_cfg.csv) sous architecture DAG supportant la release Overture 2026-10-21.0, le bilinguisme FR/NL, le remplacement des cordes GTFS SNCB par les voies ferrées physiques Overture standard_gauge, le filtrage ST_Intersects sur division_area et la préservation des nœuds hiérarchiques division [REG-DL-01]."
+
+steps:
+  - id: "ingest_overture_transit"
+    title: "Ingest Overture Transit: Semantic Engine"
+    qa_role: "semantic_mapping"
+    ini_keys:
+      - key: "ingest_overture_transit.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape d'ingestion."
+      - key: "ingest_overture_transit.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Racine du DAG (aucune dépendance amont : [])."
+      - key: "ingest_overture_transit.schemas_cfg_csv"
+        tag: "[REG-DL-01]"
+        description: "Chemin vers le fichier CSV de paramétrage auto-documenté des schémas d'ingestion (config/csv/ingest_overture_transit_cfg.csv)."
+      - key: "global.overture_base_dir"
+        tag: "[GLOBAL-CFG-1]"
+        description: "Dossier racine pour les téléchargements bruts d'Overture Maps."
+      - key: "ingest_overture_transit.overture_release"
+        tag: "[GLOBAL-CFG-1]"
+        description: "Version exacte du schéma Overture Maps (2026-10-21.0) utilisée pour résoudre le chemin de lecture."
+      - key: "global.active_toi"
+        tag: "[GLOBAL-DEF-TOI]"
+        description: "Clé pivot définissant le Territoire d'Intérêt (Data Mart) actif pour le découpage spatial."
+      - key: "ingest_overture_transit.overture_source_dataset"
+        tag: "[GLOBAL-CFG-1]"
+        description: "Découple le Data Lake (source brute) du Data Mart (zone traitée)."
+      - key: "ingest_overture_transit.[schema_name]"
+        tag: "[REG-DL-01]"
+        description: "Bascule granulaire activant ou ignorant la lecture d'une thématique spécifique (ex: divisions_division, divisions_division_area)."
+    data_flow:
+      read: "Parquets bruts locaux depuis <overture_base_dir>/<overture_release>/<overture_source_dataset>/ et <transit_baseline_dir>/."
+      write: "Mapped and Semantically Pruned GeoParquets and audit reports in data/runs/ISO_XXXXXX/00_ingest_overture_transit/."
+    tasks:
+      - id: "1"
+        name: "Secure Remote Baseline Resolution [REG-GEN-SRC-01]"
+        details:
+          - "Resolve immutable reading paths dynamically utilizing global keys and ingest_overture_transit.overture_source_dataset."
+          - "Skip extraction natively if the required raw schema is missing from the local Data Lake sanctuary."
+      - id: "2"
+        name: "Data-Driven Semantic Mapping, Standard-Gauge Rail Replacement & ST_Intersects Division Hygiene [REG-DL-01]"
+        details:
+          - "Parse config/csv/ingest_overture_transit_cfg.csv and SSOT Contracts for each enabled theme."
+          - "Dynamically generate a DuckDB SQL projection using semantic_mapping.root and semantic_mapping.misc."
+          - "Replace coarse GTFS SNCB rail chords in transit_route with physical Overture standard_gauge rail segments (excluding tram, light_rail, subway, and service)."
+          - "Enforce ST_Intersects(geometry, ST_MakeEnvelope(...)) on divisions_division_area polygons while preserving all land divisions_division nodes so that build_division_store retains 100% of parent hierarchy metadata."
+      - id: "3"
+        name: "Zero Trust & Continuous Audit [TOOL-AUDIT-00]"
+        details:
+          - "Validate the mapped Parquet physically against the SSOT columns block (Fail-Fast) [GLOBAL-ARC-36]."
+          - "Emit audit_ingest_summary.parquet and 01_report_ingest_health_and_blindspots.txt."
+    business_logic: >
+      L'étape `ingest_overture_transit` consacre l'architecture strictement "Data-Driven" [REG-DL-01] pilotée par `config/csv/ingest_overture_transit_cfg.csv` et consolidée en Pre-Flight dans la Time Capsule (`run_dir/csv/ingest_overture_transit_cfg.csv`).
+      L'orchestrateur lit le référentiel CSV et le contrat SSOT, génère la requête SQL de projection à la volée,
+      remplace sur `transit_route` les cordes droites GTFS SNCB par les segments ferroviaires physiques Overture (`subtype = 'rail'` et `class = 'standard_gauge'`, hors `tram`/`light_rail`/`service`),
+      filtre géométriquement par `ST_Intersects` et exclusion `maritime` les polygones `divisions_division_area` tout en conservant les nœuds `divisions_division` des entités englobantes, et encapsule les métadonnées dans un STRUCT `misc` fortement typé.
+      Le livrable est validé via le ParquetContractValidator [GLOBAL-ARC-36], audité continuellement [TOOL-AUDIT-00] et résumé dans le rapport ASCII `01_report_ingest_health_and_blindspots.txt`.

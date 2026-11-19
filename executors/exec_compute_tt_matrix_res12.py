@@ -1,5 +1,5 @@
 # executors/exec_compute_tt_matrix_res12.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import logging
 from pathlib import Path
@@ -28,43 +28,35 @@ class ComputeTtMatrixRes12Executor(BaseExecutor):
         Optional[str], Optional[str], Optional[str]
     ]:
         """1. Resolves upstream GeoParquets from Stages 18, 19, 20, 21, 25, 30..34, 36, and 37."""
-        def _pq(fname: str) -> Optional[str]:
-            p = self.find_upstream_file(fname)
-            return f"read_parquet('{p.as_posix()}')" if p else None
-
         return (
-            _pq("super_magnet_index.parquet"),
-            _pq("super_magnet_features.parquet"),
-            _pq("highway_access_targets.parquet"),
-            _pq("magnet_nuisances_res12.parquet"),
-            _pq("origins_res11.parquet"),
-            _pq("origin_res12_to_res11_map.parquet"),
-            _pq("targets_0d_point_res11.parquet"),
-            _pq("targets_1d_line_res11.parquet"),
-            _pq("targets_2d_single_street.parquet"),
-            _pq("targets_2d_multi_street.parquet"),
-            _pq("macro_edges_res9.parquet"),
-            _pq("transit_hub_probes_res9.parquet"),
-            _pq("res12_tt_edges.parquet"),
-            _pq("magnet_pyramid_scores_res12.parquet"),
-            _pq("elected_nms_poles_res11.parquet"),
+            self._resolve_pq("build_daas_index_res12", "super_magnet_index.parquet"),
+            self._resolve_pq("snap_facade_entities_res12", "super_magnet_features.parquet"),
+            self._resolve_pq("build_road_magnets_res12", "highway_access_targets.parquet"),
+            self._resolve_pq("compute_local_nuisances_res12", "magnet_nuisances_res12.parquet"),
+            self._resolve_pq("prep_origins_res11", "origins_res11.parquet"),
+            self._resolve_pq("prep_origins_res11", "origin_res12_to_res11_map.parquet"),
+            self._resolve_pq("prep_targets_0d_point", "targets_0d_point_res11.parquet"),
+            self._resolve_pq("prep_targets_1d_line", "targets_1d_line_res11.parquet"),
+            self._resolve_pq("prep_targets_2d_single_street", "targets_2d_single_street.parquet"),
+            self._resolve_pq("prep_targets_2d_multi_street", "targets_2d_multi_street.parquet"),
+            self._resolve_pq("probe_regional_macro_routes", "macro_edges_res9.parquet"),
+            self._resolve_pq("probe_regional_macro_routes", "transit_hub_probes_res9.parquet"),
+            self._resolve_pq("backprop_tt_edges_res12", "res12_tt_edges.parquet"),
+            self._resolve_pq("build_pyramid_poles_nms", "magnet_pyramid_scores_res12.parquet"),
+            self._resolve_pq("build_pyramid_poles_nms", "elected_nms_poles_res11.parquet"),
         )
 
     def execute(self) -> None:
         """1. Executes ComputeTtMatrixRes12Processor and exports/validates res12_tt_matrix.parquet."""
         logger.info(f"Starting Executor: Zero-HTTP H3 Res 12 Centrality KPIs Matrix under stage '{self.dag_id}'.")
-        try:
-            _ = self.config[f"{self.dag_id}.wide_daas_kpis_cfg_csv"]
-            _ = self.config[f"{self.dag_id}.hansen_gravity_beta"]
-            _ = self.config[f"{self.dag_id}.transit_wait_penalty_sec"]
-            _ = self.config[f"{self.dag_id}.transit_tram_rail_speed_mps"]
-            _ = self.config[f"{self.dag_id}.transit_bus_speed_mps"]
-            _ = self.config[f"{self.dag_id}.barrier_floor_m"]
-        except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}")
-            raise KeyError(
-                f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}"
-            ) from e
+        self.require_config_keys(
+            "wide_daas_kpis_cfg_csv",
+            "hansen_gravity_beta",
+            "transit_wait_penalty_sec",
+            "transit_tram_rail_speed_mps",
+            "transit_bus_speed_mps",
+            "barrier_floor_m",
+        )
 
         (
             idx_expr, feat_expr, hw_expr, nuis_expr, orig_expr, omap_expr,

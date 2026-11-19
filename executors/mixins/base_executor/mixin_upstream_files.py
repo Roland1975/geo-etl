@@ -1,5 +1,5 @@
 # executors/mixins/base_executor/mixin_upstream_files.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -23,6 +23,15 @@ class UpstreamFilesMixin:
                 if legacy.exists():
                     return legacy
         return None
+
+    def _resolve_pq(self, dep_id: str, filename: str) -> Optional[str]:
+        stg_dir = self.inputs_dict[dep_id] if dep_id in self.inputs_dict else None
+        pq_path = (
+            (stg_dir / filename)
+            if (stg_dir is not None and (stg_dir / filename).exists())
+            else self.find_upstream_file(filename)
+        )
+        return f"read_parquet('{pq_path.as_posix()}')" if pq_path else None
 
     def discover_upstream_schema_exprs(
         self, schemas: Optional[List[str]] = None, dep_id: str = "filter_entity_store"

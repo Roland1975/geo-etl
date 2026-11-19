@@ -1,5 +1,5 @@
 # tests/global_arc/config/test_GLOBAL_ARC_25_no_permissive_get.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 import re
@@ -13,6 +13,8 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
     """[GLOBAL-ARC-25] Static Meta-Test forbidding config.get(), inputs_dict.get() and silent fallbacks."""
 
     def test_GLOBAL_ARC_25_no_permissive_config_get_in_codebase(self) -> None:
+        assert not Path("core/filters.py").exists(), "[GLOBAL-ARC-25] Residual core/filters.py must be deleted."
+        assert "filter_script_path" not in Path("config/ini/00_global.ini").read_text(encoding="utf-8")
         forbidden_re = re.compile(
             r"\b(?:self\.)?config\.get\s*\("
             r"|\bCONFIG\.get\s*\("
@@ -20,9 +22,15 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
             r"|\bDEFAULT_INCLUDED_SCHEMAS\b"
             r"|\bDEFAULT_THEME_DIMS\b"
             r"|\bDEFAULT_ACCESSIBILITY_TARGETS\b"
+            r"|\bglobal\.filter_script_path\b"
             r"|if\s+['\"](?:global\.active_h3_resolution|global\.origin_anchor_h3_resolution|"
             r"build_isochrones\.habitable_roads_classes|compute_metrics\.included_schemas|"
-            r"global\.cube_theme_dimensions|global\.transit_route_types)['\"]\s+in\s+(?:self\.)?config"
+            r"global\.cube_theme_dimensions|global\.transit_route_types|"
+            r"[a-z0-9_]+\.(?:export_ascii_reports|p7_preclip_min_cells|lpt_waves_per_worker|"
+            r"true_intersection_max_dist_m|h3_res8_halo_ring_k|barrier_floor_m|"
+            r"oneway_offset_penalty_factor|enable_sovereign_hygiene_filter|onramp_junction_max_dist_m|"
+            r"max_walk_euclid_m|max_bike_euclid_m|max_auto_euclid_m|chunk_flush_min_rows|"
+            r"street_prefixes_fr_nl|street_suffixes_nl))['\"]\s+in\s+(?:self\.)?config"
         )
         violations = []
         for d in (Path("core"), Path("executors"), Path("tools")):

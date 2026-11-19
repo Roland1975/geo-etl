@@ -1,5 +1,5 @@
 # core/utils/logging/cli_log_formatters.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 import re
@@ -8,7 +8,6 @@ COLOR_GREEN = "\033[92m"
 COLOR_RED = "\033[91m"
 COLOR_CYAN = "\033[96m"
 COLOR_YELLOW = "\033[93m"
-COLOR_MAGENTA = "\033[95m"
 COLOR_BOLD_YELLOW = "\033[1;93m"
 COLOR_RESET = "\033[0m"
 

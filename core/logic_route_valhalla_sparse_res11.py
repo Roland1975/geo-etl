@@ -1,5 +1,5 @@
 # core/logic_route_valhalla_sparse_res11.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import logging
@@ -7,16 +7,18 @@ from pathlib import Path
 import time
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
 import duckdb
-import pyarrow as pa
-import pyarrow.parquet as pq
-import requests
-from requests.adapters import HTTPAdapter
 
 from core.base_processor import BaseProcessor
 from core.mixins.route_valhalla_sparse_res11 import ValhallaSparseAuditMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_matrix import _h3_int_to_parent
-from core.utils.utils_execution import ProgressTracker, heartbeat_monitor, log_perf
+from core.utils.utils_execution import (
+    ProgressTracker,
+    call_valhalla_matrix_batch,
+    heartbeat_monitor,
+    log_perf,
+    write_valhalla_chunk_parquet,
+)
 
 logger = logging.getLogger(__name__)
 _SPARSE_SQL_DIR = Path("core/sql/route_valhalla_sparse_res11")
@@ -36,7 +38,6 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
-        self._routing_tuples_35_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
         self._last_valhalla_http_sec: float = 0.0
         self._last_valhalla_reqs_cnt: int = 0
 
@@ -54,15 +55,7 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         row_group_size: int,
     ) -> int:
         """1. Streams a single batch of Valhalla H3 Res 11 edges to a ZSTD-compressed Parquet chunk [GLOBAL-ARC-43]."""
-        tbl = pa.Table.from_pydict({
-            "origin_res11": pa.array([r[0] for r in rows], type=pa.int64()),
-            "target_res11": pa.array([r[1] for r in rows], type=pa.int64()),
-            "mode": pa.array([r[2] for r in rows], type=pa.string()),
-            "travel_time_sec": pa.array([r[3] for r in rows], type=pa.int32()),
-            "network_dist_m": pa.array([r[4] for r in rows], type=pa.int32()),
-        })
-        pq.write_table(tbl, chunk_path.as_posix(), compression="zstd", row_group_size=row_group_size)
-        return len(rows)
+        return write_valhalla_chunk_parquet(chunk_path, rows, row_group_size, origin_col="origin_res11")
 
     @staticmethod
     def _call_valhalla_sparse_batch(
@@ -76,52 +69,9 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         batch_idx: int = 0,
     ) -> List[Tuple[int, int, str, int, int]]:
         """1. Queries /sources_to_targets in Round-Robin across api_urls without self-loop d=0 pairs."""
-        urls = [api_urls] if isinstance(api_urls, str) else [str(u) for u in api_urls if str(u).strip()]
-        session = requests.Session()
-        adapter = HTTPAdapter(pool_connections=len(urls), pool_maxsize=len(urls))
-        session.mount("http://", adapter)
-        session.mount("https://", adapter)
-        rows: List[Tuple[int, int, str, int, int]] = []
-        sub_idx = batch_idx
-        try:
-            for t_start in range(0, len(targets), tgt_step):
-                t_chunk = targets[t_start : t_start + tgt_step]
-                eff_src_step = max(1, max(src_step, min(len(sources), (src_step * tgt_step) // max(1, len(t_chunk)))))
-                for s_start in range(0, len(sources), eff_src_step):
-                    s_chunk = sources[s_start : s_start + eff_src_step]
-                    if len(s_chunk) == 1 and len(t_chunk) == 1 and s_chunk[0][0] == t_chunk[0][0]:
-                        continue
-                    payload: Dict[str, Any] = {
-                        "sources": [{"lat": s[2], "lon": s[1]} for s in s_chunk],
-                        "targets": [{"lat": t[2], "lon": t[1]} for t in t_chunk],
-                        "costing": mode,
-                    }
-                    matrix = None
-                    for attempt in range(len(urls)):
-                        target_url = urls[(sub_idx + attempt) % len(urls)]
-                        try:
-                            resp = session.post(f"{target_url}/sources_to_targets", json=payload, timeout=timeout_sec)
-                            if resp.status_code == 200:
-                                matrix = resp.json().get("sources_to_targets", [])
-                                break
-                        except requests.RequestException as req_err:
-                            logger.debug(f"[REG-VAL-05] Valhalla endpoint {target_url} skipped ({mode}): {req_err}")
-                    sub_idx += 1
-                    if not matrix:
-                        continue
-                    for s_idx, row_list in enumerate(matrix):
-                        s_item = s_chunk[s_idx]
-                        orig_id = s_item[0]
-                        allowed_tgts = s_item[3] if len(s_item) > 3 else None
-                        for entry in row_list:
-                            t_idx, t_sec, d_km = entry.get("to_index"), entry.get("time"), entry.get("distance")
-                            if t_idx is not None and t_sec is not None and int(t_sec) >= 0:
-                                tgt_id = t_chunk[int(t_idx)][0]
-                                if orig_id != tgt_id and (allowed_tgts is None or tgt_id in allowed_tgts):
-                                    rows.append((orig_id, tgt_id, mode, int(t_sec), int(round(float(d_km or 0.0) * 1000.0))))
-        finally:
-            session.close()
-        return rows
+        return call_valhalla_matrix_batch(
+            api_urls, mode, sources, targets, timeout_sec, src_step, tgt_step, batch_idx=batch_idx, skip_self_loop=True
+        )
 
     def _prepare_sparse_blocks(
         self,
@@ -136,32 +86,22 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         if not origins_res11_expr or not self.get_relation_columns(origins_res11_expr):
             return []
 
-        def _ensure_rel(expr: Optional[str], empty_name: str, contract: Dict[str, str]) -> str:
-            if expr and self.get_relation_columns(expr):
-                return expr
-            self.create_empty_contract_relation(empty_name, contract, is_view=True)
-            return empty_name
+        t0d_s = self.ensure_relation_or_empty(
+            targets_0d_expr, "tmp_empty_35_t0d", ParquetContractValidator.get_targets_0d_point_res11_contract()
+        )
+        t1d_s = self.ensure_relation_or_empty(
+            targets_1d_expr, "tmp_empty_35_t1d", ParquetContractValidator.get_targets_1d_line_res11_contract()
+        )
+        t2d_s1 = self.ensure_relation_or_empty(
+            targets_2d_s1_expr, "tmp_empty_35_t2d_s1", ParquetContractValidator.get_targets_2d_single_street_contract()
+        )
+        t2d_sn = self.ensure_relation_or_empty(
+            targets_2d_sn_expr, "tmp_empty_35_t2d_sn", ParquetContractValidator.get_targets_2d_multi_street_contract()
+        )
 
-        t0d_s = _ensure_rel(targets_0d_expr, "tmp_empty_35_t0d", ParquetContractValidator.get_targets_0d_point_res11_contract())
-        t1d_s = _ensure_rel(targets_1d_expr, "tmp_empty_35_t1d", ParquetContractValidator.get_targets_1d_line_res11_contract())
-        t2d_s1 = _ensure_rel(targets_2d_s1_expr, "tmp_empty_35_t2d_s1", ParquetContractValidator.get_targets_2d_single_street_contract())
-        t2d_sn = _ensure_rel(targets_2d_sn_expr, "tmp_empty_35_t2d_sn", ParquetContractValidator.get_targets_2d_multi_street_contract())
-
-        max_walk_m = (
-            float(self.config["route_valhalla_sparse_res11.max_walk_euclid_m"])
-            if "route_valhalla_sparse_res11.max_walk_euclid_m" in self.config
-            else 4500.0
-        )
-        max_bike_m = (
-            float(self.config["route_valhalla_sparse_res11.max_bike_euclid_m"])
-            if "route_valhalla_sparse_res11.max_bike_euclid_m" in self.config
-            else 5500.0
-        )
-        max_auto_m = (
-            float(self.config["route_valhalla_sparse_res11.max_auto_euclid_m"])
-            if "route_valhalla_sparse_res11.max_auto_euclid_m" in self.config
-            else 12000.0
-        )
+        max_walk_m = float(self.config["route_valhalla_sparse_res11.max_walk_euclid_m"])
+        max_bike_m = float(self.config["route_valhalla_sparse_res11.max_bike_euclid_m"])
+        max_auto_m = float(self.config["route_valhalla_sparse_res11.max_auto_euclid_m"])
         s1 = (_SPARSE_SQL_DIR / "01_unify_targets_and_blocks.sql").read_text(encoding="utf-8")
         self.conn.execute(
             self.render_sql(
@@ -244,12 +184,7 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
             ),
         )
         rg_size = int(self.config["global.parquet_row_group_size"])
-
-        flush_min_rows = (
-            int(self.config["route_valhalla_sparse_res11.chunk_flush_min_rows"])
-            if "route_valhalla_sparse_res11.chunk_flush_min_rows" in self.config
-            else 250000
-        )
+        flush_min_rows = int(self.config["route_valhalla_sparse_res11.chunk_flush_min_rows"])
         _, chunks_dir = self.create_temp_workspace("sparse_res11_edges")
         self._write_sparse_chunk_parquet(chunks_dir / "chunk_0.parquet", [], rg_size)
         by_r7_mode: Dict[Tuple[int, str], List[Tuple[List[Any], List[Tuple[int, float, float]]]]] = {}
@@ -334,12 +269,7 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
             self._create_all_empty_outputs(out_sparse_table)
             return []
 
-        export_key = (
-            "route_valhalla_sparse_res11.export_ascii_reports"
-            if "route_valhalla_sparse_res11.export_ascii_reports" in self.config
-            else "global.export_parquet"
-        )
-        if bool(self.config[export_key]) and reports_out_dir is not None:
+        if reports_out_dir is not None and bool(self.config["route_valhalla_sparse_res11.export_ascii_reports"]):
             _, rep_txt = self.generate_valhalla_sparse_audit_report(reports_out_dir, out_sparse_table)
             return [rep_txt]
         return []

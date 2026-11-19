@@ -1,5 +1,5 @@
 # tools/inspect_capsule.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import argparse
 from pathlib import Path
@@ -12,17 +12,13 @@ from core.engine import get_duckdb_connection
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
 
-_ALERT_LINE_RE = re.compile(
-    r"\[WARN|\[FAIL|\[ERROR|\bVIOLATION\b|\bALERT\b|\bDEAD_ZERO_COL\b|❌|⚠️|\|\s*(?:WARN|FAIL|ERROR)\s*\|"
-)
+_ALERT_LINE_RE = re.compile(r"\[WARN|\[FAIL|\[ERROR|\bVIOLATION\b|\bALERT\b|\bDEAD_ZERO_COL\b|❌|⚠️|\|\s*(?:WARN|FAIL|ERROR)\s*\|")
 
 
 class InspectCapsuleTool(BaseCLITool):
     """[GLOBAL-ARC-46] & [TOOL-DEVEX-06] Read-only Time Capsule Forensics Inspector (telemetry_*.parquet, parquet_metadata, ASCII alerts, --compare, --logs)."""
 
-    def resolve_run_dir(
-        self, run_override: Optional[str] = None, runs_base_dir: Path = Path("data/runs")
-    ) -> Path:
+    def resolve_run_dir(self, run_override: Optional[str] = None, runs_base_dir: Path = Path("data/runs")) -> Path:
         base = runs_base_dir if runs_base_dir.is_absolute() else (self.root_dir / runs_base_dir)
         if run_override and run_override.strip():
             raw_p = Path(run_override.strip())
@@ -38,88 +34,54 @@ class InspectCapsuleTool(BaseCLITool):
     def inspect_telemetry_parquets(
         self, run_dir: Path, stage_filter: Optional[str] = None, include_logs: bool = False
     ) -> Tuple[List[Tuple[Any, ...]], List[Tuple[Any, ...]], List[str], List[Tuple[Any, ...]]]:
-        hb_path = run_dir / "logs" / "telemetry_heartbeats.parquet"
-        ev_path = run_dir / "logs" / "telemetry_events.parquet"
+        hb_path, ev_path = run_dir / "logs" / "telemetry_heartbeats.parquet", run_dir / "logs" / "telemetry_events.parquet"
         if not hb_path.is_file():
             return [], [], [f"[WARN-NO-TELEMETRY-PARQUET] Missing {hb_path.as_posix()}"], []
         hb_str = hb_path.as_posix()
         conn = get_duckdb_connection(self.config, context_id="inspect_capsule_telemetry")
         try:
-            w_stg = "WHERE stage_id = ?" if stage_filter else ""
-            params: List[Any] = [stage_filter] if stage_filter else []
+            w_stg, params = ("WHERE stage_id = ?", [stage_filter]) if stage_filter else ("", [])
             q_r1 = (
                 "SELECT MIN(id) AS first_id, stage_id, COUNT(*) AS samples, ROUND(MAX(elapsed_s), 2) AS duration_s, "
                 "ROUND(MIN(etl_cpu_pct), 1), ROUND(MAX(etl_cpu_pct), 1), ROUND(AVG(etl_cpu_pct), 1), "
-                "ROUND(MIN(etl_ram_mb), 1), ROUND(MAX(etl_ram_mb), 1), "
-                "ROUND(AVG(valhalla1_cpu_pct), 1), ROUND(MAX(valhalla1_ram_mb), 1), "
-                "ROUND(AVG(valhalla2_cpu_pct), 1), ROUND(MAX(valhalla2_ram_mb), 1), "
-                "MAX(temp_spill_files), ROUND(MAX(temp_spill_mb), 2), MAX(stage_out_files) "
+                "ROUND(MIN(etl_ram_mb), 1), ROUND(MAX(etl_ram_mb), 1), ROUND(AVG(valhalla1_cpu_pct), 1), ROUND(MAX(valhalla1_ram_mb), 1), "
+                "ROUND(AVG(valhalla2_cpu_pct), 1), ROUND(MAX(valhalla2_ram_mb), 1), MAX(temp_spill_files), ROUND(MAX(temp_spill_mb), 2), MAX(stage_out_files) "
                 f"FROM read_parquet('{hb_str}') {w_stg} GROUP BY stage_id ORDER BY first_id ASC"
             )
             r1_rows = conn.execute(q_r1, params).fetchall()
-
-            w_r2 = (
-                "WHERE sub_step NOT IN ('STAGE_START', 'STAGE_END') AND stage_id = ?"
-                if stage_filter
-                else "WHERE sub_step NOT IN ('STAGE_START', 'STAGE_END')"
-            )
+            w_r2 = "WHERE sub_step NOT IN ('STAGE_START', 'STAGE_END')" + (" AND stage_id = ?" if stage_filter else "")
             q_r2 = (
                 "SELECT stage_id, sub_step, COUNT(*) AS ticks, ROUND(MAX(elapsed_s), 2) AS sub_elapsed_s, "
-                "ROUND(MAX(etl_ram_mb), 1) AS peak_etl_ram_mb, ROUND(AVG(valhalla1_cpu_pct), 1) AS v1_cpu_avg, "
-                "ROUND(AVG(valhalla2_cpu_pct), 1) AS v2_cpu_avg, "
+                "ROUND(MAX(etl_ram_mb), 1) AS peak_etl_ram_mb, ROUND(AVG(valhalla1_cpu_pct), 1) AS v1_cpu_avg, ROUND(AVG(valhalla2_cpu_pct), 1) AS v2_cpu_avg, "
                 "ROUND(ABS(AVG(valhalla1_cpu_pct) - AVG(valhalla2_cpu_pct)) / GREATEST(1.0, AVG(valhalla1_cpu_pct) + AVG(valhalla2_cpu_pct)), 3) AS valhalla_imbalance_ratio, "
-                "MAX(progress_done) AS done, MAX(progress_total) AS total, "
-                "ROUND(AVG(rate_req_s), 2) AS avg_req_s, ROUND(MAX(rate_req_s), 2) AS peak_req_s "
+                "MAX(progress_done) AS done, MAX(progress_total) AS total, ROUND(AVG(rate_req_s), 2) AS avg_req_s, ROUND(MAX(rate_req_s), 2) AS peak_req_s "
                 f"FROM read_parquet('{hb_str}') {w_r2} GROUP BY stage_id, sub_step ORDER BY MIN(id) ASC"
             )
             r2_rows = conn.execute(q_r2, params).fetchall()
-
             anomalies: List[str] = []
             for row in r2_rows:
                 stg, sub, _, _, _, v1_avg, v2_avg, imb = row[:8]
                 v_sum = float(v1_avg or 0.0) + float(v2_avg or 0.0)
                 if (str(sub).startswith(("35.2", "36.2")) or "valhalla" in str(stg) or "macro_routes" in str(stg)) and v_sum >= 10.0 and float(imb or 0.0) > 0.25:
-                    anomalies.append(
-                        f"[WARN-VALHALLA-ASYMMETRY] {stg} / {sub}: valhalla_imbalance_ratio={imb} (v1={v1_avg}%, v2={v2_avg}%)"
-                    )
-            q_leak = (
-                f"SELECT stage_id, temp_spill_files, ROUND(temp_spill_mb, 2) FROM read_parquet('{hb_str}') "
-                "WHERE sub_step = 'STAGE_END' AND temp_spill_files > 0"
-                + (" AND stage_id = ?" if stage_filter else "")
-            )
+                    anomalies.append(f"[WARN-VALHALLA-ASYMMETRY] {stg} / {sub}: valhalla_imbalance_ratio={imb} (v1={v1_avg}%, v2={v2_avg}%)")
+            q_leak = f"SELECT stage_id, temp_spill_files, ROUND(temp_spill_mb, 2) FROM read_parquet('{hb_str}') WHERE sub_step = 'STAGE_END' AND temp_spill_files > 0" + (" AND stage_id = ?" if stage_filter else "")
             for stg, sp_f, sp_mb in conn.execute(q_leak, params).fetchall():
-                anomalies.append(
-                    f"[FAIL-TEMP-SPILL-LEAK] [GLOBAL-ARC-23] {stg}: temp_spill_files={sp_f} ({sp_mb} MB) on STAGE_END"
-                )
+                anomalies.append(f"[FAIL-TEMP-SPILL-LEAK] [GLOBAL-ARC-23] {stg}: temp_spill_files={sp_f} ({sp_mb} MB) on STAGE_END")
 
             event_rows: List[Tuple[Any, ...]] = []
             if ev_path.is_file():
                 ev_str = ev_path.as_posix()
-                q_ev_warn = (
-                    f"SELECT level, stage_id, logger_name, message FROM read_parquet('{ev_str}') "
-                    "WHERE level IN ('WARNING', 'ERROR', 'CRITICAL')"
-                    + (" AND stage_id = ?" if stage_filter else "")
-                    + " ORDER BY id ASC"
-                )
+                q_ev_warn = f"SELECT level, stage_id, logger_name, message FROM read_parquet('{ev_str}') WHERE level IN ('WARNING', 'ERROR', 'CRITICAL')" + (" AND stage_id = ?" if stage_filter else "") + " ORDER BY id ASC"
                 for lvl, stg, l_name, msg in conn.execute(q_ev_warn, params).fetchall():
                     anomalies.append(f"[EVENT-{lvl}] {stg} ({l_name}): {msg}")
                 if include_logs:
-                    q_ev_all = (
-                        f"SELECT id, ROUND(elapsed_s, 2), stage_id, level, logger_name, message "
-                        f"FROM read_parquet('{ev_str}') {w_stg} ORDER BY id ASC"
-                    )
-                    event_rows = conn.execute(q_ev_all, params).fetchall()
+                    event_rows = conn.execute(f"SELECT id, ROUND(elapsed_s, 2), stage_id, level, logger_name, message FROM read_parquet('{ev_str}') {w_stg} ORDER BY id ASC", params).fetchall()
             return r1_rows, r2_rows, anomalies, event_rows
         finally:
             conn.close()
 
-    def inspect_parquets_and_reports(
-        self, run_dir: Path, stage_filter: Optional[str] = None
-    ) -> Tuple[List[Tuple[str, ...]], List[str]]:
-        stage_dirs = [
-            d for d in sorted(run_dir.iterdir())
-            if d.is_dir() and d.name != "logs" and (not stage_filter or stage_filter in d.name)
-        ]
+    def inspect_parquets_and_reports(self, run_dir: Path, stage_filter: Optional[str] = None) -> Tuple[List[Tuple[str, ...]], List[str]]:
+        stage_dirs = [d for d in sorted(run_dir.iterdir()) if d.is_dir() and d.name != "logs" and (not stage_filter or stage_filter in d.name)]
         r4_rows: List[Tuple[str, ...]] = []
         conn = get_duckdb_connection(self.config, context_id="inspect_capsule_pq")
         try:
@@ -129,44 +91,34 @@ class InspectCapsuleTool(BaseCLITool):
                     continue
                 paths_sql = ", ".join(f"'{p.as_posix()}'" for p in pq_files)
                 q_meta = (
-                    "SELECT COUNT(DISTINCT file_name), COALESCE(SUM(rg_rows), 0), COUNT(*), "
-                    "ROUND(COALESCE(SUM(rg_bytes), 0) / 1048576.0, 3) FROM ("
-                    f"SELECT file_name, row_group_id, MAX(row_group_num_rows) AS rg_rows, "
-                    f"SUM(total_compressed_size) AS rg_bytes FROM parquet_metadata([{paths_sql}]) GROUP BY 1, 2)"
+                    "SELECT COUNT(DISTINCT file_name), COALESCE(SUM(rg_rows), 0), COUNT(*), ROUND(COALESCE(SUM(rg_bytes), 0) / 1048576.0, 3) FROM ("
+                    f"SELECT file_name, row_group_id, MAX(row_group_num_rows) AS rg_rows, SUM(total_compressed_size) AS rg_bytes FROM parquet_metadata([{paths_sql}]) GROUP BY 1, 2)"
                 )
                 row_m = conn.execute(q_meta).fetchone() or (0, 0, 0, 0.0)
                 r4_rows.append((s_dir.name, str(int(row_m[0])), str(int(row_m[1])), str(int(row_m[2])), f"{float(row_m[3]):.3f}"))
         finally:
             conn.close()
 
-        txt_targets: List[Path] = []
-        if not stage_filter and (run_dir / "dag_routing_audit.txt").is_file():
-            txt_targets.append(run_dir / "dag_routing_audit.txt")
+        txt_targets: List[Path] = [run_dir / "dag_routing_audit.txt"] if not stage_filter and (run_dir / "dag_routing_audit.txt").is_file() else []
         for s_dir in stage_dirs:
             if (s_dir / "reports").is_dir():
                 txt_targets.extend(sorted((s_dir / "reports").glob("*.txt")))
             txt_targets.extend(sorted(s_dir.glob("audit_schema_*.txt")))
 
-        ascii_alerts: List[str] = []
-        for tf in txt_targets:
-            if "audit_samples_" in tf.name:
-                continue
-            rel_t = tf.relative_to(run_dir).as_posix()
-            for ln in tf.read_text(encoding="utf-8", errors="replace").splitlines():
-                if _ALERT_LINE_RE.search(ln):
-                    ascii_alerts.append(f"{rel_t}: {ln.strip()}")
+        ascii_alerts: List[str] = [
+            f"{tf.relative_to(run_dir).as_posix()}: {ln.strip()}"
+            for tf in txt_targets if "audit_samples_" not in tf.name
+            for ln in tf.read_text(encoding="utf-8", errors="replace").splitlines() if _ALERT_LINE_RE.search(ln)
+        ]
         return r4_rows, ascii_alerts
 
-    def compare_capsules(
-        self, run_dir: Path, ref_dir: Path, stage_filter: Optional[str] = None
-    ) -> List[Tuple[str, ...]]:
+    def compare_capsules(self, run_dir: Path, ref_dir: Path, stage_filter: Optional[str] = None) -> List[Tuple[str, ...]]:
         r1_new, _, _, _ = self.inspect_telemetry_parquets(run_dir, stage_filter=stage_filter)
         r1_ref, _, _, _ = self.inspect_telemetry_parquets(ref_dir, stage_filter=stage_filter)
         r4_new, _ = self.inspect_parquets_and_reports(run_dir, stage_filter=stage_filter)
         r4_ref, _ = self.inspect_parquets_and_reports(ref_dir, stage_filter=stage_filter)
 
-        t_new = {str(r[1]): (float(r[3] or 0.0), float(r[8] or 0.0)) for r in r1_new}
-        t_ref = {str(r[1]): (float(r[3] or 0.0), float(r[8] or 0.0)) for r in r1_ref}
+        t_new, t_ref = {str(r[1]): (float(r[3] or 0.0), float(r[8] or 0.0)) for r in r1_new}, {str(r[1]): (float(r[3] or 0.0), float(r[8] or 0.0)) for r in r1_ref}
         p_new = {(r[0].split("_", 1)[1] if "_" in r[0] and r[0].split("_", 1)[0].isdigit() else r[0]): int(r[2]) for r in r4_new}
         p_ref = {(r[0].split("_", 1)[1] if "_" in r[0] and r[0].split("_", 1)[0].isdigit() else r[0]): int(r[2]) for r in r4_ref}
         all_stages = list(dict.fromkeys([str(r[1]) for r in r1_new] + [str(r[1]) for r in r1_ref] + list(p_new.keys()) + list(p_ref.keys())))
@@ -179,23 +131,13 @@ class InspectCapsuleTool(BaseCLITool):
         return comp_rows
 
     def execute(
-        self,
-        run_override: Optional[str] = None,
-        stage_filter: Optional[str] = None,
-        compare_override: Optional[str] = None,
-        runs_base_dir: Path = Path("data/runs"),
-        include_logs: bool = False,
+        self, run_override: Optional[str] = None, stage_filter: Optional[str] = None,
+        compare_override: Optional[str] = None, runs_base_dir: Path = Path("data/runs"), include_logs: bool = False,
     ) -> Dict[str, Any]:
         run_dir = self.resolve_run_dir(run_override, runs_base_dir=runs_base_dir)
-        r1_rows, r2_rows, anomalies, event_rows = self.inspect_telemetry_parquets(
-            run_dir, stage_filter=stage_filter, include_logs=include_logs
-        )
+        r1_rows, r2_rows, anomalies, event_rows = self.inspect_telemetry_parquets(run_dir, stage_filter=stage_filter, include_logs=include_logs)
         r4_rows, ascii_alerts = self.inspect_parquets_and_reports(run_dir, stage_filter=stage_filter)
-        comp_rows = (
-            self.compare_capsules(run_dir, self.resolve_run_dir(compare_override, runs_base_dir=runs_base_dir), stage_filter=stage_filter)
-            if (compare_override and compare_override.strip())
-            else []
-        )
+        comp_rows = self.compare_capsules(run_dir, self.resolve_run_dir(compare_override, runs_base_dir=runs_base_dir), stage_filter=stage_filter) if (compare_override and compare_override.strip()) else []
         print(f"=== 🔎 TIME CAPSULE FORENSICS: {run_dir.name} ===")
         if r1_rows:
             print(format_ascii_table(("ID", "Stage_ID", "Ticks", "Dur_s", "CPU_Min", "CPU_Max", "CPU_Avg", "RAM_Min", "RAM_Max", "V1_CPU", "V1_RAM", "V2_CPU", "V2_RAM", "Spill_F", "Spill_MB", "Out_F"), [tuple(str(x) for x in r) for r in r1_rows]))
@@ -210,10 +152,7 @@ class InspectCapsuleTool(BaseCLITool):
         for al in anomalies + ascii_alerts:
             print(f"  -> {al}")
         exit_code = 1 if any("[FAIL-TEMP-SPILL-LEAK]" in a for a in anomalies) else 0
-        return {
-            "run_dir": run_dir, "r1_stages": r1_rows, "r2_substeps": r2_rows, "r4_parquets": r4_rows,
-            "events": event_rows, "anomalies": anomalies, "ascii_alerts": ascii_alerts, "comparison": comp_rows, "exit_code": exit_code,
-        }
+        return {"run_dir": run_dir, "r1_stages": r1_rows, "r2_substeps": r2_rows, "r4_parquets": r4_rows, "events": event_rows, "anomalies": anomalies, "ascii_alerts": ascii_alerts, "comparison": comp_rows, "exit_code": exit_code}
 
 
 def main(argv: Optional[List[str]] = None) -> None:
@@ -223,9 +162,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--compare", type=str, default=None)
     parser.add_argument("--logs", action="store_true")
     args = parser.parse_args(argv)
-    res = InspectCapsuleTool().execute(
-        run_override=args.run, stage_filter=args.stage, compare_override=args.compare, include_logs=bool(args.logs)
-    )
+    res = InspectCapsuleTool().execute(run_override=args.run, stage_filter=args.stage, compare_override=args.compare, include_logs=bool(args.logs))
     if int(res["exit_code"]) != 0:
         sys.exit(int(res["exit_code"]))
 

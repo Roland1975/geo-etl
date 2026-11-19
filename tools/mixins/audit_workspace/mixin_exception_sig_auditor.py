@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_exception_sig_auditor.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import ast
 import csv
@@ -12,29 +12,17 @@ from config.settings import load_config
 
 _INI_TAG_COMMENT_RE = re.compile(r"^\s*[;#]\s*\[(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]")
 _TAG_ID_RE = re.compile(r"\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_-]+)\]")
-_INLINE_SQL_RE = re.compile(
-    r"\b(?:SELECT|WITH|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP\s+)?(?:TABLE|VIEW|MACRO)|INSERT\s+INTO)\b",
-    re.IGNORECASE,
-)
+_INLINE_SQL_RE = re.compile(r"\b(?:SELECT|WITH|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP\s+)?(?:TABLE|VIEW|MACRO)|INSERT\s+INTO)\b", re.IGNORECASE)
 
 FORBIDDEN_DEFAULT_SIGNATURES: Dict[Tuple[str, str], Tuple[str, ...]] = {
-    ("core/udfs/udfs_polyfill_flat.py", "polyfill_wkb_to_flat_arrow_table"): (
-        "target_res",
-        "parent_res",
-    ),
-    ("core/udfs/udfs_polyfill_flat.py", "polyfill_divisions_to_flat_arrow_table"): (
-        "target_res",
-        "parent_res",
-    ),
+    ("core/udfs/udfs_polyfill_flat.py", "polyfill_wkb_to_flat_arrow_table"): ("target_res", "parent_res"),
+    ("core/udfs/udfs_polyfill_flat.py", "polyfill_divisions_to_flat_arrow_table"): ("target_res", "parent_res"),
+    ("core/mixins/build_entity_clipped_store/mixin_clip_worker.py", "build_clip_chunk_sql"): ("p7_preclip_min_cells",),
 }
 
 
 class ExceptionAndSignatureAuditorMixin:
-    """
-    [GLOBAL-ARC-25], [GLOBAL-ARC-27] & [GLOBAL-ARC-31] Audits INI modularity/tags,
-    forbids bare 'raise' or untagged exceptions, forbids hardcoded signature defaults,
-    and forbids inline SQL strings >= 10 lines in production Python files[cite: 1].
-    """
+    """[GLOBAL-ARC-25], [GLOBAL-ARC-27] & [GLOBAL-ARC-31] Audits INI modularity/tags, exceptions, signature defaults, and inline SQL strings."""
 
     @staticmethod
     def collect_ini_hygiene_issues(root_dir: Path, max_ini_lines: int) -> List[str]:
@@ -43,8 +31,7 @@ class ExceptionAndSignatureAuditorMixin:
             return []
         issues: List[str] = []
         for ini_path in sorted(ini_dir.glob("*.ini")):
-            rel = ini_path.relative_to(root_dir).as_posix()
-            lines = ini_path.read_text(encoding="utf-8").splitlines()
+            rel, lines = ini_path.relative_to(root_dir).as_posix(), ini_path.read_text(encoding="utf-8").splitlines()
             if len(lines) > max_ini_lines:
                 issues.append(f"{rel}: {len(lines)} lines > max_ini_lines={max_ini_lines}")
             if not any(_INI_TAG_COMMENT_RE.match(ln) for ln in lines):
@@ -52,11 +39,8 @@ class ExceptionAndSignatureAuditorMixin:
         return issues
 
     @staticmethod
-    def collect_untagged_raises_and_defaults(
-        root_dir: Path, prod_py: List[Path]
-    ) -> Tuple[List[str], List[str]]:
-        raise_issues: List[str] = []
-        sig_issues: List[str] = []
+    def collect_untagged_raises_and_defaults(root_dir: Path, prod_py: List[Path]) -> Tuple[List[str], List[str]]:
+        raise_issues, sig_issues = [], []
         for py_file in prod_py:
             if not py_file.exists():
                 continue
@@ -65,45 +49,28 @@ class ExceptionAndSignatureAuditorMixin:
             for node in ast.walk(tree):
                 if isinstance(node, ast.Raise):
                     if node.exc is None or isinstance(node.exc, ast.Name):
-                        raise_issues.append(
-                            f"{rel}:{node.lineno}: bare 'raise' or 'raise <var>' forbidden [GLOBAL-ARC-27]"
-                        )
+                        raise_issues.append(f"{rel}:{node.lineno}: bare 'raise' or 'raise <var>' forbidden [GLOBAL-ARC-27]")
                     elif isinstance(node.exc, ast.Call):
                         unparsed = ast.unparse(node.exc)
                         if not any(t in unparsed for t in ("[", "rule_tag", "tagged_msg")):
-                            raise_issues.append(
-                                f"{rel}:{node.lineno}: exception raised without [TAG] -> {unparsed}"
-                            )
+                            raise_issues.append(f"{rel}:{node.lineno}: exception raised without [TAG] -> {unparsed}")
                 elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     key = (rel, node.name)
                     if key in FORBIDDEN_DEFAULT_SIGNATURES:
-                        forbidden_args = set(FORBIDDEN_DEFAULT_SIGNATURES[key])
-                        arg_names = [a.arg for a in node.args.args]
-                        num_defs = len(node.args.defaults)
+                        arg_names, num_defs = [a.arg for a in node.args.args], len(node.args.defaults)
                         defaulted = set(arg_names[-num_defs:]) if num_defs > 0 else set()
-                        bad = sorted(forbidden_args & defaulted)
+                        bad = sorted(set(FORBIDDEN_DEFAULT_SIGNATURES[key]) & defaulted)
                         if bad:
-                            sig_issues.append(
-                                f"{rel}:{node.lineno}: forbidden hardcoded default on {node.name}({', '.join(bad)})"
-                            )
+                            sig_issues.append(f"{rel}:{node.lineno}: forbidden hardcoded default on {node.name}({', '.join(bad)})")
                 elif isinstance(node, (ast.Constant, ast.JoinedStr)):
                     span = (getattr(node, "end_lineno", node.lineno) or node.lineno) - node.lineno + 1
                     if span >= 20:
                         raw_txt = (
-                            node.value
-                            if isinstance(node, ast.Constant) and isinstance(node.value, str)
-                            else (
-                                "".join(
-                                    v.value for v in node.values if isinstance(v, ast.Constant) and isinstance(v.value, str)
-                                )
-                                if isinstance(node, ast.JoinedStr)
-                                else ""
-                            )
+                            node.value if isinstance(node, ast.Constant) and isinstance(node.value, str)
+                            else ("".join(v.value for v in node.values if isinstance(v, ast.Constant) and isinstance(v.value, str)) if isinstance(node, ast.JoinedStr) else "")
                         )
                         if raw_txt and _INLINE_SQL_RE.search(raw_txt):
-                            sig_issues.append(
-                                f"[INLINE SQL >= 20L] {rel}:{node.lineno}: inline SQL string spans {span} lines (>= 10L)"
-                            )
+                            sig_issues.append(f"[INLINE SQL >= 20L] {rel}:{node.lineno}: inline SQL string spans {span} lines (>= 10L)")
         return raise_issues, sig_issues
 
     @staticmethod
@@ -164,10 +131,7 @@ class ExceptionAndSignatureAuditorMixin:
                 consumed: Set[str] = {d for d in deps if f'"{d}"' in exec_txt or f"'{d}'" in exec_txt}
                 if 'f"{schema}.parquet"' in exec_txt or '"divisions_division.parquet"' in exec_txt:
                     consumed.update(set(deps) & {"ingest_overture_transit", "build_entity_store", "build_entity_clipped_store"})
-                for pq_n in re.findall(
-                    r"(?:find_upstream_file|_pq|_resolve_pq)\([^)\n]*[\"']([a-z0-9_]+\.parquet)[\"']",
-                    exec_txt,
-                ):
+                for pq_n in re.findall(r"(?:find_upstream_file|_pq|_resolve_pq)\([^)\n]*[\"']([a-z0-9_]+\.parquet)[\"']", exec_txt):
                     prods = pq_producers.get(pq_n, set())
                     if prods:
                         if not (prods & set(deps)):
@@ -182,20 +146,13 @@ class ExceptionAndSignatureAuditorMixin:
             for csv_f in sorted(csv_dir.glob("*.csv")):
                 rows = [ln for ln in csv_f.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
                 for row in csv.DictReader(rows):
-                    ep = (row.get("code_entrypoint") or "").strip()
+                    ep, cref, s_stg = (row.get("code_entrypoint") or "").strip(), (row.get("contract_ref") or "").strip(), (row.get("source_stage") or "").strip()
                     if ep and not (root_dir / ep).exists():
                         issues.append(f"config/csv/{csv_f.name}: missing code_entrypoint '{ep}'")
-                    cref = (row.get("contract_ref") or "").strip()
                     if cref and cref.upper() != "NONE":
                         c_clean = cref.split(":")[0].strip()
-                        if (
-                            not (root_dir / c_clean).exists()
-                            and not (contracts_dir / c_clean).exists()
-                            and c_clean not in contract_ids
-                            and cref not in contract_ids
-                        ):
+                        if not (root_dir / c_clean).exists() and not (contracts_dir / c_clean).exists() and c_clean not in contract_ids and cref not in contract_ids:
                             issues.append(f"config/csv/{csv_f.name}: invalid contract_ref '{cref}'")
-                    s_stg = (row.get("source_stage") or "").strip()
                     if s_stg and s_stg not in dag_pos:
                         issues.append(f"config/csv/{csv_f.name}: unknown source_stage '{s_stg}'")
 
@@ -206,27 +163,23 @@ class ExceptionAndSignatureAuditorMixin:
                 if stg not in dag_pos:
                     issues.append(f"core/sql/{stg}/{sf.name}: parent dir '{stg}' not in dag.execution_order")
                 py_cands = [root_dir / f"core/logic_{stg}.py"] + sorted((root_dir / f"core/mixins/{stg}").glob("*.py"))
-                py_blob = "\n".join(p.read_text(encoding="utf-8") for p in py_cands if p.exists())
-                if sf.name not in py_blob:
+                if sf.name not in "\n".join(p.read_text(encoding="utf-8") for p in py_cands if p.exists()):
                     issues.append(f"core/sql/{stg}/{sf.name}: unreferenced in core/logic_{stg}.py or core/mixins/{stg}/")
 
         docs_dir = root_dir / "docs"
         ver_dirs = sorted(d.name for d in docs_dir.glob("v*.*") if d.is_dir()) if docs_dir.exists() else []
         if ver_dirs:
-            ver = ver_dirs[-1]
-            spec_ids: Set[str] = set()
+            ver, spec_ids = ver_dirs[-1], set()
             for sp_f in sorted((docs_dir / ver / "yaml/specs").rglob("*.yaml")):
-                sp_data = yaml.safe_load(sp_f.read_text(encoding="utf-8")) or {}
-                for sp in sp_data.get("specifications", []):
+                for sp in (yaml.safe_load(sp_f.read_text(encoding="utf-8")) or {}).get("specifications", []):
                     if "id" in sp:
                         spec_ids.add(str(sp["id"]))
             for scan_base in ("config", "core", "executors", "tools", "tests", f"docs/{ver}/yaml/pipeline"):
                 bp = root_dir / scan_base
-                if not bp.exists():
-                    continue
-                for f in sorted(bp.rglob("*")):
-                    if f.is_file() and f.suffix in (".py", ".sql", ".ini", ".yaml"):
-                        for tag in _TAG_ID_RE.findall(f.read_text(encoding="utf-8")):
-                            if not tag.endswith("-X") and not tag.endswith("_X") and tag not in spec_ids:
-                                issues.append(f"{f.relative_to(root_dir).as_posix()}: unknown tag '[{tag}]'")
+                if bp.exists():
+                    for f in sorted(bp.rglob("*")):
+                        if f.is_file() and f.suffix in (".py", ".sql", ".ini", ".yaml"):
+                            for tag in _TAG_ID_RE.findall(f.read_text(encoding="utf-8")):
+                                if not tag.endswith("-X") and not tag.endswith("_X") and tag not in spec_ids:
+                                    issues.append(f"{f.relative_to(root_dir).as_posix()}: unknown tag '[{tag}]'")
         return issues

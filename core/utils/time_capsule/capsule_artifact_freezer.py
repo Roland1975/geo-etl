@@ -1,5 +1,5 @@
 # core/utils/time_capsule/capsule_artifact_freezer.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import configparser
 import logging
@@ -68,18 +68,9 @@ def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str) ->
     """
     csv_audit_lines = consolidate_run_csv_configs(run_dir, config)
     _write_capsule_ini_and_audit(run_dir, config, csv_audit_lines=csv_audit_lines)
-    for src_str, dst_name in (
-        ("config/settings.py", "settings.py"),
-        (
-            str(config["global.filter_script_path"])
-            if "global.filter_script_path" in config
-            else "core/filters.py",
-            None,
-        ),
-    ):
-        src_p = Path(src_str)
-        if src_p.exists():
-            shutil.copy(str(src_p), str(run_dir / (dst_name or src_p.name)))
+    src_p = Path("config/settings.py")
+    if src_p.exists():
+        shutil.copy(str(src_p), str(run_dir / "settings.py"))
 
     yaml_run_dir = run_dir / "yaml"
     yaml_run_dir.mkdir(parents=True, exist_ok=True)

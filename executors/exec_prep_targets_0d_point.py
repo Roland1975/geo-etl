@@ -1,5 +1,5 @@
 # executors/exec_prep_targets_0d_point.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -23,61 +23,17 @@ class PrepTargets0dPointExecutor(BaseExecutor):
         self,
     ) -> Tuple[Optional[str], Optional[str], Optional[str], Optional[str]]:
         """1. Discovers Stage 19 super_magnet_features, Stage 30 origins_res11/map, and Stage 25 elected_nms_poles_res11."""
-        snap_dir = (
-            self.inputs_dict["snap_facade_entities_res12"]
-            if "snap_facade_entities_res12" in self.inputs_dict
-            else None
+        return (
+            self._resolve_pq("snap_facade_entities_res12", "super_magnet_features.parquet"),
+            self._resolve_pq("prep_origins_res11", "origins_res11.parquet"),
+            self._resolve_pq("prep_origins_res11", "origin_res12_to_res11_map.parquet"),
+            self._resolve_pq("build_pyramid_poles_nms", "elected_nms_poles_res11.parquet"),
         )
-        feat_pq = (
-            (snap_dir / "super_magnet_features.parquet")
-            if (snap_dir and (snap_dir / "super_magnet_features.parquet").exists())
-            else self.find_upstream_file("super_magnet_features.parquet")
-        )
-        magnet_features_expr = f"read_parquet('{feat_pq.as_posix()}')" if feat_pq else None
-
-        orig_dir = (
-            self.inputs_dict["prep_origins_res11"]
-            if "prep_origins_res11" in self.inputs_dict
-            else None
-        )
-        orig_pq = (
-            (orig_dir / "origins_res11.parquet")
-            if (orig_dir and (orig_dir / "origins_res11.parquet").exists())
-            else self.find_upstream_file("origins_res11.parquet")
-        )
-        map_pq = (
-            (orig_dir / "origin_res12_to_res11_map.parquet")
-            if (orig_dir and (orig_dir / "origin_res12_to_res11_map.parquet").exists())
-            else self.find_upstream_file("origin_res12_to_res11_map.parquet")
-        )
-        origins_res11_expr = f"read_parquet('{orig_pq.as_posix()}')" if orig_pq else None
-        origin_map_expr = f"read_parquet('{map_pq.as_posix()}')" if map_pq else None
-
-        pyr_dir = (
-            self.inputs_dict["build_pyramid_poles_nms"]
-            if "build_pyramid_poles_nms" in self.inputs_dict
-            else None
-        )
-        poles_pq = (
-            (pyr_dir / "elected_nms_poles_res11.parquet")
-            if (pyr_dir and (pyr_dir / "elected_nms_poles_res11.parquet").exists())
-            else self.find_upstream_file("elected_nms_poles_res11.parquet")
-        )
-        elected_poles_expr = f"read_parquet('{poles_pq.as_posix()}')" if poles_pq else None
-
-        return magnet_features_expr, origins_res11_expr, origin_map_expr, elected_poles_expr
 
     def execute(self) -> None:
         """1. Runs PrepTargets0dPointProcessor and exports/validates targets_0d_point_res11.parquet."""
         logger.info(f"Starting Executor: Prepare 0D Point Routing Targets Res 11 under stage '{self.dag_id}'.")
-        try:
-            _ = self.config[f"{self.dag_id}.routing_tuples_cfg_csv"]
-            _ = self.config[f"{self.dag_id}.enable_sovereign_hygiene_filter"]
-        except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}")
-            raise KeyError(
-                f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}"
-            ) from e
+        self.require_config_keys("routing_tuples_cfg_csv", "enable_sovereign_hygiene_filter")
 
         mag_feats, orig_r11, orig_map, elected_poles = self._discover_targets_0d_inputs()
         t_0d = "out_targets_0d_point_res11"

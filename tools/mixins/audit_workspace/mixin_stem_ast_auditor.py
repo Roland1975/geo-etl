@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_stem_ast_auditor.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import ast
 import csv
@@ -14,31 +14,18 @@ _TAG_7L_RE = re.compile(r"\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0
 
 
 class StemAstAuditorMixin:
-    """
-    [GLOBAL-ARC-31] & [GLOBAL-ARC-30] Audits unique module stems, target mixin subpackages,
-    orthogonal micro-mixin AST bounds, core/utils/ micro-modules, AST unused imports,
-    and 7-layer SSOT alignment[cite: 1].
-    """
+    """[GLOBAL-ARC-31] & [GLOBAL-ARC-30] Audits unique module stems, target mixin subpackages, AST bounds, unused imports, and 7-layer SSOT alignment."""
 
     @staticmethod
-    def _audit_single_mixin_ast(
-        mf: Path, rel_m: str, sibling_classes: Set[str]
-    ) -> List[str]:
+    def _audit_single_mixin_ast(mf: Path, rel_m: str, sibling_classes: Set[str]) -> List[str]:
         errs: List[str] = []
         if not mf.name.startswith("mixin_"):
             errs.append(f"{rel_m}: filename must start with 'mixin_'")
         tree = ast.parse(mf.read_text(encoding="utf-8"), filename=rel_m)
-        cls_nodes = [
-            n for n in tree.body if isinstance(n, ast.ClassDef) and n.name.endswith("Mixin")
-        ]
-        top_funcs = [
-            n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-        ]
+        cls_nodes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name.endswith("Mixin")]
+        top_funcs = [n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
         if len(cls_nodes) != 1 or top_funcs:
-            errs.append(
-                f"{rel_m}: expected 1 top-level 'class *Mixin' and 0 free functions "
-                f"(classes={[c.name for c in cls_nodes]}, free_funcs={top_funcs})"
-            )
+            errs.append(f"{rel_m}: expected 1 top-level 'class *Mixin' and 0 free functions (classes={[c.name for c in cls_nodes]}, free_funcs={top_funcs})")
         elif cls_nodes:
             c_node = cls_nodes[0]
             base_names = [b.id for b in c_node.bases if isinstance(b, ast.Name)]
@@ -46,22 +33,14 @@ class StemAstAuditorMixin:
                 errs.append(f"{rel_m}: duplicate base classes {base_names}")
             sibling_bases = [b for b in base_names if b in sibling_classes and b != c_node.name]
             if sibling_bases:
-                errs.append(
-                    f"{rel_m}: forbidden sibling mixin inheritance {sibling_bases} "
-                    f"(causes C3 MRO conflicts; assemble siblings in __init__.py or host class)"
-                )
+                errs.append(f"{rel_m}: forbidden sibling mixin inheritance {sibling_bases} (causes C3 MRO conflicts; assemble siblings in __init__.py or host class)")
             if rel_m.startswith("tools/mixins/") and base_names:
                 errs.append(f"{rel_m}: tools micro-mixin must have 0 base classes (found {base_names})")
             if rel_m.startswith("tools/mixins/"):
                 for stmt in c_node.body:
                     if isinstance(stmt, ast.AnnAssign) and "Callable" in ast.unparse(stmt.annotation):
-                        errs.append(
-                            f"{rel_m}:{stmt.lineno}: forbidden ': Callable' attribute on tools mixin "
-                            f"(shadows method signatures in MRO; use cls: Any)"
-                        )
-        defs = [
-            n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-        ]
+                        errs.append(f"{rel_m}:{stmt.lineno}: forbidden ': Callable' attribute on tools mixin (shadows method signatures in MRO; use cls: Any)")
+        defs = [n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
         if not (1 <= len(defs) <= 4):
             errs.append(f"{rel_m}: expected 1 <= count(def) <= 4, found {len(defs)} ({defs})")
         return errs
@@ -76,22 +55,16 @@ class StemAstAuditorMixin:
                 stem_map.setdefault(py_f.stem, []).append(py_f.relative_to(root_dir).as_posix())
         dup_stems = {k: v for k, v in stem_map.items() if len(v) > 1}
 
-        missing_subdirs = [
-            d for d in EXPECTED_MIXIN_SUBDIRS
-            if not ((root_dir / d).is_dir() and (root_dir / d / "__init__.py").exists())
-        ]
+        missing_subdirs = [d for d in EXPECTED_MIXIN_SUBDIRS if not ((root_dir / d).is_dir() and (root_dir / d / "__init__.py").exists())]
         mixin_micro_files = [
             p for m_rel in ("core/mixins", "executors/mixins", "tools/mixins")
             if (root_dir / m_rel).exists()
-            for p in sorted((root_dir / m_rel).rglob("*.py"))
-            if p.name != "__init__.py"
+            for p in sorted((root_dir / m_rel).rglob("*.py")) if p.name != "__init__.py"
         ]
         pkg_classes: Dict[Path, Set[str]] = {}
         for mf in mixin_micro_files:
             t = ast.parse(mf.read_text(encoding="utf-8"))
-            pkg_classes.setdefault(mf.parent, set()).update(
-                n.name for n in t.body if isinstance(n, ast.ClassDef)
-            )
+            pkg_classes.setdefault(mf.parent, set()).update(n.name for n in t.body if isinstance(n, ast.ClassDef))
         ast_errors: List[str] = []
         for mf in mixin_micro_files:
             rel_m = mf.relative_to(root_dir).as_posix()
@@ -182,26 +155,23 @@ class StemAstAuditorMixin:
                     continue
                 if k not in y_keys and not (has_wc and (sid == "ingest_overture_transit" or k.endswith("_filter_values"))):
                     issues.append(f"{sid}.ini -> key '{k}' missing from {yf.name}")
-        req_keys = {"id", "perimeters", "title", "description", "implementation", "test_binding"}
-        spec_ids: Set[str] = set()
+        req_keys, spec_ids = {"id", "perimeters", "title", "description", "implementation", "test_binding"}, set()
         for sf in sorted(specs_dir.rglob("*.yaml")):
             if sf.name == "00_document.yaml":
                 continue
-            s_data = yaml.safe_load(sf.read_text(encoding="utf-8")) or {}
-            for sp in s_data.get("specifications", []):
+            for sp in (yaml.safe_load(sf.read_text(encoding="utf-8")) or {}).get("specifications", []):
                 sp_id = str(sp.get("id", "")).strip()
                 spec_ids.add(sp_id)
                 if not req_keys.issubset(sp.keys()) or "business_logic" in sp or str(sp.get("test_binding", "N/A")).strip().upper() == "N/A":
                     issues.append(f"{sf.name} [{sp_id}]: invalid spec schema or test_binding=N/A")
         for base in ("config", "core", "executors", "tools", "tests", f"docs/{ver}/yaml", "docs/guides"):
             bp = root_dir / base
-            if not bp.exists():
-                continue
-            for f in sorted(bp.rglob("*")):
-                if f.is_file() and f.suffix in (".py", ".sql", ".ini", ".yaml", ".md"):
-                    for t in _TAG_7L_RE.findall(f.read_text(encoding="utf-8")):
-                        if not t.endswith("-X") and not t.endswith("_X") and t not in spec_ids:
-                            issues.append(f"{f.relative_to(root_dir).as_posix()}: unknown/range tag '[{t}]'")
+            if bp.exists():
+                for f in sorted(bp.rglob("*")):
+                    if f.is_file() and f.suffix in (".py", ".sql", ".ini", ".yaml", ".md"):
+                        for t in _TAG_7L_RE.findall(f.read_text(encoding="utf-8")):
+                            if not t.endswith("-X") and not t.endswith("_X") and t not in spec_ids:
+                                issues.append(f"{f.relative_to(root_dir).as_posix()}: unknown/range tag '[{t}]'")
         csv_dir = root_dir / "config/csv"
         if csv_dir.exists():
             daas_cols = set(ParquetContractValidator.get_super_magnet_index_contract().keys())

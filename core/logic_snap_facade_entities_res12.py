@@ -1,5 +1,5 @@
 # core/logic_snap_facade_entities_res12.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 import multiprocessing
@@ -58,7 +58,6 @@ class SnapFacadeEntitiesRes12Processor(
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
-        self._facade_snapping_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
 
     def _create_all_empty_outputs(
         self,
@@ -84,7 +83,7 @@ class SnapFacadeEntitiesRes12Processor(
         if not road_magnets_expr or not self.get_relation_columns(road_magnets_expr):
             return 0
         self.get_facade_snapping_cfg()
-        self._register_facade_lexical_macro_on(self.conn, self.config)
+        self.register_street_lexical_macro(self.conn, self.config, "snap_facade_entities_res12")
         has_topo = bool(road_topo_expr and self.get_relation_columns(road_topo_expr))
         topo_cte = (
             f"SELECT h3_res12, "
@@ -126,7 +125,9 @@ class SnapFacadeEntitiesRes12Processor(
             config, context_id=f"snap_worker_{chunk_id}", throttle_pyarrow=True, load_spatial=True, register_udfs=True
         )
         try:
-            FacadeSnappingLinksMixin._register_facade_lexical_macro_on(conn_w, config)
+            SnapFacadeEntitiesRes12Processor.register_street_lexical_macro(
+                conn_w, config, "snap_facade_entities_res12"
+            )
             worker_proc = SnapFacadeEntitiesRes12Processor(conn_w, config=config)
             worker_proc._build_transit_and_land_use_links(flt_tables, magnets_src_expr=magnets_expr, batch_r8=batch_r8)
             worker_proc._build_buildings_addresses_and_pois_links(flt_tables, ent_bld_expr, batch_r8=batch_r8)
@@ -263,12 +264,7 @@ class SnapFacadeEntitiesRes12Processor(
             )
         log_perf("19.2 BOSA 3D Cascade & 3-Table Materialization", t0, "snap_facade_entities_res12", conn=self.conn)
 
-        export_key = (
-            "snap_facade_entities_res12.export_ascii_reports"
-            if "snap_facade_entities_res12.export_ascii_reports" in self.config
-            else "global.export_parquet"
-        )
-        if bool(self.config[export_key]) and reports_out_dir is not None:
+        if reports_out_dir is not None and bool(self.config["snap_facade_entities_res12.export_ascii_reports"]):
             _, rep_txt = self.generate_facade_snapping_audit_report(
                 reports_out_dir, out_magnet_features_table, out_magnet_bosa_stats_table, out_building_3d_table
             )

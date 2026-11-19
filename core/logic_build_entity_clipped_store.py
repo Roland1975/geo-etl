@@ -1,5 +1,5 @@
 # core/logic_build_entity_clipped_store.py
-# VERSION ID: 24
+# VERSION ID: 25
 
 import logging
 from pathlib import Path
@@ -30,7 +30,6 @@ class EntityClippedStoreProcessor(
         active_h3_resolution: Optional[int] = None, config: Optional[Dict[str, Any]] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
-        self._clipped_cfg_cache: Optional[Dict[str, Dict[str, str]]] = None
         self.h3_resolutions: List[int] = list(h3_resolutions) if h3_resolutions is not None else [int(r) for r in self.config["global.h3_resolutions"]]
         self.active_h3_resolution: int = int(active_h3_resolution) if active_h3_resolution is not None else int(self.config["global.active_h3_resolution"])
 
@@ -49,11 +48,7 @@ class EntityClippedStoreProcessor(
         )
         try:
             chunk_path = chunks_dir / f"chunk_{chunk_id}.parquet"
-            p7_min_cells = (
-                int(config["build_entity_clipped_store.p7_preclip_min_cells"])
-                if "build_entity_clipped_store.p7_preclip_min_cells" in config
-                else 16
-            )
+            p7_min_cells = int(config["build_entity_clipped_store.p7_preclip_min_cells"])
             select_sql = ClipWorkerMixin.build_clip_chunk_sql(
                 batch_ids, prepped_expr, strategy, h3_resolutions, active_h3_resolution,
                 target_h3_col, cols, p7_preclip_min_cells=p7_min_cells,
@@ -89,11 +84,7 @@ class EntityClippedStoreProcessor(
             self._create_empty_output(source_expression, output_table_name, stream_view)
             return
 
-        lpt_waves = (
-            int(self.config["build_entity_clipped_store.lpt_waves_per_worker"])
-            if "build_entity_clipped_store.lpt_waves_per_worker" in self.config
-            else 4
-        )
+        lpt_waves = int(self.config["build_entity_clipped_store.lpt_waves_per_worker"])
         lpt_order = (
             f"len({target_h3_col}) DESC, id ASC"
             if (strategy != "point" and "id" in cols)

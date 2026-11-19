@@ -1,5 +1,5 @@
 # core/mixins/probe_regional_macro_routes/mixin_macro_routes_audit.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -19,14 +19,9 @@ class MacroRoutesAuditMixin:
 
     def get_routing_tuples_36_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         """1. Loads routing_tuples_cfg.csv into tmp_cfg_routing_tuples_36 and caches row dicts."""
-        if getattr(self, "_routing_tuples_36_cfg_cache", None) is None:
-            cfg_key = "probe_regional_macro_routes.routing_tuples_cfg_csv"
-            if cfg_key not in self.config:
-                self.config[cfg_key] = "config/csv/routing_tuples_cfg.csv"
-            self._routing_tuples_36_cfg_cache = self.load_cfg_csv_to_temp_table(
-                cfg_key, "tmp_cfg_routing_tuples_36"
-            )
-        return self._routing_tuples_36_cfg_cache
+        return self.load_cfg_csv_to_temp_table(
+            "probe_regional_macro_routes.routing_tuples_cfg_csv", "tmp_cfg_routing_tuples_36"
+        )
 
     def _build_macro_tasks_and_probe_plan(
         self: Any,

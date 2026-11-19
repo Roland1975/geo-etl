@@ -1,5 +1,5 @@
 # executors/exec_prep_targets_2d_multi_street.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -34,68 +34,20 @@ class PrepTargets2dMultiStreetExecutor(BaseExecutor):
             ],
             dep_id="filter_entity_store",
         )
-        ent_dir = (
-            self.inputs_dict["build_entity_store"]
-            if "build_entity_store" in self.inputs_dict
-            else None
+        return (
+            self._resolve_pq("build_entity_store", "buildings_building.parquet"),
+            flt_tables,
+            self._resolve_pq("build_road_magnets_res12", "road_topology_res12.parquet"),
+            self._resolve_pq("snap_facade_entities_res12", "super_magnet_features.parquet"),
+            self._resolve_pq("prep_origins_res11", "origins_res11.parquet"),
         )
-        ent_bld_pq = (
-            (ent_dir / "buildings_building.parquet")
-            if (ent_dir and (ent_dir / "buildings_building.parquet").exists())
-            else self.find_upstream_file("buildings_building.parquet")
-        )
-        ent_bld_expr = f"read_parquet('{ent_bld_pq.as_posix()}')" if ent_bld_pq else None
-
-        rm_dir = (
-            self.inputs_dict["build_road_magnets_res12"]
-            if "build_road_magnets_res12" in self.inputs_dict
-            else None
-        )
-        topo_pq = (
-            (rm_dir / "road_topology_res12.parquet")
-            if (rm_dir and (rm_dir / "road_topology_res12.parquet").exists())
-            else self.find_upstream_file("road_topology_res12.parquet")
-        )
-        road_topo_expr = f"read_parquet('{topo_pq.as_posix()}')" if topo_pq else None
-
-        snap_dir = (
-            self.inputs_dict["snap_facade_entities_res12"]
-            if "snap_facade_entities_res12" in self.inputs_dict
-            else None
-        )
-        feat_pq = (
-            (snap_dir / "super_magnet_features.parquet")
-            if (snap_dir and (snap_dir / "super_magnet_features.parquet").exists())
-            else self.find_upstream_file("super_magnet_features.parquet")
-        )
-        magnet_features_expr = f"read_parquet('{feat_pq.as_posix()}')" if feat_pq else None
-
-        orig_dir = (
-            self.inputs_dict["prep_origins_res11"]
-            if "prep_origins_res11" in self.inputs_dict
-            else None
-        )
-        orig_pq = (
-            (orig_dir / "origins_res11.parquet")
-            if (orig_dir and (orig_dir / "origins_res11.parquet").exists())
-            else self.find_upstream_file("origins_res11.parquet")
-        )
-        origins_res11_expr = f"read_parquet('{orig_pq.as_posix()}')" if orig_pq else None
-
-        return ent_bld_expr, flt_tables, road_topo_expr, magnet_features_expr, origins_res11_expr
 
     def execute(self) -> None:
         """1. Runs PrepTargets2dMultiStreetProcessor and exports/validates targets_2d_multi_street.parquet."""
         logger.info(f"Starting Executor: Prepare 2D Multi-Street Polygon Routing Targets under stage '{self.dag_id}'.")
-        try:
-            _ = self.config[f"{self.dag_id}.routing_tuples_cfg_csv"]
-            _ = self.config[f"{self.dag_id}.facade_max_dist_m"]
-            _ = self.config[f"{self.dag_id}.bosa_door_max_dist_m"]
-        except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}")
-            raise KeyError(
-                f"[GLOBAL-ARC-25] Missing required configuration key in {self.dag_id}: {e}"
-            ) from e
+        self.require_config_keys(
+            "routing_tuples_cfg_csv", "facade_max_dist_m", "bosa_door_max_dist_m"
+        )
 
         ent_bld, flt_tables, road_topo, mag_feats, orig_r11 = self._discover_targets_2d_multi_inputs()
         t_2d_sn = "out_targets_2d_multi_street"

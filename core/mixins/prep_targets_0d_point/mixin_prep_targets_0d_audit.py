@@ -1,5 +1,5 @@
 # core/mixins/prep_targets_0d_point/mixin_prep_targets_0d_audit.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -18,14 +18,9 @@ class PrepTargets0dAuditMixin:
 
     def get_routing_tuples_0d_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         """1. Loads routing_tuples_cfg.csv into tmp_cfg_routing_tuples and caches row dicts."""
-        if getattr(self, "_routing_tuples_cfg_cache", None) is None:
-            cfg_key = "prep_targets_0d_point.routing_tuples_cfg_csv"
-            if cfg_key not in self.config:
-                self.config[cfg_key] = "config/csv/routing_tuples_cfg.csv"
-            self._routing_tuples_cfg_cache = self.load_cfg_csv_to_temp_table(
-                cfg_key, "tmp_cfg_routing_tuples"
-            )
-        return self._routing_tuples_cfg_cache
+        return self.load_cfg_csv_to_temp_table(
+            "prep_targets_0d_point.routing_tuples_cfg_csv", "tmp_cfg_routing_tuples"
+        )
 
     def _build_cross_matrix_0d_rows(
         self: Any, out_targets_0d_table: str

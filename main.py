@@ -1,5 +1,5 @@
 # main.py
-# VERSION ID: 35
+# VERSION ID: 36
 
 from datetime import datetime
 import logging
@@ -64,10 +64,7 @@ def main() -> None:
     )
     ts_str = datetime.now().strftime("%Y%m%dT%H%M%S")
     run_id = f"ISO_{ts_str}_{release}_{dataset}_{toi}"
-    base_dir = (
-        Path(str(CONFIG["global.output_base_dir"]))
-        if "global.output_base_dir" in CONFIG else Path("data/runs")
-    )
+    base_dir = Path(str(CONFIG["global.output_base_dir"]))
     run_dir = base_dir / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
 

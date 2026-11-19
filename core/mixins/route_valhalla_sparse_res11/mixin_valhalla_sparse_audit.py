@@ -1,5 +1,5 @@
 # core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -18,14 +18,9 @@ class ValhallaSparseAuditMixin:
 
     def get_routing_tuples_35_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         """1. Loads routing_tuples_cfg.csv into tmp_cfg_routing_tuples_35 and caches row dicts."""
-        if getattr(self, "_routing_tuples_35_cfg_cache", None) is None:
-            cfg_key = "route_valhalla_sparse_res11.routing_tuples_cfg_csv"
-            if cfg_key not in self.config:
-                self.config[cfg_key] = "config/csv/routing_tuples_cfg.csv"
-            self._routing_tuples_35_cfg_cache = self.load_cfg_csv_to_temp_table(
-                cfg_key, "tmp_cfg_routing_tuples_35"
-            )
-        return self._routing_tuples_35_cfg_cache
+        return self.load_cfg_csv_to_temp_table(
+            "route_valhalla_sparse_res11.routing_tuples_cfg_csv", "tmp_cfg_routing_tuples_35"
+        )
 
     def _build_cross_matrix_35_rows(self: Any) -> List[Tuple[str, ...]]:
         """1. Computes TABLE 4 cross-matrix by (Level_ID, Routing_Stratum, Quota_Group_Slug) across unified targets 31..34."""

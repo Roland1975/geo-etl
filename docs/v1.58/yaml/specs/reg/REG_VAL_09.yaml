@@ -1,0 +1,11 @@
+# docs/v1.58/yaml/specs/reg/REG_VAL_09.yaml
+# VERSION ID: 01
+specifications:
+  - id: "REG-VAL-09"
+    perimeters:
+      - "route_valhalla_sparse_res11"
+      - "probe_regional_macro_routes"
+    title: "Modal Reachability Bounding & Matrix Coalescing"
+    description: "Impose l'application des plafonds euclidiens modaux (max_walk_euclid_m, max_bike_euclid_m, max_auto_euclid_m convertis en d2 <= max_*_d2) lors de la sélection K-NN des cibles, la mutualisation des requêtes HTTP /sources_to_targets par super-blocs (h3_res7, mode) en Stage 35 et Stage 36 avec filtrage strict post-matrice allowed_tgts (frozenset), et le calcul du pas dynamique eff_src_step alimentant les 2 conteneurs Valhalla en Round-Robin."
+    implementation: "config/ini/route_valhalla_sparse_res11.ini, config/ini/probe_regional_macro_routes.ini, core/logic_route_valhalla_sparse_res11.py, core/logic_probe_regional_macro_routes.py, core/mixins/probe_regional_macro_routes/mixin_macro_routes_audit.py, core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql & core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql"
+    test_binding: "test_REG_VAL_09_modal_bounds_and_coalescing.py"
