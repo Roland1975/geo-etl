@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # tools/batch_scheduler.py
-# VERSION ID: 04
+# VERSION ID: 05
 """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Sequential Batch Planner, Atomic ZSTD Parquet State Tracker & Detached Runner."""
 
 import argparse, os, re, shutil, signal, subprocess, sys
@@ -15,7 +15,7 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
 
-DEFAULT_AGY_MODEL, _MISSION_FILE_RE, _LOT_DIR_RE = "gemini-4-argon-high", re.compile(r"^(\d{2})_([a-z0-9_]+)\.md$"), re.compile(r"_lot(\d+)$")
+DEFAULT_AGY_MODEL, STEP_LOG_FILES, _MISSION_FILE_RE, _LOT_DIR_RE = "gemini-4-argon-high", ("inv_raw.log", "inv_thinking.log", "run_raw.log", "run_thinking.log"), re.compile(r"^(\d{2})_([a-z0-9_]+)\.md$"), re.compile(r"_lot(\d+)$")
 BATCH_STATE_SCHEMA = pa.schema([
     ("seq", pa.string()), ("source_id", pa.string()), ("slug", pa.string()),
     ("status", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()),
@@ -91,12 +91,12 @@ class BatchSchedulerTool(BaseCLITool):
             '  if [ "${BATCH_RESUME}" = "1" ] && [ "${BATCH_REINV}" != "1" ] && [ -s "${STEP_DIR}/prompt_initio.txt" ]; then',
             '    cp "${STEP_DIR}/prompt_initio.txt" "docs/v${VERSION}/prompt_initio.txt" && python3 tools/sync_headers.py && make tree',
             "  else",
-            '    rm -f "${STEP_DIR}/inv_thinking.log" "${STEP_DIR}/inv_raw.log" && python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_INV',
+            '    : > "${STEP_DIR}/inv_thinking.log" && : > "${STEP_DIR}/inv_raw.log" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && rm -f "${STEP_DIR}/final_report.md" && python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_INV',
             '    if ! env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0 model="${BATCH_MODEL}" om="${SLUG}" draft="${STEP_DIR}/draft.md" log_file="${STEP_DIR}/inv_thinking.log" raw_log_file="${STEP_DIR}/inv_raw.log" || [ ! -s "docs/v${VERSION}/prompt_initio.txt" ]; then',
             '      python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1',
             '    fi; cp "docs/v${VERSION}/prompt_initio.txt" "${STEP_DIR}/prompt_initio.txt"',
             "  fi",
-            '  rm -f "${STEP_DIR}/run_thinking.log" "${STEP_DIR}/run_raw.log" "${STEP_DIR}/final_report.md" && python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_RUN',
+            '  rm -f "${STEP_DIR}/final_report.md" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_RUN',
             '  if ! env -u MAKEFLAGS -u MFLAGS make agy-run bg=0 model="${BATCH_MODEL}" om="${SLUG}" log_file="${STEP_DIR}/run_thinking.log" raw_log_file="${STEP_DIR}/run_raw.log" || [ ! -s "tmp/audit_report_${SLUG}.md" ] || ! grep -qE "=== RAPPORT DE CLÔTURE ===|\\[TÉLÉMÉTRIE FIN\\]" "${STEP_DIR}/run_thinking.log"; then',
             '    python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1',
             '  fi; cp "tmp/audit_report_${SLUG}.md" "${STEP_DIR}/final_report.md"',
@@ -120,6 +120,7 @@ class BatchSchedulerTool(BaseCLITool):
             step_name, step_dir = f"{seq}__{src_id}_{slug}", batch_dir / f"{seq}__{src_id}_{slug}"; step_dir.mkdir(parents=True, exist_ok=True)
             for src_f, dst_n in ((src_path, "draft.md"), (self.root_dir / "docs/prompts/inv.txt", "inv.txt"), (self.root_dir / "docs/prompts/run.txt", "run.txt"), (self.root_dir / "meta_prompt.yaml", "meta_prompt.yaml")):
                 shutil.copy2(src_f, step_dir / dst_n)
+            for log_n in STEP_LOG_FILES: (step_dir / log_n).write_text("", encoding="utf-8")
             plan_missions.append({"seq": seq, "source_id": src_id, "slug": slug, "step_dir": step_name, "source_file": f"docs/missions/{src_path.name}"})
             state_rows.append({"seq": seq, "source_id": src_id, "slug": slug, "status": "PENDING", "started_at": "", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0})
         plan_payload = {"batch_id": batch_id, "version": version, "lot": lot_num, "model": clean_model, "created_at": now_dt.strftime("%Y-%m-%d %H:%M:%S"), "missions": plan_missions}

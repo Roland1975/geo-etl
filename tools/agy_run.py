@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # tools/agy_run.py
-# VERSION ID: 14
+# VERSION ID: 15
 """Non-interactive PTY runner for Antigravity CLI (`agy --dangerously-skip-permissions`)."""
 
 import argparse, fcntl, os, pty, re, select, shutil, signal, struct, subprocess, sys, termios, time
@@ -143,14 +143,16 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     resolved_model, resolved_effort = resolve_model_and_effort(model, effort)
     version = detect_latest_version(root_dir / "docs")
     if mode == "inv": purge_custom_mission_brief(root_dir / f"docs/v{version}/prompt_initio.txt")
-    session_start_epoch = time.time(); sync_repo_tree(root_dir=root_dir, version=version); (root_dir / "tmp/agy_logs").mkdir(parents=True, exist_ok=True)
+    session_start_epoch = time.time(); sync_repo_tree(root_dir=root_dir, version=version)
+    if log_file is None or raw_log_file is None: (root_dir / "tmp/agy_logs").mkdir(parents=True, exist_ok=True)
     stem_rel = f"tmp/agy_logs/v{version}_{clean_slug}_{mode}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     log_path = (log_file if log_file.is_absolute() else root_dir / log_file) if log_file is not None else (root_dir / f"{stem_rel}.thinking.log")
     raw_log_path = (raw_log_file if raw_log_file.is_absolute() else root_dir / raw_log_file) if raw_log_file is not None else (root_dir / f"{stem_rel}.raw.log")
     log_path.parent.mkdir(parents=True, exist_ok=True); raw_log_path.parent.mkdir(parents=True, exist_ok=True)
-    root_res = root_dir.resolve()
-    log_rel = log_path.resolve().relative_to(root_res).as_posix() if log_path.resolve().is_relative_to(root_res) else log_path.as_posix()
-    raw_rel = raw_log_path.resolve().relative_to(root_res).as_posix() if raw_log_path.resolve().is_relative_to(root_res) else raw_log_path.as_posix()
+    log_path.write_text("", encoding="utf-8"); raw_log_path.write_text("", encoding="utf-8")
+    root_abs, log_abs, raw_abs = Path(os.path.abspath(root_dir)), Path(os.path.abspath(log_path)), Path(os.path.abspath(raw_log_path))
+    log_rel = log_abs.relative_to(root_abs).as_posix() if log_abs.is_relative_to(root_abs) else log_path.as_posix()
+    raw_rel = raw_abs.relative_to(root_abs).as_posix() if raw_abs.is_relative_to(root_abs) else raw_log_path.as_posix()
     prompt_text = build_consolidated_prompt(mode, version, clean_slug, log_rel, draft_file=draft_file, prompts_dir=root_dir / "docs/prompts")
     start_wall, master_fd, slave_fd = time.monotonic(), *pty.openpty()
     fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 160, 0, 0))
@@ -158,7 +160,7 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     proc = subprocess.Popen(cmd, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, cwd=str(root_dir), close_fds=True, start_new_session=True)
     os.close(slave_fd)
     try:
-        with open(log_path, "w", encoding="utf-8") as log_f, open(raw_log_path, "w", encoding="utf-8") as raw_f:
+        with open(log_path, "a", encoding="utf-8") as log_f, open(raw_log_path, "a", encoding="utf-8") as raw_f:
             _emit_dual(log_f, f"=== [PROMPT CONSOLIDÉ ENVOYÉ] ===\n{prompt_text.rstrip()}\n=================================\n", raw_f)
             _read_until_prompt_ready(master_fd, proc, eff_idle, eff_max, raw_handle=raw_f, settle_silence=1.5)
             _emit_dual(log_f, f"--- [USAGE DÉBUT] ---\n{_capture_and_close_usage(master_fd, proc, eff_idle, eff_max, raw_handle=raw_f)}\n", raw_f)

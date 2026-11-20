@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import os, subprocess, sys
 from pathlib import Path
@@ -11,7 +11,7 @@ import yaml
 from tests.base_test import BaseGeoETLTest
 from tests.tool.night_auditor.mixin_night_auditor import NightAuditorSuiteMixin
 from tools.agy_run import _is_mission_deliverable_ready, build_arg_parser, purge_custom_mission_brief, run_pty_session
-from tools.batch_scheduler import BATCH_STATE_SCHEMA, DEFAULT_AGY_MODEL, BatchSchedulerTool, main as batch_main
+from tools.batch_scheduler import BATCH_STATE_SCHEMA, DEFAULT_AGY_MODEL, STEP_LOG_FILES, BatchSchedulerTool, main as batch_main
 
 
 class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
@@ -71,9 +71,11 @@ class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
         assert plan_doc["missions"][0]["step_dir"] == "01__11_audit_resilience_memoire_duckdb_et_concurrence"
         assert plan_doc["missions"][1]["step_dir"] == "02__02_audit_performance_run_et_telemetrie"
 
+        assert STEP_LOG_FILES == ("inv_raw.log", "inv_thinking.log", "run_raw.log", "run_thinking.log")
         for step_sub in ("01__11_audit_resilience_memoire_duckdb_et_concurrence", "02__02_audit_performance_run_et_telemetrie"):
             sd = batch_dir / step_sub
             assert all((sd / fn).is_file() and (sd / fn).stat().st_size > 0 for fn in ("draft.md", "inv.txt", "run.txt", "meta_prompt.yaml"))
+            assert all((sd / ln).is_file() and (sd / ln).stat().st_size == 0 for ln in STEP_LOG_FILES)
 
         state_p = batch_dir / "batch_state.parquet"
         tbl = pq.read_table(state_p)
@@ -117,8 +119,8 @@ class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
         assert 'env -u MAKEFLAGS -u MFLAGS make agy-run bg=0 model="${BATCH_MODEL}"' in script_txt
         assert "pkill -P $$ 2>/dev/null || true" in script_txt and 'tmp/agy_logs/agy_active.pid' in script_txt
         assert "git reset" not in script_txt and "git checkout" not in script_txt
-        assert 'rm -f "${STEP_DIR}/inv_thinking.log" "${STEP_DIR}/inv_raw.log" && python3 tools/batch_scheduler.py update-state' in script_txt
-        assert 'rm -f "${STEP_DIR}/run_thinking.log" "${STEP_DIR}/run_raw.log" "${STEP_DIR}/final_report.md" && python3 tools/batch_scheduler.py update-state' in script_txt
+        assert ': > "${STEP_DIR}/inv_thinking.log" && : > "${STEP_DIR}/inv_raw.log" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && rm -f "${STEP_DIR}/final_report.md" && python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_INV' in script_txt
+        assert 'rm -f "${STEP_DIR}/final_report.md" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_RUN' in script_txt
         assert 'log_file="${STEP_DIR}/inv_thinking.log"' in script_txt and 'raw_log_file="${STEP_DIR}/inv_raw.log"' in script_txt
         assert 'log_file="${STEP_DIR}/run_thinking.log"' in script_txt and 'raw_log_file="${STEP_DIR}/run_raw.log"' in script_txt
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool), patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
@@ -173,7 +175,13 @@ class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
             "        if '/usage' in ln: sys.stdout.write('Models & Quota\\nQuota: 99%\\nesc Close'); sys.stdout.flush()\n"
             "        elif '/exit' in ln: break\n        elif ln: sys.stdout.write('○ Thought for 1s\\n[TÉLÉMÉTRIE FIN]\\n? for shortcuts'); sys.stdout.flush()\n"
         )
+        c_log.write_text("RESIDUAL_STALE_THINKING_LOG_TAIL\n", encoding="utf-8")
+        c_raw.write_text("RESIDUAL_STALE_RAW_LOG_TAIL\n", encoding="utf-8")
         out_log = run_pty_session("inv", "audit_resilience_memoire_duckdb_et_concurrence", draft_file=m11, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.15, max_timeout=10.0, log_file=c_log, raw_log_file=c_raw)
         assert out_log == c_log and c_log.is_file() and c_raw.is_file()
         assert "SECOND_STALE_BRIEF_CONTENT" not in p_init.read_text(encoding="utf-8")
-        assert f"LOG=data/batches/{batch_dir.name}/01__11_audit_resilience_memoire_duckdb_et_concurrence/inv_thinking.log" in c_log.read_text(encoding="utf-8")
+        c_log_txt, c_raw_txt = c_log.read_text(encoding="utf-8"), c_raw.read_text(encoding="utf-8")
+        assert "RESIDUAL_STALE_THINKING_LOG_TAIL" not in c_log_txt and "RESIDUAL_STALE_RAW_LOG_TAIL" not in c_raw_txt
+        assert not (sim_root / "tmp/agy_logs").exists() or not list((sim_root / "tmp/agy_logs").glob("*.log"))
+        assert f"LOG=data/batches/{batch_dir.name}/01__11_audit_resilience_memoire_duckdb_et_concurrence/inv_thinking.log" in c_log_txt
+        assert c_log_txt.rstrip().splitlines()[-1].startswith("=== [TÉLÉMÉTRIE FIN]")
