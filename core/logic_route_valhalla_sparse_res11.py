@@ -1,5 +1,5 @@
 # core/logic_route_valhalla_sparse_res11.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import logging
@@ -214,6 +214,7 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
                     cur_srcs, cur_tgts_map = list(s_list), {pt[0]: pt for pt in t_list}
             if cur_srcs:
                 tasks_spec.append((m, cur_srcs, list(cur_tgts_map.values())))
+        tasks_spec.sort(key=lambda item: (-len(item[1]) * len(item[2]), item[0]))
 
         total_reqs = len(tasks_spec)
         self._last_valhalla_reqs_cnt = total_reqs

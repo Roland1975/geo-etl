@@ -1,5 +1,5 @@
 # core/telemetry_docker.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 from datetime import datetime, timezone
 import json
@@ -32,7 +32,7 @@ _DAEMON_PID = 0
 _LAST_RESET_TS = 0.0
 _ACTIVE_RUN_DIR: Optional[Path] = None
 _ACTIVE_STAGE_CTX: Dict[str, Any] = {"stage_id": "", "stage_name": "", "t0": 0.0}
-_ACTIVE_SUBSTEP_STACK: List[Tuple[str, str, Optional[Any]]] = []
+_ACTIVE_SUBSTEP_STACK: List[Tuple[str, str, Optional[Any], float]] = []
 _MEM_SNAPSHOT: Dict[str, Dict[str, float]] = {
     "geo-etl": {"ram_mb": 0.0, "cpu_percent": 0.0, "peak_ram_mb": 0.0, "peak_cpu_percent": 0.0},
     "valhalla": {"ram_mb": 0.0, "cpu_percent": 0.0, "peak_ram_mb": 0.0, "peak_cpu_percent": 0.0},

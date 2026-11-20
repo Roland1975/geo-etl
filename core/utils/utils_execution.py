@@ -1,5 +1,5 @@
 # core/utils/utils_execution.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 from core.telemetry_docker import (
     _ensure_telemetry_daemon,
@@ -19,6 +19,7 @@ from core.utils.dag.dag_stage_paths import get_stage_dir_name, get_stage_run_dir
 from core.utils.execution.exec_batch_runner import (
     call_valhalla_matrix_batch,
     execute_concurrent_batch,
+    get_thread_valhalla_session,
     write_valhalla_chunk_parquet,
 )
 from core.utils.execution.exec_perf_logger import (
@@ -41,6 +42,7 @@ __all__ = [
     "log_perf",
     "heartbeat_monitor",
     "execute_concurrent_batch",
+    "get_thread_valhalla_session",
     "write_valhalla_chunk_parquet",
     "call_valhalla_matrix_batch",
     "get_max_threads",

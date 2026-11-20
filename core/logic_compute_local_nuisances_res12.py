@@ -1,5 +1,5 @@
 # core/logic_compute_local_nuisances_res12.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -65,6 +65,9 @@ class ComputeLocalNuisancesRes12Processor(LocalNuisancesAuditMixin, BaseProcesso
         n_mags = int(res_mags[0]) if res_mags else 0
         if n_mags == 0:
             return 0
+        cfg = self.get_local_nuisances_cfg()
+        road_in_sql = self._pipe_to_sql_in_list("|".join(r["filter_values_pipe"] for r in cfg.values() if r["filter_sql_rule_enum"] == "ROAD_CLASS_IN"))
+        poly_in_sql = self._pipe_to_sql_in_list("|".join([r["filter_values_pipe"] for r in cfg.values() if r["filter_sql_rule_enum"] == "SUBTYPE_OR_CLASS_IN"] + ["railway"]))
 
         road_src = (
             clip_road_expr
@@ -76,7 +79,8 @@ class ComputeLocalNuisancesRes12Processor(LocalNuisancesAuditMixin, BaseProcesso
                 f"CREATE OR REPLACE TEMP VIEW tmp_nuis_roads AS "
                 f"SELECT h3_to_parent_macro(h3_cell, 8)::BIGINT AS r8, "
                 f"LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) AS road_class, geometry "
-                f"FROM {road_src} WHERE h3_cell > 0 AND geometry IS NOT NULL"
+                f"FROM {road_src} WHERE h3_cell > 0 AND geometry IS NOT NULL "
+                f"AND LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) IN ({road_in_sql})"
             )
         else:
             self.conn.execute(
@@ -120,14 +124,15 @@ class ComputeLocalNuisancesRes12Processor(LocalNuisancesAuditMixin, BaseProcesso
             )
             poly_unions.append(
                 f"SELECT {r8_e} AS r8, '{kind_lbl}'::VARCHAR AS src_kind, {sub_e} AS sub_cls, {cls_e} AS cls_val, geometry "
-                f"FROM {p_src} WHERE h3_cell > 0 AND geometry IS NOT NULL"
+                f"FROM {p_src} WHERE h3_cell > 0 AND geometry IS NOT NULL "
+                f"AND ({sub_e} IN ({poly_in_sql}) OR {cls_e} IN ({poly_in_sql}))"
             )
         poly_sql = (
             " UNION ALL ".join(poly_unions)
             if poly_unions
             else "SELECT 0::BIGINT AS r8, ''::VARCHAR AS src_kind, ''::VARCHAR AS sub_cls, ''::VARCHAR AS cls_val, NULL::GEOMETRY('EPSG:3812') AS geometry WHERE 1=0"
         )
-        self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_nuis_polys AS {poly_sql}")
+        self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_nuis_polys AS {poly_sql}")
 
         poi_unions: List[str] = []
         if magnet_features_expr and self.get_relation_columns(magnet_features_expr):

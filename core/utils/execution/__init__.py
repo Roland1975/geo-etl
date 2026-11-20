@@ -1,5 +1,5 @@
 # core/utils/execution/__init__.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from core.telemetry_docker import (
     format_stage_initial_telemetry,
@@ -10,6 +10,7 @@ from core.telemetry_docker import (
 from core.utils.execution.exec_batch_runner import (
     call_valhalla_matrix_batch,
     execute_concurrent_batch,
+    get_thread_valhalla_session,
     write_valhalla_chunk_parquet,
 )
 from core.utils.execution.exec_perf_logger import (
@@ -25,6 +26,7 @@ __all__ = [
     "heartbeat_monitor",
     "get_max_threads",
     "execute_concurrent_batch",
+    "get_thread_valhalla_session",
     "write_valhalla_chunk_parquet",
     "call_valhalla_matrix_batch",
     "init_telemetry_db",

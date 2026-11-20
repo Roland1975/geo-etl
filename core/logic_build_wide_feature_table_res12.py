@@ -1,5 +1,5 @@
 # core/logic_build_wide_feature_table_res12.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
 from pathlib import Path
@@ -93,10 +93,16 @@ class WideFeatureTableRes12Processor(
         bool_tbl, cnt_tbl, iso_col_specs = self._assemble_wide_res12_arrow_tables(
             spine_arrow, slug_meta_list, local_mat, tt_edges_expr
         )
+        self.conn.execute(
+            "DROP TABLE IF EXISTS tmp_wide12_local_entities; "
+            "DROP TABLE IF EXISTS tmp_wide12_entity_res12_targets; "
+            "DROP TABLE IF EXISTS tmp_wide12_spine; "
+            "DROP TABLE IF EXISTS tmp_wide12_origins_r11;"
+        )
         self.conn.register("v_wide12_bool_arrow", bool_tbl)
         self.conn.register("v_wide12_cnt_arrow", cnt_tbl)
-        self.conn.execute(f"CREATE OR REPLACE TABLE {out_bool_table} AS SELECT * FROM v_wide12_bool_arrow ORDER BY h3_res12 ASC")
-        self.conn.execute(f"CREATE OR REPLACE TABLE {out_count_table} AS SELECT * FROM v_wide12_cnt_arrow ORDER BY h3_res12 ASC")
+        self.conn.execute(f"CREATE OR REPLACE TABLE {out_bool_table} AS SELECT * FROM v_wide12_bool_arrow")
+        self.conn.execute(f"CREATE OR REPLACE TABLE {out_count_table} AS SELECT * FROM v_wide12_cnt_arrow")
         self.conn.unregister("v_wide12_bool_arrow")
         self.conn.unregister("v_wide12_cnt_arrow")
         log_perf(

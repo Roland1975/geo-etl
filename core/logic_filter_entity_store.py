@@ -1,5 +1,5 @@
 # core/logic_filter_entity_store.py
-# VERSION ID: 43
+# VERSION ID: 44
 
 import logging
 from pathlib import Path
@@ -115,7 +115,7 @@ class SemanticFilteringProcessor(
                     f"WHERE (s.misc.basic_category IS NULL OR TRIM(CAST(s.misc.basic_category AS VARCHAR)) = '') AND {has_nm_cond}), "
                     f"matched_b AS (SELECT p.id, FIRST(b.fb_bc ORDER BY length(b.pat) DESC, b.score DESC) AS fb_bc, "
                     f"FIRST(b.fb_cat ORDER BY length(b.pat) DESC, b.score DESC) AS fb_cat FROM null_pois p JOIN active_b b "
-                    f"ON p.clean_label != '' AND regexp_matches(p.clean_label, {wb_re_sql}) "
+                    f"ON p.clean_label != '' AND contains(p.clean_label, b.pat) AND regexp_matches(p.clean_label, {wb_re_sql}) "
                     f"AND (NOT b.req_exact OR p.has_explicit_brand OR p.clean_label = b.pat) GROUP BY 1) "
                     f"SELECT {root_sel_sql} FROM {source_expression} s LEFT JOIN matched_b m ON s.id = m.id"
                 )

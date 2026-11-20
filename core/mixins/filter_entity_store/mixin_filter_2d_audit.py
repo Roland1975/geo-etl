@@ -1,5 +1,5 @@
 # core/mixins/filter_entity_store/mixin_filter_2d_audit.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -121,7 +121,7 @@ class FilterEntityStoreAuditMixin:
             f"n_ent AS (SELECT eid, h_nm, nm, cl, h_br, cf FROM tmp_up_places_audit WHERE bc IS NULL), "
             f"m_ent AS (SELECT e.*, FIRST(b.fb_bc ORDER BY length(b.pat) DESC, b.sc DESC) AS fb_bc, "
             f"FIRST(b.fb_cat ORDER BY length(b.pat) DESC, b.sc DESC) AS fb_cat FROM n_ent e LEFT JOIN act_b b "
-            f"ON e.h_nm AND e.cl != '' AND regexp_matches(e.cl, {wb_re}) AND (NOT b.req_exact OR e.h_br OR e.cl = b.pat) GROUP BY ALL) "
+            f"ON e.h_nm AND e.cl != '' AND contains(e.cl, b.pat) AND regexp_matches(e.cl, {wb_re}) AND (NOT b.req_exact OR e.h_br OR e.cl = b.pat) GROUP BY ALL) "
             f"INSERT INTO tmp_audit_filter_rescue SELECT 'AUDIT_NULL_CATEGORY_NAMED_RESCUE', "
             f"COALESCE(fb_bc, CASE WHEN h_nm THEN '<UNMATCHED_NAMED_REJECTED>' ELSE '<ANONYMOUS_NULL_CAT_REJECTED>' END), "
             f"COALESCE(fb_cat, '<REJECTED>'), COUNT(*) FILTER (WHERE fb_bc IS NOT NULL), "
@@ -143,7 +143,7 @@ class FilterEntityStoreAuditMixin:
             f"p12 AS (SELECT entity_id, FIRST({p12_cl}) AS cl, BOOL_OR({p12_br}) AS h_br FROM {pq12_s} p GROUP BY 1) "
             f"INSERT INTO tmp_audit_filter_rescue SELECT 'PROBE_BRANDS_SURVIVAL_STAGE12', b.pat, b.tier, "
             f"COUNT(DISTINCT p.entity_id), 0, 0, b.fb_bc FROM act_b b JOIN p12 p ON p.cl != '' "
-            f"AND regexp_matches(p.cl, {wb_re}) AND (NOT b.req_exact OR p.h_br OR p.cl = b.pat) "
+            f"AND contains(p.cl, b.pat) AND regexp_matches(p.cl, {wb_re}) AND (NOT b.req_exact OR p.h_br OR p.cl = b.pat) "
             f"GROUP BY 2, 3, 7 HAVING COUNT(DISTINCT p.entity_id) > 0"
         )
         self.conn.execute(q_br)

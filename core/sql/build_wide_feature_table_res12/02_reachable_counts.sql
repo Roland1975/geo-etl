@@ -1,5 +1,5 @@
 -- core/sql/build_wide_feature_table_res12/02_reachable_counts.sql
--- VERSION ID: 06
+-- VERSION ID: 07
 -- [REG-WIDE-01], [REG-WIDE-02], [REG-VAL-08], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] Physical local entities (tmp_wide12_local_entities) vs routed/diffuse isochrone targets (tmp_wide12_entity_res12_targets).
 
 CREATE OR REPLACE TEMP TABLE tmp_wide12_origins_r11 AS
@@ -73,11 +73,11 @@ all_iso_entities AS (
     WHERE f.h3_res12 > 0 AND TRIM(rt.routing_stratum) IN ('STRATUM_1_PROXIMITY_R11', 'STRATUM_2_QUARTER_R10', 'STRATUM_3_CATCHMENT_R9')
 ),
 dedup_entities AS (SELECT target_res12, tuple_slug, entity_id, MAX(entity_weight)::INTEGER AS entity_weight, BOOL_OR(is_nms_pole) AS is_nms_pole, DENSE_RANK() OVER (ORDER BY entity_id ASC)::INTEGER AS entity_idx FROM all_iso_entities WHERE target_res12 IS NOT NULL AND target_res12 > 0 AND entity_id IS NOT NULL GROUP BY 1, 2, 3),
-indiv_links AS (SELECT de.target_res12, st.slug_idx::SMALLINT AS slug_idx, de.entity_idx, de.entity_weight FROM dedup_entities de JOIN tmp_wide12_selected_tuples st ON de.tuple_slug = st.tuple_slug AND st.feature_kind = 'INDIVIDUAL_TUPLE'),
+indiv_links AS (SELECT de.target_res12, st.slug_idx::SMALLINT AS slug_idx, de.entity_idx, de.entity_weight FROM dedup_entities de JOIN tmp_wide12_selected_tuples st ON de.tuple_slug = st.tuple_slug AND st.feature_kind = 'INDIVIDUAL_TUPLE' AND st.emit_individual_iso_cols),
 macro_links AS (
     SELECT de.target_res12, st_m.slug_idx::SMALLINT AS slug_idx, de.entity_idx, 1::INTEGER AS entity_weight
     FROM dedup_entities de LEFT JOIN tmp_cfg_wide_isochrone_tuples_52 cfg ON de.tuple_slug = TRIM(cfg.tuple_slug)
-    JOIN tmp_wide12_selected_tuples st_m ON st_m.feature_kind = 'MACRO_GROUP' AND NOT de.is_nms_pole
+    JOIN tmp_wide12_selected_tuples st_m ON st_m.feature_kind = 'MACRO_GROUP' AND st_m.emit_individual_iso_cols AND NOT de.is_nms_pole
      AND st_m.tuple_slug = COALESCE(NULLIF(TRIM(cfg.macro_feature_group), ''),
             CASE WHEN de.tuple_slug LIKE '%pharmacy%' OR de.tuple_slug LIKE '%hospital%' OR de.tuple_slug LIKE '%medical%' OR de.tuple_slug LIKE '%clinic%' OR de.tuple_slug LIKE '%doctor%' THEN 'macro_cat_healthcare'
                  WHEN starts_with(de.tuple_slug, 'lu_park__') OR starts_with(de.tuple_slug, 'lu_recreation__') OR starts_with(de.tuple_slug, 'poi_park__') THEN 'macro_cat_park'

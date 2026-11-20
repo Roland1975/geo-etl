@@ -1,5 +1,5 @@
 -- core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql
--- VERSION ID: 06
+-- VERSION ID: 07
 -- [REG-VAL-05], [REG-VAL-08] & [GLOBAL-ARC-50] Pivots all 75 columns of res12_tt_matrix across Levels 0..3 and 4 ratio families.
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_pivot_aux AS
@@ -94,3 +94,4 @@ SELECT m.h3_res12::BIGINT AS h3_res12, m.h3_res9::BIGINT AS h3_res9, m.street_fr
     ROUND(COALESCE(m.gravity_scale_ratio_n1_n2, 0.0), 3)::DOUBLE AS gravity_scale_ratio_n1_n2, ROUND(COALESCE(m.gravity_scale_ratio_n2_n3, 0.0), 3)::DOUBLE AS gravity_scale_ratio_n2_n3
 FROM active_magnets m LEFT JOIN tmp_tt_pivot_aux p ON m.h3_res12 = p.h3_res12
 LEFT JOIN tmp_tt_gravity_circuity gc ON m.h3_res12 = gc.origin_res12 LEFT JOIN probes_dedup pr ON m.h3_res9 = pr.parent_res9 ORDER BY m.h3_res12 ASC;
+DROP TABLE IF EXISTS tmp_tt_all_edges; DROP TABLE IF EXISTS tmp_tt_entity_ranked; DROP TABLE IF EXISTS tmp_tt_gravity_circuity; DROP TABLE IF EXISTS tmp_tt_entity_targets;

@@ -1,5 +1,5 @@
 # core/utils/execution/exec_perf_logger.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from contextlib import contextmanager
 import logging
@@ -57,7 +57,7 @@ def heartbeat_monitor(
     reset_docker_peaks()
     stop_evt = threading.Event()
     t0 = time.time()
-    stack_item = (context_id, stage, tracker)
+    stack_item = (context_id, stage, tracker, t0)
     with _STATS_LOCK:
         is_root = len(_ACTIVE_SUBSTEP_STACK) == 0
         _ACTIVE_SUBSTEP_STACK.append(stack_item)
@@ -66,13 +66,13 @@ def heartbeat_monitor(
 
     def _beat() -> None:
         while not stop_evt.wait(interval_sec):
-            elapsed = round(time.time() - t0, 2)
             with _STATS_LOCK:
-                cur_ctx, cur_stage, cur_tracker = (
+                cur_ctx, cur_stage, cur_tracker, cur_t0 = (
                     _ACTIVE_SUBSTEP_STACK[-1]
                     if _ACTIVE_SUBSTEP_STACK
-                    else (context_id, stage, tracker)
+                    else (context_id, stage, tracker, t0)
                 )
+            elapsed = round(time.time() - cur_t0, 2)
             record_heartbeat_sqlite(
                 cur_ctx, cur_ctx, cur_stage, elapsed, tracker=cur_tracker, run_dir=run_dir
             )

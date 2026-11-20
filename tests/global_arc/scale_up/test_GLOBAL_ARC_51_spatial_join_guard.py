@@ -1,5 +1,5 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_51_spatial_join_guard.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin
@@ -50,5 +50,9 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
 
         sum_36, viol_36 = probe.probe_sql_explain("probe_regional_macro_routes", sample_blocks=2)
         assert len(sum_36) >= 5 and viol_36 == []
+
+        for stg in ("backprop_tt_edges_res12", "compute_tt_matrix_res12", "build_wide_feature_table_res12"):
+            summaries, viol = probe.probe_sql_explain(stg, sample_blocks=2)
+            assert len(summaries) >= 1 and viol == []
 
         assert probe.execute(stage_override="route_valhalla_sparse_res11", sample_blocks=2) == 0

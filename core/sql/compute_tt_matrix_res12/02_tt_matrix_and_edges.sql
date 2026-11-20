@@ -1,5 +1,5 @@
 -- core/sql/compute_tt_matrix_res12/02_tt_matrix_and_edges.sql
--- VERSION ID: 10
+-- VERSION ID: 11
 -- [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Zero-HTTP SQL entity deduplication, ranking, Hansen gravity & walk circuity.
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_all_edges AS
@@ -18,13 +18,30 @@ SELECT origin_res12, target_res12, mode, MIN(travel_time_sec)::SMALLINT AS trave
 FROM combined_edges GROUP BY 1, 2, 3;
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_entity_ranked AS
-WITH entity_best_base AS (
+WITH active_mode_cats AS (
+    SELECT DISTINCT TRIM(routing_mode)::VARCHAR AS mode, TRIM(target_group_or_slug)::VARCHAR AS cat_key
+    FROM tmp_cfg_wide_daas_kpis_38
+    WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(routing_mode) IN ('pedestrian', 'bicycle', 'transit', 'auto')
+      AND TRIM(target_group_or_slug) NOT IN ('NONE', 'central_hub', 'ALL_LOCAL', 'food_walk', 'campus')
+    UNION
+    SELECT 'pedestrian'::VARCHAR AS mode, TRIM(target_group_or_slug)::VARCHAR AS cat_key
+    FROM tmp_cfg_wide_daas_kpis_38
+    WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(routing_mode) = 'transit'
+      AND TRIM(target_group_or_slug) NOT IN ('NONE', 'central_hub')
+    UNION ALL SELECT 'pedestrian'::VARCHAR, 'edu_higher_university'::VARCHAR
+    UNION ALL SELECT 'pedestrian'::VARCHAR, 'hospital'::VARCHAR
+),
+entity_best_base AS (
     SELECT e.origin_res12, e.mode, f.cat_key, f.entity_idx,
         MIN(e.travel_time_sec)::SMALLINT AS travel_time_sec, MIN(e.network_dist_m)::INTEGER AS network_dist_m,
-        MIN(SQRT((m.x_3812 - f.x_3812)*(m.x_3812 - f.x_3812) + (m.y_3812 - f.y_3812)*(m.y_3812 - f.y_3812)))::DOUBLE AS euclid_dist_m,
-        FIRST(f.label ORDER BY e.travel_time_sec ASC, e.network_dist_m ASC) AS entity_label
-    FROM tmp_tt_all_edges e JOIN tmp_tt_entity_targets f ON e.target_res12 = f.target_res12 JOIN tmp_tt_road_magnets m ON e.origin_res12 = m.h3_res12
-    WHERE f.cat_key IS NOT NULL GROUP BY 1, 2, 3, 4
+        CASE WHEN e.mode = 'pedestrian' AND f.cat_key IN ('major_park', 'nms_n2_leisure_green_culture', 'edu_higher_university', 'hospital', 'nms_n1_retail_daily', 'nms_n2_quarter_commercial')
+             THEN MIN(SQRT((m.x_3812 - f.x_3812)*(m.x_3812 - f.x_3812) + (m.y_3812 - f.y_3812)*(m.y_3812 - f.y_3812)))::DOUBLE ELSE NULL::DOUBLE END AS euclid_dist_m,
+        CASE WHEN e.mode = 'pedestrian' AND f.cat_key = 'major_park'
+             THEN FIRST(f.label ORDER BY e.travel_time_sec ASC, e.network_dist_m ASC) ELSE NULL::VARCHAR END AS entity_label
+    FROM tmp_tt_all_edges e JOIN tmp_tt_entity_targets f ON e.target_res12 = f.target_res12
+    JOIN active_mode_cats amc ON e.mode = amc.mode AND f.cat_key = amc.cat_key
+    JOIN tmp_tt_road_magnets m ON e.origin_res12 = m.h3_res12
+    GROUP BY 1, 2, 3, 4
 ),
 stop_walk AS (
     SELECT origin_res12,

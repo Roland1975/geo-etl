@@ -1,5 +1,5 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_46_no_psutil_telemetry.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import logging
 from pathlib import Path
@@ -111,8 +111,16 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
                 tracker=tracker,
                 run_dir=sim_run,
             ):
-                time.sleep(0.12)
-            log_perf("sub_step_test", time.time() - 0.12, "ingest_overture_transit")
+                time.sleep(0.08)
+                with heartbeat_monitor(
+                    "nested_child_step",
+                    "ingest_overture_transit",
+                    interval_sec=0.04,
+                    tracker=tracker,
+                    run_dir=sim_run,
+                ):
+                    time.sleep(0.06)
+            log_perf("sub_step_test", time.time() - 0.14, "ingest_overture_transit")
             root_log.warning("⚠️ Synthetic stage telemetry warning")
 
             summary_block = format_stage_summary_telemetry("ingest_overture_transit", run_dir=sim_run)
@@ -154,13 +162,15 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
             assert not (logs_dir / "stage_io_watchdog.log").exists()
 
             rows = self.db.execute(
-                f"SELECT stage_id, sub_step, progress_done, progress_total, rate_req_s "
+                f"SELECT stage_id, sub_step, progress_done, progress_total, rate_req_s, elapsed_s "
                 f"FROM read_parquet('{hb_path.as_posix()}') WHERE stage_id = 'ingest_overture_transit' ORDER BY id ASC"
             ).fetchall()
-            assert len(rows) >= 4
+            assert len(rows) >= 5
             assert rows[0][1] == "STAGE_START" and rows[-1][1] == "STAGE_END"
             sub_rows = [r for r in rows if r[1] == "sub_step_test"]
             assert len(sub_rows) >= 2 and sub_rows[0][2] == 3 and sub_rows[0][3] == 6 and float(sub_rows[0][4]) > 0.0
+            nested_rows = [r for r in rows if r[1] == "nested_child_step"]
+            assert len(nested_rows) >= 2 and max(float(r[5]) for r in nested_rows) < 0.12
 
             ev_rows = self.db.execute(
                 f"SELECT stage_id, level, message FROM read_parquet('{ev_path.as_posix()}') ORDER BY id ASC"

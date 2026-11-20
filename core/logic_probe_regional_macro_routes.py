@@ -1,5 +1,5 @@
 # core/logic_probe_regional_macro_routes.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import logging
@@ -16,6 +16,7 @@ from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import (
     ProgressTracker,
     call_valhalla_matrix_batch,
+    get_thread_valhalla_session,
     heartbeat_monitor,
     log_perf,
     write_valhalla_chunk_parquet,
@@ -87,7 +88,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
     ) -> Optional[Tuple[int, int, int, float, int]]:
         """1. Probes /route in auto and multimodal for a single parent Res 9 anchor (retains auto when multimodal is 400)."""
         p_res9, lon, lat = origin
-        session = requests.Session()
+        session = get_thread_valhalla_session(4)
         try:
             locs = [{"lat": lat, "lon": lon}, {"lat": hub_lat, "lon": hub_lon}]
             r_auto = session.post(f"{api_url}/route", json={"locations": locs, "costing": "auto"}, timeout=timeout_sec)
@@ -105,8 +106,6 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
                     return (p_res9, t_tc, t_auto, round(t_tc / float(t_auto), 2) if t_tc > 0 else 0.0, d_auto_m)
         except requests.RequestException:
             return None
-        finally:
-            session.close()
         return None
 
     def _prepare_macro_blocks(
