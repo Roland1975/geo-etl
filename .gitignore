@@ -62,3 +62,6 @@ docs/*/*
 
 # 9. Autoriser les demandes génériques de batch
 !docs/missions/*.md
+
+# 10. test d'execution unique
+docs/missions/99_*
