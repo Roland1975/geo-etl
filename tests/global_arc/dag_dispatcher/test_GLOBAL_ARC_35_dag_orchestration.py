@@ -1,5 +1,5 @@
 # tests/global_arc/dag_dispatcher/test_GLOBAL_ARC_35_dag_orchestration.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import re
 from unittest.mock import MagicMock, patch
@@ -14,14 +14,12 @@ class TestGlobalArc35DagOrchestration(DagDispatcherSuiteMixin, BaseGeoETLTest):
 
     def test_GLOBAL_ARC_35_dag_orchestration_success_in_memory(self) -> None:
         config = self.prepare_in_memory_dag_config()
+        mock_exec_module = MagicMock()
 
         with patch("main.CONFIG", config), \
              patch("main.freeze_run_artifacts") as mock_freeze, \
              patch("main.clean_temp_spill") as mock_clean, \
-             patch("importlib.import_module") as mock_import:
-
-            mock_exec_module = MagicMock()
-            mock_import.return_value = mock_exec_module
+             self.patch_dag_executor_import(mock_exec_module):
 
             main.main()
 

@@ -1,5 +1,5 @@
 # tests/global_arc/dag_dispatcher/test_GLOBAL_CFG_02_stage_skipping.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from unittest.mock import MagicMock, patch
 
@@ -17,15 +17,13 @@ class TestGlobalCfg02StageSkipping(DagDispatcherSuiteMixin, BaseGeoETLTest):
         config["compute_tt_matrix_res12.enabled"] = False
 
         executed_ids = []
+        mock_exec_module = MagicMock()
+        mock_exec_module.run.side_effect = lambda cfg, r_dir, dag_id, in_dict: executed_ids.append(dag_id)
 
         with patch("main.CONFIG", config), \
              patch("main.freeze_run_artifacts"), \
              patch("main.clean_temp_spill"), \
-             patch("importlib.import_module") as mock_import:
-
-            mock_exec_module = MagicMock()
-            mock_exec_module.run.side_effect = lambda cfg, r_dir, dag_id, in_dict: executed_ids.append(dag_id)
-            mock_import.return_value = mock_exec_module
+             self.patch_dag_executor_import(mock_exec_module):
 
             main.main()
 

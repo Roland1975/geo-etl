@@ -1,5 +1,5 @@
 # core/utils/logging/cli_dag_audit_lines.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
 from pathlib import Path
@@ -21,6 +21,7 @@ def setup_run_logger(run_dir: Path) -> None:
 
     run_dir.mkdir(parents=True, exist_ok=True)
     root_logger = logging.getLogger()
+    root_logger.setLevel(logging.INFO)
     for h in list(root_logger.handlers):
         if isinstance(h, (logging.FileHandler, ParquetRunEventHandler)):
             root_logger.removeHandler(h)

@@ -1,8 +1,9 @@
 # tests/conftest.py
-# VERSION ID: 46
+# VERSION ID: 47
 
 import copy
 from pathlib import Path
+import tempfile
 from typing import Any, Dict, Generator, Optional
 import duckdb
 import pytest
@@ -18,7 +19,10 @@ _DELTA_PRINTED: bool = False
 def memory_db() -> Generator[duckdb.DuckDBPyConnection, None, None]:
     """Provides a fresh isolated in-memory catalog with spatial extension."""
     conn = duckdb.connect(":memory:")
-    conn.execute("INSTALL spatial; LOAD spatial;")
+    try:
+        conn.execute("LOAD spatial;")
+    except duckdb.Error:
+        conn.execute("INSTALL spatial; LOAD spatial;")
     try:
         conn.execute("SET geometry_always_xy = true;")
     except duckdb.Error:
@@ -30,11 +34,12 @@ def memory_db() -> Generator[duckdb.DuckDBPyConnection, None, None]:
 def get_mock_config(override_dir: Optional[Path] = None) -> Dict[str, Any]:
     """
     [GLOBAL-ARC-25] & [GLOBAL-ARC-28] Loads production SSOT config/ini/*.ini, applies the
-    dynamically generated tmp/test_override.ini, and prints the override delta once per session.
+    dynamically generated test_override.ini, and prints the override delta once per session.
     """
     global _CACHED_TEST_CONFIG, _DELTA_PRINTED
     if override_dir is not None or _CACHED_TEST_CONFIG is None:
-        target_dir = override_dir if override_dir is not None else Path("tmp/test_override")
+        default_dir = Path(tempfile.gettempdir()) / "geo_etl_test_override"
+        target_dir = override_dir if override_dir is not None else default_dir
         override_file = build_test_override_ini(target_dir / "test_override.ini")
         prod_cfg = load_config(ini_dir_name="ini", apply_override=False)
         merged_cfg = load_config(

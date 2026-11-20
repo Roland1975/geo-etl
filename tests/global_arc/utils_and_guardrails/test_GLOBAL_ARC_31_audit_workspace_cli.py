@@ -1,26 +1,17 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 from pathlib import Path
 
 from tests.base_test import BaseGeoETLTest
 from tools.audit_fractal import run_fractal_audit
 from tools.audit_workspace import AuditWorkspaceTool, EXPECTED_MIXIN_SUBDIRS, run_workspace_audit
-from tools.export_codebase import sync_repo_tree
 
 
 class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
     """[GLOBAL-ARC-31] Validates tools/audit_workspace.py, tools/audit_fractal.py, AST repo_tree sync, and inline SQL / core/utils guardrails[cite: 1]."""
 
     def test_GLOBAL_ARC_31_audit_workspace_cli_and_stray_cleanup(self) -> None:
-        sync_repo_tree()
-        assert AuditWorkspaceTool.collect_repo_tree_drift_issues(Path(".")) == []
-        assert AuditWorkspaceTool.collect_traceability_graph_issues(Path(".")) == []
-        assert AuditWorkspaceTool.collect_ssot_7layers_alignment_issues(Path(".")) == []
-        all_py = [Path("main.py")] + [
-            p for d in ("config", "core", "executors", "tools", "tests") for p in sorted(Path(d).rglob("*.py"))
-        ]
-        assert AuditWorkspaceTool.collect_ast_unused_imports_issues(Path("."), all_py) == []
         assert run_workspace_audit(root_dir=Path("."), clean_stray=False) == 0
 
         over_rows = run_fractal_audit(root_dir=Path("."), include_all=False)

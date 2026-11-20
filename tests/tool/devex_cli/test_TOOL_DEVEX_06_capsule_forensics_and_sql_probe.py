@@ -1,5 +1,5 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from pathlib import Path
@@ -7,16 +7,16 @@ import pytest
 import yaml
 
 from core.parquet_contracts import ParquetContractValidator
-from core.telemetry_docker import init_telemetry_db, record_heartbeat_sqlite
+from core.telemetry_docker import record_heartbeat_sqlite
 from core.utils.logging.cli_dag_audit_lines import setup_run_logger
 from core.utils.logging.parquet_telemetry_sink import (
     ParquetRunEventHandler,
+    _SINK_STATE,
     append_heartbeat_row,
 )
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
 from tools.audit_fractal import run_fractal_audit
-from tools.export_codebase import sync_repo_tree
 from tools.inspect_capsule import InspectCapsuleTool
 from tools.sql_probe import SqlProbeTool
 
@@ -44,7 +44,6 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
                 rep_dir = stg_dir / "reports"
                 rep_dir.mkdir(parents=True, exist_ok=True)
                 setup_run_logger(r_dir)
-                init_telemetry_db(r_dir)
                 logging.getLogger("test_capsule").info(f"▶ [30_prep_origins_res11] START ({n_rows} rows)")
                 record_heartbeat_sqlite("prep_origins_res11", "prep_origins_res11", "STAGE_START", 0.0, run_dir=r_dir)
                 record_heartbeat_sqlite("prep_origins_res11", "prep_origins_res11", "30.1 Build Origins", 0.45, run_dir=r_dir)
@@ -150,6 +149,7 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
                 if isinstance(h, (logging.FileHandler, ParquetRunEventHandler)):
                     root_logger.removeHandler(h)
                     h.close()
+            _SINK_STATE["run_dir"] = None
 
         sql_probe = SqlProbeTool(root_dir=Path("."))
         assert sql_probe.audit_static_sql_joins() == []
@@ -167,7 +167,6 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
         budget_rows = run_fractal_audit(root_dir=Path("."), dirty_only=True, prod_sim=300)
         assert any(r[6] == "NEAR" and "/" in r[7] for r in budget_rows)
 
-        sync_repo_tree()
         tree_txt = Path("tmp/repo_tree.txt").read_text(encoding="utf-8")
         assert "L | def=" in tree_txt
         assert "tools/mixins/audit_fractal/mixin_workspace_scanner.py [" in tree_txt and "def=4/4]" in tree_txt

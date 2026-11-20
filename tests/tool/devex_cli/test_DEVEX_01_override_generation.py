@@ -1,7 +1,6 @@
 # tests/tool/devex_cli/test_DEVEX_01_override_generation.py
-# VERSION ID: 02
+# VERSION ID: 03
 
-import time
 import pytest
 
 from config.settings import load_config
@@ -54,7 +53,7 @@ class TestDevex01OverrideGeneration(DevexCliSuiteMixin, BaseGeoETLTest):
         assert merged_b["filter_entity_store.enabled"] is True
         assert merged_b["filter_entity_store.load_ingest_overture_transit_current_run"] is False
 
-        time.sleep(1.1)
+        override_b = override_b.rename(override_dir / "ISO_20261020000000_override.ini")
         override_a = generate_override_file(
             {"ingest_overture_transit", "filter_entity_store"},
             self.EXECUTION_ORDER,

@@ -1,7 +1,7 @@
 # docs/v1.59/prompt_initio.txt
-# VERSION ID: 63
+# VERSION ID: 64
 ================================================================================
-[ META-PROMPT INITIO : OM 99 (`init_logs_vierges_capsule_batch`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
+[ META-PROMPT INITIO : OM 12 (`audit_suite_tests_couverture_et_rapidite`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
 
@@ -9,75 +9,116 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
-================================================================================
-ORDRE DE MISSION : OM 99 — INTÉGRITÉ, PROVISIONNEMENT VIERGE (`0` OCTET) & ALIMENTATION DIRECTE DES 4 JOURNAUX D'EXÉCUTION DANS LES CAPSULES BATCH (`init_logs_vierges_capsule_batch` — `[TOOL-DEVEX-04]`, `[GLOBAL-ARC-31]`)
-================================================================================
 
-### 1. Contexte & Diagnostic Forensique (`[TOOL-DEVEX-04]`)
-L'audit de la chaîne d'orchestration des lots séquentiels (`tools/batch_scheduler.py`, `tools/agy_run.py`, `makefiles/01_pipeline_devex.mk`, `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml`, `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py`) a mis en évidence 4 défauts d'étanchéité dans le cycle de vie des 4 journaux d'exécution d'une capsule d'étape (`inv_raw.log`, `inv_thinking.log`, `run_raw.log`, `run_thinking.log`) :
-1. **Absence d'initialisation vierge lors de `make batch-plan`** : Dans `BatchSchedulerTool.plan_batch()` (`tools/batch_scheduler.py`), chaque répertoire `<batch_dir>/<seq>__<id>_<slug>/` est créé uniquement avec les 4 snapshots statiques (`draft.md`, `inv.txt`, `run.txt`, `meta_prompt.yaml`). Les 4 journaux (`inv_raw.log`, `inv_thinking.log`, `run_raw.log`, `run_thinking.log`) n'existent pas sur disque tant que leurs phases respectives n'ont pas démarré.
-2. **Suppression `rm -f` au lieu d'une remise à zéro in-place `0` octet dans `run_batch.sh`** : Dans `BatchSchedulerTool.render_run_batch_script()`, `run_batch.sh` exécute `rm -f` sur les journaux avant `update-state` (et lors d'un `RUNNING_INV` ou `reinv=1`, ne remet pas à `0` octet `run_thinking.log` et `run_raw.log` issus d'une tentative antérieure). Remplacer cette suppression par une troncature atomique in-place à `0` octet (`: > "${STEP_DIR}/..."`) garantit que les 4 fichiers existent en permanence dans `<step_dir>/` à `0` octet avant leur alimentation par `agy`.
-3. **Risque de collision d'offset (`"w"` vs `O_APPEND`) et création superflue dans `tmp/agy_logs/` (`tools/agy_run.py`)** : Dans `run_pty_session()`, `log_path` et `raw_log_path` sont ouverts en mode `"w"` (`O_WRONLY | O_TRUNC` sans `O_APPEND`) et leurs chemins relatifs `log_rel` / `raw_rel` sont calculés via `.resolve()` (qui déréférence les symlinks éventuels). Lorsqu'un sous-processus de la session `agy` annexe un bloc de clôture dans `{LOG_FILE}` (`>>` / `tee -a`), le descripteur `"w"` de `tools/agy_run.py` conserve son propre offset noyau et écrase le milieu du fichier, laissant un reliquat après `=== [TÉLÉMÉTRIE FIN] ===`. Tronquer explicitement `log_path` et `raw_log_path` à `0` octet (`write_text("", encoding="utf-8")`) dès l'ouverture puis ouvrir les descripteurs en mode `"a"` (`O_APPEND`) garantit une alimentation directe, séquentielle et sans corruption.
-4. **Couverture SSOT & Tests (`[TOOL-DEVEX-04]`)** : `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml` et `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` doivent verrouiller ces invariants.
+# ORDRE DE MISSION — DEMANDE RÉCURRENTE 12 : AUDIT DE LA SUITE `PYTEST`, ISOLATION HERMÉTIQUE, ANTI-BLIND MOCKS & VÉLOCITÉ (`audit_suite_tests_couverture_et_rapidite`)
 
-### 2. Garde-Fous Méthodologiques & Budgets Fractals (`[META-BUDGET-PREFLIGHT]`)
-- **Zéro fichier en zone `NEAR >= 85%` (`212/250L` pour `TOOL`/`TEST`, `38/45L` pour `YAML_SPEC`)** :
-  - `tools/batch_scheduler.py` est actuellement à **`208/250L | def=11/-`** (marge de `4` lignes avant le seuil `NEAR` à `212L`) -> **édition strictement à iso-lignes (`<= 210/250L`)**.
-  - `tools/agy_run.py` est actuellement à **`207/250L | def=16/-`** (marge de `5` lignes avant le seuil `NEAR` à `212L`) -> **édition strictement à iso-lignes (`<= 209/250L`)**.
-  - `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml` est à **`11/45L`** -> maintenir à **`11/45L`**.
-  - `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` est à **`179/250L | def=1/1`** -> maintenir **`<= 205/250L`** avec strictement **`1 def test_*`** (`[GLOBAL-ARC-31]`).
+## 1. Contexte Forensique & Diagnostic Pré-Établi (`agy-inv`)
+L'investigation forensique complète de la suite `pytest` (108 fichiers de test sous `tests/{global_arc,reg,tool}/**`, exécutés à la fois en suite complète et en isolation fichier par fichier) et le profilage `pytest -p no:sugar -q --durations=15 tests/` ont mis en évidence **3 axes de remédiation précis** :
 
-### 3. Instructions d'Édition Directe In-Place dans `/app`
+### Axe A — Dépendances d'Ordre d'Exécution & Hermétisme Inter-Processus (5 tests en échec lorsqu'exécutés isolément)
+1. **`tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py` & `tests/global_arc/scale_up/test_GLOBAL_ARC_46_no_psutil_telemetry.py`** :
+   - **Cause racine** : Dans `core/utils/logging/cli_dag_audit_lines.py` (`[83/350L | def=2/4]`), `setup_run_logger(run_dir: Path)` attache un `logging.FileHandler` et un `ParquetRunEventHandler(level=logging.INFO)` à `root_logger = logging.getLogger()`, mais **ne configure pas `root_logger.setLevel(logging.INFO)`**. Or, dans un processus Python vierge, le niveau par défaut du `root_logger` est `logging.WARNING` (`30`). En suite complète `make check-q`, `test_GLOBAL_ARC_35_*` s'exécute auparavant et importe `main.py`, dont le code top-level exécute `logging.getLogger().setLevel(logging.INFO)`. En exécution isolée, `main.py` n'est pas importé : tous les appels `.info(...)` sont rejetés par `root_logger` avant d'atteindre `ParquetRunEventHandler` ou `FileHandler`, causant `AssertionError: assert len(res_ok["events"]) >= 1` (`0 >= 1`) dans `test_TOOL_DEVEX_06` et l'absence des bannières `INFO` dans `execution_*.log` dans `test_GLOBAL_ARC_46`.
+   - **Complément de flush déterministe** : Dans `core/utils/logging/parquet_telemetry_sink.py` (`[166/350L | def=4/4]`), `ParquetRunEventHandler.emit` force le flush immédiat sur `clean_msg.startswith("✅ [")` mais pas sur `clean_msg.startswith("▶ [")`. Étendre à `clean_msg.startswith(("▶ [", "✅ ["))`.
+2. **`tests/global_arc/dag_dispatcher/test_GLOBAL_ARC_35_dag_fail_fast.py`, `test_GLOBAL_ARC_35_dag_orchestration.py` & `test_GLOBAL_CFG_02_stage_skipping.py`** :
+   - **Cause racine** : Ces 3 tests patchent globalement `"importlib.import_module"` (`with patch("importlib.import_module") as mock_import:`) en retournant un `MagicMock()` dépourvu d'attribut `__name__`. Lorsqu'un de ces 3 tests est lancé isolément dans un processus Python neuf, `main.main()` appelle `setup_run_logger(run_dir)` -> `init_telemetry_parquet_sink(run_dir)` -> `pa.Table.from_pylist(...)`, ce qui déclenche pour la première fois le shim Cython `_PandasAPIShim._check_import` de PyArrow -> `import pandas` -> `importlib.import_module("numexpr")` -> intercepté par `mock_import`, provoquant `AttributeError: __name__`. De plus, `main.main()` laisse des handlers `FileHandler` et `ParquetRunEventHandler` attachés au `root_logger` global après le test.
+   - **Correctif** : Cibler `"core.utils.dag.dag_dispatcher_runner.importlib.import_module"` (point d'appel exact du dispatcher DAG) au lieu de `"importlib.import_module"` global, et nettoyer systématiquement dans un bloc `finally` (centralisé dans `tests/global_arc/dag_dispatcher/mixin_dag_dispatcher.py`) les `FileHandler` / `ParquetRunEventHandler` du `root_logger` ainsi que `_SINK_STATE["run_dir"] = None`.
 
-#### A. `tools/batch_scheduler.py` (`# VERSION ID: 04` -> `05`, `<= 210/250L`)
-1. Déclarer la constante `STEP_LOG_FILES = ("inv_raw.log", "inv_thinking.log", "run_raw.log", "run_thinking.log")` en tête du module (sur la ligne des constantes `DEFAULT_AGY_MODEL, ...`).
-2. Dans `BatchSchedulerTool.plan_batch()`, lors de l'initialisation de chaque capsule `<step_dir>/`, créer immédiatement les 4 journaux strictement vierges (`0` octet) :
-   ```python
-   for log_n in STEP_LOG_FILES: (step_dir / log_n).write_text("", encoding="utf-8")
-   ```
-3. Dans `BatchSchedulerTool.render_run_batch_script()` :
-   - Dans la branche `else` (avant `update-state ... --status RUNNING_INV` et `make agy-inv`), remettre à zéro (`0` octet) in-place les 4 journaux de la capsule et supprimer tout ancien `final_report.md` :
+### Axe B — Zéro Écriture dans les Répertoires Réels du Dépôt (`tmp/`) & Optimisation des Temps d'Exécution (`--durations=15`)
+1. **`tests/conftest.py` (`[53/60L | def=2/-]`)** :
+   - Dans `memory_db()`, remplacer `conn.execute("INSTALL spatial; LOAD spatial;")` (exécuté 108 fois !) par `conn.execute("LOAD spatial;")` avec fallback `conn.execute("INSTALL spatial; LOAD spatial;")` uniquement sur `duckdb.Error` (aligné sur `core/engine.py`).
+   - Dans `get_mock_config(override_dir: Optional[Path] = None)`, lorsque `override_dir is None`, utiliser `Path(tempfile.gettempdir()) / "geo_etl_test_override"` au lieu du répertoire réel `Path("tmp/test_override")` du dépôt, en respectant strictement le plafond `tests/conftest.py <= 60L`.
+2. **`tests/tool/devex_cli/test_DEVEX_01_override_generation.py` (`[79/250L | def=1/1]`, actuellement `1.10s`)** :
+   - Supprimer `time.sleep(1.1)` (ligne 57) en renommant `override_b` avec un horodatage antérieur déterministe (`override_b = override_b.rename(override_dir / "ISO_20261020000000_override.ini")`) avant de générer `override_a`, réduisant la durée du test de `1.10s` à `~0.02s`.
+3. **`tests/tool/night_auditor/test_TOOL_DEVEX_04_export_codebase_modes.py` (`[83/250L | def=1/1]`)** :
+   - Aux lignes 51-58, passer `out_path=str(self.tmp_path / f"export_geo-etl_full_{ver}.txt")` à `export_codebase(ver, inc_str="core/engine.py", out_path=...)` afin de ne jamais créer ni supprimer de fichier dans le répertoire réel `tmp/` du dépôt.
+4. **`tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py` (`[92/250L | def=1/1]`, actuellement `1.45s`)** :
+   - Supprimer l'appel redondant `sync_repo_tree()` sur `Path(".")` en début de test (qui réécrivait `tmp/repo_tree.txt` en place pendant `pytest`) ainsi que les 4 appels individuels déjà exécutés intégralement par `assert run_workspace_audit(root_dir=Path("."), clean_stray=False) == 0`, tout en conservant l'intégralité des tests négatifs sur `self.tmp_path` (drift `repo_tree.txt`, stray files, inline SQL `>= 20L`, unused imports).
+5. **`tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py` (`[173/250L | def=1/1]`, actuellement `0.91s`)** :
+   - En fin de test (lignes 170-173), retirer l'appel redondant `sync_repo_tree()` sur `Path(".")` (qui réécrivait `tmp/repo_tree.txt` sur le dépôt réel) et lire directement `Path("tmp/repo_tree.txt")` déjà synchronisé par le workflow QA.
+
+### Axe C — Renforcement *In-Place* des Tests aux Assertions Trop Permissives
+1. **`tests/global_arc/empty_parquet/test_GLOBAL_ARC_38_empty_parquet_resilience.py` (`[14/250L | def=1/1]`)** :
+   - Tester effectivement un fichier GeoParquet 0-ligne dont la colonne `geometry` est dégradée en `BLOB` (`ALTER TABLE mock_empty_geo ALTER geometry TYPE BLOB` avant export Parquet) et vérifier que `ParquetContractValidator.validate_file` retourne `True` (`[GLOBAL-ARC-38]`), tout en vérifiant qu'une dégradation de type sur une colonne non-géométrique (`h3_cell` en `VARCHAR`) sur un fichier 0-ligne lève bien `TypeError` (`[GLOBAL-ARC-36]`).
+2. **`tests/reg/ingest_and_divisions/test_GLOBAL_CFG_01_gtfs_dict_parsing.py` (`[16/250L | def=1/1]`)** :
+   - Tester le vrai pipeline `load_config` (`self.config["global.gtfs_folders"]`, `self.config["global.transit_route_types"]`, `self.config["global.h3_resolutions"]`) en vérifiant que `gtfs_folders` est évalué en `dict` contenant les 4 opérateurs (`"STIB"`, `"TEC"`, `"DE_LIJN"`, `"SNCB"`) et que les listes INI sont évaluées en `list` d'entiers.
+3. **`tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_29_udf_idempotence.py` (`[21/250L | def=1/1]`)** :
+   - Après le double appel `register_core_spatial_udfs(self.db)`, exécuter une requête SQL appelant `h3_latlng_to_cell_udf(50.812, 4.355, 12)`, `h3_to_parent_macro(h3_latlng_to_cell_udf(50.812, 4.355, 12), 9)` et `xxh64_int64_udf('uccle_idempotence')` et vérifier leurs valeurs numériques exactes non nulles.
+4. **`tests/global_arc/anti_deadlock/test_GLOBAL_ARC_39_no_sql_in_callbacks.py` (`[21/250L | def=1/1]`)** :
+   - Étendre l'audit anti-deadlock au-delà de `mixin_tt_valhalla_client.py` pour inspecter par AST les callbacks HTTP Valhalla exécutés dans les pools de threads (`call_valhalla_matrix_batch` dans `core/utils/execution/exec_batch_runner.py`, `_call_valhalla_sparse_batch` dans `core/logic_route_valhalla_sparse_res11.py`, `_call_valhalla_macro_batch` et `_probe_single_parent_route` dans `core/logic_probe_regional_macro_routes.py`), en vérifiant qu'aucun n'invoque `.execute(` ou `.sql(`.
+5. **`tests/reg/filtering/test_REG_PLC_QUAL_01_confidence.py` (`[25/250L | def=1/1]`)** :
+   - Valider le double seuil complet de `[REG-PLC-QUAL-01]` piloté par `config/csv/filter_entity_store_cfg.csv` : seuil standard `0.70` (`cafe` à `0.90` survit, `cafe` à `0.55` est éliminé) ET seuil médical/petite enfance abaissé `0.50` (`pharmacy` / `hospital` à `0.55` survit, mais à `0.40` est éliminé).
+
+---
+
+## 2. Plan d'Édition Chirurgical In-Place & Budgets Fractals (`[META-BUDGET-PREFLIGHT]`)
+
+| Fichier | Action | Budget Actuel (`NL/MAXL \| def`) | Budget Cible Projeté | Détail de l'Édition In-Place |
+| :--- | :--- | :--- | :--- | :--- |
+| `core/utils/logging/cli_dag_audit_lines.py` | MODIFY | `83/350L \| def=2/4` | `~84/350L \| def=2/4` | Ajouter `root_logger.setLevel(logging.INFO)` dans `setup_run_logger(run_dir)`. `# VERSION ID: 06`. |
+| `core/utils/logging/parquet_telemetry_sink.py` | MODIFY | `166/350L \| def=4/4` | `166/350L \| def=4/4` | Dans `ParquetRunEventHandler.emit`, remplacer `clean_msg.startswith("✅ [")` par `clean_msg.startswith(("▶ [", "✅ ["))`. `# VERSION ID: 02`. |
+| `tests/conftest.py` | MODIFY | `53/60L \| def=2/-` | `~57/60L \| def=2/-` | `LOAD spatial;` rapide avec fallback `INSTALL spatial;` unique + `Path(tempfile.gettempdir()) / "geo_etl_test_override"` par défaut dans `get_mock_config`. `# VERSION ID: 47`. |
+| `tests/global_arc/dag_dispatcher/mixin_dag_dispatcher.py` | MODIFY | `15/250L \| def=1/-` | `~42/250L \| def=2/-` | Ajouter un context manager `patch_dag_executor_import(self, mock_exec_module)` patchant `"core.utils.dag.dag_dispatcher_runner.importlib.import_module"` et nettoyant en `finally:` les handlers `FileHandler`/`ParquetRunEventHandler` de `logging.getLogger()` + `_SINK_STATE["run_dir"] = None`. `# VERSION ID: 02`. |
+| `tests/global_arc/dag_dispatcher/test_GLOBAL_ARC_35_dag_fail_fast.py` | MODIFY | `30/250L \| def=1/1` | `~30/250L \| def=1/1` | Utiliser `"core.utils.dag.dag_dispatcher_runner.importlib.import_module"` et le nettoyage hermétique de `DagDispatcherSuiteMixin`. `# VERSION ID: 02`. |
+| `tests/global_arc/dag_dispatcher/test_GLOBAL_ARC_35_dag_orchestration.py` | MODIFY | `32/250L \| def=1/1` | `~32/250L \| def=1/1` | Utiliser `"core.utils.dag.dag_dispatcher_runner.importlib.import_module"` et le nettoyage hermétique de `DagDispatcherSuiteMixin`. `# VERSION ID: 02`. |
+| `tests/global_arc/dag_dispatcher/test_GLOBAL_CFG_02_stage_skipping.py` | MODIFY | `34/250L \| def=1/1` | `~34/250L \| def=1/1` | Utiliser `"core.utils.dag.dag_dispatcher_runner.importlib.import_module"` et le nettoyage hermétique de `DagDispatcherSuiteMixin`. `# VERSION ID: 04`. |
+| `tests/tool/devex_cli/test_DEVEX_01_override_generation.py` | MODIFY | `79/250L \| def=1/1` | `~79/250L \| def=1/1` | Remplacer `time.sleep(1.1)` par `override_b = override_b.rename(override_dir / "ISO_20261020000000_override.ini")`. `# VERSION ID: 03`. |
+| `tests/tool/night_auditor/test_TOOL_DEVEX_04_export_codebase_modes.py` | MODIFY | `83/250L \| def=1/1` | `~80/250L \| def=1/1` | Diriger `export_codebase(ver, inc_str="core/engine.py", out_path=str(self.tmp_path / ...))` vers `self.tmp_path` (zéro écriture dans `tmp/`). `# VERSION ID: 09`. |
+| `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py` | MODIFY | `92/250L \| def=1/1` | `~85/250L \| def=1/1` | Retirer `sync_repo_tree()` sur `Path(".")` et les appels redondants déjà couverts par `run_workspace_audit(root_dir=Path("."), clean_stray=False) == 0`. `# VERSION ID: 08`. |
+| `tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py` | MODIFY | `173/250L \| def=1/1` | `~170/250L \| def=1/1` | Retirer l'appel redondant `init_telemetry_db(r_dir)` après `setup_run_logger(r_dir)` et retirer `sync_repo_tree()` sur `Path(".")` en lisant `Path("tmp/repo_tree.txt")`. `# VERSION ID: 05`. |
+| `tests/global_arc/empty_parquet/test_GLOBAL_ARC_38_empty_parquet_resilience.py` | MODIFY | `14/250L \| def=1/1` | `~28/250L \| def=1/1` | Tester un Parquet 0-ligne avec `geometry` dégradée en `BLOB` (`True`) + rejet `TypeError` si une colonne non-géométrique (`h3_cell`) est dégradée en `VARCHAR`. `# VERSION ID: 02`. |
+| `tests/reg/ingest_and_divisions/test_GLOBAL_CFG_01_gtfs_dict_parsing.py` | MODIFY | `16/250L \| def=1/1` | `~26/250L \| def=1/1` | Valider `self.config["global.gtfs_folders"]` (`STIB`, `TEC`, `DE_LIJN`, `SNCB`), `transit_route_types` et `h3_resolutions` via `load_config`. `# VERSION ID: 02`. |
+| `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_29_udf_idempotence.py` | MODIFY | `21/250L \| def=1/1` | `~32/250L \| def=1/1` | Exécuter et vérifier `h3_latlng_to_cell_udf`, `h3_to_parent_macro` et `xxh64_int64_udf` après double enregistrement. `# VERSION ID: 06`. |
+| `tests/global_arc/anti_deadlock/test_GLOBAL_ARC_39_no_sql_in_callbacks.py` | MODIFY | `21/250L \| def=1/1` | `~45/250L \| def=1/1` | Auditer par AST `call_valhalla_matrix_batch`, `_call_valhalla_sparse_batch`, `_call_valhalla_macro_batch` et `_probe_single_parent_route` en plus de `mixin_tt_valhalla_client.py`. `# VERSION ID: 05`. |
+| `tests/reg/filtering/test_REG_PLC_QUAL_01_confidence.py` | MODIFY | `25/250L \| def=1/1` | `~38/250L \| def=1/1` | Tester le double seuil `[REG-PLC-QUAL-01]` (`0.70` standard vs `0.50` médical/petite enfance `pharmacy`/`hospital`). `# VERSION ID: 09`. |
+
+---
+
+## 3. Protocole d'Exécution & Tollgate QA Obligatoire (`make check-q` + Tests Isolés + Profilage `--durations=15`)
+
+1. **Édition Directe In-Place** :
+   - Applique directement sur le disque dans `/app` les modifications des 16 fichiers ci-dessus sans aucun placeholder ni troncature, en incrémentant leur `# VERSION ID: XX`.
+   - Vérifie qu'aucun fichier de test ne dépasse `212/250L` (`0 NEAR >= 85%`) et que `tests/conftest.py <= 60L`.
+
+2. **Tollgate Formel `[META-BUDGET-PREFLIGHT]`** :
+   - Exécute :
      ```bash
-     : > "${STEP_DIR}/inv_thinking.log" && : > "${STEP_DIR}/inv_raw.log" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && rm -f "${STEP_DIR}/final_report.md" && python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_INV
+     python tools/sync_headers.py && make tree && make budget && make check-q
      ```
-   - Avant `update-state ... --status RUNNING_RUN` et `make agy-run`, supprimer `final_report.md` et remettre à zéro (`0` octet) in-place `run_thinking.log` et `run_raw.log` :
+   - Vérifie l'obtention de `4/4 OK` (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`) et `Total OVER: 0 | NEAR >= 85%: 0`.
+
+3. **Validation de l'Hermétisme en Exécution Isolée & Profilage `--durations=15`** :
+   - Exécute isolément les 5 tests corrigés (et vérifie l'ensemble des 108 fichiers de test en isolation) :
      ```bash
-     rm -f "${STEP_DIR}/final_report.md" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_RUN
+     pytest -p no:sugar -q tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py
+     pytest -p no:sugar -q tests/global_arc/scale_up/test_GLOBAL_ARC_46_no_psutil_telemetry.py
+     pytest -p no:sugar -q tests/global_arc/dag_dispatcher/test_GLOBAL_ARC_35_dag_fail_fast.py
+     pytest -p no:sugar -q tests/global_arc/dag_dispatcher/test_GLOBAL_ARC_35_dag_orchestration.py
+     pytest -p no:sugar -q tests/global_arc/dag_dispatcher/test_GLOBAL_CFG_02_stage_skipping.py
      ```
+   - Exécute le profilage complet de la suite :
+     ```bash
+     pytest -p no:sugar -q --durations=15 tests/
+     ```
+   - Vérifie via `git status --short` et `python tools/audit_workspace.py` que l'exécution de `pytest` ne produit aucune dérive `[REPO TREE DRIFT]` ni aucun fichier résiduel dans `data/`, `config/`, `override/` ou `tmp/`.
 
-#### B. `tools/agy_run.py` (`# VERSION ID: 14` -> `15`, `<= 209/250L`)
-1. Dans `run_pty_session()` :
-   - Ne créer `tmp/agy_logs` que si `log_file is None or raw_log_file is None` (aucune écriture ni pollution dans `tmp/agy_logs/` lorsque `log_file` et `raw_log_file` ciblent la capsule batch).
-   - Dès la résolution de `log_path` et `raw_log_path`, créer leurs répertoires parents et tronquer immédiatement les deux fichiers à `0` octet (`log_path.write_text("", encoding="utf-8"); raw_log_path.write_text("", encoding="utf-8")`).
-   - Calculer `log_rel` et `raw_rel` via `os.path.abspath` (sans `.resolve()` afin de ne jamais déréférencer un symlink tel que `/datadisk`).
-   - Ouvrir `log_path` et `raw_log_path` en mode `"a"` (`O_APPEND` après troncature initiale à `0` octet) dans le bloc `with open(log_path, "a", encoding="utf-8") as log_f, open(raw_log_path, "a", encoding="utf-8") as raw_f:` afin que tous les flux bruts et filtrés soient écrits séquentiellement en fin de fichier sans collision d'offset.
+4. **Livrable de Clôture Obligatoire** :
+   - Rédige le rapport structuré `tmp/audit_report_audit_suite_tests_couverture_et_rapidite.md` (avec en-tête HTML 2 lignes `<!-- tmp/audit_report_audit_suite_tests_couverture_et_rapidite.md -->` / `<!-- VERSION ID: 01 -->`) documentant :
+     - La cause racine et la résolution des 5 dépendances d'ordre d'exécution (`test_TOOL_DEVEX_06`, `test_GLOBAL_ARC_46`, et les 3 tests `dag_dispatcher`),
+     - Le tableau comparatif `--durations=15` Avant / Après optimisation,
+     - Le détail des 5 tests renforcés *in-place*,
+     - Le tableau des budgets fractals `[NL/MAXL | def=N/MAX]` et le statut `4/4 OK` de `make check-q`.
 
-#### C. `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`# VERSION ID: 20` -> `21`, `11/45L`)
-- Mettre à jour la description SSOT pour documenter :
-  - le provisionnement initial vierge (`0` octet) des 4 journaux d'exécution (`inv_raw.log`, `inv_thinking.log`, `run_raw.log`, `run_thinking.log`) dans chaque `<step_dir>/` dès `make batch-plan` (`STEP_LOG_FILES`) ;
-  - la remise à zéro in-place (`: >`) avant `RUNNING_INV` et `RUNNING_RUN` dans `run_batch.sh` ;
-  - la troncature initiale à `0` octet et l'alimentation directe en mode append (`O_APPEND`) des journaux cibles par `tools/agy_run.py` sans transit ni pollution depuis `tmp/agy_logs/`.
-
-#### D. `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` (`# VERSION ID: 04` -> `05`, `<= 205/250L`, `1 def test_*`)
-- Enrichir *in-place* `test_TOOL_DEVEX_04_batch_scheduler_and_log_overrides` pour vérifier :
-  1. Dès `tool.plan_batch("11,02")`, l'existence des 4 fichiers `STEP_LOG_FILES` (`inv_raw.log`, `inv_thinking.log`, `run_raw.log`, `run_thinking.log`) dans chaque `<step_dir>/` avec une taille strictement égale à `0` octet (`st_size == 0`).
-  2. La présence dans `run_batch.sh` des remises à zéro `: > "${STEP_DIR}/inv_thinking.log" && : > "${STEP_DIR}/inv_raw.log" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log"` avant `RUNNING_INV` et `: > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log"` avant `RUNNING_RUN`.
-  3. L'écrasement à `0` octet de tout contenu résiduel préalable dans `c_log` / `c_raw` lors de l'appel à `run_pty_session(..., log_file=c_log, raw_log_file=c_raw)`, l'absence de création de fichiers `.log` parasites dans `sim_root / "tmp/agy_logs"`, et la présence de `=== [TÉLÉMÉTRIE FIN]` en toute fin de `c_log`.
-
-### 4. Séquence de Validation & Clôture
-1. Exécuter `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK` : `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`, `Total OVER: 0 | NEAR >= 85%: 0`).
-2. Vérifier empiriquement via `make capsule-inspect` l'intégrité de la dernière Time Capsule.
-3. Persister le rapport de clôture dans `tmp/audit_report_init_logs_vierges_capsule_batch.md` (avec en-tête 2 lignes `<!-- tmp/audit_report_init_logs_vierges_capsule_batch.md -->` / `<!-- VERSION ID: 01 -->`) et écrire le bloc `=== RAPPORT DE CLÔTURE ===` dans `{LOG_FILE}`.
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 
 ================================================================================
-🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — OM 99, OM 10, LOT 19, LOT 18, LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — OM 12, OM 99, OM 10, LOT 19, LOT 18, LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
 ================================================================================
 Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes et le contrôle QA global (`4/4 OK`) :
 
 | OM | Périmètre | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Livrable de Clôture |
 | :--- | :--- | :--- | :--- | :--- |
+| **`audit_suite_tests_couverture_et_rapidite`** | `core/utils/logging/cli_dag_audit_lines.py` + `core/utils/logging/parquet_telemetry_sink.py` + `tests/conftest.py` + `tests/global_arc/**` + `tests/reg/**` + `tests/tool/**` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `pytest -p no:sugar -q tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py && pytest -p no:sugar -q --durations=15 tests/` | Exécution isolée 108/108 OK + Profilage `--durations=15` Avant/Après + `tmp/audit_report_audit_suite_tests_couverture_et_rapidite.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`init_logs_vierges_capsule_batch`** | `tools/batch_scheduler.py` + `tools/agy_run.py` + `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml` + `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="TOOL_DEVEX_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `make capsule-inspect` + `tmp/audit_report_init_logs_vierges_capsule_batch.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`ajouter_parametre_model_batch_scheduler`** | `tools/batch_scheduler.py` + `makefiles/01_pipeline_devex.mk` + `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml` + `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="TOOL_DEVEX_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `make capsule-inspect` + `tmp/audit_report_ajouter_parametre_model_batch_scheduler.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`enrichir_batch_tail_tableau_etat_parquet`** | `makefiles/01_pipeline_devex.mk` + `tools/batch_scheduler.py` + `tools/agy_run.py` + `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml` + `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="TOOL_DEVEX_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `make batch-status` + `timeout 2 make batch-tail \|\| true` + `make capsule-inspect` + `tmp/audit_report_enrichir_batch_tail_tableau_etat_parquet.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |

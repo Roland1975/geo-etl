@@ -1,5 +1,5 @@
 # core/utils/logging/parquet_telemetry_sink.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from datetime import datetime, timezone
 import logging
@@ -161,6 +161,6 @@ class ParquetRunEventHandler(logging.Handler):
                 or "ETL DAG PIPELINE FINISHED" in clean_msg
                 or "ETL PIPELINE ABORTED" in clean_msg
                 or "[TELEMETRY SUMMARY]" in clean_msg
-                or clean_msg.startswith("✅ [")
+                or clean_msg.startswith(("▶ [", "✅ ["))
             )
             flush_telemetry_parquets(force=should_flush)
