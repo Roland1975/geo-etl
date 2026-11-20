@@ -1,5 +1,5 @@
 # core/logic_snap_facade_entities_res12.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import logging
 import multiprocessing
@@ -49,15 +49,18 @@ class SnapFacadeEntitiesRes12Processor(
 ):
     """
     [REG-SUPER-01], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31],
-    [GLOBAL-ARC-37], [GLOBAL-ARC-43], [GLOBAL-ARC-44], [GLOBAL-ARC-48], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
+    [GLOBAL-ARC-37], [GLOBAL-ARC-42], [GLOBAL-ARC-43], [GLOBAL-ARC-44], [GLOBAL-ARC-48], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
     Data-Driven Spawn LPT h3_res8 1-M Facade Linker, BOSA Door Reconciliation, Anti-Clone Residential Lock
     & 3D Floor Cascade Engine.
     """
 
     def __init__(
-        self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
+        self,
+        conn: duckdb.DuckDBPyConnection,
+        config: Optional[Dict[str, Any]] = None,
+        load_spatial: bool = True,
     ) -> None:
-        super().__init__(conn, config=config, load_spatial=True)
+        super().__init__(conn, config=config, load_spatial=load_spatial)
 
     def _create_all_empty_outputs(
         self,
@@ -128,7 +131,7 @@ class SnapFacadeEntitiesRes12Processor(
             SnapFacadeEntitiesRes12Processor.register_street_lexical_macro(
                 conn_w, config, "snap_facade_entities_res12"
             )
-            worker_proc = SnapFacadeEntitiesRes12Processor(conn_w, config=config)
+            worker_proc = SnapFacadeEntitiesRes12Processor(conn_w, config=config, load_spatial=False)
             worker_proc._build_transit_and_land_use_links(flt_tables, magnets_src_expr=magnets_expr, batch_r8=batch_r8)
             worker_proc._build_buildings_addresses_and_pois_links(flt_tables, ent_bld_expr, batch_r8=batch_r8)
             for sub_name, _, sel_from_clause in _CHUNK_TABLES:
@@ -234,7 +237,8 @@ class SnapFacadeEntitiesRes12Processor(
                 mag_pq = root_tmp / "prepped_road_magnets.parquet"
                 rg = int(self.config["global.parquet_row_group_size"])
                 self.conn.execute(
-                    f"COPY tmp_road_magnets TO '{mag_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg})"
+                    f"COPY (SELECT * FROM tmp_road_magnets ORDER BY h3_res8 ASC, h3_res9 ASC, h3_res12 ASC) "
+                    f"TO '{mag_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg})"
                 )
                 logger.info(
                     f"       -> LPT Work-Stealing [snap_facade_entities_res12]: {len(r8_cells)} h3_res8 blocks in {len(batches)} micro-batches across {pool_workers} workers"

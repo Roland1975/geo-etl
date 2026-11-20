@@ -1,5 +1,5 @@
 # core/logic_route_valhalla_sparse_res11.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import logging
@@ -15,6 +15,7 @@ from core.udfs.udfs_matrix import _h3_int_to_parent
 from core.utils.utils_execution import (
     ProgressTracker,
     call_valhalla_matrix_batch,
+    get_thread_valhalla_session,
     heartbeat_monitor,
     log_perf,
     write_valhalla_chunk_parquet,
@@ -227,35 +228,44 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
                 max_inflight = io_workers * 4
                 task_iter = iter(enumerate(tasks_spec))
                 pending: Set[Any] = set()
-                with ThreadPoolExecutor(max_workers=io_workers) as pool:
-                    while True:
-                        while len(pending) < max_inflight:
-                            nxt = next(task_iter, None)
-                            if nxt is None:
-                                break
-                            idx, (m, s_list, t_list) = nxt
-                            pending.add(
-                                pool.submit(
-                                    self._call_valhalla_sparse_batch,
-                                    api_urls, m, s_list, t_list, timeout_s, src_step, tgt_step, idx,
-                                )
-                            )
-                        if not pending:
-                            break
-                        done, pending = wait(pending, return_when=FIRST_COMPLETED)
-                        for f in done:
-                            rows = f.result()
-                            tracker.step(1)
-                            if rows:
-                                row_buf.extend(rows)
-                                if len(row_buf) >= flush_min_rows:
-                                    self._write_sparse_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size)
-                                    chunk_idx += 1
-                                    row_buf.clear()
-                    if row_buf:
-                        self._write_sparse_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size)
-                        chunk_idx += 1
-                        row_buf.clear()
+                try:
+                    with ThreadPoolExecutor(max_workers=io_workers) as pool:
+                        try:
+                            while True:
+                                while len(pending) < max_inflight:
+                                    nxt = next(task_iter, None)
+                                    if nxt is None:
+                                        break
+                                    idx, (m, s_list, t_list) = nxt
+                                    pending.add(
+                                        pool.submit(
+                                            self._call_valhalla_sparse_batch,
+                                            api_urls, m, s_list, t_list, timeout_s, src_step, tgt_step, idx,
+                                        )
+                                    )
+                                if not pending:
+                                    break
+                                done, pending = wait(pending, return_when=FIRST_COMPLETED)
+                                for f in done:
+                                    rows = f.result()
+                                    tracker.step(1)
+                                    if rows:
+                                        row_buf.extend(rows)
+                                        if len(row_buf) >= flush_min_rows:
+                                            self._write_sparse_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size)
+                                            chunk_idx += 1
+                                            row_buf.clear()
+                            if row_buf:
+                                self._write_sparse_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size)
+                                chunk_idx += 1
+                                row_buf.clear()
+                        except Exception as e:
+                            for pf in pending:
+                                pf.cancel()
+                            pool.shutdown(wait=False, cancel_futures=True)
+                            raise RuntimeError(f"[GLOBAL-ARC-27] Critical Error in Sparse Valhalla Worker: {e}") from e
+                finally:
+                    get_thread_valhalla_session(close_all=True)
         self._last_valhalla_http_sec = round(max(0.0, time.time() - t_http_start), 2)
         t0 = log_perf("35.2 Parallel Sparse Valhalla /sources_to_targets", t0, "route_valhalla_sparse_res11", conn=self.conn)
 

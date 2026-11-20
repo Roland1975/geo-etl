@@ -1,5 +1,5 @@
 # core/logic_probe_regional_macro_routes.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import logging
@@ -97,13 +97,17 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
                 json={"locations": locs, "costing": "multimodal", "date_time": {"type": 1, "value": transit_dt}},
                 timeout=timeout_sec,
             )
-            if r_auto.status_code == 200:
-                s_auto = r_auto.json().get("trip", {}).get("summary", {})
-                t_auto = int(round(float(s_auto.get("time", 0) or 0)))
-                d_auto_m = int(round(float(s_auto.get("length", 0.0) or 0.0) * 1000.0)) or max(1000, int(round(t_auto * 9.7)))
-                t_tc = int(round(float(r_tc.json().get("trip", {}).get("summary", {}).get("time", 0) or 0))) if r_tc.status_code == 200 else 0
-                if t_auto > 0:
-                    return (p_res9, t_tc, t_auto, round(t_tc / float(t_auto), 2) if t_tc > 0 else 0.0, d_auto_m)
+            try:
+                if r_auto.status_code == 200:
+                    s_auto = r_auto.json().get("trip", {}).get("summary", {})
+                    t_auto = int(round(float(s_auto.get("time", 0) or 0)))
+                    d_auto_m = int(round(float(s_auto.get("length", 0.0) or 0.0) * 1000.0)) or max(1000, int(round(t_auto * 9.7)))
+                    t_tc = int(round(float(r_tc.json().get("trip", {}).get("summary", {}).get("time", 0) or 0))) if r_tc.status_code == 200 else 0
+                    if t_auto > 0:
+                        return (p_res9, t_tc, t_auto, round(t_tc / float(t_auto), 2) if t_tc > 0 else 0.0, d_auto_m)
+            finally:
+                r_auto.close()
+                r_tc.close()
         except requests.RequestException:
             return None
         return None
@@ -219,39 +223,48 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
             max_inflight = io_workers * 4
             mat_iter, prb_iter = iter(enumerate(tasks_spec)), iter(enumerate(probe_origins))
             all_futs: Dict[Any, str] = {}
-            with ThreadPoolExecutor(max_workers=io_workers) as pool:
-                while True:
-                    while len(all_futs) < max_inflight:
-                        nxt_m = next(mat_iter, None)
-                        if nxt_m is not None:
-                            idx, (m, s_list, t_list) = nxt_m
-                            all_futs[pool.submit(self._call_valhalla_macro_batch, api_urls, m, s_list, t_list, timeout_s, src_step, tgt_step, idx)] = "mat"
-                            continue
-                        nxt_p = next(prb_iter, None)
-                        if nxt_p is not None:
-                            idx, orig = nxt_p
-                            all_futs[pool.submit(self._probe_single_parent_route, api_urls[idx % len(api_urls)], f"{ref_d}T{ref_t}", orig, *hub_by_r9.get(orig[0], (hub_lat, hub_lon)), timeout_s)] = "probe"
-                            continue
-                        break
-                    if not all_futs:
-                        break
-                    done, _ = wait(all_futs, return_when=FIRST_COMPLETED)
-                    for f in done:
-                        kind, res = all_futs.pop(f), f.result()
-                        tracker.step(1)
-                        if kind == "mat" and res:
-                            row_buf.extend(res)
-                            if len(row_buf) >= flush_min_rows:
-                                self._write_macro_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size)
-                                chunk_idx += 1
-                                row_buf.clear()
-                        elif kind == "probe" and res is not None:
-                            for child_r9 in fanout_by_rep.get(res[0], [res[0]]):
-                                tc_routes.append((child_r9, res[1], res[2], res[3], res[4]))
-                if row_buf:
-                    self._write_macro_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size)
-                    chunk_idx += 1
-                    row_buf.clear()
+            try:
+                with ThreadPoolExecutor(max_workers=io_workers) as pool:
+                    try:
+                        while True:
+                            while len(all_futs) < max_inflight:
+                                nxt_m = next(mat_iter, None)
+                                if nxt_m is not None:
+                                    idx, (m, s_list, t_list) = nxt_m
+                                    all_futs[pool.submit(self._call_valhalla_macro_batch, api_urls, m, s_list, t_list, timeout_s, src_step, tgt_step, idx)] = "mat"
+                                    continue
+                                nxt_p = next(prb_iter, None)
+                                if nxt_p is not None:
+                                    idx, orig = nxt_p
+                                    all_futs[pool.submit(self._probe_single_parent_route, api_urls[idx % len(api_urls)], f"{ref_d}T{ref_t}", orig, *hub_by_r9.get(orig[0], (hub_lat, hub_lon)), timeout_s)] = "probe"
+                                    continue
+                                break
+                            if not all_futs:
+                                break
+                            done, _ = wait(all_futs, return_when=FIRST_COMPLETED)
+                            for f in done:
+                                kind, res = all_futs.pop(f), f.result()
+                                tracker.step(1)
+                                if kind == "mat" and res:
+                                    row_buf.extend(res)
+                                    if len(row_buf) >= flush_min_rows:
+                                        self._write_macro_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size)
+                                        chunk_idx += 1
+                                        row_buf.clear()
+                                elif kind == "probe" and res is not None:
+                                    for child_r9 in fanout_by_rep.get(res[0], [res[0]]):
+                                        tc_routes.append((child_r9, res[1], res[2], res[3], res[4]))
+                        if row_buf:
+                            self._write_macro_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size)
+                            chunk_idx += 1
+                            row_buf.clear()
+                    except Exception as e:
+                        for pf in all_futs:
+                            pf.cancel()
+                        pool.shutdown(wait=False, cancel_futures=True)
+                        raise RuntimeError(f"[GLOBAL-ARC-27] Critical Error in Macro Valhalla Worker: {e}") from e
+            finally:
+                get_thread_valhalla_session(close_all=True)
         t0 = log_perf("36.2 Parallel Macro Matrix & Multimodal /route Probes", t0, "probe_regional_macro_routes", conn=self.conn)
 
         with heartbeat_monitor("36.3 Finalize Macro Edges & Transit Hub Probes", "probe_regional_macro_routes"):

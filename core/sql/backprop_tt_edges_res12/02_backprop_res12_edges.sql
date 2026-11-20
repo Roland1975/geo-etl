@@ -1,5 +1,5 @@
 -- core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql
--- VERSION ID: 03
+-- VERSION ID: 04
 -- [REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Vectorized Res 11/9 -> Res 12 backpropagation, ONEWAY penalty & transit synthesis.
 
 CREATE OR REPLACE TEMP TABLE tmp_bp_res11_edges AS
@@ -88,3 +88,4 @@ FROM ranked_res12
 WHERE travel_time_sec <= tuple_mode_max_s OR slug_rk <= tuple_knn_quota
 GROUP BY 1, 2, 3
 ORDER BY origin_res12 ASC, target_res12 ASC, mode ASC;
+DROP TABLE IF EXISTS tmp_bp_enriched_targets; DROP TABLE IF EXISTS tmp_bp_target_nodes; DROP TABLE IF EXISTS tmp_bp_tuple_quotas; DROP TABLE IF EXISTS tmp_bp_origin_stop_access; DROP TABLE IF EXISTS tmp_bp_origins_r11;

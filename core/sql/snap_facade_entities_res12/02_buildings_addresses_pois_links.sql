@@ -1,43 +1,42 @@
 -- core/sql/snap_facade_entities_res12/02_buildings_addresses_pois_links.sql
--- VERSION ID: 03
--- [REG-SUPER-01] Worker-scoped master buildings, BOSA door reconciliation (via_facade + direct_pt) & 3-source active building links.
+-- VERSION ID: 04
+-- [REG-SUPER-01] & [GLOBAL-ARC-51] Worker-scoped master buildings, BOSA door reconciliation (via_facade + direct_pt) & 3-source active building links.
 
 CREATE OR REPLACE TEMP TABLE tmp_master_buildings AS
 WITH active_ids AS (SELECT DISTINCT {flt_bld_id_expr}::VARCHAR AS active_entity_id FROM {flt_bld_expr} WHERE {bld_enabled_sql} AND {halo_r8_filter})
-SELECT {ent_bld_id_expr}::VARCHAR AS entity_id, COALESCE(b.has_name, FALSE)::BOOLEAN AS has_name,
-    COALESCE(NULLIF(TRIM(CAST(b.misc.subtype AS VARCHAR)), ''), 'unclassified') AS raw_subtype, COALESCE(NULLIF(TRIM(CAST(b.misc.class AS VARCHAR)), ''), 'unclassified') AS raw_class,
-    {bld_name_fr_expr} AS name_fr, {bld_name_nl_expr} AS name_nl, {bld_height_expr} AS raw_height_m, {bld_floors_expr} AS raw_floors,
-    b.h3_cell::BIGINT AS h3_r9, ({bld_owner_r8_filter})::BOOLEAN AS is_owner_r8, b.geometry::GEOMETRY('EPSG:3812') AS geometry,
-    ST_Boundary(ST_SimplifyPreserveTopology(b.geometry, {bld_boundary_simplify_tol_m})) AS boundary_geom,
-    ST_Centroid(b.geometry) AS centroid_3812, ST_X(ST_Centroid(b.geometry)) AS cx, ST_Y(ST_Centroid(b.geometry)) AS cy, ST_Area(b.geometry)::DOUBLE AS area_2d_m2,
+SELECT {ent_bld_id_expr}::VARCHAR AS entity_id, COALESCE(b.has_name, FALSE)::BOOLEAN AS has_name, COALESCE(NULLIF(TRIM(CAST(b.misc.subtype AS VARCHAR)), ''), 'unclassified') AS raw_subtype, COALESCE(NULLIF(TRIM(CAST(b.misc.class AS VARCHAR)), ''), 'unclassified') AS raw_class,
+    {bld_name_fr_expr} AS name_fr, {bld_name_nl_expr} AS name_nl, {bld_height_expr} AS raw_height_m, {bld_floors_expr} AS raw_floors, b.h3_cell::BIGINT AS h3_r9, ({bld_owner_r8_filter})::BOOLEAN AS is_owner_r8, b.geometry::GEOMETRY('EPSG:3812') AS geometry,
+    ST_Boundary(ST_SimplifyPreserveTopology(b.geometry, {bld_boundary_simplify_tol_m})) AS boundary_geom, ST_Centroid(b.geometry) AS centroid_3812, ST_X(ST_Centroid(b.geometry)) AS cx, ST_Y(ST_Centroid(b.geometry)) AS cy, ST_Area(b.geometry)::DOUBLE AS area_2d_m2,
     ST_XMin(b.geometry) AS xmin, ST_XMax(b.geometry) AS xmax, ST_YMin(b.geometry) AS ymin, ST_YMax(b.geometry) AS ymax
 FROM {ent_bld_expr} b JOIN active_ids a ON {ent_bld_id_expr}::VARCHAR = a.active_entity_id WHERE b.geometry IS NOT NULL AND ST_IsEmpty(b.geometry) = FALSE AND {bld_halo_r8_filter}
 QUALIFY row_number() OVER (PARTITION BY {ent_bld_id_expr} ORDER BY ST_Area(b.geometry) DESC, b.h3_cell ASC) = 1;
-
+CREATE OR REPLACE TEMP TABLE tmp_addr_bld AS
+WITH raw_addr AS (
+    SELECT {addr_id_expr}::VARCHAR AS entity_id, {addr_street_fr_expr} AS street_fr, {addr_street_nl_expr} AS street_nl, norm_lex({addr_street_fr_expr}) AS a_norm_fr, norm_lex({addr_street_nl_expr}) AS a_norm_nl, NULLIF(TRIM(CAST(misc.number AS VARCHAR)), '') AS house_number, NULLIF(TRIM(CAST(misc.unit AS VARCHAR)), '') AS unit,
+        (NULLIF(TRIM(CAST(misc.unit AS VARCHAR)), '') IS NOT NULL) AS has_u, NULLIF(REGEXP_REPLACE(COALESCE(CAST(misc.postcode AS VARCHAR), ''), '^[A-Za-z\-\s]+', ''), '') AS postcode, h3_cell::BIGINT AS h3_r9, ST_Centroid(geometry) AS pt_3812, ST_X(ST_Centroid(geometry)) AS ax, ST_Y(ST_Centroid(geometry)) AS ay
+    FROM {flt_addr_expr} WHERE {addr_enabled_sql} AND geometry IS NOT NULL AND {owner_r8_filter}
+), u_pts AS (SELECT ax, ay, has_u, FIRST(pt_3812) AS pt_3812, CAST(FLOOR(ax / 250.0) AS BIGINT) AS gx FROM raw_addr GROUP BY 1, 2, 3),
+b_grid AS (SELECT entity_id, geometry, xmin, xmax, ymin, ymax, unnest(range(CAST(FLOOR((xmin - {addr_via_bld_max_dist_m}) / 250.0) AS BIGINT), CAST(FLOOR((xmax + {addr_via_bld_max_dist_m}) / 250.0) AS BIGINT) + 1)) AS gx FROM tmp_master_buildings),
+pt_bld AS (
+    SELECT u.ax, u.ay, u.has_u, b.entity_id AS building_id, ROUND(ST_Distance(u.pt_3812, b.geometry), 2) AS addr_to_bld_m
+    FROM u_pts u LEFT JOIN b_grid b ON u.gx = b.gx AND u.ax >= b.xmin - {addr_via_bld_max_dist_m} AND u.ax <= b.xmax + {addr_via_bld_max_dist_m} AND u.ay >= b.ymin - {addr_via_bld_max_dist_m} AND u.ay <= b.ymax + {addr_via_bld_max_dist_m} AND ST_DWithin(u.pt_3812, b.geometry, CASE WHEN u.has_u THEN {addr_via_bld_max_dist_m} ELSE {addr_to_bld_max_dist_m} END)
+    QUALIFY row_number() OVER (PARTITION BY u.ax, u.ay, u.has_u ORDER BY (ST_Distance(u.pt_3812, b.geometry) <= {addr_to_bld_max_dist_m}) DESC, ST_Distance(u.pt_3812, b.geometry) ASC NULLS LAST, b.entity_id ASC) = 1
+)
+SELECT a.*, pb.building_id, pb.addr_to_bld_m FROM raw_addr a LEFT JOIN pt_bld pb ON a.ax = pb.ax AND a.ay = pb.ay AND a.has_u = pb.has_u;
 CREATE OR REPLACE TEMP TABLE tmp_bld_magnet_dists AS
+WITH addr_blds AS (SELECT DISTINCT building_id, TRUE AS has_addr FROM tmp_addr_bld WHERE building_id IS NOT NULL),
+b_scope AS (SELECT b.*, CASE WHEN ab.has_addr THEN {bld_bbox_pad_m} ELSE {bld_snap_max_dist_m} END AS eff_pad_m FROM tmp_master_buildings b LEFT JOIN addr_blds ab ON b.entity_id = ab.building_id WHERE b.is_owner_r8 OR ab.has_addr)
 SELECT b.entity_id, b.is_owner_r8, m.magnet_id, m.segment_id, m.h3_res12, m.h3_res11, m.h3_res9, m.street_fr, m.street_nl, m.street_norm_fr, m.street_norm_nl, m.all_norms_fr, m.all_norms_nl, ST_ClosestPoint(b.boundary_geom, m.pt_0d_3812) AS facade_pt_3812,
     ROUND(SQRT((b.cx - m.x_3812)*(b.cx - m.x_3812) + (b.cy - m.y_3812)*(b.cy - m.y_3812)), 2)::DOUBLE AS dist_centroid_m, ROUND(ST_Distance(b.boundary_geom, m.pt_0d_3812), 2)::DOUBLE AS dist_facade_m
-FROM tmp_master_buildings b JOIN tmp_mag_ring9 m ON b.h3_r9 = m.ring_r9
-WHERE m.x_3812 >= b.xmin - {bld_bbox_pad_m} AND m.x_3812 <= b.xmax + {bld_bbox_pad_m} AND m.y_3812 >= b.ymin - {bld_bbox_pad_m} AND m.y_3812 <= b.ymax + {bld_bbox_pad_m} AND ST_DWithin(b.boundary_geom, m.pt_0d_3812, {bld_bbox_pad_m});
-
+FROM b_scope b JOIN tmp_mag_ring9 m ON b.h3_r9 = m.ring_r9 WHERE m.x_3812 >= b.xmin - b.eff_pad_m AND m.x_3812 <= b.xmax + b.eff_pad_m AND m.y_3812 >= b.ymin - b.eff_pad_m AND m.y_3812 <= b.ymax + b.eff_pad_m AND ST_DWithin(b.boundary_geom, m.pt_0d_3812, b.eff_pad_m);
 CREATE OR REPLACE TEMP TABLE tmp_addr_magnet_links AS
-WITH raw_addr AS (
-    SELECT {addr_id_expr}::VARCHAR AS entity_id, {addr_street_fr_expr} AS street_fr, {addr_street_nl_expr} AS street_nl, norm_lex({addr_street_fr_expr}) AS a_norm_fr, norm_lex({addr_street_nl_expr}) AS a_norm_nl,
-        NULLIF(TRIM(CAST(misc.number AS VARCHAR)), '') AS house_number, NULLIF(TRIM(CAST(misc.unit AS VARCHAR)), '') AS unit, NULLIF(REGEXP_REPLACE(COALESCE(CAST(misc.postcode AS VARCHAR), ''), '^[A-Za-z\-\s]+', ''), '') AS postcode,
-        h3_cell::BIGINT AS h3_r9, ST_Centroid(geometry) AS pt_3812, ST_X(ST_Centroid(geometry)) AS ax, ST_Y(ST_Centroid(geometry)) AS ay
-    FROM {flt_addr_expr} WHERE {addr_enabled_sql} AND geometry IS NOT NULL AND {owner_r8_filter}
-), addr_bld AS (
-    SELECT a.*, b.entity_id AS building_id, ROUND(ST_Distance(a.pt_3812, b.geometry), 2) AS addr_to_bld_m
-    FROM raw_addr a LEFT JOIN tmp_master_buildings b ON a.ax >= b.xmin - {addr_via_bld_max_dist_m} AND a.ax <= b.xmax + {addr_via_bld_max_dist_m} AND a.ay >= b.ymin - {addr_via_bld_max_dist_m} AND a.ay <= b.ymax + {addr_via_bld_max_dist_m}
-     AND ST_DWithin(a.pt_3812, b.geometry, CASE WHEN a.unit IS NOT NULL THEN {addr_via_bld_max_dist_m} ELSE {addr_to_bld_max_dist_m} END)
-    QUALIFY row_number() OVER (PARTITION BY a.entity_id ORDER BY (ST_Distance(a.pt_3812, b.geometry) <= {addr_to_bld_max_dist_m}) DESC, ST_Distance(a.pt_3812, b.geometry) ASC NULLS LAST, b.entity_id ASC) = 1
-), via_facade AS (
+WITH via_facade AS (
     SELECT ab.entity_id AS addr_id, bm.magnet_id, bm.h3_res12, bm.h3_res11, bm.h3_res9, bm.segment_id, bm.dist_centroid_m AS bld_cent_dist_m, bm.dist_facade_m AS bld_facade_dist_m,
         ((ab.a_norm_fr != '' AND (list_contains(bm.all_norms_fr, ab.a_norm_fr) OR list_contains(bm.all_norms_nl, ab.a_norm_fr))) OR (ab.a_norm_nl != '' AND (list_contains(bm.all_norms_nl, ab.a_norm_nl) OR list_contains(bm.all_norms_fr, ab.a_norm_nl)))) AS is_same_st
-    FROM addr_bld ab JOIN tmp_bld_magnet_dists bm ON ab.building_id = bm.entity_id
+    FROM tmp_addr_bld ab JOIN tmp_bld_magnet_dists bm ON ab.building_id = bm.entity_id
     WHERE bm.dist_facade_m <= {addr_via_bld_max_dist_m} OR (bm.dist_facade_m <= {addr_snap_max_dist_m} AND ((ab.a_norm_fr != '' AND (list_contains(bm.all_norms_fr, ab.a_norm_fr) OR list_contains(bm.all_norms_nl, ab.a_norm_fr))) OR (ab.a_norm_nl != '' AND (list_contains(bm.all_norms_nl, ab.a_norm_nl) OR list_contains(bm.all_norms_fr, ab.a_norm_nl)))))
     QUALIFY row_number() OVER (PARTITION BY ab.entity_id ORDER BY is_same_st DESC, bm.dist_facade_m ASC, ST_Distance(ab.pt_3812, bm.facade_pt_3812) ASC, bm.h3_res12 ASC, bm.segment_id ASC) = 1
-), orphan_addr AS (SELECT ab.* FROM addr_bld ab LEFT JOIN via_facade vf ON ab.entity_id = vf.addr_id WHERE vf.magnet_id IS NULL),
+), orphan_addr AS (SELECT ab.* FROM tmp_addr_bld ab LEFT JOIN via_facade vf ON ab.entity_id = vf.addr_id WHERE vf.magnet_id IS NULL),
 direct_pt AS (
     SELECT oa.entity_id AS addr_id, m.magnet_id, m.h3_res12, m.h3_res11, m.h3_res9, m.segment_id, ROUND(ST_Distance(oa.pt_3812, m.pt_0d_3812), 2) AS direct_dist_m,
         ((oa.a_norm_fr != '' AND (list_contains(m.all_norms_fr, oa.a_norm_fr) OR list_contains(m.all_norms_nl, oa.a_norm_fr))) OR (oa.a_norm_nl != '' AND (list_contains(m.all_norms_nl, oa.a_norm_nl) OR list_contains(m.all_norms_fr, oa.a_norm_nl)))) AS is_same_st
@@ -47,22 +46,21 @@ direct_pt AS (
 SELECT ab.entity_id, ab.street_fr, ab.street_nl, ab.house_number, ab.unit, ab.postcode, ab.h3_r9, ab.building_id,
     COALESCE(vf.magnet_id, dp.magnet_id) AS magnet_id, COALESCE(vf.segment_id, dp.segment_id) AS segment_id, COALESCE(vf.h3_res12, dp.h3_res12) AS h3_res12, COALESCE(vf.h3_res11, dp.h3_res11) AS h3_res11, COALESCE(vf.h3_res9, dp.h3_res9) AS h3_res9,
     COALESCE(dp.direct_dist_m, vf.bld_cent_dist_m)::DOUBLE AS dist_centroid_m, COALESCE(vf.bld_facade_dist_m, dp.direct_dist_m)::DOUBLE AS dist_facade_m
-FROM addr_bld ab LEFT JOIN via_facade vf ON ab.entity_id = vf.addr_id LEFT JOIN direct_pt dp ON ab.entity_id = dp.addr_id;
+FROM tmp_addr_bld ab LEFT JOIN via_facade vf ON ab.entity_id = vf.addr_id LEFT JOIN direct_pt dp ON ab.entity_id = dp.addr_id;
 
 CREATE OR REPLACE TEMP TABLE tmp_poi_magnet_links AS
 WITH raw_pois AS (
     SELECT {poi_id_expr}::VARCHAR AS entity_id, COALESCE(has_name, TRUE)::BOOLEAN AS has_name,
         COALESCE(NULLIF(TRIM(CAST(misc.basic_category AS VARCHAR)), ''), 'unclassified') AS primary_cat, COALESCE(NULLIF(TRIM(CAST(misc.category AS VARCHAR)), ''), 'unclassified') AS secondary_cat,
         {poi_name_fr_expr} AS name_fr, {poi_name_nl_expr} AS name_nl, {poi_brand_expr} AS brand_name, {poi_street_fr_expr} AS raw_st_fr, {poi_street_nl_expr} AS raw_st_nl,
-        norm_lex(regexp_replace(COALESCE({poi_street_fr_expr}, ''), '^\s*[0-9]+[A-Za-z]?\s+|\s+[0-9]+[A-Za-z]?\s*$', '', 'g')) AS p_norm_fr,
-        norm_lex(regexp_replace(COALESCE({poi_street_nl_expr}, ''), '^\s*[0-9]+[A-Za-z]?\s+|\s+[0-9]+[A-Za-z]?\s*$', '', 'g')) AS p_norm_nl,
-        NULLIF(regexp_extract(COALESCE({poi_street_fr_expr}, ''), '(?:^|\s)([0-9]+[A-Za-z]?)(?:\s|$)', 1), '') AS house_number,
-        NULLIF(REGEXP_REPLACE(COALESCE(CAST(misc.postcode AS VARCHAR), ''), '^[A-Za-z\-\s]+', ''), '') AS postcode,
-        h3_cell::BIGINT AS h3_r9, ST_Centroid(geometry) AS pt_3812, ST_X(ST_Centroid(geometry)) AS px, ST_Y(ST_Centroid(geometry)) AS py
+        norm_lex(regexp_replace(COALESCE({poi_street_fr_expr}, ''), '^\s*[0-9]+[A-Za-z]?\s+|\s+[0-9]+[A-Za-z]?\s*$', '', 'g')) AS p_norm_fr, norm_lex(regexp_replace(COALESCE({poi_street_nl_expr}, ''), '^\s*[0-9]+[A-Za-z]?\s+|\s+[0-9]+[A-Za-z]?\s*$', '', 'g')) AS p_norm_nl,
+        NULLIF(regexp_extract(COALESCE({poi_street_fr_expr}, ''), '(?:^|\s)([0-9]+[A-Za-z]?)(?:\s|$)', 1), '') AS house_number, NULLIF(REGEXP_REPLACE(COALESCE(CAST(misc.postcode AS VARCHAR), ''), '^[A-Za-z\-\s]+', ''), '') AS postcode,
+        h3_cell::BIGINT AS h3_r9, ST_Centroid(geometry) AS pt_3812, ST_X(ST_Centroid(geometry)) AS px, ST_Y(ST_Centroid(geometry)) AS py, CAST(FLOOR(ST_X(ST_Centroid(geometry)) / 250.0) AS BIGINT) AS gx
     FROM {flt_poi_expr} WHERE {poi_enabled_sql} AND geometry IS NOT NULL AND {owner_r8_filter}
-), poi_bld AS (
+), b_grid_p AS (SELECT entity_id, geometry, xmin, xmax, ymin, ymax, unnest(range(CAST(FLOOR((xmin - {poi_to_bld_max_dist_m}) / 250.0) AS BIGINT), CAST(FLOOR((xmax + {poi_to_bld_max_dist_m}) / 250.0) AS BIGINT) + 1)) AS gx FROM tmp_master_buildings),
+poi_bld AS (
     SELECT p.entity_id AS poi_id, b.entity_id AS building_id, ROUND(ST_Distance(p.pt_3812, b.geometry), 2) AS bld_dist_m
-    FROM raw_pois p JOIN tmp_master_buildings b ON p.px >= b.xmin - {poi_to_bld_max_dist_m} AND p.px <= b.xmax + {poi_to_bld_max_dist_m} AND p.py >= b.ymin - {poi_to_bld_max_dist_m} AND p.py <= b.ymax + {poi_to_bld_max_dist_m} AND ST_DWithin(p.pt_3812, b.geometry, {poi_to_bld_max_dist_m})
+    FROM raw_pois p JOIN b_grid_p b ON p.gx = b.gx AND p.px >= b.xmin - {poi_to_bld_max_dist_m} AND p.px <= b.xmax + {poi_to_bld_max_dist_m} AND p.py >= b.ymin - {poi_to_bld_max_dist_m} AND p.py <= b.ymax + {poi_to_bld_max_dist_m} AND ST_DWithin(p.pt_3812, b.geometry, {poi_to_bld_max_dist_m})
     QUALIFY row_number() OVER (PARTITION BY p.entity_id ORDER BY ST_Distance(p.pt_3812, b.geometry) ASC, b.entity_id ASC) = 1
 )
 SELECT p.entity_id, p.has_name, p.primary_cat, p.secondary_cat, p.brand_name, LOWER(REGEXP_REPLACE('poi_' || p.primary_cat || '__' || p.secondary_cat, '[^a-zA-Z0-9_]+', '_', 'g'))::VARCHAR AS tuple_slug,
@@ -94,3 +92,4 @@ SELECT COALESCE(a.entity_id, f.entity_id) AS entity_id, COALESCE(a.act_seg_id, f
     COALESCE(a.act_fr, f.fb_fr) AS street_fr, COALESCE(a.act_nl, f.fb_nl) AS street_nl, COALESCE(a.act_cent_m, f.fb_cent_m)::DOUBLE AS dist_centroid_m, COALESCE(a.act_fac_m, f.fb_fac_m)::DOUBLE AS dist_facade_m,
     COALESCE(a.best_src_prio, 3)::SMALLINT AS best_src_prio, COALESCE(a.n_door_links, 0)::INTEGER AS n_door_links
 FROM act a FULL OUTER JOIN fb f ON a.entity_id = f.entity_id;
+DROP TABLE IF EXISTS tmp_addr_bld; DROP TABLE IF EXISTS tmp_bld_magnet_dists; DROP TABLE IF EXISTS tmp_mag_ring9;

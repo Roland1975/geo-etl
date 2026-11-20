@@ -1,5 +1,5 @@
 # core/utils/execution/exec_batch_runner.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
@@ -13,16 +13,34 @@ from requests.adapters import HTTPAdapter
 
 logger = logging.getLogger(__name__)
 _THREAD_LOCAL = threading.local()
+_SESSION_LOCK = threading.Lock()
+_ACTIVE_SESSIONS: List[requests.Session] = []
 
 
-def get_thread_valhalla_session(pool_size: int = 8) -> requests.Session:
-    """[REG-VAL-05] Returns a thread-local Keep-Alive requests.Session mounted with HTTPAdapter."""
+def get_thread_valhalla_session(pool_size: int = 8, close_all: bool = False) -> requests.Session:
+    """[REG-VAL-05] & [GLOBAL-ARC-23] Returns a thread-local Keep-Alive requests.Session or closes all tracked sessions."""
     sess: Optional[requests.Session] = getattr(_THREAD_LOCAL, "valhalla_session", None)
-    if sess is None:
+    if close_all:
+        with _SESSION_LOCK:
+            for s in _ACTIVE_SESSIONS:
+                s.close()
+                setattr(s, "_closed", True)
+            _ACTIVE_SESSIONS.clear()
+        if hasattr(_THREAD_LOCAL, "valhalla_session"):
+            delattr(_THREAD_LOCAL, "valhalla_session")
+        if sess is None:
+            sess = requests.Session()
+            sess.close()
+            setattr(sess, "_closed", True)
+        return sess
+    if sess is None or getattr(sess, "_closed", False):
         sess = requests.Session()
         adapter = HTTPAdapter(pool_connections=pool_size, pool_maxsize=pool_size)
         sess.mount("http://", adapter)
         sess.mount("https://", adapter)
+        setattr(sess, "_closed", False)
+        with _SESSION_LOCK:
+            _ACTIVE_SESSIONS.append(sess)
         _THREAD_LOCAL.valhalla_session = sess
     return sess
 
@@ -31,27 +49,30 @@ def execute_concurrent_batch(
     tasks: List[Tuple[Callable, Tuple, str]], max_workers: int
 ) -> int:
     total_saved = 0
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        futures_map = {
-            executor.submit(func, *args): task_name for func, args, task_name in tasks
-        }
-        for future in as_completed(futures_map):
-            task_name = futures_map[future]
-            try:
-                total_saved += future.result()
-            except Exception as e:
-                logger.error(f"Critical failure while processing task '{task_name}': {str(e)}")
-                logger.warning(
-                    "🚨 [GLOBAL-ARC-27] Cancelling pending threads to prevent cascading OOM..."
-                )
-                for f in futures_map.keys():
-                    f.cancel()
-                executor.shutdown(wait=False, cancel_futures=True)
-                if isinstance(e, ValueError):
-                    raise ValueError(f"[GLOBAL-ARC-27] {e}") from e
-                raise RuntimeError(
-                    f"[GLOBAL-ARC-27] Critical failure while processing task '{task_name}': {e}"
-                ) from e
+    try:
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures_map = {
+                executor.submit(func, *args): task_name for func, args, task_name in tasks
+            }
+            for future in as_completed(futures_map):
+                task_name = futures_map[future]
+                try:
+                    total_saved += future.result()
+                except Exception as e:
+                    logger.error(f"Critical failure while processing task '{task_name}': {str(e)}")
+                    logger.warning(
+                        "🚨 [GLOBAL-ARC-27] Cancelling pending threads to prevent cascading OOM..."
+                    )
+                    for f in futures_map.keys():
+                        f.cancel()
+                    executor.shutdown(wait=False, cancel_futures=True)
+                    if isinstance(e, ValueError):
+                        raise ValueError(f"[GLOBAL-ARC-27] {e}") from e
+                    raise RuntimeError(
+                        f"[GLOBAL-ARC-27] Critical failure while processing task '{task_name}': {e}"
+                    ) from e
+    finally:
+        get_thread_valhalla_session(close_all=True)
     return total_saved
 
 
@@ -108,9 +129,12 @@ def call_valhalla_matrix_batch(
                 target_url = urls[(sub_idx + attempt) % len(urls)]
                 try:
                     resp = session.post(f"{target_url}/sources_to_targets", json=payload, timeout=timeout_sec)
-                    if resp.status_code == 200:
-                        matrix = resp.json().get("sources_to_targets", [])
-                        break
+                    try:
+                        if resp.status_code == 200:
+                            matrix = resp.json().get("sources_to_targets", [])
+                            break
+                    finally:
+                        resp.close()
                 except requests.RequestException as req_err:
                     logger.debug(f"[REG-VAL-05] Valhalla endpoint {target_url} skipped ({mode}): {req_err}")
             sub_idx += 1

@@ -1,8 +1,8 @@
 # docs/v1.59/yaml/pipeline/snap_facade_entities_res12.yaml
-# VERSION ID: 02
+# VERSION ID: 03
 document:
   title: "GEO ETL Pipeline - Snap Facade Entities Res 12 (Spawn LPT 1-M Facade Snapping & BOSA 3D Cascade)"
-  description: "Rattachement de façade 1-M Data-Driven (config/csv/facade_snapping_cfg.csv) distribué en ProcessPoolExecutor('spawn') par micro-lots LPT h3_res8, réconciliation ADDRESS -> BUILDING -> Aimant, verrou résidentiel BOSA anti-clonage POI -> BUILDING, déflation AGGREGATE_BY_HOUSE_NUMBER de super_magnet_features, agrégats magnet_bosa_stats_res12, cascade 3D building_3d_bosa_res12 et rapport d'audit Parquet-First -> ASCII [REG-SUPER-01] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-37] [GLOBAL-ARC-43] [GLOBAL-ARC-44] [GLOBAL-ARC-48] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
+  description: "Rattachement de façade 1-M Data-Driven (config/csv/facade_snapping_cfg.csv) distribué en ProcessPoolExecutor('spawn') par micro-lots LPT h3_res8, réconciliation ADDRESS -> BUILDING -> Aimant, verrou résidentiel BOSA anti-clonage POI -> BUILDING, déflation AGGREGATE_BY_HOUSE_NUMBER de super_magnet_features, agrégats magnet_bosa_stats_res12, cascade 3D building_3d_bosa_res12 et rapport d'audit Parquet-First -> ASCII [REG-SUPER-01] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-37] [GLOBAL-ARC-42] [GLOBAL-ARC-43] [GLOBAL-ARC-44] [GLOBAL-ARC-48] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
 
 steps:
   - id: "snap_facade_entities_res12"

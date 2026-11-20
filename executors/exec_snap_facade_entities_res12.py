@@ -1,5 +1,5 @@
 # executors/exec_snap_facade_entities_res12.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 class SnapFacadeEntitiesRes12Executor(BaseExecutor):
     """
-    [REG-SUPER-01], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-43] & [GLOBAL-ARC-50]
+    [REG-SUPER-01], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-42], [GLOBAL-ARC-43] & [GLOBAL-ARC-50]
     DAG Stage 19: Spawn LPT h3_res8 1-M Facade Snapping, BOSA Anti-Clone Lock & 3D Floor Cascade.
     """
 

@@ -1,5 +1,5 @@
 -- core/sql/compute_tt_matrix_res12/02_tt_matrix_and_edges.sql
--- VERSION ID: 11
+-- VERSION ID: 12
 -- [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Zero-HTTP SQL entity deduplication, ranking, Hansen gravity & walk circuity.
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_all_edges AS
@@ -89,4 +89,6 @@ grav AS (SELECT origin_res12, SUM(entity_weight * EXP(-{hansen_beta} * tt_sec)):
 SELECT m.h3_res12 AS origin_res12,
     ROUND(COALESCE(c.circuity_walk, {default_circ_walk}), 3)::DOUBLE AS circuity_walk,
     ROUND(COALESCE(g.gravity_food_walk, 0.0), 3)::DOUBLE AS gravity_food_walk
-FROM tmp_tt_road_magnets m LEFT JOIN circ c ON m.h3_res12 = c.origin_res12 LEFT JOIN grav g ON m.h3_res12 = g.origin_res12;
+FROM tmp_tt_road_magnets m LEFT JOIN circ c ON m.h3_res12 = c.origin_res12 LEFT JOIN grav g ON m.h3_res12 = g.origin_res12
+WHERE m.h3_res12 IN (SELECT DISTINCT origin_res12 FROM tmp_tt_all_edges);
+DROP TABLE IF EXISTS tmp_tt_entity_targets;

@@ -1,9 +1,10 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_48_spawn_pools_enforcement.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import ast
 from pathlib import Path
 
+from core.base_mapreduce_processor import BaseMapReduceProcessor
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
 from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin
 
@@ -49,3 +50,12 @@ class TestGlobalArc48SpawnPoolsEnforcement(ScaleUpSuiteMixin, BaseGeoETLTest):
             assert "self.run_spawn_process_pool(" in clean_content
             assert "init_worker_connection(" in clean_content
             assert "def _process_chunk" in clean_content and "self._process_chunk" in clean_content
+
+        mr_proc = BaseMapReduceProcessor(self.db, config=self.config, load_spatial=False)
+        items = list(range(5000))
+        batches, max_w = mr_proc.compute_batches(
+            items, is_io_bound=False, use_batch_limit=False, micro_batch_size=4
+        )
+        assert len(batches) == max_w * 4
+        assert batches[0][0] == 0 and batches[1][0] == 1
+        assert sum(len(b) for b in batches) == 5000

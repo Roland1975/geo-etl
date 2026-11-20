@@ -1,5 +1,5 @@
 -- core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql
--- VERSION ID: 07
+-- VERSION ID: 08
 -- [REG-VAL-05], [REG-VAL-08] & [GLOBAL-ARC-50] Pivots all 75 columns of res12_tt_matrix across Levels 0..3 and 4 ratio families.
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_pivot_aux AS
@@ -60,9 +60,9 @@ SELECT origin_res12 AS h3_res12,
     MAX(travel_time_sec) FILTER (WHERE mode = 'bicycle' AND cat_key = 'nms_n3_urban_core_hub' AND rk = 1) AS n3_uc_bk1,
     MAX(travel_time_sec) FILTER (WHERE mode = 'transit' AND cat_key = 'nms_n3_urban_core_hub' AND rk = 1) AS n3_uc_tc1
 FROM tmp_tt_entity_ranked GROUP BY 1;
-
+DROP TABLE IF EXISTS tmp_tt_all_edges; DROP TABLE IF EXISTS tmp_tt_entity_ranked;
 CREATE OR REPLACE TABLE {output_table_name} AS
-WITH active_magnets AS (SELECT m.* FROM tmp_tt_road_magnets m WHERE m.h3_res12 IN (SELECT DISTINCT origin_res12 FROM tmp_tt_all_edges)),
+WITH active_magnets AS (SELECT m.* FROM tmp_tt_road_magnets m WHERE m.h3_res12 IN (SELECT origin_res12 FROM tmp_tt_gravity_circuity)),
 probes_dedup AS (SELECT parent_res9, MIN(tc_vs_car_ratio)::DOUBLE AS tc_vs_car_ratio FROM {probes_expr} GROUP BY 1)
 SELECT m.h3_res12::BIGINT AS h3_res12, m.h3_res9::BIGINT AS h3_res9, m.street_fr::VARCHAR AS street_fr, m.road_class::VARCHAR AS road_class, m.dist_to_parent_anchor_m::DOUBLE AS dist_to_parent_anchor_m,
     p.pk_tt1::SMALLINT AS tt1_park_walk_s, COALESCE(p.pk_tt2, p.pk_tt1)::SMALLINT AS tt2_park_walk_s, GREATEST(0, COALESCE(p.pk_tt3 - p.pk_tt1, p.pk_tt2 - p.pk_tt1, 0))::SMALLINT AS delta_tt3_tt1_park_walk_s, LEAST(p.pk_tt1, COALESCE(p.pk_tc1, p.pk_tt1))::SMALLINT AS tt1_park_transit_s,
@@ -94,4 +94,4 @@ SELECT m.h3_res12::BIGINT AS h3_res12, m.h3_res9::BIGINT AS h3_res9, m.street_fr
     ROUND(COALESCE(m.gravity_scale_ratio_n1_n2, 0.0), 3)::DOUBLE AS gravity_scale_ratio_n1_n2, ROUND(COALESCE(m.gravity_scale_ratio_n2_n3, 0.0), 3)::DOUBLE AS gravity_scale_ratio_n2_n3
 FROM active_magnets m LEFT JOIN tmp_tt_pivot_aux p ON m.h3_res12 = p.h3_res12
 LEFT JOIN tmp_tt_gravity_circuity gc ON m.h3_res12 = gc.origin_res12 LEFT JOIN probes_dedup pr ON m.h3_res9 = pr.parent_res9 ORDER BY m.h3_res12 ASC;
-DROP TABLE IF EXISTS tmp_tt_all_edges; DROP TABLE IF EXISTS tmp_tt_entity_ranked; DROP TABLE IF EXISTS tmp_tt_gravity_circuity; DROP TABLE IF EXISTS tmp_tt_entity_targets;
+DROP TABLE IF EXISTS tmp_tt_gravity_circuity; DROP TABLE IF EXISTS tmp_tt_origins_r11;
