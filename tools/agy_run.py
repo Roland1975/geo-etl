@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # tools/agy_run.py
-# VERSION ID: 13
+# VERSION ID: 14
 """Non-interactive PTY runner for Antigravity CLI (`agy --dangerously-skip-permissions`)."""
 
 import argparse, fcntl, os, pty, re, select, shutil, signal, struct, subprocess, sys, termios, time
@@ -16,7 +16,13 @@ DEFAULT_AGY_MODEL, DEFAULT_AGY_EFFORT = "gemini-4-argon-high", "high"
 DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT, MAX_AUTO_CONTINUATIONS = 1800.0, 14400.0, 3
 VALID_EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 _VER_DIR_RE, _MODEL_ACTIVITY_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$"), re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Generating|Working)\b|esc to cancel")
+_CUSTOM_BRIEF_RE = re.compile(r"(^[^\n]*DÉBUT ZONE CUSTOM : MISSION BRIEF[^\n]*\n)([\s\S]*?)(^[^\n]*FIN ZONE CUSTOM : MISSION BRIEF[^\n]*)", re.MULTILINE)
 clean_ansi, extract_clean_turn_lines = NightPtyFilterMixin.clean_ansi, NightPtyFilterMixin.extract_clean_turn_lines
+
+def purge_custom_mission_brief(prompt_initio_path: Path) -> None:
+    if not prompt_initio_path.is_file(): return
+    raw = prompt_initio_path.read_text(encoding="utf-8"); purged = _CUSTOM_BRIEF_RE.sub(r"\1\n\3", raw)
+    if purged != raw: prompt_initio_path.write_text(purged, encoding="utf-8")
 
 def install_sighup_shield() -> None:
     if hasattr(signal, "SIGHUP"): signal.signal(signal.SIGHUP, signal.SIG_IGN)
@@ -80,14 +86,14 @@ def _is_mission_deliverable_ready(mode: str, om_slug: str, root_dir: Path, versi
     sep_idx = log_txt.find("=================================\n")
     body_txt = log_txt[sep_idx + 34 :] if sep_idx >= 0 else log_txt
     if mode == "inv":
-        p_init = root_dir / f"docs/v{version}/prompt_initio.txt"
-        return (p_init.is_file() and p_init.stat().st_size > 0 and p_init.stat().st_mtime >= session_start_epoch - 1.0) or ("[TÉLÉMÉTRIE FIN]" in body_txt)
+        p_init = root_dir / f"docs/v{version}/prompt_initio.txt"; p_txt = p_init.read_text(encoding="utf-8") if p_init.is_file() else ""
+        has_brief = bool(m.group(2).strip("=\n\r\t ")) if (m := _CUSTOM_BRIEF_RE.search(p_txt)) is not None else bool(p_txt.strip())
+        return (p_init.is_file() and has_brief and p_init.stat().st_mtime >= session_start_epoch - 1.0) or ("[TÉLÉMÉTRIE FIN]" in body_txt)
     rep_ok = any(p.is_file() and p.stat().st_size > 0 and p.stat().st_mtime >= session_start_epoch - 1.0 for p in (root_dir / f"tmp/audit_report_{om_slug}.md", root_dir / f"tmp/report_{om_slug}.md"))
     return rep_ok and ("=== RAPPORT DE CLÔTURE ===" in body_txt or "[TÉLÉMÉTRIE FIN]" in body_txt)
 
 def _read_until_prompt_ready(master_fd: int, proc: subprocess.Popen[bytes], idle_timeout: float = DEFAULT_IDLE_TIMEOUT, max_timeout: float = DEFAULT_MAX_TIMEOUT, log_handle: Optional[IO[str]] = None, raw_handle: Optional[IO[str]] = None, wait_model_turn: bool = False, wait_full_silence: bool = False, wait_usage_quota: bool = False, prompt_norm: str = "", settle_silence: float = 1.5) -> str:
-    chunks: List[str] = []
-    seen_lines: Set[str] = set()
+    chunks: List[str] = []; seen_lines: Set[str] = set()
     start_ts, last_data_ts, last_bg_active_ts = time.monotonic(), time.monotonic(), 0.0
     activity_seen, post_activity_idx, quiet_target, bg_wakeup_grace = not wait_model_turn, 0, min(settle_silence, idle_timeout * 0.5), min(8.0, idle_timeout * 0.5)
     poll_step = min(0.1, max(0.01, quiet_target * 0.5))
@@ -135,8 +141,9 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     if not clean_slug: raise ValueError("[TOOL-DEVEX-04] --om slug must not be empty.")
     eff_idle, eff_max = resolve_idle_timeout(idle_timeout), resolve_max_timeout(max_timeout)
     resolved_model, resolved_effort = resolve_model_and_effort(model, effort)
-    version, session_start_epoch = detect_latest_version(root_dir / "docs"), time.time()
-    sync_repo_tree(root_dir=root_dir, version=version); (root_dir / "tmp/agy_logs").mkdir(parents=True, exist_ok=True)
+    version = detect_latest_version(root_dir / "docs")
+    if mode == "inv": purge_custom_mission_brief(root_dir / f"docs/v{version}/prompt_initio.txt")
+    session_start_epoch = time.time(); sync_repo_tree(root_dir=root_dir, version=version); (root_dir / "tmp/agy_logs").mkdir(parents=True, exist_ok=True)
     stem_rel = f"tmp/agy_logs/v{version}_{clean_slug}_{mode}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     log_path = (log_file if log_file.is_absolute() else root_dir / log_file) if log_file is not None else (root_dir / f"{stem_rel}.thinking.log")
     raw_log_path = (raw_log_file if raw_log_file.is_absolute() else root_dir / raw_log_file) if raw_log_file is not None else (root_dir / f"{stem_rel}.raw.log")

@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import os, subprocess, sys
 from pathlib import Path
@@ -10,7 +10,7 @@ import yaml
 
 from tests.base_test import BaseGeoETLTest
 from tests.tool.night_auditor.mixin_night_auditor import NightAuditorSuiteMixin
-from tools.agy_run import build_arg_parser, run_pty_session
+from tools.agy_run import _is_mission_deliverable_ready, build_arg_parser, purge_custom_mission_brief, run_pty_session
 from tools.batch_scheduler import BATCH_STATE_SCHEMA, BatchSchedulerTool
 
 
@@ -116,10 +116,17 @@ class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
         assert "env -u MAKEFLAGS -u MFLAGS make agy-run bg=0" in script_txt
         assert "pkill -P $$ 2>/dev/null || true" in script_txt and 'tmp/agy_logs/agy_active.pid' in script_txt
         assert "git reset" not in script_txt and "git checkout" not in script_txt
+        assert 'rm -f "${STEP_DIR}/inv_thinking.log" "${STEP_DIR}/inv_raw.log" && python3 tools/batch_scheduler.py update-state' in script_txt
+        assert 'rm -f "${STEP_DIR}/run_thinking.log" "${STEP_DIR}/run_raw.log" "${STEP_DIR}/final_report.md" && python3 tools/batch_scheduler.py update-state' in script_txt
         assert 'log_file="${STEP_DIR}/inv_thinking.log"' in script_txt and 'raw_log_file="${STEP_DIR}/inv_raw.log"' in script_txt
         assert 'log_file="${STEP_DIR}/run_thinking.log"' in script_txt and 'raw_log_file="${STEP_DIR}/run_raw.log"' in script_txt
-        mk_txt = (Path(__file__).resolve().parents[3] / "makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
+        repo_root = Path(__file__).resolve().parents[3]
+        mk_txt = (repo_root / "makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
         assert "$(if $(filter 0,$(bg)),,--bg)" in mk_txt and "[bg=0]" in mk_txt
+        assert "batch-status:" in mk_txt and "format_ascii_table" in mk_txt and 'batch-status id="$(id)"' in mk_txt
+        st_res = subprocess.run(["make", "--no-print-directory", "batch-status", f"id={batch_dir.as_posix()}"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        assert "⚪ [BATCH STATUS]" in st_res.stdout and "abc1234" in st_res.stdout
+        assert "| SEQ | ID | SLUG" in st_res.stdout and "| STATUS" in st_res.stdout and "| DURATION_S | COMMIT" in st_res.stdout
 
         # Verify run_batch with resume=True tolerates dirty Git tree and executes script in detached session
         script_p.write_text("#!/usr/bin/env bash\necho \"RESUMED=$BATCH_RESUME REINV=$BATCH_REINV\"\n", encoding="utf-8")
@@ -127,7 +134,28 @@ class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
         rc = tool.run_batch(batch_dir.name, resume=True, reinv=False, bg=False)
         assert rc == 0 and "RESUMED=1 REINV=0" in (batch_dir / "batch_master.log").read_text(encoding="utf-8")
 
-        # 6. Validate --log-file and --raw-log-file overrides in tools/agy_run.py
+        # 6. Validate custom mission brief purge & --log-file / --raw-log-file overrides in tools/agy_run.py
+        p_init = sim_root / "docs/v1.58/prompt_initio.txt"
+        p_init.write_text(
+            "# docs/v1.58/prompt_initio.txt\n# VERSION ID: 60\nHEADER_BLOCK\n"
+            ">>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n================================================================================\n"
+            "OLD_STALE_MISSION_BRIEF_CONTENT\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\nFOOTER_MATRICE_INTACT\n",
+            encoding="utf-8",
+        )
+        c_log = batch_dir / "01__11_audit_resilience_memoire_duckdb_et_concurrence/inv_thinking.log"
+        c_raw = batch_dir / "01__11_audit_resilience_memoire_duckdb_et_concurrence/inv_raw.log"
+        purge_custom_mission_brief(p_init)
+        purged_txt = p_init.read_text(encoding="utf-8")
+        assert "OLD_STALE_MISSION_BRIEF_CONTENT" not in purged_txt
+        assert ">>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]" in purged_txt and "<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]" in purged_txt
+        assert "HEADER_BLOCK" in purged_txt and "FOOTER_MATRICE_INTACT" in purged_txt
+        assert not _is_mission_deliverable_ready("inv", "slug_test", sim_root, "1.58", c_log, 0.0)
+
+        p_init.write_text(
+            "# docs/v1.58/prompt_initio.txt\n# VERSION ID: 60\nHEADER_BLOCK\n"
+            ">>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\nSECOND_STALE_BRIEF_CONTENT\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\nFOOTER_MATRICE_INTACT\n",
+            encoding="utf-8",
+        )
         parsed = build_arg_parser().parse_args(["inv", "--om", "slug_test", "--draft-file", "d.md", "--log-file", "custom/inv_thinking.log", "--raw-log-file", "custom/inv_raw.log"])
         assert parsed.log_file == "custom/inv_thinking.log" and parsed.raw_log_file == "custom/inv_raw.log"
         mock_cli = (
@@ -138,8 +166,7 @@ class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
             "        if '/usage' in ln: sys.stdout.write('Models & Quota\\nQuota: 99%\\nesc Close'); sys.stdout.flush()\n"
             "        elif '/exit' in ln: break\n        elif ln: sys.stdout.write('○ Thought for 1s\\n[TÉLÉMÉTRIE FIN]\\n? for shortcuts'); sys.stdout.flush()\n"
         )
-        c_log = batch_dir / "01__11_audit_resilience_memoire_duckdb_et_concurrence/inv_thinking.log"
-        c_raw = batch_dir / "01__11_audit_resilience_memoire_duckdb_et_concurrence/inv_raw.log"
         out_log = run_pty_session("inv", "audit_resilience_memoire_duckdb_et_concurrence", draft_file=m11, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.15, max_timeout=10.0, log_file=c_log, raw_log_file=c_raw)
         assert out_log == c_log and c_log.is_file() and c_raw.is_file()
+        assert "SECOND_STALE_BRIEF_CONTENT" not in p_init.read_text(encoding="utf-8")
         assert f"LOG=data/batches/{batch_dir.name}/01__11_audit_resilience_memoire_duckdb_et_concurrence/inv_thinking.log" in c_log.read_text(encoding="utf-8")

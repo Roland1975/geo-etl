@@ -1,7 +1,7 @@
 # makefiles/01_pipeline_devex.mk
-# VERSION ID: 14
+# VERSION ID: 15
 
-.PHONY: etl activate view night-audit om-agy agy-inv agy-run agy-tail agy-stop batch-plan batch-run batch-tail
+.PHONY: etl activate view night-audit om-agy agy-inv agy-run agy-tail agy-stop batch-plan batch-run batch-status batch-tail
 
 etl:
 	@echo "=================================================="
@@ -142,18 +142,29 @@ batch-run:
 	fi
 	@python3 tools/batch_scheduler.py run --id "$(id)" $(if $(filter 1,$(resume)),--resume,) $(if $(filter 1,$(reinv)),--reinv,) $(if $(filter 0,$(bg)),,--bg)
 
+batch-status:
+	@python3 -c 'import os, sys; from pathlib import Path; import pyarrow.parquet as pq; from core.utils.utils_stats import format_ascii_table; \
+raw = "$(id)".strip(); base = Path("data/batches"); \
+cands = ([Path(raw)] if Path(raw).is_dir() else ([base / raw] if (base / raw).is_dir() else [])) if raw else sorted([d for d in base.glob("ISO_*_lot*") if d.is_dir()]); \
+(print(f"⚪ [BATCH STATUS] No batch directory found (id={raw!r})." if raw else "⚪ [BATCH STATUS] No batch found in data/batches/ISO_*_lot*.") or sys.exit(0)) if not cands else None; \
+bdir = cands[-1]; alive_pid = None; pfs = (bdir / "batch.pid",) if raw else (bdir / "batch.pid", base / "batch_active.pid"); \
+[alive_pid := int(txt) for pf in pfs if alive_pid is None and pf.is_file() and (txt := pf.read_text(encoding="utf-8", errors="replace").strip()).isdigit() and not os.system(f"kill -0 {txt} 2>/dev/null")]; \
+print(f"🟢 [BATCH STATUS] Active batch runner PID={alive_pid} (RUNNING)" if alive_pid else f"⚪ [BATCH STATUS] Batch {bdir.name} (IDLE / FINISHED)"); \
+sp = bdir / "batch_state.parquet"; \
+rows = pq.read_table(sp).to_pylist() if sp.is_file() else []; \
+headers = ("SEQ", "ID", "SLUG", "STATUS", "STARTED_AT", "ENDED_AT", "DURATION_S", "COMMIT", "EXIT"); \
+t_rows = [(str(r["seq"]), str(r["source_id"]), str(r["slug"]), str(r["status"]), str(r["started_at"]), str(r["ended_at"]), "%.2f" % float(r["duration_s"]), str(r["commit_sha"]), str(r["exit_code"])) for r in rows]; \
+print(format_ascii_table(headers, t_rows)) if sp.is_file() else print(f"⚠️ No batch_state.parquet found in {bdir.as_posix()}")'
+
 batch-tail:
-	@if [ -f data/batches/batch_active.pid ]; then \
-		PID=$$(cat data/batches/batch_active.pid 2>/dev/null | tr -d '[:space:]'); \
-		if [ -n "$$PID" ] && kill -0 "$$PID" 2>/dev/null; then \
-			echo "🟢 [BATCH STATUS] Active batch runner PID=$$PID (RUNNING)"; \
-		else \
-			echo "⚪ [BATCH STATUS] Last recorded PID=$$PID (FINISHED / NOT RUNNING)"; \
-		fi; \
+	@$(MAKE) --no-print-directory batch-status id="$(id)"
+	@if [ -n "$(id)" ]; then \
+		if [ -f "$(id)/batch_master.log" ]; then LATEST="$(id)/batch_master.log"; \
+		elif [ -f "data/batches/$(id)/batch_master.log" ]; then LATEST="data/batches/$(id)/batch_master.log"; \
+		else LATEST=""; fi; \
 	else \
-		echo "⚪ [BATCH STATUS] No data/batches/batch_active.pid file found"; \
+		LATEST=$$(ls -1t data/batches/ISO_*/batch_master.log 2>/dev/null | head -n 1); \
 	fi; \
-	LATEST=$$(ls -1t data/batches/ISO_*/batch_master.log 2>/dev/null | head -n 1); \
 	if [ -z "$$LATEST" ]; then \
 		echo "❌ No batch_master.log found in data/batches/ISO_*/batch_master.log"; exit 1; \
 	fi; \
