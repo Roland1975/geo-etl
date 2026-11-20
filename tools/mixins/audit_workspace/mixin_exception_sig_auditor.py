@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_exception_sig_auditor.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import ast
 import csv
@@ -13,6 +13,15 @@ from config.settings import load_config
 _INI_TAG_COMMENT_RE = re.compile(r"^\s*[;#]\s*\[(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]")
 _TAG_ID_RE = re.compile(r"\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_-]+)\]")
 _INLINE_SQL_RE = re.compile(r"\b(?:SELECT|WITH|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP\s+)?(?:TABLE|VIEW|MACRO)|INSERT\s+INTO)\b", re.IGNORECASE)
+_HARDCODED_STAGE_IDX_RE = re.compile(
+    r"^(?:\d{2}_(?:ingest_overture_transit|build_entity_store|build_entity_clipped_store|"
+    r"filter_entity_store|build_division_store|build_road_magnets_res12|snap_facade_entities_res12|"
+    r"compute_local_nuisances_res12|build_daas_index_res12|prep_origins_res11|"
+    r"build_pyramid_poles_nms|prep_targets_0d_point|prep_targets_1d_line|"
+    r"prep_targets_2d_single_street|prep_targets_2d_multi_street|route_valhalla_sparse_res11|"
+    r"probe_regional_macro_routes|backprop_tt_edges_res12|compute_tt_matrix_res12|"
+    r"build_wide_feature_table_res12)|stage_\d{2})$"
+)
 
 FORBIDDEN_DEFAULT_SIGNATURES: Dict[Tuple[str, str], Tuple[str, ...]] = {
     ("core/udfs/udfs_polyfill_flat.py", "polyfill_wkb_to_flat_arrow_table"): ("target_res", "parent_res"),
@@ -41,7 +50,8 @@ class ExceptionAndSignatureAuditorMixin:
 
     @staticmethod
     def collect_untagged_raises_and_defaults(root_dir: Path, prod_py: List[Path]) -> Tuple[List[str], List[str]]:
-        raise_issues, sig_issues = [], []
+        raise_issues: List[str] = []
+        sig_issues: List[str] = []
         for py_file in prod_py:
             if not py_file.exists():
                 continue
@@ -64,6 +74,8 @@ class ExceptionAndSignatureAuditorMixin:
                         if bad:
                             sig_issues.append(f"{rel}:{node.lineno}: forbidden hardcoded default on {node.name}({', '.join(bad)})")
                 elif isinstance(node, (ast.Constant, ast.JoinedStr)):
+                    if isinstance(node, ast.Constant) and isinstance(node.value, str) and _HARDCODED_STAGE_IDX_RE.match(node.value.strip()):
+                        sig_issues.append(f"[HARDCODED STAGE IDX] {rel}:{node.lineno}: hardcoded stage index literal '{node.value}' forbidden [GLOBAL-ARC-35]")
                     span = (getattr(node, "end_lineno", node.lineno) or node.lineno) - node.lineno + 1
                     if span >= 20:
                         raw_txt = (

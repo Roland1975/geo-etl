@@ -1,5 +1,5 @@
 # makefiles/01_pipeline_devex.mk
-# VERSION ID: 17
+# VERSION ID: 18
 
 .PHONY: etl activate view night-audit om-agy agy-inv agy-run agy-tail agy-stop batch-plan batch-run batch-status batch-tail
 
@@ -106,9 +106,10 @@ agy-tail:
 	else \
 		echo "⚪ [AGY STATUS] No tmp/agy_logs/agy_active.pid file found"; \
 	fi; \
-	LATEST=$$(ls -1t tmp/agy_logs/*.thinking.log 2>/dev/null | head -n 1); \
+	LATEST=$$(for f in $$(ls -1t tmp/agy_logs/*.thinking.log data/batches/ISO_*/*__*/*_thinking.log 2>/dev/null); do [ -s "$$f" ] && echo "$$f" && break; done); \
+	[ -z "$$LATEST" ] && LATEST=$$(ls -1t tmp/agy_logs/*.thinking.log data/batches/ISO_*/*__*/*_thinking.log 2>/dev/null | head -n 1); \
 	if [ -z "$$LATEST" ]; then \
-		echo "❌ No thinking log found in tmp/agy_logs/*.thinking.log"; exit 1; \
+		echo "❌ No thinking log found in tmp/agy_logs/*.thinking.log or data/batches/ISO_*/*__*/*_thinking.log"; exit 1; \
 	fi; \
 	echo "📡 Tailing latest thinking log: $$LATEST (Ctrl+C detaches tail without stopping AGY)"; \
 	tail -f "$$LATEST"
@@ -133,15 +134,15 @@ agy-stop:
 
 batch-plan:
 	@if [ -z "$(ids)" ]; then \
-		echo "❌ Usage: make batch-plan ids=\"01,02\" [runs=\"run1,run2\"] [lot=<N>] [model=gemini-4-argon-high]"; exit 1; \
+		echo "❌ Usage: make batch-plan ids=\"01,02\" [runs=\"run1,run2\"] [lot=<N>] [model=gemini-4-argon-high] [effort=high]"; exit 1; \
 	fi
-	@python3 tools/batch_scheduler.py plan --ids "$(ids)" $(if $(runs),--runs "$(runs)",) $(if $(lot),--lot "$(lot)",) $(if $(model),--model "$(model)",)
+	@python3 tools/batch_scheduler.py plan --ids "$(ids)" $(if $(runs),--runs "$(runs)",) $(if $(lot),--lot "$(lot)",) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",)
 
 batch-run:
 	@if [ -z "$(id)" ]; then \
-		echo "❌ Usage: make batch-run id=<batch_id_or_path> [resume=1] [reinv=1] [bg=0] [model=gemini-4-argon-high]"; exit 1; \
+		echo "❌ Usage: make batch-run id=<batch_id_or_path> [resume=1] [reinv=1] [bg=0] [model=gemini-4-argon-high] [effort=high]"; exit 1; \
 	fi
-	@$(if $(model),BATCH_MODEL="$(model)",) python3 tools/batch_scheduler.py run --id "$(id)" $(if $(filter 1,$(resume)),--resume,) $(if $(filter 1,$(reinv)),--reinv,) $(if $(filter 0,$(bg)),,--bg) $(if $(model),--model "$(model)",)
+	@$(if $(model),BATCH_MODEL="$(model)",) $(if $(effort),BATCH_EFFORT="$(effort)",) python3 tools/batch_scheduler.py run --id "$(id)" $(if $(filter 1,$(resume)),--resume,) $(if $(filter 1,$(reinv)),--reinv,) $(if $(filter 0,$(bg)),,--bg) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",)
 
 batch-status:
 	@python3 -c 'import os, sys; from pathlib import Path; import pyarrow.parquet as pq; from core.utils.utils_stats import format_ascii_table; \

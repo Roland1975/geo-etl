@@ -1,28 +1,24 @@
 #!/usr/bin/env python3
 # tools/agy_run.py
-# VERSION ID: 15
+# VERSION ID: 16
 """Non-interactive PTY runner for Antigravity CLI (`agy --dangerously-skip-permissions`)."""
 
-import argparse, fcntl, os, pty, re, select, shutil, signal, struct, subprocess, sys, termios, time
+import argparse, fcntl, os, pty, re, select, signal, struct, subprocess, sys, termios, time
 from datetime import datetime
 from pathlib import Path
 from typing import IO, List, Optional, Set, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from tools.export_codebase import sync_repo_tree
+from tools.mixins.night_auditor.mixin_night_contract import DEFAULT_AGY_EFFORT, DEFAULT_AGY_MODEL, VALID_EFFORT_LEVELS, _CUSTOM_BRIEF_RE, NightContractMixin
 from tools.mixins.night_auditor.mixin_night_pty_filter import NightPtyFilterMixin
+from tools.mixins.night_auditor.mixin_night_settings import NightSettingsMixin
 
-DEFAULT_AGY_MODEL, DEFAULT_AGY_EFFORT = "gemini-4-argon-high", "high"
 DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT, MAX_AUTO_CONTINUATIONS = 1800.0, 14400.0, 3
-VALID_EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
-_VER_DIR_RE, _MODEL_ACTIVITY_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$"), re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Generating|Working)\b|esc to cancel")
-_CUSTOM_BRIEF_RE = re.compile(r"(^[^\n]*DÉBUT ZONE CUSTOM : MISSION BRIEF[^\n]*\n)([\s\S]*?)(^[^\n]*FIN ZONE CUSTOM : MISSION BRIEF[^\n]*)", re.MULTILINE)
+_VER_DIR_RE, _MODEL_ACTIVITY_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$"), re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Checked|Generating|Working)\b|esc to cancel")
 clean_ansi, extract_clean_turn_lines = NightPtyFilterMixin.clean_ansi, NightPtyFilterMixin.extract_clean_turn_lines
-
-def purge_custom_mission_brief(prompt_initio_path: Path) -> None:
-    if not prompt_initio_path.is_file(): return
-    raw = prompt_initio_path.read_text(encoding="utf-8"); purged = _CUSTOM_BRIEF_RE.sub(r"\1\n\3", raw)
-    if purged != raw: prompt_initio_path.write_text(purged, encoding="utf-8")
+purge_custom_mission_brief, build_consolidated_prompt, _is_mission_deliverable_ready = NightContractMixin.purge_custom_mission_brief, NightContractMixin.build_consolidated_prompt, NightContractMixin._is_mission_deliverable_ready
+resolve_model_and_effort, resolve_agy_bin = NightSettingsMixin.resolve_model_and_effort, NightSettingsMixin._resolve_agy_binary
 
 def install_sighup_shield() -> None:
     if hasattr(signal, "SIGHUP"): signal.signal(signal.SIGHUP, signal.SIG_IGN)
@@ -33,13 +29,6 @@ def detect_latest_version(docs_dir: Path = Path("docs")) -> str:
     candidates: List[Tuple[Tuple[int, ...], str, str]] = [(tuple(int(x) for x in re.findall(r"\d+", e.name)), re.sub(r"^v\d+\.\d+", "", e.name), e.name[1:]) for e in docs_dir.iterdir() if e.is_dir() and _VER_DIR_RE.match(e.name)]
     if not candidates: raise FileNotFoundError("[TOOL-DEVEX-04] No versioned directory docs/v*/ found.")
     return sorted(candidates, key=lambda item: (item[0], item[1]))[-1][2]
-
-def resolve_model_and_effort(model: Optional[str] = None, effort: Optional[str] = None) -> Tuple[str, str]:
-    clean_model = (model or "").strip() or DEFAULT_AGY_MODEL
-    suffix = clean_model.rsplit("-", 1)[-1].lower() if "-" in clean_model else ""
-    clean_effort = (effort or "").strip().lower() or (suffix if suffix in VALID_EFFORT_LEVELS else DEFAULT_AGY_EFFORT)
-    if clean_effort not in VALID_EFFORT_LEVELS: raise ValueError(f"[TOOL-DEVEX-04] Invalid effort level '{clean_effort}'.")
-    return clean_model, clean_effort
 
 def resolve_max_timeout(timeout: Optional[float] = None) -> float:
     env_raw = os.environ["AGY_TIMEOUT"].strip() if "AGY_TIMEOUT" in os.environ else ""
@@ -53,22 +42,6 @@ def resolve_idle_timeout(idle_timeout: Optional[float] = None) -> float:
     if val <= 0: raise ValueError(f"[TOOL-DEVEX-04] Idle timeout must be strictly positive, got {val}.")
     return val
 
-def build_consolidated_prompt(mode: str, version: str, om_slug: str, log_rel_path: str, draft_file: Optional[Path] = None, prompts_dir: Path = Path("docs/prompts")) -> str:
-    if mode not in ("inv", "run"): raise ValueError(f"[TOOL-DEVEX-04] Unsupported mode '{mode}'. Expected 'inv' or 'run'.")
-    tpl_path = prompts_dir / f"{mode}.txt"
-    if not tpl_path.is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-04] Prompt template not found: {tpl_path.as_posix()}")
-    draft_content = ""
-    if mode == "inv":
-        if draft_file is None: raise ValueError("[TOOL-DEVEX-04] --draft-file is required in 'inv' mode.")
-        if not draft_file.is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-04] Draft file not found: {draft_file.as_posix()}")
-        draft_content = draft_file.read_text(encoding="utf-8").strip()
-        if not draft_content: raise ValueError(f"[TOOL-DEVEX-04] Draft file is empty: {draft_file.as_posix()}")
-    return tpl_path.read_text(encoding="utf-8").replace("{VERSION}", version).replace("{OM_SLUG}", om_slug).replace("{LOG_FILE}", log_rel_path).replace("{DRAFT_CONTENT}", draft_content)
-
-def resolve_agy_bin() -> str:
-    found, fallback = shutil.which("agy"), Path.home() / ".local/bin/agy"
-    return found if found else (fallback.as_posix() if fallback.is_file() else "agy")
-
 def _write_all(fd: int, payload: bytes) -> None:
     view, offset = memoryview(payload), 0
     while offset < len(view):
@@ -80,17 +53,6 @@ def _emit_dual(log_f: IO[str], text: str, raw_f: Optional[IO[str]] = None) -> No
     for h in (log_f, *([raw_f] if raw_f is not None else [])): h.write(text); h.flush()
     try: sys.stdout.write(text); sys.stdout.flush()
     except OSError: return
-
-def _is_mission_deliverable_ready(mode: str, om_slug: str, root_dir: Path, version: str, log_path: Path, session_start_epoch: float) -> bool:
-    log_txt = log_path.read_text(encoding="utf-8") if log_path.is_file() else ""
-    sep_idx = log_txt.find("=================================\n")
-    body_txt = log_txt[sep_idx + 34 :] if sep_idx >= 0 else log_txt
-    if mode == "inv":
-        p_init = root_dir / f"docs/v{version}/prompt_initio.txt"; p_txt = p_init.read_text(encoding="utf-8") if p_init.is_file() else ""
-        has_brief = bool(m.group(2).strip("=\n\r\t ")) if (m := _CUSTOM_BRIEF_RE.search(p_txt)) is not None else bool(p_txt.strip())
-        return (p_init.is_file() and has_brief and p_init.stat().st_mtime >= session_start_epoch - 1.0) or ("[TÉLÉMÉTRIE FIN]" in body_txt)
-    rep_ok = any(p.is_file() and p.stat().st_size > 0 and p.stat().st_mtime >= session_start_epoch - 1.0 for p in (root_dir / f"tmp/audit_report_{om_slug}.md", root_dir / f"tmp/report_{om_slug}.md"))
-    return rep_ok and ("=== RAPPORT DE CLÔTURE ===" in body_txt or "[TÉLÉMÉTRIE FIN]" in body_txt)
 
 def _read_until_prompt_ready(master_fd: int, proc: subprocess.Popen[bytes], idle_timeout: float = DEFAULT_IDLE_TIMEOUT, max_timeout: float = DEFAULT_MAX_TIMEOUT, log_handle: Optional[IO[str]] = None, raw_handle: Optional[IO[str]] = None, wait_model_turn: bool = False, wait_full_silence: bool = False, wait_usage_quota: bool = False, prompt_norm: str = "", settle_silence: float = 1.5) -> str:
     chunks: List[str] = []; seen_lines: Set[str] = set()
@@ -155,7 +117,7 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     raw_rel = raw_abs.relative_to(root_abs).as_posix() if raw_abs.is_relative_to(root_abs) else raw_log_path.as_posix()
     prompt_text = build_consolidated_prompt(mode, version, clean_slug, log_rel, draft_file=draft_file, prompts_dir=root_dir / "docs/prompts")
     start_wall, master_fd, slave_fd = time.monotonic(), *pty.openpty()
-    fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 160, 0, 0))
+    fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 200, 220, 0, 0))
     cmd = agy_cmd if agy_cmd is not None else [resolve_agy_bin(), "--dangerously-skip-permissions", "--model", resolved_model, "--effort", resolved_effort]
     proc = subprocess.Popen(cmd, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, cwd=str(root_dir), close_fds=True, start_new_session=True)
     os.close(slave_fd)
@@ -204,6 +166,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     install_sighup_shield(); args = build_arg_parser().parse_args(argv)
     run_pty_session(args.mode, args.om, Path(args.draft_file) if args.draft_file else None, idle_timeout=args.idle_timeout, max_timeout=args.timeout, model=args.model, effort=args.effort, log_file=Path(args.log_file) if args.log_file else None, raw_log_file=Path(args.raw_log_file) if args.raw_log_file else None)
     return 0
+
+__all__ = ["DEFAULT_AGY_MODEL", "DEFAULT_AGY_EFFORT", "DEFAULT_IDLE_TIMEOUT", "DEFAULT_MAX_TIMEOUT", "VALID_EFFORT_LEVELS", "_CUSTOM_BRIEF_RE", "_emit_dual", "_is_mission_deliverable_ready", "_read_until_prompt_ready", "build_arg_parser", "build_consolidated_prompt", "clean_ansi", "detect_latest_version", "extract_clean_turn_lines", "install_sighup_shield", "main", "purge_custom_mission_brief", "resolve_agy_bin", "resolve_idle_timeout", "resolve_max_timeout", "resolve_model_and_effort", "run_pty_session"]
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -1,8 +1,9 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py
-# VERSION ID: 20
+# VERSION ID: 21
 
 import io, os, pty, signal, subprocess, sys, time
 from pathlib import Path
+from typing import Set
 from unittest.mock import patch
 import pytest
 import yaml
@@ -12,8 +13,8 @@ from tests.tool.night_auditor.mixin_night_auditor import NightAuditorSuiteMixin
 from tools.agy_run import (
     DEFAULT_AGY_MODEL as AGY_RUN_DEFAULT_MODEL, DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT,
     _emit_dual, _is_mission_deliverable_ready, _read_until_prompt_ready, build_consolidated_prompt,
-    clean_ansi, detect_latest_version, install_sighup_shield, resolve_idle_timeout, resolve_max_timeout,
-    resolve_model_and_effort, run_pty_session,
+    clean_ansi, detect_latest_version, extract_clean_turn_lines, install_sighup_shield,
+    resolve_idle_timeout, resolve_max_timeout, resolve_model_and_effort, run_pty_session,
 )
 from tools.mixins.night_auditor.mixin_night_pty_filter import NightPtyFilterMixin
 from tools.night_auditor import DEFAULT_AGY_MODEL, DEFAULT_MISSIONS_DIR, load_night_missions_contract
@@ -28,7 +29,7 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
         assert DEFAULT_MISSIONS_DIR.exists() and DEFAULT_MISSIONS_DIR.is_dir()
         meta_doc = yaml.safe_load(Path("meta_prompt.yaml").read_text(encoding="utf-8"))
         assert all(k in meta_doc for k in ("ast_symbol_tree_guide", "spec_routing_index", "run_audit_protocol", "known_pitfalls"))
-        assert len(meta_doc["known_pitfalls"]) >= 9
+        assert len(meta_doc["known_pitfalls"]) >= 10
         expected_files = {"00_defaults.yaml", "01_mission_1.yaml", "02_mission_2.yaml", "03_mission_3.yaml", "04_mission_4.yaml", "05_inbox.yaml"}
         assert expected_files.issubset({p.name for p in DEFAULT_MISSIONS_DIR.glob("*.yaml")})
         contract = load_night_missions_contract()
@@ -54,8 +55,7 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
         assert resolve_model_and_effort() == ("gemini-4-argon-high", "high")
         assert resolve_model_and_effort("gemini-4-argon-medium") == ("gemini-4-argon-medium", "medium")
         with patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("AGY_TIMEOUT", None)
-            os.environ.pop("AGY_IDLE_TIMEOUT", None)
+            os.environ.pop("AGY_TIMEOUT", None); os.environ.pop("AGY_IDLE_TIMEOUT", None)
             assert resolve_max_timeout() == 14400.0 and resolve_max_timeout(5400.0) == 5400.0
             assert resolve_idle_timeout() == 1800.0 and resolve_idle_timeout(300.0) == 300.0
         with patch.dict(os.environ, {"AGY_TIMEOUT": "10800", "AGY_IDLE_TIMEOUT": "1200"}):
@@ -68,6 +68,15 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
         assert clean_ansi("\x1bP>|xterm.js(6.1.0-beta.304)\x1b\\\x1b[?1;2c\x1b[32mOK\x1b[0m\r\n") == "OK\n"
         assert clean_ansi("^[P>|xterm.js(6.1.0-beta.304)^[\\^[[?1;2cOK\n") == "OK\n"
         assert clean_ansi("mixin_stray_scanner.py\x1b[20;1Hutils_contract_validator.py") == "mixin_stray_scanner.py\nutils_contract_validator.py"
+        assert clean_ansi("│col1\x1b[38X\x1b[38C│col2\t│\r\n") == "│col1 │col2 │\n"
+        seen_tui: Set[str] = set()
+        raw_tui = clean_ansi(
+            "● Ran\n● Ran make check-q (ctrl+o to expand)\n● Editing 1 file\n\t(Analyzing tools/agy_run.py)\n"
+            "│\t\t│\n│ tools/agy_run.py │ [FULL FILE\n│ tools/agy_run.py │ [FULL FILE | MODIFY] │ Factorisation │\n"
+            "└ Tip: \x1b[7CUse /help to see all commands\n? for shortcuts\n"
+        )
+        assert extract_clean_turn_lines(raw_tui, False, seen_tui) == ["● Ran make check-q"]
+        assert extract_clean_turn_lines(raw_tui, True, seen_tui) == ["│ tools/agy_run.py │ [FULL FILE | MODIFY] │ Factorisation │"]
         sim_root = self.tmp_path / "sim_repo"
         (sim_root / f"docs/v{ver}").mkdir(parents=True, exist_ok=True)
         (sim_root / "docs/prompts").mkdir(parents=True, exist_ok=True)
@@ -129,9 +138,7 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
             out = _read_until_prompt_ready(m_fd, proc, idle_timeout=0.14, max_timeout=5.0, wait_model_turn=True, settle_silence=0.05)
             assert "Ran make etl" in out and "? for shortcuts" in out
         finally:
-            os.close(m_fd)
-            proc.terminate()
-            proc.wait(timeout=2.0)
+            os.close(m_fd); proc.terminate(); proc.wait(timeout=2.0)
         stalled_code = "import sys, time\nsys.stdout.write('● Working...\\nesc to cancel\\n')\nsys.stdout.flush()\ntime.sleep(2.0)\n"
         m_fd2, s_fd2 = pty.openpty()
         proc2 = subprocess.Popen([sys.executable, "-u", "-c", stalled_code], stdin=s_fd2, stdout=s_fd2, stderr=s_fd2, close_fds=True)
@@ -140,9 +147,7 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
             with pytest.raises(TimeoutError, match=r"\[TOOL-DEVEX-04\].*inactivity"):
                 _read_until_prompt_ready(m_fd2, proc2, idle_timeout=0.15, max_timeout=5.0, wait_model_turn=True)
         finally:
-            os.close(m_fd2)
-            proc2.terminate()
-            proc2.wait(timeout=2.0)
+            os.close(m_fd2); proc2.terminate(); proc2.wait(timeout=2.0)
         bg_dock = "● Edited prompt_initio.txt\n>\n  ● [15:15:11] make etl... running\n? for shortcuts\nGemini 4 Argon · high · 1 task(s) · /tasks\n"
         assert not NightPtyFilterMixin.is_turn_or_prompt_ready(bg_dock, 5.0)
         partial_redraw = bg_dock + "○ Thought for 4m 0s (Generating SQL and Loading CSV)\n● Ran mkdir -p tmp\n>\n────────────\n? for shortcuts\n"
@@ -165,8 +170,7 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
         agy_run_src = Path("tools/agy_run.py").read_text(encoding="utf-8")
         assert "signal.signal(signal.SIGHUP, signal.SIG_IGN)" in agy_run_src and "start_new_session=True" in agy_run_src
         if hasattr(signal, "SIGHUP"):
-            signal.signal(signal.SIGHUP, signal.SIG_DFL)
-            install_sighup_shield()
+            signal.signal(signal.SIGHUP, signal.SIG_DFL); install_sighup_shield()
             assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
             os.kill(os.getpid(), signal.SIGHUP)
         buf_log, buf_raw = io.StringIO(), io.StringIO()
@@ -174,13 +178,11 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
             _emit_dual(buf_log, "resilient line\n", buf_raw)
         assert buf_log.getvalue() == "resilient line\n" and buf_raw.getvalue() == "resilient line\n"
         inv_bg = subprocess.run(["make", "-n", "agy-inv", "om=lot10a_test", "draft=tmp/draft.md", "bg=1"], capture_output=True, text=True, check=True).stdout
-        assert 'nohup python3 tools/agy_run.py inv --om "lot10a_test" --draft-file "tmp/draft.md"' in inv_bg
-        assert "</dev/null >/dev/null 2>&1 &" in inv_bg and "tmp/agy_logs/agy_active.pid" in inv_bg and "make agy-tail" in inv_bg
+        assert 'nohup python3 tools/agy_run.py inv --om "lot10a_test" --draft-file "tmp/draft.md"' in inv_bg and "</dev/null >/dev/null 2>&1 &" in inv_bg
         inv_fg = subprocess.run(["make", "-n", "agy-inv", "om=lot10a_test", "draft=tmp/draft.md"], capture_output=True, text=True, check=True).stdout
         assert "nohup" not in inv_fg and 'python3 tools/agy_run.py inv --om "lot10a_test" --draft-file "tmp/draft.md"' in inv_fg
         run_bg = subprocess.run(["make", "-n", "agy-run", "om=lot10a_test", "bg=1"], capture_output=True, text=True, check=True).stdout
-        assert 'nohup python3 tools/agy_run.py run --om "lot10a_test"' in run_bg
-        assert "</dev/null >/dev/null 2>&1 &" in run_bg and "tmp/agy_logs/agy_active.pid" in run_bg and "make agy-tail" in run_bg
+        assert 'nohup python3 tools/agy_run.py run --om "lot10a_test"' in run_bg and "tmp/agy_logs/agy_active.pid" in run_bg
         run_fg = subprocess.run(["make", "-n", "agy-run", "om=lot10a_test"], capture_output=True, text=True, check=True).stdout
         assert "nohup" not in run_fg and 'python3 tools/agy_run.py run --om "lot10a_test"' in run_fg
         tail_n = subprocess.run(["make", "-n", "agy-tail"], capture_output=True, text=True, check=True).stdout

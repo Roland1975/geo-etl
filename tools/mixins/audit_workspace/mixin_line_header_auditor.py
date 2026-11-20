@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_line_header_auditor.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import os
 from pathlib import Path
@@ -75,6 +75,12 @@ class LineHeaderAuditorMixin:
             if (root_dir / "tests").exists() else []
         )
         tools_root = (root_dir / "tools").resolve()
+        latest_ver = get_latest_doc_version(root_dir / "docs")
+        conftest_p = root_dir / "tests/conftest.py"
+        spec_yamls = (
+            sorted((root_dir / f"docs/{latest_ver}/yaml/specs").rglob("*.yaml"))
+            if (root_dir / f"docs/{latest_ver}/yaml/specs").exists() else []
+        )
 
         line_violations: List[str] = []
         for fpath, lim in (
@@ -84,6 +90,8 @@ class LineHeaderAuditorMixin:
             ],
             *[(p, max_sql_helper) for p in sql_files],
             *[(p, max_test) for p in all_test_py],
+            *([(conftest_p, 60)] if conftest_p.exists() else []),
+            *[(p, 45) for p in spec_yamls],
         ):
             if fpath.exists():
                 cnt = len(fpath.read_text(encoding="utf-8").splitlines())
@@ -92,7 +100,6 @@ class LineHeaderAuditorMixin:
                         f"{fpath.relative_to(root_dir).as_posix()} ({cnt} > {lim})"
                     )
 
-        latest_ver = get_latest_doc_version(root_dir / "docs")
         header_targets = (
             prod_py + all_test_py + sql_files
             + (sorted((root_dir / "makefiles").glob("*.mk")) if (root_dir / "makefiles").exists() else [])

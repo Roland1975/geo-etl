@@ -1,10 +1,14 @@
 # tools/mixins/night_auditor/mixin_night_batch_runs.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import configparser
+import os
 from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
+
+from tools.mixins.night_auditor.mixin_night_contract import DEFAULT_AGY_MODEL
+from tools.mixins.night_auditor.mixin_night_settings import NightSettingsMixin
 
 TARGET_RUNS_START_MARKER = "<!-- >>> [TARGET_RUNS_START] -->"
 TARGET_RUNS_END_MARKER = "<!-- <<< [TARGET_RUNS_END] -->"
@@ -13,7 +17,7 @@ _ISO_TRIPLET_RE = re.compile(r"^ISO_[0-9]{8}T?[0-9]{6}_([^_]+)_(.+)$")
 
 
 class NightBatchRunsMixin:
-    """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Orthogonal target run resolution, triplet extraction, and non-destructive draft hydration mixin."""
+    """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Orthogonal target run resolution, triplet extraction, draft hydration, and batch script renderer mixin."""
 
     @staticmethod
     def extract_run_triplet(run_dir: Path, root_dir: Path = Path(".")) -> Tuple[str, str, str]:
@@ -102,3 +106,49 @@ class NightBatchRunsMixin:
             e_idx = raw_md.index(TARGET_RUNS_END_MARKER, s_idx) + len(TARGET_RUNS_END_MARKER)
             return raw_md[:s_idx] + block + raw_md[e_idx:]
         return raw_md.rstrip() + "\n\n## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)\n" + block + "\n"
+
+    def render_run_batch_script(
+        self: Any,
+        batch_dir: Path,
+        version: str,
+        queue: List[Tuple[str, str, str, Path]],
+        model: str = DEFAULT_AGY_MODEL,
+        effort: Optional[str] = None,
+    ) -> Path:
+        clean_model, clean_effort = NightSettingsMixin.resolve_model_and_effort(model, effort)
+        root_pos, batch_id, clean_ver = self.root_dir.resolve().as_posix(), batch_dir.name, version.lstrip("v")
+        batch_pos = f"data/batches/{batch_id}"
+        lines = [
+            "#!/usr/bin/env bash", "set -euo pipefail", "trap '' HUP PIPE", "unset MAKEFLAGS MFLAGS",
+            f'ROOT_DIR="{root_pos}" ; BATCH_DIR="{batch_pos}" ; BATCH_ID="{batch_id}" ; VERSION="{clean_ver}"',
+            f'BATCH_MODEL="${{BATCH_MODEL:-{clean_model}}}" ; BATCH_EFFORT="${{BATCH_EFFORT:-{clean_effort}}}" ; BATCH_RESUME="${{BATCH_RESUME:-0}}" ; BATCH_REINV="${{BATCH_REINV:-0}}"',
+            'cd "${ROOT_DIR}" && mkdir -p "${ROOT_DIR}/data/batches"',
+            'echo "$$" > "${ROOT_DIR}/data/batches/batch_active.pid" && echo "$$" > "${BATCH_DIR}/batch.pid"',
+            'trap \'pkill -P $$ 2>/dev/null || true; rm -f "${ROOT_DIR}/data/batches/batch_active.pid" "${BATCH_DIR}/batch.pid" "${ROOT_DIR}/tmp/agy_logs/agy_active.pid"\' EXIT',
+            "run_step() {",
+            '  local SEQ="$1" SOURCE_ID="$2" SLUG="$3" STEP_DIR="${BATCH_DIR}/$1__$2_$3" STEP_STATUS COMMIT_SHA',
+            '  STEP_STATUS=$(python3 -c "import pyarrow.parquet as pq; rows = pq.read_table(\'${BATCH_DIR}/batch_state.parquet\').to_pylist(); print(next((r[\'status\'] for r in rows if r[\'seq\'] == \'${SEQ}\'), \'PENDING\'))")',
+            '  if [ "${BATCH_RESUME}" = "1" ] && [ "${STEP_STATUS}" = "DONE" ]; then echo "⏭️ [SKIP DONE] ${SEQ}__${SOURCE_ID}_${SLUG}"; return 0; fi',
+            '  rm -f "tmp/audit_report_${SLUG}.md" "tmp/report_${SLUG}.md" && make tree && cp tmp/repo_tree.txt "${STEP_DIR}/repo_tree.txt"',
+            '  if [ "${BATCH_RESUME}" = "1" ] && [ "${BATCH_REINV}" != "1" ] && [ -s "${STEP_DIR}/prompt_initio.txt" ]; then',
+            '    cp "${STEP_DIR}/prompt_initio.txt" "docs/v${VERSION}/prompt_initio.txt" && python3 tools/sync_headers.py && make tree',
+            "  else",
+            '    : > "${STEP_DIR}/inv_thinking.log" && : > "${STEP_DIR}/inv_raw.log" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && rm -f "${STEP_DIR}/final_report.md" && python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_INV',
+            '    if ! env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0 model="${BATCH_MODEL}" effort="${BATCH_EFFORT}" om="${SLUG}" draft="${STEP_DIR}/draft.md" log_file="${STEP_DIR}/inv_thinking.log" raw_log_file="${STEP_DIR}/inv_raw.log" || [ ! -s "docs/v${VERSION}/prompt_initio.txt" ]; then',
+            '      python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1',
+            '    fi; cp "docs/v${VERSION}/prompt_initio.txt" "${STEP_DIR}/prompt_initio.txt"',
+            "  fi",
+            '  rm -f "${STEP_DIR}/final_report.md" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_RUN',
+            '  if ! env -u MAKEFLAGS -u MFLAGS make agy-run bg=0 model="${BATCH_MODEL}" effort="${BATCH_EFFORT}" om="${SLUG}" log_file="${STEP_DIR}/run_thinking.log" raw_log_file="${STEP_DIR}/run_raw.log" || [ ! -s "tmp/audit_report_${SLUG}.md" ] || ! grep -qE "=== RAPPORT DE CLÔTURE ===|\\[TÉLÉMÉTRIE FIN\\]" "${STEP_DIR}/run_thinking.log"; then',
+            '    python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1',
+            '  fi; cp "tmp/audit_report_${SLUG}.md" "${STEP_DIR}/final_report.md"',
+            '  if ! (python3 tools/sync_headers.py && make tree && make check-q); then python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1; fi',
+            '  git add -A && git commit --allow-empty -m "batch(${BATCH_ID}): [${SEQ}__${SOURCE_ID}_${SLUG}] automated checkpoint" && COMMIT_SHA=$(git rev-parse --short HEAD)',
+            '  python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status DONE --exit-code 0 --commit-sha "${COMMIT_SHA}"',
+            "}",
+            *[f'run_step "{seq}" "{src_id}" "{slug}"' for seq, src_id, slug, _ in queue],
+        ]
+        script_path = batch_dir / "run_batch.sh"
+        script_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        os.chmod(script_path, 0o755)
+        return script_path

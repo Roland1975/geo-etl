@@ -1,5 +1,5 @@
 # tools/mixins/audit_fractal/mixin_workspace_scanner.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import ast
 from pathlib import Path
@@ -120,14 +120,20 @@ class WorkspaceScannerMixin:
             sim_max = sim_ceilings[cat]
             delta = line_count - sim_max
             is_near_85 = (line_count * 100 >= sim_max * 85) or (delta >= -10)
-            status = "OVER" if delta > 0 else ("NEAR" if is_near_85 else "OK")
-            is_over = delta > 0 or line_count > ini_max
+            def_budget = cls.compute_ast_def_budget(path, rel_str)
+            n_d_s, max_d_s = def_budget.split("/", 1) if "/" in def_budget else ("-", "-")
+            def_over = (
+                max_d_s.isdigit()
+                and n_d_s.isdigit()
+                and (int(n_d_s) > int(max_d_s) or (int(max_d_s) > 0 and int(n_d_s) == 0))
+            )
+            is_over = delta > 0 or line_count > ini_max or def_over
+            status = "OVER" if is_over else ("NEAR" if is_near_85 else "OK")
             in_target = (
                 (rel_str in flt_set)
                 or (dirty_only and (rel_str in dirty_set or is_near_85 or is_over))
             )
             if include_all or is_over or in_target:
-                def_budget = cls.compute_ast_def_budget(path, rel_str)
                 rows.append((cat, rel_str, line_count, ini_max, sim_max, delta, status, def_budget))
         rows.sort(key=lambda item: (item[5], item[2]), reverse=True)
         return rows

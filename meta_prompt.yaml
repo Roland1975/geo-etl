@@ -1,5 +1,5 @@
 # meta_prompt.yaml
-# VERSION ID: 25
+# VERSION ID: 26
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
   description: "Directives absolues pour l'agent agy CLI sur tuxedo2. Ce fichier verrouille une session mono-modèle (Argon + High) pour préserver le KV-Cache et régit l'exécution directe in-place sur le disque du projet GEO ETL."
@@ -136,9 +136,11 @@ ast_symbol_tree_guide:
     - "Borne 3 (Début agy-run) : pré-hook Python sync_repo_tree() dans tools/agy_run.py + make session id=<om> && make tree."
     - "Borne 4 (Fin agy-run) : python tools/sync_headers.py (qui appelle sync_repo_tree()) + post-hook finally sync_repo_tree() dans tools/agy_run.py + vérification [REPO TREE DRIFT] dans tools/audit_workspace.py."
   usage_protocol: >
-    Consulte systématiquement tmp/repo_tree.txt en début de session pour identifier directement :
+    Consulte systématiquement tmp/repo_tree.txt en début de session (en un seul tour d'outil
+    via 4 appels read_file parallèles par tranches de 225 lignes : StartLine=1..225, 226..450,
+    451..675, 676..900 sous le plafond de 46 080 octets) pour identifier directement :
     1) la marge de lignes disponible avant plafond fractal (MAXL - NL) et le budget AST def (def=N/MAX),
-    2) la hiérarchie des classes/mixins et les signatures typées des méthodes (def/async def) sans grep exploratoire,
+    2) la hiérarchie des classes/mixins et les signatures compactes des méthodes (def/async def) sans grep exploratoire,
     3) les tables/vues/macros créées (creates=[...]) et paramètres ({param}) des fichiers core/sql/**/*.sql,
     4) les contrats YAML (executor, contracts, colonnes), étapes pipeline (stage_id, qa_role, ini_keys), sections/clés .ini et schémas .csv (rows, cols).
 
@@ -200,3 +202,7 @@ known_pitfalls:
     tags: ["GLOBAL-CFG-2", "TOOL-DEVEX-05"]
     file: "tools/mixins/toggle_aliases/mixin_cli_actions.py"
     rule: "Lors de make activate, la BBOX du dataset sélectionné (ou déduit automatiquement du toi si dataset= est omis) doit couvrir 100 % de la BBOX du toi (toi <= dataset), sinon une ValueError taguée [GLOBAL-CFG-2] [TOOL-DEVEX-05] interrompt l'activation."
+  - id: "MYPY_EMPTY_LIST_AND_TEST_FIXTURES"
+    tags: ["GLOBAL-ARC-24", "GLOBAL-ARC-28", "GLOBAL-ARC-35"]
+    file: "tests/base_test.py"
+    rule: "1) Ne jamais déballer deux listes vides sans annotation 'a, b = [], []' (échoue sous mypy [var-annotated] ; déclarer 'a: List[str] = []'). 2) Dans BaseGeoETLTest, utiliser exclusivement self.memory_db (jamais self.conn). 3) Utiliser get_stage_dir_name(self.config, '<stage_id>') et jamais de littéral préfixé par un index ('10_build_entity_store')."

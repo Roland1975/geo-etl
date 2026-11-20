@@ -1,5 +1,5 @@
 # tools/mixins/audit_fractal/mixin_ascii_table_renderer.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from typing import Any, Dict, List, Sequence, Tuple
 
@@ -47,10 +47,10 @@ class AsciiTableRendererMixin:
             ("Cat", "File Path", "Lines", "INI Max", "Sim Target", "Delta", "Defs", "Status"),
             fmt_rows,
         )
-        over_cnt = sum(1 for r in rows if int(r[5]) > 0)
+        over_cnt = sum(1 for r in rows if int(r[5]) > 0 or str(r[6]) == "OVER")
         near_cnt = sum(1 for r in rows if str(r[6]) == "NEAR")
         cat_counts = ", ".join(
-            f"{c}: {sum(1 for r in rows if r[0] == c and int(r[5]) > 0)} OVER"
+            f"{c}: {sum(1 for r in rows if r[0] == c and (int(r[5]) > 0 or str(r[6]) == 'OVER'))} OVER"
             for c in ("PROD", "SQL", "TOOL", "TEST", "INI")
         )
         summary = (

@@ -1,5 +1,5 @@
 # makefiles/03_qa_release.mk
-# VERSION ID: 19
+# VERSION ID: 20
 
 tree ?= 0
 
@@ -22,10 +22,10 @@ help:
 	@echo "  make audit-overture           : Audit raw Overture Data Lake schemas & samples ([release=...] [dataset=...] [samples=...])"
 	@echo "  make prep-transit             : Build multi-operator GTFS Transit Baseline (tools/build_transit_baseline.py)"
 	@echo "  make agy-inv om=... draft=... : Run PTY AGY investigation ([model=gemini-4-argon-high] [effort=high])"
-	@echo "  make agy-run om=...           : Run PTY AGY in-place execution & QA ([model=gemini-4-argon-high])"
+	@echo "  make agy-run om=...           : Run PTY AGY in-place execution & QA ([model=gemini-4-argon-high] [effort=high])"
 	@echo "  make agy-tail / make agy-stop : Tail live PTY AGY log or terminate active background AGY session"
-	@echo "  make batch-plan ids=\"...\"     : Plan sequential batch capsule ([lot=N] [runs=\"...\"] [model=...])"
-	@echo "  make batch-run [batch=...]    : Launch or resume sequential batch execution ([resume=1] [reinv=1] [bg=0|1])"
+	@echo "  make batch-plan ids=\"...\"     : Plan sequential batch capsule ([lot=N] [runs=\"...\"] [model=...] [effort=...])"
+	@echo "  make batch-run id=...         : Launch or resume sequential batch execution ([resume=1] [reinv=1] [bg=0|1] [model=...] [effort=...])"
 	@echo "  make batch-status / batch-tail: Display ZSTD Parquet batch state table or follow live batch logs"
 	@echo "  make export [options]         : Export codebase or directory tree via tools/export_codebase.py"
 	@echo "                                  Options: [v=vX.XX] [tree=0|1] [all=1] [yaml=1]"

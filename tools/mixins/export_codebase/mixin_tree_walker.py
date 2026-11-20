@@ -1,5 +1,5 @@
 # tools/mixins/export_codebase/mixin_tree_walker.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import ast
 import os
@@ -82,7 +82,7 @@ class ExportTreeWalkerMixin:
             max_l = str(ceilings["YAML_SPEC"])
         else:
             max_l = "-"
-        tags = sorted(set(_TAG_RE.findall(raw_txt)))[:6]
+        tags = sorted(set(_TAG_RE.findall(raw_txt)))[:4]
         tags_s = f" tags=[{', '.join(tags)}]" if tags else ""
         def_b = WorkspaceScannerMixin.compute_ast_def_budget(fpath, rel_path)
         head_prefix = f"{rel_path} [{n_lines}/{max_l}L | def={def_b}]" if max_l != "-" else f"{rel_path} [{n_lines} / -]"
@@ -93,38 +93,36 @@ class ExportTreeWalkerMixin:
             except SyntaxError:
                 return [f"{head_prefix}{tags_s}"]
             cls_nodes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
-            mod_doc = ast.get_docstring(tree) or (ast.get_docstring(cls_nodes[0]) if cls_nodes else None)
-            doc_l1 = mod_doc.strip().splitlines()[0].strip() if mod_doc and mod_doc.strip() else ""
-            if not doc_l1:
+            if rel_path.startswith("tests/") and fpath.name.startswith("test_") and cls_nodes:
+                c0 = cls_nodes[0]
+                bases0 = f"({', '.join(ast.unparse(b) for b in c0.bases)})" if c0.bases else ""
+                return [f"{head_prefix}{tags_s} — class {c0.name}{bases0}"]
+            exp_s = ""
+            if not cls_nodes:
                 for st in tree.body:
                     if isinstance(st, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "__all__" for t in st.targets) and isinstance(st.value, (ast.List, ast.Tuple)):
-                        exps = [e.value for e in st.value.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
-                        doc_l1 = f"exports=[{', '.join(exps)}]" if exps else ""
-            out = [f"{head_prefix}{tags_s}" + (f" — {doc_l1}" if doc_l1 else "")]
+                        exps = [e.value for e in st.value.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)][:8]
+                        exp_s = f" — exports=[{', '.join(exps)}]" if exps else ""
+            out = [f"{head_prefix}{tags_s}{exp_s}"]
             for c_node in cls_nodes:
                 bases = f"({', '.join(ast.unparse(b) for b in c_node.bases)})" if c_node.bases else ""
-                m_sigs: List[str] = []
-                for m in (s for s in c_node.body if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef))):
-                    kw = "async def" if isinstance(m, ast.AsyncFunctionDef) else "def"
-                    m_args = [a for a in (m.args.posonlyargs + m.args.args + m.args.kwonlyargs) if a.arg not in ("self", "cls")]
-                    a_str = ", ".join(f"{a.arg}: {ast.unparse(a.annotation)}" if a.annotation else a.arg for a in m_args)
-                    m_sigs.append(f"{kw} {m.name}({a_str})" + (f" -> {ast.unparse(m.returns)}" if m.returns else ""))
+                m_sigs = [
+                    f"{'async def' if isinstance(m, ast.AsyncFunctionDef) else 'def'} {m.name}({', '.join(a.arg for a in (m.args.posonlyargs + m.args.args + m.args.kwonlyargs) if a.arg not in ('self', 'cls'))})"
+                    for m in c_node.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))
+                ]
                 out.append(f"  class {c_node.name}{bases}: {' ; '.join(m_sigs)}" if m_sigs else f"  class {c_node.name}{bases}")
-            f_sigs: List[str] = []
-            for fn in (n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
-                kw = "async def" if isinstance(fn, ast.AsyncFunctionDef) else "def"
-                f_args = [a for a in (fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs) if a.arg not in ("self", "cls")]
-                a_str = ", ".join(f"{a.arg}: {ast.unparse(a.annotation)}" if a.annotation else a.arg for a in f_args)
-                f_sigs.append(f"{kw} {fn.name}({a_str})" + (f" -> {ast.unparse(fn.returns)}" if fn.returns else ""))
+            f_sigs = [
+                f"{'async def' if isinstance(fn, ast.AsyncFunctionDef) else 'def'} {fn.name}({', '.join(a.arg for a in (fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs) if a.arg not in ('self', 'cls'))})"
+                for fn in tree.body if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
+            ]
             if f_sigs:
                 out.append(f"  {' ; '.join(f_sigs)}")
             return out
 
         if rel_path.startswith("core/sql/") and rel_path.endswith(".sql"):
             creates = list(dict.fromkeys(_SQL_CREATE_RE.findall(raw_txt)))
-            params = sorted(set(re.findall(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}", raw_txt)))
-            c_lns = [ln.strip().lstrip("-").strip() for ln in lines[2:] if ln.strip().startswith("--") and ln.strip().lstrip("-").strip() and not ln.strip().lstrip("-").strip().startswith("=")]
-            return [f"{head_prefix}{tags_s} creates=[{', '.join(creates)}] params=[{', '.join(params)}]" + (f" — {c_lns[0]}" if c_lns else "")]
+            params = sorted(set(re.findall(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}", raw_txt)))[:10]
+            return [f"{head_prefix}{tags_s} creates=[{', '.join(creates)}] params=[{', '.join(params)}]"]
 
         if rel_path.endswith(".yaml"):
             try:
@@ -136,7 +134,7 @@ class ExportTreeWalkerMixin:
                     sp = y_doc["specifications"][0]
                     sid, prms = (sp["id"] if "id" in sp else "-"), (len(sp["perimeters"]) if "perimeters" in sp and isinstance(sp["perimeters"], list) else 0)
                     tb = [t.strip() for t in str(sp["test_binding"] if "test_binding" in sp else "").split(",") if t.strip()]
-                    return [f"{head_prefix} spec_id={sid} perimeters={prms} test_binding=[{', '.join(tb)}]" + (f" — {str(sp['title']).strip()}" if "title" in sp else "")]
+                    return [f"{head_prefix} spec_id={sid} perimeters={prms} test_binding=[{', '.join(tb)}]"]
                 if rel_path.startswith("config/contracts/"):
                     c_list = y_doc["contracts"] if "contracts" in y_doc and isinstance(y_doc["contracts"], list) else []
                     ex = str(c_list[0]["executor"]) if c_list and "executor" in c_list[0] else "-"
@@ -151,20 +149,23 @@ class ExportTreeWalkerMixin:
                     st = y_doc["steps"][0]
                     stid, qar = (st["id"] if "id" in st else "-"), (st["qa_role"] if "qa_role" in st else "-")
                     inik = len(st["ini_keys"]) if "ini_keys" in st and isinstance(st["ini_keys"], list) else 0
-                    return [f"{head_prefix} stage_id={stid} qa_role={qar} ini_keys={inik}" + (f" — {str(st['title']).strip()}" if "title" in st else "")]
+                    return [f"{head_prefix} stage_id={stid} qa_role={qar} ini_keys={inik}"]
                 doc_d = y_doc["document"] if "document" in y_doc and isinstance(y_doc["document"], dict) else {}
                 summary = str(doc_d["title"]).strip() if "title" in doc_d else f"keys=[{', '.join(str(k) for k in y_doc.keys())}]"
                 return [f"{head_prefix}{tags_s} — {summary}"]
 
         if rel_path.startswith("config/ini/") and rel_path.endswith(".ini"):
             secs = re.findall(r"^\s*\[([^\]]+)\]", raw_txt, flags=re.MULTILINE)
-            keys = re.findall(r"^\s*([a-zA-Z0-9_]+)\s*=", raw_txt, flags=re.MULTILINE)
+            keys = [
+                k for k in re.findall(r"^\s*([a-zA-Z0-9_]+)\s*=", raw_txt, flags=re.MULTILINE)
+                if not (k.startswith("load_") and k.endswith("_current_run"))
+            ][:14]
             dep_m = re.search(r"^\s*depends_on\s*=\s*(\[[^\n\r]*\])", raw_txt, flags=re.MULTILINE)
             return [f"{head_prefix} sections=[{', '.join(secs)}]" + (f" depends_on={dep_m.group(1).strip()}" if dep_m else "") + f" keys=[{', '.join(keys)}]"]
 
         if rel_path.startswith("config/csv/") and rel_path.endswith(".csv"):
             d_lines = [ln.strip() for ln in lines if ln.strip() and not ln.lstrip().startswith("#")]
             cols = [c.strip() for c in d_lines[0].split(",") if c.strip()] if d_lines else []
-            return [f"{head_prefix} rows={max(0, len(d_lines) - 1)} cols({len(cols)})=[{', '.join(cols)}]"]
+            return [f"{head_prefix} rows={max(0, len(d_lines) - 1)} cols({len(cols)})=[{', '.join(cols[:12])}]"]
 
         return [f"{head_prefix}{tags_s}"]

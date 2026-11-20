@@ -1,10 +1,10 @@
 # tools/mixins/night_auditor/mixin_night_settings.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import json
 from pathlib import Path
 import shutil
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from tools.mixins.night_auditor.mixin_night_contract import (
     DEFAULT_AGY_EFFORT,
@@ -24,6 +24,20 @@ class NightSettingsMixin:
             Path("/usr/local/bin/agy"),
         )
         return next((Path(c).as_posix() for c in cands if c and Path(c).exists()), "agy")
+
+    @staticmethod
+    def resolve_model_and_effort(
+        model: Optional[str] = None,
+        effort: Optional[str] = None,
+    ) -> Tuple[str, str]:
+        clean_model = (model or "").strip() or DEFAULT_AGY_MODEL
+        suffix = clean_model.rsplit("-", 1)[-1].lower() if "-" in clean_model else ""
+        clean_effort = (effort or "").strip().lower() or (
+            suffix if suffix in VALID_EFFORT_LEVELS else DEFAULT_AGY_EFFORT
+        )
+        if clean_effort not in VALID_EFFORT_LEVELS:
+            raise ValueError(f"[TOOL-DEVEX-04] Invalid effort level '{clean_effort}'.")
+        return clean_model, clean_effort
 
     @staticmethod
     def _ensure_high_thinking_settings(
