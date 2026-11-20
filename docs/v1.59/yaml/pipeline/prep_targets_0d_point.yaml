@@ -1,0 +1,37 @@
+# docs/v1.59/yaml/pipeline/prep_targets_0d_point.yaml
+# VERSION ID: 03
+document:
+  title: "GEO ETL Pipeline - Prepare 0D Point Routing Targets Res 11"
+  description: "Qualification 1NF des cibles ponctuelles 0D_POINT du Niveau 0 (STRATUM_0_DISCRETE_POLE : POI et TRANSIT_STOP actifs de config/csv/routing_tuples_cfg.csv) avec filtre d'hygiène régalien sur town_hall et hospital, mutualisation sur origins_res11 et injection UNION ALL des 6 centroïdes élus NMS_POLE (elected_nms_poles_res11.parquet) des Niveaux 1, 2 et 3 [REG-VAL-05] [REG-VAL-08] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
+
+steps:
+  - id: "prep_targets_0d_point"
+    title: "Prepare Targets 0D Point: Sovereign Hygiene Filter & Origin Res 11 Colocation"
+    qa_role: "prep_targets_0d_point"
+    ini_keys:
+      - key: "prep_targets_0d_point.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape de préparation des cibles ponctuelles 0D en H3 Res 11."
+      - key: "prep_targets_0d_point.routing_tuples_cfg_csv"
+        tag: "[REG-VAL-05]"
+        description: "Chemin vers le référentiel CSV auto-documenté des 795 tuples de routage (config/csv/routing_tuples_cfg.csv)."
+      - key: "prep_targets_0d_point.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendances amont (snap_facade_entities_res12, prep_origins_res11, build_pyramid_poles_nms)."
+      - key: "prep_targets_0d_point.enable_sovereign_hygiene_filter"
+        tag: "[REG-VAL-05]"
+        description: "Active le filtre d'hygiène régalien écartant les faux positifs town_hall et hospital."
+      - key: "prep_targets_0d_point.export_ascii_reports"
+        tag: "[REG-VAL-05]"
+        description: "Active la génération du rapport d'audit Parquet-First et ASCII dans reports/."
+    data_flow:
+      read: "Entités rattachées aux façades (super_magnet_features.parquet), origines H3 Res 11 (origins_res11.parquet, origin_res12_to_res11_map.parquet), centroïdes NMS élus (elected_nms_poles_res11.parquet) et référentiel routing_tuples_cfg.csv."
+      write: "targets_0d_point_res11.parquet, reports/audit_targets_0d_point.parquet et reports/01_report_targets_0d_colocation_and_hygiene.txt."
+    tasks:
+      - id: "1"
+        name: "Sovereign Hygiene Filter (town_hall, hospital), NMS Pole UNION ALL & Origin Res 11 Colocation [REG-VAL-05] [REG-VAL-08] [GLOBAL-ARC-45]"
+        details:
+          - "Filter active STRATUM_0_DISCRETE_POLE 0D_POINT tuples from routing_tuples_cfg.csv and purge uncorroborated or parasitic town_hall and hospital POIs."
+          - "Inject elected_nms_poles_res11.parquet (entity_role='NMS_POLE') via UNION ALL and colocate target_res11 coordinates onto origins_res11 anchors."
+    business_logic: >
+      L'étape `prep_targets_0d_point` extrait exclusivement les cibles `0D_POINT` de `STRATUM_0_DISCRETE_POLE` (`TRANSIT_STOP` et `POI` structurants), applique le filtre d'hygiène régalien sur `town_hall` et `hospital`, unit par `UNION ALL` les centroïdes NMS élus (`elected_nms_poles_res11.parquet`, `entity_role = 'NMS_POLE'`) des Niveaux 1, 2 et 3, et mutualise les coordonnées sur `origins_res11.parquet` [REG-VAL-05] [REG-VAL-08] [GLOBAL-ARC-50].

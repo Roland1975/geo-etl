@@ -1,0 +1,11 @@
+# docs/v1.59/yaml/specs/reg/REG_WIDE_02.yaml
+# VERSION ID: 01
+specifications:
+  - id: "REG-WIDE-02"
+    perimeters:
+      - "snap_facade_entities_res12"
+      - "build_wide_feature_table_res12"
+    title: "Non-Null Zero H3 Normalization for Unsnapped Entities & Dead-Zero Wide Column Elimination"
+    description: "Normalise h3_res12 et h3_res11 à 0 (zéro NULL) dans super_magnet_features (étape 19), filtre COALESCE(h3_res12, 0) > 0 dès 01_selected_tuples_and_spine.sql pour exclure les tuples d'entités isolées non snappées et garantir DEAD_ZERO_COL=0 (étape 52), et calcule dead_cnt sans troncature LIMIT 5 dans PROBE_DEAD_OR_SATURATED_COLUMNS."
+    implementation: "core/sql/snap_facade_entities_res12/03_bosa_3d_and_final_tables.sql, core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py, core/sql/build_wide_feature_table_res12/01_selected_tuples_and_spine.sql & core/sql/build_wide_feature_table_res12/02_reachable_counts.sql"
+    test_binding: "test_REG_WIDE_02_unsnapped_zero_guard.py"
