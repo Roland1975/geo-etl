@@ -1,24 +1,19 @@
 # docs/missions/06_audit_surface_cli_makefile_et_contrat_cqrs.md
-# VERSION ID: 01
-# Demande Récurrente 06 — Audit de la Surface CLI (`Makefile`, `tools/`), des Time Capsules HTML/YAML & du Contrat CQRS (`geo-etl-qa`)
+# VERSION ID: 02
+# Demande Récurrente 06 — Audit de la Surface CLI (`Makefile`, `tools/`), Time Capsules HTML/YAML & Contrat CQRS
 
-## Contexte & Objectif
-Vérifier la cohérence, l'ergonomie, la résilience hors-TTY et la non-régression de toute la surface opérationnelle exposée à l'opérateur et aux systèmes aval : cibles `Makefile` / `makefiles/*.mk`, outils CLI `tools/*.py`, génération autonome de la documentation Time Capsule HTML/YAML (`[GLOBAL-ARC-4]`) et stabilité du contrat de lecture analytique CQRS (`[GLOBAL-ARC-34]`, `core/logic_wide_query.py` / `WideTableQueryEngine`) consommé par le dépôt externe `geo-etl-qa`.
+## Esprit & Problème à Résoudre
+Garantir que toutes les interfaces exposées à l'opérateur (cibles `Makefile` / `makefiles/*.mk`, outils CLI `tools/*.py`, mode non-interactif/détaché) et aux consommateurs aval (Time Capsules HTML/YAML `[GLOBAL-ARC-4]` et moteur analytique CQRS `WideTableQueryEngine` `[GLOBAL-ARC-34]` utilisé par `geo-etl-qa`) fonctionnent de manière homogène, résiliente et sans rupture de contrat.
 
-## Garde-Fous Méthodologiques Obligatoires
-- **`[META-BUDGET-PREFLIGHT]`** : Consulter `tmp/repo_tree.txt` en une seule passe et exécuter `make budget` pour vérifier que chaque fichier `tools/*.py` et `tools/mixins/**/*.py` reste sous `< 212/250L` (`0 NEAR >= 85%`, `1 <= count(def) <= 4` pour les mixins).
-- **`[GLOBAL-ARC-25]` & `[GLOBAL-ARC-27]`** : Toute erreur CLI doit lever une exception explicite taguée (`[TOOL-DEVEX-01]` à `[TOOL-DEVEX-06]`, `[GLOBAL-ARC-4]`, `[GLOBAL-ARC-34]`).
+## Invariants & Critères de Succès
+- **Parité `Makefile` $\leftrightarrow$ `tools/*.py`** : Toute cible documentée dans `make help` et `.PHONY` invoque des options exactement supportées par `argparse`, fonctionne de manière transparente sur l'hôte comme dans le conteneur et échoue proprement via une exception taguée (`[GLOBAL-ARC-25]`, `[GLOBAL-ARC-27]`) en cas d'argument invalide.
+- **Complétude autonome des Time Capsules (`[GLOBAL-ARC-4]`)** : Chaque run fige sans perte ses YAML consolidés, configurations résolues, référentiels CSV, audits de routage et vues HTML autonomes dans `<run_dir>/docs/`.
+- **Stabilité stricte du contrat CQRS (`[GLOBAL-ARC-34]`)** : L'arborescence Parquet, le tri Z-Order et les interfaces de `WideTableQueryEngine` demeurent 100 % rétrocompatibles avec `geo-etl-qa`.
 
-## Périmètre d'Inspection & Actions
-1. **Audit de Cohérence `Makefile` & `makefiles/{01_pipeline_devex,02_datalake_valhalla,03_qa_release}.mk`** :
-   - Vérifier que chaque cible déclarée dans `.PHONY` et documentée dans `make help` (`etl`, `activate`, `view`, `night-audit`, `om-agy`, `agy-inv`, `agy-run`, `agy-tail`, `agy-stop`, `batch-plan`, `batch-run`, `session`, `patch`, `rollback`, `check-q`, `budget`, `capsule-inspect`, `sql-probe`, `test`, `doc`, `export`, `tree`, `export_validate`, `release`, `clean`, `update_paths`) invoque des arguments CLI exactement alignés avec `argparse` dans `tools/*.py`.
-   - Vérifier la compatibilité transparente Hôte (`docker exec`) vs Conteneur (`/.dockerenv`) ainsi que le fonctionnement sans TTY (`setsid` / batch détaché).
-2. **Audit de la Time Capsule Auto-Portante HTML/YAML (`[GLOBAL-ARC-4]` / `tools/generate_docs.py`)** :
-   - Vérifier que `freeze_run_artifacts()` (`core/utils/time_capsule/capsule_artifact_freezer.py`), `consolidate_run_csv_configs()` (`capsule_csv_consolidator.py`) et `GenerateDocsTool` (`tools/generate_docs.py` + `tools/templates/*.html.j2`) figent sans perte les 3 YAML consolidés (`pipeline_consolidated.yaml`, `specs_consolidated.yaml`, `parquet_contracts_consolidated.yaml`), `config_resolved.ini`, les 13 `config_csv/*_cfg.csv`, `dag_routing_audit.txt` et les pages HTML dans `<run_dir>/docs/`.
-3. **Audit de Stabilité du Contrat Analytique CQRS (`[GLOBAL-ARC-34]` / `WideTableQueryEngine`)** :
-   - Auditer `core/logic_wide_query.py` (`WideTableQueryEngine.query_by_isochrone`, `query_by_polygon`), `core/parquet_contracts.py` et `config/contracts/contract_*.yaml` pour garantir que l'arborescence `<run_dir>/<idx>_<stage_id>/*.parquet`, le tri Z-Order (`h3_res12`, `origin_res12`, `h3_res11`) et les schémas Parquet consommés en lecture seule par `geo-etl-qa` ne subissent aucune rupture de contrat.
+## Pistes d'Exploration (`agy-inv`)
+- Auditer les cibles de `Makefile` et `makefiles/*.mk` face aux CLI Python correspondants, y compris les outils d'inspection (`tools/inspect_capsule.py`, `tools/sql_probe.py` — notamment sa capacité d'hydratation sur l'ensemble des étapes SQL comme `compute_tt_matrix_res12`).
+- Vérifier le pipeline de gel d'artefacts (`capsule_artifact_freezer.py`, `capsule_csv_consolidator.py`, `tools/generate_docs.py`) et la surface publique de `core/logic_wide_query.py`.
 
-## Tollgate de Validation & Livrable
-1. Exécuter `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`, `Total OVER: 0 | NEAR >= 85%: 0`).
-2. Tester en conditions réelles les cibles CLI non destructives (`make help`, `make budget`, `make capsule-inspect`, `make sql-probe`).
-3. Rédiger le rapport complet dans `tmp/audit_report_<om_slug>.md`.
+## Contraintes Non-Négociables & Tollgate
+- **`[META-BUDGET-PREFLIGHT]`** : Maintenir `tools/*.py` et `tools/mixins/**/*.py` sous `<= 212/250L` (`0 NEAR >= 85%`, `1 <= count(def) <= 4` par mixin).
+- **Validation** : `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`), test réel des cibles CLI non destructives (`make help`, `make budget`, `make capsule-inspect`, `make sql-probe`), et rapport dans `tmp/audit_report_<om_slug>.md`.
