@@ -1,6 +1,11 @@
 # docs/missions/04_audit_ssot_angles_morts_et_regles.md
-# VERSION ID: 02
+# VERSION ID: 03
 # Demande Récurrente 04 — Audit Critique du Corpus Normatif SSOT, Angles Morts Scale-Up & Gouvernance
+
+## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
+<!-- >>> [TARGET_RUNS_START] -->
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection `make capsule-inspect run=<ref_run>` en phase `agy-inv`, puis rejeu iso-périmètre `make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl` et comparaison `make capsule-inspect run=<new_run> compare=<ref_run>` (`Delta_Rows = +0`) en phase `agy-run` (repli `uccle_churchill` uniquement si `target_runs` est vide).
+<!-- <<< [TARGET_RUNS_END] -->
 
 ## Esprit & Problème à Résoudre
 Challengger de manière critique le corpus normatif lui-même (`docs/v${VERSION}/yaml/**`, `config/contracts/**`, `docs/guides/*.md`, `meta_prompt.yaml`, `docs/prompts/{inv,run}.txt`) pour combler les angles morts architecturaux, supprimer les directives obsolètes et verrouiller par des garde-fous mécaniques les risques liés au passage à l'échelle nationale (`toi_belgium`).

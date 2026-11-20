@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import os, subprocess, sys
 from pathlib import Path
@@ -12,6 +12,7 @@ from tests.base_test import BaseGeoETLTest
 from tests.tool.night_auditor.mixin_night_auditor import NightAuditorSuiteMixin
 from tools.agy_run import _is_mission_deliverable_ready, build_arg_parser, purge_custom_mission_brief, run_pty_session
 from tools.batch_scheduler import BATCH_STATE_SCHEMA, DEFAULT_AGY_MODEL, STEP_LOG_FILES, BatchSchedulerTool, main as batch_main
+from tools.mixins.night_auditor import TARGET_RUNS_END_MARKER, TARGET_RUNS_START_MARKER
 
 
 class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
@@ -68,6 +69,7 @@ class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
         assert batch_dir.name.endswith("_lot8") and batch_dir.is_dir()
         plan_doc = yaml.safe_load((batch_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
         assert plan_doc["lot"] == 8 and plan_doc["version"] == "1.58" and plan_doc["model"] == DEFAULT_AGY_MODEL == "gemini-4-argon-high" and len(plan_doc["missions"]) == 2
+        assert plan_doc["target_runs"] == []
         assert plan_doc["missions"][0]["step_dir"] == "01__11_audit_resilience_memoire_duckdb_et_concurrence"
         assert plan_doc["missions"][1]["step_dir"] == "02__02_audit_performance_run_et_telemetrie"
 
@@ -76,6 +78,8 @@ class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
             sd = batch_dir / step_sub
             assert all((sd / fn).is_file() and (sd / fn).stat().st_size > 0 for fn in ("draft.md", "inv.txt", "run.txt", "meta_prompt.yaml"))
             assert all((sd / ln).is_file() and (sd / ln).stat().st_size == 0 for ln in STEP_LOG_FILES)
+            d_txt = (sd / "draft.md").read_text(encoding="utf-8")
+            assert TARGET_RUNS_START_MARKER in d_txt and TARGET_RUNS_END_MARKER in d_txt and "target_runs: []" in d_txt
 
         state_p = batch_dir / "batch_state.parquet"
         tbl = pq.read_table(state_p)
@@ -123,14 +127,27 @@ class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
         assert 'rm -f "${STEP_DIR}/final_report.md" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_RUN' in script_txt
         assert 'log_file="${STEP_DIR}/inv_thinking.log"' in script_txt and 'raw_log_file="${STEP_DIR}/inv_raw.log"' in script_txt
         assert 'log_file="${STEP_DIR}/run_thinking.log"' in script_txt and 'raw_log_file="${STEP_DIR}/run_raw.log"' in script_txt
+        r_uccle = sim_root / "data/runs/ISO_20261120T092826_2026-10-21.0_uccle_churchill_uccle_churchill"
+        r_bru = sim_root / "data/runs/ISO_20261120T120627_2026-10-21.0_brussels_brussels"
+        r_uccle.mkdir(parents=True, exist_ok=True); r_bru.mkdir(parents=True, exist_ok=True)
+        (r_bru / "settings.ini").write_text("[global]\nactive_toi = brussels\n[ingest_overture_transit]\noverture_release = 2026-10-21.0\noverture_source_dataset = brussels\n", encoding="utf-8")
+        assert tool.resolve_target_runs() == [{"run_id": r_bru.name, "run_dir": f"data/runs/{r_bru.name}", "release": "2026-10-21.0", "dataset": "brussels", "toi": "brussels"}]
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
+            tool.resolve_target_runs("ISO_99999999_missing")
+        m11_orig = m11.read_text(encoding="utf-8")
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool), patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            assert batch_main(["plan", "--ids", "11", "--lot", "9", "--model", "claude-sonnet-5-5-high"]) == 0
+            assert batch_main(["plan", "--ids", "11", "--lot", "9", "--model", "claude-sonnet-5-5-high", "--runs", f"{r_uccle.name},data/runs/{r_bru.name}"]) == 0
         lot9_dir = next((sim_root / "data/batches").glob("ISO_*_lot9"))
-        assert yaml.safe_load((lot9_dir / "batch_plan.yaml").read_text(encoding="utf-8"))["model"] == "claude-sonnet-5-5-high"
+        lot9_plan = yaml.safe_load((lot9_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
+        assert lot9_plan["model"] == "claude-sonnet-5-5-high" and [r["toi"] for r in lot9_plan["target_runs"]] == ["uccle_churchill", "brussels"]
+        lot9_draft = (lot9_dir / "01__11_audit_resilience_memoire_duckdb_et_concurrence/draft.md").read_text(encoding="utf-8")
+        assert 'make activate aliases="0-100" release=2026-10-21.0 dataset=uccle_churchill toi=uccle_churchill && make etl' in lot9_draft
+        assert 'make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl' in lot9_draft
+        assert f"compare={r_uccle.name}" in lot9_draft and f"compare={r_bru.name}" in lot9_draft and m11.read_text(encoding="utf-8") == m11_orig
         assert 'BATCH_MODEL="${BATCH_MODEL:-claude-sonnet-5-5-high}"' in (lot9_dir / "run_batch.sh").read_text(encoding="utf-8")
         repo_root = Path(__file__).resolve().parents[3]
         mk_txt = (repo_root / "makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
-        assert "$(if $(filter 0,$(bg)),,--bg)" in mk_txt and "[bg=0]" in mk_txt
+        assert "$(if $(filter 0,$(bg)),,--bg)" in mk_txt and "[bg=0]" in mk_txt and '$(if $(runs),--runs "$(runs)",)' in mk_txt
         assert '$(if $(model),--model "$(model)",)' in mk_txt and '$(if $(model),BATCH_MODEL="$(model)",)' in mk_txt
         assert "batch-status:" in mk_txt and "format_ascii_table" in mk_txt and 'batch-status id="$(id)"' in mk_txt
         st_res = subprocess.run(["make", "--no-print-directory", "batch-status", f"id={batch_dir.as_posix()}"], cwd=str(repo_root), capture_output=True, text=True, check=True)

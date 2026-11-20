@@ -1,5 +1,5 @@
 # makefiles/01_pipeline_devex.mk
-# VERSION ID: 16
+# VERSION ID: 17
 
 .PHONY: etl activate view night-audit om-agy agy-inv agy-run agy-tail agy-stop batch-plan batch-run batch-status batch-tail
 
@@ -71,9 +71,10 @@ om-agy:
 # - Dual timeout guardrails: idle_timeout=1800.0s (inactivity, overrideable via
 #   idle_timeout=... or AGY_IDLE_TIMEOUT) & max_timeout=14400.0s (overrideable via
 #   timeout=... or AGY_TIMEOUT).
-# - Pipeline smoke-runs triggered during Phase 2 always run through the official
-#   dispatcher (`make activate aliases="..." toi=uccle_churchill dataset=uccle_churchill && make etl`)
-#   or stage executors (`exec_<stage>.py`).
+# - Pipeline smoke-runs & iso-perimeter replays triggered during Phase 2 always run
+#   through the official dispatcher (`make activate aliases="..." release=<r> dataset=<d> toi=<t> && make etl`
+#   for each distinct target_runs triplet + `make capsule-inspect run=<new_run> compare=<ref_run>`,
+#   or fallback `toi=uccle_churchill dataset=uccle_churchill`) or stage executors (`exec_<stage>.py`).
 # - Zero automatic full codebase export: `make export` (`tmp/export_geo-etl_full_v*.txt`)
 #   is never invoked by `agy-inv` or `agy-run` (only `sync_repo_tree()` updates
 #   `tmp/repo_tree.txt` at the 4 bounds); `make export` remains a manual on-demand target.
@@ -132,9 +133,9 @@ agy-stop:
 
 batch-plan:
 	@if [ -z "$(ids)" ]; then \
-		echo "❌ Usage: make batch-plan ids=\"01,02\" [lot=<N>] [model=gemini-4-argon-high]"; exit 1; \
+		echo "❌ Usage: make batch-plan ids=\"01,02\" [runs=\"run1,run2\"] [lot=<N>] [model=gemini-4-argon-high]"; exit 1; \
 	fi
-	@python3 tools/batch_scheduler.py plan --ids "$(ids)" $(if $(lot),--lot "$(lot)",) $(if $(model),--model "$(model)",)
+	@python3 tools/batch_scheduler.py plan --ids "$(ids)" $(if $(runs),--runs "$(runs)",) $(if $(lot),--lot "$(lot)",) $(if $(model),--model "$(model)",)
 
 batch-run:
 	@if [ -z "$(id)" ]; then \

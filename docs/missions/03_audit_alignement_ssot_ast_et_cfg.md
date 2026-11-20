@@ -1,6 +1,11 @@
 # docs/missions/03_audit_alignement_ssot_ast_et_cfg.md
-# VERSION ID: 02
+# VERSION ID: 03
 # Demande Récurrente 03 — Alignement Bidirectionnel des 7 Couches SSOT & Fidélité de la Carte AST
+
+## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
+<!-- >>> [TARGET_RUNS_START] -->
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection `make capsule-inspect run=<ref_run>` en phase `agy-inv`, puis rejeu iso-périmètre `make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl` et comparaison `make capsule-inspect run=<new_run> compare=<ref_run>` (`Delta_Rows = +0`) en phase `agy-run` (repli `uccle_churchill` uniquement si `target_runs` est vide).
+<!-- <<< [TARGET_RUNS_END] -->
 
 ## Esprit & Problème à Résoudre
 Éliminer toute dérive silencieuse entre les spécifications normatives, les contrats de données, les référentiels CSV/INI, le code exécutable, les tests et la carte symbolique AST (`tmp/repo_tree.txt`), afin que le dépôt demeure 100 % auto-porteur et qu'une lecture unique de `tmp/repo_tree.txt` suffise à orienter tout audit.

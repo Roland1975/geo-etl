@@ -1,6 +1,11 @@
 # docs/missions/12_audit_suite_tests_couverture_et_rapidite.md
-# VERSION ID: 02
+# VERSION ID: 03
 # Demande Récurrente 12 — Audit de la Suite `pytest`, Isolation Hermétique, Anti-Blind Mocks & Vélocité
+
+## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
+<!-- >>> [TARGET_RUNS_START] -->
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection `make capsule-inspect run=<ref_run>` en phase `agy-inv`, puis rejeu iso-périmètre `make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl` et comparaison `make capsule-inspect run=<new_run> compare=<ref_run>` (`Delta_Rows = +0`) en phase `agy-run` (repli `uccle_churchill` uniquement si `target_runs` est vide).
+<!-- <<< [TARGET_RUNS_END] -->
 
 ## Esprit & Problème à Résoudre
 Garantir que la suite de tests (`tests/{global_arc,reg,tool}/**`) soit simultanément **hermétique** (chaque test passe aussi bien exécuté seul qu'en suite complète), **hautement discriminante** (aucun test superficiel ou mock aveugle), **conforme à l'architecture fractale** et **rapide** lors des tollgates `make check-q`.

@@ -1,5 +1,5 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py
-# VERSION ID: 16
+# VERSION ID: 17
 
 import ast
 from pathlib import Path
@@ -30,6 +30,7 @@ from tools.audit_fractal import AuditFractalTool
 from tools.audit_overture import AuditOvertureTool
 from tools.audit_workspace import AuditWorkspaceTool
 from tools.base_tool import BaseCLITool
+from tools.batch_scheduler import BatchSchedulerTool
 from tools.build_transit_baseline import TransitBaselineTool
 from tools.export_codebase import ExportCodebaseTool
 from tools.export_validate import ExportValidateTool
@@ -108,9 +109,9 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
             assert proc_cls.create_empty_contract_relation is SchemaIntrospectionMixin.create_empty_contract_relation
 
         for tool_cls in (
-            AuditFractalTool, AuditOvertureTool, AuditWorkspaceTool, TransitBaselineTool,
-            ExportCodebaseTool, ExportValidateTool, GenerateDocsTool, NightAuditorTool,
-            RunPatchesTool, SyncHeadersTool, ToggleAliasesTool,
+            AuditFractalTool, AuditOvertureTool, AuditWorkspaceTool, BatchSchedulerTool,
+            TransitBaselineTool, ExportCodebaseTool, ExportValidateTool, GenerateDocsTool,
+            NightAuditorTool, RunPatchesTool, SyncHeadersTool, ToggleAliasesTool,
         ):
             assert issubclass(tool_cls, BaseCLITool) and len(tool_cls.__mro__) >= 3
 

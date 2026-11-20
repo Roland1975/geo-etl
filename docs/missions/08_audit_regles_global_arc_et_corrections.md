@@ -1,6 +1,11 @@
 # docs/missions/08_audit_regles_global_arc_et_corrections.md
-# VERSION ID: 02
+# VERSION ID: 03
 # Demande Récurrente 08 — Audit Exhaustif des Règles Architecturales (`GLOBAL-ARC`, `GLOBAL-CFG`, `GLOBAL-DEF`)
+
+## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
+<!-- >>> [TARGET_RUNS_START] -->
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection `make capsule-inspect run=<ref_run>` en phase `agy-inv`, puis rejeu iso-périmètre `make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl` et comparaison `make capsule-inspect run=<new_run> compare=<ref_run>` (`Delta_Rows = +0`) en phase `agy-run` (repli `uccle_churchill` uniquement si `target_runs` est vide).
+<!-- <<< [TARGET_RUNS_END] -->
 
 ## Esprit & Problème à Résoudre
 Passer au crible l'ensemble du socle normatif architectural (`docs/v${VERSION}/yaml/specs/global_arc/*.yaml`) pour garantir qu'aucune règle transverse n'a dérivé entre sa spécification YAML, son application dans le code de production/outillage et ses verrous statiques ou tests unitaires (`tests/global_arc/**`).
@@ -14,5 +19,5 @@ Passer au crible l'ensemble du socle normatif architectural (`docs/v${VERSION}/y
 
 ## Contraintes Non-Négociables & Tollgate
 - **`[META-BUDGET-PREFLIGHT]`, `TAG_DRIVEN_TRACEABILITY` & `[GLOBAL-ARC-28]`** : Utiliser uniquement des tags SSOT valides (ou suffixe `-X`) et construire toutes les données de test via `self.given_table(...)`, `self.given_parquet(...)` ou `ContractMockBuilder` (zéro `CREATE TABLE` / `COPY` brut).
-- **Validation** : `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`, `Total OVER: 0 | NEAR >= 85%: 0`), plus `make sql-probe` et smoke-run ETL + `make capsule-inspect` si du code DAG/SQL est modifié.
+- **Validation** : `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`, `Total OVER: 0 | NEAR >= 85%: 0`), plus `make sql-probe` et rejeu iso-périmètre des triplets de `target_runs` (`make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl` + `make capsule-inspect run=<new_run> compare=<ref_run>`) si du code DAG/SQL est modifié.
 - Livrable dans `tmp/audit_report_<om_slug>.md`.

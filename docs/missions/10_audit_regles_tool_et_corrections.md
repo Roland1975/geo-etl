@@ -1,6 +1,11 @@
 # docs/missions/10_audit_regles_tool_et_corrections.md
-# VERSION ID: 01
+# VERSION ID: 02
 # Demande Récurrente 10 — Audit Exhaustif des Règles d'Outillage (`TOOL-*`) & Corrections
+
+## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
+<!-- >>> [TARGET_RUNS_START] -->
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection `make capsule-inspect run=<ref_run>` en phase `agy-inv`, puis rejeu iso-périmètre `make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl` et comparaison `make capsule-inspect run=<new_run> compare=<ref_run>` (`Delta_Rows = +0`) en phase `agy-run` (repli `uccle_churchill` uniquement si `target_runs` est vide).
+<!-- <<< [TARGET_RUNS_END] -->
 
 ## Contexte & Objectif
 Auditer l'ensemble des spécifications d'outillage CLI, d'audit continu et d'automatisation DevEx (`docs/v${VERSION}/yaml/specs/tool/TOOL_*.yaml` : `TOOL-AUDIT-00`, `TOOL-DEVEX-01` à `TOOL-DEVEX-06`), vérifier leur alignement exact avec `core/audit/*.py`, `tools/*.py`, `tools/mixins/**/*.py`, `makefiles/*.mk` et `tests/tool/**`, et corriger toute divergence fonctionnelle ou documentaire.

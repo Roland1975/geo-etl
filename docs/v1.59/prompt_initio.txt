@@ -1,7 +1,7 @@
 # docs/v1.59/prompt_initio.txt
-# VERSION ID: 65
+# VERSION ID: 66
 ================================================================================
-[ META-PROMPT INITIO : OM 02 (`audit_performance_run_et_telemetrie`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
+[ META-PROMPT INITIO : OM 99 (`multi_run_replay_and_regression_harness`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
 
@@ -9,173 +9,122 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+ORDRE DE MISSION : OM 99 (`multi_run_replay_and_regression_harness`) — PARAMÉTRAGE MULTI-RUNS (`runs=`), HYDRATATION NON-DESTRUCTIVE DES DEMANDES & REJEU ISO-PÉRIMÈTRE (`[TOOL-DEVEX-04]`)
+================================================================================
 
-# ORDRE DE MISSION : OM 02 — `audit_performance_run_et_telemetrie`
-## Audit de Performance, Ressources, Plans SQL & Goulots sur Time Capsule (`data/runs/ISO_*`)
+### 1. Contexte, Constats Forensiques & Objectifs Architecturaux
+L'audit forensique (`make capsule-inspect`) des Time Capsules actives sous `data/runs/` (`ISO_20261120T092826_2026-10-21.0_uccle_churchill_uccle_churchill`, `ISO_20261120T102952_2026-10-21.0_brussels_brussels`, `ISO_20261120T120627_2026-10-21.0_brussels_brussels`) et l'inspection de l'orchestrateur de batch (`tools/batch_scheduler.py` à `209/250L`, `makefiles/01_pipeline_devex.mk`, `docs/prompts/{inv,run}.txt`, `docs/missions/01..12_*.md`) mettent en évidence trois verrous à lever :
+1. **Absence de ciblage `runs=` dans `make batch-plan` (`[TOOL-DEVEX-04]`)** : `tools/batch_scheduler.py` ne permet pas de spécifier un ou plusieurs runs `data/runs/ISO_*` de référence lors de la planification d'un lot (`make batch-plan ids="..." [runs="run1,run2"]`), ni de sélectionner automatiquement le run `ISO_*` le plus récent par défaut.
+2. **Absence d'extraction des triplets `(release, dataset, toi)` et d'hydratation non-destructive de `<step_dir>/draft.md`** : Les demandes copiées dans `<step_dir>/draft.md` ne reçoivent pas la liste résolue des runs cibles ni leurs commandes exactes d'inspection (`make capsule-inspect run=<ref_run>`) et de rejeu iso-périmètre (`make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl` + `make capsule-inspect run=<new_run> compare=<ref_run>`).
+3. **Smoke-run figé sur `uccle_churchill` dans `docs/prompts/run.txt` et `docs/missions/*.md`** : Même lorsqu'une investigation (`02`, `05`, `11`) audite un run régional (`brussels`), `docs/prompts/run.txt` impose un rejeu figé sur `uccle_churchill` au lieu de rejouer chaque triplet `(release, dataset, toi)` distinct des runs de référence et de vérifier `Delta_Rows = +0` face à chaque run cible.
 
-### 1. Contexte Forensique & Diagnostic Télémétrique (`ISO_20261120T102952_2026-10-21.0_brussels_brussels`)
-L'inspection forensique `[META-TELEMETRY-FIRST]` (`make capsule-inspect`, requêtes DuckDB sur `logs/telemetry_heartbeats.parquet` et `logs/telemetry_events.parquet`, lecture de `execution_*.log` et `**/reports/*.txt`, et `make sql-probe`) sur le run complet `ISO_20261120T102952_2026-10-21.0_brussels_brussels` (`596,42 s`, 20 étapes actives) ainsi que sur le run de référence `ISO_20261120T092826_2026-10-21.0_uccle_churchill_uccle_churchill` a révélé **6 goulots et anomalies de performance/télémétrie** :
+### 2. Spécifications d'Implémentation In-Place (7 Composants)
 
-1. **Corruption de `elapsed_s` sur les sous-étapes imbriquées dans `heartbeat_monitor` (`[GLOBAL-ARC-46]`)** :
-   - Dans `core/utils/execution/exec_perf_logger.py` (`[103/350L | def=4/4]`) et `core/telemetry_docker.py` (`[270/350L | def=15/-]`), `_ACTIVE_SUBSTEP_STACK` n'empile que `(context_id, stage, tracker)` sans l'horodatage de départ `t0` du sous-niveau. Lorsque le thread racine `_beat()` émet un battement toutes les 5 s pendant une sous-étape imbriquée, il écrit `elapsed = round(time.time() - t0, 2)` calculé depuis le `t0` **racine**, faussant `MAX(elapsed_s)` (`Dur_s`) dans `make capsule-inspect` (ex. `exec_idx_transit_route` affiché à `25.01s` au lieu de `2.01s`, `19.2 BOSA Anti-Clone Lock` affiché à `45.12s` au lieu de `1.42s`, `exec_audit_filter_entity_store` affiché à `10.0s` au lieu de `6.37s`).
-2. **Couverture partielle de `make sql-probe` (`tools/sql_probe.py`) sur les étapes Top 5 (`[GLOBAL-ARC-51]`, `[TOOL-DEVEX-06]`, `[META-DRY-BENCHMARK]`)** :
-   - `tools/sql_probe.py` (`[210/250L | def=6/-]`) n'hydrate que les tables CSV et paramètres des étapes 35 (`route_valhalla_sparse_res11`) et 36 (`probe_regional_macro_routes`). L'exécution de `make sql-probe stage=<stage_id> sample_blocks=5` échoue avec `CatalogException` ou `KeyError` sur `backprop_tt_edges_res12` (`tmp_cfg_routing_tuples_37`), `compute_tt_matrix_res12` (`tmp_cfg_routing_tuples_38`, `tmp_cfg_wide_daas_kpis_38`) et `build_wide_feature_table_res12` (`tmp_cfg_wide_isochrone_tuples_52`, `tmp_cfg_routing_tuples_52`).
-3. **Pic RAM de `29 310,5 MB` (`DDB: [IN_MEMORY_TABLE: 7726.7MB]`) et jointures redondantes dans `compute_tt_matrix_res12` (Stage 38, `20,58 s`)** :
-   - Dans `core/sql/compute_tt_matrix_res12/02_tt_matrix_and_edges.sql` (`[75/120L]`), `entity_best_base` joint les `37,28 M` d'arêtes de `tmp_tt_all_edges` avec `tmp_tt_entity_targets` et `tmp_tt_road_magnets` sur les 4 modes $\times$ 25 `cat_key` (alors que `03_tt_matrix_pivot.sql` n'utilise que 3 `cat_key` en `bicycle`, 7 en `transit` et 12 en `auto`) et évalue `SQRT(...)` (`euclid_dist_m`) ainsi que l'agrégat de chaîne trié `FIRST(f.label ORDER BY ...)` sur 100 % des lignes alors que `entity_label` n'est lu que pour `(mode = 'pedestrian' AND cat_key = 'major_park')` et `euclid_dist_m` uniquement en `pedestrian` sur 6 catégories de barrières.
-   - En outre, `tmp_tt_all_edges` (~5,5 GB), `tmp_tt_entity_ranked` (~1,5 GB), `tmp_tt_gravity_circuity` et `tmp_tt_entity_targets` restent résidents en mémoire après la création de `{output_table_name}` dans `03_tt_matrix_pivot.sql` (`[96/120L]`), saturant la RAM pendant les 71 calculs de quantiles du rapport d'audit.
-4. **Fan-Out `INDIVIDUAL_TUPLE` Local-Only, 216 passes SQL de fenêtrage et double tri 474 colonnes dans `build_wide_feature_table_res12` (Stage 52, `40,64 s`, `14 796,9 MB` RAM)** :
-   - Dans `core/sql/build_wide_feature_table_res12/02_reachable_counts.sql` (`[89/120L]`), la CTE `indiv_links` (ligne 76) joint `tmp_wide12_selected_tuples` sur `st.feature_kind = 'INDIVIDUAL_TUPLE'` **sans filtrer `AND st.emit_individual_iso_cols`**, injectant dans `tmp_wide12_entity_res12_targets` ~93 tuples purement locaux (`emit_individual_iso_cols = FALSE`) qui démultiplient le `GROUP BY r12_idx, slug_idx, entity_idx` sur les 37,28 M d'arêtes dans `03_window_reachability.sql` avant d'être intégralement ignorés dans `_assemble_wide_res12_arrow_tables`.
-   - Dans `config/ini/build_wide_feature_table_res12.ini` (`[38/140L]`), `z_order_window_size = 5000` déclenche `54 fenêtres x 4 modes = 216 requêtes SQL` reconstruisant 216 fois la table de hachage sur `tmp_wide12_entity_res12_targets` et `tmp_wide12_spine`.
-   - Dans `core/logic_build_wide_feature_table_res12.py` (`[111/350L | def=3/-]`), `CREATE OR REPLACE TABLE {out_bool_table} AS SELECT * FROM v_wide12_bool_arrow ORDER BY h3_res12 ASC` (et `{out_count_table}`) force un tri complet de 474 colonnes $\times$ 266 702 lignes alors que `spine_arrow` est déjà triée par `r12_idx ASC` (`h3_res12 ASC`) et que `export_and_validate(..., order_by="h3_res12")` garantit le tri d'export.
-5. **Fragmentation micro-batch (`2 052` fichiers spill, `29 715,9 MB` RAM) dans `snap_facade_entities_res12` (Stage 19, `46,84 s`), 5 scans complets de `buildings_building.parquet` dans `compute_local_nuisances_res12` (Stage 20, `24,04 s`) et compilations regex RE2 dynamiques (`Stages 12 & 21`)** :
-   - Dans `config/ini/snap_facade_entities_res12.ini` (`[51/140L]`), `r8_micro_batch_size = 4` fragmente les 911 cellules `h3_res8` en 228 micro-batches (2 052 fichiers spill et duplication 5,4x du halo `h3_res8`).
-   - Dans `core/logic_compute_local_nuisances_res12.py` (`[218/350L | def=5/-]`), `tmp_nuis_polys` est créée comme une `TEMP VIEW` non filtrée sur `10_build_entity_store/buildings_building.parquet` (388 000 bâtiments dont 99 % résidentiels), scannée et dépliée (`unnest`) 5 fois dans `01_local_nuisances_and_perimeters.sql`.
-   - Dans `core/logic_filter_entity_store.py` (`[221/350L | def=2/-]`), `core/mixins/filter_entity_store/mixin_filter_2d_audit.py` (`[233/350L | def=4/4]`) et `core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql` (`[72/120L]`), les jointures d'enseignes appellent `regexp_matches(..., wb_re)` sans le pré-filtre C++ `contains(..., b.pat)` utilisé dans Stage 25.
-6. **Churn TCP `requests.Session()` par tâche et absence de tri LPT post-coalescence dans `route_valhalla_sparse_res11` (Stage 35, `327,05 s`) & `probe_regional_macro_routes` (Stage 36, `20,23 s`)** :
-   - `call_valhalla_matrix_batch` (`core/utils/execution/exec_batch_runner.py` `[125/350L | def=3/4]`) et `_probe_single_parent_route` (`core/logic_probe_regional_macro_routes.py` `[278/350L | def=7/-]`) instancient et ferment (`session.close()`) une nouvelle `requests.Session()` à chaque tâche (`2 419 + 1 325 = 3 744` ouvertures/fermetures TCP), et `tasks_spec` dans `core/logic_route_valhalla_sparse_res11.py` (`[275/350L | def=6/-]`) n'est pas retriée en ordre LPT décroissant `(-len(srcs) * len(tgts))` après la coalescence par `(r7, mode)`.
+#### A. Nouveau Micro-Mixin Orthogonal `tools/mixins/night_auditor/mixin_night_batch_runs.py` (`[CREATE]`, `# VERSION ID: 01`) & Export dans `tools/mixins/night_auditor/__init__.py` (`[MODIFY]`, `# VERSION ID: 05`)
+- Respecter strictement les garde-fous AST (`[GLOBAL-ARC-31]`) : exactement `1` classe `NightBatchRunsMixin` avec **`0` classe de base**, **`0` fonction libre top-level**, **`0` annotation `: Callable`**, **`3` méthodes `def` (`1 <= def <= 4`, zéro `def` imbriqué)**, aucun appel `.get()` interdit (`[GLOBAL-ARC-25]`) et `< 110/250L` :
+  - Constantes module :
+    - `TARGET_RUNS_START_MARKER = "<!-- >>> [TARGET_RUNS_START] -->"`
+    - `TARGET_RUNS_END_MARKER = "<!-- <<< [TARGET_RUNS_END] -->"`
+    - ` KNOWN_TOI_SLUGS = ("uccle_churchill", "uccle_commune", "colfontaine_commune", "brussels", "belgium", "hainaut", "namur", "arlon", "leuven")`
+    - `_ISO_TRIPLET_RE = re.compile(r"^ISO_[0-9]{8}T?[0-9]{6}_([^_]+)_(.+)$")`
+  - `1. @staticmethod def extract_run_triplet(run_dir: Path, root_dir: Path = Path(".")) -> Tuple[str, str, str]:`
+    - Initialise `release, dataset, toi = "2026-10-21.0", "uccle_churchill", "uccle_churchill"`.
+    - Si `m := _ISO_TRIPLET_RE.match(run_dir.name)` :
+      - `release, rem = m.group(1).strip(), m.group(2).strip()`
+      - Collecte les slugs TOI connus depuis `KNOWN_TOI_SLUGS` + les clés `toi_<slug>` présentes dans `root_dir / "config/ini/01_global_routing_cube.ini"` ou `run_dir / "settings.ini"`, triés par longueur décroissante.
+      - Si `rem` se termine par `f"_{k_toi}"` avec `len(rem) > len(k_toi) + 1` : `dataset, toi = rem[: -(len(k_toi) + 1)], k_toi`.
+      - Sinon, si `parts := rem.split("_")` a une longueur paire et `parts[: len(parts) // 2] == parts[len(parts) // 2 :]` : `dataset = toi = "_".join(parts[: len(parts) // 2])`.
+      - Sinon, si `"_"` in `rem` : `dataset, toi = rem.rsplit("_", 1)`.
+    - Si `(ini_p := run_dir / "settings.ini").is_file()` :
+      - Charge `cp = configparser.ConfigParser(); cp.read(ini_p, encoding="utf-8")`.
+      - Si `cp.has_option("ingest_overture_transit", "overture_release")` et `cp["ingest_overture_transit"]["overture_release"].strip()` : surcharge `release`.
+      - Si `cp.has_option("ingest_overture_transit", "overture_source_dataset")` et `cp["ingest_overture_transit"]["overture_source_dataset"].strip()` : surcharge `dataset`.
+      - Si `cp.has_option("global", "active_toi")` et `cp["global"]["active_toi"].strip()` : surcharge `toi`.
+    - Retourne `(release, dataset, toi)`.
+  - `2. def resolve_target_runs(self: Any, runs_str: Optional[str] = None) -> List[Dict[str, str]]:`
+    - Soit `runs_base = self.root_dir / "data/runs"`.
+    - Si `runs_str is not None and runs_str.strip()` :
+      - Découpe les jetons séparés par des virgules : `tokens = [t.strip().rstrip("/") for t in runs_str.split(",") if t.strip()]`.
+      - Si `not tokens` : lève `ValueError("[TOOL-DEVEX-04] --runs must specify at least one valid ISO_* run directory.")`.
+      - Pour chaque `tok` dans `tokens` : teste successivement `runs_base / Path(tok).name`, `self.root_dir / tok` et `Path(tok)`. Sélectionne le premier `cand` tel que `cand.is_dir() and cand.name.startswith("ISO_")`. Si aucun ne correspond, lève immédiatement `ValueError(f"[TOOL-DEVEX-04] Target run '{tok}' does not match any valid ISO_* directory in {runs_base.as_posix()}.")`.
+      - Déduplique les répertoires résolus par `cand.name` en préservant l'ordre.
+    - Sinon (`runs=` omis ou vide) :
+      - Sélectionne automatiquement le répertoire `ISO_*` le plus récent dans `runs_base` (`sorted([d for d in runs_base.glob("ISO_*") if d.is_dir()], key=lambda p: p.name, reverse=True)[:1]` si `runs_base.is_dir()` sinon `[]`).
+    - Pour chaque `r_dir` retenu, calcule `rel, ds, toi = self.extract_run_triplet(r_dir, self.root_dir)` et construit `{"run_id": r_dir.name, "run_dir": f"data/runs/{r_dir.name}", "release": rel, "dataset": ds, "toi": toi}`.
+  - `3. @staticmethod def hydrate_draft_target_runs(raw_md: str, target_runs: List[Dict[str, str]]) -> str:`
+    - Génère le bloc délimité par `TARGET_RUNS_START_MARKER` et `TARGET_RUNS_END_MARKER` :
+      - Si `target_runs` est non vide :
+        - Énumère chaque run cible : `- \`<run_id>\` (\`<run_dir>\`) -> triplet \`release=<release> dataset=<dataset> toi=<toi>\` | Inspection : \`make capsule-inspect run=<run_id>\``
+        - Liste les triplets distincts `(release, dataset, toi)` dans l'ordre et génère les commandes de rejeu iso-périmètre (`make activate aliases="0-100" release=<release> dataset=<dataset> toi=<toi> && make etl`) ainsi que les commandes de comparaison anti-régression (`make capsule-inspect run=<new_run_id> compare=<run_id>` avec critère `Delta_Rows = +0`).
+      - Si `target_runs` est vide :
+        - Génère la directive de repli : `- Aucun run \`data/runs/ISO_*\` de référence détecté (\`target_runs: []\`). Repli smoke-run par défaut (si code pipeline modifié) : \`make activate aliases="0-100" toi=uccle_churchill dataset=uccle_churchill && make etl\` suivi de \`make capsule-inspect\`.`
+    - Si `TARGET_RUNS_START_MARKER in raw_md and TARGET_RUNS_END_MARKER in raw_md` : remplace la zone existante entre les deux marqueurs (inclus). Sinon : annexe en fin de document la section `## Runs Cibles & Rejeu Iso-Périmètre (\`[TOOL-DEVEX-04]\`)\n` suivie du bloc balisé.
+- Exporter `NightBatchRunsMixin`, `TARGET_RUNS_START_MARKER` et `TARGET_RUNS_END_MARKER` dans `tools/mixins/night_auditor/__init__.py`.
 
----
+#### B. Intégration dans `tools/batch_scheduler.py` (`[MODIFY]`, `# VERSION ID: 06`, maintien strict `<= 210/250L`)
+- Faire hériter `BatchSchedulerTool(NightBatchRunsMixin, BaseCLITool)`.
+- Étendre `plan_batch(self, ids_str: str, lot_override: Optional[int] = None, model: str = DEFAULT_AGY_MODEL, runs_str: Optional[str] = None) -> Path` :
+  - Appeler `target_runs = self.resolve_target_runs(runs_str)` après `self._check_git_clean()` et `self.resolve_mission_queue(ids_str)`.
+  - Lors du peuplement de chaque `<step_dir>/` :
+    - Hydrater `<step_dir>/draft.md` en mémoire via `(step_dir / "draft.md").write_text(self.hydrate_draft_target_runs(src_path.read_text(encoding="utf-8"), target_runs), encoding="utf-8")` **sans jamais modifier `src_path` (`docs/missions/*.md`)**.
+    - Copier `inv.txt`, `run.txt` et `meta_prompt.yaml` via `shutil.copy2`.
+  - Enregistrer `"target_runs": target_runs` dans `plan_payload` sérialisé vers `<batch_dir>/batch_plan.yaml`.
+- Dans `main()` : ajouter `p_plan.add_argument("--runs", default=None, type=str)` et transmettre `runs_str=args.runs` à `tool.plan_batch(...)`.
+- Maintenir `tools/batch_scheduler.py` à `<= 208/250L` (`0 NEAR >= 85%`).
 
-### 2. Invariants & Budgets Fractals (`[META-BUDGET-PREFLIGHT]`)
-- **Parité stricte des sorties** : `Delta_Rows = +0` sur 100 % des étapes face au run de référence `ISO_20261120T092826_2026-10-21.0_uccle_churchill_uccle_churchill` et conformité à 100 % aux contrats `config/contracts/*.yaml`.
-- **Plafonds fractals (`Total OVER: 0 | NEAR >= 85%: 0`)** :
-  - `PROD <= 350L` (seuil NEAR 85 % = `298L` $\rightarrow$ maintenir strictement `<= 297L`)
-  - `SQL <= 120L` (seuil NEAR 85 % = `102L` $\rightarrow$ maintenir strictement `<= 101L`)
-  - `TOOL <= 250L` (seuil NEAR 85 % = `213L` $\rightarrow$ maintenir strictement `<= 212L`, attention particulière à `tools/sql_probe.py` actuellement à `210/250L` !)
-  - `TEST <= 250L` (seuil NEAR 85 % = `213L` $\rightarrow$ maintenir strictement `<= 212L`)
-  - `INI <= 140L` (seuil NEAR 85 % = `119L` $\rightarrow$ maintenir strictement `<= 118L`)
-  - Mixins et micro-modules `core/utils/<pkg>/*.py` : `1 <= def <= 4`, zéro `def` imbriqué (`ast.walk`).
+#### C. Exposition de `runs=` dans `makefiles/01_pipeline_devex.mk` (`[MODIFY]`, `# VERSION ID: 17`)
+- Sur la cible `batch-plan:` :
+  - Mettre à jour le message d'usage : `❌ Usage: make batch-plan ids="01,02" [runs="run1,run2"] [lot=<N>] [model=gemini-4-argon-high]`.
+  - Propager `$(if $(runs),--runs "$(runs)",)` à `python3 tools/batch_scheduler.py plan --ids "$(ids)"`.
+- Mettre à jour le commentaire documentaire (lignes 74-76) pour mentionner le rejeu iso-périmètre par triplet `(release, dataset, toi)` des runs cibles et le repli `uccle_churchill`.
 
----
+#### D. Alignement des Gabarits `docs/prompts/inv.txt` et `docs/prompts/run.txt` (`[MODIFY]`)
+- Dans `docs/prompts/inv.txt` :
+  - Préciser dans le protocole forensique `[META-TELEMETRY-FIRST]` qu'`agy-inv` doit exécuter `make capsule-inspect run=<ref_run_id>` sur **chacun des runs cibles** listés dans la zone `Runs Cibles & Rejeu Iso-Périmètre` du besoin (`target_runs`), et reporter explicitement dans l'Ordre de Mission de `docs/v{VERSION}/prompt_initio.txt` : 1) la liste des runs de référence `<ref_run_id>` et leurs triplets `(release, dataset, toi)`, 2) les commandes de rejeu iso-périmètre (`make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl`) pour chaque triplet distinct, et 3) les commandes de comparaison `make capsule-inspect run=<new_run_id> compare=<ref_run_id>` (`Delta_Rows = +0`).
+- Dans `docs/prompts/run.txt` :
+  - Remplacer à l'étape `2.` le smoke-run figé sur `uccle_churchill` par la règle de rejeu iso-périmètre : lorsque l'OM impacte l'exécution du pipeline (`main.py`, `core/`, `executors/`, `config/ini/`, `config/csv/`) et référence un ou plusieurs `target_runs`, rejouer chaque triplet `(release, dataset, toi)` distinct via `make activate aliases="<aliases_de_l_om>" release=<r> dataset=<d> toi=<t> && make etl` puis exécuter `make capsule-inspect run=<new_run_id> compare=<ref_run_id>` pour chaque run de référence afin de valider `Delta_Rows = +0` (en conservant le repli rapide `make activate aliases="<aliases_de_l_om>" toi=uccle_churchill dataset=uccle_churchill && make etl` + `make capsule-inspect` uniquement lorsqu'aucun run cible n'est défini, et en sautant l'ETL si l'OM ne touche que `tools/`, `tests/` ou `docs/`).
 
-### 3. Spécifications Chirurgicales d'Édition In-Place par Fichier
+#### E. Ajout de la Zone d'Hydratation dans `docs/missions/01..12_*.md` & `docs/missions/99_multi_run_replay_and_regression_harness.md` (`[MODIFY]`)
+- Dans chacune des 12 demandes récurrentes `docs/missions/01..12_*.md` (et `docs/missions/99_multi_run_replay_and_regression_harness.md`), incrémenter `# VERSION ID: XX`, ajouter la section dédiée :
+  ```markdown
+  ## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
+  <!-- >>> [TARGET_RUNS_START] -->
+  - Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection `make capsule-inspect run=<ref_run>` en phase `agy-inv`, puis rejeu iso-périmètre `make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl` et comparaison `make capsule-inspect run=<new_run> compare=<ref_run>` (`Delta_Rows = +0`) en phase `agy-run` (repli `uccle_churchill` uniquement si `target_runs` est vide).
+  <!-- <<< [TARGET_RUNS_END] -->
+  ```
+- Aligner les consignes de tollgate dans `docs/missions/01_audit_hygiene_dette_technique_et_fractales.md`, `02_audit_performance_run_et_telemetrie.md`, `05_audit_qualite_donnees_et_rapports_metier.md`, `08_audit_regles_global_arc_et_corrections.md`, `09_audit_regles_reg_et_corrections.md` et `11_audit_resilience_memoire_duckdb_et_concurrence.md` sur le rejeu iso-périmètre des triplets de `target_runs` + `make capsule-inspect run=<new_run> compare=<ref_run>`.
 
-#### A. Pilier 1 — Horloge `elapsed_s` des Sous-Étapes Imbriquées (`[GLOBAL-ARC-46]`)
-1. **`core/telemetry_docker.py`** (`[270/350L | def=15/-]`, incrémenter `# VERSION ID: 13`) :
-   - Ligne 35 : mettre à jour l'annotation de type :
-     `_ACTIVE_SUBSTEP_STACK: List[Tuple[str, str, Optional[Any], float]] = []`
-2. **`core/utils/execution/exec_perf_logger.py`** (`[103/350L | def=4/4]`, incrémenter `# VERSION ID: 07`) :
-   - Dans `heartbeat_monitor`, stocker `t0` dans l'élément empilé :
-     `stack_item = (context_id, stage, tracker, t0)`
-   - Dans `_beat()`, dépiler `cur_ctx, cur_stage, cur_tracker, cur_t0 = _ACTIVE_SUBSTEP_STACK[-1] if _ACTIVE_SUBSTEP_STACK else (context_id, stage, tracker, t0)` et calculer `elapsed = round(time.time() - cur_t0, 2)` avant d'appeler `record_heartbeat_sqlite(cur_ctx, cur_ctx, cur_stage, elapsed, tracker=cur_tracker, run_dir=run_dir)`.
+#### F. Mise à Jour du Contrat SSOT `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`[MODIFY]`, `# VERSION ID: 22`)
+- Enrichir `description` et `implementation` de `TOOL-DEVEX-04` (`11/45L`) pour documenter le paramètre `runs=` (`--runs`), `NightBatchRunsMixin` (`tools/mixins/night_auditor/mixin_night_batch_runs.py`), le repli déterministe sur le dernier run `data/runs/ISO_*`, le Fail-Fast `[TOOL-DEVEX-04]` sur run invalide, la liste `target_runs` dans `batch_plan.yaml`, l'hydratation non-destructive de `<step_dir>/draft.md` et le rejeu iso-périmètre avec comparaison `compare=<ref_run>`.
 
-#### B. Pilier 2 — Hydratation Multi-Étapes de `make sql-probe` (`[GLOBAL-ARC-51]`, `[TOOL-DEVEX-06]`, `[META-DRY-BENCHMARK]`)
-3. **`tools/sql_probe.py`** (`[210/250L | def=6/-]`, incrémenter `# VERSION ID: 02`, **maintenir strictement `<= 210L`** pour rester `< 85%`) :
-   - Dans `_hydrate_stage_context`, charger les tables temporaires CSV nécessaires aux étapes 35, 36, 37, 38 et 52 :
-     - `tmp_cfg_routing_tuples_35`, `tmp_cfg_routing_tuples_36`, `tmp_cfg_routing_tuples_37`, `tmp_cfg_routing_tuples_38`, `tmp_cfg_routing_tuples_52` depuis `route_valhalla_sparse_res11.routing_tuples_cfg_csv`
-     - `tmp_cfg_wide_daas_kpis_38` depuis `compute_tt_matrix_res12.wide_daas_kpis_cfg_csv`
-     - `tmp_cfg_wide_isochrone_tuples_52` depuis `build_wide_feature_table_res12.wide_isochrone_tuples_cfg_csv`
-   - Étendre `specs` dans `_hydrate_stage_context` avec :
-     - `("origin_map_expr", "origin_res12_to_res11_map.parquet", "tmp_prb_omap", ParquetContractValidator.get_origin_res12_to_res11_map_contract())`
-     - `("sparse_edges_expr", "sparse_edges_res11.parquet", "tmp_prb_sp", ParquetContractValidator.get_sparse_edges_res11_contract())`
-     - `("macro_edges_expr", "macro_edges_res9.parquet", "tmp_prb_mac", ParquetContractValidator.get_macro_edges_res9_contract())`
-     - `("probes_expr", "transit_hub_probes_res9.parquet", "tmp_prb_prb", ParquetContractValidator.get_transit_hub_probes_res9_contract())`
-     - `("tt_edges_expr", "res12_tt_edges.parquet", "tmp_prb_tte", ParquetContractValidator.get_tt_edges_res12_contract())`
-     - `("magnet_index_expr", "super_magnet_index.parquet", "tmp_prb_midx", ParquetContractValidator.get_super_magnet_index_contract())`
-     - `("magnet_features_expr", "super_magnet_features.parquet", "tmp_prb_mfeat", ParquetContractValidator.get_super_magnet_features_contract())`
-     - `("hw_targets_expr", "highway_access_targets.parquet", "tmp_prb_hw", ParquetContractValidator.get_highway_access_targets_contract())`
-     - `("nuisances_expr", "magnet_nuisances_res12.parquet", "tmp_prb_nuis", ParquetContractValidator.get_magnet_nuisances_res12_contract())`
-     - `("pyramid_scores_expr", "magnet_pyramid_scores_res12.parquet", "tmp_prb_pscr", ParquetContractValidator.get_magnet_pyramid_scores_res12_contract())`
-     - `("elected_poles_expr", "elected_nms_poles_res11.parquet", "tmp_prb_epol", ParquetContractValidator.get_elected_nms_poles_res11_contract())`
-   - Lorsque `sample_blocks > 0` et que `origin_map_expr` ou `tt_edges_expr` sont présents, échantillonner également `origin_map_expr` (`WHERE origin_res11 IN (SELECT origin_res11 FROM v_sampled_origins_res11)`) et `tt_edges_expr` (`LIMIT 50000`) pour garantir une exécution `< 2s` sous le plafond de 4 GB.
-   - Hydrater les paramètres scalaires de `backprop_tt_edges_res12`, `compute_tt_matrix_res12` et `build_wide_feature_table_res12` (`out_edges_table`, `output_table_name`, `oneway_detour_factor`, `offset_walk_mps`, `offset_bike_mps`, `offset_auto_mps`, `transit_wait_penalty_sec`, `transit_tram_rail_speed_mps`, `transit_bus_speed_mps`, `max_edge_tt_sec`, `circ_min_net_m`, `circ_min_euclid_m`, `circ_max_euclid_m`, `circ_max_cap`, `default_circ_walk`, `hansen_beta`, `max_food_tt_s`, `barrier_floor_m`, `enclave_perim_max_m`, `enclave_tt_min_s`, `tot_res9`, `min_footprint_pct`, `start_idx`, `end_idx`, `r12_lo`, `r12_hi`, `m_name`, `max_sec`, `max_dist_m`, `cnt_proj`).
+#### G. Couverture Unitaire & MRO dans `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` (`[MODIFY]`, `# VERSION ID: 06`) et `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py` (`[MODIFY]`, `# VERSION ID: 17`)
+- Dans `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py` : importer `BatchSchedulerTool` et l'inclure dans la boucle de vérification MRO `issubclass(tool_cls, BaseCLITool) and len(tool_cls.__mro__) >= 3`.
+- Dans `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` (maintenir `< 210/250L`, `0 NEAR >= 85%`) :
+  - Valider le mode sans `data/runs/ISO_*` (`target_runs == []` et présence des marqueurs `TARGET_RUNS_START_MARKER` / `TARGET_RUNS_END_MARKER` dans `<step_dir>/draft.md`).
+  - Créer deux runs factices sous `sim_root / "data/runs"` (`ISO_20261120T092826_2026-10-21.0_uccle_churchill_uccle_churchill` et `ISO_20261120T120627_2026-10-21.0_brussels_brussels` avec `settings.ini`), et valider :
+    1. Le mode par défaut (`runs_str=None`) qui sélectionne automatiquement le run le plus récent (`brussels`) et extrait `("2026-10-21.0", "brussels", "brussels")`.
+    2. Le mode multi-runs (`--runs "ISO_20261120T092826_2026-10-21.0_uccle_churchill_uccle_churchill,data/runs/ISO_20261120T120627_2026-10-21.0_brussels_brussels"`) via `batch_main(["plan", ...])`, vérifiant `len(plan_doc["target_runs"]) == 2`, la présence des deux triplets et commandes `make activate aliases="0-100" release=2026-10-21.0 dataset=... toi=... && make etl` + `compare=...` dans `<step_dir>/draft.md`, et l'intégrité non altérée de `docs/missions/*.md`.
+    3. Le Fail-Fast `pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]")` lorsqu'un identifiant fourni dans `runs=` n'existe pas ou ne commence pas par `ISO_`.
 
-#### C. Pilier 3 — Déflation RAM & Élagage Modal-Catégoriel de Stage 38 (`compute_tt_matrix_res12`)
-4. **`core/sql/compute_tt_matrix_res12/02_tt_matrix_and_edges.sql`** (`[75/120L]`, incrémenter `-- VERSION ID: 11`, maintenir `<= 95L`) :
-   - Dans `tmp_tt_entity_ranked`, ajouter une CTE `active_mode_cats` listant les couples `(mode, cat_key)` réellement requis par le pivot 75 colonnes et le fallback TC/barrières :
-     ```sql
-     active_mode_cats AS (
-         SELECT DISTINCT TRIM(routing_mode)::VARCHAR AS mode, TRIM(target_group_or_slug)::VARCHAR AS cat_key
-         FROM tmp_cfg_wide_daas_kpis_38
-         WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(routing_mode) IN ('pedestrian', 'bicycle', 'transit', 'auto')
-           AND TRIM(target_group_or_slug) NOT IN ('NONE', 'central_hub', 'ALL_LOCAL', 'food_walk', 'campus')
-         UNION
-         SELECT 'pedestrian'::VARCHAR AS mode, TRIM(target_group_or_slug)::VARCHAR AS cat_key
-         FROM tmp_cfg_wide_daas_kpis_38
-         WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(routing_mode) = 'transit'
-           AND TRIM(target_group_or_slug) NOT IN ('NONE', 'central_hub')
-         UNION ALL SELECT 'pedestrian'::VARCHAR, 'edu_higher_university'::VARCHAR
-         UNION ALL SELECT 'pedestrian'::VARCHAR, 'hospital'::VARCHAR
-     ),
-     ```
-   - Joindre `active_mode_cats amc ON e.mode = amc.mode AND f.cat_key = amc.cat_key` dans `entity_best_base`, et ne calculer `euclid_dist_m` que lorsque `e.mode = 'pedestrian' AND f.cat_key IN ('major_park', 'nms_n2_leisure_green_culture', 'edu_higher_university', 'hospital', 'nms_n1_retail_daily', 'nms_n2_quarter_commercial')` (`NULL::DOUBLE` sinon) et `entity_label` uniquement lorsque `e.mode = 'pedestrian' AND f.cat_key = 'major_park'` (`NULL::VARCHAR` sinon).
-5. **`core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql`** (`[96/120L]`, incrémenter `-- VERSION ID: 07`, **maintenir strictement `<= 100L`** pour rester `< 85%`) :
-   - En fin de fichier (juste après la création de `{output_table_name}`), libérer immédiatement la mémoire des tables temporaires géantes :
-     `DROP TABLE IF EXISTS tmp_tt_all_edges; DROP TABLE IF EXISTS tmp_tt_entity_ranked; DROP TABLE IF EXISTS tmp_tt_gravity_circuity; DROP TABLE IF EXISTS tmp_tt_entity_targets;`
-
-#### D. Pilier 4 — Optimisation de Stage 52 (`build_wide_feature_table_res12`)
-6. **`core/sql/build_wide_feature_table_res12/02_reachable_counts.sql`** (`[89/120L]`, incrémenter `-- VERSION ID: 07`, maintenir `<= 95L`) :
-   - Dans `indiv_links` (ligne 76), ajouter `AND st.emit_individual_iso_cols` :
-     `indiv_links AS (SELECT de.target_res12, st.slug_idx::SMALLINT AS slug_idx, de.entity_idx, de.entity_weight FROM dedup_entities de JOIN tmp_wide12_selected_tuples st ON de.tuple_slug = st.tuple_slug AND st.feature_kind = 'INDIVIDUAL_TUPLE' AND st.emit_individual_iso_cols),`
-   - Dans `macro_links` (ligne 80), ajouter `AND st_m.emit_individual_iso_cols`.
-7. **`config/ini/build_wide_feature_table_res12.ini`** (`[38/140L]`, incrémenter `; VERSION ID: 09`) :
-   - Porter `z_order_window_size = 25000` (au lieu de `5000`).
-8. **`core/logic_build_wide_feature_table_res12.py`** (`[111/350L | def=3/-]`, incrémenter `# VERSION ID: 06`) :
-   - Après `_assemble_wide_res12_arrow_tables`, exécuter `self.conn.execute("DROP TABLE IF EXISTS tmp_wide12_local_entities; DROP TABLE IF EXISTS tmp_wide12_entity_res12_targets; DROP TABLE IF EXISTS tmp_wide12_spine; DROP TABLE IF EXISTS tmp_wide12_origins_r11;")` pour libérer la RAM avant de matérialiser `{out_bool_table}` et `{out_count_table}`, et matérialiser via `CREATE OR REPLACE TABLE {out_bool_table} AS SELECT * FROM v_wide12_bool_arrow` (et idem pour `{out_count_table}`) sans `ORDER BY h3_res12 ASC` redondant (la table Arrow étant déjà strictement triée par `r12_idx ASC` / `h3_res12 ASC`).
-
-#### E. Pilier 5 — Micro-Batches Stage 19, Pré-Filtrage Polygones Stage 20 & Court-Circuit SIMD `contains()` (`Stages 12 & 21`)
-9. **`config/ini/snap_facade_entities_res12.ini`** (`[51/140L]`, incrémenter `; VERSION ID: 03`) :
-   - Porter `r8_micro_batch_size = 8` (au lieu de `4`).
-10. **`core/logic_compute_local_nuisances_res12.py`** (`[218/350L | def=5/-]`, incrémenter `# VERSION ID: 03`, maintenir `<= 235L`) :
-    - Dans `_prepare_nuisance_source_tables`, collecter les valeurs de filtre actives depuis `self.get_local_nuisances_cfg()` pour les routes (`ROAD_CLASS_IN`) et les polygones (`SUBTYPE_OR_CLASS_IN` + `'railway'`), pré-filtrer `tmp_nuis_roads` (`WHERE h3_cell > 0 AND geometry IS NOT NULL AND LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) IN (...)`) et matérialiser `tmp_nuis_polys` en `TEMP TABLE` pré-filtrée (`WHERE h3_cell > 0 AND geometry IS NOT NULL AND ({sub_e} IN (...) OR {cls_e} IN (...))`) afin de ne scanner `buildings_building.parquet` et `base_land_use.parquet` qu'une seule fois au lieu de 5.
-11. **`core/logic_filter_entity_store.py`** (`[221/350L | def=2/-]`, incrémenter `# VERSION ID: 44`) :
-    - Dans `q_rescue` (`matched_b`, ligne 118), ajouter `AND contains(p.clean_label, b.pat)` avant `AND regexp_matches(p.clean_label, {wb_re_sql})`.
-12. **`core/mixins/filter_entity_store/mixin_filter_2d_audit.py`** (`[233/350L | def=4/4]`, incrémenter `# VERSION ID: 06`) :
-    - Dans `q_nc` (ligne 124), ajouter `AND contains(e.cl, b.pat)` avant `AND regexp_matches(e.cl, {wb_re})`.
-    - Dans `q_br` (ligne 146), ajouter `AND contains(p.cl, b.pat)` avant `AND regexp_matches(p.cl, {wb_re})`.
-13. **`core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql`** (`[72/120L]`, incrémenter `-- VERSION ID: 06`) :
-    - Dans `matched` (ligne 15), pré-calculer ` '(^|[^a-z0-9à-ÿ])' || regexp_replace(LOWER(TRIM(brand_pattern)), '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9à-ÿ])' AS rx` dans `active_brands` et ajouter `AND contains(p.clean_label, b.pat)` avant `AND regexp_matches(p.clean_label, b.rx)`.
-
-#### F. Pilier 6 — Sessions HTTP Keep-Alive Thread-Local & Ordonnancement LPT Dual-Valhalla (`Stages 35 & 36`)
-14. **`core/utils/execution/exec_batch_runner.py`** (`[125/350L | def=3/4]`, incrémenter `# VERSION ID: 04`, plafond `def=4/4`) :
-    - Ajouter `_THREAD_LOCAL = threading.local()` et `def get_thread_valhalla_session(pool_size: int = 8) -> requests.Session:` qui crée et met en cache par thread une `requests.Session()` montée avec `HTTPAdapter(pool_connections=pool_size, pool_maxsize=pool_size)`.
-    - Dans `call_valhalla_matrix_batch`, utiliser `session = get_thread_valhalla_session(max(4, len(urls) * 2))` sans fermer la session en fin d'appel (préservant le Keep-Alive TCP entre lots tout en restant 100 % compatible avec `@patch("requests.Session.post")`).
-    - Exporter `get_thread_valhalla_session` dans `core/utils/execution/__init__.py` (`# VERSION ID: 03`) et `core/utils/utils_execution.py` (`# VERSION ID: 04`).
-15. **`core/logic_probe_regional_macro_routes.py`** (`[278/350L | def=7/-]`, incrémenter `# VERSION ID: 07`, maintenir `<= 280L`) :
-    - Dans `_probe_single_parent_route`, utiliser `session = get_thread_valhalla_session(4)` au lieu d'instancier et fermer `requests.Session()` à chaque sonde parent Res 9.
-16. **`core/logic_route_valhalla_sparse_res11.py`** (`[275/350L | def=6/-]`, incrémenter `# VERSION ID: 08`, maintenir `<= 280L`) :
-    - Juste après la boucle de construction de `tasks_spec` (ligne 217), trier `tasks_spec` par ordre LPT décroissant :
-      `tasks_spec.sort(key=lambda item: (-len(item[1]) * len(item[2]), item[0]))`
-
-#### G. Pilier 7 — Renforcement des Tests Unitaires (`[GLOBAL-ARC-46]` & `[GLOBAL-ARC-51]`)
-17. **`tests/global_arc/scale_up/test_GLOBAL_ARC_46_no_psutil_telemetry.py`** (`[179/250L | def=1/1]`, incrémenter `# VERSION ID: 12`, maintenir `<= 200L`) :
-    - Imbriquer un sous-contexte `with heartbeat_monitor("nested_child_step", "ingest_overture_transit", interval_sec=0.04, tracker=tracker, run_dir=sim_run): time.sleep(0.06)` à l'intérieur de `sub_step_test` (après un `time.sleep(0.08)` initial) et vérifier dans `telemetry_heartbeats.parquet` que `MAX(elapsed_s)` pour `sub_step = 'nested_child_step'` est strictement `< 0.12` (horloge locale du sous-niveau et non horloge cumulée du parent).
-18. **`tests/global_arc/scale_up/test_GLOBAL_ARC_51_spatial_join_guard.py`** (`[54/250L | def=1/1]`, incrémenter `# VERSION ID: 02`, maintenir `<= 80L`) :
-    - Étendre la vérification `probe.probe_sql_explain(stg, sample_blocks=2)` aux étapes `backprop_tt_edges_res12`, `compute_tt_matrix_res12` et `build_wide_feature_table_res12` en vérifiant `len(summaries) >= 1 and viol == []`.
-
----
-
-### 4. Séquence de Validation & Tollgate de Clôture Obligatoire
-1. **Synchronisation & Garde-Fous Statiques (`4/4 OK`, `0 OVER`, `0 NEAR`)** :
-   ```bash
-   python tools/sync_headers.py && make tree && make budget && make check-q
-   ```
-2. **Validation Dry-Benchmark des Plans SQL (`[META-DRY-BENCHMARK]`)** :
-   ```bash
-   make sql-probe stage=route_valhalla_sparse_res11 sample_blocks=5
-   make sql-probe stage=probe_regional_macro_routes sample_blocks=5
-   make sql-probe stage=backprop_tt_edges_res12 sample_blocks=5
-   make sql-probe stage=compute_tt_matrix_res12 sample_blocks=5
-   make sql-probe stage=build_wide_feature_table_res12 sample_blocks=5
-   ```
-3. **Smoke-Run Fast-Track & Comparaison de Parité (`Delta_Rows = +0`)** :
-   ```bash
-   make activate aliases="0-100" toi=uccle_churchill dataset=uccle_churchill && make etl
-   make capsule-inspect compare=ISO_20261120T092826_2026-10-21.0_uccle_churchill_uccle_churchill
-   ```
-4. **Livrable Forensique Obligatoire** :
-   - Persister le rapport complet dans `tmp/audit_report_audit_performance_run_et_telemetrie.md` (avec en-tête 2 lignes `# tmp/audit_report_audit_performance_run_et_telemetrie.md` / `# VERSION ID: 01`).
-
+### 3. Tollgate de Validation & Livrables de Clôture (`agy-run`)
+1. Exécuter `python tools/sync_headers.py && make tree && make budget && make check-q` jusqu'à obtenir **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`) avec **`Total OVER: 0 | NEAR >= 85%: 0`**.
+2. Exécuter un test réel à blanc sur le dépôt :
+   - `make batch-plan ids="02"` (vérifier la sélection automatique du dernier run `ISO_20261120T120627_2026-10-21.0_brussels_brussels` dans `batch_plan.yaml` et `<step_dir>/draft.md`),
+   - `make batch-plan ids="02,05" runs="ISO_20261120T092826_2026-10-21.0_uccle_churchill_uccle_churchill,ISO_20261120T120627_2026-10-21.0_brussels_brussels"` (vérifier la résolution multi-runs et l'absence totale de modification dans `docs/missions/`),
+   - Nettoyer immédiatement les dossiers de test créés dans `data/batches/` et exécuter `make capsule-inspect`.
+3. Persister le rapport structuré dans `tmp/audit_report_multi_run_replay_and_regression_harness.md` (avec en-tête 2 lignes conforme).
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 
 ================================================================================
-🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — OM 02, OM 12, OM 99, OM 10, LOT 19, LOT 18, LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — OM 99, OM 02, OM 12, OM 10, LOT 19, LOT 18, LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
 ================================================================================
 Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes et le contrôle QA global (`4/4 OK`) :
 
 | OM | Périmètre | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Livrable de Clôture |
 | :--- | :--- | :--- | :--- | :--- |
+| **`multi_run_replay_and_regression_harness`** | `tools/mixins/night_auditor/mixin_night_batch_runs.py` (CREATE) + `tools/mixins/night_auditor/__init__.py` + `tools/batch_scheduler.py` + `makefiles/01_pipeline_devex.mk` + `docs/prompts/inv.txt` + `docs/prompts/run.txt` + `docs/missions/01..12_*.md` + `docs/missions/99_multi_run_replay_and_regression_harness.md` + `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml` + `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` + `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="TOOL_DEVEX_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | Dry-run `make batch-plan ids="02"` & `make batch-plan ids="02,05" runs="..."` (nettoyés) + `make capsule-inspect` + `tmp/audit_report_multi_run_replay_and_regression_harness.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`audit_performance_run_et_telemetrie`** | `core/telemetry_docker.py` + `core/utils/execution/*` + `core/utils/utils_execution.py` + `tools/sql_probe.py` + `core/sql/compute_tt_matrix_res12/02..03_*.sql` + `core/sql/build_wide_feature_table_res12/02_reachable_counts.sql` + `core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql` + `core/logic_build_wide_feature_table_res12.py` + `core/logic_compute_local_nuisances_res12.py` + `core/logic_filter_entity_store.py` + `core/mixins/filter_entity_store/mixin_filter_2d_audit.py` + `core/logic_route_valhalla_sparse_res11.py` + `core/logic_probe_regional_macro_routes.py` + `config/ini/build_wide_feature_table_res12.ini` + `config/ini/snap_facade_entities_res12.ini` + `tests/global_arc/scale_up/test_GLOBAL_ARC_46_no_psutil_telemetry.py` + `tests/global_arc/scale_up/test_GLOBAL_ARC_51_spatial_join_guard.py` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="GLOBAL_ARC_46 or GLOBAL_ARC_51 or TOOL_DEVEX_06 or REG_VAL_05 or REG_VAL_09 or REG_WIDE_01 or REG_SUPER_01 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `make sql-probe` (stages 35..38, 52) + `make activate aliases="0-100" toi=uccle_churchill dataset=uccle_churchill && make etl` + `make capsule-inspect compare=ISO_20261120T092826_2026-10-21.0_uccle_churchill_uccle_churchill` (`Delta_Rows = +0`) + `tmp/audit_report_audit_performance_run_et_telemetrie.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`audit_suite_tests_couverture_et_rapidite`** | `core/utils/logging/cli_dag_audit_lines.py` + `core/utils/logging/parquet_telemetry_sink.py` + `tests/conftest.py` + `tests/global_arc/**` + `tests/reg/**` + `tests/tool/**` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `pytest -p no:sugar -q tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py && pytest -p no:sugar -q --durations=15 tests/` | Exécution isolée 108/108 OK + Profilage `--durations=15` Avant/Après + `tmp/audit_report_audit_suite_tests_couverture_et_rapidite.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`init_logs_vierges_capsule_batch`** | `tools/batch_scheduler.py` + `tools/agy_run.py` + `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml` + `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="TOOL_DEVEX_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `make capsule-inspect` + `tmp/audit_report_init_logs_vierges_capsule_batch.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |

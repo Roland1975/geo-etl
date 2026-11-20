@@ -1,6 +1,11 @@
 # docs/missions/07_audit_agy_forensics_et_guardrails.md
-# VERSION ID: 02
+# VERSION ID: 03
 # Demande Récurrente 07 — Forensique AGY, Économie de Tokens & Durcissement des Guardrails DevEx
+
+## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
+<!-- >>> [TARGET_RUNS_START] -->
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection `make capsule-inspect run=<ref_run>` en phase `agy-inv`, puis rejeu iso-périmètre `make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl` et comparaison `make capsule-inspect run=<new_run> compare=<ref_run>` (`Delta_Rows = +0`) en phase `agy-run` (repli `uccle_churchill` uniquement si `target_runs` est vide).
+<!-- <<< [TARGET_RUNS_END] -->
 
 ## Esprit & Problème à Résoudre
 Exploiter les traces d'exécution réelles d'Antigravity (`data/batches/*/*/{inv,run}_{thinking,raw}.log`, `batch_state.parquet`, `tmp/audit_report_*.md`) pour identifier ce qui ralentit les sessions, gonfle inutilement le contexte ou provoque des échecs intermédiaires aux tollgates, et renforcer les garde-fous DevEx (`agy_run.py`, `batch_scheduler.py`, carte AST `tmp/repo_tree.txt`, `meta_prompt.yaml`, auditeurs statiques) afin d'accélérer les runs quel que soit le modèle sélectionné (`model=`).

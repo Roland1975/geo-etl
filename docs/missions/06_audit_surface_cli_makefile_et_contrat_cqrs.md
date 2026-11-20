@@ -1,6 +1,11 @@
 # docs/missions/06_audit_surface_cli_makefile_et_contrat_cqrs.md
-# VERSION ID: 02
+# VERSION ID: 03
 # Demande Récurrente 06 — Audit de la Surface CLI (`Makefile`, `tools/`), Time Capsules HTML/YAML & Contrat CQRS
+
+## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
+<!-- >>> [TARGET_RUNS_START] -->
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection `make capsule-inspect run=<ref_run>` en phase `agy-inv`, puis rejeu iso-périmètre `make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl` et comparaison `make capsule-inspect run=<new_run> compare=<ref_run>` (`Delta_Rows = +0`) en phase `agy-run` (repli `uccle_churchill` uniquement si `target_runs` est vide).
+<!-- <<< [TARGET_RUNS_END] -->
 
 ## Esprit & Problème à Résoudre
 Garantir que toutes les interfaces exposées à l'opérateur (cibles `Makefile` / `makefiles/*.mk`, outils CLI `tools/*.py`, mode non-interactif/détaché) et aux consommateurs aval (Time Capsules HTML/YAML `[GLOBAL-ARC-4]` et moteur analytique CQRS `WideTableQueryEngine` `[GLOBAL-ARC-34]` utilisé par `geo-etl-qa`) fonctionnent de manière homogène, résiliente et sans rupture de contrat.
