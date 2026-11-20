@@ -1,7 +1,8 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import os, subprocess, sys
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pyarrow.parquet as pq
 import pytest
@@ -109,10 +110,16 @@ class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
         assert script_p.is_file() and os.access(script_p, os.X_OK)
         subprocess.run(["bash", "-n", script_p.as_posix()], check=True)
         script_txt = script_p.read_text(encoding="utf-8")
-        assert "trap '' HUP PIPE" in script_txt and "[SKIP DONE]" in script_txt
+        assert "trap '' HUP PIPE" in script_txt and "unset MAKEFLAGS MFLAGS" in script_txt and "[SKIP DONE]" in script_txt
+        assert f'BATCH_DIR="data/batches/{batch_dir.name}"' in script_txt and "/datadisk" not in script_txt
+        assert "env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0" in script_txt
+        assert "env -u MAKEFLAGS -u MFLAGS make agy-run bg=0" in script_txt
+        assert "pkill -P $$ 2>/dev/null || true" in script_txt and 'tmp/agy_logs/agy_active.pid' in script_txt
         assert "git reset" not in script_txt and "git checkout" not in script_txt
         assert 'log_file="${STEP_DIR}/inv_thinking.log"' in script_txt and 'raw_log_file="${STEP_DIR}/inv_raw.log"' in script_txt
         assert 'log_file="${STEP_DIR}/run_thinking.log"' in script_txt and 'raw_log_file="${STEP_DIR}/run_raw.log"' in script_txt
+        mk_txt = (Path(__file__).resolve().parents[3] / "makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
+        assert "$(if $(filter 0,$(bg)),,--bg)" in mk_txt and "[bg=0]" in mk_txt
 
         # Verify run_batch with resume=True tolerates dirty Git tree and executes script in detached session
         script_p.write_text("#!/usr/bin/env bash\necho \"RESUMED=$BATCH_RESUME REINV=$BATCH_REINV\"\n", encoding="utf-8")

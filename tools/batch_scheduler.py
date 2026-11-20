@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # tools/batch_scheduler.py
-# VERSION ID: 01
+# VERSION ID: 02
 """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Sequential Batch Planner, Atomic ZSTD Parquet State Tracker & Detached Runner."""
 
 import argparse, os, re, shutil, signal, subprocess, sys
@@ -74,14 +74,15 @@ class BatchSchedulerTool(BaseCLITool):
         return state_path
 
     def render_run_batch_script(self, batch_dir: Path, version: str, queue: List[Tuple[str, str, str, Path]]) -> Path:
-        root_pos, batch_pos, batch_id, clean_ver = self.root_dir.resolve().as_posix(), batch_dir.resolve().as_posix(), batch_dir.name, version.lstrip("v")
+        root_pos, batch_id, clean_ver = self.root_dir.resolve().as_posix(), batch_dir.name, version.lstrip("v")
+        batch_pos = f"data/batches/{batch_id}"
         lines = [
-            "#!/usr/bin/env bash", "set -euo pipefail", "trap '' HUP PIPE",
+            "#!/usr/bin/env bash", "set -euo pipefail", "trap '' HUP PIPE", "unset MAKEFLAGS MFLAGS",
             f'ROOT_DIR="{root_pos}" ; BATCH_DIR="{batch_pos}" ; BATCH_ID="{batch_id}" ; VERSION="{clean_ver}"',
             'BATCH_RESUME="${BATCH_RESUME:-0}" ; BATCH_REINV="${BATCH_REINV:-0}"',
             'cd "${ROOT_DIR}" && mkdir -p "${ROOT_DIR}/data/batches"',
             'echo "$$" > "${ROOT_DIR}/data/batches/batch_active.pid" && echo "$$" > "${BATCH_DIR}/batch.pid"',
-            'trap \'rm -f "${ROOT_DIR}/data/batches/batch_active.pid" "${BATCH_DIR}/batch.pid"\' EXIT',
+            'trap \'pkill -P $$ 2>/dev/null || true; rm -f "${ROOT_DIR}/data/batches/batch_active.pid" "${BATCH_DIR}/batch.pid" "${ROOT_DIR}/tmp/agy_logs/agy_active.pid"\' EXIT',
             "run_step() {",
             '  local SEQ="$1" SOURCE_ID="$2" SLUG="$3" STEP_DIR="${BATCH_DIR}/$1__$2_$3" STEP_STATUS COMMIT_SHA',
             '  STEP_STATUS=$(python3 -c "import pyarrow.parquet as pq; rows = pq.read_table(\'${BATCH_DIR}/batch_state.parquet\').to_pylist(); print(next((r[\'status\'] for r in rows if r[\'seq\'] == \'${SEQ}\'), \'PENDING\'))")',
@@ -91,12 +92,12 @@ class BatchSchedulerTool(BaseCLITool):
             '    cp "${STEP_DIR}/prompt_initio.txt" "docs/v${VERSION}/prompt_initio.txt" && python3 tools/sync_headers.py && make tree',
             "  else",
             '    python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_INV',
-            '    if ! make agy-inv om="${SLUG}" draft="${STEP_DIR}/draft.md" log_file="${STEP_DIR}/inv_thinking.log" raw_log_file="${STEP_DIR}/inv_raw.log" || [ ! -s "docs/v${VERSION}/prompt_initio.txt" ]; then',
+            '    if ! env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0 om="${SLUG}" draft="${STEP_DIR}/draft.md" log_file="${STEP_DIR}/inv_thinking.log" raw_log_file="${STEP_DIR}/inv_raw.log" || [ ! -s "docs/v${VERSION}/prompt_initio.txt" ]; then',
             '      python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1',
             '    fi; cp "docs/v${VERSION}/prompt_initio.txt" "${STEP_DIR}/prompt_initio.txt"',
             "  fi",
             '  python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_RUN',
-            '  if ! make agy-run om="${SLUG}" log_file="${STEP_DIR}/run_thinking.log" raw_log_file="${STEP_DIR}/run_raw.log" || [ ! -s "tmp/audit_report_${SLUG}.md" ] || ! grep -qE "=== RAPPORT DE CLÔTURE ===|\\[TÉLÉMÉTRIE FIN\\]" "${STEP_DIR}/run_thinking.log"; then',
+            '  if ! env -u MAKEFLAGS -u MFLAGS make agy-run bg=0 om="${SLUG}" log_file="${STEP_DIR}/run_thinking.log" raw_log_file="${STEP_DIR}/run_raw.log" || [ ! -s "tmp/audit_report_${SLUG}.md" ] || ! grep -qE "=== RAPPORT DE CLÔTURE ===|\\[TÉLÉMÉTRIE FIN\\]" "${STEP_DIR}/run_thinking.log"; then',
             '    python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1',
             '  fi; cp "tmp/audit_report_${SLUG}.md" "${STEP_DIR}/final_report.md"',
             '  if ! (python3 tools/sync_headers.py && make tree && make check-q); then python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1; fi',
@@ -166,7 +167,9 @@ class BatchSchedulerTool(BaseCLITool):
             self._check_git_clean()
             if any(r["status"] != "PENDING" for r in rows):
                 raise RuntimeError("[TOOL-DEVEX-04] Fail-Fast: Batch contains non-PENDING steps; rerun with resume=1 (--resume).")
-        env, master_log = {**os.environ, "BATCH_RESUME": "1" if resume else "0", "BATCH_REINV": "1" if reinv else "0"}, batch_dir / "batch_master.log"
+        env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS")}
+        env.update({"BATCH_RESUME": "1" if resume else "0", "BATCH_REINV": "1" if reinv else "0"})
+        master_log = batch_dir / "batch_master.log"
         if bg:
             (self.root_dir / "data/batches").mkdir(parents=True, exist_ok=True)
             with open(master_log, "a", encoding="utf-8") as log_f:

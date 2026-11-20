@@ -1,5 +1,5 @@
 # makefiles/01_pipeline_devex.mk
-# VERSION ID: 13
+# VERSION ID: 14
 
 .PHONY: etl activate view night-audit om-agy agy-inv agy-run agy-tail agy-stop batch-plan batch-run batch-tail
 
@@ -138,9 +138,9 @@ batch-plan:
 
 batch-run:
 	@if [ -z "$(id)" ]; then \
-		echo "❌ Usage: make batch-run id=<batch_id_or_path> [resume=1] [reinv=1] [bg=1]"; exit 1; \
+		echo "❌ Usage: make batch-run id=<batch_id_or_path> [resume=1] [reinv=1] [bg=0]"; exit 1; \
 	fi
-	@python3 tools/batch_scheduler.py run --id "$(id)" $(if $(filter 1,$(resume)),--resume,) $(if $(filter 1,$(reinv)),--reinv,) $(if $(filter 1,$(bg)),--bg,)
+	@python3 tools/batch_scheduler.py run --id "$(id)" $(if $(filter 1,$(resume)),--resume,) $(if $(filter 1,$(reinv)),--reinv,) $(if $(filter 0,$(bg)),,--bg)
 
 batch-tail:
 	@if [ -f data/batches/batch_active.pid ]; then \
