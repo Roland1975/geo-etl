@@ -1,5 +1,5 @@
 # core/logic_snap_facade_entities_res12.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
 import multiprocessing
@@ -152,10 +152,10 @@ class SnapFacadeEntitiesRes12Processor(
                     tbl_name,
                     chunks_dir / sub_name,
                     select_clause=(
-                        "entity_id, BOOL_OR(has_name) AS has_name, FIRST(raw_subtype) AS raw_subtype, FIRST(raw_class) AS raw_class, "
-                        "FIRST(name_fr) FILTER (WHERE name_fr IS NOT NULL) AS name_fr, FIRST(name_nl) FILTER (WHERE name_nl IS NOT NULL) AS name_nl, "
-                        "MAX(raw_height_m) AS raw_height_m, MAX(raw_floors) AS raw_floors, FIRST(h3_r9) AS h3_r9, "
-                        "MAX(area_2d_m2) AS area_2d_m2, FIRST(geometry) AS geometry"
+                        "entity_id, BOOL_OR(has_name) AS has_name, FIRST(raw_subtype ORDER BY h3_r9 ASC) AS raw_subtype, FIRST(raw_class ORDER BY h3_r9 ASC) AS raw_class, "
+                        "FIRST(name_fr ORDER BY h3_r9 ASC) FILTER (WHERE name_fr IS NOT NULL) AS name_fr, FIRST(name_nl ORDER BY h3_r9 ASC) FILTER (WHERE name_nl IS NOT NULL) AS name_nl, "
+                        "MAX(raw_height_m) AS raw_height_m, MAX(raw_floors) AS raw_floors, FIRST(h3_r9 ORDER BY h3_r9 ASC) AS h3_r9, "
+                        "MAX(area_2d_m2) AS area_2d_m2, FIRST(geometry ORDER BY h3_r9 ASC) AS geometry"
                     ),
                     group_by="entity_id",
                 )
@@ -185,14 +185,14 @@ class SnapFacadeEntitiesRes12Processor(
                     chunks_dir / sub_name,
                     select_clause=(
                         "entity_id, "
-                        "FIRST(segment_id ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST) AS segment_id, "
-                        "FIRST(magnet_id ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST) AS magnet_id, "
+                        "FIRST(segment_id ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS segment_id, "
+                        "FIRST(magnet_id ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS magnet_id, "
                         "list_sort(list_distinct(flatten(list(magnet_ids)))) AS magnet_ids, "
-                        "FIRST(h3_res12 ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST) AS h3_res12, "
-                        "FIRST(h3_res11 ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST) AS h3_res11, "
-                        "FIRST(h3_res9 ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST) AS h3_res9, "
-                        "FIRST(street_fr ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST) FILTER (WHERE street_fr IS NOT NULL) AS street_fr, "
-                        "FIRST(street_nl ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST) FILTER (WHERE street_nl IS NOT NULL) AS street_nl, "
+                        "FIRST(h3_res12 ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS h3_res12, "
+                        "FIRST(h3_res11 ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS h3_res11, "
+                        "FIRST(h3_res9 ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS h3_res9, "
+                        "FIRST(street_fr ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) FILTER (WHERE street_fr IS NOT NULL) AS street_fr, "
+                        "FIRST(street_nl ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) FILTER (WHERE street_nl IS NOT NULL) AS street_nl, "
                         "MIN(dist_centroid_m)::DOUBLE AS dist_centroid_m, MIN(dist_facade_m)::DOUBLE AS dist_facade_m, "
                         "MIN(best_src_prio)::SMALLINT AS best_src_prio, SUM(n_door_links)::INTEGER AS n_door_links"
                     ),

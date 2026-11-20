@@ -1,5 +1,5 @@
 -- core/sql/snap_facade_entities_res12/02_buildings_addresses_pois_links.sql
--- VERSION ID: 02
+-- VERSION ID: 03
 -- [REG-SUPER-01] Worker-scoped master buildings, BOSA door reconciliation (via_facade + direct_pt) & 3-source active building links.
 
 CREATE OR REPLACE TEMP TABLE tmp_master_buildings AS
@@ -12,7 +12,7 @@ SELECT {ent_bld_id_expr}::VARCHAR AS entity_id, COALESCE(b.has_name, FALSE)::BOO
     ST_Centroid(b.geometry) AS centroid_3812, ST_X(ST_Centroid(b.geometry)) AS cx, ST_Y(ST_Centroid(b.geometry)) AS cy, ST_Area(b.geometry)::DOUBLE AS area_2d_m2,
     ST_XMin(b.geometry) AS xmin, ST_XMax(b.geometry) AS xmax, ST_YMin(b.geometry) AS ymin, ST_YMax(b.geometry) AS ymax
 FROM {ent_bld_expr} b JOIN active_ids a ON {ent_bld_id_expr}::VARCHAR = a.active_entity_id WHERE b.geometry IS NOT NULL AND ST_IsEmpty(b.geometry) = FALSE AND {bld_halo_r8_filter}
-QUALIFY row_number() OVER (PARTITION BY {ent_bld_id_expr} ORDER BY ST_Area(b.geometry) DESC) = 1;
+QUALIFY row_number() OVER (PARTITION BY {ent_bld_id_expr} ORDER BY ST_Area(b.geometry) DESC, b.h3_cell ASC) = 1;
 
 CREATE OR REPLACE TEMP TABLE tmp_bld_magnet_dists AS
 SELECT b.entity_id, b.is_owner_r8, m.magnet_id, m.segment_id, m.h3_res12, m.h3_res11, m.h3_res9, m.street_fr, m.street_nl, m.street_norm_fr, m.street_norm_nl, m.all_norms_fr, m.all_norms_nl, ST_ClosestPoint(b.boundary_geom, m.pt_0d_3812) AS facade_pt_3812,
@@ -36,13 +36,13 @@ WITH raw_addr AS (
         ((ab.a_norm_fr != '' AND (list_contains(bm.all_norms_fr, ab.a_norm_fr) OR list_contains(bm.all_norms_nl, ab.a_norm_fr))) OR (ab.a_norm_nl != '' AND (list_contains(bm.all_norms_nl, ab.a_norm_nl) OR list_contains(bm.all_norms_fr, ab.a_norm_nl)))) AS is_same_st
     FROM addr_bld ab JOIN tmp_bld_magnet_dists bm ON ab.building_id = bm.entity_id
     WHERE bm.dist_facade_m <= {addr_via_bld_max_dist_m} OR (bm.dist_facade_m <= {addr_snap_max_dist_m} AND ((ab.a_norm_fr != '' AND (list_contains(bm.all_norms_fr, ab.a_norm_fr) OR list_contains(bm.all_norms_nl, ab.a_norm_fr))) OR (ab.a_norm_nl != '' AND (list_contains(bm.all_norms_nl, ab.a_norm_nl) OR list_contains(bm.all_norms_fr, ab.a_norm_nl)))))
-    QUALIFY row_number() OVER (PARTITION BY ab.entity_id ORDER BY is_same_st DESC, bm.dist_facade_m ASC, ST_Distance(ab.pt_3812, bm.facade_pt_3812) ASC) = 1
+    QUALIFY row_number() OVER (PARTITION BY ab.entity_id ORDER BY is_same_st DESC, bm.dist_facade_m ASC, ST_Distance(ab.pt_3812, bm.facade_pt_3812) ASC, bm.h3_res12 ASC, bm.segment_id ASC) = 1
 ), orphan_addr AS (SELECT ab.* FROM addr_bld ab LEFT JOIN via_facade vf ON ab.entity_id = vf.addr_id WHERE vf.magnet_id IS NULL),
 direct_pt AS (
     SELECT oa.entity_id AS addr_id, m.magnet_id, m.h3_res12, m.h3_res11, m.h3_res9, m.segment_id, ROUND(ST_Distance(oa.pt_3812, m.pt_0d_3812), 2) AS direct_dist_m,
         ((oa.a_norm_fr != '' AND (list_contains(m.all_norms_fr, oa.a_norm_fr) OR list_contains(m.all_norms_nl, oa.a_norm_fr))) OR (oa.a_norm_nl != '' AND (list_contains(m.all_norms_nl, oa.a_norm_nl) OR list_contains(m.all_norms_fr, oa.a_norm_nl)))) AS is_same_st
     FROM orphan_addr oa LEFT JOIN tmp_mag_ring9 m ON oa.h3_r9 = m.ring_r9 AND ST_DWithin(oa.pt_3812, m.pt_0d_3812, {addr_snap_max_dist_m})
-    QUALIFY row_number() OVER (PARTITION BY oa.entity_id ORDER BY is_same_st DESC, direct_dist_m ASC NULLS LAST, m.h3_res12 ASC) = 1
+    QUALIFY row_number() OVER (PARTITION BY oa.entity_id ORDER BY is_same_st DESC, direct_dist_m ASC NULLS LAST, m.h3_res12 ASC, m.segment_id ASC) = 1
 )
 SELECT ab.entity_id, ab.street_fr, ab.street_nl, ab.house_number, ab.unit, ab.postcode, ab.h3_r9, ab.building_id,
     COALESCE(vf.magnet_id, dp.magnet_id) AS magnet_id, COALESCE(vf.segment_id, dp.segment_id) AS segment_id, COALESCE(vf.h3_res12, dp.h3_res12) AS h3_res12, COALESCE(vf.h3_res11, dp.h3_res11) AS h3_res11, COALESCE(vf.h3_res9, dp.h3_res9) AS h3_res9,
@@ -69,7 +69,7 @@ SELECT p.entity_id, p.has_name, p.primary_cat, p.secondary_cat, p.brand_name, LO
     p.name_fr, p.name_nl, COALESCE(p.raw_st_fr, m.street_fr) AS street_fr, COALESCE(p.raw_st_nl, m.street_nl) AS street_nl, p.house_number, p.postcode, pb.building_id, m.segment_id, m.magnet_id, m.h3_res12, m.h3_res11, COALESCE(m.h3_res9, p.h3_r9) AS h3_res9,
     ROUND(ST_Distance(p.pt_3812, m.pt_0d_3812), 2)::DOUBLE AS dist_centroid_m, ROUND(COALESCE(pb.bld_dist_m, ST_Distance(p.pt_3812, m.pt_0d_3812)), 2)::DOUBLE AS dist_facade_m
 FROM raw_pois p LEFT JOIN poi_bld pb ON p.entity_id = pb.poi_id LEFT JOIN tmp_mag_ring9 m ON p.h3_r9 = m.ring_r9 AND ST_DWithin(p.pt_3812, m.pt_0d_3812, {poi_snap_max_dist_m})
-QUALIFY row_number() OVER (PARTITION BY p.entity_id ORDER BY CASE WHEN (p.p_norm_fr != '' AND (list_contains(m.all_norms_fr, p.p_norm_fr) OR list_contains(m.all_norms_nl, p.p_norm_fr))) OR (p.p_norm_nl != '' AND (list_contains(m.all_norms_nl, p.p_norm_nl) OR list_contains(m.all_norms_fr, p.p_norm_nl))) THEN 0 ELSE 1 END ASC, ST_Distance(p.pt_3812, m.pt_0d_3812) ASC NULLS LAST, m.h3_res12 ASC) = 1;
+QUALIFY row_number() OVER (PARTITION BY p.entity_id ORDER BY CASE WHEN (p.p_norm_fr != '' AND (list_contains(m.all_norms_fr, p.p_norm_fr) OR list_contains(m.all_norms_nl, p.p_norm_fr))) OR (p.p_norm_nl != '' AND (list_contains(m.all_norms_nl, p.p_norm_nl) OR list_contains(m.all_norms_fr, p.p_norm_nl))) THEN 0 ELSE 1 END ASC, ST_Distance(p.pt_3812, m.pt_0d_3812) ASC NULLS LAST, m.h3_res12 ASC, m.segment_id ASC) = 1;
 
 CREATE OR REPLACE TEMP TABLE tmp_link_bld_active AS
 SELECT building_id AS entity_id, magnet_id, h3_res12, h3_res11, h3_res9, segment_id, street_fr, street_nl, dist_centroid_m, dist_facade_m, 'OFFICIAL_BOSA_DOOR'::VARCHAR AS link_source FROM tmp_addr_magnet_links WHERE building_id IS NOT NULL AND magnet_id IS NOT NULL
@@ -78,14 +78,14 @@ UNION ALL SELECT building_id AS entity_id, magnet_id, h3_res12, h3_res11, h3_res
 
 CREATE OR REPLACE TEMP TABLE tmp_bld_links_agg AS
 WITH fb AS (
-    SELECT entity_id, FIRST(magnet_id ORDER BY dist_facade_m ASC) AS fb_mag_id, FIRST(segment_id ORDER BY dist_facade_m ASC) AS fb_seg_id, FIRST(h3_res12 ORDER BY dist_facade_m ASC) AS fb_r12, FIRST(h3_res11 ORDER BY dist_facade_m ASC) AS fb_r11, FIRST(h3_res9 ORDER BY dist_facade_m ASC) AS fb_r9,
-        FIRST(street_fr ORDER BY dist_facade_m ASC) AS fb_fr, FIRST(street_nl ORDER BY dist_facade_m ASC) AS fb_nl, MIN(dist_centroid_m) AS fb_cent_m, MIN(dist_facade_m) AS fb_fac_m
+    SELECT entity_id, FIRST(magnet_id ORDER BY dist_facade_m ASC, h3_res12 ASC, segment_id ASC) AS fb_mag_id, FIRST(segment_id ORDER BY dist_facade_m ASC, h3_res12 ASC, segment_id ASC) AS fb_seg_id, FIRST(h3_res12 ORDER BY dist_facade_m ASC, h3_res12 ASC, segment_id ASC) AS fb_r12, FIRST(h3_res11 ORDER BY dist_facade_m ASC, h3_res12 ASC, segment_id ASC) AS fb_r11, FIRST(h3_res9 ORDER BY dist_facade_m ASC, h3_res12 ASC, segment_id ASC) AS fb_r9,
+        FIRST(street_fr ORDER BY dist_facade_m ASC, h3_res12 ASC, segment_id ASC) AS fb_fr, FIRST(street_nl ORDER BY dist_facade_m ASC, h3_res12 ASC, segment_id ASC) AS fb_nl, MIN(dist_centroid_m) AS fb_cent_m, MIN(dist_facade_m) AS fb_fac_m
     FROM tmp_bld_magnet_dists WHERE is_owner_r8 AND dist_facade_m <= {bld_snap_max_dist_m} GROUP BY 1
 ), act_rk AS (SELECT *, CASE link_source WHEN 'OFFICIAL_BOSA_DOOR' THEN 0 WHEN 'FACADE_FOOTPRINT' THEN 1 ELSE 2 END AS src_prio, COUNT(*) FILTER (WHERE link_source = 'OFFICIAL_BOSA_DOOR') OVER (PARTITION BY entity_id, magnet_id) AS mag_doors FROM tmp_link_bld_active),
 act AS (
-    SELECT entity_id, FIRST(magnet_id ORDER BY src_prio ASC, mag_doors DESC, dist_facade_m ASC NULLS LAST) AS act_mag_id, FIRST(segment_id ORDER BY src_prio ASC, mag_doors DESC, dist_facade_m ASC NULLS LAST) AS act_seg_id,
-        FIRST(h3_res12 ORDER BY src_prio ASC, mag_doors DESC, dist_facade_m ASC NULLS LAST) AS act_r12, FIRST(h3_res11 ORDER BY src_prio ASC, mag_doors DESC, dist_facade_m ASC NULLS LAST) AS act_r11, FIRST(h3_res9 ORDER BY src_prio ASC, mag_doors DESC, dist_facade_m ASC NULLS LAST) AS act_r9,
-        list_sort(list_distinct(list(magnet_id))) AS act_mag_ids, FIRST(street_fr ORDER BY src_prio ASC, mag_doors DESC, dist_facade_m ASC NULLS LAST) FILTER (WHERE street_fr IS NOT NULL) AS act_fr, FIRST(street_nl ORDER BY src_prio ASC, mag_doors DESC, dist_facade_m ASC NULLS LAST) FILTER (WHERE street_nl IS NOT NULL) AS act_nl,
+    SELECT entity_id, FIRST(magnet_id ORDER BY src_prio ASC, mag_doors DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS act_mag_id, FIRST(segment_id ORDER BY src_prio ASC, mag_doors DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS act_seg_id,
+        FIRST(h3_res12 ORDER BY src_prio ASC, mag_doors DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS act_r12, FIRST(h3_res11 ORDER BY src_prio ASC, mag_doors DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS act_r11, FIRST(h3_res9 ORDER BY src_prio ASC, mag_doors DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS act_r9,
+        list_sort(list_distinct(list(magnet_id))) AS act_mag_ids, FIRST(street_fr ORDER BY src_prio ASC, mag_doors DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) FILTER (WHERE street_fr IS NOT NULL) AS act_fr, FIRST(street_nl ORDER BY src_prio ASC, mag_doors DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) FILTER (WHERE street_nl IS NOT NULL) AS act_nl,
         MIN(dist_centroid_m) AS act_cent_m, MIN(dist_facade_m) AS act_fac_m, MIN(src_prio)::SMALLINT AS best_src_prio, COUNT(*) FILTER (WHERE src_prio = 0)::INTEGER AS n_door_links
     FROM act_rk GROUP BY 1
 )

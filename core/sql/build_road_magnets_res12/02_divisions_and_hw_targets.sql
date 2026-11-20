@@ -1,5 +1,5 @@
 -- core/sql/build_road_magnets_res12/02_divisions_and_hw_targets.sql
--- VERSION ID: 02
+-- VERSION ID: 03
 -- [REG-SUPER-01], [GLOBAL-ARC-10] & [GLOBAL-ARC-50] Strict L5 0D Point-in-Polygon divisions, road_magnets_res12 & Res 11 highway targets.
 
 CREATE OR REPLACE TEMP TABLE tmp_point_divisions AS
@@ -9,7 +9,7 @@ WITH all_pts AS (
     FROM (SELECT DISTINCT h3_res9 FROM tmp_road_magnets WHERE h3_res9 > 0)
 ),
 bridge_counts AS (
-    SELECT h3_cell, hierarchy_level, COUNT(*) AS cnt, FIRST(division_id) AS single_id, FIRST(COALESCE(name_fr, name)) AS single_fr, FIRST(COALESCE(name_nl, name)) AS single_nl
+    SELECT h3_cell, hierarchy_level, COUNT(*) AS cnt, FIRST(division_id ORDER BY division_id ASC) AS single_id, FIRST(COALESCE(name_fr, name) ORDER BY division_id ASC) AS single_fr, FIRST(COALESCE(name_nl, name) ORDER BY division_id ASC) AS single_nl
     FROM {div_bridge_expr} GROUP BY h3_cell, hierarchy_level
 ),
 pip_resolved AS (
@@ -23,13 +23,13 @@ pip_resolved AS (
 ),
 pivoted AS (
     SELECT pt_key,
-        FIRST(div_id) FILTER (WHERE hierarchy_level = 1) AS l1_id, FIRST(name_fr) FILTER (WHERE hierarchy_level = 1) AS country_fr, FIRST(name_nl) FILTER (WHERE hierarchy_level = 1) AS country_nl,
-        FIRST(div_id) FILTER (WHERE hierarchy_level = 2) AS l2_id, FIRST(name_fr) FILTER (WHERE hierarchy_level = 2) AS region_fr, FIRST(name_nl) FILTER (WHERE hierarchy_level = 2) AS region_nl,
-        FIRST(div_id) FILTER (WHERE hierarchy_level = 3) AS l3_id, FIRST(name_fr) FILTER (WHERE hierarchy_level = 3) AS admin_fr, FIRST(name_nl) FILTER (WHERE hierarchy_level = 3) AS admin_nl,
-        COALESCE(FIRST(div_id) FILTER (WHERE hierarchy_level = 4), FIRST(div_id) FILTER (WHERE hierarchy_level = 3)) AS l4_id,
-        COALESCE(FIRST(name_fr) FILTER (WHERE hierarchy_level = 4), FIRST(name_fr) FILTER (WHERE hierarchy_level = 3)) AS locality_fr,
-        COALESCE(FIRST(name_nl) FILTER (WHERE hierarchy_level = 4), FIRST(name_nl) FILTER (WHERE hierarchy_level = 3)) AS locality_nl,
-        FIRST(div_id) FILTER (WHERE hierarchy_level = 5) AS l5_id, FIRST(name_fr) FILTER (WHERE hierarchy_level = 5) AS neighborhood_fr, FIRST(name_nl) FILTER (WHERE hierarchy_level = 5) AS neighborhood_nl
+        FIRST(div_id ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 1) AS l1_id, FIRST(name_fr ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 1) AS country_fr, FIRST(name_nl ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 1) AS country_nl,
+        FIRST(div_id ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 2) AS l2_id, FIRST(name_fr ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 2) AS region_fr, FIRST(name_nl ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 2) AS region_nl,
+        FIRST(div_id ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 3) AS l3_id, FIRST(name_fr ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 3) AS admin_fr, FIRST(name_nl ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 3) AS admin_nl,
+        COALESCE(FIRST(div_id ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 4), FIRST(div_id ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 3)) AS l4_id,
+        COALESCE(FIRST(name_fr ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 4), FIRST(name_fr ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 3)) AS locality_fr,
+        COALESCE(FIRST(name_nl ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 4), FIRST(name_nl ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 3)) AS locality_nl,
+        FIRST(div_id ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 5) AS l5_id, FIRST(name_fr ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 5) AS neighborhood_fr, FIRST(name_nl ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 5) AS neighborhood_nl
     FROM pip_resolved GROUP BY pt_key
 )
 SELECT *, xxh64_int64_udf(COALESCE(l1_id, '') || '|' || COALESCE(l2_id, '') || '|' || COALESCE(l3_id, '') || '|' || COALESCE(l4_id, '') || '|' || COALESCE(l5_id, ''))::BIGINT AS div_hash_id FROM pivoted;
@@ -72,12 +72,12 @@ cand_hw AS (
     WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.highway_target_slug) != 'NONE' AND TRIM(cfg.highway_entry_rule_enum) = 'INTERSECTION_NODE_RES11'
 )
 SELECT
-    FIRST(target_res12 ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC)::BIGINT AS target_res12,
-    FIRST(h3_to_parent_macro(target_res12, 9) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC)::BIGINT AS target_res9,
-    FIRST(h3_to_parent_macro(target_res12, 8) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC)::BIGINT AS target_res8,
-    target_slug::VARCHAR AS target_slug, FIRST(entity_id ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC)::VARCHAR AS entity_id,
-    FIRST(ST_X(pt_3812) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC)::DOUBLE AS x_3812,
-    FIRST(ST_Y(pt_3812) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC)::DOUBLE AS y_3812,
-    FIRST(ST_X(pt_wgs84) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC)::DOUBLE AS lon,
-    FIRST(ST_Y(pt_wgs84) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC)::DOUBLE AS lat
+    FIRST(target_res12 ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::BIGINT AS target_res12,
+    FIRST(h3_to_parent_macro(target_res12, 9) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::BIGINT AS target_res9,
+    FIRST(h3_to_parent_macro(target_res12, 8) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::BIGINT AS target_res8,
+    target_slug::VARCHAR AS target_slug, FIRST(entity_id ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::VARCHAR AS entity_id,
+    FIRST(ST_X(pt_3812) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::DOUBLE AS x_3812,
+    FIRST(ST_Y(pt_3812) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::DOUBLE AS y_3812,
+    FIRST(ST_X(pt_wgs84) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::DOUBLE AS lon,
+    FIRST(ST_Y(pt_wgs84) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::DOUBLE AS lat
 FROM cand_hw WHERE target_res12 > 0 GROUP BY h3_to_parent_macro(target_res12, 11), target_slug ORDER BY target_slug, target_res12;

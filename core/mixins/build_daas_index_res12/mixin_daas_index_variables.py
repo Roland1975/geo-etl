@@ -1,5 +1,5 @@
 # core/mixins/build_daas_index_res12/mixin_daas_index_variables.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -63,7 +63,7 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
         if "connectors" in m_keys:
             dead_cte = (
                 f"SELECT h3_cell AS h3_res9, ROUND(COALESCE(COUNT(*) FILTER (WHERE deg = 1)::DOUBLE / NULLIF(COUNT(*), 0), 0.0), 4) AS dead_end_node_ratio "
-                f"FROM (SELECT FIRST(h3_cell) AS h3_cell, c.connector_id, COUNT(DISTINCT id) AS deg "
+                f"FROM (SELECT MIN(h3_cell) AS h3_cell, c.connector_id, COUNT(DISTINCT id) AS deg "
                 f"FROM (SELECT id, h3_cell, unnest(misc.connectors) AS c FROM {road_src_expr} WHERE misc.connectors IS NOT NULL) "
                 f'WHERE c."at" <= 0.001 OR c."at" >= 0.999 GROUP BY c.connector_id) GROUP BY h3_cell'
             )

@@ -1,5 +1,5 @@
 -- core/sql/build_road_magnets_res12/01_road_topo_and_magnets.sql
--- VERSION ID: 02
+-- VERSION ID: 03
 -- [REG-SUPER-01], [GLOBAL-ARC-10] & [GLOBAL-ARC-49] 1:N H3 Res 12 road topology, flow_direction, true intersections & 1:1 magnets.
 
 CREATE OR REPLACE TEMP TABLE tmp_merged_roads AS
@@ -19,11 +19,11 @@ raw_hab AS (
     WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND LOWER(TRIM(cfg.is_habitable_magnet)) = 'true'
 ),
 grouped AS (
-    SELECT segment_id, FIRST(road_class ORDER BY class_prio ASC) AS road_class, FIRST(road_subclass ORDER BY class_prio ASC) AS road_subclass, MIN(class_prio)::SMALLINT AS class_prio,
+    SELECT segment_id, FIRST(road_class ORDER BY class_prio ASC, road_class ASC) AS road_class, FIRST(road_subclass ORDER BY class_prio ASC, road_subclass ASC) AS road_subclass, MIN(class_prio)::SMALLINT AS class_prio,
         FIRST(cfg_speed_kmh ORDER BY class_prio ASC) AS cfg_speed_kmh, FIRST(densify_step_m ORDER BY class_prio ASC) AS densify_step_m,
         FIRST(flow_dir ORDER BY CASE flow_dir WHEN 'PEDESTRIAN_ONLY' THEN 1 WHEN 'ONEWAY_REV' THEN 2 WHEN 'ONEWAY_FWD' THEN 3 ELSE 4 END) AS flow_direction,
         list_distinct(list_filter(flatten(list(conn_ids)), lambda x: x IS NOT NULL AND x != '')) AS conn_ids,
-        FIRST(street_fr) FILTER (WHERE street_fr IS NOT NULL) AS street_fr, FIRST(street_nl) FILTER (WHERE street_nl IS NOT NULL) AS street_nl,
+        FIRST(street_fr ORDER BY class_prio ASC, street_fr ASC) FILTER (WHERE street_fr IS NOT NULL) AS street_fr, FIRST(street_nl ORDER BY class_prio ASC, street_nl ASC) FILTER (WHERE street_nl IS NOT NULL) AS street_nl,
         MAX(seg_speed_kmh)::SMALLINT AS raw_speed_kmh, BOOL_OR(COALESCE(is_cobble, FALSE)) AS is_cobblestone_seg, ST_Multi(ST_LineMerge(ST_Union_Agg(geometry)))::GEOMETRY('EPSG:3812') AS geometry
     FROM raw_hab GROUP BY segment_id
 )

@@ -1,5 +1,5 @@
 # core/mixins/filter_entity_store/mixin_filter_2d_audit.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -126,7 +126,7 @@ class FilterEntityStoreAuditMixin:
             f"COALESCE(fb_bc, CASE WHEN h_nm THEN '<UNMATCHED_NAMED_REJECTED>' ELSE '<ANONYMOUS_NULL_CAT_REJECTED>' END), "
             f"COALESCE(fb_cat, '<REJECTED>'), COUNT(*) FILTER (WHERE fb_bc IS NOT NULL), "
             f"COUNT(*) FILTER (WHERE fb_bc IS NOT NULL AND (cf >= 0.50 OR cf IS NULL)), COUNT(*) FILTER (WHERE fb_bc IS NULL OR cf < 0.50), "
-            f"COALESCE(string_agg(DISTINCT nm, ' | ') FILTER (WHERE nm != '<UNNAMED>'), '-')[:90] FROM m_ent GROUP BY 2, 3"
+            f"COALESCE(string_agg(DISTINCT nm, ' | ' ORDER BY nm ASC) FILTER (WHERE nm != '<UNNAMED>'), '-')[:90] FROM m_ent GROUP BY 2, 3"
         )
         self.conn.execute(q_nc)
 

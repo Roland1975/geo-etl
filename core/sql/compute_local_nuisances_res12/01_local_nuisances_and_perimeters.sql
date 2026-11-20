@@ -1,5 +1,5 @@
 -- core/sql/compute_local_nuisances_res12/01_local_nuisances_and_perimeters.sql
--- VERSION ID: 02
+-- VERSION ID: 03
 -- [REG-SUPER-01], [REG-SUPER-02], [GLOBAL-ARC-49] & [GLOBAL-ARC-50] Vectorized h3_res8 halo 1D_TRACE, 2D_POLY_BOUNDARY & 0D_POINT_CLUSTER distances.
 
 CREATE OR REPLACE TABLE {out_nuisances_table} AS
@@ -30,7 +30,7 @@ bu_r8 AS (
     WHERE route_type IN ({bu_vals}) AND geometry IS NOT NULL GROUP BY 1
 ),
 in_r8 AS (
-    SELECT r8, ST_Union_Agg(geometry) AS g_poly, ST_Union_Agg(ST_Boundary(geometry)) AS g_bnd
+    SELECT r8, ST_Union_Agg(geometry) AS g_poly
     FROM tmp_nuis_polys
     WHERE (sub_cls IN ({in_vals}) OR cls_val IN ({in_vals})) AND geometry IS NOT NULL GROUP BY 1
 ),
@@ -39,17 +39,17 @@ nl_r8 AS (
     WHERE (cat_1 IN ({nl_vals}) OR cat_2 IN ({nl_vals})) AND pt_3812 IS NOT NULL GROUP BY 1
 ),
 pk_r8 AS (
-    SELECT r8, ST_Union_Agg(geometry) AS g_poly, ST_Union_Agg(ST_Boundary(geometry)) AS g_bnd
+    SELECT r8, ST_Union_Agg(geometry) AS g_poly
     FROM tmp_nuis_polys
     WHERE src_kind = 'base_land_use' AND (sub_cls IN ({pk_vals}) OR cls_val IN ({pk_vals})) AND geometry IS NOT NULL GROUP BY 1
 ),
 cp_r8 AS (
-    SELECT r8, ST_Union_Agg(geometry) AS g_poly, ST_Union_Agg(ST_Boundary(geometry)) AS g_bnd
+    SELECT r8, ST_Union_Agg(geometry) AS g_poly
     FROM tmp_nuis_polys
     WHERE (sub_cls IN ({cp_vals}) OR cls_val IN ({cp_vals})) AND geometry IS NOT NULL GROUP BY 1
 ),
 ae_r8 AS (
-    SELECT r8, ST_Union_Agg(geometry) AS g_poly, ST_Union_Agg(ST_Boundary(geometry)) AS g_bnd
+    SELECT r8, ST_Union_Agg(geometry) AS g_poly
     FROM tmp_nuis_polys
     WHERE (sub_cls IN ({ae_vals}) OR cls_val IN ({ae_vals})) AND geometry IS NOT NULL GROUP BY 1
 ),
@@ -60,11 +60,11 @@ local_u AS (
         ST_Union_Agg(rl.g) AS g_rl,
         ST_Union_Agg(tr.g) AS g_tr,
         ST_Union_Agg(bu.g) AS g_bu,
-        ST_Union_Agg(ib.g_poly) AS p_in, ST_Union_Agg(ib.g_bnd) AS b_in,
+        ST_Union_Agg(ib.g_poly) AS p_in,
         ST_Union_Agg(nl.g) AS g_nl,
-        ST_Union_Agg(pk.g_poly) AS p_pk, ST_Union_Agg(pk.g_bnd) AS b_pk,
-        ST_Union_Agg(cp.g_poly) AS p_cp, ST_Union_Agg(cp.g_bnd) AS b_cp,
-        ST_Union_Agg(ae.g_poly) AS p_ae, ST_Union_Agg(ae.g_bnd) AS b_ae
+        ST_Union_Agg(pk.g_poly) AS p_pk,
+        ST_Union_Agg(cp.g_poly) AS p_cp,
+        ST_Union_Agg(ae.g_poly) AS p_ae
     FROM r8_grid g
     LEFT JOIN mw_r8 mw ON g.nbr_r8 = mw.r8
     LEFT JOIN pr_r8 pr ON g.nbr_r8 = pr.r8
@@ -88,10 +88,10 @@ SELECT
     ROUND(COALESCE(CASE WHEN u.g_rl IS NOT NULL AND NOT ST_IsEmpty(u.g_rl) THEN LEAST({fb_rl}, ST_Distance(m.pt_0d_3812, u.g_rl)) END, {fb_rl}), 1)::DOUBLE AS dist_rail_track_m,
     ROUND(COALESCE(CASE WHEN u.g_tr IS NOT NULL AND NOT ST_IsEmpty(u.g_tr) THEN LEAST({fb_tr}, ST_Distance(m.pt_0d_3812, u.g_tr)) END, {fb_tr}), 1)::DOUBLE AS dist_tram_track_m,
     ROUND(COALESCE(CASE WHEN u.g_bu IS NOT NULL AND NOT ST_IsEmpty(u.g_bu) THEN LEAST({fb_bu}, ST_Distance(m.pt_0d_3812, u.g_bu)) END, {fb_bu}), 1)::DOUBLE AS dist_bus_route_m,
-    ROUND(COALESCE(CASE WHEN u.p_in IS NOT NULL AND NOT ST_IsEmpty(u.p_in) AND ST_Within(m.pt_0d_3812, u.p_in) THEN 0.0 WHEN u.b_in IS NOT NULL AND NOT ST_IsEmpty(u.b_in) THEN LEAST({fb_in}, ST_Distance(m.pt_0d_3812, u.b_in)) WHEN u.p_in IS NOT NULL AND NOT ST_IsEmpty(u.p_in) THEN LEAST({fb_in}, ST_Distance(m.pt_0d_3812, u.p_in)) END, {fb_in}), 1)::DOUBLE AS dist_industrial_m,
+    ROUND(COALESCE(CASE WHEN u.p_in IS NOT NULL AND NOT ST_IsEmpty(u.p_in) THEN LEAST({fb_in}, ST_Distance(m.pt_0d_3812, u.p_in)) END, {fb_in}), 1)::DOUBLE AS dist_industrial_m,
     ROUND(COALESCE(CASE WHEN u.g_nl IS NOT NULL AND NOT ST_IsEmpty(u.g_nl) THEN LEAST({fb_nl}, ST_Distance(m.pt_0d_3812, u.g_nl)) END, {fb_nl}), 1)::DOUBLE AS dist_nightlife_m,
-    ROUND(COALESCE(CASE WHEN u.p_pk IS NOT NULL AND NOT ST_IsEmpty(u.p_pk) AND ST_Within(m.pt_0d_3812, u.p_pk) THEN 0.0 WHEN u.b_pk IS NOT NULL AND NOT ST_IsEmpty(u.b_pk) THEN LEAST({fb_pk}, ST_Distance(m.pt_0d_3812, u.b_pk)) WHEN u.p_pk IS NOT NULL AND NOT ST_IsEmpty(u.p_pk) THEN LEAST({fb_pk}, ST_Distance(m.pt_0d_3812, u.p_pk)) END, {fb_pk}), 1)::DOUBLE AS dist_park_perim_m,
-    ROUND(COALESCE(CASE WHEN u.p_cp IS NOT NULL AND NOT ST_IsEmpty(u.p_cp) AND ST_Within(m.pt_0d_3812, u.p_cp) THEN 0.0 WHEN u.b_cp IS NOT NULL AND NOT ST_IsEmpty(u.b_cp) THEN LEAST({fb_cp}, ST_Distance(m.pt_0d_3812, u.b_cp)) WHEN u.p_cp IS NOT NULL AND NOT ST_IsEmpty(u.p_cp) THEN LEAST({fb_cp}, ST_Distance(m.pt_0d_3812, u.p_cp)) END, {fb_cp}), 1)::DOUBLE AS dist_campus_perim_m,
-    ROUND(COALESCE(CASE WHEN u.p_ae IS NOT NULL AND NOT ST_IsEmpty(u.p_ae) AND ST_Within(m.pt_0d_3812, u.p_ae) THEN 0.0 WHEN u.b_ae IS NOT NULL AND NOT ST_IsEmpty(u.b_ae) THEN LEAST({fb_ae}, ST_Distance(m.pt_0d_3812, u.b_ae)) WHEN u.p_ae IS NOT NULL AND NOT ST_IsEmpty(u.p_ae) THEN LEAST({fb_ae}, ST_Distance(m.pt_0d_3812, u.p_ae)) END, {fb_ae}), 1)::DOUBLE AS dist_aerodrome_perim_m
+    ROUND(COALESCE(CASE WHEN u.p_pk IS NOT NULL AND NOT ST_IsEmpty(u.p_pk) THEN LEAST({fb_pk}, ST_Distance(m.pt_0d_3812, u.p_pk)) END, {fb_pk}), 1)::DOUBLE AS dist_park_perim_m,
+    ROUND(COALESCE(CASE WHEN u.p_cp IS NOT NULL AND NOT ST_IsEmpty(u.p_cp) THEN LEAST({fb_cp}, ST_Distance(m.pt_0d_3812, u.p_cp)) END, {fb_cp}), 1)::DOUBLE AS dist_campus_perim_m,
+    ROUND(COALESCE(CASE WHEN u.p_ae IS NOT NULL AND NOT ST_IsEmpty(u.p_ae) THEN LEAST({fb_ae}, ST_Distance(m.pt_0d_3812, u.p_ae)) END, {fb_ae}), 1)::DOUBLE AS dist_aerodrome_perim_m
 FROM tmp_road_magnets m LEFT JOIN local_u u ON m.h3_res8 = u.h3_res8
 ORDER BY m.h3_res12 ASC;

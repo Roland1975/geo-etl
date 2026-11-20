@@ -1,5 +1,5 @@
 -- core/sql/snap_facade_entities_res12/01_transit_and_land_use_links.sql
--- VERSION ID: 02
+-- VERSION ID: 03
 -- [REG-SUPER-01] Worker-scoped transit routes/stops & simplified BBOX-pruned land_use ST_Boundary links per h3_res8 block.
 
 CREATE OR REPLACE TEMP TABLE tmp_mag_ring9 AS
@@ -39,14 +39,14 @@ SELECT s.entity_id, s.has_name, s.primary_cat, s.secondary_cat,
     CASE WHEN m.magnet_id IS NOT NULL THEN [m.magnet_id] ELSE []::VARCHAR[] END AS magnet_ids,
     m.h3_res12, m.h3_res11, COALESCE(m.h3_res9, s.h3_r9) AS h3_res9, ROUND(ST_Distance(s.pt_3812, m.pt_0d_3812), 2)::DOUBLE AS dist_m
 FROM raw_stops s LEFT JOIN tmp_mag_ring9 m ON s.h3_r9 = m.ring_r9 AND ST_DWithin(s.pt_3812, m.pt_0d_3812, {stop_snap_max_dist_m})
-QUALIFY row_number() OVER (PARTITION BY s.entity_id ORDER BY ST_Distance(s.pt_3812, m.pt_0d_3812) ASC NULLS LAST, m.h3_res12 ASC) = 1;
+QUALIFY row_number() OVER (PARTITION BY s.entity_id ORDER BY ST_Distance(s.pt_3812, m.pt_0d_3812) ASC NULLS LAST, m.h3_res12 ASC, m.segment_id ASC) = 1;
 
 CREATE OR REPLACE TEMP TABLE tmp_master_lu AS
 WITH grouped AS (
     SELECT {lu_id_expr}::VARCHAR AS entity_id, BOOL_OR(COALESCE(has_name, FALSE)) AS has_name,
-        COALESCE(NULLIF(TRIM(FIRST(CAST(misc.subtype AS VARCHAR))), ''), 'unclassified') AS raw_sub,
-        COALESCE(NULLIF(TRIM(FIRST(CAST(misc.class AS VARCHAR))), ''), 'unclassified') AS raw_cls,
-        FIRST({lu_name_fr_expr}) AS name_fr, FIRST({lu_name_nl_expr}) AS name_nl,
+        COALESCE(NULLIF(TRIM(FIRST(CAST(misc.subtype AS VARCHAR) ORDER BY h3_cell ASC)), ''), 'unclassified') AS raw_sub,
+        COALESCE(NULLIF(TRIM(FIRST(CAST(misc.class AS VARCHAR) ORDER BY h3_cell ASC)), ''), 'unclassified') AS raw_cls,
+        FIRST({lu_name_fr_expr} ORDER BY h3_cell ASC) AS name_fr, FIRST({lu_name_nl_expr} ORDER BY h3_cell ASC) AS name_nl,
         MIN(h3_cell) AS h3_r9, list_distinct(flatten(list(COALESCE(h3_res9, [h3_cell])))) AS cells_r9,
         ST_Multi(ST_Union_Agg(geometry))::GEOMETRY('EPSG:3812') AS geometry
     FROM {flt_lu_expr} WHERE {lu_enabled_sql} AND geometry IS NOT NULL AND {halo_r8_filter}

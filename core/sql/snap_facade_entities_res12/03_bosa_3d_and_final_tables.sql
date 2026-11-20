@@ -1,24 +1,24 @@
 -- core/sql/snap_facade_entities_res12/03_bosa_3d_and_final_tables.sql
--- VERSION ID: 05
+-- VERSION ID: 06
 -- [REG-SUPER-01], [REG-WIDE-02] & [GLOBAL-ARC-50] BOSA anti-clone residential lock, 3D floor cascade & 3 GeoParquet tables.
 
 CREATE OR REPLACE TEMP TABLE tmp_bld_3d_enriched AS
 WITH bosa_parsed AS (
-    SELECT building_id, street_fr, street_nl, house_number, unit, postcode,
+    SELECT entity_id, building_id, street_fr, street_nl, house_number, unit, postcode,
         COALESCE(TRY_CAST(regexp_extract(UPPER(TRIM(COALESCE(unit, ''))), '^[A-D][\./\-_]?([1-9][0-2][0-9])$', 1) AS INTEGER), TRY_CAST(regexp_replace(TRIM(COALESCE(unit, '')), '^0+', '') AS INTEGER)) AS u_int,
         COALESCE(TRY_CAST(regexp_extract(UPPER(TRIM(COALESCE(unit, ''))), '(?:^|RC)\s*\+\s*([1-9]|1[0-9]|2[0-5])(?:E|ER|EME|AV|AR|D|G)?$', 1) AS INTEGER), TRY_CAST(regexp_extract(UPPER(TRIM(COALESCE(unit, ''))), '^0*([1-9]|1[0-9]|2[0-5])(?:[\./\-_][0-9A-Z]+|AV|AR|E|ER|EME|[A-H])$', 1) AS INTEGER)) AS u_pfx_floor
     FROM tmp_addr_magnet_links WHERE building_id IS NOT NULL AND NOT regexp_matches(UPPER(TRIM(COALESCE(unit, ''))), '^B(?:T|TE|OITE)?[\./\-_ ]*[0-9]+$')
 ), bosa_agg AS (
     SELECT building_id, COUNT(*)::INTEGER AS n_addrs, COUNT(DISTINCT unit) FILTER (WHERE unit IS NOT NULL AND unit != '')::INTEGER AS n_units,
-        FIRST(street_fr) FILTER (WHERE street_fr IS NOT NULL) AS bosa_st_fr, FIRST(street_nl) FILTER (WHERE street_nl IS NOT NULL) AS bosa_st_nl,
-        FIRST(house_number) FILTER (WHERE house_number IS NOT NULL) AS bosa_num, FIRST(unit) FILTER (WHERE unit IS NOT NULL) AS bosa_unit, FIRST(postcode) FILTER (WHERE postcode IS NOT NULL) AS bosa_pc,
+        FIRST(street_fr ORDER BY entity_id ASC) FILTER (WHERE street_fr IS NOT NULL) AS bosa_st_fr, FIRST(street_nl ORDER BY entity_id ASC) FILTER (WHERE street_nl IS NOT NULL) AS bosa_st_nl,
+        FIRST(house_number ORDER BY entity_id ASC) FILTER (WHERE house_number IS NOT NULL) AS bosa_num, FIRST(unit ORDER BY entity_id ASC) FILTER (WHERE unit IS NOT NULL) AS bosa_unit, FIRST(postcode ORDER BY entity_id ASC) FILTER (WHERE postcode IS NOT NULL) AS bosa_pc,
         MAX(FLOOR(u_int / 100.0)) FILTER (WHERE u_int BETWEEN 101 AND 2529 AND (u_int % 100) BETWEEN 1 AND 29)::DOUBLE AS max_hundred_floor,
         COUNT(DISTINCT unit) FILTER (WHERE u_int BETWEEN 101 AND 2529 AND (u_int % 100) BETWEEN 1 AND 29)::INTEGER AS n_hundred_units, MAX(u_pfx_floor) FILTER (WHERE u_pfx_floor BETWEEN 1 AND 25)::DOUBLE AS max_pfx_floor
     FROM bosa_parsed GROUP BY 1
 ), poi_imp AS (
-    SELECT building_id, FIRST(primary_cat ORDER BY dist_facade_m ASC) AS poi_cls,
-        FIRST(CASE WHEN primary_cat IN ('place_of_learning', 'elementary_school', 'middle_school', 'high_school', 'college_university', 'preschool', 'education', 'specialty_school', 'child_care_and_day_care', 'day_care_preschool', 'campus_building', 'educational_facility') THEN 'education' WHEN primary_cat IN ('hospital', 'pharmacy', 'pharmacy_and_drug_store', 'doctors_office', 'dental_clinic', 'health_care', 'outpatient_care_facility', 'specialized_health_care', 'physical_medicine_and_rehabilitation', 'physical_therapy', 'behavioral_or_mental_health_clinic', 'pediatric_clinic', 'vision_or_eye_care_clinic', 'primary_care_or_general_clinic', 'urgent_care_clinic', 'diagnostics_imaging_or_lab_service') THEN 'medical' WHEN primary_cat LIKE '%_place_of_worship' THEN 'religious' WHEN primary_cat IN ('government_office', 'post_office', 'library', 'museum', 'cultural_center', 'community_center') THEN 'civic' WHEN primary_cat IN ('sport_or_fitness_facility', 'gym', 'fitness_studio', 'theatre_venue', 'stadium_arena', 'swimming_pool', 'sport_or_recreation_club', 'sports_and_recreation', 'sport_court', 'sport_field', 'playground', 'movie_theater') THEN 'entertainment' WHEN primary_cat IN ('train_station', 'metro_station', 'bus_station', 'parking', 'parking_garage', 'park_and_ride', 'ev_charging_station') THEN 'transportation' ELSE 'commercial' END ORDER BY dist_facade_m ASC) AS poi_sub,
-        FIRST(street_fr) FILTER (WHERE street_fr IS NOT NULL) AS poi_st_fr, FIRST(street_nl) FILTER (WHERE street_nl IS NOT NULL) AS poi_st_nl, FIRST(house_number) FILTER (WHERE house_number IS NOT NULL) AS poi_num, FIRST(postcode) FILTER (WHERE postcode IS NOT NULL) AS poi_pc
+    SELECT building_id, FIRST(primary_cat ORDER BY dist_facade_m ASC, entity_id ASC) AS poi_cls,
+        FIRST(CASE WHEN primary_cat IN ('place_of_learning', 'elementary_school', 'middle_school', 'high_school', 'college_university', 'preschool', 'education', 'specialty_school', 'child_care_and_day_care', 'day_care_preschool', 'campus_building', 'educational_facility') THEN 'education' WHEN primary_cat IN ('hospital', 'pharmacy', 'pharmacy_and_drug_store', 'doctors_office', 'dental_clinic', 'health_care', 'outpatient_care_facility', 'specialized_health_care', 'physical_medicine_and_rehabilitation', 'physical_therapy', 'behavioral_or_mental_health_clinic', 'pediatric_clinic', 'vision_or_eye_care_clinic', 'primary_care_or_general_clinic', 'urgent_care_clinic', 'diagnostics_imaging_or_lab_service') THEN 'medical' WHEN primary_cat LIKE '%_place_of_worship' THEN 'religious' WHEN primary_cat IN ('government_office', 'post_office', 'library', 'museum', 'cultural_center', 'community_center') THEN 'civic' WHEN primary_cat IN ('sport_or_fitness_facility', 'gym', 'fitness_studio', 'theatre_venue', 'stadium_arena', 'swimming_pool', 'sport_or_recreation_club', 'sports_and_recreation', 'sport_court', 'sport_field', 'playground', 'movie_theater') THEN 'entertainment' WHEN primary_cat IN ('train_station', 'metro_station', 'bus_station', 'parking', 'parking_garage', 'park_and_ride', 'ev_charging_station') THEN 'transportation' ELSE 'commercial' END ORDER BY dist_facade_m ASC, entity_id ASC) AS poi_sub,
+        FIRST(street_fr ORDER BY dist_facade_m ASC, entity_id ASC) FILTER (WHERE street_fr IS NOT NULL) AS poi_st_fr, FIRST(street_nl ORDER BY dist_facade_m ASC, entity_id ASC) FILTER (WHERE street_nl IS NOT NULL) AS poi_st_nl, FIRST(house_number ORDER BY dist_facade_m ASC, entity_id ASC) FILTER (WHERE house_number IS NOT NULL) AS poi_num, FIRST(postcode ORDER BY dist_facade_m ASC, entity_id ASC) FILTER (WHERE postcode IS NOT NULL) AS poi_pc
     FROM tmp_poi_magnet_links WHERE building_id IS NOT NULL GROUP BY 1
 ), base_3d AS (
     SELECT b.entity_id, b.has_name, b.raw_subtype, b.raw_class, b.name_fr, b.name_nl, b.h3_r9, b.area_2d_m2, b.geometry,
@@ -52,15 +52,15 @@ FROM tmp_bld_3d_enriched b LEFT JOIN tmp_bld_links_agg bl ON b.entity_id = bl.en
 CREATE OR REPLACE TABLE {out_magnet_bosa_stats_table} AS
 WITH bld_agg AS (SELECT magnet_id, COUNT(DISTINCT entity_id)::SMALLINT AS n_buildings FROM tmp_link_bld_active GROUP BY 1),
 addr_agg AS (
-    SELECT magnet_id, FIRST(postcode) FILTER (WHERE postcode IS NOT NULL AND postcode != '') AS dir_pc,
-        FIRST(street_fr) FILTER (WHERE street_fr IS NOT NULL AND street_fr != '') AS dir_fr, FIRST(street_nl) FILTER (WHERE street_nl IS NOT NULL AND street_nl != '') AS dir_nl,
+    SELECT magnet_id, FIRST(postcode ORDER BY entity_id ASC) FILTER (WHERE postcode IS NOT NULL AND postcode != '') AS dir_pc,
+        FIRST(street_fr ORDER BY entity_id ASC) FILTER (WHERE street_fr IS NOT NULL AND street_fr != '') AS dir_fr, FIRST(street_nl ORDER BY entity_id ASC) FILTER (WHERE street_nl IS NOT NULL AND street_nl != '') AS dir_nl,
         list_sort(list_distinct(list(house_number) FILTER (WHERE house_number IS NOT NULL AND house_number != ''))) AS house_numbers,
         COUNT(DISTINCT house_number) FILTER (WHERE house_number IS NOT NULL AND house_number != '')::SMALLINT AS n_house_numbers,
         COUNT(DISTINCT (COALESCE(house_number, '') || '#' || COALESCE(unit, ''))) FILTER (WHERE unit IS NOT NULL AND unit != '')::SMALLINT AS n_bosa_units, COUNT(DISTINCT entity_id)::SMALLINT AS n_addresses
     FROM tmp_addr_magnet_links WHERE magnet_id IS NOT NULL GROUP BY 1
 ),
-seg_pc AS (SELECT segment_id, FIRST(postcode) FILTER (WHERE postcode IS NOT NULL) AS s_pc, FIRST(street_fr) FILTER (WHERE street_fr IS NOT NULL) AS s_fr, FIRST(street_nl) FILTER (WHERE street_nl IS NOT NULL) AS s_nl FROM tmp_addr_magnet_links WHERE segment_id IS NOT NULL GROUP BY 1),
-cell_pc AS (SELECT h3_r9 AS h3_res9, FIRST(postcode) FILTER (WHERE postcode IS NOT NULL) AS c_pc FROM tmp_addr_magnet_links WHERE h3_r9 > 0 GROUP BY 1),
+seg_pc AS (SELECT segment_id, FIRST(postcode ORDER BY entity_id ASC) FILTER (WHERE postcode IS NOT NULL) AS s_pc, FIRST(street_fr ORDER BY entity_id ASC) FILTER (WHERE street_fr IS NOT NULL) AS s_fr, FIRST(street_nl ORDER BY entity_id ASC) FILTER (WHERE street_nl IS NOT NULL) AS s_nl FROM tmp_addr_magnet_links WHERE segment_id IS NOT NULL GROUP BY 1),
+cell_pc AS (SELECT h3_r9 AS h3_res9, FIRST(postcode ORDER BY entity_id ASC) FILTER (WHERE postcode IS NOT NULL) AS c_pc FROM tmp_addr_magnet_links WHERE h3_r9 > 0 GROUP BY 1),
 poi_agg AS (SELECT magnet_id, COUNT(DISTINCT entity_id)::SMALLINT AS n_pois FROM tmp_poi_magnet_links WHERE magnet_id IS NOT NULL GROUP BY 1),
 lu_agg AS (SELECT mag_id AS magnet_id, COUNT(DISTINCT entity_id)::SMALLINT AS n_land_uses FROM (SELECT entity_id, unnest(magnet_ids) AS mag_id FROM tmp_lu_magnet_links) GROUP BY 1),
 stop_agg AS (SELECT magnet_id, COUNT(DISTINCT entity_id)::SMALLINT AS n_stops FROM tmp_stop_magnet_links WHERE magnet_id IS NOT NULL GROUP BY 1),
@@ -76,10 +76,10 @@ LEFT JOIN poi_agg p ON m.magnet_id = p.magnet_id LEFT JOIN lu_agg l ON m.magnet_
 
 CREATE OR REPLACE TABLE {out_magnet_features_table} AS
 WITH addr_export AS (
-    SELECT FIRST(entity_id ORDER BY entity_id ASC) AS entity_id, FIRST(street_fr) FILTER (WHERE street_fr IS NOT NULL) AS street_fr, FIRST(street_nl) FILTER (WHERE street_nl IS NOT NULL) AS street_nl, FIRST(house_number) FILTER (WHERE house_number IS NOT NULL) AS house_number,
-        CASE WHEN COUNT(DISTINCT unit) FILTER (WHERE unit IS NOT NULL AND unit != '') > 1 THEN ('UNITS:' || COUNT(DISTINCT unit) FILTER (WHERE unit IS NOT NULL AND unit != '')::VARCHAR) ELSE FIRST(unit) FILTER (WHERE unit IS NOT NULL) END AS unit,
-        FIRST(postcode) FILTER (WHERE postcode IS NOT NULL) AS postcode, FIRST(segment_id) FILTER (WHERE segment_id IS NOT NULL) AS segment_id, FIRST(magnet_id) FILTER (WHERE magnet_id IS NOT NULL) AS magnet_id,
-        FIRST(h3_res12) FILTER (WHERE h3_res12 IS NOT NULL) AS h3_res12, FIRST(h3_res11) FILTER (WHERE h3_res11 IS NOT NULL) AS h3_res11, FIRST(COALESCE(h3_res9, h3_r9)) AS h3_res9, MIN(dist_centroid_m)::DOUBLE AS dist_centroid_m, MIN(dist_facade_m)::DOUBLE AS dist_facade_m
+    SELECT FIRST(entity_id ORDER BY entity_id ASC) AS entity_id, FIRST(street_fr ORDER BY entity_id ASC) FILTER (WHERE street_fr IS NOT NULL) AS street_fr, FIRST(street_nl ORDER BY entity_id ASC) FILTER (WHERE street_nl IS NOT NULL) AS street_nl, FIRST(house_number ORDER BY entity_id ASC) FILTER (WHERE house_number IS NOT NULL) AS house_number,
+        CASE WHEN COUNT(DISTINCT unit) FILTER (WHERE unit IS NOT NULL AND unit != '') > 1 THEN ('UNITS:' || COUNT(DISTINCT unit) FILTER (WHERE unit IS NOT NULL AND unit != '')::VARCHAR) ELSE FIRST(unit ORDER BY entity_id ASC) FILTER (WHERE unit IS NOT NULL) END AS unit,
+        FIRST(postcode ORDER BY entity_id ASC) FILTER (WHERE postcode IS NOT NULL) AS postcode, FIRST(segment_id ORDER BY entity_id ASC) FILTER (WHERE segment_id IS NOT NULL) AS segment_id, FIRST(magnet_id ORDER BY entity_id ASC) FILTER (WHERE magnet_id IS NOT NULL) AS magnet_id,
+        FIRST(h3_res12 ORDER BY entity_id ASC) FILTER (WHERE h3_res12 IS NOT NULL) AS h3_res12, FIRST(h3_res11 ORDER BY entity_id ASC) FILTER (WHERE h3_res11 IS NOT NULL) AS h3_res11, FIRST(COALESCE(h3_res9, h3_r9) ORDER BY entity_id ASC) AS h3_res9, MIN(dist_centroid_m)::DOUBLE AS dist_centroid_m, MIN(dist_facade_m)::DOUBLE AS dist_facade_m
     FROM tmp_addr_magnet_links GROUP BY CASE WHEN {addr_agg_by_hn_sql} THEN COALESCE(h3_res12, 0)::VARCHAR ELSE entity_id END, CASE WHEN {addr_agg_by_hn_sql} THEN COALESCE(building_id, '') ELSE '' END, CASE WHEN {addr_agg_by_hn_sql} THEN COALESCE(postcode, '') ELSE '' END, CASE WHEN {addr_agg_by_hn_sql} THEN COALESCE(street_fr, '') ELSE '' END, CASE WHEN {addr_agg_by_hn_sql} THEN COALESCE(house_number, entity_id) ELSE '' END
 ),
 r9_div AS (SELECT h3_res9, FIRST(div_hash_id ORDER BY h3_res12 ASC) AS div_hash_id FROM tmp_road_magnets WHERE div_hash_id > 0 GROUP BY 1),
