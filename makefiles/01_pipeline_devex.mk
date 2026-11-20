@@ -1,5 +1,5 @@
 # makefiles/01_pipeline_devex.mk
-# VERSION ID: 15
+# VERSION ID: 16
 
 .PHONY: etl activate view night-audit om-agy agy-inv agy-run agy-tail agy-stop batch-plan batch-run batch-status batch-tail
 
@@ -132,15 +132,15 @@ agy-stop:
 
 batch-plan:
 	@if [ -z "$(ids)" ]; then \
-		echo "❌ Usage: make batch-plan ids=\"01,02\" [lot=<N>]"; exit 1; \
+		echo "❌ Usage: make batch-plan ids=\"01,02\" [lot=<N>] [model=gemini-4-argon-high]"; exit 1; \
 	fi
-	@python3 tools/batch_scheduler.py plan --ids "$(ids)" $(if $(lot),--lot "$(lot)",)
+	@python3 tools/batch_scheduler.py plan --ids "$(ids)" $(if $(lot),--lot "$(lot)",) $(if $(model),--model "$(model)",)
 
 batch-run:
 	@if [ -z "$(id)" ]; then \
-		echo "❌ Usage: make batch-run id=<batch_id_or_path> [resume=1] [reinv=1] [bg=0]"; exit 1; \
+		echo "❌ Usage: make batch-run id=<batch_id_or_path> [resume=1] [reinv=1] [bg=0] [model=gemini-4-argon-high]"; exit 1; \
 	fi
-	@python3 tools/batch_scheduler.py run --id "$(id)" $(if $(filter 1,$(resume)),--resume,) $(if $(filter 1,$(reinv)),--reinv,) $(if $(filter 0,$(bg)),,--bg)
+	@$(if $(model),BATCH_MODEL="$(model)",) python3 tools/batch_scheduler.py run --id "$(id)" $(if $(filter 1,$(resume)),--resume,) $(if $(filter 1,$(reinv)),--reinv,) $(if $(filter 0,$(bg)),,--bg) $(if $(model),--model "$(model)",)
 
 batch-status:
 	@python3 -c 'import os, sys; from pathlib import Path; import pyarrow.parquet as pq; from core.utils.utils_stats import format_ascii_table; \

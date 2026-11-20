@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import os, subprocess, sys
 from pathlib import Path
@@ -11,7 +11,7 @@ import yaml
 from tests.base_test import BaseGeoETLTest
 from tests.tool.night_auditor.mixin_night_auditor import NightAuditorSuiteMixin
 from tools.agy_run import _is_mission_deliverable_ready, build_arg_parser, purge_custom_mission_brief, run_pty_session
-from tools.batch_scheduler import BATCH_STATE_SCHEMA, BatchSchedulerTool
+from tools.batch_scheduler import BATCH_STATE_SCHEMA, DEFAULT_AGY_MODEL, BatchSchedulerTool, main as batch_main
 
 
 class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
@@ -67,7 +67,7 @@ class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
             batch_dir = tool.plan_batch("11,02")
         assert batch_dir.name.endswith("_lot8") and batch_dir.is_dir()
         plan_doc = yaml.safe_load((batch_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
-        assert plan_doc["lot"] == 8 and plan_doc["version"] == "1.58" and len(plan_doc["missions"]) == 2
+        assert plan_doc["lot"] == 8 and plan_doc["version"] == "1.58" and plan_doc["model"] == DEFAULT_AGY_MODEL == "gemini-4-argon-high" and len(plan_doc["missions"]) == 2
         assert plan_doc["missions"][0]["step_dir"] == "01__11_audit_resilience_memoire_duckdb_et_concurrence"
         assert plan_doc["missions"][1]["step_dir"] == "02__02_audit_performance_run_et_telemetrie"
 
@@ -112,27 +112,34 @@ class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
         script_txt = script_p.read_text(encoding="utf-8")
         assert "trap '' HUP PIPE" in script_txt and "unset MAKEFLAGS MFLAGS" in script_txt and "[SKIP DONE]" in script_txt
         assert f'BATCH_DIR="data/batches/{batch_dir.name}"' in script_txt and "/datadisk" not in script_txt
-        assert "env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0" in script_txt
-        assert "env -u MAKEFLAGS -u MFLAGS make agy-run bg=0" in script_txt
+        assert 'BATCH_MODEL="${BATCH_MODEL:-gemini-4-argon-high}"' in script_txt
+        assert 'env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0 model="${BATCH_MODEL}"' in script_txt
+        assert 'env -u MAKEFLAGS -u MFLAGS make agy-run bg=0 model="${BATCH_MODEL}"' in script_txt
         assert "pkill -P $$ 2>/dev/null || true" in script_txt and 'tmp/agy_logs/agy_active.pid' in script_txt
         assert "git reset" not in script_txt and "git checkout" not in script_txt
         assert 'rm -f "${STEP_DIR}/inv_thinking.log" "${STEP_DIR}/inv_raw.log" && python3 tools/batch_scheduler.py update-state' in script_txt
         assert 'rm -f "${STEP_DIR}/run_thinking.log" "${STEP_DIR}/run_raw.log" "${STEP_DIR}/final_report.md" && python3 tools/batch_scheduler.py update-state' in script_txt
         assert 'log_file="${STEP_DIR}/inv_thinking.log"' in script_txt and 'raw_log_file="${STEP_DIR}/inv_raw.log"' in script_txt
         assert 'log_file="${STEP_DIR}/run_thinking.log"' in script_txt and 'raw_log_file="${STEP_DIR}/run_raw.log"' in script_txt
+        with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool), patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            assert batch_main(["plan", "--ids", "11", "--lot", "9", "--model", "claude-sonnet-5-5-high"]) == 0
+        lot9_dir = next((sim_root / "data/batches").glob("ISO_*_lot9"))
+        assert yaml.safe_load((lot9_dir / "batch_plan.yaml").read_text(encoding="utf-8"))["model"] == "claude-sonnet-5-5-high"
+        assert 'BATCH_MODEL="${BATCH_MODEL:-claude-sonnet-5-5-high}"' in (lot9_dir / "run_batch.sh").read_text(encoding="utf-8")
         repo_root = Path(__file__).resolve().parents[3]
         mk_txt = (repo_root / "makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
         assert "$(if $(filter 0,$(bg)),,--bg)" in mk_txt and "[bg=0]" in mk_txt
+        assert '$(if $(model),--model "$(model)",)' in mk_txt and '$(if $(model),BATCH_MODEL="$(model)",)' in mk_txt
         assert "batch-status:" in mk_txt and "format_ascii_table" in mk_txt and 'batch-status id="$(id)"' in mk_txt
         st_res = subprocess.run(["make", "--no-print-directory", "batch-status", f"id={batch_dir.as_posix()}"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         assert "⚪ [BATCH STATUS]" in st_res.stdout and "abc1234" in st_res.stdout
         assert "| SEQ | ID | SLUG" in st_res.stdout and "| STATUS" in st_res.stdout and "| DURATION_S | COMMIT" in st_res.stdout
 
-        # Verify run_batch with resume=True tolerates dirty Git tree and executes script in detached session
-        script_p.write_text("#!/usr/bin/env bash\necho \"RESUMED=$BATCH_RESUME REINV=$BATCH_REINV\"\n", encoding="utf-8")
+        # Verify run_batch with resume=True tolerates dirty Git tree, propagates model override and executes script
+        script_p.write_text("#!/usr/bin/env bash\necho \"RESUMED=$BATCH_RESUME REINV=$BATCH_REINV MODEL=$BATCH_MODEL\"\n", encoding="utf-8")
         os.chmod(script_p, 0o755)
-        rc = tool.run_batch(batch_dir.name, resume=True, reinv=False, bg=False)
-        assert rc == 0 and "RESUMED=1 REINV=0" in (batch_dir / "batch_master.log").read_text(encoding="utf-8")
+        rc = tool.run_batch(batch_dir.name, resume=True, reinv=False, bg=False, model="claude-opus-5-5-medium")
+        assert rc == 0 and "RESUMED=1 REINV=0 MODEL=claude-opus-5-5-medium" in (batch_dir / "batch_master.log").read_text(encoding="utf-8")
 
         # 6. Validate custom mission brief purge & --log-file / --raw-log-file overrides in tools/agy_run.py
         p_init = sim_root / "docs/v1.58/prompt_initio.txt"
