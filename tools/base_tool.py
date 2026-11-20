@@ -1,5 +1,5 @@
 # tools/base_tool.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -10,7 +10,7 @@ from core.utils.utils_logging_cli import get_latest_doc_version
 
 class BaseCLITool:
     """
-    [GLOBAL-ARC-31], [TOOL-DEVEX-01], [TOOL-DEVEX-02], [TOOL-DEVEX-03], [TOOL-DEVEX-04] & [TOOL-DEVEX-05] Base OOP CLI Tool centralizing
+    [GLOBAL-ARC-31], [TOOL-DEVEX-01], [TOOL-DEVEX-02], [TOOL-DEVEX-03], [TOOL-DEVEX-04], [TOOL-DEVEX-05] & [TOOL-DEVEX-06] Base OOP CLI Tool centralizing
     root directory resolution, StrictConfig binding, and doc version discovery.
     """
     def __init__(

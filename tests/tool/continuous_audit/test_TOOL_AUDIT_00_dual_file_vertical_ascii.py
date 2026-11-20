@@ -1,5 +1,7 @@
 # tests/tool/continuous_audit/test_TOOL_AUDIT_00_dual_file_vertical_ascii.py
-# VERSION ID: 04
+# VERSION ID: 05
+
+import pytest
 
 from core.audit.utils_audit_txt import generate_txt_audit_step
 from core.parquet_contracts import ParquetContractValidator
@@ -50,3 +52,19 @@ class TestToolAudit00DualFileVerticalAscii(BaseGeoETLTest):
         assert "misc.cat" in samples_content and "c3" in samples_content
         assert "(4 items)" in samples_content and "<geom>" in samples_content
         assert "POLYGON" not in samples_content and "\\xAA" not in samples_content
+
+        self.config["global.audit_fast_summarize_max_rows"] = 1
+        meta_schema_path = generate_txt_audit_step(
+            run_name, self.tmp_path, self.db, [pq_path], dag_id="build_entity_store", config=self.config
+        )
+        assert "TOTAL ROWS: 3" in meta_schema_path.read_text(encoding="utf-8")
+
+        with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-27\]"):
+            generate_txt_audit_step(
+                run_name,
+                self.tmp_path,
+                self.db,
+                [run_dir / "missing_nonexistent.parquet"],
+                dag_id="build_entity_store",
+                config=self.config,
+            )

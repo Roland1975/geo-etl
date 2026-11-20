@@ -1,6 +1,9 @@
 # tests/tool/continuous_audit/test_TOOL_AUDIT_00_struct_array_hydration.py
-# VERSION ID: 05
+# VERSION ID: 06
 
+import pytest
+
+from config.settings import StrictConfig
 from core.audit.utils_audit_txt import generate_txt_audit_step
 from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest
@@ -23,13 +26,15 @@ class TestToolAudit00StructArrayHydration(BaseGeoETLTest):
         )
         div_rows = [
             {
-                "id": "'div_empty'",
+                "id": f"'div_empty_{idx}'",
                 "misc": "{'name': 'Empty', 'name_fr': 'Empty', 'name_nl': 'Empty', 'subtype': 'neighborhood', 'admin_level': 10, 'class': NULL, 'country': 'BE', 'region': 'BRU', 'parent_division_id': NULL, 'hierarchy': NULL}",
-            },
+            }
+            for idx in range(15)
+        ] + [
             {
                 "id": "'div_deep_6'",
                 "misc": f"{{'name': 'Deep', 'name_fr': 'Deep', 'name_nl': 'Deep', 'subtype': 'neighborhood', 'admin_level': 10, 'class': NULL, 'country': 'BE', 'region': 'BRU', 'parent_division_id': 'div_5', 'hierarchy': [{six_hier}]}}",
-            },
+            }
         ]
         self.given_table("mock_div_struct_arr", div_contract, div_rows)
         pq_div = run_dir / "divisions_division_test.parquet"
@@ -47,3 +52,13 @@ class TestToolAudit00StructArrayHydration(BaseGeoETLTest):
             assert f"div_{idx + 1}" in samples_txt
         assert "misc.hierarchy[5].division_id" not in samples_txt
         assert "misc.hierarchy[...]" in samples_txt and "... (6 items total)" in samples_txt
+
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\]"):
+            generate_txt_audit_step(
+                run_name,
+                self.tmp_path,
+                self.db,
+                [pq_div],
+                dag_id="ingest_overture_transit",
+                config=StrictConfig(),
+            )

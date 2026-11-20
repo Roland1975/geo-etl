@@ -1,5 +1,7 @@
 # tests/tool/devex_cli/test_DEVEX_01_parse_aliases.py
-# VERSION ID: 04
+# VERSION ID: 05
+
+import pytest
 
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
@@ -31,3 +33,6 @@ class TestDevex01ParseAliases(DevexCliSuiteMixin, BaseGeoETLTest):
             "compute_tt_matrix_res12",
         }
         assert parse_aliases("99", execution_order) == set()
+
+        with pytest.raises(KeyError):
+            parse_aliases("10", [{"malformed_entry": 10}])

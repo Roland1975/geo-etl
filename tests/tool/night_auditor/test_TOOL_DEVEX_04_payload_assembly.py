@@ -1,5 +1,7 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_payload_assembly.py
-# VERSION ID: 02
+# VERSION ID: 03
+
+import pytest
 
 from tests.base_test import BaseGeoETLTest
 from tests.tool.night_auditor.mixin_night_auditor import NightAuditorSuiteMixin
@@ -21,3 +23,9 @@ class TestToolDevex04PayloadAssembly(NightAuditorSuiteMixin, BaseGeoETLTest):
 
         p2 = build_mission_payload("mission_2", latest_run, root_dir=self.tmp_path)
         assert "=== GEO ETL AUDIT REPORT ===" in p2
+
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\]"):
+            build_mission_payload("unknown_mission", latest_run, root_dir=self.tmp_path)
+
+        with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-27\]"):
+            resolve_target_run_dir("missing_run", runs_base_dir=runs_dir)

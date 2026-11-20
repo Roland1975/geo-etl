@@ -1,5 +1,5 @@
 # docs/v1.58/yaml/specs/tool/TOOL_AUDIT_00.yaml
-# VERSION ID: 14
+# VERSION ID: 15
 specifications:
   - id: "TOOL-AUDIT-00"
     perimeters:
@@ -25,5 +25,5 @@ specifications:
       - "build_wide_feature_table_res12"
     title: "Continuous Streamed Dual-File Pure-ASCII Vertical TXT Audit"
     description: "Générateur d'audit textuel pur ASCII en streaming direct sur disque (zéro Pandas, zéro emoji, flush par fichier) déclenché dynamiquement à la fin de chaque étape du DAG. Produit deux fichiers encadrés (+---+) par étape : audit_schema_<id>.txt et audit_samples_<id>.txt."
-    implementation: "core.utils.utils_execution.trigger_continuous_audits() & core/audit/utils_audit_txt.py"
+    implementation: "core/utils/dag/dag_dep_resolver.py, core/audit/utils_audit_txt.py, core/audit/utils_audit_formatting.py & config/ini/00_global.ini"
     test_binding: "test_GLOBAL_ARC_31_continuous_audits_trigger.py, test_TOOL_AUDIT_00_dual_file_vertical_ascii.py, test_TOOL_AUDIT_00_struct_array_hydration.py"

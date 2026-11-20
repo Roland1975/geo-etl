@@ -1,5 +1,5 @@
 # docs/v1.58/yaml/specs/tool/TOOL_DEVEX_06.yaml
-# VERSION ID: 02
+# VERSION ID: 03
 specifications:
   - id: "TOOL-DEVEX-06"
     perimeters:
@@ -7,5 +7,5 @@ specifications:
       - "GLOBAL"
     title: "Time Capsule Forensics Inspector, SQL Plan Probe & Dirty Budget CLI"
     description: "Fournit la suite d'outils CLI déterministes en lecture seule pour AGY : 1) tools/inspect_capsule.py (make capsule-inspect) interrogeant via DuckDB read_parquet() les tables logs/telemetry_heartbeats.parquet et logs/telemetry_events.parquet ([GLOBAL-ARC-46]), parquet_metadata O(1) et les alertes des rapports ASCII (hors *_samples.txt) avec mode comparatif --compare et extraction des événements --logs (logs=1) ; 2) tools/sql_probe.py (make sql-probe) validant les plans EXPLAIN (FORMAT JSON) DuckDB ; 3) tools/audit_fractal.py --dirty (make budget) contrôlant en < 0,15s les budgets [NL / MAXL] et [N_DEF / MAX_DEF]."
-    implementation: "tools/inspect_capsule.py, tools/sql_probe.py, tools/audit_fractal.py, tools/mixins/audit_fractal/mixin_workspace_scanner.py, tools/mixins/audit_fractal/mixin_ascii_table_renderer.py & makefiles/03_qa_release.mk"
+    implementation: "tools/inspect_capsule.py, tools/sql_probe.py, tools/audit_fractal.py, tools/mixins/audit_fractal/mixin_*.py & makefiles/03_qa_release.mk"
     test_binding: "test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py"

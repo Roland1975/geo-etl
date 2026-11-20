@@ -1,6 +1,7 @@
 # tests/tool/overture_fetch/test_TOOL_DEVEX_03_fetch_override.py
-# VERSION ID: 01
+# VERSION ID: 02
 
+import subprocess
 from unittest.mock import MagicMock, patch
 import pytest
 
@@ -48,3 +49,7 @@ class TestToolDevex03FetchOverride(BaseGeoETLTest):
 
         with pytest.raises(SystemExit):
             fetch_overture(dataset_override="unknown_toi", fetch_all=False)
+
+        mock_subprocess.side_effect = subprocess.CalledProcessError(1, ["overturemaps"])
+        with pytest.raises(SystemExit):
+            fetch_overture(dataset_override="uccle_churchill", fetch_all=False)

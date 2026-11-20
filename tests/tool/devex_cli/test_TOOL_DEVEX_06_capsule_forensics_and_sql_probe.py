@@ -1,8 +1,9 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
+import pytest
 import yaml
 
 from core.parquet_contracts import ParquetContractValidator
@@ -17,12 +18,13 @@ from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
 from tools.audit_fractal import run_fractal_audit
 from tools.export_codebase import sync_repo_tree
 from tools.inspect_capsule import InspectCapsuleTool
+from tools.sql_probe import SqlProbeTool
 
 
 class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLTest):
     """
     [TOOL-DEVEX-06] & [GLOBAL-ARC-46] Validates InspectCapsuleTool on ZSTD Parquet telemetry
-    (R1/R2/R4, --compare, --logs, anomaly alerts) and make budget (--dirty).
+    (R1/R2/R4, --compare, --logs, anomaly alerts), SqlProbeTool, and make budget (--dirty).
     """
 
     def test_TOOL_DEVEX_06_inspect_capsule_sql_probe_and_dirty_budget(self) -> None:
@@ -73,6 +75,9 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
                 )
 
             tool = InspectCapsuleTool(root_dir=self.tmp_path)
+            with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-06\]"):
+                tool.resolve_run_dir("ISO_NONEXISTENT", runs_base_dir=runs_root)
+
             res_ok = tool.execute(
                 run_override=run_new.name,
                 compare_override=run_ref.name,
@@ -80,10 +85,8 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
                 include_logs=True,
             )
             assert res_ok["exit_code"] == 0
-            assert len(res_ok["r1_stages"]) == 1
-            assert len(res_ok["r2_substeps"]) == 1
-            assert res_ok["r4_parquets"][0][2] == "3"
-            assert len(res_ok["events"]) >= 1
+            assert len(res_ok["r1_stages"]) == 1 and len(res_ok["r2_substeps"]) == 1
+            assert res_ok["r4_parquets"][0][2] == "3" and len(res_ok["events"]) >= 1
             assert len(res_ok["ascii_alerts"]) == 1 and "[WARN] synthetic offset" in res_ok["ascii_alerts"][0]
             assert not any("Fake Sample Should Be Ignored" in a for a in res_ok["ascii_alerts"])
             assert len(res_ok["comparison"]) == 1 and res_ok["comparison"][0][9] == "+1"
@@ -148,6 +151,17 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
                     root_logger.removeHandler(h)
                     h.close()
 
+        sql_probe = SqlProbeTool(root_dir=Path("."))
+        assert sql_probe.audit_static_sql_joins() == []
+        bad_sql = self.tmp_path / "01_unify_targets_and_blocks.sql"
+        bad_sql.write_text("SELECT * FROM a CROSS JOIN b;", encoding="utf-8")
+        bad_violations = sql_probe.audit_static_sql_joins([bad_sql])
+        assert len(bad_violations) == 2 and all("[GLOBAL-ARC-51]" in v for v in bad_violations)
+        summaries, plan_violations = sql_probe.probe_sql_explain(
+            stage_id="route_valhalla_sparse_res11", run_override=run_new.name, sample_blocks=2
+        )
+        assert len(summaries) >= 1 and plan_violations == []
+
         all_rows = run_fractal_audit(root_dir=Path("."), include_all=True)
         assert len(all_rows) >= 400 and all(r[6] == "OK" and "/" in r[7] for r in all_rows)
         budget_rows = run_fractal_audit(root_dir=Path("."), dirty_only=True, prod_sim=300)
@@ -156,5 +170,4 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
         sync_repo_tree()
         tree_txt = Path("tmp/repo_tree.txt").read_text(encoding="utf-8")
         assert "L | def=" in tree_txt
-        assert "tools/mixins/audit_fractal/mixin_workspace_scanner.py [" in tree_txt
-        assert "def=4/4]" in tree_txt
+        assert "tools/mixins/audit_fractal/mixin_workspace_scanner.py [" in tree_txt and "def=4/4]" in tree_txt

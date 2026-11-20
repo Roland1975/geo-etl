@@ -1,5 +1,5 @@
 # core/audit/utils_audit_txt.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -65,6 +65,16 @@ def generate_txt_audit_step(
     from config.settings import CONFIG
     active_cfg = config if config is not None else CONFIG
     samples_limit = max(1, int(active_cfg["global.audit_samples_limit"]))
+    max_sum_rows = (
+        int(active_cfg["global.audit_fast_summarize_max_rows"])
+        if "global.audit_fast_summarize_max_rows" in active_cfg
+        else None
+    )
+    max_struct_items = (
+        int(active_cfg["global.audit_struct_array_max_items"])
+        if "global.audit_struct_array_max_items" in active_cfg
+        else None
+    )
     stage_dir = get_stage_run_dir(active_cfg, base_dir / "data" / "runs" / run_name, dag_id)
     stage_dir.mkdir(parents=True, exist_ok=True)
     schema_file = stage_dir / f"audit_schema_{dag_id}.txt"
@@ -97,7 +107,9 @@ def generate_txt_audit_step(
             banner = "=" * 100 + f"\nFILE: {rel_str}\n" + "=" * 100
             try:
                 str_path = filepath.as_posix()
-                total_rows, schema_rows = _build_fast_schema_rows(conn, str_path)
+                total_rows, schema_rows = _build_fast_schema_rows(
+                    conn, str_path, max_summarize_rows=max_sum_rows
+                )
                 tbl_str = format_ascii_table(("Column Name", "Column Type", "Null %"), schema_rows)
                 schema_f.write(
                     f"\n{banner}\nTOTAL ROWS: {total_rows:,}\n\n"
@@ -106,7 +118,7 @@ def generate_txt_audit_step(
                 schema_f.flush()
 
                 samples_tbl = _build_vertical_samples_table(
-                    conn, str_path, samples_limit=samples_limit
+                    conn, str_path, samples_limit=samples_limit, max_struct_items=max_struct_items
                 )
                 samples_f.write(
                     f"\n{banner}\n\n"

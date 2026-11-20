@@ -1,5 +1,5 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_01_run_patches.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import zipfile
 import pytest
@@ -15,6 +15,8 @@ class TestToolDevex01RunPatches(DevexCliSuiteMixin, BaseGeoETLTest):
     def test_TOOL_DEVEX_01_run_patches_dry_run_apply_and_rollback(self) -> None:
         ws = self.tmp_path / "repo"
         (ws / "tmp").mkdir(parents=True)
+        (ws / "docs/v1.58").mkdir(parents=True)
+        (ws / "docs/v1.58/dummy.yaml").write_text("# docs/v1.58/dummy.yaml\n# VERSION ID: 01\n", encoding="utf-8")
         existing_f = ws / "core_mod.py"
         delete_f = ws / "obsolete_mod.py"
         existing_f.write_text("# core_mod.py\n# VERSION ID: 01\nx = 10\n", encoding="utf-8")
@@ -53,6 +55,9 @@ class TestToolDevex01RunPatches(DevexCliSuiteMixin, BaseGeoETLTest):
         assert (ws / "new_pkg/created.py").exists() and not delete_f.exists()
         assert (ws / "tmp/sessions/sess_unit_01/applied/20261106T120100_patches_bundle.zip").exists()
         assert (ws / "tmp/sessions/sess_unit_01/applied/20261106T120200_patches_bundle.zip").exists()
+
+        delta_path = tool.execute(export_delta=True, run_checks=False)
+        assert delta_path.exists() and "docs/v1.58/dummy.yaml" in delta_path.read_text(encoding="utf-8")
 
         tool.execute(rollback=True, run_checks=False)
         assert delete_f.exists() and not (ws / "new_pkg/created.py").exists()

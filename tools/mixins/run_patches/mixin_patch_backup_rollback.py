@@ -1,5 +1,5 @@
 # tools/mixins/run_patches/mixin_patch_backup_rollback.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from datetime import datetime
 import json
@@ -124,7 +124,7 @@ class PatchBackupRollbackMixin:
         status_lines = [ln for ln in st.stdout.splitlines() if ln.strip()]
         tree_files = sorted(
             p.relative_to(root_dir).as_posix()
-            for d in ("config", "core", "executors", "tools", "tests", "makefiles", "docs/v1.41")
+            for d in ("config", "core", "executors", "tools", "tests", "makefiles", "docs")
             if (root_dir / d).exists() for p in (root_dir / d).rglob("*") if p.is_file() and "__pycache__" not in p.parts
         )
         chunks = [

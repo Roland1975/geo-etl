@@ -1,7 +1,9 @@
 # tests/tool/devex_cli/test_DEVEX_01_override_generation.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import time
+import pytest
+
 from config.settings import load_config
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
@@ -66,3 +68,12 @@ class TestDevex01OverrideGeneration(DevexCliSuiteMixin, BaseGeoETLTest):
         )
         assert merged_a["ingest_overture_transit.enabled"] is True
         assert merged_a["filter_entity_store.load_ingest_overture_transit_current_run"] is True
+
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\]"):
+            generate_override_file(
+                {"ingest_overture_transit"},
+                self.EXECUTION_ORDER,
+                ini_dir_name=ini_dir.as_posix(),
+                override_dir=override_dir,
+                toi_override="nonexistent_toi_xyz",
+            )

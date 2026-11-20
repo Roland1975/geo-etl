@@ -1,7 +1,8 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_inbox_and_headless_exec.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from unittest.mock import MagicMock, patch
+import pytest
 
 from tests.base_test import BaseGeoETLTest
 from tests.tool.night_auditor.mixin_night_auditor import NightAuditorSuiteMixin
@@ -43,3 +44,11 @@ class TestToolDevex04InboxAndHeadlessExec(NightAuditorSuiteMixin, BaseGeoETLTest
         night_audits_dir = run_dir / "night_audits"
         for fname in ("00_defaults.yaml", "01_mission_1.yaml", "05_inbox.yaml", "night_questions.md", "payload_manifest.log"):
             assert (night_audits_dir / fname).exists()
+
+        with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-27\]"):
+            run_night_auditor(
+                run_dir_override=str(self.tmp_path / "missing_run"),
+                root_dir=self.tmp_path,
+                settings_path=settings_file,
+                inbox_path=inbox_file,
+            )

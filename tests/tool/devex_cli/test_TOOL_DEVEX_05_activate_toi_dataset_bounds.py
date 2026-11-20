@@ -1,5 +1,5 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_05_activate_toi_dataset_bounds.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import pytest
 
@@ -101,3 +101,14 @@ class TestToolDevex05ActivateToiDatasetBounds(DevexCliSuiteMixin, BaseGeoETLTest
         txt_sub = ov_sub.read_text(encoding="utf-8")
         assert "active_toi = uccle_churchill" in txt_sub
         assert "overture_source_dataset = brussels" in txt_sub
+
+        with pytest.raises(KeyError, match=r"\[GLOBAL-CFG-2\] \[TOOL-DEVEX-05\]"):
+            generate_override_file(
+                {"ingest_overture_transit"},
+                self.EXECUTION_ORDER,
+                ini_dir_name=ini_dir.as_posix(),
+                override_dir=self.tmp_path / "ov_err_unknown_ds",
+                toi_override="uccle_churchill",
+                dataset_override="unknown_dataset_xyz",
+                runs_base_dir=runs_dir,
+            )

@@ -1,7 +1,7 @@
 # docs/v1.58/prompt_initio.txt
-# VERSION ID: 58
+# VERSION ID: 59
 ================================================================================
-[ META-PROMPT INITIO : LOT 19 (`lot19_fix_batch_scheduler_makeflags_and_bg_default`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
+[ META-PROMPT INITIO : OM 10 (`audit_regles_tool_et_corrections`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
 
@@ -10,90 +10,140 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-# ORDRE DE MISSION — LOT 19 (`lot19_fix_batch_scheduler_makeflags_and_bg_default`, `v1.58`) : CORRECTION DE L'HÉRITAGE `MAKEFLAGS` (`bg=0` SYNCHRONE DANS `run_batch.sh`), CHEMIN RELATIF `data/batches/`, NETTOYAGE DES PROCESSUS ENFANTS & MODE ARRIÈRE-PLAN (`bg=1`) PAR DÉFAUT SUR `make batch-run`
+# ORDRE DE MISSION — DEMANDE RÉCURRENTE 10 (`audit_regles_tool_et_corrections`, `docs/v1.58/`) : AUDIT EXHAUSTIF DES RÈGLES D'OUTILLAGE (`TOOL-AUDIT-00`, `TOOL-DEVEX-01` À `TOOL-DEVEX-06`) & CORRECTIONS IN-PLACE
 
-## 1. Contexte & Diagnostic des 4 Incidents Constatés lors du Run Réel (`ISO_20261120_002831_lot1`)
-Lors du premier lancement réel `make batch-run id=ISO_20261120_002831_lot1 bg=1`, quatre anomalies d'orchestration ont été identifiées dans `tools/batch_scheduler.py` et `makefiles/01_pipeline_devex.mk` :
-1. **Héritage silencieux de `bg=1` via `MAKEFLAGS` / `MFLAGS`** :
-   - Lors de l'appel `make batch-run id=... bg=1`, GNU Make exporte `bg=1` dans `MAKEFLAGS`. Les sous-appels `make agy-inv` et `make agy-run` exécutés par `run_batch.sh` héritent de `bg=1`, se détachent immédiatement en arrière-plan (`nohup ... &`, `DURATION_S = 0.00`) et provoquent un faux statut `FAILED` une seconde plus tard, tandis que deux binaires `/usr/local/bin/agy` continuent de tourner en orphelins (`PPID=1`).
-2. **Déréférencement du symlink `data/` via `batch_dir.resolve()`** :
-   - `BatchSchedulerTool.render_run_batch_script()` résolvait `batch_dir.resolve().as_posix()` en `/datadisk/geo-etl-data/batches/ISO_...` au lieu de conserver le chemin relatif portable `data/batches/<batch_id>`.
-3. **Processus enfants `/usr/local/bin/agy` orphelins en cas d'interruption ou d'échec** :
-   - `run_batch.sh` doit nettoyer son groupe de processus enfants (`pkill -P $$ 2>/dev/null || true`) et supprimer `tmp/agy_logs/agy_active.pid` lors du `trap ... EXIT` / échec d'étape pour ne jamais laisser de processus `agy` résiduel après l'arrêt du batch.
-4. **Mode arrière-plan détaché (`bg=1`) requis par défaut sur `make batch-run`** :
-   - `make batch-run id=<batch_id>` doit démarrer en arrière-plan détaché (`--bg`) **par défaut**, avec possibilité d'override manuel en avant-plan via `make batch-run id=<batch_id> bg=0`.
-5. **Nature de l'OM (Outillage DevEx & Tests CLI)** :
-   - Cet OM portant exclusivement sur `tools/batch_scheduler.py`, `makefiles/01_pipeline_devex.mk`, `docs/v1.58/yaml/specs/tool/TOOL_DEVEX_04.yaml` et `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` sans modifier aucune étape du DAG ETL (`core/`, `executors/`, `config/ini/`), aucun run `make etl` n'est requis (conformément au point 2 de `docs/prompts/run.txt`), mais la validation `make capsule-inspect` sur la dernière Time Capsule est obligatoire.
+## 1. Contexte, Objectif & Constats Forensiques de l'Investigation
+L'audit croisé de la carte symbolique AST `tmp/repo_tree.txt`, des 7 spécifications `docs/v1.58/yaml/specs/tool/TOOL_*.yaml` (`TOOL-AUDIT-00`, `TOOL-DEVEX-01` à `TOOL-DEVEX-06`), de `core/audit/*.py`, `tools/*.py`, `tools/mixins/**/*.py`, `makefiles/*.mk` et des 19 fichiers de tests `tests/tool/{continuous_audit,devex_cli,night_auditor,overture_fetch}/test_*.py` a mis en évidence **7 écarts fonctionnels et documentaires** à corriger *in-place* :
 
----
-
-## 2. Modifications Exactes à Implémenter In-Place (`TOOL <= 212/250L`, `TEST <= 212/250L`, `YAML_SPEC <= 45L`, `0 NEAR >= 85%`)
-
-### 2.1. `makefiles/01_pipeline_devex.mk` (`[161L]`, `# VERSION ID: 13` $\to$ `14`) & `docs/v1.58/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`[11/45L]`, `# VERSION ID: 17` $\to$ `18`)
-1. **`makefiles/01_pipeline_devex.mk`** :
-   - Dans la cible `batch-run` (lignes 139-143), inverser le comportement par défaut pour passer `--bg` sauf lorsque `bg=0` est explicitement fourni :
-     ```makefile
-     batch-run:
-     	@if [ -z "$(id)" ]; then \
-     		echo "❌ Usage: make batch-run id=<batch_id_or_path> [resume=1] [reinv=1] [bg=0]"; exit 1; \
-     	fi
-     	@python3 tools/batch_scheduler.py run --id "$(id)" $(if $(filter 1,$(resume)),--resume,) $(if $(filter 1,$(reinv)),--reinv,) $(if $(filter 0,$(bg)),,--bg)
-     ```
-2. **`docs/v1.58/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`[11/45L]`)** :
-   - Mettre à jour `description` (au point `5)`) pour documenter :
-     - l'exécution détachée en arrière-plan par défaut sur `make batch-run` (`bg=1` par défaut, override avant-plan `bg=0`),
-     - le chemin relatif portable `BATCH_DIR="data/batches/<batch_id>"` sans déréférencement de symlink,
-     - l'invocation synchrone des sous-étapes via `env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0` et `env -u MAKEFLAGS -u MFLAGS make agy-run bg=0`,
-     - et le nettoyage automatique des processus enfants (`pkill -P $$`) et des fichiers PID lors du `trap ... EXIT`.
-
-### 2.2. `tools/batch_scheduler.py` (`[205 -> ~206/250L | <= 212L | def=11/-]`, `0 NEAR`, `# VERSION ID: 01` $\to$ `02`)
-1. **Dans `BatchSchedulerTool.render_run_batch_script(self, batch_dir: Path, version: str, queue: List[Tuple[str, str, str, Path]]) -> Path`** :
-   - Conserver un chemin relatif non résolu pour `BATCH_DIR` :
-     ```python
-     root_pos, batch_id, clean_ver = self.root_dir.resolve().as_posix(), batch_dir.name, version.lstrip("v")
-     batch_pos = f"data/batches/{batch_id}"
-     ```
-   - Purger `MAKEFLAGS` et `MFLAGS` dès l'initialisation du script et renforcer le `trap ... EXIT` pour tuer les processus enfants directs (`pkill -P $$ 2>/dev/null || true`) et nettoyer `batch_active.pid`, `batch.pid` et `tmp/agy_logs/agy_active.pid` :
-     ```python
-     'unset MAKEFLAGS MFLAGS',
-     'trap \'pkill -P $$ 2>/dev/null || true; rm -f "${ROOT_DIR}/data/batches/batch_active.pid" "${BATCH_DIR}/batch.pid" "${ROOT_DIR}/tmp/agy_logs/agy_active.pid"\' EXIT',
-     ```
-   - Isoler explicitement les sous-appels `make agy-inv` et `make agy-run` contre tout héritage `MAKEFLAGS` / `MFLAGS` en forçant `bg=0` :
-     - Phase 1 (`agy-inv`) :
-       ```bash
-       if ! env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0 om="${SLUG}" draft="${STEP_DIR}/draft.md" log_file="${STEP_DIR}/inv_thinking.log" raw_log_file="${STEP_DIR}/inv_raw.log" || [ ! -s "docs/v${VERSION}/prompt_initio.txt" ]; then
-       ```
-     - Phase 2 (`agy-run`) :
-       ```bash
-       if ! env -u MAKEFLAGS -u MFLAGS make agy-run bg=0 om="${SLUG}" log_file="${STEP_DIR}/run_thinking.log" raw_log_file="${STEP_DIR}/run_raw.log" || [ ! -s "tmp/audit_report_${SLUG}.md" ] || ! grep -qE "=== RAPPORT DE CLÔTURE ===|\\[TÉLÉMÉTRIE FIN\\]" "${STEP_DIR}/run_thinking.log"; then
-       ```
-2. **Dans `BatchSchedulerTool.run_batch(...)` et `main()`** :
-   - Dans `run_batch()`, purger également `MAKEFLAGS` et `MFLAGS` du dictionnaire `env` transmis à `subprocess.Popen` (`env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS")}` puis injection de `BATCH_RESUME` et `BATCH_REINV`).
-   - Conserver l'argument `--bg` dans `main()` en cohérence avec `makefiles/01_pipeline_devex.mk`.
-
-### 2.3. `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` (`[138 -> ~144/250L | <= 212L | def=1/1]`, `# VERSION ID: 01` $\to$ `02`)
-- Enrichir l'unique méthode `test_TOOL_DEVEX_04_batch_scheduler_and_log_overrides` pour vérifier :
-  1. Que le `run_batch.sh` généré contient exactement `BATCH_DIR="data/batches/ISO_..."` (et ne contient pas `/datadisk`).
-  2. Que `run_batch.sh` contient `env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0`, `env -u MAKEFLAGS -u MFLAGS make agy-run bg=0` et `pkill -P $$ 2>/dev/null || true` dans le `trap ... EXIT`.
-  3. Que `makefiles/01_pipeline_devex.mk` active `--bg` par défaut dans `batch-run` et permet l'override `bg=0` (`$(if $(filter 0,$(bg)),,--bg)`).
+1. **Hydratation des `STRUCT[]` clairsemés imbriqués dans un `STRUCT` parent (`[TOOL-AUDIT-00]` / `core/audit/utils_audit_formatting.py`)** :
+   - `_hydrate_sparse_struct_arrays()` ne testait que `c_type.upper().startswith("STRUCT(") and c_type.endswith("[]")` (colonnes `STRUCT[]` à la racine) et ignorait les sous-champs `STRUCT(...)[]` imbriqués dans une colonne `STRUCT(...)` (tels que `misc.hierarchy` dans `divisions_division.parquet`, dont le type `STRUCT(..., hierarchy STRUCT(...)[])` se termine par `")"`).
+   - De plus, `_build_fast_schema_rows()`, `_flatten_value()` et `_build_vertical_samples_table()` lisaient directement `CONFIG["global.audit_fast_summarize_max_rows"]` et `CONFIG["global.audit_struct_array_max_items"]` sans propager les surcharges éventuelles du dictionnaire `config` transmis à `generate_txt_audit_step()`.
+2. **Chemin de version codé en dur `"docs/v1.58"` dans `export_git_delta_report()` (`[TOOL-DEVEX-01]` / `tools/mixins/run_patches/mixin_patch_backup_rollback.py`)** :
+   - La ligne 127 de `tools/mixins/run_patches/mixin_patch_backup_rollback.py` scannait `"docs/v1.58"` en dur au lieu de `"docs"`, omettant `docs/v1.58/` lors de `make export-delta`.
+3. **Validation `Fail-Fast` taguée dans `tools/qa_viewer.py` (`[TOOL-DEVEX-02]`)** :
+   - `h3_to_geojson()` appelait `sys.exit(1)` sur index H3 invalide sans lever de `ValueError` taguée `[TOOL-DEVEX-02] [GLOBAL-ARC-27]` réutilisable par les tests unitaires, et ne disposait pas de helper `parse_geojson_payload(raw_geojson: str) -> dict` validant les chaînes GeoJSON brutes en mode `Fail-Fast`.
+4. **Traçabilité `[TOOL-DEVEX-06]` dans `tools/base_tool.py` & synchronisation `implementation` dans `TOOL_*.yaml`** :
+   - `tools/base_tool.py` mentionnait `[TOOL-DEVEX-01]` à `[TOOL-DEVEX-05]` sans `[TOOL-DEVEX-06]`.
+   - `TOOL_AUDIT_00.yaml`, `TOOL_DEVEX_01.yaml`, `TOOL_DEVEX_02.yaml`, `TOOL_DEVEX_03.yaml` et `TOOL_DEVEX_06.yaml` présentaient de légères omissions dans leur champ `implementation` (`core/audit/utils_audit_formatting.py`, `core/utils/dag/dag_dep_resolver.py`, `tools/audit_workspace.py`, `tools/mixins/audit_workspace/mixin_*.py`, `tools/mixins/audit_overture/mixin_*.py`, `tools/mixins/audit_fractal/mixin_*.py`, `makefiles/*.mk`).
+5. **Couverture de `SqlProbeTool` dans `test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py` (`[TOOL-DEVEX-06]`)** :
+   - `tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py` testait `InspectCapsuleTool` et `run_fractal_audit`, mais n'importait ni n'exécutait `SqlProbeTool` (`audit_static_sql_joins` et `probe_sql_explain`).
+6. **Assertions `Fail-Fast` (`pytest.raises`) manquantes dans 8 des 19 fichiers `tests/tool/**/test_*.py`** :
+   - `test_TOOL_AUDIT_00_dual_file_vertical_ascii.py`, `test_TOOL_AUDIT_00_struct_array_hydration.py`, `test_DEVEX_01_override_generation.py`, `test_DEVEX_01_parse_aliases.py`, `test_DEVEX_02_qa_viewer_geojson.py`, `test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py`, `test_TOOL_DEVEX_04_inbox_and_headless_exec.py` et `test_TOOL_DEVEX_04_payload_assembly.py` ne contenaient aucun `pytest.raises` validant leurs garde-fous `Fail-Fast`.
+7. **Marge budgétaire `< 212/250L` (`[META-BUDGET-PREFLIGHT]`)** :
+   - `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` est exactement à `212/250L` ; le compacter à `<= 204/250L` garantit que 100 % des fichiers `tools/**/*.py` et `tests/tool/**/*.py` restent strictement `< 212/250L` (`0 NEAR >= 85%`).
 
 ---
 
-## 3. Tollgate de Validation & Livrable de Clôture
+## 2. Garde-Fous Méthodologiques Obligatoires
+- **`[META-BUDGET-PREFLIGHT]`** : Maintenir chaque fichier `tools/**/*.py` et `tests/tool/**/*.py` strictement sous `< 212/250L` (`0 NEAR >= 85%`), chaque fichier `core/audit/*.py` sous `<= 350L`, et chaque `docs/v1.58/yaml/specs/tool/TOOL_*.yaml` sous `<= 45L`.
+- **`MIXIN_AST_ORTHOGONALITY_AND_NESTED_DEF`** : Dans `tools/mixins/**/*.py`, chaque `mixin_*.py` contient exactement `1` classe `*Mixin` avec **`0` classe de base**, **`0` attribut `: Callable`** (utiliser `cls: Any`), `0` fonction libre top-level et `1 <= count(def) <= 4` sans `def` imbriqué.
+- **`EXPECTED_MIXIN_SUBDIRS_AND_DAG_ID`** : Tout sous-package de `tools/mixins/<cible>` figure dans `EXPECTED_MIXIN_SUBDIRS` (`tools/mixins/audit_workspace/mixin_stray_scanner.py`) avec un `__init__.py` à en-tête 2 lignes.
+- **Zéro version codée en dur** : Utiliser détection dynamique (`get_latest_doc_version()`) dans le code Python et référencer `docs/v1.58/` dans les spécifications de la version active.
+
+---
+
+## 3. Spécifications Techniques des Modifications In-Place
+
+### 3.1. Périmètre 1 — Audit Continu Dual-File Pure-ASCII (`[TOOL-AUDIT-00]`)
+1. **`core/audit/utils_audit_formatting.py` (`[135 -> ~148/350L | def=6/-]`, `# VERSION ID: 05` $\to$ `06`)** :
+   - Dans `_build_fast_schema_rows(conn: duckdb.DuckDBPyConnection, str_path: str, max_summarize_rows: Optional[int] = None) -> Tuple[int, List[Tuple[str, ...]]]` :
+     - Résoudre `resolved_max_rows = int(max_summarize_rows) if max_summarize_rows is not None else int(CONFIG["global.audit_fast_summarize_max_rows"])` et utiliser `resolved_max_rows` pour le seuil `if total_rows <= resolved_max_rows:`.
+   - Dans `_flatten_value(prefix: str, val: Any, col_type: str = "", max_items: Optional[int] = None) -> Dict[str, str]` :
+     - Résoudre `limit_items = int(max_items) if max_items is not None else int(CONFIG["global.audit_struct_array_max_items"])` et le propager aux appels récursifs `_flatten_value(..., max_items=limit_items)`.
+   - Dans `_hydrate_sparse_struct_arrays(conn: duckdb.DuckDBPyConnection, str_path: str, desc_rows: List[Tuple[Any, ...]], records_matrix: List[List[Any]], samples_limit: int) -> None` :
+     - Détecter à la fois les colonnes racines `STRUCT(...)[]` et les sous-champs de 1er niveau `STRUCT(...)[]` imbriqués dans une colonne `STRUCT(...)` (via `_parse_struct_fields(c_type)`), sans aucun `def` imbriqué :
+       ```python
+       for col_idx, (col_name, col_type, *_) in enumerate(desc_rows):
+           c_name, c_type = str(col_name), str(col_type).strip()
+           targets: List[Tuple[str, Optional[str]]] = []
+           if c_type.upper().startswith("STRUCT(") and c_type.endswith("[]"):
+               targets.append((f'"{c_name}"', None))
+           elif c_type.upper().startswith("STRUCT("):
+               targets.extend(
+                   (f'"{c_name}"."{sk}"', sk)
+                   for sk, st in _parse_struct_fields(c_type)
+                   if st.strip().upper().startswith("STRUCT(") and st.strip().endswith("[]")
+               )
+           for sql_expr, sub_k in targets:
+               cur = [
+                   (r[col_idx].get(sub_k) if isinstance(r[col_idx], dict) else None) if sub_k else r[col_idx]
+                   for r in records_matrix
+               ]
+               max_cur = max((len(v) for v in cur if v), default=0)
+               if any(not v for v in cur) or max_cur <= 1:
+                   rich = conn.execute(
+                       f"SELECT {proj} FROM read_parquet('{str_path}') "
+                       f"WHERE {sql_expr} IS NOT NULL AND len({sql_expr}) > 0 "
+                       f"ORDER BY len({sql_expr}) DESC LIMIT {int(samples_limit)}"
+                   ).fetchall()
+                   for i in range(len(records_matrix)):
+                       if rich and not cur[i] and i < len(rich):
+                           records_matrix[i] = list(rich[i])
+                   r0_val = (
+                       (rich[0][col_idx].get(sub_k) if isinstance(rich[0][col_idx], dict) else None)
+                       if (rich and sub_k)
+                       else (rich[0][col_idx] if rich else None)
+                   )
+                   if r0_val and len(r0_val) > max_cur:
+                       records_matrix[0] = list(rich[0])
+       ```
+   - Dans `_build_vertical_samples_table(conn: duckdb.DuckDBPyConnection, str_path: str, samples_limit: Optional[int] = None, max_struct_items: Optional[int] = None) -> str` :
+     - Transmettre `max_items=max_struct_items` à `_flatten_value(...)`.
+2. **`core/audit/utils_audit_txt.py` (`[122 -> ~130/350L | def=2/-]`, `# VERSION ID: 03` $\to$ `04`)** :
+   - Dans `generate_txt_audit_step()`, résoudre `max_sum_rows = int(active_cfg["global.audit_fast_summarize_max_rows"]) if "global.audit_fast_summarize_max_rows" in active_cfg else None` et `max_struct_items = int(active_cfg["global.audit_struct_array_max_items"]) if "global.audit_struct_array_max_items" in active_cfg else None`, puis les passer à `_build_fast_schema_rows(conn, str_path, max_summarize_rows=max_sum_rows)` et `_build_vertical_samples_table(conn, str_path, samples_limit=samples_limit, max_struct_items=max_struct_items)`.
+3. **`docs/v1.58/yaml/specs/tool/TOOL_AUDIT_00.yaml` (`[29/45L]`, `# VERSION ID: 14` $\to$ `15`)** :
+   - Mettre à jour `implementation: "core/utils/dag/dag_dep_resolver.py, core/audit/utils_audit_txt.py, core/audit/utils_audit_formatting.py & config/ini/00_global.ini"`.
+
+### 3.2. Périmètre 2 — Orchestrateurs DevEx, Patchs, QA Viewer & Data Lake CLI (`[TOOL-DEVEX-01]`, `[TOOL-DEVEX-02]`, `[TOOL-DEVEX-03]`, `[TOOL-DEVEX-05]`)
+1. **`tools/mixins/run_patches/mixin_patch_backup_rollback.py` (`[142/250L | def=4/4]`, `# VERSION ID: 02` $\to$ `03`)** :
+   - Dans `export_git_delta_report()` (ligne 127), remplacer `"docs/v1.58"` par `"docs"` afin d'éliminer toute version codée en dur et d'inclure `docs/v1.58/` dans l'arbre d'audit delta.
+2. **`tools/qa_viewer.py` (`[76 -> ~84/250L | def=3/-]`, `# VERSION ID: 02` $\to$ `03`)** :
+   - Dans `h3_to_geojson(h3_id: str) -> dict` :
+     - Si `not h3_id or not h3_id.strip()`, lever `ValueError("[TOOL-DEVEX-02] [GLOBAL-ARC-27] Empty H3 index provided.")`.
+     - Dans le bloc `except Exception as e:`, lever `ValueError(f"[TOOL-DEVEX-02] [GLOBAL-ARC-27] Invalid H3 index '{h3_id}': {e}") from e`.
+   - Ajouter la fonction `parse_geojson_payload(raw_geojson: str) -> dict` qui parse `json.loads(raw_geojson)` et vérifie que le résultat est un `dict` non vide contenant `"type"`, sinon lève `ValueError(f"[TOOL-DEVEX-02] [GLOBAL-ARC-27] Invalid GeoJSON payload: ...")`.
+   - Dans le bloc `if __name__ == '__main__':`, entourer l'appel `h3_to_geojson` / `parse_geojson_payload` d'un `try ... except ValueError as e: print(f"❌ {e}"); sys.exit(1)`.
+3. **`docs/v1.58/yaml/specs/tool/TOOL_DEVEX_01.yaml` (`[10/45L]`, `# VERSION ID: 09` $\to$ `10`), `TOOL_DEVEX_02.yaml` (`[10/45L]`, `# VERSION ID: 02` $\to$ `03`) & `TOOL_DEVEX_03.yaml` (`[11/45L]`, `# VERSION ID: 02` $\to$ `03`)** :
+   - `TOOL_DEVEX_01.yaml` : documenter dans `description` la sauvegarde dans `tmp/sessions/<id>/backups/`, le Tollgate `make check-q` (`--check-q`) et l'audit d'intégrité `tools/audit_workspace.py` ; mettre à jour `implementation: "tools/toggle_aliases.py, tools/mixins/toggle_aliases/mixin_*.py, tools/run_patches.py, tools/mixins/run_patches/mixin_*.py, tools/export_validate.py, tools/mixins/export_validate/mixin_*.py, tools/audit_workspace.py, tools/mixins/audit_workspace/mixin_*.py, tools/base_tool.py & config/settings.py"`.
+   - `TOOL_DEVEX_02.yaml` : mettre à jour `implementation: "tools/qa_viewer.py & makefiles/01_pipeline_devex.mk"`.
+   - `TOOL_DEVEX_03.yaml` : mettre à jour `implementation: "tools/fetch_overture.py, tools/audit_overture.py, tools/mixins/audit_overture/mixin_*.py & makefiles/02_datalake_valhalla.mk"`.
+
+### 3.3. Périmètre 3 — Automatisation AGY, Carte AST, Forensique Time Capsule / SQL Probe & Tests `Fail-Fast` (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-06]`)
+1. **`tools/base_tool.py` (`[32/250L | def=3/-]`, `# VERSION ID: 02` $\to$ `03`) & `docs/v1.58/yaml/specs/tool/TOOL_DEVEX_06.yaml` (`[11/45L]`, `# VERSION ID: 02` $\to$ `03`)** :
+   - Dans `tools/base_tool.py`, ajouter `[TOOL-DEVEX-06]` dans la docstring de `BaseCLITool`.
+   - Dans `TOOL_DEVEX_06.yaml`, mettre à jour `implementation: "tools/inspect_capsule.py, tools/sql_probe.py, tools/audit_fractal.py, tools/mixins/audit_fractal/mixin_*.py & makefiles/03_qa_release.mk"`.
+2. **Renforcement `Fail-Fast` (`pytest.raises`) et couverture de `tests/tool/{continuous_audit,devex_cli,night_auditor,overture_fetch}/test_*.py` (tous `< 212/250L`)** :
+   - `tests/tool/continuous_audit/test_TOOL_AUDIT_00_dual_file_vertical_ascii.py` (`# VERSION ID: 04` $\to$ `05`) : tester `self.config["global.audit_fast_summarize_max_rows"] = 1` (branche `parquet_metadata()`) et `pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-27\]")` sur un fichier Parquet manquant.
+   - `tests/tool/continuous_audit/test_TOOL_AUDIT_00_struct_array_hydration.py` (`# VERSION ID: 05` $\to$ `06`) : insérer `15` lignes `div_empty_*` (`hierarchy: NULL`) et `1` ligne `div_deep_6` (`6` items) pour valider l'hydratation clairsemée effective de `misc.hierarchy`, et tester `pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\]")` avec un `StrictConfig()` vide.
+   - `tests/tool/devex_cli/test_DEVEX_01_override_generation.py` (`# VERSION ID: 01` $\to$ `02`) : ajouter `pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\]")` sur un `toi_override="nonexistent_toi_xyz"`.
+   - `tests/tool/devex_cli/test_DEVEX_01_parse_aliases.py` (`# VERSION ID: 04` $\to$ `05`) : ajouter `pytest.raises(KeyError)` lorsque `execution_order` contient un dictionnaire malformé sans clé `"idx"` / `"id"`.
+   - `tests/tool/devex_cli/test_DEVEX_02_qa_viewer_geojson.py` (`# VERSION ID: 01` $\to$ `02`) : tester `h3_to_geojson` (hex, `0x` hex, entier décimal), `parse_geojson_payload`, `open_geojson_io` (avec `patch("tools.qa_viewer.webbrowser.open")`), et `pytest.raises(ValueError, match=r"\[TOOL-DEVEX-02\]")` sur un index H3 invalide et un GeoJSON malformé.
+   - `tests/tool/devex_cli/test_TOOL_DEVEX_01_run_patches.py` (`# VERSION ID: 03` $\to$ `04`) : vérifier également `tool.execute(export_delta=True, run_checks=False)` sur un dépôt simulé contenant `docs/v1.58/dummy.yaml`.
+   - `tests/tool/devex_cli/test_TOOL_DEVEX_05_activate_toi_dataset_bounds.py` (`# VERSION ID: 01` $\to$ `02`) : ajouter `pytest.raises(KeyError, match=r"\[GLOBAL-CFG-2\] \[TOOL-DEVEX-05\]")` sur `dataset_override="unknown_dataset_xyz"`.
+   - `tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py` (`# VERSION ID: 03` $\to$ `04`, `<= 190/250L`) : ajouter `pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-06\]")` sur `tool.resolve_run_dir("ISO_NONEXISTENT", runs_base_dir=runs_root)`, tester `SqlProbeTool().audit_static_sql_joins()` (0 violation sur `core/sql/` + détection `Fail-Fast` `[GLOBAL-ARC-51]` sur un fichier SQL factice avec `CROSS JOIN` non borné) et `SqlProbeTool().probe_sql_explain(stage_id="route_valhalla_sparse_res11", run_override=run_new.name, sample_blocks=2)`.
+   - `tests/tool/night_auditor/test_TOOL_DEVEX_04_inbox_and_headless_exec.py` (`# VERSION ID: 01` $\to$ `02`) : ajouter `pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-27\]")` sur `run_night_auditor(run_dir_override=str(self.tmp_path / "missing_run"), root_dir=self.tmp_path)`.
+   - `tests/tool/night_auditor/test_TOOL_DEVEX_04_payload_assembly.py` (`# VERSION ID: 02` $\to$ `03`) : ajouter `pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\]")` sur `build_mission_payload("unknown_mission", latest_run, root_dir=self.tmp_path)` et `pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-27\]")` sur `resolve_target_run_dir("missing_run", runs_base_dir=runs_dir)`.
+   - `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` (`# VERSION ID: 19` $\to$ `20`, `212L` $\to$ `<= 204/250L`) : compacter de 8 lignes blanches sans supprimer aucune assertion pour maintenir tous les fichiers `tests/tool/**/*.py` sous `< 212/250L`.
+   - `tests/tool/overture_fetch/test_TOOL_DEVEX_03_fetch_override.py` (`# VERSION ID: 01` $\to$ `02`) : tester également le `SystemExit` `Fail-Fast` lorsque `mock_subprocess.side_effect = subprocess.CalledProcessError(1, ["overturemaps"])`.
+
+---
+
+## 4. Tollgate de Validation & Livrable de Clôture
 1. Exécuter `python tools/sync_headers.py && make tree && make budget && make check-q` jusqu'à obtenir **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`) et **`Total OVER: 0 | NEAR >= 85%: 0`**.
 2. Exécuter `make capsule-inspect` sur la dernière Time Capsule disponible (`[META-TELEMETRY-FIRST]`).
-3. Rédiger le rapport d'exécution complet dans **`tmp/audit_report_lot19_fix_batch_scheduler_makeflags_and_bg_default.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_lot19_fix_batch_scheduler_makeflags_and_bg_default.md -->` / `<!-- VERSION ID: 01 -->`) et émettre le bloc final `=== RAPPORT DE CLÔTURE ===`.
+3. Rédiger le rapport complet dans **`tmp/audit_report_audit_regles_tool_et_corrections.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_audit_regles_tool_et_corrections.md -->` / `<!-- VERSION ID: 01 -->`) et émettre le bloc final `=== RAPPORT DE CLÔTURE ===`.
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 
 ================================================================================
-🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — LOT 19, LOT 18, LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — OM 10, LOT 19, LOT 18, LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
 ================================================================================
 Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes et le contrôle QA global (`4/4 OK`) :
 
 | OM | Périmètre | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Livrable de Clôture |
 | :--- | :--- | :--- | :--- | :--- |
+| **`audit_regles_tool_et_corrections`** | `core/audit/utils_audit_*.py` + `tools/base_tool.py` + `tools/qa_viewer.py` + `tools/mixins/run_patches/mixin_patch_backup_rollback.py` + `docs/v1.58/yaml/specs/tool/TOOL_*.yaml` + `tests/tool/**` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="TOOL_AUDIT_00 or DEVEX_01 or DEVEX_02 or TOOL_DEVEX or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `make capsule-inspect` + `tmp/audit_report_audit_regles_tool_et_corrections.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`lot19_fix_batch_scheduler_makeflags_and_bg_default`** | `tools/batch_scheduler.py` + `makefiles/01_pipeline_devex.mk` + `docs/v1.58/yaml/specs/tool/TOOL_DEVEX_04.yaml` + `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="TOOL_DEVEX_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `make capsule-inspect` + `tmp/audit_report_lot19_fix_batch_scheduler_makeflags_and_bg_default.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`lot18_implement_batch_scheduler_and_missions`** | `tools/batch_scheduler.py` (CREATE) + `tools/agy_run.py` + `Makefile` + `makefiles/01_pipeline_devex.mk` + `tools/mixins/export_codebase/mixin_tree_walker.py` + `tools/mixins/export_codebase/mixin_pattern_matcher.py` + `tools/mixins/audit_workspace/mixin_line_header_auditor.py` + `tools/mixins/audit_workspace/mixin_stem_ast_auditor.py` + `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py` + `docs/v1.58/yaml/specs/tool/TOOL_DEVEX_04.yaml` + `docs/missions/01..12_*.md` + `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` (CREATE) | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="TOOL_DEVEX_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | Dry-run `make batch-plan ids="01,02"` (`bash -n` + nettoyage) + `make capsule-inspect` + `tmp/audit_report_lot18_implement_batch_scheduler_and_missions.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`lot17_review_batch_scheduler_and_missions`** | Audit Architectural du Planificateur de Batch (`make batch-plan` / `make batch-run`) & Normalisation des 12 Missions Récurrentes (`docs/missions/01..12_*.md`) — **Lecture seule (Zéro modification de code)** | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="TOOL_DEVEX_04 or TOOL_DEVEX_06 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `tmp/audit_report_lot17_review_batch_scheduler_and_missions.md` (`make check-q` `4/4 OK`, zéro modification du code source ni de `docs/missions/*.md`) |
