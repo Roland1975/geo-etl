@@ -1,19 +1,19 @@
 -- core/sql/compute_tt_matrix_res12/04_block_batches.sql
--- VERSION ID: 07
+-- VERSION ID: 08
 -- [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-25] & [GLOBAL-ARC-45] Diagnostic SQL probes (PROBE_TT_ORDER_VIOLATION & PROBE_BARRIER_ENCLAVE_TOP5).
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_order_violations AS
 SELECT
     COUNT(*)::BIGINT AS total_magnets,
     COUNT(*) FILTER (
-        WHERE COALESCE(tt1_park_walk_s, 0) > COALESCE(tt2_park_walk_s, 0)
+        WHERE ((tt1_park_walk_s IS NOT NULL AND tt2_park_walk_s IS NOT NULL AND tt1_park_walk_s > tt2_park_walk_s) OR (tt1_park_walk_s IS NULL AND tt2_park_walk_s IS NOT NULL))
            OR COALESCE(delta_tt3_tt1_park_walk_s, 0) < 0
-           OR COALESCE(tt1_supermarket_walk_s, 0) > COALESCE(tt2_supermarket_walk_s, 0)
-           OR COALESCE(tt1_pharmacy_walk_s, 0) > COALESCE(tt2_pharmacy_walk_s, 0)
+           OR ((tt1_supermarket_walk_s IS NOT NULL AND tt2_supermarket_walk_s IS NOT NULL AND tt1_supermarket_walk_s > tt2_supermarket_walk_s) OR (tt1_supermarket_walk_s IS NULL AND tt2_supermarket_walk_s IS NOT NULL))
+           OR ((tt1_pharmacy_walk_s IS NOT NULL AND tt2_pharmacy_walk_s IS NOT NULL AND tt1_pharmacy_walk_s > tt2_pharmacy_walk_s) OR (tt1_pharmacy_walk_s IS NULL AND tt2_pharmacy_walk_s IS NOT NULL))
            OR COALESCE(delta_tt3_tt1_pharmacy_walk_s, 0) < 0
-           OR COALESCE(tt1_edu_primary_walk_s, 0) > COALESCE(tt2_edu_primary_walk_s, 0)
-           OR COALESCE(tt1_sncb_rail_auto_s, 0) > COALESCE(tt2_sncb_rail_auto_s, 0)
-           OR COALESCE(tt1_hospital_auto_s, 0) > COALESCE(tt2_hospital_auto_s, 0)
+           OR ((tt1_edu_primary_walk_s IS NOT NULL AND tt2_edu_primary_walk_s IS NOT NULL AND tt1_edu_primary_walk_s > tt2_edu_primary_walk_s) OR (tt1_edu_primary_walk_s IS NULL AND tt2_edu_primary_walk_s IS NOT NULL))
+           OR ((tt1_sncb_rail_auto_s IS NOT NULL AND tt2_sncb_rail_auto_s IS NOT NULL AND tt1_sncb_rail_auto_s > tt2_sncb_rail_auto_s) OR (tt1_sncb_rail_auto_s IS NULL AND tt2_sncb_rail_auto_s IS NOT NULL))
+           OR ((tt1_hospital_auto_s IS NOT NULL AND tt2_hospital_auto_s IS NOT NULL AND tt1_hospital_auto_s > tt2_hospital_auto_s) OR (tt1_hospital_auto_s IS NULL AND tt2_hospital_auto_s IS NOT NULL))
            OR COALESCE(disp_ratio_hospital_auto, 1.0) < 1.0
            OR COALESCE(disp_ratio_sncb_auto, 1.0) < 1.0
            OR COALESCE(disp_ratio_supermarket_walk, 1.0) < 1.0

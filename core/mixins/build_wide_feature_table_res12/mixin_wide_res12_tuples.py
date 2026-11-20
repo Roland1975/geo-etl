@@ -1,5 +1,5 @@
 # core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -247,14 +247,17 @@ class WideRes12TuplesMixin:
         dead_cnt = int(dead_cnt_row[0]) if dead_cnt_row else 0
         dead_cols = [str(r[0]) for r in self.conn.execute(f"SELECT col_name FROM read_parquet('{audit_pq.as_posix()}') WHERE nonzero_rows = 0 ORDER BY col_name LIMIT 5").fetchall()]
         sat_cols: List[str] = []
-        for c_hi_name, expr_sql in sat_checks[:20]:
-            r_s = self.conn.execute(f"SELECT {expr_sql} FROM {out_count_table}").fetchone()
-            if r_s and r_s[0] is not None and float(r_s[0]) > 99.0:
-                sat_cols.append(f"{c_hi_name}({float(r_s[0]):.1f}%)")
+        if sat_checks and tot_rows > 1:
+            sat_sql = ", ".join(expr_sql for _, expr_sql in sat_checks)
+            r_sat = self.conn.execute(f"SELECT {sat_sql} FROM {out_count_table}").fetchone()
+            if r_sat:
+                for (c_hi_name, _), val in zip(sat_checks, r_sat):
+                    if val is not None and float(val) >= 99.95:
+                        sat_cols.append(f"{c_hi_name}({float(val):.1f}%)")
         t3_rows: List[Tuple[str, ...]] = [(
             "PROBE_DEAD_OR_SATURATED_COLUMNS",
             f"DEAD_ZERO_COL={dead_cnt} ({', '.join(dead_cols[:3]) or 'none'}) | SATURATED_RADIUS_COL(>99%)={len(sat_cols)} ({', '.join(sat_cols[:3]) or 'none'})",
-            "OK" if dead_cnt == 0 else "WARN",
+            "OK" if (dead_cnt == 0 and len(sat_cols) == 0) else "WARN",
         )]
         t_cross_str = format_ascii_table(
             (

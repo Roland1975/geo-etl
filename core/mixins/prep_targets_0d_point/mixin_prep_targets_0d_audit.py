@@ -1,5 +1,5 @@
 # core/mixins/prep_targets_0d_point/mixin_prep_targets_0d_audit.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -113,29 +113,38 @@ class PrepTargets0dAuditMixin:
             for r in pq_rows
         ]
 
+        tot_rej_row = self.conn.execute(
+            "SELECT COUNT(*) FROM tmp_0d_candidates WHERE NOT is_hygiene_valid"
+        ).fetchone() or (0,)
+        rej_tot = int(tot_rej_row[0])
+        slug_rows = self.conn.execute(
+            "SELECT tuple_slug, COUNT(*) AS cnt FROM tmp_0d_candidates "
+            "WHERE NOT is_hygiene_valid GROUP BY 1 ORDER BY cnt DESC, tuple_slug ASC LIMIT 8"
+        ).fetchall()
+        slug_str = ", ".join(f"{r[0]}:{int(r[1])}" for r in slug_rows) if slug_rows else "NONE"
         rej_rows = self.conn.execute(
             "SELECT tuple_slug, label, TRIM(street_lbl || CASE WHEN house_number != '' AND NOT CONTAINS(street_lbl, house_number) THEN ' ' || house_number ELSE '' END) "
-            "FROM tmp_0d_candidates WHERE NOT is_hygiene_valid ORDER BY tuple_slug ASC, label ASC"
+            "FROM tmp_0d_candidates WHERE NOT is_hygiene_valid ORDER BY tuple_slug ASC, label ASC LIMIT 10"
         ).fetchall()
-        rej_list_str = "; ".join(f"{r[1]} — {r[2]} [{r[0]}]" for r in rej_rows) if rej_rows else "NONE"
+        rej_list_str = "; ".join(f"{str(r[1])[:22]} [{r[0]}]" for r in rej_rows) if rej_rows else "NONE"
         t2_rows: List[Tuple[str, ...]] = [
             (
                 "PROBE_SOVEREIGN_HYGIENE_REJECTED_POIS",
-                f"rejected_pois={len(rej_rows)} ({rej_list_str})",
+                f"rejected_pois={rej_tot} | top8_slugs=({slug_str}) | top10=({rej_list_str})"[:104],
                 "OK",
             )
         ]
         t3_rows = self._build_cross_matrix_0d_rows(out_targets_0d_table)
 
         t1_str = format_ascii_table(
-            ("Entity_Role", "Primary_Cat", "Secondary_Cat", "Tuple_Slug", "Ent_Cnt", "Uniq_Target_Res11", "Colocated_Origin_Res11_Pct", "Med_Offset_m"),
+            ("Role", "Primary_Cat", "Secondary_Cat", "Tuple_Slug", "Ent_Cnt", "Uniq_R11", "Coloc_%", "Med_Off"),
             t1_rows or [("-", "-", "-", "-", "0", "0", "0.00%", "0.00m")],
         )
         t2_str = format_ascii_table(("Diagnostic Probe", "Metric / Breakdown", "Status"), t2_rows)
         t3_str = format_ascii_table(
             (
-                "Level_ID", "Routing_Stratum", "Quota_Group_Slug", "Cfg_Tuples", "Qual_Entities",
-                "Pre_Mut_Pairs", "Post_Mut_Anchors", "Intra_Cell_Gain_Pct", "Quota_Before_Sum", "Quota_After_Grp",
+                "Level_ID", "Routing_Stratum", "Quota_Group_Slug", "Tuples", "Entities",
+                "Pre_Pairs", "Post_Anc", "Gain_%", "Q_Before", "Q_After",
             ),
             t3_rows,
         )

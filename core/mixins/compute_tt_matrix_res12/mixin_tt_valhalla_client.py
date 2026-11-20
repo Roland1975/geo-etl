@@ -1,5 +1,5 @@
 # core/mixins/compute_tt_matrix_res12/mixin_tt_valhalla_client.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from typing import Any, Dict, List, Tuple
 
@@ -26,6 +26,8 @@ class TtMatrixValhallaClientMixin:
         """
         grouped: Dict[Tuple[str, str, str], List[Tuple[float, float, float, float, float]]] = {}
         t2_rows: List[Tuple[str, ...]] = []
+        q_viol_cnt = 0
+        dead_kpi_cnt = 0
         for r in stats_rows:
             if len(r) >= 13:
                 col_n, lvl, strat, rule_e, r_mode = str(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4])
@@ -34,6 +36,10 @@ class TtMatrixValhallaClientMixin:
                 col_n, lvl, strat, rule_e, r_mode = str(r[0]), "LEVEL_0_DISCRETE", "STRATUM_0_DISCRETE_POLE", str(r[1]), str(r[2])
                 n_pct, v_min, v_p10, v_p50, v_p90, v_max = (float(x) for x in r[3:9])
                 u_pct, v_mean = 100.0 - n_pct, v_p50
+            if not (v_min <= v_p10 <= v_p50 <= v_p90 <= v_max):
+                q_viol_cnt += 1
+            if n_pct >= 100.0:
+                dead_kpi_cnt += 1
             grouped.setdefault((lvl, strat, rule_e), []).append((u_pct, v_p10, v_p50, v_p90, v_mean))
             t2_rows.append((
                 col_n, lvl, strat, rule_e, r_mode,
@@ -55,8 +61,12 @@ class TtMatrixValhallaClientMixin:
 
         t3_viol_rows: List[Tuple[str, ...]] = [(
             "PROBE_TT_ORDER_VIOLATION",
-            f"violating_magnets={order_viol_cnt} / total_magnets={total_magnets:,} (checks tt1 <= tt2, delta_tt3_tt1 >= 0, disp_ratio >= 1.0, barrier_ratio >= 1.0)",
-            "OK" if order_viol_cnt == 0 else "FAIL",
+            (
+                f"violating_magnets={order_viol_cnt} / total_magnets={total_magnets:,} | "
+                f"quantile_order_violations={q_viol_cnt} | dead_null_kpis={dead_kpi_cnt} "
+                f"(checks tt1 <= tt2, delta_tt3_tt1 >= 0, disp_ratio >= 1.0, barrier_ratio >= 1.0, min <= p10 <= p50 <= p90 <= max)"
+            ),
+            "OK" if (order_viol_cnt == 0 and q_viol_cnt == 0 and (dead_kpi_cnt == 0 or total_magnets < 100)) else "FAIL",
         )]
         t3_bar_rows: List[Tuple[str, ...]] = [
             (

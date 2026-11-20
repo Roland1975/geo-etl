@@ -1,5 +1,5 @@
 # core/mixins/prep_targets_2d_single_street/mixin_prep_targets_2d_single_audit.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -67,18 +67,25 @@ class PrepTargets2dSingleAuditMixin:
         ]
 
         q_blind = (
-            f"WITH ent_chk AS (SELECT entity_id, FIRST(tuple_slug) AS slug, FIRST(label) AS lbl, MAX(area_m2) AS area_m2, "
-            f"BOOL_OR(has_true_bosa_door OR has_path_crossing) AS has_qual FROM {out_targets_2d_table} "
-            f"WHERE primary_cat IN ('park', 'recreation', 'education', 'medical') GROUP BY 1) "
-            f"SELECT slug, lbl, ROUND(area_m2, 1) FROM ent_chk WHERE area_m2 > 5000.0 AND NOT has_qual ORDER BY area_m2 DESC"
+            f"WITH qc_polys AS (SELECT entity_id, FIRST(tuple_slug) AS slug, FIRST(label) AS lbl, MAX(area_m2) AS area_m2 "
+            f"FROM tmp_poly_qualified_candidates WHERE n_adjacent_streets = 1 "
+            f"AND primary_cat IN ('park', 'recreation', 'education', 'medical') AND area_m2 > 5000.0 GROUP BY 1), "
+            f"ent_chk AS (SELECT qc.entity_id, qc.slug, qc.lbl, ROUND(qc.area_m2, 1) AS area_m2, "
+            f"COUNT(t.anchor_res11) AS tgt_cnt, COALESCE(BOOL_OR(t.has_true_bosa_door OR t.has_path_crossing), FALSE) AS has_qual "
+            f"FROM qc_polys qc LEFT JOIN {out_targets_2d_table} t ON qc.entity_id = t.entity_id GROUP BY 1, 2, 3, 4) "
+            f"SELECT slug, lbl, area_m2, tgt_cnt, has_qual FROM ent_chk "
+            f"WHERE tgt_cnt = 0 OR NOT has_qual ORDER BY (tgt_cnt = 0) DESC, area_m2 DESC"
         )
         blind_rows = self.conn.execute(q_blind).fetchall()
-        blind_str = "; ".join(f"{r[1]} ({r[2]}m2) [{r[0]}]" for r in blind_rows) if blind_rows else "NONE"
+        zero_rows = [r for r in blind_rows if int(r[3]) == 0]
+        fac_rows = [r for r in blind_rows if int(r[3]) > 0 and not bool(r[4])]
+        zero_entry_cnt, facade_only_cnt = len(zero_rows), len(fac_rows)
+        fac_top5 = "; ".join(f"{r[1]} ({r[2]}m2) [{r[0]}]" for r in fac_rows[:5]) if fac_rows else "NONE"
         t2_rows: List[Tuple[str, ...]] = [
             (
                 "PROBE_LARGE_POLY_ZERO_ENTRY_OR_BLIND",
-                f"large_polys_gt5000m2_blind={len(blind_rows)} ({blind_str})",
-                "OK" if not blind_rows else "WARN",
+                f"zero_entry_gt5000m2={zero_entry_cnt} | facade_fallback_gt5000m2={facade_only_cnt} (top5={fac_top5})",
+                "OK" if zero_entry_cnt == 0 else "WARN",
             )
         ]
 

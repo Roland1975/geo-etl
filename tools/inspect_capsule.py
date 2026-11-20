@@ -1,5 +1,5 @@
 # tools/inspect_capsule.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import argparse
 from pathlib import Path
@@ -12,7 +12,7 @@ from core.engine import get_duckdb_connection
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
 
-_ALERT_LINE_RE = re.compile(r"\[WARN|\[FAIL|\[ERROR|\bVIOLATION\b|\bALERT\b|\bDEAD_ZERO_COL\b|❌|⚠️|\|\s*(?:WARN|FAIL|ERROR)\s*\|")
+_ALERT_LINE_RE = re.compile(r"\[WARN|\[FAIL|\[ERROR|\bVIOLATION\b|\bALERT\b|\bDEAD_ZERO_COL=(?!0\b)\d+|❌|⚠️|\|\s*(?:WARN|FAIL|ERROR)\s*\|")
 
 
 class InspectCapsuleTool(BaseCLITool):

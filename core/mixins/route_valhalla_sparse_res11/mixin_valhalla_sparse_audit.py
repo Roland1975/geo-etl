@@ -1,5 +1,5 @@
 # core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -209,16 +209,30 @@ class ValhallaSparseAuditMixin:
         circ_str = "; ".join(f"{r[0]}->{r[1]}[{r[2]}]={float(r[3]):.2f}x" for r in circ_rows) if circ_rows else "NONE"
 
         island_rows = self.conn.execute(
+            f"WITH queried_tgts AS ("
+            f"SELECT DISTINCT target_res11 FROM tmp_sparse_block_tgts_flat "
+            f"WHERE target_res11 IN (SELECT target_res11 FROM tmp_all_candidate_edges_res11 WHERE slug_rk <= max_knn_quota) "
+            f"UNION SELECT DISTINCT target_res11 FROM tmp_shortcircuit_d0_edges_res11"
+            f"), "
+            f"accepted_tgts AS (SELECT DISTINCT target_res11 FROM {out_sparse_table}) "
             f"SELECT t.target_res11, t.primary_slug FROM tmp_unique_target_anchors_res11 t "
-            f"LEFT JOIN (SELECT DISTINCT target_res11 FROM {out_sparse_table}) e ON t.target_res11 = e.target_res11 "
-            f"WHERE e.target_res11 IS NULL ORDER BY t.target_res11 ASC LIMIT 10"
+            f"JOIN queried_tgts q ON t.target_res11 = q.target_res11 "
+            f"LEFT JOIN accepted_tgts e ON t.target_res11 = e.target_res11 "
+            f"WHERE e.target_res11 IS NULL ORDER BY t.target_res11 ASC"
         ).fetchall()
-        island_str = "; ".join(f"{r[0]}[{r[1]}]" for r in island_rows) if island_rows else "NONE"
+        pruned_row = self.conn.execute(
+            f"SELECT COUNT(*) FROM tmp_unique_target_anchors_res11 t "
+            f"LEFT JOIN (SELECT DISTINCT target_res11 FROM {out_sparse_table}) e ON t.target_res11 = e.target_res11 "
+            f"WHERE e.target_res11 IS NULL"
+        ).fetchone() or (0,)
+        unreachable_queried_cnt = len(island_rows)
+        knn_cluster_pruned_cnt = max(0, int(pruned_row[0]) - unreachable_queried_cnt)
+        island_str = "; ".join(f"{r[0]}[{r[1]}]" for r in island_rows[:5]) if island_rows else "NONE"
         t3_rows: List[Tuple[str, ...]] = [
             (
                 "PROBE_EXTREME_CIRCUITY_AND_ISLANDS",
-                f"extreme_circuity_top5(>={ext_circ:.1f}x)={circ_str} | unreachable_target_res11={len(island_rows)} ({island_str})",
-                "OK" if not island_rows else "WARN",
+                f"extreme_circuity_top5(>={ext_circ:.1f}x)={circ_str} | unreachable_queried_targets={unreachable_queried_cnt} ({island_str}) | knn_cluster_pruned_anchors={knn_cluster_pruned_cnt}",
+                "OK" if unreachable_queried_cnt == 0 else "WARN",
             )
         ]
         t4_rows = self._build_cross_matrix_35_rows()

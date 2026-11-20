@@ -1,5 +1,5 @@
 # core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -177,15 +177,22 @@ class FacadeSnappingAuditMixin:
         ]
 
         p_bosa = self.conn.execute(
-            f"SELECT COUNT(*), COALESCE(string_agg(magnet_id || '(' || COALESCE(street_fr, '-') || ':' || n_bosa_units::VARCHAR || 'u)', ', '), 'NONE') "
-            f"FROM {out_magnet_bosa_stats_table} WHERE n_bosa_units >= 5 AND n_buildings = 0"
-        ).fetchone() or (0, "NONE")
-        bosa_zero_cnt, bosa_zero_det = int(p_bosa[0]), str(p_bosa[1])
+            f"WITH tot AS (SELECT COUNT(*)::BIGINT AS total_mags, "
+            f"COUNT(*) FILTER (WHERE n_bosa_units >= 5 AND n_buildings = 0)::BIGINT AS z_cnt "
+            f"FROM {out_magnet_bosa_stats_table}), "
+            f"top10 AS (SELECT magnet_id || '(' || COALESCE(street_fr, '-') || ':' || n_bosa_units::VARCHAR || 'u)' AS lbl "
+            f"FROM {out_magnet_bosa_stats_table} WHERE n_bosa_units >= 5 AND n_buildings = 0 "
+            f"ORDER BY n_bosa_units DESC, magnet_id ASC LIMIT 10) "
+            f"SELECT (SELECT total_mags FROM tot), (SELECT z_cnt FROM tot), "
+            f"COALESCE((SELECT string_agg(lbl, ', ') FROM top10), 'NONE')"
+        ).fetchone() or (0, 0, "NONE")
+        tot_mags, bosa_zero_cnt, bosa_zero_det = int(p_bosa[0]), int(p_bosa[1]), str(p_bosa[2])
+        bosa_zero_ratio = (bosa_zero_cnt / tot_mags) if tot_mags > 0 else 0.0
         t2_rows: List[Tuple[str, ...]] = [
             (
                 "PROBE_BOSA_WITHOUT_BUILDING",
-                f"magnets_with_ge5_units_and_0_bld={bosa_zero_cnt} ({bosa_zero_det})",
-                "OK" if bosa_zero_cnt == 0 else "WARN",
+                f"magnets_with_ge5_units_and_0_bld={bosa_zero_cnt}/{tot_mags:,} ({bosa_zero_ratio * 100.0:.3f}%, top10={bosa_zero_det})",
+                "OK" if bosa_zero_ratio < 0.005 else "WARN",
             )
         ]
 

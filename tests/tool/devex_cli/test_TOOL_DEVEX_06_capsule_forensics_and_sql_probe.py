@@ -1,5 +1,5 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
 from pathlib import Path
@@ -17,7 +17,7 @@ from core.utils.logging.parquet_telemetry_sink import (
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
 from tools.audit_fractal import run_fractal_audit
-from tools.inspect_capsule import InspectCapsuleTool
+from tools.inspect_capsule import InspectCapsuleTool, _ALERT_LINE_RE
 from tools.sql_probe import SqlProbeTool
 
 
@@ -89,6 +89,9 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
             assert len(res_ok["ascii_alerts"]) == 1 and "[WARN] synthetic offset" in res_ok["ascii_alerts"][0]
             assert not any("Fake Sample Should Be Ignored" in a for a in res_ok["ascii_alerts"])
             assert len(res_ok["comparison"]) == 1 and res_ok["comparison"][0][9] == "+1"
+            assert _ALERT_LINE_RE.search("| PROBE_DEAD_OR_SATURATED_COLUMNS | DEAD_ZERO_COL=0 (none) | SATURATED_RADIUS_COL(>99%)=0 (none) | OK |") is None
+            assert _ALERT_LINE_RE.search("| PROBE_DEAD_OR_SATURATED_COLUMNS | DEAD_ZERO_COL=1 (foo) | SATURATED_RADIUS_COL(>99%)=0 (none) | WARN |") is not None
+            assert _ALERT_LINE_RE.search("| PROBE_DEAD_OR_SATURATED_COLUMNS | DEAD_ZERO_COL=0 (none) | SATURATED_RADIUS_COL(>99%)=1 (bar) | WARN |") is not None
 
             logging.getLogger("valhalla_client").warning("Synthetic Valhalla retry warning")
             append_heartbeat_row(
