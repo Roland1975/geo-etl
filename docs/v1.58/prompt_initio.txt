@@ -1,7 +1,7 @@
 # docs/v1.58/prompt_initio.txt
-# VERSION ID: 56
+# VERSION ID: 57
 ================================================================================
-[ META-PROMPT INITIO : LOT 17 (`lot17_review_batch_scheduler_and_missions`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
+[ META-PROMPT INITIO : LOT 18 (`lot18_implement_batch_scheduler_and_missions`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
 
@@ -10,187 +10,158 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-# ORDRE DE MISSION — LOT 17 (`lot17_review_batch_scheduler_and_missions`, `v1.58`) : REVUE ARCHITECTURALE DU PLANIFICATEUR DE BATCH (`make batch-plan` / `make batch-run`) & NORMALISATION DES 12 MISSIONS RÉCURRENTES (`docs/missions/01..12_*.md`) — **LECTURE SEULE (ZÉRO IMPLÉMENTATION)**
+# ORDRE DE MISSION — LOT 18 (`lot18_implement_batch_scheduler_and_missions`, `v1.58`) : IMPLÉMENTATION DU PLANIFICATEUR SÉQUENTIEL DE BATCH (`make batch-plan` / `make batch-run`), OVERRIDES DE LOGS AGY, INTÉGRATION SSOT `docs/missions/` & ÉCRITURE DES 12 MISSIONS RÉCURRENTES NORMALISÉES
 
-## 0. Nature de la Mission : **AUDIT & CONCEPTION UNIQUEMENT (AUCUNE MODIFICATION DE CODE)**
-1. **Verrou Absolu de Lecture Seule sur le Dépôt** :
-   - **Interdiction formelle de modifier le code source, les configurations, les tests ou les missions** (`main.py`, `config/`, `core/`, `executors/`, `tools/`, `makefiles/`, `tests/`, `docs/missions/*.md`, `docs/v1.58/yaml/`, `meta_prompt.yaml`, `docs/prompts/`) durant ce Lot 17.
-   - **Aucun smoke-run `make etl` n'est requis** pour ce lot de conception purement documentaire/outillage (conformément au point 2 de `docs/prompts/run.txt`).
-   - Le **seul fichier à créer sur disque** lors de `make agy-run om=lot17_review_batch_scheduler_and_missions` est le rapport complet d'audit architectural, d'arbitrages techniques et de templates normalisés dans :
-     **`tmp/audit_report_lot17_review_batch_scheduler_and_missions.md`** (avec en-tête 2 lignes conforme `<!-- tmp/audit_report_lot17_review_batch_scheduler_and_missions.md -->` / `<!-- VERSION ID: 01 -->`).
-   - L'implémentation effective du planificateur de batch (`tools/batch_scheduler.py`, `tools/agy_run.py`, `makefiles/01_pipeline_devex.mk`, `tools/mixins/export_codebase/`, `tools/mixins/audit_workspace/`, `docs/v1.58/yaml/specs/tool/TOOL_DEVEX_04.yaml`, `tests/`) et la mise à jour physique des fichiers `docs/missions/01..12_*.md` feront l'objet du **Lot 18** après validation humaine de ce rapport.
-
----
-
-## 1. Partie I du Rapport : Audit Technique de Faisabilité, Angles Morts & Arbitrages du Planificateur de Batch (`make batch-plan` / `make batch-run`)
-
-Le rapport `tmp/audit_report_lot17_review_batch_scheduler_and_missions.md` doit documenter avec précision (références de fichiers, numéros de lignes et extraits de code exacts à l'appui) les **5 familles d'angles morts** identifiées dans l'architecture actuelle (`v1.58`) ainsi que les **arbitrages techniques prêts à implémenter au Lot 18** :
-
-### 1.1. Intégration de `docs/missions/*.md` dans les Gardes-Fous SSOT (`export_codebase`, `audit_workspace`, `sync_headers`, `test_GLOBAL_ARC_31_guardrails.py`)
-1. **Angle mort #1A — Invisibilité actuelle de `docs/missions/*.md` dans `tmp/repo_tree.txt` (`make tree`)** :
-   - Dans [`tools/mixins/export_codebase/mixin_tree_walker.py`](file:///app/tools/mixins/export_codebase/mixin_tree_walker.py#L27-L37) (`[170/250L | def=4/4]`), `ExportTreeWalkerMixin.get_physical_files()` filtre les sous-dossiers de `docs/` via `parts[1] not in (version, "guides", "prompts")` (ligne 29) et ignore tout chemin hors de ces 3 sous-dossiers (ligne 35).
-   - Conséquence : bien que `.gitignore` autorise `!docs/missions/*.md`, les 12 fichiers `docs/missions/01..12_*.md` sont actuellement **exclus de `tmp/repo_tree.txt`** (et donc non couverts par le contrôle `[REPO TREE DRIFT]` de `LineHeaderAuditorMixin.collect_repo_tree_drift_issues()`).
-   - **Arbitrage Lot 18** :
-     - Dans [`tools/mixins/export_codebase/mixin_tree_walker.py`](file:///app/tools/mixins/export_codebase/mixin_tree_walker.py#L29-L36), ajouter `"missions"` au tuple autorisé (`parts[1] not in (version, "guides", "prompts", "missions")`) et `(rel_path.startswith("docs/missions/") and not rel_path.endswith(".md"))`.
-     - Dans [`tools/mixins/export_codebase/mixin_pattern_matcher.py`](file:///app/tools/mixins/export_codebase/mixin_pattern_matcher.py#L15-L19) (`[54/250L | def=2/4]`), ajouter `"docs/missions/*"` à `DEFAULT_STATIC_EXCLUSIONS` (au même titre que `"docs/guides/*"`) pour que `make tree` (`all=1`) les recense dans `tmp/repo_tree.txt` tout en gardant `make export` lean par défaut.
-2. **Angle mort #1B — En-têtes 2 lignes (`DECOUPLED_MICRO_VERSIONING`) sur `docs/missions/*.md`** :
-   - Actuellement, aucun des 12 fichiers `docs/missions/01..12_*.md` ne comporte l'en-tête 2 lignes `# docs/missions/<XX>_<slug>.md` / `# VERSION ID: 01`.
-   - Dans [`tools/mixins/audit_workspace/mixin_line_header_auditor.py`](file:///app/tools/mixins/audit_workspace/mixin_line_header_auditor.py#L105) (`[125/250L | def=2/4]`) et [`tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py`](file:///app/tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py#L105) (`[117/250L | def=1/1]`), seul `docs/guides/*.md` est listé dans `header_targets`.
-   - **Arbitrage Lot 18** :
-     - Munir chacun des 12 fichiers `docs/missions/01..12_*.md` de son en-tête 2 lignes standard (`# docs/missions/<XX>_<slug>.md` / `# VERSION ID: 01`) afin que `python tools/sync_headers.py` les maintienne automatiquement.
-     - Ajouter `sorted((root_dir / "docs/missions").glob("*.md"))` dans `header_targets` de `mixin_line_header_auditor.py` et `test_GLOBAL_ARC_31_guardrails.py`.
-3. **Angle mort #1C — Validation 7-Couches des Tags `[TAG]` dans les fichiers `.md` ([`tools/mixins/audit_workspace/mixin_stem_ast_auditor.py`](file:///app/tools/mixins/audit_workspace/mixin_stem_ast_auditor.py#L167-L174))** :
-   - `StemAstAuditorMixin.collect_ssot_7layers_alignment_issues()` scanne les tags `\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_.-]+)\]` et rejette tout tag qui n'existe pas dans `spec_ids` sauf s'il se termine par `-X` ou `_X`.
-   - **Garde-fou Lot 18** : si `"docs/missions"` est ajouté aux répertoires scannés par `collect_ssot_7layers_alignment_issues()`, tous les exemples génériques dans `docs/missions/*.md` doivent utiliser exclusivement des tags SSOT réels (ex. `[GLOBAL-ARC-25]`, `[GLOBAL-ARC-30]`) ou le suffixe générique officiel `-X` (`[GLOBAL-ARC-X]`, `[REG-X]`, `[TOOL-X]`), et jamais un placeholder non reconnu comme `[GLOBAL-ARC-N]`.
-
-### 1.2. Override des Chemins de Logs, Détection de Livrable & Gestion des Slugs dans `tools/agy_run.py` et `makefiles/01_pipeline_devex.mk`
-1. **Angle mort #2A — Chemins de logs codés en dur dans [`tools/agy_run.py`](file:///app/tools/agy_run.py#L140-L143) (`[194/250L | def=15/-]`)** :
-   - Lignes 140–142 : `stem_rel = f"tmp/agy_logs/v{version}_{clean_slug}_{mode}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"` est codé en dur.
-   - **Arbitrage Lot 18 (croissance *in-place* dans `tools/agy_run.py`, marge disponible `56L` avant `250L`, ou `18L` avant le seuil `NEAR` de `212L`)** :
-     - Ajouter deux paramètres optionnels `log_file: Optional[Path] = None` et `raw_log_file: Optional[Path] = None` à `run_pty_session(...)` et deux arguments CLI `--log-file` et `--raw-log-file` dans `build_arg_parser()`.
-     - Dans `run_pty_session(...)` :
-       - Si `log_file` est fourni, résoudre `log_path` et calculer `log_rel` relativement à `root_dir` (si sous `root_dir`, sinon `log_path.as_posix()`), et créer `log_path.parent.mkdir(parents=True, exist_ok=True)`. Idem pour `raw_log_file` (`raw_log_path`, `raw_rel`).
-       - Si non fournis (appel unitaire `make agy-inv` / `make agy-run`), conserver strictement le chemin par défaut sous `tmp/agy_logs/v{version}_{clean_slug}_{mode}_{ts}.{thinking,raw}.log`.
-       - Ainsi, `build_consolidated_prompt(mode, version, clean_slug, log_rel, ...)` injecte directement `{LOG_FILE} = data/batches/<batch_id>/<seq>__<XX>_<slug>/run_thinking.log` dans le prompt envoyé à AGY !
-     - Dans [`makefiles/01_pipeline_devex.mk`](file:///app/makefiles/01_pipeline_devex.mk#L85-L95) (`[131 / -]`), propager `$(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",)` sur les cibles `agy-inv` et `agy-run`.
-2. **Angle mort #2B — Convention `om_slug` et prévention des faux positifs sur `tmp/audit_report_<slug>.md` lors d'exécutions récurrentes** :
-   - Dans [`tools/agy_run.py`](file:///app/tools/agy_run.py#L78-L86), `_is_mission_deliverable_ready("run", om_slug, ...)` vérifie que `tmp/audit_report_{om_slug}.md` existe, est non vide et possède un `st_mtime >= session_start_epoch - 1.0`.
-   - **Arbitrage Lot 18** :
-     - Pour le fichier source `docs/missions/<XX>_<slug>.md` (ex. `11_audit_resilience_memoire_duckdb_et_concurrence.md`), définir `source_id = "11"` et `slug = "audit_resilience_memoire_duckdb_et_concurrence"` (sans le préfixe `<XX>_`).
-     - Passer `om="<slug>"` à `make agy-inv` et `make agy-run` : AGY produira ainsi exactement `tmp/audit_report_<slug>.md` conformément à la Section 2.2 du cahier des charges.
-     - Avant de lancer `make agy-inv` sur la demande `seq`, `run_batch.sh` supprime tout éventuel ancien `rm -f "tmp/audit_report_${slug}.md" "tmp/report_${slug}.md"` (puisque le rapport de chaque batch est archivé dans `<step_dir>/final_report.md`), éliminant tout risque de collision avec une exécution antérieure de la même mission récurrente.
-
-### 1.3. Cycle de Vie Git, Mutation de `prompt_initio.txt`, Validation Post-Run & Sémantique de `resume=1`
-1. **Angle mort #3A — Mutation *in-place* de `docs/v${VERSION}/prompt_initio.txt` par `make agy-inv` et Checkpoints Git Atomiques** :
-   - `docs/v${VERSION}/prompt_initio.txt` est suivi par Git (`!docs/*/prompt_initio.txt` dans `.gitignore`).
-   - Chaque phase `make agy-inv` modifie `docs/v${VERSION}/prompt_initio.txt` (et incrémente son `# VERSION ID: XX`).
-   - Même lorsqu'une mission `make agy-run` n'effectue aucune modification sur le code de production (cas où un audit conclut que tout est déjà conforme), l'arbre Git a au moins `docs/v${VERSION}/prompt_initio.txt` modifié (tandis que `tmp/` et `data/batches/` sont ignorés par `.gitignore`).
-   - **Arbitrage Lot 18** :
-     - À la fin de chaque demande réussie (`inv` `exit 0` + `run` `exit 0`), `run_batch.sh` :
-       1. Vérifie que `tmp/audit_report_${slug}.md` existe et est non vide, puis le copie vers `<step_dir>/final_report.md` ;
-       2. Exécute un **contrôle QA déterministe indépendant** `python3 tools/sync_headers.py && make tree && make check-q` (car `agy_run.py` peut sortir avec code `0` après expiration des `MAX_AUTO_CONTINUATIONS = 3` même si la mission n'a pas terminé son tollgate !) ; si ce contrôle ou la présence de `final_report.md` échoue, l'étape est marquée `FAILED` (`exit_code = 1`) dans `batch_state.parquet` et le batch s'arrête immédiatement (politique Zéro Rollback) ;
-       3. Si le contrôle `4/4 OK` réussit, exécute `git add -A && git commit --allow-empty -m "batch(${BATCH_ID}): [${SEQ}__${SOURCE_ID}_${SLUG}] automated checkpoint"` (l'option `--allow-empty` évite tout échec sous `set -euo pipefail` dans le cas théorique où aucun fichier suivi n'aurait changé), récupère `COMMIT_SHA=$(git rev-parse --short HEAD)`, met à jour `batch_state.parquet` (`status = 'DONE'`, `commit_sha = COMMIT_SHA`, `exit_code = 0`), ce qui **restaure un `git status --porcelain` strictement vide** avant la demande suivante `seq + 1` !
-2. **Angle mort #3B — Algorithme d'auto-incrémentation de `<N>` (`lot<N>`) résilient au nettoyage de `tmp/`** :
-   - `tmp/` étant un répertoire volatile ignoré par Git, inspecter uniquement `data/batches/*_lot*` et `tmp/audit_report_lot*.md` risquerait de réinitialiser `<N>` si `tmp/` et `data/batches/` étaient purgés.
-   - **Arbitrage Lot 18** : calculer `next_lot_num = max(existing_lots) + 1` en scannant l'union de :
-     1. `data/batches/*_lot*` (`r"_lot(\d+)\b"`),
-     2. `tmp/audit_report_lot*.md` (`r"audit_report_lot(\d+)[a-z]?\b"`),
-     3. `docs/v*/prompt_initio.txt` (`r"\blot(\d+)[a-z]?_"` dans la matrice historique des OM),
-     4. `git log -n 50 --oneline` (`r"\blot(\d+)[a-z]?\b"`),
-     tout en permettant un override optionnel `make batch-plan ids="11,02" [lot=18]`.
-3. **Angle mort #3C — Protocole exact de `resume=1` après échec (« Zéro Rollback »)** :
-   - Sans `resume=1` : `make batch-run id=<batch_id>` exige `git status --porcelain` strictement vide et refuse de démarrer si une étape est déjà `DONE` ou `FAILED` (en invitant explicitement l'opérateur à passer `resume=1`).
-   - Avec `resume=1` :
-     - Le pré-contrôle `git status --porcelain` est **relâché** au démarrage du batch afin de permettre à l'opérateur d'intervenir manuellement sur l'arbre Git laissé intact par l'échec.
-     - `run_batch.sh` lit `batch_state.parquet`, ignore toutes les demandes ayant `status == 'DONE'`, et reprend à la première demande dont `status != 'DONE'` (`FAILED`, `RUNNING_INV`, `RUNNING_RUN` ou `PENDING`).
-     - **Deux sous-modes de reprise documentés et arbitrés** :
-       - *Par défaut (`resume=1`)* : si l'étape interrompue `k` possède déjà un `<step_dir>/prompt_initio.txt` non vide (ce qui prouve que `agy-inv` avait réussi et que l'échec a eu lieu pendant `agy-run`), `run_batch.sh` restaure `cp "<step_dir>/prompt_initio.txt" "docs/v${VERSION}/prompt_initio.txt"` et reprend directement à `make agy-run` (économisant ~5–10 min de Thinking Tokens `inv`), sauf si `reinv=1` est passé (`make batch-run id=<batch_id> resume=1 reinv=1`), auquel cas `agy-inv` + `agy-run` sont rejoués intégralement.
-
-### 1.4. Isolation Processus, `setsid`, `tee`, Signaux (`SIGHUP`/`SIGPIPE`) & Environnement Docker (`Makefile`)
-1. **Angle mort #4A — Crash `the input device is not a TTY` sur `docker exec -it` dans [`Makefile`](file:///app/Makefile#L8-L11)** :
-   - Dans [`Makefile`](file:///app/Makefile#L8-L11), lorsque `make` est invoqué depuis l'hôte (`DOCKER_ENV` vide), `EXEC_PY := docker exec -it geo-etl python` et `EXEC_SH := docker exec -it geo-etl bash -c`.
-   - Or, dès que `run_batch.sh` s'exécute dans une nouvelle session détachée via `setsid` (sans terminal de contrôle), tout appel interne à `make tree` ou `make check-q` depuis l'hôte échouerait avec `the input device is not a TTY` à cause du flag `-t` !
-   - De plus, `agy` CLI est exécuté dans l'environnement où `~/.gemini` et `duckdb`/`pyarrow` sont disponibles (le conteneur `geo-etl` sous UID `1000:1000`, ou l'hôte si `agy` y est installé).
-   - **Arbitrage Lot 18** :
-     - Dans [`Makefile`](file:///app/Makefile#L8-L11), remplacer `-it` codé en dur par une détection dynamique du TTY :
-       `DOCKER_TTY := $(shell [ -t 0 ] && echo "-it" || echo "-i")`
-       puis `EXEC_PY := docker exec $(DOCKER_TTY) geo-etl python` et `EXEC_SH := docker exec $(DOCKER_TTY) geo-etl bash -c`.
-2. **Angle mort #4B — Rupture de pipe (`SIGPIPE`) sur `setsid ./run_batch.sh 2>&1 | tee -a batch_master.log` à la fermeture d'un terminal SSH** :
-   - Si `run_batch.sh` écrit dans un pipe vers un `tee` attaché au PTY du terminal SSH de l'utilisateur, la fermeture de la session SSH tue `tee`, ce qui envoie `SIGPIPE` à `run_batch.sh` et interrompt le batch malgré `setsid` !
-   - **Arbitrage Lot 18** :
-     - Dans `run_batch.sh` :
-       1. Poser `set -euo pipefail` et `trap '' HUP PIPE` dès l'en-tête.
-       2. Supporter deux modes dans `make batch-run id=<batch_id> [resume=1] [bg=1]` :
-          - **Mode par défaut (avant-plan détaché de la session courante via `setsid`, dupliqué terminal + fichier)** :
-            `bash -c 'set -o pipefail; setsid --wait "$(batch_dir)/run_batch.sh" 2>&1 | tee -i -a "$(batch_dir)/batch_master.log"'` (ou fallback `setsid` + `wait` si `--wait` absent).
-          - **Mode détaché survie SSH (`bg=1`)** :
-            `setsid "$(batch_dir)/run_batch.sh" </dev/null >>"$(batch_dir)/batch_master.log" 2>&1 &` avec enregistrement du PID dans `data/batches/batch_active.pid` (et suivi live via `tail -f` / `make agy-tail` sans risque de `SIGPIPE`).
-3. **Angle mort #4C — Verrou d'exclusion mutuelle anti-collision (`batch_active.pid` & `agy_active.pid`)** :
-   - `make batch-run` doit vérifier au démarrage qu'aucun PID listé dans `data/batches/batch_active.pid` ni `tmp/agy_logs/agy_active.pid` n'est vivant (`kill -0`), enregistrer le PID de `run_batch.sh` dans `data/batches/batch_active.pid` et `<batch_dir>/batch.pid`, et les nettoyer via `trap ... EXIT`.
-
-### 1.5. Architecture Fractale de `tools/batch_scheduler.py` (`TOOL <= 212/250L`, `0 NEAR`) & Atomicité ZSTD de `batch_state.parquet`
-1. **Conception de `tools/batch_scheduler.py` sous les plafonds fractals** :
-   - En vertu de `ORGANIC_IN_PLACE_GROWTH_NO_MERGE` et des plafonds `TOOL <= 250L` (cible `<= 200/250L` pour maintenir `0 NEAR >= 85%` dans `make budget`), implémenter un outil CLI orienté objet **`tools/batch_scheduler.py`** (`class BatchSchedulerTool(BaseCLITool)`) d'environ `175/250L` (`6–8 def`, sans nécessiter de sous-package mixin supplémentaire dans `EXPECTED_MIXIN_SUBDIRS`), exposant 3 sous-commandes CLI :
-     - `python3 tools/batch_scheduler.py plan --ids "11,02" [--lot N]`
-     - `python3 tools/batch_scheduler.py update-state --batch-dir <dir> --seq <seq> --status <STATUS> [--exit-code C] [--commit-sha SHA]`
-     - `python3 tools/batch_scheduler.py run --id <batch_id> [--resume] [--reinv] [--bg]`
-2. **Écriture Atomique ZSTD de `batch_state.parquet`** :
-   - Schéma typé PyArrow/DuckDB (`compression='ZSTD'`) :
-     `seq: VARCHAR`, `source_id: VARCHAR`, `slug: VARCHAR`, `status: VARCHAR`, `started_at: VARCHAR`, `ended_at: VARCHAR`, `duration_s: DOUBLE`, `commit_sha: VARCHAR`, `exit_code: INTEGER`.
-   - À chaque transition d'état (`PENDING` $\to$ `RUNNING_INV` $\to$ `RUNNING_RUN` $\to$ `DONE` / `FAILED`), `update-state` réécrit la table dans `<batch_dir>/batch_state.parquet.tmp` en ZSTD puis exécute `os.replace(tmp_file, state_file)` (atomicité POSIX garantie) et imprime la table d'état ASCII dans `batch_master.log`.
-3. **Snapshots Figés par Demande (`<seq>__<XX>_<slug>/`)** :
-   - Lors de `make batch-plan` : copie figée de `draft.md`, `inv.txt`, `run.txt`, `meta_prompt.yaml`.
-   - Lors de `run_batch.sh` au démarrage de la demande `seq` : génération et snapshot immédiat de `tmp/repo_tree.txt` $\to$ `<step_dir>/repo_tree.txt`.
-   - Juste après `make agy-inv` (`exit 0`) : snapshot immédiat de `docs/v${VERSION}/prompt_initio.txt` $\to$ `<step_dir>/prompt_initio.txt`.
-   - Juste après `make agy-run` (`exit 0`) : copie de `tmp/audit_report_<slug>.md` $\to$ `<step_dir>/final_report.md`.
+## 1. Blueprint de Référence Validé & Garde-Fous Architecturaux
+Implémenter directement sur disque dans `/app` l'architecture, les arbitrages techniques et les 12 templates normalisés spécifiés dans **`tmp/audit_report_lot17_review_batch_scheduler_and_missions.md`** (Sections 1.1 à 1.5 et Section 2.2), dans le strict respect des plafonds fractals (`TOOL <= 212/250L`, `TEST <= 212/250L`, `YAML_SPEC <= 38/45L`, `0 NEAR >= 85%`, `1 <= count(def) <= 4` pour les mixins), avec les deux règles impératives suivantes :
+1. **Incrémentation de `lot<N>` strictement basée sur `data/batches/`** :
+   - `BatchSchedulerTool.detect_next_lot_number(lot_override: Optional[int] = None) -> int` inspecte **exclusivement** les répertoires `data/batches/*_lot*` (regex `r"_lot(\d+)$"`) et retourne `max(found, default=0) + 1` (sauf override explicite `lot=<N>`).
+   - **Interdiction formelle** de scanner `git log`, `docs/v*/prompt_initio.txt` ou `tmp/audit_report_lot*.md` pour calculer `<N>`. Ainsi, sur un répertoire `data/batches/` vide ou absent, `make batch-plan ids="01,02"` génère `data/batches/ISO_<YYYYMMDD_HHMMSS>_lot1/`.
+2. **Vérification explicite de `docs/prompts/inv.txt` et `docs/prompts/run.txt`** :
+   - Relire intégralement `docs/prompts/inv.txt` et `docs/prompts/run.txt` pour confirmer que la substitution de `{VERSION}`, `{OM_SLUG}`, `{LOG_FILE}` et `{DRAFT_CONTENT}` via `build_consolidated_prompt()` fonctionne sans friction avec les chemins de logs personnalisés `<step_dir>/{inv,run}_thinking.log` et le slug sans préfixe numérique `om="<slug>"`. Ne modifier ces deux fichiers que si une incompatibilité réelle est détectée.
+3. **Nature de l'OM (Outillage DevEx & Documentation SSOT)** :
+   - Cet OM portant exclusivement sur l'outillage `tools/`, `makefiles/`, `docs/missions/` et `tests/tool/` sans modifier aucune étape du DAG ETL (`core/`, `executors/`, `config/ini/`), aucun run `make etl` n'est requis (conformément au point 2 de `docs/prompts/run.txt`), mais un test à blanc complet de `make batch-plan ids="01,02"` (suivi de son nettoyage) et l'inspection `make capsule-inspect` sur la dernière Time Capsule sont obligatoires.
 
 ---
 
-## 2. Partie II du Rapport : Revue Critique & Réécriture Générique des 12 Missions (`docs/missions/01_*.md` à `12_*.md`)
+## 2. Livrables Techniques & Fichiers à Implémenter
 
-Le rapport `tmp/audit_report_lot17_review_batch_scheduler_and_missions.md` doit présenter :
+### 2.1. Overrides de Logs AGY & Compatibilité Hors-TTY (`tools/agy_run.py`, `makefiles/01_pipeline_devex.mk`, `Makefile`)
+1. **`Makefile` (`[24 -> 25L]`)** :
+   - Remplacer `-it` codé en dur dans la branche hôte (`ifeq ($(DOCKER_ENV),)`) par une détection dynamique du TTY :
+     ```makefile
+     ifeq ($(DOCKER_ENV),)
+     	DOCKER_TTY := $(shell [ -t 0 ] && echo "-it" || echo "-i")
+     	EXEC_PY := docker exec $(DOCKER_TTY) geo-etl python
+     	EXEC_PY_HEADLESS := docker exec -i geo-etl python
+     	EXEC_SH := docker exec $(DOCKER_TTY) geo-etl bash -c
+     ```
+2. **`tools/agy_run.py` (`[194 -> ~202/250L | <= 212L]`)** :
+   - Ajouter les paramètres optionnels `log_file: Optional[Path] = None` et `raw_log_file: Optional[Path] = None` à `run_pty_session(...)`.
+   - Ajouter les arguments CLI `--log-file` et `--raw-log-file` (défaut `None`) dans `build_arg_parser()` et les transmettre depuis `main()`.
+   - Lorsque `log_file` / `raw_log_file` sont fournis : résoudre leurs chemins, créer leurs répertoires parents (`mkdir(parents=True, exist_ok=True)`), et calculer `log_rel` / `raw_rel` relativement à `root_dir` (si sous `root_dir`, sinon `.as_posix()`). Ainsi `build_consolidated_prompt(mode, version, clean_slug, log_rel, ...)` injecte directement `{LOG_FILE} = data/batches/<batch_id>/<seq>__<XX>_<slug>/{inv,run}_thinking.log` dans le prompt envoyé à AGY.
+   - Lorsque non fournis : conserver strictement le comportement et le nommage par défaut sous `tmp/agy_logs/v{version}_{clean_slug}_{mode}_{ts}.{thinking,raw}.log`.
+3. **`makefiles/01_pipeline_devex.mk`** :
+   - Propager `$(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",)` sur les cibles `agy-inv` et `agy-run` (en mode avant-plan comme en mode `bg=1`).
 
-### 2.1. Diagnostic Critique des 12 Fichiers Actuels (`docs/missions/01..12_*.md`)
-1. **Erreurs factuelles et non-conformités SSOT détectées dans les 12 brouillons actuels** :
-   - **Absence des en-têtes 2 lignes** (`# docs/missions/<XX>_<slug>.md` / `# VERSION ID: 01`) sur les 12 fichiers.
-   - **Commande `make etl toi=uccle_churchill` invalide** dans `01`, `09` et `11` : la cible `make etl` dans `makefiles/01_pipeline_devex.mk` ignore `toi=` ; il faut utiliser la séquence officielle `make activate aliases="0-100" toi=uccle_churchill dataset=uccle_churchill && make etl` (qui vérifie le garde-fou BBOX `[TOOL-DEVEX-05]`).
-   - **Commande `make capsule-inspect --compare` invalide** dans `02` : la cible Makefile prend `make capsule-inspect compare=<ref_run>` (ou `python tools/inspect_capsule.py --compare <ref_run>`).
-   - **Attribution erronée de l'extracteur AST à `tools/sync_headers.py`** dans `03` et `07` : l'extracteur AST qui génère `tmp/repo_tree.txt` se trouve dans `tools/export_codebase.py` et `tools/mixins/export_codebase/mixin_tree_walker.py` (`sync_headers.py` ne fait que synchroniser les en-têtes 2 lignes avant d'appeler `sync_repo_tree()`).
-   - **Seuil fractal `80 %` et recommandation de découpage `0N_*.sql` dangereux** dans `01` : le seuil officiel de `tools/audit_fractal.py` (`make budget`) est **`NEAR >= 85%` (ou `delta >= -10`)**, et tout renommage/découpage de `.sql` existant casse les tests statiques (`test_GLOBAL_ARC_45_no_unnest_isochrones.py`, `test_REG_VAL_05_tt_matrix_res12.py`, `tools/sql_probe.py`) et viole `ORGANIC_IN_PLACE_GROWTH_NO_MERGE`. Il faut prescrire la compaction *in-place* à iso-sémantique sous `< 85%` (`PROD <= 297/350L`, `SQL <= 101/120L`, `TOOL <= 212/250L`, `TEST <= 212/250L`, `INI <= 118/140L`).
-   - **Violation de `PRIMARY_KEY_ID_NOMENCLATURE`** dans `05` : utilisation des numéros bruts `18`, `19`, `20`, `25`, `35`, `36`, `38`, `52` au lieu des `stage_id` immuables (`build_road_magnets_res12`, `snap_facade_entities_res12`, `compute_local_nuisances_res12`, `build_daas_index_res12`, `build_pyramid_poles_nms`, `route_valhalla_sparse_res11`, `probe_regional_macro_routes`, `compute_tt_matrix_res12`, `build_wide_feature_table_res12`).
-   - **Omission de `GLOBAL_CFG_*` et `GLOBAL_DEF_*` et risque sur le pattern `GLOBAL_ARC_N`** dans `08` : le dossier `docs/v${VERSION}/yaml/specs/global_arc/` contient `GLOBAL_ARC_*.yaml`, `GLOBAL_CFG_*.yaml` et `GLOBAL_DEF_TOI.yaml`, et tout tag générique entre crochets doit s'écrire `[GLOBAL-ARC-X]` / `[GLOBAL-CFG-X]` (jamais `[GLOBAL-ARC-N]`).
-   - **Omission des garde-fous `[GLOBAL-ARC-28]` (`given_table`, `ContractMockBuilder`), `[GLOBAL-ARC-51]` (`make sql-probe`) et `[META-PARQUET-METADATA-ONLY]`** dans `09`, `11` et `12`.
-2. **Matrice d'Orthogonalité & Arbitrage de Périmètre entre les 12 Missions** :
-   - Clarifier la frontière entre :
-     - `03` (synchronisation structurelle des 7 couches SSOT & richesse de `tmp/repo_tree.txt`) vs `08`/`09`/`10` (audit sémantique profond et fidélité d'implémentation par famille `GLOBAL-ARC/CFG/DEF`, `REG`, `TOOL`) ;
-     - `02` (profilage empirique post-run sur Time Capsule `telemetry_*.parquet` + `make sql-probe`) vs `11` (audit statique et architectural du code de concurrence `spawn`, cycle de vie DuckDB, `ROW_GROUP_SIZE`, spills et clients HTTP Valhalla) ;
-     - `04` (gouvernance prospective du corpus normatif face au scale-up `toi_belgium`) vs `07` (forensique empirique des traces `thinking`/`raw` d'AGY pour réduire les tokens et les boucles de tollgate) ;
-     - `06` (surface opérationnelle `Makefile`, génération Time Capsule HTML/YAML `[GLOBAL-ARC-4]` et contrat CQRS `geo-etl-qa` + `WideTableQueryEngine` `[GLOBAL-ARC-34]`) vs `10` (conformité des specs `TOOL-AUDIT-00` et `TOOL-DEVEX-01..06` et de leurs tests `tests/tool/**`).
-   - Évaluer l'opportunité d'une éventuelle mission `13_audit_datalake_overture_et_gtfs_baseline.md` (ou l'intégration explicite du Data Lake Overture `tools/audit_overture.py` et de la baseline GTFS `tools/build_transit_baseline.py` dans `05` et `09`).
+### 2.2. Planificateur & Exécuteur Séquentiel de Batch (`tools/batch_scheduler.py`, `makefiles/01_pipeline_devex.mk`, `docs/v1.58/yaml/specs/tool/TOOL_DEVEX_04.yaml`)
+1. **Créer `tools/batch_scheduler.py` (`class BatchSchedulerTool(BaseCLITool)`, `~175-195/250L`, `< 212L`, `0 NEAR`)** :
+   - Toutes les exceptions levées doivent être explicites et taguées `[TOOL-DEVEX-04]` ou `[GLOBAL-ARC-27]` (zéro `raise` nu, zéro `.get()` sur `self.config`).
+   - **Sous-commande `plan` (`python3 tools/batch_scheduler.py plan --ids "11,02" [--lot <N>]`)** :
+     - Vérifie via `subprocess.run(["git", "status", "--porcelain"], ...)` (dans `self.root_dir`) que l'arbre Git est strictement propre (`Fail-Fast` `RuntimeError("[TOOL-DEVEX-04] ...")` si la sortie est non vide).
+     - Parse `--ids` (liste d'identifiants à 2 chiffres séparés par des virgules, ex. `"11,02"` ou `"1,2"` normalisé sur 2 chiffres `"01"`, `"02"`), vérifie qu'elle n'est pas vide et résout chaque `<XX>` dans `self.root_dir / "docs/missions"` via le glob `<XX>_*.md` (regex `r"^(\d{2})_([a-z0-9_]+)\.md$"`) en **préservant l'ordre exact fourni** (`Fail-Fast` `ValueError("[TOOL-DEVEX-04] ...")` si `0` ou `> 1` fichier correspond à `<XX>`).
+     - Calcule `<N>` via `detect_next_lot_number(lot_override)` en inspectant **uniquement** `(self.root_dir / "data/batches").glob("*_lot*")` avec `re.search(r"_lot(\d+)$", d.name)` $\to$ `max(found, default=0) + 1`.
+     - Crée `batch_dir = self.root_dir / f"data/batches/ISO_{datetime.now().strftime('%Y%m%d_%H%M%S')}_lot{lot_num}"` et, pour chaque élément `idx` (`1..M`, `seq = f"{idx:02d}"`), crée le sous-dossier `<batch_dir>/<seq>__<XX>_<slug>/` et y copie les 4 snapshots initiaux figés :
+       - `draft.md` (copie de `docs/missions/<XX>_<slug>.md`),
+       - `inv.txt` (copie de `docs/prompts/inv.txt`),
+       - `run.txt` (copie de `docs/prompts/run.txt`),
+       - `meta_prompt.yaml` (copie de `meta_prompt.yaml`).
+     - Écrit `<batch_dir>/batch_plan.yaml` (métadonnées : `batch_id`, `version`, `lot`, `created_at`, `missions` avec `seq`, `source_id`, `slug`, `step_dir`, `source_file`).
+     - Initialise atomiquement `<batch_dir>/batch_state.parquet` (`compression="ZSTD"`, écriture dans `batch_state.parquet.tmp` puis `os.replace`) avec le schéma PyArrow exact à 9 colonnes :
+       `seq: pa.string()`, `source_id: pa.string()`, `slug: pa.string()`, `status: pa.string()` (`"PENDING"`), `started_at: pa.string()` (`""`), `ended_at: pa.string()` (`""`), `duration_s: pa.float64()` (`0.0`), `commit_sha: pa.string()` (`""`), `exit_code: pa.int32()` (`0`).
+     - Génère `<batch_dir>/run_batch.sh` et applique `chmod 0o755` (`chmod +x`).
+   - **Sous-commande `update-state` (`python3 tools/batch_scheduler.py update-state --batch-dir <path> --seq <seq> --status <STATUS> [--exit-code <int>] [--commit-sha <sha>]`)** :
+     - Lit `<batch_dir>/batch_state.parquet` via `pyarrow.parquet.read_table()`.
+     - Met à jour la ligne `seq` :
+       - si `status == "RUNNING_INV"` et `started_at == ""` (ou si reprise depuis `FAILED`), renseigne `started_at` au format ISO `YYYY-MM-DD HH:MM:SS` ;
+       - si `status == "RUNNING_RUN"` et `started_at == ""`, renseigne `started_at` ;
+       - si `status in ("DONE", "FAILED")`, renseigne `ended_at`, calcule `duration_s` (`>= 0.0`) depuis `started_at`, renseigne `exit_code` et `commit_sha`.
+     - Réécrit atomiquement via `<batch_dir>/batch_state.parquet.tmp` (`compression="ZSTD"`) + `os.replace()`.
+     - Affiche dans `stdout` le tableau ASCII récapitulatif de toutes les lignes via `format_ascii_table` (`from core.utils.utils_stats import format_ascii_table`).
+   - **Sous-commande `run` (`python3 tools/batch_scheduler.py run --id <batch_id_or_path> [--resume] [--reinv] [--bg]`)** :
+     - Résout `batch_dir` (accepte soit `<batch_id>` sous `data/batches/<batch_id>`, soit un chemin `data/batches/<batch_id>`) et vérifie l'existence de `run_batch.sh` et `batch_state.parquet`.
+     - Vérifie l'absence de processus actif dans `data/batches/batch_active.pid` et `tmp/agy_logs/agy_active.pid` (`os.kill(pid, 0)` $\to$ `Fail-Fast` `RuntimeError("[TOOL-DEVEX-04] ...")` si un PID est vivant).
+     - Si `not resume` :
+       - exige `git status --porcelain` strictement vide (`Fail-Fast` sinon) ;
+       - vérifie dans `batch_state.parquet` que toutes les lignes sont à `status == "PENDING"` (`Fail-Fast` sinon en indiquant d'utiliser `resume=1`).
+     - Si `resume` :
+       - autorise un `git status --porcelain` non vide au démarrage afin de préserver les correctifs manuels appliqués par l'opérateur après un arrêt « Zéro Rollback ».
+     - Lance `run_batch.sh` avec les variables d'environnement `BATCH_RESUME=1|0` et `BATCH_REINV=1|0` dans une session détachée (`setsid` / `start_new_session=True`) :
+       - si `bg=True` : exécution détachée en arrière-plan redirigée vers `<batch_dir>/batch_master.log` (`stdin=DEVNULL`), enregistrement du PID dans `data/batches/batch_active.pid` et `<batch_dir>/batch.pid`, retour immédiat `0` ;
+       - si `bg=False` : exécution dans une nouvelle session (`start_new_session=True`), streaming ligne à ligne dans `<batch_dir>/batch_master.log` et sur `sys.stdout` (avec tolérance `OSError` sur `sys.stdout` pour survivre à toute coupure SSH sans jamais envoyer `SIGPIPE` à `run_batch.sh`), et propagation du code de retour final.
+   - **Comportement du script généré `run_batch.sh`** :
+     - En-tête Bash strict :
+       ```bash
+       #!/usr/bin/env bash
+       set -euo pipefail
+       trap '' HUP PIPE
+       ```
+     - Gestion du fichier PID `data/batches/batch_active.pid` et `<batch_dir>/batch.pid` avec nettoyage automatique sur `trap 'rm -f ...' EXIT`.
+     - Pour chaque étape ordonnée `seq` (`01..M`) :
+       - Si `BATCH_RESUME == 1` et que le statut de `seq` dans `batch_state.parquet` est `DONE` : affiche `⏭️ [SKIP DONE] <seq>__<XX>_<slug>` et passe à l'étape suivante.
+       - Nettoie tout ancien rapport résiduel : `rm -f "tmp/audit_report_${SLUG}.md" "tmp/report_${SLUG}.md"`.
+       - Génère et fige l'arbre AST initial de l'étape : `make tree && cp tmp/repo_tree.txt "${STEP_DIR}/repo_tree.txt"`.
+       - **Phase 1 (`make agy-inv`)** :
+         - Si `BATCH_RESUME == 1`, `BATCH_REINV != 1` et `[ -s "${STEP_DIR}/prompt_initio.txt" ]` : restaure `cp "${STEP_DIR}/prompt_initio.txt" "docs/v${VERSION}/prompt_initio.txt"`, exécute `python3 tools/sync_headers.py && make tree`, et saute directement à la Phase 2 (`make agy-run`).
+         - Sinon : met à jour l'état à `RUNNING_INV`, exécute `make agy-inv om="${SLUG}" draft="${STEP_DIR}/draft.md" log_file="${STEP_DIR}/inv_thinking.log" raw_log_file="${STEP_DIR}/inv_raw.log"`, vérifie `[ -s "docs/v${VERSION}/prompt_initio.txt" ]`, et fige `cp "docs/v${VERSION}/prompt_initio.txt" "${STEP_DIR}/prompt_initio.txt"`. En cas d'échec, marque `FAILED` (`exit_code`), ne fait aucun rollback Git et quitte (`exit 1`).
+       - **Phase 2 (`make agy-run`)** :
+         - Met à jour l'état à `RUNNING_RUN`, exécute `make agy-run om="${SLUG}" log_file="${STEP_DIR}/run_thinking.log" raw_log_file="${STEP_DIR}/run_raw.log"`.
+         - Vérifie matériellement que `[ -s "tmp/audit_report_${SLUG}.md" ]` et que `grep -qE "=== RAPPORT DE CLÔTURE ===|\[TÉLÉMÉTRIE FIN\]" "${STEP_DIR}/run_thinking.log"`, puis copie `cp "tmp/audit_report_${SLUG}.md" "${STEP_DIR}/final_report.md"`.
+         - Exécute le **Tollgate QA indépendant déterministe** : `python3 tools/sync_headers.py && make tree && make check-q`.
+         - Si l'une de ces étapes échoue : marque `FAILED` (`exit_code = 1`) dans `batch_state.parquet`, **n'exécute ni `git reset` ni `git checkout`** (politique « Zéro Rollback ») et arrête immédiatement le batch (`exit 1`).
+         - Si tout réussit : crée le commit Git atomique de checkpoint `git add -A && git commit --allow-empty -m "batch(${BATCH_ID}): [${SEQ}__${SOURCE_ID}_${SLUG}] automated checkpoint"`, récupère `COMMIT_SHA=$(git rev-parse --short HEAD)`, et met à jour `batch_state.parquet` (`status="DONE"`, `exit_code=0`, `commit_sha="${COMMIT_SHA}"`).
+2. **Ajouter les cibles `batch-plan`, `batch-run` et `batch-tail` dans `makefiles/01_pipeline_devex.mk`** :
+   - Déclarer `batch-plan batch-run batch-tail` dans `.PHONY`.
+   - `batch-plan` : vérifie `ids`, invoque `python3 tools/batch_scheduler.py plan --ids "$(ids)" $(if $(lot),--lot "$(lot)",)`.
+   - `batch-run` : vérifie `id`, invoque `python3 tools/batch_scheduler.py run --id "$(id)" $(if $(filter 1,$(resume)),--resume,) $(if $(filter 1,$(reinv)),--reinv,) $(if $(filter 1,$(bg)),--bg,)`.
+   - `batch-tail` : affiche l'état de `data/batches/batch_active.pid` et exécute `tail -f` sur le dernier `data/batches/ISO_*/batch_master.log`.
+3. **Mettre à jour `docs/v1.58/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`[11/45L]`)** :
+   - Enrichir `title`, `description`, `implementation` (ajouter `tools/batch_scheduler.py`) et `test_binding` (ajouter `test_TOOL_DEVEX_04_batch_scheduler.py`).
 
-### 2.2. Fourniture des 12 Templates Markdown Complets, Génériques et Validés (`docs/missions/01_*.md` à `12_*.md`)
-Le rapport `tmp/audit_report_lot17_review_batch_scheduler_and_missions.md` doit contenir **intégralement, dans 12 blocs de code Markdown prêts à être copiés sur disque au Lot 18**, le texte complet et normalisé de chacune des 12 missions :
-1. `docs/missions/01_audit_hygiene_dette_technique_et_fractales.md`
-2. `docs/missions/02_audit_performance_run_et_telemetrie.md`
-3. `docs/missions/03_audit_alignement_ssot_ast_et_cfg.md`
-4. `docs/missions/04_audit_ssot_angles_morts_et_regles.md`
-5. `docs/missions/05_audit_qualite_donnees_et_rapports_metier.md`
-6. `docs/missions/06_audit_surface_cli_makefile_et_contrat_cqrs.md`
-7. `docs/missions/07_audit_agy_forensics_et_guardrails.md`
-8. `docs/missions/08_audit_regles_global_arc_et_corrections.md`
-9. `docs/missions/09_audit_regles_reg_et_corrections.md`
-10. `docs/missions/10_audit_regles_tool_et_corrections.md`
-11. `docs/missions/11_audit_resilience_memoire_duckdb_et_concurrence.md`
-12. `docs/missions/12_audit_suite_tests_couverture_et_rapidite.md`
+### 2.3. Intégration SSOT de `docs/missions/*.md` & Écriture des 12 Templates Normalisés
+1. **`tools/mixins/export_codebase/mixin_tree_walker.py` (`[170/250L | def=4/4]`, édition à iso-lignes)** :
+   - Ligne 29 : étendre le filtre des sous-dossiers de `docs/` à `parts[1] not in (version, "guides", "prompts", "missions")`.
+   - Ligne 35 : ajouter `or (rel_path.startswith("docs/missions/") and not rel_path.endswith(".md"))`.
+2. **`tools/mixins/export_codebase/mixin_pattern_matcher.py` (`[54 -> 55/250L | def=2/4]`)** :
+   - Ajouter `"docs/missions/*"` à `DEFAULT_STATIC_EXCLUSIONS` afin que `make tree` (`all=1`) recense les 12 fichiers `docs/missions/01..12_*.md` dans `tmp/repo_tree.txt` tout en les excluant de l'export lean par défaut.
+3. **`tools/mixins/audit_workspace/mixin_line_header_auditor.py` (`[125 -> 126/250L | def=2/4]`)** :
+   - Ajouter `+ (sorted((root_dir / "docs/missions").glob("*.md")) if (root_dir / "docs/missions").exists() else [])` dans `header_targets`.
+4. **`tools/mixins/audit_workspace/mixin_stem_ast_auditor.py` (`[189/250L | def=4/4]`, édition à iso-lignes)** :
+   - Ligne 167 : ajouter `"docs/missions"` au tuple des répertoires scannés par `collect_ssot_7layers_alignment_issues()`.
+5. **`tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py` (`[117 -> 118/250L | def=1/1]`)** :
+   - Ligne 105 : ajouter `+ sorted(Path("docs/missions").glob("*.md"))` dans `header_targets`.
+6. **Écriture sur disque des 12 missions récurrentes normalisées (`docs/missions/01_*.md` à `12_*.md`)** :
+   - Écrire intégralement dans `docs/missions/` les 12 templates Markdown validés de la Section 2.2 de `tmp/audit_report_lot17_review_batch_scheduler_and_missions.md` (chacun muni de son en-tête 2 lignes exact `# docs/missions/<XX>_<slug>.md` / `# VERSION ID: 01`) :
+     1. `docs/missions/01_audit_hygiene_dette_technique_et_fractales.md`
+     2. `docs/missions/02_audit_performance_run_et_telemetrie.md`
+     3. `docs/missions/03_audit_alignement_ssot_ast_et_cfg.md`
+     4. `docs/missions/04_audit_ssot_angles_morts_et_regles.md`
+     5. `docs/missions/05_audit_qualite_donnees_et_rapports_metier.md`
+     6. `docs/missions/06_audit_surface_cli_makefile_et_contrat_cqrs.md`
+     7. `docs/missions/07_audit_agy_forensics_et_guardrails.md`
+     8. `docs/missions/08_audit_regles_global_arc_et_corrections.md`
+     9. `docs/missions/09_audit_regles_reg_et_corrections.md`
+     10. `docs/missions/10_audit_regles_tool_et_corrections.md`
+     11. `docs/missions/11_audit_resilience_memoire_duckdb_et_concurrence.md`
+     12. `docs/missions/12_audit_suite_tests_couverture_et_rapidite.md`
 
-Chaque template fourni dans le rapport doit :
-- commencer par son en-tête 2 lignes exact (`# docs/missions/<XX>_<slug>.md` / `# VERSION ID: 01`) ;
-- être 100 % générique et auto-portant (aucune version codée en dur, utilisation systématique de `docs/v${VERSION}/`, compatibilité totale avec une exécution récurrente tous les $N$ jours en mode `inv` + `run`) ;
-- intégrer explicitement les garde-fous `meta_prompt.yaml` `v25` (`[META-BUDGET-PREFLIGHT]`, `[META-TELEMETRY-FIRST]`, `[META-NO-SAMPLES-TXT-SCAN]`, `[META-PARQUET-METADATA-ONLY]`, `[META-DRY-BENCHMARK]`, `[META-QA-BEFORE-ETL]`, `ORGANIC_IN_PLACE_GROWTH_NO_MERGE`, `PRIMARY_KEY_ID_NOMENCLATURE`) ;
-- prescrire les commandes de validation exactes (`python tools/sync_headers.py && make tree && make budget && make check-q`, `make sql-probe`, `make activate aliases="0-100" toi=uccle_churchill dataset=uccle_churchill && make etl`, `make capsule-inspect`).
+### 2.4. Suite de Tests Unitaires & d'Intégration (`tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py`)
+- Créer **`tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py`** (`<= 212/250L`, `1 def test_*` dans `class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest)`, référencé dans `test_binding` de `docs/v1.58/yaml/specs/tool/TOOL_DEVEX_04.yaml`) couvrant dans `self.tmp_path` :
+  1. **Résolution ordonnée & erreurs `Fail-Fast` sur `ids`** : préservation de l'ordre exact (`ids="11,02"` $\to$ `01__11_*`, `02__02_*`), rejet `ValueError` tagué `[TOOL-DEVEX-04]` si un ID est absent ou ambigu (`> 1` fichier pour le même préfixe).
+  2. **Auto-incrémentation de `lot<N>` exclusivement sur `data/batches/*_lot*`** : retourne `1` si `data/batches/` est vide, retourne `max + 1` en présence de dossiers `ISO_*_lot3` et `ISO_*_lot7` ($\to$ `lot8`), et respecte `lot_override`.
+  3. **Garde-fou Git propre (`Fail-Fast`)** : rejet `RuntimeError` tagué `[TOOL-DEVEX-04]` lors de `plan` (et de `run` sans `resume=True`) lorsque `git status --porcelain` est non vide.
+  4. **Création de la capsule de batch, snapshots & `batch_state.parquet` ZSTD** : vérification des 4 snapshots initiaux (`draft.md`, `inv.txt`, `run.txt`, `meta_prompt.yaml`), de `batch_plan.yaml`, du schéma 9 colonnes et des transitions atomiques `PENDING` $\to$ `RUNNING_INV` $\to$ `RUNNING_RUN` $\to$ `DONE` / `FAILED` via `update_step_state()`.
+  5. **Validation syntaxique `bash -n` de `run_batch.sh`, `resume=1` & overrides `--log-file` / `--raw-log-file` de `tools/agy_run.py`** : vérification que `bash -n` valide le script généré, que `resume=1` saute les étapes `DONE` et réutilise `<step_dir>/prompt_initio.txt` (sauf `reinv=1`), qu'un échec applique la politique « Zéro Rollback », et que `run_pty_session(..., log_file=..., raw_log_file=...)` écrit dans les chemins personnalisés et injecte le bon `{LOG_FILE}` dans le prompt consolidé.
 
 ---
 
-## 3. Tollgate de Validation & Livrable de Clôture (`run`)
-
-1. **Rédaction du Rapport Unique** :
-   - Écrire le rapport complet dans **`tmp/audit_report_lot17_review_batch_scheduler_and_missions.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_lot17_review_batch_scheduler_and_missions.md -->` / `<!-- VERSION ID: 01 -->`).
-2. **Vérification du Verrou Lecture Seule & Tollgate QA (`4/4 OK`)** :
-   - Vérifier via `git status --porcelain` qu'aucun fichier suivi du dépôt (hors `docs/v1.58/prompt_initio.txt` mis à jour lors de `inv`) n'a été modifié.
-   - Exécuter `python tools/sync_headers.py && make tree && make budget && make check-q` jusqu'à obtenir **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`) et **`Total OVER: 0 | NEAR >= 85%: 0`**.
-3. **Clôture de Session** :
-   - Émettre le bloc final `=== RAPPORT DE CLÔTURE ===` dans `{LOG_FILE}` et à l'écran.
+## 3. Tollgate de Validation & Livrable de Clôture
+1. Exécuter `python tools/sync_headers.py && make tree && make budget && make check-q` jusqu'à obtenir **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`) et **`Total OVER: 0 | NEAR >= 85%: 0`**.
+2. Tester à blanc `make batch-plan ids="01,02"` (en s'assurant que l'arbre Git est propre ou via un test dédié, vérifier la création de `data/batches/ISO_*_lot1/`, la validation syntaxique `bash -n data/batches/ISO_*_lot1/run_batch.sh` et la lecture DuckDB/PyArrow des 9 colonnes de `batch_state.parquet`), puis nettoyer impérativement ce répertoire de test (`rm -rf data/batches/ISO_*_lot1`) avant la clôture.
+3. Exécuter `make capsule-inspect` sur la dernière Time Capsule disponible pour confirmer l'intégrité du dépôt.
+4. Rédiger le rapport d'exécution complet dans **`tmp/audit_report_lot18_implement_batch_scheduler_and_missions.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_lot18_implement_batch_scheduler_and_missions.md -->` / `<!-- VERSION ID: 01 -->`) et émettre le bloc final `=== RAPPORT DE CLÔTURE ===`.
 ================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 
 ================================================================================
-🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — LOT 18, LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
 ================================================================================
 Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes et le contrôle QA global (`4/4 OK`) :
 
 | OM | Périmètre | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Livrable de Clôture |
 | :--- | :--- | :--- | :--- | :--- |
+| **`lot18_implement_batch_scheduler_and_missions`** | `tools/batch_scheduler.py` (CREATE) + `tools/agy_run.py` + `Makefile` + `makefiles/01_pipeline_devex.mk` + `tools/mixins/export_codebase/mixin_tree_walker.py` + `tools/mixins/export_codebase/mixin_pattern_matcher.py` + `tools/mixins/audit_workspace/mixin_line_header_auditor.py` + `tools/mixins/audit_workspace/mixin_stem_ast_auditor.py` + `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py` + `docs/v1.58/yaml/specs/tool/TOOL_DEVEX_04.yaml` + `docs/missions/01..12_*.md` + `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` (CREATE) | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="TOOL_DEVEX_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | Dry-run `make batch-plan ids="01,02"` (`bash -n` + nettoyage) + `make capsule-inspect` + `tmp/audit_report_lot18_implement_batch_scheduler_and_missions.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`lot17_review_batch_scheduler_and_missions`** | Audit Architectural du Planificateur de Batch (`make batch-plan` / `make batch-run`) & Normalisation des 12 Missions Récurrentes (`docs/missions/01..12_*.md`) — **Lecture seule (Zéro modification de code)** | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="TOOL_DEVEX_04 or TOOL_DEVEX_06 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `tmp/audit_report_lot17_review_batch_scheduler_and_missions.md` (`make check-q` `4/4 OK`, zéro modification du code source ni de `docs/missions/*.md`) |
 | **`lot16_zero_defaults_dead_code_and_fractal_relief`** | `main.py` + `config/ini/00_global.ini` + `core/filters.py` (DELETE) + `core/base_processor.py` + `core/engine.py` + `core/telemetry_docker.py` + `core/logic_*.py` + `core/mixins/` + `core/utils/` + `core/sql/**/*.sql` + `executors/base_executor.py` + `executors/mixins/base_executor/mixin_upstream_files.py` + `executors/exec_*.py` + `tools/` + `tests/` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="GLOBAL_ARC_25 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or GLOBAL_ARC_45 or GLOBAL_ARC_48 or GLOBAL_ARC_51 or REG_VAL_05 or REG_VAL_07 or REG_VAL_08 or REG_VAL_09 or TOOL_DEVEX_04 or TOOL_DEVEX_06"` | `make activate aliases="0-100" toi="uccle_churchill" dataset="uccle_churchill" && make etl` + `make capsule-inspect` + `make sql-probe` + `tmp/audit_report_lot16_zero_defaults_dead_code_and_fractal_relief.md` |
 | **`lot15_parquet_telemetry_and_metaprompt`** | `config/contracts/contract_telemetry.yaml` + `core/parquet_contracts.py` + `core/utils/logging/parquet_telemetry_sink.py` + `core/utils/logging/` + `core/utils/utils_logging_cli.py` + `core/telemetry_docker.py` + `core/utils/dag/dag_dispatcher_runner.py` + `tools/inspect_capsule.py` + `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py` + `makefiles/03_qa_release.mk` + `meta_prompt.yaml` + `docs/prompts/` + `docs/v1.58/yaml/specs/` + `tests/` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="GLOBAL_ARC_46 or TOOL_DEVEX_06 or TOOL_DEVEX_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or GLOBAL_ARC_35"` | `make activate aliases="0-100" toi="uccle_churchill" dataset="uccle_churchill" && make etl` + `make capsule-inspect` + `make capsule-inspect stage=route_valhalla_sparse_res11 logs=1` + `tmp/audit_report_lot15_parquet_telemetry_and_metaprompt.md` |

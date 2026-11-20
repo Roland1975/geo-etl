@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_stem_ast_auditor.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import ast
 import csv
@@ -164,7 +164,7 @@ class StemAstAuditorMixin:
                 spec_ids.add(sp_id)
                 if not req_keys.issubset(sp.keys()) or "business_logic" in sp or str(sp.get("test_binding", "N/A")).strip().upper() == "N/A":
                     issues.append(f"{sf.name} [{sp_id}]: invalid spec schema or test_binding=N/A")
-        for base in ("config", "core", "executors", "tools", "tests", f"docs/{ver}/yaml", "docs/guides"):
+        for base in ("config", "core", "executors", "tools", "tests", f"docs/{ver}/yaml", "docs/guides", "docs/missions"):
             bp = root_dir / base
             if bp.exists():
                 for f in sorted(bp.rglob("*")):

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # tools/agy_run.py
-# VERSION ID: 12
+# VERSION ID: 13
 """Non-interactive PTY runner for Antigravity CLI (`agy --dangerously-skip-permissions`)."""
 
 import argparse, fcntl, os, pty, re, select, shutil, signal, struct, subprocess, sys, termios, time
@@ -130,7 +130,7 @@ def _capture_and_close_usage(master_fd: int, proc: subprocess.Popen[bytes], idle
         _write_all(master_fd, b"\x1b"); _read_until_prompt_ready(master_fd, proc, idle_timeout, max_timeout, raw_handle=raw_handle, wait_full_silence=True, settle_silence=0.8)
     return raw_usage.strip()
 
-def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, root_dir: Path = Path("."), agy_cmd: Optional[List[str]] = None, idle_timeout: Optional[float] = None, max_timeout: Optional[float] = None, model: str = DEFAULT_AGY_MODEL, effort: Optional[str] = None) -> Path:
+def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, root_dir: Path = Path("."), agy_cmd: Optional[List[str]] = None, idle_timeout: Optional[float] = None, max_timeout: Optional[float] = None, model: str = DEFAULT_AGY_MODEL, effort: Optional[str] = None, log_file: Optional[Path] = None, raw_log_file: Optional[Path] = None) -> Path:
     install_sighup_shield(); clean_slug = om_slug.strip()
     if not clean_slug: raise ValueError("[TOOL-DEVEX-04] --om slug must not be empty.")
     eff_idle, eff_max = resolve_idle_timeout(idle_timeout), resolve_max_timeout(max_timeout)
@@ -138,8 +138,12 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     version, session_start_epoch = detect_latest_version(root_dir / "docs"), time.time()
     sync_repo_tree(root_dir=root_dir, version=version); (root_dir / "tmp/agy_logs").mkdir(parents=True, exist_ok=True)
     stem_rel = f"tmp/agy_logs/v{version}_{clean_slug}_{mode}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-    log_rel, raw_rel = f"{stem_rel}.thinking.log", f"{stem_rel}.raw.log"
-    log_path, raw_log_path = root_dir / log_rel, root_dir / raw_rel
+    log_path = (log_file if log_file.is_absolute() else root_dir / log_file) if log_file is not None else (root_dir / f"{stem_rel}.thinking.log")
+    raw_log_path = (raw_log_file if raw_log_file.is_absolute() else root_dir / raw_log_file) if raw_log_file is not None else (root_dir / f"{stem_rel}.raw.log")
+    log_path.parent.mkdir(parents=True, exist_ok=True); raw_log_path.parent.mkdir(parents=True, exist_ok=True)
+    root_res = root_dir.resolve()
+    log_rel = log_path.resolve().relative_to(root_res).as_posix() if log_path.resolve().is_relative_to(root_res) else log_path.as_posix()
+    raw_rel = raw_log_path.resolve().relative_to(root_res).as_posix() if raw_log_path.resolve().is_relative_to(root_res) else raw_log_path.as_posix()
     prompt_text = build_consolidated_prompt(mode, version, clean_slug, log_rel, draft_file=draft_file, prompts_dir=root_dir / "docs/prompts")
     start_wall, master_fd, slave_fd = time.monotonic(), *pty.openpty()
     fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 160, 0, 0))
@@ -183,11 +187,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), help="Reasoning effort override.")
     parser.add_argument("--timeout", default=None, type=float, help="Global safety timeout in seconds (overrides AGY_TIMEOUT, default: 14400.0).")
     parser.add_argument("--idle-timeout", default=None, type=float, help="Inactivity timeout in seconds (overrides AGY_IDLE_TIMEOUT, default: 1800.0).")
+    parser.add_argument("--log-file", default=None, type=str, help="Custom thinking log file path override.")
+    parser.add_argument("--raw-log-file", default=None, type=str, help="Custom raw PTY log file path override.")
     return parser
 
 def main(argv: Optional[List[str]] = None) -> int:
     install_sighup_shield(); args = build_arg_parser().parse_args(argv)
-    run_pty_session(args.mode, args.om, Path(args.draft_file) if args.draft_file else None, idle_timeout=args.idle_timeout, max_timeout=args.timeout, model=args.model, effort=args.effort)
+    run_pty_session(args.mode, args.om, Path(args.draft_file) if args.draft_file else None, idle_timeout=args.idle_timeout, max_timeout=args.timeout, model=args.model, effort=args.effort, log_file=Path(args.log_file) if args.log_file else None, raw_log_file=Path(args.raw_log_file) if args.raw_log_file else None)
     return 0
 
 if __name__ == "__main__":

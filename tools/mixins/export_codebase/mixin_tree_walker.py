@@ -1,5 +1,5 @@
 # tools/mixins/export_codebase/mixin_tree_walker.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import ast
 import os
@@ -26,13 +26,13 @@ class ExportTreeWalkerMixin:
             dirs[:] = [d for d in dirs if d not in EXCLUDED_DIRS]
             if rel_root.startswith("docs"):
                 parts = rel_root.split(os.sep)
-                if (len(parts) >= 2 and parts[1] not in (version, "guides", "prompts")) or (len(parts) >= 3 and parts[1] == version and parts[2] not in ["yaml"]):
+                if (len(parts) >= 2 and parts[1] not in (version, "guides", "prompts", "missions")) or (len(parts) >= 3 and parts[1] == version and parts[2] not in ["yaml"]):
                     continue
             for file in files:
                 if file in EXCLUDED_FILES or any(file.endswith(ext) for ext in EXCLUDED_EXTS):
                     continue
                 rel_path = os.path.join(rel_root, file).replace("\\", "/").lstrip("/")
-                if (rel_path.startswith(f"docs/{version}/") and not (rel_path.endswith(".yaml") or rel_path.endswith("prompt_initio.txt"))) or (rel_path.startswith("docs/guides/") and not rel_path.endswith(".md")) or (rel_path.startswith("docs/prompts/") and not rel_path.endswith(".txt")):
+                if (rel_path.startswith(f"docs/{version}/") and not (rel_path.endswith(".yaml") or rel_path.endswith("prompt_initio.txt"))) or (rel_path.startswith("docs/guides/") and not rel_path.endswith(".md")) or (rel_path.startswith("docs/prompts/") and not rel_path.endswith(".txt")) or (rel_path.startswith("docs/missions/") and not rel_path.endswith(".md")):
                     continue
                 all_files.append(rel_path)
         return sorted(all_files)

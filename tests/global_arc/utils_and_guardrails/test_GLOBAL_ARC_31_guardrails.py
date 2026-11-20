@@ -1,5 +1,5 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py
-# VERSION ID: 17
+# VERSION ID: 18
 
 import ast
 from pathlib import Path
@@ -103,6 +103,7 @@ class TestGlobalArc31Guardrails(BaseGeoETLTest):
             + sorted(Path("config/csv").glob("*.csv"))
             + sorted(Path("override").glob("*.ini")) + sorted(Path("tools/templates").glob("*.j2"))
             + sorted(Path("tools").glob("*.sh")) + sorted(Path("docs/guides").glob("*.md"))
+            + sorted(Path("docs/missions").glob("*.md"))
             + [Path(r) for r in ("Dockerfile", "Makefile", "docker-compose.yml", "requirements.txt", "README.md", "meta_prompt.yaml") if Path(r).exists()]
             + sorted(Path(f"docs/{latest_ver}/yaml").rglob("*.yaml"))
         )

@@ -1,5 +1,5 @@
 # tools/mixins/export_codebase/mixin_pattern_matcher.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import fnmatch
 from pathlib import Path
@@ -16,6 +16,7 @@ DEFAULT_STATIC_EXCLUSIONS: List[str] = [
     "tools/templates/*",
     "README.md",
     "docs/guides/*",
+    "docs/missions/*",
 ]
 
 

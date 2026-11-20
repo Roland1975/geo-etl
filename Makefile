@@ -1,14 +1,15 @@
 # Makefile
-# VERSION ID: 34
+# VERSION ID: 35
 
 tree ?= 0
 
 DOCKER_ENV := $(wildcard /.dockerenv)
 
 ifeq ($(DOCKER_ENV),)
-	EXEC_PY := docker exec -it geo-etl python
+	DOCKER_TTY := $(shell [ -t 0 ] && echo "-it" || echo "-i")
+	EXEC_PY := docker exec $(DOCKER_TTY) geo-etl python
 	EXEC_PY_HEADLESS := docker exec -i geo-etl python
-	EXEC_SH := docker exec -it geo-etl bash -c
+	EXEC_SH := docker exec $(DOCKER_TTY) geo-etl bash -c
 	COMPOSE := docker compose
 	ROOT_DIR := $(PWD)
 else

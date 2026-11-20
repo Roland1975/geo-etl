@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_line_header_auditor.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import os
 from pathlib import Path
@@ -103,6 +103,7 @@ class LineHeaderAuditorMixin:
             + (sorted((root_dir / "tools/templates").glob("*.j2")) if (root_dir / "tools/templates").exists() else [])
             + (sorted((root_dir / "tools").glob("*.sh")) if (root_dir / "tools").exists() else [])
             + (sorted((root_dir / "docs/guides").glob("*.md")) if (root_dir / "docs/guides").exists() else [])
+            + (sorted((root_dir / "docs/missions").glob("*.md")) if (root_dir / "docs/missions").exists() else [])
             + [
                 root_dir / r
                 for r in ("Dockerfile", "Makefile", "docker-compose.yml", "requirements.txt", "README.md", "meta_prompt.yaml")

@@ -1,5 +1,5 @@
 # .gitignore
-# VERSION ID: 02
+# VERSION ID: 03
 
 # Environnements virtuels
 #.env
@@ -59,3 +59,6 @@ docs/*/*
 # 8. On force la conservation des templates de prompts CLI non-interactifs
 !docs/prompts/inv.txt
 !docs/prompts/run.txt
+
+# 9. Autoriser les demandes génériques de batch
+!docs/missions/*.md

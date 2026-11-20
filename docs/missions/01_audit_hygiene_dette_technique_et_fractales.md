@@ -1,0 +1,34 @@
+# docs/missions/01_audit_hygiene_dette_technique_et_fractales.md
+# VERSION ID: 01
+# Demande Récurrente 01 — Audit d'Hygiène, Dette Technique, Fail-Fast INI & Relief Fractal
+
+## Contexte & Objectif
+Effectuer une passe périodique d'assainissement sur l'ensemble du code source (`main.py`, `config/`, `core/`, `executors/`, `tools/`, `tests/`) afin d'éliminer toute dette technique, valeur de repli silencieuse, code mort, duplication ou approche du seuil d'alerte fractal (`NEAR >= 85%`), sans jamais fusionner de micro-fichiers existants (`ORGANIC_IN_PLACE_GROWTH_NO_MERGE`).
+
+## Garde-Fous Méthodologiques Obligatoires
+- **`[META-BUDGET-PREFLIGHT]`** : Lire `tmp/repo_tree.txt` en une seule passe complète dès l'ouverture de session et exécuter `make budget` pour localiser immédiatement les compteurs `[NL/MAXL | def=N/MAX]`.
+- **`PRIMARY_KEY_ID_NOMENCLATURE`** : Désigner chaque étape du DAG exclusivement par son `stage_id` immuable (interdiction absolue de `idx`, `alias_XX__*` ou `step_X`).
+- **`[GLOBAL-ARC-25]` & `[GLOBAL-ARC-27]`** : Interdiction absolue de `config.get('clé', 'defaut')`, des commentaires en ligne dans `config/ini/*.ini` et des exceptions non taguées ou `raise` nus.
+
+## Périmètre d'Inspection & Actions
+1. **Zéro Valeur par Défaut Cachée & Conformité INI (`[GLOBAL-ARC-14]` / `[GLOBAL-ARC-25]`)** :
+   - Inspecter `main.py`, `config/`, `core/`, `executors/` et `tools/` (en croisant avec `FORBIDDEN_DEFAULT_SIGNATURES` dans `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py`) pour traquer tout contournement de configuration : `if "k" in config else <default>`, `getattr(..., <default>)`, `os.environ.get(...)` non autorisé ou arguments par défaut cachant une clé `.ini` dans les constructeurs et méthodes métier.
+   - Rapatrier toute constante ou seuil implicite dans le fichier `config/ini/<stage_id>.ini` (ou `config/ini/00_global.ini`) avec un commentaire descriptif `; [TAG]` sur la ligne précédente (zéro commentaire en ligne), déclarer la clé dans `docs/v${VERSION}/yaml/pipeline/<stage_id>.yaml` (`ini_keys`) et imposer l'accès direct `config["<stage_id>.<clé>"]`.
+2. **Élimination du Code Mort, des Imports Orphelins & des Fichiers Résiduels (`[GLOBAL-ARC-31]`)** :
+   - Croiser la carte symbolique AST `tmp/repo_tree.txt`, `tools/audit_workspace.py` (`collect_ast_unused_imports_issues`, `collect_stray_files`) et `mypy` pour identifier et supprimer les fonctions, méthodes, constantes, imports ou fichiers orphelins jamais appelés.
+   - Vérifier que les façades `core/utils/utils_*.py` conservent exactement `0 def` et que chaque micro-module `core/utils/<pkg>/*.py` ou mixin `*/mixins/**/*.py` respecte `1 <= count(def) <= 4` sans `def` imbriqué.
+3. **Factorisation In-Place des Poches de Duplication** :
+   - Identifier les séquences répétées dans `executors/exec_*.py`, `core/logic_*.py` et `core/mixins/` et les factoriser *in-place* dans `BaseExecutor`, `BaseProcessor`, `BaseMapReduceProcessor` ou les mixins orthogonaux existants (sans fusionner de micro-fichiers ni créer de sous-package hors `EXPECTED_MIXIN_SUBDIRS`).
+4. **Relief Fractal Préventif à Iso-Sémantique (`make budget`, `NEAR >= 85%`)** :
+   - Exécuter `python tools/audit_fractal.py --all` pour lister tous les fichiers en zone `NEAR >= 85%` (ou `delta >= -10`) :
+     - `PROD` : maintenir `<= 297/350L` ;
+     - `SQL` : maintenir `<= 101/120L` (compaction *in-place* des requêtes `core/sql/<stage_id>/*.sql` à iso-sémantique, **sans jamais renommer ni découper** les fichiers `.sql` existants référencés par les processeurs, les tests ou `tools/sql_probe.py`) ;
+     - `TOOL` et `TEST` : maintenir `<= 212/250L` ;
+     - `INI` : maintenir `<= 118/140L` ;
+     - `YAML_SPEC` : maintenir `<= 38/45L`.
+
+## Tollgate de Validation & Livrable
+1. Exécuter `python tools/sync_headers.py && make tree && make budget && make check-q` jusqu'à obtenir **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`) et **`Total OVER: 0 | NEAR >= 85%: 0`**.
+2. Si au moins un fichier `core/sql/**/*.sql` ou `core/udfs/*.py` a été compacté, valider les plans d'exécution via `make sql-probe` (`[META-DRY-BENCHMARK]`).
+3. Si le code d'exécution du pipeline (`main.py`, `core/`, `executors/`, `config/ini/`) a été modifié, exécuter le smoke-run officiel `make activate aliases="0-100" toi=uccle_churchill dataset=uccle_churchill && make etl` suivi de `make capsule-inspect`.
+4. Rédiger le rapport complet dans `tmp/audit_report_<om_slug>.md` (avec en-tête 2 lignes `<!-- tmp/audit_report_<om_slug>.md -->` / `<!-- VERSION ID: 01 -->`).

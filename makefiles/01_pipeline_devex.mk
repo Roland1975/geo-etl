@@ -1,7 +1,7 @@
 # makefiles/01_pipeline_devex.mk
-# VERSION ID: 12
+# VERSION ID: 13
 
-.PHONY: etl activate view night-audit om-agy agy-inv agy-run agy-tail agy-stop
+.PHONY: etl activate view night-audit om-agy agy-inv agy-run agy-tail agy-stop batch-plan batch-run batch-tail
 
 etl:
 	@echo "=================================================="
@@ -84,15 +84,15 @@ om-agy:
 # ==============================================================================
 agy-inv:
 	@if [ -z "$(om)" ] || [ -z "$(draft)" ]; then \
-		echo "❌ Usage: make agy-inv om=<om_slug> draft=<path_to_draft> [bg=1] [model=gemini-4-argon-high] [effort=high] [timeout=14400] [idle_timeout=1800]"; exit 1; \
+		echo "❌ Usage: make agy-inv om=<om_slug> draft=<path_to_draft> [bg=1] [model=gemini-4-argon-high] [effort=high] [timeout=14400] [idle_timeout=1800] [log_file=...] [raw_log_file=...]"; exit 1; \
 	fi
-	@$(if $(filter 1,$(bg)),mkdir -p tmp/agy_logs && nohup python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) </dev/null >/dev/null 2>&1 & PID=$$!; echo "$$PID" > tmp/agy_logs/agy_active.pid; echo "🚀 [AGY-INV BG] Detached PID=$$PID (tmp/agy_logs/agy_active.pid) | Follow: make agy-tail | Stop: make agy-stop",python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",))
+	@$(if $(filter 1,$(bg)),mkdir -p tmp/agy_logs && nohup python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",) </dev/null >/dev/null 2>&1 & PID=$$!; echo "$$PID" > tmp/agy_logs/agy_active.pid; echo "🚀 [AGY-INV BG] Detached PID=$$PID (tmp/agy_logs/agy_active.pid) | Follow: make agy-tail | Stop: make agy-stop",python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",))
 
 agy-run:
 	@if [ -z "$(om)" ]; then \
-		echo "❌ Usage: make agy-run om=<om_slug> [bg=1] [model=gemini-4-argon-high] [effort=high] [timeout=14400] [idle_timeout=1800]"; exit 1; \
+		echo "❌ Usage: make agy-run om=<om_slug> [bg=1] [model=gemini-4-argon-high] [effort=high] [timeout=14400] [idle_timeout=1800] [log_file=...] [raw_log_file=...]"; exit 1; \
 	fi
-	@$(if $(filter 1,$(bg)),mkdir -p tmp/agy_logs && nohup python3 tools/agy_run.py run --om "$(om)" $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) </dev/null >/dev/null 2>&1 & PID=$$!; echo "$$PID" > tmp/agy_logs/agy_active.pid; echo "🚀 [AGY-RUN BG] Detached PID=$$PID (tmp/agy_logs/agy_active.pid) | Follow: make agy-tail | Stop: make agy-stop",python3 tools/agy_run.py run --om "$(om)" $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",))
+	@$(if $(filter 1,$(bg)),mkdir -p tmp/agy_logs && nohup python3 tools/agy_run.py run --om "$(om)" $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",) </dev/null >/dev/null 2>&1 & PID=$$!; echo "$$PID" > tmp/agy_logs/agy_active.pid; echo "🚀 [AGY-RUN BG] Detached PID=$$PID (tmp/agy_logs/agy_active.pid) | Follow: make agy-tail | Stop: make agy-stop",python3 tools/agy_run.py run --om "$(om)" $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",))
 
 agy-tail:
 	@if [ -f tmp/agy_logs/agy_active.pid ]; then \
@@ -129,3 +129,33 @@ agy-stop:
 		rm -f tmp/agy_logs/agy_active.pid; \
 		echo "⚪ No active AGY runner PID file (tmp/agy_logs/agy_active.pid)."; \
 	fi
+
+batch-plan:
+	@if [ -z "$(ids)" ]; then \
+		echo "❌ Usage: make batch-plan ids=\"01,02\" [lot=<N>]"; exit 1; \
+	fi
+	@python3 tools/batch_scheduler.py plan --ids "$(ids)" $(if $(lot),--lot "$(lot)",)
+
+batch-run:
+	@if [ -z "$(id)" ]; then \
+		echo "❌ Usage: make batch-run id=<batch_id_or_path> [resume=1] [reinv=1] [bg=1]"; exit 1; \
+	fi
+	@python3 tools/batch_scheduler.py run --id "$(id)" $(if $(filter 1,$(resume)),--resume,) $(if $(filter 1,$(reinv)),--reinv,) $(if $(filter 1,$(bg)),--bg,)
+
+batch-tail:
+	@if [ -f data/batches/batch_active.pid ]; then \
+		PID=$$(cat data/batches/batch_active.pid 2>/dev/null | tr -d '[:space:]'); \
+		if [ -n "$$PID" ] && kill -0 "$$PID" 2>/dev/null; then \
+			echo "🟢 [BATCH STATUS] Active batch runner PID=$$PID (RUNNING)"; \
+		else \
+			echo "⚪ [BATCH STATUS] Last recorded PID=$$PID (FINISHED / NOT RUNNING)"; \
+		fi; \
+	else \
+		echo "⚪ [BATCH STATUS] No data/batches/batch_active.pid file found"; \
+	fi; \
+	LATEST=$$(ls -1t data/batches/ISO_*/batch_master.log 2>/dev/null | head -n 1); \
+	if [ -z "$$LATEST" ]; then \
+		echo "❌ No batch_master.log found in data/batches/ISO_*/batch_master.log"; exit 1; \
+	fi; \
+	echo "📡 Tailing latest batch_master.log: $$LATEST (Ctrl+C detaches tail without stopping batch)"; \
+	tail -f "$$LATEST"
