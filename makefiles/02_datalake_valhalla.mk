@@ -1,5 +1,7 @@
 # makefiles/02_datalake_valhalla.mk
-# VERSION ID: 04
+# VERSION ID: 05
+
+.PHONY: fetch-overture audit-overture prep-transit check-valhalla clean-valhalla build-config build-support build-tiles build-extract build-transit build-extract-transit build-valhalla start-valhalla
 
 fetch-overture:
 	@echo "=================================================="

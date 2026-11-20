@@ -1,5 +1,5 @@
 # tools/inspect_capsule.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import argparse
 from pathlib import Path
@@ -13,6 +13,10 @@ from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
 
 _ALERT_LINE_RE = re.compile(r"\[WARN|\[FAIL|\[ERROR|\bVIOLATION\b|\bALERT\b|\bDEAD_ZERO_COL=(?!0\b)\d+|❌|⚠️|\|\s*(?:WARN|FAIL|ERROR)\s*\|")
+_CAPSULE_REQUIRED_ARTIFACTS = (
+    "dag_routing_audit.txt", "yaml/pipeline.yaml", "yaml/specs.yaml", "yaml/parquet_contracts.yaml",
+    "html/pipeline.html", "html/specs.html", "html/parquet_contracts.html", "html/configuration.html", "html/README.html", "md/README.md",
+)
 
 
 class InspectCapsuleTool(BaseCLITool):
@@ -110,6 +114,10 @@ class InspectCapsuleTool(BaseCLITool):
             for tf in txt_targets if "audit_samples_" not in tf.name
             for ln in tf.read_text(encoding="utf-8", errors="replace").splitlines() if _ALERT_LINE_RE.search(ln)
         ]
+        if not stage_filter and (run_dir / "settings.ini").is_file():
+            for rel_art in _CAPSULE_REQUIRED_ARTIFACTS:
+                if not (run_dir / rel_art).is_file():
+                    ascii_alerts.append(f"[WARN-CAPSULE-ARTIFACT-MISSING] [GLOBAL-ARC-4] Missing {rel_art}")
         return r4_rows, ascii_alerts
 
     def compare_capsules(self, run_dir: Path, ref_dir: Path, stage_filter: Optional[str] = None) -> List[Tuple[str, ...]]:
@@ -135,6 +143,11 @@ class InspectCapsuleTool(BaseCLITool):
         compare_override: Optional[str] = None, runs_base_dir: Path = Path("data/runs"), include_logs: bool = False,
     ) -> Dict[str, Any]:
         run_dir = self.resolve_run_dir(run_override, runs_base_dir=runs_base_dir)
+        if stage_filter and stage_filter.strip():
+            clean_stg = stage_filter.strip()
+            known_ids = {s if isinstance(s, str) else str(s["id"]) for s in self.config["dag.execution_order"]}
+            if clean_stg not in known_ids and not any(clean_stg in d.name for d in run_dir.iterdir() if d.is_dir()):
+                raise ValueError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] Unknown DAG stage filter: '{stage_filter}'.")
         r1_rows, r2_rows, anomalies, event_rows = self.inspect_telemetry_parquets(run_dir, stage_filter=stage_filter, include_logs=include_logs)
         r4_rows, ascii_alerts = self.inspect_parquets_and_reports(run_dir, stage_filter=stage_filter)
         comp_rows = self.compare_capsules(run_dir, self.resolve_run_dir(compare_override, runs_base_dir=runs_base_dir), stage_filter=stage_filter) if (compare_override and compare_override.strip()) else []

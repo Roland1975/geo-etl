@@ -1,5 +1,5 @@
 # tools/mixins/generate_docs/mixin_doc_renderer.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
 from pathlib import Path
@@ -22,6 +22,8 @@ class DocRendererMixin:
         root_dir: Path = Path("."),
         refresh_yaml: bool = False,
     ) -> None:
+        if not str(version).strip().startswith("v"):
+            raise ValueError(f"[GLOBAL-ARC-4] [GLOBAL-ARC-27] Invalid documentation version '{version}'.")
         yaml_dir, html_dir, md_out_dir = run_dir / "yaml", run_dir / "html", run_dir / "md"
         tpl_dir = (
             (root_dir / "tools/templates")
@@ -29,8 +31,9 @@ class DocRendererMixin:
             else Path("tools/templates")
         )
         if not tpl_dir.exists():
-            logger.error(f"[GLOBAL-ARC-27] Required directory {tpl_dir.as_posix()} does not exist.")
-            return
+            raise FileNotFoundError(
+                f"[GLOBAL-ARC-4] [GLOBAL-ARC-27] Required templates directory {tpl_dir.as_posix()} does not exist."
+            )
         if refresh_yaml:
             cls._populate_yaml_capsule(run_dir, version, root_dir)
         html_dir.mkdir(parents=True, exist_ok=True)

@@ -1,7 +1,8 @@
 # tests/reg/wide_tables/test_REG_WIDE_01_wide_res12_and_query.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import h3
+import pytest
 
 from core.logic_wide_query import WideTableQueryEngine
 from core.parquet_contracts import ParquetContractValidator
@@ -15,7 +16,7 @@ from tests.reg.wide_tables.mixin_wide_tables import WideTablesSuiteMixin
 
 class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
     """
-    [REG-WIDE-01], [GLOBAL-ARC-36], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Validates Stage 52
+    [REG-WIDE-01], [GLOBAL-ARC-34], [GLOBAL-ARC-36], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Validates Stage 52
     (build_wide_feature_table_res12 driven by wide_isochrone_tuples_cfg.csv) and WideTableQueryEngine.
     """
 
@@ -110,6 +111,14 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
             f"read_parquet('{pq_bool.as_posix()}')", [4.350, 50.810, 4.360, 50.815], ["has_route_tram", "has_bld_residential__house"]
         )
         assert poly_res.num_rows == 1
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-34\]"):
+            qe.query_by_isochrone(f"read_parquet('{pq_bool.as_posix()}')", f"read_parquet('{(bp_dir / 'res12_tt_edges.parquet').as_posix()}')", c12, "invalid_mode", 5)
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-34\]"):
+            qe.query_by_isochrone(f"read_parquet('{pq_bool.as_posix()}')", f"read_parquet('{(bp_dir / 'res12_tt_edges.parquet').as_posix()}')", c12, "pedestrian", 0)
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-34\]"):
+            qe.query_by_isochrone(f"read_parquet('{pq_bool.as_posix()}')", f"read_parquet('{(bp_dir / 'res12_tt_edges.parquet').as_posix()}')", "not_hex", "pedestrian", 5)
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-34\]"):
+            qe.query_by_polygon(f"read_parquet('{pq_bool.as_posix()}')", [4.360, 50.815, 4.350, 50.810])
         cnt_row = self.db.execute(
             f"SELECT poi_pharmacy_and_drug_store__pharmacy_5m_auto_count, "
             f"poi_pharmacy_and_drug_store__pharmacy_10m_auto_count, "

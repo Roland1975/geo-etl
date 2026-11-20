@@ -1,5 +1,5 @@
 # core/utils/time_capsule/capsule_artifact_freezer.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import configparser
 import logging
@@ -109,11 +109,19 @@ def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str) ->
             "configuration.html",
             "README.html",
         ]
+        expected_mds: List[str] = ["README.md"] if Path("README.md").exists() else []
         guides_dir = Path("docs/guides")
         if guides_dir.exists():
-            expected_htmls.extend([f"{g.stem}.html" for g in sorted(guides_dir.glob("*.md"))])
+            guide_mds = sorted(guides_dir.glob("*.md"))
+            expected_htmls.extend([f"{g.stem}.html" for g in guide_mds])
+            expected_mds.extend([g.name for g in guide_mds])
         for expected in expected_htmls:
             if not (run_dir / "html" / expected).exists():
                 raise FileNotFoundError(
                     f"[GLOBAL-ARC-4] Time Capsule Error: La documentation HTML obligatoire '{expected}' n'a pas été générée."
+                )
+        for expected_md in expected_mds:
+            if not (run_dir / "md" / expected_md).exists():
+                raise FileNotFoundError(
+                    f"[GLOBAL-ARC-4] Time Capsule Error: La source Markdown obligatoire '{expected_md}' n'a pas été figée."
                 )

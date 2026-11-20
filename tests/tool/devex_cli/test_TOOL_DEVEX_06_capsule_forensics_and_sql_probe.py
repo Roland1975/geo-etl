@@ -1,5 +1,5 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import logging
 from pathlib import Path
@@ -76,6 +76,8 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
             tool = InspectCapsuleTool(root_dir=self.tmp_path)
             with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-06\]"):
                 tool.resolve_run_dir("ISO_NONEXISTENT", runs_base_dir=runs_root)
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\]"):
+                tool.execute(run_override=run_new.name, stage_filter="unknown_stage", runs_base_dir=runs_root)
 
             res_ok = tool.execute(
                 run_override=run_new.name,
@@ -156,14 +158,19 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
 
         sql_probe = SqlProbeTool(root_dir=Path("."))
         assert sql_probe.audit_static_sql_joins() == []
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\]"):
+            sql_probe.probe_sql_explain(stage_id="unknown_stage")
+        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-06\]"):
+            sql_probe.probe_sql_explain(sql_path=self.tmp_path / "missing.sql")
         bad_sql = self.tmp_path / "01_unify_targets_and_blocks.sql"
         bad_sql.write_text("SELECT * FROM a CROSS JOIN b;", encoding="utf-8")
         bad_violations = sql_probe.audit_static_sql_joins([bad_sql])
         assert len(bad_violations) == 2 and all("[GLOBAL-ARC-51]" in v for v in bad_violations)
-        summaries, plan_violations = sql_probe.probe_sql_explain(
-            stage_id="route_valhalla_sparse_res11", run_override=run_new.name, sample_blocks=2
-        )
-        assert len(summaries) >= 1 and plan_violations == []
+        for stg in ("route_valhalla_sparse_res11", "compute_tt_matrix_res12", "prep_origins_res11", "build_road_magnets_res12", "build_division_store"):
+            summaries, plan_violations = sql_probe.probe_sql_explain(
+                stage_id=stg, run_override=run_new.name, sample_blocks=2
+            )
+            assert len(summaries) >= 1 and plan_violations == []
 
         all_rows = run_fractal_audit(root_dir=Path("."), include_all=True)
         assert len(all_rows) >= 400 and all(r[6] == "OK" and "/" in r[7] for r in all_rows)

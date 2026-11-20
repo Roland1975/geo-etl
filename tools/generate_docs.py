@@ -1,5 +1,5 @@
 # tools/generate_docs.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import argparse
 import logging
@@ -53,11 +53,12 @@ def generate_html_docs(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="GEO ETL - Docs Generator")
-    parser.add_argument("version", type=str)
+    parser.add_argument("version", type=str, nargs="?", default=None)
     parser.add_argument("--run-dir", type=str, required=True)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="\033[96m%(levelname)s:\033[0m %(message)s")
-    generate_html_docs(Path(args.run_dir), args.version, refresh_yaml=True)
+    resolved_ver = (args.version or "").strip() or GenerateDocsTool().get_latest_version()
+    generate_html_docs(Path(args.run_dir), resolved_ver, refresh_yaml=True)
 
 
 __all__ = [

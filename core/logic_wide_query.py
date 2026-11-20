@@ -1,5 +1,5 @@
 # core/logic_wide_query.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 import logging
 import re
@@ -14,11 +14,12 @@ from core.udfs.udfs_h3_indexing import _h3_polygon_wkb_to_cells_udf
 
 logger = logging.getLogger(__name__)
 _SAFE_COL_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+_VALID_COSTING_MODES = ("pedestrian", "bicycle", "transit", "auto")
 
 
 class WideTableQueryEngine(BaseProcessor):
     """
-    [REG-WIDE-01], [GLOBAL-ARC-31] & [GLOBAL-ARC-50] Analytical Query Engine over
+    [REG-WIDE-01], [GLOBAL-ARC-31], [GLOBAL-ARC-34] & [GLOBAL-ARC-50] Analytical Query Engine over
     Wide Boolean & Count Feature Tables at H3 Resolution 12 and res12_tt_edges.parquet.
     """
     def __init__(
@@ -28,10 +29,19 @@ class WideTableQueryEngine(BaseProcessor):
 
     @staticmethod
     def _parse_h3_int(cell: Union[int, str]) -> int:
+        if isinstance(cell, bool):
+            raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid H3 cell identifier: '{cell}'")
         if isinstance(cell, int):
+            if cell <= 0:
+                raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid H3 cell identifier: '{cell}'")
             return cell
-        clean = cell.strip().lower().removeprefix("0x")
-        return int(clean) if clean.isdigit() else int(clean, 16)
+        clean = str(cell).strip().lower().removeprefix("0x")
+        if not clean or not all(ch in "0123456789abcdef" for ch in clean):
+            raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid H3 cell identifier: '{cell}'")
+        val = int(clean) if clean.isdigit() else int(clean, 16)
+        if val <= 0:
+            raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid H3 cell identifier: '{cell}'")
+        return val
 
     @staticmethod
     def _compile_boolean_where(
@@ -45,7 +55,7 @@ class WideTableQueryEngine(BaseProcessor):
             for col, expected in boolean_filters.items():
                 if not _SAFE_COL_RE.match(col):
                     raise ValueError(
-                        f"[GLOBAL-ARC-27] Unsafe column identifier in boolean filter: '{col}'"
+                        f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Unsafe column identifier in boolean filter: '{col}'"
                     )
                 clauses.append(f"{table_alias}.{col} = {'TRUE' if bool(expected) else 'FALSE'}")
         else:
@@ -54,7 +64,7 @@ class WideTableQueryEngine(BaseProcessor):
                 if clean:
                     if not _SAFE_COL_RE.match(clean):
                         raise ValueError(
-                            f"[GLOBAL-ARC-27] Unsafe column identifier in boolean filter: '{clean}'"
+                            f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Unsafe column identifier in boolean filter: '{clean}'"
                         )
                     clauses.append(f"{table_alias}.{clean} = TRUE")
         return " AND ".join(clauses) if clauses else "1=1"
@@ -69,11 +79,16 @@ class WideTableQueryEngine(BaseProcessor):
         boolean_filters: Optional[Union[Dict[str, bool], Sequence[str]]] = None,
     ) -> pa.Table:
         orig_int = self._parse_h3_int(origin_h3_cell)
+        clean_mode = str(costing).strip().lower()
+        if clean_mode not in _VALID_COSTING_MODES:
+            raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid costing mode: '{costing}'")
+        if int(contour) <= 0:
+            raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid isochrone contour: '{contour}'")
         where_bool = self._compile_boolean_where(boolean_filters, table_alias="w")
         max_sec = int(contour) * 60
         sql = (
             f"WITH reachable AS (SELECT DISTINCT target_res12 FROM {tt_edges_expr} "
-            f"WHERE origin_res12 = {orig_int} AND mode = '{costing}' AND travel_time_sec <= {max_sec}) "
+            f"WHERE origin_res12 = {orig_int} AND mode = '{clean_mode}' AND travel_time_sec <= {max_sec}) "
             f"SELECT w.* FROM {wide_table_expr} w JOIN reachable r ON w.h3_res12 = r.target_res12 "
             f"WHERE {where_bool} ORDER BY w.h3_res12 ASC"
         )
@@ -92,17 +107,27 @@ class WideTableQueryEngine(BaseProcessor):
         join_col = res_col if res_col in cols else ("h3_res12" if "h3_res12" in cols else "h3_res9")
         if isinstance(polygon_wkt_or_bbox, str):
             wkt = polygon_wkt_or_bbox.strip()
-            geom_row = self.conn.execute(f"SELECT ST_AsWKB(ST_GeomFromText('{wkt}'))").fetchone()
+            if not wkt:
+                raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid polygon WKT: '{polygon_wkt_or_bbox}'")
+            try:
+                geom_row = self.conn.execute("SELECT ST_AsWKB(ST_GeomFromText(?))", [wkt]).fetchone()
+            except duckdb.Error as err:
+                logger.error(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid polygon WKT '{wkt}': {err}")
+                raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid polygon WKT: '{polygon_wkt_or_bbox}'") from err
             wkb_bytes = bytes(geom_row[0]) if geom_row and geom_row[0] is not None else None
         else:
-            min_lon, min_lat, max_lon, max_lat = [float(x) for x in polygon_wkt_or_bbox]
+            coords = [float(x) for x in polygon_wkt_or_bbox]
+            if len(coords) != 4 or coords[0] >= coords[2] or coords[1] >= coords[3]:
+                raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid BBOX coordinates: {polygon_wkt_or_bbox}")
+            min_lon, min_lat, max_lon, max_lat = coords
             wkb_bytes = shapely.wkb.dumps(shapely.geometry.box(min_lon, min_lat, max_lon, max_lat))
         target_cells = _h3_polygon_wkb_to_cells_udf(wkb_bytes, res)
         if not target_cells:
             return self.conn.execute(f"SELECT * FROM {wide_table_expr} WHERE 1=0").to_arrow_table()
         where_bool = self._compile_boolean_where(boolean_filters, table_alias="w")
         cells_sql = ", ".join(str(c) for c in target_cells)
+        order_col = "h3_res12" if "h3_res12" in cols else join_col
         return self.conn.execute(
             f"SELECT w.* FROM {wide_table_expr} w "
-            f"WHERE w.{join_col} IN ({cells_sql}) AND ({where_bool}) ORDER BY w.h3_res12 ASC"
+            f"WHERE w.{join_col} IN ({cells_sql}) AND ({where_bool}) ORDER BY w.{order_col} ASC"
         ).to_arrow_table()

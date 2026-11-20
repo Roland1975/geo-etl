@@ -1,5 +1,5 @@
 # makefiles/03_qa_release.mk
-# VERSION ID: 18
+# VERSION ID: 19
 
 tree ?= 0
 
@@ -14,10 +14,19 @@ help:
 	@echo "  make check-q                  : Run 4/4 QA Tollgate (1. WORKSPACE, 2. FRACTAL, 3. MYPY, 4. PYTEST)"
 	@echo "  make budget [files=\"...\"]     : Run fractal & AST def budget check on dirty and NEAR>=85% files"
 	@echo "  make capsule-inspect          : Inspect Time Capsule telemetry_*.parquet, Parquets & ASCII alerts ([run=...] [stage=...] [compare=...] [logs=1])"
-	@echo "  make sql-probe                : Probe static & EXPLAIN (FORMAT JSON) SQL join plans ([stage=...] [sql=...] [sample_blocks=...])"
+	@echo "  make sql-probe                : Probe static & EXPLAIN (FORMAT JSON) SQL join plans ([stage=...|all] [sql=...] [run=...] [sample_blocks=...] [analyze=1])"
 	@echo "  make test [k=\"...\"]           : Run workspace audit, mypy, and pytest (filtered by k)"
+	@echo "  make view [h3=...] [geojson=]: Launch QA GeoJSON Visual Debugger CLI (tools/qa_viewer.py)"
+	@echo "  make doc r=data/runs/ISO_...  : Regenerate Time Capsule HTML & Markdown docs ([v=vX.XX])"
+	@echo "  make fetch-overture           : Fetch Overture Maps Data Lake Parquets ([dataset=...] [lean=1] [all=1])"
+	@echo "  make audit-overture           : Audit raw Overture Data Lake schemas & samples ([release=...] [dataset=...] [samples=...])"
+	@echo "  make prep-transit             : Build multi-operator GTFS Transit Baseline (tools/build_transit_baseline.py)"
 	@echo "  make agy-inv om=... draft=... : Run PTY AGY investigation ([model=gemini-4-argon-high] [effort=high])"
 	@echo "  make agy-run om=...           : Run PTY AGY in-place execution & QA ([model=gemini-4-argon-high])"
+	@echo "  make agy-tail / make agy-stop : Tail live PTY AGY log or terminate active background AGY session"
+	@echo "  make batch-plan ids=\"...\"     : Plan sequential batch capsule ([lot=N] [runs=\"...\"] [model=...])"
+	@echo "  make batch-run [batch=...]    : Launch or resume sequential batch execution ([resume=1] [reinv=1] [bg=0|1])"
+	@echo "  make batch-status / batch-tail: Display ZSTD Parquet batch state table or follow live batch logs"
 	@echo "  make export [options]         : Export codebase or directory tree via tools/export_codebase.py"
 	@echo "                                  Options: [v=vX.XX] [tree=0|1] [all=1] [yaml=1]"
 	@echo "                                           [incl=\"dir1,file2\"] [excl=\"pat1,pat2\"] [out=\"path\"]"
@@ -95,8 +104,8 @@ test:
 	fi
 
 doc:
-	@if [ -z "$(v)" ] || [ -z "$(r)" ]; then echo "❌ Usage : make doc v=vX.XX r=data/runs/ISO_XXXXXX"; exit 1; fi
-	@$(EXEC_PY) tools/generate_docs.py $(v) --run-dir $(r)
+	@if [ -z "$(r)" ]; then echo "❌ Usage : make doc r=data/runs/ISO_XXXXXX [v=vX.XX]"; exit 1; fi
+	@$(EXEC_PY) tools/generate_docs.py $(if $(v),"$(v)",) --run-dir "$(r)"
 
 export:
 	@$(EXEC_PY) tools/export_codebase.py \
