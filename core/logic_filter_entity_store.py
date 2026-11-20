@@ -1,5 +1,5 @@
 # core/logic_filter_entity_store.py
-# VERSION ID: 42
+# VERSION ID: 43
 
 import logging
 from pathlib import Path
@@ -40,20 +40,23 @@ class SemanticFilteringProcessor(
         schema_key, t0 = f"{theme}_{feature_type}", time.time()
         if schema_key == "places_place":
             self._last_places_source_expr = source_expression
-        row_cfg = dict(self.get_filter_cfg().get(schema_key, {}))
+        flt_cfg = self.get_filter_cfg()
+        if schema_key not in flt_cfg:
+            raise KeyError(f"[GLOBAL-ARC-25] Schema '{schema_key}' missing from filter_entity_store_cfg.csv")
+        row_cfg = dict(flt_cfg[schema_key])
         ov_key = f"filter_entity_store.override.{schema_key}"
         if ov_key in self.config and isinstance(self.config[ov_key], dict):
             row_cfg.update({str(k): str(v) for k, v in self.config[ov_key].items()})
         resolved_conf = (
             float(confidence_threshold) if confidence_threshold is not None
-            else float(row_cfg.get("min_confidence") or self.config["filter_entity_store.confidence"])
+            else float(row_cfg["min_confidence"] or self.config["filter_entity_store.confidence"])
         )
-        csv_dedup = int(row_cfg.get("dedup_points_h3_res", 15 if schema_key in ("places_place", "transit_stop", "addresses_address") else 0))
+        csv_dedup = int(row_cfg["dedup_points_h3_res"])
         resolved_dedup_res = int(dedup_h3_resolution) if dedup_h3_resolution is not None else (csv_dedup if csv_dedup > 0 else int(self.config["filter_entity_store.dedup_h3_resolution"]))
         resolved_min_area = float(building_min_area_m2) if building_min_area_m2 is not None else float(self.config["build_entity_store.building_min_area_m2"])
 
         filter_key = f"filter_entity_store.{schema_key}_filter_values"
-        pipe_cats = [c.strip() for c in row_cfg.get("allowed_dim1_pipe", "").split("|") if c.strip()]
+        pipe_cats = [c.strip() for c in row_cfg["allowed_dim1_pipe"].split("|") if c.strip()]
         if categories_filter is not None:
             resolved_cats: Optional[List[str]] = categories_filter
         elif pipe_cats:
@@ -82,7 +85,7 @@ class SemanticFilteringProcessor(
             )
             return
 
-        rescue_brands = str(row_cfg.get("rescue_null_dim1_via_brands", "false")).strip().lower() == "true"
+        rescue_brands = str(row_cfg["rescue_null_dim1_via_brands"]).strip().lower() == "true"
         if rescue_brands and "misc" in cols:
             res_m = self.conn.execute(f"DESCRIBE SELECT misc FROM {source_expression}").fetchone()
             m_keys = get_top_level_struct_keys(str(res_m[1])) if res_m else []
@@ -120,7 +123,7 @@ class SemanticFilteringProcessor(
                 source_expression = "tmp_src_rescued_places"
 
         where_clauses = []
-        raw_d1 = str(row_cfg.get("filter_in_dim1", "")).strip()
+        raw_d1 = str(row_cfg["filter_in_dim1"]).strip()
         csv_d1 = (raw_d1 if raw_d1.startswith("misc.") else f"misc.{raw_d1}") if (raw_d1 and raw_d1.upper() != "NULL") else None
         fallback_d1 = self._get_category_path(theme, feature_type)
         ssot_cat_path = csv_d1 or fallback_d1
@@ -132,7 +135,7 @@ class SemanticFilteringProcessor(
                 active_cat_paths = []
         else:
             active_cat_paths = self._resolve_active_category_paths(source_expression, theme, feature_type)
-        allow_null_d1 = str(row_cfg.get("allow_null_dim1", "true" if theme == "buildings" else "false")).strip().lower() == "true"
+        allow_null_d1 = str(row_cfg["allow_null_dim1"]).strip().lower() == "true"
 
         if ssot_cat_path and resolved_cats and "*" not in resolved_cats:
             if active_cat_paths:
@@ -148,8 +151,8 @@ class SemanticFilteringProcessor(
         else:
             where_clauses.append("1=1")
 
-        excl_raw = row_cfg.get("exclude_dim2_pipe", "sidewalk|crosswalk" if schema_key == "transportation_segment" else "NONE")
-        dim2_col = row_cfg.get("preserve_dim2", "misc.subclass")
+        excl_raw = str(row_cfg["exclude_dim2_pipe"])
+        dim2_col = str(row_cfg["preserve_dim2"])
         if excl_raw and excl_raw.upper() != "NONE" and dim2_col.startswith("misc."):
             excl_vals = ", ".join(f"'{v.strip()}'" for v in excl_raw.split("|") if v.strip())
             try:
@@ -158,8 +161,8 @@ class SemanticFilteringProcessor(
             except duckdb.BinderException:
                 pass
 
-        low_min_conf = float(row_cfg.get("low_min_confidence") or resolved_conf)
-        low_cats_raw = str(row_cfg.get("low_conf_categories_pipe", "NONE")).strip()
+        low_min_conf = float(row_cfg["low_min_confidence"] or resolved_conf)
+        low_cats_raw = str(row_cfg["low_conf_categories_pipe"]).strip()
         low_cats = [c.strip() for c in low_cats_raw.split("|") if c.strip() and c.strip().upper() != "NONE"]
         try:
             self.conn.execute(f"SELECT misc.confidence FROM {source_expression} LIMIT 0")
@@ -185,7 +188,7 @@ class SemanticFilteringProcessor(
             cand_paths = (
                 ("misc.postcode", "misc.street_fr", "misc.street", 'misc."number"', "misc.unit")
                 if schema_key == "addresses_address"
-                else (csv_d1 or "", str(row_cfg.get("preserve_dim2", "")).strip())
+                else (csv_d1 or "", str(row_cfg["preserve_dim2"]).strip())
             )
             valid_paths: List[str] = []
             for p in cand_paths:

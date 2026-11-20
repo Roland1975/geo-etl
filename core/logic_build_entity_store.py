@@ -1,5 +1,5 @@
 # core/logic_build_entity_store.py
-# VERSION ID: 48
+# VERSION ID: 49
 
 import logging
 from pathlib import Path
@@ -19,17 +19,6 @@ _LINE_H3_SQL = Path("core/sql/build_entity_store/01_line_h3.sql")
 
 class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, BaseMapReduceProcessor):
     """[GLOBAL-ARC-12], [GLOBAL-ARC-20], [GLOBAL-ARC-31], [REG-GEO-04] & [REG-DL-02] Data-Driven Spatial Indexing."""
-
-    SCHEMA_MAPPING: Dict[str, Dict[str, str]] = {
-        "addresses_address": {"geom": "MULTIPOINT", "strategy": "point"},
-        "base_land_use": {"geom": "MULTIPOLYGON", "strategy": "polygon"},
-        "base_water": {"geom": "GEOMETRY", "strategy": "mixed"},
-        "buildings_building": {"geom": "MULTIPOLYGON", "strategy": "polygon"},
-        "places_place": {"geom": "MULTIPOINT", "strategy": "point"},
-        "transportation_segment": {"geom": "MULTILINESTRING", "strategy": "line"},
-        "transit_stop": {"geom": "MULTIPOINT", "strategy": "point"},
-        "transit_route": {"geom": "MULTILINESTRING", "strategy": "line"},
-    }
 
     def __init__(
         self,
@@ -80,14 +69,14 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
 
     def process_feature(self, src: str, out_tbl: str, theme: str, ftype: str, stream_view: bool = False) -> None:
         sk, t0 = f"{theme}_{ftype}", time.time()
-        row_cfg = self.get_entity_cfg().get(sk, {})
-        mp = self.SCHEMA_MAPPING.get(sk, {"geom": "GEOMETRY", "strategy": "mixed"})
-        exp_geom = row_cfg.get("expected_multi_geom") or mp["geom"]
-        strat = self.resolve_strategy_code(row_cfg["h3_index_strategy"]) if "h3_index_strategy" in row_cfg else mp["strategy"]
-        eff_tol = self.simplify_tolerance_m if self._explicit_tol else float(row_cfg.get("simplify_tol_m", self.simplify_tolerance_m))
-        csv_area = float(row_cfg.get("min_polygon_area_m2", 0.0))
-        eff_area = self.building_min_area_m2 if self._explicit_area else csv_area
-        csv_step = float(row_cfg.get("segmentize_step_m", self.segmentize_step_m))
+        ent_cfg = self.get_entity_cfg()
+        if sk not in ent_cfg:
+            raise KeyError(f"[GLOBAL-ARC-25] Schema '{sk}' missing from build_entity_store_cfg.csv")
+        row_cfg = ent_cfg[sk]
+        exp_geom, strat = row_cfg["expected_multi_geom"], self.resolve_strategy_code(row_cfg["h3_index_strategy"])
+        eff_tol = self.simplify_tolerance_m if self._explicit_tol else float(row_cfg["simplify_tol_m"])
+        eff_area = self.building_min_area_m2 if self._explicit_area else float(row_cfg["min_polygon_area_m2"])
+        csv_step = float(row_cfg["segmentize_step_m"])
         eff_step = self.segmentize_step_m if (self._explicit_step or csv_step <= 0.0) else csv_step
 
         cols = self.get_relation_columns(src)
@@ -115,7 +104,7 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
             self.conn.execute(f"DROP TABLE IF EXISTS tmp_rep_{sk}")
             self._create_empty_output(src, out_tbl, stream_view)
             return
-        prep_pq, chunks_dir, prep_expr, batches, nb = self.prepare_batch_spill_parquet(f"tmp_rep_{sk}", f"idx_chunks_{sk}", f"prepped_{sk}.parquet", tot)
+        prep_pq, chunks_dir, prep_expr, batches, nb = self.prepare_batch_spill_parquet(f"tmp_rep_{sk}", f"idx_chunks_{sk}", f"prepped_{sk}.parquet", tot, int(self.config["build_entity_store.lpt_waves_per_worker"]))
         self.conn.execute(f"DROP TABLE IF EXISTS tmp_rep_{sk}")
         if nb == 1:
             self._process_chunk(batches[0], 0, dict(self.config), prep_expr, chunks_dir, strat, self.h3_resolutions, eff_step, sk)

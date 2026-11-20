@@ -1,5 +1,5 @@
 # executors/exec_build_entity_clipped_store.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import logging
 from pathlib import Path
@@ -54,9 +54,7 @@ class BuildEntityClippedStoreExecutor(BaseExecutor):
                 h3_resolutions=h3_resolutions,
                 active_h3_resolution=active_res
             ) as (conn, processor):
-                row_cfg = processor.get_clipped_cfg().get(schema, {})
-                if row_cfg and str(row_cfg.get("enabled", "true")).strip().lower() == "false":
-                    logger.info(f"   -> Skipping '{schema}' (disabled via entity_cfg_csv override).")
+                if self.resolve_enabled_schema_row(processor.get_clipped_cfg(), schema) is None:
                     continue
                 processor.process_feature(
                     f"read_parquet('{local_in.as_posix()}')", table_name, theme, feature_type, stream_view=True

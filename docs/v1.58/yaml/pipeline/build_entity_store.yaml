@@ -1,5 +1,5 @@
 # docs/v1.58/yaml/pipeline/build_entity_store.yaml
-# VERSION ID: 14
+# VERSION ID: 15
 document:
   title: "GEO ETL Pipeline - Build Entity Store"
   description: "Ancrage spatial C++ multi-threadé, reprojection Lambert 2008, simplification topologique (ST_SimplifyPreserveTopology), élagage surfacique des bâtiments (building_min_area_m2), persistance de l'ancre primaire h3_cell (BIGINT Res 9) et parallélisation H3 multi-processus 'spawn' sous architecture DAG [GLOBAL-ARC-20] [GLOBAL-ARC-42] [GLOBAL-ARC-44] [GLOBAL-ARC-48] [GLOBAL-ARC-49] [REG-FLT-GEO-01] [REG-GEO-04]."
@@ -27,6 +27,9 @@ steps:
       - key: "build_entity_store.simplify_tolerance_m"
         tag: "[GLOBAL-ARC-10]"
         description: "Tolérance métrique (0.25 m) pour ST_SimplifyPreserveTopology en EPSG:3812."
+      - key: "build_entity_store.lpt_waves_per_worker"
+        tag: "[GLOBAL-ARC-48]"
+        description: "Nombre de vagues de micro-lots par worker Spawn pour l'indexation H3 (1 = un lot équilibré par worker, iso-comportement historique)."
       - key: "global.h3_resolutions"
         tag: "[REG-H3-RES-01]"
         description: "Tableau des résolutions d'indexation spatiale H3 à générer."

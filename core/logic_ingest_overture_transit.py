@@ -1,5 +1,5 @@
 # core/logic_ingest_overture_transit.py
-# VERSION ID: 20
+# VERSION ID: 21
 
 import logging
 from pathlib import Path
@@ -73,14 +73,12 @@ class SemanticMappingProcessor(IngestOvertureTransitMixin, BaseProcessor):
         theme = str(contract.get("theme", ""))
         feature_type = str(contract.get("type", ""))
         schema_key = f"{theme}_{feature_type}"
-        resolved_cfg = schema_cfg if schema_cfg is not None else self.get_schemas_cfg().get(schema_key, {})
-
-        geom_norm = resolved_cfg.get("geom_norm_rule", "FORCE_MULTI_CRS84")
-        bbox_rule = resolved_cfg.get(
-            "bbox_clip_rule",
-            "KEEP_ALL_GLOBAL_NODES" if schema_key == "divisions_division" else "CLIP_AND_INTERSECTS_TOI",
-        )
-        hygiene_rule = resolved_cfg.get("hygiene_rule_enum", "NONE")
+        all_cfg = self.get_schemas_cfg() if schema_cfg is None else {schema_key: schema_cfg}
+        if schema_key not in all_cfg:
+            raise KeyError(f"[GLOBAL-ARC-25] Schema '{schema_key}' missing from ingest_overture_transit_cfg.csv")
+        resolved_cfg = all_cfg[schema_key]
+        geom_norm, bbox_rule = resolved_cfg["geom_norm_rule"], resolved_cfg["bbox_clip_rule"]
+        hygiene_rule = resolved_cfg["hygiene_rule_enum"]
         if geom_norm != "FORCE_MULTI_CRS84":
             raise ValueError(f"[GLOBAL-ARC-25] Unsupported geom_norm_rule '{geom_norm}' for '{schema_key}'.")
         if bbox_rule not in ("CLIP_AND_INTERSECTS_TOI", "KEEP_ALL_GLOBAL_NODES"):

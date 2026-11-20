@@ -1,5 +1,5 @@
 # core/utils/dag/dag_dep_resolver.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -43,11 +43,7 @@ def resolve_dependencies(config: Dict[str, Any], run_dir: Path, dag_id: str) -> 
                 if raw_path.exists():
                     fallback_dir = raw_path
                 else:
-                    base_runs_dir = (
-                        Path(str(config["global.output_base_dir"]))
-                        if "global.output_base_dir" in config
-                        else run_dir.parent
-                    )
+                    base_runs_dir = Path(str(config["global.output_base_dir"]))
                     cand_prefixed = get_stage_run_dir(config, base_runs_dir / raw_run_id, dep)
                     fallback_dir = (
                         cand_prefixed if cand_prefixed.exists() else (base_runs_dir / raw_run_id / dep)

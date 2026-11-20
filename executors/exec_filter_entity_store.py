@@ -1,5 +1,5 @@
 # executors/exec_filter_entity_store.py
-# VERSION ID: 17
+# VERSION ID: 18
 
 import logging
 from pathlib import Path
@@ -58,9 +58,7 @@ class FilterEntityStoreExecutor(BaseExecutor):
             logger.info(f"Applying semantic and quality filters for: {schema}...")
 
             with self.managed_processor(SemanticFilteringProcessor, context_id=f"exec_flt_{schema}") as (conn, processor):
-                row_cfg = processor.get_filter_cfg().get(schema, {})
-                if row_cfg and str(row_cfg.get("enabled", "true")).strip().lower() == "false":
-                    logger.info(f"   -> Skipping '{schema}' (disabled via filter_cfg_csv override).")
+                if self.resolve_enabled_schema_row(processor.get_filter_cfg(), schema) is None:
                     continue
                 processor.process_feature(
                     f"read_parquet('{local_in.as_posix()}')", table_name, theme, feature_type,

@@ -1,5 +1,5 @@
 # tools/mixins/export_validate/mixin_file_collector.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import fnmatch
 from pathlib import Path
@@ -33,7 +33,7 @@ class ValidationFileCollectorMixin:
         for log_f in sorted(run_dir.glob("execution*.log")):
             cls._add_unique_file(log_f, collected, seen)
 
-        exec_order = config["dag.execution_order"] if "dag.execution_order" in config else []
+        exec_order = config["dag.execution_order"]
 
         if not incl_str or not incl_str.strip():
             for pat in ("*/audit_schema_*.txt", "*/audit_samples_*.txt", "*/reports/*.txt"):

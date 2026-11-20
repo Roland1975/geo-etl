@@ -1,5 +1,5 @@
 # core/mixins/compute_tt_matrix_res12/mixin_tt_targets_prep.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -50,16 +50,16 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
         cfg_rows = self.get_wide_daas_kpis_cfg()
         union_selects: List[str] = []
         for idx, (col_name, row_cfg) in enumerate(cfg_rows.items()):
-            if str(row_cfg.get("enabled", "true")).strip().lower() != "true":
+            if str(row_cfg["enabled"]).strip().lower() != "true":
                 continue
-            rule_enum = str(row_cfg.get("calc_rule_enum", "")).strip()
+            rule_enum = str(row_cfg["calc_rule_enum"]).strip()
             if rule_enum == "SPINE_IDENTITY" and col_name != "dist_to_parent_anchor_m":
                 continue
-            stratum = str(row_cfg.get("routing_stratum", "STRATUM_0_DISCRETE_POLE")).strip()
+            stratum = str(row_cfg["routing_stratum"]).strip()
             lvl_id = _STRATUM_TO_LEVEL_ID.get(stratum, "LEVEL_0_DISCRETE")
-            r_mode = str(row_cfg.get("routing_mode", "NONE")).strip()
-            max_tt = float(row_cfg.get("max_tt_filter_s", "0") or 0.0)
-            f_cap = float(row_cfg.get("floor_or_cap_val", "0") or 0.0)
+            r_mode = str(row_cfg["routing_mode"]).strip()
+            max_tt = float(row_cfg["max_tt_filter_s"] or 0.0)
+            f_cap = float(row_cfg["floor_or_cap_val"] or 0.0)
             if rule_enum in ("KTH_NEAREST_TT_S", "DELTA_TT_K_MINUS_1_S") and max_tt > 0:
                 uncap_cond = f"{col_name} IS NOT NULL AND CAST({col_name} AS DOUBLE) < {max_tt}"
             elif rule_enum in ("STAGE20_NUISANCE_DIST", "MEDIAN_CIRCUITY_RATIO") and f_cap > 0:

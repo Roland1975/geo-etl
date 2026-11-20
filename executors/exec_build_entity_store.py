@@ -1,5 +1,5 @@
 # executors/exec_build_entity_store.py
-# VERSION ID: 17
+# VERSION ID: 18
 
 import logging
 from pathlib import Path
@@ -60,9 +60,7 @@ class BuildEntityStoreExecutor(BaseExecutor):
                 toi_bbox=toi_bbox,
                 h3_resolutions=h3_resolutions,
             ) as (conn, processor):
-                row_cfg = processor.get_entity_cfg().get(schema, {})
-                if row_cfg and str(row_cfg.get("enabled", "true")).strip().lower() == "false":
-                    logger.info(f"   -> Skipping '{schema}' (disabled via entity_cfg_csv override).")
+                if self.resolve_enabled_schema_row(processor.get_entity_cfg(), schema) is None:
                     continue
                 res_in = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{local_in.as_posix()}')").fetchone()
                 input_counts[schema] = int(res_in[0]) if res_in else 0

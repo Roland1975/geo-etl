@@ -1,5 +1,5 @@
 # tools/mixins/toggle_aliases/mixin_override_builder.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
@@ -41,17 +41,7 @@ class OverrideBuilderMixin:
                 block_lines.append("enabled = false")
             else:
                 block_lines.append("enabled = true")
-                dep_key = f"{dag_id}.depends_on"
-                depends_on = base_config[dep_key] if dep_key in base_config else []
-                if isinstance(depends_on, list) and depends_on:
-                    deps = [str(d) for d in depends_on]
-                else:
-                    deps = [
-                        k.replace(f"{dag_id}.load_", "").replace("_current_run", "")
-                        for k in base_config.keys()
-                        if k.startswith(f"{dag_id}.load_") and k.endswith("_current_run")
-                    ]
-                for dep_id in deps:
+                for dep_id in [str(d) for d in base_config[f"{dag_id}.depends_on"]]:
                     dep_active = dep_id in active_aliases
                     block_lines.append(
                         f"load_{dep_id}_current_run = {'true' if dep_active else 'false'}"

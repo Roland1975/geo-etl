@@ -1,5 +1,5 @@
 # core/logic_compute_tt_matrix_res12.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 import logging
 from pathlib import Path
@@ -136,8 +136,9 @@ class ComputeTtMatrixRes12Processor(
         if not n_mag or int(n_mag[0]) == 0:
             return 0
 
-        food_cfg = cfg_rows.get("gravity_food_walk", {})
-        max_food_tt_s = int(float(food_cfg.get("max_tt_filter_s", "900") or 900))
+        if "gravity_food_walk" not in cfg_rows:
+            raise KeyError("[GLOBAL-ARC-25] KPI 'gravity_food_walk' missing from wide_daas_kpis_cfg.csv")
+        max_food_tt_s = int(float(cfg_rows["gravity_food_walk"]["max_tt_filter_s"]))
         cfg_max_edge = int(self.config["compute_tt_matrix_res12.max_edge_tt_sec"])
         max_edge_sec = max([cfg_max_edge] + [int(p["contour"]) * 60 for p in self.config["global.routing_profiles"]])
         barrier_floor_m = float(self.config["compute_tt_matrix_res12.barrier_floor_m"])

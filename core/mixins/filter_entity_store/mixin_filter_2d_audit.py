@@ -1,8 +1,8 @@
 # core/mixins/filter_entity_store/mixin_filter_2d_audit.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 
 from core.audit.utils_audit_txt import get_top_level_struct_keys
@@ -20,6 +20,7 @@ class FilterEntityStoreAuditMixin:
     """
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
+    _last_places_source_expr: Optional[str]
 
     def get_filter_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         return self.load_cfg_csv_to_temp_table(
@@ -76,7 +77,7 @@ class FilterEntityStoreAuditMixin:
         except (KeyError, TypeError):
             dep_dir = None
         cand_p11 = (dep_dir or get_stage_run_dir(self.config, out_dir.parent, "build_entity_clipped_store")) / "places_place.parquet"
-        last_src = getattr(self, "_last_places_source_expr", None)
+        last_src = self._last_places_source_expr
         up_src = (
             f"read_parquet('{cand_p11.as_posix()}')" if cand_p11.exists()
             else (str(last_src) if (last_src and self.get_relation_columns(str(last_src))) else pq12_s)
@@ -94,8 +95,7 @@ class FilterEntityStoreAuditMixin:
         cat_e = "NULLIF(TRIM(CAST(misc.category AS VARCHAR)), '')" if "category" in um_keys else "NULL::VARCHAR"
         has_nm_e = "COALESCE(has_name, FALSE)" if "has_name" in u_cols else "FALSE"
 
-        p_cfg = self.get_filter_cfg().get("places_place", {})
-        low_cats = [c.strip() for c in p_cfg.get("low_conf_categories_pipe", "").split("|") if c.strip() and c.strip() != "NONE"]
+        low_cats = [c.strip() for c in self.get_filter_cfg()["places_place"]["low_conf_categories_pipe"].split("|") if c.strip() and c.strip() != "NONE"]
         self.conn.execute(
             f"CREATE OR REPLACE TEMP TABLE tmp_up_places_audit AS "
             f"SELECT {u_id} AS eid, BOOL_OR({has_nm_e}) AS h_nm, FIRST({lbl_e}) AS nm, FIRST({clean_e}) AS cl, "
@@ -194,9 +194,9 @@ class FilterEntityStoreAuditMixin:
         sql_tpl = _FILTER_AUDIT_SQL.read_text(encoding="utf-8")
         exported_map = {p.stem: p for p in exported_files if p.exists()}
         for sk, pq_path in sorted(exported_map.items()):
-            row_cfg = cfg_rows.get(sk, {})
-            d1_raw = row_cfg.get("filter_in_dim1", "") or "NULL"
-            d2_raw = row_cfg.get("preserve_dim2", "") or "NULL"
+            if sk not in cfg_rows:
+                raise KeyError(f"[GLOBAL-ARC-25] Schema '{sk}' missing from filter_entity_store_cfg.csv")
+            d1_raw, d2_raw = cfg_rows[sk]["filter_in_dim1"] or "NULL", cfg_rows[sk]["preserve_dim2"] or "NULL"
             pq_s = pq_path.as_posix()
             res_m = self.conn.execute(f"DESCRIBE SELECT misc FROM read_parquet('{pq_s}')").fetchone()
             m_keys = set(get_top_level_struct_keys(str(res_m[1]))) if res_m else set()

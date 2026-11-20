@@ -1,5 +1,5 @@
 # core/logic_build_entity_clipped_store.py
-# VERSION ID: 25
+# VERSION ID: 26
 
 import logging
 from pathlib import Path
@@ -63,13 +63,12 @@ class EntityClippedStoreProcessor(
         self, source_expression: str, output_table_name: str, theme: str, feature_type: str, stream_view: bool = False
     ) -> None:
         schema_key, t0 = f"{theme}_{feature_type}", time.time()
-        row_cfg = self.get_clipped_cfg().get(schema_key, {})
-        mapping = SpatialIndexingProcessor.SCHEMA_MAPPING.get(schema_key, {"geom": "GEOMETRY", "strategy": "mixed"})
-        exp_geom = row_cfg.get("expected_multi_geom") or mapping["geom"]
-        strategy = (
-            SpatialIndexingProcessor.resolve_strategy_code(row_cfg["h3_index_strategy"])
-            if "h3_index_strategy" in row_cfg else mapping["strategy"]
-        )
+        clip_cfg = self.get_clipped_cfg()
+        if schema_key not in clip_cfg:
+            raise KeyError(f"[GLOBAL-ARC-25] Schema '{schema_key}' missing from build_entity_store_cfg.csv")
+        row_cfg = clip_cfg[schema_key]
+        exp_geom = row_cfg["expected_multi_geom"]
+        strategy = SpatialIndexingProcessor.resolve_strategy_code(row_cfg["h3_index_strategy"])
         cols = self.get_relation_columns(source_expression)
         act_col = f"h3_res{self.active_h3_resolution}"
         target_h3_col = act_col if act_col in cols else next((c for c in cols if c.startswith("h3_res")), act_col)
@@ -92,7 +91,7 @@ class EntityClippedStoreProcessor(
         )
         prepped_pq, chunks_dir, prepped_expr, batches, num_batches = self.prepare_batch_spill_parquet(
             source_expression, f"clip_chunks_{schema_key}", f"prepped_clip_{schema_key}.parquet",
-            total_rows, where_clause=where_valid, order_by_expr=lpt_order, waves_per_worker=lpt_waves,
+            total_rows, lpt_waves, where_clause=where_valid, order_by_expr=lpt_order,
         )
         if num_batches == 1:
             self._process_chunk(batches[0], 0, dict(self.config), prepped_expr, chunks_dir, strategy, self.h3_resolutions, self.active_h3_resolution, target_h3_col, cols, schema_key)

@@ -1,5 +1,5 @@
 # docs/v1.58/prompt_initio.txt
-# VERSION ID: 61
+# VERSION ID: 62
 ================================================================================
 [ META-PROMPT INITIO : OM 99 (`ajouter_parametre_model_batch_scheduler`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
 ================================================================================
@@ -10,96 +10,85 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-# ORDRE DE MISSION : OM 99 (`ajouter_parametre_model_batch_scheduler`) — SUPPORT DU PARAMÈTRE OPTIONNEL `model=` DANS `make batch-plan` ET `make batch-run` (`[TOOL-DEVEX-04]`, `[GLOBAL-ARC-31]`)
+# ORDRE DE MISSION : OM 01 (`audit_hygiene_dette_technique_et_fractales`) — ZÉRO VALEUR PAR DÉFAUT CACHÉE, CODE MORT, DUPLICATION & RELIEF FRACTAL PRÉVENTIF (`[GLOBAL-ARC-14]`, `[GLOBAL-ARC-25]`, `[GLOBAL-ARC-27]`, `[GLOBAL-ARC-31]`)
 
-## 1. Contexte, Constats Forensiques & Objectifs
-L'inspection de la carte symbolique AST `tmp/repo_tree.txt` et des fichiers du périmètre `[TOOL-DEVEX-04]` met en évidence :
-1. **`tools/batch_scheduler.py` (`208/250L | def=11/-`, `# VERSION ID: 03`)** :
-   - Le sous-parseur CLI `plan` accepte actuellement `--ids` et `--lot`, mais ne dispose pas d'argument optionnel `--model` (défaut `DEFAULT_AGY_MODEL = "gemini-4-argon-high"`), et le sous-parseur `run` ne permet pas non plus de surcharger `--model`.
-   - `BatchSchedulerTool.render_run_batch_script()` génère les appels synchrones `env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0 ...` et `env -u MAKEFLAGS -u MFLAGS make agy-run bg=0 ...` sans définir `BATCH_MODEL="${BATCH_MODEL:-<model_planifie>}"` en tête de `run_batch.sh` ni propager `model="${BATCH_MODEL}"` aux deux sous-étapes.
-   - `tools/batch_scheduler.py` étant à `208/250L` (à 3 lignes du seuil `NEAR >= 212L`), l'édition doit être réalisée **strictement à iso-lignes (`208/250L`)**.
-2. **`makefiles/01_pipeline_devex.mk` (`172L`, `# VERSION ID: 15`)** :
-   - La cible `batch-plan` ne transmet pas `$(if $(model),--model "$(model)",)` à `python3 tools/batch_scheduler.py plan`.
-   - La cible `batch-run` n'exporte pas `$(if $(model),BATCH_MODEL="$(model)",)` dans l'environnement du runner (ni `$(if $(model),--model "$(model)",)`) pour permettre une surcharge à chaud du modèle au lancement d'un lot déjà planifié.
-3. **Alignement SSOT `TOOL_DEVEX_04.yaml` (`11/45L`) & Test Unitaire `test_TOOL_DEVEX_04_batch_scheduler.py` (`172/250L | def=1/1`)** :
-   - `docs/v1.58/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`<= 38/45L`) et `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` (`<= 212/250L`, `1 def test_*`) doivent documenter et tester le paramètre `model=` à la planification et à l'exécution.
+## 1. Contexte, Baseline Forensique (session agy-inv) & Objectifs
+Source : `docs/missions/01_audit_hygiene_dette_technique_et_fractales.md` ; SSOT : `docs/v1.58/yaml/` (`docs/v${VERSION}/yaml/`, version détectée dynamiquement via `docs/v*/`).
+- Baseline mesurée : `make tree` = 640 fichiers ; `make budget` = 0 dépassement ; `python tools/audit_fractal.py --all` = `Total OVER: 0 | NEAR >= 85%: 0` (442 fichiers) ; `make check-q` = `4/4 OK` (MYPY : 378 fichiers sources) ; `make capsule-inspect` = dernière Time Capsule `ISO_20261119T194541_2026-10-21.0_uccle_churchill_uccle_churchill` (20 étapes, zéro anomalie bloquante).
+- Objectif : supprimer toute valeur de repli silencieuse, code mort et duplication du périmètre `main.py`, `config/`, `core/`, `executors/`, `tools/`, `tests/`, **à iso-sémantique**, sans fusionner aucun micro-fichier (`ORGANIC_IN_PLACE_GROWTH_NO_MERGE`) et sans dégrader le baseline (`4/4 OK`, `0 OVER`, `0 NEAR`).
+
+### 1.1. Liste de surveillance fractale (seuils OM : PROD <= 297, SQL <= 101, TOOL/TEST <= 212, INI <= 118, YAML_SPEC <= 38)
+| Cat. | Fichier | NL/MAXL | Marge avant seuil OM | Consigne |
+| :--- | :--- | :--- | :--- | :--- |
+| SQL | `core/sql/compute_tt_matrix_res12/01_targets_and_parents.sql` | 101/120 | 0 | Iso-lignes strict ou compaction |
+| SQL | `core/sql/prep_targets_2d_single_street/02_single_street_tiers.sql` | 101/120 | 0 | Iso-lignes strict ou compaction |
+| SQL | `core/sql/build_division_store/02_merged_filtered_view.sql`, `core/sql/compute_local_nuisances_res12/01_local_nuisances_and_perimeters.sql` | 97/120 | 4 | Ne pas toucher sauf nécessité |
+| TOOL | `tools/sql_probe.py` | 210/250 | 2 | Iso-lignes strict |
+| TOOL | `tools/batch_scheduler.py` / `tools/agy_run.py` / `tools/mixins/night_auditor/mixin_night_pty_filter.py` | 208 / 207 / 202 | 4 / 5 / 10 | Hors périmètre OM, ne pas toucher |
+| PROD | `core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py` | 281/350 (def=4/4) | 16 | Zéro `def` supplémentaire |
+| PROD | `core/logic_probe_regional_macro_routes.py` / `core/logic_route_valhalla_sparse_res11.py` / `core/logic_snap_facade_entities_res12.py` / `core/telemetry_docker.py` | 278 / 275 / 272 / 270 | 19 / 22 / 25 / 27 | Édition à iso-lignes recommandée |
+| TEST | `tests/reg/valhalla/test_REG_VAL_06_slug_prefix_and_macro_fallback.py` | 199/250 | 13 | Ne pas agrandir |
+| INI / YAML_SPEC | max `00_global.ini` 79/140 ; max spec 29/45 | — | confortable | Commentaire `; [TAG]` sur ligne précédente uniquement |
+
+Mixins **saturés à `def=4/4`** (aucun ajout de `def` autorisé) : `mixin_empty_contract.py`, `mixin_relation_introspection.py`, `mixin_daas_index_variables.py`, `mixin_pyramid_nms_audit.py`, `mixin_wide_res12_tuples.py`, `mixin_filter_2d_audit.py`, `mixin_valhalla_sparse_audit.py`, `mixin_facade_snapping_audit.py`, `core/utils/execution/exec_perf_logger.py`, `core/utils/logging/parquet_telemetry_sink.py`, `tools/mixins/audit_fractal/mixin_workspace_scanner.py`, `tools/mixins/export_codebase/mixin_section_writer.py`, `mixin_tree_walker.py`, `mixin_night_om_runner.py`, `mixin_night_pty_filter.py`, `mixin_patch_backup_rollback.py`, `mixin_stem_ast_auditor.py`.
+Mixin avec budget disponible pour la factorisation : `executors/mixins/base_executor/mixin_active_schemas.py` (`23/350L | def=1/4`).
+
+### 1.2. Constats statiques (scan AST en lecture seule) — à traiter
+**A. Replis silencieux sur des clés INI pourtant déclarées (branches mortes `if "k" in config else <défaut>`) :**
+1. `tools/audit_workspace.py:36-43` — replis `110` et `105` **obsolètes** (plafonds réels `global.fractal_max_lines_tools = 250`, `global.fractal_max_lines_ini = 140`) → accès direct `int(self.config["global.fractal_max_lines_tools"])` / `int(self.config["global.fractal_max_lines_ini"])`.
+2. `core/audit/utils_audit_txt.py:69,74` — `global.audit_fast_summarize_max_rows` / `global.audit_struct_array_max_items` (présentes dans `config/ini/00_global.ini`) → accès direct.
+3. `core/audit/utils_audit_txt.py:43,49-50` et `core/utils/logging/cli_dag_audit_lines.py:59,85-87` — `load_<dep>_current_run ... else True`, `depends_on ... else []` et chaîne `"UNKNOWN"` → accès direct pour `load_*`/`depends_on` (garantis par `collect_traceability_graph_issues`) ; pour le fallback, résolution `<dag_id>.fallback_<dep>_dir` puis `<dep>.fallback_dir` avec `KeyError` taguée `[REG-GEN-SRC-01]` si aucune n'existe (vérifier d'abord les clés générées par `tools/mixins/toggle_aliases/mixin_override_builder.py`).
+4. `core/utils/dag/dag_dep_resolver.py:47` — `global.output_base_dir ... else run_dir.parent` → accès direct.
+5. `tools/mixins/toggle_aliases/mixin_cli_actions.py:115` (`Path("data/runs")`), `tools/mixins/toggle_aliases/mixin_override_builder.py:45` (`depends_on ... else []`), `tools/mixins/export_validate/mixin_file_collector.py:36` (`dag.execution_order ... else []`), `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py:115` (`depends_on ... else []`) → accès direct.
+6. **Conserver (résolutions légitimes, à documenter dans le rapport)** : `tools/mixins/toggle_aliases/mixin_cli_actions.py:42-44` (recherche de dataset optionnel suivie d'un `ValueError` `[TOOL-DEVEX-05]`) et `tools/sql_probe.py:89-91` (repli inter-étapes explicite vers `route_valhalla_sparse_res11.max_*_euclid_m` ; fichier à 2L du seuil).
+
+**B. Replis sur des colonnes CSV SSOT toujours présentes (`row_cfg.get("col", <défaut>)`) — `SSOT_YAML_AND_CSV_COMPLIANCE` :**
+1. `core/logic_filter_entity_store.py:51` — constante métier cachée `dedup_points_h3_res` = `15`/`0` ; lignes `56, 85, 123, 135, 151, 152, 162, 188` (`allowed_dim1_pipe`, `rescue_null_dim1_via_brands`, `filter_in_dim1`, `allow_null_dim1`, `exclude_dim2_pipe`, `preserve_dim2`, `low_conf_categories_pipe`).
+2. `core/logic_ingest_overture_transit.py:76-83` et `executors/exec_ingest_overture_transit.py:53-54,77` (`geom_norm_rule`, `bbox_clip_rule`, `hygiene_rule_enum`, `source_kind`, `enabled`).
+3. `core/logic_build_entity_store.py:83-90` et `core/logic_build_entity_clipped_store.py:66-70` (`h3_index_strategy`, `min_polygon_area_m2`, `simplify_tol_m`, `segmentize_step_m`).
+4. `core/logic_compute_tt_matrix_res12.py:139-140` — constante `"900"` cachée sur `gravity_food_walk.max_tt_filter_s` (ligne présente dans `config/csv/wide_daas_kpis_cfg.csv`) ; `core/mixins/compute_tt_matrix_res12/mixin_tt_targets_prep.py:53-62`.
+5. `core/mixins/ingest_overture_transit/mixin_ingest_audit_report.py:111-116`, `core/mixins/build_entity_store/mixin_entity_store_audit.py:71`, `core/mixins/filter_entity_store/mixin_filter_2d_audit.py:97-98,197-199`.
+Règle de remplacement : `cfg_rows.get(schema, {})` → `cfg_rows[schema]` avec `KeyError` taguée `[GLOBAL-ARC-25]` si une étape/schéma actif est absent du CSV ; `row_cfg.get("col", d)` → `row_cfg["col"]` (colonnes garanties par l'en-tête CSV) ; une cellule vide légitime reste gérée explicitement (`or` documenté), jamais par une constante cachée. **Préserver** la fusion `filter_entity_store.override.<schema>` (`core/logic_filter_entity_store.py:44-46`).
+
+**C. `getattr(..., <défaut>)` :**
+1. `core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py:120-121` (`_last_valhalla_reqs_cnt`, `_last_valhalla_http_sec`) et `core/mixins/filter_entity_store/mixin_filter_2d_audit.py:79` (`_last_places_source_expr`) → initialiser ces attributs dans le `__init__` du processeur propriétaire (`RouteValhallaSparseRes11Processor`, `SemanticFilteringProcessor`) puis accès direct `self.<attr>` (zéro `def` ajouté aux mixins saturés).
+2. **Conserver** : `core/utils/time_capsule/capsule_artifact_freezer.py:79-88` (point d'injection requis par `patch("main.*")` dans `tests/global_arc/time_capsule/test_GLOBAL_ARC_04_*.py`), `core/udfs/udfs_polyfill_flat.py:53-55`, `core/udfs/udfs_polygon_h3.py:68-70` (polymorphisme Shapely), `core/udfs/udfs_spatial.py:107`, `core/utils/execution/exec_perf_logger.py:29`, `core/telemetry_docker.py:176-178` (duck-typing d'objets externes).
+
+**D. Arguments numériques par défaut (`core/`, `executors/`) :** `heartbeat_monitor(interval_sec=5.0)` (`core/utils/execution/exec_perf_logger.py:49`) et `prepare_batch_spill_parquet(waves_per_worker=1)` (`core/mixins/base_mapreduce/mixin_batch_spill.py:20`) → vérifier tous les appelants ; si une clé `.ini` existe (`build_entity_clipped_store.lpt_waves_per_worker`), imposer son passage explicite et supprimer le défaut, puis enregistrer la signature dans `FORBIDDEN_DEFAULT_SIGNATURES` (`tools/mixins/audit_workspace/mixin_exception_sig_auditor.py`). `batch_idx=0`, `in_flight=0`, `completed_delta=1` sont des valeurs techniques neutres : conserver.
+
+**E. Duplication :** le motif « `cfg_rows.get(schema, {})` + `row_cfg.get("enabled", "true")` » est répété dans `executors/exec_build_entity_store.py:63-64`, `executors/exec_build_entity_clipped_store.py:57-58`, `executors/exec_filter_entity_store.py:61-62` et `executors/exec_ingest_overture_transit.py:53-54` → factoriser *in-place* dans `ActiveSchemasMixin` (`executors/mixins/base_executor/mixin_active_schemas.py`, `def` 1→2/4) via une méthode unique Fail-Fast (ex. `resolve_enabled_schema_row(cfg_rows, schema) -> Optional[Dict[str, str]]`), sans nouveau fichier ni sous-package.
+
+**F. Hygiène outillage :** `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py:73` — le message `[INLINE SQL >= 20L]` affiche `(>= 10L)` alors que le seuil est `span >= 20` → corriger le libellé à iso-lignes.
 
 ---
 
 ## 2. Garde-Fous Méthodologiques Obligatoires
-- **`[META-BUDGET-PREFLIGHT]`** : Lire `tmp/repo_tree.txt` en une seule passe et exécuter `make budget` avant toute édition. Maintenir `tools/batch_scheduler.py` strictement à **`208/250L`** (`< 212L`, `def=11/-`), `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` à **`<= 195/250L`** (`< 212L`, `1 def test_*`), et `docs/v1.58/yaml/specs/tool/TOOL_DEVEX_04.yaml` à **`11/45L`** (`<= 38/45L`, `Total OVER: 0 | NEAR >= 85%: 0`).
-- **`[TOOL-DEVEX-04]` & `[GLOBAL-ARC-31]`** : Zéro numéro de version codé en dur dans le code Python ou Makefile (détection dynamique de `docs/v*/`). Aucun nouveau fichier hors SSOT.
+- **`[META-BUDGET-PREFLIGHT]`** : relire `tmp/repo_tree.txt` en une seule passe complète, exécuter `make budget`, et vérifier la marge `(MAXL - NL)` + `def=N/MAX` de chaque fichier avant édition.
+- **`PRIMARY_KEY_ID_NOMENCLATURE`** : désigner chaque étape uniquement par son `stage_id` (zéro `idx`, `alias_XX__*`, `step_X` dans le code, logs, docstrings et le rapport).
+- **`[GLOBAL-ARC-25]` / `[GLOBAL-ARC-27]`** : zéro `config.get(...)`, zéro commentaire en ligne dans `config/ini/*.ini`, chaque nouvelle exception porte un `[TAG]` (zéro `raise` nu / `raise e`).
+- **`ORGANIC_IN_PLACE_GROWTH_NO_MERGE`** : zéro fusion, zéro nouveau sous-package hors `EXPECTED_MIXIN_SUBDIRS`, zéro renommage ou découpage des `.sql` référencés par les processeurs, tests ou `tools/sql_probe.py`.
+- **`DECOUPLED_MICRO_VERSIONING`** : incrémenter le `# VERSION ID: XX` de chaque fichier modifié uniquement.
+- **`STRICT_BILINGUALISM`** : code/commentaires/docstrings en anglais ; `description` YAML et rapport en français.
+- **Forensique** : `[META-TELEMETRY-FIRST]` (`make capsule-inspect` avant tout `execution_*.log` ou `**/reports/*.txt`), `[META-NO-SAMPLES-TXT-SCAN]`, `[META-PARQUET-METADATA-ONLY]`, `[META-DRY-BENCHMARK]`.
 
 ---
 
-## 3. Spécifications Techniques des Modifications In-Place
-
-### 3.1. Support CLI `--model` et Injection `BATCH_MODEL` dans `run_batch.sh` (`tools/batch_scheduler.py`, `# VERSION ID: 03` $\to$ `04`, strictement à `208/250L`)
-1. Définir la constante module `DEFAULT_AGY_MODEL = "gemini-4-argon-high"` en ligne 18 (à iso-lignes) :
-   ```python
-   DEFAULT_AGY_MODEL, _MISSION_FILE_RE, _LOT_DIR_RE = "gemini-4-argon-high", re.compile(r"^(\d{2})_([a-z0-9_]+)\.md$"), re.compile(r"_lot(\d+)$")
-   ```
-2. Dans `BatchSchedulerTool.render_run_batch_script(self, batch_dir: Path, version: str, queue: List[Tuple[str, str, str, Path]], model: str = DEFAULT_AGY_MODEL) -> Path` :
-   - Normaliser `clean_model = (model or "").strip() or DEFAULT_AGY_MODEL` sur la ligne 77 :
-     ```python
-     root_pos, batch_id, clean_ver, clean_model = self.root_dir.resolve().as_posix(), batch_dir.name, version.lstrip("v"), (model or "").strip() or DEFAULT_AGY_MODEL
-     ```
-   - En ligne 82, définir `BATCH_MODEL="${BATCH_MODEL:-<model_planifie>}"` en tête de `run_batch.sh` :
-     ```python
-     f'BATCH_MODEL="${{BATCH_MODEL:-{clean_model}}}" ; BATCH_RESUME="${{BATCH_RESUME:-0}}" ; BATCH_REINV="${{BATCH_REINV:-0}}"',
-     ```
-   - Aux lignes 95 et 100, propager `model="${BATCH_MODEL}"` aux deux appels synchrones `make agy-inv` et `make agy-run` tout en préservant les préfixes `env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0` et `env -u MAKEFLAGS -u MFLAGS make agy-run bg=0` :
-     ```python
-     '    if ! env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0 model="${BATCH_MODEL}" om="${SLUG}" draft="${STEP_DIR}/draft.md" log_file="${STEP_DIR}/inv_thinking.log" raw_log_file="${STEP_DIR}/inv_raw.log" || [ ! -s "docs/v${VERSION}/prompt_initio.txt" ]; then',
-     ```
-     et :
-     ```python
-     '  if ! env -u MAKEFLAGS -u MFLAGS make agy-run bg=0 model="${BATCH_MODEL}" om="${SLUG}" log_file="${STEP_DIR}/run_thinking.log" raw_log_file="${STEP_DIR}/run_raw.log" || [ ! -s "tmp/audit_report_${SLUG}.md" ] || ! grep -qE "=== RAPPORT DE CLÔTURE ===|\\[TÉLÉMÉTRIE FIN\\]" "${STEP_DIR}/run_thinking.log"; then',
-     ```
-3. Dans `BatchSchedulerTool.plan_batch(self, ids_str: str, lot_override: Optional[int] = None, model: str = DEFAULT_AGY_MODEL) -> Path` :
-   - Normaliser `clean_model = (model or "").strip() or DEFAULT_AGY_MODEL`, enregistrer `"model": clean_model` dans `plan_payload` (`batch_plan.yaml`), et appeler `self.render_run_batch_script(batch_dir, version, queue, model=clean_model)`.
-4. Dans `BatchSchedulerTool.run_batch(self, batch_id: str, resume: bool = False, reinv: bool = False, bg: bool = False, model: Optional[str] = None) -> int` :
-   - Sur la ligne 171, propager `BATCH_MODEL` dans `env` si `model` est fourni :
-     ```python
-     env.update({"BATCH_RESUME": "1" if resume else "0", "BATCH_REINV": "1" if reinv else "0", **({"BATCH_MODEL": model.strip()} if model and model.strip() else {})})
-     ```
-5. Dans `main(argv: Optional[List[str]] = None) -> int` (lignes 197-202) :
-   - Sur `p_plan`, ajouter `p_plan.add_argument("--model", default=DEFAULT_AGY_MODEL, type=str)` et appeler `tool.plan_batch(args.ids, lot_override=args.lot, model=args.model)`.
-   - Sur `p_run`, ajouter `p_run.add_argument("--model", default=None, type=str)` et appeler `tool.run_batch(args.id, resume=args.resume, reinv=args.reinv, bg=args.bg, model=args.model)`.
-
-### 3.2. Cibles `batch-plan` et `batch-run` (`makefiles/01_pipeline_devex.mk`, `# VERSION ID: 15` $\to$ `16`)
-Mettre à jour `batch-plan` et `batch-run` (lignes 133-144 de `makefiles/01_pipeline_devex.mk`) pour câbler `$(model)` :
-```makefile
-batch-plan:
-	@if [ -z "$(ids)" ]; then \
-		echo "❌ Usage: make batch-plan ids=\"01,02\" [lot=<N>] [model=gemini-4-argon-high]"; exit 1; \
-	fi
-	@python3 tools/batch_scheduler.py plan --ids "$(ids)" $(if $(lot),--lot "$(lot)",) $(if $(model),--model "$(model)",)
-
-batch-run:
-	@if [ -z "$(id)" ]; then \
-		echo "❌ Usage: make batch-run id=<batch_id_or_path> [resume=1] [reinv=1] [bg=0] [model=gemini-4-argon-high]"; exit 1; \
-	fi
-	@$(if $(model),BATCH_MODEL="$(model)",) python3 tools/batch_scheduler.py run --id "$(id)" $(if $(filter 1,$(resume)),--resume,) $(if $(filter 1,$(reinv)),--reinv,) $(if $(filter 0,$(bg)),,--bg) $(if $(model),--model "$(model)",)
-```
-
-### 3.3. Spécification SSOT & Test Unitaire (`[TOOL-DEVEX-04]`)
-1. **`docs/v1.58/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`# VERSION ID: 19` $\to$ `20`, `11/45L`)** :
-   - Enrichir `description` (sur la même ligne 9 afin de rester à `11/45L`) pour documenter le paramètre optionnel `model=<model_id>` sur `make batch-plan ids="..." [lot=<N>] [model=...]` et `make batch-run id=... [resume=1] [reinv=1] [bg=0] [model=...]` (défaut `DEFAULT_AGY_MODEL = "gemini-4-argon-high"`), l'initialisation `BATCH_MODEL="${BATCH_MODEL:-<model_planifie>}"` en tête de `run_batch.sh` (surchargeable à chaud via `BATCH_MODEL` / `--model` lors de `make batch-run`), et la propagation `model="${BATCH_MODEL}"` aux appels synchrones `env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0 model="${BATCH_MODEL}"` et `env -u MAKEFLAGS -u MFLAGS make agy-run bg=0 model="${BATCH_MODEL}"`.
-2. **`tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` (`# VERSION ID: 03` $\to$ `04`, `<= 195/250L`, `1 def test_*`)** :
-   - Étendre *in-place* `test_TOOL_DEVEX_04_batch_scheduler_and_log_overrides` pour vérifier :
-     - que le batch planifié par défaut contient `plan_doc["model"] == "gemini-4-argon-high"`, `BATCH_MODEL="${BATCH_MODEL:-gemini-4-argon-high}"` et `model="${BATCH_MODEL}"` dans `run_batch.sh` ;
-     - que `main(["plan", "--ids", "11", "--lot", "9", "--model", "claude-sonnet-5-5-high"])` (ou `tool.plan_batch("11", lot_override=9, model="claude-sonnet-5-5-high")`) injecte `BATCH_MODEL="${BATCH_MODEL:-claude-sonnet-5-5-high}"` ainsi que `env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0 model="${BATCH_MODEL}"` et `env -u MAKEFLAGS -u MFLAGS make agy-run bg=0 model="${BATCH_MODEL}"` dans `run_batch.sh` ;
-     - que `tool.run_batch(..., model="claude-opus-5-5-medium")` propage `BATCH_MODEL=claude-opus-5-5-medium` à l'exécution de `run_batch.sh` ;
-     - que `makefiles/01_pipeline_devex.mk` câble `$(if $(model),--model "$(model)",)` sur `batch-plan` et `$(if $(model),BATCH_MODEL="$(model)",)` sur `batch-run`.
+## 3. Plan d'Exécution In-Place (ordre imposé)
+1. **Pré-vol** : `make tree && make budget && python tools/audit_fractal.py --all && make check-q` (confirmer le baseline `4/4 OK`, `0 OVER`, `0 NEAR`).
+2. **Lot A (INI)** : appliquer A1→A5 ; si une clé manque réellement dans `config/ini/<stage_id>.ini` ou `config/ini/00_global.ini`, l'ajouter avec un commentaire `; [TAG]` sur la ligne précédente, la déclarer dans `docs/v1.58/yaml/pipeline/<stage_id>.yaml` (`ini_keys` : `key`, `tag`, `description` en français) et y accéder par `config["<stage_id>.<clé>"]`.
+3. **Lot B (CSV)** + **Lot E (factorisation `ActiveSchemasMixin`)** : traiter ensemble les 4 exécuteurs et les processeurs associés.
+4. **Lot C/D/F** : attributs d'instance, signatures par défaut, libellé de l'auditeur.
+5. **Code mort** : croiser `tmp/repo_tree.txt`, `collect_ast_unused_imports_issues` / `collect_stray_files` (`make audit-workspace`) et `mypy` ; supprimer uniquement les symboles prouvés sans appelant (recherche dans `core/`, `executors/`, `tools/`, `tests/`, `main.py`, `Makefile`, `makefiles/*.mk`, `core/sql/**`). Vérifier : façades `core/utils/utils_*.py` à `0 def` ; micro-modules `core/utils/<pkg>/*.py` et `*/mixins/**/mixin_*.py` à `1 <= def <= 4`, zéro `def` imbriqué.
+6. **Relief fractal** : uniquement si un fichier franchit un seuil OM après édition (cible prioritaire : les 2 SQL à 101/120 — compaction à iso-sémantique, sans renommer).
+7. Après chaque lot : `make test k="GLOBAL_ARC_14 or GLOBAL_ARC_25 or GLOBAL_ARC_27 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or REG_FLT or REG_DL_01 or REG_VAL_05 or REG_SUPER_01 or TOOL_AUDIT_00 or TOOL_DEVEX_05 or TOOL_DEVEX_06"`.
 
 ---
 
-## 4. Tollgate de Validation & Livrable de Clôture
-1. Exécuter `python tools/sync_headers.py && make tree && make budget && make check-q` jusqu'à obtenir **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`) et **`Total OVER: 0 | NEAR >= 85%: 0`**.
-2. Exécuter `make capsule-inspect` sur la dernière Time Capsule disponible (`[META-TELEMETRY-FIRST]`).
-3. Rédiger le rapport complet dans **`tmp/audit_report_ajouter_parametre_model_batch_scheduler.md`** (avec en-tête 2 lignes `<!-- tmp/audit_report_ajouter_parametre_model_batch_scheduler.md -->` / `<!-- VERSION ID: 01 -->`) et émettre le bloc final `=== RAPPORT DE CLÔTURE ===`.
-================================================================================
+## 4. Tollgate de Validation & Livrable
+1. `python tools/sync_headers.py && make tree && make budget && make check-q` → **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`) et `python tools/audit_fractal.py --all` → **`Total OVER: 0 | NEAR >= 85%: 0`**.
+2. Si un `core/sql/**/*.sql` ou `core/udfs/*.py` est modifié : `make sql-probe stage=<stage_id> sample_blocks=5` pour chaque `stage_id` concerné (`[META-DRY-BENCHMARK]`).
+3. Code d'exécution modifié (`main.py`, `core/`, `executors/`, `config/ini/`) : `make activate aliases="0-100" toi=uccle_churchill dataset=uccle_churchill && make etl`, puis `make capsule-inspect` (comparer avec `make capsule-inspect compare=ISO_20261119T194541_2026-10-21.0_uccle_churchill_uccle_churchill` : mêmes 20 étapes, comptes `Out_F` identiques).
+4. Rédiger `tmp/audit_report_audit_hygiene_dette_technique_et_fractales.md` (en-tête 2 lignes `<!-- tmp/audit_report_audit_hygiene_dette_technique_et_fractales.md -->` / `<!-- VERSION ID: 01 -->`) : constats A→F (traités / conservés avec justification), table `[FULL FILE | MODIFY]` / `[FUNCTION SCOPE | MODIFY]`, statut `4/4 OK`, métriques `make budget`, résultat smoke-run + `capsule-inspect`, et commande `git add -A && git commit -m "refactor(hygiene): OM 01 zero hidden defaults, dead code and fractal relief"`.
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 

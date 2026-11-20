@@ -1,5 +1,5 @@
 # core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -15,6 +15,8 @@ class ValhallaSparseAuditMixin:
     """
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
+    _last_valhalla_reqs_cnt: int
+    _last_valhalla_http_sec: float
 
     def get_routing_tuples_35_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         """1. Loads routing_tuples_cfg.csv into tmp_cfg_routing_tuples_35 and caches row dicts."""
@@ -117,8 +119,7 @@ class ValhallaSparseAuditMixin:
             "SELECT ROUND(COALESCE(COUNT(*) FILTER (WHERE is_short_circuit_d0) * 100.0 / NULLIF(COUNT(*), 0), 0.0), 2) FROM tmp_all_candidate_edges_res11"
         ).fetchone()
         d0_pct = float(d0_row[0]) if (d0_row and d0_row[0] is not None) else 0.0
-        reqs_cnt = int(getattr(self, "_last_valhalla_reqs_cnt", 0))
-        http_sec = float(getattr(self, "_last_valhalla_http_sec", 0.0))
+        reqs_cnt, http_sec = int(self._last_valhalla_reqs_cnt), float(self._last_valhalla_http_sec)
         segs = [
             ("LEVEL_0_EDU_5_GROUPS", "seg = 'LEVEL_0_EDU_5_GROUPS'"),
             ("LEVEL_0_HEALTH_TRANSIT_ROAD", "seg = 'LEVEL_0_HEALTH_TRANSIT_ROAD'"),

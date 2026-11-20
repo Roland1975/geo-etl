@@ -1,5 +1,5 @@
 # tools/audit_workspace.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 import argparse
 from pathlib import Path
@@ -33,14 +33,8 @@ class AuditWorkspaceTool(
         max_prod = int(self.config["global.fractal_max_lines_prod"])
         max_sql = int(self.config["global.fractal_max_lines_sql_and_helpers"])
         max_test = int(self.config["global.fractal_max_lines_test"])
-        max_tools = (
-            int(self.config["global.fractal_max_lines_tools"])
-            if "global.fractal_max_lines_tools" in self.config else 110
-        )
-        max_ini = (
-            int(self.config["global.fractal_max_lines_ini"])
-            if "global.fractal_max_lines_ini" in self.config else 105
-        )
+        max_tools = int(self.config["global.fractal_max_lines_tools"])
+        max_ini = int(self.config["global.fractal_max_lines_ini"])
         stray_f, cleaned_f = self.collect_stray_files(self.root_dir, clean_stray=clean_stray)
         prod_py: List[Path] = (
             ([self.root_dir / "main.py"] if (self.root_dir / "main.py").exists() else [])

@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_exception_sig_auditor.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import ast
 import csv
@@ -18,6 +18,7 @@ FORBIDDEN_DEFAULT_SIGNATURES: Dict[Tuple[str, str], Tuple[str, ...]] = {
     ("core/udfs/udfs_polyfill_flat.py", "polyfill_wkb_to_flat_arrow_table"): ("target_res", "parent_res"),
     ("core/udfs/udfs_polyfill_flat.py", "polyfill_divisions_to_flat_arrow_table"): ("target_res", "parent_res"),
     ("core/mixins/build_entity_clipped_store/mixin_clip_worker.py", "build_clip_chunk_sql"): ("p7_preclip_min_cells",),
+    ("core/mixins/base_mapreduce/mixin_batch_spill.py", "prepare_batch_spill_parquet"): ("waves_per_worker",),
 }
 
 
@@ -70,7 +71,7 @@ class ExceptionAndSignatureAuditorMixin:
                             else ("".join(v.value for v in node.values if isinstance(v, ast.Constant) and isinstance(v.value, str)) if isinstance(node, ast.JoinedStr) else "")
                         )
                         if raw_txt and _INLINE_SQL_RE.search(raw_txt):
-                            sig_issues.append(f"[INLINE SQL >= 20L] {rel}:{node.lineno}: inline SQL string spans {span} lines (>= 10L)")
+                            sig_issues.append(f"[INLINE SQL >= 20L] {rel}:{node.lineno}: inline SQL string spans {span} lines (>= 20L)")
         return raise_issues, sig_issues
 
     @staticmethod
@@ -112,7 +113,7 @@ class ExceptionAndSignatureAuditorMixin:
             for rel_p in (f"config/ini/{sid}.ini", f"executors/exec_{sid}.py", f"core/logic_{sid}.py"):
                 if not (root_dir / rel_p).exists():
                     issues.append(f"Missing DAG stage file: {rel_p}")
-            deps = [str(d) for d in cfg[f"{sid}.depends_on"]] if f"{sid}.depends_on" in cfg else []
+            deps = [str(d) for d in cfg[f"{sid}.depends_on"]]
             for dep in deps:
                 if dep not in dag_pos:
                     issues.append(f"{sid}.depends_on references unknown stage '{dep}'")

@@ -1,5 +1,5 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_11_isolation.py
-# VERSION ID: 17
+# VERSION ID: 18
 
 import concurrent.futures
 from typing import Any
@@ -28,12 +28,12 @@ def _worker_entity_store(config: Any, task_id: str) -> int:
         rows = [{
             "id": "'id1'",
             "geometry": "ST_GeomFromText('POLYGON((4.3 50.8, 4.3 50.801, 4.301 50.801, 4.301 50.8, 4.3 50.8))')",
-            "theme": "'t'", "type": "'t'",
+            "theme": "'base'", "type": "'water'",
             "bbox": "{'xmin': 4.3, 'ymin': 50.8, 'xmax': 4.31, 'ymax': 50.81}"
         }]
         ContractMockBuilder.create_table(conn, table, contract_ingest, rows)
         proc = SpatialIndexingProcessor(conn, [4.3, 50.8, 4.31, 50.81], [10], 5.0)
-        proc.process_feature(table, f"out_1_{task_id}", "t", "t")
+        proc.process_feature(table, f"out_1_{task_id}", "base", "water")
         res = conn.execute(f"SELECT COUNT(*) FROM out_1_{task_id}").fetchone()
         return res[0] if res else 0
     finally:
@@ -48,12 +48,12 @@ def _worker_filter_entity_store(config: Any, task_id: str) -> int:
         rows = [{
             "id": "'id1'",
             "geometry": "ST_GeomFromText('POLYGON((649000 665000, 649000 665010, 649010 665010, 649010 665000, 649000 665000))')",
-            "theme": "'t'", "type": "'t'",
+            "theme": "'base'", "type": "'water'",
             "misc": "{'class': 'test', 'confidence': 0.9}"
         }]
         ContractMockBuilder.create_table(conn, table, contract, rows)
         proc = SemanticFilteringProcessor(conn)
-        proc.process_feature(table, f"out_2_{task_id}", "t", "t", ["test"], 0.8)
+        proc.process_feature(table, f"out_2_{task_id}", "base", "water", ["test"], 0.8)
         res = conn.execute(f"SELECT COUNT(*) FROM out_2_{task_id}").fetchone()
         return res[0] if res else 0
     finally:

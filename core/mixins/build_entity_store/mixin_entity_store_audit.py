@@ -1,5 +1,5 @@
 # core/mixins/build_entity_store/mixin_entity_store_audit.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -68,7 +68,9 @@ class EntityStoreAuditMixin:
             cols = set(self.get_relation_columns(f"read_parquet('{pq_s}')"))
             r9_e = "COALESCE(len(h3_res9), 0)" if "h3_res9" in cols else "1"
             r10_e = "COALESCE(len(h3_res10), 0)" if "h3_res10" in cols else "1"
-            strat_enum = cfg_rows.get(sk, {}).get("h3_index_strategy", "MIXED_TOPOLOGY")
+            if sk not in cfg_rows:
+                raise KeyError(f"[GLOBAL-ARC-25] Schema '{sk}' missing from build_entity_store_cfg.csv")
+            strat_enum = cfg_rows[sk]["h3_index_strategy"]
             self.conn.execute(
                 self.render_sql(
                     sql_tpl, pq_str=pq_s, schema_key=sk, h3_strategy=strat_enum,

@@ -1,5 +1,5 @@
 # core/utils/logging/cli_dag_audit_lines.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from pathlib import Path
@@ -56,19 +56,7 @@ def format_dag_routing_lines(config: Dict[str, Any], colorize: bool = False) -> 
         lines.append(f"[{idx:02d}] [{dag_id.upper()}] {st}")
         if not act:
             continue
-        deps_cfg = config[f"{dag_id}.depends_on"] if f"{dag_id}.depends_on" in config else []
-        deps = (
-            deps_cfg
-            if (isinstance(deps_cfg, list) and deps_cfg)
-            else [
-                k.replace(f"{dag_id}.load_", "").replace("_current_run", "")
-                for k in config.keys()
-                if k.startswith(f"{dag_id}.load_") and k.endswith("_current_run")
-            ]
-        )
-        for dep in deps:
-            if f"{dag_id}.load_{dep}_current_run" not in config:
-                continue
+        for dep in config[f"{dag_id}.depends_on"]:
             if bool(config[f"{dag_id}.load_{dep}_current_run"]):
                 cur_lbl = f"{COLOR_GREEN}CURRENT RUN{COLOR_RESET}" if colorize else "CURRENT RUN"
                 lines.append(f"   -> {dep}: {cur_lbl}")
@@ -80,12 +68,10 @@ def format_dag_routing_lines(config: Dict[str, Any], colorize: bool = False) -> 
                     raw_id = str(config[r_id]).strip()
                     base_r = str(config["global.output_base_dir"])
                     fb_dir = raw_id if Path(raw_id).exists() else f"{base_r}/{raw_id}/{dep}"
+                elif l_fb in config or u_fb in config:
+                    fb_dir = str(config[l_fb]) if l_fb in config else str(config[u_fb])
                 else:
-                    fb_dir = (
-                        str(config[l_fb])
-                        if l_fb in config
-                        else (str(config[u_fb]) if u_fb in config else "UNKNOWN")
-                    )
+                    raise KeyError(f"[REG-GEN-SRC-01] Missing fallback directory key: {l_fb} or {u_fb}")
                 ok = Path(fb_dir).exists() and Path(fb_dir).is_dir() and any(Path(fb_dir).iterdir())
                 d_st = (
                     (f"{COLOR_GREEN}[✅ OK]{COLOR_RESET}" if ok else f"{COLOR_RED}[❌ MISSING/EMPTY]{COLOR_RESET}")

@@ -1,5 +1,5 @@
 # core/audit/utils_audit_txt.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from pathlib import Path
@@ -40,15 +40,14 @@ def _format_routing_block(
     lines = ["--- UPSTREAM DAG ROUTING ---"]
     for dep in active_cfg[dep_key]:
         load_k = f"{dag_id}.load_{dep}_current_run"
-        if bool(active_cfg[load_k]) if load_k in active_cfg else True:
+        if bool(active_cfg[load_k]):
             s_dir = get_stage_dir_name(active_cfg, dep)
             lines.append(f"   -> {dep}: CURRENT RUN (data/runs/{run_name}/{s_dir})")
         else:
             l_fb, u_fb = f"{dag_id}.fallback_{dep}_dir", f"{dep}.fallback_dir"
-            fb = (
-                str(active_cfg[l_fb]) if l_fb in active_cfg
-                else (str(active_cfg[u_fb]) if u_fb in active_cfg else "UNKNOWN")
-            )
+            if l_fb not in active_cfg and u_fb not in active_cfg:
+                raise KeyError(f"[REG-GEN-SRC-01] Missing fallback directory key: {l_fb} or {u_fb}")
+            fb = str(active_cfg[l_fb]) if l_fb in active_cfg else str(active_cfg[u_fb])
             lines.append(f"   -> {dep}: FALLBACK ({fb})")
     return "\n".join(lines) + "\n\n"
 
@@ -65,16 +64,8 @@ def generate_txt_audit_step(
     from config.settings import CONFIG
     active_cfg = config if config is not None else CONFIG
     samples_limit = max(1, int(active_cfg["global.audit_samples_limit"]))
-    max_sum_rows = (
-        int(active_cfg["global.audit_fast_summarize_max_rows"])
-        if "global.audit_fast_summarize_max_rows" in active_cfg
-        else None
-    )
-    max_struct_items = (
-        int(active_cfg["global.audit_struct_array_max_items"])
-        if "global.audit_struct_array_max_items" in active_cfg
-        else None
-    )
+    max_sum_rows = int(active_cfg["global.audit_fast_summarize_max_rows"])
+    max_struct_items = int(active_cfg["global.audit_struct_array_max_items"])
     stage_dir = get_stage_run_dir(active_cfg, base_dir / "data" / "runs" / run_name, dag_id)
     stage_dir.mkdir(parents=True, exist_ok=True)
     schema_file = stage_dir / f"audit_schema_{dag_id}.txt"

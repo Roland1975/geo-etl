@@ -1,5 +1,5 @@
 # core/mixins/base_mapreduce/mixin_batch_spill.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import math
 import multiprocessing
@@ -23,10 +23,10 @@ class BatchSpillMapReduceMixin:
         workspace_prefix: str,
         parquet_name: str,
         total_rows: int,
+        waves_per_worker: int,
         select_cols: str = "*",
         where_clause: str = "",
         order_by_expr: str = "",
-        waves_per_worker: int = 1,
     ) -> Tuple[Path, Path, str, List[List[int]], int]:
         max_workers = int(self.config["global.cpu_max_workers"])
         row_group_size = int(self.config["global.parquet_row_group_size"])

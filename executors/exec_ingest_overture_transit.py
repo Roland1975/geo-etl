@@ -1,5 +1,5 @@
 # executors/exec_ingest_overture_transit.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 import logging
 from pathlib import Path
@@ -50,9 +50,8 @@ class IngestOvertureTransitExecutor(BaseExecutor):
         with self.managed_processor(SemanticMappingProcessor, context_id=f"exec_mapping_{self.dag_id}") as (conn, processor):
             cfg_rows = processor.get_schemas_cfg()
             for schema in schemas_to_run:
-                row_cfg = cfg_rows.get(schema, {})
-                if row_cfg and str(row_cfg.get("enabled", "true")).strip().lower() == "false":
-                    logger.info(f"   -> Skipping '{schema}' (disabled via schemas_cfg_csv override).")
+                row_cfg = self.resolve_enabled_schema_row(cfg_rows, schema)
+                if row_cfg is None:
                     continue
 
                 theme, feature_type = schema.split("_", 1)
@@ -74,10 +73,7 @@ class IngestOvertureTransitExecutor(BaseExecutor):
                         f"[GLOBAL-ARC-30] Missing SSOT contract for '{schema}' mapped to 'exec_ingest_overture_transit'."
                     )
 
-                src_kind = row_cfg.get(
-                    "source_kind",
-                    "GTFS_BASELINE" if schema.startswith("transit_") else "OVERTURE_RAW",
-                )
+                src_kind = row_cfg["source_kind"]
                 if src_kind == "GTFS_BASELINE":
                     raw_file = transit_baseline_dir / f"{schema}_baseline.parquet"
                     if not raw_file.exists():

@@ -1,5 +1,5 @@
 # tools/mixins/toggle_aliases/mixin_cli_actions.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from datetime import datetime
 from pathlib import Path
@@ -109,13 +109,7 @@ class ToggleCliActionsMixin:
             "2026-10-21.0",
         )
         target_runs_dir = (
-            runs_base_dir
-            if runs_base_dir is not None
-            else (
-                Path(str(base_config["global.output_base_dir"]))
-                if "global.output_base_dir" in base_config
-                else Path("data/runs")
-            )
+            runs_base_dir if runs_base_dir is not None else Path(str(base_config["global.output_base_dir"]))
         )
         triplet_glob = f"ISO_*_{resolved_release}_{resolved_dataset}_{resolved_toi}"
         chosen_cache: Dict[Tuple[str, ...], Path] = {}

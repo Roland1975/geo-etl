@@ -1,5 +1,5 @@
 # core/mixins/ingest_overture_transit/mixin_ingest_audit_report.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -108,12 +108,12 @@ class IngestAuditReportMixin:
         sql_tpl = _AUDIT_PROBES_SQL.read_text(encoding="utf-8")
         exported_map: Dict[str, Path] = {p.stem: p for p in exported_files if p.exists()}
         for sk, pq_path in sorted(exported_map.items()):
-            row_cfg = cfg_rows[sk] if sk in cfg_rows else {}
-            src_kind = row_cfg.get("source_kind", "OVERTURE_RAW")
-            card = row_cfg.get("cardinality", "1:1_ENTITY")
-            hyg = row_cfg.get("hygiene_rule_enum", "NONE")
-            d1_raw = row_cfg.get("filter_in_dim1", "") or "NULL"
-            d2_raw = row_cfg.get("filter_in_dim2", "") or "NULL"
+            if sk not in cfg_rows:
+                raise KeyError(f"[GLOBAL-ARC-25] Schema '{sk}' missing from ingest_overture_transit_cfg.csv")
+            row_cfg = cfg_rows[sk]
+            src_kind, card, hyg = row_cfg["source_kind"], row_cfg["cardinality"], row_cfg["hygiene_rule_enum"]
+            d1_raw = row_cfg["filter_in_dim1"] or "NULL"
+            d2_raw = row_cfg["filter_in_dim2"] or "NULL"
             pq_s = pq_path.as_posix()
             res_m = self.conn.execute(f"DESCRIBE SELECT misc FROM read_parquet('{pq_s}')").fetchone()
             m_keys = set(get_top_level_struct_keys(str(res_m[1]))) if res_m else set()

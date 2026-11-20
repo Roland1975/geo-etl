@@ -1,5 +1,5 @@
 # tests/tool/devex_cli/mixin_devex_cli.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, List, Tuple
@@ -24,7 +24,8 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
         (ini_dir / "00_global.ini").write_text(
             "[global]\n"
             "active_toi = uccle_commune\n"
-            "toi_uccle_commune = [4.3100, 50.7600, 4.4000, 50.8300]\n",
+            "toi_uccle_commune = [4.3100, 50.7600, 4.4000, 50.8300]\n"
+            "output_base_dir = data/runs\n",
             encoding="utf-8",
         )
         ingest_raw = (
