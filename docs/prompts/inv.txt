@@ -13,3 +13,5 @@ Rédige un Ordre de Mission complet, précis et directement exécutable in-place
 
 Besoin / Brouillon :
 {DRAFT_CONTENT}
+
+- Capitalisation SSOT : identifier explicitement dans `prompt_initio.txt` les fichiers `docs/v1.59/yaml/specs/` et `docs/v1.59/yaml/pipeline/` à enrichir dès qu'une contrainte d'un moteur externe (Valhalla, DuckDB, H3, Overture) ou une règle métier est découverte ou modifiée.

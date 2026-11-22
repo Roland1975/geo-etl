@@ -64,4 +64,4 @@ docs/*/*
 !docs/missions/*.md
 
 # 10. test d'execution unique
-docs/missions/99_*
+docs/missions/9[0-9]_*
