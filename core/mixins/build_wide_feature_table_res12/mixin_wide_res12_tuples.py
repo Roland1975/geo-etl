@@ -243,21 +243,21 @@ class WideRes12TuplesMixin:
             f"monotonicity_violations={mono_viol} across {len(mono_checks)} contour pairs and {tot_rows:,} magnets (count_c1 <= count_c2 <= count_c3)",
             "OK" if mono_viol == 0 else "FAIL",
         )]
-        dead_cnt_row = self.conn.execute(f"SELECT COUNT(*) FROM read_parquet('{audit_pq.as_posix()}') WHERE nonzero_rows = 0").fetchone()
-        dead_cnt = int(dead_cnt_row[0]) if dead_cnt_row else 0
-        dead_cols = [str(r[0]) for r in self.conn.execute(f"SELECT col_name FROM read_parquet('{audit_pq.as_posix()}') WHERE nonzero_rows = 0 ORDER BY col_name LIMIT 5").fetchall()]
+        p_cov = self.conn.execute(
+            f"SELECT COUNT(*) FILTER (WHERE nonzero_rows = 0), COUNT(*) FILTER (WHERE {tot_rows} > 100 AND nonzero_rows = {tot_rows}) FROM read_parquet('{audit_pq.as_posix()}')"
+        ).fetchone() or (0, 0)
+        dead_cnt, bool_sat_cnt = int(p_cov[0]), int(p_cov[1])
+        dead_cols = [str(r[0]) for r in self.conn.execute(f"SELECT col_name FROM read_parquet('{audit_pq.as_posix()}') WHERE nonzero_rows = 0 ORDER BY col_name LIMIT 3").fetchall()]
+        bool_sat_cols = [str(r[0]) for r in self.conn.execute(f"SELECT col_name FROM read_parquet('{audit_pq.as_posix()}') WHERE {tot_rows} > 100 AND nonzero_rows = {tot_rows} ORDER BY col_name LIMIT 3").fetchall()] if bool_sat_cnt > 0 else []
         sat_cols: List[str] = []
         if sat_checks and tot_rows > 1:
-            sat_sql = ", ".join(expr_sql for _, expr_sql in sat_checks)
-            r_sat = self.conn.execute(f"SELECT {sat_sql} FROM {out_count_table}").fetchone()
+            r_sat = self.conn.execute(f"SELECT {', '.join(expr_sql for _, expr_sql in sat_checks)} FROM {out_count_table}").fetchone()
             if r_sat:
-                for (c_hi_name, _), val in zip(sat_checks, r_sat):
-                    if val is not None and float(val) >= 99.95:
-                        sat_cols.append(f"{c_hi_name}({float(val):.1f}%)")
+                sat_cols = [f"{c_hi_name}({float(val):.1f}%)" for (c_hi_name, _), val in zip(sat_checks, r_sat) if val is not None and float(val) >= 99.95]
         t3_rows: List[Tuple[str, ...]] = [(
             "PROBE_DEAD_OR_SATURATED_COLUMNS",
-            f"DEAD_ZERO_COL={dead_cnt} ({', '.join(dead_cols[:3]) or 'none'}) | SATURATED_RADIUS_COL(>99%)={len(sat_cols)} ({', '.join(sat_cols[:3]) or 'none'})",
-            "OK" if (dead_cnt == 0 and len(sat_cols) == 0) else "WARN",
+            f"DEAD_ZERO_COL={dead_cnt} ({', '.join(dead_cols[:3]) or 'none'}) | BOOL_SAT_100PCT={bool_sat_cnt} ({', '.join(bool_sat_cols[:3]) or 'none'}) | SATURATED_RADIUS_COL(>99%)={len(sat_cols)} ({', '.join(sat_cols[:3]) or 'none'})",
+            "FAIL" if dead_cnt > 0 else ("WARN" if (len(sat_cols) > 0 or bool_sat_cnt > 0) else "OK"),
         )]
         t_cross_str = format_ascii_table(
             (

@@ -65,15 +65,23 @@ class DivisionAuditReportMixin:
             "COUNT(*) FILTER (WHERE region IN ('BE-WAL', 'BE-VLG') AND hierarchy_level = 3 AND subtype = 'localadmin' "
             "AND EXISTS (SELECT 1 FROM tmp_reconciled_divisions c WHERE c.region = tmp_reconciled_divisions.region AND c.subtype IN ('county', 'macrocounty'))), "
             "COUNT(*) FILTER (WHERE hierarchy_level = 4 AND (COALESCE(parent_subtype, '') = 'locality' OR NOT COALESCE(has_area_poly, FALSE))), "
-            "COUNT(*) FILTER (WHERE hierarchy_level BETWEEN 2 AND 5 AND (parent_division_id IS NULL OR TRIM(parent_division_id) = '')) "
+            "COUNT(*) FILTER (WHERE hierarchy_level BETWEEN 2 AND 5 AND (parent_division_id IS NULL OR TRIM(parent_division_id) = '')), "
+            "COUNT(*) FILTER (WHERE hierarchy_level BETWEEN 2 AND 5 AND parent_division_id IS NOT NULL AND TRIM(parent_division_id) != '' "
+            "AND NOT EXISTS (SELECT 1 FROM tmp_reconciled_divisions p WHERE p.division_id = tmp_reconciled_divisions.parent_division_id)), "
+            "COUNT(*) FILTER (WHERE hierarchy_level = 4 "
+            "AND NOT EXISTS (SELECT 1 FROM tmp_reconciled_divisions p WHERE p.division_id = tmp_reconciled_divisions.parent_division_id AND p.hierarchy_level IN (2, 3))) "
             "FROM tmp_reconciled_divisions"
         )
-        p_row = self.conn.execute(probe_q).fetchone() or (0, 0, 0)
-        l3_coll, l4_leak, orphans = int(p_row[0]), int(p_row[1]), int(p_row[2])
+        p_row = self.conn.execute(probe_q).fetchone() or (0, 0, 0, 0, 0)
+        l3_coll, l4_leak, orphans, dangling_refs, orphan_l4 = (int(p_row[i]) for i in range(5))
         t3_rows: List[Tuple[str, ...]] = [
             ("PROBE_WAL_VLG_L3_COLLISION", f"polluting_localadmin_in_L3={l3_coll}", "OK" if l3_coll == 0 else "WARN"),
             ("PROBE_L4_SECTIONS_LEAK", f"invalid_sections_or_pt_in_L4={l4_leak}", "OK" if l4_leak == 0 else "WARN"),
-            ("PROBE_ORPHAN_PARENTS", f"missing_parent_in_L2_L5={orphans}", "OK" if orphans == 0 else "WARN"),
+            (
+                "PROBE_ORPHAN_PARENTS",
+                f"missing_parent_in_L2_L5={orphans} | dangling_parent_ref_in_L2_L5={dangling_refs} | orphan_l4_communes={orphan_l4}",
+                "OK" if (orphans == 0 and dangling_refs == 0 and orphan_l4 == 0) else "WARN",
+            ),
         ]
 
         t1_str = format_ascii_table(

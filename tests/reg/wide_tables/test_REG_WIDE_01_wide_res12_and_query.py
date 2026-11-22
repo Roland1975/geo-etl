@@ -99,7 +99,7 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
         rep_content = rep_txt.read_text(encoding="utf-8")
         assert "CROSS_SUMMARY_WIDE_FEATURES_BY_STRATUM_AND_GROUP" in rep_content
         assert "PROBE_ISOCHRONE_MONOTONICITY" in rep_content and "PROBE_DEAD_OR_SATURATED_COLUMNS" in rep_content
-        assert "DEAD_ZERO_COL=0 (none)" in rep_content
+        assert "DEAD_ZERO_COL=0 (none)" in rep_content and "BOOL_SAT_100PCT=0 (none)" in rep_content
 
         qe = WideTableQueryEngine(self.db, config=self.config)
         iso_res = qe.query_by_isochrone(

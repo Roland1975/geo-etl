@@ -21,6 +21,13 @@ SELECT
            OR COALESCE(barrier_ratio_campus_walk, 1.0) < 1.0
            OR COALESCE(barrier_ratio_n1_retail_walk, 1.0) < 1.0
            OR COALESCE(barrier_ratio_n2_quarter_walk, 1.0) < 1.0
+           OR (tt1_park_transit_s IS NOT NULL AND tt1_park_walk_s IS NOT NULL AND tt1_park_transit_s > tt1_park_walk_s)
+           OR COALESCE(tt1_park_walk_s, 0) < 0 OR COALESCE(tt2_park_walk_s, 0) < 0 OR COALESCE(tt1_park_transit_s, 0) < 0
+           OR COALESCE(tt1_supermarket_walk_s, 0) < 0 OR COALESCE(tt2_supermarket_walk_s, 0) < 0
+           OR COALESCE(tt1_pharmacy_walk_s, 0) < 0 OR COALESCE(tt2_pharmacy_walk_s, 0) < 0
+           OR COALESCE(tt1_edu_primary_walk_s, 0) < 0 OR COALESCE(tt2_edu_primary_walk_s, 0) < 0
+           OR COALESCE(tt1_sncb_rail_auto_s, 0) < 0 OR COALESCE(tt2_sncb_rail_auto_s, 0) < 0
+           OR COALESCE(tt1_hospital_auto_s, 0) < 0 OR COALESCE(tt2_hospital_auto_s, 0) < 0
     )::BIGINT AS order_violation_cnt
 FROM {output_table_name};
 

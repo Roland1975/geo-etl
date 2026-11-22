@@ -131,6 +131,13 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         assert "FULL_DAAS_KPIS_DISTRIBUTION_TABLE" in rep_content
         assert "PROBE_TT_MONOTONICITY_AND_BARRIER_TOP5" in rep_content
         assert "PROBE_TT_ORDER_VIOLATION" in rep_content and "PROBE_BARRIER_ENCLAVE_TOP5" in rep_content
+        assert "min <= p10 <= p25 <= p50 <= p75 <= p90 <= max" in rep_content
+        audit_cols = {str(r[0]) for r in self.db.execute(f"DESCRIBE SELECT * FROM read_parquet('{audit_pq.as_posix()}')").fetchall()}
+        assert {"p25_val", "p75_val"}.issubset(audit_cols)
+        rep_36 = (deps_38["probe_regional_macro_routes"] / "reports/01_report_macro_routes_and_transit_probes.txt").read_text(encoding="utf-8")
+        assert "PROBE_MACRO_RES9_COVERAGE" in rep_36
+        rep_37 = (deps_38["backprop_tt_edges_res12"] / "reports/01_report_backprop_res12_and_modes.txt").read_text(encoding="utf-8")
+        assert "PROBE_RES12_ORIGIN_COVERAGE_AND_TT_ORDER" in rep_37
         assert ParquetContractValidator.validate_file(
             self.db, tt_pq, ParquetContractValidator.get_tt_matrix_res12_contract(), require_misc=False
         )

@@ -98,3 +98,4 @@ class TestRegDl01DivisionStoreAndCube(DivisionStoreSuiteMixin, BaseGeoETLTest):
         assert (wal_out / "reports" / "audit_division_hierarchy.parquet").exists()
         assert "PROBE_WAL_VLG_L3_COLLISION" in rep_txt and "polluting_localadmin_in_L3=0" in rep_txt
         assert "PROBE_L4_SECTIONS_LEAK" in rep_txt and "invalid_sections_or_pt_in_L4=0" in rep_txt
+        assert "PROBE_ORPHAN_PARENTS" in rep_txt and "dangling_parent_ref_in_L2_L5=0" in rep_txt and "orphan_l4_communes=0" in rep_txt

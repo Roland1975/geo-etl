@@ -199,12 +199,12 @@ class ValhallaSparseAuditMixin:
         ] or [("NONE", "-", "0", "0", "0.00%")]
 
         circ_rows = self.conn.execute(
-            f"SELECT origin_res11, target_res11, mode, ROUND(network_dist_m / NULLIF(euclid_dist_m, 0.0), 2) AS circ "
+            f"SELECT origin_res11, target_res11, mode, ROUND(network_dist_m / NULLIF(euclid_dist_m, 0.0), 2) AS circ, COUNT(*) OVER () "
             f"FROM tmp_all_candidate_edges_res11 "
             f"WHERE is_accepted AND ((mode != 'auto' AND euclid_dist_m >= 100.0) OR (mode = 'auto' AND euclid_dist_m >= 250.0)) "
-            f"AND (network_dist_m / NULLIF(euclid_dist_m, 0.0)) > {ext_circ} "
-            f"ORDER BY circ DESC LIMIT 5"
+            f"AND (network_dist_m / NULLIF(euclid_dist_m, 0.0)) > {ext_circ} ORDER BY circ DESC LIMIT 5"
         ).fetchall()
+        circ_tot = int(circ_rows[0][4]) if circ_rows else 0
         circ_str = "; ".join(f"{r[0]}->{r[1]}[{r[2]}]={float(r[3]):.2f}x" for r in circ_rows) if circ_rows else "NONE"
 
         island_rows = self.conn.execute(
@@ -212,8 +212,7 @@ class ValhallaSparseAuditMixin:
             f"SELECT DISTINCT target_res11 FROM tmp_sparse_block_tgts_flat "
             f"WHERE target_res11 IN (SELECT target_res11 FROM tmp_all_candidate_edges_res11 WHERE slug_rk <= max_knn_quota) "
             f"UNION SELECT DISTINCT target_res11 FROM tmp_shortcircuit_d0_edges_res11"
-            f"), "
-            f"accepted_tgts AS (SELECT DISTINCT target_res11 FROM {out_sparse_table}) "
+            f"), accepted_tgts AS (SELECT DISTINCT target_res11 FROM {out_sparse_table}) "
             f"SELECT t.target_res11, t.primary_slug FROM tmp_unique_target_anchors_res11 t "
             f"JOIN queried_tgts q ON t.target_res11 = q.target_res11 "
             f"LEFT JOIN accepted_tgts e ON t.target_res11 = e.target_res11 "
@@ -227,40 +226,43 @@ class ValhallaSparseAuditMixin:
         unreachable_queried_cnt = len(island_rows)
         knn_cluster_pruned_cnt = max(0, int(pruned_row[0]) - unreachable_queried_cnt)
         island_str = "; ".join(f"{r[0]}[{r[1]}]" for r in island_rows[:5]) if island_rows else "NONE"
+        knn_row = self.conn.execute(
+            "WITH acc AS (SELECT DISTINCT o.block_res8, e.target_res11 FROM tmp_all_candidate_edges_res11 e "
+            "JOIN tmp_sparse_origins o ON e.origin_res11 = o.origin_res11 WHERE e.is_accepted), "
+            "slots AS (SELECT c.block_res8, c.quota_group_slug, COUNT(DISTINCT c.target_res11) AS avail_a, "
+            "MAX(c.knn_quota) AS knn_q, COUNT(DISTINCT a.target_res11) AS acc_a FROM tmp_sparse_blk_knn_cands c "
+            "JOIN tmp_sparse_block_tgts_flat f ON c.block_res8 = f.block_res8 AND c.target_res11 = f.target_res11 "
+            "LEFT JOIN acc a ON c.block_res8 = a.block_res8 AND c.target_res11 = a.target_res11 GROUP BY 1, 2) "
+            "SELECT COUNT(*), COUNT(*) FILTER (WHERE acc_a < LEAST(avail_a, knn_q)) FROM slots"
+        ).fetchone() or (0, 0)
+        tot_slots, under_slots = int(knn_row[0]), int(knn_row[1])
         t3_rows: List[Tuple[str, ...]] = [
             (
                 "PROBE_EXTREME_CIRCUITY_AND_ISLANDS",
-                f"extreme_circuity_top5(>={ext_circ:.1f}x)={circ_str} | unreachable_queried_targets={unreachable_queried_cnt} ({island_str}) | knn_cluster_pruned_anchors={knn_cluster_pruned_cnt}",
+                f"extreme_circuity_cnt(>={ext_circ:.1f}x)={circ_tot:,} | extreme_circuity_top5={circ_str} | unreachable_queried_targets={unreachable_queried_cnt} ({island_str}) | knn_cluster_pruned_anchors={knn_cluster_pruned_cnt}",
                 "OK" if unreachable_queried_cnt == 0 else "WARN",
-            )
+            ),
+            (
+                "PROBE_KNN_QUOTA_FULFILLMENT",
+                f"evaluated_slots={tot_slots:,} | under_quota_slots={under_slots:,} ([REG-VAL-07] accepted < LEAST(available_anchors, knn_quota))",
+                "OK" if under_slots == 0 else "WARN",
+            ),
         ]
         t4_rows = self._build_cross_matrix_35_rows()
         t5_rows = self._build_block_res8_impact_rows()
 
         t1_str = format_ascii_table(
-            (
-                "Mode", "Total_Candidate_Pairs", "ShortCircuited_d0_Pairs", "ShortCircuited_d0_Pct",
-                "Valhalla_HTTP_Pairs", "Accepted_Within_MaxS_Pairs", "Post_Valhalla_Rejected_Pct",
-            ),
+            ("Mode", "Total_Candidate_Pairs", "ShortCircuited_d0_Pairs", "ShortCircuited_d0_Pct", "Valhalla_HTTP_Pairs", "Accepted_Within_MaxS_Pairs", "Post_Valhalla_Rejected_Pct"),
             t1_rows or [("-", "0", "0", "0.00%", "0", "0", "0.00%")],
         )
-        t2_str = format_ascii_table(
-            ("Tuple_Slug", "Mode", "Valhalla_HTTP_Pairs", "Rejected_Pairs", "Post_Valhalla_Rejected_Pct"),
-            t2_rows,
-        )
+        t2_str = format_ascii_table(("Tuple_Slug", "Mode", "Valhalla_HTTP_Pairs", "Rejected_Pairs", "Post_Valhalla_Rejected_Pct"), t2_rows)
         t3_str = format_ascii_table(("Diagnostic Probe", "Metric / Breakdown", "Status"), t3_rows)
         t4_str = format_ascii_table(
-            (
-                "Level_ID", "Routing_Stratum", "Quota_Group_Slug", "Cfg_Tuples", "Qual_Entities",
-                "Pre_Mut_Pairs", "Post_Mut_Anchors", "Intra_Cell_Gain_Pct", "Quota_Before_Sum", "Quota_After_Grp",
-            ),
+            ("Level_ID", "Routing_Stratum", "Quota_Group_Slug", "Cfg_Tuples", "Qual_Entities", "Pre_Mut_Pairs", "Post_Mut_Anchors", "Intra_Cell_Gain_Pct", "Quota_Before_Sum", "Quota_After_Grp"),
             t4_rows,
         )
         t5_str = format_ascii_table(
-            (
-                "Level_Segment", "Blocks_Res8", "Mean_Raw_Cands", "Mean_Dedup_Anchors", "Min_Anchors",
-                "P50_Anchors", "P90_Anchors", "Max_Anchors", "ShortCircuit_d0_Pct", "Valhalla_HTTP_Reqs_Sec",
-            ),
+            ("Level_Segment", "Blocks_Res8", "Mean_Raw_Cands", "Mean_Dedup_Anchors", "Min_Anchors", "P50_Anchors", "P90_Anchors", "Max_Anchors", "ShortCircuit_d0_Pct", "Valhalla_HTTP_Reqs_Sec"),
             t5_rows,
         )
         report_txt.write_text(

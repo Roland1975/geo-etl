@@ -34,3 +34,4 @@ steps:
           - "Inject elected_nms_poles_res11.parquet (entity_role='NMS_POLE') via UNION ALL and colocate target_res11 coordinates onto origins_res11 anchors."
     business_logic: >
       L'étape `prep_targets_0d_point` extrait exclusivement les cibles `0D_POINT` de `STRATUM_0_DISCRETE_POLE` (`TRANSIT_STOP` et `POI` structurants), applique le filtre d'hygiène régalien sur `town_hall` et `hospital`, unit par `UNION ALL` les centroïdes NMS élus (`elected_nms_poles_res11.parquet`, `entity_role = 'NMS_POLE'`) des Niveaux 1, 2 et 3, et mutualise les coordonnées sur `origins_res11.parquet` [REG-VAL-05] [REG-VAL-08] [GLOBAL-ARC-50].
+      Le rapport d'audit émet intégralement (sans troncature) `PROBE_SOVEREIGN_HYGIENE_REJECTED_POIS` (`rejected_pois`, taux de rejet, `top8_slugs` complets et alerte `WARN` en cas d'élimination 100 % d'un slug actif `raw >= 5`) ainsi que `PROBE_SOVEREIGN_HYGIENE_SAMPLES` (`top10`).

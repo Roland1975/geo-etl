@@ -14,6 +14,7 @@ import yaml
 from config.settings import load_config
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths, write_valhalla_cache_manifest
+from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseValhallaTest
 from tools.build_valhalla_isochrones import ValhallaIsochronesTool
 
@@ -33,7 +34,7 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
         assert all(p["mode"] != "transit" and p["contour"] <= 15 for p in prod_cfg["global.routing_profiles"])
 
         assert "build-valhalla-isochrones:" in Path("makefiles/02_datalake_valhalla.mk").read_text(encoding="utf-8")
-        spec_p = Path("docs/v1.59/yaml/specs/reg/REG_VAL_12.yaml")
+        spec_p = Path(f"docs/{get_latest_doc_version()}/yaml/specs/reg/REG_VAL_12.yaml")
         spec_lines = spec_p.read_text(encoding="utf-8").splitlines()
         assert len(spec_lines) <= 45
         spec_entry = yaml.safe_load("\n".join(spec_lines))["specifications"][0]

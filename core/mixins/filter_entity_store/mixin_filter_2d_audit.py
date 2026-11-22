@@ -29,15 +29,26 @@ class FilterEntityStoreAuditMixin:
     def _compute_filter_probes(self: Any, exported_map: Dict[str, Path]) -> List[Tuple[str, ...]]:
         probes: List[Tuple[str, ...]] = []
         dedup_clusters, dedup_siblings = 0, 0
-        for sk in ("addresses_address", "places_place", "transit_stop"):
+        dedup_parts: List[str] = []
+        dedup_warn = False
+        for sk, lbl in (("addresses_address", "addr"), ("places_place", "places"), ("transit_stop", "stops")):
             if sk in exported_map:
                 row = self.conn.execute(
-                    f"SELECT COUNT(*) FILTER (WHERE len(siblings_ids) > 0), COALESCE(SUM(len(siblings_ids)), 0) "
+                    f"SELECT COUNT(*), COUNT(*) FILTER (WHERE len(siblings_ids) > 0), COALESCE(SUM(len(siblings_ids)), 0) "
                     f"FROM read_parquet('{exported_map[sk].as_posix()}')"
-                ).fetchone() or (0, 0)
-                dedup_clusters += int(row[0])
-                dedup_siblings += int(row[1])
-        probes.append(("PROBE_ANTI_STACKING_DEDUP", f"clusters={dedup_clusters:,}, merged_siblings={dedup_siblings:,}", "OK"))
+                ).fetchone() or (0, 0, 0)
+                surv, clus, sibs = int(row[0]), int(row[1]), int(row[2])
+                dedup_clusters += clus
+                dedup_siblings += sibs
+                dedup_parts.append(f"{lbl}={sibs:,}")
+                if surv > 100 and sibs > surv:
+                    dedup_warn = True
+        detail_s = f" ({', '.join(dedup_parts)})" if dedup_parts else ""
+        probes.append((
+            "PROBE_ANTI_STACKING_DEDUP",
+            f"clusters={dedup_clusters:,}, merged_siblings={dedup_siblings:,}{detail_s}",
+            "WARN" if dedup_warn else "OK",
+        ))
 
         if "buildings_building" in exported_map:
             b_row = self.conn.execute(
@@ -218,8 +229,21 @@ class FilterEntityStoreAuditMixin:
             ("Schema Key", "Dim 1 (Filter)", "Dim 2 (Preserve)", "Fragments", "Entities", "Unpacked (+Sibs)", "Entities %", "Cum %"),
             t1_rows or [("-", "<NULL>", "<NULL>", "0", "0", "0", "0.00%", "0.00%")],
         )
-        t2_str = format_ascii_table(("Probe Name", "Diagnostic Metric", "Status"), self._compute_filter_probes(exported_map))
+        probes = self._compute_filter_probes(exported_map)
         extra_lines = self._build_rescue_and_brands_sections(out_dir, exported_map, rg_size)
+        r_bal = self.conn.execute(
+            "SELECT COALESCE(SUM(cnt_secondary) FILTER (WHERE section = 'AUDIT_LOW_CONFIDENCE_RESCUE_050_070'), 0), "
+            "COALESCE(SUM(cnt_primary) FILTER (WHERE section = 'AUDIT_NULL_CATEGORY_NAMED_RESCUE'), 0), "
+            "COALESCE(SUM(cnt_secondary) FILTER (WHERE section = 'AUDIT_NULL_CATEGORY_NAMED_RESCUE'), 0), "
+            "COALESCE(SUM(cnt_rejected) FILTER (WHERE section = 'AUDIT_NULL_CATEGORY_NAMED_RESCUE'), 0) "
+            "FROM tmp_audit_filter_rescue"
+        ).fetchone() or (0, 0, 0, 0)
+        probes.append((
+            "PROBE_LEXICAL_RESCUE_BALANCE",
+            f"low_conf_rescued={int(r_bal[0]):,} | null_cat_matched={int(r_bal[1]):,} | null_cat_survived={int(r_bal[2]):,} | null_cat_rejected={int(r_bal[3]):,}",
+            "OK",
+        ))
+        t2_str = format_ascii_table(("Probe Name", "Diagnostic Metric", "Status"), probes)
         report_txt.write_text(
             "\n".join([
                 "=" * 115, "REPORT 01 — 2D SEMANTIC CROSS-MATRIX (DIM1 x DIM2) & ANTI-STACKING AUDIT", "=" * 115,

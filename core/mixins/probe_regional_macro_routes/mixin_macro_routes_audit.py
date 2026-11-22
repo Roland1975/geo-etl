@@ -125,6 +125,14 @@ class MacroRoutesAuditMixin:
             f"FROM {out_probes_table}"
         ).fetchone() or (0, 0.0, 0.0, 1.0, 1.0, 1.0)
         p_cnt = int(probe_row[0])
+        tot_r9_row = self.conn.execute("SELECT COUNT(*) FROM tmp_macro_sampled_parents").fetchone() or (0,)
+        tot_r9 = int(tot_r9_row[0])
+        cov_by_mode: Dict[str, int] = {}
+        for r in pq_rows:
+            m_key, cov_c = str(r[1]), int(r[3])
+            cov_by_mode[m_key] = min(cov_by_mode[m_key], cov_c) if m_key in cov_by_mode else cov_c
+        auto_miss = max(0, tot_r9 - cov_by_mode["auto"]) if "auto" in cov_by_mode else 0
+        cov_parts = ", ".join(f"{m}={cov_by_mode[m]:,}/{tot_r9:,}" for m in ("auto", "bicycle", "pedestrian") if m in cov_by_mode) or "none"
         t2_rows: List[Tuple[str, ...]] = [
             (
                 "PROBE_TRANSIT_VS_AUTO_HUB_RATIO",
@@ -134,7 +142,12 @@ class MacroRoutesAuditMixin:
                     f"{float(probe_row[3]):.2f}/{float(probe_row[4]):.2f}/{float(probe_row[5]):.2f}"
                 ),
                 "OK" if p_cnt > 0 else "WARN",
-            )
+            ),
+            (
+                "PROBE_MACRO_RES9_COVERAGE",
+                f"total_res9_parents={tot_r9:,} | min_covered_by_mode=({cov_parts}) | auto_missing_res9={auto_miss}/{tot_r9}",
+                "WARN" if (tot_r9 > 100 and auto_miss > 0) else "OK",
+            ),
         ]
 
         t1_str = format_ascii_table(

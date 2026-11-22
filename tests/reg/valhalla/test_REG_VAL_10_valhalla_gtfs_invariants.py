@@ -3,6 +3,7 @@
 from pathlib import Path
 import yaml
 
+from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 
 
@@ -28,8 +29,9 @@ class TestRegVal10ValhallaGtfsInvariants(BaseGeoETLTest):
             "check-valhalla target must invoke tools/build_transit_baseline.py --check-valhalla"
         )
 
-        spec_10_path = Path("docs/v1.59/yaml/specs/reg/REG_VAL_10.yaml")
-        spec_06_path = Path("docs/v1.59/yaml/specs/reg/REG_VAL_06.yaml")
+        doc_ver = get_latest_doc_version()
+        spec_10_path = Path(f"docs/{doc_ver}/yaml/specs/reg/REG_VAL_10.yaml")
+        spec_06_path = Path(f"docs/{doc_ver}/yaml/specs/reg/REG_VAL_06.yaml")
         for sp_path, expected_id in (
             (spec_10_path, "REG-VAL-10"),
             (spec_06_path, "REG-VAL-06"),

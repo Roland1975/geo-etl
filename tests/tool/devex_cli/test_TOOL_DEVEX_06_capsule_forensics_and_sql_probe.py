@@ -90,8 +90,9 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
             assert len(res_ok["ascii_alerts"]) == 1 and "[WARN] synthetic offset" in res_ok["ascii_alerts"][0]
             assert not any("Fake Sample Should Be Ignored" in a for a in res_ok["ascii_alerts"])
             assert len(res_ok["comparison"]) == 1 and res_ok["comparison"][0][9] == "+1"
-            assert _ALERT_LINE_RE.search("| PROBE_DEAD_OR_SATURATED_COLUMNS | DEAD_ZERO_COL=0 (none) | SATURATED_RADIUS_COL(>99%)=0 (none) | OK |") is None
-            assert _ALERT_LINE_RE.search("| PROBE_DEAD_OR_SATURATED_COLUMNS | DEAD_ZERO_COL=1 (foo) | SATURATED_RADIUS_COL(>99%)=0 (none) | WARN |") is not None
+            assert _ALERT_LINE_RE.search("| PROBE_DEAD_OR_SATURATED_COLUMNS | DEAD_ZERO_COL=0 (none) | BOOL_SAT_100PCT=0 (none) | SATURATED_RADIUS_COL(>99%)=0 (none) | OK |") is None
+            assert _ALERT_LINE_RE.search("| PROBE_DEAD_OR_SATURATED_COLUMNS | DEAD_ZERO_COL=1 (foo) | BOOL_SAT_100PCT=0 (none) | SATURATED_RADIUS_COL(>99%)=0 (none) | WARN |") is not None
+            assert _ALERT_LINE_RE.search("| PROBE_DEAD_OR_SATURATED_COLUMNS | DEAD_ZERO_COL=0 (none) | BOOL_SAT_100PCT=20 (bar) | SATURATED_RADIUS_COL(>99%)=0 (none) | OK |") is not None
             assert _ALERT_LINE_RE.search("| PROBE_DEAD_OR_SATURATED_COLUMNS | DEAD_ZERO_COL=0 (none) | SATURATED_RADIUS_COL(>99%)=1 (bar) | WARN |") is not None
 
             logging.getLogger("valhalla_client").warning("Synthetic Valhalla retry warning")

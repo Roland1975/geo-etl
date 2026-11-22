@@ -11,7 +11,7 @@ from core.engine import get_duckdb_connection
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
 
-_ALERT_LINE_RE = re.compile(r"\[WARN|\[FAIL|\[ERROR|\bVIOLATION\b|\bALERT\b|\bDEAD_ZERO_COL=(?!0\b)\d+|❌|⚠️|\|\s*(?:WARN|FAIL|ERROR)\s*\|")
+_ALERT_LINE_RE = re.compile(r"\[WARN|\[FAIL|\[ERROR|\bVIOLATION\b|\bALERT\b|\bDEAD_ZERO_COL=(?!0\b)\d+|\bBOOL_SAT_100PCT=(?!0\b)\d+|❌|⚠️|\|\s*(?:WARN|FAIL|ERROR)\s*\|")
 _CAPSULE_REQUIRED_ARTIFACTS = (
     "dag_routing_audit.txt", "yaml/pipeline.yaml", "yaml/specs.yaml", "yaml/parquet_contracts.yaml",
     "html/pipeline.html", "html/specs.html", "html/parquet_contracts.html", "html/configuration.html", "html/README.html", "md/README.md",

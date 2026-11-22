@@ -113,9 +113,17 @@ class PrepTargets0dAuditMixin:
         ]
 
         tot_rej_row = self.conn.execute(
-            "SELECT COUNT(*) FROM tmp_0d_candidates WHERE NOT is_hygiene_valid"
-        ).fetchone() or (0,)
-        rej_tot = int(tot_rej_row[0])
+            "SELECT COUNT(*), COUNT(*) FILTER (WHERE NOT is_hygiene_valid) FROM tmp_0d_candidates"
+        ).fetchone() or (0, 0)
+        cand_tot, rej_tot = int(tot_rej_row[0]), int(tot_rej_row[1])
+        rej_rate = round((rej_tot * 100.0) / cand_tot, 2) if cand_tot > 0 else 0.0
+        wiped_slugs = [
+            str(r[0])
+            for r in self.conn.execute(
+                "SELECT tuple_slug FROM tmp_0d_candidates GROUP BY 1 "
+                "HAVING COUNT(*) >= 5 AND COUNT(*) FILTER (WHERE is_hygiene_valid) = 0 ORDER BY 1 ASC"
+            ).fetchall()
+        ]
         slug_rows = self.conn.execute(
             "SELECT tuple_slug, COUNT(*) AS cnt FROM tmp_0d_candidates "
             "WHERE NOT is_hygiene_valid GROUP BY 1 ORDER BY cnt DESC, tuple_slug ASC LIMIT 8"
@@ -126,12 +134,18 @@ class PrepTargets0dAuditMixin:
             "FROM tmp_0d_candidates WHERE NOT is_hygiene_valid ORDER BY tuple_slug ASC, label ASC LIMIT 10"
         ).fetchall()
         rej_list_str = "; ".join(f"{str(r[1])[:22]} [{r[0]}]" for r in rej_rows) if rej_rows else "NONE"
+        wiped_s = f" | wiped_100pct=({', '.join(wiped_slugs)})" if wiped_slugs else ""
         t2_rows: List[Tuple[str, ...]] = [
             (
                 "PROBE_SOVEREIGN_HYGIENE_REJECTED_POIS",
-                f"rejected_pois={rej_tot} | top8_slugs=({slug_str}) | top10=({rej_list_str})"[:104],
+                f"rejected_pois={rej_tot:,}/{cand_tot:,} ({rej_rate:.2f}%) | top8_slugs=({slug_str}){wiped_s}",
+                "WARN" if wiped_slugs else "OK",
+            ),
+            (
+                "PROBE_SOVEREIGN_HYGIENE_SAMPLES",
+                f"top10=({rej_list_str})",
                 "OK",
-            )
+            ),
         ]
         t3_rows = self._build_cross_matrix_0d_rows(out_targets_0d_table)
 

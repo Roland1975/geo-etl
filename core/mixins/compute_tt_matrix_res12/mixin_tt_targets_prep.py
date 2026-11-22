@@ -73,7 +73,9 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
                 f"ROUND(COUNT(*) FILTER (WHERE {uncap_cond}) * 100.0 / NULLIF(COUNT(*), 0), 2)::DOUBLE AS uncapped_pct, "
                 f"ROUND(COALESCE(MIN(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS min_val, "
                 f"ROUND(COALESCE(QUANTILE_CONT(CAST({col_name} AS DOUBLE), 0.10), 0.0), 2)::DOUBLE AS p10_val, "
+                f"ROUND(COALESCE(QUANTILE_CONT(CAST({col_name} AS DOUBLE), 0.25), 0.0), 2)::DOUBLE AS p25_val, "
                 f"ROUND(COALESCE(MEDIAN(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS median_val, "
+                f"ROUND(COALESCE(QUANTILE_CONT(CAST({col_name} AS DOUBLE), 0.75), 0.0), 2)::DOUBLE AS p75_val, "
                 f"ROUND(COALESCE(QUANTILE_CONT(CAST({col_name} AS DOUBLE), 0.90), 0.0), 2)::DOUBLE AS p90_val, "
                 f"ROUND(COALESCE(MAX(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS max_val, "
                 f"ROUND(COALESCE(AVG(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS mean_val "
@@ -82,7 +84,7 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
 
         q_stats = (
             f"SELECT kpi_col_name, level_id, routing_stratum, calc_rule_enum, routing_mode, "
-            f"null_pct, uncapped_pct, min_val, p10_val, median_val, p90_val, max_val, mean_val "
+            f"null_pct, uncapped_pct, min_val, p10_val, p25_val, median_val, p75_val, p90_val, max_val, mean_val "
             f"FROM ({' UNION ALL '.join(union_selects)}) ORDER BY ord_idx ASC"
         )
         self.conn.execute(

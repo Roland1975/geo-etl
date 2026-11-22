@@ -28,22 +28,26 @@ class TtMatrixValhallaClientMixin:
         q_viol_cnt = 0
         dead_kpi_cnt = 0
         for r in stats_rows:
-            if len(r) >= 13:
+            if len(r) >= 15:
+                col_n, lvl, strat, rule_e, r_mode = str(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4])
+                n_pct, u_pct, v_min, v_p10, v_p25, v_p50, v_p75, v_p90, v_max, v_mean = (float(x) for x in r[5:15])
+            elif len(r) >= 13:
                 col_n, lvl, strat, rule_e, r_mode = str(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4])
                 n_pct, u_pct, v_min, v_p10, v_p50, v_p90, v_max, v_mean = (float(x) for x in r[5:13])
+                v_p25, v_p75 = v_p50, v_p50
             else:
                 col_n, lvl, strat, rule_e, r_mode = str(r[0]), "LEVEL_0_DISCRETE", "STRATUM_0_DISCRETE_POLE", str(r[1]), str(r[2])
                 n_pct, v_min, v_p10, v_p50, v_p90, v_max = (float(x) for x in r[3:9])
-                u_pct, v_mean = 100.0 - n_pct, v_p50
-            if not (v_min <= v_p10 <= v_p50 <= v_p90 <= v_max):
+                u_pct, v_p25, v_p75, v_mean = 100.0 - n_pct, v_p50, v_p50, v_p50
+            if not (v_min <= v_p10 <= v_p25 <= v_p50 <= v_p75 <= v_p90 <= v_max):
                 q_viol_cnt += 1
             if n_pct >= 100.0:
                 dead_kpi_cnt += 1
             grouped.setdefault((lvl, strat, rule_e), []).append((u_pct, v_p10, v_p50, v_p90, v_mean))
             t2_rows.append((
                 col_n, lvl, strat, rule_e, r_mode,
-                f"{n_pct:.2f}%", f"{u_pct:.2f}%", f"{v_min:.2f}", f"{v_p10:.2f}",
-                f"{v_p50:.2f}", f"{v_p90:.2f}", f"{v_max:.2f}", f"{v_mean:.2f}",
+                f"{n_pct:.2f}%", f"{u_pct:.2f}%", f"{v_min:.2f}", f"{v_p10:.2f}", f"{v_p25:.2f}",
+                f"{v_p50:.2f}", f"{v_p75:.2f}", f"{v_p90:.2f}", f"{v_max:.2f}", f"{v_mean:.2f}",
             ))
 
         t1_rows: List[Tuple[str, ...]] = []
@@ -63,7 +67,7 @@ class TtMatrixValhallaClientMixin:
             (
                 f"violating_magnets={order_viol_cnt} / total_magnets={total_magnets:,} | "
                 f"quantile_order_violations={q_viol_cnt} | dead_null_kpis={dead_kpi_cnt} "
-                f"(checks tt1 <= tt2, delta_tt3_tt1 >= 0, disp_ratio >= 1.0, barrier_ratio >= 1.0, min <= p10 <= p50 <= p90 <= max)"
+                f"(checks tt1 <= tt2, tt1_park_transit <= tt1_park_walk, tt >= 0, delta_tt3_tt1 >= 0, disp_ratio >= 1.0, barrier_ratio >= 1.0, min <= p10 <= p25 <= p50 <= p75 <= p90 <= max)"
             ),
             "OK" if (order_viol_cnt == 0 and q_viol_cnt == 0 and (dead_kpi_cnt == 0 or total_magnets < 100)) else "FAIL",
         )]
@@ -83,8 +87,8 @@ class TtMatrixValhallaClientMixin:
             t1_rows or [("-", "-", "-", "0", "0.00%", "0.00", "0.00", "0.00", "0.00")],
         )
         t2_str = format_ascii_table(
-            ("KPI_Column", "Level_ID", "Routing_Stratum", "Calc_Rule_Enum", "Routing_Mode", "Null_Pct", "Uncapped_Pct", "Min", "P10", "Median", "P90", "Max", "Mean"),
-            t2_rows or [("-", "-", "-", "-", "-", "0.00%", "0.00%", "0.00", "0.00", "0.00", "0.00", "0.00", "0.00")],
+            ("KPI_Column", "Level_ID", "Routing_Stratum", "Calc_Rule_Enum", "Routing_Mode", "Null_Pct", "Uncapped_Pct", "Min", "P10", "P25", "Median", "P75", "P90", "Max", "Mean"),
+            t2_rows or [("-", "-", "-", "-", "-", "0.00%", "0.00%", "0.00", "0.00", "0.00", "0.00", "0.00", "0.00", "0.00", "0.00")],
         )
         t3_v_str = format_ascii_table(("Diagnostic Probe", "Metric / Breakdown", "Status"), t3_viol_rows)
         t3_b_str = format_ascii_table(
