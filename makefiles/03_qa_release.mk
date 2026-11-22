@@ -1,5 +1,5 @@
 # makefiles/03_qa_release.mk
-# VERSION ID: 22
+# VERSION ID: 23
 
 tree ?= 0
 
@@ -25,9 +25,10 @@ help:
 	@echo "  make agy-inv om=... draft=... : Run PTY AGY investigation ([inv_model=gemini-4-neon-high] [model=...] [effort=...])"
 	@echo "  make agy-run om=...           : Run PTY AGY in-place execution & QA ([run_model=gemini-4-neon-medium] [model=...] [effort=...])"
 	@echo "  make agy-tail / make agy-stop : Tail live PTY AGY log or terminate active background AGY session"
-	@echo "  make batch-plan ids=\"...\"     : Plan sequential batch capsule ([lot=N] [runs=\"...\"] [inv_model=...] [run_model=...] [model=...] [effort=...])"
-	@echo "  make batch-run id=...         : Launch or resume sequential batch execution ([resume=1] [reinv=1] [bg=0|1] [inv_model=...] [run_model=...] [model=...] [effort=...])"
-	@echo "  make batch-status / batch-tail: Display ZSTD Parquet batch state table or follow live batch logs"
+	@echo "  make batch-plan ids=\"...\"     : Plan & auto-start/queue batch ([lot=N] [runs=\"...\"] [bg=0|1] [resume=1] [id=...] [reinv=1] [inv_model=...] [run_model=...])"
+	@echo "  make batch-cancel id=...      : Cancel a QUEUED batch (<batch_id|lotN|N>) and remove its directory (rejects RUNNING)"
+	@echo "  make batch-stop               : Stop active batch worker (SIGTERM/SIGKILL) and mark RUNNING batch ABORTED"
+	@echo "  make batch-status / batch-tail: Display sliding-window batch queue ([n=4 | -- -N] [id=...]) or follow live batch logs"
 	@echo "  make export [options]         : Export codebase or directory tree via tools/export_codebase.py"
 	@echo "                                  Options: [v=vX.XX] [tree=0|1] [all=1] [yaml=1]"
 	@echo "                                           [incl=\"dir1,file2\"] [excl=\"pat1,pat2\"] [out=\"path\"]"

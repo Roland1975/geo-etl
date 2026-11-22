@@ -1,0 +1,194 @@
+# tools/mixins/night_auditor/mixin_night_batch_worker.py
+# VERSION ID: 01
+"""[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Detached FIFO batch queue supervisor worker with Fail-Fast & exclusive flock."""
+
+from datetime import datetime
+import fcntl
+import os
+import signal
+import subprocess
+import sys
+from typing import Any, Dict, List, Optional
+
+from tools.mixins.night_auditor.mixin_night_contract import VALID_EFFORT_LEVELS
+from tools.mixins.night_auditor.mixin_night_settings import NightSettingsMixin
+
+
+class NightBatchWorkerMixin:
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin supervising sequential FIFO drainage of batch_queue.parquet."""
+
+    def get_active_worker_pid(self: Any) -> Optional[int]:
+        pid_file = self.root_dir / "data/batches/batch_active.pid"
+        if not pid_file.is_file():
+            return None
+        raw = pid_file.read_text(encoding="utf-8", errors="replace").strip()
+        if not raw.isdigit():
+            return None
+        pid = int(raw)
+        try:
+            os.kill(pid, 0)
+            return pid
+        except OSError:
+            return None
+
+    def _on_worker_signal(self: Any, _signum: int, _frame: Any) -> None:
+        self._worker_abort = True
+        proc = getattr(self, "_active_child_proc", None)
+        if proc is not None and proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except OSError:
+                try:
+                    proc.terminate()
+                except OSError:
+                    pass
+
+    def spawn_detached_worker(
+        self: Any,
+        start_batch_id: Optional[str] = None,
+        resume: bool = False,
+        reinv: bool = False,
+        model: Optional[str] = None,
+        effort: Optional[str] = None,
+        inv_model: Optional[str] = None,
+        run_model: Optional[str] = None,
+    ) -> int:
+        batches_dir = self.root_dir / "data/batches"
+        batches_dir.mkdir(parents=True, exist_ok=True)
+        cmd: List[str] = [sys.executable, (self.root_dir / "tools/batch_scheduler.py").as_posix(), "worker"]
+        if start_batch_id:
+            cmd.extend(["--start-id", start_batch_id])
+        if resume:
+            cmd.append("--resume")
+        if reinv:
+            cmd.append("--reinv")
+        if model:
+            cmd.extend(["--model", model])
+        if effort:
+            cmd.extend(["--effort", effort])
+        if inv_model:
+            cmd.extend(["--inv-model", inv_model])
+        if run_model:
+            cmd.extend(["--run-model", run_model])
+        env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "id")}
+        worker_log = batches_dir / "batch_worker.log"
+        with open(worker_log, "a", encoding="utf-8") as log_f:
+            proc = subprocess.Popen(
+                cmd, cwd=str(self.root_dir), env=env, stdin=subprocess.DEVNULL,
+                stdout=log_f, stderr=subprocess.STDOUT, close_fds=True, start_new_session=True,
+            )
+        (batches_dir / "batch_active.pid").write_text(f"{proc.pid}\n", encoding="utf-8")
+        return int(proc.pid)
+
+    def run_worker_loop(
+        self: Any,
+        start_batch_id: Optional[str] = None,
+        resume: bool = False,
+        reinv: bool = False,
+        model: Optional[str] = None,
+        effort: Optional[str] = None,
+        inv_model: Optional[str] = None,
+        run_model: Optional[str] = None,
+    ) -> int:
+        if hasattr(signal, "SIGHUP"):
+            signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        prev_sigterm = signal.getsignal(signal.SIGTERM)
+        signal.signal(signal.SIGTERM, self._on_worker_signal)
+        self._worker_abort = False
+        self._active_child_proc = None
+        batches_dir = self.root_dir / "data/batches"
+        batches_dir.mkdir(parents=True, exist_ok=True)
+        wlock_path, active_pid_path = batches_dir / "batch_worker.lock", batches_dir / "batch_active.pid"
+        wlock_f = open(wlock_path, "a+", encoding="utf-8")
+        try:
+            fcntl.flock(wlock_f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            wlock_f.close()
+            signal.signal(signal.SIGTERM, prev_sigterm)
+            raise RuntimeError("[TOOL-DEVEX-07] Fail-Fast: Batch worker lock already held.") from exc
+        my_pid, first_turn, final_rc = os.getpid(), True, 0
+        active_pid_path.write_text(f"{my_pid}\n", encoding="utf-8")
+        try:
+            while True:
+                if self._worker_abort:
+                    final_rc = 130
+                    break
+                rows = self.read_queue_rows(ensure_exists=True)
+                target: Optional[Dict[str, Any]] = None
+                if first_turn and start_batch_id:
+                    target = next((r for r in rows if r["batch_id"] == start_batch_id), None)
+                    if target is None:
+                        raise FileNotFoundError(f"[TOOL-DEVEX-07] Start batch '{start_batch_id}' not found in queue.")
+                else:
+                    target = next((r for r in rows if r["status"] == "QUEUED"), None)
+                if target is None:
+                    break
+                is_resume, is_reinv, use_ov = bool(first_turn and resume), bool(first_turn and reinv), first_turn
+                first_turn = False
+                batch_id = str(target["batch_id"])
+                batch_dir = batches_dir / batch_id
+                script_path = batch_dir / "run_batch.sh"
+                now_iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                if not script_path.is_file():
+                    self.mutate_queue_row(
+                        batch_id,
+                        updates={"status": "FAILED", "started_at": target.get("started_at") or now_iso, "ended_at": now_iso, "pid": 0, "exit_code": 1, "error_reason": "missing_run_script"},
+                    )
+                    final_rc = 1
+                    break
+                if not is_resume:
+                    try:
+                        self._check_git_clean()
+                    except RuntimeError:
+                        self.mutate_queue_row(
+                            batch_id,
+                            updates={"status": "FAILED", "started_at": target.get("started_at") or now_iso, "ended_at": now_iso, "pid": 0, "exit_code": 1, "error_reason": "git_dirty"},
+                        )
+                        final_rc = 1
+                        break
+                self.mutate_queue_row(
+                    batch_id,
+                    updates={"status": "RUNNING", "started_at": now_iso, "ended_at": "", "duration_s": 0.0, "pid": my_pid, "exit_code": 0, "error_reason": ""},
+                )
+                env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "id")}
+                env.update({"BATCH_SUPERVISED": "1", "BATCH_RESUME": "1" if is_resume else "0", "BATCH_REINV": "1" if is_reinv else "0"})
+                if use_ov:
+                    has_m, has_im = bool(model and model.strip()), bool(inv_model and inv_model.strip())
+                    has_rm, has_ef = bool(run_model and run_model.strip()), bool(effort and effort.strip())
+                    if has_m or has_im or has_rm or has_ef:
+                        c_im, c_ie, c_rm, _ = NightSettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
+                        if has_m:
+                            env["BATCH_MODEL"] = c_im if not has_im else NightSettingsMixin.resolve_model_and_effort(model, effort)[0]
+                        if has_im or has_m:
+                            env["BATCH_INV_MODEL"] = c_im
+                        if has_rm or has_m:
+                            env["BATCH_RUN_MODEL"] = c_rm
+                        if has_ef or (has_m and c_im.rsplit("-", 1)[-1].lower() in VALID_EFFORT_LEVELS):
+                            env["BATCH_EFFORT"] = c_ie
+                master_log, log_mode = batch_dir / "batch_master.log", ("a" if is_resume else "w")
+                with open(master_log, log_mode, encoding="utf-8") as log_f:
+                    proc = subprocess.Popen(
+                        ["bash", script_path.as_posix()], cwd=str(self.root_dir), env=env,
+                        stdin=subprocess.DEVNULL, stdout=log_f, stderr=subprocess.STDOUT, close_fds=True, start_new_session=True,
+                    )
+                    self._active_child_proc = proc
+                    rc = proc.wait()
+                    self._active_child_proc = None
+                ended_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                if self._worker_abort:
+                    self.mutate_queue_row(batch_id, updates={"status": "ABORTED", "ended_at": ended_at, "pid": 0, "exit_code": rc or 130, "error_reason": "stopped_by_user"})
+                    final_rc = 130
+                    break
+                if rc == 0:
+                    self.mutate_queue_row(batch_id, updates={"status": "DONE", "ended_at": ended_at, "pid": 0, "exit_code": 0, "error_reason": ""})
+                    continue
+                self.mutate_queue_row(batch_id, updates={"status": "FAILED", "ended_at": ended_at, "pid": 0, "exit_code": rc, "error_reason": "batch_script_failed"})
+                final_rc = rc
+                break
+        finally:
+            signal.signal(signal.SIGTERM, prev_sigterm)
+            if active_pid_path.is_file() and active_pid_path.read_text(encoding="utf-8", errors="replace").strip() == str(my_pid):
+                active_pid_path.unlink(missing_ok=True)
+            fcntl.flock(wlock_f.fileno(), fcntl.LOCK_UN)
+            wlock_f.close()
+        return final_rc

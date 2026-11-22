@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # tools/batch_scheduler.py
-# VERSION ID: 08
-"""[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Sequential Batch Planner, Atomic ZSTD Parquet State Tracker & Detached Runner."""
+# VERSION ID: 09
+"""[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Unified Batch Auto-Queue Planner, FIFO Supervisor, Control CLI & State Tracker."""
 
-import argparse, os, re, shutil, signal, subprocess, sys
+import argparse, fcntl, hashlib, os, re, shutil, subprocess, sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -12,22 +12,28 @@ import pyarrow as pa, pyarrow.parquet as pq, yaml
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
-from tools.mixins.night_auditor import DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, NightBatchRunsMixin, NightSettingsMixin
+from tools.mixins.night_auditor import (
+    BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL,
+    VALID_EFFORT_LEVELS, VALID_QUEUE_STATUSES, NightBatchControlMixin, NightBatchQueueMixin,
+    NightBatchRunsMixin, NightBatchWorkerMixin, NightSettingsMixin,
+)
 
 STEP_LOG_FILES, _MISSION_FILE_RE, _LOT_DIR_RE = ("inv_raw.log", "inv_thinking.log", "run_raw.log", "run_thinking.log"), re.compile(r"^(\d{2})_([a-z0-9_]+)\.md$"), re.compile(r"_lot(\d+)$")
 BATCH_STATE_SCHEMA = pa.schema([("seq", pa.string()), ("source_id", pa.string()), ("slug", pa.string()), ("status", pa.string()), ("inv_model", pa.string()), ("run_model", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()), ("duration_s", pa.float64()), ("commit_sha", pa.string()), ("exit_code", pa.int32())])
 
 
-class BatchSchedulerTool(NightBatchRunsMixin, BaseCLITool):
-    """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Plans and executes sequential multi-mission AGY batches."""
+class BatchSchedulerTool(NightBatchControlMixin, NightBatchWorkerMixin, NightBatchQueueMixin, NightBatchRunsMixin, BaseCLITool):
+    """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Plans, queues, supervises, resumes, cancels and stops AGY batches."""
 
     def detect_next_lot_number(self, lot_override: Optional[int] = None) -> int:
         if lot_override is not None:
             if int(lot_override) <= 0: raise ValueError(f"[TOOL-DEVEX-04] lot_override must be strictly positive, got {lot_override}.")
             return int(lot_override)
-        batches_dir = self.root_dir / "data/batches"
-        if not batches_dir.is_dir(): return 1
-        found = [int(m.group(1)) for d in batches_dir.glob("*_lot*") if d.is_dir() and (m := _LOT_DIR_RE.search(d.name)) is not None]
+        batches_dir = self.root_dir / "data/batches"; found: List[int] = []
+        if batches_dir.is_dir():
+            found.extend(int(m.group(1)) for d in batches_dir.glob("*_lot*") if d.is_dir() and (m := _LOT_DIR_RE.search(d.name)) is not None)
+            if (q_path := batches_dir / "batch_queue.parquet").is_file():
+                found.extend(int(r["lot"]) for r in pq.read_table(q_path).to_pylist() if r.get("lot") is not None)
         return max(found, default=0) + 1
 
     def resolve_mission_queue(self, ids_str: str) -> List[Tuple[str, str, str, Path]]:
@@ -65,28 +71,45 @@ class BatchSchedulerTool(NightBatchRunsMixin, BaseCLITool):
     def write_state_parquet_atomic(self, batch_dir: Path, rows: List[Dict[str, Any]]) -> Path:
         state_path, tmp_path = batch_dir / "batch_state.parquet", batch_dir / "batch_state.parquet.tmp"
         pq.write_table(pa.Table.from_pylist(rows, schema=BATCH_STATE_SCHEMA), tmp_path, compression="ZSTD")
-        os.replace(tmp_path, state_path)
-        return state_path
+        os.replace(tmp_path, state_path); return state_path
 
-    def plan_batch(self, ids_str: str, lot_override: Optional[int] = None, model: Optional[str] = None, runs_str: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None) -> Path:
-        self._check_git_clean()
+    def plan_batch(self, ids_str: str, lot_override: Optional[int] = None, model: Optional[str] = None, runs_str: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None, bg: bool = True, auto_start: bool = True) -> Path:
         c_inv_m, c_inv_e, c_run_m, c_run_e = NightSettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
-        queue, target_runs, lot_num, version, now_dt = self.resolve_mission_queue(ids_str), self.resolve_target_runs(runs_str), self.detect_next_lot_number(lot_override), self.get_latest_version().lstrip("v"), datetime.now()
-        batch_id = f"ISO_{now_dt.strftime('%Y%m%d_%H%M%S')}_lot{lot_num}"
-        batch_dir = self.root_dir / "data/batches" / batch_id; batch_dir.mkdir(parents=True, exist_ok=True)
-        plan_missions, state_rows = [], []
-        for seq, src_id, slug, src_path in queue:
-            step_name, step_dir = f"{seq}__{src_id}_{slug}", batch_dir / f"{seq}__{src_id}_{slug}"; step_dir.mkdir(parents=True, exist_ok=True)
-            (step_dir / "draft.md").write_text(self.hydrate_draft_target_runs(src_path.read_text(encoding="utf-8"), target_runs), encoding="utf-8")
-            for src_f, dst_n in ((self.root_dir / "docs/prompts/inv.txt", "inv.txt"), (self.root_dir / "docs/prompts/run.txt", "run.txt"), (self.root_dir / "meta_prompt.yaml", "meta_prompt.yaml")):
-                shutil.copy2(src_f, step_dir / dst_n)
-            for log_n in STEP_LOG_FILES: (step_dir / log_n).write_text("", encoding="utf-8")
-            plan_missions.append({"seq": seq, "source_id": src_id, "slug": slug, "step_dir": step_name, "source_file": f"docs/missions/{src_path.name}"})
-            state_rows.append({"seq": seq, "source_id": src_id, "slug": slug, "status": "PENDING", "inv_model": c_inv_m, "run_model": c_run_m, "started_at": "", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0})
-        plan_payload = {"batch_id": batch_id, "version": version, "lot": lot_num, "model": c_inv_m, "inv_model": c_inv_m, "run_model": c_run_m, "effort": c_inv_e, "inv_effort": c_inv_e, "run_effort": c_run_e, "created_at": now_dt.strftime("%Y-%m-%d %H:%M:%S"), "target_runs": target_runs, "missions": plan_missions}
-        (batch_dir / "batch_plan.yaml").write_text(yaml.safe_dump(plan_payload, sort_keys=False, allow_unicode=True), encoding="utf-8"); (batch_dir / "batch_master.log").write_text("", encoding="utf-8")
-        self.write_state_parquet_atomic(batch_dir, state_rows); self.render_run_batch_script(batch_dir, version, queue, model=model, effort=effort, inv_model=c_inv_m, run_model=c_run_m)
-        print(f"📦 [BATCH PLANNED] {batch_id} ({len(queue)} mission(s), inv_model={c_inv_m}, run_model={c_run_m}, runs={len(target_runs)}) -> {batch_dir.as_posix()}")
+        queue, target_runs, version = self.resolve_mission_queue(ids_str), self.resolve_target_runs(runs_str), self.get_latest_version().lstrip("v")
+        batches_dir = self.root_dir / "data/batches"; batches_dir.mkdir(parents=True, exist_ok=True)
+        lock_path, q_path = batches_dir / "batch_queue.lock", batches_dir / "batch_queue.parquet"
+        spawned_pid: Optional[int] = None; worker_pid: Optional[int] = None
+        with open(lock_path, "a+", encoding="utf-8") as lock_f:
+            fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
+            try:
+                q_rows = pq.read_table(q_path).to_pylist() if q_path.is_file() else self.bootstrap_queue_from_batches()
+                worker_pid = self.get_active_worker_pid()
+                if worker_pid is None: self._check_git_clean(); self._check_no_active_pid()
+                lot_num = int(lot_override) if lot_override is not None else max([int(r["lot"]) for r in q_rows] + [int(m.group(1)) for d in batches_dir.glob("*_lot*") if d.is_dir() and (m := _LOT_DIR_RE.search(d.name)) is not None], default=0) + 1
+                if lot_override is not None and lot_num <= 0: raise ValueError(f"[TOOL-DEVEX-04] lot_override must be strictly positive, got {lot_override}.")
+                now_dt = datetime.now(); now_iso = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+                batch_id = f"ISO_{now_dt.strftime('%Y%m%d_%H%M%S')}_lot{lot_num}"
+                batch_dir = batches_dir / batch_id; batch_dir.mkdir(parents=True, exist_ok=True)
+                plan_missions: List[Dict[str, Any]] = []; state_rows: List[Dict[str, Any]] = []
+                for seq, src_id, slug, src_path in queue:
+                    step_name, step_dir = f"{seq}__{src_id}_{slug}", batch_dir / f"{seq}__{src_id}_{slug}"; step_dir.mkdir(parents=True, exist_ok=True)
+                    hydrated = self.hydrate_draft_target_runs(src_path.read_text(encoding="utf-8"), target_runs)
+                    (step_dir / "draft.md").write_text(hydrated, encoding="utf-8")
+                    draft_sha = hashlib.sha256(hydrated.encode("utf-8")).hexdigest()
+                    for src_f, dst_n in ((self.root_dir / "docs/prompts/inv.txt", "inv.txt"), (self.root_dir / "docs/prompts/run.txt", "run.txt"), (self.root_dir / "meta_prompt.yaml", "meta_prompt.yaml")): shutil.copy2(src_f, step_dir / dst_n)
+                    for log_n in STEP_LOG_FILES: (step_dir / log_n).write_text("", encoding="utf-8")
+                    plan_missions.append({"seq": seq, "source_id": src_id, "slug": slug, "step_dir": step_name, "source_file": f"docs/missions/{src_path.name}", "draft_sha256": draft_sha})
+                    state_rows.append({"seq": seq, "source_id": src_id, "slug": slug, "status": "PENDING", "inv_model": c_inv_m, "run_model": c_run_m, "started_at": "", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0})
+                plan_payload = {"batch_id": batch_id, "version": version, "lot": lot_num, "model": c_inv_m, "inv_model": c_inv_m, "run_model": c_run_m, "effort": c_inv_e, "inv_effort": c_inv_e, "run_effort": c_run_e, "created_at": now_iso, "target_runs": target_runs, "missions": plan_missions}
+                (batch_dir / "batch_plan.yaml").write_text(yaml.safe_dump(plan_payload, sort_keys=False, allow_unicode=True), encoding="utf-8"); (batch_dir / "batch_master.log").write_text("", encoding="utf-8")
+                self.write_state_parquet_atomic(batch_dir, state_rows); self.render_run_batch_script(batch_dir, version, queue, model=model, effort=effort, inv_model=c_inv_m, run_model=c_run_m)
+                q_rows.append({"batch_id": batch_id, "lot": lot_num, "status": "QUEUED", "missions_count": len(queue), "mission_ids": ",".join(s for _, s, _, _ in queue), "inv_model": c_inv_m, "run_model": c_run_m, "queued_at": now_iso, "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": 0, "exit_code": 0, "error_reason": ""})
+                q_rows.sort(key=lambda r: (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"]))); self.write_queue_parquet_atomic(q_rows)
+                if auto_start and worker_pid is None and bg: spawned_pid = self.spawn_detached_worker()
+            finally: fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
+        mode_msg = f"started worker PID={spawned_pid}" if spawned_pid is not None else (f"queued behind active worker PID={worker_pid}" if worker_pid is not None else ("foreground run" if auto_start and not bg else "queued only"))
+        print(f"📦 [BATCH PLANNED] {batch_id} ({len(queue)} mission(s), inv_model={c_inv_m}, run_model={c_run_m}, runs={len(target_runs)}, {mode_msg}) -> {batch_dir.as_posix()}")
+        if auto_start and worker_pid is None and not bg: self.run_worker_loop()
         return batch_dir
 
     def update_step_state(self, batch_dir: Path, seq: str, status: str, exit_code: Optional[int] = None, commit_sha: Optional[str] = None) -> Path:
@@ -113,75 +136,73 @@ class BatchSchedulerTool(NightBatchRunsMixin, BaseCLITool):
         self.write_state_parquet_atomic(batch_dir, rows)
         headers: Tuple[str, ...] = ("SEQ", "ID", "SLUG", "STATUS", "STARTED_AT", "ENDED_AT", "DURATION_S", "COMMIT", "EXIT")
         t_rows: List[Tuple[str, ...]] = [(str(r["seq"]), str(r["source_id"]), str(r["slug"]), str(r["status"]), str(r["started_at"]), str(r["ended_at"]), f"{float(r['duration_s']):.2f}", str(r["commit_sha"]), str(r["exit_code"])) for r in rows]
-        print(format_ascii_table(headers, t_rows))
-        return state_path
+        print(format_ascii_table(headers, t_rows)); return state_path
 
-    def run_batch(self, batch_id: str, resume: bool = False, reinv: bool = False, bg: bool = False, model: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None) -> int:
-        if hasattr(signal, "SIGHUP"): signal.signal(signal.SIGHUP, signal.SIG_IGN)
-        cand = Path(batch_id)
-        direct = cand if cand.is_absolute() else (self.root_dir / cand)
-        batch_dir = direct if direct.is_dir() else (self.root_dir / "data/batches" / batch_id)
-        script_path, state_path = batch_dir / "run_batch.sh", batch_dir / "batch_state.parquet"
-        if not batch_dir.is_dir() or not script_path.is_file() or not state_path.is_file():
-            raise FileNotFoundError(f"[TOOL-DEVEX-04] Invalid or incomplete batch directory: {batch_dir.as_posix()}")
-        self._check_no_active_pid()
-        rows = pq.read_table(state_path).to_pylist()
-        for r in rows: r.setdefault("inv_model", DEFAULT_AGY_INV_MODEL); r.setdefault("run_model", DEFAULT_AGY_RUN_MODEL)
-        if not resume:
-            self._check_git_clean()
-            if any(r["status"] != "PENDING" for r in rows):
-                raise RuntimeError("[TOOL-DEVEX-04] Fail-Fast: Batch contains non-PENDING steps; rerun with resume=1 (--resume).")
-        env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS")}
-        ov_env: Dict[str, str] = {"BATCH_RESUME": "1" if resume else "0", "BATCH_REINV": "1" if reinv else "0"}
-        has_m, has_im, has_rm, has_ef = bool(model and model.strip()), bool(inv_model and inv_model.strip()), bool(run_model and run_model.strip()), bool(effort and effort.strip())
-        if has_m or has_im or has_rm or has_ef:
-            c_im, c_ie, c_rm, _ = NightSettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
-            if has_m: ov_env["BATCH_MODEL"] = c_im if not has_im else NightSettingsMixin.resolve_model_and_effort(model, effort)[0]
-            if has_im or has_m: ov_env["BATCH_INV_MODEL"] = c_im
-            if has_rm or has_m: ov_env["BATCH_RUN_MODEL"] = c_rm
-            if has_ef or (has_m and c_im.rsplit("-", 1)[-1].lower() in VALID_EFFORT_LEVELS): ov_env["BATCH_EFFORT"] = c_ie
-            for r in rows:
+    def resume_batch(self, batch_id: Optional[str] = None, reinv: bool = False, bg: bool = True, model: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None) -> int:
+        if (active_pid := self.get_active_worker_pid()) is not None: raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Active batch worker already running (PID={active_pid}).")
+        self._check_no_active_pid(); rows = self.read_queue_rows(ensure_exists=True); target: Optional[Dict[str, Any]] = None
+        if batch_id and batch_id.strip():
+            raw, ref_name = batch_id.strip(), Path(batch_id.strip()).name
+            lot_ref: Optional[int] = int(raw) if raw.isdigit() else (int(raw[3:]) if raw.lower().startswith("lot") and raw[3:].isdigit() else None)
+            target = next((r for r in rows if r["batch_id"] in (raw, ref_name) or (lot_ref is not None and int(r["lot"]) == lot_ref)), None)
+            if target is None: raise FileNotFoundError(f"[TOOL-DEVEX-07] Batch '{batch_id}' not found in batch_queue.parquet.")
+        else:
+            resumable = [r for r in rows if r["status"] in ("FAILED", "ABORTED")]
+            target = resumable[-1] if resumable else next((r for r in rows if r["status"] == "QUEUED"), None)
+            if target is None: raise RuntimeError("[TOOL-DEVEX-07] Fail-Fast: No FAILED, ABORTED or QUEUED batch found to resume.")
+        if target["status"] in ("DONE", "CANCELLED"): raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot resume batch '{target['batch_id']}' with terminal status '{target['status']}'.")
+        target_id = str(target["batch_id"]); batch_dir = self.root_dir / "data/batches" / target_id; state_path = batch_dir / "batch_state.parquet"
+        if not batch_dir.is_dir() or not (batch_dir / "run_batch.sh").is_file() or not state_path.is_file():
+            raise FileNotFoundError(f"[TOOL-DEVEX-07] Invalid or incomplete batch directory: {batch_dir.as_posix()}")
+        if any(bool(v and v.strip()) for v in (model, inv_model, run_model, effort)):
+            c_im, _, c_rm, _ = NightSettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
+            s_rows = pq.read_table(state_path).to_pylist()
+            for r in s_rows:
+                r.setdefault("inv_model", DEFAULT_AGY_INV_MODEL); r.setdefault("run_model", DEFAULT_AGY_RUN_MODEL)
                 if r["status"] != "DONE":
-                    if "BATCH_INV_MODEL" in ov_env: r["inv_model"] = ov_env["BATCH_INV_MODEL"]
-                    if "BATCH_RUN_MODEL" in ov_env: r["run_model"] = ov_env["BATCH_RUN_MODEL"]
-            self.write_state_parquet_atomic(batch_dir, rows)
-        env.update(ov_env)
-        master_log, log_mode = batch_dir / "batch_master.log", ("a" if resume else "w")
+                    if inv_model or model: r["inv_model"] = c_im
+                    if run_model or model: r["run_model"] = c_rm
+            self.write_state_parquet_atomic(batch_dir, s_rows)
+            if q_upd := {k: v for k, v, cond in (("inv_model", c_im, inv_model or model), ("run_model", c_rm, run_model or model)) if cond}:
+                self.mutate_queue_row(target_id, updates=q_upd)
         if bg:
-            (self.root_dir / "data/batches").mkdir(parents=True, exist_ok=True)
-            with open(master_log, log_mode, encoding="utf-8") as log_f:
-                bg_proc = subprocess.Popen(["bash", script_path.as_posix()], cwd=str(self.root_dir), env=env, stdin=subprocess.DEVNULL, stdout=log_f, stderr=subprocess.STDOUT, close_fds=True, start_new_session=True)
-            (self.root_dir / "data/batches/batch_active.pid").write_text(f"{bg_proc.pid}\n", encoding="utf-8")
-            (batch_dir / "batch.pid").write_text(f"{bg_proc.pid}\n", encoding="utf-8")
-            print(f"🚀 [BATCH-RUN BG] Detached PID={bg_proc.pid} | Log: {master_log.as_posix()} | Follow: make batch-tail")
-            return 0
-        fg_proc = subprocess.Popen(["bash", script_path.as_posix()], cwd=str(self.root_dir), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, close_fds=True, start_new_session=True)
-        with open(master_log, log_mode, encoding="utf-8") as log_f:
-            if fg_proc.stdout is not None:
-                for line in fg_proc.stdout:
-                    log_f.write(line); log_f.flush()
-                    try: sys.stdout.write(line); sys.stdout.flush()
-                    except OSError: pass
-        return fg_proc.wait()
+            pid = self.spawn_detached_worker(start_batch_id=target_id, resume=True, reinv=reinv, model=model, effort=effort, inv_model=inv_model, run_model=run_model)
+            print(f"🚀 [BATCH RESUMED BG] Target={target_id} | Worker PID={pid} | Follow: make batch-tail"); return 0
+        return self.run_worker_loop(start_batch_id=target_id, resume=True, reinv=reinv, model=model, effort=effort, inv_model=inv_model, run_model=run_model)
 
     def execute(self, *args: Any, **kwargs: Any) -> Any:
         return self.plan_batch(*args, **kwargs)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="[TOOL-DEVEX-04] Sequential AGY Batch Planner & Runner.")
+    raw_argv = list(sys.argv[1:]) if argv is None else list(argv)
+    if raw_argv and raw_argv[0] == "status":
+        norm_argv: List[str] = ["status"]; skip_next = False
+        for tok in raw_argv[1:]:
+            if skip_next: norm_argv.append(tok); skip_next = False
+            elif tok in ("--id", "--last"): norm_argv.append(tok); skip_next = True
+            elif re.fullmatch(r"-\d+", tok): norm_argv.extend(["--last", tok[1:]])
+            elif tok.isdigit(): norm_argv.extend(["--last", tok])
+            else: norm_argv.append(tok)
+        raw_argv = norm_argv
+    parser = argparse.ArgumentParser(description="[TOOL-DEVEX-04] [TOOL-DEVEX-07] Unified AGY Batch Auto-Queue Scheduler & Controller.")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    p_plan = sub.add_parser("plan"); p_plan.add_argument("--ids", required=True, type=str); p_plan.add_argument("--lot", default=None, type=int); p_plan.add_argument("--model", default=None, type=str); p_plan.add_argument("--inv-model", default=None, type=str); p_plan.add_argument("--run-model", default=None, type=str); p_plan.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str); p_plan.add_argument("--runs", default=None, type=str)
-    p_run = sub.add_parser("run"); p_run.add_argument("--id", required=True, type=str); p_run.add_argument("--resume", action="store_true"); p_run.add_argument("--reinv", action="store_true"); p_run.add_argument("--bg", action="store_true"); p_run.add_argument("--model", default=None, type=str); p_run.add_argument("--inv-model", default=None, type=str); p_run.add_argument("--run-model", default=None, type=str); p_run.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str)
+    p_plan = sub.add_parser("plan"); p_plan.add_argument("--ids", required=True, type=str); p_plan.add_argument("--lot", default=None, type=int); p_plan.add_argument("--model", default=None, type=str); p_plan.add_argument("--inv-model", default=None, type=str); p_plan.add_argument("--run-model", default=None, type=str); p_plan.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str); p_plan.add_argument("--runs", default=None, type=str); p_plan.add_argument("--bg", dest="bg", action="store_true", default=True); p_plan.add_argument("--fg", dest="bg", action="store_false"); p_plan.add_argument("--no-start", action="store_true")
+    p_res = sub.add_parser("resume"); p_res.add_argument("--id", default=None, type=str); p_res.add_argument("--reinv", action="store_true"); p_res.add_argument("--bg", dest="bg", action="store_true", default=True); p_res.add_argument("--fg", dest="bg", action="store_false"); p_res.add_argument("--model", default=None, type=str); p_res.add_argument("--inv-model", default=None, type=str); p_res.add_argument("--run-model", default=None, type=str); p_res.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str)
+    p_wrk = sub.add_parser("worker"); p_wrk.add_argument("--start-id", default=None, type=str); p_wrk.add_argument("--resume", action="store_true"); p_wrk.add_argument("--reinv", action="store_true"); p_wrk.add_argument("--model", default=None, type=str); p_wrk.add_argument("--inv-model", default=None, type=str); p_wrk.add_argument("--run-model", default=None, type=str); p_wrk.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str)
+    p_can = sub.add_parser("cancel"); p_can.add_argument("--id", required=True, type=str); sub.add_parser("stop")
+    p_st = sub.add_parser("status"); p_st.add_argument("--last", default=4, type=int); p_st.add_argument("--id", default=None, type=str)
     p_upd = sub.add_parser("update-state"); p_upd.add_argument("--batch-dir", required=True, type=str); p_upd.add_argument("--seq", required=True, type=str); p_upd.add_argument("--status", required=True, choices=("PENDING", "RUNNING_INV", "RUNNING_RUN", "DONE", "FAILED")); p_upd.add_argument("--exit-code", default=None, type=int); p_upd.add_argument("--commit-sha", default=None, type=str)
-    args, tool = parser.parse_args(argv), BatchSchedulerTool()
-    if args.cmd == "plan": tool.plan_batch(args.ids, lot_override=args.lot, model=args.model, runs_str=args.runs, effort=args.effort, inv_model=args.inv_model, run_model=args.run_model); return 0
-    if args.cmd == "run": return tool.run_batch(args.id, resume=args.resume, reinv=args.reinv, bg=args.bg, model=args.model, effort=args.effort, inv_model=args.inv_model, run_model=args.run_model)
-    tool.update_step_state(Path(args.batch_dir), args.seq, args.status, exit_code=args.exit_code, commit_sha=args.commit_sha)
-    return 0
+    args, tool = parser.parse_args(raw_argv), BatchSchedulerTool()
+    if args.cmd == "plan": tool.plan_batch(args.ids, lot_override=args.lot, model=args.model, runs_str=args.runs, effort=args.effort, inv_model=args.inv_model, run_model=args.run_model, bg=args.bg, auto_start=not args.no_start); return 0
+    if args.cmd == "resume": return tool.resume_batch(batch_id=args.id, reinv=args.reinv, bg=args.bg, model=args.model, effort=args.effort, inv_model=args.inv_model, run_model=args.run_model)
+    if args.cmd == "worker": return tool.run_worker_loop(start_batch_id=args.start_id, resume=args.resume, reinv=args.reinv, model=args.model, effort=args.effort, inv_model=args.inv_model, run_model=args.run_model)
+    if args.cmd == "cancel": cancelled = tool.cancel_batch(args.id); print(f"🗑️ [BATCH CANCELLED] {cancelled['batch_id']} (lot{cancelled['lot']})"); return 0
+    if args.cmd == "stop": pid = tool.stop_active_batch(); print(f"🛑 [BATCH STOPPED] Terminated active worker PID={pid}" if pid is not None else "⚪ [BATCH STOPPED] No active worker PID; reconciled stale RUNNING states."); return 0
+    if args.cmd == "status": print(tool.render_batch_status(window=args.last, batch_ref=args.id)); return 0
+    tool.update_step_state(Path(args.batch_dir), args.seq, args.status, exit_code=args.exit_code, commit_sha=args.commit_sha); return 0
 
-__all__ = ["BATCH_STATE_SCHEMA", "BatchSchedulerTool", "DEFAULT_AGY_INV_MODEL", "DEFAULT_AGY_MODEL", "DEFAULT_AGY_RUN_MODEL", "STEP_LOG_FILES", "main"]
-
+__all__ = ["BATCH_QUEUE_SCHEMA", "BATCH_STATE_SCHEMA", "VALID_QUEUE_STATUSES", "BatchSchedulerTool", "DEFAULT_AGY_INV_MODEL", "DEFAULT_AGY_MODEL", "DEFAULT_AGY_RUN_MODEL", "STEP_LOG_FILES", "main"]
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -1,0 +1,148 @@
+# tests/tool/night_auditor/test_TOOL_DEVEX_07_batch_auto_queue_and_cancel.py
+# VERSION ID: 01
+
+import os, subprocess, sys
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+import yaml
+
+from tests.base_test import BaseGeoETLTest
+from tests.tool.night_auditor.mixin_night_auditor import NightAuditorSuiteMixin
+from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, BATCH_STATE_SCHEMA, BatchSchedulerTool, main as batch_main
+
+
+class TestToolDevex07BatchAutoQueueAndCancel(NightAuditorSuiteMixin, BaseGeoETLTest):
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates batch_queue.parquet, auto-queue, FIFO Fail-Fast supervisor, resume, cancel, stop & sliding-window status."""
+
+    def test_TOOL_DEVEX_07_batch_auto_queue_worker_cancel_stop_and_status(self) -> None:
+        sim_root = self.tmp_path / "auto_queue_repo"
+        for sub in ("docs/v1.59", "docs/prompts", "docs/missions", "data/batches"):
+            (sim_root / sub).mkdir(parents=True, exist_ok=True)
+        (sim_root / "docs/prompts/inv.txt").write_text("INV {OM_SLUG}", encoding="utf-8")
+        (sim_root / "docs/prompts/run.txt").write_text("RUN {OM_SLUG}", encoding="utf-8")
+        (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n# VERSION ID: 28\n", encoding="utf-8")
+        m01 = sim_root / "docs/missions/01_first_mission.md"
+        m02 = sim_root / "docs/missions/02_second_mission.md"
+        m01.write_text("# Mission 01 ORIGINAL\n", encoding="utf-8")
+        m02.write_text("# Mission 02 ORIGINAL\n", encoding="utf-8")
+
+        # 1. Bootstrap legacy (9-col) & modern (11-col) lots, dead PID -> ABORTED
+        leg_dir = sim_root / "data/batches/ISO_20261118_090000_lot1"
+        mod_dir = sim_root / "data/batches/ISO_20261119_100000_lot2"
+        leg_dir.mkdir(parents=True); mod_dir.mkdir(parents=True)
+        legacy_schema = pa.schema([("seq", pa.string()), ("source_id", pa.string()), ("slug", pa.string()), ("status", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()), ("duration_s", pa.float64()), ("commit_sha", pa.string()), ("exit_code", pa.int32())])
+        pq.write_table(pa.Table.from_pylist([{"seq": "01", "source_id": "01", "slug": "first_mission", "status": "DONE", "started_at": "2026-11-18 09:00:00", "ended_at": "2026-11-18 09:05:00", "duration_s": 300.0, "commit_sha": "aaa111", "exit_code": 0}], schema=legacy_schema), leg_dir / "batch_state.parquet", compression="ZSTD")
+        pq.write_table(pa.Table.from_pylist([{"seq": "01", "source_id": "02", "slug": "second_mission", "status": "RUNNING_RUN", "inv_model": "gemini-4-neon-high", "run_model": "gemini-4-neon-medium", "started_at": "2026-11-19 10:00:00", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0}], schema=BATCH_STATE_SCHEMA), mod_dir / "batch_state.parquet", compression="ZSTD")
+        (mod_dir / "batch.pid").write_text("999999\n", encoding="utf-8")
+
+        tool = BatchSchedulerTool(root_dir=sim_root)
+        boot_rows = tool.read_queue_rows(ensure_exists=True)
+        q_pq = sim_root / "data/batches/batch_queue.parquet"
+        assert q_pq.is_file() and pq.read_table(q_pq).schema.equals(BATCH_QUEUE_SCHEMA)
+        assert pq.ParquetFile(q_pq).metadata.row_group(0).column(0).compression == "ZSTD"
+        assert [(r["lot"], r["status"], r["error_reason"]) for r in boot_rows] == [(1, "DONE", ""), (2, "ABORTED", "interrupted_stale_pid")]
+
+        # 2. Implicit launch when idle (Fail-Fast on dirty git) + dynamic enqueue while RUNNING (even dirty git, zero double worker) + snapshot isolation
+        dirty_proc = MagicMock(returncode=0, stdout=" M dirty.py\n", stderr="")
+        clean_proc = MagicMock(returncode=0, stdout="", stderr="")
+        with patch("tools.batch_scheduler.subprocess.run", return_value=dirty_proc):
+            with pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-04\].*not clean"):
+                tool.plan_batch("01", auto_start=True, bg=True)
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc), patch.object(tool, "spawn_detached_worker", return_value=42424) as mock_spawn:
+            lot3_dir = tool.plan_batch("01", auto_start=True, bg=True)
+            assert mock_spawn.call_count == 1
+        orig_sha = yaml.safe_load((lot3_dir / "batch_plan.yaml").read_text(encoding="utf-8"))["missions"][0]["draft_sha256"]
+        m01.write_text("# Mission 01 MUTATED AFTER PLAN\n", encoding="utf-8")
+        assert "ORIGINAL" in (lot3_dir / "01__01_first_mission/draft.md").read_text(encoding="utf-8")
+        assert yaml.safe_load((lot3_dir / "batch_plan.yaml").read_text(encoding="utf-8"))["missions"][0]["draft_sha256"] == orig_sha
+
+        (sim_root / "data/batches/batch_active.pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
+        tool.mutate_queue_row(lot3_dir.name, updates={"status": "RUNNING", "pid": os.getpid()})
+        with patch("tools.batch_scheduler.subprocess.run", return_value=dirty_proc), patch.object(tool, "spawn_detached_worker") as mock_spawn2:
+            lot4_dir = tool.plan_batch("02", auto_start=True, bg=True)
+            lot5_dir = tool.plan_batch("01", auto_start=True, bg=True)
+            assert mock_spawn2.call_count == 0
+        assert lot4_dir.name.endswith("_lot4") and lot5_dir.name.endswith("_lot5")
+
+        # 3. Cancel QUEUED + reject RUNNING/DONE + monotonic lot numbering skips CANCELLED
+        with pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-07\].*make batch-stop"):
+            tool.cancel_batch("lot3")
+        with pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-07\].*only QUEUED"):
+            tool.cancel_batch("1")
+        cancelled = tool.cancel_batch("lot5")
+        assert cancelled["status"] == "CANCELLED" and not lot5_dir.exists()
+        assert tool.detect_next_lot_number() == 6
+
+        # 4. Sliding window status (centered on RUNNING: 1 before + RUNNING + 2 after; left-shift near end) + CLI -4 normalization
+        lot6_dir = tool.plan_batch("02", auto_start=False)
+        st_txt = tool.render_batch_status(window=4)
+        assert "🟢 [BATCH STATUS]" in st_txt and "lot2" in st_txt and "lot3" in st_txt and "lot4" in st_txt and "lot5" in st_txt and "lot1" not in st_txt
+        tool.mutate_queue_row(lot3_dir.name, updates={"status": "DONE", "pid": 0})
+        tool.mutate_queue_row(lot6_dir.name, updates={"status": "RUNNING", "pid": os.getpid()})
+        st_end = tool.render_batch_status(window=4)
+        assert "lot3" in st_end and "lot4" in st_end and "lot5" in st_end and "lot6" in st_end and "lot2" not in st_end
+        with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
+            assert batch_main(["status", "-4"]) == 0
+        (sim_root / "data/batches/batch_active.pid").unlink()
+        tool.mutate_queue_row(lot6_dir.name, updates={"status": "QUEUED", "pid": 0})
+
+        # 5. FIFO worker drainage (2 batches -> DONE), Fail-Fast on script failure, Fail-Fast on dirty git, resume + auto-drain
+        (lot4_dir / "run_batch.sh").write_text("#!/usr/bin/env bash\necho \"LOT4_OK RES=$BATCH_RESUME SUP=$BATCH_SUPERVISED\"\n", encoding="utf-8")
+        (lot6_dir / "run_batch.sh").write_text("#!/usr/bin/env bash\necho \"LOT6_OK RES=$BATCH_RESUME SUP=$BATCH_SUPERVISED\"\n", encoding="utf-8")
+        os.chmod(lot4_dir / "run_batch.sh", 0o755); os.chmod(lot6_dir / "run_batch.sh", 0o755)
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            assert tool.run_worker_loop() == 0
+        q_by_lot = {r["lot"]: r for r in tool.read_queue_rows()}
+        assert q_by_lot[4]["status"] == "DONE" and q_by_lot[6]["status"] == "DONE"
+        assert "LOT4_OK RES=0 SUP=1" in (lot4_dir / "batch_master.log").read_text(encoding="utf-8")
+        assert "LOT6_OK RES=0 SUP=1" in (lot6_dir / "batch_master.log").read_text(encoding="utf-8")
+
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            lot7_dir = tool.plan_batch("01", auto_start=False)
+            lot8_dir = tool.plan_batch("02", auto_start=False)
+        (lot7_dir / "run_batch.sh").write_text("#!/usr/bin/env bash\necho FAIL7; exit 2\n", encoding="utf-8")
+        (lot8_dir / "run_batch.sh").write_text("#!/usr/bin/env bash\necho \"LOT8_OK RES=$BATCH_RESUME\"\n", encoding="utf-8")
+        os.chmod(lot7_dir / "run_batch.sh", 0o755); os.chmod(lot8_dir / "run_batch.sh", 0o755)
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            assert tool.run_worker_loop() == 2
+        q_by_lot = {r["lot"]: r for r in tool.read_queue_rows()}
+        assert q_by_lot[7]["status"] == "FAILED" and q_by_lot[8]["status"] == "QUEUED"
+
+        (lot7_dir / "run_batch.sh").write_text("#!/usr/bin/env bash\necho \"LOT7_RESUMED RES=$BATCH_RESUME\"\n", encoding="utf-8")
+        os.chmod(lot7_dir / "run_batch.sh", 0o755)
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            assert tool.resume_batch(bg=False) == 0
+        q_by_lot = {r["lot"]: r for r in tool.read_queue_rows()}
+        assert q_by_lot[7]["status"] == "DONE" and q_by_lot[8]["status"] == "DONE"
+        assert "LOT7_RESUMED RES=1" in (lot7_dir / "batch_master.log").read_text(encoding="utf-8")
+        assert "LOT8_OK RES=0" in (lot8_dir / "batch_master.log").read_text(encoding="utf-8")
+
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            lot9_dir = tool.plan_batch("01", auto_start=False)
+        with patch("tools.batch_scheduler.subprocess.run", return_value=dirty_proc):
+            assert tool.run_worker_loop() == 1
+        q_by_lot = {r["lot"]: r for r in tool.read_queue_rows()}
+        assert q_by_lot[9]["status"] == "FAILED" and q_by_lot[9]["error_reason"] == "git_dirty"
+
+        # 6. stop_active_batch kills mock worker, cleans PID & marks RUNNING -> ABORTED
+        sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+        (sim_root / "data/batches/batch_active.pid").write_text(f"{sleeper.pid}\n", encoding="utf-8")
+        tool.mutate_queue_row(lot9_dir.name, updates={"status": "RUNNING", "pid": sleeper.pid})
+        stopped_pid = tool.stop_active_batch()
+        sleeper.wait(timeout=5)
+        assert stopped_pid == sleeper.pid and not (sim_root / "data/batches/batch_active.pid").exists()
+        assert {r["lot"]: r for r in tool.read_queue_rows()}[9]["status"] == "ABORTED"
+
+        # 7. Makefile CLI surface dry-run checks (GNU Make 4.3 -- -4, n=4, resume=1, zero batch-run)
+        repo_root = Path(__file__).resolve().parents[3]
+        assert "batch-run" not in (repo_root / "makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
+        assert "batch-run" not in (repo_root / "makefiles/03_qa_release.mk").read_text(encoding="utf-8")
+        r_dash = subprocess.run(["make", "-n", "batch-status", "--", "-4"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        r_n4 = subprocess.run(["make", "-n", "batch-status", "n=4"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        r_res = subprocess.run(["make", "-n", "batch-plan", "resume=1"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        assert "batch_scheduler.py status" in r_dash.stdout and "-4" in r_dash.stdout
+        assert "batch_scheduler.py status" in r_n4.stdout and '--last "4"' in r_n4.stdout
+        assert "batch_scheduler.py resume" in r_res.stdout

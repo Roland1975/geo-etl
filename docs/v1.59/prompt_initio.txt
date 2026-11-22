@@ -1,7 +1,7 @@
 # docs/v1.59/prompt_initio.txt
-# VERSION ID: 82
+# VERSION ID: 83
 ================================================================================
-[ META-PROMPT INITIO : OM 90 (`fix_stage35_isochrone_prefilter_knn_truncation` — Exemption `rk <= knn_quota` dans le Pré-Filtre Isochrone Stage 35) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v1.59/) ]
+[ META-PROMPT INITIO : OM 96 (`batch_single_command_auto_queue` — Commande Unique `make batch-plan`, File d'Attente Automatique `batch_queue.parquet`, `batch-cancel`, `batch-stop` & `batch-status` Fenêtre Glissante) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v1.59/) ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
 
@@ -9,100 +9,163 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+# ORDRE DE MISSION 96 (`batch_single_command_auto_queue`)
+## Commande Unique `make batch-plan`, File d'Attente Automatique (`batch_queue.parquet`), `make batch-cancel`, `make batch-stop` & `make batch-status` Fenêtre Glissante
 
-# ORDRE DE MISSION 90 — `fix_stage35_isochrone_prefilter_knn_truncation`
-# Exemption des Rangs K-NN (`rk <= knn_quota`) dans le Pré-Filtre Isochrone Stage 35 (`[REG-VAL-07]`, `[REG-VAL-09]`, `[REG-VAL-12]`)
+### 0. Runs Cibles, Rejeu Iso-Périmètre & Anti-Régression (`[TOOL-DEVEX-04]`)
+- **Run de référence** : `ISO_20261122T192431_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261122T192431_2026-10-21.0_brussels_brussels`) -> triplet `(release=2026-10-21.0, dataset=brussels, toi=brussels)` | Inspection baseline effectuée (`make capsule-inspect run=ISO_20261122T192431_2026-10-21.0_brussels_brussels` : 20/20 stages présents et sains).
+- **Périmètre code** : Outillage DevEx (`tools/`, `makefiles/`), SSOT (`docs/v1.59/yaml/specs/tool/`, `meta_prompt.yaml`) et tests (`tests/tool/night_auditor/`). **Zéro modification** sur `main.py`, `core/`, `executors/`, `config/ini/`, `config/csv/` ni `docs/guides/`.
+- **Commande de rejeu iso-périmètre (uniquement si code pipeline modifié — non déclenchée sur cet OM purement `tools/`/`makefiles/`/`docs/v1.59/yaml/`/`tests/`)** :
+  `make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`
+- **Comparaison anti-régression obligatoire (`agy-run`)** :
+  `make capsule-inspect run=ISO_20261122T192431_2026-10-21.0_brussels_brussels compare=ISO_20261122T192431_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0` sur 20/20 stages ; si un nouveau run est généré : `make capsule-inspect run=<new_run_id> compare=ISO_20261122T192431_2026-10-21.0_brussels_brussels` avec `Delta_Rows = +0`).
+- **Garde-fou d'exécution live (`lot18`)** : Cet OM s'exécute à l'intérieur du lot actif `data/batches/ISO_*_lot18` (qui invoque `tools/batch_scheduler.py update-state`). Préserver impérativement la signature CLI de `update-state` (`--batch-dir`, `--seq`, `--status`, `--exit-code`, `--commit-sha`), ne jamais exécuter `make batch-stop` ni `make batch-cancel` contre `/app/data/batches/` en cours de session, et cantonner tous les tests destructifs dans `tmp_path` (`sim_root`).
 
-## 1. Runs de Référence, Triplets & Rejeu Iso-Périmètre Obligatoire
-- **Run cible de référence (`OM 95` — baseline pré-correctif)** :
-  - `ISO_20261122T182808_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261122T182808_2026-10-21.0_brussels_brussels`) -> triplet `(release=2026-10-21.0, dataset=brussels, toi=brussels)`.
-  - Inspection télémétrique : `make capsule-inspect run=ISO_20261122T182808_2026-10-21.0_brussels_brussels`.
-  - État Stage 35 mesuré : `7.72 s` (`35.1`: `1.87 s`, `prefilter ring_k=1`: `0.73 s` -> `kept=9,340,487/10,115,391`, `pruned=774,904 (7.7%)`, `cache hits=9,340,487`, `delta=0`, `http_reqs=0`, `sparse_edges_res11 = 8,905,909` lignes).
-- **Run de référence KPI Stage 38 (`OM-C1` — baseline pré-prefilter / pré-découplage marges)** :
-  - `ISO_20261122T160440_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261122T160440_2026-10-21.0_brussels_brussels`) -> triplet `(release=2026-10-21.0, dataset=brussels, toi=brussels)`.
-- **Rejeu iso-périmètre obligatoire (code pipeline modifié)** :
-  ```bash
-  make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl
-  ```
-- **Comparaison anti-régression obligatoire** :
-  ```bash
-  make capsule-inspect run=<new_run_id> compare=ISO_20261122T182808_2026-10-21.0_brussels_brussels
-  ```
-  - Critère structurel strict : **`Delta_Rows = +0`** sur les `18` étapes `00..34`, `36`, `38` et `52` (seules les tables d'arêtes `35_route_valhalla_sparse_res11` et `37_backprop_tt_edges_res12` augmentent mécaniquement via le rétablissement des arêtes K-NN exemptées et des marges `tt2_*`).
-  - Critère métier Stage 38 (`audit_tt_matrix_kpis.parquet` vs `ISO_20261122T160440_2026-10-21.0_brussels_brussels`) : retour des `null_pct` et `median_val` (`p50`) au niveau `OM-C1` sur :
-    - `tt1_edu_secondary_transit_s` (`OM-95: 20.56% / 643s` -> `OM-C1: 7.19% / 708s`),
-    - `tt1_edu_higher_transit_s` (`OM-95: 30.93% / 630s` -> `OM-C1: 17.88% / 715s`),
-    - `tt1_n1_transit_hub_walk_s` (`OM-95: 59.02% / 861s` -> `OM-C1: 50.00% / 984s`),
-    - `tt1_ev_charging_walk_s` (`OM-95: 23.62% / 811s` -> `OM-C1: 15.69% / 866s`),
-    - `tt1_park_and_ride_auto_s` (`OM-95: 12.98% / 525s` -> `OM-C1: 6.45% / 536s`),
-    - `tt1_n1_retail_daily_walk_s` (`OM-95: 63.92% / 912s` -> `OM-C1: 59.50% / 1005s`),
-    - `tt1_tram_stop_walk_s` (`OM-95: 42.47%` -> `OM-C1: 39.56%`), `tt1_metro_stop_walk_s` (`61.85%` -> `59.44%`), `tt1_park_transit_s` (`2.52%` -> `0.46%`),
-    - `tt2_supermarket_walk_s` (`OM-95: 6.43% / 760s` -> `OM-C1: 6.12% / 730s`) & `tt2_edu_primary_walk_s` (`OM-95: 3.92% / 699s` -> `OM-C1: 3.71% / 663s`).
+---
 
-## 2. Diagnostic Forensique & Preuves Quantitatives (`inv`)
-1. **Cause racine de la troncature `tt1_*` en Stage 35** :
-   - Dans `core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql:74-81`, la CTE `knn_per_group` filtre `row_number() OVER (PARTITION BY block_res8, quota_group_slug ORDER BY d2 ASC, target_res11 ASC) <= knn_quota + LEAST(knn_safety_margin, {valhalla_fetch_margin_cap})` mais **ne matérialise pas** le drapeau distinguant les candidats prioritaires (`rk <= knn_quota`) des candidats de marge (`rk > knn_quota`) lors de l'agrégation par `(block_res8, target_res11)` dans `tmp_sparse_block_tgts_flat`.
-   - En aval, `apply_sparse_isochrone_prefilter` (`core/utils/execution/exec_valhalla_isochrone_mask.py:62-176`) filtre **tous** les couples `(origin_res11, target_res11, mode)` contre `valhalla_isochrones_res9.parquet`, borné aux paliers maximaux des tableaux `wide` (`15 min` piéton/auto, `20 min` vélo, `30 min` transit).
-   - Simulation dry-run sur `ISO_20261122T182808` : sur `10,115,391` couples candidats initiaux, le pré-filtre élaguait `774,904` couples dont **`531,134` couples prioritaires `rk <= knn_quota`** (`432,834` `pedestrian`, `88,491` `bicycle`, `9,809` `auto`). **100 % (`531,134 / 531,134`, `0` cache miss)** de ces couples sont déjà présents dans `edges_res11_cache.parquet` ! Après exemption `rk <= knn_quota`, le pré-filtre continue d'élaguer **`243,770` couples de marge (`rk > knn_quota`)** bloqués par barrière (`184,325` piéton soit `29.3 %` de la marge piétonne, `53,815` vélo, `5,630` auto).
-2. **Cause de la dérive secondaire `tt2_supermarket_walk_s` (`+30 s`) & `tt2_edu_primary_walk_s` (`+36 s`)** :
-   - En `OM-C3`, `knn_safety_margin` a été abaissé de `1 -> 0` sur `supermarket_anchor` (`2` tuples) et `edu_kindergarten_primary` (`4` tuples), alors que ces deux groupes alimentent des KPIs d'ordre 2 (`tt2_*_walk_s`, `knn_quota = 2`). Sans 3e candidat (`rk = 3`), un détour routier sur l'une des 2 cibles euclidiennes dégrade directement `tt2_*_walk_s`.
-   - Rétablir `knn_safety_margin = 1` sur ces `6` tuples (`is_macro_regional_target = false`, donc `0` impact en Stage 36) représente `+519,817` couples candidats bruts avec **`0` cache miss** sur Bruxelles, et leur 3e candidat (`rk = 3 > knn_quota = 2`) reste automatiquement filtré par le pré-filtre isochrone anti-barrière Stage 35 !
-3. **Point critique détecté sur les tests existants** :
-   - `tests/reg/valhalla/test_REG_VAL_09_modal_bounds_and_coalescing.py:189` affirmait jusqu'ici `assert (c11_orig, c11_mid, "auto") not in kept_pairs` sur `c11_mid` qui était le candidat de rang `rk = 1` (`town_hall`, `q=1, m=1`). Avec l'exemption `rk <= knn_quota`, `c11_mid` (`rk = 1`) DOIT être conservé, tandis qu'un 2e candidat de marge `c11_mid_margin` (`rk = 2 > knn_quota = 1`) hors isochrone `auto` DOIT être élagué.
+### 1. Diagnostic Architectural & Décisions Verrouillées
+1. **Spécification SSOT dédiée `[TOOL-DEVEX-07]`** : `TOOL_DEVEX_05.yaml` (garde-fou BBOX `make activate`) et `TOOL_DEVEX_06.yaml` (forensique `capsule-inspect`/`sql-probe`/`budget`) existent déjà, et `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` atteint `187/250 L` (`74.8%`). Créer **`docs/v1.59/yaml/specs/tool/TOOL_DEVEX_07.yaml`** (`<= 45 L`, lié à `test_TOOL_DEVEX_07_batch_auto_queue_and_cancel.py`) pour verrouiller le contrat `batch_queue.parquet`, la file FIFO *Fail-Fast*, `batch-cancel`, `batch-stop` et `batch-status`, tout en mettant à jour `TOOL_DEVEX_04.yaml` (suppression de `make batch-run`) et `meta_prompt.yaml`.
+   - *Attention `[GLOBAL-ARC-31]`* : ne PAS créer `config/contracts/contract_batch_queue.yaml` (car `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py` maintient une liste blanche stricte sur `config/contracts/contract_*.yaml`). Définir `BATCH_QUEUE_SCHEMA` en constante PyArrow dans `tools/mixins/night_auditor/mixin_night_batch_queue.py` (même pattern que `BATCH_STATE_SCHEMA` dans `tools/batch_scheduler.py`).
+2. **Contrainte GNU Make 4.3 sur `-N` & fuite de variable `id`** :
+   - GNU Make 4.3 rejette un drapeau nu `make batch-status -4` avant même de lire le `Makefile` (`make: invalid option -- '4'`). Supporter simultanément : `make batch-status` (défaut `n=4`), `make batch-status n=4`, `make batch-status -- -4`, `make batch-status 4` (via capture `MAKECMDGOALS` + règle no-op `@:` dans `makefiles/01_pipeline_devex.mk`), et en Python direct `python3 tools/batch_scheduler.py status -4` (normalisation pré-`argparse` des tokens `^-\d+$` en `--last <N>`). Capitaliser cette contrainte GNU Make dans `TOOL_DEVEX_07.yaml`.
+   - Utiliser `$(if $(filter command line,$(origin id)),--id "$(id)",)` sur `batch-status`, `batch-plan` (`resume=1`) et `batch-tail` afin qu'une variable d'environnement `id` héritée d'un processus parent ne détourne jamais la cible.
+3. **Concurrence & propriété exclusive des PIDs / verrous** :
+   - `data/batches/batch_queue.lock` (`fcntl.flock(LOCK_EX)`) protège toute lecture-modification-écriture de `data/batches/batch_queue.parquet` (écrite dans `batch_queue.parquet.tmp.<pid>` compression `ZSTD`, puis `os.replace`).
+   - `data/batches/batch_worker.lock` (`fcntl.flock(LOCK_EX | LOCK_NB)`) empêche le lancement concurrent de deux superviseurs `worker`.
+   - `data/batches/batch_active.pid` est possédé **exclusivement** par le superviseur Python (`worker`) ; `data/batches/<batch_id>/batch.pid` reste géré par `run_batch.sh`. Dans `render_run_batch_script` (`mixin_night_batch_runs.py`), conditionner l'écriture et la suppression de `batch_active.pid` par `if [ "${BATCH_SUPERVISED:-0}" != "1" ]` afin que la fin d'un lot `N` ne supprime jamais `batch_active.pid` avant le dépilement du lot `N+1`.
+   - **Propreté Git à l'empilement** : lorsque le superviseur est **inactif**, `plan_batch` exige `_check_git_clean()` (*Fail-Fast* immédiat) et vérifie l'absence de `tmp/agy_logs/agy_active.pid` actif. Lorsqu'un superviseur est **déjà actif** (`RUNNING`), `plan_batch` autorise l'empilement à la volée **sans bloquer sur `git status`** (le lot actif modifie légitimement le dépôt) et ne lance pas de second superviseur. Le superviseur vérifie `_check_git_clean()` juste avant chaque nouveau lot `QUEUED` (sauf pour le lot repris via `resume=1`).
+   - **Anti-race condition au lancement** : `plan_batch` garde `batch_queue.lock` lors de la vérification `get_active_worker_pid()`, de l'ajout de la ligne `QUEUED`, du spawn détaché (`spawn_detached_worker`) et de l'écriture initiale de `batch_active.pid`, garantissant zéro double superviseur même sur appels concurrents.
+4. **Compatibilité lots historiques (`lot1..lot18`) & numérotation monotone** :
+   - Les lots historiques `lot1..lot13` ont un `batch_state.parquet` à 9 colonnes (sans `inv_model` ni `run_model`) et un `batch_plan.yaml` sans clés modèle. `bootstrap_queue_from_batches()` gère gracieusement ces schémas legacy (fallback `DEFAULT_AGY_INV_MODEL` / `DEFAULT_AGY_RUN_MODEL`), détecte un `batch.pid` vivant comme `RUNNING` et un step `RUNNING_*` à PID mort comme `ABORTED` (`error_reason="interrupted_stale_pid"`).
+   - `detect_next_lot_number()` calcule `max(dossiers_lot + lots_dans_batch_queue_parquet, default=0) + 1` afin qu'un lot `CANCELLED` (dont le dossier a été supprimé) ne soit jamais réutilisé en collision.
 
-## 3. Plan d'Édition Chirurgical In-Place & Budgets Fractals (`[META-BUDGET-PREFLIGHT]`)
-Tous les plafonds fractals (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `YAML_SPEC <= 45L`, `0 OVER`, `0 NEAR >= 85%`) et budgets AST `def` doivent rester au vert :
+---
 
-| # | Fichier (`/app/...`) | Action & Budget `[NL/MAXL \| def]` | Modifications Exactes à Appliquer In-Place |
-| :-: | :--- | :--- | :--- |
-| 1 | `core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql` | `[MODIFY]` `81/120L` -> `~85/120L` (`VERSION ID: 10 -> 11`) | Dans `tmp_sparse_block_tgts_flat` : scinder `knn_per_group` en `knn_ranked` (matérialisant `row_number() OVER (PARTITION BY block_res8, quota_group_slug ORDER BY d2 ASC, target_res11 ASC)::INTEGER AS rk`) puis `knn_per_group AS (SELECT * FROM knn_ranked WHERE rk <= knn_quota + LEAST(knn_safety_margin, {valhalla_fetch_margin_cap}))`. Projeter 3 drapeaux modaux booléens : `BOOL_OR(elig_walk AND d2 <= {max_walk_d2} AND rk <= knn_quota)::BOOLEAN AS is_knn_core_walk`, `is_knn_core_bike`, `is_knn_core_auto`. Zéro `UNNEST`, zéro `CROSS_PRODUCT`. |
-| 2 | `core/utils/execution/exec_valhalla_cache_sql.py` | `[MODIFY]` `177/350L \| def=4/4` -> `~184/350L \| def=4/4` (`VERSION ID: 02 -> 03`) | **INTERDICTION d'ajouter un `def` (`def=4/4`).** Dans `split_edge_cache_delta(...)` : calculer `use_iso = iso_prefilter_cfg is not None and bool(iso_prefilter_cfg["route_valhalla_sparse_res11.use_isochrones_prefilter"])`. Projeter `{core_w} AS is_knn_core` (`t.is_knn_core_walk::BOOLEAN` si `use_iso`, sinon `FALSE::BOOLEAN` afin de préserver intact Stage 36 `tmp_macro_tgts_flat`), idem `{core_b}` / `{core_a}` dans les 3 branches `UNION ALL` de `v_cand`. Garder `q_cand` `< 20` lignes (`[INLINE SQL >= 20L]`). |
-| 3 | `core/utils/execution/exec_valhalla_isochrone_mask.py` | `[MODIFY]` `210/350L \| def=3/4` -> `~230/350L \| def=3/4` (`VERSION ID: 02 -> 03`) | Dans `apply_sparse_isochrone_prefilter(...)` : 1) compter `n_before` et `n_core = COUNT(*) FILTER (WHERE COALESCE(is_knn_core, FALSE))` sur `{cand_view_name}` ; si `n_before - n_core == 0`, logger `[REG-VAL-07] [REG-VAL-09] [REG-VAL-12]` et retourner `(n_before, 0, 0.0)` directement ; 2) restreindre `tmp_sparse_iso_cand_r9` à `WHERE NOT COALESCE(c.is_knn_core, FALSE)` (seuls les candidats de marge `rk > knn_quota` paient le coût du masque `Res 9` — zéro produit cartésien, pur Hash `SEMI JOIN`) ; 3) construire `{kept_tbl}` comme le `UNION ALL` disjoint entre les couples exemptés (`WHERE COALESCE(c.is_knn_core, FALSE)`, sans jointure sur `valhalla_isochrones_res9.parquet`) et les couples de marge (`WHERE NOT COALESCE(c.is_knn_core, FALSE)`) retenus par `SEMI JOIN tmp_sparse_iso_keep_r9` (incluant repli hors couverture `[REG-VAL-10]` et continuité `transit <= 30m` `[REG-VAL-05]`) ; 4) enrichir le log avec `knn_core_exempt={n_core:,}`. Garder chaque requête inline `< 20` lignes. |
-| 4 | `config/csv/routing_tuples_cfg.csv` | `[MODIFY]` `826/-` (`VERSION ID: 08 -> 09`) | Rétablir `knn_safety_margin = 1` (au lieu de `0`) sur les `6` tuples suivants (`is_macro_regional_target = false`) : `supermarket_anchor` (`bld_commercial__supermarket`, `poi_food_and_beverage_store__grocery_store`) et `edu_kindergarten_primary` (`lu_education__kindergarten`, `bld_education__elementary_school`, `bld_education__kindergarten`, `poi_elementary_school__elementary_school`). Nouveaux totaux `STRATUM_0_DISCRETE_POLE` : `86 (+21) = 107` sur les `51` tuples, `35 (+8) = 43` sur les `21` groupes (`26` lignes à `knn_safety_margin = 1` = `21` `STRATUM_0` + `5` `NMS_POLE`). |
-| 5 | `docs/v1.59/yaml/specs/reg/REG_VAL_07.yaml` | `[MODIFY]` `12/45L` (`VERSION ID: 04 -> 05`) | Mettre à jour `description` (budgets `86 (+21) = 107` tuples / `35 (+8) = 43` groupes + exemption absolue des candidats prioritaires `rk <= knn_quota` dans le pré-filtre isochrone Stage 35 garantissant l'anti-`NULL` rural) et ajouter `core/utils/execution/exec_valhalla_isochrone_mask.py` dans `implementation`. Rester `<= 35L`. |
-| 6 | `docs/v1.59/yaml/specs/reg/REG_VAL_09.yaml` | `[MODIFY]` `11/45L` (`VERSION ID: 02 -> 03`) | Préciser dans `description` que le pré-filtre topologique anti-barrière Stage 35 (`use_isochrones_prefilter=True`, `ring_k=1`) exempte systématiquement les rangs K-NN prioritaires (`rk <= knn_quota` via `is_knn_core_*`) et n'élague que les candidats de marge (`rk > knn_quota`), en préservant la garantie anti-`NULL` `[REG-VAL-07]`. Rester `<= 35L`. |
-| 7 | `docs/v1.59/yaml/specs/reg/REG_VAL_12.yaml` | `[MODIFY]` `11/45L` (`VERSION ID: 02 -> 03`) | Préciser dans `description` que la consommation Stage 35 de `valhalla_isochrones_res9.parquet` (`use_isochrones_prefilter=True`, `ring_k=1`) s'applique exclusivement aux candidats de marge `rk > knn_quota` (exemption `rk <= knn_quota` `[REG-VAL-07]`) afin que les contours max `wide` (`15/20/30 min`) ne tronquent jamais la continuité K-NN de Stage 38. Rester `<= 35L`. |
-| 8 | `docs/v1.59/yaml/pipeline/route_valhalla_sparse_res11.yaml` | `[MODIFY]` `85/-` (`VERSION ID: 11 -> 12`) | Aligner `document.description`, `ini_keys` (`use_isochrones_prefilter`), `tasks` (`1` & `2`) et `business_logic` sur la propagation de `is_knn_core_*` et l'exemption `rk <= knn_quota` dans `apply_sparse_isochrone_prefilter`. |
-| 9 | `docs/guides/08_csv_routing_tuples_cfg.md` & `docs/guides/17_mutualisation_et_routage_valhalla.md` | `[MODIFY]` (`VERSION ID: 02 -> 03` & `04 -> 05`) | Synchroniser `VERSION ID: 09` du CSV, `col[19]` (`769` à `0`, `26` à `1` : `21` `STRATUM_0` + `5` `NMS_POLE`), les budgets `86 (+21) = 107` / `35 (+8) = 43` / `40 (+12) = 52`, et la règle d'exemption `rk <= knn_quota` du pré-filtre isochrone Stage 35. |
-| 10 | `tests/reg/valhalla/test_REG_VAL_07_knn_tuple_selection_and_no_shadowing.py` | `[MODIFY]` `158/250L \| def=1/1` -> `~162/250L` (`VERSION ID: 07 -> 08`) | Mettre à jour les assertions de budget CSV : `sum(q + m) == 107` sur `s0_active`, `sum(q + m) == 43` sur `grp_quotas`, et vérifier explicitement `grp_quotas["supermarket_anchor"] == (2, 1)` et `grp_quotas["edu_kindergarten_primary"] == (2, 1)`. Rester strictement `def=1/1` et `<= 210L`. |
-| 11 | `tests/reg/valhalla/test_REG_VAL_09_modal_bounds_and_coalescing.py` | `[MODIFY]` `191/250L \| def=1/1` -> **`<= 208/250L`** (plafond NEAR 85 % = `212L` !) (`VERSION ID: 02 -> 03`) | Dans le bloc pré-filtre isochrone (`L154-191`), injecter un 2e candidat `town_hall` (`q=1, m=1`) dans la portée `auto` (`c11_mid_margin` à ~`6.5 km`, `rk = 2 > knn_quota = 1`) en plus de `c11_mid` (`rk = 1 <= knn_quota = 1`), et verrouiller explicitement : 1) **exemption `rk <= knn_quota` (`[REG-VAL-07]`)** : `(c11_orig, c11_mid, "auto") in kept_pairs` même hors isochrone `auto` ; 2) **élagage anti-barrière sur marge `rk > knn_quota` (`[REG-VAL-09]`)** : `(c11_orig, c11_mid_margin, "auto") not in kept_pairs` ; 3) **rétention via dilatation `ring_k = 1` sur marge** : `(c11_orig, c11_mid, "bicycle") in kept_pairs` (et/ou `c11_mid_margin` couvert `ring_k=1`) ; 4) **repli sûr origine hors couverture (`[REG-VAL-10]`)** : `(c11_orig_uncov, c11_mid_margin, "auto") in kept_pairs` si `c8_uncov != c8_blk` (ou sur `bicycle` si `c9_uncov != c9_par`). **IMPÉRATIF FRACTAL** : compacter pour rester `<= 208L` (`< 85 %` NEAR = `212L`) avec strictement `def=1/1` ! |
+### 2. Plan d'Édition In-Place & Budgets Fractals (`[META-BUDGET-PREFLIGHT]`)
+Plafonds stricts : `TOOL <= 250 L` (cible **`<= 205 L`** pour `0 NEAR >= 85%`), `TEST <= 250 L` (cible **`<= 205 L`**), `YAML_SPEC <= 45 L`, mixins `tools/mixins/night_auditor/mixin_night_*.py` : `1 <= count(def) <= 4` (**zéro `def` imbriqué**, **0 classe de base**, **0 fonction libre**, **0 annotation `: Callable`**).
 
-## 4. Séquence de Validation QA, SQL-Probe, Rejeu Iso-Périmètre & Livrable
-Exécuter strictement dans cet ordre :
-1. **Synchronisation, Doc, Budget & QA `4/4 OK`** :
-   ```bash
-   python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T182808_2026-10-21.0_brussels_brussels && make budget && make check-q
-   ```
-   - Exigences : `4/4 OK` (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`), `0 OVER`, `0 NEAR >= 85%`.
-2. **Validation plans SQL en lecture seule (`[META-DRY-BENCHMARK]`)** :
-   ```bash
-   make sql-probe stage=all sample_blocks=5
-   ```
-   - Exigence : `0 CROSS_PRODUCT`, exit code `0`.
-3. **Rejeu iso-périmètre complet Bruxelles (`0-100`)** :
-   ```bash
-   make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl
-   ```
-   - Vérifier dans `logs/telemetry_events.parquet` de la nouvelle Time Capsule : `knn_core_exempt=...`, `delta=0, http_reqs=0` (100 % cache chaud), durée du pré-filtre `< 2 s`.
-4. **Comparaison anti-régression & Vérification forensique des KPIs Stage 38** :
-   ```bash
-   make capsule-inspect run=<new_run_id> compare=ISO_20261122T182808_2026-10-21.0_brussels_brussels
-   ```
-   - Exécuter une requête DuckDB en lecture seule sur `<new_run_id>/38_compute_tt_matrix_res12/reports/audit_tt_matrix_kpis.parquet` vs `ISO_20261122T160440_2026-10-21.0_brussels_brussels` (`OM-C1`) et `ISO_20261122T182808_2026-10-21.0_brussels_brussels` (`OM-95`) afin de consigner la table avant/après de récupération complète des `null_pct` et `median_val` (`p50`) sur tous les KPIs `tt1_*` et `tt2_*`.
-   - Exécuter également une requête sur `<new_run_id>/35_route_valhalla_sparse_res11/reports/audit_valhalla_sparse_efficiency.parquet` et `logs/telemetry_events.parquet` pour documenter les métriques du pré-filtre (`kept`, `knn_core_exempt`, `pruned`, `durée`).
-5. **Rapport de clôture systématique** :
-   - Rédiger `tmp/audit_report_fix_stage35_isochrone_prefilter_knn_truncation.md` résumant : les fichiers modifiés, le résultat `4/4 OK` de `make check-q` (`0 OVER`, `0 NEAR`), `make sql-probe stage=all sample_blocks=5` (`0 CROSS_PRODUCT`), le tableau `make capsule-inspect compare=ISO_20261122T182808_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0` sur `00..34, 36, 38, 52`), le tableau comparatif complet Stage 38 (`OM-C1` vs `OM-95` vs `<new_run_id>`) et les performances Stage 35 / Stage 52.
+1. **`tools/mixins/night_auditor/mixin_night_batch_queue.py`** (`[FULL FILE | CREATE]`, cible `<= 185 L`, `4/4 def`) :
+   - En-tête 2 lignes + `# VERSION ID: 01`, tags `[TOOL-DEVEX-07]` & `[GLOBAL-ARC-31]`.
+   - Constantes exportées :
+     - `VALID_QUEUE_STATUSES = ("QUEUED", "RUNNING", "DONE", "FAILED", "CANCELLED", "ABORTED")`
+     - `BATCH_QUEUE_SCHEMA` (`pa.schema`, 14 colonnes) :
+       `batch_id` (`string`), `lot` (`int32`), `status` (`string`), `missions_count` (`int32`), `mission_ids` (`string`), `inv_model` (`string`), `run_model` (`string`), `queued_at` (`string`), `started_at` (`string`), `ended_at` (`string`), `duration_s` (`float64`), `pid` (`int32`), `exit_code` (`int32`), `error_reason` (`string`).
+   - `class NightBatchQueueMixin:` (`4/4 def`, zéro base class) :
+     1. `bootstrap_queue_from_batches(self: Any) -> List[Dict[str, Any]]` : scanne `data/batches/ISO_*_lot*`, lit `batch_plan.yaml` + `batch_state.parquet` + `batch.pid`, reconstruit les 14 colonnes triées par `(lot, queued_at, batch_id)`.
+     2. `write_queue_parquet_atomic(self: Any, rows: List[Dict[str, Any]]) -> Path` : écrit `data/batches/batch_queue.parquet.tmp.<pid>` en `ZSTD` avec `BATCH_QUEUE_SCHEMA` puis `os.replace` vers `data/batches/batch_queue.parquet`.
+     3. `read_queue_rows(self: Any, ensure_exists: bool = True) -> List[Dict[str, Any]]` : sous `fcntl.flock(LOCK_EX)` sur `data/batches/batch_queue.lock`, lit `batch_queue.parquet` (ou bootstrappe depuis les lots existants si absent et persiste atomiquement si `ensure_exists=True`).
+     4. `mutate_queue_row(self: Any, batch_id: str, updates: Optional[Dict[str, Any]] = None, append_row: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]` : sous `fcntl.flock(LOCK_EX)`, charge/bootstrappe la file, ajoute `append_row` ou applique `updates` sur la ligne `batch_id` (calcul automatique de `duration_s` si `started_at` et `ended_at` renseignés, validation de `status in VALID_QUEUE_STATUSES` avec `ValueError("[TOOL-DEVEX-07] ...")`), trie par `(lot, queued_at, batch_id)` et persiste atomiquement.
 
+2. **`tools/mixins/night_auditor/mixin_night_batch_worker.py`** (`[FULL FILE | CREATE]`, cible `<= 195 L`, `4/4 def`) :
+   - En-tête 2 lignes + `# VERSION ID: 01`, tags `[TOOL-DEVEX-07]` & `[GLOBAL-ARC-31]`.
+   - `class NightBatchWorkerMixin:` (`4/4 def`, zéro base class) :
+     1. `get_active_worker_pid(self: Any) -> Optional[int]` : vérifie `data/batches/batch_active.pid` (entier + `os.kill(pid, 0)`) et renvoie le PID vivant ou `None`.
+     2. `_on_worker_signal(self: Any, _signum: int, _frame: Any) -> None` : positionne `self._worker_abort = True` et transmet `SIGTERM` au groupe de processus enfant actif (`os.killpg(proc.pid, signal.SIGTERM)` avec repli `proc.terminate()`).
+     3. `spawn_detached_worker(self: Any, start_batch_id: Optional[str] = None, resume: bool = False, reinv: bool = False, model: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None) -> int` : lance `[sys.executable, (self.root_dir / "tools/batch_scheduler.py").as_posix(), "worker", ...]` en mode détaché (`start_new_session=True`, `stdin=DEVNULL`, `stdout`/`stderr` -> `data/batches/batch_worker.log`, `env` purgé de `MAKEFLAGS`, `MFLAGS`, `id`), écrit `proc.pid` dans `data/batches/batch_active.pid` et retourne `proc.pid`.
+     4. `run_worker_loop(self: Any, start_batch_id: Optional[str] = None, resume: bool = False, reinv: bool = False, model: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None) -> int` :
+        - Installe `SIGHUP -> SIG_IGN` et `SIGTERM -> self._on_worker_signal`.
+        - Acquiert `fcntl.flock(LOCK_EX | LOCK_NB)` sur `data/batches/batch_worker.lock` (sinon lève `RuntimeError("[TOOL-DEVEX-07] Fail-Fast: Batch worker lock already held.")`).
+        - Écrit `os.getpid()` dans `data/batches/batch_active.pid`.
+        - Boucle `while True:` :
+          - Sélectionne `start_batch_id` au premier tour (si fourni) sinon le premier lot `QUEUED` (ordre FIFO). Si aucun, sort avec `0`.
+          - Pour tout lot neuf (`not is_resume_step`) : appelle `self._check_git_clean()`. Si sale -> marque le lot `FAILED` (`exit_code=1`, `error_reason="git_dirty"`, `pid=0`) et **stoppe le drainage** (*Fail-Fast*, retourne `1`).
+          - Passe le lot à `RUNNING` (`started_at`, `ended_at=""`, `pid=os.getpid()`, `exit_code=0`, `error_reason=""`).
+          - Exécute `bash <batch_dir>/run_batch.sh` (`start_new_session=True`, `BATCH_SUPERVISED=1`, `BATCH_RESUME`, `BATCH_REINV`, overrides modèles/effort sur le lot repris uniquement, sortie dans `batch_master.log`).
+          - Si `self._worker_abort` -> marque `ABORTED` (`exit_code=rc or 130`, `error_reason="stopped_by_user"`, `pid=0`) et sort (`130`).
+          - Si `rc == 0` -> marque `DONE` (`exit_code=0`, `error_reason=""`, `pid=0`) et enchaîne immédiatement le lot `QUEUED` suivant.
+          - Si `rc != 0` -> marque `FAILED` (`exit_code=rc`, `error_reason="batch_script_failed"`, `pid=0`) et **stoppe le drainage** (*Fail-Fast*, retourne `rc`).
+        - Bloc `finally:` : supprime `data/batches/batch_active.pid` (si égal à `os.getpid()`) et libère `batch_worker.lock`.
+
+3. **`tools/mixins/night_auditor/mixin_night_batch_control.py`** (`[FULL FILE | CREATE]`, cible `<= 195 L`, `3/4 def`) :
+   - En-tête 2 lignes + `# VERSION ID: 01`, tags `[TOOL-DEVEX-07]` & `[GLOBAL-ARC-31]`.
+   - `class NightBatchControlMixin:` (`3/4 def`, zéro base class) :
+     1. `cancel_batch(self: Any, batch_ref: str) -> Dict[str, Any]` : sous `fcntl.flock(LOCK_EX)` sur `batch_queue.lock`, résout `batch_ref` (`batch_id` exact, `Path(batch_ref).name`, `lot<N>`, ou `<N>`), lève `FileNotFoundError("[TOOL-DEVEX-07] ...")` si introuvable, lève `RuntimeError("[TOOL-DEVEX-07] Fail-Fast: Cannot cancel RUNNING batch ...; use 'make batch-stop' ...")` si `RUNNING`, lève `RuntimeError("[TOOL-DEVEX-07] ...")` si statut != `QUEUED`, supprime `data/batches/<batch_id>` via `shutil.rmtree` (avec garde de confinement sous `data/batches`), passe la ligne à `CANCELLED` (`ended_at=now_iso`, `error_reason="cancelled_by_user"`, `pid=0`, `exit_code=0`) et persiste atomiquement.
+     2. `stop_active_batch(self: Any) -> Optional[int]` : lit `data/batches/batch_active.pid`, envoie `SIGTERM` au groupe de processus si vivant (avec attente courte <= 2s + repli `SIGKILL`), nettoie `batch_active.pid`, le `batch.pid` du lot actif et `tmp/agy_logs/agy_active.pid`, puis sous `batch_queue.lock` bascule toute ligne encore `RUNNING` vers `ABORTED` (`ended_at=now_iso`, `pid=0`, `exit_code=130`, `error_reason="stopped_by_user"` ou `"stale_pid_reconciled"` si aucun PID vivant).
+     3. `render_batch_status(self: Any, window: int = 4, batch_ref: Optional[str] = None) -> str` :
+        - Valide `window >= 1` (`ValueError("[TOOL-DEVEX-07] ...")`).
+        - Charge `rows = self.read_queue_rows(ensure_exists=True)` et `active_pid = self.get_active_worker_pid()`.
+        - Calcule la fenêtre glissante de taille `n = min(window, len(rows))` :
+          - Si un lot est `RUNNING` à l'index `anchor` (ou sinon premier lot `FAILED`/`ABORTED`/`QUEUED`), `start = anchor if n == 1 else max(0, anchor - 1)`, `end = start + n` ; si `end > len(rows)`, décaler à gauche (`end = len(rows)`, `start = max(0, end - n)`). (Ex. `n=4` avec `lot18 RUNNING` et `lot19..lot21 QUEUED` -> `[lot17 DONE, lot18 RUNNING, lot19 QUEUED, lot20 QUEUED]`).
+          - Si tous les lots sont terminaux (`DONE`/`CANCELLED`), retourne `rows[-n:]`.
+        - Affiche :
+          1. Bannière statut (`🟢 [BATCH STATUS] Active batch worker PID=<pid> (RUNNING) | ...` ou `⚪ [BATCH STATUS] Batch worker IDLE | ...`).
+          2. Table ASCII fenêtre glissante `batch_queue.parquet` (`LOT`, `BATCH_ID`, `STATUS`, `MISSIONS`, `INV_MODEL`, `RUN_MODEL`, `STARTED_AT`, `DURATION_S`, `EXIT`).
+          3. Table ASCII détaillée `batch_state.parquet` du lot ciblé (`batch_ref` si fourni, y compris chemin direct `data/batches/ISO_*`, sinon lot `RUNNING`, sinon dernier lot non-`CANCELLED` disposant de `batch_state.parquet`) avec colonnes `("SEQ", "ID", "SLUG", "STATUS", "STARTED_AT", "ENDED_AT", "DURATION_S", "COMMIT", "EXIT")`.
+
+4. **`tools/mixins/night_auditor/mixin_night_batch_runs.py`** (`[FUNCTION SCOPE | MODIFY]`, `157 -> ~161/250 L`, `4/4 def`, `# VERSION ID: 04`) :
+   - Dans `render_run_batch_script` : protéger l'écriture et la suppression de `data/batches/batch_active.pid` par `if [ "${BATCH_SUPERVISED:-0}" != "1" ]` afin de laisser la propriété exclusive de `batch_active.pid` au superviseur Python.
+
+5. **`tools/mixins/night_auditor/__init__.py`** (`[FULL FILE | MODIFY]`, `44 -> ~62/250 L`, `# VERSION ID: 07`) :
+   - Exporter `BATCH_QUEUE_SCHEMA`, `VALID_QUEUE_STATUSES`, `NightBatchQueueMixin`, `NightBatchWorkerMixin`, `NightBatchControlMixin`.
+
+6. **`tools/batch_scheduler.py`** (`[FULL FILE | MODIFY]`, `187 -> <= 205/250 L`, `# VERSION ID: 09`) :
+   - Héritage MRO : `class BatchSchedulerTool(NightBatchControlMixin, NightBatchWorkerMixin, NightBatchQueueMixin, NightBatchRunsMixin, BaseCLITool):`.
+   - `detect_next_lot_number(self, lot_override=None)` : inclure les numéros de lot déjà présents dans `batch_queue.parquet` (même `CANCELLED`) en plus des répertoires `data/batches/*_lot*`.
+   - `plan_batch(..., bg: bool = True, auto_start: bool = True) -> Path` :
+     - Résout modèles/effort, missions (`resolve_mission_queue`) et `target_runs`.
+     - Sous `fcntl.flock(LOCK_EX)` sur `data/batches/batch_queue.lock` : bootstrappe la file si absente, vérifie `worker_pid = self.get_active_worker_pid()`. Si `worker_pid is None`, vérifie `_check_git_clean()` et l'absence de `tmp/agy_logs/agy_active.pid` vivant. Crée le répertoire du lot, fige `<step_dir>/draft.md` (+ calcule et enregistre `draft_sha256` par mission dans `batch_plan.yaml`), copie `inv.txt`, `run.txt`, `meta_prompt.yaml`, initialise les logs vierges, écrit `batch_plan.yaml`, `batch_state.parquet`, `run_batch.sh`, ajoute la ligne `QUEUED` dans `batch_queue.parquet`. Si `auto_start and worker_pid is None and bg`, appelle `self.spawn_detached_worker()` **avant** de relâcher le verrou.
+     - Hors verrou : si `auto_start and worker_pid is None and not bg`, appelle `self.run_worker_loop()`.
+   - `resume_batch(self, batch_id: Optional[str] = None, reinv: bool = False, bg: bool = True, model: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None) -> int` :
+     - Refuse en *Fail-Fast* (`[TOOL-DEVEX-07]`) si un superviseur est déjà vivant.
+     - Résout le lot cible (`batch_id` explicite ou dernier `FAILED`/`ABORTED`, sinon premier `QUEUED`), refuse `DONE`/`CANCELLED`, applique d'éventuelles surcharges modèle/effort sur les étapes non-`DONE` de `batch_state.parquet` et dans `batch_queue.parquet`, puis démarre le superviseur (`spawn_detached_worker` si `bg` sinon `run_worker_loop`) qui reprend le lot ciblé puis draine automatiquement la file `QUEUED` restante.
+   - Supprimer `run_batch()` et le sous-parseur `run`.
+   - CLI `main(argv)` : normaliser tout token `^-\d+$` après `status` en `["--last", tok[1:]]` ; sous-commandes : `plan`, `resume`, `worker`, `cancel`, `stop`, `status`, `update-state`.
+   - Exporter `BATCH_QUEUE_SCHEMA`, `VALID_QUEUE_STATUSES` dans `__all__`.
+
+7. **`makefiles/01_pipeline_devex.mk`** (`[FULL FILE | MODIFY]`, `177 -> ~175 L`, `# VERSION ID: 20`) :
+   - `.PHONY` : retirer `batch-run`, ajouter `batch-cancel batch-stop`.
+   - **Supprimer intégralement** la cible `batch-run:`.
+   - Mettre à jour `batch-plan:` :
+     - Si `$(filter 1,$(resume))` -> appelle `python3 tools/batch_scheduler.py resume $(if $(filter command line,$(origin id)),--id "$(id)",) $(if $(filter 1,$(reinv)),--reinv,) $(if $(filter 0,$(bg)),--fg,--bg) ...`
+     - Sinon exige `$(ids)` -> appelle `python3 tools/batch_scheduler.py plan --ids "$(ids)" ... $(if $(filter 0,$(bg)),--fg,--bg) ...`
+   - Ajouter `batch-cancel:` (`id` obligatoire -> `python3 tools/batch_scheduler.py cancel --id "$(id)"`).
+   - Ajouter `batch-stop:` (`python3 tools/batch_scheduler.py stop`).
+   - Remplacer `batch-status:` par l'invocation `python3 tools/batch_scheduler.py status ...` avec support `n=<N>`, `make batch-status -- -N`, `make batch-status N` (capture `MAKECMDGOALS` + règle no-op `@:`) et `$(if $(filter command line,$(origin id)),--id "$(id)",)`.
+   - Mettre à jour `batch-tail:` pour utiliser `$(if $(filter command line,$(origin id)),id="$(id)",)`.
+
+8. **`makefiles/03_qa_release.mk`** (`[FUNCTION SCOPE | MODIFY]`, `150 L`, `# VERSION ID: 23`) :
+   - Mettre à jour `help:` : supprimer la ligne `make batch-run`, documenter `make batch-plan` (lancement implicite / auto-queue / `resume=1`), `make batch-cancel id=...`, `make batch-stop` et `make batch-status [n=4 | -- -N] [id=...]`.
+
+9. **Capitalisation SSOT** :
+   - **`docs/v1.59/yaml/specs/tool/TOOL_DEVEX_07.yaml`** (`[FULL FILE | CREATE]`, `~15/45 L`, `# VERSION ID: 01`) : spécification dédiée `[TOOL-DEVEX-07]` verrouillant `batch_queue.parquet` (14 colonnes ZSTD, `fcntl.flock` + `os.replace`), commande unique `make batch-plan` (+ suppression `make batch-run`), empilement dynamique concurrent, isolation par snapshot `draft.md`/`draft_sha256`, superviseur FIFO *Fail-Fast* (`BATCH_SUPERVISED=1`), reprise `resume=1` + drainage automatique, `make batch-cancel`, `make batch-stop`, fenêtre glissante `make batch-status` et contrainte GNU Make 4.3 sur `-N`.
+   - **`docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml`** (`[FULL FILE | MODIFY]`, `11/45 L`, `# VERSION ID: 25`) : retirer `make batch-run` de la description et référencer `[TOOL-DEVEX-07]` pour la file d'attente automatique et les commandes de contrôle.
+   - **`meta_prompt.yaml`** (`[FUNCTION SCOPE | MODIFY]`, `208 L`, `# VERSION ID: 28`) : ajouter `"TOOL-DEVEX-07"` dans `spec_routing_index.add_or_update_cli_tool_or_test.specs`.
+
+10. **Tests Unitaires & Intégration (`tests/tool/night_auditor/`)** :
+    - **`tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py`** (`[FULL FILE | MODIFY]`, `187 -> <= 200/250 L`, `# VERSION ID: 09`) : adapter les appels `plan_batch(..., auto_start=False)`, remplacer les assertions `run_batch` par `resume_batch` et la garde `BATCH_SUPERVISED`, vérifier l'absence de `batch-run:` et la présence de `batch-cancel:` / `batch-stop:` dans `makefiles/01_pipeline_devex.mk`, et valider `make batch-status id=...`.
+    - **`tests/tool/night_auditor/test_TOOL_DEVEX_07_batch_auto_queue_and_cancel.py`** (`[FULL FILE | CREATE]`, cible `<= 205/250 L`, `1/1 def test_*`, `# VERSION ID: 01`) :
+      - Bootstrap `batch_queue.parquet` depuis lots legacy (9 cols) et modernes (11 cols), détection PID mort -> `ABORTED`.
+      - Validation schéma `BATCH_QUEUE_SCHEMA` (14 cols, ZSTD) et numérotation monotone sautant un lot `CANCELLED`.
+      - Lancement implicite `plan_batch` quand inactif (rejet *Fail-Fast* si Git sale), puis empilement dynamique à la volée pendant un lot `RUNNING` même avec dépôt Git sale (zéro double worker).
+      - Isolation par snapshot : modification ultérieure de `docs/missions/*.md` sans impact sur `<step_dir>/draft.md` ni `draft_sha256`.
+      - Superviseur `run_worker_loop` : drainage FIFO de 2 lots successifs -> `DONE`, arrêt *Fail-Fast* sur lot `FAILED` (lot suivant reste `QUEUED`), arrêt *Fail-Fast* si Git sale avant le lot suivant (`error_reason="git_dirty"`).
+      - Reprise `resume_batch` (`resume=1`) : exécute le lot `FAILED` avec `BATCH_RESUME=1` puis draine automatiquement le lot `QUEUED` restant avec `BATCH_RESUME=0`.
+      - `cancel_batch` : supprime dossier + passe `CANCELLED` sur un lot `QUEUED`, refuse *Fail-Fast* `[TOOL-DEVEX-07]` sur un lot `RUNNING` (mentionnant `make batch-stop`) et sur `DONE`.
+      - `stop_active_batch` : tue un sous-processus mock worker actif, nettoie `batch_active.pid`, passe le lot `RUNNING` en `ABORTED`.
+      - `render_batch_status` : fenêtre glissante `window=4` centrée sur `RUNNING` (1 `DONE` avant + `RUNNING` + 2 `QUEUED` après), décalage à gauche en fin de file, normalisation CLI `status -4`, et contrôle `make -n batch-status -- -4`, `make -n batch-status n=4`, `make -n batch-plan resume=1`, absence de `batch-run` dans `makefiles/01_pipeline_devex.mk` et `makefiles/03_qa_release.mk`.
+
+---
+
+### 3. Séquence de Validation & Tollgate Obligatoire (`agy-run`)
+1. `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T192431_2026-10-21.0_brussels_brussels && make budget && make check-q` (`4/4 OK`, `0 OVER`, `0 NEAR >= 85%`).
+2. Vérifications CLI ciblées (en lecture seule sur `/app`, sans jamais arrêter `lot18`) :
+   - `make help` (vérifier absence de `batch-run`, présence de `batch-plan`, `batch-cancel`, `batch-stop`, `batch-status`)
+   - `make batch-status` et `make batch-status -- -4` (vérifier bootstrap sain de `batch_queue.parquet` avec `lot18` détecté `RUNNING`)
+   - `make capsule-inspect run=ISO_20261122T192431_2026-10-21.0_brussels_brussels compare=ISO_20261122T192431_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0`).
+3. Rédiger le rapport de clôture `tmp/audit_report_batch_single_command_auto_queue.md` (avec en-tête 2 lignes `<!-- tmp/audit_report_batch_single_command_auto_queue.md -->` / `<!-- VERSION ID: 01 -->`) et émettre `=== RAPPORT DE CLÔTURE ===` dans le journal.
+================================================================================
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 
 ================================================================================
-🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — OM 90, OM 95, OM 94, OM 93, OM 91, OM 92, OM 99, OM 98, OM 07, OM 06, OM 11, OM 05, OM 02, OM 12, OM 10, LOT 19, LOT 18, LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — OM 96, OM 90, OM 95, OM 94, OM 93, OM 91, OM 92, OM 99, OM 98, OM 07, OM 06, OM 11, OM 05, OM 02, OM 12, OM 10, LOT 19, LOT 18, LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
 ================================================================================
 Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes et le contrôle QA global (`4/4 OK`) :
 
 | OM | Périmètre | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Livrable de Clôture |
 | :--- | :--- | :--- | :--- | :--- |
+| **`batch_single_command_auto_queue`** | `tools/mixins/night_auditor/mixin_night_batch_{queue,worker,control}.py` (CREATE) + `tools/mixins/night_auditor/{__init__,mixin_night_batch_runs}.py` + `tools/batch_scheduler.py` + `makefiles/{01_pipeline_devex,03_qa_release}.mk` + `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_07.yaml` (CREATE) + `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml` + `meta_prompt.yaml` + `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` + `tests/tool/night_auditor/test_TOOL_DEVEX_07_batch_auto_queue_and_cancel.py` (CREATE) | `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T192431_2026-10-21.0_brussels_brussels && make budget && make check-q` | `make test k="TOOL_DEVEX_04 or TOOL_DEVEX_07 or GLOBAL_ARC_25 or GLOBAL_ARC_27 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `make help` + `make batch-status` + `make batch-status -- -4` + `make capsule-inspect run=ISO_20261122T192431_2026-10-21.0_brussels_brussels compare=ISO_20261122T192431_2026-10-21.0_brussels_brussels` (`Delta_Rows=+0`, zéro code pipeline modifié) + `tmp/audit_report_batch_single_command_auto_queue.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`fix_stage35_isochrone_prefilter_knn_truncation`** | `core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql` + `core/utils/execution/{exec_valhalla_cache_sql,exec_valhalla_isochrone_mask}.py` + `config/csv/routing_tuples_cfg.csv` + `docs/v1.59/yaml/specs/reg/REG_VAL_{07,09,12}.yaml` + `docs/v1.59/yaml/pipeline/route_valhalla_sparse_res11.yaml` + `docs/guides/{08,17}_*.md` + `tests/reg/valhalla/test_REG_VAL_{07,09}_*.py` | `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T182808_2026-10-21.0_brussels_brussels && make budget && make check-q` | `make test k="REG_VAL_07 or REG_VAL_09 or REG_VAL_11 or REG_VAL_12 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or GLOBAL_ARC_45 or GLOBAL_ARC_51"` | `make sql-probe stage=all sample_blocks=5` (`0 CROSS_PRODUCT`) + Rejeu iso-périmètre (`make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`, `delta=0 / http_reqs=0`, pré-filtre `< 2 s`) + `make capsule-inspect run=<new_run_id> compare=ISO_20261122T182808_2026-10-21.0_brussels_brussels` (`Delta_Rows=+0` sur `00..34,36,38,52`) + retour KPIs Stage 38 `tt1_*` & `tt2_*` au niveau `OM-C1` (`ISO_20261122T160440`) + `tmp/audit_report_fix_stage35_isochrone_prefilter_knn_truncation.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`om_audit_final_refonte_valhalla`** | Audit Final `OM-P0 -> OM-C3` + Alignement SSOT/Guides (`0` diff code pipeline) : `docs/v1.59/yaml/pipeline/{backprop_tt_edges_res12,build_wide_feature_table_res12,route_valhalla_sparse_res11}.yaml` + `docs/v1.59/yaml/specs/global_arc/GLOBAL_ARC_50.yaml` + `docs/guides/{03,08,09,14,17,18,23,24}_*.md` | `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T180658_2026-10-21.0_brussels_brussels && make budget && make check-q` | `make test k="GLOBAL_ARC_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or REG_VAL_05 or REG_VAL_06 or REG_VAL_07 or REG_VAL_09 or REG_VAL_10 or REG_VAL_11 or REG_VAL_12 or REG_WIDE_01"` | `make check-valhalla` + `make sql-probe stage=all sample_blocks=5` + Rejeu final (`make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`) + `make capsule-inspect run=<new_run_id> compare=ISO_20261122T180658_2026-10-21.0_brussels_brussels` (`Delta_Rows=+0` 20/20) + `compare=ISO_20261122T160440_2026-10-21.0_brussels_brussels` + `tmp/audit_report_om_audit_final_refonte_valhalla.md` (& miroir `tmp/audit_report_audit_final_refonte_valhalla.md`, `4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`om_c3_bascule_stage52_et_prefiltre_stage35`** | `core/utils/execution/exec_valhalla_isochrone_mask.py` (CREATE) + `core/utils/execution/{__init__,exec_valhalla_cache_sql}.py` + `core/utils/utils_execution.py` + `config/ini/{build_wide_feature_table_res12,route_valhalla_sparse_res11,backprop_tt_edges_res12}.ini` + `config/csv/routing_tuples_cfg.csv` + `core/sql/build_wide_feature_table_res12/{04_prepare_res9_targets,05_res9_isochrone_reachability}.sql` (CREATE) + `core/mixins/build_wide_feature_table_res12/{mixin_wide_res12_tuples,mixin_wide_res12_matrix}.py` + `core/logic_build_wide_feature_table_res12.py` + `executors/exec_build_wide_feature_table_res12.py` + `core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql` + `core/logic_route_valhalla_sparse_res11.py` + `executors/exec_route_valhalla_sparse_res11.py` + `core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql` + `core/logic_backprop_tt_edges_res12.py` + `executors/exec_backprop_tt_edges_res12.py` + `tools/sql_probe.py` + `docs/v1.59/yaml/specs/reg/REG_VAL_{05,07,09,10,12}.yaml` + `REG_WIDE_01.yaml` + `docs/v1.59/yaml/pipeline/{build_wide_feature_table_res12,route_valhalla_sparse_res11,backprop_tt_edges_res12}.yaml` + `docs/guides/{17,18,21}_*.md` + `tests/mock_config/__init__.py` + `tests/reg/{valhalla/test_REG_VAL_{05,07,09},wide_tables/test_REG_WIDE_01}_*.py` | `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T160440_2026-10-21.0_brussels_brussels && make budget && make check-q` | `make test k="REG_WIDE_01 or REG_WIDE_02 or REG_VAL_05 or REG_VAL_07 or REG_VAL_09 or REG_VAL_10 or REG_VAL_11 or REG_VAL_12 or GLOBAL_ARC_14 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or GLOBAL_ARC_45 or GLOBAL_ARC_51"` | `make sql-probe stage=all sample_blocks=5` (`0 CROSS_PRODUCT`) + Rejeu iso-périmètre (`make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`, `< 195 s`, `0` violation monotonie, `DEAD_ZERO_COL=0`, zéro censure K-NN / inversion `a15 < w15`) + `make capsule-inspect run=<new_run_id> compare=ISO_20261122T160440_2026-10-21.0_brussels_brussels` (`Delta_Rows=+0` sur `00..34,36,38,52`) + `tmp/audit_report_om_c3_bascule_stage52_et_prefiltre_stage35.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |

@@ -1,0 +1,190 @@
+# tools/mixins/night_auditor/mixin_night_batch_queue.py
+# VERSION ID: 01
+"""[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Atomic ZSTD Parquet batch queue registry & legacy lot bootstrap mixin."""
+
+from datetime import datetime
+import fcntl
+import os
+from pathlib import Path
+import re
+from typing import Any, Dict, List, Optional
+import pyarrow as pa
+import pyarrow.parquet as pq
+import yaml
+
+from tools.mixins.night_auditor.mixin_night_contract import DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_RUN_MODEL
+
+VALID_QUEUE_STATUSES = ("QUEUED", "RUNNING", "DONE", "FAILED", "CANCELLED", "ABORTED")
+BATCH_QUEUE_SCHEMA = pa.schema([
+    ("batch_id", pa.string()),
+    ("lot", pa.int32()),
+    ("status", pa.string()),
+    ("missions_count", pa.int32()),
+    ("mission_ids", pa.string()),
+    ("inv_model", pa.string()),
+    ("run_model", pa.string()),
+    ("queued_at", pa.string()),
+    ("started_at", pa.string()),
+    ("ended_at", pa.string()),
+    ("duration_s", pa.float64()),
+    ("pid", pa.int32()),
+    ("exit_code", pa.int32()),
+    ("error_reason", pa.string()),
+])
+_QUEUE_LOT_RE = re.compile(r"_lot(\d+)$")
+_QUEUE_ISO_TS_RE = re.compile(r"^ISO_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})_")
+
+
+class NightBatchQueueMixin:
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin managing data/batches/batch_queue.parquet with flock atomicity."""
+
+    def bootstrap_queue_from_batches(self: Any) -> List[Dict[str, Any]]:
+        batches_dir = self.root_dir / "data/batches"
+        if not batches_dir.is_dir():
+            return []
+        rows: List[Dict[str, Any]] = []
+        for bdir in sorted(d for d in batches_dir.glob("ISO_*_lot*") if d.is_dir()):
+            m_lot = _QUEUE_LOT_RE.search(bdir.name)
+            if m_lot is None:
+                continue
+            lot_num = int(m_lot.group(1))
+            plan_p, state_p, pid_p = bdir / "batch_plan.yaml", bdir / "batch_state.parquet", bdir / "batch.pid"
+            plan: Dict[str, Any] = {}
+            if plan_p.is_file():
+                loaded = yaml.safe_load(plan_p.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    plan = loaded
+            s_rows: List[Dict[str, Any]] = pq.read_table(state_p).to_pylist() if state_p.is_file() else []
+            raw_missions = plan.get("missions")
+            plan_missions: List[Any] = raw_missions if isinstance(raw_missions, list) else []
+            m_ids = [str(r.get("source_id", "")) for r in s_rows if r.get("source_id")] or [
+                str(m.get("source_id", "")) for m in plan_missions if isinstance(m, dict) and m.get("source_id")
+            ]
+            missions_count = len(s_rows) if s_rows else len(plan_missions)
+            inv_m = str(plan.get("inv_model") or plan.get("model") or (s_rows[0].get("inv_model") if s_rows else "") or DEFAULT_AGY_INV_MODEL)
+            run_m = str(plan.get("run_model") or plan.get("model") or (s_rows[0].get("run_model") if s_rows else "") or DEFAULT_AGY_RUN_MODEL)
+            queued_at = str(plan.get("created_at") or "")
+            if not queued_at and (m_ts := _QUEUE_ISO_TS_RE.match(bdir.name)):
+                queued_at = f"{m_ts.group(1)}-{m_ts.group(2)}-{m_ts.group(3)} {m_ts.group(4)}:{m_ts.group(5)}:{m_ts.group(6)}"
+            pid_val, pid_alive = 0, False
+            if pid_p.is_file() and (raw_pid := pid_p.read_text(encoding="utf-8", errors="replace").strip()).isdigit():
+                cand_pid = int(raw_pid)
+                try:
+                    os.kill(cand_pid, 0)
+                    pid_val, pid_alive = cand_pid, True
+                except OSError:
+                    pid_val, pid_alive = 0, False
+            starts = [str(r.get("started_at", "")) for r in s_rows if r.get("started_at")]
+            ends = [str(r.get("ended_at", "")) for r in s_rows if r.get("ended_at")]
+            started_at = min(starts) if starts else ""
+            ended_at = max(ends) if ends else ""
+            statuses = [str(r.get("status", "PENDING")) for r in s_rows]
+            status, exit_code, err_reason = "DONE", 0, ""
+            if pid_alive:
+                status, ended_at, exit_code, err_reason = "RUNNING", "", 0, ""
+            elif not statuses:
+                status = "QUEUED" if (bdir / "run_batch.sh").is_file() else "DONE"
+            elif all(s == "DONE" for s in statuses):
+                status, exit_code, err_reason = "DONE", 0, ""
+            elif any(s == "FAILED" for s in statuses):
+                fail_rc = next((int(r.get("exit_code") or 1) for r in s_rows if r.get("status") == "FAILED"), 1)
+                status, exit_code, err_reason = "FAILED", fail_rc, "batch_script_failed"
+            elif any(s.startswith("RUNNING") for s in statuses):
+                status, exit_code, err_reason = "ABORTED", 130, "interrupted_stale_pid"
+            elif all(s == "PENDING" for s in statuses):
+                status, exit_code, err_reason = "QUEUED", 0, ""
+            else:
+                status, exit_code, err_reason = "ABORTED", 130, "interrupted_stale_pid"
+            duration_s = round(sum(float(r.get("duration_s") or 0.0) for r in s_rows), 2)
+            if started_at and ended_at:
+                try:
+                    dt_s = datetime.strptime(started_at, "%Y-%m-%d %H:%M:%S")
+                    dt_e = datetime.strptime(ended_at, "%Y-%m-%d %H:%M:%S")
+                    duration_s = round(max(0.0, (dt_e - dt_s).total_seconds()), 2)
+                except ValueError:
+                    pass
+            rows.append({
+                "batch_id": bdir.name, "lot": lot_num, "status": status, "missions_count": missions_count,
+                "mission_ids": ",".join(m_ids), "inv_model": inv_m, "run_model": run_m, "queued_at": queued_at,
+                "started_at": started_at, "ended_at": ended_at, "duration_s": duration_s, "pid": pid_val,
+                "exit_code": exit_code, "error_reason": err_reason,
+            })
+        rows.sort(key=lambda r: (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"])))
+        return rows
+
+    def write_queue_parquet_atomic(self: Any, rows: List[Dict[str, Any]]) -> Path:
+        batches_dir = self.root_dir / "data/batches"
+        batches_dir.mkdir(parents=True, exist_ok=True)
+        norm_rows: List[Dict[str, Any]] = []
+        for r in rows:
+            st = str(r["status"])
+            if st not in VALID_QUEUE_STATUSES:
+                raise ValueError(f"[TOOL-DEVEX-07] Invalid batch queue status '{st}' for batch '{r.get('batch_id', '')}'.")
+            norm_rows.append({
+                "batch_id": str(r["batch_id"]), "lot": int(r["lot"]), "status": st,
+                "missions_count": int(r["missions_count"]), "mission_ids": str(r["mission_ids"]),
+                "inv_model": str(r["inv_model"]), "run_model": str(r["run_model"]),
+                "queued_at": str(r["queued_at"]), "started_at": str(r["started_at"]),
+                "ended_at": str(r["ended_at"]), "duration_s": float(r["duration_s"]),
+                "pid": int(r["pid"]), "exit_code": int(r["exit_code"]), "error_reason": str(r["error_reason"]),
+            })
+        q_path = batches_dir / "batch_queue.parquet"
+        tmp_path = batches_dir / f"batch_queue.parquet.tmp.{os.getpid()}"
+        pq.write_table(pa.Table.from_pylist(norm_rows, schema=BATCH_QUEUE_SCHEMA), tmp_path, compression="ZSTD")
+        os.replace(tmp_path, q_path)
+        return q_path
+
+    def read_queue_rows(self: Any, ensure_exists: bool = True) -> List[Dict[str, Any]]:
+        batches_dir = self.root_dir / "data/batches"
+        batches_dir.mkdir(parents=True, exist_ok=True)
+        lock_path, q_path = batches_dir / "batch_queue.lock", batches_dir / "batch_queue.parquet"
+        with open(lock_path, "a+", encoding="utf-8") as lock_f:
+            fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
+            try:
+                if q_path.is_file():
+                    return pq.read_table(q_path).to_pylist()
+                rows = self.bootstrap_queue_from_batches()
+                if ensure_exists:
+                    self.write_queue_parquet_atomic(rows)
+                return rows
+            finally:
+                fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
+
+    def mutate_queue_row(
+        self: Any,
+        batch_id: str,
+        updates: Optional[Dict[str, Any]] = None,
+        append_row: Optional[Dict[str, Any]] = None,
+    ) -> List[Dict[str, Any]]:
+        batches_dir = self.root_dir / "data/batches"
+        batches_dir.mkdir(parents=True, exist_ok=True)
+        lock_path, q_path = batches_dir / "batch_queue.lock", batches_dir / "batch_queue.parquet"
+        with open(lock_path, "a+", encoding="utf-8") as lock_f:
+            fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
+            try:
+                rows = pq.read_table(q_path).to_pylist() if q_path.is_file() else self.bootstrap_queue_from_batches()
+                if append_row is not None:
+                    st = str(append_row["status"])
+                    if st not in VALID_QUEUE_STATUSES:
+                        raise ValueError(f"[TOOL-DEVEX-07] Invalid batch queue status '{st}'.")
+                    rows = [r for r in rows if r["batch_id"] != batch_id]
+                    rows.append(dict(append_row))
+                if updates is not None:
+                    if "status" in updates and str(updates["status"]) not in VALID_QUEUE_STATUSES:
+                        raise ValueError(f"[TOOL-DEVEX-07] Invalid batch queue status '{updates['status']}'.")
+                    target = next((r for r in rows if r["batch_id"] == batch_id), None)
+                    if target is None:
+                        raise FileNotFoundError(f"[TOOL-DEVEX-07] Batch '{batch_id}' not found in batch_queue.parquet.")
+                    target.update(updates)
+                    if target.get("started_at") and target.get("ended_at") and "duration_s" not in updates:
+                        try:
+                            dt_s = datetime.strptime(str(target["started_at"]), "%Y-%m-%d %H:%M:%S")
+                            dt_e = datetime.strptime(str(target["ended_at"]), "%Y-%m-%d %H:%M:%S")
+                            target["duration_s"] = round(max(0.0, (dt_e - dt_s).total_seconds()), 2)
+                        except ValueError:
+                            pass
+                rows.sort(key=lambda r: (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"])))
+                self.write_queue_parquet_atomic(rows)
+                return rows
+            finally:
+                fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)

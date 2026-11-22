@@ -1,5 +1,5 @@
 # meta_prompt.yaml
-# VERSION ID: 27
+# VERSION ID: 28
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
   description: "Directives absolues pour l'agent agy CLI sur tuxedo2. Ce fichier verrouille une session mono-modèle par phase (inv=gemini-4-neon-high, run=gemini-4-neon-medium) pour préserver le KV-Cache et régit l'exécution directe in-place sur le disque du projet GEO ETL."
@@ -158,7 +158,7 @@ spec_routing_index:
     specs: ["GLOBAL-ARC-24", "GLOBAL-ARC-30", "GLOBAL-ARC-31"]
     transverse_files: ["tools/mixins/audit_workspace/mixin_stray_scanner.py", "tools/mixins/audit_workspace/mixin_stem_ast_auditor.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py"]
   add_or_update_cli_tool_or_test:
-    specs: ["GLOBAL-ARC-25", "GLOBAL-ARC-27", "GLOBAL-ARC-28", "GLOBAL-ARC-30", "GLOBAL-ARC-31", "GLOBAL-CFG-2", "TOOL-DEVEX-01", "TOOL-DEVEX-04", "TOOL-DEVEX-05", "TOOL-DEVEX-06"]
+    specs: ["GLOBAL-ARC-25", "GLOBAL-ARC-27", "GLOBAL-ARC-28", "GLOBAL-ARC-30", "GLOBAL-ARC-31", "GLOBAL-CFG-2", "TOOL-DEVEX-01", "TOOL-DEVEX-04", "TOOL-DEVEX-05", "TOOL-DEVEX-06", "TOOL-DEVEX-07"]
     transverse_files: ["docs/v${VERSION}/yaml/specs/tool/TOOL_DEVEX_*.yaml", "tools/inspect_capsule.py", "tools/sql_probe.py", "tools/audit_fractal.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_28_anti_blind_mocks.py", "tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py"]
 
 known_pitfalls:
