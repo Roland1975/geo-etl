@@ -1,5 +1,5 @@
 # meta_prompt.yaml
-# VERSION ID: 28
+# VERSION ID: 29
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
   description: "Directives absolues pour l'agent agy CLI sur tuxedo2. Ce fichier verrouille une session mono-modèle par phase (inv=gemini-4-neon-high, run=gemini-4-neon-medium) pour préserver le KV-Cache et régit l'exécution directe in-place sur le disque du projet GEO ETL."
@@ -133,7 +133,7 @@ ast_symbol_tree_guide:
   synchronization_bounds:
     - "Borne 1 (Début agy-inv) : pré-hook Python sync_repo_tree() dans tools/agy_run.py + confirmation make tree."
     - "Borne 2 (Fin agy-inv) : python tools/sync_headers.py && make tree + post-hook finally sync_repo_tree() dans tools/agy_run.py."
-    - "Borne 3 (Début agy-run) : pré-hook Python sync_repo_tree() dans tools/agy_run.py + make session id=<om> && make tree."
+    - "Borne 3 (Début agy-run) : pré-hook Python sync_repo_tree() dans tools/agy_run.py + confirmation make tree."
     - "Borne 4 (Fin agy-run) : python tools/sync_headers.py (qui appelle sync_repo_tree()) + post-hook finally sync_repo_tree() dans tools/agy_run.py + vérification [REPO TREE DRIFT] dans tools/audit_workspace.py."
   usage_protocol: >
     Consulte systématiquement tmp/repo_tree.txt en début de session (en un seul tour d'outil

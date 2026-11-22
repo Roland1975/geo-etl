@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # tools/agy_run.py
-# VERSION ID: 17
+# VERSION ID: 18
 """Non-interactive PTY runner for Antigravity CLI (`agy --dangerously-skip-permissions`)."""
 
 import argparse, fcntl, os, pty, re, select, signal, struct, subprocess, sys, termios, time
@@ -10,15 +10,15 @@ from typing import IO, List, Optional, Set, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from tools.export_codebase import sync_repo_tree
-from tools.mixins.night_auditor.mixin_night_contract import DEFAULT_AGY_EFFORT, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, _CUSTOM_BRIEF_RE, NightContractMixin
-from tools.mixins.night_auditor.mixin_night_pty_filter import NightPtyFilterMixin
-from tools.mixins.night_auditor.mixin_night_settings import NightSettingsMixin
+from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_EFFORT, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, _CUSTOM_BRIEF_RE, AgyPromptContractMixin
+from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
+from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 
 DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT, MAX_AUTO_CONTINUATIONS = 1800.0, 14400.0, 3
 _VER_DIR_RE, _MODEL_ACTIVITY_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$"), re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Checked|Generating|Working)\b|esc to cancel")
-clean_ansi, extract_clean_turn_lines = NightPtyFilterMixin.clean_ansi, NightPtyFilterMixin.extract_clean_turn_lines
-purge_custom_mission_brief, build_consolidated_prompt, _is_mission_deliverable_ready = NightContractMixin.purge_custom_mission_brief, NightContractMixin.build_consolidated_prompt, NightContractMixin._is_mission_deliverable_ready
-resolve_model_and_effort, resolve_phase_models, resolve_agy_bin = NightSettingsMixin.resolve_model_and_effort, NightSettingsMixin.resolve_phase_models, NightSettingsMixin._resolve_agy_binary
+clean_ansi, extract_clean_turn_lines = AgyPtyFilterMixin.clean_ansi, AgyPtyFilterMixin.extract_clean_turn_lines
+purge_custom_mission_brief, build_consolidated_prompt, _is_mission_deliverable_ready = AgyPromptContractMixin.purge_custom_mission_brief, AgyPromptContractMixin.build_consolidated_prompt, AgyPromptContractMixin._is_mission_deliverable_ready
+resolve_model_and_effort, resolve_phase_models, resolve_agy_bin = AgySettingsMixin.resolve_model_and_effort, AgySettingsMixin.resolve_phase_models, AgySettingsMixin._resolve_agy_binary
 
 def install_sighup_shield() -> None:
     if hasattr(signal, "SIGHUP"): signal.signal(signal.SIGHUP, signal.SIG_IGN)
@@ -62,7 +62,7 @@ def _read_until_prompt_ready(master_fd: int, proc: subprocess.Popen[bytes], idle
     while True:
         now = time.monotonic()
         if now - start_ts > max_timeout: raise TimeoutError(f"[TOOL-DEVEX-04] PTY session timed out after {max_timeout}s waiting for prompt.")
-        if wait_model_turn and NightPtyFilterMixin.has_active_background_or_child_task("".join(chunks[post_activity_idx:]) if activity_seen else "".join(chunks), root_pid=proc.pid):
+        if wait_model_turn and AgyPtyFilterMixin.has_active_background_or_child_task("".join(chunks[post_activity_idx:]) if activity_seen else "".join(chunks), root_pid=proc.pid):
             last_data_ts = last_bg_active_ts = now
         if now - last_data_ts > idle_timeout: raise TimeoutError(f"[TOOL-DEVEX-04] PTY session timed out after {idle_timeout}s of inactivity waiting for prompt.")
         if select.select([master_fd], [], [], poll_step)[0]:
@@ -80,9 +80,9 @@ def _read_until_prompt_ready(master_fd: int, proc: subprocess.Popen[bytes], idle
             now = time.monotonic()
             if not activity_seen and (now - start_ts) >= 3.0: activity_seen, post_activity_idx = True, len(chunks)
             tail = "".join(chunks[post_activity_idx:]).strip() if activity_seen else ""
-            if wait_model_turn and NightPtyFilterMixin.has_active_background_or_child_task(tail, root_pid=proc.pid):
+            if wait_model_turn and AgyPtyFilterMixin.has_active_background_or_child_task(tail, root_pid=proc.pid):
                 last_data_ts = last_bg_active_ts = now; continue
-            prompt_ready = NightPtyFilterMixin.is_turn_or_prompt_ready(tail, now - start_ts, wait_usage_quota, wait_full_silence, root_pid=proc.pid if wait_model_turn else None)
+            prompt_ready = AgyPtyFilterMixin.is_turn_or_prompt_ready(tail, now - start_ts, wait_usage_quota, wait_full_silence, root_pid=proc.pid if wait_model_turn else None)
             bg_settled = last_bg_active_ts <= 0.0 or (now - last_bg_active_ts) >= max(quiet_target, bg_wakeup_grace)
             if (activity_seen and prompt_ready and (now - last_data_ts) >= quiet_target and bg_settled) or proc.poll() is not None: break
     if log_handle is not None:

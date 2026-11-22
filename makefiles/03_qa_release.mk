@@ -1,9 +1,9 @@
 # makefiles/03_qa_release.mk
-# VERSION ID: 23
+# VERSION ID: 24
 
 tree ?= 0
 
-.PHONY: help session patch rollback check-q export-delta export_delta audit-workspace audit-fractal audit_fractal budget capsule-inspect sql-probe test doc export tree export_validate export_validation release clean update_paths
+.PHONY: help check-q audit-workspace audit-fractal audit_fractal budget capsule-inspect sql-probe test doc export tree export_validate export_validation release clean update_paths
 
 help:
 	@echo "================================================================================"
@@ -40,20 +40,8 @@ help:
 	@echo "  make export_validate          : Stream run validation bundle -> tmp/validation_<run_id>.txt ([run=...] [incl=...])"
 	@echo "================================================================================"
 
-session:
-	@$(EXEC_PY) tools/run_patches.py $(if $(id),--set-session "$(id)",--status)
-
-patch:
-	@$(EXEC_PY) tools/run_patches.py $(if $(bundle),--bundle "$(bundle)",) $(if $(s),--session "$(s)",)
-
-rollback:
-	@$(EXEC_PY) tools/run_patches.py --rollback $(if $(bundle),--bundle "$(bundle)",) $(if $(s),--session "$(s)",)
-
 check-q:
-	@$(EXEC_PY) tools/run_patches.py --check-q $(if $(s),--session "$(s)",)
-
-export-delta export_delta:
-	@$(EXEC_PY) tools/run_patches.py --export-delta $(if $(s),--session "$(s)",)
+	@$(EXEC_PY) tools/check_qa.py
 
 audit-workspace:
 	@echo "=================================================="

@@ -1,5 +1,5 @@
 # .gitignore
-# VERSION ID: 03
+# VERSION ID: 04
 
 # Environnements virtuels
 #.env
@@ -54,8 +54,6 @@ docs/*/*
 !docs/*/prompt_initio.txt
 # 6. On force la conservation des guides techniques fractals
 !docs/guides/*.md
-# 7. On force la conservation des guides techniques fractals
-!docs/night_questions.md
 # 8. On force la conservation des templates de prompts CLI non-interactifs
 !docs/prompts/inv.txt
 !docs/prompts/run.txt

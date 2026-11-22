@@ -1,11 +1,10 @@
-# tests/tool/night_auditor/test_TOOL_DEVEX_04_export_codebase_modes.py
-# VERSION ID: 09
+# tests/tool/batch_scheduler/test_TOOL_DEVEX_04_export_codebase_modes.py
+# VERSION ID: 10
 
 import pytest
 
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
-from tests.tool.night_auditor.mixin_night_auditor import NightAuditorSuiteMixin
 from tools.export_codebase import (
     build_active_exclusions,
     export_codebase,
@@ -15,7 +14,7 @@ from tools.export_codebase import (
 from tools.sync_headers import validate_file_header
 
 
-class TestToolDevex04ExportCodebaseModes(NightAuditorSuiteMixin, BaseGeoETLTest):
+class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
     """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Validates Lean, YAML, Full, --tree-only, and --incl / --excl modes of export_codebase.py."""
 
     def test_TOOL_DEVEX_04_export_codebase_modes_and_header_validation(self) -> None:

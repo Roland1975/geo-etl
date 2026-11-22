@@ -1,5 +1,5 @@
-# tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py
-# VERSION ID: 09
+# tests/tool/batch_scheduler/test_TOOL_DEVEX_04_batch_scheduler.py
+# VERSION ID: 10
 
 import os, subprocess, sys
 from pathlib import Path
@@ -9,13 +9,12 @@ import pytest
 import yaml
 
 from tests.base_test import BaseGeoETLTest
-from tests.tool.night_auditor.mixin_night_auditor import NightAuditorSuiteMixin
 from tools.agy_run import _is_mission_deliverable_ready, build_arg_parser, purge_custom_mission_brief, run_pty_session
 from tools.batch_scheduler import BATCH_STATE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, STEP_LOG_FILES, BatchSchedulerTool, main as batch_main
-from tools.mixins.night_auditor import TARGET_RUNS_END_MARKER, TARGET_RUNS_START_MARKER
+from tools.mixins.batch_scheduler import TARGET_RUNS_END_MARKER, TARGET_RUNS_START_MARKER
 
 
-class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
+class TestToolDevex04BatchScheduler(BaseGeoETLTest):
     """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Validates BatchSchedulerTool (plan, update-state, resume=1, effort, Makefile targets) and agy_run log overrides."""
 
     def test_TOOL_DEVEX_04_batch_scheduler_and_log_overrides(self) -> None:
@@ -24,7 +23,7 @@ class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
             (sim_root / sub).mkdir(parents=True, exist_ok=True)
         (sim_root / "docs/prompts/inv.txt").write_text("V={VERSION}|OM={OM_SLUG}|LOG={LOG_FILE}|DRAFT={DRAFT_CONTENT}", encoding="utf-8")
         (sim_root / "docs/prompts/run.txt").write_text("V={VERSION}|OM={OM_SLUG}|LOG={LOG_FILE}", encoding="utf-8")
-        (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n# VERSION ID: 28\ndocument:\n  title: test\n", encoding="utf-8")
+        (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n# VERSION ID: 29\ndocument:\n  title: test\n", encoding="utf-8")
         m02 = sim_root / "docs/missions/02_audit_performance_run_et_telemetrie.md"
         m11 = sim_root / "docs/missions/11_audit_resilience_memoire_duckdb_et_concurrence.md"
         m02.write_text("# docs/missions/02_audit_performance_run_et_telemetrie.md\n# VERSION ID: 01\n# Mission 02\n", encoding="utf-8")

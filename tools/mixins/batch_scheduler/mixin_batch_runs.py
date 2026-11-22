@@ -1,5 +1,5 @@
-# tools/mixins/night_auditor/mixin_night_batch_runs.py
-# VERSION ID: 04
+# tools/mixins/batch_scheduler/mixin_batch_runs.py
+# VERSION ID: 01
 
 import configparser
 import os
@@ -7,8 +7,8 @@ from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from tools.mixins.night_auditor.mixin_night_contract import VALID_EFFORT_LEVELS
-from tools.mixins.night_auditor.mixin_night_settings import NightSettingsMixin
+from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS
+from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 
 TARGET_RUNS_START_MARKER = "<!-- >>> [TARGET_RUNS_START] -->"
 TARGET_RUNS_END_MARKER = "<!-- <<< [TARGET_RUNS_END] -->"
@@ -16,7 +16,7 @@ KNOWN_TOI_SLUGS = ("uccle_churchill", "uccle_commune", "colfontaine_commune", "b
 _ISO_TRIPLET_RE = re.compile(r"^ISO_[0-9]{8}T?[0-9]{6}_([^_]+)_(.+)$")
 
 
-class NightBatchRunsMixin:
+class BatchRunsMixin:
     """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Orthogonal target run resolution, triplet extraction, draft hydration, and batch script renderer mixin."""
 
     @staticmethod
@@ -117,7 +117,7 @@ class NightBatchRunsMixin:
         inv_model: Optional[str] = None,
         run_model: Optional[str] = None,
     ) -> Path:
-        c_inv_m, c_inv_e, c_run_m, _ = NightSettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
+        c_inv_m, c_inv_e, c_run_m, _ = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
         def_eff = (effort or "").strip().lower() if (effort and effort.strip()) else (c_inv_e if c_inv_m.rsplit("-", 1)[-1].lower() not in VALID_EFFORT_LEVELS else "")
         root_pos, batch_id, clean_ver = self.root_dir.resolve().as_posix(), batch_dir.name, version.lstrip("v")
         batch_pos = f"data/batches/{batch_id}"

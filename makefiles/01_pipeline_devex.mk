@@ -1,10 +1,10 @@
 # makefiles/01_pipeline_devex.mk
-# VERSION ID: 20
+# VERSION ID: 21
 
 DEFAULT_AGY_INV_MODEL ?= gemini-4-neon-high
 DEFAULT_AGY_RUN_MODEL ?= gemini-4-neon-medium
 
-.PHONY: etl activate view night-audit om-agy agy-inv agy-run agy-tail agy-stop batch-plan batch-cancel batch-stop batch-status batch-tail
+.PHONY: etl activate view agy-inv agy-run agy-tail agy-stop batch-plan batch-cancel batch-stop batch-status batch-tail
 
 etl:
 	@echo "=================================================="
@@ -28,29 +28,6 @@ view:
 	else \
 		echo "❌ Usage: make view h3=\"XXX\" or make view geojson='{...}'"; exit 1; \
 	fi
-
-night-audit:
-	@echo "=================================================="
-	@echo "🌙 RUNNING HEADLESS NIGHT AUDITOR (AGY CLI)..."
-	@echo "=================================================="
-	@$(EXEC_PY_HEADLESS) tools/night_auditor.py \
-		$(if $(run),--run-dir "$(run)",) \
-		$(if $(missions),--missions "$(missions)",) \
-		$(if $(model),--model "$(model)",) \
-		$(if $(effort),--effort "$(effort)",)
-
-om-agy:
-	@echo "=================================================="
-	@echo "🤖 RUNNING HEADLESS OM ORCHESTRATOR (AGY CLI)..."
-	@echo "=================================================="
-	@$(EXEC_PY_HEADLESS) tools/run_om_agy.py \
-		$(if $(file),--export-file "$(file)",) \
-		$(if $(model),--model "$(model)",) \
-		$(if $(effort),--effort "$(effort)",) \
-		$(if $(s),--session "$(s)",) \
-		$(if $(retries),--max-retries "$(retries)",) \
-		$(if $(interactive),--interactive,) \
-		$(if $(no_patch),--no-patch,)
 
 # ==============================================================================
 # NON-INTERACTIVE ANTIGRAVITY CLI (AGY) TWO-PHASE WORKFLOW (PTY RUNNER)

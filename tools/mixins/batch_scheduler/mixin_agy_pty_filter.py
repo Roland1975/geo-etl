@@ -1,5 +1,5 @@
-# tools/mixins/night_auditor/mixin_night_pty_filter.py
-# VERSION ID: 06
+# tools/mixins/batch_scheduler/mixin_agy_pty_filter.py
+# VERSION ID: 01
 
 import os
 from pathlib import Path
@@ -39,7 +39,7 @@ _MILESTONE_RE = re.compile(r"^(?:[○▸]\s*Thought\b|[●✦]\s*(?:Ran|Explored
 _STRUCT_MD_RE = re.compile(r"^(?:###?\s+|──────|===|\[TÉLÉMÉTRIE|[•*-]\s+\S|\d+\.\s+\S|[┌├└│|]|make\s+|git\s+|Executed\b)")
 
 
-class NightPtyFilterMixin:
+class AgyPtyFilterMixin:
     """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Orthogonal PTY ANSI cleaner and live TUI redraw deduplicator mixin."""
 
     @staticmethod
@@ -107,7 +107,7 @@ class NightPtyFilterMixin:
             return any(k in tail for k in ("Limit Remaining", "Quota:", "Quota available")) or elapsed >= 4.0
         if wait_full_silence:
             return True
-        if NightPtyFilterMixin.has_active_background_or_child_task(tail, root_pid=root_pid):
+        if AgyPtyFilterMixin.has_active_background_or_child_task(tail, root_pid=root_pid):
             return False
         sc_pos = tail.rfind("? for shortcuts")
         if (busy_pos := max((m.start() for m in _BUSY_SPINNER_RE.finditer(tail)), default=-1)) >= 0:

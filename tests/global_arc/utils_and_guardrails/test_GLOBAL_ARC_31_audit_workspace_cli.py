@@ -1,5 +1,5 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 from pathlib import Path
 
@@ -37,9 +37,9 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
             encoding="utf-8",
         )
 
-        stray_flat = self.tmp_path / "tools/mixins/night_cli_runner.py"
+        stray_flat = self.tmp_path / "tools/mixins/stray_flat_mixin.py"
         stray_flat.write_text(
-            "# tools/mixins/night_cli_runner.py\n"
+            "# tools/mixins/stray_flat_mixin.py\n"
             "# VERSION ID: 01\n\n"
             "def legacy_fn() -> int:\n"
             "    return 0\n",

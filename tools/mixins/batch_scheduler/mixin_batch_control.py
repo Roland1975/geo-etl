@@ -1,4 +1,4 @@
-# tools/mixins/night_auditor/mixin_night_batch_control.py
+# tools/mixins/batch_scheduler/mixin_batch_control.py
 # VERSION ID: 01
 """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Batch queue cancellation, active worker stop & sliding-window status renderer mixin."""
 
@@ -15,7 +15,7 @@ import pyarrow.parquet as pq
 from core.utils.utils_stats import format_ascii_table
 
 
-class NightBatchControlMixin:
+class BatchControlMixin:
     """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin providing cancel_batch, stop_active_batch & render_batch_status."""
 
     def cancel_batch(self: Any, batch_ref: str) -> Dict[str, Any]:
@@ -50,13 +50,7 @@ class NightBatchControlMixin:
                     if target_dir.resolve().parent != batches_dir.resolve():
                         raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Refusing to delete directory outside data/batches: {target_dir.as_posix()}")
                     shutil.rmtree(target_dir)
-                target.update({
-                    "status": "CANCELLED",
-                    "ended_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                    "error_reason": "cancelled_by_user",
-                    "pid": 0,
-                    "exit_code": 0,
-                })
+                target.update({"status": "CANCELLED", "ended_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "error_reason": "cancelled_by_user", "pid": 0, "exit_code": 0})
                 rows.sort(key=lambda r: (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"])))
                 self.write_queue_parquet_atomic(rows)
                 return dict(target)
@@ -76,8 +70,7 @@ class NightBatchControlMixin:
                     os.kill(pid, signal.SIGTERM)
                 except OSError:
                     pass
-            deadline = time.monotonic() + 2.0
-            alive = True
+            deadline, alive = time.monotonic() + 2.0, True
             while time.monotonic() < deadline:
                 try:
                     os.kill(pid, 0)
@@ -166,10 +159,7 @@ class NightBatchControlMixin:
                 win_rows = rows[start:end]
             q_headers: Tuple[str, ...] = ("LOT", "BATCH_ID", "STATUS", "MISSIONS", "INV_MODEL", "RUN_MODEL", "STARTED_AT", "DURATION_S", "EXIT")
             q_table: List[Tuple[str, ...]] = [
-                (
-                    f"lot{r['lot']}", str(r["batch_id"]), str(r["status"]), str(r["missions_count"]),
-                    str(r["inv_model"]), str(r["run_model"]), str(r["started_at"]), f"{float(r['duration_s']):.2f}", str(r["exit_code"]),
-                )
+                (f"lot{r['lot']}", str(r["batch_id"]), str(r["status"]), str(r["missions_count"]), str(r["inv_model"]), str(r["run_model"]), str(r["started_at"]), f"{float(r['duration_s']):.2f}", str(r["exit_code"]))
                 for r in win_rows
             ]
             out.append(format_ascii_table(q_headers, q_table))
@@ -177,8 +167,7 @@ class NightBatchControlMixin:
             out.append("⚪ [BATCH STATUS] No batch found in data/batches/ISO_*_lot*.")
         detail_dir: Optional[Path] = ext_dir
         if detail_dir is None and batch_ref and batch_ref.strip():
-            raw = batch_ref.strip()
-            ref_name = Path(raw).name
+            raw, ref_name = batch_ref.strip(), Path(batch_ref.strip()).name
             lot_ref: Optional[int] = int(raw) if raw.isdigit() else (int(raw[3:]) if raw.lower().startswith("lot") and raw[3:].isdigit() else None)
             for cand in (self.root_dir / raw, batches_dir / raw):
                 if cand.is_dir():
@@ -201,10 +190,7 @@ class NightBatchControlMixin:
             s_rows = pq.read_table(detail_dir / "batch_state.parquet").to_pylist()
             s_headers: Tuple[str, ...] = ("SEQ", "ID", "SLUG", "STATUS", "STARTED_AT", "ENDED_AT", "DURATION_S", "COMMIT", "EXIT")
             s_table: List[Tuple[str, ...]] = [
-                (
-                    str(r["seq"]), str(r["source_id"]), str(r["slug"]), str(r["status"]),
-                    str(r["started_at"]), str(r["ended_at"]), f"{float(r['duration_s']):.2f}", str(r["commit_sha"]), str(r["exit_code"]),
-                )
+                (str(r["seq"]), str(r["source_id"]), str(r["slug"]), str(r["status"]), str(r["started_at"]), str(r["ended_at"]), f"{float(r['duration_s']):.2f}", str(r["commit_sha"]), str(r["exit_code"]))
                 for r in s_rows
             ]
             out.append(f"📋 [BATCH DETAIL] {detail_dir.name}")

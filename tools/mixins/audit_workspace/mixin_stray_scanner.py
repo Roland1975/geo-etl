@@ -1,5 +1,5 @@
 # tools/mixins/audit_workspace/mixin_stray_scanner.py
-# VERSION ID: 23
+# VERSION ID: 24
 
 from pathlib import Path
 import shutil
@@ -43,6 +43,10 @@ LEGACY_FILES_TO_ELIMINATE: Tuple[str, ...] = (
     "tools/mixins/night_auditor/night_settings.py",
     "config/night_missions.yaml",
     "config/contracts/contract_build_super_magnet_store.yaml",
+    "tools/night_auditor.py",
+    "tools/run_om_agy.py",
+    "tools/run_patches.py",
+    "tools/watch_patches_tuxedo1.sh",
 )
 
 EXPECTED_MIXIN_SUBDIRS: Tuple[str, ...] = (
@@ -72,13 +76,12 @@ EXPECTED_MIXIN_SUBDIRS: Tuple[str, ...] = (
     "tools/mixins/audit_fractal",
     "tools/mixins/audit_overture",
     "tools/mixins/audit_workspace",
+    "tools/mixins/batch_scheduler",
     "tools/mixins/build_transit_baseline",
     "tools/mixins/build_valhalla_isochrones",
     "tools/mixins/export_codebase",
     "tools/mixins/export_validate",
     "tools/mixins/generate_docs",
-    "tools/mixins/night_auditor",
-    "tools/mixins/run_patches",
     "tools/mixins/sync_headers",
     "tools/mixins/toggle_aliases",
 )

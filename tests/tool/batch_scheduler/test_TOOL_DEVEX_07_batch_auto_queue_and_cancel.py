@@ -1,5 +1,5 @@
-# tests/tool/night_auditor/test_TOOL_DEVEX_07_batch_auto_queue_and_cancel.py
-# VERSION ID: 01
+# tests/tool/batch_scheduler/test_TOOL_DEVEX_07_batch_auto_queue_and_cancel.py
+# VERSION ID: 02
 
 import os, subprocess, sys
 from pathlib import Path
@@ -10,11 +10,10 @@ import pytest
 import yaml
 
 from tests.base_test import BaseGeoETLTest
-from tests.tool.night_auditor.mixin_night_auditor import NightAuditorSuiteMixin
 from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, BATCH_STATE_SCHEMA, BatchSchedulerTool, main as batch_main
 
 
-class TestToolDevex07BatchAutoQueueAndCancel(NightAuditorSuiteMixin, BaseGeoETLTest):
+class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
     """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates batch_queue.parquet, auto-queue, FIFO Fail-Fast supervisor, resume, cancel, stop & sliding-window status."""
 
     def test_TOOL_DEVEX_07_batch_auto_queue_worker_cancel_stop_and_status(self) -> None:
@@ -23,7 +22,7 @@ class TestToolDevex07BatchAutoQueueAndCancel(NightAuditorSuiteMixin, BaseGeoETLT
             (sim_root / sub).mkdir(parents=True, exist_ok=True)
         (sim_root / "docs/prompts/inv.txt").write_text("INV {OM_SLUG}", encoding="utf-8")
         (sim_root / "docs/prompts/run.txt").write_text("RUN {OM_SLUG}", encoding="utf-8")
-        (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n# VERSION ID: 28\n", encoding="utf-8")
+        (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n# VERSION ID: 29\n", encoding="utf-8")
         m01 = sim_root / "docs/missions/01_first_mission.md"
         m02 = sim_root / "docs/missions/02_second_mission.md"
         m01.write_text("# Mission 01 ORIGINAL\n", encoding="utf-8")

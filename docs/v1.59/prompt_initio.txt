@@ -1,7 +1,7 @@
 # docs/v1.59/prompt_initio.txt
-# VERSION ID: 83
+# VERSION ID: 85
 ================================================================================
-[ META-PROMPT INITIO : OM 96 (`batch_single_command_auto_queue` — Commande Unique `make batch-plan`, File d'Attente Automatique `batch_queue.parquet`, `batch-cancel`, `batch-stop` & `batch-status` Fenêtre Glissante) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v1.59/) ]
+[ META-PROMPT INITIO : OM 97 (`cleanup_obsolete_devex_patch_and_night_audit` — Suppression Dette Technique DevEx `session`/`patch`/`rollback`/`om-agy`/`night-audit`, Extraction `tools/check_qa.py` & Consolidation `tools/mixins/batch_scheduler/`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v1.59/) ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
 
@@ -9,162 +9,158 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
-================================================================================
-# ORDRE DE MISSION 96 (`batch_single_command_auto_queue`)
-## Commande Unique `make batch-plan`, File d'Attente Automatique (`batch_queue.parquet`), `make batch-cancel`, `make batch-stop` & `make batch-status` Fenêtre Glissante
 
-### 0. Runs Cibles, Rejeu Iso-Périmètre & Anti-Régression (`[TOOL-DEVEX-04]`)
-- **Run de référence** : `ISO_20261122T192431_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261122T192431_2026-10-21.0_brussels_brussels`) -> triplet `(release=2026-10-21.0, dataset=brussels, toi=brussels)` | Inspection baseline effectuée (`make capsule-inspect run=ISO_20261122T192431_2026-10-21.0_brussels_brussels` : 20/20 stages présents et sains).
-- **Périmètre code** : Outillage DevEx (`tools/`, `makefiles/`), SSOT (`docs/v1.59/yaml/specs/tool/`, `meta_prompt.yaml`) et tests (`tests/tool/night_auditor/`). **Zéro modification** sur `main.py`, `core/`, `executors/`, `config/ini/`, `config/csv/` ni `docs/guides/`.
-- **Commande de rejeu iso-périmètre (uniquement si code pipeline modifié — non déclenchée sur cet OM purement `tools/`/`makefiles/`/`docs/v1.59/yaml/`/`tests/`)** :
-  `make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`
-- **Comparaison anti-régression obligatoire (`agy-run`)** :
-  `make capsule-inspect run=ISO_20261122T192431_2026-10-21.0_brussels_brussels compare=ISO_20261122T192431_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0` sur 20/20 stages ; si un nouveau run est généré : `make capsule-inspect run=<new_run_id> compare=ISO_20261122T192431_2026-10-21.0_brussels_brussels` avec `Delta_Rows = +0`).
-- **Garde-fou d'exécution live (`lot18`)** : Cet OM s'exécute à l'intérieur du lot actif `data/batches/ISO_*_lot18` (qui invoque `tools/batch_scheduler.py update-state`). Préserver impérativement la signature CLI de `update-state` (`--batch-dir`, `--seq`, `--status`, `--exit-code`, `--commit-sha`), ne jamais exécuter `make batch-stop` ni `make batch-cancel` contre `/app/data/batches/` en cours de session, et cantonner tous les tests destructifs dans `tmp_path` (`sim_root`).
+# ORDRE DE MISSION 97 (`cleanup_obsolete_devex_patch_and_night_audit`)
+**Suppression de la Dette Technique DevEx (`session`, `patch`, `rollback`, `export-delta`, `om-agy`, `night-audit`), Extraction du Tollgate QA `tools/check_qa.py` & Consolidation du Sous-Package `tools/mixins/batch_scheduler/`**
 
----
+## 1. Runs Cibles, Rejeu Iso-Périmètre & Critères Anti-Régression (`[TOOL-DEVEX-04]`)
+- **Run de référence actif (`target_runs`)** :
+  - `ISO_20261122T192431_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261122T192431_2026-10-21.0_brussels_brussels`)
+  - Triplet : `release=2026-10-21.0 dataset=brussels toi=brussels`
+  - Inspection télémétrie initiale (`[META-TELEMETRY-FIRST]`) : `make capsule-inspect run=ISO_20261122T192431_2026-10-21.0_brussels_brussels` (20/20 stages validés, 0 erreur).
+- **Impact pipeline** : **AUCUN** (`0` fichier modifié dans `main.py`, `core/`, `executors/`, `config/ini/`, `config/csv/`, `config/contracts/`).
+  - Commande de rejeu iso-périmètre (obligatoire uniquement si code pipeline impacté — **non requise / sautée dans ce lot purement DevEx/SSOT/Tests**) :
+    `make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`
+  - Commande de comparaison anti-régression (`Delta_Rows = +0`) :
+    - Si pipeline modifié : `make capsule-inspect run=<new_run_id> compare=ISO_20261122T192431_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0`)
+    - Validation iso-capsule en fin de lot (zéro diff pipeline) : `make capsule-inspect run=ISO_20261122T192431_2026-10-21.0_brussels_brussels compare=ISO_20261122T192431_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0` sur 20/20 étapes) + compilation documentaire `make doc r=data/runs/ISO_20261122T192431_2026-10-21.0_brussels_brussels`.
 
-### 1. Diagnostic Architectural & Décisions Verrouillées
-1. **Spécification SSOT dédiée `[TOOL-DEVEX-07]`** : `TOOL_DEVEX_05.yaml` (garde-fou BBOX `make activate`) et `TOOL_DEVEX_06.yaml` (forensique `capsule-inspect`/`sql-probe`/`budget`) existent déjà, et `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` atteint `187/250 L` (`74.8%`). Créer **`docs/v1.59/yaml/specs/tool/TOOL_DEVEX_07.yaml`** (`<= 45 L`, lié à `test_TOOL_DEVEX_07_batch_auto_queue_and_cancel.py`) pour verrouiller le contrat `batch_queue.parquet`, la file FIFO *Fail-Fast*, `batch-cancel`, `batch-stop` et `batch-status`, tout en mettant à jour `TOOL_DEVEX_04.yaml` (suppression de `make batch-run`) et `meta_prompt.yaml`.
-   - *Attention `[GLOBAL-ARC-31]`* : ne PAS créer `config/contracts/contract_batch_queue.yaml` (car `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py` maintient une liste blanche stricte sur `config/contracts/contract_*.yaml`). Définir `BATCH_QUEUE_SCHEMA` en constante PyArrow dans `tools/mixins/night_auditor/mixin_night_batch_queue.py` (même pattern que `BATCH_STATE_SCHEMA` dans `tools/batch_scheduler.py`).
-2. **Contrainte GNU Make 4.3 sur `-N` & fuite de variable `id`** :
-   - GNU Make 4.3 rejette un drapeau nu `make batch-status -4` avant même de lire le `Makefile` (`make: invalid option -- '4'`). Supporter simultanément : `make batch-status` (défaut `n=4`), `make batch-status n=4`, `make batch-status -- -4`, `make batch-status 4` (via capture `MAKECMDGOALS` + règle no-op `@:` dans `makefiles/01_pipeline_devex.mk`), et en Python direct `python3 tools/batch_scheduler.py status -4` (normalisation pré-`argparse` des tokens `^-\d+$` en `--last <N>`). Capitaliser cette contrainte GNU Make dans `TOOL_DEVEX_07.yaml`.
-   - Utiliser `$(if $(filter command line,$(origin id)),--id "$(id)",)` sur `batch-status`, `batch-plan` (`resume=1`) et `batch-tail` afin qu'une variable d'environnement `id` héritée d'un processus parent ne détourne jamais la cible.
-3. **Concurrence & propriété exclusive des PIDs / verrous** :
-   - `data/batches/batch_queue.lock` (`fcntl.flock(LOCK_EX)`) protège toute lecture-modification-écriture de `data/batches/batch_queue.parquet` (écrite dans `batch_queue.parquet.tmp.<pid>` compression `ZSTD`, puis `os.replace`).
-   - `data/batches/batch_worker.lock` (`fcntl.flock(LOCK_EX | LOCK_NB)`) empêche le lancement concurrent de deux superviseurs `worker`.
-   - `data/batches/batch_active.pid` est possédé **exclusivement** par le superviseur Python (`worker`) ; `data/batches/<batch_id>/batch.pid` reste géré par `run_batch.sh`. Dans `render_run_batch_script` (`mixin_night_batch_runs.py`), conditionner l'écriture et la suppression de `batch_active.pid` par `if [ "${BATCH_SUPERVISED:-0}" != "1" ]` afin que la fin d'un lot `N` ne supprime jamais `batch_active.pid` avant le dépilement du lot `N+1`.
-   - **Propreté Git à l'empilement** : lorsque le superviseur est **inactif**, `plan_batch` exige `_check_git_clean()` (*Fail-Fast* immédiat) et vérifie l'absence de `tmp/agy_logs/agy_active.pid` actif. Lorsqu'un superviseur est **déjà actif** (`RUNNING`), `plan_batch` autorise l'empilement à la volée **sans bloquer sur `git status`** (le lot actif modifie légitimement le dépôt) et ne lance pas de second superviseur. Le superviseur vérifie `_check_git_clean()` juste avant chaque nouveau lot `QUEUED` (sauf pour le lot repris via `resume=1`).
-   - **Anti-race condition au lancement** : `plan_batch` garde `batch_queue.lock` lors de la vérification `get_active_worker_pid()`, de l'ajout de la ligne `QUEUED`, du spawn détaché (`spawn_detached_worker`) et de l'écriture initiale de `batch_active.pid`, garantissant zéro double superviseur même sur appels concurrents.
-4. **Compatibilité lots historiques (`lot1..lot18`) & numérotation monotone** :
-   - Les lots historiques `lot1..lot13` ont un `batch_state.parquet` à 9 colonnes (sans `inv_model` ni `run_model`) et un `batch_plan.yaml` sans clés modèle. `bootstrap_queue_from_batches()` gère gracieusement ces schémas legacy (fallback `DEFAULT_AGY_INV_MODEL` / `DEFAULT_AGY_RUN_MODEL`), détecte un `batch.pid` vivant comme `RUNNING` et un step `RUNNING_*` à PID mort comme `ABORTED` (`error_reason="interrupted_stale_pid"`).
-   - `detect_next_lot_number()` calcule `max(dossiers_lot + lots_dans_batch_queue_parquet, default=0) + 1` afin qu'un lot `CANCELLED` (dont le dossier a été supprimé) ne soit jamais réutilisé en collision.
+## 2. Diagnostic Architectural & Découvertes Critiques (Phase `inv`)
+1. **Dépendance critique de `make check-q` sur `tools/run_patches.py`** :
+   - Dans `makefiles/03_qa_release.mk`, `make check-q` invoquait jusqu'ici `tools/run_patches.py --check-q` (qui créait un répertoire `tmp/sessions/<id>/logs/last_error_report.txt`), tandis que `session`, `patch`, `rollback` et `export-delta`/`export_delta` appartiennent tous à l'ancien workflow ZIP.
+   - `tools/batch_scheduler.py` et `tools/agy_run.py` n'ont **aucun import Python** vers `tools/run_patches.py` ni `tools/mixins/run_patches/`, mais `run_batch.sh` (ligne 149) appelle `make check-q` et `docs/prompts/run.txt` (lignes 5 & 10) ainsi que `meta_prompt.yaml` (ligne 136) référençaient encore `make session id={OM_SLUG}` et `tmp/sessions/{OM_SLUG}/logs/last_error_report.txt`.
+   - **Décision** : extraire la logique pure de `make check-q` + rapport d'erreur contextuel (`+/- 10` lignes autour de `file:line`) dans un outil autonome minimal `tools/check_qa.py` (`CheckQaTool(BaseCLITool)`, `<= 100L`, rapport écrit dans `tmp/last_error_report.txt`), avec correction du contrôle `FRACTAL` (`"FRACTAL" not in label or "Zero files exceed" in r.stdout or "Total OVER: 0" in r.stdout` car `tools/audit_fractal.py` retourne `0`). Puis purger totalement `tools/run_patches.py`, `tools/mixins/run_patches/`, `tools/watch_patches_tuxedo1.sh`, `tools/run_om_agy.py` et les cibles `session`, `patch`, `rollback`, `export-delta`, `export_delta`, `om-agy`.
+2. **Cartographie exacte `tools/mixins/night_auditor/` (7 briques ACTIVES vs 5 briques MORTES)** :
+   - **ACTIVES (à migrer & consolider sous `tools/mixins/batch_scheduler/`)** :
+     1. `mixin_night_batch_queue.py` (190L, 4/4 def) -> `tools/mixins/batch_scheduler/mixin_batch_queue.py` (`BatchQueueMixin`, `BATCH_QUEUE_SCHEMA`, `VALID_QUEUE_STATUSES`).
+     2. `mixin_night_batch_worker.py` (194L, 4/4 def) -> `tools/mixins/batch_scheduler/mixin_batch_worker.py` (`BatchWorkerMixin`).
+     3. `mixin_night_batch_control.py` (212L, 3/4 def) -> `tools/mixins/batch_scheduler/mixin_batch_control.py` (`BatchControlMixin` — **ATTENTION BUDGET** : maintenir strictement `<= 210L` pour éviter `NEAR >= 85%` à `213L`).
+     4. `mixin_night_batch_runs.py` (158L, 4/4 def) -> `tools/mixins/batch_scheduler/mixin_batch_runs.py` (`BatchRunsMixin`, `TARGET_RUNS_START_MARKER`, `TARGET_RUNS_END_MARKER`, `KNOWN_TOI_SLUGS`).
+     5. `mixin_night_pty_filter.py` (182L, 4/4 def) -> `tools/mixins/batch_scheduler/mixin_agy_pty_filter.py` (`AgyPtyFilterMixin`).
+     6. `mixin_night_contract.py` (116L -> ~82L, 3/4 def) -> `tools/mixins/batch_scheduler/mixin_agy_prompt_contract.py` (`AgyPromptContractMixin` : conserver les constantes centralisées `DEFAULT_AGY_INV_MODEL = "gemini-4-neon-high"`, `DEFAULT_AGY_RUN_MODEL = "gemini-4-neon-medium"`, `DEFAULT_AGY_MODEL`, `DEFAULT_AGY_EFFORT = "high"`, `VALID_EFFORT_LEVELS`, `_CUSTOM_BRIEF_RE` et les 3 méthodes `purge_custom_mission_brief`, `build_consolidated_prompt`, `_is_mission_deliverable_ready` ; **supprimer** `DEFAULT_MISSIONS_DIR` et `load_night_missions_contract`).
+     7. `mixin_night_settings.py` (99L -> ~58L, 3/4 def) -> `tools/mixins/batch_scheduler/mixin_agy_settings.py` (`AgySettingsMixin` : conserver `_resolve_agy_binary`, `resolve_model_and_effort`, `resolve_phase_models` ; **supprimer** `_ensure_high_thinking_settings`, inutilisée par `agy_run.py` et `batch_scheduler.py`).
+   - **MORTES (100% exclusives à `night_auditor.py` / `run_om_agy.py`, à SUPPRIMER)** :
+     - `tools/night_auditor.py`, `tools/run_om_agy.py`, `config/nights_missions/` (les 6 YAML `00_defaults.yaml`..`05_inbox.yaml`), et les 5 mixins `mixin_night_cli_runner.py`, `mixin_night_inbox.py`, `mixin_night_om_runner.py`, `mixin_night_orchestrator.py`, `mixin_night_payload.py`, ainsi que le répertoire `tools/mixins/night_auditor/`.
+3. **Alignement des garde-fous d'architecture (`[GLOBAL-ARC-30]` / `[GLOBAL-ARC-31]`)** :
+   - Mettre à jour `EXPECTED_MIXIN_SUBDIRS` (remplacer `tools/mixins/night_auditor` et `tools/mixins/run_patches` par `tools/mixins/batch_scheduler`) et ajouter les anciens scripts supprimés dans `LEGACY_FILES_TO_ELIMINATE` (`tools/mixins/audit_workspace/mixin_stray_scanner.py`).
+   - Mettre à jour `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py` (retirer `NightAuditorTool` et `RunPatchesTool`, ajouter `CheckQaTool`).
+   - Migrer les tests actifs `tests/tool/night_auditor/` -> `tests/tool/batch_scheduler/` (sans `mixin_night_auditor.py`, héritage direct `BaseGeoETLTest`), purger les 5 tests morts de `night_auditor`/`om_agy` et `test_TOOL_DEVEX_01_run_patches.py`, créer `tests/tool/devex_cli/test_TOOL_DEVEX_01_check_qa.py`.
+   - Mettre à jour les 4 specs YAML SSOT (`TOOL_DEVEX_01.yaml`, `TOOL_DEVEX_04.yaml`, `TOOL_DEVEX_07.yaml`, `GLOBAL_ARC_12.yaml`) afin que `make doc` et `test_GLOBAL_ARC_30_test_binding_sync.py` passent à 100%. **Ne toucher à aucun guide Markdown (`docs/guides/*.md`).**
 
----
+## 3. Plan d'Exécution Détaillé In-Place (Fichier par Fichier)
 
-### 2. Plan d'Édition In-Place & Budgets Fractals (`[META-BUDGET-PREFLIGHT]`)
-Plafonds stricts : `TOOL <= 250 L` (cible **`<= 205 L`** pour `0 NEAR >= 85%`), `TEST <= 250 L` (cible **`<= 205 L`**), `YAML_SPEC <= 45 L`, mixins `tools/mixins/night_auditor/mixin_night_*.py` : `1 <= count(def) <= 4` (**zéro `def` imbriqué**, **0 classe de base**, **0 fonction libre**, **0 annotation `: Callable`**).
+### Lot A — Extraction autonome de `make check-q` (`tools/check_qa.py`)
+1. **[CREATE] `tools/check_qa.py`** (`<= 100L / 250L`, `VERSION ID: 01`) :
+   - Classe `CheckQaTool(BaseCLITool)` portant les tags `[TOOL-DEVEX-01]` et `[GLOBAL-ARC-27]`.
+   - Constante `_FILE_LINE_RE = re.compile(r"([a-zA-Z0-9_./-]+\.(?:py|sql|ini|yaml)):(\d+)")`.
+   - Méthode statique `write_error_diagnostic_report(root_dir: Path, failed_blocks: List[Tuple[str, str]], report_path: Optional[Path] = None) -> Path` écrivant par défaut dans `root_dir / "tmp/last_error_report.txt"` le rapport horodaté + contexte source `+/- 10` lignes autour de chaque occurrence `file:line` unique.
+   - Méthode `execute(self, report_path: Optional[Path] = None) -> int` exécutant séquentiellement :
+     1. `("1. WORKSPACE", [sys.executable, "tools/audit_workspace.py"])`
+     2. `("2. FRACTAL  ", [sys.executable, "tools/audit_fractal.py"])`
+     3. `("3. MYPY     ", [sys.executable, "-m", "mypy", "config", "core", "executors", "tests", "tools", "main.py"])`
+     4. `("4. PYTEST   ", [sys.executable, "-m", "pytest", "-p", "no:sugar", "-q", "--tb=short", "--no-header", "tests/"])`
+     - Critère `ok = r.returncode == 0 and ("FRACTAL" not in label or "Zero files exceed" in r.stdout or "Total OVER: 0" in r.stdout)`.
+     - Affichage compact 4 lignes (`{label} : {tail if ok else 'FAIL'}`), dump stdout+stderr en cas d'échec et écriture `tmp/last_error_report.txt` (`📄 [ERROR REPORT] ...`) avec code retour `1` (sinon `0`).
+   - Fonction `main(argv: Optional[List[str]] = None) -> int` (`argparse` acceptant `--report-path` optionnel) + `__all__ = ["CheckQaTool", "main"]`.
 
-1. **`tools/mixins/night_auditor/mixin_night_batch_queue.py`** (`[FULL FILE | CREATE]`, cible `<= 185 L`, `4/4 def`) :
-   - En-tête 2 lignes + `# VERSION ID: 01`, tags `[TOOL-DEVEX-07]` & `[GLOBAL-ARC-31]`.
-   - Constantes exportées :
-     - `VALID_QUEUE_STATUSES = ("QUEUED", "RUNNING", "DONE", "FAILED", "CANCELLED", "ABORTED")`
-     - `BATCH_QUEUE_SCHEMA` (`pa.schema`, 14 colonnes) :
-       `batch_id` (`string`), `lot` (`int32`), `status` (`string`), `missions_count` (`int32`), `mission_ids` (`string`), `inv_model` (`string`), `run_model` (`string`), `queued_at` (`string`), `started_at` (`string`), `ended_at` (`string`), `duration_s` (`float64`), `pid` (`int32`), `exit_code` (`int32`), `error_reason` (`string`).
-   - `class NightBatchQueueMixin:` (`4/4 def`, zéro base class) :
-     1. `bootstrap_queue_from_batches(self: Any) -> List[Dict[str, Any]]` : scanne `data/batches/ISO_*_lot*`, lit `batch_plan.yaml` + `batch_state.parquet` + `batch.pid`, reconstruit les 14 colonnes triées par `(lot, queued_at, batch_id)`.
-     2. `write_queue_parquet_atomic(self: Any, rows: List[Dict[str, Any]]) -> Path` : écrit `data/batches/batch_queue.parquet.tmp.<pid>` en `ZSTD` avec `BATCH_QUEUE_SCHEMA` puis `os.replace` vers `data/batches/batch_queue.parquet`.
-     3. `read_queue_rows(self: Any, ensure_exists: bool = True) -> List[Dict[str, Any]]` : sous `fcntl.flock(LOCK_EX)` sur `data/batches/batch_queue.lock`, lit `batch_queue.parquet` (ou bootstrappe depuis les lots existants si absent et persiste atomiquement si `ensure_exists=True`).
-     4. `mutate_queue_row(self: Any, batch_id: str, updates: Optional[Dict[str, Any]] = None, append_row: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]` : sous `fcntl.flock(LOCK_EX)`, charge/bootstrappe la file, ajoute `append_row` ou applique `updates` sur la ligne `batch_id` (calcul automatique de `duration_s` si `started_at` et `ended_at` renseignés, validation de `status in VALID_QUEUE_STATUSES` avec `ValueError("[TOOL-DEVEX-07] ...")`), trie par `(lot, queued_at, batch_id)` et persiste atomiquement.
+### Lot B — Consolidation des 7 Mixins Actifs sous `tools/mixins/batch_scheduler/`
+2. **[CREATE] `tools/mixins/batch_scheduler/__init__.py`** (`~40L / 250L`, `0 def`, `VERSION ID: 01`) :
+   - Ré-exporte `BATCH_QUEUE_SCHEMA`, `VALID_QUEUE_STATUSES`, `DEFAULT_AGY_INV_MODEL`, `DEFAULT_AGY_RUN_MODEL`, `DEFAULT_AGY_MODEL`, `DEFAULT_AGY_EFFORT`, `VALID_EFFORT_LEVELS`, `TARGET_RUNS_START_MARKER`, `TARGET_RUNS_END_MARKER`, `_CUSTOM_BRIEF_RE`, `BatchControlMixin`, `BatchQueueMixin`, `BatchRunsMixin`, `BatchWorkerMixin`, `AgyPromptContractMixin`, `AgyPtyFilterMixin`, `AgySettingsMixin`.
+3. **[CREATE] `tools/mixins/batch_scheduler/mixin_agy_prompt_contract.py`** (`~82L / 250L`, `3/4 def`, `VERSION ID: 01`) :
+   - Centralise les constantes par défaut sans `config/nights_missions/` (`DEFAULT_AGY_INV_MODEL = "gemini-4-neon-high"`, `DEFAULT_AGY_RUN_MODEL = "gemini-4-neon-medium"`, `DEFAULT_AGY_MODEL = DEFAULT_AGY_INV_MODEL`, `DEFAULT_AGY_EFFORT = "high"`, `VALID_EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")`, `_CUSTOM_BRIEF_RE`).
+   - `class AgyPromptContractMixin` (0 classe de base) avec les 3 méthodes statiques : `purge_custom_mission_brief`, `build_consolidated_prompt`, `_is_mission_deliverable_ready`.
+4. **[CREATE] `tools/mixins/batch_scheduler/mixin_agy_settings.py`** (`~58L / 250L`, `3/4 def`, `VERSION ID: 01`) :
+   - Importe les constantes depuis `tools.mixins.batch_scheduler.mixin_agy_prompt_contract`.
+   - `class AgySettingsMixin` (0 classe de base) avec les 3 méthodes statiques : `_resolve_agy_binary`, `resolve_model_and_effort`, `resolve_phase_models` (sans `_ensure_high_thinking_settings`).
+5. **[CREATE] `tools/mixins/batch_scheduler/mixin_agy_pty_filter.py`** (`~182L / 250L`, `4/4 def`, `VERSION ID: 01`) :
+   - Migré depuis `mixin_night_pty_filter.py` -> `class AgyPtyFilterMixin` (0 classe de base) : `clean_ansi`, `has_active_background_or_child_task`, `is_turn_or_prompt_ready`, `extract_clean_turn_lines`.
+6. **[CREATE] `tools/mixins/batch_scheduler/mixin_batch_queue.py`** (`~190L / 250L`, `4/4 def`, `VERSION ID: 01`) :
+   - Migré depuis `mixin_night_batch_queue.py` -> `class BatchQueueMixin` (import constantes depuis `mixin_agy_prompt_contract`).
+7. **[CREATE] `tools/mixins/batch_scheduler/mixin_batch_worker.py`** (`~194L / 250L`, `4/4 def`, `VERSION ID: 01`) :
+   - Migré depuis `mixin_night_batch_worker.py` -> `class BatchWorkerMixin` (import `VALID_EFFORT_LEVELS` et `AgySettingsMixin` depuis `tools.mixins.batch_scheduler.*`).
+8. **[CREATE] `tools/mixins/batch_scheduler/mixin_batch_runs.py`** (`~158L / 250L`, `4/4 def`, `VERSION ID: 01`) :
+   - Migré depuis `mixin_night_batch_runs.py` -> `class BatchRunsMixin` (import `VALID_EFFORT_LEVELS` et `AgySettingsMixin` depuis `tools.mixins.batch_scheduler.*`).
+9. **[CREATE] `tools/mixins/batch_scheduler/mixin_batch_control.py`** (`<= 210L / 250L`, `3/4 def`, `VERSION ID: 01`) :
+   - Migré depuis `mixin_night_batch_control.py` -> `class BatchControlMixin` (compacter 2-3 lignes si nécessaire pour rester `<= 210L`, strictement sous le seuil `NEAR >= 85%` de `213L`).
+10. **[MODIFY] `tools/batch_scheduler.py`** (`<= 210L / 250L`, incrémenter `VERSION ID: 10`) :
+    - Basculer les imports sur `tools.mixins.batch_scheduler` (`BatchControlMixin`, `BatchQueueMixin`, `BatchRunsMixin`, `BatchWorkerMixin`, `AgySettingsMixin`).
+    - Mettre à jour l'héritage de `BatchSchedulerTool` et les appels `AgySettingsMixin.resolve_phase_models(...)`.
+11. **[MODIFY] `tools/agy_run.py`** (`~177L / 250L`, incrémenter `VERSION ID: 18`) :
+    - Basculer les imports sur `tools.mixins.batch_scheduler.mixin_agy_prompt_contract`, `mixin_agy_pty_filter`, `mixin_agy_settings` (`AgyPromptContractMixin`, `AgyPtyFilterMixin`, `AgySettingsMixin`).
 
-2. **`tools/mixins/night_auditor/mixin_night_batch_worker.py`** (`[FULL FILE | CREATE]`, cible `<= 195 L`, `4/4 def`) :
-   - En-tête 2 lignes + `# VERSION ID: 01`, tags `[TOOL-DEVEX-07]` & `[GLOBAL-ARC-31]`.
-   - `class NightBatchWorkerMixin:` (`4/4 def`, zéro base class) :
-     1. `get_active_worker_pid(self: Any) -> Optional[int]` : vérifie `data/batches/batch_active.pid` (entier + `os.kill(pid, 0)`) et renvoie le PID vivant ou `None`.
-     2. `_on_worker_signal(self: Any, _signum: int, _frame: Any) -> None` : positionne `self._worker_abort = True` et transmet `SIGTERM` au groupe de processus enfant actif (`os.killpg(proc.pid, signal.SIGTERM)` avec repli `proc.terminate()`).
-     3. `spawn_detached_worker(self: Any, start_batch_id: Optional[str] = None, resume: bool = False, reinv: bool = False, model: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None) -> int` : lance `[sys.executable, (self.root_dir / "tools/batch_scheduler.py").as_posix(), "worker", ...]` en mode détaché (`start_new_session=True`, `stdin=DEVNULL`, `stdout`/`stderr` -> `data/batches/batch_worker.log`, `env` purgé de `MAKEFLAGS`, `MFLAGS`, `id`), écrit `proc.pid` dans `data/batches/batch_active.pid` et retourne `proc.pid`.
-     4. `run_worker_loop(self: Any, start_batch_id: Optional[str] = None, resume: bool = False, reinv: bool = False, model: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None) -> int` :
-        - Installe `SIGHUP -> SIG_IGN` et `SIGTERM -> self._on_worker_signal`.
-        - Acquiert `fcntl.flock(LOCK_EX | LOCK_NB)` sur `data/batches/batch_worker.lock` (sinon lève `RuntimeError("[TOOL-DEVEX-07] Fail-Fast: Batch worker lock already held.")`).
-        - Écrit `os.getpid()` dans `data/batches/batch_active.pid`.
-        - Boucle `while True:` :
-          - Sélectionne `start_batch_id` au premier tour (si fourni) sinon le premier lot `QUEUED` (ordre FIFO). Si aucun, sort avec `0`.
-          - Pour tout lot neuf (`not is_resume_step`) : appelle `self._check_git_clean()`. Si sale -> marque le lot `FAILED` (`exit_code=1`, `error_reason="git_dirty"`, `pid=0`) et **stoppe le drainage** (*Fail-Fast*, retourne `1`).
-          - Passe le lot à `RUNNING` (`started_at`, `ended_at=""`, `pid=os.getpid()`, `exit_code=0`, `error_reason=""`).
-          - Exécute `bash <batch_dir>/run_batch.sh` (`start_new_session=True`, `BATCH_SUPERVISED=1`, `BATCH_RESUME`, `BATCH_REINV`, overrides modèles/effort sur le lot repris uniquement, sortie dans `batch_master.log`).
-          - Si `self._worker_abort` -> marque `ABORTED` (`exit_code=rc or 130`, `error_reason="stopped_by_user"`, `pid=0`) et sort (`130`).
-          - Si `rc == 0` -> marque `DONE` (`exit_code=0`, `error_reason=""`, `pid=0`) et enchaîne immédiatement le lot `QUEUED` suivant.
-          - Si `rc != 0` -> marque `FAILED` (`exit_code=rc`, `error_reason="batch_script_failed"`, `pid=0`) et **stoppe le drainage** (*Fail-Fast*, retourne `rc`).
-        - Bloc `finally:` : supprime `data/batches/batch_active.pid` (si égal à `os.getpid()`) et libère `batch_worker.lock`.
+### Lot C — Purge des Fichiers, Répertoires & Cibles Makefile Obsolètes
+12. **[DELETE] Scripts, Mixins & Configs obsolètes** (purger aussi les répertoires vides et `__pycache__` résiduels) :
+    - `tools/run_patches.py`
+    - `tools/mixins/run_patches/` (`__init__.py`, `mixin_patch_backup_rollback.py`, `mixin_patch_bundle_loader.py`, `mixin_patch_dry_run.py`)
+    - `tools/watch_patches_tuxedo1.sh`
+    - `tools/run_om_agy.py`
+    - `tools/night_auditor.py`
+    - `tools/mixins/night_auditor/` (les 13 fichiers : `__init__.py` + les 12 `mixin_night_*.py`)
+    - `config/nights_missions/` (les 6 YAML : `00_defaults.yaml`..`05_inbox.yaml`)
+13. **[MODIFY] `makefiles/01_pipeline_devex.mk`** (`VERSION ID: 21`) :
+    - Retirer `night-audit` et `om-agy` de `.PHONY` et supprimer intégralement les cibles `night-audit:` et `om-agy:`.
+    - Conserver intactes `etl`, `activate`, `view`, `agy-inv`, `agy-run`, `agy-tail`, `agy-stop`, `batch-plan`, `batch-cancel`, `batch-stop`, `batch-status`, `batch-tail`.
+14. **[MODIFY] `makefiles/03_qa_release.mk`** (`VERSION ID: 24`) :
+    - Retirer `session`, `patch`, `rollback`, `export-delta`, `export_delta` de `.PHONY` et supprimer ces 4 cibles.
+    - Remplacer la cible `check-q:` par `@$(EXEC_PY) tools/check_qa.py`.
+15. **[MODIFY] `tools/mixins/audit_workspace/mixin_stray_scanner.py`** (`~126L / 250L`, `VERSION ID: 24`) :
+    - Dans `EXPECTED_MIXIN_SUBDIRS` : remplacer `"tools/mixins/night_auditor"` et `"tools/mixins/run_patches"` par `"tools/mixins/batch_scheduler"`.
+    - Dans `LEGACY_FILES_TO_ELIMINATE` : ajouter `"tools/night_auditor.py"`, `"tools/run_om_agy.py"`, `"tools/run_patches.py"`, `"tools/watch_patches_tuxedo1.sh"`.
+16. **[MODIFY] Prompts, Meta-Prompt & `.gitignore`** :
+    - `docs/prompts/run.txt` : remplacer `Exécute make session id={OM_SLUG} && make tree afin d'aligner le répertoire de session interne (tmp/sessions/{OM_SLUG}/)...` par `Exécute make tree afin de confirmer la synchronisation de la carte symbolique AST (tmp/repo_tree.txt) sur l'OM actif.`, et remplacer `tmp/sessions/{OM_SLUG}/logs/last_error_report.txt` par `tmp/last_error_report.txt`.
+    - `meta_prompt.yaml` (`VERSION ID: 29`) : ligne 136 (`Borne 3`), remplacer `+ make session id=<om> && make tree.` par `+ confirmation make tree.`.
+    - `docs/v1.59/prompt_initio.txt` : dans la section statique `RÈGLES ABSOLUES`, remplacer `tools/run_patches.py --check-q` par `tools/check_qa.py`.
+    - `.gitignore` (`VERSION ID: 04`) : retirer les 2 lignes obsolètes `# 7. ...` / `!docs/night_questions.md`.
 
-3. **`tools/mixins/night_auditor/mixin_night_batch_control.py`** (`[FULL FILE | CREATE]`, cible `<= 195 L`, `3/4 def`) :
-   - En-tête 2 lignes + `# VERSION ID: 01`, tags `[TOOL-DEVEX-07]` & `[GLOBAL-ARC-31]`.
-   - `class NightBatchControlMixin:` (`3/4 def`, zéro base class) :
-     1. `cancel_batch(self: Any, batch_ref: str) -> Dict[str, Any]` : sous `fcntl.flock(LOCK_EX)` sur `batch_queue.lock`, résout `batch_ref` (`batch_id` exact, `Path(batch_ref).name`, `lot<N>`, ou `<N>`), lève `FileNotFoundError("[TOOL-DEVEX-07] ...")` si introuvable, lève `RuntimeError("[TOOL-DEVEX-07] Fail-Fast: Cannot cancel RUNNING batch ...; use 'make batch-stop' ...")` si `RUNNING`, lève `RuntimeError("[TOOL-DEVEX-07] ...")` si statut != `QUEUED`, supprime `data/batches/<batch_id>` via `shutil.rmtree` (avec garde de confinement sous `data/batches`), passe la ligne à `CANCELLED` (`ended_at=now_iso`, `error_reason="cancelled_by_user"`, `pid=0`, `exit_code=0`) et persiste atomiquement.
-     2. `stop_active_batch(self: Any) -> Optional[int]` : lit `data/batches/batch_active.pid`, envoie `SIGTERM` au groupe de processus si vivant (avec attente courte <= 2s + repli `SIGKILL`), nettoie `batch_active.pid`, le `batch.pid` du lot actif et `tmp/agy_logs/agy_active.pid`, puis sous `batch_queue.lock` bascule toute ligne encore `RUNNING` vers `ABORTED` (`ended_at=now_iso`, `pid=0`, `exit_code=130`, `error_reason="stopped_by_user"` ou `"stale_pid_reconciled"` si aucun PID vivant).
-     3. `render_batch_status(self: Any, window: int = 4, batch_ref: Optional[str] = None) -> str` :
-        - Valide `window >= 1` (`ValueError("[TOOL-DEVEX-07] ...")`).
-        - Charge `rows = self.read_queue_rows(ensure_exists=True)` et `active_pid = self.get_active_worker_pid()`.
-        - Calcule la fenêtre glissante de taille `n = min(window, len(rows))` :
-          - Si un lot est `RUNNING` à l'index `anchor` (ou sinon premier lot `FAILED`/`ABORTED`/`QUEUED`), `start = anchor if n == 1 else max(0, anchor - 1)`, `end = start + n` ; si `end > len(rows)`, décaler à gauche (`end = len(rows)`, `start = max(0, end - n)`). (Ex. `n=4` avec `lot18 RUNNING` et `lot19..lot21 QUEUED` -> `[lot17 DONE, lot18 RUNNING, lot19 QUEUED, lot20 QUEUED]`).
-          - Si tous les lots sont terminaux (`DONE`/`CANCELLED`), retourne `rows[-n:]`.
-        - Affiche :
-          1. Bannière statut (`🟢 [BATCH STATUS] Active batch worker PID=<pid> (RUNNING) | ...` ou `⚪ [BATCH STATUS] Batch worker IDLE | ...`).
-          2. Table ASCII fenêtre glissante `batch_queue.parquet` (`LOT`, `BATCH_ID`, `STATUS`, `MISSIONS`, `INV_MODEL`, `RUN_MODEL`, `STARTED_AT`, `DURATION_S`, `EXIT`).
-          3. Table ASCII détaillée `batch_state.parquet` du lot ciblé (`batch_ref` si fourni, y compris chemin direct `data/batches/ISO_*`, sinon lot `RUNNING`, sinon dernier lot non-`CANCELLED` disposant de `batch_state.parquet`) avec colonnes `("SEQ", "ID", "SLUG", "STATUS", "STARTED_AT", "ENDED_AT", "DURATION_S", "COMMIT", "EXIT")`.
+### Lot D — Alignement SSOT (`docs/v1.59/yaml/specs/`) & Suite de Tests (`tests/`)
+17. **[MODIFY] Specs SSOT (`<= 45L` chacune, capitalisation obligatoire avant tollgate)** :
+    - `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_01.yaml` (`VERSION ID: 11`) : remplacer le bloc `make patch / make rollback / run_patches.py / tmp/sessions/` par `make check-q (tools/check_qa.py, tmp/last_error_report.txt)`, mettre à jour `implementation` (`tools/check_qa.py`) et `test_binding` (`test_TOOL_DEVEX_01_check_qa.py`).
+    - `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`VERSION ID: 26`) : supprimer les mentions de `night_auditor`, `config/nights_missions/*.yaml`, `run_om_agy.py`, `mixin_night_om_runner.py` et des lots ZIP `SUIVANT` ; référencer `tools/mixins/batch_scheduler/mixin_{batch_runs,agy_prompt_contract,agy_pty_filter,agy_settings}.py` (`AgySettingsMixin`, `AgyPtyFilterMixin`, `AgyPromptContractMixin`, `BatchRunsMixin`) ; limiter `test_binding` aux 3 tests actifs (`test_TOOL_DEVEX_04_ssot_and_fractal_limits.py, test_TOOL_DEVEX_04_export_codebase_modes.py, test_TOOL_DEVEX_04_batch_scheduler.py`).
+    - `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_07.yaml` (`VERSION ID: 02`) : remplacer `NightBatchWorkerMixin` par `BatchWorkerMixin` et `tools/mixins/night_auditor/mixin_night_batch_*.py` par `tools/mixins/batch_scheduler/mixin_batch_{queue,worker,control,runs}.py`.
+    - `docs/v1.59/yaml/specs/global_arc/GLOBAL_ARC_12.yaml` (`VERSION ID: 03`) : retirer `test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` de `test_binding` (conserver `test_REG_DL_01_semantic_mapping.py`).
+18. **[DELETE] Tests obsolètes** :
+    - `tests/tool/devex_cli/test_TOOL_DEVEX_01_run_patches.py`
+    - `tests/tool/night_auditor/` en entier (`__init__.py`, `mixin_night_auditor.py`, `test_TOOL_DEVEX_04_fail_fast_cli_error.py`, `test_TOOL_DEVEX_04_high_thinking_settings.py`, `test_TOOL_DEVEX_04_inbox_and_headless_exec.py`, `test_TOOL_DEVEX_04_om_agy_runner.py`, `test_TOOL_DEVEX_04_payload_assembly.py` + anciens fichiers déplacés).
+19. **[CREATE] Nouveau test `check-q` & package migré `tests/tool/batch_scheduler/`** (chaque `test_*.py` : `1 def test_*`, classe `Test*(BaseGeoETLTest)`, `<= 210L`) :
+    - `tests/tool/devex_cli/test_TOOL_DEVEX_01_check_qa.py` (`~65L`, `VERSION ID: 01`) : valide `CheckQaTool` (scénario 4/4 OK -> `0` sans rapport d'erreur ; scénario FAIL mypy/fractal -> `1` + création de `tmp/last_error_report.txt` avec `[SOURCE CONTEXT]` `+/- 10` lignes ; vérification `make -n check-q` pointe vers `tools/check_qa.py` et absence de `session:`, `patch:`, `rollback:`, `export-delta` dans `makefiles/03_qa_release.mk`).
+    - `tests/tool/batch_scheduler/__init__.py` (`2L`, `VERSION ID: 01`).
+    - `tests/tool/batch_scheduler/test_TOOL_DEVEX_04_export_codebase_modes.py` (`~78L`, `VERSION ID: 10`) : héritage `BaseGeoETLTest` sans `NightAuditorSuiteMixin`.
+    - `tests/tool/batch_scheduler/test_TOOL_DEVEX_04_batch_scheduler.py` (`~192L`, `VERSION ID: 10`) : héritage `BaseGeoETLTest`, import `TARGET_RUNS_*` depuis `tools.mixins.batch_scheduler`.
+    - `tests/tool/batch_scheduler/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` (`~180L`, `VERSION ID: 23`) : supprimer les assertions `DEFAULT_MISSIONS_DIR` / `load_night_missions_contract` / `night_auditor` ; importer `AgyPtyFilterMixin` & `AgySettingsMixin` depuis `tools.mixins.batch_scheduler` ; vérifier l'absence des 7 artefacts obsolètes (`config/nights_missions`, `tools/night_auditor.py`, `tools/run_om_agy.py`, `tools/run_patches.py`, `tools/watch_patches_tuxedo1.sh`, `tools/mixins/night_auditor`, `tools/mixins/run_patches`) et des cibles `night-audit:`, `om-agy:`, `session:`, `patch:`, `rollback:` ; valider les plafonds fractals de `tools/batch_scheduler.py`, `tools/agy_run.py`, `tools/check_qa.py` et `tools/mixins/batch_scheduler/mixin_*.py` ainsi que toute la couverture PTY `agy_run` + `resolve_model_and_effort` / `resolve_phase_models` (y compris erreur sur effort invalide).
+    - `tests/tool/batch_scheduler/test_TOOL_DEVEX_07_batch_auto_queue_and_cancel.py` (`~148L`, `VERSION ID: 02`) : héritage `BaseGeoETLTest`.
+20. **[MODIFY] Tests garde-fous transverses** :
+    - `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py` (`~119L`, `VERSION ID: 19`) : retirer `NightAuditorTool` et `RunPatchesTool`, importer et vérifier `CheckQaTool` dans la boucle `BaseCLITool`.
+    - `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py` (`~83L`, `VERSION ID: 09`) : renommer le nom synthétique de test `tools/mixins/night_cli_runner.py` en `tools/mixins/stray_flat_mixin.py`.
 
-4. **`tools/mixins/night_auditor/mixin_night_batch_runs.py`** (`[FUNCTION SCOPE | MODIFY]`, `157 -> ~161/250 L`, `4/4 def`, `# VERSION ID: 04`) :
-   - Dans `render_run_batch_script` : protéger l'écriture et la suppression de `data/batches/batch_active.pid` par `if [ "${BATCH_SUPERVISED:-0}" != "1" ]` afin de laisser la propriété exclusive de `batch_active.pid` au superviseur Python.
-
-5. **`tools/mixins/night_auditor/__init__.py`** (`[FULL FILE | MODIFY]`, `44 -> ~62/250 L`, `# VERSION ID: 07`) :
-   - Exporter `BATCH_QUEUE_SCHEMA`, `VALID_QUEUE_STATUSES`, `NightBatchQueueMixin`, `NightBatchWorkerMixin`, `NightBatchControlMixin`.
-
-6. **`tools/batch_scheduler.py`** (`[FULL FILE | MODIFY]`, `187 -> <= 205/250 L`, `# VERSION ID: 09`) :
-   - Héritage MRO : `class BatchSchedulerTool(NightBatchControlMixin, NightBatchWorkerMixin, NightBatchQueueMixin, NightBatchRunsMixin, BaseCLITool):`.
-   - `detect_next_lot_number(self, lot_override=None)` : inclure les numéros de lot déjà présents dans `batch_queue.parquet` (même `CANCELLED`) en plus des répertoires `data/batches/*_lot*`.
-   - `plan_batch(..., bg: bool = True, auto_start: bool = True) -> Path` :
-     - Résout modèles/effort, missions (`resolve_mission_queue`) et `target_runs`.
-     - Sous `fcntl.flock(LOCK_EX)` sur `data/batches/batch_queue.lock` : bootstrappe la file si absente, vérifie `worker_pid = self.get_active_worker_pid()`. Si `worker_pid is None`, vérifie `_check_git_clean()` et l'absence de `tmp/agy_logs/agy_active.pid` vivant. Crée le répertoire du lot, fige `<step_dir>/draft.md` (+ calcule et enregistre `draft_sha256` par mission dans `batch_plan.yaml`), copie `inv.txt`, `run.txt`, `meta_prompt.yaml`, initialise les logs vierges, écrit `batch_plan.yaml`, `batch_state.parquet`, `run_batch.sh`, ajoute la ligne `QUEUED` dans `batch_queue.parquet`. Si `auto_start and worker_pid is None and bg`, appelle `self.spawn_detached_worker()` **avant** de relâcher le verrou.
-     - Hors verrou : si `auto_start and worker_pid is None and not bg`, appelle `self.run_worker_loop()`.
-   - `resume_batch(self, batch_id: Optional[str] = None, reinv: bool = False, bg: bool = True, model: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None) -> int` :
-     - Refuse en *Fail-Fast* (`[TOOL-DEVEX-07]`) si un superviseur est déjà vivant.
-     - Résout le lot cible (`batch_id` explicite ou dernier `FAILED`/`ABORTED`, sinon premier `QUEUED`), refuse `DONE`/`CANCELLED`, applique d'éventuelles surcharges modèle/effort sur les étapes non-`DONE` de `batch_state.parquet` et dans `batch_queue.parquet`, puis démarre le superviseur (`spawn_detached_worker` si `bg` sinon `run_worker_loop`) qui reprend le lot ciblé puis draine automatiquement la file `QUEUED` restante.
-   - Supprimer `run_batch()` et le sous-parseur `run`.
-   - CLI `main(argv)` : normaliser tout token `^-\d+$` après `status` en `["--last", tok[1:]]` ; sous-commandes : `plan`, `resume`, `worker`, `cancel`, `stop`, `status`, `update-state`.
-   - Exporter `BATCH_QUEUE_SCHEMA`, `VALID_QUEUE_STATUSES` dans `__all__`.
-
-7. **`makefiles/01_pipeline_devex.mk`** (`[FULL FILE | MODIFY]`, `177 -> ~175 L`, `# VERSION ID: 20`) :
-   - `.PHONY` : retirer `batch-run`, ajouter `batch-cancel batch-stop`.
-   - **Supprimer intégralement** la cible `batch-run:`.
-   - Mettre à jour `batch-plan:` :
-     - Si `$(filter 1,$(resume))` -> appelle `python3 tools/batch_scheduler.py resume $(if $(filter command line,$(origin id)),--id "$(id)",) $(if $(filter 1,$(reinv)),--reinv,) $(if $(filter 0,$(bg)),--fg,--bg) ...`
-     - Sinon exige `$(ids)` -> appelle `python3 tools/batch_scheduler.py plan --ids "$(ids)" ... $(if $(filter 0,$(bg)),--fg,--bg) ...`
-   - Ajouter `batch-cancel:` (`id` obligatoire -> `python3 tools/batch_scheduler.py cancel --id "$(id)"`).
-   - Ajouter `batch-stop:` (`python3 tools/batch_scheduler.py stop`).
-   - Remplacer `batch-status:` par l'invocation `python3 tools/batch_scheduler.py status ...` avec support `n=<N>`, `make batch-status -- -N`, `make batch-status N` (capture `MAKECMDGOALS` + règle no-op `@:`) et `$(if $(filter command line,$(origin id)),--id "$(id)",)`.
-   - Mettre à jour `batch-tail:` pour utiliser `$(if $(filter command line,$(origin id)),id="$(id)",)`.
-
-8. **`makefiles/03_qa_release.mk`** (`[FUNCTION SCOPE | MODIFY]`, `150 L`, `# VERSION ID: 23`) :
-   - Mettre à jour `help:` : supprimer la ligne `make batch-run`, documenter `make batch-plan` (lancement implicite / auto-queue / `resume=1`), `make batch-cancel id=...`, `make batch-stop` et `make batch-status [n=4 | -- -N] [id=...]`.
-
-9. **Capitalisation SSOT** :
-   - **`docs/v1.59/yaml/specs/tool/TOOL_DEVEX_07.yaml`** (`[FULL FILE | CREATE]`, `~15/45 L`, `# VERSION ID: 01`) : spécification dédiée `[TOOL-DEVEX-07]` verrouillant `batch_queue.parquet` (14 colonnes ZSTD, `fcntl.flock` + `os.replace`), commande unique `make batch-plan` (+ suppression `make batch-run`), empilement dynamique concurrent, isolation par snapshot `draft.md`/`draft_sha256`, superviseur FIFO *Fail-Fast* (`BATCH_SUPERVISED=1`), reprise `resume=1` + drainage automatique, `make batch-cancel`, `make batch-stop`, fenêtre glissante `make batch-status` et contrainte GNU Make 4.3 sur `-N`.
-   - **`docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml`** (`[FULL FILE | MODIFY]`, `11/45 L`, `# VERSION ID: 25`) : retirer `make batch-run` de la description et référencer `[TOOL-DEVEX-07]` pour la file d'attente automatique et les commandes de contrôle.
-   - **`meta_prompt.yaml`** (`[FUNCTION SCOPE | MODIFY]`, `208 L`, `# VERSION ID: 28`) : ajouter `"TOOL-DEVEX-07"` dans `spec_routing_index.add_or_update_cli_tool_or_test.specs`.
-
-10. **Tests Unitaires & Intégration (`tests/tool/night_auditor/`)** :
-    - **`tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py`** (`[FULL FILE | MODIFY]`, `187 -> <= 200/250 L`, `# VERSION ID: 09`) : adapter les appels `plan_batch(..., auto_start=False)`, remplacer les assertions `run_batch` par `resume_batch` et la garde `BATCH_SUPERVISED`, vérifier l'absence de `batch-run:` et la présence de `batch-cancel:` / `batch-stop:` dans `makefiles/01_pipeline_devex.mk`, et valider `make batch-status id=...`.
-    - **`tests/tool/night_auditor/test_TOOL_DEVEX_07_batch_auto_queue_and_cancel.py`** (`[FULL FILE | CREATE]`, cible `<= 205/250 L`, `1/1 def test_*`, `# VERSION ID: 01`) :
-      - Bootstrap `batch_queue.parquet` depuis lots legacy (9 cols) et modernes (11 cols), détection PID mort -> `ABORTED`.
-      - Validation schéma `BATCH_QUEUE_SCHEMA` (14 cols, ZSTD) et numérotation monotone sautant un lot `CANCELLED`.
-      - Lancement implicite `plan_batch` quand inactif (rejet *Fail-Fast* si Git sale), puis empilement dynamique à la volée pendant un lot `RUNNING` même avec dépôt Git sale (zéro double worker).
-      - Isolation par snapshot : modification ultérieure de `docs/missions/*.md` sans impact sur `<step_dir>/draft.md` ni `draft_sha256`.
-      - Superviseur `run_worker_loop` : drainage FIFO de 2 lots successifs -> `DONE`, arrêt *Fail-Fast* sur lot `FAILED` (lot suivant reste `QUEUED`), arrêt *Fail-Fast* si Git sale avant le lot suivant (`error_reason="git_dirty"`).
-      - Reprise `resume_batch` (`resume=1`) : exécute le lot `FAILED` avec `BATCH_RESUME=1` puis draine automatiquement le lot `QUEUED` restant avec `BATCH_RESUME=0`.
-      - `cancel_batch` : supprime dossier + passe `CANCELLED` sur un lot `QUEUED`, refuse *Fail-Fast* `[TOOL-DEVEX-07]` sur un lot `RUNNING` (mentionnant `make batch-stop`) et sur `DONE`.
-      - `stop_active_batch` : tue un sous-processus mock worker actif, nettoie `batch_active.pid`, passe le lot `RUNNING` en `ABORTED`.
-      - `render_batch_status` : fenêtre glissante `window=4` centrée sur `RUNNING` (1 `DONE` avant + `RUNNING` + 2 `QUEUED` après), décalage à gauche en fin de file, normalisation CLI `status -4`, et contrôle `make -n batch-status -- -4`, `make -n batch-status n=4`, `make -n batch-plan resume=1`, absence de `batch-run` dans `makefiles/01_pipeline_devex.mk` et `makefiles/03_qa_release.mk`.
-
----
-
-### 3. Séquence de Validation & Tollgate Obligatoire (`agy-run`)
-1. `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T192431_2026-10-21.0_brussels_brussels && make budget && make check-q` (`4/4 OK`, `0 OVER`, `0 NEAR >= 85%`).
-2. Vérifications CLI ciblées (en lecture seule sur `/app`, sans jamais arrêter `lot18`) :
-   - `make help` (vérifier absence de `batch-run`, présence de `batch-plan`, `batch-cancel`, `batch-stop`, `batch-status`)
-   - `make batch-status` et `make batch-status -- -4` (vérifier bootstrap sain de `batch_queue.parquet` avec `lot18` détecté `RUNNING`)
+## 4. Protocole de Validation, Non-Régression `batch` & Tollgate Final
+1. **Audit de zéro référence orpheline** (hors `docs/guides/` et `docs/missions/`) :
+   - Exécuter un `grep -rnE "night_auditor|nights_missions|night_questions|night-audit|run_patches|run_om_agy|watch_patches|om-agy|om_agy|make session|make patch|make rollback|export-delta|export_delta|tmp/sessions|NightAuditor|RunPatches|OmAgy" --exclude-dir=.git --exclude-dir=data --exclude-dir=tmp --exclude-dir=__pycache__ --exclude-dir=.mypy_cache --exclude-dir=.pytest_cache --exclude-dir=guides --exclude-dir=missions .` et confirmer **0 référence active orpheline** (seule tolérance : liste historique `LEGACY_FILES_TO_ELIMINATE` dans `mixin_stray_scanner.py` et assertions négatives `assert not Path(...).exists()` dans les tests).
+2. **Séquence QA & Documentation SSOT (`4/4 OK`, `0 OVER`, `0 NEAR`)** :
+   - `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T192431_2026-10-21.0_brussels_brussels && make budget && make check-q`
+3. **Validation fonctionnelle de non-régression `batch` & `agy` (SÉCURISÉE — NE JAMAIS LANCER `make batch-stop` EN LIVE SUR `/app/data/batches/` PENDANT UN BATCH ACTIF !)** :
+   - Vérifications live en lecture seule / dry-run :
+     - `make help`
+     - `make batch-status` et `make batch-status -- -4`
+     - `python3 tools/batch_scheduler.py --help && python3 tools/agy_run.py --help && python3 tools/check_qa.py --help`
+     - `make -n batch-plan ids="01,02"`, `make -n batch-cancel id=lot99`, `make -n batch-stop`, `make -n agy-inv om=smoke draft=docs/missions/01_audit_hygiene_dette_technique_et_fractales.md`, `make -n agy-run om=smoke`, `make -n check-q`
+     - Vérification négative que `make -n session`, `make -n patch`, `make -n rollback`, `make -n om-agy`, `make -n night-audit`, `make -n export-delta` retournent tous une erreur Make (`No rule to make target`).
+   - Vérifications d'exécution réelles isolées (`tmp_path` via pytest, sans toucher au superviseur live) : `make test k="TOOL_DEVEX_01 or TOOL_DEVEX_04 or TOOL_DEVEX_07 or GLOBAL_ARC_30 or GLOBAL_ARC_31"`.
+4. **Anti-régression Time Capsule** :
    - `make capsule-inspect run=ISO_20261122T192431_2026-10-21.0_brussels_brussels compare=ISO_20261122T192431_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0`).
-3. Rédiger le rapport de clôture `tmp/audit_report_batch_single_command_auto_queue.md` (avec en-tête 2 lignes `<!-- tmp/audit_report_batch_single_command_auto_queue.md -->` / `<!-- VERSION ID: 01 -->`) et émettre `=== RAPPORT DE CLÔTURE ===` dans le journal.
-================================================================================
+5. **Rapport de clôture** :
+   - Rédiger `tmp/audit_report_cleanup_obsolete_devex_patch_and_night_audit.md` (avec en-tête 2 lignes `<!-- tmp/audit_report_cleanup_obsolete_devex_patch_and_night_audit.md -->` / `<!-- VERSION ID: 01 -->`), puis clôturer avec `=== RAPPORT DE CLÔTURE ===` dans le log de session.
+
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 
 ================================================================================
-🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — OM 96, OM 90, OM 95, OM 94, OM 93, OM 91, OM 92, OM 99, OM 98, OM 07, OM 06, OM 11, OM 05, OM 02, OM 12, OM 10, LOT 19, LOT 18, LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — OM 97, OM 96, OM 90, OM 95, OM 94, OM 93, OM 91, OM 92, OM 99, OM 98, OM 07, OM 06, OM 11, OM 05, OM 02, OM 12, OM 10, LOT 19, LOT 18, LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
 ================================================================================
 Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes et le contrôle QA global (`4/4 OK`) :
 
 | OM | Périmètre | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Livrable de Clôture |
 | :--- | :--- | :--- | :--- | :--- |
+| **`cleanup_obsolete_devex_patch_and_night_audit`** | `tools/check_qa.py` (CREATE) + `tools/mixins/batch_scheduler/{__init__,mixin_batch_control,mixin_batch_queue,mixin_batch_runs,mixin_batch_worker,mixin_agy_prompt_contract,mixin_agy_pty_filter,mixin_agy_settings}.py` (CREATE) + `tools/{batch_scheduler,agy_run}.py` + `tools/mixins/audit_workspace/mixin_stray_scanner.py` + `makefiles/{01_pipeline_devex,03_qa_release}.mk` + `docs/prompts/run.txt` + `meta_prompt.yaml` + `.gitignore` + `docs/v1.59/yaml/specs/{tool/TOOL_DEVEX_{01,04,07},global_arc/GLOBAL_ARC_12}.yaml` + `tests/tool/devex_cli/test_TOOL_DEVEX_01_check_qa.py` (CREATE) + `tests/tool/batch_scheduler/*` (CREATE) + `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_{mixin_mro_integrity,audit_workspace_cli}.py` + DELETE (`tools/{run_patches,run_om_agy,night_auditor}.py`, `tools/watch_patches_tuxedo1.sh`, `tools/mixins/{run_patches,night_auditor}/`, `config/nights_missions/`, `tests/tool/devex_cli/test_TOOL_DEVEX_01_run_patches.py`, `tests/tool/night_auditor/`) | `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T192431_2026-10-21.0_brussels_brussels && make budget && make check-q` | `make test k="TOOL_DEVEX_01 or TOOL_DEVEX_04 or TOOL_DEVEX_07 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `make help` + `make batch-status` + `make batch-status -- -4` + dry-runs `make -n` positifs/négatifs + `make capsule-inspect run=ISO_20261122T192431_2026-10-21.0_brussels_brussels compare=ISO_20261122T192431_2026-10-21.0_brussels_brussels` (`Delta_Rows=+0`, zéro code pipeline modifié) + `tmp/audit_report_cleanup_obsolete_devex_patch_and_night_audit.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`batch_single_command_auto_queue`** | `tools/mixins/night_auditor/mixin_night_batch_{queue,worker,control}.py` (CREATE) + `tools/mixins/night_auditor/{__init__,mixin_night_batch_runs}.py` + `tools/batch_scheduler.py` + `makefiles/{01_pipeline_devex,03_qa_release}.mk` + `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_07.yaml` (CREATE) + `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml` + `meta_prompt.yaml` + `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` + `tests/tool/night_auditor/test_TOOL_DEVEX_07_batch_auto_queue_and_cancel.py` (CREATE) | `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T192431_2026-10-21.0_brussels_brussels && make budget && make check-q` | `make test k="TOOL_DEVEX_04 or TOOL_DEVEX_07 or GLOBAL_ARC_25 or GLOBAL_ARC_27 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `make help` + `make batch-status` + `make batch-status -- -4` + `make capsule-inspect run=ISO_20261122T192431_2026-10-21.0_brussels_brussels compare=ISO_20261122T192431_2026-10-21.0_brussels_brussels` (`Delta_Rows=+0`, zéro code pipeline modifié) + `tmp/audit_report_batch_single_command_auto_queue.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`fix_stage35_isochrone_prefilter_knn_truncation`** | `core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql` + `core/utils/execution/{exec_valhalla_cache_sql,exec_valhalla_isochrone_mask}.py` + `config/csv/routing_tuples_cfg.csv` + `docs/v1.59/yaml/specs/reg/REG_VAL_{07,09,12}.yaml` + `docs/v1.59/yaml/pipeline/route_valhalla_sparse_res11.yaml` + `docs/guides/{08,17}_*.md` + `tests/reg/valhalla/test_REG_VAL_{07,09}_*.py` | `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T182808_2026-10-21.0_brussels_brussels && make budget && make check-q` | `make test k="REG_VAL_07 or REG_VAL_09 or REG_VAL_11 or REG_VAL_12 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or GLOBAL_ARC_45 or GLOBAL_ARC_51"` | `make sql-probe stage=all sample_blocks=5` (`0 CROSS_PRODUCT`) + Rejeu iso-périmètre (`make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`, `delta=0 / http_reqs=0`, pré-filtre `< 2 s`) + `make capsule-inspect run=<new_run_id> compare=ISO_20261122T182808_2026-10-21.0_brussels_brussels` (`Delta_Rows=+0` sur `00..34,36,38,52`) + retour KPIs Stage 38 `tt1_*` & `tt2_*` au niveau `OM-C1` (`ISO_20261122T160440`) + `tmp/audit_report_fix_stage35_isochrone_prefilter_knn_truncation.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`om_audit_final_refonte_valhalla`** | Audit Final `OM-P0 -> OM-C3` + Alignement SSOT/Guides (`0` diff code pipeline) : `docs/v1.59/yaml/pipeline/{backprop_tt_edges_res12,build_wide_feature_table_res12,route_valhalla_sparse_res11}.yaml` + `docs/v1.59/yaml/specs/global_arc/GLOBAL_ARC_50.yaml` + `docs/guides/{03,08,09,14,17,18,23,24}_*.md` | `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T180658_2026-10-21.0_brussels_brussels && make budget && make check-q` | `make test k="GLOBAL_ARC_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or REG_VAL_05 or REG_VAL_06 or REG_VAL_07 or REG_VAL_09 or REG_VAL_10 or REG_VAL_11 or REG_VAL_12 or REG_WIDE_01"` | `make check-valhalla` + `make sql-probe stage=all sample_blocks=5` + Rejeu final (`make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`) + `make capsule-inspect run=<new_run_id> compare=ISO_20261122T180658_2026-10-21.0_brussels_brussels` (`Delta_Rows=+0` 20/20) + `compare=ISO_20261122T160440_2026-10-21.0_brussels_brussels` + `tmp/audit_report_om_audit_final_refonte_valhalla.md` (& miroir `tmp/audit_report_audit_final_refonte_valhalla.md`, `4/4 OK`, `0 OVER`, `0 NEAR`) |
@@ -216,7 +212,7 @@ Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute syst�
   - Rapport `.md` systématique : toute exécution `make agy-run om=<slug>` doit persister un rapport structuré `tmp/audit_report_<slug>.md` résumant les constats, les fichiers modifiés, le statut `4/4 OK` de `make check-q` et les métriques de validation.
   - Fais suivre systématiquement toute édition de fichiers sur le disque par :
     1. `python tools/sync_headers.py`
-    2. `make tree && make budget && make check-q` (qui appelle `tools/run_patches.py --check-q` et vérifie `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`)
+    2. `make tree && make budget && make check-q` (qui appelle `tools/check_qa.py` et vérifie `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`)
     3. Le smoke-run Fast-Track : `make etl` (précédé de `make activate` si changement d'étapes ou de TOI) suivi de `make capsule-inspect` (sauf OM purement documentaire/outillage `tools/`).
 - RÈGLE D'OR DE L'EXISTANT (CROISSANCE IN-PLACE PERMISE, ZÉRO FUSION) :
   - **Interdiction formelle de fusionner des micro-fichiers existants entre eux** ou de toucher aux fichiers situés hors du périmètre fonctionnel de l'OM actif.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # tools/batch_scheduler.py
-# VERSION ID: 09
+# VERSION ID: 10
 """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Unified Batch Auto-Queue Planner, FIFO Supervisor, Control CLI & State Tracker."""
 
 import argparse, fcntl, hashlib, os, re, shutil, subprocess, sys
@@ -12,17 +12,17 @@ import pyarrow as pa, pyarrow.parquet as pq, yaml
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
-from tools.mixins.night_auditor import (
+from tools.mixins.batch_scheduler import (
     BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL,
-    VALID_EFFORT_LEVELS, VALID_QUEUE_STATUSES, NightBatchControlMixin, NightBatchQueueMixin,
-    NightBatchRunsMixin, NightBatchWorkerMixin, NightSettingsMixin,
+    VALID_EFFORT_LEVELS, VALID_QUEUE_STATUSES, AgySettingsMixin, BatchControlMixin,
+    BatchQueueMixin, BatchRunsMixin, BatchWorkerMixin,
 )
 
 STEP_LOG_FILES, _MISSION_FILE_RE, _LOT_DIR_RE = ("inv_raw.log", "inv_thinking.log", "run_raw.log", "run_thinking.log"), re.compile(r"^(\d{2})_([a-z0-9_]+)\.md$"), re.compile(r"_lot(\d+)$")
 BATCH_STATE_SCHEMA = pa.schema([("seq", pa.string()), ("source_id", pa.string()), ("slug", pa.string()), ("status", pa.string()), ("inv_model", pa.string()), ("run_model", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()), ("duration_s", pa.float64()), ("commit_sha", pa.string()), ("exit_code", pa.int32())])
 
 
-class BatchSchedulerTool(NightBatchControlMixin, NightBatchWorkerMixin, NightBatchQueueMixin, NightBatchRunsMixin, BaseCLITool):
+class BatchSchedulerTool(BatchControlMixin, BatchWorkerMixin, BatchQueueMixin, BatchRunsMixin, BaseCLITool):
     """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Plans, queues, supervises, resumes, cancels and stops AGY batches."""
 
     def detect_next_lot_number(self, lot_override: Optional[int] = None) -> int:
@@ -74,7 +74,7 @@ class BatchSchedulerTool(NightBatchControlMixin, NightBatchWorkerMixin, NightBat
         os.replace(tmp_path, state_path); return state_path
 
     def plan_batch(self, ids_str: str, lot_override: Optional[int] = None, model: Optional[str] = None, runs_str: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None, bg: bool = True, auto_start: bool = True) -> Path:
-        c_inv_m, c_inv_e, c_run_m, c_run_e = NightSettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
+        c_inv_m, c_inv_e, c_run_m, c_run_e = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
         queue, target_runs, version = self.resolve_mission_queue(ids_str), self.resolve_target_runs(runs_str), self.get_latest_version().lstrip("v")
         batches_dir = self.root_dir / "data/batches"; batches_dir.mkdir(parents=True, exist_ok=True)
         lock_path, q_path = batches_dir / "batch_queue.lock", batches_dir / "batch_queue.parquet"
@@ -155,7 +155,7 @@ class BatchSchedulerTool(NightBatchControlMixin, NightBatchWorkerMixin, NightBat
         if not batch_dir.is_dir() or not (batch_dir / "run_batch.sh").is_file() or not state_path.is_file():
             raise FileNotFoundError(f"[TOOL-DEVEX-07] Invalid or incomplete batch directory: {batch_dir.as_posix()}")
         if any(bool(v and v.strip()) for v in (model, inv_model, run_model, effort)):
-            c_im, _, c_rm, _ = NightSettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
+            c_im, _, c_rm, _ = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
             s_rows = pq.read_table(state_path).to_pylist()
             for r in s_rows:
                 r.setdefault("inv_model", DEFAULT_AGY_INV_MODEL); r.setdefault("run_model", DEFAULT_AGY_RUN_MODEL)

@@ -1,4 +1,4 @@
-# tools/mixins/night_auditor/mixin_night_batch_worker.py
+# tools/mixins/batch_scheduler/mixin_batch_worker.py
 # VERSION ID: 01
 """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Detached FIFO batch queue supervisor worker with Fail-Fast & exclusive flock."""
 
@@ -10,11 +10,11 @@ import subprocess
 import sys
 from typing import Any, Dict, List, Optional
 
-from tools.mixins.night_auditor.mixin_night_contract import VALID_EFFORT_LEVELS
-from tools.mixins.night_auditor.mixin_night_settings import NightSettingsMixin
+from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS
+from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 
 
-class NightBatchWorkerMixin:
+class BatchWorkerMixin:
     """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin supervising sequential FIFO drainage of batch_queue.parquet."""
 
     def get_active_worker_pid(self: Any) -> Optional[int]:
@@ -156,9 +156,9 @@ class NightBatchWorkerMixin:
                     has_m, has_im = bool(model and model.strip()), bool(inv_model and inv_model.strip())
                     has_rm, has_ef = bool(run_model and run_model.strip()), bool(effort and effort.strip())
                     if has_m or has_im or has_rm or has_ef:
-                        c_im, c_ie, c_rm, _ = NightSettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
+                        c_im, c_ie, c_rm, _ = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
                         if has_m:
-                            env["BATCH_MODEL"] = c_im if not has_im else NightSettingsMixin.resolve_model_and_effort(model, effort)[0]
+                            env["BATCH_MODEL"] = c_im if not has_im else AgySettingsMixin.resolve_model_and_effort(model, effort)[0]
                         if has_im or has_m:
                             env["BATCH_INV_MODEL"] = c_im
                         if has_rm or has_m:

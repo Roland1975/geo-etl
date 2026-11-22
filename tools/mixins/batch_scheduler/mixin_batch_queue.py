@@ -1,4 +1,4 @@
-# tools/mixins/night_auditor/mixin_night_batch_queue.py
+# tools/mixins/batch_scheduler/mixin_batch_queue.py
 # VERSION ID: 01
 """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Atomic ZSTD Parquet batch queue registry & legacy lot bootstrap mixin."""
 
@@ -12,7 +12,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import yaml
 
-from tools.mixins.night_auditor.mixin_night_contract import DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_RUN_MODEL
+from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_RUN_MODEL
 
 VALID_QUEUE_STATUSES = ("QUEUED", "RUNNING", "DONE", "FAILED", "CANCELLED", "ABORTED")
 BATCH_QUEUE_SCHEMA = pa.schema([
@@ -35,7 +35,7 @@ _QUEUE_LOT_RE = re.compile(r"_lot(\d+)$")
 _QUEUE_ISO_TS_RE = re.compile(r"^ISO_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})_")
 
 
-class NightBatchQueueMixin:
+class BatchQueueMixin:
     """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin managing data/batches/batch_queue.parquet with flock atomicity."""
 
     def bootstrap_queue_from_batches(self: Any) -> List[Dict[str, Any]]:

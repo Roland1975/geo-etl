@@ -1,5 +1,5 @@
-# tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py
-# VERSION ID: 22
+# tests/tool/batch_scheduler/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py
+# VERSION ID: 23
 
 import io, os, pty, signal, subprocess, sys, time
 from pathlib import Path
@@ -9,46 +9,40 @@ import pytest
 import yaml
 from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
-from tests.tool.night_auditor.mixin_night_auditor import NightAuditorSuiteMixin
 from tools.agy_run import (
     DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL as AGY_RUN_DEFAULT_MODEL, DEFAULT_AGY_RUN_MODEL, DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT,
     _emit_dual, _is_mission_deliverable_ready, _read_until_prompt_ready, build_consolidated_prompt,
     clean_ansi, detect_latest_version, extract_clean_turn_lines, install_sighup_shield,
     resolve_idle_timeout, resolve_max_timeout, resolve_model_and_effort, resolve_phase_models, run_pty_session,
 )
-from tools.mixins.night_auditor.mixin_night_pty_filter import NightPtyFilterMixin
-from tools.night_auditor import DEFAULT_AGY_MODEL, DEFAULT_MISSIONS_DIR, load_night_missions_contract
+from tools.mixins.batch_scheduler import AgyPtyFilterMixin, AgySettingsMixin
 
 
-class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest):
-    """[TOOL-DEVEX-04], [GLOBAL-ARC-12] & [GLOBAL-ARC-31] Validates fractal night mission YAMLs, OOP mixin micro-modules, and PTY agy_run."""
+class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
+    """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Validates SSOT meta_prompt, consolidated batch_scheduler mixins, obsolete DevEx purge, and PTY agy_run."""
 
     def test_TOOL_DEVEX_04_ssot_contract_and_fractal_limits(self) -> None:
-        max_tools_lines = int(CONFIG["global.fractal_max_lines_tools"]) if "global.fractal_max_lines_tools" in CONFIG else 125
-        assert not Path("config/night_missions.yaml").exists() and not Path("tools/utils_night_auditor.py").exists()
-        assert DEFAULT_MISSIONS_DIR.exists() and DEFAULT_MISSIONS_DIR.is_dir()
+        max_tools_lines = int(CONFIG["global.fractal_max_lines_tools"]) if "global.fractal_max_lines_tools" in CONFIG else 250
+        for obsolete_rel in (
+            "config/night_missions.yaml", "config/nights_missions", "tools/utils_night_auditor.py",
+            "tools/night_auditor.py", "tools/run_om_agy.py", "tools/run_patches.py",
+            "tools/watch_patches_tuxedo1.sh", "tools/mixins/night_auditor", "tools/mixins/run_patches",
+        ):
+            assert not Path(obsolete_rel).exists(), f"Obsolete DevEx artifact still present: {obsolete_rel}"
         meta_doc = yaml.safe_load(Path("meta_prompt.yaml").read_text(encoding="utf-8"))
         assert all(k in meta_doc for k in ("ast_symbol_tree_guide", "spec_routing_index", "run_audit_protocol", "known_pitfalls"))
         assert len(meta_doc["known_pitfalls"]) >= 10
-        expected_files = {"00_defaults.yaml", "01_mission_1.yaml", "02_mission_2.yaml", "03_mission_3.yaml", "04_mission_4.yaml", "05_inbox.yaml"}
-        assert expected_files.issubset({p.name for p in DEFAULT_MISSIONS_DIR.glob("*.yaml")})
-        contract = load_night_missions_contract()
-        defs = contract["defaults"]
-        assert defs["model"] == DEFAULT_AGY_MODEL == "gemini-4-neon-high" and defs["inv_model"] == "gemini-4-neon-high" and defs["run_model"] == "gemini-4-neon-medium" and defs["effort"] == "high"
-        assert defs["pty_idle_timeout_sec"] == 1800.0 and defs["pty_max_timeout_sec"] == 14400.0 and defs["pty_max_auto_continuations"] == 3
-        assert set(contract["missions"].keys()) == {"mission_1", "mission_2", "mission_3", "mission_4", "inbox"}
-        for m_id, m_cfg in contract["missions"].items():
-            assert m_id in contract["_source_files"]
-            for stage_id in m_cfg["stages"]:
-                assert not stage_id[0].isdigit()
-        night_modules = [Path("tools/night_auditor.py"), Path("tools/agy_run.py"), *sorted(Path("tools/mixins/night_auditor").glob("mixin_night_*.py"))]
-        assert len(night_modules) >= 9
-        for mod_path in night_modules:
+        batch_mixins = sorted(Path("tools/mixins/batch_scheduler").glob("mixin_*.py"))
+        assert len(batch_mixins) == 7
+        for mod_path in [Path("tools/batch_scheduler.py"), Path("tools/agy_run.py"), Path("tools/check_qa.py"), *batch_mixins]:
             assert mod_path.exists() and len(mod_path.read_text(encoding="utf-8").splitlines()) <= max_tools_lines
         assert Path("docs/prompts/inv.txt").is_file() and Path("docs/prompts/run.txt").is_file()
         devex_mk = Path("makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
+        qa_mk = Path("makefiles/03_qa_release.mk").read_text(encoding="utf-8")
         root_mk = Path("Makefile").read_text(encoding="utf-8")
         assert "agy-inv:" in devex_mk and "agy-run:" in devex_mk and "--timeout" in devex_mk and "--idle-timeout" in devex_mk
+        assert "night-audit:" not in devex_mk and "om-agy:" not in devex_mk
+        assert "session:" not in qa_mk and "patch:" not in qa_mk and "rollback:" not in qa_mk
         assert "agy-inv:" not in root_mk and "agy-run:" not in root_mk and "DEFAULT_AGY_INV_MODEL ?= gemini-4-neon-high" in root_mk and "DEFAULT_AGY_RUN_MODEL ?= gemini-4-neon-medium" in root_mk
         assert AGY_RUN_DEFAULT_MODEL == DEFAULT_AGY_INV_MODEL == "gemini-4-neon-high" and DEFAULT_AGY_RUN_MODEL == "gemini-4-neon-medium"
         assert DEFAULT_IDLE_TIMEOUT == 1800.0 and DEFAULT_MAX_TIMEOUT == 14400.0
@@ -56,6 +50,8 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
         assert resolve_model_and_effort("gemini-4-argon-medium") == ("gemini-4-argon-medium", "medium")
         assert resolve_model_and_effort("argon-high") == ("gemini-4-argon-high", "high") and resolve_model_and_effort("neon-xhigh") == ("gemini-4-neon-xhigh", "xhigh")
         assert resolve_phase_models() == ("gemini-4-neon-high", "high", "gemini-4-neon-medium", "medium")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\] Invalid effort level"):
+            AgySettingsMixin.resolve_model_and_effort("gemini-4-neon-high", "ultra")
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("AGY_TIMEOUT", None); os.environ.pop("AGY_IDLE_TIMEOUT", None)
             assert resolve_max_timeout() == 14400.0 and resolve_max_timeout(5400.0) == 5400.0
@@ -151,16 +147,16 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
         finally:
             os.close(m_fd2); proc2.terminate(); proc2.wait(timeout=2.0)
         bg_dock = "● Edited prompt_initio.txt\n>\n  ● [15:15:11] make etl... running\n? for shortcuts\nGemini 4 Argon · high · 1 task(s) · /tasks\n"
-        assert not NightPtyFilterMixin.is_turn_or_prompt_ready(bg_dock, 5.0)
+        assert not AgyPtyFilterMixin.is_turn_or_prompt_ready(bg_dock, 5.0)
         partial_redraw = bg_dock + "○ Thought for 4m 0s (Generating SQL and Loading CSV)\n● Ran mkdir -p tmp\n>\n────────────\n? for shortcuts\n"
-        assert NightPtyFilterMixin.has_active_background_or_child_task(partial_redraw) is True
-        assert NightPtyFilterMixin.is_turn_or_prompt_ready(partial_redraw, 12.0) is False
+        assert AgyPtyFilterMixin.has_active_background_or_child_task(partial_redraw) is True
+        assert AgyPtyFilterMixin.is_turn_or_prompt_ready(partial_redraw, 12.0) is False
         done_dock = partial_redraw + "● Ran make etl\n>\n? for shortcuts\nGemini 4 Argon · high\n"
-        assert NightPtyFilterMixin.has_active_background_or_child_task(done_dock) is False
-        assert NightPtyFilterMixin.is_turn_or_prompt_ready(done_dock, 15.0) is True
+        assert AgyPtyFilterMixin.has_active_background_or_child_task(done_dock) is False
+        assert AgyPtyFilterMixin.is_turn_or_prompt_ready(done_dock, 15.0) is True
         thought_after_sc = ">\n? for shortcuts\n○ Thought for 15s (Working on SQL, Loading CSV and Generating report)\n>\nGemini 4 Argon · high\n"
-        assert NightPtyFilterMixin.is_turn_or_prompt_ready(thought_after_sc, 5.0) is True
-        assert NightPtyFilterMixin.is_turn_or_prompt_ready("? for shortcuts\n⣽ Generating...\n", 5.0) is False
+        assert AgyPtyFilterMixin.is_turn_or_prompt_ready(thought_after_sc, 5.0) is True
+        assert AgyPtyFilterMixin.is_turn_or_prompt_ready("? for shortcuts\n⣽ Generating...\n", 5.0) is False
         run_log_p = sim_root / "tmp/agy_logs/run_deliverable.thinking.log"
         run_log_p.write_text("=== [PROMPT CONSOLIDÉ ENVOYÉ] ===\n=== RAPPORT DE CLÔTURE ===\n=================================\n● Ran pytest\n", encoding="utf-8")
         assert _is_mission_deliverable_ready("run", "om_test", sim_root, ver, run_log_p, session_start_epoch) is False
