@@ -1,5 +1,5 @@
 # core/utils/execution/exec_valhalla_cache.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from datetime import datetime, timezone
 import hashlib
@@ -81,6 +81,7 @@ def resolve_valhalla_cache_paths(config: Dict[str, Any]) -> Dict[str, Any]:
         "edges_res11_path": cache_dir / "edges_res11_cache.parquet",
         "macro_edges_res9_path": cache_dir / "macro_edges_res9_cache.parquet",
         "transit_probes_res9_path": cache_dir / "transit_probes_res9_cache.parquet",
+        "isochrones_res9_path": cache_dir / "valhalla_isochrones_res9.parquet",
     }
 
 

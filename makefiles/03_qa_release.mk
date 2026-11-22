@@ -1,5 +1,5 @@
 # makefiles/03_qa_release.mk
-# VERSION ID: 21
+# VERSION ID: 22
 
 tree ?= 0
 
@@ -21,6 +21,7 @@ help:
 	@echo "  make fetch-overture           : Fetch Overture Maps Data Lake Parquets ([dataset=...] [lean=1] [all=1])"
 	@echo "  make audit-overture           : Audit raw Overture Data Lake schemas & samples ([release=...] [dataset=...] [samples=...])"
 	@echo "  make prep-transit             : Build multi-operator GTFS Transit Baseline (tools/build_transit_baseline.py)"
+	@echo "  make build-valhalla-isochrones: Build offline Valhalla H3 Res 9 isochrones ([toi=...] [modes=...] [origins=...])"
 	@echo "  make agy-inv om=... draft=... : Run PTY AGY investigation ([inv_model=gemini-4-neon-high] [model=...] [effort=...])"
 	@echo "  make agy-run om=...           : Run PTY AGY in-place execution & QA ([run_model=gemini-4-neon-medium] [model=...] [effort=...])"
 	@echo "  make agy-tail / make agy-stop : Tail live PTY AGY log or terminate active background AGY session"

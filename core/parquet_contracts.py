@@ -1,5 +1,5 @@
 # core/parquet_contracts.py
-# VERSION ID: 52
+# VERSION ID: 53
 
 import csv
 from pathlib import Path
@@ -177,6 +177,10 @@ class ParquetContractValidator:
     @classmethod
     def get_valhalla_transit_probes_res9_cache_contract(cls) -> Dict[str, str]:
         return cls._get_contract("valhalla_transit_probes_res9_cache")
+
+    @classmethod
+    def get_valhalla_isochrones_res9_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("valhalla_isochrones_res9")
 
     @classmethod
     def get_semantic_dim_pairs(cls) -> Dict[str, Tuple[str, str]]:

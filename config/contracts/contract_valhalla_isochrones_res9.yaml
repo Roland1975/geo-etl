@@ -1,0 +1,28 @@
+# config/contracts/contract_valhalla_isochrones_res9.yaml
+# VERSION ID: 01
+document:
+  title: "GeoParquet Data Contract - Offline Valhalla Isochrones H3 Res 9 (Parquet ZSTD)"
+  description: "Contrat SSOT de la table Parquet ZSTD plate 1NF des isochrones Valhalla pré-calculés hors-ligne au grain H3 Res 9 (origin_res=9 pour pedestrian/bicycle/transit, origin_res=8 pour auto), persistée sous data/in/valhalla_cache/<graph_fingerprint>/valhalla_isochrones_res9.parquet [REG-VAL-12] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
+
+contracts:
+  - contract_id: "valhalla_isochrones_res9"
+    executor: "tools.build_valhalla_isochrones"
+    theme: "valhalla_cache"
+    type: "valhalla_isochrones_res9"
+    file_pattern: "valhalla_cache/valhalla_isochrones_res9.parquet"
+    metadata:
+      target_crs: "None"
+      geometry: "None (Tabular 100% Flat Parquet ZSTD Offline Valhalla H3 Res 9 Isochrones)"
+      cardinality: "1:1 per (origin_h3, origin_res, target_res9, mode) sorted Z-Order (ORDER BY mode ASC, origin_h3 ASC, target_res9 ASC)"
+      compression: "ZSTD"
+    columns:
+      - name: "origin_h3"
+        type: "BIGINT"
+      - name: "origin_res"
+        type: "SMALLINT"
+      - name: "target_res9"
+        type: "BIGINT"
+      - name: "mode"
+        type: "VARCHAR"
+      - name: "min_contour_min"
+        type: "SMALLINT"

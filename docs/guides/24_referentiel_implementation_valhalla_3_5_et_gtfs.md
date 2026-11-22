@@ -1,5 +1,5 @@
 # docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md
-# VERSION ID: 01
+# VERSION ID: 02
 
 # Guide 24 — Référentiel d'Implémentation Valhalla 3.5.1, GTFS Multi-Opérateurs & Précision Spatiale H3 (`v1.59`)
 
@@ -134,9 +134,12 @@ curl -s -X POST http://valhalla:8002/isochrone \
 curl -s -X POST http://valhalla:8002/sources_to_targets \
   -H "Content-Type: application/json" \
   -d '{"sources":[{"lat":50.8456,"lon":4.3571}],"targets":[{"lat":50.8467,"lon":4.3525}],"costing":"bicycle"}'
+
+# 7. Pré-calcul offline des isochrones Valhalla H3 Res 9 (4 modes, polyfill spawn, ZSTD Z-Order [REG-VAL-12])
+make build-valhalla-isochrones toi=brussels
 ```
 
-### 4.2. Table de Correspondance SSOT (`REG_VAL_05` à `REG_VAL_10`)
+### 4.2. Table de Correspondance SSOT (`REG_VAL_05` à `REG_VAL_12`)
 
 | Règle SSOT | Fichier Spec (`docs/v1.59/yaml/specs/reg/`) | Périmètre Principal | Test Unitaire Lié (`tests/reg/valhalla/`) |
 | :--- | :--- | :--- | :--- |
@@ -146,3 +149,5 @@ curl -s -X POST http://valhalla:8002/sources_to_targets \
 | **`[REG-VAL-08]`** | `REG_VAL_08.yaml` | Partitionnement `routing_stratum` (`STRATUM_0..3`) et calibration belge des quotas | `test_REG_VAL_08_routing_stratum_and_be_calibration.py` |
 | **`[REG-VAL-09]`** | `REG_VAL_09.yaml` | Élagage euclidien modal (`max_*_euclid_m`), mutualisation `(h3_res7, mode)`, `eff_src_step`, `allowed_tgts` | `test_REG_VAL_09_modal_bounds_and_coalescing.py` |
 | **`[REG-VAL-10]`** | `REG_VAL_10.yaml` | Ordre canonique `build-valhalla`, patch `/tmp/vbt` (`-4789`), nettoyage `0x4004`, limites API `3.5.1` | `test_REG_VAL_10_valhalla_gtfs_invariants.py` |
+| **`[REG-VAL-11]`** | `REG_VAL_11.yaml` | Cache incrémental Parquet ZSTD (`edges_res11`, `macro_edges_res9`, `transit_probes_res9`), negative caching `-1` | `test_REG_VAL_11_valhalla_incremental_cache.py` |
+| **`[REG-VAL-12]`** | `REG_VAL_12.yaml` | Générateur offline d'isochrones `H3 Res 9` (`make build-valhalla-isochrones`), polyfill `spawn`, Z-Order & garde GTFS | `test_REG_VAL_12_valhalla_isochrones_offline_res9.py` |

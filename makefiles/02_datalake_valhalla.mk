@@ -1,7 +1,7 @@
 # makefiles/02_datalake_valhalla.mk
-# VERSION ID: 07
+# VERSION ID: 08
 
-.PHONY: fetch-overture audit-overture prep-transit check-valhalla prune-valhalla-cache clean-valhalla build-config build-support build-tiles build-extract build-transit build-extract-transit build-valhalla start-valhalla
+.PHONY: fetch-overture audit-overture prep-transit check-valhalla build-valhalla-isochrones prune-valhalla-cache clean-valhalla build-config build-support build-tiles build-extract build-transit build-extract-transit build-valhalla start-valhalla
 
 fetch-overture:
 	@echo "=================================================="
@@ -38,6 +38,17 @@ check-valhalla:
 	@echo "=================================================="
 	@$(EXEC_PY) tools/build_transit_baseline.py --check-valhalla
 	@echo "✅ Valhalla prerequisites & multimodal GTFS probes OK on valhalla and valhalla-2."
+
+build-valhalla-isochrones:
+	@echo "=================================================="
+	@echo "🗺️ BUILDING OFFLINE VALHALLA ISOCHRONES H3 RES 9 [REG-VAL-12]..."
+	@echo "=================================================="
+	@CMD="python tools/build_valhalla_isochrones.py"; \
+	if [ -n "$(toi)" ]; then CMD="$$CMD --toi \"$(toi)\""; fi; \
+	if [ -n "$(modes)" ]; then CMD="$$CMD --modes \"$(modes)\""; fi; \
+	if [ -n "$(origins)" ]; then CMD="$$CMD --origins-parquet \"$(origins)\""; fi; \
+	$(EXEC_SH) "$$CMD"
+	@echo "✅ Offline Valhalla H3 Res 9 isochrones built and validated."
 
 prune-valhalla-cache:
 	@echo "=================================================="

@@ -1,0 +1,157 @@
+# tests/reg/valhalla/test_REG_VAL_12_valhalla_isochrones_offline_res9.py
+# VERSION ID: 01
+
+import json
+from pathlib import Path
+from typing import Any, Dict, List
+from unittest.mock import MagicMock, patch
+import h3.api.basic_int as h3_int
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+import shapely.geometry
+import yaml
+
+from config.settings import load_config
+from core.parquet_contracts import ParquetContractValidator
+from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths, write_valhalla_cache_manifest
+from tests.base_test import BaseValhallaTest
+from tools.build_valhalla_isochrones import ValhallaIsochronesTool
+
+
+class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
+    """[REG-VAL-12], [REG-VAL-10] & [GLOBAL-ARC-50] End-to-end validation of offline H3 Res 9 isochrone generator."""
+
+    def test_REG_VAL_12_offline_isochrones_res9_pipeline_and_contract(self) -> None:
+        prod_cfg = load_config(apply_override=False)
+        profs = prod_cfg["global.valhalla_isochrone_profiles"]
+        assert [p["mode"] for p in profs] == ["pedestrian", "bicycle", "transit", "auto"]
+        for p in profs:
+            assert 1 <= len(p["contours"]) <= 4
+        assert [p["contours"] for p in profs] == [[5, 10, 15], [5, 10, 15, 20], [15, 30, 45], [5, 10, 15]]
+        assert {p["mode"]: p["origin_res"] for p in profs} == {"pedestrian": 9, "bicycle": 9, "transit": 9, "auto": 8}
+        assert len(prod_cfg["global.routing_profiles"]) == 9
+        assert all(p["mode"] != "transit" and p["contour"] <= 15 for p in prod_cfg["global.routing_profiles"])
+
+        assert "build-valhalla-isochrones:" in Path("makefiles/02_datalake_valhalla.mk").read_text(encoding="utf-8")
+        spec_p = Path("docs/v1.59/yaml/specs/reg/REG_VAL_12.yaml")
+        spec_lines = spec_p.read_text(encoding="utf-8").splitlines()
+        assert len(spec_lines) <= 45
+        spec_entry = yaml.safe_load("\n".join(spec_lines))["specifications"][0]
+        assert spec_entry["id"] == "REG-VAL-12"
+        assert set(spec_entry.keys()) == {"id", "perimeters", "title", "description", "implementation", "test_binding"}
+
+        tiles_dir = self.tmp_path / "valhalla_tiles"
+        tiles_dir.mkdir(parents=True, exist_ok=True)
+        tiles_tar = tiles_dir / "valhalla_tiles.tar"
+        tiles_tar.write_bytes(b"ISO_MOCK_TILES_V1" * 64)
+        (tiles_dir / "valhalla.json").write_text('{"service_limits":{"isochrone":{"max_contours":4}}}', encoding="utf-8")
+
+        cfg: Dict[str, Any] = dict(self.config)
+        cfg["global.valhalla_tiles_tar_path"] = tiles_tar.as_posix()
+        cfg["global.valhalla_cache_dir"] = (self.tmp_path / "valhalla_cache").as_posix()
+        cfg["global.toi_mini_iso"] = [4.3550, 50.8120, 4.3575, 50.8135]
+        cfg["global.valhalla_isochrone_http_workers"] = 2
+        cfg["global.valhalla_isochrone_polyfill_workers"] = 2
+        cfg["global.valhalla_isochrone_chunk_size"] = 8
+
+        cache_info = resolve_valhalla_cache_paths(cfg)
+        assert cache_info["isochrones_res9_path"].name == "valhalla_isochrones_res9.parquet"
+        write_valhalla_cache_manifest(cache_info, {"edges_res11_cache": {"rows": 12345}})
+
+        tool = ValhallaIsochronesTool(config=cfg)
+        with patch(
+            "tools.build_valhalla_isochrones.TransitBaselineTool.check_valhalla_multimodal_health",
+            side_effect=RuntimeError("[REG-VAL-06] Valhalla unhealthy"),
+        ):
+            with pytest.raises(RuntimeError, match="REG-VAL-06"):
+                tool.execute(toi_override="mini_iso", skip_health_check=False, config_override=cfg)
+
+        def _fake_iso_post(url: str, json: Dict[str, Any], timeout: int = 30) -> MagicMock:  # noqa: A002
+            loc = json["locations"][0]
+            lon, lat = float(loc["lon"]), float(loc["lat"])
+            costing = str(json["costing"])
+            scale = {"pedestrian": 0.0008, "bicycle": 0.0018, "multimodal": 0.0035, "auto": 0.0040}[costing]
+            feats: List[Dict[str, Any]] = []
+            for idx_c, c_obj in enumerate(json["contours"]):
+                c_min = int(c_obj["time"])
+                r = scale * (idx_c + 1)
+                poly = shapely.geometry.box(lon - r, lat - r, lon + r, lat + r)
+                feats.append({"type": "Feature", "properties": {"contour": c_min}, "geometry": shapely.geometry.mapping(poly)})
+            return MagicMock(status_code=200, json=lambda f=feats: {"type": "FeatureCollection", "features": f})
+
+        with patch("requests.Session.post", side_effect=_fake_iso_post):
+            res = tool.execute(toi_override="mini_iso", skip_health_check=True, config_override=cfg)
+
+        out_path: Path = res["output_path"]
+        assert out_path.is_file()
+        assert set(res["mode_stats"].keys()) == {"auto", "bicycle", "pedestrian", "transit"}
+        assert res["transit_vs_pedestrian_ratio"] is not None and res["transit_vs_pedestrian_ratio"] > 1.0
+
+        contract = ParquetContractValidator.get_valhalla_isochrones_res9_contract()
+        assert ParquetContractValidator.validate_file(
+            self.db, out_path, contract, require_misc=False, rule_tag="[REG-VAL-12]"
+        )
+
+        dup_cnt = self.db.execute(
+            f"SELECT COUNT(*) - COUNT(DISTINCT (origin_h3, origin_res, target_res9, mode)) "
+            f"FROM read_parquet('{out_path.as_posix()}')"
+        ).fetchone()
+        assert dup_cnt is not None and dup_cnt[0] == 0
+
+        ped_origins = self.db.execute(
+            f"SELECT DISTINCT origin_h3 FROM read_parquet('{out_path.as_posix()}') WHERE mode = 'pedestrian'"
+        ).fetchall()
+        assert len(ped_origins) > 0
+        for (o_r9,) in ped_origins:
+            self_row = self.db.execute(
+                f"SELECT min_contour_min FROM read_parquet('{out_path.as_posix()}') "
+                f"WHERE mode = 'pedestrian' AND origin_h3 = {o_r9} AND target_res9 = {o_r9}"
+            ).fetchone()
+            assert self_row is not None and self_row[0] == 5
+
+        auto_origins = self.db.execute(
+            f"SELECT DISTINCT origin_h3 FROM read_parquet('{out_path.as_posix()}') WHERE mode = 'auto'"
+        ).fetchall()
+        assert len(auto_origins) > 0
+        for (o_r8,) in auto_origins:
+            expected_children = {int(c) for c in h3_int.cell_to_children(int(o_r8), 9)}
+            found_children = {
+                int(r[0])
+                for r in self.db.execute(
+                    f"SELECT target_res9 FROM read_parquet('{out_path.as_posix()}') "
+                    f"WHERE mode = 'auto' AND origin_h3 = {o_r8} AND min_contour_min = 5"
+                ).fetchall()
+            }
+            assert expected_children.issubset(found_children)
+
+        manifest_doc = json.loads(cache_info["manifest_path"].read_text(encoding="utf-8"))
+        assert "edges_res11_cache" in manifest_doc["tables"]
+        assert "valhalla_isochrones_res9" in manifest_doc["tables"]
+        assert manifest_doc["tables"]["valhalla_isochrones_res9"]["toi"] == "mini_iso"
+
+        with patch("requests.Session.post", side_effect=_fake_iso_post):
+            res_partial = tool.execute(
+                toi_override="mini_iso", modes_override="pedestrian", skip_health_check=True, config_override=cfg
+            )
+        assert set(res_partial["mode_stats"].keys()) == {"auto", "bicycle", "pedestrian", "transit"}
+
+        with pytest.raises(RuntimeError, match="REG-VAL-10"):
+            tool.verify_multimodal_gtfs_coverage({
+                "pedestrian": {"origins": 10, "avg_targets_per_origin": 40.0},
+                "transit": {"origins": 10, "avg_targets_per_origin": 35.0},
+            })
+
+        bad_pq = self.tmp_path / "unsorted_iso.parquet"
+        bad_tbl = pa.Table.from_pydict({
+            "origin_h3": pa.array([int(ped_origins[0][0]), int(ped_origins[0][0])], type=pa.int64()),
+            "origin_res": pa.array([9, 9], type=pa.int16()),
+            "target_res9": pa.array([int(ped_origins[0][0]), int(ped_origins[0][0])], type=pa.int64()),
+            "mode": pa.array(["transit", "auto"], type=pa.string()),
+            "min_contour_min": pa.array([15, 5], type=pa.int16()),
+        })
+        pq.write_table(bad_tbl, bad_pq.as_posix(), compression="zstd")
+        with pytest.raises(ValueError, match="GLOBAL-ARC-50"):
+            ParquetContractValidator.validate_file(
+                self.db, bad_pq, contract, require_misc=False, rule_tag="[REG-VAL-12]"
+            )

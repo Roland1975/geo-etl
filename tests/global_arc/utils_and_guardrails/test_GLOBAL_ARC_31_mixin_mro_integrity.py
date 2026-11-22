@@ -1,5 +1,5 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py
-# VERSION ID: 17
+# VERSION ID: 18
 
 import ast
 from pathlib import Path
@@ -32,6 +32,7 @@ from tools.audit_workspace import AuditWorkspaceTool
 from tools.base_tool import BaseCLITool
 from tools.batch_scheduler import BatchSchedulerTool
 from tools.build_transit_baseline import TransitBaselineTool
+from tools.build_valhalla_isochrones import ValhallaIsochronesTool
 from tools.export_codebase import ExportCodebaseTool
 from tools.export_validate import ExportValidateTool
 from tools.generate_docs import GenerateDocsTool
@@ -110,8 +111,8 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
 
         for tool_cls in (
             AuditFractalTool, AuditOvertureTool, AuditWorkspaceTool, BatchSchedulerTool,
-            TransitBaselineTool, ExportCodebaseTool, ExportValidateTool, GenerateDocsTool,
-            NightAuditorTool, RunPatchesTool, SyncHeadersTool, ToggleAliasesTool,
+            TransitBaselineTool, ValhallaIsochronesTool, ExportCodebaseTool, ExportValidateTool,
+            GenerateDocsTool, NightAuditorTool, RunPatchesTool, SyncHeadersTool, ToggleAliasesTool,
         ):
             assert issubclass(tool_cls, BaseCLITool) and len(tool_cls.__mro__) >= 3
 

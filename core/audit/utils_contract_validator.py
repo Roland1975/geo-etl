@@ -1,5 +1,5 @@
 # core/audit/utils_contract_validator.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 import logging
 from pathlib import Path
@@ -29,6 +29,7 @@ def _verify_z_order_sorting(
     is_div_bridge: bool,
     is_res12: bool = False,
     z_order_col: str = "",
+    is_iso_res9: bool = False,
 ) -> None:
     if is_flat_h3:
         unsorted = conn.execute(
@@ -74,6 +75,20 @@ def _verify_z_order_sorting(
                 f"not ordered by (h3_cell, hierarchy_level, division_id).",
                 ValueError,
             )
+    if is_iso_res9:
+        uiso = conn.execute(
+            f"SELECT COUNT(*) FROM (SELECT mode, origin_h3, target_res9, "
+            f"LAG(mode) OVER () AS pm, LAG(origin_h3) OVER () AS po, "
+            f"LAG(target_res9) OVER () AS pt FROM read_parquet('{str_path}')) "
+            f"WHERE pm > mode OR (pm = mode AND po > origin_h3) "
+            f"OR (pm = mode AND po = origin_h3 AND pt > target_res9)"
+        ).fetchone()
+        if uiso and uiso[0] > 0:
+            _raise_contract_error(
+                f"[GLOBAL-ARC-50] Z-Order Sorting Violation in {fname}: "
+                f"not ordered by (mode, origin_h3, target_res9).",
+                ValueError,
+            )
 
 
 def validate_parquet_file_contract(
@@ -95,10 +110,12 @@ def validate_parquet_file_contract(
         is_wide_res11 = "h3_res11" in expected_contract and "h3_res12" not in expected_contract
         is_res12 = "h3_res12" in expected_contract and "entity_role" not in expected_contract
         is_div_bridge = "h3_cell" in expected_contract and "hierarchy_level" in expected_contract
+        is_iso_res9 = "origin_h3" in expected_contract and "target_res9" in expected_contract
         is_prep_flat = any(
             k in expected_contract
             for k in (
                 "origin_res11",
+                "origin_h3",
                 "target_res11",
                 "target_node_id",
                 "parent_res9",
@@ -163,7 +180,7 @@ def validate_parquet_file_contract(
             _raise_contract_error(f"{rule_tag} Contract Violation: 'misc' missing in {fname}")
         if not is_empty:
             _verify_z_order_sorting(
-                conn, str_path, fname, "isochrone_h3_cell" in expected_contract, is_wide_res11, is_div_bridge, is_res12, z_order_col
+                conn, str_path, fname, "isochrone_h3_cell" in expected_contract, is_wide_res11, is_div_bridge, is_res12, z_order_col, is_iso_res9
             )
         return True
     except duckdb.Error as e:
