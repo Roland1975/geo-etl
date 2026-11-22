@@ -1,5 +1,5 @@
 # tests/global_arc/time_capsule/test_GLOBAL_ARC_04_strict_enforcement.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 from pathlib import Path
 import re
@@ -54,14 +54,14 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert "ingest_overture_transit.override.transit_route" in audit_txt
 
         guide_files = sorted(Path("docs/guides").glob("*.md"))
-        assert 7 <= len(guide_files) <= 23, f"Expected between 7 and 23 guides, found {len(guide_files)}"
+        assert 7 <= len(guide_files) <= 24, f"Expected between 7 and 24 guides, found {len(guide_files)}"
         assert [int(g.name[:2]) for g in guide_files] == list(range(1, len(guide_files) + 1))
 
         html_dir = run_dir / "html"
         for expected_html in self.EXPECTED_HTML_FILES:
             assert (html_dir / expected_html).exists(), f"Missing {expected_html} in Time Capsule html/"
         for g in guide_files:
-            assert re.match(r"^(0[1-9]|1[0-9]|2[0-3])_[a-z0-9_]+\.md$", g.name), f"Invalid guide name: {g.name}"
+            assert re.match(r"^(0[1-9]|1[0-9]|2[0-4])_[a-z0-9_]+\.md$", g.name), f"Invalid guide name: {g.name}"
             assert (html_dir / f"{g.stem}.html").exists(), f"Missing HTML for {g.name}"
             assert (run_dir / "md" / g.name).exists(), f"Missing frozen Markdown for {g.name}"
 

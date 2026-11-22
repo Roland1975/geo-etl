@@ -1,5 +1,5 @@
 # docs/v1.59/yaml/pipeline/probe_regional_macro_routes.yaml
-# VERSION ID: 07
+# VERSION ID: 08
 document:
   title: "GEO ETL Pipeline - Probe Regional Macro Routes & Multimodal Hub Res 9"
   description: "Routage K-NN régional piloté par quota_group_slug, knn_quota et knn_safety_margin de routing_tuples_cfg.csv depuis les ancres parentes parent_res9 vers les catégories macro avec sélection K-NN par centroïde de block_res8 sur grille entière (gx, gy), élagage modal doux (max_walk_euclid_m, max_bike_euclid_m), mutualisation des lots h3_res7, déduplication régionale des sondes POST /route (costing='multimodal' dépendant directement de la compilation canonique Niveau 2/3 GTFS dans valhalla_tiles.tar à 225 tuiles, avec repli SQL sur tt_transit_hub_s si HTTP 400) par block_res8, HASH JOIN stop_access sur tuiles de 3 km et flush Parquet bufférisé (chunk_flush_min_rows) [REG-VAL-05] [REG-VAL-06] [REG-VAL-07] [REG-VAL-08] [REG-VAL-10] [GLOBAL-ARC-10] [GLOBAL-ARC-23] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-39] [GLOBAL-ARC-43] [GLOBAL-ARC-44] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
@@ -32,10 +32,10 @@ steps:
         description: "Timeout HTTP en secondes (30 s) par requête /sources_to_targets ou /route."
       - key: "probe_regional_macro_routes.valhalla_matrix_src_chunk"
         tag: "[REG-VAL-05]"
-        description: "Taille maximale de lot de parents Res 9 (50) par requête matricielle."
+        description: "Taille maximale de lot de parents Res 9 (40) par requête matricielle."
       - key: "probe_regional_macro_routes.valhalla_matrix_tgt_chunk"
         tag: "[REG-VAL-05]"
-        description: "Taille maximale de lot de cibles macro (100) par requête matricielle."
+        description: "Taille maximale de lot de cibles macro (60) par requête matricielle."
       - key: "probe_regional_macro_routes.central_hub_lat"
         tag: "[REG-VAL-05]"
         description: "Latitude WGS84 du hub central de référence (Bruxelles-Central : 50.8456)."
