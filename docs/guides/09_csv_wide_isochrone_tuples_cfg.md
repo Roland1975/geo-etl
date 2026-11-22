@@ -1,5 +1,5 @@
 # docs/guides/09_csv_wide_isochrone_tuples_cfg.md
-# VERSION ID: 01
+# VERSION ID: 02
 
 # Guide 09 — Anatomie Exhaustive de `config/csv/wide_isochrone_tuples_cfg.csv` (`795` Tuples, `20` Colonnes)
 
@@ -13,8 +13,8 @@ Ce guide documente l'intégralité du contrat paramétrique **`config/csv/wide_i
 - **Chemin SSOT** : `config/csv/wide_isochrone_tuples_cfg.csv` (`# VERSION ID: 07`).
 - **Dimensions physiques** : `818` lignes physiques = `2` lignes d'en-tête (`# config/csv/wide_isochrone_tuples_cfg.csv` + `# VERSION ID: 07`) + `20` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`795` lignes de données** $\times$ **`20` colonnes** (`col[0]` à `col[19]`).
 - **Clé primaire (`col[0]`)** : `tuple_slug` (`795` clés uniques en **bijection stricte `1:1`** avec `config/csv/routing_tuples_cfg.csv`).
-- **Clé `.ini` associée** : `build_wide_feature_table_res12.wide_isochrone_tuples_cfg_csv` dans `config/ini/build_wide_feature_table_res12.ini` (accompagnée de `min_footprint_pct = 1.0` et `z_order_window_size = 50000`).
-- **Étape DAG consommatrice** : étape `52` (`build_wide_feature_table_res12`), orchestrée par `BuildWideFeatureTableRes12Executor` (`executors/exec_build_wide_feature_table_res12.py`), `WideFeatureTableRes12Processor` (`core/logic_build_wide_feature_table_res12.py`), `WideRes12TuplesMixin` (`core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py`), `WideRes12MatrixMixin` (`core/mixins/build_wide_feature_table_res12/mixin_wide_res12_matrix.py`) et les 3 micro-SQL `01_selected_tuples_and_spine.sql`, `02_reachable_counts.sql`, `03_window_reachability.sql`.
+- **Clé `.ini` associée** : `build_wide_feature_table_res12.wide_isochrone_tuples_cfg_csv` dans `config/ini/build_wide_feature_table_res12.ini` (accompagnée de `min_footprint_pct = 2.0`, `z_order_window_size = 25000` et `use_isochrones_res9_mask = True`).
+- **Étape DAG consommatrice** : étape `52` (`build_wide_feature_table_res12`), orchestrée par `BuildWideFeatureTableRes12Executor` (`executors/exec_build_wide_feature_table_res12.py`), `WideFeatureTableRes12Processor` (`core/logic_build_wide_feature_table_res12.py`), `WideRes12TuplesMixin` (`core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py`), `WideRes12MatrixMixin` (`core/mixins/build_wide_feature_table_res12/mixin_wide_res12_matrix.py`) et les `5` micro-SQL `01_selected_tuples_and_spine.sql`, `02_reachable_counts.sql`, `03_window_reachability.sql` (mode repli fenêtré sur `res12_tt_edges.parquet`), `04_prepare_res9_targets.sql` et `05_res9_isochrone_reachability.sql` (chemin primaire `K = ∞` & vrai `transit` GTFS sur le masque offline `valhalla_isochrones_res9.parquet`, `[REG-VAL-12]`).
 - **Contrats YAML cibles (`config/contracts/contract_build_wide_feature_table_res12.yaml`)** :
   1. `wide_feature_bool_res12.parquet` : `9` colonnes d'épine dorsale statiques (`h3_res12`, `h3_res9`, `origin_res11`, `street_fr`, `road_class`, `has_bosa_address`, `has_building_3d`, `has_poi`, `has_transit_stop`) + colonnes dynamiques `BOOLEAN` (`has_<tuple_slug>` et `has_<slug_or_macro>_<c>m_<mode>`) ;
   2. `wide_feature_count_res12.parquet` : `12` colonnes d'épine dorsale statiques (`h3_res12`, `h3_res9`, `origin_res11`, `street_fr`, `road_class`, `bosa_address_count`, `residential_units_est`, `building_3d_count`, `poi_total_count`, `commercial_poi_count`, `transit_stop_count`, `green_canopy_count`) + colonnes dynamiques `INTEGER` (`<tuple_slug>_local_count` et `<slug_or_macro>_<c>m_<mode>_count`).
@@ -50,7 +50,7 @@ Le pipeline garantit qu'aucune colonne dynamique uniformément nulle (`0` ou `FA
 2. **Barrière 2 — Qualification SQL par Présence Effective & Seuil d'Empreinte `min_footprint_pct`** (`01_selected_tuples_and_spine.sql:44-50, 76-78`) :
    - `emit_local_col` est ramené à `FALSE` si `s.local_cnt = 0` (aucune entité snappée sur le TOI) ;
    - `emit_individual_iso_cols` est ramené à `FALSE` si le `tuple_slug` ne possède aucune ancre routée dans `routed_slugs` (`targets_0d/1d/2d`) ;
-   - Un tuple individuel n'est retenu dans `qualifying_indiv` que s'il possède au moins une émission active (`emit_local_col OR emit_individual_iso_cols`) **et** que son empreinte spatiale `Res 9` vérifie `footprint_pct >= eff_min_pct` (où `eff_min_pct` vaut `min_footprint_pct = 1.0%` par défaut, ou `0.0%` pour les `28` tuples prioritaires ayant `min_footprint_pct_override = 0.0`).
+   - Un tuple individuel n'est retenu dans `qualifying_indiv` que s'il possède au moins une émission active (`emit_local_col OR emit_individual_iso_cols`) **et** que son empreinte spatiale `Res 9` vérifie `footprint_pct >= eff_min_pct` (où `eff_min_pct` vaut `min_footprint_pct = 2.0%` par défaut, ou `0.0%` pour les `28` tuples prioritaires ayant `min_footprint_pct_override = 0.0`).
 3. **Barrière 3 — Élagage Vectoriel NumPy Zero-Copy avant Assemblage PyArrow** (`WideRes12MatrixMixin._assemble_wide_res12_arrow_tables()` dans `mixin_wide_res12_matrix.py:124-156`) :
    - Avant d'ajouter un vecteur `local_mat[:, s_idx]` ou `cnt_mat[:, s_idx]` au dictionnaire de colonnes PyArrow, Python évalue `if int(np.any(cnt_vec > 0)) > 0:`. Tout vecteur identiquement nul sur le TOI est éliminé à la volée, garantissant **`DEAD_ZERO_COL = 0`** dans la sonde d'audit `PROBE_DEAD_OR_SATURATED_COLUMNS`.
 
@@ -73,7 +73,7 @@ Le pipeline garantit qu'aucune colonne dynamique uniformément nulle (`0` ou `FA
 | `col[10]` | `macro_feature_group` | `VARCHAR` | `10` | `NONE` (`270`), `macro_cat_restaurant_all` (`148`), `macro_cat_quarter_commercial` (`117`), `macro_cat_healthcare` (`75`), `macro_cat_park` (`59`), `macro_cat_education` (`54`), `macro_cat_grocery` (`29`), `macro_cat_urban_core` (`23`), `macro_cat_public_transit` (`11`), `macro_cat_highway_access` (`9`). | Rattache `525` tuples aux `9` macro-catégories consolidées `macro_cat_*`. |
 | `col[11]` | `gravity_group` | `VARCHAR` | `2` | `NONE` (`791`), `food_walk` (`4` : `poi_restaurant__restaurant`, `poi_food_and_beverage_store__grocery_store`, `poi_casual_eatery__bakery`, `poi_convenience_store__convenience_store`). | Identifie les 4 piliers alimentaires piétons de proximité quotidienne. |
 | `col[12]` | `dedup_rule_enum` | `VARCHAR` | `2` | `DISTINCT_ENTITY_ID` (`778`), `NONE` (`17` : exactement les `17` tuples `geom_family = DROP` de `routing_tuples_cfg.csv`). | Règle anti-double-comptage par `entity_idx` sur les polygones multi-entrées et segments routiers (`03_window_reachability.sql`). |
-| `col[13]` | `min_footprint_pct_override` | `DOUBLE` | `2` | `-1.0` (`767` : utilise la clé `.ini` `min_footprint_pct = 1.0`), `0.0` (`28` : force le seuil d'empreinte à `0.0%`). | Exonère les `28` tuples régaliens/structurants du seuil de couverture territoriale `Res 9` de `1.0%`. |
+| `col[13]` | `min_footprint_pct_override` | `DOUBLE` | `2` | `-1.0` (`767` : utilise la clé `.ini` `min_footprint_pct = 2.0`), `0.0` (`28` : force le seuil d'empreinte à `0.0%`). | Exonère les `28` tuples régaliens/structurants du seuil de couverture territoriale `Res 9` de `2.0%`. |
 | `col[14]` | `walk_contours_min_m` | `VARCHAR` | `3` | `OFF` (`430`), `5:400\|10:800\|15:1200` (`362`), `5:400\|10:800` (`3` : `stop_stib__stop_bus`, `stop_de_lijn__stop_bus`, `stop_tec__stop_bus`). | Paires bi-bornées `<min>:<max_dist_m>` pour le mode `walk` (`pedestrian`). |
 | `col[15]` | `bike_contours_min_m` | `VARCHAR` | `5` | `OFF` (`433`), `5:1250\|10:2500` (`349`), `5:1500\|10:3000\|15:4500` (`9` : `stop_sncb__stop_rail`, `lu_transportation__railway`, `3` `hospital`, `2` `town_hall`, `bld_transportation__train_station`, `poi_train_station__train_station`), `5:1500\|10:3500` (`3` : les `3` pôles `nms_n2_*`), `10:3000\|20:5000` (`1` : `nms_n3_urban_core_hub`). | Paires bi-bornées `<min>:<max_dist_m>` pour le mode `bike` (`bicycle`). |
 | `col[16]` | `tc_contours_min_m` | `VARCHAR` | `4` | `OFF` (`689`), `15:5000\|30:12000` (`102`), `15:5000` (`3` : les `3` pôles `nms_n2_*`), `15:5000\|30:10000` (`1` : `nms_n3_urban_core_hub`). | Paires bi-bornées `<min>:<max_dist_m>` pour le mode `tc` (`transit`). |
@@ -82,7 +82,7 @@ Le pipeline garantit qu'aucune colonne dynamique uniformément nulle (`0` ou `FA
 | `col[19]` | `code_entrypoint` | `VARCHAR` | `1` | `core/logic_build_wide_feature_table_res12.py` (`795`). | Module Python souverain de l'étape `52`. |
 
 ### Liste Exhaustive des `28` Tuples Prioritaires avec `min_footprint_pct_override = 0.0` (`col[13]`)
-Ces `28` tuples sont toujours émis dès qu'au moins une entité est présente ou atteignable sur le TOI (`cnt_vec > 0`), même si leur empreinte territoriale `Res 9` est inférieure à `1.0%` :
+Ces `28` tuples sont toujours émis dès qu'au moins une entité est présente ou atteignable sur le TOI (`cnt_vec > 0`), même si leur empreinte territoriale `Res 9` est inférieure à `2.0%` :
 - **`6` arrêts de transport public (`TRANSIT_STOP`)** : `stop_stib__stop_bus`, `stop_de_lijn__stop_bus`, `stop_stib__stop_tram`, `stop_tec__stop_bus`, `stop_stib__stop_metro`, `stop_sncb__stop_rail` ;
 - **`4` accès routiers structurants (`HIGHWAY_ACCESS`)** : `highway_motorway_onramp`, `highway_motorway_axis`, `highway_primary_road`, `highway_secondary_road` ;
 - **`5` usages du sol régaliens (`LAND_USE`)** : `lu_education__school`, `lu_park__park`, `lu_education__college`, `lu_medical__hospital`, `lu_education__university` ;
@@ -108,7 +108,7 @@ Ces `17` tuples correspondent exactement aux `17` artefacts géométriques `geom
 | **Modalité $M_2$ (`Rang K-NN`)** | `emit_individual_iso_cols` | Consomme l'ensemble des arêtes rétro-propagées dans `res12_tt_edges.parquet` (issues de la fenêtre K-NN des étapes `35..37`). | Les `738` tuples à `emit_individual_iso_cols = false` ne génèrent aucune matrice d'isochrone individuelle. |
 | **Modalité $M_3$ (`Horizon Spatial`)** | `emit_local_col` vs `<duration_min>:<max_dist_m>` | Sépare `tmp_wide12_local_entities` ($d=0$ sur façade) de `tmp_wide12_entity_res12_targets` (double borne conjonctive $t \le 60c \land d_{\text{net}} \le d_{\max}$). | `59` tuples ont `emit_local_col = false` ; `738` tuples ont `emit_individual_iso_cols = false`. |
 | **Modalité $M_4$ (`Pondération`)** | `entity_role = 'NMS_POLE'`, `gravity_group` | Projette `SUM(t.entity_weight)` sur les `6` pôles `nms_n*` et `COUNT(DISTINCT t.entity_idx)` sur les `51` tuples discrets et `9` `macro_cat_*`. | Dans `macro_links` (`02_reachable_counts.sql:106`), `AND NOT de.is_nms_pole` force à `0` le poids des pôles NMS abstraits au sein des `macro_cat_*` pour empêcher tout double comptage. |
-| **Modalité $M_5$ (`Urbain/Rural`)** | `min_footprint_pct_override` (`-1.0` vs `0.0`) | Protège les `28` équipements structurants (`0.0`) contre l'élagage sur les TOI ruraux ou peu denses, tout en élaguant les tuples rares (`< 1.0%` des cellules `Res 9`). | Tout tuple à `-1.0` couvrant moins de `1.0%` des cellules `Res 9` du TOI est écarté par `qualifying_indiv`. |
+| **Modalité $M_5$ (`Urbain/Rural`)** | `min_footprint_pct_override` (`-1.0` vs `0.0`) | Protège les `28` équipements structurants (`0.0`) contre l'élagage sur les TOI ruraux ou peu denses, tout en élaguant les tuples rares (`< 2.0%` des cellules `Res 9`). | Tout tuple à `-1.0` couvrant moins de `2.0%` des cellules `Res 9` du TOI est écarté par `qualifying_indiv`. |
 | **Modalité $M_6$ (`Typage & Monotonie`)** | `contract_ref` (`wide_feature_bool_res12`) | Matérialise la dualité `BOOLEAN` (`cnt_vec > 0`) / `INTEGER` (`int32`) sous l'invariant de monotonie $C_{c_1} \le C_{c_2} \le C_{c_3}$ (`PROBE_ISOCHRONE_MONOTONICITY`). | Tout vecteur `cnt_vec` identiquement nul (`np.any(cnt_vec > 0) == False`) est purgé avant l'export PyArrow (`DEAD_ZERO_COL = 0`). |
 
 ---
@@ -124,14 +124,14 @@ poi_food_and_beverage_store__grocery_store,POI,food_and_beverage_store,grocery_s
 | `col` | Colonne | Valeur | Décodage Technique & Métier |
 | :---: | :--- | :--- | :--- |
 | `col[0..3]` | `tuple_slug` .. `secondary_cat` | `poi_food_and_beverage_store__grocery_store, POI, food_and_beverage_store, grocery_store` | Supermarchés et grandes épiceries alimentaires issus de `places_place`. |
-| `col[4..5]` | `routing_stratum`, `quota_group_slug` | `STRATUM_0_DISCRETE_POLE, supermarket_anchor` | Locomotive alimentaire discrète mutualisée avec `bld_commercial__supermarket` dans `supermarket_anchor` (`knn_quota = 2`, `knn_safety_margin = 1`). |
+| `col[4..5]` | `routing_stratum`, `quota_group_slug` | `STRATUM_0_DISCRETE_POLE, supermarket_anchor` | Locomotive alimentaire discrète mutualisée avec `bld_commercial__supermarket` dans `supermarket_anchor` (`knn_quota = 2`, `knn_safety_margin = 0`). |
 | `col[6..7]` | `enabled`, `cardinality` | `true, 1:M` | Tuple actif en étape `52` avec cardinalité `1:M`. |
 | `col[8]` | `emit_local_col` | `true` | Émet la présence locale sur façade `has_poi_food_and_beverage_store__grocery_store` et `poi_food_and_beverage_store__grocery_store_local_count`. |
 | `col[9]` | `emit_individual_iso_cols` | `true` | Émet les colonnes d'isochrones individuelles bi-bornées sur les 4 modes. |
 | `col[10]` | `macro_feature_group` | `macro_cat_grocery` | Alimente également les compteurs consolidés `has_macro_cat_grocery_*` et `macro_cat_grocery_*_count`. |
 | `col[11]` | `gravity_group` | `food_walk` | Contribue à l'offre alimentaire quotidienne à pied. |
 | `col[12]` | `dedup_rule_enum` | `DISTINCT_ENTITY_ID` | Déduplication stricte par `entity_idx`. |
-| `col[13]` | `min_footprint_pct_override` | `0.0` | Exonéré du seuil `min_footprint_pct = 1.0%` : ses colonnes sont émises dès qu'au moins un supermarché est présent ou atteignable sur le TOI. |
+| `col[13]` | `min_footprint_pct_override` | `0.0` | Exonéré du seuil `min_footprint_pct = 2.0%` : ses colonnes sont émises dès qu'au moins un supermarché est présent ou atteignable sur le TOI. |
 | `col[14]` | `walk_contours_min_m` | `5:400\|10:800\|15:1200` | `3` contours piétons : $5\text{ min} \le 400\text{ m}$, $10\text{ min} \le 800\text{ m}$, $15\text{ min} \le 1\,200\text{ m}$. |
 | `col[15]` | `bike_contours_min_m` | `5:1250\|10:2500` | `2` contours cyclables : $5\text{ min} \le 1\,250\text{ m}$, $10\text{ min} \le 2\,500\text{ m}$. |
 | `col[16]` | `tc_contours_min_m` | `15:5000\|30:12000` | `2` contours transport public : $15\text{ min} \le 5\,000\text{ m}$, $30\text{ min} \le 12\,000\text{ m}$. |
@@ -159,10 +159,10 @@ poi_casual_eatery__bakery,POI,casual_eatery,bakery,STRATUM_1_PROXIMITY_R11,nms_n
 | `col` | Colonne | Valeur | Décodage Technique & Métier |
 | :---: | :--- | :--- | :--- |
 | `col[0..5]` | `tuple_slug` .. `quota_group_slug` | `poi_casual_eatery__bakery, POI, casual_eatery, bakery, STRATUM_1_PROXIMITY_R11, nms_n1_retail_daily` | Boulangerie-pâtisserie de proximité quotidienne rattachée à la strate pyramidale `STRATUM_1_PROXIMITY_R11` et au groupe `nms_n1_retail_daily`. |
-| `col[6..8]` | `enabled`, `cardinality`, `emit_local_col` | `true, 1:M, true` | Émet la présence physique directe sur la façade (`has_poi_casual_eatery__bakery` et `poi_casual_eatery__bakery_local_count`) si l'empreinte `Res 9` atteint `1.0%`. |
+| `col[6..8]` | `enabled`, `cardinality`, `emit_local_col` | `true, 1:M, true` | Émet la présence physique directe sur la façade (`has_poi_casual_eatery__bakery` et `poi_casual_eatery__bakery_local_count`) si l'empreinte `Res 9` atteint `2.0%`. |
 | `col[9]` | `emit_individual_iso_cols` | `false` | **Verrou `Variante B`** : aucune colonne `poi_casual_eatery__bakery_<c>m_<mode>_count` n'est émise (dans `01_selected_tuples_and_spine.sql:64-67`, `WHEN emit_individual_iso_cols THEN ... ELSE 'OFF'` force immédiatement ses 4 colonnes de contours individuels à `'OFF'`). |
 | `col[10..12]` | `macro_feature_group`, `gravity_group`, `dedup_rule_enum` | `macro_cat_grocery, food_walk, DISTINCT_ENTITY_ID` | Rattache la boulangerie au compteur consolidé `macro_cat_grocery` avec déduplication par `entity_idx`. |
-| `col[13]` | `min_footprint_pct_override` | `-1.0` | Délègue au seuil standard `min_footprint_pct = 1.0%` de `build_wide_feature_table_res12.ini`. |
+| `col[13]` | `min_footprint_pct_override` | `-1.0` | Délègue au seuil standard `min_footprint_pct = 2.0%` de `build_wide_feature_table_res12.ini`. |
 | `col[14..17]` | `walk_contours_min_m` .. `auto_contours_min_m` | `5:400\|10:800\|15:1200`, `5:1250\|10:2500`, `15:5000\|30:12000`, `5:3000\|10:6000\|15:10000` | Spécifications de contours conservées dans le CSV pour alimenter l'agrégation `MAX(...)` de la CTE `macro_groups` (`01_selected_tuples_and_spine.sql:82-85`) sur `macro_cat_grocery`, mais éteintes au niveau individuel par `emit_individual_iso_cols = false`. |
 | `col[18..19]` | `contract_ref`, `code_entrypoint` | `wide_feature_bool_res12, core/logic_build_wide_feature_table_res12.py` | Contrat et point d'entrée de l'étape `52`. |
 

@@ -1,5 +1,5 @@
 # docs/guides/03_valhalla_and_gtfs_baseline.md
-# VERSION ID: 04
+# VERSION ID: 05
 
 # Multimodal Valhalla 3.5.1 Routing Graph, GTFS Transit Baseline & Matrix Routing (`v1.59`)
 
@@ -30,14 +30,22 @@ data/in/gtfs/20261002/{stib,tec,delijn,sncb} ─────────► /gtf
         │            ├── transit_stop_baseline.parquet
         │            └── transit_route_baseline.parquet
         │
-        └──► make build-valhalla (makefiles/02_datalake_valhalla.mk)
-               └─► data/valhalla_tiles/ ◄─────────────► /custom_files
-                     ├── valhalla.json
-                     ├── admin_data/admins.sqlite
-                     ├── timezone_data/timezones.sqlite
-                     ├── transit_tiles/          (Level 3 intermediate GTFS tiles)
-                     └── valhalla_tiles.tar      (225 tiles: 138 road L0..2 + 87 transit L3,
-                                                  512 663 kTransitConnection edges)
+        ├──► make build-valhalla (makefiles/02_datalake_valhalla.mk)
+        │      └─► data/valhalla_tiles/ ◄─────────────► /custom_files
+        │            ├── valhalla.json
+        │            ├── admin_data/admins.sqlite
+        │            ├── timezone_data/timezones.sqlite
+        │            ├── transit_tiles/          (Level 3 intermediate GTFS tiles)
+        │            └── valhalla_tiles.tar      (225 tiles: 138 road L0..2 + 87 transit L3,
+        │                                         512 663 kTransitConnection edges)
+        │
+        └──► Hybrid Scenario C Offline Cache & Isochrones ([REG-VAL-11], [REG-VAL-12])
+               └─► data/in/valhalla_cache/<graph_fingerprint>/
+                     ├── edges_res11_cache.parquet          (Stage 35 incremental cache)
+                     ├── macro_edges_res9_cache.parquet     (Stage 36 macro edges cache)
+                     ├── transit_probes_res9_cache.parquet  (Stage 36 GTFS /route probes cache)
+                     ├── valhalla_isochrones_res9.parquet   (make build-valhalla-isochrones, K=inf)
+                     └── cache_manifest.json                (graph fingerprint & mode stats)
 ```
 
 ---
@@ -71,7 +79,7 @@ make prep-transit
 
 ---
 
-## 3. Canonical Valhalla Compilation Chain & Blocking Health Guard (`[REG-VAL-06]`, `[REG-VAL-10]`)
+## 3. Canonical Valhalla Compilation Chain, Offline Cache & Blocking Health Guard (`[REG-VAL-06]`, `[REG-VAL-10]`, `[REG-VAL-11]`, `[REG-VAL-12]`)
 
 ### Strict Compilation Order (`makefiles/02_datalake_valhalla.mk`)
 `make build-valhalla` enforces the strict canonical dependency chain:
@@ -96,22 +104,26 @@ During `build-tiles`, Valhalla's `TransitBuilder::Build` reads the pre-converted
    - `POST /route` (`costing = "multimodal"`, `date_time = {"type": 1, "value": "2026-10-13T08:00"}`) — requires `HTTP 200` and `trip.summary.time > 0`.
 
 ```bash
-make clean-valhalla   # 1. Wipe data/valhalla_tiles/* and recreate subdirs (UID 59999)
-make build-valhalla   # 2. Full canonical build: build-support -> build-transit -> build-tiles -> build-extract-transit
-make start-valhalla   # 3. Start valhalla (8002) and valhalla-2 (8003)
-make check-valhalla   # 4. Blocking disk + live multimodal GTFS probe on valhalla & valhalla-2
+make clean-valhalla                     # 1. Wipe data/valhalla_tiles/* and recreate subdirs (UID 59999)
+make build-valhalla                     # 2. Full canonical build: build-support -> build-transit -> build-tiles -> build-extract-transit
+make start-valhalla                     # 3. Start valhalla (8002) and valhalla-2 (8003)
+make check-valhalla                     # 4. Blocking disk + live multimodal GTFS probe on valhalla & valhalla-2
+make build-valhalla-isochrones toi=brussels  # 5. Build offline Res 9 isochrones (valhalla_isochrones_res9.parquet) [REG-VAL-12]
+make prune-valhalla-cache               # 6. Prune obsolete fingerprinted cache dirs (or all=1 to wipe active) [REG-VAL-11]
 ```
 
-### Matrix & Multimodal Routing Pipeline (`v1.59` — Stages `35` to `38`)
-The `v1.59` engine executes a **2-tier sparse matrix routing architecture** followed by **zero-HTTP vectorized SQL synthesis** (`[REG-VAL-05]`, `[REG-VAL-06]`, `[REG-VAL-07]`, `[REG-VAL-08]`, `[REG-VAL-09]`, `[REG-VAL-10]`):
+### Matrix, Incremental Cache & Offline Isochrones Routing Pipeline (`v1.59` — Stages `35` to `38` & `52`)
+The `v1.59` engine executes a **Hybrid Scenario C architecture** combining fingerprinted incremental Parquet caching (`data/in/valhalla_cache/<graph_fingerprint>/`), offline `Res 9` isochrones (`valhalla_isochrones_res9.parquet`), and zero-HTTP vectorized SQL (`[REG-VAL-05]..[REG-VAL-12]`):
 1. **Stage `35` (`route_valhalla_sparse_res11`)**:
    - Pre-computes zero-latency `d=0` colocation short-circuits (`origin_res11 == target_res11` $\Rightarrow$ `0 s, 0 m`) in DuckDB.
-   - Groups remaining `(origin_res11, target_res11)` pairs by `(h3_res7, mode)` super-blocks and `quota_group_slug` (`knn_quota + knn_safety_margin`), querying Dual-Valhalla HTTP **`/sources_to_targets`** across `pedestrian`, `bicycle`, and `auto` (`valhalla_io_workers = 24`, `valhalla_matrix_src_chunk = 40`, `valhalla_matrix_tgt_chunk = 60`) to emit `sparse_edges_res11.parquet`.
+   - Applies the anti-barrier topological Hash `SEMI JOIN` pre-filter (`use_isochrones_prefilter = True`, `isochrone_prefilter_ring_k = 1`, `[REG-VAL-09]`, `[REG-VAL-12]`) and resolves only missing `(origin_res11, target_res11, mode)` delta pairs via DuckDB `ANTI JOIN` against `edges_res11_cache.parquet` (`use_valhalla_cache = True`, `[REG-VAL-11]`).
+   - Queries Dual-Valhalla HTTP **`/sources_to_targets`** only on cache-miss deltas across `pedestrian`, `bicycle`, and `auto` (`valhalla_io_workers = 24`, `valhalla_matrix_src_chunk = 40`, `valhalla_matrix_tgt_chunk = 60`), upserts `edges_res11_cache.parquet` atomically, and emits `sparse_edges_res11.parquet`.
 2. **Stage `36` (`probe_regional_macro_routes`)**:
-   - Samples 1 representative `origin_res11` anchor per `parent_res9` cell and queries HTTP **`/sources_to_targets`** (`valhalla_io_workers = 24`, `valhalla_matrix_src_chunk = 40`, `valhalla_matrix_tgt_chunk = 60`) toward long-range macro targets (`is_macro_regional_target = true`) to emit `macro_edges_res9.parquet`.
-   - Probes real GTFS regional public transit competitiveness (`transit_hub_probes_res9.parquet`) via HTTP **`/route`** (`costing = "multimodal"` at `2026-10-13T08:00`) toward the dynamically elected regional hub (`nms_n3_urban_core_hub` or `sncb_rail` anchor, falling back to `central_hub_lat` / `central_hub_lon`).
-3. **Stage `37` (`backprop_tt_edges_res12`) & Stage `38` (`compute_tt_matrix_res12`)**:
-   - Pure vectorized DuckDB SQL (`0` HTTP calls): backpropagates `Res 11` and `Res 9` edges to every `h3_res12` road magnet with directional `ONEWAY` detour penalty (`oneway_detour_factor = 1.35`, applied **exclusively on `mode = 'auto'`**) and modal access speeds (`offset_walk_speed_mps = 1.33`, `offset_bike_speed_mps = 4.50`, `offset_auto_speed_mps = 9.70`), synthesizes analytic public transit travel times (`transit_wait_penalty_sec = 180`, `transit_tram_rail_speed_mps = 6.5`, `transit_bus_speed_mps = 4.8`), and pivots the 75 DaaS centrality KPIs (`res12_tt_matrix.parquet`).
+   - Resolves macro deltas against `macro_edges_res9_cache.parquet` and `transit_probes_res9_cache.parquet` (`use_valhalla_cache = True`, `[REG-VAL-11]`).
+   - Samples 1 representative `origin_res11` anchor per `parent_res9` cell and queries HTTP **`/sources_to_targets`** toward long-range macro targets (`is_macro_regional_target = true`) and HTTP **`/route`** (`costing = "multimodal"` at `2026-10-13T08:00`) toward the dynamically elected regional hub (`nms_n3_urban_core_hub` or `sncb_rail` anchor, falling back to `central_hub_lat` / `central_hub_lon`).
+3. **Stage `37` (`backprop_tt_edges_res12`), Stage `38` (`compute_tt_matrix_res12`) & Stage `52` (`build_wide_feature_table_res12`)**:
+   - Pure vectorized DuckDB SQL (`0` HTTP calls): Stage `37` backpropagates `Res 11` and `Res 9` edges to every `h3_res12` road magnet with directional `ONEWAY` detour penalty (`oneway_detour_factor = 1.35`, applied **exclusively on `mode = 'auto'`**) and isolates analytic `transit` synthesis behind `enable_transit_synthesis = True` (dedicated to the `75` Stage `38` continuous KPIs and Stage `52` automatic fallback).
+   - Stage `52` consumes `valhalla_isochrones_res9.parquet` natively (`use_isochrones_res9_mask = True`, `[REG-VAL-12]`) for exhaustive `K = ∞` counting and native GTFS `transit` reachability, with automatic safe fallback to `res12_tt_edges.parquet`.
 
 ---
 

@@ -1,17 +1,17 @@
 # docs/guides/08_csv_routing_tuples_cfg.md
-# VERSION ID: 01
+# VERSION ID: 02
 
 # Guide 08 — Anatomie Exhaustive de `config/csv/routing_tuples_cfg.csv` (`795` Tuples, `23` Colonnes)
 
-Ce guide documente l'intégralité du contrat paramétrique **`config/csv/routing_tuples_cfg.csv`** (`# VERSION ID: 07`), qui pilote la stratification multi-échelle (`[REG-VAL-08]`), l'extraction des ancres de routage `0D/1D/2D` (`[REG-VAL-05]`, `[REG-VAL-06]`), la sélection K-NN anti-shadowing par groupe fonctionnel (`[REG-VAL-07]`), le routage macro régional `Res 9` et la rétro-propagation cinématique `Res 11/9 -> Res 12`.
+Ce guide documente l'intégralité du contrat paramétrique **`config/csv/routing_tuples_cfg.csv`** (`# VERSION ID: 08`), qui pilote la stratification multi-échelle (`[REG-VAL-08]`), l'extraction des ancres de routage `0D/1D/2D` (`[REG-VAL-05]`, `[REG-VAL-06]`), la sélection K-NN anti-shadowing par groupe fonctionnel (`[REG-VAL-07]`), le routage macro régional `Res 9` et la rétro-propagation cinématique `Res 11/9 -> Res 12`.
 
 ---
 
 ## 1. Identité & Règles Métier de `routing_tuples_cfg.csv`
 
 ### 1.1. Fiche d'Identité SSOT
-- **Chemin SSOT** : `config/csv/routing_tuples_cfg.csv` (`# VERSION ID: 07`).
-- **Dimensions physiques** : `826` lignes physiques = `2` lignes d'en-tête (`# config/csv/routing_tuples_cfg.csv` + `# VERSION ID: 07`) + `28` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`795` lignes de données** $\times$ **`23` colonnes** (`col[0]` à `col[22]`).
+- **Chemin SSOT** : `config/csv/routing_tuples_cfg.csv` (`# VERSION ID: 08`).
+- **Dimensions physiques** : `826` lignes physiques = `2` lignes d'en-tête (`# config/csv/routing_tuples_cfg.csv` + `# VERSION ID: 08`) + `28` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`795` lignes de données** $\times$ **`23` colonnes** (`col[0]` à `col[22]`).
 - **Clé primaire (`col[0]`)** : `tuple_slug` (`795` identifiants uniques déterministes construits par `<role_prefix>_<primary_cat>__<secondary_cat>` pour `BUILDING`/`LAND_USE`/`POI`/`TRANSIT_STOP`, `highway_<class>_<kind>` pour `HIGHWAY_ACCESS`, `route_<mode>_track` pour `TRANSIT_ROUTE`, et `nms_n<1..3>_<slug>` pour `NMS_POLE`).
 - **Clés `.ini` associées (`8` fichiers `.ini`)** :
   - `build_pyramid_poles_nms.routing_tuples_cfg_csv` (`config/ini/build_pyramid_poles_nms.ini`)
@@ -61,7 +61,7 @@ En étape `36` (`probe_regional_macro_routes`, `core/sql/probe_regional_macro_ro
 | `01` | `stop_sncb__stop_rail` | `TRANSIT_STOP` | `STRATUM_0_DISCRETE_POLE` | `sncb_rail` | `sncb_rail` | `2 + 1` | Oui (`knn_quota = 2`) |
 | `02` | `lu_transportation__railway` | `LAND_USE` | `STRATUM_0_DISCRETE_POLE` | `sncb_rail` | `sncb_rail` | `2 + 1` | Oui (`knn_quota = 2`) |
 | `03` | `highway_motorway_onramp` | `HIGHWAY_ACCESS` | `STRATUM_0_DISCRETE_POLE` | `highway_motorway_onramp` | `motorway_onramp` | `1 + 1` | Oui (`knn_quota = 1`) |
-| `04` | `highway_motorway_axis` | `HIGHWAY_ACCESS` | `STRATUM_0_DISCRETE_POLE` | `highway_motorway_axis` | `motorway_onramp` | `1 + 1` | Oui (`knn_quota = 1`) |
+| `04` | `highway_motorway_axis` | `HIGHWAY_ACCESS` | `STRATUM_0_DISCRETE_POLE` | `highway_motorway_axis` | `motorway_onramp` | `1 + 0` | Oui (`knn_quota = 1`) |
 | `05` | `highway_primary_road` | `HIGHWAY_ACCESS` | `STRATUM_0_DISCRETE_POLE` | `highway_primary_road` | `primary_road` | `2 + 0` | Oui (`knn_quota = 2`) |
 | `06` | `highway_secondary_road` | `HIGHWAY_ACCESS` | `STRATUM_0_DISCRETE_POLE` | `highway_secondary_road` | `secondary_road` | `1 + 0` | Oui (`knn_quota = 1`) |
 | `07` | `lu_medical__hospital` | `LAND_USE` | `STRATUM_0_DISCRETE_POLE` | `hospital` | `hospital` | `2 + 1` | Oui (`knn_quota = 2`) |
@@ -106,7 +106,7 @@ En étape `36` (`probe_regional_macro_routes`, `core/sql/probe_regional_macro_ro
 | `col[16]` | `tc_s_m` | `VARCHAR` | `6` | `0:0` (`437`), `900:3500` (`286`), `1200:4500` (`58`), `1800:8000` (`10` : `2` `sncb_rail`, `3` `hospital`, `2` `town_hall`, `park_and_ride`, `2` `train_station` désactivés), `1200:5000` (`3` : les `3` `nms_n2_*`), `1800:10000` (`1` : `nms_n3_urban_core_hub`). | Couple `<max_time_s>:<max_dist_m>` pour le mode `transit` (active aussi `elig_walk` si `tc_max_s > 0`). |
 | `col[17]` | `auto_s_m` | `VARCHAR` | `8` | `0:0` (`428`), `600:3500` (`286`), `600:4500` (`59`), `900:6000` (`6` : `2` `sncb_rail`, `2` `town_hall`, `highway_secondary_road`, `poi_train_station`), `900:8000` (`6` : `3` `hospital`, `highway_primary_road`, `park_and_ride`, `bld_transportation__train_station`), `600:6000` (`4` : les `4` `gas_station`), `900:10000` (`3` : `highway_motorway_onramp`, `highway_motorway_axis`, `nms_n3_urban_core_hub`), `600:5000` (`3` : les `3` `nms_n2_*`). | Couple `<max_time_s>:<max_dist_m>` pour le mode `auto`. |
 | `col[18]` | `knn_quota` | `INTEGER` | `4` | `0` (`738`), `2` (`33`), `1` (`23`), `3` (`1` : exclusivement `lu_park__park`). | Nombre minimal de cibles K-NN retenues post-Valhalla par `quota_group_slug` (`> 0` sur exactement `57` tuples = `51` `STRATUM_0_DISCRETE_POLE` + `6` `NMS_POLE`). |
-| `col[19]` | `knn_safety_margin` | `INTEGER` | `2` | `0` (`759`), `1` (`36` : `31` tuples `STRATUM_0_DISCRETE_POLE` + `5` tuples `NMS_POLE` hors `nms_n1_transit_hub_surface`). | Marge additive pré-Valhalla ($K = \texttt{knn\_quota} + \texttt{knn\_safety\_margin}$) absorbant les détours routiers. |
+| `col[19]` | `knn_safety_margin` | `INTEGER` | `2` | `0` (`775`), `1` (`20` : `15` tuples `STRATUM_0_DISCRETE_POLE` + `5` tuples `NMS_POLE` hors `nms_n1_transit_hub_surface`). | Marge additive pré-Valhalla plafonnée en étape `35` par `LEAST(knn_safety_margin, valhalla_fetch_margin_cap)` ($K = \texttt{knn\_quota} + \min(\texttt{knn\_safety\_margin}, \texttt{cap})$) absorbant les détours routiers. |
 | `col[20]` | `is_macro_regional_target` | `BOOLEAN` | `2` | `false` (`782`), `true` (`13`). | Active le routage macro régional depuis les ancres parentes `Res 9` en étape `36` (si `knn_quota > 0`). |
 | `col[21]` | `enabled` | `BOOLEAN` | `2` | `false` (`601`), `true` (`194` : `51` `STRATUM_0_DISCRETE_POLE` + `33` `STRATUM_1` + `108` `STRATUM_2` + `2` `STRATUM_3`). | Active le tuple dans l'agrégation pyramidale (étape `25`) et dans l'extraction des cibles `31..34` (si `knn_quota > 0`). |
 | `col[22]` | `code_entrypoint` | `VARCHAR` | `5` | `core/logic_build_daas_index_res12.py` (`419`), `core/logic_prep_targets_0d_point.py` (`321`), `core/logic_prep_targets_2d_single_street.py` (`49`), `core/logic_prep_targets_1d_line.py` (`4`), `core/logic_compute_local_nuisances_res12.py` (`2`). | Point d'entrée Python souverain audité statiquement par `tools/audit_workspace.py`. |
@@ -172,7 +172,7 @@ stop_sncb__stop_rail,TRANSIT_STOP,SNCB,stop_rail,STRATUM_0_DISCRETE_POLE,sncb_ra
   1. **Étape `31` (`targets_0d_point_res11.parquet`)** : `01_targets_0d_and_hygiene.sql` extrait chaque gare SNCB depuis `super_magnet_features.parquet` (exemptée du filtre d'hygiène POI car `entity_role = 'TRANSIT_STOP'`), la rattache à son `target_res11` et calcule `d_tgt_offset_m`.
   2. **Étape `35` (`sparse_edges_res11.parquet`)** : `01_unify_targets_and_blocks.sql` sélectionne les $2+1=3$ ancres `sncb_rail` les plus proches par `block_res8` sur les 3 profils Valhalla (`pedestrian`, `bicycle`, `auto`), puis `02_finalize_sparse_edges.sql` filtre selon `900:1200`, `900:3500`, `900:6000` ou `tuple_rk <= 2`.
   3. **Étape `36` (`macro_edges_res9.parquet` & `transit_hub_probes_res9.parquet`)** : `01_macro_parents_and_targets.sql` route chaque représentant `parent_res9` vers les $2+1=3$ gares SNCB régionales (`macro_cat = 'sncb_rail'`). De plus, si aucun pôle `nms_n3_urban_core_hub` n'est disponible sur un petit TOI, `_resolve_dynamic_hub_coords()` (`core/logic_probe_regional_macro_routes.py`) utilise `stop_sncb__stop_rail` comme hub multimodal de repli pour les sondes `/route`.
-  4. **Étape `37` (`res12_tt_edges.parquet`)** : dans `01_prepare_backprop_targets.sql:40`, `stop_sncb__stop_rail` est marqué `is_tram_rail_stop = TRUE`, alimentant `tmp_bp_origin_stop_access` (`walk_to_tram_rail_sec`) pour la synthèse du mode `transit` à vitesse commerciale $7{,}50\text{ m/s}$ (`02_backprop_res12_edges.sql`).
+  4. **Étape `37` (`res12_tt_edges.parquet`)** : dans `01_prepare_backprop_targets.sql:40`, `stop_sncb__stop_rail` est marqué `is_tram_rail_stop = TRUE`, alimentant `tmp_bp_origin_stop_access` (`walk_to_tram_rail_sec`) pour la synthèse du mode `transit` à vitesse commerciale $6{,}50\text{ m/s}$ (`transit_tram_rail_speed_mps = 6.5` dans `backprop_tt_edges_res12.ini` et `02_backprop_res12_edges.sql`).
   5. **Étape `38` (`res12_tt_matrix.parquet`)** : génère les 7 colonnes DaaS `tt1_sncb_rail_walk_s`, `tt1_sncb_rail_bike_s`, `tt1_sncb_rail_tc_s`, `tt1_sncb_rail_auto_s`, `tt2_sncb_rail_auto_s`, `disp_ratio_sncb_auto` et `modal_tc_vs_auto_sncb_rail`.
   6. **Étape `52` (`wide_feature_bool_res12.parquet` & `wide_feature_count_res12.parquet`)** : émet la colonne locale, les 11 colonnes d'isochrones individuelles `stop_sncb__stop_rail_*` (`min_footprint_pct_override = 0.0`) et alimente `macro_cat_public_transit`.
 

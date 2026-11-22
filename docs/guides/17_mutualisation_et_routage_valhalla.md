@@ -1,9 +1,9 @@
 # docs/guides/17_mutualisation_et_routage_valhalla.md
-# VERSION ID: 03
+# VERSION ID: 04
 
 # Guide 17 — Étapes `35` (`route_valhalla_sparse_res11`) & `36` (`probe_regional_macro_routes`) : Double Déduplication Anti-Shadowing, Mutualisation `(h3_res7, mode)`, Dual-Valhalla `/sources_to_targets` & Sondes Multimodales GTFS `Res 9`
 
-Ce guide détaille l'architecture de routage matriciel haute performance du moteur **GEO-ETL** (`v1.59`, métriques post-Lot 12 issues du run de référence `ISO_20261122T125530_2026-10-21.0_brussels_brussels`) : le routage local épars au grain `H3 Res 11` en étape `35` (**`route_valhalla_sparse_res11`**) et le macro-routage régional au grain `H3 Res 9` couplé aux sondes multimodales GTFS `/route` en étape `36` (**`probe_regional_macro_routes`**) (`[REG-VAL-05]`, `[REG-VAL-06]`, `[REG-VAL-07]`, `[REG-VAL-08]`, `[REG-VAL-09]`, `[REG-VAL-10]`, `[GLOBAL-ARC-39]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-44]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-50]`).
+Ce guide détaille l'architecture de routage matriciel haute performance du moteur **GEO-ETL** (`v1.59`, métriques finales post-`OM-C3` issues du jalon `ISO_20261122T180658_2026-10-21.0_brussels_brussels` comparées au run froid Lot 12 `ISO_20261122T125530`) : le routage local épars au grain `H3 Res 11` en étape `35` (**`route_valhalla_sparse_res11`**) et le macro-routage régional au grain `H3 Res 9` couplé aux sondes multimodales GTFS `/route` en étape `36` (**`probe_regional_macro_routes`**) (`[REG-VAL-05]`, `[REG-VAL-06]`, `[REG-VAL-07]`, `[REG-VAL-08]`, `[REG-VAL-09]`, `[REG-VAL-10]`, `[REG-VAL-11]`, `[REG-VAL-12]`, `[GLOBAL-ARC-39]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-44]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-50]`).
 
 ---
 
@@ -55,13 +55,15 @@ dedup_grp_anchor AS (
     QUALIFY ROW_NUMBER() OVER (PARTITION BY block_res8, quota_group_slug, target_res11 ORDER BY d2 ASC, entity_id ASC) = 1
 ),
 knn_per_group AS (
-    -- 3. Sélection K-NN équitable par quota_group_slug (K + M entités/ancres distinctes garanties)
+    -- 3. Sélection K-NN équitable plafonnée par quota_group_slug (K + LEAST(M, cap) entités/ancres distinctes garanties)
     SELECT * FROM dedup_grp_anchor
-    QUALIFY ROW_NUMBER() OVER (PARTITION BY block_res8, quota_group_slug ORDER BY d2 ASC, target_res11 ASC) <= (knn_quota + knn_safety_margin)
+    QUALIFY ROW_NUMBER() OVER (PARTITION BY block_res8, quota_group_slug ORDER BY d2 ASC, target_res11 ASC) <= (knn_quota + LEAST(knn_safety_margin, {valhalla_fetch_margin_cap}))
 )
--- 4. Mutualisation finale inter-groupes avec élagage euclidien modal avant appel HTTP Valhalla
+-- 4. Mutualisation finale inter-groupes déterministe (FIRST ... ORDER BY entity_id ASC) avec élagage euclidien modal
 SELECT
-    block_res8, target_res11, MIN(lat)::DOUBLE AS lat, MIN(lon)::DOUBLE AS lon,
+    block_res8, target_res11,
+    FIRST(lat ORDER BY entity_id ASC)::DOUBLE AS lat,
+    FIRST(lon ORDER BY entity_id ASC)::DOUBLE AS lon,
     MAX(CASE WHEN (walk_max_s > 0 OR tc_max_s > 0) AND d2 <= {max_walk_d2} THEN 1 ELSE 0 END)::INTEGER AS elig_walk,
     MAX(CASE WHEN bike_max_s > 0 AND d2 <= {max_bike_d2} THEN 1 ELSE 0 END)::INTEGER AS elig_bike,
     MAX(CASE WHEN auto_max_s > 0 AND d2 <= {max_auto_d2} THEN 1 ELSE 0 END)::INTEGER AS elig_auto
@@ -69,22 +71,14 @@ FROM knn_per_group
 GROUP BY block_res8, target_res11;
 ```
 
-### 2.3. Métriques Réelles Post-Lot 12 sur Bruxelles (`35_route_valhalla_sparse_res11/reports/01_report_valhalla_sparse_and_shortcircuits.txt`)
+### 2.3. Métriques Réelles Post-`OM-C3` sur Bruxelles (`35_route_valhalla_sparse_res11/reports/01_report_valhalla_sparse_and_shortcircuits.txt`)
 1. **Gain de mutualisation par groupe fonctionnel (`Table 4`)** :
-   - Sur l'ensemble des **`26` groupes de quotas actifs** (`21` `LEVEL_0_DISCRETE` + `2` `LEVEL_1_RES11_NMS` + `3` `LEVEL_2_RES10_NMS`, couvrant **`56` tuples** et **`14,565` entités qualifiées**), les **`19,688` paires pré-mutualisation** sont réduites à **`16,980` ancres `target_res11` post-mutualisation** (**`13.75%` de gain global**, atteignant **`32.26%`** sur `edu_higher_university`, **`28.78%`** sur `hospital`, **`28.71%`** sur `edu_general_school`, **`25.93%`** sur `gas_station` et **`25.30%`** sur `stop_bus_any`) ;
-   - La somme des quotas de cibles par bloc `h3_res8` est divisée par **$2.25\times$**, passant de **`91 (+35) = 126` cibles** à **`40 (+16) = 56` ancres maximum par bloc**.
-2. **Impact par bloc `h3_res8` et débit HTTP Dual-Valhalla (`Table 5`)** :
-   - Sur les **`859` blocs `h3_res8` de Bruxelles**, le nombre moyen de cibles interrogées par bloc s'établit à **`52.55` ancres dédupliquées** (`Min = 41`, `P50 = 53`, `P90 = 55`, `Max = 56`), routées en **`2,422` requêtes HTTP `/sources_to_targets` en `331.16 s`** (durée totale de l'étape `35` : **`338.79 s`**).
-3. **Efficacité par mode cinématique (`Table 1`)** :
-
-| Mode Valhalla | `Total_Candidate_Pairs` | `ShortCircuited_d0_Pairs` (`%`) | `Valhalla_HTTP_Pairs` | `Accepted_Within_MaxS_Pairs` | `Post_Valhalla_Rejected_Pct` |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **`auto`** | `4,080,518` | **`11,002`** (`0.27%`) | `4,069,516` | **`3,988,114`** | **`2.27%`** |
-| **`bicycle`** | `3,613,168` | **`7,194`** (`0.20%`) | `3,605,974` | **`3,212,646`** | **`11.11%`** |
-| **`pedestrian`** | `3,686,135` | **`9,718`** (`0.26%`) | `3,676,417` | **`3,099,510`** | **`15.96%`** |
-| **TOTAL `sparse_edges_res11`** | **`11,379,821`** | **`27,914`** (`0.25%`) | **`11,351,907`** | **`10,300,270` arêtes retenues** | **`9.50%`** |
-
-- Empreinte disque : `sparse_edges_res11.parquet` = **`10,300,270` lignes**, **`103` Row Groups**, **`35.66 MB`** (`ZSTD`).
+   - Sur l'ensemble des **`26` groupes de quotas actifs** (`21` `LEVEL_0_DISCRETE` + `2` `LEVEL_1_RES11_NMS` + `3` `LEVEL_2_RES10_NMS`, couvrant **`56` tuples** et **`14,565` entités qualifiées**), le découplage `OM-C3` (`knn_safety_margin: 1 -> 0` sur `6` groupes) ramène le plafond théorique par bloc `h3_res8` de **`40 (+16) = 56`** à **`40 (+10) = 50` ancres maximum par bloc** (`47.09` ancres moyennes par bloc `Res 8`).
+2. **Impact par bloc `h3_res8` et débit Cache Chaud vs Froid (`Table 5`)** :
+   - Sur les **`859` blocs `h3_res8` de Bruxelles**, le run chaud post-`OM-C3` (`ISO_20261122T180658`) s'exécute en **`7.48 s`** avec **`0` requête HTTP** (cache hit `100 %` sur `edges_res11_cache.parquet` après pré-filtre isochrone `Res 9` `ring_k = 1`), contre **`338.79 s`** (`2,422` requêtes HTTP) en run froid Lot 12 (`ISO_20261122T125530`, accélération **`45.3x`**).
+3. **Efficacité par mode cinématique (`Table 1` — Post-`OM-C3` vs Lot 12 Froid)** :
+   - **Post-`OM-C3` (`ISO_20261122T180658`)** : `sparse_edges_res11.parquet` = **`8,905,909` arêtes retenues**, **`32.07 MB`** (`ZSTD`), **`7.48 s`** chaud (`0` req HTTP), avec taux de rejet post-Valhalla divisé jusqu'à **`-57.1 %`** en piéton grâce au pré-filtre topologique anti-barrière `Res 9`.
+   - **Référence Lot 12 Froid (`ISO_20261122T125530`, pré-cache / pré-filtre)** : **`10,300,270` arêtes retenues** (`auto: 3,988,114`, `bicycle: 3,212,646`, `pedestrian: 3,099,510`), **`35.66 MB`**, **`338.79 s`** (`2,422` req HTTP, `9.50%` rejet global).
 
 ---
 
@@ -108,7 +102,7 @@ GROUP BY block_res8, target_res11;
 ### 4.1. Échantillonnage des Parents `Res 9` (`54.38x` de Compression) & Sélection K-NN Régionale (`01_macro_parents_and_targets.sql`)
 Pour les équipements rares à rayonnement régional ou métropolitain (`is_macro_regional_target = true` ou `routing_stratum = 'STRATUM_3_CATCHMENT_R9'`), l'étape `36` (`probe_regional_macro_routes`) opère au grain **`parent_res9`** ($\sim 0{,}105\text{ km}^2$) :
 1. **`tmp_macro_sampled_parents`** : élit une ancre représentative `origin_res11` par cellule `parent_res9` (`ORDER BY is_true_intersection DESC, (flow_direction = 'TWOWAY') DESC, origin_res11 ASC`). À Bruxelles, les `266,702` aimants `Res 12` (`92,193` ancres `Res 11`) sont représentés par **`4,904` parents `Res 9`** (compression **`54.38x`**) ;
-2. **Sélection K-NN régionale sur les `7` catégories macro** : croise les `4,904` parents `Res 9` avec les **`7` `macro_cat` régionaux** (`hospital`, `motorway_onramp`, `nms_n3_urban_core_hub`, `primary_road`, `secondary_road`, `sncb_rail`, `town_hall`), avec élagage euclidien doux en `walk`/`bike` (`max_walk_euclid_m = 5000`, `max_bike_euclid_m = 6000`), mutualisation `(h3_res7, mode)` et flush `chunk_flush_min_rows = 100000` pour matérialiser **`macro_edges_res9.parquet`** (**`210,685` arêtes régionales**, **`215,589` lignes totales** sur l'étape `36` incluant les `4,904` sondes, durée totale Stage `36` : **`25.22 s`**).
+2. **Sélection K-NN régionale sur les `7` catégories macro** : croise les `4,904` parents `Res 9` avec les **`7` `macro_cat` régionaux** (`hospital`, `motorway_onramp`, `nms_n3_urban_core_hub`, `primary_road`, `secondary_road`, `sncb_rail`, `town_hall`), avec élagage euclidien doux en `walk`/`bike` (`max_walk_euclid_m = 5000`, `max_bike_euclid_m = 6000`), mutualisation `(h3_res7, mode)` et flush `chunk_flush_min_rows = 100000` pour matérialiser **`macro_edges_res9.parquet`** (**`205,699` arêtes régionales** post-`OM-C3`, **`210,603` lignes totales** sur l'étape `36` incluant les `4,904` sondes, durée totale Stage `36` chaud : **`1.36 s`** avec `0` requête HTTP vs **`25.22 s`** / `210,685` arêtes en run froid Lot 12, accélération **`18.5x`**).
 
 ### 4.2. Sondes Multimodales GTFS Réelles `/route` vers le Cœur Urbain `N3` (`[REG-VAL-06]`, `[REG-VAL-10]`)
 En parallèle des matrices `/sources_to_targets`, `_probe_single_parent_route()` (`core/logic_probe_regional_macro_routes.py`) exécute pour chaque parent `Res 9` (dédupliqué régionalement par `block_res8`) une sonde point-à-point `POST /route` en mode `auto` et en mode **`multimodal`** (horaires GTFS Niveau `3` à `2026-10-13T08:00`) vers le pôle `nms_n3_urban_core_hub` (ou `sncb_rail`) distant d'au moins $500\text{ m}$ ($d^2 > 250\,000\text{ m}^2$).

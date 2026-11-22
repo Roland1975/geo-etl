@@ -1,9 +1,9 @@
 # docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md
-# VERSION ID: 02
+# VERSION ID: 03
 
 # Guide 24 — Référentiel d'Implémentation Valhalla 3.5.1, GTFS Multi-Opérateurs & Précision Spatiale H3 (`v1.59`)
 
-Ce vade-mecum technique et opérationnel formalise les invariants internes de **Valhalla `3.5.1`**, de son intégration **GTFS multi-opérateurs** (`STIB`, `TEC`, `De Lijn`, `SNCB`), de son contrat d'API HTTP et de sa précision spatiale sur grille **H3 (`Res 8..12`)** (`[REG-GEN-DAT-01]`, `[REG-GTFS-01]`, `[REG-VAL-05]`, `[REG-VAL-06]`, `[REG-VAL-07]`, `[REG-VAL-08]`, `[REG-VAL-09]`, `[REG-VAL-10]`). Il sert de socle d'ingénierie direct pour l'exploitation courante et pour les chantiers de montée en échelle `OM-C1` à `OM-C3`.
+Ce vade-mecum technique et opérationnel formalise les invariants internes de **Valhalla `3.5.1`**, de son intégration **GTFS multi-opérateurs** (`STIB`, `TEC`, `De Lijn`, `SNCB`), de son contrat d'API HTTP et de sa précision spatiale sur grille **H3 (`Res 8..12`)** (`[REG-GEN-DAT-01]`, `[REG-GTFS-01]`, `[REG-VAL-05]`, `[REG-VAL-06]`, `[REG-VAL-07]`, `[REG-VAL-08]`, `[REG-VAL-09]`, `[REG-VAL-10]`, `[REG-VAL-11]`, `[REG-VAL-12]`). Il sert de socle d'ingénierie direct pour l'exploitation courante et pour l'architecture Hybride déployée (`OM-C1` cache incrémental Parquet, `OM-C2` isochrones offline `Res 9`, `OM-C3` bascule Stage `52` `K = ∞` & pré-filtre Stage `35`).
 
 ---
 
@@ -17,7 +17,7 @@ Pour l'extrait belge (`data/in/osm/2026-09-09/belgium.osm.pbf` + `data/in/gtfs/2
 | **Niveau `0`** | `0/000/.../*.gph` | Autoroutes & corridors rapides (`highway`) | Inclus dans les `138` tuiles routières | Macro-routage régional (`Stage 36`) et longs trajets `auto` |
 | **Niveau `1`** | `1/000/.../*.gph` | Artères principales & secondaires (`arterial`) | Inclus dans les `138` tuiles routières | Routage inter-communal `auto` / `bicycle` |
 | **Niveau `2`** | `2/000/.../*.gph` | Voirie locale, rues résidentielles & trottoirs (`local`) | **`138` tuiles routières** (`0..2` cumulés) | Ancrage des origines/cibles `Res 11` (`Stage 35`) et point d'accroche piéton vers le Niveau `3` |
-| **Niveau `3`** | `3/000/.../*.gph` | Graphe horaire GTFS (`stib`, `tec`, `delijn`, `sncb`) | **`87` tuiles transit** | Sondes `POST /route` `multimodal` (`Stage 36`) et futurs isochrones GTFS (`OM-C2`/`OM-C3`) |
+| **Niveau `3`** | `3/000/.../*.gph` | Graphe horaire GTFS (`stib`, `tec`, `delijn`, `sncb`) | **`87` tuiles transit** | Sondes `POST /route` `multimodal` (`Stage 36`) et isochrones GTFS offline (`OM-C2`/`OM-C3`, `valhalla_isochrones_res9.parquet`) |
 
 - **Pont Niveau `2` $\leftrightarrow$ Niveau `3`** : la liaison entre la voirie piétonne (Niveau `2`) et les quais/arrêts GTFS (Niveau `3`) repose sur **`512 663` arêtes `kTransitConnection`** créées exclusivement lors de l'étape `build-tiles` par `TransitBuilder::Build`.
 
@@ -63,7 +63,7 @@ make build-valhalla
 | :--- | :--- | :--- | :--- |
 | **`POST /sources_to_targets`** | `pedestrian`, `bicycle`, `auto` (**jamais `multimodal`**) | Matrices creuses `Res 11` (`Stage 35`) et macro `Res 9` (`Stage 36`) | **`service_limits.multimodal.max_matrix_location_pairs = 0`** : tout appel matriciel en `multimodal` échoue. En `auto`/`bicycle`/`pedestrian`, découpé en chunks `40 x 60` (jusqu'à `2 400` paires via `eff_src_step`). |
 | **`POST /route`** | `pedestrian`, `bicycle`, `auto`, **`multimodal`** | Sondes régionales `transit_hub_probes_res9` (`Stage 36`) & `make check-valhalla` | Exige `date_time = {"type": 1, "value": "2026-10-13T08:00"}` en `multimodal` pour interroger les 87 tuiles GTFS Niveau `3`. |
-| **`POST /isochrone`** | `pedestrian`, `bicycle`, `auto`, **`multimodal`** | Futurs lots offline `OM-C2` / `OM-C3` au grain `H3 Res 9` | **`service_limits.isochrone.max_contours = 4`** : permet le **bundling natif de `3` contours** (ex. `15`, `30`, `45 min`) en **`1` seule requête HTTP**. |
+| **`POST /isochrone`** | `pedestrian`, `bicycle`, `auto`, **`multimodal`** | Générateur offline `OM-C2` (`make build-valhalla-isochrones`) consommé par Stages `35` & `52` (`OM-C3`) au grain `H3 Res 9` | **`service_limits.isochrone.max_contours = 4`** : permet le **bundling natif de `3` contours** (ex. `15`, `30`, `45 min`) en **`1` seule requête HTTP**. |
 | **`POST /transit_available`** | Sondage spatial GTFS | Garde-fou bloquant `make check-valhalla` (`[REG-VAL-06]`) | Paramètres `locations: [{"lat": 50.8456, "lon": 4.3571, "radius": 5000}]` ; doit retourner `istransit: true` sur `valhalla` et `valhalla-2`. |
 
 ### 2.2. Détection du Comportement Dégradé Silencieux de `/isochrone` `multimodal`
@@ -89,7 +89,7 @@ Contrairement à `/route` `multimodal` qui lève explicitement `HTTP 400` lorsqu
 | :---: | :---: | :---: | :--- |
 | **`H3 Res 12`** | $\approx 9\text{ m}$ | $\approx 5\text{ m}$ | Grain atomique des aimants habitables (`road_magnets_res12`, `res12_tt_edges`, `res12_tt_matrix`, `wide_feature_*_res12`). |
 | **`H3 Res 11`** | $\approx 25\text{ m}$ | **$\approx 15\text{ m}$** (médiane mesurée Bruxelles : **`14.43 m`**, `P90 = 21.19 m`, `Max = 54.14 m`) | Grain optimal du routage matriciel local (`Stage 35`) : compression `2.89x` (`266,702` $\to$ `92,193` origines) à précision sub-îlot. |
-| **`H3 Res 9`** | $\approx 174\text{ m}$ | **$\approx 116\text{ m}$** | Grain du macro-routage régional (`Stage 36`, compression `54.38x` : `4,904` parents à Bruxelles) et des futurs isochrones GTFS offline (`OM-C2`/`OM-C3`). |
+| **`H3 Res 9`** | $\approx 174\text{ m}$ | **$\approx 116\text{ m}$** | Grain du macro-routage régional (`Stage 36`, compression `54.38x` : `4,904` parents à Bruxelles) et des isochrones GTFS offline (`valhalla_isochrones_res9.parquet`, `OM-C2`/`OM-C3`). |
 | **`H3 Res 8`** | $\approx 461\text{ m}$ | **$\approx 306\text{ m}$** | Grain de découpage des blocs K-NN (`859` blocs à Bruxelles) et de déduplication régionale des sondes `/route`. Trop grossier pour le routage piéton direct. |
 
 ### 3.2. Règles Exactes d'Application de `ONEWAY` (`oneway_detour_factor = 1.35`)
@@ -137,6 +137,9 @@ curl -s -X POST http://valhalla:8002/sources_to_targets \
 
 # 7. Pré-calcul offline des isochrones Valhalla H3 Res 9 (4 modes, polyfill spawn, ZSTD Z-Order [REG-VAL-12])
 make build-valhalla-isochrones toi=brussels
+
+# 8. Purge des caches Valhalla obsolètes (ou all=1 pour purger également l'empreinte active [REG-VAL-11])
+make prune-valhalla-cache
 ```
 
 ### 4.2. Table de Correspondance SSOT (`REG_VAL_05` à `REG_VAL_12`)

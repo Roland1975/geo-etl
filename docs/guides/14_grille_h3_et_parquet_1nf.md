@@ -1,9 +1,9 @@
 # docs/guides/14_grille_h3_et_parquet_1nf.md
-# VERSION ID: 01
+# VERSION ID: 02
 
 # Guide 14 — Grille Hexagonale Multi-Résolution (`H3 Res 7..12` & `Res 15`), Expansion `Ring-3` Plate en PyArrow (`1NF` Strict), Compression des Origines (`30`) & Tri Spatial `Z-Order`
 
-Ce guide expose les fondations géométriques, relationnelles et physiques du moteur **GEO-ETL** (`v1.57`) : la hiérarchie multi-résolution d'indexation spatiale **Uber H3 (`Res 7..12` et `Res 15`)** (`[REG-H3-RES-01]`, `[GLOBAL-ARC-49]`), l'invariant de **Première Forme Normale (`1NF`) stricte** éliminant tout `UNNEST` et toute colonne complexe dans le pipeline d'accessibilité (`[GLOBAL-ARC-33]`, `[GLOBAL-ARC-45]`), l'algorithme de compression topologique **`Res 12 -> Origin Res 11`** à pénalité directionnelle `ONEWAY` de l'étape `30` (`prep_origins_res11`), et le tri spatial **Z-Order** couplé au throttling Parquet (`[GLOBAL-ARC-43]`, `[GLOBAL-ARC-50]`).
+Ce guide expose les fondations géométriques, relationnelles et physiques du moteur **GEO-ETL** (`v1.59`) : la hiérarchie multi-résolution d'indexation spatiale **Uber H3 (`Res 7..12` et `Res 15`)** (`[REG-H3-RES-01]`, `[GLOBAL-ARC-49]`), l'invariant de **Première Forme Normale (`1NF`) stricte** éliminant tout `UNNEST` et toute colonne complexe dans le pipeline d'accessibilité (`[GLOBAL-ARC-33]`, `[GLOBAL-ARC-45]`), l'algorithme de compression topologique **`Res 12 -> Origin Res 11`** en distance euclidienne pure (`1.0x`) de l'étape `30` (`prep_origins_res11`, la pénalité directionnelle `ONEWAY` `1.35x` étant appliquée exclusivement en étape `37` sur `e.mode = 'auto'`), et le tri spatial **Z-Order** couplé au throttling Parquet (`[GLOBAL-ARC-43]`, `[GLOBAL-ARC-50]`).
 
 ---
 
@@ -98,21 +98,22 @@ Calculer une matrice de temps de parcours directement depuis chacun des `266,702
      ) AS rn
      ```
    - **Justification topologique** : prioriser `is_true_intersection DESC` puis `(flow_direction = 'TWOWAY') DESC` garantit que l'ancre envoyée à Valhalla se situe sur un carrefour ou une chaussée bidirectionnelle chaque fois qu'elle existe dans l'hexagone `Res 11`, évitant d'enfermer l'origine commune dans une voie à sens unique (`ONEWAY`).
-3. **Phase 3 — Carte de Décalage Directionnel `origin_res12_to_res11_map.parquet` (`8` colonnes, lignes 70-81)** :
-   - Relie chacun des `266,702` aimants `h3_res12` à son ancre élue `anchor_res12` et pré-calcule l'offset métrique pénalisé `d_orig_offset_m` avec `oneway_offset_penalty_factor = 1.35` (`config/ini/prep_origins_res11.ini`) :
-     $$d_{\text{orig\_offset\_m}}(c_{12}) = \text{ROUND}\!\left(\sqrt{(x_{12} - x_{\text{anchor}})^2 + (y_{12} - y_{\text{anchor}})^2} \cdot \begin{cases} 1.35 & \text{si } \texttt{flow\_direction} \in \{\texttt{ONEWAY\_FWD}, \texttt{ONEWAY\_REV}\} \\ 1.00 & \text{sinon} \end{cases},\; 2\right)$$
+3. **Phase 3 — Carte de Décalage Euclidien `origin_res12_to_res11_map.parquet` (`8` colonnes, lignes 70-81)** :
+   - Relie chacun des `266,702` aimants `h3_res12` à son ancre élue `anchor_res12` et calcule l'offset métrique euclidien pur (`1.0x`, sans pénalité `ONEWAY` afin d'éviter toute double pénalité et toute distorsion sur `pedestrian`/`bicycle`/`transit`) :
+     $$d_{\text{orig\_offset\_m}}(c_{12}) = \text{ROUND}\!\left(\sqrt{(x_{12} - x_{\text{anchor}})^2 + (y_{12} - y_{\text{anchor}})^2},\; 2\right)$$
+   - La pénalité directionnelle **`oneway_detour_factor = 1.35`** est appliquée exclusivement en aval lors de l'étape `37` (`backprop_tt_edges_res12`, `02_backprop_res12_edges.sql`) sous le prédicat exact `e.mode = 'auto' AND COALESCE(om.flow_direction, 'TWOWAY') IN ('ONEWAY_FWD', 'ONEWAY_REV')`.
 
 ### 3.2. Métriques Réelles Observées sur Bruxelles (`30_prep_origins_res11/reports/01_report_origins_res11_compression_and_offsets.txt`)
 
-| Métrique d'Audit (`Table 1` & `Table 2`) | Valeur Réelle Bruxelles (`ISO_20261118T213724`) | Interprétation Physique & Gain Algorithmique |
+| Métrique d'Audit (`Table 1` & `Table 2`) | Valeur Réelle Bruxelles (`post-OM-P0 / OM-C3`) | Interprétation Physique & Gain Algorithmique |
 | :--- | :---: | :--- |
 | **`Total_Res12`** | **`266,702`** aimants | Intégralité de la voirie habitable de la Région de Bruxelles-Capitale et de son halo. |
 | **`Unique_Origin_Res11`** | **`92,193`** ancres | Ancres routières uniques soumises au routage matriciel Valhalla en étape `35`. |
 | **`Compression_Gain_x`** | **`2.89x`** | Réduction par $2.89\times$ du nombre d'origines (et par $2.89^2 \approx 8.35\times$ d'une matrice dense origines $\times$ cibles). |
 | **`Pct_True_Intersection`** | **`22.34%`** | Plus d'un cinquième des ancres `origin_res11` sont élues directement sur un carrefour réel (degré $\ge 3$). |
 | **Répartition `flow_direction`** | **`72.39%` `TWOWAY` / `25.00%` `ONEWAY` / `2.61%` `PEDESTRIAN_ONLY`** | Reflète les plans de circulation bruxellois (quartiers apaisés à sens uniques et zones piétonnes). |
-| **Distribution `d_orig_offset_m`** | **Médiane = `15.08 m` / `P90 = 24.10 m` / `Max = 67.67 m`** | Décalage médian de seulement $15{,}08\text{ m}$ ($\sim 11\text{ s}$ à pied, $\sim 1{,}5\text{ s}$ en voiture). |
-| **Sonde `PROBE_OFFSET_OVER_80M`** | **`cells_over_80.0m = 0` (`max_observed = 67.67m <= 80.0m`) — `OK`** | 100 % des offsets pénalisés restent strictement sous le plafond d'alerte `max_offset_alert_m = 80.0 m`. |
+| **Distribution `d_orig_offset_m`** | **Médiane = `14.43 m` / `P90 = 21.19 m` / `Max = 54.14 m`** | Décalage euclidien pur (`1.0x`) médian de $14{,}43\text{ m}$ ($\sim 10{,}8\text{ s}$ à pied, $\sim 1{,}5\text{ s}$ en voiture). |
+| **Sonde `PROBE_OFFSET_OVER_80M`** | **`cells_over_80.0m = 0` (`max_observed = 54.14m <= 80.0m`) — `OK`** | 100 % des offsets restent strictement sous le plafond d'alerte `max_offset_alert_m = 80.0 m`. |
 
 ---
 
@@ -130,9 +131,11 @@ Les index H3 64 bits suivent une courbe à remplissage d'espace hiérarchique (*
 | **`ORDER BY parent_res9 ASC`** | `macro_edges_res9.parquet`, `transit_hub_probes_res9.parquet` (étape `36`) | `"parent_res9" in expected_contract` (`z_order_col = "parent_res9"`). |
 | **`ORDER BY origin_res12 ASC`** | `res12_tt_edges.parquet` (`ORDER BY origin_res12 ASC, target_res12 ASC, mode ASC`, étape `37`) | `"origin_res12" in expected_contract and "target_res12" in expected_contract` (`z_order_col = "origin_res12"`). |
 | **`ORDER BY h3_cell ASC, hierarchy_level ASC, division_id ASC`** | `division_h3_res9_bridge.parquet` (étape `15`) | `is_div_bridge = ("h3_cell" in expected_contract and "hierarchy_level" in expected_contract)` (vérifie l'ordre lexicographique sur le triplet `(h3_cell, hierarchy_level, division_id)`). |
+| **`ORDER BY mode ASC, origin_h3 ASC, target_res9 ASC`** | `valhalla_isochrones_res9.parquet` (`data/in/valhalla_cache/<fingerprint>/`, `[REG-VAL-12]`) | `is_iso_res9 = ("origin_h3" in expected_contract and "target_res9" in expected_contract and "mode" in expected_contract)` (vérifie le tri lexicographique sur `(mode, origin_h3, target_res9)`). |
+| **`ORDER BY origin_res11 ASC` / `ORDER BY parent_res9 ASC`** | `edges_res11_cache.parquet`, `macro_edges_res9_cache.parquet`, `transit_probes_res9_cache.parquet` (`valhalla_cache`, `[REG-VAL-11]`) | Détecté automatiquement par `"origin_res11"` / `"parent_res9"` lors des upserts atomiques du cache incrémental Valhalla. |
 
 ### 4.2. Synergie entre `Z-Order`, `ROW_GROUP_SIZE = 100000` (`[GLOBAL-ARC-43]`) et *Zone Map Data Skipping*
 L'alliance du tri Z-Order (`[GLOBAL-ARC-50]`) et du throttling d'écriture Parquet `ROW_GROUP_SIZE 100000` (`[GLOBAL-ARC-43]`) procure trois gains décisifs de performance et de mémoire :
-1. **Compression ZSTD accrue sur colonnes corrélées spatialement** : comme les aimants `h3_res12` adjacents dans un même quartier sont regroupés dans le même Row Group de `100,000` lignes, leurs attributs (`h3_res9`, `municipality_fr`, `road_class`, temps de parcours $tt_1$, drapeaux booléens d'isochrones) présentent de longues séquences constantes compressées par *Run-Length Encoding (RLE)* et dictionnaire ZSTD (`res12_tt_edges.parquet` stocke `42,875,454` arêtes en seulement $\sim 120\text{ Mo}$ sur disque !) ;
+1. **Compression ZSTD accrue sur colonnes corrélées spatialement** : comme les aimants `h3_res12` adjacents dans un même quartier sont regroupés dans le même Row Group de `100,000` lignes, leurs attributs (`h3_res9`, `municipality_fr`, `road_class`, temps de parcours $tt_1$, drapeaux booléens d'isochrones) présentent de longues séquences constantes compressées par *Run-Length Encoding (RLE)* et dictionnaire ZSTD (`res12_tt_edges.parquet` stocke `33,700,994` arêtes en seulement `111.19 MB` sur disque, et `valhalla_isochrones_res9.parquet` stocke `10,400,175` paires en `7.566 MB` !) ;
 2. **Élagage instantané des Row Groups par *Zone Maps* (`min`/`max` int64)** : chaque Row Group Parquet enregistre dans son pied de page la borne minimale et maximale de `h3_res12` ou `origin_res12`. Lorsqu'une requête analytique filtre un intervalle ou une cellule (`WHERE origin_res12 BETWEEN r12_lo AND r12_hi` ou `WHERE origin_res12 = ?` dans `WideTableQueryEngine.query_by_isochrone`), DuckDB saute en $O(1)$ plus de $98\%$ des Row Groups sans les décompresser ;
-3. **Fenêtrage mémoire borné `z_order_window_size = 50000` en étape `52`** : dans `WideRes12MatrixMixin._compute_mode_profile_matrices()` (`core/mixins/build_wide_feature_table_res12/mixin_wide_res12_matrix.py:72-102`), le vecteur trié `h3_r12_vec` est découpé en fenêtres contiguës `[r12_lo, r12_hi]` de `50,000` aimants. Grâce au tri `ORDER BY origin_res12 ASC` de `res12_tt_edges.parquet`, la clause `WHERE e.origin_res12 BETWEEN {r12_lo} AND {r12_hi}` ne lit sur disque que la tranche exacte de Row Groups correspondant à la fenêtre active, maintenant l'empreinte RAM de l'étape `52` constante quelle que soit la taille du territoire (Bruxelles ou Belgique entière).
+3. **Fenêtrage mémoire borné `z_order_window_size = 25000` en étape `52` (mode repli)** : lorsque le mode repli sur `res12_tt_edges.parquet` est déclenché (`WideRes12MatrixMixin._compute_mode_profile_matrices()` dans `core/mixins/build_wide_feature_table_res12/mixin_wide_res12_matrix.py`), le vecteur trié `h3_r12_vec` est découpé en fenêtres contiguës `[r12_lo, r12_hi]` de `25,000` aimants. Grâce au tri `ORDER BY origin_res12 ASC` de `res12_tt_edges.parquet`, la clause `WHERE e.origin_res12 BETWEEN {r12_lo} AND {r12_hi}` ne lit sur disque que la tranche exacte de Row Groups correspondant à la fenêtre active, maintenant l'empreinte RAM de l'étape `52` constante quelle que soit la taille du territoire (Bruxelles ou Belgique entière).

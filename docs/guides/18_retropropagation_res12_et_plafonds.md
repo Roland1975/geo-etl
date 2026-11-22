@@ -1,9 +1,9 @@
 # docs/guides/18_retropropagation_res12_et_plafonds.md
-# VERSION ID: 03
+# VERSION ID: 04
 
 # Guide 18 — Étape `37` (`backprop_tt_edges_res12`) : Rétro-Propagation Vectorisée `Res 11 / Res 9 -> Res 12`, Pénalité `ONEWAY` Exclusivement `auto`, Synthèse `transit` & Re-Classement K-NN
 
-Ce guide documente la mécanique mathématique et SQL de l'étape `37` (**`backprop_tt_edges_res12`**) en version **`v1.59`** (métriques post-Lot 12 issues du run de référence `ISO_20261122T125530_2026-10-21.0_brussels_brussels`), exécutée par `BackpropTtEdgesRes12Processor` (`core/logic_backprop_tt_edges_res12.py`) et les deux micro-SQL `core/sql/backprop_tt_edges_res12/01_prepare_backprop_targets.sql` et `02_backprop_res12_edges.sql` (`[REG-VAL-05]`, `[REG-VAL-06]`, `[REG-VAL-07]`, `[REG-VAL-08]`, `[REG-VAL-10]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`).
+Ce guide documente la mécanique mathématique et SQL de l'étape `37` (**`backprop_tt_edges_res12`**) en version **`v1.59`** (métriques finales post-`OM-C3` issues du jalon `ISO_20261122T180658_2026-10-21.0_brussels_brussels`), exécutée par `BackpropTtEdgesRes12Processor` (`core/logic_backprop_tt_edges_res12.py`) et les deux micro-SQL `core/sql/backprop_tt_edges_res12/01_prepare_backprop_targets.sql` et `02_backprop_res12_edges.sql` (`[REG-VAL-05]`, `[REG-VAL-06]`, `[REG-VAL-07]`, `[REG-VAL-08]`, `[REG-VAL-10]`, `[REG-VAL-12]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`).
 
 ---
 
@@ -11,8 +11,8 @@ Ce guide documente la mécanique mathématique et SQL de l'étape `37` (**`backp
 
 ### 1.1. Construction du Graphe Unifié `tmp_bp_res11_edges`
 À l'issue des étapes `35` et `36`, le moteur dispose de deux graphes d'arêtes complémentaires :
-1. **`sparse_edges_res11.parquet` (Étape `35`)** : **`10,300,270` arêtes locales** $(o_{11}, t_{11}, m)$ routées au grain `Res 11` ;
-2. **`macro_edges_res9.parquet` (Étape `36`)** : **`210,685` arêtes régionales** $(p_9, t_{11}, m)$ routées depuis l'ancre représentative de chaque cellule parente `parent_res9`.
+1. **`sparse_edges_res11.parquet` (Étape `35`)** : **`8,905,909` arêtes locales** $(o_{11}, t_{11}, m)$ routées au grain `Res 11` (post-`OM-C3`, contre `10,300,270` en Lot 12) ;
+2. **`macro_edges_res9.parquet` (Étape `36`)** : **`205,699` arêtes régionales** $(p_9, t_{11}, m)$ routées depuis l'ancre représentative de chaque cellule parente `parent_res9` (post-`OM-C3`, contre `210,685` en Lot 12).
 
 La table temporaire **`tmp_bp_res11_edges`** (`02_backprop_res12_edges.sql`) projette chaque arête régionale de `parent_res9` sur toutes ses ancres enfants `o.origin_res11` (`JOIN tmp_bp_origins_r11 o ON o.parent_res9 = m.parent_res9`), l'unit par `UNION ALL` avec `sparse_edges_res11`, et déduplique chaque triplet `(origin_res11, target_res11, mode)` en conservant le chemin le plus rapide (`MIN(travel_time_sec)`, `MIN(network_dist_m)`).
 
@@ -114,15 +114,15 @@ GROUP BY origin_res12, target_res12, mode
 ORDER BY origin_res12 ASC, target_res12 ASC, mode ASC;
 ```
 
-### 4.2. Métriques Réelles Post-Lot 12 sur Bruxelles (`37_backprop_tt_edges_res12/reports/01_report_backprop_res12_and_modes.txt`)
+### 4.2. Métriques Réelles Post-`OM-C3` sur Bruxelles (`37_backprop_tt_edges_res12/reports/01_report_backprop_res12_and_modes.txt`)
 
-| Mode (`res12_tt_edges.parquet`) | `Edges_Res11` (Amont `35+36`) | `Edges_Res12` (Sortie `37`) | `Amp_Factor_x` | `Uniq_Origins_Res12` | `Uniq_Targets_Res12` | `P10_TT_s` | `P50_TT_s` | `P90_TT_s` | `Max_TT_s` |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`auto`** | `4,242,924` | **`12,306,529`** | **`2.90x`** | `266,511` | `11,126` | `72.0 s` | **`209.0 s`** | `494.0 s` | `1,311 s` |
-| **`bicycle`** | `3,497,397` | **`9,864,646`** | **`2.82x`** | `266,702` | `7,216` | `119.0 s` | **`352.0 s`** | `922.0 s` | `1,800 s` |
-| **`pedestrian`** | `3,410,654` | **`6,869,991`** | **`2.01x`** | `266,454` | `9,718` | `241.0 s` | **`642.0 s`** | `1,387.0 s` | `1,800 s` |
-| **`transit`** | `3,410,654` | **`8,232,869`** | **`2.41x`** | `266,394` | `6,684` | `301.0 s` | **`659.0 s`** | `1,278.0 s` | `1,800 s` |
-| **TOTAL (`5` colonnes)** | — | **`37,274,035` arêtes** | — | **`266,702`** | **`11,126`** | — | — | — | **`1,800 s`** |
+| Mode (`res12_tt_edges.parquet`) | `Edges_Res12` (Sortie `37` Post-`OM-C3`) | `Edges_Res12` (Référence Lot 12) | Delta `OM-C3` |
+| :--- | :---: | :---: | :---: |
+| **`auto`** | **`10,893,368`** | `12,306,529` | `-1,413,161` (`-11.5%`) |
+| **`bicycle`** | **`8,986,919`** | `9,864,646` | `-877,727` (`-8.9%`) |
+| **`pedestrian`** | **`6,436,581`** | `6,869,991` | `-433,410` (`-6.3%`) |
+| **`transit`** | **`7,384,126`** | `8,232,869` | `-848,743` (`-10.3%`) |
+| **TOTAL (`5` colonnes)** | **`33,700,994` arêtes** | **`37,274,035` arêtes** | **`-3,573,041` (`-9.6%`)** |
 
-- **Empreinte disque & performance** : `res12_tt_edges.parquet` = **`37,274,035` arêtes**, **`372` Row Groups**, **`117.88 MB`** (`ZSTD`), durée totale Stage `37` : **`8.91 s`**.
-- **Sonde d'unicité `PROBE_DUPLICATE_RES12_EDGES` (`Table 2`)** : **`duplicate_edges = 0 / 37,274,035`** (`0.00%` de doublons sur la clé primaire composite `(origin_res12, target_res12, mode)`, statut **`OK`**).
+- **Empreinte disque & performance** : `res12_tt_edges.parquet` = **`33,700,994` arêtes**, **`105.38 MB` pages** / **`111.19 MB` disque** (`ZSTD`, vs `117.88 MB` en Lot 12 et `124.73 MB` en Lot 11), durée totale Stage `37` : **`7.94 s`** (vs `8.91 s` en Lot 12).
+- **Sonde d'unicité `PROBE_DUPLICATE_RES12_EDGES` (`Table 2`)** : **`duplicate_edges = 0 / 33,700,994`** (`0.00%` de doublons sur la clé primaire composite `(origin_res12, target_res12, mode)`, statut **`OK`**).
