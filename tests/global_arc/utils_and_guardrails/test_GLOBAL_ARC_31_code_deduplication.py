@@ -8,7 +8,7 @@ from tests.base_test import BaseGeoETLTest, read_code_without_comments
 
 
 class TestGlobalArc31CodeDeduplication(BaseGeoETLTest):
-    """[GLOBAL-ARC-31], [GLOBAL-ARC-20] & [GLOBAL-ARC-49] Static Guardrails for UDFs, OOP bases, and subpackages[cite: 1]."""
+    """[GLOBAL-ARC-31], [GLOBAL-ARC-20] & [GLOBAL-ARC-49] Static Guardrails for UDFs, OOP bases, and subpackages."""
 
     def test_GLOBAL_ARC_31_code_deduplication_guardrails(self) -> None:
         assert not list(Path("core").glob("udfs_*.py")), "Root core/udfs_*.py must be moved into core/udfs/."

@@ -23,7 +23,7 @@ def execute_dag_stages(
 ) -> None:
     """
     [GLOBAL-ARC-25], [GLOBAL-ARC-27] & [GLOBAL-ARC-35] Iterates through dag.execution_order,
-    resolves stage dependencies, and dispatches each active executor module[cite: 1].
+    resolves stage dependencies, and dispatches each active executor module.
     """
     if "dag.execution_order" not in config:
         raise KeyError(

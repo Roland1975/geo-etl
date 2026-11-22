@@ -43,14 +43,11 @@ class SqlProbeTool(BaseCLITool):
             proc.load_cfg_csv_to_temp_table(key, tbl)
         V = ParquetContractValidator
         specs: Tuple[Tuple[str, str, str, Dict[str, str]], ...] = (
-            ("origins_res11_expr", "origins_res11.parquet", "tmp_prb_orig", V.get_origins_res11_contract()), ("origin_map_expr", "origin_res12_to_res11_map.parquet", "tmp_prb_omap", V.get_origin_res12_to_res11_map_contract()), ("targets_0d_expr", "targets_0d_point_res11.parquet", "tmp_prb_t0d", V.get_targets_0d_point_res11_contract()),
-            ("targets_1d_expr", "targets_1d_line_res11.parquet", "tmp_prb_t1d", V.get_targets_1d_line_res11_contract()), ("targets_2d_s1_expr", "targets_2d_single_street.parquet", "tmp_prb_t2s1", V.get_targets_2d_single_street_contract()), ("targets_2d_sn_expr", "targets_2d_multi_street.parquet", "tmp_prb_t2sn", V.get_targets_2d_multi_street_contract()),
-            ("sparse_edges_expr", "sparse_edges_res11.parquet", "tmp_prb_sp", V.get_sparse_edges_res11_contract()), ("macro_edges_expr", "macro_edges_res9.parquet", "tmp_prb_mac", V.get_macro_edges_res9_contract()), ("probes_expr", "transit_hub_probes_res9.parquet", "tmp_prb_prb", V.get_transit_hub_probes_res9_contract()),
-            ("tt_edges_expr", "res12_tt_edges.parquet", "tmp_prb_tte", V.get_tt_edges_res12_contract()), ("magnet_index_expr", "super_magnet_index.parquet", "tmp_prb_midx", V.get_super_magnet_index_contract()), ("magnet_features_expr", "super_magnet_features.parquet", "tmp_prb_mfeat", V.get_super_magnet_features_contract()),
-            ("hw_targets_expr", "highway_access_targets.parquet", "tmp_prb_hw", V.get_highway_access_targets_contract()), ("nuisances_expr", "magnet_nuisances_res12.parquet", "tmp_prb_nuis", V.get_magnet_nuisances_res12_contract()), ("pyramid_scores_expr", "magnet_pyramid_scores_res12.parquet", "tmp_prb_pscr", V.get_magnet_pyramid_scores_res12_contract()),
-            ("elected_poles_expr", "elected_nms_poles_res11.parquet", "tmp_prb_epol", V.get_elected_nms_poles_res11_contract()), ("road_topo_expr", "road_topology_res12.parquet", "tmp_prb_rtopo", V.get_road_topology_res12_contract()), ("magnets_src_expr", "road_magnets_res12.parquet", "tmp_prb_rmag", V.get_road_magnets_res12_contract()),
-            ("div_bridge_expr", "division_h3_res9_bridge.parquet", "tmp_prb_dbrid", V.get_division_bridge_contract()),
-            ("iso_res9_expr", "valhalla_isochrones_res9.parquet", "tmp_prb_iso_r9", V.get_valhalla_isochrones_res9_contract()),
+            ("origins_res11_expr", "origins_res11.parquet", "tmp_prb_orig", V.get_origins_res11_contract()), ("origin_map_expr", "origin_res12_to_res11_map.parquet", "tmp_prb_omap", V.get_origin_res12_to_res11_map_contract()), ("targets_0d_expr", "targets_0d_point_res11.parquet", "tmp_prb_t0d", V.get_targets_0d_point_res11_contract()), ("targets_1d_expr", "targets_1d_line_res11.parquet", "tmp_prb_t1d", V.get_targets_1d_line_res11_contract()),
+            ("targets_2d_s1_expr", "targets_2d_single_street.parquet", "tmp_prb_t2s1", V.get_targets_2d_single_street_contract()), ("targets_2d_sn_expr", "targets_2d_multi_street.parquet", "tmp_prb_t2sn", V.get_targets_2d_multi_street_contract()), ("sparse_edges_expr", "sparse_edges_res11.parquet", "tmp_prb_sp", V.get_sparse_edges_res11_contract()), ("macro_edges_expr", "macro_edges_res9.parquet", "tmp_prb_mac", V.get_macro_edges_res9_contract()),
+            ("probes_expr", "transit_hub_probes_res9.parquet", "tmp_prb_prb", V.get_transit_hub_probes_res9_contract()), ("tt_edges_expr", "res12_tt_edges.parquet", "tmp_prb_tte", V.get_tt_edges_res12_contract()), ("magnet_index_expr", "super_magnet_index.parquet", "tmp_prb_midx", V.get_super_magnet_index_contract()), ("magnet_features_expr", "super_magnet_features.parquet", "tmp_prb_mfeat", V.get_super_magnet_features_contract()),
+            ("hw_targets_expr", "highway_access_targets.parquet", "tmp_prb_hw", V.get_highway_access_targets_contract()), ("nuisances_expr", "magnet_nuisances_res12.parquet", "tmp_prb_nuis", V.get_magnet_nuisances_res12_contract()), ("pyramid_scores_expr", "magnet_pyramid_scores_res12.parquet", "tmp_prb_pscr", V.get_magnet_pyramid_scores_res12_contract()), ("elected_poles_expr", "elected_nms_poles_res11.parquet", "tmp_prb_epol", V.get_elected_nms_poles_res11_contract()),
+            ("road_topo_expr", "road_topology_res12.parquet", "tmp_prb_rtopo", V.get_road_topology_res12_contract()), ("magnets_src_expr", "road_magnets_res12.parquet", "tmp_prb_rmag", V.get_road_magnets_res12_contract()), ("div_bridge_expr", "division_h3_res9_bridge.parquet", "tmp_prb_dbrid", V.get_division_bridge_contract()), ("iso_res9_expr", "valhalla_isochrones_res9.parquet", "tmp_prb_iso_r9", V.get_valhalla_isochrones_res9_contract()),
         )
         params: Dict[str, Any] = {}
         for param_key, pq_name, empty_view, contract in specs:
@@ -89,9 +86,7 @@ class SqlProbeTool(BaseCLITool):
             proc.create_empty_contract_relation(tbl, ctr, is_view=False)
         proc.prepare_2d_polygon_target_sources("tmp_prb_ent", {}, None, "tmp_cfg_routing_tuples", include_terminals=True)
         c = self.config
-        w_key = f"{stage_id}.max_walk_euclid_m" if f"{stage_id}.max_walk_euclid_m" in c else "route_valhalla_sparse_res11.max_walk_euclid_m"
-        b_key = f"{stage_id}.max_bike_euclid_m" if f"{stage_id}.max_bike_euclid_m" in c else "route_valhalla_sparse_res11.max_bike_euclid_m"
-        a_key = f"{stage_id}.max_auto_euclid_m" if f"{stage_id}.max_auto_euclid_m" in c else "route_valhalla_sparse_res11.max_auto_euclid_m"
+        w_key, b_key, a_key = (f"{stage_id}.max_{m}_euclid_m" if f"{stage_id}.max_{m}_euclid_m" in c else f"route_valhalla_sparse_res11.max_{m}_euclid_m" for m in ("walk", "bike", "auto"))
         for k in ("out_sparse_table", "out_macro_edges_table", "out_probes_table", "out_edges_table", "output_table_name", "out_road_topo_table", "out_div_lookup_table", "out_road_magnets_table", "out_highway_targets_table", "out_building_3d_table", "out_magnet_bosa_stats_table", "out_magnet_features_table", "out_nuisances_table", "out_magnet_index_table", "out_pyramid_scores_table", "out_elected_poles_table", "out_origins_table", "out_map_table", "out_targets_0d_table", "out_targets_1d_table", "out_targets_2d_table"):
             params[k] = f"tmp_prb_{k}"
         for val, keys in (
@@ -102,7 +97,7 @@ class SqlProbeTool(BaseCLITool):
         ):
             params.update(dict.fromkeys(keys, val))
         params.update({
-            "max_walk_d2": float(c[w_key]) ** 2, "max_bike_d2": float(c[b_key]) ** 2, "max_auto_d2": float(c[a_key]) ** 2, "oneway_detour_factor": float(c["compute_tt_matrix_res12.oneway_detour_factor"]), "oneway_offset_penalty_factor": 1.35, "offset_walk_mps": float(c["compute_tt_matrix_res12.offset_walk_speed_mps"]), "offset_bike_mps": float(c["compute_tt_matrix_res12.offset_bike_speed_mps"]), "offset_auto_mps": float(c["compute_tt_matrix_res12.offset_auto_speed_mps"]),
+            "max_walk_d2": float(c[w_key]) ** 2, "max_bike_d2": float(c[b_key]) ** 2, "max_auto_d2": float(c[a_key]) ** 2, "oneway_detour_factor": float(c["compute_tt_matrix_res12.oneway_detour_factor"]), "offset_walk_mps": float(c["compute_tt_matrix_res12.offset_walk_speed_mps"]), "offset_bike_mps": float(c["compute_tt_matrix_res12.offset_bike_speed_mps"]), "offset_auto_mps": float(c["compute_tt_matrix_res12.offset_auto_speed_mps"]),
             "transit_wait_penalty_sec": int(c["compute_tt_matrix_res12.transit_wait_penalty_sec"]), "transit_tram_rail_speed_mps": float(c["compute_tt_matrix_res12.transit_tram_rail_speed_mps"]), "transit_bus_speed_mps": float(c["compute_tt_matrix_res12.transit_bus_speed_mps"]), "max_edge_tt_sec": int(c["compute_tt_matrix_res12.max_edge_tt_sec"]), "circ_min_net_m": float(c["compute_tt_matrix_res12.circuity_min_net_dist_m"]), "circ_min_euclid_m": float(c["compute_tt_matrix_res12.circuity_min_euclid_m"]),
             "circ_max_euclid_m": float(c["compute_tt_matrix_res12.circuity_max_euclid_m"]), "circ_max_cap": float(c["compute_tt_matrix_res12.circuity_max_cap"]), "default_circ_walk": float(c["compute_tt_matrix_res12.default_circuity_walk"]), "hansen_beta": float(c["compute_tt_matrix_res12.hansen_gravity_beta"]), "max_food_tt_s": 900, "barrier_floor_m": float(c["compute_tt_matrix_res12.barrier_floor_m"]), "enclave_perim_max_m": float(c["compute_tt_matrix_res12.barrier_enclave_perim_max_m"]),
             "enclave_tt_min_s": int(c["compute_tt_matrix_res12.barrier_enclave_tt_min_s"]), "tot_res9": 1, "min_footprint_pct": float(c["build_wide_feature_table_res12.min_footprint_pct"]), "start_idx": 0, "end_idx": 4999, "r12_lo": 0, "r12_hi": 9223372036854775807, "m_name": "pedestrian", "max_sec": 900, "max_dist_m": 1500, "cnt_proj": "SUM(entity_weight) FILTER (WHERE min_tt <= 900 AND min_dist <= 1500)::INTEGER AS c0",
@@ -154,8 +149,7 @@ class SqlProbeTool(BaseCLITool):
             violations: List[str] = []
             exp_kw = "EXPLAIN (ANALYZE, FORMAT JSON)" if analyze else "EXPLAIN (FORMAT JSON)"
             for sf in all_scripts:
-                rendered = proc.render_sql(sf.read_text(encoding="utf-8"), **params)
-                stmts = [s.strip() for s in rendered.split(";") if s.strip()]
+                stmts = [s.strip() for s in proc.render_sql(sf.read_text(encoding="utf-8"), **params).split(";") if s.strip()]
                 is_target = sf.resolve() in target_set
                 for idx, stmt in enumerate(stmts, start=1):
                     if is_target:
@@ -184,10 +178,7 @@ class SqlProbeTool(BaseCLITool):
             summaries.extend(s_sum)
             plan_v.extend(s_viol)
         print(f"=== 🧪 SQL PLAN PROBE: stage={stg} | sample_blocks={sample_blocks} | analyze={analyze} ===")
-        for s in summaries:
-            print(f"  [PLAN] {s}")
-        for v in static_v + plan_v:
-            print(f"  ❌ {v}")
+        print("\n".join([*(f"  [PLAN] {s}" for s in summaries), *(f"  ❌ {v}" for v in static_v + plan_v)]))
         return 1 if (static_v or plan_v) else 0
 
 
@@ -198,12 +189,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--sample-blocks", type=int, default=0)
     parser.add_argument("--analyze", action="store_true")
     args = parser.parse_args(argv)
-    code = SqlProbeTool().execute(sql_override=args.sql, stage_override=args.stage, run_override=args.run, sample_blocks=int(args.sample_blocks), analyze=bool(args.analyze))
-    if code != 0:
-        sys.exit(code)
-
+    if SqlProbeTool().execute(args.sql, args.stage, args.run, int(args.sample_blocks), bool(args.analyze)) != 0:
+        sys.exit(1)
 
 __all__ = ["SqlProbeTool", "main"]
-
 if __name__ == "__main__":
     main()

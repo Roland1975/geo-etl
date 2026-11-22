@@ -6,7 +6,7 @@ import duckdb
 
 
 class GtfsQueriesMixin:
-    """[REG-GTFS-01] & [GLOBAL-ARC-31] Operator-prefixed DuckDB SQL projections for GTFS stops and routes[cite: 1]."""
+    """[REG-GTFS-01] & [GLOBAL-ARC-31] Operator-prefixed DuckDB SQL projections for GTFS stops and routes."""
 
     @staticmethod
     def build_operator_stop_query(

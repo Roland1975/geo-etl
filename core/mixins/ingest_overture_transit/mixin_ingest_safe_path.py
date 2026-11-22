@@ -7,7 +7,7 @@ _NAMES_COMMON_RE = re.compile(r"element_at\(\s*names\.common\s*,\s*'[a-z]+'\s*\)
 
 
 class IngestSafePathMixin:
-    """[REG-DL-01] & [GLOBAL-ARC-31] Orthogonal safe SQL path probing and fallback resolution mixin[cite: 1]."""
+    """[REG-DL-01] & [GLOBAL-ARC-31] Orthogonal safe SQL path probing and fallback resolution mixin."""
     conn: duckdb.DuckDBPyConnection
 
     def _resolve_safe_path(

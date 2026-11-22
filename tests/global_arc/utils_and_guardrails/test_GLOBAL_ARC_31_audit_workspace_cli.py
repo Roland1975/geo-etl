@@ -8,7 +8,7 @@ from tools.audit_workspace import AuditWorkspaceTool, EXPECTED_MIXIN_SUBDIRS, ru
 
 
 class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
-    """[GLOBAL-ARC-31] Validates tools/audit_workspace.py, tools/audit_fractal.py, AST repo_tree sync, and inline SQL / core/utils guardrails[cite: 1]."""
+    """[GLOBAL-ARC-31] Validates tools/audit_workspace.py, tools/audit_fractal.py, AST repo_tree sync, and inline SQL / core/utils guardrails."""
 
     def test_GLOBAL_ARC_31_audit_workspace_cli_and_stray_cleanup(self) -> None:
         assert run_workspace_audit(root_dir=Path("."), clean_stray=False) == 0

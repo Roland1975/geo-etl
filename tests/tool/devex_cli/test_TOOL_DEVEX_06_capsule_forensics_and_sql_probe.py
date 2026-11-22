@@ -174,6 +174,9 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
 
         all_rows = run_fractal_audit(root_dir=Path("."), include_all=True)
         assert len(all_rows) >= 400 and all(r[6] == "OK" and "/" in r[7] for r in all_rows)
+        conftest_rows = [r for r in all_rows if r[1] == "tests/conftest.py"]
+        assert len(conftest_rows) == 1 and conftest_rows[0][0] == "CONFTEST" and conftest_rows[0][3] == 60
+        assert any(r[0] == "YAML_SPEC" and r[3] == 45 for r in all_rows)
         budget_rows = run_fractal_audit(root_dir=Path("."), dirty_only=True, prod_sim=300)
         assert any(r[6] == "NEAR" and "/" in r[7] for r in budget_rows)
 

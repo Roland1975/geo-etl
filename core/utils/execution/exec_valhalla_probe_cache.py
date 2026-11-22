@@ -4,12 +4,16 @@ import logging
 import os
 from pathlib import Path
 import time
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 import pyarrow as pa
 
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_h3_indexing import _LATLNG_TO_CELL
+from core.utils.execution.exec_valhalla_cache_sql import (
+    bind_cached_edges_view,
+    upsert_edge_cache_atomic,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -126,3 +130,63 @@ def upsert_probe_cache_atomic(
         tmp_path.unlink(missing_ok=True)
         logger.error(f"[REG-VAL-11] Atomic upsert failed for {cache_path}: {e}")
         raise RuntimeError(f"[REG-VAL-11] Atomic upsert failed for {cache_path}: {e}") from e
+
+
+def fetch_valhalla_block_batches(
+    conn: duckdb.DuckDBPyConnection,
+    srcs_tbl: str,
+    orig_col: str,
+    tgts_tbl: str,
+) -> List[Tuple[int, List[Tuple[int, float, float]], Dict[str, List[Tuple[int, float, float]]]]]:
+    """[REG-VAL-05] Reads flat source/target block tables and returns LPT-sorted modal Valhalla batches."""
+    srcs_by_blk: Dict[int, List[Tuple[int, float, float]]] = {}
+    for r in conn.execute(f"SELECT block_res8, {orig_col}, lon, lat FROM {srcs_tbl}").fetchall():
+        srcs_by_blk.setdefault(int(r[0]), []).append((int(r[1]), float(r[2]), float(r[3])))
+    tgts_by_blk: Dict[int, Dict[str, List[Tuple[int, float, float]]]] = {}
+    for r in conn.execute(
+        f"SELECT block_res8, target_res11, lon, lat, elig_walk, elig_bike, elig_auto FROM {tgts_tbl}"
+    ).fetchall():
+        blk, pt = int(r[0]), (int(r[1]), float(r[2]), float(r[3]))
+        m_dict = tgts_by_blk.setdefault(blk, {"pedestrian": [], "bicycle": [], "auto": []})
+        for idx_m, m_key in ((4, "pedestrian"), (5, "bicycle"), (6, "auto")):
+            if bool(r[idx_m]):
+                m_dict[m_key].append(pt)
+    batches = [(blk, s_list, tgts_by_blk[blk]) for blk, s_list in srcs_by_blk.items() if s_list and tgts_by_blk.get(blk)]
+    batches.sort(key=lambda item: (-len(item[1]) * sum(len(v) for v in item[2].values()), item[0]))
+    return batches
+
+
+def finalize_valhalla_edge_cache_view(
+    proc: Any,
+    use_cache: bool,
+    cache_path: Optional[Path],
+    cache_info: Optional[Dict[str, Any]],
+    chunks_dir: Optional[Path],
+    origin_col: str,
+    rg_size: int,
+    contract: Dict[str, str],
+    delta_view: str,
+    raw_view: str,
+    n_hits: int,
+    n_delta: int,
+    manifest_key: str,
+) -> Dict[str, Any]:
+    """[REG-VAL-11] Atomically upserts Valhalla edge cache chunks and binds the raw view for SQL finalization."""
+    stats: Dict[str, Any] = {}
+    if use_cache and cache_path is not None and cache_info is not None:
+        if chunks_dir is not None:
+            had_prev = cache_path.is_file()
+            proc.create_chunks_view(delta_view, chunks_dir)
+            c_rows = upsert_edge_cache_atomic(proc.conn, cache_path, delta_view, origin_col, rg_size, contract)
+            stats[manifest_key] = {"rows": c_rows, "hits": n_hits, "delta": n_delta}
+            if had_prev:
+                bind_cached_edges_view(proc.conn, raw_view, cache_path, origin_col)
+            else:
+                proc.create_chunks_view(raw_view, chunks_dir)
+        elif cache_path.is_file() and n_hits > 0:
+            bind_cached_edges_view(proc.conn, raw_view, cache_path, origin_col)
+        else:
+            proc.create_empty_contract_relation(raw_view, contract, is_view=True)
+    elif chunks_dir is not None:
+        proc.create_chunks_view(raw_view, chunks_dir)
+    return stats

@@ -27,6 +27,8 @@ FORBIDDEN_DEFAULT_SIGNATURES: Dict[Tuple[str, str], Tuple[str, ...]] = {
     ("core/udfs/udfs_polyfill_flat.py", "polyfill_divisions_to_flat_arrow_table"): ("target_res", "parent_res"),
     ("core/mixins/build_entity_clipped_store/mixin_clip_worker.py", "build_clip_chunk_sql"): ("p7_preclip_min_cells",),
     ("core/mixins/base_mapreduce/mixin_batch_spill.py", "prepare_batch_spill_parquet"): ("waves_per_worker",),
+    ("tools/mixins/audit_workspace/mixin_line_header_auditor.py", "collect_line_and_header_issues"): ("max_tools", "max_conftest", "max_yaml_spec"),
+    ("core/logic_probe_regional_macro_routes.py", "_probe_single_parent_route"): ("offset_auto_speed_mps",),
 }
 
 

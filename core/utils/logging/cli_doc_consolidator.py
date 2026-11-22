@@ -38,16 +38,12 @@ def build_consolidated_yaml(yaml_dir: Path, array_key: str) -> Dict[str, Any]:
     if array_key == "steps" and consolidated[array_key]:
         from config.settings import CONFIG
 
-        exec_order = CONFIG["dag.execution_order"] if "dag.execution_order" in CONFIG else []
+        exec_order = CONFIG["dag.execution_order"]
         order_map: Dict[str, int] = {"pre_flight": -1}
         for pos, entry in enumerate(exec_order):
             dag_id = str(entry["id"]) if isinstance(entry, dict) else str(entry)
             order_map[dag_id] = pos
-            order_map[dag_id.split("__", 1)[-1]] = pos
         consolidated[array_key].sort(
-            key=lambda s: order_map.get(
-                str(s.get("id", "")),
-                order_map.get(str(s.get("id", "")).split("__", 1)[-1], 999),
-            )
+            key=lambda s: order_map.get(str(s.get("id", "")), 999)
         )
     return consolidated

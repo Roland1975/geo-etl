@@ -1,7 +1,5 @@
 # tests/reg/wide_tables/test_REG_WIDE_02_unsnapped_zero_guard.py
 
-import h3
-
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import get_stage_run_dir
 from executors.exec_build_wide_feature_table_res12 import (
@@ -23,37 +21,19 @@ class TestRegWide02UnsnappedZeroGuard(WideTablesSuiteMixin, BaseGeoETLTest):
 
     def test_REG_WIDE_02_unsnapped_entities_excluded_and_zero_dead_cols(self) -> None:
         self.config["global.export_parquet"] = True
-        lat_fn = h3.latlng_to_cell if hasattr(h3, "latlng_to_cell") else getattr(h3, "geo_to_h3")
-        parent_fn = h3.cell_to_parent if hasattr(h3, "cell_to_parent") else getattr(h3, "h3_to_parent")
-
-        raw_c12 = lat_fn(50.812, 4.355, 12)
-        c12 = raw_c12 if isinstance(raw_c12, int) else int(raw_c12, 16)
-        raw_c11 = parent_fn(hex(c12)[2:], 11)
-        c11 = raw_c11 if isinstance(raw_c11, int) else int(raw_c11, 16)
-        raw_c12_b = lat_fn(50.814, 4.358, 12)
-        c12_b = raw_c12_b if isinstance(raw_c12_b, int) else int(raw_c12_b, 16)
-        raw_c11_b = parent_fn(hex(c12_b)[2:], 11)
-        c11_b = raw_c11_b if isinstance(raw_c11_b, int) else int(raw_c11_b, 16)
+        c12, c11, c9, c8, mag_hex = self.resolve_h3_hierarchy(50.812, 4.355)
+        c12_b, c11_b, _, _, mag_b_hex = self.resolve_h3_hierarchy(50.814, 4.358)
         assert c11_b != c11
-        raw_c9 = parent_fn(hex(c12)[2:], 9)
-        c9 = raw_c9 if isinstance(raw_c9, int) else int(raw_c9, 16)
-        raw_c8 = parent_fn(hex(c12)[2:], 8)
-        c8 = raw_c8 if isinstance(raw_c8, int) else int(raw_c8, 16)
-        mag_hex = hex(c12)[2:]
-        mag_b_hex = hex(c12_b)[2:]
 
-        run_dir = self.tmp_path / "data" / "runs" / "ISO_WIDE02_TEST"
-        snap_dir = get_stage_run_dir(self.config, run_dir, "snap_facade_entities_res12")
-        daas_dir = get_stage_run_dir(self.config, run_dir, "build_daas_index_res12")
-        bp_dir = get_stage_run_dir(self.config, run_dir, "backprop_tt_edges_res12")
-        orig_dir = get_stage_run_dir(self.config, run_dir, "prep_origins_res11")
-        pyr_dir = get_stage_run_dir(self.config, run_dir, "build_pyramid_poles_nms")
-        t0d_dir = get_stage_run_dir(self.config, run_dir, "prep_targets_0d_point")
-        for d in (snap_dir, daas_dir, bp_dir, orig_dir, pyr_dir, t0d_dir):
-            d.mkdir(parents=True, exist_ok=True)
+        run_dir, dirs = self.create_wide_stage_dirs(
+            "ISO_WIDE02_TEST",
+            ("snap_facade_entities_res12", "build_daas_index_res12", "backprop_tt_edges_res12", "prep_origins_res11", "build_pyramid_poles_nms", "prep_targets_0d_point"),
+        )
+        snap_dir, daas_dir, bp_dir = dirs["snap_facade_entities_res12"], dirs["build_daas_index_res12"], dirs["backprop_tt_edges_res12"]
+        orig_dir, pyr_dir, t0d_dir = dirs["prep_origins_res11"], dirs["build_pyramid_poles_nms"], dirs["prep_targets_0d_point"]
 
         pt_geom = "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))::GEOMETRY('EPSG:3812')"
-        self.given_table(
+        self.write_contract_parquet(
             "mock_w02_idx",
             ParquetContractValidator.get_super_magnet_index_contract(),
             [
@@ -78,10 +58,9 @@ class TestRegWide02UnsnappedZeroGuard(WideTablesSuiteMixin, BaseGeoETLTest):
                     "n_addresses": "1::SMALLINT", "n_pois": "1::SMALLINT", "geometry": pt_geom,
                 },
             ],
+            daas_dir / "super_magnet_index.parquet",
         )
-        self.db.execute(f"COPY mock_w02_idx TO '{(daas_dir / 'super_magnet_index.parquet').as_posix()}' (FORMAT PARQUET)")
-
-        self.given_table(
+        self.write_contract_parquet(
             "mock_w02_feat",
             ParquetContractValidator.get_super_magnet_features_contract(),
             [
@@ -94,17 +73,15 @@ class TestRegWide02UnsnappedZeroGuard(WideTablesSuiteMixin, BaseGeoETLTest):
                 {"entity_id": "'unsnapped_kiosk'", "entity_role": "'BUILDING'", "primary_cat": "'commercial'", "secondary_cat": "'kiosk'", "tuple_slug": "'bld_commercial__kiosk'", "magnet_id": "NULL", "magnet_ids": "[]::VARCHAR[]", "h3_res12": "0::BIGINT", "h3_res11": "0::BIGINT", "h3_res9": f"{c9}::BIGINT"},
                 {"entity_id": "'unsnapped_brunch'", "entity_role": "'POI'", "primary_cat": "'restaurant'", "secondary_cat": "'breakfast_and_brunch_restaurant'", "tuple_slug": "'poi_restaurant__breakfast_and_brunch_restaurant'", "magnet_id": "NULL", "magnet_ids": "[]::VARCHAR[]", "h3_res12": "0::BIGINT", "h3_res11": "0::BIGINT", "h3_res9": f"{c9}::BIGINT"},
             ],
+            snap_dir / "super_magnet_features.parquet",
         )
-        self.db.execute(f"COPY mock_w02_feat TO '{(snap_dir / 'super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
-
-        self.given_table(
+        self.write_contract_parquet(
             "mock_w02_orig",
             ParquetContractValidator.get_origins_res11_contract(),
             [{"origin_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "anchor_res12": f"{c12}::BIGINT", "lon": "4.355", "lat": "50.812"}],
+            orig_dir / "origins_res11.parquet",
         )
-        self.db.execute(f"COPY mock_w02_orig TO '{(orig_dir / 'origins_res11.parquet').as_posix()}' (FORMAT PARQUET)")
-
-        self.given_table(
+        self.write_contract_parquet(
             "mock_w02_poles",
             ParquetContractValidator.get_elected_nms_poles_res11_contract(),
             [{
@@ -114,10 +91,9 @@ class TestRegWide02UnsnappedZeroGuard(WideTablesSuiteMixin, BaseGeoETLTest):
                 "entity_count_in_ring3": "7", "target_res11": f"{c11}::BIGINT",
                 "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT", "lon": "4.355", "lat": "50.812",
             }],
+            pyr_dir / "elected_nms_poles_res11.parquet",
         )
-        self.db.execute(f"COPY mock_w02_poles TO '{(pyr_dir / 'elected_nms_poles_res11.parquet').as_posix()}' (FORMAT PARQUET)")
-
-        self.given_table(
+        self.write_contract_parquet(
             "mock_w02_t0d",
             ParquetContractValidator.get_targets_0d_point_res11_contract(),
             [
@@ -125,10 +101,9 @@ class TestRegWide02UnsnappedZeroGuard(WideTablesSuiteMixin, BaseGeoETLTest):
                 {"entity_id": "'park_1'", "entity_role": "'LAND_USE'", "tuple_slug": "'lu_park__park'", "target_res11": f"{c11}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT", "lon": "4.355", "lat": "50.812"},
                 {"entity_id": "'nms_n1_retail_daily__p1'", "entity_role": "'NMS_POLE'", "tuple_slug": "'nms_n1_retail_daily'", "target_res11": f"{c11}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT", "lon": "4.355", "lat": "50.812"},
             ],
+            t0d_dir / "targets_0d_point_res11.parquet",
         )
-        self.db.execute(f"COPY mock_w02_t0d TO '{(t0d_dir / 'targets_0d_point_res11.parquet').as_posix()}' (FORMAT PARQUET)")
-
-        self.given_table(
+        self.write_contract_parquet(
             "mock_w02_edges",
             ParquetContractValidator.get_tt_edges_res12_contract(),
             [
@@ -138,8 +113,8 @@ class TestRegWide02UnsnappedZeroGuard(WideTablesSuiteMixin, BaseGeoETLTest):
                 {"origin_res12": f"{c12}::BIGINT", "target_res12": f"{c12}::BIGINT", "mode": "'auto'", "travel_time_sec": "20::SMALLINT", "network_dist_m": "80"},
                 {"origin_res12": f"{c12_b}::BIGINT", "target_res12": f"{c12}::BIGINT", "mode": "'pedestrian'", "travel_time_sec": "90::SMALLINT", "network_dist_m": "120"},
             ],
+            bp_dir / "res12_tt_edges.parquet",
         )
-        self.db.execute(f"COPY mock_w02_edges TO '{(bp_dir / 'res12_tt_edges.parquet').as_posix()}' (FORMAT PARQUET)")
 
         run_build_wide_feature_table_res12(
             self.config, run_dir, "build_wide_feature_table_res12",

@@ -8,7 +8,7 @@ from tests.base_test import BaseGeoETLTest, read_code_without_comments
 
 
 class TestGlobalArc10Epsg4326AndAlwaysXyBan(BaseGeoETLTest):
-    """[GLOBAL-ARC-10] Static Meta-Test: EPSG:4326 Ban, always_xy=true, Lambda Syntax & Pinned Requirements[cite: 1]."""
+    """[GLOBAL-ARC-10] Static Meta-Test: EPSG:4326 Ban, always_xy=true, Lambda Syntax & Pinned Requirements."""
 
     def test_GLOBAL_ARC_10_ban_epsg_4326_in_code_and_sql(self) -> None:
         forbidden_re = re.compile(r"['\"]EPSG:4326['\"]", re.IGNORECASE)

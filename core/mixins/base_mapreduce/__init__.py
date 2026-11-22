@@ -10,7 +10,7 @@ from core.mixins.base_mapreduce.mixin_thread_concurrency import (
 class ConcurrencyPoolMixin(BatchConcurrencyMixin, ThreadPoolConcurrencyMixin):
     """
     [GLOBAL-ARC-27], [GLOBAL-ARC-31], [GLOBAL-ARC-42] & [GLOBAL-ARC-48]
-    Disjoint spatial/Z-Order batching and Fail-Fast Spawn ProcessPool / ThreadPool mixin[cite: 1].
+    Disjoint spatial/Z-Order batching and Fail-Fast Spawn ProcessPool / ThreadPool mixin.
     """
 
 

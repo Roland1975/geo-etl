@@ -35,17 +35,12 @@ class BuildDivisionStoreExecutor(BaseExecutor):
 
     def execute(self) -> None:
         logger.info(f"Starting Executor: Administrative Division Store under stage '{self.dag_id}'.")
-        try:
-            toi_bbox = self.config["global.toi"]
-            active_res = int(self.config["global.active_h3_resolution"])
-            export_pq = bool(self.config["global.export_parquet"])
-            if f"{self.dag_id}.levels_cfg_csv" in self.config:
-                _ = str(self.config[f"{self.dag_id}.levels_cfg_csv"])
-        except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
-            raise KeyError(
-                f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}"
-            ) from e
+        self.require_config_keys(
+            "global.toi", "global.active_h3_resolution", "global.export_parquet", "levels_cfg_csv"
+        )
+        toi_bbox = self.config["global.toi"]
+        active_res = int(self.config["global.active_h3_resolution"])
+        export_pq = bool(self.config["global.export_parquet"])
 
         div_expr, area_expr = self._discover_inputs()
         contour_contract = ParquetContractValidator.get_division_contour_contract()

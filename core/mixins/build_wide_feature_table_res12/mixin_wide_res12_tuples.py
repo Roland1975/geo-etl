@@ -78,34 +78,20 @@ class WideRes12TuplesMixin:
         min_pct = float(self.config["build_wide_feature_table_res12.min_footprint_pct"])
 
         s1 = (_WIDE12_SQL_DIR / "01_selected_tuples_and_spine.sql").read_text(encoding="utf-8")
-        self.conn.execute(
-            self.render_sql(
-                s1,
-                tot_res9=max(1, tot_res9),
-                magnet_features_expr=magnet_features_expr,
-                magnet_index_expr=magnet_index_expr,
-                targets_0d_expr=t0d_s,
-                targets_1d_expr=t1d_s,
-                targets_2d_s1_expr=t2d_s1,
-                targets_2d_sn_expr=t2d_sn,
-                min_footprint_pct=min_pct,
-            )
-        )
+        self.conn.execute(self.render_sql(
+            s1, tot_res9=max(1, tot_res9), magnet_features_expr=magnet_features_expr, magnet_index_expr=magnet_index_expr,
+            targets_0d_expr=t0d_s, targets_1d_expr=t1d_s, targets_2d_s1_expr=t2d_s1, targets_2d_sn_expr=t2d_sn, min_footprint_pct=min_pct,
+        ))
         s2 = (_WIDE12_SQL_DIR / "02_reachable_counts.sql").read_text(encoding="utf-8")
-        self.conn.execute(
-            self.render_sql(
-                s2, magnet_features_expr=magnet_features_expr, magnet_index_expr=magnet_index_expr,
-                origins_res11_expr=orig_s, targets_0d_expr=t0d_s, targets_1d_expr=t1d_s,
-                targets_2d_s1_expr=t2d_s1, targets_2d_sn_expr=t2d_sn, elected_poles_expr=epoles_s,
-            )
-        )
+        self.conn.execute(self.render_sql(
+            s2, magnet_features_expr=magnet_features_expr, magnet_index_expr=magnet_index_expr, origins_res11_expr=orig_s,
+            targets_0d_expr=t0d_s, targets_1d_expr=t1d_s, targets_2d_s1_expr=t2d_s1, targets_2d_sn_expr=t2d_sn, elected_poles_expr=epoles_s,
+        ))
         s4 = (_WIDE12_SQL_DIR / "04_prepare_res9_targets.sql").read_text(encoding="utf-8")
-        self.conn.execute(
-            self.render_sql(
-                s4, magnet_features_expr=magnet_features_expr, targets_0d_expr=t0d_s, targets_1d_expr=t1d_s,
-                targets_2d_s1_expr=t2d_s1, targets_2d_sn_expr=t2d_sn, elected_poles_expr=epoles_s,
-            )
-        )
+        self.conn.execute(self.render_sql(
+            s4, magnet_features_expr=magnet_features_expr, targets_0d_expr=t0d_s, targets_1d_expr=t1d_s,
+            targets_2d_s1_expr=t2d_s1, targets_2d_sn_expr=t2d_sn, elected_poles_expr=epoles_s,
+        ))
         q_meta = (
             "SELECT slug_idx, tuple_slug, feature_kind, emit_local_col, emit_individual_iso_cols, "
             "walk_contours_min_m, bike_contours_min_m, tc_contours_min_m, auto_contours_min_m "
@@ -113,15 +99,10 @@ class WideRes12TuplesMixin:
         )
         slug_meta_list: List[Dict[str, Any]] = [
             {
-                "slug_idx": int(r[0]),
-                "tuple_slug": str(r[1]),
-                "feature_kind": str(r[2]),
-                "emit_local_col": bool(r[3]),
-                "emit_individual_iso_cols": bool(r[4]),
-                "walk_contours_min_m": str(r[5]),
-                "bike_contours_min_m": str(r[6]),
-                "tc_contours_min_m": str(r[7]),
-                "auto_contours_min_m": str(r[8]),
+                "slug_idx": int(r[0]), "tuple_slug": str(r[1]), "feature_kind": str(r[2]),
+                "emit_local_col": bool(r[3]), "emit_individual_iso_cols": bool(r[4]),
+                "walk_contours_min_m": str(r[5]), "bike_contours_min_m": str(r[6]),
+                "tc_contours_min_m": str(r[7]), "auto_contours_min_m": str(r[8]),
             }
             for r in self.conn.execute(q_meta).fetchall()
         ]
@@ -164,26 +145,21 @@ class WideRes12TuplesMixin:
 
         tot_r_row = self.conn.execute(f"SELECT COUNT(*) FROM {out_count_table}").fetchone()
         tot_rows = int(tot_r_row[0]) if tot_r_row else 0
-        col_stats_queries: List[str] = []
-        for meta in slug_meta_list:
-            if meta["emit_local_col"]:
-                s_name, f_kind, c_name = meta["tuple_slug"], meta["feature_kind"], f"{meta['tuple_slug']}_local_count"
-                col_stats_queries.append(
-                    f"SELECT '{c_name}'::VARCHAR AS col_name, '{s_name}'::VARCHAR AS tuple_slug, "
-                    f"'{f_kind}'::VARCHAR AS feature_kind, 'local'::VARCHAR AS mode, 0::INTEGER AS contour_min, "
-                    f"COUNT(*) FILTER (WHERE {c_name} > 0)::BIGINT AS nonzero_rows, "
-                    f"ROUND(COUNT(*) FILTER (WHERE {c_name} > 0) * 100.0 / NULLIF(COUNT(*), 0), 2)::DOUBLE AS nonzero_pct, "
-                    f"COALESCE(MAX({c_name}), 0)::INTEGER AS max_count FROM {out_count_table}"
-                )
-        for s_name, f_kind, c_min, m_name in iso_col_specs:
-            c_name = f"{s_name}_{c_min}m_{m_name}_count"
-            col_stats_queries.append(
-                f"SELECT '{c_name}'::VARCHAR AS col_name, '{s_name}'::VARCHAR AS tuple_slug, "
-                f"'{f_kind}'::VARCHAR AS feature_kind, '{m_name}'::VARCHAR AS mode, {c_min}::INTEGER AS contour_min, "
-                f"COUNT(*) FILTER (WHERE {c_name} > 0)::BIGINT AS nonzero_rows, "
-                f"ROUND(COUNT(*) FILTER (WHERE {c_name} > 0) * 100.0 / NULLIF(COUNT(*), 0), 2)::DOUBLE AS nonzero_pct, "
-                f"COALESCE(MAX({c_name}), 0)::INTEGER AS max_count FROM {out_count_table}"
-            )
+        col_specs = [
+            (f"{m['tuple_slug']}_local_count", m["tuple_slug"], m["feature_kind"], "local", 0)
+            for m in slug_meta_list if m["emit_local_col"]
+        ] + [
+            (f"{s_name}_{c_min}m_{m_name}_count", s_name, f_kind, m_name, c_min)
+            for s_name, f_kind, c_min, m_name in iso_col_specs
+        ]
+        col_stats_queries: List[str] = [
+            f"SELECT '{c_name}'::VARCHAR AS col_name, '{s_name}'::VARCHAR AS tuple_slug, "
+            f"'{f_kind}'::VARCHAR AS feature_kind, '{m_name}'::VARCHAR AS mode, {c_min}::INTEGER AS contour_min, "
+            f"COUNT(*) FILTER (WHERE {c_name} > 0)::BIGINT AS nonzero_rows, "
+            f"ROUND(COUNT(*) FILTER (WHERE {c_name} > 0) * 100.0 / NULLIF(COUNT(*), 0), 2)::DOUBLE AS nonzero_pct, "
+            f"COALESCE(MAX({c_name}), 0)::INTEGER AS max_count FROM {out_count_table}"
+            for c_name, s_name, f_kind, m_name, c_min in col_specs
+        ]
 
         q_cov = " UNION ALL ".join(col_stats_queries) if col_stats_queries else (
             "SELECT ''::VARCHAR AS col_name, ''::VARCHAR AS tuple_slug, ''::VARCHAR AS feature_kind, "

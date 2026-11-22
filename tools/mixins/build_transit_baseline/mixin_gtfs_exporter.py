@@ -2,7 +2,7 @@
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 import requests
 
 from core.engine import get_duckdb_connection
@@ -17,14 +17,15 @@ class GtfsExporterMixin:
     def check_valhalla_multimodal_health(
         cls: Any,
         config: Dict[str, Any],
-        osm_pbf_path: Path = Path("data/in/osm/2026-09-09/belgium.osm.pbf"),
+        osm_pbf_path: Optional[Path] = None,
         check_http: bool = True,
     ) -> Dict[str, Any]:
+        resolved_pbf = osm_pbf_path if osm_pbf_path is not None else Path(str(config["global.valhalla_osm_pbf_path"]))
         gtfs_dir = Path(str(config["global.gtfs_base_dir"]))
-        if not osm_pbf_path.is_file() or not gtfs_dir.is_dir():
-            logger.error(f"[REG-VAL-06] [GLOBAL-ARC-27] Missing Valhalla build prerequisite: pbf={osm_pbf_path}, gtfs={gtfs_dir}")
+        if not resolved_pbf.is_file() or not gtfs_dir.is_dir():
+            logger.error(f"[REG-VAL-06] [GLOBAL-ARC-27] Missing Valhalla build prerequisite: pbf={resolved_pbf}, gtfs={gtfs_dir}")
             raise FileNotFoundError(
-                f"[REG-VAL-06] [GLOBAL-ARC-27] Missing Valhalla build prerequisite: pbf={osm_pbf_path} (exists={osm_pbf_path.is_file()}), gtfs={config['global.gtfs_base_dir']}"
+                f"[REG-VAL-06] [GLOBAL-ARC-27] Missing Valhalla build prerequisite: pbf={resolved_pbf} (exists={resolved_pbf.is_file()}), gtfs={config['global.gtfs_base_dir']}"
             )
         if not check_http:
             logger.info("[REG-VAL-06] Valhalla compilation prerequisites verified (OSM PBF & GTFS folder OK).")

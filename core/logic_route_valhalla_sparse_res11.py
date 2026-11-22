@@ -11,18 +11,9 @@ from core.base_processor import BaseProcessor
 from core.mixins.route_valhalla_sparse_res11 import ValhallaSparseAuditMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import (
-    ProgressTracker,
-    bind_cached_edges_view,
-    call_valhalla_matrix_batch,
-    coalesce_valhalla_r7_tasks,
-    get_thread_valhalla_session,
-    heartbeat_monitor,
-    log_perf,
-    resolve_valhalla_cache_paths,
-    split_edge_cache_delta,
-    upsert_edge_cache_atomic,
-    write_valhalla_cache_manifest,
-    write_valhalla_chunk_parquet,
+    ProgressTracker, call_valhalla_matrix_batch, coalesce_valhalla_r7_tasks, fetch_valhalla_block_batches,
+    finalize_valhalla_edge_cache_view, get_thread_valhalla_session, heartbeat_monitor, log_perf,
+    resolve_valhalla_cache_paths, split_edge_cache_delta, write_valhalla_cache_manifest, write_valhalla_chunk_parquet,
 )
 
 logger = logging.getLogger(__name__)
@@ -54,25 +45,10 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         )
 
     @staticmethod
-    def _write_sparse_chunk_parquet(
-        chunk_path: Path,
-        rows: List[Tuple[int, int, str, int, int]],
-        row_group_size: int,
-    ) -> int:
-        """1. Streams a single batch of Valhalla H3 Res 11 edges to a ZSTD-compressed Parquet chunk [GLOBAL-ARC-43]."""
-        return write_valhalla_chunk_parquet(chunk_path, rows, row_group_size, origin_col="origin_res11")
-
-    @staticmethod
     def _call_valhalla_sparse_batch(
-        api_urls: Union[str, Sequence[str]],
-        mode: str,
-        sources: List[Tuple[int, float, float]],
-        targets: List[Tuple[int, float, float]],
-        timeout_sec: int,
-        src_step: int,
-        tgt_step: int,
-        batch_idx: int = 0,
-        include_unreachable: bool = False,
+        api_urls: Union[str, Sequence[str]], mode: str, sources: List[Tuple[int, float, float]],
+        targets: List[Tuple[int, float, float]], timeout_sec: int, src_step: int, tgt_step: int,
+        batch_idx: int = 0, include_unreachable: bool = False,
     ) -> List[Tuple[int, int, str, int, int]]:
         """1. Queries /sources_to_targets in Round-Robin across api_urls without self-loop d=0 pairs."""
         return call_valhalla_matrix_batch(
@@ -81,13 +57,8 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         )
 
     def _prepare_sparse_blocks(
-        self,
-        origins_res11_expr: Optional[str],
-        targets_0d_expr: Optional[str],
-        targets_1d_expr: Optional[str],
-        targets_2d_s1_expr: Optional[str],
-        targets_2d_sn_expr: Optional[str],
-        skip_py_fetch: bool = False,
+        self, origins_res11_expr: Optional[str], targets_0d_expr: Optional[str], targets_1d_expr: Optional[str],
+        targets_2d_s1_expr: Optional[str], targets_2d_sn_expr: Optional[str], skip_py_fetch: bool = False,
     ) -> List[Tuple[int, List[Tuple[int, float, float]], Dict[str, List[Tuple[int, float, float]]]]]:
         """1. Unifies targets 31..34, computes d=0 short-circuits, and builds LPT-sorted modal block batches."""
         self.get_routing_tuples_35_cfg()
@@ -121,24 +92,7 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
             n_src = self.conn.execute("SELECT COUNT(*) FROM tmp_sparse_block_srcs_flat").fetchone()
             n_tgt = self.conn.execute("SELECT COUNT(*) FROM tmp_sparse_block_tgts_flat").fetchone()
             return [(1, [], {})] if (n_src and int(n_src[0]) > 0 and n_tgt and int(n_tgt[0]) > 0) else []
-
-        srcs_by_blk: Dict[int, List[Tuple[int, float, float]]] = {}
-        for r in self.conn.execute("SELECT block_res8, origin_res11, lon, lat FROM tmp_sparse_block_srcs_flat").fetchall():
-            srcs_by_blk.setdefault(int(r[0]), []).append((int(r[1]), float(r[2]), float(r[3])))
-
-        tgts_by_blk: Dict[int, Dict[str, List[Tuple[int, float, float]]]] = {}
-        for r in self.conn.execute(
-            "SELECT block_res8, target_res11, lon, lat, elig_walk, elig_bike, elig_auto FROM tmp_sparse_block_tgts_flat"
-        ).fetchall():
-            blk, pt = int(r[0]), (int(r[1]), float(r[2]), float(r[3]))
-            m_dict = tgts_by_blk.setdefault(blk, {"pedestrian": [], "bicycle": [], "auto": []})
-            for idx_m, m_key in ((4, "pedestrian"), (5, "bicycle"), (6, "auto")):
-                if bool(r[idx_m]):
-                    m_dict[m_key].append(pt)
-
-        batches = [(blk, s_list, tgts_by_blk[blk]) for blk, s_list in srcs_by_blk.items() if s_list and tgts_by_blk.get(blk)]
-        batches.sort(key=lambda item: (-len(item[1]) * sum(len(v) for v in item[2].values()), item[0]))
-        return batches
+        return fetch_valhalla_block_batches(self.conn, "tmp_sparse_block_srcs_flat", "origin_res11", "tmp_sparse_block_tgts_flat")
 
     def process_sparse_valhalla_res11(
         self,
@@ -209,7 +163,7 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         chunks_dir: Optional[Path] = None
         if tasks_spec or not use_cache:
             _, chunks_dir = self.create_temp_workspace("sparse_res11_edges")
-            self._write_sparse_chunk_parquet(chunks_dir / "chunk_0.parquet", [], rg_size)
+            write_valhalla_chunk_parquet(chunks_dir / "chunk_0.parquet", [], rg_size, origin_col="origin_res11")
             tracker = ProgressTracker(total=max(1, total_reqs), in_flight=min(io_workers, max(1, total_reqs)), unit="req")
             chunk_idx = 1
             row_buf: List[Tuple[int, int, str, int, int]] = []
@@ -242,11 +196,11 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
                                         if rows:
                                             row_buf.extend(rows)
                                             if len(row_buf) >= flush_min_rows:
-                                                self._write_sparse_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size)
+                                                write_valhalla_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size, origin_col="origin_res11")
                                                 chunk_idx += 1
                                                 row_buf.clear()
                                 if row_buf:
-                                    self._write_sparse_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size)
+                                    write_valhalla_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size, origin_col="origin_res11")
                                     row_buf.clear()
                             except Exception as e:
                                 for pf in pending:
@@ -260,24 +214,13 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
 
         with heartbeat_monitor("35.3 Finalize Sparse H3 Res 11 Edges & Modal Pruning", "route_valhalla_sparse_res11"):
             if use_cache and cache_path is not None and cache_info is not None:
-                if chunks_dir is not None:
-                    had_prev = cache_path.is_file()
-                    self.create_chunks_view("v_sparse_valhalla_delta", chunks_dir)
-                    c_rows = upsert_edge_cache_atomic(
-                        self.conn, cache_path, "v_sparse_valhalla_delta", "origin_res11", rg_size,
-                        ParquetContractValidator.get_valhalla_edges_res11_cache_contract(),
-                    )
-                    write_valhalla_cache_manifest(cache_info, {"edges_res11_cache": {"rows": c_rows, "hits": n_hits, "delta": n_delta}})
-                    if had_prev:
-                        bind_cached_edges_view(self.conn, "v_sparse_valhalla_raw", cache_path, "origin_res11")
-                    else:
-                        self.create_chunks_view("v_sparse_valhalla_raw", chunks_dir)
-                elif cache_path.is_file() and n_hits > 0:
-                    bind_cached_edges_view(self.conn, "v_sparse_valhalla_raw", cache_path, "origin_res11")
-                else:
-                    self.create_empty_contract_relation(
-                        "v_sparse_valhalla_raw", ParquetContractValidator.get_valhalla_edges_res11_cache_contract(), is_view=True
-                    )
+                c_stats = finalize_valhalla_edge_cache_view(
+                    self, True, cache_path, cache_info, chunks_dir, "origin_res11", rg_size,
+                    ParquetContractValidator.get_valhalla_edges_res11_cache_contract(),
+                    "v_sparse_valhalla_delta", "v_sparse_valhalla_raw", n_hits, n_delta, "edges_res11_cache",
+                )
+                if c_stats:
+                    write_valhalla_cache_manifest(cache_info, c_stats)
             elif chunks_dir is not None:
                 self.create_chunks_view("v_sparse_valhalla_raw", chunks_dir)
             s2 = (_SPARSE_SQL_DIR / "02_finalize_sparse_edges.sql").read_text(encoding="utf-8")

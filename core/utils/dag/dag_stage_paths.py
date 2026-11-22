@@ -6,7 +6,7 @@ from typing import Any, Dict, Optional
 
 def get_stage_dir_name(config: Optional[Dict[str, Any]], dag_id: str) -> str:
     """
-    [REG-GEN-SRC-01] Resolves the run subdirectory name prefixed with its 2-digit DAG display index[cite: 1].
+    [REG-GEN-SRC-01] Resolves the run subdirectory name prefixed with its 2-digit DAG display index.
     """
     if config is not None and "dag.execution_order" in config:
         exec_order = config["dag.execution_order"]
@@ -20,6 +20,6 @@ def get_stage_dir_name(config: Optional[Dict[str, Any]], dag_id: str) -> str:
 
 def get_stage_run_dir(config: Optional[Dict[str, Any]], run_dir: Path, dag_id: str) -> Path:
     """
-    [REG-GEN-SRC-01] Returns the stage directory path inside run_dir (<run_dir>/<idx:02d>_<id>)[cite: 1].
+    [REG-GEN-SRC-01] Returns the stage directory path inside run_dir (<run_dir>/<idx:02d>_<id>).
     """
     return run_dir / get_stage_dir_name(config, dag_id)

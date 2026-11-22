@@ -25,7 +25,7 @@ from tests.base_test import BaseValhallaTest
 
 
 class ValhallaSuiteMixin(BaseValhallaTest):
-    """[REG-VAL-05] & [GLOBAL-ARC-28] Shared fixtures for Valhalla routing, origins, and target preparation tests[cite: 1]."""
+    """[REG-VAL-05] & [GLOBAL-ARC-28] Shared fixtures for Valhalla routing, origins, and target preparation tests."""
 
     def verify_prep_stages_30_to_34(
         self, run_dir: Path, c12_a: int, c12_b: int, c9: int, c8: int

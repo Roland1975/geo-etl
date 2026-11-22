@@ -22,14 +22,14 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
             r"|\bDEFAULT_THEME_DIMS\b"
             r"|\bDEFAULT_ACCESSIBILITY_TARGETS\b"
             r"|\bglobal\.filter_script_path\b"
-            r"|if\s+['\"](?:global\.active_h3_resolution|global\.origin_anchor_h3_resolution|"
+            r"|if\s+f?['\"](?:engine\.temp_dir|global\.active_h3_resolution|global\.origin_anchor_h3_resolution|"
             r"build_isochrones\.habitable_roads_classes|compute_metrics\.included_schemas|"
             r"global\.cube_theme_dimensions|global\.transit_route_types|"
-            r"[a-z0-9_]+\.(?:export_ascii_reports|p7_preclip_min_cells|lpt_waves_per_worker|"
+            r"(?:[a-z0-9_]+|\{self\.dag_id\})\.(?:levels_cfg_csv|export_ascii_reports|p7_preclip_min_cells|lpt_waves_per_worker|"
             r"true_intersection_max_dist_m|h3_res8_halo_ring_k|barrier_floor_m|"
             r"oneway_offset_penalty_factor|enable_sovereign_hygiene_filter|onramp_junction_max_dist_m|"
             r"max_walk_euclid_m|max_bike_euclid_m|max_auto_euclid_m|chunk_flush_min_rows|"
-            r"street_prefixes_fr_nl|street_suffixes_nl))['\"]\s+in\s+(?:self\.)?config"
+            r"street_prefixes_fr_nl|street_suffixes_nl))['\"]\s+in\s+(?:(?:self\.)?config|CONFIG)"
         )
         violations = []
         for d in (Path("core"), Path("executors"), Path("tools")):

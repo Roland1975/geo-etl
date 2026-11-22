@@ -10,14 +10,11 @@ from tests.base_test import BaseGeoETLTest
 
 
 class TestGlobalArc31WorkspaceIntegrity(BaseGeoETLTest):
-    """[GLOBAL-ARC-31] & [GLOBAL-ARC-25] Verifies workspace integrity, tools <= 100 lines, and INI-driven production line ceiling."""
+    """[GLOBAL-ARC-31] & [GLOBAL-ARC-25] Verifies workspace integrity and INI-driven production/tools line ceilings."""
 
     def test_GLOBAL_ARC_31_workspace_and_line_ceiling_integrity(self) -> None:
         max_prod_lines = int(CONFIG["global.fractal_max_lines_prod"])
-        max_tools_lines = (
-            int(CONFIG["global.fractal_max_lines_tools"])
-            if "global.fractal_max_lines_tools" in CONFIG else 100
-        )
+        max_tools_lines = int(CONFIG["global.fractal_max_lines_tools"])
         prod_py = [Path("main.py")] + [
             p for d in ("config", "core", "executors", "tools") if Path(d).exists() for p in sorted(Path(d).rglob("*.py"))
         ]

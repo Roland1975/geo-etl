@@ -1,6 +1,5 @@
 # tests/reg/wide_tables/test_REG_WIDE_01_wide_res12_and_query.py
 
-import h3
 import h3.api.basic_int as h3_int
 import pytest
 
@@ -22,29 +21,14 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
 
     def test_REG_WIDE_01_dual_wide_res12_tables_and_query_engine(self) -> None:
         self.config["global.export_parquet"] = True
-        lat_fn = h3.latlng_to_cell if hasattr(h3, "latlng_to_cell") else getattr(h3, "geo_to_h3")
-        parent_fn = h3.cell_to_parent if hasattr(h3, "cell_to_parent") else getattr(h3, "h3_to_parent")
+        c12, c11, c9, c8, mag_hex = self.resolve_h3_hierarchy(50.812, 4.355)
+        c12_b, _, _, _, mag_b_hex = self.resolve_h3_hierarchy(50.8125, 4.3558)
+        run_dir, dirs = self.create_wide_stage_dirs(
+            "ISO_WIDE_RES12_TEST", ("snap_facade_entities_res12", "build_daas_index_res12", "backprop_tt_edges_res12")
+        )
+        snap_dir, daas_dir, bp_dir = dirs["snap_facade_entities_res12"], dirs["build_daas_index_res12"], dirs["backprop_tt_edges_res12"]
 
-        raw_c12 = lat_fn(50.812, 4.355, 12)
-        c12 = raw_c12 if isinstance(raw_c12, int) else int(raw_c12, 16)
-        raw_c12_b = lat_fn(50.8125, 4.3558, 12)
-        c12_b = raw_c12_b if isinstance(raw_c12_b, int) else int(raw_c12_b, 16)
-        raw_c11 = parent_fn(hex(c12)[2:], 11)
-        c11 = raw_c11 if isinstance(raw_c11, int) else int(raw_c11, 16)
-        raw_c9 = parent_fn(hex(c12)[2:], 9)
-        c9 = raw_c9 if isinstance(raw_c9, int) else int(raw_c9, 16)
-        raw_c8 = parent_fn(hex(c12)[2:], 8)
-        c8 = raw_c8 if isinstance(raw_c8, int) else int(raw_c8, 16)
-        mag_hex = hex(c12)[2:]
-
-        run_dir = self.tmp_path / "data" / "runs" / "ISO_WIDE_RES12_TEST"
-        snap_dir = get_stage_run_dir(self.config, run_dir, "snap_facade_entities_res12")
-        daas_dir = get_stage_run_dir(self.config, run_dir, "build_daas_index_res12")
-        bp_dir = get_stage_run_dir(self.config, run_dir, "backprop_tt_edges_res12")
-        for d in (snap_dir, daas_dir, bp_dir):
-            d.mkdir(parents=True, exist_ok=True)
-
-        self.given_table(
+        self.write_contract_parquet(
             "mock_w12_idx",
             ParquetContractValidator.get_super_magnet_index_contract(),
             [{
@@ -58,22 +42,20 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
                 "n_addresses": "10::SMALLINT", "n_pois": "1::SMALLINT",
                 "geometry": "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))::GEOMETRY('EPSG:3812')",
             }],
+            daas_dir / "super_magnet_index.parquet",
         )
-        self.db.execute(f"COPY mock_w12_idx TO '{(daas_dir / 'super_magnet_index.parquet').as_posix()}' (FORMAT PARQUET)")
-
-        self.given_table(
+        self.write_contract_parquet(
             "mock_w12_feat",
             ParquetContractValidator.get_super_magnet_features_contract(),
             [
                 {"entity_id": "'bld_1'", "entity_role": "'BUILDING'", "primary_cat": "'residential'", "secondary_cat": "'house'", "tuple_slug": "'bld_residential__house'", "magnet_id": f"'{mag_hex}'", "magnet_ids": f"['{mag_hex}']::VARCHAR[]", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
                 {"entity_id": "'poi_1'", "entity_role": "'POI'", "primary_cat": "'pharmacy_and_drug_store'", "secondary_cat": "'pharmacy'", "tuple_slug": "'poi_pharmacy_and_drug_store__pharmacy'", "magnet_id": f"'{mag_hex}'", "magnet_ids": f"['{mag_hex}']::VARCHAR[]", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
                 {"entity_id": "'park_multi_1'", "entity_role": "'LAND_USE'", "primary_cat": "'park'", "secondary_cat": "'park'", "tuple_slug": "'lu_park__park'", "magnet_id": f"'{mag_hex}'", "magnet_ids": f"['{mag_hex}']::VARCHAR[]", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
-                {"entity_id": "'park_multi_1'", "entity_role": "'LAND_USE'", "primary_cat": "'park'", "secondary_cat": "'park'", "tuple_slug": "'lu_park__park'", "magnet_id": f"'{hex(c12_b)[2:]}'", "magnet_ids": f"['{hex(c12_b)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_b}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
+                {"entity_id": "'park_multi_1'", "entity_role": "'LAND_USE'", "primary_cat": "'park'", "secondary_cat": "'park'", "tuple_slug": "'lu_park__park'", "magnet_id": f"'{mag_b_hex}'", "magnet_ids": f"['{mag_b_hex}']::VARCHAR[]", "h3_res12": f"{c12_b}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
             ],
+            snap_dir / "super_magnet_features.parquet",
         )
-        self.db.execute(f"COPY mock_w12_feat TO '{(snap_dir / 'super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
-
-        self.given_table(
+        self.write_contract_parquet(
             "mock_w12_edges",
             ParquetContractValidator.get_tt_edges_res12_contract(),
             [
@@ -83,8 +65,8 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
                 {"origin_res12": f"{c12}::BIGINT", "target_res12": f"{c12}::BIGINT", "mode": "'transit'", "travel_time_sec": "240::SMALLINT", "network_dist_m": "400"},
                 {"origin_res12": f"{c12}::BIGINT", "target_res12": f"{c12}::BIGINT", "mode": "'auto'", "travel_time_sec": "240::SMALLINT", "network_dist_m": "1500"},
             ],
+            bp_dir / "res12_tt_edges.parquet",
         )
-        self.db.execute(f"COPY mock_w12_edges TO '{(bp_dir / 'res12_tt_edges.parquet').as_posix()}' (FORMAT PARQUET)")
 
         run_build_wide_feature_table_res12(
             self.config, run_dir, "build_wide_feature_table_res12",

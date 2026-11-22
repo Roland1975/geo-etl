@@ -8,7 +8,7 @@ from core.audit.utils_audit_txt import get_top_level_struct_keys
 
 class EmptyContractMixin:
     """
-    [GLOBAL-ARC-14], [GLOBAL-ARC-31] & [GLOBAL-ARC-37] Creates a 0-row VIEW or TABLE strictly typed to SSOT[cite: 1].
+    [GLOBAL-ARC-14], [GLOBAL-ARC-31] & [GLOBAL-ARC-37] Creates a 0-row VIEW or TABLE strictly typed to SSOT.
     """
     conn: duckdb.DuckDBPyConnection
 

@@ -31,21 +31,13 @@ def memory_db() -> Generator[duckdb.DuckDBPyConnection, None, None]:
 
 
 def get_mock_config(override_dir: Optional[Path] = None) -> Dict[str, Any]:
-    """
-    [GLOBAL-ARC-25] & [GLOBAL-ARC-28] Loads production SSOT config/ini/*.ini, applies the
-    dynamically generated test_override.ini, and prints the override delta once per session.
-    """
+    """[GLOBAL-ARC-25] & [GLOBAL-ARC-28] Loads INI SSOT + test_override.ini and prints delta once."""
     global _CACHED_TEST_CONFIG, _DELTA_PRINTED
     if override_dir is not None or _CACHED_TEST_CONFIG is None:
-        default_dir = Path(tempfile.gettempdir()) / "geo_etl_test_override"
-        target_dir = override_dir if override_dir is not None else default_dir
+        target_dir = override_dir or (Path(tempfile.gettempdir()) / "geo_etl_test_override")
         override_file = build_test_override_ini(target_dir / "test_override.ini")
         prod_cfg = load_config(ini_dir_name="ini", apply_override=False)
-        merged_cfg = load_config(
-            ini_dir_name="ini",
-            override_dir_name=target_dir.as_posix(),
-            apply_override=True,
-        )
+        merged_cfg = load_config(ini_dir_name="ini", override_dir_name=target_dir.as_posix(), apply_override=True)
         if not _DELTA_PRINTED or override_dir is not None:
             print("\n" + format_test_override_delta(prod_cfg, merged_cfg, override_file))
             if override_dir is None:
@@ -53,5 +45,4 @@ def get_mock_config(override_dir: Optional[Path] = None) -> Dict[str, Any]:
         if override_dir is not None:
             return dict(merged_cfg)
         _CACHED_TEST_CONFIG = dict(merged_cfg)
-
     return copy.deepcopy(_CACHED_TEST_CONFIG)

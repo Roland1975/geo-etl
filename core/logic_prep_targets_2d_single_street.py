@@ -47,42 +47,23 @@ class PrepTargets2dSingleStreetProcessor(PrepTargets2dSingleAuditMixin, BaseProc
     ) -> int:
         """1. Executes 01_poly_perimeter_candidates.sql and 02_single_street_tiers.sql."""
         self.get_routing_tuples_2d_single_cfg()
-        t_cols = self.get_relation_columns(road_topo_expr) if road_topo_expr else []
-        o_cols = self.get_relation_columns(origins_res11_expr) if origins_res11_expr else []
-        if not t_cols and not o_cols:
-            return 0
-        if self.prepare_2d_polygon_target_sources(
-            ent_bld_expr, flt_tables, magnet_features_expr, "tmp_cfg_routing_tuples_2d_s1", include_terminals=False
-        ) == 0:
-            return 0
-
-        topo_src = self.ensure_relation_or_empty(
-            road_topo_expr if "geometry" in t_cols else None,
-            "tmp_empty_2d_s1_topo",
-            ParquetContractValidator.get_road_topology_res12_contract(),
+        s1_tpl = self.render_sql(
+            (_SINGLE_2D_SQL_DIR / "01_poly_perimeter_candidates.sql").read_text(encoding="utf-8"),
+            road_topo_expr="{road_topo_expr}",
+            origins_res11_expr="{origins_res11_expr}",
+            facade_max_dist_m=float(self.config["prep_targets_2d_single_street.facade_max_dist_m"]),
+            courtyard_fallback_max_dist_m=float(self.config["prep_targets_2d_single_street.courtyard_fallback_max_dist_m"]),
+            bosa_door_max_dist_m=float(self.config["prep_targets_2d_single_street.bosa_door_max_dist_m"]),
+            path_crossing_max_dist_m=float(self.config["prep_targets_2d_single_street.path_crossing_max_dist_m"]),
         )
-        orig_src = self.ensure_relation_or_empty(
-            origins_res11_expr if "origin_res11" in o_cols else None,
-            "tmp_empty_2d_s1_orig",
-            ParquetContractValidator.get_origins_res11_contract(),
+        s2_sql = self.render_sql(
+            (_SINGLE_2D_SQL_DIR / "02_single_street_tiers.sql").read_text(encoding="utf-8"),
+            out_targets_2d_table=out_targets_2d_table,
         )
-
-        s1 = (_SINGLE_2D_SQL_DIR / "01_poly_perimeter_candidates.sql").read_text(encoding="utf-8")
-        self.conn.execute(
-            self.render_sql(
-                s1,
-                road_topo_expr=topo_src,
-                origins_res11_expr=orig_src,
-                facade_max_dist_m=float(self.config["prep_targets_2d_single_street.facade_max_dist_m"]),
-                courtyard_fallback_max_dist_m=float(self.config["prep_targets_2d_single_street.courtyard_fallback_max_dist_m"]),
-                bosa_door_max_dist_m=float(self.config["prep_targets_2d_single_street.bosa_door_max_dist_m"]),
-                path_crossing_max_dist_m=float(self.config["prep_targets_2d_single_street.path_crossing_max_dist_m"]),
-            )
+        return self._execute_2d_polygon_target_sql(
+            ent_bld_expr, flt_tables, road_topo_expr, magnet_features_expr, origins_res11_expr,
+            "tmp_cfg_routing_tuples_2d_s1", False, "tmp_empty_2d_s1", s1_tpl, s2_sql, out_targets_2d_table,
         )
-        s2 = (_SINGLE_2D_SQL_DIR / "02_single_street_tiers.sql").read_text(encoding="utf-8")
-        self.conn.execute(self.render_sql(s2, out_targets_2d_table=out_targets_2d_table))
-        res_cnt = self.conn.execute(f"SELECT COUNT(*) FROM {out_targets_2d_table}").fetchone()
-        return int(res_cnt[0]) if res_cnt else 0
 
     def process_targets_2d_single_street(
         self,

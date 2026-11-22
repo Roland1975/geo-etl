@@ -20,10 +20,12 @@ class AsciiTableRendererMixin:
             "=" * 108 + "\n"
             f"📐 FRACTAL CEILING AUDIT | INI Max -> PROD:{ini_ceilings['PROD']}L "
             f"SQL:{ini_ceilings['SQL']}L TOOL:{ini_ceilings['TOOL']}L "
-            f"TEST:{ini_ceilings['TEST']}L INI:{ini_ceilings['INI']}L\n"
+            f"TEST:{ini_ceilings['TEST']}L INI:{ini_ceilings['INI']}L "
+            f"CONFTEST:{ini_ceilings['CONFTEST']}L YAML_SPEC:{ini_ceilings['YAML_SPEC']}L\n"
             f"🎯 SIMULATED TARGETS    | Sim Max -> PROD:{sim_ceilings['PROD']}L "
             f"SQL:{sim_ceilings['SQL']}L TOOL:{sim_ceilings['TOOL']}L "
-            f"TEST:{sim_ceilings['TEST']}L INI:{sim_ceilings['INI']}L\n"
+            f"TEST:{sim_ceilings['TEST']}L INI:{sim_ceilings['INI']}L "
+            f"CONFTEST:{sim_ceilings['CONFTEST']}L YAML_SPEC:{sim_ceilings['YAML_SPEC']}L\n"
             + "=" * 108
         )
         if not rows:
@@ -50,7 +52,7 @@ class AsciiTableRendererMixin:
         near_cnt = sum(1 for r in rows if str(r[6]) == "NEAR")
         cat_counts = ", ".join(
             f"{c}: {sum(1 for r in rows if r[0] == c and (int(r[5]) > 0 or str(r[6]) == 'OVER'))} OVER"
-            for c in ("PROD", "SQL", "TOOL", "TEST", "INI")
+            for c in ("PROD", "SQL", "TOOL", "TEST", "INI", "CONFTEST", "YAML_SPEC")
         )
         summary = (
             f"📊 Displayed: {len(rows)} files | Total OVER: {over_cnt} | "

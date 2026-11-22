@@ -8,7 +8,7 @@ from config.settings import StrictConfig
 class IniCeilingLoaderMixin:
     """
     [GLOBAL-ARC-25] & [GLOBAL-ARC-31] Loads official fractal line ceilings from INI SSOT
-    and resolves optional CLI simulation target overrides[cite: 1].
+    and resolves optional CLI simulation target overrides.
     """
     config: StrictConfig
 
@@ -27,6 +27,8 @@ class IniCeilingLoaderMixin:
                 "TOOL": int(self.config["global.fractal_max_lines_tools"]),
                 "TEST": int(self.config["global.fractal_max_lines_test"]),
                 "INI": int(self.config["global.fractal_max_lines_ini"]),
+                "CONFTEST": int(self.config["fractal_limits.max_lines_conftest"]),
+                "YAML_SPEC": int(self.config["fractal_limits.max_lines_yaml_spec"]),
             }
         except KeyError as e:
             raise KeyError(
@@ -39,5 +41,7 @@ class IniCeilingLoaderMixin:
             "TOOL": int(tool_sim) if tool_sim is not None else ini_ceilings["TOOL"],
             "TEST": int(test_sim) if test_sim is not None else ini_ceilings["TEST"],
             "INI": int(ini_sim) if ini_sim is not None else ini_ceilings["INI"],
+            "CONFTEST": ini_ceilings["CONFTEST"],
+            "YAML_SPEC": ini_ceilings["YAML_SPEC"],
         }
         return ini_ceilings, sim_ceilings

@@ -201,7 +201,7 @@ def record_heartbeat_sqlite(
     g, v1, v2 = get_docker_stats("geo-etl"), get_docker_stats("valhalla"), get_docker_stats("valhalla-2")
     try:
         from config.settings import CONFIG
-        spill_root = Path(str(CONFIG["engine.temp_dir"]).strip()) if ("engine.temp_dir" in CONFIG and str(CONFIG["engine.temp_dir"]).strip()) else Path("data/temp_spill")
+        spill_root = Path(str(CONFIG["engine.temp_dir"]).strip())
         sp_files = [f for f in spill_root.rglob("*") if f.is_file()] if spill_root.is_dir() else []
         sp_mb = round(sum(f.stat().st_size for f in sp_files) / (1024.0 * 1024.0), 2)
         stg_dirs = list(active_run_dir.glob(f"*_{eff_stage_id}")) or [active_run_dir / eff_stage_id]

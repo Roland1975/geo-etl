@@ -10,7 +10,7 @@ from tools.sync_headers import validate_file_header
 
 
 class LineHeaderAuditorMixin:
-    """[GLOBAL-ARC-31] Verifies fractal line-count ceilings (including recursive core/sql/**/*.sql), 1-line headers, and AST repo tree sync[cite: 1]."""
+    """[GLOBAL-ARC-31] Verifies fractal line-count ceilings (including recursive core/sql/**/*.sql), 1-line headers, and AST repo tree sync."""
 
     @staticmethod
     def collect_repo_tree_drift_issues(root_dir: Path) -> List[str]:
@@ -63,7 +63,9 @@ class LineHeaderAuditorMixin:
         max_prod: int,
         max_sql_helper: int,
         max_test: int,
-        max_tools: int = 110,
+        max_tools: int,
+        max_conftest: int,
+        max_yaml_spec: int,
     ) -> Tuple[List[str], List[Path], List[str]]:
         sql_files = (
             sorted((root_dir / "core/sql").rglob("*.sql"))
@@ -89,8 +91,8 @@ class LineHeaderAuditorMixin:
             ],
             *[(p, max_sql_helper) for p in sql_files],
             *[(p, max_test) for p in all_test_py],
-            *([(conftest_p, 60)] if conftest_p.exists() else []),
-            *[(p, 45) for p in spec_yamls],
+            *([(conftest_p, max_conftest)] if conftest_p.exists() else []),
+            *[(p, max_yaml_spec) for p in spec_yamls],
         ):
             if fpath.exists():
                 cnt = len(fpath.read_text(encoding="utf-8").splitlines())

@@ -28,6 +28,10 @@ class WorkspaceScannerMixin:
 
     @staticmethod
     def classify_fractal_category(rel_path: str) -> Optional[str]:
+        if rel_path == "tests/conftest.py":
+            return "CONFTEST"
+        if rel_path.startswith("docs/v") and "/yaml/specs/" in rel_path and rel_path.endswith(".yaml"):
+            return "YAML_SPEC"
         if rel_path.startswith("config/ini/") and rel_path.endswith(".ini"):
             return "INI"
         if rel_path.startswith("core/sql/") and rel_path.endswith(".sql"):
@@ -105,7 +109,7 @@ class WorkspaceScannerMixin:
         )
         rows: List[Tuple[str, str, int, int, int, int, str, str]] = []
         for path in sorted(root_dir.rglob("*")):
-            if not path.is_file() or path.suffix not in {".py", ".sql", ".ini"}:
+            if not path.is_file() or path.suffix not in {".py", ".sql", ".ini", ".yaml"}:
                 continue
             rel_parts = path.relative_to(root_dir).parts
             if any(part in SKIP_DIRS for part in rel_parts):

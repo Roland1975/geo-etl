@@ -25,74 +25,20 @@ class ValhallaSparseAuditMixin:
 
     def _build_cross_matrix_35_rows(self: Any) -> List[Tuple[str, ...]]:
         """1. Computes TABLE 4 cross-matrix by (Level_ID, Routing_Stratum, Quota_Group_Slug) across unified targets 31..34."""
-        q_cfg = (
-            "CREATE OR REPLACE TEMP TABLE tmp_35_audit_cfg_grps AS "
-            "SELECT CASE TRIM(routing_stratum) WHEN 'STRATUM_0_DISCRETE_POLE' THEN 'LEVEL_0_DISCRETE' "
-            "WHEN 'STRATUM_1_PROXIMITY_R11' THEN 'LEVEL_1_RES11_NMS' WHEN 'STRATUM_2_QUARTER_R10' THEN 'LEVEL_2_RES10_NMS' "
-            "ELSE 'LEVEL_3_RES9_NMS' END AS level_id, TRIM(routing_stratum) AS routing_stratum, "
-            "TRIM(quota_group_slug) AS quota_group_slug, TRIM(tuple_slug) AS tuple_slug, "
-            "COALESCE(TRY_CAST(TRIM(knn_quota) AS INTEGER), 0) AS knn_q, "
-            "COALESCE(TRY_CAST(TRIM(knn_safety_margin) AS INTEGER), 0) AS knn_m "
-            "FROM tmp_cfg_routing_tuples_35 WHERE LOWER(TRIM(enabled)) = 'true' "
-            "AND TRIM(routing_stratum) IN ('STRATUM_0_DISCRETE_POLE', 'STRATUM_1_PROXIMITY_R11', 'STRATUM_2_QUARTER_R10') "
-            "AND COALESCE(TRY_CAST(TRIM(knn_quota) AS INTEGER), 0) > 0"
+        return self._build_stratum_level_cross_matrix(
+            cfg_table="tmp_cfg_routing_tuples_35",
+            cfg_where=(
+                "LOWER(TRIM(enabled)) = 'true' "
+                "AND TRIM(routing_stratum) IN ('STRATUM_0_DISCRETE_POLE', 'STRATUM_1_PROXIMITY_R11', 'STRATUM_2_QUARTER_R10') "
+                "AND COALESCE(TRY_CAST(TRIM(knn_quota) AS INTEGER), 0) > 0"
+            ),
+            tmp_cfg_table="tmp_35_audit_cfg_grps",
+            target_table="tmp_unified_entity_targets",
+            pre_col="anchor_res11",
+            post_col="anchor_res11",
+            total_stratum_label="ALL_SPARSE_STRATA",
+            include_l0_subtotal=True,
         )
-        self.conn.execute(q_cfg)
-        q_quotas = (
-            "SELECT quota_group_slug, SUM(knn_q), SUM(knn_m), MAX(knn_q), MAX(knn_m) "
-            "FROM tmp_35_audit_cfg_grps GROUP BY 1"
-        )
-        q_map = {str(r[0]): (int(r[1]), int(r[2]), int(r[3]), int(r[4])) for r in self.conn.execute(q_quotas).fetchall()}
-        q_mat = (
-            "SELECT c.level_id, c.routing_stratum, c.quota_group_slug, "
-            "COUNT(DISTINCT c.tuple_slug) AS cfg_tuples, COUNT(DISTINCT u.entity_id) AS qual_ents, "
-            "COUNT(u.anchor_res11) AS pre_pairs, COUNT(DISTINCT u.anchor_res11) AS post_anchors "
-            "FROM tmp_35_audit_cfg_grps c LEFT JOIN tmp_unified_entity_targets u ON c.tuple_slug = u.tuple_slug "
-            "GROUP BY 1, 2, 3 ORDER BY 1 ASC, 3 ASC"
-        )
-        rows_out: List[Tuple[str, ...]] = []
-        tot_tu, tot_ent, tot_pre, tot_post, tot_qb, tot_mb, tot_qa, tot_ma = 0, 0, 0, 0, 0, 0, 0, 0
-        s0_tu, s0_ent, s0_pre, s0_post, s0_qb, s0_mb, s0_qa, s0_ma, s0_grps = 0, 0, 0, 0, 0, 0, 0, 0, 0
-        for r in self.conn.execute(q_mat).fetchall():
-            lvl, strat, grp = str(r[0]), str(r[1]), str(r[2])
-            c_tu, q_en, pre_p, post_a = int(r[3]), int(r[4]), int(r[5]), int(r[6])
-            qb, mb, qa, ma = q_map.get(grp, (0, 0, 0, 0))
-            gain = ((pre_p - post_a) * 100.0 / pre_p) if pre_p > 0 else 0.0
-            rows_out.append((
-                lvl, strat, grp, f"{c_tu:,}", f"{q_en:,}", f"{pre_p:,}", f"{post_a:,}",
-                f"{gain:.2f}%", f"{qb} (+{mb})={qb + mb}", f"{qa} (+{ma})={qa + ma}",
-            ))
-            tot_tu += c_tu
-            tot_ent += q_en
-            tot_pre += pre_p
-            tot_post += post_a
-            tot_qb += qb
-            tot_mb += mb
-            tot_qa += qa
-            tot_ma += ma
-            if strat == "STRATUM_0_DISCRETE_POLE":
-                s0_grps += 1
-                s0_tu += c_tu
-                s0_ent += q_en
-                s0_pre += pre_p
-                s0_post += post_a
-                s0_qb += qb
-                s0_mb += mb
-                s0_qa += qa
-                s0_ma += ma
-        s0_gain = ((s0_pre - s0_post) * 100.0 / s0_pre) if s0_pre > 0 else 0.0
-        rows_out.append((
-            "SUBTOTAL_LEVEL_0", "STRATUM_0_DISCRETE_POLE", f"{s0_grps}_GROUPS", f"{s0_tu:,}", f"{s0_ent:,}",
-            f"{s0_pre:,}", f"{s0_post:,}", f"{s0_gain:.2f}%",
-            f"{s0_qb} (+{s0_mb})={s0_qb + s0_mb}", f"{s0_qa} (+{s0_ma})={s0_qa + s0_ma}",
-        ))
-        tot_gain = ((tot_pre - tot_post) * 100.0 / tot_pre) if tot_pre > 0 else 0.0
-        rows_out.append((
-            "TOTAL", "ALL_SPARSE_STRATA", f"{len(q_map)}_GROUPS", f"{tot_tu:,}", f"{tot_ent:,}",
-            f"{tot_pre:,}", f"{tot_post:,}", f"{tot_gain:.2f}%",
-            f"{tot_qb} (+{tot_mb})={tot_qb + tot_mb}", f"{tot_qa} (+{tot_ma})={tot_qa + tot_ma}",
-        ))
-        return rows_out
 
     def _build_block_res8_impact_rows(self: Any) -> List[Tuple[str, ...]]:
         """1. Computes TABLE 5 per-block_res8 target distribution across Level 0, Level 1, Level 2 and Total."""

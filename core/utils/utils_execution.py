@@ -5,7 +5,6 @@ from core.telemetry_docker import (
     format_dual_docker_telemetry,
     format_stage_initial_telemetry,
     format_stage_summary_telemetry,
-    get_docker_stats,
     init_telemetry_db,
     record_heartbeat_sqlite,
     reset_docker_peaks,
@@ -45,13 +44,14 @@ from core.utils.execution.exec_valhalla_isochrone_mask import (
     resolve_isochrones_res9_mask_info,
 )
 from core.utils.execution.exec_valhalla_probe_cache import (
+    fetch_valhalla_block_batches,
+    finalize_valhalla_edge_cache_view,
     split_probe_cache_delta,
     upsert_probe_cache_atomic,
 )
 
 __all__ = [
     "_ensure_telemetry_daemon",
-    "get_docker_stats",
     "reset_docker_peaks",
     "format_dual_docker_telemetry",
     "init_telemetry_db",
@@ -76,6 +76,8 @@ __all__ = [
     "resolve_isochrones_res9_mask_info",
     "apply_sparse_isochrone_prefilter",
     "build_sparse_delta_items_from_view",
+    "fetch_valhalla_block_batches",
+    "finalize_valhalla_edge_cache_view",
     "split_probe_cache_delta",
     "upsert_probe_cache_atomic",
     "get_max_threads",

@@ -9,7 +9,7 @@ from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin
 
 
 class TestGlobalArc48SpawnPoolsEnforcement(ScaleUpSuiteMixin, BaseGeoETLTest):
-    """[GLOBAL-ARC-42] & [GLOBAL-ARC-48] Dynamic AST & SSOT Concurrency Pool Enforcement[cite: 1]."""
+    """[GLOBAL-ARC-42] & [GLOBAL-ARC-48] Dynamic AST & SSOT Concurrency Pool Enforcement."""
 
     def test_GLOBAL_ARC_42_and_48_concurrency_executors_enforcement(self) -> None:
         base_content = "\n".join(

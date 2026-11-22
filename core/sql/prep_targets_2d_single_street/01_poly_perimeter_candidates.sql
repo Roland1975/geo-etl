@@ -4,11 +4,9 @@
 CREATE OR REPLACE TEMP TABLE tmp_road_r11 AS
 WITH topo_r11 AS (
     SELECT t.h3_res11::BIGINT AS h3_res11,
-        FIRST(COALESCE(NULLIF(t.street_norm_fr, ''), NULLIF(t.street_norm_nl, ''), NULLIF(LOWER(TRIM(t.street_fr)), ''), t.segment_id)
-            ORDER BY t.class_prio ASC, t.dist_to_cell_center_m ASC, t.segment_id ASC)::VARCHAR AS street_key,
+        FIRST(COALESCE(NULLIF(t.street_norm_fr, ''), NULLIF(t.street_norm_nl, ''), NULLIF(LOWER(TRIM(t.street_fr)), ''), t.segment_id) ORDER BY t.class_prio ASC, t.dist_to_cell_center_m ASC, t.segment_id ASC)::VARCHAR AS street_key,
         FIRST(t.h3_res9 ORDER BY t.class_prio ASC, t.dist_to_cell_center_m ASC, t.segment_id ASC)::BIGINT AS topo_res9,
-        FIRST(t.h3_res8 ORDER BY t.class_prio ASC, t.dist_to_cell_center_m ASC, t.segment_id ASC)::BIGINT AS topo_res8,
-        ST_Union_Agg(t.geometry)::GEOMETRY('EPSG:3812') AS road_geom_r11
+        FIRST(t.h3_res8 ORDER BY t.class_prio ASC, t.dist_to_cell_center_m ASC, t.segment_id ASC)::BIGINT AS topo_res8, ST_Union_Agg(t.geometry)::GEOMETRY('EPSG:3812') AS road_geom_r11
     FROM {road_topo_expr} t WHERE t.h3_res11 > 0 AND t.geometry IS NOT NULL GROUP BY 1
 ),
 merged_r11 AS (
@@ -43,11 +41,9 @@ p_fb AS (
     WHERE p.entity_id NOT IN (SELECT DISTINCT entity_id FROM fac_links)
 ),
 courtyard_fb AS (
-    SELECT p.entity_id, r.h3_res11, r.street_key, r.h3_res9, r.h3_res8, r.road_geom_r11, r.x_3812, r.y_3812, r.lon, r.lat,
-        ROUND(ST_Distance(p.bnd_geom, r.road_geom_r11), 2)::DOUBLE AS dist_to_bnd_m
+    SELECT p.entity_id, r.h3_res11, r.street_key, r.h3_res9, r.h3_res8, r.road_geom_r11, r.x_3812, r.y_3812, r.lon, r.lat, ROUND(ST_Distance(p.bnd_geom, r.road_geom_r11), 2)::DOUBLE AS dist_to_bnd_m
     FROM p_fb p JOIN tmp_road_r11 r ON p.gx = r.gx AND p.gy = r.gy
-    WHERE r.x_3812 BETWEEN p.xmin - {courtyard_fallback_max_dist_m} AND p.xmax + {courtyard_fallback_max_dist_m}
-      AND r.y_3812 BETWEEN p.ymin - {courtyard_fallback_max_dist_m} AND p.ymax + {courtyard_fallback_max_dist_m}
+    WHERE r.x_3812 BETWEEN p.xmin - {courtyard_fallback_max_dist_m} AND p.xmax + {courtyard_fallback_max_dist_m} AND r.y_3812 BETWEEN p.ymin - {courtyard_fallback_max_dist_m} AND p.ymax + {courtyard_fallback_max_dist_m}
       AND ST_DWithin(p.bnd_geom, r.road_geom_r11, {courtyard_fallback_max_dist_m})
     QUALIFY row_number() OVER (PARTITION BY p.entity_id ORDER BY dist_to_bnd_m ASC, r.h3_res11 ASC) = 1
 )
@@ -61,12 +57,10 @@ WITH p_addr AS (
 ),
 poly_addrs AS (
     SELECT p.entity_id, a.addr_id, a.pt_3812 FROM p_addr p JOIN tmp_2d_addresses a ON p.gx = a.gx AND p.gy = a.gy
-    WHERE a.ax BETWEEN p.xmin - {bosa_door_max_dist_m} AND p.xmax + {bosa_door_max_dist_m} AND a.ay BETWEEN p.ymin - {bosa_door_max_dist_m} AND p.ymax + {bosa_door_max_dist_m}
-      AND ST_DWithin(p.poly_geom, a.pt_3812, {bosa_door_max_dist_m})
+    WHERE a.ax BETWEEN p.xmin - {bosa_door_max_dist_m} AND p.xmax + {bosa_door_max_dist_m} AND a.ay BETWEEN p.ymin - {bosa_door_max_dist_m} AND p.ymax + {bosa_door_max_dist_m} AND ST_DWithin(p.poly_geom, a.pt_3812, {bosa_door_max_dist_m})
 ),
 matched_r11 AS (
-    SELECT pa.entity_id, l.h3_res11,
-        row_number() OVER (PARTITION BY pa.entity_id, pa.addr_id ORDER BY ST_Distance(l.road_geom_r11, pa.pt_3812) ASC, l.h3_res11 ASC) AS rk
+    SELECT pa.entity_id, l.h3_res11, row_number() OVER (PARTITION BY pa.entity_id, pa.addr_id ORDER BY ST_Distance(l.road_geom_r11, pa.pt_3812) ASC, l.h3_res11 ASC) AS rk
     FROM poly_addrs pa JOIN tmp_poly_raw_r11_links l ON pa.entity_id = l.entity_id WHERE ST_DWithin(l.road_geom_r11, pa.pt_3812, 35.0)
 )
 SELECT DISTINCT entity_id, h3_res11, TRUE AS has_true_bosa_door FROM matched_r11 WHERE rk = 1;
@@ -78,23 +72,18 @@ WITH p_seg AS (
     LATERAL generate_series(CAST(FLOOR((p.ymin - {path_crossing_max_dist_m}) / 250.0) AS BIGINT), CAST(FLOOR((p.ymax + {path_crossing_max_dist_m}) / 250.0) AS BIGINT)) AS g2(gy)
 ),
 s_grid AS (
-    SELECT s.s_rid, s.seg_id, s.geometry, s.xmin, s.xmax, s.ymin, s.ymax, g1.gx, g2.gy
-    FROM (SELECT row_number() OVER () AS s_rid, seg_id, geometry, xmin, xmax, ymin, ymax FROM tmp_2d_segments) s,
+    SELECT s.s_rid, s.seg_id, s.geometry, s.xmin, s.xmax, s.ymin, s.ymax, g1.gx, g2.gy FROM (SELECT row_number() OVER () AS s_rid, seg_id, geometry, xmin, xmax, ymin, ymax FROM tmp_2d_segments) s,
     LATERAL generate_series(CAST(FLOOR(s.xmin / 250.0) AS BIGINT), CAST(FLOOR(s.xmax / 250.0) AS BIGINT)) AS g1(gx),
     LATERAL generate_series(CAST(FLOOR(s.ymin / 250.0) AS BIGINT), CAST(FLOOR(s.ymax / 250.0) AS BIGINT)) AS g2(gy)
 ),
 poly_segs AS (
     SELECT p.entity_id, s.seg_id, s.geometry AS seg_geom FROM p_seg p JOIN s_grid s ON p.gx = s.gx AND p.gy = s.gy
-    WHERE s.xmin <= p.xmax + {path_crossing_max_dist_m} AND s.xmax >= p.xmin - {path_crossing_max_dist_m}
-      AND s.ymin <= p.ymax + {path_crossing_max_dist_m} AND s.ymax >= p.ymin - {path_crossing_max_dist_m}
-      AND ST_DWithin(p.bnd_geom, s.geometry, {path_crossing_max_dist_m})
+    WHERE s.xmin <= p.xmax + {path_crossing_max_dist_m} AND s.xmax >= p.xmin - {path_crossing_max_dist_m} AND s.ymin <= p.ymax + {path_crossing_max_dist_m} AND s.ymax >= p.ymin - {path_crossing_max_dist_m} AND ST_DWithin(p.bnd_geom, s.geometry, {path_crossing_max_dist_m})
     QUALIFY row_number() OVER (PARTITION BY p.entity_id, s.s_rid) = 1
 ),
 seg_r11 AS (
-    SELECT ps.entity_id, l.h3_res11,
-        row_number() OVER (PARTITION BY ps.entity_id, ps.seg_id ORDER BY ST_Distance(l.road_geom_r11, ps.seg_geom) ASC, l.h3_res11 ASC) AS rk
+    SELECT ps.entity_id, l.h3_res11, row_number() OVER (PARTITION BY ps.entity_id, ps.seg_id ORDER BY ST_Distance(l.road_geom_r11, ps.seg_geom) ASC, l.h3_res11 ASC) AS rk
     FROM poly_segs ps JOIN tmp_poly_raw_r11_links l ON ps.entity_id = l.entity_id WHERE ST_DWithin(l.road_geom_r11, ps.seg_geom, 35.0)
 )
 SELECT DISTINCT entity_id, h3_res11, TRUE AS has_path_crossing FROM seg_r11 WHERE rk = 1
-UNION
-SELECT DISTINCT entity_id, h3_res11, TRUE AS has_path_crossing FROM tmp_poly_raw_r11_links WHERE dist_to_bnd_m <= {path_crossing_max_dist_m};
+UNION SELECT DISTINCT entity_id, h3_res11, TRUE AS has_path_crossing FROM tmp_poly_raw_r11_links WHERE dist_to_bnd_m <= {path_crossing_max_dist_m};

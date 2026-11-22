@@ -12,12 +12,7 @@ from core.utils.utils_execution import resolve_isochrones_res9_mask_info
 logger = logging.getLogger(__name__)
 _WIDE12_WIN_SQL = Path("core/sql/build_wide_feature_table_res12/03_window_reachability.sql")
 _WIDE12_ISO_SQL = Path("core/sql/build_wide_feature_table_res12/05_res9_isochrone_reachability.sql")
-_MODE_COL_KEY = {
-    "pedestrian": "walk_contours_min_m",
-    "bicycle": "bike_contours_min_m",
-    "transit": "tc_contours_min_m",
-    "auto": "auto_contours_min_m",
-}
+_MODE_COL_KEY = {"pedestrian": "walk_contours_min_m", "bicycle": "bike_contours_min_m", "transit": "tc_contours_min_m", "auto": "auto_contours_min_m"}
 
 
 class WideRes12MatrixMixin:
@@ -140,38 +135,23 @@ class WideRes12MatrixMixin:
             self.conn.register("v_wide12_iso_orig_arr", orig_tbl)
             self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_wide12_iso_origins AS SELECT * FROM v_wide12_iso_orig_arr")
             self.conn.unregister("v_wide12_iso_orig_arr")
-            if o_res == 8:
-                self.conn.execute(
-                    f"CREATE OR REPLACE TEMP TABLE tmp_wide12_iso_uncovered_origins AS "
-                    f"SELECT DISTINCT o.o_idx::INTEGER AS o_idx, s.h3_res9::BIGINT AS target_res9 "
-                    f"FROM tmp_wide12_iso_origins o JOIN tmp_wide12_spine s ON o.origin_h3 = s.h3_res8 "
-                    f"ANTI JOIN (SELECT DISTINCT origin_h3 FROM {iso_expr} WHERE mode = '{m_name}' AND origin_res = 8) i "
-                    f"ON o.origin_h3 = i.origin_h3 WHERE s.h3_res9 > 0"
-                )
-            else:
-                self.conn.execute(
-                    f"CREATE OR REPLACE TEMP TABLE tmp_wide12_iso_uncovered_origins AS "
-                    f"SELECT o.o_idx::INTEGER AS o_idx, o.origin_h3::BIGINT AS target_res9 "
-                    f"FROM tmp_wide12_iso_origins o "
-                    f"ANTI JOIN (SELECT DISTINCT origin_h3 FROM {iso_expr} WHERE mode = '{m_name}' AND origin_res = 9) i "
-                    f"ON o.origin_h3 = i.origin_h3 WHERE o.origin_h3 > 0"
-                )
-            single_cnt_proj = ", ".join(
-                f"COALESCE(SUM(s.cnt_weight) FILTER (WHERE e.min_c <= {c_min}), 0)::INTEGER AS c_{c_min}" for c_min in c_mins
+            uncov_sql = (
+                f"SELECT DISTINCT o.o_idx::INTEGER AS o_idx, s.h3_res9::BIGINT AS target_res9 "
+                f"FROM tmp_wide12_iso_origins o JOIN tmp_wide12_spine s ON o.origin_h3 = s.h3_res8 "
+                f"ANTI JOIN (SELECT DISTINCT origin_h3 FROM {iso_expr} WHERE mode = '{m_name}' AND origin_res = 8) i "
+                f"ON o.origin_h3 = i.origin_h3 WHERE s.h3_res9 > 0"
+                if o_res == 8 else
+                f"SELECT o.o_idx::INTEGER AS o_idx, o.origin_h3::BIGINT AS target_res9 FROM tmp_wide12_iso_origins o "
+                f"ANTI JOIN (SELECT DISTINCT origin_h3 FROM {iso_expr} WHERE mode = '{m_name}' AND origin_res = 9) i "
+                f"ON o.origin_h3 = i.origin_h3 WHERE o.origin_h3 > 0"
             )
-            multi_cnt_proj = ", ".join(
-                f"COALESCE(SUM(entity_weight) FILTER (WHERE min_c <= {c_min}), 0)::INTEGER AS c_{c_min}" for c_min in c_mins
-            )
+            self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_wide12_iso_uncovered_origins AS {uncov_sql}")
+            single_cnt_proj = ", ".join(f"COALESCE(SUM(s.cnt_weight) FILTER (WHERE e.min_c <= {c_min}), 0)::INTEGER AS c_{c_min}" for c_min in c_mins)
+            multi_cnt_proj = ", ".join(f"COALESCE(SUM(entity_weight) FILTER (WHERE min_c <= {c_min}), 0)::INTEGER AS c_{c_min}" for c_min in c_mins)
             sum_cnt_proj = ", ".join(f"COALESCE(SUM(c_{c_min}), 0)::INTEGER AS c_{c_min}" for c_min in c_mins)
             q_iso = self.render_sql(
-                iso_tpl,
-                iso_res9_expr=iso_expr,
-                m_name=m_name,
-                origin_res=o_res,
-                max_c_min=max(c_mins),
-                single_cnt_proj=single_cnt_proj,
-                multi_cnt_proj=multi_cnt_proj,
-                sum_cnt_proj=sum_cnt_proj,
+                iso_tpl, iso_res9_expr=iso_expr, m_name=m_name, origin_res=o_res, max_c_min=max(c_mins),
+                single_cnt_proj=single_cnt_proj, multi_cnt_proj=multi_cnt_proj, sum_cnt_proj=sum_cnt_proj,
             )
             iso_res = self.conn.execute(q_iso).fetchnumpy()
             o_idx_arr, s_idx_arr = iso_res["o_idx"], iso_res["slug_idx"]
@@ -193,25 +173,14 @@ class WideRes12MatrixMixin:
         1. Appends local has_<slug> and <slug>_local_count columns (individual tuples + macro_cat_* groups).
         2. Appends 4-mode deduplicated reachability columns per (mode, contour) via Res 9 mask or res12_tt_edges fallback.
         """
-        bool_arrays: List[pa.Array] = [
-            spine_arrow.column("h3_res12"), spine_arrow.column("h3_res11"),
-            spine_arrow.column("h3_res9"), spine_arrow.column("h3_res8"),
-            spine_arrow.column("div_hash_id"), spine_arrow.column("has_route_tram"),
-            spine_arrow.column("has_route_bus"),
-        ]
         bool_names: List[str] = ["h3_res12", "h3_res11", "h3_res9", "h3_res8", "div_hash_id", "has_route_tram", "has_route_bus"]
-        cnt_arrays: List[pa.Array] = [
-            spine_arrow.column("h3_res12"), spine_arrow.column("h3_res11"),
-            spine_arrow.column("h3_res9"), spine_arrow.column("h3_res8"),
-            spine_arrow.column("div_hash_id"), spine_arrow.column("total_local_buildings_count"),
-            spine_arrow.column("total_local_house_numbers_count"), spine_arrow.column("total_local_bosa_units_count"),
-            spine_arrow.column("total_local_addresses_count"), spine_arrow.column("total_local_pois_count"),
-        ]
+        bool_arrays: List[pa.Array] = [spine_arrow.column(c) for c in bool_names]
         cnt_names: List[str] = [
             "h3_res12", "h3_res11", "h3_res9", "h3_res8", "div_hash_id",
             "total_local_buildings_count", "total_local_house_numbers_count",
             "total_local_bosa_units_count", "total_local_addresses_count", "total_local_pois_count",
         ]
+        cnt_arrays: List[pa.Array] = [spine_arrow.column(c) for c in cnt_names]
         num_r12 = spine_arrow.num_rows
         num_slugs = len(slug_meta_list)
         for meta in slug_meta_list:

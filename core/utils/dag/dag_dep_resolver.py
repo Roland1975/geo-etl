@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 def resolve_dependencies(config: Dict[str, Any], run_dir: Path, dag_id: str) -> Dict[str, Path]:
     """
-    [REG-GEN-SRC-01] Resolves DAG input directories per primary key 'dag_id'[cite: 1].
+    [REG-GEN-SRC-01] Resolves DAG input directories per primary key 'dag_id'.
     """
     inputs_dict: Dict[str, Path] = {}
     depends_on_key = f"{dag_id}.depends_on"
@@ -64,7 +64,7 @@ def trigger_continuous_audits(
     config: Dict[str, Any], run_dir: Path, dag_id: str, exported_files: List[Path]
 ) -> None:
     """
-    [GLOBAL-ARC-34] & [TOOL-AUDIT-00] Continuous Ultra-Light TXT Audit[cite: 1].
+    [GLOBAL-ARC-34] & [TOOL-AUDIT-00] Continuous Ultra-Light TXT Audit.
     """
     if not exported_files:
         return

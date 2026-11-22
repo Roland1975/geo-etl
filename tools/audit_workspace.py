@@ -26,7 +26,7 @@ class AuditWorkspaceTool(
     StrayScannerMixin,
     BaseCLITool,
 ):
-    """[GLOBAL-ARC-25], [GLOBAL-ARC-27], [GLOBAL-ARC-31] & [TOOL-DEVEX-01] OOP Workspace Integrity Auditor[cite: 1]."""
+    """[GLOBAL-ARC-25], [GLOBAL-ARC-27], [GLOBAL-ARC-31] & [TOOL-DEVEX-01] OOP Workspace Integrity Auditor."""
 
     def execute(self, clean_stray: bool = False) -> int:
         max_prod = int(self.config["global.fractal_max_lines_prod"])
@@ -34,6 +34,8 @@ class AuditWorkspaceTool(
         max_test = int(self.config["global.fractal_max_lines_test"])
         max_tools = int(self.config["global.fractal_max_lines_tools"])
         max_ini = int(self.config["global.fractal_max_lines_ini"])
+        max_conftest = int(self.config["fractal_limits.max_lines_conftest"])
+        max_yaml_spec = int(self.config["fractal_limits.max_lines_yaml_spec"])
         stray_f, cleaned_f = self.collect_stray_files(self.root_dir, clean_stray=clean_stray)
         prod_py: List[Path] = (
             ([self.root_dir / "main.py"] if (self.root_dir / "main.py").exists() else [])
@@ -47,7 +49,7 @@ class AuditWorkspaceTool(
             self.root_dir, prod_py
         )
         line_err, hdr_targets, hdr_err = self.collect_line_and_header_issues(
-            self.root_dir, prod_py, max_prod, max_sql, max_test, max_tools=max_tools
+            self.root_dir, prod_py, max_prod, max_sql, max_test, max_tools, max_conftest, max_yaml_spec
         )
         tree_err = self.collect_repo_tree_drift_issues(self.root_dir)
         if clean_stray and tree_err and (self.root_dir / "Makefile").exists():
