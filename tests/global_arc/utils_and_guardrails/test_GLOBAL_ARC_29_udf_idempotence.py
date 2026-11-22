@@ -1,5 +1,4 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_29_udf_idempotence.py
-# VERSION ID: 06
 
 import pytest
 

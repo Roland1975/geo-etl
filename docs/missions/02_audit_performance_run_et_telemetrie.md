@@ -1,5 +1,4 @@
 # docs/missions/02_audit_performance_run_et_telemetrie.md
-# VERSION ID: 03
 # Demande Récurrente 02 — Audit de Performance, Ressources & Goulots sur Time Capsule (`data/runs/ISO_*`)
 
 ## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
@@ -22,4 +21,4 @@ Identifier et résorber les véritables goulots CPU, RAM, I/O disque et routage 
 ## Contraintes Non-Négociables & Tollgate
 - **`[META-TELEMETRY-FIRST]` & `[META-PARQUET-METADATA-ONLY]`** : Jamais de `SELECT *` / `SUMMARIZE` sur les GeoParquet de production (uniquement `parquet_metadata()`), ni de lecture de `tmp/validation_ISO_*.txt` ou `*/audit_samples_*.txt`.
 - **`[META-BUDGET-PREFLIGHT]`** : `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`, `Total OVER: 0 | NEAR >= 85%: 0`), `make sql-probe`, puis rejeu iso-périmètre de chaque triplet `(release, dataset, toi)` de `target_runs` via `make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl` + `make capsule-inspect run=<new_run> compare=<ref_run>` (`Delta_Rows = +0`) si le code pipeline est modifié.
-- Livrable dans `tmp/audit_report_<om_slug>.md` (en-tête 2 lignes).
+- Livrable dans `tmp/audit_report_<om_slug>.md` (en-tête 1 ligne).

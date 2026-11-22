@@ -1,5 +1,4 @@
 # tools/mixins/build_transit_baseline/mixin_gtfs_pruner.py
-# VERSION ID: 02
 
 from datetime import datetime
 import logging

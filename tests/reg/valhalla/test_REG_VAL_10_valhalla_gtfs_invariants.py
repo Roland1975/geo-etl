@@ -1,5 +1,4 @@
 # tests/reg/valhalla/test_REG_VAL_10_valhalla_gtfs_invariants.py
-# VERSION ID: 01
 
 from pathlib import Path
 import yaml

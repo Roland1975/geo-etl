@@ -1,5 +1,4 @@
 # core/audit/utils_audit_formatting.py
-# VERSION ID: 06
 
 import re
 from typing import Any, Dict, List, Optional, Tuple

@@ -1,5 +1,4 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_28_anti_blind_mocks.py
-# VERSION ID: 04
 
 import re
 from pathlib import Path

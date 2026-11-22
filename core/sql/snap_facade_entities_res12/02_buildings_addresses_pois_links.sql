@@ -1,5 +1,4 @@
 -- core/sql/snap_facade_entities_res12/02_buildings_addresses_pois_links.sql
--- VERSION ID: 04
 -- [REG-SUPER-01] & [GLOBAL-ARC-51] Worker-scoped master buildings, BOSA door reconciliation (via_facade + direct_pt) & 3-source active building links.
 
 CREATE OR REPLACE TEMP TABLE tmp_master_buildings AS

@@ -1,5 +1,4 @@
 # tools/fetch_overture.py
-# VERSION ID: 12
 
 import argparse
 import sys

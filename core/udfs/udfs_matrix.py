@@ -1,5 +1,4 @@
 # core/udfs/udfs_matrix.py
-# VERSION ID: 02
 
 from core.udfs.udfs_polyfill_flat import (
     _h3_int_to_parent,

@@ -1,5 +1,4 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py
-# VERSION ID: 18
 
 import ast
 from pathlib import Path
@@ -14,12 +13,12 @@ from tools.sync_headers import validate_file_header
 
 class TestGlobalArc31Guardrails(BaseGeoETLTest):
     """
-    [GLOBAL-ARC-30], [GLOBAL-ARC-31], [GLOBAL-ARC-25], [GLOBAL-ARC-28] & [DECOUPLED_MICRO_VERSIONING] Static Guardrails:
+    [GLOBAL-ARC-30], [GLOBAL-ARC-31], [GLOBAL-ARC-25] & [GLOBAL-ARC-28] Static Guardrails:
     1. Externalized INI ceilings: fractal_limits.max_lines_python, max_lines_yaml_spec, max_lines_conftest, and global.fractal_max_lines_*.
     2. Strict <dag_id> | base_* alignment and cross-stage mixin isolation via assert_mixins_dag_id_alignment(CONFIG).
-    3. AST check: every test_*.py has strictly 1 'def test_*' inside a 'Test*' class; every prod mixin_*.py has 1 'class *Mixin', 0 top-level free functions, and 1 <= count(def) <= 2.
-    4. Every Python package subdirectory in core/, executors/, tools/, tests/ has an __init__.py with 2-line header.
-    5. Imposes 2-line header on config/csv/*.csv files.
+    3. AST check: every test_*.py has strictly 1 'def test_*' inside a 'Test*' class; every prod mixin_*.py has 1 'class *Mixin', 0 top-level free functions, and 1 <= count(def) <= 4.
+    4. Every Python package subdirectory in core/, executors/, tools/, tests/ has an __init__.py with 1-line header.
+    5. Imposes 1-line header on config/csv/*.csv files (forbids obsolete VERSION ID headers).
     """
 
     def test_GLOBAL_ARC_31_fractal_and_header_guardrails(self) -> None:

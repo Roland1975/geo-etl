@@ -1,5 +1,4 @@
 # core/logic_build_pyramid_poles_nms.py
-# VERSION ID: 02
 
 import logging
 from pathlib import Path

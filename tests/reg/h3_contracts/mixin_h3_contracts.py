@@ -1,5 +1,4 @@
 # tests/reg/h3_contracts/mixin_h3_contracts.py
-# VERSION ID: 02
 
 from typing import Tuple
 import h3

@@ -1,5 +1,4 @@
 -- core/sql/build_entity_store/01_line_h3.sql
--- VERSION ID: 05
 -- [REG-H3-POLY-02], [GLOBAL-ARC-10], [GLOBAL-ARC-20] & [GLOBAL-ARC-37] Vectorized metric line densification and H3 vertex indexing.
 WITH chunk_lines AS MATERIALIZED (
     SELECT id, h3_cell, geometry, theme, type, version, has_name, misc

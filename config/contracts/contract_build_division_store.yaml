@@ -1,5 +1,4 @@
 # config/contracts/contract_build_division_store.yaml
-# VERSION ID: 05
 document:
   title: "GeoParquet Data Contracts - Administrative Division Store (5 Hierarchical Levels + Flat H3 Res 9 Bridge)"
   description: "Contrats stricts de l'étape build_division_store pilotée par config/csv/division_levels_cfg.csv (régionalisation BE-BRU/BE-WAL/BE-VLG et reconstruction des parents via hierarchies[1]) : 5 tables de contours globaux en EPSG:3812 (L1..L5) et 1 table de pont relationnelle plate en H3 Résolution 9 sans UNNEST [REG-DL-01] [GLOBAL-ARC-10] [GLOBAL-ARC-33] [GLOBAL-ARC-37] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."

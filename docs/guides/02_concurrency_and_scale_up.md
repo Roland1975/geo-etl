@@ -1,5 +1,4 @@
 # docs/guides/02_concurrency_and_scale_up.md
-# VERSION ID: 03
 
 # High-Concurrency Scale-Up Architecture (`v1.57`): Multi-Resolution H3, `spawn` Workers & Z-Ordering
 

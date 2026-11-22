@@ -1,5 +1,4 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_46_no_psutil_telemetry.py
-# VERSION ID: 12
 
 import logging
 from pathlib import Path

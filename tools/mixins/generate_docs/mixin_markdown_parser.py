@@ -1,5 +1,4 @@
 # tools/mixins/generate_docs/mixin_markdown_parser.py
-# VERSION ID: 02
 
 import html
 import re
@@ -17,10 +16,7 @@ class MarkdownParserMixin:
         table_buf: List[str] = []
         for idx, raw_line in enumerate(md_text.splitlines()):
             s = raw_line.strip()
-            if idx < 2 and (
-                (s.startswith("# ") and ("README.md" in s or "docs/guides/" in s))
-                or s.startswith("# VERSION ID:")
-            ):
+            if idx == 0 and s.startswith("# ") and ("README.md" in s or "docs/guides/" in s):
                 continue
             if s.startswith("```"):
                 if in_ul or in_ol:

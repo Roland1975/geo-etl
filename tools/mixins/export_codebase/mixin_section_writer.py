@@ -1,5 +1,4 @@
 # tools/mixins/export_codebase/mixin_section_writer.py
-# VERSION ID: 05
 
 from pathlib import Path
 import re

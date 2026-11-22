@@ -1,5 +1,4 @@
 # tools/mixins/batch_scheduler/mixin_batch_control.py
-# VERSION ID: 01
 """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Batch queue cancellation, active worker stop & sliding-window status renderer mixin."""
 
 from datetime import datetime

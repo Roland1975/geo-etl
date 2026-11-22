@@ -1,5 +1,4 @@
 # core/utils/execution/__init__.py
-# VERSION ID: 09
 
 from core.telemetry_docker import (
     format_stage_initial_telemetry,

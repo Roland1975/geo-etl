@@ -1,5 +1,4 @@
 # docs/v1.59/yaml/pipeline/prep_targets_1d_line.yaml
-# VERSION ID: 01
 document:
   title: "GEO ETL Pipeline - Prepare 1D Network Entry Routing Targets Res 11"
   description: "Qualification 1NF des accès au réseau routier structurant 1D_ENTRY (highway_motorway_onramp, highway_motorway_axis, highway_primary_road, highway_secondary_road) en h3_res11 en distinguant les jonctions de bretelles ONRAMP_JUNCTION_RES11 et les vraies intersections TRUE_INTERSECTION_RES11 [REG-VAL-05] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."

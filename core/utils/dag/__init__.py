@@ -1,5 +1,4 @@
 # core/utils/dag/__init__.py
-# VERSION ID: 01
 
 from core.utils.dag.dag_dep_resolver import (
     resolve_dependencies,

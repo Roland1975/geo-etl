@@ -1,5 +1,4 @@
 # tests/reg/valhalla/test_REG_VAL_07_knn_tuple_selection_and_no_shadowing.py
-# VERSION ID: 08
 
 import csv
 from pathlib import Path

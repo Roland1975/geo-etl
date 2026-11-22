@@ -1,5 +1,4 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_44_zero_ram_virtual_view.py
-# VERSION ID: 01
 
 import re
 from pathlib import Path

@@ -1,5 +1,4 @@
 # makefiles/02_datalake_valhalla.mk
-# VERSION ID: 08
 
 .PHONY: fetch-overture audit-overture prep-transit check-valhalla build-valhalla-isochrones prune-valhalla-cache clean-valhalla build-config build-support build-tiles build-extract build-transit build-extract-transit build-valhalla start-valhalla
 

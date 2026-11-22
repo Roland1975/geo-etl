@@ -1,5 +1,4 @@
 # tests/mock_config/__init__.py
-# VERSION ID: 13
 
 from pathlib import Path
 from typing import Any, Dict
@@ -81,7 +80,7 @@ def _short_val(val: Any, width: int = 24) -> str:
 def build_test_override_ini(override_path: Path = Path("tmp/test_override.ini")) -> Path:
     """[GLOBAL-ARC-28] Generates the dynamic mini override INI file in tmp/ for test suites."""
     override_path.parent.mkdir(parents=True, exist_ok=True)
-    blocks = [f"; {override_path.as_posix()}\n; VERSION ID: 01"] + [
+    blocks = [f"; {override_path.as_posix()}"] + [
         "\n".join([f"[{sec}]", *(f"{k} = {v if isinstance(v, str) else repr(v)}" for k, v in kv.items())])
         for sec, kv in TEST_CONFIG_OVERRIDES.items()
     ]

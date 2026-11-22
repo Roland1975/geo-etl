@@ -1,5 +1,4 @@
 -- core/sql/build_division_store/04_division_audit.sql
--- VERSION ID: 01
 -- [REG-DL-01] Computes regionalized L1..L5 inventory, reconstructed L5->L1 lineage chains, and blindspot probes.
 
 CREATE OR REPLACE TEMP TABLE tmp_division_audit_regional AS

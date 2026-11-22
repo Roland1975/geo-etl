@@ -1,5 +1,4 @@
 # docs/missions/03_audit_alignement_ssot_ast_et_cfg.md
-# VERSION ID: 04
 # Demande Récurrente 03 — Alignement Bidirectionnel des 7 Couches SSOT, Contrats CSV Stricts & Fidélité de la Carte AST
 
 ## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)

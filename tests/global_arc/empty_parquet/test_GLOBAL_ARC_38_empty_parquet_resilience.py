@@ -1,5 +1,4 @@
 # tests/global_arc/empty_parquet/test_GLOBAL_ARC_38_empty_parquet_resilience.py
-# VERSION ID: 02
 
 import pytest
 

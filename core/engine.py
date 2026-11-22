@@ -1,5 +1,4 @@
 # core/engine.py
-# VERSION ID: 16
 
 import logging
 from pathlib import Path

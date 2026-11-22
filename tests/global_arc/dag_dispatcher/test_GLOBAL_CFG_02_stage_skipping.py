@@ -1,5 +1,4 @@
 # tests/global_arc/dag_dispatcher/test_GLOBAL_CFG_02_stage_skipping.py
-# VERSION ID: 04
 
 from unittest.mock import MagicMock, patch
 

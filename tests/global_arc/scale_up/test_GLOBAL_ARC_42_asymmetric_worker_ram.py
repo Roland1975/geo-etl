@@ -1,5 +1,4 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_42_asymmetric_worker_ram.py
-# VERSION ID: 02
 
 from core.engine import get_duckdb_connection
 from core.utils.utils_execution import get_thread_valhalla_session

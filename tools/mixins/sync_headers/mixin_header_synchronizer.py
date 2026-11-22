@@ -1,5 +1,4 @@
 # tools/mixins/sync_headers/mixin_header_synchronizer.py
-# VERSION ID: 02
 
 import logging
 import os
@@ -10,6 +9,7 @@ from tools.mixins.sync_headers.mixin_header_regex import (
     DOC_VER_RE,
     HTML_COMMENT_RE,
     LINE_COMMENT_RE,
+    VERSION_LINE_RE,
     HeaderRegexMixin,
 )
 
@@ -24,7 +24,7 @@ TARGET_ROOT_FILES = {"Makefile", "Dockerfile", "docker-compose.yml", "requiremen
 
 
 class HeaderSynchronizerMixin:
-    """[GLOBAL-ARC-31] 2-line header synchronization mixin."""
+    """[GLOBAL-ARC-31] 1-line relative-path header synchronization & obsolete VERSION ID stripping mixin."""
 
     @staticmethod
     def _sync_line(line: str, expected_path: str) -> Tuple[str, Optional[str]]:
@@ -59,7 +59,7 @@ class HeaderSynchronizerMixin:
                     logger.warning(f"Skipping unreadable file {rel_path}: {e}")
                     continue
                 if file == "__init__.py" and not raw_text.strip():
-                    fpath.write_text(f"# {rel_path}\n# VERSION ID: 01\n", encoding="utf-8")
+                    fpath.write_text(f"# {rel_path}\n", encoding="utf-8")
                     updated_count += 1
                     continue
                 text_to_check = (
@@ -71,14 +71,19 @@ class HeaderSynchronizerMixin:
                     continue
                 target_idx = 1 if (lines[0].startswith("#!") and len(lines) > 1) else 0
                 new_line, old_path = cls._sync_line(lines[target_idx], rel_path)
-                if old_path is not None or text_to_check != raw_text:
+                has_obsolete_ver = len(lines) > target_idx + 1 and bool(
+                    VERSION_LINE_RE.match(lines[target_idx + 1].strip())
+                )
+                if old_path is not None or has_obsolete_ver or text_to_check != raw_text:
                     lines[target_idx] = new_line
+                    if has_obsolete_ver:
+                        del lines[target_idx + 1]
                     fpath.write_text("\n".join(lines) + ("\n" if raw_text.endswith("\n") else ""), encoding="utf-8")
                     updated_count += 1
                 elif rel_path.startswith("override/") and fpath.suffix == ".ini":
                     if not lines[target_idx].startswith(f"; {rel_path}"):
                         pfx, sfx = HeaderRegexMixin._default_prefix(fpath)
-                        hdr = [f"{pfx}{rel_path}{sfx}", f"{pfx}VERSION ID: 01{sfx}"]
+                        hdr = [f"{pfx}{rel_path}{sfx}"]
                         fpath.write_text("\n".join(hdr + lines) + "\n", encoding="utf-8")
                         updated_count += 1
         return updated_count

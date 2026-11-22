@@ -1,9 +1,8 @@
 # docs/guides/12_csv_road_magnets_et_nuisances.md
-# VERSION ID: 01
 
 # Guide 12 — Anatomie Exhaustive de `config/csv/road_magnets_cfg.csv` (`12` Classes, `15` Cols) & `config/csv/local_nuisances_cfg.csv` (`10` Métriques, `12` Cols)
 
-Ce guide documente le couple de référentiels SSOT **`config/csv/road_magnets_cfg.csv`** (`# VERSION ID: 03`) et **`config/csv/local_nuisances_cfg.csv`** (`# VERSION ID: 01`), qui orchestrent respectivement en étape `18` (`build_road_magnets_res12`) la construction de la topologie routière `1:N`, de l'épine dorsale des aimants habitables `1:1` à résolution H3 `12` et des cibles d'accès routier `1D`, puis en étape `20` (`compute_local_nuisances_res12`) le calcul vectorisé sur halo `h3_res8` ($k=3$, $37$ hexagones) des `10` distances euclidiennes aux tracés de nuisances (`1D_TRACE`), frontières d'emprises (`2D_POLY_BOUNDARY`) et nuages de vie nocturne (`0D_POINT_CLUSTER`) (`[REG-SUPER-01]`, `[REG-SUPER-02]`, `[REG-VAL-08]`, `[GLOBAL-ARC-10]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`).
+Ce guide documente le couple de référentiels SSOT **`config/csv/road_magnets_cfg.csv`** et **`config/csv/local_nuisances_cfg.csv`**, qui orchestrent respectivement en étape `18` (`build_road_magnets_res12`) la construction de la topologie routière `1:N`, de l'épine dorsale des aimants habitables `1:1` à résolution H3 `12` et des cibles d'accès routier `1D`, puis en étape `20` (`compute_local_nuisances_res12`) le calcul vectorisé sur halo `h3_res8` ($k=3$, $37$ hexagones) des `10` distances euclidiennes aux tracés de nuisances (`1D_TRACE`), frontières d'emprises (`2D_POLY_BOUNDARY`) et nuages de vie nocturne (`0D_POINT_CLUSTER`) (`[REG-SUPER-01]`, `[REG-SUPER-02]`, `[REG-VAL-08]`, `[GLOBAL-ARC-10]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`).
 
 ---
 
@@ -11,8 +10,8 @@ Ce guide documente le couple de référentiels SSOT **`config/csv/road_magnets_c
 
 ### 1.1. Double Fiche d'Identité SSOT
 
-#### A. `config/csv/road_magnets_cfg.csv` (`# VERSION ID: 03`)
-- **Dimensions physiques** : `31` lignes physiques = `2` lignes d'en-tête (`# config/csv/road_magnets_cfg.csv` + `# VERSION ID: 03`) + `16` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`12` lignes de données** $\times$ **`15` colonnes** (`col[0]` à `col[14]`).
+#### A. `config/csv/road_magnets_cfg.csv`
+- **Dimensions physiques** : `30` lignes physiques = `1` ligne d'en-tête (`# config/csv/road_magnets_cfg.csv`) + `16` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`12` lignes de données** $\times$ **`15` colonnes** (`col[0]` à `col[14]`).
 - **Clé primaire (`col[0]`)** : `road_class` (`12` classes routières : `motorway`, `motorway_link`, `trunk`, `trunk_link`, `primary`, `secondary`, `tertiary`, `residential`, `living_street`, `pedestrian`, `unclassified`, `service`).
 - **Clé `.ini` associée** : `build_road_magnets_res12.road_magnets_cfg_csv` dans `config/ini/build_road_magnets_res12.ini` (accompagnée de `road_densify_step_m = 2.5`, `true_intersection_max_dist_m = 3.0`, `street_prefixes_fr_nl` et `street_suffixes_nl`).
 - **Étapes DAG consommatrices (`3` étapes)** :
@@ -20,8 +19,8 @@ Ce guide documente le couple de référentiels SSOT **`config/csv/road_magnets_c
   2. Étape `21` (`build_daas_index_res12` — `DaasIndexVariablesMixin._build_morpho_and_road_canopy()` et `core/sql/build_daas_index_res12/01_morpho_and_road_canopy.sql:35-65`) : utilise `default_speed_kmh`, `is_calm_class`, `stress_weight_base` et `stress_weight_30kmh` pour calculer `calm_street_ratio` et `traffic_stress_index` au grain `H3_RES9` dans `super_magnet_index.parquet` ;
   3. Étape `32` (`prep_targets_1d_line` — `PrepTargets1dLineProcessor` et `core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql`) : transforme `highway_access_targets.parquet` et `road_topology_res12.parquet` en cibles routables `targets_1d_line_res11.parquet` (`17` cols).
 
-#### B. `config/csv/local_nuisances_cfg.csv` (`# VERSION ID: 01`)
-- **Dimensions physiques** : `28` lignes physiques = `2` lignes d'en-tête (`# config/csv/local_nuisances_cfg.csv` + `# VERSION ID: 01`) + `15` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`10` lignes de données** $\times$ **`12` colonnes** (`col[0]` à `col[11]`).
+#### B. `config/csv/local_nuisances_cfg.csv`
+- **Dimensions physiques** : `27` lignes physiques = `1` ligne d'en-tête (`# config/csv/local_nuisances_cfg.csv`) + `15` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`10` lignes de données** $\times$ **`12` colonnes** (`col[0]` à `col[11]`).
 - **Clé primaire (`col[0]`)** : `dist_col_name` (`10` métriques de distance euclidienne en mètres `dist_*_m` en bijection `1:1` avec les `10` colonnes de distance de `magnet_nuisances_res12.parquet` et les `10` variables `var_family = 'NUISANCE_PERIM'` de `config/csv/daas_variables_cfg.csv`).
 - **Clé `.ini` associée** : `compute_local_nuisances_res12.local_nuisances_cfg_csv` dans `config/ini/compute_local_nuisances_res12.ini` (accompagnée de `h3_res8_halo_ring_k = 3`).
 - **Étapes DAG consommatrices (`3` étapes)** :

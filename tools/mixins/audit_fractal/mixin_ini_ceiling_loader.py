@@ -1,5 +1,4 @@
 # tools/mixins/audit_fractal/mixin_ini_ceiling_loader.py
-# VERSION ID: 02
 
 from typing import Dict, Optional, Tuple
 

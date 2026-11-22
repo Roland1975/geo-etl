@@ -1,5 +1,4 @@
 # core/base_mapreduce_processor.py
-# VERSION ID: 06
 
 import logging
 from typing import Any, Dict, Tuple

@@ -1,5 +1,4 @@
 # tools/qa_viewer.py
-# VERSION ID: 03
 
 import argparse
 import json

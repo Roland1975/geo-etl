@@ -1,5 +1,4 @@
 # tools/mixins/generate_docs/mixin_yaml_loaders.py
-# VERSION ID: 01
 
 from pathlib import Path
 from typing import List, Tuple

@@ -1,5 +1,4 @@
 # tests/tool/continuous_audit/test_TOOL_AUDIT_00_dual_file_vertical_ascii.py
-# VERSION ID: 05
 
 import pytest
 

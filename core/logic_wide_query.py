@@ -1,5 +1,4 @@
 # core/logic_wide_query.py
-# VERSION ID: 10
 
 import logging
 import re

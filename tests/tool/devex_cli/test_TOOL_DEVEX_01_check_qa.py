@@ -1,5 +1,4 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_01_check_qa.py
-# VERSION ID: 01
 
 from pathlib import Path
 import subprocess
@@ -17,7 +16,7 @@ class TestToolDevex01CheckQa(BaseGeoETLTest):
         (ws / "core").mkdir(parents=True)
         sample_py = ws / "core/sample_mod.py"
         sample_py.write_text(
-            "# core/sample_mod.py\n# VERSION ID: 01\nx: int = 'bad'\ny = 2\n",
+            "# core/sample_mod.py\n\nx: int = 'bad'\ny = 2\n",
             encoding="utf-8",
         )
 

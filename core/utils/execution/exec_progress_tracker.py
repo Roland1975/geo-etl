@@ -1,5 +1,4 @@
 # core/utils/execution/exec_progress_tracker.py
-# VERSION ID: 01
 
 import threading
 import time

@@ -1,5 +1,4 @@
 # tools/mixins/audit_workspace/mixin_line_header_auditor.py
-# VERSION ID: 07
 
 import os
 from pathlib import Path
@@ -11,7 +10,7 @@ from tools.sync_headers import validate_file_header
 
 
 class LineHeaderAuditorMixin:
-    """[GLOBAL-ARC-31] Verifies fractal line-count ceilings (including recursive core/sql/**/*.sql), 2-line headers, and AST repo tree sync[cite: 1]."""
+    """[GLOBAL-ARC-31] Verifies fractal line-count ceilings (including recursive core/sql/**/*.sql), 1-line headers, and AST repo tree sync[cite: 1]."""
 
     @staticmethod
     def collect_repo_tree_drift_issues(root_dir: Path) -> List[str]:

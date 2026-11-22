@@ -1,5 +1,4 @@
 # config/contracts/contract_telemetry.yaml
-# VERSION ID: 01
 document:
   title: "GeoParquet Data Contracts - Docker Cgroups Heartbeats & Structured Execution Events (Parquet ZSTD)"
   description: "Contrat SSOT des deux tables de télémétrie Parquet ZSTD persistées dans <run_dir>/logs/ sans SQLite : telemetry_heartbeats.parquet (métriques temporelles CPU/RAM des 3 conteneurs geo-etl, valhalla, valhalla-2, spill disque et débit ProgressTracker) et telemetry_events.parquet (journal structuré complet des événements d'exécution du DAG) [GLOBAL-ARC-46] [TOOL-DEVEX-06]."

@@ -1,5 +1,4 @@
 # core/mixins/build_road_magnets_res12/mixin_road_magnets_audit.py
-# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple

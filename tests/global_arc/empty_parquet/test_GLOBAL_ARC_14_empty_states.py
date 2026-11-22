@@ -1,5 +1,4 @@
 # tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py
-# VERSION ID: 33
 
 from pathlib import Path
 from typing import List

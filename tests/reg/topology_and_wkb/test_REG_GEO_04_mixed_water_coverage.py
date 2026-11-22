@@ -1,5 +1,4 @@
 # tests/reg/topology_and_wkb/test_REG_GEO_04_mixed_water_coverage.py
-# VERSION ID: 01
 
 import h3
 

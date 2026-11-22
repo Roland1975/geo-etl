@@ -1,5 +1,4 @@
 -- core/sql/ingest_overture_transit/01_sncb_rail_fallback.sql
--- VERSION ID: 06
 -- [REG-DL-01] & [GLOBAL-DEF-TOI] Replaces coarse GTFS rail chords with TOI-bounded physical Overture standard_gauge rail segments.
 
 DELETE FROM tmp_ingest_mapped

@@ -1,5 +1,4 @@
 # tests/reg/h3_contracts/test_REG_H3_SCH_02_03_contracts_compliance.py
-# VERSION ID: 03
 
 import pytest
 

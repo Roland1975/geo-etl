@@ -1,5 +1,4 @@
 # config/contracts/contract_build_road_magnets_res12.yaml
-# VERSION ID: 01
 document:
   title: "GeoParquet Data Contracts - Road Topology 1:N, Road Magnets 1:1 H3 Res 12 & 0D Divisions (Stage 18)"
   description: "Contrats SSOT 4-Tables de l'étape build_road_magnets_res12 : road_topology_res12 (topologie 1:N H3 Res 12 x segment_id avec flow_direction et is_true_intersection), road_magnets_res12 (bijection 1:1 H3 Res 12 et ancres Res 11/9), division_lookup (xxh64 0D avec ST_Contains strict sur L5) et highway_access_targets (dédupliquées par Res 11) [REG-SUPER-01] [GLOBAL-ARC-36] [GLOBAL-ARC-50]."

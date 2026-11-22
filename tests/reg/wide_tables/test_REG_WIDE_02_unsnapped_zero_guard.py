@@ -1,5 +1,4 @@
 # tests/reg/wide_tables/test_REG_WIDE_02_unsnapped_zero_guard.py
-# VERSION ID: 02
 
 import h3
 

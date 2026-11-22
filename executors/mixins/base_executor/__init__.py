@@ -1,5 +1,4 @@
 # executors/mixins/base_executor/__init__.py
-# VERSION ID: 01
 
 from executors.mixins.base_executor.mixin_active_schemas import ActiveSchemasMixin
 from executors.mixins.base_executor.mixin_export_audit import ExportAndAuditMixin

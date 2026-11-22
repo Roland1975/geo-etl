@@ -1,5 +1,4 @@
 -- core/sql/build_wide_feature_table_res12/01_selected_tuples_and_spine.sql
--- VERSION ID: 08
 -- [REG-WIDE-01], [REG-WIDE-02] & [REG-VAL-08] Selects qualifying individual tuples + macro_feature_group columns and builds H3 Res 12 spine.
 
 CREATE OR REPLACE TEMP TABLE tmp_wide12_selected_tuples AS

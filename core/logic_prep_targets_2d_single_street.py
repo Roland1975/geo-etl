@@ -1,5 +1,4 @@
 # core/logic_prep_targets_2d_single_street.py
-# VERSION ID: 05
 
 import logging
 from pathlib import Path

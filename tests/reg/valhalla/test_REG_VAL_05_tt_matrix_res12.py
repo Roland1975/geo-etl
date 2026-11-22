@@ -1,5 +1,4 @@
 # tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py
-# VERSION ID: 17
 
 from pathlib import Path
 from typing import Any

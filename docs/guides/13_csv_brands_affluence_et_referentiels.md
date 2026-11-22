@@ -1,17 +1,16 @@
 # docs/guides/13_csv_brands_affluence_et_referentiels.md
-# VERSION ID: 01
 
 # Guide 13 — Anatomie Exhaustive de `config/csv/brands_affluence_cfg.csv` (`158` Motifs, `10` Cols) & Inventaire des `6` Référentiels CSV Auxiliaires
 
-Ce guide documente le référentiel commercial et lexical bilingue FR/NL **`config/csv/brands_affluence_cfg.csv`** (`# VERSION ID: 04`, `158` motifs $\times$ `10` colonnes) — qui gouverne en étapes `12`, `21` et `25` le sauvetage sémantique des POIs sans catégorie, le scoring socio-économique `affluence_brand_score` et le découplage entre standing de prix (`affluence_score`) et puissance d'attraction gravitaire (`gravity_weight`) — puis dresse l'inventaire anatomique complet des **`6` référentiels CSV auxiliaires** (`ingest_overture_transit_cfg.csv`, `build_entity_store_cfg.csv`, `filter_entity_store_cfg.csv`, `division_levels_cfg.csv`, `facade_snapping_cfg.csv`, `daas_variables_cfg.csv`), bouclant ainsi à **100 % la couverture documentaire des `13` fichiers `config/csv/*_cfg.csv`** du dépôt (`[REG-SUPER-01]`, `[REG-SUPER-02]`, `[REG-FLT-SEM-01]`, `[REG-PLC-QUAL-01]`, `[REG-VAL-08]`).
+Ce guide documente le référentiel commercial et lexical bilingue FR/NL **`config/csv/brands_affluence_cfg.csv`** (`158` motifs $\times$ `10` colonnes) — qui gouverne en étapes `12`, `21` et `25` le sauvetage sémantique des POIs sans catégorie, le scoring socio-économique `affluence_brand_score` et le découplage entre standing de prix (`affluence_score`) et puissance d'attraction gravitaire (`gravity_weight`) — puis dresse l'inventaire anatomique complet des **`6` référentiels CSV auxiliaires** (`ingest_overture_transit_cfg.csv`, `build_entity_store_cfg.csv`, `filter_entity_store_cfg.csv`, `division_levels_cfg.csv`, `facade_snapping_cfg.csv`, `daas_variables_cfg.csv`), bouclant ainsi à **100 % la couverture documentaire des `13` fichiers `config/csv/*_cfg.csv`** du dépôt (`[REG-SUPER-01]`, `[REG-SUPER-02]`, `[REG-FLT-SEM-01]`, `[REG-PLC-QUAL-01]`, `[REG-VAL-08]`).
 
 ---
 
 ## 1. Identité & Règles Métier de `brands_affluence_cfg.csv`
 
 ### 1.1. Fiche d'Identité SSOT
-- **Chemin SSOT** : `config/csv/brands_affluence_cfg.csv` (`# VERSION ID: 04`).
-- **Dimensions physiques** : `181` lignes physiques = `2` lignes d'en-tête (`# config/csv/brands_affluence_cfg.csv` + `# VERSION ID: 04`) + `20` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`158` lignes de données** $\times$ **`10` colonnes** (`col[0]` à `col[9]`).
+- **Chemin SSOT** : `config/csv/brands_affluence_cfg.csv`.
+- **Dimensions physiques** : `180` lignes physiques = `1` ligne d'en-tête (`# config/csv/brands_affluence_cfg.csv`) + `20` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`158` lignes de données** $\times$ **`10` colonnes** (`col[0]` à `col[9]`).
 - **Clé primaire (`col[0]`)** : `brand_pattern` (`158` clés uniques en minuscules = `1` sentinelle `<DEFAULT_NEUTRAL>` + `137` motifs d'enseignes commerciales, bancaires, Horeca et mobilité + `20` radicaux lexicaux génériques bilingues FR/NL).
 - **Clés `.ini` associées** :
   1. `build_daas_index_res12.brands_affluence_cfg_csv` dans `config/ini/build_daas_index_res12.ini` (accompagnée de `min_chain_occurrences = 3`, utilisée également par repli en étape `12`) ;
@@ -84,7 +83,7 @@ Neuf marques commerciales courantes en Belgique portent des noms courts ou polys
 
 ### 2.2. Inventaire Anatomique Complet des `6` Référentiels CSV Auxiliaires du Dépôt (`Guides 07..13` = `13/13` CSV Couverts)
 
-#### 1. `config/csv/ingest_overture_transit_cfg.csv` (`# VERSION ID: 01`, `33` lignes physiques = **`10` lignes de données** $\times$ **`13` colonnes**, Étape `00` `ingest_overture_transit`)
+#### 1. `config/csv/ingest_overture_transit_cfg.csv` (`32` lignes physiques = **`10` lignes de données** $\times$ **`13` colonnes**, Étape `00` `ingest_overture_transit`)
 - **Clé primaire & `.ini`** : `col[0] = schema_key` (`10` schémas : `addresses_address`, `base_land_use`, `base_water`, `buildings_building`, `places_place`, `transportation_segment`, `transit_stop`, `transit_route`, `divisions_division`, `divisions_division_area`) ; clé `ingest_overture_transit.schemas_cfg_csv` (`core/logic_ingest_overture_transit.py`).
 - **Énumérations exactes des `13` colonnes** :
   - `source_kind` (`col[3]`) : `OVERTURE_RAW` (`8`), `GTFS_BASELINE` (`2` : `transit_stop`, `transit_route`) ;
@@ -94,7 +93,7 @@ Neuf marques commerciales courantes en Belgique portent des noms courts ou polys
   - `hygiene_rule_enum` (`col[8]`) : `NONE` (`7`), `GTFS_SNCB_RAIL_REPLACE` (`1` sur `transit_route`, remplaçant les cordes GTFS SNCB par les rails Overture `standard_gauge` via `01_sncb_rail_fallback.sql`), `DIV_NODE_NON_MARITIME` (`1` sur `divisions_division`), `DIV_AREA_LAND_ONLY` (`1` sur `divisions_division_area`) ;
   - `filter_in_dim1` / `filter_in_dim2` (`col[9..10]`) : paires de dimensions d'audit Top-5 (`misc.postcode`/`misc.street_fr`, `misc.subtype`/`misc.class`, `misc.class`/`misc.subtype`, `misc.basic_category`/`misc.category`, `misc.class`/`misc.subclass`, `misc.operator`/`misc.route_type`, `misc.subtype`/`misc.region`).
 
-#### 2. `config/csv/build_entity_store_cfg.csv` (`# VERSION ID: 01`, `22` lignes physiques = **`8` lignes de données** $\times$ **`13` colonnes**, Étapes `10` `build_entity_store` & `11` `build_entity_clipped_store`)
+#### 2. `config/csv/build_entity_store_cfg.csv` (`21` lignes physiques = **`8` lignes de données** $\times$ **`13` colonnes**, Étapes `10` `build_entity_store` & `11` `build_entity_clipped_store`)
 - **Clé primaire & `.ini`** : `col[0] = schema_key` (`8` schémas physiques hors `divisions_*`) ; clés `build_entity_store.entity_cfg_csv` (`core/logic_build_entity_store.py`) et `build_entity_clipped_store.entity_cfg_csv` (`core/logic_build_entity_clipped_store.py`).
 - **Énumérations exactes des `13` colonnes** :
   - `cardinality_stage10` (`col[4]`) : `1:1_ENTITY` (`8`) ; `cardinality_stage11` (`col[5]`) : `1:N_CELL_FRAG` (`5` schémas linéaires/polygonaux/mixtes) vs `1:1_CELL_PT` (`3` schémas ponctuels `addresses_address`, `places_place`, `transit_stop`) ;
@@ -102,7 +101,7 @@ Neuf marques commerciales courantes en Belgique portent des noms courts ou polys
   - `h3_index_strategy` (`col[7]`) : `POINT_CENTROID_0D` (`3`), `POLYGON_WKB_POLYFILL` (`2`, polyfill intérieur + traçage d'anneaux sur WKB `[REG-GEO-04]`), `LINE_SEGMENTIZE_1N` (`2`, densification à `segmentize_step_m = 5.0` m via `01_line_h3.sql` `[REG-H3-POLY-02]`), `MIXED_TOPOLOGY` (`1` sur `base_water`) ;
   - `simplify_tol_m` (`col[8]`) : `0.25` m (`5`), `0.0` m (`3`) ; `min_polygon_area_m2` (`col[9]`) : `20.0` $\text{m}^2$ (`1` sur `buildings_building` `[REG-FLT-GEO-01]`), `0.0` (`7`) ; `segmentize_step_m` (`col[10]`) : `5.0` m (`2`), `0.0` (`6`).
 
-#### 3. `config/csv/filter_entity_store_cfg.csv` (`# VERSION ID: 02`, `30` lignes physiques = **`8` lignes de données** $\times$ **`17` colonnes**, Étape `12` `filter_entity_store`)
+#### 3. `config/csv/filter_entity_store_cfg.csv` (`29` lignes physiques = **`8` lignes de données** $\times$ **`17` colonnes**, Étape `12` `filter_entity_store`)
 - **Clé primaire & `.ini`** : `col[0] = schema_key` (`8` schémas) ; clé `filter_entity_store.filter_cfg_csv` (`core/logic_filter_entity_store.py`).
 - **Énumérations exactes des `17` colonnes** :
   - `cardinality` (`col[4]`) : `1:N_CELL_FRAG` (`5`), `1:1_DEDUP_PT` (`3` : `addresses_address`, `places_place`, `transit_stop`) ;
@@ -113,7 +112,7 @@ Neuf marques commerciales courantes en Belgique portent des noms courts ou polys
   - `exclude_dim2_pipe` (`col[13]`) : `NONE` (`7`), `sidewalk|crosswalk` (`1` sur `transportation_segment`) ;
   - `allowed_dim1_pipe` (`col[14]`) : `*` (`3` : `addresses_address`, `transit_stop`, `transit_route`) et listes blanches explicites sur les `5` autres schémas (`93` catégories autorisées sur `places_place`, `16` sur `base_land_use`, `11` sur `transportation_segment`, `9` sur `buildings_building`, `8` sur `base_water`).
 
-#### 4. `config/csv/division_levels_cfg.csv` (`# VERSION ID: 01`, `29` lignes physiques = **`11` lignes de données** $\times$ **`13` colonnes**, Étape `15` `build_division_store`)
+#### 4. `config/csv/division_levels_cfg.csv` (`28` lignes physiques = **`11` lignes de données** $\times$ **`13` colonnes**, Étape `15` `build_division_store`)
 - **Clé primaire & `.ini`** : `col[0] = rule_id` (`11` règles : `L1_ALL`, `L2_ALL`, `L3_BRU`, `L3_WAL`, `L3_VLG`, `L4_BRU`, `L4_WAL`, `L4_VLG`, `L5_BRU`, `L5_WAL`, `L5_VLG`) ; clé `build_division_store.levels_cfg_csv` (`core/logic_build_division_store.py`).
 - **Énumérations exactes des `13` colonnes** :
   - `region_scope` (`col[1]`) : `ALL` (`2`), `BE-BRU` (`3`), `BE-WAL` (`3`), `BE-VLG` (`3`) ;
@@ -121,7 +120,7 @@ Neuf marques commerciales courantes en Belgique portent des noms courts ou polys
   - `require_area_polygon` (`col[8]`) : `true` (`3` : uniquement sur `L4_BRU`, `L4_WAL`, `L4_VLG`, exigeant un polygone physique dans `divisions_division_area` pour empêcher les points-lieux-dits de polluer les communes `L4`), `false` (`8`) ;
   - `point_fallback_buffer_m` (`col[9]`) : `25.0` m (`8` : `L1..L4`), `120.0` m (`1` : `L5_BRU`), `250.0` m (`1` : `L5_WAL`), `200.0` m (`1` : `L5_VLG`).
 
-#### 5. `config/csv/facade_snapping_cfg.csv` (`# VERSION ID: 01`, `31` lignes physiques = **`6` lignes de données** $\times$ **`15` colonnes**, Étape `19` `snap_facade_entities_res12`)
+#### 5. `config/csv/facade_snapping_cfg.csv` (`30` lignes physiques = **`6` lignes de données** $\times$ **`15` colonnes**, Étape `19` `snap_facade_entities_res12`)
 - **Clé primaire & `.ini`** : `col[0] = entity_role` (`6` rôles : `TRANSIT_ROUTE`, `TRANSIT_STOP`, `LAND_USE`, `BUILDING`, `ADDRESS`, `POI`) ; clé `snap_facade_entities_res12.facade_snapping_cfg_csv` (`core/logic_snap_facade_entities_res12.py`).
 - **Énumérations exactes des `15` colonnes** :
   - `cardinality` (`col[3]`) & `snapping_rule_enum` (`col[11]`) :
@@ -132,7 +131,7 @@ Neuf marques commerciales courantes en Belgique portent des noms courts ou polys
     5. `ADDRESS` (`N:1_HOUSE_NUMBER`, `VIA_BUILDING_FACADE_OR_DIRECT_PT`, `snap = 120.0` m, `active_facade = 35.0` m, `to_building = 12.0` m, `AGGREGATE_BY_HOUSE_NUMBER` déflatant les boîtes d'appartements par numéro de police) ;
     6. `POI` (`1:1_LEXICAL_MAGNET`, `LEXICAL_STREET_PRIORITY_NEAREST`, `snap = 90.0` m, `to_building = 5.0` m, `1:1_ENTITY`).
 
-#### 6. `config/csv/daas_variables_cfg.csv` (`# VERSION ID: 02`, `48` lignes physiques = **`29` lignes de données** $\times$ **`11` colonnes**, Étape `21` `build_daas_index_res12`)
+#### 6. `config/csv/daas_variables_cfg.csv` (`47` lignes physiques = **`29` lignes de données** $\times$ **`11` colonnes**, Étape `21` `build_daas_index_res12`)
 - **Clé primaire & `.ini`** : `col[0] = var_name` (`29` variables analytiques de `super_magnet_index.parquet`) ; clé `build_daas_index_res12.daas_variables_cfg_csv` (`core/logic_build_daas_index_res12.py`).
 - **Énumérations exactes des `11` colonnes** :
   - `var_family` (`col[1]`) : `NUISANCE_PERIM` (`10`), `SOCIO_POI` (`6`), `ROAD_CANOPY` (`5`), `3D_MORPHO` (`4`), `CONFIDENCE` (`4`) ;

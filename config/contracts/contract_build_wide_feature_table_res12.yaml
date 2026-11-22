@@ -1,5 +1,4 @@
 # config/contracts/contract_build_wide_feature_table_res12.yaml
-# VERSION ID: 02
 document:
   title: "GeoParquet Data Contracts - Dual Wide Boolean & Count Feature Tables H3 Res 12 (Stage 52)"
   description: "Contrats SSOT des tables wide_feature_bool_res12 et wide_feature_count_res12 pilotées par wide_isochrone_tuples_cfg.csv : assemblage vectoriel NumPy/PyArrow Zero-Copy sur les 4 modes (pedestrian, bicycle, transit, auto) avec seuils combinés durée:distance, double niveau (tuples individuels + macro_feature_group) et déduplication DISTINCT_ENTITY_ID [REG-WIDE-01] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."

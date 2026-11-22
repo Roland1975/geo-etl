@@ -1,5 +1,4 @@
 # config/settings.py
-# VERSION ID: 12
 
 import ast
 import configparser

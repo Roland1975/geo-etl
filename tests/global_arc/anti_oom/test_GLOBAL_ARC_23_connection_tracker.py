@@ -1,5 +1,4 @@
 # tests/global_arc/anti_oom/test_GLOBAL_ARC_23_connection_tracker.py
-# VERSION ID: 01
 
 from core.engine import ConnectionTracker, get_duckdb_connection
 from tests.base_test import BaseGeoETLTest

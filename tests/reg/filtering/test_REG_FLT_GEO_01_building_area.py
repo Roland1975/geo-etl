@@ -1,5 +1,4 @@
 # tests/reg/filtering/test_REG_FLT_GEO_01_building_area.py
-# VERSION ID: 01
 
 from core.logic_filter_entity_store import SemanticFilteringProcessor
 from tests.base_test import BaseGeoETLTest

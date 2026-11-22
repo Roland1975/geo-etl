@@ -1,5 +1,4 @@
 # tools/generate_docs.py
-# VERSION ID: 12
 
 import argparse
 import logging

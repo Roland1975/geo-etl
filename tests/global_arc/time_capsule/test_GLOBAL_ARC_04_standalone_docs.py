@@ -1,5 +1,4 @@
 # tests/global_arc/time_capsule/test_GLOBAL_ARC_04_standalone_docs.py
-# VERSION ID: 02
 
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.time_capsule.mixin_time_capsule import TimeCapsuleSuiteMixin

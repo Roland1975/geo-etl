@@ -1,5 +1,4 @@
 -- core/sql/compute_local_nuisances_res12/01_local_nuisances_and_perimeters.sql
--- VERSION ID: 03
 -- [REG-SUPER-01], [REG-SUPER-02], [GLOBAL-ARC-49] & [GLOBAL-ARC-50] Vectorized h3_res8 halo 1D_TRACE, 2D_POLY_BOUNDARY & 0D_POINT_CLUSTER distances.
 
 CREATE OR REPLACE TABLE {out_nuisances_table} AS

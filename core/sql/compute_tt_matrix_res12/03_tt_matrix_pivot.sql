@@ -1,5 +1,4 @@
 -- core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql
--- VERSION ID: 08
 -- [REG-VAL-05], [REG-VAL-08] & [GLOBAL-ARC-50] Pivots all 75 columns of res12_tt_matrix across Levels 0..3 and 4 ratio families.
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_pivot_aux AS

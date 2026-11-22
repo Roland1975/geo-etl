@@ -1,5 +1,4 @@
 # tests/global_arc/anti_deadlock/test_GLOBAL_ARC_39_no_sql_in_pure_udfs.py
-# VERSION ID: 03
 
 from pathlib import Path
 import pytest

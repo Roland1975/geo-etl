@@ -1,5 +1,4 @@
 # docs/missions/11_audit_resilience_memoire_duckdb_et_concurrence.md
-# VERSION ID: 03
 # Demande Récurrente 11 — Audit de Résilience Mémoire (`Zero-OOM`), DuckDB, Concurrence `spawn` & Dual-Valhalla
 
 ## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)

@@ -1,5 +1,4 @@
 # core/utils/time_capsule/capsule_artifact_freezer.py
-# VERSION ID: 04
 
 import configparser
 import logging

@@ -1,5 +1,4 @@
 # docs/guides/16_cibles_0d_1d_2d_et_variante_b.md
-# VERSION ID: 01
 
 # Guide 16 — Étapes `31` $\rightarrow$ `34` : Cibles `0D_POINT`, Hygiène Souveraine & Union `NMS_POLE` (`31`), Segments `1D_ENTRY` (`32`), Polygones `2D` Mono-Rue (`33`) vs Multi-Rues (`34`) & Paradigme **Variante B**
 

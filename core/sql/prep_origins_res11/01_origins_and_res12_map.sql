@@ -1,5 +1,4 @@
 -- core/sql/prep_origins_res11/01_origins_and_res12_map.sql
--- VERSION ID: 02
 -- [REG-VAL-05], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF H3 Res 12 -> Origin Res 11 anchor election & pure Euclidean offset map.
 
 CREATE OR REPLACE TEMP TABLE tmp_prep_r12_cells AS

@@ -1,5 +1,4 @@
 # executors/exec_compute_local_nuisances_res12.py
-# VERSION ID: 03
 
 import logging
 from pathlib import Path

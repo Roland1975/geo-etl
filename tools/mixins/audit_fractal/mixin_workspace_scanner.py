@@ -1,5 +1,4 @@
 # tools/mixins/audit_fractal/mixin_workspace_scanner.py
-# VERSION ID: 03
 
 import ast
 from pathlib import Path

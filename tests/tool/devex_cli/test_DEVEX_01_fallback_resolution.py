@@ -1,5 +1,4 @@
 # tests/tool/devex_cli/test_DEVEX_01_fallback_resolution.py
-# VERSION ID: 02
 
 import pytest
 

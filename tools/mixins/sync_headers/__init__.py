@@ -1,5 +1,4 @@
 # tools/mixins/sync_headers/__init__.py
-# VERSION ID: 02
 
 from tools.mixins.sync_headers.mixin_header_regex import (
     DOC_VER_RE,

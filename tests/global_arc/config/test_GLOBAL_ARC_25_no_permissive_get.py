@@ -1,5 +1,4 @@
 # tests/global_arc/config/test_GLOBAL_ARC_25_no_permissive_get.py
-# VERSION ID: 03
 
 from pathlib import Path
 import re

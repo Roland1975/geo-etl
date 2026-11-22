@@ -1,5 +1,4 @@
 # core/utils/execution/exec_valhalla_probe_cache.py
-# VERSION ID: 01
 
 import logging
 import os

@@ -1,5 +1,4 @@
 # makefiles/01_pipeline_devex.mk
-# VERSION ID: 21
 
 DEFAULT_AGY_INV_MODEL ?= gemini-4-neon-high
 DEFAULT_AGY_RUN_MODEL ?= gemini-4-neon-medium

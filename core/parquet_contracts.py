@@ -1,5 +1,4 @@
 # core/parquet_contracts.py
-# VERSION ID: 53
 
 import csv
 from pathlib import Path

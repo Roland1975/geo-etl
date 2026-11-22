@@ -1,5 +1,4 @@
 # tests/reg/ingest_and_divisions/test_GLOBAL_CFG_01_gtfs_dict_parsing.py
-# VERSION ID: 02
 
 from config.settings import load_config
 from tests.base_test import BaseGeoETLTest

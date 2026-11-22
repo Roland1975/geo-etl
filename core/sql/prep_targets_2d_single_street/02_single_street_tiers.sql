@@ -1,5 +1,4 @@
 -- core/sql/prep_targets_2d_single_street/02_single_street_tiers.sql
--- VERSION ID: 01
 -- [REG-VAL-05], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Single-street (n_adjacent_streets == 1) s1_facade_tiers (R1/R2@Res11, R3@Res10).
 
 CREATE OR REPLACE TEMP TABLE tmp_poly_qualified_candidates AS

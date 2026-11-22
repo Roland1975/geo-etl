@@ -1,5 +1,4 @@
 # core/logic_ingest_overture_transit.py
-# VERSION ID: 21
 
 import logging
 from pathlib import Path

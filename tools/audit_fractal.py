@@ -1,5 +1,4 @@
 # tools/audit_fractal.py
-# VERSION ID: 02
 
 import argparse
 from pathlib import Path

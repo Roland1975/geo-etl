@@ -1,5 +1,4 @@
 # core/logic_filter_entity_store.py
-# VERSION ID: 44
 
 import logging
 from pathlib import Path

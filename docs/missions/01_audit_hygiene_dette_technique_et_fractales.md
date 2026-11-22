@@ -1,5 +1,4 @@
 # docs/missions/01_audit_hygiene_dette_technique_et_fractales.md
-# VERSION ID: 02
 # Demande Récurrente 01 — Audit d'Hygiène, Dette Technique, Fail-Fast INI & Relief Fractal
 
 ## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
@@ -36,4 +35,4 @@ Effectuer une passe périodique d'assainissement sur l'ensemble du code source (
 1. Exécuter `python tools/sync_headers.py && make tree && make budget && make check-q` jusqu'à obtenir **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`) et **`Total OVER: 0 | NEAR >= 85%: 0`**.
 2. Si au moins un fichier `core/sql/**/*.sql` ou `core/udfs/*.py` a été compacté, valider les plans d'exécution via `make sql-probe` (`[META-DRY-BENCHMARK]`).
 3. Si le code d'exécution du pipeline (`main.py`, `core/`, `executors/`, `config/ini/`, `config/csv/`) a été modifié, rejouer chaque triplet `(release, dataset, toi)` de `target_runs` via `make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl` suivi de `make capsule-inspect run=<new_run> compare=<ref_run>` (`Delta_Rows = +0`, ou repli `toi=uccle_churchill dataset=uccle_churchill` si `target_runs` est vide).
-4. Rédiger le rapport complet dans `tmp/audit_report_<om_slug>.md` (avec en-tête 2 lignes `<!-- tmp/audit_report_<om_slug>.md -->` / `<!-- VERSION ID: 01 -->`).
+4. Rédiger le rapport complet dans `tmp/audit_report_<om_slug>.md` (avec en-tête 1 ligne `<!-- tmp/audit_report_<om_slug>.md -->`).

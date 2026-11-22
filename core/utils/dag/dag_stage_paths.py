@@ -1,5 +1,4 @@
 # core/utils/dag/dag_stage_paths.py
-# VERSION ID: 01
 
 from pathlib import Path
 from typing import Any, Dict, Optional

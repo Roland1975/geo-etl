@@ -1,5 +1,4 @@
 # core/mixins/prep_origins_res11/mixin_prep_origins_audit.py
-# VERSION ID: 01
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple

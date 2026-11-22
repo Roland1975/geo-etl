@@ -1,5 +1,4 @@
 # config/contracts/contract_prep_targets_1d_line.yaml
-# VERSION ID: 01
 document:
   title: "GeoParquet Data Contracts - Prepare 1D Network Entry Routing Targets Res 11 (Stage 32)"
   description: "Contrat SSOT de l'étape prep_targets_1d_line : targets_1d_line_res11 (accès réseau 1D_ENTRY distinguant les jonctions de bretelles ONRAMP_JUNCTION_RES11 et les vraies intersections TRUE_INTERSECTION_RES11 sur axes primaires/secondaires) [REG-VAL-05] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."

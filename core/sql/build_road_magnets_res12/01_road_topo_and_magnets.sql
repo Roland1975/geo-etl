@@ -1,5 +1,4 @@
 -- core/sql/build_road_magnets_res12/01_road_topo_and_magnets.sql
--- VERSION ID: 03
 -- [REG-SUPER-01], [GLOBAL-ARC-10] & [GLOBAL-ARC-49] 1:N H3 Res 12 road topology, flow_direction, true intersections & 1:1 magnets.
 
 CREATE OR REPLACE TEMP TABLE tmp_merged_roads AS

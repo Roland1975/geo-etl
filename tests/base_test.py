@@ -1,5 +1,4 @@
 # tests/base_test.py
-# VERSION ID: 09
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional

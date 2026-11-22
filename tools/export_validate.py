@@ -1,5 +1,4 @@
 # tools/export_validate.py
-# VERSION ID: 04
 
 import argparse
 from pathlib import Path

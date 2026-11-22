@@ -1,5 +1,4 @@
 # core/mixins/build_entity_clipped_store/mixin_clipped_audit.py
-# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple

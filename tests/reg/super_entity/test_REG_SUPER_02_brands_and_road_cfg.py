@@ -1,5 +1,4 @@
 # tests/reg/super_entity/test_REG_SUPER_02_brands_and_road_cfg.py
-# VERSION ID: 03
 
 from core.logic_build_daas_index_res12 import BuildDaasIndexRes12Processor
 from core.parquet_contracts import ParquetContractValidator

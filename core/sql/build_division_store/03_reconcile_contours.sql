@@ -1,5 +1,4 @@
 -- core/sql/build_division_store/03_reconcile_contours.sql
--- VERSION ID: 05
 -- [REG-DL-01], [REG-DL-02], [GLOBAL-ARC-10] & [GLOBAL-ARC-37] Regional lineage parent reconciliation & EPSG:3812 contour projection.
 
 CREATE OR REPLACE TEMP TABLE tmp_reconciled_divisions AS

@@ -1,5 +1,4 @@
 # tools/mixins/export_codebase/__init__.py
-# VERSION ID: 01
 
 from tools.mixins.export_codebase.mixin_pattern_matcher import (
     DEFAULT_STATIC_EXCLUSIONS,

@@ -1,5 +1,4 @@
 # docs/guides/14_grille_h3_et_parquet_1nf.md
-# VERSION ID: 02
 
 # Guide 14 — Grille Hexagonale Multi-Résolution (`H3 Res 7..12` & `Res 15`), Expansion `Ring-3` Plate en PyArrow (`1NF` Strict), Compression des Origines (`30`) & Tri Spatial `Z-Order`
 

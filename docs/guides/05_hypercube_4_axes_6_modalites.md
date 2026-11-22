@@ -1,5 +1,4 @@
 # docs/guides/05_hypercube_4_axes_6_modalites.md
-# VERSION ID: 01
 
 # Modèle Mathématique de l'Hypercube Analytique Creux (`4 Axes × 6 Modalités` — `v1.57`)
 

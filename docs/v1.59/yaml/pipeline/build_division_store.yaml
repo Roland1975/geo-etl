@@ -1,5 +1,4 @@
 # docs/v1.59/yaml/pipeline/build_division_store.yaml
-# VERSION ID: 04
 document:
   title: "GEO ETL Pipeline - Build Division Store"
   description: "Construction Data-Driven (config/csv/division_levels_cfg.csv) des 5 tables hiérarchiques régionalisées (BE-BRU, BE-WAL, BE-VLG : L1 Country à L5 Neighborhood en EPSG:3812) avec synthèse des parents via hierarchies[1], saut du localadmin vers county en Wallonie/Flandre, séparation Commune L4 vs Section 1977 L5, pont plat H3 Res 9 sans UNNEST et rapport d'audit ASCII [REG-DL-01] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-33] [GLOBAL-ARC-36] [GLOBAL-ARC-37] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."

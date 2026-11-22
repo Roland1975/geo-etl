@@ -1,5 +1,4 @@
 # config/contracts/contract_build_entity_store.yaml
-# VERSION ID: 20
 document:
   title: "GeoParquet Data Contracts - Indexing & Filtering"
   description: "Contrats stricts pour l'indexation H3 et le filtrage post-clipping incluant h3_cell BIGINT scalaire (Res 9) et has_name BOOLEAN à la racine. Application stricte du CRS [GLOBAL-ARC-37]."

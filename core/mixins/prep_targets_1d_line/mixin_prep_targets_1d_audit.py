@@ -1,5 +1,4 @@
 # core/mixins/prep_targets_1d_line/mixin_prep_targets_1d_audit.py
-# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple

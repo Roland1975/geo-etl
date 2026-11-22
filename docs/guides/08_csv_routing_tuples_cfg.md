@@ -1,17 +1,16 @@
 # docs/guides/08_csv_routing_tuples_cfg.md
-# VERSION ID: 03
 
 # Guide 08 — Anatomie Exhaustive de `config/csv/routing_tuples_cfg.csv` (`795` Tuples, `23` Colonnes)
 
-Ce guide documente l'intégralité du contrat paramétrique **`config/csv/routing_tuples_cfg.csv`** (`# VERSION ID: 09`), qui pilote la stratification multi-échelle (`[REG-VAL-08]`), l'extraction des ancres de routage `0D/1D/2D` (`[REG-VAL-05]`, `[REG-VAL-06]`), la sélection K-NN anti-shadowing par groupe fonctionnel (`[REG-VAL-07]`), le routage macro régional `Res 9` et la rétro-propagation cinématique `Res 11/9 -> Res 12`.
+Ce guide documente l'intégralité du contrat paramétrique **`config/csv/routing_tuples_cfg.csv`**, qui pilote la stratification multi-échelle (`[REG-VAL-08]`), l'extraction des ancres de routage `0D/1D/2D` (`[REG-VAL-05]`, `[REG-VAL-06]`), la sélection K-NN anti-shadowing par groupe fonctionnel (`[REG-VAL-07]`), le routage macro régional `Res 9` et la rétro-propagation cinématique `Res 11/9 -> Res 12`.
 
 ---
 
 ## 1. Identité & Règles Métier de `routing_tuples_cfg.csv`
 
 ### 1.1. Fiche d'Identité SSOT
-- **Chemin SSOT** : `config/csv/routing_tuples_cfg.csv` (`# VERSION ID: 09`).
-- **Dimensions physiques** : `826` lignes physiques = `2` lignes d'en-tête (`# config/csv/routing_tuples_cfg.csv` + `# VERSION ID: 09`) + `28` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`795` lignes de données** $\times$ **`23` colonnes** (`col[0]` à `col[22]`).
+- **Chemin SSOT** : `config/csv/routing_tuples_cfg.csv`.
+- **Dimensions physiques** : `825` lignes physiques = `1` ligne d'en-tête (`# config/csv/routing_tuples_cfg.csv`) + `28` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`795` lignes de données** $\times$ **`23` colonnes** (`col[0]` à `col[22]`).
 - **Clé primaire (`col[0]`)** : `tuple_slug` (`795` identifiants uniques déterministes construits par `<role_prefix>_<primary_cat>__<secondary_cat>` pour `BUILDING`/`LAND_USE`/`POI`/`TRANSIT_STOP`, `highway_<class>_<kind>` pour `HIGHWAY_ACCESS`, `route_<mode>_track` pour `TRANSIT_ROUTE`, et `nms_n<1..3>_<slug>` pour `NMS_POLE`).
 - **Clés `.ini` associées (`8` fichiers `.ini`)** :
   - `build_pyramid_poles_nms.routing_tuples_cfg_csv` (`config/ini/build_pyramid_poles_nms.ini`)

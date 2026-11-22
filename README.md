@@ -1,5 +1,4 @@
 # README.md
-# VERSION ID: 09
 
 # GEO ETL & QGIS Unified Environment (`v1.28`)
 

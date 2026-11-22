@@ -1,5 +1,4 @@
 # tools/mixins/batch_scheduler/mixin_batch_queue.py
-# VERSION ID: 01
 """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Atomic ZSTD Parquet batch queue registry & legacy lot bootstrap mixin."""
 
 from datetime import datetime

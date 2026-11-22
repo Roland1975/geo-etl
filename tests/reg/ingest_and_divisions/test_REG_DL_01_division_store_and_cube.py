@@ -1,5 +1,4 @@
 # tests/reg/ingest_and_divisions/test_REG_DL_01_division_store_and_cube.py
-# VERSION ID: 04
 
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import get_stage_run_dir

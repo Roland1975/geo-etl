@@ -1,5 +1,4 @@
 # docs/guides/17_mutualisation_et_routage_valhalla.md
-# VERSION ID: 05
 
 # Guide 17 — Étapes `35` (`route_valhalla_sparse_res11`) & `36` (`probe_regional_macro_routes`) : Double Déduplication Anti-Shadowing, Mutualisation `(h3_res7, mode)`, Dual-Valhalla `/sources_to_targets` & Sondes Multimodales GTFS `Res 9`
 

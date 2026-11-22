@@ -1,5 +1,4 @@
 # tools/sync_headers.py
-# VERSION ID: 10
 
 from pathlib import Path
 import sys
@@ -24,7 +23,7 @@ from tools.mixins.sync_headers import (
 class SyncHeadersTool(
     HeaderSynchronizerMixin, HeaderValidatorMixin, HeaderRegexMixin, BaseCLITool
 ):
-    """[GLOBAL-ARC-31] & [DECOUPLED_MICRO_VERSIONING] OOP 2-line header synchronization tool."""
+    """[GLOBAL-ARC-31] OOP 1-line relative-path header synchronization tool (forbids obsolete VERSION ID headers)."""
 
     def execute(self, target_version: Optional[str] = None) -> int:
         return self.sync_all_headers(root_dir=self.root_dir, target_version=target_version)

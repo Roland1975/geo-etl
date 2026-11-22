@@ -1,5 +1,4 @@
 # core/mixins/filter_entity_store/mixin_filter_2d_audit.py
-# VERSION ID: 07
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple

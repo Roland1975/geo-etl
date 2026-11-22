@@ -1,5 +1,4 @@
 # core/utils/logging/cli_dag_audit_lines.py
-# VERSION ID: 06
 
 import logging
 from pathlib import Path

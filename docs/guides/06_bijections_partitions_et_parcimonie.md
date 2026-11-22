@@ -1,5 +1,4 @@
 # docs/guides/06_bijections_partitions_et_parcimonie.md
-# VERSION ID: 01
 
 # Théorèmes de Structure : Bijections Inter-CSV, Partitions Disjointes & Parcimonie (`~2%` — `v1.57`)
 

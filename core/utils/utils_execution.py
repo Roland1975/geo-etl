@@ -1,5 +1,4 @@
 # core/utils/utils_execution.py
-# VERSION ID: 13
 
 from core.telemetry_docker import (
     _ensure_telemetry_daemon,

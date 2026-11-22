@@ -1,5 +1,4 @@
 # core/mixins/base_mapreduce/__init__.py
-# VERSION ID: 02
 
 from core.mixins.base_mapreduce.mixin_batch_concurrency import BatchConcurrencyMixin
 from core.mixins.base_mapreduce.mixin_batch_spill import BatchSpillMapReduceMixin

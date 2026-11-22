@@ -1,5 +1,4 @@
 # tests/reg/topology_and_wkb/mixin_topology.py
-# VERSION ID: 02
 
 from typing import Any, Dict, List
 

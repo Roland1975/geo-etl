@@ -1,5 +1,4 @@
 -- core/sql/compute_tt_matrix_res12/01_targets_and_parents.sql
--- VERSION ID: 09
 -- [REG-VAL-05], [REG-VAL-06], [REG-VAL-08], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF H3 Res 12 road magnets and CSV-driven unified targets.
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_origins_r11 AS

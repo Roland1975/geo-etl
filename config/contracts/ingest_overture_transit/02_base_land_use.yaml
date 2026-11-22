@@ -1,5 +1,4 @@
 # config/contracts/ingest_overture_transit/02_base_land_use.yaml
-# VERSION ID: 05
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "base"

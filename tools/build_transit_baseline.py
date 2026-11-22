@@ -1,5 +1,4 @@
 # tools/build_transit_baseline.py
-# VERSION ID: 14
 
 import argparse
 import logging

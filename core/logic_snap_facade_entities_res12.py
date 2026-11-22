@@ -1,5 +1,4 @@
 # core/logic_snap_facade_entities_res12.py
-# VERSION ID: 07
 
 import logging
 import multiprocessing

@@ -1,5 +1,4 @@
 # core/utils/execution/exec_batch_runner.py
-# VERSION ID: 07
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging

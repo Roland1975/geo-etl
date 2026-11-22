@@ -1,5 +1,4 @@
 # tests/reg/valhalla/test_REG_VAL_12_valhalla_isochrones_offline_res9.py
-# VERSION ID: 01
 
 import json
 from pathlib import Path

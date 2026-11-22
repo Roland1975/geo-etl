@@ -1,5 +1,4 @@
 -- core/sql/snap_facade_entities_res12/03_bosa_3d_and_final_tables.sql
--- VERSION ID: 07
 -- [REG-SUPER-01], [REG-WIDE-02] & [GLOBAL-ARC-50] BOSA anti-clone residential lock, 3D floor cascade & 3 GeoParquet tables.
 
 CREATE OR REPLACE TEMP TABLE tmp_bld_3d_enriched AS

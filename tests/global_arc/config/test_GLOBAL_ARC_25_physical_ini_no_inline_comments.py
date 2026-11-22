@@ -1,5 +1,4 @@
 # tests/global_arc/config/test_GLOBAL_ARC_25_physical_ini_no_inline_comments.py
-# VERSION ID: 01
 
 from pathlib import Path
 import pytest

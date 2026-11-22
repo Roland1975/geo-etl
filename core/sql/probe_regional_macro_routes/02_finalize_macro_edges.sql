@@ -1,5 +1,4 @@
 -- core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql
--- VERSION ID: 05
 -- [REG-VAL-05], [REG-VAL-06], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Materializes macro_edges_res9 and transit_hub_probes_res9 sorted by parent_res9.
 
 CREATE OR REPLACE TABLE {out_macro_edges_table} AS

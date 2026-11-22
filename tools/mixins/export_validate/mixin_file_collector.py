@@ -1,5 +1,4 @@
 # tools/mixins/export_validate/mixin_file_collector.py
-# VERSION ID: 05
 
 import fnmatch
 from pathlib import Path

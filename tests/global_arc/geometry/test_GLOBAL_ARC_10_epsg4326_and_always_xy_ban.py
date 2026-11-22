@@ -1,5 +1,4 @@
 # tests/global_arc/geometry/test_GLOBAL_ARC_10_epsg4326_and_always_xy_ban.py
-# VERSION ID: 03
 
 from pathlib import Path
 import re

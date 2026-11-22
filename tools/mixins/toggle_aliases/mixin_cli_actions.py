@@ -1,5 +1,4 @@
 # tools/mixins/toggle_aliases/mixin_cli_actions.py
-# VERSION ID: 04
 
 from datetime import datetime
 from pathlib import Path
@@ -90,7 +89,7 @@ class ToggleCliActionsMixin:
         target_override_dir.mkdir(parents=True, exist_ok=True)
         ts = datetime.now().strftime("%Y%m%d%H%M%S")
         override_path = target_override_dir / f"ISO_{ts}_override.ini"
-        header_block = f"; {override_path.as_posix()}\n; VERSION ID: 01"
+        header_block = f"; {override_path.as_posix()}"
 
         base_config = load_config(ini_dir_name=ini_dir_name, apply_override=False)
         if "dag.execution_order" not in base_config:

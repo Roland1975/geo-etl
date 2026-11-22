@@ -1,5 +1,4 @@
 # config/contracts/contract_valhalla_cache.yaml
-# VERSION ID: 01
 document:
   title: "GeoParquet Data Contracts - Persistent Incremental Valhalla Edge & Multimodal Probe Cache (Parquet ZSTD)"
   description: "Contrat SSOT des trois tables de cache incrémental Parquet ZSTD persistées sous data/in/valhalla_cache/<graph_fingerprint>/ : edges_res11_cache.parquet (arêtes creuses Res 11), macro_edges_res9_cache.parquet (arêtes macro Res 9) et transit_probes_res9_cache.parquet (sondes multimodales vs auto Res 9) [REG-VAL-11] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."

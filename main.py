@@ -1,5 +1,4 @@
 # main.py
-# VERSION ID: 36
 
 from datetime import datetime
 import logging

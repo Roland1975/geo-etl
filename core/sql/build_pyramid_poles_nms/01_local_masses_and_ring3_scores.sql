@@ -1,5 +1,4 @@
 -- core/sql/build_pyramid_poles_nms/01_local_masses_and_ring3_scores.sql
--- VERSION ID: 03
 -- [REG-VAL-08], [REG-SUPER-02], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] Weights non-address entities by raw/aff/loco and aggregates local cell masses across the 6 pyramid strata.
 
 CREATE OR REPLACE TEMP TABLE tmp_pyramid_active_magnets AS

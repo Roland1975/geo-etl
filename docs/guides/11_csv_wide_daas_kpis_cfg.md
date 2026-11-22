@@ -1,17 +1,16 @@
 # docs/guides/11_csv_wide_daas_kpis_cfg.md
-# VERSION ID: 01
 
 # Guide 11 — Anatomie Exhaustive de `config/csv/wide_daas_kpis_cfg.csv` (`75` KPIs DaaS, `15` Colonnes)
 
-Ce guide documente l'intégralité du référentiel paramétrique **`config/csv/wide_daas_kpis_cfg.csv`** (`# VERSION ID: 05`), qui gouverne en étape `38` (`compute_tt_matrix_res12`) le pivot relationnel SQL *Zero-HTTP* des **`75` indicateurs de centralité DaaS** (`Data-as-a-Service`), la fusion multimodale locale/macro (`res12_tt_edges.parquet` + `macro_edges_res9.parquet` + synthèse `transit_fallback`), les **`13` règles de calcul (`calc_rule_enum`)**, les **`4` familles de ratios analytiques** et les sondes diagnostiques d'intégrité topologique (`[REG-VAL-05]`, `[REG-VAL-08]`, `[GLOBAL-ARC-36]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`).
+Ce guide documente l'intégralité du référentiel paramétrique **`config/csv/wide_daas_kpis_cfg.csv`**, qui gouverne en étape `38` (`compute_tt_matrix_res12`) le pivot relationnel SQL *Zero-HTTP* des **`75` indicateurs de centralité DaaS** (`Data-as-a-Service`), la fusion multimodale locale/macro (`res12_tt_edges.parquet` + `macro_edges_res9.parquet` + synthèse `transit_fallback`), les **`13` règles de calcul (`calc_rule_enum`)**, les **`4` familles de ratios analytiques** et les sondes diagnostiques d'intégrité topologique (`[REG-VAL-05]`, `[REG-VAL-08]`, `[GLOBAL-ARC-36]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`).
 
 ---
 
 ## 1. Identité & Règles Métier de `wide_daas_kpis_cfg.csv`
 
 ### 1.1. Fiche d'Identité SSOT
-- **Chemin SSOT** : `config/csv/wide_daas_kpis_cfg.csv` (`# VERSION ID: 05`).
-- **Dimensions physiques** : `120` lignes physiques = `2` lignes d'en-tête (`# config/csv/wide_daas_kpis_cfg.csv` + `# VERSION ID: 05`) + `42` lignes de dictionnaire documentaire `# [BUSINESS RULES & CALCULATION FORMULAS (calc_rule_enum)]` + `1` ligne d'en-tête CSV + **`75` lignes de données** $\times$ **`15` colonnes** (`col[0]` à `col[14]`).
+- **Chemin SSOT** : `config/csv/wide_daas_kpis_cfg.csv`.
+- **Dimensions physiques** : `119` lignes physiques = `1` ligne d'en-tête (`# config/csv/wide_daas_kpis_cfg.csv`) + `42` lignes de dictionnaire documentaire `# [BUSINESS RULES & CALCULATION FORMULAS (calc_rule_enum)]` + `1` ligne d'en-tête CSV + **`75` lignes de données** $\times$ **`15` colonnes** (`col[0]` à `col[14]`).
 - **Clé primaire (`col[0]`)** : `kpi_col_name` (`75` identifiants uniques en bijection stricte `1:1` et dans le même ordre physique que les `75` colonnes du contrat `config/contracts/contract_compute_tt_matrix_res12.yaml` pour `res12_tt_matrix.parquet`).
 - **Clé `.ini` associée** : `compute_tt_matrix_res12.wide_daas_kpis_cfg_csv` dans `config/ini/compute_tt_matrix_res12.ini`, accompagnée des `17` paramètres physiques et cinématiques de l'étape `38` :
   - Pénalité directionnelle et vitesses d'offset local : `oneway_detour_factor = 1.35`, `offset_walk_speed_mps = 1.33`, `offset_bike_speed_mps = 4.50`, `offset_auto_speed_mps = 9.70` ;

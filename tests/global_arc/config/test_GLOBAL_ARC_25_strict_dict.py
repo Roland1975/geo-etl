@@ -1,5 +1,4 @@
 # tests/global_arc/config/test_GLOBAL_ARC_25_strict_dict.py
-# VERSION ID: 01
 
 import pytest
 

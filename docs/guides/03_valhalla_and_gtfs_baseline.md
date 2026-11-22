@@ -1,5 +1,4 @@
 # docs/guides/03_valhalla_and_gtfs_baseline.md
-# VERSION ID: 05
 
 # Multimodal Valhalla 3.5.1 Routing Graph, GTFS Transit Baseline & Matrix Routing (`v1.59`)
 

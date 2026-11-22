@@ -1,5 +1,4 @@
 # executors/exec_prep_targets_2d_multi_street.py
-# VERSION ID: 03
 
 import logging
 from pathlib import Path

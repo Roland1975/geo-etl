@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 # tools/agy_run.py
-# VERSION ID: 18
 """Non-interactive PTY runner for Antigravity CLI (`agy --dangerously-skip-permissions`)."""
 
 import argparse, fcntl, os, pty, re, select, signal, struct, subprocess, sys, termios, time

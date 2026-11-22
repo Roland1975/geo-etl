@@ -1,5 +1,4 @@
 # core/udfs/udfs_spatial.py
-# VERSION ID: 07
 
 import logging
 from typing import Any, List, Tuple

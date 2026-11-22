@@ -1,5 +1,4 @@
 # core/utils/execution/exec_perf_logger.py
-# VERSION ID: 07
 
 from contextlib import contextmanager
 import logging

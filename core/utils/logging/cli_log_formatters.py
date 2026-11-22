@@ -1,5 +1,4 @@
 # core/utils/logging/cli_log_formatters.py
-# VERSION ID: 03
 
 import logging
 import re

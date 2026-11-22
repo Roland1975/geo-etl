@@ -1,5 +1,4 @@
 # tools/mixins/sync_headers/mixin_header_regex.py
-# VERSION ID: 01
 
 from pathlib import Path
 import re
@@ -17,7 +16,7 @@ DOC_VER_RE = re.compile(r"docs/v[0-9]+\.[0-9]+[a-z]?")
 
 
 class HeaderRegexMixin:
-    """[GLOBAL-ARC-31] & [DECOUPLED_MICRO_VERSIONING] Comment prefix & regex helper mixin."""
+    """[GLOBAL-ARC-31] Comment prefix & regex helper mixin for 1-line path headers and obsolete VERSION ID detection."""
 
     @staticmethod
     def _default_prefix(fpath: Path) -> Tuple[str, str]:

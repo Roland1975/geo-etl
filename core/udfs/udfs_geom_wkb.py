@@ -1,5 +1,4 @@
 # core/udfs/udfs_geom_wkb.py
-# VERSION ID: 04
 
 import logging
 import struct

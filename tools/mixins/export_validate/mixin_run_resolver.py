@@ -1,5 +1,4 @@
 # tools/mixins/export_validate/mixin_run_resolver.py
-# VERSION ID: 01
 
 from pathlib import Path
 from typing import Any, List, Optional, Set, Tuple

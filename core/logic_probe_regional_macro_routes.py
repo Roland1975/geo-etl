@@ -1,5 +1,4 @@
 # core/logic_probe_regional_macro_routes.py
-# VERSION ID: 09
 
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import logging

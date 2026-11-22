@@ -1,17 +1,16 @@
 # docs/guides/10_csv_pyramid_strata_nms_cfg.md
-# VERSION ID: 01
 
 # Guide 10 — Anatomie Exhaustive de `config/csv/pyramid_strata_nms_cfg.csv` (`6` Strates Pyramidales, `23` Colonnes)
 
-Ce guide documente l'intégralité du contrat paramétrique **`config/csv/pyramid_strata_nms_cfg.csv`** (`# VERSION ID: 02`), qui gouverne en étape `25` (`build_pyramid_poles_nms`) la convolution radiale `Ring-3` ($37$ hexagones H3 sans `UNNEST`), les trois schémas de pondération gravitaire (`raw`, `aff`, `loco`), la suppression des non-maxima locaux (`nms_k = 3`), le double seuil adaptatif Urbain vs Rural belge (`URBAN_ABS` vs `RURAL_REL_RES8`) et l'élection des `6` familles de pôles pyramidaux `NMS_POLE` (`[REG-VAL-08]`, `[REG-SUPER-02]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`).
+Ce guide documente l'intégralité du contrat paramétrique **`config/csv/pyramid_strata_nms_cfg.csv`**, qui gouverne en étape `25` (`build_pyramid_poles_nms`) la convolution radiale `Ring-3` ($37$ hexagones H3 sans `UNNEST`), les trois schémas de pondération gravitaire (`raw`, `aff`, `loco`), la suppression des non-maxima locaux (`nms_k = 3`), le double seuil adaptatif Urbain vs Rural belge (`URBAN_ABS` vs `RURAL_REL_RES8`) et l'élection des `6` familles de pôles pyramidaux `NMS_POLE` (`[REG-VAL-08]`, `[REG-SUPER-02]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`).
 
 ---
 
 ## 1. Identité & Règles Métier de `pyramid_strata_nms_cfg.csv`
 
 ### 1.1. Fiche d'Identité SSOT
-- **Chemin SSOT** : `config/csv/pyramid_strata_nms_cfg.csv` (`# VERSION ID: 02`).
-- **Dimensions physiques** : `30` lignes physiques = `2` lignes d'en-tête (`# config/csv/pyramid_strata_nms_cfg.csv` + `# VERSION ID: 02`) + `21` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`6` lignes de données** $\times$ **`23` colonnes** (`col[0]` à `col[22]`).
+- **Chemin SSOT** : `config/csv/pyramid_strata_nms_cfg.csv`.
+- **Dimensions physiques** : `29` lignes physiques = `1` ligne d'en-tête (`# config/csv/pyramid_strata_nms_cfg.csv`) + `21` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`6` lignes de données** $\times$ **`23` colonnes** (`col[0]` à `col[22]`).
 - **Clé primaire (`col[0]`)** : `pole_stratum_slug` (`6` identifiants uniques en bijection `1:1` avec les `6` lignes `entity_role = 'NMS_POLE'` de `routing_tuples_cfg.csv` et `wide_isochrone_tuples_cfg.csv` : `nms_n1_retail_daily`, `nms_n1_transit_hub_surface`, `nms_n2_quarter_commercial`, `nms_n2_health_care_local`, `nms_n2_leisure_green_culture`, `nms_n3_urban_core_hub`).
 - **Clé `.ini` associée** : `build_pyramid_poles_nms.pyramid_strata_nms_cfg_csv` dans `config/ini/build_pyramid_poles_nms.ini` (accompagnée de `routing_tuples_cfg_csv` et `brands_affluence_cfg_csv`).
 - **Étape DAG consommatrice directe** : étape `25` (`build_pyramid_poles_nms`), orchestrée par `BuildPyramidPolesNmsExecutor` (`executors/exec_build_pyramid_poles_nms.py`), `BuildPyramidPolesNmsProcessor` (`core/logic_build_pyramid_poles_nms.py`), `PyramidNmsAuditMixin` (`core/mixins/build_pyramid_poles_nms/mixin_pyramid_nms_audit.py`), les UDFs vectorisées C++/PyArrow `expand_h3_grid_rings_to_flat_arrow_table` & `compute_h3_center_child_grid_dist_arrow_table` (`core/udfs/udfs_polyfill_flat.py`) et les 2 micro-SQL `01_local_masses_and_ring3_scores.sql` & `02_nms_election_and_origin_attach.sql`.

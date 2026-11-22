@@ -1,5 +1,4 @@
 # docs/missions/09_audit_regles_reg_et_corrections.md
-# VERSION ID: 03
 # Demande Récurrente 09 — Audit Exhaustif des Règles Métier & Géospatiales (`REG-*`)
 
 ## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)

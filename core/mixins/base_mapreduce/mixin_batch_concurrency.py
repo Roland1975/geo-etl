@@ -1,5 +1,4 @@
 # core/mixins/base_mapreduce/mixin_batch_concurrency.py
-# VERSION ID: 05
 
 import concurrent.futures
 import logging

@@ -1,5 +1,4 @@
 # core/mixins/probe_regional_macro_routes/mixin_macro_routes_audit.py
-# VERSION ID: 06
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple

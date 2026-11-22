@@ -1,5 +1,4 @@
 # tools/mixins/audit_workspace/mixin_stem_ast_auditor.py
-# VERSION ID: 09
 
 import ast
 import csv

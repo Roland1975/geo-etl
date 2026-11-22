@@ -1,5 +1,4 @@
 # core/logic_route_valhalla_sparse_res11.py
-# VERSION ID: 11
 
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import logging

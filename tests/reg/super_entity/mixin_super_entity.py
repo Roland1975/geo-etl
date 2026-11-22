@@ -1,5 +1,4 @@
 # tests/reg/super_entity/mixin_super_entity.py
-# VERSION ID: 07
 
 from pathlib import Path
 from typing import Dict, Tuple

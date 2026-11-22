@@ -1,5 +1,4 @@
 # core/utils/time_capsule/capsule_csv_consolidator.py
-# VERSION ID: 02
 
 import ast
 import csv

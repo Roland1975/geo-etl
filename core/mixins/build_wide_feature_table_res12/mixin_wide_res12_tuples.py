@@ -1,5 +1,4 @@
 # core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py
-# VERSION ID: 12
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple

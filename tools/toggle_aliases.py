@@ -1,5 +1,4 @@
 # tools/toggle_aliases.py
-# VERSION ID: 25
 
 import argparse
 from pathlib import Path

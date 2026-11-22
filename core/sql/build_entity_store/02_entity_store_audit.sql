@@ -1,5 +1,4 @@
 -- core/sql/build_entity_store/02_entity_store_audit.sql
--- VERSION ID: 01
 -- [REG-GEO-04] & [REG-FLT-GEO-01] Computes Stage 10 H3 indexing & area pruning audit metrics per schema.
 
 INSERT INTO tmp_entity_store_audit

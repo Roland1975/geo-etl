@@ -1,5 +1,4 @@
 # tools/build_valhalla_isochrones.py
-# VERSION ID: 01
 
 import argparse
 from concurrent.futures import Future, ProcessPoolExecutor

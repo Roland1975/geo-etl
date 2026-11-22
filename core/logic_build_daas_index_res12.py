@@ -1,5 +1,4 @@
 # core/logic_build_daas_index_res12.py
-# VERSION ID: 05
 
 import logging
 from pathlib import Path

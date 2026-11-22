@@ -1,5 +1,4 @@
 -- core/sql/build_division_store/01_nodes_and_links.sql
--- VERSION ID: 03
 -- [REG-DL-01] Unpacks hierarchies[1] to synthesize missing parent nodes and resolve regional lineage links.
 
 CREATE OR REPLACE TEMP TABLE tmp_toi_raw_divs AS

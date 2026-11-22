@@ -1,5 +1,4 @@
 # tests/global_arc/config/test_GLOBAL_ARC_28_test_override_delta.py
-# VERSION ID: 02
 
 from pathlib import Path
 import pytest

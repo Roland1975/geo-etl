@@ -1,5 +1,4 @@
 # tests/tool/devex_cli/test_DEVEX_02_qa_viewer_geojson.py
-# VERSION ID: 02
 
 import json
 from unittest.mock import patch

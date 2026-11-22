@@ -1,5 +1,4 @@
 # tests/global_arc/anti_oom/test_GLOBAL_ARC_23_massive_polygon.py
-# VERSION ID: 02
 
 from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
 from core.logic_build_entity_store import SpatialIndexingProcessor

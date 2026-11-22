@@ -1,5 +1,4 @@
 # core/mixins/build_daas_index_res12/mixin_daas_index_variables.py
-# VERSION ID: 05
 
 from pathlib import Path
 from typing import Any, Dict, Optional

@@ -1,5 +1,4 @@
 # core/mixins/snap_facade_entities_res12/mixin_facade_snapping_links.py
-# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set

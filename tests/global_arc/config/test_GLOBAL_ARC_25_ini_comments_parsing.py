@@ -1,5 +1,4 @@
 # tests/global_arc/config/test_GLOBAL_ARC_25_ini_comments_parsing.py
-# VERSION ID: 01
 
 from config.settings import load_config
 from tests.base_test import BaseGeoETLTest

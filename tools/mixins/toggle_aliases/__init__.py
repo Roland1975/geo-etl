@@ -1,5 +1,4 @@
 # tools/mixins/toggle_aliases/__init__.py
-# VERSION ID: 02
 
 from tools.mixins.toggle_aliases.mixin_alias_parser import AliasParserMixin
 from tools.mixins.toggle_aliases.mixin_cli_actions import ToggleCliActionsMixin

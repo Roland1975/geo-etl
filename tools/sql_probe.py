@@ -1,5 +1,4 @@
 # tools/sql_probe.py
-# VERSION ID: 04
 
 import argparse
 import json

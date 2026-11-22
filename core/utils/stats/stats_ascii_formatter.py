@@ -1,5 +1,4 @@
 # core/utils/stats/stats_ascii_formatter.py
-# VERSION ID: 02
 
 from typing import List, Tuple
 

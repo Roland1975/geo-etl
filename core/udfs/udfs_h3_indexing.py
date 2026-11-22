@@ -1,5 +1,4 @@
 # core/udfs/udfs_h3_indexing.py
-# VERSION ID: 07
 
 import logging
 from typing import Dict, List, Optional, Tuple

@@ -1,5 +1,4 @@
 -- core/sql/compute_tt_matrix_res12/04_block_batches.sql
--- VERSION ID: 08
 -- [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-25] & [GLOBAL-ARC-45] Diagnostic SQL probes (PROBE_TT_ORDER_VIOLATION & PROBE_BARRIER_ENCLAVE_TOP5).
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_order_violations AS

@@ -1,5 +1,4 @@
 # tests/tool/overture_fetch/test_TOOL_DEVEX_03_fetch_override.py
-# VERSION ID: 02
 
 import subprocess
 from unittest.mock import MagicMock, patch

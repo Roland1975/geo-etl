@@ -1,5 +1,4 @@
 # tools/mixins/audit_workspace/mixin_exception_sig_auditor.py
-# VERSION ID: 11
 
 import ast
 import csv

@@ -1,5 +1,4 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py
-# VERSION ID: 09
 
 from pathlib import Path
 
@@ -24,13 +23,12 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
             sub_dir = self.tmp_path / sub
             sub_dir.mkdir(parents=True, exist_ok=True)
             (sub_dir / "__init__.py").write_text(
-                f"# {sub}/__init__.py\n# VERSION ID: 01\n", encoding="utf-8"
+                f"# {sub}/__init__.py\n", encoding="utf-8"
             )
 
         valid_mixin = self.tmp_path / "core/mixins/base_processor/mixin_sample.py"
         valid_mixin.write_text(
-            "# core/mixins/base_processor/mixin_sample.py\n"
-            "# VERSION ID: 01\n\n"
+            "# core/mixins/base_processor/mixin_sample.py\n\n"
             "class SampleMixin:\n"
             "    def sample_helper(self) -> int:\n"
             "        return 1\n",
@@ -39,8 +37,7 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
 
         stray_flat = self.tmp_path / "tools/mixins/stray_flat_mixin.py"
         stray_flat.write_text(
-            "# tools/mixins/stray_flat_mixin.py\n"
-            "# VERSION ID: 01\n\n"
+            "# tools/mixins/stray_flat_mixin.py\n\n"
             "def legacy_fn() -> int:\n"
             "    return 0\n",
             encoding="utf-8",
@@ -68,7 +65,7 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
         bad_sql_py = self.tmp_path / "core/bad_inline_sql.py"
         cols_block = ",\n  ".join(f"col_{i}" for i in range(22))
         bad_sql_py.write_text(
-            f"# core/bad_inline_sql.py\n# VERSION ID: 01\nSQL = '''\nSELECT\n  {cols_block}\nFROM tbl\n'''\n",
+            f"# core/bad_inline_sql.py\nSQL = '''\nSELECT\n  {cols_block}\nFROM tbl\n'''\n",
             encoding="utf-8",
         )
         _, sig_errs = AuditWorkspaceTool.collect_untagged_raises_and_defaults(self.tmp_path, [bad_sql_py])
@@ -76,7 +73,7 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
 
         unused_imp_py = self.tmp_path / "core/unused_imp.py"
         unused_imp_py.write_text(
-            "# core/unused_imp.py\n# VERSION ID: 01\nimport math\nfrom typing import Any, List\nx: List[int] = [1]\n",
+            "# core/unused_imp.py\nimport math\nfrom typing import Any, List\nx: List[int] = [1]\n",
             encoding="utf-8",
         )
         imp_errs = AuditWorkspaceTool.collect_ast_unused_imports_issues(self.tmp_path, [unused_imp_py])

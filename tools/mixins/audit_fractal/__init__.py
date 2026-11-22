@@ -1,5 +1,4 @@
 # tools/mixins/audit_fractal/__init__.py
-# VERSION ID: 01
 
 from tools.mixins.audit_fractal.mixin_ascii_table_renderer import (
     AsciiTableRendererMixin,

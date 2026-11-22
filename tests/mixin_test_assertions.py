@@ -1,5 +1,4 @@
 # tests/mixin_test_assertions.py
-# VERSION ID: 01
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional

@@ -1,5 +1,4 @@
 -- core/sql/build_daas_index_res12/01_morpho_and_road_canopy.sql
--- VERSION ID: 02
 -- [REG-SUPER-01], [REG-SUPER-02] & [GLOBAL-ARC-25] H3 Res 9 3D BOSA urban morphology, road stress, dead-end ratio & green canopy.
 
 CREATE OR REPLACE TEMP TABLE tmp_daas_morpho_res9 AS

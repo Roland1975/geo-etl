@@ -1,5 +1,4 @@
 # tests/tool/overture_fetch/test_TOOL_DEVEX_03_audit_raw_datalake.py
-# VERSION ID: 01
 
 import pytest
 

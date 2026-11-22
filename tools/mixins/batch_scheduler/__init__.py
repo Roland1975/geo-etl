@@ -1,5 +1,4 @@
 # tools/mixins/batch_scheduler/__init__.py
-# VERSION ID: 01
 
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import (
     DEFAULT_AGY_EFFORT,

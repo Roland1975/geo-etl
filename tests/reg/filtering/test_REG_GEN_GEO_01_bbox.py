@@ -1,5 +1,4 @@
 # tests/reg/filtering/test_REG_GEN_GEO_01_bbox.py
-# VERSION ID: 12
 
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator

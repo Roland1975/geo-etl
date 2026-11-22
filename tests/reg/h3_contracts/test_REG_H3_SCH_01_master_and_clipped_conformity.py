@@ -1,5 +1,4 @@
 # tests/reg/h3_contracts/test_REG_H3_SCH_01_master_and_clipped_conformity.py
-# VERSION ID: 02
 
 from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
 from core.logic_build_entity_store import SpatialIndexingProcessor

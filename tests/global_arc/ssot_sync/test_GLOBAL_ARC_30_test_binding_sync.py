@@ -1,5 +1,4 @@
 # tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py
-# VERSION ID: 04
 
 from pathlib import Path
 import re

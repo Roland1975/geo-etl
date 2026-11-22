@@ -1,5 +1,4 @@
 # core/logic_build_entity_store.py
-# VERSION ID: 49
 
 import logging
 from pathlib import Path

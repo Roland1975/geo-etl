@@ -1,5 +1,4 @@
 # tools/base_tool.py
-# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, Optional

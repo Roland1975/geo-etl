@@ -1,5 +1,4 @@
 # core/logic_build_wide_feature_table_res12.py
-# VERSION ID: 07
 
 import logging
 from pathlib import Path

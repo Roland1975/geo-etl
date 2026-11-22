@@ -1,5 +1,4 @@
 # core/mixins/base_mapreduce/mixin_thread_concurrency.py
-# VERSION ID: 03
 
 import concurrent.futures
 import logging

@@ -1,5 +1,4 @@
 # core/mixins/backprop_tt_edges_res12/mixin_backprop_res12_audit.py
-# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple

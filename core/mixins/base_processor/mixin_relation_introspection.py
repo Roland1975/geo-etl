@@ -1,5 +1,4 @@
 # core/mixins/base_processor/mixin_relation_introspection.py
-# VERSION ID: 07
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional

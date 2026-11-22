@@ -1,5 +1,4 @@
 -- core/sql/build_wide_feature_table_res12/04_prepare_res9_targets.sql
--- VERSION ID: 01
 -- [REG-WIDE-01], [REG-VAL-12], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] Uncensored K=inf Res 9 target catalog split into single-cell (n_r9=1) and multi-cell (n_r9>1) tables.
 
 CREATE OR REPLACE TEMP TABLE tmp_wide12_res9_base AS

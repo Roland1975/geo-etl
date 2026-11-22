@@ -1,5 +1,4 @@
 -- core/sql/snap_facade_entities_res12/01_transit_and_land_use_links.sql
--- VERSION ID: 03
 -- [REG-SUPER-01] Worker-scoped transit routes/stops & simplified BBOX-pruned land_use ST_Boundary links per h3_res8 block.
 
 CREATE OR REPLACE TEMP TABLE tmp_mag_ring9 AS

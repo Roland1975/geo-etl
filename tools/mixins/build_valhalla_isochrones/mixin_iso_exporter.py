@@ -1,5 +1,4 @@
 # tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py
-# VERSION ID: 01
 
 import logging
 import os

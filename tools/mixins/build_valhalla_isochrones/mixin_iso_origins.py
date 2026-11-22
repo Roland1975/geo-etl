@@ -1,5 +1,4 @@
 # tools/mixins/build_valhalla_isochrones/mixin_iso_origins.py
-# VERSION ID: 01
 
 import logging
 from pathlib import Path

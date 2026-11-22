@@ -1,5 +1,4 @@
 # tests/reg/valhalla/test_REG_VAL_09_modal_bounds_and_coalescing.py
-# VERSION ID: 03
 
 from unittest.mock import MagicMock, patch
 import h3

@@ -1,5 +1,4 @@
 # tests/global_arc/fail_fast/test_GLOBAL_ARC_36_type_mismatch.py
-# VERSION ID: 02
 
 from typing import Callable, Dict
 import pytest

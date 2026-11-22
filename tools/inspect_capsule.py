@@ -1,5 +1,4 @@
 # tools/inspect_capsule.py
-# VERSION ID: 05
 
 import argparse
 from pathlib import Path

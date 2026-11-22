@@ -1,5 +1,4 @@
 # core/utils/utils_dag_routing.py
-# VERSION ID: 02
 
 from core.utils.dag.dag_dep_resolver import (
     resolve_dependencies,

@@ -1,5 +1,4 @@
 # tests/tool/devex_cli/test_DEVEX_01_parse_aliases.py
-# VERSION ID: 05
 
 import pytest
 

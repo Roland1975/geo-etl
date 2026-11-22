@@ -1,5 +1,4 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_04_batch_scheduler.py
-# VERSION ID: 10
 
 import os, subprocess, sys
 from pathlib import Path
@@ -23,11 +22,11 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
             (sim_root / sub).mkdir(parents=True, exist_ok=True)
         (sim_root / "docs/prompts/inv.txt").write_text("V={VERSION}|OM={OM_SLUG}|LOG={LOG_FILE}|DRAFT={DRAFT_CONTENT}", encoding="utf-8")
         (sim_root / "docs/prompts/run.txt").write_text("V={VERSION}|OM={OM_SLUG}|LOG={LOG_FILE}", encoding="utf-8")
-        (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n# VERSION ID: 29\ndocument:\n  title: test\n", encoding="utf-8")
+        (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\ndocument:\n  title: test\n", encoding="utf-8")
         m02 = sim_root / "docs/missions/02_audit_performance_run_et_telemetrie.md"
         m11 = sim_root / "docs/missions/11_audit_resilience_memoire_duckdb_et_concurrence.md"
-        m02.write_text("# docs/missions/02_audit_performance_run_et_telemetrie.md\n# VERSION ID: 01\n# Mission 02\n", encoding="utf-8")
-        m11.write_text("# docs/missions/11_audit_resilience_memoire_duckdb_et_concurrence.md\n# VERSION ID: 01\n# Mission 11\n", encoding="utf-8")
+        m02.write_text("# docs/missions/02_audit_performance_run_et_telemetrie.md\n# Mission 02\n", encoding="utf-8")
+        m11.write_text("# docs/missions/11_audit_resilience_memoire_duckdb_et_concurrence.md\n# Mission 11\n", encoding="utf-8")
 
         tool = BatchSchedulerTool(root_dir=sim_root)
         assert tool.detect_next_lot_number() == 8 and tool.detect_next_lot_number(lot_override=18) == 18
@@ -164,7 +163,7 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
 
         p_init = sim_root / "docs/v1.58/prompt_initio.txt"
         p_init.write_text(
-            "# docs/v1.58/prompt_initio.txt\n# VERSION ID: 60\nHEADER_BLOCK\n"
+            "# docs/v1.58/prompt_initio.txt\nHEADER_BLOCK\n"
             ">>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\nSECOND_STALE_BRIEF_CONTENT\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\nFOOTER_MATRICE_INTACT\n",
             encoding="utf-8",
         )

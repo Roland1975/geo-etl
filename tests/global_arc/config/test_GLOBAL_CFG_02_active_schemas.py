@@ -1,5 +1,4 @@
 # tests/global_arc/config/test_GLOBAL_CFG_02_active_schemas.py
-# VERSION ID: 01
 
 from config.settings import OVERTURE_SCHEMAS, StrictConfig
 from executors.base_executor import BaseExecutor

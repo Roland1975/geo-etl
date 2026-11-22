@@ -1,5 +1,4 @@
 # core/logic_prep_targets_0d_point.py
-# VERSION ID: 04
 
 import logging
 from pathlib import Path

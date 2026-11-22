@@ -1,5 +1,4 @@
 # core/mixins/base_mapreduce/mixin_batch_spill.py
-# VERSION ID: 05
 
 import math
 import multiprocessing

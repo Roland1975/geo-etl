@@ -1,5 +1,4 @@
 # core/mixins/ingest_overture_transit/mixin_ingest_safe_path.py
-# VERSION ID: 02
 
 import re
 import duckdb

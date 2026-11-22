@@ -1,5 +1,4 @@
 # docs/missions/08_audit_regles_global_arc_et_corrections.md
-# VERSION ID: 03
 # Demande Récurrente 08 — Audit Exhaustif des Règles Architecturales (`GLOBAL-ARC`, `GLOBAL-CFG`, `GLOBAL-DEF`)
 
 ## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)

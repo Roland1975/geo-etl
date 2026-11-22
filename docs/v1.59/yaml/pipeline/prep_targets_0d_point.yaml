@@ -1,5 +1,4 @@
 # docs/v1.59/yaml/pipeline/prep_targets_0d_point.yaml
-# VERSION ID: 03
 document:
   title: "GEO ETL Pipeline - Prepare 0D Point Routing Targets Res 11"
   description: "Qualification 1NF des cibles ponctuelles 0D_POINT du Niveau 0 (STRATUM_0_DISCRETE_POLE : POI et TRANSIT_STOP actifs de config/csv/routing_tuples_cfg.csv) avec filtre d'hygiène régalien sur town_hall et hospital, mutualisation sur origins_res11 et injection UNION ALL des 6 centroïdes élus NMS_POLE (elected_nms_poles_res11.parquet) des Niveaux 1, 2 et 3 [REG-VAL-05] [REG-VAL-08] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."

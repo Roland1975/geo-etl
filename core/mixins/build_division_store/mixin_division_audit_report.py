@@ -1,5 +1,4 @@
 # core/mixins/build_division_store/mixin_division_audit_report.py
-# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple

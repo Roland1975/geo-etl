@@ -1,5 +1,4 @@
 -- core/sql/build_entity_clipped_store/01_clip_and_dump.sql
--- VERSION ID: 03
 -- [GLOBAL-ARC-10], [GLOBAL-ARC-22], [GLOBAL-ARC-23], [GLOBAL-ARC-37], [GLOBAL-ARC-49] & [REG-GEO-04] H3 Res 7 envelope pyramid pre-clipping & lockstep multipart dump.
 
 WITH raw_multi_cells AS (

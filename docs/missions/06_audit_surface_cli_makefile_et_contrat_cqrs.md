@@ -1,5 +1,4 @@
 # docs/missions/06_audit_surface_cli_makefile_et_contrat_cqrs.md
-# VERSION ID: 03
 # Demande Récurrente 06 — Audit de la Surface CLI (`Makefile`, `tools/`), Time Capsules HTML/YAML & Contrat CQRS
 
 ## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)

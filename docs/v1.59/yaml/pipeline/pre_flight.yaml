@@ -1,5 +1,4 @@
 # docs/v1.59/yaml/pipeline/pre_flight.yaml
-# VERSION ID: 21
 document:
   title: "GEO ETL Pipeline - Pre-Flight"
   description: "Workflow algorithmique de la pipeline (SSOT). Intègre l'allocation asymétrique C++/RAM par rôle de connexion, les plafonds fractaux paramétriques INI abaissés, le démon de télémétrie Docker MainProcess et la piste d'audit DAG + Markdown/HTML de la Time Capsule."

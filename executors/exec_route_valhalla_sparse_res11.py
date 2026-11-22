@@ -1,5 +1,4 @@
 # executors/exec_route_valhalla_sparse_res11.py
-# VERSION ID: 05
 
 import logging
 from pathlib import Path

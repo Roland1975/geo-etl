@@ -1,5 +1,4 @@
 # tests/global_arc/anti_deadlock/test_GLOBAL_ARC_39_no_sql_in_callbacks.py
-# VERSION ID: 05
 
 import ast
 from pathlib import Path

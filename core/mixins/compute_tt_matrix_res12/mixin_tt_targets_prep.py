@@ -1,5 +1,4 @@
 # core/mixins/compute_tt_matrix_res12/mixin_tt_targets_prep.py
-# VERSION ID: 10
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple

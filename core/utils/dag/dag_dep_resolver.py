@@ -1,5 +1,4 @@
 # core/utils/dag/dag_dep_resolver.py
-# VERSION ID: 03
 
 import logging
 from pathlib import Path

@@ -1,5 +1,4 @@
 # tools/mixins/batch_scheduler/mixin_batch_worker.py
-# VERSION ID: 01
 """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Detached FIFO batch queue supervisor worker with Fail-Fast & exclusive flock."""
 
 from datetime import datetime

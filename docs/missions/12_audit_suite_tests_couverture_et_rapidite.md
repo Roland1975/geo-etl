@@ -1,5 +1,4 @@
 # docs/missions/12_audit_suite_tests_couverture_et_rapidite.md
-# VERSION ID: 03
 # Demande Récurrente 12 — Audit de la Suite `pytest`, Isolation Hermétique, Anti-Blind Mocks & Vélocité
 
 ## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)

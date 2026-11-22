@@ -1,5 +1,4 @@
 # tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py
-# VERSION ID: 04
 
 import csv
 from pathlib import Path

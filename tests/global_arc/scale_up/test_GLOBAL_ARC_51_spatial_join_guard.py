@@ -1,5 +1,4 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_51_spatial_join_guard.py
-# VERSION ID: 02
 
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin

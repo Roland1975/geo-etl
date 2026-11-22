@@ -1,5 +1,4 @@
 # tests/reg/datalake/test_REG_DL_02_rail_halo_and_l5_clip.py
-# VERSION ID: 01
 
 from typing import Any, Dict
 

@@ -1,5 +1,4 @@
 # executors/exec_build_entity_clipped_store.py
-# VERSION ID: 09
 
 import logging
 from pathlib import Path

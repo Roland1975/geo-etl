@@ -1,5 +1,4 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py
-# VERSION ID: 23
 
 import io, os, pty, signal, subprocess, sys, time
 from pathlib import Path
@@ -161,7 +160,7 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         run_log_p.write_text("=== [PROMPT CONSOLIDÉ ENVOYÉ] ===\n=== RAPPORT DE CLÔTURE ===\n=================================\n● Ran pytest\n", encoding="utf-8")
         assert _is_mission_deliverable_ready("run", "om_test", sim_root, ver, run_log_p, session_start_epoch) is False
         rep_p = sim_root / "tmp/audit_report_om_test.md"
-        rep_p.write_text("<!-- tmp/audit_report_om_test.md -->\n<!-- VERSION ID: 01 -->\n# Report\n", encoding="utf-8")
+        rep_p.write_text("<!-- tmp/audit_report_om_test.md -->\n# Report\n", encoding="utf-8")
         assert _is_mission_deliverable_ready("run", "om_test", sim_root, ver, run_log_p, session_start_epoch) is False
         run_log_p.write_text(run_log_p.read_text(encoding="utf-8") + "=== RAPPORT DE CLÔTURE ===\n", encoding="utf-8")
         assert _is_mission_deliverable_ready("run", "om_test", sim_root, ver, run_log_p, session_start_epoch) is True

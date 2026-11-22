@@ -1,5 +1,4 @@
 # tests/reg/valhalla/test_REG_VAL_06_slug_prefix_and_macro_fallback.py
-# VERSION ID: 03
 
 from typing import Any
 from unittest.mock import MagicMock, patch

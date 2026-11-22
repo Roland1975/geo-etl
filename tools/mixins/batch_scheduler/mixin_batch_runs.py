@@ -1,5 +1,4 @@
 # tools/mixins/batch_scheduler/mixin_batch_runs.py
-# VERSION ID: 01
 
 import configparser
 import os

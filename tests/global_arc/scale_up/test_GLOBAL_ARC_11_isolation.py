@@ -1,5 +1,4 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_11_isolation.py
-# VERSION ID: 18
 
 import concurrent.futures
 from typing import Any

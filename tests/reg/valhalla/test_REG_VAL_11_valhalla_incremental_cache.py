@@ -1,5 +1,4 @@
 # tests/reg/valhalla/test_REG_VAL_11_valhalla_incremental_cache.py
-# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List

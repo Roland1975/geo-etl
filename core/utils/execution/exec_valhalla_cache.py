@@ -1,5 +1,4 @@
 # core/utils/execution/exec_valhalla_cache.py
-# VERSION ID: 02
 
 from datetime import datetime, timezone
 import hashlib

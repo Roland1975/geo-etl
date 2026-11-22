@@ -1,5 +1,4 @@
 # core/mixins/build_entity_clipped_store/__init__.py
-# VERSION ID: 03
 
 from core.mixins.build_entity_clipped_store.mixin_clip_worker import ClipWorkerMixin
 from core.mixins.build_entity_clipped_store.mixin_clipped_audit import (

@@ -1,5 +1,4 @@
 -- core/sql/build_road_magnets_res12/02_divisions_and_hw_targets.sql
--- VERSION ID: 03
 -- [REG-SUPER-01], [GLOBAL-ARC-10] & [GLOBAL-ARC-50] Strict L5 0D Point-in-Polygon divisions, road_magnets_res12 & Res 11 highway targets.
 
 CREATE OR REPLACE TEMP TABLE tmp_point_divisions AS

@@ -1,5 +1,4 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_04_export_codebase_modes.py
-# VERSION ID: 10
 
 import pytest
 
@@ -11,7 +10,7 @@ from tools.export_codebase import (
     is_dynamically_excluded,
     is_dynamically_included,
 )
-from tools.sync_headers import validate_file_header
+from tools.sync_headers import VERSION_LINE_RE, validate_file_header
 
 
 class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
@@ -42,15 +41,22 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         with pytest.raises(ValueError, match="Fail-Fast Header Violation"):
             validate_file_header("core/dummy.py", "import os\nprint('missing header')\n")
 
-        with pytest.raises(ValueError, match="Duplicate Header Violation"):
-            validate_file_header("core/dummy.py", "# core/dummy.py\n# VERSION ID: 01\nx = 1\n# VERSION ID: 02\n")
+        validate_file_header("core/dummy.py", "# core/dummy.py\nx = 1\n")
+
+        with pytest.raises(ValueError, match="Obsolete VERSION ID Header Violation"):
+            validate_file_header("core/dummy.py", "# core/dummy.py\n# VERSION ID: 01\nx = 1\n")
+
+        with pytest.raises(ValueError, match="Obsolete VERSION ID Header Violation"):
+            validate_file_header("core/dummy.py", "# core/dummy.py\nx = 1\n# VERSION ID: 02\n")
 
         ver = get_latest_doc_version()
         default_export_path = self.tmp_path / f"export_geo-etl_full_{ver}.txt"
         export_codebase(ver, inc_str="core/engine.py", out_path=str(default_export_path))
         export_txt = default_export_path.read_text(encoding="utf-8")
         assert f"{'=' * 40}\nFILE :" not in export_txt
-        assert "# core/engine.py\n# VERSION ID:" in export_txt
+        assert "# core/engine.py\n" in export_txt
+        assert "# core/engine.py\n# VERSION ID:" not in export_txt
+        assert not any(VERSION_LINE_RE.match(ln.strip()) for ln in export_txt.splitlines())
 
         tree_out = self.tmp_path / "repo_tree_all.txt"
         export_codebase(ver, include_all=True, tree_only=True, out_path=str(tree_out))
@@ -66,7 +72,8 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "spec_id=" in tree_txt and "contracts=[" in tree_txt and "stage_id=" in tree_txt
         assert "sections=[" in tree_txt and "rows=" in tree_txt and "cols(" in tree_txt
         assert "tests/" in tree_txt
-        assert "# core/engine.py\n# VERSION ID:" not in tree_txt
+        assert "# core/engine.py\n" not in tree_txt
+        assert "VERSION ID:" not in tree_txt
 
         flt_out = self.tmp_path / "repo_tree_flt.txt"
         export_codebase(ver, inc_str="core/sql,config/csv", tree_only=True, out_path=str(flt_out))

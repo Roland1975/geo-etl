@@ -1,5 +1,4 @@
 # tests/global_arc/dag_dispatcher/test_GLOBAL_ARC_35_dag_fail_fast.py
-# VERSION ID: 02
 
 from unittest.mock import MagicMock, patch
 import pytest

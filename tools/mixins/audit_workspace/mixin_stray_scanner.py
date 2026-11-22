@@ -1,5 +1,4 @@
 # tools/mixins/audit_workspace/mixin_stray_scanner.py
-# VERSION ID: 24
 
 from pathlib import Path
 import shutil

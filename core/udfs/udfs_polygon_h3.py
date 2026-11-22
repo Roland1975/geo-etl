@@ -1,5 +1,4 @@
 # core/udfs/udfs_polygon_h3.py
-# VERSION ID: 05
 
 import logging
 from typing import Any, List, Optional

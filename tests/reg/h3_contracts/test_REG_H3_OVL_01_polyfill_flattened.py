@@ -1,5 +1,4 @@
 # tests/reg/h3_contracts/test_REG_H3_OVL_01_polyfill_flattened.py
-# VERSION ID: 02
 
 import pyarrow as pa
 

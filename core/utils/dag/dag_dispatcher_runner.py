@@ -1,5 +1,4 @@
 # core/utils/dag/dag_dispatcher_runner.py
-# VERSION ID: 05
 
 import importlib
 import logging

@@ -1,5 +1,4 @@
 # tests/global_arc/time_capsule/test_GLOBAL_ARC_04_fail_fast.py
-# VERSION ID: 02
 
 from unittest.mock import patch
 import pytest

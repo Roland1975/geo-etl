@@ -1,5 +1,4 @@
 # makefiles/03_qa_release.mk
-# VERSION ID: 24
 
 tree ?= 0
 

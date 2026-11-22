@@ -1,5 +1,4 @@
 # core/logic_backprop_tt_edges_res12.py
-# VERSION ID: 03
 
 import logging
 from pathlib import Path

@@ -1,5 +1,4 @@
 # tests/global_arc/anti_oom/test_GLOBAL_ARC_23_no_direct_connect.py
-# VERSION ID: 02
 
 from pathlib import Path
 import pytest

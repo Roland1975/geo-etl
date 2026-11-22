@@ -1,5 +1,4 @@
 # tests/global_arc/fail_fast/test_GLOBAL_ARC_27_no_swallowed_exceptions.py
-# VERSION ID: 03
 
 import ast
 from pathlib import Path

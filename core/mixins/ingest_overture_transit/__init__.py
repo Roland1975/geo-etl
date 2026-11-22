@@ -1,5 +1,4 @@
 # core/mixins/ingest_overture_transit/__init__.py
-# VERSION ID: 02
 
 from core.mixins.ingest_overture_transit.mixin_ingest_audit_report import (
     IngestAuditReportMixin,

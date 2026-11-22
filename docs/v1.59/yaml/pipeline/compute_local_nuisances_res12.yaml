@@ -1,5 +1,4 @@
 # docs/v1.59/yaml/pipeline/compute_local_nuisances_res12.yaml
-# VERSION ID: 01
 document:
   title: "GEO ETL Pipeline - Compute Local Nuisances & Perimeter Distances Res 12"
   description: "Calcul vectorisé Data-Driven (config/csv/local_nuisances_cfg.csv) des 10 distances euclidiennes localisées sur halo H3 Résolution 8 (k = 3) aux tracés linéaires (1D_TRACE : autoroutes, axes primaires, rail, tram, bus), aux pourtours des grands polygones (2D_POLY_BOUNDARY : zones industrielles, parcs/forêts, campus/hôpitaux, aérodromes/emprises ferroviaires avec 0.0m si ST_Within) et aux clusters de vie nocturne (0D_POINT_CLUSTER), produisant magnet_nuisances_res12.parquet et son rapport d'audit Parquet-First -> ASCII [REG-SUPER-01] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."

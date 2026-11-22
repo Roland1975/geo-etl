@@ -1,5 +1,4 @@
 # core/utils/logging/cli_step_banners.py
-# VERSION ID: 03
 
 import logging
 from pathlib import Path

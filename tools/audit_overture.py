@@ -1,5 +1,4 @@
 # tools/audit_overture.py
-# VERSION ID: 04
 
 import argparse
 import logging

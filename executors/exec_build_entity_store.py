@@ -1,5 +1,4 @@
 # executors/exec_build_entity_store.py
-# VERSION ID: 18
 
 import logging
 from pathlib import Path

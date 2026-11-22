@@ -1,5 +1,4 @@
 # tests/reg/ingest_and_divisions/test_REG_DL_01_semantic_mapping.py
-# VERSION ID: 08
 
 from typing import Any, Dict
 

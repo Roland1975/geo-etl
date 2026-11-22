@@ -1,5 +1,4 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_48_spawn_pools_enforcement.py
-# VERSION ID: 06
 
 import ast
 from pathlib import Path

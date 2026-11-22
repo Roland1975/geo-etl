@@ -1,5 +1,4 @@
 # Dockerfile
-# VERSION ID: DKF36
 # Unified Conda environment for Geospatial ETL and QGIS (GeoParquet & H3)
 
 FROM condaforge/miniforge3:latest

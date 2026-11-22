@@ -1,5 +1,4 @@
 # core/audit/utils_contract_validator.py
-# VERSION ID: 11
 
 import logging
 from pathlib import Path

@@ -1,5 +1,4 @@
 # tools/mixins/export_codebase/mixin_tree_walker.py
-# VERSION ID: 09
 
 import ast
 import os

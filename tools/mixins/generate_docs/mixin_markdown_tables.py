@@ -1,5 +1,4 @@
 # tools/mixins/generate_docs/mixin_markdown_tables.py
-# VERSION ID: 01
 
 import html
 from pathlib import Path

@@ -1,5 +1,4 @@
 # core/mixins/prep_targets_2d_multi_street/mixin_prep_targets_2d_multi_audit.py
-# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple

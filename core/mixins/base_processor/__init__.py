@@ -1,5 +1,4 @@
 # core/mixins/base_processor/__init__.py
-# VERSION ID: 03
 
 from core.mixins.base_processor.mixin_category_paths import CategoryPathsMixin
 from core.mixins.base_processor.mixin_empty_contract import EmptyContractMixin

@@ -1,5 +1,4 @@
 # tests/reg/super_entity/test_REG_SUPER_01_magnet_store_res12.py
-# VERSION ID: 09
 
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import get_stage_run_dir

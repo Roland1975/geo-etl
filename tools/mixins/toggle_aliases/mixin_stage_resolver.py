@@ -1,5 +1,4 @@
 # tools/mixins/toggle_aliases/mixin_stage_resolver.py
-# VERSION ID: 02
 
 from pathlib import Path
 import sys

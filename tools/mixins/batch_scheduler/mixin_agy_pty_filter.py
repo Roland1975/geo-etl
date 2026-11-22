@@ -1,5 +1,4 @@
 # tools/mixins/batch_scheduler/mixin_agy_pty_filter.py
-# VERSION ID: 01
 
 import os
 from pathlib import Path

@@ -1,6 +1,5 @@
 #!/bin/bash
 # tools/release.sh
-# VERSION ID: 03
 #
 # ==============================================================================
 # SCRIPT DE PUBLICATION (GIT RELEASE)

@@ -1,17 +1,16 @@
 # docs/guides/09_csv_wide_isochrone_tuples_cfg.md
-# VERSION ID: 02
 
 # Guide 09 — Anatomie Exhaustive de `config/csv/wide_isochrone_tuples_cfg.csv` (`795` Tuples, `20` Colonnes)
 
-Ce guide documente l'intégralité du contrat paramétrique **`config/csv/wide_isochrone_tuples_cfg.csv`** (`# VERSION ID: 07`), qui pilote en étape `52` (`build_wide_feature_table_res12`) la génération vectorisée en Zero-Copy NumPy/PyArrow des deux tables larges analytiques `wide_feature_bool_res12.parquet` et `wide_feature_count_res12.parquet` (`[REG-WIDE-01]`, `[REG-WIDE-02]`, `[REG-VAL-08]`).
+Ce guide documente l'intégralité du contrat paramétrique **`config/csv/wide_isochrone_tuples_cfg.csv`**, qui pilote en étape `52` (`build_wide_feature_table_res12`) la génération vectorisée en Zero-Copy NumPy/PyArrow des deux tables larges analytiques `wide_feature_bool_res12.parquet` et `wide_feature_count_res12.parquet` (`[REG-WIDE-01]`, `[REG-WIDE-02]`, `[REG-VAL-08]`).
 
 ---
 
 ## 1. Identité & Règles Métier de `wide_isochrone_tuples_cfg.csv`
 
 ### 1.1. Fiche d'Identité SSOT
-- **Chemin SSOT** : `config/csv/wide_isochrone_tuples_cfg.csv` (`# VERSION ID: 07`).
-- **Dimensions physiques** : `818` lignes physiques = `2` lignes d'en-tête (`# config/csv/wide_isochrone_tuples_cfg.csv` + `# VERSION ID: 07`) + `20` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`795` lignes de données** $\times$ **`20` colonnes** (`col[0]` à `col[19]`).
+- **Chemin SSOT** : `config/csv/wide_isochrone_tuples_cfg.csv`.
+- **Dimensions physiques** : `817` lignes physiques = `1` ligne d'en-tête (`# config/csv/wide_isochrone_tuples_cfg.csv`) + `20` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`795` lignes de données** $\times$ **`20` colonnes** (`col[0]` à `col[19]`).
 - **Clé primaire (`col[0]`)** : `tuple_slug` (`795` clés uniques en **bijection stricte `1:1`** avec `config/csv/routing_tuples_cfg.csv`).
 - **Clé `.ini` associée** : `build_wide_feature_table_res12.wide_isochrone_tuples_cfg_csv` dans `config/ini/build_wide_feature_table_res12.ini` (accompagnée de `min_footprint_pct = 2.0`, `z_order_window_size = 25000` et `use_isochrones_res9_mask = True`).
 - **Étape DAG consommatrice** : étape `52` (`build_wide_feature_table_res12`), orchestrée par `BuildWideFeatureTableRes12Executor` (`executors/exec_build_wide_feature_table_res12.py`), `WideFeatureTableRes12Processor` (`core/logic_build_wide_feature_table_res12.py`), `WideRes12TuplesMixin` (`core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py`), `WideRes12MatrixMixin` (`core/mixins/build_wide_feature_table_res12/mixin_wide_res12_matrix.py`) et les `5` micro-SQL `01_selected_tuples_and_spine.sql`, `02_reachable_counts.sql`, `03_window_reachability.sql` (mode repli fenêtré sur `res12_tt_edges.parquet`), `04_prepare_res9_targets.sql` et `05_res9_isochrone_reachability.sql` (chemin primaire `K = ∞` & vrai `transit` GTFS sur le masque offline `valhalla_isochrones_res9.parquet`, `[REG-VAL-12]`).

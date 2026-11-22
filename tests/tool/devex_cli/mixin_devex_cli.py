@@ -1,5 +1,4 @@
 # tests/tool/devex_cli/mixin_devex_cli.py
-# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, List, Tuple

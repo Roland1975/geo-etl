@@ -1,5 +1,4 @@
 # meta_prompt.yaml
-# VERSION ID: 29
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
   description: "Directives absolues pour l'agent agy CLI sur tuxedo2. Ce fichier verrouille une session mono-modèle par phase (inv=gemini-4-neon-high, run=gemini-4-neon-medium) pour préserver le KV-Cache et régit l'exécution directe in-place sur le disque du projet GEO ETL."
@@ -15,8 +14,8 @@ ai_directives:
     - id: "ORGANIC_IN_PLACE_GROWTH_NO_MERGE"
       rule: "RÈGLE D'OR DE L'EXISTANT (CROISSANCE IN-PLACE & ZÉRO FUSION) : 1) Il est formellement interdit de fusionner des micro-fichiers existants entre eux ou de modifier des fichiers hors du périmètre fonctionnel de l'OM actif. 2) En revanche, lorsqu'un fichier existant (Python, SQL, Test, Tool) doit être enrichi pour l'OM actif, tu as la liberté et l'obligation d'augmenter sa taille directement sur place ('in-place') jusqu'aux plafonds fractals (PROD <= 350L, SQL <= 120L, TEST <= 250L, TOOL <= 250L) plutôt que de créer de nouveaux micro-fichiers ou mixins supplémentaires."
 
-    - id: "DECOUPLED_MICRO_VERSIONING"
-      rule: "L'en-tête de CHAQUE fichier (y compris config/csv/*.csv) doit contenir sur ses 2 premières lignes (ou après le shebang) : 1) son chemin exact et 2) un marqueur '# VERSION ID: XX' (incrémental à 2 chiffres : 01, 02...). Lorsqu'une logique change, incrémente UNIQUEMENT le VERSION ID du sous-composant modifié et exécute 'python tools/sync_headers.py'."
+    - id: "SINGLE_LINE_PATH_HEADER"
+      rule: "L'en-tête de CHAQUE fichier (y compris config/csv/*.csv et docs/guides/*.md) doit contenir exclusivement sur sa 1re ligne (ou ligne 2 après un shebang) son chemin relatif exact ('<prefix> <rel_path>'). Toute ligne obsolète 'VERSION ID: XX' est formellement interdite (préservation du KV-cache LLM et gain fractal) et rejetée en Fail-Fast par tools/audit_workspace.py ; exécute systématiquement 'python tools/sync_headers.py' après toute édition ou déplacement."
 
     - id: "PRIMARY_KEY_ID_NOMENCLATURE"
       rule: "Interdiction formelle d'utiliser 'idx', 'alias_XX__*' ou 'step_X' pour désigner une étape du DAG dans le code, les logs, les docstrings ou les commentaires. Utilise exclusivement la clé primaire immuable 'id' (ex: 'ingest_overture_transit', 'build_division_store')."
@@ -169,7 +168,7 @@ known_pitfalls:
   - id: "EXPECTED_MIXIN_SUBDIRS_AND_DAG_ID"
     tags: ["GLOBAL-ARC-30", "GLOBAL-ARC-31"]
     file: "tools/mixins/audit_workspace/mixin_stray_scanner.py"
-    rule: "Tout sous-package core/mixins/<dag_id>, executors/mixins/<dag_id>, tools/mixins/<cible> doit figurer dans EXPECTED_MIXIN_SUBDIRS avec un __init__.py à en-tête 2 lignes ; tout dossier core/sql/<dag_id> doit appartenir à dag.execution_order (zéro .sql à plat)."
+    rule: "Tout sous-package core/mixins/<dag_id>, executors/mixins/<dag_id>, tools/mixins/<cible> doit figurer dans EXPECTED_MIXIN_SUBDIRS avec un __init__.py à en-tête 1 ligne ; tout dossier core/sql/<dag_id> doit appartenir à dag.execution_order (zéro .sql à plat)."
   - id: "MIXIN_AST_ORTHOGONALITY_AND_NESTED_DEF"
     tags: ["GLOBAL-ARC-31"]
     file: "tools/mixins/audit_workspace/mixin_stem_ast_auditor.py"

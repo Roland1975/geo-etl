@@ -1,5 +1,4 @@
 # tests/tool/devex_cli/test_DEVEX_01_override_generation.py
-# VERSION ID: 03
 
 import pytest
 
@@ -36,6 +35,8 @@ class TestDevex01OverrideGeneration(DevexCliSuiteMixin, BaseGeoETLTest):
         assert override_b.exists()
 
         override_b_content = override_b.read_text(encoding="utf-8")
+        assert override_b_content.startswith(f"; {override_b.as_posix()}\n")
+        assert "VERSION ID:" not in override_b_content
         assert "[global]\nactive_toi = uccle_commune" in override_b_content
         assert (
             "[ingest_overture_transit]\n"

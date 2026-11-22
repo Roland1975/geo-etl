@@ -1,5 +1,4 @@
 -- core/sql/filter_entity_store/02_filter_2d_audit.sql
--- VERSION ID: 01
 -- [REG-FLT-SEM-01] & [REG-FLT-DEDUP-01] Computes 2D (dim1 x dim2) cross-matrix and anti-stacking metrics.
 
 INSERT INTO tmp_filter_2d_cross_matrix

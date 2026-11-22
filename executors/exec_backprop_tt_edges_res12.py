@@ -1,5 +1,4 @@
 # executors/exec_backprop_tt_edges_res12.py
-# VERSION ID: 04
 
 import logging
 from pathlib import Path

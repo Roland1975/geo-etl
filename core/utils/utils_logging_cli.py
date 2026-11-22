@@ -1,5 +1,4 @@
 # core/utils/utils_logging_cli.py
-# VERSION ID: 07
 
 from core.utils.logging import (
     COLOR_BOLD_YELLOW,

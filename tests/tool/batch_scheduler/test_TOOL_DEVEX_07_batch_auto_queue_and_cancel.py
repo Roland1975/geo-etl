@@ -1,5 +1,4 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_07_batch_auto_queue_and_cancel.py
-# VERSION ID: 02
 
 import os, subprocess, sys
 from pathlib import Path
@@ -22,7 +21,7 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
             (sim_root / sub).mkdir(parents=True, exist_ok=True)
         (sim_root / "docs/prompts/inv.txt").write_text("INV {OM_SLUG}", encoding="utf-8")
         (sim_root / "docs/prompts/run.txt").write_text("RUN {OM_SLUG}", encoding="utf-8")
-        (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n# VERSION ID: 29\n", encoding="utf-8")
+        (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n", encoding="utf-8")
         m01 = sim_root / "docs/missions/01_first_mission.md"
         m02 = sim_root / "docs/missions/02_second_mission.md"
         m01.write_text("# Mission 01 ORIGINAL\n", encoding="utf-8")

@@ -1,5 +1,4 @@
 # tests/reg/ingest_and_divisions/test_REG_GEN_DAT_01_valhalla_patch.py
-# VERSION ID: 08
 
 from tests.base_test import BaseGeoETLTest
 from tools.build_transit_baseline import _prune_and_patch_gtfs

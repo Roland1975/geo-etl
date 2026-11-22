@@ -1,5 +1,4 @@
 # docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md
-# VERSION ID: 03
 
 # Guide 24 — Référentiel d'Implémentation Valhalla 3.5.1, GTFS Multi-Opérateurs & Précision Spatiale H3 (`v1.59`)
 

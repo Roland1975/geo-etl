@@ -1,5 +1,4 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_01_export_validate.py
-# VERSION ID: 05
 
 import pytest
 

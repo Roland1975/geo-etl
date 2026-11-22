@@ -1,5 +1,4 @@
 # core/mixins/compute_tt_matrix_res12/mixin_tt_valhalla_client.py
-# VERSION ID: 07
 
 from typing import Any, Dict, List, Tuple
 

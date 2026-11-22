@@ -1,5 +1,4 @@
 # tools/mixins/export_validate/mixin_bundle_writer.py
-# VERSION ID: 01
 
 import itertools
 from pathlib import Path

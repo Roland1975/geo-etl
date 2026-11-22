@@ -1,5 +1,4 @@
 # core/mixins/base_processor/mixin_category_paths.py
-# VERSION ID: 01
 
 import logging
 from typing import List, Optional

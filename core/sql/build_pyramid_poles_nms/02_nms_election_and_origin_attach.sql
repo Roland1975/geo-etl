@@ -1,5 +1,4 @@
 -- core/sql/build_pyramid_poles_nms/02_nms_election_and_origin_attach.sql
--- VERSION ID: 03
 -- [REG-VAL-08], [GLOBAL-ARC-10], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-50] Ring-3 radial decay scores, NMS (k=3) election under Adaptive Dual Threshold & Origin Res 11 attachment.
 
 CREATE OR REPLACE TEMP TABLE tmp_pyramid_ring3_scores AS

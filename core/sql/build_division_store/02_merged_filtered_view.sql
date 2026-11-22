@@ -1,5 +1,4 @@
 -- core/sql/build_division_store/02_merged_filtered_view.sql
--- VERSION ID: 02
 -- [REG-DL-01] Data-Driven regionalized classification (BE-BRU, BE-WAL, BE-VLG) via division_levels_cfg.csv.
 
 CREATE OR REPLACE TEMP VIEW v_div_filtered AS

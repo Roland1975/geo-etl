@@ -1,5 +1,4 @@
 # core/mixins/base_processor/mixin_empty_contract.py
-# VERSION ID: 02
 
 from typing import Any, Dict, List, Optional
 import duckdb

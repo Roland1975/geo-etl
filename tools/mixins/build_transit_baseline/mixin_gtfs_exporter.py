@@ -1,5 +1,4 @@
 # tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py
-# VERSION ID: 06
 
 import logging
 from pathlib import Path

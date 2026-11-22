@@ -1,5 +1,4 @@
 # executors/exec_build_wide_feature_table_res12.py
-# VERSION ID: 08
 
 import logging
 from pathlib import Path

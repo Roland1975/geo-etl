@@ -1,5 +1,4 @@
 -- core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql
--- VERSION ID: 10
 -- [REG-VAL-05], [REG-VAL-06], [REG-VAL-07], [REG-VAL-08], [REG-VAL-09], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-51] H3 Res 9 parent representative anchors and K-NN regional macro targets.
 
 CREATE OR REPLACE TEMP TABLE tmp_macro_sampled_parents AS

@@ -1,5 +1,4 @@
 # core/mixins/build_pyramid_poles_nms/mixin_pyramid_nms_audit.py
-# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple

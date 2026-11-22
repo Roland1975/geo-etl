@@ -1,5 +1,4 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_continuous_audits_trigger.py
-# VERSION ID: 02
 
 from pathlib import Path
 from unittest.mock import MagicMock, patch

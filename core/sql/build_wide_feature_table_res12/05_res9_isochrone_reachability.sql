@@ -1,5 +1,4 @@
 -- core/sql/build_wide_feature_table_res12/05_res9_isochrone_reachability.sql
--- VERSION ID: 01
 -- [REG-WIDE-01], [REG-VAL-12] & [GLOBAL-ARC-45] Origin-grain Res 9 isochrone aggregation with DISTINCT_ENTITY_ID anti-double-counting.
 
 WITH iso_edges AS (

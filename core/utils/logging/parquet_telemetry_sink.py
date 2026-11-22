@@ -1,5 +1,4 @@
 # core/utils/logging/parquet_telemetry_sink.py
-# VERSION ID: 02
 
 from datetime import datetime, timezone
 import logging

@@ -1,5 +1,4 @@
 # tests/reg/filtering/test_REG_FLT_DEDUP_02_semantic_keys.py
-# VERSION ID: 01
 
 from core.logic_filter_entity_store import SemanticFilteringProcessor
 from tests.base_test import BaseGeoETLTest

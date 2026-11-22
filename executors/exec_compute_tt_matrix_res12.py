@@ -1,5 +1,4 @@
 # executors/exec_compute_tt_matrix_res12.py
-# VERSION ID: 08
 
 import logging
 from pathlib import Path

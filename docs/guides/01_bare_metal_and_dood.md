@@ -1,5 +1,4 @@
 # docs/guides/01_bare_metal_and_dood.md
-# VERSION ID: 05
 
 # Bare-Metal Setup (`tuxedo1` & `tuxedo2`), Storage & Docker-out-of-Docker Reference (`v1.57`)
 
@@ -117,7 +116,7 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
 
 3. **Native Antigravity CLI Commands & QA Tollgate**:
    ```bash
-   # 1. Synchronize 2-line headers, regenerate tmp/repo_tree.txt, and run the 4-stage QA Tollgate
+   # 1. Synchronize 1-line path headers, regenerate tmp/repo_tree.txt, and run the 4-stage QA Tollgate
    #    (1. WORKSPACE + [REPO TREE DRIFT], 2. FRACTAL, 3. MYPY, 4. PYTEST)
    python tools/sync_headers.py && make tree && make check-q
 

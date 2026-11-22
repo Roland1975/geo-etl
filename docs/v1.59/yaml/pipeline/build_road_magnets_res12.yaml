@@ -1,5 +1,4 @@
 # docs/v1.59/yaml/pipeline/build_road_magnets_res12.yaml
-# VERSION ID: 01
 document:
   title: "GEO ETL Pipeline - Build Road Magnets Res 12 (1:N Road Topology, 1:1 Magnets & 0D Divisions)"
   description: "Construction Data-Driven (config/csv/road_magnets_cfg.csv) de la topologie routière 1:N H3 Résolution 12 (road_topology_res12) avec directionnalité Overture (flow_direction) et détection des vraies intersections (is_true_intersection), de la grille 1:1 d'aimants routiers H3 Res 12 et ancres Res 11/9 (road_magnets_res12), de la table division_lookup (Point-in-Polygon 0D xxh64 avec ST_Contains strict sur L5_neighborhood), des cibles routières highway_access_targets dédupliquées par (Res 11, target_slug) et du rapport d'audit Parquet-First -> ASCII [REG-SUPER-01] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-37] [GLOBAL-ARC-43] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."

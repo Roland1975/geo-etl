@@ -1,5 +1,4 @@
 # tests/reg/filtering/test_REG_PLC_QUAL_01_confidence.py
-# VERSION ID: 09
 
 from core.logic_filter_entity_store import SemanticFilteringProcessor
 from tests.base_test import BaseGeoETLTest

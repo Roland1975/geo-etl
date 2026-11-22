@@ -1,5 +1,4 @@
 -- core/sql/prep_targets_2d_single_street/01_poly_perimeter_candidates.sql
--- VERSION ID: 01
 -- [REG-VAL-05], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] H3 Res 11 road aggregation & 2D polygon perimeter qualification (zero h3_res12).
 
 CREATE OR REPLACE TEMP TABLE tmp_road_r11 AS

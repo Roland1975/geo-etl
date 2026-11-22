@@ -1,5 +1,4 @@
 # tests/global_arc/time_capsule/mixin_time_capsule.py
-# VERSION ID: 03
 
 from pathlib import Path
 from typing import Tuple, Dict, Any

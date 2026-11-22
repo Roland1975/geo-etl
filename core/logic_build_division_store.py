@@ -1,5 +1,4 @@
 # core/logic_build_division_store.py
-# VERSION ID: 14
 
 import logging
 from pathlib import Path

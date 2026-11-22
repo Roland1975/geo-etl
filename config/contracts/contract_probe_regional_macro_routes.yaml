@@ -1,5 +1,4 @@
 # config/contracts/contract_probe_regional_macro_routes.yaml
-# VERSION ID: 01
 document:
   title: "GeoParquet Data Contracts - Regional Macro K-NN Routes & Multimodal Hub Probes Res 9 (Stage 36)"
   description: "Contrats SSOT 2-Tables de l'étape probe_regional_macro_routes : macro_edges_res9 (routage depuis les ancres parentes parent_res9 vers les K cibles macro régionales sncb_rail, hospital, town_hall, motorway_onramp, primary_road, secondary_road) et transit_hub_probes_res9 (sonde parallèle /route multimodal vs auto vers le hub central) [REG-VAL-05] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."

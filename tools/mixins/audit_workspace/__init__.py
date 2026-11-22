@@ -1,5 +1,4 @@
 # tools/mixins/audit_workspace/__init__.py
-# VERSION ID: 02
 
 from tools.mixins.audit_workspace.mixin_exception_sig_auditor import (
     FORBIDDEN_DEFAULT_SIGNATURES,

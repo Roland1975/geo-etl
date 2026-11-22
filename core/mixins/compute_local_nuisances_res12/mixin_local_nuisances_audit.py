@@ -1,5 +1,4 @@
 # core/mixins/compute_local_nuisances_res12/mixin_local_nuisances_audit.py
-# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple

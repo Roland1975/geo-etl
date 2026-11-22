@@ -1,5 +1,4 @@
 -- core/sql/compute_tt_matrix_res12/02_tt_matrix_and_edges.sql
--- VERSION ID: 12
 -- [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Zero-HTTP SQL entity deduplication, ranking, Hansen gravity & walk circuity.
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_all_edges AS

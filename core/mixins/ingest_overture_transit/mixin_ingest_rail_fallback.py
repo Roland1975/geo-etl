@@ -1,5 +1,4 @@
 # core/mixins/ingest_overture_transit/mixin_ingest_rail_fallback.py
-# VERSION ID: 07
 
 import logging
 from pathlib import Path

@@ -1,5 +1,4 @@
 -- core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql
--- VERSION ID: 05
 -- [REG-VAL-05], [REG-VAL-06], [REG-VAL-08], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF 1D network entry targets (onramp junctions vs true intersections).
 
 CREATE OR REPLACE TEMP TABLE tmp_1d_onramps AS

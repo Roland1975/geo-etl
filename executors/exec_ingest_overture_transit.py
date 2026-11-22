@@ -1,5 +1,4 @@
 # executors/exec_ingest_overture_transit.py
-# VERSION ID: 14
 
 import logging
 from pathlib import Path

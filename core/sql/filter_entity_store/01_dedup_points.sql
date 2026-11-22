@@ -1,5 +1,4 @@
 -- core/sql/filter_entity_store/01_dedup_points.sql
--- VERSION ID: 06
 -- [REG-FLT-DEDUP-01], [REG-FLT-DEDUP-02], [GLOBAL-ARC-10] & [GLOBAL-ARC-37] Single-pass centroid transformation and vectorized H3 anti-stacking deduplication.
 WITH pre_filtered AS (
     SELECT

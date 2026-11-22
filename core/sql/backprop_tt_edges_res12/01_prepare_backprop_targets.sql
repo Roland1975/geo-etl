@@ -1,5 +1,4 @@
 -- core/sql/backprop_tt_edges_res12/01_prepare_backprop_targets.sql
--- VERSION ID: 05
 -- [REG-VAL-05], [REG-VAL-06], [REG-VAL-07], [REG-VAL-08], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] Unifies targets 31..34 into tmp_bp_target_nodes / tmp_bp_tuple_quotas and pre-computes transit stop access.
 
 CREATE OR REPLACE TEMP TABLE tmp_bp_origins_r11 AS

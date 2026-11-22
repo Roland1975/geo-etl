@@ -1,5 +1,4 @@
 # config/contracts/contract_prep_targets_2d_multi_street.yaml
-# VERSION ID: 01
 document:
   title: "GeoParquet Data Contracts - Prepare 2D Multi-Street Polygon Routing Targets Res 11/10 (Stage 34)"
   description: "Contrat SSOT de l'étape prep_targets_2d_multi_street : targets_2d_multi_street (polygones 2D_POLY multi-rues n_adjacent_streets > 1 qualifiés selon PATH_CROSSING_OR_FACADE, ADDR_OR_FACADE et TERMINAL_BLD_ONLY avec paliers sn_perim_tiers R1/R2/R3 en h3_res11 et h3_res10) [REG-VAL-05] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."

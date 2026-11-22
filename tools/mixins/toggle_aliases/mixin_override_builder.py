@@ -1,5 +1,4 @@
 # tools/mixins/toggle_aliases/mixin_override_builder.py
-# VERSION ID: 04
 
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple

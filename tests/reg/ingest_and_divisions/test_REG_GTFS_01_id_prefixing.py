@@ -1,5 +1,4 @@
 # tests/reg/ingest_and_divisions/test_REG_GTFS_01_id_prefixing.py
-# VERSION ID: 01
 
 from tests.base_test import BaseGeoETLTest
 from tools.build_transit_baseline import _extract_gtfs_parquets

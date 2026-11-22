@@ -1,5 +1,4 @@
 # core/base_processor.py
-# VERSION ID: 12
 
 import logging
 from pathlib import Path

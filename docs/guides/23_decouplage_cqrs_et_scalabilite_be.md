@@ -1,5 +1,4 @@
 # docs/guides/23_decouplage_cqrs_et_scalabilite_be.md
-# VERSION ID: 02
 
 # Guide 23 — Frontière Architecturale CQRS `[GLOBAL-ARC-34]` avec `geo-etl-qa` (FastAPI, DuckDB, MapLibre GL JS), Contrat de Schéma Consolidé Post-`OM-C3` & Dimensionnement Flandre (`BE-VLG`) / Wallonie (`BE-WAL`) / Belgique (`BE`)
 

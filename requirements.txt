@@ -1,5 +1,4 @@
 # requirements.txt
-# VERSION ID: REQ33
 # Locked 1:1 with active container environment and geo-etl-qa
 
 # Core Packages = common to geo-etl and geo-etl-qa

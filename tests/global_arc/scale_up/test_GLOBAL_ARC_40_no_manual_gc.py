@@ -1,5 +1,4 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_40_no_manual_gc.py
-# VERSION ID: 01
 
 import re
 from pathlib import Path

@@ -1,5 +1,4 @@
 # config/contracts/ingest_overture_transit/01_addresses_address.yaml
-# VERSION ID: 08
 document:
   title: "GeoParquet Data Contracts - Semantic Mapping Master (SSOT)"
   description: "Contrats stricts, exhaustifs et centralisés pour l'ingestion Overture Maps et les Baselines Transit bornés au TOI [GLOBAL-DEF-TOI]. Définit le schéma d'extraction Data-Driven [REG-DL-01], l'ancre spatiale scalaire h3_cell (Res 9), la colonne racine has_name, le bilinguisme FR/NL et le filtrage sémantique bi-niveau [REG-FLT-SEM-01] [GLOBAL-ARC-36]."

@@ -1,5 +1,4 @@
 -- core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql
--- VERSION ID: 06
 -- [REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Vectorized Res 11/9 -> Res 12 backpropagation, auto-only ONEWAY penalty & transit synthesis.
 
 CREATE OR REPLACE TEMP TABLE tmp_bp_res11_edges AS

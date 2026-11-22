@@ -1,5 +1,4 @@
 # tests/utils_mock.py
-# VERSION ID: 22
 
 from typing import Any, Dict, List, Optional
 import duckdb

@@ -1,5 +1,4 @@
 # tests/global_arc/dag_dispatcher/mixin_dag_dispatcher.py
-# VERSION ID: 03
 
 from contextlib import contextmanager
 import importlib

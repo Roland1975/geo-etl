@@ -1,5 +1,4 @@
 # tools/mixins/toggle_aliases/mixin_alias_parser.py
-# VERSION ID: 01
 
 from typing import Any, List, Set, Tuple
 

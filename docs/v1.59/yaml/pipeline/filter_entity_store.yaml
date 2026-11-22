@@ -1,5 +1,4 @@
 # docs/v1.59/yaml/pipeline/filter_entity_store.yaml
-# VERSION ID: 13
 document:
   title: "GEO ETL Pipeline - Filter Entity Store"
   description: "Filtrage sémantique bi-niveau C++ multi-threadé (Macro-filtre / Micro-attribut métier et purge des trottoirs/passages piétons sidewalk/crosswalk) [REG-FLT-SEM-01], préservation de (id, entity_id, h3_cell) issus du Clipped Store [REG-GEO-04] et déduplication anti-stacking vectorisée PyArrow en une passe [REG-FLT-DEDUP-01]."

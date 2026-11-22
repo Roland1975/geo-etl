@@ -1,5 +1,4 @@
 # executors/exec_build_division_store.py
-# VERSION ID: 07
 
 import logging
 from pathlib import Path

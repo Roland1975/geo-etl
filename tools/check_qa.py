@@ -1,5 +1,4 @@
 # tools/check_qa.py
-# VERSION ID: 01
 
 import argparse
 from datetime import datetime

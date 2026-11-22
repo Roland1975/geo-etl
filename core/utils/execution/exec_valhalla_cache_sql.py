@@ -1,5 +1,4 @@
 # core/utils/execution/exec_valhalla_cache_sql.py
-# VERSION ID: 03
 
 import logging
 import os

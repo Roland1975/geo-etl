@@ -1,5 +1,4 @@
 # tests/global_arc/config/test_GLOBAL_ARC_25_executor_strict_compliance.py
-# VERSION ID: 02
 
 from unittest.mock import MagicMock, patch
 

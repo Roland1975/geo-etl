@@ -1,5 +1,4 @@
 # config/contracts/ingest_overture_transit/04_places_place.yaml
-# VERSION ID: 07
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "places"

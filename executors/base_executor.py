@@ -1,5 +1,4 @@
 # executors/base_executor.py
-# VERSION ID: 16
 
 from contextlib import contextmanager
 import logging

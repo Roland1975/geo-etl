@@ -1,5 +1,4 @@
 # tests/tool/continuous_audit/test_TOOL_AUDIT_00_struct_array_hydration.py
-# VERSION ID: 06
 
 import pytest
 

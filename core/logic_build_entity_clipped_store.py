@@ -1,5 +1,4 @@
 # core/logic_build_entity_clipped_store.py
-# VERSION ID: 26
 
 import logging
 from pathlib import Path

@@ -1,5 +1,4 @@
 -- core/sql/ingest_overture_transit/02_ingest_audit_probes.sql
--- VERSION ID: 01
 -- [REG-DL-01] & [GLOBAL-ARC-10] Computes Parquet-first summary metrics and Top-5 (dim1 x dim2) distributions per schema.
 
 INSERT INTO tmp_ingest_audit_summary

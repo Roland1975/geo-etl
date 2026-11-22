@@ -1,5 +1,4 @@
 -- core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql
--- VERSION ID: 06
 -- [REG-SUPER-01], [REG-SUPER-02], [GLOBAL-ARC-36] & [GLOBAL-ARC-50] Commercial brand scoring, H3_RES10_RING3 socio-POI & 63-column super_magnet_index.
 
 CREATE OR REPLACE TEMP TABLE tmp_poi_brands_classified AS

@@ -1,5 +1,4 @@
 # config/contracts/contract_compute_tt_matrix_res12.yaml
-# VERSION ID: 06
 document:
   title: "GeoParquet Data Contracts - H3 Res 12 DaaS Centrality & Accessibility KPIs Matrix (Stage 38)"
   description: "Contrat SSOT de l'étape compute_tt_matrix_res12 (res12_tt_matrix à 75 colonnes piloté par wide_daas_kpis_cfg.csv en 0 appel HTTP : 5 cycles éducatifs, pôles Niveau 0, 6 strates pyramidales NMS N1..N3 et 4 familles de ratios — dispersion, intermodalité, effet barrière/circosité et gravité multi-échelles) [REG-VAL-05] [REG-VAL-08] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."

@@ -1,5 +1,4 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py
-# VERSION ID: 07
 
 import logging
 from pathlib import Path

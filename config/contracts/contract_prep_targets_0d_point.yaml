@@ -1,5 +1,4 @@
 # config/contracts/contract_prep_targets_0d_point.yaml
-# VERSION ID: 01
 document:
   title: "GeoParquet Data Contracts - Prepare 0D Point Routing Targets Res 11 (Stage 31)"
   description: "Contrat SSOT de l'étape prep_targets_0d_point : targets_0d_point_res11 (cibles ponctuelles POI et TRANSIT_STOP qualifiées en h3_res11 avec filtre d'hygiène régalien town_hall/hospital et colocalisation sur origins_res11) [REG-VAL-05] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."

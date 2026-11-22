@@ -1,5 +1,4 @@
 # tools/mixins/build_transit_baseline/__init__.py
-# VERSION ID: 02
 
 from tools.mixins.build_transit_baseline.mixin_gtfs_exporter import GtfsExporterMixin
 from tools.mixins.build_transit_baseline.mixin_gtfs_pruner import GtfsPrunerMixin

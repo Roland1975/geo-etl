@@ -1,5 +1,4 @@
 # docker-compose.yml
-# VERSION ID: 08
 services:
   geo-etl:
     build:

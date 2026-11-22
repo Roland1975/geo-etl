@@ -1,5 +1,4 @@
 # executors/mixins/base_executor/mixin_upstream_files.py
-# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional

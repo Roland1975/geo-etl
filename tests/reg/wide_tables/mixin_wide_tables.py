@@ -1,5 +1,4 @@
 # tests/reg/wide_tables/mixin_wide_tables.py
-# VERSION ID: 04
 
 from tests.base_test import BaseGeoETLTest
 

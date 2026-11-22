@@ -1,5 +1,4 @@
 # core/mixins/build_daas_index_res12/mixin_daas_index_reports.py
-# VERSION ID: 02
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple

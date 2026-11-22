@@ -1,5 +1,4 @@
 # core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-# VERSION ID: 05
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple

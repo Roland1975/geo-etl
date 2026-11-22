@@ -1,5 +1,4 @@
 # tools/mixins/build_transit_baseline/mixin_gtfs_queries.py
-# VERSION ID: 03
 
 from pathlib import Path
 from typing import Optional

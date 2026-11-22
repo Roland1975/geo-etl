@@ -1,5 +1,4 @@
 # tests/reg/h3_contracts/test_REG_H3_SCH_01_master_schema_compliance.py
-# VERSION ID: 02
 
 from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest

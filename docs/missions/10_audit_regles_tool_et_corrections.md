@@ -1,5 +1,4 @@
 # docs/missions/10_audit_regles_tool_et_corrections.md
-# VERSION ID: 02
 # Demande Récurrente 10 — Audit Exhaustif des Règles d'Outillage (`TOOL-*`) & Corrections
 
 ## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
@@ -13,7 +12,7 @@ Auditer l'ensemble des spécifications d'outillage CLI, d'audit continu et d'aut
 ## Garde-Fous Méthodologiques Obligatoires
 - **`[META-BUDGET-PREFLIGHT]`** : Lire `tmp/repo_tree.txt` en une seule passe et exécuter `make budget` pour maintenir chaque fichier `tools/**/*.py` et `tests/tool/**/*.py` sous `< 212/250L` (`0 NEAR >= 85%`).
 - **`MIXIN_AST_ORTHOGONALITY_AND_NESTED_DEF`** : Dans `tools/mixins/**/*.py`, chaque fichier `mixin_*.py` doit contenir exactement `1` classe `*Mixin` avec **`0` classe de base**, **`0` attribut `: Callable`** (utiliser `cls: Any`), `0` fonction libre top-level et `1 <= count(def) <= 4` sans `def` imbriqué.
-- **`EXPECTED_MIXIN_SUBDIRS_AND_DAG_ID`** : Tout sous-package de `tools/mixins/<cible>` doit figurer dans `EXPECTED_MIXIN_SUBDIRS` (`tools/mixins/audit_workspace/mixin_stray_scanner.py`) avec un `__init__.py` à en-tête 2 lignes.
+- **`EXPECTED_MIXIN_SUBDIRS_AND_DAG_ID`** : Tout sous-package de `tools/mixins/<cible>` doit figurer dans `EXPECTED_MIXIN_SUBDIRS` (`tools/mixins/audit_workspace/mixin_stray_scanner.py`) avec un `__init__.py` à en-tête 1 ligne.
 
 ## Périmètre d'Inspection & Actions
 1. **Audit Continu Dual-File Pure-ASCII (`[TOOL-AUDIT-00]` / `core/audit/utils_audit_*.py`)** :

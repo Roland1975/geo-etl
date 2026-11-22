@@ -1,5 +1,4 @@
 # tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py
-# VERSION ID: 06
 
 import ast
 from pathlib import Path

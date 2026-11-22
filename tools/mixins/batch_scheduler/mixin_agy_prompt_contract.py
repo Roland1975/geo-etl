@@ -1,5 +1,4 @@
 # tools/mixins/batch_scheduler/mixin_agy_prompt_contract.py
-# VERSION ID: 01
 
 from pathlib import Path
 import re

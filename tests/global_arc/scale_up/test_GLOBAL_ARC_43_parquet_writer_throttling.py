@@ -1,5 +1,4 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_43_parquet_writer_throttling.py
-# VERSION ID: 04
 
 from pathlib import Path
 import re

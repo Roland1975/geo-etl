@@ -1,5 +1,4 @@
 # config/contracts/ingest_overture_transit/08_transit_route.yaml
-# VERSION ID: 07
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "transit"

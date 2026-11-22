@@ -1,5 +1,4 @@
 # tests/reg/topology_and_wkb/test_REG_GEO_04_building_boundary_tracing.py
-# VERSION ID: 01
 
 from pathlib import Path
 import h3

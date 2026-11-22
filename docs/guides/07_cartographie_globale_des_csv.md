@@ -1,5 +1,4 @@
 # docs/guides/07_cartographie_globale_des_csv.md
-# VERSION ID: 01
 
 # Cartographie Globale des 13 CSV SSOT : Schémas, Jointures Inter-Étapes & Garde-Fous (`v1.57`)
 
@@ -9,7 +8,7 @@ Ce guide dresse l'inventaire exhaustif des **13 tables de configuration paramét
 
 ## 1. Tableau Maître des 13 Fichiers `config/csv/*_cfg.csv`
 
-Chaque fichier CSV porte un en-tête à 2 lignes (`# config/csv/<nom>.csv` et `# VERSION ID: XX`), un dictionnaire documentaire en anglais (`# [BUSINESS RULES & ENUMS DICTIONARY]`), une ligne d'en-tête CSV dont la première colonne (`col[0]`) constitue la clé primaire immuable, et des colonnes de traçabilité (`contract_ref`, `code_entrypoint`) auditées statiquement par `tools/audit_workspace.py`.
+Chaque fichier CSV porte un en-tête à 1 ligne (`# config/csv/<nom>.csv`), un dictionnaire documentaire en anglais (`# [BUSINESS RULES & ENUMS DICTIONARY]`), une ligne d'en-tête CSV dont la première colonne (`col[0]`) constitue la clé primaire immuable, et des colonnes de traçabilité (`contract_ref`, `code_entrypoint`) auditées statiquement par `tools/audit_workspace.py`.
 
 | # | Fichier CSV (`config/csv/`) | `rows` (Données) | `cols` | Clé Primaire (`col[0]`) | Liste Complète des Colonnes (`col[0] .. col[N-1]`) | Clé(s) `.ini` Associée(s) | Étape(s) DAG Consommatrice(s) | Contrat YAML Cible (`contract_ref`) | Module Python (`code_entrypoint`) |
 | :---: | :--- | :---: | :---: | :--- | :--- | :--- | :--- | :--- | :--- |

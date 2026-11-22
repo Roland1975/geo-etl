@@ -1,5 +1,4 @@
 -- core/sql/build_wide_feature_table_res12/02_reachable_counts.sql
--- VERSION ID: 07
 -- [REG-WIDE-01], [REG-WIDE-02], [REG-VAL-08], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] Physical local entities (tmp_wide12_local_entities) vs routed/diffuse isochrone targets (tmp_wide12_entity_res12_targets).
 
 CREATE OR REPLACE TEMP TABLE tmp_wide12_origins_r11 AS

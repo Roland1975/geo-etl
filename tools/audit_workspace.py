@@ -1,5 +1,4 @@
 # tools/audit_workspace.py
-# VERSION ID: 10
 
 import argparse
 from pathlib import Path
@@ -67,7 +66,7 @@ class AuditWorkspaceTool(
             ("3. Target Mixin Subpackages & __init__", f"{tot_sub - len(miss_sub)}/{tot_sub} subdirs", "OK" if not miss_sub else f"FAIL ({len(miss_sub)})"),
             ("4. Orthogonal Mixin & core/utils AST", f"{len(mixin_f)} micro-mixins audited", "OK" if not ast_err else f"FAIL ({len(ast_err)})"),
             ("5. Fractal Line-Count & INI Hygiene", f"Prod<={max_prod}, SQL<={max_sql}, Tools<={max_tools}", "OK" if not (line_err or ini_err) else f"FAIL ({len(line_err) + len(ini_err)})"),
-            ("6. 2-Line Headers & AST Repo Tree Sync", f"{len(hdr_targets)} files verified", "OK" if not (hdr_err or tree_err) else f"FAIL ({len(hdr_err) + len(tree_err)})"),
+            ("6. 1-Line Headers & AST Repo Tree Sync", f"{len(hdr_targets)} files verified", "OK" if not (hdr_err or tree_err) else f"FAIL ({len(hdr_err) + len(tree_err)})"),
             ("7. Tagged Raises, Signatures & AST Imports", f"{len(all_py)} py files audited", "OK" if not (raise_err or sig_err or imp_err) else f"FAIL ({len(raise_err) + len(sig_err) + len(imp_err)})"),
             ("8. End-to-End 7-Layer SSOT Graph", "INI/CSV/Contracts/Specs/Tags/SQL", "OK" if not (graph_err or ssot7_err) else f"FAIL ({len(graph_err) + len(ssot7_err)})"),
         ]

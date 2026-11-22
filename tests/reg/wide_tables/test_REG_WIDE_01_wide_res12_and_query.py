@@ -1,5 +1,4 @@
 # tests/reg/wide_tables/test_REG_WIDE_01_wide_res12_and_query.py
-# VERSION ID: 09
 
 import h3
 import h3.api.basic_int as h3_int

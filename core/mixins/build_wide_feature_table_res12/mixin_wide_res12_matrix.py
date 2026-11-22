@@ -1,5 +1,4 @@
 # core/mixins/build_wide_feature_table_res12/mixin_wide_res12_matrix.py
-# VERSION ID: 08
 
 import logging
 from pathlib import Path

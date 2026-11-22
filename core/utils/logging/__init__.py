@@ -1,5 +1,4 @@
 # core/utils/logging/__init__.py
-# VERSION ID: 03
 
 from core.utils.logging.cli_dag_audit_lines import (
     format_dag_routing_lines,

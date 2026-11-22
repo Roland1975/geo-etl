@@ -1,5 +1,4 @@
 # tests/reg/filtering/test_REG_FLT_SEM_01_places_bilevel.py
-# VERSION ID: 03
 
 from core.logic_filter_entity_store import SemanticFilteringProcessor
 from tests.base_test import BaseGeoETLTest

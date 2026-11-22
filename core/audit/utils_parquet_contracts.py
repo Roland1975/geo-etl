@@ -1,5 +1,4 @@
 # core/audit/utils_parquet_contracts.py
-# VERSION ID: 04
 
 from pathlib import Path
 import re

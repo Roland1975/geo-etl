@@ -1,5 +1,4 @@
 -- core/sql/route_valhalla_sparse_res11/02_finalize_sparse_edges.sql
--- VERSION ID: 06
 -- [REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Combines d=0 short-circuits with Valhalla edges and filters by per-group modal time/KNN bounds.
 
 CREATE OR REPLACE TEMP TABLE tmp_all_candidate_edges_res11 AS

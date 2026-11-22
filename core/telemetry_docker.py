@@ -1,5 +1,4 @@
 # core/telemetry_docker.py
-# VERSION ID: 13
 
 from datetime import datetime, timezone
 import json

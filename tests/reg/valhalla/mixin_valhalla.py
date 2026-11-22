@@ -1,5 +1,4 @@
 # tests/reg/valhalla/mixin_valhalla.py
-# VERSION ID: 05
 
 from pathlib import Path
 import h3

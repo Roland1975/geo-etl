@@ -1,5 +1,4 @@
 # docs/guides/04_glossaire_acronymes.md
-# VERSION ID: 01
 
 # Glossaire Architectural & Dictionnaire des Acronymes (`GEO-ETL v1.57`)
 

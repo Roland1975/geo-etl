@@ -1,5 +1,4 @@
 # core/mixins/build_entity_clipped_store/mixin_clip_worker.py
-# VERSION ID: 07
 
 from pathlib import Path
 from typing import List

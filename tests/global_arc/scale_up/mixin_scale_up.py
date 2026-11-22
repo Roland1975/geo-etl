@@ -1,5 +1,4 @@
 # tests/global_arc/scale_up/mixin_scale_up.py
-# VERSION ID: 03
 
 from pathlib import Path
 from typing import List

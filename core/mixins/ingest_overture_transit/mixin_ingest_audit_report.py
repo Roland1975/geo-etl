@@ -1,5 +1,4 @@
 # core/mixins/ingest_overture_transit/mixin_ingest_audit_report.py
-# VERSION ID: 03
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple

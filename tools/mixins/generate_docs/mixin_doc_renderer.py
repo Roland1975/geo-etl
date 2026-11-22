@@ -1,5 +1,4 @@
 # tools/mixins/generate_docs/mixin_doc_renderer.py
-# VERSION ID: 06
 
 import logging
 from pathlib import Path

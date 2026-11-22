@@ -1,5 +1,4 @@
 # tools/export_codebase.py
-# VERSION ID: 14
 
 import argparse
 import os

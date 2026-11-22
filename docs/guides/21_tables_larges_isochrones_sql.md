@@ -1,5 +1,4 @@
 # docs/guides/21_tables_larges_isochrones_sql.md
-# VERSION ID: 02
 
 # Guide 21 — Étape `52` (`build_wide_feature_table_res12`) : Scénario C Hybride sur Masque Isochrone `Res 9` (`K = ∞`, Zéro Censure K-NN & Vrai `transit` GTFS), Pré-Agrégation Single/Multi-Cellules & `DEAD_ZERO_COL = 0`
 

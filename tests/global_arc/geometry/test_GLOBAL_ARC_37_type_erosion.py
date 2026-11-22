@@ -1,5 +1,4 @@
 # tests/global_arc/geometry/test_GLOBAL_ARC_37_type_erosion.py
-# VERSION ID: 12
 
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator

@@ -1,5 +1,4 @@
 # tests/global_arc/geometry/test_GLOBAL_ARC_10_multipart_rejection.py
-# VERSION ID: 02
 
 from typing import Any, Dict, Type
 import pytest

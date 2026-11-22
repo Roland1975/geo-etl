@@ -1,5 +1,4 @@
 # docs/missions/04_audit_ssot_angles_morts_et_regles.md
-# VERSION ID: 04
 # Demande Récurrente 04 — Audit Critique du Corpus Normatif SSOT, Angles Morts Scale-Up & Gouvernance
 
 ## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)

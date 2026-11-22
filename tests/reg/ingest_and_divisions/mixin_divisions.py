@@ -1,5 +1,4 @@
 # tests/reg/ingest_and_divisions/mixin_divisions.py
-# VERSION ID: 01
 
 from pathlib import Path
 

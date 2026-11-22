@@ -1,5 +1,4 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_workspace_integrity.py
-# VERSION ID: 03
 
 import ast
 from pathlib import Path

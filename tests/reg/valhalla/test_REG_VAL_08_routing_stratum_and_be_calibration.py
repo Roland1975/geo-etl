@@ -1,5 +1,4 @@
 # tests/reg/valhalla/test_REG_VAL_08_routing_stratum_and_be_calibration.py
-# VERSION ID: 09
 
 import csv
 from pathlib import Path

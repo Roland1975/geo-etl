@@ -1,5 +1,4 @@
 # core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py
-# VERSION ID: 10
 
 from pathlib import Path
 from typing import Any, Dict, List, Tuple

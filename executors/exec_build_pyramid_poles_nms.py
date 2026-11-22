@@ -1,5 +1,4 @@
 # executors/exec_build_pyramid_poles_nms.py
-# VERSION ID: 03
 
 import logging
 from pathlib import Path

@@ -1,5 +1,4 @@
 # tests/global_arc/geometry/mixin_geometry.py
-# VERSION ID: 03
 
 from core.logic_build_daas_index_res12 import BuildDaasIndexRes12Processor
 from core.logic_build_entity_store import SpatialIndexingProcessor

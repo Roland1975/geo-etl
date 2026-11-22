@@ -1,5 +1,4 @@
 # docs/missions/07_audit_agy_forensics_et_guardrails.md
-# VERSION ID: 03
 # Demande Récurrente 07 — Forensique AGY, Économie de Tokens & Durcissement des Guardrails DevEx
 
 ## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)

@@ -1,5 +1,4 @@
 # core/logic_prep_origins_res11.py
-# VERSION ID: 04
 
 import logging
 from pathlib import Path

@@ -1,5 +1,4 @@
 # docs/v1.59/yaml/pipeline/meta_schema.yaml
-# VERSION ID: 04
 document:
   title: "GEO ETL Meta-Schema (DAG Architecture)"
   description: "Structure SSOT prescriptive pour la déclaration des pipelines ETL orientés graphe. Fige les concepts de clé primaire immuable (id), d'index d'affichage (idx), de routage (inputs_dict) et d'audit dynamique (qa_role)."

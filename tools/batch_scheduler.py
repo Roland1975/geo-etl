@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 # tools/batch_scheduler.py
-# VERSION ID: 10
 """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Unified Batch Auto-Queue Planner, FIFO Supervisor, Control CLI & State Tracker."""
 
 import argparse, fcntl, hashlib, os, re, shutil, subprocess, sys

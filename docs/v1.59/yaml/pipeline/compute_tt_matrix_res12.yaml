@@ -1,5 +1,4 @@
 # docs/v1.59/yaml/pipeline/compute_tt_matrix_res12.yaml
-# VERSION ID: 11
 document:
   title: "GEO ETL Pipeline - Compute Zero-HTTP H3 Res 12 DaaS Centrality & Accessibility KPIs Matrix"
   description: "Pivot SQL 100 % vectorisé (0 appel HTTP) des 75 KPIs de centralité DaaS pilotés par wide_daas_kpis_cfg.csv (5 cycles éducatifs, pôles Niveau 0, 6 strates pyramidales NMS N1..N3 et 4 familles de ratios : dispersion, intermodalité, effet barrière/circosité et gravité multi-échelles) [REG-VAL-05] [REG-VAL-08] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-39] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."

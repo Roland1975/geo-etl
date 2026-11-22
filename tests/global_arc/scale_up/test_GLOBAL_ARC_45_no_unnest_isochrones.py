@@ -1,5 +1,4 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_45_no_unnest_isochrones.py
-# VERSION ID: 07
 
 from pathlib import Path
 

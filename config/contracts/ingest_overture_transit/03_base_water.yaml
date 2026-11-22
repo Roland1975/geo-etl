@@ -1,5 +1,4 @@
 # config/contracts/ingest_overture_transit/03_base_water.yaml
-# VERSION ID: 05
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "base"

@@ -1,5 +1,4 @@
 # tests/global_arc/geometry/test_GLOBAL_ARC_10_mixed_tolerance.py
-# VERSION ID: 03
 
 from typing import Any, Dict, Type
 import pytest

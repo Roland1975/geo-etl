@@ -1,5 +1,4 @@
 # executors/mixins/base_executor/mixin_active_schemas.py
-# VERSION ID: 02
 
 import logging
 from typing import Any, Dict, List, Optional

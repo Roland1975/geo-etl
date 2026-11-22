@@ -1,5 +1,4 @@
 -- core/sql/prep_targets_0d_point/01_targets_0d_and_hygiene.sql
--- VERSION ID: 05
 -- [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF 0D point routing targets, sovereign hygiene filter, NMS poles & origin_res11 colocation.
 
 CREATE OR REPLACE TEMP TABLE tmp_corrob_bld_lu_r11 AS

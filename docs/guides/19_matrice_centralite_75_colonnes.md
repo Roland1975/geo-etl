@@ -1,5 +1,4 @@
 # docs/guides/19_matrice_centralite_75_colonnes.md
-# VERSION ID: 01
 
 # Guide 19 — Étape `38` (`compute_tt_matrix_res12`, `0` Appel HTTP) : Fusion Locale/Macro, Déduplication `entity_idx`, Pivot Vectorisé & Catalogue Complet des `75` Colonnes (`Niveau 0` + `Niveaux 1..3 NMS`)
 

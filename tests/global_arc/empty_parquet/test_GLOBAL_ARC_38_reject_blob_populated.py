@@ -1,5 +1,4 @@
 # tests/global_arc/empty_parquet/test_GLOBAL_ARC_38_reject_blob_populated.py
-# VERSION ID: 02
 
 import pytest
 

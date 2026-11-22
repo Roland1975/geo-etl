@@ -1,5 +1,4 @@
 # docs/v1.59/yaml/pipeline/build_daas_index_res12.yaml
-# VERSION ID: 02
 document:
   title: "GEO ETL Pipeline - Build DaaS Index Res 12 & Super Magnet Index"
   description: "Assemblage Data-Driven (config/csv/daas_variables_cfg.csv et config/csv/brands_affluence_cfg.csv) de la table maîtresse super_magnet_index.parquet (63 colonnes) joignant road_magnets_res12, magnet_bosa_stats_res12, building_3d_bosa_res12, super_magnet_features et magnet_nuisances_res12, calculant les familles 3D_MORPHO, ROAD_CANOPY, NUISANCE_PERIM, SOCIO_POI et les 4 scores de confiance, et générant les 3 couples de rapports Parquet-First -> ASCII [REG-SUPER-01] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-37] [GLOBAL-ARC-43] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."

@@ -1,5 +1,4 @@
 # tests/global_arc/fail_fast/test_GLOBAL_ARC_27_pool_and_batch_fail_fast.py
-# VERSION ID: 02
 
 import time
 from typing import Any, Callable, List, Tuple

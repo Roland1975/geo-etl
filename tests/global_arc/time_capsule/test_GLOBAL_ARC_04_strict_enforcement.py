@@ -1,5 +1,4 @@
 # tests/global_arc/time_capsule/test_GLOBAL_ARC_04_strict_enforcement.py
-# VERSION ID: 07
 
 from pathlib import Path
 import re

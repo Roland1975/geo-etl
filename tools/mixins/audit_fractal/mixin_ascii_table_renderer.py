@@ -1,5 +1,4 @@
 # tools/mixins/audit_fractal/mixin_ascii_table_renderer.py
-# VERSION ID: 03
 
 from typing import Any, Dict, List, Sequence, Tuple
 

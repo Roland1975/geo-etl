@@ -1,5 +1,4 @@
 # tests/conftest.py
-# VERSION ID: 47
 
 import copy
 from pathlib import Path

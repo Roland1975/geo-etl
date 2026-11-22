@@ -1,5 +1,4 @@
 # docs/missions/05_audit_qualite_donnees_et_rapports_metier.md
-# VERSION ID: 03
 # Demande Récurrente 05 — Audit Scientifique de la Qualité des Données, Couverture Spatiale & Sondes d'Étape
 
 ## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)

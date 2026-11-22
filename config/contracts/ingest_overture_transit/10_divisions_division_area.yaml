@@ -1,5 +1,4 @@
 # config/contracts/ingest_overture_transit/10_divisions_division_area.yaml
-# VERSION ID: 04
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "divisions"

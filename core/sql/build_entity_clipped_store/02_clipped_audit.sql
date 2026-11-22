@@ -1,5 +1,4 @@
 -- core/sql/build_entity_clipped_store/02_clipped_audit.sql
--- VERSION ID: 01
 -- [REG-GEO-04] & [GLOBAL-ARC-22] Computes Stage 11 physical H3 clipping fragmentation metrics per schema.
 
 INSERT INTO tmp_clipped_fragmentation_audit

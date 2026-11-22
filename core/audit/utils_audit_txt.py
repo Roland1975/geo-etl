@@ -1,5 +1,4 @@
 # core/audit/utils_audit_txt.py
-# VERSION ID: 05
 
 import logging
 from pathlib import Path

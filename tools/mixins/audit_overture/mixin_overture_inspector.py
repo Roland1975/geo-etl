@@ -1,5 +1,4 @@
 # tools/mixins/audit_overture/mixin_overture_inspector.py
-# VERSION ID: 02
 
 import logging
 from pathlib import Path

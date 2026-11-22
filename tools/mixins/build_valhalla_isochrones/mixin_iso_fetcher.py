@@ -1,5 +1,4 @@
 # tools/mixins/build_valhalla_isochrones/mixin_iso_fetcher.py
-# VERSION ID: 01
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging

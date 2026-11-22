@@ -1,5 +1,4 @@
 # core/utils/logging/cli_doc_consolidator.py
-# VERSION ID: 01
 
 from pathlib import Path
 import re

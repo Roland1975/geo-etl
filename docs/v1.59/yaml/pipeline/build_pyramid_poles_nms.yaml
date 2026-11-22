@@ -1,5 +1,4 @@
 # docs/v1.59/yaml/pipeline/build_pyramid_poles_nms.yaml
-# VERSION ID: 02
 document:
   title: "GEO ETL Pipeline - Build Pyramid Poles NMS (Multi-Scale Ring-3 Scores & Adaptive NMS k=3 Pole Election)"
   description: "Agrégation pyramidale multi-échelles Ring-3 (37 hexagones avec décroissance radiale 1.00|0.70|0.40|0.20) aux résolutions H3 11, 10 et 9 selon 3 schémas de pondération (raw, aff, loco), élection des pôles de centralité par Non-Maximum Suppression (NMS k=3) à Double Seuil Adaptatif (Urbain vs Ruralité BE) et rattachement 1:1 sans orphelin sur les ancres routières origins_res11 [REG-VAL-08] [REG-SUPER-02] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."

@@ -1,5 +1,4 @@
 # executors/exec_snap_facade_entities_res12.py
-# VERSION ID: 04
 
 import logging
 from pathlib import Path

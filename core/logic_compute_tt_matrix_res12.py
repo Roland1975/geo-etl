@@ -1,5 +1,4 @@
 # core/logic_compute_tt_matrix_res12.py
-# VERSION ID: 12
 
 import logging
 from pathlib import Path
