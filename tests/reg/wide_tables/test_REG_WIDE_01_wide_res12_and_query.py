@@ -1,12 +1,13 @@
 # tests/reg/wide_tables/test_REG_WIDE_01_wide_res12_and_query.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 import h3
+import h3.api.basic_int as h3_int
 import pytest
 
 from core.logic_wide_query import WideTableQueryEngine
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import get_stage_run_dir
+from core.utils.utils_execution import get_stage_run_dir, resolve_valhalla_cache_paths
 from executors.exec_build_wide_feature_table_res12 import (
     run as run_build_wide_feature_table_res12,
 )
@@ -127,3 +128,56 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
             f"FROM read_parquet('{pq_cnt.as_posix()}')"
         ).fetchone()
         assert cnt_row == (1, 1, 1, 1)
+
+        c9_nbr = int(next(iter(h3_int.grid_ring(c9, 1))))
+        c12_nbr = int(h3_int.cell_to_center_child(c9_nbr, 12))
+        c11_nbr = int(h3_int.cell_to_parent(c12_nbr, 11))
+        self.given_table(
+            "mock_w12_feat_r9",
+            ParquetContractValidator.get_super_magnet_features_contract(),
+            [
+                {"entity_id": "'bld_1'", "entity_role": "'BUILDING'", "primary_cat": "'residential'", "secondary_cat": "'house'", "tuple_slug": "'bld_residential__house'", "magnet_id": f"'{mag_hex}'", "magnet_ids": f"['{mag_hex}']::VARCHAR[]", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
+                {"entity_id": "'poi_1'", "entity_role": "'POI'", "primary_cat": "'pharmacy_and_drug_store'", "secondary_cat": "'pharmacy'", "tuple_slug": "'poi_pharmacy_and_drug_store__pharmacy'", "magnet_id": f"'{mag_hex}'", "magnet_ids": f"['{mag_hex}']::VARCHAR[]", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
+                {"entity_id": "'park_multi_r9'", "entity_role": "'LAND_USE'", "primary_cat": "'park'", "secondary_cat": "'park'", "tuple_slug": "'lu_park__park'", "magnet_id": f"'{mag_hex}'", "magnet_ids": f"['{mag_hex}']::VARCHAR[]", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
+                {"entity_id": "'park_multi_r9'", "entity_role": "'LAND_USE'", "primary_cat": "'park'", "secondary_cat": "'park'", "tuple_slug": "'lu_park__park'", "magnet_id": f"'{hex(c12_nbr)[2:]}'", "magnet_ids": f"['{hex(c12_nbr)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_nbr}::BIGINT", "h3_res11": f"{c11_nbr}::BIGINT", "h3_res9": f"{c9_nbr}::BIGINT"},
+            ],
+        )
+        self.db.execute(f"COPY mock_w12_feat_r9 TO '{(snap_dir / 'super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
+        cfg_iso = dict(self.config)
+        cfg_iso["global.valhalla_cache_dir"] = (self.tmp_path / "w12_iso_cache").as_posix()
+        cfg_iso["build_wide_feature_table_res12.use_isochrones_res9_mask"] = True
+        iso_pq = resolve_valhalla_cache_paths(cfg_iso)["isochrones_res9_path"]
+        iso_pq.parent.mkdir(parents=True, exist_ok=True)
+        self.given_table(
+            "mock_w12_iso",
+            ParquetContractValidator.get_valhalla_isochrones_res9_contract(),
+            [
+                {"origin_h3": f"{c9}::BIGINT", "origin_res": "9::SMALLINT", "target_res9": f"{c9}::BIGINT", "mode": "'pedestrian'", "min_contour_min": "5::SMALLINT"},
+                {"origin_h3": f"{c9}::BIGINT", "origin_res": "9::SMALLINT", "target_res9": f"{c9_nbr}::BIGINT", "mode": "'pedestrian'", "min_contour_min": "10::SMALLINT"},
+                {"origin_h3": f"{c9}::BIGINT", "origin_res": "9::SMALLINT", "target_res9": f"{c9}::BIGINT", "mode": "'bicycle'", "min_contour_min": "5::SMALLINT"},
+                {"origin_h3": f"{c9}::BIGINT", "origin_res": "9::SMALLINT", "target_res9": f"{c9_nbr}::BIGINT", "mode": "'transit'", "min_contour_min": "15::SMALLINT"},
+                {"origin_h3": f"{c8}::BIGINT", "origin_res": "8::SMALLINT", "target_res9": f"{c9}::BIGINT", "mode": "'auto'", "min_contour_min": "5::SMALLINT"},
+            ],
+        )
+        self.db.execute(f"COPY mock_w12_iso TO '{iso_pq.as_posix()}' (FORMAT PARQUET)")
+        run_dir_iso = self.tmp_path / "data" / "runs" / "ISO_WIDE_RES12_MASK"
+        run_build_wide_feature_table_res12(
+            cfg_iso, run_dir_iso, "build_wide_feature_table_res12",
+            {"snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir},
+        )
+        pq_cnt_iso = get_stage_run_dir(cfg_iso, run_dir_iso, "build_wide_feature_table_res12") / "wide_feature_count_res12.parquet"
+        iso_row = self.db.execute(
+            f"SELECT lu_park__park_10m_pedestrian_count, lu_park__park_15m_transit_count, "
+            f"poi_pharmacy_and_drug_store__pharmacy_5m_auto_count, macro_cat_park_15m_transit_count "
+            f"FROM read_parquet('{pq_cnt_iso.as_posix()}')"
+        ).fetchone()
+        assert iso_row == (1, 1, 1, 1)
+
+        iso_pq.unlink()
+        run_dir_fb = self.tmp_path / "data" / "runs" / "ISO_WIDE_RES12_FB"
+        run_build_wide_feature_table_res12(
+            cfg_iso, run_dir_fb, "build_wide_feature_table_res12",
+            {"snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir, "backprop_tt_edges_res12": bp_dir},
+        )
+        pq_cnt_fb = get_stage_run_dir(cfg_iso, run_dir_fb, "build_wide_feature_table_res12") / "wide_feature_count_res12.parquet"
+        assert int((self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{pq_cnt_fb.as_posix()}')").fetchone() or (0,))[0]) == 1

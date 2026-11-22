@@ -1,0 +1,210 @@
+# core/utils/execution/exec_valhalla_isochrone_mask.py
+# VERSION ID: 02
+
+import logging
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+import duckdb
+
+from core.udfs.udfs_polyfill_flat import expand_h3_grid_rings_to_flat_arrow_table
+from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
+
+logger = logging.getLogger(__name__)
+
+
+def resolve_isochrones_res9_mask_info(
+    conn: duckdb.DuckDBPyConnection,
+    config: Dict[str, Any],
+    active_modes: Sequence[str],
+    origins_tbl: str,
+    r9_col: str,
+    r8_col: str,
+) -> Tuple[Optional[Path], Dict[str, int]]:
+    """[REG-VAL-10] & [REG-VAL-12] Resolves offline valhalla_isochrones_res9.parquet and verifies >= 50% origin coverage per mode."""
+    iso_path = Path(resolve_valhalla_cache_paths(config)["isochrones_res9_path"])
+    if not iso_path.is_file():
+        logger.warning(f"[REG-VAL-10] [REG-VAL-12] Offline isochrones mask missing at {iso_path.as_posix()}; falling back.")
+        return None, {}
+    modes_in = ", ".join(f"'{m}'" for m in active_modes)
+    if not modes_in:
+        return None, {}
+    iso_res_rows = conn.execute(
+        f"SELECT mode::VARCHAR, MIN(origin_res)::INTEGER FROM read_parquet('{iso_path.as_posix()}') "
+        f"WHERE mode IN ({modes_in}) GROUP BY 1"
+    ).fetchall()
+    iso_modes = {str(r[0]): int(r[1]) for r in iso_res_rows if r[0] is not None and r[1] is not None}
+    mode_res_map: Dict[str, int] = {}
+    for m_name in active_modes:
+        if m_name not in iso_modes:
+            continue
+        o_res = iso_modes[m_name]
+        o_col = r8_col if o_res == 8 else r9_col
+        cov_row = conn.execute(
+            f"SELECT COUNT(DISTINCT o.{o_col}), COUNT(DISTINCT i.origin_h3) "
+            f"FROM {origins_tbl} o "
+            f"LEFT JOIN (SELECT DISTINCT origin_h3 FROM read_parquet('{iso_path.as_posix()}') "
+            f"WHERE mode = '{m_name}' AND origin_res = {o_res}) i ON o.{o_col} = i.origin_h3 "
+            f"WHERE o.{o_col} > 0"
+        ).fetchone()
+        tot_o = int(cov_row[0]) if (cov_row and cov_row[0]) else 0
+        cov_o = int(cov_row[1]) if (cov_row and cov_row[1]) else 0
+        if tot_o > 0 and (cov_o / tot_o) >= 0.5:
+            mode_res_map[m_name] = o_res
+        else:
+            logger.warning(
+                f"[REG-VAL-10] [REG-VAL-12] Isochrone mask coverage for mode='{m_name}' is {cov_o}/{tot_o} (< 50%); falling back."
+            )
+    if not mode_res_map:
+        return None, {}
+    return iso_path, mode_res_map
+
+
+def apply_sparse_isochrone_prefilter(
+    conn: duckdb.DuckDBPyConnection,
+    config: Dict[str, Any],
+    cand_view_name: str,
+    origin_col: str,
+    ring_k: int,
+) -> Tuple[int, int, float]:
+    """[REG-VAL-05], [REG-VAL-09], [REG-VAL-10] & [REG-VAL-12] Prunes barrier-blocked sparse candidates via Res 9 isochrone SEMI/LEFT JOIN."""
+    n_before = int((conn.execute(f"SELECT COUNT(*) FROM {cand_view_name}").fetchone() or (0,))[0])
+    if n_before == 0:
+        return 0, 0, 0.0
+    iso_path, mode_res_map = resolve_isochrones_res9_mask_info(
+        conn, config, ("pedestrian", "bicycle", "auto", "transit"), "tmp_sparse_origins", "h3_res9", "block_res8"
+    )
+    routed_modes = [m for m in ("pedestrian", "bicycle", "auto") if m in mode_res_map]
+    if iso_path is None or not routed_modes:
+        return n_before, 0, 0.0
+    unique_t9 = [
+        int(r[0])
+        for r in conn.execute(
+            "SELECT DISTINCT h3_to_parent_macro(target_res11, 9)::BIGINT "
+            "FROM tmp_unique_target_anchors_res11 WHERE target_res11 > 0"
+        ).fetchall()
+        if r[0]
+    ]
+    if not unique_t9:
+        return n_before, 0, 0.0
+
+    rings_tbl = expand_h3_grid_rings_to_flat_arrow_table(unique_t9, k=max(0, int(ring_k)), include_center=True)
+    conn.register("v_sparse_iso_t9_rings_arr", rings_tbl)
+    conn.execute(
+        "CREATE OR REPLACE TEMP TABLE tmp_sparse_iso_t9_rings AS "
+        "SELECT center_cell::BIGINT AS target_res9, neighbor_cell::BIGINT AS ring_res9 FROM v_sparse_iso_t9_rings_arr"
+    )
+    conn.unregister("v_sparse_iso_t9_rings_arr")
+    conn.execute(
+        "CREATE OR REPLACE TEMP TABLE tmp_sparse_iso_t11_meta AS "
+        "SELECT target_res11::BIGINT AS target_res11, h3_to_parent_macro(target_res11, 9)::BIGINT AS target_res9, "
+        "tc_max_s::INTEGER AS tc_max_s FROM tmp_unique_target_anchors_res11 WHERE target_res11 > 0"
+    )
+    o_h3_expr = (
+        "CASE "
+        + " ".join(
+            f"WHEN c.mode = '{m}' THEN {'c.block_res8' if mode_res_map[m] == 8 else 'o.h3_res9'}"
+            for m in routed_modes
+        )
+        + " ELSE o.h3_res9 END"
+    )
+    routed_in = ", ".join(f"'{m}'" for m in routed_modes)
+    conn.execute(
+        f"CREATE OR REPLACE TEMP TABLE tmp_sparse_iso_cand_r9 AS "
+        f"SELECT c.mode::VARCHAR AS mode, ({o_h3_expr})::BIGINT AS origin_h3, o.h3_res9::BIGINT AS origin_res9, "
+        f"tm.target_res9::BIGINT AS target_res9, BOOL_OR(tm.tc_max_s > 900) AS need_tc "
+        f"FROM {cand_view_name} c "
+        f"JOIN tmp_sparse_origins o ON c.{origin_col} = o.origin_res11 "
+        f"JOIN tmp_sparse_iso_t11_meta tm ON c.target_res11 = tm.target_res11 GROUP BY 1, 2, 3, 4"
+    )
+    iso_pq = iso_path.as_posix()
+    conn.execute(
+        f"CREATE OR REPLACE TEMP TABLE tmp_sparse_iso_cov_o AS "
+        f"SELECT DISTINCT i.mode::VARCHAR AS mode, i.origin_h3::BIGINT AS origin_h3 "
+        f"FROM read_parquet('{iso_pq}') i "
+        f"SEMI JOIN tmp_sparse_iso_cand_r9 c ON i.mode = c.mode AND i.origin_h3 = c.origin_h3 "
+        f"WHERE i.mode IN ({routed_in})"
+    )
+    tc_union = ""
+    if "transit" in mode_res_map:
+        tc_res = mode_res_map["transit"]
+        tc_union = (
+            f" UNION "
+            f"SELECT c.mode, c.origin_h3, c.target_res9 FROM tmp_sparse_iso_cand_r9 c "
+            f"JOIN tmp_sparse_iso_t9_rings r ON c.target_res9 = r.target_res9 "
+            f"SEMI JOIN read_parquet('{iso_pq}') i "
+            f"ON i.mode = 'transit' AND i.origin_res = {tc_res} AND i.min_contour_min <= 30 "
+            f"AND i.origin_h3 = c.origin_res9 AND i.target_res9 = r.ring_res9 "
+            f"WHERE c.mode = 'pedestrian' AND c.need_tc"
+        )
+    conn.execute(
+        f"CREATE OR REPLACE TEMP TABLE tmp_sparse_iso_keep_r9 AS "
+        f"SELECT c.mode, c.origin_h3, c.target_res9 FROM tmp_sparse_iso_cand_r9 c "
+        f"ANTI JOIN tmp_sparse_iso_cov_o cov ON c.mode = cov.mode AND c.origin_h3 = cov.origin_h3 "
+        f"UNION "
+        f"SELECT c.mode, c.origin_h3, c.target_res9 FROM tmp_sparse_iso_cand_r9 c "
+        f"JOIN tmp_sparse_iso_t9_rings r ON c.target_res9 = r.target_res9 "
+        f"SEMI JOIN read_parquet('{iso_pq}') i "
+        f"ON i.mode = c.mode AND i.origin_h3 = c.origin_h3 AND i.target_res9 = r.ring_res9 "
+        f"WHERE c.mode IN ({routed_in}){tc_union}"
+    )
+    kept_tbl = f"tmp_sparse_iso_kept_{origin_col}"
+    conn.execute(
+        f"CREATE OR REPLACE TEMP TABLE {kept_tbl} AS "
+        f"WITH c_ext AS ("
+        f"SELECT c.block_res8, c.{origin_col}, c.s_lon, c.s_lat, c.target_res11, c.t_lon, c.t_lat, c.mode, "
+        f"({o_h3_expr})::BIGINT AS origin_h3, tm.target_res9::BIGINT AS target_res9 "
+        f"FROM {cand_view_name} c "
+        f"JOIN tmp_sparse_origins o ON c.{origin_col} = o.origin_res11 "
+        f"JOIN tmp_sparse_iso_t11_meta tm ON c.target_res11 = tm.target_res11) "
+        f"SELECT ce.block_res8, ce.{origin_col}, ce.s_lon, ce.s_lat, ce.target_res11, ce.t_lon, ce.t_lat, ce.mode "
+        f"FROM c_ext ce SEMI JOIN tmp_sparse_iso_keep_r9 k "
+        f"ON ce.mode = k.mode AND ce.origin_h3 = k.origin_h3 AND ce.target_res9 = k.target_res9"
+    )
+    conn.execute(f"CREATE OR REPLACE TEMP VIEW {cand_view_name} AS SELECT * FROM {kept_tbl}")
+    conn.execute(
+        "DROP TABLE IF EXISTS tmp_sparse_iso_t9_rings; DROP TABLE IF EXISTS tmp_sparse_iso_t11_meta; "
+        "DROP TABLE IF EXISTS tmp_sparse_iso_cand_r9; DROP TABLE IF EXISTS tmp_sparse_iso_cov_o; "
+        "DROP TABLE IF EXISTS tmp_sparse_iso_keep_r9;"
+    )
+    n_after = int((conn.execute(f"SELECT COUNT(*) FROM {kept_tbl}").fetchone() or (0,))[0])
+    n_pruned = max(0, n_before - n_after)
+    pruned_pct = round(n_pruned * 100.0 / max(1, n_before), 2)
+    logger.info(
+        f"[REG-VAL-09] [REG-VAL-12] Sparse isochrone prefilter (ring_k={ring_k}): "
+        f"kept={n_after:,}/{n_before:,}, pruned={n_pruned:,} ({pruned_pct:.1f}%)."
+    )
+    return n_after, n_pruned, pruned_pct
+
+
+def build_sparse_delta_items_from_view(
+    conn: duckdb.DuckDBPyConnection,
+    view_name: str,
+    origin_col: str,
+) -> List[Tuple[int, str, List[Any], List[Tuple[int, float, float]]]]:
+    """[REG-VAL-09] & [REG-VAL-11] Materializes LPT-sorted (block_res8, mode, srcs, tgts) items from a candidate view."""
+    srcs_map: Dict[Tuple[int, str], List[Any]] = {}
+    q_srcs = (
+        f"SELECT block_res8, mode, {origin_col}, FIRST(s_lon), FIRST(s_lat), LIST(target_res11) "
+        f"FROM {view_name} GROUP BY 1, 2, 3 ORDER BY block_res8 ASC, mode ASC, {origin_col} ASC"
+    )
+    for r in conn.execute(q_srcs).fetchall():
+        key = (int(r[0]), str(r[1]))
+        t_ids = frozenset(int(x) for x in r[5])
+        srcs_map.setdefault(key, []).append((int(r[2]), float(r[3]), float(r[4]), t_ids))
+
+    tgts_map: Dict[Tuple[int, str], List[Tuple[int, float, float]]] = {}
+    q_tgts = (
+        f"SELECT block_res8, mode, target_res11, FIRST(t_lon), FIRST(t_lat) "
+        f"FROM {view_name} GROUP BY 1, 2, 3 ORDER BY block_res8 ASC, mode ASC, target_res11 ASC"
+    )
+    for r in conn.execute(q_tgts).fetchall():
+        key = (int(r[0]), str(r[1]))
+        tgts_map.setdefault(key, []).append((int(r[2]), float(r[3]), float(r[4])))
+
+    items: List[Tuple[int, str, List[Any], List[Tuple[int, float, float]]]] = [
+        (blk, mode, s_list, tgts_map[(blk, mode)])
+        for (blk, mode), s_list in srcs_map.items()
+        if s_list and tgts_map.get((blk, mode))
+    ]
+    items.sort(key=lambda it: (-len(it[2]) * len(it[3]), it[0], it[1]))
+    return items

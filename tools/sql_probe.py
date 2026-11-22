@@ -1,5 +1,5 @@
 # tools/sql_probe.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import argparse
 import json
@@ -51,6 +51,7 @@ class SqlProbeTool(BaseCLITool):
             ("hw_targets_expr", "highway_access_targets.parquet", "tmp_prb_hw", V.get_highway_access_targets_contract()), ("nuisances_expr", "magnet_nuisances_res12.parquet", "tmp_prb_nuis", V.get_magnet_nuisances_res12_contract()), ("pyramid_scores_expr", "magnet_pyramid_scores_res12.parquet", "tmp_prb_pscr", V.get_magnet_pyramid_scores_res12_contract()),
             ("elected_poles_expr", "elected_nms_poles_res11.parquet", "tmp_prb_epol", V.get_elected_nms_poles_res11_contract()), ("road_topo_expr", "road_topology_res12.parquet", "tmp_prb_rtopo", V.get_road_topology_res12_contract()), ("magnets_src_expr", "road_magnets_res12.parquet", "tmp_prb_rmag", V.get_road_magnets_res12_contract()),
             ("div_bridge_expr", "division_h3_res9_bridge.parquet", "tmp_prb_dbrid", V.get_division_bridge_contract()),
+            ("iso_res9_expr", "valhalla_isochrones_res9.parquet", "tmp_prb_iso_r9", V.get_valhalla_isochrones_res9_contract()),
         )
         params: Dict[str, Any] = {}
         for param_key, pq_name, empty_view, contract in specs:
@@ -81,7 +82,8 @@ class SqlProbeTool(BaseCLITool):
             "CREATE OR REPLACE TEMP TABLE tmp_daas_pois AS SELECT 'id'::VARCHAR AS entity_id, 0::BIGINT AS h3_res9, 0::BIGINT AS h3_res10, 'cafe'::VARCHAR AS primary_cat, 'cafe'::VARCHAR AS secondary_cat, ''::VARCHAR AS brand_label, ''::VARCHAR AS clean_label, FALSE::BOOLEAN AS has_explicit_brand WHERE 1=0; CREATE OR REPLACE TEMP TABLE tmp_nuis_roads AS SELECT 0::BIGINT AS r8, 'primary'::VARCHAR AS road_class, NULL::GEOMETRY AS geometry WHERE 1=0; "
             "CREATE OR REPLACE TEMP TABLE tmp_nuis_routes AS SELECT 0::BIGINT AS r8, 'route_bus'::VARCHAR AS route_type, NULL::GEOMETRY AS geometry WHERE 1=0; CREATE OR REPLACE TEMP TABLE tmp_nuis_polys AS SELECT 0::BIGINT AS r8, 'base_land_use'::VARCHAR AS src_kind, 'park'::VARCHAR AS sub_cls, 'park'::VARCHAR AS cls_val, NULL::GEOMETRY AS geometry WHERE 1=0; CREATE OR REPLACE TEMP TABLE tmp_nuis_pois AS SELECT 0::BIGINT AS r8, 'bar'::VARCHAR AS cat_1, 'bar'::VARCHAR AS cat_2, NULL::GEOMETRY AS pt_3812 WHERE 1=0; "
             "CREATE OR REPLACE TEMP TABLE tmp_ring3_expansion_pairs AS SELECT 0::BIGINT AS center_cell, 0::BIGINT AS neighbor_cell, 0::INTEGER AS ring_dist WHERE 1=0; CREATE OR REPLACE TEMP TABLE tmp_nms_k3_pairs AS SELECT 0::BIGINT AS center_cell, 0::BIGINT AS neighbor_cell, 1::INTEGER AS ring_dist WHERE 1=0; CREATE OR REPLACE TEMP VIEW v_sparse_valhalla_raw AS SELECT 0::BIGINT AS origin_res11, 0::BIGINT AS target_res11, 'auto'::VARCHAR AS mode, 0::INTEGER AS travel_time_sec, 0::INTEGER AS network_dist_m WHERE 1=0; "
-            "CREATE OR REPLACE TEMP VIEW v_macro_valhalla_raw AS SELECT 0::BIGINT AS parent_res9, 0::BIGINT AS target_res11, 'auto'::VARCHAR AS mode, 0::INTEGER AS travel_time_sec, 0::INTEGER AS network_dist_m WHERE 1=0; CREATE OR REPLACE TEMP VIEW v_macro_tc_probes AS SELECT 0::BIGINT AS parent_res9, 0::INTEGER AS tt_transit_hub_s, 0::INTEGER AS tt_auto_hub_s, 1.0::DOUBLE AS tc_vs_car_ratio, 1000::INTEGER AS d_auto_m WHERE 1=0;"
+            "CREATE OR REPLACE TEMP VIEW v_macro_valhalla_raw AS SELECT 0::BIGINT AS parent_res9, 0::BIGINT AS target_res11, 'auto'::VARCHAR AS mode, 0::INTEGER AS travel_time_sec, 0::INTEGER AS network_dist_m WHERE 1=0; CREATE OR REPLACE TEMP VIEW v_macro_tc_probes AS SELECT 0::BIGINT AS parent_res9, 0::INTEGER AS tt_transit_hub_s, 0::INTEGER AS tt_auto_hub_s, 1.0::DOUBLE AS tc_vs_car_ratio, 1000::INTEGER AS d_auto_m WHERE 1=0; "
+            "CREATE OR REPLACE TEMP TABLE tmp_wide12_iso_origins AS SELECT 0::INTEGER AS o_idx, 0::BIGINT AS origin_h3 WHERE 1=0; CREATE OR REPLACE TEMP TABLE tmp_wide12_iso_uncovered_origins AS SELECT 0::INTEGER AS o_idx, 0::BIGINT AS target_res9 WHERE 1=0;"
         )
         params["magnets_src_expr"] = "tmp_road_magnets"
         for tbl, ctr in (("tmp_bld_3d_enriched", V.get_building_3d_bosa_res12_contract()), ("tmp_magnet_bosa_stats", V.get_magnet_bosa_stats_res12_contract()), ("tmp_magnet_nuisances", V.get_magnet_nuisances_res12_contract()), ("tmp_div_contours_all", V.get_division_contour_contract())):
@@ -95,7 +97,7 @@ class SqlProbeTool(BaseCLITool):
             params[k] = f"tmp_prb_{k}"
         for val, keys in (
             ("tmp_prb_ent", ("prepped_expr", "source_expression", "div_expr", "road_src_expr", "hw_road_expr", "flt_route_expr", "flt_stop_expr", "flt_lu_expr", "flt_bld_expr", "ent_bld_expr", "flt_addr_expr", "flt_poi_expr")), ("id", ("route_id_expr", "stop_id_expr", "lu_id_expr", "flt_bld_id_expr", "addr_id_expr", "poi_id_expr", "road_id_expr", "hw_id_expr", "entity_id_expr", "dedup_key_expr")),
-            ("TRUE", ("route_enabled_sql", "stop_enabled_sql", "lu_enabled_sql", "bld_enabled_sql", "addr_enabled_sql", "poi_enabled_sql", "has_surf_expr", "has_spd_expr", "addr_agg_by_hn_sql", "enable_hygiene_sql", "has_topo_sql")), ("", ("null_h3_clause", "raw_h3_clause", "u_h3_clause", "clip_h3_clause", "h3_aggs_str", "h3_cols_str", "extra_rail_filters")),
+            ("TRUE", ("route_enabled_sql", "stop_enabled_sql", "lu_enabled_sql", "bld_enabled_sql", "addr_enabled_sql", "poi_enabled_sql", "has_surf_expr", "has_spd_expr", "addr_agg_by_hn_sql", "enable_hygiene_sql", "has_topo_sql", "enable_transit_synthesis_sql")), ("", ("null_h3_clause", "raw_h3_clause", "u_h3_clause", "clip_h3_clause", "h3_aggs_str", "h3_cols_str", "extra_rail_filters")),
             (5000.0, ("fb_mw", "fb_pr", "fb_rl", "fb_tr", "fb_bu", "fb_in", "fb_nl", "fb_pk", "fb_cp", "fb_ae", "min_unnamed_green_area_m2")), (50.0, ("route_bbox_pad_m", "route_snap_max_dist_m", "stop_snap_max_dist_m", "lu_bbox_pad_m", "lu_snap_max_dist_m", "bld_bbox_pad_m", "bld_snap_max_dist_m", "addr_snap_max_dist_m", "poi_snap_max_dist_m")),
             ("'n'", ("lu_name_fr_expr", "lu_name_nl_expr", "bld_name_fr_expr", "bld_name_nl_expr", "poi_name_fr_expr", "poi_name_nl_expr")), ("'Rue'", ("st_fr_expr", "addr_street_fr_expr", "poi_street_fr_expr")), ("'Straat'", ("st_nl_expr", "addr_street_nl_expr", "poi_street_nl_expr")),
         ):
@@ -111,6 +113,7 @@ class SqlProbeTool(BaseCLITool):
             "lu_active_facade_max_dist_m": 25.0, "bld_height_expr": "10.0", "bld_floors_expr": "3", "bld_boundary_simplify_tol_m": 0.5, "bld_active_facade_max_dist_m": 25.0, "addr_via_bld_max_dist_m": 35.0, "addr_to_bld_max_dist_m": 15.0, "poi_brand_expr": "NULL::VARCHAR", "poi_to_bld_max_dist_m": 15.0, "min_bosa_units_lock_res": 2, "min_bosa_addrs_lock_res": 3, "gross_area_per_unit_m2": 85.0, "default_floor_height_m": 3.2, "halo_ring_k": 1, "mw_vals": "'motorway'",
             "pr_vals": "'primary'", "rl_vals": "'route_rail'", "tr_vals": "'route_tram'", "bu_vals": "'route_bus'", "in_vals": "'industrial'", "nl_vals": "'bar'", "pk_vals": "'park'", "cp_vals": "'university'", "ae_vals": "'aerodrome'", "h3_res9_avg_area_m2": 105332.5, "fb_conf_morpho": 0.35, "fb_calm": 0.5, "fb_stress": 0.5, "fb_conf_road": 0.5, "default_speed_case_sql": "30", "road_subclass_expr": "LOWER(COALESCE(CAST(r.misc.subclass AS VARCHAR), ''))",
             "dead_end_cte_sql": "SELECT 0::BIGINT AS h3_res9, 0.0::DOUBLE AS dead_end_node_ratio WHERE 1=0", "min_chain_occurrences": 3, "score_neutral": 2.0, "mag_flow_expr": "m.flow_direction", "mag_int_expr": "m.is_true_intersection", "onramp_junction_max_dist_m": 75.0, "facade_max_dist_m": 35.0, "courtyard_fallback_max_dist_m": 75.0, "bosa_door_max_dist_m": 15.0, "path_crossing_max_dist_m": 15.0,
+            "valhalla_fetch_margin_cap": int(c["route_valhalla_sparse_res11.valhalla_fetch_margin_cap"]), "origin_res": 9, "max_c_min": 15, "single_cnt_proj": "COALESCE(SUM(s.cnt_weight) FILTER (WHERE e.min_c <= 15), 0)::INTEGER AS c_15", "multi_cnt_proj": "COALESCE(SUM(entity_weight) FILTER (WHERE min_c <= 15), 0)::INTEGER AS c_15", "sum_cnt_proj": "COALESCE(SUM(c_15), 0)::INTEGER AS c_15",
         })
         return params
 

@@ -1,5 +1,5 @@
 # core/utils/utils_execution.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 from core.telemetry_docker import (
     _ensure_telemetry_daemon,
@@ -40,6 +40,11 @@ from core.utils.execution.exec_valhalla_cache_sql import (
     split_edge_cache_delta,
     upsert_edge_cache_atomic,
 )
+from core.utils.execution.exec_valhalla_isochrone_mask import (
+    apply_sparse_isochrone_prefilter,
+    build_sparse_delta_items_from_view,
+    resolve_isochrones_res9_mask_info,
+)
 from core.utils.execution.exec_valhalla_probe_cache import (
     split_probe_cache_delta,
     upsert_probe_cache_atomic,
@@ -69,6 +74,9 @@ __all__ = [
     "coalesce_valhalla_r7_tasks",
     "upsert_edge_cache_atomic",
     "bind_cached_edges_view",
+    "resolve_isochrones_res9_mask_info",
+    "apply_sparse_isochrone_prefilter",
+    "build_sparse_delta_items_from_view",
     "split_probe_cache_delta",
     "upsert_probe_cache_atomic",
     "get_max_threads",

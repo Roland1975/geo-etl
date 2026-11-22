@@ -1,5 +1,5 @@
 # executors/exec_backprop_tt_edges_res12.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -51,6 +51,7 @@ class BackpropTtEdgesRes12Executor(BaseExecutor):
             "oneway_detour_factor",
             "offset_walk_speed_mps",
             "max_edge_tt_sec",
+            "enable_transit_synthesis",
         )
 
         (

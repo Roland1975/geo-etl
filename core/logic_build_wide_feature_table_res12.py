@@ -1,5 +1,5 @@
 # core/logic_build_wide_feature_table_res12.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import logging
 from pathlib import Path
@@ -96,6 +96,10 @@ class WideFeatureTableRes12Processor(
         self.conn.execute(
             "DROP TABLE IF EXISTS tmp_wide12_local_entities; "
             "DROP TABLE IF EXISTS tmp_wide12_entity_res12_targets; "
+            "DROP TABLE IF EXISTS tmp_wide12_res9_single_agg; "
+            "DROP TABLE IF EXISTS tmp_wide12_res9_multi_ent; "
+            "DROP TABLE IF EXISTS tmp_wide12_iso_origins; "
+            "DROP TABLE IF EXISTS tmp_wide12_iso_uncovered_origins; "
             "DROP TABLE IF EXISTS tmp_wide12_spine; "
             "DROP TABLE IF EXISTS tmp_wide12_origins_r11;"
         )

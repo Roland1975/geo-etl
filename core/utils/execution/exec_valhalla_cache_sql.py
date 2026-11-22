@@ -1,26 +1,31 @@
 # core/utils/execution/exec_valhalla_cache_sql.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 import logging
 import os
 from pathlib import Path
 import time
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_matrix import _h3_int_to_parent
+from core.utils.execution.exec_valhalla_isochrone_mask import (
+    apply_sparse_isochrone_prefilter,
+    build_sparse_delta_items_from_view,
+)
 
 logger = logging.getLogger(__name__)
 
 
 def split_edge_cache_delta(
     conn: duckdb.DuckDBPyConnection,
-    cache_path: Path,
+    cache_path: Optional[Path],
     origin_col: str,
     srcs_tbl: str,
     tgts_tbl: str,
     skip_self_loop: bool,
+    iso_prefilter_cfg: Optional[Dict[str, Any]] = None,
 ) -> Tuple[int, int, List[Tuple[int, str, List[Any], List[Tuple[int, float, float]]]]]:
     """[REG-VAL-11] & [GLOBAL-ARC-51] Resolves cache hits vs missing edge delta via DuckDB ANTI JOIN."""
     self_cond = f"AND s.{origin_col} != t.target_res11" if skip_self_loop else ""
@@ -37,11 +42,14 @@ def split_edge_cache_delta(
         f"FROM {srcs_tbl} s JOIN {tgts_tbl} t ON s.block_res8 = t.block_res8 WHERE t.elig_auto {self_cond}"
     )
     conn.execute(q_cand)
+    if iso_prefilter_cfg is not None and bool(iso_prefilter_cfg["route_valhalla_sparse_res11.use_isochrones_prefilter"]):
+        ring_k = int(iso_prefilter_cfg["route_valhalla_sparse_res11.isochrone_prefilter_ring_k"])
+        apply_sparse_isochrone_prefilter(conn, iso_prefilter_cfg, v_cand, origin_col, ring_k)
     n_total = int((conn.execute(f"SELECT COUNT(*) FROM {v_cand}").fetchone() or (0,))[0])
     if n_total == 0:
         return 0, 0, []
 
-    if cache_path.is_file():
+    if cache_path is not None and cache_path.is_file():
         delta_tbl = f"tmp_delta_pairs_{origin_col}"
         conn.execute(
             f"CREATE OR REPLACE TEMP TABLE {delta_tbl} AS "
@@ -59,32 +67,7 @@ def split_edge_cache_delta(
         n_delta = n_total
         delta_src = v_cand
 
-    srcs_map: Dict[Tuple[int, str], List[Any]] = {}
-    q_srcs = (
-        f"SELECT block_res8, mode, {origin_col}, FIRST(s_lon), FIRST(s_lat), LIST(target_res11) "
-        f"FROM {delta_src} GROUP BY 1, 2, 3 ORDER BY block_res8 ASC, mode ASC, {origin_col} ASC"
-    )
-    for r in conn.execute(q_srcs).fetchall():
-        key = (int(r[0]), str(r[1]))
-        t_ids = frozenset(int(x) for x in r[5])
-        srcs_map.setdefault(key, []).append((int(r[2]), float(r[3]), float(r[4]), t_ids))
-
-    tgts_map: Dict[Tuple[int, str], List[Tuple[int, float, float]]] = {}
-    q_tgts = (
-        f"SELECT block_res8, mode, target_res11, FIRST(t_lon), FIRST(t_lat) "
-        f"FROM {delta_src} GROUP BY 1, 2, 3 ORDER BY block_res8 ASC, mode ASC, target_res11 ASC"
-    )
-    for r in conn.execute(q_tgts).fetchall():
-        key = (int(r[0]), str(r[1]))
-        tgts_map.setdefault(key, []).append((int(r[2]), float(r[3]), float(r[4])))
-
-    items: List[Tuple[int, str, List[Any], List[Tuple[int, float, float]]]] = [
-        (blk, mode, s_list, tgts_map[(blk, mode)])
-        for (blk, mode), s_list in srcs_map.items()
-        if s_list and tgts_map.get((blk, mode))
-    ]
-    items.sort(key=lambda it: (-len(it[2]) * len(it[3]), it[0], it[1]))
-    return n_hits, n_delta, items
+    return n_hits, n_delta, build_sparse_delta_items_from_view(conn, delta_src, origin_col)
 
 
 def coalesce_valhalla_r7_tasks(

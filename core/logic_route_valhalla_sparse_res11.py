@@ -1,5 +1,5 @@
 # core/logic_route_valhalla_sparse_res11.py
-# VERSION ID: 10
+# VERSION ID: 11
 
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import logging
@@ -95,27 +95,23 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         if not origins_res11_expr or not self.get_relation_columns(origins_res11_expr):
             return []
 
-        t0d_s = self.ensure_relation_or_empty(
-            targets_0d_expr, "tmp_empty_35_t0d", ParquetContractValidator.get_targets_0d_point_res11_contract()
-        )
-        t1d_s = self.ensure_relation_or_empty(
-            targets_1d_expr, "tmp_empty_35_t1d", ParquetContractValidator.get_targets_1d_line_res11_contract()
-        )
-        t2d_s1 = self.ensure_relation_or_empty(
-            targets_2d_s1_expr, "tmp_empty_35_t2d_s1", ParquetContractValidator.get_targets_2d_single_street_contract()
-        )
-        t2d_sn = self.ensure_relation_or_empty(
-            targets_2d_sn_expr, "tmp_empty_35_t2d_sn", ParquetContractValidator.get_targets_2d_multi_street_contract()
-        )
-
+        t0d_s, t1d_s, t2d_s1, t2d_sn = [
+            self.ensure_relation_or_empty(e, n, c) for e, n, c in (
+                (targets_0d_expr, "tmp_empty_35_t0d", ParquetContractValidator.get_targets_0d_point_res11_contract()),
+                (targets_1d_expr, "tmp_empty_35_t1d", ParquetContractValidator.get_targets_1d_line_res11_contract()),
+                (targets_2d_s1_expr, "tmp_empty_35_t2d_s1", ParquetContractValidator.get_targets_2d_single_street_contract()),
+                (targets_2d_sn_expr, "tmp_empty_35_t2d_sn", ParquetContractValidator.get_targets_2d_multi_street_contract()),
+            )
+        ]
         max_walk_m = float(self.config["route_valhalla_sparse_res11.max_walk_euclid_m"])
         max_bike_m = float(self.config["route_valhalla_sparse_res11.max_bike_euclid_m"])
         max_auto_m = float(self.config["route_valhalla_sparse_res11.max_auto_euclid_m"])
+        margin_cap = int(self.config["route_valhalla_sparse_res11.valhalla_fetch_margin_cap"])
         s1 = (_SPARSE_SQL_DIR / "01_unify_targets_and_blocks.sql").read_text(encoding="utf-8")
         self.conn.execute(
             self.render_sql(
                 s1, origins_res11_expr=origins_res11_expr, targets_0d_expr=t0d_s, targets_1d_expr=t1d_s,
-                targets_2d_s1_expr=t2d_s1, targets_2d_sn_expr=t2d_sn,
+                targets_2d_s1_expr=t2d_s1, targets_2d_sn_expr=t2d_sn, valhalla_fetch_margin_cap=margin_cap,
                 max_walk_d2=max_walk_m * max_walk_m, max_bike_d2=max_bike_m * max_bike_m, max_auto_d2=max_auto_m * max_auto_m,
             )
         )
@@ -157,11 +153,12 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
     ) -> List[Path]:
         """1. Executes sparse H3 Res 11 Valhalla matrix routing (with incremental Parquet cache), d=0 short-circuits, and audit."""
         use_cache = bool(self.config["route_valhalla_sparse_res11.use_valhalla_cache"])
+        use_prefilter = bool(self.config["route_valhalla_sparse_res11.use_isochrones_prefilter"])
         t0 = time.time()
         with heartbeat_monitor("35.1 Unify Targets 31..34 & Compute d=0 Short-Circuits", "route_valhalla_sparse_res11"):
             batches = self._prepare_sparse_blocks(
                 origins_res11_expr, targets_0d_expr, targets_1d_expr, targets_2d_s1_expr, targets_2d_sn_expr,
-                skip_py_fetch=use_cache,
+                skip_py_fetch=(use_cache or use_prefilter),
             )
         t0 = log_perf("35.1 Unify Targets 31..34 & Compute d=0 Short-Circuits", t0, "route_valhalla_sparse_res11", conn=self.conn)
         if not batches:
@@ -186,21 +183,25 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
             cache_info = resolve_valhalla_cache_paths(self.config)
             cache_path = cache_info["edges_res11_path"]
             n_hits, n_delta, delta_items = split_edge_cache_delta(
-                self.conn, cache_path, "origin_res11", "tmp_sparse_block_srcs_flat", "tmp_sparse_block_tgts_flat", True
+                self.conn, cache_path, "origin_res11", "tmp_sparse_block_srcs_flat", "tmp_sparse_block_tgts_flat",
+                True, iso_prefilter_cfg=self.config,
             )
             tasks_spec = coalesce_valhalla_r7_tasks(delta_items, src_step, tgt_step) if n_delta > 0 else []
             logger.info(
                 f"[REG-VAL-11] Valhalla sparse cache (fp={cache_info['fingerprint']}): "
                 f"hits={n_hits:,}, delta={n_delta:,}, http_reqs={len(tasks_spec):,}"
             )
+        elif use_prefilter:
+            _, _, block_mode_items = split_edge_cache_delta(
+                self.conn, None, "origin_res11", "tmp_sparse_block_srcs_flat", "tmp_sparse_block_tgts_flat",
+                True, iso_prefilter_cfg=self.config,
+            )
+            tasks_spec = coalesce_valhalla_r7_tasks(block_mode_items, src_step, tgt_step)
         else:
-            block_mode_items: List[Tuple[int, str, List[Any], List[Tuple[int, float, float]]]] = []
-            for blk, s_list, t_map in batches:
-                for m in ("pedestrian", "bicycle", "auto"):
-                    if t_map.get(m):
-                        t_list = t_map[m]
-                        t_ids = frozenset(pt[0] for pt in t_list)
-                        block_mode_items.append((blk, m, [(s[0], s[1], s[2], t_ids) for s in s_list], t_list))
+            block_mode_items = [
+                (blk, m, [(s[0], s[1], s[2], frozenset(pt[0] for pt in t_map[m])) for s in s_list], t_map[m])
+                for blk, s_list, t_map in batches for m in ("pedestrian", "bicycle", "auto") if t_map.get(m)
+            ]
             tasks_spec = coalesce_valhalla_r7_tasks(block_mode_items, src_step, tgt_step)
 
         total_reqs = len(tasks_spec)

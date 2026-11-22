@@ -1,14 +1,19 @@
 # tests/reg/valhalla/test_REG_VAL_09_modal_bounds_and_coalescing.py
-# VERSION ID: 01
+# VERSION ID: 02
 
 from unittest.mock import MagicMock, patch
 import h3
+import h3.api.basic_int as h3_int
 
 from config.settings import load_config
 from core.logic_probe_regional_macro_routes import ProbeRegionalMacroRoutesProcessor
 from core.logic_route_valhalla_sparse_res11 import RouteValhallaSparseRes11Processor
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_matrix import _h3_int_to_parent
+from core.utils.utils_execution import (
+    resolve_valhalla_cache_paths,
+    split_edge_cache_delta,
+)
 from tests.base_test import BaseValhallaTest
 
 
@@ -145,3 +150,42 @@ class TestRegVal09ModalBoundsAndCoalescing(BaseValhallaTest):
                 (c11_orig, c11_near, "auto", 120, 1200),
                 (c11_near, c11_mid, "auto", 300, 3000),
             ]
+
+        cfg["global.valhalla_cache_dir"] = (self.tmp_path / "val_iso_cache").as_posix()
+        cfg["route_valhalla_sparse_res11.use_isochrones_prefilter"] = True
+        cfg["route_valhalla_sparse_res11.isochrone_prefilter_ring_k"] = 1
+        iso_path = resolve_valhalla_cache_paths(cfg)["isochrones_res9_path"]
+        iso_path.parent.mkdir(parents=True, exist_ok=True)
+        c9_mid = _h3_int_to_parent(c11_mid, 9)
+        c9_mid_ring1 = int(next(iter(h3_int.grid_ring(c9_mid, 1))))
+        c11_orig_uncov = int(h3_int.latlng_to_cell(50.8125, 4.3560, 11))
+        c9_uncov = _h3_int_to_parent(c11_orig_uncov, 9)
+        c8_uncov = _h3_int_to_parent(c11_orig_uncov, 8)
+        self.given_table(
+            "mock_val09_iso",
+            ParquetContractValidator.get_valhalla_isochrones_res9_contract(),
+            [
+                {"origin_h3": f"{c9_par}::BIGINT", "origin_res": "9::SMALLINT", "target_res9": f"{c9_mid_ring1}::BIGINT", "mode": "'bicycle'", "min_contour_min": "10::SMALLINT"},
+                {"origin_h3": f"{c8_blk}::BIGINT", "origin_res": "8::SMALLINT", "target_res9": f"{c9_par}::BIGINT", "mode": "'auto'", "min_contour_min": "5::SMALLINT"},
+            ],
+        )
+        self.db.execute(f"COPY mock_val09_iso TO '{iso_path.as_posix()}' (FORMAT PARQUET)")
+        orig_tbl2 = self.given_table(
+            "mock_val09_origins_2",
+            ParquetContractValidator.get_origins_res11_contract(),
+            [
+                {"origin_res11": f"{c11_orig}::BIGINT", "h3_res9": f"{c9_par}::BIGINT", "h3_res8": f"{c8_blk}::BIGINT", "x_3812": "650000.0", "y_3812": "665000.0", "lon": "4.3550", "lat": "50.8120", "is_true_intersection": "TRUE", "flow_direction": "'TWOWAY'", "n_child_res12": "3"},
+                {"origin_res11": f"{c11_orig_uncov}::BIGINT", "h3_res9": f"{c9_uncov}::BIGINT", "h3_res8": f"{c8_uncov}::BIGINT", "x_3812": "650050.0", "y_3812": "665050.0", "lon": "4.3560", "lat": "50.8125", "is_true_intersection": "TRUE", "flow_direction": "'TWOWAY'", "n_child_res12": "1"},
+            ],
+        )
+        proc35_pf = RouteValhallaSparseRes11Processor(self.db, config=cfg)
+        proc35_pf._prepare_sparse_blocks(orig_tbl2, t0d_tbl, "tmp_empty_35_t1d", "tmp_empty_35_t2d_s1", "tmp_empty_35_t2d_sn", skip_py_fetch=True)
+        _, _, pf_items = split_edge_cache_delta(
+            self.db, None, "origin_res11", "tmp_sparse_block_srcs_flat", "tmp_sparse_block_tgts_flat",
+            True, iso_prefilter_cfg=cfg,
+        )
+        kept_pairs = {(s[0], t_id, m) for _, m, s_list, _ in pf_items for s in s_list for t_id in s[3]}
+        assert (c11_orig, c11_mid, "bicycle") in kept_pairs
+        assert (c11_orig, c11_mid, "auto") not in kept_pairs
+        if c9_uncov != c9_par:
+            assert (c11_orig_uncov, c11_mid, "bicycle") in kept_pairs

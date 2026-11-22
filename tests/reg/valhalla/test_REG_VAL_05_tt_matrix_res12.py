@@ -1,5 +1,5 @@
 # tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py
-# VERSION ID: 16
+# VERSION ID: 17
 
 from pathlib import Path
 from typing import Any
@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import h3
 
 from core.base_processor import BaseProcessor
+from core.logic_backprop_tt_edges_res12 import BackpropTtEdgesRes12Processor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import get_stage_run_dir
 from executors.exec_build_pyramid_poles_nms import run as run_build_pyramid_poles_nms
@@ -178,3 +179,18 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         assert ws_root.parent == custom_spill and ws_chunks.is_dir()
         proc_spill.cleanup()
         assert not ws_root.exists()
+
+        cfg_no_tc = dict(self.config)
+        cfg_no_tc["backprop_tt_edges_res12.enable_transit_synthesis"] = False
+        bp_proc = BackpropTtEdgesRes12Processor(self.db, config=cfg_no_tc)
+        bp_proc.process_backprop_edges_res12(
+            f"read_parquet('{(orig_dir / 'origins_res11.parquet').as_posix()}')",
+            f"read_parquet('{(orig_dir / 'origin_res12_to_res11_map.parquet').as_posix()}')",
+            f"read_parquet('{(deps_38['prep_targets_0d_point'] / 'targets_0d_point_res11.parquet').as_posix()}')",
+            None, None, None,
+            f"read_parquet('{(get_stage_run_dir(self.config, run_dir, 'route_valhalla_sparse_res11') / 'sparse_edges_res11.parquet').as_posix()}')",
+            f"read_parquet('{(deps_38['probe_regional_macro_routes'] / 'macro_edges_res9.parquet').as_posix()}')",
+            "tmp_bp_no_tc_test",
+        )
+        modes_no_tc = {str(r[0]) for r in self.db.execute("SELECT DISTINCT mode FROM tmp_bp_no_tc_test").fetchall()}
+        assert "transit" not in modes_no_tc and "pedestrian" in modes_no_tc

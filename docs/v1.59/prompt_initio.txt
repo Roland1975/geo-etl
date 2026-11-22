@@ -1,7 +1,7 @@
 # docs/v1.59/prompt_initio.txt
-# VERSION ID: 79
+# VERSION ID: 80
 ================================================================================
-[ META-PROMPT INITIO : OM 93 (`om_c2_valhalla_isochrones_offline_res9` — OM-C2) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v1.59/) ]
+[ META-PROMPT INITIO : OM 94 (`om_c3_bascule_stage52_et_prefiltre_stage35` — OM-C3) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v1.59/) ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
 
@@ -9,150 +9,144 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
+# ORDRE DE MISSION — OM 94 (`om_c3_bascule_stage52_et_prefiltre_stage35` — Jalon `OM-C3`)
+## Bascule Stage 52 sur Masque Isochrone `Res 9` (`K = ∞`, Zéro Censure K-NN & Vrai `transit` GTFS) & Pré-Filtre Topologique Anti-Barrière Stage 35
 
-# ORDRE DE MISSION 93 (`om_c2_valhalla_isochrones_offline_res9` — Jalon `OM-C2`)
-## Générateur Offline d'Isochrones Valhalla (`H3 Res 9`) & Polyfill Multi-Processus (`Spawn`)
-
----
-
-### 1. Runs de Référence, Rejeu Iso-Périmètre & Anti-Régression (`[TOOL-DEVEX-04]`)
-
-- **Run de référence (`<ref_run_id>`) & Triplet actif** :
+### 1. Périmètre de Référence, Runs Cibles & Anti-Régression (`[TOOL-DEVEX-04]`)
+- **Version SSOT active** : `docs/v1.59/` (`meta_prompt.yaml`, `config/contracts/`, `config/csv/`, `config/ini/`).
+- **Run de référence (`<ref_run_id>`)** :
   - `ISO_20261122T160440_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261122T160440_2026-10-21.0_brussels_brussels`)
-  - Triplet : **`release=2026-10-21.0`**, **`dataset=brussels`**, **`toi=brussels`**
-  - Inspection initiale (`[META-TELEMETRY-FIRST]`) : `make capsule-inspect run=ISO_20261122T160440_2026-10-21.0_brussels_brussels`
-  - Empreinte graphe Valhalla / cache `OM-C1` chaud existant : `data/in/valhalla_cache/90bd965b5ab4a51a/` (`edges_res11_cache.parquet` = `11 380 415` lignes, `macro_edges_res9_cache.parquet` = `170 589` lignes, `transit_probes_res9_cache.parquet` = `859` lignes, `cache_manifest.json`). **Invariant critique** : ne PAS modifier `compute_valhalla_graph_fingerprint()` ni `global.routing_profiles` afin de préserver intacte l'empreinte `90bd965b5ab4a51a` et le `Delta_Rows = +0` des 20 étapes du DAG.
-- **Rejeu iso-périmètre obligatoire (car `core/parquet_contracts.py`, `core/audit/utils_contract_validator.py` et `core/utils/execution/exec_valhalla_cache.py` sont modifiés)** :
+  - Triplet : `release=2026-10-21.0 dataset=brussels toi=brussels`
+  - Inspection télémétrique préalable (`[META-TELEMETRY-FIRST]`) : `make capsule-inspect run=ISO_20261122T160440_2026-10-21.0_brussels_brussels`
+  - Artefact offline `OM-C2` déjà présent et validé sur disque : `data/in/valhalla_cache/90bd965b5ab4a51a/valhalla_isochrones_res9.parquet` (`10,400,175` lignes, `7.566 MB` ZSTD, `auto` `origin_res=8` `[5,10,15]`, `bicycle` `origin_res=9` `[5,10,15,20]`, `pedestrian` `origin_res=9` `[5,10,15]`, `transit` `origin_res=9` `[15,30,45]`, ratio `transit/pedestrian = 14.19x`).
+- **Rejeu iso-périmètre obligatoire (code pipeline modifié)** :
   - `make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`
-  - *(Note : grâce au cache `OM-C1` chaud `90bd965b5ab4a51a`, ce rejeu complet `0-100` s'exécute en ~180 s avec `0` requête HTTP en Stages 35/36.)*
 - **Comparaison anti-régression obligatoire** :
   - `make capsule-inspect run=<new_run_id> compare=ISO_20261122T160440_2026-10-21.0_brussels_brussels`
-  - Critère bloquant : **`Delta_Rows = +0`** sur les `20/20` étapes.
+  - Critère strict : **`Delta_Rows = +0`** sur toutes les étapes en amont (`00..34`), sur `36_probe_regional_macro_routes` (`215,589`), sur **`38_compute_tt_matrix_res12` (`266,702` lignes, `75` KPIs)** et sur **`52_build_wide_feature_table_res12` (`533,404` lignes = `266,702 x 2` tables)**. Un `Delta_Rows <= 0` sur `35_route_valhalla_sparse_res11` (élagage des paires bloquées par barrière + réduction des marges `knn_safety_margin`) et `37_backprop_tt_edges_res12` (arêtes d'entrée réduites en conséquence) est attendu et doit être quantifié dans le rapport final.
+- **Livrable obligatoire** : `tmp/audit_report_om_c3_bascule_stage52_et_prefiltre_stage35.md`.
 
 ---
 
-### 2. Diagnostic Forensique & Décisions Architecturales Verrouillées (Issu de l'Investigation `OM-C2`)
+### 2. Diagnostic Forensique Vérifié & Décisions Architecturales Clés
 
-Les sondes empiriques en direct sur `valhalla:8002` + `valhalla-2:8002` (graphe GTFS Niveau 3 actif : `225` tuiles, `512 663` arêtes `kTransitConnection`), l'inspection de `config/csv/wide_isochrone_tuples_cfg.csv` et la relecture des archives `lot11` (`OM-C` architecture), `lot12` (`OM-P0`), `lot13` (`REG-VAL-10` & Guide `24`) et `lot15` (`OM-C1`) verrouillent les choix suivants :
+1. **Censure K-NN & Inversions Modales en Stage 52 (`ISO_20261122T160440`)** :
+   - Baseline actuelle (`52_build_wide_feature_table_res12/reports/audit_wide_features_coverage.parquet`, `22.61 s`) :
+     - `poi_food_and_beverage_store__grocery_store` : `max(a15)=6 < max(w15)=8` (inversion modale sur `364` supermarchés qualifiés) ;
+     - `poi_pharmacy_and_drug_store__pharmacy` : `max(a15)=8`, `max(w15)=6`, `max(t30)=7` (sur `549` pharmacies) ;
+     - `poi_hospital__hospital` : figé à `max=5` dans tous les modes/contours (`5m=10m=15m=30m`) ;
+     - `macro_cat_public_transit` : plafonné à `max(a15)=46`, `max(t30)=42` (sur `4,829` arrêts) ;
+     - `macro_cat_grocery` : inversion modale `a15 < w15 < b15` due au K-NN + `r11_pole_map`.
+   - Adéquation exacte des contours `wide_isochrone_tuples_cfg.csv` vs `valhalla_isochrones_res9.parquet` : `pedestrian [5,10,15]` (`origin_res=9`), `bicycle [5,10,15,20]` (`origin_res=9`), `transit [15,30]` (`<= [15,30,45]`, `origin_res=9`), `auto [5,10,15]` (`origin_res=8`).
+   - **Invariant anti-double-comptage (`DISTINCT_ENTITY_ID`) & zéro explosion `Res 12`** : pré-agréger les entités du catalogue complet (`K = ∞`, hygiène souveraine `31` préservée, entités diffuses `STRATUM_1..3` projetées directement sur leur `h3_res9` physique sans `r11_pole_map`, `is_nms_pole` exclu de `macro_links`) en **2 tables compactes** :
+     - `tmp_wide12_res9_single_agg(target_res9, slug_idx, cnt_weight)` pour les entités monos-cellules (`n_r9 = 1`, ~96 % du catalogue) ;
+     - `tmp_wide12_res9_multi_ent(target_res9, slug_idx, entity_idx, entity_weight)` pour les entités multi-cellules `target_res9` (`n_r9 > 1` : grands parcs 2D, campus, axes autoroutiers 1D) dédupliquées par `MIN(min_contour_min)` par `(o_idx, slug_idx, entity_idx)`.
+   - Exécuter l'agrégation SQL **au grain `origin_h3`** (`859` lignes `Res 8` pour `auto`, `4,904` lignes `Res 9` pour `pedestrian/bicycle/transit`) — **jamais de jointure SQL vers les `266,702` aimants `Res 12`** — puis projeter sur les `266,702` lignes `Res 12` en NumPy (`orig_mat[spine_o_idx, j]`). Inclure une auto-réflexivité sur les rares origines de bordure absentes du masque et un repli sûr automatique vers `res12_tt_edges` si le fichier est absent ou couvre `< 50 %` des origines (`[REG-VAL-10] [REG-VAL-12]`).
 
-1. **Horizons isochrones exacts du cube (`wide_isochrone_tuples_cfg.csv` + `max_contours = 4` `[REG-VAL-10]`)** :
-   - `pedestrian` (`costing="pedestrian"`) : `origin_res = 9`, `target_res = 9`, `contours = [5, 10, 15]`, `denoise = 0.05`, `generalize = 5.0`, `costing_options = {"pedestrian": {"walking_speed": 4.8}}` (`585.9 req/s` mesurés, `~38` cellules Res 9/origine).
-   - `bicycle` (`costing="bicycle"`) : `origin_res = 9`, `target_res = 9`, **`contours = [5, 10, 15, 20]`** (`20 min` est présent dans `wide_isochrone_tuples_cfg.csv` et `4 <= max_contours = 4` tient en **1 seule requête HTTP** !), `denoise = 0.10`, `generalize = 20.0`, `costing_options = {"bicycle": {"cycling_speed": 18.0}}` (`179.6 req/s` mesurés, `~601` cellules Res 9/origine).
-   - `transit` (`costing="multimodal"` + `date_time = {"type": 1, "value": f"{transit_reference_date}T{transit_reference_time}"}`) : `origin_res = 9`, `target_res = 9`, `contours = [15, 30, 45]`, `denoise = 0.25`, `generalize = 50.0`, `costing_options = {"pedestrian": {"walking_speed": 4.8}}` (`119.9 req/s` mesurés, `~532` cellules Res 9/origine -> **~14x la couverture `pedestrian`**).
-   - `auto` (`costing="auto"`) : **`origin_res = 8`**, `target_res = 9`, `contours = [5, 10, 15]`, `denoise = 0.25`, `generalize = 50.0`, `costing_options = {"auto": {"top_speed": 120}}` (`39.8 req/s` mesurés, `~3 709` cellules Res 9/origine).
-   - **Justification mathématique impérative de `origin_res = 8` pour `auto`** (aligné sur `lot11` Scénario C et `01_global_routing_cube.ini`) : sur `toi_brussels` (`6 126` cellules Res 9 / `921` cellules Res 8), `auto` à `origin_res = 8` prend **`23.1 s`** (`~3.4 M` lignes) -> total 4 modes = **`~119 s` HTTP + polyfill pipeliné `spawn` (`~125–135 s < 2.5 min`)** et **`~10.4 M` lignes (`~30–38 MB` ZSTD dans la cible `25–45 MB`)** ; un calcul `auto` à `origin_res = 9` exploserait à `> 4 min` et `~85–100 MB`.
-2. **Isolation stricte vis-à-vis de `global.routing_profiles`** :
-   - **PIÈGE ÉVITÉ** : `core/logic_backprop_tt_edges_res12.py:86` et `core/logic_compute_tt_matrix_res12.py:143` calculent `max_edge_sec = max([cfg_max_edge] + [int(p["contour"]) * 60 for p in self.config["global.routing_profiles"]])`. Ajouter `transit 45m` ou `bicycle 20m` dans `global.routing_profiles` casserait `Delta_Rows = +0` en Stage 37 !
-   - **Décision** : NE PAS modifier `global.routing_profiles`. Déclarer des clés dédiées sous `[global]` dans `config/ini/01_global_routing_cube.ini` : `valhalla_isochrone_api_urls`, `valhalla_isochrone_http_workers`, `valhalla_isochrone_polyfill_workers`, `valhalla_isochrone_timeout_sec`, `valhalla_isochrone_chunk_size`, `valhalla_isochrone_profiles`.
-3. **Schéma Parquet plat 1NF (`config/contracts/contract_valhalla_isochrones_res9.yaml`) & Z-Order `[GLOBAL-ARC-50]`** :
-   - Colonnes exactes :
-     1. `origin_h3` (`BIGINT`) : cellule d'origine H3 (`Res 8` pour `auto`, `Res 9` pour `pedestrian`/`bicycle`/`transit`), directement joignable en `OM-C3` sur `h3_res8` / `h3_res9` déjà présents dans le spine Stage 52 et `origins_res11`.
-     2. `origin_res` (`SMALLINT`) : résolution de `origin_h3` (`8` ou `9`).
-     3. `target_res9` (`BIGINT`) : cellule destination H3 Res 9 atteignable.
-     4. `mode` (`VARCHAR`) : nom canonique GEO-ETL (`'auto'`, `'bicycle'`, `'pedestrian'`, `'transit'`).
-     5. `min_contour_min` (`SMALLINT`) : `MIN(contour_min)` dédupliqué sur `(origin_h3, origin_res, target_res9, mode)`.
-   - Tri physique Z-Order strict (`[GLOBAL-ARC-50]`) : **`ORDER BY mode ASC, origin_h3 ASC, target_res9 ASC`** (élagage row-group optimal par `mode` puis spatial par `origin_h3` + compression delta ZSTD maximale).
-   - **Réflexivité garantie** :
-     - Si `origin_res == 9` : injecter explicitement `(origin_h3, 9, origin_h3, mode, min(contours))` pour chaque origine routable.
-     - Si `origin_res == 8` (`auto`) : injecter explicitement `(origin_h3, 8, child_r9, 'auto', min(contours))` pour les `7` enfants H3 Res 9 (`h3_int.cell_to_children(origin_h3, 9)`) de chaque origine routable.
-4. **Concurrence hybride I/O + CPU (`[GLOBAL-ARC-45]`, `[GLOBAL-ARC-48]`)** :
-   - Garde-fou bloquant amont : appeler `TransitBaselineTool.check_valhalla_multimodal_health(config, check_http=True)` (`[REG-VAL-06]`, `[REG-VAL-10]`) avant tout appel `/isochrone` (désactivable uniquement via `--skip-health-check` pour tests unitaires mockés).
-   - Collecte HTTP : `ThreadPoolExecutor(max_workers=valhalla_isochrone_http_workers)` avec sessions Keep-Alive `get_thread_valhalla_session` en Round-Robin sur `valhalla_isochrone_api_urls` (`valhalla:8002`, `valhalla-2:8002`) par lots (`chunk_size = 512`), 1 seul `POST /isochrone` bundlé par `(origin_h3, mode)` (`len(contours) <= 4`). Gestion propre de `HTTP 400` déterministe (cellule hors voirie -> ignorée sans crash) et Fail-Fast tagué `[REG-VAL-12] [GLOBAL-ARC-27]` sur `HTTP 5xx` / erreur réseau persistante sur toutes les instances.
-   - Polyfill multi-processus : `ProcessPoolExecutor(max_workers=valhalla_isochrone_polyfill_workers, mp_context=multiprocessing.get_context("spawn"))` (`[GLOBAL-ARC-48]`) pipeliné par lot WKB pendant que le lot HTTP suivant est collecté ; le worker top-level `_polyfill_isochrone_chunk_worker` (dans `tools/build_valhalla_isochrones.py`, 100 % picklable sous `spawn`) fixe `pa.set_cpu_count(1)` et `pa.set_io_thread_count(1)`, invoque **`polyfill_wkb_to_flat_arrow_table(arrow_batch, target_res=9, parent_res=8)`** (`[GLOBAL-ARC-45]`, zéro `UNNEST`), ajoute les lignes de réflexivité et écrit un chunk Parquet ZSTD temporaire (`ROW_GROUP_SIZE`).
-   - Réduction & écriture atomique : DuckDB via **`get_duckdb_connection(config, context_id="build_valhalla_isochrones")`** (jamais `duckdb.connect()` `[GLOBAL-ARC-23]`) agrège les chunks temporaires par `MIN(contour_min)::SMALLINT AS min_contour_min`, préserve les modes non sélectionnés si `--modes` est un sous-ensemble et que `valhalla_isochrones_res9.parquet` existe déjà, trie `ORDER BY mode ASC, origin_h3 ASC, target_res9 ASC`, écrit en ZSTD `ROW_GROUP_SIZE` dans un fichier temporaire `.tmp.<pid>.parquet`, valide via `ParquetContractValidator.validate_file(..., require_misc=False, rule_tag="[REG-VAL-12]")`, bascule atomiquement par `os.replace()`, vérifie l'invariant de couverture GTFS (`avg_targets(transit) > avg_targets(pedestrian)` quand les 2 modes sont présents), et met à jour `cache_manifest.json` via `write_valhalla_cache_manifest()`.
+2. **Isolation Propre de la Synthèse SQL `transit` en Stage 37 (`backprop_tt_edges_res12`)** :
+   - **Arbitrage vérifié** : la synthèse SQL `transit_synth` ne doit **pas** être supprimée aveuglément, car (a) Valhalla 3.5.1 impose `service_limits.multimodal.max_matrix_location_pairs = 0` (`[REG-VAL-10]`), (b) les `75` KPIs continus de Stage 38 (`tt1_*_transit_s`, `modal_tc_vs_auto_*`) consomment `res12_tt_edges` (incluant `stop_sncb__stop_rail` dans `tmp_bp_origin_stop_access`), (c) `WideTableQueryEngine.query_by_isochrone(..., 'transit', ...)` et `tests/reg/valhalla/mixin_valhalla.py:179` (`{"pedestrian", "transit", "auto"}.issubset(modes_37)`) requièrent `mode = 'transit'` dans `res12_tt_edges.parquet`.
+   - **Action retenue** : isoler proprement `transit_synth` derrière une bascule INI explicite `backprop_tt_edges_res12.enable_transit_synthesis = True` (`AND {enable_transit_synthesis_sql}` dans `02_backprop_res12_edges.sql`), documentée comme dédiée aux KPIs continus Stage 38 & fallback Stage 52 (`[REG-VAL-05] [REG-VAL-10]`), tandis que Stage 52 consomme désormais nativement `mode = 'transit'` GTFS depuis `valhalla_isochrones_res9.parquet`.
+
+3. **Pré-Filtre Anti-Barrière `SEMI JOIN` Stage 35 & Découplage des Marges K-NN (`[REG-VAL-07] [REG-VAL-09]`)** :
+   - **Dualité topologique sans explosion (`[GLOBAL-ARC-45]`, zéro `UNNEST`)** : au lieu de dilater les `10.4 M` lignes de `valhalla_isochrones_res9.parquet`, dilater uniquement les `~4,500` cellules `target_res9` uniques de `tmp_unique_target_anchors_res11` par `expand_h3_grid_rings_to_flat_arrow_table(unique_t9, k=ring_k, include_center=True)` (`~31,500` lignes plates) et filtrer `v_cand_pairs_origin_res11` par `SEMI JOIN` **avant** le cache `ANTI JOIN` (`exec_valhalla_cache_sql.py`) et en mode sans cache (`use_valhalla_cache = False`).
+   - **Deux garde-fous obligatoires du pré-filtre Stage 35** :
+     1. **Repli sûr hors couverture (`[REG-VAL-10]`)** : conserver sans filtrage toute paire dont `(origin_h3, mode)` est absent du masque (ou si le fichier est absent / couvre `< 50 %` des origines).
+     2. **Continuité `transit` Stage 38 (`[REG-VAL-05]`)** : pour `mode = 'pedestrian'` sur une cible dont `tc_max_s > 900` (ex. hôpital, gare SNCB, université, école secondaire, mairie), conserver la paire si `(origin_h3, ring_res9)` est atteint dans `mode = 'pedestrian'` **OU** dans `mode = 'transit'` (`min_contour_min <= 30`) afin de ne jamais dégrader les KPIs `tt1_*_transit_s` de Stage 38.
+   - **Ajustement chirurgical des marges K-NN (100 % compatible cache chaud `0` req HTTP sur Bruxelles)** :
+     - Dans `config/csv/routing_tuples_cfg.csv`, réduire `knn_safety_margin` de `1 -> 0` sur les `6` groupes (`16` tuples) désormais couverts par le pré-filtre anti-barrière / non-critiques en Stage 38 : `edu_creche_preschool` (`4`), `edu_kindergarten_primary` (`4`), `edu_secondary_school` (`4`), `supermarket_anchor` (`2`), `highway_motorway_axis` (`1`), `park_and_ride` (`1`). Conserver `knn_quota` inchangé (`sum=86` sur `51` tuples / `35` sur `21` groupes -> **zéro miss de cache chaud**) et `M=1` sur `major_park`, `hospital`, `sncb_rail`, `highway_motorway_onramp`, `edu_higher_university`, `town_hall` et les pôles NMS. Nouveaux totaux `STRATUM_0_DISCRETE_POLE` : `86 (+15) = 101` (tuples), `35 (+6) = 41` (groupes).
+     - Exposer dans `config/ini/route_valhalla_sparse_res11.ini` : `use_isochrones_prefilter = True`, `isochrone_prefilter_ring_k = 1`, `valhalla_fetch_margin_cap = 1` (appliqué via `LEAST(knn_safety_margin, {valhalla_fetch_margin_cap})` dans `01_unify_targets_and_blocks.sql`).
 
 ---
 
-### 3. Plan d'Édition Chirurgical In-Place & Budgets Fractals (`[META-BUDGET-PREFLIGHT]`)
+### 3. Plan d'Édition Chirurgical In-Place & Budgets Fractals (`0 OVER`, `0 NEAR < 85%`)
 
-Respecte strictement `TOOL <= 250 L` (`< 212 L` pour `0 NEAR`), `PROD <= 350 L` (`< 297 L`), `INI <= 140 L` (`< 119 L`), `TEST <= 250 L` (`< 212 L`), `SPEC YAML <= 45 L`, `1 <= count(def) <= 4` par mixin (`tools/mixins/`: 0 classe de base, 0 fonction libre top-level, 0 `def` imbriqué, 0 `: Callable`), accès strict `config["clé"]` (`[GLOBAL-ARC-25]`), exceptions taguées (`[GLOBAL-ARC-27]`), en-têtes 2 lignes avec `# VERSION ID: XX` incrémenté.
+> **VIGILANCE BUDGET FRACTAL (`[META-BUDGET-PREFLIGHT]`)** :
+> Seuils stricts `< 85 %` (`0 NEAR`) : `PROD <= 297 L`, `SQL <= 101 L`, `TOOL <= 212 L`, `TEST <= 212 L`, `INI <= 118 L`, `YAML_SPEC <= 38 L`.
+> Attention particulière à : `core/logic_route_valhalla_sparse_res11.py` (`294/350 L` -> **max `+3 L` net, rester `<= 297 L`**), `core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py` (`284/350 L`, `def=4/4` -> **max `+13 L`, `0` nouveau `def`**), `tools/sql_probe.py` (`204/250 L` -> **max `+8 L`, rester `<= 212 L`**).
 
-1. **`config/ini/01_global_routing_cube.ini`** (`83/140 L` -> `~105/140 L`, `VERSION ID: 06`) :
-   - Ajouter sous `[global]` (zéro commentaire en ligne `[GLOBAL-ARC-25]`, chaque clé précédée d'un commentaire `; [REG-VAL-12]` ou `; [REG-VAL-10]`) :
-     - `valhalla_isochrone_api_urls = ["http://valhalla:8002", "http://valhalla-2:8002"]`
-     - `valhalla_isochrone_http_workers = 24`
-     - `valhalla_isochrone_polyfill_workers = 16`
-     - `valhalla_isochrone_timeout_sec = 30`
-     - `valhalla_isochrone_chunk_size = 512`
-     - `valhalla_isochrone_profiles = [...]` (4 entrées complètes pour `pedestrian`, `bicycle`, `transit`, `auto` avec `mode`, `costing`, `origin_res`, `target_res`, `contours`, `denoise`, `generalize`, `costing_options`).
-   - Ne PAS modifier `global.routing_profiles`.
-2. **`config/contracts/contract_valhalla_isochrones_res9.yaml`** (`[FULL FILE | CREATE]`, `~36 L`, `VERSION ID: 01`) :
-   - Déclarer `contract_id: "valhalla_isochrones_res9"`, `executor: "tools.build_valhalla_isochrones"`, `theme: "valhalla_cache"`, `type: "valhalla_isochrones_res9"`, `file_pattern: "valhalla_cache/valhalla_isochrones_res9.parquet"`, compression `ZSTD`, cardinalité `1:1 per (origin_h3, origin_res, target_res9, mode) sorted Z-Order (ORDER BY mode ASC, origin_h3 ASC, target_res9 ASC)` et les 5 colonnes (`origin_h3: BIGINT`, `origin_res: SMALLINT`, `target_res9: BIGINT`, `mode: VARCHAR`, `min_contour_min: SMALLINT`).
-3. **`core/parquet_contracts.py`** (`216/350 L` -> `~220/350 L`, `VERSION ID: 53`) :
-   - Ajouter `@classmethod def get_valhalla_isochrones_res9_contract(cls) -> Dict[str, str]: return cls._get_contract("valhalla_isochrones_res9")`.
-4. **`core/audit/utils_contract_validator.py`** (`171/350 L` -> `~188/350 L`, `VERSION ID: 11`) :
-   - Ajouter `"origin_h3"` dans `is_prep_flat` (`[GLOBAL-ARC-45]` flat schema enforcement).
-   - Ajouter `is_iso_res9 = "origin_h3" in expected_contract and "target_res9" in expected_contract` et passer ce flag à `_verify_z_order_sorting(...)` pour vérifier strictement l'ordre non décroissant `(mode, origin_h3, target_res9)` (`[GLOBAL-ARC-50]`, levant `ValueError` taguée `[GLOBAL-ARC-50]` en cas de désordre).
-5. **`core/utils/execution/exec_valhalla_cache.py`** (`152/350 L` -> `~153/350 L`, `def=4/4`, `VERSION ID: 02`) :
-   - Ajouter `"isochrones_res9_path": cache_dir / "valhalla_isochrones_res9.parquet"` dans le dictionnaire retourné par `resolve_valhalla_cache_paths(config)` sans modifier `compute_valhalla_graph_fingerprint()`.
-6. **`tools/mixins/build_valhalla_isochrones/`** (`[FULL FILE | CREATE]`, 4 fichiers, `VERSION ID: 01`) :
-   - `__init__.py` (`~16 L`, `0 def`) : exporte `IsoOriginsMixin`, `IsoFetcherMixin`, `IsoExporterMixin`.
-   - `mixin_iso_origins.py` (`~110 L`, `def=3/4`, 0 base class) :
-     - `resolve_toi_bbox(config, toi_override)` : résout le TOI (`toi_override` ou `config["global.active_toi"]`) et sa BBOX `[min_lon, min_lat, max_lon, max_lat]`.
-     - `resolve_active_isochrone_profiles(config, modes_override)` : charge `config["global.valhalla_isochrone_profiles"]`, filtre sur `modes_override` (si fourni), et valide fail-fast `1 <= len(contours) <= 4` (`[REG-VAL-10] [GLOBAL-ARC-27]`).
-     - `build_origin_cells(bbox, origin_res, origins_parquet)` : génère les cellules H3 triées `origin_res` (`8` ou `9`) couvrant la BBOX via `h3_polyfill_udf(shapely.geometry.box(*bbox).wkb, origin_res)` (ou extraites d'un Parquet optionnel `--origins-parquet`) avec leurs coordonnées `(origin_h3, lat, lon)` via `h3.cell_to_latlng`.
-   - `mixin_iso_fetcher.py` (`~140 L`, `def=3/4`, 0 base class) :
-     - `build_isochrone_payload(lat, lon, profile, transit_dt)` : construit la charge JSON `POST /isochrone` (`locations`, `costing`, `contours`, `polygons: True`, `denoise`, `generalize`, `costing_options`, et `date_time` pour `costing == "multimodal"`).
-     - `_fetch_single_origin_wkb(api_urls, origin_item, profile, transit_dt, timeout_sec, req_idx)` : appelle Valhalla en Round-Robin via `get_thread_valhalla_session`, extrait `(origin_h3, mode, contour_min, wkb_bytes)` pour chaque feature GeoJSON valide (`shapely.geometry.shape(feat["geometry"]).wkb`) ; ignore `HTTP 400` déterministe (hors voirie) et lève `RuntimeError("[REG-VAL-12] [GLOBAL-ARC-27] ...")` si toutes les instances échouent (`HTTP 5xx` ou `RequestException`).
-     - `fetch_isochrone_wkb_chunk(api_urls, origin_chunk, profile, transit_dt, timeout_sec, http_workers, base_idx)` : exécute le lot via `ThreadPoolExecutor(max_workers=http_workers)` et retourne `(wkb_rows, succeeded_origins, skipped_400_count)`.
-   - `mixin_iso_exporter.py` (`~170 L`, `def=3/4`, 0 base class) :
-     - `reduce_and_export_isochrones_atomic(config, chunks_dir, out_path, selected_modes, merge_existing)` : ouvre `get_duckdb_connection(config, context_id="build_valhalla_isochrones")`, agrège `read_parquet(chunks_dir/*.parquet)` (+ les modes non sélectionnés depuis `out_path` si `merge_existing` et `out_path.is_file()`) via `GROUP BY origin_h3, origin_res, target_res9, mode` -> `MIN(contour_min)::SMALLINT AS min_contour_min`, trie `ORDER BY mode ASC, origin_h3 ASC, target_res9 ASC`, écrit en ZSTD `ROW_GROUP_SIZE` dans `.tmp.<pid>.parquet`, valide via `ParquetContractValidator.validate_file(..., ParquetContractValidator.get_valhalla_isochrones_res9_contract(), require_misc=False, rule_tag="[REG-VAL-12]")`, bascule via `os.replace()`, et retourne les statistiques agrégées par mode.
-     - `verify_multimodal_gtfs_coverage(mode_stats)` : vérifie que si `transit` et `pedestrian` sont présents avec `origins > 0`, `avg_targets_per_origin(transit) > avg_targets_per_origin(pedestrian)` (`[REG-VAL-10] [REG-VAL-12]`), sinon lève `RuntimeError` taguée.
-     - `format_and_persist_manifest(cache_info, toi_name, mode_stats, out_path, elapsed_s)` : met à jour `cache_manifest.json` (`write_valhalla_cache_manifest`) sous la clé `"valhalla_isochrones_res9"` et retourne un résumé ASCII formaté (`format_ascii_table`).
-7. **`tools/build_valhalla_isochrones.py`** (`[FULL FILE | CREATE]`, `~145/250 L`, `VERSION ID: 01`) :
-   - Fonction top-level picklable `_polyfill_isochrone_chunk_worker(wkb_rows, succeeded_origins, mode, origin_res, target_res, min_contour_min, chunk_path_str, row_group_size) -> int` : fixe `pa.set_cpu_count(1)` et `pa.set_io_thread_count(1)` (`[GLOBAL-ARC-48]`), construit le `pa.Table` (`origin_h3_cell`, `costing`, `contour`, `geom_wkb_wgs84`), appelle `polyfill_wkb_to_flat_arrow_table(batch, target_res=target_res, parent_res=8)` (`[GLOBAL-ARC-45]`), ajoute les lignes de réflexivité (`origin_h3` si `origin_res == 9`, ou les 7 enfants Res 9 via `h3_int.cell_to_children(origin_h3, 9)` si `origin_res == 8`) au palier `min_contour_min`, et écrit le chunk Parquet ZSTD (`pq.write_table(..., compression="zstd", row_group_size=row_group_size)`).
-   - Classe `ValhallaIsochronesTool(IsoOriginsMixin, IsoFetcherMixin, IsoExporterMixin, BaseCLITool)` avec `execute(toi_override=None, modes_override=None, origins_parquet=None, skip_health_check=False, config_override=None) -> Dict[str, Any]` :
-     1. Appelle `TransitBaselineTool.check_valhalla_multimodal_health(active_cfg, check_http=True)` sauf si `skip_health_check=True`.
-     2. Résout `cache_info = resolve_valhalla_cache_paths(active_cfg)` et crée un répertoire temporaire `tmp_chunks_dir` nettoyé dans un `finally:`.
-     3. Ouvre un `ProcessPoolExecutor(max_workers=polyfill_workers, mp_context=multiprocessing.get_context("spawn"))` (`[GLOBAL-ARC-48]`), puis pour chaque profil actif découpe les origines en lots `chunk_size`, collecte le lot WKB via `fetch_isochrone_wkb_chunk(...)` et soumet immédiatement `_polyfill_isochrone_chunk_worker(...)` au pool `spawn` (pipelining I/O HTTP / CPU polyfill), ferme proprement les sessions HTTP via `get_thread_valhalla_session(close_all=True)` dans un `finally:`.
-     4. Attend tous les futures `spawn` (fail-fast `[GLOBAL-ARC-27]`), appelle `reduce_and_export_isochrones_atomic(...)`, `verify_multimodal_gtfs_coverage(...)` et `format_and_persist_manifest(...)`.
-   - CLI `argparse` : `--toi`, `--modes`, `--origins-parquet`, `--skip-health-check`.
-8. **Garde-fous Workspace & Makefiles** :
-   - `tools/mixins/audit_workspace/mixin_stray_scanner.py` (`121/250 L`, `VERSION ID: 23`) : ajouter `"tools/mixins/build_valhalla_isochrones"` dans `EXPECTED_MIXIN_SUBDIRS`.
-   - `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py` (`198/250 L`, iso-lignes, `VERSION ID: 11`) : autoriser `"valhalla_isochrones_res9"` (ligne 105) et `"valhalla_isochrones_res9", "tools.build_valhalla_isochrones"` (ligne 115) comme contrat/exécuteur offline hors-DAG.
-   - `makefiles/02_datalake_valhalla.mk` (`90 L` -> `~106 L`, `VERSION ID: 08`) : ajouter `build-valhalla-isochrones` dans `.PHONY` et créer la cible `build-valhalla-isochrones` appelant `tools/build_valhalla_isochrones.py` avec paramètres optionnels `toi`, `modes`, `origins` (le garde-fou `--check-valhalla` / `check_valhalla_multimodal_health` est exécuté automatiquement en préambule).
-   - `makefiles/03_qa_release.mk` (`149 L` -> `150 L`, `VERSION ID: 22`) : ajouter 1 ligne dans `help:` pour `make build-valhalla-isochrones`.
-9. **Capitalisation SSOT (`docs/v1.59/yaml/specs/` & `docs/guides/`)** :
-   - **`docs/v1.59/yaml/specs/reg/REG_VAL_12.yaml`** (`[FULL FILE | CREATE]`, `<= 45 L`, 6 clés exactes, `VERSION ID: 01`) : graver le contrat complet du générateur offline d'isochrones `H3 Res 9` (bundling `max_contours <= 4`, `origin_res=8` `auto` / `origin_res=9` `pedestrian|bicycle|transit`, horizons `[5,10,15]` / `[5,10,15,20]` / `[15,30,45]`, polyfill `spawn` via `polyfill_wkb_to_flat_arrow_table` zéro `UNNEST`, réflexivité, déduplication `MIN(contour_min)`, tri Z-Order `(mode, origin_h3, target_res9)`, ZSTD `ROW_GROUP_SIZE`, persistance sous `data/in/valhalla_cache/<graph_fingerprint>/valhalla_isochrones_res9.parquet`, garde-fou `make check-valhalla` & contrôle `avg_targets(transit) > avg_targets(pedestrian)`).
-   - **`docs/v1.59/yaml/specs/reg/REG_VAL_10.yaml`** (`13/45 L`, `VERSION ID: 02`) : ajouter `tools/build_valhalla_isochrones.py` dans `implementation` (en préservant intégralement les 6 tokens vérifiés par `test_REG_VAL_10_valhalla_gtfs_invariants.py`).
-   - **`docs/v1.59/yaml/specs/reg/REG_VAL_11.yaml`** (`11/45 L`, `VERSION ID: 03`) : mentionner la co-localisation de `valhalla_isochrones_res9.parquet` (`[REG-VAL-12]`) sous `data/in/valhalla_cache/<graph_fingerprint>/` et son enregistrement dans `cache_manifest.json`.
-   - **`docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md`** (`148 L` -> `~166 L`, `VERSION ID: 02`) : documenter `make build-valhalla-isochrones [toi=brussels]` et ajouter `[REG-VAL-11]` & `[REG-VAL-12]` dans la table de correspondance SSOT section 4.2.
-10. **Tests Unitaires & MRO (`tests/`)** :
-    - `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py` (`119/250 L` -> `121/250 L`, `VERSION ID: 18`) : importer `ValhallaIsochronesTool` et l'inclure dans la boucle de vérification MRO `tool_cls`.
-    - `tests/reg/valhalla/test_REG_VAL_12_valhalla_isochrones_offline_res9.py` (`[FULL FILE | CREATE]`, `~185/250 L`, `1 def test_*`, `VERSION ID: 01`) : hérite de `BaseValhallaTest`, zéro `CREATE TABLE` / `COPY` brut (`[GLOBAL-ARC-28]`) ; vérifie la config SSOT prod (`<= 4` contours, 4 modes, `global.routing_profiles` inchangé), le garde-fou bloquant `check_valhalla_multimodal_health`, l'exécution end-to-end mockée (HTTP `/isochrone` bundlé + vrai `ProcessPoolExecutor(spawn)` + `polyfill_wkb_to_flat_arrow_table`), la réflexivité (`origin_res=9` et enfants Res 9 de `origin_res=8`), la déduplication stricte `MIN(contour_min)` (0 doublon), la validation `ParquetContractValidator` (succès trié + rejet `ValueError [GLOBAL-ARC-50]` si désordonné), la fusion partielle `--modes`, le contrôle de couverture `transit > pedestrian`, la mise à jour non destructive de `cache_manifest.json`, la cible Makefile et la conformité de `REG_VAL_12.yaml`.
+1. **Micro-module partagé Masque Isochrone (`core/utils/execution/`)** :
+   - **`core/utils/execution/exec_valhalla_isochrone_mask.py`** `[FULL FILE | CREATE]` (`<= 160/350 L`, `def=3/4`, `0` SQL inline `>= 20 L`, `0` `def` imbriqué, `0` `config.get()`) :
+     - `resolve_isochrones_res9_mask_info(conn, config, active_modes, origins_tbl, r9_col, r8_col)` : résout `isochrones_res9_path`, vérifie la couverture `>= 50 %` par mode et renvoie `(iso_path, mode_res_map)` (sinon warning `[REG-VAL-10] [REG-VAL-12]` et `(None, {})`).
+     - `apply_sparse_isochrone_prefilter(conn, config, cand_view_name, origin_col, ring_k)` : dilate les `target_res9` uniques via `expand_h3_grid_rings_to_flat_arrow_table`, filtre `cand_view_name` par `SEMI JOIN` avec garde-fous `[REG-VAL-10]` (origines non couvertes) et `[REG-VAL-05]` (`tc_max_s > 900` -> union `pedestrian` + `transit <= 30m`), logue `(kept, pruned, pct)` et remplace la vue `cand_view_name`.
+     - `build_sparse_delta_items_from_view(conn, view_name, origin_col)` : extrait la liste `(blk, mode, s_list, t_list)` depuis une vue candidate filtrée (réutilisée en mode `use_valhalla_cache = False` + `use_isochrones_prefilter = True`).
+   - **`core/utils/execution/__init__.py`** & **`core/utils/utils_execution.py`** `[FUNCTION SCOPE | MODIFY]` (`0 def`) : ré-exporter les 3 fonctions.
+   - **`core/utils/execution/exec_valhalla_cache_sql.py`** `[FUNCTION SCOPE | MODIFY]` (`194 -> ~205/350 L`, `def=4/4`) : ajouter paramètre optionnel `iso_prefilter_cfg: Optional[Dict[str, Any]] = None` à `split_edge_cache_delta()` et invoquer `apply_sparse_isochrone_prefilter(...)` juste après la création de `v_cand` (avant le `ANTI JOIN` cache et le `SEMI JOIN` `bind_cached_edges_view`).
+
+2. **Stage 52 (`build_wide_feature_table_res12`)** :
+   - **`config/ini/build_wide_feature_table_res12.ini`** `[SECTION SCOPE | MODIFY]` (`38 -> ~42/140 L`) : ajouter `use_isochrones_res9_mask = True` (avec commentaire `; [REG-VAL-12] [REG-WIDE-01]` sur la ligne précédente, zéro commentaire en ligne `[GLOBAL-ARC-25]`).
+   - **`executors/exec_build_wide_feature_table_res12.py`** `[FUNCTION SCOPE | MODIFY]` (`87 -> ~88/350 L`) : ajouter `"use_isochrones_res9_mask"` à `require_config_keys(...)`.
+   - **`core/sql/build_wide_feature_table_res12/04_prepare_res9_targets.sql`** `[FULL FILE | CREATE]` (`<= 75/120 L`) : crée `tmp_wide12_res9_single_agg` (`n_r9 = 1`) et `tmp_wide12_res9_multi_ent` (`n_r9 > 1`) depuis le catalogue complet non censuré (`targets_0d..2d` + `elected_poles` + `magnet_features` `STRATUM_1..3` directement sur `h3_res9`), `is_nms_pole` exclu de `macro_links`.
+   - **`core/sql/build_wide_feature_table_res12/05_res9_isochrone_reachability.sql`** `[FULL FILE | CREATE]` (`<= 40/120 L`) : agrège par `(o_idx, slug_idx)` au grain `origin_h3` (avec `tmp_wide12_iso_uncovered_origins` en auto-réflexivité), `0 CROSS_PRODUCT`, `0 UNNEST`.
+   - **`core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py`** `[FUNCTION SCOPE | MODIFY]` (`284 -> <= 295/350 L`, `def=4/4`) : exécuter `04_prepare_res9_targets.sql` dans `_prepare_tuples_and_spine()`.
+   - **`core/mixins/build_wide_feature_table_res12/mixin_wide_res12_matrix.py`** `[FUNCTION SCOPE | MODIFY]` (`189 -> <= 280/350 L`, `def=4/4`) : ajouter `_compute_res9_isochrone_matrices(...)` et router `_assemble_wide_res12_arrow_tables(...)` sur le masque `Res 9` pour tous les modes couverts (`pedestrian, bicycle, transit, auto` inclus dans `present_modes` même si absents de `tt_edges_expr`) avec repli automatique sur `_compute_mode_profile_matrices(tt_edges_expr, ...)` pour les modes non couverts / masque désactivé.
+   - **`core/logic_build_wide_feature_table_res12.py`** `[FUNCTION SCOPE | MODIFY]` (`117 -> ~122/350 L`) : nettoyer les tables temporaires `tmp_wide12_res9_*` et `tmp_wide12_iso_*`.
+
+3. **Stage 35 (`route_valhalla_sparse_res11`) & Stage 37 (`backprop_tt_edges_res12`)** :
+   - **`config/csv/routing_tuples_cfg.csv`** `[DATA SCOPE | MODIFY]` : réduire `knn_safety_margin` `1 -> 0` sur les `6` groupes (`16` tuples) listés en section 2 (`86 (+15) = 101` / `35 (+6) = 41`).
+   - **`config/ini/route_valhalla_sparse_res11.ini`** `[SECTION SCOPE | MODIFY]` (`50 -> ~57/140 L`) : ajouter `use_isochrones_prefilter = True`, `isochrone_prefilter_ring_k = 1`, `valhalla_fetch_margin_cap = 1`.
+   - **`executors/exec_route_valhalla_sparse_res11.py`** `[FUNCTION SCOPE | MODIFY]` (`77 -> ~80/350 L`) : ajouter les 3 clés à `require_config_keys(...)`.
+   - **`core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql`** `[FUNCTION SCOPE | MODIFY]` (`80 -> ~83/120 L`) : ajouter `h3_res9` à `tmp_sparse_origins` et appliquer `LEAST(knn_safety_margin, {valhalla_fetch_margin_cap})` dans `knn_per_group`.
+   - **`core/logic_route_valhalla_sparse_res11.py`** `[FUNCTION SCOPE | MODIFY]` (`294 -> <= 296/350 L`) : passer `valhalla_fetch_margin_cap` à `01_unify_targets_and_blocks.sql`, passer `iso_prefilter_cfg=self.config` à `split_edge_cache_delta()`, et supporter `use_isochrones_prefilter = True` en branche `use_cache = False` via `apply_sparse_isochrone_prefilter` + `build_sparse_delta_items_from_view` (compacter 2–3 lignes existantes si besoin pour rester strictement `<= 296/350 L`).
+   - **`config/ini/backprop_tt_edges_res12.ini`** `[SECTION SCOPE | MODIFY]` (`41 -> ~44/140 L`) : ajouter `enable_transit_synthesis = True`.
+   - **`executors/exec_backprop_tt_edges_res12.py`** `[FUNCTION SCOPE | MODIFY]` (`100 -> ~101/350 L`) : ajouter `"enable_transit_synthesis"` à `require_config_keys(...)`.
+   - **`core/logic_backprop_tt_edges_res12.py`** `[FUNCTION SCOPE | MODIFY]` (`166 -> ~168/350 L`) : passer `enable_transit_synthesis_sql` à `02_backprop_res12_edges.sql`.
+   - **`core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql`** `[FUNCTION SCOPE | MODIFY]` (`91 -> ~92/120 L`) : ajouter `AND {enable_transit_synthesis_sql}` dans le `WHERE` de `transit_synth` (préserver exactement 2 occurrences de `WHEN e.mode = 'auto'`).
+
+4. **Outillage `sql_probe.py`, Isolation Tests, Capitalisation SSOT YAML & Guides** :
+   - **`tools/sql_probe.py`** `[FUNCTION SCOPE | MODIFY]` (`204 -> <= 211/250 L`) : hydrater `valhalla_fetch_margin_cap`, `enable_transit_synthesis_sql`, `iso_res9_expr`, `origin_res`, `max_c_min`, `single_cnt_proj`, `multi_cnt_proj`, `sum_cnt_proj` et créer les vues/tables vides `tmp_prb_iso_r9`, `tmp_wide12_iso_origins`, `tmp_wide12_iso_uncovered_origins`.
+   - **`tests/mock_config/__init__.py`** `[DATA SCOPE | MODIFY]` (`97 -> ~104/250 L`) : ajouter `use_isochrones_prefilter = False` sous `route_valhalla_sparse_res11` et section `build_wide_feature_table_res12: {"use_isochrones_res9_mask": False}` pour l'isolation des tests unitaires existants.
+   - **Capitalisation SSOT `docs/v1.59/yaml/specs/reg/`** (chaque fichier `<= 38/45 L`, 6 clés exactes) :
+     - `REG_VAL_05.yaml` (`enable_transit_synthesis` isolé en Stage 37 pour Stage 38)
+     - `REG_VAL_07.yaml` (budgets découplés `35 (+6) = 41` / `86 (+15) = 101`, `valhalla_fetch_margin_cap`, Stage 52 libéré de la censure K-NN)
+     - `REG_VAL_09.yaml` (pré-filtre anti-barrière `SEMI JOIN` `use_isochrones_prefilter` + `grid_disk(target_res9, 1)` + garde-fous `[REG-VAL-10]` / `[REG-VAL-05]`)
+     - `REG_VAL_10.yaml` (consommation OM-C3 de `valhalla_isochrones_res9.parquet` avec repli sûr)
+     - `REG_VAL_12.yaml` (ajout de `exec_valhalla_isochrone_mask.py` et consommation Stage 52 / Stage 35)
+     - `REG_WIDE_01.yaml` (bascule Stage 52 sur `valhalla_isochrones_res9.parquet` `K = ∞`, pré-agrégation `origin_h3` single/multi-cell, `transit` GTFS natif & fallback `res12_tt_edges`)
+   - **Capitalisation SSOT `docs/v1.59/yaml/pipeline/`** (synchronisation bidirectionnelle `GLOBAL-ARC-30`) :
+     - `build_wide_feature_table_res12.yaml` (`use_isochrones_res9_mask`, flux `valhalla_isochrones_res9.parquet`, `04_prepare_res9_targets.sql` / `05_res9_isochrone_reachability.sql`)
+     - `route_valhalla_sparse_res11.yaml` (`use_isochrones_prefilter`, `isochrone_prefilter_ring_k`, `valhalla_fetch_margin_cap`, pré-filtre `SEMI JOIN`)
+     - `backprop_tt_edges_res12.yaml` (`enable_transit_synthesis`, rôle dédié Stage 38)
+   - **Guides Documentation (`docs/guides/`)** :
+     - `docs/guides/21_tables_larges_isochrones_sql.md` (refonte complète vers Scénario C Hybride : masque `valhalla_isochrones_res9.parquet` `K = ∞`, pré-agrégation single/multi `target_res9`, vrai `transit` GTFS, métriques Bruxelles post-OM-C3)
+     - `docs/guides/17_mutualisation_et_routage_valhalla.md` (pré-filtre anti-barrière `SEMI JOIN` + `grid_disk(target_res9, 1)` + `valhalla_fetch_margin_cap` & quotas `35 (+6) = 41`)
+     - `docs/guides/18_retropropagation_res12_et_plafonds.md` (isolation `enable_transit_synthesis` dédiée à Stage 38)
+   - **Tests Unitaires & Anti-Régression (`<= 212/250 L`, 1 `def test_*` par fichier)** :
+     - `tests/reg/valhalla/test_REG_VAL_07_knn_tuple_selection_and_no_shadowing.py` (maj totaux CSV `101` / `41` + présence `valhalla_fetch_margin_cap`)
+     - `tests/reg/valhalla/test_REG_VAL_09_modal_bounds_and_coalescing.py` (test `use_isochrones_prefilter = True` : élagage cible bloquée hors `ring_k=1`, conservation cible dans `ring_k=1`, repli sûr origine non couverte)
+     - `tests/reg/wide_tables/test_REG_WIDE_01_wide_res12_and_query.py` (test `use_isochrones_res9_mask = True` : comptage `K = ∞` sans `res12_tt_edges`, déduplication `DISTINCT_ENTITY_ID` sur parc multi-`target_res9`, `auto` `origin_res=8` vs `walk/bike/transit` `origin_res=9`, `transit` GTFS natif, repli sûr si masque absent)
+     - `tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py` (vérification `enable_transit_synthesis = False` vs `True`).
 
 ---
 
-### 4. Séquence de Validation QA, Exécution Réelle Bruxelles & Livrables Obligatoires
+### 4. Séquence de Validation QA, Dry-Benchmark & Rejeu Bruxelles (`Tollgate Strict`)
 
-1. **Synchronisation, Compilation SSOT, Budget & Tollgate QA (`4/4 OK`)** :
+1. **Synchronisation, Compilation SSOT & QA Globale (`4/4 OK`, `0 OVER`, `0 NEAR`)** :
    - `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T160440_2026-10-21.0_brussels_brussels && make budget && make check-q`
-   - Critères bloquants : `4/4 OK` (`1. WORKSPACE`, `2. FRACTAL` avec **`0 OVER` et `0 NEAR >= 85%`**, `3. MYPY`, `4. PYTEST 100%`).
-2. **Exécution Réelle & Validation Matérielle sur Bruxelles (`make build-valhalla-isochrones`)** :
-   - `make build-valhalla-isochrones toi=brussels`
-   - Vérifier sur `data/in/valhalla_cache/90bd965b5ab4a51a/valhalla_isochrones_res9.parquet` :
-     - Temps d'exécution total **`< 2.5 min` (`< 150 s`)** ;
-     - Empreinte disque ZSTD compacte (**`~25–45 MB`**) ;
-     - Validation `ParquetContractValidator` (`0` violation `[GLOBAL-ARC-36, 43, 45, 50]`), `parquet_metadata()` confirmant compression `ZSTD` et `row_group_size <= 100000` ;
-     - Couverture `transit` (`multimodal` GTFS) nettement supérieure à `pedestrian` (`[REG-VAL-10]`, attendu `~10x–15x`) ;
-     - `cache_manifest.json` à jour contenant à la fois les 3 tables `OM-C1` intactes et `"valhalla_isochrones_res9"`.
-3. **Rejeu Iso-Périmètre & Comparaison Anti-Régression (`core/` touché)** :
+2. **Dry-Benchmark Plans SQL (`[META-DRY-BENCHMARK]`, `0 CROSS_PRODUCT`)** :
+   - `make sql-probe stage=all sample_blocks=5`
+3. **Rejeu Complet Iso-Périmètre Bruxelles (`< 195 s` avec cache chaud `OM-C1`)** :
    - `make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`
+4. **Inspection Forensique & Comparaison Anti-Régression (`[META-TELEMETRY-FIRST]`)** :
    - `make capsule-inspect run=<new_run_id> compare=ISO_20261122T160440_2026-10-21.0_brussels_brussels`
-   - Critère bloquant : **`Delta_Rows = +0`** sur les `20/20` étapes.
-4. **Rapport Structuré Obligatoire** :
-   - Rédiger **`tmp/audit_report_om_c2_valhalla_isochrones_offline_res9.md`** contenant : la table des fichiers créés/modifiés (`[SCOPE | ACTION]`), le statut `4/4 OK` de `make check-q` (`0 OVER`, `0 NEAR`), les métriques réelles de `make build-valhalla-isochrones toi=brussels` (durée, taille ZSTD, nombre de lignes/origines/cibles moyennes par mode, ratio `transit / pedestrian`, validation `parquet_metadata()`), le résultat du rejeu iso-périmètre (`Delta_Rows = +0`), et les contraintes capitalisées dans `docs/v1.59/yaml/specs/`.
-
+   - Vérifier sur `<new_run_id>/52_build_wide_feature_table_res12/reports/` (`01_report_wide_res12_monotonicity_and_coverage.txt` et `audit_wide_features_coverage.parquet`) :
+     - `monotonicity_violations = 0` (`5m <= 10m <= 15m <= 20m <= 30m`) et `DEAD_ZERO_COL = 0 (none)` ;
+     - Disparition de la censure K-NN et des inversions modales (`a15 > w15`, `max_count` libérés sur `poi_food_and_beverage_store__grocery_store`, `poi_pharmacy_and_drug_store__pharmacy`, `poi_hospital__hospital`, `macro_cat_public_transit`, `macro_cat_grocery`, `macro_cat_education`) ;
+   - Vérifier sur `<new_run_id>/35_route_valhalla_sparse_res11/reports/01_report_valhalla_sparse_and_shortcircuits.txt` : baisse de `Post_Valhalla_Rejected_Pct` et `0` requête HTTP sur cache chaud ;
+   - Vérifier sur `<new_run_id>/38_compute_tt_matrix_res12/reports/01_report_centrality_kpis_and_barrier_anomalies.txt` : `266,702` aimants, `75` KPIs intacts, `violating_magnets = 0`, `dead_null_kpis = 0` ;
+   - Vérifier durée totale `make etl` Bruxelles **`< 195 s`** (`Spill_MB = 0.0` sur Stages `35..52`).
+5. **Rapport Final Structuré** :
+   - Persister **`tmp/audit_report_om_c3_bascule_stage52_et_prefiltre_stage35.md`** (avec comparatif chiffré Avant/Après Stage 35/37/38/52, table des fichiers créés/modifiés, statut `4/4 OK` de `make check-q`, `make sql-probe`, `make capsule-inspect compare=...`, et contraintes capitalisées en SSOT).
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 
 ================================================================================
-🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — OM 93, OM 91, OM 92, OM 99, OM 98, OM 07, OM 06, OM 11, OM 05, OM 02, OM 12, OM 10, LOT 19, LOT 18, LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — OM 94, OM 93, OM 91, OM 92, OM 99, OM 98, OM 07, OM 06, OM 11, OM 05, OM 02, OM 12, OM 10, LOT 19, LOT 18, LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
 ================================================================================
 Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes et le contrôle QA global (`4/4 OK`) :
 
 | OM | Périmètre | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Livrable de Clôture |
 | :--- | :--- | :--- | :--- | :--- |
+| **`om_c3_bascule_stage52_et_prefiltre_stage35`** | `core/utils/execution/exec_valhalla_isochrone_mask.py` (CREATE) + `core/utils/execution/{__init__,exec_valhalla_cache_sql}.py` + `core/utils/utils_execution.py` + `config/ini/{build_wide_feature_table_res12,route_valhalla_sparse_res11,backprop_tt_edges_res12}.ini` + `config/csv/routing_tuples_cfg.csv` + `core/sql/build_wide_feature_table_res12/{04_prepare_res9_targets,05_res9_isochrone_reachability}.sql` (CREATE) + `core/mixins/build_wide_feature_table_res12/{mixin_wide_res12_tuples,mixin_wide_res12_matrix}.py` + `core/logic_build_wide_feature_table_res12.py` + `executors/exec_build_wide_feature_table_res12.py` + `core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql` + `core/logic_route_valhalla_sparse_res11.py` + `executors/exec_route_valhalla_sparse_res11.py` + `core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql` + `core/logic_backprop_tt_edges_res12.py` + `executors/exec_backprop_tt_edges_res12.py` + `tools/sql_probe.py` + `docs/v1.59/yaml/specs/reg/REG_VAL_{05,07,09,10,12}.yaml` + `REG_WIDE_01.yaml` + `docs/v1.59/yaml/pipeline/{build_wide_feature_table_res12,route_valhalla_sparse_res11,backprop_tt_edges_res12}.yaml` + `docs/guides/{17,18,21}_*.md` + `tests/mock_config/__init__.py` + `tests/reg/{valhalla/test_REG_VAL_{05,07,09},wide_tables/test_REG_WIDE_01}_*.py` | `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T160440_2026-10-21.0_brussels_brussels && make budget && make check-q` | `make test k="REG_WIDE_01 or REG_WIDE_02 or REG_VAL_05 or REG_VAL_07 or REG_VAL_09 or REG_VAL_10 or REG_VAL_11 or REG_VAL_12 or GLOBAL_ARC_14 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or GLOBAL_ARC_45 or GLOBAL_ARC_51"` | `make sql-probe stage=all sample_blocks=5` (`0 CROSS_PRODUCT`) + Rejeu iso-périmètre (`make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`, `< 195 s`, `0` violation monotonie, `DEAD_ZERO_COL=0`, zéro censure K-NN / inversion `a15 < w15`) + `make capsule-inspect run=<new_run_id> compare=ISO_20261122T160440_2026-10-21.0_brussels_brussels` (`Delta_Rows=+0` sur `00..34,36,38,52`) + `tmp/audit_report_om_c3_bascule_stage52_et_prefiltre_stage35.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`om_c2_valhalla_isochrones_offline_res9`** | `config/ini/01_global_routing_cube.ini` + `config/contracts/contract_valhalla_isochrones_res9.yaml` (CREATE) + `core/parquet_contracts.py` + `core/audit/utils_contract_validator.py` + `core/utils/execution/exec_valhalla_cache.py` + `tools/build_valhalla_isochrones.py` (CREATE) + `tools/mixins/build_valhalla_isochrones/{__init__,mixin_iso_origins,mixin_iso_fetcher,mixin_iso_exporter}.py` (CREATE) + `tools/mixins/audit_workspace/mixin_stray_scanner.py` + `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py` + `makefiles/02_datalake_valhalla.mk` + `makefiles/03_qa_release.mk` + `docs/v1.59/yaml/specs/reg/REG_VAL_12.yaml` (CREATE) + `docs/v1.59/yaml/specs/reg/REG_VAL_10.yaml` + `docs/v1.59/yaml/specs/reg/REG_VAL_11.yaml` + `docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md` + `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py` + `tests/reg/valhalla/test_REG_VAL_12_valhalla_isochrones_offline_res9.py` (CREATE) | `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T160440_2026-10-21.0_brussels_brussels && make budget && make check-q` | `make test k="REG_VAL_10 or REG_VAL_11 or REG_VAL_12 or GLOBAL_ARC_23 or GLOBAL_ARC_25 or GLOBAL_ARC_27 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or GLOBAL_ARC_45 or GLOBAL_ARC_48 or GLOBAL_ARC_50"` | `make build-valhalla-isochrones toi=brussels` (`< 2.5 min`, `~25–45 MB` ZSTD, `transit >> pedestrian`, `cache_manifest.json` OK) + Rejeu iso-périmètre (`make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl` + `Delta_Rows = +0` vs `ISO_20261122T160440_2026-10-21.0_brussels_brussels`) + `tmp/audit_report_om_c2_valhalla_isochrones_offline_res9.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`valhalla_incremental_cache`** | `config/contracts/contract_valhalla_cache.yaml` (CREATE) + `config/ini/01_global_routing_cube.ini` + `config/ini/route_valhalla_sparse_res11.ini` + `config/ini/probe_regional_macro_routes.ini` + `core/parquet_contracts.py` + `core/utils/execution/exec_batch_runner.py` + `core/utils/execution/exec_valhalla_cache.py` (CREATE) + `core/utils/execution/exec_valhalla_cache_sql.py` (CREATE) + `core/utils/execution/exec_valhalla_probe_cache.py` (CREATE) + `core/utils/execution/__init__.py` + `core/utils/utils_execution.py` + `core/logic_route_valhalla_sparse_res11.py` + `core/logic_probe_regional_macro_routes.py` + `core/mixins/probe_regional_macro_routes/mixin_macro_routes_audit.py` + `core/sql/route_valhalla_sparse_res11/01..02_*.sql` + `core/sql/probe_regional_macro_routes/01..02_*.sql` + `executors/exec_route_valhalla_sparse_res11.py` + `executors/exec_probe_regional_macro_routes.py` + `makefiles/02_datalake_valhalla.mk` + `tools/build_transit_baseline.py` + `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py` + `docs/v1.59/yaml/specs/reg/REG_VAL_11.yaml` (CREATE) + `docs/v1.59/yaml/pipeline/route_valhalla_sparse_res11.yaml` + `docs/v1.59/yaml/pipeline/probe_regional_macro_routes.yaml` + `tests/mock_config/__init__.py` + `tests/base_test.py` + `tests/reg/valhalla/test_REG_VAL_11_valhalla_incremental_cache.py` (CREATE) | `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T125530_2026-10-21.0_brussels_brussels && make budget && make check-q` | `make test k="REG_VAL_05 or REG_VAL_06 or REG_VAL_09 or REG_VAL_10 or REG_VAL_11 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or GLOBAL_ARC_39 or GLOBAL_ARC_43 or GLOBAL_ARC_44 or GLOBAL_ARC_51"` | `make sql-probe stage=all sample_blocks=5` + Run 1 Froid (`make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl` + `Delta_Rows = +0` vs `ISO_20261122T125530_2026-10-21.0_brussels_brussels`) + Run 2 Chaud (`make etl`, `0` req HTTP, Stage 35 `< 8 s`, `Delta_Rows = +0`) + `tmp/audit_report_valhalla_incremental_cache.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`fix_agy_batch_models_and_effort`** | `Makefile` + `makefiles/01_pipeline_devex.mk` + `makefiles/03_qa_release.mk` + `config/nights_missions/00_defaults.yaml` + `meta_prompt.yaml` + `tools/agy_run.py` + `tools/batch_scheduler.py` + `tools/mixins/night_auditor/__init__.py` + `tools/mixins/night_auditor/mixin_night_contract.py` + `tools/mixins/night_auditor/mixin_night_settings.py` + `tools/mixins/night_auditor/mixin_night_batch_runs.py` + `tools/mixins/night_auditor/mixin_night_cli_runner.py` + `tools/mixins/night_auditor/mixin_night_pty_filter.py` + `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml` + `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` + `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` + `tests/tool/night_auditor/test_TOOL_DEVEX_04_high_thinking_settings.py` | `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T125530_2026-10-21.0_brussels_brussels && make budget && make check-q` | `make test k="TOOL_DEVEX_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `make budget` (`0 OVER`, `0 NEAR`) + `make capsule-inspect run=ISO_20261122T125530_2026-10-21.0_brussels_brussels compare=ISO_20261122T125530_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0`) + `tmp/audit_report_fix_agy_batch_models_and_effort.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |

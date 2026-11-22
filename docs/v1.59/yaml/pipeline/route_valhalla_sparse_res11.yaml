@@ -1,5 +1,5 @@
 # docs/v1.59/yaml/pipeline/route_valhalla_sparse_res11.yaml
-# VERSION ID: 09
+# VERSION ID: 10
 document:
   title: "GEO ETL Pipeline - Route Valhalla Sparse Res 11 & d=0 Short-Circuit"
   description: "Interrogation Dual-Valhalla Round-Robin (/sources_to_targets, strictement limité aux modes pedestrian, bicycle et auto car service_limits.multimodal.max_matrix_location_pairs = 0 dans Valhalla 3.5.1, et sécurisé en mode bicycle par le nettoyage post-compilation du bit kBicycleAccess 0x4004 sur les tuiles Niveau 3) sur le graphe creux H3 Résolution 11 avec cache incrémental Parquet ZSTD (edges_res11_cache.parquet, résolution par ANTI JOIN et negative caching -1) pilotée par quota_group_slug, walk_s_m, bike_s_m, tc_s_m, auto_s_m, knn_quota et knn_safety_margin de routing_tuples_cfg.csv (Niveaux 0, 1 et 2) avec jointure HASH sur tuiles entières (gx, gy), élagage modal euclidien à iso-précision (max_walk_euclid_m, max_bike_euclid_m, max_auto_euclid_m), mutualisation des lots block_res8 frères par parent h3_res7, pas dynamique eff_src_step, flush Parquet bufférisé (chunk_flush_min_rows) et court-circuit mathématique d=0 lorsque origin_res11 == target_res11 [REG-VAL-05] [REG-VAL-07] [REG-VAL-08] [REG-VAL-10] [REG-VAL-11] [GLOBAL-ARC-10] [GLOBAL-ARC-23] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-39] [GLOBAL-ARC-43] [GLOBAL-ARC-44] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
@@ -60,8 +60,17 @@ steps:
       - key: "route_valhalla_sparse_res11.use_valhalla_cache"
         tag: "[REG-VAL-11]"
         description: "Active le cache incrémental Parquet ZSTD edges_res11_cache.parquet (résolution delta par ANTI JOIN)."
+      - key: "route_valhalla_sparse_res11.use_isochrones_prefilter"
+        tag: "[REG-VAL-09]"
+        description: "Active le pré-filtre topologique anti-barrière SEMI/LEFT JOIN via valhalla_isochrones_res9.parquet avant le cache ANTI JOIN et le dispatch HTTP."
+      - key: "route_valhalla_sparse_res11.isochrone_prefilter_ring_k"
+        tag: "[REG-VAL-09]"
+        description: "Rayon H3 Res 9 (k=1 = 7 cellules) de dilatation des cibles target_res9 pour absorber la quantification cellulaire du pré-filtre."
+      - key: "route_valhalla_sparse_res11.valhalla_fetch_margin_cap"
+        tag: "[REG-VAL-07]"
+        description: "Plafond global (1) appliqué à knn_safety_margin via LEAST(knn_safety_margin, valhalla_fetch_margin_cap) dans 01_unify_targets_and_blocks.sql."
     data_flow:
-      read: "Origines H3 Res 11 (origins_res11.parquet), cibles 0D/1D/2D (31..34), référentiel routing_tuples_cfg.csv et cache incrémental edges_res11_cache.parquet."
+      read: "Origines H3 Res 11 (origins_res11.parquet), cibles 0D/1D/2D (31..34), référentiel routing_tuples_cfg.csv, masque offline valhalla_isochrones_res9.parquet et cache incrémental edges_res11_cache.parquet."
       write: "sparse_edges_res11.parquet, cache incrémental edges_res11_cache.parquet, reports/audit_valhalla_sparse_efficiency.parquet et reports/01_report_valhalla_sparse_and_shortcircuits.txt."
     tasks:
       - id: "1"

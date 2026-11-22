@@ -1,5 +1,5 @@
 # tests/mock_config/__init__.py
-# VERSION ID: 12
+# VERSION ID: 13
 
 from pathlib import Path
 from typing import Any, Dict
@@ -60,11 +60,15 @@ TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
         "valhalla_api_url": "http://localhost:8002",
         "valhalla_api_urls": ["http://localhost:8002", "http://localhost:8003"],
         "use_valhalla_cache": False,
+        "use_isochrones_prefilter": False,
     },
     "probe_regional_macro_routes": {
         "valhalla_api_url": "http://localhost:8002",
         "valhalla_api_urls": ["http://localhost:8002", "http://localhost:8003"],
         "use_valhalla_cache": False,
+    },
+    "build_wide_feature_table_res12": {
+        "use_isochrones_res9_mask": False,
     },
 }
 

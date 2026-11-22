@@ -1,5 +1,5 @@
 # tests/reg/valhalla/test_REG_VAL_07_knn_tuple_selection_and_no_shadowing.py
-# VERSION ID: 06
+# VERSION ID: 07
 
 import csv
 from pathlib import Path
@@ -27,9 +27,10 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
         nms_active = [r for r in rows if r["entity_role"] == "NMS_POLE"]
         assert len(s0_active) == 51 and len(nms_active) == 6
         assert all(r["enabled"].lower() == "true" and int(r["knn_quota"]) >= 1 and int(r["knn_safety_margin"]) in (0, 1) for r in (*s0_active, *nms_active))
-        assert sum(int(r["knn_quota"]) for r in s0_active) == 86 and sum(int(r["knn_quota"]) + int(r["knn_safety_margin"]) for r in s0_active) == 117
+        assert sum(int(r["knn_quota"]) for r in s0_active) == 86 and sum(int(r["knn_quota"]) + int(r["knn_safety_margin"]) for r in s0_active) == 101
         grp_quotas = {r["quota_group_slug"]: (int(r["knn_quota"]), int(r["knn_safety_margin"])) for r in s0_active}
-        assert len(grp_quotas) == 21 and sum(q for q, _ in grp_quotas.values()) == 35 and sum(q + m for q, m in grp_quotas.values()) == 47
+        assert len(grp_quotas) == 21 and sum(q for q, _ in grp_quotas.values()) == 35 and sum(q + m for q, m in grp_quotas.values()) == 41
+        assert int(self.config["route_valhalla_sparse_res11.valhalla_fetch_margin_cap"]) == 1
         for k in ("route_valhalla_sparse_res11.max_local_targets", "probe_regional_macro_routes.max_macro_targets", "probe_regional_macro_routes.macro_max_per_cat"):
             assert k not in self.config
 

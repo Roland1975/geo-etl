@@ -1,5 +1,5 @@
 # core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -95,15 +95,16 @@ class WideRes12TuplesMixin:
         s2 = (_WIDE12_SQL_DIR / "02_reachable_counts.sql").read_text(encoding="utf-8")
         self.conn.execute(
             self.render_sql(
-                s2,
-                magnet_features_expr=magnet_features_expr,
-                magnet_index_expr=magnet_index_expr,
-                origins_res11_expr=orig_s,
-                targets_0d_expr=t0d_s,
-                targets_1d_expr=t1d_s,
-                targets_2d_s1_expr=t2d_s1,
-                targets_2d_sn_expr=t2d_sn,
-                elected_poles_expr=epoles_s,
+                s2, magnet_features_expr=magnet_features_expr, magnet_index_expr=magnet_index_expr,
+                origins_res11_expr=orig_s, targets_0d_expr=t0d_s, targets_1d_expr=t1d_s,
+                targets_2d_s1_expr=t2d_s1, targets_2d_sn_expr=t2d_sn, elected_poles_expr=epoles_s,
+            )
+        )
+        s4 = (_WIDE12_SQL_DIR / "04_prepare_res9_targets.sql").read_text(encoding="utf-8")
+        self.conn.execute(
+            self.render_sql(
+                s4, magnet_features_expr=magnet_features_expr, targets_0d_expr=t0d_s, targets_1d_expr=t1d_s,
+                targets_2d_s1_expr=t2d_s1, targets_2d_sn_expr=t2d_sn, elected_poles_expr=epoles_s,
             )
         )
         q_meta = (

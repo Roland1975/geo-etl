@@ -1,5 +1,5 @@
 # docs/v1.59/yaml/pipeline/backprop_tt_edges_res12.yaml
-# VERSION ID: 05
+# VERSION ID: 06
 document:
   title: "GEO ETL Pipeline - Backpropagate H3 Res 12 Travel-Time Edges Graph"
   description: "Rétro-propagation analytique vectorielle 100 % SQL/DuckDB (zéro UNNEST) depuis les ancres res11/res9 vers chaque aimant h3_res12 intégrant om.d_orig_offset_m, t.min_tgt_offset_m, la pénalité directionnelle oneway_detour_factor (appliquée uniquement à om.d_orig_offset_m sous le prédicat exact e.mode = 'auto' AND COALESCE(om.flow_direction, 'TWOWAY') IN ('ONEWAY_FWD', 'ONEWAY_REV'), avec 1.0x sur pedestrian, bicycle, transit et sur t.min_tgt_offset_m), la synthèse SQL transitoire du mode transit (avant l'arrivée des isochrones GTFS Res 9 offline) et le filtrage K-NN par quota_group_slug [REG-VAL-05] [REG-VAL-07] [REG-VAL-08] [REG-VAL-10] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
@@ -42,6 +42,9 @@ steps:
       - key: "backprop_tt_edges_res12.max_edge_tt_sec"
         tag: "[REG-VAL-05]"
         description: "Plafond global de temps de parcours (1800 s) des arcs rétro-propagés en H3 Res 12."
+      - key: "backprop_tt_edges_res12.enable_transit_synthesis"
+        tag: "[REG-VAL-05]"
+        description: "Active la synthèse SQL du mode transit dans res12_tt_edges (dédiée aux 75 KPIs continus Stage 38 et au repli Stage 52 [REG-VAL-10])."
       - key: "backprop_tt_edges_res12.export_ascii_reports"
         tag: "[REG-VAL-05]"
         description: "Active la génération du rapport d'audit Parquet-First et ASCII dans reports/."

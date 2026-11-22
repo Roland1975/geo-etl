@@ -1,5 +1,5 @@
 # docs/guides/18_retropropagation_res12_et_plafonds.md
-# VERSION ID: 02
+# VERSION ID: 03
 
 # Guide 18 — Étape `37` (`backprop_tt_edges_res12`) : Rétro-Propagation Vectorisée `Res 11 / Res 9 -> Res 12`, Pénalité `ONEWAY` Exclusivement `auto`, Synthèse `transit` & Re-Classement K-NN
 
@@ -55,10 +55,10 @@ $$d_{\text{net}, 12}(o_{12}, t_{12}, m) = \max\!\Big(0,\; d_{\text{net}, 11}(o_{
 
 ---
 
-## 3. Synthèse Vectorisée du Mode `transit` (Modèle Transitoire pré-`OM-C2`/`OM-C3`) & Rôle de `walk_max_s` vs `tc_max_s` (`[REG-VAL-10]`)
+## 3. Synthèse Vectorisée du Mode `transit` Isolée (`enable_transit_synthesis = True`, Dédiée à Stage 38) & Rôle de `walk_max_s` vs `tc_max_s` (`[REG-VAL-05]`, `[REG-VAL-10]`)
 
-### 3.1. Le Chaînage Cinématique `Étape 35` $\to$ `Étape 37` entre `walk_max_s` et `tc_max_s`
-Dans Valhalla `3.5.1`, `service_limits.multimodal.max_matrix_location_pairs = 0` interdit le calcul matriciel multimodal massif via `/sources_to_targets` (`[REG-VAL-10]`). En attendant l'intégration des isochrones GTFS `H3 Res 9` offline (`OM-C2`/`OM-C3`), la CTE `transit_synth` joue le rôle de **modèle analytique transitoire** en SQL vectorisé à l'étape `37` :
+### 3.1. Le Chaînage Cinématique `Étape 35` $\to$ `Étape 37` et la Bascule `enable_transit_synthesis`
+Dans Valhalla `3.5.1`, `service_limits.multimodal.max_matrix_location_pairs = 0` interdit le calcul matriciel multimodal massif via `/sources_to_targets` (`[REG-VAL-10]`). Depuis `OM-C3`, **Stage 52** consomme nativement le vrai mode `transit` GTFS depuis `valhalla_isochrones_res9.parquet`, tandis que la CTE `transit_synth` de Stage 37 est proprement isolée derrière la bascule INI **`backprop_tt_edges_res12.enable_transit_synthesis = True`** (`WHERE {enable_transit_synthesis_sql} AND ...` dans `02_backprop_res12_edges.sql`) afin de rester dédiée aux `75` KPIs continus de **Stage 38** (`tt1_*_transit_s`, `modal_tc_vs_auto_*`), à `WideTableQueryEngine` et au repli automatique de Stage 52 si le masque offline est absent :
 1. **En étape `35` (`route_valhalla_sparse_res11`)** : toute cible ayant `tc_max_s > 0` (même si son budget piéton `walk_max_s` vaut `0`, comme `nms_n3_urban_core_hub`, `poi_government_office__town_hall` ou `poi_education__secondary_school`) est routée en mode `pedestrian` avec un plafond d'acceptation élargi à **`GREATEST(u.walk_max_s, u.tc_max_s)`** (`02_finalize_sparse_edges.sql`). Cela garantit que la distance réseau exacte `network_dist_m` et le temps de marche directe sont disponibles dans `sparse_edges_res11.parquet` ;
 2. **En étape `37` (`backprop_tt_edges_res12`)** :
    - La CTE **`base_res12`** applique le filtre strict **`WHERE (e.mode = 'pedestrian' AND t.walk_max_s > 0) OR (e.mode = 'bicycle' AND t.bike_max_s > 0) OR (e.mode = 'auto' AND t.auto_max_s > 0)`** : une cible dont `walk_max_s = 0` et `tc_max_s = 1800` voit son arête `pedestrian` temporaire **automatiquement éteinte** dans `base_res12` ;
@@ -73,7 +73,7 @@ $$tt_{\text{walk}, 12}(o_{12}, t_{12}) = tt_{11}(o_{11}, t_{11}, \texttt{walk}) 
 
 $$tt_{\text{transit}}(o_{12}, t_{12}) = \min\!\left(32000,\; tt_{\text{walk}, 12}(o_{12}, t_{12}),\; tt_{\text{walk\_tram/rail}}(o_{12}) + 180 + \text{ROUND}\!\left(\frac{d_{\text{net}, 12}}{6.5}\right),\; tt_{\text{walk\_bus}}(o_{12}) + 180 + \text{ROUND}\!\left(\frac{d_{\text{net}, 12}}{4.8}\right)\right)$$
 
-Prendre la borne inférieure avec $tt_{\text{walk}, 12}(o_{12}, t_{12})$ garantit l'invariant ergonomique fondamental du transport urbain ($tt_{\text{transit}} \le tt_{\text{walk}}$ sur les trajets très courts $< 300\text{ m}$). À horizon `OM-C2`/`OM-C3`, ce modèle analytique transitoire sera complété ou remplacé pour les horizons régionaux par les isochrones multimodaux GTFS offline au grain `H3 Res 9` (exploitant le graphe Niveau `3` et `max_contours = 4` `[REG-VAL-10]`).
+Prendre la borne inférieure avec $tt_{\text{walk}, 12}(o_{12}, t_{12})$ garantit l'invariant ergonomique fondamental du transport urbain ($tt_{\text{transit}} \le tt_{\text{walk}}$ sur les trajets très courts $< 300\text{ m}$). La bascule `enable_transit_synthesis = False` permet de désactiver cette synthèse en test ou lorsque seule la chaîne routière pure (`pedestrian`, `bicycle`, `auto`) est requise.
 
 ---
 

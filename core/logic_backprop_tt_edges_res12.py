@@ -1,5 +1,5 @@
 # core/logic_backprop_tt_edges_res12.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -84,6 +84,7 @@ class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
         bus_mps = float(self.config["backprop_tt_edges_res12.transit_bus_speed_mps"])
         cfg_max_edge = int(self.config["backprop_tt_edges_res12.max_edge_tt_sec"])
         max_edge_sec = max([cfg_max_edge] + [int(p["contour"]) * 60 for p in self.config["global.routing_profiles"]])
+        enable_tc_sql = "TRUE" if bool(self.config["backprop_tt_edges_res12.enable_transit_synthesis"]) else "FALSE"
 
         s1 = (_BACKPROP_SQL_DIR / "01_prepare_backprop_targets.sql").read_text(encoding="utf-8")
         self.conn.execute(
@@ -117,6 +118,7 @@ class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
                 transit_tram_rail_speed_mps=tram_mps,
                 transit_bus_speed_mps=bus_mps,
                 max_edge_tt_sec=max_edge_sec,
+                enable_transit_synthesis_sql=enable_tc_sql,
                 out_edges_table=out_edges_table,
             )
         )

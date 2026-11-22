@@ -1,5 +1,5 @@
 # docs/v1.59/yaml/pipeline/build_wide_feature_table_res12.yaml
-# VERSION ID: 09
+# VERSION ID: 10
 document:
   title: "GEO ETL Pipeline - Build Dual Wide Feature Tables H3 Res 12 (Boolean & Count)"
   description: "Assemblage vectoriel NumPy/PyArrow Zero-Copy des deux tables larges H3 Résolution 12 (wide_feature_bool_res12 & wide_feature_count_res12) piloté par wide_isochrone_tuples_cfg.csv (795 tuples en bijection 1:1 avec routing_tuples_cfg.csv, 100 % des 375 tuples actifs rattachés à 9 macro_feature_group canoniques) sur 4 modes (pedestrian, bicycle, transit, auto) avec séparation stricte entre présences locales physiques (tmp_wide12_local_entities) et cibles d'isochrones routées/diffuses (tmp_wide12_entity_res12_targets pondérée par entity_count_in_ring3 sur nms_*), garantie DEAD_ZERO_COL=0 et déduplication DISTINCT_ENTITY_ID [REG-WIDE-01] [REG-WIDE-02] [REG-VAL-08] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
@@ -23,12 +23,15 @@ steps:
         description: "Seuil minimal d'empreinte cellulaire H3 Res 9 (2.0 %) pour retenir un tuple individuel (hors override 0.0 et macro_feature_group)."
       - key: "build_wide_feature_table_res12.z_order_window_size"
         tag: "[REG-WIDE-01]"
-        description: "Taille de fenêtre Z-Order (5000 aimants Res 12) évaluée par lot dans 03_window_reachability.sql."
+        description: "Taille de fenêtre Z-Order (25000 aimants Res 12) évaluée par lot en repli dans 03_window_reachability.sql."
+      - key: "build_wide_feature_table_res12.use_isochrones_res9_mask"
+        tag: "[REG-VAL-12]"
+        description: "Active le comptage K=inf et vrai transit GTFS via le masque offline valhalla_isochrones_res9.parquet (04_prepare_res9_targets.sql + 05_res9_isochrone_reachability.sql) avec repli sûr automatique vers res12_tt_edges."
       - key: "build_wide_feature_table_res12.export_ascii_reports"
         tag: "[TOOL-AUDIT-00]"
         description: "Active la génération de audit_wide_features_coverage.parquet et 01_report_wide_res12_monotonicity_and_coverage.txt."
     data_flow:
-      read: "super_magnet_index.parquet (21), super_magnet_features.parquet (19), origins_res11.parquet (30), elected_nms_poles_res11.parquet (25), targets (31..34) et res12_tt_edges.parquet (37)."
+      read: "super_magnet_index.parquet (21), super_magnet_features.parquet (19), origins_res11.parquet (30), elected_nms_poles_res11.parquet (25), targets (31..34), masque offline valhalla_isochrones_res9.parquet et res12_tt_edges.parquet (37, repli)."
       write: "wide_feature_bool_res12.parquet, wide_feature_count_res12.parquet et reports/01_report_wide_res12_monotonicity_and_coverage.txt dans data/runs/ISO_XXXXXX/52_build_wide_feature_table_res12/."
     tasks:
       - id: "1"

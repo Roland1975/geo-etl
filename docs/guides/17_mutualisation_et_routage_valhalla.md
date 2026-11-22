@@ -1,5 +1,5 @@
 # docs/guides/17_mutualisation_et_routage_valhalla.md
-# VERSION ID: 02
+# VERSION ID: 03
 
 # Guide 17 — Étapes `35` (`route_valhalla_sparse_res11`) & `36` (`probe_regional_macro_routes`) : Double Déduplication Anti-Shadowing, Mutualisation `(h3_res7, mode)`, Dual-Valhalla `/sources_to_targets` & Sondes Multimodales GTFS `Res 9`
 
@@ -125,8 +125,9 @@ $$tt_{\text{tc\_s}}(r_9) = \text{ROUND}\!\left(\min\!\left(tt_{\text{walk\_tram\
 
 ---
 
-## 5. Perspectives Architecturales : Vers le Routage Hybride & Isochrones GTFS Offline (`OM-C1..C3`)
+## 5. Architecture Hybride `OM-C1..C3` : Cache Incrémental, Pré-Filtre Topologique Anti-Barrière Stage 35 & Quotas Découplés (`[REG-VAL-07]`, `[REG-VAL-09]`, `[REG-VAL-11]`, `[REG-VAL-12]`)
 
-Afin de préparer le passage à l'échelle nationale (`dataset = belgium`) tout en remplaçant la synthèse analytique TC de l'étape `37` par de vrais horaires GTFS, la feuille de route `OM-C1..C3` s'appuie sur deux briques complémentaires (détaillées dans le [Guide 24](docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md)) :
-1. **Cache incrémental Parquet `Res 11` (`OM-C1`)** : persistance d'un cache d'arêtes indexé par clé composite `(origin_res11, target_res11, mode)` et invalidé automatiquement par empreinte cryptographique des sources OSM/GTFS, permettant d'éviter le recalcul des matrices Valhalla inchangées d'un run à l'autre ;
-2. **Masque d'isochrones multimodaux GTFS offline au grain `H3 Res 9` (`OM-C2`/`OM-C3`)** : exploitation de la limite native `service_limits.isochrone.max_contours = 4` de Valhalla `3.5.1` (`[REG-VAL-10]`) pour bundler `3` contours temporels (ex. `15`, `30`, `45 min`) en **`1` seule requête HTTP `POST /isochrone`** (`costing = "multimodal"`), produisant des enveloppes d'accessibilité TC réelles au grain `Res 9` sans saturer `/sources_to_targets`.
+L'architecture hybride `OM-C1..C3` (détaillée dans le [Guide 24](docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md)) combine trois optimisations complémentaires sans altérer la précision des 75 KPIs continus de Stage 38 :
+1. **Cache incrémental Parquet `Res 11` (`OM-C1`, `use_valhalla_cache = True`)** : persistance de `edges_res11_cache.parquet` indexé par `(origin_res11, target_res11, mode)` et invalidé par empreinte cryptographique `compute_valhalla_graph_fingerprint()`, avec résolution delta par `ANTI JOIN` et negative caching `-1` (`0` requête HTTP sur cache chaud) ;
+2. **Pré-filtre topologique anti-barrière `SEMI/LEFT JOIN` (`OM-C3`, `use_isochrones_prefilter = True`, `isochrone_prefilter_ring_k = 1`)** : via `core/utils/execution/exec_valhalla_isochrone_mask.py` (`apply_sparse_isochrone_prefilter`), les `~4,500` cellules `target_res9` uniques de `tmp_unique_target_anchors_res11` sont dilatées par `grid_disk(target_res9, 1)` (`expand_h3_grid_rings_to_flat_arrow_table`, zéro `UNNEST` `[GLOBAL-ARC-45]`) puis confrontées au masque offline `valhalla_isochrones_res9.parquet` **avant** le `ANTI JOIN` cache et le dispatch HTTP. Deux garde-fous sont appliqués : (a) repli sûr sans filtrage pour toute origine hors couverture `[REG-VAL-10]`, (b) continuité `transit <= 30m` pour `pedestrian` lorsque `tc_max_s > 900` `[REG-VAL-05]` ;
+3. **Découplage des marges K-NN (`valhalla_fetch_margin_cap = 1`)** : Stage 52 étant désormais libéré de la censure K-NN via le masque `Res 9` (`K = ∞`), `knn_safety_margin` est ramené de `1 -> 0` sur `6` groupes (`16` tuples) dans `routing_tuples_cfg.csv` (`STRATUM_0_DISCRETE_POLE` : `86 (+15) = 101` sur les tuples, `35 (+6) = 41` sur les groupes, 100 % compatible cache chaud) et plafonné globalement par `LEAST(knn_safety_margin, {valhalla_fetch_margin_cap})` dans `01_unify_targets_and_blocks.sql`.

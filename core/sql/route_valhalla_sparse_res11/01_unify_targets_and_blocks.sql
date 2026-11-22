@@ -1,9 +1,10 @@
 -- core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql
--- VERSION ID: 09
+-- VERSION ID: 10
 -- [REG-VAL-05], [REG-VAL-07], [REG-VAL-08], [REG-VAL-09], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-51] 1NF target unification (31..34), quota_group_slug mutualization & d=0 short-circuits.
 
 CREATE OR REPLACE TEMP TABLE tmp_sparse_origins AS
-SELECT o.origin_res11::BIGINT AS origin_res11, COALESCE(NULLIF(o.h3_res8, 0), h3_to_parent_macro(o.origin_res11, 8))::BIGINT AS block_res8,
+SELECT o.origin_res11::BIGINT AS origin_res11, COALESCE(NULLIF(o.h3_res9, 0), h3_to_parent_macro(o.origin_res11, 9))::BIGINT AS h3_res9,
+    COALESCE(NULLIF(o.h3_res8, 0), h3_to_parent_macro(o.origin_res11, 8))::BIGINT AS block_res8,
     o.x_3812::DOUBLE AS x_3812, o.y_3812::DOUBLE AS y_3812, o.lon::DOUBLE AS lon, o.lat::DOUBLE AS lat
 FROM {origins_res11_expr} o WHERE o.origin_res11 IS NOT NULL AND o.origin_res11 > 0;
 
@@ -72,7 +73,7 @@ UNION ALL SELECT * FROM raw_cands WHERE NOT is_single_anc QUALIFY row_number() O
 
 CREATE OR REPLACE TEMP TABLE tmp_sparse_block_tgts_flat AS
 WITH dedup_grp_anchor AS (SELECT * FROM tmp_sparse_blk_knn_cands QUALIFY row_number() OVER (PARTITION BY block_res8, quota_group_slug, target_res11 ORDER BY d2 ASC, entity_id ASC) = 1),
-knn_per_group AS (SELECT * FROM dedup_grp_anchor QUALIFY row_number() OVER (PARTITION BY block_res8, quota_group_slug ORDER BY d2 ASC, target_res11 ASC) <= knn_quota + knn_safety_margin)
+knn_per_group AS (SELECT * FROM dedup_grp_anchor QUALIFY row_number() OVER (PARTITION BY block_res8, quota_group_slug ORDER BY d2 ASC, target_res11 ASC) <= knn_quota + LEAST(knn_safety_margin, {valhalla_fetch_margin_cap}))
 SELECT block_res8::BIGINT AS block_res8, target_res11::BIGINT AS target_res11, FIRST(lon ORDER BY d2 ASC, target_res11 ASC, entity_id ASC)::DOUBLE AS lon, FIRST(lat ORDER BY d2 ASC, target_res11 ASC, entity_id ASC)::DOUBLE AS lat,
     BOOL_OR(elig_walk AND d2 <= {max_walk_d2})::BOOLEAN AS elig_walk, BOOL_OR(elig_bike AND d2 <= {max_bike_d2})::BOOLEAN AS elig_bike, BOOL_OR(elig_auto AND d2 <= {max_auto_d2})::BOOLEAN AS elig_auto
 FROM knn_per_group GROUP BY 1, 2

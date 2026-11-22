@@ -1,5 +1,5 @@
 -- core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql
--- VERSION ID: 05
+-- VERSION ID: 06
 -- [REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Vectorized Res 11/9 -> Res 12 backpropagation, auto-only ONEWAY penalty & transit synthesis.
 
 CREATE OR REPLACE TEMP TABLE tmp_bp_res11_edges AS
@@ -59,7 +59,7 @@ transit_synth AS (
     JOIN tmp_bp_res11_edges e ON om.origin_res11 = e.origin_res11
     JOIN tmp_bp_target_nodes t ON e.target_res11 = t.target_res11
     LEFT JOIN tmp_bp_origin_stop_access sa ON om.origin_res11 = sa.origin_res11
-    WHERE e.mode = 'pedestrian' AND t.tc_max_s > 0 AND om.h3_res12 IS NOT NULL AND om.h3_res12 > 0
+    WHERE {enable_transit_synthesis_sql} AND e.mode = 'pedestrian' AND t.tc_max_s > 0 AND om.h3_res12 IS NOT NULL AND om.h3_res12 > 0
 ),
 raw_res12 AS (
     SELECT origin_res12, target_res12, mode, travel_time_sec, network_dist_m FROM base_res12 WHERE mode_max_s > 0
