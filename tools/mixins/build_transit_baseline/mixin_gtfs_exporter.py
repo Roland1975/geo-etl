@@ -1,5 +1,5 @@
 # tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import logging
 from pathlib import Path
@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 class GtfsExporterMixin:
-    """[REG-GTFS-01], [REG-VAL-06] & [GLOBAL-ARC-27] Multi-operator GTFS Parquet extractor, baseline orchestrator and Valhalla multimodal health guard mixin."""
+    """[REG-GTFS-01], [REG-VAL-06], [REG-VAL-10] & [GLOBAL-ARC-27] Multi-operator GTFS Parquet extractor, baseline orchestrator and Valhalla multimodal health guard mixin."""
 
     @classmethod
     def check_valhalla_multimodal_health(

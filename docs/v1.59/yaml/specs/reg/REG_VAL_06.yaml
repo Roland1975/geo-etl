@@ -1,5 +1,5 @@
 # docs/v1.59/yaml/specs/reg/REG_VAL_06.yaml
-# VERSION ID: 02
+# VERSION ID: 03
 specifications:
   - id: "REG-VAL-06"
     perimeters:
@@ -9,6 +9,6 @@ specifications:
       - "backprop_tt_edges_res12"
       - "compute_tt_matrix_res12"
     title: "Wildcard-Free Tuple Slug Prefix Matching, 1D Axis Deduplication, Valhalla GTFS Health Guard & Multimodal Hub Probe Synthesis"
-    description: "Éradique le joker SQL '_' dans les comparaisons de tuple_slug via starts_with/ends_with/contains (empêchant poi_parking__parking de polluer cat_key='park'), déduplique highway_motorway_axis par QUALIFY row_number()=1 (étape 32), ajuste le seuil euclidien modal de PROBE_EXTREME_CIRCUITY_AND_ISLANDS (étape 35), impose le garde-fou bloquant check_valhalla_multimodal_health (make check-valhalla) vérifiant POST /transit_available (istransit=True) et POST /route (costing='multimodal', HTTP 200) sur valhalla et valhalla-2, et préserve tt_auto_hub_s tout en synthétisant tt_transit_hub_s si multimodal renvoie HTTP 400 (étape 36)."
-    implementation: "tools/build_transit_baseline.py, tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py, core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql, core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py, core/logic_probe_regional_macro_routes.py, core/sql/probe_regional_macro_routes/*.sql, core/sql/backprop_tt_edges_res12/01_prepare_backprop_targets.sql & core/sql/compute_tt_matrix_res12/01_targets_and_parents.sql"
+    description: "Éradique le joker SQL '_' dans les comparaisons de tuple_slug via starts_with/ends_with/contains (empêchant poi_parking__parking de polluer cat_key='park'), déduplique highway_motorway_axis par QUALIFY row_number()=1 (étape 32), ajuste le seuil euclidien modal de PROBE_EXTREME_CIRCUITY_AND_ISLANDS (étape 35), impose le garde-fou bloquant make check-valhalla (tools/build_transit_baseline.py --check-valhalla / --check-prereqs -> GtfsExporterMixin.check_valhalla_multimodal_health) vérifiant les prérequis disque OSM PBF & GTFS puis sondant en direct POST /transit_available (lat=50.8456, lon=4.3571, radius=5000, istransit=True) et POST /route (costing='multimodal', trip.summary.time > 0) sur valhalla et valhalla-2 (en lien direct avec les invariants de compilation GTFS Niveau 3 [REG-VAL-10]), et préserve tt_auto_hub_s tout en synthétisant tt_transit_hub_s si multimodal renvoie HTTP 400 (étape 36)."
+    implementation: "makefiles/02_datalake_valhalla.mk (check-valhalla, build-config), tools/build_transit_baseline.py (--check-valhalla, --check-prereqs), tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py (check_valhalla_multimodal_health), core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql, core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py, core/logic_probe_regional_macro_routes.py, core/sql/probe_regional_macro_routes/*.sql, core/sql/backprop_tt_edges_res12/01_prepare_backprop_targets.sql & core/sql/compute_tt_matrix_res12/01_targets_and_parents.sql"
     test_binding: "test_REG_VAL_06_slug_prefix_and_macro_fallback.py"

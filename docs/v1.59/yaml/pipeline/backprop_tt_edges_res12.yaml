@@ -1,8 +1,8 @@
 # docs/v1.59/yaml/pipeline/backprop_tt_edges_res12.yaml
-# VERSION ID: 04
+# VERSION ID: 05
 document:
   title: "GEO ETL Pipeline - Backpropagate H3 Res 12 Travel-Time Edges Graph"
-  description: "Rétro-propagation analytique vectorielle 100 % SQL/DuckDB (zéro UNNEST) depuis les ancres res11/res9 vers chaque aimant h3_res12 intégrant d_orig_offset_m, d_tgt_offset_m, la pénalité directionnelle oneway_detour_factor (appliquée exclusivement à mode = 'auto'), la synthèse du mode transit et le filtrage K-NN par quota_group_slug [REG-VAL-05] [REG-VAL-07] [REG-VAL-08] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
+  description: "Rétro-propagation analytique vectorielle 100 % SQL/DuckDB (zéro UNNEST) depuis les ancres res11/res9 vers chaque aimant h3_res12 intégrant om.d_orig_offset_m, t.min_tgt_offset_m, la pénalité directionnelle oneway_detour_factor (appliquée uniquement à om.d_orig_offset_m sous le prédicat exact e.mode = 'auto' AND COALESCE(om.flow_direction, 'TWOWAY') IN ('ONEWAY_FWD', 'ONEWAY_REV'), avec 1.0x sur pedestrian, bicycle, transit et sur t.min_tgt_offset_m), la synthèse SQL transitoire du mode transit (avant l'arrivée des isochrones GTFS Res 9 offline) et le filtrage K-NN par quota_group_slug [REG-VAL-05] [REG-VAL-07] [REG-VAL-08] [REG-VAL-10] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
 
 steps:
   - id: "backprop_tt_edges_res12"
@@ -20,7 +20,7 @@ steps:
         description: "Dépendances amont (prep_origins_res11, prep_targets_0d..2d, route_valhalla_sparse_res11, probe_regional_macro_routes)."
       - key: "backprop_tt_edges_res12.oneway_detour_factor"
         tag: "[REG-VAL-05]"
-        description: "Facteur multiplicatif de détour (1.35) appliqué à d_orig_offset_m sur les segments ONEWAY_FWD/ONEWAY_REV exclusivement pour mode = 'auto' (1.0 sur pedestrian, bicycle et transit)."
+        description: "Facteur multiplicatif de détour (1.35) appliqué uniquement à om.d_orig_offset_m sous le prédicat SQL exact e.mode = 'auto' AND COALESCE(om.flow_direction, 'TWOWAY') IN ('ONEWAY_FWD', 'ONEWAY_REV') (1.0x sur pedestrian, bicycle, transit et sur t.min_tgt_offset_m)."
       - key: "backprop_tt_edges_res12.offset_walk_speed_mps"
         tag: "[REG-VAL-05]"
         description: "Vitesse piétonne (1.33 m/s) appliquée aux offsets origine et cible."
@@ -55,4 +55,4 @@ steps:
           - "Backpropagate sparse_edges_res11 and macro_edges_res9 onto every H3 Res 12 magnet with directional ONEWAY detour factor and synthesize transit mode edges."
           - "Prune edges by group modal ceilings and (origin_res12, mode, quota_group_slug) K-NN rank, deduplicate by (origin_res12, target_res12, mode), and sort by Z-Order."
     business_logic: >
-      L'étape `backprop_tt_edges_res12` rétro-propage en 100 % SQL les temps de parcours `res11`/`res9` vers chaque aimant `h3_res12`, synthétise le mode `transit`, filtre par `(origin_res12, mode, quota_group_slug)` et exporte `37_backprop_tt_edges_res12/res12_tt_edges.parquet` trié par Z-Order [REG-VAL-05] [REG-VAL-07] [GLOBAL-ARC-45] [GLOBAL-ARC-50].
+      L'étape `backprop_tt_edges_res12` rétro-propage en 100 % SQL les temps de parcours `res11`/`res9` vers chaque aimant `h3_res12` en appliquant `oneway_detour_factor` uniquement à `om.d_orig_offset_m` sous le prédicat exact `e.mode = 'auto' AND COALESCE(om.flow_direction, 'TWOWAY') IN ('ONEWAY_FWD', 'ONEWAY_REV')` (`1.0x` sur `pedestrian`, `bicycle`, `transit` et sur `t.min_tgt_offset_m`), assure la synthèse SQL transitoire du mode `transit` avant l'arrivée des isochrones GTFS `Res 9` offline (`[REG-VAL-10]`), filtre par `(origin_res12, mode, quota_group_slug)` et exporte `37_backprop_tt_edges_res12/res12_tt_edges.parquet` trié par Z-Order [REG-VAL-05] [REG-VAL-07] [REG-VAL-10] [GLOBAL-ARC-45] [GLOBAL-ARC-50].

@@ -1,7 +1,7 @@
 # docs/v1.59/prompt_initio.txt
-# VERSION ID: 73
+# VERSION ID: 74
 ================================================================================
-[ META-PROMPT INITIO : OM 99 (`fix_valhalla_gtfs_transit_tiles`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v1.59/) ]
+[ META-PROMPT INITIO : OM 98 (`audit_lot12_et_consolidation_ssot_valhalla`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v1.59/) ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
 
@@ -10,189 +10,88 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 
-### ORDRE DE MISSION : OM 99 — RÉPARATION DE L'INTÉGRATION DES TUILES GTFS VALHALLA (`valhalla_tiles.tar`), GARDE-FOU BLOQUANT `make check-valhalla` (`[REG-VAL-06] [GLOBAL-ARC-27]`) & ÉRADICATION DE LA DOUBLE PÉNALITÉ `ONEWAY` (`[REG-VAL-05]`) (`fix_valhalla_gtfs_transit_tiles`)
+# ORDRE DE MISSION 98 — `audit_lot12_et_consolidation_ssot_valhalla` (`docs/v1.59/`)
+## Audit du Batch `ISO_20261122_113054_lot12` & Capitalisation SSOT Valhalla 3.5.1 / GTFS
 
-- **Objectif** : Exécuter le prérequis bloquant (`OM-P0`) de l'architecture hybride Scénario C définie dans `tmp/audit_report_etude_cache_valhalla_et_masque_isochrone.md` :
-  1. Corriger dans `makefiles/02_datalake_valhalla.mk` l'ordre de compilation Valhalla 3.5.1 afin que `build-transit` (`valhalla_ingest_transit && valhalla_convert_transit`) s'exécute **avant** `build-tiles` (`valhalla_build_tiles`, dont la sous-étape `transit` `TransitBuilder::Build` connecte `/custom_files/transit_tiles/3/.../*.gph` au graphe routier de niveau 2 et génère `/custom_files/valhalla_tiles/3/.../*.gph`), puis que `valhalla_build_extract` empaquette les `228` tuiles (`138` routières niveaux `0..2` + `90` transit niveau `3`) dans `valhalla_tiles.tar` servi par `valhalla` et `valhalla-2`.
-  2. Implémenter dans `tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py` + `tools/build_transit_baseline.py` et brancher dans `make check-valhalla` (`makefiles/02_datalake_valhalla.mk`) un garde-fou bloquant exécutant les sondes `POST /transit_available` (`lat=50.8456, lon=4.3571, radius=5000` -> `istransit == True`) et `POST /route` (`costing="multimodal"`, `date_time="2026-10-13T08:00"` -> `HTTP 200`, `trip.summary.time > 0`) sur les **deux** conteneurs (`valhalla` et `valhalla-2`), levant une exception explicite taguée `[REG-VAL-06] [GLOBAL-ARC-27]` en cas d'échec.
-  3. Éradiquer la double pénalité directionnelle `ONEWAY` (`1,25 × 1,35 = 1,6875x`) en supprimant `oneway_offset_penalty_factor` de `d_orig_offset_m` dans `core/sql/prep_origins_res11/01_origins_and_res12_map.sql` (distance euclidienne pure) et en appliquant `oneway_detour_factor = 1.35` **exclusivement** à `e.mode = 'auto'` dans `core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql` (`1.0` sur `pedestrian`, `bicycle` et `transit`).
-  4. Exécuter le rebuild effectif des tuiles Valhalla + archive `valhalla_tiles.tar`, redémarrer `valhalla` et `valhalla-2`, valider `make check-valhalla` et la sonde `/isochrone` `multimodal 45 min` (`> 380` cellules H3 Res 9), puis exécuter le rejeu complet `brussels` et `make capsule-inspect`.
+### 1. Contexte, Runs de Référence & Périmètre Iso-Run (`[TOOL-DEVEX-04]`)
+- **Objectif** : Auditer exhaustivement les 16 fichiers livrés au Lot 12 (`commit d169b6db`, OM `fix_valhalla_gtfs_transit_tiles`) et capitaliser durablement dans le SSOT (`docs/v1.59/yaml/specs/` et `docs/v1.59/yaml/pipeline/`) l'ensemble des contraintes internes découvertes sur **Valhalla 3.5.1**, son intégration GTFS multi-opérateurs (`stib`, `tec`, `delijn`, `sncb`), ses limites d'API (`/sources_to_targets`, `/route`, `/isochrone`, `/transit_available`) et la règle d'offset euclidien pur / pénalité `ONEWAY` unique, en vue des prochains lots (`OM-C1` cache Parquet, `OM-C2` isochrones `H3 Res 9` offline, `OM-C3` bascule Stage 52).
+- **Runs de référence (`<ref_run_id>`) & triplets `(release, dataset, toi)`** :
+  - `ISO_20261122T125530_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261122T125530_2026-10-21.0_brussels_brussels`) -> triplet `(release=2026-10-21.0, dataset=brussels, toi=brussels)`
+  - Inspection télémétrique préalable (`[META-TELEMETRY-FIRST]`) : `make capsule-inspect run=ISO_20261122T125530_2026-10-21.0_brussels_brussels`
+- **Rejeu iso-périmètre** :
+  - **Zéro code pipeline modifié (`core/`, `executors/`, `config/`)** -> **aucune relance ETL inutile** (validation par `make check-valhalla` + `make check-q` `4/4 OK`).
+  - *Clause conditionnelle obligatoire* : si un défaut bloquant découvert lors de l'audit des 16 fichiers du Lot 12 impose de modifier du code pipeline (`core/`, `executors/`, `config/`), exécuter impérativement le rejeu iso-périmètre :
+    `make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`
+    suivi de la comparaison anti-régression :
+    `make capsule-inspect run=<new_run_id> compare=ISO_20261122T125530_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0`).
+  - *En l'absence de relance ETL*, exécuter la vérification iso-capsule :
+    `make capsule-inspect run=ISO_20261122T125530_2026-10-21.0_brussels_brussels compare=ISO_20261122T125530_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0`).
 
----
+### 2. Plan d'Audit Exhaustif des 16 Fichiers du Lot 12 (`commit d169b6db`)
+Contrôler la cohérence, l'absence de régression et la dette documentaire résiduelle sur les 16 fichiers livrés au Lot 12 (en relisant `tmp/audit_report_fix_valhalla_gtfs_transit_tiles.md` et `tmp/audit_report_etude_cache_valhalla_et_masque_isochrone.md` §§ `1.2`, `3.3`, `5.1`) :
+1. **Chaîne Valhalla & GTFS** : `makefiles/02_datalake_valhalla.mk` (`81 L`), `tools/build_transit_baseline.py` (`63/250 L`), `tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py` (`168/250 L`, `def=3/4`).
+2. **Stage 30 (`prep_origins_res11`)** : `core/sql/prep_origins_res11/01_origins_and_res12_map.sql` (`80/120 L`), `core/logic_prep_origins_res11.py` (`121/350 L`), `executors/exec_prep_origins_res11.py` (`77/350 L`), `config/ini/prep_origins_res11.ini` (`23/140 L`), `config/contracts/contract_prep_origins_res11.yaml` (`70 L`), `docs/v1.59/yaml/pipeline/prep_origins_res11.yaml` (`34 L`).
+3. **Stage 37 (`backprop_tt_edges_res12`)** : `core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql` (`91/120 L`), `config/ini/backprop_tt_edges_res12.ini` (`41/140 L`), `docs/v1.59/yaml/pipeline/backprop_tt_edges_res12.yaml` (`58 L`).
+   - *Point de vigilance forensique vérifié* : le prédicat SQL effectif dans `02_backprop_res12_edges.sql` (lignes 33 & 37) est `e.mode = 'auto' AND COALESCE(om.flow_direction, 'TWOWAY') IN ('ONEWAY_FWD', 'ONEWAY_REV')` appliqué à `om.d_orig_offset_m` (`t.min_tgt_offset_m` non pénalisé ; `1.0x` sur `pedestrian`, `bicycle`, `transit`). Documenter exactement ce prédicat dans le SSOT (ne pas écrire `o.directionality` / `t.directionality` qui n'existent pas dans le schéma Parquet).
+4. **Specs & Tests** : `docs/v1.59/yaml/specs/reg/REG_VAL_05.yaml` (`19/45 L`), `docs/v1.59/yaml/specs/reg/REG_VAL_06.yaml` (`14/45 L`), `tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py` (`180/250 L`), `tests/reg/valhalla/test_REG_VAL_06_slug_prefix_and_macro_fallback.py` (`204/250 L`).
 
-#### 0. Runs de Référence, Rejeu Iso-Périmètre & Comparaison Anti-Régression (`[TOOL-DEVEX-04]`)
-1. **Run de référence (`<ref_run_id>`) & Triplet `(release, dataset, toi)`** :
-   - `<ref_run_id>` : `ISO_20261120T145903_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261120T145903_2026-10-21.0_brussels_brussels`)
-   - Triplet : `release=2026-10-21.0 dataset=brussels toi=brussels`
-   - Inspection forensique initiale (`[META-TELEMETRY-FIRST]`) :
-     ```bash
-     make capsule-inspect run=ISO_20261120T145903_2026-10-21.0_brussels_brussels
-     ```
-2. **Commande de rejeu iso-périmètre obligatoire (`agy-run`, code pipeline et graphe Valhalla modifiés)** :
-   ```bash
-   make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl
-   ```
-3. **Commande de comparaison anti-régression obligatoire (`agy-run`)** :
-   ```bash
-   make capsule-inspect run=<new_run_id> compare=ISO_20261120T145903_2026-10-21.0_brussels_brussels
-   ```
-   - Critère de validation : **`Delta_Rows = +0`** sur toutes les étapes d'entités, d'aimants, d'origines, de cibles, de routage Res 11/Res 9 (`30..36`), de matrice `38_compute_tt_matrix_res12` (`266 702` lignes) et de tables larges `52_build_wide_feature_table_res12` (`533 404` lignes), avec `Spill_F = 0` sur `STAGE_END` et bascule effective de `36_probe_regional_macro_routes` (`transit_hub_probes_res9.parquet`, `4 904` parents Res 9) sur de vraies réponses HTTP 200 `/route` `multimodal` GTFS.
+### 3. Capitalisation SSOT (`docs/v1.59/yaml/`) & Garde-Fou Unitaire (`[GLOBAL-ARC-30]`)
+Respecter strictement le schéma vérifié par `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py` :
+- **Clés obligatoires uniques** par spec YAML : `{id, perimeters, title, description, implementation, test_binding}` (interdiction de `business_logic`, `code_refs`, `test_refs` en clés YAML ; les références code et tests s'inscrivent dans `implementation` et `test_binding`).
+- **Plafond fractal strict** : `<= 45` lignes par fichier `docs/v1.59/yaml/specs/**/*.yaml` (`0 OVER`, `0 NEAR >= 85%`).
+- **Référencement bidirectionnel obligatoire (`unreferenced_specs == []`)** : le tag `[REG-VAL-10]` doit être référencé dans au moins un fichier scanné (`docs/v1.59/yaml/pipeline/*.yaml`, `tools/**/*.py`, `tests/**/*.py`).
 
----
+Fichiers à créer / enrichir in-place (en incrémentant `# VERSION ID: XX` sur chaque fichier modifié) :
+1. **`docs/v1.59/yaml/specs/reg/REG_VAL_06.yaml`** (`[SPEC | MODIFY]`, `14/45 L` -> `<= 25 L`) :
+   - Enrichir `description` et `implementation` pour expliciter les prérequis de `make check-valhalla` (`--check-valhalla` / `--check-prereqs`), le sondage `POST /transit_available` (`lat=50.8456, lon=4.3571, radius=5000`, `istransit=True`) + `POST /route` (`costing="multimodal"`, `trip.summary.time > 0`) sur `valhalla` et `valhalla-2`, et le renvoi croisé vers `[REG-VAL-10]`.
+2. **`docs/v1.59/yaml/specs/reg/REG_VAL_10.yaml`** (`[SPEC | CREATE]`, `# VERSION ID: 01`, `<= 25 L`) :
+   - `id: "REG-VAL-10"`
+   - `perimeters: ["route_valhalla_sparse_res11", "probe_regional_macro_routes", "backprop_tt_edges_res12", "build_wide_feature_table_res12"]`
+   - `title`: `"Valhalla 3.5.1 Internal Graph Compilation, GTFS Level-3 Linking & API Matrix/Isochrone Limits"`
+   - `description` (en français, précis et exhaustif) gravant les 4 invariants Valhalla 3.5.1 :
+     1. Ordre canonique de compilation `build-support -> build-transit -> build-tiles -> build-extract-transit` (`makefiles/02_datalake_valhalla.mk`) requis pour que `TransitBuilder` relie les `87` tuiles GTFS de Niveau 3 au graphe routier de Niveau 2 (`512 663` arêtes `kTransitConnection`, `225` tuiles empaquetées dans `/custom_files/valhalla_tiles.tar`).
+     2. Contournement du `SIGSEGV` (`exit 139`) de `TransitBuilder::Build` (Valhalla 3.5.1) lorsqu'un arrêt GTFS transfrontalier ou isolé (`stib`, `tec`, `delijn`, `sncb`) est à `> 500 m` d'une arête piétonne de Niveau 2 (`[WARN] Could not find connection point for in/egress`, patch binaire temporaire `/tmp/vbt` offset `2705487` saut `-4789` en `build-tiles`).
+     3. Nettoyage post-compilation du bit `kBicycleAccess` (`0x4004`) sur les arêtes de transit/connexion de Niveau 3 (`630 055` arêtes) afin d'éviter la corruption de `loki::Search` (`costing="bicycle"`, `opp_index = 127`) près des gares.
+     4. Limites d'API Valhalla 3.5.1 (`valhalla.json`) : `service_limits.multimodal.max_matrix_location_pairs = 0` (`POST /sources_to_targets` interdit en `multimodal`, seuls `/route` et `/isochrone` le supportent) et `service_limits.isochrone.max_contours = 4` (bundling natif de 3 contours en 1 requête HTTP pour les futurs lots `OM-C2`/`OM-C3`).
+   - `implementation`: `"makefiles/02_datalake_valhalla.mk, tools/build_transit_baseline.py, tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py, core/logic_route_valhalla_sparse_res11.py & core/logic_probe_regional_macro_routes.py"`
+   - `test_binding`: `"test_REG_VAL_10_valhalla_gtfs_invariants.py"`
+3. **`docs/v1.59/yaml/pipeline/prep_origins_res11.yaml`** (`[YAML | AUDIT]`, `34 L`) :
+   - Vérifier l'alignement intégral avec `config/ini/prep_origins_res11.ini` et `01_origins_and_res12_map.sql` (offset euclidien pur `1.0x`, `max_offset_alert_m = 80.0`, zéro `oneway_offset_penalty_factor`). Compléter si un détail manque.
+4. **`docs/v1.59/yaml/pipeline/route_valhalla_sparse_res11.yaml`** (`[YAML | MODIFY]`, `73 L`) :
+   - Ajouter `[REG-VAL-10]` dans `description` et `business_logic`, et documenter explicitement que `POST /sources_to_targets` ne supporte que `pedestrian`, `bicycle` et `auto` (`service_limits.multimodal.max_matrix_location_pairs = 0` dans Valhalla 3.5.1) et bénéficie du nettoyage `kBicycleAccess` (`0x4004`) sur les tuiles Niveau 3.
+5. **`docs/v1.59/yaml/pipeline/probe_regional_macro_routes.yaml`** (`[YAML | MODIFY]`, `70 L`) :
+   - Ajouter `[REG-VAL-06] [REG-VAL-10]` dans `description` et `business_logic`, et documenter la dépendance directe envers la compilation canonique Niveau 2/3 GTFS (`valhalla_tiles.tar`, `225` tuiles) pour les sondes `POST /route` (`costing="multimodal"`) et le repli SQL `[REG-VAL-06]`.
+6. **`docs/v1.59/yaml/pipeline/backprop_tt_edges_res12.yaml`** (`[YAML | MODIFY]`, `58 L`) :
+   - Préciser dans `description`, `ini_keys` (`oneway_detour_factor`) et `business_logic` le prédicat SQL exact : `e.mode = 'auto' AND COALESCE(om.flow_direction, 'TWOWAY') IN ('ONEWAY_FWD', 'ONEWAY_REV')` appliqué uniquement à `om.d_orig_offset_m` (`1.0x` sur `pedestrian`, `bicycle`, `transit` et sur `t.min_tgt_offset_m`), ainsi que le rôle transitoire de la synthèse SQL `transit` avant l'arrivée des isochrones GTFS `Res 9` (`[REG-VAL-10]`).
+7. **`tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py`** (`[TOOL | MODIFY]`, `168/250 L`, `def=3/4`) :
+   - Édition chirurgicale à iso-lignes : ajouter `[REG-VAL-10]` dans la docstring de `GtfsExporterMixin` (sans modifier la logique ni les signatures) afin de sceller la traçabilité bidirectionnelle Code <-> Spec.
+8. **`tests/reg/valhalla/test_REG_VAL_10_valhalla_gtfs_invariants.py`** (`[TEST | CREATE]`, `# VERSION ID: 01`, `<= 75 L`, `1 def test_*`, héritant de `BaseGeoETLTest`) :
+   - Test unitaire statique rapide vérifiant :
+     - l'ordre canonique `build-valhalla: build-support build-transit build-tiles build-extract-transit` dans `makefiles/02_datalake_valhalla.mk`,
+     - la présence du contournement `SIGSEGV` (`-4789`, `/tmp/vbt`) et du nettoyage `kBicycleAccess` (`0x4004`) dans `build-tiles`,
+     - le branchement de `check-valhalla` sur `tools/build_transit_baseline.py --check-valhalla`,
+     - l'existence, la syntaxe YAML, le plafond `<= 45 L` et les invariants clés de `docs/v1.59/yaml/specs/reg/REG_VAL_10.yaml` et `REG_VAL_06.yaml`.
 
-#### 1. Garde-Fous Forensiques & Budgets Fractals Pré-Vérifiés (`[META-BUDGET-PREFLIGHT]`)
-- **Respect strict de `[META-TELEMETRY-FIRST]`, `[META-NO-SAMPLES-TXT-SCAN]`, `[META-PARQUET-METADATA-ONLY]` et `[META-DRY-BENCHMARK]`** :
-  - Interroger `parquet_metadata()` sur `<idx>_<stage>/*.parquet` (zéro `SELECT *` ni `SUMMARIZE` sur les GeoParquet de production ; `SELECT *` autorisé sur `logs/telemetry_*.parquet` et `**/reports/audit_*.parquet`).
-  - Valider les plans SQL en lecture seule sous plafond `4GB` via :
-    ```bash
-    make sql-probe stage=prep_origins_res11 sample_blocks=5
-    make sql-probe stage=probe_regional_macro_routes sample_blocks=5
-    make sql-probe stage=backprop_tt_edges_res12 sample_blocks=5
-    ```
-- **Marges fractales vérifiées dans `tmp/repo_tree.txt` (`0 OVER`, `0 NEAR`)** :
-  - `makefiles/02_datalake_valhalla.mk` : `80 / -` -> cible `~88 L`
-  - `tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py` : `87 / 250 L | def=2/4` -> cible `~145 / 250 L | def=3/4`
-  - `tools/build_transit_baseline.py` : `45 / 250 L | def=1/-` -> cible `~62 / 250 L | def=1/-`
-  - `core/sql/prep_origins_res11/01_origins_and_res12_map.sql` : `81 / 120 L` -> cible `79 / 120 L`
-  - `core/logic_prep_origins_res11.py` : `123 / 350 L | def=4/-` -> cible `121 / 350 L | def=4/-`
-  - `executors/exec_prep_origins_res11.py` : `77 / 350 L | def=3/-` -> cible `77 / 350 L | def=3/-`
-  - `config/ini/prep_origins_res11.ini` : `25 / 140 L` -> cible `23 / 140 L`
-  - `docs/v1.59/yaml/pipeline/prep_origins_res11.yaml` : `37 / -` -> cible `34 L`
-  - `config/contracts/contract_prep_origins_res11.yaml` : `70 / -` -> cible `70 L`
-  - `core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql` : `91 / 120 L` -> cible `91 / 120 L`
-  - `config/ini/backprop_tt_edges_res12.ini` : `41 / 140 L` -> cible `41 / 140 L`
-  - `docs/v1.59/yaml/pipeline/backprop_tt_edges_res12.yaml` : `58 / -` -> cible `58 L`
-  - `docs/v1.59/yaml/specs/reg/REG_VAL_05.yaml` : `19 / 45 L` -> cible `19 / 45 L`
-  - `docs/v1.59/yaml/specs/reg/REG_VAL_06.yaml` : `14 / 45 L` -> cible `14 / 45 L`
-  - `tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py` : `172 / 250 L | def=1/1` -> cible `~190 / 250 L | def=1/1`
-  - `tests/reg/valhalla/test_REG_VAL_06_slug_prefix_and_macro_fallback.py` : `199 / 250 L | def=1/1` -> cible `~210 / 250 L | def=1/1`
-
----
-
-#### 2. Plan d'Intervention Chirurgical Fichier par Fichier
-
-##### A. Chaîne de Compilation Valhalla/GTFS & Garde-Fou `make check-valhalla` (`[REG-VAL-06] [GLOBAL-ARC-27]`)
-
-1. **`tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py` (`[FULL FILE | MODIFY]`, `# VERSION ID: 05`, `<= 155/250L`, `def=3/4`)** :
-   - Ajouter la méthode `@classmethod def check_valhalla_multimodal_health(cls: Any, config: Dict[str, Any], osm_pbf_path: Path = Path("data/in/osm/2026-09-09/belgium.osm.pbf"), check_http: bool = True) -> Dict[str, Any]:` (zéro `def` imbriqué, `cls: Any`).
-   - Étape 1 (prérequis fichiers) : vérifier que `osm_pbf_path.is_file()` et que `Path(str(config["global.gtfs_base_dir"])).is_dir()` existent ; sinon lever `FileNotFoundError(f"[REG-VAL-06] [GLOBAL-ARC-27] Missing Valhalla build prerequisite: pbf={osm_pbf_path} (exists={osm_pbf_path.is_file()}), gtfs={config['global.gtfs_base_dir']}")`. Si `not check_http`, retourner immédiatement `{"prereqs_ok": True, "endpoints": {}}`.
-   - Étape 2 (sondes HTTP live sur les **deux** conteneurs `valhalla` et `valhalla-2`) :
-     - Récupérer `api_urls = [str(u).rstrip("/") for u in config["probe_regional_macro_routes.valhalla_api_urls"]]`, `timeout_s = int(config["probe_regional_macro_routes.valhalla_timeout_sec"])`, `ref_d = str(config["global.transit_reference_date"]).strip().strip('"').strip("'")`, `ref_t = str(config["global.transit_reference_time"]).strip().strip('"').strip("'")`, et `dt_val = f"{ref_d}T{ref_t}"`.
-     - Pour chaque `api_url` dans `api_urls` :
-       1. Exécuter `POST {api_url}/transit_available` avec `json={"locations": [{"lat": 50.8456, "lon": 4.3571, "radius": 5000}]}` (`timeout=timeout_s`). Vérifier `r_avail.status_code == 200`, réponse JSON liste non vide et `bool(avail_data[0].get("istransit")) is True`. En cas d'erreur réseau, statut `!= 200` ou `istransit is False`, logguer et lever `RuntimeError(f"[REG-VAL-06] [GLOBAL-ARC-27] Valhalla /transit_available probe failed on {api_url}: istransit=False or invalid response (status={getattr(r_avail, 'status_code', 'ERR')}, body={avail_body})")`.
-       2. Exécuter `POST {api_url}/route` avec `json={"locations": [{"lat": 50.8456, "lon": 4.3571}, {"lat": 50.8126, "lon": 4.3547}], "costing": "multimodal", "date_time": {"type": 1, "value": dt_val}}` (`timeout=timeout_s`). Vérifier `r_route.status_code == 200` et `float(route_data.get("trip", {}).get("summary", {}).get("time", 0) or 0) > 0`. En cas d'échec (`status_code != 200` ou `time <= 0`), logguer et lever `RuntimeError(f"[REG-VAL-06] [GLOBAL-ARC-27] Valhalla multimodal /route probe failed on {api_url} at {dt_val} (status={getattr(r_route, 'status_code', 'ERR')}, body={route_body})")`.
-     - Retourner un dictionnaire récapitulatif `{"prereqs_ok": True, "date_time": dt_val, "endpoints": results_by_url}`.
-
-2. **`tools/build_transit_baseline.py` (`[FULL FILE | MODIFY]`, `# VERSION ID: 13`, `<= 70/250L`, `def=1/-`)** :
-   - Exporter `check_valhalla_multimodal_health = TransitBaselineTool.check_valhalla_multimodal_health` dans `__all__`.
-   - Dans `execute(self, config_override: Optional[Dict[str, Any]] = None, check_valhalla: bool = False, check_prereqs_only: bool = False) -> None:` (et dans `if __name__ == "__main__":` via `--check-valhalla` / `--check-prereqs`), appeler `self.check_valhalla_multimodal_health(active_cfg, check_http=not check_prereqs_only)` lorsque `--check-valhalla` ou `--check-prereqs` est passé, sinon `self.build_baseline(active_cfg)`.
-
-3. **`makefiles/02_datalake_valhalla.mk` (`[FULL FILE | MODIFY]`, `# VERSION ID: 06`, `<= 90L`)** :
-   - Dans `check-valhalla` : appeler `$(EXEC_PY) tools/build_transit_baseline.py --check-valhalla` pour vérifier les prérequis fichiers (OSM PBF + GTFS) **et** les sondes HTTP live (`POST /transit_available` + `POST /route` multimodal) sur `valhalla` et `valhalla-2`.
-   - Dans `build-config: prep-transit clean-valhalla` : vérifier les prérequis fichiers via `$(EXEC_PY) tools/build_transit_baseline.py --check-prereqs` avant de générer `/custom_files/valhalla.json`.
-   - Corriger l'ordre de construction pour que les tuiles transit soient générées dans `/custom_files/transit_tiles` **avant** que `valhalla_build_tiles` ne construise le graphe routier et n'exécute sa sous-étape `transit` (`TransitBuilder::Build`) :
-     - `build-support: build-config` (`[1/4] BUILDING ADMINS AND TIMEZONES...`)
-     - `build-transit` (`[2/4] INGESTING & CONVERTING GTFS TRANSIT DATA...` : `valhalla_ingest_transit -c /custom_files/valhalla.json && valhalla_convert_transit -c /custom_files/valhalla.json`)
-     - `build-tiles` (`[3/4] BUILDING ROAD ROUTING TILES & CONNECTING TRANSIT...` : nettoie `/custom_files/valhalla_tiles/*` et `/custom_files/valhalla_tiles.tar` sans toucher à `/custom_files/transit_tiles`, puis exécute `valhalla_build_tiles -c /custom_files/valhalla.json /osm/belgium.osm.pbf` qui connecte les `90` tuiles de `/custom_files/transit_tiles` au niveau 2 et écrit les tuiles de niveau 3 dans `/custom_files/valhalla_tiles/3/...`)
-     - `build-extract` et `build-extract-transit` (`[4/4] BUILDING VALHALLA EXTRACT TAR WITH ROAD & TRANSIT TILES...` : exécute `$(COMPOSE) run --rm -e build_tar=Force -e serve_tiles=False valhalla` pour empaqueter les `228` tuiles niveaux `0..3` dans `/custom_files/valhalla_tiles.tar`)
-     - `build-valhalla: build-support build-transit build-tiles build-extract-transit`
-     - `start-valhalla` : exécuter `$(COMPOSE) up -d --force-recreate valhalla valhalla-2` afin de garantir que les deux conteneurs rechargent la nouvelle archive `/custom_files/valhalla_tiles.tar`.
-
-##### B. Correction de la Double Pénalité `ONEWAY` (`[REG-VAL-05]`)
-
-1. **`core/sql/prep_origins_res11/01_origins_and_res12_map.sql` (`[FULL FILE | MODIFY]`, `-- VERSION ID: 02`, `79/120L`)** :
-   - Dans la requête `CREATE OR REPLACE TABLE {out_map_table}`, calculer `d_orig_offset_m` comme la distance euclidienne pure en mètres :
-     ```sql
-     ROUND(
-         SQRT((c.x_3812 - o.x_3812) * (c.x_3812 - o.x_3812) + (c.y_3812 - o.y_3812) * (c.y_3812 - o.y_3812)),
-         2
-     )::DOUBLE AS d_orig_offset_m
-     ```
-   - Supprimer `{oneway_offset_penalty_factor}` du fichier SQL.
-
-2. **`core/logic_prep_origins_res11.py` (`[FULL FILE | MODIFY]`, `# VERSION ID: 04`, `121/350L`) & `executors/exec_prep_origins_res11.py` (`[FULL FILE | MODIFY]`, `# VERSION ID: 04`, `77/350L`)** :
-   - Dans `core/logic_prep_origins_res11.py`, supprimer la lecture `self.config["prep_origins_res11.oneway_offset_penalty_factor"]` et le kwarg `oneway_offset_penalty_factor=penalty` passé à `self.render_sql(...)`.
-   - Dans `executors/exec_prep_origins_res11.py`, remplacer `self.require_config_keys("oneway_offset_penalty_factor", "max_offset_alert_m")` par `self.require_config_keys("max_offset_alert_m")`.
-
-3. **`config/ini/prep_origins_res11.ini` (`[FULL FILE | MODIFY]`, `; VERSION ID: 02`, `23/140L`), `docs/v1.59/yaml/pipeline/prep_origins_res11.yaml` (`[FULL FILE | MODIFY]`, `# VERSION ID: 02`, `34L`) & `config/contracts/contract_prep_origins_res11.yaml` (`[FULL FILE | MODIFY]`, `# VERSION ID: 02`, `70L`)** :
-   - Retirer `oneway_offset_penalty_factor` de `config/ini/prep_origins_res11.ini` et de `ini_keys` dans `docs/v1.59/yaml/pipeline/prep_origins_res11.yaml` (pour maintenir la synchronisation bidirectionnelle stricte testée par `test_GLOBAL_ARC_30_pipeline_ini_sync.py` et `collect_ssot_7layers_alignment_issues`).
-   - Mettre à jour la description dans `prep_origins_res11.yaml` et `contract_prep_origins_res11.yaml` pour documenter que `d_orig_offset_m` mesure la distance euclidienne pure (`EPSG:3812`) sans pénalité `ONEWAY` pré-appliquée.
-
-4. **`core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql` (`[FULL FILE | MODIFY]`, `-- VERSION ID: 05`, `91/120L`), `config/ini/backprop_tt_edges_res12.ini` (`[FULL FILE | MODIFY]`, `; VERSION ID: 02`, `41/140L`) & `docs/v1.59/yaml/pipeline/backprop_tt_edges_res12.yaml` (`[FULL FILE | MODIFY]`, `# VERSION ID: 04`, `58L`)** :
-   - Dans `02_backprop_res12_edges.sql` (lignes 33 et 37, CTE `base_res12`), remplacer `e.mode IN ('auto', 'bicycle')` par `e.mode = 'auto'` :
-     ```sql
-     LEAST(32000, GREATEST(0, e.travel_time_sec + CAST(ROUND(
-         (COALESCE(om.d_orig_offset_m, 0.0) * CASE WHEN e.mode = 'auto' AND COALESCE(om.flow_direction, 'TWOWAY') IN ('ONEWAY_FWD', 'ONEWAY_REV') THEN {oneway_detour_factor} ELSE 1.0 END + t.min_tgt_offset_m)
-         / CASE e.mode WHEN 'pedestrian' THEN {offset_walk_mps} WHEN 'bicycle' THEN {offset_bike_mps} ELSE {offset_auto_mps} END
-     ) AS INTEGER)))::SMALLINT AS travel_time_sec,
-     GREATEST(0, e.network_dist_m + CAST(ROUND(
-         COALESCE(om.d_orig_offset_m, 0.0) * CASE WHEN e.mode = 'auto' AND COALESCE(om.flow_direction, 'TWOWAY') IN ('ONEWAY_FWD', 'ONEWAY_REV') THEN {oneway_detour_factor} ELSE 1.0 END + t.min_tgt_offset_m
-     ) AS INTEGER))::INTEGER AS network_dist_m
-     ```
-   - Mettre à jour le commentaire dans `config/ini/backprop_tt_edges_res12.ini` et la description de `backprop_tt_edges_res12.oneway_detour_factor` dans `docs/v1.59/yaml/pipeline/backprop_tt_edges_res12.yaml` pour préciser que `oneway_detour_factor` (`1.35`) s'applique exclusivement à `mode = 'auto'` (`1.0` sur `pedestrian`, `bicycle` et `transit`).
-
-##### C. Spécifications YAML & Tests Unitaires (`REG_VAL_05` & `REG_VAL_06`)
-
-1. **`docs/v1.59/yaml/specs/reg/REG_VAL_05.yaml` (`# VERSION ID: 16`, `<= 20/45L`) & `docs/v1.59/yaml/specs/reg/REG_VAL_06.yaml` (`# VERSION ID: 02`, `<= 16/45L`)** :
-   - Dans `REG_VAL_05.yaml` : documenter que `d_orig_offset_m` (`prep_origins_res11`) et `dist_to_parent_anchor_m` (`compute_tt_matrix_res12`) mesurent la distance euclidienne pure (`1.0x`), et que `oneway_detour_factor = 1.35` est appliqué une seule fois en `backprop_tt_edges_res12` exclusivement sur `mode = 'auto'`.
-   - Dans `REG_VAL_06.yaml` : documenter le garde-fou bloquant `check_valhalla_multimodal_health` (`make check-valhalla`) vérifiant `POST /transit_available` (`istransit: true`) et `POST /route` (`costing="multimodal"`, `HTTP 200`) sur `valhalla` et `valhalla-2`, et ajouter `tools/build_transit_baseline.py` + `tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py` dans `implementation`.
-
-2. **`tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py` (`[FULL FILE | MODIFY]`, `# VERSION ID: 16`, `<= 195/250L`, `def=1/1`)** :
-   - Vérifier sur `30_prep_origins_res11/origin_res12_to_res11_map.parquet` que la cellule `c12_b` (`flow_direction = 'ONEWAY_FWD'`) a un `d_orig_offset_m` égal à la distance euclidienne pure `10.0` m (et non `12.5` m).
-   - Vérifier statiquement que `oneway_offset_penalty_factor` est absent de `core/sql/prep_origins_res11/01_origins_and_res12_map.sql` et que `core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql` applique `{oneway_detour_factor}` uniquement sur `e.mode = 'auto'`.
-
-3. **`tests/reg/valhalla/test_REG_VAL_06_slug_prefix_and_macro_fallback.py` (`[FULL FILE | MODIFY]`, `# VERSION ID: 03`, `<= 225/250L`, `def=1/1`)** :
-   - Tester `check_valhalla_multimodal_health` (`from tools.build_transit_baseline import check_valhalla_multimodal_health`) avec `mock_post` :
-     - Succès lorsque `/transit_available` renvoie `[{"istransit": True}]` et `/route` (`costing="multimodal"`) renvoie `HTTP 200` (`{"trip": {"summary": {"time": 420, "length": 3.5}}}`) sur les 2 conteneurs ;
-     - `pytest.raises(RuntimeError, match=r"\[REG-VAL-06\].*\[GLOBAL-ARC-27\]")` lorsque `istransit` est `False` ou lorsque `/route` multimodal renvoie `HTTP 400`.
-
----
-
-#### 3. Protocole d'Exécution Live Valhalla, Rejeu Bruxelles & Tollgate de Clôture
-
-Exécuter dans l'ordre strict :
-1. **Synchronisation & Tollgate QA Statique (`4/4 OK`)** :
-   ```bash
-   python tools/sync_headers.py && make tree && make budget && make check-q
-   ```
-2. **Dry Benchmark SQL (`[META-DRY-BENCHMARK]`)** :
-   ```bash
-   make sql-probe stage=prep_origins_res11 sample_blocks=5
-   make sql-probe stage=probe_regional_macro_routes sample_blocks=5
-   make sql-probe stage=backprop_tt_edges_res12 sample_blocks=5
-   ```
-3. **Reconstruction effective des tuiles routières connectées aux tuiles GTFS (`data/in/gtfs/20261002/`), reconstruction de `valhalla_tiles.tar` (`228` tuiles niveaux `0..3`), redémarrage de `valhalla` + `valhalla-2` et validation `make check-valhalla`** :
-   - Comme `data/valhalla_tiles/transit_tiles/3/000/...` contient déjà les `90` tuiles `.pbf` et `90` tuiles `.gph` issues de `data/in/gtfs/20261002/` (`20 433 131` départs, calendriers `20250101–20301231`) et que `admin_data/admins.sqlite` + `timezone_data/timezones.sqlite` sont présents :
-   ```bash
-   make build-tiles && make build-extract-transit && make start-valhalla
-   ```
-   *(ou `make build-valhalla && make start-valhalla` si reconstruction intégrale nécessaire)*, puis attendre la disponibilité HTTP des 2 conteneurs (`valhalla:8002` et `valhalla-2:8002`) et exécuter :
-   ```bash
-   make check-valhalla
-   ```
-   - Vérifier par sonde live sur `valhalla` et `valhalla-2` :
-     - `POST /transit_available` (`50.8456, 4.3571, radius=5000`) -> `[{"istransit": true}]`
-     - `POST /route` (`costing="multimodal"`, `date_time={"type": 1, "value": "2026-10-13T08:00"}`) -> `HTTP 200` avec segments `transit` réels
-     - `POST /isochrone` (`costing="multimodal"`, `contours=[{"time": 45}]`, `date_time={"type": 1, "value": "2026-10-13T08:00"}`) polyfillé en H3 Res 9 -> couverture nettement supérieure à `pedestrian 45 min` (`> 380` cellules H3 Res 9, contre `214` avant réparation).
-4. **Rejeu complet Iso-Périmètre Bruxelles & Inspection Forensique Anti-Régression** :
-   ```bash
-   make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl
-   make capsule-inspect run=<new_run_id> compare=ISO_20261120T145903_2026-10-21.0_brussels_brussels
-   ```
-   - Vérifier dans `30_prep_origins_res11/reports/01_report_origins_res11_compression_and_offsets.txt`, `36_probe_regional_macro_routes/reports/01_report_macro_routes_and_transit_probes.txt` et `37_backprop_tt_edges_res12/reports/01_report_backprop_res12_and_modes.txt` la réduction de `d_orig_offset_m` (distance euclidienne pure) et l'activation des sondes multimodales réelles dans `transit_hub_probes_res9.parquet`.
-5. **Livrable de clôture** :
-   - Rédiger le rapport détaillé `tmp/audit_report_fix_valhalla_gtfs_transit_tiles.md` (avec en-tête 2 lignes `<!-- tmp/audit_report_fix_valhalla_gtfs_transit_tiles.md -->` / `<!-- VERSION ID: 01 -->`) et relancer `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`, `0 OVER`, `0 NEAR`).
+### 4. Séquence de Validation Obligatoire & Livrable de Clôture
+Exécuter dans l'ordre exact :
+1. `python tools/sync_headers.py && make tree`
+2. `make doc r=data/runs/ISO_20261122T125530_2026-10-21.0_brussels_brussels` (régénération et validation Jinja2 des sorties `yaml/`, `html/`, `md/` depuis le SSOT `docs/v1.59/yaml/`)
+3. `make budget && make check-q` -> **4/4 OK** (`1. WORKSPACE`, `2. FRACTAL` [`0 OVER`, `0 NEAR >= 85%`], `3. MYPY`, `4. PYTEST`)
+4. `make check-valhalla` -> sondes live `POST /transit_available` (`istransit: True`) et `POST /route` (`multimodal`, `HTTP 200`) OK sur `valhalla` et `valhalla-2`
+5. `make capsule-inspect run=ISO_20261122T125530_2026-10-21.0_brussels_brussels compare=ISO_20261122T125530_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0`)
+6. Rédiger le rapport d'audit détaillé **`tmp/audit_report_audit_lot12_et_consolidation_ssot_valhalla.md`** (audit complet des 16 fichiers du Lot 12, synthèse des invariants capitalisés dans `REG_VAL_06.yaml`, `REG_VAL_10.yaml` et les 4 YAML pipeline, statut `make check-valhalla`, `make doc`, `make budget` et `make check-q` `4/4 OK`, et rappel des prochains jalons `OM-C1` / `OM-C2` / `OM-C3`).
 
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 
 ================================================================================
-🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — OM 99, OM 07, OM 06, OM 11, OM 05, OM 02, OM 12, OM 10, LOT 19, LOT 18, LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — OM 98, OM 99, OM 07, OM 06, OM 11, OM 05, OM 02, OM 12, OM 10, LOT 19, LOT 18, LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
 ================================================================================
 Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes et le contrôle QA global (`4/4 OK`) :
 
 | OM | Périmètre | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Livrable de Clôture |
 | :--- | :--- | :--- | :--- | :--- |
+| **`audit_lot12_et_consolidation_ssot_valhalla`** | `docs/v1.59/yaml/specs/reg/REG_VAL_06.yaml` + `docs/v1.59/yaml/specs/reg/REG_VAL_10.yaml` (CREATE) + `docs/v1.59/yaml/pipeline/prep_origins_res11.yaml` + `docs/v1.59/yaml/pipeline/route_valhalla_sparse_res11.yaml` + `docs/v1.59/yaml/pipeline/probe_regional_macro_routes.yaml` + `docs/v1.59/yaml/pipeline/backprop_tt_edges_res12.yaml` + `tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py` + `tests/reg/valhalla/test_REG_VAL_10_valhalla_gtfs_invariants.py` (CREATE) | `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T125530_2026-10-21.0_brussels_brussels && make budget && make check-q` | `make test k="REG_VAL_05 or REG_VAL_06 or REG_VAL_10 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `make check-valhalla` + `make capsule-inspect run=ISO_20261122T125530_2026-10-21.0_brussels_brussels compare=ISO_20261122T125530_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0`) + `tmp/audit_report_audit_lot12_et_consolidation_ssot_valhalla.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`fix_valhalla_gtfs_transit_tiles`** | `makefiles/02_datalake_valhalla.mk` + `tools/build_transit_baseline.py` + `tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py` + `core/sql/prep_origins_res11/01_origins_and_res12_map.sql` + `core/logic_prep_origins_res11.py` + `executors/exec_prep_origins_res11.py` + `config/ini/prep_origins_res11.ini` + `docs/v1.59/yaml/pipeline/prep_origins_res11.yaml` + `config/contracts/contract_prep_origins_res11.yaml` + `core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql` + `config/ini/backprop_tt_edges_res12.ini` + `docs/v1.59/yaml/pipeline/backprop_tt_edges_res12.yaml` + `docs/v1.59/yaml/specs/reg/REG_VAL_05.yaml` + `docs/v1.59/yaml/specs/reg/REG_VAL_06.yaml` + `tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py` + `tests/reg/valhalla/test_REG_VAL_06_slug_prefix_and_macro_fallback.py` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="REG_VAL_05 or REG_VAL_06 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `make build-tiles && make build-extract-transit && make start-valhalla && make check-valhalla` (`istransit: true`, `/route multimodal HTTP 200`, `/isochrone multimodal 45m > 380 cells`) + `make sql-probe stage=prep_origins_res11 sample_blocks=5` + `make sql-probe stage=backprop_tt_edges_res12 sample_blocks=5` + `make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl` + `make capsule-inspect run=<new_run_id> compare=ISO_20261120T145903_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0`) + `tmp/audit_report_fix_valhalla_gtfs_transit_tiles.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`audit_agy_forensics_et_guardrails`** | `tools/agy_run.py` + `tools/batch_scheduler.py` + `tools/mixins/night_auditor/mixin_night_contract.py` + `tools/mixins/night_auditor/mixin_night_settings.py` + `tools/mixins/night_auditor/mixin_night_batch_runs.py` + `tools/mixins/night_auditor/mixin_night_pty_filter.py` + `tools/mixins/export_codebase/mixin_tree_walker.py` + `tools/mixins/audit_fractal/mixin_workspace_scanner.py` + `tools/mixins/audit_fractal/mixin_ascii_table_renderer.py` + `tools/mixins/audit_workspace/mixin_line_header_auditor.py` + `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py` + `makefiles/01_pipeline_devex.mk` + `makefiles/03_qa_release.mk` + `meta_prompt.yaml` + `docs/prompts/inv.txt` + `docs/prompts/run.txt` + `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml` + `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` + `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="TOOL_DEVEX_04 or TOOL_DEVEX_06 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `make budget` (`0 OVER`, `0 NEAR`) + `make batch-status` + `make capsule-inspect run=ISO_20261120T131118_2026-10-21.0_brussels_brussels compare=ISO_20261120T131118_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0`) + `tmp/audit_report_audit_agy_forensics_et_guardrails.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`audit_surface_cli_makefile_et_contrat_cqrs`** | `tools/sql_probe.py` + `tools/inspect_capsule.py` + `tools/generate_docs.py` + `tools/mixins/generate_docs/mixin_doc_renderer.py` + `core/utils/time_capsule/capsule_artifact_freezer.py` + `core/logic_wide_query.py` + `makefiles/02_datalake_valhalla.mk` + `makefiles/03_qa_release.mk` + `docs/v1.59/yaml/specs/global_arc/GLOBAL_ARC_34.yaml` + `tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py` + `tests/reg/wide_tables/test_REG_WIDE_01_wide_res12_and_query.py` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="TOOL_DEVEX_06 or GLOBAL_ARC_04 or REG_WIDE_01 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `make help` + `make budget` + `make capsule-inspect run=ISO_20261120T131118_2026-10-21.0_brussels_brussels compare=ISO_20261120T131118_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0`) + `make sql-probe stage=all sample_blocks=5` + `make doc r=data/runs/ISO_20261120T131118_2026-10-21.0_brussels_brussels` + `tmp/audit_report_audit_surface_cli_makefile_et_contrat_cqrs.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
