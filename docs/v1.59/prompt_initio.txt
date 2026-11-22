@@ -1,7 +1,7 @@
 # docs/v1.59/prompt_initio.txt
-# VERSION ID: 81
+# VERSION ID: 82
 ================================================================================
-[ META-PROMPT INITIO : OM 95 (`om_audit_final_refonte_valhalla` — Audit Final End-to-End `OM-P0` -> `OM-C3`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v1.59/) ]
+[ META-PROMPT INITIO : OM 90 (`fix_stage35_isochrone_prefilter_knn_truncation` — Exemption `rk <= knn_quota` dans le Pré-Filtre Isochrone Stage 35) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v1.59/) ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
 
@@ -10,129 +10,100 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 
-# ORDRE DE MISSION 95 — `om_audit_final_refonte_valhalla`
-## Audit Final End-to-End de la Refonte Valhalla (`OM-P0` -> `OM-C1` -> `OM-C2` -> `OM-C3`), Alignement Transversal SSOT/Guides & Bilan Forensique Multi-Capsules (`docs/v1.59/`)
+# ORDRE DE MISSION 90 — `fix_stage35_isochrone_prefilter_knn_truncation`
+# Exemption des Rangs K-NN (`rk <= knn_quota`) dans le Pré-Filtre Isochrone Stage 35 (`[REG-VAL-07]`, `[REG-VAL-09]`, `[REG-VAL-12]`)
 
----
-
-### 0. Runs de Référence, Triplet & Commandes Iso-Périmètre (`[TOOL-DEVEX-04]`)
-
-- **Triplet unique de référence** : `release=2026-10-21.0`, `dataset=brussels`, `toi=brussels`.
-- **Capsule cible principale (`[TARGET_RUNS]`)** :
-  - `ISO_20261122T160440_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261122T160440_2026-10-21.0_brussels_brussels`) — Jalon `OM-C1` (cache chaud `0` req HTTP, `179.21 s`).
-- **Chaîne complète des 5 Time Capsules jalons (`brussels`, `0-100`)** :
-  1. **Pré-refonte (Lot 11 baseline)** : `ISO_20261120T145903_2026-10-21.0_brussels_brussels` (`517.63 s` | S35 `326.99 s`, S36 `20.24 s`, S52 `22.50 s`).
-  2. **Post-`OM-P0` (Lot 12 — GTFS Niveau 3 & fix double pénalité `ONEWAY`)** : `ISO_20261122T125530_2026-10-21.0_brussels_brussels` (`536.06 s` | S35 `338.79 s`, S36 `25.22 s`, S52 `22.77 s`).
-  3. **Post-`OM-C1` (Lot 15 — Cache incrémental Parquet chaud)** : `ISO_20261122T160440_2026-10-21.0_brussels_brussels` (`179.21 s` | S35 `7.90 s`, S36 `1.35 s`, S52 `22.61 s`).
-  4. **Post-`OM-C2` (Lot 16/01 — Isochrones offline `Res 9`, pipeline inchangé)** : `ISO_20261122T172544_2026-10-21.0_brussels_brussels` (`178.92 s`, `Delta_Rows = +0` strict vs `OM-C1`).
-  5. **Post-`OM-C3` (Lot 16/02 — Bascule Stage 52 `K = ∞` + pré-filtre Stage 35)** : `ISO_20261122T180658_2026-10-21.0_brussels_brussels` (`160.26 s` | S35 `7.48 s`, S36 `1.36 s`, S37 `7.94 s`, S38 `10.01 s`, S52 `3.75 s`).
-- **Commande de rejeu complet de validation finale (`0-100` Bruxelles — obligatoire dans cet OM)** :
+## 1. Runs de Référence, Triplets & Rejeu Iso-Périmètre Obligatoire
+- **Run cible de référence (`OM 95` — baseline pré-correctif)** :
+  - `ISO_20261122T182808_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261122T182808_2026-10-21.0_brussels_brussels`) -> triplet `(release=2026-10-21.0, dataset=brussels, toi=brussels)`.
+  - Inspection télémétrique : `make capsule-inspect run=ISO_20261122T182808_2026-10-21.0_brussels_brussels`.
+  - État Stage 35 mesuré : `7.72 s` (`35.1`: `1.87 s`, `prefilter ring_k=1`: `0.73 s` -> `kept=9,340,487/10,115,391`, `pruned=774,904 (7.7%)`, `cache hits=9,340,487`, `delta=0`, `http_reqs=0`, `sparse_edges_res11 = 8,905,909` lignes).
+- **Run de référence KPI Stage 38 (`OM-C1` — baseline pré-prefilter / pré-découplage marges)** :
+  - `ISO_20261122T160440_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261122T160440_2026-10-21.0_brussels_brussels`) -> triplet `(release=2026-10-21.0, dataset=brussels, toi=brussels)`.
+- **Rejeu iso-périmètre obligatoire (code pipeline modifié)** :
   ```bash
   make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl
   ```
-- **Commandes de comparaison anti-régression (`make capsule-inspect`)** :
+- **Comparaison anti-régression obligatoire** :
   ```bash
-  # 1. Reproductibilité stricte 20/20 contre le jalon OM-C3 (critère : Delta_Rows = +0 sur 20/20 étapes)
-  make capsule-inspect run=<new_run_id> compare=ISO_20261122T180658_2026-10-21.0_brussels_brussels
-  # 2. Comparaison officielle contre la capsule cible [TARGET_RUNS] OM-C1 (critère : Delta_Rows = +0 sur 00..34, 38, 52 + deltas causaux justifiés sur 35/36/37)
-  make capsule-inspect run=<new_run_id> compare=ISO_20261122T160440_2026-10-21.0_brussels_brussels
-  # 3. Comparaison contre le pivot OM-P0 et la baseline pré-refonte
-  make capsule-inspect run=<new_run_id> compare=ISO_20261122T125530_2026-10-21.0_brussels_brussels
-  make capsule-inspect run=<new_run_id> compare=ISO_20261120T145903_2026-10-21.0_brussels_brussels
+  make capsule-inspect run=<new_run_id> compare=ISO_20261122T182808_2026-10-21.0_brussels_brussels
   ```
+  - Critère structurel strict : **`Delta_Rows = +0`** sur les `18` étapes `00..34`, `36`, `38` et `52` (seules les tables d'arêtes `35_route_valhalla_sparse_res11` et `37_backprop_tt_edges_res12` augmentent mécaniquement via le rétablissement des arêtes K-NN exemptées et des marges `tt2_*`).
+  - Critère métier Stage 38 (`audit_tt_matrix_kpis.parquet` vs `ISO_20261122T160440_2026-10-21.0_brussels_brussels`) : retour des `null_pct` et `median_val` (`p50`) au niveau `OM-C1` sur :
+    - `tt1_edu_secondary_transit_s` (`OM-95: 20.56% / 643s` -> `OM-C1: 7.19% / 708s`),
+    - `tt1_edu_higher_transit_s` (`OM-95: 30.93% / 630s` -> `OM-C1: 17.88% / 715s`),
+    - `tt1_n1_transit_hub_walk_s` (`OM-95: 59.02% / 861s` -> `OM-C1: 50.00% / 984s`),
+    - `tt1_ev_charging_walk_s` (`OM-95: 23.62% / 811s` -> `OM-C1: 15.69% / 866s`),
+    - `tt1_park_and_ride_auto_s` (`OM-95: 12.98% / 525s` -> `OM-C1: 6.45% / 536s`),
+    - `tt1_n1_retail_daily_walk_s` (`OM-95: 63.92% / 912s` -> `OM-C1: 59.50% / 1005s`),
+    - `tt1_tram_stop_walk_s` (`OM-95: 42.47%` -> `OM-C1: 39.56%`), `tt1_metro_stop_walk_s` (`61.85%` -> `59.44%`), `tt1_park_transit_s` (`2.52%` -> `0.46%`),
+    - `tt2_supermarket_walk_s` (`OM-95: 6.43% / 760s` -> `OM-C1: 6.12% / 730s`) & `tt2_edu_primary_walk_s` (`OM-95: 3.92% / 699s` -> `OM-C1: 3.71% / 663s`).
 
----
+## 2. Diagnostic Forensique & Preuves Quantitatives (`inv`)
+1. **Cause racine de la troncature `tt1_*` en Stage 35** :
+   - Dans `core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql:74-81`, la CTE `knn_per_group` filtre `row_number() OVER (PARTITION BY block_res8, quota_group_slug ORDER BY d2 ASC, target_res11 ASC) <= knn_quota + LEAST(knn_safety_margin, {valhalla_fetch_margin_cap})` mais **ne matérialise pas** le drapeau distinguant les candidats prioritaires (`rk <= knn_quota`) des candidats de marge (`rk > knn_quota`) lors de l'agrégation par `(block_res8, target_res11)` dans `tmp_sparse_block_tgts_flat`.
+   - En aval, `apply_sparse_isochrone_prefilter` (`core/utils/execution/exec_valhalla_isochrone_mask.py:62-176`) filtre **tous** les couples `(origin_res11, target_res11, mode)` contre `valhalla_isochrones_res9.parquet`, borné aux paliers maximaux des tableaux `wide` (`15 min` piéton/auto, `20 min` vélo, `30 min` transit).
+   - Simulation dry-run sur `ISO_20261122T182808` : sur `10,115,391` couples candidats initiaux, le pré-filtre élaguait `774,904` couples dont **`531,134` couples prioritaires `rk <= knn_quota`** (`432,834` `pedestrian`, `88,491` `bicycle`, `9,809` `auto`). **100 % (`531,134 / 531,134`, `0` cache miss)** de ces couples sont déjà présents dans `edges_res11_cache.parquet` ! Après exemption `rk <= knn_quota`, le pré-filtre continue d'élaguer **`243,770` couples de marge (`rk > knn_quota`)** bloqués par barrière (`184,325` piéton soit `29.3 %` de la marge piétonne, `53,815` vélo, `5,630` auto).
+2. **Cause de la dérive secondaire `tt2_supermarket_walk_s` (`+30 s`) & `tt2_edu_primary_walk_s` (`+36 s`)** :
+   - En `OM-C3`, `knn_safety_margin` a été abaissé de `1 -> 0` sur `supermarket_anchor` (`2` tuples) et `edu_kindergarten_primary` (`4` tuples), alors que ces deux groupes alimentent des KPIs d'ordre 2 (`tt2_*_walk_s`, `knn_quota = 2`). Sans 3e candidat (`rk = 3`), un détour routier sur l'une des 2 cibles euclidiennes dégrade directement `tt2_*_walk_s`.
+   - Rétablir `knn_safety_margin = 1` sur ces `6` tuples (`is_macro_regional_target = false`, donc `0` impact en Stage 36) représente `+519,817` couples candidats bruts avec **`0` cache miss** sur Bruxelles, et leur 3e candidat (`rk = 3 > knn_quota = 2`) reste automatiquement filtré par le pré-filtre isochrone anti-barrière Stage 35 !
+3. **Point critique détecté sur les tests existants** :
+   - `tests/reg/valhalla/test_REG_VAL_09_modal_bounds_and_coalescing.py:189` affirmait jusqu'ici `assert (c11_orig, c11_mid, "auto") not in kept_pairs` sur `c11_mid` qui était le candidat de rang `rk = 1` (`town_hall`, `q=1, m=1`). Avec l'exemption `rk <= knn_quota`, `c11_mid` (`rk = 1`) DOIT être conservé, tandis qu'un 2e candidat de marge `c11_mid_margin` (`rk = 2 > knn_quota = 1`) hors isochrone `auto` DOIT être élagué.
 
-### 1. Périmètre d'Édition Chirurgicale (Zéro Modification du Code Pipeline)
+## 3. Plan d'Édition Chirurgical In-Place & Budgets Fractals (`[META-BUDGET-PREFLIGHT]`)
+Tous les plafonds fractals (`PROD <= 350L`, `SQL <= 120L`, `TEST <= 250L`, `YAML_SPEC <= 45L`, `0 OVER`, `0 NEAR >= 85%`) et budgets AST `def` doivent rester au vert :
 
-L'audit forensique préalable a vérifié la conformité 100 % du code Python/SQL (`core/`, `executors/`, `tools/`, `tests/`), des contrats (`config/contracts/*.yaml`), des CSV (`config/csv/*.csv`) et des INI (`config/ini/*.ini`) : `make check-q` = `4/4 OK` (`391` fichiers Mypy, `48/48` Pytest), `make budget` = `0 OVER | 0 NEAR`, `make sql-probe stage=all sample_blocks=5` = `0` violation, `make check-valhalla` = `OK`.
-**Ne modifie AUCUN fichier dans `core/`, `executors/`, `tools/`, `config/`, `makefiles/` ni `tests/`** (garantissant un déterminisme absolu `Delta_Rows = +0` sur 20/20 étapes par rapport à `ISO_20261122T180658`).
+| # | Fichier (`/app/...`) | Action & Budget `[NL/MAXL \| def]` | Modifications Exactes à Appliquer In-Place |
+| :-: | :--- | :--- | :--- |
+| 1 | `core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql` | `[MODIFY]` `81/120L` -> `~85/120L` (`VERSION ID: 10 -> 11`) | Dans `tmp_sparse_block_tgts_flat` : scinder `knn_per_group` en `knn_ranked` (matérialisant `row_number() OVER (PARTITION BY block_res8, quota_group_slug ORDER BY d2 ASC, target_res11 ASC)::INTEGER AS rk`) puis `knn_per_group AS (SELECT * FROM knn_ranked WHERE rk <= knn_quota + LEAST(knn_safety_margin, {valhalla_fetch_margin_cap}))`. Projeter 3 drapeaux modaux booléens : `BOOL_OR(elig_walk AND d2 <= {max_walk_d2} AND rk <= knn_quota)::BOOLEAN AS is_knn_core_walk`, `is_knn_core_bike`, `is_knn_core_auto`. Zéro `UNNEST`, zéro `CROSS_PRODUCT`. |
+| 2 | `core/utils/execution/exec_valhalla_cache_sql.py` | `[MODIFY]` `177/350L \| def=4/4` -> `~184/350L \| def=4/4` (`VERSION ID: 02 -> 03`) | **INTERDICTION d'ajouter un `def` (`def=4/4`).** Dans `split_edge_cache_delta(...)` : calculer `use_iso = iso_prefilter_cfg is not None and bool(iso_prefilter_cfg["route_valhalla_sparse_res11.use_isochrones_prefilter"])`. Projeter `{core_w} AS is_knn_core` (`t.is_knn_core_walk::BOOLEAN` si `use_iso`, sinon `FALSE::BOOLEAN` afin de préserver intact Stage 36 `tmp_macro_tgts_flat`), idem `{core_b}` / `{core_a}` dans les 3 branches `UNION ALL` de `v_cand`. Garder `q_cand` `< 20` lignes (`[INLINE SQL >= 20L]`). |
+| 3 | `core/utils/execution/exec_valhalla_isochrone_mask.py` | `[MODIFY]` `210/350L \| def=3/4` -> `~230/350L \| def=3/4` (`VERSION ID: 02 -> 03`) | Dans `apply_sparse_isochrone_prefilter(...)` : 1) compter `n_before` et `n_core = COUNT(*) FILTER (WHERE COALESCE(is_knn_core, FALSE))` sur `{cand_view_name}` ; si `n_before - n_core == 0`, logger `[REG-VAL-07] [REG-VAL-09] [REG-VAL-12]` et retourner `(n_before, 0, 0.0)` directement ; 2) restreindre `tmp_sparse_iso_cand_r9` à `WHERE NOT COALESCE(c.is_knn_core, FALSE)` (seuls les candidats de marge `rk > knn_quota` paient le coût du masque `Res 9` — zéro produit cartésien, pur Hash `SEMI JOIN`) ; 3) construire `{kept_tbl}` comme le `UNION ALL` disjoint entre les couples exemptés (`WHERE COALESCE(c.is_knn_core, FALSE)`, sans jointure sur `valhalla_isochrones_res9.parquet`) et les couples de marge (`WHERE NOT COALESCE(c.is_knn_core, FALSE)`) retenus par `SEMI JOIN tmp_sparse_iso_keep_r9` (incluant repli hors couverture `[REG-VAL-10]` et continuité `transit <= 30m` `[REG-VAL-05]`) ; 4) enrichir le log avec `knn_core_exempt={n_core:,}`. Garder chaque requête inline `< 20` lignes. |
+| 4 | `config/csv/routing_tuples_cfg.csv` | `[MODIFY]` `826/-` (`VERSION ID: 08 -> 09`) | Rétablir `knn_safety_margin = 1` (au lieu de `0`) sur les `6` tuples suivants (`is_macro_regional_target = false`) : `supermarket_anchor` (`bld_commercial__supermarket`, `poi_food_and_beverage_store__grocery_store`) et `edu_kindergarten_primary` (`lu_education__kindergarten`, `bld_education__elementary_school`, `bld_education__kindergarten`, `poi_elementary_school__elementary_school`). Nouveaux totaux `STRATUM_0_DISCRETE_POLE` : `86 (+21) = 107` sur les `51` tuples, `35 (+8) = 43` sur les `21` groupes (`26` lignes à `knn_safety_margin = 1` = `21` `STRATUM_0` + `5` `NMS_POLE`). |
+| 5 | `docs/v1.59/yaml/specs/reg/REG_VAL_07.yaml` | `[MODIFY]` `12/45L` (`VERSION ID: 04 -> 05`) | Mettre à jour `description` (budgets `86 (+21) = 107` tuples / `35 (+8) = 43` groupes + exemption absolue des candidats prioritaires `rk <= knn_quota` dans le pré-filtre isochrone Stage 35 garantissant l'anti-`NULL` rural) et ajouter `core/utils/execution/exec_valhalla_isochrone_mask.py` dans `implementation`. Rester `<= 35L`. |
+| 6 | `docs/v1.59/yaml/specs/reg/REG_VAL_09.yaml` | `[MODIFY]` `11/45L` (`VERSION ID: 02 -> 03`) | Préciser dans `description` que le pré-filtre topologique anti-barrière Stage 35 (`use_isochrones_prefilter=True`, `ring_k=1`) exempte systématiquement les rangs K-NN prioritaires (`rk <= knn_quota` via `is_knn_core_*`) et n'élague que les candidats de marge (`rk > knn_quota`), en préservant la garantie anti-`NULL` `[REG-VAL-07]`. Rester `<= 35L`. |
+| 7 | `docs/v1.59/yaml/specs/reg/REG_VAL_12.yaml` | `[MODIFY]` `11/45L` (`VERSION ID: 02 -> 03`) | Préciser dans `description` que la consommation Stage 35 de `valhalla_isochrones_res9.parquet` (`use_isochrones_prefilter=True`, `ring_k=1`) s'applique exclusivement aux candidats de marge `rk > knn_quota` (exemption `rk <= knn_quota` `[REG-VAL-07]`) afin que les contours max `wide` (`15/20/30 min`) ne tronquent jamais la continuité K-NN de Stage 38. Rester `<= 35L`. |
+| 8 | `docs/v1.59/yaml/pipeline/route_valhalla_sparse_res11.yaml` | `[MODIFY]` `85/-` (`VERSION ID: 11 -> 12`) | Aligner `document.description`, `ini_keys` (`use_isochrones_prefilter`), `tasks` (`1` & `2`) et `business_logic` sur la propagation de `is_knn_core_*` et l'exemption `rk <= knn_quota` dans `apply_sparse_isochrone_prefilter`. |
+| 9 | `docs/guides/08_csv_routing_tuples_cfg.md` & `docs/guides/17_mutualisation_et_routage_valhalla.md` | `[MODIFY]` (`VERSION ID: 02 -> 03` & `04 -> 05`) | Synchroniser `VERSION ID: 09` du CSV, `col[19]` (`769` à `0`, `26` à `1` : `21` `STRATUM_0` + `5` `NMS_POLE`), les budgets `86 (+21) = 107` / `35 (+8) = 43` / `40 (+12) = 52`, et la règle d'exemption `rk <= knn_quota` du pré-filtre isochrone Stage 35. |
+| 10 | `tests/reg/valhalla/test_REG_VAL_07_knn_tuple_selection_and_no_shadowing.py` | `[MODIFY]` `158/250L \| def=1/1` -> `~162/250L` (`VERSION ID: 07 -> 08`) | Mettre à jour les assertions de budget CSV : `sum(q + m) == 107` sur `s0_active`, `sum(q + m) == 43` sur `grp_quotas`, et vérifier explicitement `grp_quotas["supermarket_anchor"] == (2, 1)` et `grp_quotas["edu_kindergarten_primary"] == (2, 1)`. Rester strictement `def=1/1` et `<= 210L`. |
+| 11 | `tests/reg/valhalla/test_REG_VAL_09_modal_bounds_and_coalescing.py` | `[MODIFY]` `191/250L \| def=1/1` -> **`<= 208/250L`** (plafond NEAR 85 % = `212L` !) (`VERSION ID: 02 -> 03`) | Dans le bloc pré-filtre isochrone (`L154-191`), injecter un 2e candidat `town_hall` (`q=1, m=1`) dans la portée `auto` (`c11_mid_margin` à ~`6.5 km`, `rk = 2 > knn_quota = 1`) en plus de `c11_mid` (`rk = 1 <= knn_quota = 1`), et verrouiller explicitement : 1) **exemption `rk <= knn_quota` (`[REG-VAL-07]`)** : `(c11_orig, c11_mid, "auto") in kept_pairs` même hors isochrone `auto` ; 2) **élagage anti-barrière sur marge `rk > knn_quota` (`[REG-VAL-09]`)** : `(c11_orig, c11_mid_margin, "auto") not in kept_pairs` ; 3) **rétention via dilatation `ring_k = 1` sur marge** : `(c11_orig, c11_mid, "bicycle") in kept_pairs` (et/ou `c11_mid_margin` couvert `ring_k=1`) ; 4) **repli sûr origine hors couverture (`[REG-VAL-10]`)** : `(c11_orig_uncov, c11_mid_margin, "auto") in kept_pairs` si `c8_uncov != c8_blk` (ou sur `bicycle` si `c9_uncov != c9_par`). **IMPÉRATIF FRACTAL** : compacter pour rester `<= 208L` (`< 85 %` NEAR = `212L`) avec strictement `def=1/1` ! |
 
-En revanche, **12 dérives documentaires & SSOT YAML** ont été identifiées lors de l'audit croisé `Lot 11 -> OM-C3` et doivent être corrigées **in-place** dans `/app` (avec incrément de `# VERSION ID: XX` sur chaque fichier modifié, `0` emoji dans les titres des guides, et respect strict des plafonds fractals `YAML_SPEC <= 45 L`) :
-
-#### A. Capitalisation & Alignement SSOT YAML (`docs/v1.59/yaml/`, `4` fichiers)
-1. **`docs/v1.59/yaml/pipeline/backprop_tt_edges_res12.yaml`** (`VERSION ID: 06 -> 07`) :
-   - Remplacer les deux formulations obsolètes (`lignes 5 & 61`) `"la synthèse SQL transitoire du mode transit (avant l'arrivée des isochrones GTFS Res 9 offline)"` pour acter l'état déployé post-`OM-C3` : synthèse SQL `transit` isolée derrière `enable_transit_synthesis = True` (`[REG-VAL-05] [REG-VAL-10]`), dédiée aux `75` KPIs continus Stage `38` et au repli automatique de Stage `52` (Stage `52` consommant désormais nativement les isochrones GTFS `valhalla_isochrones_res9.parquet` `[REG-VAL-12]`).
-2. **`docs/v1.59/yaml/pipeline/build_wide_feature_table_res12.yaml`** (`VERSION ID: 10 -> 11`) :
-   - Aligner `description` (`ligne 5`), `tasks[2]` (`lignes 41-44`) et `business_logic` (`ligne 50`) sur le chemin primaire `OM-C3` : comptage exhaustif `K = ∞` et vrai mode `transit` GTFS via `valhalla_isochrones_res9.parquet` (`use_isochrones_res9_mask = True`, `04_prepare_res9_targets.sql`, `05_res9_isochrone_reachability.sql`, pré-agrégation single/multi `target_res9` au grain `origin_h3`, déduplication `DISTINCT_ENTITY_ID` et repli sûr automatique vers `res12_tt_edges.parquet` si absent ou couverture `< 50 %`), et ajouter les tags `[REG-VAL-10] [REG-VAL-12]`.
-3. **`docs/v1.59/yaml/pipeline/route_valhalla_sparse_res11.yaml`** (`VERSION ID: 10 -> 11`) :
-   - Intégrer dans `description` (`ligne 5`), `tasks` (`lignes 77-83`) et `business_logic` (`ligne 85`) le pré-filtre topologique anti-barrière Hash `SEMI JOIN` (`use_isochrones_prefilter = True`, `isochrone_prefilter_ring_k = 1`, dilatation sans `UNNEST` avant le cache `ANTI JOIN`), le plafond global `LEAST(knn_safety_margin, valhalla_fetch_margin_cap)` et les tags `[REG-VAL-09] [REG-VAL-12]`.
-4. **`docs/v1.59/yaml/specs/global_arc/GLOBAL_ARC_50.yaml`** (`VERSION ID: 11 -> 12`, `26/45 L` — **NE PAS modifier la liste `perimeters`**, sous peine de casser `test_GLOBAL_ARC_30_perimeters_sync.py`) :
-   - Compléter `description` et `implementation` pour mentionner les clés Z-Order des artefacts hors-DAG du Scénario C Hybride validés par `_verify_z_order_sorting()` : `(mode, origin_h3, target_res9)` pour `valhalla_isochrones_res9.parquet` (`[REG-VAL-12]`) et les 3 tables de cache `valhalla_cache` (`[REG-VAL-11]`).
-
-#### B. Alignement des Guides Utilisateurs & Développeurs (`docs/guides/`, `8` fichiers, `0` emoji dans les titres)
-5. **`docs/guides/03_valhalla_and_gtfs_baseline.md`** (`VERSION ID: 04 -> 05`) :
-   - Enrichir le schéma Section 1 (`Volumes & Physical Artifacts Lifecycle`) et la Section 3 avec le dossier `data/in/valhalla_cache/<graph_fingerprint>/` (`edges_res11_cache.parquet`, `macro_edges_res9_cache.parquet`, `transit_probes_res9_cache.parquet`, `valhalla_isochrones_res9.parquet`, `cache_manifest.json`), les cibles `make build-valhalla-isochrones` & `make prune-valhalla-cache`, les bascules INI (`use_valhalla_cache`, `use_isochrones_prefilter`, `enable_transit_synthesis`, `use_isochrones_res9_mask`) et les tags `[REG-VAL-11] [REG-VAL-12]`.
-6. **`docs/guides/08_csv_routing_tuples_cfg.md`** (`VERSION ID: 01 -> 02`) :
-   - Mettre à jour les chiffres obsolètes suite au découplage `OM-C3` de `config/csv/routing_tuples_cfg.csv` (`# VERSION ID: 08`) :
-     - `col[19] knn_safety_margin` (`ligne 109`) : `0 (775), 1 (20 : 15 tuples STRATUM_0_DISCRETE_POLE + 5 tuples NMS_POLE hors nms_n1_transit_hub_surface)` (et mentionner `LEAST(knn_safety_margin, valhalla_fetch_margin_cap)` en Stage `35`).
-     - Table 1.4 (`ligne 64`) : `highway_motorway_axis` = `1 + 0` (et non `1 + 1`).
-     - Section 4.1 (`ligne 175`) : vitesse commerciale tram/rail `6,50 m/s` (et non `7,50 m/s`, alignée sur `backprop_tt_edges_res12.ini`).
-7. **`docs/guides/09_csv_wide_isochrone_tuples_cfg.md`** (`VERSION ID: 01 -> 02`) :
-   - Corriger `min_footprint_pct = 2.0` et `z_order_window_size = 25000` (`lignes 16, 53, 76, 134, 165`), mentionner `use_isochrones_res9_mask = True` et les 5 micro-SQL `01..05_*.sql` (`ligne 17`, chemin primaire `valhalla_isochrones_res9.parquet` `K = ∞` + repli `03_window_reachability.sql`), et corriger `supermarket_anchor` (`knn_safety_margin = 0`, `ligne 127`).
-8. **`docs/guides/14_grille_h3_et_parquet_1nf.md`** (`VERSION ID: 01 -> 02`) :
-   - Aligner sur `v1.59` (`ligne 6`), supprimer la référence obsolète à `oneway_offset_penalty_factor = 1.35` en Stage `30` (`lignes 102-104` : désormais distance euclidienne pure `1.0x`, `Median = 14.43 m / P90 = 21.19 m / Max = 54.14 m` ; `oneway_detour_factor = 1.35` appliqué exclusivement en Stage `37` sur `e.mode = 'auto'`), corriger `z_order_window_size = 25000` (`ligne 138`, mode repli) et ajouter `valhalla_isochrones_res9.parquet` (`ORDER BY mode ASC, origin_h3 ASC, target_res9 ASC`) + `valhalla_cache` dans la table Z-Order Section 4.1.
-9. **`docs/guides/17_mutualisation_et_routage_valhalla.md`** (`VERSION ID: 03 -> 04`) :
-   - Mettre à jour le snippet SQL Section 2.2 (`LEAST(knn_safety_margin, {valhalla_fetch_margin_cap})`, `FIRST(... ORDER BY entity_id ASC)`) et synchroniser les métriques Sections 2.3 & 4.1 sur l'état final post-`OM-C3` (`8,905,909` arêtes sparse / `32.07 MB` / `7.48 s` chaud / `0` req HTTP, `40 (+10) = 50` max ancres / `47.09` moy. par bloc `Res 8`, `205,699` macro edges / `210,603` total / `1.36 s` chaud) tout en conservant le comparatif vs Lot 12 froid (`338.79 s` / `25.22 s`).
-10. **`docs/guides/18_retropropagation_res12_et_plafonds.md`** (`VERSION ID: 03 -> 04`) :
-    - Synchroniser les métriques Sections 1.1 & 4.2 sur l'état final post-`OM-C3` (`8,905,909` sparse, `205,699` macro, `33,700,994` arêtes Res 12 : `auto 10,893,368` / `bicycle 8,986,919` / `pedestrian 6,436,581` / `transit 7,384,126`, `105.38 MB` pages / `111.19 MB` disque, `7.94 s`, `duplicate_edges = 0 / 33,700,994`).
-11. **`docs/guides/23_decouplage_cqrs_et_scalabilite_be.md`** (`VERSION ID: 01 -> 02`) :
-    - Corriger `"23 guides (01..23)"` -> `"24 guides (01..24)"` (avec renvoi au Guide `24`), `v1.57` -> `v1.59`, `z_order_window_size = 25,000`, `Max = 50` (`40 (+10)`), et actualiser les métriques Bruxelles + projections nationales `BE-VLG / BE-WAL / BE` avec le Scénario C Hybride (`valhalla_cache` + `valhalla_isochrones_res9.parquet`, run chaud `~160 s` BXL / `~15–20 min` BE).
-12. **`docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md`** (`VERSION ID: 02 -> 03`) :
-    - Passer au présent déployé toutes les mentions résiduelles `"futurs lots OM-C2/OM-C3"` / `"chantiers OM-C1 à OM-C3"` (`lignes 6, 20, 66, 92`), ajouter `[REG-VAL-11]` & `[REG-VAL-12]` dans l'introduction (`ligne 6`), et ajouter `make prune-valhalla-cache` dans la checklist Section 4.1.
-
----
-
-### 2. Séquence d'Exécution & Validation Finale (Ordre Strict)
-
-1. **Édition in-place** des 12 fichiers SSOT YAML & Guides ci-dessus (`# VERSION ID` incrémenté, `0` emoji dans les titres Markdown).
-2. **Tollgate QA complet (`4/4 OK`) & Dry-Benchmark** :
+## 4. Séquence de Validation QA, SQL-Probe, Rejeu Iso-Périmètre & Livrable
+Exécuter strictement dans cet ordre :
+1. **Synchronisation, Doc, Budget & QA `4/4 OK`** :
    ```bash
-   python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T180658_2026-10-21.0_brussels_brussels && make budget && make check-q
+   python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T182808_2026-10-21.0_brussels_brussels && make budget && make check-q
+   ```
+   - Exigences : `4/4 OK` (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`), `0 OVER`, `0 NEAR >= 85%`.
+2. **Validation plans SQL en lecture seule (`[META-DRY-BENCHMARK]`)** :
+   ```bash
    make sql-probe stage=all sample_blocks=5
    ```
-   Critères bloquants : `WORKSPACE OK`, `FRACTAL OK` (`0 OVER`, `0 NEAR >= 85%`), `MYPY OK` (`391` fichiers), `PYTEST 100%` (`48/48`), `sql-probe` `0` violation.
-3. **Vérification Live Dual-Valhalla & Intégrité Cache Offline** :
-   - Exécuter `make check-valhalla` (`valhalla` & `valhalla-2` `istransit=True`, `/route multimodal HTTP 200`, `time=2198.7s`).
-   - Vérifier via `parquet_metadata()` / `parquet_file_metadata()` (`[META-PARQUET-METADATA-ONLY]`) et `cache_manifest.json` les 4 tables sous `data/in/valhalla_cache/90bd965b5ab4a51a/` (`edges_res11_cache.parquet`: `11,380,415` rows / `41.462 MB`, `macro_edges_res9_cache.parquet`: `170,589` rows / `0.776 MB`, `transit_probes_res9_cache.parquet`: `859` rows / `0.010 MB`, `valhalla_isochrones_res9.parquet`: `10,400,175` rows / `7.566 MB`, `100% ZSTD`).
-4. **Exécution de la Time Capsule Finale de Validation (`brussels`, `0-100`)** :
+   - Exigence : `0 CROSS_PRODUCT`, exit code `0`.
+3. **Rejeu iso-périmètre complet Bruxelles (`0-100`)** :
    ```bash
    make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl
    ```
-   - Vérifier que la capsule finale génère les `24` guides HTML mis à jour et les YAML consolidés (`make doc r=data/runs/<new_run_id>`).
-5. **Analyse Forensique Multi-Capsules (`[META-TELEMETRY-FIRST]`, `[META-NO-SAMPLES-TXT-SCAN]`, `[META-PARQUET-METADATA-ONLY]`)** :
-   - Exécuter les 4 commandes `make capsule-inspect run=<new_run_id> compare=<ref>` (contre `ISO_20261122T180658`, `ISO_20261122T160440`, `ISO_20261122T125530`, `ISO_20261120T145903`).
-   - Interroger `logs/telemetry_heartbeats.parquet`, `logs/telemetry_events.parquet`, `parquet_file_metadata()` et les rapports `**/reports/audit_*.parquet` / `**/reports/*.txt` (strictement hors `*/audit_samples_*.txt`) sur les 5 jalons + la capsule finale.
-
----
-
-### 3. Livrable Obligatoire : Rapport Architectural & Forensique Complet
-
-Rédiger le rapport final exhaustif dans **`tmp/audit_report_om_audit_final_refonte_valhalla.md`** (et copier à l'identique vers **`tmp/audit_report_audit_final_refonte_valhalla.md`** pour satisfaire à la fois `batch_scheduler` et la section 4 du brief) en couvrant obligatoirement :
-1. **Synthèse exécutive & Vérification d'alignement des « boîtes »** (`Lot 11` -> `OM-P0` -> `Lot 13` -> `OM-C1` -> `OM-C2` -> `OM-C3` -> `OM 95`) : code SQL/Python, INI, CSV, contrats YAML, specs `REG_VAL_05..12` & `REG_WIDE_01..02`, pipeline YAML, `24` guides, tests (`48/48`), profils d'exécution (`very_aggressive`), Dual-Valhalla live et cache fingerprinted `90bd965b5ab4a51a`.
-2. **Table complète des 12 fichiers corrigés in-place** (`[SCOPE | ACTION]`, `# VERSION ID`, justification) + preuve `make check-q` (`4/4 OK`), `make budget` (`0 OVER`, `0 NEAR >= 85%`), `make sql-probe stage=all sample_blocks=5` (`0` violation), `make check-valhalla` (`OK`).
-3. **Tableau Comparatif Multi-Capsules 20 Étapes** (`Pré-refonte ISO_20261120T145903` -> `Post-OM-P0 ISO_20261122T125530` -> `Post-OM-C1 ISO_20261122T160440` -> `Post-OM-C2 ISO_20261122T172544` -> `Post-OM-C3 ISO_20261122T180658` -> `Run Final <new_run_id>`) :
-   - Confirmation de l'iso-périmètre strict **`Delta_Rows = +0` sur les `15` étapes amont `00` à `34`** sur toute la trajectoire, et **`Delta_Rows = +0` sur `20/20` étapes** entre `<new_run_id>` et `ISO_20261122T180658`.
-   - Explication causale étape par étape des écarts de cardinalité, taille disque et wall-clock sur les stages **`30`, `35`, `36`, `37`, `38`, `52`** :
-     - **Stage `30`** (`358,895` rows stables, `Max_Offset_m` `67.67 m -> 54.14 m`, `Median` `15.08 m -> 14.43 m`) : retrait `oneway_offset_penalty_factor = 1.25` (`OM-P0`).
-     - **Stage `35`** (`326.99 s -> 338.79 s -> 7.90 s -> 7.48 s` ; `10,300,265 -> 10,300,270 (+5) -> 10,300,255 (-15) -> 8,905,909 (-1,394,346)`) : reconstruction `valhalla_tiles.tar` `225` tuiles + `0x4004` (`OM-P0`), tie-breaker déterministe `FIRST(... ORDER BY entity_id ASC)` + cache chaud `0` HTTP (`OM-C1`), pré-filtre isochrone `Res 9` `ring_k=1` + découplage `knn_safety_margin` `1 -> 0` sur `6` groupes (`OM-C3`, taux de rejet post-Valhalla divisé jusqu'à `-57.1 %` en piéton).
-     - **Stage `36`** (`20.24 s -> 25.22 s -> 1.35 s -> 1.36 s` ; `215,589 -> 210,603 (-4,986)`) : sondes GTFS Niveau 3 réelles `med_transit = 936.0 s -> 1450.0 s`, `tc_vs_car_ratio` `3.37 -> 5.52` (`OM-P0`), cache chaud `0` HTTP (`OM-C1`), réduction `knn_safety_margin: 1 -> 0` sur `highway_motorway_axis` (`is_macro_regional_target = true`, `OM-C3`).
-     - **Stage `37`** (`8.82 s -> 8.91 s -> 8.78 s -> 7.94 s` ; `37,268,348 -> 37,274,035 (+5,687) -> 37,274,016 (-19) -> 33,700,994 (-3,573,022)`, `124.73 MB -> 111.19 MB`) : retrait double pénalité `ONEWAY` `1.6875x` (`OM-P0`), déterminisme `FIRST` (`OM-C1`), propagation de l'élagage Stage 35/36 (`OM-C3`), `0` doublon.
-     - **Stage `38`** (`266,702` rows strictement stables `Delta_Rows = +0`, `75` colonnes, `0` violation d'ordre, `0` KPI mort) : stabilité des médianes `OM-P0 -> OM-C1`, évolution `tc_vs_car_ratio` (`3.37 -> 5.52`) et `dist_to_parent_anchor_m` (`15.1 -> 14.4 m`).
-     - **Stage `52`** (`533,404` rows strictement stables `Delta_Rows = +0`, `22.50 s -> 3.75 s` [`6.0x`], `8.06 MB -> 4.53 MB`, `0` violation monotonie, `DEAD_ZERO_COL = 0`) : levée complète de la censure K-NN (`supermarket` `6 -> 291`, `pharmacy` `8 -> 375`, `hospital` `5 -> 80`, `macro_cat_public_transit` `46 -> 4,098`, `macro_cat_education` `79 -> 3,014`), disparition des inversions `a15 < w15` (`macro_cat_grocery` `113/175 -> 1,471/160`), et vrai `transit` GTFS natif.
-4. **Point d'Attention Majeur & Recommandations Préalables à la Montée en Charge Nationale (`BE-VLG` / `BE-WAL` / `toi_belgium`)** :
-   - **Troncature K-NN du pré-filtre Stage `35` sur les KPIs Stage `38` hors portée `15m` / `30m`** : documenter précisément la hausse de `null_pct` observée entre `OM-C1` et `OM-C3` sur `tt1_edu_higher_transit_s` (`17.88% -> 30.93%`, `+13.05 pts`), `tt1_edu_secondary_transit_s` (`7.19% -> 20.56%`, `+13.37 pts`), `tt1_n1_transit_hub_walk_s` (`50.00% -> 59.02%`, `+9.02 pts`), `tt1_ev_charging_walk_s` (`15.69% -> 23.62%`, `+7.91 pts`) et `tt1_park_and_ride_auto_s` (`6.45% -> 12.98%`, `+6.53 pts`), ainsi que le léger glissement `tt2_supermarket_walk_s` (`730 s -> 760 s`) et `tt2_edu_primary_walk_s` (`663 s -> 699 s`) dû à `knn_safety_margin: 1 -> 0`. Formuler la recommandation concrète pour un futur OM de pré-industrialisation rurale `BE-VLG`/`BE-WAL` : exempter le rang `rk <= knn_quota` (au minimum `rk = 1`) du pré-filtre isochrone Stage `35` afin de préserver intégralement la garantie anti-`NULL` rurale `[REG-VAL-07]`, et prévoir la génération offline `make build-valhalla-isochrones toi=belgium` (`~1 h 47 min`, `~1.31 GB` ZSTD) avant l'activation de `BE-VLG` / `BE-WAL`.
+   - Vérifier dans `logs/telemetry_events.parquet` de la nouvelle Time Capsule : `knn_core_exempt=...`, `delta=0, http_reqs=0` (100 % cache chaud), durée du pré-filtre `< 2 s`.
+4. **Comparaison anti-régression & Vérification forensique des KPIs Stage 38** :
+   ```bash
+   make capsule-inspect run=<new_run_id> compare=ISO_20261122T182808_2026-10-21.0_brussels_brussels
+   ```
+   - Exécuter une requête DuckDB en lecture seule sur `<new_run_id>/38_compute_tt_matrix_res12/reports/audit_tt_matrix_kpis.parquet` vs `ISO_20261122T160440_2026-10-21.0_brussels_brussels` (`OM-C1`) et `ISO_20261122T182808_2026-10-21.0_brussels_brussels` (`OM-95`) afin de consigner la table avant/après de récupération complète des `null_pct` et `median_val` (`p50`) sur tous les KPIs `tt1_*` et `tt2_*`.
+   - Exécuter également une requête sur `<new_run_id>/35_route_valhalla_sparse_res11/reports/audit_valhalla_sparse_efficiency.parquet` et `logs/telemetry_events.parquet` pour documenter les métriques du pré-filtre (`kept`, `knn_core_exempt`, `pruned`, `durée`).
+5. **Rapport de clôture systématique** :
+   - Rédiger `tmp/audit_report_fix_stage35_isochrone_prefilter_knn_truncation.md` résumant : les fichiers modifiés, le résultat `4/4 OK` de `make check-q` (`0 OVER`, `0 NEAR`), `make sql-probe stage=all sample_blocks=5` (`0 CROSS_PRODUCT`), le tableau `make capsule-inspect compare=ISO_20261122T182808_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0` sur `00..34, 36, 38, 52`), le tableau comparatif complet Stage 38 (`OM-C1` vs `OM-95` vs `<new_run_id>`) et les performances Stage 35 / Stage 52.
 
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 
 ================================================================================
-🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — OM 95, OM 94, OM 93, OM 91, OM 92, OM 99, OM 98, OM 07, OM 06, OM 11, OM 05, OM 02, OM 12, OM 10, LOT 19, LOT 18, LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — OM 90, OM 95, OM 94, OM 93, OM 91, OM 92, OM 99, OM 98, OM 07, OM 06, OM 11, OM 05, OM 02, OM 12, OM 10, LOT 19, LOT 18, LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
 ================================================================================
 Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes et le contrôle QA global (`4/4 OK`) :
 
 | OM | Périmètre | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Livrable de Clôture |
 | :--- | :--- | :--- | :--- | :--- |
+| **`fix_stage35_isochrone_prefilter_knn_truncation`** | `core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql` + `core/utils/execution/{exec_valhalla_cache_sql,exec_valhalla_isochrone_mask}.py` + `config/csv/routing_tuples_cfg.csv` + `docs/v1.59/yaml/specs/reg/REG_VAL_{07,09,12}.yaml` + `docs/v1.59/yaml/pipeline/route_valhalla_sparse_res11.yaml` + `docs/guides/{08,17}_*.md` + `tests/reg/valhalla/test_REG_VAL_{07,09}_*.py` | `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T182808_2026-10-21.0_brussels_brussels && make budget && make check-q` | `make test k="REG_VAL_07 or REG_VAL_09 or REG_VAL_11 or REG_VAL_12 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or GLOBAL_ARC_45 or GLOBAL_ARC_51"` | `make sql-probe stage=all sample_blocks=5` (`0 CROSS_PRODUCT`) + Rejeu iso-périmètre (`make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`, `delta=0 / http_reqs=0`, pré-filtre `< 2 s`) + `make capsule-inspect run=<new_run_id> compare=ISO_20261122T182808_2026-10-21.0_brussels_brussels` (`Delta_Rows=+0` sur `00..34,36,38,52`) + retour KPIs Stage 38 `tt1_*` & `tt2_*` au niveau `OM-C1` (`ISO_20261122T160440`) + `tmp/audit_report_fix_stage35_isochrone_prefilter_knn_truncation.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`om_audit_final_refonte_valhalla`** | Audit Final `OM-P0 -> OM-C3` + Alignement SSOT/Guides (`0` diff code pipeline) : `docs/v1.59/yaml/pipeline/{backprop_tt_edges_res12,build_wide_feature_table_res12,route_valhalla_sparse_res11}.yaml` + `docs/v1.59/yaml/specs/global_arc/GLOBAL_ARC_50.yaml` + `docs/guides/{03,08,09,14,17,18,23,24}_*.md` | `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T180658_2026-10-21.0_brussels_brussels && make budget && make check-q` | `make test k="GLOBAL_ARC_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or REG_VAL_05 or REG_VAL_06 or REG_VAL_07 or REG_VAL_09 or REG_VAL_10 or REG_VAL_11 or REG_VAL_12 or REG_WIDE_01"` | `make check-valhalla` + `make sql-probe stage=all sample_blocks=5` + Rejeu final (`make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`) + `make capsule-inspect run=<new_run_id> compare=ISO_20261122T180658_2026-10-21.0_brussels_brussels` (`Delta_Rows=+0` 20/20) + `compare=ISO_20261122T160440_2026-10-21.0_brussels_brussels` + `tmp/audit_report_om_audit_final_refonte_valhalla.md` (& miroir `tmp/audit_report_audit_final_refonte_valhalla.md`, `4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`om_c3_bascule_stage52_et_prefiltre_stage35`** | `core/utils/execution/exec_valhalla_isochrone_mask.py` (CREATE) + `core/utils/execution/{__init__,exec_valhalla_cache_sql}.py` + `core/utils/utils_execution.py` + `config/ini/{build_wide_feature_table_res12,route_valhalla_sparse_res11,backprop_tt_edges_res12}.ini` + `config/csv/routing_tuples_cfg.csv` + `core/sql/build_wide_feature_table_res12/{04_prepare_res9_targets,05_res9_isochrone_reachability}.sql` (CREATE) + `core/mixins/build_wide_feature_table_res12/{mixin_wide_res12_tuples,mixin_wide_res12_matrix}.py` + `core/logic_build_wide_feature_table_res12.py` + `executors/exec_build_wide_feature_table_res12.py` + `core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql` + `core/logic_route_valhalla_sparse_res11.py` + `executors/exec_route_valhalla_sparse_res11.py` + `core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql` + `core/logic_backprop_tt_edges_res12.py` + `executors/exec_backprop_tt_edges_res12.py` + `tools/sql_probe.py` + `docs/v1.59/yaml/specs/reg/REG_VAL_{05,07,09,10,12}.yaml` + `REG_WIDE_01.yaml` + `docs/v1.59/yaml/pipeline/{build_wide_feature_table_res12,route_valhalla_sparse_res11,backprop_tt_edges_res12}.yaml` + `docs/guides/{17,18,21}_*.md` + `tests/mock_config/__init__.py` + `tests/reg/{valhalla/test_REG_VAL_{05,07,09},wide_tables/test_REG_WIDE_01}_*.py` | `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T160440_2026-10-21.0_brussels_brussels && make budget && make check-q` | `make test k="REG_WIDE_01 or REG_WIDE_02 or REG_VAL_05 or REG_VAL_07 or REG_VAL_09 or REG_VAL_10 or REG_VAL_11 or REG_VAL_12 or GLOBAL_ARC_14 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or GLOBAL_ARC_45 or GLOBAL_ARC_51"` | `make sql-probe stage=all sample_blocks=5` (`0 CROSS_PRODUCT`) + Rejeu iso-périmètre (`make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`, `< 195 s`, `0` violation monotonie, `DEAD_ZERO_COL=0`, zéro censure K-NN / inversion `a15 < w15`) + `make capsule-inspect run=<new_run_id> compare=ISO_20261122T160440_2026-10-21.0_brussels_brussels` (`Delta_Rows=+0` sur `00..34,36,38,52`) + `tmp/audit_report_om_c3_bascule_stage52_et_prefiltre_stage35.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`om_c2_valhalla_isochrones_offline_res9`** | `config/ini/01_global_routing_cube.ini` + `config/contracts/contract_valhalla_isochrones_res9.yaml` (CREATE) + `core/parquet_contracts.py` + `core/audit/utils_contract_validator.py` + `core/utils/execution/exec_valhalla_cache.py` + `tools/build_valhalla_isochrones.py` (CREATE) + `tools/mixins/build_valhalla_isochrones/{__init__,mixin_iso_origins,mixin_iso_fetcher,mixin_iso_exporter}.py` (CREATE) + `tools/mixins/audit_workspace/mixin_stray_scanner.py` + `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py` + `makefiles/02_datalake_valhalla.mk` + `makefiles/03_qa_release.mk` + `docs/v1.59/yaml/specs/reg/REG_VAL_12.yaml` (CREATE) + `docs/v1.59/yaml/specs/reg/REG_VAL_10.yaml` + `docs/v1.59/yaml/specs/reg/REG_VAL_11.yaml` + `docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md` + `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py` + `tests/reg/valhalla/test_REG_VAL_12_valhalla_isochrones_offline_res9.py` (CREATE) | `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T160440_2026-10-21.0_brussels_brussels && make budget && make check-q` | `make test k="REG_VAL_10 or REG_VAL_11 or REG_VAL_12 or GLOBAL_ARC_23 or GLOBAL_ARC_25 or GLOBAL_ARC_27 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or GLOBAL_ARC_45 or GLOBAL_ARC_48 or GLOBAL_ARC_50"` | `make build-valhalla-isochrones toi=brussels` (`< 2.5 min`, `~25–45 MB` ZSTD, `transit >> pedestrian`, `cache_manifest.json` OK) + Rejeu iso-périmètre (`make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl` + `Delta_Rows = +0` vs `ISO_20261122T160440_2026-10-21.0_brussels_brussels`) + `tmp/audit_report_om_c2_valhalla_isochrones_offline_res9.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |

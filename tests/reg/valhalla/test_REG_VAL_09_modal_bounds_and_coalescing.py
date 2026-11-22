@@ -1,5 +1,5 @@
 # tests/reg/valhalla/test_REG_VAL_09_modal_bounds_and_coalescing.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from unittest.mock import MagicMock, patch
 import h3
@@ -156,16 +156,15 @@ class TestRegVal09ModalBoundsAndCoalescing(BaseValhallaTest):
         cfg["route_valhalla_sparse_res11.isochrone_prefilter_ring_k"] = 1
         iso_path = resolve_valhalla_cache_paths(cfg)["isochrones_res9_path"]
         iso_path.parent.mkdir(parents=True, exist_ok=True)
-        c9_mid = _h3_int_to_parent(c11_mid, 9)
-        c9_mid_ring1 = int(next(iter(h3_int.grid_ring(c9_mid, 1))))
-        c11_orig_uncov = int(h3_int.latlng_to_cell(50.8125, 4.3560, 11))
-        c9_uncov = _h3_int_to_parent(c11_orig_uncov, 9)
-        c8_uncov = _h3_int_to_parent(c11_orig_uncov, 8)
+        c11_mid_margin = int(h3_int.latlng_to_cell(50.8520, 4.4120, 11))
+        c9_mid_margin_ring1 = int(next(iter(h3_int.grid_ring(_h3_int_to_parent(c11_mid_margin, 9), 1))))
+        c11_orig_uncov = int(h3_int.latlng_to_cell(50.8250, 4.3750, 11))
+        c9_uncov, c8_uncov = _h3_int_to_parent(c11_orig_uncov, 9), _h3_int_to_parent(c11_orig_uncov, 8)
         self.given_table(
             "mock_val09_iso",
             ParquetContractValidator.get_valhalla_isochrones_res9_contract(),
             [
-                {"origin_h3": f"{c9_par}::BIGINT", "origin_res": "9::SMALLINT", "target_res9": f"{c9_mid_ring1}::BIGINT", "mode": "'bicycle'", "min_contour_min": "10::SMALLINT"},
+                {"origin_h3": f"{c9_par}::BIGINT", "origin_res": "9::SMALLINT", "target_res9": f"{c9_mid_margin_ring1}::BIGINT", "mode": "'bicycle'", "min_contour_min": "10::SMALLINT"},
                 {"origin_h3": f"{c8_blk}::BIGINT", "origin_res": "8::SMALLINT", "target_res9": f"{c9_par}::BIGINT", "mode": "'auto'", "min_contour_min": "5::SMALLINT"},
             ],
         )
@@ -175,17 +174,25 @@ class TestRegVal09ModalBoundsAndCoalescing(BaseValhallaTest):
             ParquetContractValidator.get_origins_res11_contract(),
             [
                 {"origin_res11": f"{c11_orig}::BIGINT", "h3_res9": f"{c9_par}::BIGINT", "h3_res8": f"{c8_blk}::BIGINT", "x_3812": "650000.0", "y_3812": "665000.0", "lon": "4.3550", "lat": "50.8120", "is_true_intersection": "TRUE", "flow_direction": "'TWOWAY'", "n_child_res12": "3"},
-                {"origin_res11": f"{c11_orig_uncov}::BIGINT", "h3_res9": f"{c9_uncov}::BIGINT", "h3_res8": f"{c8_uncov}::BIGINT", "x_3812": "650050.0", "y_3812": "665050.0", "lon": "4.3560", "lat": "50.8125", "is_true_intersection": "TRUE", "flow_direction": "'TWOWAY'", "n_child_res12": "1"},
+                {"origin_res11": f"{c11_orig_uncov}::BIGINT", "h3_res9": f"{c9_uncov}::BIGINT", "h3_res8": f"{c8_uncov}::BIGINT", "x_3812": "651400.0", "y_3812": "666400.0", "lon": "4.3750", "lat": "50.8250", "is_true_intersection": "TRUE", "flow_direction": "'TWOWAY'", "n_child_res12": "1"},
+            ],
+        )
+        t0d_tbl_pf = self.given_table(
+            "mock_val09_t0d_pf",
+            ParquetContractValidator.get_targets_0d_point_res11_contract(),
+            [
+                {"entity_id": "'poi_mid_5km'", "tuple_slug": "'poi_government_office__town_hall'", "target_res11": f"{c11_mid}::BIGINT", "x_3812": "655000.0", "y_3812": "665000.0", "lon": "4.4100", "lat": "50.8500"},
+                {"entity_id": "'poi_mid_margin_5_2km'", "tuple_slug": "'poi_government_office__town_hall'", "target_res11": f"{c11_mid_margin}::BIGINT", "x_3812": "655200.0", "y_3812": "665000.0", "lon": "4.4120", "lat": "50.8520"},
             ],
         )
         proc35_pf = RouteValhallaSparseRes11Processor(self.db, config=cfg)
-        proc35_pf._prepare_sparse_blocks(orig_tbl2, t0d_tbl, "tmp_empty_35_t1d", "tmp_empty_35_t2d_s1", "tmp_empty_35_t2d_sn", skip_py_fetch=True)
+        proc35_pf._prepare_sparse_blocks(orig_tbl2, t0d_tbl_pf, "tmp_empty_35_t1d", "tmp_empty_35_t2d_s1", "tmp_empty_35_t2d_sn", skip_py_fetch=True)
         _, _, pf_items = split_edge_cache_delta(
             self.db, None, "origin_res11", "tmp_sparse_block_srcs_flat", "tmp_sparse_block_tgts_flat",
             True, iso_prefilter_cfg=cfg,
         )
         kept_pairs = {(s[0], t_id, m) for _, m, s_list, _ in pf_items for s in s_list for t_id in s[3]}
-        assert (c11_orig, c11_mid, "bicycle") in kept_pairs
-        assert (c11_orig, c11_mid, "auto") not in kept_pairs
-        if c9_uncov != c9_par:
-            assert (c11_orig_uncov, c11_mid, "bicycle") in kept_pairs
+        assert (c11_orig, c11_mid, "auto") in kept_pairs
+        assert (c11_orig, c11_mid_margin, "auto") not in kept_pairs
+        assert (c11_orig, c11_mid, "bicycle") in kept_pairs and (c11_orig, c11_mid_margin, "bicycle") in kept_pairs
+        assert c8_uncov != c8_blk and (c11_orig_uncov, c11_mid_margin, "auto") in kept_pairs

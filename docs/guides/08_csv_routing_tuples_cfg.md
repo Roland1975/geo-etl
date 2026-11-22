@@ -1,17 +1,17 @@
 # docs/guides/08_csv_routing_tuples_cfg.md
-# VERSION ID: 02
+# VERSION ID: 03
 
 # Guide 08 — Anatomie Exhaustive de `config/csv/routing_tuples_cfg.csv` (`795` Tuples, `23` Colonnes)
 
-Ce guide documente l'intégralité du contrat paramétrique **`config/csv/routing_tuples_cfg.csv`** (`# VERSION ID: 08`), qui pilote la stratification multi-échelle (`[REG-VAL-08]`), l'extraction des ancres de routage `0D/1D/2D` (`[REG-VAL-05]`, `[REG-VAL-06]`), la sélection K-NN anti-shadowing par groupe fonctionnel (`[REG-VAL-07]`), le routage macro régional `Res 9` et la rétro-propagation cinématique `Res 11/9 -> Res 12`.
+Ce guide documente l'intégralité du contrat paramétrique **`config/csv/routing_tuples_cfg.csv`** (`# VERSION ID: 09`), qui pilote la stratification multi-échelle (`[REG-VAL-08]`), l'extraction des ancres de routage `0D/1D/2D` (`[REG-VAL-05]`, `[REG-VAL-06]`), la sélection K-NN anti-shadowing par groupe fonctionnel (`[REG-VAL-07]`), le routage macro régional `Res 9` et la rétro-propagation cinématique `Res 11/9 -> Res 12`.
 
 ---
 
 ## 1. Identité & Règles Métier de `routing_tuples_cfg.csv`
 
 ### 1.1. Fiche d'Identité SSOT
-- **Chemin SSOT** : `config/csv/routing_tuples_cfg.csv` (`# VERSION ID: 08`).
-- **Dimensions physiques** : `826` lignes physiques = `2` lignes d'en-tête (`# config/csv/routing_tuples_cfg.csv` + `# VERSION ID: 08`) + `28` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`795` lignes de données** $\times$ **`23` colonnes** (`col[0]` à `col[22]`).
+- **Chemin SSOT** : `config/csv/routing_tuples_cfg.csv` (`# VERSION ID: 09`).
+- **Dimensions physiques** : `826` lignes physiques = `2` lignes d'en-tête (`# config/csv/routing_tuples_cfg.csv` + `# VERSION ID: 09`) + `28` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`795` lignes de données** $\times$ **`23` colonnes** (`col[0]` à `col[22]`).
 - **Clé primaire (`col[0]`)** : `tuple_slug` (`795` identifiants uniques déterministes construits par `<role_prefix>_<primary_cat>__<secondary_cat>` pour `BUILDING`/`LAND_USE`/`POI`/`TRANSIT_STOP`, `highway_<class>_<kind>` pour `HIGHWAY_ACCESS`, `route_<mode>_track` pour `TRANSIT_ROUTE`, et `nms_n<1..3>_<slug>` pour `NMS_POLE`).
 - **Clés `.ini` associées (`8` fichiers `.ini`)** :
   - `build_pyramid_poles_nms.routing_tuples_cfg_csv` (`config/ini/build_pyramid_poles_nms.ini`)
@@ -106,7 +106,7 @@ En étape `36` (`probe_regional_macro_routes`, `core/sql/probe_regional_macro_ro
 | `col[16]` | `tc_s_m` | `VARCHAR` | `6` | `0:0` (`437`), `900:3500` (`286`), `1200:4500` (`58`), `1800:8000` (`10` : `2` `sncb_rail`, `3` `hospital`, `2` `town_hall`, `park_and_ride`, `2` `train_station` désactivés), `1200:5000` (`3` : les `3` `nms_n2_*`), `1800:10000` (`1` : `nms_n3_urban_core_hub`). | Couple `<max_time_s>:<max_dist_m>` pour le mode `transit` (active aussi `elig_walk` si `tc_max_s > 0`). |
 | `col[17]` | `auto_s_m` | `VARCHAR` | `8` | `0:0` (`428`), `600:3500` (`286`), `600:4500` (`59`), `900:6000` (`6` : `2` `sncb_rail`, `2` `town_hall`, `highway_secondary_road`, `poi_train_station`), `900:8000` (`6` : `3` `hospital`, `highway_primary_road`, `park_and_ride`, `bld_transportation__train_station`), `600:6000` (`4` : les `4` `gas_station`), `900:10000` (`3` : `highway_motorway_onramp`, `highway_motorway_axis`, `nms_n3_urban_core_hub`), `600:5000` (`3` : les `3` `nms_n2_*`). | Couple `<max_time_s>:<max_dist_m>` pour le mode `auto`. |
 | `col[18]` | `knn_quota` | `INTEGER` | `4` | `0` (`738`), `2` (`33`), `1` (`23`), `3` (`1` : exclusivement `lu_park__park`). | Nombre minimal de cibles K-NN retenues post-Valhalla par `quota_group_slug` (`> 0` sur exactement `57` tuples = `51` `STRATUM_0_DISCRETE_POLE` + `6` `NMS_POLE`). |
-| `col[19]` | `knn_safety_margin` | `INTEGER` | `2` | `0` (`775`), `1` (`20` : `15` tuples `STRATUM_0_DISCRETE_POLE` + `5` tuples `NMS_POLE` hors `nms_n1_transit_hub_surface`). | Marge additive pré-Valhalla plafonnée en étape `35` par `LEAST(knn_safety_margin, valhalla_fetch_margin_cap)` ($K = \texttt{knn\_quota} + \min(\texttt{knn\_safety\_margin}, \texttt{cap})$) absorbant les détours routiers. |
+| `col[19]` | `knn_safety_margin` | `INTEGER` | `2` | `0` (`769`), `1` (`26` : `21` tuples `STRATUM_0_DISCRETE_POLE` + `5` tuples `NMS_POLE` hors `nms_n1_transit_hub_surface`). | Marge additive pré-Valhalla plafonnée en étape `35` par `LEAST(knn_safety_margin, valhalla_fetch_margin_cap)` ($K = \texttt{knn\_quota} + \min(\texttt{knn\_safety\_margin}, \texttt{cap})$) absorbant les détours routiers (seuls les candidats de marge `rk > knn_quota` sont élagués par le pré-filtre isochrone Stage 35 ; exemption absolue `rk <= knn_quota`). |
 | `col[20]` | `is_macro_regional_target` | `BOOLEAN` | `2` | `false` (`782`), `true` (`13`). | Active le routage macro régional depuis les ancres parentes `Res 9` en étape `36` (si `knn_quota > 0`). |
 | `col[21]` | `enabled` | `BOOLEAN` | `2` | `false` (`601`), `true` (`194` : `51` `STRATUM_0_DISCRETE_POLE` + `33` `STRATUM_1` + `108` `STRATUM_2` + `2` `STRATUM_3`). | Active le tuple dans l'agrégation pyramidale (étape `25`) et dans l'extraction des cibles `31..34` (si `knn_quota > 0`). |
 | `col[22]` | `code_entrypoint` | `VARCHAR` | `5` | `core/logic_build_daas_index_res12.py` (`419`), `core/logic_prep_targets_0d_point.py` (`321`), `core/logic_prep_targets_2d_single_street.py` (`49`), `core/logic_prep_targets_1d_line.py` (`4`), `core/logic_compute_local_nuisances_res12.py` (`2`). | Point d'entrée Python souverain audité statiquement par `tools/audit_workspace.py`. |

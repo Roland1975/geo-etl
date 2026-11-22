@@ -1,5 +1,5 @@
 # core/utils/execution/exec_valhalla_cache_sql.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 import os
@@ -29,20 +29,26 @@ def split_edge_cache_delta(
 ) -> Tuple[int, int, List[Tuple[int, str, List[Any], List[Tuple[int, float, float]]]]]:
     """[REG-VAL-11] & [GLOBAL-ARC-51] Resolves cache hits vs missing edge delta via DuckDB ANTI JOIN."""
     self_cond = f"AND s.{origin_col} != t.target_res11" if skip_self_loop else ""
+    use_iso = iso_prefilter_cfg is not None and bool(
+        iso_prefilter_cfg["route_valhalla_sparse_res11.use_isochrones_prefilter"]
+    )
+    core_w = "t.is_knn_core_walk::BOOLEAN" if use_iso else "FALSE::BOOLEAN"
+    core_b = "t.is_knn_core_bike::BOOLEAN" if use_iso else "FALSE::BOOLEAN"
+    core_a = "t.is_knn_core_auto::BOOLEAN" if use_iso else "FALSE::BOOLEAN"
     v_cand = f"v_cand_pairs_{origin_col}"
     q_cand = (
         f"CREATE OR REPLACE TEMP VIEW {v_cand} AS "
-        f"SELECT s.block_res8, s.{origin_col}, s.lon AS s_lon, s.lat AS s_lat, t.target_res11, t.lon AS t_lon, t.lat AS t_lat, 'pedestrian'::VARCHAR AS mode "
+        f"SELECT s.block_res8, s.{origin_col}, s.lon AS s_lon, s.lat AS s_lat, t.target_res11, t.lon AS t_lon, t.lat AS t_lat, 'pedestrian'::VARCHAR AS mode, {core_w} AS is_knn_core "
         f"FROM {srcs_tbl} s JOIN {tgts_tbl} t ON s.block_res8 = t.block_res8 WHERE t.elig_walk {self_cond} "
         f"UNION ALL "
-        f"SELECT s.block_res8, s.{origin_col}, s.lon AS s_lon, s.lat AS s_lat, t.target_res11, t.lon AS t_lon, t.lat AS t_lat, 'bicycle'::VARCHAR AS mode "
+        f"SELECT s.block_res8, s.{origin_col}, s.lon AS s_lon, s.lat AS s_lat, t.target_res11, t.lon AS t_lon, t.lat AS t_lat, 'bicycle'::VARCHAR AS mode, {core_b} AS is_knn_core "
         f"FROM {srcs_tbl} s JOIN {tgts_tbl} t ON s.block_res8 = t.block_res8 WHERE t.elig_bike {self_cond} "
         f"UNION ALL "
-        f"SELECT s.block_res8, s.{origin_col}, s.lon AS s_lon, s.lat AS s_lat, t.target_res11, t.lon AS t_lon, t.lat AS t_lat, 'auto'::VARCHAR AS mode "
+        f"SELECT s.block_res8, s.{origin_col}, s.lon AS s_lon, s.lat AS s_lat, t.target_res11, t.lon AS t_lon, t.lat AS t_lat, 'auto'::VARCHAR AS mode, {core_a} AS is_knn_core "
         f"FROM {srcs_tbl} s JOIN {tgts_tbl} t ON s.block_res8 = t.block_res8 WHERE t.elig_auto {self_cond}"
     )
     conn.execute(q_cand)
-    if iso_prefilter_cfg is not None and bool(iso_prefilter_cfg["route_valhalla_sparse_res11.use_isochrones_prefilter"]):
+    if use_iso and iso_prefilter_cfg is not None:
         ring_k = int(iso_prefilter_cfg["route_valhalla_sparse_res11.isochrone_prefilter_ring_k"])
         apply_sparse_isochrone_prefilter(conn, iso_prefilter_cfg, v_cand, origin_col, ring_k)
     n_total = int((conn.execute(f"SELECT COUNT(*) FROM {v_cand}").fetchone() or (0,))[0])

@@ -1,5 +1,5 @@
 # core/utils/execution/exec_valhalla_isochrone_mask.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -66,10 +66,20 @@ def apply_sparse_isochrone_prefilter(
     origin_col: str,
     ring_k: int,
 ) -> Tuple[int, int, float]:
-    """[REG-VAL-05], [REG-VAL-09], [REG-VAL-10] & [REG-VAL-12] Prunes barrier-blocked sparse candidates via Res 9 isochrone SEMI/LEFT JOIN."""
-    n_before = int((conn.execute(f"SELECT COUNT(*) FROM {cand_view_name}").fetchone() or (0,))[0])
+    """[REG-VAL-05], [REG-VAL-07], [REG-VAL-09], [REG-VAL-10] & [REG-VAL-12] Prunes barrier-blocked sparse margin candidates (rk > knn_quota) via Res 9 isochrone SEMI JOIN while exempting core K-NN ranks."""
+    cnt_row = conn.execute(
+        f"SELECT COUNT(*), COUNT(*) FILTER (WHERE COALESCE(is_knn_core, FALSE)) FROM {cand_view_name}"
+    ).fetchone()
+    n_before = int(cnt_row[0]) if (cnt_row and cnt_row[0]) else 0
+    n_core = int(cnt_row[1]) if (cnt_row and cnt_row[1]) else 0
     if n_before == 0:
         return 0, 0, 0.0
+    if n_before - n_core == 0:
+        logger.info(
+            f"[REG-VAL-07] [REG-VAL-09] [REG-VAL-12] Sparse isochrone prefilter (ring_k={ring_k}): "
+            f"kept={n_before:,}/{n_before:,} (knn_core_exempt={n_core:,}), pruned=0 (0.0%)."
+        )
+        return n_before, 0, 0.0
     iso_path, mode_res_map = resolve_isochrones_res9_mask_info(
         conn, config, ("pedestrian", "bicycle", "auto", "transit"), "tmp_sparse_origins", "h3_res9", "block_res8"
     )
@@ -114,7 +124,8 @@ def apply_sparse_isochrone_prefilter(
         f"tm.target_res9::BIGINT AS target_res9, BOOL_OR(tm.tc_max_s > 900) AS need_tc "
         f"FROM {cand_view_name} c "
         f"JOIN tmp_sparse_origins o ON c.{origin_col} = o.origin_res11 "
-        f"JOIN tmp_sparse_iso_t11_meta tm ON c.target_res11 = tm.target_res11 GROUP BY 1, 2, 3, 4"
+        f"JOIN tmp_sparse_iso_t11_meta tm ON c.target_res11 = tm.target_res11 "
+        f"WHERE NOT COALESCE(c.is_knn_core, FALSE) GROUP BY 1, 2, 3, 4"
     )
     iso_pq = iso_path.as_posix()
     conn.execute(
@@ -150,14 +161,18 @@ def apply_sparse_isochrone_prefilter(
     kept_tbl = f"tmp_sparse_iso_kept_{origin_col}"
     conn.execute(
         f"CREATE OR REPLACE TEMP TABLE {kept_tbl} AS "
-        f"WITH c_ext AS ("
+        f"SELECT c.block_res8, c.{origin_col}, c.s_lon, c.s_lat, c.target_res11, c.t_lon, c.t_lat, c.mode "
+        f"FROM {cand_view_name} c WHERE COALESCE(c.is_knn_core, FALSE) "
+        f"UNION ALL "
+        f"SELECT ce.block_res8, ce.{origin_col}, ce.s_lon, ce.s_lat, ce.target_res11, ce.t_lon, ce.t_lat, ce.mode "
+        f"FROM ("
         f"SELECT c.block_res8, c.{origin_col}, c.s_lon, c.s_lat, c.target_res11, c.t_lon, c.t_lat, c.mode, "
         f"({o_h3_expr})::BIGINT AS origin_h3, tm.target_res9::BIGINT AS target_res9 "
         f"FROM {cand_view_name} c "
         f"JOIN tmp_sparse_origins o ON c.{origin_col} = o.origin_res11 "
-        f"JOIN tmp_sparse_iso_t11_meta tm ON c.target_res11 = tm.target_res11) "
-        f"SELECT ce.block_res8, ce.{origin_col}, ce.s_lon, ce.s_lat, ce.target_res11, ce.t_lon, ce.t_lat, ce.mode "
-        f"FROM c_ext ce SEMI JOIN tmp_sparse_iso_keep_r9 k "
+        f"JOIN tmp_sparse_iso_t11_meta tm ON c.target_res11 = tm.target_res11 "
+        f"WHERE NOT COALESCE(c.is_knn_core, FALSE)) ce "
+        f"SEMI JOIN tmp_sparse_iso_keep_r9 k "
         f"ON ce.mode = k.mode AND ce.origin_h3 = k.origin_h3 AND ce.target_res9 = k.target_res9"
     )
     conn.execute(f"CREATE OR REPLACE TEMP VIEW {cand_view_name} AS SELECT * FROM {kept_tbl}")
@@ -170,8 +185,8 @@ def apply_sparse_isochrone_prefilter(
     n_pruned = max(0, n_before - n_after)
     pruned_pct = round(n_pruned * 100.0 / max(1, n_before), 2)
     logger.info(
-        f"[REG-VAL-09] [REG-VAL-12] Sparse isochrone prefilter (ring_k={ring_k}): "
-        f"kept={n_after:,}/{n_before:,}, pruned={n_pruned:,} ({pruned_pct:.1f}%)."
+        f"[REG-VAL-07] [REG-VAL-09] [REG-VAL-12] Sparse isochrone prefilter (ring_k={ring_k}): "
+        f"kept={n_after:,}/{n_before:,} (knn_core_exempt={n_core:,}), pruned={n_pruned:,} ({pruned_pct:.1f}%)."
     )
     return n_after, n_pruned, pruned_pct
 

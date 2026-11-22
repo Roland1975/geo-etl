@@ -1,6 +1,6 @@
 # docs/missions/03_audit_alignement_ssot_ast_et_cfg.md
-# VERSION ID: 03
-# Demande Récurrente 03 — Alignement Bidirectionnel des 7 Couches SSOT & Fidélité de la Carte AST
+# VERSION ID: 04
+# Demande Récurrente 03 — Alignement Bidirectionnel des 7 Couches SSOT, Contrats CSV Stricts & Fidélité de la Carte AST
 
 ## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
 <!-- >>> [TARGET_RUNS_START] -->
@@ -12,11 +12,15 @@
 
 ## Invariants & Critères de Succès
 - **Bijection SSOT complète (`[GLOBAL-ARC-30]`)** : Zéro clé INI fantôme ou orpheline face à `docs/v${VERSION}/yaml/pipeline/*.yaml` et au code ; zéro divergence de schéma ou de typage entre `config/contracts/*.yaml`, `core/parquet_contracts.py` et `core/sql/**/*.sql` (`[GLOBAL-ARC-36]`).
-- **Intégrité relationnelle des référentiels `config/csv/*_cfg.csv`** : Toutes les clés étrangères inter-CSV (`routing_stratum`, `tuple_slug`, `quota_group_slug`, `kpi_col_name`, `var_name`, `contract_ref`, `code_entrypoint`) doivent former un graphe fermé et cohérent avec leurs contrats YAML cibles.
+- **Intégrité relationnelle & consommation stricte des référentiels `config/csv/*_cfg.csv`** :
+  - Toutes les clés étrangères inter-CSV (`routing_stratum`, `tuple_slug`, `quota_group_slug`, `kpi_col_name`, `var_name`, `contract_ref`, `code_entrypoint`) doivent former un graphe fermé et cohérent avec leurs contrats YAML cibles.
+  - **Zéro colonne morte ni valeur par défaut silencieuse** : chaque colonne déclarée dans un fichier `config/csv/*_cfg.csv` doit être explicitement lue, typée et exploitée dans `core/` ou `executors/`, sans repli implicite masquant une absence ou une dérive de schéma (proscrire `row.get("col", default)` ou `COALESCE(col, ...)` sur les colonnes CSV).
+  - **Zéro règle métier codée en dur** : aucune règle métier relevant du paramétrage référentiel (listes de catégories/classes Overture, seuils de distance/temps, pondérations, pénalités modales, quotas ou filtres de tuples) ne doit être figée en dur dans `core/` ou `executors/` en contournant `config/csv/*_cfg.csv`.
 - **Complétude `perimeters` / `test_binding` & Carte AST** : Chaque spécification `docs/v${VERSION}/yaml/specs/**/*.yaml` reflète fidèlement son périmètre réel, et `tmp/repo_tree.txt` expose sans angle mort les métadonnées structurelles de chaque fichier du dépôt.
 
 ## Pistes d'Exploration (`agy-inv`)
 - Croiser dynamiquement les 7 couches SSOT sans présupposer de compteurs figés afin de débusquer les clés non référencées, les `perimeters` incomplets ou les fichiers sous-documentés dans `tmp/repo_tree.txt` (via `tools/export_codebase.py` et ses mixins).
+- Auditer systématiquement chaque `config/csv/*_cfg.csv` en bijection avec ses lecteurs Python/SQL (`core/`, `executors/`) : lister toute colonne CSV non consommée, tout accès avec valeur par défaut (`.get(..., default)`, `COALESCE`), et réciproquement repérer dans le code les constantes/listes métier littérales à rapatrier dans les CSV.
 - Vérifier la cohérence des graphes `depends_on` et `load_<dep_id>_current_run` entre `config/ini/00_global.ini` et les fichiers `config/ini/<stage_id>.ini`.
 
 ## Contraintes Non-Négociables & Tollgate
