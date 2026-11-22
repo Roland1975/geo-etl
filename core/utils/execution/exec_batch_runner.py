@@ -1,5 +1,5 @@
 # core/utils/execution/exec_batch_runner.py
-# VERSION ID: 05
+# VERSION ID: 07
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
@@ -104,8 +104,9 @@ def call_valhalla_matrix_batch(
     tgt_step: int,
     batch_idx: int = 0,
     skip_self_loop: bool = True,
+    include_unreachable: bool = False,
 ) -> List[Tuple[int, int, str, int, int]]:
-    """[REG-VAL-05] & [REG-VAL-09] Queries Valhalla /sources_to_targets in Round-Robin across api_urls."""
+    """[REG-VAL-05], [REG-VAL-09] & [REG-VAL-11] Queries Valhalla /sources_to_targets in Round-Robin across api_urls."""
     urls = [api_urls] if isinstance(api_urls, str) else [str(u) for u in api_urls if str(u).strip()]
     session = get_thread_valhalla_session(max(4, len(urls) * 2))
     rows: List[Tuple[int, int, str, int, int]] = []
@@ -125,6 +126,7 @@ def call_valhalla_matrix_batch(
                 "costing": mode,
             }
             matrix = None
+            unreach_400 = False
             for attempt in range(len(urls)):
                 target_url = urls[(sub_idx + attempt) % len(urls)]
                 try:
@@ -133,12 +135,25 @@ def call_valhalla_matrix_batch(
                         if resp.status_code == 200:
                             matrix = resp.json().get("sources_to_targets", [])
                             break
+                        if resp.status_code == 400:
+                            try:
+                                unreach_400 = resp.json().get("error_code") in (171, 442)
+                            except ValueError:
+                                unreach_400 = False
+                            break
                     finally:
                         resp.close()
                 except requests.RequestException as req_err:
                     logger.debug(f"[REG-VAL-05] Valhalla endpoint {target_url} skipped ({mode}): {req_err}")
             sub_idx += 1
             if not matrix:
+                if include_unreachable and unreach_400:
+                    for s_item in s_chunk:
+                        orig_id, allowed_tgts = s_item[0], s_item[3] if len(s_item) > 3 else None
+                        for t_item in t_chunk:
+                            tgt_id = t_item[0]
+                            if (not skip_self_loop or orig_id != tgt_id) and (allowed_tgts is None or tgt_id in allowed_tgts):
+                                rows.append((orig_id, tgt_id, mode, -1, -1))
                 continue
             for s_idx, row_list in enumerate(matrix):
                 s_item = s_chunk[s_idx]
@@ -146,12 +161,15 @@ def call_valhalla_matrix_batch(
                 allowed_tgts = s_item[3] if len(s_item) > 3 else None
                 for entry in row_list:
                     t_idx, t_sec, d_km = entry.get("to_index"), entry.get("time"), entry.get("distance")
-                    if t_idx is not None and t_sec is not None and int(t_sec) >= 0:
-                        tgt_id = t_chunk[int(t_idx)][0]
-                        if (not skip_self_loop or orig_id != tgt_id) and (
-                            allowed_tgts is None or tgt_id in allowed_tgts
-                        ):
-                            rows.append(
-                                (orig_id, tgt_id, mode, int(t_sec), int(round(float(d_km or 0.0) * 1000.0)))
-                            )
+                    if t_idx is None:
+                        continue
+                    tgt_id = t_chunk[int(t_idx)][0]
+                    if (skip_self_loop and orig_id == tgt_id) or (allowed_tgts is not None and tgt_id not in allowed_tgts):
+                        continue
+                    if t_sec is not None and int(t_sec) >= 0:
+                        rows.append(
+                            (orig_id, tgt_id, mode, int(t_sec), int(round(float(d_km or 0.0) * 1000.0)))
+                        )
+                    elif include_unreachable:
+                        rows.append((orig_id, tgt_id, mode, -1, -1))
     return rows

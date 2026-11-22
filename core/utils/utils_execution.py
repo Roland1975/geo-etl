@@ -1,5 +1,5 @@
 # core/utils/utils_execution.py
-# VERSION ID: 11
+# VERSION ID: 12
 
 from core.telemetry_docker import (
     _ensure_telemetry_daemon,
@@ -28,6 +28,22 @@ from core.utils.execution.exec_perf_logger import (
     log_perf,
 )
 from core.utils.execution.exec_progress_tracker import ProgressTracker
+from core.utils.execution.exec_valhalla_cache import (
+    compute_valhalla_graph_fingerprint,
+    prune_valhalla_cache,
+    resolve_valhalla_cache_paths,
+    write_valhalla_cache_manifest,
+)
+from core.utils.execution.exec_valhalla_cache_sql import (
+    bind_cached_edges_view,
+    coalesce_valhalla_r7_tasks,
+    split_edge_cache_delta,
+    upsert_edge_cache_atomic,
+)
+from core.utils.execution.exec_valhalla_probe_cache import (
+    split_probe_cache_delta,
+    upsert_probe_cache_atomic,
+)
 
 __all__ = [
     "_ensure_telemetry_daemon",
@@ -45,6 +61,16 @@ __all__ = [
     "get_thread_valhalla_session",
     "write_valhalla_chunk_parquet",
     "call_valhalla_matrix_batch",
+    "compute_valhalla_graph_fingerprint",
+    "resolve_valhalla_cache_paths",
+    "write_valhalla_cache_manifest",
+    "prune_valhalla_cache",
+    "split_edge_cache_delta",
+    "coalesce_valhalla_r7_tasks",
+    "upsert_edge_cache_atomic",
+    "bind_cached_edges_view",
+    "split_probe_cache_delta",
+    "upsert_probe_cache_atomic",
     "get_max_threads",
     "get_stage_dir_name",
     "get_stage_run_dir",

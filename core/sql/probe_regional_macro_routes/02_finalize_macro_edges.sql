@@ -1,5 +1,5 @@
 -- core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql
--- VERSION ID: 04
+-- VERSION ID: 05
 -- [REG-VAL-05], [REG-VAL-06], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Materializes macro_edges_res9 and transit_hub_probes_res9 sorted by parent_res9.
 
 CREATE OR REPLACE TABLE {out_macro_edges_table} AS
@@ -18,7 +18,7 @@ raw_pairs AS (
     UNION ALL
     SELECT p.parent_res9, p.origin_res11, r.target_res11::BIGINT AS target_res11, r.mode::VARCHAR AS mode,
         LEAST(32000, GREATEST(0, r.travel_time_sec))::SMALLINT AS travel_time_sec, GREATEST(0, r.network_dist_m)::INTEGER AS network_dist_m
-    FROM v_macro_valhalla_raw r JOIN tmp_macro_sampled_parents p ON r.parent_res9 = p.parent_res9 WHERE p.origin_res11 != r.target_res11
+    FROM v_macro_valhalla_raw r JOIN tmp_macro_sampled_parents p ON r.parent_res9 = p.parent_res9 WHERE p.origin_res11 != r.target_res11 AND r.travel_time_sec >= 0
 ),
 dedup_anchor AS (
     SELECT parent_res9, origin_res11, target_res11, mode, MIN(travel_time_sec)::SMALLINT AS travel_time_sec, MIN(network_dist_m)::INTEGER AS network_dist_m
@@ -58,7 +58,7 @@ synthesized AS (
             )) AS INTEGER)
             ELSE 900
         END AS tt_tc_s,
-        COALESCE(NULLIF(tc.tt_auto_hub_s, 0), 900) AS tt_au_s
+        CASE WHEN COALESCE(tc.tt_auto_hub_s, 0) > 0 THEN tc.tt_auto_hub_s ELSE 900 END AS tt_au_s
     FROM tmp_macro_sampled_parents p LEFT JOIN v_macro_tc_probes tc ON p.parent_res9 = tc.parent_res9 LEFT JOIN stop_access s ON p.parent_res9 = s.parent_res9
 )
 SELECT parent_res9::BIGINT AS parent_res9, origin_res11::BIGINT AS origin_res11,

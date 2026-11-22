@@ -1,5 +1,5 @@
 -- core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql
--- VERSION ID: 09
+-- VERSION ID: 10
 -- [REG-VAL-05], [REG-VAL-06], [REG-VAL-07], [REG-VAL-08], [REG-VAL-09], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-51] H3 Res 9 parent representative anchors and K-NN regional macro targets.
 
 CREATE OR REPLACE TEMP TABLE tmp_macro_sampled_parents AS
@@ -36,13 +36,13 @@ classified AS (
       AND COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) > 0 AND u.target_res11 IS NOT NULL AND u.target_res11 > 0
 )
 SELECT entity_id, tuple_slug, quota_group_slug, macro_cat, target_res11,
-    FIRST(x_3812) AS x_3812, FIRST(y_3812) AS y_3812, FIRST(lon) AS lon, FIRST(lat) AS lat, MAX(knn_quota) AS knn_quota, MAX(knn_safety_margin) AS knn_safety_margin,
+    FIRST(x_3812 ORDER BY entity_id ASC) AS x_3812, FIRST(y_3812 ORDER BY entity_id ASC) AS y_3812, FIRST(lon ORDER BY entity_id ASC) AS lon, FIRST(lat ORDER BY entity_id ASC) AS lat, MAX(knn_quota) AS knn_quota, MAX(knn_safety_margin) AS knn_safety_margin,
     BOOL_OR(elig_walk) AS elig_walk, BOOL_OR(elig_bike) AS elig_bike, BOOL_OR(elig_auto) AS elig_auto
 FROM classified WHERE macro_cat IS NOT NULL GROUP BY 1, 2, 3, 4, 5;
 
 CREATE OR REPLACE TEMP TABLE tmp_macro_unique_targets AS
 SELECT target_res11, FIRST(macro_cat ORDER BY macro_cat ASC) AS macro_cat, FIRST(tuple_slug ORDER BY tuple_slug ASC) AS tuple_slug,
-    FIRST(x_3812) AS x_3812, FIRST(y_3812) AS y_3812, FIRST(lon) AS lon, FIRST(lat) AS lat, MAX(knn_quota) AS knn_quota,
+    FIRST(x_3812 ORDER BY entity_id ASC) AS x_3812, FIRST(y_3812 ORDER BY entity_id ASC) AS y_3812, FIRST(lon ORDER BY entity_id ASC) AS lon, FIRST(lat ORDER BY entity_id ASC) AS lat, MAX(knn_quota) AS knn_quota,
     BOOL_OR(elig_walk) AS elig_walk, BOOL_OR(elig_bike) AS elig_bike, BOOL_OR(elig_auto) AS elig_auto
 FROM tmp_macro_entity_targets GROUP BY 1;
 
@@ -69,7 +69,7 @@ raw_cands AS (
 best_ent_anchor AS (SELECT * FROM raw_cands QUALIFY row_number() OVER (PARTITION BY block_res8, quota_group_slug, entity_id ORDER BY d2 ASC, target_res11 ASC) = 1),
 dedup_grp_anchor AS (SELECT * FROM best_ent_anchor QUALIFY row_number() OVER (PARTITION BY block_res8, quota_group_slug, target_res11 ORDER BY d2 ASC, entity_id ASC) = 1),
 knn_per_blk AS (SELECT * FROM dedup_grp_anchor QUALIFY row_number() OVER (PARTITION BY block_res8, quota_group_slug ORDER BY d2 ASC, target_res11 ASC) <= knn_quota + knn_safety_margin)
-SELECT block_res8::BIGINT AS block_res8, target_res11::BIGINT AS target_res11, FIRST(lon)::DOUBLE AS lon, FIRST(lat)::DOUBLE AS lat,
+SELECT block_res8::BIGINT AS block_res8, target_res11::BIGINT AS target_res11, FIRST(lon ORDER BY d2 ASC, target_res11 ASC, entity_id ASC)::DOUBLE AS lon, FIRST(lat ORDER BY d2 ASC, target_res11 ASC, entity_id ASC)::DOUBLE AS lat,
     BOOL_OR(elig_walk AND d2 <= {max_walk_d2})::BOOLEAN AS elig_walk, BOOL_OR(elig_bike AND d2 <= {max_bike_d2})::BOOLEAN AS elig_bike, BOOL_OR(elig_auto)::BOOLEAN AS elig_auto
 FROM knn_per_blk GROUP BY 1, 2
 HAVING BOOL_OR(elig_walk AND d2 <= {max_walk_d2}) OR BOOL_OR(elig_bike AND d2 <= {max_bike_d2}) OR BOOL_OR(elig_auto)

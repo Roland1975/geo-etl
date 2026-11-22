@@ -1,7 +1,7 @@
 # makefiles/02_datalake_valhalla.mk
-# VERSION ID: 06
+# VERSION ID: 07
 
-.PHONY: fetch-overture audit-overture prep-transit check-valhalla clean-valhalla build-config build-support build-tiles build-extract build-transit build-extract-transit build-valhalla start-valhalla
+.PHONY: fetch-overture audit-overture prep-transit check-valhalla prune-valhalla-cache clean-valhalla build-config build-support build-tiles build-extract build-transit build-extract-transit build-valhalla start-valhalla
 
 fetch-overture:
 	@echo "=================================================="
@@ -38,6 +38,15 @@ check-valhalla:
 	@echo "=================================================="
 	@$(EXEC_PY) tools/build_transit_baseline.py --check-valhalla
 	@echo "✅ Valhalla prerequisites & multimodal GTFS probes OK on valhalla and valhalla-2."
+
+prune-valhalla-cache:
+	@echo "=================================================="
+	@echo "🧹 PRUNING OBSOLETE VALHALLA PARQUET CACHE [REG-VAL-11]..."
+	@echo "=================================================="
+	@CMD="python tools/build_transit_baseline.py --prune-valhalla-cache"; \
+	if [ -n "$(all)" ]; then CMD="$$CMD --prune-all"; fi; \
+	$(EXEC_SH) "$$CMD"
+	@echo "✅ Valhalla Parquet cache pruned."
 
 clean-valhalla:
 	@echo "=================================================="

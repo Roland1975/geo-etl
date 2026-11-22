@@ -1,5 +1,5 @@
 -- core/sql/route_valhalla_sparse_res11/02_finalize_sparse_edges.sql
--- VERSION ID: 04
+-- VERSION ID: 06
 -- [REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Combines d=0 short-circuits with Valhalla edges and filters by per-group modal time/KNN bounds.
 
 CREATE OR REPLACE TEMP TABLE tmp_all_candidate_edges_res11 AS
@@ -10,7 +10,7 @@ WITH combined AS (
     UNION ALL
     SELECT r.origin_res11::BIGINT AS origin_res11, r.target_res11::BIGINT AS target_res11, r.mode::VARCHAR AS mode,
         LEAST(32000, GREATEST(0, r.travel_time_sec))::SMALLINT AS travel_time_sec, GREATEST(0, r.network_dist_m)::INTEGER AS network_dist_m, FALSE::BOOLEAN AS is_short_circuit_d0
-    FROM v_sparse_valhalla_raw r WHERE r.origin_res11 != r.target_res11
+    FROM v_sparse_valhalla_raw r WHERE r.origin_res11 != r.target_res11 AND r.travel_time_sec >= 0
 ),
 dedup AS (
     SELECT origin_res11, target_res11, mode, MIN(travel_time_sec)::SMALLINT AS travel_time_sec,
@@ -58,4 +58,4 @@ CREATE OR REPLACE TABLE {out_sparse_table} AS
 SELECT origin_res11::BIGINT AS origin_res11, target_res11::BIGINT AS target_res11, mode::VARCHAR AS mode,
     travel_time_sec::SMALLINT AS travel_time_sec, network_dist_m::INTEGER AS network_dist_m,
     is_short_circuit_d0::BOOLEAN AS is_short_circuit_d0
-FROM tmp_all_candidate_edges_res11 WHERE is_accepted ORDER BY origin_res11 ASC, target_res11 ASC, mode ASC;
+FROM tmp_all_candidate_edges_res11 WHERE is_accepted;

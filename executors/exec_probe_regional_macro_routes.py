@@ -1,5 +1,5 @@
 # executors/exec_probe_regional_macro_routes.py
-# VERSION ID: 04
+# VERSION ID: 05
 
 import logging
 from pathlib import Path
@@ -34,7 +34,7 @@ class ProbeRegionalMacroRoutesExecutor(BaseExecutor):
     def execute(self) -> None:
         """1. Runs ProbeRegionalMacroRoutesProcessor and exports/validates macro_edges_res9.parquet & transit_hub_probes_res9.parquet."""
         logger.info(f"Starting Executor: Probe Regional Macro Routes & Multimodal Hub under stage '{self.dag_id}'.")
-        self.require_config_keys("routing_tuples_cfg_csv", "valhalla_api_urls", "central_hub_lat")
+        self.require_config_keys("routing_tuples_cfg_csv", "valhalla_api_urls", "central_hub_lat", "use_valhalla_cache")
 
         orig_r11, t0d, t1d, t2d_s1, t2d_sn = self._discover_macro_routing_inputs()
         t_macro = "out_macro_edges_res9"

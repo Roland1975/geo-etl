@@ -1,5 +1,5 @@
 # executors/exec_route_valhalla_sparse_res11.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -39,6 +39,7 @@ class RouteValhallaSparseRes11Executor(BaseExecutor):
             "valhalla_api_urls",
             "post_valhalla_reject_warn_pct",
             "extreme_circuity_threshold",
+            "use_valhalla_cache",
         )
 
         orig_r11, t0d, t1d, t2d_s1, t2d_sn = self._discover_sparse_routing_inputs()

@@ -1,5 +1,5 @@
 # tools/build_transit_baseline.py
-# VERSION ID: 13
+# VERSION ID: 14
 
 import argparse
 import logging
@@ -9,6 +9,7 @@ from typing import Any, Dict, Optional
 
 sys.path.append(str(Path(__file__).parent.parent))
 from config.settings import CONFIG
+from core.utils.utils_execution import prune_valhalla_cache
 from tools.base_tool import BaseCLITool
 from tools.mixins.build_transit_baseline import (
     GtfsExporterMixin,
@@ -27,9 +28,17 @@ class TransitBaselineTool(
         config_override: Optional[Dict[str, Any]] = None,
         check_valhalla: bool = False,
         check_prereqs_only: bool = False,
+        prune_cache: bool = False,
+        prune_all: bool = False,
     ) -> None:
         active_cfg = config_override if config_override is not None else self.config
-        if check_valhalla or check_prereqs_only:
+        if prune_cache:
+            res = prune_valhalla_cache(active_cfg, prune_all=prune_all)
+            logging.getLogger(__name__).info(
+                f"[REG-VAL-11] Pruned Valhalla cache (active={res['active_fingerprint']}): "
+                f"kept={res['kept']} removed={res['removed']} freed_mb={res['freed_mb']}"
+            )
+        elif check_valhalla or check_prereqs_only:
             self.check_valhalla_multimodal_health(active_cfg, check_http=not check_prereqs_only)
         else:
             self.build_baseline(active_cfg)
@@ -48,16 +57,21 @@ __all__ = [
     "_extract_gtfs_parquets",
     "build_baseline",
     "check_valhalla_multimodal_health",
+    "prune_valhalla_cache",
 ]
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="\033[96m%(levelname)s:\033[0m %(message)s")
-    parser = argparse.ArgumentParser(description="Build GTFS transit baseline or verify Valhalla multimodal health.")
+    parser = argparse.ArgumentParser(description="Build GTFS transit baseline, check Valhalla health, or prune Valhalla cache.")
     parser.add_argument("--check-valhalla", action="store_true", help="Verify OSM/GTFS prerequisites and live Valhalla multimodal probes.")
     parser.add_argument("--check-prereqs", action="store_true", help="Verify OSM PBF and GTFS folder prerequisites only.")
+    parser.add_argument("--prune-valhalla-cache", action="store_true", help="Remove obsolete fingerprinted Valhalla Parquet cache directories.")
+    parser.add_argument("--prune-all", action="store_true", help="Remove all Valhalla Parquet cache directories including the active fingerprint.")
     cli_args = parser.parse_args()
     TransitBaselineTool(config=CONFIG).execute(
         check_valhalla=bool(cli_args.check_valhalla),
         check_prereqs_only=bool(cli_args.check_prereqs),
+        prune_cache=bool(cli_args.prune_valhalla_cache),
+        prune_all=bool(cli_args.prune_all),
     )

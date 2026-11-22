@@ -1,5 +1,5 @@
 # core/utils/execution/__init__.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 from core.telemetry_docker import (
     format_stage_initial_telemetry,
@@ -19,6 +19,22 @@ from core.utils.execution.exec_perf_logger import (
     log_perf,
 )
 from core.utils.execution.exec_progress_tracker import ProgressTracker
+from core.utils.execution.exec_valhalla_cache import (
+    compute_valhalla_graph_fingerprint,
+    prune_valhalla_cache,
+    resolve_valhalla_cache_paths,
+    write_valhalla_cache_manifest,
+)
+from core.utils.execution.exec_valhalla_cache_sql import (
+    bind_cached_edges_view,
+    coalesce_valhalla_r7_tasks,
+    split_edge_cache_delta,
+    upsert_edge_cache_atomic,
+)
+from core.utils.execution.exec_valhalla_probe_cache import (
+    split_probe_cache_delta,
+    upsert_probe_cache_atomic,
+)
 
 __all__ = [
     "ProgressTracker",
@@ -29,6 +45,16 @@ __all__ = [
     "get_thread_valhalla_session",
     "write_valhalla_chunk_parquet",
     "call_valhalla_matrix_batch",
+    "compute_valhalla_graph_fingerprint",
+    "resolve_valhalla_cache_paths",
+    "write_valhalla_cache_manifest",
+    "prune_valhalla_cache",
+    "split_edge_cache_delta",
+    "coalesce_valhalla_r7_tasks",
+    "upsert_edge_cache_atomic",
+    "bind_cached_edges_view",
+    "split_probe_cache_delta",
+    "upsert_probe_cache_atomic",
     "init_telemetry_db",
     "record_heartbeat_sqlite",
     "format_stage_initial_telemetry",

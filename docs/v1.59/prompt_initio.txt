@@ -1,7 +1,7 @@
 # docs/v1.59/prompt_initio.txt
-# VERSION ID: 77
+# VERSION ID: 78
 ================================================================================
-[ META-PROMPT INITIO : OM 92 (`fix_agy_batch_models_and_effort`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v1.59/) ]
+[ META-PROMPT INITIO : OM 91 (`valhalla_incremental_cache` — OM-C1) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v1.59/) ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
 
@@ -9,140 +9,174 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
-# ORDRE DE MISSION 92 — CORRECTION SÉLECTION MODÈLE `agy` / BATCH (`inv` vs `run`) & RATIONALISATION DU PARAMÈTRE `effort` (`fix_agy_batch_models_and_effort`)
 
-## 1. Runs de Référence, Rejeu Iso-Périmètre & Comparaison Anti-Régression (`[TOOL-DEVEX-04]`)
-1. **Run de référence `<ref_run_id>` & triplet `(release, dataset, toi)`** :
-   - `ISO_20261122T125530_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261122T125530_2026-10-21.0_brussels_brussels`) -> triplet `(release=2026-10-21.0, dataset=brussels, toi=brussels)`
-   - Inspection télémétrique préalable (`[META-TELEMETRY-FIRST]`) :
-     `make capsule-inspect run=ISO_20261122T125530_2026-10-21.0_brussels_brussels`
-2. **Commandes de rejeu iso-périmètre (si code pipeline modifié)** :
-   - `make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`
-   - *Note d'architecture (`docs/prompts/run.txt`)* : cet OM portant exclusivement sur l'outillage DevEx (`Makefile`, `makefiles/*.mk`, `tools/`, `config/nights_missions/00_defaults.yaml`, `meta_prompt.yaml`, `docs/v1.59/`, `tests/tool/night_auditor/`) sans impacter `main.py`, `core/`, `executors/`, `config/ini/` ni `config/csv/`, aucun rejeu ETL complet n'est requis ; régénérer la documentation de la Time Capsule via `make doc r=data/runs/ISO_20261122T125530_2026-10-21.0_brussels_brussels` et valider la non-régression de la Time Capsule de référence.
-3. **Commande de comparaison anti-régression (`Delta_Rows = +0`)** :
-   - `make capsule-inspect run=ISO_20261122T125530_2026-10-21.0_brussels_brussels compare=ISO_20261122T125530_2026-10-21.0_brussels_brussels` (ou `make capsule-inspect run=<new_run_id> compare=ISO_20261122T125530_2026-10-21.0_brussels_brussels` si un run est exécuté, critère strict `Delta_Rows = +0` sur les 20 étapes).
+# ORDRE DE MISSION 91 (`valhalla_incremental_cache` — Jalon `OM-C1`)
+## Cache Incrémental Parquet ZSTD des Arêtes Valhalla (`Res 11` & `Res 9`) et des Sondes Multimodales GTFS
 
----
-
-## 2. Diagnostic Forensique Racinaire (Fuite `gemini-4-argon-high` & Conflit `--effort`)
-L'inspection forensique des batches `ISO_20261122_113054_lot12`, `ISO_20261122_133754_lot13` et `ISO_20261122_143450_lot14` ainsi que des journaux internes du binaire `/usr/local/bin/agy` (`v1.4.7`, `~/.gemini/antigravity-cli/log/cli-20261122_*.log`) a identifié 4 causes racines cumulatives :
-1. **Constante unique `DEFAULT_AGY_MODEL = "gemini-4-argon-high"` codée en dur** dans `tools/mixins/night_auditor/mixin_night_contract.py` et propagée par défaut dans `tools/agy_run.py`, `tools/batch_scheduler.py`, `tools/mixins/night_auditor/mixin_night_batch_runs.py`, `makefiles/01_pipeline_devex.mk` et `config/nights_missions/00_defaults.yaml`. Tout appel à `make batch-plan`, `make agy-inv` ou `make agy-run` sans `model=...` explicite (ou utilisant `inv_model=` / `run_model=` non supportés) forçait `--model gemini-4-argon-high` sur la ligne de commande CLI, écrasant le modèle configuré dans `~/.gemini/antigravity-cli/settings.json` (`<USER_SETTINGS_CHANGE>Model Selection from None to Gemini 4 Argon (High)`).
-2. **Rejet interne de `--effort` par `/usr/local/bin/agy` sur les modèles auto-porteurs (`common.go:356` & `model_config_manager.go:80`)** : les 24 identifiants du catalogue `agy models` (`gemini-4-neon-high`, `gemini-4-neon-medium`, `gemini-4-neon-xhigh`, `gemini-4-neon-low`, `gemini-4-argon-high`, `gemini-4-argon-medium`, `claude-sonnet-5-5-medium`, `gpt-oss-120b-medium`, etc.) encodent déjà leur niveau d'effort dans leur suffixe. L'invocation systématique `agy --dangerously-skip-permissions --model <id> --effort <effort>` par `tools/agy_run.py` provoque à chaque démarrage l'erreur `E... common.go:356] failed to apply model override: --effort is not supported for model "<id>"` (et `W... model_config_manager.go:80] Failed to resolve model flag <id>: --effort is not supported`), ainsi qu'un bandeau de conflit TUI (`--model ... conflicts with --effort=...`) dès que `BATCH_EFFORT` et le suffixe du modèle divergent. Sans `--effort` sur les modèles suffixés, `agy` résout immédiatement le modèle et son effort sans erreur ni conflit.
-3. **Absence de normalisation des alias courts** : un alias court tel que `argon-high`, `neon-high`, `neon-medium` ou `neon-xhigh` (sans préfixe `gemini-4-`) est rejeté par `model_config_manager.go:80` (`model <alias> is not recognized as a known model`), faisant retomber silencieusement `agy` sur le modèle précédent de `~/.gemini/antigravity-cli/settings.json`.
-4. **Références résiduelles `Argon + High` / `Gemini 4 Argon`** dans `meta_prompt.yaml` (`SINGLE_MODEL_SESSION_LOCK`), `docs/v1.59/prompt_initio.txt`, `config/nights_missions/00_defaults.yaml` et dans le filtre TUI `_CHROME_RE` de `tools/mixins/night_auditor/mixin_night_pty_filter.py`.
-
----
-
-## 3. Plan d'Exécution Chirurgical In-Place (Fichier par Fichier)
-
-### 3.1. `tools/mixins/night_auditor/mixin_night_contract.py` & `tools/mixins/night_auditor/__init__.py`
-- Dans `tools/mixins/night_auditor/mixin_night_contract.py` (`[114/250L | def=4/4]`) :
-  - Définir explicitement les constantes différenciées par phase :
-    ```python
-    DEFAULT_AGY_INV_MODEL = "gemini-4-neon-high"
-    DEFAULT_AGY_RUN_MODEL = "gemini-4-neon-medium"
-    DEFAULT_AGY_MODEL = DEFAULT_AGY_INV_MODEL
-    DEFAULT_AGY_EFFORT = "high"
-    VALID_EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
-    ```
-- Dans `tools/mixins/night_auditor/__init__.py` (`[40/250L | def=0/-]`) :
-  - Importer et ré-exporter `DEFAULT_AGY_INV_MODEL` et `DEFAULT_AGY_RUN_MODEL` aux côtés de `DEFAULT_AGY_MODEL`, `DEFAULT_AGY_EFFORT`, `VALID_EFFORT_LEVELS`.
-
-### 3.2. `tools/mixins/night_auditor/mixin_night_settings.py` & `tools/mixins/night_auditor/mixin_night_cli_runner.py` & `tools/mixins/night_auditor/mixin_night_pty_filter.py`
-- Dans `tools/mixins/night_auditor/mixin_night_settings.py` (`[79/250L | def=3/4 -> 4/4]`) :
-  - Ajouter la regex module-level `_SHORT_GEMINI4_RE = re.compile(r"^(neon|argon|carbon|hydrogen)-(low|medium|high|xhigh)$", re.IGNORECASE)`.
-  - Enrichir `resolve_model_and_effort(model: Optional[str] = None, effort: Optional[str] = None, default_model: str = DEFAULT_AGY_INV_MODEL) -> Tuple[str, str]` :
-    1. Résoudre `raw_model = (model or "").strip() or default_model`.
-    2. Si `m := _SHORT_GEMINI4_RE.match(raw_model)`, normaliser en `clean_model = f"gemini-4-{m.group(1).lower()}-{m.group(2).lower()}"`, sinon `clean_model = raw_model`.
-    3. Valider `raw_eff = (effort or "").strip().lower()` : si `raw_eff` est non vide et `raw_eff not in VALID_EFFORT_LEVELS`, lever `ValueError(f"[TOOL-DEVEX-04] Invalid effort level '{raw_eff}'.")`.
-    4. Extraire `suffix = clean_model.rsplit("-", 1)[-1].lower() if "-" in clean_model else ""`.
-    5. Déduire automatiquement `clean_effort = suffix if suffix in VALID_EFFORT_LEVELS else (raw_eff or DEFAULT_AGY_EFFORT)`.
-    6. Retourner `(clean_model, clean_effort)`.
-  - Ajouter la 4e méthode statique `resolve_phase_models(model: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None, effort: Optional[str] = None) -> Tuple[str, str, str, str]` (`def=4/4`) :
-    - `inv_raw = (inv_model or "").strip() or (model or "").strip() or DEFAULT_AGY_INV_MODEL`
-    - `run_raw = (run_model or "").strip() or (model or "").strip() or DEFAULT_AGY_RUN_MODEL`
-    - `c_inv_m, c_inv_e = NightSettingsMixin.resolve_model_and_effort(inv_raw, effort, DEFAULT_AGY_INV_MODEL)`
-    - `c_run_m, c_run_e = NightSettingsMixin.resolve_model_and_effort(run_raw, effort, DEFAULT_AGY_RUN_MODEL)`
-    - Retourner `(c_inv_m, c_inv_e, c_run_m, c_run_e)`.
-- Dans `tools/mixins/night_auditor/mixin_night_cli_runner.py` (`[98/250L | def=2/4]`) :
-  - Dans `invoke_gemini_headless`, n'ajouter `["--effort", eff]` à `cmd` que si le modèle ne porte pas déjà un suffixe reconnu (`model.rsplit("-", 1)[-1].lower() not in VALID_EFFORT_LEVELS`).
-- Dans `tools/mixins/night_auditor/mixin_night_pty_filter.py` (`[182/250L | def=4/4]`) :
-  - Dans `_CHROME_RE`, remplacer `Gemini 4 Argon` par `Gemini 4 (?:Neon|Carbon|Argon|Hydrogen)|Gemini 3\.8 Flash|Introducing Gemini 4|Our best balance of intelligence`.
-
-### 3.3. `tools/agy_run.py`
-- Dans `tools/agy_run.py` (`[173/250L | def=11/-]`, maintenir `< 200L`) :
-  - Importer et exporter `DEFAULT_AGY_INV_MODEL`, `DEFAULT_AGY_RUN_MODEL`, `DEFAULT_AGY_MODEL` et `resolve_phase_models = NightSettingsMixin.resolve_phase_models`.
-  - Dans `run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, root_dir: Path = Path("."), agy_cmd: Optional[List[str]] = None, idle_timeout: Optional[float] = None, max_timeout: Optional[float] = None, model: Optional[str] = None, effort: Optional[str] = None, log_file: Optional[Path] = None, raw_log_file: Optional[Path] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None) -> Path` :
-    - Résoudre `(c_inv_m, c_inv_e, c_run_m, c_run_e) = resolve_phase_models(model=model, inv_model=inv_model, run_model=run_model, effort=effort)`.
-    - Sélectionner `(resolved_model, resolved_effort) = (c_inv_m, c_inv_e) if mode == "inv" else (c_run_m, c_run_e)`.
-    - Construire la commande CLI `agy` sans passer `--effort` lorsque `resolved_model` porte déjà un suffixe dans `VALID_EFFORT_LEVELS` :
-      `has_sfx = resolved_model.rsplit("-", 1)[-1].lower() in VALID_EFFORT_LEVELS`
-      `cmd = agy_cmd if agy_cmd is not None else [resolve_agy_bin(), "--dangerously-skip-permissions", "--model", resolved_model, *(["--effort", resolved_effort] if not has_sfx else [])]`
-  - Dans `build_arg_parser()` et `main()` :
-    - `--model` (`default=None`, raccourci rétrocompatible appliquant le modèle à la phase courante).
-    - `--inv-model` (`default=None`, surcharge dédiée à la phase `inv`, défaut `gemini-4-neon-high`).
-    - `--run-model` (`default=None`, surcharge dédiée à la phase `run`, défaut `gemini-4-neon-medium`).
-    - `--effort` (`default=None`, optionnel, auto-déduit du modèle).
-    - Propager `inv_model=args.inv_model` et `run_model=args.run_model` à `run_pty_session(...)`.
-
-### 3.4. `tools/mixins/night_auditor/mixin_night_batch_runs.py` & `tools/batch_scheduler.py`
-- Dans `tools/mixins/night_auditor/mixin_night_batch_runs.py` (`[154/250L | def=4/4]`, maintenir `< 175L`) :
-  - Mettre à jour la signature `render_run_batch_script(self: Any, batch_dir: Path, version: str, queue: List[Tuple[str, str, str, Path]], model: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None) -> Path` :
-    - Résoudre `c_inv_m, c_inv_e, c_run_m, c_run_e = NightSettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)`.
-    - Calculer `def_eff = (effort or "").strip().lower() if (effort and effort.strip()) else (c_inv_e if c_inv_m.rsplit("-", 1)[-1].lower() not in VALID_EFFORT_LEVELS else "")`.
-    - Écrire en tête de `run_batch.sh` :
-      `f'BATCH_INV_MODEL="${{BATCH_INV_MODEL:-${{BATCH_MODEL:-{c_inv_m}}}}}" ; BATCH_RUN_MODEL="${{BATCH_RUN_MODEL:-${{BATCH_MODEL:-{c_run_m}}}}}" ; BATCH_MODEL="${{BATCH_MODEL:-{c_inv_m}}}" ; BATCH_EFFORT="${{BATCH_EFFORT:-{def_eff}}}" ; BATCH_RESUME="${{BATCH_RESUME:-0}}" ; BATCH_REINV="${{BATCH_REINV:-0}}"'`
-    - Dans `run_step`, invoquer :
-      - Phase `RUNNING_INV` : `env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0 inv_model="${BATCH_INV_MODEL}" model="${BATCH_INV_MODEL}" effort="${BATCH_EFFORT}" om="${SLUG}" draft="${STEP_DIR}/draft.md" log_file="${STEP_DIR}/inv_thinking.log" raw_log_file="${STEP_DIR}/inv_raw.log"`
-      - Phase `RUNNING_RUN` : `env -u MAKEFLAGS -u MFLAGS make agy-run bg=0 run_model="${BATCH_RUN_MODEL}" model="${BATCH_RUN_MODEL}" effort="${BATCH_EFFORT}" om="${SLUG}" log_file="${STEP_DIR}/run_thinking.log" raw_log_file="${STEP_DIR}/run_raw.log"`
-- Dans `tools/batch_scheduler.py` (`[175/250L | def=10/-]`, maintenir `< 200L`) :
-  - Importer `DEFAULT_AGY_INV_MODEL`, `DEFAULT_AGY_RUN_MODEL`, `DEFAULT_AGY_MODEL`.
-  - Enrichir `BATCH_STATE_SCHEMA` avec `("inv_model", pa.string())` et `("run_model", pa.string())` :
-    `BATCH_STATE_SCHEMA = pa.schema([("seq", pa.string()), ("source_id", pa.string()), ("slug", pa.string()), ("status", pa.string()), ("inv_model", pa.string()), ("run_model", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()), ("duration_s", pa.float64()), ("commit_sha", pa.string()), ("exit_code", pa.int32())])`
-  - Dans `plan_batch(self, ids_str: str, lot_override: Optional[int] = None, model: Optional[str] = None, runs_str: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None) -> Path` :
-    - Résoudre `c_inv_m, c_inv_e, c_run_m, c_run_e = NightSettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)`.
-    - Renseigner `"inv_model": c_inv_m, "run_model": c_run_m` dans chaque ligne de `state_rows`.
-    - Persister dans `batch_plan.yaml` : `"model": c_inv_m, "inv_model": c_inv_m, "run_model": c_run_m, "effort": c_inv_e, "inv_effort": c_inv_e, "run_effort": c_run_e`.
-    - Appeler `self.render_run_batch_script(batch_dir, version, queue, model=model, effort=effort, inv_model=c_inv_m, run_model=c_run_m)`.
-  - Dans `update_step_state` : assurer le repli `r.setdefault("inv_model", DEFAULT_AGY_INV_MODEL); r.setdefault("run_model", DEFAULT_AGY_RUN_MODEL)` avant `write_state_parquet_atomic`.
-  - Dans `run_batch(self, batch_id: str, resume: bool = False, reinv: bool = False, bg: bool = False, model: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None) -> int` :
-    - Propager les surcharges indépendantes (`inv_model`, `run_model`, `model`, `effort`) dans `ov_env` (`BATCH_INV_MODEL`, `BATCH_RUN_MODEL`, `BATCH_MODEL`, `BATCH_EFFORT`) et mettre à jour `inv_model` / `run_model` sur les lignes non-`DONE` de `batch_state.parquet`.
-  - Dans `main()` : ajouter `--inv-model` et `--run-model` (`default=None`) sur les sous-commandes `plan` et `run` (et mettre `--model` à `default=None` sur `plan` et `run`).
-
-### 3.5. `Makefile`, `makefiles/01_pipeline_devex.mk`, `makefiles/03_qa_release.mk`, `config/nights_missions/00_defaults.yaml` & `meta_prompt.yaml`
-- Dans `Makefile` : définir `DEFAULT_AGY_INV_MODEL ?= gemini-4-neon-high` et `DEFAULT_AGY_RUN_MODEL ?= gemini-4-neon-medium`.
-- Dans `makefiles/01_pipeline_devex.mk` :
-  - Définir `DEFAULT_AGY_INV_MODEL ?= gemini-4-neon-high` et `DEFAULT_AGY_RUN_MODEL ?= gemini-4-neon-medium`.
-  - Supporter `inv_model`, `run_model`, `model` et `effort` (optionnel) dans `agy-inv`, `agy-run`, `batch-plan` et `batch-run`.
-  - Mettre à jour les bandeaux documentaires et messages `Usage:` avec les nouveaux défauts (`inv_model=gemini-4-neon-high`, `run_model=gemini-4-neon-medium`).
-- Dans `makefiles/03_qa_release.mk` : mettre à jour l'aide `make help` pour `agy-inv`, `agy-run`, `batch-plan` et `batch-run`.
-- Dans `config/nights_missions/00_defaults.yaml` : passer `model: "gemini-4-neon-high"`, ajouter `inv_model: "gemini-4-neon-high"` et `run_model: "gemini-4-neon-medium"`.
-- Dans `meta_prompt.yaml` (et `docs/v1.59/prompt_initio.txt`) : mettre à jour la mention du modèle dans `SINGLE_MODEL_SESSION_LOCK`.
-
-### 3.6. Capitalisation SSOT (`docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml`) & Tests Unitaires (`tests/tool/night_auditor/`)
-- **`docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`<= 45L`)** :
-  - Documenter les constantes `DEFAULT_AGY_INV_MODEL = "gemini-4-neon-high"` et `DEFAULT_AGY_RUN_MODEL = "gemini-4-neon-medium"`, la résolution `NightSettingsMixin.resolve_phase_models` et `resolve_model_and_effort` (normalisation des alias courts `neon-*`/`argon-*`, auto-déduction de `effort` depuis le suffixe du modèle, omission de `--effort` lors de l'appel à `/usr/local/bin/agy` pour les modèles suffixés afin d'éviter l'erreur `common.go:356`), les overrides granulaires `inv_model` / `run_model` / `model` dans `Makefile`, `agy_run.py` et `batch_scheduler.py`, et la persistance de `inv_model` et `run_model` dans `batch_plan.yaml`, `batch_state.parquet` et `run_batch.sh`.
-- **Tests unitaires (`<= 211/250L`, `1 def test_*` par fichier, `0 NEAR >= 85%`)** :
-  - `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` : valider les défauts différenciés (`inv_model="gemini-4-neon-high"`, `run_model="gemini-4-neon-medium"` dans `batch_plan.yaml`, `batch_state.parquet` et `run_batch.sh`), les surcharges indépendantes (`--inv-model`, `--run-model`, `--model`) au `plan` et au `run`, et l'omission de `--effort` sur les modèles suffixés.
-  - `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` : valider `DEFAULT_AGY_INV_MODEL`, `DEFAULT_AGY_RUN_MODEL`, `resolve_model_and_effort`, `resolve_phase_models`, les alias courts (`argon-high` -> `gemini-4-argon-high`, `neon-xhigh` -> `gemini-4-neon-xhigh`) et les cibles Makefile `agy-inv` / `agy-run` avec `inv_model=` / `run_model=`.
-  - `tests/tool/night_auditor/test_TOOL_DEVEX_04_high_thinking_settings.py` : valider l'auto-déduction de `effort` et `resolve_phase_models`.
+### 1. Contexte, Runs de Référence & Exigences d'Anti-Régression (`[TOOL-DEVEX-04]`)
+- **Jalon architectural** : première brique d'exécution (**`OM-C1`**) du **Scénario C Hybride** issu du Lot 11 (`data/batches/ISO_20261122_105300_lot11/`), s'appuyant sur le graphe GTFS Niveau 3 réparé au Lot 12 (`data/batches/ISO_20261122_113054_lot12/`) et capitalisé dans `[REG-VAL-06]`, `[REG-VAL-10]` et `docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md` au Lot 13 (`data/batches/ISO_20261122_133754_lot13/`).
+- **Run de référence (`<ref_run_id>`) & triplet** :
+  - `ISO_20261122T125530_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261122T125530_2026-10-21.0_brussels_brussels`)
+  - Triplet : `release=2026-10-21.0`, `dataset=brussels`, `toi=brussels`
+  - Métriques de référence mesurées via `make capsule-inspect run=ISO_20261122T125530_2026-10-21.0_brussels_brussels` :
+    - `route_valhalla_sparse_res11` (`35`) : **`338.79 s`** (`35.1` = `1.82 s`, `35.2` = `331.33 s` pour `2,422` reqs HTTP, `35.3` = `3.27 s`, export/audit = `2.37 s`) -> **`10,300,270` lignes** (`103` Row Groups, `35.660 MB`).
+    - `probe_regional_macro_routes` (`36`) : **`25.22 s`** (`36.1` = `0.85 s`, `36.2` = `23.93 s` pour `1,326` reqs HTTP, `36.3` = `0.19 s`) -> **`215,589` lignes** (`210,685` `macro_edges_res9` + `4,904` `transit_hub_probes_res9`, `med_transit = 1450.0 s`, `med_auto = 265.0 s`).
+    - `backprop_tt_edges_res12` (`37`) = `37,274,035` lignes ; `compute_tt_matrix_res12` (`38`) = `266,702` lignes (`75` KPIs) ; `build_wide_feature_table_res12` (`52`) = `533,404` lignes.
+- **Commandes obligatoires de rejeu iso-périmètre (double exécution Froid -> Chaud sur `brussels`)** :
+  1. **Run 1 (Froid — peuplement initial du cache)** :
+     `make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`
+     Puis comparaison anti-régression :
+     `make capsule-inspect run=<cold_run_id> compare=ISO_20261122T125530_2026-10-21.0_brussels_brussels` -> **`Delta_Rows = +0`** sur les `20` étapes + vérification de `data/in/valhalla_cache/<graph_fingerprint>/` (`cache_manifest.json`, `edges_res11_cache.parquet`, `macro_edges_res9_cache.parquet`, `transit_probes_res9_cache.parquet`).
+  2. **Run 2 (Chaud — hit 100 %)** :
+     `make etl` (sans changer l'override actif)
+     Puis comparaison anti-régression et vérification télémétrie :
+     `make capsule-inspect run=<hot_run_id> compare=ISO_20261122T125530_2026-10-21.0_brussels_brussels` -> **`Delta_Rows = +0`** sur les `20` étapes ;
+     `make capsule-inspect run=<hot_run_id> stage=route_valhalla_sparse_res11 logs=1` -> **`0` requête HTTP Valhalla**, durée totale Stage 35 **`< 8.0 s`** ;
+     `make capsule-inspect run=<hot_run_id> stage=probe_regional_macro_routes logs=1` -> **`0` requête HTTP Valhalla** (`0` `/sources_to_targets` et `0` `/route`).
 
 ---
 
-## 4. Tollgate QA & Livrables de Clôture
-1. Exécuter `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T125530_2026-10-21.0_brussels_brussels && make budget && make check-q` (`4/4 OK`, `0 OVER`, `0 NEAR >= 85%`).
-2. Exécuter `make capsule-inspect run=ISO_20261122T125530_2026-10-21.0_brussels_brussels compare=ISO_20261122T125530_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0`).
-3. Rédiger le rapport d'audit complet `tmp/audit_report_fix_agy_batch_models_and_effort.md` (avec en-tête 2 lignes `<!-- tmp/audit_report_fix_agy_batch_models_and_effort.md -->` / `<!-- VERSION ID: 01 -->`).
+### 2. Architecture Cible & Spécifications Techniques Exactes (`[REG-VAL-11]`)
+
+#### 2.1. Empreinte Déterministe `graph_fingerprint`, Manifeste & Nettoyage CLI
+- **Configuration INI (`[GLOBAL-ARC-25]`, zéro commentaire en ligne)** :
+  - `config/ini/01_global_routing_cube.ini` (`79/140 L -> ~85/140 L`) — ajouter sous `[global]` :
+    - `; [REG-VAL-11] Root directory for persistent incremental Valhalla Parquet edge and probe cache`
+    - `valhalla_cache_dir = "data/in/valhalla_cache"`
+    - `; [REG-VAL-11] Path to compiled Valhalla routing tiles archive used for deterministic cache fingerprinting`
+    - `valhalla_tiles_tar_path = "data/valhalla_tiles/valhalla_tiles.tar"`
+  - `config/ini/route_valhalla_sparse_res11.ini` (`48/140 L -> ~51/140 L`) — ajouter sous `[route_valhalla_sparse_res11]` :
+    - `; [REG-VAL-11] Enables persistent incremental Parquet edge cache (LEFT ANTI JOIN delta resolution)`
+    - `use_valhalla_cache = True`
+  - `config/ini/probe_regional_macro_routes.ini` (`46/140 L -> ~49/140 L`) — ajouter sous `[probe_regional_macro_routes]` :
+    - `; [REG-VAL-11] Enables persistent incremental Parquet macro edge and multimodal probe cache`
+    - `use_valhalla_cache = True`
+  - **Isolation des tests (`[GLOBAL-ARC-28]`)** :
+    - Dans `tests/mock_config/__init__.py` (`TEST_CONFIG_OVERRIDES`), ajouter `"valhalla_cache_dir": "tmp/test_valhalla_cache"` sous `"global"`, `"use_valhalla_cache": False` sous `"route_valhalla_sparse_res11"` et `"use_valhalla_cache": False` sous `"probe_regional_macro_routes"` (empêche toute pollution de `/app/data/in/valhalla_cache/` lors de `pytest` et préserve 100 % des assertions de `test_REG_VAL_05..09`).
+    - Dans `tests/base_test.py` (`BaseValhallaTest._inject_valhalla_config`), rediriger `self.config["global.valhalla_cache_dir"] = (self.tmp_path / "valhalla_cache").as_posix()` pour isoler totalement chaque test qui active explicitement `use_valhalla_cache = True`.
+- **Module `core/utils/execution/exec_valhalla_cache.py` (`CREATE`, `<= 160/350 L`, `def=4/4`, zéro `def` imbriqué)** :
+  1. `compute_valhalla_graph_fingerprint(config: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]` :
+     - Calcule une empreinte déterministe SHA-256 tronquée à `16` caractères hexadécimaux (`graph_fingerprint`) + un dictionnaire de métadonnées `manifest` à partir de :
+       - `valhalla_tiles.tar` (`config["global.valhalla_tiles_tar_path"]`) : si présent, empreinte rapide déterministe sur `(st_size, int(st_mtime), sha256(first_64KB + last_64KB))` (`< 2 ms` sur 573 MB) + SHA-256 complet de `valhalla.json` voisin s'il existe ; si absent, marqueur déterministe `"missing:<path>"`.
+       - `transit_baseline` (`config["global.transit_baseline_dir"]`) : `(name, st_size, int(st_mtime))` de `transit_stop_baseline.parquet` et `transit_route_baseline.parquet` (ou marqueur `"missing"` si absents).
+       - Paramètres temporels GTFS : `config["global.transit_reference_date"]` et `config["global.transit_reference_time"]`.
+       - `schema_version = "om_c1_v1"`.
+     - Accès strict `config["clé"]` uniquement (`[GLOBAL-ARC-25]`).
+  2. `resolve_valhalla_cache_paths(config: Dict[str, Any]) -> Dict[str, Any]` :
+     - Retourne `{fingerprint, manifest, cache_dir, manifest_path, edges_res11_path, macro_edges_res9_path, transit_probes_res9_path}` sous `Path(str(config["global.valhalla_cache_dir"])) / fingerprint`.
+  3. `write_valhalla_cache_manifest(cache_info: Dict[str, Any], table_stats: Optional[Dict[str, Any]] = None) -> Path` :
+     - Crée `cache_dir`, fusionne les statistiques `tables` existantes si `cache_manifest.json` existe déjà, écrit dans un fichier temporaire `.cache_manifest.json.tmp.<pid>` et promeut atomiquement via `os.replace()`.
+  4. `prune_valhalla_cache(config: Dict[str, Any], prune_all: bool = False) -> Dict[str, Any]` :
+     - Supprime dans `valhalla_cache_dir` tous les sous-répertoires dont le nom diffère de `fingerprint` actif (ou tous si `prune_all=True`) ainsi que tout fichier temporaire `.tmp.*` orphelin, et retourne `{active_fingerprint, kept, removed, freed_mb}`.
+- **Cible CLI `make prune-valhalla-cache`** :
+  - `tools/build_transit_baseline.py` (`63/250 L -> ~75/250 L`) : ajouter `--prune-valhalla-cache` et `--prune-all` appelant `prune_valhalla_cache(active_cfg, prune_all=prune_all)` ; exporter `prune_valhalla_cache` dans `__all__`.
+  - `makefiles/02_datalake_valhalla.mk` (`81 L -> ~90 L`) : ajouter `prune-valhalla-cache` dans `.PHONY` et implémenter la cible (`python tools/build_transit_baseline.py --prune-valhalla-cache` + support `all=1` -> `--prune-all`), sans modifier aucun des 4 invariants verrouillés par `test_REG_VAL_10_valhalla_gtfs_invariants.py`.
+
+#### 2.2. Contrats Parquet SSOT (`config/contracts/contract_valhalla_cache.yaml`) & Garde-Fou Audit Workspace
+- **Créer `config/contracts/contract_valhalla_cache.yaml`** (`# VERSION ID: 01`, modèle calqué sur `contract_telemetry.yaml`, `executor: "core.utils.execution.exec_valhalla_cache"`, `compression: "ZSTD"`, 100 % plat `[GLOBAL-ARC-45]`) déclarant 3 contrats :
+  1. `valhalla_edges_res11_cache` (`edges_res11_cache.parquet`, tri Z-Order `ORDER BY origin_res11 ASC, target_res11 ASC, mode ASC` `[GLOBAL-ARC-50]`) :
+     - `origin_res11 BIGINT`, `target_res11 BIGINT`, `mode VARCHAR`, `travel_time_sec SMALLINT` (`-1` = sentinelle d'inaccessibilité Valhalla HTTP 200 confirmée, `0..32000` = temps valide), `network_dist_m INTEGER` (`-1` = sentinelle, `>= 0` = distance réseau m).
+  2. `valhalla_macro_edges_res9_cache` (`macro_edges_res9_cache.parquet`, tri Z-Order `ORDER BY parent_res9 ASC, target_res11 ASC, mode ASC` `[GLOBAL-ARC-50]`) :
+     - `parent_res9 BIGINT`, `target_res11 BIGINT`, `mode VARCHAR`, `travel_time_sec SMALLINT`, `network_dist_m INTEGER`.
+  3. `valhalla_transit_probes_res9_cache` (`transit_probes_res9_cache.parquet`, tri Z-Order `ORDER BY parent_res9 ASC, hub_res11 ASC` `[GLOBAL-ARC-50]`) :
+     - `parent_res9 BIGINT`, `hub_res11 BIGINT`, `tt_transit_hub_s SMALLINT` (`0` = HTTP 400 multimodal -> repli SQL ; `-1` = auto inaccessible), `tt_auto_hub_s SMALLINT`, `tc_vs_car_ratio DOUBLE`, `d_auto_m INTEGER`.
+  - **Note critique Z-Order `[GLOBAL-ARC-50]`** : `core/audit/utils_contract_validator.py` vérifie `ORDER BY origin_res11 ASC` dès que `origin_res11` est présent et `ORDER BY parent_res9 ASC` dès que `parent_res9` est présent. Le tri `ORDER BY origin_res11 ASC, target_res11 ASC, mode ASC` (resp. `parent_res9 ASC, ...`) garantit à la fois 100 % de conformité `ParquetContractValidator.validate_file(..., require_misc=False)` et le Zone-Map pruning par cellule H3 !
+- **Enrichir `core/parquet_contracts.py`** (`204/350 L -> ~216/350 L`) : ajouter `get_valhalla_edges_res11_cache_contract()`, `get_valhalla_macro_edges_res9_cache_contract()` et `get_valhalla_transit_probes_res9_cache_contract()`.
+- **Enrichir `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py`** (`198/250 L`, `def=3/4`, **édition à iso-lignes**) :
+  - Ligne 105 : autoriser `c_stem not in ("telemetry", "valhalla_cache")`.
+  - Ligne 115 : autoriser `ex_sid not in ("telemetry", "core.telemetry_docker", "valhalla_cache", "core.utils.execution.exec_valhalla_cache")`.
+
+#### 2.3. Résolution Incrémentale par Delta (`ANTI JOIN`), Negative Caching & Stabilité des Ancres
+- **Negative Caching confirmé (critique pour `0` requête HTTP au Run 2 Chaud)** :
+  - Sur Bruxelles, ~30 parents `Res 9` (ex. `sncb_rail | auto`, `motorway_onramp | auto`) et un sous-ensemble de paires `Res 11` renvoient `time: null` (inaccessible) en HTTP 200. Sans mémorisation de sentinelle `-1`, le Run 2 Chaud les reverrait en `ANTI JOIN` et ré-émettrait des appels HTTP.
+  - Dans `core/utils/execution/exec_batch_runner.py` (`157/350 L -> ~165/350 L`, `def=4/4`), ajouter `include_unreachable: bool = False` à `call_valhalla_matrix_batch` :
+    - Quand `resp.status_code == 200` (`matrix` non vide) et `include_unreachable=True`, toute entrée valide `(orig_id, tgt_id)` (respectant `skip_self_loop` et `allowed_tgts`) ayant `t_sec is None or int(t_sec) < 0` émet `(orig_id, tgt_id, mode, -1, -1)`.
+    - En cas d'erreur réseau/HTTP != 200 (`matrix is None`), **aucune sentinelle `-1` n'est émise** (zéro empoisonnement du cache sur panne transitoire).
+    - Par défaut `include_unreachable=False` : rétrocompatibilité 100 % avec `test_REG_VAL_09_modal_bounds_and_coalescing.py`.
+  - Dans `core/logic_probe_regional_macro_routes.py` (`_probe_single_parent_route`), lorsque `r_auto.status_code == 400` (origine enclavée sans voirie auto), renvoyer une sentinelle `(p_res9, -1, -1, 0.0, -1)` si le cache est actif (et `None` en cas d'exception réseau `requests.RequestException` ou HTTP 5xx).
+  - Dans `02_finalize_sparse_edges.sql` (`61/120 L -> ~62/120 L`), filtrer `WHERE r.origin_res11 != r.target_res11 AND r.travel_time_sec >= 0`.
+  - Dans `02_finalize_macro_edges.sql` (`67/120 L -> ~68/120 L`), filtrer `WHERE p.origin_res11 != r.target_res11 AND r.travel_time_sec >= 0` et sécuriser `CASE WHEN COALESCE(tc.tt_auto_hub_s, 0) > 0 THEN tc.tt_auto_hub_s ELSE 900 END AS tt_au_s`.
+- **Stabilité déterministe des ancres & clés de cache** :
+  - Clés de cache 100 % H3-indexées, indépendantes des `entity_id` Overture : `(origin_res11, target_res11, mode)` en Stage 35, `(parent_res9, target_res11, mode)` et `(parent_res9, hub_res11)` en Stage 36 -> garantit un taux de *cache hit* élevé (`~92–97 %`) lors d'une future release Overture tout en préservant les coordonnées routières exactes `origins_res11.(lon, lat)` et `targets.(lon, lat)` pour garantir **`Delta_Rows = +0`** sur le Run 1 Froid et le Run 2 Chaud vs `ISO_20261122T125530_2026-10-21.0_brussels_brussels`.
+  - Rendre 100 % déterministes les `FIRST(...)` sans `ORDER BY` dans `core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql` (lignes 30 & 76 : `ORDER BY entity_id ASC` / `ORDER BY d2 ASC, target_res11 ASC, entity_id ASC`, iso-lignes `80/120 L`) et `core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql` (lignes 39, 45, 72 : `ORDER BY ...`, iso-lignes `76/120 L`).
+- **Module `core/utils/execution/exec_valhalla_cache_sql.py` (`CREATE`, `<= 195/350 L`, `def=4/4`, zéro `def` imbriqué, `[GLOBAL-ARC-43, 44, 45, 50, 51]`)** :
+  1. `split_edge_cache_delta(conn, cache_path, origin_col, srcs_tbl, tgts_tbl, skip_self_loop) -> Tuple[int, int, List[Tuple[int, str, List[Any], List[Tuple[int, float, float]]]]]`:
+     - Partagé entre Stage 35 (`origin_col="origin_res11"`, `srcs_tbl="tmp_sparse_block_srcs_flat"`, `tgts_tbl="tmp_sparse_block_tgts_flat"`, `skip_self_loop=True`) et Stage 36 (`origin_col="parent_res9"`, `srcs_tbl="tmp_macro_srcs_flat"`, `tgts_tbl="tmp_macro_tgts_flat"`, `skip_self_loop=False`).
+     - Crée une vue temporaire `v_cand_pairs_{origin_col}` par 3x `HASH_JOIN` sur `block_res8` (`UNION ALL` pour `pedestrian`, `bicycle`, `auto`, excluant `s.origin_res11 = t.target_res11` — zéro `CROSS JOIN` `[GLOBAL-ARC-51]`).
+     - Si `cache_path.is_file()` : exécute `ANTI JOIN read_parquet('{cache_path}')` dans DuckDB -> si `n_delta == 0`, retourne immédiatement `(n_hits, 0, [])` sans aucun fetch Python ! Si `n_delta > 0`, agrège par `LIST(d.target_res11)` par `(block_res8, mode, origin_col)` + cibles distinctes par `(block_res8, mode)` pour ne transférer en Python que les origines/cibles manquantes avec `allowed_tgts = frozenset(...)`.
+  2. `coalesce_valhalla_r7_tasks(block_mode_items, src_step, tgt_step) -> List[Tuple[str, List[Any], List[Tuple[int, float, float]]]]`:
+     - Mutualise la logique de regroupement `(h3_res7, mode)` auparavant dupliquée dans `logic_route_valhalla_sparse_res11.py` (`~28 L`) et `mixin_macro_routes_audit.py` (`~27 L`) — libère de la marge fractale sous `297 L` (`0 NEAR`) dans les deux processeurs !
+  3. `upsert_edge_cache_atomic(conn, cache_path, delta_view, origin_col, rg_size, expected_contract) -> int`:
+     - Fusionne `read_parquet(cache_path)` (si existant) et `delta_view`, déduplique par `(origin_col, target_res11, mode)` en privilégiant toujours une mesure valide (`travel_time_sec >= 0`) sur une sentinelle `-1`, caste strictement `(BIGINT, BIGINT, VARCHAR, SMALLINT, INTEGER)`, trie `ORDER BY {origin_col} ASC, target_res11 ASC, mode ASC` (`[GLOBAL-ARC-50]`), écrit dans un fichier temporaire `.tmp.<pid>.<ns>.parquet` via `COPY (...) TO '...' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})` (`[GLOBAL-ARC-43]`), valide via `ParquetContractValidator.validate_file(..., require_misc=False, rule_tag="[REG-VAL-11]")`, puis promeut atomiquement par `os.replace()` (nettoyage garanti en `except:` `[GLOBAL-ARC-27]`).
+  4. `bind_cached_edges_view(conn, view_name, cache_path, origin_col) -> None`:
+     - Crée une vue virtuelle **Zero-RAM** (`CREATE OR REPLACE TEMP VIEW {view_name} AS SELECT ... FROM read_parquet('{cache_path}') k SEMI JOIN v_cand_pairs_{origin_col} c ON ... WHERE k.travel_time_sec >= 0`) (`[GLOBAL-ARC-44]`), garantissant que seuls les couples du run courant sont exposés même si le cache contient d'autres territoires (ex. Belgique entière + rejeu Uccle/Bruxelles).
+- **Module `core/utils/execution/exec_valhalla_probe_cache.py` (`CREATE`, `<= 125/350 L`, `def=2/4`, zéro `def` imbriqué)** :
+  1. `split_probe_cache_delta(conn, cache_path, probe_origins, hub_by_r9, default_hub_lat, default_hub_lon) -> Tuple[List[Tuple[int, int, int, float, int]], List[Tuple[int, float, float, int, float, float]]]`:
+     - Associe chaque `rep_parent_res9` à `(hub_res11, hub_lat, hub_lon)` (via `t.target_res11` issu de `q_hubs`, ou `latlng_to_cell(default_hub_lat, default_hub_lon, 11)` sur repli central).
+     - Lit les hits existants `(parent_res9, hub_res11)` depuis `transit_probes_res9_cache.parquet` s'il existe et retourne `(cached_hits_rows, missing_probe_specs)`.
+  2. `upsert_probe_cache_atomic(conn, cache_path, new_rows, rg_size, expected_contract) -> int`:
+     - Fusionne avec l'existant, déduplique par `(parent_res9, hub_res11)` en privilégiant `tt_auto_hub_s > 0` puis `tt_transit_hub_s > 0`, trie `ORDER BY parent_res9 ASC, hub_res11 ASC` (`[GLOBAL-ARC-50]`), écrit atomiquement en Parquet ZSTD avec `ROW_GROUP_SIZE {rg_size}` (`[GLOBAL-ARC-43]`), valide via `ParquetContractValidator.validate_file(..., require_misc=False, rule_tag="[REG-VAL-11]")` et promeut via `os.replace()`.
+- **Façades d'export** : re-exporter les 10 fonctions dans `core/utils/execution/__init__.py` (`0 def`) et `core/utils/utils_execution.py` (`0 def`).
+
+#### 2.4. Intégration dans Stages 35 & 36 + Garde-Fou SLA `< 8 s` à Chaud
+- **`core/logic_route_valhalla_sparse_res11.py`** (`286/350 L -> <= 285/350 L`, **`0 NEAR`**) :
+  - Lit `use_cache = bool(self.config["route_valhalla_sparse_res11.use_valhalla_cache"])`.
+  - Si `use_cache` : appelle `resolve_valhalla_cache_paths(self.config)` et `split_edge_cache_delta(...)` dans `35.1` (sur hit 100 %, ne charge pas `srcs_by_blk`/`tgts_by_blk` en Python, ne crée pas de temp workspace, ne démarre pas de `ThreadPoolExecutor`, logue `[REG-VAL-11] Valhalla sparse cache (fp=...): hits=..., delta=0, http_reqs=0` et lie directement `v_sparse_valhalla_raw` via `bind_cached_edges_view` !).
+  - Si delta > 0 : délègue le regroupement `(h3_res7, mode)` à `coalesce_valhalla_r7_tasks`, exécute le pool HTTP avec `include_unreachable=use_cache`, assemble les chunks via `self.create_chunks_view(...)` (`[GLOBAL-ARC-44]`), appelle `upsert_edge_cache_atomic` + `write_valhalla_cache_manifest`, puis lie `v_sparse_valhalla_raw` (depuis les chunks directement en Run 1 Froid sans cache préalable, ou via `bind_cached_edges_view` en cas de cache préalable).
+  - **Vigilance SLA `< 8 s` (Run 2 Chaud)** : le budget résiduel sans HTTP est `~7.46 s` (`35.1 = 1.82 s`, `35.3 = 3.27 s`, export/audit = `2.37 s`). En court-circuitant totalement les dicts Python et `35.2` lors de `n_delta == 0`, la durée attendue passe à `~5.5–6.8 s`. Si la mesure réelle sur Bruxelles dépasse `7.5 s`, supprimer le double tri redondant entre `02_finalize_sparse_edges.sql` et `exec_route_valhalla_sparse_res11.py` (`export_and_validate(..., order_by="origin_res11, target_res11, mode")`) tout en vérifiant `ParquetContractValidator` et `test_REG_VAL_05..11`.
+- **`core/logic_probe_regional_macro_routes.py`** (`290/350 L -> <= 290/350 L`, **`0 NEAR`**) & **`core/mixins/probe_regional_macro_routes/mixin_macro_routes_audit.py`** (`175/350 L -> ~155/350 L`, `def=3/4`) :
+  - Dans `mixin_macro_routes_audit.py`, remplacer le bloc de regroupement `(h3_res7, mode)` par `coalesce_valhalla_r7_tasks` et enrichir `q_hubs` pour retourner `hub_by_r9[parent_res9] = (target_res11, lat, lon)`.
+  - Dans `logic_probe_regional_macro_routes.py`, intégrer `use_valhalla_cache` pour les deux caches (`macro_edges_res9_cache.parquet` et `transit_probes_res9_cache.parquet`), fan-out des hits `fanout_by_rep`, upsert atomique uniquement si `delta > 0`, log structuré `[REG-VAL-11]`, et `0` requête HTTP sur cache complet.
+- **`executors/exec_route_valhalla_sparse_res11.py`** & **`executors/exec_probe_regional_macro_routes.py`** :
+  - Ajouter `"use_valhalla_cache"` dans `self.require_config_keys(...)` (`[GLOBAL-ARC-25]`).
+
+---
+
+### 3. Capitalisation SSOT (`docs/v1.59/yaml/`) & Suite de Tests (`[GLOBAL-ARC-30]`)
+- **Nouvelle spec SSOT à créer** : `docs/v1.59/yaml/specs/reg/REG_VAL_11.yaml` (`<= 20/45 L`, `# VERSION ID: 01`, strictement 6 clés `id`, `perimeters`, `title`, `description`, `implementation`, `test_binding` ; `perimeters: ["route_valhalla_sparse_res11", "probe_regional_macro_routes"]`) formalisant :
+  - persistance ZSTD sous `data/in/valhalla_cache/<graph_fingerprint>/` + manifeste `cache_manifest.json` + invalidation déterministe (`valhalla_tiles.tar`, `valhalla.json`, `transit_baseline`, `transit_reference_date/time`) ;
+  - résolution incrémentale par `ANTI JOIN` + negative caching `-1` sur HTTP 200 unreachable (zéro empoisonnement sur erreur réseau) + écriture atomique `os.replace()` + Z-Order `[GLOBAL-ARC-50]` + `ROW_GROUP_SIZE` `[GLOBAL-ARC-43]` + Zero-RAM view `[GLOBAL-ARC-44]` ;
+  - bascules INI `use_valhalla_cache` et cible `make prune-valhalla-cache`.
+- **YAMLs Pipeline à mettre à jour (`docs/v1.59/yaml/pipeline/`)** :
+  - `docs/v1.59/yaml/pipeline/route_valhalla_sparse_res11.yaml` : ajouter `route_valhalla_sparse_res11.use_valhalla_cache` dans `ini_keys`, tag `[REG-VAL-11]` dans `description` & `business_logic`, mentionner le cache incrémental `edges_res11_cache.parquet` dans `data_flow` et `tasks`.
+  - `docs/v1.59/yaml/pipeline/probe_regional_macro_routes.yaml` : ajouter `probe_regional_macro_routes.use_valhalla_cache` dans `ini_keys`, tag `[REG-VAL-11]` dans `description` & `business_logic`, mentionner `macro_edges_res9_cache.parquet` et `transit_probes_res9_cache.parquet` dans `data_flow` et `tasks`.
+- **Nouveau test unitaire à créer** : `tests/reg/valhalla/test_REG_VAL_11_valhalla_incremental_cache.py` (`<= 210/250 L`, `def=1/1`, héritant de `BaseValhallaTest`, `# VERSION ID: 01`, zéro `CREATE TABLE` / `COPY (SELECT ...)` `[GLOBAL-ARC-28]`) vérifiant :
+  1. Empreinte `compute_valhalla_graph_fingerprint` déterministe et invalidée lors d'un changement de `valhalla_tiles.tar` ou `transit_reference_date`.
+  2. Cycle complet **Froid -> Chaud -> Delta partiel** sur Stage 35 (`route_valhalla_sparse_res11`) avec `use_valhalla_cache=True` dans `self.tmp_path` : Run 1 peuple `edges_res11_cache.parquet` (validé par `ParquetContractValidator` incluant sentinelle `-1` pour cible unreachable HTTP 200) ; Run 2 émet **`0` appel `mock_post`** et produit strictement les mêmes lignes ; Run 3 avec une nouvelle cible n'interroge Valhalla que pour le delta.
+  3. Cycle complet **Froid -> Chaud** sur Stage 36 (`probe_regional_macro_routes`) couvrant `macro_edges_res9_cache.parquet` et `transit_probes_res9_cache.parquet` (y compris repli HTTP 400 multimodal -> synthèse SQL conservée) : Run 2 émet **`0` appel `mock_post`** et conserve des résultats identiques.
+  4. `prune_valhalla_cache` conserve le `<graph_fingerprint>` actif, supprime les fingerprints obsolètes et nettoie tout en mode `prune_all=True`.
+  5. Présence de `prune-valhalla-cache` dans `makefiles/02_datalake_valhalla.mk` et conformité des clés INI de production (`use_valhalla_cache = True`).
+
+---
+
+### 4. Plan d'Exécution & Tollgate QA Obligatoire
+1. **Édition directe sur disque dans `/app`** en incrémentant `# VERSION ID: XX` de chaque fichier modifié et en respectant strictement `0 OVER` et `0 NEAR >= 85%` (`PROD <= 295 L`, `SQL <= 100 L`, `TOOL <= 210 L`, `TEST <= 210 L`, `INI <= 118 L`, `SPEC YAML <= 37 L`).
+2. **Synchronisation SSOT & Tollgate QA (`4/4 OK`)** :
+   - `python tools/sync_headers.py && make tree`
+   - `make doc r=data/runs/ISO_20261122T125530_2026-10-21.0_brussels_brussels`
+   - `make budget` (`0 OVER`, `0 NEAR >= 85%`)
+   - `make check-q` (`1. WORKSPACE: OK`, `2. FRACTAL: OK`, `3. MYPY: OK`, `4. PYTEST: 100% OK`)
+   - `make sql-probe stage=all sample_blocks=5` (`0` violation)
+3. **Validation Double Exécution (Froid -> Chaud) sur Bruxelles (`[TOOL-DEVEX-04]`)** :
+   - **Run 1 (Froid)** : `make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`
+     - Comparaison : `make capsule-inspect run=<cold_run_id> compare=ISO_20261122T125530_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0` sur 20/20 étapes).
+     - Inspecter `data/in/valhalla_cache/<fp>/cache_manifest.json` et `parquet_metadata()` sur les 3 fichiers de cache (`[META-PARQUET-METADATA-ONLY]`).
+   - **Run 2 (Chaud)** : `make etl`
+     - Comparaison : `make capsule-inspect run=<hot_run_id> compare=ISO_20261122T125530_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0` sur 20/20 étapes).
+     - Télémétrie Stages 35 & 36 : `make capsule-inspect run=<hot_run_id> stage=route_valhalla_sparse_res11 logs=1` (vérifier `0` req HTTP et durée totale **`< 8.0 s`**) et `make capsule-inspect run=<hot_run_id> stage=probe_regional_macro_routes logs=1` (vérifier `0` req HTTP).
+4. **Livrable de clôture** : rédiger le rapport complet dans `tmp/audit_report_valhalla_incremental_cache.md` (table des fichiers créés/modifiés, statut `4/4 OK`, `make sql-probe`, comparaison Run 1 Froid vs Réf et Run 2 Chaud vs Réf, métriques de cache et commande `git commit`).
+
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 
 ================================================================================
-🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — OM 92, OM 99, OM 98, OM 07, OM 06, OM 11, OM 05, OM 02, OM 12, OM 10, LOT 19, LOT 18, LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
+🎯 MATRICE DES COMMANDES DE VALIDATION LOCALE PAR OM — OM 91, OM 92, OM 99, OM 98, OM 07, OM 06, OM 11, OM 05, OM 02, OM 12, OM 10, LOT 19, LOT 18, LOT 17, LOT 16, LOT 15, LOT 14b, LOT 14, LOT 13, LOT 12, LOT 11, LOT 10 & GUIDES
 ================================================================================
 Pour valider chaque brique directement sur `tuxedo2` dans `/app`, exécute systématiquement après chaque édition sur le disque la synchronisation des en-têtes et le contrôle QA global (`4/4 OK`) :
 
 | OM | Périmètre | Synchronisation En-têtes & QA Globale (`tuxedo2`) | Pytest Ciblé Ultra-Rapide (si debug) | Livrable de Clôture |
 | :--- | :--- | :--- | :--- | :--- |
+| **`valhalla_incremental_cache`** | `config/contracts/contract_valhalla_cache.yaml` (CREATE) + `config/ini/01_global_routing_cube.ini` + `config/ini/route_valhalla_sparse_res11.ini` + `config/ini/probe_regional_macro_routes.ini` + `core/parquet_contracts.py` + `core/utils/execution/exec_batch_runner.py` + `core/utils/execution/exec_valhalla_cache.py` (CREATE) + `core/utils/execution/exec_valhalla_cache_sql.py` (CREATE) + `core/utils/execution/exec_valhalla_probe_cache.py` (CREATE) + `core/utils/execution/__init__.py` + `core/utils/utils_execution.py` + `core/logic_route_valhalla_sparse_res11.py` + `core/logic_probe_regional_macro_routes.py` + `core/mixins/probe_regional_macro_routes/mixin_macro_routes_audit.py` + `core/sql/route_valhalla_sparse_res11/01..02_*.sql` + `core/sql/probe_regional_macro_routes/01..02_*.sql` + `executors/exec_route_valhalla_sparse_res11.py` + `executors/exec_probe_regional_macro_routes.py` + `makefiles/02_datalake_valhalla.mk` + `tools/build_transit_baseline.py` + `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py` + `docs/v1.59/yaml/specs/reg/REG_VAL_11.yaml` (CREATE) + `docs/v1.59/yaml/pipeline/route_valhalla_sparse_res11.yaml` + `docs/v1.59/yaml/pipeline/probe_regional_macro_routes.yaml` + `tests/mock_config/__init__.py` + `tests/base_test.py` + `tests/reg/valhalla/test_REG_VAL_11_valhalla_incremental_cache.py` (CREATE) | `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T125530_2026-10-21.0_brussels_brussels && make budget && make check-q` | `make test k="REG_VAL_05 or REG_VAL_06 or REG_VAL_09 or REG_VAL_10 or REG_VAL_11 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or GLOBAL_ARC_39 or GLOBAL_ARC_43 or GLOBAL_ARC_44 or GLOBAL_ARC_51"` | `make sql-probe stage=all sample_blocks=5` + Run 1 Froid (`make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl` + `Delta_Rows = +0` vs `ISO_20261122T125530_2026-10-21.0_brussels_brussels`) + Run 2 Chaud (`make etl`, `0` req HTTP, Stage 35 `< 8 s`, `Delta_Rows = +0`) + `tmp/audit_report_valhalla_incremental_cache.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`fix_agy_batch_models_and_effort`** | `Makefile` + `makefiles/01_pipeline_devex.mk` + `makefiles/03_qa_release.mk` + `config/nights_missions/00_defaults.yaml` + `meta_prompt.yaml` + `tools/agy_run.py` + `tools/batch_scheduler.py` + `tools/mixins/night_auditor/__init__.py` + `tools/mixins/night_auditor/mixin_night_contract.py` + `tools/mixins/night_auditor/mixin_night_settings.py` + `tools/mixins/night_auditor/mixin_night_batch_runs.py` + `tools/mixins/night_auditor/mixin_night_cli_runner.py` + `tools/mixins/night_auditor/mixin_night_pty_filter.py` + `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml` + `tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` + `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` + `tests/tool/night_auditor/test_TOOL_DEVEX_04_high_thinking_settings.py` | `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T125530_2026-10-21.0_brussels_brussels && make budget && make check-q` | `make test k="TOOL_DEVEX_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `make budget` (`0 OVER`, `0 NEAR`) + `make capsule-inspect run=ISO_20261122T125530_2026-10-21.0_brussels_brussels compare=ISO_20261122T125530_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0`) + `tmp/audit_report_fix_agy_batch_models_and_effort.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`guides_valhalla_gtfs_et_referentiel_impl`** | `docs/guides/03_valhalla_and_gtfs_baseline.md` + `docs/guides/17_mutualisation_et_routage_valhalla.md` + `docs/guides/18_retropropagation_res12_et_plafonds.md` + `docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md` (CREATE) + `tests/global_arc/time_capsule/test_GLOBAL_ARC_04_strict_enforcement.py` + `docs/v1.59/yaml/pipeline/route_valhalla_sparse_res11.yaml` + `docs/v1.59/yaml/pipeline/probe_regional_macro_routes.yaml` | `python tools/sync_headers.py && make tree && make budget && make check-q` | `make test k="GLOBAL_ARC_04 or GLOBAL_ARC_30 or GLOBAL_ARC_31 or GLOBAL_ARC_35 or REG_VAL_10"` | `24` guides `01..24` (`0` emoji dans les titres) + `make capsule-inspect run=ISO_20261122T125530_2026-10-21.0_brussels_brussels compare=ISO_20261122T125530_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0`) + `tmp/audit_report_guides_valhalla_gtfs_et_referentiel_impl.md` & `tmp/audit_report_guides_valhalla_gtfs.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |
 | **`audit_lot12_et_consolidation_ssot_valhalla`** | `docs/v1.59/yaml/specs/reg/REG_VAL_06.yaml` + `docs/v1.59/yaml/specs/reg/REG_VAL_10.yaml` (CREATE) + `docs/v1.59/yaml/pipeline/prep_origins_res11.yaml` + `docs/v1.59/yaml/pipeline/route_valhalla_sparse_res11.yaml` + `docs/v1.59/yaml/pipeline/probe_regional_macro_routes.yaml` + `docs/v1.59/yaml/pipeline/backprop_tt_edges_res12.yaml` + `tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py` + `tests/reg/valhalla/test_REG_VAL_10_valhalla_gtfs_invariants.py` (CREATE) | `python tools/sync_headers.py && make tree && make doc r=data/runs/ISO_20261122T125530_2026-10-21.0_brussels_brussels && make budget && make check-q` | `make test k="REG_VAL_05 or REG_VAL_06 or REG_VAL_10 or GLOBAL_ARC_30 or GLOBAL_ARC_31"` | `make check-valhalla` + `make capsule-inspect run=ISO_20261122T125530_2026-10-21.0_brussels_brussels compare=ISO_20261122T125530_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0`) + `tmp/audit_report_audit_lot12_et_consolidation_ssot_valhalla.md` (`4/4 OK`, `0 OVER`, `0 NEAR`) |

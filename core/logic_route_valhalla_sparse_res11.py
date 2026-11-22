@@ -1,5 +1,5 @@
 # core/logic_route_valhalla_sparse_res11.py
-# VERSION ID: 09
+# VERSION ID: 10
 
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import logging
@@ -11,13 +11,18 @@ import duckdb
 from core.base_processor import BaseProcessor
 from core.mixins.route_valhalla_sparse_res11 import ValhallaSparseAuditMixin
 from core.parquet_contracts import ParquetContractValidator
-from core.udfs.udfs_matrix import _h3_int_to_parent
 from core.utils.utils_execution import (
     ProgressTracker,
+    bind_cached_edges_view,
     call_valhalla_matrix_batch,
+    coalesce_valhalla_r7_tasks,
     get_thread_valhalla_session,
     heartbeat_monitor,
     log_perf,
+    resolve_valhalla_cache_paths,
+    split_edge_cache_delta,
+    upsert_edge_cache_atomic,
+    write_valhalla_cache_manifest,
     write_valhalla_chunk_parquet,
 )
 
@@ -29,10 +34,10 @@ __all__ = ["RouteValhallaSparseRes11Processor"]
 
 class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor):
     """
-    [REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31],
-    [GLOBAL-ARC-36], [GLOBAL-ARC-39], [GLOBAL-ARC-43], [GLOBAL-ARC-44], [GLOBAL-ARC-45],
-    [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
-    Sparse H3 Res 11 Dual-Valhalla Matrix Router with d=0 Mathematical Short-Circuit.
+    [REG-VAL-05], [REG-VAL-07], [REG-VAL-11], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25],
+    [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-39], [GLOBAL-ARC-43], [GLOBAL-ARC-44],
+    [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
+    Sparse H3 Res 11 Dual-Valhalla Matrix Router with Incremental Parquet Cache & d=0 Short-Circuit.
     """
 
     def __init__(
@@ -68,10 +73,12 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         src_step: int,
         tgt_step: int,
         batch_idx: int = 0,
+        include_unreachable: bool = False,
     ) -> List[Tuple[int, int, str, int, int]]:
         """1. Queries /sources_to_targets in Round-Robin across api_urls without self-loop d=0 pairs."""
         return call_valhalla_matrix_batch(
-            api_urls, mode, sources, targets, timeout_sec, src_step, tgt_step, batch_idx=batch_idx, skip_self_loop=True
+            api_urls, mode, sources, targets, timeout_sec, src_step, tgt_step,
+            batch_idx=batch_idx, skip_self_loop=True, include_unreachable=include_unreachable,
         )
 
     def _prepare_sparse_blocks(
@@ -81,6 +88,7 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         targets_1d_expr: Optional[str],
         targets_2d_s1_expr: Optional[str],
         targets_2d_sn_expr: Optional[str],
+        skip_py_fetch: bool = False,
     ) -> List[Tuple[int, List[Tuple[int, float, float]], Dict[str, List[Tuple[int, float, float]]]]]:
         """1. Unifies targets 31..34, computes d=0 short-circuits, and builds LPT-sorted modal block batches."""
         self.get_routing_tuples_35_cfg()
@@ -106,20 +114,18 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         s1 = (_SPARSE_SQL_DIR / "01_unify_targets_and_blocks.sql").read_text(encoding="utf-8")
         self.conn.execute(
             self.render_sql(
-                s1,
-                origins_res11_expr=origins_res11_expr,
-                targets_0d_expr=t0d_s,
-                targets_1d_expr=t1d_s,
-                targets_2d_s1_expr=t2d_s1,
-                targets_2d_sn_expr=t2d_sn,
-                max_walk_d2=max_walk_m * max_walk_m,
-                max_bike_d2=max_bike_m * max_bike_m,
-                max_auto_d2=max_auto_m * max_auto_m,
+                s1, origins_res11_expr=origins_res11_expr, targets_0d_expr=t0d_s, targets_1d_expr=t1d_s,
+                targets_2d_s1_expr=t2d_s1, targets_2d_sn_expr=t2d_sn,
+                max_walk_d2=max_walk_m * max_walk_m, max_bike_d2=max_bike_m * max_bike_m, max_auto_d2=max_auto_m * max_auto_m,
             )
         )
         n_anchors = self.conn.execute("SELECT COUNT(*) FROM tmp_unique_target_anchors_res11").fetchone()
         if not n_anchors or int(n_anchors[0]) == 0:
             return []
+        if skip_py_fetch:
+            n_src = self.conn.execute("SELECT COUNT(*) FROM tmp_sparse_block_srcs_flat").fetchone()
+            n_tgt = self.conn.execute("SELECT COUNT(*) FROM tmp_sparse_block_tgts_flat").fetchone()
+            return [(1, [], {})] if (n_src and int(n_src[0]) > 0 and n_tgt and int(n_tgt[0]) > 0) else []
 
         srcs_by_blk: Dict[int, List[Tuple[int, float, float]]] = {}
         for r in self.conn.execute("SELECT block_res8, origin_res11, lon, lat FROM tmp_sparse_block_srcs_flat").fetchall():
@@ -131,24 +137,12 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         ).fetchall():
             blk, pt = int(r[0]), (int(r[1]), float(r[2]), float(r[3]))
             m_dict = tgts_by_blk.setdefault(blk, {"pedestrian": [], "bicycle": [], "auto": []})
-            if bool(r[4]):
-                m_dict["pedestrian"].append(pt)
-            if bool(r[5]):
-                m_dict["bicycle"].append(pt)
-            if bool(r[6]):
-                m_dict["auto"].append(pt)
+            for idx_m, m_key in ((4, "pedestrian"), (5, "bicycle"), (6, "auto")):
+                if bool(r[idx_m]):
+                    m_dict[m_key].append(pt)
 
-        batches = [
-            (blk, s_list, tgts_by_blk[blk])
-            for blk, s_list in srcs_by_blk.items()
-            if s_list and tgts_by_blk.get(blk)
-        ]
-        batches.sort(
-            key=lambda item: (
-                -len(item[1]) * sum(len(v) for v in item[2].values()),
-                item[0],
-            )
-        )
+        batches = [(blk, s_list, tgts_by_blk[blk]) for blk, s_list in srcs_by_blk.items() if s_list and tgts_by_blk.get(blk)]
+        batches.sort(key=lambda item: (-len(item[1]) * sum(len(v) for v in item[2].values()), item[0]))
         return batches
 
     def process_sparse_valhalla_res11(
@@ -161,11 +155,13 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         out_sparse_table: str,
         reports_out_dir: Optional[Path] = None,
     ) -> List[Path]:
-        """1. Executes sparse H3 Res 11 Valhalla matrix routing, d=0 short-circuits, and ASCII audit."""
+        """1. Executes sparse H3 Res 11 Valhalla matrix routing (with incremental Parquet cache), d=0 short-circuits, and audit."""
+        use_cache = bool(self.config["route_valhalla_sparse_res11.use_valhalla_cache"])
         t0 = time.time()
         with heartbeat_monitor("35.1 Unify Targets 31..34 & Compute d=0 Short-Circuits", "route_valhalla_sparse_res11"):
             batches = self._prepare_sparse_blocks(
-                origins_res11_expr, targets_0d_expr, targets_1d_expr, targets_2d_s1_expr, targets_2d_sn_expr
+                origins_res11_expr, targets_0d_expr, targets_1d_expr, targets_2d_s1_expr, targets_2d_sn_expr,
+                skip_py_fetch=use_cache,
             )
         t0 = log_perf("35.1 Unify Targets 31..34 & Compute d=0 Short-Circuits", t0, "route_valhalla_sparse_res11", conn=self.conn)
         if not batches:
@@ -178,99 +174,112 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         src_step = int(self.config["route_valhalla_sparse_res11.valhalla_matrix_src_chunk"])
         tgt_step = int(self.config["route_valhalla_sparse_res11.valhalla_matrix_tgt_chunk"])
         io_workers = max(
-            1,
-            min(
-                int(self.config["route_valhalla_sparse_res11.valhalla_io_workers"]),
-                int(self.config["global.io_max_workers"]),
-            ),
+            1, min(int(self.config["route_valhalla_sparse_res11.valhalla_io_workers"]), int(self.config["global.io_max_workers"]))
         )
         rg_size = int(self.config["global.parquet_row_group_size"])
         flush_min_rows = int(self.config["route_valhalla_sparse_res11.chunk_flush_min_rows"])
-        _, chunks_dir = self.create_temp_workspace("sparse_res11_edges")
-        self._write_sparse_chunk_parquet(chunks_dir / "chunk_0.parquet", [], rg_size)
-        by_r7_mode: Dict[Tuple[int, str], List[Tuple[List[Any], List[Tuple[int, float, float]]]]] = {}
-        for blk, s_list, t_map in batches:
-            r7 = _h3_int_to_parent(int(blk), 7) if int(blk) > 0 else int(blk)
-            for m in ("pedestrian", "bicycle", "auto"):
-                if t_map.get(m):
-                    t_list = t_map[m]
-                    t_ids = frozenset(pt[0] for pt in t_list)
-                    s_tagged = [(s[0], s[1], s[2], t_ids) for s in s_list]
-                    by_r7_mode.setdefault((r7, m), []).append((s_tagged, t_list))
-        tasks_spec: List[Tuple[str, List[Any], List[Tuple[int, float, float]]]] = []
-        max_pairs = max(1, src_step * tgt_step)
-        for (_, m), blk_items in by_r7_mode.items():
-            cur_srcs: List[Any] = []
-            cur_tgts_map: Dict[int, Tuple[int, float, float]] = {}
-            for s_list, t_list in blk_items:
-                if not cur_srcs:
-                    cur_srcs, cur_tgts_map = list(s_list), {pt[0]: pt for pt in t_list}
-                    continue
-                union_tgts = {**cur_tgts_map, **{pt[0]: pt for pt in t_list}}
-                if len(union_tgts) <= tgt_step and (len(cur_srcs) + len(s_list)) * len(union_tgts) <= max_pairs:
-                    cur_srcs.extend(s_list)
-                    cur_tgts_map = union_tgts
-                else:
-                    tasks_spec.append((m, cur_srcs, list(cur_tgts_map.values())))
-                    cur_srcs, cur_tgts_map = list(s_list), {pt[0]: pt for pt in t_list}
-            if cur_srcs:
-                tasks_spec.append((m, cur_srcs, list(cur_tgts_map.values())))
-        tasks_spec.sort(key=lambda item: (-len(item[1]) * len(item[2]), item[0]))
+
+        cache_info: Optional[Dict[str, Any]] = None
+        cache_path: Optional[Path] = None
+        n_hits, n_delta = 0, 0
+        if use_cache:
+            cache_info = resolve_valhalla_cache_paths(self.config)
+            cache_path = cache_info["edges_res11_path"]
+            n_hits, n_delta, delta_items = split_edge_cache_delta(
+                self.conn, cache_path, "origin_res11", "tmp_sparse_block_srcs_flat", "tmp_sparse_block_tgts_flat", True
+            )
+            tasks_spec = coalesce_valhalla_r7_tasks(delta_items, src_step, tgt_step) if n_delta > 0 else []
+            logger.info(
+                f"[REG-VAL-11] Valhalla sparse cache (fp={cache_info['fingerprint']}): "
+                f"hits={n_hits:,}, delta={n_delta:,}, http_reqs={len(tasks_spec):,}"
+            )
+        else:
+            block_mode_items: List[Tuple[int, str, List[Any], List[Tuple[int, float, float]]]] = []
+            for blk, s_list, t_map in batches:
+                for m in ("pedestrian", "bicycle", "auto"):
+                    if t_map.get(m):
+                        t_list = t_map[m]
+                        t_ids = frozenset(pt[0] for pt in t_list)
+                        block_mode_items.append((blk, m, [(s[0], s[1], s[2], t_ids) for s in s_list], t_list))
+            tasks_spec = coalesce_valhalla_r7_tasks(block_mode_items, src_step, tgt_step)
 
         total_reqs = len(tasks_spec)
         self._last_valhalla_reqs_cnt = total_reqs
         t_http_start = time.time()
-        tracker = ProgressTracker(total=max(1, total_reqs), in_flight=min(io_workers, max(1, total_reqs)), unit="req")
-        chunk_idx = 1
-        row_buf: List[Tuple[int, int, str, int, int]] = []
-        with heartbeat_monitor("35.2 Parallel Sparse Valhalla /sources_to_targets", "route_valhalla_sparse_res11", tracker=tracker):
-            if tasks_spec:
-                max_inflight = io_workers * 4
-                task_iter = iter(enumerate(tasks_spec))
-                pending: Set[Any] = set()
-                try:
-                    with ThreadPoolExecutor(max_workers=io_workers) as pool:
-                        try:
-                            while True:
-                                while len(pending) < max_inflight:
-                                    nxt = next(task_iter, None)
-                                    if nxt is None:
-                                        break
-                                    idx, (m, s_list, t_list) = nxt
-                                    pending.add(
-                                        pool.submit(
-                                            self._call_valhalla_sparse_batch,
-                                            api_urls, m, s_list, t_list, timeout_s, src_step, tgt_step, idx,
+        chunks_dir: Optional[Path] = None
+        if tasks_spec or not use_cache:
+            _, chunks_dir = self.create_temp_workspace("sparse_res11_edges")
+            self._write_sparse_chunk_parquet(chunks_dir / "chunk_0.parquet", [], rg_size)
+            tracker = ProgressTracker(total=max(1, total_reqs), in_flight=min(io_workers, max(1, total_reqs)), unit="req")
+            chunk_idx = 1
+            row_buf: List[Tuple[int, int, str, int, int]] = []
+            with heartbeat_monitor("35.2 Parallel Sparse Valhalla /sources_to_targets", "route_valhalla_sparse_res11", tracker=tracker):
+                if tasks_spec:
+                    max_inflight = io_workers * 4
+                    task_iter = iter(enumerate(tasks_spec))
+                    pending: Set[Any] = set()
+                    try:
+                        with ThreadPoolExecutor(max_workers=io_workers) as pool:
+                            try:
+                                while True:
+                                    while len(pending) < max_inflight:
+                                        nxt = next(task_iter, None)
+                                        if nxt is None:
+                                            break
+                                        idx, (m, s_list, t_list) = nxt
+                                        pending.add(
+                                            pool.submit(
+                                                self._call_valhalla_sparse_batch,
+                                                api_urls, m, s_list, t_list, timeout_s, src_step, tgt_step, idx, use_cache,
+                                            )
                                         )
-                                    )
-                                if not pending:
-                                    break
-                                done, pending = wait(pending, return_when=FIRST_COMPLETED)
-                                for f in done:
-                                    rows = f.result()
-                                    tracker.step(1)
-                                    if rows:
-                                        row_buf.extend(rows)
-                                        if len(row_buf) >= flush_min_rows:
-                                            self._write_sparse_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size)
-                                            chunk_idx += 1
-                                            row_buf.clear()
-                            if row_buf:
-                                self._write_sparse_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size)
-                                chunk_idx += 1
-                                row_buf.clear()
-                        except Exception as e:
-                            for pf in pending:
-                                pf.cancel()
-                            pool.shutdown(wait=False, cancel_futures=True)
-                            raise RuntimeError(f"[GLOBAL-ARC-27] Critical Error in Sparse Valhalla Worker: {e}") from e
-                finally:
-                    get_thread_valhalla_session(close_all=True)
+                                    if not pending:
+                                        break
+                                    done, pending = wait(pending, return_when=FIRST_COMPLETED)
+                                    for f in done:
+                                        rows = f.result()
+                                        tracker.step(1)
+                                        if rows:
+                                            row_buf.extend(rows)
+                                            if len(row_buf) >= flush_min_rows:
+                                                self._write_sparse_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size)
+                                                chunk_idx += 1
+                                                row_buf.clear()
+                                if row_buf:
+                                    self._write_sparse_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size)
+                                    row_buf.clear()
+                            except Exception as e:
+                                for pf in pending:
+                                    pf.cancel()
+                                pool.shutdown(wait=False, cancel_futures=True)
+                                raise RuntimeError(f"[GLOBAL-ARC-27] Critical Error in Sparse Valhalla Worker: {e}") from e
+                    finally:
+                        get_thread_valhalla_session(close_all=True)
         self._last_valhalla_http_sec = round(max(0.0, time.time() - t_http_start), 2)
         t0 = log_perf("35.2 Parallel Sparse Valhalla /sources_to_targets", t0, "route_valhalla_sparse_res11", conn=self.conn)
 
         with heartbeat_monitor("35.3 Finalize Sparse H3 Res 11 Edges & Modal Pruning", "route_valhalla_sparse_res11"):
-            self.create_chunks_view("v_sparse_valhalla_raw", chunks_dir)
+            if use_cache and cache_path is not None and cache_info is not None:
+                if chunks_dir is not None:
+                    had_prev = cache_path.is_file()
+                    self.create_chunks_view("v_sparse_valhalla_delta", chunks_dir)
+                    c_rows = upsert_edge_cache_atomic(
+                        self.conn, cache_path, "v_sparse_valhalla_delta", "origin_res11", rg_size,
+                        ParquetContractValidator.get_valhalla_edges_res11_cache_contract(),
+                    )
+                    write_valhalla_cache_manifest(cache_info, {"edges_res11_cache": {"rows": c_rows, "hits": n_hits, "delta": n_delta}})
+                    if had_prev:
+                        bind_cached_edges_view(self.conn, "v_sparse_valhalla_raw", cache_path, "origin_res11")
+                    else:
+                        self.create_chunks_view("v_sparse_valhalla_raw", chunks_dir)
+                elif cache_path.is_file() and n_hits > 0:
+                    bind_cached_edges_view(self.conn, "v_sparse_valhalla_raw", cache_path, "origin_res11")
+                else:
+                    self.create_empty_contract_relation(
+                        "v_sparse_valhalla_raw", ParquetContractValidator.get_valhalla_edges_res11_cache_contract(), is_view=True
+                    )
+            elif chunks_dir is not None:
+                self.create_chunks_view("v_sparse_valhalla_raw", chunks_dir)
             s2 = (_SPARSE_SQL_DIR / "02_finalize_sparse_edges.sql").read_text(encoding="utf-8")
             self.conn.execute(self.render_sql(s2, out_sparse_table=out_sparse_table))
         log_perf("35.3 Finalize Sparse H3 Res 11 Edges & Modal Pruning", t0, "route_valhalla_sparse_res11", conn=self.conn)
@@ -279,7 +288,6 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         if not res_cnt or int(res_cnt[0]) == 0:
             self._create_all_empty_outputs(out_sparse_table)
             return []
-
         if reports_out_dir is not None and bool(self.config["route_valhalla_sparse_res11.export_ascii_reports"]):
             _, rep_txt = self.generate_valhalla_sparse_audit_report(reports_out_dir, out_sparse_table)
             return [rep_txt]

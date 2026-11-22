@@ -1,5 +1,5 @@
 # tests/base_test.py
-# VERSION ID: 08
+# VERSION ID: 09
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -55,6 +55,7 @@ class BaseValhallaTest(BaseGeoETLTest):
 
     @pytest.fixture(autouse=True)
     def _inject_valhalla_config(self, _inject_base_fixtures: None) -> None:
+        self.config["global.valhalla_cache_dir"] = (self.tmp_path / "valhalla_cache").as_posix()
         for stg in ("route_valhalla_sparse_res11", "probe_regional_macro_routes"):
             self.config[f"{stg}.valhalla_api_url"] = "http://mock"
             self.config[f"{stg}.valhalla_api_urls"] = ["http://mock", "http://mock-2"]
