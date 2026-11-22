@@ -1,6 +1,6 @@
 -- core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql
--- VERSION ID: 04
--- [REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Vectorized Res 11/9 -> Res 12 backpropagation, ONEWAY penalty & transit synthesis.
+-- VERSION ID: 05
+-- [REG-VAL-05], [REG-VAL-07], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Vectorized Res 11/9 -> Res 12 backpropagation, auto-only ONEWAY penalty & transit synthesis.
 
 CREATE OR REPLACE TEMP TABLE tmp_bp_res11_edges AS
 WITH r11_parents AS (
@@ -30,11 +30,11 @@ WITH base_res12 AS (
         om.h3_res12::BIGINT AS origin_res12, t.target_res12::BIGINT AS target_res12, e.mode::VARCHAR AS mode,
         CASE e.mode WHEN 'pedestrian' THEN t.walk_max_s WHEN 'bicycle' THEN t.bike_max_s ELSE t.auto_max_s END::INTEGER AS mode_max_s,
         LEAST(32000, GREATEST(0, e.travel_time_sec + CAST(ROUND(
-            (COALESCE(om.d_orig_offset_m, 0.0) * CASE WHEN e.mode IN ('auto', 'bicycle') AND COALESCE(om.flow_direction, 'TWOWAY') IN ('ONEWAY_FWD', 'ONEWAY_REV') THEN {oneway_detour_factor} ELSE 1.0 END + t.min_tgt_offset_m)
+            (COALESCE(om.d_orig_offset_m, 0.0) * CASE WHEN e.mode = 'auto' AND COALESCE(om.flow_direction, 'TWOWAY') IN ('ONEWAY_FWD', 'ONEWAY_REV') THEN {oneway_detour_factor} ELSE 1.0 END + t.min_tgt_offset_m)
             / CASE e.mode WHEN 'pedestrian' THEN {offset_walk_mps} WHEN 'bicycle' THEN {offset_bike_mps} ELSE {offset_auto_mps} END
         ) AS INTEGER)))::SMALLINT AS travel_time_sec,
         GREATEST(0, e.network_dist_m + CAST(ROUND(
-            COALESCE(om.d_orig_offset_m, 0.0) * CASE WHEN e.mode IN ('auto', 'bicycle') AND COALESCE(om.flow_direction, 'TWOWAY') IN ('ONEWAY_FWD', 'ONEWAY_REV') THEN {oneway_detour_factor} ELSE 1.0 END + t.min_tgt_offset_m
+            COALESCE(om.d_orig_offset_m, 0.0) * CASE WHEN e.mode = 'auto' AND COALESCE(om.flow_direction, 'TWOWAY') IN ('ONEWAY_FWD', 'ONEWAY_REV') THEN {oneway_detour_factor} ELSE 1.0 END + t.min_tgt_offset_m
         ) AS INTEGER))::INTEGER AS network_dist_m
     FROM {origin_map_expr} om
     JOIN tmp_bp_res11_edges e ON om.origin_res11 = e.origin_res11

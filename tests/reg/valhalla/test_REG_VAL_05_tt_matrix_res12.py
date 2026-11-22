@@ -1,5 +1,5 @@
 # tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py
-# VERSION ID: 15
+# VERSION ID: 16
 
 from pathlib import Path
 from typing import Any
@@ -20,7 +20,7 @@ from tests.reg.valhalla.mixin_valhalla import ValhallaSuiteMixin
 class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
     """
     [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-36], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Validates Stages 25, 30..34, 35..37 & 38
-    (prep_origins_res11, build_pyramid_poles_nms, prep_targets_0d..2d, route/probe/backprop & 75-col 0-HTTP compute_tt_matrix_res12).
+    (prep_origins_res11 pure Euclidean offset, build_pyramid_poles_nms, prep_targets_0d..2d, route/probe/backprop & 75-col 0-HTTP compute_tt_matrix_res12).
     """
 
     @patch("requests.Session.post")
@@ -51,7 +51,7 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         raw_c8 = parent_fn(hex(c12_a)[2:], 8)
         c8 = raw_c8 if isinstance(raw_c8, int) else int(raw_c8, 16)
         pt_a = "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))::GEOMETRY('EPSG:3812')"
-        pt_b = "ST_Multi(ST_GeomFromText('POINT(649080 665060)'))::GEOMETRY('EPSG:3812')"
+        pt_b = "ST_Multi(ST_GeomFromText('POINT(649010 665000)'))::GEOMETRY('EPSG:3812')"
 
         self.given_table(
             "mock_mag_idx",
@@ -63,6 +63,11 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         )
         self.db.execute(f"COPY mock_mag_idx TO '{(daas_dir / 'super_magnet_index.parquet').as_posix()}' (FORMAT PARQUET)")
         self.verify_prep_stages_30_to_34(run_dir, c12_a, c12_b, c9, c8)
+        orig_dir = get_stage_run_dir(self.config, run_dir, "prep_origins_res11")
+        map_b_row = self.db.execute(
+            f"SELECT flow_direction, d_orig_offset_m FROM read_parquet('{(orig_dir / 'origin_res12_to_res11_map.parquet').as_posix()}') WHERE h3_res12 = {c12_b}"
+        ).fetchone()
+        assert map_b_row == ("ONEWAY_FWD", 10.0)
 
         self.given_table(
             "mock_mag_feat",
@@ -77,7 +82,6 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         )
         self.db.execute(f"COPY mock_mag_feat TO '{(snap_dir / 'super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
 
-        orig_dir = get_stage_run_dir(self.config, run_dir, "prep_origins_res11")
         run_build_pyramid_poles_nms(
             self.config, run_dir, "build_pyramid_poles_nms",
             {"snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir, "prep_origins_res11": orig_dir},
@@ -143,6 +147,10 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         assert source_counts and all(c >= 1 for c in source_counts)
         assert {"mock", "mock-2"}.issubset(called_hosts)
 
+        sql_30 = Path("core/sql/prep_origins_res11/01_origins_and_res12_map.sql").read_text(encoding="utf-8")
+        assert "oneway_offset_penalty_factor" not in sql_30
+        sql_37 = Path("core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql").read_text(encoding="utf-8")
+        assert "e.mode IN ('auto', 'bicycle')" not in sql_37 and sql_37.count("WHEN e.mode = 'auto'") == 2
         sql_25 = Path("core/sql/build_pyramid_poles_nms/02_nms_election_and_origin_attach.sql").read_text(encoding="utf-8")
         assert "h3_to_parent_macro(o.origin_res11, 7) = h3_to_parent_macro(e.cell_h3, 7)" in sql_25
         assert "rural_max_origins_res8" in sql_25 and "is_rural_block" in sql_25

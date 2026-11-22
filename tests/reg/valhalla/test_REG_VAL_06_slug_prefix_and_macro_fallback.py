@@ -1,38 +1,25 @@
 # tests/reg/valhalla/test_REG_VAL_06_slug_prefix_and_macro_fallback.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from typing import Any
 from unittest.mock import MagicMock, patch
 import h3
+import pytest
 
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import get_stage_run_dir
-from executors.exec_backprop_tt_edges_res12 import (
-    run as run_backprop_tt_edges_res12,
-)
-from executors.exec_compute_tt_matrix_res12 import (
-    run as run_compute_tt_matrix_res12,
-)
-from executors.exec_prep_targets_0d_point import (
-    run as run_prep_targets_0d_point,
-)
+from executors.exec_backprop_tt_edges_res12 import run as run_backprop_tt_edges_res12
+from executors.exec_compute_tt_matrix_res12 import run as run_compute_tt_matrix_res12
+from executors.exec_prep_targets_0d_point import run as run_prep_targets_0d_point
 from executors.exec_prep_targets_1d_line import run as run_prep_targets_1d_line
-from executors.exec_probe_regional_macro_routes import (
-    run as run_probe_regional_macro_routes,
-)
-from executors.exec_route_valhalla_sparse_res11 import (
-    run as run_route_valhalla_sparse_res11,
-)
+from executors.exec_probe_regional_macro_routes import run as run_probe_regional_macro_routes
+from executors.exec_route_valhalla_sparse_res11 import run as run_route_valhalla_sparse_res11
 from tests.base_test import BaseValhallaTest
+from tools.build_transit_baseline import check_valhalla_multimodal_health
 
 
 class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
-    """
-    [REG-VAL-06] Validates:
-    1) Stage 32 QUALIFY row_number() = 1 deduplication on highway_motorway_axis across nearby origins_res11.
-    2) Stage 36 preservation of tt_auto_hub_s (540s) and SQL synthesis of tt_transit_hub_s (> 540s) when multimodal returns HTTP 400.
-    3) Stage 38 immunity of cat_key='park' and PROBE_BARRIER_ENCLAVE_TOP5 against poi_parking__parking ('Proxiparking').
-    """
+    """[REG-VAL-06] Validates Stage 32 axis dedup, Stage 36 multimodal fallback, Stage 38 parking immunity & Valhalla GTFS health guard."""
 
     @patch("requests.Session.post")
     def test_REG_VAL_06_axis_dedup_macro_400_fallback_and_parking_exclusion(self, mock_post: MagicMock) -> None:
@@ -197,3 +184,21 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
         assert tt_row == (240,)
         rep_38 = (tt_dir / "reports" / "01_report_centrality_kpis_and_barrier_anomalies.txt").read_text(encoding="utf-8")
         assert "Proxiparking" not in rep_38
+
+        mock_pbf = self.tmp_path / "belgium.osm.pbf"
+        mock_pbf.write_bytes(b"pbf")
+        mock_gtfs = self.tmp_path / "gtfs"
+        mock_gtfs.mkdir(parents=True, exist_ok=True)
+        self.config["global.gtfs_base_dir"] = mock_gtfs.as_posix()
+        with pytest.raises(RuntimeError, match=r"\[REG-VAL-06\].*\[GLOBAL-ARC-27\]"):
+            check_valhalla_multimodal_health(self.config, osm_pbf_path=mock_pbf)
+        r_avail_ok = MagicMock(status_code=200)
+        r_avail_ok.json.return_value = [{"istransit": True}]
+        r_route_ok = MagicMock(status_code=200)
+        r_route_ok.json.return_value = {"trip": {"summary": {"time": 420, "length": 3.5}}}
+        mock_post.side_effect = [r_avail_ok, r_route_ok, r_avail_ok, r_route_ok]
+        health_res = check_valhalla_multimodal_health(self.config, osm_pbf_path=mock_pbf)
+        assert health_res["prereqs_ok"] is True and len(health_res["endpoints"]) == 2
+        mock_post.side_effect = [r_avail_ok, MagicMock(status_code=400, text="unconnected")]
+        with pytest.raises(RuntimeError, match=r"\[REG-VAL-06\].*\[GLOBAL-ARC-27\]"):
+            check_valhalla_multimodal_health(self.config, osm_pbf_path=mock_pbf)

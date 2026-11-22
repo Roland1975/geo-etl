@@ -1,6 +1,6 @@
 -- core/sql/prep_origins_res11/01_origins_and_res12_map.sql
--- VERSION ID: 01
--- [REG-VAL-05], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF H3 Res 12 -> Origin Res 11 anchor election & offset map.
+-- VERSION ID: 02
+-- [REG-VAL-05], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF H3 Res 12 -> Origin Res 11 anchor election & pure Euclidean offset map.
 
 CREATE OR REPLACE TEMP TABLE tmp_prep_r12_cells AS
 WITH topo_win AS (
@@ -72,8 +72,7 @@ SELECT c.h3_res12::BIGINT AS h3_res12, c.origin_res11::BIGINT AS origin_res11,
     o.anchor_res12::BIGINT AS anchor_res12, c.h3_res9::BIGINT AS h3_res9, c.h3_res8::BIGINT AS h3_res8,
     c.segment_id::VARCHAR AS segment_id, c.flow_direction::VARCHAR AS flow_direction,
     ROUND(
-        SQRT((c.x_3812 - o.x_3812) * (c.x_3812 - o.x_3812) + (c.y_3812 - o.y_3812) * (c.y_3812 - o.y_3812))
-        * CASE WHEN c.flow_direction IN ('ONEWAY_FWD', 'ONEWAY_REV') THEN {oneway_offset_penalty_factor} ELSE 1.0 END,
+        SQRT((c.x_3812 - o.x_3812) * (c.x_3812 - o.x_3812) + (c.y_3812 - o.y_3812) * (c.y_3812 - o.y_3812)),
         2
     )::DOUBLE AS d_orig_offset_m
 FROM tmp_prep_r12_cells c

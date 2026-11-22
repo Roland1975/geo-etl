@@ -1,8 +1,8 @@
 # config/contracts/contract_prep_origins_res11.yaml
-# VERSION ID: 01
+# VERSION ID: 02
 document:
   title: "GeoParquet Data Contracts - Prepare H3 Res 11 Routing Origins & Res 12->11 Offset Map (Stage 30)"
-  description: "Contrats SSOT 2-Tables de l'étape prep_origins_res11 : origins_res11 (bijection 1:1 par origin_res11 avec sélection d'ancre directionnelle anchor_res12) et origin_res12_to_res11_map (table de correspondance 1:1 h3_res12 -> origin_res11 avec distance d_orig_offset_m pénalisée en sens unique) [REG-VAL-05] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
+  description: "Contrats SSOT 2-Tables de l'étape prep_origins_res11 : origins_res11 (bijection 1:1 par origin_res11 avec sélection d'ancre directionnelle anchor_res12) et origin_res12_to_res11_map (table de correspondance 1:1 h3_res12 -> origin_res11 avec distance euclidienne pure d_orig_offset_m en EPSG:3812 sans pénalité ONEWAY pré-appliquée) [REG-VAL-05] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
 
 contracts:
   - contract_id: "origins_res11"

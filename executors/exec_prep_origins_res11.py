@@ -1,5 +1,5 @@
 # executors/exec_prep_origins_res11.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 class PrepOriginsRes11Executor(BaseExecutor):
     """
     [REG-VAL-05], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
-    DAG Stage 30: H3 Res 12 -> Origin Res 11 Reduction & Directional Offset Map.
+    DAG Stage 30: H3 Res 12 -> Origin Res 11 Reduction & Pure Euclidean Offset Map.
     """
 
     def _discover_prep_origins_inputs(self) -> Tuple[Optional[str], Optional[str]]:
@@ -30,7 +30,7 @@ class PrepOriginsRes11Executor(BaseExecutor):
     def execute(self) -> None:
         """1. Runs PrepOriginsRes11Processor and exports/validates origins_res11.parquet and origin_res12_to_res11_map.parquet."""
         logger.info(f"Starting Executor: Prepare Origins Res 11 & Offset Map under stage '{self.dag_id}'.")
-        self.require_config_keys("oneway_offset_penalty_factor", "max_offset_alert_m")
+        self.require_config_keys("max_offset_alert_m")
 
         road_topo_expr, magnets_expr = self._discover_prep_origins_inputs()
         t_orig = "out_origins_res11"

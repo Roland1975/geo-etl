@@ -1,8 +1,8 @@
 # docs/v1.59/yaml/pipeline/backprop_tt_edges_res12.yaml
-# VERSION ID: 03
+# VERSION ID: 04
 document:
   title: "GEO ETL Pipeline - Backpropagate H3 Res 12 Travel-Time Edges Graph"
-  description: "Rétro-propagation analytique vectorielle 100 % SQL/DuckDB (zéro UNNEST) depuis les ancres res11/res9 vers chaque aimant h3_res12 intégrant d_orig_offset_m, d_tgt_offset_m, la pénalité directionnelle oneway_detour_factor, la synthèse du mode transit et le filtrage K-NN par quota_group_slug [REG-VAL-05] [REG-VAL-07] [REG-VAL-08] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
+  description: "Rétro-propagation analytique vectorielle 100 % SQL/DuckDB (zéro UNNEST) depuis les ancres res11/res9 vers chaque aimant h3_res12 intégrant d_orig_offset_m, d_tgt_offset_m, la pénalité directionnelle oneway_detour_factor (appliquée exclusivement à mode = 'auto'), la synthèse du mode transit et le filtrage K-NN par quota_group_slug [REG-VAL-05] [REG-VAL-07] [REG-VAL-08] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
 
 steps:
   - id: "backprop_tt_edges_res12"
@@ -20,7 +20,7 @@ steps:
         description: "Dépendances amont (prep_origins_res11, prep_targets_0d..2d, route_valhalla_sparse_res11, probe_regional_macro_routes)."
       - key: "backprop_tt_edges_res12.oneway_detour_factor"
         tag: "[REG-VAL-05]"
-        description: "Facteur multiplicatif de détour (1.35) appliqué à d_orig_offset_m sur les segments ONEWAY_FWD/ONEWAY_REV pour auto et bicycle."
+        description: "Facteur multiplicatif de détour (1.35) appliqué à d_orig_offset_m sur les segments ONEWAY_FWD/ONEWAY_REV exclusivement pour mode = 'auto' (1.0 sur pedestrian, bicycle et transit)."
       - key: "backprop_tt_edges_res12.offset_walk_speed_mps"
         tag: "[REG-VAL-05]"
         description: "Vitesse piétonne (1.33 m/s) appliquée aux offsets origine et cible."

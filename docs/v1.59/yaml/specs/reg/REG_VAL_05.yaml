@@ -1,5 +1,5 @@
 # docs/v1.59/yaml/specs/reg/REG_VAL_05.yaml
-# VERSION ID: 15
+# VERSION ID: 16
 specifications:
   - id: "REG-VAL-05"
     perimeters:
@@ -14,6 +14,6 @@ specifications:
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"
     title: "Parametric Routing Profiles, Sparse Res 11 Valhalla Routing & 75-Col DaaS Centrality Matrix"
-    description: "Pilote la chaîne de routage hiérarchique H3 Res 11/9 -> Res 12 (stages 30..37 pilotés par knn_quota et knn_safety_margin dans routing_tuples_cfg.csv, avec élagage modal euclidien à iso-précision max_walk_euclid_m / max_bike_euclid_m / max_auto_euclid_m, mutualisation des lots block_res8 frères par parent h3_res7, pas dynamique eff_src_step jusqu'à 2400 paires, découplage du fallback r_auto HTTP 200 vs r_tc HTTP 400 dans _probe_single_parent_route et synthèse SQL de tt_transit_hub_s) et le pivot SQL 0-HTTP de compute_tt_matrix_res12 (stage 38 : 75 colonnes DaaS et 4 familles de ratios)."
+    description: "Pilote la chaîne de routage hiérarchique H3 Res 11/9 -> Res 12 (stages 30..37 pilotés par knn_quota et knn_safety_margin dans routing_tuples_cfg.csv, avec distance euclidienne pure 1.0x sur d_orig_offset_m en prep_origins_res11 et dist_to_parent_anchor_m en compute_tt_matrix_res12, pénalité unique oneway_detour_factor=1.35 appliquée exclusivement à mode='auto' en backprop_tt_edges_res12, élagage modal euclidien à iso-précision max_walk_euclid_m / max_bike_euclid_m / max_auto_euclid_m, mutualisation des lots block_res8 frères par parent h3_res7, pas dynamique eff_src_step jusqu'à 2400 paires, sondes multimodales GTFS réelles dans _probe_single_parent_route et synthèse SQL de secours de tt_transit_hub_s) et le pivot SQL 0-HTTP de compute_tt_matrix_res12 (stage 38 : 75 colonnes DaaS et 4 familles de ratios)."
     implementation: "core/logic_prep_origins_res11.py, core/logic_prep_targets_*.py, core/logic_route_valhalla_sparse_res11.py, core/logic_probe_regional_macro_routes.py, core/logic_backprop_tt_edges_res12.py, core/logic_compute_tt_matrix_res12.py & executors/exec_*.py"
     test_binding: "test_REG_VAL_05_tt_matrix_res12.py"

@@ -1,5 +1,5 @@
 # core/logic_prep_origins_res11.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 import logging
 from pathlib import Path
@@ -22,7 +22,7 @@ class PrepOriginsRes11Processor(PrepOriginsAuditMixin, BaseProcessor):
     """
     [REG-VAL-05], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31],
     [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
-    1NF H3 Res 12 -> Origin Res 11 Reduction & Directional One-Way Offset Mapping Engine.
+    1NF H3 Res 12 -> Origin Res 11 Reduction & Pure Euclidean Offset Mapping Engine.
     """
 
     def __init__(
@@ -76,7 +76,6 @@ class PrepOriginsRes11Processor(PrepOriginsAuditMixin, BaseProcessor):
             mag_flow = "m.flow_direction"
             mag_int = "m.is_true_intersection"
 
-        penalty = float(self.config["prep_origins_res11.oneway_offset_penalty_factor"])
         s1 = (_ORIGINS_SQL_DIR / "01_origins_and_res12_map.sql").read_text(encoding="utf-8")
         self.conn.execute(
             self.render_sql(
@@ -85,7 +84,6 @@ class PrepOriginsRes11Processor(PrepOriginsAuditMixin, BaseProcessor):
                 magnets_src_expr=mag_src,
                 mag_flow_expr=mag_flow,
                 mag_int_expr=mag_int,
-                oneway_offset_penalty_factor=penalty,
                 out_origins_table=out_origins_table,
                 out_map_table=out_map_table,
             )
