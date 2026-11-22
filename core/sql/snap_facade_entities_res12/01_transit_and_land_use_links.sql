@@ -29,7 +29,8 @@ CREATE OR REPLACE TEMP TABLE tmp_stop_magnet_links AS
 WITH raw_stops AS (
     SELECT {stop_id_expr}::VARCHAR AS entity_id, COALESCE(has_name, TRUE)::BOOLEAN AS has_name,
         COALESCE(CAST(misc.operator AS VARCHAR), 'STIB') AS primary_cat, COALESCE(CAST(misc.route_type AS VARCHAR), 'stop_bus') AS secondary_cat,
-        CAST(misc.name AS VARCHAR) AS name_fr, CAST(misc.name AS VARCHAR) AS name_nl, h3_cell AS h3_r9, ST_Centroid(geometry) AS pt_3812
+        CAST(misc.name AS VARCHAR) AS name_fr, CAST(misc.name AS VARCHAR) AS name_nl, h3_cell AS h3_r9, ST_Centroid(geometry) AS pt_3812,
+        ST_X(ST_Centroid(geometry)) AS sx, ST_Y(ST_Centroid(geometry)) AS sy
     FROM {flt_stop_expr} WHERE {stop_enabled_sql} AND geometry IS NOT NULL AND {owner_r8_filter}
 )
 SELECT s.entity_id, s.has_name, s.primary_cat, s.secondary_cat,
@@ -37,7 +38,10 @@ SELECT s.entity_id, s.has_name, s.primary_cat, s.secondary_cat,
     s.name_fr, s.name_nl, m.street_fr, m.street_nl, m.segment_id, m.magnet_id,
     CASE WHEN m.magnet_id IS NOT NULL THEN [m.magnet_id] ELSE []::VARCHAR[] END AS magnet_ids,
     m.h3_res12, m.h3_res11, COALESCE(m.h3_res9, s.h3_r9) AS h3_res9, ROUND(ST_Distance(s.pt_3812, m.pt_0d_3812), 2)::DOUBLE AS dist_m
-FROM raw_stops s LEFT JOIN tmp_mag_ring9 m ON s.h3_r9 = m.ring_r9 AND ST_DWithin(s.pt_3812, m.pt_0d_3812, {stop_snap_max_dist_m})
+FROM raw_stops s LEFT JOIN tmp_mag_ring9 m ON s.h3_r9 = m.ring_r9
+  AND s.sx BETWEEN m.x_3812 - {stop_snap_max_dist_m} AND m.x_3812 + {stop_snap_max_dist_m}
+  AND s.sy BETWEEN m.y_3812 - {stop_snap_max_dist_m} AND m.y_3812 + {stop_snap_max_dist_m}
+  AND ST_DWithin(s.pt_3812, m.pt_0d_3812, {stop_snap_max_dist_m})
 QUALIFY row_number() OVER (PARTITION BY s.entity_id ORDER BY ST_Distance(s.pt_3812, m.pt_0d_3812) ASC NULLS LAST, m.h3_res12 ASC, m.segment_id ASC) = 1;
 
 CREATE OR REPLACE TEMP TABLE tmp_master_lu AS

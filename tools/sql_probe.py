@@ -16,7 +16,7 @@ from tools.base_tool import BaseCLITool
 from tools.inspect_capsule import InspectCapsuleTool
 
 _UNBOUNDED_CROSS_JOIN_RE = re.compile(r"\bCROSS\s+JOIN\b(?!\s*\(\s*(?:VALUES|SELECT\s+unnest\(\[)|\s+tmp_cfg_)", re.IGNORECASE)
-_SPATIAL_PAIRING_SCRIPTS = {"01_unify_targets_and_blocks.sql", "01_macro_parents_and_targets.sql", "01_local_nuisances_and_perimeters.sql", "01_transit_and_land_use_links.sql", "02_buildings_addresses_pois_links.sql"}
+_SPATIAL_PAIRING_SCRIPTS = {"01_unify_targets_and_blocks.sql", "01_macro_parents_and_targets.sql", "01_local_nuisances_and_perimeters.sql", "01_transit_and_land_use_links.sql", "02_buildings_addresses_pois_links.sql", "01_poly_perimeter_candidates.sql", "01_targets_1d_onramps_and_intersections.sql"}
 _SPATIAL_GUARD_TOKENS = ("gx", "gy", "h3_res8", "block_res8", "ring_r9", "&&", "max_walk_d2", "max_bike_d2", "max_auto_d2")
 
 
@@ -106,7 +106,7 @@ class SqlProbeTool(BaseCLITool):
             "transit_wait_penalty_sec": int(c["compute_tt_matrix_res12.transit_wait_penalty_sec"]), "transit_tram_rail_speed_mps": float(c["compute_tt_matrix_res12.transit_tram_rail_speed_mps"]), "transit_bus_speed_mps": float(c["compute_tt_matrix_res12.transit_bus_speed_mps"]), "max_edge_tt_sec": int(c["compute_tt_matrix_res12.max_edge_tt_sec"]), "circ_min_net_m": float(c["compute_tt_matrix_res12.circuity_min_net_dist_m"]), "circ_min_euclid_m": float(c["compute_tt_matrix_res12.circuity_min_euclid_m"]),
             "circ_max_euclid_m": float(c["compute_tt_matrix_res12.circuity_max_euclid_m"]), "circ_max_cap": float(c["compute_tt_matrix_res12.circuity_max_cap"]), "default_circ_walk": float(c["compute_tt_matrix_res12.default_circuity_walk"]), "hansen_beta": float(c["compute_tt_matrix_res12.hansen_gravity_beta"]), "max_food_tt_s": 900, "barrier_floor_m": float(c["compute_tt_matrix_res12.barrier_floor_m"]), "enclave_perim_max_m": float(c["compute_tt_matrix_res12.barrier_enclave_perim_max_m"]),
             "enclave_tt_min_s": int(c["compute_tt_matrix_res12.barrier_enclave_tt_min_s"]), "tot_res9": 1, "min_footprint_pct": float(c["build_wide_feature_table_res12.min_footprint_pct"]), "start_idx": 0, "end_idx": 4999, "r12_lo": 0, "r12_hi": 9223372036854775807, "m_name": "pedestrian", "max_sec": 900, "max_dist_m": 1500, "cnt_proj": "SUM(entity_weight) FILTER (WHERE min_tt <= 900 AND min_dist <= 1500)::INTEGER AS c0",
-            "centroid_geom": "geometry", "seg_str": prb_pq, "pq_str": prb_pq, "schema_key": "places_place", "source_kind": "OVERTURE", "cardinality": "0..N", "hygiene_rule": "NONE", "dim1_expr": "misc.subtype", "dim2_expr": "misc.class", "batch_ids_str": "0", "segmentize_step_m": 10.0, "h3_agg_cols": "list_distinct(list(0::BIGINT)) AS h3_index_res9", "h3_select_cols": "COALESCE(h.h3_index_res9, []::BIGINT[]) AS h3_index_res9", "res9_len_expr": "1", "res10_len_expr": "1",
+            "centroid_geom": "geometry", "seg_str": prb_pq, "pq_str": prb_pq, "schema_key": "places_place", "source_kind": "OVERTURE", "cardinality": "0..N", "hygiene_rule": "NONE", "dim1_expr": "misc.subtype", "dim2_expr": "misc.class", "batch_ids_str": "0", "segmentize_step_m": 10.0, "max_res": 10, "h3_agg_cols": "list_distinct(list(0::BIGINT)) AS h3_index_res9", "h3_select_cols": "COALESCE(h.h3_index_res9, []::BIGINT[]) AS h3_index_res9", "res9_len_expr": "1", "res10_len_expr": "1",
             "h3_strategy": "POINT", "input_rows": 0, "target_h3_col": "h3_index_res9", "p7_res": 7, "p7_preclip_min_cells": 64, "strategy": "polygon", "has_name_in": "has_name", "h3_cell_expr": "h3_cell", "has_name_expr": "has_name", "full_where": "1=1", "dedup_h3_resolution": 15, "bbox_cond": "1=1", "point_fallback_buffer_m": 500.0, "bbox_wkt": "POLYGON((4.3 50.8,4.4 50.8,4.4 50.9,4.3 50.9,4.3 50.8))", "flow_dir_expr": "'TWOWAY'", "conn_ids_expr": "[]::VARCHAR[]",
             "speed_expr": "30", "cobble_expr": "FALSE", "road_densify_step_m": 10.0, "true_intersection_max_dist_m": 15.0, "mag_halo_r8_filter": "h3_res8 >= 0", "mag_owner_r8_filter": "m.h3_res8 >= 0", "halo_r8_filter": "h3_cell >= 0", "owner_r8_filter": "h3_cell >= 0", "owner_lu_r8_filter": "h3_r9 >= 0", "bld_halo_r8_filter": "b.h3_cell >= 0", "bld_owner_r8_filter": "b.h3_cell >= 0", "ent_bld_id_expr": "b.id", "lu_boundary_simplify_tol_m": 0.5,
             "lu_active_facade_max_dist_m": 25.0, "bld_height_expr": "10.0", "bld_floors_expr": "3", "bld_boundary_simplify_tol_m": 0.5, "bld_active_facade_max_dist_m": 25.0, "addr_via_bld_max_dist_m": 35.0, "addr_to_bld_max_dist_m": 15.0, "poi_brand_expr": "NULL::VARCHAR", "poi_to_bld_max_dist_m": 15.0, "min_bosa_units_lock_res": 2, "min_bosa_addrs_lock_res": 3, "gross_area_per_unit_m2": 85.0, "default_floor_height_m": 3.2, "halo_ring_k": 1, "mw_vals": "'motorway'",
@@ -123,11 +123,14 @@ class SqlProbeTool(BaseCLITool):
             if name:
                 ops.append(name)
             children = node.get("children", [])
-            if name == "CROSS_PRODUCT" and isinstance(children, list) and len(children) == 2:
-                blob = json.dumps(node)
+            if name in ("CROSS_PRODUCT", "NESTED_LOOP_JOIN", "BLOCKWISE_NL_JOIN") and isinstance(children, list) and len(children) == 2:
                 cards = [int(str(c.get("extra_info", {}).get("Estimated Cardinality", "0")).split()[0] or 0) for c in children if isinstance(c, dict) and str(c.get("extra_info", {}).get("Estimated Cardinality", "0")).split()[0].isdigit()]
-                if not ((cards and min(cards) <= 64) or "COLUMN_DATA_SCAN" in blob or "is_rare_grp" in blob or "is_dense_grp" in blob):
-                    violations.append(f"[GLOBAL-ARC-51] {label}: unbounded CROSS_PRODUCT in execution plan (cards={cards}).")
+                if name == "CROSS_PRODUCT":
+                    blob = json.dumps(node)
+                    if not ((cards and min(cards) <= 64) or "COLUMN_DATA_SCAN" in blob or "is_rare_grp" in blob or "is_dense_grp" in blob):
+                        violations.append(f"[GLOBAL-ARC-51] {label}: unbounded CROSS_PRODUCT in execution plan (cards={cards}).")
+                elif label.split("#", 1)[0] in _SPATIAL_PAIRING_SCRIPTS and cards and min(cards) > 64:
+                    violations.append(f"[GLOBAL-ARC-51] {label}: unbounded {name} in spatial pairing plan (cards={cards}).")
             if isinstance(children, list):
                 SqlProbeTool._inspect_plan_nodes([c for c in children if isinstance(c, dict)], label, ops, violations)
 

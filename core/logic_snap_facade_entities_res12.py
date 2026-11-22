@@ -24,7 +24,6 @@ logger = logging.getLogger(__name__)
 _CHUNK_TABLES: Tuple[Tuple[str, str, str], ...] = (
     ("routes", "tmp_magnet_routes", "* FROM tmp_magnet_routes"),
     ("stops", "tmp_stop_magnet_links", "* FROM tmp_stop_magnet_links"),
-    ("lu_master", "tmp_master_lu", "entity_id, has_name, primary_cat, secondary_cat, name_fr, name_nl, h3_r9, area_m2 FROM tmp_master_lu"),
     ("lu_links", "tmp_lu_magnet_links", "* FROM tmp_lu_magnet_links"),
     (
         "bld_master",

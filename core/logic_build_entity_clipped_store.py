@@ -82,6 +82,17 @@ class EntityClippedStoreProcessor(
             self._create_empty_output(source_expression, output_table_name, stream_view)
             return
 
+        if strategy == "point":
+            select_sql = self.build_clip_chunk_sql(
+                [], source_expression, strategy, self.h3_resolutions, self.active_h3_resolution,
+                target_h3_col, cols, p7_preclip_min_cells=0,
+            )
+            rel_kw = "VIEW" if stream_view else "TABLE"
+            self.conn.execute(f"CREATE OR REPLACE {rel_kw} {output_table_name} AS {select_sql}")
+            log_perf("Physical H3 Cell Clipping & Multipart Dump", t0, schema_key, conn=self.conn)
+            enforce_strict_multipart_geometry(self.conn, output_table_name, "geometry", exp_geom)
+            return
+
         lpt_waves = int(self.config["build_entity_clipped_store.lpt_waves_per_worker"])
         lpt_order = (
             f"len({target_h3_col}) DESC, id ASC"

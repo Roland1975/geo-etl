@@ -8,130 +8,144 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
-================================================================================
-📋 ORDRE DE MISSION EXÉCUTABLE — OM 05 (`audit_qualite_donnees_et_rapports_metier`)
-Audit Scientifique de la Qualité des Données, Couverture Spatiale & Durcissement des Sondes d'Étape (`docs/v1.60/`)
-================================================================================
+# ORDRE DE MISSION — `audit_performance_run_et_telemetrie` (Audit de Performance, Ressources, Plans SQL & Scalabilité `toi_belgium`)
 
-### 1. Runs Cibles, Triplets `(release, dataset, toi)` & Protocole Iso-Périmètre (`[TOOL-DEVEX-04]`)
-- **Run de référence (`<ref_run_id>`)** :
-  - `ISO_20261122T202434_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261122T202434_2026-10-21.0_brussels_brussels`)
-  - Triplet SSOT : `release=2026-10-21.0 dataset=brussels toi=brussels`
-  - Inspection télémétrie & alertes (`[META-TELEMETRY-FIRST]`) :
-    `make capsule-inspect run=ISO_20261122T202434_2026-10-21.0_brussels_brussels`
-- **Rejeu iso-périmètre obligatoire** (code des sondes d'audit pipeline modifié dans `core/mixins/` et `core/sql/`) :
-  `make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`
-- **Comparaison anti-régression obligatoire** :
-  `make capsule-inspect run=<new_run_id> compare=ISO_20261122T202434_2026-10-21.0_brussels_brussels`
-  - **Critère impératif** : `Delta_Rows = +0` sur les **20/20 étapes de production** (zéro modification de la logique métier des tables de production ; durcissement exclusif des sondes d'audit, des tables `reports/audit_*.parquet`, des rapports ASCII `reports/*.txt`, de `tools/inspect_capsule.py`, de la capitalisation SSOT `docs/v1.60/yaml/` et des tests).
-
-### 2. Diagnostic Forensique Quantifié de la Capsule `ISO_20261122T202434_2026-10-21.0_brussels_brussels`
-*(Audit exécuté en conformité stricte `[META-TELEMETRY-FIRST]`, `[META-PARQUET-METADATA-ONLY]`, `[META-NO-SAMPLES-TXT-SCAN]`, `[META-DRY-BENCHMARK]` : `0` WARNING/ERROR dans `logs/telemetry_events.parquet`, `0` CROSS_PRODUCT via `make sql-probe` sur stages `36`, `38`, `52`.)*
-
-#### Bloc 1 — Ingestion, Entités, Clipping, Filtrage & Divisions (`00`, `10`, `11`, `12`, `15`)
-- **Stage 00 (`ingest_overture_transit`)** : `1,818,768` lignes sur 10 schémas, `MULTI*` stricts `100 % OK`, `PROBE_DIV_PARENTS_OUTSIDE_TOI` (`20` ancêtres préservés), `PROBE_SNCB_RAIL_HYGIENE` (`chords=0`, `1,839` segments Overture), `PROBE_BILINGUAL_SPLIT` (`1.89 %` FR!=NL).
-- **Stage 10 (`build_entity_store`) & Stage 11 (`build_entity_clipped_store`)** : `1,755,456` entités conservées (`62,493` bâtiments < min area élagués, `30` land_use), `zero_h3_cell_cnt=0`, `lost_entities=0`, `empty_geoms=0` (`1,918,990` fragments).
-- **Stage 12 (`filter_entity_store`)** : `1,763,090` fragments retenus ; `PROBE_ANTI_STACKING_DEDUP` (`clusters=1,116`, `merged_siblings=1,685` — `addresses_address`: `6` siblings, `places_place`: `1,401`, `transit_stop`: `278`), sauvetage low-confidence `[0.50, 0.70)` = `7,695` POIs, sauvetage lexical NULL-cat = `186` matchés / `183` survivants / `1,457` nommés rejetés.
-  - **Dérives métier repérées (à consigner dans le rapport `.md`)** : `3` faux positifs de sauvetage lexical dans `brands_affluence_cfg.csv` (`Domino Dagcentrum` -> `fast_food_restaurant`, `Gamma GT` -> `hardware_store`, `56` `Ladbrokes.be` -> `bar`).
-  - **Angle mort sonde** (`core/mixins/filter_entity_store/mixin_filter_2d_audit.py`) : `PROBE_ANTI_STACKING_DEDUP` émet `"OK"` sans ventilation par schéma ni garde-fou de taux de fusion anormal (`> 50 %`), et aucune sonde synthétique `PROBE_LEXICAL_RESCUE_BALANCE` n'est présente dans `TABLE 2` (les tables 3–5 étant enfouies après `10,081` lignes `addresses_address` dans un fichier de `1.93 MB`).
-- **Stage 15 (`build_division_store`)** : `L1=1`, `L2=3`, `L3=3`, `L4=59` (`19` BE-BRU + `29` BE-VLG + `11` BE-WAL, `100 %` polygones), `L5=473` (`212` polygones + `261` point_buffered), `admin_level` entièrement NULL en L4/L5 (attendu Overture).
-  - **Angle mort sonde** (`core/mixins/build_division_store/mixin_division_audit_report.py`, L68) : `PROBE_ORPHAN_PARENTS` vérifie uniquement `parent_division_id IS NULL OR TRIM = ''`, sans contrôler l'**intégrité référentielle** (`parent_division_id` réellement présent dans `tmp_reconciled_divisions`) ni les **communes L4 orphelines** (chaîne `L4 -> L3/L2` rompue).
-
-#### Bloc 2 — Road Magnets Res 12, Snapping Façades, Nuisances, DaaS Index & Pôles NMS (`18`, `19`, `20`, `21`, `25`)
-- **Stage 18 (`build_road_magnets_res12`)** : `330,743` lignes topo 1:N, `266,702` aimants 1:1, `92,193` ancres Res 11, `4,904` ancres Res 9 (`17` ancres Res 9 sur `pedestrian / PEDESTRIAN_ONLY`), `magnets_with_div_hash_0=0`.
-- **Stage 19 (`snap_facade_entities_res12`)** : `dup_land_use_cnt=0`, `chimeric_non_res_house_apt_cnt=0`, `residential_locked_buildings=7,539` (`76,172` appartements). `PROBE_BOSA_WITHOUT_BUILDING` = `65/266,702` (`0.024 %`, max `315u` sur `Rue Georgette Ciselet`).
-- **Stage 20 (`compute_local_nuisances_res12`) & Stage 21 (`build_daas_index_res12`)** : `0` colonne 100 % plafonnée (`dist_tram_track_m` = `47.48 %` au cap 1500m en périphérie Flandre/Wallonie), `0` NULL sur les `29` variables DaaS, `magnets_with_bosa_units_and_0_res_purity=0`.
-- **Stage 25 (`build_pyramid_poles_nms`)** : `318` pôles NMS élus sur les `6` strates (`23` N1 retail, `33` N1 transit, `97` N2 health, `41` N2 leisure, `94` N2 quarter, `30` N3 urban core ; somme `entity_count_in_ring3` = `14,693` pour N3), `0` pôle orphelin (`100 %` attachés à un `origin_res11`).
-
-#### Bloc 3 — Préparation Cibles, Routage Valhalla, Rétropropagation Res 12, Matrice KPIs & Tables Larges (`30..38`, `52`)
-- **Stage 30 (`prep_origins_res11`)** : `266,702 -> 92,193` (`2.89x`), `max_offset_m=54.14m <= 80.0m`, `0` alerte.
-- **Stage 31 (`prep_targets_0d_point`)** : `7,837` cibles 0D (`100 %` colocated `origin_res11`), `860` POIs rejetés par l'hygiène souveraine (`poi_government_office__government_office`: `328` rejetés vs `15` conservés).
-  - **Bug d'audit avéré** (`core/mixins/prep_targets_0d_point/mixin_prep_targets_0d_audit.py`, L132) : le slice brutal `[:104]` tronque `top8_slugs` en plein mot (`poi_food_and_beverage_stor`) et détruit intégralement `top10` !
-- **Stages 32–34 (`prep_targets_1d_line`, `2d_single_street`, `2d_multi_street`)** : `0` fuite viaduc (`466` purgés), `0` grand polygone (> 5000 m2) sans entrée (`18` single-street et `6` multi-street en fallback façade).
-- **Stage 35 (`route_valhalla_sparse_res11`)** : `9,811,623` arêtes acceptées (`auto=3,681,935`, `bicycle=3,100,786`, `pedestrian=3,028,902`), `unreachable_queried_targets=0`, `knn_cluster_pruned_anchors=194`, `extreme_circuity_top5` jusqu'à `78.37x` (tous vers l'ancre `626556994539118591` en `auto`).
-  - **Angle mort sonde** (`core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py`) : aucune sonde `[REG-VAL-07]` ne vérifie la satisfaction des quotas K-NN par `(block_res8, quota_group_slug)` (`under_quota_blocks`), ni le nombre total d'arêtes en circuïté extrême (`> ext_circ`).
-- **Stage 36 (`probe_regional_macro_routes`)** : **dérive silencieuse majeure détectée** — les `6` catégories macro `auto` ne couvrent que `4,874 / 4,904` cellules Res 9 (`30` cellules Res 9 manquantes = `0.61 %`, contre `4,904 / 4,904` = `100 %` pour `sncb_rail bicycle`) ; cause racine identifiée dans `core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql` L11 (`is_true_intersection` prime avant `flow_direction = 'TWOWAY'`, sélectionnant des intersections `PEDESTRIAN_ONLY` comme ancres parentes Res 9 pour `auto`), induisant `0.35 %` de NULL sur `tt1_n3_urban_core_auto_s` en Stage 38.
-  - **Angle mort sonde** (`core/mixins/probe_regional_macro_routes/mixin_macro_routes_audit.py`) : aucune sonde `PROBE_MACRO_RES9_COVERAGE` ne compare `covered_res9_cnt` au total `tmp_macro_sampled_parents` (`4,904`).
-- **Stage 37 (`backprop_tt_edges_res12`)** : `35,695,826` arêtes, `0` doublon, MAIS **couverture origines Res 12 incomplète non auditée** (`bicycle=266,702` soit `0` manquant, contre `auto=266,511` [`-191`], `pedestrian=266,454` [`-248`], `transit=266,394` [`-308`]), et absence des quantiles `min`, `p25`, `p75` et du contrôle de monotonie / temps négatifs.
-- **Stage 38 (`compute_tt_matrix_res12`)** : `0` violation `tt1 <= tt2` ni ratio `< 1.0`, `0` KPI mort (100 % NULL).
-  - **Angle mort sonde** (`core/mixins/compute_tt_matrix_res12/mixin_tt_targets_prep.py`, `mixin_tt_valhalla_client.py`, `core/sql/compute_tt_matrix_res12/04_block_batches.sql`) : absence des quantiles **`p25_val` et `p75_val`** requis par l'invariant de monotonie stricte (`tt_min <= tt_p10 <= tt_p25 <= tt_median <= tt_p75 <= tt_p90 <= tt_max`), et absence de contrôle explicite des temps négatifs (`< 0`) et de l'invariant `tt1_park_transit_s <= tt1_park_walk_s` dans `04_block_batches.sql`.
-- **Stage 52 (`build_wide_feature_table_res12`)** : `467` colonnes de couverture (`0` colonne morte `DEAD_ZERO_COL=0`, `0` violation de monotonie sur `205` paires de contours), **MAIS BUG D'AUDIT CRITIQUE DÉMASQUÉ** :
-  - `wide_feature_bool_res12.parquet` contient **`20` colonnes booléennes à `100.00 % TRUE`** (`266,702/266,702` sur `15m_auto` en zone urbaine dense Bruxelles) et `6` colonnes macro `15m_bicycle` à `99.99 %–100.00 %` (`nonzero_pct == 100.0` sur `26` lignes de `audit_wide_features_coverage.parquet`).
-  - Or `PROBE_DEAD_OR_SATURATED_COLUMNS` (`core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py` L206–261) affiche **`SATURATED_RADIUS_COL(>99%)=0 (none) | OK`** car `sat_checks` ne teste que le plateau de comptage `count_10m == count_15m >= 99.95 %` (hérité d'avant OM-C3 `K=inf`), en ignorant totalement la **saturation booléenne `100 %`** (`nonzero_rows == tot_rows`) !
+## 1. Runs de Référence, Triplets & Commandes de Rejeu / Anti-Régression (`[TOOL-DEVEX-04]`)
+- **Run de référence unique** :
+  - `<ref_run_id>` : `ISO_20261122T202434_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261122T202434_2026-10-21.0_brussels_brussels`)
+  - **Triplet `(release, dataset, toi)`** : `release=2026-10-21.0`, `dataset=brussels`, `toi=brussels`
+  - **Baseline télémétrie mesurée (20 étapes)** : Durée totale `159.99 s` | Pic RAM conteneur `geo-etl` : `17,614.9 MB` (Stage 38) | Dual-Valhalla équilibré (`V_Imb <= 0.10`, cache `[REG-VAL-11]` chaud : `delta=0 / http_reqs=0` en Stages 35 & 36) | Zéro `WARNING` / `ERROR` dans `logs/telemetry_events.parquet`.
+- **Commandes obligatoires de validation pré-ETL (`[META-QA-BEFORE-ETL]`, `[META-DRY-BENCHMARK]`)** :
+  1. `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`, `Total OVER: 0 | NEAR >= 85%: 0`)
+  2. `make sql-probe stage=all sample_blocks=5` (`0` violation `[GLOBAL-ARC-51]`, zéro `NESTED_LOOP_JOIN` / `BLOCKWISE_NL_JOIN` / `CROSS_PRODUCT` non borné sur les scripts d'appariement spatial)
+- **Commande obligatoire de rejeu iso-périmètre (code pipeline impacté)** :
+  - `make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`
+- **Commande obligatoire de comparaison anti-régression (`Delta_Rows = +0`)** :
+  - `make capsule-inspect run=<new_run_id> compare=ISO_20261122T202434_2026-10-21.0_brussels_brussels` -> **critère bloquant : `Delta_Rows = +0` sur 20/20 étapes** + vérification parité de valeurs (0 écart sur `magnet_nuisances_res12`, `road_magnets_res12.div_hash_id`, `targets_1d/2d`, `res12_tt_matrix`).
+- **Livrable obligatoire (`[META-SYSTEMATIC-REPORT]`)** :
+  - `tmp/audit_report_audit_performance_run_et_telemetrie.md` (en-tête 1 ligne `# tmp/audit_report_audit_performance_run_et_telemetrie.md`, tableau Avant/Après durée + RAM + spill par étape, résultats `make sql-probe`, `make check-q` `4/4 OK`, `make capsule-inspect compare=...` `Delta_Rows = +0`).
 
 ---
 
-### 3. Plan d'Édition Chirurgical In-Place & Budgets Fractals Pré-Vérifiés (`[META-BUDGET-PREFLIGHT]`)
-*(Plafonds stricts : `PROD <= 350L` [`NEAR >= 298L`], `SQL <= 120L` [`NEAR >= 102L`], `TOOL <= 250L` [`NEAR >= 213L`], `TEST <= 250L` [`NEAR >= 213L`], `YAML_SPEC <= 45L`, Mixins `1 <= def <= 4` sans `def` imbriqué.)*
-
-1. **`core/mixins/build_division_store/mixin_division_audit_report.py`** (`[99/350L | def=2/4]` -> cible `<= 125L`, `def=2/4`) :
-   - Dans `generate_division_audit_report`, durcir `PROBE_ORPHAN_PARENTS` pour contrôler **3 invariants** sur `tmp_reconciled_divisions` : `missing_parent_in_L2_L5` (`NULL`/vide), `dangling_parent_ref_in_L2_L5` (`parent_division_id` absent de `tmp_reconciled_divisions.division_id`), et `orphan_l4_communes` (`hierarchy_level = 4` dont le parent est absent ou hors `L2..L3`). Status `"OK"` ssi les 3 compteurs valent `0`, sinon `"WARN"`.
-2. **`core/mixins/filter_entity_store/mixin_filter_2d_audit.py`** (`[232/350L | def=4/4]` -> cible `<= 260L`, **0 nouveau `def`**) :
-   - Dans `_compute_filter_probes`, enrichir `PROBE_ANTI_STACKING_DEDUP` avec le détail par schéma (`addr`, `places`, `stops`) et passer Status `"WARN"` si un schéma dépasse `50 %` d'effondrement par déduplication (`merged_siblings > survived_rows` sur `> 100` entités).
-   - Dans `generate_filter_2d_audit_report`, ajouter une ligne synthétique `PROBE_LEXICAL_RESCUE_BALANCE` dans `TABLE 2` résumant `low_conf_rescued`, `null_cat_matched`, `null_cat_survived` et `null_cat_rejected` (lues depuis `tmp_audit_filter_rescue`, après appel de `_build_rescue_and_brands_sections`), afin que l'équilibre du sauvetage lexical (`[REG-FLT-SEM-01]`) soit visible en tête de rapport sans scroller `10,000+` lignes.
-3. **`core/mixins/prep_targets_0d_point/mixin_prep_targets_0d_audit.py`** (`[161/350L | def=3/4]` -> cible `<= 175L`, `def=3/4`) :
-   - Dans `generate_prep_targets_0d_audit_report` (L132), **supprimer la troncature destructrice `[:104]`** ; émettre `PROBE_SOVEREIGN_HYGIENE_REJECTED_POIS` avec `rejected_pois`, `rejection_rate_pct` et `top8_slugs` complets, ainsi qu'une 2e ligne `PROBE_SOVEREIGN_HYGIENE_SAMPLES` listant `top10` lisiblement, et passer `"WARN"` si un slug actif subit une élimination totale `100 %` (`kept=0` pour `raw>=5`).
-4. **`core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py`** (`[279/350L | def=4/4]` -> **ATTENTION MARGE : cible `<= 295L` strictement `< 298L` NEAR, 0 nouveau `def`**) :
-   - Dans `generate_valhalla_sparse_audit_report`, ajouter :
-     - le compteur total `extreme_circuity_cnt` dans `PROBE_EXTREME_CIRCUITY_AND_ISLANDS`,
-     - une sonde compacte `PROBE_KNN_QUOTA_FULFILLMENT` (`[REG-VAL-07]`) dans `t3_rows` évaluant sur `tmp_sparse_blk_knn_cands` + `tmp_all_candidate_edges_res11` le nombre de créneaux `(block_res8, quota_group_slug)` évalués et `under_quota_slots` (créneaux où les ancres acceptées sont `< LEAST(available_anchors, knn_quota)`), Status `"OK"` si `0` sinon `"WARN"`.
-5. **`core/mixins/probe_regional_macro_routes/mixin_macro_routes_audit.py`** (`[155/350L | def=3/4]` -> cible `<= 185L`, `def=3/4`) :
-   - Dans `generate_macro_routes_audit_report`, ajouter `PROBE_MACRO_RES9_COVERAGE` dans `t2_rows` comparant `total_res9_parents` (`COUNT(*) FROM tmp_macro_sampled_parents`) à `MIN(covered_res9_cnt)` par mode (`auto`, `bicycle`, `pedestrian`) dans `audit_macro_routes_res9.parquet`, explicitant `auto_missing_res9` (ex: `30/4904`) et passant Status `"WARN"` si `total_res9_parents > 100` et `auto_missing_res9 > 0`.
-6. **`core/mixins/backprop_tt_edges_res12/mixin_backprop_res12_audit.py`** (`[108/350L | def=2/4]` -> cible `<= 145L`, `def=2/4`) :
-   - Enrichir `audit_backprop_res12.parquet` avec `min_tt_s`, `p25_tt_s`, `p75_tt_s` (en plus de `p10_tt_s`, `p50_tt_s`, `p90_tt_s`, `max_tt_s`).
-   - Ajouter `PROBE_RES12_ORIGIN_COVERAGE_AND_TT_ORDER` dans `t2_rows` contrôlant : `neg_tt_cnt == 0`, monotonie stricte `0 <= min <= p10 <= p25 <= p50 <= p75 <= p90 <= max` pour les 4 modes, et déficit de couverture origines Res 12 par mode (`max_origins_across_modes - uniq_origins_res12`), Status `"FAIL"` si `neg_tt_cnt > 0` ou violation de monotonie, `"WARN"` si `max_missing_origins > 0` sur `> 100` aimants, sinon `"OK"`.
-7. **`core/sql/compute_tt_matrix_res12/04_block_batches.sql`** (`[52/120L]` -> cible `<= 68L`) + **`core/mixins/compute_tt_matrix_res12/mixin_tt_targets_prep.py`** (`[110/350L | def=2/4]` -> cible `<= 122L`) + **`core/mixins/compute_tt_matrix_res12/mixin_tt_valhalla_client.py`** (`[105/350L | def=1/4]` -> cible `<= 122L`) :
-   - Dans `mixin_tt_targets_prep.py`, ajouter `p25_val` (`QUANTILE_CONT(..., 0.25)`) et `p75_val` (`QUANTILE_CONT(..., 0.75)`) dans `audit_tt_matrix_kpis.parquet` (`15` colonnes).
-   - Dans `mixin_tt_valhalla_client.py`, vérifier la chaîne complète de monotonie `v_min <= v_p10 <= v_p25 <= v_p50 <= v_p75 <= v_p90 <= v_max` (tout en conservant la compatibilité tuple `len(r) >= 15` / `>= 13` / legacy), et mettre à jour le libellé `PROBE_TT_ORDER_VIOLATION` (`min <= p10 <= p25 <= p50 <= p75 <= p90 <= max`).
-   - Dans `04_block_batches.sql`, ajouter dans `order_violation_cnt` le contrôle des temps négatifs (`< 0` sur les colonnes `tt1_*`/`tt2_*` clés) et de l'invariant physique `tt1_park_transit_s > tt1_park_walk_s`.
-8. **`core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py`** (`[284/350L | def=4/4]` -> **ATTENTION MARGE : édition ultra-compacte, cible `<= 295L` strictement `< 298L` NEAR, 0 nouveau `def`**) :
-   - Corriger le bug de `PROBE_DEAD_OR_SATURATED_COLUMNS` : interroger `audit_pq` pour compter **`bool_sat_cnt`** (`nonzero_rows = tot_rows` lorsque `tot_rows > 100`, i.e. colonnes booléennes `100 % TRUE` à variance nulle) et lister le top 3 (`bool_sat_cols`), en conservant `DEAD_ZERO_COL` et `SATURATED_RADIUS_COL(>99%)` (plateaux de comptage `c_10m == c_15m >= 99.95 %`).
-   - Format cible exact compatible avec `tools/inspect_capsule.py` et les tests :
-     `DEAD_ZERO_COL={dead_cnt} (...) | BOOL_SAT_100PCT={bool_sat_cnt} (...) | SATURATED_RADIUS_COL(>99%)={len(sat_cols)} (...)`
-     avec Status `"FAIL"` si `dead_cnt > 0`, `"WARN"` si `len(sat_cols) > 0` ou `bool_sat_cnt > 0`, sinon `"OK"`.
-   - Note : garder `tot_rows > 100` pour `bool_sat_cnt` afin que les petits mocks unitaires à 1–5 aimants restent `"OK"` sans faux positif !
-9. **`tools/inspect_capsule.py`** (`[185/250L | def=6/-]` -> cible `<= 190L`) :
-   - Étendre `_ALERT_LINE_RE` pour matcher également `\bBOOL_SAT_100PCT=(?!0\b)\d+` tout en conservant zéro faux positif sur `DEAD_ZERO_COL=0`, `BOOL_SAT_100PCT=0`, `SATURATED_RADIUS_COL(>99%)=0` et `PROBE_TT_ORDER_VIOLATION` quand Status=`OK`.
-10. **Tests unitaires ciblés (`[GLOBAL-ARC-28]`, `[GLOBAL-ARC-30]`, `<= 250L`, `1 def test_*`)** :
-    - `tests/reg/ingest_and_divisions/test_REG_DL_01_division_store_and_cube.py` (`[100/250L]`) : vérifier `dangling_parent_ref_in_L2_L5=0` et `orphan_l4_communes=0` dans `PROBE_ORPHAN_PARENTS`.
-    - `tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py` (`[195/250L]`) : vérifier la présence de `p25_val` et `p75_val` dans `audit_tt_matrix_kpis.parquet`, la chaîne `min <= p10 <= p25 <= p50 <= p75 <= p90 <= max` dans `PROBE_TT_ORDER_VIOLATION`, ainsi que `PROBE_MACRO_RES9_COVERAGE` (Stage 36) et `PROBE_RES12_ORIGIN_COVERAGE_AND_TT_ORDER` (Stage 37).
-    - `tests/reg/wide_tables/test_REG_WIDE_01_wide_res12_and_query.py` (`[182/250L]`) : vérifier `BOOL_SAT_100PCT=` dans `PROBE_DEAD_OR_SATURATED_COLUMNS`.
-    - `tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py` (`[181/250L]`) : ajouter 2 assertions sur `_ALERT_LINE_RE` couvrant `BOOL_SAT_100PCT=0` (non-alerte) et `BOOL_SAT_100PCT=20` (alerte détectée).
+## 2. Diagnostic Forensique Mesuré (`ISO_20261122T202434_2026-10-21.0_brussels_brussels`)
+| Rang | `stage_id` | Durée | CPU Avg/Max | RAM Peak | Spill (`temp_spill`) | Goulot Racine Mesuré (`EXPLAIN` / Profiling Read-Only) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| 1 | `build_entity_store` | **27.31 s** | 1702 / 2443% | 9,455 MB | 31 f / 84.8 MB | 3× appels `h3_latlng_to_cell_udf` par point/sommet (res 8, 9, 10) au lieu de 1× `max_res` + `h3_to_parent_macro` `[GLOBAL-ARC-49]` ; `ST_Intersection` GEOS inutile sur 1.18M points déjà dans la BBOX. |
+| 2 | `build_entity_clipped_store` | **20.47 s** | 2480 / 2842% | 9,593 MB | 120 f / 92.8 MB | Les 3 schémas `point` (1.18M lignes : `addresses_address` 2.92s, `places_place` 2.49s, `transit_stop` 0.86s = **6.27 s**) passent par spill ZSTD + spawn 30 workers + 120 chunks sans aucun découpage géométrique. |
+| 3 | `snap_facade_entities_res12` | **17.65 s** | 1902 / 3037% | **14,014 MB** | 1080 f / 136.6 MB | `1080` fichiers = `120 lots × 9 tables` MapReduce (pas du spill OOM DuckDB), dont `lu_master` (120 chunks Parquet) **jamais lu** en Stage 19.2 ni dans l'audit. |
+| 4 | `compute_local_nuisances_res12` | **17.31 s** | 812 / 1943% | 9,736 MB | 0 / 0 MB | `local_u` construit 10× `ST_Union_Agg` sur halos 37 cellules `h3_res8` (**3.75 s**), puis évalue `ST_Distance` sur ces unions géantes pour 266k magnets (**13.54 s**, dont `g_bu` = **6.15 s**). |
+| 5 | `build_road_magnets_res12` | **13.21 s** | **277 / 386%** | 6,669 MB | 0 / 0 MB | `18.2 stmt#1` (`tmp_point_divisions` = **5.66 s**) évalue `ST_Contains` sans pré-filtre BBOX sur 1.34M paires `(pt, lvl)` ; `18.1 stmt#2` (**5.21 s**) recalcule `h3_cell_to_lng/lat_udf` + `ST_Transform` **2×** par ligne (660k appels) et `ST_Distance` polyligne au lieu de point-point. |
+| 6 | `compute_tt_matrix_res12` | **10.14 s** | 2297 / 2678% | **17,615 MB** | 0 / 0 MB | **Pic RAM #1 du pipeline** : `tmp_tt_entity_targets` embarque 827k lignes dont 96% ont `cat_key IS NULL` ; `tmp_tt_entity_ranked` (**4.85 s**, +2.1 GB DDB) conserve `rk <= 3` partout ; `tmp_tt_all_edges` (**1.86 GB**) n'est libéré qu'après `tmp_tt_pivot_aux` (**3.25 s**). |
+| 7 | `prep_targets_2d_single_street` & `prep_targets_2d_multi_street` | **9.30 s + 5.27 s** | 955 / 1613% | 5,938 MB | 0 / 0 MB | **Bloquant `toi_belgium` (`[GLOBAL-ARC-51]`)** : `01_poly_perimeter_candidates.sql` exécute des `NESTED_LOOP_JOIN` purs sur bornes `BETWEEN` sans clé d'égalité spatiale (`stmt#2` = **4.58 s**, `stmt#3` = **3.86 s** en Stage 33). |
+| 8 | `prep_targets_1d_line` | **2.16 s** | 330 / 378% | 6,536 MB | 0 / 0 MB | **Bloquant `toi_belgium` (`[GLOBAL-ARC-51]`)** : `01_targets_1d_onramps_and_intersections.sql` exécute 2 `BLOCKWISE_NL_JOIN` (`stmt#1` = **1.15 s**, `stmt#4` = **0.66 s**) + `CROSS_PRODUCT` (`stmt#2`) sur `SQRT(...) <= 75m` sans clé spatiale. |
+| 9 | `route_valhalla_sparse_res11` | **8.25 s** | 1622 / 2265% | **14,256 MB** | 0 / 0 MB | Pic RAM #2 en `35.3` : tables temporaires amont (`tmp_shortcircuit_d0_edges_res11`, `tmp_sparse_iso_kept_origin_res11`) conservées en mémoire jusqu'à la fin de l'étape ; cache & Dual-Valhalla sains (`delta=0`, `V_Imb <= 0.03`). |
 
 ---
 
-### 4. Capitalisation SSOT (`docs/v1.60/yaml/specs/` & `docs/v1.60/yaml/pipeline/`)
-Mettre à jour directement dans `docs/v1.60/yaml/` (en respectant strictement `YAML_SPEC <= 45L` et l'alignement `test_GLOBAL_ARC_30_*`) :
-- `docs/v1.60/yaml/pipeline/build_division_store.yaml` : documenter le contrôle d'intégrité référentielle `dangling_parent_ref_in_L2_L5` et `orphan_l4_communes` dans `PROBE_ORPHAN_PARENTS`.
-- `docs/v1.60/yaml/pipeline/prep_targets_0d_point.yaml` : documenter l'audit complet non tronqué `PROBE_SOVEREIGN_HYGIENE_REJECTED_POIS` + `PROBE_SOVEREIGN_HYGIENE_SAMPLES`.
-- `docs/v1.60/yaml/pipeline/route_valhalla_sparse_res11.yaml` : documenter `PROBE_KNN_QUOTA_FULFILLMENT` (`[REG-VAL-07]`).
-- `docs/v1.60/yaml/pipeline/probe_regional_macro_routes.yaml` : documenter `PROBE_MACRO_RES9_COVERAGE` et la contrainte moteur Valhalla (`PEDESTRIAN_ONLY` sur ancres parentes Res 9 en `auto`).
-- `docs/v1.60/yaml/pipeline/backprop_tt_edges_res12.yaml` : documenter `PROBE_RES12_ORIGIN_COVERAGE_AND_TT_ORDER` (`min/p25/p75` + couverture origines Res 12).
-- `docs/v1.60/yaml/pipeline/compute_tt_matrix_res12.yaml` : documenter la monotonie stricte des quantiles `min <= p10 <= p25 <= median <= p75 <= p90 <= max` et le garde-fou temps négatifs / `tt1_park_transit_s <= tt1_park_walk_s`.
-- `docs/v1.60/yaml/pipeline/build_wide_feature_table_res12.yaml` : documenter la détection duale `BOOL_SAT_100PCT` (variance nulle booléenne) + `SATURATED_RADIUS_COL` (plateau de comptage) dans `PROBE_DEAD_OR_SATURATED_COLUMNS`.
-- `docs/v1.60/yaml/specs/reg/REG_WIDE_01.yaml` (`[9/45L]`) & `docs/v1.60/yaml/specs/tool/TOOL_DEVEX_06.yaml` (`[10/45L]`) : capitaliser la sonde duale `BOOL_SAT_100PCT` et sa détection par `_ALERT_LINE_RE` dans `inspect_capsule.py`.
+## 3. Plan d'Exécution In-Place (7 Chantiers Priorisés, Zéro Régression)
+
+> **RÈGLE BUDGET FRACTAL (`[META-BUDGET-PREFLIGHT]`)** : pour maintenir `Total OVER: 0 | NEAR >= 85%: 0` sous `make budget`, respecter impérativement les seuils `< 85%` : `.sql <= 101L` (plafond 120L), `core/*.py <= 297L` (plafond 350L), `tools/*.py <= 212L` (plafond 250L), `tests/**/*.py <= 212L` (plafond 250L), `yaml/specs/*.yaml <= 38L` (plafond 45L), mixins `1 <= count(def) <= 4` (zéro `def` imbriqué).
+
+### Chantier 1 — Élimination des `NESTED_LOOP_JOIN` / `BLOCKWISE_NL_JOIN` / `CROSS_PRODUCT` en Stages 32, 33, 34 & Durcissement `[GLOBAL-ARC-51]`
+1. **`core/mixins/base_processor/mixin_empty_contract.py`** (`[185/350L | def=4/4]` -> **0 nouveau `def`**, éditer uniquement dans `prepare_2d_polygon_target_sources`) :
+   - Exposer `CAST(FLOOR(ST_X(ST_Centroid(geometry)) / 250.0) AS BIGINT) AS gx` et `CAST(FLOOR(ST_Y(ST_Centroid(geometry)) / 250.0) AS BIGINT) AS gy` dans `tmp_2d_addresses`.
+   - Dans `tmp_2d_segments`, conserver `xmin, xmax, ymin, ymax` (la dilatation grille `(gx, gy)` par pas `250.0 m` se fait sur `tmp_2d_master_polys` ou dans un CTE léger côté SQL).
+2. **`core/sql/prep_targets_2d_single_street/01_poly_perimeter_candidates.sql`** (`[95/120L]` -> maintenir **`<= 101L`**) & **`core/sql/prep_targets_2d_multi_street/01_poly_perimeter_candidates.sql`** (`[78/120L]` -> **`<= 101L`**) :
+   - Ajouter `CAST(FLOOR(x_3812 / 250.0) AS BIGINT) AS gx, CAST(FLOOR(y_3812 / 250.0) AS BIGINT) AS gy` dans `tmp_road_r11`.
+   - Remplacer les jointures `BETWEEN` sans clé d'égalité dans `fac_links`, `courtyard_fb` (Stage 33), `poly_addrs` et `poly_segs` par des `HASH_JOIN` sur grille métrique exacte 250 m `(gx, gy)` (via `unnest(range(CAST(FLOOR((p.xmin - pad)/250.0) AS BIGINT), CAST(FLOOR((p.xmax + pad)/250.0) AS BIGINT) + 1))` croisé sur `gx, gy`, avec déduplication `SELECT DISTINCT` par `(entity_id, h3_res11)` / `(entity_id, addr_id)` / `(entity_id, seg_id)` afin d'éviter tout doublon si un polygone/segment couvre plusieurs dalles 250 m).
+   - **Parité stricte** : vérifier `0` écart de cardinalité et de contenu sur `targets_2d_single_street.parquet` (1 657 lignes) et `targets_2d_multi_street.parquet` (4 861 lignes).
+3. **`core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql`** (`[78/120L]` -> **`<= 101L`**) :
+   - Partitionner `origins_res11` et `hw_targets` par grille métrique 250 m `(gx, gy)` + voisinage 3×3 `(VALUES (-1),(0),(1))` (`onramp_junction_max_dist_m = 75m < 250m`) pour convertir les 2 `BLOCKWISE_NL_JOIN` (`tmp_1d_onramps`, `all_qualified`) et l'`EXISTS` (`tmp_1d_axis_candidates`) en `HASH_JOIN` purs O(N).
+   - **Parité stricte** : vérifier `0` écart sur `targets_1d_line_res11.parquet` (5 363 lignes).
+4. **`tools/sql_probe.py`** (`[206/250L | def=6/-]` -> **ATTENTION : maintenir strictement `<= 212L`**, compresser si nécessaire !) & **`tests/global_arc/scale_up/test_GLOBAL_ARC_51_spatial_join_guard.py`** (`[57/250L | def=1/1]`) :
+   - Ajouter `"01_poly_perimeter_candidates.sql"` et `"01_targets_1d_onramps_and_intersections.sql"` dans `_SPATIAL_PAIRING_SCRIPTS`.
+   - Dans `_inspect_plan_nodes()`, ajouter un garde-fou sur `NESTED_LOOP_JOIN` lorsque le label correspond à un script de `_SPATIAL_PAIRING_SCRIPTS` (et que la cardinalité estimée des deux enfants est `> 64`), afin d'empêcher toute régression O(N²).
+   - Étendre `test_GLOBAL_ARC_51_spatial_join_guard.py` pour sonder aussi `prep_targets_1d_line`, `prep_targets_2d_single_street` et `prep_targets_2d_multi_street`.
+
+### Chantier 2 — Refactorisation Vectorielle Stage 20 (`compute_local_nuisances_res12` : 17.31 s -> ~2.5 s)
+1. **`core/sql/compute_local_nuisances_res12/01_local_nuisances_and_perimeters.sql`** (`[96/120L]` -> **`<= 101L`**) & **`core/logic_compute_local_nuisances_res12.py`** (`[222/350L | def=5/-]` -> **`<= 297L`**) :
+   - Supprimer le CTE `local_u` qui calculait 10 `ST_Union_Agg` redondantes sur 37 cellules `h3_res8`.
+   - Construire une seule table/CTE `layer_r8 (lid SMALLINT, r8 BIGINT, fb DOUBLE, g GEOMETRY, xmin DOUBLE, xmax DOUBLE, ymin DOUBLE, ymax DOUBLE)` contenant 1 seule `ST_Union_Agg` **mono-cellule `h3_res8`** par couche (`lid = 1..10`) avec sa BBOX exacte (`ST_XMin/Max/YMin/Max`).
+   - Calculer la distance exacte en 2 passes mathématiques sans approximation :
+     1) **Passe `k=0`** : jointure `m.h3_res8 = l.r8` -> `d0 = LEAST(l.fb, ST_Distance(m.pt_0d_3812, l.g))` (table/CTE par `(h3_res12, lid)`).
+     2) **Passe halo `k >= 1`** : joindre `m` × `r8_grid` (`nbr_r8 != h3_res8`) × `layer_r8 l` (`g.nbr_r8 = l.r8`) avec `LEFT JOIN k0` et filtrer **avant** `ST_Distance` par borne inférieure BBOX exacte :
+        `SQRT(GREATEST(0.0, l.xmin - m.mx, m.mx - l.xmax)^2 + GREATEST(0.0, l.ymin - m.my, m.my - l.ymax)^2) < COALESCE(k0.d0, l.fb)`
+        puis prendre `MIN(ST_Distance(m.pt_0d_3812, l.g))` et combiner `ROUND(LEAST(fb, COALESCE(d0, fb), COALESCE(d_halo, fb)), 1)` par pivot des 10 colonnes `dist_*`, `ORDER BY m.h3_res12 ASC`.
+   - **Preuve mathématique & test de parité** : tout point extérieur à la BBOX d'une géométrie `l.g` a `ST_Distance(pt, l.g) >= lb_dist`, donc l'élagage `lb_dist < COALESCE(k0.d0, l.fb)` est **strictement exact** (`0` écart sur 266 702 × 10 valeurs vs `ISO_20261122T202434_2026-10-21.0_brussels_brussels`).
+
+### Chantier 3 — Déblocage CPU & Pré-filtre BBOX Stage 18 (`build_road_magnets_res12` : 13.21 s -> ~4.5 s)
+1. **`core/sql/build_road_magnets_res12/01_road_topo_and_magnets.sql`** (`[76/120L]` -> **`<= 101L`**) :
+   - Introduire un CTE `r12_centers` calculant `ST_Transform(ST_Point(h3_cell_to_lng_udf(h3_res12), h3_cell_to_lat_udf(h3_res12)), 'OGC:CRS84', 'EPSG:3812', true) AS c12_pt` **1 seule fois par `DISTINCT h3_res12`** ; dans `candidates`, calculer `ST_ClosestPoint(r.geometry, c.c12_pt) AS closest_pt_3812` puis `ROUND(ST_Distance(closest_pt_3812, c.c12_pt), 2)` (distance point-point au lieu d'un 2e `ST_Transform` + 2e `ST_Distance` polyligne).
+   - Dans `tmp_road_magnets`, pré-calculer les centres `r11_centers` (`DISTINCT h3_res11`) et `r9_centers` (`DISTINCT h3_res9`) pour éviter 266k appels redondants d'UDFs Python + PROJ.
+2. **`core/sql/build_road_magnets_res12/02_divisions_and_hw_targets.sql`** (`[82/120L]` -> **`<= 101L`**) :
+   - Pré-calculer `px, py` sur `all_pts` et `contours_env (..., xmin, xmax, ymin, ymax)` sur `tmp_div_contours_all`.
+   - Scinder `pip_resolved` en `l14_single` (`bc.cnt = 1`), `l14_multi` (`bc.cnt > 1` + pré-filtre BBOX `p.px BETWEEN c.xmin AND c.xmax AND p.py BETWEEN c.ymin AND c.ymax AND ST_Contains(...)`) et `l5_pip` (`hierarchy_level = 5` + pré-filtre BBOX + `ST_Contains(...)`), préservant strictement la règle 0D L5 (`[REG-DL-02]`, `0` diff prouvé sur `div_hash_id`, gain mesuré `5.66 s -> 0.49 s`).
+
+### Chantier 4 — Réduction du Pic RAM #1 en Stage 38 (`compute_tt_matrix_res12` : 17.6 GB -> < 7 GB, 10.14 s -> ~6 s)
+1. **`core/sql/compute_tt_matrix_res12/01_targets_and_parents.sql`** (`[100/120L]` -> **zone NEAR, maintenir strictement `<= 101L`**) :
+   - Extraire `tmp_tt_tgt_coords (target_res12, x_3812, y_3812)` groupé par `target_res12` pour `circuity_walk`.
+   - Filtrer `tmp_tt_entity_targets` sur `WHERE cat_key IS NOT NULL OR is_food_slug` (réduction `827k -> ~35k` lignes, -96%, accélérant `DENSE_RANK()` et toutes les jointures aval sans altérer aucune colonne de sortie).
+2. **`core/sql/compute_tt_matrix_res12/02_tt_matrix_and_edges.sql`** (`[93/120L]` -> **`<= 101L`**) & **`core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql`** (`[96/120L]` -> **`<= 101L`**) :
+   - Dans `02_tt_matrix_and_edges.sql` :
+     - Attacher le plafond exact `max_rk` à `active_mode_cats` (`3` uniquement pour `(pedestrian, major_park)` et `(pedestrian, pharmacy)`, `2` pour `(pedestrian, supermarket_anchor)`, `(pedestrian, edu_kindergarten_primary)`, `(auto, sncb_rail)`, `(auto, hospital)`, `1` sinon) et filtrer `QUALIFY rk <= max_rk` au lieu de `QUALIFY rk <= 3` (réduit `tmp_tt_entity_ranked` de ~60% en RAM et accélère le pivot `03_tt_matrix_pivot.sql`).
+     - Utiliser `tmp_tt_tgt_coords` dans `walk_pairs` (au lieu de re-grouper `tmp_tt_entity_targets`).
+     - Déplacer `DROP TABLE IF EXISTS tmp_tt_all_edges; DROP TABLE IF EXISTS tmp_tt_tgt_coords;` à la fin de `02_tt_matrix_and_edges.sql` (immédiatement après `tmp_tt_gravity_circuity`) pour libérer ~1.9 GB avant `03_tt_matrix_pivot.sql`.
+   - Conserver les 75 colonnes strictement identiques (parité `0` écart).
+
+### Chantier 5 — Élimination des Redondances UDF H3 & Bypass Point Zero-Spawn/Zero-Spill en Stages 10 & 11 (`47.78 s -> ~32 s`)
+1. **`core/logic_build_entity_store.py`** (`[122/350L | def=4/-]`) & **`core/sql/build_entity_store/01_line_h3.sql`** (`[43/120L]`) :
+   - Pour `strategy == "point"` et `strategy == "line"`, calculer `h3_latlng_to_cell_udf(..., max_res)` **une seule fois** à la résolution maximale `max_res = max(h3_resolutions)` puis dériver toutes les résolutions `r < max_res` via la macro C++ bitwise `h3_to_parent_macro(c_max, r)` (`[GLOBAL-ARC-49]`) — et pour `point`, dériver aussi `h3_cell` depuis ce même calcul (1 appel UDF au lieu de 4 !).
+   - Pour `strategy == "point"` (hors `transit_route`), remplacer `ST_Intersection(ST_Multi(geometry), ST_GeomFromText(bwkt))` par `ST_Multi(geometry)` dès lors que le filtre BBOX strict `ST_XMax(geometry) >= x0 AND ST_XMin(geometry) <= x1 AND ST_YMax(geometry) >= y0 AND ST_YMin(geometry) <= y1` (et `ST_XMin >= x0 AND ST_XMax <= x1 AND ST_YMin >= y0 AND ST_YMax <= y1` pour un point unique) est garanti ; conserver `ST_Intersection` pour tout `MULTIPOINT` multi-sommets (`ST_NGeometries > 1`) afin de préserver une parité 100% exacte sur les bords TOI.
+2. **`core/logic_build_entity_clipped_store.py`** (`[111/350L | def=4/-]`) & **`core/mixins/build_entity_clipped_store/mixin_clip_worker.py`** (`[86/350L | def=1/4]`) :
+   - Pour `strategy == "point"` uniquement, court-circuiter `prepare_batch_spill_parquet` et `run_spawn_process_pool` en matérialisant directement une `VIEW` (ou `TABLE` si `not stream_view`) DuckDB C++ multi-threadée via la requête `point` déjà factorisée dans `ClipWorkerMixin.build_clip_chunk_sql` (sans clause `batch_id IN (...)` quand `batch_ids` est vide/`None`).
+   - **Garde-fou `[GLOBAL-ARC-48]`** : conserver `run_spawn_process_pool`, `init_worker_connection` et `_process_chunk` inchangés pour toutes les géométries `polygon`, `line`, `mixed` afin de passer 100% de `test_GLOBAL_ARC_48_spawn_pools_enforcement.py` et `test_GLOBAL_ARC_30_perimeters_sync.py`.
+
+### Chantier 6 — Hygiène I/O & RAM Stages 19 & 35 (`snap_facade_entities_res12`, `route_valhalla_sparse_res11`)
+1. **`core/logic_snap_facade_entities_res12.py`** (`[275/350L | def=6/-]`) :
+   - Supprimer l'entrée inutilisée `("lu_master", "tmp_master_lu", ...)` de `_CHUNK_TABLES` (-120 fichiers Parquet ZSTD inutiles par run, zéro lecteur aval dans `03_bosa_3d_and_final_tables.sql` ni `mixin_facade_snapping_audit.py`).
+2. **`core/sql/snap_facade_entities_res12/01_transit_and_land_use_links.sql`** (`[88/120L]` -> **`<= 101L`**) :
+   - Ajouter le pré-filtre BBOX (`s.sx BETWEEN m.x_3812 - {stop_snap_max_dist_m} AND m.x_3812 + {stop_snap_max_dist_m} ...`) dans `tmp_stop_magnet_links` avant `ST_DWithin`.
+3. **`core/sql/route_valhalla_sparse_res11/02_finalize_sparse_edges.sql`** (`[60/120L]` -> **`<= 101L`**) & **`core/logic_route_valhalla_sparse_res11.py`** (`[294/350L]` -> **zone NEAR, maintenir strictement `<= 297L`!**) :
+   - Libérer `tmp_sparse_iso_kept_origin_res11` et `tmp_delta_pairs_origin_res11` dès la fin de `35.3` (via `DROP TABLE IF EXISTS` à la fin de `02_finalize_sparse_edges.sql` — 1 seule ligne SQL, sans toucher `core/logic_route_valhalla_sparse_res11.py` qui est à 294/350L!).
+   - **Dual-Valhalla** : aucune modification du client Round-Robin (`exec_batch_runner.py`) ni du cache (`[REG-VAL-11]`) qui sont équilibrés (`V_Imb <= 0.10`, 100% cache hit en rejeu).
+
+### Chantier 7 — Capitalisation SSOT (`docs/v1.60/yaml/`) & Rapport d'Audit Final
+Enrichir explicitement les fichiers SSOT sous **`docs/v1.60/yaml/`** (jamais un numéro de version obsolète) en respectant `YAML_SPEC <= 38L` (`< 85%` de `45L`) :
+- **Specs (`docs/v1.60/yaml/specs/`)** :
+  - `docs/v1.60/yaml/specs/global_arc/GLOBAL_ARC_51.yaml` (`[9/45L]`) : documenter le garde-fou anti-`NESTED_LOOP_JOIN` / `BLOCKWISE_NL_JOIN` / `CROSS_PRODUCT` étendu aux scripts `prep_targets_1d_line` et `prep_targets_2d_*` (grille métrique 250 m `(gx, gy)`).
+  - `docs/v1.60/yaml/specs/global_arc/GLOBAL_ARC_48.yaml` (`[11/45L]`) : documenter le bypass Zero-Spawn/Zero-Spill pour les schémas `POINT` 1-cellule dans `build_entity_clipped_store`.
+- **Pipeline (`docs/v1.60/yaml/pipeline/`)** :
+  - `docs/v1.60/yaml/pipeline/build_entity_store.yaml` & `build_entity_clipped_store.yaml` : dérivation bitwise `h3_to_parent_macro` depuis `max_res` et bypass `POINT` Zero-Spill.
+  - `docs/v1.60/yaml/pipeline/build_road_magnets_res12.yaml` : pré-calcul `DISTINCT` centres H3 et `pip_resolved` partitionné BBOX (`l14_single / l14_multi / l5_pip`).
+  - `docs/v1.60/yaml/pipeline/compute_local_nuisances_res12.yaml` : union mono-cellule `h3_res8` + court-circuit anneau `k=0` et élagage BBOX exact `lb_dist < LEAST(fb, d0)`.
+  - `docs/v1.60/yaml/pipeline/prep_targets_1d_line.yaml`, `prep_targets_2d_single_street.yaml`, `prep_targets_2d_multi_street.yaml` : partitionnement spatial grille métrique 250 m `(gx, gy)` `[GLOBAL-ARC-51]`.
+  - `docs/v1.60/yaml/pipeline/compute_tt_matrix_res12.yaml` : filtrage précoce `tmp_tt_entity_targets`, `max_rk` exact par `(mode, cat_key)`, libération anticipée `tmp_tt_all_edges`.
 
 ---
 
-### 5. Séquence de Validation & Tollgate Non-Négociable (`agy-run`)
-1. **Sync En-têtes, AST, Budget Fractal & QA 4/4** (`[META-QA-BEFORE-ETL]`) :
-   `python tools/sync_headers.py && make tree && make budget && make check-q`
-   *(Exigence absolue : `4/4 OK`, `Total OVER: 0 | NEAR >= 85%: 0`.)*
-2. **Dry-Benchmark Plans SQL** (`[META-DRY-BENCHMARK]`) :
-   `make sql-probe stage=route_valhalla_sparse_res11 sample_blocks=5 && make sql-probe stage=probe_regional_macro_routes sample_blocks=5 && make sql-probe stage=backprop_tt_edges_res12 sample_blocks=5 && make sql-probe stage=compute_tt_matrix_res12 sample_blocks=5 && make sql-probe stage=build_wide_feature_table_res12 sample_blocks=5`
-   *(Exigence : `0 CROSS_PRODUCT`.)*
-3. **Rejeu Iso-Périmètre Bruxelles (`0-100`)** :
-   `make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`
-4. **Comparaison Anti-Régression & Documentation Capsule** :
-   `make capsule-inspect run=<new_run_id> compare=ISO_20261122T202434_2026-10-21.0_brussels_brussels`
-   `make doc r=data/runs/<new_run_id>`
-   *(Exigence : `Delta_Rows = +0` sur les **20/20** étapes de production ; les nouvelles sondes remontent explicitement les alertes métier réelles : `BOOL_SAT_100PCT=20`, `auto_missing_res9=30/4904`, déficit origines Res 12 Stage 37 `191/248/308`, `top8_slugs` & `top10` non tronqués Stage 31, `p25/p75` Stage 38 & 37.)*
-5. **Livrable de Clôture Obligatoire** :
-   Rédiger `tmp/audit_report_audit_qualite_donnees_et_rapports_metier.md` incluant :
-   - la synthèse scientifique des 3 blocs du DAG (`00..15`, `18..25`, `30..38+52`),
-   - le tableau des fichiers modifiés et leurs budgets finaux (`make budget`),
-   - la preuve `4/4 OK` de `make check-q`, `0 CROSS_PRODUCT` de `make sql-probe`, et `Delta_Rows = +0` (20/20) vs `ISO_20261122T202434_2026-10-21.0_brussels_brussels`,
-   - une section **Backlog d'Anomalies Métier Remontées** (à traiter dans des OMs de remédiation dédiés sans casser `Delta_Rows = +0` ici) : (a) `30/4,904` Res 9 manquants en `auto` Stage 36 (`PEDESTRIAN_ONLY` dans `01_macro_parents_and_targets.sql`), (b) `191/248/308` aimants non couverts Stage 37, (c) `20` colonnes booléennes saturées `100 %` en `15m_auto` Bruxelles Stage 52, (d) `65` aimants BOSA>=5 sans bâtiment Stage 19, (e) `3` faux positifs lexicaux `brands_affluence_cfg.csv` (`domino`, `gamma`, `ladbrokes`).
+## 4. Séquence Complète de Validation & Critères d'Acceptation (Tollgate)
+1. **Synchronisation & QA statique + unitaire** :
+   ```bash
+   python tools/sync_headers.py && make tree && make budget && make check-q
+   ```
+   Critère : **`4/4 OK`** (`WORKSPACE`, `FRACTAL`, `MYPY`, `PYTEST`), **`Total OVER: 0 | NEAR >= 85%: 0`**.
+2. **Validation plans SQL en lecture seule (`[META-DRY-BENCHMARK]`)** :
+   ```bash
+   make sql-probe stage=all sample_blocks=5
+   ```
+   Critère : exit code `0`, zéro `NESTED_LOOP_JOIN` sur `01_poly_perimeter_candidates.sql`, zéro `BLOCKWISE_NL_JOIN` / `CROSS_PRODUCT` sur `01_targets_1d_onramps_and_intersections.sql`.
+3. **Rejeu iso-périmètre obligatoire (code pipeline modifié)** :
+   ```bash
+   make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl
+   ```
+   Critère : `🎉 ETL DAG PIPELINE FINISHED` avec gain mesuré sur la durée totale (cible `< 115 s` vs `159.99 s`) et baisse franche du pic RAM Stage 38 (cible `< 10 GB` vs `17.6 GB`).
+4. **Comparaison anti-régression & parité stricte des sorties** :
+   ```bash
+   make capsule-inspect run=<new_run_id> compare=ISO_20261122T202434_2026-10-21.0_brussels_brussels
+   ```
+   Critère : **`Delta_Rows = +0` sur 100 % des 20 étapes**, zéro alerte nouvelle dans `**/reports/*.txt`, et vérification DuckDB read-only de parité de valeurs (`0` diff sur `magnet_nuisances_res12`, `road_magnets_res12.div_hash_id`, `targets_1d/2d`, `res12_tt_matrix`).
+5. **Persistance du rapport structuré** :
+   - Écrire `tmp/audit_report_audit_performance_run_et_telemetrie.md` (en-tête 1 ligne `# tmp/audit_report_audit_performance_run_et_telemetrie.md`) synthétisant : tableau Avant/Après (durée, CPU, RAM peak, spill, `V_Imb`), explication de la distinction `temp_spill` MapReduce vs spill DuckDB, fichiers modifiés, statut `4/4 OK` de `make check-q`, résultats `make sql-probe` et preuve `Delta_Rows = +0`.
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 

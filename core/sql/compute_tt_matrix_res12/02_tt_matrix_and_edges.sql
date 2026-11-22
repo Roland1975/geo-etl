@@ -66,13 +66,16 @@ entity_best_all AS (
 )
 SELECT origin_res12, mode, cat_key, entity_idx, travel_time_sec, network_dist_m, euclid_dist_m, entity_label,
     row_number() OVER (PARTITION BY origin_res12, mode, cat_key ORDER BY travel_time_sec ASC, network_dist_m ASC, entity_idx ASC)::INTEGER AS rk
-FROM entity_best_all QUALIFY rk <= 3;
+FROM entity_best_all
+QUALIFY rk <= CASE
+    WHEN mode = 'pedestrian' AND cat_key IN ('major_park', 'pharmacy') THEN 3
+    WHEN (mode = 'pedestrian' AND cat_key IN ('supermarket_anchor', 'edu_kindergarten_primary')) OR (mode = 'auto' AND cat_key IN ('sncb_rail', 'hospital')) THEN 2
+    ELSE 1 END;
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_gravity_circuity AS
-WITH tgt_coords AS (SELECT target_res12, FIRST(x_3812) AS x_3812, FIRST(y_3812) AS y_3812 FROM tmp_tt_entity_targets GROUP BY 1),
-walk_pairs AS (
+WITH walk_pairs AS (
     SELECT e.origin_res12, e.network_dist_m, SQRT((m.x_3812 - t.x_3812)*(m.x_3812 - t.x_3812) + (m.y_3812 - t.y_3812)*(m.y_3812 - t.y_3812)) AS euclid_m
-    FROM tmp_tt_all_edges e JOIN tmp_tt_road_magnets m ON e.origin_res12 = m.h3_res12 JOIN tgt_coords t ON e.target_res12 = t.target_res12
+    FROM tmp_tt_all_edges e JOIN tmp_tt_road_magnets m ON e.origin_res12 = m.h3_res12 JOIN tmp_tt_tgt_coords t ON e.target_res12 = t.target_res12
     WHERE e.mode = 'pedestrian' AND e.network_dist_m > {circ_min_net_m}
 ),
 circ AS (
@@ -90,4 +93,4 @@ SELECT m.h3_res12 AS origin_res12,
     ROUND(COALESCE(g.gravity_food_walk, 0.0), 3)::DOUBLE AS gravity_food_walk
 FROM tmp_tt_road_magnets m LEFT JOIN circ c ON m.h3_res12 = c.origin_res12 LEFT JOIN grav g ON m.h3_res12 = g.origin_res12
 WHERE m.h3_res12 IN (SELECT DISTINCT origin_res12 FROM tmp_tt_all_edges);
-DROP TABLE IF EXISTS tmp_tt_entity_targets;
+DROP TABLE IF EXISTS tmp_tt_entity_targets; DROP TABLE IF EXISTS tmp_tt_all_edges; DROP TABLE IF EXISTS tmp_tt_tgt_coords;

@@ -54,12 +54,17 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
         try:
             b_str, c_path = ", ".join(str(b) for b in batch_ids), chunks_dir / f"chunk_{chunk_id}.parquet"
             res_c = conn_w.execute(f"SELECT COUNT(*) FROM {prepped_expr} WHERE batch_id IN ({b_str})").fetchone()
+            act_res = int(config["global.active_h3_resolution"])
+            t_res = act_res if act_res in h3_resolutions else h3_resolutions[0]
             if strategy == "line":
                 tpl = _LINE_H3_SQL.read_text(encoding="utf-8").strip().rstrip(";")
                 h3_a = ", ".join([f"list(DISTINCT h3_latlng_to_cell_udf(ST_Y(pt_wgs84), ST_X(pt_wgs84), {r})) AS h3_res{r}" for r in h3_resolutions])
                 sel = BaseMapReduceProcessor.render_sql(tpl, prepped_expr=prepped_expr, batch_ids_str=b_str, segmentize_step_m=step_m, h3_agg_cols=h3_a, h3_select_cols=", ".join([f"h.h3_res{r}" for r in h3_resolutions]))
             else:
-                h3_c = ", ".join([f"[h3_latlng_to_cell_udf(pt_lat, pt_lon, {r})] AS h3_res{r}" if strategy == "point" else f"h3_polygon_wkb_to_cells_udf(clipped_wkb, {r}) AS h3_res{r}" for r in h3_resolutions])
+                h3_c = ", ".join([
+                    (f"[h3_cell::BIGINT]::BIGINT[] AS h3_res{r}" if (strategy == "point" and r == t_res) else (f"[h3_latlng_to_cell_udf(pt_lat, pt_lon, {r})] AS h3_res{r}" if strategy == "point" else f"h3_polygon_wkb_to_cells_udf(clipped_wkb, {r}) AS h3_res{r}"))
+                    for r in h3_resolutions
+                ])
                 sel = f"SELECT id, h3_cell::BIGINT AS h3_cell, geometry::GEOMETRY('EPSG:3812') AS geometry, theme, type, version, has_name::BOOLEAN AS has_name, misc, {h3_c} FROM {prepped_expr} WHERE batch_id IN ({b_str})"
             conn_w.execute(f"COPY ({sel}) TO '{c_path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg})")
             return chunk_id, (int(res_c[0]) if res_c else 0)
@@ -94,7 +99,13 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
             f"CASE WHEN ST_Intersects(ST_Multi(geometry), ST_GeomFromText('{bwkt}')) "
             f"THEN ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}')) ELSE ST_Multi(geometry) END"
             if sk == "transit_route"
-            else f"ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}'))"
+            else (
+                f"CASE WHEN ST_NGeometries(ST_Multi(geometry)) <= 1 "
+                f"AND ST_XMin(geometry)>={x0} AND ST_XMax(geometry)<={x1} AND ST_YMin(geometry)>={y0} AND ST_YMax(geometry)<={y1} "
+                f"THEN ST_Multi(geometry) ELSE ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}')) END"
+                if strat == "point"
+                else f"ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}'))"
+            )
         )
         self.conn.execute(f"CREATE TEMP TABLE tmp_rep_{sk} AS WITH int_g AS (SELECT id, theme, type, version, {hn_e} AS has_name, misc, {clip_e} AS clipped_wgs84 FROM {src} WHERE ST_XMax(geometry)>={x0} AND ST_XMin(geometry)<={x1} AND ST_YMax(geometry)>={y0} AND ST_YMin(geometry)<={y1}) SELECT id, {c9_cent} AS h3_cell, {g3812} AS geometry, theme, type, version, has_name, misc {ext_p} FROM int_g WHERE ST_IsEmpty(clipped_wgs84)=FALSE {g_map.get(exp_geom, '')} AND ST_IsEmpty({g3812})=FALSE {a_flt}")
         res_r = self.conn.execute(f"SELECT COUNT(*) FROM tmp_rep_{sk}").fetchone()

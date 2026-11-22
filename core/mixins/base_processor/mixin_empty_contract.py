@@ -158,13 +158,15 @@ class EmptyContractMixin:
             self.conn.execute(
                 f"CREATE OR REPLACE TEMP VIEW tmp_2d_addresses AS "
                 f"SELECT {a_id_e}::VARCHAR AS addr_id, ST_Centroid(geometry) AS pt_3812, "
-                f"ST_X(ST_Centroid(geometry)) AS ax, ST_Y(ST_Centroid(geometry)) AS ay "
+                f"ST_X(ST_Centroid(geometry)) AS ax, ST_Y(ST_Centroid(geometry)) AS ay, "
+                f"CAST(FLOOR(ST_X(ST_Centroid(geometry)) / 250.0) AS BIGINT) AS gx, "
+                f"CAST(FLOOR(ST_Y(ST_Centroid(geometry)) / 250.0) AS BIGINT) AS gy "
                 f"FROM {addr_src} WHERE geometry IS NOT NULL"
             )
         else:
             self.conn.execute(
                 "CREATE OR REPLACE TEMP VIEW tmp_2d_addresses AS "
-                "SELECT ''::VARCHAR AS addr_id, NULL::GEOMETRY('EPSG:3812') AS pt_3812, 0.0::DOUBLE AS ax, 0.0::DOUBLE AS ay WHERE 1=0"
+                "SELECT ''::VARCHAR AS addr_id, NULL::GEOMETRY('EPSG:3812') AS pt_3812, 0.0::DOUBLE AS ax, 0.0::DOUBLE AS ay, 0::BIGINT AS gx, 0::BIGINT AS gy WHERE 1=0"
             )
 
         s_cols = self.get_relation_columns(seg_src) if seg_src else []

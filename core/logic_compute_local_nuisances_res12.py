@@ -57,7 +57,9 @@ class ComputeLocalNuisancesRes12Processor(LocalNuisancesAuditMixin, BaseProcesso
             f"CREATE OR REPLACE TEMP TABLE tmp_road_magnets AS "
             f"SELECT magnet_id::VARCHAR AS magnet_id, h3_res12::BIGINT AS h3_res12, "
             f"h3_res9::BIGINT AS h3_res9, h3_res8::BIGINT AS h3_res8, "
-            f"ST_Centroid(geometry)::GEOMETRY('EPSG:3812') AS pt_0d_3812 "
+            f"ST_Centroid(geometry)::GEOMETRY('EPSG:3812') AS pt_0d_3812, "
+            f"ST_X(ST_Centroid(geometry))::DOUBLE AS x_3812, "
+            f"ST_Y(ST_Centroid(geometry))::DOUBLE AS y_3812 "
             f"FROM {road_magnets_expr}"
         )
         res_mags = self.conn.execute("SELECT COUNT(*) FROM tmp_road_magnets").fetchone()

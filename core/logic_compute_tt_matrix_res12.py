@@ -164,7 +164,7 @@ class ComputeTtMatrixRes12Processor(
                 max_food_tt_s=max_food_tt_s,
             )
         )
-        n_edges = self.conn.execute("SELECT COUNT(*) FROM tmp_tt_all_edges").fetchone()
+        n_edges = self.conn.execute("SELECT COUNT(*) FROM tmp_tt_gravity_circuity").fetchone()
         if not n_edges or int(n_edges[0]) == 0:
             return 0
 

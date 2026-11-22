@@ -1,24 +1,37 @@
 -- core/sql/build_road_magnets_res12/02_divisions_and_hw_targets.sql
--- [REG-SUPER-01], [GLOBAL-ARC-10] & [GLOBAL-ARC-50] Strict L5 0D Point-in-Polygon divisions, road_magnets_res12 & Res 11 highway targets.
+-- [REG-SUPER-01], [REG-DL-02], [GLOBAL-ARC-10] & [GLOBAL-ARC-50] Partitioned BBOX L1..L4/L5 0D Point-in-Polygon divisions, road_magnets_res12 & Res 11 highway targets.
 
 CREATE OR REPLACE TEMP TABLE tmp_point_divisions AS
-WITH all_pts AS (
+WITH all_pts_raw AS (
     SELECT h3_res12 AS pt_key, h3_res9, pt_0d_3812 FROM tmp_road_magnets
     UNION ALL SELECT -h3_res9::BIGINT AS pt_key, h3_res9, ST_Transform(ST_Point(h3_cell_to_lng_udf(h3_res9), h3_cell_to_lat_udf(h3_res9)), 'OGC:CRS84', 'EPSG:3812', true)
     FROM (SELECT DISTINCT h3_res9 FROM tmp_road_magnets WHERE h3_res9 > 0)
+),
+all_pts AS (
+    SELECT pt_key, h3_res9, pt_0d_3812, ST_X(pt_0d_3812) AS px, ST_Y(pt_0d_3812) AS py FROM all_pts_raw
 ),
 bridge_counts AS (
     SELECT h3_cell, hierarchy_level, COUNT(*) AS cnt, FIRST(division_id ORDER BY division_id ASC) AS single_id, FIRST(COALESCE(name_fr, name) ORDER BY division_id ASC) AS single_fr, FIRST(COALESCE(name_nl, name) ORDER BY division_id ASC) AS single_nl
     FROM {div_bridge_expr} GROUP BY h3_cell, hierarchy_level
 ),
+contours_env AS (
+    SELECT hierarchy_level, division_id, name, name_fr, name_nl, geometry,
+        ST_XMin(geometry) AS xmin, ST_XMax(geometry) AS xmax, ST_YMin(geometry) AS ymin, ST_YMax(geometry) AS ymax
+    FROM tmp_div_contours_all WHERE geometry IS NOT NULL
+),
 pip_resolved AS (
-    SELECT p.pt_key, lvl.l AS hierarchy_level,
-        CASE WHEN lvl.l = 5 THEN c.division_id ELSE COALESCE(CASE WHEN bc.cnt = 1 THEN bc.single_id END, c.division_id, bc.single_id) END AS div_id,
-        CASE WHEN lvl.l = 5 THEN COALESCE(c.name_fr, c.name) ELSE COALESCE(CASE WHEN bc.cnt = 1 THEN bc.single_fr END, c.name_fr, c.name, bc.single_fr) END AS name_fr,
-        CASE WHEN lvl.l = 5 THEN COALESCE(c.name_nl, c.name) ELSE COALESCE(CASE WHEN bc.cnt = 1 THEN bc.single_nl END, c.name_nl, c.name, bc.single_nl) END AS name_nl
-    FROM all_pts p CROSS JOIN (SELECT unnest([1, 2, 3, 4, 5]) AS l) lvl
-    LEFT JOIN bridge_counts bc ON p.h3_res9 = bc.h3_cell AND lvl.l = bc.hierarchy_level
-    LEFT JOIN tmp_div_contours_all c ON (bc.cnt > 1 OR lvl.l = 5) AND lvl.l = c.hierarchy_level AND ST_Contains(c.geometry, p.pt_0d_3812)
+    SELECT p.pt_key, bc.hierarchy_level, bc.single_id AS div_id, bc.single_fr AS name_fr, bc.single_nl AS name_nl
+    FROM all_pts p JOIN bridge_counts bc ON p.h3_res9 = bc.h3_cell AND bc.hierarchy_level IN (1, 2, 3, 4) AND bc.cnt = 1
+    UNION ALL
+    SELECT p.pt_key, bc.hierarchy_level, COALESCE(c.division_id, bc.single_id) AS div_id,
+        COALESCE(c.name_fr, c.name, bc.single_fr) AS name_fr, COALESCE(c.name_nl, c.name, bc.single_nl) AS name_nl
+    FROM all_pts p JOIN bridge_counts bc ON p.h3_res9 = bc.h3_cell AND bc.hierarchy_level IN (1, 2, 3, 4) AND bc.cnt > 1
+    LEFT JOIN contours_env c ON c.hierarchy_level = bc.hierarchy_level AND p.px BETWEEN c.xmin AND c.xmax AND p.py BETWEEN c.ymin AND c.ymax AND ST_Contains(c.geometry, p.pt_0d_3812)
+    UNION ALL
+    SELECT p.pt_key, 5 AS hierarchy_level, c.division_id AS div_id, COALESCE(c.name_fr, c.name) AS name_fr, COALESCE(c.name_nl, c.name) AS name_nl
+    FROM all_pts p JOIN contours_env c ON c.hierarchy_level = 5 AND p.px BETWEEN c.xmin AND c.xmax AND p.py BETWEEN c.ymin AND c.ymax AND ST_Contains(c.geometry, p.pt_0d_3812)
+    UNION ALL
+    SELECT pt_key, 0 AS hierarchy_level, NULL::VARCHAR AS div_id, NULL::VARCHAR AS name_fr, NULL::VARCHAR AS name_nl FROM all_pts
 ),
 pivoted AS (
     SELECT pt_key,

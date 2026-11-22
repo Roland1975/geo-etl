@@ -33,4 +33,4 @@ steps:
           - "Anchor highway_motorway_onramp and highway_motorway_axis targets onto nearby origins_res11 junctions (<= 150m), preventing viaduct/trench leaks."
           - "Restrict highway_primary_road and highway_secondary_road targets to H3 Res 11 cells with is_true_intersection = TRUE."
     business_logic: >
-      L'étape `prep_targets_1d_line` distingue strictement les accès autoroutiers à contrôle d'accès (`ONRAMP_JUNCTION_RES11`) des intersections d'artères urbaines (`TRUE_INTERSECTION_RES11`) en `h3_res11` [REG-VAL-05] [GLOBAL-ARC-50].
+      L'étape `prep_targets_1d_line` distingue strictement les accès autoroutiers à contrôle d'accès (`ONRAMP_JUNCTION_RES11`) des intersections d'artères urbaines (`TRUE_INTERSECTION_RES11`) en `h3_res11` via un partitionnement spatial par grille métrique 250 m `(gx, gy)` et voisinage 3x3 convertissant tous les appariements en `HASH_JOIN` O(N) [REG-VAL-05] [GLOBAL-ARC-50] [GLOBAL-ARC-51].

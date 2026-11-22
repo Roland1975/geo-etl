@@ -59,7 +59,7 @@ SELECT origin_res12 AS h3_res12,
     MAX(travel_time_sec) FILTER (WHERE mode = 'bicycle' AND cat_key = 'nms_n3_urban_core_hub' AND rk = 1) AS n3_uc_bk1,
     MAX(travel_time_sec) FILTER (WHERE mode = 'transit' AND cat_key = 'nms_n3_urban_core_hub' AND rk = 1) AS n3_uc_tc1
 FROM tmp_tt_entity_ranked GROUP BY 1;
-DROP TABLE IF EXISTS tmp_tt_all_edges; DROP TABLE IF EXISTS tmp_tt_entity_ranked;
+DROP TABLE IF EXISTS tmp_tt_entity_ranked;
 CREATE OR REPLACE TABLE {output_table_name} AS
 WITH active_magnets AS (SELECT m.* FROM tmp_tt_road_magnets m WHERE m.h3_res12 IN (SELECT origin_res12 FROM tmp_tt_gravity_circuity)),
 probes_dedup AS (SELECT parent_res9, MIN(tc_vs_car_ratio)::DOUBLE AS tc_vs_car_ratio FROM {probes_expr} GROUP BY 1)

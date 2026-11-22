@@ -58,3 +58,4 @@ SELECT origin_res11::BIGINT AS origin_res11, target_res11::BIGINT AS target_res1
     travel_time_sec::SMALLINT AS travel_time_sec, network_dist_m::INTEGER AS network_dist_m,
     is_short_circuit_d0::BOOLEAN AS is_short_circuit_d0
 FROM tmp_all_candidate_edges_res11 WHERE is_accepted;
+DROP TABLE IF EXISTS tmp_sparse_iso_kept_origin_res11; DROP TABLE IF EXISTS tmp_delta_pairs_origin_res11;

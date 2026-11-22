@@ -35,12 +35,18 @@ FROM grouped WHERE geometry IS NOT NULL AND ST_IsEmpty(geometry) = FALSE;
 CREATE OR REPLACE TEMP TABLE tmp_road_topo AS
 WITH dumped AS (SELECT segment_id, ST_GeomFromWKB(unnest(ST_DumpPoints_UDF(ST_Segmentize_UDF(ST_AsWKB(geometry), densify_step_m)))) AS pt_3812 FROM tmp_merged_roads),
 distinct_pairs AS (SELECT DISTINCT h3_latlng_to_cell_udf(ST_Y(ST_Transform(pt_3812, 'EPSG:3812', 'OGC:CRS84', true)), ST_X(ST_Transform(pt_3812, 'EPSG:3812', 'OGC:CRS84', true)), 12)::BIGINT AS h3_res12, segment_id FROM dumped WHERE pt_3812 IS NOT NULL),
-candidates AS (
+r12_centers AS (
+    SELECT h3_res12, ST_Transform(ST_Point(h3_cell_to_lng_udf(h3_res12), h3_cell_to_lat_udf(h3_res12)), 'OGC:CRS84', 'EPSG:3812', true) AS c12_pt
+    FROM (SELECT DISTINCT h3_res12 FROM distinct_pairs WHERE h3_res12 > 0)
+),
+cand_pts AS (
     SELECT dp.h3_res12, h3_to_parent_macro(dp.h3_res12, 11)::BIGINT AS h3_res11, h3_to_parent_macro(dp.h3_res12, 9)::BIGINT AS h3_res9, h3_to_parent_macro(dp.h3_res12, 8)::BIGINT AS h3_res8,
         r.segment_id, r.road_class, r.road_subclass, r.class_prio, r.flow_direction, r.conn_ids, r.max_speed_kmh, r.is_cobblestone_seg, r.street_fr, r.street_nl, r.street_norm_fr, r.street_norm_nl,
-        ST_ClosestPoint(r.geometry, ST_Transform(ST_Point(h3_cell_to_lng_udf(dp.h3_res12), h3_cell_to_lat_udf(dp.h3_res12)), 'OGC:CRS84', 'EPSG:3812', true)) AS closest_pt_3812,
-        ROUND(ST_Distance(r.geometry, ST_Transform(ST_Point(h3_cell_to_lng_udf(dp.h3_res12), h3_cell_to_lat_udf(dp.h3_res12)), 'OGC:CRS84', 'EPSG:3812', true)), 2)::DOUBLE AS dist_to_cell_center_m
-    FROM distinct_pairs dp JOIN tmp_merged_roads r ON dp.segment_id = r.segment_id WHERE dp.h3_res12 > 0
+        ST_ClosestPoint(r.geometry, c.c12_pt) AS closest_pt_3812, c.c12_pt
+    FROM distinct_pairs dp JOIN tmp_merged_roads r ON dp.segment_id = r.segment_id JOIN r12_centers c ON dp.h3_res12 = c.h3_res12
+),
+candidates AS (
+    SELECT * EXCLUDE (c12_pt), ROUND(ST_Distance(closest_pt_3812, c12_pt), 2)::DOUBLE AS dist_to_cell_center_m FROM cand_pts
 ),
 true_int AS (
     SELECT DISTINCT c1.h3_res12, c1.segment_id, TRUE AS is_true_intersection
@@ -62,13 +68,20 @@ FROM tmp_road_topo ORDER BY h3_res12 ASC, class_prio ASC, segment_id ASC;
 CREATE OR REPLACE TEMP TABLE tmp_road_magnets AS
 WITH crossroad_meta AS (SELECT h3_res12, COUNT(DISTINCT segment_id)::SMALLINT AS crossroad_segments_cnt, BOOL_OR(is_true_intersection)::BOOLEAN AS cell_true_intersection FROM tmp_road_topo GROUP BY 1),
 winners AS (SELECT * FROM tmp_road_topo QUALIFY row_number() OVER (PARTITION BY h3_res12 ORDER BY dist_to_cell_center_m ASC, class_prio ASC, segment_id ASC) = 1),
+r11_centers AS (
+    SELECT h3_res11, ST_Transform(ST_Point(h3_cell_to_lng_udf(h3_res11), h3_cell_to_lat_udf(h3_res11)), 'OGC:CRS84', 'EPSG:3812', true) AS c11_pt
+    FROM (SELECT DISTINCT h3_res11 FROM winners WHERE h3_res11 > 0)
+),
+r9_centers AS (
+    SELECT h3_res9, ST_Transform(ST_Point(h3_cell_to_lng_udf(h3_res9), h3_cell_to_lat_udf(h3_res9)), 'OGC:CRS84', 'EPSG:3812', true) AS c9_pt
+    FROM (SELECT DISTINCT h3_res9 FROM winners WHERE h3_res9 > 0)
+),
 base_mag AS (
     SELECT printf('%x', w.h3_res12)::VARCHAR AS magnet_id, w.h3_res12, w.h3_res11, h3_to_parent_macro(w.h3_res12, 10)::BIGINT AS h3_res10, w.h3_res9, w.h3_res8,
         w.segment_id, cm.crossroad_segments_cnt, cm.cell_true_intersection AS is_true_intersection, w.road_class, w.road_subclass, w.class_prio, w.flow_direction, w.max_speed_kmh, w.is_cobblestone_seg,
         w.street_fr, w.street_nl, w.street_norm_fr, w.street_norm_nl, w.closest_pt_3812::GEOMETRY('EPSG:3812') AS pt_0d_3812,
-        ST_Distance(w.closest_pt_3812, ST_Transform(ST_Point(h3_cell_to_lng_udf(w.h3_res11), h3_cell_to_lat_udf(w.h3_res11)), 'OGC:CRS84', 'EPSG:3812', true)) AS d_c11,
-        ST_Distance(w.closest_pt_3812, ST_Transform(ST_Point(h3_cell_to_lng_udf(w.h3_res9), h3_cell_to_lat_udf(w.h3_res9)), 'OGC:CRS84', 'EPSG:3812', true)) AS d_c9
-    FROM winners w JOIN crossroad_meta cm ON w.h3_res12 = cm.h3_res12
+        ST_Distance(w.closest_pt_3812, c11.c11_pt) AS d_c11, ST_Distance(w.closest_pt_3812, c9.c9_pt) AS d_c9
+    FROM winners w JOIN crossroad_meta cm ON w.h3_res12 = cm.h3_res12 LEFT JOIN r11_centers c11 ON w.h3_res11 = c11.h3_res11 LEFT JOIN r9_centers c9 ON w.h3_res9 = c9.h3_res9
 )
 SELECT bm.*,
     FIRST_VALUE(bm.h3_res12) OVER (PARTITION BY bm.h3_res11 ORDER BY bm.d_c11 ASC, bm.class_prio ASC, bm.h3_res12 ASC)::BIGINT AS anchor_res11_h3_res12,

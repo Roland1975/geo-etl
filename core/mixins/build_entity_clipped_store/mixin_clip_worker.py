@@ -46,9 +46,14 @@ class ClipWorkerMixin:
                 for r in h3_resolutions
                 if f"h3_res{r}" in cols
             ])
+            pt_where = (
+                f"WHERE batch_id IN ({batch_ids_str})"
+                if batch_ids_str
+                else f"WHERE {target_h3_col} IS NOT NULL AND len({target_h3_col}) > 0"
+            )
             return (
                 f"WITH unnested_pts AS (SELECT id AS entity_id, unnest({target_h3_col})::BIGINT AS h3_cell, ST_Multi(geometry)::GEOMETRY('EPSG:3812') AS geometry, "
-                f"theme, type, version, {has_name_in}, misc {', ' + raw_h3 if raw_h3 else ''} FROM {prepped_expr} WHERE batch_id IN ({batch_ids_str})) "
+                f"theme, type, version, {has_name_in}, misc {', ' + raw_h3 if raw_h3 else ''} FROM {prepped_expr} {pt_where}) "
                 f"SELECT (entity_id || '_' || printf('%x', h3_cell) || '_1')::VARCHAR AS id, entity_id::VARCHAR AS entity_id, h3_cell::BIGINT AS h3_cell, "
                 f"geometry::GEOMETRY('EPSG:3812') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, "
                 f"has_name::BOOLEAN AS has_name, misc {', ' + pt_h3_proj if pt_h3_proj else ''} FROM unnested_pts"
