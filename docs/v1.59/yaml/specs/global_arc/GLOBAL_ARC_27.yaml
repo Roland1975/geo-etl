@@ -1,9 +1,0 @@
-# docs/v1.59/yaml/specs/global_arc/GLOBAL_ARC_27.yaml
-specifications:
-  - id: "GLOBAL-ARC-27"
-    perimeters:
-      - "GLOBAL"
-    title: "Anti-Swallowed Exceptions (100% Repository Fail-Fast)"
-    description: "Interdit tout bloc 'except Exception: pass/continue' silencieux sur 100 % des modules Python de production (main.py, config/, core/, executors/, tools/). Les blocs try...except doivent journaliser, annuler immédiatement les futures (future.cancel()) en cas de concurrence, puis lever l'exception (raise e) pour déclencher l'arrêt de l'orchestrateur."
-    implementation: "logger.error(); future.cancel(); raise e"
-    test_binding: "test_GLOBAL_ARC_27_pool_and_batch_fail_fast.py, test_GLOBAL_ARC_27_no_swallowed_exceptions.py"

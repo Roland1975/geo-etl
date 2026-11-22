@@ -1,0 +1,12 @@
+# docs/v1.60/yaml/specs/reg/REG_VAL_10.yaml
+specifications:
+  - id: "REG-VAL-10"
+    perimeters:
+      - "route_valhalla_sparse_res11"
+      - "probe_regional_macro_routes"
+      - "backprop_tt_edges_res12"
+      - "build_wide_feature_table_res12"
+    title: "Valhalla 3.5.1 Internal Graph Compilation, GTFS Level-3 Linking & API Matrix/Isochrone Limits"
+    description: "Verrouille les 4 invariants internes de Valhalla 3.5.1 et de son intégration GTFS multi-opérateurs (stib, tec, delijn, sncb) : (1) Ordre canonique de compilation build-support -> build-transit -> build-tiles -> build-extract-transit dans makefiles/02_datalake_valhalla.mk requis pour que TransitBuilder relie les 87 tuiles GTFS de Niveau 3 au graphe routier de Niveau 2 (512 663 arêtes kTransitConnection, 225 tuiles empaquetées dans /custom_files/valhalla_tiles.tar) ; (2) Contournement du SIGSEGV (exit 139) de TransitBuilder::Build lorsqu'un arrêt GTFS transfrontalier ou isolé se situe à > 500 m d'une arête piétonne de Niveau 2 (patch binaire temporaire /tmp/vbt offset 2705487 saut -4789 dans build-tiles) ; (3) Nettoyage post-compilation du bit kBicycleAccess (0x4004) sur les arêtes de transit/connexion Niveau 3 (630 055 arêtes) ; (4) Limites d'API Valhalla 3.5.1 (valhalla.json) : service_limits.multimodal.max_matrix_location_pairs = 0 (synthèse transit Stage 37 conservée sous enable_transit_synthesis=True pour Stage 38) et service_limits.isochrone.max_contours = 4 (bundling natif alimentant valhalla_isochrones_res9.parquet consommé en Stage 52 et en pré-filtre Stage 35 avec repli sûr automatique si absent ou couverture < 50 %)."
+    implementation: "makefiles/02_datalake_valhalla.mk, tools/build_transit_baseline.py, tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py, tools/build_valhalla_isochrones.py, core/utils/execution/exec_valhalla_isochrone_mask.py, core/logic_route_valhalla_sparse_res11.py & core/logic_probe_regional_macro_routes.py"
+    test_binding: "test_REG_VAL_10_valhalla_gtfs_invariants.py"

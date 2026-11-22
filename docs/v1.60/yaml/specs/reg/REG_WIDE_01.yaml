@@ -1,0 +1,9 @@
+# docs/v1.60/yaml/specs/reg/REG_WIDE_01.yaml
+specifications:
+  - id: "REG-WIDE-01"
+    perimeters:
+      - "build_wide_feature_table_res12"
+    title: "Dual Wide Boolean & Count Feature Tables at H3 Resolution 12 (Zero-Copy NumPy/PyArrow)"
+    description: "Assemblage vectoriel NumPy/PyArrow des tables wide_feature_bool_res12 et wide_feature_count_res12 piloté par wide_isochrone_tuples_cfg.csv sur 4 modes (pedestrian, bicycle, transit, auto) via le masque isochrone offline valhalla_isochrones_res9.parquet (use_isochrones_res9_mask=True, K=inf sans censure K-NN, pré-agrégation single/multi target_res9 au grain origin_h3 sans explosion Res 12, vrai mode transit GTFS et repli sûr automatique vers res12_tt_edges si absent ou couverture < 50 %), double niveau (tuples individuels + 9 macro_feature_group), synthèse croisée CROSS_SUMMARY_WIDE_FEATURES_BY_STRATUM_AND_GROUP, déduplication DISTINCT_ENTITY_ID et requêtage via WideTableQueryEngine."
+    implementation: "core/logic_build_wide_feature_table_res12.py, core/mixins/build_wide_feature_table_res12/, core/sql/build_wide_feature_table_res12/*.sql, core/utils/execution/exec_valhalla_isochrone_mask.py, executors/exec_build_wide_feature_table_res12.py & core/logic_wide_query.py"
+    test_binding: "test_REG_WIDE_01_wide_res12_and_query.py"

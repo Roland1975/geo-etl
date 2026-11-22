@@ -1,0 +1,14 @@
+# docs/v1.60/yaml/specs/reg/REG_SUPER_01.yaml
+specifications:
+  - id: "REG-SUPER-01"
+    perimeters:
+      - "build_road_magnets_res12"
+      - "snap_facade_entities_res12"
+      - "compute_local_nuisances_res12"
+      - "build_daas_index_res12"
+      - "compute_tt_matrix_res12"
+      - "build_wide_feature_table_res12"
+    title: "H3 Res 12 1:N Road Topology, 1:1 Road Magnets, 1-M Facade Links, Nuisances & 63-Column DaaS Index"
+    description: "Construit la topologie routière 1:N (road_topology_res12), la bijection 1:1 d'aimants routiers H3 Res 12 (road_magnets_res12 et super_magnet_index à 63 colonnes), les liens de façade 1-M sur ST_Boundary (super_magnet_features à 26 colonnes incluant has_explicit_brand avec déduplication inter-blocs h3_res8 de LAND_USE, magnet_bosa_stats_res12, building_3d_bosa_res12 avec reclassification poi_imp sur les 19 catégories Lot 9A et verrou BOSA résidentiel), magnet_nuisances_res12, division_lookup, highway_access_targets et les rapports Parquet-First -> ASCII."
+    implementation: "core/logic_build_road_magnets_res12.py, executors/exec_build_road_magnets_res12.py, core/logic_snap_facade_entities_res12.py, executors/exec_snap_facade_entities_res12.py, core/logic_compute_local_nuisances_res12.py, executors/exec_compute_local_nuisances_res12.py, core/logic_build_daas_index_res12.py, core/mixins/build_daas_index_res12/mixin_*.py & executors/exec_build_daas_index_res12.py"
+    test_binding: "test_REG_SUPER_01_bilingual_ingest.py, test_REG_SUPER_01_magnet_store_res12.py"

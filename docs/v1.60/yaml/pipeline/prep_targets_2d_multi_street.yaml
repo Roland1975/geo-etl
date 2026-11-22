@@ -1,0 +1,45 @@
+# docs/v1.60/yaml/pipeline/prep_targets_2d_multi_street.yaml
+document:
+  title: "GEO ETL Pipeline - Prepare 2D Multi-Street Polygon Routing Targets Res 11/10"
+  description: "Qualification géométrique en h3_res11 et h3_res10 (zéro h3_res12) des grands polygones et équipements 2D_POLY multi-rues (n_adjacent_streets > 1) du Niveau 0 (STRATUM_0_DISCRETE_POLE) selon les 3 stratégies PATH_CROSSING_OR_FACADE, ADDR_OR_FACADE et TERMINAL_BLD_ONLY et les paliers sn_perim_tiers (R1, R2, R3) [REG-VAL-05] [REG-VAL-08] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
+
+steps:
+  - id: "prep_targets_2d_multi_street"
+    title: "Prepare Targets 2D Multi-Street: 3 Entry Strategies & sn_perim_tiers (R1/R2@Res11, R3@Res10)"
+    qa_role: "prep_targets_2d_multi_street"
+    ini_keys:
+      - key: "prep_targets_2d_multi_street.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape de préparation des polygones 2D multi-rues."
+      - key: "prep_targets_2d_multi_street.routing_tuples_cfg_csv"
+        tag: "[REG-VAL-05]"
+        description: "Chemin vers le référentiel CSV auto-documenté des 795 tuples de routage (config/csv/routing_tuples_cfg.csv)."
+      - key: "prep_targets_2d_multi_street.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendances amont (build_entity_store, filter_entity_store, build_road_magnets_res12, snap_facade_entities_res12, prep_origins_res11)."
+      - key: "prep_targets_2d_multi_street.facade_max_dist_m"
+        tag: "[REG-VAL-05]"
+        description: "Distance maximale (25.0 m) entre le pourtour ST_Boundary du polygone et la voirie H3 Res 11."
+      - key: "prep_targets_2d_multi_street.courtyard_fallback_max_dist_m"
+        tag: "[REG-VAL-05]"
+        description: "Distance de repli (100.0 m) pour les polygones sans façade à <= 25.0 m."
+      - key: "prep_targets_2d_multi_street.bosa_door_max_dist_m"
+        tag: "[REG-VAL-05]"
+        description: "Seuil strict (5.0 m) entre le polygone et le point d'adresse BOSA (correctif du trottoir d'en face)."
+      - key: "prep_targets_2d_multi_street.path_crossing_max_dist_m"
+        tag: "[REG-VAL-05]"
+        description: "Seuil (5.0 m) de détection des croisements de chemins/allées sur le pourtour du polygone."
+      - key: "prep_targets_2d_multi_street.export_ascii_reports"
+        tag: "[REG-VAL-05]"
+        description: "Active la génération du rapport d'audit Parquet-First et ASCII dans reports/."
+    data_flow:
+      read: "Bâtiments maîtres (build_entity_store), land_use/addresses/segments filtrés (filter_entity_store), topologie routière (road_topology_res12.parquet), super_magnet_features.parquet, origins_res11.parquet et routing_tuples_cfg.csv."
+      write: "targets_2d_multi_street.parquet, reports/audit_targets_2d_multi_street.parquet et reports/01_report_targets_2d_multi_street_tiers.txt."
+    tasks:
+      - id: "1"
+        name: "Multi-Street Entry Strategy Filtering & sn_perim_tiers R1/R2/R3 [REG-VAL-05] [REG-VAL-08] [GLOBAL-ARC-45]"
+        details:
+          - "Qualify STRATUM_0_DISCRETE_POLE multi-street polygons (n_adjacent_streets > 1) via PATH_CROSSING_OR_FACADE, ADDR_OR_FACADE, and TERMINAL_BLD_ONLY."
+          - "Apply sn_perim_tiers: R1 (1@Res11), R2 (<=3@Res11 distributed across distinct street_key), and R3 (>=11 raw Res 11 or area >= 10,000m2 -> 1 real road anchor_res11 per H3 Res 10 cell)."
+    business_logic: >
+      L'étape `prep_targets_2d_multi_street` qualifie exclusivement les grands équipements, parcs et gares multi-rues (`n_adjacent_streets > 1`) du Niveau 0 (`STRATUM_0_DISCRETE_POLE`) selon leur stratégie d'accès (`PATH_CROSSING_OR_FACADE`, `ADDR_OR_FACADE`, `TERMINAL_BLD_ONLY`) et compresse les grands périmètres en `h3_res10` (`1` seule ancre routière réelle `anchor_res11` par cellule `h3_res10`) [REG-VAL-05] [REG-VAL-08] [GLOBAL-ARC-50].

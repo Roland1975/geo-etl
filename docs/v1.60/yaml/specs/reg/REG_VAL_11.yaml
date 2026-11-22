@@ -1,0 +1,10 @@
+# docs/v1.60/yaml/specs/reg/REG_VAL_11.yaml
+specifications:
+  - id: "REG-VAL-11"
+    perimeters:
+      - "route_valhalla_sparse_res11"
+      - "probe_regional_macro_routes"
+    title: "Persistent Incremental Valhalla Parquet ZSTD Cache, Negative Caching & Graph Fingerprinting"
+    description: "Cache incrémental Parquet ZSTD persistant sous data/in/valhalla_cache/<graph_fingerprint>/ (edges_res11_cache.parquet, macro_edges_res9_cache.parquet, transit_probes_res9_cache.parquet + manifeste cache_manifest.json, co-localisé avec valhalla_isochrones_res9.parquet [REG-VAL-12]) indexé par une empreinte déterministe SHA-256 (16 hex) couvrant valhalla_tiles.tar, valhalla.json, transit_baseline et transit_reference_date/time. Résolution par delta LEFT ANTI JOIN dans DuckDB, negative caching par sentinelle -1 sur HTTP 200 time=null ET sur HTTP 400 déterministe Valhalla (error_code 171 'No suitable edges near location' ou 442 'No path could be found for input', zéro empoisonnement sur HTTP 5xx ou erreur réseau), écriture atomique par os.replace() triée Z-Order [GLOBAL-ARC-50] avec ROW_GROUP_SIZE [GLOBAL-ARC-43], liaison Zero-RAM SEMI JOIN [GLOBAL-ARC-44], bascules INI use_valhalla_cache et purge CLI make prune-valhalla-cache."
+    implementation: "core/utils/execution/exec_valhalla_cache.py, core/utils/execution/exec_valhalla_cache_sql.py, core/utils/execution/exec_valhalla_probe_cache.py, core/utils/execution/exec_batch_runner.py, core/logic_route_valhalla_sparse_res11.py, core/logic_probe_regional_macro_routes.py, config/contracts/contract_valhalla_cache.yaml & makefiles/02_datalake_valhalla.mk"
+    test_binding: "test_REG_VAL_11_valhalla_incremental_cache.py"
