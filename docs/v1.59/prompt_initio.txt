@@ -1,7 +1,7 @@
 # docs/v1.59/prompt_initio.txt
-# VERSION ID: 71
+# VERSION ID: 72
 ================================================================================
-[ META-PROMPT INITIO : OM 07 (`audit_agy_forensics_et_guardrails`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v${VERSION}/) ]
+[ META-PROMPT INITIO : OM 99 (`etude_cache_valhalla_et_masque_isochrone`) & WORKFLOW NATIF AGY CLI — GEO-ETL (docs/v1.59/) ]
 ================================================================================
 Tu agiras en tant qu'Ingénieur Logiciel Principal, Architecte Système et Auditeur Qualité opérant directement sur le disque dans `/app` sur `tuxedo2` via `agy` CLI (en mode autonome `--dangerously-skip-permissions`).
 
@@ -9,114 +9,117 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+📋 ORDRE DE MISSION — `etude_cache_valhalla_et_masque_isochrone` (OM 99 — MODE STRICTEMENT LECTURE SEULE)
+================================================================================
+- **Mode d'exécution** : **STRICTEMENT LECTURE SEULE SUR LE DÉPÔT** — Zéro modification du code source (`core/`, `executors/`, `tools/`, `tests/`), des contrats (`config/contracts/*.yaml`), des configurations (`config/ini/*.ini`, `config/csv/*.csv`), des Makefiles ou de `docs/v1.59/yaml/`.
+- **Livrable unique attendu sur disque** : `tmp/audit_report_etude_cache_valhalla_et_masque_isochrone.md` (étude d'architecture complète, chiffrée et décisionnelle).
+- **Exécution in-place CLI** : Aucun lot `.zip`, aucun mot-clé `"SUIVANT"`. Alignement strict sur les contrats SSOT (`docs/v1.59/yaml/`, `config/contracts/`, `config/csv/`), les plafonds fractals (`PROD <= 350L`, `SQL <= 120L`, `TOOL <= 250L`, `TEST <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`) et le tollgate `make check-q` (`4/4 OK`).
 
-# ORDRE DE MISSION : OM 07 — FORENSIQUE AGY, ÉCONOMIE DE TOKENS & DURCISSEMENT DES GUARDRAILS DEVEX (`audit_agy_forensics_et_guardrails`)
+--------------------------------------------------------------------------------
+1. RUNS CIBLES, REJEU ISO-PÉRIMÈTRE & ANTI-RÉGRESSION (`[TOOL-DEVEX-04]`)
+--------------------------------------------------------------------------------
+1) **Runs de référence `<ref_run_id>` et triplets `(release, dataset, toi)`** :
+   - `ISO_20261120T145903_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261120T145903_2026-10-21.0_brussels_brussels`) -> triplet `release=2026-10-21.0 dataset=brussels toi=brussels`
+   - Inspection forensique initiale obligatoire (`[META-TELEMETRY-FIRST]`) :
+     `make capsule-inspect run=ISO_20261120T145903_2026-10-21.0_brussels_brussels`
+2) **Rejeu iso-périmètre (si code pipeline modifié)** :
+   - Commande de référence pour le triplet `(2026-10-21.0, brussels, brussels)` :
+     `make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`
+   - **Statut pour cet OM lecture seule** : **NON EXÉCUTÉ (N/A — zéro code pipeline modifié)**. À exécuter impérativement dans tout OM d'implémentation ultérieur issu de cette étude.
+3) **Comparaison anti-régression (`Delta_Rows = +0`)** :
+   - Commande canonique après rejeu :
+     `make capsule-inspect run=<new_run_id> compare=ISO_20261120T145903_2026-10-21.0_brussels_brussels` (critère : `Delta_Rows = +0`)
+   - Vérification de clôture à iso-capsule pour cet OM lecture seule :
+     `make capsule-inspect run=ISO_20261120T145903_2026-10-21.0_brussels_brussels compare=ISO_20261120T145903_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0`)
 
-## 1. Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
-- **Run de référence `<ref_run_id>`** :
-  - `ISO_20261120T131118_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261120T131118_2026-10-21.0_brussels_brussels`) -> triplet `(release=2026-10-21.0, dataset=brussels, toi=brussels)`
-  - Commande d'inspection `[META-TELEMETRY-FIRST]` : `make capsule-inspect run=ISO_20261120T131118_2026-10-21.0_brussels_brussels`
-- **Commandes de rejeu iso-périmètre (`agy-run`, si code pipeline modifié)** :
-  - `make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`
-  - *(Note d'exécution : le présent OM modifie exclusivement l'outillage DevEx `tools/`, `tests/tool/`, `makefiles/`, `meta_prompt.yaml`, `docs/prompts/` et `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml` sans toucher à `main.py`, `core/`, `executors/`, `config/ini/` ni `config/csv/` ; conformément à `docs/prompts/run.txt`, le rejeu ETL complet est sauté au profit de la validation forensique de la Time Capsule de référence).*
-- **Commandes de comparaison anti-régression (`agy-run`)** :
-  - `make capsule-inspect run=<new_run_id> compare=ISO_20261120T131118_2026-10-21.0_brussels_brussels` avec critère strict `Delta_Rows = +0` (et validation `make capsule-inspect run=ISO_20261120T131118_2026-10-21.0_brussels_brussels compare=ISO_20261120T131118_2026-10-21.0_brussels_brussels` -> `Delta_Rows = +0`).
+--------------------------------------------------------------------------------
+2. CONSTAT FORENSIQUE DE RÉFÉRENCE (`ISO_20261120T145903_2026-10-21.0_brussels_brussels`)
+--------------------------------------------------------------------------------
+Données vérifiées via `make capsule-inspect`, `parquet_metadata()` et rapports ASCII `**/reports/*.txt` :
+- **Run global Bruxelles (`toi_brussels = [4.22, 50.70, 4.52, 50.93]`)** : `518,38 s` (`20` stages).
+- **`prep_origins_res11` (`0,79 s`)** : `266 702` aimants `Res 12` compressés en `92 193` ancres `origin_res11` (`2,89x`, `3,44 MB` ZSTD), regroupés en `4 904` parents `h3_res9` et `859` blocs `h3_res8`. Offset `Res 12 -> Res 11` : médiane `15,08 m`, P90 `24,10 m`, Max `67,67 m` (`25,00 %` `ONEWAY`, `72,39 %` `TWOWAY`, `2,61 %` `PEDESTRIAN_ONLY`).
+- **`route_valhalla_sparse_res11` (`326,99 s` = `63,1 %` du run)** : `35.2` consomme `319,58 s` pour `2 422` requêtes HTTP `/sources_to_targets` (2 conteneurs `valhalla`/`valhalla-2` saturés à `~885–898 %` CPU, `~19,8–20,1 GB` RAM chacun).
+  - Périmètre actif : `56` tuples sur `26` groupes (`21` `STRATUM_0_DISCRETE_POLE`, `2` `STRATUM_1_PROXIMITY_R11`, `3` `STRATUM_2_QUARTER_R10`), `14 565` entités qualifiées, `16 980` ancres post-mutualisation (`13,75 %` de gain intra-cellule), moyenne `52,55` ancres/bloc (`P50=53`, `Max=56`).
+  - Paires HTTP : `4 069 516` (`auto`, rejet `2,27 %`) + `3 605 974` (`bicycle`, rejet `11,11 %`) + `3 676 417` (`pedestrian`, rejet `15,96 %`) = `11 351 907` paires (+ `27 914` court-circuits $d=0$) -> `10 300 265` arêtes retenues dans `sparse_edges_res11.parquet` (`35,66 MB` ZSTD, `3,63 bytes/row`, `103` row groups).
+- **`probe_regional_macro_routes` (`20,24 s`, dont `18,95 s` pour `36.2` : `1 326` reqs)** : `4 904` parents `parent_res9` -> `210 685` arêtes (`macro_edges_res9.parquet`, `1,10 MB` ZSTD, `5,47 bytes/row`) + `4 904` sondes `/route` `auto`/`multimodal` (`transit_hub_probes_res9.parquet`, `0,03 MB` ZSTD).
+- **`backprop_tt_edges_res12` (`8,82 s`)** : `37 268 348` arêtes (`res12_tt_edges.parquet`, `118,23 MB` ZSTD, `3,33 bytes/row`, `372` row groups) — `auto` (`12,31 M`), `bicycle` (`9,86 M`), `pedestrian` (`6,87 M`), `transit` synthétisé (`8,23 M`).
+- **`compute_tt_matrix_res12` (`10,42 s`)** : `75` KPIs DaaS (`21,82 MB` ZSTD, `0` violations d'ordre).
+- **`build_wide_feature_table_res12` (`22,50 s`)** : `266 702` aimants x `142` tuples/groupes (`205` paires de contours, `wide_feature_count_res12.parquet` = `5,97 MB` ZSTD, `DEAD_ZERO_COL = 0`).
 
----
+--------------------------------------------------------------------------------
+3. PÉRIMÈTRE D'INVESTIGATION & GARDE-FOUS FORENSIQUES
+--------------------------------------------------------------------------------
+Respecter strictement les garde-fous de `meta_prompt.yaml` :
+- **`[META-TELEMETRY-FIRST]`** : exécuter `make capsule-inspect run=ISO_20261120T145903_2026-10-21.0_brussels_brussels` en premier.
+- **`[META-PARQUET-METADATA-ONLY]`** : interdiction formelle de `SELECT *` ou `SUMMARIZE` sur `<idx>_<stage>/*.parquet` ; utiliser uniquement `parquet_metadata()` / `parquet_file_metadata()`. `SELECT *` est autorisé sur `logs/telemetry_*.parquet` et `**/reports/audit_*.parquet`.
+- **`[META-NO-SAMPLES-TXT-SCAN]`** : exclure les 20 fichiers `*/audit_samples_*.txt`.
+- **`[META-DRY-BENCHMARK]`** : exécuter en lecture seule `make sql-probe stage=route_valhalla_sparse_res11 sample_blocks=5` et `make sql-probe stage=probe_regional_macro_routes sample_blocks=5` (plafond 4 GB). Si `http://valhalla:8002` répond, une micro-sonde HTTP lecture seule sur `1..3` ancres représentatives (ex. `/isochrone` `auto`/`bicycle`/`pedestrian`/`multimodal` avec les profils `isochrone_smoothing_profiles` + `routing_profiles` du brief) est autorisée pour mesurer empiriquement la latence réelle et la taille des polygones polyfillés `target_res = 9` (sans modifier aucun fichier ni table du dépôt).
 
-## 2. Diagnostic Forensique Quantitatif (`data/batches/ISO_20261120_*_lot1..10`)
-L'exploitation quantitative des 25 sessions (`inv` + `run`) sous `data/batches/ISO_*` (Lots 1 à 10), des états `batch_state.parquet` et des rapports `tmp/sessions/*/logs/last_error_report.txt` met en évidence 5 frictions systémiques :
+Fichiers sources & SSOT à analyser en lecture seule :
+- Configs : `config/ini/00_global.ini`, `config/ini/01_global_routing_cube.ini`, `config/ini/prep_origins_res11.ini`, `config/ini/route_valhalla_sparse_res11.ini`, `config/ini/probe_regional_macro_routes.ini`, `config/ini/backprop_tt_edges_res12.ini`, `config/csv/routing_tuples_cfg.csv`, `config/csv/wide_isochrone_tuples_cfg.csv`, `config/csv/wide_daas_kpis_cfg.csv`, `config/csv/pyramid_strata_nms_cfg.csv`.
+- Code & SQL : `core/logic_prep_origins_res11.py`, `core/logic_route_valhalla_sparse_res11.py`, `core/logic_probe_regional_macro_routes.py`, `core/logic_backprop_tt_edges_res12.py`, `core/logic_compute_tt_matrix_res12.py`, `core/logic_build_wide_feature_table_res12.py`, `core/utils/execution/exec_batch_runner.py`, `core/udfs/udfs_polyfill_flat.py`, `core/sql/prep_origins_res11/*.sql`, `core/sql/route_valhalla_sparse_res11/*.sql`, `core/sql/probe_regional_macro_routes/*.sql`, `core/sql/backprop_tt_edges_res12/*.sql`, `core/sql/compute_tt_matrix_res12/*.sql`, `core/sql/build_wide_feature_table_res12/*.sql`.
+- Infra offline & Specs : `makefiles/02_datalake_valhalla.mk`, `tools/build_transit_baseline.py`, `docker-compose.yml`, `docs/v1.59/yaml/specs/reg/REG_VAL_05..09.yaml`, `docs/v1.59/yaml/specs/global_arc/GLOBAL_ARC_39,43,44,45,50,51.yaml`.
 
-1. **Troncature Systématique de `tmp/repo_tree.txt` (`234 719 octets` / `997L` vs plafond `read_file` de `46 080 octets`)** :
-   - Dans **25/25 sessions (100 %)**, l'instruction `lis intégralement en une seule passe sans troncature (offset=1, limit=2000 ou lecture complète) la totalité de tmp/repo_tree.txt` se heurte à la limite matérielle de `46 080 octets` par appel de `read_file` dès la ligne ~143 (`Lines 1..160 = 51 352 octets > 46 080 octets`), provoquant **2 à 6 tours d'outils séquentiels supplémentaires** (`repo_tree_explores=6` sur `lot10/02__11_inv`, `3` sur `lot10/03__06_inv`, `3` sur `lot9/01__99_inv`) et **45 à 90s de latence** par session.
-   - Cause racine : dans `tools/mixins/export_codebase/mixin_tree_walker.py` (`summarize_repo_file_ast`), les annotations de types verbeuses dans chaque signature Python (`86 275 octets`), la recopie de la 1re ligne de docstring/titre (`47 531 octets`, redondante avec `tags=[...]`), la ligne indentée redondante `class Test*: def test_*() -> None` sur les 108 fichiers `tests/**/test_*.py` (`def=1/1`) et la répétition des clés de routage `load_*_current_run` dans les `.ini` gonflent `tmp/repo_tree.txt` à `234,7 Ko`.
-2. **Pollution TUI Differential Redraw dans `NightPtyFilterMixin` (`69,0 %` de bruit sur le corpus `*_thinking.log`)** :
-   - Sur les 24 journaux terminés (`24 204` lignes hors en-tête), **7 908 lignes (jusqu'à 61,5 % sur `lot1/01__10_inv`)** sont des fragments de tableaux TUI cassés (`│\t\t\t│...`), accompagnés de **147 fuites `(ctrl+o to expand)`** et **143 fuites de verbes de spinner actifs en `-ing`** (`● Editing 1 file`, `● Checking 1 task`, `\t\t(Analyzing ...)`).
-   - Causes racines dans `tools/mixins/night_auditor/mixin_night_pty_filter.py` et `tools/agy_run.py` :
-     a) `_CURSOR_MOVE_RE = re.compile(r"\x1b\[\d*(?:;\d*)?[HfABCDG]")` convertit les déplacements **horizontaux** `\x1b[<n>C` / `\x1b[<n>D` / `\x1b[<n>G` en sauts de ligne `\n`, tronçonnant chaque cellule de tableau TUI (`│\x1b[38X\x1b[38C│`) et chaque ligne `└ Tip: \x1b[7CUse /help...` en sous-lignes orphelines ;
-     b) Lors du streaming (`is_final=False`), `extract_clean_turn_lines` émet à chaque chunk PTY de 4 Ko les lignes du corps en cours de frappe et conserve dans `segments` toutes les trames intermédiaires de redessin de tableau ;
-     c) La fenêtre PTY `TIOCSWINSZ` est fixée à `50x160` (`tools/agy_run.py` L158), forçant le repliement étroit des colonnes de tableaux et le défilement hors-champ des réponses > 50 lignes.
-3. **Pression Fractale NEAR sur `tools/agy_run.py` (`209/250L`, `83,6 %`) et `tools/batch_scheduler.py` (`205/250L`, `82,0 %`)** :
-   - `tools/agy_run.py` (`209/250L | def=16/-`) et `tools/batch_scheduler.py` (`205/250L | def=11/-`) sont respectivement à 3 et 7 lignes du seuil `NEAR >= 85 %` (`213/250L`), tandis que `tools/mixins/night_auditor/mixin_night_contract.py` (`43/250L | def=1/4`), `mixin_night_settings.py` (`65/250L | def=2/4`) et `mixin_night_batch_runs.py` (`104/250L | def=3/4`) disposent de créneaux `def` et de plus de 100 lignes de marge.
-4. **Lacunes Multi-Modèles (`--effort` / `effort=`) et État de Reprise dans `BatchSchedulerTool` (`[TOOL-DEVEX-04]`)** :
-   - `tools/batch_scheduler.py` et `makefiles/01_pipeline_devex.mk` (`batch-plan`, `batch-run`) supportent `--model` / `model=`, mais ignorent `--effort` / `effort=` (`BATCH_EFFORT` absent de `run_batch.sh` et de `batch_plan.yaml`).
-   - Dans `update_step_state`, la transition `FAILED -> RUNNING_RUN` (lors d'un `make batch-run resume=1` sans `reinv=1`) ne réinitialise ni `ended_at = ""` ni `exit_code = 0`, laissant un horodatage de fin et un code d'erreur obsolètes dans `batch-status`. En outre, `batch_master.log` n'est pas pré-initialisé à 0 octet lors de `plan_batch`, et `make agy-tail` ne cherche pas les journaux actifs dans `data/batches/ISO_*/*__*/*_thinking.log`.
-5. **Échecs Récurrents au 1er Passage de `make check-q` (Lots 4, 7, 10)** :
-   - **Lot 7 & Lot 10 (`03__06`)** : échec `3. MYPY` sur `summaries, violations = [], []` (`Need type annotation for "violations" [var-annotated]`) lors de la compression de lignes.
-   - **Lot 10 (`02__11`)** : échec `3. MYPY` / `4. PYTEST` sur `self.conn` au lieu de `self.memory_db` dans une sous-classe de `BaseGeoETLTest`.
-   - **Lot 10 (`01__05`)** : échec `4. PYTEST` (`test_GLOBAL_ARC_35_no_legacy_aliases.py`) sur l'identifiant codé en dur `"10_build_entity_store"` non détecté en amont par `1. WORKSPACE` (`tools/audit_workspace.py`).
-   - **Angle mort `audit_fractal.py` / `audit_workspace.py`** : un dépassement du budget AST `def` (`n_def > max_def`) ne bascule pas le statut de `audit_fractal.py` en `OVER`, et les plafonds `tests/conftest.py <= 60L` / `docs/v*/yaml/specs/**/*.yaml <= 45L` ne sont vérifiés qu'en phase `4. PYTEST`.
+--------------------------------------------------------------------------------
+4. QUATRE AXES D'ARBITRAGE OBLIGATOIRES DU RAPPORT (`tmp/audit_report_etude_cache_valhalla_et_masque_isochrone.md`)
+--------------------------------------------------------------------------------
+Consigner une étude complète, rigoureusement chiffrée et structurée autour des 4 axes suivants :
 
----
+### Axe 1 — Découplage Périodique (Génération Offline toutes les $N$ Semaines vs `geo-etl` à Chaud)
+Comparer quantitativement sur **`brussels`** (mesuré) puis **extrapolé à `toi_belgium`** (en détaillant le modèle d'extrapolation : surfaces terrestres, cellules H3 `Res 8 / Res 9 / Res 11 / Res 12` habitées vs BBOX brute `toi_belgium = [2.40, 49.40, 6.55, 51.55]`, mix urbain/périurbain/rural) le temps de calcul Valhalla, le nombre de requêtes HTTP, la RAM/CPU, la volumétrie disque Parquet ZSTD (en utilisant le ratio mesuré `3,33–5,47 bytes/row` et la densité de cellules `Res 9` par isochrone) et la stratégie de cycle de vie/invalidation (OSM PBF / GTFS vs releases Overture Maps) pour 3 architectures + la baseline actuelle :
+- **Scénario A — Isochrones Polyfill Offline exclusivement en `target_res = 9`** :
+  - Profils exacts à chiffrer :
+    - `auto` : `origin_res = 8`, `target_res = 9`, contours `5 / 10 / 15 min` (`denoise: 0.25/0.25/0.30`, `generalize: 15/50/250`, `top_speed=120`, `speed_factor=0.9`) avec point d'ancrage routier métier par cellule `res8` rétro-propagé à tous les aimants `h3_res12` de la cellule ;
+    - `bicycle` : `origin_res = 9`, `target_res = 9`, contours `5 / 10 / 15 min` (`denoise: 0.05/0.10/0.15`, `generalize: 5/20/50`, `cycling_speed=18.0`) ;
+    - `pedestrian` : `origin_res = 9`, `target_res = 9`, contours `5 / 10 / 15 min` (`denoise: 0.0/0.05/0.10`, `generalize: 2/5/10`, `walking_speed=4.8`) ;
+    - `transit` (`multimodal` GTFS) : `origin_res = 9`, `target_res = 9`, contours `15 / 30 / 45 min` (`denoise: 0.25/0.25/0.30`, `generalize: 50/50/100`, `walking_speed=4.8`, date/heure `transit_reference_date/time`).
+  - Évaluer la réutilisation de `polyfill_wkb_to_flat_arrow_table` (`core/udfs/udfs_polyfill_flat.py`, zéro `UNNEST` `[GLOBAL-ARC-45]`) et la compatibilité (ou rupture) avec les `75` KPIs continus de `compute_tt_matrix_res12` (`tt1`, `tt2`, `delta_tt3_tt1`, `barrier_ratio_*`, `circuity_walk`, `gravity_food_walk`).
+- **Scénario B — Cache Incrémental Parquet d'Arêtes Exactes (`origin_res11` / `parent_res9` -> `target_res11`)** :
+  - Stockage persistant (ex. `data/in/valhalla_baseline/` ou `data/valhalla_cache/<graph_fingerprint>/`) partitionné/trié Z-Order, alimenté par delta `ANTI JOIN` en DuckDB sur `(origin_res11, target_res11, mode)`.
+  - Analyser le **point critique de stabilité des clés d'ancrage** : aujourd'hui les coordonnées `(lon, lat)` de `origins_res11` proviennent des aimants Overture (`18_build_road_magnets_res12` -> `30_prep_origins_res11`). Quantifier le risque de cache-miss ou de dérive de coordonnées lors d'une nouvelle release Overture vs ancrage déterministe sur centre de cellule H3 Res 11 ou graphe OSM.
+- **Scénario C — Architecture Hybride (Masque Isochrone `Res 9` Offline + Cache Incrémental d'Arêtes Exactes `Res 11`)** :
+  - Isochrones `target_res = 9` pré-calculés toutes les $N$ semaines servant à : (1) alimenter directement les comptages/booléens multi-contours de `52_build_wide_feature_table_res12` sans censure K-NN (incluant le vrai `transit` GTFS `/isochrone` `15/30/45 min`), et (2) filtrer les barrières topologiques en amont du routage exact ;
+  - Cache incrémental d'arêtes exactes `Res 11 -> Res 11` (et `Res 9 -> Res 11` macro) servant exclusivement aux KPIs continus de précision métrique (`38_compute_tt_matrix_res12`) et à la courte portée (`<= 5 min` piéton).
+- Synthétiser dans une **matrice comparative décisionnelle chiffrée** (`Actuel` vs `A` vs `B` vs `C`) sur Bruxelles et Belgique.
 
-## 3. Plan d'Exécution Chirurgical In-Place (`agy-run`)
+### Axe 2 — Pertinence & Limites des Corrections d'Offset Euclidien
+Évaluer mathématiquement et empiriquement (à partir des distributions réelles de Bruxelles : `dist_to_parent_anchor_m` médiane `15,08 m`, `circuity_walk` médian `1,38`, `tt1_bus_stop_walk_s` médian `280 s`, `tt1_park_walk_s` médian `367 s`, `tt1_supermarket_auto_s` médian `109 s`, top-5 `barrier_ratio_park_walk` `16,3x–31,2x`) :
+1. **Offset origine** : distance $d(o_{12}, \text{anchor}_{r8/r9})$ vs rayon H3 (`Res 8` $\approx 460\text{–}531\text{ m}$, `Res 9` $\approx 174\text{–}201\text{ m}$, `Res 11` $\approx 25\text{–}29\text{ m}$) pondérée par la sinuosité locale (`circuity`) et la vitesse modale (`1.33 / 4.50 / 9.70 m/s`).
+2. **Offset destination dans `target_res = 9`** : erreur combinée origine + destination, effet de discrétisation des contours `5/10/15 min` (un polyfill `Res 9` ne renvoie qu'une appartenance binaire par palier de contour, pas un temps continu en secondes — montrer comment une correction d'offset agit ou non sur des paliers discrets vs temps continus).
+3. **Pénalité directionnelle `ONEWAY`** : analyser l'interaction actuelle entre `prep_origins_res11.oneway_offset_penalty_factor = 1.25` (appliqué à `d_orig_offset_m` dès l'étape 30, y compris pour `pedestrian` !) et `backprop_tt_edges_res12.oneway_detour_factor = 1.35` (appliqué une seconde fois à `d_orig_offset_m` pour `auto`/`bicycle` en étape 37, soit un facteur cumulé de `1,6875x` !), et statuer sur sa pertinence à l'échelle `Res 8 / Res 9`.
+4. **Matrice de validité par portée & mode** : délimiter précisément les zones où l'offset euclidien est pertinent (longue portée `>= 15 min` piéton/vélo/TC, `>= 10 min` auto, macro `Res 9`) vs zones où il dégrade la fidélité métier (proximité immédiate `< 500 m`, `tt1/tt2`, détection d'enclaves/barrières `barrier_ratio_*`).
 
-### Brique 1 : Allègement Fractal (`[META-BUDGET-PREFLIGHT]`) de `tools/agy_run.py` et `tools/batch_scheduler.py` & Support Multi-Modèles `--model` / `--effort`
-1. **`tools/mixins/night_auditor/mixin_night_contract.py` (`43/250L | def=1/4` -> `~95/250L | def=4/4`, `# VERSION ID: 02`)** :
-   - Exporter `_CUSTOM_BRIEF_RE` et ajouter sur `NightContractMixin` (`def=4/4`) les 3 `@staticmethod` factorisées depuis `tools/agy_run.py` :
-     - `purge_custom_mission_brief(prompt_initio_path: Path) -> None`
-     - `build_consolidated_prompt(mode: str, version: str, om_slug: str, log_rel_path: str, draft_file: Optional[Path] = None, prompts_dir: Path = Path("docs/prompts")) -> str`
-     - `_is_mission_deliverable_ready(mode: str, om_slug: str, root_dir: Path, version: str, log_path: Path, session_start_epoch: float) -> bool` : en mode `"inv"`, lorsque `p_init.is_file()` existe, exiger `bool(has_brief and p_init.stat().st_mtime >= session_start_epoch - 1.0)` (avec repli sur `"[TÉLÉMÉTRIE FIN]" in body_txt` uniquement lorsque `not p_init.is_file()`).
-2. **`tools/mixins/night_auditor/mixin_night_settings.py` (`65/250L | def=2/4` -> `~80/250L | def=3/4`, `# VERSION ID: 02`)** :
-   - Ajouter sur `NightSettingsMixin` (`def=3/4`) la `@staticmethod` `resolve_model_and_effort(model: Optional[str] = None, effort: Optional[str] = None) -> Tuple[str, str]` (validation Fail-Fast taguée `[TOOL-DEVEX-04]` sur `VALID_EFFORT_LEVELS` et déduction automatique du suffixe `-low|-medium|-high|-xhigh|-max`).
-3. **`tools/agy_run.py` (`209/250L | def=16/-` -> `~168/250L | def=11/-`, `# VERSION ID: 16`)** :
-   - Importer et ré-exporter `purge_custom_mission_brief`, `build_consolidated_prompt`, `_is_mission_deliverable_ready` depuis `NightContractMixin` ainsi que `resolve_model_and_effort` et `resolve_agy_bin = NightSettingsMixin._resolve_agy_binary` depuis `NightSettingsMixin` (préservant 100 % des imports existants dans `tests/tool/night_auditor/`).
-   - Dans `run_pty_session`, passer la géométrie PTY `TIOCSWINSZ` à `struct.pack("HHHH", 200, 220, 0, 0)` (200 lignes x 220 colonnes).
-4. **`tools/mixins/night_auditor/mixin_night_batch_runs.py` (`104/250L | def=3/4` -> `~148/250L | def=4/4`, `# VERSION ID: 02`)** :
-   - Déplacer `render_run_batch_script(self: Any, batch_dir: Path, version: str, queue: List[Tuple[str, str, str, Path]], model: str = DEFAULT_AGY_MODEL, effort: Optional[str] = None) -> Path` dans `NightBatchRunsMixin` (`def=4/4`).
-   - Dans le script `run_batch.sh` généré :
-     - Résoudre `clean_model, clean_effort = NightSettingsMixin.resolve_model_and_effort(model, effort)`.
-     - Définir `BATCH_MODEL="${BATCH_MODEL:-{clean_model}}" ; BATCH_EFFORT="${BATCH_EFFORT:-{clean_effort}}" ; BATCH_RESUME="${BATCH_RESUME:-0}" ; BATCH_REINV="${BATCH_REINV:-0}"`.
-     - Propager `model="${BATCH_MODEL}" effort="${BATCH_EFFORT}"` aux commandes `env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0 model="${BATCH_MODEL}" effort="${BATCH_EFFORT}" ...` et `env -u MAKEFLAGS -u MFLAGS make agy-run bg=0 model="${BATCH_MODEL}" effort="${BATCH_EFFORT}" ...`.
-5. **`tools/batch_scheduler.py` (`205/250L | def=11/-` -> `~172/250L | def=10/-`, `# VERSION ID: 07`)** :
-   - Accepter `effort: Optional[str] = None` dans `plan_batch` et `run_batch` (et `--effort` dans les sous-parseurs CLI `plan` et `run`), valider via `NightSettingsMixin.resolve_model_and_effort(model, effort)`, enregistrer `"effort": clean_effort` dans `batch_plan.yaml`, et propager `BATCH_EFFORT` dans l'environnement de `run_batch` lorsqu'un override `effort` (ou un `model` avec suffixe d'effort) est fourni.
-   - Créer un fichier vierge `(batch_dir / "batch_master.log").write_text("", encoding="utf-8")` dès `plan_batch`, et ouvrir `master_log` en mode `"a" if resume else "w"` dans `run_batch`.
-   - Dans `update_step_state`, lors de `status == "RUNNING_INV"` réinitialiser `r["started_at"], r["ended_at"], r["duration_s"], r["exit_code"] = now_iso, "", 0.0, 0`, et lors de `status == "RUNNING_RUN"` initialiser `if not r["started_at"]: r["started_at"] = now_iso` ET remettre systématiquement `r["ended_at"], r["exit_code"] = "", 0`.
+### Axe 3 — Relèvement de `knn_quota` & Devenir du Couple `(knn_quota, knn_safety_margin)` (`[REG-VAL-07]`)
+1. **Diagnostic chiffré du bridage actuel en Stage 52 (`build_wide_feature_table_res12`)** :
+   - Montrer l'impact concret des quotas serrés actuels (`knn_quota = 1..3`, somme `41 (+17) = 58` sur `27` groupes actifs dans `config/csv/routing_tuples_cfg.csv`) sur les colonnes `*_count` de `wide_feature_count_res12.parquet` (ex. supermarchés, pharmacies, écoles, arrêts de bus dans un isochrone 15 min piéton / 15 min auto censurés dès le 2e ou 3e équipement).
+2. **Capacité de relèvement de `knn_quota`** par scénario (`A`, `B`, `C`) :
+   - Chiffrer le surcoût de calcul, d'amplification `Res 11 -> Res 12` (`2,0x–2,9x` en étape 37) et de volumétrie Parquet ZSTD si `knn_quota` est relevé (ex. `K = 5, 10, 25, ∞`) dans un cache exact (`B`), vs suppression complète du plafond de comptage via masque isochrone `Res 9` (`A` / `C`).
+3. **Statut et refactoring recommandé du couple `(knn_quota, knn_safety_margin)`** :
+   - Démontrer que `knn_safety_margin` compense exclusivement l'erreur de classement euclidien pré-Valhalla face aux barrières topologiques ;
+   - Statuer sur son maintien (`= 0` sur paires déjà en cache Parquet ou filtrées par masque isochrone `Res 9`), et proposer un découplage clair entre **`valhalla_fetch_knn_quota` / `valhalla_fetch_margin`** (sur le seul delta `ANTI JOIN` envoyé à Valhalla) et **`analytics_knn_quota`** (ou comptage exhaustif sur cache / isochrone en étapes `37/38/52`).
 
-### Brique 2 : Durcissement du Filtrage PTY (`NightPtyFilterMixin`) contre le Bruit TUI
-6. **`tools/mixins/night_auditor/mixin_night_pty_filter.py` (`202/250L | def=4/4` -> `~184/250L | def=4/4`, `# VERSION ID: 05`)** :
-   - Dans `clean_ansi` : remplacer `_CURSOR_MOVE_RE` par `_VERT_MOVE_RE = re.compile(r"\x1b\[\d*(?:;\d*)?[HfABEF]")` (converti en `"\n"`) et `_HORIZ_FWD_RE = re.compile(r"\x1b\[\d*C")` (converti en `" "`), et remplacer `\t` par `" "` afin de préserver l'intégrité mono-ligne des tableaux TUI (`│\x1b[38X\x1b[38C│`) et des bannières `└ Tip:`.
-   - Enrichir `_CHROME_RE` (fragments `Use /help to see all commands`, `Use /voice`, `View and review artifacts with /artifact`, `In request-review mode`, `Press \? to see keyboard shortcuts`, `tasks to see background tasks`, `context to see what files`, `Scroll · pgup/pgdown Page`, `Within each group, models share a weekly limit`, `consumed proportionally to the cost`, `longer with shorter tasks or using`, `limit smooths out aggregate demand`, `across all users, while your weekly limit`, `^\s*│tier\.$`), `_TRANSIENT_RE` (verbes actifs `Editing|Reading|Creating|Writing|Checking|Searching|Exploring|Analyzing|Waiting` et `\(Analyzing\s+[^\n)]+\)`) et `_MILESTONE_RE` (ajout de `Checked`).
-   - Dans `extract_clean_turn_lines` :
-     - Supprimer `(ctrl+o to expand)` sur toutes les lignes via `_CTRL_O_RE = re.compile(r"\s*\(ctrl\+o[^)\n]*\)?")`.
-     - Émettre en temps réel (`is_final=False`) uniquement les jalons `_MILESTONE_RE` complets (en ignorant `"● Ran"` / `"○ Thought"` nus et les préfixes de jalons tronqués).
-     - Lorsque `is_final=True`, filtrer les lignes de streaming incomplètes (`"(file:" in s`, `s.count("[") != s.count("]")`, ``s.count("`") % 2 == 1``, cellules vides `│   │`) et dédupliquer les trames intermédiaires de redessin dont la clé normalisée `re.sub(r"^[\s│•*-]+", "", re.sub(r"[\s│]+", " ", c)).strip()` est incluse dans une ligne plus longue de la fenêtre (`nk in norm_keys[j]`).
+### Axe 4 — Simplification des Règles Métier (`REG-*`), Garde-Fous (`GLOBAL-ARC-*`) & DAG
+Dresser un inventaire exhaustif et une matrice d'impact (`Conserver` / `Simplifier` / `Supprimer` / `Déporter Offline`) de chaque règle, heuristique et étape introduite pour contourner la lenteur Valhalla en ligne :
+- `30_prep_origins_res11` (`REG-VAL-05`) : réduction `Res 12 -> Res 11` & table d'offsets ;
+- `25_build_pyramid_poles_nms` (`REG-VAL-08`) : pôles NMS `N1/N2/N3` (distinguer la valeur analytique DaaS de l'économie de routage) ;
+- Découpage dual `35_route_valhalla_sparse_res11` vs `36_probe_regional_macro_routes` (`REG-VAL-05`, `REG-VAL-06`, `REG-VAL-09`) et sondes `/route` `multimodal` ;
+- Quotas K-NN serrés, double déduplication et mutualisation `quota_group_slug` (`REG-VAL-07`) ;
+- Élagage euclidien amont `max_walk_euclid_m / max_bike_euclid_m / max_auto_euclid_m` (`REG-VAL-09`) ;
+- Mutualisation `h3_res7`, filtrage `allowed_tgts` (`frozenset`), pas dynamique `eff_src_step` (`REG-VAL-09`, `exec_batch_runner.py`) ;
+- Synthèse approximée `transit_synth` en SQL (`37_backprop_tt_edges_res12`, `REG-VAL-05`) et couplage `walk_max_s > 0 OR tc_max_s > 0` (`35`) vs vrai `/isochrone` `multimodal` GTFS ;
+- Compatibilité avec les invariants `GLOBAL-ARC-39`, `43`, `44`, `45`, `50`, `51` et les contrats YAML `config/contracts/`.
+- Conclure par une **Recommandation Architecturale Tranchée** et une **Feuille de Route d'Implémentation** (séquence d'OMs futurs chiffrés, respectant les plafonds fractals `00_global.ini` et l'intégration dans `makefiles/02_datalake_valhalla.mk`).
 
-### Brique 3 : Compaction Sans Perte de `tmp/repo_tree.txt` (-35 %) & Protocole de Lecture 1-Passe Parallèle
-7. **`tools/mixins/export_codebase/mixin_tree_walker.py` (`170/250L | def=4/4` -> `~168/250L | def=4/4`, `# VERSION ID: 09`)** :
-   - Dans `summarize_repo_file_ast` :
-     - Sur les fichiers `.py` : formater les signatures de méthodes et fonctions sous la forme compacte `def name(arg1, arg2)` (noms des paramètres hors `self`/`cls`, sans dupliquer les annotations de types verbeuses ni la 1re ligne de docstring déjà couverte par `tags=[...]`, tout en conservant `exports=[...]` sur les modules façades sans classe) ; pour `tests/**/test_*.py` (`def=1/1`), émettre une ligne unique `<filepath> [NL/MAXL | def=1/1] tags=[...] — class TestName(Base...)`.
-     - Sur les fichiers `core/sql/**/*.sql` : conserver `<filepath> [NL/120L | def=-/-] tags=[...] creates=[...] params=[...]` sans dupliquer le commentaire SQL `--`.
-     - Sur les fichiers `config/ini/*.ini` : exclure les clés de routage répétitives `load_*_current_run` de la liste `keys=[...]`.
-     - Sur les fichiers `docs/v*/yaml/**/*.yaml` : conserver `spec_id=... perimeters=... test_binding=[...]` et `stage_id=... qa_role=... ini_keys=...` sans le long suffixe ` — <title>`, ramenant `tmp/repo_tree.txt` de `~235 Ko` à `~151 Ko` (`< 900` lignes, soit 4 tranches de `<= 225` lignes toutes strictement `< 44 Ko < 46 080 octets`).
-8. **`docs/prompts/inv.txt`, `docs/prompts/run.txt` & `meta_prompt.yaml` (`# VERSION ID: 26`)** :
-   - Remplacer l'indication erronée `(`offset=1, limit=2000` ou lecture complète)` par l'instruction exacte adaptée au plafond `46 080 octets` de `read_file` : lire `tmp/repo_tree.txt` **intégralement en un seul tour d'outil via 4 appels `read_file` parallèles par tranches de 225 lignes** (`StartLine=1..225`, `226..450`, `451..675`, `676..900`).
-   - Ajouter dans `meta_prompt.yaml` (`known_pitfalls`) l'entrée `MYPY_EMPTY_LIST_AND_TEST_FIXTURES` (`[GLOBAL-ARC-24]`, `[GLOBAL-ARC-28]`) documentant : 1) l'interdiction du déballage de listes vides non typées `a, b = [], []` (utiliser `a: List[str] = []`), 2) l'utilisation exclusive de `self.memory_db` (jamais `self.conn`) dans `BaseGeoETLTest`, et 3) l'utilisation de `get_stage_dir_name(self.config, "<stage_id>")` (jamais de littéral `"10_build_entity_store"`).
-
-### Brique 4 : Renforcement Préventif des Auditeurs Rapides (`audit_fractal.py`, `audit_workspace.py`) & Cibles Makefile
-9. **`tools/mixins/audit_fractal/mixin_workspace_scanner.py` (`133/250L | def=4/4` -> `~145/250L | def=4/4`, `# VERSION ID: 03`) & `tools/mixins/audit_fractal/mixin_ascii_table_renderer.py` (`60/250L | def=1/4` -> `~62/250L | def=1/4`, `# VERSION ID: 03`)** :
-   - Dans `scan_workspace_metrics` : évaluer `def_budget = cls.compute_ast_def_budget(path, rel_str)` sur chaque fichier `.py` et, si `max_d != "-"` et `(n_d > int(max_d) or (int(max_d) > 0 and n_d == 0))`, forcer `is_over = True` et `status = "OVER"`.
-   - Dans `render_fractal_report` : calculer `over_cnt = sum(1 for r in rows if int(r[5]) > 0 or str(r[6]) == "OVER")`.
-10. **`tools/mixins/audit_workspace/mixin_line_header_auditor.py` (`126/250L | def=2/4` -> `~138/250L | def=2/4`, `# VERSION ID: 07`) & `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py` (`186/250L | def=3/4` -> `~195/250L | def=3/4`, `# VERSION ID: 09`)** :
-    - Dans `collect_line_and_header_issues` : contrôler dès `1. WORKSPACE` `tests/conftest.py <= 60L` et `docs/{latest_ver}/yaml/specs/**/*.yaml <= 45L`.
-    - Dans `collect_untagged_raises_and_defaults` : détecter dès `1. WORKSPACE` toute constante chaîne dans `prod_py` codant en dur un identifiant d'étape préfixé par un index (`^\d{2}_(?:ingest_overture_transit|build_entity_store|build_entity_clipped_store|filter_entity_store|build_division_store|build_road_magnets_res12|snap_facade_entities_res12|compute_local_nuisances_res12|build_daas_index_res12|prep_origins_res11|build_pyramid_poles_nms|prep_targets_0d_point|prep_targets_1d_line|prep_targets_2d_single_street|prep_targets_2d_multi_street|route_valhalla_sparse_res11|probe_regional_macro_routes|backprop_tt_edges_res12|compute_tt_matrix_res12|build_wide_feature_table_res12)$` ou `^stage_\d{2}$`) avec le tag `[HARDCODED STAGE IDX]`.
-11. **`makefiles/01_pipeline_devex.mk` (`# VERSION ID: 18`), `makefiles/03_qa_release.mk` (`# VERSION ID: 20`) & `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`11/45L`, `# VERSION ID: 23`)** :
-    - Dans `makefiles/01_pipeline_devex.mk` : ajouter `$(if $(effort),--effort "$(effort)",)` à `batch-plan`, ajouter `$(if $(effort),BATCH_EFFORT="$(effort)",)` et `$(if $(effort),--effort "$(effort)",)` à `batch-run`, et dans `agy-tail` résoudre le fichier `.thinking.log` / `*_thinking.log` non vide le plus récent parmi `tmp/agy_logs/*.thinking.log` et `data/batches/ISO_*/*__*/*_thinking.log`.
-    - Dans `makefiles/03_qa_release.mk` : documenter `[effort=...]` sur `make batch-plan` et `make batch-run` dans `make help`.
-    - Dans `docs/v1.59/yaml/specs/tool/TOOL_DEVEX_04.yaml` : documenter la propagation `--effort` / `BATCH_EFFORT`, le filtrage PTY anti-troncature horizontale `\x1b[<n>C`, la compaction AST de `tmp/repo_tree.txt` et la factorisation dans `NightContractMixin` / `NightSettingsMixin` / `NightBatchRunsMixin` sous `<= 45L`.
-12. **`tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py` (`# VERSION ID: 07`, `<= 210/250L | def=1/1`) & `tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py` (`# VERSION ID: 21`, `<= 205/250L | def=1/1`)** :
-    - Tester la planification et l'exécution de batch avec `--effort` / `effort=` (`batch_plan.yaml` `"effort"`, `BATCH_EFFORT` dans `run_batch.sh`, `batch_master.log` initialisé à 0 octet, remise à zéro de `ended_at`/`exit_code` lors d'un `RUNNING_RUN` repris).
-    - Tester la préservation mono-ligne des tableaux TUI (`│\x1b[38X\x1b[38C│`) par `clean_ansi` et l'élimination de `(ctrl+o to expand)`, des verbes `-ing` et des préfixes de streaming dans `extract_clean_turn_lines`.
-
----
-
-## 4. Contraintes Non-Négociables & Séquence de Validation (`4/4 OK`)
-- **`[META-BUDGET-PREFLIGHT]`** : Tous les fichiers modifiés doivent rester strictement sous `<= 205/250L` (`Total OVER: 0 | NEAR >= 85%: 0`) et respecter `1 <= count(def) <= 4` par mixin (`tools/agy_run.py <= 175/250L`, `tools/batch_scheduler.py <= 178/250L`, `mixin_night_pty_filter.py <= 190/250L`).
-- **Séquence de validation obligatoire** :
-  1. `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK` : `1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`)
-  2. `make capsule-inspect run=ISO_20261120T131118_2026-10-21.0_brussels_brussels compare=ISO_20261120T131118_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0`)
-  3. Rédaction du rapport chiffré `tmp/audit_report_audit_agy_forensics_et_guardrails.md` (en-tête 2 lignes `<!-- tmp/audit_report_audit_agy_forensics_et_guardrails.md -->` / `<!-- VERSION ID: 01 -->`) et du bloc final `=== RAPPORT DE CLÔTURE ===`.
-
+--------------------------------------------------------------------------------
+5. TOLLGATE DE CLÔTURE OBLIGATOIRE (`agy-run`)
+--------------------------------------------------------------------------------
+1. Vérifier que le dépôt est strictement intact (`git status --short` ne liste aucun fichier modifié suivi).
+2. Exécuter la séquence QA complète :
+   `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`, `0 OVER`, `0 NEAR`).
+3. Exécuter la vérification anti-régression à iso-capsule :
+   `make capsule-inspect run=ISO_20261120T145903_2026-10-21.0_brussels_brussels compare=ISO_20261120T145903_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0`).
+4. Vérifier la persistance et la complétude du rapport unique `tmp/audit_report_etude_cache_valhalla_et_masque_isochrone.md`.
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 
