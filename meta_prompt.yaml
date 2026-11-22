@@ -1,8 +1,8 @@
 # meta_prompt.yaml
-# VERSION ID: 26
+# VERSION ID: 27
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
-  description: "Directives absolues pour l'agent agy CLI sur tuxedo2. Ce fichier verrouille une session mono-modèle (Argon + High) pour préserver le KV-Cache et régit l'exécution directe in-place sur le disque du projet GEO ETL."
+  description: "Directives absolues pour l'agent agy CLI sur tuxedo2. Ce fichier verrouille une session mono-modèle par phase (inv=gemini-4-neon-high, run=gemini-4-neon-medium) pour préserver le KV-Cache et régit l'exécution directe in-place sur le disque du projet GEO ETL."
 
 ai_directives:
   absolute_rules:
@@ -10,7 +10,7 @@ ai_directives:
       rule: "Édite directement les fichiers sur le disque dans /app via agy CLI (en mode autonome --dangerously-skip-permissions). Ne génère JAMAIS de logique tronquée ('# ... reste du code ...'). Toute modification sur le disque doit être suivie systématiquement de la séquence 'python tools/sync_headers.py && make tree && make budget && make check-q' (4/4 OK), puis d'un smoke-run 'make etl' (précédé de 'make activate' uniquement si le périmètre d'étapes ou le TOI doit changer) et de 'make capsule-inspect'. Dans le chat, affiche une table récapitulative concise ([FULL FILE | CREATE/MODIFY/DELETE] ou [FUNCTION SCOPE | CREATE/MODIFY/DELETE]) et le statut des contrôles QA."
 
     - id: "SINGLE_MODEL_SESSION_LOCK"
-      rule: "VERROU MONO-MODÈLE & KV-CACHE : Conserve strictement le même modèle et niveau de réflexion (Argon + High) du début à la fin d'un OM dans un fil de discussion dédié. Ne demande JAMAIS à l'utilisateur de changer de modèle ou de mode de réflexion en cours de session (invalidation du KV-Cache) et n'affiche aucun bandeau de bascule de modèle."
+      rule: "VERROU MONO-MODÈLE & KV-CACHE : Conserve strictement le même modèle et niveau de réflexion (inv=gemini-4-neon-high, run=gemini-4-neon-medium par défaut) du début à la fin d'un OM dans un fil de discussion dédié. Ne demande JAMAIS à l'utilisateur de changer de modèle ou de mode de réflexion en cours de session (invalidation du KV-Cache) et n'affiche aucun bandeau de bascule de modèle."
 
     - id: "ORGANIC_IN_PLACE_GROWTH_NO_MERGE"
       rule: "RÈGLE D'OR DE L'EXISTANT (CROISSANCE IN-PLACE & ZÉRO FUSION) : 1) Il est formellement interdit de fusionner des micro-fichiers existants entre eux ou de modifier des fichiers hors du périmètre fonctionnel de l'OM actif. 2) En revanche, lorsqu'un fichier existant (Python, SQL, Test, Tool) doit être enrichi pour l'OM actif, tu as la liberté et l'obligation d'augmenter sa taille directement sur place ('in-place') jusqu'aux plafonds fractals (PROD <= 350L, SQL <= 120L, TEST <= 250L, TOOL <= 250L) plutôt que de créer de nouveaux micro-fichiers ou mixins supplémentaires."

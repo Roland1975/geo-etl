@@ -1,5 +1,5 @@
 # tools/mixins/night_auditor/mixin_night_pty_filter.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 import os
 from pathlib import Path
@@ -20,7 +20,7 @@ _CHROME_RE = re.compile(
     r"Press \? to see keyboard shortcuts|tasks to see background tasks|context to see what files|"
     r"Scroll · pgup/pgdown Page|Within each group, models share a weekly limit|consumed proportionally to the cost|"
     r"longer with shorter tasks or using|limit smooths out aggregate demand|across all users, while your weekly limit|"
-    r"^\s*│tier\.$|Antigravity CLI|Google AI Ultra|Gemini 4 Argon|▄▀▀|▀▀▀|^─{15,}$|^>\s*$|^/app$|^\[Pasted text|"
+    r"^\s*│tier\.$|Antigravity CLI|Google AI Ultra|Gemini 4 (?:Neon|Carbon|Argon|Hydrogen)|Gemini 3\.8 Flash|Introducing Gemini 4|Our best balance of intelligence|▄▀▀|▀▀▀|^─{15,}$|^>\s*$|^/app$|^\[Pasted text|"
     r"\b\d+\s+task\(s\)\s*·\s*/tasks\b)"
 )
 _TRANSIENT_RE = re.compile(

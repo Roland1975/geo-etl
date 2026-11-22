@@ -1,5 +1,8 @@
 # makefiles/01_pipeline_devex.mk
-# VERSION ID: 18
+# VERSION ID: 19
+
+DEFAULT_AGY_INV_MODEL ?= gemini-4-neon-high
+DEFAULT_AGY_RUN_MODEL ?= gemini-4-neon-medium
 
 .PHONY: etl activate view night-audit om-agy agy-inv agy-run agy-tail agy-stop batch-plan batch-run batch-status batch-tail
 
@@ -53,17 +56,17 @@ om-agy:
 # NON-INTERACTIVE ANTIGRAVITY CLI (AGY) TWO-PHASE WORKFLOW (PTY RUNNER)
 # ==============================================================================
 # Phase 1 (Investigation & OM Drafting in docs/v<VERSION>/prompt_initio.txt):
-#   make agy-inv om=om6 draft=tmp/draft_om6.md [bg=1] [model=gemini-4-argon-high] [effort=high] [timeout=14400] [idle_timeout=1800]
+#   make agy-inv om=om6 draft=tmp/draft_om6.md [bg=1] [inv_model=gemini-4-neon-high] [model=...] [effort=...] [timeout=14400] [idle_timeout=1800]
 #
 # Phase 2 (Autonomous In-Place Execution, 4/4 QA Tollgate & Official Smoke-Run):
-#   make agy-run om=om6 [bg=1] [model=gemini-4-argon-high] [effort=high] [timeout=14400] [idle_timeout=1800]
+#   make agy-run om=om6 [bg=1] [run_model=gemini-4-neon-medium] [model=...] [effort=...] [timeout=14400] [idle_timeout=1800]
 #
 # Detached Background Monitoring & Control:
 #   make agy-tail
 #   make agy-stop
 #
 # Execution Rules:
-# - Default model is gemini-4-argon-high (effort=high). Override with model=...
+# - Default inv_model is gemini-4-neon-high and run_model is gemini-4-neon-medium (effort auto-deduced from model suffix). Override with inv_model=..., run_model=..., or model=...
 # - Intrinsic SIGHUP resilience (`signal.SIG_IGN`, `start_new_session=True`,
 #   and `OSError`-tolerant `_emit_dual`) + optional detached background mode
 #   `bg=1` (`nohup ... </dev/null >/dev/null 2>&1 &`, PID stored in
@@ -85,15 +88,15 @@ om-agy:
 # ==============================================================================
 agy-inv:
 	@if [ -z "$(om)" ] || [ -z "$(draft)" ]; then \
-		echo "❌ Usage: make agy-inv om=<om_slug> draft=<path_to_draft> [bg=1] [model=gemini-4-argon-high] [effort=high] [timeout=14400] [idle_timeout=1800] [log_file=...] [raw_log_file=...]"; exit 1; \
+		echo "❌ Usage: make agy-inv om=<om_slug> draft=<path_to_draft> [bg=1] [inv_model=gemini-4-neon-high] [model=...] [effort=...] [timeout=14400] [idle_timeout=1800] [log_file=...] [raw_log_file=...]"; exit 1; \
 	fi
-	@$(if $(filter 1,$(bg)),mkdir -p tmp/agy_logs && nohup python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",) </dev/null >/dev/null 2>&1 & PID=$$!; echo "$$PID" > tmp/agy_logs/agy_active.pid; echo "🚀 [AGY-INV BG] Detached PID=$$PID (tmp/agy_logs/agy_active.pid) | Follow: make agy-tail | Stop: make agy-stop",python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",))
+	@$(if $(filter 1,$(bg)),mkdir -p tmp/agy_logs && nohup python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" $(if $(inv_model),--inv-model "$(inv_model)",) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",) </dev/null >/dev/null 2>&1 & PID=$$!; echo "$$PID" > tmp/agy_logs/agy_active.pid; echo "🚀 [AGY-INV BG] Detached PID=$$PID (tmp/agy_logs/agy_active.pid) | Follow: make agy-tail | Stop: make agy-stop",python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" $(if $(inv_model),--inv-model "$(inv_model)",) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",))
 
 agy-run:
 	@if [ -z "$(om)" ]; then \
-		echo "❌ Usage: make agy-run om=<om_slug> [bg=1] [model=gemini-4-argon-high] [effort=high] [timeout=14400] [idle_timeout=1800] [log_file=...] [raw_log_file=...]"; exit 1; \
+		echo "❌ Usage: make agy-run om=<om_slug> [bg=1] [run_model=gemini-4-neon-medium] [model=...] [effort=...] [timeout=14400] [idle_timeout=1800] [log_file=...] [raw_log_file=...]"; exit 1; \
 	fi
-	@$(if $(filter 1,$(bg)),mkdir -p tmp/agy_logs && nohup python3 tools/agy_run.py run --om "$(om)" $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",) </dev/null >/dev/null 2>&1 & PID=$$!; echo "$$PID" > tmp/agy_logs/agy_active.pid; echo "🚀 [AGY-RUN BG] Detached PID=$$PID (tmp/agy_logs/agy_active.pid) | Follow: make agy-tail | Stop: make agy-stop",python3 tools/agy_run.py run --om "$(om)" $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",))
+	@$(if $(filter 1,$(bg)),mkdir -p tmp/agy_logs && nohup python3 tools/agy_run.py run --om "$(om)" $(if $(run_model),--run-model "$(run_model)",) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",) </dev/null >/dev/null 2>&1 & PID=$$!; echo "$$PID" > tmp/agy_logs/agy_active.pid; echo "🚀 [AGY-RUN BG] Detached PID=$$PID (tmp/agy_logs/agy_active.pid) | Follow: make agy-tail | Stop: make agy-stop",python3 tools/agy_run.py run --om "$(om)" $(if $(run_model),--run-model "$(run_model)",) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",))
 
 agy-tail:
 	@if [ -f tmp/agy_logs/agy_active.pid ]; then \
@@ -134,15 +137,15 @@ agy-stop:
 
 batch-plan:
 	@if [ -z "$(ids)" ]; then \
-		echo "❌ Usage: make batch-plan ids=\"01,02\" [runs=\"run1,run2\"] [lot=<N>] [model=gemini-4-argon-high] [effort=high]"; exit 1; \
+		echo "❌ Usage: make batch-plan ids=\"01,02\" [runs=\"run1,run2\"] [lot=<N>] [inv_model=gemini-4-neon-high] [run_model=gemini-4-neon-medium] [model=...] [effort=...]"; exit 1; \
 	fi
-	@python3 tools/batch_scheduler.py plan --ids "$(ids)" $(if $(runs),--runs "$(runs)",) $(if $(lot),--lot "$(lot)",) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",)
+	@python3 tools/batch_scheduler.py plan --ids "$(ids)" $(if $(runs),--runs "$(runs)",) $(if $(lot),--lot "$(lot)",) $(if $(inv_model),--inv-model "$(inv_model)",) $(if $(run_model),--run-model "$(run_model)",) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",)
 
 batch-run:
 	@if [ -z "$(id)" ]; then \
-		echo "❌ Usage: make batch-run id=<batch_id_or_path> [resume=1] [reinv=1] [bg=0] [model=gemini-4-argon-high] [effort=high]"; exit 1; \
+		echo "❌ Usage: make batch-run id=<batch_id_or_path> [resume=1] [reinv=1] [bg=0] [inv_model=...] [run_model=...] [model=...] [effort=...]"; exit 1; \
 	fi
-	@$(if $(model),BATCH_MODEL="$(model)",) $(if $(effort),BATCH_EFFORT="$(effort)",) python3 tools/batch_scheduler.py run --id "$(id)" $(if $(filter 1,$(resume)),--resume,) $(if $(filter 1,$(reinv)),--reinv,) $(if $(filter 0,$(bg)),,--bg) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",)
+	@$(if $(inv_model),BATCH_INV_MODEL="$(inv_model)",) $(if $(run_model),BATCH_RUN_MODEL="$(run_model)",) $(if $(model),BATCH_MODEL="$(model)",) $(if $(effort),BATCH_EFFORT="$(effort)",) python3 tools/batch_scheduler.py run --id "$(id)" $(if $(filter 1,$(resume)),--resume,) $(if $(filter 1,$(reinv)),--reinv,) $(if $(filter 0,$(bg)),,--bg) $(if $(inv_model),--inv-model "$(inv_model)",) $(if $(run_model),--run-model "$(run_model)",) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",)
 
 batch-status:
 	@python3 -c 'import os, sys; from pathlib import Path; import pyarrow.parquet as pq; from core.utils.utils_stats import format_ascii_table; \

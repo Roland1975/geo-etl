@@ -1,5 +1,5 @@
 # tools/mixins/night_auditor/mixin_night_batch_runs.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import configparser
 import os
@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from tools.mixins.night_auditor.mixin_night_contract import DEFAULT_AGY_MODEL
+from tools.mixins.night_auditor.mixin_night_contract import VALID_EFFORT_LEVELS
 from tools.mixins.night_auditor.mixin_night_settings import NightSettingsMixin
 
 TARGET_RUNS_START_MARKER = "<!-- >>> [TARGET_RUNS_START] -->"
@@ -112,16 +112,19 @@ class NightBatchRunsMixin:
         batch_dir: Path,
         version: str,
         queue: List[Tuple[str, str, str, Path]],
-        model: str = DEFAULT_AGY_MODEL,
+        model: Optional[str] = None,
         effort: Optional[str] = None,
+        inv_model: Optional[str] = None,
+        run_model: Optional[str] = None,
     ) -> Path:
-        clean_model, clean_effort = NightSettingsMixin.resolve_model_and_effort(model, effort)
+        c_inv_m, c_inv_e, c_run_m, _ = NightSettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
+        def_eff = (effort or "").strip().lower() if (effort and effort.strip()) else (c_inv_e if c_inv_m.rsplit("-", 1)[-1].lower() not in VALID_EFFORT_LEVELS else "")
         root_pos, batch_id, clean_ver = self.root_dir.resolve().as_posix(), batch_dir.name, version.lstrip("v")
         batch_pos = f"data/batches/{batch_id}"
         lines = [
             "#!/usr/bin/env bash", "set -euo pipefail", "trap '' HUP PIPE", "unset MAKEFLAGS MFLAGS",
             f'ROOT_DIR="{root_pos}" ; BATCH_DIR="{batch_pos}" ; BATCH_ID="{batch_id}" ; VERSION="{clean_ver}"',
-            f'BATCH_MODEL="${{BATCH_MODEL:-{clean_model}}}" ; BATCH_EFFORT="${{BATCH_EFFORT:-{clean_effort}}}" ; BATCH_RESUME="${{BATCH_RESUME:-0}}" ; BATCH_REINV="${{BATCH_REINV:-0}}"',
+            f'BATCH_INV_MODEL="${{BATCH_INV_MODEL:-${{BATCH_MODEL:-{c_inv_m}}}}}" ; BATCH_RUN_MODEL="${{BATCH_RUN_MODEL:-${{BATCH_MODEL:-{c_run_m}}}}}" ; BATCH_MODEL="${{BATCH_MODEL:-{c_inv_m}}}" ; BATCH_EFFORT="${{BATCH_EFFORT:-{def_eff}}}" ; BATCH_RESUME="${{BATCH_RESUME:-0}}" ; BATCH_REINV="${{BATCH_REINV:-0}}"',
             'cd "${ROOT_DIR}" && mkdir -p "${ROOT_DIR}/data/batches"',
             'echo "$$" > "${ROOT_DIR}/data/batches/batch_active.pid" && echo "$$" > "${BATCH_DIR}/batch.pid"',
             'trap \'pkill -P $$ 2>/dev/null || true; rm -f "${ROOT_DIR}/data/batches/batch_active.pid" "${BATCH_DIR}/batch.pid" "${ROOT_DIR}/tmp/agy_logs/agy_active.pid"\' EXIT',
@@ -134,12 +137,12 @@ class NightBatchRunsMixin:
             '    cp "${STEP_DIR}/prompt_initio.txt" "docs/v${VERSION}/prompt_initio.txt" && python3 tools/sync_headers.py && make tree',
             "  else",
             '    : > "${STEP_DIR}/inv_thinking.log" && : > "${STEP_DIR}/inv_raw.log" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && rm -f "${STEP_DIR}/final_report.md" && python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_INV',
-            '    if ! env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0 model="${BATCH_MODEL}" effort="${BATCH_EFFORT}" om="${SLUG}" draft="${STEP_DIR}/draft.md" log_file="${STEP_DIR}/inv_thinking.log" raw_log_file="${STEP_DIR}/inv_raw.log" || [ ! -s "docs/v${VERSION}/prompt_initio.txt" ]; then',
+            '    if ! env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0 inv_model="${BATCH_INV_MODEL}" model="${BATCH_INV_MODEL}" effort="${BATCH_EFFORT}" om="${SLUG}" draft="${STEP_DIR}/draft.md" log_file="${STEP_DIR}/inv_thinking.log" raw_log_file="${STEP_DIR}/inv_raw.log" || [ ! -s "docs/v${VERSION}/prompt_initio.txt" ]; then',
             '      python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1',
             '    fi; cp "docs/v${VERSION}/prompt_initio.txt" "${STEP_DIR}/prompt_initio.txt"',
             "  fi",
             '  rm -f "${STEP_DIR}/final_report.md" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_RUN',
-            '  if ! env -u MAKEFLAGS -u MFLAGS make agy-run bg=0 model="${BATCH_MODEL}" effort="${BATCH_EFFORT}" om="${SLUG}" log_file="${STEP_DIR}/run_thinking.log" raw_log_file="${STEP_DIR}/run_raw.log" || [ ! -s "tmp/audit_report_${SLUG}.md" ] || ! grep -qE "=== RAPPORT DE CLÔTURE ===|\\[TÉLÉMÉTRIE FIN\\]" "${STEP_DIR}/run_thinking.log"; then',
+            '  if ! env -u MAKEFLAGS -u MFLAGS make agy-run bg=0 run_model="${BATCH_RUN_MODEL}" model="${BATCH_RUN_MODEL}" effort="${BATCH_EFFORT}" om="${SLUG}" log_file="${STEP_DIR}/run_thinking.log" raw_log_file="${STEP_DIR}/run_raw.log" || [ ! -s "tmp/audit_report_${SLUG}.md" ] || ! grep -qE "=== RAPPORT DE CLÔTURE ===|\\[TÉLÉMÉTRIE FIN\\]" "${STEP_DIR}/run_thinking.log"; then',
             '    python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1',
             '  fi; cp "tmp/audit_report_${SLUG}.md" "${STEP_DIR}/final_report.md"',
             '  if ! (python3 tools/sync_headers.py && make tree && make check-q); then python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1; fi',

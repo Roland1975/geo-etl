@@ -1,16 +1,21 @@
 # tools/mixins/night_auditor/mixin_night_settings.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 import json
 from pathlib import Path
+import re
 import shutil
 from typing import Any, Dict, List, Optional, Tuple
 
 from tools.mixins.night_auditor.mixin_night_contract import (
     DEFAULT_AGY_EFFORT,
+    DEFAULT_AGY_INV_MODEL,
     DEFAULT_AGY_MODEL,
+    DEFAULT_AGY_RUN_MODEL,
     VALID_EFFORT_LEVELS,
 )
+
+_SHORT_GEMINI4_RE = re.compile(r"^(neon|argon|carbon|hydrogen)-(low|medium|high|xhigh)$", re.IGNORECASE)
 
 
 class NightSettingsMixin:
@@ -29,15 +34,30 @@ class NightSettingsMixin:
     def resolve_model_and_effort(
         model: Optional[str] = None,
         effort: Optional[str] = None,
+        default_model: str = DEFAULT_AGY_INV_MODEL,
     ) -> Tuple[str, str]:
-        clean_model = (model or "").strip() or DEFAULT_AGY_MODEL
+        raw_model = (model or "").strip() or default_model
+        m = _SHORT_GEMINI4_RE.match(raw_model)
+        clean_model = f"gemini-4-{m.group(1).lower()}-{m.group(2).lower()}" if m else raw_model
+        raw_eff = (effort or "").strip().lower()
+        if raw_eff and raw_eff not in VALID_EFFORT_LEVELS:
+            raise ValueError(f"[TOOL-DEVEX-04] Invalid effort level '{raw_eff}'.")
         suffix = clean_model.rsplit("-", 1)[-1].lower() if "-" in clean_model else ""
-        clean_effort = (effort or "").strip().lower() or (
-            suffix if suffix in VALID_EFFORT_LEVELS else DEFAULT_AGY_EFFORT
-        )
-        if clean_effort not in VALID_EFFORT_LEVELS:
-            raise ValueError(f"[TOOL-DEVEX-04] Invalid effort level '{clean_effort}'.")
+        clean_effort = suffix if suffix in VALID_EFFORT_LEVELS else (raw_eff or DEFAULT_AGY_EFFORT)
         return clean_model, clean_effort
+
+    @staticmethod
+    def resolve_phase_models(
+        model: Optional[str] = None,
+        inv_model: Optional[str] = None,
+        run_model: Optional[str] = None,
+        effort: Optional[str] = None,
+    ) -> Tuple[str, str, str, str]:
+        inv_raw = (inv_model or "").strip() or (model or "").strip() or DEFAULT_AGY_INV_MODEL
+        run_raw = (run_model or "").strip() or (model or "").strip() or DEFAULT_AGY_RUN_MODEL
+        c_inv_m, c_inv_e = NightSettingsMixin.resolve_model_and_effort(inv_raw, effort, DEFAULT_AGY_INV_MODEL)
+        c_run_m, c_run_e = NightSettingsMixin.resolve_model_and_effort(run_raw, effort, DEFAULT_AGY_RUN_MODEL)
+        return c_inv_m, c_inv_e, c_run_m, c_run_e
 
     @staticmethod
     def _ensure_high_thinking_settings(

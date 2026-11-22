@@ -1,5 +1,5 @@
 # tools/mixins/night_auditor/__init__.py
-# VERSION ID: 05
+# VERSION ID: 06
 
 from tools.mixins.night_auditor.mixin_night_batch_runs import (
     TARGET_RUNS_END_MARKER,
@@ -9,7 +9,9 @@ from tools.mixins.night_auditor.mixin_night_batch_runs import (
 from tools.mixins.night_auditor.mixin_night_cli_runner import NightCliRunnerMixin
 from tools.mixins.night_auditor.mixin_night_contract import (
     DEFAULT_AGY_EFFORT,
+    DEFAULT_AGY_INV_MODEL,
     DEFAULT_AGY_MODEL,
+    DEFAULT_AGY_RUN_MODEL,
     DEFAULT_MISSIONS_DIR,
     VALID_EFFORT_LEVELS,
     NightContractMixin,
@@ -22,6 +24,8 @@ from tools.mixins.night_auditor.mixin_night_pty_filter import NightPtyFilterMixi
 from tools.mixins.night_auditor.mixin_night_settings import NightSettingsMixin
 
 __all__ = [
+    "DEFAULT_AGY_INV_MODEL",
+    "DEFAULT_AGY_RUN_MODEL",
     "DEFAULT_AGY_MODEL",
     "DEFAULT_AGY_EFFORT",
     "DEFAULT_MISSIONS_DIR",

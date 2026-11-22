@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # tools/batch_scheduler.py
-# VERSION ID: 07
+# VERSION ID: 08
 """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Sequential Batch Planner, Atomic ZSTD Parquet State Tracker & Detached Runner."""
 
 import argparse, os, re, shutil, signal, subprocess, sys
@@ -12,10 +12,10 @@ import pyarrow as pa, pyarrow.parquet as pq, yaml
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
-from tools.mixins.night_auditor import DEFAULT_AGY_MODEL, VALID_EFFORT_LEVELS, NightBatchRunsMixin, NightSettingsMixin
+from tools.mixins.night_auditor import DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, NightBatchRunsMixin, NightSettingsMixin
 
 STEP_LOG_FILES, _MISSION_FILE_RE, _LOT_DIR_RE = ("inv_raw.log", "inv_thinking.log", "run_raw.log", "run_thinking.log"), re.compile(r"^(\d{2})_([a-z0-9_]+)\.md$"), re.compile(r"_lot(\d+)$")
-BATCH_STATE_SCHEMA = pa.schema([("seq", pa.string()), ("source_id", pa.string()), ("slug", pa.string()), ("status", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()), ("duration_s", pa.float64()), ("commit_sha", pa.string()), ("exit_code", pa.int32())])
+BATCH_STATE_SCHEMA = pa.schema([("seq", pa.string()), ("source_id", pa.string()), ("slug", pa.string()), ("status", pa.string()), ("inv_model", pa.string()), ("run_model", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()), ("duration_s", pa.float64()), ("commit_sha", pa.string()), ("exit_code", pa.int32())])
 
 
 class BatchSchedulerTool(NightBatchRunsMixin, BaseCLITool):
@@ -68,9 +68,9 @@ class BatchSchedulerTool(NightBatchRunsMixin, BaseCLITool):
         os.replace(tmp_path, state_path)
         return state_path
 
-    def plan_batch(self, ids_str: str, lot_override: Optional[int] = None, model: str = DEFAULT_AGY_MODEL, runs_str: Optional[str] = None, effort: Optional[str] = None) -> Path:
+    def plan_batch(self, ids_str: str, lot_override: Optional[int] = None, model: Optional[str] = None, runs_str: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None) -> Path:
         self._check_git_clean()
-        clean_model, clean_effort = NightSettingsMixin.resolve_model_and_effort(model, effort)
+        c_inv_m, c_inv_e, c_run_m, c_run_e = NightSettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
         queue, target_runs, lot_num, version, now_dt = self.resolve_mission_queue(ids_str), self.resolve_target_runs(runs_str), self.detect_next_lot_number(lot_override), self.get_latest_version().lstrip("v"), datetime.now()
         batch_id = f"ISO_{now_dt.strftime('%Y%m%d_%H%M%S')}_lot{lot_num}"
         batch_dir = self.root_dir / "data/batches" / batch_id; batch_dir.mkdir(parents=True, exist_ok=True)
@@ -82,11 +82,11 @@ class BatchSchedulerTool(NightBatchRunsMixin, BaseCLITool):
                 shutil.copy2(src_f, step_dir / dst_n)
             for log_n in STEP_LOG_FILES: (step_dir / log_n).write_text("", encoding="utf-8")
             plan_missions.append({"seq": seq, "source_id": src_id, "slug": slug, "step_dir": step_name, "source_file": f"docs/missions/{src_path.name}"})
-            state_rows.append({"seq": seq, "source_id": src_id, "slug": slug, "status": "PENDING", "started_at": "", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0})
-        plan_payload = {"batch_id": batch_id, "version": version, "lot": lot_num, "model": clean_model, "effort": clean_effort, "created_at": now_dt.strftime("%Y-%m-%d %H:%M:%S"), "target_runs": target_runs, "missions": plan_missions}
+            state_rows.append({"seq": seq, "source_id": src_id, "slug": slug, "status": "PENDING", "inv_model": c_inv_m, "run_model": c_run_m, "started_at": "", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0})
+        plan_payload = {"batch_id": batch_id, "version": version, "lot": lot_num, "model": c_inv_m, "inv_model": c_inv_m, "run_model": c_run_m, "effort": c_inv_e, "inv_effort": c_inv_e, "run_effort": c_run_e, "created_at": now_dt.strftime("%Y-%m-%d %H:%M:%S"), "target_runs": target_runs, "missions": plan_missions}
         (batch_dir / "batch_plan.yaml").write_text(yaml.safe_dump(plan_payload, sort_keys=False, allow_unicode=True), encoding="utf-8"); (batch_dir / "batch_master.log").write_text("", encoding="utf-8")
-        self.write_state_parquet_atomic(batch_dir, state_rows); self.render_run_batch_script(batch_dir, version, queue, model=clean_model, effort=clean_effort)
-        print(f"📦 [BATCH PLANNED] {batch_id} ({len(queue)} mission(s), model={clean_model}, effort={clean_effort}, runs={len(target_runs)}) -> {batch_dir.as_posix()}")
+        self.write_state_parquet_atomic(batch_dir, state_rows); self.render_run_batch_script(batch_dir, version, queue, model=model, effort=effort, inv_model=c_inv_m, run_model=c_run_m)
+        print(f"📦 [BATCH PLANNED] {batch_id} ({len(queue)} mission(s), inv_model={c_inv_m}, run_model={c_run_m}, runs={len(target_runs)}) -> {batch_dir.as_posix()}")
         return batch_dir
 
     def update_step_state(self, batch_dir: Path, seq: str, status: str, exit_code: Optional[int] = None, commit_sha: Optional[str] = None) -> Path:
@@ -94,6 +94,7 @@ class BatchSchedulerTool(NightBatchRunsMixin, BaseCLITool):
         if not state_path.is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-04] batch_state.parquet not found in {batch_dir.as_posix()}")
         rows, now_iso, matched = pq.read_table(state_path).to_pylist(), datetime.now().strftime("%Y-%m-%d %H:%M:%S"), False
         for r in rows:
+            r.setdefault("inv_model", DEFAULT_AGY_INV_MODEL); r.setdefault("run_model", DEFAULT_AGY_RUN_MODEL)
             if r["seq"] == seq:
                 matched = True
                 if status == "RUNNING_INV": r["started_at"], r["ended_at"], r["duration_s"], r["exit_code"] = now_iso, "", 0.0, 0
@@ -115,7 +116,7 @@ class BatchSchedulerTool(NightBatchRunsMixin, BaseCLITool):
         print(format_ascii_table(headers, t_rows))
         return state_path
 
-    def run_batch(self, batch_id: str, resume: bool = False, reinv: bool = False, bg: bool = False, model: Optional[str] = None, effort: Optional[str] = None) -> int:
+    def run_batch(self, batch_id: str, resume: bool = False, reinv: bool = False, bg: bool = False, model: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None) -> int:
         if hasattr(signal, "SIGHUP"): signal.signal(signal.SIGHUP, signal.SIG_IGN)
         cand = Path(batch_id)
         direct = cand if cand.is_absolute() else (self.root_dir / cand)
@@ -125,16 +126,25 @@ class BatchSchedulerTool(NightBatchRunsMixin, BaseCLITool):
             raise FileNotFoundError(f"[TOOL-DEVEX-04] Invalid or incomplete batch directory: {batch_dir.as_posix()}")
         self._check_no_active_pid()
         rows = pq.read_table(state_path).to_pylist()
+        for r in rows: r.setdefault("inv_model", DEFAULT_AGY_INV_MODEL); r.setdefault("run_model", DEFAULT_AGY_RUN_MODEL)
         if not resume:
             self._check_git_clean()
             if any(r["status"] != "PENDING" for r in rows):
                 raise RuntimeError("[TOOL-DEVEX-04] Fail-Fast: Batch contains non-PENDING steps; rerun with resume=1 (--resume).")
         env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS")}
         ov_env: Dict[str, str] = {"BATCH_RESUME": "1" if resume else "0", "BATCH_REINV": "1" if reinv else "0"}
-        if (model and model.strip()) or (effort and effort.strip()):
-            c_mod, c_eff = NightSettingsMixin.resolve_model_and_effort(model, effort)
-            if model and model.strip(): ov_env["BATCH_MODEL"] = c_mod
-            if (effort and effort.strip()) or (c_mod.rsplit("-", 1)[-1].lower() in VALID_EFFORT_LEVELS): ov_env["BATCH_EFFORT"] = c_eff
+        has_m, has_im, has_rm, has_ef = bool(model and model.strip()), bool(inv_model and inv_model.strip()), bool(run_model and run_model.strip()), bool(effort and effort.strip())
+        if has_m or has_im or has_rm or has_ef:
+            c_im, c_ie, c_rm, _ = NightSettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
+            if has_m: ov_env["BATCH_MODEL"] = c_im if not has_im else NightSettingsMixin.resolve_model_and_effort(model, effort)[0]
+            if has_im or has_m: ov_env["BATCH_INV_MODEL"] = c_im
+            if has_rm or has_m: ov_env["BATCH_RUN_MODEL"] = c_rm
+            if has_ef or (has_m and c_im.rsplit("-", 1)[-1].lower() in VALID_EFFORT_LEVELS): ov_env["BATCH_EFFORT"] = c_ie
+            for r in rows:
+                if r["status"] != "DONE":
+                    if "BATCH_INV_MODEL" in ov_env: r["inv_model"] = ov_env["BATCH_INV_MODEL"]
+                    if "BATCH_RUN_MODEL" in ov_env: r["run_model"] = ov_env["BATCH_RUN_MODEL"]
+            self.write_state_parquet_atomic(batch_dir, rows)
         env.update(ov_env)
         master_log, log_mode = batch_dir / "batch_master.log", ("a" if resume else "w")
         if bg:
@@ -161,14 +171,16 @@ class BatchSchedulerTool(NightBatchRunsMixin, BaseCLITool):
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="[TOOL-DEVEX-04] Sequential AGY Batch Planner & Runner.")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    p_plan = sub.add_parser("plan"); p_plan.add_argument("--ids", required=True, type=str); p_plan.add_argument("--lot", default=None, type=int); p_plan.add_argument("--model", default=DEFAULT_AGY_MODEL, type=str); p_plan.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str); p_plan.add_argument("--runs", default=None, type=str)
-    p_run = sub.add_parser("run"); p_run.add_argument("--id", required=True, type=str); p_run.add_argument("--resume", action="store_true"); p_run.add_argument("--reinv", action="store_true"); p_run.add_argument("--bg", action="store_true"); p_run.add_argument("--model", default=None, type=str); p_run.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str)
+    p_plan = sub.add_parser("plan"); p_plan.add_argument("--ids", required=True, type=str); p_plan.add_argument("--lot", default=None, type=int); p_plan.add_argument("--model", default=None, type=str); p_plan.add_argument("--inv-model", default=None, type=str); p_plan.add_argument("--run-model", default=None, type=str); p_plan.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str); p_plan.add_argument("--runs", default=None, type=str)
+    p_run = sub.add_parser("run"); p_run.add_argument("--id", required=True, type=str); p_run.add_argument("--resume", action="store_true"); p_run.add_argument("--reinv", action="store_true"); p_run.add_argument("--bg", action="store_true"); p_run.add_argument("--model", default=None, type=str); p_run.add_argument("--inv-model", default=None, type=str); p_run.add_argument("--run-model", default=None, type=str); p_run.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str)
     p_upd = sub.add_parser("update-state"); p_upd.add_argument("--batch-dir", required=True, type=str); p_upd.add_argument("--seq", required=True, type=str); p_upd.add_argument("--status", required=True, choices=("PENDING", "RUNNING_INV", "RUNNING_RUN", "DONE", "FAILED")); p_upd.add_argument("--exit-code", default=None, type=int); p_upd.add_argument("--commit-sha", default=None, type=str)
     args, tool = parser.parse_args(argv), BatchSchedulerTool()
-    if args.cmd == "plan": tool.plan_batch(args.ids, lot_override=args.lot, model=args.model, runs_str=args.runs, effort=args.effort); return 0
-    if args.cmd == "run": return tool.run_batch(args.id, resume=args.resume, reinv=args.reinv, bg=args.bg, model=args.model, effort=args.effort)
+    if args.cmd == "plan": tool.plan_batch(args.ids, lot_override=args.lot, model=args.model, runs_str=args.runs, effort=args.effort, inv_model=args.inv_model, run_model=args.run_model); return 0
+    if args.cmd == "run": return tool.run_batch(args.id, resume=args.resume, reinv=args.reinv, bg=args.bg, model=args.model, effort=args.effort, inv_model=args.inv_model, run_model=args.run_model)
     tool.update_step_state(Path(args.batch_dir), args.seq, args.status, exit_code=args.exit_code, commit_sha=args.commit_sha)
     return 0
+
+__all__ = ["BATCH_STATE_SCHEMA", "BatchSchedulerTool", "DEFAULT_AGY_INV_MODEL", "DEFAULT_AGY_MODEL", "DEFAULT_AGY_RUN_MODEL", "STEP_LOG_FILES", "main"]
 
 
 if __name__ == "__main__":

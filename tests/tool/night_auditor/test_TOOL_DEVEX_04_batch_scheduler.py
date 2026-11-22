@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_batch_scheduler.py
-# VERSION ID: 07
+# VERSION ID: 08
 
 import os, subprocess, sys
 from pathlib import Path
@@ -11,7 +11,7 @@ import yaml
 from tests.base_test import BaseGeoETLTest
 from tests.tool.night_auditor.mixin_night_auditor import NightAuditorSuiteMixin
 from tools.agy_run import _is_mission_deliverable_ready, build_arg_parser, purge_custom_mission_brief, run_pty_session
-from tools.batch_scheduler import BATCH_STATE_SCHEMA, DEFAULT_AGY_MODEL, STEP_LOG_FILES, BatchSchedulerTool, main as batch_main
+from tools.batch_scheduler import BATCH_STATE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, STEP_LOG_FILES, BatchSchedulerTool, main as batch_main
 from tools.mixins.night_auditor import TARGET_RUNS_END_MARKER, TARGET_RUNS_START_MARKER
 
 
@@ -59,7 +59,9 @@ class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
         assert batch_dir.name.endswith("_lot8") and batch_dir.is_dir()
         assert (batch_dir / "batch_master.log").is_file() and (batch_dir / "batch_master.log").stat().st_size == 0
         plan_doc = yaml.safe_load((batch_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
-        assert plan_doc["lot"] == 8 and plan_doc["version"] == "1.58" and plan_doc["model"] == DEFAULT_AGY_MODEL and plan_doc["effort"] == "high"
+        assert plan_doc["lot"] == 8 and plan_doc["version"] == "1.58" and plan_doc["model"] == DEFAULT_AGY_MODEL == DEFAULT_AGY_INV_MODEL and plan_doc["effort"] == "high"
+        assert plan_doc["inv_model"] == DEFAULT_AGY_INV_MODEL == "gemini-4-neon-high" and plan_doc["run_model"] == DEFAULT_AGY_RUN_MODEL == "gemini-4-neon-medium"
+        assert plan_doc["inv_effort"] == "high" and plan_doc["run_effort"] == "medium"
         assert plan_doc["target_runs"] == [] and len(plan_doc["missions"]) == 2
         assert plan_doc["missions"][0]["step_dir"] == "01__11_audit_resilience_memoire_duckdb_et_concurrence"
         assert plan_doc["missions"][1]["step_dir"] == "02__02_audit_performance_run_et_telemetrie"
@@ -76,6 +78,7 @@ class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
         assert tbl.schema.equals(BATCH_STATE_SCHEMA)
         rows = tbl.to_pylist()
         assert [r["seq"] for r in rows] == ["01", "02"] and all(r["status"] == "PENDING" for r in rows)
+        assert all(r["inv_model"] == "gemini-4-neon-high" and r["run_model"] == "gemini-4-neon-medium" for r in rows)
 
         tool.update_step_state(batch_dir, "01", "RUNNING_INV")
         r01 = pq.read_table(state_p).to_pylist()[0]
@@ -109,9 +112,11 @@ class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
         script_txt = script_p.read_text(encoding="utf-8")
         assert "trap '' HUP PIPE" in script_txt and "unset MAKEFLAGS MFLAGS" in script_txt and "[SKIP DONE]" in script_txt
         assert f'BATCH_DIR="data/batches/{batch_dir.name}"' in script_txt and "/datadisk" not in script_txt
-        assert 'BATCH_MODEL="${BATCH_MODEL:-gemini-4-argon-high}"' in script_txt and 'BATCH_EFFORT="${BATCH_EFFORT:-high}"' in script_txt
-        assert 'env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0 model="${BATCH_MODEL}" effort="${BATCH_EFFORT}"' in script_txt
-        assert 'env -u MAKEFLAGS -u MFLAGS make agy-run bg=0 model="${BATCH_MODEL}" effort="${BATCH_EFFORT}"' in script_txt
+        assert 'BATCH_INV_MODEL="${BATCH_INV_MODEL:-${BATCH_MODEL:-gemini-4-neon-high}}"' in script_txt
+        assert 'BATCH_RUN_MODEL="${BATCH_RUN_MODEL:-${BATCH_MODEL:-gemini-4-neon-medium}}"' in script_txt
+        assert 'BATCH_EFFORT="${BATCH_EFFORT:-}"' in script_txt
+        assert 'env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0 inv_model="${BATCH_INV_MODEL}" model="${BATCH_INV_MODEL}" effort="${BATCH_EFFORT}"' in script_txt
+        assert 'env -u MAKEFLAGS -u MFLAGS make agy-run bg=0 run_model="${BATCH_RUN_MODEL}" model="${BATCH_RUN_MODEL}" effort="${BATCH_EFFORT}"' in script_txt
         assert "pkill -P $$ 2>/dev/null || true" in script_txt and "git reset" not in script_txt
 
         r_uccle = sim_root / "data/runs/ISO_20261120T092826_2026-10-21.0_uccle_churchill_uccle_churchill"
@@ -124,27 +129,34 @@ class TestToolDevex04BatchScheduler(NightAuditorSuiteMixin, BaseGeoETLTest):
         m11_orig = m11.read_text(encoding="utf-8")
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool), patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             assert batch_main(["plan", "--ids", "11", "--lot", "9", "--model", "claude-sonnet-5-5", "--effort", "xhigh", "--runs", f"{r_uccle.name},data/runs/{r_bru.name}"]) == 0
+            assert batch_main(["plan", "--ids", "11", "--lot", "10", "--inv-model", "neon-xhigh", "--run-model", "argon-medium"]) == 0
         lot9_dir = next((sim_root / "data/batches").glob("ISO_*_lot9"))
         lot9_plan = yaml.safe_load((lot9_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
-        assert lot9_plan["model"] == "claude-sonnet-5-5" and lot9_plan["effort"] == "xhigh"
+        assert lot9_plan["model"] == "claude-sonnet-5-5" and lot9_plan["inv_model"] == "claude-sonnet-5-5" and lot9_plan["run_model"] == "claude-sonnet-5-5" and lot9_plan["effort"] == "xhigh"
         assert [r["toi"] for r in lot9_plan["target_runs"]] == ["uccle_churchill", "brussels"]
         lot9_draft = (lot9_dir / "01__11_audit_resilience_memoire_duckdb_et_concurrence/draft.md").read_text(encoding="utf-8")
         assert 'make activate aliases="0-100" release=2026-10-21.0 dataset=uccle_churchill toi=uccle_churchill && make etl' in lot9_draft
         assert f"compare={r_uccle.name}" in lot9_draft and f"compare={r_bru.name}" in lot9_draft and m11.read_text(encoding="utf-8") == m11_orig
         lot9_sh = (lot9_dir / "run_batch.sh").read_text(encoding="utf-8")
-        assert 'BATCH_MODEL="${BATCH_MODEL:-claude-sonnet-5-5}"' in lot9_sh and 'BATCH_EFFORT="${BATCH_EFFORT:-xhigh}"' in lot9_sh
+        assert 'BATCH_INV_MODEL="${BATCH_INV_MODEL:-${BATCH_MODEL:-claude-sonnet-5-5}}"' in lot9_sh and 'BATCH_EFFORT="${BATCH_EFFORT:-xhigh}"' in lot9_sh
+        lot10_dir = next((sim_root / "data/batches").glob("ISO_*_lot10"))
+        lot10_plan = yaml.safe_load((lot10_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
+        assert lot10_plan["inv_model"] == "gemini-4-neon-xhigh" and lot10_plan["run_model"] == "gemini-4-argon-medium"
 
         repo_root = Path(__file__).resolve().parents[3]
         mk_txt = (repo_root / "makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
+        assert '$(if $(inv_model),--inv-model "$(inv_model)",)' in mk_txt and '$(if $(run_model),--run-model "$(run_model)",)' in mk_txt
         assert '$(if $(model),--model "$(model)",)' in mk_txt and '$(if $(effort),--effort "$(effort)",)' in mk_txt
         assert '$(if $(model),BATCH_MODEL="$(model)",)' in mk_txt and '$(if $(effort),BATCH_EFFORT="$(effort)",)' in mk_txt
         st_res = subprocess.run(["make", "--no-print-directory", "batch-status", f"id={batch_dir.as_posix()}"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         assert "⚪ [BATCH STATUS]" in st_res.stdout and "abc1234" in st_res.stdout and "| SEQ | ID | SLUG" in st_res.stdout
 
-        script_p.write_text("#!/usr/bin/env bash\necho \"RESUMED=$BATCH_RESUME REINV=$BATCH_REINV MODEL=$BATCH_MODEL EFFORT=$BATCH_EFFORT\"\n", encoding="utf-8")
+        script_p.write_text("#!/usr/bin/env bash\necho \"RESUMED=$BATCH_RESUME REINV=$BATCH_REINV INV=$BATCH_INV_MODEL RUN=$BATCH_RUN_MODEL MODEL=$BATCH_MODEL EFFORT=$BATCH_EFFORT\"\n", encoding="utf-8")
         os.chmod(script_p, 0o755)
         rc = tool.run_batch(batch_dir.name, resume=True, reinv=False, bg=False, model="claude-opus-5-5-medium")
-        assert rc == 0 and "RESUMED=1 REINV=0 MODEL=claude-opus-5-5-medium EFFORT=medium" in (batch_dir / "batch_master.log").read_text(encoding="utf-8")
+        assert rc == 0 and "RESUMED=1 REINV=0 INV=claude-opus-5-5-medium RUN=claude-opus-5-5-medium MODEL=claude-opus-5-5-medium EFFORT=medium" in (batch_dir / "batch_master.log").read_text(encoding="utf-8")
+        rc2 = tool.run_batch(batch_dir.name, resume=True, reinv=False, bg=False, inv_model="argon-high", run_model="neon-low")
+        assert rc2 == 0 and pq.read_table(state_p).to_pylist()[1]["inv_model"] == "gemini-4-argon-high" and pq.read_table(state_p).to_pylist()[1]["run_model"] == "gemini-4-neon-low"
 
         p_init = sim_root / "docs/v1.58/prompt_initio.txt"
         p_init.write_text(

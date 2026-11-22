@@ -1,12 +1,14 @@
 # tools/mixins/night_auditor/mixin_night_contract.py
-# VERSION ID: 02
+# VERSION ID: 03
 
 from pathlib import Path
 import re
 from typing import Any, Dict, Optional
 import yaml
 
-DEFAULT_AGY_MODEL = "gemini-4-argon-high"
+DEFAULT_AGY_INV_MODEL = "gemini-4-neon-high"
+DEFAULT_AGY_RUN_MODEL = "gemini-4-neon-medium"
+DEFAULT_AGY_MODEL = DEFAULT_AGY_INV_MODEL
 DEFAULT_AGY_EFFORT = "high"
 VALID_EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_MISSIONS_DIR = Path("config/nights_missions")

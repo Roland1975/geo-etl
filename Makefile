@@ -1,7 +1,9 @@
 # Makefile
-# VERSION ID: 35
+# VERSION ID: 36
 
 tree ?= 0
+DEFAULT_AGY_INV_MODEL ?= gemini-4-neon-high
+DEFAULT_AGY_RUN_MODEL ?= gemini-4-neon-medium
 
 DOCKER_ENV := $(wildcard /.dockerenv)
 

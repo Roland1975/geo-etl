@@ -1,5 +1,5 @@
 # tools/mixins/night_auditor/mixin_night_cli_runner.py
-# VERSION ID: 03
+# VERSION ID: 04
 
 from datetime import datetime
 import logging
@@ -42,12 +42,12 @@ class NightCliRunnerMixin:
             if prompt.strip().startswith("/NIGHT_AUDIT")
             else f"/NIGHT_AUDIT {prompt.strip()}"
         )
+        has_sfx = model.rsplit("-", 1)[-1].lower() in VALID_EFFORT_LEVELS
         cmd = [
             cls._resolve_agy_binary(),
             "--disable-slash-commands",
             "--dangerously-skip-permissions",
-            "--effort",
-            eff,
+            *(["--effort", eff] if not has_sfx else []),
             "--model",
             model,
         ]

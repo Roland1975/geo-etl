@@ -1,5 +1,5 @@
 # tests/tool/night_auditor/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py
-# VERSION ID: 21
+# VERSION ID: 22
 
 import io, os, pty, signal, subprocess, sys, time
 from pathlib import Path
@@ -11,10 +11,10 @@ from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
 from tests.tool.night_auditor.mixin_night_auditor import NightAuditorSuiteMixin
 from tools.agy_run import (
-    DEFAULT_AGY_MODEL as AGY_RUN_DEFAULT_MODEL, DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT,
+    DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL as AGY_RUN_DEFAULT_MODEL, DEFAULT_AGY_RUN_MODEL, DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT,
     _emit_dual, _is_mission_deliverable_ready, _read_until_prompt_ready, build_consolidated_prompt,
     clean_ansi, detect_latest_version, extract_clean_turn_lines, install_sighup_shield,
-    resolve_idle_timeout, resolve_max_timeout, resolve_model_and_effort, run_pty_session,
+    resolve_idle_timeout, resolve_max_timeout, resolve_model_and_effort, resolve_phase_models, run_pty_session,
 )
 from tools.mixins.night_auditor.mixin_night_pty_filter import NightPtyFilterMixin
 from tools.night_auditor import DEFAULT_AGY_MODEL, DEFAULT_MISSIONS_DIR, load_night_missions_contract
@@ -34,7 +34,7 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
         assert expected_files.issubset({p.name for p in DEFAULT_MISSIONS_DIR.glob("*.yaml")})
         contract = load_night_missions_contract()
         defs = contract["defaults"]
-        assert defs["model"] == DEFAULT_AGY_MODEL and defs["effort"] == "high"
+        assert defs["model"] == DEFAULT_AGY_MODEL == "gemini-4-neon-high" and defs["inv_model"] == "gemini-4-neon-high" and defs["run_model"] == "gemini-4-neon-medium" and defs["effort"] == "high"
         assert defs["pty_idle_timeout_sec"] == 1800.0 and defs["pty_max_timeout_sec"] == 14400.0 and defs["pty_max_auto_continuations"] == 3
         assert set(contract["missions"].keys()) == {"mission_1", "mission_2", "mission_3", "mission_4", "inbox"}
         for m_id, m_cfg in contract["missions"].items():
@@ -49,11 +49,13 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
         devex_mk = Path("makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
         root_mk = Path("Makefile").read_text(encoding="utf-8")
         assert "agy-inv:" in devex_mk and "agy-run:" in devex_mk and "--timeout" in devex_mk and "--idle-timeout" in devex_mk
-        assert "agy-inv:" not in root_mk and "agy-run:" not in root_mk
-        assert AGY_RUN_DEFAULT_MODEL == "gemini-4-argon-high"
+        assert "agy-inv:" not in root_mk and "agy-run:" not in root_mk and "DEFAULT_AGY_INV_MODEL ?= gemini-4-neon-high" in root_mk and "DEFAULT_AGY_RUN_MODEL ?= gemini-4-neon-medium" in root_mk
+        assert AGY_RUN_DEFAULT_MODEL == DEFAULT_AGY_INV_MODEL == "gemini-4-neon-high" and DEFAULT_AGY_RUN_MODEL == "gemini-4-neon-medium"
         assert DEFAULT_IDLE_TIMEOUT == 1800.0 and DEFAULT_MAX_TIMEOUT == 14400.0
-        assert resolve_model_and_effort() == ("gemini-4-argon-high", "high")
+        assert resolve_model_and_effort() == ("gemini-4-neon-high", "high")
         assert resolve_model_and_effort("gemini-4-argon-medium") == ("gemini-4-argon-medium", "medium")
+        assert resolve_model_and_effort("argon-high") == ("gemini-4-argon-high", "high") and resolve_model_and_effort("neon-xhigh") == ("gemini-4-neon-xhigh", "xhigh")
+        assert resolve_phase_models() == ("gemini-4-neon-high", "high", "gemini-4-neon-medium", "medium")
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("AGY_TIMEOUT", None); os.environ.pop("AGY_IDLE_TIMEOUT", None)
             assert resolve_max_timeout() == 14400.0 and resolve_max_timeout(5400.0) == 5400.0
@@ -62,7 +64,7 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
             assert resolve_max_timeout() == 10800.0 and resolve_max_timeout(1800.0) == 1800.0
             assert resolve_idle_timeout() == 1200.0 and resolve_idle_timeout(450.0) == 450.0
         help_res = subprocess.run([sys.executable, "tools/agy_run.py", "--help"], capture_output=True, text=True, check=True)
-        assert "make agy-inv" in help_res.stdout and "gemini-4-argon-high" in help_res.stdout and "--idle-timeout" in help_res.stdout
+        assert "make agy-inv" in help_res.stdout and "gemini-4-neon-high" in help_res.stdout and "gemini-4-neon-medium" in help_res.stdout and "--inv-model" in help_res.stdout and "--run-model" in help_res.stdout and "--idle-timeout" in help_res.stdout
         ver = detect_latest_version(Path("docs"))
         assert not ver.startswith("v") and "." in ver
         assert clean_ansi("\x1bP>|xterm.js(6.1.0-beta.304)\x1b\\\x1b[?1;2c\x1b[32mOK\x1b[0m\r\n") == "OK\n"
@@ -177,12 +179,12 @@ class TestToolDevex04SsotAndFractalLimits(NightAuditorSuiteMixin, BaseGeoETLTest
         with patch.object(sys.stdout, "write", side_effect=OSError(5, "Input/output error")):
             _emit_dual(buf_log, "resilient line\n", buf_raw)
         assert buf_log.getvalue() == "resilient line\n" and buf_raw.getvalue() == "resilient line\n"
-        inv_bg = subprocess.run(["make", "-n", "agy-inv", "om=lot10a_test", "draft=tmp/draft.md", "bg=1"], capture_output=True, text=True, check=True).stdout
-        assert 'nohup python3 tools/agy_run.py inv --om "lot10a_test" --draft-file "tmp/draft.md"' in inv_bg and "</dev/null >/dev/null 2>&1 &" in inv_bg
+        inv_bg = subprocess.run(["make", "-n", "agy-inv", "om=lot10a_test", "draft=tmp/draft.md", "bg=1", "inv_model=argon-high"], capture_output=True, text=True, check=True).stdout
+        assert 'nohup python3 tools/agy_run.py inv --om "lot10a_test" --draft-file "tmp/draft.md" --inv-model "argon-high"' in inv_bg and "</dev/null >/dev/null 2>&1 &" in inv_bg
         inv_fg = subprocess.run(["make", "-n", "agy-inv", "om=lot10a_test", "draft=tmp/draft.md"], capture_output=True, text=True, check=True).stdout
         assert "nohup" not in inv_fg and 'python3 tools/agy_run.py inv --om "lot10a_test" --draft-file "tmp/draft.md"' in inv_fg
-        run_bg = subprocess.run(["make", "-n", "agy-run", "om=lot10a_test", "bg=1"], capture_output=True, text=True, check=True).stdout
-        assert 'nohup python3 tools/agy_run.py run --om "lot10a_test"' in run_bg and "tmp/agy_logs/agy_active.pid" in run_bg
+        run_bg = subprocess.run(["make", "-n", "agy-run", "om=lot10a_test", "bg=1", "run_model=argon-medium"], capture_output=True, text=True, check=True).stdout
+        assert 'nohup python3 tools/agy_run.py run --om "lot10a_test" --run-model "argon-medium"' in run_bg and "tmp/agy_logs/agy_active.pid" in run_bg
         run_fg = subprocess.run(["make", "-n", "agy-run", "om=lot10a_test"], capture_output=True, text=True, check=True).stdout
         assert "nohup" not in run_fg and 'python3 tools/agy_run.py run --om "lot10a_test"' in run_fg
         tail_n = subprocess.run(["make", "-n", "agy-tail"], capture_output=True, text=True, check=True).stdout

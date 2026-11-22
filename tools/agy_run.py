@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # tools/agy_run.py
-# VERSION ID: 16
+# VERSION ID: 17
 """Non-interactive PTY runner for Antigravity CLI (`agy --dangerously-skip-permissions`)."""
 
 import argparse, fcntl, os, pty, re, select, signal, struct, subprocess, sys, termios, time
@@ -10,7 +10,7 @@ from typing import IO, List, Optional, Set, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from tools.export_codebase import sync_repo_tree
-from tools.mixins.night_auditor.mixin_night_contract import DEFAULT_AGY_EFFORT, DEFAULT_AGY_MODEL, VALID_EFFORT_LEVELS, _CUSTOM_BRIEF_RE, NightContractMixin
+from tools.mixins.night_auditor.mixin_night_contract import DEFAULT_AGY_EFFORT, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, _CUSTOM_BRIEF_RE, NightContractMixin
 from tools.mixins.night_auditor.mixin_night_pty_filter import NightPtyFilterMixin
 from tools.mixins.night_auditor.mixin_night_settings import NightSettingsMixin
 
@@ -18,7 +18,7 @@ DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT, MAX_AUTO_CONTINUATIONS = 1800.0, 1440
 _VER_DIR_RE, _MODEL_ACTIVITY_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$"), re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Checked|Generating|Working)\b|esc to cancel")
 clean_ansi, extract_clean_turn_lines = NightPtyFilterMixin.clean_ansi, NightPtyFilterMixin.extract_clean_turn_lines
 purge_custom_mission_brief, build_consolidated_prompt, _is_mission_deliverable_ready = NightContractMixin.purge_custom_mission_brief, NightContractMixin.build_consolidated_prompt, NightContractMixin._is_mission_deliverable_ready
-resolve_model_and_effort, resolve_agy_bin = NightSettingsMixin.resolve_model_and_effort, NightSettingsMixin._resolve_agy_binary
+resolve_model_and_effort, resolve_phase_models, resolve_agy_bin = NightSettingsMixin.resolve_model_and_effort, NightSettingsMixin.resolve_phase_models, NightSettingsMixin._resolve_agy_binary
 
 def install_sighup_shield() -> None:
     if hasattr(signal, "SIGHUP"): signal.signal(signal.SIGHUP, signal.SIG_IGN)
@@ -98,11 +98,12 @@ def _capture_and_close_usage(master_fd: int, proc: subprocess.Popen[bytes], idle
         _write_all(master_fd, b"\x1b"); _read_until_prompt_ready(master_fd, proc, idle_timeout, max_timeout, raw_handle=raw_handle, wait_full_silence=True, settle_silence=0.8)
     return raw_usage.strip()
 
-def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, root_dir: Path = Path("."), agy_cmd: Optional[List[str]] = None, idle_timeout: Optional[float] = None, max_timeout: Optional[float] = None, model: str = DEFAULT_AGY_MODEL, effort: Optional[str] = None, log_file: Optional[Path] = None, raw_log_file: Optional[Path] = None) -> Path:
+def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, root_dir: Path = Path("."), agy_cmd: Optional[List[str]] = None, idle_timeout: Optional[float] = None, max_timeout: Optional[float] = None, model: Optional[str] = None, effort: Optional[str] = None, log_file: Optional[Path] = None, raw_log_file: Optional[Path] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None) -> Path:
     install_sighup_shield(); clean_slug = om_slug.strip()
     if not clean_slug: raise ValueError("[TOOL-DEVEX-04] --om slug must not be empty.")
     eff_idle, eff_max = resolve_idle_timeout(idle_timeout), resolve_max_timeout(max_timeout)
-    resolved_model, resolved_effort = resolve_model_and_effort(model, effort)
+    c_inv_m, c_inv_e, c_run_m, c_run_e = resolve_phase_models(model=model, inv_model=inv_model, run_model=run_model, effort=effort)
+    resolved_model, resolved_effort = (c_inv_m, c_inv_e) if mode == "inv" else (c_run_m, c_run_e)
     version = detect_latest_version(root_dir / "docs")
     if mode == "inv": purge_custom_mission_brief(root_dir / f"docs/v{version}/prompt_initio.txt")
     session_start_epoch = time.time(); sync_repo_tree(root_dir=root_dir, version=version)
@@ -118,7 +119,8 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     prompt_text = build_consolidated_prompt(mode, version, clean_slug, log_rel, draft_file=draft_file, prompts_dir=root_dir / "docs/prompts")
     start_wall, master_fd, slave_fd = time.monotonic(), *pty.openpty()
     fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 200, 220, 0, 0))
-    cmd = agy_cmd if agy_cmd is not None else [resolve_agy_bin(), "--dangerously-skip-permissions", "--model", resolved_model, "--effort", resolved_effort]
+    has_sfx = resolved_model.rsplit("-", 1)[-1].lower() in VALID_EFFORT_LEVELS
+    cmd = agy_cmd if agy_cmd is not None else [resolve_agy_bin(), "--dangerously-skip-permissions", "--model", resolved_model, *(["--effort", resolved_effort] if not has_sfx else [])]
     proc = subprocess.Popen(cmd, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, cwd=str(root_dir), close_fds=True, start_new_session=True)
     os.close(slave_fd)
     try:
@@ -149,13 +151,15 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     return log_path
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    epilog = "Examples:\n  make agy-inv om=om6 draft=tmp/draft_om6.md [bg=1] [model=gemini-4-argon-high] [timeout=14400] [idle_timeout=1800]\n  make agy-run om=om6 [bg=1] [model=gemini-4-argon-high] [timeout=14400] [idle_timeout=1800]\n  make agy-tail\n  make agy-stop\n"
+    epilog = "Examples:\n  make agy-inv om=om6 draft=tmp/draft_om6.md [bg=1] [inv_model=gemini-4-neon-high] [model=...] [timeout=14400] [idle_timeout=1800]\n  make agy-run om=om6 [bg=1] [run_model=gemini-4-neon-medium] [model=...] [timeout=14400] [idle_timeout=1800]\n  make agy-tail\n  make agy-stop\n"
     parser = argparse.ArgumentParser(description="Non-interactive PTY runner for Antigravity CLI (inv / run workflows).", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=epilog)
     parser.add_argument("mode", choices=("inv", "run"), help="Workflow phase: 'inv' or 'run'.")
     parser.add_argument("--om", required=True, type=str, help="Short mission identifier (e.g. om6, om_tool_agy).")
     parser.add_argument("--draft-file", default=None, type=str, help="Path to draft file (required when mode='inv').")
-    parser.add_argument("--model", default=DEFAULT_AGY_MODEL, type=str, help="AGY model (default: gemini-4-argon-high).")
-    parser.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), help="Reasoning effort override.")
+    parser.add_argument("--model", default=None, type=str, help="AGY model shortcut override (inv default: gemini-4-neon-high, run default: gemini-4-neon-medium).")
+    parser.add_argument("--inv-model", default=None, type=str, help="AGY model override for 'inv' phase (default: gemini-4-neon-high).")
+    parser.add_argument("--run-model", default=None, type=str, help="AGY model override for 'run' phase (default: gemini-4-neon-medium).")
+    parser.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), help="Reasoning effort override (optional, auto-deduced from model suffix).")
     parser.add_argument("--timeout", default=None, type=float, help="Global safety timeout in seconds (overrides AGY_TIMEOUT, default: 14400.0).")
     parser.add_argument("--idle-timeout", default=None, type=float, help="Inactivity timeout in seconds (overrides AGY_IDLE_TIMEOUT, default: 1800.0).")
     parser.add_argument("--log-file", default=None, type=str, help="Custom thinking log file path override.")
@@ -164,10 +168,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[List[str]] = None) -> int:
     install_sighup_shield(); args = build_arg_parser().parse_args(argv)
-    run_pty_session(args.mode, args.om, Path(args.draft_file) if args.draft_file else None, idle_timeout=args.idle_timeout, max_timeout=args.timeout, model=args.model, effort=args.effort, log_file=Path(args.log_file) if args.log_file else None, raw_log_file=Path(args.raw_log_file) if args.raw_log_file else None)
+    run_pty_session(args.mode, args.om, Path(args.draft_file) if args.draft_file else None, idle_timeout=args.idle_timeout, max_timeout=args.timeout, model=args.model, effort=args.effort, log_file=Path(args.log_file) if args.log_file else None, raw_log_file=Path(args.raw_log_file) if args.raw_log_file else None, inv_model=args.inv_model, run_model=args.run_model)
     return 0
 
-__all__ = ["DEFAULT_AGY_MODEL", "DEFAULT_AGY_EFFORT", "DEFAULT_IDLE_TIMEOUT", "DEFAULT_MAX_TIMEOUT", "VALID_EFFORT_LEVELS", "_CUSTOM_BRIEF_RE", "_emit_dual", "_is_mission_deliverable_ready", "_read_until_prompt_ready", "build_arg_parser", "build_consolidated_prompt", "clean_ansi", "detect_latest_version", "extract_clean_turn_lines", "install_sighup_shield", "main", "purge_custom_mission_brief", "resolve_agy_bin", "resolve_idle_timeout", "resolve_max_timeout", "resolve_model_and_effort", "run_pty_session"]
+__all__ = ["DEFAULT_AGY_INV_MODEL", "DEFAULT_AGY_RUN_MODEL", "DEFAULT_AGY_MODEL", "DEFAULT_AGY_EFFORT", "DEFAULT_IDLE_TIMEOUT", "DEFAULT_MAX_TIMEOUT", "VALID_EFFORT_LEVELS", "_CUSTOM_BRIEF_RE", "_emit_dual", "_is_mission_deliverable_ready", "_read_until_prompt_ready", "build_arg_parser", "build_consolidated_prompt", "clean_ansi", "detect_latest_version", "extract_clean_turn_lines", "install_sighup_shield", "main", "purge_custom_mission_brief", "resolve_agy_bin", "resolve_idle_timeout", "resolve_max_timeout", "resolve_model_and_effort", "resolve_phase_models", "run_pty_session"]
 
 if __name__ == "__main__":
     sys.exit(main())
