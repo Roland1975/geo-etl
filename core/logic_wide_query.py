@@ -34,10 +34,12 @@ class WideTableQueryEngine(BaseProcessor):
             if cell <= 0:
                 raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid H3 cell identifier: '{cell}'")
             return cell
-        clean = str(cell).strip().lower().removeprefix("0x")
+        raw = str(cell).strip().lower()
+        has_hex_prefix = raw.startswith("0x")
+        clean = raw.removeprefix("0x")
         if not clean or not all(ch in "0123456789abcdef" for ch in clean):
             raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid H3 cell identifier: '{cell}'")
-        val = int(clean) if clean.isdigit() else int(clean, 16)
+        val = int(clean, 16) if (has_hex_prefix or not clean.isdigit() or len(clean) == 15) else int(clean)
         if val <= 0:
             raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid H3 cell identifier: '{cell}'")
         return val
@@ -82,10 +84,16 @@ class WideTableQueryEngine(BaseProcessor):
         valid_modes = {str(p["mode"]) for p in load_valhalla_routing_profiles_csv(self.config)}
         if clean_mode not in valid_modes:
             raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid costing mode: '{costing}'")
-        if int(contour) <= 0:
+        if isinstance(contour, bool):
+            raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid isochrone contour: '{contour}'")
+        try:
+            contour_int = int(contour)
+        except (TypeError, ValueError) as err:
+            raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid isochrone contour: '{contour}'") from err
+        if contour_int <= 0:
             raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid isochrone contour: '{contour}'")
         where_bool = self._compile_boolean_where(boolean_filters, table_alias="w")
-        max_sec = int(contour) * 60
+        max_sec = contour_int * 60
         sql = (
             f"WITH reachable AS (SELECT DISTINCT target_res12 FROM {tt_edges_expr} "
             f"WHERE origin_res12 = {orig_int} AND mode = '{clean_mode}' AND travel_time_sec <= {max_sec}) "
@@ -102,9 +110,28 @@ class WideTableQueryEngine(BaseProcessor):
         target_res: Optional[int] = None,
     ) -> pa.Table:
         cols = self.get_relation_columns(wide_table_expr)
-        res = int(target_res) if target_res is not None else (12 if "h3_res12" in cols else 9)
+        if target_res is not None:
+            if isinstance(target_res, bool):
+                raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid target_res: '{target_res}'")
+            try:
+                res = int(target_res)
+            except (TypeError, ValueError) as err:
+                raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid target_res: '{target_res}'") from err
+            if not (0 <= res <= 15):
+                raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid target_res (must be 0..15): '{target_res}'")
+        else:
+            res = 12 if "h3_res12" in cols else 9
         res_col = f"h3_res{res}"
-        join_col = res_col if res_col in cols else ("h3_res12" if "h3_res12" in cols else "h3_res9")
+        if res_col in cols:
+            filter_expr = f"w.{res_col}"
+        elif "h3_res12" in cols and res < 12:
+            filter_expr = f"h3_to_parent_macro(w.h3_res12, {res})"
+        elif "h3_res9" in cols and res < 9:
+            filter_expr = f"h3_to_parent_macro(w.h3_res9, {res})"
+        else:
+            raise ValueError(
+                f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Cannot resolve H3 resolution {res} from columns {sorted(cols)}"
+            )
         if isinstance(polygon_wkt_or_bbox, str):
             wkt = polygon_wkt_or_bbox.strip()
             if not wkt:
@@ -116,7 +143,10 @@ class WideTableQueryEngine(BaseProcessor):
                 raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid polygon WKT: '{polygon_wkt_or_bbox}'") from err
             wkb_bytes = bytes(geom_row[0]) if geom_row and geom_row[0] is not None else None
         else:
-            coords = [float(x) for x in polygon_wkt_or_bbox]
+            try:
+                coords = [float(x) for x in polygon_wkt_or_bbox]
+            except (TypeError, ValueError) as err:
+                raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid BBOX coordinates: {polygon_wkt_or_bbox}") from err
             if len(coords) != 4 or coords[0] >= coords[2] or coords[1] >= coords[3]:
                 raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid BBOX coordinates: {polygon_wkt_or_bbox}")
             min_lon, min_lat, max_lon, max_lat = coords
@@ -126,8 +156,8 @@ class WideTableQueryEngine(BaseProcessor):
             return self.conn.execute(f"SELECT * FROM {wide_table_expr} WHERE 1=0").to_arrow_table()
         where_bool = self._compile_boolean_where(boolean_filters, table_alias="w")
         cells_sql = ", ".join(str(c) for c in target_cells)
-        order_col = "h3_res12" if "h3_res12" in cols else join_col
+        order_col = "h3_res12" if "h3_res12" in cols else ("h3_res9" if "h3_res9" in cols else res_col)
         return self.conn.execute(
             f"SELECT w.* FROM {wide_table_expr} w "
-            f"WHERE w.{join_col} IN ({cells_sql}) AND ({where_bool}) ORDER BY w.{order_col} ASC"
+            f"WHERE {filter_expr} IN ({cells_sql}) AND ({where_bool}) ORDER BY w.{order_col} ASC"
         ).to_arrow_table()

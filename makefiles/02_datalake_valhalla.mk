@@ -6,10 +6,7 @@ fetch-overture:
 	@echo "=================================================="
 	@echo "🌍 FETCHING OVERTURE MAPS DATA..."
 	@echo "=================================================="
-	@CMD="python tools/fetch_overture.py"; \
-	if [ -n "$(dataset)" ]; then CMD="$$CMD --dataset \"$(dataset)\""; fi; \
-	if [ -n "$(lean)" ]; then CMD="$$CMD --lean"; fi; \
-	if [ -n "$(all)" ]; then CMD="$$CMD --all"; fi; \
+	@CMD="python tools/fetch_overture.py$(if $(dataset), --dataset \"$(dataset)\",)$(if $(filter 1 true TRUE yes,$(lean)), --lean,)$(if $(filter 1 true TRUE yes,$(all)), --all,)"; \
 	$(EXEC_SH) "$$CMD"
 	@echo "✅ Overture data fetched successfully."
 
@@ -38,9 +35,7 @@ infra-migrate:
 	@echo "=================================================="
 	@echo "🔄 MIGRATING INFRA DISK LAYOUT TO data/infra/ (infra_v2) [REG-VAL-11]..."
 	@echo "=================================================="
-	@CMD="python tools/migrate_infra_layout.py"; \
-	if [ -n "$(dry_run)" ]; then CMD="$$CMD --dry-run"; fi; \
-	if [ -n "$(rollback)" ]; then CMD="$$CMD --rollback"; fi; \
+	@CMD="python tools/migrate_infra_layout.py$(if $(filter 1 true TRUE yes,$(dry_run)), --dry-run,)$(if $(filter 1 true TRUE yes,$(rollback)), --rollback,)"; \
 	$(EXEC_SH) "$$CMD"
 	@echo "✅ Infra disk layout operation completed."
 
@@ -48,8 +43,7 @@ prune-valhalla-cache:
 	@echo "=================================================="
 	@echo "🧹 PRUNING OBSOLETE VALHALLA PARQUET CACHE [REG-VAL-11]..."
 	@echo "=================================================="
-	@CMD="python tools/build_transit_baseline.py --prune-valhalla-cache"; \
-	if [ -n "$(all)" ]; then CMD="$$CMD --prune-all"; fi; \
+	@CMD="python tools/build_transit_baseline.py --prune-valhalla-cache$(if $(filter 1 true TRUE yes,$(all)), --prune-all,)"; \
 	$(EXEC_SH) "$$CMD"
 	@echo "✅ Valhalla Parquet cache pruned."
 

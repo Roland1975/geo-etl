@@ -120,12 +120,15 @@ class SqlProbeTool(BaseCLITool):
     @staticmethod
     def _inspect_plan_nodes(nodes: List[Dict[str, Any]], label: str, ops: List[str], violations: List[str]) -> None:
         for node in nodes:
-            name = str(node.get("name", "")).strip()
-            if name:
+            name = str(node.get("name") or node.get("operator_type") or node.get("operator_name") or "").strip()
+            if name and name != "EXPLAIN_ANALYZE":
                 ops.append(name)
             children = node.get("children", [])
             if name in ("CROSS_PRODUCT", "NESTED_LOOP_JOIN", "BLOCKWISE_NL_JOIN") and isinstance(children, list) and len(children) == 2:
-                cards = [int(str(c.get("extra_info", {}).get("Estimated Cardinality", "0")).split()[0] or 0) for c in children if isinstance(c, dict) and str(c.get("extra_info", {}).get("Estimated Cardinality", "0")).split()[0].isdigit()]
+                cards = [
+                    int(c["operator_cardinality"]) if isinstance(c.get("operator_cardinality"), int) else int(str(c.get("extra_info", {}).get("Estimated Cardinality", "0")).split()[0])
+                    for c in children if isinstance(c, dict) and (isinstance(c.get("operator_cardinality"), int) or str(c.get("extra_info", {}).get("Estimated Cardinality", "0")).split()[0].isdigit())
+                ]
                 if name == "CROSS_PRODUCT":
                     blob = json.dumps(node)
                     if not ((cards and min(cards) <= 64) or "COLUMN_DATA_SCAN" in blob or "is_rare_grp" in blob or "is_dense_grp" in blob):
@@ -136,11 +139,15 @@ class SqlProbeTool(BaseCLITool):
                 SqlProbeTool._inspect_plan_nodes([c for c in children if isinstance(c, dict)], label, ops, violations)
 
     def probe_sql_explain(self, stage_id: str = "route_valhalla_sparse_res11", sql_path: Optional[Path] = None, run_override: Optional[str] = None, sample_blocks: int = 0, analyze: bool = False) -> Tuple[List[str], List[str]]:
+        if sample_blocks < 0:
+            raise ValueError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] sample_blocks must be >= 0, got {sample_blocks}.")
         if sql_path is not None and not sql_path.is_file():
             raise FileNotFoundError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] SQL file not found: '{sql_path.as_posix()}'.")
         try:
             run_dir: Optional[Path] = InspectCapsuleTool(root_dir=self.root_dir, config=self.config).resolve_run_dir(run_override)
-        except FileNotFoundError:
+        except FileNotFoundError as exc:
+            if run_override and run_override.strip():
+                raise FileNotFoundError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] Time Capsule run directory not found: '{run_override}'.") from exc
             run_dir = None
         stage_sql_dir = sql_path.parent if sql_path is not None else (self.root_dir / "core/sql" / stage_id)
         all_scripts = sorted(stage_sql_dir.glob("*.sql")) if stage_sql_dir.is_dir() else ([sql_path] if sql_path else [])
@@ -162,8 +169,9 @@ class SqlProbeTool(BaseCLITool):
                         ops: List[str] = []
                         for _, plan_json_str in conn.execute(f"{exp_kw} {stmt}").fetchall():
                             parsed = json.loads(plan_json_str)
-                            if isinstance(parsed, list):
-                                self._inspect_plan_nodes(parsed, f"{sf.name}#{idx}", ops, violations)
+                            nodes = [parsed] if isinstance(parsed, dict) else (parsed if isinstance(parsed, list) else [])
+                            if nodes:
+                                self._inspect_plan_nodes(nodes, f"{sf.name}#{idx}", ops, violations)
                         summaries.append(f"{sf.name}#{idx}: ops={ops[:8]}")
                     if not (is_target and analyze):
                         conn.execute(stmt)

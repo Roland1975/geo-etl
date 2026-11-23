@@ -8,6 +8,7 @@ help:
 	@echo "================================================================================"
 	@echo "📖 GEO-ETL MAKEFILE COMMAND REFERENCE"
 	@echo "================================================================================"
+	@echo "  make help                     : Display this Makefile command reference"
 	@echo "  make etl [dag=...]            : Run the active GEO-ETL pipeline ([dag=iso|infra])"
 	@echo "  make activate aliases=\"...\"   : Generate dynamic override.ini (aliases, dag, toi, release, dataset)"
 	@echo "  make infra                    : Run the INFRA compilation DAG (GTFS, Baseline, Valhalla, Swap, Isochrones)"
@@ -17,7 +18,7 @@ help:
 	@echo "  make check-q                  : Run 4/4 QA Tollgate (1. WORKSPACE, 2. FRACTAL, 3. MYPY, 4. PYTEST)"
 	@echo "  make check-fast [files=..] [k=..]: Run fast Fail-Fast QA loop (headers, dirty fractal, targeted mypy, filtered pytest)"
 	@echo "  make audit-workspace [clean=1]: Audit workspace integrity, headers, AST mixins, CSV sovereignty & repo tree drift"
-	@echo "  make audit-fractal [all=1]    : Audit fractal line & AST def ceilings across workspace"
+	@echo "  make audit-fractal (audit_fractal): Audit fractal ceilings ([prod=.. sql=.. tool=.. test=.. ini=.. files=.. all=1])"
 	@echo "  make budget [files=\"...\"]     : Run fractal & AST def budget check on dirty and NEAR>=85% files"
 	@echo "  make capsule-inspect          : Inspect Time Capsule telemetry_*.parquet, Parquets & ASCII alerts ([run=...] [dag=...] [stage=...] [compare=...] [full=1] [logs=1])"
 	@echo "  make sql-probe                : Probe static & EXPLAIN (FORMAT JSON) SQL join plans ([stage=...|all] [sql=...] [run=...] [sample_blocks=...] [analyze=1])"
@@ -25,13 +26,12 @@ help:
 	@echo "  make schema-probe stage=<id>  : Probe O(1) Parquet metadata/schema, audit_*.parquet & report alerts ([run=...] [dag=...] [max_bytes=4096])"
 	@echo "  make test [k=\"...\"]           : Run workspace audit, mypy, and pytest (filtered by k)"
 	@echo "  make view [h3=...] [geojson=]: Launch QA GeoJSON Visual Debugger CLI (tools/qa_viewer.py)"
-	@echo "  make doc r=data/runs/<ISO|INFRA>_... : Regenerate Time Capsule HTML & Markdown docs ([v=vX.XX])"
+	@echo "  make doc r=data/runs/<ISO|INFRA>_... : Regenerate Time Capsule HTML & Markdown docs ([v=vX.XX] [preserve_yaml=1])"
 	@echo "  make fetch-overture           : Fetch Overture Maps Data Lake Parquets ([dataset=...] [lean=1] [all=1])"
 	@echo "  make audit-overture           : Audit raw Overture Data Lake schemas & samples ([release=...] [dataset=...] [samples=...])"
 	@echo "  make prune-valhalla-cache [all=1]: Prune stale Valhalla cache directories (or all with all=1)"
-	@echo "  make prep-transit             : [DEPRECATED] Build GTFS Transit Baseline (use 'make infra' instead)"
 	@echo "  make infra-migrate            : Lossless migration to data/infra/ layout ([dry_run=1] [rollback=1])"
-	@echo "  make build-valhalla-isochrones: [DEPRECATED] Build offline Valhalla H3 Res 9 isochrones (use 'make infra' instead)"
+	@echo "  make prep-transit / check-valhalla / build-valhalla / start-valhalla / build-valhalla-isochrones : [DEPRECATED] Legacy wrappers (use 'make infra*' instead)"
 	@echo "  make batch-plan ids=\"...\"     : Plan & auto-start/queue batch ([lot=N] [runs=\"...\"] [bg=0|1] [resume=1] [id=...] [reinv=1] [inv_model=...] [run_model=...])"
 	@echo "  make batch-cancel id=...      : Cancel a QUEUED batch (<batch_id|lotN|N>) and remove its directory (rejects RUNNING)"
 	@echo "  make batch-stop               : Stop active batch worker (SIGTERM/SIGKILL) and mark RUNNING batch ABORTED"
@@ -45,7 +45,10 @@ help:
 	@echo "  make tree [options]           : Shortcut for '\$$(MAKE) export tree=1 all=1' -> tmp/repo_tree.txt"
 	@echo "                                  Enumerates the full repository (YAML/specs, contracts, CSV, INI, code, tests/)"
 	@echo "                                  Overridable with filters, e.g.: make tree incl=\"docs/v\$${VERSION}/yaml,core/sql\""
-	@echo "  make export_validate          : Stream run validation bundle -> tmp/validation_<run_id>.txt ([run=...] [incl=...])"
+	@echo "  make export_validate (export_validation): Stream run validation bundle -> tmp/validation_<run_id>.txt ([run=...] [dag=...] [incl=...])"
+	@echo "  make release m=\"...\" [v=vX.XX]: Create a versioned release commit & tag via tools/release.sh"
+	@echo "  make clean                    : Clean local .mypy_cache, .pytest_cache and __pycache__ directories"
+	@echo "  make update_paths v=vX.XX     : Rewrite internal docs/vX.XX/ version paths inside docs/\$$(v)/"
 	@echo "================================================================================"
 
 check-q:
@@ -60,7 +63,7 @@ audit-workspace:
 	@echo "=================================================="
 	@echo "🔍 [GLOBAL-ARC-31] AUDITING WORKSPACE INTEGRITY..."
 	@echo "=================================================="
-	@$(EXEC_PY) tools/audit_workspace.py $(if $(clean),--clean,)
+	@$(EXEC_PY) tools/audit_workspace.py $(if $(filter 1 true TRUE yes,$(clean)),--clean,)
 
 audit-fractal audit_fractal:
 	@echo "=================================================="
@@ -72,7 +75,8 @@ audit-fractal audit_fractal:
 		$(if $(tool),--tool "$(tool)",) \
 		$(if $(test),--test "$(test)",) \
 		$(if $(ini),--ini "$(ini)",) \
-		$(if $(all),--all,)
+		$(if $(files),--files "$(files)",) \
+		$(if $(filter 1 true TRUE yes,$(all)),--all,)
 
 budget:
 	@$(EXEC_PY) tools/audit_fractal.py --dirty $(if $(files),--files "$(files)",)
@@ -120,8 +124,8 @@ test:
 	fi
 
 doc:
-	@if [ -z "$(r)" ]; then echo "❌ Usage : make doc r=data/runs/ISO_XXXXXX [v=vX.XX]"; exit 1; fi
-	@$(EXEC_PY) tools/generate_docs.py $(if $(v),"$(v)",) --run-dir "$(r)"
+	@if [ -z "$(r)" ]; then echo "❌ Usage : make doc r=data/runs/ISO_XXXXXX [v=vX.XX] [preserve_yaml=1]"; exit 1; fi
+	@$(EXEC_PY) tools/generate_docs.py $(if $(v),"$(v)",) --run-dir "$(r)" $(if $(filter 1 true TRUE yes,$(preserve_yaml)),--preserve-yaml,)
 
 export:
 	@$(EXEC_PY) tools/export_codebase.py \

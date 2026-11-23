@@ -145,6 +145,10 @@ class ToggleCliActionsMixin:
                 f"overture_source_dataset = {resolved_dataset}"
             )
         else:
+            if toi_override is not None and str(toi_override).strip():
+                toi_k = f"global.toi_{resolved_toi}"
+                if toi_k not in base_config and toi_k not in CONFIG:
+                    raise KeyError(f"[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing bounding box key '{toi_k}'.")
             ingest_header = ""
             field_vals = [
                 resolved_toi if fk == "global.active_toi" else cls._resolve_override_param(None, fk, base_config, "*")

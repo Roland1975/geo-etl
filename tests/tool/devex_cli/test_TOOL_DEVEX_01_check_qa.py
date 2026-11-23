@@ -112,3 +112,24 @@ class TestToolDevex01CheckQa(BaseGeoETLTest):
             check=True,
         )
         assert "--fast" in dry_fast.stdout and "--files" in dry_fast.stdout and "--k" in dry_fast.stdout
+
+        # 5. 100% .PHONY <-> make help parity and safe boolean flag evaluation (0/false/no)
+        help_txt = subprocess.run(["make", "help"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        phony_targets = set()
+        for mk_file in sorted((repo_root / "makefiles").glob("*.mk")):
+            for line in mk_file.read_text(encoding="utf-8").splitlines():
+                if line.startswith(".PHONY:"):
+                    phony_targets.update(line.split(":", 1)[1].split())
+        missing_from_help = sorted(t for t in phony_targets if t not in help_txt)
+        assert missing_from_help == [], f"Undocumented .PHONY targets in make help: {missing_from_help}"
+
+        for make_args, forbidden_flags in (
+            (["infra-migrate", "rollback=0", "dry_run=0"], ("--rollback", "--dry-run")),
+            (["prune-valhalla-cache", "all=0"], ("--prune-all",)),
+            (["audit-workspace", "clean=0"], ("--clean",)),
+            (["audit-fractal", "all=0"], ("--all",)),
+            (["fetch-overture", "lean=0", "all=0"], ("--lean", "--all")),
+        ):
+            dry_out = subprocess.run(["make", "-n", *make_args], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+            for flag in forbidden_flags:
+                assert flag not in dry_out, f"Flag {flag} unexpectedly enabled for {make_args}: {dry_out}"

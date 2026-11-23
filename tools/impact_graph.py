@@ -15,9 +15,9 @@ class ImpactGraphTool(SsotImpactResolverMixin, PythonAstImpactMixin, BaseCLITool
 
     def execute(self, target: str, max_bytes: int = 4096) -> Dict[str, Any]:
         if not target or not target.strip():
-            raise ValueError("[TOOL-DEVEX-08] Target argument must be a non-empty file path, symbol, or tag.")
+            raise ValueError("[TOOL-DEVEX-08] [GLOBAL-ARC-27] Target argument must be a non-empty file path, symbol, or tag.")
         if max_bytes < 256:
-            raise ValueError(f"[TOOL-DEVEX-08] max_bytes must be >= 256, got {max_bytes}.")
+            raise ValueError(f"[TOOL-DEVEX-08] [GLOBAL-ARC-27] max_bytes must be >= 256, got {max_bytes}.")
         version = self.get_latest_version()
         ast_index = self.scan_python_ast_index(self.root_dir)
         target_info = self.resolve_impact_target(self.root_dir, target, ast_index)

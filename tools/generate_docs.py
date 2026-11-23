@@ -4,6 +4,7 @@ import argparse
 import logging
 from pathlib import Path
 import sys
+from typing import List, Optional
 
 sys.path.append(str(Path(__file__).parent.parent))
 from tools.base_tool import BaseCLITool
@@ -50,14 +51,15 @@ def generate_html_docs(
     )
 
 
-def main() -> None:
+def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="GEO ETL - Docs Generator")
     parser.add_argument("version", type=str, nargs="?", default=None)
     parser.add_argument("--run-dir", type=str, required=True)
-    args = parser.parse_args()
+    parser.add_argument("--preserve-yaml", action="store_true")
+    args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="\033[96m%(levelname)s:\033[0m %(message)s")
     resolved_ver = (args.version or "").strip() or GenerateDocsTool().get_latest_version()
-    generate_html_docs(Path(args.run_dir), resolved_ver, refresh_yaml=True)
+    generate_html_docs(Path(args.run_dir), resolved_ver, refresh_yaml=not bool(args.preserve_yaml))
 
 
 __all__ = [

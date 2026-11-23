@@ -155,6 +155,19 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         assert res_inf["dag"] == "infra" and len(res_inf["data_parquets"]) == 1
         assert res_inf["data_parquets"][0]["rows"] == 1 and res_inf["bytes"] <= 4096
 
+        wide_stg_dir = iso_run / get_stage_dir_name(self.config, "build_wide_feature_table_res12", dag_name="iso")
+        wide_stg_dir.mkdir(parents=True, exist_ok=True)
+        wide_cols = {f"col_feature_{i:03d}_very_long_name_for_wide_table": [i] for i in range(32)}
+        pq.write_table(pa.table(wide_cols), wide_stg_dir / "wide_feature_bool_res12.parquet", compression="zstd")
+        buf_wide = io.StringIO()
+        with contextlib.redirect_stdout(buf_wide):
+            res_wide = probe.execute(stage_id="build_wide_feature_table_res12", run_override=iso_run.name, runs_base_dir=runs_root)
+        out_wide = buf_wide.getvalue()
+        assert res_wide["bytes"] <= 4096 and len(res_wide["data_parquets"][0]["columns"]) == 32
+        assert "[PROBE TARGET]\n  - run=" in out_wide
+        assert "[DATA PARQUETS]\n  - wide_feature_bool_res12.parquet" in out_wide
+        assert "more cols)" in out_wide
+
         dry_imp = subprocess.run(
             ["make", "-n", "impact", "target=tools/check_qa.py"],
             cwd=str(repo_root), capture_output=True, text=True, check=True,

@@ -173,12 +173,17 @@ class SsotImpactResolverMixin:
                 return text, truncated
             truncated = True
             best_idx = -1
-            best_len = 0
+            best_key: Tuple[int, int] = (0, 0)
             for idx, (hdr, items, _dropped) in enumerate(work):
-                min_keep = 1 if (hdr == "TESTS & CHECK-FAST CMD" and items and items[-1].startswith("cmd: ")) else 0
-                if len(items) - min_keep > best_len:
-                    best_len = len(items) - min_keep
-                    best_idx = idx
+                is_protected = (hdr in ("TARGET", "PROBE TARGET") and bool(items)) or (
+                    hdr == "TESTS & CHECK-FAST CMD" and bool(items) and items[-1].startswith("cmd: ")
+                )
+                droppable = len(items) - (1 if is_protected else 0)
+                if droppable > 0:
+                    cand_key = (droppable, sum(len(it.encode("utf-8")) for it in items))
+                    if cand_key > best_key:
+                        best_key = cand_key
+                        best_idx = idx
             if best_idx < 0:
                 suffix = "\n... (+1 truncated)"
                 budget = max(0, max_bytes - len(suffix.encode("utf-8")))

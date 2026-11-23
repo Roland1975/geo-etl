@@ -77,3 +77,23 @@ class TestDevex01OverrideGeneration(DevexCliSuiteMixin, BaseGeoETLTest):
                 override_dir=override_dir,
                 toi_override="nonexistent_toi_xyz",
             )
+
+        infra_order = [{"idx": 0, "id": "infra_prep_gtfs"}]
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\]"):
+            generate_override_file(
+                {"infra_prep_gtfs"},
+                infra_order,
+                ini_dir_name="ini",
+                override_dir=override_dir,
+                dag_name="infra",
+                toi_override="nonexistent_toi_xyz",
+            )
+        infra_ok = generate_override_file(
+            {"infra_prep_gtfs"},
+            infra_order,
+            ini_dir_name="ini",
+            override_dir=override_dir,
+            dag_name="infra",
+            toi_override=None,
+        )
+        assert infra_ok.exists() and infra_ok.name.startswith("INFRA_")

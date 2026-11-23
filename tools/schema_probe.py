@@ -30,7 +30,7 @@ class SchemaProbeTool(BaseCLITool):
             if child.is_dir() and (child.name == stage_id or child.name.endswith(f"_{stage_id}")):
                 return child
         raise FileNotFoundError(
-            f"[TOOL-DEVEX-08] Stage directory not found for '{stage_id}' in '{run_dir.as_posix()}'."
+            f"[TOOL-DEVEX-08] [GLOBAL-ARC-27] Stage directory not found for '{stage_id}' in '{run_dir.as_posix()}'."
         )
 
     @staticmethod
@@ -112,7 +112,7 @@ class SchemaProbeTool(BaseCLITool):
         if not stage_id or not stage_id.strip():
             raise ValueError("[TOOL-DEVEX-08] [GLOBAL-ARC-27] Stage argument must be non-empty.")
         if max_bytes < 256:
-            raise ValueError(f"[TOOL-DEVEX-08] max_bytes must be >= 256, got {max_bytes}.")
+            raise ValueError(f"[TOOL-DEVEX-08] [GLOBAL-ARC-27] max_bytes must be >= 256, got {max_bytes}.")
         clean_stage = stage_id.strip()
         clean_dag = dag_name.strip() if (dag_name and dag_name.strip()) else None
         known_ids = (
@@ -140,9 +140,14 @@ class SchemaProbeTool(BaseCLITool):
         target_lines = [f"run={run_dir.name} | dag={stage_dag} | stage={clean_stage} | dir={stage_dir.name}"]
         data_lines: List[str] = []
         for item in data_pqs:
-            col_spec = ", ".join(f"{cn}:{ct}" for cn, ct in item["columns"])
+            cols_list = item["columns"]
+            col_spec = (
+                ", ".join(f"{cn}:{ct}" for cn, ct in cols_list[:12]) + f", ... (+{len(cols_list) - 12} more cols)"
+                if len(cols_list) > 20
+                else ", ".join(f"{cn}:{ct}" for cn, ct in cols_list)
+            )
             data_lines.append(
-                f"{item['file']} | rows={item['rows']} rg={item['row_groups']} size={item['size_mb']:.3f}MB codec={item['codec']} cols={len(item['columns'])} | {col_spec}"
+                f"{item['file']} | rows={item['rows']} rg={item['row_groups']} size={item['size_mb']:.3f}MB codec={item['codec']} cols={len(cols_list)} | {col_spec}"
             )
         audit_lines: List[str] = []
         for item in audit_pqs:

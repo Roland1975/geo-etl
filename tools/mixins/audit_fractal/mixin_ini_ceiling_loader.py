@@ -35,6 +35,10 @@ class IniCeilingLoaderMixin:
                 f"[GLOBAL-ARC-25] Missing fractal ceiling key in INI configuration: {e}"
             ) from e
 
+        for flag_name, raw_val in (("--prod", prod_sim), ("--sql", sql_sim), ("--tool", tool_sim), ("--test", test_sim), ("--ini", ini_sim)):
+            if raw_val is not None and int(raw_val) <= 0:
+                raise ValueError(f"[GLOBAL-ARC-25] [GLOBAL-ARC-27] Simulated ceiling {flag_name} must be > 0, got {raw_val}.")
+
         sim_ceilings: Dict[str, int] = {
             "PROD": int(prod_sim) if prod_sim is not None else ini_ceilings["PROD"],
             "SQL": int(sql_sim) if sql_sim is not None else ini_ceilings["SQL"],

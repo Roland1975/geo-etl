@@ -11,11 +11,7 @@ import yaml
 from core.parquet_contracts import ParquetContractValidator
 from core.telemetry_docker import record_heartbeat_sqlite
 from core.utils.logging.cli_dag_audit_lines import setup_run_logger
-from core.utils.logging.parquet_telemetry_sink import (
-    ParquetRunEventHandler,
-    _SINK_STATE,
-    append_heartbeat_row,
-)
+from core.utils.logging.parquet_telemetry_sink import ParquetRunEventHandler, _SINK_STATE, append_heartbeat_row
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
 from tools.audit_fractal import run_fractal_audit
@@ -80,6 +76,8 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
                 tool.resolve_run_dir("ISO_NONEXISTENT", runs_base_dir=runs_root)
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\]"):
                 tool.execute(run_override=run_new.name, stage_filter="unknown_stage", runs_base_dir=runs_root)
+            with pytest.raises(KeyError):
+                tool.execute(run_override=run_new.name, dag_name="invalid_dag", runs_base_dir=runs_root)
 
             buf_compact = io.StringIO()
             with contextlib.redirect_stdout(buf_compact):
@@ -107,50 +105,12 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
 
             logging.getLogger("valhalla_client").warning("Synthetic Valhalla retry warning")
             append_heartbeat_row(
-                {
-                    "ts_utc": "2026-11-19T16:00:05Z",
-                    "elapsed_s": 2.0,
-                    "stage_id": "route_valhalla_sparse_res11",
-                    "stage_name": "route_valhalla_sparse_res11",
-                    "sub_step": "35.2 Parallel Sparse Valhalla",
-                    "etl_cpu_pct": 100.0,
-                    "etl_ram_mb": 5000.0,
-                    "valhalla1_cpu_pct": 95.0,
-                    "valhalla1_ram_mb": 16000.0,
-                    "valhalla2_cpu_pct": 5.0,
-                    "valhalla2_ram_mb": 16000.0,
-                    "temp_spill_files": 0,
-                    "temp_spill_mb": 0.0,
-                    "stage_out_files": 1,
-                    "progress_done": 10,
-                    "progress_total": 20,
-                    "rate_req_s": 5.0,
-                },
-                run_dir=run_new,
-                force_flush=True,
+                {"ts_utc": "2026-11-19T16:00:05Z", "elapsed_s": 2.0, "stage_id": "route_valhalla_sparse_res11", "stage_name": "route_valhalla_sparse_res11", "sub_step": "35.2 Parallel Sparse Valhalla", "etl_cpu_pct": 100.0, "etl_ram_mb": 5000.0, "valhalla1_cpu_pct": 95.0, "valhalla1_ram_mb": 16000.0, "valhalla2_cpu_pct": 5.0, "valhalla2_ram_mb": 16000.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 1, "progress_done": 10, "progress_total": 20, "rate_req_s": 5.0},
+                run_dir=run_new, force_flush=True,
             )
             append_heartbeat_row(
-                {
-                    "ts_utc": "2026-11-19T16:00:06Z",
-                    "elapsed_s": 2.5,
-                    "stage_id": "route_valhalla_sparse_res11",
-                    "stage_name": "route_valhalla_sparse_res11",
-                    "sub_step": "STAGE_END",
-                    "etl_cpu_pct": 50.0,
-                    "etl_ram_mb": 5000.0,
-                    "valhalla1_cpu_pct": 10.0,
-                    "valhalla1_ram_mb": 16000.0,
-                    "valhalla2_cpu_pct": 10.0,
-                    "valhalla2_ram_mb": 16000.0,
-                    "temp_spill_files": 2,
-                    "temp_spill_mb": 0.5,
-                    "stage_out_files": 1,
-                    "progress_done": 20,
-                    "progress_total": 20,
-                    "rate_req_s": 8.0,
-                },
-                run_dir=run_new,
-                force_flush=True,
+                {"ts_utc": "2026-11-19T16:00:06Z", "elapsed_s": 2.5, "stage_id": "route_valhalla_sparse_res11", "stage_name": "route_valhalla_sparse_res11", "sub_step": "STAGE_END", "etl_cpu_pct": 50.0, "etl_ram_mb": 5000.0, "valhalla1_cpu_pct": 10.0, "valhalla1_ram_mb": 16000.0, "valhalla2_cpu_pct": 10.0, "valhalla2_ram_mb": 16000.0, "temp_spill_files": 2, "temp_spill_mb": 0.5, "stage_out_files": 1, "progress_done": 20, "progress_total": 20, "rate_req_s": 8.0},
+                run_dir=run_new, force_flush=True,
             )
 
             buf_fail = io.StringIO()
@@ -180,11 +140,17 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
         bad_sql.write_text("SELECT * FROM a CROSS JOIN b;", encoding="utf-8")
         bad_violations = sql_probe.audit_static_sql_joins([bad_sql])
         assert len(bad_violations) == 2 and all("[GLOBAL-ARC-51]" in v for v in bad_violations)
+        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-06\]"):
+            sql_probe.probe_sql_explain(stage_id="prep_origins_res11", run_override="ISO_DOES_NOT_EXIST")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\]"):
+            sql_probe.probe_sql_explain(stage_id="prep_origins_res11", sample_blocks=-1)
         for stg in ("route_valhalla_sparse_res11", "compute_tt_matrix_res12", "prep_origins_res11", "build_road_magnets_res12", "build_division_store"):
             summaries, plan_violations = sql_probe.probe_sql_explain(
-                stage_id=stg, run_override=run_new.name, sample_blocks=2
+                stage_id=stg, run_override=str(run_new), sample_blocks=2
             )
             assert len(summaries) >= 1 and plan_violations == []
+        an_sum, an_viol = sql_probe.probe_sql_explain(stage_id="prep_origins_res11", run_override=str(run_new), analyze=True)
+        assert len(an_sum) >= 1 and an_viol == [] and all("ops=[]" not in s for s in an_sum)
 
         all_rows = run_fractal_audit(root_dir=Path("."), include_all=True)
         assert len(all_rows) >= 400 and all(r[6] == "OK" and "/" in r[7] for r in all_rows)
@@ -193,6 +159,8 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
         assert any(r[0] == "YAML_SPEC" and r[3] == 45 for r in all_rows)
         budget_rows = run_fractal_audit(root_dir=Path("."), dirty_only=True, prod_sim=300)
         assert any(r[6] == "NEAR" and "/" in r[7] for r in budget_rows)
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-25\]"):
+            run_fractal_audit(root_dir=Path("."), dirty_only=True, prod_sim=0)
 
         tree_txt = Path("tmp/repo_tree.txt").read_text(encoding="utf-8")
         assert "L | def=" in tree_txt

@@ -93,14 +93,27 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
             f"read_parquet('{pq_bool.as_posix()}')", [4.350, 50.810, 4.360, 50.815], ["has_route_tram", "has_bld_residential__house"]
         )
         assert poly_res.num_rows == 1
+        assert qe.query_by_polygon(f"read_parquet('{pq_bool.as_posix()}')", [4.350, 50.810, 4.360, 50.815], target_res=10).num_rows == 1
+        assert WideTableQueryEngine._parse_h3_int("891942653477000") == int("891942653477000", 16)
+        assert WideTableQueryEngine._parse_h3_int("0x891942653477000") == int("891942653477000", 16)
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-34\]"):
             qe.query_by_isochrone(f"read_parquet('{pq_bool.as_posix()}')", f"read_parquet('{(bp_dir / 'res12_tt_edges.parquet').as_posix()}')", c12, "invalid_mode", 5)
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-34\]"):
             qe.query_by_isochrone(f"read_parquet('{pq_bool.as_posix()}')", f"read_parquet('{(bp_dir / 'res12_tt_edges.parquet').as_posix()}')", c12, "pedestrian", 0)
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-34\]"):
+            qe.query_by_isochrone(f"read_parquet('{pq_bool.as_posix()}')", f"read_parquet('{(bp_dir / 'res12_tt_edges.parquet').as_posix()}')", c12, "pedestrian", True)
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-34\]"):
+            qe.query_by_isochrone(f"read_parquet('{pq_bool.as_posix()}')", f"read_parquet('{(bp_dir / 'res12_tt_edges.parquet').as_posix()}')", c12, "pedestrian", "bad")  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-34\]"):
             qe.query_by_isochrone(f"read_parquet('{pq_bool.as_posix()}')", f"read_parquet('{(bp_dir / 'res12_tt_edges.parquet').as_posix()}')", "not_hex", "pedestrian", 5)
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-34\]"):
             qe.query_by_polygon(f"read_parquet('{pq_bool.as_posix()}')", [4.360, 50.815, 4.350, 50.810])
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-34\]"):
+            qe.query_by_polygon(f"read_parquet('{pq_bool.as_posix()}')", [4.350, 50.810, 4.360, 50.815], target_res=16)
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-34\]"):
+            qe.query_by_polygon(f"read_parquet('{pq_bool.as_posix()}')", [4.350, 50.810, 4.360, 50.815], target_res=True)
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-34\]"):
+            qe.query_by_polygon(f"read_parquet('{pq_bool.as_posix()}')", ["a", "b", "c", "d"])  # type: ignore[list-item]
         cnt_row = self.db.execute(
             f"SELECT poi_pharmacy_and_drug_store__pharmacy_5m_auto_count, "
             f"poi_pharmacy_and_drug_store__pharmacy_10m_auto_count, "

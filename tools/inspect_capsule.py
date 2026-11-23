@@ -30,7 +30,7 @@ class InspectCapsuleTool(BaseCLITool):
             raw_p = Path(run_override.strip())
             cand = raw_p if raw_p.is_dir() else (base / raw_p.name)
             if not cand.is_dir():
-                raise FileNotFoundError(f"[TOOL-DEVEX-06] Time Capsule run directory not found: '{run_override}'.")
+                raise FileNotFoundError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] Time Capsule run directory not found: '{run_override}'.")
             return cand
         prefixes = (
             (f"{get_dag_spec(self.config, dag_name)['prefix']}_",) if (dag_name and dag_name.strip())
@@ -41,7 +41,7 @@ class InspectCapsuleTool(BaseCLITool):
             key=lambda d: (d.name.split("_", 2)[1] if "_" in d.name else "", d.stat().st_mtime, d.name), reverse=True,
         ) if base.is_dir() else []
         if not runs:
-            raise FileNotFoundError(f"[TOOL-DEVEX-06] No {'/'.join(f'{p}*' for p in prefixes)} Time Capsule directory found in '{base.as_posix()}'.")
+            raise FileNotFoundError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] No {'/'.join(f'{p}*' for p in prefixes)} Time Capsule directory found in '{base.as_posix()}'.")
         return runs[0]
 
     def inspect_telemetry_parquets(
@@ -127,6 +127,8 @@ class InspectCapsuleTool(BaseCLITool):
             for rel_art in _CAPSULE_REQUIRED_ARTIFACTS:
                 if not (run_dir / rel_art).is_file():
                     ascii_alerts.append(f"[WARN-CAPSULE-ARTIFACT-MISSING] [GLOBAL-ARC-4] Missing {rel_art}")
+            if not ((run_dir / "csv").is_dir() and any((run_dir / "csv").glob("*_cfg.csv"))):
+                ascii_alerts.append("[WARN-CAPSULE-ARTIFACT-MISSING] [GLOBAL-ARC-4] Missing csv/*_cfg.csv")
         return r4_rows, ascii_alerts
 
     def compare_capsules(self, run_dir: Path, ref_dir: Path, stage_filter: Optional[str] = None) -> List[Tuple[str, ...]]:
@@ -152,6 +154,8 @@ class InspectCapsuleTool(BaseCLITool):
         compare_override: Optional[str] = None, runs_base_dir: Path = Path("data/runs"),
         include_logs: bool = False, dag_name: Optional[str] = None, full: bool = False,
     ) -> Dict[str, Any]:
+        if dag_name and dag_name.strip():
+            get_dag_spec(self.config, dag_name)
         run_dir = self.resolve_run_dir(run_override, runs_base_dir=runs_base_dir, dag_name=dag_name)
         if stage_filter and stage_filter.strip():
             clean_stg = stage_filter.strip()
