@@ -26,7 +26,7 @@ class TestRegFltGeo01BuildingArea(BaseGeoETLTest):
         ]
         self.given_master_table("mock_bld", rows=rows, resolutions=[8], include_siblings=False)
 
-        SemanticFilteringProcessor(self.db).process_feature(
+        SemanticFilteringProcessor(self.db, config=self.config).process_feature(
             "mock_bld", "out_bld", "buildings", "building",
             categories_filter=["residential"], confidence_threshold=0.0, building_min_area_m2=20.0,
         )

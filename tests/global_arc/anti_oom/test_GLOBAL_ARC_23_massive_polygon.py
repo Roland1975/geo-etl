@@ -21,7 +21,9 @@ class TestGlobalArc23MassivePolygon(BaseGeoETLTest):
         }]
         self.given_table("mock_ocean", contract, rows)
 
-        processor = SpatialIndexingProcessor(self.db, [4.34, 50.80, 4.37, 50.81], [8], 5.0)
+        processor = SpatialIndexingProcessor(
+            self.db, [4.34, 50.80, 4.37, 50.81], [8], 5.0, config=self.config
+        )
         processor.process_feature("mock_ocean", "out_ocean", "buildings", "building")
         self.assert_count("out_ocean", 1)
 

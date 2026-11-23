@@ -24,10 +24,14 @@ class TestRegFltDedup01Points(BaseGeoETLTest):
         ]
         self.given_master_table("mock_stack_pts", rows=rows, resolutions=[8], include_siblings=False)
 
-        SemanticFilteringProcessor(self.db).process_feature(
+        SemanticFilteringProcessor(self.db, config=self.config).process_feature(
             "mock_stack_pts", "out_dedup_pts", "places", "place", ["*"], 0.0
         )
         self.assert_count("out_dedup_pts", 1)
 
-        master_row = self.db.execute("SELECT id, siblings_ids FROM out_dedup_pts").fetchone()
+        master_row = self.db.execute(
+            "SELECT id, siblings_ids, ST_X(ST_Centroid(geometry)), ST_Y(ST_Centroid(geometry)) FROM out_dedup_pts"
+        ).fetchone()
         assert master_row is not None and len(master_row[1]) == 1
+        assert {master_row[0], master_row[1][0]} == {"uuid-alpha", "uuid-beta"}
+        assert abs(float(master_row[2]) - 649000.0) < 1e-6 and abs(float(master_row[3]) - 665000.0) < 1e-6

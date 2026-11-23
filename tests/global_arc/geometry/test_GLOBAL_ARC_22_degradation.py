@@ -23,7 +23,9 @@ class TestGlobalArc22Degradation(GeometrySuiteMixin, BaseGeoETLTest):
         }]
         self.given_table("mock_edge", contract, rows)
 
-        processor = SpatialIndexingProcessor(self.db, [4.34, 50.80, 4.37, 50.805], [8])
+        processor = SpatialIndexingProcessor(
+            self.db, [4.34, 50.80, 4.37, 50.805], [8], config=self.config
+        )
         processor.process_feature("mock_edge", "out_deg", "buildings", "building")
         self.assert_count("out_deg", 0)
 

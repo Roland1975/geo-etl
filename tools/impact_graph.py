@@ -13,13 +13,20 @@ from tools.mixins.impact_graph import PythonAstImpactMixin, SsotImpactResolverMi
 class ImpactGraphTool(SsotImpactResolverMixin, PythonAstImpactMixin, BaseCLITool):
     """[TOOL-DEVEX-08] Read-only static impact graph CLI (AST callers/mixins, SQL/config/contracts, SSOT specs/pipeline, tests & check-fast)."""
 
-    def execute(self, target: str, max_bytes: int = 4096) -> Dict[str, Any]:
+    def __init__(self, root_dir: Path = Path("."), config: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__(root_dir=root_dir, config=config)
+        self._ast_index_cache: Dict[Path, Dict[str, Any]] = {}
+
+    def execute(self, target: str, max_bytes: int = 4096, refresh_index: bool = False) -> Dict[str, Any]:
         if not target or not target.strip():
             raise ValueError("[TOOL-DEVEX-08] [GLOBAL-ARC-27] Target argument must be a non-empty file path, symbol, or tag.")
         if max_bytes < 256:
             raise ValueError(f"[TOOL-DEVEX-08] [GLOBAL-ARC-27] max_bytes must be >= 256, got {max_bytes}.")
         version = self.get_latest_version()
-        ast_index = self.scan_python_ast_index(self.root_dir)
+        cache_key = self.root_dir.resolve()
+        if refresh_index or cache_key not in self._ast_index_cache:
+            self._ast_index_cache[cache_key] = self.scan_python_ast_index(self.root_dir)
+        ast_index = self._ast_index_cache[cache_key]
         target_info = self.resolve_impact_target(self.root_dir, target, ast_index)
         py_impact = self.compute_python_impact(ast_index, target_info)
         tokens = self.extract_target_tokens(target_info, ast_index)

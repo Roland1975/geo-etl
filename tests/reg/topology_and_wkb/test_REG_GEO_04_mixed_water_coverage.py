@@ -34,7 +34,9 @@ class TestRegGeo04MixedWaterCoverage(TopologySuiteMixin, BaseGeoETLTest):
         ]
         self.given_table("mock_raw_water", contract_water, rows_water)
 
-        SpatialIndexingProcessor(self.db, [4.34, 50.80, 4.37, 50.82], [10]).process_feature(
+        SpatialIndexingProcessor(
+            self.db, [4.34, 50.80, 4.37, 50.82], [10], config=self.config
+        ).process_feature(
             "mock_raw_water", "out_idx_water", "base", "water"
         )
 

@@ -29,8 +29,16 @@ class TestRegGenGeo01Bbox(BaseGeoETLTest):
         ]
         self.given_table("mock_plc", contract, rows)
 
-        processor = SpatialIndexingProcessor(self.db, [4.34, 50.80, 4.37, 50.82], [8])
+        processor = SpatialIndexingProcessor(
+            self.db, [4.34, 50.80, 4.37, 50.82], [8], config=self.config
+        )
         processor.process_feature("mock_plc", "out_bbox", "places", "place")
 
+        self.assert_count("out_bbox", 1)
         self.assert_survives("out_bbox", "in")
         self.assert_eliminated("out_bbox", "out")
+        proj_row = self.db.execute(
+            "SELECT ST_X(ST_Centroid(geometry)), ST_Y(ST_Centroid(geometry)), len(h3_res8) FROM out_bbox WHERE id = 'in'"
+        ).fetchone()
+        assert proj_row is not None and float(proj_row[0]) > 100000.0 and float(proj_row[1]) > 100000.0
+        assert int(proj_row[2]) == 1

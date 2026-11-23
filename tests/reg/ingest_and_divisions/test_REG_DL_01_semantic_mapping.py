@@ -84,7 +84,7 @@ class TestRegDl01SemanticMapping(BaseGeoETLTest):
         )
         self.given_table(
             "mock_tr_base",
-            {"id": "VARCHAR", "geometry": "GEOMETRY", "theme": "VARCHAR", "type": "VARCHAR", "version": "INTEGER", "misc": "STRUCT(operator VARCHAR, route_short_name VARCHAR, route_long_name VARCHAR, route_type VARCHAR)"},
+            ParquetContractValidator.get_transit_route_baseline_contract(),
             [
                 {"id": "'STIB_51'", "geometry": "ST_GeomFromText('LINESTRING(4.34 50.81, 4.35 50.81)')", "theme": "'transit'", "type": "'route'", "version": "1", "misc": "{'operator': 'STIB', 'route_short_name': '51', 'route_long_name': 'Stade - Van Haelen', 'route_type': '0'}"},
                 {"id": "'TEC_OUT_TOI'", "geometry": "ST_GeomFromText('LINESTRING(3.80 50.40, 3.85 50.41)')", "theme": "'transit'", "type": "'route'", "version": "1", "misc": "{'operator': 'TEC', 'route_short_name': '1', 'route_long_name': 'Mons', 'route_type': '3'}"},

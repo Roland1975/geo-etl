@@ -16,7 +16,6 @@ from core.utils.logging.cli_dag_audit_lines import setup_run_logger
 from core.utils.logging.parquet_telemetry_sink import (
     _EVENT_SCHEMA,
     _HEARTBEAT_SCHEMA,
-    ParquetRunEventHandler,
 )
 from core.utils.utils_execution import ProgressTracker, heartbeat_monitor, log_perf
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
@@ -90,6 +89,7 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
         assert "MALLOC_ARENA_MAX=2" in dc_txt and "GLIBC_TUNABLES=" in dc_txt
 
         sim_run = self.tmp_path / "ISO_20261119T153000_test"
+        prev_root_level = logging.getLogger().level
         setup_run_logger(sim_run)
         try:
             logs_dir = sim_run / "logs"
@@ -195,8 +195,4 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
                 pa_cols = [(f.name, pa_map[str(f.type)]) for f in pa_schema]
                 assert meta_cols == ctr_tbls[tid] == pa_cols, f"[GLOBAL-ARC-46] Telemetry SSOT drift on {tid}"
         finally:
-            root_logger = logging.getLogger()
-            for h in list(root_logger.handlers):
-                if isinstance(h, (logging.FileHandler, ParquetRunEventHandler)):
-                    root_logger.removeHandler(h)
-                    h.close()
+            self.reset_telemetry_singletons(prev_root_level)

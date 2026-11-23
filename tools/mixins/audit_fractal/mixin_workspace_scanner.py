@@ -108,7 +108,12 @@ class WorkspaceScannerMixin:
             else set()
         )
         rows: List[Tuple[str, str, int, int, int, int, str, str]] = []
-        for path in sorted(root_dir.rglob("*")):
+        candidates = (
+            [root_dir / rel for rel in sorted(flt_set)]
+            if flt_set and not include_all and not dirty_only
+            else sorted(root_dir.rglob("*"))
+        )
+        for path in candidates:
             if not path.is_file() or path.suffix not in {".py", ".sql", ".ini", ".yaml"}:
                 continue
             rel_parts = path.relative_to(root_dir).parts

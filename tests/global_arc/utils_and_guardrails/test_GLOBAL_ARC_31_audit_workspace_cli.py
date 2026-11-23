@@ -16,7 +16,16 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
         over_rows = run_fractal_audit(root_dir=Path("."), include_all=False)
         assert over_rows == []
 
-        sim_rows = run_fractal_audit(root_dir=Path("."), prod_sim=80, sql_sim=30, include_all=False)
+        sim_rows = run_fractal_audit(
+            root_dir=Path("."),
+            prod_sim=80,
+            sql_sim=30,
+            include_all=False,
+            files_filter=[
+                "core/base_processor.py",
+                "core/sql/prep_origins_res11/01_origins_and_res12_map.sql",
+            ],
+        )
         assert len(sim_rows) > 0 and all(r[6] == "OVER" for r in sim_rows)
 
         for sub in EXPECTED_MIXIN_SUBDIRS:

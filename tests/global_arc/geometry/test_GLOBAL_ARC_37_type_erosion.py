@@ -21,7 +21,9 @@ class TestGlobalArc37TypeErosion(GeometrySuiteMixin, BaseGeoETLTest):
         }]
         self.given_table("mock_ingest", contract, rows)
 
-        processor = SpatialIndexingProcessor(self.db, [4.34, 50.80, 4.37, 50.83], [8])
+        processor = SpatialIndexingProcessor(
+            self.db, [4.34, 50.80, 4.37, 50.83], [8], config=self.config
+        )
         processor.process_feature("mock_ingest", "out_entity_store", "places", "place")
 
         schema = {row[0]: row[1] for row in self.db.execute("DESCRIBE out_entity_store").fetchall()}

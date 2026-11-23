@@ -12,7 +12,7 @@ import yaml
 from core.parquet_contracts import ParquetContractValidator
 from core.telemetry_docker import record_heartbeat_sqlite
 from core.utils.logging.cli_dag_audit_lines import setup_run_logger
-from core.utils.logging.parquet_telemetry_sink import ParquetRunEventHandler, _SINK_STATE, append_heartbeat_row
+from core.utils.logging.parquet_telemetry_sink import append_heartbeat_row
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
 from tools.audit_fractal import main as audit_fractal_main, run_fractal_audit
@@ -37,6 +37,7 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
         run_ref = runs_root / "ISO_20261119T150000_2026-10-21.0_uccle_churchill_uccle_churchill"
         run_new = runs_root / "ISO_20261119T160000_2026-10-21.0_uccle_churchill_uccle_churchill"
 
+        prev_root_level = logging.getLogger().level
         try:
             for r_dir, n_rows in ((run_ref, 2), (run_new, 3)):
                 stg_dir = r_dir / "30_prep_origins_res11"
@@ -72,7 +73,7 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
                     encoding="utf-8",
                 )
 
-            tool = InspectCapsuleTool(root_dir=self.tmp_path)
+            tool = InspectCapsuleTool(root_dir=self.tmp_path, config=self.config)
             with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-06\]"):
                 tool.resolve_run_dir("ISO_NONEXISTENT", runs_base_dir=runs_root)
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\]"):
@@ -124,14 +125,9 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
             assert any("[FAIL-TEMP-SPILL-LEAK]" in a for a in res_fail["anomalies"])
             assert any("[EVENT-WARNING]" in a and "Synthetic Valhalla retry warning" in a for a in res_fail["anomalies"])
         finally:
-            root_logger = logging.getLogger()
-            for h in list(root_logger.handlers):
-                if isinstance(h, (logging.FileHandler, ParquetRunEventHandler)):
-                    root_logger.removeHandler(h)
-                    h.close()
-            _SINK_STATE["run_dir"] = None
+            self.reset_telemetry_singletons(prev_root_level)
 
-        sql_probe = SqlProbeTool(root_dir=Path("."))
+        sql_probe = SqlProbeTool(root_dir=Path("."), config=self.config)
         assert sql_probe.audit_static_sql_joins() == []
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\]"):
             sql_probe.probe_sql_explain(stage_id="unknown_stage")
@@ -167,8 +163,8 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
         assert audit_fractal_main(["--dirty", "--prod", "300"]) == 0
         assert audit_fractal_main(["--prod", "80"]) == 1
         repo_root = Path(__file__).resolve().parents[3]
-        assert subprocess.run([sys.executable, "tools/audit_fractal.py", "--prod", "80"], cwd=str(repo_root), capture_output=True, text=True).returncode == 1
-        assert subprocess.run([sys.executable, "tools/audit_fractal.py"], cwd=str(repo_root), capture_output=True, text=True).returncode == 0
+        assert subprocess.run([sys.executable, "tools/audit_fractal.py", "--prod", "80", "--files", "core/base_processor.py"], cwd=str(repo_root), capture_output=True, text=True).returncode == 1
+        assert subprocess.run([sys.executable, "tools/audit_fractal.py", "--files", "tools/audit_fractal.py"], cwd=str(repo_root), capture_output=True, text=True).returncode == 0
 
         tree_txt = Path("tmp/repo_tree.txt").read_text(encoding="utf-8")
         assert "L | def=" in tree_txt
@@ -193,8 +189,8 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
         for src_r in (run_new, infra_run):
             dst_r = iso_probe_root / "data" / "runs" / src_r.name
             dst_r.mkdir(parents=True, exist_ok=True)
-        assert InspectCapsuleTool(root_dir=iso_probe_root).resolve_run_dir(None, dag_name="iso").name == run_new.name
-        p_sum, p_viol = SqlProbeTool(root_dir=iso_probe_root).probe_sql_explain(
+        assert InspectCapsuleTool(root_dir=iso_probe_root, config=self.config).resolve_run_dir(None, dag_name="iso").name == run_new.name
+        p_sum, p_viol = SqlProbeTool(root_dir=iso_probe_root, config=self.config).probe_sql_explain(
             stage_id="prep_origins_res11",
             sql_path=(repo_root / "core/sql/prep_origins_res11/01_origins_and_res12_map.sql").resolve(),
         )

@@ -19,6 +19,7 @@ class TestGlobalArc28AntiBlindMocks(BaseGeoETLTest):
         forbidden_patterns = [
             re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP\s+|TEMPORARY\s+)?TABLE\s+", re.IGNORECASE | re.DOTALL),
             re.compile(r"COPY\s*\(\s*SELECT", re.IGNORECASE | re.DOTALL),
+            re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP\s+|TEMPORARY\s+)?VIEW\s+", re.IGNORECASE | re.DOTALL),
         ]
         allowed_files = {
             "utils_mock.py",
@@ -38,6 +39,10 @@ class TestGlobalArc28AntiBlindMocks(BaseGeoETLTest):
 
         assert forbidden_patterns[0].search("CREATE OR REPLACE TEMP TABLE foo AS SELECT 1")
         assert forbidden_patterns[1].search("COPY (\n  SELECT 1\n) TO 'x.parquet'")
+        assert forbidden_patterns[2].search("CREATE OR REPLACE TEMP VIEW bar AS SELECT 1")
+        assert Path(self.config["engine.temp_dir"]).is_relative_to(self.tmp_path)
+        assert Path(self.config["global.output_base_dir"]).is_relative_to(self.tmp_path)
+        assert Path(self.config["global.valhalla_cache_dir"]).is_relative_to(self.tmp_path)
 
         if violations:
             pytest.fail(

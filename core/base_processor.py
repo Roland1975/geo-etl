@@ -3,9 +3,12 @@
 import logging
 from pathlib import Path
 import shutil
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
 import uuid
 import duckdb
+
+if TYPE_CHECKING:
+    from core.base_mapreduce_processor import BaseMapReduceProcessor
 
 from core.mixins.base_processor import SchemaIntrospectionMixin
 from core.parquet_contracts import ParquetContractValidator
@@ -230,6 +233,12 @@ class BaseProcessor(SchemaIntrospectionMixin):
         return rows_out
 
 
-from core.base_mapreduce_processor import BaseMapReduceProcessor  # noqa: E402
+def __getattr__(name: str) -> Any:
+    """[GLOBAL-ARC-28] PEP 562 lazy re-export breaking circular import with base_mapreduce_processor."""
+    if name == "BaseMapReduceProcessor":
+        from core.base_mapreduce_processor import BaseMapReduceProcessor
+        return BaseMapReduceProcessor
+    raise AttributeError(f"[GLOBAL-ARC-28] module {__name__!r} has no attribute {name!r}")
+
 
 __all__ = ["BaseProcessor", "BaseMapReduceProcessor"]

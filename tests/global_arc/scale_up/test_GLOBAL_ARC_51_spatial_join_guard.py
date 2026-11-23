@@ -1,5 +1,8 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_51_spatial_join_guard.py
 
+from pathlib import Path
+
+from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin
 from tools.sql_probe import SqlProbeTool
@@ -12,7 +15,7 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
     """
 
     def test_GLOBAL_ARC_51_spatial_and_relational_join_guard(self) -> None:
-        probe = SqlProbeTool()
+        probe = SqlProbeTool(root_dir=Path("."), config=self.config)
         static_violations = probe.audit_static_sql_joins()
         assert static_violations == [], (
             f"[GLOBAL-ARC-51] Static SQL join violations found: {static_violations}"
@@ -48,10 +51,25 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
                 f"Expected spatial guard violation for {fname}, got {guard_errs}"
             )
 
-        sum_35, viol_35 = probe.probe_sql_explain("route_valhalla_sparse_res11", sample_blocks=2)
+        synth_run = self.tmp_path / "ISO_SYNTH_PROBE"
+        orig_dir = synth_run / "30_prep_origins_res11"
+        orig_dir.mkdir(parents=True, exist_ok=True)
+        pq_tmp = self.given_parquet(
+            "tbl_synth_orig",
+            ParquetContractValidator.get_origins_res11_contract(),
+            [{"origin_res11": 626625352842559487, "h3_res9": 617618153587777535, "h3_res8": 613114553960407039}],
+            filename="synth_origins.parquet",
+        )
+        (orig_dir / "origins_res11.parquet").write_bytes(pq_tmp.read_bytes())
+
+        sum_35, viol_35 = probe.probe_sql_explain(
+            "route_valhalla_sparse_res11", run_override=str(synth_run), sample_blocks=2
+        )
         assert len(sum_35) >= 7 and viol_35 == []
 
-        sum_36, viol_36 = probe.probe_sql_explain("probe_regional_macro_routes", sample_blocks=2)
+        sum_36, viol_36 = probe.probe_sql_explain(
+            "probe_regional_macro_routes", run_override=str(synth_run), sample_blocks=2
+        )
         assert len(sum_36) >= 5 and viol_36 == []
 
         for stg in (
@@ -62,7 +80,7 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
             "compute_tt_matrix_res12",
             "build_wide_feature_table_res12",
         ):
-            summaries, viol = probe.probe_sql_explain(stg, sample_blocks=2)
+            summaries, viol = probe.probe_sql_explain(stg, run_override=str(synth_run), sample_blocks=2)
             assert len(summaries) >= 1 and viol == []
 
-        assert probe.execute(stage_override="route_valhalla_sparse_res11", sample_blocks=2) == 0
+        assert probe.execute(stage_override="prep_origins_res11", run_override=str(synth_run), sample_blocks=2) == 0

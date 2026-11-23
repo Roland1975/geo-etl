@@ -101,8 +101,8 @@ class TestToolDevex04PromptInitioIsolation(BaseGeoETLTest):
             "        if '/usage' in ln: sys.stdout.write('Models & Quota\\nQuota: 99%\\nesc Close'); sys.stdout.flush()\n"
             "        elif '/exit' in ln: break\n        elif ln: sys.stdout.write('○ Thought for 1s\\n[TÉLÉMÉTRIE FIN]\\n? for shortcuts'); sys.stdout.flush()\n"
         )
-        inv_log = run_pty_session("inv", "om_cap", draft_file=draft_p, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.15, max_timeout=10.0, prompt_file=step_prompt, log_file=c_inv_log, raw_log_file=c_inv_raw)
-        run_log = run_pty_session("run", "om_cap", root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.15, max_timeout=10.0, prompt_file=step_prompt, report_file=c_report, log_file=c_run_log, raw_log_file=c_run_raw)
+        inv_log = run_pty_session("inv", "om_cap", draft_file=draft_p, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.06, max_timeout=10.0, prompt_file=step_prompt, log_file=c_inv_log, raw_log_file=c_inv_raw)
+        run_log = run_pty_session("run", "om_cap", root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.06, max_timeout=10.0, prompt_file=step_prompt, report_file=c_report, log_file=c_run_log, raw_log_file=c_run_raw)
         exp_pf, exp_rf = step_prompt.relative_to(sim_root).as_posix(), c_report.relative_to(sim_root).as_posix()
         assert f"PF={exp_pf}" in inv_log.read_text(encoding="utf-8") and f"PF={exp_pf}|RF={exp_rf}" in run_log.read_text(encoding="utf-8")
         assert sorted(p.name for p in (sim_root / "tmp").iterdir()) == ["repo_tree.txt"]

@@ -67,6 +67,19 @@ class BatchControlMixin:
                     except OSError: pass
             deadline, alive = time.monotonic() + 2.0, True
             while time.monotonic() < deadline:
+                try:
+                    if os.waitpid(pid, os.WNOHANG)[0] == pid:
+                        alive = False
+                        break
+                except ChildProcessError:
+                    pass
+                stat_p = Path(f"/proc/{pid}/stat")
+                if stat_p.is_file():
+                    raw_stat = stat_p.read_text(encoding="utf-8", errors="replace")
+                    rp = raw_stat.rfind(")")
+                    if rp != -1 and len(raw_stat) > rp + 2 and raw_stat[rp + 2] == "Z":
+                        alive = False
+                        break
                 try: os.kill(pid, 0); time.sleep(0.05)
                 except OSError: alive = False; break
             if alive:

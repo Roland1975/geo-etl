@@ -10,7 +10,7 @@ from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
 from tools.agy_run import (
     DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL as AGY_RUN_DEFAULT_MODEL, DEFAULT_AGY_RUN_MODEL, DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT,
-    _emit_dual, _is_mission_deliverable_ready, _read_until_prompt_ready, build_consolidated_prompt,
+    _emit_dual, _is_mission_deliverable_ready, _read_until_prompt_ready, build_arg_parser, build_consolidated_prompt,
     clean_ansi, detect_latest_version, extract_clean_turn_lines, install_sighup_shield,
     resolve_idle_timeout, resolve_max_timeout, resolve_model_and_effort, resolve_phase_models, run_pty_session,
 )
@@ -59,9 +59,9 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         with patch.dict(os.environ, {"AGY_TIMEOUT": "10800", "AGY_IDLE_TIMEOUT": "1200"}):
             assert resolve_max_timeout() == 10800.0 and resolve_max_timeout(1800.0) == 1800.0
             assert resolve_idle_timeout() == 1200.0 and resolve_idle_timeout(450.0) == 450.0
-        help_res = subprocess.run([sys.executable, "tools/agy_run.py", "--help"], capture_output=True, text=True, check=True)
-        assert "make agy-inv" not in help_res.stdout and "make agy-run" not in help_res.stdout and "make batch-plan" in help_res.stdout
-        assert "gemini-4-neon-high" in help_res.stdout and "gemini-4-neon-medium" in help_res.stdout and "--inv-model" in help_res.stdout and "--run-model" in help_res.stdout and "--idle-timeout" in help_res.stdout and "--report-file" in help_res.stdout
+        help_txt = build_arg_parser().format_help()
+        assert "make agy-inv" not in help_txt and "make agy-run" not in help_txt and "make batch-plan" in help_txt
+        assert "gemini-4-neon-high" in help_txt and "gemini-4-neon-medium" in help_txt and "--inv-model" in help_txt and "--run-model" in help_txt and "--idle-timeout" in help_txt and "--report-file" in help_txt
         ver = detect_latest_version(Path("docs"))
         assert not ver.startswith("v") and "." in ver
         assert clean_ansi("\x1bP>|xterm.js(6.1.0-beta.304)\x1b\\\x1b[?1;2c\x1b[32mOK\x1b[0m\r\n") == "OK\n"
@@ -111,7 +111,7 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
             " + '└ Tip: To disable tips, toggle Show Tips in /settings.\\n⣽ Working...\\n? for shortcuts'); sys.stdout.flush()\n"
         )
         session_start_epoch = time.time()
-        log_path = run_pty_session("inv", "om_test", draft_file=draft_p, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli_code], idle_timeout=0.15, max_timeout=15.0, log_file=cap_inv_log, raw_log_file=cap_inv_raw, prompt_file=cap_prompt)
+        log_path = run_pty_session("inv", "om_test", draft_file=draft_p, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli_code], idle_timeout=0.06, max_timeout=15.0, log_file=cap_inv_log, raw_log_file=cap_inv_raw, prompt_file=cap_prompt)
         sim_tree_file = sim_root / "tmp/repo_tree.txt"
         assert sim_tree_file.is_file() and "draft_om_test.md [1 / -]" in sim_tree_file.read_text(encoding="utf-8")
         assert sorted(p.name for p in (sim_root / "tmp").iterdir()) == ["repo_tree.txt"]
@@ -127,27 +127,27 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
             "import subprocess, sys, time\n"
             "sys.stdout.write('● Edited file_0.py\\n>\\n  ● [15:15:11] make etl... running\\n? for shortcuts\\nGemini 4 Argon · high · 1 task(s) · /tasks\\n')\n"
             "sys.stdout.flush()\n"
-            "p = subprocess.Popen(['sleep', '0.24'])\n"
+            "p = subprocess.Popen(['sleep', '0.10'])\n"
             "p.wait()\n"
             "sys.stdout.write('● Ran make etl\\n>\\n? for shortcuts\\nGemini 4 Argon · high\\n')\n"
             "sys.stdout.flush()\n"
-            "time.sleep(0.4)\n"
+            "time.sleep(0.15)\n"
         )
         m_fd, s_fd = pty.openpty()
         proc = subprocess.Popen([sys.executable, "-u", "-c", active_code], stdin=s_fd, stdout=s_fd, stderr=s_fd, close_fds=True)
         os.close(s_fd)
         try:
-            out = _read_until_prompt_ready(m_fd, proc, idle_timeout=0.14, max_timeout=5.0, wait_model_turn=True, settle_silence=0.05)
+            out = _read_until_prompt_ready(m_fd, proc, idle_timeout=0.06, max_timeout=5.0, wait_model_turn=True, settle_silence=0.02)
             assert "Ran make etl" in out and "? for shortcuts" in out
         finally:
             os.close(m_fd); proc.terminate(); proc.wait(timeout=2.0)
-        stalled_code = "import sys, time\nsys.stdout.write('● Working...\\nesc to cancel\\n')\nsys.stdout.flush()\ntime.sleep(2.0)\n"
+        stalled_code = "import sys, time\nsys.stdout.write('● Working...\\nesc to cancel\\n')\nsys.stdout.flush()\ntime.sleep(0.5)\n"
         m_fd2, s_fd2 = pty.openpty()
         proc2 = subprocess.Popen([sys.executable, "-u", "-c", stalled_code], stdin=s_fd2, stdout=s_fd2, stderr=s_fd2, close_fds=True)
         os.close(s_fd2)
         try:
             with pytest.raises(TimeoutError, match=r"\[TOOL-DEVEX-04\].*inactivity"):
-                _read_until_prompt_ready(m_fd2, proc2, idle_timeout=0.15, max_timeout=5.0, wait_model_turn=True)
+                _read_until_prompt_ready(m_fd2, proc2, idle_timeout=0.06, max_timeout=5.0, wait_model_turn=True)
         finally:
             os.close(m_fd2); proc2.terminate(); proc2.wait(timeout=2.0)
         bg_dock = "● Edited prompt_initio.txt\n>\n  ● [15:15:11] make etl... running\n? for shortcuts\nGemini 4 Argon · high · 1 task(s) · /tasks\n"
@@ -192,14 +192,14 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         closure_in = "⣷ Generating...\n=== RAPPORT DE CLÔTURE ===\n[TÉLÉMÉTRIE FIN]\n[USAGE FIN]\n"
         closure_out = extract_clean_turn_lines(closure_in, True, set(), prompt_norm="blabla === RAPPORT DE CLÔTURE === [TÉLÉMÉTRIE FIN] [USAGE FIN] fin")
         assert closure_out == ["=== RAPPORT DE CLÔTURE ===", "[TÉLÉMÉTRIE FIN]", "[USAGE FIN]"]
-        split_code = "import sys, time\nsys.stdout.buffer.write(b'\\xe2\\x97\\x8f Working...\\n' + b'A'*4090 + b'\\x1b[38;5;1'); sys.stdout.buffer.flush(); time.sleep(0.03)\nsys.stdout.buffer.write(b'96mANSI_SPLIT_OK\\x1b[0m\\x1b]8;id=1;file:///a'); sys.stdout.buffer.flush(); time.sleep(0.03)\nsys.stdout.buffer.write(b'.py\\x1b\\\\OSC_SPLIT_OK\\n? for shortcuts\\n'); sys.stdout.buffer.flush(); time.sleep(0.3)\n"
+        split_code = "import sys, time\nsys.stdout.buffer.write(b'\\xe2\\x97\\x8f Working...\\n' + b'A'*4090 + b'\\x1b[38;5;1'); sys.stdout.buffer.flush(); time.sleep(0.01)\nsys.stdout.buffer.write(b'96mANSI_SPLIT_OK\\x1b[0m\\x1b]8;id=1;file:///a'); sys.stdout.buffer.flush(); time.sleep(0.01)\nsys.stdout.buffer.write(b'.py\\x1b\\\\OSC_SPLIT_OK\\n? for shortcuts\\n'); sys.stdout.buffer.flush(); time.sleep(0.15)\n"
         m_fd3, s_fd3 = pty.openpty()
         proc3 = subprocess.Popen([sys.executable, "-u", "-c", split_code], stdin=s_fd3, stdout=s_fd3, stderr=s_fd3, close_fds=True)
         os.close(s_fd3)
         try:
             with patch.object(AgyPtyFilterMixin, "has_active_background_or_child_task", wraps=AgyPtyFilterMixin.has_active_background_or_child_task) as m_bg, patch("tools.agy_run.select.select", wraps=select.select) as m_sel:
                 assert AgyPtyFilterMixin.is_turn_or_prompt_ready("? for shortcuts\n", 5.0, skip_proc_check=True) is True and m_bg.call_count == 0
-                out_split = _read_until_prompt_ready(m_fd3, proc3, idle_timeout=0.5, max_timeout=5.0, wait_model_turn=True, settle_silence=0.05)
+                out_split = _read_until_prompt_ready(m_fd3, proc3, idle_timeout=0.3, max_timeout=5.0, wait_model_turn=True, settle_silence=0.02)
                 assert "ANSI_SPLIT_OK" in out_split and "OSC_SPLIT_OK" in out_split and "38;5;196m" not in out_split and "8;id=" not in out_split
                 assert 1 <= m_bg.call_count <= m_sel.call_count
         finally:

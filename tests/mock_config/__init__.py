@@ -1,11 +1,15 @@
 # tests/mock_config/__init__.py
 
 from pathlib import Path
+import tempfile
 from typing import Any, Dict
+
+_TEST_TMP_ROOT = (Path(tempfile.gettempdir()) / "geo_etl_test_default").as_posix()
 
 TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
     "engine": {
         "mode": "memory",
+        "temp_dir": f"{_TEST_TMP_ROOT}/temp_spill",
         "active_profile": "fair",
     },
     "engine.profiles": {
@@ -27,10 +31,11 @@ TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
     "global": {
         "export_parquet": False,
         "audit_samples_limit": 2,
+        "output_base_dir": f"{_TEST_TMP_ROOT}/runs",
         "active_toi": "test_toi",
         "toi_test_toi": [4.34, 50.80, 4.37, 50.82],
         "transit_baseline_dir": "data/baselines/transit",
-        "valhalla_cache_dir": "tmp/test_valhalla_cache",
+        "valhalla_cache_dir": f"{_TEST_TMP_ROOT}/valhalla_cache",
     },
     "ingest_overture_transit": {
         "overture_source_dataset": "overture",
