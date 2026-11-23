@@ -73,7 +73,7 @@ class ComputeLocalNuisancesRes12Executor(BaseExecutor):
                 f"Successfully computed Local Nuisances Res 12 -> \033[1;92m{c_nuis}\033[0m magnets (10 distances) "
                 f"& \033[1;92m{len(reports)}\033[0m ASCII reports."
             )
-            self.finalize_audits(glob_pattern="*.parquet", audit_fn=trigger_continuous_audits)
+        self.finalize_audits(glob_pattern="*.parquet", audit_fn=trigger_continuous_audits)
 
 
 def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:

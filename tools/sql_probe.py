@@ -156,8 +156,9 @@ class SqlProbeTool(BaseCLITool):
             raise ValueError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] Unknown or SQL-less stage: '{stage_id}'.")
         target_set = {sql_path.resolve()} if sql_path is not None else {p.resolve() for p in all_scripts}
         conn = get_duckdb_connection(self.config, context_id=f"sql_probe_{stage_id}")
-        proc = BaseProcessor(conn, config=self.config, load_spatial=True)
+        proc: Optional[BaseProcessor] = None
         try:
+            proc = BaseProcessor(conn, config=self.config, load_spatial=True)
             params = self._hydrate_stage_context(conn, proc, stage_id, run_dir, sample_blocks=sample_blocks)
             summaries: List[str] = []
             violations: List[str] = []
@@ -179,8 +180,11 @@ class SqlProbeTool(BaseCLITool):
                         conn.execute(stmt)
             return summaries, violations
         finally:
-            proc.cleanup()
-            conn.close()
+            try:
+                if proc is not None:
+                    proc.cleanup()
+            finally:
+                conn.close()
 
     def execute(self, sql_override: Optional[str] = None, stage_override: Optional[str] = None, run_override: Optional[str] = None, sample_blocks: int = 0, analyze: bool = False) -> int:
         sql_p = Path(sql_override.strip()) if (sql_override and sql_override.strip()) else None
@@ -191,21 +195,17 @@ class SqlProbeTool(BaseCLITool):
         plan_v: List[str] = []
         for s_id in stages:
             s_sum, s_viol = self.probe_sql_explain(stage_id=s_id, sql_path=sql_p, run_override=run_override, sample_blocks=sample_blocks, analyze=analyze)
-            summaries.extend(s_sum)
-            plan_v.extend(s_viol)
+            summaries.extend(s_sum); plan_v.extend(s_viol)
         print(f"=== 🧪 SQL PLAN PROBE: stage={stg} | sample_blocks={sample_blocks} | analyze={analyze} ===\n" + "\n".join([*(f"  [PLAN] {s}" for s in summaries), *(f"  ❌ {v}" for v in static_v + plan_v)]))
         return 1 if (static_v or plan_v) else 0
 
 
 def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="Probe SQL join plans and spatial partitioning guards.")
-    for flag in ("--sql", "--stage", "--run"):
-        parser.add_argument(flag, type=str, default=None)
-    parser.add_argument("--sample-blocks", type=int, default=0)
-    parser.add_argument("--analyze", action="store_true")
+    for flag in ("--sql", "--stage", "--run"): parser.add_argument(flag, type=str, default=None)
+    parser.add_argument("--sample-blocks", type=int, default=0); parser.add_argument("--analyze", action="store_true")
     args = parser.parse_args(argv)
-    if SqlProbeTool().execute(args.sql, args.stage, args.run, int(args.sample_blocks), bool(args.analyze)) != 0:
-        sys.exit(1)
+    if SqlProbeTool().execute(args.sql, args.stage, args.run, int(args.sample_blocks), bool(args.analyze)) != 0: sys.exit(1)
 
 __all__ = ["SqlProbeTool", "main"]
 if __name__ == "__main__":

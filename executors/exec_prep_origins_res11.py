@@ -69,7 +69,7 @@ class PrepOriginsRes11Executor(BaseExecutor):
                 f"Successfully prepared Origins Res 11 -> \033[1;92m{c_orig}\033[0m origins_res11, "
                 f"\033[1;92m{c_map}\033[0m res12->res11 map rows & \033[1;92m{len(reports)}\033[0m ASCII reports."
             )
-            self.finalize_audits(glob_pattern="*.parquet", audit_fn=trigger_continuous_audits)
+        self.finalize_audits(glob_pattern="*.parquet", audit_fn=trigger_continuous_audits)
 
 
 def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:

@@ -1,7 +1,7 @@
 # tools/build_valhalla_isochrones.py
 
 import argparse
-from concurrent.futures import Future, ProcessPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 import logging
 import multiprocessing
 import os
@@ -9,7 +9,7 @@ from pathlib import Path
 import shutil
 import sys
 import time
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 import h3.api.basic_int as h3_int
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -116,50 +116,58 @@ class ValhallaIsochronesTool(IsoOriginsMixin, IsoFetcherMixin, IsoExporterMixin,
         tmp_chunks_dir: Path = cache_info["cache_dir"] / f".iso_chunks_{os.getpid()}"
         shutil.rmtree(tmp_chunks_dir, ignore_errors=True)
         tmp_chunks_dir.mkdir(parents=True, exist_ok=True)
-
-        origins_by_res: Dict[int, List[Tuple[int, float, float]]] = {}
-        skipped_by_mode: Dict[str, int] = {}
-        futures: List[Future[int]] = []
-        chunk_idx = 0
         try:
-            with ProcessPoolExecutor(
-                max_workers=max(1, polyfill_workers), mp_context=multiprocessing.get_context("spawn")
-            ) as pool:
-                for prof in profiles:
-                    mode, o_res, t_res = str(prof["mode"]), int(prof["origin_res"]), int(prof["target_res"])
-                    min_c = min(int(c) for c in prof["contours"])
-                    if o_res not in origins_by_res:
-                        origins_by_res[o_res] = self.build_origin_cells(bbox, o_res, origins_parquet=origins_parquet)
-                    orig_items = origins_by_res[o_res]
-                    logger.info(
-                        f"[REG-VAL-12] Mode={mode} (costing={prof['costing']}, origin_res={o_res}, "
-                        f"contours={prof['contours']}): {len(orig_items):,} origins..."
-                    )
-                    mode_skipped = 0
-                    for start in range(0, len(orig_items), chunk_size):
-                        sub = orig_items[start : start + chunk_size]
-                        wkb_rows, ok_origs, sk_400 = self.fetch_isochrone_wkb_chunk(
-                            api_urls, sub, prof, transit_dt, timeout_sec, http_workers, start
+            origins_by_res: Dict[int, List[Tuple[int, float, float]]] = {}
+            skipped_by_mode: Dict[str, int] = {}
+            pending: Set[Future[int]] = set()
+            max_inflight = max(2, polyfill_workers * 2)
+            chunk_idx = 0
+            try:
+                with ProcessPoolExecutor(
+                    max_workers=max(1, polyfill_workers), mp_context=multiprocessing.get_context("spawn")
+                ) as pool:
+                    for prof in profiles:
+                        mode, o_res, t_res = str(prof["mode"]), int(prof["origin_res"]), int(prof["target_res"])
+                        min_c = min(int(c) for c in prof["contours"])
+                        if o_res not in origins_by_res:
+                            origins_by_res[o_res] = self.build_origin_cells(bbox, o_res, origins_parquet=origins_parquet)
+                        orig_items = origins_by_res[o_res]
+                        logger.info(
+                            f"[REG-VAL-12] Mode={mode} (costing={prof['costing']}, origin_res={o_res}, "
+                            f"contours={prof['contours']}): {len(orig_items):,} origins..."
                         )
-                        mode_skipped += sk_400
-                        if wkb_rows or ok_origs:
-                            c_path = tmp_chunks_dir / f"chunk_{mode}_{chunk_idx:05d}.parquet"
-                            chunk_idx += 1
-                            futures.append(pool.submit(
-                                _polyfill_isochrone_chunk_worker,
-                                wkb_rows, ok_origs, mode, o_res, t_res, min_c, c_path.as_posix(), rg_size,
-                            ))
-                    skipped_by_mode[mode] = mode_skipped
-                for fut in futures:
-                    fut.result()
-        except Exception as exc:
-            tagged_msg = f"[REG-VAL-12] [GLOBAL-ARC-27] Isochrone build pipeline failed: {exc}"
-            logger.error(tagged_msg)
-            raise RuntimeError(tagged_msg) from exc
-        finally:
-            get_thread_valhalla_session(close_all=True)
+                        mode_skipped = 0
+                        for start in range(0, len(orig_items), chunk_size):
+                            sub = orig_items[start : start + chunk_size]
+                            wkb_rows, ok_origs, sk_400 = self.fetch_isochrone_wkb_chunk(
+                                api_urls, sub, prof, transit_dt, timeout_sec, http_workers, start
+                            )
+                            mode_skipped += sk_400
+                            if wkb_rows or ok_origs:
+                                c_path = tmp_chunks_dir / f"chunk_{mode}_{chunk_idx:05d}.parquet"
+                                chunk_idx += 1
+                                pending.add(pool.submit(
+                                    _polyfill_isochrone_chunk_worker,
+                                    wkb_rows, ok_origs, mode, o_res, t_res, min_c, c_path.as_posix(), rg_size,
+                                ))
+                                while len(pending) >= max_inflight:
+                                    done, pending = wait(pending, return_when=FIRST_COMPLETED)
+                                    for fut in done:
+                                        fut.result()
+                        skipped_by_mode[mode] = mode_skipped
+                    while pending:
+                        done, pending = wait(pending, return_when=FIRST_COMPLETED)
+                        for fut in done:
+                            fut.result()
+            except Exception as exc:
+                for pf in pending:
+                    pf.cancel()
+                tagged_msg = f"[REG-VAL-12] [GLOBAL-ARC-27] Isochrone build pipeline failed: {exc}"
+                logger.error(tagged_msg)
+                raise RuntimeError(tagged_msg) from exc
+            finally:
+                get_thread_valhalla_session(close_all=True)
 
-        try:
             selected_modes = [str(p["mode"]) for p in profiles]
             mode_stats = self.reduce_and_export_isochrones_atomic(
                 active_cfg, tmp_chunks_dir, out_path, selected_modes, merge_existing=bool(modes_override)

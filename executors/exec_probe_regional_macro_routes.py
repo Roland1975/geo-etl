@@ -93,7 +93,7 @@ class ProbeRegionalMacroRoutesExecutor(BaseExecutor):
                 f"Successfully probed Regional Macro Routes -> \033[1;92m{c_mac}\033[0m macro_edges_res9, "
                 f"\033[1;92m{c_prb}\033[0m transit_hub_probes_res9 & \033[1;92m{len(reports)}\033[0m ASCII reports."
             )
-            self.finalize_audits(glob_pattern="*.parquet", audit_fn=trigger_continuous_audits)
+        self.finalize_audits(glob_pattern="*.parquet", audit_fn=trigger_continuous_audits)
 
 
 def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:

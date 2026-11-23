@@ -82,10 +82,15 @@ def flush_telemetry_parquets(
         pid_tid = f"{os.getpid()}_{threading.get_ident()}"
         tmp_hb = logs_dir / f".tmp_hb_{pid_tid}.parquet"
         tmp_ev = logs_dir / f".tmp_ev_{pid_tid}.parquet"
-        pq.write_table(hb_table, tmp_hb, compression="zstd")
-        os.replace(tmp_hb, hb_path)
-        pq.write_table(ev_table, tmp_ev, compression="zstd")
-        os.replace(tmp_ev, ev_path)
+        try:
+            pq.write_table(hb_table, tmp_hb, compression="zstd")
+            os.replace(tmp_hb, hb_path)
+            pq.write_table(ev_table, tmp_ev, compression="zstd")
+            os.replace(tmp_ev, ev_path)
+        except Exception as exc:
+            tmp_hb.unlink(missing_ok=True)
+            tmp_ev.unlink(missing_ok=True)
+            raise RuntimeError(f"[GLOBAL-ARC-46] [GLOBAL-ARC-27] Failed to flush telemetry Parquets: {exc}") from exc
         _SINK_STATE["last_flush_ts"] = now_ts
         return hb_path, ev_path
 

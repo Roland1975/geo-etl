@@ -57,12 +57,22 @@ class TrackedDuckDBConnection:
     """[GLOBAL-ARC-23] Wrapper guaranteeing tracking and spill cleanup on close()."""
     def __init__(self, conn: duckdb.DuckDBPyConnection, context_id: str, temp_dir: Optional[Path] = None) -> None:
         self._conn, self._context_id, self._temp_dir = conn, context_id, temp_dir
+        self._closed: bool = False
         ConnectionTracker().register(self._context_id)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._conn, name)
 
+    def __enter__(self) -> "TrackedDuckDBConnection":
+        return self
+
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+        self.close()
+
     def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
         try:
             self._conn.close()
         finally:
@@ -89,9 +99,9 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
         logger.error(f"[GLOBAL-ARC-1] [GLOBAL-ARC-25] Invalid engine.mode='{mode}' (expected 'memory' or 'disk').")
         raise ValueError(f"[GLOBAL-ARC-1] [GLOBAL-ARC-25] Invalid engine.mode='{mode}' (expected 'memory' or 'disk').")
     conn = duckdb.connect(":memory:")
-    conn.execute("PRAGMA preserve_insertion_order=false")
     thread_temp_dir: Optional[Path] = None
     try:
+        conn.execute("PRAGMA preserve_insertion_order=false")
         if mode == "disk":
             base_temp_dir = Path(str(config["engine.temp_dir"]))
             if "worker" in context_id.lower():
@@ -108,29 +118,32 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
             thread_temp_dir.mkdir(parents=True, exist_ok=True)
             conn.execute(f"PRAGMA temp_directory='{thread_temp_dir.as_posix()}'")
             conn.execute(f"PRAGMA memory_limit='{mem_limit}'")
-            conn.execute("PRAGMA preserve_insertion_order=false")
             conn.execute(f"PRAGMA threads={threads_limit}")
             conn.execute("PRAGMA disable_progress_bar")
-    except KeyError as e:
-        conn.close()
-        logger.error(f"[GLOBAL-ARC-25] Missing engine configuration: {e}")
-        raise KeyError(f"[GLOBAL-ARC-25] Missing engine configuration: {e}") from e
-    except ValueError as e:
-        conn.close()
-        logger.error(f"[GLOBAL-ARC-23] Invalid engine parameter: {e}")
-        raise ValueError(f"[GLOBAL-ARC-23] {e}") from e
-
-    with _EXTENSION_LOCK:
-        try:
-            conn.execute("LOAD spatial;")
-            _SPATIAL_INSTALLED = True
-        except duckdb.Error:
-            if not _SPATIAL_INSTALLED:
-                conn.execute("INSTALL spatial;")
+        with _EXTENSION_LOCK:
+            try:
+                conn.execute("LOAD spatial;")
                 _SPATIAL_INSTALLED = True
-            conn.execute("LOAD spatial;")
-
-    conn.execute("SET geometry_always_xy = true;")
+            except duckdb.Error:
+                if not _SPATIAL_INSTALLED:
+                    conn.execute("INSTALL spatial;")
+                    _SPATIAL_INSTALLED = True
+                conn.execute("LOAD spatial;")
+        conn.execute("SET geometry_always_xy = true;")
+    except Exception as e:
+        try:
+            conn.close()
+        finally:
+            if thread_temp_dir is not None:
+                shutil.rmtree(thread_temp_dir, ignore_errors=True)
+        if isinstance(e, KeyError):
+            logger.error(f"[GLOBAL-ARC-25] Missing engine configuration: {e}")
+            raise KeyError(f"[GLOBAL-ARC-25] Missing engine configuration: {e}") from e
+        if isinstance(e, ValueError):
+            logger.error(f"[GLOBAL-ARC-23] Invalid engine parameter: {e}")
+            raise ValueError(f"[GLOBAL-ARC-23] {e}") from e
+        logger.error(f"[GLOBAL-ARC-23] [GLOBAL-ARC-27] DuckDB initialization failed: {e}")
+        raise RuntimeError(f"[GLOBAL-ARC-23] [GLOBAL-ARC-27] DuckDB initialization failed: {e}") from e
     return TrackedDuckDBConnection(conn, context_id, thread_temp_dir)  # type: ignore
 
 

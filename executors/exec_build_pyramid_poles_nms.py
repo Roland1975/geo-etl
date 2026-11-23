@@ -74,7 +74,7 @@ class BuildPyramidPolesNmsExecutor(BaseExecutor):
                 f"Successfully built Pyramid Poles NMS -> \033[1;92m{c_scores}\033[0m Res 12 magnet scores, "
                 f"\033[1;92m{c_poles}\033[0m elected NMS poles & \033[1;92m{len(reports)}\033[0m ASCII reports."
             )
-            self.finalize_audits(glob_pattern="*.parquet", audit_fn=trigger_continuous_audits)
+        self.finalize_audits(glob_pattern="*.parquet", audit_fn=trigger_continuous_audits)
 
 
 def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:

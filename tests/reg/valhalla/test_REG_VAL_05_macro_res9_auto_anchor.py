@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Dict, List, Tuple
 from unittest.mock import MagicMock, patch
 import h3
+import requests
 
 from core.logic_probe_regional_macro_routes import ProbeRegionalMacroRoutesProcessor
 from core.parquet_contracts import ParquetContractValidator
@@ -173,3 +174,23 @@ class TestRegVal05MacroRes9AutoAnchor(BaseValhallaTest):
             assert "non_auto_anchors=1/6" in rep_txt
         finally:
             proc.cleanup()
+
+        # Verify Dual-Valhalla failover on _probe_single_parent_route and deterministic r_auto.close() on 2nd POST failure
+        r_ok = MagicMock(status_code=200, json=lambda: {"trip": {"summary": {"time": 300, "length": 3.0}}})
+        r_tc_ok = MagicMock(status_code=200, json=lambda: {"trip": {"summary": {"time": 600, "length": 3.0}}})
+        mock_post.reset_mock()
+        mock_post.side_effect = [requests.ConnectionError("v1 down"), r_ok, r_tc_ok]
+        res_fo = ProbeRegionalMacroRoutesProcessor._probe_single_parent_route(
+            ["http://v1:8002", "http://v2:8002"], "2026-05-12T08:00", (p_a, 4.35, 50.81), 50.84, 4.36, 10, 10.0, batch_idx=0
+        )
+        assert res_fo == (p_a, 600, 300, 2.0, 3000)
+        assert r_ok.close.called and r_tc_ok.close.called
+
+        r_auto_leak = MagicMock(status_code=200, json=lambda: {"trip": {"summary": {"time": 200, "length": 2.0}}})
+        mock_post.reset_mock()
+        mock_post.side_effect = [r_auto_leak, requests.Timeout("tc timeout")]
+        res_to = ProbeRegionalMacroRoutesProcessor._probe_single_parent_route(
+            ["http://v1:8002"], "2026-05-12T08:00", (p_a, 4.35, 50.81), 50.84, 4.36, 10, 10.0
+        )
+        assert res_to is None
+        r_auto_leak.close.assert_called_once()

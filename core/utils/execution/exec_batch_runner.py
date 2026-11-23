@@ -21,7 +21,7 @@ def get_thread_valhalla_session(pool_size: int = 8, close_all: bool = False) -> 
     sess: Optional[requests.Session] = getattr(_THREAD_LOCAL, "valhalla_session", None)
     if close_all:
         with _SESSION_LOCK:
-            for s in _ACTIVE_SESSIONS:
+            for s in list(_ACTIVE_SESSIONS):
                 s.close()
                 setattr(s, "_closed", True)
             _ACTIVE_SESSIONS.clear()
@@ -113,6 +113,8 @@ def call_valhalla_matrix_batch(
         )
     neg_codes = {int(c) for c in negative_cache_error_codes} if negative_cache_error_codes else set()
     urls = [api_urls] if isinstance(api_urls, str) else [str(u) for u in api_urls if str(u).strip()]
+    if not urls:
+        raise ValueError("[REG-VAL-05] [GLOBAL-ARC-25] Empty valhalla_api_urls list.")
     session = get_thread_valhalla_session(max(4, len(urls) * 2))
     rows: List[Tuple[int, int, str, int, int]] = []
     sub_idx = batch_idx
@@ -132,6 +134,7 @@ def call_valhalla_matrix_batch(
             }
             matrix = None
             unreach_400 = False
+            got_terminal_http = False
             for attempt in range(len(urls)):
                 target_url = urls[(sub_idx + attempt) % len(urls)]
                 try:
@@ -139,17 +142,30 @@ def call_valhalla_matrix_batch(
                     try:
                         if resp.status_code == 200:
                             matrix = resp.json().get("sources_to_targets", [])
+                            got_terminal_http = True
                             break
                         if resp.status_code == 400:
                             try:
                                 unreach_400 = resp.json().get("error_code") in neg_codes
                             except ValueError:
                                 unreach_400 = False
+                            got_terminal_http = True
                             break
+                        logger.warning(
+                            f"[REG-VAL-05] Valhalla /sources_to_targets HTTP {resp.status_code} on {target_url} "
+                            f"({mode}, attempt {attempt + 1}/{len(urls)})"
+                        )
                     finally:
                         resp.close()
                 except requests.RequestException as req_err:
-                    logger.debug(f"[REG-VAL-05] Valhalla endpoint {target_url} skipped ({mode}): {req_err}")
+                    logger.warning(
+                        f"[REG-VAL-05] Valhalla endpoint {target_url} failed ({mode}, attempt {attempt + 1}/{len(urls)}): {req_err}"
+                    )
+            if not got_terminal_http:
+                logger.warning(
+                    f"[REG-VAL-05] Valhalla /sources_to_targets exhausted all {len(urls)} instance(s) "
+                    f"({mode}, sub_idx={sub_idx}, srcs={len(s_chunk)}, tgts={len(t_chunk)})."
+                )
             sub_idx += 1
             if not matrix:
                 if include_unreachable and unreach_400:

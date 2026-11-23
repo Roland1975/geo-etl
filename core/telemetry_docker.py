@@ -205,8 +205,16 @@ def record_heartbeat_sqlite(
     try:
         from config.settings import CONFIG
         spill_root = Path(str(CONFIG["engine.temp_dir"]).strip())
-        sp_files = [f for f in spill_root.rglob("*") if f.is_file()] if spill_root.is_dir() else []
-        sp_mb = round(sum(f.stat().st_size for f in sp_files) / (1024.0 * 1024.0), 2)
+        sp_cnt, sp_bytes = 0, 0
+        if spill_root.is_dir():
+            for f in spill_root.rglob("*"):
+                try:
+                    if f.is_file():
+                        sp_bytes += f.stat().st_size
+                        sp_cnt += 1
+                except OSError:
+                    continue
+        sp_mb = round(sp_bytes / (1024.0 * 1024.0), 2)
         stg_dirs = list(active_run_dir.glob(f"*_{eff_stage_id}")) or [active_run_dir / eff_stage_id]
         out_files = [f for d in stg_dirs if d.is_dir() for f in d.rglob("*") if f.is_file()]
         prog_done, prog_total, rate_req_s = None, None, None
@@ -219,7 +227,7 @@ def record_heartbeat_sqlite(
             "etl_cpu_pct": float(g["cpu_percent"]), "etl_ram_mb": float(g["ram_mb"]),
             "valhalla1_cpu_pct": float(v1["cpu_percent"]), "valhalla1_ram_mb": float(v1["ram_mb"]),
             "valhalla2_cpu_pct": float(v2["cpu_percent"]), "valhalla2_ram_mb": float(v2["ram_mb"]),
-            "temp_spill_files": len(sp_files), "temp_spill_mb": sp_mb, "stage_out_files": len(out_files),
+            "temp_spill_files": sp_cnt, "temp_spill_mb": sp_mb, "stage_out_files": len(out_files),
             "progress_done": prog_done, "progress_total": prog_total, "rate_req_s": rate_req_s,
         }
         append_heartbeat_row(row_dict, run_dir=active_run_dir, force_flush=(eff_sub_step in ("STAGE_START", "STAGE_END")))

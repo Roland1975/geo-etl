@@ -2,8 +2,11 @@
 
 import ast
 from pathlib import Path
+from unittest.mock import patch
 
 from core.base_mapreduce_processor import BaseMapReduceProcessor
+from core.logic_build_entity_store import SpatialIndexingProcessor
+from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
 from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin
 
@@ -58,3 +61,25 @@ class TestGlobalArc48SpawnPoolsEnforcement(ScaleUpSuiteMixin, BaseGeoETLTest):
         assert len(batches) == max_w * 4
         assert batches[0][0] == 0 and batches[1][0] == 1
         assert sum(len(b) for b in batches) == 5000
+
+        cfg_cap = dict(self.config)
+        cfg_cap["global.cpu_max_workers"] = 2
+        cfg_cap["build_entity_store.lpt_waves_per_worker"] = 4
+        self.given_table(
+            "mock_arc48_places",
+            ParquetContractValidator.get_master_schema_contract([9, 10]),
+            [{"id": "'p1'", "geometry": "ST_GeomFromText('MULTIPOINT((4.355 50.815))')", "theme": "'places'", "type": "'place'"}],
+        )
+        idx_proc = SpatialIndexingProcessor(self.db, toi_bbox=[4.34, 50.80, 4.37, 50.83], h3_resolutions=[9, 10], config=cfg_cap)
+        captured_mw = []
+        fake_chunks = self.tmp_path / "arc48_chunks"
+        fake_chunks.mkdir(parents=True, exist_ok=True)
+        fake_pq = self.tmp_path / "arc48_prepped.parquet"
+        fake_pq.write_bytes(b"")
+        with (
+            patch.object(idx_proc, "prepare_batch_spill_parquet", return_value=(fake_pq, fake_chunks, "mock_arc48_places", [[i] for i in range(8)], 8)),
+            patch.object(idx_proc, "run_spawn_process_pool", side_effect=lambda *a, **kw: captured_mw.append(kw.get("max_workers"))),
+            patch.object(idx_proc, "create_chunks_view", side_effect=lambda v, *_a, **_kw: self.given_table(v, ParquetContractValidator.get_master_schema_contract([9, 10]), [{"id": "'p1'", "geometry": "ST_GeomFromText('MULTIPOINT((149000 165000))')", "theme": "'places'", "type": "'place'"}])),
+        ):
+            idx_proc.process_feature("mock_arc48_places", "out_arc48_places", "places", "place", stream_view=True)
+        assert captured_mw == [2], f"[GLOBAL-ARC-48] Expected max_workers bounded to cpu_max_workers=2, got {captured_mw}"

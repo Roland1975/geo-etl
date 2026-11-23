@@ -45,15 +45,18 @@ def split_probe_cache_delta(
             "hub_res11": pa.array([s[3] for s in req_specs], type=pa.int64()),
         }),
     )
-    q_hits = (
-        f"SELECT k.parent_res9, k.hub_res11, k.tt_transit_hub_s, k.tt_auto_hub_s, k.tc_vs_car_ratio, k.d_auto_m "
-        f"FROM read_parquet('{cache_path.as_posix()}') k "
-        f"SEMI JOIN v_probe_cache_req r ON k.parent_res9 = r.parent_res9 AND k.hub_res11 = r.hub_res11"
-    )
-    hit_map: Dict[Tuple[int, int], Tuple[int, int, int, float, int]] = {
-        (int(r[0]), int(r[1])): (int(r[0]), int(r[2]), int(r[3]), float(r[4]), int(r[5]))
-        for r in conn.execute(q_hits).fetchall()
-    }
+    try:
+        q_hits = (
+            f"SELECT k.parent_res9, k.hub_res11, k.tt_transit_hub_s, k.tt_auto_hub_s, k.tc_vs_car_ratio, k.d_auto_m "
+            f"FROM read_parquet('{cache_path.as_posix()}') k "
+            f"SEMI JOIN v_probe_cache_req r ON k.parent_res9 = r.parent_res9 AND k.hub_res11 = r.hub_res11"
+        )
+        hit_map: Dict[Tuple[int, int], Tuple[int, int, int, float, int]] = {
+            (int(r[0]), int(r[1])): (int(r[0]), int(r[2]), int(r[3]), float(r[4]), int(r[5]))
+            for r in conn.execute(q_hits).fetchall()
+        }
+    finally:
+        conn.unregister("v_probe_cache_req")
     cached_hits: List[Tuple[int, int, int, float, int]] = []
     missing_specs: List[Tuple[int, float, float, int, float, float]] = []
     for spec in req_specs:
@@ -134,6 +137,8 @@ def upsert_probe_cache_atomic(
             tmp_path.unlink(missing_ok=True)
             logger.error(f"[REG-VAL-11] Atomic upsert failed for {cache_path}: {e}")
             raise RuntimeError(f"[REG-VAL-11] Atomic upsert failed for {cache_path}: {e}") from e
+        finally:
+            conn.unregister("v_probe_cache_delta")
 
 
 def fetch_valhalla_block_batches(
@@ -142,19 +147,29 @@ def fetch_valhalla_block_batches(
     orig_col: str,
     tgts_tbl: str,
 ) -> List[Tuple[int, List[Tuple[int, float, float]], Dict[str, List[Tuple[int, float, float]]]]]:
-    """[REG-VAL-05] Reads flat source/target block tables and returns LPT-sorted modal Valhalla batches."""
+    """[REG-VAL-05] Reads flat source/target block tables via streaming fetchmany() and returns LPT-sorted modal batches."""
     srcs_by_blk: Dict[int, List[Tuple[int, float, float]]] = {}
-    for r in conn.execute(f"SELECT block_res8, {orig_col}, lon, lat FROM {srcs_tbl}").fetchall():
-        srcs_by_blk.setdefault(int(r[0]), []).append((int(r[1]), float(r[2]), float(r[3])))
+    cur_s = conn.execute(f"SELECT block_res8, {orig_col}, lon, lat FROM {srcs_tbl}")
+    while True:
+        chunk_s = cur_s.fetchmany(50000)
+        if not chunk_s:
+            break
+        for r in chunk_s:
+            srcs_by_blk.setdefault(int(r[0]), []).append((int(r[1]), float(r[2]), float(r[3])))
     tgts_by_blk: Dict[int, Dict[str, List[Tuple[int, float, float]]]] = {}
-    for r in conn.execute(
+    cur_t = conn.execute(
         f"SELECT block_res8, target_res11, lon, lat, elig_walk, elig_bike, elig_auto FROM {tgts_tbl}"
-    ).fetchall():
-        blk, pt = int(r[0]), (int(r[1]), float(r[2]), float(r[3]))
-        m_dict = tgts_by_blk.setdefault(blk, {"pedestrian": [], "bicycle": [], "auto": []})
-        for idx_m, m_key in ((4, "pedestrian"), (5, "bicycle"), (6, "auto")):
-            if bool(r[idx_m]):
-                m_dict[m_key].append(pt)
+    )
+    while True:
+        chunk_t = cur_t.fetchmany(50000)
+        if not chunk_t:
+            break
+        for r in chunk_t:
+            blk, pt = int(r[0]), (int(r[1]), float(r[2]), float(r[3]))
+            m_dict = tgts_by_blk.setdefault(blk, {"pedestrian": [], "bicycle": [], "auto": []})
+            for idx_m, m_key in ((4, "pedestrian"), (5, "bicycle"), (6, "auto")):
+                if bool(r[idx_m]):
+                    m_dict[m_key].append(pt)
     batches = [(blk, s_list, tgts_by_blk[blk]) for blk, s_list in srcs_by_blk.items() if s_list and tgts_by_blk.get(blk)]
     batches.sort(key=lambda item: (-len(item[1]) * sum(len(v) for v in item[2].values()), item[0]))
     return batches

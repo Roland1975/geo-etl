@@ -42,6 +42,8 @@ class IsoFetcherMixin:
         timeout_sec: int,
         req_idx: int,
     ) -> Tuple[List[Tuple[int, str, int, bytes]], bool, bool]:
+        if not api_urls:
+            raise ValueError("[REG-VAL-12] [GLOBAL-ARC-25] Empty api_urls list.")
         origin_h3, lat, lon = origin_item
         mode = str(profile["mode"])
         payload = cls.build_isochrone_payload(lat, lon, profile, transit_dt)
@@ -57,28 +59,31 @@ class IsoFetcherMixin:
                 last_err = f"{base_url} request error: {exc}"
                 continue
 
-            if resp.status_code == 400:
-                return [], False, True
+            try:
+                if resp.status_code == 400:
+                    return [], False, True
 
-            if resp.status_code == 200:
-                data = resp.json()
-                features = data.get("features", []) if isinstance(data, dict) else []
-                rows: List[Tuple[int, str, int, bytes]] = []
-                for feat in features:
-                    if not isinstance(feat, dict):
-                        continue
-                    geom_dict = feat.get("geometry")
-                    props = feat.get("properties") or {}
-                    contour_raw = props.get("contour")
-                    if not geom_dict or contour_raw is None:
-                        continue
-                    geom = shapely.geometry.shape(geom_dict)
-                    if geom.is_empty:
-                        continue
-                    rows.append((origin_h3, mode, int(round(float(contour_raw))), geom.wkb))
-                return rows, True, False
+                if resp.status_code == 200:
+                    data = resp.json()
+                    features = data.get("features", []) if isinstance(data, dict) else []
+                    rows: List[Tuple[int, str, int, bytes]] = []
+                    for feat in features:
+                        if not isinstance(feat, dict):
+                            continue
+                        geom_dict = feat.get("geometry")
+                        props = feat.get("properties") or {}
+                        contour_raw = props.get("contour")
+                        if not geom_dict or contour_raw is None:
+                            continue
+                        geom = shapely.geometry.shape(geom_dict)
+                        if geom.is_empty:
+                            continue
+                        rows.append((origin_h3, mode, int(round(float(contour_raw))), geom.wkb))
+                    return rows, True, False
 
-            last_err = f"{base_url} HTTP {resp.status_code}: {str(resp.text)[:200]}"
+                last_err = f"{base_url} HTTP {resp.status_code}: {str(resp.text)[:200]}"
+            finally:
+                resp.close()
 
         tagged_msg = (
             f"[REG-VAL-12] [GLOBAL-ARC-27] Valhalla /isochrone failed on all {n_urls} instance(s) "

@@ -162,3 +162,17 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
             ParquetContractValidator.validate_file(
                 self.db, bad_pq, contract, require_misc=False, rule_tag="[REG-VAL-12]"
             )
+
+        # Verify resp.close() in IsoFetcherMixin._fetch_single_origin_wkb and tmp_chunks_dir cleanup on failure
+        r_iso_400 = MagicMock(status_code=400, text="unreachable")
+        with patch("requests.Session.post", return_value=r_iso_400):
+            rows_400, ok_400, was_400 = tool._fetch_single_origin_wkb(
+                ["http://v1:8002"], (int(ped_origins[0][0]), 50.812, 4.356), profs[0], "2026-05-12T08:00", 10, 0
+            )
+        assert rows_400 == [] and not ok_400 and was_400
+        r_iso_400.close.assert_called_once()
+
+        with patch.object(tool, "fetch_isochrone_wkb_chunk", side_effect=RuntimeError("simulated fetch boom")):
+            with pytest.raises(RuntimeError, match="simulated fetch boom"):
+                tool.execute(toi_override="mini_iso", modes_override="pedestrian", skip_health_check=True, config_override=cfg)
+        assert not list(cache_info["cache_dir"].glob(".iso_chunks_*"))

@@ -51,15 +51,17 @@ class GtfsExporterMixin:
             for api_url in api_urls:
                 r_avail: Any = None
                 avail_body: Any = None
+                avail_status: Any = "ERR"
                 try:
                     r_avail = session.post(
                         f"{api_url}/transit_available",
                         json={"locations": [{"lat": orig_lat, "lon": orig_lon, "radius": transit_radius_m}]},
                         timeout=timeout_s,
                     )
-                    avail_body = r_avail.json() if r_avail.status_code == 200 else getattr(r_avail, "text", "")
+                    avail_status = getattr(r_avail, "status_code", "ERR")
+                    avail_body = r_avail.json() if avail_status == 200 else getattr(r_avail, "text", "")
                     is_transit = (
-                        r_avail.status_code == 200
+                        avail_status == 200
                         and isinstance(avail_body, list)
                         and len(avail_body) > 0
                         and isinstance(avail_body[0], dict)
@@ -67,15 +69,19 @@ class GtfsExporterMixin:
                     )
                 except Exception as exc:
                     avail_body, is_transit = str(exc), False
+                finally:
+                    if r_avail is not None:
+                        r_avail.close()
                 if not is_transit:
                     if not quiet_errors:
                         logger.error(f"[REG-VAL-06] [GLOBAL-ARC-27] Valhalla /transit_available probe failed on {api_url}: {avail_body}")
                     raise RuntimeError(
-                        f"[REG-VAL-06] [GLOBAL-ARC-27] Valhalla /transit_available probe failed on {api_url}: istransit=False or invalid response (status={getattr(r_avail, 'status_code', 'ERR')}, body={avail_body})"
+                        f"[REG-VAL-06] [GLOBAL-ARC-27] Valhalla /transit_available probe failed on {api_url}: istransit=False or invalid response (status={avail_status}, body={avail_body})"
                     )
 
                 r_route: Any = None
                 route_body: Any = None
+                route_status: Any = "ERR"
                 route_time_s = 0.0
                 try:
                     r_route = session.post(
@@ -87,16 +93,20 @@ class GtfsExporterMixin:
                         },
                         timeout=timeout_s,
                     )
-                    route_body = r_route.json() if r_route.status_code == 200 else getattr(r_route, "text", "")
-                    if r_route.status_code == 200 and isinstance(route_body, dict):
+                    route_status = getattr(r_route, "status_code", "ERR")
+                    route_body = r_route.json() if route_status == 200 else getattr(r_route, "text", "")
+                    if route_status == 200 and isinstance(route_body, dict):
                         route_time_s = float(route_body.get("trip", {}).get("summary", {}).get("time", 0) or 0)
                 except Exception as exc:
                     route_body, route_time_s = str(exc), 0.0
-                if getattr(r_route, "status_code", 0) != 200 or route_time_s < min_route_time_s:
+                finally:
+                    if r_route is not None:
+                        r_route.close()
+                if route_status != 200 or route_time_s < min_route_time_s:
                     if not quiet_errors:
                         logger.error(f"[REG-VAL-06] [GLOBAL-ARC-27] Valhalla multimodal /route probe failed on {api_url}: {route_body}")
                     raise RuntimeError(
-                        f"[REG-VAL-06] [GLOBAL-ARC-27] Valhalla multimodal /route probe failed on {api_url} at {dt_val} (status={getattr(r_route, 'status_code', 'ERR')}, body={route_body})"
+                        f"[REG-VAL-06] [GLOBAL-ARC-27] Valhalla multimodal /route probe failed on {api_url} at {dt_val} (status={route_status}, body={route_body})"
                     )
 
                 results_by_url[api_url] = {"istransit": True, "multimodal_time_s": route_time_s}

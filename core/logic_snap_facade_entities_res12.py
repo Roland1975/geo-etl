@@ -128,6 +128,7 @@ class SnapFacadeEntitiesRes12Processor(
         conn_w, rg = BaseMapReduceProcessor.init_worker_connection(
             config, context_id=f"snap_worker_{chunk_id}", throttle_pyarrow=True, load_spatial=True, register_udfs=True
         )
+        worker_proc: Optional[SnapFacadeEntitiesRes12Processor] = None
         try:
             SnapFacadeEntitiesRes12Processor.register_street_lexical_macro(
                 conn_w, config, "snap_facade_entities_res12"
@@ -145,7 +146,11 @@ class SnapFacadeEntitiesRes12Processor(
                 )
             return len(batch_r8)
         finally:
-            conn_w.close()
+            try:
+                if worker_proc is not None:
+                    worker_proc.cleanup()
+            finally:
+                conn_w.close()
 
     def _assemble_spawn_chunks_views(self, chunks_dir: Path) -> None:
         """1. Assembles virtual VIEWs over worker chunks and deduplicates cross-block building links [GLOBAL-ARC-44]."""

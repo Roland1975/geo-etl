@@ -100,7 +100,7 @@ class BuildDivisionStoreExecutor(BaseExecutor):
                 f"Successfully built Division Store -> \033[1;92m{total_contours}\033[0m contours (L1..L5) & "
                 f"\033[1;92m{bridge_cnt}\033[0m flat H3 bridge rows ({bridge_pq.name})."
             )
-            self.finalize_audits(glob_pattern="division_*.parquet", audit_fn=trigger_continuous_audits)
+        self.finalize_audits(glob_pattern="division_*.parquet", audit_fn=trigger_continuous_audits)
 
 
 def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:

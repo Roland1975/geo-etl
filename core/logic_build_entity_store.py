@@ -119,8 +119,9 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
         if nb == 1:
             self._process_chunk(batches[0], 0, dict(self.config), prep_expr, chunks_dir, strat, self.h3_resolutions, eff_step, sk)
         else:
-            logger.info(f"       -> Partitioning [{sk}]: {tot} rows")
-            self.run_spawn_process_pool(self._process_chunk, batches, dict(self.config), prep_expr, chunks_dir, strat, self.h3_resolutions, eff_step, sk, max_workers=nb)
+            pool_workers = min(nb, max(1, int(self.config["global.cpu_max_workers"])))
+            logger.info(f"       -> Partitioning [{sk}]: {tot} rows ({nb} batches, {pool_workers} workers)")
+            self.run_spawn_process_pool(self._process_chunk, batches, dict(self.config), prep_expr, chunks_dir, strat, self.h3_resolutions, eff_step, sk, max_workers=pool_workers)
         prep_pq.unlink(missing_ok=True)
         h3_sel = ", ".join([f"h3_res{r}::BIGINT[] AS h3_res{r}" for r in self.h3_resolutions])
         vname = out_tbl if stream_view else f"tmp_view_{out_tbl}"

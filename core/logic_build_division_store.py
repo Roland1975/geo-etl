@@ -155,13 +155,15 @@ class DivisionStoreProcessor(DivisionAuditReportMixin, BaseProcessor):
             arrow_divs, target_res=self.active_h3_resolution, parent_res=max(0, self.active_h3_resolution - 1)
         )
         self.conn.register("tmp_arrow_div_bridge", arrow_bridge)
-        self.conn.execute(
-            f"CREATE TABLE {bridge_table_name} AS "
-            f"SELECT h3_cell::BIGINT AS h3_cell, parent_h3_cell::BIGINT AS parent_h3_cell, "
-            f"hierarchy_level::INTEGER AS hierarchy_level, division_id::VARCHAR AS division_id, "
-            f"parent_division_id::VARCHAR AS parent_division_id, subtype::VARCHAR AS subtype, "
-            f"name::VARCHAR AS name, name_fr::VARCHAR AS name_fr, name_nl::VARCHAR AS name_nl "
-            f"FROM tmp_arrow_div_bridge ORDER BY h3_cell, hierarchy_level, division_id"
-        )
-        self.conn.unregister("tmp_arrow_div_bridge")
+        try:
+            self.conn.execute(
+                f"CREATE TABLE {bridge_table_name} AS "
+                f"SELECT h3_cell::BIGINT AS h3_cell, parent_h3_cell::BIGINT AS parent_h3_cell, "
+                f"hierarchy_level::INTEGER AS hierarchy_level, division_id::VARCHAR AS division_id, "
+                f"parent_division_id::VARCHAR AS parent_division_id, subtype::VARCHAR AS subtype, "
+                f"name::VARCHAR AS name, name_fr::VARCHAR AS name_fr, name_nl::VARCHAR AS name_nl "
+                f"FROM tmp_arrow_div_bridge ORDER BY h3_cell, hierarchy_level, division_id"
+            )
+        finally:
+            self.conn.unregister("tmp_arrow_div_bridge")
         log_perf("1. 5-Level Division Contours & Flat H3 Res 9 Bridge", t0, "build_division_store", conn=self.conn)

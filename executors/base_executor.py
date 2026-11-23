@@ -3,7 +3,7 @@
 from contextlib import contextmanager
 import logging
 from pathlib import Path
-from typing import Any, Dict, Iterator, Tuple, Type, TypeVar
+from typing import Any, Dict, Iterator, Optional, Tuple, Type, TypeVar
 import duckdb
 
 from core.base_processor import BaseProcessor
@@ -55,10 +55,14 @@ class BaseExecutor(UpstreamDiscoveryMixin, ExportAndAuditMixin):
         conn = get_duckdb_connection(self.config, context_id=context_id)
         if "config" not in proc_kwargs:
             proc_kwargs["config"] = self.config
-        processor: P = proc_cls(conn, **proc_kwargs)
+        processor: Optional[P] = None
         try:
+            processor = proc_cls(conn, **proc_kwargs)
             with heartbeat_monitor(context_id, self.dag_id, run_dir=self.run_dir):
                 yield conn, processor
         finally:
-            processor.cleanup()
-            conn.close()
+            try:
+                if processor is not None:
+                    processor.cleanup()
+            finally:
+                conn.close()

@@ -148,6 +148,7 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
                 True, iso_prefilter_cfg=self.config,
             )
             tasks_spec = coalesce_valhalla_r7_tasks(delta_items, src_step, tgt_step, coalesce_res) if n_delta > 0 else []
+            del delta_items
             logger.info(
                 f"[REG-VAL-11] Valhalla sparse cache (fp={cache_info['fingerprint']}): "
                 f"hits={n_hits:,}, delta={n_delta:,}, http_reqs={len(tasks_spec):,}"
@@ -158,12 +159,15 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
                 True, iso_prefilter_cfg=self.config,
             )
             tasks_spec = coalesce_valhalla_r7_tasks(block_mode_items, src_step, tgt_step, coalesce_res)
+            del block_mode_items
         else:
             block_mode_items = [
                 (blk, m, [(s[0], s[1], s[2], frozenset(pt[0] for pt in t_map[m])) for s in s_list], t_map[m])
                 for blk, s_list, t_map in batches for m in matrix_modes if t_map.get(m)
             ]
             tasks_spec = coalesce_valhalla_r7_tasks(block_mode_items, src_step, tgt_step, coalesce_res)
+            del block_mode_items
+        batches.clear()
 
         total_reqs = len(tasks_spec)
         self._last_valhalla_reqs_cnt = total_reqs

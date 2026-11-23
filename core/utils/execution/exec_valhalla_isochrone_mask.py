@@ -163,11 +163,13 @@ def apply_sparse_isochrone_prefilter(
 
     rings_tbl = expand_h3_grid_rings_to_flat_arrow_table(unique_t9, k=max(0, int(ring_k)), include_center=True)
     conn.register("v_sparse_iso_t9_rings_arr", rings_tbl)
-    conn.execute(
-        "CREATE OR REPLACE TEMP TABLE tmp_sparse_iso_t9_rings AS "
-        "SELECT center_cell::BIGINT AS target_res9, neighbor_cell::BIGINT AS ring_res9 FROM v_sparse_iso_t9_rings_arr"
-    )
-    conn.unregister("v_sparse_iso_t9_rings_arr")
+    try:
+        conn.execute(
+            "CREATE OR REPLACE TEMP TABLE tmp_sparse_iso_t9_rings AS "
+            "SELECT center_cell::BIGINT AS target_res9, neighbor_cell::BIGINT AS ring_res9 FROM v_sparse_iso_t9_rings_arr"
+        )
+    finally:
+        conn.unregister("v_sparse_iso_t9_rings_arr")
     conn.execute(
         "CREATE OR REPLACE TEMP TABLE tmp_sparse_iso_t11_meta AS "
         "SELECT target_res11::BIGINT AS target_res11, h3_to_parent_macro(target_res11, 9)::BIGINT AS target_res9, "
@@ -262,23 +264,27 @@ def build_sparse_delta_items_from_view(
 ) -> List[Tuple[int, str, List[Any], List[Tuple[int, float, float]]]]:
     """[REG-VAL-09] & [REG-VAL-11] Materializes LPT-sorted (block_res8, mode, srcs, tgts) items from a candidate view."""
     srcs_map: Dict[Tuple[int, str], List[Any]] = {}
-    q_srcs = (
+    cur_s = conn.execute(
         f"SELECT block_res8, mode, {origin_col}, FIRST(s_lon), FIRST(s_lat), LIST(target_res11) "
         f"FROM {view_name} GROUP BY 1, 2, 3 ORDER BY block_res8 ASC, mode ASC, {origin_col} ASC"
     )
-    for r in conn.execute(q_srcs).fetchall():
-        key = (int(r[0]), str(r[1]))
-        t_ids = frozenset(int(x) for x in r[5])
-        srcs_map.setdefault(key, []).append((int(r[2]), float(r[3]), float(r[4]), t_ids))
-
+    while True:
+        chunk_s = cur_s.fetchmany(50000)
+        if not chunk_s:
+            break
+        for r in chunk_s:
+            srcs_map.setdefault((int(r[0]), str(r[1])), []).append((int(r[2]), float(r[3]), float(r[4]), frozenset(int(x) for x in r[5])))
     tgts_map: Dict[Tuple[int, str], List[Tuple[int, float, float]]] = {}
-    q_tgts = (
+    cur_t = conn.execute(
         f"SELECT block_res8, mode, target_res11, FIRST(t_lon), FIRST(t_lat) "
         f"FROM {view_name} GROUP BY 1, 2, 3 ORDER BY block_res8 ASC, mode ASC, target_res11 ASC"
     )
-    for r in conn.execute(q_tgts).fetchall():
-        key = (int(r[0]), str(r[1]))
-        tgts_map.setdefault(key, []).append((int(r[2]), float(r[3]), float(r[4])))
+    while True:
+        chunk_t = cur_t.fetchmany(50000)
+        if not chunk_t:
+            break
+        for r in chunk_t:
+            tgts_map.setdefault((int(r[0]), str(r[1])), []).append((int(r[2]), float(r[3]), float(r[4])))
 
     items: List[Tuple[int, str, List[Any], List[Tuple[int, float, float]]]] = [
         (blk, mode, s_list, tgts_map[(blk, mode)])

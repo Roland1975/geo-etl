@@ -114,10 +114,14 @@ class BuildPyramidPolesNmsProcessor(PyramidNmsAuditMixin, BaseProcessor):
         ]
         seed_arrow = expand_h3_grid_rings_to_flat_arrow_table(mass_cells, ring_k, include_center=True)
         cand_cells = sorted(set(seed_arrow.column("neighbor_cell").to_pylist()))
+        del seed_arrow
         r3_arrow = expand_h3_grid_rings_to_flat_arrow_table(cand_cells, max(ring_k, nms_k), include_center=True)
         self.conn.register("tmp_ring3_expansion_arrow", r3_arrow)
-        self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_ring3_expansion_pairs AS SELECT * FROM tmp_ring3_expansion_arrow")
-        self.conn.unregister("tmp_ring3_expansion_arrow")
+        try:
+            self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_ring3_expansion_pairs AS SELECT * FROM tmp_ring3_expansion_arrow")
+        finally:
+            self.conn.unregister("tmp_ring3_expansion_arrow")
+        del r3_arrow
         self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_nms_k3_pairs AS SELECT * FROM tmp_ring3_expansion_pairs WHERE ring_dist BETWEEN 1 AND {nms_k}")
 
         s2 = (_PYRAMID_NMS_SQL_DIR / "02_nms_election_and_origin_attach.sql").read_text(encoding="utf-8")

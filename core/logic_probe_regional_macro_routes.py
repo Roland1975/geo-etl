@@ -59,36 +59,52 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
 
     @staticmethod
     def _probe_single_parent_route(
-        api_url: str, transit_dt: str, origin: Tuple[int, float, float],
+        api_url: Union[str, Sequence[str]], transit_dt: str, origin: Tuple[int, float, float],
         hub_lat: float, hub_lon: float, timeout_sec: int, offset_auto_speed_mps: float,
         include_unreachable: bool = False, fallback_min_auto_dist_m: int = 1000,
+        batch_idx: int = 0,
     ) -> Optional[Tuple[int, int, int, float, int]]:
-        """1. Probes /route in auto and multimodal for a single parent Res 9 anchor (retains auto when multimodal is 400)."""
+        """1. Probes /route in auto and multimodal with Dual-Valhalla failover and deterministic resp.close()."""
+        urls = [api_url] if isinstance(api_url, str) else [str(u) for u in api_url]
+        if not urls:
+            raise ValueError("[REG-VAL-05] [GLOBAL-ARC-25] Empty valhalla_api_urls list.")
         p_res9, lon, lat = origin
         session = get_thread_valhalla_session(4)
-        try:
-            locs = [{"lat": lat, "lon": lon}, {"lat": hub_lat, "lon": hub_lon}]
-            r_auto = session.post(f"{api_url}/route", json={"locations": locs, "costing": "auto"}, timeout=timeout_sec)
-            r_tc = session.post(
-                f"{api_url}/route",
-                json={"locations": locs, "costing": "multimodal", "date_time": {"type": 1, "value": transit_dt}},
-                timeout=timeout_sec,
-            )
+        locs = [{"lat": lat, "lon": lon}, {"lat": hub_lat, "lon": hub_lon}]
+        for attempt in range(len(urls)):
+            url = urls[(batch_idx + attempt) % len(urls)]
+            r_auto: Any = None
+            r_tc: Any = None
             try:
+                r_auto = session.post(f"{url}/route", json={"locations": locs, "costing": "auto"}, timeout=timeout_sec)
+                if r_auto.status_code >= 500:
+                    logger.warning(f"[REG-VAL-05] Valhalla /route auto HTTP {r_auto.status_code} on {url} (attempt {attempt + 1}/{len(urls)})")
+                    continue
+                r_tc = session.post(
+                    f"{url}/route",
+                    json={"locations": locs, "costing": "multimodal", "date_time": {"type": 1, "value": transit_dt}},
+                    timeout=timeout_sec,
+                )
+                if r_tc.status_code >= 500:
+                    logger.warning(f"[REG-VAL-05] Valhalla /route multimodal HTTP {r_tc.status_code} on {url} (attempt {attempt + 1}/{len(urls)})")
+                    continue
                 if r_auto.status_code == 200:
                     s_auto = r_auto.json().get("trip", {}).get("summary", {})
                     t_auto = int(round(float(s_auto.get("time", 0) or 0)))
                     d_auto_m = int(round(float(s_auto.get("length", 0.0) or 0.0) * 1000.0)) or max(int(fallback_min_auto_dist_m), int(round(t_auto * offset_auto_speed_mps)))
                     t_tc = int(round(float(r_tc.json().get("trip", {}).get("summary", {}).get("time", 0) or 0))) if r_tc.status_code == 200 else 0
-                    if t_auto > 0:
-                        return (p_res9, t_tc, t_auto, round(t_tc / float(t_auto), 2) if t_tc > 0 else 0.0, d_auto_m)
-                elif include_unreachable and r_auto.status_code == 400:
+                    return (p_res9, t_tc, t_auto, round(t_tc / float(t_auto), 2) if t_tc > 0 else 0.0, d_auto_m) if t_auto > 0 else None
+                if include_unreachable and r_auto.status_code == 400:
                     return (p_res9, -1, -1, 0.0, -1)
+                return None
+            except requests.RequestException as exc:
+                logger.warning(f"[REG-VAL-05] Valhalla /route request error on {url} (attempt {attempt + 1}/{len(urls)}): {exc}")
+                continue
             finally:
-                r_auto.close()
-                r_tc.close()
-        except requests.RequestException:
-            return None
+                if r_auto is not None:
+                    r_auto.close()
+                if r_tc is not None:
+                    r_tc.close()
         return None
 
     def _prepare_macro_blocks(
@@ -156,6 +172,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
             macro_cp, probe_cp = cache_info["macro_edges_res9_path"], cache_info["transit_probes_res9_path"]
             m_hits, m_delta, m_items = split_edge_cache_delta(self.conn, macro_cp, "parent_res9", "tmp_macro_srcs_flat", "tmp_macro_tgts_flat", False)
             tasks_spec = coalesce_valhalla_r7_tasks(m_items, src_step, tgt_step, coalesce_res) if m_delta > 0 else []
+            del m_items
             _, probe_origins, hub_by_r9, fanout_by_rep = self._build_macro_tasks_and_probe_plan([], parent_origins, src_step, tgt_step)
             cached_probes, missing_probes = split_probe_cache_delta(self.conn, probe_cp, probe_origins, hub_by_r9, hub_lat, hub_lon)
             for res in cached_probes:
@@ -168,6 +185,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
         else:
             tasks_spec, probe_origins, hub_by_r9, fanout_by_rep = self._build_macro_tasks_and_probe_plan(batches, parent_origins, src_step, tgt_step)
             missing_probes = [(o[0], o[1], o[2], *hub_by_r9.get(o[0], (0, hub_lat, hub_lon))) for o in probe_origins]
+        batches.clear()
 
         chunks_dir: Optional[Path] = None
         new_probe_rows: List[Tuple[int, int, int, int, float, int]] = []
@@ -194,7 +212,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
                                     nxt_p = next(prb_iter, None)
                                     if nxt_p is not None:
                                         idx, (r9, lon, lat, h_r11, h_lat, h_lon) = nxt_p
-                                        all_futs[pool.submit(self._probe_single_parent_route, api_urls[idx % len(api_urls)], f"{ref_d}T{ref_t}", (r9, lon, lat), h_lat, h_lon, timeout_s, auto_speed_mps, use_cache, fallback_min_auto_m)] = ("probe", h_r11)
+                                        all_futs[pool.submit(self._probe_single_parent_route, api_urls, f"{ref_d}T{ref_t}", (r9, lon, lat), h_lat, h_lon, timeout_s, auto_speed_mps, use_cache, fallback_min_auto_m, idx)] = ("probe", h_r11)
                                         continue
                                     break
                                 if not all_futs:
@@ -248,19 +266,22 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
                 "tt_auto_hub_s": pa.array([r[2] for r in tc_routes], type=pa.int32()), "tc_vs_car_ratio": pa.array([r[3] for r in tc_routes], type=pa.float64()),
                 "d_auto_m": pa.array([r[4] for r in tc_routes], type=pa.int32()),
             }))
-            s2 = (_MACRO_SQL_DIR / "02_finalize_macro_edges.sql").read_text(encoding="utf-8")
-            self.conn.execute(self.render_sql(
-                s2, out_macro_edges_table=out_macro_edges_table, out_probes_table=out_probes_table,
-                targets_0d_expr=t0d_rel, max_stored_tt_sec=max_stored_tt,
-                stop_access_grid_m=float(c["probe_regional_macro_routes.stop_access_grid_m"]),
-                offset_walk_mps=float(c["probe_regional_macro_routes.offset_walk_speed_mps"]),
-                transit_fallback_walk_sec=float(c["probe_regional_macro_routes.transit_fallback_walk_sec"]),
-                transit_wait_penalty_sec=float(c["probe_regional_macro_routes.transit_wait_penalty_sec"]),
-                offset_auto_mps=auto_speed_mps,
-                transit_tram_rail_speed_mps=float(c["probe_regional_macro_routes.transit_tram_rail_speed_mps"]),
-                transit_bus_speed_mps=float(c["probe_regional_macro_routes.transit_bus_speed_mps"]),
-                probe_fallback_tt_sec=int(c["probe_regional_macro_routes.probe_fallback_tt_sec"]),
-            ))
+            try:
+                s2 = (_MACRO_SQL_DIR / "02_finalize_macro_edges.sql").read_text(encoding="utf-8")
+                self.conn.execute(self.render_sql(
+                    s2, out_macro_edges_table=out_macro_edges_table, out_probes_table=out_probes_table,
+                    targets_0d_expr=t0d_rel, max_stored_tt_sec=max_stored_tt,
+                    stop_access_grid_m=float(c["probe_regional_macro_routes.stop_access_grid_m"]),
+                    offset_walk_mps=float(c["probe_regional_macro_routes.offset_walk_speed_mps"]),
+                    transit_fallback_walk_sec=float(c["probe_regional_macro_routes.transit_fallback_walk_sec"]),
+                    transit_wait_penalty_sec=float(c["probe_regional_macro_routes.transit_wait_penalty_sec"]),
+                    offset_auto_mps=auto_speed_mps,
+                    transit_tram_rail_speed_mps=float(c["probe_regional_macro_routes.transit_tram_rail_speed_mps"]),
+                    transit_bus_speed_mps=float(c["probe_regional_macro_routes.transit_bus_speed_mps"]),
+                    probe_fallback_tt_sec=int(c["probe_regional_macro_routes.probe_fallback_tt_sec"]),
+                ))
+            finally:
+                self.conn.unregister("v_macro_tc_probes")
         log_perf("36.3 Finalize Macro Edges & Transit Hub Probes", t0, "probe_regional_macro_routes", conn=self.conn)
 
         if reports_out_dir is not None and bool(self.config["probe_regional_macro_routes.export_ascii_reports"]):

@@ -79,7 +79,7 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
                 f"Successfully built Dual Wide Res 12 Tables ({n_tuples} tuples/groups) -> "
                 f"Bool: \033[1;92m{cnt_b}\033[0m | Count: \033[1;92m{cnt_c}\033[0m magnets saved."
             )
-            self.finalize_audits(glob_pattern="wide_feature_*_res12.parquet", audit_fn=trigger_continuous_audits)
+        self.finalize_audits(glob_pattern="wide_feature_*_res12.parquet", audit_fn=trigger_continuous_audits)
 
 
 def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:

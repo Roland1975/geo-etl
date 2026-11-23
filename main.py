@@ -106,14 +106,12 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
             if requires_infra:
                 verify_infra_preflight(active_cfg, active_stages)
             execute_dag_stages(active_cfg, run_dir, main_logger, dag_name=active_dag)
-        clean_temp_spill(active_cfg)
         main_logger.info("")
         elapsed = time.time() - start_time
         main_logger.info(
             f"🎉 {COLOR_GREEN}ETL DAG PIPELINE FINISHED{COLOR_RESET} (Time: {elapsed:.2f}s)"
         )
     except Exception as e:
-        clean_temp_spill(active_cfg)
         main_logger.error("")
         elapsed = time.time() - start_time
         main_logger.error(
@@ -126,7 +124,10 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
             raise ValueError(f"[GLOBAL-ARC-27] {e}") from e
         raise RuntimeError(f"[GLOBAL-ARC-27] ETL pipeline aborted critically: {e}") from e
     finally:
-        ConnectionTracker().audit_connections()
+        try:
+            clean_temp_spill(active_cfg)
+        finally:
+            ConnectionTracker().audit_connections()
 
 
 if __name__ == "__main__":
