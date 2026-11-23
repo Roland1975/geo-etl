@@ -74,3 +74,14 @@ class TestToolDevex03AuditRawDatalake(BaseGeoETLTest):
 
         with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-27\]"):
             audit_overture(dataset_override="missing_dataset", config_override=config)
+
+        config["global.audit_fast_summarize_max_rows"] = 1
+        config["global.audit_struct_array_max_items"] = 2
+        fast_res = audit_overture(config_override=config)
+        assert "TOTAL ROWS: 2" in fast_res[0][0].read_text(encoding="utf-8")
+
+        with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-27\]"):
+            audit_overture(release_override="1999-01-01.0", config_override=config)
+
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\]"):
+            audit_overture(config_override=StrictConfig({"engine.mode": "memory"}))

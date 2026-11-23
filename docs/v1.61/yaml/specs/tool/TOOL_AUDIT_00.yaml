@@ -25,6 +25,6 @@ specifications:
       - "infra_build_transit_baseline"
       - "infra_build_isochrones_res9"
     title: "Continuous Streamed Dual-File Pure-ASCII Vertical TXT Audit"
-    description: "Générateur d'audit textuel pur ASCII en streaming direct sur disque (zéro Pandas, zéro emoji, flush par fichier) déclenché dynamiquement à la fin de chaque étape du DAG. Produit deux fichiers encadrés (+---+) par étape : audit_schema_<id>.txt et audit_samples_<id>.txt."
+    description: "Générateur d'audit textuel pur ASCII en streaming direct sur disque (zéro Pandas, zéro emoji, flush par fichier) déclenché dynamiquement à la fin de chaque étape du DAG. Produit deux fichiers encadrés (+---+) par étape : audit_schema_<id>.txt et audit_samples_<id>.txt. Le bloc UPSTREAM DAG ROUTING de _format_routing_block() applique la parité exacte avec resolve_dependencies() sur les 3 clés de repli (<dag_id>.fallback_<dep>_run_id prioritaire, <dag_id>.fallback_<dep>_dir, <dep>.fallback_dir) avec Fail-Fast KeyError [REG-GEN-SRC-01] si toutes manquent."
     implementation: "core/utils/dag/dag_dep_resolver.py, core/audit/utils_audit_txt.py, core/audit/utils_audit_formatting.py & config/ini/00_global.ini"
     test_binding: "test_GLOBAL_ARC_31_continuous_audits_trigger.py, test_TOOL_AUDIT_00_dual_file_vertical_ascii.py, test_TOOL_AUDIT_00_struct_array_hydration.py"

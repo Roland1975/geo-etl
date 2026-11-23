@@ -9,7 +9,8 @@ from core.utils.utils_logging_cli import get_latest_doc_version
 
 class BaseCLITool:
     """
-    [GLOBAL-ARC-31], [TOOL-DEVEX-01], [TOOL-DEVEX-02], [TOOL-DEVEX-03], [TOOL-DEVEX-04], [TOOL-DEVEX-05] & [TOOL-DEVEX-06] Base OOP CLI Tool centralizing
+    [GLOBAL-ARC-31], [TOOL-DEVEX-01], [TOOL-DEVEX-02], [TOOL-DEVEX-03], [TOOL-DEVEX-04], [TOOL-DEVEX-05],
+    [TOOL-DEVEX-06], [TOOL-DEVEX-07] & [TOOL-DEVEX-08] Base OOP CLI Tool centralizing
     root directory resolution, StrictConfig binding, and doc version discovery.
     """
     def __init__(

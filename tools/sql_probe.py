@@ -145,7 +145,7 @@ class SqlProbeTool(BaseCLITool):
         if sql_path is not None and not sql_path.is_file():
             raise FileNotFoundError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] SQL file not found: '{sql_path.as_posix()}'.")
         try:
-            run_dir: Optional[Path] = InspectCapsuleTool(root_dir=self.root_dir, config=self.config).resolve_run_dir(run_override)
+            run_dir: Optional[Path] = InspectCapsuleTool(root_dir=self.root_dir, config=self.config).resolve_run_dir(run_override, dag_name=(None if (run_override and run_override.strip()) else "iso"))
         except FileNotFoundError as exc:
             if run_override and run_override.strip():
                 raise FileNotFoundError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] Time Capsule run directory not found: '{run_override}'.") from exc

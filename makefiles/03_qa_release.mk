@@ -32,7 +32,7 @@ help:
 	@echo "  make prune-valhalla-cache [all=1]: Prune stale Valhalla cache directories (or all with all=1)"
 	@echo "  make infra-migrate            : Lossless migration to data/infra/ layout ([dry_run=1] [rollback=1])"
 	@echo "  make prep-transit / check-valhalla / build-valhalla / start-valhalla / build-valhalla-isochrones : [DEPRECATED] Legacy wrappers (use 'make infra*' instead)"
-	@echo "  make batch-plan ids=\"...\"     : Plan & auto-start/queue batch ([lot=N] [runs=\"...\"] [bg=0|1] [resume=1] [id=...] [reinv=1] [inv_model=...] [run_model=...])"
+	@echo "  make batch-plan ids=\"...\"     : Plan & auto-start/queue batch ([lot=N] [runs=\"...\"] [bg=0|1] [resume=1] [id=...] [reinv=1] [inv_model=...] [run_model=...] [model=...] [effort=...])"
 	@echo "  make batch-cancel id=...      : Cancel a QUEUED batch (<batch_id|lotN|N>) and remove its directory (rejects RUNNING)"
 	@echo "  make batch-stop               : Stop active batch worker (SIGTERM/SIGKILL) and mark RUNNING batch ABORTED"
 	@echo "  make batch-status / batch-tail: Display sliding-window batch queue ([n=4 | -- -N] [id=...]) or follow live batch logs"

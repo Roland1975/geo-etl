@@ -72,6 +72,12 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         assert any("test_TOOL_DEVEX_08_impact_graph_and_schema_probe.py" in t for t in res_tag8["tests"])
         assert res_tag8["bytes"] <= 4096
 
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_ta = impact.execute(target="TOOL-AUDIT-00")
+        assert res_ta["bytes"] <= 4096
+        assert "spec: TOOL-AUDIT-00" in res_ta["report"]
+        assert "test_TOOL_AUDIT_00_dual_file_vertical_ascii.py" in res_ta["report"]
+
         buf_tag46 = io.StringIO()
         with contextlib.redirect_stdout(buf_tag46):
             res_tag46 = impact.execute(target="[GLOBAL-ARC-46]", max_bytes=512)
@@ -123,6 +129,12 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         (infra_stg_dir / "valhalla_isochrones_res9.parquet").write_bytes(pq_iso.read_bytes())
 
         probe = SchemaProbeTool(root_dir=self.tmp_path, config=self.config)
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
+            probe.execute(stage_id="   ", runs_base_dir=runs_root)
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
+            probe.execute(stage_id="prep_origins_res11", runs_base_dir=runs_root, max_bytes=128)
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-52\]"):
+            probe.execute(stage_id="prep_origins_res11", dag_name="invalid_dag", runs_base_dir=runs_root)
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
             probe.execute(stage_id="unknown_stage_xyz", runs_base_dir=runs_root)
         with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-08\]"):

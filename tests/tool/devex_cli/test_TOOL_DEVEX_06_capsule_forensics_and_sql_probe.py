@@ -173,3 +173,29 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
         tree_txt = Path("tmp/repo_tree.txt").read_text(encoding="utf-8")
         assert "L | def=" in tree_txt
         assert "tools/mixins/audit_fractal/mixin_workspace_scanner.py [" in tree_txt and "def=4/4]" in tree_txt
+
+        infra_run = runs_root / "INFRA_20261120T120000_2026-09-09_20261002_uccle_churchill"
+        infra_run.mkdir(parents=True, exist_ok=True)
+        (infra_run / "settings.ini").write_text("[global]\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_inf = tool.execute(dag_name="infra", runs_base_dir=runs_root)
+        assert res_inf["run_dir"] == infra_run
+        assert any("[WARN-CAPSULE-ARTIFACT-MISSING]" in a and "csv/*_cfg.csv" in a for a in res_inf["ascii_alerts"])
+
+        mock_specs = self.tmp_path / "docs" / "v1.61" / "yaml" / "specs" / "tool"
+        mock_specs.mkdir(parents=True, exist_ok=True)
+        (mock_specs / "MOCK_35.yaml").write_text("\n".join(f"# L{i}" for i in range(35)) + "\n", encoding="utf-8")
+        (mock_specs / "MOCK_39.yaml").write_text("\n".join(f"# L{i}" for i in range(39)) + "\n", encoding="utf-8")
+        mock_rows = {r[1].split("/")[-1]: r[6] for r in run_fractal_audit(root_dir=self.tmp_path, include_all=True)}
+        assert mock_rows["MOCK_35.yaml"] == "OK" and mock_rows["MOCK_39.yaml"] == "NEAR"
+
+        iso_probe_root = self.tmp_path / "probe_iso_pref"
+        for src_r in (run_new, infra_run):
+            dst_r = iso_probe_root / "data" / "runs" / src_r.name
+            dst_r.mkdir(parents=True, exist_ok=True)
+        assert InspectCapsuleTool(root_dir=iso_probe_root).resolve_run_dir(None, dag_name="iso").name == run_new.name
+        p_sum, p_viol = SqlProbeTool(root_dir=iso_probe_root).probe_sql_explain(
+            stage_id="prep_origins_res11",
+            sql_path=(repo_root / "core/sql/prep_origins_res11/01_origins_and_res12_map.sql").resolve(),
+        )
+        assert len(p_sum) >= 1 and p_viol == []

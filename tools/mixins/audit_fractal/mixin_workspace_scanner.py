@@ -122,7 +122,7 @@ class WorkspaceScannerMixin:
             ini_max = ini_ceilings[cat]
             sim_max = sim_ceilings[cat]
             delta = line_count - sim_max
-            is_near_85 = (line_count * 100 >= sim_max * 85) or (delta >= -10)
+            is_near_85 = line_count * 100 >= sim_max * 85
             def_budget = cls.compute_ast_def_budget(path, rel_str)
             n_d_s, max_d_s = def_budget.split("/", 1) if "/" in def_budget else ("-", "-")
             def_over = (

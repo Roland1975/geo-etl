@@ -54,10 +54,10 @@ view:
 # via `make tree` is produced under `tmp/` during autonomous execution).
 # ==============================================================================
 batch-plan:
-	@if [ "$(filter 1,$(resume))" = "1" ]; then \
+	@if [ -n "$(filter 1 true TRUE yes,$(resume))" ]; then \
 		python3 tools/batch_scheduler.py resume \
 			$(if $(filter command line,$(origin id)),--id "$(id)",) \
-			$(if $(filter 1,$(reinv)),--reinv,) \
+			$(if $(filter 1 true TRUE yes,$(reinv)),--reinv,) \
 			$(if $(filter 0,$(bg)),--fg,--bg) \
 			$(if $(inv_model),--inv-model "$(inv_model)",) \
 			$(if $(run_model),--run-model "$(run_model)",) \

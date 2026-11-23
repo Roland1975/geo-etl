@@ -28,33 +28,11 @@ class ToggleCliActionsMixin:
             raise KeyError(f"[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing bounding box key '{toi_k}'.")
         xmin_toi, ymin_toi, xmax_toi, ymax_toi = [float(v) for v in toi_bbox]
 
-        if dataset_override is not None and str(dataset_override).strip():
-            resolved_dataset = str(dataset_override).strip()
-        else:
-            cfg_ds = cls._resolve_override_param(
-                None,
-                "ingest_overture_transit.overture_source_dataset",
-                base_config,
-                resolved_toi,
-            )
-            cfg_ds_k = f"global.toi_{cfg_ds}"
-            cfg_ds_bbox = (
-                base_config[cfg_ds_k]
-                if cfg_ds_k in base_config
-                else (CONFIG[cfg_ds_k] if cfg_ds_k in CONFIG else None)
-            )
-            if (
-                toi_k in base_config
-                or toi_k in CONFIG
-                or cfg_ds_bbox is None
-                or float(cfg_ds_bbox[0]) > xmin_toi
-                or float(cfg_ds_bbox[1]) > ymin_toi
-                or float(cfg_ds_bbox[2]) < xmax_toi
-                or float(cfg_ds_bbox[3]) < ymax_toi
-            ):
-                resolved_dataset = resolved_toi
-            else:
-                resolved_dataset = cfg_ds
+        resolved_dataset = (
+            str(dataset_override).strip()
+            if (dataset_override is not None and str(dataset_override).strip())
+            else resolved_toi
+        )
 
         ds_k = f"global.toi_{resolved_dataset}"
         if ds_k in base_config:

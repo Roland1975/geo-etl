@@ -42,7 +42,12 @@ class ValidationFileCollectorMixin:
         exec_order = get_dag_spec(config, eff_dag)["execution_order"]
 
         if not incl_str or not incl_str.strip():
-            for pat in ("*/audit_schema_*.txt", "*/audit_samples_*.txt", "*/reports/*.txt"):
+            for pat in (
+                "*/audit_schema_*.txt",
+                "*/audit_samples_*.txt",
+                "*/reports/*.txt",
+                "*/reports/*/*.txt",
+            ):
                 for f in sorted(run_dir.glob(pat)):
                     cls._add_unique_file(f, collected, seen)
             return collected
@@ -57,6 +62,7 @@ class ValidationFileCollectorMixin:
                     sorted(stg_dir.glob("audit_schema_*.txt"))
                     + sorted(stg_dir.glob("audit_samples_*.txt"))
                     + sorted((stg_dir / "reports").glob("*.txt"))
+                    + sorted((stg_dir / "reports").glob("*/*.txt"))
                 ):
                     cls._add_unique_file(f, collected, seen)
 

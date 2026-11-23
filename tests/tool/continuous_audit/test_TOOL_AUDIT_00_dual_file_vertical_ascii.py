@@ -2,6 +2,7 @@
 
 import pytest
 
+from config.settings import StrictConfig
 from core.audit.utils_audit_txt import generate_txt_audit_step
 from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest
@@ -66,4 +67,28 @@ class TestToolAudit00DualFileVerticalAscii(BaseGeoETLTest):
                 [run_dir / "missing_nonexistent.parquet"],
                 dag_id="build_entity_store",
                 config=self.config,
+            )
+
+        fb_run_dir = self.tmp_path / "data" / "runs" / "ISO_20261001T000000_fb" / "00_ingest_overture_transit"
+        fb_run_dir.mkdir(parents=True, exist_ok=True)
+        cfg_fb = StrictConfig(dict(self.config))
+        cfg_fb["build_entity_store.depends_on"] = ["ingest_overture_transit"]
+        cfg_fb["build_entity_store.load_ingest_overture_transit_current_run"] = False
+        cfg_fb["build_entity_store.fallback_ingest_overture_transit_run_id"] = fb_run_dir.as_posix()
+        fb_schema = generate_txt_audit_step(
+            run_name, self.tmp_path, self.db, [pq_path], dag_id="build_entity_store", config=cfg_fb
+        )
+        fb_txt = fb_schema.read_text(encoding="utf-8")
+        assert "--- UPSTREAM DAG ROUTING ---" in fb_txt
+        assert f"-> ingest_overture_transit: FALLBACK ({fb_run_dir.as_posix()})" in fb_txt
+
+        for k in (
+            "build_entity_store.fallback_ingest_overture_transit_run_id",
+            "build_entity_store.fallback_ingest_overture_transit_dir",
+            "ingest_overture_transit.fallback_dir",
+        ):
+            cfg_fb.pop(k, None)
+        with pytest.raises(KeyError, match=r"\[REG-GEN-SRC-01\]"):
+            generate_txt_audit_step(
+                run_name, self.tmp_path, self.db, [pq_path], dag_id="build_entity_store", config=cfg_fb
             )

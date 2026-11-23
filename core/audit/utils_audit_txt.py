@@ -43,10 +43,25 @@ def _format_routing_block(
             s_dir = get_stage_dir_name(active_cfg, dep)
             lines.append(f"   -> {dep}: CURRENT RUN (data/runs/{run_name}/{s_dir})")
         else:
+            r_id = f"{dag_id}.fallback_{dep}_run_id"
             l_fb, u_fb = f"{dag_id}.fallback_{dep}_dir", f"{dep}.fallback_dir"
-            if l_fb not in active_cfg and u_fb not in active_cfg:
-                raise KeyError(f"[REG-GEN-SRC-01] Missing fallback directory key: {l_fb} or {u_fb}")
-            fb = str(active_cfg[l_fb]) if l_fb in active_cfg else str(active_cfg[u_fb])
+            if r_id in active_cfg and str(active_cfg[r_id]).strip():
+                raw_id = str(active_cfg[r_id]).strip()
+                raw_p = Path(raw_id)
+                if raw_p.exists():
+                    fb = raw_id
+                else:
+                    base_r = Path(str(active_cfg["global.output_base_dir"]))
+                    cand_p = get_stage_run_dir(active_cfg, base_r / raw_id, dep)
+                    fb = (cand_p if cand_p.exists() else (base_r / raw_id / dep)).as_posix()
+            elif l_fb in active_cfg:
+                fb = str(active_cfg[l_fb])
+            elif u_fb in active_cfg:
+                fb = str(active_cfg[u_fb])
+            else:
+                raise KeyError(
+                    f"[REG-GEN-SRC-01] Missing fallback directory key: {r_id}, {l_fb} or {u_fb}"
+                )
             lines.append(f"   -> {dep}: FALLBACK ({fb})")
     return "\n".join(lines) + "\n\n"
 

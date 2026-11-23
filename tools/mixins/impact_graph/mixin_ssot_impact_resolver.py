@@ -78,7 +78,9 @@ class SsotImpactResolverMixin:
         all_files: Set[str] = set(tokens["all_files"])
         stage_ids: Set[str] = set(tokens["stage_ids"])
         tags: Set[str] = set(tokens["tags"])
-        specs: List[str] = []
+        is_tag_kind = tokens["kind"] == "tag"
+        primary_specs: List[str] = []
+        secondary_specs: List[str] = []
         spec_test_bindings: Set[str] = set()
         if specs_dir.is_dir():
             for sf in sorted(specs_dir.rglob("*.yaml")):
@@ -95,9 +97,9 @@ class SsotImpactResolverMixin:
                     tb_raw = str(sp.get("test_binding", ""))
                     tb_files = _TEST_FILE_RE.findall(tb_raw)
                     perims = {str(p).strip() for p in sp.get("perimeters", [])}
+                    is_primary = sp_id in tags or str(tokens["canonical"]) == sp_id
                     matched = (
-                        sp_id in tags
-                        or str(tokens["canonical"]) == sp_id
+                        is_primary
                         or bool(perims & stage_ids)
                         or any(Path(f).name in tb_files for f in all_files)
                         or any(
@@ -106,15 +108,18 @@ class SsotImpactResolverMixin:
                         )
                     )
                     if matched:
-                        specs.append(f"{sp_id} ({rel_s})")
-                        spec_test_bindings.update(tb_files)
+                        entry = f"{sp_id} ({rel_s})"
+                        (primary_specs if is_primary else secondary_specs).append(entry)
+                        if is_primary or not is_tag_kind:
+                            spec_test_bindings.update(tb_files)
         pipelines: List[str] = []
         if pipe_dir.is_dir():
             for yf in sorted(pipe_dir.glob("*.yaml")):
                 rel_y = yf.relative_to(root_dir).as_posix()
                 if yf.stem in stage_ids or rel_y in all_files:
                     pipelines.append(rel_y)
-        return {"specs": sorted(set(specs)), "pipelines": sorted(set(pipelines)), "spec_test_bindings": sorted(spec_test_bindings)}
+        ordered_specs = sorted(set(primary_specs)) + sorted(set(secondary_specs) - set(primary_specs))
+        return {"specs": ordered_specs, "pipelines": sorted(set(pipelines)), "spec_test_bindings": sorted(spec_test_bindings)}
 
     @staticmethod
     def resolve_tests_and_check_fast(
@@ -128,7 +133,8 @@ class SsotImpactResolverMixin:
                 rel_t = tf.relative_to(root_dir).as_posix()
                 by_name[tf.name] = rel_t
                 all_test_paths.append((rel_t, tf))
-        matched: Set[str] = {by_name[bn] for bn in spec_test_bindings if bn in by_name}
+        direct_tests: Set[str] = {by_name[bn] for bn in spec_test_bindings if bn in by_name}
+        matched: Set[str] = set(direct_tests)
         for pc in py_callers:
             if pc.startswith("tests/") and Path(pc).name.startswith("test_"):
                 matched.add(pc)
@@ -136,13 +142,16 @@ class SsotImpactResolverMixin:
         match_keys = set(tokens["stems"]) | set(tokens["stage_ids"]) | norm_tags
         sym_only = tokens["kind"] == "symbol"
         for rel_t, tf in all_test_paths:
-            if rel_t in matched:
+            if any(nt and len(nt) >= 4 and nt in tf.stem for nt in norm_tags):
+                direct_tests.add(rel_t)
+                matched.add(rel_t)
+            elif rel_t in matched:
                 continue
-            if any(k and len(k) >= 4 and k in tf.stem for k in match_keys):
+            elif any(k and len(k) >= 4 and k in tf.stem for k in match_keys):
                 matched.add(rel_t)
             elif sym_only and str(tokens["canonical"]) in tf.read_text(encoding="utf-8", errors="replace"):
                 matched.add(rel_t)
-        sorted_tests = sorted(matched)
+        sorted_tests = sorted(direct_tests) + sorted(matched - direct_tests)
         if tokens["kind"] == "tag":
             k_expr = str(tokens["canonical"]).replace("-", "_")
         elif sorted_tests:

@@ -18,6 +18,10 @@ class ValidationRunResolverMixin:
         dag_name: Optional[str] = None,
         config: Optional[Dict[str, Any]] = None,
     ) -> Path:
+        cfg = config if config is not None else CONFIG
+        if dag_name and dag_name.strip():
+            get_dag_spec(cfg, dag_name)
+
         if run_override and run_override.strip():
             raw = run_override.strip()
             cand_direct = Path(raw)
@@ -35,7 +39,6 @@ class ValidationRunResolverMixin:
                 f"[GLOBAL-ARC-27] Runs directory does not exist: '{runs_base_dir.as_posix()}'."
             )
 
-        cfg = config if config is not None else CONFIG
         prefixes = (
             (f"{get_dag_spec(cfg, dag_name)['prefix']}_",)
             if (dag_name and dag_name.strip())
