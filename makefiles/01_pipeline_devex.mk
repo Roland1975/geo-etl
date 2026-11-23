@@ -3,7 +3,7 @@
 DEFAULT_AGY_INV_MODEL ?= gemini-4-neon-high
 DEFAULT_AGY_RUN_MODEL ?= gemini-4-neon-medium
 
-.PHONY: etl activate view agy-inv agy-run agy-tail agy-stop batch-plan batch-cancel batch-stop batch-status batch-tail
+.PHONY: etl activate infra infra-activate view agy-inv agy-run agy-tail agy-stop batch-plan batch-cancel batch-stop batch-status batch-tail
 
 etl:
 	@echo "=================================================="
@@ -18,6 +18,20 @@ activate:
 	if [ -n "$(release)" ]; then CMD="$$CMD --release \"$(release)\""; fi; \
 	if [ -n "$(toi)" ]; then CMD="$$CMD --toi \"$(toi)\""; fi; \
 	if [ -n "$(dataset)" ]; then CMD="$$CMD --dataset \"$(dataset)\""; fi; \
+	$(EXEC_SH) "$$CMD"
+
+infra:
+	@echo "=================================================="
+	@echo "🏗️  RUNNING GEO ETL INFRA DAG..."
+	@echo "=================================================="
+	@$(EXEC_PY) main.py --dag infra
+
+infra-activate:
+	@if [ -z "$(aliases)" ]; then echo "❌ Usage : make infra-activate aliases=\"0-40\" [toi=...] [osm_release=...] [gtfs_release=...]"; exit 1; fi
+	@CMD="python tools/toggle_aliases.py --dag infra --aliases \"$(aliases)\""; \
+	if [ -n "$(toi)" ]; then CMD="$$CMD --toi \"$(toi)\""; fi; \
+	if [ -n "$(osm_release)" ]; then CMD="$$CMD --osm-release \"$(osm_release)\""; fi; \
+	if [ -n "$(gtfs_release)" ]; then CMD="$$CMD --gtfs-release \"$(gtfs_release)\""; fi; \
 	$(EXEC_SH) "$$CMD"
 
 view:

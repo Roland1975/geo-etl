@@ -10,6 +10,7 @@ specifications:
       - "build_road_magnets_res12"
       - "snap_facade_entities_res12"
       - "build_daas_index_res12"
+      - "infra_build_transit_baseline"
     title: "GeoParquet Empty State Metadata Resilience"
     description: "Le ParquetContractValidator doit exceptionnellement tolérer la rétrogradation (BLOB vs GEOMETRY) SI ET SEULEMENT SI le fichier Parquet est physiquement vide."
     implementation: "if is_empty_file and actual_type == 'BLOB': continue"

@@ -3,7 +3,8 @@ specifications:
   - id: "REG-GEN-DAT-01"
     perimeters:
       - "ingest_overture_transit"
+      - "infra_prep_gtfs"
     title: "Single Date GTFS Pruning, Spatial Clip & Universal Time Travel Patch"
-    description: "Isolation stricte lecture seule (:ro) de data/in/gtfs/<gtfs_release>/ (zéro écriture, décompression ou chmod in-place) avec staging isolé dans engine.temp_dir et sortie découplée dans data/infra/gtfs_patched/<gtfs_release>_<transit_reference_date>/. Élagage déterministe des flux GTFS piloté intégralement par config/ini/01_global_routing_cube.ini : date de référence unique (global.transit_reference_date), polygone d'élagage spatial (global.gtfs_prune_polygon_wkt) avec résilience TRY_CAST, plancher d'arrêts par trajet (global.gtfs_min_stops_per_trip) et fenêtre de réécriture universelle de calendar.txt (global.gtfs_calendar_patch_start_date à global.gtfs_calendar_patch_end_date, sans guillemets CSV) pour prévenir les crashs C++ et OOM de Valhalla."
-    implementation: "tools/mixins/build_transit_baseline/mixin_gtfs_pruner.py::GtfsPrunerMixin._prune_and_patch_gtfs, tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py::GtfsExporterMixin.build_baseline"
+    description: "Isolation stricte lecture seule (:ro) de data/in/gtfs/<gtfs_release>/ (zéro écriture, décompression ou chmod in-place) avec staging isolé dans engine.temp_dir et sortie découplée dans data/infra/gtfs_patched/<gtfs_release>_<transit_reference_date>/ scellée par gtfs_patched_manifest.json via l'étape INFRA 00 (infra_prep_gtfs). Élagage déterministe piloté intégralement par config/ini/01_global_routing_cube.ini (transit_reference_date, gtfs_prune_polygon_wkt, gtfs_min_stops_per_trip, gtfs_calendar_patch_start_date..end_date) pour prévenir les crashs C++ et OOM de Valhalla."
+    implementation: "core/logic_infra_prep_gtfs.py, executors/exec_infra_prep_gtfs.py, tools/mixins/build_transit_baseline/mixin_gtfs_pruner.py::GtfsPrunerMixin._prune_and_patch_gtfs, tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py::GtfsExporterMixin.build_baseline"
     test_binding: "test_REG_GEN_DAT_01_valhalla_patch.py"

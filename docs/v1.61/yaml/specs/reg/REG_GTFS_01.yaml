@@ -3,7 +3,9 @@ specifications:
   - id: "REG-GTFS-01"
     perimeters:
       - "ingest_overture_transit"
+      - "infra_prep_gtfs"
+      - "infra_build_transit_baseline"
     title: "Sovereign CSV GTFS Operator Registry, Route Types & Strict ID Prefixing"
-    description: "Souveraineté métier CSV intégrale via config/csv/gtfs_sources_cfg.csv (opérateurs, dossiers, id_prefix, labels par défaut, rail_fallback_mode et subclasses exclues) et config/csv/gtfs_route_types_cfg.csv (codes GTFS standards 0..3 et ferroviaires européens 100..109), éliminant tout opérateur ou route_type codé en dur et garantissant le préfixage déterministe de tous les identifiants GTFS lors de la compilation de transit_stop_baseline.parquet et transit_route_baseline.parquet."
-    implementation: "config/csv/gtfs_sources_cfg.csv, config/csv/gtfs_route_types_cfg.csv, tools/build_transit_baseline.py, tools/mixins/build_transit_baseline/mixin_gtfs_*.py & core/mixins/ingest_overture_transit/mixin_ingest_rail_fallback.py"
+    description: "Souveraineté métier CSV intégrale via config/csv/gtfs_sources_cfg.csv et config/csv/gtfs_route_types_cfg.csv garantissant le préfixage déterministe de tous les identifiants GTFS lors de la compilation atomique ZSTD de transit_stop_baseline.parquet et transit_route_baseline.parquet par infra_build_transit_baseline (validés contre config/contracts/contract_infra_build_transit_baseline.yaml et scellés par transit_baseline_manifest.json avec SHA-256)."
+    implementation: "config/csv/gtfs_sources_cfg.csv, config/csv/gtfs_route_types_cfg.csv, config/contracts/contract_infra_build_transit_baseline.yaml, core/logic_infra_build_transit_baseline.py, executors/exec_infra_build_transit_baseline.py, tools/build_transit_baseline.py & core/mixins/ingest_overture_transit/mixin_ingest_rail_fallback.py"
     test_binding: "test_REG_GTFS_01_id_prefixing.py"

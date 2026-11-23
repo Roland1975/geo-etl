@@ -174,7 +174,8 @@ class ExportTreeWalkerMixin:
             dep_m = re.search(r"^\s*depends_on\s*=\s*(\[[^\]]*\])", raw_txt, flags=re.MULTILINE | re.DOTALL)
             dep_s = (" depends_on=" + re.sub(r'["\s]+', "", dep_m.group(1))) if dep_m else ""
             loads_s = f" loads={loads_cnt}" if loads_cnt else ""
-            return [f"{head_prefix} sections=[{','.join(secs)}]{dep_s}{loads_s} keys=[{','.join(keys)}]"]
+            keys_s = ",".join(keys[:25]) + (f",+{len(keys) - 25}" if len(keys) > 25 else "")
+            return [f"{head_prefix} sections=[{','.join(secs)}]{dep_s}{loads_s} keys=[{keys_s}]"]
 
         if rel_path.startswith("config/csv/") and rel_path.endswith(".csv"):
             d_lines = [ln.strip() for ln in lines if ln.strip() and not ln.lstrip().startswith("#")]

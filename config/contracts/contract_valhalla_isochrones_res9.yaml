@@ -5,7 +5,7 @@ document:
 
 contracts:
   - contract_id: "valhalla_isochrones_res9"
-    executor: "tools.build_valhalla_isochrones"
+    executor: "exec_infra_build_isochrones_res9"
     theme: "valhalla_cache"
     type: "valhalla_isochrones_res9"
     file_pattern: "valhalla_cache/valhalla_isochrones_res9.parquet"

@@ -22,6 +22,8 @@ specifications:
       - "backprop_tt_edges_res12"
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"
+      - "infra_build_transit_baseline"
+      - "infra_build_isochrones_res9"
     title: "Continuous Streamed Dual-File Pure-ASCII Vertical TXT Audit"
     description: "Générateur d'audit textuel pur ASCII en streaming direct sur disque (zéro Pandas, zéro emoji, flush par fichier) déclenché dynamiquement à la fin de chaque étape du DAG. Produit deux fichiers encadrés (+---+) par étape : audit_schema_<id>.txt et audit_samples_<id>.txt."
     implementation: "core/utils/dag/dag_dep_resolver.py, core/audit/utils_audit_txt.py, core/audit/utils_audit_formatting.py & config/ini/00_global.ini"

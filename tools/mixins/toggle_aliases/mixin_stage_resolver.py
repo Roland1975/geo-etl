@@ -5,11 +5,12 @@ import sys
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from config.settings import CONFIG
-from core.utils.utils_execution import get_stage_dir_name
+from core.utils.utils_dag_routing import resolve_stage_dag
+from core.utils.utils_execution import compute_valhalla_graph_fingerprint, get_stage_dir_name
 
 
 class StageFallbackResolverMixin:
-    """[REG-GEN-SRC-01], [GLOBAL-ARC-27] & [TOOL-DEVEX-01] Compatible run stage fallback resolver mixin."""
+    """[REG-GEN-SRC-01], [GLOBAL-ARC-27], [GLOBAL-ARC-52] & [TOOL-DEVEX-01] Compatible run stage fallback resolver mixin."""
 
     @staticmethod
     def _resolve_override_param(
@@ -24,7 +25,34 @@ class StageFallbackResolverMixin:
         return fallback
 
     @staticmethod
+    def _resolve_infra_persistent_fallback(dep_id: str, base_config: Any) -> Optional[Path]:
+        try:
+            owner_dag = resolve_stage_dag(base_config, dep_id)
+        except (KeyError, ValueError):
+            return None
+        if owner_dag != "infra":
+            return None
+        gtfs_rel = str(base_config["global.gtfs_release"]).strip().strip('"').strip("'")
+        ref_date = str(base_config["global.transit_reference_date"]).strip().strip('"').strip("'")
+        if dep_id == "infra_prep_gtfs":
+            cand = Path(str(base_config["global.gtfs_patched_base_dir"]).strip().strip('"').strip("'")) / f"{gtfs_rel}_{ref_date}"
+        elif dep_id == "infra_build_transit_baseline":
+            cand = Path(str(base_config["global.transit_baseline_dir"]).strip().strip('"').strip("'")) / gtfs_rel
+        elif dep_id == "infra_build_valhalla_graph":
+            graph_hash = compute_valhalla_graph_fingerprint(base_config)[0]
+            cand = Path(str(base_config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'")) / graph_hash
+        elif dep_id == "infra_swap_and_healthcheck":
+            cand = Path(str(base_config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'")) / "active"
+        elif dep_id == "infra_build_isochrones_res9":
+            graph_hash = compute_valhalla_graph_fingerprint(base_config)[0]
+            cand = Path(str(base_config["global.valhalla_cache_dir"]).strip().strip('"').strip("'")) / graph_hash
+        else:
+            return None
+        return cand if cand.is_dir() else None
+
+    @classmethod
     def _resolve_stage_fallback(
+        cls: Any,
         dep_id: str,
         base_config: Any,
         target_runs_dir: Path,
@@ -52,6 +80,12 @@ class StageFallbackResolverMixin:
                     f"'{triplet_glob}'. Binding fallback to '{compat_runs[0].name}/{stage_dir_name}'."
                 )
                 return compat_runs[0] / stage_dir_name
+            infra_persistent = cls._resolve_infra_persistent_fallback(dep_id, base_config)
+            if infra_persistent is not None:
+                print(
+                    f"ℹ️ INFRA persistent fallback resolved for '{dep_id}': '{infra_persistent.as_posix()}'."
+                )
+                return infra_persistent
             raise FileNotFoundError(
                 f"[GLOBAL-ARC-27] Fail-Fast: No compatible run '{triplet_glob}' with non-empty stage "
                 f"'{stage_dir_name}' found in '{target_runs_dir.as_posix()}'."

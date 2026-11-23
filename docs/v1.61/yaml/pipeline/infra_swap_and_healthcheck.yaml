@@ -1,0 +1,49 @@
+# docs/v1.61/yaml/pipeline/infra_swap_and_healthcheck.yaml
+document:
+  title: "GEO ETL INFRA Pipeline - Atomic Valhalla Swap & Healthcheck"
+  description: "Bascule atomique sous verrou POSIX fcntl.flock exclusif du symlink data/infra/valhalla_tiles/active -> <graph_hash>, recréation Docker Compose valhalla/valhalla-2, sondes multimodales [REG-VAL-06] et rollback automatique [GLOBAL-ARC-52]."
+
+steps:
+  - id: "infra_swap_and_healthcheck"
+    dag: "infra"
+    title: "INFRA 30: Exclusive Flock Atomic Valhalla Swap, Service Recreate & Multimodal Healthcheck"
+    qa_role: "infra_swap_and_healthcheck"
+    ini_keys:
+      - key: "infra_swap_and_healthcheck.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Active ou ignore la bascule atomique du symlink active et les sondes de santé Valhalla."
+      - key: "infra_swap_and_healthcheck.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendances amont dans le DAG INFRA (['infra_build_valhalla_graph'])."
+      - key: "infra_swap_and_healthcheck.compose_file"
+        tag: "[GLOBAL-ARC-52]"
+        description: "Chemin du fichier docker-compose.yml utilisé pour recréer les serveurs Valhalla."
+      - key: "infra_swap_and_healthcheck.valhalla_services"
+        tag: "[GLOBAL-ARC-52]"
+        description: "Liste des services Docker Compose Valhalla à recréer (['valhalla', 'valhalla-2'])."
+      - key: "infra_swap_and_healthcheck.health_wait_max_sec"
+        tag: "[REG-VAL-06]"
+        description: "Durée maximale d'attente (en secondes) pour la convergence des sondes HTTP multimodales."
+      - key: "infra_swap_and_healthcheck.health_retry_interval_sec"
+        tag: "[REG-VAL-06]"
+        description: "Intervalle (en secondes) entre deux tentatives de sondes multimodales."
+      - key: "infra_swap_and_healthcheck.skip_docker_recreate"
+        tag: "[GLOBAL-ARC-52]"
+        description: "Permet d'ignorer docker compose up --force-recreate lors des tests isolés de bascule symlink."
+      - key: "infra_swap_and_healthcheck.export_ascii_reports"
+        tag: "[TOOL-AUDIT-00]"
+        description: "Exporte le rapport ASCII de synthèse dans la capsule INFRA."
+    data_flow:
+      read: "Snapshot compilé data/infra/valhalla_tiles/<graph_hash>/{valhalla_tiles.tar,valhalla.json,valhalla_tiles_manifest.json}."
+      write: "Symlink atomique data/infra/valhalla_tiles/active -> <graph_hash> et champ health_verified_at_utc dans valhalla_tiles_manifest.json."
+    tasks:
+      - id: "1"
+        name: "Exclusive Flock Swap & Docker Compose Recreate [GLOBAL-ARC-52]"
+        details:
+          - "Acquire exclusive fcntl.flock on .infra_swap.lock, swap active symlink atomically via os.replace(), and recreate valhalla/valhalla-2."
+      - id: "2"
+        name: "Multimodal Probe Convergence & Automatic Rollback [REG-VAL-06] [GLOBAL-ARC-52]"
+        details:
+          - "Poll /transit_available (istransit=True) and multimodal /route on all endpoints; automatically restore previous symlink target and services on failure."
+    business_logic: >
+      L'étape `infra_swap_and_healthcheck` garantit un basculement sans fenêtre d'incohérence grâce au verrou `fcntl.flock` exclusif [GLOBAL-ARC-52] et à `os.replace()` sur le symlink `active`. En cas d'échec des sondes `/transit_available` ou `/route` [REG-VAL-06], le symlink antérieur est immédiatement restauré avant la levée Fail-Fast.

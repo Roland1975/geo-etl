@@ -15,6 +15,11 @@ from core.logic_build_road_magnets_res12 import RoadMagnetsRes12Processor
 from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
 from core.logic_compute_local_nuisances_res12 import ComputeLocalNuisancesRes12Processor
 from core.logic_compute_tt_matrix_res12 import ComputeTtMatrixRes12Processor
+from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor
+from core.logic_infra_build_transit_baseline import InfraBuildTransitBaselineProcessor
+from core.logic_infra_build_valhalla_graph import InfraBuildValhallaGraphProcessor
+from core.logic_infra_prep_gtfs import InfraPrepGtfsProcessor
+from core.logic_infra_swap_and_healthcheck import InfraSwapAndHealthcheckProcessor
 from core.logic_prep_origins_res11 import PrepOriginsRes11Processor
 from core.logic_prep_targets_0d_point import PrepTargets0dPointProcessor
 from core.logic_prep_targets_1d_line import PrepTargets1dLineProcessor
@@ -102,6 +107,9 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
             RouteValhallaSparseRes11Processor, ProbeRegionalMacroRoutesProcessor,
             BackpropTtEdgesRes12Processor,
             ComputeTtMatrixRes12Processor, WideFeatureTableRes12Processor,
+            InfraPrepGtfsProcessor, InfraBuildTransitBaselineProcessor,
+            InfraBuildValhallaGraphProcessor, InfraSwapAndHealthcheckProcessor,
+            InfraBuildIsochronesRes9Processor,
         ):
             assert proc_cls.get_relation_columns is SchemaIntrospectionMixin.get_relation_columns
             assert proc_cls.resolve_entity_id_expr is SchemaIntrospectionMixin.resolve_entity_id_expr

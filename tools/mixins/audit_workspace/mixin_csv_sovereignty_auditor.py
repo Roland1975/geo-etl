@@ -10,8 +10,9 @@ _CSV_TRANSVERSE_CONSUMERS: Dict[str, List[str]] = {
     "brands_affluence_cfg.csv": ["filter_entity_store"],
     "road_magnets_cfg.csv": ["build_daas_index_res12"],
     "wide_isochrone_tuples_cfg.csv": ["compute_tt_matrix_res12"],
-    "gtfs_sources_cfg.csv": ["ingest_overture_transit"],
-    "valhalla_routing_profiles_cfg.csv": ["build_wide_feature_table_res12"],
+    "gtfs_sources_cfg.csv": ["ingest_overture_transit", "infra_prep_gtfs", "infra_build_transit_baseline"],
+    "gtfs_route_types_cfg.csv": ["infra_build_transit_baseline"],
+    "valhalla_routing_profiles_cfg.csv": ["build_wide_feature_table_res12", "infra_build_isochrones_res9"],
 }
 _CSV_EXTRA_FILES: Dict[str, List[str]] = {
     "valhalla_routing_profiles_cfg.csv": ["core/utils/execution/exec_valhalla_isochrone_mask.py"],

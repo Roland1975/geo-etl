@@ -63,7 +63,9 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
             ) if sql_dir.exists() else ""
             all_c = f"{exec_c}\n{logic_c}\n{mixin_c}\n{sql_c}"
 
-            if any(k in all_c for k in ("ST_", "GEOMETRY", "enforce_strict_multipart_geometry", "require_misc")):
+            if re.search(r"\bST_", all_c) or any(
+                k in all_c for k in ("GEOMETRY", "enforce_strict_multipart_geometry", "require_misc")
+            ):
                 code_10.add(stage_id)
             if "managed_processor(" in exec_c or "get_duckdb_connection(" in all_c:
                 code_11.add(stage_id)

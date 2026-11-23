@@ -10,6 +10,8 @@ import shutil
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+from core.utils.execution.exec_infra_locks import valhalla_cache_write_lock
+
 logger = logging.getLogger(__name__)
 
 
@@ -106,36 +108,37 @@ def write_valhalla_cache_manifest(
     cache_dir: Path = cache_info["cache_dir"]
     manifest_path: Path = cache_info["manifest_path"]
     cache_dir.mkdir(parents=True, exist_ok=True)
-    merged_tables: Dict[str, Any] = {}
-    legacy_fp: Optional[str] = None
-    if manifest_path.is_file():
+    with valhalla_cache_write_lock(cache_dir):
+        merged_tables: Dict[str, Any] = {}
+        legacy_fp: Optional[str] = None
+        if manifest_path.is_file():
+            try:
+                existing = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if isinstance(existing, dict):
+                    if isinstance(existing.get("tables"), dict):
+                        merged_tables.update(existing["tables"])
+                    if isinstance(existing.get("legacy_fingerprint"), str) and existing["legacy_fingerprint"]:
+                        legacy_fp = existing["legacy_fingerprint"]
+            except (OSError, ValueError) as err:
+                logger.warning(f"[REG-VAL-11] Ignoring unreadable existing manifest {manifest_path}: {err}")
+        if table_stats:
+            merged_tables.update(table_stats)
+        doc: Dict[str, Any] = {
+            "graph_fingerprint": cache_info["fingerprint"],
+            "updated_at_utc": datetime.now(timezone.utc).isoformat(),
+            "fingerprint_inputs": cache_info["manifest"],
+            "tables": merged_tables,
+        }
+        if legacy_fp is not None:
+            doc["legacy_fingerprint"] = legacy_fp
+        tmp_path = cache_dir / f".cache_manifest.json.tmp.{os.getpid()}"
         try:
-            existing = json.loads(manifest_path.read_text(encoding="utf-8"))
-            if isinstance(existing, dict):
-                if isinstance(existing.get("tables"), dict):
-                    merged_tables.update(existing["tables"])
-                if isinstance(existing.get("legacy_fingerprint"), str) and existing["legacy_fingerprint"]:
-                    legacy_fp = existing["legacy_fingerprint"]
-        except (OSError, ValueError) as err:
-            logger.warning(f"[REG-VAL-11] Ignoring unreadable existing manifest {manifest_path}: {err}")
-    if table_stats:
-        merged_tables.update(table_stats)
-    doc: Dict[str, Any] = {
-        "graph_fingerprint": cache_info["fingerprint"],
-        "updated_at_utc": datetime.now(timezone.utc).isoformat(),
-        "fingerprint_inputs": cache_info["manifest"],
-        "tables": merged_tables,
-    }
-    if legacy_fp is not None:
-        doc["legacy_fingerprint"] = legacy_fp
-    tmp_path = cache_dir / f".cache_manifest.json.tmp.{os.getpid()}"
-    try:
-        tmp_path.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        os.replace(tmp_path, manifest_path)
-    except Exception as e:
-        tmp_path.unlink(missing_ok=True)
-        logger.error(f"[REG-VAL-11] Failed to write cache manifest {manifest_path}: {e}")
-        raise RuntimeError(f"[REG-VAL-11] Failed to write cache manifest {manifest_path}: {e}") from e
+            tmp_path.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            os.replace(tmp_path, manifest_path)
+        except Exception as e:
+            tmp_path.unlink(missing_ok=True)
+            logger.error(f"[REG-VAL-11] Failed to write cache manifest {manifest_path}: {e}")
+            raise RuntimeError(f"[REG-VAL-11] Failed to write cache manifest {manifest_path}: {e}") from e
     return manifest_path
 
 

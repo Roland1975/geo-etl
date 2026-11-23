@@ -1,0 +1,53 @@
+# executors/exec_infra_build_isochrones_res9.py
+
+import logging
+from pathlib import Path
+from typing import Any, Dict
+
+from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor
+from core.parquet_contracts import ParquetContractValidator
+from executors.base_executor import BaseExecutor
+
+logger = logging.getLogger(__name__)
+
+
+class InfraBuildIsochronesRes9Executor(BaseExecutor):
+    """[REG-VAL-10], [REG-VAL-11], [REG-VAL-12], [GLOBAL-ARC-10], [GLOBAL-ARC-11], [GLOBAL-ARC-36], [GLOBAL-ARC-52] & [TOOL-AUDIT-00] INFRA stage 40 executor."""
+
+    def execute(self) -> None:
+        self.require_config_keys(
+            "force_rebuild_isochrones",
+            "prune_obsolete_cache",
+            "export_ascii_reports",
+            "load_infra_swap_and_healthcheck_current_run",
+            "global.active_toi",
+            "global.valhalla_cache_dir",
+            "global.infra_manifest_path",
+            "global.valhalla_isochrone_min_transit_vs_ped_ratio",
+        )
+        upstream_swap = self.inputs_dict["infra_swap_and_healthcheck"]
+        upstream_tb = self.inputs_dict["infra_build_transit_baseline"]
+        logger.info(
+            f"[REG-VAL-12] Upstreams resolved: swap={upstream_swap.as_posix()}, "
+            f"transit_baseline={upstream_tb.as_posix()}"
+        )
+        skip_hc = bool(self.config["infra_build_isochrones_res9.load_infra_swap_and_healthcheck_current_run"])
+        with self.managed_processor(
+            InfraBuildIsochronesRes9Processor, context_id="infra_build_isochrones_res9"
+        ) as (conn, proc):
+            res = proc.process_build_isochrones_res9(
+                self.run_dir, self.out_dir, skip_health_check=skip_hc
+            )
+            out_path: Path = res["output_path"]
+            ParquetContractValidator.validate_file(
+                conn,
+                out_path,
+                ParquetContractValidator.get_valhalla_isochrones_res9_contract(),
+                require_misc=False,
+                rule_tag="[REG-VAL-12]",
+            )
+        self.finalize_audits(files=[out_path])
+
+
+def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:
+    InfraBuildIsochronesRes9Executor(config, run_dir, dag_id, inputs_dict).execute()

@@ -1,0 +1,107 @@
+# core/mixins/infra_build_isochrones_res9/mixin_infra_manifest_publisher.py
+
+from datetime import datetime, timezone
+import json
+import logging
+import os
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
+from core.utils.stats.stats_ascii_formatter import format_ascii_table
+
+logger = logging.getLogger(__name__)
+
+
+class InfraManifestPublisherMixin:
+    """[REG-VAL-11], [REG-VAL-12] & [GLOBAL-ARC-52] Atomic infra_manifest.json publisher and ASCII reporter."""
+
+    @staticmethod
+    def publish_infra_manifest_atomic(
+        config: Dict[str, Any],
+        graph_hash: str,
+        toi_name: str,
+        run_id: str,
+    ) -> Path:
+        manifest_path = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        osm_rel = str(config["global.osm_release"]).strip().strip('"').strip("'")
+        gtfs_rel = str(config["global.gtfs_release"]).strip().strip('"').strip("'")
+        ref_date = str(config["global.transit_reference_date"]).strip().strip('"').strip("'")
+        ref_time = str(config["global.transit_reference_time"]).strip().strip('"').strip("'")
+        gtfs_patched_base = Path(str(config["global.gtfs_patched_base_dir"]).strip().strip('"').strip("'"))
+        transit_base = Path(str(config["global.transit_baseline_dir"]).strip().strip('"').strip("'"))
+        tiles_base = Path(str(config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'"))
+        cache_base = Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'"))
+
+        lock_path = resolve_infra_swap_lock_path(config)
+        with infra_swap_lock(lock_path, exclusive=True):
+            legacy_fp: Optional[str] = None
+            tois_set = {toi_name}
+            if manifest_path.is_file():
+                raw_txt = manifest_path.read_text(encoding="utf-8")
+                existing = json.loads(raw_txt)
+                if isinstance(existing, dict):
+                    if isinstance(existing.get("legacy_fingerprint"), str) and existing["legacy_fingerprint"]:
+                        legacy_fp = existing["legacy_fingerprint"]
+                    prev_tois = existing.get("isochrones_coverage_tois")
+                    if isinstance(prev_tois, list):
+                        for t in prev_tois:
+                            if isinstance(t, str) and t.strip():
+                                tois_set.add(t.strip())
+
+            coverage_tois: List[str] = sorted(tois_set)
+            doc: Dict[str, Any] = {
+                "schema_version": "infra_v2",
+                "graph_hash": graph_hash,
+                "osm_release": osm_rel,
+                "gtfs_release": gtfs_rel,
+                "transit_reference_date": ref_date,
+                "transit_reference_time": ref_time,
+                "producer_run_id": run_id,
+                "updated_at_utc": datetime.now(timezone.utc).isoformat(),
+                "isochrones_coverage_tois": coverage_tois,
+                "active_artifacts": {
+                    "gtfs_patched": (gtfs_patched_base / f"{gtfs_rel}_{ref_date}").as_posix(),
+                    "transit_baseline": (transit_base / gtfs_rel).as_posix(),
+                    "valhalla_tiles": (tiles_base / graph_hash).as_posix(),
+                    "valhalla_tiles_active": (tiles_base / "active").as_posix(),
+                    "valhalla_tiles_tar": (tiles_base / "active" / "valhalla_tiles.tar").as_posix(),
+                    "valhalla_cache": (cache_base / graph_hash).as_posix(),
+                },
+            }
+            if legacy_fp is not None:
+                doc["legacy_fingerprint"] = legacy_fp
+
+            tmp_path = manifest_path.parent / f".{manifest_path.name}.tmp.{os.getpid()}"
+            try:
+                tmp_path.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+                os.replace(tmp_path, manifest_path)
+            except Exception as exc:
+                tmp_path.unlink(missing_ok=True)
+                logger.error(f"[GLOBAL-ARC-52] [GLOBAL-ARC-27] Failed publishing {manifest_path}: {exc}")
+                raise RuntimeError(
+                    f"[GLOBAL-ARC-52] [GLOBAL-ARC-27] Failed publishing {manifest_path}: {exc}"
+                ) from exc
+        return manifest_path
+
+    @staticmethod
+    def generate_infra_isochrones_report(out_dir: Path, summary: Dict[str, Any]) -> Path:
+        reports_dir = out_dir / "reports"
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        report_path = reports_dir / "01_report_infra_build_isochrones_res9.txt"
+        rows: List[Tuple[str, ...]] = [
+            ("status", str(summary["status"])),
+            ("toi", str(summary["toi"])),
+            ("graph_hash", str(summary["graph_hash"])),
+            ("isochrones_path", str(summary["output_path"])),
+            ("transit_vs_pedestrian_ratio", str(summary["transit_vs_pedestrian_ratio"])),
+            ("infra_manifest_path", str(summary["infra_manifest_path"])),
+            ("pruned_cache", str(summary["pruned_cache"])),
+        ]
+        tbl = format_ascii_table(("Metric", "Value"), rows)
+        report_path.write_text(
+            f"=== INFRA STAGE 40: OFFLINE ISOCHRONES RES 9 & INFRA MANIFEST PUBLISH ===\n\n{tbl}\n",
+            encoding="utf-8",
+        )
+        return report_path

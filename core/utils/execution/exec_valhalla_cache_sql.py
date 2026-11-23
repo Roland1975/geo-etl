@@ -9,6 +9,7 @@ import duckdb
 
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_matrix import _h3_int_to_parent
+from core.utils.execution.exec_infra_locks import valhalla_cache_write_lock
 from core.utils.execution.exec_valhalla_isochrone_mask import (
     apply_sparse_isochrone_prefilter,
     build_sparse_delta_items_from_view,
@@ -123,47 +124,48 @@ def upsert_edge_cache_atomic(
 ) -> int:
     """[REG-VAL-11], [GLOBAL-ARC-43] & [GLOBAL-ARC-50] Atomically merges and validates ZSTD edge cache."""
     cache_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = cache_path.parent / f".{cache_path.name}.tmp.{os.getpid()}.{time.time_ns()}.parquet"
-    max_tt = int(max_stored_tt_sec)
-    delta_sql = (
-        f"SELECT {origin_col}::BIGINT AS {origin_col}, target_res11::BIGINT AS target_res11, mode::VARCHAR AS mode, "
-        f"LEAST({max_tt}, GREATEST(-1, travel_time_sec))::SMALLINT AS travel_time_sec, "
-        f"GREATEST(-1, network_dist_m)::INTEGER AS network_dist_m FROM {delta_view}"
-    )
-    if cache_path.is_file():
-        merged_sql = (
+    with valhalla_cache_write_lock(cache_path.parent):
+        tmp_path = cache_path.parent / f".{cache_path.name}.tmp.{os.getpid()}.{time.time_ns()}.parquet"
+        max_tt = int(max_stored_tt_sec)
+        delta_sql = (
+            f"SELECT {origin_col}::BIGINT AS {origin_col}, target_res11::BIGINT AS target_res11, mode::VARCHAR AS mode, "
+            f"LEAST({max_tt}, GREATEST(-1, travel_time_sec))::SMALLINT AS travel_time_sec, "
+            f"GREATEST(-1, network_dist_m)::INTEGER AS network_dist_m FROM {delta_view}"
+        )
+        if cache_path.is_file():
+            merged_sql = (
+                f"SELECT {origin_col}::BIGINT AS {origin_col}, target_res11::BIGINT AS target_res11, mode::VARCHAR AS mode, "
+                f"travel_time_sec::SMALLINT AS travel_time_sec, network_dist_m::INTEGER AS network_dist_m "
+                f"FROM read_parquet('{cache_path.as_posix()}') UNION ALL {delta_sql}"
+            )
+        else:
+            merged_sql = delta_sql
+
+        dedup_sql = (
+            f"WITH merged AS ({merged_sql}), "
+            f"ranked AS (SELECT {origin_col}, target_res11, mode, travel_time_sec, network_dist_m, "
+            f"row_number() OVER (PARTITION BY {origin_col}, target_res11, mode "
+            f"ORDER BY CASE WHEN travel_time_sec >= 0 THEN 0 ELSE 1 END ASC, travel_time_sec ASC, network_dist_m ASC) AS rk "
+            f"FROM merged) "
             f"SELECT {origin_col}::BIGINT AS {origin_col}, target_res11::BIGINT AS target_res11, mode::VARCHAR AS mode, "
             f"travel_time_sec::SMALLINT AS travel_time_sec, network_dist_m::INTEGER AS network_dist_m "
-            f"FROM read_parquet('{cache_path.as_posix()}') UNION ALL {delta_sql}"
+            f"FROM ranked WHERE rk = 1 ORDER BY {origin_col} ASC, target_res11 ASC, mode ASC"
         )
-    else:
-        merged_sql = delta_sql
-
-    dedup_sql = (
-        f"WITH merged AS ({merged_sql}), "
-        f"ranked AS (SELECT {origin_col}, target_res11, mode, travel_time_sec, network_dist_m, "
-        f"row_number() OVER (PARTITION BY {origin_col}, target_res11, mode "
-        f"ORDER BY CASE WHEN travel_time_sec >= 0 THEN 0 ELSE 1 END ASC, travel_time_sec ASC, network_dist_m ASC) AS rk "
-        f"FROM merged) "
-        f"SELECT {origin_col}::BIGINT AS {origin_col}, target_res11::BIGINT AS target_res11, mode::VARCHAR AS mode, "
-        f"travel_time_sec::SMALLINT AS travel_time_sec, network_dist_m::INTEGER AS network_dist_m "
-        f"FROM ranked WHERE rk = 1 ORDER BY {origin_col} ASC, target_res11 ASC, mode ASC"
-    )
-    try:
-        conn.execute(
-            f"COPY ({dedup_sql}) TO '{tmp_path.as_posix()}' "
-            f"(FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-        )
-        ParquetContractValidator.validate_file(
-            conn, tmp_path, expected_contract, require_misc=False, rule_tag="[REG-VAL-11]"
-        )
-        row_cnt = int((conn.execute(f"SELECT COUNT(*) FROM read_parquet('{tmp_path.as_posix()}')").fetchone() or (0,))[0])
-        os.replace(tmp_path, cache_path)
-        return row_cnt
-    except Exception as e:
-        tmp_path.unlink(missing_ok=True)
-        logger.error(f"[REG-VAL-11] Atomic upsert failed for {cache_path}: {e}")
-        raise RuntimeError(f"[REG-VAL-11] Atomic upsert failed for {cache_path}: {e}") from e
+        try:
+            conn.execute(
+                f"COPY ({dedup_sql}) TO '{tmp_path.as_posix()}' "
+                f"(FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
+            )
+            ParquetContractValidator.validate_file(
+                conn, tmp_path, expected_contract, require_misc=False, rule_tag="[REG-VAL-11]"
+            )
+            row_cnt = int((conn.execute(f"SELECT COUNT(*) FROM read_parquet('{tmp_path.as_posix()}')").fetchone() or (0,))[0])
+            os.replace(tmp_path, cache_path)
+            return row_cnt
+        except Exception as e:
+            tmp_path.unlink(missing_ok=True)
+            logger.error(f"[REG-VAL-11] Atomic upsert failed for {cache_path}: {e}")
+            raise RuntimeError(f"[REG-VAL-11] Atomic upsert failed for {cache_path}: {e}") from e
 
 
 def bind_cached_edges_view(

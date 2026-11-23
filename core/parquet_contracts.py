@@ -182,6 +182,14 @@ class ParquetContractValidator:
         return cls._get_contract("valhalla_isochrones_res9")
 
     @classmethod
+    def get_transit_stop_baseline_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("transit_stop_baseline")
+
+    @classmethod
+    def get_transit_route_baseline_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("transit_route_baseline")
+
+    @classmethod
     def get_semantic_dim_pairs(cls) -> Dict[str, Tuple[str, str]]:
         csv_path = Path("config/csv/ingest_overture_transit_cfg.csv")
         if not csv_path.exists():

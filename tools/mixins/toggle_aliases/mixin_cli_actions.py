@@ -86,8 +86,19 @@ class ToggleCliActionsMixin:
         runs_base_dir: Optional[Path] = None,
         input_fn: Optional[Callable[[str], str]] = None,
         dag_name: Optional[str] = None,
+        osm_release_override: Optional[str] = None,
+        gtfs_release_override: Optional[str] = None,
     ) -> Path:
         base_config = load_config(ini_dir_name=ini_dir_name, apply_override=False)
+        extra_global_lines: List[str] = []
+        if osm_release_override is not None and str(osm_release_override).strip():
+            clean_osm = str(osm_release_override).strip().strip('"').strip("'")
+            base_config["global.osm_release"] = clean_osm
+            extra_global_lines.append(f'osm_release = "{clean_osm}"')
+        if gtfs_release_override is not None and str(gtfs_release_override).strip():
+            clean_gtfs = str(gtfs_release_override).strip().strip('"').strip("'")
+            base_config["global.gtfs_release"] = clean_gtfs
+            extra_global_lines.append(f'gtfs_release = "{clean_gtfs}"')
         if "dag.execution_order" not in base_config:
             base_config["dag.execution_order"] = execution_order
         dag_spec = get_dag_spec(base_config, dag_name)
@@ -143,6 +154,7 @@ class ToggleCliActionsMixin:
             triplet_glob=triplet_glob,
             chosen_cache=chosen_cache,
             input_fn=input_fn,
+            extra_global_lines=extra_global_lines,
         )
         override_path.write_text("\n\n".join(sections_blocks) + "\n", encoding="utf-8")
         return override_path

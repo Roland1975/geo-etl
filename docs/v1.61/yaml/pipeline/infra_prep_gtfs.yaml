@@ -1,0 +1,39 @@
+# docs/v1.61/yaml/pipeline/infra_prep_gtfs.yaml
+document:
+  title: "GEO ETL INFRA Pipeline - Prep GTFS"
+  description: "Extraction isolée en lecture seule (:ro) depuis data/in/gtfs/<gtfs_release>/, élagage spatial sur le polygone belge et patch calendrier universel vers data/infra/gtfs_patched/<gtfs_release>_<transit_reference_date>/ avec manifeste atomique gtfs_patched_manifest.json [REG-GEN-DAT-01] [REG-GTFS-01] [GLOBAL-ARC-52]."
+
+steps:
+  - id: "infra_prep_gtfs"
+    dag: "infra"
+    title: "INFRA 00: Read-Only GTFS Extraction, Spatial Pruning & Calendar Patching"
+    qa_role: "infra_prep_gtfs"
+    ini_keys:
+      - key: "infra_prep_gtfs.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Active ou ignore l'étape de préparation et patch calendrier GTFS."
+      - key: "infra_prep_gtfs.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendances amont dans le DAG INFRA (liste vide)."
+      - key: "infra_prep_gtfs.force_repatch"
+        tag: "[REG-GEN-DAT-01]"
+        description: "Force la régénération complète des flux GTFS patchés même si gtfs_patched_manifest.json est valide."
+      - key: "infra_prep_gtfs.export_ascii_reports"
+        tag: "[TOOL-AUDIT-00]"
+        description: "Exporte le rapport ASCII de synthèse dans la capsule INFRA."
+    data_flow:
+      read: "Archives GTFS brutes en lecture seule (:ro) dans data/in/gtfs/<gtfs_release>/ et référentiel config/csv/gtfs_sources_cfg.csv."
+      write: "Flux GTFS élagués/patchés et gtfs_patched_manifest.json dans data/infra/gtfs_patched/<gtfs_release>_<transit_reference_date>/."
+    tasks:
+      - id: "1"
+        name: "Read-Only Bronze Verification & Idempotent Manifest Check [REG-GEN-DAT-01]"
+        details:
+          - "Verify OSM PBF and raw GTFS source directory existence without any write or chmod inside data/in/."
+          - "Skip patching when force_repatch is False and gtfs_patched_manifest.json plus all active operator folders exist."
+      - id: "2"
+        name: "Isolated Staging, Spatial Pruning & Atomic Manifest Publish [REG-GEN-DAT-01] [REG-GTFS-01]"
+        details:
+          - "Extract archives into engine.temp_dir staging directory, apply spatial polygon clip and universal calendar patch via TransitBaselineTool."
+          - "Move staged output to data/infra/gtfs_patched/<gtfs_release>_<transit_reference_date>/ and atomically write gtfs_patched_manifest.json."
+    business_logic: >
+      L'étape `infra_prep_gtfs` garantit l'immuabilité totale de la zone Bronze `data/in/` [REG-GEN-DAT-01] en effectuant toute décompression, élagage spatial et réécriture de `calendar.txt` dans `engine.temp_dir` avant de publier `data/infra/gtfs_patched/<gtfs_release>_<transit_reference_date>/` et son manifeste atomique `gtfs_patched_manifest.json` [GLOBAL-ARC-52].

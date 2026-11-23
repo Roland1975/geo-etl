@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.execution.exec_infra_locks import valhalla_cache_write_lock
 from core.utils.execution.exec_valhalla_cache import write_valhalla_cache_manifest
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
 
@@ -59,18 +60,19 @@ class IsoExporterMixin:
                 union_sql = " UNION ALL ".join(parts)
 
             tmp_esc = tmp_out.as_posix().replace("'", "''")
-            conn.execute(
-                f"COPY ("
-                f"SELECT origin_h3, origin_res, target_res9, mode, MIN(contour_min)::SMALLINT AS min_contour_min "
-                f"FROM ({union_sql}) GROUP BY origin_h3, origin_res, target_res9, mode "
-                f"ORDER BY mode ASC, origin_h3 ASC, target_res9 ASC"
-                f") TO '{tmp_esc}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE {rg_size})"
-            )
-            contract = ParquetContractValidator.get_valhalla_isochrones_res9_contract()
-            ParquetContractValidator.validate_file(
-                conn, tmp_out, contract, require_misc=False, rule_tag="[REG-VAL-12]"
-            )
-            os.replace(tmp_out, out_path)
+            with valhalla_cache_write_lock(out_path.parent):
+                conn.execute(
+                    f"COPY ("
+                    f"SELECT origin_h3, origin_res, target_res9, mode, MIN(contour_min)::SMALLINT AS min_contour_min "
+                    f"FROM ({union_sql}) GROUP BY origin_h3, origin_res, target_res9, mode "
+                    f"ORDER BY mode ASC, origin_h3 ASC, target_res9 ASC"
+                    f") TO '{tmp_esc}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE {rg_size})"
+                )
+                contract = ParquetContractValidator.get_valhalla_isochrones_res9_contract()
+                ParquetContractValidator.validate_file(
+                    conn, tmp_out, contract, require_misc=False, rule_tag="[REG-VAL-12]"
+                )
+                os.replace(tmp_out, out_path)
 
             final_esc = out_path.as_posix().replace("'", "''")
             stats_rows = conn.execute(

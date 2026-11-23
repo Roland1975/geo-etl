@@ -20,6 +20,11 @@ from core.utils.execution.exec_batch_runner import (
     get_thread_valhalla_session,
     write_valhalla_chunk_parquet,
 )
+from core.utils.execution.exec_infra_locks import (
+    infra_swap_lock,
+    resolve_infra_swap_lock_path,
+    valhalla_cache_write_lock,
+)
 from core.utils.execution.exec_perf_logger import (
     get_max_threads,
     heartbeat_monitor,
@@ -66,6 +71,9 @@ __all__ = [
     "get_thread_valhalla_session",
     "write_valhalla_chunk_parquet",
     "call_valhalla_matrix_batch",
+    "resolve_infra_swap_lock_path",
+    "infra_swap_lock",
+    "valhalla_cache_write_lock",
     "compute_valhalla_graph_fingerprint",
     "resolve_valhalla_cache_paths",
     "write_valhalla_cache_manifest",

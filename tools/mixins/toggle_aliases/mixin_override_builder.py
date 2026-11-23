@@ -20,9 +20,13 @@ class OverrideBuilderMixin:
         triplet_glob: str,
         chosen_cache: Dict[Tuple[str, ...], Path],
         input_fn: Optional[Callable[[str], str]] = None,
+        extra_global_lines: Optional[List[str]] = None,
     ) -> List[str]:
         valid_ids = [dag_id for _, dag_id in normalized_order]
-        sections_blocks: List[str] = [header_block, f"[global]\nactive_toi = {resolved_toi}"]
+        global_lines = ["[global]", f"active_toi = {resolved_toi}"]
+        if extra_global_lines:
+            global_lines.extend(extra_global_lines)
+        sections_blocks: List[str] = [header_block, "\n".join(global_lines)]
 
         if valid_ids and set(valid_ids).issubset(active_aliases):
             if ingest_header.strip():

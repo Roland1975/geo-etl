@@ -5,20 +5,18 @@ specifications:
       - "GLOBAL"
       - "CONFIG"
       - "DEVEX"
-    title: "Generic N-DAG Registry, Strict Override Namespacing & Multi-DAG SSOT Governance"
+    title: "Generic N-DAG Registry, INFRA DAG (5 Stages), Flock Locks & Atomic Valhalla Swap"
     description: >
-      Paramètre un registre générique à N DAGs dans config/ini/00_global.ini ([dags] registry, default_dag et
-      [dags.<name>] prefix, order_key, run_id_fields) exploité par les 4 helpers stateless de
-      core/utils/dag/dag_registry.py (list_registered_dags, get_dag_spec, get_all_dag_stage_ids,
-      resolve_stage_dag). Impose le namespacing strict override/<PREFIX>_<TS>_override.ini dans
-      config/settings.py et tools/toggle_aliases.py afin d'empêcher toute collision alphabétique
-      (ISO_ vs INFRA_) tout en préservant le repli ciblé test_override.ini uniquement lorsque
-      dag_name is None et override_dir_name is not None. Ouvre main.py (signature sans argparse dans main()
-      pour compatibilité sys.argv Pytest), la Time Capsule, core/telemetry_docker.py, tools/inspect_capsule.py
-      et tools/export_validate.py au paramètre --dag avec tri chronologique multi-préfixes. Impose un import
-      paresseux de core.utils.dag.dag_registry dans core/utils/logging/ (cli_dag_audit_lines, cli_step_banners)
-      pour éviter tout cycle d'initialisation de package avec dag_dispatcher_runner. Applique la gouvernance
-      SSOT en union globale (répertoires, contrats, SQL, CSV) avec topologie depends_on strictement scopée
-      par DAG (rejet explicite des dépendances inter-DAG).
-    implementation: "config/ini/00_global.ini, config/settings.py, core/utils/dag/dag_registry.py, core/utils/dag/dag_dispatcher_runner.py, core/utils/dag/dag_stage_paths.py, core/utils/dag/dag_dep_resolver.py, core/telemetry_docker.py, core/utils/time_capsule/capsule_artifact_freezer.py, main.py, tools/toggle_aliases.py, tools/inspect_capsule.py, tools/export_validate.py & tools/mixins/audit_workspace/mixin_*.py"
-    test_binding: "test_GLOBAL_ARC_52_multi_dag_registry.py"
+      Paramètre un registre générique à N DAGs dans config/ini/00_global.ini ([dags] registry=['iso','infra'],
+      default_dag='iso', [dags.<name>] prefix, order_key, run_id_fields) via core/utils/dag/dag_registry.py et
+      namespacing strict override/<PREFIX>_<TS>_override.ini. Active le DAG INFRA en 5 étapes canoniques
+      (config/ini/00_infra_dag.ini : 00 infra_prep_gtfs, 10 infra_build_transit_baseline,
+      20 infra_build_valhalla_graph, 30 infra_swap_and_healthcheck, 40 infra_build_isochrones_res9) exécutées
+      en UID 1000:1000 (suppression définitive de clean-valhalla root 59999 et de tout .log dans data/) avec
+      DooD HOST_PWD et résolution de repli persistant data/infra/ dans toggle_aliases. Sécurise la concurrence
+      inter-processus via fcntl.flock dans core/utils/execution/exec_infra_locks.py (infra_swap_lock LOCK_EX/LOCK_SH
+      sur .infra_swap.lock et valhalla_cache_write_lock LOCK_EX sur .cache_write.lock), la bascule atomique du
+      symlink active -> <graph_hash> avec rollback automatique sur échec de sonde [REG-VAL-06], la publication
+      atomique de infra_manifest.json et les cibles CLI make infra, infra-activate, infra-status et infra-check.
+    implementation: "config/ini/00_global.ini, config/ini/00_infra_dag.ini, core/utils/dag/dag_registry.py, core/utils/execution/exec_infra_locks.py, core/logic_infra_*.py, executors/exec_infra_*.py, tools/build_transit_baseline.py, tools/mixins/toggle_aliases/mixin_stage_resolver.py & makefiles/01_pipeline_devex.mk"
+    test_binding: "test_GLOBAL_ARC_52_multi_dag_registry.py, test_REG_VAL_10_infra_dag_and_atomic_swap.py"
