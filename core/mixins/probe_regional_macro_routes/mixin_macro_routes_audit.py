@@ -48,7 +48,9 @@ class MacroRoutesAuditMixin:
             probe_origins: List[Tuple[int, float, float]] = []
             fanout_by_rep: Dict[int, List[int]] = {}
             rep_by_blk: Dict[int, int] = {}
-            for r in self.conn.execute("SELECT block_res8, parent_res9, lon, lat FROM tmp_macro_srcs_flat").fetchall():
+            for r in self.conn.execute(
+                "SELECT block_res8, parent_res9, lon, lat FROM tmp_macro_sampled_parents ORDER BY block_res8 ASC, is_auto_routable DESC, parent_res9 ASC"
+            ).fetchall():
                 blk, r9, lon, lat = int(r[0]), int(r[1]), float(r[2]), float(r[3])
                 if blk not in rep_by_blk:
                     rep_by_blk[blk] = r9
@@ -56,7 +58,7 @@ class MacroRoutesAuditMixin:
                     fanout_by_rep[r9] = [r9]
                 else:
                     fanout_by_rep[rep_by_blk[blk]].append(r9)
-            p_src_sql = "(SELECT * FROM tmp_macro_sampled_parents QUALIFY row_number() OVER (PARTITION BY block_res8 ORDER BY parent_res9 ASC) = 1)"
+            p_src_sql = "(SELECT * FROM tmp_macro_sampled_parents QUALIFY row_number() OVER (PARTITION BY block_res8 ORDER BY is_auto_routable DESC, parent_res9 ASC) = 1)"
         else:
             probe_origins = list(parent_origins)
             fanout_by_rep = {orig[0]: [orig[0]] for orig in parent_origins}
@@ -125,8 +127,10 @@ class MacroRoutesAuditMixin:
             f"FROM {out_probes_table}"
         ).fetchone() or (0, 0.0, 0.0, 1.0, 1.0, 1.0)
         p_cnt = int(probe_row[0])
-        tot_r9_row = self.conn.execute("SELECT COUNT(*) FROM tmp_macro_sampled_parents").fetchone() or (0,)
-        tot_r9 = int(tot_r9_row[0])
+        tot_r9_row = self.conn.execute(
+            "SELECT COUNT(*), COUNT(*) FILTER (WHERE NOT is_auto_routable) FROM tmp_macro_sampled_parents"
+        ).fetchone() or (0, 0)
+        tot_r9, non_auto_r9 = int(tot_r9_row[0]), int(tot_r9_row[1])
         cov_by_mode: Dict[str, int] = {}
         for r in pq_rows:
             m_key, cov_c = str(r[1]), int(r[3])
@@ -145,7 +149,7 @@ class MacroRoutesAuditMixin:
             ),
             (
                 "PROBE_MACRO_RES9_COVERAGE",
-                f"total_res9_parents={tot_r9:,} | min_covered_by_mode=({cov_parts}) | auto_missing_res9={auto_miss}/{tot_r9}",
+                f"total_res9_parents={tot_r9:,} | non_auto_anchors={non_auto_r9:,}/{tot_r9:,} | min_covered_by_mode=({cov_parts}) | auto_missing_res9={auto_miss}/{tot_r9}",
                 "WARN" if (tot_r9 > 100 and auto_miss > 0) else "OK",
             ),
         ]
