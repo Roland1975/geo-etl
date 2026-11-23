@@ -1,10 +1,10 @@
-# docs/missions/02_audit_performance_run_et_telemetrie.md
-# Mission 02 [READ_ONLY] — Audit de Performance, Ressources & Goulots sur Time Capsule (`data/runs/ISO_*`)
-<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
+# docs/missions/02_fix_performance_run_et_telemetrie.md
+# Mission 02 [WRITE_COMMIT] — Audit de Performance, Ressources & Goulots sur Time Capsule (`data/runs/ISO_*`)
+<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: CODE_SPECS_TESTS_AND_REPORT -->
 
-## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`)
+## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection en **lecture seule** (`make capsule-inspect run=<ref_run>`, `make schema-probe`, `make impact`) en phases `inv` et `run` (`0` mutation de fichier suivi dans Git, rejeu `make etl` sauté légitimement).
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection `make capsule-inspect run=<ref_run>` en phase `inv`, correction directe des écarts en phase `run`, puis rejeu iso-périmètre (`make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl` + `make capsule-inspect run=<new_run> compare=<ref_run>`, `Delta_Rows = +0`) uniquement si un fichier pipeline (`main.py`, `core/`, `executors/`, `config/ini/`, `config/csv/`) a été modifié (saut ETL autorisé sinon).
 <!-- <<< [TARGET_RUNS_END] -->
 
 ## Esprit & Problème à Résoudre
@@ -23,4 +23,4 @@ Identifier et résorber les véritables goulots CPU, RAM, I/O disque et routage 
 - **`[META-TELEMETRY-FIRST]` & `[META-PARQUET-METADATA-ONLY]`** : Jamais de `SELECT *` / `SUMMARIZE` sur les GeoParquet de production (uniquement `parquet_metadata()`), ni de lecture de `tmp/validation_ISO_*.txt` ou `*/audit_samples_*.txt`.
 - **`[META-BUDGET-PREFLIGHT]`** : `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`, `Total OVER: 0 | NEAR >= 85%: 0`), `make sql-probe`, puis rejeu iso-périmètre de chaque triplet `(release, dataset, toi)` de `target_runs` via `make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl` + `make capsule-inspect run=<new_run> compare=<ref_run>` (`Delta_Rows = +0`) si le code pipeline est modifié.
 - Livrable dans `${STEP_DIR}/final_report.md` (en-tête 1 ligne).
-- **`MODE: READ_ONLY` (Audit pur en lecture seule)** : Ne modifier, créer ou supprimer aucun fichier suivi dans Git ni aucune donnée sous `data/` (`0` commit attendu) ; sauter le rejeu `make etl` et formuler les corrections proposées sous forme de spécifications d'OM atomiques (`50`–`99`) dans `${STEP_DIR}/final_report.md` (en-tête 1 ligne `<!-- ${STEP_DIR}/final_report.md -->`).
+- **`MODE: WRITE_COMMIT` (Diagnostic & Remédiation Directe)** : Corriger directement dans le dépôt les écarts détectés (code, specs YAML, tests, docs), valider via `make check-q` (`4/4 OK`) et commiter le résultat ; ne laisser sous forme de proposition d'OM dans `${STEP_DIR}/final_report.md` que les chantiers hors périmètre ou nécessitant un arbitrage architectural.
