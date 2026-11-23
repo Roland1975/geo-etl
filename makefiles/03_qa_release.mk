@@ -33,6 +33,7 @@ help:
 	@echo "  make batch-cancel id=...      : Cancel a QUEUED batch (<batch_id|lotN|N>) and remove its directory (rejects RUNNING)"
 	@echo "  make batch-stop               : Stop active batch worker (SIGTERM/SIGKILL) and mark RUNNING batch ABORTED"
 	@echo "  make batch-status / batch-tail: Display sliding-window batch queue ([n=4 | -- -N] [id=...]) or follow live batch logs"
+	@echo "  make batch-export-reports [N] : Export status, details & final reports of last N lots (default N=1 -> tmp/batch_reports_last_<N>.txt)"
 	@echo "  make export [options]         : Export codebase or directory tree via tools/export_codebase.py"
 	@echo "                                  Options: [v=vX.XX] [tree=0|1] [all=1] [yaml=1]"
 	@echo "                                           [incl=\"dir1,file2\"] [excl=\"pat1,pat2\"] [out=\"path\"]"

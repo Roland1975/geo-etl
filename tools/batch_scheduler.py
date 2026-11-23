@@ -14,14 +14,14 @@ from tools.base_tool import BaseCLITool
 from tools.mixins.batch_scheduler import (
     BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL,
     VALID_EFFORT_LEVELS, VALID_QUEUE_STATUSES, AgyPromptContractMixin, AgySettingsMixin, BatchControlMixin,
-    BatchQueueMixin, BatchRunsMixin, BatchWorkerMixin,
+    BatchQueueMixin, BatchReportsMixin, BatchRunsMixin, BatchWorkerMixin,
 )
 
 STEP_LOG_FILES, _MISSION_FILE_RE, _LOT_DIR_RE = ("inv_raw.log", "inv_thinking.log", "run_raw.log", "run_thinking.log"), re.compile(r"^(\d{2})_([a-z0-9_]+)\.md$"), re.compile(r"_lot(\d+)$")
 BATCH_STATE_SCHEMA = pa.schema([("seq", pa.string()), ("source_id", pa.string()), ("slug", pa.string()), ("status", pa.string()), ("inv_model", pa.string()), ("run_model", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()), ("duration_s", pa.float64()), ("commit_sha", pa.string()), ("exit_code", pa.int32())])
 
 
-class BatchSchedulerTool(BatchControlMixin, BatchWorkerMixin, BatchQueueMixin, BatchRunsMixin, BaseCLITool):
+class BatchSchedulerTool(BatchReportsMixin, BatchControlMixin, BatchWorkerMixin, BatchQueueMixin, BatchRunsMixin, BaseCLITool):
     """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Plans, queues, supervises, resumes, cancels and stops AGY batches."""
 
     def detect_next_lot_number(self, lot_override: Optional[int] = None) -> int:
@@ -176,11 +176,11 @@ class BatchSchedulerTool(BatchControlMixin, BatchWorkerMixin, BatchQueueMixin, B
 
 def main(argv: Optional[List[str]] = None) -> int:
     raw_argv = list(sys.argv[1:]) if argv is None else list(argv)
-    if raw_argv and raw_argv[0] == "status":
-        norm_argv: List[str] = ["status"]; skip_next = False
+    if raw_argv and raw_argv[0] in ("status", "export-reports"):
+        norm_argv: List[str] = [raw_argv[0]]; skip_next = False
         for tok in raw_argv[1:]:
             if skip_next: norm_argv.append(tok); skip_next = False
-            elif tok in ("--id", "--last"): norm_argv.append(tok); skip_next = True
+            elif tok in ("--id", "--last", "--output"): norm_argv.append(tok); skip_next = True
             elif re.fullmatch(r"-\d+", tok): norm_argv.extend(["--last", tok[1:]])
             elif tok.isdigit(): norm_argv.extend(["--last", tok])
             else: norm_argv.append(tok)
@@ -192,6 +192,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_wrk = sub.add_parser("worker"); p_wrk.add_argument("--start-id", default=None, type=str); p_wrk.add_argument("--resume", action="store_true"); p_wrk.add_argument("--reinv", action="store_true"); p_wrk.add_argument("--model", default=None, type=str); p_wrk.add_argument("--inv-model", default=None, type=str); p_wrk.add_argument("--run-model", default=None, type=str); p_wrk.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str)
     p_can = sub.add_parser("cancel"); p_can.add_argument("--id", required=True, type=str); sub.add_parser("stop")
     p_st = sub.add_parser("status"); p_st.add_argument("--last", default=4, type=int); p_st.add_argument("--id", default=None, type=str)
+    p_exp = sub.add_parser("export-reports"); p_exp.add_argument("--last", default=1, type=int); p_exp.add_argument("--output", default=None, type=str)
     p_upd = sub.add_parser("update-state"); p_upd.add_argument("--batch-dir", required=True, type=str); p_upd.add_argument("--seq", required=True, type=str); p_upd.add_argument("--status", required=True, choices=("PENDING", "RUNNING_INV", "RUNNING_RUN", "DONE", "FAILED")); p_upd.add_argument("--exit-code", default=None, type=int); p_upd.add_argument("--commit-sha", default=None, type=str)
     args, tool = parser.parse_args(raw_argv), BatchSchedulerTool()
     if args.cmd == "plan": tool.plan_batch(args.ids, lot_override=args.lot, model=args.model, runs_str=args.runs, effort=args.effort, inv_model=args.inv_model, run_model=args.run_model, bg=args.bg, auto_start=not args.no_start); return 0
@@ -200,6 +201,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.cmd == "cancel": cancelled = tool.cancel_batch(args.id); print(f"🗑️ [BATCH CANCELLED] {cancelled['batch_id']} (lot{cancelled['lot']})"); return 0
     if args.cmd == "stop": pid = tool.stop_active_batch(); print(f"🛑 [BATCH STOPPED] Terminated active worker PID={pid}" if pid is not None else "⚪ [BATCH STOPPED] No active worker PID; reconciled stale RUNNING states."); return 0
     if args.cmd == "status": print(tool.render_batch_status(window=args.last, batch_ref=args.id)); return 0
+    if args.cmd == "export-reports": res = tool.export_batch_reports(window=args.last, output_path=args.output); print(f"📦 [BATCH REPORTS EXPORTED] lots={res['lots_count']} | reports={res['reports_found']}/{res['missions_total']} (missing={res['reports_missing']}) -> {res['output_path']}"); return 0
     tool.update_step_state(Path(args.batch_dir), args.seq, args.status, exit_code=args.exit_code, commit_sha=args.commit_sha); return 0
 
 __all__ = ["BATCH_QUEUE_SCHEMA", "BATCH_STATE_SCHEMA", "VALID_QUEUE_STATUSES", "BatchSchedulerTool", "DEFAULT_AGY_INV_MODEL", "DEFAULT_AGY_MODEL", "DEFAULT_AGY_RUN_MODEL", "STEP_LOG_FILES", "main"]

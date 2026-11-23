@@ -18,6 +18,7 @@ from tools.mixins.batch_scheduler.mixin_batch_queue import (
     VALID_QUEUE_STATUSES,
     BatchQueueMixin,
 )
+from tools.mixins.batch_scheduler.mixin_batch_reports import BatchReportsMixin
 from tools.mixins.batch_scheduler.mixin_batch_runs import (
     TARGET_RUNS_END_MARKER,
     TARGET_RUNS_START_MARKER,
@@ -39,6 +40,7 @@ __all__ = [
     "_IMMUTABLE_TEMPLATE_RE",
     "BatchControlMixin",
     "BatchQueueMixin",
+    "BatchReportsMixin",
     "BatchRunsMixin",
     "BatchWorkerMixin",
     "AgyPromptContractMixin",

@@ -86,7 +86,7 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
     - `csv/`: Consolidated `*_cfg.csv` (`16` parametric SSOT tables with non-destructive `<stage>.override.<pk>` rules applied by `consolidate_run_csv_configs`).
     - `html/` & `md/`: Standalone Jinja2 HTML documentation (`pipeline.html`, `specs.html`, `parquet_contracts.html`, `configuration.html`, `README.html`, and all `01_*.html` .. `24_*.html` guides) plus frozen Markdown sources.
     - `settings.ini`, `dag_routing_audit.txt`, `execution_<run_id>.log`, and `logs/telemetry_{heartbeats,events}.parquet`: Exact effective INI snapshot, upstream fallback routing table, compact executive transcript, and ZSTD Parquet telemetry tables (`[GLOBAL-ARC-46]`).
-  - `batches/`: Unified headless batch execution queues (`queue.parquet`, `ISO_<ts>_lot<N>/`, `[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`).
+  - `batches/`: Unified headless batch execution queues (`batch_queue.parquet`, `ISO_<ts>_lot<N>/`, `[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`).
   - `infra/` (`infra_v2`): Compiled infrastructure artifacts (`gtfs_patched/`, `transit_baseline/`, `valhalla_tiles/<graph_hash>/`, `valhalla_cache/<graph_hash>/`, `manifests/infra_manifest.json`); `data/infra/valhalla_tiles/active` is mounted read-only (`:ro`) to `/custom_files` for Dual-Valhalla.
 - **Workspace Metadata & Validation Sanctuary (`./tmp/`)**:
   - `tmp/repo_tree.txt`: AST symbol tree and fractal line-budget map (`make tree`), synchronized and verified against `[REPO TREE DRIFT]` by `tools/audit_workspace.py` (`[GLOBAL-ARC-31]`, `[TOOL-DEVEX-04]`).
@@ -125,15 +125,16 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
    # 3. Execute the active Mission Brief from the isolated prompt_initio.txt copy in-place on disk with PTY telemetry and Markdown report
    make agy-run om=<om_slug> [prompt_file=...]
 
-   # 4. Plan, monitor, cancel, or stop headless mission batches (FIFO auto-queue)
+   # 4. Plan, monitor, export reports, cancel, or stop headless mission batches (FIFO auto-queue)
    make batch-plan ids="01,04" runs="ISO_..."
    make batch-status
+   make batch-export-reports [N] # Default N=1 -> tmp/batch_reports_last_<N>.txt
    make batch-cancel id=<batch_id>
    make batch-stop
    ```
 
 4. **Headless Detached Worker Execution (`[TOOL-DEVEX-07]`)**:
-   `make batch-plan` spawns a detached background worker inside `geo-etl` (via `nohup` / PTY runner without requiring an attached interactive terminal) that drains queued batches sequentially and persists state atomically to `data/batches/queue.parquet`.
+   `make batch-plan` spawns a detached background worker inside `geo-etl` (via `nohup` / PTY runner without requiring an attached interactive terminal) that drains queued batches sequentially and persists state atomically to `data/batches/batch_queue.parquet`. Use `make batch-export-reports [N]` (default `N=1`, or `n=N` / `out=<path>`) to aggregate the `batch-status` header, per-lot `BATCH DETAIL` tables, and chronological `final_report.md` (with `audit_report.md` fallback) into `tmp/batch_reports_last_<N>.txt`.
 
 ---
 

@@ -3,7 +3,7 @@
 DEFAULT_AGY_INV_MODEL ?= gemini-4-neon-high
 DEFAULT_AGY_RUN_MODEL ?= gemini-4-neon-medium
 
-.PHONY: etl activate infra infra-activate view agy-inv agy-run agy-tail agy-stop batch-plan batch-cancel batch-stop batch-status batch-tail
+.PHONY: etl activate infra infra-activate view agy-inv agy-run agy-tail agy-stop batch-plan batch-cancel batch-stop batch-status batch-export-reports batch-tail
 
 etl:
 	@echo "=================================================="
@@ -171,6 +171,19 @@ batch-status:
 		$(if $(n),--last "$(n)",) \
 		$(if $(filter command line,$(origin id)),--id "$(id)",) \
 		$(BATCH_STATUS_EXTRA)
+
+ifeq (batch-export-reports,$(firstword $(MAKECMDGOALS)))
+BATCH_EXPORT_REPORTS_EXTRA := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
+ifneq ($(strip $(BATCH_EXPORT_REPORTS_EXTRA)),)
+$(eval $(BATCH_EXPORT_REPORTS_EXTRA):;@:)
+endif
+endif
+
+batch-export-reports:
+	@python3 tools/batch_scheduler.py export-reports \
+		$(if $(n),--last "$(n)",) \
+		$(if $(out),--output "$(out)",) \
+		$(BATCH_EXPORT_REPORTS_EXTRA)
 
 batch-tail:
 	@$(MAKE) --no-print-directory batch-status $(if $(filter command line,$(origin id)),id="$(id)",)
