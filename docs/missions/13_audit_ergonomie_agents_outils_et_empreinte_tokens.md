@@ -1,7 +1,7 @@
 # docs/missions/13_audit_ergonomie_agents_outils_et_empreinte_tokens.md
 # Audit Générique 13 — Ergonomie des Outils Agents (INV / RUN), Empreinte Tokens & Alignement SSOT
 
-## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-06] (futur TOOL-DEVEX-08)`)
+## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-08]`)
 <!-- >>> [TARGET_RUNS_START] -->
 - Mode audit récurrent FinOps & DevEx agents en lecture seule sur les `8` à `10` derniers lots `DONE` de `data/batches/` (`batch_queue.parquet`, `batch_state.parquet`, `*_raw.log`, `*_thinking.log`, `final_report.md`), `tools/`, `makefiles/`, `docs/prompts/`, `docs/v1.61/prompt_initio.txt`, `meta_prompt.yaml`, `docs/v1.61/yaml/specs/tool/` et `docs/guides/` (`0` mutation de code, de données ni de specs SSOT ; rejeu ETL sauté légitimement).
 <!-- <<< [TARGET_RUNS_END] -->
@@ -42,4 +42,4 @@
 
 ## Contraintes Non-Négociables
 - **Audit pur en lecture seule** : ne modifier aucun fichier suivi dans Git ni aucune donnée sous `data/`.
-- **Respect strict des conventions `v1.61`** (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-06] (futur TOOL-DEVEX-08)`, `[GLOBAL-ARC-31]`).
+- **Respect strict des conventions `v1.61`** (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-08]`, `[GLOBAL-ARC-31]`).
