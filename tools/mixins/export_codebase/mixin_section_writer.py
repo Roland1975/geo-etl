@@ -55,7 +55,7 @@ class ExportSectionWriterMixin:
                 f"{sep}GEO ETL REPOSITORY TREE EXPORT — VERSION: {version}\n"
                 f"MODE: tree_only=True | all={include_all} | yaml={include_yaml} | incl={incl_lbl} | excl={excl_lbl}\n"
                 f"MATCHED FILES: {len(selected_files)} ({skipped_count} excluded)\n"
-                f"FORMAT: <filepath> [NL / MAXL] [metadata/tags] — <summary> (+ 2-space indented AST class/def signatures)\n{sep}\n"
+                f"FORMAT: <filepath> [NL / MAXL] (!NEAR >=85%) [READ_ONLY|WRITE_COMMIT] [metadata/tags] — <summary> (+ 2-space indented AST class/def signatures)\n{sep}\n"
             )
             cls._write_section_header(out_f, "PROJECT DIRECTORY TREE")
             out_f.write("\n".join(ast_lines) + ("\n" if ast_lines else ""))

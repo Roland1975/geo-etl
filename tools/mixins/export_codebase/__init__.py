@@ -1,5 +1,6 @@
 # tools/mixins/export_codebase/__init__.py
 
+from tools.mixins.export_codebase.mixin_ast_summarizer import ExportAstSummarizerMixin
 from tools.mixins.export_codebase.mixin_pattern_matcher import (
     DEFAULT_STATIC_EXCLUSIONS,
     EXCLUDED_DIRS,
@@ -15,6 +16,7 @@ __all__ = [
     "EXCLUDED_EXTS",
     "EXCLUDED_FILES",
     "DEFAULT_STATIC_EXCLUSIONS",
+    "ExportAstSummarizerMixin",
     "ExportPatternMatcherMixin",
     "ExportTreeWalkerMixin",
     "ExportSectionWriterMixin",

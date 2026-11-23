@@ -13,6 +13,7 @@ from tools.mixins.export_codebase import (
     EXCLUDED_DIRS,
     EXCLUDED_EXTS,
     EXCLUDED_FILES,
+    ExportAstSummarizerMixin,
     ExportPatternMatcherMixin,
     ExportSectionWriterMixin,
     ExportTreeWalkerMixin,
@@ -21,6 +22,7 @@ from tools.mixins.export_codebase import (
 
 class ExportCodebaseTool(
     ExportSectionWriterMixin,
+    ExportAstSummarizerMixin,
     ExportTreeWalkerMixin,
     ExportPatternMatcherMixin,
     BaseCLITool,

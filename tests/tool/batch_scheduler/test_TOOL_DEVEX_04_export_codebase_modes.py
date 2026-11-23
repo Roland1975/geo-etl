@@ -6,11 +6,13 @@ import pytest
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 from tools.export_codebase import (
+    ExportCodebaseTool,
     build_active_exclusions,
     export_codebase,
     is_dynamically_excluded,
     is_dynamically_included,
 )
+from tools.mixins.export_codebase import ExportAstSummarizerMixin
 from tools.sync_headers import VERSION_LINE_RE, validate_file_header
 
 
@@ -81,12 +83,38 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "cols(22)=[" in rt_line and "code_entrypoint]" in rt_line
         assert "cols(23)=[" in pyr_line and "code_entrypoint]" in pyr_line
         s19_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("core/sql/snap_facade_entities_res12/02_buildings_addresses_pois_links.sql "))
-        assert "poi_to_bld_max_dist_m" in s19_line and "bld_active_facade_max_dist_m" in s19_line
+        assert "bld_active_facade_max_dist_m" in s19_line and ",+20]" in s19_line
         t_lines = tree_out.read_text(encoding="utf-8").splitlines(keepends=True)
         assert len(t_lines) <= 1000
         for st in range(0, len(t_lines), 200):
             slice_bytes = sum(len(f"{st + i + 1}: ".encode("utf-8")) + len(ln.encode("utf-8")) for i, ln in enumerate(t_lines[st : st + 200]))
-            assert slice_bytes < 46080
+            assert slice_bytes < 40000
+        assert ExportAstSummarizerMixin in ExportCodebaseTool.__mro__
+        t_plain = tree_txt.splitlines()
+        pcv_line = next(ln for ln in t_plain if "class ParquetContractValidator" in ln)
+        assert "× get_*_contract()" in pcv_line and len(pcv_line) < 500
+        uex_line = next(ln for ln in t_plain if ln.startswith("core/utils/utils_execution.py "))
+        usp_line = next(ln for ln in t_plain if ln.startswith("core/udfs/udfs_spatial.py "))
+        assert "exports(" in uex_line and ",+" in uex_line
+        assert "exports(" in usp_line and ",+" in usp_line
+        tt_ini_line = next(ln for ln in t_plain if ln.startswith("config/ini/compute_tt_matrix_res12.ini "))
+        assert ",+6]" in tt_ini_line and "sections=[" not in tt_ini_line
+        m07_line = next(ln for ln in t_plain if ln.startswith("docs/missions/07_audit_agy_forensics_et_guardrails.md "))
+        m54_line = next(ln for ln in t_plain if ln.startswith("docs/missions/54_compact_repo_tree_ast_and_budget_markers.md "))
+        assert "[READ_ONLY]" in m07_line and "[WRITE_COMMIT]" in m54_line
+        assert not any("— docs/missions/" in ln for ln in t_plain if ln.startswith("docs/missions/"))
+        ceilings = ExportCodebaseTool._resolve_fractal_ceilings()
+        (self.tmp_path / "tools").mkdir(parents=True, exist_ok=True)
+        (self.tmp_path / "core/sql/dummy").mkdir(parents=True, exist_ok=True)
+        (self.tmp_path / "tools/dummy_near.py").write_text("# tools/dummy_near.py\n" + "x = 1\n" * 212, encoding="utf-8")
+        (self.tmp_path / "tools/dummy_ok.py").write_text("# tools/dummy_ok.py\n" + "x = 1\n" * 211, encoding="utf-8")
+        (self.tmp_path / "core/sql/dummy/01_near.sql").write_text("-- core/sql/dummy/01_near.sql\n" + "SELECT 1;\n" * 101, encoding="utf-8")
+        near_py = ExportCodebaseTool.summarize_repo_file_ast("tools/dummy_near.py", ceilings, root_dir=self.tmp_path)[0]
+        ok_py = ExportCodebaseTool.summarize_repo_file_ast("tools/dummy_ok.py", ceilings, root_dir=self.tmp_path)[0]
+        near_sql = ExportCodebaseTool.summarize_repo_file_ast("core/sql/dummy/01_near.sql", ceilings, root_dir=self.tmp_path)[0]
+        assert "[213/250L!NEAR | def=0/-]" in near_py
+        assert "[212/250L | def=0/-]" in ok_py and "!NEAR" not in ok_py
+        assert "[102/120L!NEAR]" in near_sql
         assert "core/__init__.py [" not in tree_txt
         assert "tools/mixins/export_codebase/__init__.py [" in tree_txt
         tpl_path = Path(f"docs/{ver}/prompt_initio.txt")
