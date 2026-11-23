@@ -23,8 +23,11 @@ class TestGlobalArc29UdfIdempotence(BaseGeoETLTest):
         row = self.db.execute(
             "SELECT h3_latlng_to_cell_udf(50.812, 4.355, 12), "
             "h3_to_parent_macro(h3_latlng_to_cell_udf(50.812, 4.355, 12), 9), "
-            "xxh64_int64_udf('uccle_idempotence')"
+            "xxh64_int64_udf('uccle_idempotence'), "
+            "ST_SegmentizeDumpPoints_UDF(ST_AsWKB(ST_GeomFromText('MULTILINESTRING((149000 165000, 149012 165000))')), 5.0), "
+            "ST_DumpPoints_UDF(ST_Segmentize_UDF(ST_AsWKB(ST_GeomFromText('MULTILINESTRING((149000 165000, 149012 165000))')), 5.0))"
         ).fetchone()
         assert row is not None
-        cell_r12, cell_r9, h_val = int(row[0]), int(row[1]), int(row[2])
+        cell_r12, cell_r9, h_val, fused_pts, legacy_pts = int(row[0]), int(row[1]), int(row[2]), row[3], row[4]
         assert cell_r12 > 0 and cell_r9 > 0 and cell_r12 != cell_r9 and h_val != 0
+        assert len(fused_pts) >= 4 and fused_pts == legacy_pts

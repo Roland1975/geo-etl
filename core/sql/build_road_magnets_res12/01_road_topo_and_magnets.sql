@@ -33,8 +33,8 @@ SELECT segment_id, road_class, road_subclass, class_prio, densify_step_m,
 FROM grouped WHERE geometry IS NOT NULL AND ST_IsEmpty(geometry) = FALSE;
 
 CREATE OR REPLACE TEMP TABLE tmp_road_topo AS
-WITH dumped AS (SELECT segment_id, ST_GeomFromWKB(unnest(ST_DumpPoints_UDF(ST_Segmentize_UDF(ST_AsWKB(geometry), densify_step_m)))) AS pt_3812 FROM tmp_merged_roads),
-distinct_pairs AS (SELECT DISTINCT h3_latlng_to_cell_udf(ST_Y(ST_Transform(pt_3812, 'EPSG:3812', 'OGC:CRS84', true)), ST_X(ST_Transform(pt_3812, 'EPSG:3812', 'OGC:CRS84', true)), 12)::BIGINT AS h3_res12, segment_id FROM dumped WHERE pt_3812 IS NOT NULL),
+WITH dumped AS (SELECT segment_id, ST_Transform(ST_GeomFromWKB(unnest(ST_SegmentizeDumpPoints_UDF(ST_AsWKB(geometry), densify_step_m))), 'EPSG:3812', 'OGC:CRS84', true) AS pt_wgs84 FROM tmp_merged_roads),
+distinct_pairs AS (SELECT DISTINCT h3_latlng_to_cell_udf(ST_Y(pt_wgs84), ST_X(pt_wgs84), 12)::BIGINT AS h3_res12, segment_id FROM dumped WHERE pt_wgs84 IS NOT NULL),
 r12_centers AS (
     SELECT h3_res12, ST_Transform(ST_Point(h3_cell_to_lng_udf(h3_res12), h3_cell_to_lat_udf(h3_res12)), 'OGC:CRS84', 'EPSG:3812', true) AS c12_pt
     FROM (SELECT DISTINCT h3_res12 FROM distinct_pairs WHERE h3_res12 > 0)

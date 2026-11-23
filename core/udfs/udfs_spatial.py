@@ -13,6 +13,8 @@ from core.udfs.udfs_geom_wkb import (
     _lateral_offset_points_arrow_udf,
     _lateral_offset_points_udf,
     _segmentize_arrow_udf,
+    _segmentize_dump_points_arrow_udf,
+    _segmentize_dump_points_udf,
     _segmentize_udf,
 )
 from core.udfs.udfs_h3_indexing import (
@@ -60,6 +62,8 @@ __all__ = [
     "_h3_cell_to_lng_arrow_udf",
     "_segmentize_udf",
     "_segmentize_arrow_udf",
+    "_segmentize_dump_points_udf",
+    "_segmentize_dump_points_arrow_udf",
     "_dump_points_udf",
     "_dump_points_arrow_udf",
     "_lateral_offset_points_udf",
@@ -110,6 +114,7 @@ def register_core_spatial_udfs(conn: duckdb.DuckDBPyConnection) -> None:
     specs: List[Tuple[str, Any, List[Any], Any]] = [
         ("ST_Segmentize_UDF", _segmentize_arrow_udf, [bytes, float], bytes),
         ("ST_DumpPoints_UDF", _dump_points_arrow_udf, [bytes], "BLOB[]"),
+        ("ST_SegmentizeDumpPoints_UDF", _segmentize_dump_points_arrow_udf, [bytes, float], "BLOB[]"),
         ("ST_LateralOffsetPoints_UDF", _lateral_offset_points_arrow_udf, [bytes, float, float], "BLOB[]"),
         ("ST_ExtractMultiParts_UDF", _extract_multipart_arrow_udf, [bytes, str], "BLOB[]"),
         ("h3_latlng_to_cell_udf", _h3_latlng_to_cell_arrow_udf, [float, float, int], int),

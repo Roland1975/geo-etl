@@ -6,34 +6,38 @@ WITH all_pts_raw AS (
     SELECT h3_res12 AS pt_key, h3_res9, pt_0d_3812 FROM tmp_road_magnets
     UNION ALL SELECT -h3_res9::BIGINT AS pt_key, h3_res9, ST_Transform(ST_Point(h3_cell_to_lng_udf(h3_res9), h3_cell_to_lat_udf(h3_res9)), 'OGC:CRS84', 'EPSG:3812', true)
     FROM (SELECT DISTINCT h3_res9 FROM tmp_road_magnets WHERE h3_res9 > 0)
-),
-all_pts AS (
-    SELECT pt_key, h3_res9, pt_0d_3812, ST_X(pt_0d_3812) AS px, ST_Y(pt_0d_3812) AS py FROM all_pts_raw
-),
-bridge_counts AS (
+), all_pts AS MATERIALIZED (
+    SELECT pt_key, h3_res9, pt_0d_3812, ST_X(pt_0d_3812) AS px, ST_Y(pt_0d_3812) AS py, CAST(FLOOR(ST_X(pt_0d_3812) / 500.0) AS BIGINT) AS gx, CAST(FLOOR(ST_Y(pt_0d_3812) / 500.0) AS BIGINT) AS gy FROM all_pts_raw
+), bridge_counts AS MATERIALIZED (
     SELECT h3_cell, hierarchy_level, COUNT(*) AS cnt, FIRST(division_id ORDER BY division_id ASC) AS single_id, FIRST(COALESCE(name_fr, name) ORDER BY division_id ASC) AS single_fr, FIRST(COALESCE(name_nl, name) ORDER BY division_id ASC) AS single_nl
     FROM {div_bridge_expr} GROUP BY h3_cell, hierarchy_level
-),
-contours_env AS (
-    SELECT hierarchy_level, division_id, name, name_fr, name_nl, geometry,
-        ST_XMin(geometry) AS xmin, ST_XMax(geometry) AS xmax, ST_YMin(geometry) AS ymin, ST_YMax(geometry) AS ymax
+), contours_env AS MATERIALIZED (
+    SELECT hierarchy_level, division_id, name, name_fr, name_nl, geometry, ST_XMin(geometry) AS xmin, ST_XMax(geometry) AS xmax, ST_YMin(geometry) AS ymin, ST_YMax(geometry) AS ymax
     FROM tmp_div_contours_all WHERE geometry IS NOT NULL
-),
-pip_resolved AS (
+), border_cands AS (
+    SELECT p.pt_key, b.hierarchy_level, c.division_id, COALESCE(c.name_fr, c.name) AS name_fr, COALESCE(c.name_nl, c.name) AS name_nl
+    FROM all_pts p JOIN bridge_counts bc ON p.h3_res9 = bc.h3_cell AND bc.hierarchy_level IN (1, 2, 3, 4) AND bc.cnt > 1
+    JOIN {div_bridge_expr} b ON b.h3_cell = p.h3_res9 AND b.hierarchy_level = bc.hierarchy_level
+    JOIN contours_env c ON c.hierarchy_level = b.hierarchy_level AND c.division_id = b.division_id AND p.px BETWEEN c.xmin AND c.xmax AND p.py BETWEEN c.ymin AND c.ymax AND ST_Contains(c.geometry, p.pt_0d_3812)
+), l5_x AS (SELECT division_id, ymin, ymax, unnest(range(CAST(FLOOR(xmin / 500.0) AS BIGINT), CAST(FLOOR(xmax / 500.0) AS BIGINT) + 1)) AS gx FROM contours_env WHERE hierarchy_level = 5),
+l5_raw AS (SELECT division_id, gx, unnest(range(CAST(FLOOR(ymin / 500.0) AS BIGINT), CAST(FLOOR(ymax / 500.0) AS BIGINT) + 1)) AS gy FROM l5_x),
+l5_grid AS MATERIALIZED (
+    SELECT g.division_id, g.gx, g.gy, ST_Contains(c.geometry, ST_MakeEnvelope(g.gx * 500.0, g.gy * 500.0, (g.gx + 1) * 500.0, (g.gy + 1) * 500.0)) AS is_full
+    FROM l5_raw g JOIN contours_env c ON c.hierarchy_level = 5 AND c.division_id = g.division_id
+    WHERE ST_Intersects(c.geometry, ST_MakeEnvelope(g.gx * 500.0, g.gy * 500.0, (g.gx + 1) * 500.0, (g.gy + 1) * 500.0))
+), pip_resolved AS (
     SELECT p.pt_key, bc.hierarchy_level, bc.single_id AS div_id, bc.single_fr AS name_fr, bc.single_nl AS name_nl
     FROM all_pts p JOIN bridge_counts bc ON p.h3_res9 = bc.h3_cell AND bc.hierarchy_level IN (1, 2, 3, 4) AND bc.cnt = 1
     UNION ALL
-    SELECT p.pt_key, bc.hierarchy_level, COALESCE(c.division_id, bc.single_id) AS div_id,
-        COALESCE(c.name_fr, c.name, bc.single_fr) AS name_fr, COALESCE(c.name_nl, c.name, bc.single_nl) AS name_nl
+    SELECT p.pt_key, bc.hierarchy_level, COALESCE(m.division_id, bc.single_id) AS div_id, COALESCE(m.name_fr, bc.single_fr) AS name_fr, COALESCE(m.name_nl, bc.single_nl) AS name_nl
     FROM all_pts p JOIN bridge_counts bc ON p.h3_res9 = bc.h3_cell AND bc.hierarchy_level IN (1, 2, 3, 4) AND bc.cnt > 1
-    LEFT JOIN contours_env c ON c.hierarchy_level = bc.hierarchy_level AND p.px BETWEEN c.xmin AND c.xmax AND p.py BETWEEN c.ymin AND c.ymax AND ST_Contains(c.geometry, p.pt_0d_3812)
+    LEFT JOIN border_cands m ON m.pt_key = p.pt_key AND m.hierarchy_level = bc.hierarchy_level
     UNION ALL
     SELECT p.pt_key, 5 AS hierarchy_level, c.division_id AS div_id, COALESCE(c.name_fr, c.name) AS name_fr, COALESCE(c.name_nl, c.name) AS name_nl
-    FROM all_pts p JOIN contours_env c ON c.hierarchy_level = 5 AND p.px BETWEEN c.xmin AND c.xmax AND p.py BETWEEN c.ymin AND c.ymax AND ST_Contains(c.geometry, p.pt_0d_3812)
+    FROM all_pts p JOIN l5_grid g ON p.gx = g.gx AND p.gy = g.gy JOIN contours_env c ON c.hierarchy_level = 5 AND c.division_id = g.division_id AND (g.is_full OR (p.px BETWEEN c.xmin AND c.xmax AND p.py BETWEEN c.ymin AND c.ymax AND ST_Contains(c.geometry, p.pt_0d_3812)))
     UNION ALL
     SELECT pt_key, 0 AS hierarchy_level, NULL::VARCHAR AS div_id, NULL::VARCHAR AS name_fr, NULL::VARCHAR AS name_nl FROM all_pts
-),
-pivoted AS (
+), pivoted AS (
     SELECT pt_key,
         FIRST(div_id ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 1) AS l1_id, FIRST(name_fr ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 1) AS country_fr, FIRST(name_nl ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 1) AS country_nl,
         FIRST(div_id ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 2) AS l2_id, FIRST(name_fr ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 2) AS region_fr, FIRST(name_nl ORDER BY div_id ASC) FILTER (WHERE hierarchy_level = 2) AS region_nl,

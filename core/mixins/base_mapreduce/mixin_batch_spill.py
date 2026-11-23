@@ -41,12 +41,13 @@ class BatchSpillMapReduceMixin:
         prepped_parquet = root_temp_dir / parquet_name
         where_sql = f" WHERE {where_clause}" if where_clause else ""
         win_order = f"ORDER BY {order_by_expr}" if order_by_expr else ""
+        spill_rg = max(2048, min(row_group_size, math.ceil(total_rows / max(1, num_batches))))
         copy_sql = (
             f"COPY ("
             f"SELECT CAST((row_number() OVER ({win_order}) - 1) % {num_batches} AS INTEGER) AS batch_id, "
             f"{select_cols} FROM {source_sql}{where_sql} ORDER BY batch_id"
             f") TO '{prepped_parquet.as_posix()}' "
-            f"(FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})"
+            f"(FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {spill_rg})"
         )
         self.conn.execute(copy_sql)
         prepped_expr = f"read_parquet('{prepped_parquet.as_posix()}')"

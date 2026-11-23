@@ -53,8 +53,7 @@ class EntityClippedStoreProcessor(
                 target_h3_col, cols, p7_preclip_min_cells=p7_min_cells,
             )
             conn_thread.execute(f"COPY ({select_sql}) TO '{chunk_path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})")
-            res_cnt = conn_thread.execute(f"SELECT COUNT(*) FROM read_parquet('{chunk_path.as_posix()}')").fetchone()
-            return chunk_id, (int(res_cnt[0]) if res_cnt else 0)
+            return chunk_id, 0
         finally:
             conn_thread.close()
 

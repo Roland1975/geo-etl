@@ -31,12 +31,19 @@ LEFT JOIN {pyramid_scores_expr} ps ON m.h3_res12 = ps.h3_res12
 WHERE m.h3_res12 IS NOT NULL AND m.h3_res12 > 0;
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_raw_targets AS
+WITH routed_slugs AS (
+    SELECT DISTINCT tuple_slug FROM (
+        SELECT tuple_slug FROM {targets_0d_expr} UNION ALL SELECT tuple_slug FROM {targets_1d_expr}
+        UNION ALL SELECT tuple_slug FROM {targets_2d_s1_expr} UNION ALL SELECT tuple_slug FROM {targets_2d_sn_expr}
+    )
+)
 SELECT u.entity_id::VARCHAR AS entity_id, u.tuple_slug::VARCHAR AS tuple_slug,
     u.entity_role::VARCHAR AS entity_role, COALESCE(u.label, u.tuple_slug)::VARCHAR AS label,
     COALESCE(NULLIF(o.anchor_res12, 0), h3_latlng_to_cell_udf(u.lat, u.lon, 12))::BIGINT AS target_res12,
     u.x_3812::DOUBLE AS x_3812, u.y_3812::DOUBLE AS y_3812, u.entity_weight::INTEGER AS entity_weight
 FROM (
-    SELECT entity_id, tuple_slug, entity_role, label, target_res11 AS anchor_res11, x_3812, y_3812, lon, lat, 1::INTEGER AS entity_weight FROM {targets_0d_expr} WHERE entity_role != 'NMS_POLE' OR NOT EXISTS (SELECT 1 FROM {elected_poles_expr})
+    SELECT entity_id, tuple_slug, entity_role, label, target_res11 AS anchor_res11, x_3812, y_3812, lon, lat, 1::INTEGER AS entity_weight FROM {targets_0d_expr} WHERE entity_role != 'NMS_POLE'
+    UNION ALL SELECT entity_id, tuple_slug, entity_role, label, target_res11 AS anchor_res11, x_3812, y_3812, lon, lat, 1::INTEGER AS entity_weight FROM {targets_0d_expr} WHERE entity_role = 'NMS_POLE' AND (SELECT COUNT(*) FROM {elected_poles_expr}) = 0
     UNION ALL SELECT entity_id, tuple_slug, 'HIGHWAY_ACCESS' AS entity_role, tuple_slug AS label, target_res11 AS anchor_res11, x_3812, y_3812, lon, lat, 1::INTEGER AS entity_weight FROM {targets_1d_expr}
     UNION ALL SELECT entity_id, tuple_slug, entity_role, label, anchor_res11, x_3812, y_3812, lon, lat, 1::INTEGER AS entity_weight FROM {targets_2d_s1_expr}
     UNION ALL SELECT entity_id, tuple_slug, entity_role, label, anchor_res11, x_3812, y_3812, lon, lat, 1::INTEGER AS entity_weight FROM {targets_2d_sn_expr}
@@ -49,14 +56,7 @@ SELECT f.entity_id::VARCHAR AS entity_id, f.tuple_slug::VARCHAR AS tuple_slug,
 FROM {magnet_features_expr} f JOIN tmp_tt_road_magnets m ON f.h3_res12 = m.h3_res12
 WHERE COALESCE(f.primary_cat, '') != 'green_space_unnamed'
   AND f.tuple_slug NOT IN ('poi_hospital__hospital', 'poi_government_office__town_hall', 'poi_government_office__government_office')
-  AND NOT EXISTS (
-      SELECT 1 FROM (
-          SELECT tuple_slug FROM {targets_0d_expr}
-          UNION ALL SELECT tuple_slug FROM {targets_1d_expr}
-          UNION ALL SELECT tuple_slug FROM {targets_2d_s1_expr}
-          UNION ALL SELECT tuple_slug FROM {targets_2d_sn_expr}
-      ) t WHERE t.tuple_slug = f.tuple_slug
-  )
+  AND f.tuple_slug NOT IN (SELECT tuple_slug FROM routed_slugs)
 UNION ALL
 SELECT h.entity_id::VARCHAR AS entity_id, h.target_slug::VARCHAR AS tuple_slug,
     'HIGHWAY_ACCESS'::VARCHAR AS entity_role, h.target_slug::VARCHAR AS label,

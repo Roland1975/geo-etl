@@ -5,22 +5,16 @@ WITH chunk_lines AS MATERIALIZED (
     FROM {prepped_expr}
     WHERE batch_id IN ({batch_ids_str})
 ),
-chunk_densified AS (
-    SELECT
-        id,
-        ST_GeomFromWKB(ST_Segmentize_UDF(ST_AsWKB(geometry), {segmentize_step_m})) AS geom_densified
-    FROM chunk_lines
-),
 chunk_unnested AS (
     SELECT
         id,
         ST_Transform(
-            ST_GeomFromWKB(unnest(ST_DumpPoints_UDF(ST_AsWKB(geom_densified)))),
+            ST_GeomFromWKB(unnest(ST_SegmentizeDumpPoints_UDF(ST_AsWKB(geometry), {segmentize_step_m}))),
             'EPSG:3812',
             'OGC:CRS84',
             true
         ) AS pt_wgs84
-    FROM chunk_densified
+    FROM chunk_lines
 ),
 chunk_h3 AS (
     SELECT

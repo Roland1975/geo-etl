@@ -47,14 +47,79 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
         )
         return [int(r[0]) for r in self.conn.execute(q_lpt).fetchall()]
 
+    def _resolve_snapping_sql_meta(
+        self: Any, flt_tables: Dict[str, str], ent_bld_expr: Optional[str]
+    ) -> Dict[str, Any]:
+        """1. Resolves CSV config, relation expressions, and SQL templates once in master for spawn workers."""
+        cfg = self.get_facade_snapping_cfg()
+        empty_flt = "(SELECT ''::VARCHAR AS id, ''::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, FALSE AS has_name, NULL::GEOMETRY('EPSG:3812') AS geometry, {'name': NULL, 'name_fr': NULL, 'name_nl': NULL, 'operator': NULL, 'route_type': NULL, 'subtype': NULL, 'class': NULL} AS misc, []::BIGINT[] AS h3_res9 WHERE 1=0)"
+        rt_expr = flt_tables["transit_route"] if "transit_route" in flt_tables else empty_flt
+        st_expr = flt_tables["transit_stop"] if "transit_stop" in flt_tables else empty_flt
+        lu_expr = flt_tables["base_land_use"] if "base_land_use" in flt_tables else empty_flt
+        lu_cols = self.get_relation_columns(lu_expr)
+        res_lm = self.conn.execute(f"DESCRIBE SELECT misc FROM {lu_expr}").fetchone() if "misc" in lu_cols else None
+        lm_keys: Set[str] = set(get_top_level_struct_keys(str(res_lm[1]))) if res_lm else set()
+        lu_fr = "COALESCE(CAST(misc.name_fr AS VARCHAR), CAST(misc.name AS VARCHAR))" if "name_fr" in lm_keys else ("CAST(misc.name AS VARCHAR)" if "name" in lm_keys else "NULL::VARCHAR")
+        lu_nl = "COALESCE(CAST(misc.name_nl AS VARCHAR), CAST(misc.name AS VARCHAR))" if "name_nl" in lm_keys else ("CAST(misc.name AS VARCHAR)" if "name" in lm_keys else "NULL::VARCHAR")
+
+        empty_bld = "(SELECT ''::VARCHAR AS id, ''::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, FALSE AS has_name, NULL::GEOMETRY('EPSG:3812') AS geometry, {'subtype': NULL, 'class': NULL, 'name': NULL, 'name_fr': NULL, 'name_nl': NULL, 'height': NULL, 'num_floors': NULL} AS misc WHERE 1=0)"
+        flt_bld = flt_tables["buildings_building"] if "buildings_building" in flt_tables else empty_bld
+        master_bld = ent_bld_expr if (ent_bld_expr and self.get_relation_columns(ent_bld_expr)) else flt_bld
+        b_cols = self.get_relation_columns(master_bld)
+        res_bm = self.conn.execute(f"DESCRIBE SELECT misc FROM {master_bld}").fetchone() if "misc" in b_cols else None
+        bm_keys: Set[str] = set(get_top_level_struct_keys(str(res_bm[1]))) if res_bm else set()
+        b_fr = "COALESCE(CAST(b.misc.name_fr AS VARCHAR), CAST(b.misc.name AS VARCHAR))" if "name_fr" in bm_keys else ("CAST(b.misc.name AS VARCHAR)" if "name" in bm_keys else "NULL::VARCHAR")
+        b_nl = "COALESCE(CAST(b.misc.name_nl AS VARCHAR), CAST(b.misc.name AS VARCHAR))" if "name_nl" in bm_keys else ("CAST(b.misc.name AS VARCHAR)" if "name" in bm_keys else "NULL::VARCHAR")
+
+        empty_addr = "(SELECT ''::VARCHAR AS id, ''::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, NULL::GEOMETRY('EPSG:3812') AS geometry, {'street': NULL, 'street_fr': NULL, 'street_nl': NULL, 'number': NULL, 'unit': NULL, 'postcode': NULL} AS misc WHERE 1=0)"
+        flt_addr = flt_tables["addresses_address"] if "addresses_address" in flt_tables else empty_addr
+        a_cols = self.get_relation_columns(flt_addr)
+        res_am = self.conn.execute(f"DESCRIBE SELECT misc FROM {flt_addr}").fetchone() if "misc" in a_cols else None
+        am_keys: Set[str] = set(get_top_level_struct_keys(str(res_am[1]))) if res_am else set()
+        a_fr = "COALESCE(CAST(misc.street_fr AS VARCHAR), CAST(misc.street AS VARCHAR))" if "street_fr" in am_keys else ("CAST(misc.street AS VARCHAR)" if "street" in am_keys else "NULL::VARCHAR")
+        a_nl = "COALESCE(CAST(misc.street_nl AS VARCHAR), CAST(misc.street AS VARCHAR))" if "street_nl" in am_keys else ("CAST(misc.street AS VARCHAR)" if "street" in am_keys else "NULL::VARCHAR")
+
+        empty_poi = "(SELECT ''::VARCHAR AS id, ''::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, TRUE AS has_name, NULL::GEOMETRY('EPSG:3812') AS geometry, {'basic_category': NULL, 'category': NULL, 'name': NULL, 'name_fr': NULL, 'name_nl': NULL, 'brand': NULL, 'street': NULL, 'street_fr': NULL, 'street_nl': NULL, 'postcode': NULL} AS misc WHERE 1=0)"
+        flt_poi = flt_tables["places_place"] if "places_place" in flt_tables else empty_poi
+        p_cols = self.get_relation_columns(flt_poi)
+        res_pm = self.conn.execute(f"DESCRIBE SELECT misc FROM {flt_poi}").fetchone() if "misc" in p_cols else None
+        pm_keys: Set[str] = set(get_top_level_struct_keys(str(res_pm[1]))) if res_pm else set()
+        p_fr = "COALESCE(CAST(misc.name_fr AS VARCHAR), CAST(misc.name AS VARCHAR))" if "name_fr" in pm_keys else ("CAST(misc.name AS VARCHAR)" if "name" in pm_keys else "NULL::VARCHAR")
+        p_nl = "COALESCE(CAST(misc.name_nl AS VARCHAR), CAST(misc.name AS VARCHAR))" if "name_nl" in pm_keys else ("CAST(misc.name AS VARCHAR)" if "name" in pm_keys else "NULL::VARCHAR")
+        ps_fr = "COALESCE(CAST(misc.street_fr AS VARCHAR), CAST(misc.street AS VARCHAR))" if "street_fr" in pm_keys else ("CAST(misc.street AS VARCHAR)" if "street" in pm_keys else "NULL::VARCHAR")
+        ps_nl = "COALESCE(CAST(misc.street_nl AS VARCHAR), CAST(misc.street AS VARCHAR))" if "street_nl" in pm_keys else ("CAST(misc.street AS VARCHAR)" if "street" in pm_keys else "NULL::VARCHAR")
+        return {
+            "cfg": cfg,
+            "s1": (_SNAP_SQL_DIR / "01_transit_and_land_use_links.sql").read_text(encoding="utf-8"),
+            "s2": (_SNAP_SQL_DIR / "02_buildings_addresses_pois_links.sql").read_text(encoding="utf-8"),
+            "rt_expr": rt_expr, "st_expr": st_expr, "lu_expr": lu_expr,
+            "rt_id": self.resolve_entity_id_expr(rt_expr) if "transit_route" in flt_tables else "id",
+            "st_id": self.resolve_entity_id_expr(st_expr) if "transit_stop" in flt_tables else "id",
+            "lu_id": self.resolve_entity_id_expr(lu_expr) if "base_land_use" in flt_tables else "id",
+            "lu_fr": lu_fr, "lu_nl": lu_nl,
+            "flt_bld": flt_bld, "master_bld": master_bld,
+            "flt_bld_id": self.resolve_entity_id_expr(flt_bld) if "buildings_building" in flt_tables else "id",
+            "ent_bld_id": self.resolve_entity_id_expr(master_bld, cols=b_cols) if b_cols else "b.id",
+            "b_fr": b_fr, "b_nl": b_nl,
+            "b_ht": "TRY_CAST(b.misc.height AS DOUBLE)" if "height" in bm_keys else "NULL::DOUBLE",
+            "b_fl": "TRY_CAST(b.misc.num_floors AS INTEGER)" if "num_floors" in bm_keys else "NULL::INTEGER",
+            "flt_addr": flt_addr, "addr_id": self.resolve_entity_id_expr(flt_addr) if "addresses_address" in flt_tables else "id",
+            "a_fr": a_fr, "a_nl": a_nl,
+            "flt_poi": flt_poi, "poi_id": self.resolve_entity_id_expr(flt_poi) if "places_place" in flt_tables else "id",
+            "p_fr": p_fr, "p_nl": p_nl, "ps_fr": ps_fr, "ps_nl": ps_nl,
+            "brand_e": "NULLIF(TRIM(CAST(misc.brand AS VARCHAR)), '')" if "brand" in pm_keys else "NULL::VARCHAR",
+        }
+
     def _build_transit_and_land_use_links(
         self: Any,
         flt_tables: Dict[str, str],
         magnets_src_expr: str = "tmp_road_magnets",
         batch_r8: Optional[List[int]] = None,
+        sql_meta: Optional[Dict[str, Any]] = None,
     ) -> None:
         """1. Snaps surface transit routes, transit stops, and land_use boundaries per h3_res8 block."""
-        cfg = self.get_facade_snapping_cfg()
+        meta = sql_meta if sql_meta is not None else self._resolve_snapping_sql_meta(flt_tables, None)
+        cfg = meta["cfg"]
         rt_cfg, st_cfg, lu_cfg = cfg["TRANSIT_ROUTE"], cfg["TRANSIT_STOP"], cfg["LAND_USE"]
         if batch_r8:
             r8_in = ", ".join(str(x) for x in batch_r8)
@@ -66,46 +131,29 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
             owner_lu_flt = f"h3_to_parent_macro(h3_r9, 8) IN ({r8_in})"
         else:
             mag_owner_flt = mag_halo_flt = owner_flt = halo_flt = owner_lu_flt = "1=1"
-
-        empty_flt = "(SELECT ''::VARCHAR AS id, ''::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, FALSE AS has_name, NULL::GEOMETRY('EPSG:3812') AS geometry, {'name': NULL, 'name_fr': NULL, 'name_nl': NULL, 'operator': NULL, 'route_type': NULL, 'subtype': NULL, 'class': NULL} AS misc, []::BIGINT[] AS h3_res9 WHERE 1=0)"
-        rt_expr = flt_tables["transit_route"] if "transit_route" in flt_tables else empty_flt
-        st_expr = flt_tables["transit_stop"] if "transit_stop" in flt_tables else empty_flt
-        lu_expr = flt_tables["base_land_use"] if "base_land_use" in flt_tables else empty_flt
-
-        rt_id = self.resolve_entity_id_expr(rt_expr) if "transit_route" in flt_tables else "id"
-        st_id = self.resolve_entity_id_expr(st_expr) if "transit_stop" in flt_tables else "id"
-        lu_id = self.resolve_entity_id_expr(lu_expr) if "base_land_use" in flt_tables else "id"
-
-        lu_cols = self.get_relation_columns(lu_expr)
-        res_lm = self.conn.execute(f"DESCRIBE SELECT misc FROM {lu_expr}").fetchone() if "misc" in lu_cols else None
-        lm_keys: Set[str] = set(get_top_level_struct_keys(str(res_lm[1]))) if res_lm else set()
-        lu_fr = "COALESCE(CAST(misc.name_fr AS VARCHAR), CAST(misc.name AS VARCHAR))" if "name_fr" in lm_keys else ("CAST(misc.name AS VARCHAR)" if "name" in lm_keys else "NULL::VARCHAR")
-        lu_nl = "COALESCE(CAST(misc.name_nl AS VARCHAR), CAST(misc.name AS VARCHAR))" if "name_nl" in lm_keys else ("CAST(misc.name AS VARCHAR)" if "name" in lm_keys else "NULL::VARCHAR")
-
-        s1 = (_SNAP_SQL_DIR / "01_transit_and_land_use_links.sql").read_text(encoding="utf-8")
         self.conn.execute(
             self.render_sql(
-                s1,
+                meta["s1"],
                 magnets_src_expr=magnets_src_expr,
                 mag_halo_r8_filter=mag_halo_flt,
                 mag_owner_r8_filter=mag_owner_flt,
                 owner_r8_filter=owner_flt,
                 halo_r8_filter=halo_flt,
                 owner_lu_r8_filter=owner_lu_flt,
-                route_id_expr=rt_id,
-                flt_route_expr=rt_expr,
+                route_id_expr=meta["rt_id"],
+                flt_route_expr=meta["rt_expr"],
                 route_enabled_sql="TRUE" if rt_cfg["enabled"].lower() == "true" else "FALSE",
                 route_bbox_pad_m=float(rt_cfg["bbox_pad_m"]),
                 route_snap_max_dist_m=float(rt_cfg["snap_max_dist_m"]),
-                stop_id_expr=st_id,
-                flt_stop_expr=st_expr,
+                stop_id_expr=meta["st_id"],
+                flt_stop_expr=meta["st_expr"],
                 stop_enabled_sql="TRUE" if st_cfg["enabled"].lower() == "true" else "FALSE",
                 stop_snap_max_dist_m=float(st_cfg["snap_max_dist_m"]),
-                lu_id_expr=lu_id,
-                flt_lu_expr=lu_expr,
+                lu_id_expr=meta["lu_id"],
+                flt_lu_expr=meta["lu_expr"],
                 lu_enabled_sql="TRUE" if lu_cfg["enabled"].lower() == "true" else "FALSE",
-                lu_name_fr_expr=lu_fr,
-                lu_name_nl_expr=lu_nl,
+                lu_name_fr_expr=meta["lu_fr"],
+                lu_name_nl_expr=meta["lu_nl"],
                 min_unnamed_green_area_m2=float(self.config["snap_facade_entities_res12.min_unnamed_green_area_m2"]),
                 lu_boundary_simplify_tol_m=float(lu_cfg["boundary_simplify_tol_m"]),
                 lu_bbox_pad_m=float(lu_cfg["bbox_pad_m"]),
@@ -119,9 +167,11 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
         flt_tables: Dict[str, str],
         ent_bld_expr: Optional[str],
         batch_r8: Optional[List[int]] = None,
+        sql_meta: Optional[Dict[str, Any]] = None,
     ) -> None:
         """1. Extracts halo master buildings, reconciles BOSA doors, snaps POIs, and unites 3-source building links."""
-        cfg = self.get_facade_snapping_cfg()
+        meta = sql_meta if sql_meta is not None else self._resolve_snapping_sql_meta(flt_tables, ent_bld_expr)
+        cfg = meta["cfg"]
         bld_cfg, addr_cfg, poi_cfg = cfg["BUILDING"], cfg["ADDRESS"], cfg["POI"]
         if batch_r8:
             r8_in = ", ".join(str(x) for x in batch_r8)
@@ -133,78 +183,42 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
             bld_halo_flt = f"h3_to_parent_macro(b.h3_cell, 8) IN ({halo_in})"
         else:
             owner_flt = halo_flt = bld_owner_flt = bld_halo_flt = "TRUE"
-
-        empty_bld = "(SELECT ''::VARCHAR AS id, ''::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, FALSE AS has_name, NULL::GEOMETRY('EPSG:3812') AS geometry, {'subtype': NULL, 'class': NULL, 'name': NULL, 'name_fr': NULL, 'name_nl': NULL, 'height': NULL, 'num_floors': NULL} AS misc WHERE 1=0)"
-        flt_bld = flt_tables["buildings_building"] if "buildings_building" in flt_tables else empty_bld
-        master_bld = ent_bld_expr if (ent_bld_expr and self.get_relation_columns(ent_bld_expr)) else flt_bld
-        flt_bld_id = self.resolve_entity_id_expr(flt_bld) if "buildings_building" in flt_tables else "id"
-        b_cols = self.get_relation_columns(master_bld)
-        ent_bld_id = self.resolve_entity_id_expr(master_bld, cols=b_cols) if b_cols else "b.id"
-        res_bm = self.conn.execute(f"DESCRIBE SELECT misc FROM {master_bld}").fetchone() if "misc" in b_cols else None
-        bm_keys: Set[str] = set(get_top_level_struct_keys(str(res_bm[1]))) if res_bm else set()
-        b_fr = "COALESCE(CAST(b.misc.name_fr AS VARCHAR), CAST(b.misc.name AS VARCHAR))" if "name_fr" in bm_keys else ("CAST(b.misc.name AS VARCHAR)" if "name" in bm_keys else "NULL::VARCHAR")
-        b_nl = "COALESCE(CAST(b.misc.name_nl AS VARCHAR), CAST(b.misc.name AS VARCHAR))" if "name_nl" in bm_keys else ("CAST(b.misc.name AS VARCHAR)" if "name" in bm_keys else "NULL::VARCHAR")
-        b_ht = "TRY_CAST(b.misc.height AS DOUBLE)" if "height" in bm_keys else "NULL::DOUBLE"
-        b_fl = "TRY_CAST(b.misc.num_floors AS INTEGER)" if "num_floors" in bm_keys else "NULL::INTEGER"
-
-        empty_addr = "(SELECT ''::VARCHAR AS id, ''::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, NULL::GEOMETRY('EPSG:3812') AS geometry, {'street': NULL, 'street_fr': NULL, 'street_nl': NULL, 'number': NULL, 'unit': NULL, 'postcode': NULL} AS misc WHERE 1=0)"
-        flt_addr = flt_tables["addresses_address"] if "addresses_address" in flt_tables else empty_addr
-        addr_id = self.resolve_entity_id_expr(flt_addr) if "addresses_address" in flt_tables else "id"
-        a_cols = self.get_relation_columns(flt_addr)
-        res_am = self.conn.execute(f"DESCRIBE SELECT misc FROM {flt_addr}").fetchone() if "misc" in a_cols else None
-        am_keys: Set[str] = set(get_top_level_struct_keys(str(res_am[1]))) if res_am else set()
-        a_fr = "COALESCE(CAST(misc.street_fr AS VARCHAR), CAST(misc.street AS VARCHAR))" if "street_fr" in am_keys else ("CAST(misc.street AS VARCHAR)" if "street" in am_keys else "NULL::VARCHAR")
-        a_nl = "COALESCE(CAST(misc.street_nl AS VARCHAR), CAST(misc.street AS VARCHAR))" if "street_nl" in am_keys else ("CAST(misc.street AS VARCHAR)" if "street" in am_keys else "NULL::VARCHAR")
-
-        empty_poi = "(SELECT ''::VARCHAR AS id, ''::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, TRUE AS has_name, NULL::GEOMETRY('EPSG:3812') AS geometry, {'basic_category': NULL, 'category': NULL, 'name': NULL, 'name_fr': NULL, 'name_nl': NULL, 'brand': NULL, 'street': NULL, 'street_fr': NULL, 'street_nl': NULL, 'postcode': NULL} AS misc WHERE 1=0)"
-        flt_poi = flt_tables["places_place"] if "places_place" in flt_tables else empty_poi
-        poi_id = self.resolve_entity_id_expr(flt_poi) if "places_place" in flt_tables else "id"
-        p_cols = self.get_relation_columns(flt_poi)
-        res_pm = self.conn.execute(f"DESCRIBE SELECT misc FROM {flt_poi}").fetchone() if "misc" in p_cols else None
-        pm_keys: Set[str] = set(get_top_level_struct_keys(str(res_pm[1]))) if res_pm else set()
-        p_fr = "COALESCE(CAST(misc.name_fr AS VARCHAR), CAST(misc.name AS VARCHAR))" if "name_fr" in pm_keys else ("CAST(misc.name AS VARCHAR)" if "name" in pm_keys else "NULL::VARCHAR")
-        p_nl = "COALESCE(CAST(misc.name_nl AS VARCHAR), CAST(misc.name AS VARCHAR))" if "name_nl" in pm_keys else ("CAST(misc.name AS VARCHAR)" if "name" in pm_keys else "NULL::VARCHAR")
-        ps_fr = "COALESCE(CAST(misc.street_fr AS VARCHAR), CAST(misc.street AS VARCHAR))" if "street_fr" in pm_keys else ("CAST(misc.street AS VARCHAR)" if "street" in pm_keys else "NULL::VARCHAR")
-        ps_nl = "COALESCE(CAST(misc.street_nl AS VARCHAR), CAST(misc.street AS VARCHAR))" if "street_nl" in pm_keys else ("CAST(misc.street AS VARCHAR)" if "street" in pm_keys else "NULL::VARCHAR")
-        brand_e = "NULLIF(TRIM(CAST(misc.brand AS VARCHAR)), '')" if "brand" in pm_keys else "NULL::VARCHAR"
-
-        s2 = (_SNAP_SQL_DIR / "02_buildings_addresses_pois_links.sql").read_text(encoding="utf-8")
         self.conn.execute(
             self.render_sql(
-                s2,
+                meta["s2"],
                 owner_r8_filter=owner_flt,
                 halo_r8_filter=halo_flt,
                 bld_owner_r8_filter=bld_owner_flt,
                 bld_halo_r8_filter=bld_halo_flt,
-                flt_bld_id_expr=flt_bld_id,
-                flt_bld_expr=flt_bld,
+                flt_bld_id_expr=meta["flt_bld_id"],
+                flt_bld_expr=meta["flt_bld"],
                 bld_enabled_sql="TRUE" if bld_cfg["enabled"].lower() == "true" else "FALSE",
-                ent_bld_expr=master_bld,
-                ent_bld_id_expr=ent_bld_id,
-                bld_name_fr_expr=b_fr,
-                bld_name_nl_expr=b_nl,
-                bld_height_expr=b_ht,
-                bld_floors_expr=b_fl,
+                ent_bld_expr=meta["master_bld"],
+                ent_bld_id_expr=meta["ent_bld_id"],
+                bld_name_fr_expr=meta["b_fr"],
+                bld_name_nl_expr=meta["b_nl"],
+                bld_height_expr=meta["b_ht"],
+                bld_floors_expr=meta["b_fl"],
                 bld_boundary_simplify_tol_m=float(bld_cfg["boundary_simplify_tol_m"]),
                 bld_bbox_pad_m=float(bld_cfg["bbox_pad_m"]),
                 bld_active_facade_max_dist_m=float(bld_cfg["active_facade_max_dist_m"]),
                 bld_snap_max_dist_m=float(bld_cfg["snap_max_dist_m"]),
-                addr_id_expr=addr_id,
-                flt_addr_expr=flt_addr,
+                addr_id_expr=meta["addr_id"],
+                flt_addr_expr=meta["flt_addr"],
                 addr_enabled_sql="TRUE" if addr_cfg["enabled"].lower() == "true" else "FALSE",
-                addr_street_fr_expr=a_fr,
-                addr_street_nl_expr=a_nl,
+                addr_street_fr_expr=meta["a_fr"],
+                addr_street_nl_expr=meta["a_nl"],
                 addr_to_bld_max_dist_m=float(addr_cfg["to_building_max_dist_m"]),
                 addr_via_bld_max_dist_m=float(addr_cfg["active_facade_max_dist_m"]),
                 addr_snap_max_dist_m=float(addr_cfg["snap_max_dist_m"]),
-                poi_id_expr=poi_id,
-                flt_poi_expr=flt_poi,
+                poi_id_expr=meta["poi_id"],
+                flt_poi_expr=meta["flt_poi"],
                 poi_enabled_sql="TRUE" if poi_cfg["enabled"].lower() == "true" else "FALSE",
-                poi_brand_expr=brand_e,
-                poi_name_fr_expr=p_fr,
-                poi_name_nl_expr=p_nl,
-                poi_street_fr_expr=ps_fr,
-                poi_street_nl_expr=ps_nl,
+                poi_brand_expr=meta["brand_e"],
+                poi_name_fr_expr=meta["p_fr"],
+                poi_name_nl_expr=meta["p_nl"],
+                poi_street_fr_expr=meta["ps_fr"],
+                poi_street_nl_expr=meta["ps_nl"],
                 poi_to_bld_max_dist_m=float(poi_cfg["to_building_max_dist_m"]),
                 poi_snap_max_dist_m=float(poi_cfg["snap_max_dist_m"]),
             )

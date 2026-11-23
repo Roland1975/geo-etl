@@ -1,6 +1,7 @@
 # core/logic_snap_facade_entities_res12.py
 
 import logging
+import math
 import multiprocessing
 from pathlib import Path
 import time
@@ -116,13 +117,8 @@ class SnapFacadeEntitiesRes12Processor(
 
     @staticmethod
     def _process_chunk(
-        batch_r8: List[int],
-        chunk_id: int,
-        config: Dict[str, Any],
-        flt_tables: Dict[str, str],
-        ent_bld_expr: Optional[str],
-        magnets_expr: str,
-        chunks_dir: Path,
+        batch_r8: List[int], chunk_id: int, config: Dict[str, Any], flt_tables: Dict[str, str],
+        ent_bld_expr: Optional[str], magnets_expr: str, chunks_dir: Path, sql_meta: Optional[Dict[str, Any]] = None,
     ) -> int:
         """1. Executes 1-M facade snapping on an isolated h3_res8 micro-batch and returns block count."""
         conn_w, rg = BaseMapReduceProcessor.init_worker_connection(
@@ -130,12 +126,10 @@ class SnapFacadeEntitiesRes12Processor(
         )
         worker_proc: Optional[SnapFacadeEntitiesRes12Processor] = None
         try:
-            SnapFacadeEntitiesRes12Processor.register_street_lexical_macro(
-                conn_w, config, "snap_facade_entities_res12"
-            )
+            SnapFacadeEntitiesRes12Processor.register_street_lexical_macro(conn_w, config, "snap_facade_entities_res12")
             worker_proc = SnapFacadeEntitiesRes12Processor(conn_w, config=config, load_spatial=False)
-            worker_proc._build_transit_and_land_use_links(flt_tables, magnets_src_expr=magnets_expr, batch_r8=batch_r8)
-            worker_proc._build_buildings_addresses_and_pois_links(flt_tables, ent_bld_expr, batch_r8=batch_r8)
+            worker_proc._build_transit_and_land_use_links(flt_tables, magnets_src_expr=magnets_expr, batch_r8=batch_r8, sql_meta=sql_meta)
+            worker_proc._build_buildings_addresses_and_pois_links(flt_tables, ent_bld_expr, batch_r8=batch_r8, sql_meta=sql_meta)
             for sub_name, _, sel_from_clause in _CHUNK_TABLES:
                 sub_dir = chunks_dir / sub_name
                 sub_dir.mkdir(parents=True, exist_ok=True)
@@ -223,7 +217,8 @@ class SnapFacadeEntitiesRes12Processor(
     ) -> List[Path]:
         """1. Executes LPT spawn h3_res8 1-M facade snapping, BOSA anti-clone lock, and 3-table materialization."""
         t0 = time.time()
-        if self._prepare_road_magnets_input(road_magnets_expr, road_topo_expr) == 0:
+        n_mag = self._prepare_road_magnets_input(road_magnets_expr, road_topo_expr)
+        if n_mag == 0:
             logger.warning("[GLOBAL-ARC-14] Empty state detected in snap_facade_entities_res12.")
             self._create_all_empty_outputs(
                 out_magnet_features_table, out_magnet_bosa_stats_table, out_building_3d_table
@@ -231,6 +226,7 @@ class SnapFacadeEntitiesRes12Processor(
             return []
 
         r8_cells = self._get_lpt_sorted_r8_cells(flt_tables)
+        sql_meta = self._resolve_snapping_sql_meta(flt_tables, ent_bld_expr)
         is_main = multiprocessing.current_process().name == "MainProcess"
         all_pq = all("read_parquet" in str(v) for v in flt_tables.values()) and (not ent_bld_expr or "read_parquet" in ent_bld_expr)
         r8_batch_sz = int(self.config["snap_facade_entities_res12.r8_micro_batch_size"])
@@ -242,9 +238,10 @@ class SnapFacadeEntitiesRes12Processor(
                 root_tmp, chunks_dir = self.create_temp_workspace("snap_r8_chunks")
                 mag_pq = root_tmp / "prepped_road_magnets.parquet"
                 rg = int(self.config["global.parquet_row_group_size"])
+                mag_rg = max(2048, min(rg, math.ceil(n_mag / max(1, len(batches)))))
                 self.conn.execute(
                     f"COPY (SELECT * FROM tmp_road_magnets ORDER BY h3_res8 ASC, h3_res9 ASC, h3_res12 ASC) "
-                    f"TO '{mag_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg})"
+                    f"TO '{mag_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {mag_rg})"
                 )
                 logger.info(
                     f"       -> LPT Work-Stealing [snap_facade_entities_res12]: {len(r8_cells)} h3_res8 blocks in {len(batches)} micro-batches across {pool_workers} workers"
@@ -257,14 +254,15 @@ class SnapFacadeEntitiesRes12Processor(
                     ent_bld_expr,
                     f"read_parquet('{mag_pq.as_posix()}')",
                     chunks_dir,
+                    sql_meta,
                     max_workers=pool_workers,
                     on_chunk_done=lambda n_done: tracker.step(int(n_done)),
                 )
                 mag_pq.unlink(missing_ok=True)
                 self._assemble_spawn_chunks_views(chunks_dir)
             else:
-                self._build_transit_and_land_use_links(flt_tables)
-                self._build_buildings_addresses_and_pois_links(flt_tables, ent_bld_expr)
+                self._build_transit_and_land_use_links(flt_tables, sql_meta=sql_meta)
+                self._build_buildings_addresses_and_pois_links(flt_tables, ent_bld_expr, sql_meta=sql_meta)
                 tracker.step(len(r8_cells), in_flight=0)
         t0 = log_perf("19.1 1-M Facade Snapping & BOSA Door Reconciliation", t0, "snap_facade_entities_res12", conn=self.conn)
 

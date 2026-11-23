@@ -11,31 +11,32 @@ WITH combined AS (
         LEAST({max_stored_tt_sec}, GREATEST(0, r.travel_time_sec))::SMALLINT AS travel_time_sec, GREATEST(0, r.network_dist_m)::INTEGER AS network_dist_m, FALSE::BOOLEAN AS is_short_circuit_d0
     FROM v_sparse_valhalla_raw r WHERE r.origin_res11 != r.target_res11 AND r.travel_time_sec >= 0
 ),
-dedup AS (
+dedup AS MATERIALIZED (
     SELECT origin_res11, target_res11, mode, MIN(travel_time_sec)::SMALLINT AS travel_time_sec,
         MIN(network_dist_m)::INTEGER AS network_dist_m, BOOL_OR(is_short_circuit_d0)::BOOLEAN AS is_short_circuit_d0
     FROM combined GROUP BY 1, 2, 3
 ),
-ent_cand AS (
-    SELECT d.origin_res11, d.target_res11, d.mode, d.travel_time_sec, d.network_dist_m,
-        u.quota_group_slug, u.tuple_slug, u.entity_id, u.knn_quota,
-        CASE d.mode WHEN 'pedestrian' THEN GREATEST(u.walk_max_s, u.tc_max_s) WHEN 'bicycle' THEN u.bike_max_s ELSE u.auto_max_s END::INTEGER AS tuple_mode_max_s
-    FROM dedup d JOIN tmp_unified_entity_targets u ON d.target_res11 = u.anchor_res11
-    WHERE (CASE d.mode WHEN 'pedestrian' THEN GREATEST(u.walk_max_s, u.tc_max_s) WHEN 'bicycle' THEN u.bike_max_s ELSE u.auto_max_s END) > 0
+u_grp AS (
+    SELECT anchor_res11, quota_group_slug,
+        MAX(GREATEST(walk_max_s, tc_max_s))::INTEGER AS ped_max_s, MAX(bike_max_s)::INTEGER AS bike_max_s, MAX(auto_max_s)::INTEGER AS auto_max_s,
+        MAX(knn_quota) FILTER (WHERE GREATEST(walk_max_s, tc_max_s) > 0)::INTEGER AS ped_knn,
+        MAX(knn_quota) FILTER (WHERE bike_max_s > 0)::INTEGER AS bike_knn,
+        MAX(knn_quota) FILTER (WHERE auto_max_s > 0)::INTEGER AS auto_knn
+    FROM tmp_unified_entity_targets GROUP BY 1, 2
 ),
 ent_ranked AS (
-    SELECT origin_res11, mode, quota_group_slug, target_res11,
-        MIN(travel_time_sec) AS ent_min_tt, MIN(network_dist_m) AS ent_min_dist, MAX(knn_quota) AS knn_quota,
-        row_number() OVER (PARTITION BY origin_res11, mode, quota_group_slug ORDER BY MIN(travel_time_sec) ASC, MIN(network_dist_m) ASC, target_res11 ASC)::INTEGER AS tuple_rk
-    FROM ent_cand GROUP BY 1, 2, 3, 4
+    SELECT d.origin_res11, d.target_res11, d.mode, d.travel_time_sec,
+        CASE d.mode WHEN 'pedestrian' THEN u.ped_max_s WHEN 'bicycle' THEN u.bike_max_s ELSE u.auto_max_s END::INTEGER AS grp_mode_max_s,
+        CASE d.mode WHEN 'pedestrian' THEN u.ped_knn WHEN 'bicycle' THEN u.bike_knn ELSE u.auto_knn END::INTEGER AS knn_quota,
+        row_number() OVER (PARTITION BY d.origin_res11, d.mode, u.quota_group_slug ORDER BY d.travel_time_sec ASC, d.network_dist_m ASC, d.target_res11 ASC)::INTEGER AS tuple_rk
+    FROM dedup d JOIN u_grp u ON d.target_res11 = u.anchor_res11
+    WHERE (CASE d.mode WHEN 'pedestrian' THEN u.ped_max_s WHEN 'bicycle' THEN u.bike_max_s ELSE u.auto_max_s END) > 0
 ),
 target_eval AS (
-    SELECT c.origin_res11, c.target_res11, c.mode,
-        MIN(r.tuple_rk)::INTEGER AS best_tuple_rk,
-        BOOL_OR(c.travel_time_sec <= c.tuple_mode_max_s OR r.tuple_rk <= r.knn_quota)::BOOLEAN AS is_tuple_accepted
-    FROM ent_cand c
-    JOIN ent_ranked r ON c.origin_res11 = r.origin_res11 AND c.mode = r.mode AND c.quota_group_slug = r.quota_group_slug AND c.target_res11 = r.target_res11
-    GROUP BY 1, 2, 3
+    SELECT origin_res11, target_res11, mode,
+        MIN(tuple_rk)::INTEGER AS best_tuple_rk,
+        BOOL_OR(travel_time_sec <= grp_mode_max_s OR tuple_rk <= knn_quota)::BOOLEAN AS is_tuple_accepted
+    FROM ent_ranked GROUP BY 1, 2, 3
 ),
 enriched AS (
     SELECT d.origin_res11, d.target_res11, d.mode, d.travel_time_sec, d.network_dist_m, d.is_short_circuit_d0,
