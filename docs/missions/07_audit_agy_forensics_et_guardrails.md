@@ -16,7 +16,7 @@ Exploiter les traces d'exécution réelles d'Antigravity (`data/batches/*/*/{inv
 
 ## Pistes d'Exploration (phase `inv`)
 - Analyser quantitativement les journaux des derniers lots sous `data/batches/` (durées `inv` vs `run`, déclenchements d'`AUTO-CONTINUATION`, erreurs capturées dans `last_error_report.txt`, appels d'outils répétitifs).
-- Évaluer si des métadonnées manquantes dans `tmp/repo_tree.txt` ou `meta_prompt.yaml` peuvent supprimer des lectures exploratoires, et vérifier la robustesse du filtrage PTY (`NightPtyFilterMixin`) et des auditeurs rapides (`audit_workspace`, `audit_fractal`).
+- Évaluer si des métadonnées manquantes dans `tmp/repo_tree.txt` ou `meta_prompt.yaml` peuvent supprimer des lectures exploratoires, et vérifier la robustesse du filtrage PTY (`AgyPtyFilterMixin`) et des auditeurs rapides (`audit_workspace`, `audit_fractal`).
 
 ## Contraintes Non-Négociables & Tollgate
 - **`[META-BUDGET-PREFLIGHT]`** : Attention particulière aux fichiers déjà proches du seuil `212/250L` (`tools/agy_run.py`, `tools/batch_scheduler.py`) — factoriser proprement dans les mixins autorisés plutôt que dépasser `85 %` (`Total OVER: 0 | NEAR >= 85%: 0`).

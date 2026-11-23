@@ -2,7 +2,7 @@
 # tools/agy_run.py
 """Non-interactive PTY runner for Antigravity CLI (`agy --dangerously-skip-permissions`)."""
 
-import argparse, fcntl, os, pty, re, select, signal, struct, subprocess, sys, termios, time
+import argparse, codecs, fcntl, os, pty, re, select, signal, struct, subprocess, sys, termios, time
 from datetime import datetime
 from pathlib import Path
 from typing import IO, List, Optional, Set, Tuple
@@ -13,8 +13,9 @@ from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_E
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 
-DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT, MAX_AUTO_CONTINUATIONS = 1800.0, 14400.0, 3
+DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT, MAX_AUTO_CONTINUATIONS, TAIL_WINDOW_CHARS = 1800.0, 14400.0, 3, 16384
 _VER_DIR_RE, _MODEL_ACTIVITY_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$"), re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Checked|Generating|Working)\b|esc to cancel")
+_INCOMPLETE_ANSI_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*|[\]P][^\x07\x1b]*\x1b?)?$")
 clean_ansi, extract_clean_turn_lines = AgyPtyFilterMixin.clean_ansi, AgyPtyFilterMixin.extract_clean_turn_lines
 prepare_isolated_prompt_initio, has_custom_mission_brief, build_consolidated_prompt, _is_mission_deliverable_ready = AgyPromptContractMixin.prepare_isolated_prompt_initio, AgyPromptContractMixin.has_custom_mission_brief, AgyPromptContractMixin.build_consolidated_prompt, AgyPromptContractMixin._is_mission_deliverable_ready
 resolve_model_and_effort, resolve_phase_models, resolve_agy_bin = AgySettingsMixin.resolve_model_and_effort, AgySettingsMixin.resolve_phase_models, AgySettingsMixin._resolve_agy_binary
@@ -55,35 +56,45 @@ def _emit_dual(log_f: IO[str], text: str, raw_f: Optional[IO[str]] = None) -> No
 
 def _read_until_prompt_ready(master_fd: int, proc: subprocess.Popen[bytes], idle_timeout: float = DEFAULT_IDLE_TIMEOUT, max_timeout: float = DEFAULT_MAX_TIMEOUT, log_handle: Optional[IO[str]] = None, raw_handle: Optional[IO[str]] = None, wait_model_turn: bool = False, wait_full_silence: bool = False, wait_usage_quota: bool = False, prompt_norm: str = "", settle_silence: float = 1.5) -> str:
     chunks: List[str] = []; seen_lines: Set[str] = set()
+    utf8_dec = codecs.getincrementaldecoder("utf-8")("replace")
+    pending_ansi, tail_buf, stream_buf = "", "", ""
     start_ts, last_data_ts, last_bg_active_ts = time.monotonic(), time.monotonic(), 0.0
     activity_seen, post_activity_idx, quiet_target, bg_wakeup_grace = not wait_model_turn, 0, min(settle_silence, idle_timeout * 0.5), min(8.0, idle_timeout * 0.5)
     poll_step = min(0.1, max(0.01, quiet_target * 0.5))
     while True:
         now = time.monotonic()
         if now - start_ts > max_timeout: raise TimeoutError(f"[TOOL-DEVEX-04] PTY session timed out after {max_timeout}s waiting for prompt.")
-        if wait_model_turn and AgyPtyFilterMixin.has_active_background_or_child_task("".join(chunks[post_activity_idx:]) if activity_seen else "".join(chunks), root_pid=proc.pid):
-            last_data_ts = last_bg_active_ts = now
         if now - last_data_ts > idle_timeout: raise TimeoutError(f"[TOOL-DEVEX-04] PTY session timed out after {idle_timeout}s of inactivity waiting for prompt.")
         if select.select([master_fd], [], [], poll_step)[0]:
             try: data = os.read(master_fd, 4096)
             except OSError: break
             if not data: break
-            last_data_ts, raw_str = time.monotonic(), data.decode("utf-8", errors="replace")
+            last_data_ts, raw_str = time.monotonic(), utf8_dec.decode(data)
             if raw_handle is not None and raw_str: raw_handle.write(raw_str); raw_handle.flush()
-            cleaned = clean_ansi(raw_str); chunks.append(cleaned)
-            if not activity_seen and _MODEL_ACTIVITY_RE.search(cleaned): activity_seen, post_activity_idx = True, len(chunks) - 1
-            if log_handle is not None and activity_seen:
-                new_lns = extract_clean_turn_lines("".join(chunks[post_activity_idx:]), False, seen_lines, prompt_norm)
+            combined_raw = pending_ansi + raw_str
+            m_inc = _INCOMPLETE_ANSI_RE.search(combined_raw)
+            if m_inc and (len(combined_raw) - m_inc.start()) <= 512: pending_ansi, combined_raw = combined_raw[m_inc.start() :], combined_raw[: m_inc.start()]
+            else: pending_ansi = ""
+            cleaned = clean_ansi(combined_raw)
+            if cleaned:
+                chunks.append(cleaned); tail_buf = (tail_buf + cleaned)[-TAIL_WINDOW_CHARS:]
+                if not activity_seen and _MODEL_ACTIVITY_RE.search(tail_buf): activity_seen, post_activity_idx, tail_buf, stream_buf = True, len(chunks) - 1, cleaned[-TAIL_WINDOW_CHARS:], cleaned
+                elif activity_seen: stream_buf += cleaned
+            if log_handle is not None and activity_seen and "\n" in stream_buf:
+                live_ready, stream_buf = stream_buf.rsplit("\n", 1)
+                new_lns = extract_clean_turn_lines(live_ready + "\n", False, seen_lines, prompt_norm)
                 if new_lns: _emit_dual(log_handle, "\n".join(new_lns) + "\n")
         else:
             now = time.monotonic()
-            if not activity_seen and (now - start_ts) >= 3.0: activity_seen, post_activity_idx = True, len(chunks)
-            tail = "".join(chunks[post_activity_idx:]).strip() if activity_seen else ""
-            if wait_model_turn and AgyPtyFilterMixin.has_active_background_or_child_task(tail, root_pid=proc.pid):
+            if wait_model_turn and AgyPtyFilterMixin.has_active_background_or_child_task(tail_buf, root_pid=proc.pid):
                 last_data_ts = last_bg_active_ts = now; continue
-            prompt_ready = AgyPtyFilterMixin.is_turn_or_prompt_ready(tail, now - start_ts, wait_usage_quota, wait_full_silence, root_pid=proc.pid if wait_model_turn else None)
+            if not activity_seen and (now - start_ts) >= 3.0: activity_seen, post_activity_idx, tail_buf, stream_buf = True, len(chunks), "", ""
+            tail = tail_buf.strip() if activity_seen else ""
+            prompt_ready = AgyPtyFilterMixin.is_turn_or_prompt_ready(tail, now - start_ts, wait_usage_quota, wait_full_silence, root_pid=None, skip_proc_check=wait_model_turn)
             bg_settled = last_bg_active_ts <= 0.0 or (now - last_bg_active_ts) >= max(quiet_target, bg_wakeup_grace)
             if (activity_seen and prompt_ready and (now - last_data_ts) >= quiet_target and bg_settled) or proc.poll() is not None: break
+    if rem_raw := (utf8_dec.decode(b"", final=True) + pending_ansi):
+        if rem_clean := clean_ansi(rem_raw): chunks.append(rem_clean)
     if log_handle is not None:
         final_lns = extract_clean_turn_lines("".join(chunks[post_activity_idx:]), True, seen_lines, prompt_norm)
         if final_lns: _emit_dual(log_handle, "\n".join(final_lns) + "\n")
@@ -142,7 +153,7 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
             _read_until_prompt_ready(master_fd, proc, eff_idle, eff_max, log_f, raw_f, True, prompt_norm=" ".join(prompt_text.split()), settle_silence=2.0)
             for cont_idx in range(MAX_AUTO_CONTINUATIONS if agy_cmd is None else 0):
                 if proc.poll() is not None or _is_mission_deliverable_ready(mode, clean_slug, root_dir, version, log_path, session_start_epoch, prompt_initio_path=prompt_path, report_path=report_path) or (time.monotonic() - start_wall) >= eff_max: break
-                cont_msg = f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] L'Ordre de Mission '{clean_slug}' n'est pas encore clôturé (rapport {report_rel} ou bloc === RAPPORT DE CLÔTURE === manquant). Vérifie l'état des tâches et runs sur disque, finalise le rapport {report_rel}, valide python tools/sync_headers.py && make tree && make check-q (4/4 OK) et écris le bloc === RAPPORT DE CLÔTURE === dans {log_rel}." if mode == "run" else f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] Finalise la rédaction de l'Ordre de Mission dans {prompt_rel} (ne touche jamais docs/v{version}/prompt_initio.txt), exécute make tree et affiche [TÉLÉMÉTRIE FIN]."
+                cont_msg = f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] L'Ordre de Mission '{clean_slug}' n'est pas encore clôturé (rapport {report_rel} ou bloc === RAPPORT DE CLÔTURE === manquant). Vérifie l'état des tâches et runs sur disque, finalise le rapport {report_rel}, valide python tools/sync_headers.py && make tree && make check-q (4/4 OK) et affiche directement dans ta réponse finale du chat le bloc === RAPPORT DE CLÔTURE === (ne jamais écrire ni rediriger vers {log_rel})." if mode == "run" else f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] Finalise la rédaction de l'Ordre de Mission dans {prompt_rel} (ne touche jamais docs/v{version}/prompt_initio.txt), exécute make tree et affiche [TÉLÉMÉTRIE FIN]."
                 _emit_dual(log_f, f"\n--- [AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] ---\n{cont_msg}\n", raw_f)
                 _write_all(master_fd, f"\x1b[200~{cont_msg}\x1b[201~".encode("utf-8")); time.sleep(0.2); _write_all(master_fd, b"\r")
                 _read_until_prompt_ready(master_fd, proc, eff_idle, max(60.0, eff_max - (time.monotonic() - start_wall)), log_f, raw_f, True, prompt_norm=" ".join(cont_msg.split()), settle_silence=2.0)

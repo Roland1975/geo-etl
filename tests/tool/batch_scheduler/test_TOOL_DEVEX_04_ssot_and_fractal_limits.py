@@ -1,6 +1,6 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py
 
-import io, os, pty, signal, subprocess, sys, time
+import io, os, pty, select, signal, subprocess, sys, time
 from pathlib import Path
 from typing import Set
 from unittest.mock import patch
@@ -184,3 +184,23 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         for dead_t in ("agy-inv", "agy-run", "agy-tail", "agy-stop"):
             assert subprocess.run(["make", "-n", dead_t], capture_output=True, text=True).returncode != 0
         assert subprocess.run(["make", "-n", "batch-status"], capture_output=True, text=True, check=True).returncode == 0
+        run_prompt_txt = Path("docs/prompts/run.txt").read_text(encoding="utf-8")
+        assert all(bad not in run_prompt_txt for bad in ("Consigne toutes les sorties", "annexe `tmp/last_error_report.txt` dans `{LOG_FILE}`", "Écris obligatoirement dans `{LOG_FILE}`"))
+        assert "Single-Writer" in run_prompt_txt and "formellement interdit" in run_prompt_txt and "écris le bloc === RAPPORT DE CLÔTURE === dans {log_rel}" not in agy_run_src
+        chrome_mix = "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5, GPT-OSS 120B\nCLAUDE AND GPT MODELS\nClaude Opus 5.5\nClaude Sonnet 5.5\nGPT-OSS 120B\nPress ctrl+o to expand or collapse tool details.\nUse /model to switch between available models.\nPress ctrl+b to send a long task to the background.\nKept business line for OM 52.\n"
+        assert extract_clean_turn_lines(chrome_mix, True, set()) == ["Kept business line for OM 52."]
+        closure_in = "⣷ Generating...\n=== RAPPORT DE CLÔTURE ===\n[TÉLÉMÉTRIE FIN]\n[USAGE FIN]\n"
+        closure_out = extract_clean_turn_lines(closure_in, True, set(), prompt_norm="blabla === RAPPORT DE CLÔTURE === [TÉLÉMÉTRIE FIN] [USAGE FIN] fin")
+        assert closure_out == ["=== RAPPORT DE CLÔTURE ===", "[TÉLÉMÉTRIE FIN]", "[USAGE FIN]"]
+        split_code = "import sys, time\nsys.stdout.buffer.write(b'\\xe2\\x97\\x8f Working...\\n' + b'A'*4090 + b'\\x1b[38;5;1'); sys.stdout.buffer.flush(); time.sleep(0.03)\nsys.stdout.buffer.write(b'96mANSI_SPLIT_OK\\x1b[0m\\x1b]8;id=1;file:///a'); sys.stdout.buffer.flush(); time.sleep(0.03)\nsys.stdout.buffer.write(b'.py\\x1b\\\\OSC_SPLIT_OK\\n? for shortcuts\\n'); sys.stdout.buffer.flush(); time.sleep(0.3)\n"
+        m_fd3, s_fd3 = pty.openpty()
+        proc3 = subprocess.Popen([sys.executable, "-u", "-c", split_code], stdin=s_fd3, stdout=s_fd3, stderr=s_fd3, close_fds=True)
+        os.close(s_fd3)
+        try:
+            with patch.object(AgyPtyFilterMixin, "has_active_background_or_child_task", wraps=AgyPtyFilterMixin.has_active_background_or_child_task) as m_bg, patch("tools.agy_run.select.select", wraps=select.select) as m_sel:
+                assert AgyPtyFilterMixin.is_turn_or_prompt_ready("? for shortcuts\n", 5.0, skip_proc_check=True) is True and m_bg.call_count == 0
+                out_split = _read_until_prompt_ready(m_fd3, proc3, idle_timeout=0.5, max_timeout=5.0, wait_model_turn=True, settle_silence=0.05)
+                assert "ANSI_SPLIT_OK" in out_split and "OSC_SPLIT_OK" in out_split and "38;5;196m" not in out_split and "8;id=" not in out_split
+                assert 1 <= m_bg.call_count <= m_sel.call_count
+        finally:
+            os.close(m_fd3); proc3.terminate(); proc3.wait(timeout=2.0)

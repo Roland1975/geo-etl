@@ -20,8 +20,12 @@ _CHROME_RE = re.compile(
     r"Scroll · pgup/pgdown Page|Within each group, models share a weekly limit|consumed proportionally to the cost|"
     r"longer with shorter tasks or using|limit smooths out aggregate demand|across all users, while your weekly limit|"
     r"^\s*│tier\.$|Antigravity CLI|Google AI Ultra|Gemini 4 (?:Neon|Carbon|Argon|Hydrogen)|Gemini 3\.8 Flash|Introducing Gemini 4|Our best balance of intelligence|▄▀▀|▀▀▀|^─{15,}$|^>\s*$|^/app$|^\[Pasted text|"
+    r"Models within this group:|CLAUDE AND GPT MODELS|Claude (?:Opus|Sonnet)\s+\d+(?:\.\d+)?|GPT-OSS\s+\d+B|"
+    r"Press ctrl\+o to expand or collapse tool details\.|Use /model to switch between available models\.|"
+    r"Press ctrl\+b to send a long task to the background\.|"
     r"\b\d+\s+task\(s\)\s*·\s*/tasks\b)"
 )
+_CLOSURE_MARKER_RE = re.compile(r"(?:===\s*RAPPORT DE CLÔTURE\s*===|\[TÉLÉMÉTRIE FIN\]|\[USAGE FIN\])")
 _TRANSIENT_RE = re.compile(
     r"^(?:[○●✦]?\s*(?:Running|Using|Used|Thinking|Editing|Reading|Creating|Writing|Checking|Searching|Exploring|Analyzing|Waiting)\b|"
     r"[○●]\s*\[\d{2}:\d{2}:\d{2}\].*\brunning$|\(Analyzing\s+[^\n)]+\)|"
@@ -98,6 +102,7 @@ class AgyPtyFilterMixin:
         wait_usage_quota: bool = False,
         wait_full_silence: bool = False,
         root_pid: Optional[int] = None,
+        skip_proc_check: bool = False,
     ) -> bool:
         """Evaluate whether the PTY stream has reached a ready prompt or quota table state with zero active background tasks."""
         if not tail:
@@ -106,7 +111,7 @@ class AgyPtyFilterMixin:
             return any(k in tail for k in ("Limit Remaining", "Quota:", "Quota available")) or elapsed >= 4.0
         if wait_full_silence:
             return True
-        if AgyPtyFilterMixin.has_active_background_or_child_task(tail, root_pid=root_pid):
+        if not skip_proc_check and AgyPtyFilterMixin.has_active_background_or_child_task(tail, root_pid=root_pid):
             return False
         sc_pos = tail.rfind("? for shortcuts")
         if (busy_pos := max((m.start() for m in _BUSY_SPINNER_RE.finditer(tail)), default=-1)) >= 0:
@@ -140,7 +145,8 @@ class AgyPtyFilterMixin:
                 cur.append(ln)
         if cur:
             segments.append((cur, False))
-        all_ms = [" ".join(ln.split()) for seg, _ in segments for ln in seg if _MILESTONE_RE.match(ln.strip())]
+        sorted_ms = sorted({" ".join(ln.split()) for seg, _ in segments for ln in seg if _MILESTONE_RE.match(ln.strip())})
+        prefix_ms = {sorted_ms[i] for i in range(len(sorted_ms) - 1) if sorted_ms[i + 1].startswith(sorted_ms[i])}
         for seg, _ in segments:
             for ln in seg:
                 s = ln.strip()
@@ -148,7 +154,7 @@ class AgyPtyFilterMixin:
                     norm_ms = " ".join(ln.split())
                     if norm_ms in ("● Ran", "✦ Ran", "○ Thought", "▸ Thought") or s.count("(") != s.count(")") or s.endswith("..."):
                         continue
-                    if any(other != norm_ms and other.startswith(norm_ms) for other in all_ms):
+                    if norm_ms in prefix_ms:
                         continue
                     if norm_ms not in seen:
                         seen.add(norm_ms)
@@ -166,14 +172,21 @@ class AgyPtyFilterMixin:
                     continue
                 if s.count("[") != s.count("]") or (s.count("`") % 2 == 1 and not s.startswith("```")):
                     continue
+                is_closure = bool(_CLOSURE_MARKER_RE.search(s))
                 norm_p = " ".join(s.lstrip(">•-* ").split())
-                if (prompt_norm and len(norm_p) >= 18 and norm_p in prompt_norm) or (has_tui_spinners and len(s) < 25 and not _STRUCT_MD_RE.match(s)):
+                if not is_closure and ((prompt_norm and len(norm_p) >= 18 and norm_p in prompt_norm) or (has_tui_spinners and len(s) < 25 and not _STRUCT_MD_RE.match(s))):
                     continue
                 cands.append(ln)
         norm_keys = [re.sub(r"^[\s│•*-]+", "", re.sub(r"[\s│]+", " ", c)).strip() for c in cands]
+        unique_nk = {k for k in norm_keys if len(k) >= 4 and any(ch.isalnum() for ch in k)}
+        sorted_nk, sorted_rev = sorted(unique_nk), sorted(k[::-1] for k in unique_nk)
+        sub_nk = (
+            {sorted_nk[i] for i in range(len(sorted_nk) - 1) if sorted_nk[i + 1].startswith(sorted_nk[i])}
+            | {sorted_rev[i][::-1] for i in range(len(sorted_rev) - 1) if sorted_rev[i + 1].startswith(sorted_rev[i])}
+        )
         for idx, ln in enumerate(cands):
             nk, norm = norm_keys[idx], " ".join(ln.strip().split())
-            if len(nk) >= 4 and any(ch.isalnum() for ch in nk) and any(j != idx and nk != norm_keys[j] and nk in norm_keys[j] for j in range(len(cands))):
+            if not _CLOSURE_MARKER_RE.search(ln) and nk in sub_nk:
                 continue
             if norm and norm not in seen:
                 seen.add(norm)
