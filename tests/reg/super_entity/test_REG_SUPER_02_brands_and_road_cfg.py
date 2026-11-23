@@ -53,6 +53,10 @@ class TestRegSuper02BrandsAndRoadCfg(SuperEntitySuiteMixin, BaseGeoETLTest):
                 {"id": "'p_farm'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649034 665008)'))::GEOMETRY('EPSG:3812')", "theme": "'places'", "type": "'place'", "misc": "{'name': 'Färm Uccle', 'basic_category': 'food_and_beverage_store', 'category': 'supermarket', 'name_fr': 'Färm Uccle', 'name_nl': 'Färm Ukkel', 'brand': '', 'street': 'Rue A', 'number': '6', 'postcode': '1180'}"},
                 {"id": "'p_action'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649038 665008)'))::GEOMETRY('EPSG:3812')", "theme": "'places'", "type": "'place'", "misc": "{'name': 'Action Uccle', 'basic_category': 'retail', 'category': 'discount_store', 'name_fr': 'Action Uccle', 'name_nl': 'Action Ukkel', 'brand': 'Action', 'street': 'Rue A', 'number': '7', 'postcode': '1180'}"},
                 {"id": "'p_rehab'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649045 665005)'))::GEOMETRY('EPSG:3812')", "theme": "'places'", "type": "'place'", "misc": "{'name': 'Centre Rehab Uccle', 'basic_category': 'physical_medicine_and_rehabilitation', 'category': 'physical_medicine_and_rehabilitation', 'name_fr': 'Centre Rehab Uccle', 'name_nl': 'Rehab Ukkel', 'brand': '', 'street': 'Rue A', 'number': '8', 'postcode': '1180'}"},
+                {"id": "'p_dominos'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649020 665010)'))::GEOMETRY('EPSG:3812')", "theme": "'places'", "type": "'place'", "misc": "{'name': 'Domino''s Pizza', 'basic_category': 'restaurant', 'category': 'pizza_restaurant', 'name_fr': 'Domino''s Pizza', 'name_nl': 'Domino''s Pizza', 'brand': '', 'street': 'Rue A', 'number': '9', 'postcode': '1180'}"},
+                {"id": "'p_gamma_ok'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649024 665010)'))::GEOMETRY('EPSG:3812')", "theme": "'places'", "type": "'place'", "misc": "{'name': 'GAMMA Anderlecht', 'basic_category': 'hardware_home_and_garden_store', 'category': 'hardware_store', 'name_fr': 'GAMMA Anderlecht', 'name_nl': 'GAMMA Anderlecht', 'brand': '', 'street': 'Rue A', 'number': '10', 'postcode': '1180'}"},
+                {"id": "'p_gamma_gt'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649028 665010)'))::GEOMETRY('EPSG:3812')", "theme": "'places'", "type": "'place'", "misc": "{'name': 'Gamma GT', 'basic_category': 'restaurant', 'category': 'restaurant', 'name_fr': 'Gamma GT', 'name_nl': 'Gamma GT', 'brand': '', 'street': 'Rue A', 'number': '11', 'postcode': '1180'}"},
+                {"id": "'p_ladbrokes'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649032 665010)'))::GEOMETRY('EPSG:3812')", "theme": "'places'", "type": "'place'", "misc": "{'name': 'Ladbrokes.be', 'basic_category': 'bar', 'category': 'bar', 'name_fr': 'Ladbrokes.be', 'name_nl': 'Ladbrokes.be', 'brand': 'Ladbrokes.be', 'street': 'Rue A', 'number': '12', 'postcode': '1180'}"},
             ],
             resolutions=[8, 9],
             include_siblings=True,
@@ -152,9 +156,12 @@ class TestRegSuper02BrandsAndRoadCfg(SuperEntitySuiteMixin, BaseGeoETLTest):
                 "SELECT brand_label, affluence_tier, brand_score, gravity_weight, is_chain FROM tmp_poi_brands_classified"
             ).fetchall()
         }
-        for false_pos in ("Animo Studios", "Médi Vanderkindere", "Proxiparking", "La Casa Pasta"):
+        for false_pos in ("Animo Studios", "Médi Vanderkindere", "Proxiparking", "La Casa Pasta", "Gamma GT"):
             assert brand_tiers[false_pos] == ("neutral", 50.0, 1.0, False)
         assert brand_tiers["Action"] == ("discount", 20.0, 1.4, True)
+        assert brand_tiers["Domino's Pizza"] == ("discount", 20.0, 1.0, True)
+        assert brand_tiers["GAMMA Anderlecht"] == ("discount", 20.0, 1.4, True)
+        assert brand_tiers["Ladbrokes.be"] == ("discount", 20.0, 0.2, True)
         assert brand_tiers["ING Longchamp"] == ("premium", 85.0, 1.7, True)
         assert brand_tiers["Färm Uccle"] == ("premium", 85.0, 1.7, True)
         assert proc_21.get_daas_variables_cfg()["affluence_brand_score"]["aggregation_scope"] == "H3_RES10_RING3"

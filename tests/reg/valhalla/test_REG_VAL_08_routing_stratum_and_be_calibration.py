@@ -52,7 +52,7 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         assert sum(1 for r in rm_rows if r["routing_stratum"] == "STRATUM_0_DISCRETE_POLE") == 6 and sum(1 for r in rm_rows if r["routing_stratum"] == "STRATUM_0_NON_ROUTED") == 6
         assert all("rural_max_origins_res8" in r and "input_quota_groups_pipe" in r for r in ps_rows) and all("is_macro_regional_target" in r for r in rt_rows)
         br_rows = list(csv.DictReader([ln for ln in Path("config/csv/brands_affluence_cfg.csv").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]))
-        assert sum(1 for r in br_rows if r["requires_brand_or_exact"] == "true") == 9
+        assert sum(1 for r in br_rows if r["requires_brand_or_exact"] == "true") == 10
 
         bad_rt = self.tmp_path / "bad_routing_tuples_cfg.csv"
         bad_rt.write_text(

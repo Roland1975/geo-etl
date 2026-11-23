@@ -14,9 +14,9 @@
 #      * 0.20 : Betting shops & money transfer agencies (western union, ria money, moneygram, ladbrokes, circus, etc.)
 # 3. fallback_basic_category & fallback_category (VARCHAR):
 #    - Canonical Overture category pair assigned in Stage 12 when a named POI (has_name=true) has misc.basic_category IS NULL
-#      and matches brand_pattern with UTF-8 word boundaries (NONE for <DEFAULT_NEUTRAL>) [REG-FLT-SEM-01]
+#      and matches brand_pattern with UTF-8 word boundaries (NONE for <DEFAULT_NEUTRAL> and scoring-only patterns like ladbrokes) [REG-FLT-SEM-01]
 # 4. requires_brand_or_exact (BOOLEAN):
-#    - True for the 9 short homonym patterns (di, paul, casa, action, boss, levi, circus, kik, netto) requiring either
+#    - True for the 10 short homonym patterns (di, paul, casa, action, boss, levi, gamma, circus, kik, netto) requiring either
 #      an explicit Overture brand tag (has_explicit_brand), an exact label match, or matching primary_cat = fallback_basic_category
 # ==============================================================================
 brand_pattern,affluence_tier,affluence_score,gravity_weight,fallback_basic_category,fallback_category,requires_brand_or_exact,enabled,contract_ref,code_entrypoint
@@ -119,14 +119,14 @@ besson,discount,20.0,1.40,fashion_and_apparel_store,clothing_store,false,true,su
 decathlon,discount,20.0,1.40,sporting_goods_store,sporting_goods_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 hubo,discount,20.0,1.40,hardware_home_and_garden_store,hardware_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 brico,discount,20.0,1.40,hardware_home_and_garden_store,hardware_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-gamma,discount,20.0,1.40,hardware_home_and_garden_store,hardware_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+gamma,discount,20.0,1.40,hardware_home_and_garden_store,hardware_store,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
 ikea,discount,20.0,1.40,hardware_home_and_garden_store,hardware_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 mcdonald,discount,20.0,1.00,fast_food_restaurant,fast_food_restaurant,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 burger king,discount,20.0,1.00,fast_food_restaurant,fast_food_restaurant,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 quick,discount,20.0,1.00,fast_food_restaurant,fast_food_restaurant,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 kfc,discount,20.0,1.00,fast_food_restaurant,fast_food_restaurant,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 pizza hut,discount,20.0,1.00,fast_food_restaurant,fast_food_restaurant,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-domino,discount,20.0,1.00,fast_food_restaurant,fast_food_restaurant,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+domino's,discount,20.0,1.00,fast_food_restaurant,fast_food_restaurant,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 subway,discount,20.0,1.00,fast_food_restaurant,fast_food_restaurant,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 otacos,discount,20.0,1.00,fast_food_restaurant,fast_food_restaurant,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 o tacos,discount,20.0,1.00,fast_food_restaurant,fast_food_restaurant,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
@@ -137,7 +137,7 @@ bpost,discount,20.0,1.00,post_office,post_office,false,true,super_magnet_index,c
 western union,discount,20.0,0.20,financial_service,financial_service,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 ria money,discount,20.0,0.20,financial_service,financial_service,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 moneygram,discount,20.0,0.20,financial_service,financial_service,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-ladbrokes,discount,20.0,0.20,bar,bar,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+ladbrokes,discount,20.0,0.20,NONE,NONE,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 circus,discount,20.0,0.20,bar,bar,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
 golden palace,discount,20.0,0.20,bar,bar,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 magic dice,discount,20.0,0.20,bar,bar,false,true,super_magnet_index,core/logic_build_daas_index_res12.py

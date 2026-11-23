@@ -38,7 +38,7 @@ steps:
         details:
           - "Strictly resolve routing source encapsulated within the stage via the DAG inputs_dict [REG-GEN-SRC-01]."
           - "Probe strict structural paths wrapping the SQL evaluation in a try...except BinderException to inject WHERE 1=0 bypasses dynamically [GLOBAL-ARC-15]."
-          - "Execute bi-level INI filtering (<schema>_filter_values coupled with SSOT filter_in), exclude parasitic footway subclasses (sidewalk, crosswalk) on transportation_segment [REG-FLT-SEM-01], and apply confidence filtering [REG-PLC-QUAL-01]."
+          - "Execute bi-level INI filtering (<schema>_filter_values coupled with SSOT filter_in), rescue named null-category POIs via config/csv/brands_affluence_cfg.csv when rescue_null_dim1_via_brands = true (excluding fallback_basic_category NOT IN ('', 'NONE') and enforcing requires_brand_or_exact = true, audited by PROBE_LEXICAL_RESCUE_BALANCE), exclude parasitic footway subclasses (sidewalk, crosswalk) on transportation_segment [REG-FLT-SEM-01], and apply confidence filtering [REG-PLC-QUAL-01]."
           - "Propagate id, entity_id, h3_cell, and h3_resX directly without any geometric recalculation [REG-GEO-04]."
       - id: "2"
         name: "Single-Pass Vectorized Anti-Stacking Deduplication [REG-FLT-DEDUP-01] [GLOBAL-ARC-49]"
@@ -52,5 +52,5 @@ steps:
           - "Export with ROW_GROUP_SIZE throttling [GLOBAL-ARC-43] and validate at runtime against SSOT before export [GLOBAL-ARC-36]."
     business_logic: >
       L'étape `filter_entity_store` agit comme un pur filtre sémantique et qualitatif en aval de `build_entity_clipped_store` [REG-GEN-SRC-01].
-      Elle évalue `<schema>_filter_values` sur la macro-catégorie déclarée dans `filter_in`, exclut les sous-classes parasites de trottoirs et passages piétons (`misc.subclass IN ('sidewalk', 'crosswalk')`) sur `transportation_segment` [REG-FLT-SEM-01], et applique le seuil de confiance `confidence` [REG-PLC-QUAL-01] tout en propageant intactes les colonnes `id` (fragment), `entity_id` (entité parente) et `h3_cell` (cellule propriétaire).
+      Elle évalue `<schema>_filter_values` sur la macro-catégorie déclarée dans `filter_in`, exécute le sauvetage lexical amont des POIs nommés sans catégorie piloté par `config/csv/brands_affluence_cfg.csv` (`rescue_null_dim1_via_brands = true`, exclusion `fallback_basic_category NOT IN ('', 'NONE')`, verrou `requires_brand_or_exact = true` et sonde `PROBE_LEXICAL_RESCUE_BALANCE`), exclut les sous-classes parasites de trottoirs et passages piétons (`misc.subclass IN ('sidewalk', 'crosswalk')`) sur `transportation_segment` [REG-FLT-SEM-01], et applique le seuil de confiance `confidence` [REG-PLC-QUAL-01] tout en propageant intactes les colonnes `id` (fragment), `entity_id` (entité parente) et `h3_cell` (cellule propriétaire).
       Les tables ponctuelles (`addresses_address`, `places_place`, `transit_stop`) exécutent la déduplication anti-stacking à résolution 15 en agrégeant les `entity_id` doublons dans `siblings_ids` [REG-FLT-DEDUP-01].
