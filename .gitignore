@@ -61,5 +61,8 @@ docs/*/*
 !docs/missions/*.md
 
 # 10. test d'execution unique
+docs/missions/5[0-9]_*
+docs/missions/6[0-9]_*
+docs/missions/7[0-9]_*
+docs/missions/8[0-9]_*
 docs/missions/9[0-9]_*
-docs/missions/10[0-9]_*
